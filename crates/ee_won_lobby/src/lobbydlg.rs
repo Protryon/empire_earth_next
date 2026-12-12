@@ -822,20 +822,6 @@ pub struct EeWonLobbyDlg {
     /// EELobbyFileDialog's `mDirectory` and `mExtension` (`std::string`s: bytes).
     directory: StateCell<Vec<u8>>,
     extension: StateCell<Vec<u8>>,
-    /// EELobbyConnectDialog: the slots whose line shows the failed image (`SetConnected(slot, false)`), for an
-    /// external UI's rows (the rows' images are otherwise only the ready one or not).
-    failed: StateCell<Vec<u8>>,
-}
-
-/// A line of the connect dialog as an external UI shows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ConnectLine {
-    /// `GameUserListCtrl_Ready_Image`
-    Ready,
-    /// `LobbyGlobal_Searching_Image`
-    Searching,
-    /// `ServerListCtrl_PingFailed_Image`
-    Failed,
 }
 
 /// Typed shared reference to a lobby dialog object.
@@ -936,7 +922,6 @@ impl EeWonLobbyDlg {
             ended: SyncCell::new(false),
             directory: StateCell::new(Vec::new()),
             extension: StateCell::new(Vec::new()),
-            failed: StateCell::new(Vec::new()),
         }
     }
 
@@ -1622,41 +1607,6 @@ impl EeWonLobbyDlg {
         self.op(Op::ListRemove, list, item, 0);
     }
 
-    // ---- an external UI standing in for the dialog (iced_ui::won_dialogs through lanview.rs): its rows read from
-    // the dialog's own list, its buttons the dialog's own handlers
-
-    /// The list control `slot`'s items, in the order it shows them.
-    fn list_items(&self, slot: usize) -> Vec<isize> {
-        let list = self.ctl(slot);
-        if list == 0 {
-            return Vec::new();
-        }
-        let n = self.op(Op::ListNumItems, list, 0, 0).max(0);
-        (0..n).map(|i| self.op(Op::ListGetItem, list, i, 0)).collect()
-    }
-
-    /// EELobbyConnectDialog: its lines' slots and images, in the list's order.
-    pub(crate) fn connect_lines(&self) -> Vec<(u8, ConnectLine)> {
-        if self.kind != EeWonLobbyDlgKind::Connect {
-            return Vec::new();
-        }
-        let failed = self.failed.borrow().clone();
-        self.list_items(CN_LIST)
-            .into_iter()
-            .map(|item| {
-                let slot = self.op(Op::ConnectItemSlot, item, 0, 0) as u8;
-                let line = if self.op(Op::ConnectItemNotReady, item, 0, 0) == 0 {
-                    ConnectLine::Ready
-                } else if failed.contains(&slot) {
-                    ConnectLine::Failed
-                } else {
-                    ConnectLine::Searching
-                };
-                (slot, line)
-            })
-            .collect()
-    }
-
     /// HandleComponentEvent: Delete (after a yes) removes the file and its entry; Load or a left double click
     /// loads it; anything else (a refused delete too) goes to the dialog.
     fn file_event(&self, event: isize, kind: u32, component: isize) {
@@ -1690,38 +1640,9 @@ impl EeWonLobbyDlg {
         self.on(CN_LIST, Op::RequestFocus, 0, 0);
         self.ended.set(false);
         self.running.set(true);
-        let _guard =
-            crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(self.id as isize));
         let result = self.me(Op::DoDialog, 0, 0);
         self.running.set(false);
         result == DIALOG_OK
-    }
-
-    /// EELobbyConnectDialog::Run without its nested loop (the lobby driver, P3-6 step 3): the lines listed as Run
-    /// lists them; unless all are ready the dialog is begun, and `then` gets whether every player connected (its OK)
-    /// once it has ended (false while a run is under way).
-    pub(crate) fn connect_begin(&self, game: isize, then: Box<dyn FnOnce(bool) + Send>) {
-        if self.kind != EeWonLobbyDlgKind::Connect || self.running.get() {
-            return then(false);
-        }
-        if self.connect_list(game) {
-            return then(true);
-        }
-        self.on(CN_LIST, Op::RequestFocus, 0, 0);
-        self.ended.set(false);
-        self.running.set(true);
-        let id = self.id as isize;
-        let shown = crate::lanview::push_dialog_on(crate::lanview::LobbyDialogKind::ConnectWait, lookup(id));
-        crate::lobbyprv::dlg_begin_driven(
-            self.dialog as isize,
-            Box::new(move |result| {
-                drop(shown);
-                if let Some(d) = lookup(id) {
-                    d.running.set(false);
-                }
-                then(result as isize == DIALOG_OK);
-            }),
-        );
     }
 
     /// The connect dialog's lines for `game`'s seated players (the host ready, the others searching) and its button
@@ -1731,7 +1652,6 @@ impl EeWonLobbyDlg {
         let host = self.op(Op::GameIsHost, game, 0, 0) != 0;
         let text = if host { EeWonLobbyDlgString::AbortLaunch } else { EeWonLobbyDlgString::LeaveGame };
         self.on(CN_CANCEL, Op::ButtonSetString, text as isize, 0);
-        self.failed.borrow_mut().clear();
         self.on(CN_LIST, Op::ListBeginUpdate, 0, 0);
         self.on(CN_LIST, Op::ListClear, 1, 0);
         // GetPlayerSlot(i) of 0..7 is never NULL
@@ -1772,11 +1692,6 @@ impl EeWonLobbyDlg {
             let item = self.on(CN_LIST, Op::ListGetItem, i as isize, 0);
             if self.op(Op::ConnectItemSlot, item, 0, 0) as u8 == slot {
                 self.op(Op::ConnectItemSetImage, item, (!connected) as isize, 0);
-                let mut failed = self.failed.borrow_mut();
-                failed.retain(|&s| s != slot);
-                if !connected {
-                    failed.push(slot);
-                }
                 if changed != item {
                     if changed != 0 {
                         self.op(Op::Release, changed, 0, 0);

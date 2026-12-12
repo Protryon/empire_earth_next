@@ -59,7 +59,6 @@ fn show(rows: Vec<Arc<Save>>, then: Box<dyn FnOnce(bool) + Send>) {
     let entry = DialogEntry {
         dialog: LobbyDialog { kind: LobbyDialogKind::LobbyFile, title: String::new(), details: String::new() },
         owner: DialogOwner::Files(SavedGames { rows, selected: None, then }),
-        lobby_dialog: None,
     };
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
 }

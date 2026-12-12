@@ -1160,10 +1160,11 @@ impl EeWonEeGlue {
     }
 
     fn get_components(&self, config: isize) {
-        if !self.game.load(Ordering::Relaxed) {
-            let file = self.op2(Op::FindDialog, config, 0);
-            self.assign(&self.file_dialog, file);
+        if self.game.load(Ordering::Relaxed) {
+            return;
         }
+        let file = self.op2(Op::FindDialog, config, 0);
+        self.assign(&self.file_dialog, file);
         let connect = self.op2(Op::FindDialog, config, 1);
         self.assign(&self.connect_dialog, connect);
     }
@@ -1205,38 +1206,25 @@ impl EeWonEeGlue {
         }
         let host = self.op1(Op::GameIsHost, game) != 0;
         let result = self.dialog(dialog, DC::ConnectRun, game, 0) != 0;
-        self.connect_ended(dialog, host, result)
+        self.connect_ended(host, result, || self.dialog(dialog, DC::Field, 8, 0) != 0)
     }
 
-    /// EELobbyRunConnectDialog without the dialog's nested loop (the lobby driver, P3-6 step 3): the connect dialog
-    /// begun (`connect_begin`); `then` gets the launch's go-ahead once it has ended, after `connect_ended`.
+    /// The game pump drives a separate run while the seated clients connect.
     fn begin_connect_dialog(&self, then: Box<dyn FnOnce(bool) + Send>) {
-        let dialog = self.connect_dialog.load(Ordering::Relaxed);
-        if dialog == 0 {
-            return then(false);
-        }
-        self.op1(Op::AddRef, dialog);
+        use crate::lanview::connect::{self, Launch};
         let game = self.op1(Op::MyGame, 0);
         if game == 0 {
-            self.op1(Op::Release, dialog);
             return then(false);
         }
         let host = self.op1(Op::GameIsHost, game) != 0;
-        let ended: Box<dyn FnOnce(bool) + Send> = Box::new(move |result| {
-            let go = GLUE.connect_ended(dialog, host, result);
-            GLUE.op1(Op::Release, dialog);
-            then(go);
+        connect::begin(host, move |result| {
+            then(GLUE.connect_ended(host, result == Launch::Ready, || result == Launch::HostAborted));
         });
-        let id = self.op1(Op::DialogRust, dialog);
-        match crate::lobbydlg::lookup(id) {
-            Some(d) => d.connect_begin(game, ended),
-            None => ended(false),
-        }
     }
 
     /// EELobbyRunConnectDialog after the dialog's `result`: no launch without the game; a failed wait cancels the
     /// host's launch, or reports the client's and leaves (unless the dialog was ended for it). The launch's go-ahead.
-    fn connect_ended(&self, dialog: isize, host: bool, result: bool) -> bool {
+    fn connect_ended(&self, host: bool, result: bool, host_aborted: impl FnOnce() -> bool) -> bool {
         let game = self.op1(Op::MyGame, 0);
         if game == 0 {
             return false;
@@ -1245,7 +1233,7 @@ impl EeWonEeGlue {
             if host {
                 self.op1(Op::SetGameInProgress, 0);
                 self.game(game, GC::SendCancelConnect, 0, 0);
-            } else if self.dialog(dialog, DC::Field, 8, 0) == 0 {
+            } else if !host_aborted() {
                 self.game(game, GC::SendConnectStatus, 0, 0);
                 self.op1(Op::LeaveGame, 0);
             }
@@ -1732,12 +1720,20 @@ impl EeWonEeGlue {
                     held.push((a as u8, b != 0));
                     return 0;
                 }
+                if self.game.load(Ordering::Relaxed) {
+                    crate::lanview::connect::set_connected(a as u8, b != 0);
+                    return 0;
+                }
                 let d = self.connect_dialog.load(Ordering::Relaxed);
                 if d != 0 {
                     self.dialog(d, DC::ConnectSetConnected, a as u8 as isize, (b != 0) as isize);
                 }
             }
             C::CancelConnectDialog => {
+                if self.game.load(Ordering::Relaxed) {
+                    crate::lanview::connect::host_aborted();
+                    return 0;
+                }
                 let d = self.connect_dialog.load(Ordering::Relaxed);
                 if d != 0 && self.op1(Op::IAmCaptain, 0) == 0 {
                     self.dialog(d, DC::ConnectEnd, 0, 0);
@@ -1756,6 +1752,9 @@ impl EeWonEeGlue {
                 }
             }
             C::IsConnectDialogRunning => {
+                if self.game.load(Ordering::Relaxed) {
+                    return isize::from(crate::lanview::connect::running());
+                }
                 let d = self.connect_dialog.load(Ordering::Relaxed);
                 return if d != 0 { (self.dialog(d, DC::Field, 7, 0) != 0) as isize } else { 0 };
             }

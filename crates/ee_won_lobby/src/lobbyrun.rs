@@ -314,6 +314,7 @@ mod tests {
 
     #[test]
     fn the_lobby_releases_the_queue_before_running_its_continuation() {
+        let _turn = crate::lobbyprv::tests::LOBBY.lock().unwrap_or_else(|e| e.into_inner());
         let wm = ee_won_gui::wmobj::WmRef::new(std::ptr::null_mut(), None);
         wm.add_window(1);
         let queue = wm.begin_dispatch().unwrap();
