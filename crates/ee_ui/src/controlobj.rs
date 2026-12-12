@@ -125,9 +125,7 @@ pub enum EeUiControlKind {
     Attribute,
     MgStatusBar,
     StatusButton,
-    /// `EECBUIListBox` (a string list).
-    CivList,
-    /// Retain the shell tags after retiring the terrain and WON lists.
+    /// Retain the shell tags after retiring the civilization, terrain and WON lists.
     ShellButton = 36,
     ShellRadio,
     ShellCheck,
@@ -151,7 +149,7 @@ impl EeUiControlKind {
             K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
             K::LBString => K::ListBox,
-            K::CivList | K::ShellList => K::LBString,
+            K::ShellList => K::LBString,
             K::CommandUnits | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
             K::Attribute | K::MgStatusBar => K::Upgrade,
             K::TriggerSelectUnits => K::SelectUnits,
@@ -203,7 +201,6 @@ impl EeUiControlKind {
             K::Attribute => "EEUIFMGAttribute",
             K::MgStatusBar => "EEUIFMGStatusBar",
             K::StatusButton => "EEUIFMGStatusButton",
-            K::CivList => "EECBUIListBox",
         }
     }
 
