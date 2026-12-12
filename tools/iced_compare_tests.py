@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import iced_compare
@@ -1182,6 +1183,37 @@ class IcedReferenceRatchetTests(unittest.TestCase):
 
     def test_default_overrides_stay_empty(self):
         self.assertEqual(iced_compare.DEFAULT_OVERRIDES, {})
+
+    def test_archived_toolkit_evidence_is_never_synthesized(self):
+        with patch.object(iced_compare, 'run') as run, patch.object(iced_compare, 'freeze') as freeze:
+            for args in ([], ['--a', 'a'], ['--b', 'b'], ['--a', 'a', '--b', 'b', '--text-mask'],
+                         ['--a', 'a', '--b', 'b', '--b-blank', 'bb'], ['--reference', '--a', 'a'],
+                         ['--freeze'], ['--freeze', '--a', 'a'], ['--freeze', '--a-blank', 'ab'],
+                         ['--reference', '--all-switches'], ['--reference', '--switch', 'old']):
+                with self.subTest(args=args), patch('sys.stderr'), self.assertRaises(SystemExit) as cm:
+                    iced_compare.main(['--exercise', 'iced', *args])
+                self.assertEqual(cm.exception.code, 2)
+            run.assert_not_called()
+            freeze.assert_not_called()
+            iced_compare.main(['--exercise', 'iced', '--freeze', '--a', 'a', '--a-blank', 'ab',
+                               '--b', 'b', '--b-blank', 'bb'])
+            run.assert_not_called()
+            freeze.assert_called_once_with('iced', pathlib.Path('a'), [pathlib.Path('b')],
+                                           pathlib.Path('ab'), [pathlib.Path('bb')], source='', add=None)
+
+    def test_live_reference_uses_only_normal_and_blank_iced_captures(self):
+        with patch.object(iced_compare, 'reference_gate', return_value={'passed': False}) as gate, \
+                patch.object(iced_compare.subprocess, 'run') as launch, patch.dict(os.environ, {'EE_HARNESS_SLOT': '0'}):
+            launch.side_effect = [iced_compare.subprocess.CompletedProcess([], 0, f'EVIDENCE {folder}\nRESULT PASS iced\n', '')
+                                  for folder in ('live', 'blank')]
+            self.assertEqual(iced_compare.main(['--exercise', 'iced', '--reference', '--out', 'out']), 1)
+            self.assertEqual(launch.call_count, 2)
+            normal, blank = launch.call_args_list
+            self.assertEqual(normal.args, blank.args)
+            self.assertFalse(any('ui_iced.' in arg for arg in normal.args[0]))
+            self.assertNotIn(iced_compare.BLANK_GLYPHS_ENV, normal.kwargs['env'])
+            self.assertEqual(blank.kwargs['env'][iced_compare.BLANK_GLYPHS_ENV], '1')
+            gate.assert_called_once_with('iced', pathlib.Path('live'), pathlib.Path('blank'), pathlib.Path('out'))
 
     def test_reference_mode_takes_no_limit_from_the_command_line(self):
         for flags in (['--max-diff', '3'], ['--tolerance', '12'], ['--override', 'x=5:why'], ['--mask-pad', '3']):
