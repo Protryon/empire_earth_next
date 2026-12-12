@@ -561,7 +561,11 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             EE_SCREENS_SEFMX_INDEX_SET => SEFX_INDEX.store(i[0] as u32, Ordering::Relaxed),
             EE_SCREENS_SEFMX_INDEX_GET => return Some(SEFX_INDEX.load(Ordering::Relaxed) as i32),
             EE_SCREENS_SEFMX_NEW_BRUSH_GROUP => {
-                if crate::screens::editor_form_ffi::model_panels() {
+                if crate::iced_ui::ScreenId::ScenarioEditor.is_enabled() {
+                    // Keep later control indices and %N script references stable.
+                    let first =
+                        SEFX_INDEX.fetch_add(1 + crate::screens::editor_brush::BrushRow::PRESETS, Ordering::Relaxed);
+                    crate::screens::editor_form_ffi::building_model(p[1]).lock().brush_start = Some(first);
                     return Some(out(i, 0));
                 }
                 use crate::screens::editor_seplx::{ee_screens_sebr_group_new, EeScreensSeBrushGroup};

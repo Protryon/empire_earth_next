@@ -787,11 +787,39 @@ fn list_text(list: usize) -> String {
     s
 }
 
+pub(crate) fn brush_label(row: crate::screens::editor_brush::BrushRow) -> &'static str {
+    ee_base::util::strings::resource_string(row.string() as u16).unwrap_or_default()
+}
+
+/// Serialize the iced panel in the form query's native control vocabulary.
+fn brush_control(index: u32, row: crate::screens::editor_brush::BrushRow, groups: &str, selected: u32) -> String {
+    use crate::screens::editor_brush::BrushRow;
+    let [x, y, w, h] = row.bounds();
+    let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
+    let fg = colour(
+        crate::screens::editor_seunx::sepl_color(crate::screens::editor_players::EE_SCREENS_SEPL_FG)
+            .unwrap_or_default(),
+    );
+    let label = format!(" fg={fg} tr=1 fh={} '' lines=1 '{}'", g(BrushRow::FONT_HEIGHT), brush_label(row));
+    let (kind, details) = match row {
+        BrushRow::Header => ("UITextLabel", label),
+        BrushRow::Preset(size) => ("EEUIFSERBBrush", format!(" k={}{label} btn fg=none", u8::from(size == selected))),
+    };
+    format!(
+        "  c{index} {kind} id=0x{:x} ix={index} g={groups} r={rect} m=1 bg={},0,0,0 b=0 h=0{details}",
+        row.id(),
+        g(BrushRow::OPACITY)
+    )
+}
+
 /// The form's controls: every control with an index in [first, last] or in the entity group `group` (-1: any): its
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
 pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
+    use crate::screens::editor_brush::BrushRow;
     let form = x::editor();
+    let snapshot = x::editor_snapshot();
+    let mut brush_groups = Vec::new();
     let mut groups: Vec<(usize, String)> = Vec::new();
     for gi in 0..h(O::FormGroupCount, form, &[]) {
         let gr = h(O::FormGroup, form, &[gi]) as usize;
@@ -799,6 +827,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let enabled = h(O::GroupIsEnabled, gr, &[]) != 0;
+        if BrushRow::GROUPS.contains(&(gi as i32)) {
+            brush_groups.push(format!("{gi}{}", if enabled { "" } else { "d" }));
+        }
         for e in 0..h(O::GroupEntityCount, gr, &[]) {
             let entity = h(O::GroupEntity, gr, &[e]) as usize;
             let list = match groups.iter_mut().find(|(c, _)| *c == entity) {
@@ -817,6 +848,12 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let c = h(O::FormControl, form, &[i as i64]) as usize;
         i += 1;
         let i = i - 1;
+        if let Some(row) = snapshot.brush_start.and_then(|first| BrushRow::at(first, i)) {
+            if group < 0 || BrushRow::GROUPS.contains(&group) {
+                out.push(brush_control(i, row, &brush_groups.join(","), snapshot.brush.size));
+            }
+            continue;
+        }
         if c == 0 {
             continue;
         }

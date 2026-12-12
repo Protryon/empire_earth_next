@@ -416,10 +416,8 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                     crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
                     return;
                 }
-                if let Some(size) = control
-                    .checked_sub(scenario_editor::CTL_BRUSH_BASE)
-                    .filter(|&size| size < scenario_editor::BRUSH_SIZE_COUNT as u32)
-                {
+                use crate::screens::editor_brush::BrushRow;
+                if let Some(BrushRow::Preset(size)) = BrushRow::from_id(control) {
                     crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
                     return;
                 }

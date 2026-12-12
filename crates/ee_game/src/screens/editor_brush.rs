@@ -14,6 +14,61 @@ use crate::screens::editor_terrain::EE_SCREENS_SETN_OP_ADD;
 /// when the size is 0) at (f0, f1) on the form p1, its text yellow -> into p0 (not added).
 pub const EE_SCREENS_SETN_OP_BRUSH: u32 = 1030;
 
+/// Panel geometry and string resources shared by iced and scripted editor queries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BrushRow {
+    Header,
+    Preset(u32),
+}
+
+impl BrushRow {
+    pub const PRESETS: u32 = 5;
+    pub const FIRST_ID: u32 = 2;
+    pub const GROUPS: [i32; 2] = [2, 3];
+    pub const FOREGROUND: [u8; 3] = [255, 248, 32];
+    pub const OPACITY: f32 = 0.4;
+    pub const FONT_HEIGHT: f32 = 11.0;
+
+    pub fn at(first: u32, index: u32) -> Option<Self> {
+        match index.checked_sub(first)? {
+            0 => Some(Self::Header),
+            n if n <= Self::PRESETS => Some(Self::Preset(n - 1)),
+            _ => None,
+        }
+    }
+
+    pub fn from_id(id: u32) -> Option<Self> {
+        if id == ID_TITLE {
+            return Some(Self::Header);
+        }
+        let size = id.checked_sub(Self::FIRST_ID)?;
+        (size < Self::PRESETS).then_some(Self::Preset(size))
+    }
+
+    pub fn id(self) -> u32 {
+        match self {
+            Self::Header => ID_TITLE,
+            Self::Preset(size) => Self::FIRST_ID + size,
+        }
+    }
+
+    pub fn string(self) -> u32 {
+        match self {
+            Self::Header => IDS_BRUSH_SIZE,
+            Self::Preset(size) => IDS_SE_TINY as u32 + size,
+        }
+    }
+
+    /// Left, top, width and height in the editor's design coordinates.
+    pub fn bounds(self) -> [f32; 4] {
+        let top = 616.0;
+        match self {
+            Self::Header => [5.0, top, 100.0, Self::FONT_HEIGHT],
+            Self::Preset(size) => [5.0, top + Self::FONT_HEIGHT + (size as f32) * 20.0, 100.0, 20.0],
+        }
+    }
+}
+
 const IDS_BRUSH_SIZE: u32 = 20500;
 const IDS_SE_TINY: i32 = 20501;
 const ID_TITLE: u32 = 7;
@@ -140,5 +195,19 @@ mod tests {
         assert_eq!(highlight(10.3, 20.7, 2, true), [7.0, 18.0, 12.0, 23.0]);
         assert_eq!(highlight(-3.6, 5.5, 1, true), [-5.0, 4.0, -2.0, 7.0]);
         assert_eq!(highlight(0.2, 0.2, 0, false), [0.0, 0.0, 0.0, 0.0]);
+    }
+}
+
+#[test]
+fn model_rows_resolve_by_form_index_and_control_id() {
+    assert_eq!(BrushRow::at(4, 3), None);
+    assert_eq!(BrushRow::at(4, 10), None);
+    assert_eq!(BrushRow::from_id(1), None);
+    assert_eq!(BrushRow::from_id(8), None);
+    for (offset, id) in [7, 2, 3, 4, 5, 6].into_iter().enumerate() {
+        let row = BrushRow::at(4, 4 + offset as u32).unwrap();
+        assert_eq!(row.id(), id);
+        assert_eq!(BrushRow::from_id(id), Some(row));
+        assert_eq!(row.string(), 20500 + offset as u32);
     }
 }

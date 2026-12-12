@@ -703,6 +703,12 @@ pub fn step(w: &[String]) -> Step {
             // combo|slider ID VALUE | radio ID: an editor control by id: a combo box's line picked and its
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
+            if c == "radio" {
+                if let Some(crate::screens::editor_brush::BrushRow::Preset(size)) = x::brush_row(w1) {
+                    x::select_brush(size);
+                    return;
+                }
+            }
             let control = x::editor_control(w1);
             if c == "radio" {
                 h(O::RadioCheck, control, &[]);
@@ -720,6 +726,14 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
+                if let Some(row) = x::brush_row(word) {
+                    let mut line = format!("  {word} mode=1");
+                    if row == crate::screens::editor_brush::BrushRow::Header {
+                        line += &format!(" '{}'", d::brush_label(row));
+                    }
+                    out.push(line);
+                    continue;
+                }
                 let control = x::editor_control(word);
                 let mut s = format!("  {word} mode={}", x::display_mode(control));
                 let kind = h(O::ControlType, control, &[]) as u32;
