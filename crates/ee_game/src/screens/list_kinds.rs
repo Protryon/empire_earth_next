@@ -15,7 +15,7 @@ pub(crate) fn form_virt(
         K::ScenarioEditor => {
             #[cfg(not(test))]
             if slot == ee_ui::formobj::EeUiFormSlot::Activate {
-                play_form_music(form);
+                play_form_music(ee_ui::direct::form(form));
             }
             crate::screens::editor_form_ffi::editor_slot(form, slot, f)
         }
@@ -26,8 +26,8 @@ pub(crate) fn form_virt(
 
 /// Both world forms select their row at base activation, before their form events.
 #[cfg(not(test))]
-pub(crate) fn play_form_music(form: *mut c_void) {
-    if let Some(form) = ee_ui::direct::form(form) {
+pub(crate) fn play_form_music(form: Option<ee_ui::formobj::FormRef>) {
+    if let Some(form) = form {
         ee_audio::sound::menu_music::select(super::uit_globals::sound_manager(), &form.activation_music());
     }
 }

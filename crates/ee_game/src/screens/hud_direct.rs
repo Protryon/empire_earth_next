@@ -289,7 +289,7 @@ pub(crate) unsafe fn main_form(
             let call = match a {
                 EE_SCREENS_MF_BASE_ACTIVATE => {
                     #[cfg(not(test))]
-                    super::list_kinds::play_form_music(form);
+                    super::list_kinds::play_form_music(direct::form(form));
                     EeUiFormCall::Activate
                 }
                 EE_SCREENS_MF_BASE_DEACTIVATE => EeUiFormCall::Deactivate,
