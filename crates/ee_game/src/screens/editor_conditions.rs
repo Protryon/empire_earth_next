@@ -21,7 +21,6 @@ use crate::screens::editor_effects::*;
 use crate::screens::editor_events::EE_SCREENS_SEE_CHECK_DISPLAY;
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::SeplHost;
-use crate::screens::scenario_editor::EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE;
 
 /// One call's context over a condition.
 pub type Cx<'a, H> = Fx<'a, H, EeScenarioConditionFields>;
@@ -39,28 +38,23 @@ const PLAYER_DIPLOMACY: u32 = 5;
 const GAME_ATTRIBUTE: u32 = 6;
 const CHAT_MESSAGE: u32 = 7;
 
-/// Every condition type (`EESETSCondition::mTypes`): the research type's technologies (`mTechnologies`, listed on
-/// its first Show) and the player attribute type's radio buttons' event (`mEvent`).
+/// The shared condition draft and the technologies listed on first display.
 #[derive(Debug, Default)]
 pub struct ConditionTypes {
     pub(crate) model: SharedEditorModel,
     pub techs: RefCell<Vec<i32>>,
-    pub resource_event: usize,
 }
 
 impl ConditionTypes {
-    /// The constructors (`EESETSCondition`'s `new`s): the player attribute type's event made.
-    pub(crate) fn new<H: SeplHost + ?Sized>(c: &mut Cx<H>, model: SharedEditorModel) -> ConditionTypes {
-        ConditionTypes {
-            model,
-            techs: RefCell::new(Vec::new()),
-            resource_event: c.screen_event(EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE),
-        }
+    pub(crate) fn new(model: SharedEditorModel) -> Self {
+        Self { model, ..Default::default() }
     }
 
-    /// The destructors: the player attribute type's event released.
-    pub fn destroy<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>) {
-        c.release(self.resource_event);
+    /// These two dropdowns and the amount field are mutually exclusive.
+    pub(crate) fn show_comparison<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>) {
+        let compare = self.model.lock().trigger_draft.compare_player_attribute;
+        c.display(PLAYER, 1, compare);
+        c.display(COMBO, 2, compare);
     }
 
     /// The type `ty`'s slot (`EE_SCREENS_SEET_STORE`, `_HIDE`, `_LOAD`, `_SHOW`).
@@ -145,24 +139,12 @@ impl ConditionTypes {
                 if let Some(s) = c.selection(COMBO, 2) {
                     c.e().mOtherAttribute = s as u32;
                 }
-                c.e().mUsesPlayerAttribute = c.checked(RADIO, 1);
+                c.e().mUsesPlayerAttribute = self.model.lock().trigger_draft.compare_player_attribute;
             }
             EE_SCREENS_SEET_HIDE => {
-                for (a, k) in [
-                    (LABEL, 0),
-                    (PLAYER, 0),
-                    (LABEL, 2),
-                    (COMBO, 0),
-                    (COMBO, 1),
-                    (RADIO, 0),
-                    (RADIO, 1),
-                    (PLAYER, 1),
-                    (COMBO, 2),
-                ] {
+                for (a, k) in [(LABEL, 0), (PLAYER, 0), (LABEL, 2), (COMBO, 0), (COMBO, 1), (PLAYER, 1), (COMBO, 2)] {
                     c.hide(a, k);
                 }
-                c.event_null(RADIO, 0, T_CHECKED);
-                c.event_null(RADIO, 1, T_CHECKED);
             }
             EE_SCREENS_SEET_LOAD => {
                 let e = *c.e();
@@ -172,9 +154,8 @@ impl ConditionTypes {
                 self.model.lock().trigger_draft.set_number(0, &e.mAmount.to_string());
                 c.set_player(1, e.mOtherPlayer as u32);
                 c.select(COMBO, 2, e.mOtherAttribute as u32);
-                let k = if e.mUsesPlayerAttribute { 1 } else { 0 };
-                c.check(k);
-                c.event_process(self.resource_event, RADIO, k);
+                self.model.lock().trigger_draft.compare_player_attribute = e.mUsesPlayerAttribute;
+                self.show_comparison(c);
             }
             EE_SCREENS_SEET_SHOW => {
                 c.set_rect(LABEL, 0, 4.0, 616.0, 300.0, 20.0);
@@ -210,13 +191,8 @@ impl ConditionTypes {
                 c.locate(COMBO, 1, x, y);
                 c.show(COMBO, 1);
 
-                let x = c.right(COMBO, 1) + 5.0;
-                radio(c, 0, IDS_USE_AMOUNT, x, y);
-                let y1 = c.bottom(RADIO, 0) + 5.0;
-                radio(c, 1, IDS_USE_PLAYER_ATTRIBUTE, x, y1);
-
-                let x = c.right(RADIO, 0) + 5.0;
-                let y = c.top(RADIO, 0);
+                // The 150-wide comparison radios start five pixels after the operator.
+                let x = c.right(COMBO, 1) + 5.0 + 149.0 + 5.0;
                 self.model.lock().trigger_draft.set_number(0, "0");
                 c.locate(PLAYER, 1, x, y);
                 c.player_flags(1, 0xde);
@@ -226,9 +202,8 @@ impl ConditionTypes {
                 c.width(COMBO, 2, 125);
                 c.locate(COMBO, 2, x, y);
                 c.show(COMBO, 2);
-                c.event_set(RADIO, 0, T_CHECKED, self.resource_event);
-                c.event_set(RADIO, 1, T_CHECKED, self.resource_event);
-                c.check(0);
+                self.model.lock().trigger_draft.compare_player_attribute = false;
+                self.show_comparison(c);
             }
             _ => {}
         }
@@ -613,14 +588,24 @@ mod tests {
     }
 
     #[test]
-    fn player_attribute_load_checks_and_processes_the_radio() {
-        let types = ConditionTypes { resource_event: 77, ..Default::default() };
+    fn player_attribute_load_and_store_follow_the_comparison_mode() {
+        let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields { mUsesPlayerAttribute: true, ..Default::default() };
-        let h = run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
-        let tail: Vec<_> = h.ops.iter().rev().take(2).collect();
-        assert_eq!(tail[1].0, EE_SCREENS_SEET_OP_CHECK);
-        assert_eq!(tail[1].1[1], 1);
-        assert_eq!(tail[0].0, EE_SCREENS_SEET_OP_EVENT_PROCESS);
+        for compare in [true, false] {
+            f.mUsesPlayerAttribute = compare;
+            let h = run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_LOAD, &mut f, &types);
+            assert_eq!(types.model.lock().trigger_draft.compare_player_attribute, compare);
+            let shown = h
+                .ops
+                .iter()
+                .filter(|(op, _)| *op == EE_SCREENS_SEET_OP_DISPLAY)
+                .map(|(_, i)| (i[0], i[1], i[2]))
+                .collect::<Vec<_>>();
+            assert_eq!(shown, [(PLAYER as i32, 1, compare as i32), (COMBO as i32, 2, compare as i32)]);
+            f.mUsesPlayerAttribute = !compare;
+            run(PLAYER_ATTRIBUTE, EE_SCREENS_SEET_STORE, &mut f, &types);
+            assert_eq!(f.mUsesPlayerAttribute, compare);
+        }
     }
 
     #[test]

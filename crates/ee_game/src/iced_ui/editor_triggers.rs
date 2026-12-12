@@ -49,9 +49,9 @@ use crate::screens::editor_trigger::{
 };
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_EFFECT_ACTION,
-    EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY,
-    EE_SCREENS_SE_DELETE_ENTRY, EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
-    EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
+    EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
+    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_PLACE,
+    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -163,6 +163,7 @@ const IDS_HAS_FIRED: u32 = 30330;
 const IDS_ATTRIBUTE: u32 = 30332;
 const IDS_AMOUNT: u32 = 30335;
 const IDS_USE_AMOUNT: u32 = 30337;
+const IDS_USE_PLAYER_ATTRIBUTE: u32 = 30336;
 const IDS_TYPE_OF_CONDITION: u32 = 30338;
 const IDS_TECHNOLOGY: u32 = 30341;
 const IDS_TOWARDS: u32 = 30343;
@@ -807,6 +808,24 @@ impl Snapshot {
             id => ConditionType::from_combo_index((id - 2) as usize),
         };
         if active_sub == TriggerSubScreen::Conditions && has_sel {
+            if condition_type == ConditionType::PlayerAttribute {
+                for (id, label, y, checked) in [
+                    (CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT, 646.0, !draft.compare_player_attribute),
+                    (CTL_CONDITION_USE_ATTR, IDS_USE_PLAYER_ATTRIBUTE, 670.0, draft.compare_player_attribute),
+                ] {
+                    detail_controls.push(DetailControl {
+                        id,
+                        kind: DetailControlKind::Radio,
+                        rect: [352.0, y, 501.0, y + 19.0],
+                        text: tr(host, label),
+                        checked,
+                        centered: false,
+                        lines: Vec::new(),
+                        selected: None,
+                        thumb: None,
+                    });
+                }
+            }
             let mut field = |id, rect, text| {
                 detail_controls.push(DetailControl {
                     id,
@@ -826,7 +845,7 @@ impl Snapshot {
                     [14.0, 641.0, 304.0, 661.0],
                     String::from_utf8_lossy(&draft.chat).into_owned(),
                 ),
-                ConditionType::PlayerAttribute if host.is_checked(CTL_CONDITION_USE_AMOUNT) => {
+                ConditionType::PlayerAttribute if !draft.compare_player_attribute => {
                     field(CTL_CONDITION_NUM_EDIT, [506.0, 646.0, 565.0, 665.0], draft.condition_numbers[0].to_string());
                 }
                 ConditionType::GameAttribute if host.is_checked(CTL_CONDITION_CHECK_1) => {
@@ -1417,8 +1436,8 @@ fn read_condition_props(
             read_combo_row(host, (3, IDS_STATE, CTL_CONDITION_COMBO_1)),
             PropertyRow {
                 id: 4,
-                label: ctl_or_str(host, CTL_CONDITION_USE_AMOUNT, IDS_USE_AMOUNT),
-                value: PropertyValue::Toggle(host.is_checked(CTL_CONDITION_USE_AMOUNT)),
+                label: tr(host, IDS_USE_AMOUNT),
+                value: PropertyValue::Toggle(!draft.compare_player_attribute),
             },
             PropertyRow {
                 id: 5,
@@ -1702,6 +1721,7 @@ pub enum Action {
     SetObjectNumber(ObjectNumber, String),
     SetConditionChat(String),
     SetConditionNumber(usize, String),
+    CompareConditionPlayer(bool),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
     SetObjectPlayer(ObjectPlayer, u32),
@@ -2166,6 +2186,9 @@ impl EditorTriggersScreen {
             }
             Message::ClickDetailControl(control) => {
                 self.open_combo = None;
+                if matches!(control, CTL_CONDITION_USE_AMOUNT | CTL_CONDITION_USE_ATTR) {
+                    return vec![Action::CompareConditionPlayer(control == CTL_CONDITION_USE_ATTR)];
+                }
                 if let Some(filter) = ObjectFilter::from_id(control) {
                     if let Some(c) = self.snapshot.detail_controls.iter_mut().find(|c| c.id == control) {
                         if let DetailControlKind::Filter(state) = &mut c.kind {
@@ -2320,8 +2343,7 @@ impl EditorTriggersScreen {
             (TriggerSubScreen::Conditions, PropertyChange::Toggle(4, use_amount))
                 if self.snapshot.condition_type == ConditionType::PlayerAttribute =>
             {
-                let control = if *use_amount { CTL_CONDITION_USE_AMOUNT } else { CTL_CONDITION_USE_ATTR };
-                vec![Action::ScenarioControlEvent { control, event: EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE }]
+                vec![Action::CompareConditionPlayer(!use_amount)]
             }
             (TriggerSubScreen::Effects, PropertyChange::Toggle(2, use_area))
                 if self.snapshot.effect_type == EffectType::Object =>
@@ -3035,6 +3057,8 @@ impl EditorTriggersScreen {
                         0x84e => Some("et_obj_visible"),
                         0x850 => Some("et_obj_state"),
                         0x852 => Some("et_obj_selected"),
+                        CTL_CONDITION_USE_AMOUNT => Some("et_condition_amount"),
+                        CTL_CONDITION_USE_ATTR => Some("et_condition_attribute"),
                         CTL_OBJECT_UNITS_RADIO => Some("et_obj_mode_map"),
                         CTL_OBJECT_SPEC_RADIO => Some("et_obj_mode_spec"),
                         CTL_TRIGGER_IS_ON => Some("et_trigger_on"),

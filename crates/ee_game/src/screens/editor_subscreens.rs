@@ -34,6 +34,7 @@ pub const EE_SCREENS_SESC_REFRESH: u32 = 12;
 /// `ChangeConditionType` / `ChangeEffectType`; `ChangeEffectAction`.
 pub const EE_SCREENS_SESC_CHANGE_TYPE: u32 = 13;
 pub const EE_SCREENS_SESC_CHANGE_ACTION: u32 = 14;
+pub const EE_SCREENS_SESC_COMPARE_PLAYER: u32 = 15;
 
 /// Scenario type IDs, including the two built-in entries (ID 0) which have no selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -163,7 +164,7 @@ impl ConditionScreen {
         make_controls(s, h, controls, form, index, &condition_controls());
         // Preserve the form slots of the now model-owned title and selector.
         *index += 2;
-        let types = ConditionTypes::new(&mut at(h, controls, None, 0), model);
+        let types = ConditionTypes::new(model);
         ConditionScreen { controls, types, ty: Cell::new(C_OBJECT) }
     }
 
@@ -171,7 +172,6 @@ impl ConditionScreen {
     pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H) {
         delete_controls(s, h, self.controls, &CONDITION_DELETE_ORDER);
         at::<H, ()>(h, self.controls, None, 0).controls_free();
-        self.types.destroy(&mut at(h, self.controls, None, 0));
     }
 
     fn with_cx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Cx<'_, H>) -> R) -> R {
@@ -242,6 +242,9 @@ impl ConditionScreen {
             }
             EE_SCREENS_SESC_LOAD => self.load(h, sel),
             EE_SCREENS_SESC_REFRESH => self.refresh(h, sel),
+            EE_SCREENS_SESC_COMPARE_PLAYER if self.ty.get() == C_PLAYER_ATTRIBUTE => {
+                self.types.show_comparison(&mut self.cx(h, None));
+            }
             EE_SCREENS_SESC_CHANGE_TYPE => {
                 let e = self.entry(h, sel);
                 let ty = self.types.model.lock().trigger_types.condition;

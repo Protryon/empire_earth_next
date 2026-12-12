@@ -667,7 +667,7 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
             t.labels.to_vec(),
             vec![t.slider],
             t.checks.to_vec(),
-            t.radios.to_vec(),
+            Vec::new(),
             t.combos.to_vec(),
             t.scenario.to_vec(),
             vec![],
@@ -694,6 +694,12 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     }
     for (i, &c) in checks.iter().enumerate() {
         out.push(format!("{} checked={}", control_text("check", i, c), h(O::CheckIsChecked, c, &[])));
+    }
+    if condition {
+        let mode = u8::from(x::editor_snapshot().trigger_types.condition == 2);
+        for i in 0..2 {
+            out.push(format!("  radio{i} mode={mode}"));
+        }
     }
     for (i, &r) in radios.iter().enumerate() {
         out.push(control_text("radio", i, r));

@@ -750,7 +750,13 @@ pub fn step(w: &[String]) -> Step {
                 match w2 {
                     "check" => (t.checks[i], 0, 0),
                     "slide" => (0, t.slider, 0),
-                    _ => (0, 0, t.radios[i]),
+                    _ => {
+                        #[cfg(not(test))]
+                        if i < 2 {
+                            crate::screens::editor_tabsx::compare_condition_player(x::editor(), i == 1);
+                        }
+                        return;
+                    }
                 }
             } else {
                 let t = x::effect_controls();
@@ -887,6 +893,18 @@ pub fn step(w: &[String]) -> Step {
             }
             if c == "combo" && x::player_selector(w1) {
                 return x::choose_player(l(2) as usize);
+            }
+            #[cfg(not(test))]
+            if c == "radio" {
+                match (w1, strtoul_0(w1)) {
+                    ("%169", _) | (_, 0x91a) => {
+                        return crate::screens::editor_tabsx::compare_condition_player(x::editor(), false)
+                    }
+                    ("%170", _) | (_, 0x91b) => {
+                        return crate::screens::editor_tabsx::compare_condition_player(x::editor(), true)
+                    }
+                    _ => {}
+                }
             }
             if c == "radio" {
                 #[cfg(not(test))]
