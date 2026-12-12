@@ -365,6 +365,34 @@ mod tests {
     use std::ptr::NonNull;
 
     #[test]
+    fn desktop_modes_preserve_logical_bounds_visibility_and_window_level() {
+        let size = LogicalSize::new(1024, 768);
+        let origin = LogicalPosition::new(-1024, 40);
+        let popup = attributes(
+            "Game".into(),
+            Some(origin),
+            size,
+            PLAT_WINDOW_BORDERLESS | PLAT_WINDOW_TOPMOST | PLAT_WINDOW_HIDDEN,
+        );
+        assert_eq!(popup.title, "Game");
+        assert_eq!(popup.position, Some(origin.into()));
+        assert_eq!(popup.inner_size, Some(size.into()));
+        assert_eq!(popup.window_level, WindowLevel::AlwaysOnTop);
+        assert!(!popup.decorations && !popup.visible && !popup.resizable);
+        assert!(popup.fullscreen.is_none());
+
+        let desktop = attributes("Game".into(), None, size, PLAT_WINDOW_RESIZABLE);
+        assert!(desktop.position.is_none());
+        assert!(desktop.visible && desktop.decorations && desktop.resizable);
+        assert_eq!(desktop.window_level, WindowLevel::Normal);
+        #[cfg(not(target_os = "macos"))]
+        assert!(matches!(
+            attributes("Game".into(), None, size, PLAT_WINDOW_FULLSCREEN).fullscreen,
+            Some(Fullscreen::Borderless(None))
+        ));
+    }
+
+    #[test]
     fn native_handles_keep_the_display_and_surface_distinct() {
         let (mut a, mut b) = (0u8, 0u8);
         let display = NonNull::from(&mut a).cast();
