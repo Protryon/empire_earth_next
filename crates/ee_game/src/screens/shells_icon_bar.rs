@@ -29,7 +29,6 @@ pub(crate) enum IconBarOp {
     MouseLUp,
     MouseRUp,
     MouseMove,
-    HudClick(ee_iced::UnitIconClick),
     Update,
 }
 
@@ -42,11 +41,11 @@ pub(crate) trait IconBarFfi {
 }
 
 #[cfg(not(test))]
-fn record_icon_bar(state: &crate::screens::icon_bar::IconBar) {
+fn record_icon_bar(state: &crate::screens::icon_bar::IconBar, updated: bool) {
     let buttons = if !state.copied_buttons.is_empty() { &state.copied_buttons } else { &state.buttons };
     let health = if !state.copied_health.is_empty() { &state.copied_health } else { &state.health };
     let select_icons =
-        if !state.copied_select_icons.is_empty() { &state.copied_select_icons } else { &state.select_icons };
+        if !state.copied_select_icons.is_empty() { &state.copied_select_icons } else { &state.selection.select_icons };
     let icon = if state.copied_icon.right > state.copied_icon.left { state.copied_icon } else { state.icon };
     let spacing = if state.copied_spacing > 0.0 { state.copied_spacing } else { state.spacing };
     let mut slots = Vec::with_capacity(buttons.len().min(35));
@@ -56,12 +55,15 @@ fn record_icon_bar(state: &crate::screens::icon_bar::IconBar) {
         let marked = select_icons.iter().any(|&s| s as usize == i);
         slots.push(crate::iced_ui::hud::LiveUnitIcon { button_id: btn_id, health: hp, marked });
     }
-    crate::iced_ui::set_hud_icon_bar_snapshot(crate::iced_ui::hud::UnitIconBarSnapshot {
-        icon_w: (icon.right - icon.left).max(0.0),
-        icon_h: (icon.bottom - icon.top).max(0.0),
-        spacing: spacing.clamp(0.05, 1.0),
-        slots,
-    });
+    crate::iced_ui::set_hud_icon_bar_snapshot(
+        crate::iced_ui::hud::UnitIconBarSnapshot {
+            icon_w: (icon.right - icon.left).max(0.0),
+            icon_h: (icon.bottom - icon.top).max(0.0),
+            spacing: spacing.clamp(0.05, 1.0),
+            slots,
+        },
+        updated.then_some((state.buttons.len(), state.selection.show_cargo)),
+    );
 }
 
 #[cfg(not(test))]
@@ -79,20 +81,16 @@ impl IconBarFfi for Ffi {
         match op {
             IconBarOp::CopyData => {
                 let r = icon_bar_ffi::copy_data(state, ctl);
-                record_icon_bar(state);
+                record_icon_bar(state, false);
                 r
             }
             IconBarOp::Draw => icon_bar_ffi::draw(state, ctl),
             IconBarOp::MouseLUp => icon_bar_ffi::mouse_l_up(state, ctl),
             IconBarOp::MouseRUp => icon_bar_ffi::mouse_r_up(state, ctl),
             IconBarOp::MouseMove => icon_bar_ffi::mouse_move(state, ctl),
-            IconBarOp::HudClick(click) => {
-                icon_bar_ffi::hud_click(state, ctl, click);
-                0
-            }
             IconBarOp::Update => {
                 icon_bar_ffi::update(state, ctl);
-                record_icon_bar(state);
+                record_icon_bar(state, true);
                 0
             }
         }
@@ -128,9 +126,6 @@ impl<F: IconBarFfi> IconBarKind<F> {
 impl<F: IconBarFfi> Kind for IconBarKind<F> {
     fn name(&self) -> &'static CStr {
         c"EEUICUnitIconBar"
-    }
-    fn hud_unit_icon_click(&self, c: &Ctx, click: ee_iced::UnitIconClick) {
-        self.with_state(IconBarOp::HudClick(click), c.ctl);
     }
     fn overrides(&self) -> u64 {
         (1 << EE_SCREENS_SV_COPY_DATA)
@@ -238,18 +233,11 @@ mod tests {
         assert_eq!(k.virt(&c, EE_SCREENS_SV_DRAW_POLYGONS, 0, 0, &mut f), 42);
         assert_eq!(k.virt(&c, EE_SCREENS_SV_MOUSE_R_DOWN, 0, 0, &mut f), 0);
         k.op(&c, EE_SCREENS_SKOP_IB_UPDATE, 0, 0, &mut f);
-        let click = ee_iced::UnitIconClick { slot: 2, shift: true, ctrl: false, right_button: false };
-        k.hud_unit_icon_click(&c, click);
         k.free(&c);
         k.free(&c);
         assert_eq!(
             *r.calls.borrow(),
-            vec![
-                (Some(IconBarOp::Draw), 0x77),
-                (Some(IconBarOp::Update), 0x77),
-                (Some(IconBarOp::HudClick(click)), 0x77),
-                (None, 0x77)
-            ]
+            vec![(Some(IconBarOp::Draw), 0x77), (Some(IconBarOp::Update), 0x77), (None, 0x77)]
         );
         assert!(r.ops.borrow().contains(&crate::screens::shells_paint::EE_SCREENS_SH_CAPTURE_MOUSE));
         assert_eq!(r.ops.borrow().iter().filter(|&&o| o == EE_SCREENS_SH_IB_FREE).count(), 2);

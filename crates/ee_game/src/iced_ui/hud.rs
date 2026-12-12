@@ -1521,6 +1521,8 @@ pub enum Message {
     Minimap(MinimapEvent),
     /// Left/right click on a unit slot in the selected-units icon bar (`CTL_UNIT_ICON_BAR`).
     UnitIconClicked(UnitIconClick),
+    /// Finish selecting marked units when Shift is released.
+    FinishIconSelection,
 }
 
 /// Actions dispatched back to the game on the UI thread.
@@ -1542,6 +1544,8 @@ pub enum Action {
     Minimap { event: MinimapEvent, size_fraction: (f32, f32), border: f32 },
     /// Forward a unit-icon-bar left/right click (select / type-select / Shift-collect / right-deselect / unload).
     UnitIconClick(UnitIconClick),
+    /// Finish selecting marked units when Shift is released.
+    FinishIconSelection,
 }
 
 /// The left-click action of a form 11 control, if bound.
@@ -1698,6 +1702,7 @@ impl HudScreen {
                 Some(Action::Minimap { event, size_fraction: self.minimap_rect_frac(), border: def.border_width })
             }
             Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
+            Message::FinishIconSelection => Some(Action::FinishIconSelection),
         }
     }
 
@@ -1821,7 +1826,8 @@ impl HudScreen {
                         let icon_h = if bar.icon_h > 1.0 { bar.icon_h } else { rect.height };
                         let icon_w = if bar.icon_w > 1.0 { bar.icon_w } else { icon_h };
                         let widget = HudUnitIconBar::new(slots, frame, (icon_w, icon_h), bar.spacing)
-                            .on_click(Message::UnitIconClicked);
+                            .on_click(Message::UnitIconClicked)
+                            .on_shift_release(|| Message::FinishIconSelection);
                         items.push((rect, widget.into()));
                     }
                 }

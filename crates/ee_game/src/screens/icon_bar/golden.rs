@@ -159,7 +159,7 @@ fn an_air_base_asks_the_family_s_queue() {
     for (family, queue) in [(5, 1), (0x39, 1), (0x14, 2), (0x2a, 3)] {
         let mut bar = IconBar::new(500.0, 40.0);
         bar.buttons = vec![1, 2, 3];
-        bar.show_cargo = true;
+        bar.selection.show_cargo = true;
         bar.spacing = 1.0;
         let mut h = Base(family, Vec::new());
         bar.mouse_l_up(&mut h);
@@ -176,7 +176,7 @@ fn hud_click_uses_the_captured_slot_and_modifiers() {
     let op = |op, a, b, ret| Op { op, a, b, ret, ..Op::default() };
     let run = |bar: &mut IconBar, click: UnitIconClick, expected: Vec<Op>| {
         let mut h = Replay { ops: expected.iter(), case: format!("{click:?}") };
-        bar.hud_click(&mut h, click);
+        bar.selection.hud_click(&mut h, bar.buttons.len(), click);
         assert!(h.ops.next().is_none(), "missing op for {click:?}");
     };
     let count = || op(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0, 3);
@@ -228,10 +228,17 @@ fn hud_click_uses_the_captured_slot_and_modifiers() {
         UnitIconClick { shift: true, ..click },
         vec![count(), unit(0), unit(1), unit(0), id(11), sound(SOUND_UP), op(EE_SCREENS_IB_OP_DIRTY, 0, 0, 0)],
     );
-    assert_eq!(bar.select_ids, [111]);
-    assert_eq!(bar.select_icons, [1]);
+    assert_eq!(bar.selection.select_ids, [111]);
+    assert_eq!(bar.selection.select_icons, [1]);
 
-    bar.show_cargo = true;
+    let expected = [Op { op: EE_SCREENS_IB_OP_SELECT_THESE, b: 1, list: vec![111], ..Op::default() }];
+    let mut h = Replay { ops: expected.iter(), case: "release Shift".to_owned() };
+    bar.selection.finish(&mut h);
+    bar.selection.finish(&mut h);
+    assert!(h.ops.next().is_none());
+    assert_eq!(bar.selection, IconSelection::default());
+
+    bar.selection.show_cargo = true;
     run(
         &mut bar,
         UnitIconClick { right_button: true, ..click },

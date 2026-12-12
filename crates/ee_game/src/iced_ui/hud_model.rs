@@ -37,6 +37,9 @@ pub(crate) struct HudModel {
     pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
     pub(crate) icon_bar: UnitIconBarSnapshot,
+    /// Ctrl selects across the whole group, including icons beyond the visible strip.
+    pub(crate) icon_count: usize,
+    pub(crate) icon_selection: crate::screens::icon_bar::IconSelection,
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.

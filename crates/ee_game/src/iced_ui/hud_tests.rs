@@ -720,6 +720,25 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
         vec![Action::UnitIconClick(UnitIconClick { slot: 1, right_button: false, shift: false, ctrl: false })]
     );
 
+    // Releasing Shift without moving the pointer finalizes the collection exactly once.
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p_slot1);
+    sim.simulate([
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::empty())),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL)),
+    ]);
+    let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+    assert_eq!(
+        actions,
+        vec![
+            Action::UnitIconClick(UnitIconClick { slot: 1, right_button: false, shift: true, ctrl: false }),
+            Action::FinishIconSelection
+        ]
+    );
+
     // Right-click slot 2 with Ctrl held.
     let p_slot2 = Point::new(bar.bounds.x + 92.0, bar.bounds.center_y());
     let mut sim = sim_of(&screen, size);

@@ -1312,6 +1312,21 @@ fn key_route(screen_up: bool, text_focused: bool, owns_keys: bool, event: &Event
 /// [`key_route`]. The pointer's moves stay the game's (the pointer is the game's).
 pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &PlatTextData) -> bool {
     use ee_iced::events::{self, KeyInput, TextInput};
+    // A modifier key alone need not map to an iced key. Also refresh the HUD from each mouse
+    // button's own modifier snapshot when the key was pressed before the HUD opened.
+    let modifiers = match event_type {
+        events::PLAT_EVENT_KEY_DOWN | events::PLAT_EVENT_KEY_UP => Some(key.modifiers),
+        events::PLAT_EVENT_MOUSE_DOWN | events::PLAT_EVENT_MOUSE_UP => Some(mouse.modifiers),
+        _ => None,
+    };
+    if let Some(bits) = modifiers {
+        mailbox(|m| {
+            if m.stack.last() == Some(&ScreenId::Hud) {
+                let changed = iced_core::keyboard::Event::ModifiersChanged(events::modifiers(bits));
+                m.events.push((Event::Keyboard(changed), None));
+            }
+        });
+    }
     if let Some(event) = events::mouse_event(event_type, mouse.button, mouse.wheel) {
         return offer_mouse(event);
     }
