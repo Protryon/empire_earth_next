@@ -100,12 +100,6 @@ pub(crate) fn manager() -> Option<*mut EeScreensUiManagerFields> {
     (!p.is_null()).then_some(p)
 }
 
-/// The manager record is the first member of RustUiManager. Look it up for each pass so
-/// teardown leaves no stale manager pointers on the graphics thread.
-pub(crate) fn live_manager() -> Option<ee_ui::managerobj::ManagerRef> {
-    ee_ui::direct::manager(manager()?.cast())
-}
-
 /// The render loop holds the frame lock. Release the stack lock before calling
 /// into a form, since its copy handler may change the active screen.
 pub(crate) fn copy_forms() {

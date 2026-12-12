@@ -8,7 +8,7 @@ use core::ffi::c_void;
 use ee_base::plat_ui::{frame::FrameGuard, rect::UiRect};
 use std::sync::Mutex;
 
-type Handle = *mut c_void;
+pub(crate) type Handle = *mut c_void;
 
 #[derive(Default)]
 struct State {
