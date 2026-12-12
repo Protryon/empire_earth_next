@@ -12,7 +12,7 @@ mod real {
     use core::ffi::c_void;
 
     use crate::screens::{
-        editor_area_ffi, editor_effects_ffi, editor_form_ffi, editor_groups_ffi, editor_map_ffi, editor_players_ffi,
+        editor_area_ffi, editor_effects_ffi, editor_form_ffi, editor_groups_ffi, editor_players_ffi,
         editor_tscreen_ffi, editor_unit_ffi, editor_whole_ffi,
     };
 
@@ -72,11 +72,6 @@ mod real {
     pub fn seet_event(types: usize, controls: usize, what: u32, a: u32, b: u32) {
         unsafe { editor_effects_ffi::ee_screens_seet_event(types as *const _, controls as *mut c_void, what, a, b) }
     }
-    pub fn semp_call(tab: usize, what: u32, a: i32) {
-        if let Some(t) = editor_groups_ffi::map_tab(tab) {
-            editor_map_ffi::ee_screens_semp_call(&t, what, a);
-        }
-    }
     pub fn see_viewport(event: usize, rectangle: &[f32; 4], hidden: bool) {
         if let Some(ev) = editor_whole_ffi::see_from_ui_event(event as *mut c_void) {
             unsafe { editor_whole_ffi::ee_screens_see_viewport(&ev, rectangle.as_ptr(), hidden as u8) };
@@ -134,6 +129,6 @@ mod real {
         false
     }
     pub(crate) fn seet_event(_: usize, _: usize, _: u32, _: u32, _: u32) {}
-    pub(crate) fn semp_call(_: usize, _: u32, _: i32) {}
+
     pub(crate) fn see_viewport(_: usize, _: &[f32; 4], _: bool) {}
 }

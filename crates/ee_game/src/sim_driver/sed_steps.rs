@@ -473,19 +473,16 @@ pub fn step(w: &[String]) -> Step {
         }),
         "elevfile" => Box::new(|out: &mut Vec<String>| {
             // elevfile NAME W H WCUT WDEPTH LHEIGHT LCUT | elevfile -
-            let list = x::control_by_id(0x75); // kSEMapElevationFile
             if w1 == "-" {
-                h(O::ComboSetSelection, list, &[0]);
-                return;
+                return x::pick_map(0x75, 0);
             }
             write_elevation_file(w1, l(2), l(3));
-            x::shell_op(list, crate::screens::shells_files::EE_SCREENS_SKOP_FILE_ENTRIES, 0, 0);
-            let found = hs(O::FileComboSelect, list, w1) as i32;
+            let found = x::select_elevation_file(w1);
             // kSEMapWaterCutoff, kSEMapWaterDepth, kSEMapLandHeight, kSEMapLandCutoff
             for (i, id) in [0x7d, 0x7c, 0x79, 0x78].into_iter().enumerate() {
-                h(O::EditSetNumber, x::control_by_id(id), &[l(4 + i) as u32 as i64]);
+                x::edit_map(id, l(4 + i).to_string());
             }
-            out.push(format!("  elevation file {w1} {}", if found == 0 { "listed" } else { "missing" }));
+            out.push(format!("  elevation file {w1} {}", if found { "listed" } else { "missing" }));
         }),
         "ghost" => Box::new(|out: &mut Vec<String>| {
             // ghost PLAYER TYPE X Y YAW
@@ -703,6 +700,16 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let Some(row) = x::map_row(w1) {
+                if c == "combo" {
+                    return x::pick_map(row.id, l(2) as usize);
+                }
+                if c == "radio" {
+                    if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(row.id) {
+                        return x::select_map_mode(mode);
+                    }
+                }
+            }
             match (c, x::elevation_row(w1)) {
                 ("radio", Some(ElevationRow::Radio(tool))) => return x::select_elevation_tool(tool),
                 ("slider", Some(ElevationRow::Slider(tool))) => return x::set_elevation(tool, l(2)),
@@ -731,6 +738,15 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
+                if let Some(row) = x::map_row(word) {
+                    let m = x::editor_snapshot();
+                    let mut line = format!("  {word} mode={}", u8::from(row.visible(&m.map, m.map_mode)));
+                    if row.kind == crate::screens::editor_map::MapKind::Label {
+                        line += &format!(" '{}'", m.map.text(row.id, &mut d::editor_string));
+                    }
+                    out.push(line);
+                    continue;
+                }
                 if let Some(row) = x::elevation_row(word) {
                     use crate::screens::editor_elevation::ElevationRow;
                     let state = x::editor_snapshot().elevation;
@@ -878,12 +894,22 @@ pub fn step(w: &[String]) -> Step {
         "edit" => Box::new(|_: &mut Vec<String>| {
             // edit ID TEXT: an editor edit box's text set ("-" for none)
             let w2 = w.get(2).map_or("", |s| s.as_str());
-            hs(O::EditSetText, x::editor_control(w1), if w2 == "-" { "" } else { w2 });
+            let text = if w2 == "-" { "" } else { w2 };
+            if let Some(row) = x::map_row(w1) {
+                return x::edit_map(row.id, text.to_owned());
+            }
+            hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if x::map_row(w1).is_some_and(|r| r.kind == crate::screens::editor_map::MapKind::Create) {
+                return x::create_map();
+            }
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if let Some(row) = x::map_row(w1) {
+                return x::pick_map(row.id, l(2) as usize);
+            }
             // changesel ID LINE: a combo box's line chosen (its ChangeSelection)
             let b = x::editor_control(w1);
             h(O::ComboSetSelection, b, &[l(2) as u32 as i64]);

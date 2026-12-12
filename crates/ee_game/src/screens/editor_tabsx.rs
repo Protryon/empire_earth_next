@@ -836,11 +836,6 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 0
             }
             EE_SCREENS_SEE_OP_FILL_AREA_OBJECT => st(y, EE_SCREENS_SEEX_FILL_AREA_OBJECT, [c, 0, 0], ii, none),
-            EE_SCREENS_SEE_OP_MAP_ELEVATION => {
-                use crate::screens::editor_map::EE_SCREENS_SEMP_SHOW_ELEVATION;
-                semp_call(segr_tab(c), EE_SCREENS_SEMP_SHOW_ELEVATION, (ii[0] != 0) as i32);
-                0
-            }
             EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST => {
                 seun_call(tab_of(x, c, TABSX_TAB_UNITS), EE_SCREENS_SEUN_REFRESH, 0, 0);
                 0

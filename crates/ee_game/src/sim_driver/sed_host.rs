@@ -501,6 +501,25 @@ mod screens_sys {
             crate::screens::civ_whole_ffi::ee_screens_cb_last_file(ptr, out.len())
         })
     }
+    pub(crate) fn edit_map(id: u32, value: String) {
+        let _ = &(id, &value);
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().edit(id, value)))
+    }
+    pub(crate) fn pick_map(id: u32, row: usize) {
+        let _ = (id, row);
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.map_mut().pick(id, row)))
+    }
+    pub(crate) fn select_map_mode(mode: crate::screens::editor_map::MapMode) {
+        let _ = mode;
+        fwd!(crate::screens::editor_form_ffi::select_map_mode(super::editor(), mode))
+    }
+    pub(crate) fn select_elevation_file(name: &str) -> bool {
+        let _ = name;
+        fwd!(crate::screens::editor_map_ffi::select_elevation_file(name))
+    }
+    pub(crate) fn create_map() {
+        fwd!(crate::screens::editor_map_ffi::create_from_model())
+    }
     pub(crate) fn select_elevation_tool(tool: crate::screens::editor_elevation::ElevationTool) {
         let _ = tool;
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.elevation.select(tool)))
@@ -1047,6 +1066,16 @@ pub fn player_tab() -> usize {
 /// An editor control by its id.
 pub fn control_by_id(id: i64) -> usize {
     h(O::ControlById, editor(), &[id]) as usize
+}
+
+pub(crate) fn map_row(word: &str) -> Option<crate::screens::editor_map::MapRow> {
+    use crate::screens::editor_map::MapRow;
+    use ee_render::gx::cformat::strtoul_0;
+    let first = editor_snapshot().map_start?;
+    match word.strip_prefix('%') {
+        Some(n) => MapRow::at(first, strtoul_0(n)),
+        None => MapRow::from_id(strtoul_0(word)),
+    }
 }
 
 pub(crate) fn elevation_row(word: &str) -> Option<crate::screens::editor_elevation::ElevationRow> {

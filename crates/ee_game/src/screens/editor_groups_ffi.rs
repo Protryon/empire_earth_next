@@ -96,7 +96,7 @@ pub unsafe fn ee_screens_segr_new(
     let shell = id as *mut c_void;
     let obj = unsafe {
         match tab {
-            TAB_MAP => TabObj::Map(ee_screens_semp_new(shell, form, &mut *index)),
+            TAB_MAP => TabObj::Map(ee_screens_semp_new(form, &mut *index)),
             TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, scroll, &mut *index)),
             TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(shell, form, scroll, index)),
             TAB_UNITS => TabObj::Raw(ee_screens_seun_new(parts, form, players, index) as usize),
@@ -121,7 +121,6 @@ pub fn ee_screens_segr_free(g: *mut EeScreensSeGroup) -> *mut c_void {
     };
     let obj = core::mem::replace(&mut *group.obj.lock().unwrap_or_else(|e| e.into_inner()), TabObj::None);
     match (group.tab, obj) {
-        (TAB_MAP, TabObj::Map(t)) => ee_screens_semp_free(&t),
         (TAB_ELEVATION, TabObj::Elevation(t)) => ee_screens_seel_free(&t),
         (TAB_TERRAIN, TabObj::Terrain(t)) => ee_screens_setn_free(&t),
         (TAB_UNITS, TabObj::Raw(p)) => unsafe { ee_screens_seun_free(p as *mut _) },
@@ -162,7 +161,7 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
     let obj = group.obj.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let null = core::ptr::null_mut();
     match (group.tab, obj) {
-        (TAB_MAP, TabObj::Map(t)) => ee_screens_semp_call(&t, EE_SCREENS_SEMP_ENTER, 0),
+        (TAB_MAP, TabObj::Map(t)) => refresh_files(&t),
         (TAB_ELEVATION, TabObj::Elevation(t)) => {
             let what =
                 if slot == EE_SCREENS_SEFM_GROUP_UPDATE { EE_SCREENS_SEEL_UPDATE } else { EE_SCREENS_SEEL_MOUSE_MOVE };
