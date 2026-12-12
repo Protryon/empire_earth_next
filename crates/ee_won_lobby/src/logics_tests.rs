@@ -260,6 +260,67 @@ fn host(obj: *mut c_void, op: Op, a: isize, b: isize, c: isize, d: isize) -> isi
     }
 }
 
+// The archive uses numeric widget events for three commands. Decode just those
+// here and use the same typed operations as the live account and network paths.
+fn replay_command(lg: &LogicRef, call: u32, a: isize, b: isize, c: isize) -> isize {
+    use EeWonLogicCall as C;
+    let command = match call {
+        2 => {
+            match b {
+                100037 => {
+                    let game = lg.op1(Op::EventGame, a);
+                    let details = lg.op1(Op::EventFlag, a) != 0;
+                    lg.ping_game(game, details, false);
+                }
+                100036 => {}
+                _ => panic!("unknown archived ping event {b}"),
+            }
+            return 0;
+        }
+        21 => {
+            if let Some(command) = Command::recorded(b) {
+                lg.account_command(a, command);
+            } else {
+                assert_eq!(b, 5);
+            }
+            return 0;
+        }
+        45 => {
+            match flow::init_event(a as i32) {
+                2 => lg.ignored.set(lg.ignored.get() | lg.errors.get()),
+                1 => {}
+                _ => {
+                    assert_eq!(a, 7);
+                    return 0;
+                }
+            }
+            lg.start(true);
+            return 0;
+        }
+        1 => C::PingInit,
+        3 => C::PingRecv,
+        4 => C::PingDone,
+        5 => C::PingNumToDo,
+        6 => C::PingGame,
+        7 => C::PingKill,
+        20 => C::AcctControl,
+        40 => C::InitInit,
+        41 => C::InitStart,
+        42 => C::InitKillHook,
+        43 => C::InitKillFirewall,
+        44 => C::InitControl,
+        46 => C::InitDns,
+        47 => C::InitDocument,
+        48 => C::InitPromotionImage,
+        49 => C::InitDirectory,
+        50 => C::InitVersion,
+        51 => C::InitAccept,
+        52 => C::InitFirewall,
+        _ => panic!("unknown archived logic call {call}"),
+    };
+    lg.call(command, a, b, c)
+}
+
 fn replay(lines: &[String]) {
     R.with(|r| *r.borrow_mut() = Replay { lines: lines.to_vec(), ..Replay::default() });
     let ping = LogicRef::new(EeWonLogicKind::Ping, 0x7100 as *mut c_void, Some(host));
@@ -320,8 +381,7 @@ fn replay(lines: &[String]) {
         let result: i64 = match what {
             0 => {
                 let a = if call == EeWonLogicCall::PingDone as u32 { pick(a) } else { a };
-                // SAFETY: the call's discriminant is the recorded one
-                unsafe { logic(call).call(std::mem::transmute::<u32, EeWonLogicCall>(call), a, b, c) as i64 }
+                replay_command(logic(call), call, a, b, c) as i64
             }
             1 => {
                 let h = pick(a);

@@ -27,11 +27,6 @@ const DIALOG_OK: isize = 0x186a1;
 const LOBBY_EVENT_ENTERED_STAGING: isize = 0x186bd;
 const LOBBY_EVENT_LEFT_STAGING: isize = 0x186c0;
 const LOBBY_EVENT_STAGING_CHANGED: isize = 0x186dd;
-/// The component event types it handles (LobbyEvent_JoinGame, LobbyEvent_GameAction).
-#[cfg(test)]
-const EVENT_JOIN_GAME: isize = 100027;
-#[cfg(test)]
-const EVENT_GAME_ACTION: isize = 100017;
 
 /// A read buffer's `ReadBufferException` (the original's `HandleMessage` caught it and did nothing more).
 struct Threw;
@@ -51,9 +46,6 @@ fn threw(r: isize) -> Result<isize, Threw> {
 pub enum EeWonStagingCall {
     /// The host (1), leave (2), logout (3) and start/ready (4) buttons (`c`).
     Control = 1,
-    /// A component event: `c` its type, `a` the event.
-    #[cfg(test)]
-    ComponentEvent,
     /// `HandleMessage(*a, b)`: `c` the bytes from the buffer's position, `d` their length.
     HandleMessage = 3,
     SendToCaptain,
@@ -491,50 +483,6 @@ impl EeWonStaging {
                 s.h().get(Op::StLogoutTail);
             }),
             4 => self.toggle_ready(),
-            _ => {}
-        }
-    }
-
-    /// Handles join-game and game-action events from the game lists.
-    #[cfg(test)]
-    pub fn component_event(&self, kind: isize, event: *mut c_void) {
-        match kind {
-            EVENT_JOIN_GAME => {
-                let g = self.h().on_ptr(Op::EventJoinGame, event);
-                self.join_game(g);
-            }
-            EVENT_GAME_ACTION => self.handle_game_action(event),
-            _ => {}
-        }
-    }
-
-    /// Runs a game list action: options, join, ping, show or hide details, direct connect.
-    #[cfg(test)]
-    fn handle_game_action(&self, event: *mut c_void) {
-        let g = self.h().on_ptr(Op::EventActionGame, event);
-        if g.is_null() {
-            return;
-        }
-        let action = self.h().on(Op::EventAction, event) as i32;
-        let kind = self.h().on(Op::GameType, g) as i32;
-        match flow::game_action(action, kind) {
-            #[cfg(test)]
-            7 => {
-                self.h().on(Op::GameShowOptions, g);
-            }
-            1 => self.join_game(g),
-            2 => {
-                self.h().on(Op::GamePingAndNotify, g);
-            }
-            3 => {
-                self.h().on(Op::GameShowDetails, g);
-            }
-            5 => {
-                self.h().on(Op::GameHideDetails, g);
-            }
-            6 => {
-                self.h().on(Op::GameDirectConnect, g);
-            }
             _ => {}
         }
     }
@@ -1228,8 +1176,6 @@ impl EeWonStaging {
         let m = Msg { buffer: a, data: c as *const u8, length: d.max(0) as usize };
         match call {
             EeWonStagingCall::Control => self.control(c),
-            #[cfg(test)]
-            EeWonStagingCall::ComponentEvent => self.component_event(c, a),
             // SAFETY: HandleMessage's caller passes valid bytes for the call
             EeWonStagingCall::HandleMessage => unsafe { self.handle_message(a, b, m.data, m.length) },
             EeWonStagingCall::SendToCaptain => self.send_to_captain(m),
@@ -1358,31 +1304,68 @@ mod tests {
         result.parse().unwrap_or(0)
     }
 
+    // Decode the archived list input without adding a widget entry point to staging.
+    fn replay_room_action(staging: &EeWonStaging, kind: isize, event: *mut c_void) {
+        match kind {
+            100001 => {}
+            100027 => {
+                staging.join_game(staging.h().on_ptr(Op::EventJoinGame, event));
+            }
+            100017 => {
+                let g = staging.h().on_ptr(Op::EventActionGame, event);
+                if g.is_null() {
+                    return;
+                }
+                let action = staging.h().on(Op::EventAction, event) as i32;
+                let kind = staging.h().on(Op::GameType, g) as i32;
+                match flow::game_action(action, kind) {
+                    7 => {
+                        staging.h().on(Op::GameShowOptions, g);
+                    }
+                    1 => staging.join_game(g),
+                    2 => {
+                        staging.h().on(Op::GamePingAndNotify, g);
+                    }
+                    3 => {
+                        staging.h().on(Op::GameShowDetails, g);
+                    }
+                    5 => {
+                        staging.h().on(Op::GameHideDetails, g);
+                    }
+                    6 => {
+                        staging.h().on(Op::GameDirectConnect, g);
+                    }
+                    _ => {}
+                }
+            }
+            _ => panic!("unknown archived staging action {kind}"),
+        }
+    }
+
     fn call_of(n: u32) -> EeWonStagingCall {
         use EeWonStagingCall::*;
-        const ALL: [EeWonStagingCall; 20] = [
-            Control,
-            ComponentEvent,
-            HandleMessage,
-            SendToCaptain,
-            BroadcastToGame,
-            SendToClient,
-            IAmCaptain,
-            IAmReady,
-            JoinGame,
-            HostGame,
-            Logout,
-            KickClient,
-            HandleDisconnect,
-            HandleClientLeft,
-            HandleKicked,
-            ResetReadyFlags,
-            SetGameInProgress,
-            LeaveGame,
-            NotifyStagingChange,
-            NotifyPingChange,
-        ];
-        ALL[(n - 1) as usize]
+        match n {
+            1 => Control,
+            3 => HandleMessage,
+            4 => SendToCaptain,
+            5 => BroadcastToGame,
+            6 => SendToClient,
+            7 => IAmCaptain,
+            8 => IAmReady,
+            9 => JoinGame,
+            10 => HostGame,
+            11 => Logout,
+            12 => KickClient,
+            13 => HandleDisconnect,
+            14 => HandleClientLeft,
+            15 => HandleKicked,
+            16 => ResetReadyFlags,
+            17 => SetGameInProgress,
+            18 => LeaveGame,
+            19 => NotifyStagingChange,
+            20 => NotifyPingChange,
+            _ => panic!("unknown recorded call {n}"),
+        }
     }
 
     fn unhex(s: &str) -> Vec<u8> {
@@ -1403,7 +1386,7 @@ mod tests {
                 let rest = line.strip_prefix("== ").expect("a call line");
                 let (head, message) = rest.split_once(" m:").unwrap();
                 let f: Vec<&str> = head.split(' ').collect();
-                let call = call_of(f[0].parse().unwrap());
+                let code: u32 = f[0].parse().unwrap();
                 let a = usize::from_str_radix(f[1], 16).unwrap() as *mut c_void;
                 let b = usize::from_str_radix(f[2], 16).unwrap() as *mut c_void;
                 let mut c: isize = f[3].parse().unwrap();
@@ -1425,7 +1408,12 @@ mod tests {
                 }
                 ops += expect.len();
                 EXPECT.with(|e| *e.borrow_mut() = expect);
-                let got = staging.call(call, a, b, c, d);
+                let got = if code == 2 {
+                    replay_room_action(&staging, c, a);
+                    0
+                } else {
+                    staging.call(call_of(code), a, b, c, d)
+                };
                 let left = EXPECT.with(|e| e.borrow().len());
                 let mismatch = MISMATCH.with(|m| m.borrow_mut().take());
                 assert_eq!(mismatch, None, "sequence {name}: {line}");
@@ -1435,7 +1423,7 @@ mod tests {
             }
             sequences += 1;
         }
-        assert!(sequences >= 100 && calls >= 600 && ops >= 3000, "{sequences} {calls} {ops}");
+        assert_eq!((sequences, calls, ops), (107, 642, 3515));
     }
 
     fn none(_: *mut c_void, _: Op, _: *mut c_void, _: *mut c_void, _: isize, _: isize) -> isize {

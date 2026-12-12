@@ -22,12 +22,6 @@ use crate::lanown::LanOwned;
 use crate::lobbyhost::{EeWonLobbyHostFn, EeWonLobbyOp as Op, EeWonLobbyText, Host, Msg};
 
 const DIALOG_OK: isize = 0x186a1;
-#[cfg(test)]
-const EVENT_CLIENT_ACTION: isize = 100005;
-#[cfg(test)]
-const EVENT_CHANGE_DIRECT_CONNECT: isize = 100008;
-#[cfg(test)]
-const EVENT_CHAT_COMMAND: isize = 0x186ac;
 
 /// The inward calls (LanLogic's virtual slots and its completions). `a`, `b` pointers, `c`, `d` integers; a
 /// message is `a` its `ByteBuffer*`, `c` its bytes, `d` their length.
@@ -37,9 +31,6 @@ const EVENT_CHAT_COMMAND: isize = 0x186ac;
 pub enum EeWonLanCall {
     /// The LAN name (1), LAN port (2), refresh (3) and LAN screen (4) buttons (`c`).
     Control = 1,
-    /// Replay the original event envelope in the LAN network trace.
-    #[cfg(test)]
-    ComponentEvent,
     HostGame = 3,
     JoinGame,
     SendToCaptain,
@@ -623,20 +614,6 @@ impl EeWonLan {
         }
     }
 
-    /// Handles client actions, direct-connect list changes and chat commands.
-    #[cfg(test)]
-    fn component_event(&self, kind: isize, event: *mut c_void) {
-        match kind {
-            EVENT_CLIENT_ACTION => self.handle_client_action(event),
-            EVENT_CHANGE_DIRECT_CONNECT => self.handle_change_direct_connect(event),
-            EVENT_CHAT_COMMAND => {
-                let component = self.on_ptr(Op::EventComponent, event);
-                self.handle_chat_command(component);
-            }
-            _ => {}
-        }
-    }
-
     /// Asks for a new LAN player name; [`EeWonLan::lan_name_answered`] saves it.
     fn change_lan_name(&self) {
         crate::lanview::ask_input(crate::lanview::LobbyDialogKind::LanName, |answer| {
@@ -680,19 +657,6 @@ impl EeWonLan {
         self.start_discovery();
     }
 
-    /// Removes a saved direct-connect game, or asks for an address and adds or renames one.
-    #[cfg(test)]
-    fn handle_change_direct_connect(&self, event: *mut c_void) {
-        if self.on_bool(Op::EventDirectIsDelete, event) {
-            let game = self.on_ptr(Op::EventDirectGame, event);
-            if !game.is_null() {
-                self.on(Op::LanDirectRemove, game);
-            }
-        } else if self.on_bool(Op::EventDirectIsAdd, event) {
-            self.get(Op::LanDirectAdd);
-        }
-    }
-
     /// Prompts for a direct-connect address and adds or renames the game (`Add` button).
     pub(crate) fn add_direct_connect(&self) {
         self.get(Op::LanDirectAdd);
@@ -702,45 +666,6 @@ impl EeWonLan {
     pub(crate) fn remove_direct_connect(&self, game: isize) {
         if game != 0 {
             self.on(Op::LanDirectRemove, std::ptr::with_exposed_provenance_mut(game as usize));
-        }
-    }
-
-    /// Opens the options popup for a player.
-    #[cfg(test)]
-    fn show_client_options(&self, client: *mut c_void, room_spec: isize) {
-        if self.my_client().is_null() || client.is_null() {
-            return;
-        }
-        self.op(Op::LanShowClientOptions, client, null_mut(), room_spec, 0);
-    }
-
-    /// Handles a player action in the LAN room: options popup, ignore, unignore, whisper or kick.
-    #[cfg(test)]
-    fn handle_client_action(&self, event: *mut c_void) {
-        let client = self.on_ptr(Op::EventClientActionClient, event);
-        let connected = self.is_connected();
-        let room_spec = self.on(Op::EventClientActionRoomSpec, event) as i32;
-        let action = self.on(Op::EventClientActionAction, event) as i32;
-        match lanlogic::client_action(connected, room_spec, !client.is_null(), action) {
-            #[cfg(test)]
-            18 => {
-                let room_spec = self.on(Op::EventClientActionRoomSpec, event);
-                self.show_client_options(client, room_spec);
-            }
-            5 => {
-                self.op(Op::SetClientIgnored, client, null_mut(), 1, 8);
-            }
-            12 => {
-                self.op(Op::SetClientIgnored, client, null_mut(), 0, 8);
-            }
-            16 => {
-                let room_spec = self.on(Op::EventClientActionRoomSpec, event);
-                self.op(Op::LanSetChatInput, client, null_mut(), room_spec, 0);
-            }
-            7 => {
-                self.on(Op::KickClientFromLobby, client);
-            }
-            _ => {}
         }
     }
 
@@ -1254,8 +1179,6 @@ impl EeWonLan {
         let m = Msg { buffer: a, data: c as *const u8, length: d.max(0) as usize };
         match call {
             EeWonLanCall::Control => self.control(c),
-            #[cfg(test)]
-            EeWonLanCall::ComponentEvent => self.component_event(c, a),
             EeWonLanCall::HostGame => return self.host_game(a) as isize,
             EeWonLanCall::JoinGame => return self.join_game(a) as isize,
             EeWonLanCall::SendToCaptain => self.send_message_to_captain(Msg::built(&Self::staging(m))),

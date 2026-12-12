@@ -467,9 +467,6 @@ pub enum EeWonLogicCall {
     // ---- PingLogic
     /// `InitComponent`.
     PingInit = 1,
-    /// `HandleComponentEvent(a)` of type `b`.
-    #[cfg(test)]
-    PingEvent,
     /// `HandleUDPRecv(a)`.
     PingRecv = 3,
     /// `PingGameDone(a)`.
@@ -487,9 +484,6 @@ pub enum EeWonLogicCall {
     // ---- AccountLogic
     /// Open the selected account panel after checking the lobby version.
     AcctControl = 20,
-    /// `HandleComponentEvent(a)` of type `b`.
-    #[cfg(test)]
-    AcctEvent,
     /// `ShowCredits()`.
     AcctCredits = 22,
     /// `ShowTOU()`: 0 or 1.
@@ -511,9 +505,6 @@ pub enum EeWonLogicCall {
     InitKillFirewall,
     /// Back, show the Internet screen or choose the network adapter.
     InitControl,
-    /// `HandleComponentEvent` of type `a`.
-    #[cfg(test)]
-    InitEvent,
     /// the completions (`a` the op).
     InitDns = 46,
     InitDocument,
@@ -552,8 +543,6 @@ type Res = EeWonLobbyRes;
 const WS_SUCCESS: i64 = 0;
 const WS_NONE: i64 = 100004;
 const WS_DB_OUT_OF_DATE: isize = -2814;
-#[cfg(test)]
-const LOBBY_EVENT_PING_GAME: isize = 100037;
 const PING_NONE: u16 = 0xffff;
 const PING_NOT_PINGED: u16 = 0xfffe;
 const PING_QUEUED: u16 = 0xfffd;
@@ -768,15 +757,6 @@ impl EeWonLogic {
         let manager = self.op0(Op::UdpManager);
         if manager != 0 {
             self.op1(Op::SetDefaultRecv, manager);
-        }
-    }
-
-    #[cfg(test)]
-    fn ping_event(&self, event: isize, kind: isize) {
-        if kind == LOBBY_EVENT_PING_GAME {
-            let game = self.op1(Op::EventGame, event);
-            let flag = self.op1(Op::EventFlag, event) != 0;
-            self.ping_game(game, flag, false);
         }
     }
 
@@ -1572,22 +1552,10 @@ impl EeWonLogic {
         true
     }
 
-    #[cfg(test)]
-    fn init_event(&self, kind: isize) {
-        match flow::init_event(kind as i32) {
-            2 => self.ignored.set(self.ignored.get() | self.errors.get()),
-            1 => {}
-            _ => return,
-        }
-        self.start(true);
-    }
-
     pub fn call(&self, call: EeWonLogicCall, a: isize, b: isize, c: isize) -> isize {
         type C = EeWonLogicCall;
         match call {
             C::PingInit => self.ping_init(),
-            #[cfg(test)]
-            C::PingEvent => self.ping_event(a, b),
             C::PingRecv => self.ping_recv(a),
             C::PingDone => self.ping_done(a),
             C::PingNumToDo => return self.ping_num_to_do(),
@@ -1596,12 +1564,6 @@ impl EeWonLogic {
             C::PingNextId => return self.next_id.get() as isize,
             C::PingPending => return self.pending.borrow().len() as isize,
             C::AcctControl => self.acct_control(a),
-            #[cfg(test)]
-            C::AcctEvent => {
-                if let Some(command) = Command::recorded(b) {
-                    self.account_command(a, command);
-                }
-            }
             C::AcctCredits => self.show_credits(),
             C::AcctShowTOU => {
                 // in the game asked, its answer going nowhere (the Internet screen's Terms of Use button)
@@ -1622,8 +1584,6 @@ impl EeWonLogic {
             }
             C::InitKillFirewall => self.kill_firewall_test(),
             C::InitControl => self.init_control(a),
-            #[cfg(test)]
-            C::InitEvent => self.init_event(a),
             C::InitDns => self.dns_done(a),
             C::InitDocument => self.document_done(a),
             C::InitPromotionImage => {

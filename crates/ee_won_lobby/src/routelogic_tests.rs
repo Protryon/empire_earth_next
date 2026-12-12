@@ -119,8 +119,51 @@ fn numbers(s: &str) -> Vec<i64> {
 
 fn call_logic(c: u32, a: isize, b: isize) -> isize {
     let lg = R.with(|r| r.borrow().logic.clone().unwrap());
-    // SAFETY: the call's discriminant is the recorded one
-    unsafe { lg.call(std::mem::transmute::<u32, Call>(c), a, b) }
+    // Only the frozen transcript encodes actions as a widget envelope.
+    let call = match c {
+        19 => {
+            match b {
+                100002 => lg.accept_client(a),
+                100005 => lg.client_action(a),
+                100011 => lg.create_room(a),
+                100012 => lg.chat_input(lg.event_num(a, E_COMPONENT)),
+                100015 => lg.friend_action(a),
+                100028 => lg.join_room(a),
+                100026 => lg.join_friends_room(a),
+                100031 => lg.jump_to_room(a),
+                100042 => lg.handle_query_server_groups(a),
+                100043 => lg.quick_play(a),
+                7 => {}
+                _ => panic!("unknown archived routing event {b}"),
+            }
+            return 0;
+        }
+        1 => Call::HostGame,
+        2 => Call::JoinGame,
+        3 => Call::ClientList,
+        4 => Call::MyClient,
+        5 => Call::SendToCaptain,
+        6 => Call::BroadcastToGame,
+        7 => Call::SendToClient,
+        8 => Call::Advertise,
+        9 => Call::RemoveAdvertisement,
+        10 => Call::KickClient,
+        11 => Call::SetGameInProgress,
+        12 => Call::Reset,
+        13 => Call::LeaveGame,
+        14 => Call::Suspend,
+        15 => Call::Resume,
+        16 => Call::Logout,
+        17 => Call::EnterInternet,
+        18 => Call::Control,
+        20 => Call::Notify,
+        21 => Call::UserStatusDone,
+        22 => Call::GroupsDone,
+        23 => Call::ConnectionClosed,
+        24 => Call::Field,
+        _ => panic!("unknown archived routing call {c}"),
+    };
+    lg.call(call, a, b)
 }
 
 /// One recorded "call" line made and its "ret" checked.

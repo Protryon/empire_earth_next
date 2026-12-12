@@ -527,9 +527,6 @@ pub enum EeWonRouteLogicCall {
     /// Routing commands: a 1 change room, 2 add friend, 3 anonymous check, 4 dirty-word check, 5 refresh
     /// friends, 6 refresh the game list.
     Control,
-    /// `HandleComponentEvent((ComponentEvent*)a)` of type `b`.
-    #[cfg(test)]
-    Event,
     /// a routing notification `a` (1..21, `RoutingOpCompletion`'s code) on op `b`.
     Notify = 20,
     /// `GetUserStatusComplete((AsyncOp*)a)`.
@@ -4109,22 +4106,6 @@ impl EeWonRouteLogic {
             _ => {}
         }
     }
-    #[cfg(test)]
-    fn event(&self, event: isize, kind: isize) {
-        match kind {
-            100002 => self.accept_client(event),
-            100005 => self.client_action(event),
-            100011 => self.create_room(event),
-            100012 => self.chat_input(self.event_num(event, E_COMPONENT)),
-            100015 => self.friend_action(event),
-            100028 => self.join_room(event),
-            100026 => self.join_friends_room(event),
-            100031 => self.jump_to_room(event),
-            100042 => self.handle_query_server_groups(event),
-            100043 => self.quick_play(event),
-            _ => {}
-        }
-    }
     fn notify(&self, code: isize, op: isize) {
         if self.b(Op::Killed, &[]) || self.b(Op::OpKilled, &[op]) {
             return;
@@ -4223,11 +4204,6 @@ impl EeWonRouteLogic {
             }
             Call::Control => {
                 self.control(a);
-                0
-            }
-            #[cfg(test)]
-            Call::Event => {
-                self.event(a, b);
                 0
             }
             Call::Notify => {
