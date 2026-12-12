@@ -55,14 +55,13 @@ pub struct Labels {
 
 impl Labels {
     pub fn read(get: impl Fn(&str, &str) -> String) -> Self {
-        let label = |name| get("ServerListCtrl", name);
         Self {
-            skill: label("SkillCombo"),
-            players: label("NumPlayersCombo"),
-            ping: label("PingCombo"),
-            open: label("OpenFilter"),
-            full: label("FullFilter"),
-            not_full: label("NotFullFilter"),
+            skill: get("ServerListCtrl", "SkillCombo"),
+            players: get("ServerListCtrl", "NumPlayersCombo"),
+            ping: get("ServerListCtrl", "PingCombo"),
+            open: get("ServerListCtrl", "OpenFilter"),
+            full: get("ServerListCtrl", "FullFilter"),
+            not_full: get("ServerListCtrl", "NotFullFilter"),
             epochs: (1..=16).map(|id| get("GameOptionsCtrl", &format!("Epoch{id}"))).collect(),
         }
     }
