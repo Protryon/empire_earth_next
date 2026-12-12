@@ -293,6 +293,7 @@ pub(crate) fn scalable_copied_rect(
 
 /// One of the three draws: the bitmap's source and destination rectangles, and where it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg(test)]
 pub struct Slice {
     pub source: UiRect,
     pub destination: UiRect,
@@ -302,6 +303,7 @@ pub struct Slice {
 /// `DrawPolygons`' slices in draw order: the left cap (the bitmap's left edge to the source's left), the right cap
 /// (the source's right to the texture's width) and the middle stretched between them; `copied` is the state's source
 /// rectangle, `draw` the control's rectangle as of `CopyData`.
+#[cfg(test)]
 pub(crate) fn scalable_slices(copied: &UiRect, draw: &UiRect, texture_width: u32) -> [Slice; 3] {
     let left_source = UiRect::new(0.0, copied.top, copied.left + 1.0, copied.bottom);
     let mut destination = UiRect::new(draw.left, draw.top, (draw.left + left_source.width()) - 1.0, draw.bottom);

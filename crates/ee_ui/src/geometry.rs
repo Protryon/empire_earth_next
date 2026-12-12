@@ -95,6 +95,7 @@ pub(crate) fn line_set_color(line: isize, c: [f32; 3], op: impl FnOnce() -> isiz
 }
 
 /// `BitmapSetLocation`: `SetLocation(GE2DPoint(x, y))`.
+#[cfg(test)]
 pub(crate) fn bitmap_set_location(bitmap: isize, x: f32, y: f32, op: impl FnOnce() -> isize) {
     if live(bitmap) {
         // SAFETY: a live GEBitmap

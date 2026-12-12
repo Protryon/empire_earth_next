@@ -23,7 +23,6 @@ tables! {
         PollSetDelay => x polls::set_delay,
         SliderValue => x chains::button_slider_value,
         SliderSetValue => x chains::button_slider_set_value,
-        BitmapStretch => x crate::lle_cpp::gecalls::button_bitmap_stretch,
         LabelSetText => x crate::lle_cpp::gecalls::button_label_set_text,
     }
     /// the edit box's own ops (its virtuals, the keys, the polls, the scroll bar, the clipboard)

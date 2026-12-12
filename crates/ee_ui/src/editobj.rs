@@ -465,6 +465,7 @@ impl EeUiEdit {
         self.lines.borrow().iter().map(|l| body(l).to_vec()).collect()
     }
 
+    #[cfg(test)]
     fn display_line(&self, i: usize) -> Vec<u8> {
         self.display.borrow().get(i).cloned().unwrap_or_else(empty)
     }

@@ -126,6 +126,7 @@ pub enum EeUiOp {
     /// Bitmap `a`'s `Dereference()`.
     BitmapRelease = 24,
     /// Bitmap `a`'s `SetLocation(f[0], f[1])`.
+    #[cfg(test)]
     BitmapSetLocation = 25,
     /// The rasterizer's `Draw(bitmap a, GetScreenIndex())` -> its result.
     #[cfg(test)]
@@ -309,6 +310,7 @@ pub enum EeUiOp {
     BitmapTextureWidth = 148,
     /// Bitmap `a`'s `ComputeStretchedCoordsAndScale(f, f, source, GetScreenIndex())`: `f` the destination, the source
     /// rectangle's bottom and left float bits in `c` (high, low), its right and top in `d`.
+    #[cfg(test)]
     BitmapStretch = 149,
 
     // ---- UITextLabel and UITLScrolling (R6 ui round 13): their strings, texts and scroll bar by address

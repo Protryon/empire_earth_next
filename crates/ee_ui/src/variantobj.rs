@@ -46,6 +46,7 @@ pub(crate) struct ScalableFields {
 }
 
 /// Two floats' bits in one integer (`BitmapStretch`'s source rectangle).
+#[cfg(test)]
 fn pack(a: f32, b: f32) -> isize {
     (((a.to_bits() as u64) << 32) | b.to_bits() as u64) as isize
 }

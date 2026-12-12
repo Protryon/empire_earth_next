@@ -236,6 +236,7 @@ pub(crate) fn stop_scrolling(h: &mut impl ScrollHost) {
 
 /// `DrawTextA`'s place for snapshot line `i`: the draw rectangle's left, the font's height times `i` past the draw
 /// offset (`unsigned long` arithmetic).
+#[cfg(test)]
 pub(crate) fn draw_line_at(draw_left: f32, font_height: u32, i: u32, offset: u32) -> (f32, f32) {
     (draw_left, font_height.wrapping_mul(i).wrapping_add(offset) as f32)
 }

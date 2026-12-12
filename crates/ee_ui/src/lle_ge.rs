@@ -494,21 +494,6 @@ ops! {
         ee_audio::sound::managerobj::ee_sound_manager_play(mgr_sound(ctl_mgr(o as usize)) as usize, a as u32 as u32, 1.0, 0.0, 1.0, false);
         0
     };
-    /// `((GEBitmap*)a)->ComputeStretchedCoordsAndScale(dest, dest, src, s->GetScreenIndex())`.
-    button_bitmap_stretch => |o, a, b, c, d, f| {
-        let pair = |v: isize| [f32::from_bits((v as u64 >> 32) as u32), f32::from_bits(v as u64 as u32)];
-        let (s0, s1) = (pair(c), pair(d));
-        let dest = [f[0], f[1], f[2], f[3]];
-        let src = [s0[0], s0[1], s1[0], s1[1]];
-        ee_ge_bmp_stretch(
-            bmp(a as usize),
-            dest.as_ptr().cast(),
-            dest.as_ptr().cast(),
-            src.as_ptr().cast(),
-            screen(ctl_mgr(o as usize)),
-        );
-        0
-    };
     /// `((UITextLabel*)a)->SetText(*(const UWideString*)b)`.
     button_label_set_text => |o, a, b, c, d, f| {
         let text = ee_render::ge::cppobj::wstr_text(b as usize);
