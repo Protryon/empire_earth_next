@@ -1684,8 +1684,6 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 ge_text_text(c, h(O::EditGeText, c, &[]) as usize),
                 if n > 0 { ht(O::EditText, c, 0) } else { String::new() }
             );
-        } else if h(O::IsSlider, c, &[]) != 0 {
-            line += &format!(" v={} max={}", h(O::SliderValue, c, &[]) as i32, h(O::SliderMax, c, &[]) as i32);
         } else if h(O::IsTextLabel, c, &[]) != 0 {
             line += &label_text(c);
         }

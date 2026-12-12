@@ -45,8 +45,7 @@ pub enum EeSimDriverSed {
     IsCombo,
     IsList,
     IsEdit,
-    IsSlider,
-    IsTextLabel,
+    IsTextLabel = Self::IsEdit as u32 + 2,
     RadioIsChecked,
     RadioTextLabel,
     RadioCheck,
@@ -72,10 +71,7 @@ pub enum EeSimDriverSed {
     EditText,
     EditSetText,
     EditEnter = Self::EditSetText as u32 + 2,
-    SliderValue,
-    SliderMax,
-    SliderSetValue,
-    LabelGeText,
+    LabelGeText = Self::EditEnter as u32 + 4,
     LabelLineCount,
     LabelText,
     TextFgColor,
@@ -229,6 +225,9 @@ pub enum EeSimDriverSed {
 }
 
 use EeSimDriverSed as O;
+
+/// The condition form reserves this index for the model-owned hour slider.
+pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
 
 /// `kControlTriggerRangeChanged`, `kControlTriggerSelectionChanged`, `kControlTriggerButtonUp` (lle/UIControl.h).
 pub(crate) const TRIGGER_RANGE_CHANGED: u32 = 0x3e8;
@@ -629,7 +628,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::IsList => i64::from(ui::control_is(cpp, ee_ui::controlobj::EeUiControlKind::LBString)),
         O::IsCombo => i64::from(ui::is(ui::Kind::Combo, cpp)),
         O::IsEdit => i64::from(ui::is(ui::Kind::Edit, cpp)),
-        O::IsSlider => i64::from(ui::is(ui::Kind::Slider, cpp)),
         O::IsTextLabel => i64::from(ui::is(ui::Kind::Label, cpp)),
         // the buttons, check boxes and radio buttons (ee_ui buttonobj.rs)
         O::RadioIsChecked => i64::from(button(B::RadioIsChecked, 0) != 0),
@@ -641,7 +639,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         }
 
         O::ButtonGeText => button(B::Text, 0),
-        // the combo boxes, lists, edit boxes, sliders and labels
+        // the combo boxes, lists, edit boxes and labels
         O::ComboList => ui::combo_list(cpp) as i64,
         O::ComboSelection | O::ListSelection => {
             // SAFETY: live combo/list box and caller's out number
@@ -671,16 +669,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         O::EditGeText => ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::Text, 0, 0).unwrap_or(0) as i64,
         O::EditLineCount => {
             ui::edit_call(cpp, ee_ui::editobj::EeUiEditCall::LineCount, 0, 0).unwrap_or(0) as u32 as i64
-        }
-        O::SliderValue | O::SliderMax => {
-            use ee_ui::sliderobj::EeUiSliderCall as S;
-            let call = if op == O::SliderValue { S::CurrentRangeValue } else { S::MaxRange };
-            ui::slider_call(cpp, call, 0, 0).unwrap_or(0) as i32 as i64
-        }
-        O::SliderSetValue => {
-            let v = a[0] as i32 as isize;
-            ui::slider_call(cpp, ee_ui::sliderobj::EeUiSliderCall::SetCurrentRangeValue, v, 0);
-            0
         }
         O::LabelGeText => ui::label_call(cpp, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as i64,
         O::LabelLineCount => {

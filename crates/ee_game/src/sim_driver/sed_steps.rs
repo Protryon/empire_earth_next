@@ -66,6 +66,26 @@ const SETS_ALPHA_SORT: u32 = 1;
 const SETS_SELECT_ENTRY: u32 = 2;
 const SETS_CHOOSE_ENTRY: u32 = 30;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TriggerSlider {
+    Hour,
+    Effect(usize),
+}
+
+/// Scripts address controls by either their resource IDs or their original form indices.
+fn trigger_slider(word: &str, effect_start: Option<u32>) -> Option<TriggerSlider> {
+    use crate::screens::editor_tscreen::sliders::{COUNT, FIRST};
+    let index = match word.strip_prefix('%').map(strtoul_0) {
+        Some(x::CONDITION_HOUR_INDEX) => return Some(TriggerSlider::Hour),
+        Some(index) => index.checked_sub(effect_start?)?,
+        None => match strtoul_0(word) {
+            0x942 => return Some(TriggerSlider::Hour),
+            id => id.checked_sub(FIRST)?,
+        },
+    };
+    (index < COUNT as u32).then_some(TriggerSlider::Effect(index as usize))
+}
+
 /// The former trigger tab radios occupied logical indices 98..=102.
 fn trigger_radio(word: &str) -> Option<u32> {
     use crate::screens::editor_tscreen::EE_SCREENS_SETS_TAB_FIRST;
@@ -1001,17 +1021,18 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "slider" {
-                use crate::screens::editor_tscreen::sliders::{COUNT, FIRST};
-                let effect_index = if let Some(raw) = w1.strip_prefix('%') {
-                    let start = x::editor_snapshot().trigger_draft.effect_slider_start;
-                    start.and_then(|start| strtoul_0(raw).checked_sub(start))
-                } else {
-                    strtoul_0(w1).checked_sub(FIRST)
-                };
-                if let Some(index) = effect_index.filter(|&i| i < COUNT as u32) {
-                    return crate::screens::editor_form_ffi::update_effect_slider(x::editor(), index as usize, |s| {
-                        s.set(l(2) as i32)
-                    });
+                match trigger_slider(w1, x::editor_snapshot().trigger_draft.effect_slider_start) {
+                    Some(TriggerSlider::Hour) => {
+                        return crate::screens::editor_tabsx::update_condition_hour(x::editor(), |hour| {
+                            hour.set(l(2) as i32)
+                        })
+                    }
+                    Some(TriggerSlider::Effect(index)) => {
+                        return crate::screens::editor_form_ffi::update_effect_slider(x::editor(), index, |s| {
+                            s.set(l(2) as i32)
+                        })
+                    }
+                    None => {}
                 }
                 if let Some(id) = x::game_option(w1).or_else(|| {
                     x::player_row_id(w1).filter(|&id| crate::screens::editor_players::citizens_row(id).is_some())
@@ -1153,19 +1174,13 @@ pub fn step(w: &[String]) -> Step {
                     return;
                 }
             }
-            let control = x::editor_control(w1);
             if c == "radio" {
-                h(O::RadioCheck, control, &[]);
-                return;
-            }
-            let trigger = if c == "combo" {
+                h(O::RadioCheck, x::editor_control(w1), &[]);
+            } else if c == "combo" {
+                let control = x::editor_control(w1);
                 h(O::ComboSetSelection, control, &[l(2) as u32 as i64]);
-                x::TRIGGER_SELECTION_CHANGED
-            } else {
-                h(O::SliderSetValue, control, &[l(2) as i64]);
-                x::TRIGGER_RANGE_CHANGED
-            };
-            fire(control, trigger);
+                fire(control, x::TRIGGER_SELECTION_CHANGED);
+            }
         }),
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
@@ -1934,6 +1949,21 @@ pub fn g_text(v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trigger_slider_ids_and_reserved_form_indices_address_the_same_model() {
+        assert_eq!(trigger_slider("%173", None), Some(TriggerSlider::Hour));
+        assert_eq!(trigger_slider("0x942", None), Some(TriggerSlider::Hour));
+        for index in 0..4 {
+            let slider = Some(TriggerSlider::Effect(index));
+            assert_eq!(trigger_slider(&format!("%{}", 216 + index), Some(216)), slider);
+            assert_eq!(trigger_slider(&format!("{:#x}", 0x9a6 + index), None), slider);
+        }
+        for other in ["%172", "%174", "%215", "%220", "0x9a5", "0x9aa", "173", "216", "0x160", "416"] {
+            assert_eq!(trigger_slider(other, Some(216)), None);
+        }
+        assert_eq!(trigger_slider("%216", None), None);
+    }
 
     #[test]
     fn object_mode_replay_recognizes_only_the_two_radio_ids_and_indices() {
