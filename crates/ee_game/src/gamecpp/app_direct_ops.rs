@@ -101,7 +101,7 @@ mod imp {
     use ee_base::fs::path_obj::EeFsPath;
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
     use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
-    use ee_render::dx7::scrobj::{ee_dx7sc_current_mode_index, ee_dx7sc_flag, ee_dx7sc_mode_count, ee_dx7sc_set_mode};
+    use ee_render::dx7::scrobj::{ee_dx7sc_current_mode_index, ee_dx7sc_mode_count, ee_dx7sc_set_mode};
     use ee_render::ge::cppobj;
     use ee_render::ge::smallobj::{ee_ge_win_resize, ee_ge_win_size};
 
@@ -620,7 +620,6 @@ mod imp {
                         g::get!(gRasterizer) as usize,
                         sid,
                         g::get!(gMouse) as usize,
-                        ee_dx7sc_flag(screen_dx7_at(sid), 1),
                         0,
                     );
                     g::set!(gGraphics, obj.cast());
