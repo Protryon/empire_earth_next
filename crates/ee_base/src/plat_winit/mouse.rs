@@ -1,12 +1,11 @@
 //! Pointer input in client pixels. While the game owns the pointer, only raw
 //! device motion feeds its relative axes. The lobby uses the window cursor.
 use std::ffi::{c_int, c_void};
-use std::ptr::null_mut;
 use std::time::{Duration, Instant};
 
 use winit::dpi::PhysicalPosition;
 use winit::event::{DeviceEvent, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::window::{Cursor, CursorGrabMode, CursorIcon, CustomCursor, MAX_CURSOR_SIZE};
+use winit::window::{CursorGrabMode, CursorIcon};
 
 use super::{on_main, set_last_error, window::PlatWindow};
 use crate::plat_ui::event::{
@@ -231,9 +230,8 @@ pub unsafe fn PlatMouseWarp(window: *mut PlatWindow, x: i32, y: i32) {
     });
 }
 
-/// # Safety
-/// Called within the lifetime of the window system.
-pub unsafe extern "C" fn PlatCursorShow(show: c_int) {
+/// The platform cursor stays hidden while the game owns relative motion.
+pub fn PlatCursorShow(show: c_int) {
     on_main(move |_, state| {
         state.mouse.hidden = show == 0;
         if let Some(w) = &state.window {
@@ -242,80 +240,15 @@ pub unsafe extern "C" fn PlatCursorShow(show: c_int) {
     });
 }
 
-/// # Safety
-/// Called within the lifetime of the window system.
-pub unsafe fn PlatCursorSetSystem(cursor: u32) {
-    let icon = match cursor {
-        1 => CursorIcon::Pointer,
-        2 => CursorIcon::Text,
-        3 => CursorIcon::EwResize,
-        4 => CursorIcon::NsResize,
-        5 => CursorIcon::Move,
-        _ => CursorIcon::Default,
-    };
-    on_main(move |_, state| {
-        if let Some(w) = &state.window {
-            w.set_cursor(icon);
-        }
-    });
-}
-
-fn rgba(pixels: &[u32]) -> Vec<u8> {
-    pixels
-        .iter()
-        .flat_map(|pixel| {
-            let [a, r, g, b] = pixel.to_be_bytes();
-            [r, g, b, a]
-        })
-        .collect()
-}
-
-/// # Safety
-/// A non-null bgra must hold width × height packed 0xAARRGGBB pixels.
-pub unsafe fn PlatCursorCreate(
-    bgra: *const u32,
-    width: c_int,
-    height: c_int,
-    hot_x: c_int,
-    hot_y: c_int,
-) -> *mut c_void {
-    let sizes = 1..=i32::from(MAX_CURSOR_SIZE);
-    if bgra.is_null()
-        || !sizes.contains(&width)
-        || !sizes.contains(&height)
-        || !(0..width).contains(&hot_x)
-        || !(0..height).contains(&hot_y)
-    {
-        return null_mut();
-    }
-    // SAFETY: dimensions are bounded by MAX_CURSOR_SIZE, and the caller supplies the pixels.
-    let pixels = unsafe { std::slice::from_raw_parts(bgra, width as usize * height as usize) };
-    let Ok(source) = CustomCursor::from_rgba(rgba(pixels), width as u16, height as u16, hot_x as u16, hot_y as u16)
-    else {
-        return null_mut();
-    };
-    on_main(move |el, _| el.create_custom_cursor(source))
-        .map_or(null_mut(), |cursor| Box::into_raw(Box::new(cursor)).cast())
-}
-
-/// # Safety
-/// A non-null cursor must be a live handle returned by PlatCursorCreate.
-pub unsafe fn PlatCursorSet(cursor: *mut c_void) {
-    // SAFETY: the caller retains this cursor while its winit handle is cloned.
-    let cursor = unsafe { cursor.cast::<CustomCursor>().as_ref() }.cloned();
-    on_main(move |_, state| {
-        if let Some(w) = &state.window {
-            w.set_cursor(cursor.map_or_else(Cursor::default, Cursor::Custom));
-        }
-    });
-}
-
-/// # Safety
-/// A non-null cursor must be a unique, live handle returned by PlatCursorCreate.
-pub unsafe fn PlatCursorDestroy(cursor: *mut c_void) {
-    if !cursor.is_null() {
-        // SAFETY: consume exactly the Box allocated in PlatCursorCreate.
-        unsafe { drop(Box::from_raw(cursor.cast::<CustomCursor>())) };
+/// The lobby resets the system pointer before handing input back to the game.
+/// Its only cursor is the default arrow, identified by a null handle.
+pub fn PlatCursorSet(cursor: *mut c_void) {
+    if cursor.is_null() {
+        on_main(|_, state| {
+            if let Some(w) = &state.window {
+                w.set_cursor(CursorIcon::Default);
+            }
+        });
     }
 }
 
@@ -403,10 +336,5 @@ mod tests {
             let data = read(&mouse.event(&wheel, 4), PLAT_EVENT_MOUSE_WHEEL);
             assert_eq!((data.x, data.y, data.wheel, data.modifiers), (125, 43, expected, 4));
         }
-    }
-
-    #[test]
-    fn packed_cursor_pixels_keep_transparency_and_channel_order() {
-        assert_eq!(rgba(&[0x80123456, 0x00ffffff]), [0x12, 0x34, 0x56, 0x80, 255, 255, 255, 0]);
     }
 }
