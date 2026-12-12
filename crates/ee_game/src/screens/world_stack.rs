@@ -4,8 +4,9 @@
 mod layers;
 
 use super::world_form::{self, Slot};
+use crate::frame::FrameGuard;
 use core::ffi::c_void;
-use ee_base::plat_ui::{frame::FrameGuard, rect::UiRect};
+use ee_base::plat_ui::rect::UiRect;
 use std::sync::Mutex;
 
 type Handle = *mut c_void;

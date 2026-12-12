@@ -226,7 +226,7 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_ALL_DIRTY | EE_SCREENS_MF_OP_REDRAW_ALL => {
-            ee_base::plat_ui::frame::request_redraw();
+            crate::frame::request_redraw();
             0
         }
         EE_SCREENS_MF_OP_FORM_VISIBLE => super::world_stack::is_visible(form) as i64,

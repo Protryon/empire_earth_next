@@ -45,13 +45,13 @@ pub(crate) fn form_manager(form: usize) -> usize {
 // ---- gUIManager's
 
 pub(crate) fn mm_redraw_all() {
-    ee_base::plat_ui::frame::request_redraw();
+    crate::frame::request_redraw();
 }
 pub(crate) fn manager_lock_for_copy() {
-    ee_base::plat_ui::frame::enter();
+    crate::frame::enter();
 }
 pub(crate) fn manager_unlock_for_copy() {
-    ee_base::plat_ui::frame::leave();
+    crate::frame::leave();
 }
 pub(crate) fn manager_form(form: u32) -> usize {
     form_by_id(form) as usize

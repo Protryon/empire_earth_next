@@ -76,7 +76,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         }
         EE_SCREENS_SEFMX_MANAGER_EDITOR => return Some(out(i, crate::screens::ui_objects::editor_form() as usize)),
         EE_SCREENS_SEFMX_REDRAW_ALL => {
-            ee_base::plat_ui::frame::request_redraw();
+            crate::frame::request_redraw();
         }
         // ---- the fonts and the game's flags
         EE_SCREENS_SEFMX_FONT_SMALL => {
@@ -403,7 +403,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     match op {
         // ---- the host ops
         EE_SCREENS_SEUN_OP_REDRAW => {
-            ee_base::plat_ui::frame::request_redraw();
+            crate::frame::request_redraw();
         }
         EE_SCREENS_SEUN_OP_CLEAR_SELECTION => {
             crate::screens::editor_calls::sefm_call(editor(), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
@@ -424,7 +424,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEUNX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
         EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
         EE_SCREENS_SEUNX_REDRAW_ALL => {
-            ee_base::plat_ui::frame::request_redraw();
+            crate::frame::request_redraw();
         }
         EE_SCREENS_SEUNX_TYPE_AT => {
             let classes = crate::screens::editor_form_ffi::unit_classes(p[1]);

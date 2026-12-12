@@ -523,6 +523,7 @@ mod goal_op_tables {
 
 /// The crate ee_app before the restructure.
 pub mod app;
+mod frame;
 /// The crate ee_screens before the restructure.
 pub mod screens;
 // EE-SIM's driver (TEST ONLY): the headless simulation's options, menus, run, samples and report

@@ -593,9 +593,9 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
     Some(match op {
         EE_SCREENS_UI_OP_LOCK | EE_SCREENS_UI_OP_UNLOCK if a == 0 => {
             if op == EE_SCREENS_UI_OP_LOCK {
-                ee_base::plat_ui::frame::enter();
+                crate::frame::enter();
             } else {
-                ee_base::plat_ui::frame::leave();
+                crate::frame::leave();
             }
             0
         }
@@ -648,7 +648,7 @@ pub(crate) fn ui_message_manager(op: u32, a: i64) -> Option<i64> {
         EE_SCREENS_UI_OP_ON_STACK => direct::manager(manager()).is_some_and(|m| m.on_stack(a as direct::Cpp)) as i64,
         EE_SCREENS_UI_OP_VISIBLE => direct::manager(manager()).is_some_and(|m| m.is_visible(a as direct::Cpp)) as i64,
         EE_SCREENS_UI_OP_REDRAW => {
-            ee_base::plat_ui::frame::request_redraw();
+            crate::frame::request_redraw();
             0
         }
         _ => return None,
@@ -708,9 +708,9 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
         }
         EE_SCREENS_UG_OP_COPY_LOCK => {
             if a != 0 {
-                ee_base::plat_ui::frame::enter();
+                crate::frame::enter();
             } else {
-                ee_base::plat_ui::frame::leave();
+                crate::frame::leave();
             }
             0
         }

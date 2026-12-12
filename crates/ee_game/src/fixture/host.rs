@@ -306,7 +306,7 @@ pub fn with_write_lock<T>(f: impl FnOnce() -> T) -> Option<T> {
 
 /// The UI's copy lock taken for the closure's time.
 pub fn with_ui_lock<T>(f: impl FnOnce() -> T) -> T {
-    let _frame = ee_base::plat_ui::frame::FrameGuard::hold();
+    let _frame = crate::frame::FrameGuard::hold();
     f()
 }
 

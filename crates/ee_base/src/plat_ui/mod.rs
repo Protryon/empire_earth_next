@@ -6,7 +6,6 @@ pub mod blank_glyphs;
 pub mod control;
 pub mod event;
 pub mod font;
-pub mod frame;
 pub mod keys;
 pub mod label_fit;
 pub mod layout;
