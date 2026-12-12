@@ -175,7 +175,9 @@ pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
 }
 
 pub(crate) fn owns_control(index: u32) -> bool {
-    fixed_label(index)
+    // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
+    matches!(index, 95..=99 | 224 | 254)
+        || fixed_label(index)
         || super::hud::fits_text(index)
         || super::hud::is_lag_icon(index)
         || super::hud::model_button(index)

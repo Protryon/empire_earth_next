@@ -19,7 +19,7 @@ use ee_ui::controlobj::{EeUiControlCall as C, EeUiControlSlot as Slot};
 use ee_ui::ctlslots::slot_long;
 use ee_ui::direct::{self, Cpp};
 
-use crate::screens::game_cpp::{EeScreensShimText, EeScreensShimULongOut};
+use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{differs, label_set_text, label_text, wide_bytes, BoxCallHead, CppWide, FormCallHead};
 use crate::screens::hud_fields::{EeScreensStatusBarFields as SbaF, EeScreensUpgradeCallObjects};
 use crate::screens::scratch::EeScreensScratch as S;
@@ -141,36 +141,6 @@ pub(crate) fn label_append_wide(label: usize, w: usize) {
     // SAFETY: the caller's live string
     let t = direct::c_text(&unsafe { wide_bytes(w as *const CppWide) });
     direct::label_call(ui(label), ee_ui::labelobj::EeUiLabelCall::SetText, t.as_ptr() as isize, 0);
-}
-
-// ---- the unit hack's object list (the main game form's kMainGameTempObjectList combo box)
-
-fn uh_objects(form: usize) -> Cpp {
-    direct::control(ui(form), crate::screens::ui_ids::EEMainGameControl::kMainGameTempObjectList as u32)
-}
-/// `kControlTriggerSelectionChanged`.
-const TRIGGER_SELECTION_CHANGED: isize = 1003;
-pub(crate) fn uh_combo_append(form: usize, line: EeScreensShimText) {
-    combo_append(uh_objects(form), text(line));
-}
-pub(crate) fn uh_combo_trigger(form: usize) -> usize {
-    direct::control_call(uh_objects(form), C::TriggerEvent, TRIGGER_SELECTION_CHANGED, 0) as usize
-}
-pub(crate) fn uh_combo_set_trigger(form: usize, event: usize) {
-    direct::control_call(uh_objects(form), C::SetTrigger, TRIGGER_SELECTION_CHANGED, event as isize);
-}
-pub(crate) fn uh_combo_select_first(form: usize) {
-    direct::combo_call(uh_objects(form), Co::SetCurrentSelection, 0, 0);
-}
-pub(crate) fn uh_combo_clear(form: usize) {
-    direct::combo_call(uh_objects(form), Co::DeleteAllEntries, 0, 0);
-}
-/// `GetCurrentSelection(*selection)`.
-pub(crate) fn uh_combo_selection(form: usize, selection: EeScreensShimULongOut) {
-    if let Some(s) = direct::combo_call(uh_objects(form), Co::Selection, 0, 0) {
-        // SAFETY: the out number of the call
-        unsafe { *selection.0 = s as u32 };
-    }
 }
 
 // ---- gMouse, gUnitPicker, the sound manager
