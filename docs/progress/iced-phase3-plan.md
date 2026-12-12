@@ -1825,3 +1825,19 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     the unsafe ratchet, formatting on touched Rust files, the fixture part of the in-process selftest run
     independently on Linux, and a switch check. Still pending are live multiplayer rows, the full frozen
     reference gate, other lane gates and the Windows harness selftest.
+
+- 2026-12-12, Linux integration on `p3-linux-check` from `564ec8e31`. Dynamic HUD labels, the splash,
+  typed raster callbacks and unit load forwarding were tested together. The HUD and splash changes together
+  made the last import of `label_set_text` in `ui_direct.rs` unused. Removed it after the live build.
+  - The Linux release fixture ran a seed 2 random game for 12 seconds under Xvfb on each build. The pointer
+    had to be moved over Multiplayer with the fixture on both builds for the main menu help banner to appear.
+    Gameplay, physics and minimap checks passed. At tolerance 8 the first gameplay frames differed by zero
+    pixels and the later play frames by five pixels in the top right. Both recorded 180 triangle draws per
+    60 scenes during play with `EE_GX_STATS=60`. These were wall-clock captures. Frozen-reference checks,
+    renderer scenes with a fixed simulation tick, live multiplayer and Windows gates remain open.
+  - Seed 2 save/load at 1000 seconds on the baseline diverged in units and OOS at game ms 1001000.
+    The combined release loaded the same baseline save. The oracle's `load_difference` matched all 1943
+    ticks against uninterrupted baseline play through PT 43204. The Linux evidence is under
+    `build/rust_oracle/p3-linux-before` and `build/rust_oracle/p3-linux-integrated`.
+  - For the full game tests on this checkout, run `python3 -I tools/fetch_posix.py fonts-cjk` as well.
+    The font audit reads toolchain/fonts-cjk. The regular media download alone left that directory absent.
