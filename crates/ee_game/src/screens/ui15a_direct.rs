@@ -901,19 +901,6 @@ fn se_rust() -> *const crate::screens::editor_form_ffi::EeScreensSeForm {
     crate::screens::editor_form_ffi::editor_rust()
 }
 
-/// `editor->GetTab(tab_index)` (`initialized(GetSlot(GROUP + tab))`).
-fn se_tab(tab_index: i32) -> usize {
-    use crate::screens::editor_form::EE_SCREENS_SEFM_GROUP;
-    // SAFETY: live editor form's tab group slot
-    unsafe {
-        let group = crate::screens::editor_form_ffi::ee_screens_sefm_get(
-            se_rust(),
-            EE_SCREENS_SEFM_GROUP.wrapping_add(tab_index as u32),
-        );
-        crate::screens::editor_groups_ffi::initialized(group)
-    }
-}
-
 pub(crate) fn copy_first_player_to_all() {
     se_player_call(|tab, h| tab.copy_first_to_all(h));
 }
@@ -931,7 +918,9 @@ pub(crate) fn choose_player_count(line: usize) {
 fn se_player_call(
     run: impl FnOnce(&crate::screens::editor_players::Players, &mut dyn crate::screens::editor_players::SeplHost),
 ) {
-    let group = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
+    let group = crate::screens::editor_form_ffi::editor_handle(
+        crate::screens::editor_form::EE_SCREENS_SEFM_GROUP + crate::screens::editor_groups::TAB_PLAYERS,
+    );
     crate::screens::editor_calls::with_players(group, run);
 }
 
@@ -995,19 +984,6 @@ pub(crate) fn move_technology(form: usize, arrow: crate::screens::editor_players
         sea_new_and_release(
             crate::screens::editor_whole::EE_SCREENS_SEW_TECH_TREE,
             [first, last, player + 1, i32::from(from_enabled)],
-        );
-    }
-}
-
-pub(crate) fn sh_select_tab(_control: usize, tab: u8, page: i32) {
-    // SAFETY: live editor form
-    unsafe {
-        crate::screens::editor_form_ffi::ee_screens_sefm_call(
-            se_rust(),
-            crate::screens::editor_form::EE_SCREENS_SEFM_SELECT_TAB,
-            (tab as i32) | (page << 8),
-            core::ptr::null_mut(),
-            core::ptr::null(),
         );
     }
 }
@@ -2348,8 +2324,10 @@ pub(crate) fn uim_show_information(main: usize, info: usize) {
 }
 
 /// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
-pub(crate) fn uim_select_tab(tab: u8, b: i64) {
-    sh_select_tab(0, tab, b as i32);
+pub(crate) fn uim_select_tab(tab: u8, page: i64) {
+    if let Ok(index) = usize::try_from(page) {
+        crate::screens::editor_form_ffi::select_group(tab.into(), index);
+    }
 }
 
 // ---- EEUserInterface.cpp's window events & misc shims

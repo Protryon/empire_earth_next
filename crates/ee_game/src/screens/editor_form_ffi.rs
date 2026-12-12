@@ -381,6 +381,11 @@ pub(crate) fn editor_selection_box() -> Option<ee_base::math::types::GeRectangle
     .flatten()
 }
 
+/// The editor can be scaled after construction. Help popups and the minimap use the same live bounds.
+pub(crate) fn editor_bounds(shell: *mut c_void) -> Option<ee_base::plat_ui::rect::UiRect> {
+    ee_ui::direct::form_rect(shell)
+}
+
 pub(crate) fn editor_snapshot() -> EditorModel {
     read_editor(crate::screens::ui_objects::editor_form() as usize, EditorForm::snapshot).unwrap_or_default()
 }
@@ -391,7 +396,16 @@ pub(crate) fn editor_handle(slot: u32) -> usize {
 
 pub(crate) fn select_tab(index: u32) {
     if let Some(tab) = EDITOR_TABS.get(index as usize) {
-        crate::screens::ui15a_direct::sh_select_tab(0, tab.flag as u8, index as i32);
+        select_group(tab.flag, index as usize);
+    }
+}
+
+/// The UI message supplies the group flag separately from the page index.
+/// Selection can reenter the editor through the outgoing tab's save callbacks.
+pub(crate) fn select_group(flag: u32, index: usize) {
+    // SAFETY: the UI thread owns the active editor during the synchronous tab switch.
+    if let Some(form) = unsafe { editor_rust().as_ref() } {
+        form.0.select_tab(&mut Host, flag, index);
     }
 }
 
@@ -527,9 +541,8 @@ pub unsafe fn ee_screens_sefm_selected(form: *const EeScreensSeForm, index: isiz
     }
 }
 
-/// One of the form's members (`EE_SCREENS_SEFM_BUILD` ...): `a` its number (a flag, the tab's control group | its
-/// tab << 8), `p` its object (a unit, a load event), `r` its rectangle (four floats or
-/// NULL). Returns the member's result (the trigger-only save's) or whether the form's own
+/// Dispatch one editor form operation with its flag, object and optional four-float rectangle.
+/// Returns the member's result (the trigger-only save's) or whether the form's own
 /// `UpdateKeyboard` / `UpdateMouse` runs.
 ///
 /// # Safety
@@ -550,7 +563,6 @@ pub unsafe fn ee_screens_sefm_call(
     let p = p as usize;
     match what {
         EE_SCREENS_SEFM_BUILD => f.build(h),
-        EE_SCREENS_SEFM_SELECT_TAB => f.select_tab(h, (a & 0xff) as u32, (a >> 8) as usize),
         EE_SCREENS_SEFM_LEAVE_TAB => f.leave_tab(h),
         EE_SCREENS_SEFM_ENTER_FULL_VIEW => f.enter_full_view(h),
         EE_SCREENS_SEFM_LEAVE_FULL_VIEW => f.leave_full_view(h),
@@ -573,15 +585,11 @@ pub unsafe fn ee_screens_sefm_call(
             f.copy_data(h);
             return whole(&mut cpp, f.shell(), true, EE_SCREENS_SEFMX_BASE_COPY_DATA);
         }
-        EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE => {
-            if f.update_keyboard(h) {
-                super::hud_shortcuts::live::Owner::Editor(f).dispatch();
-            }
+        EE_SCREENS_SEFM_UPDATE_KEYBOARD_WHOLE if f.update_keyboard(h) => {
+            super::hud_shortcuts::live::Owner::Editor(f).dispatch();
         }
-        EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE => {
-            if f.update_mouse(h) {
-                super::camera_ffi::pointer(super::camera::View::Editor);
-            }
+        EE_SCREENS_SEFM_UPDATE_MOUSE_WHOLE if f.update_mouse(h) => {
+            super::camera_ffi::pointer(super::camera::View::Editor);
         }
         _ => {}
     }

@@ -459,6 +459,14 @@ pub(crate) fn creates_toolkit_control(form: u32, slot: u32) -> bool {
     form == FORM_MAIN_GAME && !hud_model::owns_control(slot)
 }
 
+/// A model-backed screen can be opened before it is on the stack. Only world
+/// forms depend on an allocated manager entry.
+pub(crate) fn form_available(id: u32) -> bool {
+    use ee_ui::direct;
+    nav::model_backed(id).is_some()
+        || (creates_toolkit_form(id) && !direct::form_by_id(direct::manager_of(core::ptr::null_mut()), id).is_null())
+}
+
 /// Navigate by screen ID. A swap removes exactly one layer, even when it crosses
 /// between an iced overlay and the running game or editor.
 pub(crate) fn navigate(manager: *mut std::ffi::c_void, id: u32, swap: bool) {
@@ -531,7 +539,7 @@ fn push_screen(screen: ScreenId, modal: Option<Box<crate::screens::dialog::model
     // music (`UIManager::Push` opened the form, then activated it)
     #[cfg(not(test))]
     bridge::menus::nav_opened(screen);
-    play_row_music(screen);
+    activate_row_music(screen);
 }
 
 /// Edit box `control`'s text in the model of the model-backed screen whose logic runs (its host has no form:
@@ -810,7 +818,7 @@ fn pop_screen(activate_below: bool) -> bool {
             // the toolkit's top form (the main game form resumes the game its leaving paused)
             if activate_below {
                 match mailbox(|m| m.nav.top(&toolkit)) {
-                    Some(below) => play_row_music(below),
+                    Some(below) => activate_row_music(below),
                     None => toolkit_top_call(ee_ui::formobj::EeUiFormSlot::Activate),
                 }
             }
@@ -854,6 +862,13 @@ pub(crate) fn row_music(screen: ScreenId) -> Vec<u8> {
         ScreenId::Settings => with_settings(|m| m.music.clone()),
         _ => b"none".to_vec(),
     }
+}
+
+/// Opening a screen selects music synchronously. Remember the selection until
+/// publication, as an in-game swap may already have restored the default track.
+fn activate_row_music(screen: ScreenId) {
+    play_row_music(screen);
+    mailbox(|m| m.activated_music = Some(screen));
 }
 
 /// Play the screen's music independently of the toolkit's form stack.
@@ -1216,7 +1231,7 @@ fn pump_pass() {
         // that never shows has this line and not the other
         debug_out(&format!("iced: stack {ids:?} published\n"));
     }
-    if let Some(&top) = ids.last().filter(|s| top_changed && s.is_model_backed()) {
+    if let Some(top) = mailbox(|m| m.uncovered_music(ids.last().copied())) {
         // uncovered (a toolkit form over it closed): its form's activation, the row's music
         play_row_music(top);
     }

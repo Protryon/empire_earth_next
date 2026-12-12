@@ -100,7 +100,7 @@ impl View {
 
 /// Deliver motion during a grab, then wheel
 /// movement, then middle-button transitions in the same order as the form did.
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub(crate) struct CameraPointer {
     pub moved: bool,
     pub wheel: bool,

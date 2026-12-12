@@ -1,7 +1,7 @@
 //! Live toolkit host adapters for the scenario editor shell, sub-screens, and triggers editor.
 
 #[cfg(not(test))]
-use ee_ui::direct::{self, Cpp};
+use core::ffi::c_void;
 
 #[cfg(not(test))]
 use super::super::{editor_subscreens, hud};
@@ -42,12 +42,17 @@ fn dispatch_toolbar(control: u32) -> bool {
     true
 }
 
+#[cfg(not(test))]
+fn editor_size(form: *mut c_void) -> (f32, f32) {
+    crate::screens::editor_form_ffi::editor_bounds(form).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0))
+}
+
 /// Fit once when a hover matures. The popup stays at that position until the hover changes.
 #[cfg(not(test))]
-fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
+fn read_help_popup(form: *mut c_void) -> Option<editor_subscreens::help::HelpPopup> {
     use crate::iced_ui::toolkit_text::{ControlFont, ToolkitFont};
     use crate::screens::editor_form_ffi;
-    use ee_base::plat_ui::label_fit::{location_rects, TEXT_LABEL_MARGIN};
+    use ee_base::plat_ui::label_fit::{help_popup_location, location_rects, TEXT_LABEL_MARGIN};
     use ee_base::plat_ui::rect::{UiPoint, UiRect};
 
     let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
@@ -66,8 +71,11 @@ fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
         let width = lines.iter().map(|line| font.measure(line)).max()? + TEXT_LABEL_MARGIN as i32;
         let height = font.line_height() * lines.len() as i32;
         let [x, y] = help.pointer;
-        let at = direct::form(form)?
-            .tooltip_origin(UiPoint { x: x as f32, y: y as f32 }, UiRect::new(0.0, 0.0, width as f32, height as f32))?;
+        let at = help_popup_location(
+            UiPoint { x: x as f32, y: y as f32 },
+            UiRect::new(0.0, 0.0, width as f32, height as f32),
+            editor_form_ffi::editor_bounds(form)?,
+        );
         let (x, y) = (at.x as i32, at.y as i32);
         editor_form_ffi::update_model(form as usize, |state| {
             if state.help == help {
@@ -83,7 +91,7 @@ fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
 
 /// A model transition starts the timer once per target, even when neighbouring controls share help text.
 #[cfg(not(test))]
-fn pointer_at(form: Cpp, x: i32, y: i32) {
+fn pointer_at(form: *mut c_void, x: i32, y: i32) {
     use crate::screens::editor_form_ffi;
     let mut changed = None;
     editor_form_ffi::update_model(form as usize, |state| changed = state.move_pointer(x, y));
@@ -94,7 +102,7 @@ fn pointer_at(form: Cpp, x: i32, y: i32) {
 }
 
 #[cfg(not(test))]
-pub(crate) struct LiveScenarioEditorHost(pub(crate) Cpp);
+struct LiveScenarioEditorHost(*mut c_void);
 
 #[cfg(not(test))]
 impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
@@ -212,8 +220,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        let size = direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0));
-        live_minimap(size, rect_w, rect_h)
+        live_minimap(editor_size(self.0), rect_w, rect_h)
     }
 
     fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
@@ -255,7 +262,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
 }
 
 #[cfg(not(test))]
-pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snapshot {
+pub(crate) fn read_scenario_editor_snapshot(form: *mut c_void) -> scenario_editor::Snapshot {
     scenario_editor::Snapshot::read(&mut LiveScenarioEditorHost(form))
 }
 
@@ -277,7 +284,7 @@ fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
+pub(crate) fn dispatch_scenario_editor_action(form: *mut c_void, action: scenario_editor::Action) {
     match action {
         scenario_editor::Action::Minimap(input) => dispatch_editor_minimap(input),
         scenario_editor::Action::SelectUnitFilter(filter) => {
@@ -592,12 +599,12 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
 }
 
 #[cfg(not(test))]
-pub(crate) fn read_editor_subscreens_snapshot(form: Cpp) -> editor_subscreens::Snapshot {
+pub(crate) fn read_editor_subscreens_snapshot(form: *mut c_void) -> editor_subscreens::Snapshot {
     editor_subscreens::Snapshot::read(&mut LiveScenarioEditorHost(form))
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscreens::Action) {
+pub(crate) fn dispatch_editor_subscreens_action(form: *mut c_void, action: editor_subscreens::Action) {
     match action {
         editor_subscreens::Action::MoveTechnology(arrow) => {
             crate::screens::ui15a_direct::move_technology(form as usize, arrow);
@@ -743,7 +750,7 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
 }
 
 #[cfg(not(test))]
-struct LiveEditorTriggersHost(Cpp, crate::screens::editor_form::EditorModel);
+struct LiveEditorTriggersHost(*mut c_void, crate::screens::editor_form::EditorModel);
 
 #[cfg(not(test))]
 impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
@@ -802,13 +809,12 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
-        let size = direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0));
-        live_minimap(size, rect_w, rect_h)
+        live_minimap(editor_size(self.0), rect_w, rect_h)
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snapshot {
+pub(crate) fn read_editor_triggers_snapshot(form: *mut c_void) -> editor_triggers::Snapshot {
     editor_triggers::Snapshot::read(&mut LiveEditorTriggersHost(
         form,
         crate::screens::editor_form_ffi::editor_snapshot(),
@@ -816,7 +822,7 @@ pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snaps
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
+pub(crate) fn dispatch_editor_triggers_action(form: *mut c_void, action: editor_triggers::Action) {
     match action {
         editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input),
         editor_triggers::Action::EditClause(edit) => crate::screens::editor_form_ffi::edit_clause(edit),

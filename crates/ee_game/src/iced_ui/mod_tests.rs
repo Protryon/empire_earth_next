@@ -6,6 +6,22 @@ use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
 
 #[test]
+fn scenario_picker_swap_uses_model_screens_before_any_form_is_allocated() {
+    assert!(form_available(FORM_SCENARIO_INTRO));
+    assert!(form_available(FORM_SCENARIO_LOAD));
+    assert!(!form_available(0));
+    let mut state = mailbox::Mailbox::default();
+    state.stack.push(ScreenId::PauseMenu);
+    state.activated_music = Some(ScreenId::ScenarioPicker);
+    // Publishing the picker after the temporary override was restored must not restart the theme.
+    assert_eq!(state.uncovered_music(Some(ScreenId::ScenarioPicker)), None);
+    // A later return from the world still activates the uncovered row.
+    state.stack = vec![ScreenId::Hud];
+    assert_eq!(state.uncovered_music(Some(ScreenId::ScenarioPicker)), Some(ScreenId::ScenarioPicker));
+    assert_eq!(state.uncovered_music(Some(ScreenId::Hud)), None);
+}
+
+#[test]
 fn load_screens_use_the_menu_theme_except_during_an_in_game_swap() {
     use ScreenId::{InGameLoad, LoadSave, ScenarioPicker};
     let original = row_music(ScenarioPicker);

@@ -2,7 +2,7 @@
 //! (`run_menu_action`, lane P3-1).
 
 #[cfg(not(test))]
-use ee_ui::direct::Cpp;
+use core::ffi::c_void;
 
 #[cfg(not(test))]
 use super::super::actions::MenuAction;
@@ -22,16 +22,15 @@ use super::hud::read_hud_snapshot;
 #[cfg(not(test))]
 use super::setup::{read_civ_builder_snapshot, read_civ_choice_snapshot, read_random_map_snapshot};
 
-/// The texts (or snapshot) of `screen` as it opens, read from its toolkit form `form`.
+/// Read the opening screen model. Only the scenario editor needs its world form.
 #[cfg(not(test))]
-pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
-    let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+pub(crate) fn read_opened(screen: ScreenId, form: *mut c_void) -> OpenedTexts {
+    let mut host = crate::screens::menus_ffi::Form::model();
     match screen {
         ScreenId::MainMenu => OpenedTexts::MainMenu(main_menu::Texts::read(&mut host)),
         ScreenId::SinglePlayer => OpenedTexts::SinglePlayer(single_player::Texts::read(&mut host)),
-        // model-backed: its controls are the model's (the formless host)
         ScreenId::Settings => OpenedTexts::Settings(Box::new(settings::Texts::read(
-            &mut crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut()),
+            &mut host,
             crate::screens::settings_form_ffi::is_in_game(),
         ))),
         ScreenId::RandomMap => OpenedTexts::RandomMap(Box::new(read_random_map_snapshot())),
@@ -141,7 +140,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
 
 /// A screen that stays up: its live state read again, handed to the graphics thread when it changed.
 #[cfg(not(test))]
-pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
+pub(crate) fn poll_screen(screen: ScreenId, form: *mut c_void) {
     if screen == ScreenId::RandomMap {
         let snap = read_random_map_snapshot();
         mailbox(|m| {
@@ -188,7 +187,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::Diplomacy {
-        let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
+        let mut host = crate::screens::menus_ffi::Form::model();
         let snap = diplomacy::Snapshot::read(&mut host);
         mailbox(|m| {
             if m.last_diplomacy.as_ref() != Some(&snap) {
@@ -392,17 +391,17 @@ pub(in crate::iced_ui) fn nav_opened(screen: ScreenId) {
         ScreenId::PauseMenu => crate::screens::main_game_options_ffi::opened(),
         // its hot keys, the player's recipients checked (hidden for an observer), the radios' events (the model's)
         ScreenId::ChatInput => {
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::chat_ffi::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CH_OPEN);
         }
         // the players' rows: names, stances, check boxes, the pending tributes at 0, the buttons' events (the model's)
         ScreenId::Diplomacy => {
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::diplomacy_ffi::dispatch(&mut host, crate::screens::diplomacy::EE_SCREENS_DS_OPEN);
         }
         // the game paused, the log's lines into its label (the screen's model's)
         ScreenId::ChatLog => {
-            let mut host = crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut());
+            let mut host = crate::screens::menus_ffi::Form::model();
             crate::screens::chat_ffi::dispatch(&mut host, crate::screens::chat::EE_SCREENS_CL_OPEN);
         }
         // the map backdrop, the buttons that apply, then the sound, the briefing or the start (the screen's model's):

@@ -133,6 +133,8 @@ pub(super) struct Mailbox {
     pub(super) modal_changed: bool,
     /// the model-backed screens' `SwitchToForm` / `OpenForm` waiting for the UI thread's message, in order
     pub(super) screen_requests: std::collections::VecDeque<nav::ScreenRequest>,
+    /// The row selected during synchronous navigation since the last pump.
+    pub(super) activated_music: Option<ScreenId>,
     /// Play Scenario temporarily clears this row while replacing the in-game menu.
     pub(super) scenario_music: Option<Vec<u8>>,
     /// the civilization builder's forms' model (the UI thread's: `with_civ_builder`)
@@ -287,6 +289,13 @@ pub(super) struct Mailbox {
 }
 
 impl Mailbox {
+    /// A world form may disappear without an explicit pop on the model stack.
+    /// Resume the uncovered screen, unless its activation already selected music.
+    pub(super) fn uncovered_music(&mut self, top: Option<ScreenId>) -> Option<ScreenId> {
+        let selected = self.activated_music.take();
+        top.filter(|screen| screen.is_model_backed() && top != selected && top != self.stack.last().copied())
+    }
+
     /// A screen (re)opened with `texts`: its snapshot is the one later polls compare against, and no older refresh
     /// is pending for it.
     #[cfg_attr(test, allow(dead_code))]

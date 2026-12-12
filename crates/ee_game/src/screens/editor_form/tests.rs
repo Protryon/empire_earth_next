@@ -265,6 +265,18 @@ fn build_makes_the_controls_in_order() {
 /// `SelectTab`: the full view entered for the player tab, the old group left and its controls disabled, the new
 /// group enabled, entered and loaded; the brush highlight for the terrain tab.
 #[test]
+fn unknown_tab_leaves_the_active_page_and_host_untouched() {
+    let form = EditorForm::new(0x50);
+    let mut host = Rec::default();
+    form.select_tab(&mut host, 4, 5);
+    let before = form.snapshot();
+    host.log.clear();
+    form.select_tab(&mut host, 1, EDITOR_TABS.len());
+    assert_eq!(form.snapshot(), before);
+    assert!(host.log.is_empty());
+}
+
+#[test]
 fn select_tab_switches_groups() {
     let form = EditorForm::new(0x50);
     for g in 0..7 {

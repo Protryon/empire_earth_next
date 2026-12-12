@@ -7,7 +7,6 @@
 
 use ee_audio::sound::conductorobj;
 use ee_audio::sound::managerobj;
-use ee_ui::direct;
 
 use ee_sim::world::{PlayerView, WorldView};
 
@@ -69,7 +68,7 @@ impl ViewHost for Form {
         crate::screens::chat_log_ffi::text(index, which)
     }
     fn form_exists(&mut self, id: u32) -> bool {
-        !direct::form_by_id(direct::manager_of(core::ptr::null_mut()), id as u32).is_null()
+        crate::iced_ui::form_available(id)
     }
     fn lobby_slot(&mut self, index: u32) -> (u32, bool, u32, Vec<u8>) {
         let p =

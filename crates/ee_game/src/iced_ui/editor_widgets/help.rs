@@ -1,7 +1,7 @@
 //! The scenario editor's help label (logical control 0x10): a white
 //! label fitted to the hovered control's help string in `gU531934`, black text, shown by the form's tool tips after
 //! the pointer rests 600 ms on a control with help (`UIForm::UpdateHelpText`) at the popup location
-//! (`form_state::help_popup_location`: 32 pixels below the pointer, kept inside the form), with the tool tip's
+//! (`label_fit::help_popup_location`: 32 pixels below the pointer, kept inside the form), with the tool tip's
 //! shadow (`kToolTipShadowOpacity` black, 3 pixels right and down). The editor model owns the delay and fitted rectangle.
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
