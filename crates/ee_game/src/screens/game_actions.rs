@@ -454,8 +454,6 @@ pub const EE_SCREENS_GA_N_OPTIONS: i64 = 20;
 pub const EE_SCREENS_GA_N_CONNECT_ADDRESS: i64 = 21;
 /// The connection request (i1 the firewall flag) made, started (i2 set) and given as local input.
 pub const EE_SCREENS_GA_N_REQUEST: i64 = 22;
-/// The lobby's open event: the client's (i1 set) or the server's.
-pub const EE_SCREENS_GA_N_LOBBY_EVENT: i64 = 23;
 /// `gPlayerName` = `mPlayerName` (i1 0) or the Sierra user id setting.
 pub const EE_SCREENS_GA_N_SET_NAME: i64 = 24;
 pub const EE_SCREENS_GA_N_DETECTED_COUNT: i64 = 25;
@@ -1949,7 +1947,6 @@ impl<'a, H: GaHost> Ga<'a, H> {
             2 | 3 => {
                 if self.net(EE_SCREENS_GA_N_CONNECT_ADDRESS, &[]) == 0 {
                     self.client_request(firewall);
-                    self.net(EE_SCREENS_GA_N_LOBBY_EVENT, &[1]);
                     self.net(EE_SCREENS_GA_N_SET_NAME, &[(mode == 3) as i64]);
                 }
             }
@@ -1963,14 +1960,12 @@ impl<'a, H: GaHost> Ga<'a, H> {
                         if self.net(EE_SCREENS_GA_N_CONNECT_DETECTED, &[]) == 0 {
                             self.client_request(firewall);
                             self.net(EE_SCREENS_GA_N_SET_NAME, &[0]);
-                            self.net(EE_SCREENS_GA_N_LOBBY_EVENT, &[1]);
                         }
                         break;
                     }
                 }
             }
             0 | 4 => {
-                self.net(EE_SCREENS_GA_N_LOBBY_EVENT, &[0]);
                 self.net(EE_SCREENS_GA_N_REQUEST, &[firewall, 0]);
             }
             _ => {}

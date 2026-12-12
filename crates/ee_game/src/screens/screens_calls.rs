@@ -21,7 +21,7 @@ use crate::screens::hot_keys::{
 use crate::screens::lobby_form::{
     EE_SCREENS_GAME_LE_DISCONNECT, EE_SCREENS_GAME_LE_PLAYER_INFO, EE_SCREENS_GAME_LE_RULE,
     EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS, EE_SCREENS_GAME_LE_SEND_OPTION, EE_SCREENS_GAME_LE_SET_OPTION,
-    EE_SCREENS_GAME_LE_START_LOADING, EE_SCREENS_GAME_LE_START_PING,
+    EE_SCREENS_GAME_LE_START_LOADING,
 };
 use crate::screens::main_game::{
     EE_SCREENS_GAME_MG_CLEAR_GATE_GHOSTS, EE_SCREENS_GAME_MG_ENTITY_GROUP, EE_SCREENS_GAME_MG_MARK_HIDDEN_MOVED,
@@ -408,10 +408,6 @@ fn root<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: u32) -> Opt
             c.rc_le_save_last_options();
             0
         }
-        EE_SCREENS_GAME_LE_START_PING => {
-            c.rc_le_start_ping();
-            0
-        }
         EE_SCREENS_GAME_LE_RULE => c.rc_le_rule(a, b),
         // the in-game options menu's (main_game_options.rs)
         EE_SCREENS_GAME_GO_REQUEST_PAUSE => {
@@ -593,7 +589,6 @@ mod tests {
             EE_SCREENS_GAME_CAMPAIGN_UPDATE_CHECKSUM,
             EE_SCREENS_GAME_LE_DISCONNECT,
             EE_SCREENS_GAME_LE_SAVE_LAST_OPTIONS,
-            EE_SCREENS_GAME_LE_START_PING,
             EE_SCREENS_GAME_LE_RULE,
             EE_SCREENS_GAME_GO_REQUEST_PAUSE,
             EE_SCREENS_GAME_GO_BRIEFING,

@@ -454,7 +454,6 @@ shims! {
     fn won_net() -> usize = es_direct::won_net;
     fn won_clear_game_list() = es_direct::won_clear_game_list;
     fn won_rejoin_room(flag: bool) -> bool = es_direct::won_rejoin_room;
-    fn won_leave_room() = es_direct::won_leave_room;
     fn won_info_reset() = es_direct::won_info_reset;
     fn lobby_start_time_now() = es_direct::lobby_start_time_now;
     fn server_allow_new_players(allow: bool) = es_direct::server_allow_new_players;
@@ -1973,7 +1972,6 @@ shims! {
     fn rc_campaign_update_checksum() = es_direct::rc_campaign_update_checksum;
     fn rc_le_disconnect() = es_direct::rc_le_disconnect;
     fn rc_le_save_last_options() = crate::gamecpp::preferences::set_last_lobby_options;
-    fn rc_le_start_ping() = es_direct::rc_le_start_ping;
     fn rc_le_rule(which: u32, arg: u32) -> u32 = lobby_form::le_rule;
     fn rc_go_request_pause() = es_direct::rc_go_request_pause;
     fn rc_go_exit() = cpp_direct::rc_go_exit;

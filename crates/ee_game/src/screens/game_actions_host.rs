@@ -7,7 +7,6 @@
 //! memory file, a message, the chat box) handed back and forth as pointers or kept in the host's file statics.
 
 use crate::screens::game_actions::*;
-use crate::screens::lobby_form::{EE_SCREENS_LE_ACTIVATE_CLIENT, EE_SCREENS_LE_ACTIVATE_SERVER};
 
 /// The ops whose field (i0) picks a case: their C++ key is `op << 8 | field`.
 const FIELD_OPS: [u32; 13] = [
@@ -116,10 +115,6 @@ pub const EE_SCREENS_GAH_N_CONNECT: u32 = EE_SCREENS_GA_OP_NET << 8 | 136;
 pub const EE_SCREENS_GAH_N_NEW_REQUEST: u32 = EE_SCREENS_GA_OP_NET << 8 | 137;
 pub const EE_SCREENS_GAH_N_SEND_START: u32 = EE_SCREENS_GA_OP_NET << 8 | 138;
 pub const EE_SCREENS_GAH_N_INPUT: u32 = EE_SCREENS_GA_OP_NET << 8 | 139;
-/// The screen event i1; the lobby's open event `p`; `p` dereferenced.
-pub const EE_SCREENS_GAH_N_EVENT: u32 = EE_SCREENS_GA_OP_NET << 8 | 140;
-pub const EE_SCREENS_GAH_N_OPEN_EVENT: u32 = EE_SCREENS_GA_OP_NET << 8 | 141;
-pub const EE_SCREENS_GAH_N_EVENT_RELEASE: u32 = EE_SCREENS_GA_OP_NET << 8 | 142;
 /// The Sierra user id setting = `mPlayerName`.
 pub const EE_SCREENS_GAH_N_SIERRA_ID: u32 = EE_SCREENS_GA_OP_NET << 8 | 143;
 /// The migration's begin: `mText`, `mGameName`, `mName` emptied; the owed ticks run; the client migrating.
@@ -480,12 +475,6 @@ fn net<C: GaCpp>(h: &mut Run<'_, C>, key: u32, field: i64, i: &mut [i64; 8], f: 
                 h.net_on(EE_SCREENS_GAH_N_SEND_START, message);
             }
             h.net_on(EE_SCREENS_GAH_N_INPUT, message);
-            0
-        }
-        EE_SCREENS_GA_N_LOBBY_EVENT => {
-            let kind = if i[1] != 0 { EE_SCREENS_LE_ACTIVATE_CLIENT } else { EE_SCREENS_LE_ACTIVATE_SERVER };
-            // the lobby's form is model-backed: its open event is the model's (an event code, no event object)
-            h.net_on(EE_SCREENS_GAH_N_OPEN_EVENT, kind as usize);
             0
         }
         EE_SCREENS_GA_N_SET_NAME => {
