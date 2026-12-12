@@ -1381,7 +1381,7 @@ impl WonStagingScreen {
                 Vec::new()
             }
             Message::ChatInputChanged(text) => {
-                self.chat_input = text;
+                self.chat_input = text.chars().take(256).collect();
                 Vec::new()
             }
             Message::SendChat => {
@@ -1395,7 +1395,7 @@ impl WonStagingScreen {
                 vec![Action::SendChat(trimmed)]
             }
             Message::TeamChatInputChanged(text) => {
-                self.team_chat_input = text;
+                self.team_chat_input = text.chars().take(256).collect();
                 Vec::new()
             }
             Message::SendTeamChat => {
