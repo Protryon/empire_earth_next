@@ -99,11 +99,6 @@ fn ctl_width(c: Cpp) -> u32 {
     ctl(c, |r| um_floor(r.mRectangle.width() + 1.0) as u32)
 }
 ops! {
-    // ---- a slider part of a button (a the slider)
-    /// `a->GetCurrentRangeValue()`.
-    button_slider_value => |o, a, b, f| direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as isize;
-    /// `a->SetCurrentRangeValue(b)`.
-    button_slider_set_value => |o, a, b, f| { direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::SetCurrentRangeValue, b as i32 as isize, 0); 0 };
     // ---- UIControl's record's (o the control)
     /// `theForm->GetControl(a)`.
     ctl_form_control => |o, a, b, f| form_call(form_of(o), F::Control, ul(a), 0);
@@ -425,11 +420,6 @@ ops! {
     group_set_dirty => |o, a, b, f| { virt_set_dirty(p(a), true); 0 };
     /// `((UIControl*)a)->SetRectangle(rect f)`.
     obj_part_set_rectangle => |o, a, b, f| { virt_set_rect(p(a), f); 0 };
-    /// The scroll bar uses the standard slider range handler.
-    slider_change_range => |o, a, b, f| {
-        direct::slider_call(o, crate::sliderobj::EeUiSliderCall::ChangeRange, a as u32 as isize, 0);
-        0
-    };
 }
 
 // ---- UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs): the C++ shims that only made
@@ -451,7 +441,7 @@ fn vp(c: Cpp, s: Vs, f: &[f32]) -> isize {
 }
 
 ops! {
-    /// `s->ButtonDown()` (the host's button, edit box or slider).
+    /// `s->ButtonDown()`.
     obj_button_down => |o, a, b, f| { vl(o, Vs::ButtonDown); 0 };
     /// `s->ButtonUp()`.
     obj_button_up => |o, a, b, f| { vl(o, Vs::ButtonUp); 0 };

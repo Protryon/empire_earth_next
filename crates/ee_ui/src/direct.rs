@@ -25,7 +25,6 @@ use crate::formobj::{ee_ui_form_call, EeUiFormCall, FormRef};
 use crate::groupobj::{EeUiEntityGroup, EeUiEntityGroupCall};
 use crate::managerobj::{ee_ui_manager_call, EeUiManagerCall, ManagerRef};
 use crate::obj::EeUiOp;
-use crate::sliderobj::{EeUiSlider, EeUiSliderCall};
 
 /// What a registered Rust object is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -40,8 +39,6 @@ pub enum Kind {
     Control,
     /// `UIButton`'s [`EeUiButton`] (and its subclasses': check box, radio button, blinking button...).
     Button,
-    /// `UISlider`'s [`EeUiSlider`].
-    Slider,
     /// `UIControlsTable`'s [`EeUiControlsTable`](crate::tableobj::EeUiControlsTable).
     #[cfg(test)]
     Table,
@@ -354,19 +351,6 @@ pub fn button_virtual_up(control: Cpp) {
     if let Some(b) = get_ref::<EeUiButton>(Kind::Button, control) {
         b.dispatch_button_up();
     }
-}
-
-/// One of `UISlider`'s methods; `None` when `control` is not a slider.
-pub fn slider_call(control: Cpp, call: EeUiSliderCall, a: isize, b: isize) -> Option<isize> {
-    let o = get_ref::<EeUiSlider>(Kind::Slider, control)?;
-    let mut f = buf();
-    Some(o.call_f(call, a, b, &mut f))
-}
-
-/// One of `UISlider`'s methods with the float buffer `f`; `None` when `control` is not a slider.
-pub fn slider_call_f(control: Cpp, call: EeUiSliderCall, a: isize, b: isize, f: &mut [f32; 4]) -> Option<isize> {
-    let o = get_ref::<EeUiSlider>(Kind::Slider, control)?;
-    Some(o.call_f(call, a, b, f))
 }
 
 /// One of `UIButton`'s (or a subclass's) methods with the float buffer `f`; `None` when `control` is not a button.

@@ -20,11 +20,10 @@ use crate::control_make::{EeUiTableKind as K, EeUiTableMake};
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
-use crate::lle_hosts::{ee_ui_button_host, ee_ui_slider_host};
+use crate::lle_hosts::ee_ui_button_host;
 use crate::rect::UiRect;
-use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
 
-/// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`,
+/// `UIControl` + typed shared `Arc<T>` (`UIButton`,
 /// and their zero-member subclasses).
 #[repr(C)]
 struct RustControlObj<T> {
@@ -124,24 +123,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
                 );
-                ctl.cast()
-            }
-            K::Slider => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiSlider> { head: core::mem::zeroed(), rust: None }));
-                init_head::<RustControlObj<EeUiSlider>>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeSlider,
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    0,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::Slider;
-                (*ctl).rust = Some(ee_ui_slider_new(ctl.cast(), Some(ee_ui_slider_host), m.style as u32));
                 ctl.cast()
             }
         }

@@ -65,9 +65,6 @@ impl<T> SyncCell<T> {
     }
 }
 
-/// `kControlTriggerRangeChanged` (`UISlider::ChangeRange` fires it).
-pub(crate) const TRIGGER_RANGE_CHANGED: isize = 0x3e8;
-
 /// The calls out of a whole object (numbered in ranges per class; the numbers appear in the goldens).
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,16 +111,10 @@ pub enum EeUiOp {
     /// *Pure*: the virtual `GetTabable()`.
     Tabable = 19,
 
-    // ---- UISlider
-    /// `ChangeRange(a)` through the slider host.
-    SliderChangeRange = 20,
-    /// The virtual `ButtonDown()` (the slider's, the button's).
+    /// The button press.
     ButtonDown = 21,
-    /// The virtual `ButtonUp()` (the slider's, the button's).
+    /// The button release.
     ButtonUp = 22,
-    /// The manager's `CreateBitmapForScaledControl(drag bar, f)` -> the thumb bitmap.
-    #[cfg(test)]
-    ThumbCreate = 23,
     /// Bitmap `a`'s `Dereference()`.
     BitmapRelease = 24,
     /// Bitmap `a`'s `SetLocation(f[0], f[1])`.
@@ -132,10 +123,7 @@ pub enum EeUiOp {
     /// The rasterizer's `Draw(bitmap a, GetScreenIndex())` -> its result.
     #[cfg(test)]
     BitmapDraw = 26,
-    /// *Pure*: the manager's drag bar bitmap's `GetXScale()`, `GetYScale()` -> `f[0]`, `f[1]`.
-    #[cfg(test)]
-    DragBarScale = 27,
-    /// Bitmap `a`'s `SetXYScale(f[0], f[1])` (the slider's thumb, the check box's and radio button's box).
+    /// Scale the bitmap used for a replayed check or radio control.
     BitmapSetScale = 28,
 
     // ---- UIScrollBar (its parts: the slider and the two arrow buttons, by address)
@@ -893,7 +881,6 @@ impl EeUiOp {
                 | HasMouseCapture
                 | RightButtonDown
                 | Key
-                | DragBarScale
                 | ManagerBitmap
                 | StringLength
                 | BitmapScale
