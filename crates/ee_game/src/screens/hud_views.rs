@@ -723,10 +723,11 @@ pub(crate) fn ui_game(op: u32, a: i64, b: i64) -> Option<i64> {
             0
         }
         EE_SCREENS_UG_OP_SWAP => {
-            // (a model-backed top screen of all is swapped out: `iced_ui::swap_toolkit_form`)
-            let swap =
-                if crate::iced_ui::nav_pop_swapped() { EeUiManagerCall::Push } else { EeUiManagerCall::SwapForm };
-            call(swap, a as isize);
+            // leave_map has unwound the toolkit to the game form. Discard its model-backed
+            // overlays without resuming play, then replace the game form itself. A push
+            // would reopen the HUD on summary exit after the world has been cleared.
+            while crate::iced_ui::nav_pop_swapped() {}
+            call(EeUiManagerCall::SwapForm, a as isize);
             0
         }
         EE_SCREENS_UG_OP_FORM => direct::form_by_id(manager(), a as u32) as i64,

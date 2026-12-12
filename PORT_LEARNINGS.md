@@ -47778,3 +47778,16 @@ The inline runtime reserved space for its screen assets on every thread and the 
 overflowed the default test stack, even when run alone. Boxing the runtime once on the graphics thread
 reduced the ELF TLS segment's memory size from 0x23e00 to 0x37e8 bytes. The menu replacement test then
 passed with the default stack size. The debug menu fixture exited with status 0 after explicit teardown.
+
+### Linux fixture runs and post-game exit
+
+A staged tree can carry an earlier match's Logs directory. Copying those files again into the evidence
+folder reset their modification times in directory order. An old one-computer match won the newest-log
+selection even though the live match had two computers. Leave Logs out of staging and preserve timestamps
+when collecting evidence.
+
+On leaving a match, the toolkit can already be at the game form (11) with a model-backed pause menu
+above it. Replacing just that menu left form 11 under the summary (25). Closing the summary then
+reactivated gameplay with no map. The graphics thread crashed in world_render_terrain while queueing
+effects. In leave_map's swap, pop the overlays without activating the form below, then swap out the
+game form. Exercise Pause → Exit → Summary → Exit and check that Single Player or Main Menu is drawn.
