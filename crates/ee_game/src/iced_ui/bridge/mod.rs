@@ -72,7 +72,7 @@ fn run_action(form: Cpp, action: ScreenAction) {
         ScreenAction::Menu(act) => menus::run_menu_action(form, act),
         ScreenAction::Setup(act) => setup::run_setup_action(form, act),
         ScreenAction::InGame(act) => hud::run_in_game_action(form, act),
-        ScreenAction::PostGame(act) => post_game::run_post_game_action(form, act),
+        ScreenAction::PostGame(act) => post_game::run_post_game_action(act),
         ScreenAction::Editor(EditorAction::ScenarioEditor(act)) => editor::dispatch_scenario_editor_action(form, act),
         ScreenAction::Editor(EditorAction::EditorSubscreens(act)) => {
             editor::dispatch_editor_subscreens_action(form, act)

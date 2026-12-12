@@ -65,7 +65,9 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             .unwrap_or_default();
             OpenedTexts::ChatLog(chat_log::Texts::read(&mut host, &log, centered))
         }
-        ScreenId::PostGame => OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut host))),
+        ScreenId::PostGame => {
+            OpenedTexts::PostGame(Box::new(post_game::Texts::read(&mut crate::screens::post_game_ffi::GameHost)))
+        }
         ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => {
             OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(form_id_of(form))))
         }

@@ -40,8 +40,9 @@ use crate::screens::main_game_options::{
 };
 use crate::screens::menus::*;
 #[cfg(test)]
-use crate::screens::post_game::EE_SCREENS_GAME_PGS_SCREENSHOTS;
-use crate::screens::post_game::{EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_NAME};
+use crate::screens::post_game::{
+    EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_GAME_PGS_SCREENSHOTS, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_NAME,
+};
 use crate::screens::save_load::{
     EE_SCREENS_GAME_CTS_PROCESSED, EE_SCREENS_GAME_FREE_CAMERA, EE_SCREENS_GAME_MULTIPLAYER_SESSION,
     EE_SCREENS_GAME_SAVED_MAIN_FORM, EE_SCREENS_GAME_SCREEN_ACTIVE, EE_SCREENS_TEXT_LOAD_SAVED_NAME,
@@ -124,9 +125,9 @@ pub struct EeScreensGameView {
     /// `gDisplayRasterizers.size()`.
     pub rasterizer_count: u32,
     pub not_korean: bool,
-    /// The settings' `mLastOpenPostGameStatsPage`, `GetGrabScrollSpeed()`, `mZoomEnabled`.
-    pub pgs_page: i32,
     /// Preserve the recorded settings layout for the C++ host replay.
+    #[cfg(test)]
+    pub pgs_page: i32,
     #[cfg(test)]
     pub pgs_screenshots: bool,
     pub grab_scroll_speed: f32,
@@ -230,11 +231,10 @@ pub(crate) enum Sound {
 pub(crate) fn group_of(op: u32) -> Option<(u32, u32)> {
     let g = match op {
         #[cfg(test)]
-        EE_SCREENS_GAME_PGS_SCREENSHOTS => EE_SCREENS_VIEW_SETTINGS,
+        EE_SCREENS_GAME_PGS_PAGE | EE_SCREENS_GAME_PGS_SCREENSHOTS => EE_SCREENS_VIEW_SETTINGS,
         EE_SCREENS_GAME_CURRENT_RASTERIZER
         | EE_SCREENS_GAME_RASTERIZER_COUNT
         | EE_SCREENS_GAME_NOT_KOREAN
-        | EE_SCREENS_GAME_PGS_PAGE
         | EE_SCREENS_GAME_CAM_GRAB_SPEED
         | EE_SCREENS_GAME_CAM_ZOOM_ENABLED
         | EE_SCREENS_GAME_DIFFICULTY
@@ -282,6 +282,7 @@ pub(crate) fn value(op: u32, a: u32, v: &EeScreensGameView) -> u32 {
         EE_SCREENS_GAME_CURRENT_RASTERIZER => v.current_rasterizer,
         EE_SCREENS_GAME_RASTERIZER_COUNT => v.rasterizer_count,
         EE_SCREENS_GAME_NOT_KOREAN => b(v.not_korean),
+        #[cfg(test)]
         EE_SCREENS_GAME_PGS_PAGE => v.pgs_page as u32,
         #[cfg(test)]
         EE_SCREENS_GAME_PGS_SCREENSHOTS => b(v.pgs_screenshots),
@@ -430,7 +431,9 @@ pub(crate) fn text<H: ViewHost + ?Sized>(h: &mut H, which: u32, arg: u32) -> Opt
         EE_SCREENS_TEXT_CL_PLAYER => (EE_SCREENS_VIEW_TEXTS_PLAYER, EE_SCREENS_VIEW_CURRENT, 0),
         EE_SCREENS_TEXT_DS_NAME => (EE_SCREENS_VIEW_TEXTS_PLAYER, arg, 0),
         EE_SCREENS_TEXT_DS_CIVILIZATION => (EE_SCREENS_VIEW_TEXTS_PLAYER, arg, 1),
+        #[cfg(test)]
         EE_SCREENS_TEXT_PGS_CAMPAIGN => (EE_SCREENS_VIEW_TEXTS_WORLD, 0, 0),
+        #[cfg(test)]
         EE_SCREENS_TEXT_PGS_NAME => (EE_SCREENS_VIEW_TEXTS_RECORD, arg, 0),
         EE_SCREENS_TEXT_LE_MAP_TYPE => (EE_SCREENS_VIEW_TEXTS_MAP_TYPE, arg, 0),
         EE_SCREENS_TEXT_SS_NAME => return Some(h.lobby_slot(arg).3),

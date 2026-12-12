@@ -1,29 +1,58 @@
-//! The post-game summary's host over the C++ calls (`post_game.rs`; `UI Events/EEScreens.cpp`).
+//! The post-game summary reads statistics and dispatches game effects without a toolkit form.
 
-use crate::screens::menus_ffi::Form;
-use crate::screens::post_game::{EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost};
+use crate::screens::game_cpp::{Cpp, Ffi};
+use crate::screens::menus::EE_SCREENS_OP_OPEN_FORM;
+use crate::screens::post_game::{
+    EeScreensPgsHistory, EeScreensPgsRecord, PostGameHost, EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_PGS_CLOSE,
+    EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_NAME,
+};
+use crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM;
+use crate::screens::{game_calls, game_texts, post_game_calls, sgvw, texts_calls, ui_objects_ffi};
+
+pub(crate) struct GameHost;
 
 pub(crate) fn opened() {
-    dispatch(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), crate::screens::post_game::EE_SCREENS_PGS_OPEN);
+    dispatch(EE_SCREENS_PGS_OPEN);
 }
 pub(crate) fn closed() {
-    dispatch(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), crate::screens::post_game::EE_SCREENS_PGS_CLOSE);
+    dispatch(EE_SCREENS_PGS_CLOSE);
 }
 
-/// One of the summary's events and its result; `None` for another form's.
-pub(crate) fn dispatch(host: &mut Form, event: u32) -> Option<i32> {
-    crate::screens::post_game::dispatch_model(host, event)
+/// One of the summary's events and its result; `None` for another screen's.
+pub(crate) fn dispatch(event: u32) -> Option<i32> {
+    crate::screens::post_game::dispatch_model(&mut GameHost, event)
 }
 
-impl PostGameHost for Form {
+impl PostGameHost for GameHost {
     fn call(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
-        self.op(op, a, b, c, d)
+        match op {
+            EE_SCREENS_OP_OPEN_FORM | EE_SCREENS_OP_CLOSE_FORM => ui_objects_ffi::screens(op, a, b).unwrap_or(0),
+            EE_SCREENS_GAME_PGS_PAGE => {
+                let begun = sgvw::begin();
+                let page = Ffi.gv_pgs_page() as u32;
+                if let Some(g) = begun {
+                    sgvw::record(g, &format!("V {op} {a} {b} -> {page}"));
+                }
+                page
+            }
+            _ => game_calls::call(&mut Ffi, 0, op, a, b, c, d).unwrap_or(0),
+        }
     }
     fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
-        self.get_checked(which, arg)
+        if matches!(which, EE_SCREENS_TEXT_PGS_CAMPAIGN | EE_SCREENS_TEXT_PGS_NAME) {
+            let begun = sgvw::begin();
+            let text = post_game_calls::history_text(&mut Ffi, which, arg);
+            if let Some(g) = begun {
+                sgvw::record(g, &format!("T {which} {arg} -> {}", sgvw::quote(&text)));
+            }
+            return Some(text);
+        }
+        game_texts::text(&mut Ffi, 0, which, arg).or_else(|| texts_calls::text(&mut Ffi, 0, which, arg)).flatten()
     }
     fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
-        self.put(which, arg, text)
+        game_texts::put(&mut Ffi, 0, which, arg, text)
+            .or_else(|| texts_calls::put(&mut Ffi, 0, which, arg, text))
+            .unwrap_or(0)
     }
     fn history(&mut self) -> EeScreensPgsHistory {
         history()
@@ -45,20 +74,20 @@ impl PostGameHost for Form {
 
 /// `gWorld.mStatistics` (traced: SGVW `PH`).
 fn history() -> EeScreensPgsHistory {
-    let begun = crate::screens::sgvw::begin();
-    let out = crate::screens::post_game_calls::history(&mut crate::screens::game_cpp::Ffi);
+    let begun = sgvw::begin();
+    let out = post_game_calls::history(&mut Ffi);
     if let Some(g) = begun {
-        crate::screens::sgvw::record(g, &format!("PH {out:?}"));
+        sgvw::record(g, &format!("PH {out:?}"));
     }
     out
 }
 
 /// Record `index` of the statistics (traced: SGVW `PR`).
 fn record(index: u32) -> EeScreensPgsRecord {
-    let begun = crate::screens::sgvw::begin();
-    let out = crate::screens::post_game_calls::record(&mut crate::screens::game_cpp::Ffi, index);
+    let begun = sgvw::begin();
+    let out = post_game_calls::record(&mut Ffi, index);
     if let Some(g) = begun {
-        crate::screens::sgvw::record(g, &format!("PR {index} {out:?}"));
+        sgvw::record(g, &format!("PR {index} {out:?}"));
     }
     out
 }
