@@ -8,6 +8,7 @@ use core::ffi::{c_char, c_void};
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiTableKind {
+    #[cfg(test)]
     Bitmap = 0,
     Button = 1,
     #[cfg(test)]

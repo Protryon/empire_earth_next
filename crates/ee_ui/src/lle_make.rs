@@ -10,7 +10,7 @@
 #![cfg(not(test))]
 
 use core::ffi::{c_char, c_void};
-use core::mem::{offset_of, size_of};
+use core::mem::size_of;
 use core::ptr::{self, addr_of_mut};
 
 use ee_base::ustring::{ee_uwstring_new_copy, ee_uwstring_new_text, ee_uwstring_text};
@@ -35,11 +35,9 @@ use crate::lle_combo::ee_ui_combo_construct;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
 use crate::lle_edit::ee_ui_edit_host;
 use crate::lle_hosts::{
-    ee_ui_bitmap_host, ee_ui_button_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
+    ee_ui_button_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
     ee_ui_status_bar_host,
 };
-use crate::mediaobj::{ee_ui_bitmap_call, EeUiBitmapCall, EeUiBitmapFields};
-use crate::obj::EeUiOp;
 use crate::rect::{UiPoint, UiRect};
 use crate::scrollbarobj::{ee_ui_scroll_bar_layout, ee_ui_scroll_bar_new, EeUiScrollBar};
 use crate::sliderobj::{ee_ui_slider_new, EeUiSlider};
@@ -51,13 +49,6 @@ use crate::statusobj::{ee_ui_status_bar_new, EeUiStatusBar};
 struct RustControlObj<T> {
     head: RustControlHead,
     rust: Option<std::sync::Arc<T>>,
-}
-
-/// `UIBitmap`: `UIControl` + `EeUiBitmapFields`.
-#[repr(C)]
-struct RustControlBitmap {
-    head: RustControlHead,
-    bitmap: EeUiBitmapFields,
 }
 
 #[repr(C)]
@@ -176,12 +167,6 @@ pub unsafe fn init_head<T>(
         );
         (*head).fields.mRustFree = Some(free_box::<T>);
     }
-}
-
-unsafe fn rust_bitmap_op(obj: *mut c_void, op: EeUiOp, a: isize, b: isize, c: isize, d: isize, f: *mut f32) -> isize {
-    let ctl = (obj as usize - offset_of!(RustControlBitmap, bitmap)) as *mut c_void;
-    // SAFETY: `obj` is `&mut (*ctl).bitmap`
-    unsafe { ee_ui_bitmap_host(ctl, op, a, b, c, d, f) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -315,29 +300,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
     // SAFETY: every arm mirrors its C++ constructor's exact base-init chain
     unsafe {
         match m.kind {
-            K::Bitmap => {
-                let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustControlBitmap>()));
-                init_head::<RustControlBitmap>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeBitmap,
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    0,
-                    0,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::Bitmap;
-                (*ctl).head.fields.mKindRecord = addr_of_mut!((*ctl).bitmap).cast();
-                ee_ui_bitmap_call(
-                    &mut *addr_of_mut!((*ctl).bitmap),
-                    Some(rust_bitmap_op),
-                    EeUiBitmapCall::Init,
-                    m.normal,
-                );
-                ctl.cast()
-            }
             K::Button => {
                 let ctl =
                     Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));

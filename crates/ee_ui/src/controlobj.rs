@@ -76,8 +76,7 @@ pub struct EeUiControlFields {
     /// The control's class ([`EeUiControlKind`]: the most derived C++ constructor's; LLE/UI round 10), in the
     /// record's tail padding.
     pub mControlKind: EeUiControlKind,
-    /// The kind's own record where no registered Rust object holds it (LLE/UI round 11: `UIBitmap`'s
-    /// `EeUiBitmapFields`, an `EEUIRustControl` kind's `EeScreens*Fields`), else NULL.
+    /// The game's `EeScreens*Fields` record when a control needs one, else NULL.
     pub mKindRecord: *mut c_void,
     /// Deallocator for Rust-allocated controls (`Box::from_raw`), or `None` for C++-allocated controls.
     pub mRustFree: Option<unsafe fn(*mut c_void)>,
@@ -106,9 +105,9 @@ pub enum EeUiControlKind {
     // 12 was the line graph. Preserve the remaining class numbers.
     StatusBar = 13,
     ScrollBar,
-    Bitmap,
+    // 15 was UIBitmap.
     /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
-    ListBox,
+    ListBox = 16,
     LBString,
     // 18 was UIFileListBox.
     /// The game's: `EEUIRustControl` and its subclasses.
@@ -136,7 +135,7 @@ impl EeUiControlKind {
         Some(match self {
             K::Plain => return None,
             K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
-            K::ScrollBar | K::Bitmap | K::ListBox | K::RustControl => K::Plain,
+            K::ScrollBar | K::ListBox | K::RustControl => K::Plain,
             K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox | K::Upgrade => K::Button,
             K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
@@ -178,7 +177,6 @@ impl EeUiControlKind {
             K::Slider => "UISlider",
             K::StatusBar => "UIStatusBar",
             K::ScrollBar => "UIScrollBar",
-            K::Bitmap => "UIBitmap",
             K::ListBox => "UIListBox<class UWideString>",
             K::LBString | K::ShellList => "UILBString",
             K::RustControl | K::ShellControl => "EEUIRustControl",

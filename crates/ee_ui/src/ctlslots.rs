@@ -17,9 +17,6 @@ use crate::direct::{self, Cpp, Kind};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall as E};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
 use crate::listobj::{ee_ui_list_call, ee_ui_list_virtual, EeUiListCall as Li, EeUiListSlot as Lv};
-use crate::mediaobj::EeUiBitmapFields;
-#[cfg(not(test))]
-use crate::mediaobj::{bitmap_call, EeUiBitmapCall as Bm};
 use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
 use crate::statusobj::{ee_ui_status_bar_call, EeUiStatusBar, EeUiStatusBarCall as St};
@@ -285,23 +282,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
                 };
                 Some(ee_ui_scroll_bar_call(&o, call, 0, 0, f))
             }
-            K::Bitmap => {
-                let o = (*r).mKindRecord as *mut EeUiBitmapFields;
-                if o.is_null() {
-                    return None;
-                }
-                match slot {
-                    S::UpdateKeyboard
-                    | S::MouseLButtonDown
-                    | S::MouseLButtonUp
-                    | S::MouseMove
-                    | S::MouseRButtonDown
-                    | S::MouseRButtonUp
-                    | S::TabbedTo
-                    | S::TabbedFrom => zero(),
-                    _ => None,
-                }
-            }
             K::ListBox => {
                 let o = direct::list(cpp)?;
                 let virt = |s: Lv, a: isize, b: isize| Some(ee_ui_list_virtual(&o, s, a, b, 0, f));
@@ -353,7 +333,7 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
             }
         } else {
             // SAFETY: the contract
-            toolkit_drop(c, r, cpp);
+            toolkit_drop(c, cpp);
         }
         k = c.base();
     }
@@ -364,7 +344,7 @@ pub fn drop_kinds(r: &mut EeUiControlFields) {
 /// # Safety
 /// As [`drop_kinds`].
 #[cfg(not(test))]
-fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
+fn toolkit_drop(k: K, cpp: Cpp) {
     use crate::{buttonobj as bo, comboobj as co, editobj as eo, labelobj as lo};
     use crate::{listobj as li, scrollbarobj as so, sliderobj as sl, statusobj as st};
     match k {
@@ -408,20 +388,11 @@ fn toolkit_drop(k: K, r: *mut EeUiControlFields, cpp: Cpp) {
                 li::ee_ui_list_free(&l);
             }
         }
-        K::Bitmap => {
-            // SAFETY: live control record
-            unsafe {
-                let b = (*r).mKindRecord as *mut EeUiBitmapFields;
-                if !b.is_null() {
-                    bitmap_call(b, (*b).mBitmapHost, Bm::Release, 0);
-                }
-            }
-        }
         _ => {}
     }
 }
 #[cfg(test)]
-fn toolkit_drop(_k: K, _r: *mut EeUiControlFields, _cpp: Cpp) {}
+fn toolkit_drop(_k: K, _cpp: Cpp) {}
 
 /// A control's slot (`UIControl`'s once-virtual member) for the C++ members (`UIControl::Slot`).
 ///

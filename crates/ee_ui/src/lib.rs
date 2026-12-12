@@ -129,7 +129,8 @@ pub mod lle_manager;
 pub(crate) mod manager;
 pub(crate) mod manager_media;
 pub mod managerobj;
-pub mod mediaobj;
+#[cfg(test)]
+mod mediaobj;
 pub(crate) mod mouse;
 pub mod obj;
 pub use ee_base::plat_ui::rect;
