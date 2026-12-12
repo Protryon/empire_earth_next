@@ -132,6 +132,7 @@ fn sample_texts(victory: bool) -> Texts {
     };
     Texts {
         victory,
+        is_scenario: false,
         initial_tab: Tab::Summary,
         main_title_prefix: "Post Game Statistics".into(),
         spaced_dash: " - ".into(),
@@ -460,6 +461,53 @@ fn summary_navigation_uses_the_original_control_events() {
 }
 
 #[test]
+fn scenario_summary_aligns_the_six_remaining_tabs_and_ignores_hidden_economy() {
+    let mut host = FakePostGameHost {
+        history: EeScreensPgsHistory { is_scenario: true, ..Default::default() },
+        saved_page: 4,
+        ..Default::default()
+    };
+    let mut s = screen(true);
+    s.set_texts(Texts::read(&mut host));
+    assert_eq!(s.update(Message::SelectTab(Tab::Economy)), None);
+    assert_eq!(s.active_tab(), Tab::Summary);
+    assert_eq!(dispatch_model(&mut host, Tab::Economy.event()), Some(0));
+    assert!(host.actions.is_empty());
+
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    for size in [SIZE, Size::new(1920.0, 1080.0)] {
+        let found = ee_iced::probe::probe(s.view::<Cpu>(size), size, &mut renderer);
+        assert!(!found.iter().any(|p| p.key == "tab_economy"));
+        for (top, bottom) in [(Tab::Summary, Tab::TimeLine), (Tab::Military, Tab::Epoch), (Tab::Society, Tab::Misc)] {
+            let bounds = |t: Tab| found.iter().find(|p| p.key == TABS[t.index()].key).unwrap().bounds;
+            let upper = bounds(top);
+            let lower = bounds(bottom);
+            assert_eq!(lower, theme::scale_frac_rect(TABS[bottom.index()].rect, size));
+            assert_eq!((upper.x, upper.width), (lower.x, lower.width));
+            assert!(upper.y + upper.height <= lower.y);
+            for tab in [top, bottom] {
+                let mut ui = Simulator::with_size(Settings::default(), size, s.view::<Cpu>(size));
+                let at = bounds(tab).center();
+                ui.point_at(at);
+                ui.simulate(ee_iced::events::click_at(at));
+                assert!(ui.into_messages().any(|message| message == Message::SelectTab(tab)));
+            }
+        }
+    }
+
+    // Reopening after a random map restores the full tab layout and the saved Economy page.
+    host.history.is_scenario = false;
+    s.set_texts(Texts::read(&mut host));
+    assert_eq!(s.active_tab(), Tab::Economy);
+    assert_eq!(dispatch_model(&mut host, Tab::Economy.event()), Some(0));
+    assert_eq!(host.actions, [CampaignAction::Page(4)]);
+    let found = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
+    for def in TABS {
+        assert_eq!(found.iter().find(|p| p.key == def.key).unwrap().bounds, theme::scale_frac_rect(def.rect, SIZE));
+    }
+}
+
+#[test]
 fn clicking_tabs_and_exit_produces_expected_messages() {
     let mut s = screen(true);
     for (idx, def) in TABS.iter().enumerate() {
@@ -508,7 +556,7 @@ fn timeline_tab_next_graph_and_probe_order() {
     assert_eq!(found[0].bounds, player_checkbox_rect(0, SIZE));
     assert_eq!(found[1].bounds, player_checkbox_rect(1, SIZE));
     assert_eq!(found[2].bounds, theme::scale_frac_rect(EXIT_RECT, SIZE));
-    assert_eq!(found[3].bounds, tab_rect(&TABS[0], SIZE));
+    assert_eq!(found[3].bounds, theme::scale_frac_rect(TABS[0].rect, SIZE));
     assert_eq!(found[10].bounds, theme::scale_frac_rect(NEXT_GRAPH_RECT, SIZE));
 }
 

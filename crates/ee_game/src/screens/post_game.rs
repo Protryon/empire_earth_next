@@ -214,6 +214,17 @@ pub struct EeScreensPgsHistory {
     pub levels: [u32; 5],
 }
 
+impl EeScreensPgsHistory {
+    /// Restore the last visible page. Scenario summaries have no Economy tab.
+    pub(crate) fn summary_page(&self, saved: u32) -> u32 {
+        if self.is_scenario && saved == 4 {
+            1
+        } else {
+            saved.clamp(1, 7)
+        }
+    }
+}
+
 /// A player's statistics record (`ee_screenscpp_pgs_record`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -955,8 +966,8 @@ fn open<H: PostGameHost + ?Sized>(h: &mut H, state: Option<&Mutex<PostGame>>) {
     let Some(state) = state else {
         // The graphics thread still saves the end-game screenshot. The screenshot backdrop belonged to the
         // toolkit alone. Iced draws the victory/defeat image and opens the last available tab.
-        let page = op(h, EE_SCREENS_GAME_PGS_PAGE, 0).clamp(1, 7);
-        op(h, EE_SCREENS_GAME_PGS_SET_PAGE, if page == 4 && history.is_scenario { 1 } else { page });
+        let page = history.summary_page(op(h, EE_SCREENS_GAME_PGS_PAGE, 0));
+        op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page);
         op(h, EE_SCREENS_GAME_PGS_SCI_DELETE, 0);
         return;
     };
@@ -1038,7 +1049,11 @@ pub(crate) fn dispatch_model(h: &mut impl PostGameHost, event: u32) -> Option<i3
         }
         EE_SCREENS_PGS_EXIT => exit(h),
         e if e < EE_SCREENS_PGS_CHECKED => {
-            op(h, EE_SCREENS_GAME_PGS_SET_PAGE, e - EE_SCREENS_PGS_TAB + 1);
+            let page = e - EE_SCREENS_PGS_TAB + 1;
+            // A fixture can also dispatch a tab by control id, bypassing the visible widgets.
+            if page != 4 || !h.history().is_scenario {
+                op(h, EE_SCREENS_GAME_PGS_SET_PAGE, page);
+            }
         }
         _ => {}
     }
