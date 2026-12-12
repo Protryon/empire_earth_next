@@ -289,8 +289,7 @@ def main():
     args.no_render = False
     args.timeout = 300
     args.config = []
-    args.extra_env = dict(EE_WINDOW_EVENT_LOG='1', SDL_AUDIODRIVER='dummy', LP_NUM_THREADS='3',
-                          SDL_VIDEODRIVER='x11', WINIT_UNIX_BACKEND='x11')
+    args.extra_env = dict(EE_WINDOW_EVENT_LOG='1', LP_NUM_THREADS='3')
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     fg.stage(args, fg.data_tree(args))
