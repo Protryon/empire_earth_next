@@ -549,10 +549,18 @@ fn join_staged_game(game: isize) {
     modelobj::release(game);
 }
 
-/// An Internet room on the current routing server. A game group is never a chat room.
+/// The same group number on another server identifies a different room.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RoomId {
+    pub address: u32,
+    pub port: u16,
+    /// A server entry joins its preferred public chat group.
+    pub group: Option<u16>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetRoom {
-    pub id: u16,
+    pub id: RoomId,
     pub name: String,
     pub users: u16,
     pub capacity: u16,
@@ -566,7 +574,7 @@ fn internet_route() -> Option<crate::routelogic::RouteLogicRef> {
     crate::logicshell::made_route(crate::lobbyprv::logic(crate::lobbyprv::Logic::Routing)?)
 }
 
-pub(crate) fn chat_room(group: isize) -> Option<InternetRoom> {
+pub(crate) fn chat_room(endpoint: RoomId, group: isize) -> Option<InternetRoom> {
     if group == 0 {
         return None;
     }
@@ -575,7 +583,7 @@ pub(crate) fn chat_room(group: isize) -> Option<InternetRoom> {
         return None;
     }
     Some(InternetRoom {
-        id: modelobj::get(group, MF::GroupId) as u16,
+        id: RoomId { group: Some(modelobj::get(group, MF::GroupId) as u16), ..endpoint },
         name: modelobj::text(group, ModelText::GroupName).to_string(),
         users: modelobj::get(group, MF::GroupNumClients) as u16,
         capacity: modelobj::get(group, MF::GroupMaxClients) as u16,
@@ -583,16 +591,37 @@ pub(crate) fn chat_room(group: isize) -> Option<InternetRoom> {
     })
 }
 
-/// Chat rooms in server order, without retaining model handles in the view.
+fn endpoint(server: isize) -> RoomId {
+    let addr = modelobj::server_address(server).sa;
+    RoomId { address: addr.mAddress, port: addr.mPort, group: None }
+}
+
+/// Existing rooms first, followed by the available routing servers. When automatic
+/// join fails, the player can still select a server without an active connection.
 pub fn internet_rooms() -> Vec<InternetRoom> {
     let Some(route) = internet_route() else { return Vec::new() };
-    let server = route.call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0);
-    if server == 0 {
-        return Vec::new();
+    let current = route.call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0);
+    let mut rooms = Vec::new();
+    if current != 0 {
+        let id = endpoint(current);
+        rooms.extend(
+            (0..modelobj::call(current, MC::ServerGroupCount, 0, 0, 0))
+                .filter_map(|i| chat_room(id, modelobj::call(current, MC::ServerGroupAt, i, 0, 0))),
+        );
     }
-    (0..modelobj::call(server, MC::ServerGroupCount, 0, 0, 0))
-        .filter_map(|i| chat_room(modelobj::call(server, MC::ServerGroupAt, i, 0, 0)))
-        .collect()
+    for server in route.available_servers() {
+        if server == current {
+            continue;
+        }
+        rooms.push(InternetRoom {
+            id: endpoint(server),
+            name: modelobj::text(server, ModelText::ServerName).to_string(),
+            users: modelobj::call(server, MC::ServerNumClientsNow, 0, 0, 0).clamp(0, u16::MAX as isize) as u16,
+            capacity: 0,
+            password: false,
+        });
+    }
+    rooms
 }
 
 pub fn internet_create_room(name: &str, password: Option<&str>) {
@@ -602,15 +631,25 @@ pub fn internet_create_room(name: &str, password: Option<&str>) {
 }
 
 /// Ignore a click if the group disappeared or its id was reused after the snapshot.
-pub fn internet_join_room(id: u32, name: &str) {
-    let (Some(route), Ok(id)) = (internet_route(), u16::try_from(id)) else { return };
-    let server = route.call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0);
-    if server == 0 || id == u16::MAX {
+pub fn internet_join_room(id: RoomId, name: &str) {
+    let Some(route) = internet_route() else { return };
+    let current = route.call(crate::routelogic::EeWonRouteLogicCall::Field, 0, 0);
+    let Some(group_id) = id.group else {
+        if let Some(server) = route.available_servers().find(|&server| {
+            server != current
+                && endpoint(server) == id
+                && modelobj::text(server, ModelText::ServerName).to_string() == name
+        }) {
+            route.join_server_room(server);
+        }
+        return;
+    };
+    if current == 0 || group_id == u16::MAX || endpoint(current) != (RoomId { group: None, ..id }) {
         return;
     }
-    let group = modelobj::call(server, MC::ServerGroup, id as isize, 0, 0);
-    if chat_room(group).is_some_and(|room| room.name == name) {
-        route.join_selected_room(server, id);
+    let group = modelobj::call(current, MC::ServerGroup, group_id as isize, 0, 0);
+    if chat_room(id, group).is_some_and(|room| room.id == id && room.name == name) {
+        route.join_selected_room(current, group_id);
     }
 }
 

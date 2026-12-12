@@ -239,7 +239,6 @@ fn init_only_looks_up_remaining_toolkit_dialogs() {
             (1, Dk::AdminAction, "AdminActionDialog", 126),
             (2, Dk::BadUser, "BadUserDialog", 127),
             (3, Dk::CreateRoom, "CreateRoomDialog", 128),
-            (4, Dk::Room, "RoomDialog", 130),
         ]
     );
     assert_eq!(names(K::Staging), [(0, Dk::CreateGame, "CreateGameDialog", 41)]);
@@ -351,7 +350,5 @@ fn the_routes_as_numbers() {
     assert_eq!(route(K::Lan, V::Resume, 1, 2, 3, 4), Route::Answer(1));
     assert_eq!(done_route(K::Routing, D::RouteNotify, 21, 7), Some((Route::Routing(Rc::Notify, 21, 7), false)));
     assert_eq!(done_route(K::Account, D::RouteNotify, 21, 7), None);
-    let r = &dialogs(K::Routing)[3];
-    assert_eq!((r.slot, r.kind, r.line), (4, Dk::Room, 130));
-    assert!(dialogs(K::Routing).get(4).is_none());
+    assert!(dialogs(K::Routing).iter().all(|row| row.kind != Dk::Room));
 }

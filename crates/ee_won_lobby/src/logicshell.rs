@@ -276,11 +276,10 @@ const fn row(slot: i32, kind: Dk, name: &'static CStr, file: &'static CStr, line
 
 const ROUTING_FILE: &CStr = c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\RoutingLogic.cpp";
 
-static ROUTING_DIALOGS: [DialogRow; 4] = [
+static ROUTING_DIALOGS: [DialogRow; 3] = [
     row(1, Dk::AdminAction, c"AdminActionDialog", ROUTING_FILE, 126),
     row(2, Dk::BadUser, c"BadUserDialog", ROUTING_FILE, 127),
     row(3, Dk::CreateRoom, c"CreateRoomDialog", ROUTING_FILE, 128),
-    row(4, Dk::Room, c"RoomDialog", ROUTING_FILE, 130),
 ];
 static STAGING_DIALOGS: [DialogRow; 1] = [row(0, Dk::CreateGame, c"CreateGameDialog", c"StagingLogic.cpp", 41)];
 /// The dialogs `kind`'s InitComponent looks up, in the original's order (DialogLogic's two are its Rust object's:
@@ -620,10 +619,6 @@ pub(crate) fn ee_won_logicshell_made_set_slot(logic: *mut c_void, slot: i32, obj
     assign_rc(&made_of(logic).slots[slot as usize], obj);
 }
 
-pub(crate) fn ee_won_logicshell_made_dialog(logic: *const c_void, slot: i32) -> *mut c_void {
-    made_of(logic).dialogs[slot as usize].get()
-}
-
 pub(crate) fn ee_won_logicshell_made_killed(logic: *const c_void) -> bool {
     made_of(logic).killed.get()
 }
@@ -809,7 +804,6 @@ pub(crate) fn ask_route_dialog(
         D::AdminAction => ROUTING_ADMIN_ACTION,
         D::BadUser => ROUTING_BAD_USER,
         D::CreateRoom => ROUTING_CREATE_ROOM,
-        D::Room => ROUTING_ROOM,
     };
     ask(logic, slot, then);
 }
@@ -832,7 +826,6 @@ pub(crate) fn ask_create_game(
 const ROUTING_ADMIN_ACTION: i32 = 1;
 const ROUTING_BAD_USER: i32 = 2;
 const ROUTING_CREATE_ROOM: i32 = 3;
-const ROUTING_ROOM: i32 = 4;
 const STAGING_CREATE_GAME: i32 = 0;
 /// The staging kind's slots (`kStagingGame`, `kStagingMyClient`, `kStagingJoinOp`: WONLobbyStaging.h).
 const STAGING_GAME: i32 = 0;

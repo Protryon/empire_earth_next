@@ -265,11 +265,17 @@ fn internet_rows_read_routing_flags_and_exclude_game_groups() {
     set(group, Field::GroupNumClients, 2);
     set(group, Field::GroupMaxClients, 8);
     model(group).set_text(ModelText::GroupName, WonText::from("Lobby"));
-    assert_eq!(lanview::chat_room(group), None);
+    assert_eq!(lanview::chat_room(Default::default(), group), None);
     set(group, Field::GroupFlags, (model::GROUP_CHAT | model::GROUP_PASSWORD) as isize);
     assert_eq!(
-        lanview::chat_room(group),
-        Some(lanview::InternetRoom { id: 73, name: "Lobby".into(), users: 2, capacity: 8, password: true })
+        lanview::chat_room(Default::default(), group),
+        Some(lanview::InternetRoom {
+            id: lanview::RoomId { group: Some(73), ..Default::default() },
+            name: "Lobby".into(),
+            users: 2,
+            capacity: 8,
+            password: true
+        })
     );
     let client = held(EeWonModelKind::Client);
     set(client, Field::ClientId, 6);

@@ -28,9 +28,8 @@ use crate::lobbytext;
 use crate::lobbytext::GuiText;
 use crate::logics::{ee_won_pingop_body, EeWonLogicOp};
 use crate::logicshell::{
-    ee_won_logicshell_made_dialog, ee_won_logicshell_made_killed, ee_won_logicshell_made_rust,
-    ee_won_logicshell_made_set_slot, ee_won_logicshell_made_set_text, ee_won_logicshell_made_slot,
-    ee_won_logicshell_made_text,
+    ee_won_logicshell_made_killed, ee_won_logicshell_made_rust, ee_won_logicshell_made_set_slot,
+    ee_won_logicshell_made_set_text, ee_won_logicshell_made_slot, ee_won_logicshell_made_text,
 };
 use crate::modelbuf::{self, EeWonModelBufCall};
 use crate::modelobj::{self, EeWonModelCall, EeWonModelField, ModelText as MT};
@@ -41,7 +40,6 @@ use crate::resource::{self, EeWonLobbyRes};
 use crate::routelogic::EeWonRouteLogicOp;
 use crate::stagingobj::{ee_won_staging_call, EeWonStaging, EeWonStagingCall};
 use ee_won_core::text::WonText;
-use ee_won_gui::compmem;
 use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
 use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EE_WON_GSTR_WCHAR};
@@ -87,7 +85,6 @@ const AUTH_TYPE_PERSISTENT: i32 = 2;
 const K_INIT_FIREWALL_SOCKET: i32 = 2;
 const K_ROUTING_SERVER_LIST: i32 = 0;
 const K_ROUTING_GAME_LIST: i32 = 1;
-const K_ROUTING_ROOM: i32 = 4;
 const K_STAGING_GAME: i32 = 0;
 const K_STAGING_MY_CLIENT: i32 = 1;
 const HTTP_DOC_OWNER_SYS: isize = 0;
@@ -818,23 +815,6 @@ pub(crate) fn game_routing_host(
             let gn = modelobj::text(a, MT::GameName);
             let en = lobbytext::units(ev_field(b, EF::RoomName));
             isize::from(gn.units() == en.as_slice())
-        }
-        O::DialogNum => {
-            if a != 3 {
-                return 0;
-            }
-            let dlg = ee_won_logicshell_made_dialog(obj, K_ROUTING_ROOM) as isize;
-            isize::from(dlg != 0 && compmem::parent(dlg) != 0)
-        }
-        O::RoomDialogEnd => {
-            let wm = gamewin::ee_won_wm_default() as isize;
-            let dlg = ee_won_logicshell_made_dialog(obj, K_ROUTING_ROOM) as isize;
-            if wm != 0 {
-                if let Some(w) = gamewin::made::wm_obj(wm) {
-                    w.call(EeWonWmCall::EndDialog, -1, 0, dlg, 0);
-                }
-            }
-            0
         }
         O::EvClientChanged => {
             broadcast_event(lobbyids::LobbyEvent_ClientChanged, EK::ClientChanged, &[c, a, b]);
