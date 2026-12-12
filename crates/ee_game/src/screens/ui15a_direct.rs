@@ -3094,48 +3094,6 @@ pub(crate) fn um_base_mouse(call: *mut c_void) -> i64 {
     direct::manager_call_f(mgr, M::UpdateMouse, 0, 0, 0, &mut f) as i64
 }
 
-/// `UMG(manager)->RegisterControlEventCallback(EECreateGameEvent)`.
-pub(crate) fn um_register_game_event(manager: usize) {
-    extern "C" fn cb(form: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::game_event(&mut crate::screens::game_cpp::Ffi, form, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterControlCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
-/// `UMG(manager)->RegisterControlEventCallback(EECreateWonNetServerSelectEvent)`.
-pub(crate) fn um_register_wns_event(manager: usize) {
-    extern "C" fn cb(_form: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::wns_event(&mut crate::screens::game_cpp::Ffi, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterControlCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
-/// `UMG(manager)->RegisterFormEventCallback(EECreateFormEvent)`.
-pub(crate) fn um_register_form_event(manager: usize) {
-    extern "C" fn cb(_manager: usize, id: u32) -> usize {
-        crate::screens::ui_manager_calls::form_event(&mut crate::screens::game_cpp::Ffi, id as u32)
-    }
-    direct::manager_call(
-        ptr::<c_void>(manager as usize),
-        M::RegisterFormCallback,
-        cb as *const () as usize as isize,
-        0,
-        0,
-    );
-}
-
 /// `UMG(manager)->LoadDatabase(gDataPath, UString())`.
 pub(crate) fn um_load_database(manager: usize) {
     let mut empty = EeUStringObj::blank();
@@ -3193,12 +3151,6 @@ pub(crate) fn um_move(moves: usize) -> i64 {
             f.as_mut_ptr(),
         ) as i32 as i64
     }
-}
-
-/// `UMG(manager)->GetFormByID(kFormSaveGame)->SetFormActivateEvent(event)`.
-pub(crate) fn um_save_form_set_activate(manager: usize, event: usize) {
-    let form = direct::form_by_id(manager as Cpp, crate::screens::ui_ids::EEFormID::kFormSaveGame as u32);
-    direct::form_call(form, ee_ui::formobj::EeUiFormCall::SetEvent, 14, event as isize);
 }
 
 /// `gResource->GetString(IDS_SE_HUMAN, UMCALL(call).mNames[0])`.

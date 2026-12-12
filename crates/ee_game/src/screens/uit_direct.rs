@@ -450,14 +450,8 @@ pub(crate) fn mm_flare_blink(map: usize) -> bool {
     with_rec!(map, MiniMap, MmF, |r| r.mFlareBlink)
 }
 
-pub(crate) fn um_clear_u138(manager: usize) {
-    with_rec!(manager, UiManager, UmF, |r| r.mU138 = 0)
-}
 pub(crate) fn um_set_in_editor(manager: usize) {
     with_rec!(manager, UiManager, UmF, |r| r.mInScenarioEditor = true)
-}
-pub(crate) fn um_in_editor(manager: usize) -> bool {
-    with_rec!(manager, UiManager, UmF, |r| r.mInScenarioEditor)
 }
 pub(crate) fn um_clear_editor(manager: usize) {
     with_rec!(manager, UiManager, UmF, |r| r.mScenarioEditorForm = core::ptr::null_mut())

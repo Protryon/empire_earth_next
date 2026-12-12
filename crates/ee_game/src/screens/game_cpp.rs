@@ -956,14 +956,9 @@ shims! {
     fn view_bottom() -> f32 = obj_direct::view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
     fn um_call_manager(call: usize) -> usize = uit_direct::um_call_manager;
-    fn um_register_game_event(manager: usize) = ui15a_direct::um_register_game_event;
-    fn um_register_wns_event(manager: usize) = ui15a_direct::um_register_wns_event;
-    fn um_register_form_event(manager: usize) = ui15a_direct::um_register_form_event;
     fn um_load_database(manager: usize) = ui15a_direct::um_load_database;
     fn um_add_like(manager: usize, control: usize) -> i64 = ui15a_direct::um_add_like;
     fn um_move(moves: usize) -> i64 = ui15a_direct::um_move;
-    fn um_clear_u138(manager: usize) = uit_direct::um_clear_u138;
-    fn um_save_form_set_activate(manager: usize, event: usize) = ui15a_direct::um_save_form_set_activate;
     fn um_set_in_editor(manager: usize) = uit_direct::um_set_in_editor;
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
     fn comms_present() -> bool = uit_globals::comms_present;
@@ -991,11 +986,9 @@ shims! {
     fn form_keyboard_captured(form: usize) -> bool = uit_direct::form_keyboard_captured;
     fn loading_saved_game() -> bool = uit_direct::loading_saved_game;
     fn form_manager(form: usize) -> usize = uit_direct::form_manager;
-    fn um_in_editor(manager: usize) -> bool = uit_direct::um_in_editor;
     fn game_screen_active() -> bool = uit_direct::game_screen_active;
     fn um_editor_form(manager: usize) -> usize = obj_direct::um_editor_form;
     fn um_main_game_form(manager: usize) -> usize = obj_direct::um_main_game_form;
-    fn um_new_cancel(form: usize) -> usize = ui_make::um_new_cancel;
     fn um_new_load_unit() -> usize = ui14a_direct::um_new_load_unit;
     fn um_new_wns_open() -> usize = ui_make::um_new_wns_open;
     fn um_new_wns_cancel() -> usize = ui_make::um_new_wns_cancel;
