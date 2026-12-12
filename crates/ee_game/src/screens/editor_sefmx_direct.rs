@@ -750,7 +750,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 slot(see_new(crate::screens::editor_events::EE_SCREENS_SEE_SORT_UNIT_LIST))
             }
             EE_SCREENS_SEUN_OP_REDRAW => {
-                let form = direct::with_fields(p[0] as Cpp, |r| r.mForm as usize).unwrap_or(0);
                 ee_base::plat_ui::frame::request_redraw();
             }
             EE_SCREENS_SEUN_OP_CLEAR_SELECTION => {
