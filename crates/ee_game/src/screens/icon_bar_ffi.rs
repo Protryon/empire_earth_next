@@ -60,6 +60,11 @@ pub(crate) fn draw(state: &mut IconBar, bar: *mut c_void) -> i64 {
     state.draw(&mut Bar(bar))
 }
 
+/// A slot and modifiers captured by iced, sharing the live bar's selection and cargo state.
+pub(crate) fn hud_click(state: &mut IconBar, bar: ee_ui::direct::Cpp, click: ee_iced::UnitIconClick) {
+    state.hud_click(&mut Bar(bar), click);
+}
+
 /// `MouseLButtonUp`.
 pub(crate) fn mouse_l_up(state: &mut IconBar, bar: *mut c_void) -> i64 {
     state.mouse_l_up(&mut Bar(bar))

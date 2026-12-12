@@ -354,14 +354,11 @@ fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
         (CTL_HIDDEN_UNITS, Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN)),
         (CTL_MINIMAP_FLARE, Action::MainGameEvent(EE_SCREENS_MG_FLARE)),
         (CTL_CANCEL_UI_MODE, Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)),
-        (CTL_IDLE_CITIZEN, Action::TriggerControl { control: CTL_IDLE_CITIZEN, right_button: false }),
+        (CTL_IDLE_CITIZEN, Action::IdleCitizen { shift: false }),
         (CTL_ACTION_FIRST, Action::Command { control: CTL_ACTION_FIRST, right_button: false, shift: false }),
         (CTL_ACTION_FIRST + 8, Action::Command { control: CTL_ACTION_FIRST + 8, right_button: false, shift: false }),
-        (CTL_CONTROL_GROUP_FIRST, Action::TriggerControl { control: CTL_CONTROL_GROUP_FIRST, right_button: false }),
-        (
-            CTL_CONTROL_GROUP_FIRST + 9,
-            Action::TriggerControl { control: CTL_CONTROL_GROUP_FIRST + 9, right_button: false },
-        ),
+        (CTL_CONTROL_GROUP_FIRST, Action::SavedGroup { group: 0, click: ButtonClick::default() }),
+        (CTL_CONTROL_GROUP_FIRST + 9, Action::SavedGroup { group: 9, click: ButtonClick::default() }),
     ];
     for &(ctl, ref expected) in expected_events {
         assert_eq!(
@@ -1088,4 +1085,24 @@ fn right_click_on_a_market_command_preserves_shift_without_toolkit_redispatch() 
     dispatch_hud_click(&mut market, true, true);
     dispatch_hud_click(&mut market, true, false);
     assert_eq!(market.0, vec![(EE_SCREENS_SB_SEND_EXCHANGE, 3, 1), (EE_SCREENS_SB_SEND_EXCHANGE, 3, 0)]);
+}
+
+#[test]
+fn saved_groups_and_idle_citizens_use_dedicated_hud_actions() {
+    let click = ButtonClick { shift: true, right_button: true, ..Default::default() };
+    for group in 0..CTL_CONTROL_GROUP_COUNT as u32 {
+        assert_eq!(
+            action_for_control_click(CTL_CONTROL_GROUP_FIRST + group, click),
+            Action::SavedGroup { group, click }
+        );
+    }
+    assert_eq!(action_for_control(CTL_IDLE_CITIZEN), Action::IdleCitizen { shift: false });
+    assert_eq!(
+        crate::screens::factories::idle_citizen_event(),
+        crate::screens::factories::control_event_for(138, true, false)
+    );
+    assert_eq!(
+        action_for_control_click(CTL_IDLE_CITIZEN, click),
+        Action::TriggerControl { control: CTL_IDLE_CITIZEN, right_button: true }
+    );
 }

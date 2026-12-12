@@ -29,6 +29,11 @@ pub const EE_SCREENS_CPP_WNS_OPEN: u32 = 0x0001_0003;
 /// `kUnitTypeCitizen` (the idle citizen button's selection).
 const FACTORY_UNIT_TYPE_CITIZEN: i32 = 0x20;
 
+/// Select the next idle worker, shared by the form's event table and the HUD.
+pub(crate) fn idle_citizen_event() -> u32 {
+    ee_screens_hot_key_unit_selection(FACTORY_UNIT_TYPE_CITIZEN, true, false, false)
+}
+
 /// The chat log form's (`EECreateChatLogEvent`): its Close.
 fn chat_log_event_for(id: u32) -> u32 {
     match id {
@@ -72,7 +77,7 @@ fn main_game_event_for(id: u32) -> u32 {
         211 | 24 => EE_SCREENS_MG_DISPLAY_CIV_BUILDER,
         212 | 122 => EE_SCREENS_GO_DISPLAY_INTRO,
         27 => EE_SCREENS_CPP_LOAD_UNIT,
-        138 => ee_screens_hot_key_unit_selection(FACTORY_UNIT_TYPE_CITIZEN, true, false, false),
+        138 => idle_citizen_event(),
         139 => ee_screens_hot_key_unit_selection(0, false, true, false),
         140 => EE_SCREENS_MG_RALLY_FIGHTER,
         141 => EE_SCREENS_MG_RALLY_BOMBER,

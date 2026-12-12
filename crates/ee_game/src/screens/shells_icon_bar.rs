@@ -29,6 +29,7 @@ pub(crate) enum IconBarOp {
     MouseLUp,
     MouseRUp,
     MouseMove,
+    HudClick(ee_iced::UnitIconClick),
     Update,
 }
 
@@ -85,6 +86,10 @@ impl IconBarFfi for Ffi {
             IconBarOp::MouseLUp => icon_bar_ffi::mouse_l_up(state, ctl),
             IconBarOp::MouseRUp => icon_bar_ffi::mouse_r_up(state, ctl),
             IconBarOp::MouseMove => icon_bar_ffi::mouse_move(state, ctl),
+            IconBarOp::HudClick(click) => {
+                icon_bar_ffi::hud_click(state, ctl, click);
+                0
+            }
             IconBarOp::Update => {
                 icon_bar_ffi::update(state, ctl);
                 record_icon_bar(state);
@@ -123,6 +128,9 @@ impl<F: IconBarFfi> IconBarKind<F> {
 impl<F: IconBarFfi> Kind for IconBarKind<F> {
     fn name(&self) -> &'static CStr {
         c"EEUICUnitIconBar"
+    }
+    fn hud_unit_icon_click(&self, c: &Ctx, click: ee_iced::UnitIconClick) {
+        self.with_state(IconBarOp::HudClick(click), c.ctl);
     }
     fn overrides(&self) -> u64 {
         (1 << EE_SCREENS_SV_COPY_DATA)
@@ -199,7 +207,7 @@ mod tests {
         }
         fn call(&self, op: IconBarOp, state: &mut usize, _ctl: Cpp) -> i64 {
             self.calls.borrow_mut().push((Some(op), *state));
-            op as i64
+            42
         }
         fn free(&self, state: usize, _ctl: Cpp) {
             self.calls.borrow_mut().push((None, state));
@@ -227,14 +235,21 @@ mod tests {
         let mut f = [0.0; 4];
         k.op(&c, EE_SCREENS_SKOP_IB_ICON_RECT, 0, 0, &mut f);
         assert_eq!(f, [1.0, 2.0, 300.0, 40.0]);
-        assert_eq!(k.virt(&c, EE_SCREENS_SV_DRAW_POLYGONS, 0, 0, &mut f), IconBarOp::Draw as i64);
+        assert_eq!(k.virt(&c, EE_SCREENS_SV_DRAW_POLYGONS, 0, 0, &mut f), 42);
         assert_eq!(k.virt(&c, EE_SCREENS_SV_MOUSE_R_DOWN, 0, 0, &mut f), 0);
         k.op(&c, EE_SCREENS_SKOP_IB_UPDATE, 0, 0, &mut f);
+        let click = ee_iced::UnitIconClick { slot: 2, shift: true, ctrl: false, right_button: false };
+        k.hud_unit_icon_click(&c, click);
         k.free(&c);
         k.free(&c);
         assert_eq!(
             *r.calls.borrow(),
-            vec![(Some(IconBarOp::Draw), 0x77), (Some(IconBarOp::Update), 0x77), (None, 0x77)]
+            vec![
+                (Some(IconBarOp::Draw), 0x77),
+                (Some(IconBarOp::Update), 0x77),
+                (Some(IconBarOp::HudClick(click)), 0x77),
+                (None, 0x77)
+            ]
         );
         assert!(r.ops.borrow().contains(&crate::screens::shells_paint::EE_SCREENS_SH_CAPTURE_MOUSE));
         assert_eq!(r.ops.borrow().iter().filter(|&&o| o == EE_SCREENS_SH_IB_FREE).count(), 2);

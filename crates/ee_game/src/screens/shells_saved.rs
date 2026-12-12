@@ -85,6 +85,28 @@ impl SavedGroup {
     fn send(c: &Ctx, msg: i64, group: i64, flag: bool) {
         c.call(EE_SCREENS_SH_SG_SEND, msg, (group & 0xff) | i64::from(flag) << 8);
     }
+    fn left_click(&self, c: &Ctx, player: i64, group: i64, shift: Option<bool>) {
+        if player != 0 {
+            let msg = if shift.unwrap_or_else(|| c.call(EE_SCREENS_SH_SG_SHIFT, 0, 0) != 0) {
+                if !self.has_unit.get() {
+                    self.set_unit(c, c.call(EE_SCREENS_SH_SG_FIRST_UNIT, 0, 0));
+                }
+                EE_SCREENS_SG_MSG_ADD
+            } else if !self.has_unit.get() {
+                self.set_unit(c, c.call(EE_SCREENS_SH_SG_FIRST_UNIT, 0, 0));
+                EE_SCREENS_SG_MSG_CREATE
+            } else {
+                EE_SCREENS_SG_MSG_SELECT
+            };
+            c.call(EE_SCREENS_SH_SG_PLAY, self.down.get(), 0);
+            Self::send(c, msg, group, false);
+        }
+    }
+    fn clear_group(&self, c: &Ctx, group: i64) {
+        if self.has_unit.replace(false) {
+            Self::send(c, EE_SCREENS_SG_MSG_CLEAR, group, false);
+        }
+    }
     /// `SetUnit`: the unit's portrait (dirty when it changed; the texture referenced again each time).
     fn set_unit(&self, c: &Ctx, unit: i64) {
         let old = self.texture.replace(0);
@@ -133,6 +155,15 @@ impl Kind for SavedGroup {
     fn name(&self) -> &'static CStr {
         c"EEUIBSavedGroup"
     }
+    fn hud_saved_group_click(&self, c: &Ctx, group: u32, click: ee_iced::ButtonClick) {
+        if click.right_button {
+            self.clear_group(c, i64::from(group));
+            c.call(EE_SCREENS_SH_SG_PLAY, self.up.get(), 0);
+        } else {
+            let player = c.call(EE_SCREENS_SH_SG_PLAYER, 0, 0);
+            self.left_click(c, player, i64::from(group), Some(click.shift));
+        }
+    }
     fn overrides(&self) -> u64 {
         (1 << EE_SCREENS_SV_COPY_DATA)
             | (1 << EE_SCREENS_SV_DRAW_POLYGONS)
@@ -175,30 +206,14 @@ impl Kind for SavedGroup {
             EE_SCREENS_SV_MOUSE_L_UP => {
                 let player = c.call(EE_SCREENS_SH_SG_PLAYER, 0, 0);
                 let group = Self::group(c);
-                if player != 0 {
-                    let msg = if c.call(EE_SCREENS_SH_SG_SHIFT, 0, 0) != 0 {
-                        if !self.has_unit.get() {
-                            self.set_unit(c, c.call(EE_SCREENS_SH_SG_FIRST_UNIT, 0, 0));
-                        }
-                        EE_SCREENS_SG_MSG_ADD
-                    } else if !self.has_unit.get() {
-                        self.set_unit(c, c.call(EE_SCREENS_SH_SG_FIRST_UNIT, 0, 0));
-                        EE_SCREENS_SG_MSG_CREATE
-                    } else {
-                        EE_SCREENS_SG_MSG_SELECT
-                    };
-                    c.call(EE_SCREENS_SH_SG_PLAY, self.down.get(), 0);
-                    Self::send(c, msg, group, false);
-                }
+                self.left_click(c, player, group, None);
                 c.base0(EE_SCREENS_SV_MOUSE_L_UP)
             }
             // a right press is the base's left press
             EE_SCREENS_SV_MOUSE_R_DOWN => c.base0(EE_SCREENS_SV_MOUSE_L_DOWN),
             EE_SCREENS_SV_MOUSE_R_UP => {
                 let group = Self::group(c);
-                if self.has_unit.replace(false) {
-                    Self::send(c, EE_SCREENS_SG_MSG_CLEAR, group, false);
-                }
+                self.clear_group(c, group);
                 c.base0(EE_SCREENS_SV_MOUSE_L_UP);
                 c.call(EE_SCREENS_SH_SG_PLAY, self.up.get(), 0);
                 0
