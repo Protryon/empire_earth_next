@@ -662,20 +662,6 @@ type ChainOp = fn(*mut c_void, isize, isize, isize, isize, &mut [f32]) -> isize;
 const SET: [Option<ChainOp>; crate::tableobj::EeUiTableSet::SetTrigger as usize + 1] = {
     use crate::tableobj::EeUiTableSet as Set;
     let mut table: [Option<ChainOp>; Set::SetTrigger as usize + 1] = [None; Set::SetTrigger as usize + 1];
-    table[Set::ButtonText as usize] = Some(chains::tbl_set_button_text);
-    table[Set::ButtonFocusedColor as usize] = Some(chains::tbl_set_button_focused_color);
-    table[Set::ButtonDownSound as usize] = Some(chains::tbl_set_button_down_sound);
-    table[Set::ButtonUpSound as usize] = Some(chains::tbl_set_button_up_sound);
-    table[Set::ComboFocusedRect as usize] = Some(chains::tbl_set_combo_focused_rect);
-    table[Set::ComboSelectedBg as usize] = Some(chains::tbl_set_combo_selected_bg);
-    table[Set::ComboSelection as usize] = Some(chains::tbl_set_combo_selection);
-    table[Set::ComboTextBoxOpacity as usize] = Some(chains::tbl_set_combo_text_box_opacity);
-    table[Set::ComboTextBoxColor as usize] = Some(chains::tbl_set_combo_text_box_color);
-    table[Set::ComboListAlwaysDirty as usize] = Some(chains::tbl_set_combo_list_always_dirty);
-    table[Set::LabelNumber as usize] = Some(chains::tbl_set_label_number);
-    table[Set::LabelAlign as usize] = Some(chains::tbl_set_label_align);
-    table[Set::LabelScrollOpacity as usize] = Some(chains::tbl_set_label_scroll_opacity);
-    table[Set::LabelFit as usize] = Some(chains::tbl_set_label_fit);
     table[Set::BgColor as usize] = Some(chains::part_set_bg_color);
     table[Set::BgOpacity as usize] = Some(chains::part_set_bg_opacity);
     table[Set::AlwaysDirty as usize] = Some(chains::tbl_set_always_dirty);
@@ -688,31 +674,10 @@ const SET: [Option<ChainOp>; crate::tableobj::EeUiTableSet::SetTrigger as usize 
 /// `TblMake`: the constructor of the record at `a`'s kind -> the control.
 #[cfg(not(test))]
 pub(crate) fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use crate::buttonobj::EeUiButtonCall as B;
-    use crate::tableobj::EeUiTableKind as K;
     // SAFETY: the host contract
     let m = unsafe { &*(a as *const crate::tableobj::EeUiTableMake) };
     // SAFETY: the host contract; Rust-allocated toolkit control
-    let control = unsafe { crate::lle_make::make_control(m) } as isize;
-    let button = |call: B, i: isize, r: &crate::rect::UiRect| {
-        let mut buf = [r.bottom, r.left, r.right, r.top];
-        if let Some(o) = crate::direct::get_ref::<crate::buttonobj::EeUiButton>(
-            crate::direct::Kind::Button,
-            control as *const c_void,
-        ) {
-            // SAFETY: a live button; buf four floats
-            unsafe { crate::buttonobj::ee_ui_button_call(&o, call, i, 0, buf.as_mut_ptr()) };
-        }
-    };
-    if m.kind == K::ScalableButton {
-        for (i, r) in [m.normal_rect, m.focused_rect, m.pressed_rect].iter().enumerate() {
-            button(B::ScalableInit, i as isize, r);
-        }
-        button(B::SetTextRectangle, 0, &m.rect);
-    } else if m.kind == K::DualButton {
-        button(B::DualInit, 0, &m.rect);
-    }
-    control
+    unsafe { crate::lle_make::make_control(m) as isize }
 }
 
 /// `TblSet`: control `a`'s setter `b` with `c`, `d` and `f`; `SetupText` sets up the text of class `c` (tableobj.rs
@@ -720,14 +685,8 @@ pub(crate) fn table_make(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: is
 #[cfg(not(test))]
 fn table_set(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut [f32]) -> isize {
     use crate::tableobj::EeUiTableSet as Set;
-    if b == Set::SetupText as isize {
-        let get: ChainOp = match c {
-            crate::tableobj::TEXT_BUTTON => chains::tbl_text_button,
-            crate::tableobj::TEXT_COMBO => chains::tbl_text_combo,
-            crate::tableobj::TEXT_LABEL => chains::tbl_text_label,
-            _ => return 0,
-        };
-        let text = get(o, a, b, c, d, f);
+    if b == Set::SetupText as isize && c == crate::tableobj::TEXT_LABEL {
+        let text = chains::tbl_text_label(o, a, b, c, d, f);
         // SAFETY: the table and the control's text
         unsafe { ee_ui_table_setup_text(o, text as *mut c_void) };
     } else if let Some(Some(s)) = SET.get(b as usize) {

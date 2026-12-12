@@ -388,33 +388,12 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 );
                 ctl.cast()
             }
-            K::Button | K::DualButton => {
+            K::Button => {
                 let ctl =
                     Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
                 init_button_in_place::<RustControlObj<EeUiButton>>(
                     ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
                 );
-                ctl.cast()
-            }
-            K::ScalableButton => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
-                init_button_in_place::<RustControlObj<EeUiButton>>(
-                    ctl, m.id, normal, focused, pressed, rect, form, m.index, 0,
-                );
-                ctl.cast()
-            }
-            K::BlinkingButton => {
-                let ctl =
-                    Box::into_raw(Box::new(RustControlObj::<EeUiButton> { head: core::mem::zeroed(), rust: None }));
-                init_button_in_place::<RustControlObj<EeUiButton>>(
-                    ctl, m.id, normal, focused, pressed, rect, form, m.index, m.border,
-                );
-                (*ctl).head.fields.mControlKind = EeUiControlKind::BlinkingButton;
-                let mut f = [0.0f32; 4];
-                if let Some(ref b) = (*ctl).rust {
-                    ee_ui_button_call(b, EeUiButtonCall::BlinkInit, m.blink_rate as isize, 0, f.as_mut_ptr());
-                }
                 ctl.cast()
             }
             K::CheckBox => {

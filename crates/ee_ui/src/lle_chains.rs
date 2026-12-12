@@ -875,15 +875,6 @@ pub(crate) fn combo_base_set_rect(combo: usize, text_box: usize, drop: usize) {
 // ---- the controls' own non-virtual members (the controls table's setters, the combo box's list, the radio
 // button's bitmaps): each the inward call of its C++ forwarder, on the Rust object direct.rs finds
 
-/// The forwarder's three-float colour (`CallF(r, g, b)` / `UIF4(GEColor)`: the fourth float 0).
-fn rgb(f: &[f32]) -> [f32; 4] {
-    [f[0], f[1], f[2], 0.0]
-}
-/// The forwarder's one float (`CallF(v)`).
-fn one(f: &[f32]) -> [f32; 4] {
-    [f[0], 0.0, 0.0, 0.0]
-}
-
 /// One of `UIButton`'s (or a subclass's) methods with the floats `v`.
 fn button(c: Cpp, call: crate::buttonobj::EeUiButtonCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
     let Some(o) = direct::get_ref::<crate::buttonobj::EeUiButton>(Kind::Button, c) else {
@@ -907,15 +898,6 @@ fn label(c: Cpp, call: crate::labelobj::EeUiLabelCall, a: isize, b: isize, mut v
     // SAFETY: a live label
     unsafe { crate::labelobj::ee_ui_label_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-/// One of `UIComboBox`'s methods with the floats `v`.
-fn combo(c: Cpp, call: crate::comboobj::EeUiComboCall, a: isize, b: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::comboobj::EeUiCombo>(Kind::Combo, c) else {
-        return 0;
-    };
-    // SAFETY: a live combo box
-    unsafe { crate::comboobj::ee_ui_combo_call(&o, call, a, b, v.as_mut_ptr()) }
-}
-
 use crate::buttonobj::EeUiButtonCall as Bt;
 use crate::comboobj::EeUiComboCall as Cb;
 use crate::labelobj::EeUiLabelCall as Lb;
@@ -935,26 +917,6 @@ macro_rules! setters {
 }
 
 setters! {
-    /// `SetFocusedTextColor(GEColor(f))` (a button).
-    tbl_set_button_focused_color => |a, c, d, f| button(p(a), Bt::SetFocusedTextColor, 0, 0, rgb(f));
-    /// `SetListBoxFocusedRectColor(GEColor(f))`: the combo box's list's `SetFocusedRectColor`.
-    tbl_set_combo_focused_rect => |a, c, d, f| list(part_of(p(a), 2), Ls::SetFocusedRectColor, 0, 0, rgb(f));
-    /// `SetCurrentSelection(c)`.
-    tbl_set_combo_selection => |a, c, d, f| combo(p(a), Cb::SetCurrentSelection, ul(c), 0, [0.0; 4]);
-    /// `SetListBoxAlwaysDirty(c != 0)`.
-    tbl_set_combo_list_always_dirty => |a, c, d, f| combo(p(a), Cb::SetListBoxAlwaysDirty, (c != 0) as isize, 0, [0.0; 4]);
-    /// `SetText((long)c)` (a label: its decimal).
-    tbl_set_label_number => |a, c, d, f| {
-        if let Some(l) = direct::get_ref::<crate::labelobj::EeUiLabel>(Kind::Label, p(a)) {
-            crate::labelobj::ee_ui_label_set_number(&l, c as i32);
-        }
-    };
-    /// `SetAlignment(c)`.
-    tbl_set_label_align => |a, c, d, f| label(p(a), Lb::SetAlignment, ul(c), 0, [0.0; 4]);
-    /// `SetScrollBarBgOpacity(f[0])`.
-    tbl_set_label_scroll_opacity => |a, c, d, f| label(p(a), Lb::SetScrollBarBgOpacity, 0, 0, one(f));
-    /// `SetFitRectToText(c != 0)`.
-    tbl_set_label_fit => |a, c, d, f| label(p(a), Lb::SetFitRectToText, (c != 0) as isize, 0, [0.0; 4]);
     /// `SetAlwaysDirty(c != 0)` (any control).
     tbl_set_always_dirty => |a, c, d, f| ctl(p(a), |r| r.mAlwaysDirty = c != 0);
     /// `SetRectangle(rect f)` (by the kind: a text label's own).
@@ -1030,36 +992,6 @@ list_ops! {
     };
 }
 
-setters! {
-    /// `SetText(*(UWideString*)c, font d)` (a button).
-    tbl_set_button_text => |a, c, d, f| button(p(a), Bt::SetText, c, d, [0.0; 4]);
-    /// `SetButtonDownSound(UString(c))`.
-    tbl_set_button_down_sound => |a, c, d, f| button_sound(p(a), Bt::SetButtonDownSound, c);
-    /// `SetButtonUpSound(UString(c))`.
-    tbl_set_button_up_sound => |a, c, d, f| button_sound(p(a), Bt::SetButtonUpSound, c);
-    /// `SetListBoxSelectedBgColor(GEColor(f))`: the list's selected rhombus and the combo's colour.
-    tbl_set_combo_selected_bg => |a, c, d, f| {
-        let rh = list(part_of(p(a), 2), Ls::SelectedBackground, 0, 0, [0.0; 4]);
-        crate::geometry::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
-        combo(p(a), Cb::SetSelectedColor, 0, 0, rgb(f));
-    };
-    /// `SetTextBoxBgOpacity(f[0])`: the text box's `SetBgOpacity`.
-    tbl_set_combo_text_box_opacity => |a, c, d, f| virt_bg(part_of(p(a), 0), false, one(f));
-    /// `SetTextBoxBgColor(GEColor(f))`: the text box's `SetBgColor`.
-    tbl_set_combo_text_box_color => |a, c, d, f| virt_bg(part_of(p(a), 0), true, rgb(f));
-
-}
-
-/// A button's sound by name (`UString(c)`, made and freed here).
-unsafe fn button_sound(b: Cpp, call: Bt, c: isize) {
-    // SAFETY: NUL-terminated bytes (the setter's contract)
-    let mut name =
-        ee_base::ustring::EeUStringObj { rec: unsafe { ee_base::ustring::ee_ustring_new_text(c as *const _) } };
-    button(b, call, &name as *const _ as isize, 0, [0.0; 4]);
-    // SAFETY: made above, no longer used
-    unsafe { name.free() };
-}
-
 /// `list->GetScrollBar()` (lle_combo.rs).
 pub(crate) fn list_scroll_bar(l: usize) -> usize {
     list(l as Cpp, Ls::ScrollBar, 0, 0, [0.0; 4]) as usize
@@ -1095,10 +1027,6 @@ fn edit_text_of(e: Cpp) -> isize {
 }
 
 ops! {
-    /// `static_cast<UIButton*>(a)->GetGEText()`.
-    tbl_text_button => |o, a, b, f| button(p(a), Bt::Text, 0, 0, [0.0; 4]);
-    /// `static_cast<UIComboBox*>(a)->GetGEText()` (the label's or edit box's).
-    tbl_text_combo => |o, a, b, f| direct::combo_ge_text(p(a)) as isize;
     /// `static_cast<UITextLabel*>(a)->GetGEText()`.
     tbl_text_label => |o, a, b, f| label_text_of(p(a));
 }
