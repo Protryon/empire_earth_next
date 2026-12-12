@@ -99,6 +99,7 @@ fn sample_slots(local_is_host: bool, client_ready: bool) -> Vec<PlayerSlot> {
         team: TeamChoice::Numbered(1),
         color_idx: 0,
         citizens: 5,
+        observing: false,
         ready: true,
     };
     slots[1] = PlayerSlot {
@@ -113,6 +114,7 @@ fn sample_slots(local_is_host: bool, client_ready: bool) -> Vec<PlayerSlot> {
         team: TeamChoice::Numbered(2),
         color_idx: 1,
         citizens: 5,
+        observing: false,
         ready: client_ready,
     };
     slots[2] = PlayerSlot {
@@ -121,6 +123,7 @@ fn sample_slots(local_is_host: bool, client_ready: bool) -> Vec<PlayerSlot> {
         team: TeamChoice::Numbered(2),
         color_idx: 2,
         citizens: 5,
+        observing: false,
         ready: false,
     };
     slots[3].kind = SlotKind::Open;
@@ -1182,4 +1185,49 @@ fn roster_and_team_controls_clear_the_native_banner() {
             }
         }
     }
+}
+
+#[test]
+fn observe_changes_only_the_local_humans_slot() {
+    theme::load_test_fonts();
+    for (snap, local) in [(sample_host_snapshot(false, true), 0), (sample_client_snapshot(false, None), 1)] {
+        let mut screen = WonStagingScreen::new(Assets::synthetic(), snap.clone());
+        for invalid in [1 - local, 2, 3, usize::MAX] {
+            assert!(screen.update(Message::ToggleObserve(invalid)).is_empty());
+        }
+        for observing in [true, false] {
+            let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+            let probes = ee_iced::probe::probe(screen.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
+            let center = probes.iter().find(|p| p.key == SLOT_OBSERVE_KEYS[local]).unwrap().bounds.center();
+            let mut ui = simulator(&screen, SIZE_1024);
+            ui.point_at(center);
+            ui.simulate(ee_iced::events::click_at(center));
+            let mut msgs = ui.into_messages().collect::<Vec<_>>();
+            assert_eq!(msgs, [Message::ToggleObserve(local)]);
+            assert_eq!(screen.update(msgs.pop().unwrap()), [Action::SetObserving { slot: local, observing }]);
+            assert_eq!(screen.snapshot().slots[local].observing, observing);
+            assert_eq!(screen.snapshot().human_ready_counts(), snap.human_ready_counts());
+            if observing {
+                assert!(screen.update(Message::CycleSlotTeam(local)).is_empty());
+                assert!(screen.update(Message::CycleSlotColor(local)).is_empty());
+                assert!(screen.update(Message::CycleSlotCitizens(local)).is_empty());
+            }
+        }
+        assert_eq!(screen.snapshot(), &snap);
+    }
+}
+
+#[test]
+fn observer_still_needs_to_ready_but_is_not_a_playing_team() {
+    let mut snap = sample_host_snapshot(false, false);
+    snap.slots[1].observing = true;
+    assert_eq!(snap.active_player_count(), 2);
+    assert_eq!(snap.launch_readiness(), Err(LaunchBlockReason::PlayersNotReady));
+    snap.slots[1].ready = true;
+    assert!(snap.can_launch());
+    snap.slots[2].team = snap.slots[0].team;
+    assert_eq!(snap.launch_readiness(), Err(LaunchBlockReason::AllSameTeam));
+    snap.slots[0].observing = true;
+    snap.slots[3].kind = SlotKind::Computer;
+    assert_eq!(snap.launch_readiness(), Err(LaunchBlockReason::NotEnoughPlayers));
 }

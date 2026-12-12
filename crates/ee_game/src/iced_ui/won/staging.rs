@@ -68,6 +68,7 @@ impl ws::WonStagingHost for LiveWonStagingHost {
                     (SlotState::Closed, _) => SlotKind::Closed,
                     _ => SlotKind::Open,
                 };
+                slot.observing = slot.kind.is_human() && s.observing;
                 slot.ready = client.is_some_and(|c| c.ready || c.captain);
                 slot.team = if s.team == 0 { TeamChoice::None } else { TeamChoice::Numbered(s.team) };
                 slot.color_idx = s.color;
@@ -200,6 +201,11 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
         A::SetSlotColor { slot, color_idx } => lanview::set_slot_option(slot as u8, SlotOption::Color, color_idx),
         A::SetSlotCitizens { slot, citizens } => {
             lanview::set_slot_option(slot as u8, SlotOption::Citizens, citizens.clamp(1, 20))
+        }
+        A::SetObserving { slot, observing } => {
+            if let Some(local) = lanview::my_slot().filter(|&i| usize::from(i) == slot) {
+                lanview::set_slot_option(local, SlotOption::Observe, u8::from(observing));
+            }
         }
         A::KickPlayer { player_id, ban } => lanview::kick(lanview::ClientId(player_id), ban),
         // the lobby's own Game Type change: a saved game through its file dialog (the room reverts on a cancel)

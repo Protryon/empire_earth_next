@@ -98,15 +98,15 @@ const SLOT_COLOR_KEYS: [&str; MAX_PLAYER_SLOTS] = [
     "ws_slot_color_7",
 ];
 
-const SLOT_READY_KEYS: [&str; MAX_PLAYER_SLOTS] = [
-    "ws_slot_ready_0",
-    "ws_slot_ready_1",
-    "ws_slot_ready_2",
-    "ws_slot_ready_3",
-    "ws_slot_ready_4",
-    "ws_slot_ready_5",
-    "ws_slot_ready_6",
-    "ws_slot_ready_7",
+const SLOT_OBSERVE_KEYS: [&str; MAX_PLAYER_SLOTS] = [
+    "ws_slot_observe_0",
+    "ws_slot_observe_1",
+    "ws_slot_observe_2",
+    "ws_slot_observe_3",
+    "ws_slot_observe_4",
+    "ws_slot_observe_5",
+    "ws_slot_observe_6",
+    "ws_slot_observe_7",
 ];
 
 const SLOT_KICK_KEYS: [&str; MAX_PLAYER_SLOTS] = [
@@ -528,10 +528,16 @@ pub struct PlayerSlot {
     pub color_idx: u8,
     /// starting citizen count (`1..=20`, slot option 3; `PlayerOptionsCtrl.cfg` `CitizenCombo`)
     pub citizens: u8,
+    /// Slot option 4. Observers still occupy a human slot and must ready up.
+    pub observing: bool,
     pub ready: bool,
 }
 
 impl PlayerSlot {
+    fn is_playing(&self) -> bool {
+        self.kind.is_active_player() && !self.observing
+    }
+
     pub fn open(slot_index: u8) -> Self {
         PlayerSlot {
             slot_index,
@@ -539,6 +545,7 @@ impl PlayerSlot {
             team: TeamChoice::None,
             color_idx: slot_index,
             citizens: 5,
+            observing: false,
             ready: false,
         }
     }
@@ -984,7 +991,7 @@ impl Snapshot {
 
     /// Number of active playing slots (human players + computer AI).
     pub fn active_player_count(&self) -> usize {
-        self.slots.iter().filter(|s| s.kind.is_active_player()).count()
+        self.slots.iter().filter(|s| s.is_playing()).count()
     }
 
     /// Whether all file transfers (if any) have completed.
@@ -997,7 +1004,7 @@ impl Snapshot {
         let mut first: Option<u8> = None;
         let mut count = 0usize;
         for s in &self.slots {
-            if s.kind.is_active_player() {
+            if s.is_playing() {
                 count += 1;
                 match s.team {
                     TeamChoice::Numbered(t) => match first {
@@ -1017,7 +1024,7 @@ impl Snapshot {
         if !self.is_host {
             return Err(LaunchBlockReason::NotHost);
         }
-        if self.active_player_count() < 2 {
+        if self.active_player_count() < 2 || !self.slots.iter().any(|s| s.kind.is_human() && !s.observing) {
             return Err(LaunchBlockReason::NotEnoughPlayers);
         }
         if !self.all_transfers_complete() {
@@ -1051,6 +1058,7 @@ pub enum Message {
     SetSlotColor(usize, u8),
     CycleSlotCitizens(usize),
     SetSlotCitizens(usize, u8),
+    ToggleObserve(usize),
     SelectUser(WhisperTarget),
     KickSelected(WhisperTarget),
     KickPlayer(u16),
@@ -1098,6 +1106,7 @@ pub enum Action {
     SetSlotTeam { slot: usize, team: TeamChoice },
     SetSlotColor { slot: usize, color_idx: u8 },
     SetSlotCitizens { slot: usize, citizens: u8 },
+    SetObserving { slot: usize, observing: bool },
     KickPlayer { player_id: u16, ban: bool },
     SetObserverKind { slot: usize, kind: ObserverKind },
     SetGameMode(GameMode),
@@ -1294,11 +1303,7 @@ impl WonStagingScreen {
 
     fn can_edit_slot(&self, slot_idx: usize) -> bool {
         let Some(slot) = self.snapshot.slots.get(slot_idx) else { return false };
-        if self.snapshot.is_host {
-            slot.kind.is_active_player()
-        } else {
-            slot.kind.is_local()
-        }
+        slot.is_playing() && (self.snapshot.is_host || slot.kind.is_local())
     }
 
     /// Assigns `target_color` to `slot_idx`, swapping with any other active slot holding that color
@@ -1314,7 +1319,7 @@ impl WonStagingScreen {
             .slots
             .iter()
             .enumerate()
-            .find(|(i, s)| *i != slot_idx && s.kind.is_active_player() && s.color_idx == color)
+            .find(|(i, s)| *i != slot_idx && s.is_playing() && s.color_idx == color)
             .map(|(i, _)| i);
 
         self.snapshot.slots[slot_idx].color_idx = color;
@@ -1337,7 +1342,7 @@ impl WonStagingScreen {
                 .slots
                 .iter()
                 .enumerate()
-                .any(|(i, s)| i != slot_idx && s.kind.is_active_player() && s.color_idx == candidate);
+                .any(|(i, s)| i != slot_idx && s.is_playing() && s.color_idx == candidate);
             if !taken {
                 return candidate;
             }
@@ -1353,7 +1358,7 @@ impl WonStagingScreen {
             .slots
             .iter()
             .enumerate()
-            .any(|(i, s)| i != slot_idx && s.kind.is_active_player() && s.color_idx == color);
+            .any(|(i, s)| i != slot_idx && s.is_playing() && s.color_idx == color);
         if taken {
             self.snapshot.slots[slot_idx].color_idx = self.next_unique_color(slot_idx);
         }
@@ -1407,6 +1412,7 @@ impl WonStagingScreen {
                 }
                 if !kind.is_human() {
                     self.snapshot.slots[idx].ready = false;
+                    self.snapshot.slots[idx].observing = false;
                 }
                 vec![Action::SetSlotKind { slot: idx, kind }]
             }
@@ -1448,7 +1454,7 @@ impl WonStagingScreen {
                     return Vec::new();
                 }
                 let Some(slot) = self.snapshot.slots.get(idx) else { return Vec::new() };
-                if !slot.kind.is_active_player() {
+                if !slot.is_playing() {
                     return Vec::new();
                 }
                 let vals = &self.assets.won.layout.staging.citizen_values;
@@ -1465,7 +1471,7 @@ impl WonStagingScreen {
                     return Vec::new();
                 }
                 let Some(slot) = self.snapshot.slots.get_mut(idx) else { return Vec::new() };
-                if !slot.kind.is_active_player() {
+                if !slot.is_playing() {
                     return Vec::new();
                 }
                 let clamped = citizens.clamp(1, 20);
@@ -1474,6 +1480,14 @@ impl WonStagingScreen {
                 }
                 slot.citizens = clamped;
                 vec![Action::SetSlotCitizens { slot: idx, citizens: clamped }]
+            }
+            Message::ToggleObserve(idx) => {
+                let Some(slot) = self.snapshot.slots.get_mut(idx) else { return Vec::new() };
+                if !slot.kind.is_local() {
+                    return Vec::new();
+                }
+                slot.observing = !slot.observing;
+                vec![Action::SetObserving { slot: idx, observing: slot.observing }]
             }
             Message::SelectUser(target) => {
                 self.selected_user = self.snapshot.roster().find(|peer| *peer == target);
@@ -1672,6 +1686,7 @@ impl WonStagingScreen {
                 if *pid == player_id {
                     removed = Some(name.clone());
                     slot.kind = SlotKind::Open;
+                    slot.observing = false;
                     slot.ready = false;
                     break;
                 }
@@ -2313,7 +2328,7 @@ impl WonStagingScreen {
         for (idx, slot) in self.snapshot.slots.iter().take(MAX_PLAYER_SLOTS).enumerate() {
             let y0 = st.player_row_y0 + idx as f32 * step;
             let y1 = y0 + 23.0;
-            let active = slot.kind.is_active_player();
+            let active = slot.is_playing();
             let can_edit = self.can_edit_slot(idx);
             let can_edit_citizens = is_host && is_random_map;
 
@@ -2390,41 +2405,41 @@ impl WonStagingScreen {
                     size,
                     ProbeWrap::new(SLOT_CITIZENS_KEYS[idx], citizens_label, citizens_combo),
                 ));
-
-                // Observe checkbox (`x = 915..935`) or Kick/Ban probes for non-host human when host
-                if let SlotKind::Human { player_id, is_host: target_host, .. } = &slot.kind {
-                    if is_host && !*target_host {
-                        let kick_btn: Element<'a, Message, R> =
-                            WonButton::new(won.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
-                                .translucent(true)
-                                .on_press(Message::KickPlayer(*player_id))
-                                .into();
-                        let ban_btn: Element<'a, Message, R> =
-                            WonButton::new(won.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
-                                .translucent(true)
-                                .on_press(Message::BanPlayer(*player_id))
-                                .into();
-                        layers.push(place_design(
-                            [914.0, y0, 954.0, y1],
-                            size,
-                            ProbeWrap::new(SLOT_KICK_KEYS[idx], t.kick.clone(), kick_btn),
-                        ));
-                        layers.push(place_design(
-                            [958.0, y0, 998.0, y1],
-                            size,
-                            ProbeWrap::new(SLOT_BAN_KEYS[idx], t.ban.clone(), ban_btn),
-                        ));
-                    } else {
-                        let obs: Element<'a, Message, R> =
-                            WonCheck::<Message>::new(won.checkbox.clone(), false, String::new(), row_px, sx, sy)
-                                .disabled(true)
-                                .into();
-                        layers.push(place_design(
-                            [914.0, y0 + 1.0, 934.0, y1 + 1.0],
-                            size,
-                            ProbeWrap::new(SLOT_READY_KEYS[idx], String::new(), obs),
-                        ));
-                    }
+            }
+            // Observe checkbox (`x = 915..935`) or Kick/Ban probes for non-host human when host
+            if let SlotKind::Human { player_id, is_host: target_host, .. } = &slot.kind {
+                if is_host && !*target_host {
+                    let kick_btn: Element<'a, Message, R> =
+                        WonButton::new(won.option_button.clone(), t.kick.clone(), (9.0 * sy).max(7.0), sx, sy)
+                            .translucent(true)
+                            .on_press(Message::KickPlayer(*player_id))
+                            .into();
+                    let ban_btn: Element<'a, Message, R> =
+                        WonButton::new(won.option_button.clone(), t.ban.clone(), (9.0 * sy).max(7.0), sx, sy)
+                            .translucent(true)
+                            .on_press(Message::BanPlayer(*player_id))
+                            .into();
+                    layers.push(place_design(
+                        [914.0, y0, 954.0, y1],
+                        size,
+                        ProbeWrap::new(SLOT_KICK_KEYS[idx], t.kick.clone(), kick_btn),
+                    ));
+                    layers.push(place_design(
+                        [958.0, y0, 998.0, y1],
+                        size,
+                        ProbeWrap::new(SLOT_BAN_KEYS[idx], t.ban.clone(), ban_btn),
+                    ));
+                } else {
+                    let obs: Element<'a, Message, R> =
+                        WonCheck::<Message>::new(won.checkbox.clone(), slot.observing, String::new(), row_px, sx, sy)
+                            .disabled(!slot.kind.is_local())
+                            .on_press_maybe(slot.kind.is_local().then_some(Message::ToggleObserve(idx)))
+                            .into();
+                    layers.push(place_design(
+                        [914.0, y0 + 1.0, 934.0, y1 + 1.0],
+                        size,
+                        ProbeWrap::new(SLOT_OBSERVE_KEYS[idx], String::new(), obs),
+                    ));
                 }
             }
         }

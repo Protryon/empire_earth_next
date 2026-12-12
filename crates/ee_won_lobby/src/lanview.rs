@@ -238,6 +238,8 @@ pub struct Slot {
     pub color: u8,
     /// starting citizen count (`1..=20`, slot option 3)
     pub citizens: u8,
+    /// A human observer occupies a regular slot but does not play.
+    pub observing: bool,
     /// the game file's transfer to this slot's player, in percent
     pub transfer_percent: u8,
 }
@@ -249,6 +251,7 @@ pub enum SlotOption {
     Team = 1,
     Color = 2,
     Citizens = 3,
+    Observe = 4,
 }
 
 /// The EE game's options (`GetOption(i)`, eeglue's table).
@@ -1437,6 +1440,7 @@ pub fn slots() -> Vec<Slot> {
                 team: raw(1),
                 color: raw(2),
                 citizens: raw(3),
+                observing: raw(4) != 0,
                 transfer_percent: raw(5),
             }
         })
@@ -1556,8 +1560,8 @@ pub fn kick(id: ClientId, ban: bool) {
     let _ = crate::lobbyprv::staging_call(crate::stagingobj::EeWonStagingCall::KickClient, 0, client, ban as isize);
 }
 
-/// Changes a slot's option (the host any slot's; a player its own team and colour). The host refuses a change it
-/// does not allow and the slot shows its value again.
+/// Requests a slot option change. Players may set their own team, colour and observer status.
+/// A rejected change restores the slot's previous value.
 pub fn set_slot_option(slot: u8, option: SlotOption, value: u8) {
     if let Some(ee) = my_ee_game() {
         ee.call(G::ChangePlayerOption, slot as isize, option as isize, value as isize, 0);
