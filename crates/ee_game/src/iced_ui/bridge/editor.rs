@@ -1046,9 +1046,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
 
     match sub {
         Sub::Conditions => {
-            for id in 0x906..=0x90a {
-                push(id, K::Label, id == 0x908);
-            }
             for id in [0x92e, 0x92f, 0x933, 0x934, 0x935, 0x936, 0x937, 0x938, 0x939] {
                 push(id, K::Combo, false);
             }

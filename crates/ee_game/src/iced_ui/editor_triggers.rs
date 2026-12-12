@@ -804,6 +804,21 @@ impl Snapshot {
             id => ConditionType::from_combo_index((id - 2) as usize),
         };
         if active_sub == TriggerSubScreen::Conditions && has_sel {
+            for (index, caption) in draft.condition_captions.items.iter().enumerate() {
+                if caption.visible {
+                    detail_controls.push(DetailControl {
+                        id: 0x906 + index as u32,
+                        kind: DetailControlKind::Label,
+                        rect: caption.rect.map(|v| v as f32),
+                        text: caption.text(draft.hour.value(), |id| tr(host, id)),
+                        checked: false,
+                        centered: index == 2,
+                        lines: Vec::new(),
+                        selected: None,
+                        thumb: None,
+                    });
+                }
+            }
             let checks: &[(u32, f32, f32, f32)] = match condition_type {
                 ConditionType::TriggerAttribute => {
                     &[(IDS_IS_ON, 314.0, 666.0, 100.0), (IDS_HAS_FIRED, 314.0, 695.0, 100.0)]
