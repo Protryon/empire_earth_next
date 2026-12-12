@@ -8,8 +8,6 @@
 // (the casts of the C `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_render::ge::texobj::EeGeTextureDescription;
-
 use crate::screens::game_cpp::{
     Cpp, EeScreensShimI32Out as OutI32, EeScreensShimOut as Out, EeScreensShimPtrOut as OutPtr,
     EeScreensShimText as Text, EeScreensShimULongOut as OutUL,
@@ -43,21 +41,6 @@ fn in_folder(file: Vec<u8>, folder: &[u8]) -> Vec<u8> {
     }
 }
 
-/// The map backdrops' texture description (the scenario intro's, the campaign's, the post-game screenshot's).
-pub(crate) fn backdrop_description() -> EeGeTextureDescription {
-    EeGeTextureDescription {
-        surface_volatility: 1,
-        frame_format: 0,
-        pixel_depth: 16,
-        num_mip_levels_to_drop: 0,
-        is_3d_renderable: false,
-        is_transparency_enabled: false,
-        has_alpha: true,
-        create_mipmaps: true,
-        use_texture_pack: true,
-    }
-}
-
 /// A file spec's file name (a new spec filled by `fill`, then deleted).
 fn spec_file<C: Cpp + ?Sized>(c: &mut C, fill: impl FnOnce(&mut C, usize)) -> Vec<u8> {
     let spec = c.spec_new();
@@ -69,7 +52,7 @@ fn spec_file<C: Cpp + ?Sized>(c: &mut C, fill: impl FnOnce(&mut C, usize)) -> Ve
 }
 
 /// The campaign's background image (a file of Scenarios, below the scenario prefix) given to `show` when the data
-/// path has it (`EE_SCREENS_GAME_CS_MAP_BACKDROP`: the form's backdrop made, or a model-backed screen's model's); the
+/// path has it (`EE_SCREENS_GAME_CS_MAP_BACKDROP`: the model owns it); the
 /// found spec deleted after.
 pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&mut C, &[u8])) {
     let mut name = Vec::new();
@@ -87,27 +70,12 @@ pub(crate) fn campaign_backdrop<C: Cpp + ?Sized>(c: &mut C, show: impl FnOnce(&m
 }
 
 /// The scenario intro's map picture's file (`GetMap`'s, below Scenarios unless it names the folder):
-/// `EE_SCREENS_GAME_SI_MAP_BACKDROP`'s backdrop, the form's or a model-backed screen's model's.
+/// `EE_SCREENS_GAME_SI_MAP_BACKDROP`'s backdrop, the scenario model owns it.
 pub(crate) fn intro_map_file<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
     let file = spec_file(c, |c, spec| {
         c.intro_get_map(spec);
     });
     in_folder(file, b"Scenarios\\")
-}
-
-/// The background id -2 (`GetBackgroundByID(-2)`, `unsigned long`).
-const BACKDROP: u32 = 0xffff_fffe;
-
-/// A new map backdrop of `file` on the form at draw priority `priority`, opened between the form's background lock.
-pub(crate) fn new_backdrop<C: Cpp + ?Sized>(c: &mut C, form: usize, file: &[u8], priority: u32, load: bool) {
-    let description = backdrop_description();
-    c.form_lock_background(form);
-    let map = c.map_background_new(BACKDROP, Text::of(file), &description as *const _ as usize, form, priority);
-    c.background_open(map);
-    if load {
-        c.background_load(map);
-    }
-    c.form_unlock_background(form);
 }
 
 /// The case of `op` (its C++ arguments a..d), `None` for an op that is not here.
@@ -211,24 +179,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.sound_register_one_shot(sample as u32, id as u32);
             id as u32
         }
-        EE_SCREENS_GAME_SI_MAP_BACKDROP => {
-            // the scenario's map picture as the form's backdrop (-2), unless it already is
-            let background = c.form_background(form, BACKDROP);
-            let file = intro_map_file(c);
-            let mut current = Vec::new();
-            if background != 0 {
-                c.background_texture_file(background, Out::of(&mut current));
-            }
-            if background == 0 || current != file {
-                if background != 0 {
-                    c.form_remove_background(form, background);
-                }
-                if c.intro_open_map() {
-                    new_backdrop(c, form, &file, 2, false);
-                }
-            }
-            0
-        }
         EE_SCREENS_GAME_SI_START_GAME => {
             // a single player game of the scenario (a: the campaign's), a new local server, start loading
             c.options_write_lock();
@@ -252,11 +202,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.server_set_load_state(true);
             c.set_local_player_out(false);
             c.send_scenario_start_loading();
-            0
-        }
-        EE_SCREENS_GAME_CS_MAP_BACKDROP => {
-            // the campaign's background image (a file of Scenarios) as the form's backdrop (-2)
-            campaign_backdrop(c, |c, file| new_backdrop(c, form, file, 2, false));
             0
         }
         EE_SCREENS_GAME_CS_SET_DIFFICULTY => {

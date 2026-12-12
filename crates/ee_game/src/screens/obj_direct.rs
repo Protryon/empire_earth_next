@@ -891,22 +891,6 @@ pub(crate) fn sb_button_pressed_is(call: usize, c: i64, icon: i64) -> bool {
     let b = crate::screens::uit_direct::box_control(call, c);
     direct::button_call(ui(b), B::PressedBitmap, 0, 0).unwrap_or(0) as usize == icon_bitmap(icon)
 }
-/// `texture->Reference()` (the count, in place).
-pub(crate) fn texture_reference(texture: usize) {
-    if texture != 0 {
-        // SAFETY: a live GETexture
-        unsafe { cppobj::reference(texture) };
-    }
-}
-/// `texture->Dereference()` (its Rust object's).
-pub(crate) fn texture_dereference(texture: usize) {
-    // SAFETY: a GETexture* or NULL
-    let t = unsafe { cppobj::counted::<EeGeTexture>(texture) };
-    if !t.is_null() {
-        // SAFETY: a live texture
-        unsafe { ee_ge_tex_dereference(t) };
-    }
-}
 /// The right-drag command's `mTexture->Dereference()`: its use of the renderer's texture given back.
 pub(crate) fn cu_texture_dereference(cu: usize) {
     let texture = with_rec!(cu, CommandUnits, CuO, |r| std::mem::take(&mut r.mTexture));
@@ -943,7 +927,7 @@ use core::ffi::c_void;
 use ee_render::ge::bmpobj::{
     ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_xy_scale, ee_ge_bmp_stretch, EeGeBmpQuadCall as Quad,
 };
-use ee_render::ge::texobj_tex::{ee_ge_tex_dereference, EeGeTexture};
+use ee_render::ge::texobj_tex::EeGeTexture;
 
 use crate::screens::hud_fields::{
     EeScreensCommandUnitsObjects as CuO, EeScreensShellSlots, EeScreensStatusBoxCallObjects as BoxCall,
@@ -1335,12 +1319,6 @@ pub(crate) fn ref_release(object: usize) {
 fn scratch_release(slot: EeScreensScratch) {
     ref_release(scratch::<usize>(slot))
 }
-pub(crate) fn mb_cell_dereference() {
-    scratch_release(EeScreensScratch::kScratchMBCell)
-}
-pub(crate) fn mb_image_dereference() {
-    scratch_release(EeScreensScratch::kScratchMBImage)
-}
 /// The mini map's bitmap `i` (map, world, flare) released.
 pub(crate) fn mm_bitmap_dereference(i: u32) {
     const SLOTS: [EeScreensScratch; 3] = [
@@ -1660,97 +1638,12 @@ mod round13 {
         unsafe { *(crate::gamecpp::global_objects::gGameWindowHeight.0 as *const u32) as u32 }
     }
 
-    // ---- the map background's load: its scratch descriptions, rectangles and slots (LLE/UI round 13; the file, path
-    // and surface calls stay the C++ shims')
-
-    use ee_render::ge::texobj::EeGeSurfaceDescription as SurfDesc;
-
-    /// `kSurfaceSystemMemory`, `kSurfaceTexture` (gestate.h).
-    const SURFACE_SYSTEM_MEMORY: u32 = 4;
-    const SURFACE_TEXTURE: u32 = 5;
-
-    fn mb_desc<'a>() -> &'a mut SurfDesc {
-        scratch_mut::<SurfDesc>(EeScreensScratch::kScratchMBDescription)
-    }
-    fn mb_cell<'a>() -> &'a mut SurfDesc {
-        scratch_mut::<SurfDesc>(EeScreensScratch::kScratchMBCellDescription)
-    }
     pub(crate) fn mb_file_clear() {
         *scratch_mut::<usize>(EeScreensScratch::kScratchMBFile) = 0;
-    }
-    pub(crate) fn mb_image_clear() {
-        *scratch_mut::<usize>(EeScreensScratch::kScratchMBImage) = 0;
     }
     pub(crate) fn mb_file() -> bool {
         scratch::<usize>(EeScreensScratch::kScratchMBFile) != 0
     }
-    pub(crate) fn mb_image() -> bool {
-        scratch::<usize>(EeScreensScratch::kScratchMBImage) != 0
-    }
-    /// `GESurfaceDescription()`: zeros (its constructor's one store is `mNoAlpha = false`).
-    pub(crate) fn mb_desc_reset() {
-        *mb_desc() = SurfDesc::default();
-    }
-    pub(crate) fn mb_desc_pixel_format(surface: usize) {
-        mb_desc().pixel_format = crate::rts::ge_direct::desc(surface).mPixelFormat;
-    }
-    pub(crate) fn mb_desc_pixel_depth(surface: usize) {
-        mb_desc().pixel_depth = crate::rts::ge_direct::desc(surface).mPixelDepth;
-    }
-    pub(crate) fn mb_desc_system_memory() {
-        mb_desc().kind = SURFACE_SYSTEM_MEMORY;
-    }
-    pub(crate) fn mb_desc_volatility(value: u32) {
-        mb_desc().surface_volatility = value as u32;
-    }
-    pub(crate) fn mb_desc_m14(value: u32) {
-        mb_desc().m14 = value as u32;
-    }
-    pub(crate) fn mb_desc_mip_levels(value: u32) {
-        mb_desc().mip_level_count = value as i32;
-    }
-    pub(crate) fn mb_desc_3d(value: bool) {
-        mb_desc().is_3d_renderable = value;
-    }
-    pub(crate) fn mb_desc_transparency(value: bool) {
-        mb_desc().is_transparency_enabled = value;
-    }
-    pub(crate) fn mb_width() -> u32 {
-        mb_desc().width as u32
-    }
-    pub(crate) fn mb_height() -> u32 {
-        mb_desc().height as u32
-    }
-    pub(crate) fn mb_cell_desc() {
-        *mb_cell() = *mb_desc();
-    }
-    pub(crate) fn mb_cell_texture() {
-        mb_cell().kind = SURFACE_TEXTURE;
-    }
-    pub(crate) fn mb_cell_width(width: u32) {
-        mb_cell().width = width as u32;
-    }
-    pub(crate) fn mb_cell_height(height: u32) {
-        mb_cell().height = height as u32;
-    }
-    pub(crate) fn mb_source(left: f32, top: f32, right: f32, bottom: f32) {
-        *scratch_mut::<GeRectangle>(EeScreensScratch::kScratchMBSource) = GeRectangle { left, top, right, bottom };
-    }
-    pub(crate) fn mb_destination(width: f32, height: f32) {
-        *scratch_mut::<GeRectangle>(EeScreensScratch::kScratchMBDestination) =
-            GeRectangle { left: 0.0, top: 0.0, right: width, bottom: height };
-    }
-    /// The image's source rectangle copied onto the cell's destination.
-    pub(crate) fn mb_copy() -> i64 {
-        let image = scratch::<usize>(EeScreensScratch::kScratchMBImage);
-        let cell = scratch::<usize>(EeScreensScratch::kScratchMBCell);
-        let source = scratch::<GeRectangle>(EeScreensScratch::kScratchMBSource);
-        let destination = scratch::<GeRectangle>(EeScreensScratch::kScratchMBDestination);
-        let (mut source, mut destination) = (source, destination);
-        let r = |g: &mut GeRectangle| g as *mut GeRectangle as *mut f32;
-        crate::rts::ge_direct::surf_copy(image, cell, r(&mut source), r(&mut destination)) as i64
-    }
-
     // ---- more scratch values: the mouse modes' point, tile and range flag, the layout's parent rectangle, the texture
     // descriptions the command units' arrow and the mini map load with (LLE/UI round 13)
 
