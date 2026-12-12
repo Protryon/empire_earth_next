@@ -1316,7 +1316,9 @@ fn append_object_fields(
     }
     let mut choice =
         |field: ObjectChoice, id, rect, value| dropdown(field.labels(|entry| host.string(entry)), id, rect, value);
-    choice(ObjectChoice::Proximity, CTL_OBJECT_NEAR_MODE, [27.0, 652.0, 106.0, 671.0], Some(fields.proximity));
+    // The original Iced view laid out the proximity selector and Has Attribute check itself
+    // because they shared IDs with hidden controls. Keep their full 80 and 110 pixel widths.
+    choice(ObjectChoice::Proximity, CTL_OBJECT_NEAR_MODE, [27.0, 652.0, 107.0, 671.0], Some(fields.proximity));
     if has_attr {
         choice(ObjectChoice::Attribute, 0x84b, [4.0, 708.0, 228.0, 727.0], Some(fields.attribute));
     }
@@ -1337,19 +1339,19 @@ fn append_object_fields(
         })
     };
     for filter in ObjectFilter::ALL {
-        let (x, y, w) = match filter {
-            ObjectFilter::Area => (4.0, 616.0, 100.0),
-            ObjectFilter::Near => (4.0, 652.0, 22.0),
-            ObjectFilter::Attribute => (4.0, 688.0, 110.0),
-            ObjectFilter::VisibleBy => (404.0, 616.0, 100.0),
-            ObjectFilter::HasState => (404.0, 652.0, 100.0),
-            ObjectFilter::SelectedBy => (404.0, 688.0, 100.0),
+        let rect = match filter {
+            ObjectFilter::Area => [4.0, 616.0, 103.0, 635.0],
+            ObjectFilter::Near => [4.0, 652.0, 25.0, 671.0],
+            ObjectFilter::Attribute => [4.0, 688.0, 114.0, 708.0],
+            ObjectFilter::VisibleBy => [404.0, 616.0, 503.0, 635.0],
+            ObjectFilter::HasState => [404.0, 652.0, 503.0, 671.0],
+            ObjectFilter::SelectedBy => [404.0, 688.0, 503.0, 707.0],
         };
         let state = fields.filters[filter as usize];
         add(
             filter.id(),
             K::Filter(state),
-            [x, y, x + w - 1.0, y + 19.0],
+            rect,
             filter.label().map(|id| tr(host, id)).unwrap_or_default(),
             state != FilterState::Off,
         );

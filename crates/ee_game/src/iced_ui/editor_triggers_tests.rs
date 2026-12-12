@@ -1347,6 +1347,17 @@ fn proximity_is_always_available_and_attribute_choices_follow_the_filter() {
 }
 
 #[test]
+fn object_filters_preserve_the_two_directly_drawn_control_bounds() {
+    let mut host = FakeTriggersHost::sample();
+    let mut controls = Vec::new();
+    append_object_fields(&mut host, &mut controls, true, &ObjectFields::default());
+    let rect = |id| controls.iter().find(|control| control.id == id).unwrap().rect;
+    assert_eq!(rect(CTL_OBJECT_NEAR_MODE), [27.0, 652.0, 107.0, 671.0]);
+    assert_eq!(rect(ObjectFilter::Attribute.id()), [4.0, 688.0, 114.0, 708.0]);
+    assert_eq!(rect(ObjectFilter::Near.id()), [4.0, 652.0, 25.0, 671.0]);
+}
+
+#[test]
 fn player_selectors_use_their_own_categories_and_follow_mode_and_filter_visibility() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(3);
