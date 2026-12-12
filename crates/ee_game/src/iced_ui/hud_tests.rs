@@ -179,12 +179,10 @@ impl HudHost for FakeHudHost {
         self.form_size
     }
 
-    fn background_state(&mut self, bg_id: u32) -> Option<(bool, [f32; 4])> {
-        let db = Form11Db::builtin();
-        let def = db.backgrounds.iter().find(|b| b.id == bg_id)?;
+    fn background_state(&mut self, def: &BgDef) -> Option<(bool, [f32; 4])> {
         let (w, h) = self.form_size;
         let r = [def.rect_frac[0] * w, def.rect_frac[1] * h, def.rect_frac[2] * w, def.rect_frac[3] * h];
-        Some((self.visible_bgs.contains(&bg_id), r))
+        Some((self.visible_bgs.contains(&def.id), r))
     }
 
     fn string(&mut self, id: u32) -> String {
@@ -196,13 +194,11 @@ impl HudHost for FakeHudHost {
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
-    fn is_visible(&mut self, control: u32) -> bool {
-        self.visible_ctls.contains(&control)
+    fn is_visible(&mut self, control: &ControlDef) -> bool {
+        self.visible_ctls.contains(&control.index)
     }
 
-    fn control_rect(&mut self, control: u32) -> Option<[f32; 4]> {
-        let db = Form11Db::builtin();
-        let def = db.controls.iter().find(|c| c.index == control)?;
+    fn control_rect(&mut self, def: &ControlDef) -> Option<[f32; 4]> {
         let (w, h) = self.form_size;
         Some([def.rect_frac[0] * w, def.rect_frac[1] * h, def.rect_frac[2] * w, def.rect_frac[3] * h])
     }
@@ -685,6 +681,8 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
         font: None,
         text_color: [255, 255, 255, 255],
         align: TextAlign::Left,
+        group: 0,
+        default_visible: false,
         help_id: 0,
         blocks_world_clicks: true,
     });

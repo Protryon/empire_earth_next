@@ -331,6 +331,7 @@ pub(crate) unsafe fn main_form(
             let g = direct::form_call(form, EeUiFormCall::EntityGroup, a as isize, 0) as Cpp;
             let call = if b != 0 { EeUiEntityGroupCall::Enable } else { EeUiEntityGroupCall::Disable };
             direct::group_call(g, call, 0);
+            crate::iced_ui::hud_model::record_group(a as u32, b != 0);
             0
         }
         EE_SCREENS_MF_OP_HOT_KEY_GROUP => {
@@ -348,6 +349,7 @@ pub(crate) unsafe fn main_form(
         EE_SCREENS_MF_OP_BACKGROUND => {
             let bg = direct::form_call(form, EeUiFormCall::BackgroundById, a as u32 as isize, 0) as Cpp;
             direct::background_call(bg, EeUiBgCall::SetVisibility, (b != 0) as isize, 0);
+            crate::iced_ui::hud_model::record_background(a as u32, b != 0);
             0
         }
         EE_SCREENS_MF_OP_REDRAW_ALL => {
@@ -396,6 +398,7 @@ pub(crate) fn status_button(form: Cpp, button: Cpp, out: *mut CppWide, op: u32, 
     if op == EE_SCREENS_SB_OP_SHOW_CANCEL {
         let cancel = ctl(form, EE_SCREENS_MF_CTL_CANCEL_UI_MODE);
         direct::control_virtual(cancel, EeUiOp::SetDisplayMode, 1, 0, &mut [0.0; 4]);
+        crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_CANCEL_UI_MODE as u32, true);
         return Some(0);
     }
     let rec = crate::screens::main_form_fields::button_record(button)?;
@@ -569,6 +572,13 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
         EE_SCREENS_BOX_OP_MODE => direct::with_fields(control(a), |r| r.mDisplayMode as i64).unwrap_or(0),
         EE_SCREENS_BOX_OP_SET_MODE => {
             direct::control_virtual(control(a), EeUiOp::SetDisplayMode, b as u32 as isize, 0, &mut [0.0; 4]);
+            if let Some(form) = direct::with_fields(control(a), |f| f.mForm) {
+                if direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME {
+                    if let Some(index) = crate::iced_ui::hud_model::box_index(a) {
+                        crate::iced_ui::hud_model::record_visible(index, b == 1);
+                    }
+                }
+            }
             0
         }
         EE_SCREENS_BOX_OP_DIRTY => {
@@ -660,6 +670,12 @@ pub(crate) fn control(ctl: Cpp, op: u32, a: i64, f: &mut [f32]) -> Option<i64> {
         }
         EE_SCREENS_HC_SET_DISPLAY_MODE => {
             virt(EeUiOp::SetDisplayMode, a as u32 as isize, 0.0);
+            // Chat display and expiry run on the line itself. World selection catchers are not HUD controls.
+            if let Some((form, index @ 101..=107)) = direct::with_fields(ctl, |f| (f.mForm, f.mIndex)) {
+                if direct::form_call(form, EeUiFormCall::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME {
+                    crate::iced_ui::hud_model::record_visible(index, a == 1);
+                }
+            }
             0
         }
         EE_SCREENS_HC_SET_BG_OPACITY => {

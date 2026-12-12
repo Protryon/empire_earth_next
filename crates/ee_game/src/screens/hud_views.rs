@@ -491,6 +491,7 @@ fn control(form: direct::Cpp, index: i64) -> direct::Cpp {
 #[cfg_attr(test, allow(dead_code))]
 fn set_mode(form: direct::Cpp, index: i64, mode: i64) {
     direct::control_virtual(control(form, index), EeUiOp::SetDisplayMode, mode as isize, 0, &mut [0.0; 4]);
+    crate::iced_ui::hud_model::record_visible(index as u32, mode == 1);
 }
 
 /// The control's `GetDisplayMode()` (0 for a missing control, where the C++ ran on NULL).
@@ -540,6 +541,8 @@ pub(crate) fn main_group_toolkit(
                 direct::group_call(g, EeUiEntityGroupCall::Disable, 0);
                 let b = direct::form_call(form, EeUiFormCall::BackgroundById, bg, 0) as direct::Cpp;
                 direct::background_call(b, EeUiBgCall::SetVisibility, 0, 0);
+                crate::iced_ui::hud_model::record_group(group as u32, false);
+                crate::iced_ui::hud_model::record_background(bg as u32, false);
             }
         }
         EE_SCREENS_MGR_OP_REMOVE_HOT_KEYS => {
