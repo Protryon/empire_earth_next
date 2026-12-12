@@ -315,24 +315,33 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
                 1
             }
-            Op::SelectControl => {
-                if c.h == 0 {
+            Op::SelectState if c.h == 0 => 0,
+            #[cfg(not(test))]
+            Op::SelectState => {
+                use crate::screens::{obj_direct, scr_direct, ui_ids::EEMainGameControl, ui_objects};
+                // Reacquire the selection on each poll under the UI lock. A drag worker
+                // may outlive the screen, so never retain its control across frames.
+                let form = c.h as usize;
+                let control = if form == ui_objects::main_game_form() as usize {
+                    scr_direct::form_control(form, EEMainGameControl::kMainGameSelectUnits as u32)
+                } else if form == ui_objects::editor_form() as usize {
+                    ui_objects::editor_select_units()
+                } else {
+                    return Some(0);
+                };
+                if control == 0 {
                     return Some(0);
                 }
-                const K_MAIN_GAME_SELECT_UNITS: u32 = 28;
-                let form = ptr(c.h as usize);
-                let count = ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlCount, 0, 0) as u32;
-                if K_MAIN_GAME_SELECT_UNITS < count {
-                    let ctl = ee_ui::direct::control(form, K_MAIN_GAME_SELECT_UNITS);
-                    if ee_ui::direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::SelectUnits) {
-                        ctl as usize as i64
-                    } else {
-                        0
-                    }
-                } else {
-                    0
-                }
+                // SAFETY: the live form's selection slot owns this record until the UI lock is released.
+                let Some(state) = ui_objects::select_units_fields(control).as_ref() else { return Some(0) };
+                c.i[0] = i64::from(obj_direct::sh_has_capture(control));
+                c.i[1] = i64::from(state.mDragging);
+                c.f[0] = state.mDragEnd.x;
+                c.f[1] = state.mDragEnd.y;
+                1
             }
+            #[cfg(test)]
+            Op::SelectState => 0,
             #[cfg(not(test))]
             Op::PlayerUnit => {
                 if c.h == 0 {
@@ -408,46 +417,6 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                     ee_render::ge::smallobj::ee_ge_win_size(w, c.op == Op::FxWindowHeight) as i64
                 }
             }
-            Op::FxSelectCaptured => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                let form = ee_ui::direct::with_fields(ptr(c.h as usize), |r| r.mForm).unwrap_or(null_mut());
-                if form.is_null() {
-                    return Some(0);
-                }
-                ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::MouseCaptured, 0, 0) as i64
-            }
-            #[cfg(not(test))]
-            Op::FxSelectDragging => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live EEUICSelectUnits*
-                i64::from((*crate::screens::ui_objects::select_units_fields(c.h as usize)).mDragging)
-            }
-            #[cfg(not(test))]
-            Op::FxSelectDragX => {
-                if c.h == 0 {
-                    c.f[0] = 0.0;
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live EEUICSelectUnits*
-                c.f[0] = (*crate::screens::ui_objects::select_units_fields(c.h as usize)).mDragEnd.x;
-                0
-            }
-            #[cfg(not(test))]
-            Op::FxSelectDragY => {
-                if c.h == 0 {
-                    c.f[0] = 0.0;
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live EEUICSelectUnits*
-                c.f[0] = (*crate::screens::ui_objects::select_units_fields(c.h as usize)).mDragEnd.y;
-                0
-            }
-            #[cfg(test)]
-            Op::FxSelectDragging | Op::FxSelectDragX | Op::FxSelectDragY => 0,
             Op::FxViewSide => {
                 let r = crate::screens::obj_direct::view_rect();
                 c.f[0] = match i[0] {
@@ -2180,7 +2149,7 @@ mod tests {
             EeFixtureOp::FxGroupUnit,
             EeFixtureOp::FxNearestTown,
             EeFixtureOp::FxGoalAttackTarget,
-            EeFixtureOp::SelectControl,
+            EeFixtureOp::SelectState,
             EeFixtureOp::CanGather,
             EeFixtureOp::SeenBy,
             EeFixtureOp::LastQueued,
@@ -2188,7 +2157,6 @@ mod tests {
             EeFixtureOp::FxWindowAt,
             EeFixtureOp::FxWindowWidth,
             EeFixtureOp::FxWindowHeight,
-            EeFixtureOp::FxSelectCaptured,
             EeFixtureOp::FxGoalKind,
             EeFixtureOp::FxBuildQueueSize,
             EeFixtureOp::FxBuildQueueAt,

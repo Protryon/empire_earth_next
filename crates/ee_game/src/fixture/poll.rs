@@ -262,14 +262,13 @@ const PUMP_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 struct Target {
     id: i64,
     handle: u64,
-    count: i64,
     mouseover: i64,
 }
 
 impl Target {
     fn visible(self, model: Option<u32>) -> Self {
         match model {
-            Some(id) => Self { id: i64::from(id), handle: 0, count: 0, mouseover: -1 },
+            Some(id) => Self { id: i64::from(id), handle: 0, mouseover: -1 },
             None => self,
         }
     }
@@ -298,14 +297,12 @@ fn poll(dir: &str, last: &mut u64) {
     let mut selection = super::boxsel::snapshot(); // before the UI lock (the world's read lock inside)
     selection.push_str(&super::orders::snapshot());
     let pump = host::with_ui_lock(|| {
-        let form = Call::new(Op::TopForm).run();
-        let toolkit: Vec<u32> = form.sink.ids.iter().map(|&id| id as u32).collect();
-        let model = crate::iced_ui::nav_top_form();
-        let target =
-            Target { handle: form.result as u64, id: form.i(0), count: form.i(1), mouseover: form.i(2) }.visible(model);
-        let Target { id: form_id, count, handle: form_handle, mouseover } = target;
-        let mut out = format!("form {form_id} controls {count}\ncommand {last}\npid {}\nstack", std::process::id());
-        for id in crate::iced_ui::fixture_stack(&toolkit) {
+        let (handle, id, model, stack) = crate::iced_ui::fixture_navigation();
+        let target = Target { handle, id: i64::from(id), mouseover: crate::iced_ui::fixture_mouseover().unwrap_or(-1) }
+            .visible(model);
+        let Target { id: form_id, handle: form_handle, mouseover } = target;
+        let mut out = format!("form {form_id}\ncommand {last}\npid {}\nstack", std::process::id());
+        for id in stack {
             out.push_str(&format!(" {id}"));
         }
         out.push_str(&format!("\nmouseover {mouseover}\n"));
@@ -602,11 +599,11 @@ mod tests {
 
     #[test]
     fn model_does_not_inherit_the_covered_hud() {
-        let hud = || Target { id: 11, handle: 0x100, count: 150, mouseover: 3 };
+        let hud = || Target { id: 11, handle: 0x100, mouseover: 3 };
         assert_eq!(hud().visible(None), hud());
         assert_eq!(
             hud().visible(Some(FORM_SETTINGS)),
-            Target { id: i64::from(FORM_SETTINGS), handle: 0, count: 0, mouseover: -1 }
+            Target { id: i64::from(FORM_SETTINGS), handle: 0, mouseover: -1 }
         );
     }
 

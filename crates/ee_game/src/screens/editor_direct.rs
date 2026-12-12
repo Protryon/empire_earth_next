@@ -57,18 +57,16 @@ const EFFECT: [Member; 13] = [
 pub const EE_SCREENS_SEET_EFFECT_SLOTS: usize = 46;
 
 /// Remaining condition controls, in the same order as the replay's CondControls.
-const CONDITION: [Member; 8] = [
+const CONDITION: [Member; 6] = [
     (EE_SCREENS_SEET_A_LABEL, 0, 5),
-    (EE_SCREENS_SEET_A_EDIT, 5, 2),
-    (EE_SCREENS_SEET_A_COMBO, 7, 3),
-    (EE_SCREENS_SEET_A_SCEN, 10, 4),
-    (EE_SCREENS_SEET_A_CHECK, 14, 3),
-    (EE_SCREENS_SEET_A_PLAYER, 17, 2),
-    (EE_SCREENS_SEET_A_RADIO, 19, 2),
-    (EE_SCREENS_SEET_A_SLIDER, 21, 0),
+    (EE_SCREENS_SEET_A_COMBO, 5, 3),
+    (EE_SCREENS_SEET_A_SCEN, 8, 4),
+    (EE_SCREENS_SEET_A_CHECK, 12, 3),
+    (EE_SCREENS_SEET_A_PLAYER, 15, 2),
+    (EE_SCREENS_SEET_A_SLIDER, 17, 0),
 ];
 /// The condition record's size in pointers.
-pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 22;
+pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 18;
 
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
 pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {
@@ -163,11 +161,7 @@ fn is_combo(a: u32) -> bool {
 
 /// Whether the array `a` holds edit boxes (`SeetEdit`'s arrays; the condition record has no second edit boxes).
 fn is_edit(condition: bool, a: u32) -> bool {
-    match a {
-        EE_SCREENS_SEET_A_EDIT => true,
-        EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT => !condition,
-        _ => false,
-    }
+    !condition && matches!(a, EE_SCREENS_SEET_A_EDIT | EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT)
 }
 
 /// The edit box's line 0 (`GetText(0)`).
@@ -587,19 +581,8 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             0
         }
         EE_SCREENS_SEPL_OP_EDIT_ATOI => atoi(&edit_line(c)),
-        EE_SCREENS_SEPL_OP_SLIDER => {
-            direct::slider_call(c, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as i32
-        }
-        EE_SCREENS_SEPL_OP_SET_SLIDER => {
-            direct::slider_call(c, EeUiSliderCall::SetCurrentRangeValue, i[0] as i32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SEPL_OP_LABEL_NUMBER => {
-            label_set_long(c, i[0] as i32);
-            0
-        }
         EE_SCREENS_SEPL_OP_GROUP => {
-            group_enable(c, i[0], i[1] != 0);
+            form_group_enable(c, i[0], i[1] != 0);
             0
         }
         EE_SCREENS_SEPL_OP_LIST_CLEAR => {
@@ -727,12 +710,6 @@ pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         }
         _ => return None,
     })
-}
-
-/// `inControl->GetForm()->GetEntityGroup(group)->Enable()` / `Disable()`.
-fn group_enable(c: Cpp, group: i32, on: bool) {
-    let form = direct::with_fields(c, |r| r.mForm).unwrap_or(core::ptr::null_mut()) as Cpp;
-    form_group_enable(form, group, on);
 }
 
 fn form_group_enable(form: Cpp, group: i32, on: bool) {

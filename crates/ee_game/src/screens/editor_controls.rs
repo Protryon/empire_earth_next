@@ -51,18 +51,17 @@ const GROUP_EFFECT: u32 = 13;
 /// The text boxes' and labels' opacity.
 const BG: f32 = 0.4;
 
-/// One control of a table: its member (array and index), its record, and whether the control index skips one
-/// more after it (the chat edit or a gap after an effect radio pair).
+/// Each control reserves any following unused form slots before allocating its successor.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ControlSlot {
     pub a: u32,
     pub k: u32,
     pub c: EeScreensSeplCtl,
-    pub skip: bool,
+    pub skip: u32,
 }
 
 fn slot(a: u32, k: u32, c: EeScreensSeplCtl) -> ControlSlot {
-    ControlSlot { a, k, c, skip: false }
+    ControlSlot { a, k, c, skip: 0 }
 }
 
 fn label(id: u32, group: u32) -> EeScreensSeplCtl {
@@ -123,7 +122,7 @@ fn slider(id: u32, page: i32, group: u32) -> EeScreensSeplCtl {
 }
 
 /// `EESETSConditionControls`' constructor as a table, in its order: 5 labels, 3 condition combo boxes, 4 scenario
-/// combo boxes (of the trigger list), 2 number boxes, 3 check boxes, 2 radio buttons, 2 player
+/// combo boxes (of the trigger list), 3 check boxes, 2 player
 /// pickers, the slider (group 12).
 pub fn condition_controls() -> Vec<ControlSlot> {
     let g = GROUP_CONDITION;
@@ -132,16 +131,14 @@ pub fn condition_controls() -> Vec<ControlSlot> {
     t.extend(
         (0..3).map(|k| slot(EE_SCREENS_SEET_A_COMBO, k, combo(EE_SCREENS_SEPL_COMBO_CONDITION, 0x933 + k, 290.0, g))),
     );
-    t.extend(
-        (0..4)
-            .map(|k| slot(EE_SCREENS_SEET_A_SCEN, k, scenario(0x936 + k, SCREEN_CONDITION, SCREEN_TRIGGER as u32, g))),
-    );
-    t.extend((0..2).map(|k| ControlSlot {
-        skip: k == 1, // The chat edit at 165 belongs to the model.
-        ..slot(EE_SCREENS_SEET_A_EDIT, k, edit(0x910 + k, 6, true, false, 60.0, 20.0, false, g))
+    t.extend((0..4).map(|k| ControlSlot {
+        skip: if k == 3 { 3 } else { 0 }, // Amount, maximum and chat (163..165).
+        ..slot(EE_SCREENS_SEET_A_SCEN, k, scenario(0x936 + k, SCREEN_CONDITION, SCREEN_TRIGGER as u32, g))
     }));
-    t.extend((0..3).map(|k| slot(EE_SCREENS_SEET_A_CHECK, k, check(0x924 + k, g))));
-    t.extend((0..2).map(|k| slot(EE_SCREENS_SEET_A_RADIO, k, radio(0x91a + k, 150.0, g))));
+    t.extend((0..3).map(|k| ControlSlot {
+        skip: if k == 2 { 2 } else { 0 }, // Comparison radios (169..170).
+        ..slot(EE_SCREENS_SEET_A_CHECK, k, check(0x924 + k, g))
+    }));
     t.extend(
         (0..2).map(|k| slot(EE_SCREENS_SEET_A_PLAYER, k, combo(EE_SCREENS_SEPL_COMBO_PLAYER, 0x92e + k, 150.0, g))),
     );
@@ -172,8 +169,7 @@ pub fn effect_controls() -> Vec<ControlSlot> {
     t.push(slot(EE_SCREENS_SEET_A_TEXT, 0, edit(0x983, 0xff, false, false, 250.0, 20.0, true, g)));
     t.push(slot(EE_SCREENS_SEET_A_EDIT48, 0, edit(0x9ab, 0x19, false, false, 100.0, 20.0, true, g)));
     t.extend(
-        (0..6)
-            .map(|k| ControlSlot { skip: k & 1 != 0, ..slot(EE_SCREENS_SEET_A_RADIO, k, radio(0x988 + k, 125.0, g)) }),
+        (0..6).map(|k| ControlSlot { skip: k & 1, ..slot(EE_SCREENS_SEET_A_RADIO, k, radio(0x988 + k, 125.0, g)) }),
     );
     t.extend((0..4).map(|k| slot(EE_SCREENS_SEET_A_SLIDER, k, slider(0x9a6 + k, 1, g))));
     t.extend(
@@ -191,13 +187,11 @@ pub fn effect_controls() -> Vec<ControlSlot> {
 }
 
 /// `EESETSConditionControls`' destructor's order: (array, count).
-pub const CONDITION_DELETE_ORDER: [(u32, u32); 8] = [
+pub const CONDITION_DELETE_ORDER: [(u32, u32); 6] = [
     (EE_SCREENS_SEET_A_LABEL, 5),
     (EE_SCREENS_SEET_A_COMBO, 3),
     (EE_SCREENS_SEET_A_SCEN, 4),
-    (EE_SCREENS_SEET_A_EDIT, 2),
     (EE_SCREENS_SEET_A_CHECK, 3),
-    (EE_SCREENS_SEET_A_RADIO, 2),
     (EE_SCREENS_SEET_A_PLAYER, 2),
     (EE_SCREENS_SEET_A_SLIDER, 1),
 ];
@@ -250,9 +244,7 @@ pub(crate) fn make_controls<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(
         };
         slot_set(h, controls, t.a, t.k, control);
         display(s, control, false);
-        if t.skip {
-            *index += 1;
-        }
+        *index += t.skip;
     }
 }
 
@@ -279,13 +271,19 @@ mod tests {
     #[test]
     fn condition_table_has_the_original_ids_and_order() {
         let t = condition_controls();
-        assert_eq!(t.len(), 5 + 3 + 4 + 2 + 3 + 2 + 2 + 1);
+        assert_eq!(t.len(), 5 + 3 + 4 + 3 + 2 + 1);
         let ids: Vec<u32> = t.iter().map(|s| s.c.id).collect();
         assert_eq!(&ids[..5], &[0x906, 0x907, 0x908, 0x909, 0x90a]);
         assert_eq!(&ids[5..12], &[0x933, 0x934, 0x935, 0x936, 0x937, 0x938, 0x939]);
-        assert_eq!(&ids[12..14], &[0x910, 0x911]);
+        assert_eq!(t[11].skip, 3);
         assert_eq!(*ids.last().unwrap(), 0x942);
-        assert!(t.iter().all(|s| s.c.groups == 1 << 12 && s.skip == (s.c.id == 0x911)));
+        assert!(t.iter().all(|s| s.c.groups == 1 << 12
+            && s.skip
+                == match s.c.id {
+                    0x939 => 3,
+                    0x926 => 2,
+                    _ => 0,
+                }));
         assert_eq!((t[8].c.number, t[8].c.string), (SCREEN_CONDITION, SCREEN_TRIGGER as u32));
         // the delete order covers every control once
         let n: u32 = CONDITION_DELETE_ORDER.iter().map(|o| o.1).sum();
@@ -296,7 +294,7 @@ mod tests {
     fn effect_table_skips_an_index_after_each_radio_pair() {
         let t = effect_controls();
         assert_eq!(t.len(), 13 + 2 + 4 + 2 + 4 + 2 + 2 + 1 + 1 + 6 + 4 + 3 + 2);
-        let skips: Vec<u32> = t.iter().filter(|s| s.skip).map(|s| s.c.id).collect();
+        let skips: Vec<u32> = t.iter().filter(|s| s.skip != 0).map(|s| s.c.id).collect();
         assert_eq!(skips, vec![0x989, 0x98b, 0x98d]);
         let scen: Vec<u32> = t.iter().filter(|s| s.a == EE_SCREENS_SEET_A_SCEN).map(|s| s.c.string).collect();
         assert_eq!(scen, vec![0, 3, 3, 4]);

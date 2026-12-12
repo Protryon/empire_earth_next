@@ -667,7 +667,7 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
             t.labels.to_vec(),
             vec![t.slider],
             t.checks.to_vec(),
-            t.radios.to_vec(),
+            Vec::new(),
             t.combos.to_vec(),
             t.scenario.to_vec(),
             vec![],
@@ -694,6 +694,12 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     }
     for (i, &c) in checks.iter().enumerate() {
         out.push(format!("{} checked={}", control_text("check", i, c), h(O::CheckIsChecked, c, &[])));
+    }
+    if condition {
+        let mode = u8::from(x::editor_snapshot().trigger_types.condition == 2);
+        for i in 0..2 {
+            out.push(format!("  radio{i} mode={mode}"));
+        }
     }
     for (i, &r) in radios.iter().enumerate() {
         out.push(control_text("radio", i, r));
@@ -1118,7 +1124,37 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if let Some(side) = snapshot.player_headings.tech_side_at(i) {
+            if group < 0 || group == 5 {
+                let list = &snapshot.tech_lists[side as usize];
+                let id = side.id();
+                let left = 245 + 300 * side as usize;
+                let n = list.ids.len();
+                let selected = selection_text(list.selected.map(|index| index as u32));
+                let mut line=format!("  c{i} EESEUITechListBox id=0x{id:x} ix={i} g={} r={left},74,{},523 m=1 bg=0.4,0,0,0 b=3 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' n={n} sel={selected}",player_groups[1],left+249);
+                for (k, label) in list.labels.iter().take(6).enumerate() {
+                    line += &format!("{}'{label}'", if k == 0 { " " } else { "|" });
+                }
+                out.push(line);
+            }
+            continue;
+        }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
+            if let Some(row) = crate::screens::editor_players::citizens_row(id & !1) {
+                if group < 0 || group == 4 {
+                    let settings = snapshot.player_checks[row];
+                    let mode = u8::from(settings.show_ai);
+                    let [left, y, right, bottom] = settings.citizens.rect;
+                    let value = settings.citizens.value;
+                    let group_name = &player_groups[0];
+                    if id.is_multiple_of(2) {
+                        out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r={left},{y},{right},{bottom} m={mode} bg=0,0,0,0 b=2 h=0 v={value} max=100 e0=UIESliderChange"));
+                    } else {
+                        out.push(format!("  c{i} UITextLabel id=0x{id:x} ix={i} g={group_name} r=690,{y},739,{bottom} m={mode} bg=0.501961,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{value}'"));
+                    }
+                }
+                continue;
+            }
             use crate::screens::editor_players::PlayerIdentity;
             if let Some(player) = PlayerIdentity::title_row(id) {
                 if group < 0 || group == 4 {
@@ -1181,13 +1217,13 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 let mut options = snapshot.game_options;
                 let group_name = &player_groups[2];
                 if let Some(slider) = options.slider(id) {
-                    let y = slider.top;
+                    let [left, y, right, bottom] = slider.rect;
                     let event = if id == crate::screens::editor_players::options::UNIT_LIMIT {
                         "EESEERust"
                     } else {
                         "UIESliderChange"
                     };
-                    out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r=600,{y},724,{} m=1 bg=0.4,0,0,0 b=2 h=0 v={} max={} e0={event}",y+19,slider.value,slider.max));
+                    out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r={left},{y},{right},{bottom} m=1 bg=0.4,0,0,0 b=2 h=0 v={} max={} e0={event}",slider.value,slider.max));
                 } else if let Some(label) = options.label(id, snapshot.player_counts.count(), editor_string) {
                     let (kind, [left, top, right, bottom], checked) = match id {
                         0x15f => ("UITextLabel", [600, 100, 774, 113], String::new()),
@@ -1598,28 +1634,29 @@ pub(crate) fn brush_text(brush: crate::screens::editor_form::EditorBrush) -> Str
 
 /// The player tab's two tech lists: each one's techs (ids, in order), lines, selection and the lines CopyData marks.
 pub fn tech_digest(out: &mut Vec<String>) {
-    use crate::screens::shells_tech::*;
-    for id in [0x154i64, 0x155] {
-        // kSERBUnitTypesTechList, kSERBUnitTypesOtherTechList
-        let l = x::control_by_id(id);
-        h(O::ListCopyData, l, &[]);
-        let count = x::shell_op(l, EE_SCREENS_SKOP_TECH_COUNT, 0, 0) as i32;
+    use crate::screens::editor_players::tech::Side;
+    let model = x::editor_snapshot();
+    for side in Side::ALL {
+        let id = side.id();
+        let list = &model.tech_lists[side as usize];
         let mut s = format!(
-            "  techs {id} n={count} lines={} sel={} marked",
-            x::line_count(l),
-            selection_text(sel(O::ListSelection, l))
+            "  techs {id} n={} lines={} sel={} marked",
+            list.ids.len(),
+            list.labels.len(),
+            selection_text(list.selected.map(|i| i as u32))
         );
-        for d in 0..x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_COUNT, 0, 0) as i32 {
-            s += &format!(" {}", x::shell_op(l, EE_SCREENS_SKOP_TECH_MARKED_AT, d as i64, 0));
+        #[cfg(not(test))]
+        for row in crate::screens::editor_players::tech::live::marks(list, side, model.player_selector.index() as u32) {
+            s += &format!(" {row}");
         }
         s += " ids";
-        for k in 0..count {
-            s += &format!(" {}", x::shell_op(l, EE_SCREENS_SKOP_TECH_AT, k as i64, 0));
+        for t in list.ids.iter() {
+            s += &format!(" {t}");
         }
         out.push(s);
         let mut s = "  lines".to_string();
-        for k in 0..x::line_count(l) {
-            s += &format!("{}'{}'", if k == 0 { " " } else { "|" }, ht(O::ListData, l, k as i64));
+        for (k, label) in list.labels.iter().enumerate() {
+            s += &format!("{}'{label}'", if k == 0 { " " } else { "|" });
         }
         out.push(s);
     }

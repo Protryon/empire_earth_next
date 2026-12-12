@@ -87,6 +87,7 @@ impl FakeTriggersHost {
             (30332, "Attribute"),
             (30335, "Amount"),
             (30337, "Use Amount"),
+            (30336, "Use Player Attribute"),
             (30338, "Type Of Condition"),
             (30341, "Technology"),
             (30343, "Diplomacy Towards"),
@@ -140,6 +141,7 @@ impl FakeTriggersHost {
         h.entries.selected = Some(0);
         h.draft.set(false, b"Intro Victory");
         h.draft.set(true, b"Checks victory resources");
+        h.draft.compare_player_attribute = true; // The sample leaves Use Amount unchecked.
         h.options = TriggerOptions { duration: "5".into(), on: true, looping: true, ..Default::default() };
         h.visible.insert(CTL_HIDE_UI_CHECKBOX);
         h.checked.insert(CTL_HIDE_UI_CHECKBOX);
@@ -239,6 +241,40 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 // Level 1: Logic, Host Reads, Sub-Screen Metadata, Action Dispatch & 3D Pass-Through Hit Rects
 // =====================================================================================================================
+
+#[test]
+fn the_amount_and_elapsed_time_controls_follow_the_selected_condition() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(1);
+    h.trigger_types.condition = 2;
+    h.draft.set_number(0, "456");
+    h.draft.compare_player_attribute = false;
+    let snapshot = Snapshot::read(&mut h);
+    let field = snapshot.detail_controls.iter().find(|d| d.id == CTL_CONDITION_NUM_EDIT).unwrap();
+    assert_eq!(field.rect, [506.0, 646.0, 565.0, 665.0]);
+    assert_eq!(field.text, "456");
+    let mut radio = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        radio.update(Message::ClickDetailControl(CTL_CONDITION_USE_ATTR)),
+        vec![Action::CompareConditionPlayer(true)]
+    );
+    h.draft.compare_player_attribute = true;
+    let details = Snapshot::read(&mut h).detail_controls;
+    assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_ATTR && d.checked));
+    assert!(details.iter().any(|d| d.id == CTL_CONDITION_USE_AMOUNT && !d.checked));
+    assert!(!Snapshot::read(&mut h).detail_controls.iter().any(|d| d.id == CTL_CONDITION_NUM_EDIT));
+    h.trigger_types.condition = 6;
+    h.checked.insert(CTL_CONDITION_CHECK_1);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut h));
+    assert_eq!(
+        screen.update(Message::EditText { control: CTL_CONDITION_NUM_EDIT_1, text: "1234567".into() }),
+        vec![Action::SetConditionNumber(1, "123456".into())]
+    );
+    assert_eq!(
+        screen.update(Message::EditText { control: CTL_CONDITION_NUM_EDIT, text: "".into() }),
+        vec![Action::SetConditionNumber(0, String::new())]
+    );
+}
 
 #[test]
 fn condition_chat_uses_the_draft_and_commits_only_on_enter() {
@@ -357,8 +393,7 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
     g.active_sub = Some(1);
     g.trigger_types.condition = 6; // GameAttribute
     g.checked.insert(CTL_CONDITION_CHECK_2);
-    g.labels.insert(CTL_CONDITION_NUM_EDIT, "60".into());
-    g.labels.insert(CTL_CONDITION_NUM_EDIT_1, "300".into());
+    g.draft.condition_numbers = ["60".into(), "300".into()];
     g.sliders.insert(CTL_CONDITION_HOUR_SLIDER, 14);
     g.strings.insert(30399, "Stunde mindestens".into());
     g.strings.insert(30304, "Neu".into());
@@ -496,10 +531,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     screen.update(Message::SelectConditionType(ConditionType::PlayerAttribute));
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, false))),
-        vec![Action::ScenarioControlEvent {
-            control: CTL_CONDITION_USE_ATTR,
-            event: EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE,
-        }]
+        vec![Action::CompareConditionPlayer(true)]
     );
 
     // Effects & Actions sub-screen
@@ -899,7 +931,7 @@ fn screen_with_details() -> EditorTriggersScreen {
 }
 
 #[test]
-fn edit_boxes_lists_and_sliders_reach_the_toolkit() {
+fn edit_boxes_lists_and_sliders_dispatch_their_actions() {
     let mut screen = screen_with_details();
     assert_eq!(
         screen.update(Message::EditText { control: CTL_NAME_EDIT, text: "Ambush".into() }),
@@ -916,7 +948,7 @@ fn edit_boxes_lists_and_sliders_reach_the_toolkit() {
     );
     assert_eq!(
         screen.update(Message::EditText { control: 0x910, text: "40".into() }),
-        vec![Action::SetEditText { control: 0x910, text: "40".into(), commit_event: None }]
+        vec![Action::SetConditionNumber(0, "40".into())]
     );
     // not an edit box
     assert_eq!(screen.update(Message::EditText { control: CTL_OBJECT_UNIT_LIST, text: "x".into() }), vec![]);

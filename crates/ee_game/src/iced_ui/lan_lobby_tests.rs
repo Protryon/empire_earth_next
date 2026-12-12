@@ -218,7 +218,13 @@ fn the_browser_asks_the_lobby() {
     // nothing selected: Join does nothing; an open game joins at once
     assert!(s.update(Message::JoinSelectedGame).is_empty());
     s.update(Message::SelectGame(key(10)));
-    assert_eq!(s.update(Message::JoinSelectedGame), vec![Action::JoinGame { key: key(10), password: String::new() }]);
+    assert_eq!(
+        s.update(Message::JoinSelectedGame),
+        vec![Action::JoinGame {
+            target: info::Target { server: Server::Lan(key(10)), name: "Roman Conquest".into() },
+            password: String::new()
+        }]
+    );
     // a game in progress does not
     assert!(s.update(Message::SelectGame(key(12))).is_empty());
     assert!(s.update(Message::JoinSelectedGame).is_empty());
@@ -239,7 +245,13 @@ fn a_password_game_asks_for_its_password() {
     s.refresh_snapshot(browser());
     assert_eq!(s.mode(), ViewMode::PasswordPrompt);
     assert_eq!(s.snapshot().selected_game, Some(key(11)));
-    assert_eq!(s.update(Message::ConfirmJoin), vec![Action::JoinGame { key: key(11), password: "caesar".into() }]);
+    assert_eq!(
+        s.update(Message::ConfirmJoin),
+        vec![Action::JoinGame {
+            target: info::Target { server: Server::Lan(key(11)), name: "Private Tournament".into() },
+            password: "caesar".into()
+        }]
+    );
     assert_eq!(s.mode(), ViewMode::Browser);
     assert_eq!(s.join_password(), "");
     s.update(Message::JoinSelectedGame);
@@ -860,4 +872,64 @@ fn stopping_refresh_preserves_the_lan_and_direct_lists() {
         ui.click("Refresh List").unwrap();
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), [Message::RefreshGames]);
     }
+}
+
+#[test]
+fn double_clicking_a_game_respects_password_and_progress() {
+    theme::load_test_fonts();
+    for (id, name) in [(10, "Roman Conquest"), (11, "Private Tournament"), (12, "Late Game")] {
+        let mut screen = LanLobbyScreen::new(Assets::synthetic(), browser());
+        screen.update(Message::SelectGame(key(id)));
+        let mut ui = simulator(&screen);
+        ui.click(name).unwrap();
+        ui.click(name).unwrap();
+        let actions: Vec<_> =
+            ui.into_messages().collect::<Vec<_>>().into_iter().flat_map(|m| screen.update(m)).collect();
+        if id == 10 {
+            assert_eq!(
+                actions,
+                [Action::JoinGame {
+                    target: info::Target { server: Server::Lan(key(10)), name: "Roman Conquest".into() },
+                    password: String::new()
+                }]
+            );
+        } else {
+            assert!(actions.is_empty());
+        }
+        assert_eq!(screen.mode(), if id == 11 { ViewMode::PasswordPrompt } else { ViewMode::Browser });
+    }
+}
+
+#[test]
+fn a_reused_address_or_unavailable_game_cancels_the_password_prompt() {
+    for changed in [0, 1, 2, 3] {
+        let mut screen = LanLobbyScreen::new(Assets::synthetic(), browser());
+        screen.update(Message::SelectGame(key(11)));
+        screen.update(Message::JoinSelectedGame);
+        screen.update(Message::JoinPasswordChanged("draft".into()));
+        let mut next = browser();
+        match changed {
+            0 => next.games[1].name = "Replacement".into(),
+            1 => next.games[1].joinable = false,
+            2 => next.games[1].has_password = false,
+            _ => next.games.clear(),
+        }
+        screen.refresh_snapshot(next);
+        assert_eq!(screen.mode(), ViewMode::Browser);
+        assert_eq!(screen.join_password(), "");
+        assert!(screen.update(Message::ConfirmJoin).is_empty());
+    }
+}
+
+#[test]
+fn joining_a_saved_address_uses_the_selected_direct_connect_row() {
+    let mut data = direct_connect();
+    data.direct_games[0].key = key(10);
+    data.selected_game = Some(key(10));
+    let mut screen = LanLobbyScreen::new(Assets::synthetic(), data);
+    let target = info::Target { server: Server::Direct(key(10)), name: "Direct Match".into() };
+    assert_eq!(screen.update(Message::JoinSelectedGame), [Action::JoinGame { target, password: String::new() }]);
+    screen.update(Message::SelectTab(LanTab::Lan));
+    assert!(screen.snapshot().selected().is_none());
+    assert!(screen.update(Message::JoinSelectedGame).is_empty());
 }

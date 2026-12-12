@@ -1,8 +1,8 @@
 """TEST ONLY: the Windows live-game driver over the game's own UI fixture: the gates' path (tools/gates.sh).
 
 It reads nothing from the game's memory and hooks no symbol or import: no record layout (layout.json), no mangled
-name, no debugger. The game is the test-profile exe started directly with EE_TEST_UI (EETestFixture.cpp: ui-state.txt
-with the form stack, the controls and the game telemetry; test.command; frame.request -> frame.bmp); the game log
+name, no debugger. The game is the test-profile exe started directly with EE_TEST_UI (ee_game/src/fixture: ui-state.txt
+with the stack, widget probes and game telemetry; test.command; frame.request -> frame.bmp); the game log
 (Logs/game-*.log, EE-GAME lines) is the second source. The harness clock is the game's own (EE_TEST_TIME_FACTOR ->
 PlatSimSetTimeFactor), the seed PlatSim's (EE_TEST_SEED), the null 3D device GX's (EE_GX_NULL3D). The exercises are
 fixture_driver.py's, shared with posix_game.py.

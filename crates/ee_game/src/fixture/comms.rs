@@ -87,8 +87,7 @@ pub extern "C" fn EETestCommsRefresh() {
     {
         use crate::gamecpp::globals::get;
         use ee_net::net::ffi_comms::{ee_net_comms_get, EeNetComms, EeNetCommsField as F};
-        let manager = get!(gUIManager);
-        if manager.is_null() {
+        if crate::screens::ui_objects::manager().is_none() {
             return;
         }
         let Some(_frame) = ee_base::plat_ui::frame::FrameGuard::try_hold() else { return };

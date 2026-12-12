@@ -2068,7 +2068,7 @@ impl WonRootScreen {
                     return vec![];
                 }
                 match event.1 {
-                    Choice::Join => {
+                    Choice::Join | Choice::Activate => {
                         self.snapshot.selected_game = Some(i);
                         self.update(Message::JoinSelectedGame)
                     }
@@ -3547,10 +3547,8 @@ impl<'a> WonInternetLobbyView<'a> {
             ]
             .align_y(alignment::Vertical::Center)
             .padding([3.0 * sy, 4.0 * sx]);
-            let btn: Element<'a, Message, R> = button(r)
-                .on_press(Message::SelectGame(*orig_idx))
-                .width(Length::Fill)
-                .padding(0)
+            let btn: Element<'a, Message, R> = info
+                .button(r, Message::SelectGame(*orig_idx), selected)
                 .style(row_button_style(selected, vis_idx % 2 == 1))
                 .into();
             let item: Element<'a, Message, R> = if let Some(&key) = GAME_ROW_KEYS.get(vis_idx) {
@@ -4004,10 +4002,8 @@ impl<'a> WonInternetLobbyView<'a> {
             .align_y(alignment::Vertical::Center)
             .padding([3.0 * sy, 6.0 * sx]);
 
-            let btn: Element<'a, Message, R> = button(r)
-                .on_press(Message::SelectGame(orig_idx))
-                .width(Length::Fill)
-                .padding(0)
+            let btn: Element<'a, Message, R> = info
+                .button(r, Message::SelectGame(orig_idx), selected)
                 .style(row_button_style(selected, vis_idx % 2 == 1))
                 .into();
             let item: Element<'a, Message, R> = if let Some(&key) = GAME_ROW_KEYS.get(vis_idx) {

@@ -17,6 +17,7 @@ pub enum Choice {
     Menu,
     Close,
     Join,
+    Activate,
     Remove,
     Request(Request),
 }
@@ -116,6 +117,7 @@ impl Menu {
             }
             Choice::Close => false,
             Choice::Join => open && joinable,
+            Choice::Activate => joinable,
             Choice::Remove => open && matches!(target.server, Server::Direct(_)),
             Choice::Request(Request::Ping) => open && !matches!(target.server, Server::Lan(_)) && details.can_query,
             Choice::Request(Request::Query) => open && details.can_query,
@@ -150,6 +152,20 @@ impl<M: Clone + 'static> Row<'_, M> {
         } else {
             button.into()
         }
+    }
+
+    /// The icon consumes its own presses before they reach this area. The click
+    /// counter follows a visual row, so only activate if the first click selected
+    /// this game and a refresh hasn't moved a different game into its place.
+    pub fn button<'a, R: UiRenderer + 'static>(
+        &self,
+        cells: impl Into<Element<'a, M, R>>,
+        select: M,
+        selected: bool,
+    ) -> iced_widget::Button<'a, M, iced_core::Theme, R> {
+        let activate = if selected && self.joinable { self.action(Choice::Activate) } else { select.clone() };
+        let area = mouse_area(cells).on_press(select.clone()).on_double_click(activate);
+        iced_widget::button(area).on_press(select).width(Length::Fill).padding(0)
     }
 
     pub fn wrap<'a, R: UiRenderer + 'static>(&self, first: bool, button: Element<'a, M, R>) -> Element<'a, M, R> {

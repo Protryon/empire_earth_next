@@ -237,9 +237,7 @@ pub enum EeSimDriverSed {
     UiFormControlById,
     UiFormShellOf,
     UiFormTypeName,
-    UiFormCount,
-    UiFormStacked,
-    UiPop,
+    UiPop = Self::UiFormTypeName as u32 + 3,
     IsCivList,
     CivListReset,
     CivListTabbedTo,
@@ -724,8 +722,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         }
         // the UI manager (the game's: gUIManager)
         O::UiFormById => ui::form_by_id(ui::manager_of(null), a[0] as u32) as i64,
-        O::UiFormCount => ui::manager_call(ui::manager_of(null), M::FormCount, 0, 0, 0) as u32 as i64,
-        O::UiFormStacked => ui::manager_call(ui::manager_of(null), M::StackedForm, a[0] as u32 as isize, 0, 0) as i64,
         O::UiPop => {
             ui::manager_call(ui::manager_of(null), M::Pop, 0, 0, 0);
             0
@@ -1102,6 +1098,14 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     }
 }
 
+pub(crate) fn tech_side(word: &str) -> Option<crate::screens::editor_players::tech::Side> {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.tech_side_at(strtoul_0(n)),
+        None => crate::screens::editor_players::tech::Side::from_id(strtoul_0(word)),
+    }
+}
+
 pub(crate) fn game_option(word: &str) -> Option<u32> {
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
@@ -1319,16 +1323,14 @@ pub fn process_event(event: usize, control: usize) {
     h(O::ProcessEvent, event, &[control as i64]);
 }
 
-/// The trigger tab's condition screen's controls (EESETSConditionControls: 22 pointers).
+/// The trigger tab's condition screen's controls (EESETSConditionControls: 18 pointers).
 #[repr(C)]
 pub struct CondControls {
     pub labels: [usize; 5],
-    pub edits: [usize; 2],
     pub combos: [usize; 3],
     pub scenario: [usize; 4],
     pub checks: [usize; 3],
     pub players: [usize; 2],
-    pub radios: [usize; 2],
     pub slider: usize,
 }
 
@@ -1511,7 +1513,7 @@ mod tests {
 
     #[test]
     fn layouts() {
-        assert_eq!(std::mem::size_of::<CondControls>(), 22 * std::mem::size_of::<usize>());
+        assert_eq!(std::mem::size_of::<CondControls>(), 18 * std::mem::size_of::<usize>());
         assert_eq!(std::mem::size_of::<EffControls>(), 46 * std::mem::size_of::<usize>());
         let r = [4.0f32, 1.0, 3.0, 2.0]; // bottom, left, right, top
         assert_eq!(rect(r.as_ptr() as usize), [1.0, 2.0, 3.0, 4.0]);

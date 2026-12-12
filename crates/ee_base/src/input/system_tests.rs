@@ -9,24 +9,24 @@ fn initialize_and_shutdown() {
     let m = system_mouse();
     assert!(!k.is_null() && !m.is_null());
     use crate::input::bindings::{
-        fetch_mouse_buttons, fetch_shift_key, key, record_mouse_orientation, set_mouse_left_handed, shift_key_up, UiKey,
+        fetch_shift_key, initialize_mouse_buttons, key, set_mouse_left_handed, shift_key_up, UiKey,
     };
     use crate::input::hotkey::ScanCode;
     assert!(shift_key_up());
     fetch_shift_key();
-    fetch_mouse_buttons();
+    initialize_mouse_buttons(true);
     let left = key(UiKey::LeftMouse);
     let right = key(UiKey::RightMouse);
     assert_ne!(left, 0);
     assert_ne!(right, 0);
     assert_ne!(left, right);
-    record_mouse_orientation(true);
     set_mouse_left_handed(true);
     assert_eq!((key(UiKey::LeftMouse), key(UiKey::RightMouse)), (left, right));
     set_mouse_left_handed(false);
     assert_eq!((key(UiKey::LeftMouse), key(UiKey::RightMouse)), (right, left));
     set_mouse_left_handed(true);
-    record_mouse_orientation(false);
+    initialize_mouse_buttons(false);
+    assert_eq!((key(UiKey::LeftMouse), key(UiKey::RightMouse)), (left, right));
     let cached = crate::input::bindings::CachedBinding::empty();
     assert!(!cached.is_bound());
     assert_eq!(cached.bind_key(ScanCode(0x1e)), 0);

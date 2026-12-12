@@ -2235,3 +2235,26 @@ fn both_internet_layouts_stop_pending_pings_instead_of_restarting_refresh() {
         assert_eq!(click_key(&screen, SIZE_1024, "won_game_refresh"), [Message::RefreshGames]);
     }
 }
+
+#[test]
+fn double_click_joins_only_the_same_visible_game_in_both_layouts() {
+    theme::load_test_fonts();
+    for compact in [false, true] {
+        let mut data = sample_lobby_snapshot(false);
+        if compact {
+            data.rooms.clear();
+        }
+        let mut screen = WonRootScreen::new(Assets::synthetic(), data.clone());
+        let mut ui = simulator_at(&screen, SIZE_1024);
+        ui.click("Prehistoric 2v2").unwrap();
+        ui.click("Prehistoric 2v2").unwrap();
+        let activation = ui.into_messages().last().unwrap();
+        assert_eq!(
+            screen.update(activation.clone()),
+            [WonInternetAction::JoinGame { game_id: 201, game_name: "Prehistoric 2v2".into() }]
+        );
+        data.games[0].name = "Reused".into();
+        screen.refresh_snapshot(data);
+        assert!(screen.update(activation).is_empty());
+    }
+}

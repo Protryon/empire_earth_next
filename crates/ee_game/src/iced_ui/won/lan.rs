@@ -120,8 +120,8 @@ pub(in super::super) fn dispatch_lan_lobby_action(action: lan_lobby::Action) {
         A::Inspect(target, request) => lanview::server::request(target.server, &target.name, request),
         A::StopRefresh => ee_won_lobby::lanview::server::stop_refresh(),
         A::RefreshGames => lanview::refresh(),
-        A::JoinGame { key, password } => {
-            lanview::join(key, &password);
+        A::JoinGame { target, password } => {
+            lanview::join(target.server, &target.name, &password);
         }
         A::HostGame { name, password } => lanview::host(&name, &password),
         A::SetOptionFlag { flag, value } => lanview::set_lobby_option_flag(flag, value),

@@ -78,11 +78,28 @@ fn op<H: TriggerHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4]
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub struct TriggerDraft {
     pub chat: std::sync::Arc<[u8]>,
+    pub compare_player_attribute: bool,
+    pub condition_numbers: [std::sync::Arc<str>; 2],
     pub name: std::sync::Arc<[u8]>,
     pub description: std::sync::Arc<[u8]>,
 }
 
 impl TriggerDraft {
+    /// The player amount and elapsed times use the same two six-digit fields.
+    pub fn set_number(&mut self, index: usize, text: &str) {
+        if let Some(field) = self.condition_numbers.get_mut(index) {
+            *field = Self::number_text(text).into();
+        }
+    }
+
+    pub fn number_text(text: &str) -> String {
+        text.chars().take(6).filter(char::is_ascii_digit).collect()
+    }
+
+    pub fn number(&self, index: usize) -> u32 {
+        self.condition_numbers[index].parse().unwrap_or(0)
+    }
+
     /// The chat condition uses a single-line edit with a 255-character limit.
     pub fn set_chat(&mut self, text: &[u8]) {
         self.chat = Self::chat_line(text).into();

@@ -329,7 +329,9 @@ pub(crate) unsafe fn main_form(
             0
         }
         EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
-            direct::manager_call(manager(form), EeUiManagerCall::ForceUiUpdate, 0, 0, 0);
+            if let Some(ui) = direct::manager(manager(form)) {
+                ui.request_input_update();
+            }
             0
         }
         EE_SCREENS_MF_OP_ALL_DIRTY => {

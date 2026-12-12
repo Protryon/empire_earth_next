@@ -1,5 +1,5 @@
 //! `UIManager` as a whole Rust object (R6 ui round 17): every member of the manager (the event factories, the form
-//! stack, the forms, the visible and copied forms, the queued events, the fonts, the rasterizer, sound
+//! stack, the forms, the visible and copied forms, the queued events, the rasterizer, sound
 //! manager and string table, the UI texture and the 21 control bitmaps cut from it, the IME candidate window, the draw
 //! lock, the counts and flags) and every method of `UIManager.cpp` and the header's but the database's
 //! (`LoadDatabase`, `CreateBackgrounds`, `RemoveDatabase`: the tables' statics, C++) and the mouse buttons' statics.
@@ -60,8 +60,6 @@ pub enum EeUiManagerCall {
     CandidateWindow = 17,
     CurrentForm = 18,
     DrawCandidateWindow = 19,
-    /// `GetFont(a)`.
-    Font = 20,
     /// `GetFormByID(a)` -> the form or NULL.
     FormById = 21,
     /// The stack's size.
@@ -90,13 +88,10 @@ pub enum EeUiManagerCall {
     RedrawAll = 40,
     #[cfg(test)]
     RelayoutAllForms = 43,
-    /// `SetFont(a, font b)`.
-    SetFont = 44,
     SwapForm = 45,
     /// `SetMusicVolume(f[0])`.
     #[cfg(test)]
     SetMusicVolume = 46,
-    SetNumberOfFonts = 47,
     /// `StartMusic`: `a` the name's NUL-terminated bytes.
     #[cfg(test)]
     StartMusic = 48,
@@ -122,6 +117,7 @@ pub enum EeUiManagerCall {
     ResetClippedForms = 57,
     #[cfg(test)]
     ChangeRasterizer = 58,
+    #[cfg(test)]
     ForceUiUpdate = 59,
     /// The constructor's work after `ee_ui_manager_new` (the C++ constructor's, once `mRust` is set: the host's ops
     /// read the manager through its forwarders).
@@ -258,7 +254,6 @@ struct State {
     events: VecDeque<(usize, usize, usize)>,
     #[cfg(test)]
     copied: Vec<isize>,
-    fonts: Vec<isize>,
     /// The track's lower-cased name (bytes, no NUL).
     #[cfg(test)]
     music_name: Vec<u8>,
@@ -339,7 +334,6 @@ impl EeUiManager {
             events: VecDeque::new(),
             #[cfg(test)]
             copied: Vec::new(),
-            fonts: Vec::new(),
             #[cfg(test)]
             music_name: Vec::new(),
             rasterizer: c.rasterizer,
@@ -617,6 +611,11 @@ impl EeUiManager {
         result
     }
 
+    /// Re-evaluate input even if no device reported motion on the next pass.
+    pub fn request_input_update(&self) {
+        self.with(|s| s.force_update = true);
+    }
+
     /// Offer the game's shortcut when a form is active and no control owns the keyboard.
     /// Even when the shortcut consumes the keyboard, the mouse and queued events still run.
     pub fn update_input(&self, x: f32, y: f32, shortcut: impl FnOnce() -> bool) {
@@ -719,7 +718,6 @@ impl EeUiManager {
             C::CandidateWindow => return self.with(|s| s.candidate),
             C::CurrentForm => return self.top(),
             C::DrawCandidateWindow => return self.with(|s| s.draw_candidate) as isize,
-            C::Font => return self.with(|s| at(&s.fonts, a as usize)),
             C::FormById => {
                 return manager::form_by_id(&Stack(self), a as u32).unwrap_or(core::ptr::null_mut()) as isize
             }
@@ -760,15 +758,9 @@ impl EeUiManager {
             }
             #[cfg(test)]
             C::RelayoutAllForms => self.relayout_all_forms(),
-            C::SetFont => self.with(|s| {
-                if let Some(slot) = s.fonts.get_mut(a as usize) {
-                    *slot = b;
-                }
-            }),
             C::SwapForm => return self.locked(|h| manager::swap_form(h, a as Form)),
             #[cfg(test)]
             C::SetMusicVolume => manager_media::set_music_volume(&mut Media { m: self, args: 0 }, fl[0]),
-            C::SetNumberOfFonts => self.with(|s| s.fonts.resize(a as usize, 0)),
             #[cfg(test)]
             C::StartMusic => {
                 // SAFETY: the contract (a NUL-terminated name)
@@ -795,7 +787,8 @@ impl EeUiManager {
             C::ResetClippedForms => manager::reset_clipped_forms(&mut Stack(self)),
             #[cfg(test)]
             C::ChangeRasterizer => self.change_rasterizer(core::ptr::with_exposed_provenance_mut(a as usize)),
-            C::ForceUiUpdate => self.with(|s| s.force_update = true),
+            #[cfg(test)]
+            C::ForceUiUpdate => self.request_input_update(),
             C::Init => self.init(),
         }
         // SAFETY: the contract
