@@ -576,6 +576,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
+        if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
+            return crate::screens::editor_form_ffi::player_resource(self.0 as usize, field).1;
+        }
         <Self as scenario_editor::ScenarioEditorHost>::label_text(self, control)
     }
 
@@ -611,6 +614,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     fn is_visible(&mut self, control: u32) -> bool {
         if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
             return crate::screens::editor_form_ffi::player_check(self.0 as usize, check).0;
+        }
+        if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
+            return crate::screens::editor_form_ffi::player_resource(self.0 as usize, field).0;
         }
         <Self as scenario_editor::ScenarioEditorHost>::is_visible(self, control)
     }
@@ -753,6 +759,12 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             }
         }
         editor_subscreens::Action::SetEditText { control, text } => {
+            if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    field.edit(&mut m.player_resources, &text)
+                });
+                return;
+            }
             use crate::screens::menus::MenuHost;
             let ctl = control_by_id(form, control);
             if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {

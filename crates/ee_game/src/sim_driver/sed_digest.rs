@@ -1119,6 +1119,17 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
+            if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(id) {
+                if group < 0 || group == 4 {
+                    let (x, y) = field.origin();
+                    let (shown, text) = field.read(&snapshot.player_resources);
+                    out.push(format!(
+                        "  c{i} UIEditBox id=0x{id:x} ix={i} g={} r={x},{y},{},{} m={} bg=0.4,0,0,0 b=2 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{text}'",
+                        player_groups[0], x+54,y+23,u8::from(shown)
+                    ));
+                }
+                continue;
+            }
             if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(id) {
                 if group < 0 || group == 4 {
                     let (x, y) = check.origin();
