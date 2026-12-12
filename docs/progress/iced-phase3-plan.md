@@ -1773,3 +1773,35 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
         to locate master servers", p3-6c's network-init timing).
       None of these screens is drawn from this lane's models. They are timing under the machine's load. The pause
       menu is new from the merge; it is still to confirm on a quieter machine or on rust alone.
+- 2026-12-11, `p3-3b` (P3-3 step 5, the HUD, first round; branch `p3-3b`, not merged; handed off):
+  - **Chat log: a press outside closes it again.** The view takes the presses under the dialog and keeps the form's
+    rectangle opaque; an outside press sends `CL_CLOSE` (what `CL_MOUSE_PRESSED` did).
+  - **The manager skips a covered top form's mouse pass** (`ee_ui` `EeUiManager::set_top_covered`, kept by the
+    screen stack on each push, pop and pump pass). The HUD's help-strip stopgap is removed.
+  - **The HUD model** (`iced_ui/hud_model.rs`, on the mailbox): holds the status box's side channel (bars' icons and
+    colours, improvement icons) and the icon bar snapshot. Every other HUD view kind is still read from form 11.
+  - **Not done, parked on `p3-3b-hud-model-wip` (not merge quality):** labels, bars and the command buttons'/
+    portrait's faces read from the model, the writers hooked (`hud_label_written`, `hud_bar_written`,
+    `hud_button_written`), seeded at the HUD's open, with a temporary model-vs-control cross-check
+    (`EE_HUD_MODEL_CHECK`) and `TRACE` tracing to remove. It fails: the hooks key by the control's `mIndex`, which for
+    most form-11 labels is not its form index (5 of 116 writes matched in a tour), so the model's labels freeze at
+    the seed; the help strip and constructor texts are written inside ee_ui. One cross-check tour hung (no frame
+    after the HUD opened); not reproduced without the cross-check, cause not found.
+  - Remaining HUD inventory (all read from form 11 by `LiveHudHost`): labels, visibility with entity groups, rects,
+    pressed, the bars' values and value labels and enabled flag, the command buttons' icons, dither and queue counts,
+    the portrait's icon and progress, help ids and the help strip, the minimap, covering rects, background states;
+    clicks are synthesized mouse slots (`hud::Action::TriggerControl`, `Minimap`, `UnitIconClick`); then the world
+    view (`ro_views.rs`, `render_object.rs` control 28). render_compare's `ui-world2d` box select not looked at.
+  - `EE_GX_STATS` was not measured: the tours run with `EE_GX_STATS=600` logged no stats lines in the evidence
+    (the fixture's game log did not carry them), and this round's code does not touch the HUD's per-frame path.
+  - Two tours of an earlier tip stalled the graphics thread after the civilization builder's pop (no frame after
+    "layers [Hud]"; the sim and the UI thread ran on); the same build passed the gates' tour twice after, and the
+    baseline passed both of its tours. Not reproduced, cause not found: watch for it.
+  - Checks (tip 0d36bf453, origin/rust 59070e24d merged): both builds link; workspace clippy `-D warnings`, rustfmt
+    and `rust_build.py gate` clean; the census ratchet against origin/rust passes; `gates.sh` GATES PASS (tour;
+    ai-game time-cap PT 9938, units [5, 28, 28], alive_computers [2, 3], classic_lua x2; lan-game PT 2874/2874);
+    `iced_compare --reference --exercise iced`: COMPARE PASS, 71 milestones (pause-menu 1.25% / non-text 0.30%,
+    drift 0.00/0.00; chat-log 0.69% / 0.37%, 0.02/0.00; diplomacy 1.16% / 0.39%, 0.09/0.00; hud 0.46%,
+    hud-selected 0.64%, hud-one-unit 0.48%, hud-building 0.56%, hud-training-queue 0.89%, drift 0.00 each) with the
+    help-strip stopgap removed; EE-SIM oracle seed 2 equal to `ref` but the AI folder hash and the wall-clock fields
+    (time-cap PT 43204); `sim_capture check --profile effects --seeds 2` PASS (3 digests).

@@ -135,3 +135,45 @@ fn the_bitmap_table_cuts_every_bitmap_once() {
     }
     assert!(seen.iter().all(|&s| s) && released.iter().all(|&s| s));
 }
+
+/// The top form's mouse pass, counted by a host that asks for it on every update.
+unsafe fn mouse_pass_host(
+    obj: *mut c_void,
+    op: crate::obj::EeUiOp,
+    _a: isize,
+    b: isize,
+    _c: isize,
+    _d: isize,
+    _f: *mut f32,
+) -> isize {
+    use crate::obj::EeUiOp as Op;
+    match op {
+        Op::MgrMouseShouldUpdate => 1,
+        Op::MgrFormCall if b == F_UPDATE_MOUSE => {
+            // SAFETY: the test's counter
+            unsafe { *(obj as *mut u32) += 1 };
+            0
+        }
+        _ => 0,
+    }
+}
+
+#[test]
+fn a_covered_top_form_loses_the_mouse_pass() {
+    let mut passes: u32 = 0;
+    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, string_table: 0, screen: 0 };
+    let m = EeUiManager::new(Host::new(&mut passes as *mut u32 as *mut c_void, Some(mouse_pass_host)), c);
+    let mut f = [10.0f32, 20.0, 0.0, 0.0];
+    // SAFETY: four live floats; no pointer argument
+    let update = |f: &mut [f32; 4]| unsafe { m.call(EeUiManagerCall::UpdateMouse, 0, 0, 0, f.as_mut_ptr()) };
+    // SAFETY: no float buffer and no pointer argument
+    unsafe { m.call(EeUiManagerCall::Push, 0x40, 0, 0, core::ptr::null_mut()) };
+    update(&mut f);
+    m.set_top_covered(true);
+    update(&mut f);
+    update(&mut f);
+    m.set_top_covered(false);
+    update(&mut f);
+    m.release();
+    assert_eq!(passes, 2);
+}

@@ -8,9 +8,9 @@ use iced_core::{Event, Point, Rectangle};
 pub(super) use super::actions::ScreenAction;
 use super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
-    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, modal_dialog,
-    nav, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player,
-    splash, theme, won_dialogs, won_internet, won_staging, ScreenId, ScreenSet,
+    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, hud_model, lan_lobby, main_menu,
+    modal_dialog, nav, pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings,
+    single_player, splash, theme, won_dialogs, won_internet, won_staging, ScreenId, ScreenSet,
 };
 
 #[cfg_attr(test, allow(dead_code))]
@@ -119,64 +119,45 @@ pub(super) enum ScreenMessage {
     ModalDialog(modal_dialog::Message),
 }
 
-/// Live visual metadata recorded by `EEUIFMGStatusBox` for the iced HUD (stored on [`Mailbox`],
-/// cleared on selection change and map unload).
-#[derive(Default)]
-pub(super) struct HudBoxVisuals {
-    /// Form 11 control index (`30, 31, 50, 51`) -> unit-improvement icon index (`0..50`).
-    pub(super) bar_icons: std::collections::BTreeMap<u32, usize>,
-    /// Form 11 control index (`30, 31, 50, 51`) -> bar color code (`1` blue, `2` yellow, `3` green).
-    pub(super) bar_colors: std::collections::BTreeMap<u32, u8>,
-    /// Form 11 control index (`69..=77`) -> `(normal_icon_idx, pressed_icon_idx)`.
-    pub(super) attr_icons: std::collections::BTreeMap<u32, (Option<usize>, Option<usize>)>,
-}
-
-/// Records a status bar icon index (`0..50`) from `EEUIFMGStatusBox` into the iced runtime mailbox.
+/// The status box recorded a status bar's icon index (`0..50`) for the HUD's model.
 pub(crate) fn record_hud_bar_icon(control_index: u32, icon_index: usize) {
     mailbox(|m| {
-        m.hud_box_visuals.bar_icons.insert(control_index, icon_index);
+        m.hud.box_visuals.bar_icons.insert(control_index, icon_index);
     });
 }
 
-/// Records a status bar color code (`1` blue, `2` yellow, `3` green) from `EEUIFMGStatusBox`.
+/// The status box recorded a status bar's colour code (`1` blue, `2` yellow, `3` green) for the HUD's model.
 pub(crate) fn record_hud_bar_color(control_index: u32, color_code: u8) {
     mailbox(|m| {
-        m.hud_box_visuals.bar_colors.insert(control_index, color_code);
+        m.hud.box_visuals.bar_colors.insert(control_index, color_code);
     });
 }
 
-/// Records an attribute/upgrade button icon index (`69..=77`) from `EEUIFMGStatusBox`.
+/// The status box recorded an improvement button's (`69..=77`) icon for the HUD's model.
 pub(crate) fn record_hud_attr_icon(control_index: u32, pressed: bool, icon_index: usize) {
-    mailbox(|m| {
-        let entry = m.hud_box_visuals.attr_icons.entry(control_index).or_insert((None, None));
-        if pressed {
-            entry.1 = Some(icon_index);
-        } else {
-            entry.0 = Some(icon_index);
-        }
-    });
+    mailbox(|m| m.hud.set_attr_icon(control_index, pressed, icon_index));
 }
 
-/// Clears cached `EEUIFMGStatusBox` visual metadata across selections and maps.
+/// The status box's icons dropped (a new selection, the portrait cleared, the icons unloaded).
 pub(crate) fn clear_hud_box_visuals() {
     mailbox(|m| {
-        m.hud_box_visuals = HudBoxVisuals::default();
+        m.hud.box_visuals = hud_model::BoxVisuals::default();
     });
 }
 
-/// Stores the latest selected-units icon bar snapshot from `EEUICUnitIconBar`.
+/// The selected units' icon bar (`EEUICUnitIconBar`) as its last update left it.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn set_hud_icon_bar_snapshot(snapshot: hud::UnitIconBarSnapshot) {
     mailbox(|m| {
-        m.hud_icon_bar = snapshot;
+        m.hud.icon_bar = snapshot;
     });
 }
 
-/// Clears the selected-units icon bar snapshot when `EEUICUnitIconBar` is freed.
+/// The selected units' icon bar freed.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn clear_hud_icon_bar_snapshot() {
     mailbox(|m| {
-        m.hud_icon_bar = hud::UnitIconBarSnapshot::default();
+        m.hud.icon_bar = hud::UnitIconBarSnapshot::default();
     });
 }
 
@@ -338,10 +319,8 @@ pub(super) struct Mailbox {
     /// Cached form 11 database loaded from `Data/db/{dbuiback.csv, dbuicontrols.csv}` on first HUD poll.
     #[cfg_attr(test, allow(dead_code))]
     pub(super) hud_db: Option<hud::Form11Db>,
-    /// Live `EEUIFMGStatusBox` visual metadata (bar icons/colors, attribute icons), cleared on selection/map change.
-    pub(super) hud_box_visuals: HudBoxVisuals,
-    /// Live `EEUICUnitIconBar` snapshot.
-    pub(super) hud_icon_bar: hud::UnitIconBarSnapshot,
+    /// The HUD's model (the UI thread's: its open seeds it, the game's writers keep it, its close drops it).
+    pub(super) hud: hud_model::HudModel,
 }
 
 impl Mailbox {

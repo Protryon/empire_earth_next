@@ -47649,3 +47649,30 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   the external UI's path passes its typed choice (`StagingGameType`) and only mirrors the combo box. Reading a
   member slot (`option_combo`) is no op, so the rest can find it again instead of taking a third integer parameter
   (the census counts 3+ integer parameters as untyped).
+
+## The HUD model's first step and the overlays' mouse (p3-3b, 2026-12-11)
+
+- **A press outside an iced dialog needs a layer of its own.** The chat log's "press outside closes" was the form's
+  mouse press events (19, 20) running `CL_MOUSE_PRESSED`; iced takes every mouse event, so it never fired. The view
+  now has a full-screen `mouse_area` under the dialog (left and right press) and an `opaque` layer over the form's
+  rectangle, so presses on the panel stay the panel's (iced's `Stack` stops at the first layer that captures).
+- **A covered form's mouse pass belongs to the manager, not to the HUD.** The manager's `UpdateMouse` ran the
+  toolkit's top form even under a model-backed overlay, since the overlay is no toolkit form. The manager now
+  carries a covered flag (`set_top_covered`, a typed method on the manager object, no global), kept by ee_game's
+  screen stack on each push, pop and pump pass; `UpdateMouse` skips the top form while it is covered. The HUD's
+  help-strip stopgap (p3-3a) is gone.
+- **The HUD model starts with the side channels.** `iced_ui::hud_model::HudModel` (on the mailbox, the UI thread's,
+  dropped when the HUD closes) holds what the status box and the icon bar already sent the HUD rather than a
+  control: the bars' icons and colours, the improvement buttons' icons, the selected units' icon bar.
+- **The label writers are not one funnel, and a control's `mIndex` is not its form index.** A first draft
+  (`p3-3b-hud-model-wip`) hooked every ee_game label write (`hud_direct::label_set_text`, the screens' label ops, the
+  appends and clears) and keyed the model by the control's `mIndex` checked against `GetControl(mIndex)`: in a 30 s
+  tour 116 form-11 label writes came through and only 5 matched (the rest have an `mIndex` that is not their slot
+  in the form's controls). The help strip and the controls' constructor texts are written inside ee_ui, past any
+  ee_game hook. The next attempt needs each writer's own control index (the main form's ops and the status
+  box's calls have one) rather than the control's `mIndex`; a map from a control's address to its index would be
+  an address used as a handle.
+- **Never share a cargo target directory between two checkouts.** A second worktree's build into the same
+  `--target-dir` wrote its workspace crates' rlibs over this one's under the same names (path crates' metadata hash
+  does not include their path) and left `release/ee-aoc.exe` the other checkout's: the next build here linked the
+  other's `ee_ui` and the staged game was the other's. Touch the crates (or build in their own target dir).

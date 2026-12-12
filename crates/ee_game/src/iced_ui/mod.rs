@@ -32,6 +32,7 @@ pub mod game_tools;
 #[cfg(test)]
 mod golden;
 pub mod hud;
+pub(crate) mod hud_model;
 pub mod lan_lobby;
 pub mod main_menu;
 pub mod modal_dialog;
@@ -79,8 +80,6 @@ use ee_ui::formobj::EeUiFormCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use iced_core::{Event, Point, Rectangle};
 use mailbox::mailbox;
-#[cfg(not(test))]
-use mailbox::HudBoxVisuals;
 
 /// The main menu's form (`dbuiforms.csv`, `main_menu_screen`).
 pub const FORM_MAIN_MENU: u32 = 12;
@@ -510,6 +509,7 @@ pub(crate) fn nav_push(form: u32) -> bool {
         toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_DEACTIVATE);
     }
     mailbox(|m| m.nav.push(screen, &toolkit));
+    sync_top_covered();
     debug_out(&format!("iced: {} pushed (screen stack, over forms {toolkit:?})\n", screen.name()));
     // what its form's open event did, as the toolkit's push ran it: at once, on the pusher's lock, before its row's
     // music (`UIManager::Push` opened the form, then activated it)
@@ -720,6 +720,7 @@ fn pop_screen(activate_below: bool) -> bool {
     let toolkit = toolkit_stack();
     match mailbox(|m| m.nav.pop(&toolkit)) {
         Some(screen) => {
+            sync_top_covered();
             debug_out(&format!("iced: {} popped (screen stack)\n", screen.name()));
             // its form's close event (the toolkit's Pop closed the form)
             #[cfg(not(test))]
@@ -961,6 +962,20 @@ pub(crate) fn nav_top_form() -> Option<u32> {
     mailbox(|m| m.nav.top(&toolkit)).and_then(ScreenId::toolkit_form)
 }
 
+/// The toolkit's top form loses the manager's mouse pass (`UIManager::UpdateMouse`) while a model-backed screen
+/// covers it, as it did under a toolkit form pushed over it: its hover effects (the HUD's help strip, the world's
+/// pointer) stay as its deactivation left them.
+#[cfg(not(test))]
+fn sync_top_covered() {
+    let covered = nav_top_form().is_some();
+    if let Some(manager) = direct::manager(ui_manager()) {
+        manager.set_top_covered(covered);
+    }
+}
+
+#[cfg(test)]
+fn sync_top_covered() {}
+
 /// The fixture's `stack` line: the toolkit's stacked form ids (`toolkit`) with each model-backed screen's form id
 /// where it was pushed.
 pub(crate) fn fixture_stack(toolkit: &[u32]) -> Vec<u32> {
@@ -1026,6 +1041,8 @@ fn pump_pass() {
         let drawn =
             ALL_SCREENS.into_iter().filter(|s| s.is_enabled() && (*s != ScreenId::EditorSubscreens || ids.contains(s)));
         ee_ui::iced_forms::replace(iced_drawn_forms(drawn, &toolkit_drawn));
+        // (a toolkit form pushed or popped since: whether the toolkit's top is covered)
+        sync_top_covered();
         // the fixture's iclick / itype name the screen's form: a lobby screen stands in for the lobby's own window (its
         // stack entry carries the toolkit's form under the lobby), so it names its own
         let top_form = stack.last().map_or(0, |&(screen, form)| {
@@ -1071,8 +1088,7 @@ fn pump_pass() {
             m.focusable_bounds.clear();
         }
         if !ids.contains(&ScreenId::Hud) && was.contains(&ScreenId::Hud) {
-            m.hud_box_visuals = HudBoxVisuals::default();
-            m.hud_icon_bar = hud::UnitIconBarSnapshot::default();
+            m.hud = hud_model::HudModel::default();
         }
         if ids.is_empty() {
             m.sound_cache.clear();
