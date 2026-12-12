@@ -299,7 +299,7 @@ fn start_game_and_cancel_dispatch_lobby_events() {
 fn cycle_color_dispatches_color_up_for_slot() {
     let mut s = screen();
     assert_eq!(
-        s.update(Message::CycleColor(0)),
+        s.update(Message::CycleColor { slot: 0, back: false }),
         Some(Action::LobbyEvent { control: CTL_COLOR_BASE, event: EE_SCREENS_LE_COLOR_UP })
     );
 }
@@ -512,7 +512,26 @@ fn clicking_color_swatch_emits_cycle_color() {
     ui.point_at(centre);
     ui.simulate(ee_iced::events::click_at(centre));
     let msgs: Vec<Message> = ui.into_messages().collect();
-    assert_eq!(msgs, vec![Message::CycleColor(0)]);
+    assert_eq!(msgs, vec![Message::CycleColor { slot: 0, back: false }]);
+}
+
+#[test]
+fn right_clicking_color_swatch_steps_back_on_release() {
+    use iced_core::{mouse, Event};
+
+    let mut s = screen();
+    let mut ui = simulator(&s);
+    ui.point_at(color_rect(0, SIZE).center());
+    ui.simulate([
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)),
+    ]);
+    let messages: Vec<_> = ui.into_messages().collect();
+    assert_eq!(messages, [Message::CycleColor { slot: 0, back: true }]);
+    assert_eq!(
+        s.update(messages.into_iter().next().unwrap()),
+        Some(Action::LobbyEvent { control: CTL_COLOR_BASE, event: EE_SCREENS_LE_COLOR_DOWN })
+    );
 }
 
 #[test]

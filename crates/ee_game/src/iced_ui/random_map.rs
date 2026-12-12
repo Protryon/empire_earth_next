@@ -8,26 +8,26 @@
 
 use ee_iced::{BevelRect, Element, FlatButton, PanelSkin, PlacedText, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
-use iced_widget::{button, column, container, image, row, scrollable, Space, Stack};
+use iced_widget::{button, column, container, image, mouse_area, row, scrollable, Space, Stack};
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::screens::lobby_form::{
     LobbyHost, EE_SCREENS_GAME_LE_FIND_GENERATOR, EE_SCREENS_GAME_LE_RULE, EE_SCREENS_LE_CANCEL,
-    EE_SCREENS_LE_CHEAT_CODES, EE_SCREENS_LE_CITIZENS, EE_SCREENS_LE_COLOR_UP, EE_SCREENS_LE_CUSTOM_CIVS,
-    EE_SCREENS_LE_DIFFICULTY, EE_SCREENS_LE_ENGINE, EE_SCREENS_LE_EPOCH_END, EE_SCREENS_LE_EPOCH_START,
-    EE_SCREENS_LE_LOCK_SPEED, EE_SCREENS_LE_LOCK_TEAMS, EE_SCREENS_LE_MAP_SIZE, EE_SCREENS_LE_MAP_TYPE,
-    EE_SCREENS_LE_PLAYER_TYPE, EE_SCREENS_LE_RESOURCES, EE_SCREENS_LE_REVEAL_MAP, EE_SCREENS_LE_RULE_DIFFICULTIES,
-    EE_SCREENS_LE_RULE_DIFFICULTY_NAME, EE_SCREENS_LE_RULE_ENGINES, EE_SCREENS_LE_RULE_EPOCHS,
-    EE_SCREENS_LE_RULE_EPOCH_TITLE, EE_SCREENS_LE_RULE_GENERATORS, EE_SCREENS_LE_RULE_MAP_SIZES,
-    EE_SCREENS_LE_RULE_MAP_SIZE_NAME, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME,
-    EE_SCREENS_LE_RULE_SPEEDS, EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_UNIT_MAXIMUM,
-    EE_SCREENS_LE_RULE_UNIT_MINIMUM, EE_SCREENS_LE_RULE_UNIT_STEP, EE_SCREENS_LE_RULE_VARIANTS,
-    EE_SCREENS_LE_RULE_VARIANT_NAME, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM,
-    EE_SCREENS_LE_SOURCE_LOBBY, EE_SCREENS_LE_SPEED, EE_SCREENS_LE_START, EE_SCREENS_LE_TEAM, EE_SCREENS_LE_UNIT_LIMIT,
-    EE_SCREENS_LE_VARIANT, EE_SCREENS_LE_WONDERS, EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY,
-    LE_FORM_LOBBY,
+    EE_SCREENS_LE_CHEAT_CODES, EE_SCREENS_LE_CITIZENS, EE_SCREENS_LE_COLOR_DOWN, EE_SCREENS_LE_COLOR_UP,
+    EE_SCREENS_LE_CUSTOM_CIVS, EE_SCREENS_LE_DIFFICULTY, EE_SCREENS_LE_ENGINE, EE_SCREENS_LE_EPOCH_END,
+    EE_SCREENS_LE_EPOCH_START, EE_SCREENS_LE_LOCK_SPEED, EE_SCREENS_LE_LOCK_TEAMS, EE_SCREENS_LE_MAP_SIZE,
+    EE_SCREENS_LE_MAP_TYPE, EE_SCREENS_LE_PLAYER_TYPE, EE_SCREENS_LE_RESOURCES, EE_SCREENS_LE_REVEAL_MAP,
+    EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME, EE_SCREENS_LE_RULE_ENGINES,
+    EE_SCREENS_LE_RULE_EPOCHS, EE_SCREENS_LE_RULE_EPOCH_TITLE, EE_SCREENS_LE_RULE_GENERATORS,
+    EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME, EE_SCREENS_LE_RULE_RESOURCE_LEVELS,
+    EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS, EE_SCREENS_LE_RULE_SPEED_NAME,
+    EE_SCREENS_LE_RULE_UNIT_MAXIMUM, EE_SCREENS_LE_RULE_UNIT_MINIMUM, EE_SCREENS_LE_RULE_UNIT_STEP,
+    EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE,
+    EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY, EE_SCREENS_LE_SPEED, EE_SCREENS_LE_START,
+    EE_SCREENS_LE_TEAM, EE_SCREENS_LE_UNIT_LIMIT, EE_SCREENS_LE_VARIANT, EE_SCREENS_LE_WONDERS,
+    EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, LE_FORM_LOBBY,
 };
 
 /// Number of player rows shown on the Random Map Setup screen (`lobby.rs`: `slot < 8`).
@@ -646,8 +646,8 @@ pub enum Message {
     StartGame,
     /// Cancel button clicked (control 11).
     Cancel,
-    /// Player color swatch clicked (cycles color via `EE_SCREENS_LE_COLOR_UP`).
-    CycleColor(usize),
+    /// Player color swatch clicked (left advances, right goes back).
+    CycleColor { slot: usize, back: bool },
     /// Open or close a combo box dropdown.
     ToggleCombo(ComboId),
     /// Select item `index` in a combo box dropdown.
@@ -779,9 +779,10 @@ impl RandomMap {
                 self.open_combo = None;
                 Some(Action::LobbyEvent { control: CTL_CANCEL, event: EE_SCREENS_LE_CANCEL })
             }
-            Message::CycleColor(slot) => {
+            Message::CycleColor { slot, back } => {
                 self.open_combo = None;
-                Some(Action::LobbyEvent { control: CTL_COLOR_BASE + slot as u32, event: EE_SCREENS_LE_COLOR_UP })
+                let event = if back { EE_SCREENS_LE_COLOR_DOWN } else { EE_SCREENS_LE_COLOR_UP };
+                Some(Action::LobbyEvent { control: CTL_COLOR_BASE + slot as u32, event })
             }
             Message::ToggleCombo(id) => {
                 self.open_combo = if self.open_combo == Some(id) { None } else { Some(id) };
@@ -1112,7 +1113,7 @@ impl RandomMap {
             let r = color_rect(slot.slot, size);
             let [cr, cg, cb] = slot.color_rgb;
             let swatch = button(BevelRect::new(Color::from_rgb8(cr, cg, cb), 2.0, true))
-                .on_press(Message::CycleColor(slot.slot))
+                .on_press(Message::CycleColor { slot: slot.slot, back: false })
                 .padding(0)
                 .width(Length::Fill)
                 .height(Length::Fill)
@@ -1125,6 +1126,7 @@ impl RandomMap {
                     };
                     button::Style { background: None, border, ..Default::default() }
                 });
+            let swatch = mouse_area(swatch).on_right_release(Message::CycleColor { slot: slot.slot, back: true });
             let probed = ProbeWrap::new(COLOR_KEYS[slot.slot], format!("Color {}", slot.slot + 1), swatch);
             layers.push(theme::place(probed, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
