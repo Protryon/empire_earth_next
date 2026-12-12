@@ -1,5 +1,4 @@
-//! The in-game HUD (form 11, `scott_main_game_form`) in iced: a data-driven mirror of the toolkit's live
-//! form 11 backgrounds and controls.
+//! The in-game HUD (form 11, `scott_main_game_form`) in iced, built from the form database and gameplay state.
 //!
 //! - Walks form 11's visible backgrounds in `mDrawPriority` order (stone top bar, epoch plaque & bookends,
 //!   stone resource bar with icons, carved-stone bottom strip, unit-info & minimap spear frames, translucent
@@ -553,7 +552,8 @@ impl Form11Db {
                 text_color,
                 align,
                 group: csv_col(&ch, row, "mGroup").parse().unwrap_or(0),
-                default_visible: csv_col(&ch, row, "mIsVisible") == "1",
+                // The form installs its help label hidden, even when the row is visible.
+                default_visible: index != CTL_HELP_INFO && csv_col(&ch, row, "mIsVisible") == "1",
                 help_id: csv_col(&ch, row, "mStringTableID").parse().unwrap_or(0),
                 blocks_world_clicks: blocks_world_clicks(index, role),
             });
