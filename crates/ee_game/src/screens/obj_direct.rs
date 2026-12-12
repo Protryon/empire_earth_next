@@ -157,10 +157,6 @@ fn main_form() -> usize {
 pub(crate) fn uim_main_form() -> usize {
     main_form()
 }
-/// `UMG(manager)->GetMainGameForm()`.
-pub(crate) fn um_main_game_form(manager: usize) -> usize {
-    with_rec!(manager, UiManager, UmF, |r| r.mMainGameForm) as usize
-}
 /// `UMG(manager)->GetScenarioEditorForm()`.
 pub(crate) fn um_editor_form(manager: usize) -> usize {
     with_rec!(manager, UiManager, UmF, |r| r.mScenarioEditorForm) as usize
