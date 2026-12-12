@@ -8,19 +8,24 @@ fn initialize_and_shutdown() {
     let k = system_keyboard();
     let m = system_mouse();
     assert!(!k.is_null() && !m.is_null());
-    use crate::input::bindings::{bind_key, bind_mouse, key, swap_mouse_buttons, UiKey};
+    use crate::input::bindings::{
+        bind_key, fetch_mouse_buttons, key, record_mouse_orientation, set_mouse_left_handed, UiKey,
+    };
     use crate::input::hotkey::ScanCode;
     bind_key(UiKey::Shift as u32, ScanCode(0xe1));
-    bind_mouse(UiKey::LeftMouse, 3);
-    bind_mouse(UiKey::RightMouse, 4);
+    fetch_mouse_buttons();
     let left = key(UiKey::LeftMouse);
     let right = key(UiKey::RightMouse);
     assert_ne!(left, 0);
     assert_ne!(right, 0);
     assert_ne!(left, right);
-    swap_mouse_buttons();
+    record_mouse_orientation(true);
+    set_mouse_left_handed(true);
+    assert_eq!((key(UiKey::LeftMouse), key(UiKey::RightMouse)), (left, right));
+    set_mouse_left_handed(false);
     assert_eq!((key(UiKey::LeftMouse), key(UiKey::RightMouse)), (right, left));
-    swap_mouse_buttons();
+    set_mouse_left_handed(true);
+    record_mouse_orientation(false);
     let cached = crate::input::bindings::CachedBinding::empty();
     assert!(!cached.is_bound());
     assert_eq!(cached.bind_key(ScanCode(0x1e)), 0);
@@ -44,11 +49,9 @@ fn initialize_and_shutdown() {
     assert!(system_keyboard().is_null() && system_mouse().is_null());
     assert_eq!(UiKey::Shift.value(), 0);
     bind_key(UiKey::Shift as u32, ScanCode(0xe1));
-    bind_mouse(UiKey::LeftMouse, 3);
-    bind_mouse(UiKey::RightMouse, 4);
-    for slot in [UiKey::Shift, UiKey::LeftMouse, UiKey::RightMouse] {
-        assert_eq!(key(slot), 0);
-    }
+    assert_eq!(key(UiKey::Shift), 0);
+    assert_eq!(UiKey::LeftMouse.value(), 0);
+    assert_eq!(UiKey::RightMouse.value(), 0);
     ee_input_shutdown(false); // nothing left: only the devices again
     assert_eq!(*RELATIVE_CALLS.lock().unwrap(), vec![(0x40, 1), (0x40, 0), (0x40, 1), (0x40, 0)]);
     ee_input_set_double_press_delay(250);
