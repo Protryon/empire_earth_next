@@ -353,7 +353,7 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
         assert!(fits_text(slot));
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
-    for slot in [95, 96, 97, 98, 99, 224, 254] {
+    for slot in [95, 96, 97, 98, 99, CTL_UNIT_ICON_BAR, 224, 254] {
         assert!(!creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     for slot in [CTL_MINIMAP, CTL_SELECT_UNITS, CTL_COMMAND_UNITS] {

@@ -259,3 +259,40 @@ fn hud_click_uses_the_captured_slot_and_modifiers() {
     run(&mut bar, click, vec![]);
     run(&mut bar, UnitIconClick { slot: usize::MAX, ..click }, vec![]);
 }
+
+#[test]
+fn fresh_cargo_snapshot_resolves_only_the_visible_buttons() {
+    struct Cargo(usize);
+    impl IconBarHost for Cargo {
+        fn op(&mut self, op: u32, a: i64, b: i64, f: &mut [f32]) -> i64 {
+            match op {
+                EE_SCREENS_IB_OP_GROUP_COUNT | EE_SCREENS_IB_OP_GROUP_UNIT => 1,
+                EE_SCREENS_IB_OP_CARGO_COUNT => self.0 as i64,
+                EE_SCREENS_IB_OP_CARGO => b + 10,
+                EE_SCREENS_IB_OP_BUTTON => a + 100,
+                EE_SCREENS_IB_OP_HIT_POINTS => 3,
+                EE_SCREENS_IB_OP_MAX_HIT_POINTS => 4,
+                EE_SCREENS_IB_OP_RECT => {
+                    f[2] = 524.0;
+                    0
+                }
+                EE_SCREENS_IB_OP_DIRTY => 0,
+                _ => panic!("unexpected op {op}"),
+            }
+        }
+    }
+    let mut bar = IconBar::new(524.0, 40.0);
+    bar.update(&mut Cargo(42));
+    let first = bar.snapshot(|b| b as i32 - 100);
+    assert_eq!(bar.buttons.len(), 42);
+    assert!(bar.selection.show_cargo);
+    assert_eq!(first.slots.len(), 35);
+    assert_eq!((first.icon_w, first.icon_h), (20.0, 40.0));
+    assert_eq!(first.slots[34].button_id, 44);
+    assert_eq!(first.slots[0].health, 0.75);
+    bar.update(&mut Cargo(0));
+    let next = bar.snapshot(|b| b as i32 - 100);
+    assert!(!bar.selection.show_cargo);
+    assert_eq!(next.slots.len(), 1);
+    assert_eq!(next.slots[0].button_id, 1);
+}

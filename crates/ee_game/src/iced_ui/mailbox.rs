@@ -122,24 +122,6 @@ pub(super) enum ScreenMessage {
     ModalDialog(modal_dialog::Message),
 }
 
-/// The selected units' icon bar (`EEUICUnitIconBar`) as its last update left it.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn set_hud_icon_bar_snapshot(snapshot: hud::UnitIconBarSnapshot, updated: Option<(usize, bool)>) {
-    mailbox(|m| {
-        if let Some((count, show_cargo)) = updated {
-            m.hud.icon_count = count;
-            m.hud.icon_selection = crate::screens::icon_bar::IconSelection { show_cargo, ..Default::default() };
-        }
-        m.hud.icon_bar = snapshot;
-    });
-}
-
-/// The selected units' icon bar freed.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn clear_hud_icon_bar_snapshot() {
-    set_hud_icon_bar_snapshot(hud::UnitIconBarSnapshot::default(), Some((0, false)));
-}
-
 /// What the threads hand each other.
 #[derive(Default)]
 pub(super) struct Mailbox {

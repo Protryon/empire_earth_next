@@ -1,5 +1,5 @@
 //! The generic shells' host cases (`ee_screenscpp_shell`, `User Interface Thread/EEUIShell.cpp`) in Rust (UI lane
-//! round 7): the multi-statement cases of the toolkit's shells, the icon bar, the chat line
+//! round 7): the multi-statement cases of the toolkit's shells, the chat line
 //! and the paint areas, over the one-statement shims of [`Cpp`] (`game_cpp.rs`) on the shell's control (`ctl`). The
 //! shells' adapter (`shells_ffi.rs`) asks [`call`] before the C++ host. (The editor-only kinds' ops stay the
 //! scenario editor lane's.)
@@ -8,17 +8,10 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
-use crate::screens::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
-use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
     EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
     EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SPACE, EE_SCREENS_SH_VIEW_RECT,
 };
-
-/// The button sounds (`kSoundButton1`, `kSoundButton2`).
-fn button_sound(second: bool) -> u32 {
-    (if second { EE_SCREENS_MF_SOUND_BUTTON2 } else { EE_SCREENS_MF_SOUND_BUTTON1 }) as u32
-}
 
 /// `EEShellRotate`: the ghosts or the editor's selected units that can turn, turned to `angle`.
 pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
@@ -50,29 +43,6 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
 /// not here.
 pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
-        // the icon bar's (shells_icon_bar.rs): the slots let go as its destructor did
-        EE_SCREENS_SH_IB_FREE => {
-            for second in [false, true] {
-                let sound = c.sound_object(button_sound(second));
-                if sound != 0 {
-                    c.sound_unload_media(sound);
-                }
-            }
-            for slot in 0..2 {
-                let bitmap = c.shell_slot(ctl, slot);
-                if bitmap != 0 {
-                    c.bitmap_dereference(bitmap);
-                }
-            }
-            c.shell_clear_slot(ctl, 0);
-            c.shell_clear_slot(ctl, 1);
-            0
-        }
-        EE_SCREENS_SH_SIZE => {
-            f[0] = c.control_width(ctl);
-            f[1] = c.control_height(ctl);
-            0
-        }
         // the paint areas' (shells_paint.rs)
         EE_SCREENS_SH_PICK => {
             c.shim_tile_clear();

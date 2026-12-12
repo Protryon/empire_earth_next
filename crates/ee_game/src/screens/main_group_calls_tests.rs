@@ -8,15 +8,11 @@ const GROUP: usize = 0x80;
 #[test]
 fn the_host_cases() {
     let mut f = Fake::default();
-    f.answer("mg_control", &[0, 5]);
     call(&mut f, GROUP, EE_SCREENS_MGR_OP_ICON_BAR, 0, 0, 0);
     call(&mut f, GROUP, EE_SCREENS_MGR_OP_ICON_BAR, 0, 0, 0);
     call(&mut f, GROUP, EE_SCREENS_MGR_OP_BOX, EE_SCREENS_MGR_BOX_QUEUE, 9, 0);
     call(&mut f, GROUP, EE_SCREENS_MGR_OP_CLOAK, 0, 9, 0);
-    assert_eq!(
-        f.calls(),
-        "mg_control(128, 222)\nmg_control(128, 222)\nmg_icon_bar_update(5)\nmg_box_queued(128, 9)\nmg_remove_cloak(9)"
-    );
+    assert_eq!(f.calls(), "hud_icon_bar_update()\nhud_icon_bar_update()\nmg_box_queued(128, 9)\nmg_remove_cloak(9)");
     let mut f = Fake::default();
     f.answer("mg_unit_behavior_is", &[0, 0, 1]);
     assert_eq!(call(&mut f, GROUP, EE_SCREENS_MGR_OP_BEHAVIOR, 9, 0, 0), 2);

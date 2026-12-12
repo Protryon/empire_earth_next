@@ -68,7 +68,6 @@ mod sys {
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_pick_wall_pieces;
     pub(crate) use ee_sim::units::uu_fill::game::ee_units_lf_can_heal;
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_load_database;
-    pub(crate) use ee_ui::lle_table::ee_ui_table_create_bitmap;
     pub(crate) use ee_ui::lle_table::ee_ui_table_setup_strings;
     pub(crate) use ee_ui::mouse_ffi::ee_ui_control_update_mouse;
 }
@@ -1279,44 +1278,6 @@ pub(crate) fn sh_screen_line(x: f32, y: f32) {
     let p = Ge2DPoint { x, y };
     let line = plain::<ee_base::math::types::Ge3DLine>(S::kScratchShLine);
     crate::gamecpp::map::ee_gamecpp_map_screen_line(&p, line);
-}
-
-/// `UIControlsTable::CreateBitmap(manager, rect, name_cstr, alpha, tex_rect)`.
-pub(crate) fn table_create_bitmap(
-    table: usize,
-    manager: usize,
-    rect: &ee_base::math::types::GeRectangle,
-    pressed: bool,
-) -> usize {
-    let Some(rust) = direct::table(table as Cpp) else {
-        return 0;
-    };
-    let d = ee_ui::tableobj::ee_ui_controls_table_data(&rust);
-    // SAFETY: `rust` is a live `TableRef`, so `d.names` pointers remain valid for this call
-    unsafe {
-        let (name_cstr, alpha, tex_rect) = if pressed {
-            (d.names[1], d.fields.pressed_has_alpha, &d.pressed_rect)
-        } else {
-            (d.names[0], d.fields.normal_has_alpha, &d.normal_rect)
-        };
-        let mut s = EeUStringObj::blank();
-        ee_ustring_init_text(s.rec, name_cstr);
-        let bmp = sys::ee_ui_table_create_bitmap(
-            ptr::<c_void>(manager as usize),
-            (rect as *const ee_base::math::types::GeRectangle).cast(),
-            core::ptr::from_ref(&s).cast(),
-            alpha,
-            (tex_rect as *const ee_ui::rect::UiRect).cast(),
-        ) as usize;
-        s.free();
-        bmp
-    }
-}
-
-pub(crate) fn sf_normal_bitmap(table: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) -> usize {
-    let mgr = direct::manager_of(form as Cpp) as usize;
-    let rect = ee_base::math::types::GeRectangle { bottom, left, right, top };
-    table_create_bitmap(table, mgr, &rect, false)
 }
 
 /// `EEUIBUpgradeCall` (ee/EEUIBUpgrade.h): pointers, then `mText`, then `mReason`.

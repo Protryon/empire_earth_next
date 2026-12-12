@@ -8,10 +8,6 @@ use crate::screens::main_form::*;
 use crate::screens::main_game::EE_SCREENS_MG_PAUSE;
 use crate::screens::mouse_modes::*;
 use crate::screens::panel_groups::{EE_SCREENS_GROUP_REFRESH, EE_SCREENS_GROUP_SELECT};
-use crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE;
-
-/// `kMainGameUnitIconBar`.
-const ICON_BAR: u32 = 222;
 
 /// The case `op` (its arguments a, b and the io record), `None` for one that is not here.
 pub(crate) fn call<C: Cpp + ?Sized>(
@@ -427,14 +423,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             crate::screens::shells_saved::refresh(c, a as u32, false, crate::iced_ui::hud_model::record_saved_group)
                 as i64
         }
-        EE_SCREENS_MF_OP_ICON_BAR_UPDATE => {
-            let control = c.mf_control(rec, ICON_BAR);
-            if control == 0 {
-                return Some(0);
-            }
-            c.shell_op(control, EE_SCREENS_SKOP_IB_UPDATE);
-            1
-        }
+        EE_SCREENS_MF_OP_ICON_BAR_UPDATE => c.hud_icon_bar_update() as i64,
         EE_SCREENS_MF_OP_FPS => {
             io.f[0] = c.mf_fps(rec);
             0

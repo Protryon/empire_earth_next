@@ -401,7 +401,6 @@ pub(crate) mod hud_more;
 #[cfg(not(test))]
 pub(crate) mod hud_more_ffi;
 pub(crate) mod shell_calls;
-pub(crate) mod shell_factories;
 // the generic C++ shells' kinds (UI cluster round 3: the game's control classes whose C++ classes are gone)
 pub mod shells;
 #[cfg(test)]
@@ -415,7 +414,6 @@ pub(crate) mod ctl_slots;
 #[cfg(not(test))]
 pub mod list_kinds;
 mod shell_form_slots;
-pub mod shells_icon_bar;
 pub mod shells_paint;
 pub mod shells_saved;
 pub mod single_player;

@@ -23,8 +23,6 @@ pub(crate) const EE_SCREENS_MGC_TIMED_RALLIES: [u32; 3] = [
     EEMainGameControl::kMainGameTimedBomberRally as u32,
     EEMainGameControl::kMainGameTimedAtomicBomberRally as u32,
 ];
-/// `kMainGameUnitIconBar`.
-pub(crate) const EE_SCREENS_MGC_UNIT_ICON_BAR: u32 = EEMainGameControl::kMainGameUnitIconBar as u32;
 
 /// One host op of the group (0 for an op the host does not know, as the C++'s).
 pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: i64) -> i64 {
@@ -52,10 +50,7 @@ pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: 
             debug_assert!(crate::iced_ui::hud_model::owns_control(slot));
         }
         EE_SCREENS_MGR_OP_ICON_BAR => {
-            let bar = c.mg_control(group, EE_SCREENS_MGC_UNIT_ICON_BAR);
-            if bar != 0 {
-                c.mg_icon_bar_update(bar);
-            }
+            c.hud_icon_bar_update();
         }
         EE_SCREENS_MGR_OP_SHOW_COMMANDS => {
             show_commands(c, group, a as usize, |which, unit, b| member(group, which, unit, b))

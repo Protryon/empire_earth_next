@@ -208,8 +208,12 @@ pub fn ee_screens_main_form_start(call: *mut c_void, kind: u32, tech: i64) {
 /// `EEUIFMainGame::Rust(which, a)`: the member `which` (`EE_SCREENS_MF_DO_*`) with its argument; `DrawPolygons`'
 /// answer, else 0.
 pub fn ee_screens_main_form_member(call: *mut c_void, which: u32, a: i64) -> i64 {
+    if which == main_form::EE_SCREENS_MF_DO_OPEN {
+        super::icon_bar_ops::sounds(&mut super::game_cpp::Ffi, true);
+    }
     let result = main_form::member(&mut Host(call), which, a);
     if which == main_form::EE_SCREENS_MF_DO_CLOSE {
+        super::icon_bar_ops::sounds(&mut super::game_cpp::Ffi, false);
         crate::iced_ui::hud_model::close();
         if ee_won_lobby::gameprv::take_game_return() {
             crate::won_glue::post_return_from_game();

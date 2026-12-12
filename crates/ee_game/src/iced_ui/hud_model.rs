@@ -218,7 +218,10 @@ pub(crate) fn record_dialog_portrait(id: i64) {
 pub(crate) fn owns_control(index: u32) -> bool {
     // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
     matches!(index, super::hud::CTL_ERROR_LOG | 95..=99 | 224 | 254)
-        || matches!(index, super::hud::CTL_DIALOG_PORTRAIT | super::hud::CTL_DIALOG_MESSAGE)
+        || matches!(
+            index,
+            super::hud::CTL_DIALOG_PORTRAIT | super::hud::CTL_DIALOG_MESSAGE | super::hud::CTL_UNIT_ICON_BAR
+        )
         || chat::slot(index).is_some()
         || fixed_label(index)
         || super::hud::fits_text(index)
@@ -282,7 +285,6 @@ pub(crate) struct SelectedPortrait {
 pub(crate) fn set_chat_offset(offset: i32) {
     super::mailbox::mailbox(|m| m.hud.chat.offset = offset);
 }
-
 
 /// Applied both while building a command card and on choosing a new behavior or formation.
 pub(crate) fn copy_command_sprites(slot: u32, source: u32) {
@@ -353,6 +355,33 @@ pub(super) fn form_size() -> (f32, f32) {
         crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
         crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
     )
+}
+
+/// The panel group and posted icon-update message share this path. Read the
+/// world outside the mailbox lock and publish only the resolved visual data.
+#[cfg(not(test))]
+pub(crate) fn refresh_icons() -> bool {
+    use super::mailbox::mailbox;
+    use crate::screens::icon_bar::{Bar, IconBar};
+    let size = form_size();
+    let Some([left, top, right, bottom]) = mailbox(|m| {
+        layout(m)
+            .controls
+            .iter()
+            .find(|c| c.index == super::hud::CTL_UNIT_ICON_BAR)
+            .map(|c| super::hud::layout_pixels(c.rect_frac, size))
+    }) else {
+        return false;
+    };
+    let mut bar = IconBar::new(right - left, bottom - top);
+    bar.update(&mut Bar::Refresh(right - left));
+    let snapshot = bar.snapshot(|button| crate::screens::uit_direct::mg_object_id(button as usize) as i32);
+    mailbox(|m| {
+        m.hud.icon_count = bar.buttons.len();
+        m.hud.icon_selection = bar.selection;
+        m.hud.icon_bar = snapshot;
+    });
+    true
 }
 
 #[cfg(not(test))]

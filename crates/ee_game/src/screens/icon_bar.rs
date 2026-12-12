@@ -1,15 +1,11 @@
-//! The main game form's selected-units icon bar (`EEUICUnitIconBar`) whole: its state (the icons' buttons, health
-//! values, the Shift-collected selection, the icon rectangle and spacing, and their snapshots for drawing), its
-//! refill from the selection, its snapshot, its drawing (each icon with its health bar and a red outline when
-//! marked) and its clicks (select, select the type, collect, drop from the selection, unload a cargo unit, scramble
-//! an aircraft). Over a host ([`IconBarHost`], `ee_screenscpp_icon_bar` in `User Interface Thread/EEUICUnitIconBar.cpp`)
-//! whose ops are each one read of the world or one toolkit, rasterizer or message call; units and buttons cross as
-//! opaque handles. The C++ class keeps its bitmaps, sounds and the mouse captures.
+//! Selection and cargo icons. The HUD collects the current buttons and health
+//! on the UI thread, then resolves the buttons to atlas entries before publishing.
+//! The old drawing and capture operations are used only for replay comparison.
 
 use ee_iced::UnitIconClick;
 
 #[cfg(not(test))]
-pub(crate) use super::icon_bar_ffi::Bar::HudInput;
+pub(crate) use super::icon_bar_ffi::Bar::{self, HudInput};
 
 // ---- the host's ops (ee_screenscpp_icon_bar(bar, op, a, b, f)): units are handles (0: none), f the op's floats.
 /// -> the local player's selected group's unit count (-1: no group).
@@ -98,8 +94,11 @@ const MAX_ICONS: usize = 35;
 const NO_ICON: i32 = 100;
 const SOUND_DOWN: i64 = 0;
 const SOUND_UP: i64 = 1;
+#[cfg(test)]
 const RHOMBUS_BLACK: i64 = 0;
+#[cfg(test)]
 const RHOMBUS_RED: i64 = 1;
+#[cfg(test)]
 const RHOMBUS_GREEN: i64 = 2;
 
 /// The bar's calls.
@@ -124,6 +123,7 @@ impl Rect {
     fn height(&self) -> f32 {
         self.bottom - self.top
     }
+    #[cfg(test)]
     fn floats(&self) -> [f32; 4] {
         [self.left, self.top, self.right, self.bottom]
     }
@@ -135,17 +135,22 @@ pub struct IconBar {
     /// One button per icon (the units' or the cargo's).
     pub buttons: Vec<i64>,
     /// `buttons` as of the last snapshot (each acquired).
+    #[cfg(test)]
     pub copied_buttons: Vec<i64>,
     pub selection: IconSelection,
+    #[cfg(test)]
     pub copied_select_icons: Vec<i32>,
     /// Hit points over the maximum per icon.
     pub health: Vec<f32>,
+    #[cfg(test)]
     pub copied_health: Vec<f32>,
     /// One icon's rectangle (from the origin).
     pub icon: Rect,
+    #[cfg(test)]
     pub copied_icon: Rect,
     /// The step between icons as a fraction of an icon (at most 1).
     pub spacing: f32,
+    #[cfg(test)]
     pub copied_spacing: f32,
 }
 
@@ -162,6 +167,7 @@ pub struct IconSelection {
 }
 
 /// The x86 float to `long` conversion (`cvttss2si`): truncation, `i32::MIN` for NaN and out of range.
+#[cfg(test)]
 fn cvtt(value: f32) -> i32 {
     if value.is_nan() || !(-2_147_483_648.0..2_147_483_648.0).contains(&value) {
         i32::MIN
@@ -199,6 +205,35 @@ impl IconBar {
         IconBar { icon, ..IconBar::default() }
     }
 
+    /// Resolve transient handles immediately. Only visible icons need atlas
+    /// entries, but Ctrl-click still acts on the full selection.
+    pub(crate) fn snapshot(&self, button_id: impl Fn(i64) -> i32) -> crate::iced_ui::hud::UnitIconBarSnapshot {
+        use crate::iced_ui::hud::{LiveUnitIcon, UnitIconBarSnapshot};
+        let slots = self
+            .buttons
+            .iter()
+            .take(MAX_ICONS)
+            .enumerate()
+            .map(|(i, &button)| {
+                let hp = self.health.get(i).copied().unwrap_or(1.0);
+                LiveUnitIcon {
+                    button_id: if button == 0 { -1 } else { button_id(button) },
+                    health: if hp.is_finite() { hp.clamp(0.0, 1.0) } else { 0.0 },
+                    marked: false,
+                }
+            })
+            .collect();
+        UnitIconBarSnapshot {
+            icon_w: self.icon.width().max(0.0),
+            icon_h: self.icon.height().max(0.0),
+            spacing: self.spacing.clamp(0.05, 1.0),
+            slots,
+        }
+    }
+}
+
+#[cfg(test)]
+impl IconBar {
     /// The destructor's work: releases the snapshot's buttons.
     pub fn release<H: IconBarHost + ?Sized>(&mut self, h: &mut H) {
         for &b in &self.copied_buttons {
@@ -314,7 +349,9 @@ impl IconBar {
         }
         0
     }
+}
 
+impl IconBar {
     /// `Update`: the icons from the selection (or the lone selected transport's cargo), their health, the spacing
     /// that fits up to 35 in the bar; the collected selection dropped; dirty.
     pub fn update<H: IconBarHost + ?Sized>(&mut self, h: &mut H) {
@@ -502,6 +539,7 @@ impl IconSelection {
 /// The op as the shared control host's (`EEUIRustControl`, `ee_screenscpp_hud_ctl`): the toolkit's calls it answers
 /// itself (dirty, the rectangles, the base's draws, the mouse's release) as its ops, the others as the class's own
 /// (`EE_SCREENS_HC_CLASS + op`, `RustOp`); with its a.
+#[cfg(test)]
 pub fn hud_op(op: u32, a: i64) -> (u32, i64) {
     use crate::screens::hud_ctl::{
         EE_SCREENS_HC_CLASS, EE_SCREENS_HC_COPIED_RECT, EE_SCREENS_HC_COPY_BASE, EE_SCREENS_HC_DRAW_BASE,

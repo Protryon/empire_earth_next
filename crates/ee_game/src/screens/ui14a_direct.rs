@@ -963,13 +963,6 @@ pub(crate) fn mf_old_media_unload(rec: usize) {
     // SAFETY: the call's live media
     unsafe { crate::preload_media::ee_media_load(fc(rec).o.mOldMedia, false) };
 }
-pub(crate) fn sf_sound(id: u32) -> usize {
-    row(ee_data::db_tables::sounds(), id as u32) as usize
-}
-pub(crate) fn sf_sound_load(sound: usize) {
-    // SAFETY: a live sound object
-    unsafe { crate::preload_media::ee_preload_sound_load_media(sound as *mut c_void) };
-}
 pub(crate) fn sound_unload_media(sound: usize) {
     // SAFETY: a live sound object
     unsafe { crate::preload_media::ee_preload_sound_unload_media(sound as *mut c_void) };
