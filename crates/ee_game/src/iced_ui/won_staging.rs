@@ -12,6 +12,7 @@
 //! game's option values index are `GameOptionsCtrl`'s, the map types and colours come from the game. A pure-Rust
 //! state machine over [`WonStagingHost`] with zero `unsafe`, wired in `iced_ui/mod.rs`.
 
+use super::won::chat::{with_history, ChatInput, Recall};
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 use ee_won_lobby::lanview::{InternetTab, JoinRequest, LanTab, StagingBrowser};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
@@ -996,8 +997,10 @@ pub enum Message {
     UpdateTransferProgress { player_id: u16, percent: u8, status: TransferStatus },
     // Chat & bottom tabs
     ChatInputChanged(String),
+    RecallChat(Recall),
     SendChat,
     TeamChatInputChanged(String),
+    RecallTeamChat(Recall),
     SendTeamChat,
     SelectTab(StagingTab),
     Browse(StagingBrowser),
@@ -1061,8 +1064,8 @@ impl Assets {
 pub struct WonStagingScreen {
     assets: Assets,
     snapshot: Snapshot,
-    chat_input: String,
-    team_chat_input: String,
+    chat_input: ChatInput,
+    team_chat_input: ChatInput,
     fonts: FontCache,
 }
 
@@ -1093,8 +1096,8 @@ impl WonStagingScreen {
         WonStagingScreen {
             assets,
             snapshot,
-            chat_input: String::new(),
-            team_chat_input: String::new(),
+            chat_input: ChatInput::default(),
+            team_chat_input: ChatInput::default(),
             fonts: FontCache::default(),
         }
     }
@@ -1102,8 +1105,8 @@ impl WonStagingScreen {
     /// Replaces the snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
-        self.chat_input.clear();
-        self.team_chat_input.clear();
+        self.chat_input = ChatInput::default();
+        self.team_chat_input = ChatInput::default();
     }
 
     /// Live refresh from the UI thread: preserves local chat drafts.
@@ -1116,11 +1119,11 @@ impl WonStagingScreen {
     }
 
     pub fn chat_input(&self) -> &str {
-        &self.chat_input
+        &self.chat_input.value
     }
 
     pub fn team_chat_input(&self) -> &str {
-        &self.team_chat_input
+        &self.team_chat_input.value
     }
 
     fn push_system_chat(&mut self, msg: impl Into<String>) {
@@ -1396,30 +1399,38 @@ impl WonStagingScreen {
                 }
                 Vec::new()
             }
+            Message::RecallChat(direction) => {
+                self.chat_input.recall(direction);
+                Vec::new()
+            }
             Message::ChatInputChanged(text) => {
-                self.chat_input = text.chars().take(256).collect();
+                self.chat_input.edit(text);
                 Vec::new()
             }
             Message::SendChat => {
-                let trimmed = self.chat_input.trim().to_owned();
+                let trimmed = self.chat_input.value.trim().to_owned();
                 if trimmed.is_empty() {
                     return Vec::new();
                 }
-                self.chat_input.clear();
+                self.chat_input.submit();
                 let sender = self.snapshot.local_player_name.clone();
                 self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false, is_team: false });
                 vec![Action::SendChat(trimmed)]
             }
+            Message::RecallTeamChat(direction) => {
+                self.team_chat_input.recall(direction);
+                Vec::new()
+            }
             Message::TeamChatInputChanged(text) => {
-                self.team_chat_input = text.chars().take(256).collect();
+                self.team_chat_input.edit(text);
                 Vec::new()
             }
             Message::SendTeamChat => {
-                let trimmed = self.team_chat_input.trim().to_owned();
+                let trimmed = self.team_chat_input.value.trim().to_owned();
                 if trimmed.is_empty() {
                     return Vec::new();
                 }
-                self.team_chat_input.clear();
+                self.team_chat_input.submit();
                 let sender = self.snapshot.local_player_name.clone();
                 self.snapshot.chat.push(ChatEntry { sender, text: trimmed.clone(), is_system: false, is_team: true });
                 vec![Action::SendTeamChat(trimmed)]
@@ -1632,7 +1643,7 @@ impl WonStagingScreen {
                 .style(translucent_box_style),
         ));
         layers.push(place_design(st.chat_input_box, size, SunkenFrame3D { thickness: 2.0, fill: None }));
-        let chat_edit = text_input("", &self.chat_input)
+        let chat_edit = text_input("", &self.chat_input.value)
             .on_input(Message::ChatInputChanged)
             .on_submit(Message::SendChat)
             .size(lbl_px)
@@ -1642,7 +1653,11 @@ impl WonStagingScreen {
         layers.push(place_design(
             st.chat_input,
             size,
-            ProbeWrap::new("ws_chat_input", self.chat_input.clone(), chat_edit),
+            ProbeWrap::new(
+                "ws_chat_input",
+                self.chat_input.value.clone(),
+                with_history(chat_edit, Message::RecallChat),
+            ),
         ));
 
         let send_btn: Element<'_, Message, R> = self
@@ -1834,7 +1849,7 @@ impl WonStagingScreen {
         ));
 
         layers.push(place_design(TEAM_CHAT_INPUT_BOX, size, SunkenFrame3D { thickness: 2.0, fill: None }));
-        let team_edit = text_input("", &self.team_chat_input)
+        let team_edit = text_input("", &self.team_chat_input.value)
             .on_input(Message::TeamChatInputChanged)
             .on_submit(Message::SendTeamChat)
             .size(lbl_px)
@@ -1844,7 +1859,11 @@ impl WonStagingScreen {
         layers.push(place_design(
             TEAM_CHAT_INPUT,
             size,
-            ProbeWrap::new("ws_team_chat_input", self.team_chat_input.clone(), team_edit),
+            ProbeWrap::new(
+                "ws_team_chat_input",
+                self.team_chat_input.value.clone(),
+                with_history(team_edit, Message::RecallTeamChat),
+            ),
         ));
 
         let send_btn: Element<'a, Message, R> = self

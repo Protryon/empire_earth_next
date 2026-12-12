@@ -944,3 +944,21 @@ fn only_an_internet_host_can_accept_or_reject_a_pending_join_in_game_chat() {
         assert!(screen.update(Message::AnswerJoin { key: 7, accept: true }).is_empty());
     }
 }
+
+#[test]
+fn game_and_team_recall_are_independent_and_do_not_follow_the_next_game() {
+    let mut s = WonStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
+    s.update(Message::ChatInputChanged("everyone".into()));
+    s.update(Message::SendChat);
+    s.update(Message::TeamChatInputChanged("team only".into()));
+    s.update(Message::SendTeamChat);
+    s.refresh_snapshot(sample_host_snapshot(false, true));
+    s.update(Message::RecallChat(Recall::Older));
+    s.update(Message::RecallTeamChat(Recall::Older));
+    assert_eq!(s.chat_input(), "everyone");
+    assert_eq!(s.team_chat_input(), "team only");
+    s.set_snapshot(sample_host_snapshot(false, true));
+    s.update(Message::RecallChat(Recall::Older));
+    s.update(Message::RecallTeamChat(Recall::Older));
+    assert!(s.chat_input().is_empty() && s.team_chat_input().is_empty());
+}

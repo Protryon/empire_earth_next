@@ -2294,3 +2294,42 @@ fn internet_staging_browser_opens_requested_page_and_returns_without_rejoining()
         assert!(click_key(&s, SIZE_1024, "won_tab_game").is_empty());
     }
 }
+
+#[test]
+fn chat_history_keeps_whisper_commands_intact_and_resets_between_rooms() {
+    use iced_core::keyboard::key::Named;
+    theme::load_test_fonts();
+    for compact in [false, true] {
+        let mut snap = sample_lobby_snapshot(false);
+        if compact {
+            snap.rooms.clear();
+        }
+        let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+        let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+        let probes = ee_iced::probe::probe(s.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
+        let center = probes.iter().find(|p| p.key == "won_chat_input").unwrap().bounds.center();
+        let mut ui = simulator_at(&s, SIZE_1024);
+        ui.tap_key(Named::ArrowUp);
+        ui.point_at(center);
+        ui.simulate(ee_iced::events::click_at(center));
+        ui.tap_key(Named::ArrowUp);
+        ui.tap_key(Named::ArrowDown);
+        assert_eq!(
+            ui.into_messages().collect::<Vec<_>>(),
+            [Message::RecallChat(Recall::Older), Message::RecallChat(Recall::Newer)]
+        );
+        let line = "/w Hannibal hello";
+        s.update(Message::ChatInputChanged(line.into()));
+        assert!(matches!(s.update(Message::SendChat).as_slice(), [Action::SendWhisper { .. }]));
+        s.update(Message::ChatInputChanged("draft".into()));
+        s.refresh_snapshot(snap.clone());
+        s.update(Message::RecallChat(Recall::Older));
+        assert_eq!(s.chat_input(), line);
+        s.update(Message::RecallChat(Recall::Newer));
+        assert_eq!(s.chat_input(), "draft");
+        snap.current_room = None;
+        s.refresh_snapshot(snap);
+        s.update(Message::RecallChat(Recall::Older));
+        assert!(s.chat_input().is_empty());
+    }
+}

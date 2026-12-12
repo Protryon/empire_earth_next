@@ -24,6 +24,7 @@ pub mod users;
 mod documents;
 mod usernames;
 use super::won::browser;
+use super::won::chat::{with_history, ChatInput, Recall};
 pub use documents::Page;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
 pub use ee_won_lobby::lanview::QuickPlaySkill;
@@ -1265,6 +1266,7 @@ pub enum Message {
     // Internet Lobby: chat
     SetChatFilter(Option<ChatChannel>),
     ChatInputChanged(String),
+    RecallChat(Recall),
     SendChat,
     Logout,
 }
@@ -1351,7 +1353,7 @@ pub struct WonRootScreen {
     split: Split,
     user_menu: Option<users::Target>,
     lobby_modal: LobbyModal,
-    chat_input: String,
+    chat_input: ChatInput,
     tou_return_view: WonSubView,
     credits_return_view: WonSubView,
     credits_started: std::time::Instant,
@@ -1486,7 +1488,7 @@ impl WonRootScreen {
             split: Split::default(),
             user_menu: None,
             lobby_modal: LobbyModal::None,
-            chat_input: String::new(),
+            chat_input: ChatInput::default(),
             tou_return_view: WonSubView::Login,
             credits_return_view: WonSubView::Login,
             credits_started: std::time::Instant::now(),
@@ -1514,7 +1516,7 @@ impl WonRootScreen {
         self.lobby_modal = LobbyModal::None;
         self.open_staging_tab();
         self.apply_routing_prompt();
-        self.chat_input.clear();
+        self.chat_input = ChatInput::default();
     }
 
     /// Live refresh from the UI thread: preserves open modals, chat draft, and local selections where still valid.
@@ -1541,8 +1543,10 @@ impl WonRootScreen {
         }
         let same_session =
             snapshot.is_logged_in && self.snapshot.is_logged_in && self.snapshot.username == snapshot.username;
+        if !same_session || self.snapshot.current_room != snapshot.current_room {
+            self.chat_input = ChatInput::default();
+        }
         if !same_session {
-            self.chat_input.clear();
             self.reader = documents::Reader::for_session(&snapshot);
             self.split = Split::default();
             self.lobby_modal = LobbyModal::None;
@@ -1693,7 +1697,7 @@ impl WonRootScreen {
     }
 
     pub fn chat_input(&self) -> &str {
-        &self.chat_input
+        &self.chat_input.value
     }
 
     pub fn login_view(&self) -> WonLoginView<'_> {
@@ -2132,11 +2136,12 @@ impl WonRootScreen {
                     if !p.is_local {
                         let command =
                             whisper_commands(&self.snapshot.texts.whisper_commands).next().unwrap_or_default();
-                        self.chat_input = if p.name.contains(char::is_whitespace) || p.name.contains('"') {
+                        let draft = if p.name.contains(char::is_whitespace) || p.name.contains('"') {
                             format!("/{command} \"{}\" ", p.name.replace('"', "\"\""))
                         } else {
                             format!("/{command} {} ", p.name)
                         };
+                        self.chat_input.edit(draft);
                     }
                 }
                 Vec::new()
@@ -2219,15 +2224,20 @@ impl WonRootScreen {
                 self.snapshot.chat_filter = filter;
                 Vec::new()
             }
+            Message::RecallChat(direction) => {
+                self.chat_input.recall(direction);
+                Vec::new()
+            }
             Message::ChatInputChanged(v) => {
-                self.chat_input = v.chars().take(240).collect();
+                self.chat_input.edit(v);
                 Vec::new()
             }
             Message::SendChat => {
-                let Some(parsed) = parse_chat_input(&self.chat_input, &self.snapshot.texts.whisper_commands) else {
+                let Some(parsed) = parse_chat_input(&self.chat_input.value, &self.snapshot.texts.whisper_commands)
+                else {
                     return Vec::new();
                 };
-                self.chat_input.clear();
+                self.chat_input.submit();
                 let sender = self.snapshot.texts.user_name(&self.snapshot.username).to_owned();
                 match parsed {
                     ParsedChat::Room(text) => {
@@ -2253,6 +2263,7 @@ impl WonRootScreen {
                 }
             }
             Message::Logout => {
+                self.chat_input = ChatInput::default();
                 self.split = Split::default();
                 self.friends = friends::Panel::default();
                 self.user_menu = None;
@@ -3677,7 +3688,7 @@ impl<'a> WonInternetLobbyView<'a> {
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
-        let chat_edit = text_input("", &s.chat_input)
+        let chat_edit = text_input("", &s.chat_input.value)
             .on_input(Message::ChatInputChanged)
             .on_submit(Message::SendChat)
             .size((11.5 * sy).max(9.0))
@@ -3695,7 +3706,7 @@ impl<'a> WonInternetLobbyView<'a> {
             [11.0, 664.0, 695.0 + dx, 685.0],
             tab_bg,
             size,
-            ProbeWrap::new("won_chat_input", s.chat_input.clone(), chat_edit),
+            ProbeWrap::new("won_chat_input", s.chat_input.value.clone(), with_history(chat_edit, Message::RecallChat)),
         ));
         let send_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_chat_send",
@@ -3704,7 +3715,7 @@ impl<'a> WonInternetLobbyView<'a> {
                 .option_button(t.send.as_str(), sx, sy)
                 .translucent(true)
                 .single_line(true)
-                .disabled(s.chat_input.trim().is_empty())
+                .disabled(s.chat_input.value.trim().is_empty())
                 .on_press(Message::SendChat),
         )
         .into();
@@ -4255,7 +4266,7 @@ impl<'a> WonInternetLobbyView<'a> {
         .height(Length::Fill)
         .into();
 
-        let chat_edit = text_input("", &s.chat_input)
+        let chat_edit = text_input("", &s.chat_input.value)
             .on_input(Message::ChatInputChanged)
             .on_submit(Message::SendChat)
             .size((11.5 * sy).max(9.0))
@@ -4263,7 +4274,8 @@ impl<'a> WonInternetLobbyView<'a> {
             .padding([4.0 * sy, 6.0 * sx])
             .style(input_style);
         let chat_edit_probed: Element<'a, Message, R> =
-            ProbeWrap::new("won_chat_input", s.chat_input.clone(), chat_edit).into();
+            ProbeWrap::new("won_chat_input", s.chat_input.value.clone(), with_history(chat_edit, Message::RecallChat))
+                .into();
         let send_btn: Element<'a, Message, R> = ProbeWrap::new(
             "won_chat_send",
             t.send.clone(),

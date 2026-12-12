@@ -2805,7 +2805,7 @@ impl EeWonRouteLogic {
     /// Use the same single-recipient routing request as the parser's room and whisper commands.
     pub(crate) fn send_chat_line(&self, text: &str, recipient: Option<u16>) {
         let group = self.chat.get();
-        if group == 0 || self.pending.get() != 0 || text.trim().is_empty() || text.chars().count() > 240 {
+        if group == 0 || self.pending.get() != 0 || text.trim().is_empty() || text.chars().count() > 256 {
             return;
         }
         let conn = self.connection();
