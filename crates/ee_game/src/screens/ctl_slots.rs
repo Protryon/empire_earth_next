@@ -1,26 +1,18 @@
 //! The game's control kinds' overrides of `UIControl`'s once-virtual members (LLE/UI round 11; ee_ui ctlslots.rs):
 //! exactly the kind's own (ee_ui asks its base kinds after it, down to the toolkit's bodies). Registered at start
 //! (`ee_rust_init`).
-//!
-//! - the shells (`EEUIShell`): the Rust kind's override when its mask has the slot (shells_ffi.rs);
-//! - the improvement button and its editor attribute subclass (upgrade.rs).
-
 use core::ffi::c_void;
 
 use ee_ui::controlobj::{EeUiControlFields, EeUiControlKind as K, EeUiControlSlot as S};
 
 use crate::screens::hud_direct::CppWide;
 use crate::screens::hud_fields::EeScreensUpgradeCallObjects;
-use crate::screens::shells::*;
 
 /// The kind's override of the slot (`None`: the kind's base's body runs).
 #[allow(clippy::not_unsafe_ptr_arg_deref)]
 pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f: *mut f32) -> Option<isize> {
     // SAFETY: ee_ui's contract: the live control's record, four floats
     let (ctl, x, y) = unsafe { ((*r).mCpp, *f, *f.add(1)) };
-    if k.is_shell() {
-        return shell(ctl, s, a, f);
-    }
     match k {
         K::RustControl => rust_control(s),
         K::Upgrade | K::Attribute => upgrade(k, ctl, s, a, x, y),
@@ -28,49 +20,7 @@ pub(crate) fn slot(k: K, r: *mut EeUiControlFields, s: S, a: isize, _b: isize, f
     }
 }
 
-/// The kind's part of the control's destructor (exactly the kind's; LLE/UI round 11: the classes' destructors, once
-/// virtual, are this match): the Rust state each class made, and the C++ objects its members held.
-#[cfg(not(test))]
-pub(crate) fn drop(k: K, r: *mut EeUiControlFields) {
-    // SAFETY: ee_ui's contract: the live control's record
-    let ctl = unsafe { (*r).mCpp };
-    let c = ctl as usize;
-    if k.is_shell() {
-        crate::screens::shells_ffi::free_at(ctl);
-        return;
-    }
-    match k {
-        _ => {}
-    }
-}
-
-/// A shell's kind's override (its mask's slots).
-fn shell(ctl: *mut c_void, s: S, a: isize, f: *mut f32) -> Option<isize> {
-    let v = match s {
-        S::MouseLButtonDown => EE_SCREENS_SV_MOUSE_L_DOWN,
-        S::MouseLButtonUp => EE_SCREENS_SV_MOUSE_L_UP,
-        S::MouseLButtonDoublePressed => EE_SCREENS_SV_MOUSE_L_DOUBLE,
-        S::MouseMove => EE_SCREENS_SV_MOUSE_MOVE,
-        S::MouseRButtonDown => EE_SCREENS_SV_MOUSE_R_DOWN,
-        S::MouseRButtonUp => EE_SCREENS_SV_MOUSE_R_UP,
-        S::TabbedTo => EE_SCREENS_SV_TABBED_TO,
-        S::TabbedFrom => EE_SCREENS_SV_TABBED_FROM,
-        S::GetTabable => EE_SCREENS_SV_GET_TABABLE,
-        S::UpdateKeyboard => EE_SCREENS_SV_UPDATE_KEYBOARD,
-        S::GetHelpString => EE_SCREENS_SV_HELP_STRING,
-        S::CopyData => EE_SCREENS_SV_COPY_DATA,
-        _ => return None,
-    };
-    // SAFETY: ee_ui's four floats
-    let mut v4 = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
-    let r = crate::screens::shells_ffi::virt_of_f(ctl, v, a as i64, 0, &mut v4)?;
-    Some(match s {
-        S::GetTabable | S::GetHelpString => (r != 0) as isize,
-        _ => r as isize,
-    })
-}
-
-/// The base shell's pure slots answer zero.
+/// The base game control consumes these input slots.
 fn rust_control(s: S) -> Option<isize> {
     match s {
         S::MouseLButtonDown
@@ -157,52 +107,6 @@ fn upgrade(k: K, ctl: *mut c_void, s: S, a: isize, x: f32, y: f32) -> Option<isi
         S::MouseRButtonUp => call(core::ptr::null_mut(), false, None, up::ee_screens_upgrade_mouse_r_up),
         _ => return None,
     })
-}
-
-/// The control slot of a shell virtual (`EE_SCREENS_SV_*`), if it is one.
-fn sv_slot(v: u32) -> Option<S> {
-    Some(match v {
-        EE_SCREENS_SV_MOUSE_L_DOWN => S::MouseLButtonDown,
-        EE_SCREENS_SV_MOUSE_L_UP => S::MouseLButtonUp,
-        EE_SCREENS_SV_MOUSE_L_DOUBLE => S::MouseLButtonDoublePressed,
-        EE_SCREENS_SV_MOUSE_MOVE => S::MouseMove,
-        EE_SCREENS_SV_MOUSE_R_DOWN => S::MouseRButtonDown,
-        EE_SCREENS_SV_MOUSE_R_UP => S::MouseRButtonUp,
-        EE_SCREENS_SV_TABBED_TO => S::TabbedTo,
-        EE_SCREENS_SV_TABBED_FROM => S::TabbedFrom,
-        EE_SCREENS_SV_GET_TABABLE => S::GetTabable,
-        EE_SCREENS_SV_UPDATE_KEYBOARD => S::UpdateKeyboard,
-        EE_SCREENS_SV_HELP_STRING => S::GetHelpString,
-        EE_SCREENS_SV_COPY_DATA => S::CopyData,
-        _ => return None,
-    })
-}
-
-/// A control shell's base class's virtual `v` (the kind's `EE_SCREENS_SH_BASE + v`; once `EEUIShellOf::BaseCall`):
-/// the toolkit base's body of a control slot, or the base's member a kind overrides.
-pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-    use ee_ui::controlobj::{ee_ui_control_call, EeUiControlCall as C};
-    use ee_ui::direct;
-    let r = direct::fields(ctl);
-    if r.is_null() {
-        return 0;
-    }
-    // SAFETY: a live control's record
-    let k = unsafe { (*r).mControlKind };
-    if let Some(s) = sv_slot(v) {
-        let base = k.base().unwrap_or(K::Plain);
-        // SAFETY: the live control's record; four floats
-        return unsafe { ee_ui::ctlslots::run_from(r, base, s, a as isize, b as isize, f.as_ptr()) } as i64;
-    }
-
-    let got = match v {
-        // SAFETY: the live control's record
-        EE_SCREENS_SV_SET_DIRTY => {
-            Some(unsafe { ee_ui_control_call(r, C::SetDirty, (a != 0) as isize, 0, f.as_mut_ptr()) })
-        }
-        _ => None,
-    };
-    got.map_or(0, |x| x as i64)
 }
 
 // ---- the C++ shims of qualified and virtual calls on the game's controls, answered here (LLE/UI round 11)

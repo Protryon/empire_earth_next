@@ -1,5 +1,5 @@
 //! The terrain palette owns its sorted table rows and thumbnails. The model holds the selected
-//! type, colour, paint mode and current preview. The game form hosts the world canvas.
+//! type, colour, paint mode and current preview. The tab owns its active brush stroke.
 
 mod preview;
 pub(crate) use preview::Preview;
@@ -8,7 +8,7 @@ use crate::screens::editor_form::SharedEditorModel;
 pub(crate) use rows::TerrainRow;
 
 use crate::screens::editor_elevation::{EE_SCREENS_SEEL_OP_HIGHLIGHT, EE_SCREENS_SEEL_OP_MOUSE};
-use crate::screens::editor_players::{SeplHost, EE_SCREENS_SEPL_OP_DELETE};
+use crate::screens::editor_players::SeplHost;
 
 /// Highlight the terrain tile at the mouse point.
 pub const EE_SCREENS_SEEL_HIGHLIGHT_POINT: i32 = 1;
@@ -19,9 +19,8 @@ pub const EE_SCREENS_SETN_OP_TABLES: u32 = 1000;
 pub const EE_SCREENS_SETN_OP_TERRAIN: u32 = 1001;
 pub const EE_SCREENS_SETN_OP_COLOR_TYPE: u32 = 1002;
 pub const EE_SCREENS_SETN_OP_TYPE_TABLE: u32 = 1003;
-pub const EE_SCREENS_SETN_OP_PAINT: u32 = 1007;
+
 pub const EE_SCREENS_SETN_OP_POST: u32 = 1021;
-pub const EE_SCREENS_SETN_OP_PAINT_ACTION: u32 = 1022;
 
 /// The tab's members (`ee_screens_setn_call`).
 pub const EE_SCREENS_SETN_UPDATE: u32 = 1;
@@ -108,13 +107,6 @@ fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], i: [i32; 4]) -> i
     call(h, op, p, i, [0.0; 4]).0
 }
 
-/// A control the host makes into its p0.
-fn make<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 2], i: [i32; 4], f: [f32; 4]) -> usize {
-    let mut out = 0usize;
-    call(h, op, [&mut out as *mut usize as usize, p[0], p[1]], i, f);
-    out
-}
-
 /// One terrain as the tab reads it.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 struct Terrain {
@@ -141,7 +133,8 @@ pub struct TerrainTab {
     /// each terrain's colour set (the colour list's line)
     pub(crate) sets: Vec<i32>,
     pub(crate) previews: std::sync::Arc<[Option<iced_core::image::Handle>]>,
-    paint: usize,
+    #[cfg(not(test))]
+    pub(crate) canvas: super::editor_paint::live::Canvas,
     model: SharedEditorModel,
 }
 
@@ -193,18 +186,12 @@ impl TerrainTab {
         t
     }
 
-    pub(crate) fn add_canvas<H: SeplHost + ?Sized>(&mut self, h: &mut H, p2: [usize; 2], index: &mut u32) {
-        self.paint =
-            make(h, EE_SCREENS_SETN_OP_PAINT, [self.form, p2.as_ptr() as usize], [*index as i32, 0, 0, 0], [0.0; 4]);
-        *index += 1;
-    }
-
-    /// Keep stable form indices for the six palette rows, world canvas and preview.
-    pub(crate) fn mount<H: SeplHost + ?Sized>(&mut self, h: &mut H, scroll: [usize; 2], index: &mut u32) {
-        self.model.lock().terrain_start = Some(*index);
-        *index += 6;
-        self.add_canvas(h, scroll, index);
-        *index += 1;
+    /// Reserve the six palette slots, world canvas and preview for scripted control queries.
+    pub(crate) fn mount(&self, index: &mut u32) {
+        let mut model = self.model.lock();
+        model.terrain_start = Some(*index);
+        model.terrain_centered = true;
+        *index += TerrainRow::ALL.len() as u32 + 1;
     }
 
     /// Use the same filtered, sorted table order for the palette, paint actions and preview.
@@ -215,12 +202,6 @@ impl TerrainTab {
     ) {
         self.entries = self.terrains.iter().map(|terrain| entry(terrain.table)).collect();
         self.ramps = self.colours.iter().map(|&(table, _)| ramp(table)).collect();
-    }
-
-    pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if self.paint != 0 {
-            op(h, EE_SCREENS_SEPL_OP_DELETE, [self.paint, 0, 0], [0; 4]);
-        }
     }
 
     fn post<H: SeplHost + ?Sized>(&self, h: &mut H, message: i32, terrain: usize) {
@@ -320,18 +301,13 @@ impl TerrainTab {
         (PaintAction::Terrain(terrain.id, colour_id), Some(true))
     }
 
-    /// `CreatePaintAction` on the paint area `paint` -> the new action (0: none).
-    pub fn create_paint_action<H: SeplHost + ?Sized>(&self, h: &mut H, paint: usize) -> usize {
-        let (action, centred) = self.paint_action();
-        let (kind, a, b) = match action {
-            PaintAction::None => (-1, 0, 0),
-            PaintAction::Terrain(t, c) => (0, t, c),
-            PaintAction::Bulldozer => (1, 0, 0),
-        };
-        let mut out = 0usize;
-        let centred = centred.map_or(-1, i32::from);
-        op(h, EE_SCREENS_SETN_OP_PAINT_ACTION, [paint, &mut out as *mut usize as usize, 0], [kind, a, b, centred]);
-        out
+    /// Capture the offset when a stroke begins. Radio changes alone never move a running stroke.
+    pub(crate) fn begin_paint(&self) -> PaintAction {
+        let (action, centered) = self.paint_action();
+        if let Some(centered) = centered {
+            self.model.lock().terrain_centered = centered;
+        }
+        action
     }
 
     /// The gate's reads (`EE_SCREENS_SETN_GET_*`).

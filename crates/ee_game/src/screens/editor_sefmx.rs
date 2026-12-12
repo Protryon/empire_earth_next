@@ -817,10 +817,6 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         return r;
     }
     #[cfg(not(test))]
-    if let Some(r) = crate::screens::editor_shells::sefmx(op, p, i, f) {
-        return r;
-    }
-    #[cfg(not(test))]
     if let Some(r) = crate::screens::editor_sefmx_direct::answer(op, p, i, f) {
         return r;
     }

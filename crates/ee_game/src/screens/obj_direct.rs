@@ -289,23 +289,6 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
     with_rec!(f, MainForm, MfF, |r| r.mHotKeyMode) as u32
 }
 
-// ---- the shells' controls (`C(control)`, `SF(control)`)
-
-pub(crate) fn sh_right_down(c: usize) -> bool {
-    direct::control_call(ui(c), C::RightButtonDown, 0, 0) != 0
-}
-pub(crate) fn sh_left_down(c: usize) -> bool {
-    direct::control_call(ui(c), C::LeftButtonDown, 0, 0) != 0
-}
-pub(crate) fn sh_has_capture(c: usize) -> bool {
-    direct::control_call(ui(c), C::HasMouseCapture, 0, 0) != 0
-}
-/// `SetAlwaysDirty(on)` (the record's member).
-pub(crate) fn sf_set_always_dirty(c: usize, on: bool) {
-    ctl(c, (), |r| r.mAlwaysDirty = on);
-}
-// ---- more toolkit forwarders (labels, lists and sliders)
-
 /// `GetForm()->GetManager()->AddDirtyRectangle(label->GetRectangle(), GetForm())`.
 pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
     let f = form(button);
@@ -398,32 +381,6 @@ pub(crate) use round13::*;
 #[cfg(not(test))]
 mod round13 {
     use super::*;
-
-    /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
-    /// 13); `None` for the C++ host's other cases.
-    pub(crate) fn shell_op(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
-        // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs)
-        use crate::screens::shells::EE_SCREENS_SH_FOCUSED_TEXT_COLOR;
-        use crate::screens::shells::{EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE};
-        use crate::screens::shells_paint::EE_SCREENS_SH_ALWAYS_DIRTY;
-        use crate::screens::shells_paint::EE_SCREENS_SH_WINDOW_SIZE;
-        match op {
-            EE_SCREENS_SH_BG_COLOR => direct::control_set_bg(ui(c), true, [f[0], f[1], f[2], 0.0]),
-            EE_SCREENS_SH_RELEASE_MOUSE => {
-                direct::control_call(ui(c), C::ReleaseMouse, 0, 0);
-            }
-            EE_SCREENS_SH_FIRE => {
-                direct::control_call(ui(c), C::FireTrigger, a as u32 as isize, 0);
-            }
-            EE_SCREENS_SH_ALWAYS_DIRTY => sf_set_always_dirty(c, a != 0),
-            EE_SCREENS_SH_FOCUSED_TEXT_COLOR => {
-                direct::button_call_f(ui(c), B::SetFocusedTextColor, 0, 0, &mut [f[0], f[1], f[2], 0.0]);
-            }
-            EE_SCREENS_SH_WINDOW_SIZE => return Some(window_size(false) as i64 | (window_size(true) as i64) << 32),
-            _ => return None,
-        }
-        Some(0)
-    }
 
     // ---- the scratch values the C++ shims kept between calls, read and written here (LLE/UI round 13)
 

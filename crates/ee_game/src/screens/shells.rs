@@ -1,15 +1,4 @@
-//! The generic C++ shells' kinds (UI cluster round 3): the game's control classes whose C++ classes are gone.
-//!
-//! A paint control can hold a
-//! [`Shell`]: the kind (`EE_SCREENS_SK_*`, one per deleted class) with its state and its overrides. A shell's virtual
-//! asks the kind when the kind's mask ([`Kind::overrides`]) has its bit (`EE_SCREENS_SV_*`), else runs the base's;
-//! the kind calls the base's back (`EE_SCREENS_SH_BASE + v`). Everything else the kind needs from C++ (the toolkit's
-//! C++ objects, the game's) is one op of the shells' host, `ee_screenscpp_shell` (`EEUIShell.cpp`), each a step of
-//! the deleted class's code. A C++ caller of a deleted class's own method calls the kind's op ([`Kind::op`]).
-//!
-//! A host call can come back into the same shell (a base `ButtonUp` fires an event that reads the control): the
-//! kinds are used through `&self` only, their state is `Cell`s.
-
+//! Historical test host for the recorded dialog behavior.
 use core::ffi::{c_void, CStr};
 
 /// A C++ control (`UIControl*`).
@@ -80,22 +69,12 @@ pub const EE_SCREENS_SH_FOCUSED_TEXT_COLOR: u32 = 0x94;
 /// `gUserInterface->CloseForm(a)`.
 pub const EE_SCREENS_SH_CLOSE_FORM: u32 = 0x96;
 
-/// `ReleaseCapturedMouse()`.
-pub const EE_SCREENS_SH_RELEASE_MOUSE: u32 = 14;
 /// `FireTriggerEvent(a)`.
 pub const EE_SCREENS_SH_FIRE: u32 = 15;
 /// `GetId()`.
 pub const EE_SCREENS_SH_ID: u32 = 19;
 /// The shells' calls out: one op of `ee_screenscpp_shell` on the control `ctl`.
 pub trait ShellHost {
-    /// The active sculpting tool and its signed paint level, read together.
-    #[cfg(not(test))]
-    fn elevation_paint(&self) -> (crate::screens::editor_elevation::ElevationTool, i8);
-    #[cfg(test)]
-    fn elevation_paint(&self) -> (crate::screens::editor_elevation::ElevationTool, i8) {
-        unreachable!("only the elevation canvas reads the sculpting tool")
-    }
-
     fn call(&self, ctl: Cpp, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64;
 }
 
@@ -156,101 +135,6 @@ pub trait Kind {
     /// One of the class's own methods (`EE_SCREENS_SKOP_*`).
     fn op(&self, _c: &Ctx, _op: u32, _a: i64, _b: i64, _f: &mut [f32; 4]) -> i64 {
         0
-    }
-}
-
-/// A shell's Rust half (opaque to C++): its control and its kind.
-pub struct EeScreensShell {
-    pub ctl: Cpp,
-    pub kind: Box<dyn Kind>,
-}
-
-pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
-    crate::screens::shells_paint::make(kind, args)
-}
-/// The player list's entries by flag (`kPlayerListWorld` .. `kPlayerListAnyExcludeWorld`, editor_ids.rs)
-/// and their strings (`IDS_TRIGGER_PLAYER_WORLD`, `IDS_ANY_HUMAN`, `IDS_ANY_COMPUTER`, `IDS_ALL_HUMAN`,
-/// `IDS_ALL_COMPUTER`, `IDS_ANY_PLAYER`, `IDS_ANY_EXCLUDE_WORLD`).
-const PLAYER_LIST_ENTRIES: [(u32, i64); 7] =
-    [(0x1, 29_050), (0x2, 29_051), (0x4, 29_052), (0x8, 29_053), (0x10, 29_054), (0x20, 29_055), (0x40, 29_056)];
-/// `kPlayerListPlayers`, `IDS_TRIGGER_PLAYER` ("Player %d").
-const PLAYER_LIST_PLAYERS: u32 = 0x80;
-const IDS_TRIGGER_PLAYER: i64 = 29_057;
-
-/// Player selection and display order shared by the object, condition and effect models.
-#[derive(Clone, Copy)]
-pub(crate) struct PlayerList {
-    pub flags: u32,
-    pub count: u32,
-}
-
-impl PlayerList {
-    /// `GetSelectedPlayer`: the player of selection line `selection`.
-    pub fn player_of(&self, selection: u32) -> u32 {
-        let flags = self.flags;
-        let mut index = 0u32;
-        let mut player = 0u32;
-        if selection != u32::MAX {
-            let mut b = 1u32;
-            while b <= 0x80 {
-                if flags & b != 0 {
-                    if b == 0x80 && selection < self.count.wrapping_add(index) {
-                        player = player.wrapping_add(selection.wrapping_sub(index));
-                        break;
-                    }
-                    if selection == index {
-                        break;
-                    }
-                    index += 1;
-                }
-                player += 1;
-                b <<= 1;
-            }
-        }
-        player
-    }
-    /// `SetSelectedPlayer`: the line of player `player`.
-    pub fn line_of(&self, player: u32) -> u32 {
-        let flags = self.flags;
-        let mut selection = 0u32;
-        let mut p = 0u32;
-        let mut b = 1u32;
-        while b <= 0x80 {
-            if p >= player {
-                break;
-            }
-            if flags & b != 0 {
-                if b == 0x80 && selection < self.count.wrapping_add(p) {
-                    selection = selection.wrapping_sub(7).wrapping_add(player);
-                    break;
-                }
-                if selection == player {
-                    break;
-                }
-                selection += 1;
-            }
-            p += 1;
-            b <<= 1;
-        }
-        selection
-    }
-
-    pub fn len(self) -> u32 {
-        (self.flags & 0x7f).count_ones() + if self.flags & PLAYER_LIST_PLAYERS != 0 { self.count } else { 0 }
-    }
-
-    pub fn label(self, line: u32, mut string: impl FnMut(u32) -> Vec<u8>) -> Vec<u8> {
-        use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
-        if line >= self.len() {
-            return Vec::new();
-        }
-        let player = self.player_of(line);
-        if let Some((_, id)) = PLAYER_LIST_ENTRIES.get(player as usize) {
-            string(*id as u32)
-        } else {
-            let format = string(IDS_TRIGGER_PLAYER as u32);
-            c_format(&format, &[EeScreensSeltArg::Number((player - 6) as i64)])
-        }
     }
 }
 

@@ -158,8 +158,8 @@ pub struct EffectPlayer {
 }
 
 impl EffectPlayer {
-    pub(crate) fn list(self) -> crate::screens::shells::PlayerList {
-        crate::screens::shells::PlayerList { count: self.count, flags: self.flags }
+    pub(crate) fn list(self) -> crate::screens::editor_players::PlayerList {
+        crate::screens::editor_players::PlayerList { count: self.count, flags: self.flags }
     }
 
     pub fn rect(self) -> [f32; 4] {
@@ -191,8 +191,8 @@ pub struct ConditionPlayers {
 }
 
 impl ConditionPlayers {
-    pub(crate) fn list(self) -> crate::screens::shells::PlayerList {
-        crate::screens::shells::PlayerList {
+    pub(crate) fn list(self) -> crate::screens::editor_players::PlayerList {
+        crate::screens::editor_players::PlayerList {
             count: self.count.unwrap_or_default(),
             flags: if self.count.is_some() { 0xde } else { 0 },
         }

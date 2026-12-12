@@ -510,23 +510,6 @@ pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
     crate::iced_ui::hud_model::cancel_hidden()
 }
 
-/// The shell control's `GetMouseLocation()` (its form's).
-fn shell_mouse(c: usize) -> (f32, f32) {
-    let form = direct::with_fields(ui(c), |r| r.mForm).unwrap_or(core::ptr::null_mut());
-    let p = direct::form_call(form, F::MouseLocation, 0, 0) as *const f32;
-    if p.is_null() {
-        return (0.0, 0.0);
-    }
-    // SAFETY: the form's GE2DPoint
-    unsafe { (*p, *p.add(1)) }
-}
-pub(crate) fn shell_mouse_x(c: usize) -> f32 {
-    shell_mouse(c).0
-}
-pub(crate) fn shell_mouse_y(c: usize) -> f32 {
-    shell_mouse(c).1
-}
-
 // ---- the scenario's dialog message (owned in `ee_sim::scenario::store`): the information panel's text, a chat entry's
 
 /// Copy the posted text while the scenario message still owns it.

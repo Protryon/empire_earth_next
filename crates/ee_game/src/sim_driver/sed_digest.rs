@@ -746,15 +746,6 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     }
 }
 
-/// A control's class: a shell's is the class its kind replaces.
-pub fn type_name(control: usize) -> String {
-    #[cfg(not(test))]
-    if let Some(name) = crate::screens::shells_ffi::with_kind(control as _, |kind, _| kind.name()) {
-        return name.to_string_lossy().into_owned();
-    }
-    control_class(control)
-}
-
 /// A control's C++ class by its kind (ee_ui controlobj.rs).
 pub fn control_class(control: usize) -> String {
     let r = ee_ui::direct::fields(control as ee_ui::direct::Cpp);
@@ -1576,6 +1567,22 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        let canvas = if snapshot.elevation_start == Some(i + 1) {
+            Some((ElevationRow::GROUP, &elevation_group, "EEUIFSEPaintElevation", 0xa1))
+        } else if snapshot.terrain_start.map(|first| first + 6) == Some(i) {
+            Some((TerrainRow::GROUP, &terrain_group, "EEUIFSETerrainPaint", 0xcd))
+        } else {
+            None
+        };
+        if let Some((page, groups, name, id)) = canvas {
+            if group < 0 || group == page {
+                let [l, t, r, b] = crate::screens::editor_paint::bounds();
+                out.push(format!(
+                    "  c{i} {name} id=0x{id:x} ix={i} g={groups} r={l},{t},{r},{b} m=1 bg=0,0,0,0 b=0 h=0"
+                ));
+            }
+            continue;
+        }
         if let Some(row) = snapshot.terrain_start.and_then(|first| TerrainRow::at(first, i)) {
             if group < 0 || group == TerrainRow::GROUP {
                 out.push(terrain_control(i, row, &terrain_group, snapshot.terrain.mode));
@@ -1616,7 +1623,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         let id = h(O::ControlId, c, &[]) as u32;
         let mut line = format!(
             "  c{i} {} id=0x{:x} ix={} g={group_list} r={} m={} bg={},{} b={} h={}",
-            type_name(c),
+            control_class(c),
             id,
             h(O::ControlIndex, c, &[]) as u32,
             rect_text(x::rect(h(O::ControlRect, c, &[]) as usize)),
@@ -1797,9 +1804,7 @@ pub fn terrain_digest(out: &mut Vec<String>) {
         u8::from(state.mode == TerrainPaintMode::Terrain),
         u8::from(state.mode == TerrainPaintMode::Bulldozer)
     );
-    let centered =
-        x::shell_op(x::control_by_id(205), crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_CENTERED, 0, 0);
-    s += &format!(" centered={}", if centered != 0 { "1" } else { "0" });
+    s += &format!(" centered={}", u8::from(x::editor_snapshot().terrain_centered));
     let brush = x::editor_snapshot().brush;
     out.push(format!("{s} {}", brush_text(brush)));
 }

@@ -1,105 +1,27 @@
-use crate::screens::shell_form_slots::{shell_form_slot_of, shell_form_virtual};
 use core::ffi::c_void;
 
-/// The game's form classes' overrides (LLE/UI round 10: `UIForm`'s family has no vtable; ee_ui formobj.rs
-/// `EeUiFormKind`, set by the constructor): the slots each kind overrides run its C++ member
-/// (`ee_screenscpp_form_kind`, EEUserInterface.cpp); `None` runs `UIForm`'s. A shell form's members ask its Rust kind
-/// (its override mask) themselves; the destructor bodies are the `Destroy` slot.
-#[cfg(not(test))]
+/// Dispatch the two world forms. Unhandled members use the toolkit base implementation.
 pub(crate) fn form_virt(
     kind: ee_ui::formobj::EeUiFormKind,
     form: *mut c_void,
     slot: ee_ui::formobj::EeUiFormSlot,
-    a: isize,
-    b: isize,
+    _a: isize,
+    _b: isize,
     f: *mut f32,
 ) -> Option<isize> {
     use ee_ui::formobj::EeUiFormKind as K;
     match kind {
         K::MainGame => main_game_slot(form, slot),
         K::ScenarioEditor => crate::screens::editor_form_ffi::editor_slot(form, slot, f),
-        K::Shell => shell_form_slot(form, slot, a, b, f),
+
         K::Plain => None,
     }
 }
 
-/// A rectangle in `UIF4`'s order (bottom, left, right, top) as the shells' (left, top, right, bottom), and back.
-fn shell_rect(f: &[f32; 4]) -> [f32; 4] {
-    [f[1], f[3], f[2], f[0]]
-}
-fn uif4_rect(f: &[f32; 4]) -> [f32; 4] {
-    [f[3], f[0], f[2], f[1]]
-}
-
-/// The members that return nothing (their results read 0).
-fn form_slot_void(slot: ee_ui::formobj::EeUiFormSlot) -> bool {
-    use ee_ui::formobj::EeUiFormSlot as S;
-    matches!(
-        slot,
-        S::Activate
-            | S::Deactivate
-            | S::RelayoutForm
-            | S::SetHelpTextPopupLocation
-            | S::Close
-            | S::Open
-            | S::SetRectangle
-    )
-}
-
-/// A shell form's (`EEUIShellForm`) members: the kind's override when its mask has the slot, else `None` (UIForm's
-/// runs); its destructor body frees the kind (LLE/UI round 11: once EEUserInterface.cpp's form kind host).
-#[cfg(not(test))]
-fn shell_form_slot(
-    form: *mut c_void,
-    slot: ee_ui::formobj::EeUiFormSlot,
-    a: isize,
-    b: isize,
-    f: *mut f32,
-) -> Option<isize> {
-    use crate::screens::shells_ffi::{free_at, virt_of_f};
-    use ee_ui::formobj::EeUiFormSlot as S;
-    let Some((v, rect)) = shell_form_virtual(slot) else {
-        free_at(form);
-        return Some(0);
-    };
-    // SAFETY: ee_ui_form_virtual's four live floats
-    let g = unsafe { [*f, *f.add(1), *f.add(2), *f.add(3)] };
-    let mut v4 = if rect { shell_rect(&g) } else { [0.0; 4] };
-    let b = if slot == S::UpdateTranslatedKey { b as i16 as i64 } else { b as i64 };
-    let r = virt_of_f(form, v, a as i64, b, &mut v4)?;
-    Some(if form_slot_void(slot) { 0 } else { r as i32 as isize })
-}
-
-/// A shell form's base class member (`UIForm::`'s body; the kind's base call): `f` a rectangle as the shells'.
-pub(crate) fn shell_form_base(form: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-    use ee_ui::formobj::EeUiFormSlot as S;
-    let Some((slot, rect)) = shell_form_slot_of(v) else { return 0 };
-    let Some(o) = ee_ui::direct::form(form) else {
-        return 0;
-    };
-    let mut g = if rect { uif4_rect(f) } else { [0.0; 4] };
-    let b = if slot == S::UpdateTranslatedKey { b as i16 as isize } else { b as isize };
-    // SAFETY: the live form's Rust object; four floats
-    let r = unsafe { ee_ui::formobj::ee_ui_form_base(&o, slot, a as isize, b, g.as_mut_ptr()) };
-    if form_slot_void(slot) {
-        0
-    } else if slot == S::UpdateTranslatedKey {
-        r as i64
-    } else {
-        r as i32 as i64
-    }
-}
-
-/// A shell form's own member (through its kind: the shell's override, else UIForm's).
-pub(crate) fn shell_form_self(form: *mut c_void, v: u32) -> i64 {
-    let Some((slot, _)) = shell_form_slot_of(v) else { return 0 };
-    // SAFETY: the live form; no floats
-    let r = unsafe { ee_ui::formobj::ee_ui_form_virtual(form, slot, 0, 0, core::ptr::null_mut()) };
-    if form_slot_void(slot) {
-        0
-    } else {
-        r as i32 as i64
-    }
+/// Dispatch activation changes to the current form using its own overrides.
+pub(crate) fn form_member(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) {
+    // SAFETY: the live form; activation and deactivation have no arguments.
+    unsafe { ee_ui::formobj::ee_ui_form_virtual(form, slot, 0, 0, core::ptr::null_mut()) };
 }
 
 /// Run an override if the control kind handles this slot.
@@ -110,22 +32,13 @@ pub(crate) fn control_virt(
     slot: ee_ui::controlobj::EeUiControlSlot,
     a: isize,
 ) -> bool {
-    use crate::screens::shells as sh;
     use ee_ui::controlobj::EeUiControlKind as K;
     use ee_ui::controlobj::EeUiControlSlot as S;
     if slot == S::SetDirty && kind.is_a(K::Upgrade) {
         crate::screens::hud_bodies_ffi::ee_screens_upb_set_dirty(control as usize, a != 0);
         return true;
     }
-    if !kind.is_shell() {
-        return false;
-    }
-    let v = match slot {
-        S::SetDirty => sh::EE_SCREENS_SV_SET_DIRTY,
-        // UIControl's once-virtual members: ctl_slots.rs
-        _ => return false,
-    };
-    crate::screens::shells_ffi::virt_of(control, v, a as i64, 0).is_some()
+    false
 }
 
 /// The main game form's (`EEUIFMainGame`) members by slot, on a fresh call record (`EEUIFMGFormCall(this)`: the form,

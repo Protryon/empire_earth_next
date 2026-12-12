@@ -396,20 +396,19 @@ pub(crate) mod hud_more;
 #[cfg(not(test))]
 pub(crate) mod hud_more_ffi;
 pub(crate) mod shell_calls;
-// the generic C++ shells' kinds (UI cluster round 3: the game's control classes whose C++ classes are gone)
+// Historical dialog host retained by its replay tests.
+#[cfg(test)]
 pub mod shells;
 #[cfg(test)]
 pub mod shells_dialog;
-#[cfg(not(test))]
-pub(crate) mod shells_ffi;
-// Control and form overrides for the remaining native screens.
 /// UIControl's once-virtual members' game kinds (LLE/UI round 11).
 #[cfg(not(test))]
 pub(crate) mod ctl_slots;
+pub(crate) mod editor_paint;
 #[cfg(not(test))]
 pub mod list_kinds;
+#[cfg(test)]
 mod shell_form_slots;
-pub mod shells_paint;
 pub mod shells_saved;
 pub mod single_player;
 pub(crate) mod single_player_ffi;

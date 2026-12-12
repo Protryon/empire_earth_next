@@ -1217,7 +1217,7 @@ fn object_players(host: &mut impl EditorTriggersHost, fields: &ObjectFields, rol
     player_labels(host, role.list(fields))
 }
 
-fn player_labels(host: &mut impl EditorTriggersHost, list: crate::screens::shells::PlayerList) -> Vec<String> {
+fn player_labels(host: &mut impl EditorTriggersHost, list: crate::screens::editor_players::PlayerList) -> Vec<String> {
     (0..list.len())
         .map(|row| String::from_utf8_lossy(&list.label(row, |id| host.string(id).into_bytes())).into_owned())
         .collect()

@@ -935,64 +935,6 @@ fn se_player_call(
     crate::screens::editor_calls::with_players(group, run);
 }
 
-/// Editor and in-game shell operations.
-pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
-    unsafe {
-        use crate::screens::editor_form_ffi;
-        use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
-        use crate::screens::shells_paint::{
-            EE_SCREENS_SH_ACTION_POST, EE_SCREENS_SH_BRUSH_GROUP_SIZE, EE_SCREENS_SH_BRUSH_HIGHLIGHT,
-            EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_PAINT_NEW, EE_SCREENS_SH_SCROLL_EDGES,
-            EE_SCREENS_SH_TERRAIN_RUST,
-        };
-        let ctl = c as Cpp;
-        Some(match op {
-            EE_SCREENS_SH_CLOSE_FORM => {
-                ui_close_form(a as Cpp);
-                0
-            }
-            EE_SCREENS_SH_MAP_HALF => {
-                f[0] = r::world_map_rts().mF1955F4;
-                0
-            }
-            EE_SCREENS_SH_SCROLL_EDGES => {
-                ga_set_edges(a as usize, f[0], f[1], f[2], f[3]);
-                0
-            }
-            EE_SCREENS_SH_CAPTURE_MOUSE => {
-                direct::control_call(ctl, ee_ui::controlobj::EeUiControlCall::CaptureMouse, 0, 0);
-                0
-            }
-            EE_SCREENS_SH_ACTION_POST => {
-                crate::screens::actions_ffi::ee_screens_actions_post(ptr::<c_void>(a as usize));
-                0
-            }
-            EE_SCREENS_SH_BRUSH_HIGHLIGHT => {
-                editor_form_ffi::update_brush(|brush| brush.highlight(f[0], f[1], a != 0));
-                0
-            }
-            EE_SCREENS_SH_BRUSH_GROUP_SIZE => editor_form_ffi::editor_snapshot().brush.size as i64,
-            EE_SCREENS_SH_TERRAIN_RUST => {
-                // SAFETY: live editor tab group
-                crate::screens::editor_groups_ffi::ee_screens_segr_tab(a as *const _) as i64
-            }
-            EE_SCREENS_SH_PAINT_NEW => {
-                // SAFETY: allocates `EEARust(EDITOR_PAINT)` and sets its `mPaint` record
-                {
-                    let p = crate::gamecpp::game_actions_cpp_host::ga_new(
-                        crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
-                    );
-                    let fields = rec::<crate::screens::game_actions::EeScreensGaFields>(p as usize, Rec::Action);
-                    (*fields).mPaint =
-                        Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(a as u32, b as i8 as i32, 0));
-                    p as i64
-                }
-            }
-            _ => return None,
-        })
-    }
-}
-
 // ---- icon bar shims
 
 pub(crate) fn ib_queued_goal(unit: usize, goal: u64) -> bool {

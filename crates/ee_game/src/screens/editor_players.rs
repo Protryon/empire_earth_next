@@ -6,8 +6,10 @@ pub mod civs;
 pub(crate) mod engine;
 pub(crate) mod epochs;
 pub mod options;
+mod player_list;
 pub mod tech;
 use options::GameOptions;
+pub(crate) use player_list::PlayerList;
 
 // ---- the host's ops (three handles, four integers and four floats)
 

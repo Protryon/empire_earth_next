@@ -475,7 +475,7 @@ fn push_screen(screen: ScreenId, modal: Option<Box<crate::screens::dialog::model
     // the toolkit's top form loses the input as it did under a pushed form (`UIManager::Push` deactivated it), when
     // it is the top of all
     if mailbox(|m| m.nav.top(&toolkit)).is_none() {
-        toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_DEACTIVATE);
+        toolkit_top_call(ee_ui::formobj::EeUiFormSlot::Deactivate);
     }
     mailbox(|m| {
         if modal.is_some() {
@@ -771,7 +771,7 @@ fn pop_screen(activate_below: bool) -> bool {
             if activate_below {
                 match mailbox(|m| m.nav.top(&toolkit)) {
                     Some(below) => play_row_music(below),
-                    None => toolkit_top_call(crate::screens::shells::EE_SCREENS_SV_ACTIVATE),
+                    None => toolkit_top_call(ee_ui::formobj::EeUiFormSlot::Activate),
                 }
             }
             true
@@ -818,19 +818,19 @@ fn play_row_music(screen: ScreenId) {
 /// The virtual member `member` (`EE_SCREENS_SV_*`: the form's kind's override, else `UIForm`'s) on the toolkit's top
 /// form, if any.
 #[cfg(not(test))]
-fn toolkit_top_call(member: u32) {
+fn toolkit_top_call(member: ee_ui::formobj::EeUiFormSlot) {
     let manager = ui_manager();
     if manager.is_null() {
         return;
     }
     let top = direct::manager_current_form(manager);
     if !top.is_null() {
-        crate::screens::list_kinds::shell_form_self(top, member);
+        crate::screens::list_kinds::form_member(top, member);
     }
 }
 
 #[cfg(test)]
-fn toolkit_top_call(_: u32) {}
+fn toolkit_top_call(_: ee_ui::formobj::EeUiFormSlot) {}
 
 /// The campaign scenario selection screen's manager (an `EECampaignFormManager*`), made on first use: the screens'
 /// runtime owns it until the UI manager goes ([`drop_form_managers`]; the screen is model-backed, so no form

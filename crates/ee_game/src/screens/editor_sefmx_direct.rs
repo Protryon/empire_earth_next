@@ -399,14 +399,11 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             EE_SCREENS_SEFMX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[0] as _),
             // ---- the tab groups
             EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
-                let form = crate::screens::editor_form_ffi::editor_rust();
                 // SAFETY: the live editor's Rust form; the tab's parts p0 and the index p2
                 let g = {
-                    let slot = |k: u32| crate::screens::editor_form_ffi::ee_screens_sefm_get(form, k) as *mut c_void;
                     crate::screens::editor_groups_ffi::ee_screens_segr_new(
                         i[0] as u32,
                         ptr::<c_void>(p[1]),
-                        slot(EE_SCREENS_SEFM_EDGE_SCROLL),
                         ptr::<c_void>(p[0]),
                         ptr::<u32>(p[2]),
                     )
@@ -492,14 +489,6 @@ mod sys {
     pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
 }
 
-/// `EEUIShell::Op(control, op, a)`.
-fn shell_op(control: usize, op: u32, a: i64) -> i64 {
-    // SAFETY: no floats
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(control as *const c_void, op, a, 0, core::ptr::null_mut())
-    }
-}
-
 /// The unit tab's host ops and statements answered in Rust (were `ee_screenscpp_seunx` cases: `EE_SCREENS_SEUN_OP_*`
 /// with p0 the tab's control, `EE_SCREENS_SEUNX_*` with p0 the made object's out slot, p1 the object, p2 a second
 /// one); None for the C++ host's.
@@ -567,13 +556,6 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
     unsafe {
         match op {
-            EE_SCREENS_SETNX_ADD_CONTROL => {
-                direct::form_call(p[1] as Cpp, EeUiFormCall::AddControl, p[2] as isize, 3);
-            }
-            EE_SCREENS_SETNX_PAINT_CENTERED => {
-                use crate::screens::shells_paint::EE_SCREENS_SKOP_PAINT_SET_CENTERED;
-                shell_op(p[1], EE_SCREENS_SKOP_PAINT_SET_CENTERED, (i[0] != 0) as i64);
-            }
             // ---- the text (`sSetnxText`) and the radios made with it
             EE_SCREENS_SETNX_STRING => get_string(i[0] as i64, &SETNX_TEXT),
             EE_SCREENS_SETNX_TEXT => {

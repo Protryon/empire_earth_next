@@ -27,24 +27,21 @@ impl SeplHost for Host {
 
 use std::sync::Arc;
 
-/// Add the world canvas and reserve logical form indices for the iced controls.
-pub fn ee_screens_seel_new(form: *mut c_void, scroll: *mut c_void, index: &mut u32) -> Arc<ElevationTab> {
-    let canvas = ElevationTab::canvas(&mut Host, form as usize, scroll as usize, index);
-    super::editor_form_ffi::building_model(form as usize).lock().elevation_start = Some(*index);
-    *index += super::editor_elevation::ElevationRow::ALL.len() as u32;
-    Arc::new(canvas)
-}
-
-/// Remove the world canvas.
-pub fn ee_screens_seel_free(tab: &ElevationTab) {
-    tab.destroy(&mut Host);
+pub fn ee_screens_seel_new(form: *mut c_void, index: &mut u32) -> Arc<ElevationTab> {
+    Arc::new(ElevationTab::mount(form as usize, &super::editor_form_ffi::building_model(form as usize), index))
 }
 
 /// `Update` (`EE_SCREENS_SEEL_UPDATE`) or `MouseMove` at (`x`, `y`).
 pub fn ee_screens_seel_call(tab: &ElevationTab, what: u32, x: f32, y: f32) {
     match what {
-        EE_SCREENS_SEEL_UPDATE => tab.update(&mut Host),
-        EE_SCREENS_SEEL_MOUSE_MOVE => tab.mouse_move(&mut Host, [x, y]),
+        EE_SCREENS_SEEL_UPDATE => {
+            tab.update(&mut Host);
+            tab.canvas.tick();
+        }
+        EE_SCREENS_SEEL_MOUSE_MOVE => {
+            tab.mouse_move(&mut Host, [x, y]);
+            tab.canvas.input([x, y], None);
+        }
         _ => {}
     }
 }

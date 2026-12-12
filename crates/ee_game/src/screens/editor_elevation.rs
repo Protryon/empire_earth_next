@@ -1,8 +1,5 @@
 //! Scenario editor elevation controls and the world painting canvas.
-use crate::screens::editor_players::{SeplHost, EE_SCREENS_SEPL_OP_DELETE};
-
-/// The paint area (`EEUIFSEPaintElevation`, id 0xa1, 0x400 x 0x25e at the top left, over the edge scroll p2) at the index i0; group 2 -> into p0.
-pub const EE_SCREENS_SEEL_OP_PAINT: u32 = 900;
+use crate::screens::editor_players::SeplHost;
 /// -> whether the form p0 is its manager's current form; the mouse's position into f0, f1.
 pub const EE_SCREENS_SEEL_OP_MOUSE: u32 = 905;
 /// The brush highlight of the form p0 at the tile under (f0, f1) when the view holds it (shown), else hidden; i0
@@ -241,29 +238,21 @@ fn call<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], i: [i32; 4], f:
     (r, f)
 }
 
-/// Only the world canvas lives on the game form.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct ElevationTab {
     form: usize,
-    paint: usize,
+    #[cfg(not(test))]
+    pub(crate) canvas: super::editor_paint::live::Canvas,
 }
 impl ElevationTab {
-    pub(crate) fn canvas<H: SeplHost + ?Sized>(h: &mut H, form: usize, scroll: usize, index: &mut u32) -> Self {
-        let mut paint = 0usize;
-        call(
-            h,
-            EE_SCREENS_SEEL_OP_PAINT,
-            [&mut paint as *mut usize as usize, form, scroll],
-            [*index as i32, 0, 0, 0],
-            [0.0; 4],
-        );
-        *index += 1;
-        Self { form, paint }
-    }
-
-    pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if self.paint != 0 {
-            call(h, EE_SCREENS_SEPL_OP_DELETE, [self.paint, 0, 0], [0; 4], [0.0; 4]);
+    /// Reserve the historical canvas slot before the model-backed toolbar.
+    pub(crate) fn mount(form: usize, model: &super::editor_form::SharedEditorModel, index: &mut u32) -> Self {
+        model.lock().elevation_start = Some(*index + 1);
+        *index += 1 + ElevationRow::ALL.len() as u32;
+        Self {
+            form,
+            #[cfg(not(test))]
+            canvas: Default::default(),
         }
     }
 

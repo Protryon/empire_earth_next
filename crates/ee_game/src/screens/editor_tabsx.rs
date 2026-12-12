@@ -35,9 +35,6 @@ pub const EE_SCREENS_SEMPX_SEED: u32 = 26;
 pub const EE_SCREENS_SEMPX_RANDOM_NEW: u32 = 29;
 pub const EE_SCREENS_SEMPX_RANDOM_DELETE: u32 = 30;
 // ---- the elevation tab's statements (`ee_screenscpp_seelx`; p0 the object, p1 the form)
-/// The paint area (`new EEUIShellControl(EE_SCREENS_SK_PAINT_ELEVATION, {the scroll action p2}, kSEElevationPaint,
-/// 1024 x 606 at the top left, form, i0, 0)`).
-pub const EE_SCREENS_SEELX_NEW_PAINT: u32 = 0;
 /// `gMouse->mPosition`'s x, y into f0; the form p0 is its manager's current form.
 pub const EE_SCREENS_SEELX_MOUSE_X: u32 = 9;
 pub const EE_SCREENS_SEELX_MOUSE_Y: u32 = 10;
@@ -117,14 +114,6 @@ fn mk(x: &mut Sefmx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4]) -> usize 
     (a[0] as u32 as usize) | ((a[1] as u32 as usize) << 32)
 }
 
-/// The out word p0.
-///
-/// # Safety
-/// `out` is the op's out word.
-unsafe fn put(out: usize, v: usize) {
-    unsafe { *(out as *mut usize) = v };
-}
-
 /// Resolve visible terrain table IDs and submit map and seed actions.
 pub fn semp(y: &mut Sefmx, op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_map::*;
@@ -160,25 +149,15 @@ pub fn semp(y: &mut Sefmx, op: u32, i: &mut [i32; 4]) -> Option<i32> {
 
 // ------------------------------------------------------------------------------------------ the elevation tab
 
-/// The elevation tab's op composed (`p0` the out word, the control or the editor, `p1` the form, `p2` the op's
-/// object); every op of the host.
-///
-/// # Safety
-/// `p`, `i`, `f` are the op's arguments.
-pub unsafe fn seel(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> i32 {
+/// Read the active editor pointer or update the highlight.
+pub fn seel(y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> i32 {
     use crate::screens::editor_elevation::*;
-    let (out, form, p2) = (p[0], p[1], p[2]);
+    let out = p[0];
     let ii = *i;
     let ff = *f;
     let none = [0.0f32; 4];
     let at = |k: i32| [k, 0, 0, 0];
     match op {
-        EE_SCREENS_SEEL_OP_PAINT => unsafe {
-            let t = mk(y, EE_SCREENS_SEELX_NEW_PAINT, [0, form, p2], at(ii[0]), none);
-            st(x, EE_SCREENS_SEFMX_ADD_CONTROL, [t, form, 0], at(2), none);
-            put(out, t);
-            0
-        },
         EE_SCREENS_SEEL_OP_MOUSE => {
             f[0] = fl(y, EE_SCREENS_SEELX_MOUSE_X, [0; 3], [0; 4]);
             f[1] = fl(y, EE_SCREENS_SEELX_MOUSE_Y, [0; 3], [0; 4]);
@@ -1019,7 +998,7 @@ fn general(v: f64, precision: usize, alt: bool, upper: bool) -> Vec<u8> {
 pub(crate) unsafe fn seel_host(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32 {
     unsafe {
         let q = [*p as usize, *p.add(1) as usize, *p.add(2) as usize];
-        seel(&mut cpp, &mut seelx, op, q, &*(i as *const [i32; 4]), &mut *(f as *mut [f32; 4]))
+        seel(&mut seelx, op, q, &*(i as *const [i32; 4]), &mut *(f as *mut [f32; 4]))
     }
 }
 

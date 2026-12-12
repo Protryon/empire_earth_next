@@ -93,7 +93,7 @@ fn the_elevation_highlight() {
     // outside the view: hidden only
     let (_, log) = run(
         |_, _, _| 0,
-        |x, y| unsafe { seel(x, y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0]) },
+        |_, y| seel(y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0]),
     );
     assert_eq!(ops(&log), vec![('y', EE_SCREENS_SEELX_VIEW_HOLDS), ('y', EE_SCREENS_SEELX_HIGHLIGHT_SHOWN)]);
     // the tile's corner, as floats
@@ -104,7 +104,7 @@ fn the_elevation_highlight() {
             EE_SCREENS_SEELX_TILE_Y => -3,
             _ => 0,
         },
-        |x, y| unsafe { seel(x, y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0]) },
+        |_, y| seel(y, EE_SCREENS_SEEL_OP_HIGHLIGHT, [0x50, 0, 0], &[0; 4], &mut [3.0, 4.0, 0.0, 0.0]),
     );
     let last = log.last().unwrap();
     assert_eq!((last.1, last.4[0], last.4[1], last.3[0]), (EE_SCREENS_SEELX_SET_HIGHLIGHT, 12.0, -3.0, 0));

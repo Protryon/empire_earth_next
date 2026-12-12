@@ -1341,6 +1341,17 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!("  {word} mode=1 state={}", state as u32));
                     continue;
                 }
+                if word.strip_prefix('%').map_or_else(
+                    || matches!(strtoul_0(word), 0xa1 | 0xcd),
+                    |index| {
+                        let i = strtoul_0(index);
+                        editor.elevation_start.is_some_and(|first| first - 1 == i)
+                            || editor.terrain_start.is_some_and(|first| first + 6 == i)
+                    },
+                ) {
+                    out.push(format!("  {word} mode=1"));
+                    continue;
+                }
                 if let Some(row) = x::terrain_row(word) {
                     use crate::screens::editor_terrain::TerrainRow;
                     let mut line =
@@ -1872,10 +1883,13 @@ pub fn step(w: &[String]) -> Step {
         }),
         "terrainpaint" => Box::new(|out: &mut Vec<String>| {
             // terrainpaint L T R B: the paint area's CreatePaintAction over an area, posted
-            use crate::screens::shells_paint::{EE_SCREENS_SKOP_PAINT_CENTERED, EE_SCREENS_SKOP_PAINT_CREATE};
-            let area = x::control_by_id(205);
-            let a = x::shell_op(area, EE_SCREENS_SKOP_PAINT_CREATE, 0, 0) as usize;
-            let centered = x::shell_op(area, EE_SCREENS_SKOP_PAINT_CENTERED, 0, 0) != 0;
+            use crate::screens::editor_terrain::PaintAction;
+            let a = match x::terrain_paint() {
+                PaintAction::None => 0,
+                PaintAction::Terrain(t, c) => h(O::PaintNew, 0, &[PAINT_TERRAIN, t as i64, c as i64]) as usize,
+                PaintAction::Bulldozer => h(O::PaintNew, 0, &[PAINT_BULLDOZER, 0, 0]) as usize,
+            };
+            let centered = x::editor_snapshot().terrain_centered;
             out.push(format!(
                 "  paint {} centered={}",
                 if a != 0 { "action" } else { "none" },

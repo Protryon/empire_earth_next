@@ -320,8 +320,6 @@ pub enum EeUiFormKind {
     MainGame = 1,
     /// The game's `EEUIFScenarioEditor`.
     ScenarioEditor = 2,
-    /// The game's `EEUIShellForm` (a Rust kind's form: its override mask).
-    Shell = 3,
 }
 
 /// The family's once-virtual members ([`ee_ui_form_virtual`], [`ee_ui_form_base`]).

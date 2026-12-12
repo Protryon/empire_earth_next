@@ -28,8 +28,7 @@ pub enum EeSimDriverSed {
     GroupEntityCount,
     GroupEntity,
     // the controls
-    ShellOp,
-    DisplayMode = Self::ShellOp as u32 + 2,
+    DisplayMode = Self::GroupEntity as u32 + 3,
     ControlId,
     ControlIndex,
     ControlType,
@@ -309,6 +308,11 @@ mod screens_sys {
         let _ = (tab, unit);
         fwd!(crate::screens::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab, unit))
     }
+    pub fn terrain_paint() -> crate::screens::editor_terrain::PaintAction {
+        fwd!(crate::screens::editor_terrain_ffi::active_tab()
+            .map_or(crate::screens::editor_terrain::PaintAction::None, |t| t.begin_paint()))
+    }
+
     pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
         let _ = (tab, what, k);
         fwd!(crate::screens::editor_groups_ffi::terrain_tab(tab)
@@ -1176,11 +1180,6 @@ pub fn trigger_sub_slot(k: u32, slot: i32) {
 /// `UnitCall`.
 pub fn unit_call(what: u32) {
     ee_screens_seun_call(unit_tab(), what, 0, 0.0, 0.0, 0)
-}
-
-/// `EEUIShell::Op(control, op, a, b)`.
-pub fn shell_op(control: usize, op: u32, a: i64, b: i64) -> i64 {
-    h(O::ShellOp, control, &[op as i64, a, b])
 }
 
 /// A control's display mode.

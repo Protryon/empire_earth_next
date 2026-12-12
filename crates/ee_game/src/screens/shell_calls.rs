@@ -1,17 +1,5 @@
-//! The generic shells' host cases (`ee_screenscpp_shell`, `User Interface Thread/EEUIShell.cpp`) in Rust (UI lane
-//! round 7): the multi-statement cases of the toolkit's shells, the chat line
-//! and the paint areas, over the one-statement shims of [`Cpp`] (`game_cpp.rs`) on the shell's control (`ctl`). The
-//! shells' adapter (`shells_ffi.rs`) asks [`call`] before the C++ host. (The editor-only kinds' ops stay the
-//! scenario editor lane's.)
-
-// (the casts of the C `long`s are no-ops on Windows and conversions on LP64)
-#![allow(clippy::unnecessary_cast)]
-
-use crate::screens::game_cpp::{Cpp, EeScreensShimLongOut as OutL};
-use crate::screens::shells_paint::{
-    EE_SCREENS_SH_MAP_TILE, EE_SCREENS_SH_MOUSE_AT, EE_SCREENS_SH_MOUSE_BUTTONS, EE_SCREENS_SH_PAINT_AREA,
-    EE_SCREENS_SH_PICK, EE_SCREENS_SH_SCREEN_LINE, EE_SCREENS_SH_SPACE, EE_SCREENS_SH_VIEW_RECT,
-};
+//! Rotate placement ghosts or selected editor units.
+use crate::screens::game_cpp::Cpp;
 
 /// `EEShellRotate`: the ghosts or the editor's selected units that can turn, turned to `angle`.
 pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
@@ -37,92 +25,6 @@ pub(crate) fn rotate<C: Cpp + ?Sized>(c: &mut C, angle: f32) {
         c.sh_tr_orient(angle);
         c.sh_tr_to_unit(unit);
     }
-}
-
-/// The case `op` on the shell's control `ctl` (its arguments a, b and the four floats `f`), `None` for one that is
-/// not here.
-pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
-    Some(match op {
-        // the paint areas' (shells_paint.rs)
-        EE_SCREENS_SH_PICK => {
-            c.shim_tile_clear();
-            c.shim_point_clear();
-            if a == 1 {
-                let (mut x, mut y): (i32, i32) = (0, 0);
-                let found = c.pick_tile_xy(f[0], f[1], OutL::of(&mut x), OutL::of(&mut y));
-                f[0] = x as f32;
-                f[1] = y as f32;
-                f[2] = if c.shim_tile_exists() { c.shim_tile_height() } else { 0.0 };
-                return Some(found as i64);
-            }
-            if a == 2 {
-                c.pick_map_location(f[0], f[1]);
-            } else {
-                c.pick_unit_or_tile(f[0], f[1]);
-            }
-            f[0] = c.shim_point_x();
-            f[1] = c.shim_point_y();
-            f[2] = c.shim_point_z();
-            let found = c.shim_tile_exists();
-            f[3] = if found { c.shim_tile_height() } else { 0.0 };
-            found as i64
-        }
-        EE_SCREENS_SH_MAP_TILE => {
-            c.map_tile_load(a as u32 as u32, b as u32 as u32);
-            let found = c.shim_map_tile_exists();
-            f[0] = if found { c.shim_map_tile_height() } else { 0.0 };
-            found as i64
-        }
-        EE_SCREENS_SH_MOUSE_AT => {
-            if a != 0 {
-                f[0] = c.mouse_x();
-                f[1] = c.mouse_y();
-            } else {
-                f[0] = c.shell_mouse_x(ctl);
-                f[1] = c.shell_mouse_y(ctl);
-            }
-            0
-        }
-        EE_SCREENS_SH_VIEW_RECT => {
-            *f = [c.view_left(), c.view_top(), c.view_right(), c.view_bottom()];
-            0
-        }
-        // ---- the rest of the multi-statement cases (UI lane round 9)
-        EE_SCREENS_SH_SCREEN_LINE => {
-            // the screen line under (f[0], f[1]) into a's six floats (its start and direction)
-            c.sh_screen_line(f[0], f[1]);
-            let line = [
-                c.sh_line_start_x(),
-                c.sh_line_start_y(),
-                c.sh_line_start_z(),
-                c.sh_line_direction_x(),
-                c.sh_line_direction_y(),
-                c.sh_line_direction_z(),
-            ];
-            // SAFETY: the six floats shells_paint.rs hands with the op
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    line.as_ptr(),
-                    core::ptr::with_exposed_provenance_mut::<f32>(a as usize),
-                    6,
-                )
-            };
-            0
-        }
-        EE_SCREENS_SH_MOUSE_BUTTONS => {
-            (c.sh_right_down(ctl) as i64) | (c.sh_left_down(ctl) as i64) << 1 | (c.sh_has_capture(ctl) as i64) << 2
-        }
-        EE_SCREENS_SH_PAINT_AREA => {
-            // SAFETY: the four ints shells_paint.rs hands with the op
-            let r = unsafe { *(b as usize as *const [i32; 4]) };
-            c.sh_paint_area(a as usize, r[0], r[1], r[2], r[3])
-        }
-        EE_SCREENS_SH_SPACE => {
-            let found = c.sh_key_load(2) == 0;
-            (found && c.sh_key_value() > 0) as i64
-        }
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

@@ -82,9 +82,7 @@ pub struct EeUiControlFields {
     pub mRustFree: Option<unsafe fn(*mut c_void)>,
 }
 
-/// A control's class (`UIControl::GetKind()`, set by each constructor, the most derived one last): the toolkit's
-/// controls, the game's, and the shells over a toolkit control (`EEUIShell`: the kinds' virtuals the game's Rust
-/// answers). [`EeUiControlKind::is_a`] answers what `dynamic_cast` answered.
+/// Most derived control class assigned by its constructor.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum EeUiControlKind {
@@ -105,8 +103,6 @@ pub enum EeUiControlKind {
     // Keep the remaining tags stable after retiring the world input controls.
     Upgrade = 26,
     Attribute,
-    // Preserve the paint control's original shell discriminant.
-    ShellControl = 43,
 }
 
 impl EeUiControlKind {
@@ -119,7 +115,6 @@ impl EeUiControlKind {
             K::Button | K::EditBox | K::TextLabel | K::Slider => K::Plain,
             K::ScrollBar | K::RustControl => K::Plain,
             K::TLScrolling => K::TextLabel,
-            K::ShellControl => K::RustControl,
             K::Attribute => K::Upgrade,
         })
     }
@@ -148,25 +143,19 @@ impl EeUiControlKind {
             K::TLScrolling => "UITLScrolling",
             K::Slider => "UISlider",
             K::ScrollBar => "UIScrollBar",
-            K::RustControl | K::ShellControl => "EEUIRustControl",
+            K::RustControl => "EEUIRustControl",
             K::Upgrade => "EEUIBUpgrade",
             K::Attribute => "EEUIFMGAttribute",
         }
     }
 
-    /// Whether the control is the game's (a game class or a shell: the game's Rust may override its members).
+    /// Whether the control is the game's (the game may override its members).
     pub fn is_game(self) -> bool {
         self as u8 >= EeUiControlKind::RustControl as u8
     }
-
-    /// Whether the control is a shell (`EEUIShell`).
-    pub fn is_shell(self) -> bool {
-        self == Self::ShellControl
-    }
 }
 
-/// The once-virtual members a game control's kind may override (LLE/UI round 10): the shells' (`EEUIShell`) and the
-/// game's controls' overrides of toolkit members.
+/// Members a game control may override.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiControlSlot {

@@ -1201,16 +1201,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 *(a[2] as *mut u32) = written;
                 status as i64
             }
-            #[cfg(not(test))]
-            O::ShellOp => {
-                if p == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live UIControl*
-                {
-                    crate::screens::shells_ffi::ee_screens_shell_op_at(cptr(p), a[0] as u32, a[1], a[2], null_mut())
-                }
-            }
             O::ProcessEvent => {
                 if p == 0 || gc::globals::get!(gUIManager).is_null() {
                     return Some(0);

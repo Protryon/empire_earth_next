@@ -63,6 +63,15 @@ pub fn map_tab(g: usize) -> Option<Arc<MapTab>> {
     }
 }
 
+/// Elevation actions re-anchor the current stroke after the map height changes.
+pub(crate) fn store_mouse_tile() {
+    let Some(group) = get_group(TAB_ELEVATION as usize + 1) else { return };
+    let obj = group.obj.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let TabObj::Elevation(t) = obj {
+        t.canvas.store_mouse_tile();
+    }
+}
+
 /// Returns the active [`TerrainTab`] for group or tab token `g`, if present.
 pub fn terrain_tab(g: usize) -> Option<Arc<TerrainTab>> {
     let group = get_group(g)?;
@@ -106,14 +115,14 @@ pub(crate) fn trigger_tab(g: usize) -> Option<Arc<TriggerPages>> {
 }
 
 /// `CreateTabGroup`: the tab `tab`'s group, its controls made on `form` from the control index `*index` (advanced);
-/// `scroll` the form's edge scroll (the elevation and terrain tabs'), `parts` the unit tab's C++ shell.
+/// `parts` the unit tab's C++ shell.
 ///
 /// # Safety
 /// `index` points at the form's next control index; the pointers are the form's.
 pub unsafe fn ee_screens_segr_new(
     tab: u32,
     form: *mut c_void,
-    scroll: *mut c_void,
+
     parts: *mut c_void,
     index: *mut u32,
 ) -> *mut EeScreensSeGroup {
@@ -124,12 +133,12 @@ pub unsafe fn ee_screens_segr_new(
     let id = idx + 1;
     let group = Arc::new(GroupState { tab, obj: Mutex::new(TabObj::None), parts: parts as usize });
     GROUPS.lock().unwrap_or_else(|e| e.into_inner())[idx] = Some(group.clone());
-    let shell = id as *mut c_void;
+
     let obj = unsafe {
         match tab {
             TAB_MAP => TabObj::Map(ee_screens_semp_new(form, &mut *index)),
-            TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, scroll, &mut *index)),
-            TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(shell, form, scroll, index)),
+            TAB_ELEVATION => TabObj::Elevation(ee_screens_seel_new(form, &mut *index)),
+            TAB_TERRAIN => TabObj::Terrain(ee_screens_setn_new(form, &mut *index)),
             TAB_UNITS => TabObj::Units(ee_screens_seun_new(parts as usize, form as usize, &mut *index)),
             TAB_TRIGGERS => TabObj::Triggers(Arc::new(TriggerPages::new(form, &mut *index))),
             TAB_PLAYERS => TabObj::Players(editor_players_ffi::create(form as usize, &mut *index)),
@@ -152,8 +161,8 @@ pub fn ee_screens_segr_free(g: *mut EeScreensSeGroup) -> *mut c_void {
     };
     let obj = core::mem::replace(&mut *group.obj.lock().unwrap_or_else(|e| e.into_inner()), TabObj::None);
     match (group.tab, obj) {
-        (TAB_ELEVATION, TabObj::Elevation(t)) => ee_screens_seel_free(&t),
-        (TAB_TERRAIN, TabObj::Terrain(t)) => ee_screens_setn_free(&t),
+        (TAB_ELEVATION, TabObj::Elevation(t)) => t.canvas.cancel(),
+        (TAB_TERRAIN, TabObj::Terrain(t)) => t.canvas.cancel(),
         (TAB_UNITS, TabObj::Units(t)) => ee_screens_seun_free(&t),
         _ => {}
     }
@@ -187,6 +196,7 @@ pub fn ee_screens_segr_call(g: *const EeScreensSeGroup, slot: i32, x: f32, y: f3
     let obj = group.obj.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match (group.tab, obj) {
         (TAB_MAP, TabObj::Map(t)) => refresh_files(&t),
+        (TAB_ELEVATION, TabObj::Elevation(t)) if slot == EE_SCREENS_SEFM_GROUP_LEAVE => t.canvas.cancel(),
         (TAB_ELEVATION, TabObj::Elevation(t)) => {
             let what =
                 if slot == EE_SCREENS_SEFM_GROUP_UPDATE { EE_SCREENS_SEEL_UPDATE } else { EE_SCREENS_SEEL_MOUSE_MOVE };
