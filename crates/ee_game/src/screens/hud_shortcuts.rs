@@ -94,11 +94,7 @@ pub(crate) mod live {
         let modifiers = [kKeyControl as u32, kKeyNone as u32, kKeyNone as u32];
         if let Some(unit) = unit {
             let id = crate::screens::hot_keys::ee_screens_hot_key_unit_selection(unit, false, false, false);
-            let event = if id == 0 {
-                0
-            } else {
-                ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, id as usize, 0, 0) as usize
-            };
+            let event = if id == 0 { 0 } else { crate::screens::cpp_direct::screen_event_new(id) };
             bind(form, 0, scan, modifiers, [event, 0, 0, 0], false);
             return;
         }
