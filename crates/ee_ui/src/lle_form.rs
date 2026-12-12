@@ -18,7 +18,6 @@ const RECORD_SIZE: usize = core::mem::size_of::<DbForm>();
 
 /// The form's host's moved cases (`UIForm::HostOp`); `None` for the C++ host's.
 pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
-    let form = h.obj;
     Some(match h.op {
         Op::FormHelpGet => {
             c.form_help_clear();
