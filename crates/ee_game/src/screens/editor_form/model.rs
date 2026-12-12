@@ -54,6 +54,7 @@ pub(crate) struct EditorModel {
     pub toolbar_start: Option<u32>,
     pub viewport: EditorViewport,
     pub status: EditorStatus,
+    pub help: EditorHelp,
     pub current_tab: usize,
     pub entity_group: u32,
     pub cargo_units: isize,
@@ -183,4 +184,67 @@ impl EditorModel {
             _ => {}
         }
     }
+}
+
+/// Tooltips keep their fitted size while hidden. Only the next hover starts a new timer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct EditorHelp {
+    pub text: String,
+    pub lines: Vec<String>,
+    pub rect: [i32; 4],
+    pub visible: bool,
+    due: Option<u64>,
+}
+
+impl Default for EditorHelp {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            lines: Vec::new(),
+            rect: [0, 0, ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN as i32, 0],
+            visible: false,
+            due: None,
+        }
+    }
+}
+
+impl EditorHelp {
+    pub(crate) fn hover(&mut self, bytes: &[u8], delay_ms: u32, now: u64) {
+        if bytes.is_empty() {
+            self.visible = false;
+            self.due = None;
+            return;
+        }
+        if delay_ms != 0 || self.due.is_none() {
+            self.due = Some(now.saturating_add(delay_ms.into()));
+            self.visible = false;
+        }
+        let text = String::from_utf8_lossy(bytes);
+        if self.text != text {
+            self.text = text.into_owned();
+            self.lines.clear();
+            self.visible = false;
+        }
+    }
+
+    pub(crate) fn ready(&self, now: u64) -> bool {
+        self.due.is_some_and(|due| now >= due)
+    }
+}
+
+#[test]
+fn tooltip_refresh_retains_deadline_and_a_new_control_restarts_it() {
+    let mut help = EditorHelp::default();
+    help.hover(b"Change", 600, 100);
+    help.hover(b"Changed", 0, 350);
+    assert!(!help.ready(699));
+    assert!(help.ready(700));
+    help.visible = true;
+    help.hover(b"Changed", 600, 710);
+    assert!(!help.visible);
+    assert!(!help.ready(1309));
+    assert!(help.ready(1310));
+    help.hover(b"", 0, 1320);
+    assert!(!help.ready(u64::MAX));
+    assert_eq!(help.text, "Changed");
 }

@@ -931,10 +931,6 @@ pub unsafe fn sefm(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             let call = if i[0] != 0 { EeUiFormCall::KeyboardCaptured } else { EeUiFormCall::MouseCaptured };
             (direct::form_call(form, call, 0, 0) != 0) as i32
         }
-        EE_SCREENS_SEFM_OP_HELP_LABEL => {
-            direct::form_call(form, EeUiFormCall::SetHelpTextLabel, p[0] as isize, 0);
-            0
-        }
         EE_SCREENS_SEFM_OP_COMBO_SELECT => {
             direct::combo_call(p[0] as Cpp, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
             0

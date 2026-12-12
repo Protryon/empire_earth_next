@@ -325,11 +325,6 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
             (m.font, m.style, m.list_height) = (font!(gU531938) as isize, 1, 400);
             shell(EE_SCREENS_SHELL_COMBO, 0, &[], &m, b"", &[])
         }
-        EE_SCREENS_SEFMX_NEW_HELP_LABEL => {
-            let mut m = args(0x10, form, i[0] as u32, 0, sized(0.0, 0.0, 400.0, 400.0));
-            (m.font, m.style) = (font!(gU531934) as isize, 1);
-            toolkit(K::TextLabel, &m, Some(b""))
-        }
         _ if op == seelx(EE_SCREENS_SEELX_NEW_PAINT) => {
             let a = [p[2] as i64];
             let w = crate::screens::editor_form::editor_width();
