@@ -47416,6 +47416,22 @@ docs/progress/scenario-rts.md "Round 6" has the round. What cost time or would h
   table answers that read with a panic; the list keeps the function and asks when a load needs it.
 
 
+## R4 step 5, part 7: the Raster trait deleted (r4dl5, 2026-12-11)
+
+- **A scene with host calls between its lists takes one closure, not two.** A "make a list" closure and a "replay it"
+  closure both borrow the tests' log (one `&`, one `&mut`) and do not compile together; one
+  `drawn(draws, &mut |list| ...)` closure that makes, records and replays keeps the order and one borrow. The values
+  carried between lists (the alpha reference restored at the end) are captured by the recording closures.
+- **A recorder with a test target, not a trait.** The batch flush reads and writes the live scene state and calls the
+  table; its pins need the same lines. A two-variant target (`Live(&table)`, `#[cfg(test)] Log(&mut Vec<String>)`)
+  over the same scene accessor keeps one code path, as `Resources::Log` and `FogAnswer::Fixed` do for the list.
+- **A test that compared the old path with the new becomes a literal.** `a_replay_logs_what_direct_calls_logged`
+  compared the list's log with the trait's direct calls; with the trait gone its expected lines are written out, the
+  same lines the direct path printed.
+- **cargo fmt rewrites CRLF files to LF here** (half of the effects' test files are CRLF in git): normalise each file
+  back to its committed line ending before committing, or the diff is the whole file.
+
+
 ## AccountLogic's flows as continuations; the LAN join's race read from the screen (p3-6g, 2026-12-11)
 
 - The plain LAN join's intermittent gate failure was the harness's: one Join click while the iced Join was still
