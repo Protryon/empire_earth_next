@@ -375,9 +375,7 @@ pub fn mouse_set(x: f32, y: f32) -> Option<(f32, f32)> {
 }
 
 pub fn ui_update() {
-    if let Some(manager) = crate::screens::ui_objects::live_manager() {
-        manager.request_input_update();
-    }
+    crate::screens::world_stack::request_input_update();
 }
 
 pub fn sleep_ms(ms: u64) {
