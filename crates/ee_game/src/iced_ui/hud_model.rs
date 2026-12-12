@@ -3,7 +3,7 @@
 //!
 //! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
 //! The command buttons publish their icon, dither and queue count together. The portrait publishes its icon and
-//! both progress bars. The toolkit still owns the constructor texts and the help strip.
+//! both progress bars. The form publishes its fitted help strip after updating the tooltip.
 //!
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
@@ -108,14 +108,25 @@ pub(crate) struct Improvement {
 
 /// The editor shares the box. Its writes and the adjacent labels and bars cannot bind HUD buttons.
 #[cfg(not(test))]
-pub(crate) fn record_improvement(ctl: ee_ui::direct::Cpp, slot: i64, attribute: i32) {
-    let Some(form) = ee_ui::direct::with_fields(ctl, |f| f.mForm) else { return };
-    let form = super::form_id_of(form);
+pub(crate) fn record_improvement(slot: i64, attribute: i32) {
     super::mailbox::mailbox(|m| {
-        if let Some(binding) = m.hud.improvement_slot_mut(form, slot) {
+        if let Some(binding) = m.hud.improvement_slot_mut(super::hud::FORM_MAIN_GAME, slot) {
             *binding = Some(attribute);
         }
     });
+}
+
+/// The same range, value, enabled flag and formatted lines the status box supplied to the bar.
+pub(crate) enum BarWrite {
+    Range(i32),
+    Value(i32),
+    Enabled(bool),
+    Line { top: bool, text: String },
+}
+
+#[cfg(not(test))]
+pub(crate) fn record_bar(index: u32, update: BarWrite) {
+    super::mailbox::mailbox(|m| m.hud.write_bar(index, update));
 }
 
 /// The game status box changes a bar's help when displaying a garrison.
@@ -168,25 +179,8 @@ impl From<HudStatusButtonState> for CommandFace {
     }
 }
 
-/// SetUnit and Update finish the portrait before publishing. The editor also owns a status box.
-/// Clearing the unit releases its button, so never follow the old button on that path.
 #[cfg(not(test))]
-pub(crate) fn record_portrait(ctl: ee_ui::direct::Cpp) {
-    use super::hud::{PortraitProgress, FORM_MAIN_GAME};
-    use crate::screens::uit_direct::{hud_portrait_icon_id, hud_portrait_progress, hud_portrait_selected};
-    let Some((form, width)) = ee_ui::direct::with_fields(ctl, |r| (r.mForm, r.mRectangle.right - r.mRectangle.left))
-    else {
-        return;
-    };
-    if super::form_id_of(form) != FORM_MAIN_GAME {
-        return;
-    }
-    let portrait = if hud_portrait_selected(ctl) {
-        let (training, improvement) = hud_portrait_progress(ctl, width);
-        PortraitFace { icon_id: hud_portrait_icon_id(ctl), progress: PortraitProgress { training, improvement } }
-    } else {
-        PortraitFace::default()
-    };
+pub(crate) fn record_portrait(portrait: PortraitFace) {
     super::mailbox::mailbox(|m| m.hud.portrait = portrait);
 }
 
@@ -264,8 +258,19 @@ impl HudModel {
         self.labels.get(&index).map(String::as_str)
     }
 
-    pub(crate) fn set_bar(&mut self, control: u32, detail: StatusBarDetail) {
-        self.box_visuals.bars.insert(control, detail);
+    fn write_bar(&mut self, control: u32, update: BarWrite) {
+        let bar = self
+            .box_visuals
+            .bars
+            .entry(control)
+            .or_insert_with(|| StatusBarDetail { enabled: true, ..Default::default() });
+        match update {
+            BarWrite::Range(max) => bar.max = max,
+            BarWrite::Value(value) => bar.cur = if value < 0 { 0 } else { value.min(bar.max) },
+            BarWrite::Enabled(enabled) => bar.enabled = enabled,
+            BarWrite::Line { top: true, text } => bar.value_top = text,
+            BarWrite::Line { top: false, text } => bar.value_bottom = text,
+        }
     }
 
     pub(crate) fn bar(&self, control: u32) -> Option<StatusBarDetail> {

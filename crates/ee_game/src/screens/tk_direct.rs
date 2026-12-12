@@ -82,7 +82,7 @@ pub(crate) fn sba_icon_draw_text(bar: usize) -> i64 {
 
 // ---- the status box's value labels (the call record's held text)
 
-fn box_text(call: usize) -> Vec<u8> {
+pub(crate) fn box_text(call: usize) -> Vec<u8> {
     // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
     unsafe { wide_bytes(&(*(call as *const BoxCallHead)).text) }
 }

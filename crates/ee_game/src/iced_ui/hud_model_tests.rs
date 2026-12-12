@@ -89,7 +89,10 @@ fn bar_writes_replace_both_lines_and_enabled_but_preserve_the_selections_icons()
     let mut hp = detail();
     hp.value_top = "+ 2".into();
     hp.value_bottom = "3/8".into();
-    model.set_bar(30, hp.clone());
+    model.write_bar(30, BarWrite::Range(8));
+    model.write_bar(30, BarWrite::Value(3));
+    model.write_bar(30, BarWrite::Line { top: true, text: "+ 2".into() });
+    model.write_bar(30, BarWrite::Line { top: false, text: "3/8".into() });
     model.box_visuals.bar_icons.insert(30, 24);
     model.box_visuals.bar_colors.insert(30, 2);
     hp.icon_index = Some(24);
@@ -97,7 +100,15 @@ fn bar_writes_replace_both_lines_and_enabled_but_preserve_the_selections_icons()
     assert_eq!(model.bar(30), Some(hp));
     assert_eq!(model.bar(31), None);
     let mut next = StatusBarDetail { cur: 5, max: 7, value_bottom: "5/7".into(), ..Default::default() };
-    model.set_bar(30, next.clone());
+    model.write_bar(30, BarWrite::Range(7));
+    model.write_bar(30, BarWrite::Value(12));
+    assert_eq!(model.bar(30).unwrap().cur, 7);
+    model.write_bar(30, BarWrite::Value(-5));
+    assert_eq!(model.bar(30).unwrap().cur, 0);
+    model.write_bar(30, BarWrite::Value(5));
+    model.write_bar(30, BarWrite::Enabled(false));
+    model.write_bar(30, BarWrite::Line { top: true, text: String::new() });
+    model.write_bar(30, BarWrite::Line { top: false, text: "5/7".into() });
     next.icon_index = Some(24);
     next.color_code = 2;
     assert_eq!(model.bar(30), Some(next));

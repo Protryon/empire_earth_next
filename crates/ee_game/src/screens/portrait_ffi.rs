@@ -39,10 +39,28 @@ impl PortraitHost for Portrait {
     }
 }
 
+/// SetUnit and Update finish the portrait before publishing. The editor also owns a status box.
+/// Clearing the unit releases its button, so never follow the old button on that path.
+fn record_portrait(ctl: ee_ui::direct::Cpp) {
+    use crate::iced_ui::hud::{PortraitFace, PortraitProgress};
+    use crate::screens::uit_direct::{hud_portrait_icon_id, hud_portrait_progress, hud_portrait_selected};
+    if !crate::screens::hud_direct::is_hud_control(ctl) {
+        return;
+    }
+    let width = ee_ui::direct::with_fields(ctl, |r| r.mRectangle.width()).unwrap_or_default();
+    let portrait = if hud_portrait_selected(ctl) {
+        let (training, improvement) = hud_portrait_progress(ctl, width);
+        PortraitFace { icon_id: hud_portrait_icon_id(ctl), progress: PortraitProgress { training, improvement } }
+    } else {
+        PortraitFace::default()
+    };
+    crate::iced_ui::hud_model::record_portrait(portrait);
+}
+
 /// `EEUICPortrait::Update`.
 pub fn ee_screens_portrait_update(portrait: *mut c_void) {
     portrait::update(&mut Portrait(portrait));
-    crate::iced_ui::hud_model::record_portrait(portrait);
+    record_portrait(portrait);
 }
 
 /// `EEUICPortrait::DrawPolygons`.
@@ -70,7 +88,7 @@ pub fn ee_screens_portrait_mouse_down(portrait: *mut c_void) -> i64 {
 /// `EEUICPortrait::SetUnit(unit)` (an `EEUnit*`, NULL for none).
 pub fn ee_screens_portrait_set_unit(portrait: *mut c_void, unit: *mut c_void) {
     portrait::set_unit(&mut Portrait(portrait), unit as i64);
-    crate::iced_ui::hud_model::record_portrait(portrait);
+    record_portrait(portrait);
 }
 
 /// The constructor's body (`EEUICPortrait::EEUICPortrait`: the rectangle, the level shown).
