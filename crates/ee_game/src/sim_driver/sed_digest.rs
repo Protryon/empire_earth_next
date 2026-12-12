@@ -1119,6 +1119,21 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
+            if let Some(row) = crate::screens::editor_players::citizens_row(id & !1) {
+                if group < 0 || group == 4 {
+                    let settings = snapshot.player_checks[row];
+                    let mode = u8::from(settings.show_ai);
+                    let [left, y, right, bottom] = settings.citizens.rect;
+                    let value = settings.citizens.value;
+                    let group_name = &player_groups[0];
+                    if id.is_multiple_of(2) {
+                        out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r={left},{y},{right},{bottom} m={mode} bg=0,0,0,0 b=2 h=0 v={value} max=100 e0=UIESliderChange"));
+                    } else {
+                        out.push(format!("  c{i} UITextLabel id=0x{id:x} ix={i} g={group_name} r=690,{y},739,{bottom} m={mode} bg=0.501961,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{value}'"));
+                    }
+                }
+                continue;
+            }
             use crate::screens::editor_players::PlayerIdentity;
             if let Some(player) = PlayerIdentity::title_row(id) {
                 if group < 0 || group == 4 {
@@ -1181,13 +1196,13 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 let mut options = snapshot.game_options;
                 let group_name = &player_groups[2];
                 if let Some(slider) = options.slider(id) {
-                    let y = slider.top;
+                    let [left, y, right, bottom] = slider.rect;
                     let event = if id == crate::screens::editor_players::options::UNIT_LIMIT {
                         "EESEERust"
                     } else {
                         "UIESliderChange"
                     };
-                    out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r=600,{y},724,{} m=1 bg=0.4,0,0,0 b=2 h=0 v={} max={} e0={event}",y+19,slider.value,slider.max));
+                    out.push(format!("  c{i} UISlider id=0x{id:x} ix={i} g={group_name} r={left},{y},{right},{bottom} m=1 bg=0.4,0,0,0 b=2 h=0 v={} max={} e0={event}",slider.value,slider.max));
                 } else if let Some(label) = options.label(id, snapshot.player_counts.count(), editor_string) {
                     let (kind, [left, top, right, bottom], checked) = match id {
                         0x15f => ("UITextLabel", [600, 100, 774, 113], String::new()),

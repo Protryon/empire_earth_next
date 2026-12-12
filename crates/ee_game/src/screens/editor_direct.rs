@@ -587,17 +587,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             0
         }
         EE_SCREENS_SEPL_OP_EDIT_ATOI => atoi(&edit_line(c)),
-        EE_SCREENS_SEPL_OP_SLIDER => {
-            direct::slider_call(c, EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as i32
-        }
-        EE_SCREENS_SEPL_OP_SET_SLIDER => {
-            direct::slider_call(c, EeUiSliderCall::SetCurrentRangeValue, i[0] as i32 as isize, 0);
-            0
-        }
-        EE_SCREENS_SEPL_OP_LABEL_NUMBER => {
-            label_set_long(c, i[0] as i32);
-            0
-        }
         EE_SCREENS_SEPL_OP_GROUP => {
             group_enable(c, i[0], i[1] != 0);
             0
