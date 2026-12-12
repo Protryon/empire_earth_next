@@ -101,13 +101,13 @@ fn basics_makes_the_five_objects_in_order() {
 fn copy_world_and_cargo() {
     let mut r = Rec::new(makes);
     let (mut i, mut f) = ([2, 0, 0, 0], [0.0; 4]);
-    r.run(|x| unsafe { compose(x, EE_SCREENS_SEFM_OP_COPY_WORLD, [0x60, 0x50, 0], &mut i, &mut f) });
+    r.run(|x| unsafe { compose(x, EE_SCREENS_SEFM_OP_COPY_WORLD, [0, 0x50, 0], &mut i, &mut f) });
     assert_eq!(r.ops(), vec![EE_SCREENS_SEFMX_PREVIEW_PLACEMENT]);
     let mut r = Rec::new(makes);
     i[0] = 1;
-    r.run(|x| unsafe { compose(x, EE_SCREENS_SEFM_OP_COPY_WORLD, [0x60, 0x50, 0], &mut i, &mut f) });
+    r.run(|x| unsafe { compose(x, EE_SCREENS_SEFM_OP_COPY_WORLD, [0, 0x50, 0], &mut i, &mut f) });
     let ops = r.ops();
-    assert_eq!(ops[4..], [EE_SCREENS_SEFMX_ADD_DIRTY, EE_SCREENS_SEFMX_SET_DIRTY]);
+    assert_eq!(ops[4..], [EE_SCREENS_SEFMX_ADD_DIRTY]);
     assert_eq!(r.log[4].3[2], 1022.0);
     // placed, no room: the cargo count asked
     let mut r =

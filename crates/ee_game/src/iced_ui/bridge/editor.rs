@@ -440,8 +440,26 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 }
 
 #[cfg(not(test))]
+fn dispatch_editor_minimap(input: scenario_editor::EditorMinimapInput) {
+    use crate::screens::editor_form::MINIMAP_BORDER;
+    use crate::screens::mini_map_calls::{hud_target, HudTarget};
+    if crate::gamecpp::globals::get!(gMiniMap).is_null() {
+        return;
+    }
+    match hud_target(&mut crate::screens::game_cpp::Ffi, input.event, input.size_fraction, MINIMAP_BORDER) {
+        Some(HudTarget::Queued(action)) => crate::screens::actions_ffi::post_minimap(action),
+        Some(HudTarget::Flare { x, y }) => {
+            crate::screens::ui14a_direct::mm_send_flare(x, y);
+            crate::screens::uit_direct::mm_pointer_clear();
+        }
+        None => {}
+    }
+}
+
+#[cfg(not(test))]
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
+        scenario_editor::Action::Minimap(input) => dispatch_editor_minimap(input),
         scenario_editor::Action::SelectUnitFilter(filter) => {
             crate::screens::editor_form_ffi::select_unit_filter(form as usize, filter);
         }
@@ -973,6 +991,7 @@ pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     match action {
+        editor_triggers::Action::Minimap(input) => dispatch_editor_minimap(input),
         editor_triggers::Action::EditClause(edit) => crate::screens::editor_form_ffi::edit_clause(edit),
         editor_triggers::Action::JumpToEntry(kind, selection) => {
             crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(kind, selection)

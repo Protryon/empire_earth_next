@@ -871,7 +871,16 @@ pub fn step(w: &[String]) -> Step {
         "controls" => Box::new(|out: &mut Vec<String>| {
             // controls ID...: editor controls' display modes (and a label's first line)
             for word in &w[1..] {
-                use crate::screens::editor_form::{HELP_ID, HELP_INDEX, STATUS_ID, STATUS_INDEX};
+                use crate::screens::editor_form::{
+                    HELP_ID, HELP_INDEX, MINIMAP_ID, MINIMAP_INDEX, STATUS_ID, STATUS_INDEX,
+                };
+                if word
+                    .strip_prefix('%')
+                    .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
+                {
+                    out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
+                    continue;
+                }
                 if word.strip_prefix('%').map_or_else(|| strtoul_0(word) == HELP_ID, |i| strtoul_0(i) == HELP_INDEX) {
                     let help = x::editor_snapshot().help;
                     out.push(format!("  {word} mode={} '{}'", u8::from(help.visible), help.text));

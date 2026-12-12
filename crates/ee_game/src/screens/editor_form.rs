@@ -23,7 +23,7 @@ use ee_sim::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
 };
 
-use crate::screens::editor_players::{display, is_shown, SeplHost};
+use crate::screens::editor_players::{is_shown, SeplHost};
 
 // ---- the form's slots (`ee_screens_sefm_get` / `_set`)
 
@@ -32,7 +32,8 @@ pub const EE_SCREENS_SEFM_EDGE_SCROLL: u32 = 1;
 pub const EE_SCREENS_SEFM_POLL: u32 = 2;
 pub const EE_SCREENS_SEFM_PANEL_BACKGROUND: u32 = 3;
 pub const EE_SCREENS_SEFM_FULL_BACKGROUND: u32 = 4;
-pub const EE_SCREENS_SEFM_MINI_MAP: u32 = 5;
+pub(crate) const MINIMAP_INDEX: u32 = 0;
+pub(crate) const MINIMAP_ID: u32 = 8;
 pub const EE_SCREENS_SEFM_PLAYER_COMBO: u32 = 6;
 /// Script row and ID of the status text that used to be a label.
 pub(crate) const STATUS_INDEX: u32 = 2;
@@ -107,8 +108,6 @@ pub const EE_SCREENS_SEFM_IDS_SE_MAP_NONE: u32 = 20009;
 /// The button texture (`textures\SE Buttons`, referenced), the edge scroll, the poll (500, started), the panel's
 /// bitmap (`textures\scenpart`) and the full view's background (`textures\Scenfull`) made into the five words at p0.
 pub const EE_SCREENS_SEFM_OP_BASICS: u32 = 800;
-/// The mini map at (f0, f1), f2 square, the control index i0; group 0, hidden -> into p0.
-pub const EE_SCREENS_SEFM_OP_MINI_MAP: u32 = 801;
 /// The player combo box (0x149, 140 x 20 at the top left) at the index i0 with its selection's new player event
 /// (`EE_SCREENS_SE_NEW_PLAYER`); group 0, hidden -> the box into p0, the event into p1.
 pub const EE_SCREENS_SEFM_OP_PLAYER_COMBO: u32 = 802;
@@ -170,7 +169,7 @@ pub const EE_SCREENS_SEFM_OP_OPEN_WORLD: u32 = 836;
 pub const EE_SCREENS_SEFM_OP_OPEN_FORM: u32 = 837;
 /// The editor's exit action posted.
 pub const EE_SCREENS_SEFM_OP_POST_EXIT: u32 = 839;
-/// `CopyData`'s world: the view rectangle (less a pixel) made dirty (i0 = 1), the mini map p0 dirty, the
+/// `CopyData`'s world: the view rectangle (less a pixel) made dirty (i0 = 1), the
 /// placement's ghost at the mouse.
 pub const EE_SCREENS_SEFM_OP_COPY_WORLD: u32 = 840;
 /// -> whether a control holds the mouse (i0 = 0) or the keyboard (1).
@@ -364,7 +363,10 @@ impl ToolbarRow {
 }
 
 /// The mini map's size and the screen height (0x444f88, 0x44507c).
-const MINI_MAP_SIZE: f32 = 169.84;
+pub(crate) const MINIMAP_SIZE: f32 = 169.84;
+pub(crate) const MINIMAP_BORDER: f32 = 3.0;
+pub(crate) const MINIMAP_RECT: [f32; 4] =
+    [1024.0 - MINIMAP_SIZE, SCREEN_HEIGHT - MINIMAP_SIZE, 1023.0, SCREEN_HEIGHT - 1.0];
 const SCREEN_HEIGHT: f32 = 768.0;
 /// The bottom panel (`CreateBackground`).
 pub const PANEL: [f32; 4] = [0.0, 606.0, 1023.0, 767.0];
@@ -556,9 +558,8 @@ impl EditorForm {
         }
         self.set(EE_SCREENS_SEFM_LOAD_THREAD, 0);
 
-        let mini = [1024.0 - MINI_MAP_SIZE, SCREEN_HEIGHT - MINI_MAP_SIZE, MINI_MAP_SIZE, 0.0];
-        let m = make(h, EE_SCREENS_SEFM_OP_MINI_MAP, [self.shell, 0], [index as i32, 0, 0, 0], mini);
-        self.set(EE_SCREENS_SEFM_MINI_MAP, m);
+        // The simulation still addresses the first row by index.
+        debug_assert_eq!(index, MINIMAP_INDEX);
         index += 1;
 
         let mut event = 0usize;
@@ -714,7 +715,6 @@ impl EditorForm {
         }
         deref(h, self.quick_action.swap(0, Ordering::Relaxed), DEREF_ACTION);
         deref(h, self.get(EE_SCREENS_SEFM_BUTTON_TEXTURE), DEREF_TEXTURE);
-        delete(h, self.get(EE_SCREENS_SEFM_MINI_MAP), 0);
         delete(h, self.get(EE_SCREENS_SEFM_POLL), 2);
         delete(h, self.get(EE_SCREENS_SEFM_FULL_BACKGROUND), 3);
         delete(h, self.get(EE_SCREENS_SEFM_PLAYER_COMBO), 0);
@@ -767,13 +767,13 @@ impl EditorForm {
     /// `EnterFullView` / `LeaveFullView`: the game's render list, the mini map hidden or shown, everything redrawn.
     pub fn enter_full_view<H: SeplHost + ?Sized>(&self, h: &mut H) {
         op(h, EE_SCREENS_SEFM_OP_RENDER_LIST, [0; 3], [1, 0, 0, 0], [0.0; 4]);
-        display(h, self.get(EE_SCREENS_SEFM_MINI_MAP), false);
+        self.model().minimap_visible = false;
         op(h, EE_SCREENS_SEFM_OP_REDRAW_ALL, [0; 3], [0; 4], [0.0; 4]);
     }
 
     pub fn leave_full_view<H: SeplHost + ?Sized>(&self, h: &mut H) {
         op(h, EE_SCREENS_SEFM_OP_RENDER_LIST, [0; 3], [0; 4], [0.0; 4]);
-        display(h, self.get(EE_SCREENS_SEFM_MINI_MAP), true);
+        self.model().minimap_visible = true;
         op(h, EE_SCREENS_SEFM_OP_REDRAW_ALL, [0; 3], [0; 4], [0.0; 4]);
     }
 
@@ -869,13 +869,12 @@ impl EditorForm {
         self.model().exit_after_save = false;
     }
 
-    /// `CopyData` before the form's own: the game view dirty (unless full view), the mini map dirty, the ghost at
+    /// `CopyData` before the form's own: the game view dirty (unless full view), the ghost at
     /// the mouse, the group updated, the edge scroll updated (unless full view or a control holds the mouse outside
     /// the elevation and terrain tabs).
     pub fn copy_data<H: SeplHost + ?Sized>(&self, h: &mut H) {
         let t = self.current_tab();
-        let mini = self.get(EE_SCREENS_SEFM_MINI_MAP);
-        op(h, EE_SCREENS_SEFM_OP_COPY_WORLD, [mini, self.shell, 0], [i32::from(!t.full_view), 0, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SEFM_OP_COPY_WORLD, [0, self.shell, 0], [i32::from(!t.full_view), 0, 0, 0], [0.0; 4]);
         {
             let mut state = self.model();
             state.was_ui_hidden = state.ui_hidden;

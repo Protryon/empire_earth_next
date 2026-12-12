@@ -53,6 +53,7 @@ pub(crate) struct EditorModel {
     /// The last fifteen logical rows belong to the tab strip, toolbar and Hide UI toggle.
     pub toolbar_start: Option<u32>,
     pub viewport: EditorViewport,
+    pub minimap_visible: bool,
     pub status: EditorStatus,
     pub help: EditorHelp,
     pub current_tab: usize,

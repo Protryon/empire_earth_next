@@ -64,13 +64,6 @@ fn kind_virt(c: Cpp, slot: ee_ui::controlobj::EeUiControlSlot, a: isize) -> bool
     !r.is_null() && unsafe { ee_ui::controlobj::ee_ui_control_kind_virt(r, c, slot, a) }
 }
 
-/// `SetDirty(true)`: the kind's override, else UIControl's.
-fn set_dirty(c: Cpp) {
-    if !kind_virt(c, ee_ui::controlobj::EeUiControlSlot::SetDirty, 1) {
-        direct::control_call(c, EeUiControlCall::SetDirty, 1, 0);
-    }
-}
-
 /// The radio button's `Check()`: the kind's override, else UIRadioButton's.
 pub(crate) fn radio_check(c: Cpp) {
     if !kind_virt(c, ee_ui::controlobj::EeUiControlSlot::Check, 0) {
@@ -110,10 +103,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_ADD_CONTROL => {
                 direct::form_call(form, EeUiFormCall::AddControl, c as isize, i[0] as u32 as isize);
             }
-            EE_SCREENS_SEFMX_NEW_MINI_MAP => {
-                let rect = ee_ui::rect::UiRect::new(f[0], f[1], f[0] + (f[2] - 1.0), f[1] + (f[2] - 1.0));
-                return Some(out(i, crate::screens::ui_make::make_mini_map(rect, p[1], i[0] as u32, 8, 3)));
-            }
             EE_SCREENS_SEFMX_HIDE => {
                 let hidden = ee_ui::ids::UIDisplayMode::kDisplayModeHidden as isize;
                 direct::control_call(c, EeUiControlCall::SetDisplayMode, hidden, 0);
@@ -139,7 +128,6 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_SET_TRIGGER => {
                 direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[2] as isize);
             }
-            EE_SCREENS_SEFMX_SET_DIRTY => set_dirty(c),
             EE_SCREENS_SEFMX_LABEL_ALIGN => {
                 direct::label_call(c, L::SetAlignment, i[0] as u32 as isize, 0);
             }
@@ -149,7 +137,15 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             EE_SCREENS_SEFMX_FORM_CLOSE => {
                 form_base(form, ee_ui::formobj::EeUiFormSlot::Close);
             }
-            EE_SCREENS_SEFMX_BASE_COPY_DATA => return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData)),
+            EE_SCREENS_SEFMX_BASE_COPY_DATA => {
+                // This world-layer transfer used to run in the minimap control's CopyData.
+                // The camera lines and map image are sampled by the iced renderer.
+                let map = get!(gMiniMap);
+                if !map.is_null() {
+                    crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(map);
+                }
+                return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::CopyData));
+            }
             EE_SCREENS_SEFMX_BASE_UPDATE_KEYBOARD => {
                 return Some(form_base(form, ee_ui::formobj::EeUiFormSlot::UpdateKeyboard));
             }
