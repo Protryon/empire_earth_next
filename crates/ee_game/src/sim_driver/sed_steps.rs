@@ -64,7 +64,7 @@ const MESSAGE_ADD_AND_REMOVE_UNITS: i64 = 0x50;
 const MESSAGE_ALWAYS_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x76;
 // the trigger tab's members (editor_tscreen_ffi.rs EE_SCREENS_SETS_*)
 const SETS_ALPHA_SORT: u32 = 1;
-const SETS_SELECT_ENTRY: u32 = 2;
+const SETS_CHOOSE_ENTRY: u32 = 30;
 const SETS_DEC_PRIORITY: u32 = 5;
 const SETS_DELETE_ENTRY: u32 = 6;
 const SETS_DUPLICATE_ENTRY: u32 = 7;
@@ -72,7 +72,6 @@ const SETS_SHOW_TAB: u32 = 8;
 const SETS_INC_PRIORITY: u32 = 16;
 const SETS_NEW_ENTRY: u32 = 18;
 const SETS_SELECT_NAME: u32 = 20;
-const SETS_LIST: u32 = 1;
 // the unit tab's (editor_unit_ffi.rs EE_SCREENS_SEUN_*)
 const SEUN_SELECT: u32 = 10;
 const SEUN_GET_UNDER_MOUSE: u32 = 22;
@@ -894,11 +893,7 @@ pub fn step(w: &[String]) -> Step {
         "tscreen" => Box::new(|_: &mut Vec<String>| {
             // tscreen select N|new|dup|delete|up|down|sort|name: the trigger tab's list buttons
             match w1 {
-                "select" => {
-                    let list = x::ee_screens_sets_control(x::trigger_tab(), SETS_LIST, 0);
-                    h(O::ListChangeSelection, list, &[l(2) as u32 as i64, 0, 0]);
-                    x::trigger_call(SETS_SELECT_ENTRY, 0);
-                }
+                "select" => x::trigger_call(SETS_CHOOSE_ENTRY, l(2) as u32),
                 "new" => x::trigger_call(SETS_NEW_ENTRY, 0),
                 "dup" => x::trigger_call(SETS_DUPLICATE_ENTRY, 0),
                 "delete" => x::trigger_call(SETS_DELETE_ENTRY, 0),
@@ -934,14 +929,15 @@ pub fn step(w: &[String]) -> Step {
         "tscreenstate" => Box::new(|out: &mut Vec<String>| {
             // the trigger tab's list, open sub-screen and the sub-screens' selections
             let s = x::trigger_tab();
-            let list = x::ee_screens_sets_control(s, SETS_LIST, 0);
-            let screen = x::editor_snapshot().trigger_screen.unwrap_or(0);
-            let n = x::line_count(list);
+            let state = x::editor_snapshot();
+            let screen = state.trigger_screen.unwrap_or(0);
+            let entries = state.trigger_entries;
+            let n = entries.names.len();
             let mut line = format!("  tscreen screen={screen} storing={} list {n}:", h(O::TriggerStoring, 0, &[]));
-            for k in 0..n.min(6) {
-                line += &format!(" '{}'", ht(O::ListData, list, k as i64));
+            for name in entries.names.iter().take(6) {
+                line += &format!(" '{name}'");
             }
-            match sel(O::ListSelection, list) {
+            match entries.selected {
                 Some(v) => line += &format!(" selected {v}"),
                 None => line += " none",
             }

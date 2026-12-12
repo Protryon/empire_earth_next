@@ -19,8 +19,6 @@ pub const EE_SCREENS_SEPL_NO_SELECT_COLOR: u32 = 512;
 
 /// The areas' list operation i0 (`EE_SCREENS_SEOB_SM_*`) on the area i1 (the selection + 2).
 pub const EE_SCREENS_SEAR_OP_LIST: u32 = 600;
-/// The user areas' names into the `std::vector<UWideString>` p0.
-pub const EE_SCREENS_SEAR_OP_NAMES: u32 = 601;
 /// The editor's paint area highlighted (i0 = 1) or not / set to (f0, f1, f2, f3) (`SetPaintArea`).
 pub const EE_SCREENS_SEAR_OP_HIGHLIGHT: u32 = 602;
 pub const EE_SCREENS_SEAR_OP_PAINT_AREA: u32 = 603;
@@ -348,11 +346,6 @@ impl AreaScreen {
         if !self.model.lock().ui_hidden {
             self.model.lock().trigger_area.no_selection_visible = false;
         }
-    }
-
-    /// `GetNames`: the user areas' names into the vector `names`.
-    pub fn names<H: SeplHost + ?Sized>(&self, h: &mut H, names: usize) {
-        call(h, EE_SCREENS_SEAR_OP_NAMES, names, [0; 4], [0.0; 4]);
     }
 }
 

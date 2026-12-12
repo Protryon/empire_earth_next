@@ -54,9 +54,27 @@ unsafe fn sub_call(s: &Subs, k: i32, slot: i32, x: f32, y: f32) {
     }
 }
 
+impl TriggerHost for Host {
+    fn entry_names(&mut self, page: i32) -> Vec<String> {
+        use ee_sim::scenario::lists::*;
+        let list = match page as usize {
+            SUB_TRIGGER => EE_SCENARIO_NAMES_TRIGGERS,
+            SUB_CONDITION => EE_SCENARIO_NAMES_USER_CONDITIONS,
+            SUB_EFFECT => EE_SCENARIO_NAMES_USER_EFFECTS,
+            SUB_OBJECT => EE_SCENARIO_NAMES_USER_OBJECTS,
+            SUB_AREA => EE_SCENARIO_NAMES_USER_AREAS,
+            _ => return Vec::new(),
+        };
+        let mut names = Vec::new();
+        let manager = crate::screens::editor_trigx_ffi::scenario_manager();
+        ee_sim::scenario::entry::ee_scenario_en_list_names(manager, list, &mut names);
+        names.into_iter().map(|name| String::from_utf8_lossy(&name).into_owned()).collect()
+    }
+}
+
 impl SeplHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        // the sub-screens' ops: the shell is the tab's record of them (p0; p1 for the names)
+        // the sub-screens' ops: the shell is the tab's record of them (p0)
         match op {
             EE_SCREENS_SETS_OP_SCREEN => {
                 // SAFETY: the tab passes its own record
@@ -71,12 +89,6 @@ impl SeplHost for Host {
                 return 0;
             }
             _ => {}
-        }
-        let mut p = p;
-        if op == EE_SCREENS_SETS_OP_NAMES {
-            // the C++ fills the list from the sub-screen i0's object
-            // SAFETY: as above
-            p[1] = unsafe { &*(p[1] as *const Subs) }.get(i[0]).map_or(0, |s| s.obj.get());
         }
         let p = p.map(|x| x as *mut c_void);
         unsafe {
@@ -132,15 +144,12 @@ pub const EE_SCREENS_SETS_MOUSE_MOVE: u32 = 24;
 pub const EE_SCREENS_SETS_REFRESH_SCREEN: u32 = 25;
 pub const EE_SCREENS_SETS_DRAW: u32 = 26;
 pub const EE_SCREENS_SETS_FINISH: u32 = 27;
-pub const EE_SCREENS_SETS_DESTROY_FIRST: u32 = 28;
+pub const EE_SCREENS_SETS_CHOOSE_ENTRY: u32 = 30;
 pub const EE_SCREENS_SETS_DESTROY_REST: u32 = 29;
 
-/// The tab's controls by name (`ee_screens_sets_control`): the list, the name and description boxes, the open sub-screen and its control group.
-pub const EE_SCREENS_SETS_LIST: u32 = 1;
+/// The tab's controls by name (`ee_screens_sets_control`): the name and description editors.
 pub const EE_SCREENS_SETS_NAME_EDIT: u32 = 2;
 pub const EE_SCREENS_SETS_TEXT_EDIT: u32 = 3;
-pub const EE_SCREENS_SETS_CURRENT_SCREEN: u32 = 5;
-pub const EE_SCREENS_SETS_CURRENT_GROUP: u32 = 6;
 
 /// `EESETriggerScreen`'s constructor: the controls made on `form` from the control index `*index` (advanced), then
 /// the five sub-screens (the factory 0x17c1e5: trigger, condition, effect, object, area; the screen's font is the
@@ -170,7 +179,7 @@ pub unsafe fn ee_screens_sets_new(form: *mut c_void, index: *mut u32) -> *mut Ee
     Box::into_raw(Box::new(EeScreensSeTriggerTab(t, s)))
 }
 
-/// The destructor: the list deleted, the five sub-screens (in order), the rest of the controls,
+/// The destructor: the five sub-screens (in order), the rest of the controls,
 /// the object freed.
 ///
 /// # Safety
@@ -180,7 +189,6 @@ pub unsafe fn ee_screens_sets_free(tab: *mut EeScreensSeTriggerTab) {
         return;
     }
     let t = unsafe { Box::from_raw(tab) };
-    t.0.destroy_first(&mut Host);
     for (k, sub) in t.1 .0.iter().enumerate() {
         let obj = sub.obj.replace(0);
         unsafe {
@@ -318,13 +326,13 @@ pub unsafe fn ee_screens_sets_call(
         }
         EE_SCREENS_SETS_DRAW => t.draw(h, p as usize),
         EE_SCREENS_SETS_FINISH => t.finish(h),
-        EE_SCREENS_SETS_DESTROY_FIRST => t.destroy_first(h),
+        EE_SCREENS_SETS_CHOOSE_ENTRY => t.choose_entry(h, a),
         EE_SCREENS_SETS_DESTROY_REST => t.destroy_rest(h),
         _ => {}
     }
 }
 
-/// A control (as a handle) or value of the tab (`EE_SCREENS_SETS_LIST` ...).
+/// The name or description editor for the selected entry.
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL).
@@ -334,11 +342,8 @@ pub unsafe fn ee_screens_sets_control(tab: *const EeScreensSeTriggerTab, what: u
     }
     let t = unsafe { &(*tab).0 };
     let v = match what {
-        EE_SCREENS_SETS_LIST => t.list,
         EE_SCREENS_SETS_NAME_EDIT => t.name_edit,
         EE_SCREENS_SETS_TEXT_EDIT => t.text_edit,
-        EE_SCREENS_SETS_CURRENT_SCREEN => t.screen() as usize,
-        EE_SCREENS_SETS_CURRENT_GROUP => t.group() as usize,
         _ => 0,
     };
     v as *mut c_void

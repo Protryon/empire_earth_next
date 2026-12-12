@@ -320,7 +320,6 @@ pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
 pub const EE_SCREENS_SEPX_MAKE_PLAIN_COMBO: u32 = 141;
 pub const EE_SCREENS_SEPX_MAKE_BUTTON: u32 = 142;
 pub const EE_SCREENS_SEPX_MAKE_ARROW: u32 = 143;
-pub const EE_SCREENS_SEPX_MAKE_LIST_PLAIN: u32 = 144;
 pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
 pub const EE_SCREENS_SEPX_MAKE_LIST_OBJECT: u32 = 146;
 /// (the unit tab's lists: an `EEUIShellList` of shell kind i0)
@@ -375,7 +374,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
         EE_SCREENS_SEPL_COMBO_OBJECT, EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO,
         EE_SCREENS_SEPL_COMBO_TRIGGER,
     };
-    use crate::screens::editor_tscreen::{EE_SCREENS_SEPL_HIDE, EE_SCREENS_SEPL_LIST_PLAIN};
+    use crate::screens::editor_tscreen::EE_SCREENS_SEPL_HIDE;
     use crate::screens::editor_unit::{EE_SCREENS_SEPL_LIST_OBJECT, EE_SCREENS_SEPL_LIST_UNIT_TYPES};
     use crate::screens::shells::*;
     // SAFETY: the contract
@@ -608,7 +607,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
         EE_SCREENS_SEPL_ARROW => made(x, EE_SCREENS_SEPX_MAKE_ARROW, rect, [0; 4]),
         EE_SCREENS_SEPL_UNIT_LIST => {
             let h = match c.extra[0] {
-                EE_SCREENS_SEPL_LIST_PLAIN => made(x, EE_SCREENS_SEPX_MAKE_LIST_PLAIN, rect, [0; 4]),
                 EE_SCREENS_SEPL_LIST_EFFECT => made(x, EE_SCREENS_SEPX_MAKE_LIST_EFFECT, rect, [0; 4]),
                 EE_SCREENS_SEPL_LIST_OBJECT => {
                     made(x, EE_SCREENS_SEPX_MAKE_LIST_OBJECT, sized(c.w, whole(c.h)), [0; 4])

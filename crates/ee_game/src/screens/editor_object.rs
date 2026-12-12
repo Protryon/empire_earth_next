@@ -44,10 +44,8 @@ pub const EE_SCREENS_SEOB_OP_PLAYER_COUNT: u32 = 109;
 pub const EE_SCREENS_SEOB_OP_TRIGGER_TEXT: u32 = 110;
 /// The player combo p0: i0 the member (`EE_SCREENS_SEOB_PC_*`), i1 its value -> the selected player.
 pub const EE_SCREENS_SEOB_OP_PLAYER_COMBO: u32 = 111;
-/// The scenario's names i0 (`EE_SCREENS_SEOB_NAMES_*`) appended to the combo boxes p0 and p1 (p1 may be none) /
-/// set into the vector p0 (`GetNames`).
+/// The scenario's names i0 (`EE_SCREENS_SEOB_NAMES_*`) appended to the combo boxes p0 and p1 (p1 may be none).
 pub const EE_SCREENS_SEOB_OP_APPEND_NAMES: u32 = 112;
-pub const EE_SCREENS_SEOB_OP_GET_NAMES: u32 = 113;
 /// The scenario object i0 (1 from the first): its field i1 (`EE_SCREENS_SEOB_F_*`) -> / set to i2.
 pub const EE_SCREENS_SEOB_OP_OBJ_GET: u32 = 114;
 pub const EE_SCREENS_SEOB_OP_OBJ_SET: u32 = 115;
@@ -92,10 +90,9 @@ pub const EE_SCREENS_SEOB_PC_FLAGS: i32 = 1;
 pub const EE_SCREENS_SEOB_PC_GET: i32 = 2;
 pub const EE_SCREENS_SEOB_PC_SET: i32 = 3;
 
-/// The scenario's names: the areas, every object, the user's objects.
+/// The scenario's names: the areas and every object.
 pub const EE_SCREENS_SEOB_NAMES_AREAS: i32 = 0;
 pub const EE_SCREENS_SEOB_NAMES_OBJECTS: i32 = 1;
-pub const EE_SCREENS_SEOB_NAMES_USER_OBJECTS: i32 = 2;
 
 /// The texts: the scenario object i1's name (by its own index, not from the selection), the editor's selected
 /// unit i1's class name, the resource string i1, the line i1 of the combo box p1.
@@ -943,11 +940,6 @@ impl Object {
             let (mut i, mut f) = ([0i32; 4], [x, y, 0.0, 0.0]);
             h.op(EE_SCREENS_SEOB_OP_START_SELECTION, [self.select_units, 0, 0], &mut i, &mut f);
         }
-    }
-
-    /// `GetNames`: the user's objects' names into the C++ vector `out`.
-    pub fn get_names<H: SeplHost + ?Sized>(&self, h: &mut H, out: usize) {
-        call(h, EE_SCREENS_SEOB_OP_GET_NAMES, [out, 0, 0], [EE_SCREENS_SEOB_NAMES_USER_OBJECTS, 0, 0, 0]);
     }
 }
 

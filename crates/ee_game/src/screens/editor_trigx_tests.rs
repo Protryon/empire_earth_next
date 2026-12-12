@@ -890,18 +890,6 @@ fn the_panel_draws_only_when_shown_and_met() {
     assert_eq!(fake.seen[1].p0, 5);
 }
 
-#[test]
-fn the_names_of_a_sub_screen() {
-    for (screen, n) in [(0, 0), (3, 3), (4, 4), (9, 4)] {
-        let (_, fake) =
-            with(&[], |x| sets(x, EE_SCREENS_SETS_OP_NAMES, [1, 2, 0], &mut [screen, 0, 0, 0], &mut [0.0; 4]));
-        assert_eq!(
-            fake.ops(),
-            [EE_SCREENS_SETSX_NAMES_CLEAR, EE_SCREENS_SETSX_SUB_NAMES + n, EE_SCREENS_SETSX_LIST_APPEND_NAMES]
-        );
-    }
-}
-
 // ---- the area screen
 
 #[test]

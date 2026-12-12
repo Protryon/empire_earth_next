@@ -21,6 +21,7 @@ struct FakeTriggersHost {
     sliders: BTreeMap<u32, i32>,
     visible: BTreeSet<u32>,
     checked: BTreeSet<u32>,
+    entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
     active_sub: Option<usize>,
 }
@@ -117,8 +118,8 @@ impl FakeTriggersHost {
 
     fn sample() -> Self {
         let mut h = Self::with_strings();
-        h.lists.insert(CTL_ENTRY_LIST, vec!["Intro Victory".into(), "Spawn Raiders".into(), "Camera Pan".into()]);
-        h.selections.insert(CTL_ENTRY_LIST, 0);
+        h.entries.names = vec!["Intro Victory".into(), "Spawn Raiders".into(), "Camera Pan".into()].into();
+        h.entries.selected = Some(0);
         h.labels.insert(CTL_NAME_EDIT, "Intro Victory".into());
         h.labels.insert(CTL_TEXT_EDIT, "Checks victory resources".into());
         h.labels.insert(CTL_TRIGGER_DURATION, "5".into());
@@ -193,6 +194,9 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.sliders.get(&control).copied()
     }
 
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        self.entries.clone()
+    }
     fn area_state(&mut self) -> TriggerArea {
         self.area_state
     }
@@ -366,10 +370,7 @@ fn update_dispatches_trigger_statement_and_toolbar_events() {
     assert!(screen.snapshot().show_debug_ids);
 
     // Tree selection and expand/collapse toggle
-    assert_eq!(
-        screen.update(Message::TreeSelect(2)),
-        vec![Action::SelectListLine { control: CTL_ENTRY_LIST, line: 1, event: Some(EE_SCREENS_SE_SELECT_ENTRY) }]
-    );
+    assert_eq!(screen.update(Message::TreeSelect(2)), vec![Action::ChooseEntry(1)]);
     assert_eq!(screen.snapshot().selected_entry, Some(2));
     assert!(screen.snapshot().entry_tree[0].expanded);
     assert!(screen.update(Message::TreeToggle(1)).is_empty());

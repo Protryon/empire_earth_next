@@ -333,7 +333,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             m.pressed = sb(if right { 7 } else { 5 });
             toolkit(K::Button, &m, None)
         }
-        EE_SCREENS_SEPX_MAKE_LIST_PLAIN => shell(EE_SCREENS_SHELL_LIST, 0, &[], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_LIST_EFFECT => {
             let mut m = m(2);
             m.flag_a = true;
