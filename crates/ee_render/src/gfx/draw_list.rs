@@ -112,6 +112,18 @@ pub enum BuildOp {
         index: u32,
         point: Ge3DPoint,
     },
+    Store {
+        model: EeGfxModel,
+        vertices: usize,
+        triangles: usize,
+    },
+    Ranges {
+        model: EeGfxModel,
+        polygons: u32,
+        vertices: u32,
+    },
+    Bounds,
+    Normals,
     LoadTexture {
         name: String,
         load: EeGfxTextureLoad,
@@ -132,6 +144,14 @@ impl std::fmt::Display for BuildOp {
             }
             BuildOp::Reference(m) => write!(f, "reference {}", log_id(*m)),
             BuildOp::Dereference(m) => write!(f, "dereference {}", log_id(*m)),
+            BuildOp::Store { model, vertices, triangles } => {
+                write!(f, "store {} {vertices} {triangles}", log_id(*model))
+            }
+            BuildOp::Ranges { model, polygons, vertices } => {
+                write!(f, "ranges {} {polygons} {vertices}", log_id(*model))
+            }
+            BuildOp::Bounds => write!(f, "bounds"),
+            BuildOp::Normals => write!(f, "normals"),
             BuildOp::Radius(m) => write!(f, "radius {}", log_id(*m)),
             BuildOp::Copy { from, to, normals } => write!(f, "copy {} {} {normals}", log_id(*from), log_id(*to)),
             BuildOp::Point { index, point: p, .. } => write!(f, "point {index} {} {} {}", p.x, p.y, p.z),
@@ -323,14 +343,6 @@ pub enum DrawItem {
         vertices: Vec<EeGfxMeshVertex>,
         triangles: Vec<EeGfxMeshTriangle>,
     },
-    /// a built model's material 0 ranges, bounding volumes, normals (computed when replayed, in order)
-    Ranges {
-        model: EeGfxModel,
-        polygons: u32,
-        vertices: u32,
-    },
-    Bounds(EeGfxModel),
-    Normals(EeGfxModel),
     /// a model built or a texture loaded at once (done when recorded; replayed to the log only)
     Built(BuildOp),
     /// a centred transparent text at a screen point (the 3D goal's)
@@ -399,17 +411,31 @@ impl DrawList {
         }
         self.build(BuildOp::Dereference(model));
     }
-    /// Material 0 over `polygons` and `vertices` (in the list's order, after the mesh stored before it).
+    /// A built model's mesh stored (`EEEffectMesh::Store`), at once: its bounds and readers follow.
+    pub fn store_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+        raster_direct::store_mesh(model, vertices, triangles);
+        self.build(BuildOp::Store { model, vertices: vertices.len(), triangles: triangles.len() });
+    }
+    /// Material 0 over `polygons` and `vertices`.
     pub fn material_ranges(&mut self, model: EeGfxModel, polygons: u32, vertices: u32) {
-        self.push(DrawItem::Ranges { model, polygons, vertices });
+        if self.live() {
+            raster_direct::material_ranges(model, polygons, vertices);
+        }
+        self.build(BuildOp::Ranges { model, polygons, vertices });
     }
-    /// The bounding volumes computed (in the list's order: over the mesh as stored and moved before it).
+    /// The bounding volumes computed over the mesh as stored and moved.
     pub fn model_bounds(&mut self, model: EeGfxModel) {
-        self.push(DrawItem::Bounds(model));
+        if self.live() {
+            raster_direct::bounds(model);
+        }
+        self.build(BuildOp::Bounds);
     }
-    /// The normals computed (in the list's order).
+    /// The normals computed.
     pub fn model_normals(&mut self, model: EeGfxModel) {
-        self.push(DrawItem::Normals(model));
+        if self.live() {
+            raster_direct::normals(model);
+        }
+        self.build(BuildOp::Normals);
     }
     pub fn bounding_radius(&mut self, model: EeGfxModel) -> f32 {
         self.build(BuildOp::Radius(model));
@@ -798,8 +824,9 @@ impl DrawList {
     pub fn frame_textures(&mut self, model: EeGfxModel, texture: EeGfxTexture) {
         self.model(model, ModelOp::FrameTextures(texture));
     }
-    /// A built model's mesh stored, in the list's order (a draw after it shows it).
-    pub fn store_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
+    /// A built mesh refilled between its draws (the units' area rings): stored when replayed, in order with the
+    /// draws, so each draw shows the mesh stored before it.
+    pub fn refill_mesh(&mut self, model: EeGfxModel, vertices: &[EeGfxMeshVertex], triangles: &[EeGfxMeshTriangle]) {
         self.push(DrawItem::StoreMesh { model, vertices: vertices.to_vec(), triangles: triangles.to_vec() });
     }
     pub fn model_unstretch(&mut self, model: EeGfxModel) {
@@ -960,9 +987,6 @@ fn replay_item<R: Raster + ?Sized>(x: &mut R, item: DrawItem) {
         DrawItem::Text { x: tx, y: ty, text, color } => x.draw_text(tx, ty, &text, color),
         DrawItem::StoreMesh { model, vertices, triangles } => x.store_mesh(model, &vertices, &triangles),
         DrawItem::Built(op) => x.built(&op),
-        DrawItem::Ranges { model, polygons, vertices } => x.material_ranges(model, polygons, vertices),
-        DrawItem::Bounds(model) => x.model_bounds(model),
-        DrawItem::Normals(model) => x.model_normals(model),
         DrawItem::FogType(v) => x.set_fog_type(v),
         DrawItem::FogColor(c) => x.set_fog_color(c),
         DrawItem::FogRange(start, end) => x.set_fog_range(start, end),

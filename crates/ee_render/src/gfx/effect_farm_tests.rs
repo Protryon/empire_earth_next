@@ -4,6 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EeGfxEffectRecord;
+use crate::gfx::raster::Raster;
 use crate::gfx::raster::{EeGfxTexture, LogRaster, ModelVolumes};
 
 struct Host {

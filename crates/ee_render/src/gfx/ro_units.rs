@@ -417,7 +417,7 @@ fn draw_rings(x: &mut DrawList, l: &Lists, camera_yaw: f32) {
             let colored = |color| EeGfxMeshVertex { color, ..vertex(EE_GFX_MESH_COLOR) };
             let mut vertices = vec![colored(RING_COLOR); s.ring as usize * 3];
             vertices.extend(std::iter::repeat_n(colored(RING_HIGHLIGHT_COLOR), s.highlight as usize * 3));
-            x.store_mesh(ring, &vertices, &[]);
+            x.refill_mesh(ring, &vertices, &[]);
             draw_ring(x, ring, &t, u.selection_size);
         }
     }

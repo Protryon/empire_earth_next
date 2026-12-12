@@ -348,6 +348,10 @@ fn the_model_backed_screens_and_the_others() {
         RandomMap,
         Settings,
         CampaignEditor,
+        ChatLog,
+        PauseMenu,
+        ChatInput,
+        Diplomacy,
     ];
     for screen in ALL_SCREENS {
         assert_eq!(screen.is_model_backed(), backed.contains(&screen), "{screen:?}");
@@ -360,13 +364,15 @@ fn the_model_backed_screens_and_the_others() {
     assert!(!creates_toolkit_form(FORM_CIV_CHOICE) && !creates_toolkit_form(FORM_CIV_BUILDER));
     assert!(!creates_toolkit_form(FORM_CIV_LOAD) && !creates_toolkit_form(FORM_SETTINGS));
     assert!(!creates_toolkit_form(FORM_CAMPAIGN_EDITOR));
-    assert!(creates_toolkit_form(FORM_PAUSE_MENU));
+    assert!(!creates_toolkit_form(FORM_PAUSE_MENU) && !creates_toolkit_form(FORM_CHAT_LOG));
+    assert!(!creates_toolkit_form(FORM_CHAT_INPUT) && !creates_toolkit_form(FORM_DIPLOMACY));
+    assert!(creates_toolkit_form(FORM_MAIN_GAME));
 }
 
 #[test]
 fn a_model_backed_screens_requests_queue_in_order() {
     // a toolkit form's switch is posted with its form; a model-backed screen's waits on the queue
-    assert!(!request_screen(FORM_PAUSE_MENU, false));
+    assert!(!request_screen(FORM_MAIN_GAME, false));
     assert!(request_screen(FORM_CAMPAIGN, false));
     assert!(request_screen(FORM_CUSTOM_CAMPAIGN, true));
     assert_eq!(take_screen_request(), Some((FORM_CAMPAIGN, false)));
@@ -392,17 +398,21 @@ fn a_model_backed_screens_hot_keys_are_its_forms() {
     let dump = |code| Some(actions::ScreenAction::Menu(actions::MenuAction::MainGameEvent(code)));
     // the main menu's media dump on the key's release, Ctrl+D the loaded media, Ctrl+Shift+D all of it
     assert_eq!(
-        hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::CTRL)),
+        hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::CTRL), false),
         dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA)
     );
     assert_eq!(
-        hot_key_action(ScreenId::MainMenu, &released(Key::Character("D".into()), Modifiers::CTRL | Modifiers::SHIFT)),
+        hot_key_action(
+            ScreenId::MainMenu,
+            &released(Key::Character("D".into()), Modifiers::CTRL | Modifiers::SHIFT),
+            false
+        ),
         dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL)
     );
     // D alone, another key, a press, another screen: none
-    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::empty())), None);
-    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(Key::Named(Named::Escape), Modifiers::CTRL)), None);
-    assert_eq!(hot_key_action(ScreenId::GameTools, &released(d(), Modifiers::CTRL)), None);
+    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::empty()), false), None);
+    assert_eq!(hot_key_action(ScreenId::MainMenu, &released(Key::Named(Named::Escape), Modifiers::CTRL), false), None);
+    assert_eq!(hot_key_action(ScreenId::GameTools, &released(d(), Modifiers::CTRL), false), None);
 }
 
 #[test]
@@ -1313,9 +1323,16 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
 
     // 13-16. In-game Chat Input, Chat Log, Diplomacy, Pause Menu
     let _ = chat_input::Snapshot::read(&mut host);
-    let _ = chat_log::Texts::read(&mut host);
+    let _ = chat_log::Texts::read(&mut host, b"", true);
     let _ = diplomacy::Snapshot::read(&mut host);
-    let _ = pause_menu::Texts::read(&mut host);
+    // (the menu's open resolves its renamed buttons' strings: Unpause, Return to Editor)
+    let state = std::sync::Mutex::new(crate::screens::main_game_options::MainGameOptions::new());
+    crate::screens::main_game_options::dispatch(
+        &mut host,
+        &state,
+        crate::screens::main_game_options::EE_SCREENS_GO_OPEN,
+    );
+    let _ = pause_menu::Texts::read(&mut host, &Default::default());
 
     // 17-25. Main Menu, Single Player, Game Tools, Random Map, Settings (menu + in-game),
     //        Save Game, Load Save, Scenario Picker, Splash

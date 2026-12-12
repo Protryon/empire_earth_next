@@ -403,10 +403,8 @@ fn poll(dir: &str, last: &mut u64) {
             )));
         }
         #[cfg(not(test))]
-        if form_id == i64::from(crate::iced_ui::chat_input::FORM_CHAT_INPUT) && form_handle != 0 {
-            out.push_str(&crate::iced_ui::fixture_chat_input_line(core::ptr::with_exposed_provenance_mut(
-                form_handle as usize,
-            )));
+        if let Some(line) = crate::iced_ui::fixture_chat_input_line() {
+            out.push_str(&line);
         }
         out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Loaded));
         out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Start));

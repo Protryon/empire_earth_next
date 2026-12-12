@@ -1,47 +1,45 @@
 //! The LAN and WON lobby screens' live hosts: what the iced screens (`lan_lobby`, `won_internet`, `won_dialogs`,
 //! `won_staging`) read from the lobby (`ee_won_lobby`) and the actions they send back to it.
 
-use ee_base::plat_ui::event::PlatInput;
+use ee_base::plat_ui::event::{PlatInputEvent, PlatKeyData, PlatMouseData, PlatTextData};
 use ee_iced::events::{self, KeyInput, TextInput};
 
 use super::super::{won_dialogs, won_internet, ScreenId};
-use super::{lobby_covered, LobbyState, ModalPumpState};
+use super::{lobby_covered, LobbyState};
 
-// ---- the lobby bridge: the WON lobby owns the UI thread while it is open and runs its own message loops (the
-// lobby's, each modal dialog's), which never reach the game's window pump. The platform's wait filter stands in
-// for the pump there: each wait of those loops runs `pump_begin` (the screen stack chosen, here the lobby's one
-// screen; its snapshot read, its actions run), and while an iced screen covers the lobby, the events go through the
-// screen stack's own routing (`offer_mouse` for buttons and the wheel, `deliver_key` for keys, text, the IME and a
-// paste into the focused input), with one difference from a game screen: every key and text event is the screen's,
-// as the lobby's windows under it are not drawn (the pointer's moves still go to them). A modal dialog of the
-// lobby's own uncovers it: the stack is emptied, the lobby's frame shown again with the dialog, which gets the input.
-//
-// Why a filter and not the game's pump: the lobby's loops wait in `ee_base` (`PlatWindowWaitEvent`), which cannot
-// call up into `ee_game`; the filter is that one call up, a function pointer set once when the lobby first opens
-// (`OnceLock`, never changed after: no mutable state). The state it acts on is the screen stack's mailbox.
+// ---- the lobby driver (P3-6 step 3): the WON lobby is ticked from the game's window pump, which reads each
+// platform event and offers it to the iced screens first: while an iced screen covers the lobby, through the screen
+// stack's own routing (`offer_mouse` for buttons and the wheel, `deliver_key` for keys, text, the IME and a paste
+// into the focused input), with one difference from a game screen: every key and text event is the screen's, as
+// the lobby's windows under it are not drawn (the pointer's moves still go to them). The rest go to the lobby's
+// window manager. A modal dialog of the lobby's own uncovers it: the stack is emptied, the lobby's frame shown again
+// with the dialog, which gets the input.
 
-thread_local! {
-    /// Active pump depth on the UI thread (outer loop = depth 0; nested `WonDialogs` modal loops = depth 1, 2, ...).
-    static MODAL_PUMP: ModalPumpState = const { ModalPumpState::new() };
+/// A platform event the game's pump read while the lobby is driven: its header and its union's members.
+pub struct PumpedEvent<'a> {
+    pub input: &'a PlatInputEvent,
+    pub key: &'a PlatKeyData,
+    pub mouse: &'a PlatMouseData,
+    pub text: &'a PlatTextData,
 }
 
-/// The lobby driver's pass (P3-6 step 3), from the game's pump while the lobby's window manager is driven: the
-/// iced screens pumped (the screen stack chosen, its actions run, its frame drawn by the normal frame), then the
-/// lobby's window manager over the events waiting now (`gamewin::drive`), as the pump at the lobby's current dialog
-/// depth (a nested loop's waits inside it pump only a deeper dialog).
-pub fn drive_lobby() {
+/// The lobby driver's pass, from the game's pump while the lobby's window manager is driven: the iced screens
+/// pumped (the screen stack chosen, its actions run, its frame drawn by the normal frame), the pump's `event`
+/// offered to them, then the lobby's window manager over the event they did not take (`gamewin::drive`).
+pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
+    use ee_won_lobby::lanview::LobbyDialogKind;
+    super::super::pump_begin();
     let depth = ee_won_lobby::lanview::dialog_depth();
-    MODAL_PUMP.with(|pump| {
-        pump.drive(depth, || {
-            super::super::pump_begin();
-            ee_won_gui::gamewin::drive();
-        })
-    });
-}
-
-/// Installs the lobby's wait filter (once; the lobby's loops are the platform wait's only callers).
-pub fn install_lobby_filter() {
-    ee_base::plat_ui::window::set_wait_filter(lobby_wait_filter);
+    let internet_dialog = matches!(
+        ee_won_lobby::lanview::active_dialog().map(|d| d.kind),
+        Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits)
+    );
+    let won_dialogs_on = ScreenId::WonDialogs.is_enabled() || (internet_dialog && ScreenId::WonInternet.is_enabled());
+    if !(won_dialogs_on && depth > 0) && lobby_covered() && lobby_modal_open() {
+        super::super::mailbox(|m| m.stack.clear());
+    }
+    let rest = event.filter(|e| !offer_lobby(e)).map(|e| ee_won_gui::platwm::EeWonPlatEvent::of_input(e.input, e.text));
+    ee_won_gui::gamewin::drive(rest);
 }
 
 /// The lobby's window manager has a modal dialog up (UI thread).
@@ -71,50 +69,27 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     super::choose_stack(state, ScreenId::is_enabled)
 }
 
-/// The platform wait's filter (UI thread): `None` as a wait begins, then each event; true takes the event.
-fn lobby_wait_filter(event: Option<&PlatInput<'_>>) -> bool {
-    let Some(input) = event else {
-        use ee_won_lobby::lanview::LobbyDialogKind;
-        let depth = ee_won_lobby::lanview::dialog_depth();
-        let dlg = ee_won_lobby::lanview::active_dialog();
-        let internet_dialog =
-            matches!(dlg.as_ref().map(|d| d.kind), Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
-        let won_dialogs_on =
-            ScreenId::WonDialogs.is_enabled() || (internet_dialog && ScreenId::WonInternet.is_enabled());
-        let covered = lobby_covered();
-        let modal = lobby_modal_open();
-        MODAL_PUMP.with(|pump| {
-            pump.on_wait(depth, won_dialogs_on, covered, modal, super::super::pump_begin, || {
-                super::super::mailbox(|m| m.stack.clear())
-            });
-        });
-        return false;
-    };
+/// A pumped event offered to the iced screens over the lobby: true when one took it.
+fn offer_lobby(e: &PumpedEvent<'_>) -> bool {
     if !lobby_covered() {
         return false;
     }
-    // the screen stack's routing (`offer`'s): buttons and the wheel by the screen's hit test; keys and text to the
-    // screen, with its focused input's paste. Unlike over a game screen, every key is the screen's: the lobby's own
-    // windows under it are not shown, so none of their (invisible) inputs may take one.
-    let event = match *input {
-        PlatInput::Mouse { event_type, button, wheel } => {
-            return events::mouse_event(event_type, button, wheel).is_some_and(super::super::offer_mouse);
+    let event_type = e.input.event_type;
+    if let Some(event) = events::mouse_event(event_type, e.mouse.button, e.mouse.wheel) {
+        return super::super::offer_mouse(event);
+    }
+    let key =
+        KeyInput { event_type, virtual_key: e.key.virtual_key, modifiers: e.key.modifiers, repeat: e.key.repeat != 0 };
+    let event = events::key_event(key).or_else(|| {
+        events::text_event(TextInput { event_type, bytes: &e.text.text, cursor: e.text.cursor, length: e.text.length })
+    });
+    let Some(event) = event else {
+        // the window's focus: the screen's too, and still the lobby's
+        if let Some(event) = events::window_event(event_type) {
+            super::super::deliver_key(event, false);
         }
-        PlatInput::Key { event_type, virtual_key, modifiers, repeat } => {
-            events::key_event(KeyInput { event_type, virtual_key, modifiers, repeat })
-        }
-        PlatInput::Text { event_type, text, cursor, length } => {
-            events::text_event(TextInput { event_type, bytes: text, cursor, length })
-        }
-        PlatInput::Other { event_type } => {
-            // the window's focus: the screen's too, and still the lobby's
-            if let Some(event) = events::window_event(event_type) {
-                super::super::deliver_key(event, false);
-            }
-            return false;
-        }
+        return false;
     };
-    let Some(event) = event else { return false };
     let focused = super::super::mailbox(|m| m.text_focused);
     super::super::deliver_key(event, focused);
     true

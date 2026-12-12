@@ -17,6 +17,7 @@ use ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
 use ee_render::dx7::api::SurfaceDescription;
+use ee_render::gfx::draw_list::DrawList;
 use ee_render::gfx::effect_confirm::EeGfxConfirmGoal;
 use ee_render::gfx::effect_glow::EeGfxGlowArea;
 use ee_render::gfx::effect_obj::{
@@ -353,9 +354,14 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
     super::gfxops_direct::surface_lock(surface, false);
     super::release_counted(surface);
-    let mut x = super::ro_raster::ee_gamecpp_ro_raster();
+    let mut table = super::ro_raster::ee_gamecpp_ro_raster();
+    let mut x = DrawList::unread(table.resources());
     let (polygons, vertices) = (sizes.polygons as u32, sizes.vertices as u32);
-    let model = x.create_model(polygons, vertices, 0, "volcano model", 1);
+    let model = x.create_model(
+        ee_render::renderer::built_models::ModelCounts { polygons, vertices, sub_models: 0 },
+        "volcano model",
+        1,
+    );
     // (the model of an earlier build, `Repair`'s: the original's leaked)
     if let old @ EeGfxModel::Built(_) = std::mem::replace(&mut head(e).volcano_model, model) {
         x.model_dereference(old);
@@ -402,6 +408,7 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         let texture = ee_render::gfx::effect_reads::Gobj(head(e).graphic_object as usize).texture(0);
         x.model_texture(model, EeGfxTexture::loaded(texture));
     }
+    x.replay(&mut table);
     result as i32
 }
 

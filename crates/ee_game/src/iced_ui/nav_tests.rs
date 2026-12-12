@@ -344,6 +344,30 @@ fn the_campaign_screen_is_drawn_under_the_custom_campaign_dialog() {
 }
 
 #[test]
+fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
+    // the chat log (form 29) pushed over the main game form (11, the toolkit's): drawn over it, its form id on top of
+    // the merged stack, popped back to the game; the model's label holds the log
+    const GAME: u32 = 11;
+    assert_eq!(model_backed(FORM_CHAT_LOG), Some(ScreenId::ChatLog));
+    let mut nav = Nav::default();
+    nav.push(ScreenId::MainMenu, &[]);
+    nav.push(ScreenId::ChatLog, &[GAME]);
+    assert_eq!(nav.top(&[GAME]), Some(ScreenId::ChatLog));
+    assert_eq!(nav.drawn(&[GAME]), vec![(ScreenId::ChatLog, 1)]);
+    assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME, FORM_CHAT_LOG]);
+    let model = nav.model_of(FORM_CHAT_LOG).unwrap();
+    model.label_append(1, b"  - a\n");
+    model.label_append(1, b"  - b\n");
+    assert_eq!(model.label(1), b"  - a\n  - b\n");
+    assert!(!model.label_centered(1));
+    model.set_label_centered(1, true);
+    assert!(model.label_centered(1));
+    assert_eq!(nav.pop(&[GAME]), Some(ScreenId::ChatLog));
+    assert_eq!(nav.top(&[GAME]), None);
+    assert_eq!(nav.merged(&[GAME]), vec![MAIN, GAME]);
+}
+
+#[test]
 fn the_campaign_editor_is_model_backed_and_its_model_keeps_its_controls() {
     use crate::screens::campaign_editor::{EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_NEW};
     assert_eq!(model_backed(24), Some(ScreenId::CampaignEditor));

@@ -1849,7 +1849,6 @@ shims! {
     fn tp_message(text: EeScreensShimText, close: bool) = scr_direct::tp_message;
     fn tp_mg_chat_log(text: EeScreensShimText) = es_direct::tp_mg_chat_log;
     fn tp_ch_chat(text: EeScreensShimText) = es_direct::tp_ch_chat;
-    fn tp_cl_append(text: EeScreensShimText) = scr_direct::tp_cl_append;
     fn tp_campaign_name(text: EeScreensShimText) = es_direct::tp_campaign_name;
     fn tp_campaign_description(text: EeScreensShimText) = es_direct::tp_campaign_description;
     fn tp_campaign_first(text: EeScreensShimText) = es_direct::tp_campaign_first;

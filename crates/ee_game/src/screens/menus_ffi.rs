@@ -48,8 +48,34 @@ pub(crate) enum ControlCall<'a> {
     /// `SetCurrentSelection(line)`: the selection-changed trigger's event fires
     ComboSelect(u32),
     ComboSelection,
+    /// a text label's `AppendText`
+    AppendLabel(&'a [u8]),
+    /// a text label's `SetAlignment`: centred (true) or left aligned
+    CenterLabel(bool),
     /// `SetDisplayMode(mode)`
     DisplayMode(u32),
+    /// `SetTriggerEvent(trigger, event)` on a control
+    Trigger(crate::iced_ui::nav::Trigger, u32),
+    /// `SetStringTableID(id)`: the control's help string
+    StringId(u32),
+    /// the form's `AddHotKey` and `RemoveAllHotKeys`
+    HotKey(crate::iced_ui::nav::HotKey),
+    ClearHotKeys,
+    /// a radio button's `Check` (the event hung on its check fires when it was not checked) and `GetIsChecked`
+    CheckRadio,
+    RadioChecked,
+    /// an edit box's text (`GetText`)
+    EditText,
+    /// a check box's `SetChecked` (the event hung on its check or uncheck fires) and `GetIsChecked`
+    SetChecked(bool),
+    Checked,
+    /// a text label's text as a number (`GetTextAsInt(0)`)
+    LabelNumber,
+    /// diplomacy's tribute buttons: the pending tribute set (what their texts held) and read
+    SetTribute(i32),
+    Tribute,
+    /// the control whose trigger fired the running event (its index; 0 for none)
+    Entity,
     /// the form's map backdrop's `RemoveBackground` (background -2; the control is unused)
     RemoveBackdrop,
     /// a background's `SetVisibility` (the control is the background's id)
@@ -102,6 +128,14 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             (Value(0), None)
         }
         ControlCall::Label => (Text(m.label(control)), None),
+        ControlCall::AppendLabel(text) => {
+            m.label_append(control, text);
+            (Value(0), None)
+        }
+        ControlCall::CenterLabel(centered) => {
+            m.set_label_centered(control, centered);
+            (Value(0), None)
+        }
         ControlCall::SetSelectionEvent(event) => {
             m.set_selection_event(control, event);
             (Value(0), None)
@@ -120,6 +154,34 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             m.set_display_mode(control, mode);
             (Value(0), None)
         }
+        ControlCall::Trigger(trigger, event) => {
+            m.set_trigger(control, trigger, event);
+            (Value(0), None)
+        }
+        ControlCall::StringId(id) => {
+            m.set_string_id(control, id);
+            (Value(0), None)
+        }
+        ControlCall::HotKey(hot_key) => {
+            m.add_hot_key(hot_key);
+            (Value(0), None)
+        }
+        ControlCall::ClearHotKeys => {
+            m.clear_hot_keys();
+            (Value(0), None)
+        }
+        ControlCall::CheckRadio => (Value(0), m.check_radio(control)),
+        ControlCall::RadioChecked => (Value(m.radio_checked(control) as u32), None),
+        ControlCall::EditText => (Text(m.edit_text(control)), None),
+        ControlCall::SetChecked(checked) => (Value(0), m.set_checked(control, checked)),
+        ControlCall::Checked => (Value(m.checked(control) as u32), None),
+        ControlCall::LabelNumber => (Value(crate::campaign::atoi(&m.label(control)) as u32), None),
+        ControlCall::SetTribute(amount) => {
+            m.set_tribute(control, amount);
+            (Value(0), None)
+        }
+        ControlCall::Tribute => (Value(m.tribute(control) as u32), None),
+        ControlCall::Entity => (Value(m.entity()), None),
         ControlCall::RemoveBackdrop => {
             m.remove_backdrop();
             (Value(0), None)
@@ -177,6 +239,105 @@ impl ControlAnswer {
 
 impl Form {
     pub(crate) fn op(&mut self, op: u32, a: u32, b: u32, c: u32, d: u32) -> u32 {
+        // no form: a model-backed screen's open or event. The chat log's label ops name its form; the others are
+        // the top screen's controls' and hot keys' (the in-game options menu's open)
+        if self.0.is_null() {
+            use crate::screens::chat::{
+                EE_SCREENS_OP_CH_HOT_KEY, EE_SCREENS_OP_CH_KEYBOARD_CAPTURED, EE_SCREENS_OP_CH_KEYBOARD_EVENT,
+                EE_SCREENS_OP_CH_SEND_KEYS, EE_SCREENS_OP_CH_TABBED_TO, EE_SCREENS_OP_CH_TAB_STOP,
+                EE_SCREENS_OP_CL_BEGIN, EE_SCREENS_OP_CL_CENTER, EE_SCREENS_OP_CL_END,
+            };
+            use crate::screens::diplomacy::{
+                EE_SCREENS_OP_DS_BG, EE_SCREENS_OP_DS_BUTTON_NUMBER, EE_SCREENS_OP_DS_DISABLE, EE_SCREENS_OP_DS_FG,
+                EE_SCREENS_OP_DS_LABEL_NUMBER, EE_SCREENS_OP_DS_UV,
+            };
+            use crate::screens::main_game_options::{
+                EE_SCREENS_OP_GO_HOT_KEY, EE_SCREENS_OP_GO_REMOVE_HOT_KEYS, EE_SCREENS_OP_GO_STRING_ID,
+            };
+            use crate::screens::settings_form::EE_SCREENS_OP_TRIGGER_HERE;
+            use crate::screens::settings_form::{
+                EE_SCREENS_OP_CHECKBOX, EE_SCREENS_OP_CHECK_RADIO, EE_SCREENS_OP_LABEL_NUMBER, EE_SCREENS_OP_RADIO,
+                EE_SCREENS_OP_SET_CHECKBOX,
+            };
+            const LOG: (u32, u32) = (crate::iced_ui::FORM_CHAT_LOG, crate::iced_ui::chat_log::CTL_LOG);
+            let top = || crate::iced_ui::nav_top_form();
+            let call = match op {
+                EE_SCREENS_OP_CL_BEGIN => {
+                    control_call(LOG.0, LOG.1, ControlCall::LabelClear);
+                    Some((LOG.0, LOG.1, ControlCall::CenterLabel(false)))
+                }
+                EE_SCREENS_OP_CL_CENTER => Some((LOG.0, LOG.1, ControlCall::CenterLabel(true))),
+                // the label shows its last line
+                EE_SCREENS_OP_CL_END => {
+                    let lines = control_call(LOG.0, LOG.1, ControlCall::LabelLineCount).value();
+                    Some((LOG.0, LOG.1, ControlCall::LabelStartLine(lines.wrapping_sub(1))))
+                }
+                EE_SCREENS_OP_SHOW => top().map(|f| (f, a, ControlCall::DisplayMode(b))),
+                // (control, the trigger, event)
+                EE_SCREENS_OP_TRIGGER_HERE => {
+                    let trigger = crate::iced_ui::nav::Trigger::of(b);
+                    top().zip(trigger).map(|(f, t)| (f, a, ControlCall::Trigger(t, c)))
+                }
+                EE_SCREENS_OP_GO_STRING_ID => top().map(|f| (f, a, ControlCall::StringId(b))),
+                EE_SCREENS_OP_GO_HOT_KEY => {
+                    let hot_key = crate::iced_ui::nav::HotKey {
+                        key: a,
+                        modifier: crate::iced_ui::nav::HotKey::NO_MODIFIER,
+                        event: b,
+                    };
+                    top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
+                }
+                EE_SCREENS_OP_GO_REMOVE_HOT_KEYS => top().map(|f| (f, 0, ControlCall::ClearHotKeys)),
+                // the chat input's: Enter, its other hot keys (Escape, Tab, Shift+Tab) and its recipients' radios
+                EE_SCREENS_OP_CH_SEND_KEYS => {
+                    let hot_key = crate::iced_ui::nav::HotKey {
+                        key: crate::iced_ui::nav::HotKey::KEY_RETURN,
+                        modifier: crate::iced_ui::nav::HotKey::NO_MODIFIER,
+                        event: a,
+                    };
+                    top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
+                }
+                EE_SCREENS_OP_CH_HOT_KEY => {
+                    let hot_key = crate::iced_ui::nav::HotKey { key: a, modifier: b, event: c };
+                    top().map(|f| (f, 0, ControlCall::HotKey(hot_key)))
+                }
+                EE_SCREENS_OP_CHECK_RADIO => top().map(|f| (f, a, ControlCall::CheckRadio)),
+                EE_SCREENS_OP_RADIO => top().map(|f| (f, a, ControlCall::RadioChecked)),
+                // diplomacy's: its check boxes, labels as numbers, the pending tributes and the clicked button
+                EE_SCREENS_OP_SET_CHECKBOX => top().map(|f| (f, a, ControlCall::SetChecked(b != 0))),
+                EE_SCREENS_OP_CHECKBOX => top().map(|f| (f, a, ControlCall::Checked)),
+                EE_SCREENS_OP_LABEL_NUMBER => {
+                    if let Some(f) = top() {
+                        let text = (b as i32).to_string();
+                        return control_call(f, a, ControlCall::SetLabel(text.as_bytes())).value();
+                    }
+                    None
+                }
+                EE_SCREENS_OP_DS_LABEL_NUMBER => top().map(|f| (f, a, ControlCall::LabelNumber)),
+                EE_SCREENS_OP_DS_BUTTON_NUMBER => top().map(|f| (f, a, ControlCall::Tribute)),
+                EE_SCREENS_OP_ENTITY_INDEX => top().map(|f| (f, 0, ControlCall::Entity)),
+                // the status icons' pictures, the rows' colours and the locked teams' disabled boxes: the iced dialog
+                // draws them from the players' records
+                EE_SCREENS_OP_DS_UV | EE_SCREENS_OP_DS_BG | EE_SCREENS_OP_DS_FG | EE_SCREENS_OP_DS_DISABLE
+                    if top().is_some() =>
+                {
+                    return 0
+                }
+                // the keyboard's focus: the iced screen's text input keeps it
+                EE_SCREENS_OP_CH_TABBED_TO
+                | EE_SCREENS_OP_CH_KEYBOARD_EVENT
+                | EE_SCREENS_OP_CH_KEYBOARD_CAPTURED
+                | EE_SCREENS_OP_CH_TAB_STOP
+                    if top().is_some() =>
+                {
+                    return 0
+                }
+                _ => None,
+            };
+            if let Some((form, control, call)) = call {
+                return control_call(form, control, call).value();
+            }
+        }
         // a model-backed screen's form (`a`): its controls are its model's
         if model_backed(a) {
             use crate::screens::custom_campaign::*;
@@ -242,6 +403,12 @@ impl Form {
     }
     /// A text, `None` when the host says it is missing (`usize::MAX`).
     pub(crate) fn get_checked(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
+        // no form: a model-backed screen's edit box (the chat input's line)
+        if self.0.is_null() && which == EE_SCREENS_TEXT_EDIT {
+            if let Some(form) = crate::iced_ui::nav_top_form() {
+                return Some(control_call(form, arg, ControlCall::EditText).text());
+            }
+        }
         {
             use crate::screens::custom_campaign::{EE_SCREENS_TEXT_FORM_LABEL, EE_SCREENS_TEXT_FORM_LIST_DATA};
             let call = match which {
@@ -278,6 +445,26 @@ impl Form {
         self.get_checked(which, arg).unwrap_or_default()
     }
     pub(crate) fn put(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+        // no form: the chat log's label, or the top screen's button texts (the in-game options menu's open)
+        if self.0.is_null() {
+            let call = match which {
+                crate::screens::chat::EE_SCREENS_TEXT_CL_APPEND => Some((
+                    crate::iced_ui::FORM_CHAT_LOG,
+                    crate::iced_ui::chat_log::CTL_LOG,
+                    ControlCall::AppendLabel(text),
+                )),
+                crate::screens::main_game_options::EE_SCREENS_TEXT_GO_BUTTON | EE_SCREENS_TEXT_LABEL => {
+                    crate::iced_ui::nav_top_form().map(|f| (f, arg, ControlCall::SetLabel(text)))
+                }
+                // a tribute button's text: its pending tribute (diplomacy's ledger, typed on the model)
+                crate::screens::diplomacy::EE_SCREENS_TEXT_DS_BUTTON => crate::iced_ui::nav_top_form()
+                    .map(|f| (f, arg, ControlCall::SetTribute(crate::campaign::atoi(text)))),
+                _ => None,
+            };
+            if let Some((form, control, call)) = call {
+                return control_call(form, control, call).value();
+            }
+        }
         if model_backed(arg >> 16) {
             let call = match which {
                 crate::screens::custom_campaign::EE_SCREENS_TEXT_FORM_LIST_APPEND => {
