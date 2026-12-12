@@ -1118,6 +1118,19 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if let Some(id) = snapshot.player_headings.player_row_id(i) {
+            if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(id) {
+                if group < 0 || group == 4 {
+                    let (x, y) = check.origin();
+                    let (shown, on) = check.state(&snapshot.player_checks);
+                    out.push(format!(
+                        "  c{i} UICheckBox id=0x{id:x} ix={i} g={} r={x},{y},{},{} m={} bg=0,0,0,0 b=0 h=0 k={} label=none",
+                        player_groups[0], x + 19, y + 19, u8::from(shown), u8::from(on)
+                    ));
+                }
+                continue;
+            }
+        }
         if let Some(arrow) = snapshot.player_headings.tech_arrow_at(i) {
             if group < 0 || group == 5 {
                 let y = 240 + arrow as u32 * 31;

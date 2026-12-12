@@ -1130,6 +1130,18 @@ pub(crate) fn player_selector(word: &str) -> bool {
     }
 }
 
+pub(crate) fn player_row_id(word: &str) -> Option<u32> {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.player_row_id(strtoul_0(n)),
+        None => Some(strtoul_0(word)),
+    }
+}
+
+pub(crate) fn player_check(word: &str) -> Option<crate::screens::editor_players::PlayerCheck> {
+    crate::screens::editor_players::PlayerCheck::by_id(player_row_id(word)?)
+}
+
 pub(crate) fn max_players(word: &str) -> bool {
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {
