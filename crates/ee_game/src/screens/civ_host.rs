@@ -29,16 +29,6 @@ fn main_button<C: Cpp + ?Sized>(c: &mut C, which: i64) -> usize {
     }
 }
 
-/// The push of a model-backed screen's form `form` (its screen and its open event).
-fn push_model_backed(form: u32) {
-    #[cfg(not(test))]
-    if form == FORM_CHOICE as u32 {
-        crate::screens::civ_choice_ffi::push();
-    }
-    #[cfg(test)]
-    let _ = form;
-}
-
 /// The op `op` (`EE_SCREENS_CBW_*`) on `p` with `a`, `b`, `cc` and `text`; its texts and values in `out`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn op<C: Cpp + ?Sized>(
@@ -53,16 +43,6 @@ pub(crate) fn op<C: Cpp + ?Sized>(
 ) -> i64 {
     let t = EeScreensShimText::of(c_str(text));
     match op {
-        // a model-backed screen's form is never created: its screen pushed (and its open event run), found on the
-        // screen stack, its events its own
-        EE_SCREENS_CBW_PUSH if !crate::iced_ui::creates_toolkit_form(a as u32) => {
-            push_model_backed(a as u32);
-            0
-        }
-        EE_SCREENS_CBW_CURRENT_IS if !crate::iced_ui::creates_toolkit_form(a as u32) => {
-            (crate::iced_ui::nav_top_form() == Some(a as u32)) as i64
-        }
-        EE_SCREENS_CBW_FORM_EVENTS if !crate::iced_ui::creates_toolkit_form(a as u32) => 0,
         EE_SCREENS_CBW_CLOSE_FORM => c.cbh_close_form() as i64,
         EE_SCREENS_CBW_STRING => {
             let result = c.cbh_string_load(a as u32);

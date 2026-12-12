@@ -709,7 +709,7 @@ pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_voi
     if let Some(result) = crate::screens::camera_ffi::dispatch(&mut host, event) {
         return result;
     }
-    if let Some(result) = crate::screens::civ_builder_ffi::dispatch(&mut host, event) {
+    if let Some(result) = crate::screens::civ_builder_ffi::dispatch(event) {
         return result;
     }
     if let Some(result) = crate::screens::debug_sound_ffi::dispatch(&mut host, event) {

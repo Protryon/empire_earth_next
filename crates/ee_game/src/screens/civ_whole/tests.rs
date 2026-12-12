@@ -680,3 +680,18 @@ fn edit_rules() {
     assert_eq!(e.points_left(), (-5i32) as u32);
     assert!(e.add_upgrade(&mut h, 2), "an unsigned compare: a negative left is plenty");
 }
+
+#[test]
+fn builder_events_use_the_model_form_id_and_the_game_session() {
+    use crate::screens::{civ_builder::EE_SCREENS_GAME_CB_FORM_ID, save_load::EE_SCREENS_GAME_MULTIPLAYER_SESSION};
+
+    let mut h = Fake::new();
+    assert_eq!(event_call(&mut h, FORM_SAVE as usize, EE_SCREENS_GAME_CB_FORM_ID, 0), Some(FORM_SAVE as u32));
+    for multiplayer in [false, true] {
+        h.multiplayer = multiplayer;
+        assert_eq!(
+            event_call(&mut h, FORM_BUILDER as usize, EE_SCREENS_GAME_MULTIPLAYER_SESSION, 0),
+            Some(multiplayer as u32)
+        );
+    }
+}

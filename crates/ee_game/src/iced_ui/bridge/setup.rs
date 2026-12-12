@@ -1,7 +1,4 @@
-//! Live toolkit host adapters and the executor for the setup screens (Random Map, Civ Builder, Civ Choice; lane P3-2).
-
-#[cfg(not(test))]
-use ee_ui::direct::Cpp;
+//! Model adapters and the executor for the setup screens (Random Map, Civ Builder, Civ Choice; lane P3-2).
 
 #[cfg(not(test))]
 use super::super::actions::SetupAction;
@@ -103,15 +100,15 @@ impl civ_builder::CivUiHost for LiveCivHost {
 }
 
 /// The builder's snapshot from its model (its forms are model-backed: `screens::civ_builder_model`), with the
-/// dialog of the builder's form on top of all (`active_form`, else the screen stack's top).
+/// dialog identified by the screen being read.
 #[cfg(not(test))]
-pub(crate) fn read_civ_builder_snapshot(active_form: u32) -> civ_builder::Snapshot {
-    let active = if active_form != 0 { active_form } else { crate::iced_ui::nav_top_form().unwrap_or(0) };
+pub(crate) fn read_civ_builder_snapshot(screen: super::super::ScreenId) -> civ_builder::Snapshot {
+    let active = screen.toolkit_form().expect("builder screen id");
     civ_builder::Snapshot::read(&mut LiveCivHost, active)
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action) {
+fn dispatch_civ_builder_action(action: civ_builder::Action) {
     use crate::screens::civ_builder::{
         EE_SCREENS_CB_POTENTIAL_SELECTED, EE_SCREENS_CB_PURCHASE, EE_SCREENS_CB_PURCHASED_SELECTED,
         EE_SCREENS_CB_RETURNED,
@@ -121,8 +118,7 @@ pub(crate) fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action
     };
     match action {
         civ_builder::Action::Event(event) => {
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::civ_builder_ffi::dispatch(&mut host, event);
+            crate::screens::civ_builder_ffi::dispatch(event);
         }
         civ_builder::Action::BuyUpgrade { line } => {
             let h = &mut crate::screens::civ_whole_ffi::Host;
@@ -130,9 +126,8 @@ pub(crate) fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action
             if list != 0 {
                 h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
             }
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::civ_builder_ffi::dispatch(&mut host, EE_SCREENS_CB_POTENTIAL_SELECTED);
-            crate::screens::civ_builder_ffi::dispatch(&mut host, EE_SCREENS_CB_PURCHASE);
+            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_POTENTIAL_SELECTED);
+            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASE);
         }
         civ_builder::Action::ReturnUpgrade { line } => {
             let h = &mut crate::screens::civ_whole_ffi::Host;
@@ -140,9 +135,8 @@ pub(crate) fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action
             if list != 0 {
                 h.v(EE_SCREENS_CBW_L_SELECT, list, line as i64, 0, 0);
             }
-            let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-            crate::screens::civ_builder_ffi::dispatch(&mut host, EE_SCREENS_CB_PURCHASED_SELECTED);
-            crate::screens::civ_builder_ffi::dispatch(&mut host, EE_SCREENS_CB_RETURNED);
+            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASED_SELECTED);
+            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_RETURNED);
         }
         civ_builder::Action::SetEditText { form: form_id, control, text } => {
             crate::screens::civ_whole_ffi::Host.vt(
@@ -160,8 +154,7 @@ pub(crate) fn dispatch_civ_builder_action(form: Cpp, action: civ_builder::Action
                 }
             });
             if let Some(ev) = event {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                crate::screens::civ_builder_ffi::dispatch(&mut host, ev);
+                crate::screens::civ_builder_ffi::dispatch(ev);
             }
         }
         civ_builder::Action::Scroll { form: form_id, control, offset } => {
@@ -222,7 +215,7 @@ impl civ_choice::CivChoiceUiHost for ModelCivChoiceHost {
 
 /// The civilization choice's snapshot, from its model (it has no toolkit form).
 #[cfg(not(test))]
-pub(crate) fn read_civ_choice_snapshot(_form: Cpp) -> civ_choice::Snapshot {
+pub(crate) fn read_civ_choice_snapshot() -> civ_choice::Snapshot {
     let model = crate::iced_ui::with_civ_choice(|m| m.form.clone());
     civ_choice::Snapshot::read(&mut ModelCivChoiceHost(model))
 }
@@ -233,9 +226,9 @@ fn no_form() -> crate::screens::menus_ffi::Form {
     crate::screens::menus_ffi::Form(std::ptr::null_mut(), std::ptr::null_mut())
 }
 
-/// One setup action on `form` (the UI's lock held).
+/// One setup action (the UI's lock held).
 #[cfg(not(test))]
-pub(super) fn run_setup_action(form: Cpp, action: SetupAction) {
+pub(super) fn run_setup_action(action: SetupAction) {
     match action {
         // the lobby's form is model-backed (screens::lobby_model): its controls are the model's, the event's control
         // its index
@@ -252,7 +245,7 @@ pub(super) fn run_setup_action(form: Cpp, action: SetupAction) {
         }
         SetupAction::LobbyAct { control, act } => crate::screens::lobby_form_ffi::act(control, act),
         SetupAction::SettingsAct { control, act } => crate::screens::settings_form_ffi::act(control, act),
-        SetupAction::CivBuilder(act) => dispatch_civ_builder_action(form, act),
+        SetupAction::CivBuilder(act) => dispatch_civ_builder_action(act),
         SetupAction::CivChoice(act) => match act {
             civ_choice::Action::SelectCiv(line) => crate::screens::civ_choice_ffi::click_line(line),
             civ_choice::Action::Event(event) => crate::screens::civ_choice_ffi::event(event),

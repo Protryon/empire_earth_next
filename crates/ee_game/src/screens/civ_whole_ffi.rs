@@ -23,6 +23,10 @@ impl CbHost for Host {
                 crate::screens::civ_builder_ffi::push(form);
                 0
             }
+            Some(FormOp::PushChoice) => {
+                crate::screens::civ_choice_ffi::push();
+                0
+            }
             Some(FormOp::Fill(form)) => {
                 fill_file_list(form);
                 0
