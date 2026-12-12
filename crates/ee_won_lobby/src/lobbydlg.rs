@@ -94,10 +94,6 @@ pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> Opti
             call(K::SetPos, b as i32 as isize, c as i32 as isize);
             0
         }
-        O::SubscribeBroadcast => {
-            call(K::Subscribe, (b != 0) as isize, 0);
-            0
-        }
         _ => return None,
     })
 }
@@ -326,14 +322,19 @@ pub enum EeWonLobbyDlgOp {
     TitleText,
     // ---- round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
     /// `((Button*)a)->mControlId = b`.
+    #[cfg(test)]
     ButtonSetControlId,
     /// `((Component*)a)->SubscribeToBroadcast(b != 0)` (the dialog).
+    #[cfg(test)]
     SubscribeBroadcast,
     /// `((BrowserComponent*)a)->ShowFiles(LobbyGetSysTOUPath(), LobbyGetGameTOUPath(), false)`.
+    #[cfg(test)]
     BrowserShowTou,
     /// `((BrowserComponent*)a)->GetHTMLView()->SetOffsets(0, 0)`.
+    #[cfg(test)]
     BrowserTop,
     /// `((GotHTTPDocumentEvent*)a)->mOp->GetNum(EE_WON_HTTPDOC_TYPE)`.
+    #[cfg(test)]
     HttpDocType,
     /// `((ListArea*)a)->BeginUpdate()`.
     ListBeginUpdate,
@@ -358,34 +359,49 @@ pub enum EeWonLobbyDlgOp {
     IdsPush,
     /// `InsertItem(new NetworkAdapterListItem(0), -1); SetString(0, 0, ChooseNetworkAdapterDialog_Default_String,
     /// NULL)` on the list `a`.
+    #[cfg(test)]
     AdapterAddDefault,
     /// `IPAddr::GetLocalHost()`.
+    #[cfg(test)]
     LocalHost,
     /// `((ListArea*)a)->SetSelItem(b, c != 0)`.
+    #[cfg(test)]
     ListSetSel,
     /// `((ListArea*)a)->GetNumItems()`.
+    #[cfg(test)]
     ListNumItems,
     /// `LobbyGetNetAddresses(aList, true)` into a new list; the list (freed by `AdaptersFree`).
+    #[cfg(test)]
     AdaptersGet,
     /// the number of addresses in the list `a`.
+    #[cfg(test)]
     AdaptersCount,
     /// the `b`-th address's `mHandle` of the list `a`.
+    #[cfg(test)]
     AdapterHandle,
     /// the `b`-th address's `GUIString(mName).length()` of the list `a`.
+    #[cfg(test)]
     AdapterNameLength,
     /// `((MultiListArea*)a)->InsertItem(new NetworkAdapterListItem(b), -1)`.
+    #[cfg(test)]
     AdapterInsertRow,
     /// `SetString(GetNumItems() - 1, 0, GUIString(the c-th address of the list b's mName), NULL)` on the list `a`.
+    #[cfg(test)]
     AdapterSetName,
     /// `SetString(GetNumItems() - 1, 0, ChooseNetworkAdapterDialog_Unknown_String, NULL)` on the list `a`.
+    #[cfg(test)]
     AdapterSetUnknownName,
     /// `SetString(GetNumItems() - 1, 1, IPAddr(b, 0).GetHostString(true), NULL)` on the list `a`.
+    #[cfg(test)]
     AdapterSetAddress,
     /// frees the list `a` (the original's local list).
+    #[cfg(test)]
     AdaptersFree,
     /// `((ListArea*)a)->GetSelItem()`.
+    #[cfg(test)]
     ListGetSel,
     /// `((NetworkAdapterListItem*)a)->mHost`.
+    #[cfg(test)]
     AdapterHost,
     // ---- round 3: CreditsDialog
     /// `a->AddRef()` (a `SmartPtr` assignment's).
@@ -510,6 +526,7 @@ pub enum EeWonLobbyDlgOp {
     /// `delete (GUIString*)a`.
     TitleFree,
     /// `((MultiListArea*)a)->SetString(0, 0, ChooseNetworkAdapterDialog_Default_String, NULL)`.
+    #[cfg(test)]
     AdapterSetDefaultName,
     /// `GUIString((const char*)a).length()` (a found file's name).
     #[cfg(test)]
@@ -807,14 +824,19 @@ const OC_CANCEL: usize = 3;
 const OC_CLOSE: usize = 4;
 const OC_COMPONENT: usize = 5;
 const OC_BACK: usize = 6;
+#[cfg(test)]
 const TOU_BROWSER: usize = 0;
+#[cfg(test)]
 const TOU_AGREE: usize = 1;
+#[cfg(test)]
 const TOU_ACCEPT: usize = 2;
+#[cfg(test)]
 const TOU_REJECT: usize = 3;
 const BU_LIST: usize = 0;
 const BU_SIMPLE_LIST: usize = 1;
 const BU_BOX: usize = 2;
 const BU_SIMPLE_BOX: usize = 3;
+#[cfg(test)]
 const AD_LIST: usize = 0;
 const CD_CREDITS: usize = 0;
 #[cfg(test)]
@@ -832,6 +854,7 @@ pub(crate) const DIALOG_OK: isize = 100001;
 #[cfg(test)]
 const DIALOG_CANCEL: isize = 100002;
 /// `HTTPDocType_TOU` (WONRouting.h): the terms of use document.
+#[cfg(test)]
 const HTTPDOC_TYPE_TOU: isize = 1;
 
 /// One lobby dialog's Rust half.
@@ -855,6 +878,7 @@ pub struct EeWonLobbyDlg {
     /// StatusDialog's `mStartTick` (its constructor's tick, set through `SetStartTick`).
     start_tick: SyncCell<u32>,
     /// TOUDialog's `mNeedGenHTML` (false from its constructor).
+    #[cfg(test)]
     need_gen_html: SyncCell<bool>,
     /// BadUserDialog's `mIsSimple` (false from its constructor).
     is_simple: SyncCell<bool>,
@@ -972,6 +996,7 @@ impl EeWonLobbyDlg {
             action_type: SyncCell::new(0),
             reason_optional: SyncCell::new(false),
             start_tick: SyncCell::new(0),
+            #[cfg(test)]
             need_gen_html: SyncCell::new(false),
             is_simple: SyncCell::new(false),
             scroll_text: SyncCell::new(0),
@@ -1004,9 +1029,6 @@ impl EeWonLobbyDlg {
             if let Some(r) = crate::widgets::dlg_op(self.dialog as isize, op, a, b, c) {
                 return r;
             }
-            if let Some(r) = crate::ctlgame::dlg_op(self.dialog as isize, op, a, b, c) {
-                return r;
-            }
             if let Some(r) = crate::modelobj::dlg_op(op, a, b) {
                 return r;
             }
@@ -1018,7 +1040,6 @@ impl EeWonLobbyDlg {
                 let out = |o, x, y, z| {
                     crate::lobbytext::dlg_op(o, x, y)
                         .or_else(|| crate::widgets::dlg_op(self.dialog as isize, o, x, y, z))
-                        .or_else(|| crate::ctlgame::dlg_op(self.dialog as isize, o, x, y, z))
                         .unwrap_or_else(|| self.host_op(o, x, y, z))
                 };
                 if let Some(r) = crate::dlgsplit::game_op(op, a, b, c, &out, self.host) {
@@ -1097,6 +1118,7 @@ impl EeWonLobbyDlg {
             self.op(Op::AddChild, self.scroll_text.get(), 0, 0);
             self.on(CD_CREDITS, Op::SetVisible, 0, 0);
         }
+        #[cfg(test)]
         if self.kind == EeWonLobbyDlgKind::Tou {
             self.on(TOU_ACCEPT, Op::ButtonSetControlId, 1, 0);
             self.on(TOU_REJECT, Op::ButtonSetControlId, -1, 0);
@@ -1107,6 +1129,7 @@ impl EeWonLobbyDlg {
 
     /// TOUDialog::Reset: the terms page rebuilt if new terms arrived, scrolled to the top, agree unticked, accept
     /// disabled.
+    #[cfg(test)]
     fn tou_reset(&self) {
         if self.need_gen_html.get() {
             self.need_gen_html.set(false);
@@ -1149,6 +1172,7 @@ impl EeWonLobbyDlg {
 
     /// ChooseNetworkAdapterDialog::Reset: the default row and one row per adapter (name, address), the one in use
     /// selected.
+    #[cfg(test)]
     fn adapter_reset(&self) {
         let list = self.ctl(AD_LIST);
         self.op(Op::ListBeginUpdate, list, 0, 0);
@@ -1180,6 +1204,7 @@ impl EeWonLobbyDlg {
     }
 
     /// ChooseNetworkAdapterDialog::GetSelectedAddress: the selected row's address, else the local host.
+    #[cfg(test)]
     fn selected_address(&self) -> u32 {
         let item = self.op(Op::ListGetSel, self.ctl(AD_LIST), 0, 0);
         let host = if item != 0 { Some(self.op(Op::AdapterHost, item, 0, 0) as u32) } else { None };
@@ -1190,12 +1215,14 @@ impl EeWonLobbyDlg {
     fn event(&self, event: isize, kind: u32, component: isize) {
         let text_changed = kind == EeWonLobbyDlgEvent::InputTextChanged as u32;
         match self.kind {
+            #[cfg(test)]
             EeWonLobbyDlgKind::Tou if kind == EeWonLobbyDlgEvent::GotHttpDocument as u32 => {
                 // HandleHTTPDocEvent: a terms of use download marks the page for rebuilding
                 if self.op(Op::HttpDocType, event, 0, 0) == HTTPDOC_TYPE_TOU {
                     self.need_gen_html.set(true);
                 }
             }
+            #[cfg(test)]
             EeWonLobbyDlgKind::Tou
                 if kind == EeWonLobbyDlgEvent::ButtonPressed as u32 && component == self.ctl(TOU_AGREE) =>
             {
@@ -1273,7 +1300,11 @@ impl EeWonLobbyDlg {
                 self.check_input();
             }
             EeWonLobbyDlgKind::AdminAction => self.admin_reset(a as i32, b),
+            #[cfg(test)]
             EeWonLobbyDlgKind::Tou => self.tou_reset(),
+            #[cfg(not(test))]
+            EeWonLobbyDlgKind::Tou | EeWonLobbyDlgKind::ChooseAdapter => {}
+            #[cfg(test)]
             EeWonLobbyDlgKind::ChooseAdapter => self.adapter_reset(),
             EeWonLobbyDlgKind::Status
             | EeWonLobbyDlgKind::OkCancel
@@ -1480,6 +1511,7 @@ impl EeWonLobbyDlg {
                     2 => self.action_type.get() as isize,
                     3 => self.reason_optional.get() as isize,
                     4 => self.start_tick.get() as isize,
+                    #[cfg(test)]
                     5 => self.need_gen_html.get() as isize,
                     6 => self.is_simple.get() as isize,
                     #[cfg(test)]
@@ -1520,6 +1552,7 @@ impl EeWonLobbyDlg {
                     self.get_ids(a)
                 }
             }
+            #[cfg(test)]
             C::SelectedAddress => {
                 if self.kind == EeWonLobbyDlgKind::ChooseAdapter {
                     return self.selected_address() as isize;
@@ -1549,7 +1582,7 @@ impl EeWonLobbyDlg {
             }
             C::AddLine => self.credits_add_line(a, b, c as u32),
             #[cfg(not(test))]
-            C::ConnectRun | C::ConnectEnd | C::ConnectSetConnected | C::FileListFiles => return 0,
+            C::SelectedAddress | C::ConnectRun | C::ConnectEnd | C::ConnectSetConnected | C::FileListFiles => return 0,
             #[cfg(test)]
             C::ConnectRun => {
                 if self.kind == EeWonLobbyDlgKind::Connect {
