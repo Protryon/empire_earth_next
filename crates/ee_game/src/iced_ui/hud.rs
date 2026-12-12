@@ -1541,57 +1541,59 @@ pub enum Action {
     SelectIdle { unit: IdleUnit, shift: bool },
     /// Group number in the saved-group table (0..10), with the HUD's captured modifiers.
     SavedGroup { group: u32, click: ButtonClick },
-    /// The remaining controls (improvements, etc.) still have dedicated toolkit handlers.
-    TriggerControl { control: u32, right_button: bool },
+    /// Buy (left) or sell (right) the selected unit's improvement.
+    Upgrade { control: u32, right_button: bool },
     /// Forward a minimap left-click/drag (camera jump / flare) or right-click (minimap order) to `EEUIMiniMap`.
     Minimap(MinimapEvent),
     /// Forward a unit-icon-bar left/right click (select / type-select / Shift-collect / right-deselect / unload).
     UnitIconClick(UnitIconClick),
 }
 
-/// Maps a form 11 control click to its toolkit [`Action`].
-pub fn action_for_control(control: u32) -> Action {
+/// The left-click action of a form 11 control, if bound.
+pub fn action_for_control(control: u32) -> Option<Action> {
     action_for_control_click(control, ButtonClick::default())
 }
 
-/// Maps a form 11 control click with mouse button + modifiers to its toolkit [`Action`].
-pub fn action_for_control_click(control: u32, click: ButtonClick) -> Action {
-    if !click.right_button {
-        match control {
-            CTL_IDLE_CITIZEN => return Action::SelectIdle { unit: IdleUnit::Citizen, shift: click.shift },
-            CTL_IDLE_MILITARY => return Action::SelectIdle { unit: IdleUnit::Military, shift: click.shift },
-            CTL_RALLY_FIGHTER => return Action::MainGameEvent(EE_SCREENS_MG_RALLY_FIGHTER),
-            CTL_RALLY_BOMBER => return Action::MainGameEvent(EE_SCREENS_MG_RALLY_BOMBER),
-            CTL_RALLY_ATOMIC => return Action::MainGameEvent(EE_SCREENS_MG_RALLY_ATOMIC),
-            CTL_BEHAVIOR_SCOUT => return Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_SCOUT),
-            CTL_BEHAVIOR_GUARD => return Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_GUARD),
-            CTL_BEHAVIOR_AGGRESSIVE => return Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE),
-            CTL_BEHAVIOR_STAND_GROUND => return Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_STAND_GROUND),
-            CTL_FORMATION_FIRST..=CTL_FORMATION_LAST => {
-                return Action::MainGameEvent(EE_SCREENS_MG_FORMATION + (control - CTL_FORMATION_FIRST));
-            }
-            CTL_OPTIONS => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_OPTIONS),
-            CTL_DIPLOMACY => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_DIPLOMACY),
-            CTL_CIV_BUILDER | CTL_LARGE_CIV_BUILDER_ALERT => {
-                return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER)
-            }
-            CTL_GAME_CLOCK => return Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_CLOCK),
-            CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => return Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
-            CTL_PREV_MESSAGES => return Action::MainGameEvent(EE_SCREENS_MG_PREVIOUS_MESSAGES),
-            CTL_CHAT => return Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
-            CTL_HIDDEN_UNITS => return Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),
-            CTL_MINIMAP_FLARE => return Action::MainGameEvent(EE_SCREENS_MG_FLARE),
-            CTL_CANCEL_UI_MODE => return Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE),
-            _ => {}
-        }
-    }
+/// Commands, improvements and saved groups handle both buttons. Other form 11 events
+/// bind only to a left release. A right click on them must not trigger their left action.
+pub fn action_for_control_click(control: u32, click: ButtonClick) -> Option<Action> {
     if let Some(control) = super::hud_model::command_slot(FORM_MAIN_GAME, control) {
-        return Action::Command { control, right_button: click.right_button, shift: click.shift };
+        return Some(Action::Command { control, right_button: click.right_button, shift: click.shift });
     }
     if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&control) {
-        return Action::SavedGroup { group: control - CTL_CONTROL_GROUP_FIRST, click };
+        return Some(Action::SavedGroup { group: control - CTL_CONTROL_GROUP_FIRST, click });
     }
-    Action::TriggerControl { control, right_button: click.right_button }
+    if (CTL_UPGRADE_FIRST..CTL_UPGRADE_FIRST + CTL_UPGRADE_COUNT as u32).contains(&control) {
+        return Some(Action::Upgrade { control, right_button: click.right_button });
+    }
+    if click.right_button {
+        return None;
+    }
+    Some(match control {
+        CTL_IDLE_CITIZEN => Action::SelectIdle { unit: IdleUnit::Citizen, shift: click.shift },
+        CTL_IDLE_MILITARY => Action::SelectIdle { unit: IdleUnit::Military, shift: click.shift },
+        CTL_RALLY_FIGHTER => Action::MainGameEvent(EE_SCREENS_MG_RALLY_FIGHTER),
+        CTL_RALLY_BOMBER => Action::MainGameEvent(EE_SCREENS_MG_RALLY_BOMBER),
+        CTL_RALLY_ATOMIC => Action::MainGameEvent(EE_SCREENS_MG_RALLY_ATOMIC),
+        CTL_BEHAVIOR_SCOUT => Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_SCOUT),
+        CTL_BEHAVIOR_GUARD => Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_GUARD),
+        CTL_BEHAVIOR_AGGRESSIVE => Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE),
+        CTL_BEHAVIOR_STAND_GROUND => Action::MainGameEvent(EE_SCREENS_MG_BEHAVIOR_STAND_GROUND),
+        CTL_FORMATION_FIRST..=CTL_FORMATION_LAST => {
+            Action::MainGameEvent(EE_SCREENS_MG_FORMATION + (control - CTL_FORMATION_FIRST))
+        }
+        CTL_OPTIONS => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_OPTIONS),
+        CTL_DIPLOMACY => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_DIPLOMACY),
+        CTL_CIV_BUILDER | CTL_LARGE_CIV_BUILDER_ALERT => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
+        CTL_GAME_CLOCK => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_CLOCK),
+        CTL_BRIEFING | CTL_LARGE_SCEN_BRIEFING_ALERT => Action::OptionsEvent(EE_SCREENS_GO_DISPLAY_INTRO),
+        CTL_PREV_MESSAGES => Action::MainGameEvent(EE_SCREENS_MG_PREVIOUS_MESSAGES),
+        CTL_CHAT => Action::MainGameEvent(EE_SCREENS_MG_DISPLAY_CHAT),
+        CTL_HIDDEN_UNITS => Action::MainGameEvent(EE_SCREENS_MG_TOGGLE_HIDDEN),
+        CTL_MINIMAP_FLARE => Action::MainGameEvent(EE_SCREENS_MG_FLARE),
+        CTL_CANCEL_UI_MODE => Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE),
+        _ => return None,
+    })
 }
 
 /// Live state of the iced in-game HUD overlay.
@@ -1695,7 +1697,7 @@ impl HudScreen {
                 self.hover_help = help.unwrap_or_default();
                 None
             }
-            Message::ControlClicked(index, click) => Some(action_for_control_click(index, click)),
+            Message::ControlClicked(index, click) => action_for_control_click(index, click),
             Message::Minimap(ev) => Some(Action::Minimap(ev)),
             Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
         }
