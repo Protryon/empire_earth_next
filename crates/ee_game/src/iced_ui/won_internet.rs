@@ -874,36 +874,59 @@ pub fn validate_login(username: &str, password: &str) -> Result<(), FormError> {
     Ok(())
 }
 
+impl CreateAccountForm {
+    fn username_error(&self) -> Option<FormError> {
+        let user = self.username.trim();
+        if user.chars().count() < MIN_USERNAME || user.len() > 24 {
+            Some(FormError::UsernameLength)
+        } else if !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            Some(FormError::UsernameCharacters)
+        } else {
+            None
+        }
+    }
+
+    fn valid_password_length(&self) -> bool {
+        self.password.chars().count() >= MIN_PASSWORD && self.password.len() <= 32
+    }
+
+    fn valid_email(&self) -> bool {
+        self.email.trim().split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+        })
+    }
+
+    fn valid_birth_date(&self) -> bool {
+        ee_won_lobby::lanview::is_valid_birth_date(
+            self.birth_month.parse().unwrap_or_default(),
+            self.birth_day.parse().unwrap_or_default(),
+            self.birth_year.parse().unwrap_or_default(),
+        )
+    }
+
+    fn displayed_error(&self) -> Option<FormError> {
+        // An incomplete date has MM/DD/YYYY prompts. Once all three parts have
+        // been entered, explain a disabled Create button without requiring a submit.
+        let date_entered = !self.birth_month.is_empty() && !self.birth_day.is_empty() && self.birth_year.len() == 4;
+        self.error.or_else(|| (date_entered && !self.valid_birth_date()).then_some(FormError::Birthdate))
+    }
+}
+
 /// Validate the editable fields. AccountLogic asks for terms after submission and resumes on acceptance.
 pub fn validate_create_account(form: &CreateAccountForm) -> Result<(), FormError> {
-    let user = form.username.trim();
-    if user.chars().count() < MIN_USERNAME || user.len() > 24 {
-        return Err(FormError::UsernameLength);
+    if let Some(err) = form.username_error() {
+        return Err(err);
     }
-    if !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-        return Err(FormError::UsernameCharacters);
-    }
-    if form.password.chars().count() < MIN_PASSWORD || form.password.len() > 32 {
+    if !form.valid_password_length() {
         return Err(FormError::PasswordLength);
     }
     if form.password != form.confirm_password {
         return Err(FormError::PasswordMismatch);
     }
-    let email = form.email.trim();
-    let valid_email = match email.split_once('@') {
-        Some((local, domain)) => {
-            !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
-        }
-        None => false,
-    };
-    if !valid_email {
+    if !form.valid_email() {
         return Err(FormError::Email);
     }
-    if !ee_won_lobby::lanview::is_valid_birth_date(
-        form.birth_month.parse().unwrap_or_default(),
-        form.birth_day.parse().unwrap_or_default(),
-        form.birth_year.parse().unwrap_or_default(),
-    ) {
+    if !form.valid_birth_date() {
         return Err(FormError::Birthdate);
     }
     Ok(())
@@ -1830,14 +1853,17 @@ impl WonRootScreen {
                 Vec::new()
             }
             Message::CreateBirthMonthChanged(v) => {
+                self.create_account_form.error = None;
                 self.create_account_form.birth_month = v.chars().filter(char::is_ascii_digit).take(2).collect();
                 Vec::new()
             }
             Message::CreateBirthDayChanged(v) => {
+                self.create_account_form.error = None;
                 self.create_account_form.birth_day = v.chars().filter(char::is_ascii_digit).take(2).collect();
                 Vec::new()
             }
             Message::CreateBirthYearChanged(v) => {
+                self.create_account_form.error = None;
                 self.create_account_form.birth_year = v.chars().filter(char::is_ascii_digit).take(4).collect();
                 Vec::new()
             }
@@ -1879,7 +1905,6 @@ impl WonRootScreen {
                     let password = self.create_account_form.password.clone();
                     let email = self.create_account_form.email.trim().to_owned();
                     self.create_account_form.error = None;
-                    self.login_form.username = username.clone();
                     // Only a successful response from AccountLogic changes the active screen.
                     let form = &self.create_account_form;
                     vec![WonInternetAction::CreateAccount {
@@ -2947,8 +2972,8 @@ impl<'a> WonLoginView<'a> {
             size,
             mk_input(&f.username, false, "won_create_user", Message::CreateUsernameChanged),
         ));
-        if f.username.trim().len() < 2 {
-            layers.push(place_design([537.0, 252.0, 847.0, 270.0], size, desc(t.username_desc.as_str())));
+        if let Some(error) = f.username_error() {
+            layers.push(place_design([537.0, 252.0, 847.0, 270.0], size, desc(t.error(error))));
         }
 
         // Row 2: Password
@@ -2958,7 +2983,7 @@ impl<'a> WonLoginView<'a> {
             size,
             mk_input(&f.password, true, "won_create_pass", Message::CreatePasswordChanged),
         ));
-        if f.password.len() < 4 {
+        if !f.valid_password_length() {
             layers.push(place_design([537.0, 304.0, 847.0, 322.0], size, desc(t.password_desc.as_str())));
         }
 
@@ -2980,7 +3005,7 @@ impl<'a> WonLoginView<'a> {
             size,
             mk_input(&f.email, false, "won_create_email", Message::CreateEmailChanged),
         ));
-        if !f.email.contains('@') || !f.email.contains('.') {
+        if !f.valid_email() {
             layers.push(place_design([537.0, 408.0, 847.0, 426.0], size, desc(t.email_desc.as_str())));
         }
 
@@ -3021,7 +3046,7 @@ impl<'a> WonLoginView<'a> {
 
         // Newsletter checkbox & centered Create button
         layers.push(place_design([537.0, 481.0, 855.0, 515.0], size, newsletter_check));
-        if let Some(err) = f.error {
+        if let Some(err) = f.displayed_error() {
             layers.push(place_design(
                 [537.0, 520.0, 855.0, 534.0],
                 size,

@@ -385,6 +385,27 @@ fn saved_names_select_without_submitting_and_outside_click_only_dismisses() {
 }
 
 #[test]
+fn create_account_hints_and_submit_agree_on_partial_input() {
+    let mut form = CreateAccountForm {
+        username: "A B".into(),
+        password: "éé".into(),
+        confirm_password: "éé".into(),
+        email: "user.example@host".into(),
+        ..Default::default()
+    };
+    assert_eq!(form.username_error(), Some(FormError::UsernameCharacters));
+    assert_eq!(validate_create_account(&form), Err(FormError::UsernameCharacters));
+    form.username = "Anna".into();
+    assert!(!form.valid_password_length());
+    assert_eq!(validate_create_account(&form), Err(FormError::PasswordLength));
+    form.password = "draft".into();
+    form.confirm_password = form.password.clone();
+    assert!(!form.valid_email());
+    assert_eq!(validate_create_account(&form), Err(FormError::Email));
+    assert_eq!(form.displayed_error(), None);
+}
+
+#[test]
 fn login_and_create_account_validation_and_tou_gating() {
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
 
@@ -421,6 +442,7 @@ fn login_and_create_account_validation_and_tou_gating() {
     assert_eq!(s.sub_view(), WonSubView::Login);
 
     // Create Account validation + birthdate + newsletter + TOU gating
+    let login_before_creation = s.login_form().clone();
     s.update(Message::OpenCreateAccount);
     assert_eq!(s.sub_view(), WonSubView::CreateAccount);
     s.update(Message::CreateUsernameChanged("Augustus".into()));
@@ -440,9 +462,11 @@ fn login_and_create_account_validation_and_tou_gating() {
 
     s.update(Message::CreateConfirmPasswordChanged("pass1234".into()));
     s.update(Message::CreateBirthDayChanged("32".into()));
+    assert_eq!(s.create_account_form().displayed_error(), Some(FormError::Birthdate));
     assert!(s.update(Message::SubmitCreateAccount).is_empty());
     assert_eq!(s.create_account_form().error, Some(FormError::Birthdate));
     s.update(Message::CreateBirthDayChanged("23".into()));
+    assert_eq!(s.create_account_form().displayed_error(), None);
     // AccountLogic handles the submitted draft, asking for terms before continuing.
     assert_eq!(
         s.update(Message::SubmitCreateAccount),
@@ -456,6 +480,7 @@ fn login_and_create_account_validation_and_tou_gating() {
             newsletter: true,
         }]
     );
+    assert_eq!(s.login_form(), &login_before_creation);
     receive_terms(&mut s);
     assert_eq!(s.sub_view(), WonSubView::TermsOfUse);
     assert!(s.update(Message::AcceptTou).is_empty());
