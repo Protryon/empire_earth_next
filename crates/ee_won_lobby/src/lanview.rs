@@ -364,10 +364,10 @@ pub fn internet_show_login_screen() {
     }
 }
 
-/// Switches `LobbyContainer` to `LanScreen`.
+/// Enter through LAN logic so it loads saved games and starts discovery before showing the screen.
 pub fn show_lan_screen() {
     if is_open() {
-        crate::gameprv::ee_won_lobby_show_lan_screen();
+        let _ = crate::lobbyprv::lan_call(crate::lanobj::EeWonLanCall::Control, 4);
     }
 }
 
