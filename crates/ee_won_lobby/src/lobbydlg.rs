@@ -382,14 +382,9 @@ pub enum EeWonLobbyDlgOp {
     AdminTitleRes,
     // R6 WON round 34: the statements of the cases dlgsplit.rs composes in the game (the compound cases above are
     // the drivers' ops: in the game no C++ case answers them)
-    /// `((GUIStringData*)a)->Compare((GUIStringData*)b)`.
-    TextCompare,
-    /// `new GUIStringData(RecordText((const uint16_t*)a, b))` with a reference (a bad user record's text).
-    TextRecord,
-    /// `LobbyFormatString(gLobbyResources[a].mString, GUIString((GUIStringData*)b))`'s text with a reference.
-    TextFormatRes,
+    // Keep the original replay numbering after the retired row text operations.
     /// `new GUIString(gLobbyResources[a].mString)` (AdminTitleRes's local, freed by `TitleFree`).
-    TitleNew,
+    TitleNew = 125,
     /// `((GUIString*)a)->append(GUIString(new GUIStringData(" ")))`.
     TitleAppendSpace,
     /// `((GUIString*)a)->append(((LobbyClient*)b)->GetName())`.
