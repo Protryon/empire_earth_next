@@ -32,7 +32,6 @@ tables! {
         MgrMouseShouldUpdate => x input::mouse_should_update,
         MgrHotKeyPoll => x polls::hot_key,
         MgrHotKeysDelete => x chains::mgr_hot_keys_delete,
-        MgrTextureRelease => x chains::texture_release_a,
         BitmapRelease => x chains::ref_release_a,
     }
     /// the entity groups' calls out (Disable/Enable on an entity)
@@ -60,7 +59,7 @@ tables! {
         PartRect => x chains::form_part_rect,
         PartCopyData => x chains::part_copy_data,
         PartSetLocation => x chains::part_set_location,
-        DeletePart => x crate::lle_make::delete_part,
+        DeletePart => x chains::delete_part,
         FormCtlSetDirty => x chains::ctl_form_ctl_set_dirty,
         FormCtlSetDisplayMode => x chains::form_ctl_set_display_mode,
         FormCtlHide => x chains::part_hide,
@@ -81,8 +80,8 @@ tables! {
         FormGroupRemove => x chains::form_group_remove,
         FormHotKeyAlways => x chains::form_hot_key_always,
         FormHotKeyKeys => x chains::form_hot_key_keys,
-        FormHotKeyCopy => x crate::lle_make::form_hot_key_copy,
-        FormHotKeyDelete => x crate::lle_make::form_hot_key_delete,
+        FormHotKeyCopy => x chains::form_hot_key_copy,
+        FormHotKeyDelete => x chains::form_hot_key_delete,
         FormHotKeyFire => x chains::form_hot_key_fire,
         FormHotKeyTemp => x form_hot_key_temp,
         FormHotKeySetModifier => x chains::form_hot_key_set_modifier,
@@ -134,7 +133,6 @@ tables! {
         Key => x base_key,
         CaptureKeyboard => x chains::obj_capture_keyboard,
         ReleaseKeyboard => x chains::ctl_release_keyboard,
-        ManagerBitmap => x chains::obj_manager_bitmap,
         BaseSetRectangle => x chains::obj_base_set_rectangle,
         ControlCount => x chains::obj_control_count,
         AlwaysDirty => x fields::always_dirty,
@@ -147,7 +145,6 @@ tables! {
     media {
         BitmapReference => x chains::ref_reference_a,
         BitmapRelease => x chains::ref_release_a,
-        BitmapTextureWidth => x crate::lle_cpp::gecalls::obj_bitmap_texture_width,
         StringLength => x own::string_length,
         TextCreate => x ge::text_create,
         TextDelete => x ge::text_delete,
@@ -161,7 +158,7 @@ tables! {
     }
     /// a part's ops (another control's virtuals, a the part)
     part {
-        DeletePart => x crate::lle_make::delete_part,
+        DeletePart => x chains::delete_part,
         PartCopyData => x chains::part_copy_data,
         PartRect => x chains::obj_part_rect,
         PartMouseDown => x chains::part_mouse_down,

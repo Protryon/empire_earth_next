@@ -1,9 +1,7 @@
-//! Geometry and bitmap state shared by the remaining toolkit controls.
+//! Geometry shared by the remaining toolkit controls.
 //! A replay uses the supplied host operations instead of dereferencing its synthetic object handles.
 
-#[cfg(test)]
-use ee_base::math::types::Ge2DPoint;
-use ee_render::ge::cppobj::{counted, plain};
+use ee_render::ge::cppobj::plain;
 use ee_render::ge::{bmpobj, prim};
 
 use crate::direct;
@@ -64,73 +62,5 @@ pub(crate) fn rhombus_assign(target: isize, source: isize, op: impl FnOnce() -> 
         unsafe { prim::ee_ge_prim_assign(plain(target as usize), plain(source as usize)) }
     } else {
         op();
-    }
-}
-
-/// `BitmapSetLocation`: `SetLocation(GE2DPoint(x, y))`.
-#[cfg(test)]
-pub(crate) fn bitmap_set_location(bitmap: isize, x: f32, y: f32, op: impl FnOnce() -> isize) {
-    if live(bitmap) {
-        // SAFETY: a live GEBitmap
-        unsafe { bmpobj::ee_ge_bmp_set_location(counted(bitmap as usize), &Ge2DPoint { x, y }) }
-    } else {
-        op();
-    }
-}
-
-/// `BitmapSetScale`: `SetXYScale(x, y)`.
-pub(crate) fn bitmap_set_scale(bitmap: isize, x: f32, y: f32, op: impl FnOnce() -> isize) {
-    if live(bitmap) {
-        // SAFETY: a live GEBitmap
-        unsafe { bmpobj::ee_ge_bmp_set_xy_scale(counted(bitmap as usize), x, y) }
-    } else {
-        op();
-    }
-}
-
-/// `BitmapScale`: `GetXScale()`, `GetYScale()`.
-#[cfg(test)]
-pub(crate) fn bitmap_scale(bitmap: isize, op: impl FnOnce() -> crate::rect::UiPoint) -> crate::rect::UiPoint {
-    if live(bitmap) {
-        // SAFETY: a live GEBitmap
-        let (x, y) = unsafe {
-            let b = counted::<bmpobj::EeGeBitmap>(bitmap as usize);
-            (
-                bmpobj::ee_ge_bmp_getf(b, bmpobj::EeGeBmpFloat::XScale),
-                bmpobj::ee_ge_bmp_getf(b, bmpobj::EeGeBmpFloat::YScale),
-            )
-        };
-        crate::rect::UiPoint { x, y }
-    } else {
-        op()
-    }
-}
-
-/// `BitmapSetOpacity`: `SetOpacity(o)`.
-#[cfg(test)]
-pub(crate) fn bitmap_set_opacity(bitmap: isize, o: f32, op: impl FnOnce() -> isize) {
-    if live(bitmap) {
-        // SAFETY: a live GEBitmap
-        unsafe { bmpobj::ee_ge_bmp_set_opacities(counted(bitmap as usize), &[o; 4]) }
-    } else {
-        op();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn replay_geometry_uses_host_values_for_synthetic_handles() {
-        let r = UiRect { left: 2.0, top: 4.0, right: 9.0, bottom: 13.0 };
-        let mut updates = 0;
-        let mut record = || {
-            updates += 1;
-            0
-        };
-        rhombus_set_rect(6, r, &mut record);
-        rhombus_set_color(7, [0.0, 0.5, 1.0], &mut record);
-        assert_eq!(updates, 2);
     }
 }

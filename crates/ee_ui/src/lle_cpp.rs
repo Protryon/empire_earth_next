@@ -11,27 +11,6 @@ use core::fmt;
 
 use crate::obj::EeUiOp;
 
-/// Bytes handed to a shim (valid for the call): `ee/EEScreensShims.h`'s `EeUiShimText`.
-#[derive(Clone, Copy)]
-pub struct EeUiShimText {
-    pub ptr: *const u8,
-    pub len: usize,
-}
-
-impl EeUiShimText {
-    pub fn of(bytes: &[u8]) -> Self {
-        EeUiShimText { ptr: bytes.as_ptr(), len: bytes.len() }
-    }
-}
-
-impl fmt::Debug for EeUiShimText {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // SAFETY: a text lives for the call it is handed to (`of`'s slice)
-        let bytes = if self.len == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(self.ptr, self.len) } };
-        write!(f, "{:?}", String::from_utf8_lossy(bytes))
-    }
-}
-
 /// A number a shim writes (an out argument of the call it makes: `unsigned long&`, `FSFileSpec*&`, `int32_t*`).
 macro_rules! out_types {
     ($($(#[$m:meta])* $name:ident: $t:ty),*) => {$(
@@ -83,7 +62,9 @@ pub(crate) trait ShimArg: Copy + fmt::Debug {
 macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
-plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeUiShimText);
+plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool);
+#[cfg(test)]
+plain_args!(&'static str);
 
 /// A shim's answer type (the fake's answers are i64s).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -185,6 +166,7 @@ impl HostArgs {
         self.b as usize
     }
     /// The four floats from `f[0]` (a rectangle: bottom, left, right, top).
+    #[cfg(test)]
     pub fn f4(&self) -> [f32; 4] {
         [self.f(0), self.f(1), self.f(2), self.f(3)]
     }
@@ -262,7 +244,26 @@ macro_rules! shims {
 shims! {
     replay:
     fn lock_create(lock: EeUiShimPtrOut) -> bool;
-    fn es_verify(line: u32, expression: EeUiShimText);
+    fn es_verify(line: u32, expression: &'static str);
+    fn mgr_rasterizer_screen(m: usize);
+    fn mgr_texture_manager(m: usize) -> usize;
+    fn texture_load_ui(manager: usize, name: &'static str, depth: u32, alpha: bool) -> usize;
+    fn texture_stage_alpha(t: usize, mode: u32);
+    fn texture_stage_color(t: usize, mode: u32);
+    fn texture_stage_min(t: usize, mode: u32);
+    fn texture_stage_mag(t: usize, mode: u32);
+    fn texture_stage_mip(t: usize, mode: u32);
+    fn texture_stage_bias(t: usize, bias: f32);
+    fn texture_stage_address(t: usize, mode: u32);
+    fn texture_width(t: usize) -> u32;
+    fn texture_height(t: usize) -> u32;
+    fn bitmap_new() -> usize;
+    fn bitmap_set_texture(b: usize, t: usize, screen: u32);
+    fn bitmap_set_opacity(b: usize, opacity: f32);
+    fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32);
+    fn texture_reference(t: usize);
+    fn mgr_screen(m: usize) -> u32;
+    fn mgr_ui_depth(m: usize) -> u32;
     rust:
     // moved from User Interface.cpp to lle_ge.rs
     fn key_copy(key: usize) = gecalls::key_copy;
@@ -276,31 +277,14 @@ shims! {
     fn hot_key_set_pressed(key: usize, event: usize) = gecalls::hot_key_set_pressed;
     fn hot_key_set_just_unpressed(key: usize, event: usize) = gecalls::hot_key_set_just_unpressed;
     fn hot_key_set_double_pressed(key: usize, event: usize) = gecalls::hot_key_set_double_pressed;
-    fn mgr_rasterizer_screen(m: usize) = gecalls::mgr_rasterizer_screen;
     fn mgr_window(m: usize) -> usize = gecalls::mgr_window;
     fn window_origin_x(w: usize) -> f32 = gecalls::window_origin_x;
     fn window_origin_y(w: usize) -> f32 = gecalls::window_origin_y;
     fn window_width(w: usize) -> u32 = gecalls::window_width;
     fn window_height(w: usize) -> u32 = gecalls::window_height;
-    fn mgr_texture_manager(m: usize) -> usize = gecalls::mgr_texture_manager;
-    fn texture_load_ui(manager: usize, name: EeUiShimText, depth: u32, alpha: bool) -> usize = gecalls::texture_load_ui;
-    fn texture_stage_alpha(t: usize, mode: u32) = gecalls::texture_stage_alpha;
-    fn texture_stage_color(t: usize, mode: u32) = gecalls::texture_stage_color;
-    fn texture_stage_min(t: usize, mode: u32) = gecalls::texture_stage_min;
-    fn texture_stage_mag(t: usize, mode: u32) = gecalls::texture_stage_mag;
-    fn texture_stage_mip(t: usize, mode: u32) = gecalls::texture_stage_mip;
-    fn texture_stage_bias(t: usize, bias: f32) = gecalls::texture_stage_bias;
-    fn texture_stage_address(t: usize, mode: u32) = gecalls::texture_stage_address;
-    fn texture_width(t: usize) -> u32 = gecalls::texture_width;
-    fn texture_height(t: usize) -> u32 = gecalls::texture_height;
-    fn bitmap_new() -> usize = gecalls::bitmap_new;
-    fn bitmap_set_texture(b: usize, t: usize, screen: u32) = gecalls::bitmap_set_texture;
-    fn bitmap_set_opacity(b: usize, opacity: f32) = gecalls::bitmap_set_opacity;
-    fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) = gecalls::bitmap_set_uvs;
     // the counted objects' Reference and Dereference (LLE/UI round 12: ee_base util refcount.rs)
     fn event_reference(event: usize) = crate::lle_hosts::chains::ref_reference;
     fn event_dereference(event: usize) = crate::lle_hosts::chains::ref_release;
-    fn texture_reference(t: usize) = crate::lle_hosts::chains::ref_reference;
     // UIControl's once-virtual members by the kind (LLE/UI round 11: ctlslots.rs)
     fn control_translated_key(control: usize, key: usize, repeat: i32) -> i32 = crate::ctlslots::cpp::translated_key;
     fn control_mouse_left_double(control: usize) -> i32 = crate::ctlslots::cpp::mouse_left_double;
@@ -325,8 +309,6 @@ shims! {
     fn control_set_left_down(control: usize, down: bool) = crate::lle_hosts::control_set_left_down;
     fn control_set_right_down(control: usize, down: bool) = crate::lle_hosts::control_set_right_down;
     // the forms', managers' and controls' chains of forwarders (LLE/UI round 2 pass 2: lle_chains.rs)
-    fn mgr_screen(m: usize) -> u32 = crate::lle_hosts::chains::mgr_screen;
-    fn mgr_ui_depth(m: usize) -> u32 = crate::lle_hosts::chains::mgr_ui_depth;
     fn form_keyboard_captured(form: usize) -> usize = crate::lle_hosts::chains::form_keyboard_captured;
 
     // UIControl's virtuals that only toolkit classes overrode, by the control's kind (LLE/UI round 3)

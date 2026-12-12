@@ -124,12 +124,14 @@ pub enum EeUiOp {
     #[cfg(test)]
     BitmapDraw = 26,
     /// Scale the bitmap used for a replayed check or radio control.
+    #[cfg(test)]
     BitmapSetScale = 28,
 
     // ---- UIScrollBar (its parts: the slider and the two arrow buttons, by address)
     /// *Pure*: the manager's bitmap `a`: the scroll bar's (0 down normal, 1 up normal, 2 down pressed, 3 up pressed,
     /// 4 right normal, 5 left normal, 6 right pressed, 7 left pressed), the check box's (8 off, 9 on, 10 down off,
     /// 11 down on, 12 not, 13 down not) and the radio button's (14 off, 15 on, 16 down off, 17 down on).
+    #[cfg(test)]
     ManagerBitmap = 40,
     /// `delete` part `a`.
     DeletePart = 43,
@@ -290,6 +292,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     BitmapSetOpacity = 147,
     /// *Pure*: bitmap `a`'s `GetTexture(GetScreenIndex())->GetWidth()`.
+    #[cfg(test)]
     BitmapTextureWidth = 148,
     /// Bitmap `a`'s `ComputeStretchedCoordsAndScale(f, f, source, GetScreenIndex())`: `f` the destination, the source
     /// rectangle's bottom and left float bits in `c` (high, low), its right and top in `d`.
@@ -554,6 +557,7 @@ pub enum EeUiOp {
     /// *Pure*: that window's width | height << 32.
     MgrWindowSize = 409,
     /// *Pure*: texture `a`'s `(float)GetWidth()`, `(float)GetHeight()` -> `f[0]`, `f[1]`.
+    #[cfg(test)]
     MgrTextureSize = 410,
     /// *Pure*: the rasterizer's `GetBlending(source, destination, screen)` -> source | destination << 32.
     #[cfg(test)]
@@ -565,13 +569,17 @@ pub enum EeUiOp {
     #[cfg(test)]
     MgrLockDelete = 421,
     /// `LoadTexture("textures\UIControls")` (after the rasterizer's `GetScreen(screen)`) -> the referenced texture.
+    #[cfg(test)]
     MgrTextureLoad = 422,
     /// Texture `a`'s `Dereference()`.
+    #[cfg(test)]
     MgrTextureRelease = 423,
     /// `new GEBitmap` with `SetTexture(texture a, screen)` -> the bitmap.
+    #[cfg(test)]
     MgrBitmapNew = 424,
     /// `CreateBitmap`'s first steps on bitmap `a`: `SetOpacity(1)`, `SetTextureCoordinates` from `(f[0], f[1])` to
     /// `(f[2], f[3])` (top-left, top-right, bottom-left, bottom-right).
+    #[cfg(test)]
     MgrBitmapCoords = 425,
     /// `CreateBitmapForScaledControl`'s copy of bitmap `a`: a new bitmap on its texture with its four coordinates.
     #[cfg(test)]

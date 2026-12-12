@@ -88,7 +88,6 @@ impl EeUiControlsTable {
             focused_rect: zero,
             pressed_rect: zero,
             length: 0.0,
-            chars: core::ptr::null(),
         }
     }
 

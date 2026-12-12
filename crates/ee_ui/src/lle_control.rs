@@ -75,9 +75,11 @@ pub(crate) fn handler<C: Cpp + ?Sized>(c: &mut C, control: usize, location: usiz
 
 /// The manager's bitmap index (`EeUiManagerCall::Bitmap`) of a whole object's `EeUiOp::ManagerBitmap` `a`: the scroll
 /// bar's eight, the check box's six, the radio button's four.
+#[cfg(test)]
 const OBJ_MANAGER_BITMAPS: [u32; 18] = [2, 8, 3, 9, 6, 4, 7, 5, 11, 13, 12, 14, 15, 16, 17, 19, 18, 20];
 
 /// `EeUiOp::ManagerBitmap`'s `a` as the manager's bitmap index.
+#[cfg(test)]
 pub(crate) fn ee_ui_obj_manager_bitmap(a: isize) -> u32 {
     OBJ_MANAGER_BITMAPS[a as usize]
 }

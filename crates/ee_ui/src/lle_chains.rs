@@ -166,8 +166,6 @@ ops! {
     obj_has_mouse_capture => |o, a, b, f| bl(ctl_call(o, C::HasMouseCapture, 0));
     /// `ctl->GetRightMouseButtonDown()`.
     obj_right_button_down => |o, a, b, f| bl(ctl_call(o, C::RightButtonDown, 0));
-    /// `ctl->GetForm()->GetManager()->GetBitmap(the manager bitmap a)`.
-    obj_manager_bitmap => |o, a, b, f| mgr_call(mgr(form_of(o)), M::Bitmap, crate::lle_control::ee_ui_obj_manager_bitmap(a) as u32 as isize, 0, 0);
     /// `ctl->GetForm()->GetControlCount()`.
     obj_control_count => |o, a, b, f| ul(form_call(form_of(o), F::ControlCount, 0, 0));
     /// `f[0] = ctl->GetBgOpacity()`.
@@ -252,14 +250,6 @@ pub(crate) fn form_floats(form: isize, call: F, f: &[f32]) {
 
 // ---- the typed shims' calls (lle_cpp.rs `shims!`'s `rust:` part)
 
-/// `m->GetScreen()`.
-pub(crate) fn mgr_screen(m: usize) -> u32 {
-    mgr_call(m as Cpp, M::Screen, 0, 0, 0) as u32
-}
-/// `m->GetUITextureBitDepth()`.
-pub(crate) fn mgr_ui_depth(m: usize) -> u32 {
-    mgr_call(m as Cpp, M::TextureBitDepth, 0, 0, 0) as u32
-}
 /// `m->AddForm(form)`.
 pub(crate) fn mgr_add_form(m: usize, form: usize) {
     mgr_call(m as Cpp, M::AppendForm, form as isize, 0, 0);
@@ -340,6 +330,9 @@ pub(crate) fn form_hot_key_set_modifier(
 }
 ops! {
     /// `UIHotKey::DeleteHotKeys()` (the manager's).
+    delete_part => |o, a, b, f| { direct::control_delete(p(a)); 0 };
+    form_hot_key_copy => |o, a, b, f| direct::hot_key_copy(o.expose_provenance(), crate::hotkey::HotKey(a as usize)).0 as isize;
+    form_hot_key_delete => |o, a, b, f| { crate::hotkeyobj::EeUiHotKey::destroy(crate::hotkey::HotKey(a as usize)); 0 };
     mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
 }
 
@@ -473,11 +466,7 @@ ops! {
     ref_reference_a => |o, a, b, f| { ref_reference(a as usize); 0 };
     /// `((UReferenceCounter*)a)->Dereference()`.
     ref_release_a => |o, a, b, f| { ref_release(a as usize); 0 };
-    /// `((GETexture*)a)->Dereference()`: the texture's own (its manager's count, ee_render texobj_tex.rs).
-    texture_release_a => |o, a, b, f| {
-        ee_render::ge::texobj_tex::ee_ge_tex_dereference(ee_render::ge::cppobj::counted(a as usize));
-        0
-    };
+
 }
 ops! {
     /// The hot key's event `a`: `ProcessEvent(the form, this hot key)` (`o` is the hot key handle).

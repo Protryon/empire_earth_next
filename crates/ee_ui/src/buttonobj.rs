@@ -570,9 +570,7 @@ impl EeUiButton {
         let f = self.fields();
         if !f.copied_bitmap.is_null() {
             let bitmap = f.copied_bitmap as isize;
-            crate::geometry::bitmap_set_location(bitmap, f.bitmap_location.x, f.bitmap_location.y, || {
-                self.host.op_point(Op::BitmapSetLocation, bitmap, f.bitmap_location)
-            });
+            self.host.op_point(Op::BitmapSetLocation, bitmap, f.bitmap_location);
             r = self.op(Op::BitmapDraw, bitmap, 0);
         }
         r
