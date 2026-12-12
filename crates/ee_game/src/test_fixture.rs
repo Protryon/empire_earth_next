@@ -1519,31 +1519,16 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 0
             }
-            O::UnitBuildWall => {
+            O::UnitBuildWall | O::UnitBuildGate => {
                 if p == 0 {
                     return Some(0);
                 }
-                #[repr(C)]
-                struct SeUnitParts {
-                    _rhombus: *mut c_void,
-                    build_wall: crate::screens::mouse_modes::EeScreensBuildWallFields,
-                    _build_gate: crate::screens::mouse_modes::EeScreensBuildGateFields,
+                let parts = cptr::<crate::screens::mouse_modes::EeScreensSeUnitParts>(p);
+                // SAFETY: the editor tab owns these placement records for its lifetime.
+                match op {
+                    O::UnitBuildWall => core::ptr::addr_of!((*parts).mBuildWall) as usize as i64,
+                    _ => core::ptr::addr_of!((*parts).mBuildGate) as usize as i64,
                 }
-                // SAFETY: p is a live EESEUnit*
-                core::ptr::addr_of!((*(cptr::<SeUnitParts>(p))).build_wall) as usize as i64
-            }
-            O::UnitBuildGate => {
-                if p == 0 {
-                    return Some(0);
-                }
-                #[repr(C)]
-                struct SeUnitParts {
-                    _rhombus: *mut c_void,
-                    _build_wall: crate::screens::mouse_modes::EeScreensBuildWallFields,
-                    build_gate: crate::screens::mouse_modes::EeScreensBuildGateFields,
-                }
-                // SAFETY: p is a live EESEUnit*
-                core::ptr::addr_of!((*(cptr::<SeUnitParts>(p))).build_gate) as usize as i64
             }
             #[cfg(not(test))]
             O::SeaNew => {
@@ -1916,6 +1901,22 @@ mod tests {
     }
 
     #[test]
+    fn editor_placement_handles_point_to_the_owned_wall_and_gate() {
+        use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts};
+        let parts = EeScreensSeUnitParts {
+            mBuildWall: EeScreensBuildWallFields::new(true),
+            mBuildGate: EeScreensBuildGateFields::new(true),
+        };
+        let tab = core::ptr::from_ref(&parts) as usize;
+        for (op, field) in [
+            (EeSimDriverSed::UnitBuildWall, core::ptr::from_ref(&parts.mBuildWall) as usize),
+            (EeSimDriverSed::UnitBuildGate, core::ptr::from_ref(&parts.mBuildGate) as usize),
+        ] {
+            assert_eq!(sed_direct(op, tab, &[0; 6], &[0.0; 4], None), Some(field as i64));
+        }
+    }
+
+    #[test]
     fn null_handles_return_defaults_without_panicking() {
         let mk = |op| EeFixtureCall {
             op,
@@ -2004,6 +2005,7 @@ mod tests {
             EeSimDriverSed::SelectedUnitId,
             EeSimDriverSed::ListGeText,
             EeSimDriverSed::UnitBuildWall,
+            EeSimDriverSed::UnitBuildGate,
             EeSimDriverSed::MemLoad,
             EeSimDriverSed::ChunkSaveToFile,
         ] {
