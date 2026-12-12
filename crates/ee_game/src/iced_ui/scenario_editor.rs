@@ -10,8 +10,7 @@
 //!   rectangles occupied by visible editor chrome so `iced_ui::offer()` forwards all center-viewport mouse clicks, drags,
 //!   and wheel events straight through to the 3D terrain/object canvas.
 //!
-//! All state reads go through [`ScenarioEditorHost`] and all actions dispatch through `screens::scenario_editor_ffi` or
-//! safe toolkit control triggers — never `with_world_mut`, pure safe Rust.
+//! The shell reads snapshots from [`ScenarioEditorHost`] and submits actions through the editor bridge.
 
 pub(crate) mod map;
 pub(crate) mod terrain_scroll;
@@ -102,7 +101,6 @@ const IDS_ELEVATION_FILE: u32 = 30482;
 const IDS_HIDE_UI: u32 = 8538;
 pub const CTL_UNIT_LIST: u32 = 0x3f1;
 pub const CTL_CARGO_LIST: u32 = 0x3f2;
-pub const CTL_TRIGGER_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_TOOLBAR_LOAD: u32 = 10;
 pub const CTL_TOOLBAR_SAVE: u32 = 11;
 pub const CTL_TOOLBAR_QUICK_LOAD: u32 = crate::screens::editor_form::TOOLBAR_QUICK_LOAD;
@@ -375,8 +373,11 @@ pub trait ScenarioEditorHost {
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
         MinimapSnapshot::default()
     }
-    /// The shown controls of `wanted` (id and kind) with their rectangles, texts, lines and checks.
-    fn controls(&mut self, _wanted: &[(u32, DetailControlKind)]) -> Vec<DetailControl> {
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        Default::default()
+    }
+    /// The active map mode's controls with their rectangles, texts, lines and checks.
+    fn map_controls(&mut self) -> Vec<DetailControl> {
         Vec::new()
     }
     /// The slider's thumb (the toolkit's thumb rectangle: left, top, right, bottom), if it is a slider.
@@ -518,8 +519,7 @@ impl Snapshot {
         let map_default_terrain_label = tr(host, IDS_DEFAULT_TERRAIN);
         let map_elevation_file_label = tr(host, IDS_ELEVATION_FILE);
         let map_create_label = tr(host, IDS_CREATE_MAP);
-        let map_controls =
-            if matches!(active_tab, EditorTab::Map) { host.controls(&MAP_TAB_CONTROLS) } else { Vec::new() };
+        let map_controls = if matches!(active_tab, EditorTab::Map) { host.map_controls() } else { Vec::new() };
 
         let terrain_mode = if host.is_checked(CTL_TERRAIN_BULLDOZER) {
             TerrainPaintMode::Bulldozer
@@ -625,14 +625,19 @@ impl Snapshot {
             .collect();
         let selected_unit = host.list_selection(CTL_UNIT_LIST).filter(|&i| i < unit_palette.len()).map(|i| i as u32);
 
-        let trigger_tree: Vec<TreeNode> = host
-            .list_lines(CTL_TRIGGER_ENTRY_LIST)
-            .into_iter()
-            .enumerate()
-            .map(|(i, label)| TreeNode::leaf(i as u32 + 1, label))
-            .collect();
-        let selected_tree_node =
-            host.list_selection(CTL_TRIGGER_ENTRY_LIST).filter(|&i| i < trigger_tree.len()).map(|i| i as u32 + 1);
+        let (trigger_tree, selected_tree_node) = if matches!(active_tab, EditorTab::Triggers | EditorTab::Areas) {
+            let entries = host.trigger_entries();
+            let selected = entries.selected.filter(|&i| (i as usize) < entries.names.len()).map(|i| i + 1);
+            let nodes = entries
+                .names
+                .iter()
+                .enumerate()
+                .map(|(i, label)| TreeNode::leaf(i as u32 + 1, label.clone()))
+                .collect();
+            (nodes, selected)
+        } else {
+            (Vec::new(), None)
+        };
 
         let minimap = host.minimap(MINIMAP_SIZE, MINIMAP_SIZE);
 
@@ -990,33 +995,34 @@ pub enum Action {
     SelectElevationTool(ElevationTool),
     SelectUnitPalette(UnitPalette),
     SelectUnitFilter(UnitFilter),
-    /// Trigger a toolkit control's `ButtonUp` on the live `EEUIFScenarioEditor` form.
+    /// Select a zero-based entry on the current trigger page.
+    ChooseEntry(u32),
+    /// Activate a toolbar command, map or terrain mode, or brush preset.
     TriggerControl(u32),
-    /// Select a line in a toolkit list control on the live `EEUIFScenarioEditor` form.
+    /// Pick a unit class, terrain type or terrain colour.
     SelectListLine {
         control: u32,
         line: u32,
     },
     /// Select the active editing player (fires `EE_SCREENS_SE_NEW_PLAYER`).
     SelectPlayer(usize),
-    /// Commit line `line` of the toolkit combo box `control` as a click on it in its open list does
-    /// (`EeUiComboCall::CommitLine`: the selection, then the virtual `ChangeSelection` and its trigger).
+    /// Select an editing player or a map option.
     CommitComboLine {
         control: u32,
         line: usize,
     },
-    /// Set the text of the toolkit edit box `control`.
+    /// Update a map text field.
     SetEditText {
         control: u32,
         text: String,
     },
-    /// The toolkit slider `control`'s thumb dragged to the design point (`EeUiSliderCall::DragTo`).
+    /// Drag the elevation slider in design coordinates.
     SliderDragTo {
         control: u32,
         x: i32,
         y: i32,
     },
-    /// A click on the toolkit slider `control`'s track released at the design point (`EeUiSliderCall::ButtonUpAt`).
+    /// Release the elevation slider in design coordinates.
     SliderReleaseAt {
         control: u32,
         x: i32,
@@ -1024,7 +1030,7 @@ pub enum Action {
     },
     /// The rotation button stepped as a left (1) or right (-1) click does.
     RotateStep(i32),
-    /// A list's scroll bar or wheel input on the toolkit's bar.
+    /// Scroll the visible unit or terrain list.
     ListScroll(ListScrollCall),
     RemoveCargo,
     /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`).
@@ -1460,8 +1466,12 @@ impl ScenarioEditorScreen {
                 Vec::new()
             }
             Message::TreeSelect(id) => {
+                let Some(row) = id.checked_sub(1).filter(|&row| (row as usize) < self.snapshot.trigger_tree.len())
+                else {
+                    return Vec::new();
+                };
                 self.snapshot.selected_tree_node = Some(id);
-                Vec::new()
+                vec![Action::ChooseEntry(row)]
             }
             Message::TreeToggle(id) => {
                 toggle_tree_node(&mut self.snapshot.trigger_tree, id);

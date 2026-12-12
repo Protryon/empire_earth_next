@@ -174,89 +174,12 @@ fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
     help.visible.then(|| editor_subscreens::help::HelpPopup::new(help.rect, help.text))?
 }
 
-/// The address answered by a toolkit call as the control it names (null for 0).
-#[cfg(not(test))]
-fn control_at(address: Option<isize>) -> Cpp {
-    core::ptr::with_exposed_provenance_mut(address.unwrap_or(0) as usize)
-}
-
-/// List or multi-line edit box `id`'s scroll bar and that bar's slider (null where there is none).
-#[cfg(not(test))]
-fn list_bar(form: Cpp, id: u32) -> (Cpp, Cpp) {
-    let ctl = direct::form_control_by_id(form, id);
-    let bar = control_at(
-        direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ScrollBar, 0, 0)
-            .or_else(|| direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::ScrollBar, 0, 0)),
-    );
-    let slider =
-        control_at(direct::scroll_bar_call_f(bar, ee_ui::scrollbarobj::EeUiScrollBarCall::Slider, 0, 0, &[0.0; 4]));
-    (bar, slider)
-}
-
-/// List `id`'s window and its bar's thumb, as the toolkit holds them.
-#[cfg(not(test))]
-fn read_list_scroll(form: Cpp, id: u32) -> Option<editor_subscreens::scroll::ListScroll> {
-    use ee_ui::listobj::EeUiListCall as L;
-    let list = direct::form_control_by_id(form, id);
-    let top = direct::list_call(list, L::DisplayLine, 0, 0)?;
-    let shown = direct::list_call(list, L::NumberLinesDisplayed, 0, 0).unwrap_or(0);
-    let (bar, slider) = list_bar(form, id);
-    let bar_shown = !bar.is_null() && direct::with_fields(bar, |f| f.mDisplayMode == 1).unwrap_or(false);
-    let mut f = [0.0f32; 4];
-    let thumb = (bar_shown
-        && direct::slider_call_f(slider, ee_ui::sliderobj::EeUiSliderCall::ThumbRectangle, 0, 0, &mut f).is_some())
-    .then(|| [f[1] as i32, f[3] as i32, f[2] as i32, f[0] as i32]);
-    Some(editor_subscreens::scroll::ListScroll {
-        top: top.max(0) as usize,
-        shown: shown.max(0) as usize,
-        thumb,
-        track_top: control_top(slider),
-    })
-}
-
-/// A control's top (its rectangle's, rounded), if it is one.
-#[cfg(not(test))]
-fn control_top(ctl: Cpp) -> Option<i32> {
-    direct::with_fields(ctl, |f| f.mRectangle.top.round() as i32)
-}
-
 /// The toolkit form's mouse location set to the design point (`UIForm::UpdateMouseLocation`: its mouse-over control
 /// and help label follow the iced pointer).
 #[cfg(not(test))]
 fn pointer_at(form: Cpp, x: i32, y: i32) {
     let mut f = [x as f32, y as f32, 0.0, 0.0];
     direct::form_call_f(form, ee_ui::formobj::EeUiFormCall::UpdateMouseLocation, 0, 0, &mut f);
-}
-
-/// A list's scroll bar input on the toolkit's bar.
-#[cfg(not(test))]
-fn dispatch_list_scroll(form: Cpp, call: editor_subscreens::scroll::ListScrollCall) {
-    use editor_subscreens::scroll::ListScrollCall as C;
-    use ee_ui::sliderobj::EeUiSliderCall as S;
-    match call {
-        C::Step { control, by } => {
-            let (bar, _) = list_bar(form, control);
-            direct::scroll_bar_call_f(
-                bar,
-                ee_ui::scrollbarobj::EeUiScrollBarCall::IncrementBy,
-                by as isize,
-                0,
-                &[0.0; 4],
-            );
-        }
-        C::Drag { control, x, y } => {
-            let (_, slider) = list_bar(form, control);
-            direct::slider_call_f(slider, S::DragTo, 0, 0, &mut [x as f32, y as f32, 0.0, 0.0]);
-        }
-        C::Release { control, x, y } => {
-            let (_, slider) = list_bar(form, control);
-            direct::slider_call_f(slider, S::ButtonUpAt, 0, 0, &mut [x as f32, y as f32, 0.0, 0.0]);
-        }
-        C::Wheel { control, by } => {
-            let list = direct::form_control_by_id(form, control);
-            direct::list_call(list, ee_ui::listobj::EeUiListCall::MouseWheelTurned, by as isize, 0);
-        }
-    }
 }
 
 /// The slider's thumb rectangle (left, top, right, bottom), if `id` is a slider.
@@ -284,7 +207,11 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         if let Some(row) = crate::screens::editor_elevation::ElevationRow::from_id(control) {
             return row.text(crate::screens::editor_form_ffi::editor_snapshot().elevation, |id| self.string(id));
         }
-        read_control_text(self.0, control)
+        match control {
+            crate::screens::editor_form::HELP_ID => crate::screens::editor_form_ffi::editor_snapshot().help.text,
+            crate::screens::editor_form::STATUS_ID => crate::screens::editor_form_ffi::editor_snapshot().status.text,
+            _ => String::new(),
+        }
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
@@ -294,7 +221,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         if control == scenario_editor::CTL_PLAYER_COMBO {
             return crate::screens::editor_form_ffi::player_selector(self.0 as usize).labels(|id| self.string(id));
         }
-        read_list_lines(self.0, control)
+        Vec::new()
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
@@ -309,7 +236,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
             CTL_TERRAIN_COLOR_LIST => {
                 crate::screens::editor_form_ffi::editor_snapshot().terrain.colour.map(|row| row as usize)
             }
-            _ => read_list_selection(self.0, control),
+            scenario_editor::CTL_PLAYER_COMBO => {
+                crate::screens::editor_form_ffi::player_selector(self.0 as usize).selected
+            }
+            _ => None,
         }
     }
 
@@ -326,7 +256,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         if let Some(tool) = scenario_editor::ElevationTool::from_radio(control) {
             return crate::screens::editor_form_ffi::editor_snapshot().elevation.tool == tool;
         }
-        read_is_checked(self.0, control)
+        false
     }
 
     fn map_mode(&mut self) -> crate::screens::editor_map::MapMode {
@@ -337,7 +267,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         if control == scenario_editor::CTL_HIDE_UI_CHECKBOX {
             return crate::screens::editor_form_ffi::editor_snapshot().current_tab == 4;
         }
-        read_is_visible(self.0, control)
+        false
     }
 
     fn slider_value(&mut self, control: u32) -> Option<i32> {
@@ -382,15 +312,13 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         live_minimap(size, rect_w, rect_h)
     }
 
-    fn controls(
-        &mut self,
-        wanted: &[(u32, editor_triggers::DetailControlKind)],
-    ) -> Vec<editor_triggers::DetailControl> {
-        if wanted == scenario_editor::MAP_TAB_CONTROLS {
-            let model = crate::screens::editor_form_ffi::editor_snapshot();
-            return scenario_editor::map::controls(&model.map, model.map_mode, |id| self.string(id));
-        }
-        wanted.iter().filter_map(|&(id, kind)| read_control(self.0, id, kind, false)).collect()
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        crate::screens::editor_form_ffi::editor_snapshot().trigger_entries
+    }
+
+    fn map_controls(&mut self) -> Vec<editor_triggers::DetailControl> {
+        let model = crate::screens::editor_form_ffi::editor_snapshot();
+        scenario_editor::map::controls(&model.map, model.map_mode, |id| self.string(id))
     }
 
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
@@ -414,7 +342,7 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
             let selection = crate::screens::editor_form_ffi::editor_snapshot().terrain;
             return Some(scenario_editor::terrain_scroll::window(&selection, control, total));
         }
-        read_list_scroll(self.0, control)
+        None
     }
 
     fn unit_rotation(&mut self) -> u32 {
@@ -461,6 +389,9 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
+        scenario_editor::Action::ChooseEntry(row) => {
+            crate::screens::editor_tabsx::choose_trigger_entry(form as usize, row)
+        }
         scenario_editor::Action::TriggerControl(control) => {
             if dispatch_toolbar(control) {
                 return;
@@ -480,11 +411,6 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             use crate::screens::editor_brush::BrushRow;
             if let Some(BrushRow::Preset(size)) = BrushRow::from_id(control) {
                 crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
-                return;
-            }
-            let ctl = direct::form_control_by_id(form, control);
-            if !ctl.is_null() {
-                direct::button_virtual_up(ctl);
             }
         }
         scenario_editor::Action::RemoveCargo => crate::screens::ui15a_direct::remove_cargo(form as usize),
@@ -502,14 +428,6 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                     line,
                     control == scenario_editor::CTL_TERRAIN_COLOR_LIST,
                 );
-                return;
-            }
-            let ctl = direct::form_control_by_id(form, control);
-            if !ctl.is_null() {
-                let combo_l = direct::combo_list(ctl);
-                let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-                let fire = isize::from(control == scenario_editor::CTL_UNIT_LIST);
-                direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, fire);
             }
         }
         scenario_editor::Action::CommitComboLine { control, line } => {
@@ -518,10 +436,7 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             }
             if scenario_editor::MAP_TAB_CONTROLS.contains(&(control, editor_triggers::DetailControlKind::Combo)) {
                 crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().pick(control, line));
-                return;
             }
-            let ctl = direct::form_control_by_id(form, control);
-            direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
         }
         scenario_editor::Action::SetEditText { control, text } => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().edit(control, text));
@@ -542,15 +457,11 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                     list.top = editor_subscreens::scroll::ListTrack::CLASSES.scroll(list.top, list.ids.len(), &call);
                 });
             }
-            let mut handled = false;
             if let Some(tab) = crate::screens::editor_terrain_ffi::active_tab() {
                 let counts = [tab.entries.len(), tab.ramps.len()];
                 crate::screens::editor_form_ffi::update_model(form as usize, |model| {
-                    handled = scenario_editor::terrain_scroll::scroll(&mut model.terrain, &call, counts);
+                    scenario_editor::terrain_scroll::scroll(&mut model.terrain, &call, counts);
                 });
-            }
-            if !handled {
-                dispatch_list_scroll(form, call);
             }
         }
         scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
@@ -598,7 +509,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(control) {
             return crate::screens::editor_form_ffi::player_resource(self.0 as usize, field).1;
         }
-        <Self as scenario_editor::ScenarioEditorHost>::label_text(self, control)
+        read_control_text(self.0, control)
     }
 
     fn list_lines(&mut self, control: u32) -> Vec<String> {
@@ -631,7 +542,11 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
             return field.lines(row, |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id));
         }
-        <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
+        if matches!(control, scenario_editor::CTL_UNIT_LIST | scenario_editor::CTL_PLAYER_COMBO) {
+            <Self as scenario_editor::ScenarioEditorHost>::list_lines(self, control)
+        } else {
+            read_list_lines(self.0, control)
+        }
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
@@ -654,14 +569,18 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             let row = crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row);
             return Some(field.index(row) as usize);
         }
-        <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
+        if matches!(control, scenario_editor::CTL_UNIT_LIST | scenario_editor::CTL_PLAYER_COMBO) {
+            <Self as scenario_editor::ScenarioEditorHost>::list_selection(self, control)
+        } else {
+            read_list_selection(self.0, control)
+        }
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
         if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
             return crate::screens::editor_form_ffi::player_check(self.0 as usize, check).1;
         }
-        <Self as scenario_editor::ScenarioEditorHost>::is_checked(self, control)
+        read_is_checked(self.0, control)
     }
 
     fn map_mode(&mut self) -> editor_subscreens::MapMode {
@@ -687,7 +606,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
             return crate::screens::editor_form_ffi::player_epochs(self.0 as usize, field.row).shown;
         }
-        <Self as scenario_editor::ScenarioEditorHost>::is_visible(self, control)
+        read_is_visible(self.0, control)
     }
 
     fn slider_value(&mut self, control: u32) -> Option<i32> {

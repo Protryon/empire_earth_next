@@ -26,6 +26,7 @@ struct FakeEditorHost {
     terrain_preview: Option<iced_core::image::Handle>,
     terrain_color_ramps: Vec<Vec<[f32; 3]>>,
     active_tab: usize,
+    entries: crate::screens::editor_tscreen::TriggerEntries,
     ui_hidden: bool,
     /// The shown controls' rectangles, texts, lines and checks (`controls`).
     controls: Vec<DetailControl>,
@@ -141,7 +142,7 @@ impl FakeEditorHost {
             vec![vec![[0.6, 0.57, 0.53], [0.54, 0.51, 0.40]], vec![[0.56, 0.55, 0.44], [0.52, 0.49, 0.25]]];
         h.selections.insert(CTL_TERRAIN_COLOR_LIST, 0);
         h.lists.insert(CTL_UNIT_LIST, vec!["Citizen".into(), "Clubman".into()]);
-        h.lists.insert(CTL_TRIGGER_ENTRY_LIST, vec!["Victory Condition".into(), "Reinforcements".into()]);
+        h.entries.names = ["Victory Condition".into(), "Reinforcements".into()].into();
         h.visible.insert(CTL_HIDE_UI_CHECKBOX);
         h
     }
@@ -194,8 +195,12 @@ impl ScenarioEditorHost for FakeEditorHost {
         self.terrain_color_ramps.clone()
     }
 
-    fn controls(&mut self, wanted: &[(u32, DetailControlKind)]) -> Vec<DetailControl> {
-        self.controls.iter().filter(|c| wanted.iter().any(|&(id, k)| id == c.id && k == c.kind)).cloned().collect()
+    fn trigger_entries(&mut self) -> crate::screens::editor_tscreen::TriggerEntries {
+        self.entries.clone()
+    }
+
+    fn map_controls(&mut self) -> Vec<DetailControl> {
+        self.controls.iter().filter(|c| MAP_TAB_CONTROLS.contains(&(c.id, c.kind))).cloned().collect()
     }
 
     fn slider_thumb(&mut self, control: u32) -> Option<[i32; 4]> {
@@ -233,6 +238,23 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 // Level 1: Logic, Host Reads, Action Dispatch, Transparent 3D Viewport Hit-Testing
 // =====================================================================================================================
+
+#[test]
+fn trigger_page_maps_entries_and_clicks_between_rows_and_tree_ids() {
+    let mut host = FakeEditorHost::sample();
+    host.entries.selected = Some(1);
+    assert!(Snapshot::read(&mut host).trigger_tree.is_empty());
+    host.active_tab = 4;
+    let mut screen = ScenarioEditorScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    assert_eq!(screen.snapshot().selected_tree_node, Some(2));
+    assert!(screen.update(Message::TreeSelect(0)).is_empty());
+    assert!(screen.update(Message::TreeSelect(3)).is_empty());
+    assert_eq!(screen.update(Message::TreeSelect(1)), vec![Action::ChooseEntry(0)]);
+    assert_eq!(screen.snapshot().selected_tree_node, Some(1));
+    host.entries.names = ["Victory Condition".into()].into();
+    screen.refresh_snapshot(Snapshot::read(&mut host));
+    assert_eq!(screen.snapshot().selected_tree_node, None);
+}
 
 #[test]
 fn refreshed_preview_tracks_the_palette_selection() {
