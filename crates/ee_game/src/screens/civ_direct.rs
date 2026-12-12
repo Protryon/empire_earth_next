@@ -34,11 +34,6 @@ fn text(t: EeScreensShimText) -> &'static [u8] {
 
 // ---- EECivilizationBuilder.cpp's builder host (civ_host.rs)
 
-/// `gUIManager->GetCurrentForm()`.
-pub(crate) fn cbh_current_form() -> usize {
-    super::world_stack::current_form_ptr() as usize
-}
-
 /// The physics thread blinks the options button only in the main game.
 pub(crate) fn current_form_is_main_game() -> bool {
     super::world_form::get(super::world_stack::current_form_ptr())
