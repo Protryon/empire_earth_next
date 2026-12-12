@@ -55,7 +55,16 @@ pub(crate) fn ask_saved_game(then: impl FnOnce(bool) + Send + 'static) {
     show(list(b"data\\Saved Games\\"), Box::new(then));
 }
 
-fn show(rows: Vec<Arc<Save>>, then: Box<dyn FnOnce(bool) + Send>) {
+fn show(mut rows: Vec<Arc<Save>>, then: Box<dyn FnOnce(bool) + Send>) {
+    // ListArea::EndUpdate sorted the displayed stems using TextListItem::Compare.
+    rows.sort_by(|a, b| {
+        ee_won_core::guistring::compare_no_case(
+            &super::units(&a.name),
+            &super::units(&b.name),
+            &ee_won_net::chat::CrtChat,
+        )
+        .cmp(&0)
+    });
     let entry = DialogEntry {
         dialog: LobbyDialog { kind: LobbyDialogKind::LobbyFile, title: String::new(), details: String::new() },
         owner: DialogOwner::Files(SavedGames { rows, selected: None, then }),
@@ -130,6 +139,19 @@ fn remove_confirmed(row: &Arc<Save>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picker_orders_stems_without_case_and_keeps_each_native_path() {
+        let saves = ["Fixture Game 2", "alpha", "Fixture Game"];
+        let rows = saves
+            .into_iter()
+            .map(|name| Arc::new(Save { name: name.into(), path: CString::new(format!("{name}.EES")).unwrap() }))
+            .collect();
+        show(rows, Box::new(|_| {}));
+        assert_eq!(file_dialog().unwrap().0, ["alpha", "Fixture Game", "Fixture Game 2"]);
+        assert_eq!(select(Some(1)).unwrap().path.as_bytes(), b"Fixture Game.EES");
+        assert!(close(false));
+    }
 
     #[test]
     fn picker_preserves_native_names_and_rejects_stale_confirmations() {
