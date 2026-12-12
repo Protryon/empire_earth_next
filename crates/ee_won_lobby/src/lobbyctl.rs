@@ -62,6 +62,7 @@ pub enum EeWonLobbyCtlKind {
     InitFailed = 20,
     /// MOTDCtrl
     Motd = 21,
+    #[cfg(test)]
     LoginScreen = 22,
     #[cfg(test)]
     DirectConnect = 23,
@@ -1448,6 +1449,7 @@ pub(crate) fn slot_of(kind: Kind) -> usize {
         Kind::LoginStatus => 162,
         Kind::InitFailed => 163,
         Kind::Motd => 166,
+        #[cfg(test)]
         Kind::LoginScreen => 167,
         #[cfg(test)]
         Kind::DirectConnect => 173,
