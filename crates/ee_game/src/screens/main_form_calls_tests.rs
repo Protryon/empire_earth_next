@@ -199,7 +199,6 @@ fn the_mouse_modes_round_9() {
     f.answer("md_damage", &[2]);
     assert_eq!(run(&mut f, EE_SCREENS_MF_OP_MD_DAMAGE, 1, 2).1.f[0], 2.0);
     for op in [
-        EE_SCREENS_MF_OP_MD_CAPTURED,
         EE_SCREENS_MF_OP_MD_POINTER,
         EE_SCREENS_MF_OP_MD_TILE_SEEN,
         EE_SCREENS_MF_OP_MD_PICK,
@@ -235,6 +234,15 @@ fn hidden_error_log_no_longer_dispatches_to_the_form() {
         EE_SCREENS_MF_OP_LOG_LINE,
     ] {
         assert_eq!(run(&mut fake, op, 1, 0).0, Some(0));
+    }
+    assert!(fake.log.is_empty());
+}
+
+#[test]
+fn hud_gestures_and_camera_bindings_do_not_create_or_query_toolkit_controls() {
+    let mut fake = Fake::default();
+    for op in [EE_SCREENS_MF_OP_MD_CAPTURED, EE_SCREENS_MF_OP_GRAB_SCROLL, EE_SCREENS_MF_OP_WHEEL_ZOOM] {
+        assert_eq!(run(&mut fake, op, 0, 0).0, None);
     }
     assert!(fake.log.is_empty());
 }

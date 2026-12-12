@@ -19,9 +19,7 @@ pub(crate) fn main_create_group<C: Cpp + ?Sized>(c: &mut C, form: usize, index: 
 /// `~EEUIFMainGame`: the form's actions released, the grab scroll let go, the six
 /// panel groups, the poll and the unit hack deleted.
 pub(crate) fn main_destroy<C: Cpp + ?Sized>(c: &mut C, form: usize) {
-    c.mfb_grab_scroll_dereference(form);
     c.mfb_release_grab_scroll();
-    c.mfb_wheel_zoom_dereference(form);
     c.mfb_scroll_dereference(form);
     c.mfb_mouse_click_dereference(form);
     c.mfb_lasso_dereference(form);
@@ -96,7 +94,7 @@ mod tests {
         let mut fake = Fake::default();
         main_destroy(&mut fake, 9);
         let calls = fake.calls();
-        assert!(calls.starts_with("mfb_grab_scroll_dereference(9)\nmfb_release_grab_scroll()\n"));
+        assert!(calls.starts_with("mfb_release_grab_scroll()\n"));
         assert!(calls.contains("mfb_group_delete(9)\nmfb_poll_delete(9)"));
         assert!(calls.ends_with("mfb_unit_hack_delete(9)"));
     }

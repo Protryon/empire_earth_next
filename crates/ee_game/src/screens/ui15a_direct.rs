@@ -1699,22 +1699,6 @@ pub(crate) fn mf_scroll_set_edges(call: usize, left: f32, top: f32, right: f32, 
     ga_set_edges(scroll, left, top, right, bottom);
 }
 
-pub(crate) fn mf_wheel_zoom_new(call: usize, code: u32) {
-    let ev = crate::screens::cpp_direct::screen_event_new(code);
-    mf_objects(fc(call).o.mForm).mWheelZoom = ptr::<c_void>(ev as usize);
-}
-
-pub(crate) fn mf_grab_scroll_new(call: usize, code: u32) {
-    crate::screens::camera_ffi::ee_screens_camera_grab_reset(code);
-    let ev_code = if code != 0 {
-        crate::screens::camera::EE_SCREENS_CAM_GRAB_EDITOR
-    } else {
-        crate::screens::camera::EE_SCREENS_CAM_GRAB_MAIN
-    };
-    let ev = crate::screens::cpp_direct::screen_event_new(ev_code);
-    mf_objects(fc(call).o.mForm).mGrabScroll = ptr::<c_void>(ev as usize);
-}
-
 pub(crate) fn mf_unit_load(call: usize, unit: u32) {
     let pl = es_direct::current_player() as *mut c_void;
     fc(call).o.mUnit = sys::ee_rts_player_unit(pl, unit as u32);

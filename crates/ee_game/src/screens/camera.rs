@@ -82,6 +82,29 @@ pub struct CameraGrab {
     pub grabbing: bool,
 }
 
+/// The game view has no toolkit controls. Deliver motion during a grab, then wheel
+/// movement, then middle-button transitions in the same order as the form did.
+#[derive(Default)]
+pub(crate) struct HudPointer {
+    pub moved: bool,
+    pub wheel: bool,
+    pub pressed: bool,
+    pub released: bool,
+}
+
+impl HudPointer {
+    pub(crate) fn events(self, grabbing: bool) -> impl Iterator<Item = u32> {
+        [
+            (grabbing && self.moved).then_some(EE_SCREENS_CAM_GRAB_MAIN),
+            self.wheel.then_some(EE_SCREENS_CAM_WHEEL_ZOOM),
+            self.pressed.then_some(EE_SCREENS_CAM_GRAB_MAIN),
+            self.released.then_some(EE_SCREENS_CAM_GRAB_MAIN),
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
 /// The two forms' grab scrolls (0 the main game form's, 1 the scenario editor's).
 pub type CameraGrabs = [CameraGrab; 2];
 
@@ -274,6 +297,19 @@ mod tests {
         assert_eq!(max(f32::NAN, 0.0), 0.0);
         assert_eq!(min(f32::NAN, 1.0), 1.0);
         assert_eq!(max(-0.0, 0.0).to_bits(), 0.0f32.to_bits());
+    }
+
+    #[test]
+    fn hud_motion_respects_capture_and_preserves_wheel_and_release_order() {
+        let moving = || HudPointer { moved: true, ..Default::default() };
+        assert_eq!(moving().events(false).next(), None);
+        let down = HudPointer { pressed: true, ..moving() };
+        assert_eq!(down.events(false).collect::<Vec<_>>(), [EE_SCREENS_CAM_GRAB_MAIN]);
+        let release = HudPointer { wheel: true, released: true, ..moving() };
+        assert_eq!(
+            release.events(true).collect::<Vec<_>>(),
+            [EE_SCREENS_CAM_GRAB_MAIN, EE_SCREENS_CAM_WHEEL_ZOOM, EE_SCREENS_CAM_GRAB_MAIN]
+        );
     }
 
     #[test]

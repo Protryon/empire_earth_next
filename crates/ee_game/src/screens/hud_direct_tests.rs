@@ -98,6 +98,7 @@ fn the_toolkit_ops_answer_zero_without_a_form() {
         EE_SCREENS_MF_OP_INFO_HAS_TEXT,
         EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT,
         EE_SCREENS_MF_OP_MOUSE_CAPTURED,
+        crate::screens::mouse_modes::EE_SCREENS_MF_OP_MD_CAPTURED,
         EE_SCREENS_MF_OP_FORM_VISIBLE,
         EE_SCREENS_MF_OP_BASE_COPY_DATA,
         EE_SCREENS_MF_OP_ALL_DIRTY,

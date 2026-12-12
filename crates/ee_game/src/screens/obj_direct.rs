@@ -383,8 +383,6 @@ macro_rules! mfb_release {
     )*};
 }
 mfb_release!(
-    mfb_grab_scroll_dereference: mGrabScroll,
-    mfb_wheel_zoom_dereference: mWheelZoom,
     mfb_scroll_dereference: mScroll,
     mfb_mouse_click_dereference: mMouseClick,
     mfb_lasso_dereference: mLasso,
