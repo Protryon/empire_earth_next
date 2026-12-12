@@ -62,8 +62,6 @@ pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> Opti
     Some(match op {
         O::Width => m::width(a) as isize,
         O::Height => m::height(a) as isize,
-        O::Left => m::left(a) as isize,
-        O::Top => m::top(a) as isize,
         O::IsVisible => m::is_visible(a) as isize,
         // `mInputFilter = InputBox::NumericFilter`: the Rust box's flag (R6 WON GUI round 43)
         O::InputSetNumeric => {
@@ -76,22 +74,6 @@ pub(crate) fn comp_op(op: EeWonLobbyDlgOp, a: isize, b: isize, c: isize) -> Opti
         }
         O::SetSize => {
             call(K::SetSize, b as i32 as isize, c as i32 as isize);
-            0
-        }
-        O::SetSizeAtLeast => {
-            call(K::SetSizeAtLeast, b as i32 as isize, c as i32 as isize);
-            0
-        }
-        O::SetDesiredSize => {
-            call(K::SetDesiredSize, b as i32 as isize, c as i32 as isize);
-            0
-        }
-        O::SetDesiredWidth => {
-            call(K::SetDesiredWidth, b as i32 as isize, 0);
-            0
-        }
-        O::SetPos => {
-            call(K::SetPos, b as i32 as isize, c as i32 as isize);
             0
         }
         _ => return None,
@@ -275,50 +257,71 @@ pub enum EeWonLobbyDlgOp {
     /// `a->Height()`.
     Height,
     /// `a->Left()`.
+    #[cfg(test)]
     Left,
     /// `a->Top()`.
+    #[cfg(test)]
     Top,
     /// `a->SetSize(b, c)`.
     SetSize,
     /// `a->SetSizeAtLeast(b, c)`.
+    #[cfg(test)]
     SetSizeAtLeast,
     /// `a->SetDesiredSize(b, c)`.
+    #[cfg(test)]
     SetDesiredSize,
     /// `a->SetDesiredWidth(b)`.
+    #[cfg(test)]
     SetDesiredWidth,
     /// `a->SetPos(b, c)`.
+    #[cfg(test)]
     SetPos,
     /// `((Label*)a)->SetVertPad(b, c)`.
+    #[cfg(test)]
     SetVertPad,
     /// `((Label*)a)->SetText(*(const GUIString*)b, true)`, `gEmptyGUIString` for a NULL `b`.
     LabelSetText,
     /// `((Button*)a)->SetText(*(const GUIString*)b, true)`.
+    #[cfg(test)]
     ButtonSetText,
     /// `((WONFrameComponent*)a)->GetFrameLeft()`.
+    #[cfg(test)]
     FrameLeft,
     /// `((WONFrameComponent*)a)->GetFrameRight()`.
+    #[cfg(test)]
     FrameRight,
     /// `GetLobbyRoot()->Width()`.
+    #[cfg(test)]
     RootWidth,
     /// `GetLobbyRoot()->Height()`.
+    #[cfg(test)]
     RootHeight,
     /// `((Label*)a)->mWrappedText->mFont->GetStringWidth(*(const GUIString*)b)`.
+    #[cfg(test)]
     FontStringWidth,
     /// `aFont->GetStringWidth(s, 0, s.length())` of the label `a`'s font and the string `b`.
+    #[cfg(test)]
     FontStringWidthRange,
     /// `((Label*)a)->mWrappedText->mFont->GetCharacterWidth(b)`.
+    #[cfg(test)]
     FontCharWidth,
     /// `((Label*)a)->mWrappedText->mFont->GetHeight()`.
+    #[cfg(test)]
     FontHeight,
     /// `WONTickCount()`.
+    #[cfg(test)]
     TickCount,
     /// `a->Invalidate()` (the dialog).
+    #[cfg(test)]
     Invalidate,
     /// `((Dialog*)a)->IsDragging()` (0 or 1).
+    #[cfg(test)]
     IsDragging,
     /// `((Dialog*)a)->SetDragging(b != 0)`.
+    #[cfg(test)]
     SetDragging,
     /// `&((Label*)a)->mWrappedText->mText` (the title's own text, as SetStatus passed it on).
+    #[cfg(test)]
     TitleText,
     // ---- round 3: TOUDialog, BadUserDialog, ChooseNetworkAdapterDialog
     /// `((Button*)a)->mControlId = b`.
@@ -811,18 +814,31 @@ const AA_SEGMENT: usize = 5;
 const AA_DO: usize = 6;
 const AA_ROOM: usize = 8;
 const AA_SERVER: usize = 9;
+#[cfg(test)]
 const ST_TITLE: usize = 0;
+#[cfg(test)]
 const ST_CLOSE: usize = 1;
+#[cfg(test)]
 const ST_STATUS: usize = 2;
+#[cfg(test)]
 const ST_CANCEL: usize = 3;
+#[cfg(test)]
 const ST_BODY: usize = 4;
+#[cfg(test)]
 const ST_BACK: usize = 5;
+#[cfg(test)]
 const OC_TITLE: usize = 0;
+#[cfg(test)]
 const OC_BODY: usize = 1;
+#[cfg(test)]
 const OC_OK: usize = 2;
+#[cfg(test)]
 const OC_CANCEL: usize = 3;
+#[cfg(test)]
 const OC_CLOSE: usize = 4;
+#[cfg(test)]
 const OC_COMPONENT: usize = 5;
+#[cfg(test)]
 const OC_BACK: usize = 6;
 #[cfg(test)]
 const TOU_BROWSER: usize = 0;
@@ -876,6 +892,7 @@ pub struct EeWonLobbyDlg {
     /// AdminActionDialog's `mIsReasonOptional` (unset by the constructor: false here).
     reason_optional: SyncCell<bool>,
     /// StatusDialog's `mStartTick` (its constructor's tick, set through `SetStartTick`).
+    #[cfg(test)]
     start_tick: SyncCell<u32>,
     /// TOUDialog's `mNeedGenHTML` (false from its constructor).
     #[cfg(test)]
@@ -948,11 +965,6 @@ impl LobbyDlgRef {
     pub fn new_model(dialog: *mut c_void, kind: EeWonLobbyDlgKind, host: EeWonLobbyDlgHostFn) -> Self {
         let d = EeWonLobbyDlg::new(dialog, kind, host);
         d.model.set(true);
-        // the subclasses' constructors: the status dialog's start tick, the credits' scrolling text
-        if kind == EeWonLobbyDlgKind::Status {
-            let tick = d.op(Op::TickCount, 0, 0, 0);
-            d.call(EeWonLobbyDlgCall::SetStartTick, tick, 0, 0);
-        }
         if kind == EeWonLobbyDlgKind::Credits {
             let text = crate::scrolltext::make();
             d.call(EeWonLobbyDlgCall::HoldScrollText, text, 0, 0);
@@ -995,6 +1007,7 @@ impl EeWonLobbyDlg {
             game_type: SyncCell::new(0),
             action_type: SyncCell::new(0),
             reason_optional: SyncCell::new(false),
+            #[cfg(test)]
             start_tick: SyncCell::new(0),
             #[cfg(test)]
             need_gen_html: SyncCell::new(false),
@@ -1510,6 +1523,7 @@ impl EeWonLobbyDlg {
                     1 => self.game_type.get() as isize,
                     2 => self.action_type.get() as isize,
                     3 => self.reason_optional.get() as isize,
+                    #[cfg(test)]
                     4 => self.start_tick.get() as isize,
                     #[cfg(test)]
                     5 => self.need_gen_html.get() as isize,
@@ -1521,6 +1535,7 @@ impl EeWonLobbyDlg {
                     _ => 0,
                 }
             }
+            #[cfg(test)]
             C::SetText => match self.kind {
                 EeWonLobbyDlgKind::Status => self.status_set_text(a, b, c != 0),
                 EeWonLobbyDlgKind::OkCancel => {
@@ -1535,13 +1550,17 @@ impl EeWonLobbyDlg {
                 }
                 _ => {}
             },
+            #[cfg(test)]
             C::SetStatus => {
                 if self.kind == EeWonLobbyDlgKind::Status {
                     let title = self.on(ST_TITLE, Op::TitleText, 0, 0);
                     self.status_set_text(title, a, b != 0);
                 }
             }
+            #[cfg(test)]
             C::SetStartTick => self.start_tick.set(a as u32),
+            #[cfg(not(test))]
+            C::SetStatus | C::SetStartTick | C::SetText => return 0,
             C::SetUserList => {
                 if self.kind == EeWonLobbyDlgKind::BadUser {
                     self.set_user_list(a, b != 0)
@@ -1809,9 +1828,7 @@ impl EeWonLobbyDlg {
             self.op(Op::Release, changed, 0, 0);
         }
     }
-}
 
-impl EeWonLobbyDlg {
     /// An op on the dialog itself.
     fn me(&self, op: Op, b: isize, c: isize) -> isize {
         self.op(op, self.dialog as isize, b, c)
@@ -1958,7 +1975,9 @@ impl EeWonLobbyDlg {
             old_height.wrapping_add(height_change) as isize,
         );
     }
+}
 
+impl EeWonLobbyDlg {
     /// CreditsDialog::AddLine: the component `comp` widened to the line (its default font's width and 20), the line
     /// added to the scrolling text.
     fn credits_add_line(&self, text: isize, comp: isize, color: u32) {
@@ -1987,6 +2006,7 @@ impl EeWonLobbyDlg {
 }
 
 /// `OkCancelDialog::SetText`: the message's width: its text's width up to 250, 250 up to 800, else 400.
+#[cfg(test)]
 pub(crate) fn ok_cancel_body_width(text_width: i32) -> i32 {
     if text_width < 250 {
         text_width

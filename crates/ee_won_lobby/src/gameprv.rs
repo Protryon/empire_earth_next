@@ -1649,8 +1649,6 @@ pub(crate) fn dlg_op(dialog: isize, op: crate::lobbydlg::EeWonLobbyDlgOp, a: isi
         return None;
     }
     Some(match op {
-        O::RootWidth => ee_won_gui::compmem::width(lobby_container() as isize) as isize,
-        O::RootHeight => ee_won_gui::compmem::height(lobby_container() as isize) as isize,
         O::IdsClear => {
             if a != 0 {
                 // SAFETY: `a` is `&mut Vec<u32>` from `logicshell.rs::route_op(BadUserIds)`
