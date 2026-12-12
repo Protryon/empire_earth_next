@@ -1,20 +1,9 @@
-//! The LAN lobby in iced (phase 2 item 4, `docs/progress/iced-migration-plan.md`), on the lobby's own LAN logic
-//! (`ee_won_lobby::lanview`, read and driven by `won/live.rs`):
-//! - **the browser**: this player's LAN name, the games LAN discovery found (name, players, password, status),
-//!   Refresh / Join Game / Host Game / Back;
-//! - **the host form**: the game's name and an optional password (the create-game dialog's fields on the LAN);
-//! - **the password prompt**: a game with a password asks for it before the join;
-//! - **the game room** (when the staging screen `ui_iced.won_staging` is off): the players (team, colour, ready,
-//!   kick for the host), the game's options, the room's chat, Ready / Start Game, Leave / Dissolve Game.
-//!
-//! Every text comes from the lobby's resource files ([`Texts`], by the old GUI's ids). The screen changes nothing
-//! itself: its [`Action`]s are the lobby's actions, and the next snapshot shows their outcome. Behind
-//! `config.yaml` `ui_iced.lan_lobby` (default on).
+//! The LAN browser, Direct Connect, Options, Help, and the host and password forms.
+//! The game room is owned by `won_staging`. The browser reads its snapshot through
+//! `won/lan.rs` and sends actions to the lobby on the UI thread.
 
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::{
-    ClientId, GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState,
-};
+use ee_won_lobby::lanview::{GameKey, HelpAction, HelpBrowserState, LanTab, LobbyOptionFlag, LobbyOptionsState};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space};
 
@@ -31,8 +20,6 @@ pub const FORM_LAN_LOBBY: u32 = 30;
 
 /// Game rows with a probe key.
 pub const MAX_PROBED_GAMES: usize = 16;
-/// The game's player slots.
-pub const MAX_STAGING_SLOTS: usize = 8;
 /// The longest LAN name (the lobby's name dialog's).
 pub const MAX_NAME: usize = 24;
 /// The longest game name and password the create form takes.
@@ -57,62 +44,12 @@ const GAME_ROW_KEYS: [&str; MAX_PROBED_GAMES] = [
     "lan_game_row_14",
     "lan_game_row_15",
 ];
-const SLOT_TEAM_KEYS: [&str; MAX_STAGING_SLOTS] = [
-    "lan_slot_team_0",
-    "lan_slot_team_1",
-    "lan_slot_team_2",
-    "lan_slot_team_3",
-    "lan_slot_team_4",
-    "lan_slot_team_5",
-    "lan_slot_team_6",
-    "lan_slot_team_7",
-];
-const SLOT_COLOR_KEYS: [&str; MAX_STAGING_SLOTS] = [
-    "lan_slot_color_0",
-    "lan_slot_color_1",
-    "lan_slot_color_2",
-    "lan_slot_color_3",
-    "lan_slot_color_4",
-    "lan_slot_color_5",
-    "lan_slot_color_6",
-    "lan_slot_color_7",
-];
-const SLOT_READY_KEYS: [&str; MAX_STAGING_SLOTS] = [
-    "lan_slot_ready_0",
-    "lan_slot_ready_1",
-    "lan_slot_ready_2",
-    "lan_slot_ready_3",
-    "lan_slot_ready_4",
-    "lan_slot_ready_5",
-    "lan_slot_ready_6",
-    "lan_slot_ready_7",
-];
-const SLOT_KICK_KEYS: [&str; MAX_STAGING_SLOTS] = [
-    "lan_slot_kick_0",
-    "lan_slot_kick_1",
-    "lan_slot_kick_2",
-    "lan_slot_kick_3",
-    "lan_slot_kick_4",
-    "lan_slot_kick_5",
-    "lan_slot_kick_6",
-    "lan_slot_kick_7",
-];
-
-pub(crate) const TEAM_CHAT_COLOR: Color = Color::from_rgb8(0xB0, 0xB0, 0xFF);
-const WHISPER_COLOR: Color = Color::from_rgb8(0x90, 0xFF, 0x90);
 const STATUS_OPEN_COLOR: Color = Color::from_rgb8(110, 225, 130);
 const STATUS_PROGRESS_COLOR: Color = Color::from_rgb8(235, 175, 70);
 const STATUS_FULL_COLOR: Color = Color::from_rgb8(220, 95, 95);
 /// The lobby's game list selects in its SelectionColor: black (the rows' translucent backing turns black).
 const ROW_SELECTED_BG: Color = Color::BLACK;
 const INPUT_BG: Color = Color::from_rgba(0.0, 0.0, 0.0, 0.55);
-
-/// Fallback staging sub-rects (when `LanLobby` shows its built-in staging view without `WonStaging`).
-const RECT_STAGING_CHAT_INPUT: [f32; 4] = [15.0, 322.0, 434.0, 348.0];
-const RECT_STAGING_CHAT_TEAM: [f32; 4] = [440.0, 322.0, 526.0, 348.0];
-const RECT_STAGING_CHAT_SEND: [f32; 4] = [530.0, 322.0, 586.0, 348.0];
-const RECT_STAGING_SETTINGS: [f32; 4] = [25.0, 394.0, 560.0, 672.0];
-const RECT_STAGING_ROSTER: [f32; 4] = [574.0, 394.0, 998.0, 672.0];
 
 /// The lobby's texts the screen shows, from its resource files (`ee_won_lobby::lobbystrings`, the old GUI's ids:
 /// `resource.name`).
@@ -168,30 +105,6 @@ pub struct Texts {
     pub cancel: String,
     /// `PasswordDialog.Title`
     pub password_title: String,
-    /// `GameStagingCtrl.Game`, `.PlayerOptions`, `.GameOptions`, `.LobbyChat`, `.TeamChat`
-    pub game_prefix: String,
-    pub player_options: String,
-    pub game_options: String,
-    pub lobby_chat: String,
-    pub team_chat: String,
-    /// `ChatCtrl.NormalChat` ("<l1>: <c1><s1>"), `.TeamChat` ("<c8>(Team) <c1><l1>: <s1>"): a chat line, a team line
-    pub normal_chat_line: String,
-    pub team_chat_line: String,
-    /// `PlayerOptionsCtrl.PlayersHeading`, `.TeamHeading`
-    pub players_heading: String,
-    pub team_heading: String,
-    /// `PlayerOptionsCtrl.TeamCombo1..`: the teams' names (the first is "no team")
-    pub teams: Vec<String>,
-    /// `GameStagingCtrl.Ready`, `.NotReady`, `.StartGame`, `.LeaveGame`, `.DissolveGame`
-    pub ready: String,
-    pub not_ready: String,
-    pub start_game: String,
-    pub leave_game: String,
-    pub dissolve_game: String,
-    /// `GameUserListCtrl.Kick`
-    pub kick: String,
-    /// `ChatCtrl.Send`
-    pub send: String,
     /// `LobbyOptions.*`
     pub common_options_title: String,
     pub show_banners: String,
@@ -227,7 +140,6 @@ impl Texts {
     /// The texts from a lookup by resource and name (`None`: no such text; it shows its id).
     pub fn read(lookup: impl Fn(&str, &str) -> Option<String>) -> Texts {
         let get = |r: &str, n: &str| lookup(r, n).unwrap_or_else(|| format!("{r}.{n}"));
-        let teams = (1..=8).map_while(|n| lookup("PlayerOptionsCtrl", &format!("TeamCombo{n}"))).collect();
         let connection_speeds = (1..=6).map_while(|n| lookup("LobbyOptions", &format!("Speed{n}"))).collect();
         Texts {
             title: get("LobbyGlobal", "Lan"),
@@ -267,23 +179,6 @@ impl Texts {
             ok: get("LobbyGlobal", "OK"),
             cancel: get("LobbyGlobal", "Cancel"),
             password_title: get("PasswordDialog", "Title"),
-            game_prefix: get("LobbyGlobal", "Game"),
-            player_options: get("GameStagingCtrl", "PlayerOptions"),
-            game_options: get("GameStagingCtrl", "GameOptions"),
-            lobby_chat: get("GameStagingCtrl", "LobbyChat"),
-            team_chat: get("GameStagingCtrl", "TeamChat"),
-            normal_chat_line: get("ChatCtrl", "NormalChat"),
-            team_chat_line: get("ChatCtrl", "TeamChat"),
-            players_heading: get("PlayerOptionsCtrl", "PlayersHeading"),
-            team_heading: get("PlayerOptionsCtrl", "TeamHeading"),
-            teams,
-            ready: get("GameStagingCtrl", "Ready"),
-            not_ready: get("GameStagingCtrl", "NotReady"),
-            start_game: get("GameStagingCtrl", "StartGame"),
-            leave_game: get("GameStagingCtrl", "LeaveGame"),
-            dissolve_game: get("GameStagingCtrl", "DissolveGame"),
-            kick: get("GameUserListCtrl", "Kick"),
-            send: get("ChatCtrl", "Send"),
             common_options_title: get("LobbyOptions", "CommonOptionsTitle"),
             show_banners: get("LobbyOptions", "ShowBanners"),
             lobby_sound_effects: get("LobbyOptions", "LobbySoundEffects"),
@@ -313,16 +208,6 @@ impl Texts {
             case_sensitive: get("GameBrowserCtrl", "CaseSensitive"),
         }
     }
-
-    /// Team `team`'s name (its number when the texts have none).
-    pub fn team(&self, team: u8) -> String {
-        self.teams.get(team as usize).cloned().unwrap_or_else(|| team.to_string())
-    }
-
-    /// The number of teams a slot cycles through (at least two: none and one).
-    pub fn team_count(&self) -> u8 {
-        (self.teams.len() as u8).max(2)
-    }
 }
 
 /// The screen's view.
@@ -332,7 +217,6 @@ pub enum ViewMode {
     Browser,
     CreateModal,
     PasswordPrompt,
-    Staging,
 }
 
 /// A listed game's status.
@@ -397,38 +281,6 @@ impl LanGameRow {
     }
 }
 
-/// One player of the game room (a client with its slot).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct StagingPlayer {
-    pub id: ClientId,
-    /// its slot (None: none yet)
-    pub slot: Option<u8>,
-    pub name: String,
-    pub team: u8,
-    pub color: u8,
-    /// the colour's red, green and blue
-    pub color_rgb: [u8; 3],
-    pub ready: bool,
-    pub is_host: bool,
-    pub is_local: bool,
-}
-
-/// One line of the room's chat.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct ChatEntry {
-    pub sender: String,
-    pub text: String,
-    pub team: bool,
-    pub whisper: bool,
-}
-
-/// The room's options as label and value, in the lobby's words (the host reads them).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GameSettingsSummary {
-    pub game_name: String,
-    pub lines: Vec<(String, String)>,
-}
-
 /// What the screen reads from the lobby (UI thread).
 pub trait LanLobbyHost {
     fn texts(&mut self) -> Texts;
@@ -440,12 +292,6 @@ pub trait LanLobbyHost {
     fn direct_games(&mut self) -> Vec<LanGameRow> {
         Vec::new()
     }
-    fn in_staging(&mut self) -> bool;
-    fn is_host(&mut self) -> bool;
-    fn is_ready(&mut self) -> bool;
-    fn staging_players(&mut self) -> Vec<StagingPlayer>;
-    fn chat_log(&mut self) -> Vec<ChatEntry>;
-    fn game_settings(&mut self) -> GameSettingsSummary;
     fn lobby_options(&mut self) -> LobbyOptionsState {
         LobbyOptionsState::default()
     }
@@ -464,39 +310,23 @@ pub struct Snapshot {
     pub games: Vec<LanGameRow>,
     pub direct_games: Vec<LanGameRow>,
     pub selected_game: Option<GameKey>,
-    pub chat: Vec<ChatEntry>,
-    pub staging_players: Vec<StagingPlayer>,
-    pub game_settings: GameSettingsSummary,
     pub options: LobbyOptionsState,
     pub help: HelpBrowserState,
-    pub is_host: bool,
-    pub is_ready: bool,
 }
 
 impl Snapshot {
     pub fn read(host: &mut impl LanLobbyHost) -> Snapshot {
-        let in_staging = host.in_staging();
-        let active_tab = if in_staging { LanTab::Game } else { host.active_tab() };
-        let games = host.games();
-        let direct_games = host.direct_games();
-        // no game is selected until one is clicked (the lobby's list shows none before), the screen keeping its own
-        // selection across snapshots (`refresh_snapshot`)
-        let selected_game = None;
         Snapshot {
-            mode: if in_staging { ViewMode::Staging } else { ViewMode::Browser },
-            active_tab,
+            mode: ViewMode::Browser,
+            active_tab: host.active_tab(),
             texts: host.texts(),
             player_name: host.player_name(),
-            selected_game,
-            games,
-            direct_games,
-            chat: host.chat_log(),
-            staging_players: host.staging_players(),
-            game_settings: host.game_settings(),
+            // The first snapshot has no selection. Later ones keep a clicked row in `refresh_snapshot`.
+            selected_game: None,
+            games: host.games(),
+            direct_games: host.direct_games(),
             options: host.lobby_options(),
             help: host.help_state(),
-            is_host: host.is_host(),
-            is_ready: host.is_ready(),
         }
     }
 
@@ -513,17 +343,6 @@ impl Snapshot {
     pub fn selected(&self) -> Option<&LanGameRow> {
         let key = self.selected_game?;
         self.active_games().iter().find(|g| g.key == key)
-    }
-
-    /// Every player but the host is ready (and there is one).
-    pub fn all_players_ready(&self) -> bool {
-        !self.staging_players.is_empty() && self.staging_players.iter().all(|p| p.is_host || p.ready)
-    }
-
-    /// `(ready, players)`.
-    pub fn ready_counts(&self) -> (usize, usize) {
-        let ready = self.staging_players.iter().filter(|p| p.is_host || p.ready).count();
-        (ready, self.staging_players.len())
     }
 }
 
@@ -546,15 +365,6 @@ pub enum Message {
     CreatePasswordChanged(String),
     ConfirmCreateGame,
     CancelCreateGame,
-    ChatInputChanged(String),
-    ToggleTeamChat,
-    SendChat,
-    ToggleReady,
-    LaunchGame,
-    LeaveGame,
-    KickPlayer(ClientId),
-    CyclePlayerTeam(u8),
-    CyclePlayerColor(u8),
     ToggleOptionFlag(LobbyOptionFlag),
     CycleDefaultTab,
     CycleConnectionSpeed,
@@ -576,7 +386,7 @@ pub enum Message {
     HelpFindPrev,
 }
 
-/// The lobby's actions the screen asks for (run on the UI thread, `won/live.rs`).
+/// The lobby's actions the screen asks for (run on the UI thread, `won/lan.rs`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     SelectTab(LanTab),
@@ -584,36 +394,9 @@ pub enum Action {
     RemoveDirectConnect(GameKey),
     SetPlayerName(String),
     RefreshGames,
-    JoinGame {
-        key: GameKey,
-        password: String,
-    },
-    HostGame {
-        name: String,
-        password: String,
-    },
-    SendChat {
-        text: String,
-        team: bool,
-    },
-    /// a player's Ready (it toggles)
-    ToggleReady,
-    /// the host's Start Game
-    LaunchGame,
-    LeaveGame,
-    KickPlayer(ClientId),
-    SetSlotTeam {
-        slot: u8,
-        team: u8,
-    },
-    SetSlotColor {
-        slot: u8,
-        color: u8,
-    },
-    SetOptionFlag {
-        flag: LobbyOptionFlag,
-        value: bool,
-    },
+    JoinGame { key: GameKey, password: String },
+    HostGame { name: String, password: String },
+    SetOptionFlag { flag: LobbyOptionFlag, value: bool },
     SetDefaultTab(String),
     SetConnectionSpeed(usize),
     AddLanUsername,
@@ -658,8 +441,6 @@ pub struct LanLobbyScreen {
     /// the toolkit fonts the lobby's texts are laid out and drawn with
     fonts: FontCache,
     snapshot: Snapshot,
-    chat_input: String,
-    team_chat: bool,
     create_form: CreateGameForm,
     join_password: String,
     help_find_query: String,
@@ -694,8 +475,6 @@ impl LanLobbyScreen {
             assets,
             fonts: FontCache::default(),
             snapshot,
-            chat_input: String::new(),
-            team_chat: false,
             create_form,
             join_password: String::new(),
             help_find_query: String::new(),
@@ -706,7 +485,6 @@ impl LanLobbyScreen {
     /// A new snapshot on (re)open.
     pub fn set_snapshot(&mut self, snapshot: Snapshot) {
         self.snapshot = snapshot;
-        self.chat_input.clear();
     }
 
     /// A changed snapshot: the open form and the selection stay while the lobby is still on its browser, and the
@@ -735,10 +513,6 @@ impl LanLobbyScreen {
         &self.snapshot
     }
 
-    pub fn chat_input(&self) -> &str {
-        &self.chat_input
-    }
-
     pub fn create_form(&self) -> &CreateGameForm {
         &self.create_form
     }
@@ -747,15 +521,11 @@ impl LanLobbyScreen {
         &self.join_password
     }
 
-    pub fn team_chat(&self) -> bool {
-        self.team_chat
-    }
-
     /// One widget message: the screen's own state changes, and the lobby's actions it asks for.
     pub fn update(&mut self, msg: Message) -> Vec<Action> {
         match msg {
             Message::SelectTab(tab) => {
-                if tab == LanTab::Game && self.snapshot.mode != ViewMode::Staging {
+                if tab == LanTab::Game {
                     return Vec::new();
                 }
                 self.snapshot.active_tab = tab;
@@ -835,60 +605,6 @@ impl LanLobbyScreen {
                 self.snapshot.mode = ViewMode::Browser;
                 Vec::new()
             }
-            Message::ChatInputChanged(t) => {
-                self.chat_input = t;
-                Vec::new()
-            }
-            Message::ToggleTeamChat => {
-                self.team_chat = !self.team_chat;
-                Vec::new()
-            }
-            Message::SendChat => {
-                let line = self.chat_input.trim().to_owned();
-                if line.is_empty() {
-                    return Vec::new();
-                }
-                self.chat_input.clear();
-                vec![Action::SendChat { text: line, team: self.team_chat }]
-            }
-            Message::ToggleReady => {
-                if self.snapshot.is_host {
-                    return Vec::new();
-                }
-                vec![Action::ToggleReady]
-            }
-            Message::LaunchGame => {
-                if !self.snapshot.is_host || !self.snapshot.all_players_ready() {
-                    return Vec::new();
-                }
-                vec![Action::LaunchGame]
-            }
-            Message::LeaveGame => vec![Action::LeaveGame],
-            Message::KickPlayer(id) => {
-                let kickable =
-                    self.snapshot.is_host && self.snapshot.staging_players.iter().any(|p| p.id == id && !p.is_host);
-                if kickable {
-                    vec![Action::KickPlayer(id)]
-                } else {
-                    Vec::new()
-                }
-            }
-            Message::CyclePlayerTeam(slot) => {
-                let Some(p) = self.editable(slot) else { return Vec::new() };
-                let team = (p.team + 1) % self.snapshot.texts.team_count();
-                vec![Action::SetSlotTeam { slot, team }]
-            }
-            Message::CyclePlayerColor(slot) => {
-                let Some(p) = self.editable(slot) else { return Vec::new() };
-                let taken: Vec<u8> =
-                    self.snapshot.staging_players.iter().filter(|o| o.slot != Some(slot)).map(|o| o.color).collect();
-                let colors = ee_won_lobby::lanview::PLAYER_COLORS;
-                let next = (1..colors).map(|k| (p.color + k) % colors).find(|c| !taken.contains(c));
-                match next {
-                    Some(color) => vec![Action::SetSlotColor { slot, color }],
-                    None => Vec::new(),
-                }
-            }
             Message::ToggleOptionFlag(flag) => {
                 let slot = match flag {
                     LobbyOptionFlag::ShowBanners => &mut self.snapshot.options.show_banners,
@@ -960,44 +676,26 @@ impl LanLobbyScreen {
         }
     }
 
-    /// The player in `slot` when this player may change it (the host any, a player its own).
-    fn editable(&self, slot: u8) -> Option<&StagingPlayer> {
-        self.snapshot
-            .staging_players
-            .iter()
-            .find(|p| p.slot == Some(slot))
-            .filter(|p| self.snapshot.is_host || p.is_local)
-    }
-
     /// The view at `size`.
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
         let t = &self.snapshot.texts;
         let mut layers: Vec<Element<'_, Message, R>> = Vec::new();
-        let (active_tab, game_tab_enabled) = match self.snapshot.mode {
-            ViewMode::Browser => {
-                match self.snapshot.active_tab {
-                    LanTab::Options => self.push_options_layers(&mut layers, size, sx, sy),
-                    LanTab::Help => self.push_help_layers(&mut layers, size, sx, sy),
-                    _ => self.push_browser_layers(&mut layers, size, sx, sy),
-                }
-                (self.snapshot.active_tab.index(), false)
-            }
+        match self.snapshot.mode {
+            ViewMode::Browser => match self.snapshot.active_tab {
+                LanTab::Options => self.push_options_layers(&mut layers, size, sx, sy),
+                LanTab::Help => self.push_help_layers(&mut layers, size, sx, sy),
+                _ => self.push_browser_layers(&mut layers, size, sx, sy),
+            },
             ViewMode::CreateModal => {
                 self.push_browser_layers(&mut layers, size, sx, sy);
                 self.push_create_modal_layers(&mut layers, size, sx, sy);
-                (self.snapshot.active_tab.index(), false)
             }
             ViewMode::PasswordPrompt => {
                 self.push_browser_layers(&mut layers, size, sx, sy);
                 self.push_password_layers(&mut layers, size, sx, sy);
-                (self.snapshot.active_tab.index(), false)
             }
-            ViewMode::Staging => {
-                self.push_staging_layers(&mut layers, size, sx, sy);
-                (2, true)
-            }
-        };
+        }
         skin::won_root_chrome_tabs(
             &self.assets.won,
             size,
@@ -1012,12 +710,12 @@ impl LanLobbyScreen {
             [
                 Some(Message::SelectTab(LanTab::Lan)),
                 Some(Message::SelectTab(LanTab::DirectConnect)),
-                game_tab_enabled.then_some(Message::SelectTab(LanTab::Game)),
+                None,
                 Some(Message::SelectTab(LanTab::Options)),
                 Some(Message::SelectTab(LanTab::Help)),
             ],
-            active_tab,
-            game_tab_enabled,
+            self.snapshot.active_tab.index(),
+            false,
             &t.logout,
             "lan_back",
             Some(Message::Back),
@@ -1721,26 +1419,6 @@ impl LanLobbyScreen {
             .into()
     }
 
-    fn input<'a, R: UiRenderer + 'static>(
-        key: &'static str,
-        value: &'a str,
-        on_input: fn(String) -> Message,
-        on_submit: Message,
-        secure: bool,
-        sx: f32,
-        sy: f32,
-    ) -> Element<'a, Message, R> {
-        let field = text_input("", value)
-            .on_input(on_input)
-            .on_submit(on_submit)
-            .secure(secure)
-            .size((12.0 * sy).max(9.0))
-            .font(normal())
-            .padding([3.0 * sy, 6.0 * sx])
-            .style(input_style);
-        ProbeWrap::new(key, value.to_owned(), field).into()
-    }
-
     fn push_create_modal_layers<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -1926,247 +1604,6 @@ impl LanLobbyScreen {
             ProbeWrap::new("lan_join_cancel", t.cancel.clone(), cancel_btn),
         ));
     }
-
-    fn push_staging_layers<'a, R: UiRenderer + 'static>(
-        &'a self,
-        layers: &mut Vec<Element<'a, Message, R>>,
-        size: Size,
-        sx: f32,
-        sy: f32,
-    ) {
-        let t = &self.snapshot.texts;
-        let won = &self.assets.won;
-        let st = &won.layout.staging;
-        let lbl_px = (12.0 * sy).max(9.0);
-
-        // Top-left Game label (`Game: <name>`)
-        layers.push(place_design(
-            st.game_label,
-            size,
-            row![
-                text(format!("{}: ", t.game_prefix)).size(lbl_px).font(normal()).color(Color::WHITE),
-                text(self.snapshot.game_settings.game_name.clone()).size(lbl_px).font(normal()).color(Color::WHITE),
-            ],
-        ));
-
-        // Top-left chat log + input + team toggle + Send
-        let mut lines = column![].spacing(2.0 * sy).width(Length::Fill);
-        for entry in &self.snapshot.chat {
-            let color = if entry.whisper {
-                WHISPER_COLOR
-            } else if entry.team {
-                TEAM_CHAT_COLOR
-            } else {
-                Color::WHITE
-            };
-            // the lobby's own line templates: a team line's "(Team)" comes from ChatCtrl.TeamChat
-            let template = if entry.team { &t.team_chat_line } else { &t.normal_chat_line };
-            let line = super::won_staging::chat_text_with(template, &entry.sender, Some(&entry.text));
-            lines = lines.push(text(line).size(lbl_px).font(normal()).color(color));
-        }
-        layers.push(place_design(
-            st.chat_log,
-            size,
-            container(scrollable(lines).width(Length::Fill).height(Length::Fill))
-                .padding([4.0 * sy, 6.0 * sx])
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(framed_box_style),
-        ));
-        layers.push(place_design(
-            RECT_STAGING_CHAT_INPUT,
-            size,
-            Self::input(
-                "lan_chat_input",
-                &self.chat_input,
-                Message::ChatInputChanged,
-                Message::SendChat,
-                false,
-                sx,
-                sy,
-            ),
-        ));
-        let team_chk: Element<'_, Message, R> =
-            WonCheck::new(won.checkbox.clone(), self.team_chat, t.team_chat.clone(), (11.0 * sy).max(8.0), sx, sy)
-                .on_press_maybe(Some(Message::ToggleTeamChat))
-                .into();
-        layers.push(place_design(
-            RECT_STAGING_CHAT_TEAM,
-            size,
-            ProbeWrap::new("lan_chat_team", t.team_chat.clone(), team_chk),
-        ));
-        let send_btn: Element<'_, Message, R> =
-            self.option_button(t.send.clone(), sx, sy).on_press(Message::SendChat).into();
-        layers.push(place_design(
-            RECT_STAGING_CHAT_SEND,
-            size,
-            ProbeWrap::new("lan_chat_send", t.send.clone(), send_btn),
-        ));
-
-        // Middle splitter: Start Game / Ready stacked over Dissolve / Leave Game
-        let (primary_key, primary_label, primary_msg, primary_disabled) = if self.snapshot.is_host {
-            let ok = self.snapshot.all_players_ready();
-            ("lan_launch", t.start_game.clone(), ok.then_some(Message::LaunchGame), !ok)
-        } else {
-            let label = if self.snapshot.is_ready { t.not_ready.clone() } else { t.ready.clone() };
-            ("lan_ready", label, Some(Message::ToggleReady), false)
-        };
-        let primary_btn: Element<'_, Message, R> = self
-            .option_button(primary_label.clone(), sx, sy)
-            .disabled(primary_disabled)
-            .on_press_maybe(primary_msg)
-            .into();
-        layers.push(place_design(st.start_btn, size, ProbeWrap::new(primary_key, primary_label, primary_btn)));
-
-        let leave_label = if self.snapshot.is_host { t.dissolve_game.clone() } else { t.leave_game.clone() };
-        let leave_btn: Element<'_, Message, R> =
-            self.option_button(leave_label.clone(), sx, sy).on_press(Message::LeaveGame).into();
-        layers.push(place_design(st.leave_btn, size, ProbeWrap::new("lan_leave", leave_label, leave_btn)));
-
-        // Top-right user list box
-        let mut users = column![].spacing(2.0 * sy).width(Length::Fill);
-        for p in &self.snapshot.staging_players {
-            users = users.push(text(p.name.clone()).size(lbl_px).font(normal()).color(Color::WHITE));
-        }
-        layers.push(place_design(
-            st.user_list,
-            size,
-            container(scrollable(users).width(Length::Fill).height(Length::Fill))
-                .padding([4.0 * sy, 8.0 * sx])
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(framed_box_style),
-        ));
-
-        // BottomTabCtrl: Game Options / Team Chat tabs + frame
-        layers.push(place_design(
-            st.bottom_tab_0,
-            size,
-            WonButton::<Message>::new(won.option_button.clone(), t.game_options.clone(), lbl_px, sx, sy).active(true),
-        ));
-        layers.push(place_design(
-            st.bottom_tab_1,
-            size,
-            WonButton::<Message>::new(won.option_button.clone(), t.team_chat.clone(), lbl_px, sx, sy),
-        ));
-        layers.push(place_design(
-            st.bottom_frame,
-            size,
-            container(Space::new().width(Length::Fill).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(framed_box_style),
-        ));
-
-        // Bottom-left Game Options summary + Bottom-right Player Roster
-        layers.push(place_design(RECT_STAGING_SETTINGS, size, self.view_settings(sx, sy)));
-        layers.push(place_design(RECT_STAGING_ROSTER, size, self.view_roster(sx, sy)));
-    }
-
-    fn view_roster<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
-        let t = &self.snapshot.texts;
-        let won = &self.assets.won;
-        let hdr_px = (11.0 * sy).max(8.0);
-        let row_px = (11.0 * sy).max(8.0);
-
-        let header = row![
-            Space::new().width(Length::Fixed(20.0 * sx)),
-            text(t.players_heading.clone())
-                .size(hdr_px)
-                .font(bold())
-                .color(Color::WHITE)
-                .width(Length::Fixed(150.0 * sx)),
-            text(t.team_heading.clone()).size(hdr_px).font(bold()).color(Color::WHITE).width(Length::Fixed(46.0 * sx)),
-            Space::new().width(Length::Fixed(28.0 * sx)),
-            Space::new().width(Length::Fixed(28.0 * sx)),
-            Space::new().width(Length::Fill),
-        ]
-        .spacing(6.0 * sx);
-
-        let mut rows = column![].spacing(4.0 * sy).width(Length::Fill);
-        for (idx, p) in self.snapshot.staging_players.iter().take(MAX_STAGING_SLOTS).enumerate() {
-            let editable = (self.snapshot.is_host || p.is_local) && p.slot.is_some();
-            let row_h = 22.0 * sy;
-            let team_msg = if editable { p.slot.map(Message::CyclePlayerTeam) } else { None };
-            let color_msg = if editable { p.slot.map(Message::CyclePlayerColor) } else { None };
-
-            let team_w: Element<'_, Message, R> =
-                WonCombo::new(won.combo_button.clone(), t.team(p.team), row_px, sx, sy, editable)
-                    .on_press_maybe(team_msg)
-                    .into();
-            let [r, g, b] = p.color_rgb;
-            let mut color_btn = button(Space::new().width(Length::Fill).height(Length::Fill))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding(0)
-                .style(move |_, _| button::Style {
-                    background: Some(Color::from_rgb8(r, g, b).into()),
-                    border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
-                    ..Default::default()
-                });
-            if let Some(m) = color_msg {
-                color_btn = color_btn.on_press(m);
-            }
-            let ready_w: Element<'_, Message, R> =
-                WonCheck::new(won.checkbox.clone(), p.is_host || p.ready, String::new(), row_px, sx, sy)
-                    .on_press_maybe((p.is_local && !p.is_host).then_some(Message::ToggleReady))
-                    .into();
-            let kick_w: Element<'_, Message, R> = if self.snapshot.is_host && !p.is_host {
-                let kb: Element<'_, Message, R> =
-                    self.option_button(t.kick.clone(), sx, sy).on_press(Message::KickPlayer(p.id)).into();
-                ProbeWrap::new(SLOT_KICK_KEYS[idx], t.kick.clone(), kb).into()
-            } else {
-                Space::new().width(Length::Fill).height(Length::Fill).into()
-            };
-
-            let number = p.slot.map_or_else(String::new, |s| format!("{}.", s + 1));
-            let line = row![
-                text(number).size(row_px).font(normal()).color(Color::WHITE).width(Length::Fixed(20.0 * sx)),
-                container(text(p.name.clone()).size(row_px).font(normal()).color(Color::WHITE))
-                    .width(Length::Fixed(150.0 * sx))
-                    .height(Length::Fixed(row_h))
-                    .padding([0.0, 4.0 * sx])
-                    .align_y(alignment::Vertical::Center)
-                    .style(framed_box_style),
-                container(ProbeWrap::new(SLOT_TEAM_KEYS[idx], t.team(p.team), team_w))
-                    .width(Length::Fixed(46.0 * sx))
-                    .height(Length::Fixed(row_h)),
-                container(ProbeWrap::new(SLOT_COLOR_KEYS[idx], String::new(), color_btn))
-                    .width(Length::Fixed(24.0 * sx))
-                    .height(Length::Fixed(row_h)),
-                container(ProbeWrap::new(SLOT_READY_KEYS[idx], String::new(), ready_w))
-                    .width(Length::Fixed(24.0 * sx))
-                    .height(Length::Fixed(row_h)),
-                container(kick_w).width(Length::Fixed(56.0 * sx)).height(Length::Fixed(row_h)),
-            ]
-            .spacing(6.0 * sx)
-            .align_y(alignment::Vertical::Center);
-            rows = rows.push(line);
-        }
-
-        column![header, Space::new().height(4.0 * sy), scrollable(rows).width(Length::Fill).height(Length::Fill)]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    }
-
-    fn view_settings<'a, R: UiRenderer + 'static>(&'a self, sx: f32, sy: f32) -> Element<'a, Message, R> {
-        let lbl_px = (11.0 * sy).max(8.0);
-        let mut col = column![].spacing(6.0 * sy).width(Length::Fill);
-        for (label, value) in &self.snapshot.game_settings.lines {
-            col = col.push(
-                column![
-                    text(label.clone()).size(lbl_px).font(bold()).color(Color::WHITE),
-                    container(text(value.clone()).size(lbl_px).font(normal()).color(Color::WHITE))
-                        .width(Length::Fixed(160.0 * sx))
-                        .padding([2.0 * sy, 5.0 * sx])
-                        .style(framed_box_style),
-                ]
-                .spacing(2.0 * sy),
-            );
-        }
-        col.into()
-    }
 }
 
 fn bold() -> Font {
@@ -2175,14 +1612,6 @@ fn bold() -> Font {
 
 fn normal() -> Font {
     theme::sans(iced_core::font::Weight::Normal)
-}
-
-fn framed_box_style(_theme: &iced_core::Theme) -> container::Style {
-    container::Style {
-        background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.25).into()),
-        border: Border { color: Color::WHITE, width: 1.0, radius: 0.0.into() },
-        ..Default::default()
-    }
 }
 
 fn black_input_style(_theme: &iced_core::Theme, _status: text_input::Status) -> text_input::Style {
