@@ -340,3 +340,54 @@ fn ok_cancel_body_widths() {
     use crate::lobbydlg::ok_cancel_body_width as w;
     assert_eq!((w(0), w(249), w(250), w(799), w(800), w(5000)), (0, 249, 250, 250, 400, 400));
 }
+
+#[test]
+fn model_notice_and_question_resume_in_order_without_a_toolkit_window() {
+    use crate::lanview::{active_dialog, dialog_depth, end_dialog, model_dialog_active, LobbyDialog, LobbyDialogKind};
+    let logic = Arc::new(with_answers(&[(Op::SoundEffects, 1)]));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let resumed = tx.clone();
+    let status = logic.clone();
+    let notice = LobbyDialog { kind: LobbyDialogKind::MessageBox, title: "Join".into(), details: "Denied".into() };
+    logic.begin_notice(
+        notice.clone(),
+        true,
+        Box::new(move || {
+            assert!(!status.status_visible.load(Ordering::Relaxed));
+            resumed.send("closed").unwrap();
+        }),
+    );
+    assert_eq!(active_dialog(), Some(notice.clone()));
+    assert!(model_dialog_active());
+    let skipped = tx.clone();
+    logic.begin_notice(notice.clone(), true, Box::new(move || skipped.send("skipped").unwrap()));
+    assert_eq!(rx.try_recv().unwrap(), "skipped");
+    assert_eq!(dialog_depth(), 1);
+    for accepted in [false, true] {
+        let result = tx.clone();
+        logic.begin_question(
+            LobbyDialog { kind: LobbyDialogKind::YesNo, title: "Leave?".into(), details: String::new() },
+            Box::new(move |yes| result.send(if yes { "yes" } else { "no" }).unwrap()),
+        );
+        assert_eq!(dialog_depth(), 2);
+        end_dialog(accepted);
+        assert_eq!(rx.try_recv().unwrap(), if accepted { "yes" } else { "no" });
+        assert_eq!(active_dialog(), Some(notice.clone()));
+    }
+    end_dialog(false);
+    assert_eq!(rx.try_recv().unwrap(), "closed");
+    assert_eq!(dialog_depth(), 0);
+    assert_eq!(ops().iter().filter(|&&o| o == Op::PlayErrorSound as u32).count(), 3);
+    assert!(!ops().contains(&(Op::RunDialog as u32)));
+}
+
+#[test]
+fn a_suspended_lobby_skips_its_model_notice() {
+    let logic = Arc::new(with_answers(&[(Op::LobbySuspended, 1)]));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let notice = crate::lanview::LobbyDialog::message(0, 0);
+    logic.begin_notice(notice, false, Box::new(move || tx.send(()).unwrap()));
+    rx.try_recv().unwrap();
+    assert_eq!(crate::lanview::dialog_depth(), 0);
+    assert_eq!(ops(), [Op::LobbySuspended as u32]);
+}

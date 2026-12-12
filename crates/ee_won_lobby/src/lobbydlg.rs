@@ -1597,8 +1597,8 @@ impl EeWonLobbyDlg {
     fn delete_selected_file(&self) -> bool {
         if ee_won_net::cppnet::bound() {
             let id = self.id as isize;
-            crate::gameprv::ask_file_delete(Box::new(move |result| {
-                if result as isize == DIALOG_OK {
+            crate::gameprv::ask_file_delete(Box::new(move |yes| {
+                if yes {
                     if let Some(dialog) = lookup(id) {
                         dialog.delete_file_now();
                     }

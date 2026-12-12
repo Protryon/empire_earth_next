@@ -1321,12 +1321,6 @@ pub(crate) fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: 
     push_toolkit(dialog, None)
 }
 
-/// Pushes the active modal dialog with its title and details as texts.
-pub(crate) fn push_dialog_texts(kind: LobbyDialogKind, title: String, details: String) -> DialogGuard {
-    let dialog = LobbyDialog { kind, title, details };
-    push_toolkit(dialog, None)
-}
-
 /// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `lobby_dialog`: an
 /// external UI reads its rows from that dialog and presses its buttons ([`connect_dialog`],
 /// [`file_dialog`]).
@@ -1337,11 +1331,11 @@ pub(crate) fn push_dialog_on(kind: LobbyDialogKind, lobby_dialog: Option<crate::
 
 /// Ask for an input without constructing a toolkit dialog or entering the window manager.
 pub(crate) fn ask_input(kind: LobbyDialogKind, then: impl FnOnce(DialogAnswer) + Send + 'static) {
-    let entry = DialogEntry {
-        dialog: LobbyDialog { kind, title: String::new(), details: String::new() },
-        owner: DialogOwner::Input(Box::new(then)),
-        lobby_dialog: None,
-    };
+    ask_prompt(LobbyDialog { kind, title: String::new(), details: String::new() }, then);
+}
+
+pub(crate) fn ask_prompt(dialog: LobbyDialog, then: impl FnOnce(DialogAnswer) + Send + 'static) {
+    let entry = DialogEntry { dialog, owner: DialogOwner::Input(Box::new(then)), lobby_dialog: None };
     DIALOG_STACK.with(|s| s.borrow_mut().push(entry));
 }
 
@@ -1382,9 +1376,18 @@ pub(crate) fn cancel_input_dialogs() {
 /// resource strings `title_row` and `details_row` (`resource::string_slot`'s rows: the slot is a `GUIString`, not its
 /// data, so the texts are read by row).
 pub(crate) fn push_dialog_rows(kind: LobbyDialogKind, title_row: usize, details_row: usize) -> DialogGuard {
-    let read = |row: usize| crate::resource::text(row).into_iter().filter_map(char::from_u32).collect::<String>();
-    let dialog = LobbyDialog { kind, title: read(title_row), details: read(details_row) };
-    push_toolkit(dialog, None)
+    push_toolkit(LobbyDialog::from_rows(kind, title_row, details_row), None)
+}
+
+impl LobbyDialog {
+    pub(crate) fn from_rows(kind: LobbyDialogKind, title_row: usize, details_row: usize) -> Self {
+        let read = |row: usize| crate::resource::text(row).into_iter().filter_map(char::from_u32).collect::<String>();
+        Self { kind, title: read(title_row), details: read(details_row) }
+    }
+
+    pub(crate) fn message(title: isize, details: isize) -> Self {
+        Self { kind: LobbyDialogKind::MessageBox, title: text(title), details: text(details) }
+    }
 }
 
 /// The lobby's active modal dialog (UI thread; `None` when no `lobbyops.rs` dialog is running).
@@ -1720,12 +1723,16 @@ mod tests {
             assert_eq!(connect_dialog(), None);
         }
         {
-            let _g = push_dialog_texts(LobbyDialogKind::YesNo, "Delete File?".into(), "Sure?".into());
+            ask_prompt(
+                LobbyDialog { kind: LobbyDialogKind::YesNo, title: "Delete File?".into(), details: "Sure?".into() },
+                |_| {},
+            );
             let d = active_dialog().expect("the question");
             assert_eq!(
                 (d.kind, d.title.as_str(), d.details.as_str()),
                 (LobbyDialogKind::YesNo, "Delete File?", "Sure?")
             );
+            end_dialog(false);
         }
         assert_eq!(active_dialog(), None);
     }

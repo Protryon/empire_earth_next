@@ -1044,8 +1044,8 @@ impl EeWonStaging {
         let Some(text) = self.leave_question(confirm) else { return then(self.leave_now()) };
         crate::lobbyops::begin_yes_no(
             crate::lobbyhost::lobby_text(text as isize),
-            Box::new(move |result| {
-                if result as isize != DIALOG_OK {
+            Box::new(move |yes| {
+                if !yes {
                     return then(false);
                 }
                 then(crate::lobbyprv::staging().is_none_or(|s| s.leave_now()));
@@ -1064,8 +1064,8 @@ impl EeWonStaging {
         }
         crate::lobbyops::begin_yes_no(
             crate::lobbyhost::lobby_text(text as isize),
-            Box::new(move |result| {
-                if result as isize != DIALOG_OK {
+            Box::new(move |yes| {
+                if !yes {
                     return;
                 }
                 if let Some(staging) = crate::lobbyprv::staging() {
