@@ -23,6 +23,7 @@ struct FakeHudHost {
     status_bars: BTreeMap<u32, (i32, i32)>,
     help_ids: BTreeMap<u32, u32>,
     queue_counts: BTreeMap<u32, i32>,
+    portrait: PortraitFace,
     minimap: MinimapSnapshot,
 }
 
@@ -126,6 +127,7 @@ impl FakeHudHost {
             status_bars: BTreeMap::new(),
             help_ids,
             queue_counts: BTreeMap::new(),
+            portrait: PortraitFace::default(),
             minimap,
         }
     }
@@ -192,6 +194,7 @@ impl HudHost for FakeHudHost {
     }
 
     fn label_text(&mut self, control: u32) -> String {
+        assert_ne!(control, CTL_PORTRAIT, "the portrait has no label");
         self.labels.get(&control).cloned().unwrap_or_default()
     }
 
@@ -223,6 +226,10 @@ impl HudHost for FakeHudHost {
 
     fn minimap(&mut self, _rect_w: f32, _rect_h: f32) -> MinimapSnapshot {
         self.minimap.clone()
+    }
+
+    fn portrait(&mut self) -> PortraitFace {
+        self.portrait
     }
 
     fn command_face(&mut self, control: u32) -> CommandFace {
@@ -997,6 +1004,31 @@ fn pixels_one_unit_several_units_building_and_training_queue() {
             assert_ne!(a, b, "the HUD's {na} and {nb} states drew the same pixels");
         }
     }
+}
+
+#[test]
+fn a_portrait_swaps_the_icon_and_both_bars_together_and_hides_them_on_deselection() {
+    let mut host = FakeHudHost::with_building_selected();
+    let icon =
+        |snapshot: &Snapshot| snapshot.controls.iter().find(|c| c.index == CTL_PORTRAIT).and_then(|c| c.button_icon_id);
+    host.portrait = PortraitFace {
+        icon_id: Some(42),
+        progress: PortraitProgress { training: Some(0.75), improvement: Some(0.25) },
+    };
+    let building = Snapshot::read(&mut host);
+    assert_eq!(icon(&building), Some(42));
+    assert_eq!(building.portrait_progress, host.portrait.progress);
+
+    host.visible_ctls.remove(&CTL_PORTRAIT);
+    let hidden = Snapshot::read(&mut host);
+    assert_eq!(icon(&hidden), None);
+    assert_eq!(hidden.portrait_progress, PortraitProgress::default());
+
+    host.visible_ctls.insert(CTL_PORTRAIT);
+    host.portrait = PortraitFace { icon_id: Some(7), ..Default::default() };
+    let next = Snapshot::read(&mut host);
+    assert_eq!(icon(&next), Some(7));
+    assert_eq!(next.portrait_progress, PortraitProgress::default());
 }
 
 #[test]

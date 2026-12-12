@@ -2,15 +2,15 @@
 //! toolkit's controls, read by the iced HUD (`bridge::hud::LiveHudHost`) instead of the controls.
 //!
 //! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
-//! The command buttons publish their icon, dither and queue count together. The toolkit still owns the constructor
-//! texts, the help strip and the portrait.
+//! The command buttons publish their icon, dither and queue count together. The portrait publishes its icon and
+//! both progress bars. The toolkit still owns the constructor texts and the help strip.
 //!
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
 
 use std::collections::BTreeMap;
 
-use super::hud::{CommandFace, StatusBarDetail, UnitIconBarSnapshot};
+use super::hud::{CommandFace, PortraitFace, StatusBarDetail, UnitIconBarSnapshot};
 use crate::screens::uit_direct::HudStatusButtonState;
 
 /// The status box's bars, icons and colours, cleared on a selection change.
@@ -32,6 +32,7 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     commands: BTreeMap<u32, CommandFace>,
+    pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
     pub(crate) icon_bar: UnitIconBarSnapshot,
 }
@@ -72,6 +73,28 @@ impl From<HudStatusButtonState> for CommandFace {
             queue_count: if state.show_count { state.count } else { 0 },
         }
     }
+}
+
+/// SetUnit and Update finish the portrait before publishing. The editor also owns a status box.
+/// Clearing the unit releases its button, so never follow the old button on that path.
+#[cfg(not(test))]
+pub(crate) fn record_portrait(ctl: ee_ui::direct::Cpp) {
+    use super::hud::{PortraitProgress, FORM_MAIN_GAME};
+    use crate::screens::uit_direct::{hud_portrait_icon_id, hud_portrait_progress, hud_portrait_selected};
+    let Some((form, width)) = ee_ui::direct::with_fields(ctl, |r| (r.mForm, r.mRectangle.right - r.mRectangle.left))
+    else {
+        return;
+    };
+    if super::form_id_of(form) != FORM_MAIN_GAME {
+        return;
+    }
+    let portrait = if hud_portrait_selected(ctl) {
+        let (training, improvement) = hud_portrait_progress(ctl, width);
+        PortraitFace { icon_id: hud_portrait_icon_id(ctl), progress: PortraitProgress { training, improvement } }
+    } else {
+        PortraitFace::default()
+    };
+    super::mailbox::mailbox(|m| m.hud.portrait = portrait);
 }
 
 /// CopyData has computed all three fields and can publish them together.

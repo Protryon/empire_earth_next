@@ -136,14 +136,6 @@ impl hud::HudHost for LiveHudHost {
         Some(detail)
     }
 
-    fn portrait_icon_id(&mut self) -> Option<i32> {
-        let ctl = direct::control(self.0, hud::CTL_PORTRAIT);
-        if ctl.is_null() {
-            return None;
-        }
-        crate::screens::uit_direct::hud_portrait_icon_id(ctl)
-    }
-
     fn command_face(&mut self, control: u32) -> hud::CommandFace {
         if super::super::hud_model::command_slot(hud::FORM_MAIN_GAME, control).is_none() {
             return hud::CommandFace::default();
@@ -167,14 +159,8 @@ impl hud::HudHost for LiveHudHost {
         mailbox(|m| m.hud.icon_bar.clone())
     }
 
-    fn portrait_progress(&mut self) -> hud::PortraitProgress {
-        let ctl = direct::control(self.0, hud::CTL_PORTRAIT);
-        if ctl.is_null() {
-            return hud::PortraitProgress::default();
-        }
-        let rect = self.control_rect(hud::CTL_PORTRAIT).unwrap_or([0.0; 4]);
-        let (training, improvement) = crate::screens::uit_direct::hud_portrait_progress(ctl, rect);
-        hud::PortraitProgress { training, improvement }
+    fn portrait(&mut self) -> hud::PortraitFace {
+        mailbox(|m| m.hud.portrait)
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {

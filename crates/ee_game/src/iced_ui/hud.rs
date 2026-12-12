@@ -1071,9 +1071,6 @@ pub trait HudHost {
     fn status_bar_detail(&mut self, _control: u32) -> Option<StatusBarDetail> {
         None
     }
-    fn portrait_icon_id(&mut self) -> Option<i32> {
-        None
-    }
     fn command_face(&mut self, _control: u32) -> CommandFace {
         CommandFace::default()
     }
@@ -1085,9 +1082,9 @@ pub trait HudHost {
     fn unit_icon_bar(&mut self) -> UnitIconBarSnapshot {
         UnitIconBarSnapshot::default()
     }
-    /// Live training/research and improvement progress bars on the selected unit/building portrait (`CTL_PORTRAIT` = 42).
-    fn portrait_progress(&mut self) -> PortraitProgress {
-        PortraitProgress::default()
+    /// Selected unit or building, with both progress bars from the same update.
+    fn portrait(&mut self) -> PortraitFace {
+        PortraitFace::default()
     }
     /// Help string id (`mStringTableID`) of control `control`.
     fn control_help_id(&mut self, control: u32) -> u32;
@@ -1123,6 +1120,13 @@ pub struct LiveControl {
     pub status: Option<(i32, i32)>,
     pub status_detail: Option<StatusBarDetail>,
     pub help: String,
+}
+
+/// The selected unit's icon and progress on control 42.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PortraitFace {
+    pub icon_id: Option<i32>,
+    pub progress: PortraitProgress,
 }
 
 /// Active training/research (green) and unit-improvement (yellow) progress bars on the HUD portrait (`CTL_PORTRAIT`).
@@ -1186,18 +1190,19 @@ impl Snapshot {
             if ctl.role == ControlRole::UnitIconBar {
                 unit_icon_bar = host.unit_icon_bar();
             }
-            if ctl.role == ControlRole::Portrait {
-                portrait_progress = host.portrait_progress();
-            }
 
             let text = match ctl.role {
-                ControlRole::Label | ControlRole::Button | ControlRole::Portrait => host.label_text(ctl.index),
+                ControlRole::Label | ControlRole::Button => host.label_text(ctl.index),
                 _ => String::new(),
             };
             let pressed = ctl.role == ControlRole::Button && host.is_pressed(ctl.index);
             let CommandFace { icon_id: button_icon_id, disabled, queue_count } = match ctl.role {
                 ControlRole::Button => host.command_face(ctl.index),
-                ControlRole::Portrait => CommandFace { icon_id: host.portrait_icon_id(), ..Default::default() },
+                ControlRole::Portrait => {
+                    let portrait = host.portrait();
+                    portrait_progress = portrait.progress;
+                    CommandFace { icon_id: portrait.icon_id, ..Default::default() }
+                }
                 _ => CommandFace::default(),
             };
             let attr_icons = if ctl.role == ControlRole::Button
