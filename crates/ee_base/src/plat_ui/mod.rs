@@ -13,7 +13,6 @@ pub mod layout;
 pub mod rect;
 pub mod scrollbar;
 pub mod slider;
-pub mod text;
 pub mod text_box;
 pub mod ttf;
 pub mod window;
