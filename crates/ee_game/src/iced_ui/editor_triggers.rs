@@ -44,9 +44,8 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
     EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_OBJECT_CHECK,
     EE_SCREENS_SE_OBJECT_DETAIL, EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_ENTRY,
-    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_SHOW_TAB,
-    EE_SCREENS_SE_TRIGGER_CHANGE_INDEX, EE_SCREENS_SE_TRIGGER_CONDITION_TIMER, EE_SCREENS_SE_TRIGGER_OPERATOR,
-    EE_SCREENS_SE_TRIGGER_REMOVE,
+    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS, EE_SCREENS_SE_TRIGGER_CHANGE_INDEX,
+    EE_SCREENS_SE_TRIGGER_CONDITION_TIMER, EE_SCREENS_SE_TRIGGER_OPERATOR, EE_SCREENS_SE_TRIGGER_REMOVE,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -58,15 +57,8 @@ pub const CTL_TAB_CONDITION: u32 = EE_SCREENS_SE_TRIGGER_TAB_CONDITION as u32;
 pub const CTL_TAB_EFFECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_EFFECT as u32;
 pub const CTL_TAB_OBJECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_OBJECT as u32;
 pub const CTL_TAB_AREA: u32 = EE_SCREENS_SE_TRIGGER_TAB_AREA as u32;
-pub const CTL_NEW_BUTTON: u32 = 0x7d5;
-pub const CTL_DUPLICATE_BUTTON: u32 = 0x7d6;
-pub const CTL_DELETE_BUTTON: u32 = 0x7d7;
 pub const CTL_ENTRY_LIST: u32 = 0x7da;
 pub const CTL_NAME_EDIT: u32 = 0x7db;
-pub const CTL_NAME_LABEL: u32 = 0x7dc;
-pub const CTL_ALPHA_SORT: u32 = 0x7dd;
-pub const CTL_SHOW_DEBUG_IDS: u32 = 0x7de;
-pub const CTL_TEXT_LABEL: u32 = 0x962;
 pub const CTL_TEXT_EDIT: u32 = 0x963;
 pub const CTL_LOAD_TEXT: u32 = 9;
 
@@ -148,7 +140,7 @@ const IDS_TAB_CONDITION: u32 = 30300;
 const IDS_TAB_EFFECT: u32 = 30301;
 const IDS_TAB_OBJECT: u32 = 30302;
 const IDS_TAB_AREA: u32 = 30303;
-const IDS_NEW: u32 = 30304;
+const IDS_NEW: u32 = crate::screens::editor_tscreen::EE_SCREENS_SETS_IDS_NEW;
 const IDS_DUPLICATE: u32 = 30305;
 const IDS_DELETE: u32 = 30306;
 const IDS_NAME: u32 = 30307;
@@ -178,7 +170,7 @@ const IDS_DIPLOMACY: u32 = 30365;
 const IDS_MESSAGE: u32 = 30368;
 const IDS_DURATION_SECS: u32 = 30369;
 const IDS_CLEAR: u32 = 30371;
-const IDS_DESCRIPTION: u32 = 30376;
+const IDS_DESCRIPTION: u32 = crate::screens::editor_tscreen::EE_SCREENS_SETS_IDS_DESCRIPTION;
 const IDS_SECONDS: u32 = 30379;
 const IDS_USE_AREA: u32 = 30382;
 const IDS_STATE: u32 = 30384;
@@ -558,6 +550,9 @@ pub trait EditorTriggersHost {
     fn ui_hidden(&mut self) -> bool {
         scenario_editor::ui_hidden(self.is_visible(CTL_HIDE_UI_CHECKBOX), self.is_checked(CTL_HIDE_UI_CHECKBOX))
     }
+    fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
+        crate::screens::editor_tscreen::TriggerToolbar::default()
+    }
     fn area_state(&mut self) -> TriggerArea {
         TriggerArea::default()
     }
@@ -678,13 +673,13 @@ impl Snapshot {
         let active_sub = detect_active_sub(host);
         let tab_labels = core::array::from_fn(|i| {
             let sub = TriggerSubScreen::ALL[i];
-            ctl_or_str(host, sub.tab_control_id(), sub.string_id())
+            tr(host, sub.string_id())
         });
-        let new_label = ctl_or_str(host, CTL_NEW_BUTTON, IDS_NEW);
-        let duplicate_label = ctl_or_str(host, CTL_DUPLICATE_BUTTON, IDS_DUPLICATE);
-        let delete_label = ctl_or_str(host, CTL_DELETE_BUTTON, IDS_DELETE);
-        let name_label = ctl_or_str(host, CTL_NAME_LABEL, IDS_NAME);
-        let description_label = ctl_or_str(host, CTL_TEXT_LABEL, IDS_DESCRIPTION);
+        let new_label = tr(host, IDS_NEW);
+        let duplicate_label = tr(host, IDS_DUPLICATE);
+        let delete_label = tr(host, IDS_DELETE);
+        let name_label = tr(host, IDS_NAME);
+        let description_label = tr(host, IDS_DESCRIPTION);
         let no_area_selected_label = tr(host, IDS_NO_AREA_SELECTED);
         let statement_label = ctl_or_str(host, CTL_TRIGGER_STATEMENT_LABEL, IDS_TRIGGER_STATEMENT);
         let if_label = ctl_or_str(host, CTL_TRIGGER_IF_LABEL, IDS_IF);
@@ -733,7 +728,8 @@ impl Snapshot {
         let palette_all_label = tr(host, IDS_ALL);
         let palette_filter_placeholder = tr(host, IDS_FILTER);
         let palette_empty_label = tr(host, IDS_NONE);
-        let show_debug_ids = host.is_checked(CTL_SHOW_DEBUG_IDS);
+        let toolbar = host.toolbar();
+        let show_debug_ids = toolbar.show_debug_ids;
 
         let raw_entries = host.list_lines(CTL_ENTRY_LIST);
         let has_live_entries = !raw_entries.is_empty();
@@ -742,11 +738,10 @@ impl Snapshot {
         let selected_entry =
             host.list_selection(CTL_ENTRY_LIST).filter(|&i| i < entry_tree.len()).map(|i| i as u32 + 1);
         let has_sel = has_live_entries && selected_entry.is_some();
-        let alpha_sort_visible = host.is_visible(CTL_ALPHA_SORT);
-        let duplicate_visible = host.is_visible(CTL_DUPLICATE_BUTTON) || has_sel;
-        let delete_visible = host.is_visible(CTL_DELETE_BUTTON) || has_sel;
-        let description_visible =
-            host.is_visible(CTL_TEXT_LABEL) || (has_sel && active_sub != TriggerSubScreen::Objects);
+        let alpha_sort_visible = toolbar.alpha_sort_visible;
+        let duplicate_visible = has_sel;
+        let delete_visible = has_sel;
+        let description_visible = toolbar.description_visible || (has_sel && active_sub != TriggerSubScreen::Objects);
         let area = host.area_state();
         let area_no_selection_visible = area.no_selection_visible;
         let entry_name = host.label_text(CTL_NAME_EDIT);
@@ -931,16 +926,8 @@ fn read_number_edit(host: &mut impl EditorTriggersHost, control: u32) -> i32 {
 
 fn read_trigger_props(host: &mut impl EditorTriggersHost, name: &str, desc: &str) -> Vec<PropertyRow> {
     vec![
-        PropertyRow {
-            id: 1,
-            label: ctl_or_str(host, CTL_NAME_LABEL, IDS_NAME),
-            value: PropertyValue::Text(name.into()),
-        },
-        PropertyRow {
-            id: 2,
-            label: ctl_or_str(host, CTL_TEXT_LABEL, IDS_DESCRIPTION),
-            value: PropertyValue::Text(desc.into()),
-        },
+        PropertyRow { id: 1, label: tr(host, IDS_NAME), value: PropertyValue::Text(name.into()) },
+        PropertyRow { id: 2, label: tr(host, IDS_DESCRIPTION), value: PropertyValue::Text(desc.into()) },
         PropertyRow {
             id: 3,
             label: ctl_or_str(host, CTL_TRIGGER_IS_ON, IDS_TRIGGER_IS_ON),
@@ -1316,6 +1303,7 @@ impl Assets {
 /// safe toolkit control ops, never `with_world_mut`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    ShowTab(TriggerSubScreen),
     SetAreaMode(AreaMode),
     /// Dispatch a scenario editor screen event with a null entity (`scenario_editor_ffi::dispatch`).
     ScenarioEvent(u32),
@@ -1578,7 +1566,7 @@ impl EditorTriggersScreen {
             Message::SelectSubScreen(sub) => {
                 self.snapshot.active_sub = sub;
                 self.open_combo = None;
-                vec![Action::ScenarioControlEvent { control: sub.tab_control_id(), event: EE_SCREENS_SE_SHOW_TAB }]
+                vec![Action::ShowTab(sub)]
             }
             Message::SwitchFormTab(idx) => vec![Action::TriggerControl(CTL_TAB_BASE + idx as u32)],
             Message::BackToEditor => {

@@ -506,12 +506,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 let s = crate::screens::editor_direct::slot(p[0], i[0] != 0, i[1] as u32, i[2] as u32);
                 found(p, if s.is_null() { 0 } else { *s })
             }
-            EE_SCREENS_TRGX_R_SETS_CONTROL => {
-                let tab = p[0] as *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab;
-                let control =
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_control(tab, i[0] as u32, i[1] as u32);
-                found(p, control as usize)
-            }
             EE_SCREENS_TRGX_R_SETS_SUB_SELECT => {
                 let tab = p[0] as *const crate::screens::editor_tscreen_ffi::EeScreensSeTriggerTab;
                 crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_select(tab, i[0] as u32, i[1]);
@@ -543,7 +537,6 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
             // the counted objects' releases (a path, an event, a paint action, a lasso: UReferenceCounter's, Rust's)
             EE_SCREENS_SEINX_PATH_RELEASE
             | EE_SCREENS_SEINX_EVENT_RELEASE
-            | EE_SCREENS_SETSX_EVENT_RELEASE
             | EE_SCREENS_SEARX_PAINT_RELEASE
             | EE_SCREENS_SEOBX_LASSO_RELEASE => {
                 crate::screens::obj_direct::ref_release(p[0]);

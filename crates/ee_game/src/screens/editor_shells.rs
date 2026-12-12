@@ -517,43 +517,6 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     Some(0)
 }
 
-/// The trigger tab's statements answered in Rust (were `ee_screenscpp_setsx` cases): its tabs, image buttons and
-/// show-ids check box on the form p0, out in the word p2.
-pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_trigx::{
-        EE_SCREENS_SETSX_NEW_IMAGE_BUTTON, EE_SCREENS_SETSX_NEW_SHOW_IDS, EE_SCREENS_SETSX_NEW_TAB,
-    };
-    let form = p[0];
-    let c = match op {
-        EE_SCREENS_SETSX_NEW_TAB => {
-            let mut m = args(2000 + i[0] as u32, form, i[1] as u32, 2, *f);
-            (m.font, m.flag_a, m.flag_b) = (font!(gU531930) as isize, true, i[0] == 0);
-            // SAFETY: p1 holds i2 bytes
-            let t = unsafe { core::slice::from_raw_parts(p[1] as *const u8, i[2].max(0) as usize) };
-            let t = &t[..t.iter().position(|&b| b == 0).unwrap_or(t.len())];
-            toolkit(K::RadioButton, &m, Some(t))
-        }
-        EE_SCREENS_SETSX_NEW_IMAGE_BUTTON => {
-            let (w, h) = bitmap_size(p[1]);
-            let mut m = args(i[0] as u32, form, i[1] as u32, 0, sized(305.0, f[0], w, h));
-            // SAFETY: p2 the statement's out word, holding the pressed bitmap
-            (m.normal, m.pressed) = (p[1] as isize, unsafe { *(p[2] as *const usize) } as isize);
-            toolkit(K::Button, &m, None)
-        }
-        EE_SCREENS_SETSX_NEW_SHOW_IDS => {
-            let (w, h) = bitmap_size(manager_bitmap(form, 13));
-            let r = sized(305.0, f[0], w as u32 as f32, h as u32 as f32);
-            let mut m = args(0x7de, form, i[0] as u32, 0, r);
-            m.font = font!(gU531930) as isize;
-            shell(CHECK, EE_SCREENS_SK_SHOW_IDS, &[], &m, b"", &[])
-        }
-        _ => return setsx_set(op, p, i, f),
-    };
-    // SAFETY: p2 the statement's out word
-    unsafe { *(p[2] as *mut usize) = c };
-    Some(0)
-}
-
 thread_local! {
     /// The trigger tab's kept clip of its panel (`EE_SCREENS_SETSX_CLIP_PANEL`; was the C++'s `sSetsClip`).
     static SETS_CLIP: core::cell::Cell<GeRectangle> =
@@ -565,31 +528,11 @@ fn sets_panel() -> GeRectangle {
     GeRectangle { bottom: 606.0, left: 0.0, right: crate::screens::editor_form::editor_width() - 1.0, top: 448.0 }
 }
 
-/// The trigger tab's statements on its radio buttons p0, the form's bitmaps and groups and its panel (were
-/// `ee_screenscpp_setsx` cases).
-fn setsx_set(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
+/// Trigger group and panel operations.
+pub(crate) fn setsx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_trigx::*;
-    use ee_ui::buttonobj::EeUiButtonCall as B;
     let t = p[0] as Cpp;
-    let label = || direct::button_call(t, B::TextLabel, 0, 0).unwrap_or(0) as Cpp;
-    // SAFETY: p2 the statement's out word where named
-    let found = |v: usize| unsafe { *(p[2] as *mut usize) = v };
-    let bitmap = |k: isize| found(manager_bitmap(p[0], k));
     match op {
-        EE_SCREENS_SETSX_LABEL_RECT => {
-            let l = label();
-            let mut v = [f[3], f[0], f[2], f[1]];
-            // SAFETY: the radio button's live label (its record and itself), four floats in `UIF4`'s order
-            unsafe { ee_ui::controlobj::ee_ui_control_set_rectangle(direct::fields(l), l, v.as_mut_ptr()) };
-        }
-        EE_SCREENS_SETSX_BG_OPACITY => direct::control_set_bg(t, false, [f[0], 0.0, 0.0, 0.0]),
-        EE_SCREENS_SETSX_RADIO_GETEXT => {
-            found(direct::label_call(label(), ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as usize)
-        }
-        // the manager's AlphaSortUp, AlphaSortDown, SBUpNormal, SBUpPressed, SBDownNormal, SBDownPressed
-        _ if (EE_SCREENS_SETSX_BITMAP..EE_SCREENS_SETSX_BITMAP + 6).contains(&op) => {
-            bitmap([0, 1, 8, 9, 2, 3][(op - EE_SCREENS_SETSX_BITMAP) as usize])
-        }
         EE_SCREENS_SETSX_GROUP_ENABLE => {
             let by_id = ee_ui::formobj::EeUiFormCall::EntityGroupById;
             let g = direct::form_call(t, by_id, i[0] as u32 as isize, 0);

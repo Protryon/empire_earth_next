@@ -162,11 +162,6 @@ fn combo_label(c: Cpp) -> Cpp {
     direct::combo_call(c, EeUiComboCall::Part, 4, 0).unwrap_or(0) as Cpp
 }
 
-/// The radio button's virtual `Check()`.
-fn radio_check(c: Cpp) {
-    direct::control_virtual(c, EeUiOp::RadioCheck, 0, 0, &mut [0.0; 4]);
-}
-
 /// A button's `SetText(text, font)` (`kind` the button's, check box's or radio button's call).
 fn button_text(c: Cpp, kind: EeUiButtonCall, text: &[u8], font: *mut c_void) {
     let mut s = EeUWideStringObj::from_bytes(text);
@@ -206,7 +201,6 @@ pub(crate) fn setrx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
             EE_SCREENS_SETRX_TRIGGER_TAB => {
                 found(p[2], trigger_tab());
             }
-            EE_SCREENS_SETRX_RADIO_CHECK => radio_check(c),
             EE_SCREENS_SETRX_COMBO_LABEL_TEXT => label_set_text(combo_label(c), &bytes(p[1], i[0])),
             _ => {}
         }
@@ -385,7 +379,9 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 /// The trigger tab's ops (`EE_SCREENS_SETS_OP_*` from 400; editor_tscreen_ffi.rs).
 pub(crate) fn sets(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
     match op {
-        EE_SCREENS_SETS_OP_FONT_HEIGHT => font_height(crate::gamecpp::globals::get!(gU531930)) as i32,
+        EE_SCREENS_SETS_OP_FONT_HEIGHT => {
+            font_height(crate::screens::editor_shells::sepl_font(i[0] as u32) as *mut c_void) as i32
+        }
         EE_SCREENS_SETS_OP_REDRAW => {
             redraw_all();
             0
@@ -430,28 +426,6 @@ pub(crate) fn setsx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: (every arm) the statement's contract: live controls and objects, p2 an out word where named
     unsafe {
         match op {
-            EE_SCREENS_SETSX_UP_CHECKED_NULL => {
-                direct::button_call(c, EeUiButtonCall::RadioSetUpChecked, 0, 0);
-            }
-            EE_SCREENS_SETSX_DOWN_CHECKED_NULL => {
-                direct::button_call(c, EeUiButtonCall::RadioSetDownChecked, 0, 0);
-            }
-            EE_SCREENS_SETSX_DOWN_UNCHECKED_NULL => {
-                direct::button_call(c, EeUiButtonCall::RadioSetDownUnchecked, 0, 0);
-            }
-            EE_SCREENS_SETSX_UP_UNCHECKED_NULL => {
-                direct::button_call(c, EeUiButtonCall::RadioSetUpUnchecked, 0, 0);
-            }
-            EE_SCREENS_SETSX_SCREEN_EVENT => {
-                found(p[2], Ffi.screen_event_new(i[0] as u32));
-            }
-            EE_SCREENS_SETSX_SET_TRIGGER => {
-                direct::control_call(c, EeUiControlCall::SetTrigger, i[0] as u32 as isize, p[1] as isize);
-            }
-            EE_SCREENS_SETSX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
-            EE_SCREENS_SETSX_ADD_CONTROL => {
-                direct::form_call(form, EeUiFormCall::AddControl, p[1] as isize, 14);
-            }
             EE_SCREENS_SETSX_NAMES_CLEAR => with_names(SETS_NAMES, |n| n.clear()),
             _ if (sub..sub + 5).contains(&op) => {
                 let mut v = with_names(SETS_NAMES, core::mem::take);

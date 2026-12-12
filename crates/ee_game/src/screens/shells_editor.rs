@@ -1,6 +1,6 @@
 //! The scenario editor's control kinds over the generic shells (`shells.rs`): the player tab's select buttons,
 //! page tabs, unit-type radios and max-players combo, the editor's main tab buttons, the map tab's buttons, the
-//! terrain tab's paint types and the trigger screen's show-ids box. Each kind is a deleted C++ class, step for step.
+//! terrain tab's paint types. Each kind is a deleted C++ class, step for step.
 
 use core::cell::Cell;
 use core::ffi::CStr;
@@ -8,8 +8,6 @@ use std::sync::Mutex;
 
 use crate::screens::shells::*;
 
-/// `EESETSShowIDsCheckBox` (a check box with no override).
-pub const EE_SCREENS_SK_SHOW_IDS: u32 = 0x20;
 /// `EESEBSelect` (a button; args: the font).
 pub const EE_SCREENS_SK_SELECT: u32 = 0x21;
 /// `EESETab` (a radio button; args: the font).
@@ -93,7 +91,6 @@ fn id_of(c: &Ctx) -> u32 {
 pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     let a = |i: usize| args.get(i).copied().unwrap_or(0);
     Some(match kind {
-        EE_SCREENS_SK_SHOW_IDS => Box::new(Named(c"EESETSShowIDsCheckBox")),
         EE_SCREENS_SK_SELECT => Box::new(Select { font: a(0) }),
         EE_SCREENS_SK_TAB => Box::new(Tab { font: a(0) }),
         EE_SCREENS_SK_UNIT_TYPES => Box::new(UnitTypes),
@@ -113,15 +110,6 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         }),
         _ => return crate::screens::shells_tech::make(kind, args),
     })
-}
-
-/// A class with no override of its own (its name kept).
-struct Named(&'static CStr);
-
-impl Kind for Named {
-    fn name(&self) -> &'static CStr {
-        self.0
-    }
 }
 
 /// `EESEBSelect`: the tech tree page's move buttons (`<<`, `>>`, `<`, `>`): a single move repeats while held (after

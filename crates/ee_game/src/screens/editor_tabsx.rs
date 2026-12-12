@@ -633,6 +633,15 @@ fn tab_of(x: &mut Sefmx, form: usize, tab: u32) -> usize {
     calls::segr_tab(calls::sefm_get(rust, EE_SCREENS_SEFM_GROUP + tab))
 }
 
+/// Select the page by id without a radio button or synthetic event.
+#[cfg(not(test))]
+pub(crate) fn show_trigger_tab(form: usize, id: u32) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_call(tab, calls::EE_SCREENS_SETS_SHOW_TAB, id);
+    }
+}
+
 /// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
 #[cfg(not(test))]
 pub(crate) fn select_area_mode(form: usize, mode: crate::screens::editor_area::AreaMode) {

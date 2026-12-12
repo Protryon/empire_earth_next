@@ -1,10 +1,5 @@
-//! The scenario editor's trigger tab whole in Rust (`EESETriggerScreen`, once `EESETriggerScreen.cpp`): the
-//! controls it makes (records for the shared maker, `EeScreensSeplCtl`, and its own kinds through its host), the
-//! entry list of the open sub-screen (trigger, condition, effect, object, area) and its buttons (new, duplicate,
-//! delete, sort, priority up and down, the name's Enter), the sub-tabs, the store of the open entry and the load of
-//! the selected one, entering and leaving the tab. The five sub-screens stay C++ objects of the shell
-//! (`mScreens`, their own vtables); the tab drives them, the controls and the world through the shared control ops
-//! (`ee_screenscpp_sepl`, below 100) and its own (`ee_screenscpp_sets`, from 400).
+//! Scenario editor trigger pages. Iced renders the toolbar and chooses the page. The entry list and edit
+//! controls are still shared with the five sub-screens for loading and storing the selected entry.
 //!
 //! A host call can come back into the tab (a sub-screen's store or load refreshes it, the editor's events call its
 //! members). Read the selected screen from the editor model and release the lock before calling the host.
@@ -17,13 +12,6 @@ use crate::screens::scenario_editor::*;
 
 // ---- the trigger tab's host ops (`ee_screenscpp_sets`)
 
-/// A sub-tab radio button: p0 -> its handle, made on the form p1 at the control index i0 for the sub-screen i1.
-pub const EE_SCREENS_SETS_OP_TAB: u32 = 400;
-/// A bitmap button (i1: 0 the alphabetical sort, 1 priority up, 2 priority down) at y f0: p0 -> its handle, made on
-/// the form p1 at the index i0, its button-up event the screen event i2.
-pub const EE_SCREENS_SETS_OP_IMAGE_BUTTON: u32 = 401;
-/// The debug ids check box at y f0: p0 -> its handle, made on the form p1 at the index i0.
-pub const EE_SCREENS_SETS_OP_SHOW_IDS: u32 = 402;
 /// -> the height of the font i0 (`EE_SCREENS_SEPL_FONT_*`).
 pub const EE_SCREENS_SETS_OP_FONT_HEIGHT: u32 = 403;
 /// The shell p0's sub-screen i0: its member i1 (`EE_SCREENS_SETS_SCREEN_*`; `MouseMove` at f0, f1).
@@ -82,9 +70,7 @@ pub const EE_SCREENS_SETS_GROUPS: [i32; 5] = [9, 12, 13, 10, 11];
 /// The tab's own control group.
 const GROUP: u32 = 14;
 
-// ---- the language's strings (`ee/EEStringIDs.h`; the host `static_assert`s them)
-
-/// New, Duplicate, Delete, Name (30304..30307); Description.
+/// Language resource IDs (New, Duplicate, Delete, Name are consecutive).
 pub const EE_SCREENS_SETS_IDS_NEW: u32 = 30304;
 pub const EE_SCREENS_SETS_IDS_DESCRIPTION: u32 = 30376;
 
@@ -99,17 +85,7 @@ pub struct TriggerTab {
     /// the C++ shell (its sub-screens and panel rectangle)
     pub shell: usize,
     pub list: usize,
-    pub tabs: [usize; 5],
-    pub new_button: usize,
-    pub duplicate_button: usize,
-    pub delete_button: usize,
-    pub alpha_sort: usize,
-    pub up_button: usize,
-    pub down_button: usize,
-    pub show_ids: usize,
-    pub name_label: usize,
     pub name_edit: usize,
-    pub text_label: usize,
     pub text_edit: usize,
     model: SharedEditorModel,
 }
@@ -119,29 +95,12 @@ fn op<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4], f
     h.op(op, p, &mut i, &mut f)
 }
 
-fn made<H: SeplHost + ?Sized>(h: &mut H, which: u32, form: usize, ints: [i32; 4], floats: [f32; 4]) -> usize {
-    let mut out = 0usize;
-    op(h, which, [&mut out as *mut usize as usize, form, 0], ints, floats);
-    out
-}
-
-/// A yellow button of the tab (90 x 20, border 2) with its screen event on the release.
-fn text_button(id: u32, string: u32, x: f32) -> EeScreensSeplCtl {
-    EeScreensSeplCtl::new(EE_SCREENS_SEPL_BUTTON, id, x, 586.0, 90.0, 20.0)
-        .string(string)
-        .flags(EE_SCREENS_SEPL_FG)
-        .bg(YELLOW_BG)
-        .group(GROUP)
-        .extra([2, 0, 0, 0])
-}
-
-/// A yellow label of the tab at the screen font's height.
-fn label(id: u32, string: u32, x: f32, y: f32, w: f32) -> EeScreensSeplCtl {
-    EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, id, x, y, w, 0.0)
-        .string(string)
-        .flags(EE_SCREENS_SEPL_FG | EE_SCREENS_SEPL_FONT_HEIGHT)
-        .bg(YELLOW_BG)
-        .group(GROUP)
+/// State shared by the entry toolbar on the five trigger pages.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TriggerToolbar {
+    pub show_debug_ids: bool,
+    pub alpha_sort_visible: bool,
+    pub description_visible: bool,
 }
 
 impl TriggerTab {
@@ -153,10 +112,8 @@ impl TriggerTab {
         self.model.lock().trigger_screen.map_or(0, |index| EE_SCREENS_SETS_GROUPS[index])
     }
 
-    /// `EESETriggerScreen`'s constructor, up to its sub-screens: the entry list, the five sub-tabs, the new,
-    /// duplicate and delete buttons, the sort and priority buttons, the debug ids box, the name and description;
-    /// `index` is the form's next control index (advanced). The shell makes the sub-screens next, then calls
-    /// [`TriggerTab::finish`].
+    /// The entry list and text boxes remain on the form while the sub-screens load and store through them.
+    /// Iced owns the tabs, labels and toolbar. Reserve their old indices for the later controls.
     pub(crate) fn new<H: SeplHost + ?Sized>(
         h: &mut H,
         shell: usize,
@@ -176,35 +133,7 @@ impl TriggerTab {
                 .extra([EE_SCREENS_SEPL_LIST_PLAIN, 0, 0, 0]),
         );
         screen_event(m.h, t.list, EE_SCREENS_SE_SELECT_ENTRY, EE_SCREENS_SEPL_ON_SELECTION);
-        for k in 0..5 {
-            t.tabs[k] = made(m.h, EE_SCREENS_SETS_OP_TAB, form, [m.index as i32, k as i32, 0, 0], [0.0; 4]);
-            m.index += 1;
-        }
-        let ids = EE_SCREENS_SETS_IDS_NEW;
-        let buttons = [
-            (0x7d5, ids, 4.0, EE_SCREENS_SE_NEW_ENTRY),
-            (0x7d6, ids + 1, 104.0, EE_SCREENS_SE_DUPLICATE_ENTRY),
-            (0x7d7, ids + 2, 204.0, EE_SCREENS_SE_DELETE_ENTRY),
-        ];
-        let mut made_buttons = [0usize; 3];
-        for (k, (id, string, x, code)) in buttons.into_iter().enumerate() {
-            made_buttons[k] = m.make(text_button(id, string, x));
-            screen_event(m.h, made_buttons[k], code, EE_SCREENS_SEPL_ON_BUTTON_UP);
-        }
-        [t.new_button, t.duplicate_button, t.delete_button] = made_buttons;
-        let mut y = 480.0f32;
-        let mut images = [0usize; 3];
-        let codes = [EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_DEC_PRIORITY];
-        for (k, code) in codes.into_iter().enumerate() {
-            let ints = [m.index as i32, k as i32, code as i32, 0];
-            images[k] = made(m.h, EE_SCREENS_SETS_OP_IMAGE_BUTTON, form, ints, [y, 0.0, 0.0, 0.0]);
-            m.index += 1;
-            y = rect(m.h, images[k])[3] + 1.0;
-        }
-        [t.alpha_sort, t.up_button, t.down_button] = images;
-        t.show_ids = made(m.h, EE_SCREENS_SETS_OP_SHOW_IDS, form, [m.index as i32, 0, 0, 0], [y, 0.0, 0.0, 0.0]);
-        m.index += 1;
-        t.name_label = m.make(label(0x7dc, ids + 3, 329.0, 458.0, 250.0));
+        m.index += 5 + 3 + 3 + 1 + 1;
         let h530 =
             op(m.h, EE_SCREENS_SETS_OP_FONT_HEIGHT, [0; 3], [EE_SCREENS_SEPL_FONT_530 as i32, 0, 0, 0], [0.0; 4]);
         t.name_edit = m.make(
@@ -216,9 +145,10 @@ impl TriggerTab {
                 .extra([0x1c, 0, 0, 0]),
         );
         screen_event(m.h, t.name_edit, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SEPL_ON_ENTER);
-        t.text_label =
-            m.make(label(0x962, EE_SCREENS_SETS_IDS_DESCRIPTION, 589.0, 458.0, 220.0).flags(EE_SCREENS_SEPL_HIDE));
-        let y = rect(m.h, t.text_label)[3] + 5.0;
+        m.index += 1;
+        let label_height =
+            op(m.h, EE_SCREENS_SETS_OP_FONT_HEIGHT, [0; 3], [EE_SCREENS_SEPL_FONT_SCREEN as i32, 0, 0, 0], [0.0; 4]);
+        let y = 458.0 + (label_height as f32 - 1.0) + 5.0;
         t.text_edit = m.make(
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_EDIT, 0x963, 589.0, y, 220.0, 98.0)
                 .font(EE_SCREENS_SEPL_FONT_530)
@@ -240,26 +170,11 @@ impl TriggerTab {
     /// The destructor (the shell deletes the sub-screens between the tabs and the name box: `delete_screens`).
     pub fn destroy_first<H: SeplHost + ?Sized>(&self, h: &mut H) {
         delete(h, self.list);
-        for c in self.tabs {
-            delete(h, c);
-        }
     }
 
     /// The destructor's rest, after the sub-screens.
     pub fn destroy_rest<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        for c in [
-            self.name_edit,
-            self.name_label,
-            self.text_label,
-            self.text_edit,
-            self.new_button,
-            self.duplicate_button,
-            self.delete_button,
-            self.up_button,
-            self.down_button,
-            self.alpha_sort,
-            self.show_ids,
-        ] {
+        for c in [self.name_edit, self.text_edit] {
             delete(h, c);
         }
     }
@@ -334,7 +249,7 @@ impl TriggerTab {
     /// `Leave`: the hide-UI box hidden, the full game view, the sub-screens' groups disabled, the open entry stored,
     /// the sub-screen deactivated.
     pub fn leave<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        op(h, EE_SCREENS_SETS_OP_VIEW, [self.new_button, 0, 0], [0; 4], [0.0; 4]);
+        op(h, EE_SCREENS_SETS_OP_VIEW, [self.list, 0, 0], [0; 4], [0.0; 4]);
         self.hide_groups(h);
         self.store_entry(h);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
@@ -393,7 +308,7 @@ impl TriggerTab {
     /// sub-screen's entry selected again (the last one when out of range), the sub-screen activated.
     pub fn show_tab<H: SeplHost + ?Sized>(&self, h: &mut H, id: u32) {
         self.store_entry(h);
-        self.group_on(h, self.new_button, self.group(), false);
+        self.group_on(h, self.list, self.group(), false);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
         self.hide_text(h);
         let k = id.wrapping_sub(EE_SCREENS_SETS_TAB_FIRST);
@@ -434,17 +349,17 @@ impl TriggerTab {
     /// `HideText` / `ShowText`: the description's box and label.
     pub fn hide_text<H: SeplHost + ?Sized>(&self, h: &mut H) {
         display(h, self.text_edit, false);
-        display(h, self.text_label, false);
+        self.model.lock().trigger_toolbar.description_visible = false;
     }
 
     pub fn show_text<H: SeplHost + ?Sized>(&self, h: &mut H) {
         display(h, self.text_edit, true);
-        display(h, self.text_label, true);
+        self.model.lock().trigger_toolbar.description_visible = true;
     }
 
     /// `HideAlphaSort` / `ShowAlphaSort`.
-    pub fn show_alpha_sort<H: SeplHost + ?Sized>(&self, h: &mut H, show: bool) {
-        display(h, self.alpha_sort, show);
+    pub fn show_alpha_sort(&self, show: bool) {
+        self.model.lock().trigger_toolbar.alpha_sort_visible = show;
     }
 
     /// `ShowSelection`: the list's selected entry loaded and the name, duplicate and delete controls shown; without
@@ -452,7 +367,7 @@ impl TriggerTab {
     pub fn show_selection<H: SeplHost + ?Sized>(&self, h: &mut H) {
         op(h, EE_SCREENS_SETS_OP_STORING, [0; 3], [0; 4], [0.0; 4]);
         let ids = op(h, EE_SCREENS_SETS_OP_DEBUG_IDS, [0; 3], [0; 4], [0.0; 4]) != 0;
-        set_checked(h, self.show_ids, ids);
+        self.model.lock().trigger_toolbar.show_debug_ids = ids;
         let shown = self.list_selection(h);
         if let Some(s) = shown {
             self.set_selection(h, Some(s), Some(true));
@@ -460,9 +375,7 @@ impl TriggerTab {
             self.set_selection(h, None, Some(false));
         }
         self.group_on(h, self.name_edit, self.group(), shown.is_some());
-        for c in [self.name_edit, self.name_label, self.delete_button, self.duplicate_button] {
-            display(h, c, shown.is_some());
-        }
+        display(h, self.name_edit, shown.is_some());
         if shown.is_some() {
             self.screen_call(h, EE_SCREENS_SETS_SCREEN_LOAD);
         } else {
@@ -487,7 +400,7 @@ impl TriggerTab {
     /// `HideGroups`: the five sub-screens' groups (9..13) disabled.
     pub fn hide_groups<H: SeplHost + ?Sized>(&self, h: &mut H) {
         for g in GROUP_FIRST..GROUP_FIRST + 5 {
-            self.group_on(h, self.new_button, g, false);
+            self.group_on(h, self.list, g, false);
         }
     }
 
@@ -504,8 +417,8 @@ impl TriggerTab {
     /// `Enter`: the game view above the panel, the hide-UI box shown and checked, the list refilled, the
     /// sub-screen's entry selected again when still valid, the sub-screen activated.
     pub fn enter<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        op(h, EE_SCREENS_SETS_OP_VIEW, [self.new_button, 0, 0], [1, 0, 0, 0], [0.0; 4]);
-        self.group_on(h, self.new_button, self.group(), true);
+        op(h, EE_SCREENS_SETS_OP_VIEW, [self.list, 0, 0], [1, 0, 0, 0], [0.0; 4]);
+        self.group_on(h, self.list, self.group(), true);
         self.fill_list(h);
         let (s, has) = self.selection_of(h);
         if has {
@@ -564,7 +477,7 @@ mod tests {
     #[derive(Default)]
     struct Rec {
         made: Vec<EeScreensSeplCtl>,
-        next: usize,
+        debug_ids: bool,
         lines: u32,
         selected: Option<u32>,
         screens: [(u32, bool); 5],
@@ -583,10 +496,7 @@ mod tests {
                     out(self.made.len());
                     return 0;
                 }
-                EE_SCREENS_SETS_OP_TAB | EE_SCREENS_SETS_OP_IMAGE_BUTTON | EE_SCREENS_SETS_OP_SHOW_IDS => {
-                    self.next += 1;
-                    out(1000 + self.next);
-                }
+                EE_SCREENS_SETS_OP_DEBUG_IDS => return self.debug_ids as i32,
                 EE_SCREENS_SEPL_OP_SET_DISPLAY => {
                     self.mode.insert(p[0], i[0]);
                 }
@@ -647,26 +557,29 @@ mod tests {
         let t = TriggerTab::new(&mut r, 7, 8, &mut index, SharedEditorModel::default());
         assert_eq!(index, 100 + 1 + 5 + 3 + 3 + 1 + 4);
         let ids: Vec<(u32, u32)> = r.made.iter().map(|c| (c.id, c.index)).collect();
-        assert_eq!(
-            ids,
-            [
-                (0x7da, 100),
-                (0x7d5, 106),
-                (0x7d6, 107),
-                (0x7d7, 108),
-                (0x7dc, 113),
-                (0x7db, 114),
-                (0x962, 115),
-                (0x963, 116)
-            ]
-        );
-        // the name box at the small font's height + 6, the description hidden at its making, multi-line
-        assert_eq!(r.made[5].h, 17.0);
-        assert!(r.made[6].flags & EE_SCREENS_SEPL_HIDE != 0 && r.made[7].extra[2] == 1);
-        assert_eq!(r.made[7].y, 5.0);
-        assert_ne!(t.show_ids, 0);
+        assert_eq!(ids, [(0x7da, 100), (0x7db, 114), (0x963, 116)]);
+        assert_eq!(r.made[1].h, 17.0);
+        assert!(r.made[2].flags & EE_SCREENS_SEPL_HIDE != 0 && r.made[2].extra[2] == 1);
+        assert_eq!(r.made[2].y, 473.0);
         t.finish(&mut r);
         assert_eq!((t.screen(), t.group()), (0, 9));
+    }
+
+    #[test]
+    fn toolbar_tracks_sort_description_and_debug_ids_without_widgets() {
+        let mut host = Rec { debug_ids: true, ..Rec::default() };
+        let tab = tab(&mut host);
+        tab.new_entry(&mut host);
+        tab.show_alpha_sort(true);
+        tab.show_text(&mut host);
+        assert_eq!(
+            tab.model.lock().trigger_toolbar,
+            TriggerToolbar { alpha_sort_visible: true, description_visible: true, show_debug_ids: true }
+        );
+        tab.show_alpha_sort(false);
+        host.debug_ids = false;
+        tab.delete_entry(&mut host);
+        assert_eq!(tab.model.lock().trigger_toolbar, TriggerToolbar::default());
     }
 
     #[test]
@@ -688,7 +601,7 @@ mod tests {
         t.delete_entry(&mut r);
         assert_eq!(r.lines, 0);
         assert_eq!(r.mode[&t.text_edit], EE_SCREENS_SEPL_HIDDEN);
-        assert_eq!(r.mode[&t.delete_button], EE_SCREENS_SEPL_HIDDEN);
+        assert!(!t.model.lock().trigger_toolbar.description_visible);
     }
 
     #[test]
