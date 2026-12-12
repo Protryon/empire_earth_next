@@ -435,14 +435,6 @@ fn write_elevation_file(name: &str, width: i32, height: i32) {
     }
 }
 
-/// A control's event `trigger` processed by the editor form (none: nothing).
-fn fire(control: usize, trigger: u32) {
-    let e = x::trigger_event(control, trigger);
-    if e != 0 {
-        x::process_event(e, control);
-    }
-}
-
 /// A paint action over an area, posted when it paints anything.
 fn paint(a: usize, area: [i32; 4]) {
     if h(O::PaintSetArea, a, &area.map(|v| v as i64)) != 0 {
@@ -1389,19 +1381,8 @@ pub fn step(w: &[String]) -> Step {
                     out.push(line);
                     continue;
                 }
-                let control = x::editor_control(word);
-                let mut s = format!("  {word} mode={}", x::display_mode(control));
-                let kind = h(O::ControlType, control, &[]) as u32;
-                if kind == 11 {
-                    // kControlTypeTextLabel
-                    let first = if h(O::LabelLineCount, control, &[]) > 0 {
-                        ht(O::LabelText, control, 0)
-                    } else {
-                        String::new()
-                    };
-                    s += &format!(" '{first}'");
-                }
-                out.push(s);
+                // An unknown script id has the default hidden display mode.
+                out.push(format!("  {word} mode=0"));
             }
         }),
         "unitlist" => Box::new(|out: &mut Vec<String>| {
@@ -1645,9 +1626,8 @@ pub fn step(w: &[String]) -> Step {
                 return x::check_palette(palette);
             }
             if x::map_row(w1).is_some_and(|r| r.kind == crate::screens::editor_map::MapKind::Create) {
-                return x::create_map();
+                x::create_map();
             }
-            h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
             if let Some(row) = x::player_row_id(w1).and_then(crate::screens::editor_players::civs::Civilization::row) {
@@ -1794,8 +1774,6 @@ pub fn step(w: &[String]) -> Step {
                         crate::screens::scenario_editor::EE_SCREENS_SE_CENTER_CAMERA_ON_AREA,
                     );
                 }
-            } else {
-                fire(x::editor_control(w1), x::TRIGGER_BUTTON_UP);
             }
         }),
         "tscreenstate" => Box::new(|out: &mut Vec<String>| {

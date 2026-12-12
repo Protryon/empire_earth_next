@@ -16,42 +16,14 @@ pub enum EeSimDriverSed {
     // the editor form
     /// `mRust`
     FormRust = 1,
-    ControlById,
-    FormControl,
-    FormControlCount,
-    FormGroupCount,
+    FormGroupCount = 5,
     FormGroup,
     SelectedUnit,
     SelectedUnitId,
     TriggerStoring = Self::SelectedUnitId as u32 + 2,
     GroupIsEnabled,
-    GroupEntityCount,
-    GroupEntity,
-    // the controls
-    DisplayMode = Self::GroupEntity as u32 + 3,
-    ControlId,
-    ControlIndex,
-    ControlType,
-    ControlRect,
-    ControlBgColor,
-    ControlBgOpacity,
-    ControlBorder,
-    ControlStringTableId,
-    ProcessEvent,
-    IsButton = Self::ProcessEvent as u32 + 3,
-    IsTextLabel = Self::IsButton as u32 + 5,
-    ButtonGeText = Self::IsTextLabel as u32 + 8,
-    ButtonUp,
-    LabelGeText = Self::ButtonUp as u32 + 23,
-    LabelLineCount,
-    LabelText,
-    TextFgColor,
-    TextIsTransparent,
-    TextFont,
-    TextText,
-    FontHeight,
-    // Preserve the operation IDs after the retired terrain and alignment queries.
-    EdgeScrollEdges = Self::FontHeight as u32 + 22,
+    // Preserve fixture operation numbers after retiring the native control and text reads.
+    EdgeScrollEdges = 94,
     LoadThreadPostDone,
     LoadThreadWaitDone,
     LoadThreadClearDone,
@@ -197,10 +169,6 @@ use EeSimDriverSed as O;
 
 /// The condition form reserves this index for the model-owned hour slider.
 pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
-
-/// `kControlTriggerRangeChanged`, `kControlTriggerButtonUp` (lle/UIControl.h).
-pub(crate) const TRIGGER_RANGE_CHANGED: u32 = 0x3e8;
-pub(crate) const TRIGGER_BUTTON_UP: u32 = 0x3f0;
 
 /// cbindgen:ignore
 mod sys {
@@ -569,41 +537,17 @@ fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
 /// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
 fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
     use ee_sim::scenario::entry as en;
-    use ee_ui::buttonobj::EeUiButtonCall as B;
     use ee_ui::direct as ui;
     use ee_ui::formobj::EeUiFormCall as F;
     use ee_ui::groupobj::EeUiEntityGroupCall as G;
     let _ = f;
     let cpp = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
-    let field = |read: fn(&ee_ui::controlobj::EeUiControlFields) -> i64| ui::with_fields(cpp, |r| read(r)).unwrap_or(0);
-    let button = |call: B, x: isize| ui::button_call(cpp, call, x, 0).unwrap_or(0) as i64;
     let r = match op {
         // the editor form and its groups (ee_ui formobj.rs, groupobj.rs: the form is its UIForm base)
-        O::ControlById => ui::form_call(cpp, F::ControlById, a[0] as u32 as isize, 0) as i64,
-        O::FormControl => ui::control(cpp, a[0] as u32) as i64,
-        O::FormControlCount => ui::form_call(cpp, F::ControlCount, 0, 0) as u32 as i64,
         O::FormGroupCount => ui::form_call(cpp, F::ControlGroupCount, 0, 0) as u32 as i64,
         O::FormGroup => ui::form_call(cpp, F::EntityGroup, a[0] as u32 as isize, 0) as i64,
         O::GroupIsEnabled => i64::from(ui::group_call(cpp, G::IsEnabled, 0) != 0),
-        O::GroupEntityCount => ui::group_call(cpp, G::Count, 0) as u32 as i64,
-        O::GroupEntity => ui::group_call(cpp, G::Entity, a[0] as u32 as isize) as i64,
-        // the controls' records (UIControl's inline getters)
-        O::DisplayMode => field(|r| r.mDisplayMode as i64),
-        O::ControlType => field(|r| r.mControlType as i64),
-        O::ControlId => field(|r| r.mId as i64),
-        O::ControlIndex => field(|r| r.mIndex as i64),
-        O::ControlBorder => field(|r| r.mBorderThickness as i64),
-        O::ControlStringTableId => field(|r| r.mStringTableID as i64),
-        O::ControlRect => field(|r| std::ptr::addr_of!(r.mRectangle) as i64),
-        // the kind tests (dynamic_cast, by the control's Rust object)
-        O::IsButton => i64::from(ui::is(ui::Kind::Button, cpp)),
-        O::IsTextLabel => i64::from(ui::is(ui::Kind::Label, cpp)),
-        O::ButtonGeText => button(B::Text, 0),
-        O::LabelGeText => ui::label_call(cpp, ee_ui::labelobj::EeUiLabelCall::Text, 0, 0).unwrap_or(0) as i64,
-        O::LabelLineCount => {
-            ui::label_call(cpp, ee_ui::labelobj::EeUiLabelCall::LineCount, 0, 0).unwrap_or(0) as u32 as i64
-        }
         // the world, the ghosts, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => gc::map::world_map() as i64,
         O::NodeUnitPlayer => gc::records::unit_player(p) as i64,
@@ -865,23 +809,6 @@ pub fn hts(op: O, p: usize, a: i64, s: &str) -> String {
     String::from_utf8_lossy(&htb_s(op, p, a, Some(s))).into_owned()
 }
 
-/// A float (a C++ float or double, widened).
-pub fn hd(op: O, p: usize, a: i64) -> f64 {
-    hdf(op, p, &[a], &[])
-}
-
-/// A float with float arguments.
-pub fn hdf(op: O, p: usize, a: &[i64], f: &[f32]) -> f64 {
-    let _ = (a, f);
-    if op != O::ControlBgOpacity {
-        return 0.0;
-    }
-    // UIControl::GetBgOpacity (the control's Rust record)
-    let mut out = [0f32; 4];
-    ee_ui::direct::control_call_f(p as *mut c_void, ee_ui::controlobj::EeUiControlCall::BgOpacity, 0, 0, &mut out);
-    f64::from(out[0])
-}
-
 /// The C++'s `Num`: an unsigned long printed as a long.
 pub fn num(v: u32) -> String {
     (v as i32).to_string()
@@ -892,12 +819,6 @@ pub fn rect(addr: usize) -> [f32; 4] {
     // SAFETY: a live GERectangle (four floats)
     let r = *gc::records::at_head_mut::<[f32; 4]>(addr, 0);
     [r[1], r[3], r[2], r[0]]
-}
-
-/// A GEColor at `addr` (red, green, blue).
-pub fn color(addr: usize) -> [f32; 3] {
-    // SAFETY: a live GEColor (three floats)
-    *gc::records::at_head_mut::<[f32; 3]>(addr, 0)
 }
 
 // ------------------------------------------------------------------------------------------------ the editor
@@ -941,11 +862,6 @@ pub fn trigger_tab() -> usize {
 pub fn unit_tab() -> usize {
     tab(3)
 }
-/// An editor control by its id.
-pub fn control_by_id(id: i64) -> usize {
-    h(O::ControlById, editor(), &[id]) as usize
-}
-
 pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::TechFilter> {
     use crate::screens::editor_players::TechFilter;
     use ee_render::gx::cformat::strtoul_0;
@@ -1137,15 +1053,6 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::screens::editor_brush::Brus
     }
 }
 
-/// An editor control by its id (decimal or 0x), or "%N": the form's control N (ids repeat on the trigger screens).
-pub fn editor_control(word: &str) -> usize {
-    use ee_render::gx::cformat::strtoul_0;
-    match word.strip_prefix('%') {
-        Some(n) => h(O::FormControl, editor(), &[strtoul_0(n) as i64]) as usize,
-        None => control_by_id(strtoul_0(word) as i64),
-    }
-}
-
 /// A trigger tab sub-screen's Rust object (`GetTriggerSub`).
 pub fn trigger_sub(k: u32) -> usize {
     ee_screens_sets_sub(trigger_tab(), k, None, None)
@@ -1169,22 +1076,6 @@ pub fn trigger_sub_slot(k: u32, slot: i32) {
 /// `UnitCall`.
 pub fn unit_call(what: u32) {
     ee_screens_seun_call(unit_tab(), what, 0, 0.0, 0.0, 0)
-}
-
-/// A control's display mode.
-pub fn display_mode(control: usize) -> u32 {
-    h(O::DisplayMode, control, &[]) as u32
-}
-
-/// A control's trigger event (0: none).
-pub fn trigger_event(control: usize, trigger: u32) -> usize {
-    ee_ui::direct::control_call(control as _, ee_ui::controlobj::EeUiControlCall::TriggerEvent, trigger as isize, 0)
-        as usize
-}
-
-/// An event processed by the editor form for `control`.
-pub fn process_event(event: usize, control: usize) {
-    h(O::ProcessEvent, event, &[control as i64]);
 }
 
 // ------------------------------------------------------------------------------------------------ the actions

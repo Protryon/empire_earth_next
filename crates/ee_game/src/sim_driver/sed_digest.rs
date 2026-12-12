@@ -746,55 +746,9 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     }
 }
 
-/// A control's C++ class by its kind (ee_ui controlobj.rs).
-pub fn control_class(control: usize) -> String {
-    let r = ee_ui::direct::fields(control as ee_ui::direct::Cpp);
-    // SAFETY: a live control's record (or none: NULL)
-    if r.is_null() {
-        "UIControl".into()
-    } else {
-        gc::records::at_head_mut::<ee_ui::controlobj::EeUiControlFields>(r as usize, 0).mControlKind.class_name().into()
-    }
-}
-
-/// The event `e`'s class name (its kind's: LLE/UI round 11, ee_ui eventobj.rs).
-pub fn event_class(e: usize) -> String {
-    crate::gamecpp::records::ui_event(e).mEventKind.class_name().into()
-}
-
 /// `typeid(...).name()` without Microsoft's "class " prefix.
 pub fn strip_class(name: String) -> String {
     name.strip_prefix("class ").map(str::to_string).unwrap_or(name)
-}
-
-fn ge_text_text(control: usize, text: usize) -> String {
-    if text == 0 {
-        return " fg=none".into();
-    }
-    let font = h(O::TextFont, text, &[]) as usize;
-    let (foreground, transparent) = match ee_ui::direct::transparent_text_color(control as ee_ui::direct::Cpp) {
-        Some(color) => (color, 1),
-        None => (x::color(h(O::TextFgColor, text, &[]) as usize), h(O::TextIsTransparent, text, &[])),
-    };
-    format!(
-        " fg={} tr={} fh={} '{}'",
-        colour(foreground),
-        transparent,
-        if font != 0 { h(O::FontHeight, font, &[]) as u32 } else { 0 },
-        ht(O::TextText, text, 0)
-    )
-}
-
-fn label_text(label: usize) -> String {
-    if label == 0 {
-        return " label=none".into();
-    }
-    let n = h(O::LabelLineCount, label, &[]) as u32;
-    let mut s = format!("{} lines={n}", ge_text_text(label, h(O::LabelGeText, label, &[]) as usize));
-    for k in 0..n.min(4) {
-        s += &format!("{}'{}'", if k == 0 { " " } else { "|" }, ht(O::LabelText, label, k as i64));
-    }
-    s
 }
 
 pub(crate) fn brush_label(row: crate::screens::editor_brush::BrushRow) -> &'static str {
@@ -1140,7 +1094,6 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     let mut terrain_group = String::new();
     let mut map_group = String::new();
     let mut elevation_group = String::new();
-    let mut groups: Vec<(usize, String)> = Vec::new();
     for gi in 0..h(O::FormGroupCount, form, &[]) {
         let gr = h(O::FormGroup, form, &[gi]) as usize;
         if gr == 0 {
@@ -1174,21 +1127,11 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         if BrushRow::GROUPS.contains(&(gi as i32)) {
             brush_groups.push(format!("{gi}{}", if enabled { "" } else { "d" }));
         }
-        for e in 0..h(O::GroupEntityCount, gr, &[]) {
-            let entity = h(O::GroupEntity, gr, &[e]) as usize;
-            let list = match groups.iter_mut().find(|(c, _)| *c == entity) {
-                Some((_, l)) => l,
-                None => {
-                    groups.push((entity, String::new()));
-                    &mut groups.last_mut().unwrap().1
-                }
-            };
-            *list += &format!("{}{gi}{}", if list.is_empty() { "" } else { "," }, if enabled { "" } else { "d" });
-        }
     }
     use crate::screens::editor_form::{ToolbarRow, TOOLBAR_ROWS};
-    let controls = h(O::FormControlCount, form, &[]) as u32;
-    let count = controls.max(snapshot.toolbar_start.map_or(0, |i| i + TOOLBAR_ROWS));
+    // The toolbar is reserved last. Its end is the logical form length, including
+    // model-owned entries that never have native control objects.
+    let count = snapshot.toolbar_start.map_or(0, |i| i + TOOLBAR_ROWS);
     let mut i = first;
     while i <= last && i < count {
         i += 1;
@@ -1560,7 +1503,6 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        let c = h(O::FormControl, form, &[i as i64]) as usize;
         if let Some(row) = unit_control(i, &unit_group, &snapshot) {
             if group < 0 || group as u32 == crate::screens::editor_unit::GROUP {
                 out.push(row);
@@ -1606,50 +1548,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             if group < 0 || BrushRow::GROUPS.contains(&group) {
                 out.push(brush_control(i, row, &brush_groups.join(","), snapshot.brush.size, brush_label(row)));
             }
-            continue;
         }
-        if c == 0 {
-            continue;
-        }
-        let group_list = groups.iter().find(|(k, _)| *k == c).map_or_else(|| "-".to_string(), |(_, l)| l.clone());
-        if group >= 0
-            && !format!(",{group_list},").contains(&format!(",{group},"))
-            && !format!(",{group_list},").contains(&format!(",{group}d,"))
-        {
-            continue;
-        }
-        let mut bg = [0f32; 3];
-        h(O::ControlBgColor, c, &[bg.as_mut_ptr() as i64]);
-        let id = h(O::ControlId, c, &[]) as u32;
-        let mut line = format!(
-            "  c{i} {} id=0x{:x} ix={} g={group_list} r={} m={} bg={},{} b={} h={}",
-            control_class(c),
-            id,
-            h(O::ControlIndex, c, &[]) as u32,
-            rect_text(x::rect(h(O::ControlRect, c, &[]) as usize)),
-            x::display_mode(c),
-            format_g(x::hd(O::ControlBgOpacity, c, 0)),
-            colour(bg),
-            h(O::ControlBorder, c, &[]) as u32,
-            snapshot
-                .trigger_draft
-                .effect_help
-                .string_id(id)
-                .unwrap_or_else(|| h(O::ControlStringTableId, c, &[]) as u32)
-        );
-        if h(O::IsButton, c, &[]) != 0 {
-            line += &ge_text_text(c, h(O::ButtonGeText, c, &[]) as usize);
-        } else if h(O::IsTextLabel, c, &[]) != 0 {
-            line += &label_text(c);
-        }
-        // kControlTriggerRangeChanged .. kControlTriggerButtonUp
-        for t in x::TRIGGER_RANGE_CHANGED..=x::TRIGGER_BUTTON_UP {
-            let e = x::trigger_event(c, t);
-            if e != 0 {
-                line += &format!(" e{}={}", t - x::TRIGGER_RANGE_CHANGED, event_class(e));
-            }
-        }
-        out.push(line);
     }
 }
 

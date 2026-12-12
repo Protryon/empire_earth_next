@@ -978,32 +978,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
     let r = unsafe {
         match op {
             O::TriggerStoring => i64::from(gc::globals::get!(gB4C3220)),
-            O::ControlBgColor => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                let rh = ee_ui::direct::with_fields(ptr(p), |r| r.mBgRhombus).unwrap_or(null_mut());
-                // SAFETY: rh is a live GERhombus* (plain EeGePrim), a[0] is a writable GEColor*
-                if !rh.is_null() {
-                    {
-                        let prim = ee_render::ge::cppobj::plain::<ee_render::ge::prim::EeGePrim>(rh as usize);
-                        let out = ptr(a[0] as usize);
-                        ee_render::ge::prim::ee_ge_prim_vertices4(
-                            prim,
-                            ee_render::ge::bmpobj::EeGeBmpOp::VertexGetColor,
-                            out,
-                            out,
-                            out,
-                            out,
-                        );
-                    }
-                }
-                0
-            }
-            O::ButtonUp => {
-                ee_ui::ctlslots::slot_of(ptr(p), ee_ui::controlobj::EeUiControlSlot::ButtonUp, 0, 0, &[0.0; 4]);
-                0
-            }
             O::EdgeScrollEdges => {
                 if p == 0 {
                     0
@@ -1073,52 +1047,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     gc::crt_fputs(fp as usize, buf.as_ptr().cast());
                 }
                 0
-            }
-            O::TextFgColor => {
-                if p == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live GEText*
-                {
-                    ee_render::ge::smallobj::ee_ge_text_color(
-                        ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeText>(p),
-                        true,
-                    ) as usize as i64
-                }
-            }
-            O::TextIsTransparent => {
-                if p == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live GEText*
-                i64::from({
-                    ee_render::ge::smallobj::ee_ge_text_transparent(ee_render::ge::cppobj::plain::<
-                        ee_render::ge::smallobj::EeGeText,
-                    >(p))
-                })
-            }
-            O::TextFont => {
-                if p == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live GEText*
-                {
-                    ee_render::ge::smallobj::ee_ge_text_font(ee_render::ge::cppobj::plain::<
-                        ee_render::ge::smallobj::EeGeText,
-                    >(p)) as usize as i64
-                }
-            }
-            O::FontHeight => {
-                if p == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live GEFont* (UReferenceCounter base -> counted)
-                {
-                    ee_render::ge::smallobj::ee_ge_font_value(
-                        ee_render::ge::cppobj::counted::<ee_render::ge::smallobj::EeGeFont>(p),
-                        ee_render::ge::smallobj::EeGeFontValue::Height,
-                    ) as i64
-                }
             }
             #[cfg(not(test))]
             O::PostAction => {
@@ -1194,19 +1122,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let (status, written) = ee_base::fs::CppFile(ptr(p)).as_file_mut().write_bytes(data);
                 *(a[2] as *mut u32) = written;
                 status as i64
-            }
-            O::ProcessEvent => {
-                if p == 0 || gc::globals::get!(gUIManager).is_null() {
-                    return Some(0);
-                }
-                // SAFETY: p is a live UIEvent*, a[0] is a UIControl* or NULL
-                {
-                    ee_ui::eventobj::ee_ui_event_process(
-                        rec::ui_event(p),
-                        rec::ui_manager().mScenarioEditorForm,
-                        ptr(a[0] as usize),
-                    ) as i64
-                }
             }
             O::C12DoneNew => {
                 ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::SimEditorDone, p, 0, 0) as usize as i64
@@ -1724,45 +1639,12 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
                     })
                 })
                 .unwrap_or_default(),
-            O::TextText => {
-                if p == 0 {
-                    return Some(Vec::new());
-                }
-                // SAFETY: p is a live GEText*
-                {
-                    let s = ee_render::ge::smallobj::ee_ge_text_string(ee_render::ge::cppobj::plain::<
-                        ee_render::ge::smallobj::EeGeText,
-                    >(p)) as *const ee_base::ustring::EeUWideStringObj;
-                    if s.is_null() {
-                        Vec::new()
-                    } else {
-                        (*s).bytes().to_vec()
-                    }
-                }
-            }
             O::StartupPath => {
                 // SAFETY: static startup volume and directory strings
                 {
                     let vol = (*ee_base::ustring::ee_ustring_startup_path(false)).bytes();
                     let dir = (*ee_base::ustring::ee_ustring_startup_path(true)).bytes();
                     [vol, dir].concat()
-                }
-            }
-            O::LabelText => {
-                let mut f = [0f32; 4];
-                let ptr = ee_ui::direct::label_call_f(
-                    ptr(p),
-                    ee_ui::labelobj::EeUiLabelCall::Line,
-                    a as u32 as isize,
-                    0,
-                    &mut f,
-                )
-                .unwrap_or(0) as *const ee_base::ustring::EeUWideStringObj;
-                if ptr.is_null() {
-                    Vec::new()
-                } else {
-                    // SAFETY: live UWideString* returned by UITextLabel::GetText
-                    (*ptr).bytes().to_vec()
                 }
             }
             _ => return None,
@@ -1888,11 +1770,8 @@ mod tests {
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxWpX, 0, &zeros), Some(0.0));
 
         for op in [
-            EeSimDriverSed::ControlBgColor,
             EeSimDriverSed::EdgeScrollEdges,
             EeSimDriverSed::SpecGets,
-            EeSimDriverSed::TextFgColor,
-            EeSimDriverSed::FontHeight,
             EeSimDriverSed::GhostSetPosition,
             EeSimDriverSed::OptionsPlayerColor,
             EeSimDriverSed::PlayerResourceCap,
@@ -1907,12 +1786,7 @@ mod tests {
         ] {
             assert_eq!(sed_direct(op, 0, &zeros, &fzeros, None), Some(0), "sed_direct({op:?})");
         }
-        for op in [
-            EeSimDriverSed::PlayerName,
-            EeSimDriverSed::PlayerCivilizationFile,
-            EeSimDriverSed::SmMediaSection,
-            EeSimDriverSed::TextText,
-        ] {
+        for op in [EeSimDriverSed::PlayerName, EeSimDriverSed::PlayerCivilizationFile, EeSimDriverSed::SmMediaSection] {
             assert_eq!(sed_direct_text(op, 0, 0, None), Some(Vec::new()), "sed_direct_text({op:?})");
         }
     }
