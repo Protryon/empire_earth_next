@@ -1237,30 +1237,26 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
                 0
             }
             Op::CursorShow => {
-                // SAFETY: as above
                 PlatCursorShow(a as i32);
                 0
             }
             Op::CursorSetDefault => {
-                // SAFETY: as above
                 PlatCursorSet(core::ptr::null_mut());
                 0
             }
-            Op::ClientSize => {
-                let out = b as *mut i32;
-                // SAFETY: as above
-                PlatWindowGetClientSize(w(a).cast(), out, out.add(1));
+            Op::ClientSize | Op::MouseGetState => {
+                let pair = if matches!(op, Op::ClientSize) {
+                    let (width, height) = PlatWindowGetClientSize(w(a).cast());
+                    [width, height]
+                } else {
+                    PlatMouseGetState(w(a).cast()).0
+                };
+                // SAFETY: both lobby operations supply a writable [i32; 2].
+                (b as *mut [i32; 2]).write(pair);
                 0
             }
             Op::MouseWarp => {
-                // SAFETY: as above
                 PlatMouseWarp(w(a).cast(), b as i32, c as i32);
-                0
-            }
-            Op::MouseGetState => {
-                let out = b as *mut i32;
-                // SAFETY: as above
-                PlatMouseGetState(w(a).cast(), out, out.add(1));
                 0
             }
             _ => return None,

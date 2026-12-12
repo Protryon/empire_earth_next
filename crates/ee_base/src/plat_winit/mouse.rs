@@ -79,6 +79,10 @@ impl Mouse {
     }
 
     pub(super) fn event(&mut self, event: &WindowEvent, modifiers: u32) -> Vec<PlatInputEvent> {
+        packet(self.window_input(event, modifiers))
+    }
+
+    fn window_input(&mut self, event: &WindowEvent, modifiers: u32) -> Option<(u32, PlatMouseData)> {
         match *event {
             WindowEvent::Focused(focused) => {
                 self.unfocused = !focused;
@@ -101,14 +105,14 @@ impl Mouse {
                         data.delta_y = self.position.y.saturating_sub(old.y);
                     }
                     self.tracking = true;
-                    return packet(PLAT_EVENT_MOUSE_MOVE, data);
+                    return Some((PLAT_EVENT_MOUSE_MOVE, data));
                 }
             }
             WindowEvent::MouseInput { button, state, .. } => {
                 let down = state == ElementState::Pressed;
                 let mut data = self.data(modifiers);
                 (data.button, data.clicks) = self.button(button, down, Instant::now());
-                return packet(if down { PLAT_EVENT_MOUSE_DOWN } else { PLAT_EVENT_MOUSE_UP }, data);
+                return Some((if down { PLAT_EVENT_MOUSE_DOWN } else { PLAT_EVENT_MOUSE_UP }, data));
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let mut data = self.data(modifiers);
@@ -118,14 +122,18 @@ impl Mouse {
                     // pixels per notch. The input device applies the 120x scale.
                     MouseScrollDelta::PixelDelta(p) => (p.y / self.scale.unwrap_or(1.0) / 10.0) as f32,
                 };
-                return packet(PLAT_EVENT_MOUSE_WHEEL, data);
+                return Some((PLAT_EVENT_MOUSE_WHEEL, data));
             }
             _ => {}
         }
-        Vec::new()
+        None
     }
 
     pub(super) fn device(&mut self, event: &DeviceEvent, modifiers: u32) -> Vec<PlatInputEvent> {
+        packet(self.device_input(event, modifiers))
+    }
+
+    fn device_input(&mut self, event: &DeviceEvent, modifiers: u32) -> Option<(u32, PlatMouseData)> {
         if self.relative && !self.unfocused {
             if let DeviceEvent::MouseMotion { delta: (x, y) } = *event {
                 let mut data = self.data(modifiers);
@@ -133,14 +141,15 @@ impl Mouse {
                 data.delta_y = y as i32;
                 self.click_position.x = self.click_position.x.saturating_add(data.delta_x);
                 self.click_position.y = self.click_position.y.saturating_add(data.delta_y);
-                return packet(PLAT_EVENT_MOUSE_MOVE, data);
+                return Some((PLAT_EVENT_MOUSE_MOVE, data));
             }
         }
-        Vec::new()
+        None
     }
 }
 
-fn packet(event_type: u32, mouse: PlatMouseData) -> Vec<PlatInputEvent> {
+fn packet(input: Option<(u32, PlatMouseData)>) -> Vec<PlatInputEvent> {
+    let Some((event_type, mouse)) = input else { return Vec::new() };
     let mut out = PlatInputEvent::zeroed();
     out.event_type = event_type;
     out.data.mouse = mouse;
@@ -150,12 +159,9 @@ fn packet(event_type: u32, mouse: PlatMouseData) -> Vec<PlatInputEvent> {
 /// The lobby asks for the last client position when returning to the game.
 /// Winit has no global pointer query. For a null window, project that position
 /// onto the desktop where the compositor provides a window origin.
-///
-/// # Safety
-/// Each non-null output must be writable for one i32.
-pub unsafe fn PlatMouseGetState(window: *mut PlatWindow, out_x: *mut i32, out_y: *mut i32) -> u32 {
+pub fn PlatMouseGetState(window: *mut PlatWindow) -> ([i32; 2], u32) {
     let global = window.is_null();
-    let (p, buttons) = on_main(move |_, state| {
+    on_main(move |_, state| {
         let mut p = state.mouse.position;
         if global {
             if let Some(origin) = state.window.as_ref().and_then(|w| w.inner_position().ok()) {
@@ -163,23 +169,12 @@ pub unsafe fn PlatMouseGetState(window: *mut PlatWindow, out_x: *mut i32, out_y:
                 p.y = p.y.saturating_add(origin.y);
             }
         }
-        (p, state.mouse.buttons & 7)
+        ([p.x, p.y], state.mouse.buttons & 7)
     })
-    .unwrap_or_default();
-    if !out_x.is_null() {
-        // SAFETY: the caller supplies a writable coordinate.
-        unsafe { out_x.write(p.x) };
-    }
-    if !out_y.is_null() {
-        // SAFETY: the caller supplies a writable coordinate.
-        unsafe { out_y.write(p.y) };
-    }
-    buttons
+    .unwrap_or_default()
 }
 
-/// # Safety
-/// A non-null window identifies the active game window.
-pub unsafe fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> c_int {
+pub fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> c_int {
     if window.is_null() {
         return 0;
     }
@@ -209,9 +204,7 @@ pub unsafe fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> 
     .unwrap_or_default()
 }
 
-/// # Safety
-/// A non-null window identifies the active game window.
-pub unsafe fn PlatMouseWarp(window: *mut PlatWindow, x: i32, y: i32) {
+pub fn PlatMouseWarp(window: *mut PlatWindow, x: i32, y: i32) {
     if window.is_null() {
         return;
     }
@@ -257,11 +250,10 @@ mod tests {
     use super::*;
     use winit::event::{DeviceId, TouchPhase};
 
-    fn read(events: &[PlatInputEvent], kind: u32) -> PlatMouseData {
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].event_type, kind);
-        // SAFETY: every event from this translator stores the mouse variant.
-        unsafe { events[0].data.mouse }
+    fn read(input: Option<(u32, PlatMouseData)>, kind: u32) -> PlatMouseData {
+        let (event_type, data) = input.unwrap();
+        assert_eq!(event_type, kind);
+        data
     }
 
     fn moved(x: f64, y: f64) -> WindowEvent {
@@ -273,13 +265,13 @@ mod tests {
         let mut mouse = Mouse::default();
         let raw = DeviceEvent::MouseMotion { delta: (-3., 4.) };
         assert!(mouse.device(&raw, 0).is_empty());
-        let first = read(&mouse.event(&moved(56.2, 17.), 0), PLAT_EVENT_MOUSE_MOVE);
+        let first = read(mouse.window_input(&moved(56.2, 17.), 0), PLAT_EVENT_MOUSE_MOVE);
         assert_eq!((first.x, first.y, first.delta_x, first.delta_y), (56, 17, 0, 0));
-        let next = read(&mouse.event(&moved(53., 18.), 1), PLAT_EVENT_MOUSE_MOVE);
+        let next = read(mouse.window_input(&moved(53., 18.), 1), PLAT_EVENT_MOUSE_MOVE);
         assert_eq!((next.delta_x, next.delta_y, next.modifiers), (-3, 1, 1));
         mouse.relative = true;
         assert!(mouse.event(&moved(61., 12.), 0).is_empty());
-        let delta = read(&mouse.device(&raw, 2), PLAT_EVENT_MOUSE_MOVE);
+        let delta = read(mouse.device_input(&raw, 2), PLAT_EVENT_MOUSE_MOVE);
         assert_eq!((delta.delta_x, delta.delta_y, delta.modifiers), (-3, 4, 2));
         mouse.event(&WindowEvent::Focused(false), 0);
         assert!(mouse.device(&raw, 0).is_empty());
@@ -300,10 +292,19 @@ mod tests {
             (4, MouseButton::Back),
             (5, MouseButton::Forward),
         ] {
-            let data = read(&mouse.event(&press(button), 3), PLAT_EVENT_MOUSE_DOWN);
+            let data = read(mouse.window_input(&press(button), 3), PLAT_EVENT_MOUSE_DOWN);
             assert_eq!((data.button, data.clicks, data.modifiers, data.x, data.y), (id, 1, 3, 8, 11));
         }
         assert_eq!(mouse.buttons & 7, 7);
+        let release = WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            button: MouseButton::Middle,
+            state: ElementState::Released,
+        };
+        let up = mouse.event(&release, 0);
+        assert_eq!(up.len(), 1);
+        assert_eq!(up[0].event_type, PLAT_EVENT_MOUSE_UP);
+        assert_eq!(mouse.buttons & 7, 5);
         mouse.event(&WindowEvent::Focused(false), 0);
         assert_eq!(mouse.buttons, 0);
         assert!(mouse.clicks.iter().all(Option::is_none));
@@ -333,7 +334,7 @@ mod tests {
             (MouseScrollDelta::PixelDelta(PhysicalPosition::new(0., -10.)), -0.5),
         ] {
             let wheel = WindowEvent::MouseWheel { device_id: DeviceId::dummy(), delta, phase: TouchPhase::Moved };
-            let data = read(&mouse.event(&wheel, 4), PLAT_EVENT_MOUSE_WHEEL);
+            let data = read(mouse.window_input(&wheel, 4), PLAT_EVENT_MOUSE_WHEEL);
             assert_eq!((data.x, data.y, data.wheel, data.modifiers), (125, 43, expected, 4));
         }
     }
