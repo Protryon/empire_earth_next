@@ -53,6 +53,19 @@ pub(crate) fn dispatch_on(host: &mut Form, event: u32, entity: u32) -> bool {
     is_lobby_event(event) && on_model(host, entity, |h| crate::screens::lobby_form::dispatch(h, &LOBBY, event))
 }
 
+/// One of the lobby's events on its load screen (form 4, model-backed: its open event, run at its push), whose
+/// event's form is the load screen's, not the lobby's; false for another form's.
+pub(crate) fn dispatch_on_load_screen(event: u32) -> bool {
+    if !is_lobby_event(event) {
+        return false;
+    }
+    let mut h =
+        LobbyFormHost { game: Form(core::ptr::null_mut(), core::ptr::null_mut()), entity: 0, event_is_lobby: false };
+    crate::screens::lobby_form::dispatch(&mut h, &LOBBY, event);
+    on_model(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), 0, |_| ());
+    true
+}
+
 /// The form's open event set (`SetEvent`).
 pub(crate) fn set_open_event(event: u32) {
     crate::iced_ui::with_lobby(|m| m.open_event = event);

@@ -34,8 +34,8 @@ use crate::screens::post_game::{
     EE_SCREENS_TEXT_PGS_SERVER,
 };
 use crate::screens::save_load::{
-    EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, EE_SCREENS_TEXT_QUESTION_DELETE,
-    EE_SCREENS_TEXT_SAVE_ACTION, EE_SCREENS_TEXT_SAVE_MESSAGE, EE_SCREENS_TEXT_SAVE_QUESTION,
+    EE_SCREENS_TEXT_LOAD_SAVED_NAME, EE_SCREENS_TEXT_LOAD_SCENARIO_NAME, EE_SCREENS_TEXT_SAVE_ACTION,
+    EE_SCREENS_TEXT_SAVE_MESSAGE, EE_SCREENS_TEXT_SAVE_QUESTION,
 };
 use crate::screens::scenario_screens::{
     EE_SCREENS_TEXT_CS_COMPLETED, EE_SCREENS_TEXT_CS_PROGRESS, EE_SCREENS_TEXT_CS_SCENARIOS,
@@ -252,10 +252,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             c.tp_load_scenario_name(Text::of(parts(text)[0]));
             0
         }
-        EE_SCREENS_TEXT_QUESTION_DELETE => {
-            c.tp_question_delete(form, arg, t);
-            0
-        }
         EE_SCREENS_TEXT_SAVE_MESSAGE => {
             c.tp_save_message(t);
             0
@@ -438,7 +434,6 @@ mod tests {
             EE_SCREENS_TEXT_CAMPAIGN_FIRST,
             EE_SCREENS_TEXT_LOAD_SAVED_NAME,
             EE_SCREENS_TEXT_LOAD_SCENARIO_NAME,
-            EE_SCREENS_TEXT_QUESTION_DELETE,
             EE_SCREENS_TEXT_SAVE_MESSAGE,
             EE_SCREENS_TEXT_LE_MAP_TYPE,
             EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,

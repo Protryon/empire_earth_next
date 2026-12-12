@@ -88,6 +88,17 @@ pub(crate) enum ControlCall<'a> {
     LabelClear,
     LabelLineCount,
     LabelStartLine(u32),
+    /// `GetCurrentSelection` as the load and save screens read it: the selection, `u32::MAX` without one
+    ListSelected,
+    /// a file list's `CreateEntries` (its lines found by [`crate::screens::save_load_ffi::file_lines`]) and the line
+    /// equal to `select` chosen (`ChangeSelectionIndex(line, true, false)`: its selection event fires)
+    FillFiles {
+        lines: Vec<Vec<u8>>,
+        source: crate::iced_ui::nav::FileSource,
+        select: &'a [u8],
+    },
+    /// an edit box's `SetText`
+    SetEdit(&'a [u8]),
 }
 
 /// The answer of a [`ControlCall`].
@@ -207,6 +218,26 @@ fn apply(m: &mut crate::iced_ui::nav::Model, control: u32, call: ControlCall<'_>
             m.set_label_start_line(control, line);
             (Value(0), None)
         }
+        ControlCall::ListSelected => (Value(m.list_selection_checked(control).unwrap_or(u32::MAX)), None),
+        ControlCall::FillFiles { lines, source, select } => {
+            m.fill_files(control, lines, source);
+            let fired = m.list_find(control, select).and_then(|line| m.list_select(control, line, true));
+            (Value(0), fired)
+        }
+        ControlCall::SetEdit(text) => {
+            m.set_edit_text(control, text);
+            (Value(0), None)
+        }
+    }
+}
+
+/// The form of a model-backed screen that a call on "the event's form" names when the host has no form: the screen
+/// pushed last (its open's, its controls' events'), if there is one.
+fn event_form(host: &Form) -> Option<u32> {
+    if host.0.is_null() {
+        crate::iced_ui::nav_event_form()
+    } else {
+        None
     }
 }
 
@@ -355,6 +386,18 @@ impl Form {
                 return control_call(a, b, call).value();
             }
         }
+        {
+            use crate::screens::save_load::EE_SCREENS_OP_FORM_LIST_SELECTED;
+            // the load and save screens' lists (the form + 1, or 0: the event's form), on a model-backed screen's model
+            let call = match op {
+                EE_SCREENS_OP_FORM_LIST_SELECTED if a != 0 => Some((a - 1, b, ControlCall::ListSelected)),
+                EE_SCREENS_OP_FORM_LIST_SELECTED => event_form(self).map(|f| (f, b, ControlCall::ListSelected)),
+                _ => None,
+            };
+            if let Some((form, control, call)) = call.filter(|(form, _, _)| model_backed(*form)) {
+                return control_call(form, control, call).value();
+            }
+        }
         if let Some(r) = crate::screens::ui_objects_ffi::screens(op, a, b) {
             return r;
         }
@@ -416,6 +459,10 @@ impl Form {
                     Some((arg >> 24, arg >> 16 & 0xff, ControlCall::ListLine(arg & 0xffff)))
                 }
                 EE_SCREENS_TEXT_FORM_LABEL => Some((arg >> 16, arg & 0xffff, ControlCall::Label)),
+                // the event's form's list line and edit box (the load and save screens')
+                crate::screens::settings_form::EE_SCREENS_TEXT_LIST_DATA => {
+                    event_form(self).map(|f| (f, arg >> 16, ControlCall::ListLine(arg & 0xffff)))
+                }
                 _ => None,
             };
             if let Some((form, control, call)) = call {
@@ -445,6 +492,9 @@ impl Form {
         self.get_checked(which, arg).unwrap_or_default()
     }
     pub(crate) fn put(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+        use crate::screens::save_load::{
+            EE_SCREENS_TEXT_FILE_LIST, EE_SCREENS_TEXT_FORM_EDIT, EE_SCREENS_TEXT_QUESTION_DELETE,
+        };
         // no form: the chat log's label, or the top screen's button texts (the in-game options menu's open)
         if self.0.is_null() {
             let call = match which {
@@ -471,10 +521,33 @@ impl Form {
                     Some(ControlCall::ListAppend(text))
                 }
                 EE_SCREENS_TEXT_LABEL_LINES => Some(ControlCall::SetLabel(text)),
+                EE_SCREENS_TEXT_FORM_EDIT => Some(ControlCall::SetEdit(text)),
+                // (extension\0directory\0name: the files listed, the name chosen)
+                EE_SCREENS_TEXT_FILE_LIST => {
+                    let mut parts = text.split(|&b| b == 0);
+                    let (extension, directory) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+                    let source = crate::iced_ui::nav::FileSource {
+                        directory: directory.to_vec(),
+                        extension: extension.to_vec(),
+                    };
+                    let lines = crate::screens::save_load_ffi::file_lines(&source);
+                    Some(ControlCall::FillFiles { lines, source, select: parts.next().unwrap_or_default() })
+                }
                 _ => None,
             };
             if let Some(call) = call {
                 return control_call(arg >> 16, arg & 0xffff, call).value();
+            }
+        }
+        if let Some(form) = event_form(self).filter(|&f| model_backed(f)) {
+            // the event's form's label (the lobby's load screen titles form 4) and its file list's delete question
+            match which {
+                EE_SCREENS_TEXT_LABEL => return control_call(form, arg, ControlCall::SetLabel(text)).value(),
+                EE_SCREENS_TEXT_QUESTION_DELETE => {
+                    crate::screens::save_load_ffi::ask_delete(text);
+                    return 0;
+                }
+                _ => {}
             }
         }
         if let Some(r) = crate::screens::toolkit::put_text(self.0, which, arg, text) {

@@ -19,12 +19,10 @@ use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp, Kind};
-use ee_ui::filelistobj::{ee_ui_file_list_call, EeUiFileList, EeUiFileListCall};
 use ee_ui::formobj::EeUiFormCall;
 use ee_ui::groupobj::EeUiEntityGroupCall;
 use ee_ui::hotkeyobj::EeUiHotKeyCall;
 use ee_ui::labelobj::EeUiLabelCall;
-use ee_ui::listobj::EeUiListCall;
 use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::statusobj::EeUiStatusBarCall;
 
@@ -110,15 +108,6 @@ fn list_selection(list: UiCpp, selection: EeScreensShimULongOut) -> i32 {
     };
     // SAFETY: a live list box; the out number of the call
     unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as i32 }
-}
-
-/// One of the file lists' methods on a `UIFileListBox` or `UIFileComboBox` (0 for another control).
-fn file_list(control: UiCpp, call: EeUiFileListCall, a: isize) -> isize {
-    let Some(l) = direct::get_ref::<EeUiFileList>(Kind::FileList, control as *const c_void) else {
-        return 0;
-    };
-    // SAFETY: a live file list
-    unsafe { ee_ui_file_list_call(&l, call, a) }
 }
 
 /// One of `UIHotKey`'s methods.
@@ -424,22 +413,6 @@ pub(crate) fn sel_combo(control: usize, selection: EeScreensShimULongOut) -> i32
 
 // ---- file lists (UIFileListBox, UIFileComboBox: their own Rust file list)
 
-/// `static_cast<UIFileListBox*>(list)->AddValidExtension(extension)`.
-pub(crate) fn file_list_add_extension(list: usize, extension: EeScreensShimText) {
-    let e = direct::c_text(text(extension));
-    file_list(ui(list), EeUiFileListCall::AddExtension, e.as_ptr() as isize);
-}
-
-/// `static_cast<UIFileListBox*>(list)->SetSearchPaths(path)`.
-pub(crate) fn file_list_set_paths(list: usize, path: usize) {
-    file_list(ui(list), EeUiFileListCall::SetSearchPaths, path as isize);
-}
-
-/// `static_cast<UIFileListBox*>(list)->CreateEntries(1)`.
-pub(crate) fn file_list_create(list: usize) {
-    file_list(ui(list), EeUiFileListCall::CreateEntries, 1);
-}
-
 // ---- hot keys
 
 /// `key->SetKey(code)`.
@@ -513,37 +486,6 @@ pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, f
     direct::button_call(ctl(ui(form), control), EeUiButtonCall::SetText, p, font as isize);
     // SAFETY: made here; the button copied it
     unsafe { w.free() };
-}
-
-/// `static_cast<UIFileListBox*>(list)->FindString(name, *index)` (the first line equal to the name).
-pub(crate) fn file_list_find(list: usize, name: EeScreensShimText, index: EeScreensShimULongOut) -> bool {
-    let Some(l) = direct::list(ui(list)) else {
-        return false;
-    };
-    let name = direct::c_text(text(name));
-    for i in 0..l.line_count(0) {
-        // SAFETY: the line's NUL-terminated text
-        if unsafe { direct::c_bytes(l.line_text(i) as *const c_void) } == name[..name.len() - 1] {
-            // SAFETY: the out number of the call
-            unsafe { *index.0 = i as u32 };
-            return true;
-        }
-    }
-    false
-}
-
-/// `static_cast<UIFileListBox*>(list)->ChangeSelectionIndex(index, true, false)`.
-pub(crate) fn list_select(list: usize, index: u32) {
-    if let Some(l) = direct::list(ui(list)) {
-        let slot = ee_ui::listobj::EeUiListSlot::ChangeSelectionIndex;
-        // SAFETY: a live list box
-        unsafe { ee_ui::listobj::ee_ui_list_virtual(&l, slot, index as u32 as isize, 1, 0, core::ptr::null_mut()) };
-    }
-}
-
-/// `static_cast<UIFileListBox*>(list)->SetScrollBarCurrentRange(index)`.
-pub(crate) fn list_scroll_to(list: usize, index: u32) {
-    direct::list_call(ui(list), EeUiListCall::SetScrollValue, index as u32 as isize, 0);
 }
 
 /// `static_cast<UIButton*>(form->GetControl(control))->GetGEText()->SetFgColor(the player's colour)`.
@@ -697,17 +639,6 @@ pub(crate) fn bitmap_set_corners(
             q[3].as_ptr().cast(),
         )
     }
-}
-
-/// The delete question's Yes: `((UIFileListBox*)list)->DeleteSelectedFile()`.
-unsafe extern "C" fn delete_selected_file(list: *mut c_void) {
-    file_list(list as UiCpp, EeUiFileListCall::DeleteSelected, 0);
-}
-
-/// `gUIManager->DisplayQuestion(text, true, (UIForm*)form->GetControl(control), <delete the selected file>, 0)`.
-pub(crate) fn tp_question_delete(form: usize, control: u32, t: EeScreensShimText) {
-    let list = ctl(ui(form), control);
-    question(manager(), text(t), list, Some(delete_selected_file), None);
 }
 
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's

@@ -23,7 +23,9 @@ pub(crate) enum MenuAction {
     Settings(settings::Action),
     /// A load or save screen's event (`screens::save_load_ffi::dispatch`).
     SaveLoadEvent(u32),
-    TriggerFormControl(u32),
+    /// A button of the model-backed screen pressed (`iced_ui::nav_press`: the event its opener hung on it, else its
+    /// form's factory's).
+    Press(u32),
     ListSelect {
         form: u32,
         control: u32,
@@ -43,7 +45,7 @@ impl MenuAction {
             MenuAction::Event(_)
                 | MenuAction::Settings(settings::Action::Event(_))
                 | MenuAction::SaveLoadEvent(_)
-                | MenuAction::TriggerFormControl(_)
+                | MenuAction::Press(_)
                 | MenuAction::ScenarioIntroEvent(_)
                 | MenuAction::CustomCampaign(custom_campaign::Action::Event(_))
                 | MenuAction::CampaignScenario(campaign_scenario::Action::Event(_))
@@ -76,9 +78,8 @@ pub(crate) fn campaign(screen: &mut campaign::CampaignPicker, message: campaign:
 
 pub(crate) fn file_picker(screen: &mut file_picker::FilePicker, message: file_picker::Message) -> Vec<ScreenAction> {
     super::sent(screen.update(message).into_iter().map(|a| match a {
-        file_picker::Action::Event(event) => MenuAction::SaveLoadEvent(event),
         file_picker::Action::SelectLine { form, control, line } => MenuAction::ListSelect { form, control, line },
-        file_picker::Action::TriggerControl(control) => MenuAction::TriggerFormControl(control),
+        file_picker::Action::Press(control) => MenuAction::Press(control),
     }))
 }
 

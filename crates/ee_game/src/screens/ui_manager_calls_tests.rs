@@ -111,7 +111,7 @@ fn the_editor_form_and_forms() {
         "um_editor_form(1)\num_new_editor(1)\num_editor_form(1)\num_delete_editor(1)\num_clear_editor(1)"
     );
     let mut f = Fake::default();
-    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 3]);
+    f.answer("um_form_data_id", &[EE_SCREENS_UMC_FORM_MAIN_GAME as i64, 2]);
     create_form(&mut f, 1, 2);
     create_form(&mut f, 1, 2);
     assert_eq!(f.calls(), "um_form_data_id(2)\num_new_main_game(1, 2)\num_form_data_id(2)\num_base_create_form(1, 2)");

@@ -157,6 +157,11 @@ fn event_group(form: Cpp, op: u32, a: u32, b: u32, c: u32, d: u32) -> Option<u32
         EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_SETTINGS => {
             crate::screens::settings_form_ffi::set_open_event(b);
         }
+        // and the load screen's (form 4, model-backed: the lobby's load screens set its open event; the screen stack
+        // runs it at the push)
+        EE_SCREENS_OP_OPEN_EVENT if a == crate::iced_ui::FORM_IN_GAME_LOAD => {
+            crate::iced_ui::set_nav_open_event(a, b);
+        }
         // the in-game options menu's too: its one opener hangs its one open event, which its screen's push runs
         // (`main_game_options_ffi::opened`)
         EE_SCREENS_OP_OPEN_EVENT

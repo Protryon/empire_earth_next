@@ -144,21 +144,7 @@ fn the_scenario_intro() {
 }
 
 #[test]
-fn the_file_list_and_checks() {
-    let mut f = Fake::default();
-    assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_FILE_LIST, 0x0005_0003, b".sav\0Saved Games\\\0g"), Some(0));
-    assert_eq!(f.calls(), "manager_form_control(5, 3)");
-    let mut f = Fake::default();
-    f.answer("manager_form_control", &[60]).answer("spec_new", &[61]).answer("path_new", &[62]);
-    f.answer("file_list_find", &[1]).out("file_list_find", 4);
-    put(&mut f, FORM, EE_SCREENS_TEXT_FILE_LIST, 0x0005_0003, b".sav\0Saved Games\\\0g");
-    assert_eq!(
-        f.calls(),
-        "manager_form_control(5, 3)\nspec_new()\npath_new()\nfile_list_add_extension(60, \".sav\")\n\
-         spec_set_volume_startup(61)\nspec_set_directory_startup(61, \"Saved Games\\\\\")\npath_add_directory(62, 61)\n\
-         file_list_set_paths(60, 62)\nfile_list_create(60)\nfile_list_find(60, \"g\", out)\nlist_select(60, 4)\n\
-         list_scroll_to(60, 4)\npath_dereference(62)\nspec_delete(61)"
-    );
+fn the_file_checks() {
     let mut f = Fake::default();
     f.answer("spec_new", &[61]);
     assert_eq!(put(&mut f, FORM, EE_SCREENS_TEXT_FILE_EXISTS, 0, b"a\0b"), Some(1));

@@ -1482,6 +1482,62 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
       `sim capture: PASS (3 digests equal to golden_cpp_effects.txt)`;
     - the harness selftest's fixture and slot parts: ALL PASS. (A full selftest stops in its in-process `probe` part
       on the legacy debugger harness's layout, `no layout for class EEPhysics`, which nothing here touches.)
+- 2026-12-11, `p3-1c` (P3-1 step 6: file_picker + save_game; branch `p3-1c`):
+  - **forms 13, 4, 20 and 3 model-backed.** No toolkit form for the single player load screen, the in-game (and the
+    lobby's) load screen, the scenario load screen or the save screen. Their file lists (lines, selection, the folder
+    and extension they were filled from), the save screen's name box and what an opener hangs on form 4 (the lobby's
+    Load and Cancel triggers, its "Play Scenario" title) are the screen's model (`nav::Model`). `FILE_LIST` fills the
+    model from the folder as `UIFileListBox::CreateEntries(1)` listed it (`save_load_ffi::file_lines`: the last four
+    bytes the extension, cut, sorted case-folded) and chooses the last name (the save screen's selection event,
+    `DISPLAY_NEW_FILE`, seeded at its push, fires). The formless host answers "the event's form" (`FORM_LIST_SELECTED
+    0`, `TEXT_LIST_DATA`, `TEXT_EDIT`, `TEXT_LABEL`, `TRIGGER_HERE`) from the screen pushed last (`nav_event_form`).
+  - **Opens and presses.** The pushes run the forms' opens (`SPL_OPEN`, `SCL_OPEN`; the save screen's `SL_ACTIVATE`;
+    form 4's open event, which the lobby sets and the screen stack now keeps across pushes: `Nav::open_events`, run
+    through `lobby_form_ffi::dispatch_on_load_screen` so its `TRIGGER_HERE` and title land on form 4, not the lobby).
+    A button's press (the iced file pickers' `Action::Press`, the fixture's `click`, EE-SIM's) runs the event hung on
+    it, else the form factory's (`factories::control_event_for` in the game's state now; form 4's Cancel is
+    `EE_SCREENS_CPP_CANCEL_LOAD`, run by `save_load_ffi`: `OpenForm` of the editor's or the main game form).
+  - **The pause menu's checks** (`OP_CURRENT_FORM_IS 28`, `SWAP_FORM 3/4` in `save_load.rs`) are untouched: the
+    screens' `SWAP_FORM` / `PUSH` / `CURRENT_FORM_IS` already go to the screen stack for a model-backed form 3 or 4,
+    whether form 28 is a toolkit form or (p3-3a) model-backed. Nothing in p3-3a's files changed.
+  - **Old code deleted:** the toolkit `FILE_LIST` arm and its six shims (`file_list_add_extension`, `_set_paths`,
+    `_create`, `_find`, `list_select`, `list_scroll_to`), the delete question's toolkit path (`tp_question_delete` and
+    its `DeleteSelectedFile` callback; the model's question deletes the selected file of the asking screen),
+    EE-SIM's toolkit file-list lookup (its lists are `nav_list`s now). `golden_save_load.txt` is unchanged.
+  - Fixture: model-backed forms' `list` lines and `lselect`; `MODEL_BACKED` has `load_save`, `scenario_picker`,
+    `save_game`. (`save_load.py` and `scenario_game.py`'s rva-based `control_for` clicks, legacy and outside the
+    gates, find no `control ... event-rva` line on a model-backed form, as on the earlier model-backed menus.)
+  - Census (against the merge base d7519f590 and, after the merge, origin/rust): the ratchet passes (a first draft's
+    `set_trigger(control, trigger, event)` and fixture select took 3 integers; they take `nav::Hung` and a `ScreenId`).
+  - Checks (Windows, merged with origin/rust f1a7b50ec):
+    - both builds link; workspace clippy `-D warnings` and rustfmt clean;
+    - `rust_build.py gate`: ee_game 1,724 pass and 2 failed, both tests naming forms 3 / 13 as toolkit forms (fixed:
+      `the_model_backed_screens_and_the_others`, `the_editor_form_and_forms`);
+    - `gates.sh`: GATES PASS (tour; ai-game time-cap, alive_computers [2, 3], classic_lua both, units [5, 28, 28];
+      lan-game);
+    - `iced_compare --reference --exercise iced`: COMPARE PASS; load-game 0.30% (non-text 0.03%), scenario-picker
+      0.28% (0.03%), save-game 0.66% (0.08%), in-game-load 0.34% (0.08%), drift 0.00-0.01 / 0.06-0.08 (a first
+      run under load from this lane's own EE-SIM runs hit the 900 s session timeout after the in-game-load milestone);
+    - EE-SIM: the oracle seed 2 equals `ref` in every EE-AI line but the AI folder hash (time-cap); `sim_capture check
+      --profile effects --seeds 2`: PASS (3 digests); `saveload --settings oracle --seeds 2 --at 1000` loads through
+      the model-backed form 13 and diverges at the first tick (oos, units) exactly as rust's own EE-SIM (cb7469e17)
+      does on the same run (`tools/saveload_expect.txt` says END): a regression on rust, not this lane's;
+    - the harness selftest's fixture and slot parts: ALL PASS.
+  - **Merged with origin/rust 35d11e447** (p3-3a's model-backed chat log, pause menu, chat input, diplomacy; r4dl4):
+    one trigger model, p3-3a's (`nav::Trigger`, which gained `DoubleClick` for the lobby's load screen's list; the
+    first draft's untyped `(control, trigger)` map and `Hung` are gone), p3-3a's top-form routing of the formless
+    host's edit box, trigger and show, p3-1c's file lists, event's-form list reads and kept open events. Checks on
+    the merge tip: both builds link; workspace clippy `-D warnings` and rustfmt clean; the census ratchet against
+    origin/rust passes; `cargo test -p ee_game --lib` 1,729 pass; `gates.sh` GATES PASS (tour; ai-game time-cap,
+    alive_computers [2, 3], classic_lua both, units [5, 28, 28]; lan-game); `iced_compare --reference --exercise iced`
+    COMPARE PASS, no milestone failing (load-game 0.30%, scenario-picker 0.28%, save-game 0.66%, in-game-load 0.34%,
+    pause-menu 1.24% / non-text 0.30%); EE-SIM oracle seed 2 equal to `ref` in every EE-AI line but the folder hash
+    (time-cap), effects seed 2 PASS.
+  - **Not done (handed off):** step 7 (splash) is on branch `p3-1c-s7` (9ad04604a, based on 6c277bf62, before this
+    merge; unverified: compiled and its unit and golden tests passed, never run in a game): the loading screen's
+    labels and bars on the model, the UI thread's and the game members' splash ops by form id with the goldens
+    rewritten in their replays (`splash_by_id`), toolkit `SwapForm`s that swap a model-backed top screen out
+    (`iced_ui::swap_toolkit_form`). Step 8 (modal_dialog) not started.
 - 2026-12-11, `p3-6h` (P3-6 step 3's leftovers, part 3; branch `p3-6h`; part 1, 45e5d8f6a, merged as 9614f9cb1):
   - The two tests that failed with `--features test_profile` (`the_golden_logics_replays`,
     `init_logic_error_state_and_retry_restart`): the test profile's instant master-server lookup failure was taken in
