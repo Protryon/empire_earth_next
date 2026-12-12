@@ -25,7 +25,7 @@ use ee_render::ge::texobj_tex::{
 use crate::controlobj::EeUiControlFields;
 use crate::direct::{self, Cpp};
 use crate::formobj::EeUiFormCall as F;
-use crate::lle_cpp::{EeUiShimF32Out, EeUiShimText, EeUiShimU8Out, EeUiShimULongOut};
+use crate::lle_cpp::{EeUiShimText, EeUiShimU8Out, EeUiShimULongOut};
 use crate::managerobj::EeUiManagerCall as M;
 
 /// `kFileAccessRead`.
@@ -188,15 +188,6 @@ pub(crate) fn bitmap_texture(b: usize, screen: u32) -> usize {
 pub(crate) fn bitmap_set_opacity(b: usize, opacity: f32) {
     // SAFETY: a live GEBitmap
     unsafe { ee_ge_bmp_set_values(bmp(b), false, opacity, opacity, opacity, opacity) }
-}
-/// `b->GetTextureCoordinatesPerVertex(uvs[0], uvs[1], uvs[2], uvs[3])` (four `GETextureCoordinate`s: eight floats).
-///
-/// # Safety
-/// `uvs` holds eight floats.
-pub(crate) unsafe fn bitmap_uvs(b: usize, uvs: EeUiShimF32Out) {
-    let p = uvs.0;
-    // SAFETY: the contract
-    unsafe { ee_ge_bmp_quad(bmp(b), EeGeBmpQuadCall::Uvs, p.cast(), p.add(2).cast(), p.add(4).cast(), p.add(6).cast()) }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) {

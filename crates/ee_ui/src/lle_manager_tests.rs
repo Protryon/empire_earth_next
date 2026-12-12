@@ -53,19 +53,6 @@ fn bitmap_coords_are_the_rectangle_corners() {
 }
 
 #[test]
-fn scaled_bitmap_copies_the_texture_and_coordinates() {
-    let mut fake = Fake::default();
-    fake.answer("bitmap_new", &[0x40]).answer("mgr_screen", &[1]).answer("bitmap_texture", &[0x50]);
-    let mut f = [0.0; 4];
-    assert_eq!(run(&mut fake, Op::MgrScaledBitmapNew, [7, 0, 0, 0], &mut f), Some(0x40));
-    assert_eq!(
-        fake.calls(),
-        "bitmap_uvs(7, out)\nbitmap_new()\nmgr_screen(256)\nbitmap_texture(7, 1)\nbitmap_set_texture(64, 80, 1)\n\
-         bitmap_set_uvs(64, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)"
-    );
-}
-
-#[test]
 fn events_pick_by_b() {
     let mut fake = Fake::default();
     let mut f = [0.0; 4];

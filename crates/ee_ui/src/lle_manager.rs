@@ -5,7 +5,7 @@
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::lle_cpp::{Cpp, EeUiShimF32Out as F32Out, EeUiShimPtrOut as PtrOut, EeUiShimText as Text, HostArgs};
+use crate::lle_cpp::{Cpp, EeUiShimPtrOut as PtrOut, EeUiShimText as Text, HostArgs};
 use crate::obj::EeUiOp as Op;
 
 /// `kStageOpModulate`.
@@ -93,16 +93,6 @@ pub(crate) fn manager_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<i
             c.bitmap_set_opacity(h.pa(), 1.0);
             c.bitmap_set_uvs(h.pa(), u0, v0, u1, v0, u0, v1, u1, v1);
             0
-        }
-        Op::MgrScaledBitmapNew => {
-            let mut uv = [0.0f32; 8];
-            c.bitmap_uvs(h.pa(), F32Out(uv.as_mut_ptr()));
-            let bitmap = c.bitmap_new();
-            let screen = c.mgr_screen(m);
-            let texture = c.bitmap_texture(h.pa(), screen);
-            c.bitmap_set_texture(bitmap, texture, screen);
-            c.bitmap_set_uvs(bitmap, uv[0], uv[1], uv[2], uv[3], uv[4], uv[5], uv[6], uv[7]);
-            bitmap as isize
         }
         #[cfg(test)]
         Op::MgrLockNew => new_lock(c, h.a as u32) as isize,

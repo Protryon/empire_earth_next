@@ -116,6 +116,7 @@ pub(crate) fn bitmap_set_scale(bitmap: isize, x: f32, y: f32, op: impl FnOnce() 
 }
 
 /// `BitmapScale`: `GetXScale()`, `GetYScale()`.
+#[cfg(test)]
 pub(crate) fn bitmap_scale(bitmap: isize, op: impl FnOnce() -> crate::rect::UiPoint) -> crate::rect::UiPoint {
     if live(bitmap) {
         // SAFETY: a live GEBitmap

@@ -302,9 +302,7 @@ shims! {
     fn texture_height(t: usize) -> u32 = gecalls::texture_height;
     fn bitmap_new() -> usize = gecalls::bitmap_new;
     fn bitmap_set_texture(b: usize, t: usize, screen: u32) = gecalls::bitmap_set_texture;
-    fn bitmap_texture(b: usize, screen: u32) -> usize = gecalls::bitmap_texture;
     fn bitmap_set_opacity(b: usize, opacity: f32) = gecalls::bitmap_set_opacity;
-    fn bitmap_uvs(b: usize, uvs: EeUiShimF32Out) = gecalls::bitmap_uvs;
     fn bitmap_set_uvs(b: usize, u0: f32, v0: f32, u1: f32, v1: f32, u2: f32, v2: f32, u3: f32, v3: f32) = gecalls::bitmap_set_uvs;
     fn file_open(file: usize) = gecalls::file_open;
     fn file_read_count(file: usize, count: EeUiShimULongOut) -> i32 = gecalls::file_read_count;

@@ -669,6 +669,7 @@ pub enum EeUiOp {
     /// `(f[2], f[3])` (top-left, top-right, bottom-left, bottom-right).
     MgrBitmapCoords = 425,
     /// `CreateBitmapForScaledControl`'s copy of bitmap `a`: a new bitmap on its texture with its four coordinates.
+    #[cfg(test)]
     MgrScaledBitmapNew = 426,
     /// Form `a`'s call `b`: 0 `Open`, 1 `Close`, 2 `Activate`, 3 `Deactivate`, 4 `ClearAllClipRectangles`,
     /// 5 `SetAllControlsDirty`, 6 `CopyData`, 7 `DrawPolygons`, 8 `DrawTextA`, 9 `UpdateKeyboard`, 10 `UpdateMouse`,

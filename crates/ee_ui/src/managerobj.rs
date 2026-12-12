@@ -48,6 +48,7 @@ pub enum EeUiManagerCall {
     #[cfg(test)]
     CopyData = 9,
     /// `CreateBitmapForScaledControl(bitmap a, f)` -> the new bitmap.
+    #[cfg(test)]
     ScaledBitmap = 10,
     /// `CreateIMECandidateWindow(font a)`.
     CreateCandidateWindow = 13,
@@ -556,6 +557,7 @@ impl EeUiManager {
         result
     }
 
+    #[cfg(test)]
     fn scaled_bitmap(&self, bitmap: isize, r: UiRect) -> isize {
         let made = self.op(Op::MgrScaledBitmapNew, bitmap, 0, 0, 0);
         let scale = crate::geometry::bitmap_scale(bitmap, || self.host.get_point(Op::BitmapScale, bitmap));
@@ -708,6 +710,7 @@ impl EeUiManager {
             C::CloseComposition => return self.ime(ImeCall::CloseComposition, 0),
             #[cfg(test)]
             C::CopyData => return self.copy_data(false),
+            #[cfg(test)]
             C::ScaledBitmap => return self.scaled_bitmap(a, buf_rect(&fl)),
             C::CreateCandidateWindow => {
                 let w = self.op(Op::MgrCandidateNew, a, 0, 0, 0);
