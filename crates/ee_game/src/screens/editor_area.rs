@@ -153,8 +153,33 @@ impl AreaScreen {
     }
 
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        if self.paint_action.get() != 0 {
-            call(h, EE_SCREENS_SEAR_OP_PAINT_RELEASE, self.paint_action.get(), [0; 4], [0.0; 4]);
+        // The form may already have freed the edge scroll action at this point.
+        let paint = self.take_paint();
+        if paint != 0 {
+            call(h, EE_SCREENS_SEAR_OP_PAINT_RELEASE, paint, [0; 4], [0.0; 4]);
+        }
+    }
+
+    fn take_paint(&self) -> usize {
+        let paint = self.paint_action.take();
+        if paint != 0 {
+            self.model.lock().trigger_area.painting = false;
+        }
+        paint
+    }
+
+    /// End capture before invoking the host, which can re-enter the screen. An interrupted
+    /// drag restores the window mouse bounds and edge scrolling without storing its geometry.
+    fn end_paint<H: SeplHost + ?Sized>(&self, h: &mut H, commit: bool) {
+        let paint = self.take_paint();
+        if paint == 0 {
+            return;
+        }
+        let rect = call(h, EE_SCREENS_SEAR_OP_PAINT_END, paint, [0; 4], [0.0; 4]).2;
+        if commit {
+            let mut model = self.model.lock();
+            model.trigger_area.rectangle = rect;
+            model.trigger_area.has_rectangle = true;
         }
     }
 
@@ -187,6 +212,12 @@ impl AreaScreen {
         let list = |h: &mut H, o: i32, k: i32| {
             call(h, EE_SCREENS_SEAR_OP_LIST, 0, [o, k, 0, 0], [0.0; 4]);
         };
+        if matches!(
+            what,
+            EE_SCREENS_SEAR_DEACTIVATE | EE_SCREENS_SEAR_LOAD | EE_SCREENS_SEAR_DELETE | EE_SCREENS_SEAR_NEW
+        ) {
+            self.end_paint(h, false);
+        }
         match what {
             EE_SCREENS_SEAR_SORT => list(h, EE_SCREENS_SEOB_SM_SORT, 0),
             EE_SCREENS_SEAR_UPDATE => self.update(h),
@@ -256,6 +287,9 @@ impl AreaScreen {
     /// `SetAreaMode` (0x57d5c5): rectangle or point mode; the area drawn in that mode highlighted, the label or
     /// the button shown unless the editor's UI is hidden.
     pub fn set_area_mode<H: SeplHost + ?Sized>(&self, h: &mut H, mode: AreaMode) {
+        if mode != AreaMode::Rectangle {
+            self.end_paint(h, false);
+        }
         self.model.lock().trigger_area.mode = mode;
         let state = self.state();
         let has = if mode == AreaMode::Rectangle {
@@ -301,6 +335,10 @@ impl AreaScreen {
     /// tile, its corner dragged while held, ended on release); in point mode its release on a tile sets the anchor.
     pub fn mouse_move<H: SeplHost + ?Sized>(&self, h: &mut H, mx: f32, my: f32) {
         if call(h, EE_SCREENS_SEAR_OP_IN_VIEW, 0, [0; 4], [mx, my, 0.0, 0.0]).0 == 0 {
+            if self.paint_action.get() != 0 && op(h, EE_SCREENS_SEAR_OP_LBUTTON, 0) & 1 == 0 {
+                self.end_paint(h, false);
+                self.set_area_mode(h, AreaMode::Rectangle);
+            }
             return;
         }
         let (picked, mut x, mut y) = self.tile(h, false, mx, my);
@@ -313,12 +351,10 @@ impl AreaScreen {
                     }
                     self.corner(h, x, y);
                 } else if button & 4 != 0 {
-                    let r = call(h, EE_SCREENS_SEAR_OP_PAINT_END, self.paint_action.get(), [0; 4], [0.0; 4]).2;
-                    self.paint_action.set(0);
-                    let mut model = self.model.lock();
-                    model.trigger_area.rectangle = r;
-                    model.trigger_area.has_rectangle = true;
-                    model.trigger_area.painting = false;
+                    self.end_paint(h, true);
+                } else if button & 2 == 0 {
+                    self.end_paint(h, false);
+                    self.set_area_mode(h, AreaMode::Rectangle);
                 }
                 return;
             }
@@ -488,6 +524,49 @@ mod tests {
         s.call(&mut h, EE_SCREENS_SEAR_STORE, 0, 0);
         let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
         assert_eq!(ops, vec![EE_SCREENS_SEAR_OP_STORE, EE_SCREENS_SEAR_OP_SET_RECT]);
+    }
+
+    #[test]
+    fn changing_page_or_mode_ends_a_drag_once_without_storing_the_preview() {
+        for change in [
+            EE_SCREENS_SEAR_DEACTIVATE,
+            EE_SCREENS_SEAR_SET_MODE,
+            EE_SCREENS_SEAR_LOAD,
+            EE_SCREENS_SEAR_DELETE,
+            EE_SCREENS_SEAR_NEW,
+        ] {
+            let (mut h, s) = screen();
+            h.picked = true;
+            h.button = 2;
+            s.mouse_move(&mut h, 100., 100.);
+            assert!(s.state().painting);
+            s.call(&mut h, change, 0, 1);
+            assert!(!s.state().painting);
+            assert!(!s.state().has_rectangle);
+            assert_eq!(s.paint_action.get(), 0);
+            s.destroy(&mut h);
+            assert_eq!(h.ops.iter().filter(|o| o.0 == EE_SCREENS_SEAR_OP_PAINT_END).count(), 1);
+            assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_SEAR_OP_PAINT_RELEASE));
+        }
+    }
+
+    #[test]
+    fn lost_button_restores_the_saved_rectangle() {
+        let (mut h, s) = screen();
+        let saved = [10., 20., 40., 50.];
+        {
+            let mut model = s.model.lock();
+            model.trigger_area.rectangle = saved;
+            model.trigger_area.has_rectangle = true;
+        }
+        h.picked = true;
+        h.button = 2;
+        s.mouse_move(&mut h, 100., 100.);
+        h.button = 0;
+        s.mouse_move(&mut h, 125., 120.);
+        assert!(!s.state().painting);
+        assert_eq!(s.state().rectangle, saved);
+        assert!(h.ops.iter().any(|o| o.0 == EE_SCREENS_SEAR_OP_PAINT_AREA && o.3 == saved));
     }
 
     #[test]
