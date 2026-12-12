@@ -221,6 +221,9 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
     assert_eq!(ctl(30).layout_pixels(size), [56.0, 496.0, 152.0, 529.0]);
     assert_eq!(ctl(69).layout_pixels(size), [6.0, 532.0, 54.0, 565.0]);
     assert!(model.visible(ctl(0)));
+    assert!(!model.visible(ctl(CTL_HELP_INFO)));
+    model.shown.insert(CTL_HELP_INFO, true);
+    assert!(model.visible(ctl(CTL_HELP_INFO)));
     assert!(!model.visible(ctl(78)));
     assert!(!model.visible(ctl(228)));
     model.shown.insert(78, true);

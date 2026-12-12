@@ -320,7 +320,7 @@ pub(super) struct Mailbox {
     pub(super) sound_cache: theme::SoundCache,
     /// Cached form 11 database loaded from `Data/db/{dbuiback.csv, dbuicontrols.csv}` on first HUD poll.
     #[cfg_attr(test, allow(dead_code))]
-    pub(super) hud_db: Option<hud::Form11Db>,
+    pub(super) hud_db: Option<std::sync::Arc<hud::Form11Db>>,
     /// The HUD's model (the UI thread's: its open seeds it, the game's writers keep it, its close drops it).
     pub(super) hud: hud_model::HudModel,
 }

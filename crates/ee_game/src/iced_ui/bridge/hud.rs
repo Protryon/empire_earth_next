@@ -1,4 +1,4 @@
-//! Live toolkit host adapter for the in-game HUD (`form 11`), and the executor of the in-game screens' actions (the
+//! Live model adapter for the in-game HUD (`form 11`), and the executor of the in-game screens' actions (the
 //! HUD and its dialogs: `run_in_game_action`, lane P3-3).
 
 #[cfg(not(test))]
@@ -14,6 +14,7 @@ use super::super::{chat_input, diplomacy, hud};
 #[cfg(not(test))]
 struct LiveHudHost<'a> {
     db: &'a hud::Form11Db,
+    model: super::super::hud_model::HudModel,
     size: (f32, f32),
 }
 
@@ -24,7 +25,7 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn background_state(&mut self, bg: &hud::BgDef) -> Option<(bool, [f32; 4])> {
-        Some((mailbox(|m| m.hud.background_visible(bg)), hud::layout_pixels(bg.rect_frac, self.form_size())))
+        Some((self.model.background_visible(bg), hud::layout_pixels(bg.rect_frac, self.form_size())))
     }
 
     fn string(&mut self, id: u32) -> String {
@@ -34,18 +35,18 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn label_text(&mut self, control: u32) -> String {
-        if let Some(line) = mailbox(|m| m.hud.label(control).map(str::to_owned)) {
-            return line;
+        if let Some(line) = self.model.label(control) {
+            return line.to_owned();
         }
         self.db.initial_label(control, |id| self.string(id))
     }
 
     fn is_visible(&mut self, ctl: &hud::ControlDef) -> bool {
-        mailbox(|m| m.hud.visible(ctl))
+        self.model.visible(ctl)
     }
 
     fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
-        let fitted = mailbox(|m| m.hud.fitted_rects.get(&ctl.index).copied());
+        let fitted = self.model.fitted_rects.get(&ctl.index).copied();
         Some(fitted.unwrap_or_else(|| ctl.layout_pixels(self.form_size())))
     }
 
@@ -55,35 +56,33 @@ impl hud::HudHost for LiveHudHost<'_> {
 
     fn status_bar_detail(&mut self, control: u32) -> Option<hud::StatusBarDetail> {
         // Fill sets the range and current value before showing any bar, including garrisons.
-        mailbox(|m| m.hud.bar(control))
+        self.model.bar(control)
     }
 
     fn command_face(&mut self, control: u32) -> hud::CommandFace {
-        mailbox(|m| m.hud.command(control).unwrap_or_default())
+        self.model.command(control).unwrap_or_default()
     }
 
     fn attr_icon_indices(&mut self, control: u32) -> (Option<usize>, Option<usize>) {
-        mailbox(|m| m.hud.attr_icons(control))
+        self.model.attr_icons(control)
     }
 
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
-        mailbox(|m| {
-            let mut bar = m.hud.icon_bar.clone();
-            for &index in &m.hud.icon_selection.select_icons {
-                if let Some(slot) = bar.slots.get_mut(index as usize) {
-                    slot.marked = true;
-                }
+        let mut bar = std::mem::take(&mut self.model.icon_bar);
+        for &index in &self.model.icon_selection.select_icons {
+            if let Some(slot) = bar.slots.get_mut(index as usize) {
+                slot.marked = true;
             }
-            bar
-        })
+        }
+        bar
     }
 
     fn portrait(&mut self) -> hud::PortraitFace {
-        mailbox(|m| m.hud.portrait)
+        self.model.portrait
     }
 
     fn control_help_id(&mut self, control: u32) -> u32 {
-        mailbox(|m| m.hud.help_ids.get(&control).copied().unwrap_or_default())
+        self.model.help_ids.get(&control).copied().unwrap_or_default()
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -91,7 +90,7 @@ impl hud::HudHost for LiveHudHost<'_> {
     }
 
     fn covering_rects(&mut self) -> Vec<[f32; 4]> {
-        mailbox(|m| m.hud.covering_rects.clone())
+        std::mem::take(&mut self.model.covering_rects)
     }
 }
 
@@ -119,20 +118,22 @@ pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hu
 
 #[cfg(not(test))]
 pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
-    let db = mailbox(|m| {
-        if m.hud_db.is_none() {
-            let loaded = hud::Form11Db::load_from_root(std::path::Path::new("."))
-                .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"));
-            m.hud_db = Some(loaded);
-        }
-        m.hud_db.clone().expect("hud_db initialized")
+    // Take a consistent copy of the model in one lock. Localized strings and the minimap
+    // resolve outside the lock, and the immutable layout is shared across frames.
+    let (db, model) = mailbox(|m| {
+        let db = m.hud_db.get_or_insert_with(|| {
+            hud::Form11Db::load_from_root(std::path::Path::new("."))
+                .unwrap_or_else(|e| panic!("failed to load form 11 UI tables: {e}"))
+                .into()
+        });
+        (db.clone(), m.hud.clone())
     });
     // Form 11 fills the game window and uses inclusive right and bottom edges.
     let size = (
         crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
         crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
     );
-    hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, size }, &db)
+    hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, model, size }, &db)
 }
 
 #[cfg(not(test))]
