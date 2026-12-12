@@ -443,9 +443,23 @@ pub fn internet_is_moderator() -> bool {
     internet_route().is_some_and(|route| route.moderated_chat().is_some())
 }
 
+/// The latest routing event directed at a form in the Internet lobby. Keep it in the
+/// snapshot until superseded so a coalesced pump cannot lose the request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InternetPrompt {
+    CreateRoom,
+    Moderate { id: ClientId, name: String, kind: ModerationKind },
+    Restrictions,
+}
+
+pub fn internet_prompt() -> Option<(u64, InternetPrompt)> {
+    internet_route()?.prompt()
+}
+
 /// A row belongs to one server response and one list. WON names need not be unique.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RestrictionKey {
+    pub server_wide: bool,
     pub revision: u64,
     pub user_id: u32,
     pub muted: bool,
