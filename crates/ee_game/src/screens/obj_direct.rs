@@ -182,9 +182,6 @@ fn main_form() -> usize {
     crate::screens::ui_objects::manager().map_or(0, |m| unsafe { (*m).mMainGameForm as usize })
 }
 
-pub(crate) fn mg_main_form() -> usize {
-    main_form()
-}
 pub(crate) fn uim_main_form() -> usize {
     main_form()
 }

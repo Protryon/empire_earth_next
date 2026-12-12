@@ -157,7 +157,7 @@ fn the_cursor_reads_answer_zero_without_units() {
 #[test]
 fn the_main_groups_button_ops_pass_the_others_on() {
     use crate::screens::main_group::*;
-    assert_eq!(main_group(EE_SCREENS_MGR_OP_FORMS, 0, 0), None);
+    assert_eq!(main_group(EE_SCREENS_MGR_OP_UI_STATE, 0, 0), None);
     assert_eq!(main_group(EE_SCREENS_MGR_OP_COPY_BITMAPS, 1, 2), Some(0));
     assert_eq!(main_group(EE_SCREENS_MGR_OP_BUTTON_TECH, 1, 0), Some(EE_SCREENS_MGR_COMMAND));
 }

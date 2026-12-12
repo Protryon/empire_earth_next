@@ -1041,8 +1041,6 @@ shims! {
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;
     // EEUIFMGMainGroup.cpp's (main_group_calls.rs)
-    fn mg_owner(group: usize) -> usize = ui15a_direct::mg_owner;
-    fn mg_main_form() -> usize = obj_direct::mg_main_form;
     fn mg_remove_hot_keys(group: usize) = ui15a_direct::mg_remove_hot_keys;
     fn mg_hide(group: usize, control: u32) = tk_direct::mg_hide;
     fn mg_show(group: usize, control: u32) = tk_direct::mg_show;

@@ -1816,8 +1816,8 @@ fn mg_head<'a>(group: usize) -> &'a mut MainGroupHead {
     unsafe { &mut *(group as *mut MainGroupHead) }
 }
 
-pub(crate) fn mg_owner(group: usize) -> usize {
-    mg_head(group).m_owner as usize
+pub(crate) fn mg_owner(group: usize) -> *mut c_void {
+    mg_head(group).m_owner
 }
 
 pub(crate) fn mg_remove_hot_keys(group: usize) {

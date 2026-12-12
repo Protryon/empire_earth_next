@@ -11,6 +11,7 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
+#[cfg(not(test))]
 use core::ffi::c_void;
 
 use crate::screens::editor_calls as calls;

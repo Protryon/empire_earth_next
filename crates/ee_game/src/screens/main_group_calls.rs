@@ -27,7 +27,6 @@ pub(crate) const EE_SCREENS_MGC_TIMED_RALLIES: [u32; 3] = [
 /// One host op of the group (0 for an op the host does not know, as the C++'s).
 pub(crate) fn call(c: &mut impl Cpp, group: usize, op: u32, a: i64, b: i64, cc: i64) -> i64 {
     match op {
-        EE_SCREENS_MGR_OP_FORMS => return if a == 0 { c.mg_owner(group) } else { c.mg_main_form() } as i64,
         EE_SCREENS_MGR_OP_WORLD_UNIT => return c.mg_world_unit(a as u32) as i64,
         EE_SCREENS_MGR_OP_PLAYER_UNIT => return c.mg_player_unit(a as u32) as i64,
         EE_SCREENS_MGR_OP_CLOAK => {
