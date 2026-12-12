@@ -395,6 +395,10 @@ pub trait ScenarioEditorHost {
         0
     }
     fn active_tab_index(&mut self) -> usize;
+    /// Brush radius in tiles. Toolkit fixtures may expose only checked radio buttons.
+    fn brush_size(&mut self) -> usize {
+        (0..BRUSH_SIZE_COUNT).find(|&i| self.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0)
+    }
     /// Live `(name, category)` pairs from `EESEUITerrainTypeLB` (`dbterrain` + `dbterraintype`).
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         self.list_lines(CTL_TERRAIN_TYPE_LIST).into_iter().map(|name| (name, String::new())).collect()
@@ -544,7 +548,7 @@ impl Snapshot {
 
         let players = host.list_lines(CTL_PLAYER_COMBO);
         let active_player = host.list_selection(CTL_PLAYER_COMBO).filter(|&i| i < players.len()).unwrap_or(0);
-        let brush_size = (0..BRUSH_SIZE_COUNT).find(|&i| host.is_checked(CTL_BRUSH_BASE + i as u32)).unwrap_or(0);
+        let brush_size = host.brush_size();
         let brush_size_header = tr(host, IDS_BRUSH_SIZE);
         let brush_size_labels =
             core::array::from_fn(|i| ctl_or_str(host, CTL_BRUSH_BASE + i as u32, IDS_SE_TINY + i as u32));

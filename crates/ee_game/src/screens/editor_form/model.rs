@@ -3,8 +3,37 @@
 
 use super::*;
 
+/// Brush state shared across terrain, elevation, trigger areas and the graphics pass.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct EditorBrush {
+    pub size: u32,
+    pub shown: bool,
+    pub centered: bool,
+    /// Left, top, right, bottom in map coordinates.
+    pub rect: [f32; 4],
+}
+
+impl EditorBrush {
+    pub(crate) fn highlight(&mut self, x: f32, y: f32, centered: bool) {
+        self.rect = crate::screens::editor_brush::highlight(x, y, self.size, centered);
+        self.centered = centered;
+    }
+}
+
+/// Control callbacks may retain the editor state while the form releases its controls.
+/// This contains only model data. The model never owns the controls or their handles.
+#[derive(Clone, Default)]
+pub(crate) struct SharedEditorModel(std::sync::Arc<Mutex<EditorModel>>);
+
+impl SharedEditorModel {
+    pub(crate) fn lock(&self) -> std::sync::MutexGuard<'_, EditorModel> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
+    pub brush: EditorBrush,
     pub current_tab: usize,
     pub entity_group: u32,
     pub cargo_units: isize,

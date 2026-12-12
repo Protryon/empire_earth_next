@@ -2222,8 +2222,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 if p != 0 && a[0] != 0 {
                     // SAFETY: p is a live EEUIFSEBrushGroup*, a[0] is caller's [f32; 4] out buffer
                     let g = &*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p));
-                    *(core::ptr::with_exposed_provenance_mut::<[f32; 4]>(a[0] as usize)) =
-                        [g.left, g.top, g.right, g.bottom];
+                    *(core::ptr::with_exposed_provenance_mut::<[f32; 4]>(a[0] as usize)) = g.brush().rect;
                 }
                 0
             }
@@ -2232,7 +2231,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     0
                 } else {
                     // SAFETY: p is a live EEUIFSEBrushGroup*
-                    i64::from((*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).highlight_shown)
+                    i64::from((*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).brush().shown)
                 }
             }
             O::BrushCentered => {
@@ -2240,7 +2239,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     0
                 } else {
                     // SAFETY: p is a live EEUIFSEBrushGroup*
-                    i64::from((*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).centered)
+                    i64::from((*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).brush().centered)
                 }
             }
             O::BrushSize => {
@@ -2248,7 +2247,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     0
                 } else {
                     // SAFETY: p is a live EEUIFSEBrushGroup*
-                    (*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).brush_size as i64
+                    (*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).brush().size as i64
                 }
             }
             O::LoadThreadPostDone => {

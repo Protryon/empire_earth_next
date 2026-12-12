@@ -1209,7 +1209,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_BRUSH_GROUP_SIZE => {
                 // SAFETY: live brush group
-                (*(a as *const EeScreensSeBrushGroup)).brush_size as i64
+                (*(a as *const EeScreensSeBrushGroup)).brush().size as i64
             }
             EE_SCREENS_SH_TERRAIN_RUST => {
                 // SAFETY: live editor tab group
@@ -1290,7 +1290,7 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_BRUSH_SIZE => {
                 // SAFETY: live brush group
-                (*(a as *mut EeScreensSeBrushGroup)).brush_size = b as i32 as u32;
+                (*(a as *mut EeScreensSeBrushGroup)).set_size(b as u32);
                 0
             }
             _ => return None,

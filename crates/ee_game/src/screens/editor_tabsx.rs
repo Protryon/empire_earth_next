@@ -1037,7 +1037,7 @@ pub fn seelx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
         EE_SCREENS_SEELX_HIGHLIGHT_SHOWN => {
             let g = brushes(&mut cpp);
             // SAFETY: the form's live brush group (its record)
-            unsafe { (*g).highlight_shown = i[0] != 0 };
+            unsafe { (*g).show(i[0] != 0) };
             0
         }
         EE_SCREENS_SEELX_SET_HIGHLIGHT => {

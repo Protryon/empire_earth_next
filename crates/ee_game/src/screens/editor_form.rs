@@ -79,7 +79,7 @@ pub const EE_SCREENS_SEFM_PANEL: u32 = 59;
 const HANDLE_SLOTS: usize = EE_SCREENS_SEFM_CURRENT_TAB as usize;
 
 mod model;
-pub(crate) use model::EditorModel;
+pub(crate) use model::{EditorBrush, EditorModel, SharedEditorModel};
 
 // ---- the form's members (`ee_screens_sefm_call`)
 
@@ -451,7 +451,7 @@ pub struct EditorForm {
     /// the C++ `EEUIFScenarioEditor`
     shell: usize,
     handles: [AtomicUsize; HANDLE_SLOTS],
-    model: Mutex<EditorModel>,
+    pub(crate) model: SharedEditorModel,
     /// the selected units' ids (`mSelectedUnits`, in its order)
     selected: Mutex<Vec<u32>>,
 }
@@ -460,7 +460,7 @@ impl EditorForm {
     pub fn new(shell: usize) -> Self {
         EditorForm {
             shell,
-            model: Mutex::default(),
+            model: SharedEditorModel::default(),
             handles: core::array::from_fn(|_| AtomicUsize::new(0)),
             selected: Mutex::new(Vec::new()),
         }
@@ -487,7 +487,7 @@ impl EditorForm {
 
     // Host operations can reenter the form. Drop each guard before calling out.
     fn model(&self) -> std::sync::MutexGuard<'_, EditorModel> {
-        self.model.lock().unwrap_or_else(|e| e.into_inner())
+        self.model.lock()
     }
 
     pub(crate) fn snapshot(&self) -> EditorModel {

@@ -301,6 +301,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         crate::screens::editor_form_ffi::editor_snapshot().current_tab
     }
 
+    fn brush_size(&mut self) -> usize {
+        crate::screens::editor_form_ffi::editor_snapshot().brush.size as usize
+    }
+
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
         let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_TYPE_LIST);
         crate::screens::editor_terrain::terrain_type_entries(ctl)

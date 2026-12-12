@@ -183,7 +183,7 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
                 as *mut crate::screens::editor_seplx::EeScreensSeBrushGroup;
             let v = |k: usize| n(k) as i32 as f32;
             // SAFETY: the editor's live brush group
-            unsafe { ((*g).left, (*g).top, (*g).right, (*g).bottom) = (v(0), v(1), v(2), v(3)) };
+            unsafe { (*g).set_area([v(0), v(1), v(2), v(3)]) };
             0
         }
         // ---- the locks

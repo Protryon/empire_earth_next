@@ -282,11 +282,8 @@ mod imp {
     }
 
     pub(crate) fn brush_rectangle() -> GeRectangle {
-        let g = rec::at_head_mut::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(
-            crate::screens::ui_objects::editor_brush_group() as P,
-            0,
-        );
-        GeRectangle { bottom: g.bottom, left: g.left, right: g.right, top: g.top }
+        let [left, top, right, bottom] = crate::screens::editor_form_ffi::editor_snapshot().brush.rect;
+        GeRectangle { left, top, right, bottom }
     }
 
     pub(crate) fn set_viewport_ortho_rect(rect: &GeRectangle) {
