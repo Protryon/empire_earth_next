@@ -1,42 +1,5 @@
-//! The game's list box classes' overrides (LLE/UI round 9): `UIListBox<T>` and its subclasses have no virtuals of
-//! their own; each class is a kind of the Rust list (ee_ui listobj.rs `EeUiListKind`, set by its constructor) and
-//! its once-virtual members are this match, registered at start (`ee_rust_init`). `None` runs the base's (the
-//! string list's or the plain list's, listobj.rs). `list` is the C++ list box (its `UIControl*`).
-//!
-//! - the civilization builder's list (`EECBUIListBox`): its lines, selection, snapshot, draw and tabbing (civ_list.rs);
-//! - the shells' string list (`EEUIShellList`): `ButtonUp` and `ChangeSelectionIndex`, the kind's when its mask has
-//!   them (shells_ffi.rs).
-
-use core::ffi::c_void;
-
-use ee_ui::listobj::{EeUiListKind as K, EeUiListSlot as S};
-
 use crate::screens::shell_form_slots::{shell_form_slot_of, shell_form_virtual};
-use crate::screens::shells::{EE_SCREENS_SV_BUTTON_UP, EE_SCREENS_SV_CHANGE_SELECTION_INDEX};
-
-/// The kind's override of `slot`, `None` for the base's. (`list` is the live list box ee_ui's object was made for:
-/// the registered type is a safe fn, the pointer passed on to its class's members.)
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
-pub(crate) fn virt(
-    kind: K,
-    list: *mut c_void,
-    slot: S,
-    a: isize,
-    b: isize,
-    _: isize,
-    _: &mut [f32; 4],
-) -> Option<isize> {
-    match (kind, slot) {
-        (K::ShellList, S::ButtonUp) => {
-            crate::screens::shells_ffi::virt_of(list, EE_SCREENS_SV_BUTTON_UP, 0, 0).map(|r| r as isize)
-        }
-        (K::ShellList, S::ChangeSelectionIndex) => {
-            crate::screens::shells_ffi::virt_of(list, EE_SCREENS_SV_CHANGE_SELECTION_INDEX, a as i64, b as i64)
-                .map(|r| r as isize)
-        }
-        _ => None,
-    }
-}
+use core::ffi::c_void;
 
 /// The game's form classes' overrides (LLE/UI round 10: `UIForm`'s family has no vtable; ee_ui formobj.rs
 /// `EeUiFormKind`, set by the constructor): the slots each kind overrides run its C++ member

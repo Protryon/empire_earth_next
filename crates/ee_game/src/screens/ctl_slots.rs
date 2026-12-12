@@ -218,26 +218,12 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
         // SAFETY: the live control's record; four floats
         return unsafe { ee_ui::ctlslots::run_from(r, base, s, a as isize, b as isize, f.as_ptr()) } as i64;
     }
-    let (a, b) = (a as isize, b as isize);
+
     let got = match v {
         // SAFETY: the live control's record
         EE_SCREENS_SV_SET_DIRTY => {
             Some(unsafe { ee_ui_control_call(r, C::SetDirty, (a != 0) as isize, 0, f.as_mut_ptr()) })
         }
-        EE_SCREENS_SV_CHANGE_SELECTION_INDEX => {
-            direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, a, b)
-        }
-        // the string list's ButtonUp: the trigger event (UIListBox's)
-        // SAFETY: the live control's record
-        EE_SCREENS_SV_BUTTON_UP if k == K::ShellList => Some(unsafe {
-            ee_ui_control_call(
-                r,
-                C::FireTrigger,
-                ee_ui::ids::UIControlTriggerID::kControlTriggerButtonUp as isize,
-                0,
-                f.as_mut_ptr(),
-            )
-        }),
         _ => None,
     };
     got.map_or(0, |x| x as i64)

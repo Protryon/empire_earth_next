@@ -13,12 +13,6 @@ use crate::screens::editor_players::*;
 use crate::screens::editor_sepl::*;
 use crate::screens::editor_seplx::EE_SCREENS_SEPX_SET_TEXT;
 
-/// The toolkit controls `ee_screenscpp_shell_new` makes beside the shells (whose bases are `EEUIShell::Base`).
-
-/// `EEUIShell::Base`.
-pub(crate) const LIST: u32 = 4;
-pub(crate) const CONTROL: u32 = 7;
-
 /// The arguments every control takes (`GERectangle(left, top, right, bottom)`), the rest zero.
 pub(crate) fn args(id: u32, form: usize, index: u32, border: u32, r: [f32; 4]) -> Make {
     let rect = UiRect::new(r[0], r[1], r[2], r[3]);
@@ -30,16 +24,9 @@ pub(crate) fn sized(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
     [x, y, x + (w - 1.0), y + (h - 1.0)]
 }
 
-/// Make a control or shell with its initial list of strings.
-fn shell(base: u32, kind: u32, a: &[i64], m: &Make, lines: &[Vec<u8>]) -> usize {
-    let mut v: Vec<EeUWideStringObj> = lines.iter().map(|l| EeUWideStringObj::from_bytes(l)).collect();
-    // SAFETY: a record of live arguments, `a` and `v` live for the call (the constructor copies them)
-    let c = unsafe { crate::screens::ui_make::make_shell(m, base, kind, a, v.as_ptr().cast(), v.len() as u32) };
-    for s in v.iter_mut() {
-        // SAFETY: each temporary freed once (the control copied it)
-        unsafe { s.free() };
-    }
-    c as usize
+fn shell(kind: u32, a: &[i64], m: &Make) -> usize {
+    // SAFETY: the paint control copies its arguments during construction.
+    unsafe { crate::screens::ui_make::make_shell(m, kind, a) as usize }
 }
 
 fn label(mut m: Make, text: &[u8]) -> usize {
@@ -158,7 +145,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4])
             let w = crate::screens::editor_form::editor_width();
             let r = sized(0.0, 0.0, w, 606.0);
             let m = args(EE_SCREENS_SE_ELEVATION_PAINT as u32, form, i[0] as u32, 0, r);
-            shell(CONTROL, EE_SCREENS_SK_PAINT_ELEVATION, &a, &m, &[])
+            shell(EE_SCREENS_SK_PAINT_ELEVATION, &a, &m)
         }
         _ => return None,
     };
@@ -176,7 +163,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     // SAFETY: TerrainTab::add_canvas passes the scroll and tab handles together.
     let a = unsafe { *(p[2] as *const [usize; 2]) }.map(|v| v as i64);
     let m = args(205, p[1], i[0] as u32, 0, *f);
-    let c = shell(CONTROL, EE_SCREENS_SK_TERRAIN_PAINT, &a, &m, &[]);
+    let c = shell(EE_SCREENS_SK_TERRAIN_PAINT, &a, &m);
     // SAFETY: p0 the statement's out slot
     unsafe { *(p[0] as *mut usize) = c };
     Some(0)

@@ -333,10 +333,6 @@ pub fn ee_rust_init(log: fn(line: &str)) {
         },
         sound_sample_id: |sound| preload_media::sound_sample_id(sound as usize),
     });
-    // the game's list box classes' overrides (ee_ui listobj.rs EeUiListKind: screens list_kinds.rs)
-    #[cfg(not(test))]
-    ee_ui::listobj::register_list_kinds(screens::list_kinds::virt);
-    #[cfg(not(test))]
     // the game's form classes' overrides (ee_ui formobj.rs EeUiFormKind: screens list_kinds.rs)
     #[cfg(not(test))]
     ee_ui::formobj::register_form_kinds(screens::list_kinds::form_virt);

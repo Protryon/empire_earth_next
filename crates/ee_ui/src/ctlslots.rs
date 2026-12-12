@@ -15,7 +15,7 @@ use crate::controlobj::{
 use crate::direct::{self, Cpp, Kind};
 use crate::editobj::{ee_ui_edit_call, EeUiEdit, EeUiEditCall as E};
 use crate::labelobj::{ee_ui_label_call, EeUiLabel, EeUiLabelCall as L};
-use crate::listobj::{ee_ui_list_call, ee_ui_list_virtual, EeUiListCall as Li, EeUiListSlot as Lv};
+use crate::listobj::{ee_ui_list_call, EeUiListCall as Li, EeUiListSlot as Lv};
 use crate::scrollbarobj::{ee_ui_scroll_bar_call, EeUiScrollBar, EeUiScrollBarCall as Sb};
 use crate::sliderobj::{ee_ui_slider_call, EeUiSlider, EeUiSliderCall as Sl};
 use crate::statusobj::{ee_ui_status_bar_call, EeUiStatusBar, EeUiStatusBarCall as St};
@@ -250,7 +250,7 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
             }
             K::ListBox => {
                 let o = direct::list(cpp)?;
-                let virt = |s: Lv, a: isize, b: isize| Some(ee_ui_list_virtual(&o, s, a, b, 0, f));
+                let virt = |s: Lv, a: isize, b: isize| Some(o.virt(s, a, b));
                 let call = match slot {
                     S::CopyData => return virt(Lv::CopyData, 0, 0),
                     S::GetTabable => return virt(Lv::Tabable, 0, 0),

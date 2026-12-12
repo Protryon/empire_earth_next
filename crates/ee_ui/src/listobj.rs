@@ -9,7 +9,7 @@ use core::ffi::{c_char, c_void, CStr};
 use crate::draw;
 use crate::list::{List, ListFields, ListHost, ListState};
 use crate::obj::SyncCell;
-use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
+use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::{um_floor, UiPoint, UiRect};
 use crate::text::{less_no_case, Platform};
 
@@ -114,8 +114,6 @@ pub enum EeUiListKind {
     Plain = 0,
     /// `UILBString` (including the combo box's list).
     String = 1,
-    /// `EEUIShellList` (a string list: the shells' kinds override its slots by their mask).
-    ShellList = 3,
 }
 
 /// The control class of a list box of the kind (`UIListBox`'s constructor sets the control's
@@ -125,19 +123,18 @@ pub fn ee_ui_list_control_kind(kind: EeUiListKind) -> crate::controlobj::EeUiCon
     match kind {
         EeUiListKind::Plain => C::ListBox,
         EeUiListKind::String => C::LBString,
-        EeUiListKind::ShellList => C::ShellList,
     }
 }
 
 impl EeUiListKind {
     /// A `UILBString` (its draw, its type-to-find and its texts' copy).
     pub fn is_string(self) -> bool {
-        matches!(self, Self::String | Self::ShellList)
+        matches!(self, Self::String)
     }
 }
 
 /// A list box's overridable members (once virtuals: UIControl's slots its subclasses overrode, then UIListBox's
-/// own); `a`, `b`, `c` and `f` as each says.
+/// own); `a` and `b` as each says.
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiListSlot {
@@ -149,7 +146,7 @@ pub enum EeUiListSlot {
     Tabable = 4,
     /// `TabbedTo()`.
     TabbedTo = 5,
-    /// `AppendStringArray(lines)`: `a` the lines, `b` their count, `c` the `std::vector<T>*`.
+    /// `AppendStringArray(lines)`: `a` the lines, `b` their count.
     AppendStringArray = 6,
     /// `ChangeSelectionIndex(a, b & 1 fire, b & 2 scroll to)`.
     ChangeSelectionIndex = 7,
@@ -157,17 +154,6 @@ pub enum EeUiListSlot {
     DeleteLine = 8,
     /// `ButtonUp()`.
     ButtonUp = 9,
-}
-
-/// The game's kinds' overrides (ee_game registers them at start: ee_ui cannot depend on ee_game): `(kind, the
-/// C++ list box, slot, a, b, c, f)` -> `Some(result)` when the kind overrides the slot, `None` for the base's.
-pub type ListKindFn = fn(EeUiListKind, *mut c_void, EeUiListSlot, isize, isize, isize, &mut [f32; 4]) -> Option<isize>;
-
-static LIST_KINDS: std::sync::OnceLock<ListKindFn> = std::sync::OnceLock::new();
-
-/// Registers the game's kinds' overrides (once).
-pub fn register_list_kinds(f: ListKindFn) {
-    let _ = LIST_KINDS.set(f);
 }
 
 /// The Rust UIListBox.
@@ -570,12 +556,12 @@ impl EeUiList {
 
     /// `ChangeSelectionIndex(index, fire, scroll_to)` (`flags` bit 0 fire, bit 1 scroll to).
     pub fn change_selection_flags(&self, index: u32, flags: isize) {
-        self.virt(EeUiListSlot::ChangeSelectionIndex, index as isize, flags & 3, 0, &mut [0.0; 4]);
+        self.virt(EeUiListSlot::ChangeSelectionIndex, index as isize, flags & 3);
     }
 
-    /// `DeleteLine(i)` (the kind's override, else the base's).
+    /// `DeleteLine(i)`.
     pub fn delete_line_virt(&self, i: u32) {
-        self.virt(EeUiListSlot::DeleteLine, i as isize, 0, 0, &mut [0.0; 4]);
+        self.virt(EeUiListSlot::DeleteLine, i as isize, 0);
     }
 
     /// The direct path's list ops (`direct::list_op`): the lines' count, text and selection, a line appended from
@@ -647,23 +633,16 @@ impl EeUiList {
         self.kind.get()
     }
 
-    /// `ChangeSelectionIndex(index, fire, scroll_to)`: the kind's override, else the base's.
+    /// `ChangeSelectionIndex(index, fire, scroll_to)`.
     fn change_selection(&self, index: u32, fire: bool, scroll_to: bool) {
         let flags = fire as isize | (scroll_to as isize) << 1;
-        self.virt(EeUiListSlot::ChangeSelectionIndex, index as isize, flags, 0, &mut [0.0; 4]);
+        self.virt(EeUiListSlot::ChangeSelectionIndex, index as isize, flags);
     }
 
-    /// The kind's override of `slot` (the game's kinds' through [`register_list_kinds`]), else the base's: the
-    /// plain list's, a string list's (`UILBString`'s draw, type-to-find and texts' copy).
-    pub fn virt(&self, slot: EeUiListSlot, a: isize, b: isize, c: isize, f: &mut [f32; 4]) -> isize {
+    /// Run a plain or string list operation.
+    pub(crate) fn virt(&self, slot: EeUiListSlot, a: isize, b: isize) -> isize {
         use EeUiListSlot as S;
-        let kind = self.kind.get();
-        if !matches!(kind, EeUiListKind::Plain | EeUiListKind::String) {
-            if let Some(r) = LIST_KINDS.get().and_then(|k| k(kind, self.host.obj_ptr(), slot, a, b, c, f)) {
-                return r;
-            }
-        }
-        let string = kind.is_string();
+        let string = self.kind.get().is_string();
         match slot {
             S::CopyData => self.copy_data(),
             S::TranslatedKey if string => {
@@ -884,7 +863,7 @@ impl EeUiList {
         if self.fields().scroll_bar_captured {
             result = self.op(Op::PartMouseUp, self.bar.get(), 0);
         } else if self.list(|l| l.up_on_selection()) {
-            self.virt(EeUiListSlot::ButtonUp, 0, 0, 0, &mut [0.0; 4]);
+            self.virt(EeUiListSlot::ButtonUp, 0, 0);
         }
         self.op(Op::ReleaseMouse, 0, 0);
         self.update(|f| {
@@ -1092,26 +1071,6 @@ pub unsafe fn ee_ui_list_current_selection(list: &EeUiList, out: *mut u32) -> i3
 /// The class of the list box (its constructor's).
 pub fn ee_ui_list_set_kind(list: &EeUiList, kind: EeUiListKind) {
     list.kind.set(kind);
-}
-
-/// The once-virtual member `slot` ([`EeUiListSlot`]): the kind's override, else the base's.
-///
-/// # Safety
-/// `a`, `b`, `c` as the slot says; `f` is NULL or four live floats.
-pub unsafe fn ee_ui_list_virtual(
-    list: &EeUiList,
-    slot: EeUiListSlot,
-    a: isize,
-    b: isize,
-    c: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    let mut buf = unsafe { read_buf(f) };
-    let r = list.virt(slot, a, b, c, &mut buf);
-    // SAFETY: the contract
-    unsafe { write_buf(f, buf) };
-    r
 }
 
 /// The destructor (after `mData.clear()`): the rest of `DeleteAllEntries`, then the parts deleted; unregisters the object.
