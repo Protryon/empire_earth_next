@@ -1154,6 +1154,38 @@ fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
 }
 
 #[test]
+fn scenario_lines_scroll_inside_the_retail_panel_and_clip_under_a_dialog() {
+    theme::load_test_fonts();
+    let mut assets = Assets::synthetic();
+    let mut db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    db.resolve_fonts(&UiDb::repo());
+    db.controls.retain(|c| c.index == CTL_DIALOG_MESSAGE);
+    db.backgrounds.clear();
+    assets.db = db;
+    let mut host = FakeHudHost::idle();
+    host.visible_ctls.insert(CTL_DIALOG_MESSAGE);
+    let mut snap = Snapshot::read_with_db(&mut host, &assets.db);
+    assert_eq!(snap.controls.len(), 1);
+    snap.dialog = DialogFrame {
+        lines: vec!["First line".into(), "A different second line".into()].into(),
+        line_height: 18,
+        offset: 0,
+    };
+    let render = |snap: &Snapshot| render_hud_rgba(assets.clone(), snap.clone());
+    let first = render(&snap);
+    snap.dialog.offset = 18;
+    assert!(first != render(&snap));
+    snap.text_clip_rects.push([0.0, 0.0, 1.0, 1.0]);
+    let covered = render(&snap);
+    snap.dialog.offset = 0;
+    assert!(covered == render(&snap));
+}
+
+#[test]
 fn portrait_training_progress_overlay_renders_only_when_active() {
     theme::load_test_fonts();
     let idle_snap = Snapshot::read(&mut FakeHudHost::with_unit_selected());

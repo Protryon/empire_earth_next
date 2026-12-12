@@ -651,7 +651,6 @@ shims! {
     fn menu_height() -> u32 = ui14a_direct::menu_height;
     fn manager_lock_for_copy() = uit_direct::manager_lock_for_copy;
     fn manager_unlock_for_copy() = uit_direct::manager_unlock_for_copy;
-    fn control_set_display_mode(control: usize, mode: u32) = obj_direct::control_set_display_mode;
     fn civ_choice_push() = crate::screens::civ_choice_ffi::push;
     fn manager_form(form: u32) -> usize = uit_direct::manager_form;
     fn keyboard_refresh() = input_direct::keyboard_refresh;

@@ -12,8 +12,6 @@ use crate::screens::shells_icon_bar::EE_SCREENS_SKOP_IB_UPDATE;
 
 /// `kMainGameUnitIconBar`.
 const ICON_BAR: u32 = 222;
-/// `kDisplayModeShown`.
-const MODE_SHOWN: u32 = 1;
 
 /// The case `op` (its arguments a, b and the io record), `None` for one that is not here.
 pub(crate) fn call<C: Cpp + ?Sized>(
@@ -244,8 +242,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
         }
         EE_SCREENS_MF_OP_INFO_SET_TEXT => {
             c.mf_info_set_text(rec);
-            let text = c.mf_control(rec, EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32);
-            c.control_set_display_mode(text, MODE_SHOWN);
             crate::iced_ui::hud_model::record_visible(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32, true);
             0
         }

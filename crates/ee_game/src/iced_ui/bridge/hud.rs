@@ -106,6 +106,10 @@ impl hud::HudHost for LiveHudHost<'_> {
         self.model.portrait.help.clone()
     }
 
+    fn dialog(&mut self) -> hud::DialogFrame {
+        std::mem::take(&mut self.model.dialog.frame)
+    }
+
     fn chat_line(&mut self, control: u32) -> Option<hud::ChatLine> {
         let slot = super::super::hud_model::chat::slot(control)?;
         let line = &self.model.chat.lines[slot];

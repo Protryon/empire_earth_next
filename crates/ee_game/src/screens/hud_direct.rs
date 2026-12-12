@@ -125,17 +125,7 @@ fn manager(form: Cpp) -> Cpp {
     direct::manager_of(form)
 }
 
-/// The rectangle record of the control (left, top, right, bottom), zero for a missing control.
-fn rect_of(control: Cpp) -> [f32; 4] {
-    direct::with_fields(control, |r| [r.mRectangle.left, r.mRectangle.top, r.mRectangle.right, r.mRectangle.bottom])
-        .unwrap_or([0.0; 4])
-}
-
 // ---------------------------------------------------------------------------------------- the main game form
-
-/// `kMainGameErrorLog`, `kMainGameDialogMessage` (ee/EEUIManager.h; the portrait is
-/// `EE_SCREENS_MF_CTL_DIALOG_PORTRAIT`).
-const MF_CTL_DIALOG_MESSAGE: i64 = 211;
 
 /// The main game form's transient call record. The form is first, followed by the picked
 /// unit and the arguments for dialog, placement and command operations.
@@ -242,28 +232,28 @@ pub(crate) unsafe fn main_form(
             0
         }
         // ---- the dialog message's scrolling text and portrait
-        EE_SCREENS_MF_OP_INFO_HAS_TEXT => (!ctl(form, MF_CTL_DIALOG_MESSAGE).is_null()) as i64,
+        EE_SCREENS_MF_OP_INFO_HAS_TEXT => {
+            (!form.is_null() && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32)) as i64
+        }
         EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT => {
             (!form.is_null() && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32)) as i64
         }
         EE_SCREENS_MF_OP_INFO_SCROLL => {
-            let t = ctl(form, MF_CTL_DIALOG_MESSAGE);
-            direct::label_call(t, EeUiLabelCall::ScrollTextFor, a as u32 as isize, b as u32 as isize);
+            crate::iced_ui::hud_model::dialog::start(a as u32, b as u32);
             0
         }
         EE_SCREENS_MF_OP_INFO_RECT => {
-            let r = rect_of(ctl(form, MF_CTL_DIALOG_MESSAGE));
+            let r = crate::iced_ui::hud_model::dialog::rect();
             io.f[0] = r[3];
             io.f[1] = r[1];
             0
         }
         EE_SCREENS_MF_OP_INFO_STOP => {
-            direct::label_call(ctl(form, MF_CTL_DIALOG_MESSAGE), EeUiLabelCall::StopScrolling, 0, 0);
+            crate::iced_ui::hud_model::dialog::stop();
             0
         }
         EE_SCREENS_MF_OP_INFO_PAUSE => {
-            let call = if a != 0 { EeUiLabelCall::PauseScrolling } else { EeUiLabelCall::ResumeScrolling };
-            direct::label_call(ctl(form, MF_CTL_DIALOG_MESSAGE), call, 0, 0);
+            crate::iced_ui::hud_model::dialog::set_paused(a != 0);
             0
         }
         // ---- the form
@@ -548,7 +538,7 @@ pub(crate) fn main_game(form: Cpp, op: u32, a: u32) -> Option<u32> {
             0
         }),
         EE_SCREENS_GAME_MG_DIALOG_SHOWN => {
-            let shown = direct::with_fields(ctl(form, MF_CTL_DIALOG_MESSAGE), |r| r.mDisplayMode == 1).unwrap_or(false);
+            let shown = crate::iced_ui::hud_model::dialog::shown();
             // SAFETY: the UI thread holds the world over its events
             let t = crate::gamecpp::records::world_read();
             Some((shown || ee_sim::world::WorldView::global(&t).is_some_and(|w| w.in_cinematic())) as u32)
