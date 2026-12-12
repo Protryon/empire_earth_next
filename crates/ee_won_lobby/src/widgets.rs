@@ -18,6 +18,7 @@ use ee_won_gui::comboobj::{EeWonComboBox, EeWonComboCall};
 use ee_won_gui::compmem as m;
 #[cfg(test)]
 use ee_won_gui::compobj::Comp;
+#[cfg(test)]
 use ee_won_gui::compobj::{host, EeWonCompCall as K};
 #[cfg(test)]
 use ee_won_gui::ctobj::{EeWonContainer, EeWonCtCall};
@@ -104,9 +105,11 @@ pub(crate) fn comp(c: isize, k: K, x: isize, y: isize) -> isize {
 
 /// Component's former virtual `k` on `c` (R6 WON GUI round 45: the C++ inline `KCall` into `ee_won_comp_call`,
 /// which runs the object's layers).
+#[cfg(test)]
 pub(crate) fn kcall(c: isize, k: K, x: isize, y: isize) -> isize {
     kcall3(c, k, x, y, 0)
 }
+#[cfg(test)]
 pub(crate) fn kcall3(c: isize, k: K, x: isize, y: isize, z: isize) -> isize {
     // SAFETY: the caller holds the live component; the game's component host answers its calls out
     unsafe { ee_won_gui::compobj::ee_won_comp_call(c as *mut std::ffi::c_void, host(), k, x, y, z) }
