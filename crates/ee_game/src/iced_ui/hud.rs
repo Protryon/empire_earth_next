@@ -2091,7 +2091,8 @@ impl HudScreen {
     pub fn view<R: UiRenderer + 'static>(&self, viewport: Size) -> Element<'_, Message, R> {
         let scale_y = (viewport.height / DESIGN.height).clamp(0.75, 2.0);
         let mut items: Vec<(Rectangle, Element<'_, Message, R>)> =
-            Vec::with_capacity(self.snapshot.backgrounds.len() + self.snapshot.controls.len());
+            Vec::with_capacity(self.snapshot.backgrounds.len() + self.snapshot.controls.len() + 6);
+        let mut panel_underlay = Vec::with_capacity(6);
 
         // 1. Visible backgrounds in exact `mDrawPriority` order.
         let unit_info_open = self.snapshot.backgrounds.iter().any(|b| b.id == BG_UNIT_INFO_TRANSLUCENT);
@@ -2124,9 +2125,9 @@ impl HudScreen {
                 }
                 BgFillSpec::Bitmap(cut) => {
                     if let Some(handle) = self.assets.sprites.get(cut) {
-                        // The original HUD composited each panel frame twice over the world.
-                        // Keep both source-over passes for the translucent edge shadows.
-                        // Opaque texels are unchanged, and the panel fills stay single-pass.
+                        // The original form drew these frames over the world before iced
+                        // drew the resource bar and frames. Where the opaque bar covers a
+                        // shadow, only the second pass should be visible.
                         if matches!(
                             live_bg.id,
                             BG_UNIT_INFO_TOP_EDGE
@@ -2136,7 +2137,7 @@ impl HudScreen {
                                 | BG_MINIMAP_TOP_LEFT
                                 | BG_MINIMAP_TOP_EDGE
                         ) {
-                            items.push((rect, TiledSprite::single(handle.clone()).into()));
+                            panel_underlay.push((rect, TiledSprite::single(handle.clone()).into()));
                         }
                         items.push((rect, TiledSprite::single(handle.clone()).into()));
                     }
@@ -2148,6 +2149,8 @@ impl HudScreen {
                 }
             }
         }
+
+        items.splice(..0, panel_underlay);
 
         // 2. Visible controls in draw order (in a fresh layer so controls render ON TOP of `LayeredQuad` backgrounds).
         let text_clips: Vec<Rectangle> =

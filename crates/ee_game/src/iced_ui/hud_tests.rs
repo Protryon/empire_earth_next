@@ -1136,6 +1136,11 @@ fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
     ];
     // Draw one half-opaque white sample of each sprite over black. The epoch
     // bookend is also a bitmap but belongs to a single-pass part of the HUD.
+    // The opaque resource bar covers the first pass of the bottom frame corners.
+    let bar = assets.db.backgrounds.iter().find(|b| b.id == BG_RESOURCE_BAR).unwrap();
+    let BgFillSpec::Tiled { cut, .. } = &bar.fill else { panic!("expected a tiled resource bar") };
+    assets.sprites.insert(cut.clone(), Rgba { width: 8, height: 8, pixels: [0, 0, 0, 255].repeat(64) }.handle());
+    snapshot.backgrounds.push(LiveBackground { id: BG_RESOURCE_BAR, rect_frac: [0.25, 0.55, 0.5, 0.65] });
     let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64) }.handle();
     for (i, id) in frames.into_iter().chain([BG_EPOCH_LEFT_BOOKEND]).enumerate() {
         let bg = assets.db.backgrounds.iter().find(|b| b.id == id).unwrap();
@@ -1150,6 +1155,11 @@ fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
         let offset = 4 * (DESIGN.height as usize / 2 * DESIGN.width as usize + x);
         let expected = if i == frames.len() { 128 } else { 192 };
         assert_eq!(pixels[offset], expected, "sprite {i}");
+        if i == 2 || i == 3 {
+            let y = (DESIGN.height * 0.6) as usize;
+            let over_bar = 4 * (y * DESIGN.width as usize + x);
+            assert_eq!(pixels[over_bar], 128, "sprite {i} over resource bar");
+        }
     }
 }
 
