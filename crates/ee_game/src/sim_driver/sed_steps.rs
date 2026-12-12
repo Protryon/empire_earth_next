@@ -105,6 +105,18 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_reference(word: &str) -> Option<crate::screens::editor_object::ObjectReference> {
+    use crate::screens::editor_object::ObjectReference;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(242) => Some(ObjectReference::Parent),
+        Some(246) => Some(ObjectReference::Area),
+        Some(249) => Some(ObjectReference::Near),
+        Some(_) => None,
+        None if strtoul_0(word) == 0x849 => Some(ObjectReference::Near),
+        None => ObjectReference::from_id(strtoul_0(word)),
+    }
+}
+
 fn object_player(word: &str) -> Option<crate::screens::editor_object::ObjectPlayer> {
     use crate::screens::editor_object::ObjectPlayer;
     match word.strip_prefix('%').map(strtoul_0) {
@@ -625,6 +637,9 @@ pub fn step(w: &[String]) -> Step {
             #[cfg(not(test))]
             {
                 use crate::screens::editor_trigger::{ClauseEdit, TriggerFlag};
+                if x::display_epochs(w1) {
+                    return crate::screens::editor_form_ffi::set_display_epochs(x::editor(), l(2) != 0);
+                }
                 if x::toolbar_row(w1) == Some(crate::screens::editor_form::ToolbarRow::HideUi) {
                     crate::screens::editor_form_ffi::show_panels(l(2) != 0);
                     return;
@@ -849,6 +864,9 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
+                if let Some(reference) = object_reference(w1) {
+                    return crate::screens::editor_tabsx::select_object_reference(x::editor(), reference, l(2) as u32);
+                }
                 if let Some(role) = object_player(w1) {
                     return crate::screens::editor_tabsx::select_object_player(x::editor(), role, l(2) as u32);
                 }
@@ -941,6 +959,7 @@ pub fn step(w: &[String]) -> Step {
                     continue;
                 }
                 if x::tech_arrow(word).is_some()
+                    || x::display_epochs(word)
                     || x::max_players(word)
                     || x::set_all_players(word)
                     || x::player_page(word).is_some()
@@ -1216,6 +1235,10 @@ pub fn step(w: &[String]) -> Step {
                 return x::pick_map(row.id, l(2) as usize);
             }
             #[cfg(not(test))]
+            if let Some(reference) = object_reference(w1) {
+                return crate::screens::editor_tabsx::select_object_reference(x::editor(), reference, l(2) as u32);
+            }
+            #[cfg(not(test))]
             if let Some(role) = object_player(w1) {
                 return crate::screens::editor_tabsx::select_object_player(x::editor(), role, l(2) as u32);
             }
@@ -1484,6 +1507,9 @@ mod tests {
         assert_eq!(object_choice("0x849"), None);
         assert_eq!(object_choice("%251"), object_choice("0x84b"));
         assert_eq!(object_choice("%249"), None);
+        assert_eq!(object_reference("%249"), object_reference("0x849"));
+        assert_eq!(object_reference("%246"), object_reference("0x847"));
+        assert_eq!(object_reference("%242"), object_reference("0x859"));
         assert_eq!(object_player("%236"), Some(crate::screens::editor_object::ObjectPlayer::Owner));
         assert_eq!(object_player("%259"), object_player("0x84f"));
         assert_eq!(object_player("%263"), object_player("0x853"));

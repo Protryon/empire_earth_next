@@ -86,7 +86,6 @@ use crate::screens::shells_chat::EE_SCREENS_SK_CHAT_LINE;
 use crate::screens::shells_ffi::ee_screens_shell_make;
 use crate::screens::shells_files::EE_SCREENS_SK_FILE_COMBO;
 use crate::screens::shells_icon_bar::EE_SCREENS_SK_ICON_BAR;
-use crate::screens::shells_saved::EE_SCREENS_SK_SAVED_GROUP;
 use crate::screens::status_bar_calls::ffi::ee_screens_sba_construct;
 use crate::screens::status_button_calls::ffi::ee_screens_sbt_construct;
 use crate::screens::str_direct;
@@ -1105,22 +1104,6 @@ pub(crate) fn ct_new_error_log(table: usize, form: usize) -> usize {
     m.font = d.font as isize;
     // SAFETY: live form and font
     unsafe { make_shell(&m, SH_LIST, EE_SCREENS_SK_ERROR_LOG, &[], ptr::null(), 0) as usize }
-}
-
-/// `new EEUIShellButton(EE_SCREENS_SK_SAVED_GROUP, {}, table.id, NULL, NULL, NULL, kScratchUMRect, form, table.index, 0)`.
-pub(crate) fn ct_new_saved_group(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    let m = EeUiTableMake::of(
-        EeUiTableKind::Button,
-        d.fields.id as u32,
-        form as *mut c_void,
-        d.fields.form_index as u32,
-        0,
-        scratch_um_rect(),
-    );
-    // SAFETY: live form
-    unsafe { make_shell(&m, SH_BUTTON, EE_SCREENS_SK_SAVED_GROUP, &[], ptr::null(), 0) as usize }
 }
 
 /// `new EEUIShellControl(EE_SCREENS_SK_ICON_BAR, {}, table.id, kScratchUMRect, form, table.index, 0)`.

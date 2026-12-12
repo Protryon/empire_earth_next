@@ -62,6 +62,10 @@ impl hud::HudHost for LiveHudHost<'_> {
         self.model.bar(control)
     }
 
+    fn blink_start(&self, control: u32) -> Option<u64> {
+        self.model.blinking.get(&control).copied()
+    }
+
     fn command_sprite(&self, control: u32) -> Option<u32> {
         self.model.command_sprite(control)
     }
@@ -147,15 +151,11 @@ pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
 pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
     match action {
         hud::Action::MainGameEvent(event) => {
-            use crate::screens::main_game::{
-                EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE, EE_SCREENS_MG_TOGGLE_CLOCK,
-            };
+            use crate::screens::main_game::{EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_FLARE};
             use crate::screens::menus_ffi::Form;
-            // Only targeting and the clock still use the world input form's own state.
+            // Targeting still needs the world input form for mouse modes and placement previews.
             let mut host = match event {
-                EE_SCREENS_MG_CANCEL_UI_MODE | EE_SCREENS_MG_FLARE | EE_SCREENS_MG_TOGGLE_CLOCK => {
-                    Form(form, std::ptr::null_mut())
-                }
+                EE_SCREENS_MG_CANCEL_UI_MODE | EE_SCREENS_MG_FLARE => Form(form, std::ptr::null_mut()),
                 _ => Form::model(),
             };
             crate::screens::main_game_ffi::dispatch(&mut host, event);
@@ -177,12 +177,12 @@ pub(crate) fn dispatch_hud_action(form: Cpp, action: hud::Action) {
             unit.select(&mut host, shift);
         }
         hud::Action::SavedGroup { group, click } => {
-            let Some(occupied) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
+            let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
             crate::screens::shells_saved::hud_saved_group_click(
                 &mut crate::screens::game_cpp::Ffi,
                 group,
                 click,
-                occupied,
+                saved.occupied,
                 super::super::hud_model::record_saved_group,
             );
         }

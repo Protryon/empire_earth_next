@@ -565,10 +565,6 @@ fn display_mode(c: usize, mode: u32) {
     direct::control_call(ui(c), C::SetDisplayMode, mode as isize, 0);
 }
 
-/// `kDisplayModeHidden`, `kDisplayModeShown` (ui ids.h).
-const DISPLAY_HIDDEN: u32 = 0;
-const DISPLAY_SHOWN: u32 = 1;
-
 /// `kButtonStatePressed` (ui ids.h).
 const BUTTON_PRESSED: u32 = 2;
 
@@ -582,12 +578,6 @@ pub(crate) fn control_height(c: usize) -> f32 {
 }
 pub(crate) fn control_set_display_mode(c: usize, mode: u32) {
     display_mode(c, mode as u32);
-}
-pub(crate) fn sci_button_shown(button: usize) {
-    display_mode(button, DISPLAY_SHOWN);
-}
-pub(crate) fn sci_button_hidden(button: usize) {
-    display_mode(button, DISPLAY_HIDDEN);
 }
 /// `SetBgOpacity(GetBgOpacity())`.
 pub(crate) fn control_refresh_opacity(c: usize) {
@@ -901,18 +891,6 @@ pub(crate) fn sb_button_pressed_is(call: usize, c: i64, icon: i64) -> bool {
     let b = crate::screens::uit_direct::box_control(call, c);
     direct::button_call(ui(b), B::PressedBitmap, 0, 0).unwrap_or(0) as usize == icon_bitmap(icon)
 }
-pub(crate) fn um_button_set_normal(button: usize, b: usize) {
-    direct::button_call(ui(button), B::SetNormalBitmap, b as isize, 0);
-}
-pub(crate) fn um_button_set_pressed(button: usize, b: usize) {
-    direct::button_call(ui(button), B::SetPressedBitmap, b as isize, 0);
-}
-/// `bitmap->SetLocation(button->GetBitmapLocation())`.
-pub(crate) fn bitmap_at_button(b: usize, c: usize) {
-    let mut f = [0.0; 4];
-    direct::button_call_f(ui(c), B::BitmapLocation, 0, 0, &mut f);
-    bitmap_at(b, f[0], f[1]);
-}
 /// `texture->Reference()` (the count, in place).
 pub(crate) fn texture_reference(texture: usize) {
     if texture != 0 {
@@ -1116,35 +1094,11 @@ pub(crate) fn form_exclusive_coords(form: usize) -> bool {
 }
 // ---- the combo boxes' drop-down lists (`GetListBox()`: the combo box's UILBString)
 
-/// `list->GetCurrentSelection(*selection)` of the combo box `combo`'s list.
-fn combo_selection(combo: Cpp, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    let Some(l) = direct::list(direct::combo_list(combo)) else {
-        return 0;
-    };
-    // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as i32 }
-}
-/// The main game form's control `index` (`static_cast<EEUIFMainGame*>(form)->GetControl(index)`).
-fn main_control(form: usize, index: u32) -> Cpp {
-    direct::control(ui(form), index)
-}
-/// `UH_OBJECTS(form)->GetListBox()->GetCurrentSelection(*selection)`.
-pub(crate) fn uh_object_list_selection(form: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    combo_selection(main_control(form, MAIN_GAME_TEMP_OBJECT_LIST), selection)
-}
-/// `GetControl(kMainGameTempPlayerList)` as a combo box: its list's selection.
-pub(crate) fn uh_player_list_selection(form: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    combo_selection(main_control(form, MAIN_GAME_TEMP_PLAYER_LIST), selection)
-}
 /// The combo box's `GetListBox()->GetLineCount()`.
 pub(crate) fn shell_combo_line_count(c: usize) -> u32 {
     let list = direct::combo_list(ui(c));
     direct::list_op(list, ee_ui::obj::EeUiOp::ListLineCount, 0, 0, 0).map_or(0, |(n, _)| n) as u32 as u32
 }
-
-/// `kMainGameTempObjectList`, `kMainGameTempPlayerList` (ui_ids.rs).
-const MAIN_GAME_TEMP_OBJECT_LIST: u32 = crate::screens::ui_ids::EEMainGameControl::kMainGameTempObjectList as u32;
-const MAIN_GAME_TEMP_PLAYER_LIST: u32 = crate::screens::ui_ids::EEMainGameControl::kMainGameTempPlayerList as u32;
 
 // ---- more toolkit forwarders (labels, status bars, check boxes, radio buttons, lists, sliders, edit boxes)
 
@@ -1180,24 +1134,9 @@ pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
     let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
     direct::status_call(ui(bar), S::SetRange, 0, value as i32 as u32 as isize, &mut [0.0; 4]);
 }
-/// `UICheckBox::GetIsChecked()`.
-fn check_checked(c: usize) -> bool {
-    direct::button_call(ui(c), B::CheckIsChecked, 0, 0).unwrap_or(0) != 0
-}
-pub(crate) fn sh_check_checked(c: usize) -> bool {
-    check_checked(c)
-}
 /// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
 pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
     list_current(ui(c), selection) as i64
-}
-/// `UIBlinkingButton::SetIsBlinking(blinking)`.
-pub(crate) fn sci_button_blinking(button: usize, blinking: bool) {
-    direct::button_call(ui(button), B::BlinkSetIsBlinking, blinking as isize, 0);
-}
-/// `static_cast<UIControl*>(button)` (UIControl is UIButton's only base: the same pointer).
-pub(crate) fn um_button_control(button: usize) -> usize {
-    button
 }
 /// `EEShimOutC(out, (const char*)static_cast<UILBString*>(control)->GetData(index))`.
 pub(crate) fn sh_list_data(c: usize, index: i64, o: crate::screens::game_cpp::EeScreensShimOut) {
@@ -1624,10 +1563,6 @@ mod round13 {
     pub(crate) fn sbt_draw_dither(button: usize) {
         control_draw_bitmap(button, sbb_objects(button, |r| r.mDither) as usize);
     }
-    /// A shell control's `GetRasterizer()->Draw(bitmap, GetScreenIndex())`.
-    pub(crate) fn shell_draw_bitmap(c: usize, b: usize) {
-        control_draw_bitmap(c, b);
-    }
     /// The icon bar's slot `slot` (a GEBitmap) drawn.
     pub(crate) fn ib_slot_draw(p: usize, slot: u32) -> i64 {
         let b = with_rec!(p, ShellSlots, crate::screens::hud_fields::EeScreensShellSlots, |r| r.mSlots[slot as usize]);
@@ -1635,16 +1570,13 @@ mod round13 {
     }
     /// `ee_screenscpp_shell`'s cases on a toolkit control, a GE bitmap or the game window, answered here (LLE/UI round
     /// 13); `None` for the C++ host's other cases.
-    pub(crate) fn shell_op(c: usize, op: u32, a: i64, b: i64, f: &[f32; 4]) -> Option<i64> {
+    pub(crate) fn shell_op(c: usize, op: u32, a: i64, _b: i64, f: &[f32; 4]) -> Option<i64> {
         // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs)
         use crate::screens::shells::EE_SCREENS_SH_FOCUSED_TEXT_COLOR;
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
         };
         use crate::screens::shells_paint::EE_SCREENS_SH_WINDOW_SIZE;
-        use crate::screens::shells_saved::{
-            EE_SCREENS_SH_SG_INDEX, EE_SCREENS_SH_SG_NEW_PORTRAIT, EE_SCREENS_SH_SG_SET_TEXTURE, EE_SCREENS_SH_SG_SHIFT,
-        };
         use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
         match op {
             EE_SCREENS_SH_BG_OPACITY => direct::control_set_bg(ui(c), false, [f[0], 0.0, 0.0, 0.0]),
@@ -1656,13 +1588,9 @@ mod round13 {
                 direct::control_call(ui(c), C::FireTrigger, a as u32 as isize, 0);
             }
             EE_SCREENS_SH_ALWAYS_DIRTY => sf_set_always_dirty(c, a != 0),
-            EE_SCREENS_SH_SG_INDEX => return Some(ctl(c, 0, |r| r.mIndex) as i64),
-            EE_SCREENS_SH_SG_SHIFT => return Some(pressed(UiKeyPress::Shift) as i64),
             EE_SCREENS_SH_FOCUSED_TEXT_COLOR => {
                 direct::button_call_f(ui(c), B::SetFocusedTextColor, 0, 0, &mut [f[0], f[1], f[2], 0.0]);
             }
-            EE_SCREENS_SH_SG_NEW_PORTRAIT => return Some(bitmap_new() as i64),
-            EE_SCREENS_SH_SG_SET_TEXTURE => bitmap_texture(a as usize, b as usize, sh_screen_index(c) as u32),
             EE_SCREENS_SH_WINDOW_SIZE => return Some(window_size(false) as i64 | (window_size(true) as i64) << 32),
             _ => return None,
         }

@@ -28,7 +28,6 @@ pub struct EeScreensMainFormFields {
     /// the poll's elapsed time
     pub mElapsed: u32,
     pub mHotKeyMode: u32,
-    pub mClockMode: i32,
     pub mEntityGroupSet: bool,
     /// the error log's strings changed
     pub mStringsChanged: bool,
@@ -44,7 +43,7 @@ pub struct EeScreensMainFormFields {
 /// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
 /// placements (LLE/UI round 4); the main panel group (game core round 26; the C++ reads it typed).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeScreensMainFormObjects {
     /// the background 0x64 (Open)
     pub mUnitInfoBackground: *mut c_void,
@@ -55,7 +54,7 @@ pub struct EeScreensMainFormObjects {
     /// a `TSCriticalSection*` guarding the error strings
     pub mErrorCriticalSection: *mut c_void,
     /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
-    pub mUnitHack: *mut crate::screens::unit_hack::UnitHack,
+    pub(crate) mUnitHack: Option<Box<crate::screens::unit_hack_calls::UnitHackState>>,
     /// a `TMPoll*` (200 ms)
     pub mPoll: *mut c_void,
     /// the actions: `EEAScroll*`, `EEAMouseClick*`, `EEALasso*`, `EEABuild*`, `EEACalamity*`
@@ -267,7 +266,6 @@ pub(crate) fn field(r: &mut EeScreensMainFormFields, id: i64, set: Option<i64>) 
         EE_SCREENS_MF_FIELD_ELAPSED => ulong!(mElapsed),
         EE_SCREENS_MF_FIELD_REFRESH_GROUP => flag!(mRefreshGroup),
         EE_SCREENS_MF_FIELD_UI_STATE => long!(mUIState),
-        EE_SCREENS_MF_FIELD_CLOCK_MODE => long!(mClockMode),
         EE_SCREENS_MF_FIELD_CURSOR_LOCKED => flag!(mIsCursorLocked),
         EE_SCREENS_MF_FIELD_INFO_BLINKING => flag!(mInfoBlinking),
         EE_SCREENS_MF_FIELD_BUTTON_BLINKING => flag!(mIsButtonBlinking),

@@ -417,8 +417,8 @@ pub(crate) fn mm_form_ui_state_clear(map: usize) {
 pub(crate) fn ev_end_cinematic() {
     send(M::kMessageEndCinematic, &[V::float(r::g_fields().mSavedGameSpeed)]);
 }
-pub(crate) fn send_saved_group_select(group: u32, add: bool) {
-    send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(add as i64)]);
+pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
+    send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
 }
 pub(crate) fn send_saved_group_add_selection(group: u32) {
     send(M::kMessageSavedGroupAddSelection, &[V::integer(group as i64)]);
@@ -556,15 +556,6 @@ pub(crate) fn sbt_button_object_of(rec: usize) -> usize {
 pub(crate) fn sbt_set_object(button: usize, index: u32) {
     crate::screens::uit_direct::set_status_object(button, button_at(index) as *mut c_void)
 }
-pub(crate) fn button_cell_u(b: usize) -> f32 {
-    button(b).members.mCellU
-}
-pub(crate) fn button_cell_v(b: usize) -> f32 {
-    button(b).members.mCellV
-}
-pub(crate) fn button_texture(b: usize) -> usize {
-    button(b).members.mTexture as usize
-}
 
 // ---- the events, the players, the mini map's flare, the texts
 
@@ -645,30 +636,23 @@ pub(crate) fn sh_unit_id(unit: usize) -> u32 {
 
 use crate::screens::game_cpp::Ffi;
 use crate::screens::unit_hack::UnitHack;
-use crate::screens::unit_hack_calls::FormHost;
+use crate::screens::unit_hack_calls::{FormHost, UnitHackState, UnitLists};
 
-/// `mUnitHack = new EEUIFMGUnitHack(form)`.
 pub(crate) fn mf_new_unit_hack(rec: usize) {
-    let form = form(rec);
-    let hack = UnitHack::new(&mut FormHost { c: &mut Ffi, form: form as usize });
-    objects(form).mUnitHack = Box::into_raw(Box::new(hack));
+    let mut lists = UnitLists::default();
+    let units = UnitHack::new(&mut FormHost { c: &mut Ffi, lists: &mut lists });
+    objects(form(rec)).mUnitHack = Some(Box::new(UnitHackState { units, lists }));
 }
-/// `delete mUnitHack`.
+
 pub(crate) fn mfb_unit_hack_delete(form: usize) {
-    let hack = core::mem::replace(&mut objects(form as *mut c_void).mUnitHack, core::ptr::null_mut());
-    if !hack.is_null() {
-        // SAFETY: the Box mf_new_unit_hack made, taken out of the form once (its destructor)
-        drop(unsafe { Box::from_raw(hack) });
-    }
+    objects(form as *mut c_void).mUnitHack = None;
 }
-/// The form's hack with its host, taken out of the form for the call (a call the host's ops re-enter finds none,
-/// as the handle table's `with` had it).
+
+/// A reentrant call finds no active tool, as with the original form host.
 fn with_hack(form: *mut c_void, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
-    let hack = core::mem::replace(&mut objects(form).mUnitHack, core::ptr::null_mut());
-    // SAFETY: the Box mf_new_unit_hack made, out of the form while it is borrowed here
-    if let Some(h) = unsafe { hack.as_ref() } {
-        f(h, &mut FormHost { c: &mut Ffi, form: form as usize });
-        objects(form).mUnitHack = hack;
+    if let Some(mut state) = objects(form).mUnitHack.take() {
+        f(&state.units, &mut FormHost { c: &mut Ffi, lists: &mut state.lists });
+        objects(form).mUnitHack = Some(state);
     }
 }
 pub(crate) fn hack_update(rec: usize, x: f32, y: f32) {

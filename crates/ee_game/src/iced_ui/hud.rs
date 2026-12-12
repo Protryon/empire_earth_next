@@ -335,6 +335,7 @@ pub struct Form11Db {
     pub backgrounds: Vec<BgDef>,
     pub controls: Vec<ControlDef>,
     initial_labels: HashMap<u32, InitialLabel>,
+    blink_rates: HashMap<u32, u64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -467,6 +468,7 @@ impl Form11Db {
         let (ch, crows) = parse_eedata_csv(ctl_csv, "dbuicontrols.csv")?;
         let mut controls = Vec::new();
         let mut initial_labels = HashMap::new();
+        let mut blink_rates = HashMap::new();
         for row in &crows {
             if csv_col(&ch, row, "mFormID") != "scott_main_game_form" {
                 continue;
@@ -485,6 +487,10 @@ impl Form11Db {
                 csv_col(&ch, row, "mRightOffset").parse().unwrap_or(0.0),
                 csv_col(&ch, row, "mBottomOffset").parse().unwrap_or(0.0),
             ];
+            if control_type == 27 {
+                let rate = csv_col(&ch, row, "mBlinkRate").parse::<u32>().unwrap_or_default();
+                blink_rates.insert(index, if rate == 0 { 250 } else { rate.clamp(50, 5000) as u64 });
+            }
             if control_type == 20 {
                 let value = csv_col(&ch, row, "mCurrentRange").parse().unwrap_or(0);
                 initial_labels.insert(index, InitialLabel::Number(value));
@@ -565,7 +571,7 @@ impl Form11Db {
         if backgrounds.is_empty() || controls.is_empty() {
             return Err("form 11 tables contain no scott_main_game_form backgrounds or controls".to_owned());
         }
-        Ok(Form11Db { backgrounds, controls, initial_labels })
+        Ok(Form11Db { backgrounds, controls, initial_labels, blink_rates })
     }
 
     /// Faithful built-in form 11 definition for unit tests when `Data/db/` is not on disk.
@@ -970,7 +976,7 @@ impl Form11Db {
         }
 
         controls.sort_by_key(|c| c.index);
-        Form11Db { backgrounds, controls, initial_labels: HashMap::new() }
+        Form11Db { backgrounds, controls, initial_labels: HashMap::new(), blink_rates: HashMap::new() }
     }
 }
 
@@ -1149,6 +1155,9 @@ pub trait HudHost {
     fn status_bar_detail(&mut self, _control: u32) -> Option<StatusBarDetail> {
         None
     }
+    fn blink_start(&self, _control: u32) -> Option<u64> {
+        None
+    }
     fn command_sprite(&self, _control: u32) -> Option<u32> {
         None
     }
@@ -1199,6 +1208,7 @@ pub struct LiveControl {
     pub button_icon_id: Option<i32>,
     /// Behavior/formation button owning the normal and pressed sprites, even with its menu hidden.
     pub sprite_source: Option<u32>,
+    pub blink_start: Option<u64>,
     pub attr_icons: (Option<usize>, Option<usize>),
     pub status: Option<(i32, i32)>,
     pub status_detail: Option<StatusBarDetail>,
@@ -1336,6 +1346,7 @@ impl Snapshot {
                 queue_count,
                 button_icon_id,
                 sprite_source: host.command_sprite(ctl.index),
+                blink_start: host.blink_start(ctl.index),
                 attr_icons,
                 status,
                 status_detail,
@@ -1725,6 +1736,7 @@ pub struct HudScreen {
     gpu_minimap: Option<(u64, MinimapSnapshot)>,
     hover_help: String,
     /// The pointer can leave a panel for the world without sending iced a mouse event.
+    now_ms: u64,
     last_pointer: Option<Point>,
     button_hover: Option<(u32, u64)>,
     button_help: Option<LiveControl>,
@@ -1757,7 +1769,13 @@ pub(crate) fn command_sprite_source(slot: u32) -> bool {
 
 /// Buttons whose actions, help and visibility no longer need a toolkit widget.
 pub(crate) fn model_button(slot: u32) -> bool {
-    command_sprite_source(slot)
+    if (CTL_CONTROL_GROUP_FIRST..CTL_CONTROL_GROUP_FIRST + CTL_CONTROL_GROUP_COUNT as u32).contains(&slot) {
+        return true;
+    }
+    matches!(
+        slot,
+        CTL_OPTIONS | CTL_CIV_BUILDER | CTL_BRIEFING | CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT
+    ) || command_sprite_source(slot)
         || matches!(slot, CTL_DIPLOMACY..=CTL_CHAT | CTL_IDLE_CITIZEN..=CTL_RALLY_ATOMIC
         | CTL_HIDDEN_UNITS | CTL_MINIMAP_FLARE | CTL_CANCEL_UI_MODE | CTL_PREV_MESSAGES)
 }
@@ -1818,6 +1836,7 @@ impl HudScreen {
             snapshot,
             gpu_minimap: None,
             hover_help: String::new(),
+            now_ms: 0,
             last_pointer: None,
             button_hover: None,
             button_help: None,
@@ -1868,6 +1887,7 @@ impl HudScreen {
     /// Hit-test at draw time, including after a stationary pointer's control disappears.
     /// Form 11's zero help delay is clamped to one millisecond by UpdateHelpText.
     pub(super) fn set_pointer(&mut self, point: Point, active: bool, size: Size, now: u64) {
+        self.now_ms = now;
         // Reactivating the HUD does not synthesize a mouse move over the old button.
         let moved = self.last_pointer.replace(point) != Some(point);
         if !moved && self.button_hover.is_none() {
@@ -1898,6 +1918,15 @@ impl HudScreen {
                 ..Default::default()
             });
         }
+    }
+
+    /// A blink fades up over one poll period and back down over the next.
+    fn button_opacity(&self, ctl: &LiveControl) -> f32 {
+        let Some(start) = ctl.blink_start else { return 1.0 };
+        let Some(&rate) = self.assets.db.blink_rates.get(&ctl.index) else { return 1.0 };
+        let phase = self.now_ms.saturating_sub(start) % (2 * rate);
+        let elapsed = phase.min(2 * rate - phase);
+        ee_base::math::um::um_sin(elapsed as f32 / rate as f32 * std::f32::consts::FRAC_PI_2)
     }
 
     fn button_sprites<'a>(&'a self, ctl: &LiveControl, def: &'a ControlDef) -> &'a ControlDef {
@@ -2098,6 +2127,7 @@ impl HudScreen {
                     let backdrop = if live_ctl.attr_icons.0.is_some() { None } else { def.backdrop.map(rgba_color) };
                     let ctl_index = live_ctl.index;
                     let mut btn = SpriteButton::new(key)
+                        .face_opacity(self.button_opacity(live_ctl))
                         .underlay(underlay)
                         .dither(self.assets.dither.clone())
                         .normal(normal)

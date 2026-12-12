@@ -29,9 +29,6 @@ pub const LobbyEvent_GetLostPassword: i32 = 100018;
 pub const LobbyEvent_GetLostUserName: i32 = 100019;
 /// T1 RTTI LoginEvent: its ctor passes 100035 to LobbyEvent
 pub const LobbyEvent_Login: i32 = 100035;
-/// T1 RTTI SetRoomSpecFlagsEvent: its ctor passes 100054 to LobbyEvent
-#[cfg(test)]
-pub const LobbyEvent_SetRoomSpecFlags: i32 = 100054;
 /// T1 RTTI UpdateAccountEvent: its ctor passes 100060 to LobbyEvent
 pub const LobbyEvent_UpdateAccount: i32 = 100060;
 /// T1 RTTI EELobbySyncPlayerEvent: its ctor passes 100063 to LobbyEvent

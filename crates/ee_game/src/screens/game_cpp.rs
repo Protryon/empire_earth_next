@@ -277,6 +277,8 @@ use crate::gamecpp::persist_parts;
 #[cfg(not(test))]
 use crate::gamecpp::persist_save;
 #[cfg(not(test))]
+use crate::iced_ui::hud_model;
+#[cfg(not(test))]
 use crate::rts::mouse_pointer;
 #[cfg(not(test))]
 use crate::screens::ae_direct;
@@ -898,19 +900,13 @@ shims! {
     fn player_group(group: u32) -> usize = ui14a_direct::player_group;
     fn group_count(group: usize) -> u32 = uit_world::group_count;
     fn group_first_unit(group: usize) -> usize = uit_world::group_first_unit;
-    fn send_saved_group_select(group: u32, add: bool) = ui14a_direct::send_saved_group_select;
+    fn send_saved_group_select(group: u32, center_camera: bool) = ui14a_direct::send_saved_group_select;
     fn send_saved_group_add_selection(group: u32) = ui14a_direct::send_saved_group_add_selection;
     fn send_saved_group_create(group: u32) = ui14a_direct::send_saved_group_create;
     fn send_saved_group_clear(group: u32) = ui14a_direct::send_saved_group_clear;
     fn unit_stats_button(unit: usize) -> usize = uit_direct::unit_stats_button;
-    fn button_set_face(button: usize, bitmap: usize, control: usize) = ui15a_direct::button_set_face;
-    fn button_cell_u(button: usize) -> f32 = ui14a_direct::button_cell_u;
-    fn button_cell_v(button: usize) -> f32 = ui14a_direct::button_cell_v;
-    fn button_texture(button: usize) -> usize = ui14a_direct::button_texture;
     fn texture_reference(texture: usize) = obj_direct::texture_reference;
     fn texture_dereference(texture: usize) = obj_direct::texture_dereference;
-    fn bitmap_at_button(bitmap: usize, control: usize) = obj_direct::bitmap_at_button;
-    fn shell_draw_bitmap(control: usize, bitmap: usize) = obj_direct::shell_draw_bitmap;
     fn shell_slot(control: usize, slot: u32) -> usize = uit_direct::shell_slot;
     fn shell_clear_slot(control: usize, slot: u32) = uit_direct::shell_clear_slot;
     fn text_delete(text: usize) = obj_direct::text_delete;
@@ -997,13 +993,7 @@ shims! {
     fn ct_new_select_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_select_units;
     fn ct_new_command_units(manager: usize, table: usize, form: usize) -> usize = ui_make::ct_new_command_units;
     fn ct_new_portrait(table: usize, form: usize) -> usize = ui_make::ct_new_portrait;
-    fn ct_new_saved_group(table: usize, form: usize) -> usize = ui_make::ct_new_saved_group;
-    fn ct_normal_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_normal_bitmap;
-    fn ct_pressed_bitmap(table: usize, form: usize) -> usize = ui15a_direct::ct_pressed_bitmap;
-    fn um_button_set_normal(button: usize, bitmap: usize) = obj_direct::um_button_set_normal;
-    fn um_button_set_pressed(button: usize, bitmap: usize) = obj_direct::um_button_set_pressed;
     fn um_bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
-    fn um_button_control(button: usize) -> usize = obj_direct::um_button_control;
     // EEUIFMGStatusBox.cpp's (status_box_calls.rs)
     fn sb_upgrade_queued(call: usize, ctl: i64) -> i64 = uit_direct::sb_upgrade_queued;
     fn sb_control_set_dirty(call: usize, ctl: i64) = obj_direct::sb_control_set_dirty;
@@ -1733,7 +1723,6 @@ shims! {
     // EEScreens.cpp's dispatcher chain (screens_calls.rs)
     fn sc_hk_update_selection() = es_direct::sc_hk_update_selection;
     fn sc_hk_reset_saved() = ui15a_direct::sc_hk_reset_saved;
-    fn sc_hk_group_button(form: usize, control: u32) = scr_direct::sc_hk_group_button;
     fn sc_ch_mouse_inside(form: usize) -> bool = scr_direct::sc_ch_mouse_inside;
     fn sc_cl_unpause() = cpp_direct::sc_cl_unpause;
     fn sc_mg_clear_gate_ghosts(form: usize) = uit_direct::sc_mg_clear_gate_ghosts;
@@ -2003,9 +1992,8 @@ shims! {
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
     fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
-    fn sh_form_control(control: usize, id: i64) -> usize = uit_direct::sh_form_control;
     fn sh_tech_filter(control: usize) -> i32 = ui15a_direct::sh_tech_filter;
-    fn sh_check_checked(control: usize) -> bool = obj_direct::sh_check_checked;
+    fn sh_display_epochs(control: usize) -> bool = ui15a_direct::sh_display_epochs;
     fn sh_tech_name_id(technology: i64) -> i64 = tech_direct::sh_tech_name_id;
     fn sh_tech_class_name_id(technology: i64) -> i64 = tech_direct::sh_tech_class_name_id;
     fn sh_player_tree(selection: u32) -> usize = tech_direct::sh_player_tree;
@@ -2075,11 +2063,9 @@ shims! {
     fn sci_has_hints(m: usize) -> bool = form_managers::sci_has_hints;
     fn sci_has_history(m: usize) -> bool = form_managers::sci_has_history;
     fn sci_main_form() -> usize = scr_direct::sci_main_form;
-    fn sci_main_control(form: usize, control: u32) -> usize = scr_direct::sci_main_control;
+    fn hud_blink(index: u32, enabled: bool) = hud_model::record_blink;
+    fn hud_visible(index: u32, shown: bool) = hud_model::record_visible;
     fn sci_set_info_blinking(form: usize, blinking: bool) = scr_rec::sci_set_info_blinking;
-    fn sci_button_blinking(button: usize, blinking: bool) = obj_direct::sci_button_blinking;
-    fn sci_button_shown(button: usize) = obj_direct::sci_button_shown;
-    fn sci_button_hidden(button: usize) = obj_direct::sci_button_hidden;
     // EEUIBUpgrade.cpp's (upgrade_calls.rs)
     fn up_attribute(call: usize) -> i64 = uit_direct::up_attribute;
     fn up_set_attribute(call: usize, value: i64) = uit_direct::up_set_attribute;
@@ -2116,14 +2102,7 @@ shims! {
     fn uh_class_enabled(index: i32) -> bool = uit_direct::uh_class_enabled;
     fn uh_class_placeable(index: i32) -> bool = uit_direct::uh_class_placeable;
     fn uh_class_name(index: i32, name: EeScreensShimOut) = ui15a_direct::uh_class_name;
-    fn uh_combo_append(form: usize, line: EeScreensShimText) = tk_direct::uh_combo_append;
-    fn uh_combo_trigger(form: usize) -> usize = tk_direct::uh_combo_trigger;
-    fn uh_combo_set_trigger(form: usize, event: usize) = tk_direct::uh_combo_set_trigger;
-    fn uh_combo_select_first(form: usize) = tk_direct::uh_combo_select_first;
     fn event_reference(event: usize) = obj_direct::ref_reference;
-    fn uh_combo_selection(form: usize, selection: EeScreensShimULongOut) = tk_direct::uh_combo_selection;
-    fn uh_object_list_selection(form: usize, selection: EeScreensShimULongOut) -> i32 = obj_direct::uh_object_list_selection;
-    fn uh_player_list_selection(form: usize, selection: EeScreensShimULongOut) -> i32 = obj_direct::uh_player_list_selection;
     fn uh_control_value() -> i32 = input_direct::uh_control_value;
     fn uh_send_place(unit_type: i32, x: f32, y: f32, flag: i32) = ui14a_direct::uh_send_place;
     fn uh_point(x: f32, y: f32) -> bool = ui15a_direct::uh_point;
@@ -2177,7 +2156,6 @@ shims! {
     fn uh_class_count() -> i32 = ui14a_direct::uh_class_count;
     fn uh_class_category(index: i32) -> i32 = uit_direct::uh_class_category;
     fn uh_class_type(index: i32) -> i32 = uit_direct::uh_class_type;
-    fn uh_combo_clear(form: usize) = tk_direct::uh_combo_clear;
     fn uh_tile(x: f32, y: f32) -> bool = ui14a_direct::uh_tile;
     fn uh_player_skipped(player: i32) -> bool = uit_world::uh_player_skipped;
     fn uh_local_player() -> i32 = ui14a_direct::uh_local_player;
@@ -2237,7 +2215,6 @@ shims! {
     fn cl_write_string(file: usize, text: EeScreensShimText) -> i32 = es_direct::cl_write_string;
     fn cl_write_colour(file: usize) -> i32 = es_direct::cl_write_colour;
     // EECivilizationBuilder.cpp's builder host whole and EECBUIListBox's list ops (civ_host.rs)
-    fn cbh_form(id: u32) -> usize = civ_direct::cbh_form;
     fn cbh_close_form() -> i32 = civ_direct2::cbh_close_form;
     fn cbh_string_load(id: u32) -> i32 = str_direct::cbh_string_load;
     fn cbh_string_out(out: EeScreensShimOut) = str_direct::cbh_string_out;
@@ -2277,10 +2254,6 @@ shims! {
     fn cbh_message(text: EeScreensShimText) = civ_direct2::cbh_message;
     fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) = civ_direct2::cbh_question;
     fn cbh_set_blink_flag(value: bool) = civ_direct2::cbh_set_blink_flag;
-    fn cbh_main_builder_button(form: usize) -> usize = civ_direct2::cbh_main_builder_button;
-    fn cbh_main_alert_button() -> usize = scr_direct::cbh_main_alert_button;
-    fn cbh_main_game_form_id() -> u32 = civ_direct::cbh_main_game_form_id;
-    fn cbh_button_blink(button: usize, value: bool) = scr_direct::cbh_button_blink;
     fn cbh_f_volume() = civ_direct2::cbh_f_volume;
     fn cbh_f_directory(text: EeScreensShimText) = civ_direct2::cbh_f_directory;
     fn cbh_f_name(text: EeScreensShimText) = civ_direct2::cbh_f_name;
@@ -2592,7 +2565,6 @@ shims! {
     fn uim_change_rasterizer(ui: usize, a: i64, b: i64) = ui14a_direct::uim_change_rasterizer;
     fn uim_post_event(event: usize) = es_direct::post_event;
     fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
-    fn uim_saved_group(main: usize, control: u64) = ui15a_direct::uim_saved_group;
     fn uim_motd(ui: usize, a: usize, b: usize) = ui14a_direct::uim_motd;
     fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)

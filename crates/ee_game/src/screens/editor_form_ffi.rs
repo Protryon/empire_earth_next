@@ -141,14 +141,31 @@ pub(crate) fn tech_filter(shell: usize) -> crate::screens::editor_players::TechF
     read_editor(shell, |form| form.model.lock().tech_filter).unwrap_or_default()
 }
 
+pub(crate) fn display_epochs(shell: usize) -> bool {
+    read_editor(shell, |form| form.model.lock().display_epochs).unwrap_or_default()
+}
+
+pub(crate) fn set_display_epochs(shell: usize, shown: bool) {
+    update_tech_lists(shell, crate::screens::editor_calls::EE_SCREENS_SEPL_REBUILD_TECH_LISTS, |model| {
+        model.display_epochs = shown;
+    });
+}
+
 pub(crate) fn select_tech_filter(shell: usize, filter: crate::screens::editor_players::TechFilter) {
-    use crate::screens::editor_calls::{segr_tab, sepl_call, EE_SCREENS_SEPL_FILL_TECH_LISTS};
+    update_tech_lists(shell, crate::screens::editor_calls::EE_SCREENS_SEPL_FILL_TECH_LISTS, |model| {
+        model.tech_filter = filter;
+    });
+}
+
+/// Copy the tab's handle before releasing the registry. Rebuilding reenters the model for sort keys.
+fn update_tech_lists(shell: usize, operation: u32, update: impl FnOnce(&mut EditorModel)) {
+    use crate::screens::editor_calls::{segr_tab, sepl_call};
     let group = read_editor(shell, |form| {
-        form.model.lock().tech_filter = filter;
+        update(&mut form.model.lock());
         form.get(EE_SCREENS_SEFM_GROUP + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS as u32)
     });
     if let Some(group) = group.filter(|&g| g != 0) {
-        sepl_call(segr_tab(group), EE_SCREENS_SEPL_FILL_TECH_LISTS);
+        sepl_call(segr_tab(group), operation);
     }
 }
 

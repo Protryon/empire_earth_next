@@ -125,6 +125,8 @@ fn sample_rooms() -> Vec<WonRoomRow> {
 fn sample_games() -> Vec<WonGameRow> {
     vec![
         WonGameRow {
+            starting_epoch: "Stone Age".into(),
+            map_type: "Highlands".into(),
             id: 201,
             name: "Prehistoric 2v2".into(),
             host: "Caesar".into(),
@@ -137,6 +139,8 @@ fn sample_games() -> Vec<WonGameRow> {
             has_password: false,
         },
         WonGameRow {
+            starting_epoch: "Stone Age".into(),
+            map_type: "Highlands".into(),
             id: 202,
             name: "Clan Cup Finals".into(),
             host: "Alexander".into(),
@@ -149,6 +153,8 @@ fn sample_games() -> Vec<WonGameRow> {
             has_password: true,
         },
         WonGameRow {
+            starting_epoch: "Stone Age".into(),
+            map_type: "Highlands".into(),
             id: 203,
             name: "Nano Age FFA".into(),
             host: "Napoleon".into(),
@@ -240,6 +246,7 @@ fn sample_chat() -> Vec<WonChatEntry> {
 fn sample_login_snapshot() -> WonInternetSnapshot {
     WonInternetSnapshot {
         texts: english(),
+        login_help: "Login screen help\n\nChoose an online play mode.".into(),
         documents: Default::default(),
         quick_play_selected: false,
         settings: Default::default(),
@@ -260,6 +267,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         games: sample_games(),
         selected_game: Some(0),
         game_filter: GameFilter::All,
+        server_list: Default::default(),
         players: sample_players(),
         selected_player: Some(1),
         friends: Vec::new(),
@@ -267,6 +275,12 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         chat: sample_chat(),
         chat_filter: None,
     }
+}
+
+fn receive_terms(s: &mut WonRootScreen) {
+    let mut snapshot = s.snapshot.clone();
+    snapshot.host_sub_view = Some(WonSubView::TermsOfUse);
+    s.refresh_snapshot(snapshot);
 }
 
 fn sample_lobby_snapshot(is_moderator: bool) -> WonInternetSnapshot {
@@ -375,24 +389,12 @@ fn login_and_create_account_validation_and_tou_gating() {
     assert!(s.update(Message::SubmitCreateAccount).is_empty());
     assert_eq!(s.create_account_form().error, Some(FormError::PasswordMismatch));
 
-    // Fix password mismatch, but TOU is still not accepted
     s.update(Message::CreateConfirmPasswordChanged("pass1234".into()));
+    s.update(Message::CreateBirthDayChanged("32".into()));
     assert!(s.update(Message::SubmitCreateAccount).is_empty());
-    assert_eq!(s.create_account_form().error, Some(FormError::TermsNotAccepted));
-
-    // Open TOU, Decline keeps it unaccepted
-    s.update(Message::OpenTou);
-    assert_eq!(s.sub_view(), WonSubView::TermsOfUse);
-    assert_eq!(s.update(Message::DeclineTou), vec![WonInternetAction::DeclineTou]);
-    assert_eq!(s.sub_view(), WonSubView::CreateAccount);
-    assert!(!s.create_account_form().tou_accepted);
-
-    // Open TOU, Accept unlocks account creation
-    s.update(Message::OpenTou);
-    assert_eq!(s.update(Message::AcceptTou), vec![WonInternetAction::AcceptTou]);
-    assert_eq!(s.sub_view(), WonSubView::CreateAccount);
-    assert!(s.create_account_form().tou_accepted);
-
+    assert_eq!(s.create_account_form().error, Some(FormError::Birthdate));
+    s.update(Message::CreateBirthDayChanged("23".into()));
+    // AccountLogic handles the submitted draft, asking for terms before continuing.
     assert_eq!(
         s.update(Message::SubmitCreateAccount),
         vec![WonInternetAction::CreateAccount {
@@ -405,6 +407,18 @@ fn login_and_create_account_validation_and_tou_gating() {
             newsletter: true,
         }]
     );
+    receive_terms(&mut s);
+    assert_eq!(s.sub_view(), WonSubView::TermsOfUse);
+    assert!(s.update(Message::AcceptTou).is_empty());
+    assert_eq!(s.update(Message::DeclineTou), vec![WonInternetAction::DeclineTou]);
+    assert_eq!(s.sub_view(), WonSubView::CreateAccount);
+    assert!(!s.create_account_form().tou_accepted);
+    assert!(matches!(s.update(Message::SubmitCreateAccount).as_slice(), [Action::CreateAccount { .. }]));
+    receive_terms(&mut s);
+    s.update(Message::ToggleTouAgreeCheck);
+    assert_eq!(s.update(Message::AcceptTou), vec![WonInternetAction::AcceptTou]);
+    assert!(s.create_account_form().tou_accepted);
+    assert!(s.update(Message::AcceptTou).is_empty());
     assert_eq!(s.sub_view(), WonSubView::CreateAccount);
     assert!(!s.snapshot().is_logged_in);
 }
@@ -469,6 +483,48 @@ fn room_creation_validation_and_selection() {
     assert_eq!(*s.lobby_modal(), LobbyModal::None);
     assert_eq!(s.snapshot().rooms.len(), 3);
     assert_eq!(s.snapshot().selected_room, Some(1));
+}
+
+#[test]
+fn server_columns_keep_network_ids_and_use_ping_quality_and_localized_filters() {
+    use server_list::Edit::{Filter, Sort};
+    use Column::*;
+    let mut data = sample_lobby_snapshot(false);
+    data.rooms.clear();
+    data.games[1].ping_ms = Some(211);
+    data.games[2].ping_ms = None;
+    data.games[0].max_players = 0;
+    data.games[0].map_type = "Islands".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), data.clone());
+    let ids =
+        |s: &WonRootScreen| s.snapshot().filtered_games().into_iter().map(|(i, game)| (i, game.id)).collect::<Vec<_>>();
+    for size in [SIZE_1024, SIZE_800] {
+        assert_eq!(click_key(&s, size, "won_sort_ping"), [Message::ServerList(Sort(Ping))]);
+    }
+    s.update(Message::ServerList(Sort(Ping)));
+    assert_eq!(ids(&s), [(0, 201), (1, 202), (2, 203)]);
+    s.update(Message::ServerList(Sort(Name)));
+    assert_eq!(ids(&s), [(1, 202), (2, 203), (0, 201)]);
+    s.update(Message::ServerList(Filter(Ping, ">=7 <10".into())));
+    assert_eq!(ids(&s), [(1, 202)]);
+    assert!(s.snapshot.selected_game.is_none());
+    s.update(Message::ServerList(Filter(Ping, String::new())));
+    s.update(Message::ServerList(Filter(Players, "Full".into())));
+    assert_eq!(ids(&s), [(1, 202)]);
+    s.update(Message::ServerList(Filter(Players, "NotFull Full".into())));
+    assert!(ids(&s).is_empty());
+    s.update(Message::ServerList(Filter(Players, "Open".into())));
+    s.update(Message::ServerList(Filter(MapType, "island".into())));
+    s.update(Message::ServerList(Filter(Epoch, "stone".into())));
+    assert_eq!(ids(&s), [(0, 201)]);
+    s.update(Message::SelectGame(0));
+    data.games.reverse();
+    s.refresh_snapshot(data);
+    assert_eq!(ids(&s), [(2, 201)]);
+    assert_eq!(
+        s.update(Message::JoinSelectedGame),
+        [WonInternetAction::JoinGame { game_id: 201, game_name: "Prehistoric 2v2".into() }]
+    );
 }
 
 #[test]
@@ -721,7 +777,7 @@ fn the_texts_name_states_levels_and_errors() {
     assert_eq!(t.admin_kind(AdminActionKind::Unmute), "UnMute");
     assert_eq!(t.channel(None), "Lobby Chat");
     assert_eq!(t.error(FormError::PasswordMismatch), "(Must match password)");
-    assert_eq!(t.error(FormError::TermsNotAccepted), t.tou_agree);
+    assert_eq!(t.error(FormError::Birthdate), t.birthdate_desc);
     assert_eq!(t.error(FormError::NameRequired), "Require Name.");
 }
 
@@ -820,7 +876,7 @@ fn root_and_login_interaction_and_probes() {
             Message::SelectRootTab(RootTab::Lan),
             Message::ToggleRememberPassword,
             Message::OpenCreateAccount,
-            Message::OpenTou,
+            Message::OpenLoginHelp,
         ]
     );
     // "Login" (the panel's title and its button) and "Announcements" repeat: by probe key
@@ -841,7 +897,7 @@ fn root_and_login_interaction_and_probes() {
         "won_login_submit",
         "won_login_create",
         "won_login_lost_password",
-        "won_login_tou",
+        "won_login_help",
         "won_login_lost_username",
         "won_login_overview",
         "won_tab_lan",
@@ -943,7 +999,6 @@ fn create_account_tou_and_credits_interaction() {
     s.update(Message::CreateBirthMonthChanged("09".into()));
     s.update(Message::CreateBirthDayChanged("23".into()));
     s.update(Message::CreateBirthYearChanged("1980".into()));
-    s.update(Message::ToggleTouAgreeCheck);
     assert_eq!(click_key(&s, SIZE_1024, "won_create_submit"), vec![Message::SubmitCreateAccount]);
 
     // a form error shows in the lobby's words
@@ -952,7 +1007,8 @@ fn create_account_tou_and_credits_interaction() {
     simulator_at(&s, SIZE_1024).find(t.username_desc.as_str()).expect("the user name's rule as the error");
 
     // Terms of Use dialog: GenericDialog (`Dialog2.png`) with AgreeCheck, Accept, Reject, Close
-    s.update(Message::OpenTou);
+    receive_terms(&mut s);
+    s.update(Message::ToggleTouAgreeCheck);
     let mut ui = simulator_at(&s, SIZE_1024);
     ui.find("1. Respect all players.").expect("the lobby's terms");
     ui.click(t.tou_check.as_str()).expect("Agree checkbox");
@@ -969,7 +1025,7 @@ fn create_account_tou_and_credits_interaction() {
         Assets::synthetic(),
         WonInternetSnapshot { tou_text: String::new(), ..sample_login_snapshot() },
     );
-    bare.update(Message::OpenTou);
+    receive_terms(&mut bare);
     let mut ui = simulator_at(&bare, SIZE_1024);
     ui.find(t.tou_agree.as_str()).expect("the request to agree");
 
@@ -1109,6 +1165,18 @@ fn pixels_login_and_internet_lobby_800x600_and_1024x768() {
         let mut ui = simulator_at(&s, SIZE_1024);
         check(&mut ui, "won_internet_login_1024x768")
     };
+    // The server list without a rooms sidebar uses the narrow skill icon column.
+    // Keep a populated sample with real epoch and map labels and an active sort.
+    let mut servers = sample_lobby_snapshot(true);
+    servers.rooms.clear();
+    servers.games[0].starting_epoch = "Prehistoric Age".into();
+    servers.games[0].map_type = "Continental".into();
+    servers.games[2].starting_epoch = "Nano Age".into();
+    servers.games[2].map_type = "Mediterranean".into();
+    let mut s = WonRootScreen::new(Assets::synthetic(), servers);
+    s.update(Message::ServerList(server_list::Edit::Sort(Column::Name)));
+    check(&mut simulator_at(&s, SIZE_800), "won_internet_servers_800x600");
+
     let lobby_800 = {
         let s = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(true));
         let mut ui = simulator_at(&s, SIZE_800);
@@ -1293,6 +1361,35 @@ fn routing_prompts_survive_delayed_snapshots_without_reopening_after_cancel() {
 }
 
 #[test]
+fn login_help_opens_the_local_page_without_requesting_terms() {
+    theme::load_test_fonts();
+    for state in [ConnectionStatus::Connected, ConnectionStatus::Disconnected, ConnectionStatus::Connecting] {
+        let mut snap = sample_login_snapshot();
+        snap.connection_status = state;
+        let mut s = WonRootScreen::new(Assets::synthetic(), snap.clone());
+        assert_eq!(click_key(&s, SIZE_1024, "won_login_help"), [Message::OpenLoginHelp]);
+        assert_eq!(s.update(Message::OpenLoginHelp), [Action::OpenLoginHelp]);
+        snap.host_sub_view = Some(WonSubView::LoginHelp);
+        s.refresh_snapshot(snap.clone());
+        assert_eq!(s.sub_view(), WonSubView::LoginHelp);
+        simulator_at(&s, SIZE_1024).find(snap.texts.login_help_title.as_str()).expect("local help title");
+        assert!(!s.create_account_form().tou_accepted);
+        if state == ConnectionStatus::Connected {
+            check(&mut simulator_at(&s, SIZE_1024), "won_login_help_1024x768");
+            crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Login help", |size| s.view(size));
+        }
+        assert_eq!(click_key(&s, SIZE_1024, "won_login_overview"), [Message::OpenRootOverview]);
+        assert_eq!(s.update(Message::OpenRootOverview), [Action::SelectRootTab(RootTab::Internet)]);
+        assert_eq!(s.sub_view(), WonSubView::Login);
+        if state == ConnectionStatus::Connecting {
+            s.update(Message::LoginPasswordChanged("example".into()));
+            assert!(click_key(&s, SIZE_1024, "won_login_submit").is_empty());
+            assert!(s.update(Message::SubmitLogin).is_empty());
+        }
+    }
+}
+
+#[test]
 fn login_help_forms_route_only_valid_input_for_the_visible_panel() {
     theme::load_test_fonts();
     let mut s = WonRootScreen::new(Assets::synthetic(), sample_login_snapshot());
@@ -1378,6 +1475,8 @@ fn internet_settings_keep_the_active_session_and_reset_filters() {
     for size in [SIZE_1024, SIZE_800] {
         let mut screen = WonRootScreen::new(Assets::synthetic(), sample_lobby_snapshot(false));
         screen.update(Message::SetGameFilter(GameFilter::OpenOnly));
+        screen.update(Message::ServerList(server_list::Edit::Filter(Column::Name, "No match".into())));
+        assert!(screen.snapshot.filtered_games().is_empty());
         assert!(screen.update(Message::OpenOptions).is_empty());
         assert!(screen.options_active());
         let toggle = Edit::Change(Change::Internet(InternetOptionFlag::AutoAfk, true));
@@ -1390,6 +1489,7 @@ fn internet_settings_keep_the_active_session_and_reset_filters() {
         assert_eq!(click_key(&screen, size, "won_opt_reset"), [Message::Settings(reset.clone())]);
         assert_eq!(screen.update(Message::Settings(reset)), [WonInternetAction::Settings(Change::ResetFilters)]);
         assert_eq!(screen.snapshot.game_filter, GameFilter::All);
+        assert_eq!(screen.snapshot.filtered_games().len(), 3);
         screen.update(Message::OpenQuickPlay);
         assert!(!screen.options_active());
         assert!(screen.update(Message::Settings(Edit::Query)).is_empty());
@@ -1604,4 +1704,22 @@ fn friends_menu_layout_and_long_location_fit_sidebar() {
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Friends", |size| s.view(size));
     s.update(Message::Friends(friends::Edit::Menu(70_001)));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Friend options", |size| s.view(size));
+}
+
+#[test]
+fn pixels_friends_selection_and_options() {
+    theme::load_test_fonts();
+    for (main, size, edit, name) in [
+        (true, SIZE_800, friends::Edit::Select(70_001), "won_internet_friends_800x600"),
+        (false, SIZE_1024, friends::Edit::Menu(70_001), "won_internet_friend_options_1024x768"),
+    ] {
+        let mut s = friends_screen(main);
+        s.update(Message::Friends(friends::Edit::Show(true)));
+        s.update(Message::Friends(edit));
+        let sx = size.width / DESIGN.width;
+        let sy = size.height / DESIGN.height;
+        let panel = if main { Size::new(236.0 * sx, 238.0 * sy) } else { Size::new(262.0 * sx, 216.0 * sy) };
+        let mut ui = Simulator::with_size(Settings::default(), panel, s.lobby_view().friend_panel::<Cpu>(sx, sy));
+        check(&mut ui, name);
+    }
 }

@@ -37,6 +37,9 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     help_due: Option<u64>,
+    /// F11 cycles through no clock, game time and FPS.
+    clock_mode: u32,
+    pub(crate) blinking: BTreeMap<u32, u64>,
     pub(crate) player_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
@@ -50,7 +53,7 @@ pub(crate) struct HudModel {
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
-    pub(crate) saved_groups: [bool; super::hud::CTL_CONTROL_GROUP_COUNT],
+    pub(crate) saved_groups: [crate::screens::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) portrait: PortraitFace,
     pub(crate) box_visuals: BoxVisuals,
     /// The refusal message is throttled by button, across selection changes.
@@ -65,6 +68,12 @@ pub(crate) struct HudModel {
 #[cfg(not(test))]
 pub(crate) fn close() {
     super::mailbox::mailbox(|m| m.hud = HudModel::default());
+}
+
+#[cfg(not(test))]
+pub(crate) fn record_blink(index: u32, blinking: bool) {
+    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    super::mailbox::mailbox(|m| m.hud.set_blink(index, blinking, now));
 }
 
 pub(crate) fn record_visible(index: u32, shown: bool) {
@@ -95,11 +104,10 @@ pub(crate) fn box_index(slot: i64) -> Option<u32> {
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.
-#[cfg(not(test))]
-pub(crate) fn record_saved_group(group: u32, occupied: bool) {
+pub(crate) fn record_saved_group(group: u32, value: crate::screens::shells_saved::SavedGroup) {
     super::mailbox::mailbox(|m| {
         if let Some(slot) = m.hud.saved_groups.get_mut(group as usize) {
-            *slot = occupied;
+            *slot = value;
         }
     });
 }
@@ -166,10 +174,23 @@ pub(crate) fn record_player_color(index: u32, rgb: [f32; 3]) {
 }
 
 pub(crate) fn owns_control(index: u32) -> bool {
-    fixed_label(index)
+    // Unused statistics, the developer lists and hidden debug overlays have no runtime widgets.
+    matches!(index, 95..=99 | 224 | 254)
+        || fixed_label(index)
         || super::hud::fits_text(index)
         || super::hud::is_lag_icon(index)
         || super::hud::model_button(index)
+}
+
+/// The HUD hotkey and the periodic label refresh share this mode, even behind a dialog.
+#[cfg(not(test))]
+pub(crate) fn clock_mode(set: Option<u32>) -> u32 {
+    super::mailbox::mailbox(|m| {
+        if let Some(mode) = set {
+            m.hud.clock_mode = mode;
+        }
+        m.hud.clock_mode
+    })
 }
 
 /// Command generation is suppressed while targeting. The cancel button starts hidden.
@@ -248,6 +269,16 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
 }
 
 impl HudModel {
+    /// Turning blinking on shows the button. Turning it off preserves its explicit display mode.
+    fn set_blink(&mut self, index: u32, blinking: bool, now: u64) {
+        if !blinking {
+            self.blinking.remove(&index);
+        } else if let std::collections::btree_map::Entry::Vacant(entry) = self.blinking.entry(index) {
+            entry.insert(now);
+            self.shown.insert(index, true);
+        }
+    }
+
     fn set_help(&mut self, text: &[u8], delay_ms: u32, now: u64) {
         let index = super::hud::CTL_HELP_INFO;
         if text.is_empty() {
@@ -323,6 +354,11 @@ impl HudModel {
     }
 
     pub(crate) fn command(&self, slot: u32) -> Option<CommandFace> {
+        if let Some(group) =
+            slot.checked_sub(super::hud::CTL_CONTROL_GROUP_FIRST).and_then(|g| self.saved_groups.get(g as usize))
+        {
+            return Some(CommandFace { icon_id: group.icon_id, ..Default::default() });
+        }
         self.commands.get(&slot).copied()
     }
 

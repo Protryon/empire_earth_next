@@ -713,7 +713,27 @@ def join_password(g):
     g.iclick('lan_join_confirm', 'OK (the password)')
 
 
-def join_game(g, name, timeout, password=False):
+def check_browser_filters(g, name):
+    """Sort, hide the selected game, then bring it back with a matching name filter."""
+    select_joinable_game(g, 'browser sorting')
+    g.iclick('won_sort_name', 'sort by game name')
+    if iced_lan(g.raw()) != (1, 1):
+        raise RuntimeError('Sorting lost the selected game')
+    missing = 'nomatch' if 'nomatch' not in name.lower() else name + 'x'
+    g.itype('won_filter_name', missing, 'filter out this game')
+    g.wait_lobby(lambda _: iced_lan(g.raw()) == (0, 0) and
+                 not any(w['key'] == 'lan_game_row_0' for w in g.state()['iced'].values()),
+                 'the filtered game hidden and deselected', 10)
+    g.capture('lan-filter-hidden')
+    g.itype('won_filter_name', name[:4], 'match part of the hosted game name')
+    g.iced_widget('lan_game_row_0', 'game matching the name filter')
+    if iced_lan(g.raw()) != (0, 0):
+        raise RuntimeError('Showing the filtered game restored a stale selection')
+    g.capture('lan-filter-visible')
+    g.itype('won_filter_name', '', 'clear the game name filter')
+
+
+def join_game(g, name, timeout, password=False, browser_filters=False):
     """Waits for the iced LAN list to show a game (Refresh every 20 s), selects the first and joins it."""
     end = time.monotonic() + timeout
     last_refresh = time.monotonic()
@@ -726,6 +746,8 @@ def join_game(g, name, timeout, password=False):
             g.iclick('lan_refresh', 'Refresh')
         time.sleep(1)
     g.capture('lan-list')
+    if browser_filters:
+        check_browser_filters(g, name)
     if password:
         join_password(g)
     else:
@@ -785,6 +807,17 @@ def internet_smoke(g):
         g.wait(lambda s: not any(w['key'] == 'won_account_help_input' for w in s['iced'].values()),
                'account help closed', 30)
         g.iced_widget('won_login_username', 'login restored')
+    g.iclick('won_login_help', 'local login help')
+    g.iced_widget('won_login_help_body', 'login help page')
+    fixture_game.wait_iced_synced(g, 'login help drawn')
+    help_frame = g.capture('internet-login-help')
+    if help_frame is None or help_frame == previous:
+        raise RuntimeError('missing or unchanged local help page')
+    g.iclick('won_login_create', 'Create Account panel')
+    g.iced_widget('won_create_submit', 'account form drawn')
+    g.iclick('won_login_overview', 'restore announcements')
+    g.wait(lambda s: not any(w['key'] == 'won_create_submit' for w in s['iced'].values()),
+           'creation panel closed', 30)
     g.woninternet(5, 'simulate Internet Lobby')
     g.iclick('won_tab_quick_play', 'Quick Play tab')
     g.iced_widget('won_quick_play_now', 'Play Now button')
@@ -846,7 +879,9 @@ def exercise(a):
         host_game(host, a.game_name, password=password)
         if getattr(a, 'lobby_only', False):
             direct_connect_check(joiner)
-        join_game(joiner, a.game_name, a.discovery_timeout, password=bool(password))
+        summary['browser_filters'] = getattr(a, 'browser_filters', False)
+        join_game(joiner, a.game_name, a.discovery_timeout, password=bool(password),
+                  browser_filters=summary['browser_filters'])
         st = host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['clients'] >= 2, 'the joiner in the host\'s game', 60)
         host.note(f'LOBBY the game has {st["lobby"]["clients"]} clients')
         summary['staging'] = dict(host=st['lobby'], joiner=joiner.lobby()['lobby'])
@@ -959,6 +994,8 @@ def main():
                     help='one offline client opens both account help panels and Quick Play without submitting')
     ap.add_argument('--lobby-only', action='store_true',
                     help='stop with PASS after capturing the LAN/WON lobby and staging screens (for iced_compare --exercise won)')
+    ap.add_argument('--browser-filters', action='store_true',
+                    help='sort a selected game, hide and deselect it with a filter, then restore the row and join')
     ap.add_argument('--password-join', action='store_true',
                     help='host the game with a password; the joiner is asked for it, gives a wrong one first (the '
                          'lobby\'s message box), then the right one (iced_compare --exercise won captures both)')
@@ -973,7 +1010,7 @@ def main():
                     'slot fails the name check at the join)')
     ap.add_argument('--pt-rate', type=int, help='pin the PT rate (network.pt_rate.min = max = N)')
     a = ap.parse_args()
-    if a.internet_smoke and (a.password_join or a.launch_holds or a.lobby_only):
+    if a.internet_smoke and (a.browser_filters or a.password_join or a.launch_holds or a.lobby_only):
         ap.error('--internet-smoke runs separately from the LAN exercises')
     a.time_factor = None
     a.seed = MP_SEED if a.launch_holds else None

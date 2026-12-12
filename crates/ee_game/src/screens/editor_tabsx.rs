@@ -485,15 +485,27 @@ pub(crate) fn select_object_player(form: usize, role: crate::screens::editor_obj
 
 #[cfg(not(test))]
 pub(crate) fn cycle_object_filter(form: usize, filter: crate::screens::editor_object::ObjectFilter) {
+    crate::screens::editor_form_ffi::update_model(form, |m| m.object_fields.cycle(filter));
+}
+
+/// Preserve the callbacks of the original area and parent dropdowns. Selecting
+/// a nearby object was a plain combo choice with no additional side effects.
+#[cfg(not(test))]
+pub(crate) fn select_object_reference(
+    form: usize,
+    reference: crate::screens::editor_object::ObjectReference,
+    line: u32,
+) {
+    use crate::screens::editor_object::{ObjectReference, EE_SCREENS_SEOB_REFRESH, EE_SCREENS_SEOB_UPDATE_SELECTION};
+    crate::screens::editor_form_ffi::update_model(form, |m| reference.select(&mut m.object_fields, line));
+    let op = match reference {
+        ObjectReference::Parent => EE_SCREENS_SEOB_UPDATE_SELECTION,
+        ObjectReference::Area => EE_SCREENS_SEOB_REFRESH,
+        ObjectReference::Near => return,
+    };
     let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
     if tab != 0 {
-        calls::sets_sub_op(
-            tab,
-            TABSX_SCREEN_OBJECT,
-            crate::screens::editor_object::EE_SCREENS_SEOB_CYCLE_FILTER,
-            filter.id(),
-            0,
-        );
+        calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, op, 0, 0);
     }
 }
 
