@@ -41,8 +41,7 @@ use crate::lle_combo::ee_ui_combo_construct;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
 use crate::lle_hosts::{
     ee_ui_bitmap_host, ee_ui_button_host, ee_ui_file_combo_host, ee_ui_file_list_host, ee_ui_graph_host,
-    ee_ui_hotkey_host, ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host,
-    ee_ui_status_bar_host,
+    ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host, ee_ui_status_bar_host, FormEvents,
 };
 use crate::managerobj::EeUiManagerCall;
 use crate::mediaobj::{ee_ui_bitmap_call, EeUiBitmapCall, EeUiBitmapFields};
@@ -867,16 +866,14 @@ pub(crate) fn delete_part(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: i
 
 /// `new UIHotKey`.
 pub fn hot_key_new() -> *mut c_void {
-    core::ptr::without_provenance_mut(EeUiHotKey::create(ee_ui_hotkey_host).0)
+    core::ptr::without_provenance_mut(EeUiHotKey::create(&FormEvents).0)
 }
 
 /// `new UIHotKey(form, *other)`.
 pub fn hot_key_copy(form: *mut c_void, other: *const c_void) -> *mut c_void {
     match crate::direct::hotkey(other as *mut c_void) {
-        Some(src) => {
-            core::ptr::without_provenance_mut(EeUiHotKey::create_copy(ee_ui_hotkey_host, &src, form as usize).0)
-        }
-        None => core::ptr::without_provenance_mut(EeUiHotKey::create(ee_ui_hotkey_host).0),
+        Some(src) => core::ptr::without_provenance_mut(EeUiHotKey::create_copy(&FormEvents, &src, form as usize).0),
+        None => core::ptr::without_provenance_mut(EeUiHotKey::create(&FormEvents).0),
     }
 }
 
