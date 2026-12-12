@@ -122,9 +122,9 @@ fn the_form() {
     let mut f = Fake::default();
     assert_eq!(run(&mut f, EE_SCREENS_MF_OP_ICON_BAR_UPDATE, 0, 0).0, Some(0));
     let mut f = Fake::default();
-    f.answer("mf_control", &[6]);
-    assert_eq!(run(&mut f, EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH, 12, 0).0, Some(1));
-    assert_eq!(f.calls(), format!("mf_control(64, 12)\nshell_op(6, {})", EE_SCREENS_SKOP_SG_REFRESH));
+    f.answer("current_player", &[1]);
+    assert_eq!(run(&mut f, EE_SCREENS_MF_OP_SAVED_GROUP_REFRESH, 215, 0).0, Some(1));
+    assert_eq!(f.calls(), "current_player()\nplayer_group(3)");
     let mut f = Fake::default();
     let (_, io) = {
         f.out("team_wonder_countdown", 99).answer("team_wonder_countdown", &[77]);
@@ -221,7 +221,6 @@ fn the_mouse_modes_round_9() {
         EE_SCREENS_MF_OP_PLAY_SOUND,
         EE_SCREENS_MF_OP_MEDIA,
         EE_SCREENS_MF_OP_MEDIA_OLD,
-        EE_SCREENS_MF_OP_BG_TEXTURE,
         EE_SCREENS_MF_OP_CALAMITY_CLASS,
         EE_SCREENS_MF_OP_POST_SHOW_DIALOG,
     ] {

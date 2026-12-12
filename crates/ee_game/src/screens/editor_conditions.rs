@@ -39,10 +39,6 @@ const PLAYER_DIPLOMACY: u32 = 5;
 const GAME_ATTRIBUTE: u32 = 6;
 const CHAT_MESSAGE: u32 = 7;
 
-/// `kSETSConditionTitleLabel`, `kSETSConditionTypeComboBox`, `kSETriggerScreenNameEditBox`, `NameLabel`,
-/// `DuplicateButton`, `DeleteButton`: what the always-true type hides while shown.
-pub const EE_SCREENS_SECT_ALWAYS_TRUE_CONTROLS: [i32; 6] = [0x8fc, 0x8fd, 0x7db, 0x7dc, 0x7d6, 0x7d7];
-
 /// Every condition type (`EESETSCondition::mTypes`): the research type's technologies (`mTechnologies`, listed on
 /// its first Show) and the player attribute type's radio buttons' event (`mEvent`).
 #[derive(Debug, Default)]
@@ -68,7 +64,7 @@ impl ConditionTypes {
     /// The type `ty`'s slot (`EE_SCREENS_SEET_STORE`, `_HIDE`, `_LOAD`, `_SHOW`).
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Cx<H>, ty: u32, slot: u32) {
         match ty {
-            ALWAYS_TRUE => always_true(c, slot),
+            ALWAYS_TRUE => {} // The editor model hides the built-in entry controls.
             PLAYER_ATTRIBUTE => self.player_attribute(c, slot),
             PLAYER_TECHNOLOGY => self.player_technology(c, slot),
             TRIGGER_ATTRIBUTE => trigger_attribute(c, slot),
@@ -271,19 +267,6 @@ fn attribute_names<H: SeplHost + ?Sized>(c: &mut Cx<H>) -> Vec<Vec<u8>> {
         out.push(c.string(id));
     }
     out
-}
-
-/// `EESETSCTAlwaysTrue`: its Show hides the condition title, type combo box and the entry's name, duplicate and
-/// delete controls; its Hide shows them again.
-fn always_true<H: SeplHost + ?Sized>(c: &mut Cx<H>, slot: u32) {
-    let shown = match slot {
-        EE_SCREENS_SEET_HIDE => true,
-        EE_SCREENS_SEET_SHOW => false,
-        _ => return,
-    };
-    for id in EE_SCREENS_SECT_ALWAYS_TRUE_CONTROLS {
-        c.form_display(id, shown);
-    }
 }
 
 /// `EESETSCTChatMessage`: a chat message contains a text.
@@ -653,11 +636,10 @@ mod tests {
     }
 
     #[test]
-    fn always_true_shows_and_hides_the_six_controls() {
+    fn always_true_never_touches_form_controls() {
         let mut f = EeScenarioConditionFields::default();
         let h = run(ALWAYS_TRUE, EE_SCREENS_SEET_SHOW, &mut f, &ConditionTypes::default());
-        assert_eq!(h.ops.len(), 6);
-        assert!(h.ops.iter().all(|(op, i)| *op == EE_SCREENS_SEET_OP_FORM_DISPLAY && i[3] == 0));
+        assert!(h.ops.is_empty());
         let h = run(ALWAYS_TRUE, EE_SCREENS_SEET_STORE, &mut f, &ConditionTypes::default());
         assert!(h.ops.is_empty());
     }

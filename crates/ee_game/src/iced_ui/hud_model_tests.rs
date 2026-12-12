@@ -390,3 +390,18 @@ fn fixture_orders_require_a_bound_command_and_a_visible_widget() {
     hud.clear_commands();
     assert_eq!(hud.fixture_command_center(18, &probes), None);
 }
+
+#[test]
+fn unit_panel_blocks_world_clicks_only_inside_visible_inclusive_edges() {
+    use crate::iced_ui::hud::{Form11Db, BG_UNIT_INFO_TRANSLUCENT};
+    let mut model = super::HudModel::default();
+    let db = Form11Db::builtin();
+    let size = (999.0, 999.0);
+    assert!(!model.unit_info_contains(&db, size, 0.0, 721.0));
+    model.backgrounds.insert(BG_UNIT_INFO_TRANSLUCENT, true);
+    assert!(model.unit_info_contains(&db, size, 0.0, 721.0));
+    assert!(model.unit_info_contains(&db, size, 169.0, 941.0));
+    assert!(!model.unit_info_contains(&db, size, 170.0, 941.0));
+    assert!(!model.unit_info_contains(&db, size, 169.0, 942.0));
+    assert!(!model.unit_info_contains(&db, size, 0.0, 720.0));
+}

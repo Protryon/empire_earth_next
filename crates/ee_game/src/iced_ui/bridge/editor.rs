@@ -598,6 +598,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
+        if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
+            return crate::screens::editor_form_ffi::player_check(self.0 as usize, check).1;
+        }
         <Self as scenario_editor::ScenarioEditorHost>::is_checked(self, control)
     }
 
@@ -606,6 +609,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
+        if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
+            return crate::screens::editor_form_ffi::player_check(self.0 as usize, check).0;
+        }
         <Self as scenario_editor::ScenarioEditorHost>::is_visible(self, control)
     }
 
@@ -701,7 +707,12 @@ pub(crate) fn dispatch_editor_subscreens_action(form: Cpp, action: editor_subscr
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
         editor_subscreens::Action::TriggerControl(control) => {
-            if !dispatch_toolbar(control) {
+            if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(control) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |m| {
+                    let value = check.value(&mut m.player_checks);
+                    *value = !*value;
+                });
+            } else if !dispatch_toolbar(control) {
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
                     let mut f = [0.0f32; 4];
@@ -839,6 +850,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     }
     fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
         self.1.trigger_statement
+    }
+    fn trigger_types(&mut self) -> crate::screens::editor_subscreens::TriggerTypes {
+        self.1.trigger_types
     }
     fn object_fields(&mut self) -> crate::screens::editor_object::ObjectFields {
         self.1.object_fields.clone()
@@ -1023,6 +1037,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::CommitObjectCounts => {
             crate::screens::editor_tabsx::commit_object_counts(form as usize)
+        }
+        editor_triggers::Action::SelectTriggerType(choice) => {
+            crate::screens::editor_tabsx::select_trigger_type(form as usize, choice)
         }
         editor_triggers::Action::SelectObjectUnit(line) => {
             crate::screens::scenario_editor_ffi::select_object_unit(form as usize, line);

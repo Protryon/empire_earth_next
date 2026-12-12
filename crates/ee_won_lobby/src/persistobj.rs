@@ -1337,6 +1337,30 @@ fn lobby() -> Option<PersistRef> {
     crate::lobbyprv::game_persist()
 }
 
+fn names_for_login(data: &EeWonPersist) -> crate::lanview::LoginNames {
+    let mut list = crate::lanview::LoginNames::default();
+    let mut latest = 0;
+    for i in 0..data.users.len() {
+        let name = WonText::from_units(data.users.units_at(i)).to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let last_use = data.users.at(i).last_use;
+        if last_use > latest {
+            latest = last_use;
+            list.selected = Some(list.names.len());
+        }
+        list.names.push(name);
+    }
+    list
+}
+
+pub(crate) fn login_names() -> crate::lanview::LoginNames {
+    let Some(data) = lobby() else { return Default::default() };
+    let guard = data.0.lock().unwrap_or_else(|e| e.into_inner());
+    names_for_login(&guard)
+}
+
 /// Invokes a persist call on `p` (or returns `no_data` if `None`) with owned `Vec<u32>` texts.
 fn call_on(
     p: Option<&PersistRef>,

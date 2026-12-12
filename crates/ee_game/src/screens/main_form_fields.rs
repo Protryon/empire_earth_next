@@ -40,13 +40,11 @@ pub struct EeScreensMainFormFields {
 }
 
 /// `EEUIFMainGame`'s C++ objects (ee/EEUIFMainGame.h; UI lane round 15), as untyped pointers the C++ casts at
-/// its uses: the unit information background, the wheel zoom and grab scroll events, the error strings' lock, the
+/// its uses: the wheel zoom and grab scroll events, the error strings' lock, the
 /// unit hack, the 200 ms poll and the mouse actions (scroll, click, lasso, build, calamity); and its wall and gate
 /// placements (LLE/UI round 4); the main panel group (game core round 26; the C++ reads it typed).
 #[derive(Clone, Debug, PartialEq)]
 pub struct EeScreensMainFormObjects {
-    /// the background 0x64 (Open)
-    pub mUnitInfoBackground: *mut c_void,
     /// a `UIEvent*` (EE_SCREENS_CAM_WHEEL_ZOOM)
     pub mWheelZoom: *mut c_void,
     /// a `UIEvent*`: the middle button's pressed and unpressed event (EECreateGrabScroll)

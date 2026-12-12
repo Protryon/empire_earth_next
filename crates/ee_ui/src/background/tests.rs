@@ -205,7 +205,7 @@ fn screen_rectangles() {
 
 /// `UIFullBackground::LoadBackground`'s tile names against the real C++ (`golden_bg.txt`, its `full` cases: 60 file
 /// names with and without an extension, a `.` in a directory, UTF-8, grids up to 16 x 16, each tile's `LoadTexture`
-/// name a trace line; `background_table/tests.rs` has the driver).
+/// name a trace line; `replay_file.rs` has the driver).
 #[test]
 fn full_tile_names_replay_the_cpp_golden() {
     let lines: Vec<&str> = include_str!("../golden_bg.txt").lines().collect();
@@ -216,7 +216,7 @@ fn full_tile_names_replay_the_cpp_golden() {
             continue;
         }
         cases += 1;
-        let mut name = crate::background_table::tests::unhex(t[3]);
+        let mut name = crate::replay_file::unhex(t[3]);
         name.push(0);
         let (columns, rows): (u32, u32) = (t[5].parse().unwrap(), t[7].parse().unwrap());
         let loaded: Vec<&str> = lines[i + 1..]
@@ -229,7 +229,7 @@ fn full_tile_names_replay_the_cpp_golden() {
         for row in 0..rows {
             for column in 0..columns {
                 let tile = full_tile_name(&name, row, column);
-                want.push(crate::background_table::tests::hex(&tile[..tile.len() - 1]));
+                want.push(crate::replay_file::hex(&tile[..tile.len() - 1]));
             }
         }
         assert_eq!(loaded, want, "{line}");

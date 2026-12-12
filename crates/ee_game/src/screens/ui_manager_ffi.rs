@@ -51,9 +51,6 @@ pub fn ee_screens_ui_manager_construct(call: *mut c_void) {
 pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
     #[cfg(not(test))]
     {
-        fn create_bg(manager: usize, table: usize) -> usize {
-            crate::screens::ui_manager_calls::create_background(&mut crate::screens::game_cpp::Ffi, manager, table)
-        }
         fn create_ctl(manager: usize, table: usize) -> usize {
             crate::screens::ui_manager_calls::create_control(&mut crate::screens::game_cpp::Ffi, manager, table)
         }
@@ -66,7 +63,6 @@ pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
         ee_ui::lle_hosts::register_manager_hooks(ee_ui::lle_hosts::ManagerHooks {
             creates_toolkit_form: crate::iced_ui::creates_toolkit_form,
             creates_toolkit_control: crate::iced_ui::creates_toolkit_control,
-            create_background: create_bg,
             create_control: create_ctl,
             create_form,
             create_control_event: |id| {

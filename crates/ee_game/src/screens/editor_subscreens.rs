@@ -1,14 +1,6 @@
-//! The scenario editor's trigger tab condition and effect screens whole in Rust (`EESETSCondition`, once
-//! `EESETSCondition.cpp`, and `EESETSEffect`, once the screen half of `EESETSEffect.cpp`): the type title and combo
-//! box they make (records for the shared maker, `EeScreensSeplCtl`), their shared controls
-//! (`EESETSConditionControls`, `EESETSEffectControls`, made and deleted by the types' host), the condition or effect
-//! the trigger tab's list selects (stored, loaded, named), the type switch, the list's operations, and their types
-//! (`editor_conditions.rs`, `editor_effects.rs`).
-//!
-//! Two hosts: the shared maker's (`ee_screenscpp_sepl`: the title and the type combo box, by handle) and the types'
-//! (`ee_screenscpp_sect` / `ee_screenscpp_seet`: the controls by array, the entry, the scenario's list and the trigger
-//! tab). A host call can come back into a screen (picking a line of the type combo box runs `ChangeConditionType`):
-//! the screens are used through `&self`, their type a `Cell`.
+//! The condition and effect pages own the current type and its controls. The editor model
+//! carries the requested type while the previous type hides, so a callback can still
+//! access its old fields. Release the model lock before calling the host.
 
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -20,16 +12,12 @@ use core::cell::Cell;
 
 use crate::screens::editor_conditions::{ConditionTypes, Cx};
 use crate::screens::editor_effects::*;
+use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_object::{
-    screen_event, EE_SCREENS_SEOB_SM_DELETE, EE_SCREENS_SEOB_SM_DOWN, EE_SCREENS_SEOB_SM_DUPLICATE,
-    EE_SCREENS_SEOB_SM_NEW, EE_SCREENS_SEOB_SM_SORT, EE_SCREENS_SEOB_SM_UP, EE_SCREENS_SEPL_COMBO_LINES_STRINGS,
-    EE_SCREENS_SEPL_COMBO_PLAIN, EE_SCREENS_SEPL_ON_SELECTION,
+    EE_SCREENS_SEOB_SM_DELETE, EE_SCREENS_SEOB_SM_DOWN, EE_SCREENS_SEOB_SM_DUPLICATE, EE_SCREENS_SEOB_SM_NEW,
+    EE_SCREENS_SEOB_SM_SORT, EE_SCREENS_SEOB_SM_UP,
 };
-use crate::screens::editor_players::{
-    delete, display, rect, set_selection, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_FG, EE_SCREENS_SEPL_LABEL,
-    EE_SCREENS_SEPL_LIST_COMBO, YELLOW_BG,
-};
-use crate::screens::scenario_editor::{EE_SCREENS_SE_CHANGE_CONDITION_TYPE, EE_SCREENS_SE_CHANGE_EFFECT_TYPE};
+use crate::screens::editor_players::SeplHost;
 
 // ---- the screens' slots (`ee_screens_secd_call`'s and `ee_screens_sefx_call`'s `what`)
 
@@ -41,17 +29,41 @@ pub const EE_SCREENS_SESC_DUPLICATE: u32 = 5;
 pub const EE_SCREENS_SESC_NEW: u32 = 6;
 pub const EE_SCREENS_SESC_ACTIVATE: u32 = 7;
 pub const EE_SCREENS_SESC_STORE: u32 = 8;
-pub const EE_SCREENS_SESC_HIDE: u32 = 9;
 pub const EE_SCREENS_SESC_LOAD: u32 = 10;
-pub const EE_SCREENS_SESC_SHOW: u32 = 11;
 pub const EE_SCREENS_SESC_REFRESH: u32 = 12;
 /// `ChangeConditionType` / `ChangeEffectType`; `ChangeEffectAction`.
 pub const EE_SCREENS_SESC_CHANGE_TYPE: u32 = 13;
 pub const EE_SCREENS_SESC_CHANGE_ACTION: u32 = 14;
 
-/// The trigger tab's control groups of the condition and effect screens.
-const GROUP_CONDITION: u32 = 12;
-const GROUP_EFFECT: u32 = 13;
+/// Scenario type IDs, including the two built-in entries (ID 0) which have no selector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TriggerTypes {
+    pub condition: u32,
+    pub effect: u32,
+}
+
+impl Default for TriggerTypes {
+    fn default() -> Self {
+        Self { condition: C_PLAYER_ATTRIBUTE, effect: 1 }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypeChoice {
+    Condition(u32),
+    Effect(u32),
+}
+
+impl TypeChoice {
+    pub fn select(self, types: &mut TriggerTypes) -> bool {
+        match self {
+            Self::Condition(id @ 2..=7) => types.condition = id,
+            Self::Effect(id @ 1..=6) => types.effect = id,
+            _ => return false,
+        }
+        true
+    }
+}
 
 /// `kSMConditionAlwaysTrue`, `Object`, `PlayerAttribute`, `PlayerTechnology`, `TriggerAttribute`,
 /// `PlayerDiplomacy`, `ChatMessageContains`.
@@ -66,43 +78,6 @@ const C_CHAT_MESSAGE: u32 = 7;
 /// An entry: its packed scenario store id (the host's `EE_SCREENS_SEET_OP_ENTRY`); its record is read and written in
 /// the store by that id (`with_cx`, `with_fx`), never through an address.
 type Entry = Option<usize>;
-
-/// The title label and the type combo box of a condition or effect screen (control group `g`, ids `ids`): the title
-/// at (329, 504), the combo box 4 pixels below it with the six strings from `first`, its selection-changed event
-/// `code`.
-#[allow(clippy::too_many_arguments)]
-fn make_title_and_combo<S: SeplHost + ?Sized>(
-    s: &mut S,
-    form: usize,
-    index: &mut u32,
-    ids: (u32, u32),
-    title: u32,
-    first: u32,
-    code: u32,
-    g: u32,
-) -> (usize, usize) {
-    let mut m = Maker { h: s, form, index: *index };
-    let t = m.make(
-        EeScreensSeplCtl::new(EE_SCREENS_SEPL_LABEL, ids.0, 329.0, 504.0, 200.0, 20.0)
-            .string(title)
-            .flags(EE_SCREENS_SEPL_FG)
-            .bg(YELLOW_BG)
-            .group(g),
-    );
-    let y = rect(m.h, t)[3] + 4.0;
-    let c = m.make(
-        EeScreensSeplCtl::new(EE_SCREENS_SEPL_LIST_COMBO, ids.1, 329.0, y, 200.0, 20.0)
-            .flags(EE_SCREENS_SEPL_FG)
-            .text(0, first, 6)
-            .bg(1.0)
-            .bg2(YELLOW_BG)
-            .group(g)
-            .extra([EE_SCREENS_SEPL_COMBO_PLAIN, EE_SCREENS_SEPL_COMBO_LINES_STRINGS, 2, 1]),
-    );
-    *index = m.index;
-    screen_event(s, c, code, EE_SCREENS_SEPL_ON_SELECTION);
-    (t, c)
-}
 
 /// One call's context of a screen over the types' host: the controls and the entry, the types' handle. It carries no
 /// record: the entry's numbers are only reached through `with_cx` / `with_fx`.
@@ -168,47 +143,35 @@ fn list_op(what: u32, k: i32) -> Option<(i32, i32)> {
 
 // ---- the condition screen
 
-/// The condition screen (`EESETSCondition`): its controls, title, type combo box, types and current type.
+/// The condition screen (`EESETSCondition`): its controls, types and current type.
 #[derive(Debug, Default)]
 pub struct ConditionScreen {
+    model: SharedEditorModel,
     pub controls: usize,
-    pub title: usize,
-    pub type_combo: usize,
     pub types: ConditionTypes,
     pub ty: Cell<u32>,
 }
 
 impl ConditionScreen {
-    /// The constructor: the controls, the title, the type combo box (group 12) from the control index `*index`
-    /// (advanced), the seven types; the object condition first.
-    pub fn new<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(
+    pub(crate) fn new<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(
         s: &mut S,
         h: &mut H,
         form: usize,
         index: &mut u32,
+        model: SharedEditorModel,
     ) -> ConditionScreen {
         let controls = at::<H, ()>(h, 0, None, 0).controls_new(form, index);
         make_controls(s, h, controls, form, index, &condition_controls());
-        let (title, type_combo) = make_title_and_combo(
-            s,
-            form,
-            index,
-            (0x8fc, 0x8fd),
-            IDS_TYPE_OF_CONDITION,
-            IDS_TRIGGER_CONDITION_TYPE_FIRST,
-            EE_SCREENS_SE_CHANGE_CONDITION_TYPE,
-            GROUP_CONDITION,
-        );
+        // Preserve the form slots of the now model-owned title and selector.
+        *index += 2;
         let types = ConditionTypes::new(&mut at(h, controls, None, 0));
-        ConditionScreen { controls, title, type_combo, types, ty: Cell::new(C_OBJECT) }
+        ConditionScreen { controls, model, types, ty: Cell::new(C_OBJECT) }
     }
 
-    /// The destructor: the controls, the type combo box, the title, then the types.
+    /// The destructor: the controls, then the types.
     pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H) {
         delete_controls(s, h, self.controls, &CONDITION_DELETE_ORDER);
         at::<H, ()>(h, self.controls, None, 0).controls_free();
-        delete(s, self.type_combo);
-        delete(s, self.title);
         self.types.destroy(&mut at(h, self.controls, None, 0));
     }
 
@@ -244,7 +207,7 @@ impl ConditionScreen {
     }
 
     /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
-    pub fn call<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, what: u32, sel: i32) {
+    pub fn call<H: SeplHost + ?Sized>(&self, h: &mut H, what: u32, sel: i32) {
         if let Some((op, k)) = list_op(what, sel.wrapping_add(1)) {
             self.cx(h, None).list(op, k);
             return;
@@ -262,6 +225,7 @@ impl ConditionScreen {
                 }
                 if self.ty.get() == C_ALWAYS_TRUE || self.ty.get() == C_OBJECT {
                     self.ty.set(C_PLAYER_ATTRIBUTE);
+                    self.model.lock().trigger_types.condition = C_PLAYER_ATTRIBUTE;
                 }
                 self.type_call(h, EE_SCREENS_SEET_SHOW, None);
                 self.refresh(h, sel);
@@ -277,20 +241,11 @@ impl ConditionScreen {
                     }
                 });
             }
-            EE_SCREENS_SESC_HIDE => {
-                display(s, self.title, false);
-                display(s, self.type_combo, false);
-            }
-            EE_SCREENS_SESC_LOAD => self.load(s, h, sel),
-            EE_SCREENS_SESC_SHOW => {
-                display(s, self.title, true);
-                display(s, self.type_combo, true);
-            }
+            EE_SCREENS_SESC_LOAD => self.load(h, sel),
             EE_SCREENS_SESC_REFRESH => self.refresh(h, sel),
             EE_SCREENS_SESC_CHANGE_TYPE => {
                 let e = self.entry(h, sel);
-                let picked = self.cx(h, None).handle_selection(self.type_combo).unwrap_or(0);
-                let ty = picked.wrapping_add(2);
+                let ty = self.model.lock().trigger_types.condition;
                 if ty == self.ty.get() {
                     return;
                 }
@@ -309,7 +264,7 @@ impl ConditionScreen {
 
     /// `Load`: the selected condition's name and text, its type shown and loaded (an object condition keeps its
     /// own screen).
-    fn load<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, sel: i32) {
+    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) {
         let Some(e) = self.entry(h, sel) else { return };
         let entry_ty = self.with_cx(h, Some(e), |c| {
             show_texts(c);
@@ -318,9 +273,7 @@ impl ConditionScreen {
         if self.ty.get() != entry_ty as u32 {
             self.type_call(h, EE_SCREENS_SEET_HIDE, None);
             self.ty.set(entry_ty as u32);
-            if entry_ty > C_OBJECT as u32 {
-                set_selection(s, self.type_combo, entry_ty.wrapping_sub(2) as u32);
-            }
+            self.model.lock().trigger_types.condition = entry_ty;
             if entry_ty != C_OBJECT as u32 {
                 self.type_call(h, EE_SCREENS_SEET_SHOW, None);
             }
@@ -369,47 +322,35 @@ impl ConditionScreen {
 
 // ---- the effect screen
 
-/// The effect screen (`EESETSEffect`): its controls, title, type combo box, types and current type.
+/// The effect screen (`EESETSEffect`): its controls, types and current type.
 #[derive(Debug, Default)]
 pub struct EffectScreen {
+    model: SharedEditorModel,
     pub controls: usize,
-    pub title: usize,
-    pub type_combo: usize,
     pub types: EffectTypes,
     pub ty: Cell<u32>,
 }
 
 impl EffectScreen {
-    /// The constructor: the controls, the title, the type combo box (group 13) from the control index `*index`
-    /// (advanced), the seven types; the object effect first.
-    pub fn new<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(
+    pub(crate) fn new<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(
         s: &mut S,
         h: &mut H,
         form: usize,
         index: &mut u32,
+        model: SharedEditorModel,
     ) -> EffectScreen {
         let controls = at::<H, ()>(h, 0, None, 0).controls_new(form, index);
         make_controls(s, h, controls, form, index, &effect_controls());
-        let (title, type_combo) = make_title_and_combo(
-            s,
-            form,
-            index,
-            (0x960, 0x961),
-            IDS_TYPE_OF_EFFECT,
-            IDS_TRIGGER_EFFECT_TYPE_FIRST,
-            EE_SCREENS_SE_CHANGE_EFFECT_TYPE,
-            GROUP_EFFECT,
-        );
+        // Preserve the form slots of the now model-owned title and selector.
+        *index += 2;
         let types = EffectTypes::new(&mut at(h, controls, None, 0));
-        EffectScreen { controls, title, type_combo, types, ty: Cell::new(1) }
+        EffectScreen { controls, model, types, ty: Cell::new(1) }
     }
 
-    /// The destructor: the controls, the title, the type combo box, then the types (`me`: their handle).
+    /// The destructor: the controls, then the types (`me`: their handle).
     pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, me: usize) {
         delete_controls(s, h, self.controls, &EFFECT_DELETE_ORDER);
         at::<H, ()>(h, self.controls, None, me).controls_free();
-        delete(s, self.title);
-        delete(s, self.type_combo);
         self.types.destroy(&mut at(h, self.controls, None, me));
     }
 
@@ -451,14 +392,7 @@ impl EffectScreen {
 
     /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`); `me`
     /// is the types' handle (their events carry it).
-    pub fn call<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(
-        &self,
-        s: &mut S,
-        h: &mut H,
-        me: usize,
-        what: u32,
-        sel: i32,
-    ) {
+    pub fn call<H: SeplHost + ?Sized>(&self, h: &mut H, me: usize, what: u32, sel: i32) {
         if let Some((op, k)) = list_op(what, sel.wrapping_add(1)) {
             self.fx(h, None, me).list(op, k);
             if what == EE_SCREENS_SESC_DELETE {
@@ -489,15 +423,7 @@ impl EffectScreen {
                     c.e().mType = self.ty.get() as u32;
                 });
             }
-            EE_SCREENS_SESC_HIDE => {
-                display(s, self.type_combo, false);
-                display(s, self.title, false);
-            }
-            EE_SCREENS_SESC_LOAD => self.load(s, h, me, sel),
-            EE_SCREENS_SESC_SHOW => {
-                display(s, self.type_combo, true);
-                display(s, self.title, true);
-            }
+            EE_SCREENS_SESC_LOAD => self.load(h, me, sel),
             EE_SCREENS_SESC_REFRESH => {
                 if let Some(e) = self.entry(h, sel) {
                     self.type_call(h, me, EE_SCREENS_SEET_UPDATE_NAME, Some(e));
@@ -505,8 +431,7 @@ impl EffectScreen {
             }
             EE_SCREENS_SESC_CHANGE_TYPE => {
                 let e = self.entry(h, sel);
-                let picked = self.fx(h, None, me).handle_selection(self.type_combo).unwrap_or(0);
-                let ty = picked.wrapping_add(1);
+                let ty = self.model.lock().trigger_types.effect;
                 if ty == self.ty.get() {
                     return;
                 }
@@ -529,8 +454,8 @@ impl EffectScreen {
         }
     }
 
-    /// `Load`: the selected effect's name and text, its type shown (the no-effect type twice) and loaded.
-    fn load<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H, me: usize, sel: i32) {
+    /// `Load`: the selected effect's name and text, its type shown and loaded.
+    fn load<H: SeplHost + ?Sized>(&self, h: &mut H, me: usize, sel: i32) {
         let Some(e) = self.entry(h, sel) else { return };
         let entry_ty = self.with_fx(h, Some(e), me, |c| {
             show_texts(c);
@@ -538,17 +463,8 @@ impl EffectScreen {
         });
         self.type_call(h, me, EE_SCREENS_SEET_HIDE, None);
         self.ty.set(entry_ty as u32);
-        if entry_ty != 0 {
-            set_selection(s, self.type_combo, entry_ty.wrapping_sub(1) as u32);
-            // the original compares an unset selection when there is none: not shown then
-            let picked = self.fx(h, None, me).handle_selection(self.type_combo);
-            if picked.map(|p| p.wrapping_add(1)) == Some(self.ty.get()) {
-                self.type_call(h, me, EE_SCREENS_SEET_SHOW, None);
-            }
-        } else {
-            self.type_call(h, me, EE_SCREENS_SEET_SHOW, None);
-        }
-        if self.ty.get() == 0 {
+        self.model.lock().trigger_types.effect = entry_ty;
+        if (1..=6).contains(&entry_ty) {
             self.type_call(h, me, EE_SCREENS_SEET_SHOW, None);
         }
         self.type_call(h, me, EE_SCREENS_SEET_LOAD, Some(e));
@@ -565,7 +481,6 @@ mod tests {
     struct Log {
         ops: Vec<(u32, [usize; 3], [i32; 4])>,
         effect: ee_sim::ids::ScenarioElementId,
-        selection: i32,
         /// a combo box's selection (`EE_SCREENS_SEET_OP_SELECTION`; none: 0)
         picks: Option<i32>,
     }
@@ -585,7 +500,6 @@ mod tests {
                     unsafe { *(p[2] as *mut usize) = self.effect.to_raw() as usize };
                     0
                 }
-                EE_SCREENS_SEET_OP_HANDLE_SELECTION => self.selection,
                 EE_SCREENS_SEET_OP_SELECTION => self.picks.unwrap_or(0),
                 EE_SCREENS_SEET_OP_RECT => {
                     *f = [0.0; 4];
@@ -596,16 +510,32 @@ mod tests {
         }
     }
 
-    fn log(ty: u32, selection: i32) -> Log {
+    fn log(ty: u32) -> Log {
         let effect = ee_sim::scenario::store::new_element(ee_sim::scenario::lists::EE_SCENARIO_LIST_EFFECTS).unwrap();
         ee_sim::scenario::store::with_effect_mut(effect, |e| {
             e.mFields = EeScenarioEffectFields { mType: ty as u32, ..Default::default() };
         });
-        Log { ops: Vec::new(), effect, selection, picks: None }
+        Log { ops: Vec::new(), effect, picks: None }
     }
 
     fn effect_type(h: &Log) -> u32 {
         ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields.mType).unwrap()
+    }
+
+    #[test]
+    fn model_selectors_keep_the_following_control_indices() {
+        struct Empty;
+        impl SeplHost for Empty {
+            fn op(&mut self, _: u32, _: [usize; 3], _: &mut [i32; 4], _: &mut [f32; 4]) -> i32 {
+                0
+            }
+        }
+        let mut index = 151;
+        let model = SharedEditorModel::default();
+        let _condition = ConditionScreen::new(&mut Empty, &mut Empty, 0, &mut index, model.clone());
+        assert_eq!(index, 176);
+        let _effect = EffectScreen::new(&mut Empty, &mut Empty, 0, &mut index, model);
+        assert_eq!(index, 227);
     }
 
     #[test]
@@ -631,8 +561,8 @@ mod tests {
         assert_eq!(list_op(EE_SCREENS_SESC_SORT, 5), Some((EE_SCREENS_SEOB_SM_SORT, 0)));
         assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
-        let (mut s, mut h) = (log(0, 0), log(0, 0));
-        screen.call(&mut s, &mut h, 0, EE_SCREENS_SESC_DELETE, 2);
+        let mut h = log(0);
+        screen.call(&mut h, 0, EE_SCREENS_SESC_DELETE, 2);
         assert_eq!(h.ops[0].0, EE_SCREENS_SEET_OP_LIST);
         assert_eq!((h.ops[0].2[2], h.ops[0].2[3]), (EE_SCREENS_SEOB_SM_DELETE, 3));
         // then the trigger type's hide: five controls
@@ -642,8 +572,8 @@ mod tests {
     #[test]
     fn effect_store_writes_the_type_and_the_texts() {
         let screen = EffectScreen { ty: Cell::new(0), ..Default::default() };
-        let (mut s, mut h) = (log(0, 0), log(4, 0));
-        screen.call(&mut s, &mut h, 0, EE_SCREENS_SESC_STORE, 0);
+        let mut h = log(4);
+        screen.call(&mut h, 0, EE_SCREENS_SESC_STORE, 0);
         // the type written back to the effect in the scenario store, by its id
         assert_eq!(effect_type(&h), 0);
         let ops: Vec<u32> = h.ops.iter().map(|o| o.0).collect();
@@ -664,10 +594,10 @@ mod tests {
     #[test]
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
-        let (mut s, mut h) = (log(0, 0), log(3, 0));
+        let mut h = log(3);
         // the trigger and state combo boxes' picks
         h.picks = Some(5);
-        screen.call(&mut s, &mut h, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
+        screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_ACTION, 0);
         let numbers = ee_sim::scenario::store::with_effect(h.effect, |e| e.mFields).unwrap();
         assert_eq!((numbers.mTrigger, numbers.mTriggerState, numbers.mType), (5, 5, 3));
     }
@@ -675,33 +605,42 @@ mod tests {
     #[test]
     fn change_type_does_nothing_for_the_shown_type() {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
-        let (mut s, mut h) = (log(0, 0), log(0, 2));
-        screen.call(&mut s, &mut h, 0, EE_SCREENS_SESC_CHANGE_TYPE, 0);
-        assert_eq!(h.ops.len(), 2);
+        screen.model.lock().trigger_types.effect = 3;
+        let mut h = log(0);
+        screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_TYPE, 0);
+        assert_eq!(h.ops.len(), 1);
         assert_eq!(screen.ty.get(), 3);
-        // no selection reads as the first type
-        let mut h = log(0, -1);
-        screen.call(&mut s, &mut h, 0, EE_SCREENS_SESC_CHANGE_TYPE, 0);
+        // The newly requested type hides the current one before it loads.
+        screen.model.lock().trigger_types.effect = 1;
+        let mut h = log(0);
+        screen.call(&mut h, 0, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(screen.ty.get(), 1);
     }
 
     #[test]
-    fn effect_load_shows_the_no_effect_type_twice() {
+    fn effect_load_publishes_the_builtin_type() {
         let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
-        let (mut s, mut h) = (log(0, 0), log(0, 0));
-        screen.call(&mut s, &mut h, 0, EE_SCREENS_SESC_LOAD, 0);
+        let mut h = log(0);
+        screen.call(&mut h, 0, EE_SCREENS_SESC_LOAD, 0);
         assert_eq!(screen.ty.get(), 0);
-        // the no-effect type's show hides six form controls, twice
-        let hidden = h.ops.iter().filter(|o| o.0 == EE_SCREENS_SEET_OP_FORM_DISPLAY && o.2[3] == 0).count();
-        assert_eq!(hidden, 12);
-        assert!(s.ops.is_empty());
+        assert_eq!(screen.model.lock().trigger_types.effect, 0);
+    }
+
+    #[test]
+    fn only_six_types_per_page_are_selectable() {
+        let mut types = TriggerTypes::default();
+        for n in 0..=8 {
+            assert_eq!(TypeChoice::Condition(n).select(&mut types), (2..=7).contains(&n));
+            assert_eq!(TypeChoice::Effect(n).select(&mut types), (1..=6).contains(&n));
+        }
+        assert_eq!(types, TriggerTypes { condition: 7, effect: 6 });
     }
 
     #[test]
     fn condition_activate_switches_object_to_player_attribute() {
         let screen = ConditionScreen { ty: Cell::new(C_OBJECT), ..Default::default() };
-        let (mut s, mut h) = (log(0, 0), log(0, 0));
-        screen.call(&mut s, &mut h, EE_SCREENS_SESC_ACTIVATE, 0);
+        let mut h = log(0);
+        screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert_eq!(screen.ty.get(), C_PLAYER_ATTRIBUTE);
         let counts = h.ops.iter().filter(|o| o.0 == EE_SCREENS_SEET_OP_SET_PLAYER_COUNT).count();
         assert_eq!(counts, 2);

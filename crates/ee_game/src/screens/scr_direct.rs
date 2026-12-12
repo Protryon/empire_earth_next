@@ -17,7 +17,7 @@ use core::ffi::c_void;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent};
 use ee_base::input::hotkeyobj::hotkey;
 use ee_render::ge::smallobj::{ee_ge_text_font, EeGeText};
-use ee_ui::bgobj::{EeUiBackgroundFields, EeUiBgCall};
+use ee_ui::bgobj::EeUiBackgroundFields;
 use ee_ui::buttonobj::EeUiButtonCall;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp as UiCpp};
@@ -203,10 +203,9 @@ pub(crate) fn main_form_group_disable(group: u32) {
     direct::group_call(g as UiCpp, EeUiEntityGroupCall::Disable, 0);
 }
 
-/// `gUIManager->GetMainGameForm()->GetBackgroundByID(id)->SetVisibility(visible)`.
+/// Update the formation panel in the HUD model.
 pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
-    let b = direct::form_call(main_form(), EeUiFormCall::BackgroundById, id as u32 as isize, 0);
-    direct::background_call(b as UiCpp, EeUiBgCall::SetVisibility, visible as isize, 0);
+    crate::iced_ui::hud_model::record_background(id, visible);
 }
 
 // ---- controls
@@ -294,21 +293,6 @@ pub(crate) fn button_set_text(form: usize, control: u32, t: EeScreensShimText, f
     direct::button_call(ctl(ui(form), control), EeUiButtonCall::SetText, p, font as isize);
     // SAFETY: made here; the button copied it
     unsafe { w.free() };
-}
-
-/// `EEUIShell::Op(form->GetControl(control), EE_SCREENS_SKOP_SG_SET_UNIT, the current player's first selected unit)`.
-pub(crate) fn sc_hk_group_button(form: usize, control: u32) {
-    let player = crate::screens::es_direct::current_player();
-    if player == 0 {
-        return;
-    }
-    // SAFETY: a live player's objects record and its selected group
-    let unit = unsafe {
-        let g = (*ee_sim::units::player_objects::objects_of(player as u64)).mSelectedGroup;
-        ee_sim::units::group_host::ee_units_group_unit(g.cast(), 0)
-    };
-    let op = crate::screens::shells_saved::EE_SCREENS_SKOP_SG_SET_UNIT;
-    crate::screens::shells_ffi::op_of(ctl(ui(form), control), op, unit as i64, 0);
 }
 
 // ---- the events' members (LLE/UI round 11: a UIEvent's class is its record's kind, ee_ui eventobj.rs)

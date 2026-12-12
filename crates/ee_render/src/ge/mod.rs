@@ -44,7 +44,6 @@ mod golden_model_geom;
 #[cfg(test)]
 mod golden_visible;
 pub mod light;
-pub mod list2d;
 pub mod manager_ffi;
 /// cbindgen:ignore
 pub mod managers;

@@ -33,7 +33,6 @@ fn the_constructor_makes_the_debug_text_and_the_destructor_releases_it_in_order(
     // SAFETY: the mock host answers every operation
     unsafe {
         let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
-        assert!(!crate::ge::list2d::ready(), "a replay rasterizer must not register game drawing");
         let made: Vec<EeGeRastOp> = ops().into_iter().map(|o| o.0).collect();
         use EeGeRastOp::*;
         assert_eq!(

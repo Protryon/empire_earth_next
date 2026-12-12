@@ -2325,18 +2325,6 @@ pub(crate) fn mf_calamity_load(call: usize, calamity: i64) {
     fc(call).o.mCalamity = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32);
 }
 
-pub(crate) fn mf_bg_texture(call: usize, background: i64, texture: i64) {
-    let bg = direct::form_call(
-        fc(call).o.mForm,
-        ee_ui::formobj::EeUiFormCall::BackgroundById,
-        background as u32 as isize,
-        0,
-    ) as Cpp;
-    // the media's texture for the old UI's bitmap (a GE texture of the same file: the media holds the renderer's)
-    let tex = crate::preload_media::ui_texture(fc(call).o.mMedia as usize, texture as usize);
-    direct::background_call(bg, ee_ui::bgobj::EeUiBgCall::BitmapSetTexture, tex as isize, 0);
-}
-
 pub(crate) fn md_point(call: usize, x: f32, y: f32) -> bool {
     let p = Ge2DPoint { x, y };
     crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
@@ -3031,22 +3019,6 @@ pub(crate) fn ct_layout_rectangle(table: usize, form: usize) {
     }
 }
 
-/// `UMCT(table).CreateNormalBitmap(form->GetManager(), kScratchUMRect)`.
-pub(crate) fn ct_normal_bitmap(table: usize, form: usize) -> usize {
-    let mgr = direct::manager_of(form as Cpp) as usize;
-    // SAFETY: scratch rectangle
-    let rect = unsafe { &*plain::<ee_base::math::types::GeRectangle>(S::kScratchUMRect) };
-    table_create_bitmap(table, mgr, rect, false)
-}
-
-/// `UMCT(table).CreatePressedBitmap(form->GetManager(), kScratchUMRect)`.
-pub(crate) fn ct_pressed_bitmap(table: usize, form: usize) -> usize {
-    let mgr = direct::manager_of(form as Cpp) as usize;
-    // SAFETY: scratch rectangle
-    let rect = unsafe { &*plain::<ee_base::math::types::GeRectangle>(S::kScratchUMRect) };
-    table_create_bitmap(table, mgr, rect, true)
-}
-
 // ---- EEUIMiniMap.cpp's 7 shims
 
 fn ctl_rasterizer(ctl: usize) -> *mut c_void {
@@ -3307,21 +3279,6 @@ pub(crate) fn uim_show_information(main: usize, info: usize) {
 /// `gUIManager->GetScenarioEditorForm()->SelectTab(tab, b)`.
 pub(crate) fn uim_select_tab(tab: u8, b: i64) {
     sh_select_tab(0, tab, b as i32);
-}
-
-/// `EEUIShell::Op(((EEUIFMainGame*)main)->GetControl(control), EE_SCREENS_SKOP_SG_REFRESH)`.
-pub(crate) fn uim_saved_group(main: usize, control: u64) {
-    let ctl = direct::control(main as Cpp, control as u32);
-    // SAFETY: live control (or NULL, which returns 0)
-    unsafe {
-        crate::screens::shells_ffi::ee_screens_shell_op_at(
-            ctl,
-            crate::screens::shells_saved::EE_SCREENS_SKOP_SG_REFRESH,
-            0,
-            0,
-            core::ptr::null_mut(),
-        );
-    }
 }
 
 // ---- EEUserInterface.cpp's window events & misc shims

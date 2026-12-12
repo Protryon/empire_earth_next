@@ -119,12 +119,6 @@ pub(crate) fn call(c: &mut impl Cpp, call: usize, op: u32, a: i64, b: i64, cc: i
                 c.sb_verify_count()
             }
         }
-        EE_SCREENS_BOX_OP_BACKGROUND => {
-            let background = c.sb_main_background(a as u32);
-            if background != 0 {
-                c.sb_background_set_visible(background, b != 0);
-            }
-        }
         EE_SCREENS_BOX_OP_VALUE_DIFFERS => {
             return if b == 0 { c.sb_value_differs(call, a) } else { c.sb_value2_differs(call, a) } as i64
         }

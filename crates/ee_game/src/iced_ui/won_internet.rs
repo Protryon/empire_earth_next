@@ -19,15 +19,17 @@ mod rooms;
 pub mod users;
 
 mod documents;
+mod usernames;
 use super::won::browser;
 pub use documents::Page;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
-use ee_won_lobby::lanview::InternetDocuments;
 pub use ee_won_lobby::lanview::QuickPlaySkill;
+use ee_won_lobby::lanview::{InternetDocuments, LoginNames};
 use ee_won_lobby::lanview::{InternetFriend, InternetFriendAction};
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 use std::sync::Arc;
+pub use usernames::NameField;
 
 use super::theme::{self, DESIGN};
 use super::toolkit_text::FontCache;
@@ -873,36 +875,59 @@ pub fn validate_login(username: &str, password: &str) -> Result<(), FormError> {
     Ok(())
 }
 
+impl CreateAccountForm {
+    fn username_error(&self) -> Option<FormError> {
+        let user = self.username.trim();
+        if user.chars().count() < MIN_USERNAME || user.len() > 24 {
+            Some(FormError::UsernameLength)
+        } else if !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            Some(FormError::UsernameCharacters)
+        } else {
+            None
+        }
+    }
+
+    fn valid_password_length(&self) -> bool {
+        self.password.chars().count() >= MIN_PASSWORD && self.password.len() <= 32
+    }
+
+    fn valid_email(&self) -> bool {
+        self.email.trim().split_once('@').is_some_and(|(local, domain)| {
+            !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
+        })
+    }
+
+    fn valid_birth_date(&self) -> bool {
+        ee_won_lobby::lanview::is_valid_birth_date(
+            self.birth_month.parse().unwrap_or_default(),
+            self.birth_day.parse().unwrap_or_default(),
+            self.birth_year.parse().unwrap_or_default(),
+        )
+    }
+
+    fn displayed_error(&self) -> Option<FormError> {
+        // An incomplete date has MM/DD/YYYY prompts. Once all three parts have
+        // been entered, explain a disabled Create button without requiring a submit.
+        let date_entered = !self.birth_month.is_empty() && !self.birth_day.is_empty() && self.birth_year.len() == 4;
+        self.error.or_else(|| (date_entered && !self.valid_birth_date()).then_some(FormError::Birthdate))
+    }
+}
+
 /// Validate the editable fields. AccountLogic asks for terms after submission and resumes on acceptance.
 pub fn validate_create_account(form: &CreateAccountForm) -> Result<(), FormError> {
-    let user = form.username.trim();
-    if user.chars().count() < MIN_USERNAME || user.len() > 24 {
-        return Err(FormError::UsernameLength);
+    if let Some(err) = form.username_error() {
+        return Err(err);
     }
-    if !user.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
-        return Err(FormError::UsernameCharacters);
-    }
-    if form.password.chars().count() < MIN_PASSWORD || form.password.len() > 32 {
+    if !form.valid_password_length() {
         return Err(FormError::PasswordLength);
     }
     if form.password != form.confirm_password {
         return Err(FormError::PasswordMismatch);
     }
-    let email = form.email.trim();
-    let valid_email = match email.split_once('@') {
-        Some((local, domain)) => {
-            !local.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.')
-        }
-        None => false,
-    };
-    if !valid_email {
+    if !form.valid_email() {
         return Err(FormError::Email);
     }
-    if !ee_won_lobby::lanview::is_valid_birth_date(
-        form.birth_month.parse().unwrap_or_default(),
-        form.birth_day.parse().unwrap_or_default(),
-        form.birth_year.parse().unwrap_or_default(),
-    ) {
+    if !form.valid_birth_date() {
         return Err(FormError::Birthdate);
     }
     Ok(())
@@ -964,6 +989,9 @@ pub trait WonInternetHost {
         Default::default()
     }
     fn username(&mut self) -> String;
+    fn login_names(&mut self) -> LoginNames {
+        LoginNames::default()
+    }
     fn is_logged_in(&mut self) -> bool;
     fn documents(&mut self) -> Arc<InternetDocuments> {
         Default::default()
@@ -1013,6 +1041,7 @@ pub struct WonInternetSnapshot {
     pub motd: String,
     pub server_news: String,
     pub login_help: Arc<str>,
+    pub login_names: LoginNames,
     pub username: String,
     pub is_logged_in: bool,
     pub is_moderator: bool,
@@ -1051,6 +1080,7 @@ impl Default for WonInternetSnapshot {
             motd: String::new(),
             server_news: String::new(),
             login_help: Default::default(),
+            login_names: Default::default(),
             username: String::new(),
             is_logged_in: false,
             is_moderator: false,
@@ -1098,6 +1128,7 @@ impl WonInternetSnapshot {
             motd: host.motd(),
             server_news: host.server_news(),
             login_help: host.login_help(),
+            login_names: if is_logged_in { Default::default() } else { host.login_names() },
             username: host.username(),
             is_logged_in,
             is_moderator: host.is_moderator(),
@@ -1179,6 +1210,9 @@ pub enum Message {
     BackToMainMenu,
     EnterInternetMode,
     // Login view
+    OpenLoginNames(NameField),
+    DismissLoginNames,
+    ChooseLoginName(NameField, String),
     LoginUsernameChanged(String),
     LoginPasswordChanged(String),
     ToggleRememberPassword,
@@ -1309,6 +1343,7 @@ pub struct WonRootScreen {
     assets: Assets,
     snapshot: WonInternetSnapshot,
     login_form: LoginForm,
+    login_names_open: Option<NameField>,
     help_input: String,
     quick_play_skill: QuickPlaySkill,
     reader: documents::Reader,
@@ -1436,7 +1471,7 @@ impl WonRootScreen {
     }
 
     pub fn new(assets: Assets, snapshot: WonInternetSnapshot) -> Self {
-        let login_form = LoginForm { username: snapshot.username.clone(), ..LoginForm::default() };
+        let login_form = LoginForm::for_session(&snapshot);
         let mut screen = WonRootScreen {
             game_menu: Default::default(),
             fonts: FontCache::default(),
@@ -1445,6 +1480,7 @@ impl WonRootScreen {
             options: options::Form::for_session(&snapshot),
             snapshot,
             login_form,
+            login_names_open: None,
             help_input: String::new(),
             quick_play_skill: QuickPlaySkill::default(),
             create_account_form: CreateAccountForm::default(),
@@ -1469,8 +1505,8 @@ impl WonRootScreen {
         self.friends = friends::Panel::default();
         self.user_menu = None;
         self.help_input.clear();
-        self.login_form.username = snapshot.username.clone();
-        self.login_form.error = None;
+        self.login_form = LoginForm::for_session(&snapshot);
+        self.login_names_open = None;
         self.quick_play_skill = QuickPlaySkill::default();
         self.reader = documents::Reader::for_session(&snapshot);
         self.options = options::Form::for_session(&snapshot);
@@ -1487,6 +1523,13 @@ impl WonRootScreen {
             snapshot.sub_view = sv;
         } else {
             snapshot.sub_view = self.snapshot.sub_view;
+        }
+        if snapshot.sub_view != self.snapshot.sub_view
+            || snapshot.is_logged_in
+            || snapshot.connection_status == ConnectionStatus::Disconnected
+            || snapshot.login_names.names.is_empty()
+        {
+            self.login_names_open = None;
         }
         if snapshot.sub_view != self.snapshot.sub_view {
             self.credits_started = std::time::Instant::now();
@@ -1640,7 +1683,29 @@ impl WonRootScreen {
         if !matches!(msg, Message::GameInfo(_)) {
             self.game_menu.close();
         }
+        let open = self.login_names_open.take();
         match msg {
+            Message::OpenLoginNames(field) => {
+                self.login_names_open = self.can_pick_login_name(field).then_some(field);
+                Vec::new()
+            }
+            Message::DismissLoginNames => Vec::new(),
+            Message::ChooseLoginName(field, name) => {
+                if open == Some(field)
+                    && self.can_pick_login_name(field)
+                    && self.snapshot.login_names.names.contains(&name)
+                {
+                    match field {
+                        NameField::Recovery => self.help_input = name,
+                        NameField::Login if name != self.login_form.username => {
+                            self.login_form = LoginForm { username: name, ..Default::default() };
+                        }
+                        NameField::Login => {}
+                    }
+                }
+                Vec::new()
+            }
+            Message::SubmitLogin | Message::SubmitHelp(_) if open.is_some() => Vec::new(),
             Message::Settings(edit) => self.edit_options(edit),
             Message::OpenBrowser(page) => {
                 self.open_document(page);
@@ -1794,14 +1859,17 @@ impl WonRootScreen {
                 Vec::new()
             }
             Message::CreateBirthMonthChanged(v) => {
+                self.create_account_form.error = None;
                 self.create_account_form.birth_month = v.chars().filter(char::is_ascii_digit).take(2).collect();
                 Vec::new()
             }
             Message::CreateBirthDayChanged(v) => {
+                self.create_account_form.error = None;
                 self.create_account_form.birth_day = v.chars().filter(char::is_ascii_digit).take(2).collect();
                 Vec::new()
             }
             Message::CreateBirthYearChanged(v) => {
+                self.create_account_form.error = None;
                 self.create_account_form.birth_year = v.chars().filter(char::is_ascii_digit).take(4).collect();
                 Vec::new()
             }
@@ -1843,7 +1911,6 @@ impl WonRootScreen {
                     let password = self.create_account_form.password.clone();
                     let email = self.create_account_form.email.trim().to_owned();
                     self.create_account_form.error = None;
-                    self.login_form.username = username.clone();
                     // Only a successful response from AccountLogic changes the active screen.
                     let form = &self.create_account_form;
                     vec![WonInternetAction::CreateAccount {
@@ -2186,6 +2253,9 @@ impl WonRootScreen {
                 WonSubView::TermsOfUse => self.login_view().push_tou_layers(&mut layers, size, sx, sy),
                 WonSubView::Credits => self.login_view().push_credits_layers(&mut layers, size, sx, sy),
                 WonSubView::Root | WonSubView::InternetLobby => {}
+            }
+            if let Some(field) = self.login_names_open.filter(|&f| self.can_pick_login_name(f)) {
+                self.push_login_names(&mut layers, size, sx, sy, field);
             }
             return Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into();
         }
@@ -2589,15 +2659,8 @@ impl<'a> WonLoginView<'a> {
                 SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) },
             ));
             layers.push(place_design([252.0, 228.0, 461.0, 247.0], size, user_probed));
-            layers.push(place_design(
-                [463.0, 227.0, 481.0, 248.0],
-                size,
-                image(won.combo_button.baked_18x21[0].clone())
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .filter_method(iced_core::image::FilterMethod::Nearest)
-                    .content_fit(iced_core::ContentFit::Fill),
-            ));
+            let arrow = s.login_names_arrow(NameField::Login);
+            layers.push(place_design([463.0, 227.0, 481.0, 248.0], size, arrow));
             layers.push(place_design(
                 [167.0, 259.0, 248.0, 281.0],
                 size,
@@ -2792,13 +2855,18 @@ impl<'a> WonLoginView<'a> {
             .font(theme::sans(iced_core::font::Weight::Normal))
             .padding([2.0 * sy, 5.0 * sx])
             .style(transparent_input_style);
-        let rect = [542., 392., 847., 419.];
+        let picker = kind == AccountHelp::Password && s.can_pick_login_name(NameField::Recovery);
+        let end = if picker { 829. } else { 847. };
+        let rect = [542., 392., end, 419.];
         layers.push(place_design(rect, size, SunkenFrame3D { thickness: 2.0, fill: Some(Color::BLACK) }));
         layers.push(place_design(
-            [544., 394., 845., 417.],
+            [544., 394., end - 2., 417.],
             size,
             ProbeWrap::new("won_account_help_input", String::new(), input),
         ));
+        if picker {
+            layers.push(place_design([829., 395., 847., 416.], size, s.login_names_arrow(NameField::Recovery)));
+        }
         let button = s
             .option_button(submit.as_str(), sx, sy)
             .translucent(true)
@@ -2904,8 +2972,8 @@ impl<'a> WonLoginView<'a> {
             size,
             mk_input(&f.username, false, "won_create_user", Message::CreateUsernameChanged),
         ));
-        if f.username.trim().len() < 2 {
-            layers.push(place_design([537.0, 252.0, 847.0, 270.0], size, desc(t.username_desc.as_str())));
+        if let Some(error) = f.username_error() {
+            layers.push(place_design([537.0, 252.0, 847.0, 270.0], size, desc(t.error(error))));
         }
 
         // Row 2: Password
@@ -2915,7 +2983,7 @@ impl<'a> WonLoginView<'a> {
             size,
             mk_input(&f.password, true, "won_create_pass", Message::CreatePasswordChanged),
         ));
-        if f.password.len() < 4 {
+        if !f.valid_password_length() {
             layers.push(place_design([537.0, 304.0, 847.0, 322.0], size, desc(t.password_desc.as_str())));
         }
 
@@ -2937,7 +3005,7 @@ impl<'a> WonLoginView<'a> {
             size,
             mk_input(&f.email, false, "won_create_email", Message::CreateEmailChanged),
         ));
-        if !f.email.contains('@') || !f.email.contains('.') {
+        if !f.valid_email() {
             layers.push(place_design([537.0, 408.0, 847.0, 426.0], size, desc(t.email_desc.as_str())));
         }
 
@@ -2978,7 +3046,7 @@ impl<'a> WonLoginView<'a> {
 
         // Newsletter checkbox & centered Create button
         layers.push(place_design([537.0, 481.0, 855.0, 515.0], size, newsletter_check));
-        if let Some(err) = f.error {
+        if let Some(err) = f.displayed_error() {
             layers.push(place_design(
                 [537.0, 520.0, 855.0, 534.0],
                 size,

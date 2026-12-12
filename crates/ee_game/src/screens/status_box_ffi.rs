@@ -23,6 +23,12 @@ impl BoxHost for Host {
             let owner = crate::screens::uit_direct::status_box_form(self.call);
             ee_ui::direct::form_call(owner, ee_ui::formobj::EeUiFormCall::FormId, 0, 0) as u32
         });
+        if op == EE_SCREENS_BOX_OP_BACKGROUND {
+            if form == crate::iced_ui::hud::FORM_MAIN_GAME {
+                crate::iced_ui::hud_model::record_background(a as u32, b != 0);
+            }
+            return 0;
+        }
         if form == crate::iced_ui::hud::FORM_MAIN_GAME && op == EE_SCREENS_BOX_OP_COST_LABEL {
             record_box(form, a, BoxWrite::CostLabel(b));
             return 0;
@@ -74,10 +80,6 @@ impl BoxHost for Host {
             EE_SCREENS_BOX_OP_BAR_ICON if (0..50).contains(&b) => BoxWrite::BarIcon(b as usize),
             EE_SCREENS_BOX_OP_BAR_COLOR => BoxWrite::BarColor(if matches!(b, 1 | 2) { b as u8 } else { 3 }),
             EE_SCREENS_BOX_OP_STRING_ID => BoxWrite::Help(b as u32),
-            EE_SCREENS_BOX_OP_BACKGROUND => {
-                crate::iced_ui::hud_model::record_background(a as u32, b != 0);
-                return result;
-            }
             _ if crate::screens::status_box_calls::written_bar(write, a).is_some() => BoxWrite::Bar(match write {
                 EE_SCREENS_BOX_OP_BAR_RANGE => BarWrite::Range(b as i32),
                 EE_SCREENS_BOX_OP_BAR_VALUE => BarWrite::Value(b as i32),

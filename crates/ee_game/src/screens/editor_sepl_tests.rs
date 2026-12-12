@@ -59,11 +59,10 @@ fn a_player_value_is_set_then_read_back() {
 }
 
 #[test]
-fn a_screen_event_goes_on_each_trigger_its_flags_name() {
-    let flags = EE_SCREENS_SEPL_ON_SELECTION | EE_SCREENS_SEPL_ON_ENTER;
-    let (_, _, seen) = run(EE_SCREENS_SEPL_OP_SCREEN_EVENT, [5, 0, 0], [3, flags, 0, 0], &[]);
+fn the_instructions_screen_event_only_runs_on_enter() {
+    let (_, _, seen) = run(EE_SCREENS_SEPL_OP_ENTER_EVENT, [5, 0, 0], [3, 0, 0, 0], &[]);
     let triggers: Vec<i32> = seen.iter().filter(|s| s.0 == EE_SCREENS_SEPX_SET_TRIGGER).map(|s| s.2[0]).collect();
-    assert_eq!(triggers, vec![0x3eb, 0x3f1]);
+    assert_eq!(triggers, vec![0x3f1]);
 }
 
 #[test]

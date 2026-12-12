@@ -162,15 +162,6 @@ ops! {
     bg_form_rect => |o, a, b, f| { form_rect(bg_form(o), f); 0 };
     /// `f[0] = theForm->GetFadeOpacity()`.
     bg_form_fade => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::form_call_f(bg_form(o), F::FadeOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
-    // ---- the background table's (o the manager, a the entry's record)
-    /// `m->GetFormByID(a)`.
-    bgt_form => |o, a, b, f| mgr_call(o, M::FormById, ul(a), 0, 0);
-    /// `m->GetUITextureBitDepth()`.
-    bgt_texture_depth => |o, a, b, f| ul(mgr_call(o, M::TextureBitDepth, 0, 0, 0));
-    /// `t->GetHasAlpha()`.
-    bgt_entry_alpha => |o, a, b, f| (*(a as *const crate::bgtableobj::EeUiBgTableFields)).mHasAlpha as isize;
-    /// `t->GetFormID()`.
-    bgt_entry_form_id => |o, a, b, f| (*(a as *const crate::bgtableobj::EeUiBgTableFields)).mFormID as isize;
     // ---- a slider part of a button (a the slider)
     /// `a->GetCurrentRangeValue()`.
     button_slider_value => |o, a, b, f| direct::slider_call(p(a), crate::sliderobj::EeUiSliderCall::CurrentRangeValue, 0, 0).unwrap_or(0) as i32 as isize;
@@ -212,15 +203,6 @@ ops! {
     ctl_release_mouse => |o, a, b, f| ctl_call(o, C::ReleaseMouse, 0) * 0;
     /// `a->ReleaseCapturedMouse()` (the form's control).
     form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
-    /// `ctl->DrawBorder(rect f, a)`: the bevelled border over the record's copied opacity and type.
-    ctl_draw_border => |o, a, b, f| {
-        let m = mgr(form_of(o));
-        let (opacity, kind) = ctl(o, |r| (r.mCopiedBorderOpacity, r.mCopiedBorderType));
-        let rect = UiRect { bottom: f[0], left: f[1], right: f[2], top: f[3] };
-        let rasterizer = mgr_call(m, M::Rasterizer, 0, 0, 0) as usize;
-        let screen = mgr_call(m, M::Screen, 0, 0, 0) as u32;
-        crate::draw2d::draw_border(ee_render::ge::list2d::Target { rasterizer, screen }, rect, ul(a) as u32, opacity, kind) as isize
-    };
     /// `a->Open()`, `->Close()`, `->LoadBackground()`, `->UnloadBackground()`, `->DrawBackground(rect f)` (the form's
     /// background: the once-virtual members by its kind, bgobj.rs `Bg::virt`)
     form_bg_open => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Open, f) * 0;
@@ -866,24 +848,6 @@ pub(crate) unsafe fn db_forms(file: usize, m: usize) -> i32 {
     // SAFETY: the contract
     unsafe { crate::lle_form::ee_ui_form_create(file as *mut c_void, m as *mut c_void) }
 }
-/// `UIBackgroundTable::Create(*file)`.
-///
-/// # Safety
-/// `file` a live `FSFileSpec`.
-pub(crate) unsafe fn db_backgrounds(file: usize) -> i32 {
-    // SAFETY: the contract
-    unsafe {
-        crate::bgtableobj::ee_ui_bgtable_create(
-            file as *mut c_void,
-            Some(crate::lle_hosts::ee_ui_bg_table_host),
-            crate::lle_hosts::hooks().creates_toolkit_form,
-        )
-    }
-}
-/// `UIManager::CreateBackgrounds`: the backgrounds of every table entry on their forms.
-pub(crate) fn db_create_backgrounds(m: usize) {
-    crate::bgtableobj::ee_ui_bgtable_create_backgrounds(m as *mut c_void, Some(crate::lle_hosts::ee_ui_bg_table_host));
-}
 /// `UIControlsTable::Create(*file, m)`.
 ///
 /// # Safety
@@ -899,7 +863,7 @@ pub(crate) unsafe fn db_controls(file: usize, m: usize) {
 /// `UIEvent::CreateControlEvents(*file)`.
 ///
 /// # Safety
-/// As [`db_backgrounds`].
+/// As [`db_fonts`].
 pub(crate) unsafe fn db_control_events(file: usize) {
     // SAFETY: the contract
     unsafe {
@@ -914,7 +878,7 @@ pub(crate) unsafe fn db_control_events(file: usize) {
 /// `UIHotKey::CreateHotKeys(*file)`.
 ///
 /// # Safety
-/// As [`db_backgrounds`].
+/// As [`db_fonts`].
 pub(crate) unsafe fn db_hot_keys(file: usize) {
     let mut file = ee_base::fs::CppFile(file as Cpp);
     crate::hotkeyobj::create_all(&mut file, &crate::lle_hosts::FormEvents);
@@ -922,10 +886,6 @@ pub(crate) unsafe fn db_hot_keys(file: usize) {
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {
     crate::tableobj::delete_all();
-}
-/// `UIBackgroundTable::DeleteAll()`.
-pub(crate) fn db_remove_backgrounds() {
-    crate::bgtableobj::ee_ui_bgtable_delete_all(Some(crate::lle_hosts::ee_ui_bg_table_host));
 }
 /// `UIFontTable::DeleteAll()`.
 pub(crate) fn db_remove_fonts() {
@@ -1154,7 +1114,7 @@ setters! {
     /// `SetListBoxSelectedBgColor(GEColor(f))`: the list's selected rhombus and the combo's colour.
     tbl_set_combo_selected_bg => |a, c, d, f| {
         let rh = list(part_of(p(a), 2), Ls::SelectedBackground, 0, 0, [0.0; 4]);
-        crate::draw2d::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
+        crate::geometry::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
         combo(p(a), Cb::SetSelectedColor, 0, 0, rgb(f));
     };
     /// `SetTextBoxBgOpacity(f[0])`: the text box's `SetBgOpacity`.

@@ -315,7 +315,6 @@ pub mod hud_ctl;
 #[cfg(not(test))]
 mod hud_ctl_ffi;
 pub(crate) mod hud_direct;
-pub mod hud_draw;
 // the game UI classes' members as Rust records (round 15)
 pub mod hud_fields;
 pub(crate) mod hud_sends;

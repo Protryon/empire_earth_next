@@ -15,6 +15,7 @@ use crate::rect::{UiPoint, UiRect};
 /// One line of `UIControl::DrawBorder`: from `start` to `end` in the light colour (`UIControl::sLightBorder`) or the
 /// dark one (`sDarkBorder`).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg(test)]
 pub struct BorderLine {
     pub start: UiPoint,
     pub end: UiPoint,
@@ -24,6 +25,7 @@ pub struct BorderLine {
 /// `DrawBorder`'s line `i` (0 .. thickness) of side `side`: 0 the top rows, 1 the bottom rows, 2 the left columns,
 /// 3 the right columns, drawn in that order. The top and left take the top-left colour (dark for border type 0,
 /// light for any other type), the bottom and right the other.
+#[cfg(test)]
 pub(crate) fn border_line(r: &UiRect, side: u32, i: u32, border_type: u32) -> BorderLine {
     let fi = i as f32;
     let top_left_light = border_type != 0;

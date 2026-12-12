@@ -1178,8 +1178,6 @@ pub const EE_SCREENS_MF_OP_HAS_TECHS: u32 = 127;
 pub const EE_SCREENS_MF_OP_TEXT_EPOCH_TITLE: u32 = 128;
 /// `SetStatusText(held text)`.
 pub const EE_SCREENS_MF_OP_STATUS_TEXT: u32 = 129;
-/// `mUnitInfoBackground = GetBackgroundByID(0x64)`.
-pub const EE_SCREENS_MF_OP_UNIT_INFO_BACKGROUND: u32 = 130;
 /// `EEPostGraphicsAll()`, `gGraphics->PostFadeIn(0)`.
 pub const EE_SCREENS_MF_OP_POST_GRAPHICS: u32 = 131;
 /// `gUIManager->GetMainGameForm()->GetEntityGroup(a)->Enable()` (b 1) or `Disable()` (b 0).
@@ -1200,8 +1198,6 @@ pub const EE_SCREENS_MF_OP_USING_CARBON: u32 = 138;
 pub const EE_SCREENS_MF_OP_MEDIA: u32 = 139;
 /// a 1: the media's `LoadMedia()`; a 0: the old media's `UnloadMedia()`.
 pub const EE_SCREENS_MF_OP_MEDIA_LOAD: u32 = 140;
-/// The bitmap background a's `SetBitmapTexture(the media's mTextures[b])`.
-pub const EE_SCREENS_MF_OP_BG_TEXTURE: u32 = 141;
 /// `GetManager()->RedrawAll()`.
 pub const EE_SCREENS_MF_OP_REDRAW_ALL: u32 = 142;
 /// The scrolling text's (0xd3) `StopScrolling()`.
@@ -1367,7 +1363,6 @@ pub fn open(h: &mut impl FormHost) {
     }
     h.a(EE_SCREENS_MF_OP_STATUS_TEXT, 0);
     h.a(EE_SCREENS_MF_OP_MAIN_GROUP, 1);
-    h.a(EE_SCREENS_MF_OP_UNIT_INFO_BACKGROUND, 0);
     h.a(EE_SCREENS_MF_OP_POST_GRAPHICS, 0);
     unit_panels_off(h);
 }
@@ -1428,13 +1423,6 @@ pub fn update_background_media(h: &mut impl FormHost, only_if_visible: bool) {
             h.a(EE_SCREENS_MF_OP_MEDIA_LOAD, 1);
             if old {
                 h.a(EE_SCREENS_MF_OP_MEDIA_LOAD, 0);
-            }
-            for id in 0x67..0x6b {
-                h.ab(EE_SCREENS_MF_OP_BG_TEXTURE, id, 8);
-            }
-            h.ab(EE_SCREENS_MF_OP_BG_TEXTURE, 0x64, 8);
-            for id in 0x6b..0x7d {
-                h.ab(EE_SCREENS_MF_OP_BG_TEXTURE, id, 4);
             }
         }
         if h.t(EE_SCREENS_MF_OP_IS_CURRENT) {
