@@ -284,12 +284,13 @@ fn redraw_dirties_all_visible_forms_before_copying_any() {
     }
     let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, string_table: 0, screen: 0 };
     let m = EeUiManager::new(Host::new(core::ptr::null_mut(), Some(record)), c);
+    m.copy_frame(|| panic!("a frame without forms must not access the rasterizer"));
     m.with(|s| {
         s.stack.extend([1, 2, 3]);
         s.visible.extend([2, 3]);
     });
-    m.copy_data(true);
-    m.copy_data(false);
+    m.copy_frame(|| true);
+    m.copy_frame(|| false);
     CALLS.with_borrow(|calls| {
         assert_eq!(
             calls.as_slice(),
