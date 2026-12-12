@@ -37,8 +37,10 @@ pub enum EeUiBitmapCall {
     /// `CopyData()` -> the base's result.
     CopyData = 3,
     /// `DrawPolygons()` -> the last draw's result.
+    #[cfg(test)]
     DrawPolygons = 4,
     /// `DrawTextA()` -> the base's result.
+    #[cfg(test)]
     DrawText = 5,
     /// `SetBitmap(a)`: the old one released, `a` referenced (the original's: never NULL), the control dirty.
     SetBitmap = 6,
@@ -103,6 +105,7 @@ pub unsafe fn bitmap_call(p: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUi
             }
             r
         }
+        #[cfg(test)]
         C::DrawPolygons => {
             let mut r = h.op(Op::BaseDrawPolygons, 0, 0, 0, 0);
             let copied = bitmap(p).2;
@@ -116,6 +119,7 @@ pub unsafe fn bitmap_call(p: *mut EeUiBitmapFields, host: EeUiHostFn, call: EeUi
             }
             r
         }
+        #[cfg(test)]
         C::DrawText => h.op(Op::BaseDrawText, 0, 0, 0, 0),
         C::SetBitmap => {
             if !bmp.is_null() {

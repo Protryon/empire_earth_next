@@ -154,8 +154,10 @@ pub enum EeUiComboCall {
     /// `DeleteLine(a)`.
     DeleteLine = 8,
     /// `DrawPolygons()`.
+    #[cfg(test)]
     DrawPolygons = 9,
     /// `DrawTextA()`.
+    #[cfg(test)]
     DrawText = 10,
     /// `HideControl()`.
     HideControl = 11,
@@ -497,6 +499,7 @@ impl EeUiCombo {
         self.host.op(Op::RhombusDelete, self.rhombus, 0, 0, 0);
     }
 
+    #[cfg(test)]
     fn draw_polygons(&self) -> isize {
         let op = |o: Op, a: isize| self.host.op(o, a, 0, 0, 0);
         op(Op::BaseDrawPolygons, 0);
@@ -511,6 +514,7 @@ impl EeUiCombo {
         r
     }
 
+    #[cfg(test)]
     fn draw_text(&self) -> isize {
         let op = |o: Op, a: isize| self.host.op(o, a, 0, 0, 0);
         op(Op::DrawCountDecrement, 0);
@@ -559,7 +563,9 @@ impl EeUiCombo {
                 combo::delete_line(h, a as u32);
                 0
             }
+            #[cfg(test)]
             C::DrawPolygons => self.draw_polygons(),
+            #[cfg(test)]
             C::DrawText => self.draw_text(),
             C::HideControl => {
                 combo::hide_control(h);

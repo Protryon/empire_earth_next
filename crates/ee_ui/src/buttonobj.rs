@@ -30,8 +30,10 @@ pub enum EeUiButtonCall {
     /// `CopyData()` -> its result.
     CopyData = 1,
     /// `DrawPolygons()` -> its result.
+    #[cfg(test)]
     DrawPolygons = 2,
     /// `DrawTextA()` -> its result.
+    #[cfg(test)]
     DrawText = 3,
     /// `UIButton::ButtonDown()`.
     ButtonDown = 4,
@@ -113,8 +115,10 @@ pub enum EeUiButtonCall {
     /// `CopyData()` -> its result.
     CheckCopyData = 42,
     /// `DrawPolygons()` -> its result.
+    #[cfg(test)]
     CheckDrawPolygons = 43,
     /// `DrawTextA()` -> its result.
+    #[cfg(test)]
     CheckDrawText = 44,
     /// `SetChecked(a != 0)`.
     CheckSetChecked = 45,
@@ -153,8 +157,10 @@ pub enum EeUiButtonCall {
     /// `CopyData()` -> its result.
     RadioCopyData = 63,
     /// `DrawPolygons()` -> its result.
+    #[cfg(test)]
     RadioDrawPolygons = 64,
     /// `DrawTextA()` -> its result.
+    #[cfg(test)]
     RadioDrawText = 65,
     /// `GetIsChecked()`.
     RadioIsChecked = 66,
@@ -186,8 +192,10 @@ pub enum EeUiButtonCall {
     /// `CopyData()` -> its result.
     TriCopyData = 82,
     /// `DrawPolygons()` -> its result.
+    #[cfg(test)]
     TriDrawPolygons = 83,
     /// `DrawTextA()` -> its result.
+    #[cfg(test)]
     TriDrawText = 84,
     /// `GetCheckState()`.
     TriCheckState = 85,
@@ -226,6 +234,7 @@ pub enum EeUiButtonCall {
     /// `CopyData()` -> its result.
     ScalableCopyData = 111,
     /// `DrawPolygons()` -> its result.
+    #[cfg(test)]
     ScalableDrawPolygons = 112,
     /// `UIDualButton`'s constructor part (UI round 16: the class folded into UIButton): the right button presses and
     /// releases as the left.
@@ -239,6 +248,7 @@ pub enum EeUiButtonCall {
     /// The virtual `CopyData()`: a scalable button's, else `CopyData` (UIButton's own).
     VirtCopyData = 117,
     /// The virtual `DrawPolygons()`: a scalable button's, else `DrawPolygons`.
+    #[cfg(test)]
     VirtDrawPolygons = 118,
     /// The virtual `ButtonDown()`: a scroll arrow's, else `ButtonDown`.
     VirtButtonDown = 119,
@@ -491,6 +501,7 @@ impl EeUiButton {
     }
 
     /// `DrawPolygons`: the control, then the copied bitmap at its location.
+    #[cfg(test)]
     pub fn draw_polygons(&self) -> isize {
         let mut r = self.op(Op::BaseDrawPolygons, 0, 0);
         let f = self.fields();
@@ -510,6 +521,7 @@ impl EeUiButton {
     }
 
     /// `DrawTextA`: the control's text, then the copied text clipped to its rectangle.
+    #[cfg(test)]
     pub fn draw_text(&self) -> isize {
         let mut r = self.op(Op::BaseDrawText, 0, 0);
         let f = self.fields();
@@ -609,6 +621,7 @@ impl EeUiButton {
         let sub = *self.sub.borrow();
         let own = match call {
             C::VirtCopyData => Some(C::CopyData),
+            #[cfg(test)]
             C::VirtDrawPolygons => Some(C::DrawPolygons),
             C::VirtButtonDown => Some(C::ButtonDown),
             C::VirtButtonUp => Some(C::ButtonUp),
@@ -617,6 +630,7 @@ impl EeUiButton {
         };
         match (call, sub) {
             (C::VirtCopyData, Sub::Scalable(_)) => return self.call_variant(C::ScalableCopyData, a, b, buf),
+            #[cfg(test)]
             (C::VirtDrawPolygons, Sub::Scalable(_)) => return self.call_variant(C::ScalableDrawPolygons, a, b, buf),
             (C::VirtButtonDown, Sub::Scroll(_)) => return self.call_variant(C::ScrollButtonDown, a, b, buf),
             (C::VirtButtonUp, Sub::Scroll(_)) => return self.call_variant(C::ScrollButtonUp, a, b, buf),
@@ -637,7 +651,9 @@ impl EeUiButton {
         }
         match call {
             C::CopyData => return button::copy_data(&mut h) as isize,
+            #[cfg(test)]
             C::DrawPolygons => return self.draw_polygons(),
+            #[cfg(test)]
             C::DrawText => return self.draw_text(),
             C::ButtonDown => button::button_down(&mut h),
             C::ButtonUp => button::button_up(&mut h),

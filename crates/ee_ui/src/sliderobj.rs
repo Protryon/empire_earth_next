@@ -21,6 +21,7 @@ pub enum EeUiSliderCall {
     /// `CopyData()` -> its result.
     CopyData = 1,
     /// `DrawPolygons()` -> its result.
+    #[cfg(test)]
     DrawPolygons = 2,
     /// `GetLocFromRange(a, f)`: `f[0]`, `f[1]` the location in and out.
     LocFromRange = 3,
@@ -160,6 +161,7 @@ impl EeUiSlider {
         r
     }
 
+    #[cfg(test)]
     pub fn draw_polygons(&self) -> isize {
         self.host.op(Op::BaseDrawPolygons, 0, 0, 0, 0);
         let f = self.fields();
@@ -206,6 +208,7 @@ impl EeUiSlider {
         let at = UiPoint { x: buf[0], y: buf[1] };
         match call {
             C::CopyData => return self.copy_data(),
+            #[cfg(test)]
             C::DrawPolygons => return self.draw_polygons(),
             C::LocFromRange => {
                 let rect = self.host.rect();

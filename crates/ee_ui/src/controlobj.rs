@@ -373,6 +373,7 @@ pub enum EeUiControlCall {
     SetBorderThickness = 21,
     /// `UIControl::DrawPolygons()`: the copied background when it draws, then the (virtual) `DrawBorder` of the
     /// copied draw rectangle -> its result (UI round 16).
+    #[cfg(test)]
     DrawPolygons = 22,
     /// `UIControl::MouseLButtonDoublePressed()`: the left button down, then the (virtual) `MouseLButtonDown()` -> its
     /// result.
@@ -786,6 +787,7 @@ impl Ctl {
                     h.op_f(Op::RhombusSetOpacity, BG, 0, 0, 0, &mut [buf[0], 0.0, 0.0, 0.0])
                 });
             }
+            #[cfg(test)]
             C::DrawPolygons => {
                 #[cfg(test)]
                 if self.get(|r| r.mCopiedHasBgOpacity) {

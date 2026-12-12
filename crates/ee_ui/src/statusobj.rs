@@ -27,8 +27,10 @@ pub enum EeUiStatusBarCall {
     /// `CopyData()` -> the base's result.
     CopyData = 2,
     /// `DrawPolygons()`.
+    #[cfg(test)]
     DrawPolygons = 3,
     /// `DrawTextA()`.
+    #[cfg(test)]
     DrawText = 4,
     /// `GetCurrentRangeValue()`.
     CurrentRangeValue = 5,
@@ -216,6 +218,7 @@ impl EeUiStatusBar {
         r
     }
 
+    #[cfg(test)]
     pub fn draw_polygons(&self) -> isize {
         let mut r = self.host.op(Op::BaseDrawPolygons, 0, 0, 0, 0);
         if self.rect(COPY).width() > 0.0 {
@@ -225,6 +228,7 @@ impl EeUiStatusBar {
         r
     }
 
+    #[cfg(test)]
     pub fn draw_text(&self) -> isize {
         let mut r = self.host.op(Op::BaseDrawText, 0, 0, 0, 0);
         let s = self.st();
@@ -269,7 +273,9 @@ impl EeUiStatusBar {
                 }
             }
             C::CopyData => return self.copy_data(),
+            #[cfg(test)]
             C::DrawPolygons => return self.draw_polygons(),
+            #[cfg(test)]
             C::DrawText => return self.draw_text(),
             C::CurrentRangeValue => return self.st().current as isize,
             C::Text => return self.st().text,

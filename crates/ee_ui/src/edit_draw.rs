@@ -6,7 +6,9 @@
 //! values, and the underline loop measures and draws through [`ImeHost`] in the C++'s order. Integer arithmetic is
 //! the C++'s (`unsigned long` and `long` wrapping, the signed and unsigned compares where it made them).
 
+#[cfg(test)]
 use crate::form_state::and_in_place;
+#[cfg(test)]
 use crate::rect::{UiPoint, UiRect};
 
 /// The copied selection (`mCopiedSelection*`, `mCopiedIsTextSelected`): lines relative to the first copied line.
@@ -128,6 +130,7 @@ pub(crate) fn copied_ime_lines(
 
 /// `UIEditBox::DrawPolygons`' selection on copied line `i` (`start_line ..= end_line`): the characters `from .. to`
 /// highlighted, the whole line (`line_len` characters) between the first and the last.
+#[cfg(test)]
 pub(crate) fn selection_span(s: &EditSelection, i: u32, line_len: u32) -> (u32, u32) {
     if i == s.start_line {
         if i == s.end_line {
@@ -144,6 +147,7 @@ pub(crate) fn selection_span(s: &EditSelection, i: u32, line_len: u32) -> (u32, 
 
 /// `UIEditBox::GetSelectedTextRectangle`: the row of line `line` (`height` pixels a row) from the end of the
 /// `before`-wide text to `span` further, clipped to the text rectangle `tr` (left as it is when outside it).
+#[cfg(test)]
 pub(crate) fn selection_rect(line: u32, height: i32, tr: &UiRect, before: f32, span: f32) -> UiRect {
     let top = line.wrapping_mul(height as u32) as f32 + tr.top;
     let bottom = height as f32 + top;
@@ -154,11 +158,13 @@ pub(crate) fn selection_rect(line: u32, height: i32, tr: &UiRect, before: f32, s
 }
 
 /// `UIEditBox::DrawTextA`'s row of copied line `i`: its y.
+#[cfg(test)]
 pub(crate) fn text_row_y(i: u32, height: i32, top: f32) -> f32 {
     i.wrapping_mul(height as u32) as f32 + top
 }
 
 /// What `DrawPolygons`' IME underlines measure and draw (the copied text and the copied lines are the C++'s).
+#[cfg(test)]
 pub trait ImeHost {
     /// The copied line `i`'s characters.
     fn display_len(&mut self, i: u32) -> u32;
@@ -177,6 +183,7 @@ pub trait ImeHost {
 /// `UIEditBox::DrawPolygons`' IME underlines: under each composed character whose attribute is 1 or 3 (the target
 /// clauses) and that starts left of the text rectangle's right edge, one pixel above the row's bottom, cut at the
 /// right edge; `result` is returned unchanged when nothing is drawn.
+#[cfg(test)]
 pub(crate) fn ime_underlines(h: &mut impl ImeHost, m: &EditIme, tr: &UiRect, font_height: u32, mut result: i32) -> i32 {
     let mut offset: i32 = 0;
     let mut i = m.start_line;

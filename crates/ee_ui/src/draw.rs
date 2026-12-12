@@ -184,6 +184,7 @@ pub(crate) fn label_line_range(scroll_value: Option<i32>, shown: u32, lines: u32
 /// rectangle `ctr` and moves left by half the scroll bar's copied width when the label has one; the right
 /// alignment ends at the control's right edge.
 #[allow(clippy::too_many_arguments)]
+#[cfg(test)]
 pub(crate) fn label_line(
     alignment: u32,
     fit: bool,
@@ -275,6 +276,7 @@ pub(crate) fn string_list_row(ctr: &UiRect, i: u32, line_height: u32) -> UiRect 
 /// The scaled bitmap of `UICheckBox::DrawPolygons` (`border` = the border thickness: the box's inner height) and
 /// `UIRadioButton::DrawPolygons` (`border` = `None`: its whole height): `scale * (height * 0.05)`, a box of 20
 /// pixels being the bitmap's own size.
+#[cfg(test)]
 pub(crate) fn box_bitmap_scale(x_scale: f32, y_scale: f32, height: f32, border: Option<u32>) -> (f32, f32) {
     match border {
         Some(b) => {

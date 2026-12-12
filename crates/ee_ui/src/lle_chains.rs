@@ -170,18 +170,12 @@ ops! {
     // ---- every whole object's (o the control)
     /// `ctl->UIControl::CopyData()`.
     obj_base_copy_data => |o, a, b, f| ctl_call(o, C::CopyData, 0) as i32 as isize;
-    /// `ctl->UIControl::DrawPolygons()`.
-    obj_base_draw_polygons => |o, a, b, f| ctl_call(o, C::DrawPolygons, 0) as i32 as isize;
-    /// `ctl->UIControl::DrawTextA()`: the draw count one less -> kErrorOK.
-    obj_base_draw_text => |o, a, b, f| { ctl(o, |r| r.mDrawCount = r.mDrawCount.wrapping_sub(1)); 0 };
     /// `ctl->UIControl::SetLocation(point f)`.
     obj_base_set_location => |o, a, b, f| direct::control_call_f(o, C::SetLocation, 0, 0, &mut [f[0], f[1], 0.0, 0.0]) * 0;
     /// `ctl->UIControl::SetRectangle(rect f)`.
     obj_base_set_rectangle => |o, a, b, f| ctl_f(o, C::SetRectangle, f) * 0;
     /// `f = ctl->GetRectangle()`.
     obj_rect => |o, a, b, f| { ctl(o, |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `f = ctl->GetCopiedDrawRectangle()`.
-    obj_copied_draw_rect => |o, a, b, f| { ctl(o, |r| put_rect(f, &r.mCopiedDrawRectangle)); 0 };
     /// `*(GE2DPoint*)f = ctl->GetMouseLocation()` (the form's).
     obj_mouse_location => |o, a, b, f| { form_mouse(form_of(o), f); 0 };
     /// `ctl->CaptureMouse()`.
@@ -314,8 +308,6 @@ ops! {
     combo_a_capture_mouse => |o, a, b, f| ctl_call(o, C::CaptureMouse, 0) * 0;
     /// `CB->CaptureKeyboard()`.
     combo_a_capture_keyboard => |o, a, b, f| ctl_call(o, C::CaptureKeyboard, 0) * 0;
-    /// `CB->mDrawCount--`.
-    combo_draw_count_decrement => |o, a, b, f| { ctl(o, |r| r.mDrawCount = r.mDrawCount.wrapping_sub(1)); 0 };
 }
 
 /// The form `form`'s call `call` with the rectangle or point `f` (the manager's AddDirtyRectangle,
@@ -665,8 +657,6 @@ ops! {
     bar_set_value => |o, a, b, f| bar_call(p(a), B::SetCurrentRangeValue, ul(b), 0) * 0;
     /// `a->IncrementBy(b)`.
     bar_increment_by => |o, a, b, f| bar_call(p(a), B::IncrementBy, lg(b), 0) * 0;
-    /// `f = a->GetCopiedDrawRectangle()` (the bar's).
-    bar_copied_draw_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mCopiedDrawRectangle)); 0 };
     // a scroll bar's slider (a the slider)
     /// `a->GetSliderStyle()`.
     bar_slider_style => |o, a, b, f| ul(slider(p(a), S::Style, 0, 0));

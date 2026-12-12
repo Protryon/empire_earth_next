@@ -147,6 +147,7 @@ impl EeUiButton {
 
     /// `UIScalableButton::DrawPolygons`: the copied bitmap drawn as a left cap, a right cap and a stretched middle;
     /// the last draw's result.
+    #[cfg(test)]
     fn scalable_draw_polygons(&self) -> isize {
         let bitmap = self.fields().copied_bitmap;
         let Some(x) = self.scalable() else { return 0 };
@@ -241,6 +242,7 @@ impl EeUiButton {
                 *self.sub.borrow_mut() = Sub::Scalable(x);
             }
             C::ScalableCopyData => return self.scalable_copy_data(),
+            #[cfg(test)]
             C::ScalableDrawPolygons => return self.scalable_draw_polygons(),
             _ => {}
         }

@@ -20,7 +20,9 @@
 use core::ffi::{c_char, c_void, CStr};
 use std::sync::OnceLock;
 
-use crate::draw::{label_line, label_line_range, label_one_line_location};
+#[cfg(test)]
+use crate::draw::label_line;
+use crate::draw::{label_line_range, label_one_line_location};
 use crate::label_fit::{self, LabelHost, SCROLL_BAR_WIDTH};
 use crate::obj::SyncCell;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
@@ -49,8 +51,10 @@ pub enum EeUiLabelCall {
     /// `DeleteLine(a)`.
     DeleteLine = 6,
     /// `DrawPolygons()`.
+    #[cfg(test)]
     DrawPolygons = 7,
     /// `DrawTextA()` (a scrolling label's own).
+    #[cfg(test)]
     DrawText = 8,
     /// `MouseLButtonDown()`.
     MouseLButtonDown = 9,
@@ -450,6 +454,7 @@ impl EeUiLabel {
         self.op(Op::BaseCopyData, 0, 0)
     }
 
+    #[cfg(test)]
     fn draw_polygons(&self) -> isize {
         let mut r = self.op(Op::BaseDrawPolygons, 0, 0);
         if self.draw_scroll_bar.get() {
@@ -458,6 +463,7 @@ impl EeUiLabel {
         r
     }
 
+    #[cfg(test)]
     fn draw_text(&self) -> isize {
         if let Some(s) = self.scroll.get() {
             return self.scroll_draw_text(s);
@@ -617,6 +623,7 @@ impl EeUiLabel {
         self.text_rect.set(UiRect::new(r.left + b + 1.0, r.top + b + 1.0, r.right - b - 1.0, r.bottom - b - 1.0));
     }
 
+    #[cfg(test)]
     fn scroll_draw_text(&self, s: &Scroll) -> isize {
         let mut r = self.op(Op::BaseDrawText, 0, 0);
         let offset = s.draw_pixel_offset.get();
@@ -659,7 +666,9 @@ impl EeUiLabel {
             C::CopyData => return self.copy_data(),
             C::DeleteArray => self.delete_array(),
             C::DeleteLine => self.delete_line(a as u32 as usize),
+            #[cfg(test)]
             C::DrawPolygons => return self.draw_polygons(),
+            #[cfg(test)]
             C::DrawText => return self.draw_text(),
             C::MouseLButtonDown | C::MouseLButtonUp | C::MouseMove => return self.mouse(call, at),
             C::MouseWheelTurned => return self.mouse_wheel(a),

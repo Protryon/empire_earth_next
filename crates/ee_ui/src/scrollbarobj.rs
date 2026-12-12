@@ -23,8 +23,10 @@ pub enum EeUiScrollBarCall {
     /// `CopyData()` -> the slider's result.
     CopyData = 1,
     /// `DrawPolygons()` -> the decrement button's result.
+    #[cfg(test)]
     DrawPolygons = 2,
     /// `DrawTextA()` -> the base's result.
+    #[cfg(test)]
     DrawText = 3,
     /// `IncrementBy(a)`.
     IncrementBy = 4,
@@ -207,12 +209,14 @@ impl EeUiScrollBar {
                 h.op(Op::PartCopyData, dec, 0, 0, 0);
                 return h.op(Op::PartCopyData, slider, 0, 0, 0);
             }
+            #[cfg(test)]
             C::DrawPolygons => {
                 h.op(Op::BaseDrawPolygons, 0, 0, 0, 0);
                 h.op(Op::PartDrawPolygons, slider, 0, 0, 0);
                 h.op(Op::PartDrawPolygons, inc, 0, 0, 0);
                 return h.op(Op::PartDrawPolygons, dec, 0, 0, 0);
             }
+            #[cfg(test)]
             C::DrawText => {
                 h.op(Op::PartDrawText, dec, 0, 0, 0);
                 h.op(Op::PartDrawText, inc, 0, 0, 0);

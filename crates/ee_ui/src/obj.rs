@@ -76,8 +76,10 @@ pub enum EeUiOp {
     /// `UIControl::CopyData()` -> its result.
     BaseCopyData = 1,
     /// `UIControl::DrawPolygons()` -> its result.
+    #[cfg(test)]
     BaseDrawPolygons = 2,
     /// `UIControl::DrawTextA()` -> its result.
+    #[cfg(test)]
     BaseDrawText = 3,
     /// `UIControl::SetLocation(f[0], f[1])` (non-virtual).
     BaseSetLocation = 4,
@@ -126,6 +128,7 @@ pub enum EeUiOp {
     /// Bitmap `a`'s `SetLocation(f[0], f[1])`.
     BitmapSetLocation = 25,
     /// The rasterizer's `Draw(bitmap a, GetScreenIndex())` -> its result.
+    #[cfg(test)]
     BitmapDraw = 26,
     /// *Pure*: the manager's drag bar bitmap's `GetXScale()`, `GetYScale()` -> `f[0]`, `f[1]`.
     DragBarScale = 27,
@@ -146,8 +149,10 @@ pub enum EeUiOp {
     /// Part `a`'s virtual `CopyData()` -> its result.
     PartCopyData = 44,
     /// Part `a`'s virtual `DrawPolygons()` -> its result.
+    #[cfg(test)]
     PartDrawPolygons = 45,
     /// Part `a`'s virtual `DrawTextA()` -> its result.
+    #[cfg(test)]
     PartDrawText = 46,
     /// *Pure*: part `a`'s `GetRectangle()` -> `f`.
     PartRect = 47,
@@ -194,6 +199,7 @@ pub enum EeUiOp {
     /// Rhombus `a`'s `SetColor(f[0..3])`.
     RhombusSetColor = 74,
     /// The rasterizer's `Draw(rhombus a, GetScreenIndex())` -> its result.
+    #[cfg(test)]
     RhombusDraw = 75,
     /// `new GEText(font a)` -> the text.
     TextCreate = 76,
@@ -212,6 +218,7 @@ pub enum EeUiOp {
     /// Text `a`'s `SetLocation(f[0], f[1])`.
     TextSetLocation = 83,
     /// The form's `DrawClippedText(f, text a, this)` -> its result.
+    #[cfg(test)]
     DrawClippedText = 84,
 
     // ---- UIButton (its bitmaps, texts and sounds by address or id)
@@ -250,6 +257,7 @@ pub enum EeUiOp {
     /// *Pure*: bitmap `a`'s `GetXScale()`, `GetYScale()` -> `f[0]`, `f[1]`.
     BitmapScale = 113,
     /// *Pure*: `GetCopiedDrawRectangle()` -> `f`.
+    #[cfg(test)]
     CopiedDrawRect = 114,
     /// `UIControl::SetRectangle(f)` (non-virtual).
     BaseSetRectangle = 115,
@@ -315,6 +323,7 @@ pub enum EeUiOp {
     /// *Pure*: text `a`'s `GetFont()->GetHeight()`.
     TextFontHeight = 154,
     /// `mDrawCount--`.
+    #[cfg(test)]
     DrawCountDecrement = 155,
     /// `SetBgRectangle(f)`.
     SetBgRectangle = 156,
@@ -333,6 +342,7 @@ pub enum EeUiOp {
     /// The scroll bar `a`'s `SetCurrentRangeValue(b)`.
     BarSetValue = 163,
     /// *Pure*: part `a`'s `GetCopiedDrawRectangle()` -> `f`.
+    #[cfg(test)]
     PartCopiedDrawRect = 164,
     /// Poll `a`'s `Pause()`.
     PollPause = 165,
@@ -377,6 +387,7 @@ pub enum EeUiOp {
     /// Line `a`'s `SetColor(f[0..3])`.
     LineSetColor = 184,
     /// The rasterizer's `Draw(line a, GetScreenIndex())` -> its result.
+    #[cfg(test)]
     LineDraw = 185,
     /// `new GERhombus` -> the rhombus (the edit box's `RhombusSetRect`, `RhombusSetColor`, `RhombusDraw` take it).
     RhombusCreate = 186,
@@ -827,8 +838,10 @@ pub enum EeUiOp {
     CtlTabbedTo = 534,
     /// The rasterizer's `Draw(the copied background rhombus, the screen)` (`UIControl::DrawPolygons`, UI round 16).
     #[cfg(test)]
+    #[cfg(test)]
     CtlDrawCopiedBg = 535,
     /// The virtual `DrawBorder(f, a)` -> its result.
+    #[cfg(test)]
     CtlVirtDrawBorder = 536,
     /// The virtual `MouseLButtonDown()` -> its result.
     CtlVirtMouseDown = 537,

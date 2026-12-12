@@ -18,7 +18,9 @@
 use core::ffi::{c_char, c_short, c_void, CStr};
 
 use crate::edit::{Edit, EditFields, EditHost, EditState, Position, SCROLL_BAR_WIDTH};
-use crate::edit_draw::{self, EditIme, EditSelection, ImeHost};
+use crate::edit_draw::{self, EditIme};
+#[cfg(test)]
+use crate::edit_draw::{EditSelection, ImeHost};
 use crate::edit_keys::{EditKey, EditKeysHost, EditPoll, PollOp};
 use crate::obj::SyncCell;
 use crate::obj::{read_buf, write_buf, EeUiHostFn, EeUiOp as Op, Host};
@@ -54,8 +56,10 @@ pub enum EeUiEditCall {
     /// `DeleteText()`.
     Clear = 12,
     /// `DrawPolygons()`.
+    #[cfg(test)]
     DrawPolygons = 13,
     /// `DrawTextA()`.
+    #[cfg(test)]
     DrawText = 14,
     /// `GetAllText` -> the address of its NUL-terminated bytes (valid until the next call).
     AllText = 15,
@@ -311,12 +315,14 @@ fn body(s: &[u8]) -> &[u8] {
 }
 
 /// `DrawPolygons`' IME underlines over the copied lines and the copied text.
+#[cfg(test)]
 struct Underlines<'a> {
     o: &'a EeUiEdit,
     /// The character `char_bytes` copied (the original's work string).
     ch: Vec<u8>,
 }
 
+#[cfg(test)]
 impl ImeHost for Underlines<'_> {
     fn display_len(&mut self, i: u32) -> u32 {
         char_len(&Platform, &self.o.display_line(i as usize)) as u32
@@ -657,6 +663,7 @@ impl EeUiEdit {
     }
 
     /// `GetSelectedTextRectangle`: the row of copied line `line` from character `from` to `to`.
+    #[cfg(test)]
     fn selected_text_rect(&self, line: u32, from: u32, to: u32) -> UiRect {
         let height = self.op(Op::TextFontHeight, self.copied_text, 0) as i32;
         let shown = self.display_line(line as usize);
@@ -666,6 +673,7 @@ impl EeUiEdit {
         edit_draw::selection_rect(line, height, &self.st.get().text, before, width)
     }
 
+    #[cfg(test)]
     fn draw_polygons(&self) -> isize {
         let mut result = self.op(Op::BaseDrawPolygons, 0, 0);
         let f = self.fields();
@@ -718,6 +726,7 @@ impl EeUiEdit {
         result
     }
 
+    #[cfg(test)]
     fn draw_text(&self) -> isize {
         self.op(Op::DrawCountDecrement, 0, 0);
         let mut result = 0;
@@ -917,7 +926,9 @@ impl EeUiEdit {
                 self.run(|e| e.delete_range(Position::new(b as u32, a as u32), Position::new(d as u32, c as u32)));
             }
             C::Clear => self.run(|e| e.clear()),
+            #[cfg(test)]
             C::DrawPolygons => return self.draw_polygons(),
+            #[cfg(test)]
             C::DrawText => return self.draw_text(),
             C::AllText => {
                 let text = self.run(|e| {

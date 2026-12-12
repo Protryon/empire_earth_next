@@ -37,7 +37,6 @@ tables! {
         PollStop => x polls::stop,
         TextSetBytes => x own::text_set_bytes,
         TextFontHeight => x own::text_font_height,
-        DrawCountDecrement => x chains::obj_base_draw_text,
         BarSetRange => x chains::bar_set_range,
         BarSetPageSize => x chains::bar_set_page_size,
         BarValue => x chains::bar_value,
@@ -191,7 +190,6 @@ tables! {
         StringAssign => x crate::lle_cpp::gecalls::label_string_assign,
         TextSetBytes => x own::text_set_bytes,
         TextFontHeight => x own::text_font_height,
-        DrawCountDecrement => x chains::obj_base_draw_text,
         SetBgRectangle => x chains::set_bg_rectangle,
         RedrawIntersect => x chains::label_redraw_intersect,
         CreateScrollBar => x makers::create_scroll_bar,
@@ -200,7 +198,6 @@ tables! {
         BarValue => x chains::bar_value,
         BarIncrementBy => x chains::bar_increment_by,
         BarSetValue => x chains::bar_set_value,
-        PartCopiedDrawRect => x chains::bar_copied_draw_rect,
         PollCreate => x polls::create,
         PollDelete => x polls::delete,
         PollRunning => x polls::running,
@@ -221,7 +218,6 @@ tables! {
         ComboAct => x combo_act,
         RhombusCreate => x ge::rhombus_create,
         RhombusDelete => x ge::rhombus_delete,
-        DrawCountDecrement => x chains::combo_draw_count_decrement,
     }
     /// the list boxes' ops that do not depend on T (the polls, the rhombi, the scroll bar, the keys)
     list {
@@ -249,8 +245,6 @@ tables! {
     /// UIObjHost's base ops (UIControl's members on the object, ee_ui obj.rs)
     base {
         BaseCopyData => x chains::obj_base_copy_data,
-        BaseDrawPolygons => x chains::obj_base_draw_polygons,
-        BaseDrawText => x chains::obj_base_draw_text,
         BaseSetLocation => x chains::obj_base_set_location,
         SetDirty => x chains::ctl_set_dirty,
         Rect => x chains::obj_rect,
@@ -273,7 +267,6 @@ tables! {
         CaptureKeyboard => x chains::obj_capture_keyboard,
         ReleaseKeyboard => x chains::ctl_release_keyboard,
         ManagerBitmap => x chains::obj_manager_bitmap,
-        CopiedDrawRect => x chains::obj_copied_draw_rect,
         BaseSetRectangle => x chains::obj_base_set_rectangle,
         ControlCount => x chains::obj_control_count,
         AlwaysDirty => x fields::always_dirty,

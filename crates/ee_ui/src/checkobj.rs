@@ -23,6 +23,7 @@ use core::ffi::c_void;
 use crate::button::{self, CheckFields, CheckHost, LabelHost, RadioFields, RadioHost, SCROLL_BAR_WIDTH};
 use crate::button_variants::{self as variants, TriStateFields, TriStateHost};
 use crate::buttonobj::{Btn, EeUiButton, EeUiButtonCall, Sub, Which};
+#[cfg(test)]
 use crate::draw;
 use crate::obj::EeUiOp as Op;
 use crate::rect::{UiPoint, UiRect};
@@ -267,6 +268,7 @@ impl EeUiButton {
 
     /// `DrawPolygons` of the check box and radio button: the box bitmap scaled to the copied height (less twice the
     /// border: `border`) while drawn, then the label.
+    #[cfg(test)]
     fn box_draw_polygons(&self, scale_bitmap: bool, border: Option<u32>) -> isize {
         let bitmap = self.fields().copied_bitmap;
         let r = if scale_bitmap && !bitmap.is_null() {
@@ -295,6 +297,7 @@ impl EeUiButton {
     }
 
     /// `DrawTextA` of the check box (`base`: the control's text) and radio button (the button's), then the label.
+    #[cfg(test)]
     fn label_draw_text(&self, base: isize) -> isize {
         let label = self.label();
         if label.is_null() {
@@ -316,10 +319,12 @@ impl EeUiButton {
                 let r = button::copy_data(&mut h) as isize;
                 return self.label_copy_data(r, self.check().has_text);
             }
+            #[cfg(test)]
             C::CheckDrawPolygons => {
                 let border = self.op(Op::BorderThickness, 0, 0) as u32;
                 return self.box_draw_polygons(self.check().scale_bitmap, Some(border));
             }
+            #[cfg(test)]
             C::CheckDrawText => {
                 let r = self.op(Op::BaseDrawText, 0, 0);
                 return self.label_draw_text(r);
@@ -362,7 +367,9 @@ impl EeUiButton {
                 let r = button::radio_copy_data(&mut h) as isize;
                 return self.label_copy_data(r, self.radio().has_text);
             }
+            #[cfg(test)]
             C::RadioDrawPolygons => return self.box_draw_polygons(self.radio().scale_bitmap, None),
+            #[cfg(test)]
             C::RadioDrawText => {
                 let r = self.draw_text();
                 return self.label_draw_text(r);
@@ -394,11 +401,13 @@ impl EeUiButton {
             }
             C::TriChangeWidth => variants::tri_state_change_width(&mut Tri(h), a as u32),
             C::TriCopyData => return variants::tri_state_copy_data(&mut Tri(h)) as isize,
+            #[cfg(test)]
             C::TriDrawPolygons => {
                 let r = self.draw_polygons();
                 let label = self.label();
                 return if label.is_null() { r } else { self.op(Op::PartDrawPolygons, label as isize, 0) };
             }
+            #[cfg(test)]
             C::TriDrawText => {
                 let r = self.op(Op::BaseDrawText, 0, 0);
                 return self.label_draw_text(r);
