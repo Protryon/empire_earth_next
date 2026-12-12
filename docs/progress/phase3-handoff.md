@@ -1,5 +1,7 @@
 # iced Phase 3 and the renderer lanes: handoff (2026-12-11)
 
+> **2026-12-12 update.** This is the original handoff. See the [toolkit deletion results](iced-phase3-plan.md#post-deletion-checkpoint-and-e1-handoff), [ee_game unsafe inventory](ee-game-unsafe.md) and [winit transition](winit-loop-audit.md#desktop-implementation) for current work.
+
 Written for: the agent who takes over coordinating iced Phase 3 and the renderer work on Windows.
 
 Source: `rust` after the p3-3b merge (this document is committed on top of it). On `21e98d8b1`, the tip before

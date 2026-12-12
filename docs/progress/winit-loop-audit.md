@@ -60,3 +60,71 @@ The synchronous waits below belong off the winit thread. A dedicated worker may 
 2. Keep the shared startup path operational without a display, window proxy or native event. Supply the virtual 1728 × 1084 display and client state, avoid native input, clipboard, splash and surface requirements, and keep driver, UI queue and worker acknowledgements running. The baseline Linux `SDL_VIDEO_DRIVER=dummy` setting cannot make a winit event loop headless. The `plat_winit/window.rs` simulation branch instead uses `plat_core::sim::sim_display_size()`. The old renderer can still initialize a GPU adapter even without presentation. Verify the offscreen path separately from a null-device fixture run.
 3. With display variables unset, compare seeded EE-SIM runs through both POSIX entry routes, including save reload, a multi-game batch, tick dumps and the scripted editor digest. Compare against the same data, options and seed before the cutover. Exercise invalid arguments and early exit without an event loop.
 4. For desktop Linux, run idle menus, modal accept/cancel, loading holds, pause/resume, save/reload, editor test and return, fixture halt/release, capture and close during transitions at normal and accelerated time. Check command order and watchdogs when minimized and during resize. Verify Windows splash, COM and shutdown, and macOS main-thread window creation and live resize separately.
+
+## Desktop implementation
+
+The event loop starts once on the main thread in `ee_base::plat_winit::run`.
+On resume it starts the game coordinator and records its exit code on a
+winit user event. A platform request carries a reply channel. Main-thread
+callbacks never wait on that channel. The worker finishes before the loop
+exits, so window destruction can still run on its owner. Headless entry
+points skip the event loop entirely.
+
+The main thread queues the platform input tag and value payload in order.
+The game thread supplies the time and window token when it consumes each
+event. Its existing idle pass continues to service lobby, fixture and iced
+work. Physics keeps its fixed tick and communications credit rules.
+`RedrawRequested` sets a pending flag. The graphics thread takes a fresh
+snapshot and presents it when ready. Requests coalesce. Graphics control
+messages, including explicit offscreen captures, remain serviceable while
+normal presentation is paused.
+
+SDL3 and its build dependencies were removed. The window publishes sizes
+and native handles to the renderer. AppKit surface creation is dispatched
+to the main thread. Desktop services use arboard for the clipboard, open
+for URLs and rfd for platform dialogs where the existing Win32 handler
+does not take over. The only cursor-position consumer requests client
+coordinates. Winit supplies no global pointer query. The fallback uses
+the latest client coordinates plus the window origin where available.
+
+### Linux checks
+
+Run the native input test with a test-profile game and a local data tree.
+
+```sh
+python3 -I tools/harness/window_smoke.py --exe build/game-test/ee-aoc --data build/data-root
+```
+
+The test opens a private Xvfb display, moves the pointer via XTest and
+measures the in-game cursor from captured frames. The first winit build
+doubled motion under an X11 pointer grab. The same motion moved 130 and
+97 pixels horizontally and vertically instead of 65 and 48, and a wheel
+notch produced two events. Handling paired XInput2 delivery under a grab
+and filtering the discrete wheel release restored the baseline. Outside
+the client, the X11 fallback relies on paired raw delivery because the
+window no longer reports axis boundaries. Retest on other X servers when
+upgrading winit. Other backends bypass this workaround.
+
+Bare Xvfb can leave focus at PointerRoot with no manager to deliver a
+FocusIn. The keyboard fixture checks the game's process ID and explicitly
+focuses its unique window in this case. It leaves an existing explicit
+focus alone. Real F3 input then produced pause states 0, 1 and 0. On a
+managed Xvfb desktop, JWM verified fullscreen at creation, two enter/leave
+cycles, focus, minimize and restore. The X11 window level is reapplied on
+show because a window manager can forget it after a hide.
+
+Headless Linux checks with both display variables unset matched 21 lines
+of seed 2 checksums between `ee-sim` and `ee-aoc --sim`. The latter also
+loaded a save created by the former. A two-game batch completed in one
+process. The editor replay matched all 9,358 retained Linux lines.
+
+### Coverage limits
+
+Windows Rust metadata checks covered the game library and binaries in
+both profiles. Apple Silicon and Intel macOS checks covered the platform
+and renderer. Cross-target game or renderer checks bypassed vendored Lua's
+C build. Neither platform was linked and run natively here. Windows
+minimize and restore transitions use the native minimized state at resize.
+On Wayland, clipboard reads depend on the selection owner responding.
+The Linux input checks used X11. Winit reports lock key transitions but
+does not provide initial lock states, so the adapter starts with them off.
