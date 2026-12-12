@@ -456,31 +456,7 @@ fn fill_marks(template: &str, l1: &str, l2: &str, s1: &str) -> String {
 }
 
 fn fill_marks_with_room(template: &str, l1: &str, l2: &str, l3: &str, s1: &str) -> String {
-    let mut out = String::new();
-    let mut rest = template;
-    while let Some(start) = rest.find('<') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
-        if let Some(stripped) = after.strip_prefix('<') {
-            out.push('<');
-            rest = stripped;
-            continue;
-        }
-        let Some(end) = after.find('>') else {
-            out.push_str(&rest[start..]);
-            return out;
-        };
-        match &after[..end] {
-            "l1" => out.push_str(l1),
-            "l2" => out.push_str(l2),
-            "l3" => out.push_str(l3),
-            "s1" => out.push_str(s1),
-            _ => {}
-        }
-        rest = &after[end + 1..];
-    }
-    out.push_str(rest);
-    out
+    ee_won_lobby::lobbystrings::chat_line(template, [l1, l2, l3], [s1, ""])
 }
 
 /// Why a form cannot be sent (its text: [`Texts::error`]).

@@ -2665,7 +2665,20 @@ impl EeWonRouteLogic {
             }
             _ => return,
         };
-        let line = crate::lanview::InternetChatLine { sender: name(sender), channel, text };
+        self.push_chat(crate::lanview::InternetChatLine { sender: name(sender), channel, text });
+    }
+
+    pub(crate) fn invitation_notice(&self, text: String) {
+        if self.chat.get() != 0 {
+            self.push_chat(crate::lanview::InternetChatLine {
+                sender: String::new(),
+                channel: crate::lanview::InternetChatChannel::System,
+                text,
+            });
+        }
+    }
+
+    fn push_chat(&self, line: crate::lanview::InternetChatLine) {
         let mut lines = self.chat_lines.lock().unwrap_or_else(|e| e.into_inner());
         if lines.len() >= 200 {
             lines.pop_front();

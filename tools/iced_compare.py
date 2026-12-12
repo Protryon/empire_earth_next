@@ -753,7 +753,17 @@ def check_gameplay_state(state_a, state_b):
     return True, None
 
 
-def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
+# Form 30 was the deleted toolkit lobby underneath gameplay. Only these frozen
+# WON captures crossed launch with it still on the stack. Archived pair checks
+# and new freezes must keep using exact equality.
+_WON_LAUNCH_STACKS = {
+    'host-pause-menu-mp': ([12, 30, 11, 28], [12, 11, 28]),
+    'host-splash-mp': ([12, 30, 23], [12, 23]),
+    'joiner-splash-mp': ([12, 30, 23], [12, 23]),
+}
+
+
+def check_milestone_state(name, state_a, state_b, gameplay, exercise=None, *, frozen_reference=False):
     """Verify UI state for every milestone: form/stack match, editor tab/sub-tab expectations, and gameplay PT/sel."""
     issues = []
     require_form = exercise in ('tour', 'iced') or state_a.get('form') is not None or state_b.get('form') is not None
@@ -765,9 +775,15 @@ def check_milestone_state(name, state_a, state_b, gameplay, exercise=None):
             issues.append(f'form mismatch (A={form_a}, B={form_b})')
 
     stack_a, stack_b = state_a.get('stack'), state_b.get('stack')
-    if stack_a is not None or stack_b is not None:
-        if stack_a != stack_b:
-            issues.append(f'stack mismatch (A={stack_a}, B={stack_b})')
+    launch = _WON_LAUNCH_STACKS.get(name) if frozen_reference and exercise == 'won' else None
+    if launch:
+        original, live = launch
+        if stack_a != original or stack_b != live:
+            issues.append(f'stack mismatch (expected frozen {original} and live {live}, A={stack_a}, B={stack_b})')
+        if form_a != original[-1] or form_b != live[-1]:
+            issues.append(f'expected form {live[-1]} for {name} (A={form_a}, B={form_b})')
+    elif stack_a != stack_b:
+        issues.append(f'stack mismatch (A={stack_a}, B={stack_b})')
 
     exp_form = EXPECTED_TOUR_FORM.get(name)
     if exp_form is not None and require_form:
@@ -1584,7 +1600,7 @@ def reference_gate(exercise, ev_b, ev_b_blank, out, root=None, manifest_path=Non
             issues.append(f'drift from frozen B: text {drift["text_pct"]:.2f}% > {limits["drift_text_pct"]:.2f}%')
         state_b = milestone_state(pathlib.Path(ev_b), name, sum_b, bmp_path=bmps_b[name])
         ok, why = check_milestone_state(name, entry['state_a'], state_b, bool(entry.get('gameplay')),
-                                        exercise=exercise)
+                                        exercise=exercise, frozen_reference=True)
         if not ok:
             issues.append(why)
         rows, w, h, _ = compare(a, b, limits['tolerance'])

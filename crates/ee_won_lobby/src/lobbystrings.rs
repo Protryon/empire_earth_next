@@ -134,6 +134,37 @@ pub fn text(resource: &str, name: &str) -> String {
     strings().get(resource, name).map_or_else(|| format!("{resource}.{name}"), str::to_owned)
 }
 
+/// Expand only marks in the installed text. User names and comments are literal,
+/// even when they contain strings that look like links or color codes.
+pub fn chat_line(template: &str, [l1, l2, l3]: [&str; 3], [s1, s2]: [&str; 2]) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(stripped) = after.strip_prefix('<') {
+            out.push('<');
+            rest = stripped;
+            continue;
+        }
+        let Some(end) = after.find('>') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        match &after[..end] {
+            "l1" => out.push_str(l1),
+            "l2" => out.push_str(l2),
+            "l3" => out.push_str(l3),
+            "s1" => out.push_str(s1),
+            "s2" => out.push_str(s2),
+            _ => {}
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// A text with its `<s1>`, `<s2>` ... markers replaced by `args` in order.
 pub fn fill(text: &str, args: &[&str]) -> String {
     let mut out = text.to_owned();
