@@ -689,7 +689,7 @@ impl Snapshot {
             armor_title: host.string(crate::screens::editor_unit::status::ARMOR),
             cargo: host.cargo(),
             cargo_title: host.string(crate::screens::editor_unit::EE_SCREENS_SEUN_IDS_CARGO),
-            cargo_remove: host.string(ee_base::string_ids::IDS_SE_REMOVE as u32),
+            cargo_remove: host.string(ee_base::string_ids::IDS_SE_REMOVE),
             unit_sort_label,
             unit_sort_labels,
             unit_type_mode,

@@ -3510,7 +3510,7 @@ impl EditorSubscreensScreen {
                 y,
                 40.0,
                 25.0,
-                ProbeWrap::new(key, caption.to_string(), theme::bevel_frame(btn.into(), 3.0, false)).into(),
+                ProbeWrap::new(key, caption.to_string(), theme::bevel_frame(btn, 3.0, false)).into(),
             ));
         }
     }

@@ -675,7 +675,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
             }
             if let Some(i) = crate::screens::editor_instructions::media_index(control) {
                 return crate::screens::editor_form_ffi::update_model(form, |m| {
-                    m.instructions_mut().files[i].pick(line as usize)
+                    m.instructions_mut().files[i].pick(line)
                 });
             }
             if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(control) {
@@ -684,7 +684,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
                 });
             }
             if control == editor_subscreens::CTL_PLAYERS_MAX_COMBO {
-                return crate::screens::ui15a_direct::choose_player_count(line as usize);
+                return crate::screens::ui15a_direct::choose_player_count(line);
             }
             dispatch_scenario_editor_action(scenario_editor::Action::CommitComboLine { control, line });
         }
