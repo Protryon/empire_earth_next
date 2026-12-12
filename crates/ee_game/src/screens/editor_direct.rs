@@ -400,9 +400,6 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
             0
         }
         EE_SCREENS_SEET_OP_SELECTION => direct::combo_call(at(), EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32,
-        EE_SCREENS_SEET_OP_HANDLE_SELECTION => {
-            direct::combo_call(p[1] as Cpp, EeUiComboCall::Selection, 0, 0).unwrap_or(-1) as i32
-        }
         EE_SCREENS_SEET_OP_SET_SELECTION => {
             direct::combo_call(at(), EeUiComboCall::SetCurrentSelection, i[2] as u32 as u32 as isize, 0);
             0

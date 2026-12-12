@@ -198,7 +198,6 @@ const SEUN_GET_LISTED_MODE: u32 = 24;
 const SEUN_GET_LISTED_SORT: u32 = 25;
 const SEUN_GET_LISTED_LAYER: u32 = 26;
 // the sub-screens' (EE_SCREENS_SESC_*)
-const SESC_CHANGE_TYPE: u32 = 13;
 const SESC_CHANGE_ACTION: u32 = 14;
 
 /// An identity transformation turned by `yaw` (SetOrientationYPR) and put at (x, y, z) (SetPosition).
@@ -700,16 +699,18 @@ pub fn step(w: &[String]) -> Step {
         "trigger" => Box::new(|_: &mut Vec<String>| x::trigger_call(SETS_SHOW_TAB, (0x7d0 + l(1)) as u32)),
         "newentry" => Box::new(|_: &mut Vec<String>| x::trigger_call(SETS_NEW_ENTRY, 0)),
         "ctype" => Box::new(|_: &mut Vec<String>| {
-            // ctype TYPE: the condition's type combo box (types from 2), as a person picks it
-            let combo = x::ee_screens_secd_handle(x::trigger_sub(1), 1);
-            h(O::ComboSetSelection, combo, &[(l(1) - 2) as u32 as i64]);
-            x::trigger_sub_op(1, SESC_CHANGE_TYPE);
+            #[cfg(not(test))]
+            crate::screens::editor_tabsx::select_trigger_type(
+                x::editor(),
+                crate::screens::editor_subscreens::TypeChoice::Condition(l(1) as u32),
+            );
         }),
         "etype" => Box::new(|_: &mut Vec<String>| {
-            // etype TYPE ACTION: the effect's type combo box (types from 1), then its action combo
-            let combo = x::ee_screens_sefx_handle(x::trigger_sub(2), 1);
-            h(O::ComboSetSelection, combo, &[(l(1) - 1) as u32 as i64]);
-            x::trigger_sub_op(2, SESC_CHANGE_TYPE);
+            #[cfg(not(test))]
+            crate::screens::editor_tabsx::select_trigger_type(
+                x::editor(),
+                crate::screens::editor_subscreens::TypeChoice::Effect(l(1) as u32),
+            );
             h(O::ComboSetSelection, x::effect_controls().combos[0], &[l(2) as u32 as i64]);
             x::trigger_sub_op(2, SESC_CHANGE_ACTION);
         }),

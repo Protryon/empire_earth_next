@@ -205,10 +205,4 @@ fn prestep_sets_the_text_and_the_lines() {
         r.names(),
         [EE_SCREENS_SEPX_LINES_CLEAR, EE_SCREENS_SEPX_LINES_TAKE_PENDING, EE_SCREENS_SEPX_PENDING_CLEAR]
     );
-    // the record's strings
-    let mut r = Rec::default();
-    let c =
-        ctl(0, EE_SCREENS_SEPX_IDS_NONE as u32, 3, crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_LINES_STRINGS);
-    r.run(|x| prestep(x, EE_SCREENS_SEPX_MAKE_SHELL_COMBO, &c));
-    assert_eq!(r.texts.len(), 3);
 }

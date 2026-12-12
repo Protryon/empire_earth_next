@@ -83,6 +83,7 @@ pub(crate) struct EditorModel {
     pub trigger_entries: crate::screens::editor_tscreen::TriggerEntries,
     pub trigger_toolbar: crate::screens::editor_tscreen::TriggerToolbar,
     pub object_fields: crate::screens::editor_object::ObjectFields,
+    pub trigger_types: crate::screens::editor_subscreens::TriggerTypes,
     pub object_mode: crate::screens::editor_object::ObjectMode,
     pub trigger_area: crate::screens::editor_area::TriggerArea,
     pub panel: [f32; 4],

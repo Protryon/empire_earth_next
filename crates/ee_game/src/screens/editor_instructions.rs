@@ -8,11 +8,10 @@
 //! `EESMMediaStrings`, a friend of the class) are the tab's host, `ee_screenscpp_sein` (ops from 700,
 //! `Scenario Editor/EESEInstructions.cpp`). The texts move between the controls and the scenario inside the host.
 
-use crate::screens::editor_object::{screen_event, EE_SCREENS_SEPL_ON_ENTER};
 use crate::screens::editor_players::{
     display, EeScreensSeplCtl, Maker, SeplHost, EE_SCREENS_SEPL_ALIGN_CENTER, EE_SCREENS_SEPL_BUTTON,
     EE_SCREENS_SEPL_EDIT, EE_SCREENS_SEPL_FG, EE_SCREENS_SEPL_FONT_538, EE_SCREENS_SEPL_FONT_HEIGHT,
-    EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_OP_DELETE,
+    EE_SCREENS_SEPL_LABEL, EE_SCREENS_SEPL_OP_DELETE, EE_SCREENS_SEPL_OP_ENTER_EVENT,
 };
 use crate::screens::scenario_editor::EE_SCREENS_SE_FIND_TEXT;
 
@@ -156,7 +155,13 @@ impl InstructionsTab {
         let mut made = [0usize; 4];
         for (k, (id, y)) in boxes.into_iter().enumerate() {
             made[k] = m.make(text_box(id, y));
-            screen_event(m.h, made[k], EE_SCREENS_SE_FIND_TEXT, EE_SCREENS_SEPL_ON_ENTER);
+            call(
+                m.h,
+                EE_SCREENS_SEPL_OP_ENTER_EVENT,
+                [made[k], 0, 0],
+                [EE_SCREENS_SE_FIND_TEXT as i32, 0, 0, 0],
+                [0.0; 4],
+            );
             if k == 1 {
                 display(m.h, made[k], false);
             }

@@ -371,13 +371,13 @@ mod screens_sys {
         let _ = (screen, row, which);
         fwd_unsafe!(crate::screens::editor_players_ffi::ee_screens_sepl_control(screen as *const _, row, which) as usize)
     }
-    pub fn ee_screens_secd_handle(screen: usize, which: u32) -> usize {
-        let _ = (screen, which);
-        fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_secd_handle(screen as *const _, which) as usize)
+    pub fn ee_screens_secd_handle(screen: usize) -> usize {
+        let _ = screen;
+        fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_secd_handle(screen as *const _) as usize)
     }
-    pub fn ee_screens_sefx_handle(screen: usize, which: u32) -> usize {
-        let _ = (screen, which);
-        fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_sefx_handle(screen as *const _, which) as usize)
+    pub fn ee_screens_sefx_handle(screen: usize) -> usize {
+        let _ = screen;
+        fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_sefx_handle(screen as *const _) as usize)
     }
     pub fn ee_screens_setn_get(tab: usize, what: u32, k: u32) -> i32 {
         let _ = (tab, what, k);
@@ -1314,13 +1314,13 @@ pub struct EffControls {
 /// The condition screen's controls.
 pub fn condition_controls() -> &'static CondControls {
     // SAFETY: the screen's shared controls (EESETSConditionControls, pointers only), alive while the editor is
-    gc::records::at_head_mut::<CondControls>(ee_screens_secd_handle(trigger_sub(1), 0), 0)
+    gc::records::at_head_mut::<CondControls>(ee_screens_secd_handle(trigger_sub(1)), 0)
 }
 
 /// The effect screen's controls.
 pub fn effect_controls() -> &'static EffControls {
     // SAFETY: as condition_controls
-    gc::records::at_head_mut::<EffControls>(ee_screens_sefx_handle(trigger_sub(2), 0), 0)
+    gc::records::at_head_mut::<EffControls>(ee_screens_sefx_handle(trigger_sub(2)), 0)
 }
 
 // ------------------------------------------------------------------------------------------------ the actions

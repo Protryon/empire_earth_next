@@ -5,10 +5,6 @@
 //! `ee_screenscpp_sepx`) in the C++'s order. [`compose`] answers an `EE_SCREENS_SEPL_OP_*` op or `None` for the
 //! C++'s.
 
-use crate::screens::editor_object::{
-    EE_SCREENS_SEPL_ON_BUTTON_UP, EE_SCREENS_SEPL_ON_CHECKED, EE_SCREENS_SEPL_ON_ENTER, EE_SCREENS_SEPL_ON_SELECTION,
-    EE_SCREENS_SEPL_ON_UNCHECKED,
-};
 use crate::screens::editor_players::*;
 
 // ---- the statements (p0 the op's control, i and f as the op's)
@@ -97,11 +93,6 @@ const TT_HEROES: i32 = 2;
 const TT_TECHNOLOGIES: i32 = 3;
 /// `kAIKindHero`
 const AI_KIND_HERO: i32 = 0x1b;
-/// The triggers (`kControlTrigger*`): checked, unchecked, selection changed, button up, enter pressed.
-const TRIGGER_CHECKED: i32 = 0x3e9;
-const TRIGGER_UNCHECKED: i32 = 0x3ea;
-const TRIGGER_SELECTION: i32 = 0x3eb;
-const TRIGGER_BUTTON_UP: i32 = 0x3f0;
 const TRIGGER_ENTER: i32 = 0x3f1;
 
 /// One statement: `x(op, p, i, f)` with p the three handles; the answer, i and f as the C++ leaves them.
@@ -178,19 +169,9 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             st(x, EE_SCREENS_SEPX_EVENT_RELEASE, [0, event, 0], [0; 4]);
             0
         }
-        EE_SCREENS_SEPL_OP_SCREEN_EVENT => {
+        EE_SCREENS_SEPL_OP_ENTER_EVENT => {
             let event = mk(x, EE_SCREENS_SEPX_EVENT_SCREEN, p, ii);
-            for (flag, trigger) in [
-                (EE_SCREENS_SEPL_ON_CHECKED, TRIGGER_CHECKED),
-                (EE_SCREENS_SEPL_ON_UNCHECKED, TRIGGER_UNCHECKED),
-                (EE_SCREENS_SEPL_ON_SELECTION, TRIGGER_SELECTION),
-                (EE_SCREENS_SEPL_ON_BUTTON_UP, TRIGGER_BUTTON_UP),
-                (EE_SCREENS_SEPL_ON_ENTER, TRIGGER_ENTER),
-            ] {
-                if i[1] & flag != 0 {
-                    st(x, EE_SCREENS_SEPX_SET_TRIGGER, [p[0], event, 0], [trigger, 0, 0, 0]);
-                }
-            }
+            st(x, EE_SCREENS_SEPX_SET_TRIGGER, [p[0], event, 0], [TRIGGER_ENTER, 0, 0, 0]);
             st(x, EE_SCREENS_SEPX_EVENT_RELEASE, [0, event, 0], [0; 4]);
             0
         }

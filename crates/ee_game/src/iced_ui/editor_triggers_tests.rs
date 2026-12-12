@@ -30,6 +30,7 @@ struct FakeTriggersHost {
     area_state: TriggerArea,
     active_sub: Option<usize>,
     object_fields: ObjectFields,
+    trigger_types: TriggerTypes,
 }
 
 impl FakeTriggersHost {
@@ -212,6 +213,9 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.area_state
     }
 
+    fn trigger_types(&mut self) -> TriggerTypes {
+        self.trigger_types
+    }
     fn object_fields(&mut self) -> ObjectFields {
         self.object_fields.clone()
     }
@@ -237,6 +241,20 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 
 #[test]
+fn built_in_types_hide_the_entry_controls_only_on_their_own_page() {
+    let mut h = FakeTriggersHost::sample();
+    h.trigger_types = TriggerTypes { condition: 0, effect: 0 };
+    for page in [1, 2] {
+        h.active_sub = Some(page);
+        let snap = Snapshot::read(&mut h);
+        assert!(snap.built_in_entry);
+        assert!(!snap.duplicate_visible && !snap.delete_visible);
+    }
+    h.active_sub = Some(3);
+    assert!(!Snapshot::read(&mut h).built_in_entry);
+}
+
+#[test]
 fn snapshot_reads_host_and_detects_active_sub_screen() {
     let mut host = FakeTriggersHost::sample();
     let snap = Snapshot::read(&mut host);
@@ -249,12 +267,9 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
     assert_eq!(snap.trigger_props[5].value, PropertyValue::Toggle(true));
     assert_eq!(snap.selected_map_units, vec!["Town Center #1", "Citizen #2"]);
 
-    // Sub-screen auto-detection via visible toolkit controls; empty host yields empty lists (no placeholders)
-    for (ctl, expected) in
-        [(CTL_CONDITION_TYPE_COMBO, TriggerSubScreen::Conditions), (CTL_EFFECT_TYPE_COMBO, TriggerSubScreen::Effects)]
-    {
+    for (page, expected) in [(1, TriggerSubScreen::Conditions), (2, TriggerSubScreen::Effects)] {
         let mut h = FakeTriggersHost::with_strings();
-        h.visible.insert(ctl);
+        h.active_sub = Some(page);
         let s = Snapshot::read(&mut h);
         assert_eq!(s.active_sub, expected);
         assert!(s.entry_tree.is_empty());
@@ -320,8 +335,8 @@ fn snapshot_reads_live_area_coords_hour_slider_status_and_string_table_labels() 
 
     // 2. GameAttribute condition reads live hour slider + min/max edits + string table labels
     let mut g = FakeTriggersHost::with_strings();
-    g.visible.insert(CTL_CONDITION_TYPE_COMBO);
-    g.selections.insert(CTL_CONDITION_TYPE_COMBO, 4); // GameAttribute
+    g.active_sub = Some(1);
+    g.trigger_types.condition = 6; // GameAttribute
     g.checked.insert(CTL_CONDITION_CHECK_2);
     g.labels.insert(CTL_CONDITION_NUM_EDIT, "60".into());
     g.labels.insert(CTL_CONDITION_NUM_EDIT_1, "300".into());
@@ -457,11 +472,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     );
     assert_eq!(
         screen.update(Message::SelectConditionType(ConditionType::PlayerTechnology)),
-        vec![Action::SelectListLine {
-            control: CTL_CONDITION_TYPE_COMBO,
-            line: 1,
-            event: Some(EE_SCREENS_SE_CHANGE_CONDITION_TYPE),
-        }]
+        vec![Action::SelectTriggerType(TypeChoice::Condition(3))]
     );
     screen.update(Message::SelectConditionType(ConditionType::PlayerAttribute));
     assert_eq!(
@@ -479,11 +490,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     );
     assert_eq!(
         screen.update(Message::SelectEffectType(EffectType::Object)),
-        vec![Action::SelectListLine {
-            control: CTL_EFFECT_TYPE_COMBO,
-            line: 0,
-            event: Some(EE_SCREENS_SE_CHANGE_EFFECT_TYPE),
-        }]
+        vec![Action::SelectTriggerType(TypeChoice::Effect(1))]
     );
     assert_eq!(
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(2, false))),

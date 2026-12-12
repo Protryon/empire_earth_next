@@ -289,7 +289,6 @@ fn string_or_empty(id: i64) -> Vec<u8> {
 pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
     use crate::screens::editor_direct::sepl_text;
     use crate::screens::editor_map::EE_SCREENS_SEPL_COMBO_LINES_PENDING;
-    use crate::screens::editor_object::EE_SCREENS_SEPL_COMBO_LINES_STRINGS;
     use crate::screens::editor_sepl::*;
     let push = |x: &mut Sepx, line: &[u8]| {
         st_text(x, EE_SCREENS_SEPX_LINES_PUSH, 0, 0, line);
@@ -306,10 +305,6 @@ pub fn prestep(x: &mut Sepx, op: u32, c: &EeScreensSeplCtl) {
             if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_PENDING {
                 st(x, EE_SCREENS_SEPX_LINES_TAKE_PENDING, 0, [0; 4]);
                 st(x, EE_SCREENS_SEPX_PENDING_CLEAR, 0, [0; 4]);
-            } else if c.extra[1] == EE_SCREENS_SEPL_COMBO_LINES_STRINGS {
-                for k in 0..c.number.max(0) as i64 {
-                    push(x, &string_or_empty(c.string as i64 + k));
-                }
             }
         }
         _ => {

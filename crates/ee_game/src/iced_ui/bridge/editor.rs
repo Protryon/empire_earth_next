@@ -856,6 +856,9 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
     fn trigger_statement(&mut self) -> Option<crate::screens::editor_trigger::TriggerStatement> {
         self.1.trigger_statement
     }
+    fn trigger_types(&mut self) -> crate::screens::editor_subscreens::TriggerTypes {
+        self.1.trigger_types
+    }
     fn object_fields(&mut self) -> crate::screens::editor_object::ObjectFields {
         self.1.object_fields.clone()
     }
@@ -1039,6 +1042,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::CommitObjectCounts => {
             crate::screens::editor_tabsx::commit_object_counts(form as usize)
+        }
+        editor_triggers::Action::SelectTriggerType(choice) => {
+            crate::screens::editor_tabsx::select_trigger_type(form as usize, choice)
         }
         editor_triggers::Action::SelectObjectUnit(line) => {
             crate::screens::scenario_editor_ffi::select_object_unit(form as usize, line);
