@@ -7,17 +7,26 @@
 
 pub(crate) use real::*;
 
+use crate::screens::editor_players::{Players, SeplHost};
+
+/// Take a shared reference to the Players tab before invoking the host. A page
+/// change may immediately read this tab again while populating a tech list.
+pub(crate) fn with_players<T: Default>(group: usize, run: impl FnOnce(&Players, &mut dyn SeplHost) -> T) -> T {
+    #[cfg(not(test))]
+    if let Some(tab) = crate::screens::editor_groups_ffi::players_tab(group) {
+        return run(&tab, &mut crate::screens::editor_players_ffi::Host);
+    }
+    #[cfg(test)]
+    let _ = (group, run);
+    T::default()
+}
+
 #[cfg(not(test))]
 mod real {
     use core::ffi::c_void;
 
-    use crate::screens::{
-        editor_form_ffi, editor_groups_ffi, editor_players_ffi, editor_tscreen_ffi, editor_unit_ffi, editor_whole_ffi,
-    };
+    use crate::screens::{editor_form_ffi, editor_groups_ffi, editor_tscreen_ffi, editor_unit_ffi, editor_whole_ffi};
 
-    pub use editor_players_ffi::{
-        EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_REBUILD_TECH_LISTS, EE_SCREENS_SEPL_REFRESH,
-    };
     pub use editor_tscreen_ffi::{
         EE_SCREENS_SETS_ALPHA_SORT, EE_SCREENS_SETS_DEC_PRIORITY, EE_SCREENS_SETS_DELETE_ENTRY,
         EE_SCREENS_SETS_DUPLICATE_ENTRY, EE_SCREENS_SETS_INC_PRIORITY, EE_SCREENS_SETS_NEW_ENTRY,
@@ -39,9 +48,6 @@ mod real {
             editor_unit_ffi::send_unit_event(tab, event);
         }
     }
-    pub fn sepl_call(tab: usize, what: u32) -> u32 {
-        unsafe { editor_players_ffi::ee_screens_sepl_call(tab as *const _, what, 0, 0) }
-    }
     pub fn sefm_get(form: usize, slot: u32) -> usize {
         unsafe { editor_form_ffi::ee_screens_sefm_get(form as *const _, slot) }
     }
@@ -55,10 +61,12 @@ mod real {
         unsafe { editor_form_ffi::ee_screens_sefm_selected(form as *const _, index) }
     }
     pub fn sets_call(tab: usize, what: u32, a: u32) {
-        unsafe { editor_tscreen_ffi::ee_screens_sets_call(tab as *const _, what, a, 0.0, 0.0, core::ptr::null_mut()) }
+        if let Some(tab) = editor_groups_ffi::trigger_tab(tab) {
+            tab.call(what, a, 0., 0.);
+        }
     }
     pub fn sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32) -> u32 {
-        unsafe { editor_tscreen_ffi::ee_screens_sets_sub_op(tab as *const _, k, what, a, b) }
+        editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b))
     }
     pub fn area_center() -> Option<[f32; 2]> {
         editor_form_ffi::editor_snapshot().trigger_area.center()
@@ -73,9 +81,6 @@ mod real {
 #[cfg(test)]
 mod real {
     // (the FFI modules' numbers, which the tests do not build)
-    pub(crate) const EE_SCREENS_SEPL_REFRESH: u32 = 5;
-    pub(crate) const EE_SCREENS_SEPL_FILL_TECH_LISTS: u32 = 8;
-    pub(crate) const EE_SCREENS_SEPL_REBUILD_TECH_LISTS: u32 = 9;
     pub(crate) const EE_SCREENS_SETS_ALPHA_SORT: u32 = 1;
     pub(crate) const EE_SCREENS_SETS_SELECT_ENTRY: u32 = 2;
     pub(crate) const EE_SCREENS_SETS_DEC_PRIORITY: u32 = 5;
@@ -94,9 +99,6 @@ mod real {
     }
     pub(crate) fn segr_call(_: usize, _: i32, _: f32, _: f32, _: usize) {}
     pub(crate) fn seun_call(_: usize, _: u32, _: i32, _: usize) {}
-    pub(crate) fn sepl_call(_: usize, _: u32) -> u32 {
-        0
-    }
     pub(crate) fn sefm_get(_: usize, _: u32) -> usize {
         0
     }

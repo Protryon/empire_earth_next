@@ -8,7 +8,7 @@
 //! [`route`] is the forwarders' table: which of a sub-screen's own calls each base slot was, and where the selection
 //! went in its arguments. The calls themselves are the FFI's.
 
-use core::cell::Cell;
+use std::sync::Mutex;
 
 use crate::screens::editor_area::*;
 use crate::screens::editor_object::*;
@@ -150,14 +150,28 @@ pub fn op_args(sub: usize, what: u32, a: u32, b: u32, selection: i32) -> (u32, u
     }
 }
 
-/// One sub-screen: its Rust object (the FFI's box, as an address; 0 before it is made) and the base's two fields.
+/// The index and its validity change together. Keep the last index when
+/// deselecting a row so returning to a page can restore its position.
 #[derive(Default)]
 pub struct Sub {
-    pub obj: Cell<usize>,
-    /// `mSelection` (+0x04; a `long`, read and written as 32 bits)
-    pub selection: Cell<i32>,
-    /// `mHasSelection` (+0x08)
-    pub has_selection: Cell<bool>,
+    pub obj: usize,
+    current: Mutex<(i32, bool)>,
+}
+
+impl Sub {
+    pub fn current(&self) -> (i32, bool) {
+        *self.current.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn set(&self, selection: Option<i32>, has: Option<bool>) {
+        let mut state = self.current.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(selection) = selection {
+            state.0 = selection;
+        }
+        if let Some(has) = has {
+            state.1 = has;
+        }
+    }
 }
 
 /// The five, in the factory's order. The trigger tab's shell.
@@ -173,20 +187,16 @@ impl Subs {
     /// `EE_SCREENS_SETS_OP_SELECTION`: the selection, and whether there is one into `has`.
     pub fn selection(&self, k: i32, has: &mut i32) -> i32 {
         let Some(s) = self.get(k) else { return 0 };
-        *has = i32::from(s.has_selection.get());
-        s.selection.get()
+        let (selection, valid) = s.current();
+        *has = i32::from(valid);
+        selection
     }
 
     /// `EE_SCREENS_SETS_OP_SET_SELECTION`: the selection set unless `selection` is negative, the flag unless `has`
     /// is.
     pub fn set_selection(&self, k: i32, selection: i32, has: i32) {
         if let Some(s) = self.get(k) {
-            if selection >= 0 {
-                s.selection.set(selection);
-            }
-            if has >= 0 {
-                s.has_selection.set(has != 0);
-            }
+            s.set((selection >= 0).then_some(selection), (has >= 0).then_some(has != 0));
         }
     }
 }
@@ -211,6 +221,19 @@ mod tests {
         assert_eq!(s.selection(SUB_TRIGGER as i32, &mut has), 0);
         assert_eq!(s.selection(9, &mut has), 0);
         s.set_selection(-1, 3, 1);
+    }
+
+    #[test]
+    fn trigger_page_snapshots_keep_the_flag_during_direct_jumps() {
+        fn shared<T: Send + Sync>() {}
+        shared::<Subs>();
+        let subs = Subs::default();
+        let page = subs.get(SUB_TRIGGER as i32).unwrap();
+        subs.set_selection(SUB_TRIGGER as i32, 4, 1);
+        page.set(Some(7), None);
+        assert_eq!(page.current(), (7, true));
+        subs.set_selection(SUB_TRIGGER as i32, -1, 0);
+        assert_eq!(page.current(), (7, false));
     }
 
     #[test]

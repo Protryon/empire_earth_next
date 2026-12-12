@@ -564,12 +564,13 @@ pub fn se(x: &mut Sefmx, y: &mut Sefmx, form: usize, op: u32, a: u32, b: u32) ->
                 0
             }
             EE_SCREENS_SE_OP_PLAYER_FILL_TECH | EE_SCREENS_SE_OP_PLAYER_REBUILD_TECH => {
-                let what = if op == EE_SCREENS_SE_OP_PLAYER_FILL_TECH {
-                    EE_SCREENS_SEPL_FILL_TECH_LISTS
-                } else {
-                    EE_SCREENS_SEPL_REBUILD_TECH_LISTS
-                };
-                sepl_call(tab_of(x, form, TABSX_TAB_PLAYERS), what);
+                with_players(tab_of(x, form, TABSX_TAB_PLAYERS), |tab, h| {
+                    if op == EE_SCREENS_SE_OP_PLAYER_FILL_TECH {
+                        tab.fill_tech_lists(h);
+                    } else {
+                        tab.rebuild_tech_lists(h);
+                    }
+                });
                 0
             }
             EE_SCREENS_SE_OP_HOME_ROTATION => {

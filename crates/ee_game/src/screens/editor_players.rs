@@ -7,7 +7,6 @@ pub(crate) mod engine;
 pub(crate) mod epochs;
 pub mod options;
 pub mod tech;
-use core::cell::Cell;
 use options::GameOptions;
 
 // ---- the host's ops (three handles, four integers and four floats)
@@ -686,9 +685,13 @@ impl DiplomacyGrid {
 pub struct Players {
     model: crate::screens::editor_form::SharedEditorModel,
     pub rows: [Row; 17],
-    /// per player: changed, and a full tech tree reload
-    pub changes: [Cell<(bool, bool)>; 17],
-    pub dirty: Cell<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PlayerUpdates {
+    // A change reloads epoch media. Some changes also require the entire tech tree.
+    reloads: [Option<bool>; 17],
+    redraw_minimap: bool,
 }
 
 pub(crate) fn call<H: SeplHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4]) -> i32 {
@@ -883,7 +886,7 @@ impl Players {
             state.game_options = GameOptions::new(game + 2, rules);
             *index = game + 2 + GameOptions::SLOTS;
         }
-        Players { model, rows: std::array::from_fn(|player| Row { player }), ..Default::default() }
+        Players { model, rows: std::array::from_fn(|player| Row { player }) }
     }
 }
 
@@ -1214,9 +1217,9 @@ impl Players {
 
     /// `MarkPlayerChanged`: changed, and needing a full tech tree reload when `refresh`.
     pub fn mark_changed(&self, player: u32, refresh: bool) {
-        if let Some(c) = self.changes.get(player as usize) {
-            let (_, r) = c.get();
-            c.set((true, r || refresh));
+        let mut model = self.model.lock();
+        if let Some(pending) = model.player_updates.reloads.get_mut(player as usize) {
+            *pending = Some(refresh || pending.unwrap_or_default());
         }
     }
 
@@ -1231,26 +1234,18 @@ impl Players {
         let post = |h: &mut H, message: i32, player: usize, value: i32| {
             call(h, EE_SCREENS_SEPL_OP_LOAD_THREAD, [0; 3], [message, player as i32, value, 0]);
         };
-        for i in 0..17 {
-            if self.changes[i].get().0 {
-                post(h, 406, i, 0);
+        // A callback can mark another change while the work is being posted.
+        // Take only this batch and never keep the model lock while calling the host.
+        let updates = std::mem::take(&mut self.model.lock().player_updates);
+        for message in [406, 403, 407] {
+            for (i, &reload) in updates.reloads.iter().enumerate() {
+                if let Some(full) = reload {
+                    post(h, message, i, i32::from(message == 403 && full));
+                }
             }
         }
-        for i in 0..17 {
-            let (changed, refresh) = self.changes[i].get();
-            if changed {
-                post(h, 403, i, refresh as i32);
-            }
-        }
-        for i in 0..17 {
-            if self.changes[i].get().0 {
-                post(h, 407, i, 0);
-                self.changes[i].set((false, false));
-            }
-        }
-        if self.dirty.get() {
+        if updates.redraw_minimap {
             call(h, EE_SCREENS_SEPL_OP_MINIMAP_REDRAW, [0; 3], [0; 4]);
-            self.dirty.set(false);
         }
     }
 
@@ -1276,7 +1271,7 @@ impl Players {
         }
         let c = self.model.lock().player_identities[row.player].color as i32;
         if call(h, EE_SCREENS_SEPL_OP_APPLY_COLOR, [0; 3], [player as i32, c, 0, 0]) != 0 {
-            self.dirty.set(true);
+            self.model.lock().player_updates.redraw_minimap = true;
         }
         player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0, c);
         let flags = self.model.lock().player_checks[row.player];
@@ -1389,6 +1384,7 @@ mod tests {
         computer: bool,
         current_epoch: i32,
         engines: [i32; 17],
+        on_post: Option<std::sync::Arc<Players>>,
         names: std::collections::HashMap<u32, Vec<u8>>,
     }
 
@@ -1432,6 +1428,13 @@ mod tests {
                 }
                 EE_SCREENS_SEPL_OP_PLAYER_GET if i[1] == EE_SCREENS_SEPL_PV_CURRENT_EPOCH => self.current_epoch,
                 EE_SCREENS_SEPL_OP_MAX_PLAYERS => 4,
+                EE_SCREENS_SEPL_OP_LOAD_THREAD => {
+                    if let Some(tab) = self.on_post.take() {
+                        tab.mark_changed(2, true);
+                    }
+                    self.log.push((op, p, *i));
+                    0
+                }
                 _ => {
                     self.log.push((op, p, *i));
                     0
@@ -1825,7 +1828,23 @@ mod tests {
             posts,
             vec![[406, 2, 0, 0], [406, 5, 0, 0], [403, 2, 0, 0], [403, 5, 1, 0], [407, 2, 0, 0], [407, 5, 0, 0]]
         );
-        assert!(p.changes.iter().all(|c| c.get() == (false, false)));
+        assert_eq!(p.model.lock().player_updates, PlayerUpdates::default());
+    }
+
+    #[test]
+    fn player_changes_posted_during_store_are_saved_for_the_next_batch() {
+        let (mut h, p, _) = made();
+        let players = std::sync::Arc::new(p);
+        players.mark_changed(2, false);
+        h.on_post = Some(players.clone());
+        players.store(&mut h);
+        assert_eq!(players.model.lock().player_updates.reloads[2], Some(true));
+        h.log.clear();
+        players.store(&mut h);
+        let posts: Vec<_> =
+            h.log.iter().filter(|entry| entry.0 == EE_SCREENS_SEPL_OP_LOAD_THREAD).map(|entry| entry.2).collect();
+        assert_eq!(posts, [[406, 2, 0, 0], [403, 2, 1, 0], [407, 2, 0, 0]]);
+        assert_eq!(players.model.lock().player_updates, PlayerUpdates::default());
     }
 
     #[test]
@@ -1837,8 +1856,8 @@ mod tests {
         h.log.clear();
         p.save_row(&mut h, 1);
         p.save_row(&mut h, 2);
-        assert_eq!(p.changes[1].get(), (true, true));
-        assert_eq!(p.changes[2].get(), (false, false));
+        assert_eq!(p.model.lock().player_updates.reloads[1], Some(true));
+        assert_eq!(p.model.lock().player_updates.reloads[2], None);
         let range = h.log.iter().find(|e| e.0 == EE_SCREENS_SEPL_OP_EPOCH_RANGE).unwrap().2;
         assert_eq!(range, [1, 2, 5, 0]);
     }

@@ -232,7 +232,7 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         }
         EE_SCREENS_SEOB_OP_PLAYER_COUNT => {
             let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
-            return calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT) as i32;
+            return calls::with_players(players, |tab, _| tab.player_count()) as i32;
         }
         EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as u32 as isize) as i32,
         EE_SCREENS_SEOB_OP_SELECTED_COUNT => return selected(-1) as i32,
@@ -352,7 +352,7 @@ pub(crate) fn seet(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> i32 {
             }
             EE_SCREENS_SEET_OP_PLAYER_COUNT => {
                 let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
-                calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT) as i32
+                calls::with_players(players, |tab, _| tab.player_count()) as i32
             }
             EE_SCREENS_SEET_OP_CALAMITY_COUNT => {
                 crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager())

@@ -915,25 +915,24 @@ fn se_tab(tab_index: i32) -> *mut c_void {
 }
 
 pub(crate) fn copy_first_player_to_all() {
-    se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_COPY_FIRST_TO_ALL, 0, 0);
+    se_player_call(|tab, h| tab.copy_first_to_all(h));
 }
 
 pub(crate) fn select_player_page(page: crate::screens::editor_players::PlayerPage) {
-    se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_SELECT_PAGE, page as u32, 0);
+    se_player_call(|tab, h| tab.select_page(h, page));
 }
 
 pub(crate) fn choose_player_count(line: usize) {
     if line < 15 {
-        se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_SET_PLAYER_COUNT, line as u32 + 2, 0);
+        se_player_call(|tab, h| tab.choose_count(h, line as u32 + 2));
     }
 }
 
-fn se_player_call(what: u32, a: u32, b: u32) {
-    let tab = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
-    // SAFETY: live player tab
-    unsafe {
-        crate::screens::editor_players_ffi::ee_screens_sepl_call(tab.cast(), what, a, b);
-    }
+fn se_player_call(
+    run: impl FnOnce(&crate::screens::editor_players::Players, &mut dyn crate::screens::editor_players::SeplHost),
+) {
+    let group = se_tab(crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_PLAYERS) as usize;
+    crate::screens::editor_calls::with_players(group, run);
 }
 
 /// Editor and in-game shell operations.
@@ -1075,7 +1074,7 @@ pub(crate) fn sh_tree_mark_player(tree: usize) {
     let player = crate::tech_tree::load::player_pointer(tree) as u64;
     // SAFETY: live player's RTS record
     let pid = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID as u32 };
-    se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_MARK_CHANGED, pid, 0);
+    se_player_call(|tab, _| tab.mark_changed(pid, false));
 }
 
 pub(crate) fn remove_cargo(shell: usize) {

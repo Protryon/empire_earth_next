@@ -8,11 +8,11 @@ use crate::screens::editor_form::SharedEditorModel;
 
 // ---- the trigger tab's host ops (`ee_screenscpp_sets`)
 
-/// The shell p0's sub-screen i0: its member i1 (`EE_SCREENS_SETS_SCREEN_*`; `MouseMove` at f0, f1).
+/// The current sub-screen i0: its member i1 (`EE_SCREENS_SETS_SCREEN_*`; `MouseMove` at f0, f1).
 pub const EE_SCREENS_SETS_OP_SCREEN: u32 = 404;
-/// The shell p0's sub-screen i0's selection -> it; i1 -> whether it has one.
+/// The current sub-screen i0's selection -> it; i1 -> whether it has one.
 pub const EE_SCREENS_SETS_OP_SELECTION: u32 = 405;
-/// The shell p0's sub-screen i0's selection set to i1 (unless negative), whether it has one to i2 (unless negative).
+/// The current sub-screen i0's selection set to i1 (unless negative), whether it has one to i2 (unless negative).
 pub const EE_SCREENS_SETS_OP_SET_SELECTION: u32 = 406;
 /// Leaving (i0 = 0) or entering (1) the tab: the hide-UI box, the game view, the camera flags, the mini map's view,
 /// the manager redrawn and the current form's controls dirty (entering: the hide-UI event's views set, the box
@@ -62,8 +62,6 @@ pub const EE_SCREENS_SETS_IDS_DESCRIPTION: u32 = 30376;
 /// The trigger tab (`EESETriggerScreen`).
 #[derive(Debug, Default)]
 pub struct TriggerTab {
-    /// the C++ shell (its sub-screens and panel rectangle)
-    pub shell: usize,
     form: usize,
     model: SharedEditorModel,
 }
@@ -540,9 +538,9 @@ impl TriggerTab {
     }
 
     /// Reserve the seventeen retired control indices for compatibility with later indexed controls.
-    pub(crate) fn new(shell: usize, form: usize, index: &mut u32, model: SharedEditorModel) -> TriggerTab {
+    pub(crate) fn new(form: usize, index: &mut u32, model: SharedEditorModel) -> TriggerTab {
         *index += 17;
-        TriggerTab { shell, form, model }
+        TriggerTab { form, model }
     }
 
     /// The constructor's end, after the sub-screens: their groups disabled, the trigger sub-screen open.
@@ -552,20 +550,20 @@ impl TriggerTab {
     }
 
     fn screen_call<H: TriggerHost + ?Sized>(&self, h: &mut H, what: i32) {
-        op(h, EE_SCREENS_SETS_OP_SCREEN, [self.shell, 0, 0], [self.screen(), what, 0, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SETS_OP_SCREEN, [0; 3], [self.screen(), what, 0, 0], [0.0; 4]);
     }
 
     /// The open sub-screen's selection and whether it has one.
     fn selection_of<H: TriggerHost + ?Sized>(&self, h: &mut H) -> (u32, bool) {
         let (mut i, mut f) = ([self.screen(), 0, 0, 0], [0.0f32; 4]);
-        let s = h.op(EE_SCREENS_SETS_OP_SELECTION, [self.shell, 0, 0], &mut i, &mut f);
+        let s = h.op(EE_SCREENS_SETS_OP_SELECTION, [0; 3], &mut i, &mut f);
         (s as u32, i[1] != 0)
     }
 
     fn set_selection<H: TriggerHost + ?Sized>(&self, h: &mut H, selection: Option<u32>, has: Option<bool>) {
         let s = selection.map_or(-1, |s| s as i32);
         let b = has.map_or(-1, |b| b as i32);
-        op(h, EE_SCREENS_SETS_OP_SET_SELECTION, [self.shell, 0, 0], [self.screen(), s, b, 0], [0.0; 4]);
+        op(h, EE_SCREENS_SETS_OP_SET_SELECTION, [0; 3], [self.screen(), s, b, 0], [0.0; 4]);
     }
 
     fn list_selection(&self) -> Option<u32> {
@@ -828,7 +826,7 @@ impl TriggerTab {
     /// `UpdateKeys`, `MouseMove`, `RefreshScreen`: the open sub-screen's, when it has a selection.
     pub fn when_selected<H: TriggerHost + ?Sized>(&self, h: &mut H, what: i32, x: f32, y: f32) {
         if self.selection_of(h).1 {
-            op(h, EE_SCREENS_SETS_OP_SCREEN, [self.shell, 0, 0], [self.screen(), what, 0, 0], [x, y, 0.0, 0.0]);
+            op(h, EE_SCREENS_SETS_OP_SCREEN, [0; 3], [self.screen(), what, 0, 0], [x, y, 0.0, 0.0]);
         }
     }
 }
@@ -886,7 +884,7 @@ mod tests {
 
     fn tab(r: &mut Rec) -> TriggerTab {
         let mut index = 100;
-        let t = TriggerTab::new(7, 8, &mut index, SharedEditorModel::default());
+        let t = TriggerTab::new(8, &mut index, SharedEditorModel::default());
         t.finish(r);
         t
     }
@@ -918,7 +916,7 @@ mod tests {
     fn the_constructor_reserves_the_retired_control_indices() {
         let mut r = Rec::default();
         let mut index = 100;
-        let t = TriggerTab::new(7, 8, &mut index, SharedEditorModel::default());
+        let t = TriggerTab::new(8, &mut index, SharedEditorModel::default());
         assert_eq!(index, 117);
         t.finish(&mut r);
         assert_eq!((t.screen(), t.group()), (0, 9));
@@ -990,7 +988,7 @@ mod tests {
         let model = SharedEditorModel::default();
         let mut host = Rec::default();
         let mut index = 100;
-        let tab = TriggerTab::new(7, 8, &mut index, model.clone());
+        let tab = TriggerTab::new(8, &mut index, model.clone());
         assert_eq!(model.lock().trigger_screen, None);
         tab.finish(&mut host);
         for (index, group) in EE_SCREENS_SETS_GROUPS.into_iter().enumerate() {

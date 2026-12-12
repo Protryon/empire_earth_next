@@ -263,30 +263,37 @@ mod screens_sys {
     }
     pub fn ee_screens_sets_call(tab: usize, what: u32, a: u32, x: f32, y: f32, p: usize) {
         let _ = (tab, what, a, x, y, p);
-        fwd_unsafe!(crate::screens::editor_tscreen_ffi::ee_screens_sets_call(
-            tab as *const _,
-            what,
-            a,
-            x,
-            y,
-            p as *mut c_void
-        ))
+        fwd!({
+            if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(tab) {
+                tab.call(what, a, x, y);
+            }
+        })
     }
     pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: Option<&mut i32>, has: Option<&mut bool>) -> usize {
         let _ = (tab, k, &selection, &has);
-        fwd_unsafe!({
-            let sel_p = selection.map_or(std::ptr::null_mut(), core::ptr::from_mut);
-            let has_p = has.map_or(std::ptr::null_mut(), core::ptr::from_mut);
-            crate::screens::editor_tscreen_ffi::ee_screens_sets_sub(tab as *const _, k, sel_p, has_p) as usize
+        fwd!({
+            let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(tab) else { return 0 };
+            let Some((object, index, selected)) = tab.sub(k) else { return 0 };
+            if let Some(out) = selection {
+                *out = index;
+            }
+            if let Some(out) = has {
+                *out = selected;
+            }
+            object
         })
     }
     pub fn ee_screens_sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32) -> u32 {
         let _ = (tab, k, what, a, b);
-        fwd_unsafe!(crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_op(tab as *const _, k, what, a, b))
+        fwd!(crate::screens::editor_groups_ffi::trigger_tab(tab).map_or(0, |tab| tab.sub_op(k, what, a, b)))
     }
     pub fn ee_screens_sets_sub_call(tab: usize, k: u32, slot: i32, x: f32, y: f32) {
         let _ = (tab, k, slot, x, y);
-        fwd_unsafe!(crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_call(tab as *const _, k, slot, x, y))
+        fwd!({
+            if let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(tab) {
+                tab.sub_call(k, slot, x, y);
+            }
+        })
     }
     pub fn ee_screens_seun_call(tab: usize, what: u32, a: i32, x: f32, y: f32, p: usize) {
         let _ = (tab, what, a, x, y, p);
