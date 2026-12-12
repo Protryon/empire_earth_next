@@ -70,7 +70,6 @@ const PUTS: &[u32] = &[
     EE_SCREENS_TRGX_R_LABEL_SET_TEXT,
     EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT,
     EE_SCREENS_TRGX_R_COMBO_APPEND,
-    EE_SCREENS_TRGX_R_LIST_APPEND,
     EE_SCREENS_SEETX_RADIO_TEXT,
     EE_SCREENS_SEETX_CHECK_TEXT,
     EE_SCREENS_SEETX_FORMAT_NUMBER,
@@ -715,36 +714,6 @@ fn the_select_units_controls() {
         out,
         [handle(EE_SCREENS_SEOBX_NEW_CLICK), handle(EE_SCREENS_SEOBX_NEW_LASSO), handle(EE_SCREENS_SEOBX_NEW_SELECT)]
     );
-}
-
-#[test]
-fn the_unit_list_keeps_the_last_found_name() {
-    let mut ids = vec![5, 0];
-    let mut appended = Vec::new();
-    let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
-        match op {
-            EE_SCREENS_SEOBX_SELECTED_COUNT => 2,
-            EE_SCREENS_SEOBX_SELECTED_NAME_ID => ids.remove(0),
-            EE_SCREENS_TRGX_R_STRING => {
-                if i[0] == 0 {
-                    return -1;
-                }
-                // SAFETY: the buffer
-                unsafe { core::ptr::copy_nonoverlapping(b"Pike".as_ptr(), p[2] as *mut u8, 4) };
-                4
-            }
-            EE_SCREENS_TRGX_R_LIST_APPEND => {
-                // SAFETY: the text
-                appended.push(unsafe { core::slice::from_raw_parts(p[1] as *const u8, i[0] as usize) }.to_vec());
-                0
-            }
-            _ => 0,
-        }
-    };
-    let r = seob(&mut x, EE_SCREENS_SEOB_OP_UNIT_LIST_FILL, [1, 2, 0], &mut [0; 4], &mut [0.0; 4]);
-    drop(x);
-    assert_eq!(r, Some(2));
-    assert_eq!(appended, [b"Pike".to_vec(), b"Pike".to_vec()]);
 }
 
 // ---- the trigger screen and the trigger tab

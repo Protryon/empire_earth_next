@@ -285,7 +285,6 @@ fn make(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<usize> {
             m.flag_a = true;
             shell(EE_SCREENS_SHELL_LIST, 0, &[], &m, b"", &[])
         }
-        EE_SCREENS_SEPX_MAKE_LIST_OBJECT => shell(LIST, EE_SCREENS_SK_UNIT_LIST, &[], &m(3), b"", &[]),
         EE_SCREENS_SEPX_MAKE_LIST_UNIT => shell(LIST, i[0] as u32, &[], &m(3), b"", &[]),
         _ => return None,
     })

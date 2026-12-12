@@ -307,7 +307,7 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     as i32;
             }
             EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as u32 as isize) as i32,
-            EE_SCREENS_SEOB_OP_SELECTED_COUNT | EE_SCREENS_SEOBX_SELECTED_COUNT => return selected(-1) as i32,
+            EE_SCREENS_SEOB_OP_SELECTED_COUNT => return selected(-1) as i32,
             EE_SCREENS_SEOBX_WORLD_UNIT => {
                 found(p[2], Ffi.world_unit(i[0] as u32 as u64));
             }

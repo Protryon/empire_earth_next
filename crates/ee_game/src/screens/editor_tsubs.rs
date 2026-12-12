@@ -95,9 +95,7 @@ pub fn route(sub: usize, slot: i32) -> Route {
                 EE_SCREENS_SETS_SCREEN_DEACTIVATE => Route::Call(EE_SCREENS_SEOB_DEACTIVATE, Z, Z),
                 EE_SCREENS_SETS_SCREEN_ACTIVATE => Route::Call(EE_SCREENS_SEOB_ACTIVATE, Z, Z),
                 EE_SCREENS_SETS_SCREEN_STORE => Route::Call(EE_SCREENS_SEOB_STORE, S, Z),
-                EE_SCREENS_SETS_SCREEN_HIDE => Route::Call(EE_SCREENS_SEOB_HIDE, Z, Z),
                 EE_SCREENS_SETS_SCREEN_LOAD => Route::Call(EE_SCREENS_SEOB_LOAD, S, Z),
-                EE_SCREENS_SETS_SCREEN_SHOW => Route::Call(EE_SCREENS_SEOB_SHOW, Z, Z),
                 EE_SCREENS_SETS_SCREEN_MOUSE_MOVE => Route::MouseMove,
                 _ => Route::None,
             }
@@ -234,7 +232,7 @@ mod tests {
             Route::Call(EE_SCREENS_SEOB_LIST_OP, Value(EE_SCREENS_SEOB_SM_SORT as u32), Selection)
         );
         assert_eq!(route(SUB_OBJECT, EE_SCREENS_SETS_SCREEN_LOAD), Route::Call(EE_SCREENS_SEOB_LOAD, Selection, Zero));
-        assert_eq!(route(SUB_OBJECT, EE_SCREENS_SETS_SCREEN_SHOW), Route::Call(EE_SCREENS_SEOB_SHOW, Zero, Zero));
+        assert_eq!(route(SUB_OBJECT, EE_SCREENS_SETS_SCREEN_SHOW), Route::None);
         assert_eq!(route(SUB_OBJECT, EE_SCREENS_SETS_SCREEN_MOUSE_MOVE), Route::MouseMove);
         // the condition and effect screens: one table
         for sub in [SUB_CONDITION, SUB_EFFECT] {
@@ -263,7 +261,7 @@ mod tests {
 
     #[test]
     fn every_slot_of_every_sub_screen_has_a_route() {
-        // the 14 pure slots: every sub-screen answers them (an empty override is None, as the original's `ret`)
+        // The object screen now derives visibility from the active page.
         let pure = [
             EE_SCREENS_SETS_SCREEN_SORT,
             EE_SCREENS_SETS_SCREEN_MOVE_DOWN,
@@ -279,7 +277,11 @@ mod tests {
         ];
         for sub in 0..SUB_COUNT {
             for slot in pure {
-                assert!(matches!(route(sub, slot), Route::Call(..)), "sub {sub} slot {slot}");
+                if sub == SUB_OBJECT && matches!(slot, EE_SCREENS_SETS_SCREEN_HIDE | EE_SCREENS_SETS_SCREEN_SHOW) {
+                    assert_eq!(route(sub, slot), Route::None);
+                } else {
+                    assert!(matches!(route(sub, slot), Route::Call(..)), "sub {sub} slot {slot}");
+                }
             }
         }
         assert_eq!(arg(Arg::Selection, -2), u32::MAX - 1);

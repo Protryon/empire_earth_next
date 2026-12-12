@@ -29,6 +29,7 @@ struct FakeTriggersHost {
     entries: crate::screens::editor_tscreen::TriggerEntries,
     area_state: TriggerArea,
     active_sub: Option<usize>,
+    object_fields: ObjectFields,
 }
 
 impl FakeTriggersHost {
@@ -75,6 +76,7 @@ impl FakeTriggersHost {
             (30319, "Selected By"),
             (30320, "Has Attribute"),
             (30321, "Object Details"),
+            (30322, "Selected Units"),
             (30323, "Select Area Type"),
             (30325, "Center Camera On Area"),
             (30326, "No Area Selected"),
@@ -154,7 +156,7 @@ impl FakeTriggersHost {
             vec!["Create Object".into(), "Modify Resource".into(), "Display Text".into()],
         );
         h.selections.insert(CTL_EFFECT_ACTION_COMBO, 0);
-        h.lists.insert(CTL_OBJECT_UNIT_LIST, vec!["Town Center #1".into(), "Citizen #2".into()]);
+        h.object_fields.unit_labels = vec!["Town Center #1".into(), "Citizen #2".into()].into();
         h
     }
 }
@@ -210,6 +212,10 @@ impl EditorTriggersHost for FakeTriggersHost {
         self.area_state
     }
 
+    fn object_fields(&mut self) -> ObjectFields {
+        self.object_fields.clone()
+    }
+
     fn active_sub_index(&mut self) -> Option<usize> {
         self.active_sub
     }
@@ -244,11 +250,9 @@ fn snapshot_reads_host_and_detects_active_sub_screen() {
     assert_eq!(snap.selected_map_units, vec!["Town Center #1", "Citizen #2"]);
 
     // Sub-screen auto-detection via visible toolkit controls; empty host yields empty lists (no placeholders)
-    for (ctl, expected) in [
-        (CTL_CONDITION_TYPE_COMBO, TriggerSubScreen::Conditions),
-        (CTL_EFFECT_TYPE_COMBO, TriggerSubScreen::Effects),
-        (CTL_OBJECT_UNIT_LIST, TriggerSubScreen::Objects),
-    ] {
+    for (ctl, expected) in
+        [(CTL_CONDITION_TYPE_COMBO, TriggerSubScreen::Conditions), (CTL_EFFECT_TYPE_COMBO, TriggerSubScreen::Effects)]
+    {
         let mut h = FakeTriggersHost::with_strings();
         h.visible.insert(ctl);
         let s = Snapshot::read(&mut h);
@@ -511,14 +515,8 @@ fn update_dispatches_condition_effect_object_and_area_events() {
         screen.update(Message::PropertyChanged(PropertyChange::Toggle(4, true))),
         vec![Action::CycleObjectFilter(ObjectFilter::Area)]
     );
-    assert_eq!(
-        screen.update(Message::SelectMapUnit(1)),
-        vec![Action::SelectListLine {
-            control: CTL_OBJECT_UNIT_LIST,
-            line: 1,
-            event: Some(EE_SCREENS_SE_OBJECT_UNIT_SELECT),
-        }]
-    );
+    assert_eq!(screen.update(Message::SelectMapUnit(1)), vec![Action::SelectObjectUnit(1)]);
+    assert_eq!(screen.update(Message::SelectMapUnit(2)), vec![]);
 
     // Areas sub-screen
     assert_eq!(
@@ -898,7 +896,11 @@ fn edit_boxes_lists_and_sliders_reach_the_toolkit() {
     assert_eq!(screen.update(Message::EditText { control: CTL_OBJECT_UNIT_LIST, text: "x".into() }), vec![]);
     assert_eq!(
         screen.update(Message::SelectDetailListLine { control: CTL_OBJECT_UNIT_LIST, line: 2 }),
-        vec![Action::ClickListLine { control: CTL_OBJECT_UNIT_LIST, line: 2 }]
+        vec![Action::SelectObjectUnit(2)]
+    );
+    assert_eq!(
+        screen.update(Message::SelectDetailListLine { control: CTL_OBJECT_UNIT_LIST, line: 2 }),
+        vec![Action::SelectObjectUnit(2)]
     );
     assert_eq!(screen.update(Message::SelectDetailListLine { control: CTL_OBJECT_UNIT_LIST, line: 3 }), vec![]);
     assert_eq!(
@@ -1147,6 +1149,9 @@ fn proximity_is_always_available_and_attribute_choices_follow_the_filter() {
     host.strings.insert(29003, "Near".into());
     host.strings.insert(29104, "Wood".into());
     let mut snapshot = Snapshot::read(&mut host);
+    let units = snapshot.detail_controls.iter().find(|c| c.id == CTL_OBJECT_UNIT_LIST).unwrap();
+    assert_eq!(units.rect, [589.0, 474.0, 788.0, 603.0]);
+    assert_eq!(units.lines, ["Town Center #1", "Citizen #2"]);
     assert!(!snapshot.detail_controls.iter().any(|c| c.id == 0x84b));
     let mut fields = ObjectFields { proximity: 2, attribute: 4, ..Default::default() };
     fields.filters[ObjectFilter::Attribute as usize] = FilterState::Negated;

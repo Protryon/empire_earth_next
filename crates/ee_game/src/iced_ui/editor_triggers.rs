@@ -49,8 +49,8 @@ use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_CONDITION_TYPE,
     EE_SCREENS_SE_CHANGE_EFFECT_ACTION, EE_SCREENS_SE_CHANGE_EFFECT_TYPE, EE_SCREENS_SE_CLEAR_ADD_LINE,
     EE_SCREENS_SE_CONDITION_PLAYER_RESOURCE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
-    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY,
-    EE_SCREENS_SE_OBJECT_UNIT_SELECT, EE_SCREENS_SE_PLACE, EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
+    EE_SCREENS_SE_DUPLICATE_ENTRY, EE_SCREENS_SE_INC_PRIORITY, EE_SCREENS_SE_NEW_ENTRY, EE_SCREENS_SE_PLACE,
+    EE_SCREENS_SE_SELECT_NAME, EE_SCREENS_SE_SHOW_DEBUG_IDS,
 };
 
 // Toolkit control IDs on `EESETriggerScreen` and its five sub-screens (`editor_tscreen.rs`, `editor_trigger.rs`,
@@ -829,7 +829,7 @@ impl Snapshot {
         let effect_props = read_effect_props(host, effect_type);
 
         let object_props = read_object_props(host, &object_fields, object_mode.is_some());
-        let selected_map_units = host.list_lines(CTL_OBJECT_UNIT_LIST);
+        let selected_map_units = object_fields.unit_labels.to_vec();
 
         let area_props = read_area_props(area.rectangle, area.point, area.flags());
 
@@ -952,6 +952,19 @@ fn append_object_fields(
     use DetailControlKind as K;
     let has_attr = fields.filters[ObjectFilter::Attribute as usize] != FilterState::Off;
     let font = if fields.font_height == 0 { 16.0 } else { fields.font_height as f32 };
+    if on_map {
+        controls.push(DetailControl {
+            id: CTL_OBJECT_UNIT_LIST,
+            kind: K::List,
+            rect: [589.0, 458.0 + font, 788.0, 571.0 + 2.0 * font],
+            text: String::new(),
+            checked: false,
+            centered: false,
+            lines: fields.unit_labels.to_vec(),
+            selected: fields.unit_line,
+            thumb: None,
+        });
+    }
     let mut dropdown = |lines: Vec<String>, id, rect, value: Option<u32>| {
         let selected = value.map(|line| line as usize);
         controls.push(DetailControl {
@@ -1130,8 +1143,6 @@ fn detect_active_sub(host: &mut impl EditorTriggersHost) -> TriggerSubScreen {
         TriggerSubScreen::Conditions
     } else if host.is_visible(CTL_EFFECT_TYPE_COMBO) {
         TriggerSubScreen::Effects
-    } else if host.is_visible(CTL_OBJECT_UNIT_LIST) {
-        TriggerSubScreen::Objects
     } else {
         TriggerSubScreen::Triggers
     }
@@ -1682,6 +1693,7 @@ pub enum Action {
     ChooseEntry(u32),
     ShowTab(TriggerSubScreen),
     SetObjectMode(ObjectMode),
+    SelectObjectUnit(u32),
     SetObjectNumber(ObjectNumber, String),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
@@ -2102,11 +2114,11 @@ impl EditorTriggersScreen {
                 vec![Action::SetObjectMode(if on_map { ObjectMode::Map } else { ObjectMode::Specification })]
             }
             Message::SelectMapUnit(idx) => {
-                vec![Action::SelectListLine {
-                    control: CTL_OBJECT_UNIT_LIST,
-                    line: idx as u32,
-                    event: Some(EE_SCREENS_SE_OBJECT_UNIT_SELECT),
-                }]
+                if idx < self.snapshot.selected_map_units.len() {
+                    vec![Action::SelectObjectUnit(idx as u32)]
+                } else {
+                    vec![]
+                }
             }
             Message::SetAreaMode(mode) => {
                 self.snapshot.area_mode = mode;
@@ -2234,7 +2246,11 @@ impl EditorTriggersScreen {
                 match self.snapshot.detail_controls.iter_mut().find(|d| d.id == control) {
                     Some(dc) if dc.kind == DetailControlKind::List && line < dc.lines.len() => {
                         dc.selected = Some(line);
-                        vec![Action::ClickListLine { control, line: line as u32 }]
+                        if control == CTL_OBJECT_UNIT_LIST {
+                            vec![Action::SelectObjectUnit(line as u32)]
+                        } else {
+                            vec![Action::ClickListLine { control, line: line as u32 }]
+                        }
                     }
                     _ => Vec::new(),
                 }
@@ -3079,13 +3095,16 @@ impl EditorTriggersScreen {
                                 .width(Length::Fill)
                                 .padding([1.0, 3.0 * sx])
                                 .style(move |_| container::Style { background: bg, ..container::Style::default() });
-                            // a click on a line selects it (the toolkit list's click)
-                            button(row)
+                            let button = button(row)
                                 .padding(0)
                                 .width(Length::Fill)
                                 .style(|_, _| button::Style { background: None, ..button::Style::default() })
-                                .on_press(Message::SelectDetailListLine { control: dc.id, line: i })
-                                .into()
+                                .on_press(Message::SelectDetailListLine { control: dc.id, line: i });
+                            if dc.id == CTL_OBJECT_UNIT_LIST {
+                                ProbeWrap::new("et_obj_unit", line.as_str(), button).into()
+                            } else {
+                                button.into()
+                            }
                         })
                         .collect();
                     let list_inner =

@@ -155,9 +155,8 @@ pub const EE_SCREENS_SEUN_PALETTE_STRUCTURES: i32 = 3;
 pub const EE_SCREENS_SEUN_PALETTE_HEROES: i32 = 4;
 pub const EE_SCREENS_SEUN_PALETTE_RESOURCES: i32 = 5;
 
-/// The kinds of the shared maker's unit list (`EE_SCREENS_SEPL_UNIT_LIST`'s extra 0): the object screen's list, the
+/// The kinds of the shared maker's unit list (`EE_SCREENS_SEPL_UNIT_LIST`'s extra 0): the
 /// unit tab's class list (`EEUIFSELBUnitList`), its cargo list (`EEUIFSELBCargoList`).
-pub const EE_SCREENS_SEPL_LIST_OBJECT: i32 = 0;
 pub const EE_SCREENS_SEPL_LIST_UNIT_TYPES: i32 = 1;
 pub const EE_SCREENS_SEPL_LIST_CARGO: i32 = 2;
 
