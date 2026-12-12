@@ -67,8 +67,8 @@ impl Request {
 }
 
 impl TechList {
-    // 450 pixels with a 3 pixel border at either end and a 16 pixel line height.
-    pub const SHOWN: usize = (449 - 6) / 16;
+    // 450 pixels with a 3 pixel border at either end and a 17 pixel line height.
+    pub const SHOWN: usize = (449 - 6) / 17;
     pub fn select(&mut self, line: usize) {
         if line >= self.ids.len() {
             return;
@@ -238,8 +238,8 @@ mod tests {
     fn marks_only_include_visible_dependents_relative_to_the_window() {
         let mut list = TechList { ids: (0..80).collect(), ..Default::default() };
         list.select(40);
-        assert_eq!(list.top, 14);
-        assert_eq!(list.marks(|t, s| s == 40 && [13, 16, 40, 41].contains(&t)), [2]);
+        assert_eq!(list.top, 15);
+        assert_eq!(list.marks(|t, s| s == 40 && [13, 16, 40, 41].contains(&t)), [1]);
         list.select(0);
         assert_eq!(list.top, 0);
         assert_eq!(list.marks(|t, _| t == 1), [1]);

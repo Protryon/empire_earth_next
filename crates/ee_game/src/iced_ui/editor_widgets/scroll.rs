@@ -80,7 +80,7 @@ pub(crate) struct ListTrack {
 
 impl ListTrack {
     pub(crate) const CLASSES: Self =
-        Self { x: 188, y: 128, height: 475, shown: crate::screens::editor_unit::classes::UnitClasses::SHOWN };
+        Self { x: 191, y: 128, height: 475, shown: crate::screens::editor_unit::classes::UnitClasses::SHOWN };
 
     pub(crate) fn window(self, top: usize, total: usize) -> ListScroll {
         let last = total.saturating_sub(self.shown);
@@ -114,9 +114,9 @@ impl ListTrack {
 fn class_scroll_reaches_first_and_last_rows() {
     let track = ListTrack::CLASSES;
     let control = 0x3f1;
-    assert_eq!(track.window(0, 43).thumb, None);
-    assert_eq!(track.scroll(0, 80, &ListScrollCall::Drag { control, x: 200, y: 700 }), 37);
-    assert_eq!(track.scroll(37, 80, &ListScrollCall::Release { control, x: 200, y: 148 }), 0);
+    assert_eq!(track.window(0, 39).thumb, None);
+    assert_eq!(track.scroll(0, 80, &ListScrollCall::Drag { control, x: 200, y: 700 }), 41);
+    assert_eq!(track.scroll(41, 80, &ListScrollCall::Release { control, x: 200, y: 148 }), 3);
 }
 
 /// The images of the bar's parts.
