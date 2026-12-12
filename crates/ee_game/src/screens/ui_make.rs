@@ -705,21 +705,6 @@ pub(crate) fn make_status_bar(
     }
 }
 
-/// `new EEUIFMGStatusBar(table.form_id, table.index, ..., kScratchUMRect, form, false, true, table.loop_movie)`.
-pub(crate) fn ct_new_status_bar(table: usize, form: usize) -> usize {
-    // SAFETY: live `UIControlsTable`
-    let d = table_data(table);
-    make_status_bar(
-        d.fields.form_id as u32,
-        d.fields.form_index as u32,
-        scratch_um_rect(),
-        form,
-        false,
-        true,
-        d.fields.loop_movie,
-    )
-}
-
 // ---- Rust-allocated EEUIShell* control makers (replaces ee_screenscpp_shell_new & EEUIShell.h control classes) ----
 
 fn shell_control_kind(base: u32) -> EeUiControlKind {
