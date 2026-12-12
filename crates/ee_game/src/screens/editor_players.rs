@@ -111,17 +111,8 @@ impl EeScreensSeplCtl {
         self.font = f;
         self
     }
-    pub(crate) fn string(mut self, id: u32) -> Self {
-        self.text = EE_SCREENS_SEPL_TEXT_STRING;
-        self.string = id;
-        self
-    }
     pub(crate) fn flags(mut self, f: u32) -> Self {
         self.flags |= f;
-        self
-    }
-    pub(crate) fn align(mut self, a: i32) -> Self {
-        self.align = a;
         self
     }
     pub(crate) fn bg(mut self, bg: f32) -> Self {
@@ -435,6 +426,10 @@ pub trait SeplHost {
 
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
+
+    fn cargo_row(&mut self, _carrier: i32, _index: i32) -> Option<(u32, Vec<u8>)> {
+        None
+    }
 
     fn class_row(
         &mut self,
@@ -827,12 +822,6 @@ pub(crate) fn display<H: SeplHost + ?Sized>(h: &mut H, control: usize, shown: bo
 
 fn group<H: SeplHost + ?Sized>(h: &mut H, form: usize, group: i32, enable: bool) {
     call(h, EE_SCREENS_SEPL_OP_GROUP, [form, 0, 0], [group, enable as i32, 0, 0]);
-}
-
-pub(crate) fn rect<H: SeplHost + ?Sized>(h: &mut H, control: usize) -> [f32; 4] {
-    let (mut i, mut f) = ([0i32; 4], [0.0f32; 4]);
-    h.op(EE_SCREENS_SEPL_OP_RECT, [control, 0, 0], &mut i, &mut f);
-    f
 }
 
 pub(crate) fn player_get<H: SeplHost + ?Sized>(h: &mut H, player: u32, value: i32, arg: i32) -> i32 {

@@ -1157,6 +1157,22 @@ pub(crate) fn toolbar_row(word: &str) -> Option<crate::screens::editor_form::Too
     }
 }
 
+pub(crate) fn unit_list_control(word: &str) -> Option<u32> {
+    use ee_render::gx::cformat::strtoul_0;
+    if let Some(slot) = word.strip_prefix('%') {
+        let first = editor_snapshot().unit_start?;
+        return match strtoul_0(slot).checked_sub(first)? {
+            0 => Some(0x3f3),
+            10 => Some(0x3f1),
+            14 => Some(0x3f2),
+            15 => Some(0x3f4),
+            _ => None,
+        };
+    }
+    let id = strtoul_0(word);
+    (0x3f1..=0x3f4).contains(&id).then_some(id)
+}
+
 pub(crate) fn unit_filter(word: &str) -> Option<crate::screens::editor_unit::UnitFilter> {
     use crate::screens::editor_unit::UnitFilter;
     use ee_render::gx::cformat::strtoul_0;

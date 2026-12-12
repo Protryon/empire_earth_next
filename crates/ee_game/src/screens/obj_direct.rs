@@ -869,18 +869,6 @@ pub(crate) fn form_exclusive_coords(form: usize) -> bool {
 }
 // ---- more toolkit forwarders (labels, status bars, check boxes, radio buttons, lists, sliders, edit boxes)
 
-/// The list `list`'s `GetCurrentSelection(*selection)` (a `long`; 0 for another control).
-fn list_current(list: Cpp, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    if list.is_null() {
-        return 0;
-    }
-    let Some(l) = direct::list(list) else {
-        return 0;
-    };
-    // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as i32 }
-}
-
 /// `GetForm()->GetManager()->AddDirtyRectangle(label->GetRectangle(), GetForm())`.
 pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
     let f = form(button);
@@ -900,16 +888,6 @@ pub(crate) fn upb_label_dirty_rect(button: usize, label: usize) {
 pub(crate) fn sb_bar_range(call: usize, c: i64, value: i64) {
     let bar = sba_bar(crate::screens::uit_direct::box_control(call, c));
     direct::status_call(ui(bar), S::SetRange, 0, value as i32 as u32 as isize, &mut [0.0; 4]);
-}
-/// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
-pub(crate) fn sh_list_current(c: usize, selection: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
-    list_current(ui(c), selection) as i64
-}
-/// `EEShimOutC(out, (const char*)static_cast<UILBString*>(control)->GetData(index))`.
-pub(crate) fn sh_list_data(c: usize, index: i64, o: crate::screens::game_cpp::EeScreensShimOut) {
-    let line = direct::list_line(ui(c), index as u32 as isize).unwrap_or_default();
-    // SAFETY: an out text is a live Vec<u8> for the call
-    unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, line.as_ptr(), line.len()) };
 }
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
 
@@ -1246,8 +1224,8 @@ mod round13 {
         // ReleaseCapturedKeyboard's virtual (ee_ui lle_hosts.rs)
         use crate::screens::shells::EE_SCREENS_SH_FOCUSED_TEXT_COLOR;
         use crate::screens::shells::{EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE};
+        use crate::screens::shells_paint::EE_SCREENS_SH_ALWAYS_DIRTY;
         use crate::screens::shells_paint::EE_SCREENS_SH_WINDOW_SIZE;
-        use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
         match op {
             EE_SCREENS_SH_BG_COLOR => direct::control_set_bg(ui(c), true, [f[0], f[1], f[2], 0.0]),
             EE_SCREENS_SH_RELEASE_MOUSE => {

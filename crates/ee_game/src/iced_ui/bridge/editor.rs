@@ -345,6 +345,9 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         (elevation.tool.slider() == control).then(|| elevation.value())
     }
 
+    fn cargo(&mut self) -> crate::screens::editor_unit::classes::Cargo {
+        crate::screens::editor_form_ffi::cargo(self.0 as usize)
+    }
     fn unit_filters(&mut self) -> crate::screens::editor_unit::UnitFilters {
         crate::screens::editor_form_ffi::unit_filters(self.0 as usize)
     }
@@ -484,7 +487,13 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 direct::button_virtual_up(ctl);
             }
         }
+        scenario_editor::Action::RemoveCargo => crate::screens::ui15a_direct::remove_cargo(form as usize),
         scenario_editor::Action::SelectListLine { control, line } => {
+            if control == scenario_editor::CTL_CARGO_LIST {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                    state.cargo.select(line as usize)
+                });
+            }
             if control == scenario_editor::CTL_UNIT_LIST {
                 return crate::screens::editor_form_ffi::select_unit_class(form as usize, line as usize);
             }
@@ -521,6 +530,12 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.drag(control, y));
         }
         scenario_editor::Action::ListScroll(call) => {
+            if call.control() == scenario_editor::CTL_CARGO_LIST {
+                return crate::screens::editor_form_ffi::update_model(form as usize, |state| {
+                    let cargo = &mut state.cargo;
+                    cargo.top = editor_subscreens::scroll::ListTrack::CARGO.scroll(cargo.top, cargo.ids.len(), &call);
+                });
+            }
             if call.control() == scenario_editor::CTL_UNIT_LIST {
                 return crate::screens::editor_form_ffi::update_model(form as usize, |model| {
                     let list = &mut model.unit_classes;

@@ -306,6 +306,10 @@ pub(crate) fn unit_palette(shell: usize) -> crate::screens::editor_unit::UnitPal
     read_editor(shell, |form| form.model.lock().unit_palette).unwrap_or_default()
 }
 
+pub(crate) fn cargo(shell: usize) -> crate::screens::editor_unit::classes::Cargo {
+    read_editor(shell, |form| form.model.lock().cargo.clone()).unwrap_or_default()
+}
+
 pub(crate) fn unit_classes(shell: usize) -> crate::screens::editor_unit::classes::UnitClasses {
     read_editor(shell, |form| form.model.lock().unit_classes.clone()).unwrap_or_default()
 }

@@ -200,6 +200,20 @@ fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
 }
 
 impl SeplHost for Host {
+    fn cargo_row(&mut self, carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
+        let mut item = None;
+        crate::screens::editor_world::host(
+            crate::screens::editor_unit::EE_SCREENS_SEUN_OP_CARGO_ADD,
+            &mut [carrier, index, 0, 0],
+            &mut [0.0; 4],
+            |_, _| {
+                item = crate::screens::editor_seunx_direct::cargo_row(carrier, index);
+                0
+            },
+        );
+        item
+    }
+
     fn class_row(&mut self, id: i32, sort: UnitSort) -> classes::ClassRow {
         use crate::screens::{hud_direct::resource_string, uit_direct as ui};
         let mut row = classes::ClassRow { id, ..Default::default() };
@@ -220,15 +234,10 @@ impl SeplHost for Host {
         let p = p.map(|x| x as *mut c_void);
         unsafe {
             if op >= 300 {
-                if let Some(r) = crate::screens::editor_direct::seun(op, p.map(|x| x as usize), i) {
-                    return r;
-                }
                 crate::screens::editor_world::host(op, i, f, |i, f| {
                     // the statement sequences composed in Rust (editor_seunx.rs) over the C++'s single statements
                     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-                        if let Some(r) =
-                            record(op, p, i, f).or_else(|| crate::screens::editor_shells::seunx(op, p, i, f))
-                        {
+                        if let Some(r) = record(op, p, i, f) {
                             return r;
                         }
                         if let Some(r) = crate::screens::editor_sefmx_direct::seunx(op, p, i, f) {
@@ -353,7 +362,7 @@ pub unsafe fn ee_screens_seun_call(tab: *const EeScreensSeUnit, what: u32, a: i3
         EE_SCREENS_SEUN_SELECT => u.select_unit_type(h),
         EE_SCREENS_SEUN_UPDATE_SELECTION => u.update_selection(h),
         EE_SCREENS_SEUN_REFRESH => u.refresh_unit_list(h),
-        EE_SCREENS_SEUN_SHOW_CARGO => u.show_cargo(h, a != 0),
+        EE_SCREENS_SEUN_SHOW_CARGO => u.show_cargo(a != 0),
         EE_SCREENS_SEUN_MOUSE_MOVE => u.mouse_move(h, x, y),
         EE_SCREENS_SEUN_SHOW_UNIT => u.show_unit_status(h, p as usize),
         EE_SCREENS_SEUN_CANCEL_GATE => u.cancel_gate(h, p as usize),

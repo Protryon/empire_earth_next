@@ -21,13 +21,6 @@ impl ShellHost for CppHost {
             // (`c_ulong` is `u32` on Windows, `u64` on LP64)
             #[allow(clippy::unnecessary_cast)]
             EE_SCREENS_SH_ID => ee_ui::direct::with_fields(ctl, |r| i64::from(r.mId as u32)).unwrap_or(0),
-            op @ (crate::screens::shells_unit::EE_SCREENS_SH_LIST_DELETE_ALL
-            | crate::screens::shells_unit::EE_SCREENS_SH_LIST_LINE_COUNT) => list_member(ctl, op),
-            // the form's control of an id
-            crate::screens::shells_unit::EE_SCREENS_SH_FORM_CONTROL => form_control(ctl, a) as i64,
-            crate::screens::shells_unit::EE_SCREENS_SH_KIND_OP => {
-                op_of(a as Cpp, (b >> 32) as u32, b & 0xffff_ffff, 0).unwrap_or(0)
-            }
             // SAFETY: the shell's live control; the host's float buffer is four floats
             // the cases that are Rust's over the C++ shims (shell_calls.rs), else the C++ host
             _ => crate::screens::shell_calls::call(&mut crate::screens::game_cpp::Ffi, ctl as usize, op, a, b, f)
@@ -36,24 +29,6 @@ impl ShellHost for CppHost {
     }
 }
 
-/// `ctl->GetForm()->GetControlById(id)`.
-fn form_control(ctl: Cpp, id: i64) -> Cpp {
-    let form = ee_ui::direct::with_fields(ctl, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-    if form.is_null() {
-        return core::ptr::null_mut();
-    }
-    ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::ControlById, id as u32 as isize, 0) as Cpp
-}
-
-/// Cargo and unit lists retain only clearing and line count.
-fn list_member(ctl: Cpp, op: u32) -> i64 {
-    use ee_ui::obj::EeUiOp as O;
-    let operation = match op {
-        crate::screens::shells_unit::EE_SCREENS_SH_LIST_DELETE_ALL => O::ListDeleteAll,
-        _ => O::ListLineCount,
-    };
-    ee_ui::direct::list_op(ctl, operation, 0, 0, 0).map_or(0, |r| r.0) as i64
-}
 
 /// The C++ host: a base class's virtual (`EE_SCREENS_SH_BASE + v`, a form's `EE_SCREENS_SH_FORM_BASE + v`), a form's
 /// own virtual (`EE_SCREENS_SH_FORM_SELF`), else `ee_screenscpp_shell`'s cases.

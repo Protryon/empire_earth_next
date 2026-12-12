@@ -545,7 +545,6 @@ pub(crate) fn text_fg(text: usize, rgb: [f32; 3]) {
 pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     use crate::screens::editor_unit::*;
-    use crate::screens::shells_unit::*;
     let editor = || crate::screens::editor_form_ffi::editor_rust() as usize;
     // SAFETY: p0 the statement's out slot where named
     let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
@@ -569,28 +568,13 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUN_OP_SHOW_UNIT => {
                 crate::screens::editor_tabsx::ee_screens_seup_show(ptr::<c_void>(p[0]), ptr::<c_void>(p[1]))
             }
-            EE_SCREENS_SEUN_OP_CARGO_CLEAR => {
-                shell_op(p[0], EE_SCREENS_SKOP_CARGO_CLEAR, 0);
-            }
             EE_SCREENS_SEUN_OP_SELECTED_COUNT => {
                 return Some(crate::screens::editor_calls::sefm_selected(editor(), -1) as i32);
             }
             EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
             // ---- the statements
-            EE_SCREENS_SEUNX_ADD_BUTTON => {
-                direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, i[0] as u32 as isize);
-            }
             EE_SCREENS_SEUNX_ADD_SELECT_UNITS | EE_SCREENS_SEUNX_ADD_COMMAND_UNITS => {
                 direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, 0);
-            }
-            EE_SCREENS_SEUNX_BUTTON_OPAQUE => direct::control_set_bg(o, false, [1.0, 0.0, 0.0, 0.0]),
-            EE_SCREENS_SEUNX_BUTTON_TEXT_WHITE => {
-                text_fg(direct::button_call(o, B::Text, 0, 0).unwrap_or(0) as usize, [1.0; 3])
-            }
-            EE_SCREENS_SEUNX_BUTTON_TEXT_TRANSPARENT => {
-                let t = direct::button_call(o, B::Text, 0, 0).unwrap_or(0) as usize;
-                // SAFETY: the button's live text
-                ee_render::ge::smallobj::ee_ge_text_set_transparent(ge_text(t), true)
             }
             EE_SCREENS_SEUNX_UPGRADE_PANEL => {
                 let ids = ptr::<u32>(p[2]);

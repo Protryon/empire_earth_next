@@ -241,7 +241,7 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
             Box::new(ScenarioCombo { screen: arg(args, 0) as i32, mode: Cell::new(arg(args, 1) as u32) })
         }
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
-        _ => return crate::screens::shells_unit::make(kind, args),
+        _ => return crate::screens::shells_paint::make(kind, args),
     })
 }
 

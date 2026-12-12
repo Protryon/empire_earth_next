@@ -13,7 +13,7 @@ use ee_base::math::um;
 
 use crate::screens::editor_elevation::ElevationTool;
 use crate::screens::shells::*;
-use crate::screens::shells_unit::EE_SCREENS_SH_ALWAYS_DIRTY;
+pub const EE_SCREENS_SH_ALWAYS_DIRTY: u32 = 0x7c;
 
 /// `EEUIFSEPaintElevation` (a control; args: the scroll action).
 pub const EE_SCREENS_SK_PAINT_ELEVATION: u32 = 0x60;

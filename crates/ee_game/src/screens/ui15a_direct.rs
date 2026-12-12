@@ -1030,15 +1030,10 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             EE_SCREENS_SH_CAPTURE_MOUSE, EE_SCREENS_SH_MAP_HALF, EE_SCREENS_SH_PAINT_NEW, EE_SCREENS_SH_SCROLL_EDGES,
             EE_SCREENS_SH_TERRAIN_RUST,
         };
-        use crate::screens::shells_unit::EE_SCREENS_SH_DELETE_UNIT;
         let ctl = c as Cpp;
         Some(match op {
             EE_SCREENS_SH_SELECTION_INDEX => {
                 direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::Selection, 0, 0).unwrap_or(0) as u32 as i64
-            }
-            EE_SCREENS_SH_DELETE_UNIT => {
-                sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [a as i32, 0, 0, 0]);
-                0
             }
             EE_SCREENS_SH_CLOSE_FORM => {
                 ui_close_form(a as Cpp);
@@ -1218,10 +1213,10 @@ pub(crate) fn sh_tree_mark_player(tree: usize) {
     se_player_call(crate::screens::editor_players_ffi::EE_SCREENS_SEPL_MARK_CHANGED, pid, 0);
 }
 
-pub(crate) fn sh_list_insert(control: usize, text: usize, index: i64) {
-    if let Some(list) = direct::list(control as Cpp) {
-        // SAFETY: a NUL-terminated C string `text`
-        unsafe { list.insert_text(text as *const c_char, index as u32 as usize, false) };
+pub(crate) fn remove_cargo(shell: usize) {
+    let cargo = crate::screens::editor_form_ffi::cargo(shell);
+    if let Some(id) = cargo.selected_id().filter(|_| cargo.shown) {
+        sea_new_and_release(crate::screens::editor_whole::EE_SCREENS_SEW_DELETE_UNIT, [id as i32, 0, 0, 0]);
     }
 }
 

@@ -73,9 +73,28 @@ fn start(control: usize, command: bool, x: f32, y: f32) {
     }
 }
 
-thread_local! {
-    /// The statements' kept text (`sSeunxText`).
-    static TEXT: core::cell::RefCell<Vec<u8>> = const { core::cell::RefCell::new(Vec::new()) };
+/// Copy the cargo's identity and display name while the host holds the world.
+pub(crate) fn cargo_row(carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
+    let selected = selected_unit(carrier);
+    if selected == 0 {
+        return None;
+    }
+    let unit = {
+        let complex = crate::gamecpp::records::complex_of(selected);
+        if complex == 0 {
+            return None;
+        }
+        let handle = *cx(complex).mCargo.get(index as usize)?;
+        crate::gamecpp::records::unit_handle_opt(handle)
+    };
+    if unit == 0 {
+        return None;
+    }
+    let name = crate::screens::uit_direct::sh_unit_name_id(unit);
+    Some((
+        crate::screens::ui14a_direct::sh_unit_id(unit),
+        crate::screens::hud_direct::resource_string(name).unwrap_or_default().to_vec(),
+    ))
 }
 
 /// The unit tab's statements answered here (p0 the made object's out slot, p1 the object, p2 a second one); None for
@@ -91,7 +110,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     // SAFETY: p0 the statement's out slot where named
     let slot = |v: usize| unsafe { *(p[0] as *mut usize) = v };
     let mouse = || crate::gamecpp::msg_direct::mouse_position();
-    let screen_font = || get!(gSeplScreenFont) as isize;
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
         match op {
@@ -109,17 +127,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                     (player, g.wall_type as i32 as i64, 0),
                     0.0,
                     None,
-                );
-            }
-            EE_SCREENS_SEUN_OP_CARGO_ADD => {
-                let complex = crate::gamecpp::records::complex_of(selected_unit(i[0]) as usize);
-                let unit = crate::gamecpp::records::unit_handle_opt(cx(complex as _).mCargo[i[1] as u32 as usize]);
-                crate::screens::shells_ffi::ee_screens_shell_op_at(
-                    p[0] as *const c_void,
-                    crate::screens::shells_unit::EE_SCREENS_SKOP_CARGO_ADD,
-                    unit as i64,
-                    0,
-                    core::ptr::null_mut(),
                 );
             }
             EE_SCREENS_SEUN_OP_GATE_PLAYER => {
@@ -145,20 +152,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUN_OP_START_SELECTION => start(p[0], false, f[0], f[1]),
             EE_SCREENS_SEUN_OP_START_COMMAND => start(p[0], true, f[0], f[1]),
             // ---- the statements
-            EE_SCREENS_SEUNX_STRING_REMOVE => {
-                if let Some(s) = crate::screens::hud_direct::resource_string(ee_base::string_ids::IDS_SE_REMOVE as i64)
-                {
-                    TEXT.with(|t| *t.borrow_mut() = s.to_vec());
-                }
-            }
-            EE_SCREENS_SEUNX_BUTTON_SET_TEXT => {
-                let mut s = TEXT.with(|t| ee_base::ustring::EeUWideStringObj::from_bytes(&t.borrow()));
-                let font = screen_font();
-                let set_text = ee_ui::buttonobj::EeUiButtonCall::SetText;
-                direct::button_call(p[1] as Cpp, set_text, &s as *const _ as isize, font);
-                // SAFETY: the temporary, freed once (the button copied it)
-                s.free();
-            }
             EE_SCREENS_SEUNX_ACTION_CLICK => slot(ga_new(EE_SCREENS_GA_EDITOR_CLICK)),
             EE_SCREENS_SEUNX_TILES_CLEAR => {
                 SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner()).clear();

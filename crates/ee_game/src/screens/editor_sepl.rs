@@ -216,8 +216,6 @@ pub const EE_SCREENS_SEPX_MAKE_SCENARIO_COMBO: u32 = 140;
 pub const EE_SCREENS_SEPX_MAKE_PLAIN_COMBO: u32 = 141;
 pub const EE_SCREENS_SEPX_MAKE_BUTTON: u32 = 142;
 pub const EE_SCREENS_SEPX_MAKE_LIST_EFFECT: u32 = 145;
-/// (the unit tab's lists: an `EEUIShellList` of shell kind i0)
-pub const EE_SCREENS_SEPX_MAKE_LIST_UNIT: u32 = 147;
 /// The made control p2: `SetAlignment(i0)`, `SetBgOpacity(f0)`, its text label's `SetBgOpacity(f0)` (a radio),
 /// `SeplColor(its GEText, i0)` by class (a label, an edit box, a combo box, a list, a button, a check box's, a
 /// radio's, a tri-state's label), the edit box's `SetText(the record's text)`, a combo box's `SetTextBoxBgOpacity(f0)`,
@@ -428,13 +426,10 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
             h
         }
         EE_SCREENS_SEPL_UNIT_LIST => {
-            let h = match c.extra[0] {
-                EE_SCREENS_SEPL_LIST_EFFECT => made(x, EE_SCREENS_SEPX_MAKE_LIST_EFFECT, rect, [0; 4]),
-                _ => {
-                    let kind = crate::screens::shells_unit::EE_SCREENS_SK_CARGO_LIST;
-                    made(x, EE_SCREENS_SEPX_MAKE_LIST_UNIT, sized(whole(c.w), whole(c.h)), [kind as i32, 0, 0, 0])
-                }
-            };
+            if c.extra[0] != EE_SCREENS_SEPL_LIST_EFFECT {
+                return 0;
+            }
+            let h = made(x, EE_SCREENS_SEPX_MAKE_LIST_EFFECT, rect, [0; 4]);
             if c.bg >= 0.0 {
                 set(x, h, EE_SCREENS_SEPX_BG, [0; 4], c.bg);
             }

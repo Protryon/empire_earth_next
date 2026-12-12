@@ -15,7 +15,7 @@ use ee_render::gx::cformat::{atof, strtoul_0};
 use super::editor::Step;
 use super::options::c_atol;
 use super::sed_digest::{self as d, g, head_of, rect_text};
-use super::sed_host::{self as x, h, hf, hs, ht, sel, EeSimDriverSed as O};
+use super::sed_host::{self as x, h, hf, hs, ht, EeSimDriverSed as O};
 use crate::screens::editor_form::{
     EE_SCREENS_SEFM_CLEAR_SELECTION, EE_SCREENS_SEFM_DESELECT_FIRST, EE_SCREENS_SEFM_DESELECT_UNIT,
     EE_SCREENS_SEFM_RESUME_GROUP, EE_SCREENS_SEFM_SELECT_UNIT, EE_SCREENS_SEFM_SET_GAME_VIEW,
@@ -1193,6 +1193,16 @@ pub fn step(w: &[String]) -> Step {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().player_selector.visible)));
                     continue;
                 }
+                if let Some(id) = x::unit_list_control(word) {
+                    let shown = id == 0x3f1 || editor.cargo.shown;
+                    let mut line = format!("  {word} mode={}", u8::from(shown));
+                    if id == 0x3f3 {
+                        line +=
+                            &format!(" '{}'", d::editor_string(crate::screens::editor_unit::EE_SCREENS_SEUN_IDS_CARGO));
+                    }
+                    out.push(line);
+                    continue;
+                }
                 if let Some(id) = x::game_option(word) {
                     let mut line = format!("  {word} mode=1");
                     if !crate::screens::editor_players::options::CHECKS.contains(&id) {
@@ -1340,16 +1350,13 @@ pub fn step(w: &[String]) -> Step {
                 angle as f64,
                 h(O::GhostCount, 0, &[]) as u32
             );
-            let cargo = x::editor_control("0x3f2");
-            let n = x::line_count(cargo);
-            line += &format!(" cargo {n}:");
-            for k in 0..n {
-                line += &format!(" '{}'", ht(O::ListData, cargo, k as i64));
+            let cargo = x::editor_snapshot().cargo;
+            line += &format!(" cargo {}:", cargo.ids.len());
+            for label in cargo.labels.iter() {
+                line += &format!(" '{label}'");
             }
-            if n > 0 {
-                if let Some(selected) = sel(O::ListSelection, cargo) {
-                    line += &format!(" selected {selected}");
-                }
+            if let Some(selected) = cargo.selected {
+                line += &format!(" selected {selected}");
             }
             out.push(line);
         }),
@@ -1497,6 +1504,11 @@ pub fn step(w: &[String]) -> Step {
                     x::editor() as ee_ui::direct::Cpp,
                     id == 0x458,
                 );
+            }
+            match x::unit_list_control(w1) {
+                Some(0x3f4) => return crate::screens::ui15a_direct::remove_cargo(x::editor()),
+                Some(0x3f1) => return x::unit_call(crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT),
+                _ => {}
             }
             if let Some(filter) = x::tech_filter(w1) {
                 return x::select_tech_filter(filter);
