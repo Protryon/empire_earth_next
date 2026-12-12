@@ -931,7 +931,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn form_size(&mut self) -> (f32, f32) {
             (1024.0, 768.0)
         }
-        fn background_state(&mut self, _bg_id: u32) -> Option<(bool, [f32; 4])> {
+        fn background_state(&mut self, _bg: &hud::BgDef) -> Option<(bool, [f32; 4])> {
             None
         }
         fn string(&mut self, id: u32) -> String {
@@ -940,10 +940,10 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn label_text(&mut self, _control: u32) -> String {
             String::new()
         }
-        fn is_visible(&mut self, _control: u32) -> bool {
+        fn is_visible(&mut self, _control: &hud::ControlDef) -> bool {
             true
         }
-        fn control_rect(&mut self, _control: u32) -> Option<[f32; 4]> {
+        fn control_rect(&mut self, _control: &hud::ControlDef) -> Option<[f32; 4]> {
             None
         }
         fn status_bar(&mut self, _control: u32) -> Option<(i32, i32)> {

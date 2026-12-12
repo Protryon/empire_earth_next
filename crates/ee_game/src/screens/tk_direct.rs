@@ -989,9 +989,11 @@ fn display_mode(c: Cpp, mode: i64) {
 }
 pub(crate) fn mg_hide(group: usize, control: u32) {
     display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_HIDDEN);
+    crate::iced_ui::hud_model::record_visible(control, false);
 }
 pub(crate) fn mg_show(group: usize, control: u32) {
     display_mode(mg_control_of(group, control), crate::screens::hud_ctl::EE_SCREENS_HC_SHOWN);
+    crate::iced_ui::hud_model::record_visible(control, true);
 }
 pub(crate) fn mg_control(group: usize, control: u32) -> usize {
     mg_control_of(group, control) as usize

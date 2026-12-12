@@ -186,3 +186,45 @@ fn command_input_tracks_the_binding_before_the_first_frame_and_clears_on_selecti
     model.bind_command(111, citizen);
     assert_eq!(model.command_input(111), Some((citizen, 33)));
 }
+
+#[test]
+fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across_group_changes() {
+    use crate::iced_ui::hud::*;
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let size = (1023.0, 639.0);
+    let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
+    let bg = db.backgrounds.iter().find(|bg| bg.id == 100).unwrap();
+    let mut model = HudModel::default();
+    assert!(!model.background_visible(bg));
+    model.backgrounds.insert(bg.id, true);
+    assert!(model.background_visible(bg));
+    assert_eq!(layout_pixels(bg.rect_frac, size), [0.0, 461.0, 173.0, 602.0]);
+    assert_eq!(ctl(0).layout_pixels(size), [48.0, 0.0, 87.0, 17.0]);
+    assert_eq!(ctl(30).layout_pixels(size), [56.0, 496.0, 152.0, 529.0]);
+    assert_eq!(ctl(69).layout_pixels(size), [6.0, 532.0, 54.0, 565.0]);
+    assert!(model.visible(ctl(0)));
+    assert!(!model.visible(ctl(78)));
+    assert!(!model.visible(ctl(228)));
+    model.shown.insert(78, true);
+    assert!(model.visible(ctl(78)));
+    model.groups.insert(1, false);
+    assert!(!model.visible(ctl(78)));
+    model.groups.insert(1, true);
+    assert!(model.visible(ctl(78)));
+    assert!(!model.visible(ctl(79)));
+}
+
+#[test]
+fn status_box_visibility_uses_the_form_slots() {
+    let expected =
+        [69, 70, 71, 72, 73, 74, 75, 76, 77, 32, 33, 34, 35, 36, 37, 38, 39, 40, 30, 31, 42, 43, 100, 41, 51, 50];
+    assert_eq!(box_index(-1), None);
+    for (slot, index) in expected.into_iter().enumerate() {
+        assert_eq!(box_index(slot as i64), Some(index));
+    }
+    assert_eq!(box_index(26), None);
+}

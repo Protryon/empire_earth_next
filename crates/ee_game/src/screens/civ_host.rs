@@ -235,6 +235,9 @@ pub(crate) fn op<C: Cpp + ?Sized>(
         EE_SCREENS_CBW_MAIN_DISPLAY => {
             let button = main_button(c, a);
             c.control_set_display_mode(button, (b != 0) as u32);
+            use crate::iced_ui::hud::{CTL_CIV_BUILDER, CTL_LARGE_CIV_BUILDER_ALERT};
+            let index = if a == 0 { CTL_CIV_BUILDER } else { CTL_LARGE_CIV_BUILDER_ALERT };
+            crate::iced_ui::hud_model::record_visible(index, b != 0);
             0
         }
         EE_SCREENS_CBW_F_DIRECTORY => {

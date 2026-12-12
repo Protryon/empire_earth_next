@@ -58,14 +58,8 @@ impl hud::HudHost for LiveHudHost {
         direct::form_rect(self.0).map(|r| (r.width(), r.height())).unwrap_or((1024.0, 768.0))
     }
 
-    fn background_state(&mut self, bg_id: u32) -> Option<(bool, [f32; 4])> {
-        let bg = direct::form_background_by_id(self.0, bg_id);
-        if bg.is_null() {
-            return None;
-        }
-        direct::with_background(bg, |b| {
-            (b.mIsVisible, [b.mRectangle.left, b.mRectangle.top, b.mRectangle.right, b.mRectangle.bottom])
-        })
+    fn background_state(&mut self, bg: &hud::BgDef) -> Option<(bool, [f32; 4])> {
+        Some((mailbox(|m| m.hud.background_visible(bg)), hud::layout_pixels(bg.rect_frac, self.form_size())))
     }
 
     fn string(&mut self, id: u32) -> String {
@@ -86,28 +80,20 @@ impl hud::HudHost for LiveHudHost {
         String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
     }
 
-    fn is_visible(&mut self, control: u32) -> bool {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return false;
+    fn is_visible(&mut self, ctl: &hud::ControlDef) -> bool {
+        if ctl.index == hud::CTL_HELP_INFO {
+            return direct::with_fields(direct::control(self.0, ctl.index), |f| f.mDisplayMode == 1).unwrap_or(false);
         }
-        let (shown, id) = direct::with_fields(ctl, |f| (f.mDisplayMode == 1, f.mId)).unwrap_or((false, 0));
-        if !shown {
-            return false;
-        }
-        let group = direct::form_entity_group_by_id(self.0, id);
-        if !group.is_null() && direct::group_call(group, ee_ui::groupobj::EeUiEntityGroupCall::IsEnabled, 0) == 0 {
-            return false;
-        }
-        true
+        mailbox(|m| m.hud.visible(ctl))
     }
 
-    fn control_rect(&mut self, control: u32) -> Option<[f32; 4]> {
-        let ctl = direct::control(self.0, control);
-        if ctl.is_null() {
-            return None;
+    fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
+        if matches!(ctl.index, 12..=23 | hud::CTL_GAME_CLOCK) {
+            return direct::with_fields(direct::control(self.0, ctl.index), |f| {
+                [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
+            });
         }
-        direct::with_fields(ctl, |f| [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom])
+        Some(ctl.layout_pixels(self.form_size()))
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {

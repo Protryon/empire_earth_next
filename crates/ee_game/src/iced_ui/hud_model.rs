@@ -36,6 +36,10 @@ pub(crate) struct HudModel {
     labels: BTreeMap<u32, String>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
+    /// Visibility changes made after the form was loaded. Groups gate, but never erase, a control's own mode.
+    shown: BTreeMap<u32, bool>,
+    groups: BTreeMap<u32, bool>,
+    backgrounds: BTreeMap<u32, bool>,
     commands: BTreeMap<u32, CommandFace>,
     targets: BTreeMap<u32, CommandTarget>,
     command_refusals: BTreeMap<u32, u32>,
@@ -49,6 +53,33 @@ pub(crate) struct HudModel {
     /// Ctrl selects across the whole group, including icons beyond the visible strip.
     pub(crate) icon_count: usize,
     pub(crate) icon_selection: crate::screens::icon_bar::IconSelection,
+}
+
+pub(crate) fn record_visible(index: u32, shown: bool) {
+    super::mailbox::mailbox(|m| m.hud.shown.insert(index, shown));
+}
+
+pub(crate) fn record_group(group: u32, enabled: bool) {
+    super::mailbox::mailbox(|m| m.hud.groups.insert(group, enabled));
+}
+
+pub(crate) fn record_background(id: u32, shown: bool) {
+    super::mailbox::mailbox(|m| m.hud.backgrounds.insert(id, shown));
+}
+
+/// Status box slots differ from both the form indices and the order in which the panel binds them.
+pub(crate) fn box_index(slot: i64) -> Option<u32> {
+    use super::hud::*;
+    use crate::screens::status_box::*;
+    match slot {
+        0..=8 => Some(CTL_UPGRADE_FIRST + slot as u32),
+        9..=17 => Some(CTL_STAT_FIRST + (slot - EE_SCREENS_BOX_CTL_LABEL) as u32),
+        EE_SCREENS_BOX_CTL_PORTRAIT => Some(CTL_PORTRAIT),
+        EE_SCREENS_BOX_CTL_NAME => Some(CTL_UNIT_NAME),
+        EE_SCREENS_BOX_CTL_CIV => Some(CTL_CIV_NAME),
+        EE_SCREENS_BOX_CTL_ARMOR_TITLE => Some(41),
+        _ => crate::screens::status_box_calls::bar_control_index(slot),
+    }
 }
 
 /// A saved group's presence decides whether a left click saves the selection or recalls it.
@@ -168,6 +199,15 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
 }
 
 impl HudModel {
+    pub(crate) fn visible(&self, ctl: &super::hud::ControlDef) -> bool {
+        self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible)
+            && self.groups.get(&ctl.group).copied().unwrap_or(!matches!(ctl.group, 2 | 8 | 9))
+    }
+
+    pub(crate) fn background_visible(&self, bg: &super::hud::BgDef) -> bool {
+        self.backgrounds.get(&bg.id).copied().unwrap_or(bg.default_visible)
+    }
+
     fn clear_commands(&mut self) {
         self.commands.clear();
         self.targets.clear();
