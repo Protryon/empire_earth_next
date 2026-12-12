@@ -1,14 +1,6 @@
-//! The condition and effect screens' controls and their toolkit ops answered in Rust (the scenario editor lane,
-//! round 2) instead of the generic host's cases (`ee_screenscpp_seet` / `ee_screenscpp_sect`,
-//! `Scenario Editor/EESETSEffect.cpp`).
-//!
-//! The two control records (`EESETSEffectControls`, `EESETSConditionControls`: plain arrays of control pointers) are
-//! made and freed here; [`slot`] is the address of a member by array and index (`EE_SCREENS_SEET_A_*`), which the
-//! C++'s remaining cases read through `ee_screens_seet_slot` (EESETSEffect.cpp asserts the layout). Every answer here
-//! is its C++ case's statement made on the toolkit's Rust object through `ee_ui::direct` (the same inward call the
-//! C++ shell made; the virtuals through the control's host, so an override runs). An op that is not here goes on to
-//! the C++ host (`None`). As in `hud_direct.rs`, this sits below the hosts' trait (in the FFI adapters): the unit
-//! tests' recorded op streams are unchanged by construction.
+//! Operations shared by the editor's condition and effect pages. Only effects own a native
+//! control table. The condition page still uses the common host to access scenario data
+//! and localized text.
 
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
@@ -30,7 +22,7 @@ use crate::screens::editor_effects::*;
 use crate::screens::hud_direct::{atoi, label_set_long, label_set_text, label_text, resource_string};
 
 /// One member array of a control record: its array number, first slot, length (0: a single member, its index
-/// ignored, as the C++'s `mTextEditBox`, `mEditBox48` and the condition's `mSlider`).
+/// ignored, as the C++'s `mTextEditBox` and `mEditBox48`).
 type Member = (u32, usize, usize);
 
 /// Effect fields still backed by editor controls.
@@ -49,14 +41,12 @@ const EFFECT: [Member; 12] = [
     (EE_SCREENS_SEET_A_LIST, 42, 2),
 ];
 
-/// Remaining condition controls, in the same order as the replay's CondControls.
-const CONDITION: [Member; 1] = [(EE_SCREENS_SEET_A_PLAYER, 0, 2)];
-/// The condition record's size in pointers.
-pub const EE_SCREENS_SEET_CONDITION_SLOTS: usize = 2;
-
 /// The slot number of the member `a`, `k` (`None`: the record has no such member, or the index is past its array).
 pub fn slot_index(condition: bool, a: u32, k: u32) -> Option<usize> {
-    let table: &[Member] = if condition { &CONDITION } else { &EFFECT };
+    if condition {
+        return None;
+    }
+    let table = &EFFECT;
     let &(_, first, len) = table.iter().find(|m| m.0 == a)?;
     if len == 0 {
         return Some(first);
@@ -76,9 +66,12 @@ pub unsafe fn slot(controls: usize, condition: bool, a: u32, k: u32) -> *mut usi
     }
 }
 
-/// A new empty record (every member NULL): the C++'s `new EESETSEffectControls()` / `EESETSConditionControls()`.
+/// A new effect control record. The condition screen no longer owns native controls.
 pub fn controls_new(condition: bool) -> usize {
-    let n = if condition { EE_SCREENS_SEET_CONDITION_SLOTS } else { EE_SCREENS_SEET_EFFECT_SLOTS };
+    if condition {
+        return 0;
+    }
+    let n = EE_SCREENS_SEET_EFFECT_SLOTS;
     Box::into_raw(vec![0usize; n].into_boxed_slice()) as *mut usize as usize
 }
 
@@ -87,10 +80,10 @@ pub fn controls_new(condition: bool) -> usize {
 /// # Safety
 /// `controls` is 0 or a record of [`controls_new`] of the same kind, not used again.
 pub unsafe fn controls_free(controls: usize, condition: bool) {
-    if controls == 0 {
+    if condition || controls == 0 {
         return;
     }
-    let n = if condition { EE_SCREENS_SEET_CONDITION_SLOTS } else { EE_SCREENS_SEET_EFFECT_SLOTS };
+    let n = EE_SCREENS_SEET_EFFECT_SLOTS;
     // SAFETY: the contract: the boxed slice `controls_new` leaked
     drop(unsafe { Box::from_raw(core::ptr::slice_from_raw_parts_mut(controls as *mut usize, n)) });
 }
@@ -145,7 +138,7 @@ fn is_combo(a: u32) -> bool {
     matches!(a, EE_SCREENS_SEET_A_COMBO | EE_SCREENS_SEET_A_ECOMBO | EE_SCREENS_SEET_A_SCEN | EE_SCREENS_SEET_A_PLAYER)
 }
 
-/// Whether the array `a` holds edit boxes (`SeetEdit`'s arrays; the condition record has no second edit boxes).
+/// Only native effect controls may be edit boxes.
 fn is_edit(condition: bool, a: u32) -> bool {
     !condition && matches!(a, EE_SCREENS_SEET_A_EDIT2 | EE_SCREENS_SEET_A_TEXT)
 }
@@ -210,7 +203,7 @@ pub(crate) fn list_append(c: Cpp, text: &[u8]) {
 
 /// The toolkit ops of the generic host answered in Rust: `p` and `i`, `f` as the host takes them (p0 the controls,
 /// p1 the entry or a handle, p2 a buffer or an out word; i0 the array, i1 the index, i2 and i3 the arguments).
-/// `condition`: the condition screen's record (`ee_screenscpp_sect`), else the effect screen's.
+/// The condition host passes no control record.
 ///
 /// # Safety
 /// `p` are the host's arguments for `op` (a live record of the kind, the buffers the op names).
@@ -425,7 +418,7 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
         | EE_SCREENS_SEET_OP_SET_SLIDER
         | EE_SCREENS_SEET_OP_RANGE
         | EE_SCREENS_SEET_OP_PAGE_SIZE => {
-            // SAFETY: the record (the sliders' array; the condition's one slider whatever the index)
+            // SAFETY: the record (the effect sliders' array)
             let s = unsafe { ee_screens_seet_slot(p[0] as *mut c_void, condition, EE_SCREENS_SEET_A_SLIDER, k) };
             match op {
                 EE_SCREENS_SEET_OP_SLIDER => {

@@ -1,13 +1,11 @@
-//! The condition and effect pages own the current type and its controls. The editor model
+//! The condition and effect pages own the current type. The editor model
 //! carries the requested type while the previous type hides, so a callback can still
 //! access its old fields. Release the model lock before calling the host.
 
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::screens::editor_controls::{
-    condition_controls, delete_controls, effect_controls, make_controls, CONDITION_DELETE_ORDER, EFFECT_DELETE_ORDER,
-};
+use crate::screens::editor_controls::{delete_controls, effect_controls, make_controls, EFFECT_DELETE_ORDER};
 use core::cell::Cell;
 
 use crate::screens::editor_conditions::{ConditionTypes, Cx};
@@ -34,7 +32,6 @@ pub const EE_SCREENS_SESC_REFRESH: u32 = 12;
 /// `ChangeConditionType` / `ChangeEffectType`; `ChangeEffectAction`.
 pub const EE_SCREENS_SESC_CHANGE_TYPE: u32 = 13;
 pub const EE_SCREENS_SESC_CHANGE_ACTION: u32 = 14;
-pub const EE_SCREENS_SESC_COMPARE_PLAYER: u32 = 15;
 
 /// Scenario type IDs, including the two built-in entries (ID 0) which have no selector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,35 +147,17 @@ fn list_op(what: u32, k: i32) -> Option<(i32, i32)> {
 
 // ---- the condition screen
 
-/// The condition screen (`EESETSCondition`): its controls, types and current type.
+/// The model-backed condition screen (`EESETSCondition`).
 #[derive(Debug, Default)]
 pub struct ConditionScreen {
-    pub controls: usize,
     pub types: ConditionTypes,
     pub ty: Cell<u32>,
 }
 
 impl ConditionScreen {
-    pub(crate) fn new<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(
-        s: &mut S,
-        h: &mut H,
-        form: usize,
-        index: &mut u32,
-        model: SharedEditorModel,
-    ) -> ConditionScreen {
-        let controls = at::<H, ()>(h, model.clone(), 0, None, 0).controls_new(form, index);
-        *index += 20; // All condition fields before the two player pickers (151..170).
-        make_controls(s, h, controls, form, index, &condition_controls());
-        // Preserve the form slots of the now model-owned title and selector.
-        *index += 2;
-        let types = ConditionTypes::new(model);
-        ConditionScreen { controls, types, ty: Cell::new(C_OBJECT) }
-    }
-
-    /// The destructor: the controls, then the types.
-    pub fn destroy<S: SeplHost + ?Sized, H: SeplHost + ?Sized>(&self, s: &mut S, h: &mut H) {
-        delete_controls(s, h, self.controls, &CONDITION_DELETE_ORDER);
-        at::<H, ()>(h, self.types.model.clone(), self.controls, None, 0).controls_free();
+    pub(crate) fn new(index: &mut u32, model: SharedEditorModel) -> Self {
+        *index += 25; // Retain the original form positions of the following screens.
+        Self { types: ConditionTypes::new(model), ty: Cell::new(C_OBJECT) }
     }
 
     fn with_cx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Cx<'_, H>) -> R) -> R {
@@ -192,7 +171,7 @@ impl ConditionScreen {
             let mut c = Fx {
                 h,
                 model: self.types.model.clone(),
-                controls: self.controls,
+                controls: 0,
                 effect: entry.unwrap_or(0),
                 fields: &mut local,
                 me: 0,
@@ -208,7 +187,7 @@ impl ConditionScreen {
     }
 
     fn cx<'a, H: SeplHost + ?Sized>(&self, h: &'a mut H, entry: Entry) -> Cx<'a, H> {
-        at(h, self.types.model.clone(), self.controls, entry, 0)
+        at(h, self.types.model.clone(), 0, entry, 0)
     }
 
     fn entry<H: SeplHost + ?Sized>(&self, h: &mut H, sel: i32) -> Entry {
@@ -232,9 +211,7 @@ impl ConditionScreen {
                     let n = c.player_count();
                     c.tscreen(EE_SCREENS_SEET_TS_HIDE_TEXT);
                     c.tscreen(EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT);
-                    for p in 0..2 {
-                        c.set_player_count(p, n);
-                    }
+                    self.types.model.lock().trigger_draft.condition_players.count = Some(n.max(0) as u32);
                 }
                 if self.ty.get() == C_ALWAYS_TRUE || self.ty.get() == C_OBJECT {
                     self.ty.set(C_PLAYER_ATTRIBUTE);
@@ -256,9 +233,6 @@ impl ConditionScreen {
             }
             EE_SCREENS_SESC_LOAD => self.load(h, sel),
             EE_SCREENS_SESC_REFRESH => self.refresh(h, sel),
-            EE_SCREENS_SESC_COMPARE_PLAYER if self.ty.get() == C_PLAYER_ATTRIBUTE => {
-                self.types.show_comparison(&mut self.cx(h, None));
-            }
             EE_SCREENS_SESC_CHANGE_TYPE => {
                 let e = self.entry(h, sel);
                 let ty = self.types.model.lock().trigger_types.condition;
@@ -311,7 +285,7 @@ impl ConditionScreen {
         let type_name = c.string(ty.wrapping_add(IDS_TRIGGER_CONDITION_TYPE_BASE));
         let mut name = first_word(&type_name).to_vec();
         if ty == C_PLAYER_TECHNOLOGY || ty == C_PLAYER_DIPLOMACY || ty == C_PLAYER_ATTRIBUTE {
-            let p = c.player(0);
+            let p = self.types.model.lock().trigger_draft.condition_players.player(0);
             let player = player_name(&mut c, p);
             name.push(b' ');
             name.extend_from_slice(&player);
@@ -553,7 +527,7 @@ mod tests {
         }
         let mut index = 151;
         let model = SharedEditorModel::default();
-        let _condition = ConditionScreen::new(&mut Empty, &mut Empty, 0, &mut index, model.clone());
+        let _condition = ConditionScreen::new(&mut index, model.clone());
         assert_eq!(index, 176);
         let _effect = EffectScreen::new(&mut Empty, &mut Empty, 0, &mut index, model);
         assert_eq!(index, 227);
@@ -663,7 +637,7 @@ mod tests {
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert_eq!(screen.ty.get(), C_PLAYER_ATTRIBUTE);
-        let counts = h.ops.iter().filter(|o| o.0 == EE_SCREENS_SEET_OP_SET_PLAYER_COUNT).count();
-        assert_eq!(counts, 2);
+        assert!(h.ops.iter().any(|o| o.0 == EE_SCREENS_SEET_OP_PLAYER_COUNT));
+        assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_SEET_OP_SET_PLAYER_COUNT));
     }
 }

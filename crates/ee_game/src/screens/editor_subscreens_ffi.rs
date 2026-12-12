@@ -8,7 +8,7 @@ use crate::screens::editor_effects::EffectTypes;
 use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_subscreens::{ConditionScreen, EffectScreen};
 
-// (the toolkit's ops answered in Rust first: editor_direct.rs; `$cond`: the condition screen's controls)
+// The two hosts share scenario operations. Only effects provide a control table.
 macro_rules! host {
     ($name:ident, $f:ident, $cond:expr) => {
         struct $name;
@@ -57,24 +57,17 @@ fn me(s: &EffectScreen) -> usize {
     &s.types as *const EffectTypes as usize
 }
 
-/// `EESETSCondition`'s constructor on the form: its controls from the control index `*index` (advanced; the screen
-/// font is `gSeplScreenFont`). Freed by `ee_screens_secd_free`.
+/// Allocate the model-backed condition screen, freed by `ee_screens_secd_free`.
 ///
 /// # Safety
 /// `form` is the editor form; `index` is valid.
 pub unsafe fn ee_screens_secd_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeConditionScreen {
     let index = unsafe { &mut *index };
-    let s = ConditionScreen::new(
-        &mut Sepl,
-        &mut Sect,
-        form as usize,
-        index,
-        crate::screens::editor_form_ffi::building_model(form as usize),
-    );
+    let s = ConditionScreen::new(index, crate::screens::editor_form_ffi::building_model(form as usize));
     Box::into_raw(Box::new(EeScreensSeConditionScreen(s)))
 }
 
-/// The destructor: the controls deleted, the types' event released, the object freed.
+/// Free the condition screen and its model reference.
 ///
 /// # Safety
 /// `screen` comes from `ee_screens_secd_new` (or is NULL) and is not used again.
@@ -82,8 +75,7 @@ pub unsafe fn ee_screens_secd_free(screen: *mut EeScreensSeConditionScreen) {
     if screen.is_null() {
         return;
     }
-    let b = unsafe { Box::from_raw(screen) };
-    b.0.destroy(&mut Sepl, &mut Sect);
+    drop(unsafe { Box::from_raw(screen) });
 }
 
 /// The slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `selection`.
@@ -97,18 +89,6 @@ pub unsafe fn ee_screens_secd_call(screen: *const EeScreensSeConditionScreen, wh
     // shared: a host call can come back into the screen (the type combo box's event)
     let s = unsafe { &(*screen).0 };
     s.call(&mut Sect, what, selection);
-}
-
-/// The screen’s controls (`EESETSConditionControls`).
-///
-/// # Safety
-/// `screen` comes from `ee_screens_secd_new` (or is NULL).
-pub unsafe fn ee_screens_secd_handle(screen: *const EeScreensSeConditionScreen) -> *mut c_void {
-    if screen.is_null() {
-        return core::ptr::null_mut();
-    }
-    let s = unsafe { &(*screen).0 };
-    s.controls as *mut c_void
 }
 
 /// `EESETSEffect`'s constructor on the form: its controls from the control index `*index` (advanced; the screen
