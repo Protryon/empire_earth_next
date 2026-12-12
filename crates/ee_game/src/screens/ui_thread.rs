@@ -577,14 +577,6 @@ pub const EE_SCREENS_UI_EV_QUITTING: u32 = 18;
 pub const EE_SCREENS_UI_EV_FULL_SCREEN: u32 = 19;
 /// `PlatWindowMinimize` of the game window.
 pub const EE_SCREENS_UI_EV_MINIMIZE: u32 = 20;
-/// `gUserInterface->OpenIMECompositionString()`.
-pub const EE_SCREENS_UI_EV_IME_OPEN: u32 = 21;
-/// `gUserInterface->UpdateIMECompositionString(a, b, c)` (a: the text).
-pub const EE_SCREENS_UI_EV_IME_UPDATE: u32 = 22;
-/// `gUserInterface->AddIMEResultString(a)`.
-pub const EE_SCREENS_UI_EV_IME_RESULT: u32 = 23;
-/// `gUserInterface->CloseIMECompositionString()`.
-pub const EE_SCREENS_UI_EV_IME_CLOSE: u32 = 24;
 /// `gUIManager->UpdateTranslatedKey(a, 1)` (a: one character's bytes, zero-padded to 8).
 pub const EE_SCREENS_UI_EV_TRANSLATED_KEY: u32 = 25;
 
@@ -651,27 +643,22 @@ impl EventState {
     }
 }
 
-/// One window event (`PlatInputEvent`'s type, its key's virtual key, its text's bytes up to the terminator, the
-/// composition's cursor and length).
+/// A window event left unclaimed by iced. Only translated keys need its text.
 pub struct WindowEvent<'a> {
     pub kind: u32,
     pub virtual_key: u32,
-    /// The text's address, handed back to the host's IME ops.
-    pub text_address: i64,
     pub text: &'a [u8],
-    pub cursor: i32,
-    pub length: i32,
 }
 
-/// `PlatUtf8Decode`'s byte count of the character at the start of `text` (0 at its end).
 pub type Utf8Length = fn(&[u8]) -> usize;
 
-/// [`Utf8Length`] by `PlatUtf8Decode` itself: `text` must lie in a zero-terminated string (the event's).
+/// Match the platform decoder's single-byte fallback for malformed or truncated input.
 pub fn plat_utf8_length(text: &[u8]) -> usize {
-    let mut n = 0u32;
-    // the decoder stops at the terminator after the slice
-    unsafe { ee_base::plat_core::string::PlatUtf8Decode(text.as_ptr().cast(), &mut n) };
-    n as usize
+    if text.is_empty() {
+        0
+    } else {
+        ee_base::plat_core::utf8::decode(text).1
+    }
 }
 
 fn is_control_key(key: u32) -> bool {
@@ -809,25 +796,14 @@ pub fn handle_event(host: &mut impl UiHost, st: &EventState, ev: &WindowEvent, u
             if !h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE) || !h.has(EE_SCREENS_UI_GLOBAL_MANAGER) {
                 return;
             }
-            if !ev.text.is_empty() {
-                if !st.composing.load(Relaxed) {
-                    h.o(EE_SCREENS_UI_EV_IME_OPEN);
-                    st.composing.store(true, Relaxed);
-                }
-                h.0.op(EE_SCREENS_UI_EV_IME_UPDATE, ev.text_address, ev.cursor as i64, ev.length as i64);
-            } else if st.composing.load(Relaxed) {
-                h.o(EE_SCREENS_UI_EV_IME_CLOSE);
-                st.composing.store(false, Relaxed);
-            }
+            // Iced already received the preedit. Suppress the following commit as a gameplay shortcut.
+            st.composing.store(!ev.text.is_empty(), Relaxed);
         }
-        // WM_CHAR, one per character; a composition's result (GCS_RESULTSTR)
         SCREENS_UI_EVENT_TEXT => {
             if st.composing.load(Relaxed)
                 && h.has(EE_SCREENS_UI_GLOBAL_USER_INTERFACE)
                 && h.has(EE_SCREENS_UI_GLOBAL_MANAGER)
             {
-                h.a(EE_SCREENS_UI_EV_IME_RESULT, ev.text_address);
-                h.o(EE_SCREENS_UI_EV_IME_CLOSE);
                 st.composing.store(false, Relaxed);
                 return;
             }

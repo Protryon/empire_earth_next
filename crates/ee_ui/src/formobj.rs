@@ -690,16 +690,12 @@ impl EeUiForm {
             S::UpdateMouse => C::UpdateMouse,
             S::UpdateTranslatedKey => {
                 #[cfg(not(test))]
-                // SAFETY: `a` the key (NUL-terminated) or NULL
-                return unsafe {
-                    crate::lle_form::ee_ui_form_pass_to_keyboard(
-                        self.host.obj_ptr(),
-                        4,
-                        a as *const c_void,
-                        core::ptr::null(),
-                        b as i32 as u32,
-                    )
-                } as isize;
+                return crate::lle_form::pass_to_keyboard(
+                    &mut crate::lle_cpp::Ffi,
+                    self.host.obj_ptr() as usize,
+                    a as usize,
+                    b as i32,
+                ) as isize;
                 #[cfg(test)]
                 return 0;
             }
@@ -1707,8 +1703,16 @@ impl KeyboardHost for Life<'_> {
         self.0.with(|s| s.keyboard) != 0
     }
     fn captured_ime_enabled(&mut self) -> bool {
-        let c = self.0.with(|s| s.keyboard);
-        self.0.op(Op::FormCtlImeEnabled, c, 0) != 0
+        #[cfg(test)]
+        {
+            let c = self.0.with(|s| s.keyboard);
+            self.0.op(Op::FormCtlImeEnabled, c, 0) != 0
+        }
+        #[cfg(not(test))]
+        {
+            // Iced owns all editable controls and their composition.
+            false
+        }
     }
     fn tabbing(&self) -> bool {
         self.0.with(|s| s.tabbing_on)

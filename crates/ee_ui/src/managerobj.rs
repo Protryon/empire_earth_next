@@ -1,4 +1,4 @@
-//! UI manager state for the form stack, input events, IME and shared graphics.
+//! UI manager state for the form stack, input events and shared graphics.
 //! The game initializes the manager before installing the HUD and keyboard bindings.
 //!
 //! The game and manager share the recursive frame lock while processing UI events and copying
@@ -9,6 +9,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use crate::manager::{self, EventHost, Form, StackHost, Trigger};
+#[cfg(test)]
 use crate::manager_media::{self, ImeCall, ImeHost};
 #[cfg(test)]
 use crate::manager_media::{Instance, MusicHost};
@@ -26,12 +27,17 @@ pub enum EeUiManagerCall {
     /// `AddForm(a)` (winspool.h maps the name AddForm).
     AppendForm = 3,
     /// `AddIMEResultString(*(const UWideString*)a)`.
+    #[cfg(test)]
     AddImeResult = 4,
     /// `ChangeIMECandidateWindow(*(const UIIMECandidateList*)a)`: its style `b`, its count `c` -> OK.
+    #[cfg(test)]
     ChangeCandidateWindow = 5,
     /// `ChangeIMECompositionString`: `a` the host's record of its three arguments -> the form's result.
+    #[cfg(test)]
     ChangeComposition = 6,
+    #[cfg(test)]
     CloseCandidateWindow = 7,
+    #[cfg(test)]
     CloseComposition = 8,
     /// -> the last copy's result.
     #[cfg(test)]
@@ -40,6 +46,7 @@ pub enum EeUiManagerCall {
     #[cfg(test)]
     ScaledBitmap = 10,
     /// `CreateIMECandidateWindow(font a)`.
+    #[cfg(test)]
     CreateCandidateWindow = 13,
     #[cfg(test)]
     DrawPolygons = 14,
@@ -48,9 +55,11 @@ pub enum EeUiManagerCall {
     /// The control bitmap `a` ([`Bitmap`]).
     #[cfg(test)]
     Bitmap = 16,
+    #[cfg(test)]
     CandidateWindow = 17,
     #[cfg(test)]
     CurrentForm = 18,
+    #[cfg(test)]
     DrawCandidateWindow = 19,
     /// `GetFormByID(a)` -> the form or NULL.
     #[cfg(test)]
@@ -75,7 +84,9 @@ pub enum EeUiManagerCall {
     /// `LockUIForCopyData` (`a` 0) / `UnlockUIForCopyData` (1).
     #[cfg(test)]
     LockForCopy = 33,
+    #[cfg(test)]
     OpenCandidateWindow = 34,
+    #[cfg(test)]
     OpenComposition = 35,
     #[cfg(test)]
     Pop = 36,
@@ -243,8 +254,11 @@ const R_MOUSE_LOCATION: isize = 4;
 const C_DRAW_POLYGONS: isize = 0;
 #[cfg(test)]
 const C_DRAW_TEXT: isize = 1;
+#[cfg(test)]
 const C_CLOSE: isize = 2;
+#[cfg(test)]
 const C_COPY: isize = 3;
+#[cfg(test)]
 const C_DELETE: isize = 4;
 
 /// The manager's members.
@@ -268,6 +282,7 @@ struct State {
     texture: isize,
     #[cfg(test)]
     bitmaps: [isize; BITMAPS],
+    #[cfg(test)]
     candidate: isize,
     #[cfg(test)]
     music_id: i32,
@@ -279,7 +294,9 @@ struct State {
     screen: u32,
     #[cfg(test)]
     depth: u32,
+    #[cfg(test)]
     candidate_open: bool,
+    #[cfg(test)]
     draw_candidate: bool,
     #[cfg(test)]
     stop_music: bool,
@@ -349,6 +366,7 @@ impl EeUiManager {
             texture: 0,
             #[cfg(test)]
             bitmaps: [0; BITMAPS],
+            #[cfg(test)]
             candidate: 0,
             #[cfg(test)]
             music_id: -1,
@@ -360,7 +378,9 @@ impl EeUiManager {
             screen: c.screen,
             #[cfg(test)]
             depth: c.depth,
+            #[cfg(test)]
             candidate_open: false,
+            #[cfg(test)]
             draw_candidate: false,
             #[cfg(test)]
             stop_music: false,
@@ -466,8 +486,11 @@ impl EeUiManager {
             s.forms.clear();
             s.visible.clear();
         });
-        let candidate = self.with(|s| s.candidate);
-        self.op(Op::MgrCandidateCall, candidate, C_DELETE, 0, 0);
+        #[cfg(test)]
+        {
+            let candidate = self.with(|s| s.candidate);
+            self.op(Op::MgrCandidateCall, candidate, C_DELETE, 0, 0);
+        }
     }
 
     /// `Push`, `Pop`, `PopTo` and `SwapForm`: the body under the frame lock -> OK.
@@ -508,7 +531,9 @@ impl EeUiManager {
             });
             i += 1;
         }
-        manager_media::copy_candidate_window(&mut Media { m: self, args: 0 }, result as i32) as isize
+        #[cfg(test)]
+        let result = manager_media::copy_candidate_window(&mut Media { m: self, args: 0 }, result as i32) as isize;
+        result
     }
 
     #[cfg(test)]
@@ -728,20 +753,26 @@ impl EeUiManager {
                 self.with(|s| s.events.push_back((a as usize, b as usize, c as usize)));
             }
             C::AppendForm => self.with(|s| s.forms.push(a)),
+            #[cfg(test)]
             C::AddImeResult => return self.ime(ImeCall::AddResult, a),
+            #[cfg(test)]
             C::ChangeCandidateWindow => {
                 return manager_media::change_candidate_window(&mut Media { m: self, args: a }, b as u32, c as u32)
                     as isize
             }
+            #[cfg(test)]
             C::ChangeComposition => return self.ime(ImeCall::ChangeComposition, a),
+            #[cfg(test)]
             C::CloseCandidateWindow => {
                 return manager_media::close_candidate_window(&mut Media { m: self, args: 0 }) as isize
             }
+            #[cfg(test)]
             C::CloseComposition => return self.ime(ImeCall::CloseComposition, 0),
             #[cfg(test)]
             C::CopyData => return self.copy_data(false),
             #[cfg(test)]
             C::ScaledBitmap => return self.scaled_bitmap(a, buf_rect(&fl)),
+            #[cfg(test)]
             C::CreateCandidateWindow => {
                 let w = self.op(Op::MgrCandidateNew, a, 0, 0, 0);
                 self.with(|s| s.candidate = w);
@@ -752,9 +783,11 @@ impl EeUiManager {
             C::DrawText => return self.draw_text(),
             #[cfg(test)]
             C::Bitmap => return self.bitmap(a),
+            #[cfg(test)]
             C::CandidateWindow => return self.with(|s| s.candidate),
             #[cfg(test)]
             C::CurrentForm => return self.top(),
+            #[cfg(test)]
             C::DrawCandidateWindow => return self.with(|s| s.draw_candidate) as isize,
             #[cfg(test)]
             C::FormById => return self.form_by_id(a as u32) as isize,
@@ -783,9 +816,11 @@ impl EeUiManager {
                     self.leave()
                 }
             }
+            #[cfg(test)]
             C::OpenCandidateWindow => {
                 return manager_media::open_candidate_window(&mut Media { m: self, args: 0 }) as isize
             }
+            #[cfg(test)]
             C::OpenComposition => return self.ime(ImeCall::OpenComposition, 0),
             #[cfg(test)]
             C::Pop => self.pop(),
@@ -841,6 +876,7 @@ impl EeUiManager {
         0
     }
 
+    #[cfg(test)]
     fn ime(&self, call: ImeCall, args: isize) -> isize {
         manager_media::ime_form_call(&mut Media { m: self, args }, call) as isize
     }
@@ -959,6 +995,7 @@ impl EventHost for Events<'_> {
 
 /// The IME's host over the object; `args` the C++ call's own arguments (the IME strings, the
 /// candidate list), handed back to the host untouched.
+#[cfg(test)]
 struct Media<'a> {
     m: &'a EeUiManager,
     args: isize,
@@ -1042,6 +1079,7 @@ impl MusicHost for Media<'_> {
     }
 }
 
+#[cfg(test)]
 impl ImeHost for Media<'_> {
     fn lock(&mut self) {
         self.m.enter()
@@ -1140,26 +1178,6 @@ pub fn ee_ui_manager_new(
 pub fn ee_ui_manager_free(manager: &EeUiManager) {
     manager.release();
     crate::direct::forget_cpp(crate::direct::Kind::Manager, manager.host.obj as *const core::ffi::c_void);
-}
-
-/// `ChangeIMECompositionString`'s arguments (the C++ `UWideString`, `UString` and cursor), handed on to the top
-/// form's.
-#[repr(C)]
-pub struct EeUiImeComposition {
-    pub string: *const c_void,
-    pub attributes: *const c_void,
-    pub cursor: u32,
-}
-
-/// `ChangeIMECompositionString(string, attributes, cursor)` -> the top form's result.
-///
-/// # Safety
-/// `composition` and what it points at are live for the call.
-pub unsafe fn ee_ui_manager_change_composition(manager: &EeUiManager, composition: *const EeUiImeComposition) -> i32 {
-    // SAFETY: the contract
-    unsafe {
-        manager.call(EeUiManagerCall::ChangeComposition, composition as isize, 0, 0, core::ptr::null_mut()) as i32
-    }
 }
 
 /// One of UIManager's methods ([`EeUiManagerCall`]).

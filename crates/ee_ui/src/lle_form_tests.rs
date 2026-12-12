@@ -52,18 +52,12 @@ fn keys_and_lock() {
 }
 
 #[test]
-fn keyboard_passes_answer_ok_without_a_control_but_the_open() {
+fn translated_keys_reach_only_the_control_holding_the_keyboard() {
     let mut fake = Fake::default();
-    assert_eq!(pass_to_keyboard(&mut fake, 1, 0, 2, 0, 0), 0);
-    assert_eq!(pass_to_keyboard(&mut fake, 1, 3, 0, 0, 0), 9);
-    let mut fake = Fake::default();
-    fake.answer("form_keyboard_captured", &[5, 5, 5, 5, 5]);
-    assert_eq!(pass_to_keyboard(&mut fake, 1, 0, 2, 0, 0), ERROR_OK);
-    for which in 1..=3 {
-        assert_eq!(pass_to_keyboard(&mut fake, 1, which, 2, 3, 6), ERROR_FAILED);
-    }
-    pass_to_keyboard(&mut fake, 1, 4, 8, 0, 2);
-    assert!(fake.calls().ends_with("form_keyboard_captured(1)\ncontrol_translated_key(5, 8, 2)"));
+    fake.answer("form_keyboard_captured", &[0, 5]).answer("control_translated_key", &[7]);
+    assert_eq!(pass_to_keyboard(&mut fake, 1, 8, 2), ERROR_OK);
+    assert_eq!(pass_to_keyboard(&mut fake, 1, 8, 2), 7);
+    assert_eq!(fake.calls(), "form_keyboard_captured(1)\nform_keyboard_captured(1)\ncontrol_translated_key(5, 8, 2)");
 }
 
 #[test]

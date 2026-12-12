@@ -1,4 +1,4 @@
-//! Form host operations, keyboard and IME input for
+//! Form host operations, keyboard input for
 //! the focused control. Form state lives in `formobj.rs`.
 
 // the logic is the game's hosts (absent from the crate's own tests)
@@ -11,8 +11,6 @@ use crate::obj::EeUiOp as Op;
 
 /// `kErrorOK`.
 const ERROR_OK: i32 = 0;
-/// `kErrorFailed`.
-const ERROR_FAILED: i32 = 9;
 
 /// The form's host's moved cases (`UIForm::HostOp`); `None` for the C++ host's.
 pub(crate) fn form_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
@@ -91,43 +89,13 @@ pub fn load_hotkeys(file: &mut ee_base::fs::CppFile) {
     crate::hotkeyobj::create_all(file, &crate::lle_hosts::FormEvents);
 }
 
-/// The IME and typed-key passes to the control holding the keyboard (`UIForm::AddIMEResultString`,
-/// `ChangeIMECompositionString`, `CloseIMECompositionString`, `OpenIMECompositionString`, `UpdateTranslatedKey`):
-/// `which` 0 the result string `a`, 1 the composition (`a` the string, `b` the attributes, `cursor`), 2 the close,
-/// 3 the open, 4 the key `a` repeated `cursor` times. With no control: OK, but the open's failure.
-pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(
-    c: &mut C,
-    form: usize,
-    which: u32,
-    a: usize,
-    _b: usize,
-    cursor: u32,
-) -> i32 {
+/// Pass a translated key to the focused control when there is one.
+pub(crate) fn pass_to_keyboard<C: Cpp + ?Sized>(c: &mut C, form: usize, key: usize, repeat: i32) -> i32 {
     let control = c.form_keyboard_captured(form);
     if control == 0 {
-        return if which == 3 { ERROR_FAILED } else { ERROR_OK };
+        return ERROR_OK;
     }
-    match which {
-        // Remaining toolkit controls support translated keys only.
-        0 => ERROR_OK,
-        1..=3 => ERROR_FAILED,
-        _ => c.control_translated_key(control, a, cursor as i32),
-    }
-}
-
-/// The form's IME and typed-key members' bodies ([`pass_to_keyboard`]).
-///
-/// # Safety
-/// `form` is a live `UIForm*`, `a` and `b` the live strings (or the key's characters) the call names.
-#[cfg(not(test))]
-pub(crate) unsafe fn ee_ui_form_pass_to_keyboard(
-    form: *mut core::ffi::c_void,
-    which: u32,
-    a: *const core::ffi::c_void,
-    b: *const core::ffi::c_void,
-    cursor: u32,
-) -> i32 {
-    pass_to_keyboard(&mut crate::lle_cpp::Ffi, form as usize, which, a as usize, b as usize, cursor)
+    c.control_translated_key(control, key, repeat)
 }
 
 /// The forms' packs (`UIForm::AddHotKey`, `RemoveHotKey`): a key and three modifiers, 16 bits each from the low

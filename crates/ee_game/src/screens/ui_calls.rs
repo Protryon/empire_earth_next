@@ -11,16 +11,15 @@ use crate::screens::game_calls::string;
 use crate::screens::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::screens::ui_game::*;
 use crate::screens::ui_thread::{
-    EE_SCREENS_UI_EV_CENTER_MOUSE, EE_SCREENS_UI_EV_FULL_SCREEN, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_IME_RESULT,
-    EE_SCREENS_UI_EV_IME_UPDATE, EE_SCREENS_UI_EV_KEYBOARD, EE_SCREENS_UI_EV_LOBBY_OPEN, EE_SCREENS_UI_EV_LOBBY_SHOWN,
-    EE_SCREENS_UI_EV_LOBBY_SHUTDOWN, EE_SCREENS_UI_EV_MASTER_VOLUME, EE_SCREENS_UI_EV_MINIMIZE, EE_SCREENS_UI_EV_MOUSE,
-    EE_SCREENS_UI_EV_MUSIC_VOLUME, EE_SCREENS_UI_EV_MUTE, EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND,
-    EE_SCREENS_UI_EV_POINTER_POST, EE_SCREENS_UI_EV_POINTER_SHOWN, EE_SCREENS_UI_EV_SET_MASTER_VOLUME,
-    EE_SCREENS_UI_EV_SET_MUSIC_VOLUME, EE_SCREENS_UI_EV_TRANSLATED_KEY, EE_SCREENS_UI_GLOBAL_CONDUCTOR,
-    EE_SCREENS_UI_GLOBAL_KEYBOARD, EE_SCREENS_UI_GLOBAL_MOUSE, EE_SCREENS_UI_GLOBAL_POINTER,
-    EE_SCREENS_UI_GLOBAL_SOUND, EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE, EE_SCREENS_UI_OP_DIALOG_LOG,
-    EE_SCREENS_UI_OP_HOST_GONE, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_PROCESS_EVENT, EE_SCREENS_UI_OP_QUICK_LOAD,
-    EE_SCREENS_UI_OP_UNLOCK,
+    EE_SCREENS_UI_EV_CENTER_MOUSE, EE_SCREENS_UI_EV_FULL_SCREEN, EE_SCREENS_UI_EV_HAS, EE_SCREENS_UI_EV_KEYBOARD,
+    EE_SCREENS_UI_EV_LOBBY_OPEN, EE_SCREENS_UI_EV_LOBBY_SHOWN, EE_SCREENS_UI_EV_LOBBY_SHUTDOWN,
+    EE_SCREENS_UI_EV_MASTER_VOLUME, EE_SCREENS_UI_EV_MINIMIZE, EE_SCREENS_UI_EV_MOUSE, EE_SCREENS_UI_EV_MUSIC_VOLUME,
+    EE_SCREENS_UI_EV_MUTE, EE_SCREENS_UI_EV_MUTE_IN_BACKGROUND, EE_SCREENS_UI_EV_POINTER_POST,
+    EE_SCREENS_UI_EV_POINTER_SHOWN, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, EE_SCREENS_UI_EV_SET_MUSIC_VOLUME,
+    EE_SCREENS_UI_EV_TRANSLATED_KEY, EE_SCREENS_UI_GLOBAL_CONDUCTOR, EE_SCREENS_UI_GLOBAL_KEYBOARD,
+    EE_SCREENS_UI_GLOBAL_MOUSE, EE_SCREENS_UI_GLOBAL_POINTER, EE_SCREENS_UI_GLOBAL_SOUND,
+    EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE, EE_SCREENS_UI_OP_DIALOG_LOG, EE_SCREENS_UI_OP_HOST_GONE,
+    EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_PROCESS_EVENT, EE_SCREENS_UI_OP_QUICK_LOAD, EE_SCREENS_UI_OP_UNLOCK,
 };
 
 // the strings and forms (ee/EEStringIDs.h, ee/EEUIManager.h)
@@ -398,7 +397,7 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64, b: i64) ->
 }
 
 /// `ee_screenscpp_ui_event`'s case `op`, `None` for one that is not here.
-pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64, b: i64, cc: i64) -> Option<i64> {
+pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i64> {
     Some(match op {
         EE_SCREENS_UI_EV_MUSIC_VOLUME => {
             let v = if c.conductor() != 0 { c.conductor_volume() } else { 0.0 };
@@ -422,15 +421,6 @@ pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64, b: i64, cc: 
             } else {
                 c.mouse_suspend();
             }
-            0
-        }
-        EE_SCREENS_UI_EV_IME_UPDATE => {
-            // the input method's composition (its text at a), the edited part b..b + cc as the target clause, the
-            // rest as input (IMM's ATTR_TARGET_CONVERTED 1 / ATTR_CONVERTED 2), and the cursor
-            // SAFETY: the event's text, a NUL-terminated string for the call
-            let text = unsafe { ee_ui::direct::c_bytes(a as *const core::ffi::c_void) };
-            let attributes = ime_attributes(text.len(), b, cc);
-            c.ime_composition(Text::of(&text), Text::of(&attributes), b.max(0) as u32);
             0
         }
         // the one-call ops (the C++ host's switch until UI lane round 16)
@@ -478,21 +468,12 @@ pub(crate) fn ui_event<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64, b: i64, cc: 
             c.ui_minimize();
             0
         }
-        EE_SCREENS_UI_EV_IME_RESULT => {
-            c.ui_ime_result(a as usize);
-            0
-        }
         EE_SCREENS_UI_EV_TRANSLATED_KEY => {
             c.ui_translated_key(a as usize);
             0
         }
         _ => return None,
     })
-}
-
-/// The composition's attributes: 1 for the characters in `start..start + length`, else 2.
-pub(crate) fn ime_attributes(len: usize, start: i64, length: i64) -> Vec<u8> {
-    (0..len as i64).map(|i| if i >= start && i < start + length { 1 } else { 2 }).collect()
 }
 
 /// `ee_screenscpp_action`'s case `op`, `None` for one that is not here.

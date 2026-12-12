@@ -298,8 +298,6 @@ ops! {
     ctl_hide => |o, a, b, f| 0;
     /// `a->HideControl()` (the form's or group's control).
     part_hide => |o, a, b, f| 0;
-    /// Iced owns all editable controls and their IME composition.
-    part_ime_enabled => |o, a, b, f| 0;
     /// `a->MouseWheelTurned(b)` (the form's control).
     part_wheel_turned => |o, a, b, f| 9; // kErrorFailed: native controls never consume the wheel.
 }
