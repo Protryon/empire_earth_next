@@ -144,16 +144,6 @@ pub(crate) fn line_set_color(line: isize, c: [f32; 3], op: impl FnOnce() -> isiz
     }
 }
 
-/// `LineSetOpacity`: `SetOpacity(o)`.
-pub(crate) fn line_set_opacity(line: isize, o: f32, op: impl FnOnce() -> isize) {
-    if direct(line) {
-        // SAFETY: a live GELine
-        unsafe { list2d::prim_set_opacity(line as usize, 2, o) }
-    } else {
-        op();
-    }
-}
-
 /// `BitmapSetLocation`: `SetLocation(GE2DPoint(x, y))`.
 pub(crate) fn bitmap_set_location(bitmap: isize, x: f32, y: f32, op: impl FnOnce() -> isize) {
     if direct(bitmap) {

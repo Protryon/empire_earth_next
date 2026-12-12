@@ -56,8 +56,6 @@ pub enum Kind {
     Edit,
     /// `UISlider`'s [`EeUiSlider`].
     Slider,
-    /// A line graph ([`crate::graphobj::EeUiGraph`]).
-    Graph,
     /// `UIListBox<T>`'s [`EeUiList`] (every instantiation; its lines too, UI round 15).
     List,
     /// `UIStatusBar`'s [`EeUiStatusBar`].

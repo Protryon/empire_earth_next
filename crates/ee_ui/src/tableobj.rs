@@ -112,7 +112,6 @@ pub enum EeUiTableKind {
     FileComboBox = 7,
     EditBox = 8,
     FileListBox = 9,
-    LineGraph = 10,
     ListBox = 11,
     RadioButton = 12,
     ScrollBar = 13,
@@ -223,8 +222,6 @@ pub enum EeUiTableSet {
     ListSelection = 18,
     /// `AddValidExtension` of each of the strings `c`.
     FileListExtensions = 19,
-    GraphFont = 20,
-    GraphFontColor = 21,
     RadioUpUnchecked = 22,
     /// `SetDownUncheckedBitmap`, `SetDownCheckedBitmap`, `SetUpCheckedBitmap` (bitmap `c`).
     RadioPressed = 23,
@@ -681,14 +678,6 @@ impl EeUiControlsTable {
         ctl
     }
 
-    fn create_graph(&self, m: isize, r: UiRect) -> isize {
-        let form = self.form(m);
-        let ctl = self.construct(&self.make_args(EeUiTableKind::LineGraph, form, r));
-        self.set(ctl, EeUiTableSet::GraphFont, self.font(), 0);
-        self.set_color(ctl, EeUiTableSet::GraphFontColor, self.data().text_foreground);
-        ctl
-    }
-
     fn create_list_box(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let strings = self.op(Op::TblStringsNew, 0, 0, 0, m);
@@ -848,7 +837,8 @@ impl EeUiControlsTable {
             ty::BUTTON | ty::BLINKING_BUTTON | ty::SCALABLE_BUTTON | ty::DUAL_BUTTON => self.create_button(m, r),
             ty::CHECK_BOX => self.create_check_box(m, r),
             ty::EDITABLE_COMBO_BOX | ty::COMBO_BOX => self.create_combo_box(m, r),
-            ty::LINE_GRAPH => self.create_graph(m, r),
+            // Summary graphs are rendered from statistics by iced.
+            ty::LINE_GRAPH => 0,
             ty::NUMBER_MULTI_LINE_EDIT_BOX | ty::NUMBER_EDIT_BOX | ty::MULTI_LINE_EDIT_BOX | ty::EDIT_BOX => {
                 self.create_edit_box(m, r)
             }

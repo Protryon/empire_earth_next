@@ -392,7 +392,7 @@ ops! {
     mgr_form_clear_clips => |o, a, b, f| form_call(p(a), F::ClearAllClipRectangles, 0, 0) * 0;
     /// `a->SetAllControlsDirty()`.
     mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
-    // ---- the labels', lists', edit boxes' and graphs' (o the control)
+    // ---- the labels', lists' and edit boxes' (o the control)
     /// `l->GetForm()->RedrawIntersectControls(rect f)`.
     label_redraw_intersect => |o, a, b, f| form_f(form_of(o), F::RedrawIntersectControls, 0, 0, f) * 0;
     /// `l->SetBgRectangle(rect f)`.
@@ -1085,14 +1085,6 @@ fn combo(c: Cpp, call: crate::comboobj::EeUiComboCall, a: isize, b: isize, mut v
     // SAFETY: a live combo box
     unsafe { crate::comboobj::ee_ui_combo_call(&o, call, a, b, v.as_mut_ptr()) }
 }
-/// One of `UIGraph`'s methods (`a`, `b`, `c` and the floats `v`).
-fn graph(g: Cpp, call: crate::graphobj::EeUiGraphCall, a: isize, mut v: [f32; 4]) -> isize {
-    let Some(o) = direct::get_ref::<crate::graphobj::EeUiGraph>(Kind::Graph, g) else {
-        return 0;
-    };
-    // SAFETY: a live graph
-    unsafe { crate::graphobj::ee_ui_graph_call(&o, call, a, 0, 0, v.as_mut_ptr()) }
-}
 
 use crate::buttonobj::EeUiButtonCall as Bt;
 use crate::comboobj::EeUiComboCall as Cb;
@@ -1140,10 +1132,6 @@ setters! {
     tbl_set_list_focused_rect => |a, c, d, f| list(p(a), Ls::SetFocusedRectColor, 0, 0, rgb(f));
     /// `SetScrollBarBgOpacity(f[0])`.
     tbl_set_list_scroll_opacity => |a, c, d, f| list(p(a), Ls::SetScrollBarBgOpacity, 0, 0, one(f));
-    /// `SetFont(c)` (a graph).
-    tbl_set_graph_font => |a, c, d, f| graph(p(a), crate::graphobj::EeUiGraphCall::SetFont, c, [0.0; 4]);
-    /// `SetFontColor(GEColor(f))`.
-    tbl_set_graph_font_color => |a, c, d, f| graph(p(a), crate::graphobj::EeUiGraphCall::SetFontColor, 0, rgb(f));
     /// `SetUpUncheckedBitmap(c)` (a radio button).
     tbl_set_radio_up_unchecked => |a, c, d, f| button(p(a), Bt::RadioSetUpUnchecked, c, 0, [0.0; 4]);
     /// `SetRange(c, d)` (a scroll bar).
@@ -1411,8 +1399,7 @@ pub(crate) fn radio_set_up_checked(control: usize, bitmap: usize) {
     button(control as Cpp, Bt::RadioSetUpChecked, bitmap as isize, 0, [0.0; 4]);
 }
 
-// ---- the made controls' texts (`SetupText`'s, lle_hosts.rs TEXT: `a` the control) and the label's, edit box's and
-// graph's text calls
+// ---- the made controls' texts (`SetupText`'s, lle_hosts.rs TEXT: `a` the control) and the label's and edit box's text calls
 
 /// The text of the label `l` (`GetGEText()`).
 fn label_text_of(l: Cpp) -> isize {
@@ -1436,13 +1423,7 @@ ops! {
     tbl_text_label => |o, a, b, f| label_text_of(p(a));
     /// `static_cast<UIStatusBar*>(a)->GetGEText()`.
     tbl_text_status => |o, a, b, f| status(p(a), St::Text, 0, 0, [0.0; 4]);
-    /// `*(GEColor*)f = a->GetFgColor()` (a graph's text).
-    graph_text_fg_color => |o, a, b, f| {
-        let text = *(a as *const *mut ee_render::ge::smallobj::EeGeText);
-        let c = core::slice::from_raw_parts(ee_render::ge::smallobj::ee_ge_text_color(text, true), 3);
-        put(f, c);
-        0
-    };
+
 }
 
 /// `label->GetGEText()` (lle_combo.rs).

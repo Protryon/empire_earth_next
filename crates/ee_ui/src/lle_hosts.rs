@@ -481,7 +481,6 @@ macro_rules! hosts {
 
 hosts! {
     ee_ui_button_host => [base, media, part, button];
-    ee_ui_graph_host => [base, media, graph];
     ee_ui_slider_host => [base, media, slider];
     ee_ui_status_bar_host => [base, media];
     ee_ui_label_host => [base, media, part, label];
@@ -679,8 +678,6 @@ pub mod ge {
         rhombus_delete => |a| { prim_delete(a as usize); 0 };
         /// `new GELine(origin, origin, black, black, 1.0f)`.
         line_create => |a| line_new_black() as isize;
-        /// `new GELine`.
-        line_create_plain => |a| line_new() as isize;
         /// `delete` of a line `a`.
         line_delete => |a| { prim_delete(a as usize); 0 };
         /// `new GEText(font a)`.
@@ -790,8 +787,8 @@ const SET: [Option<SetFn>; 45] = [
     Some(SetFn::R(chains::tbl_set_list_scroll_opacity)),
     Some(SetFn::R(chains::tbl_set_list_selection)),
     None,
-    Some(SetFn::R(chains::tbl_set_graph_font)),
-    Some(SetFn::R(chains::tbl_set_graph_font_color)),
+    None, // 20 and 21 were the graph font and colour.
+    None,
     Some(SetFn::R(chains::tbl_set_radio_up_unchecked)),
     None,
     Some(SetFn::R(chains::tbl_set_scroll_range)),
@@ -1069,7 +1066,7 @@ mod own {
         text_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(ge::ee_ge_text_string(text(a)) as usize)) as isize;
         /// `a->SetText(*(const UWideString*)b)`.
         text_set_text => |a, b, f| { ge::ee_ge_text_set_text(text(a), b as *const c_void); 0 };
-        /// `a->SetText(UWideString((const char*)b))` (the edit box's and the graph's).
+        /// `a->SetText(UWideString((const char*)b))`.
         text_set_bytes => |a, b, f| {
             let w = ee_base::ustring::ee_uwstring_new_text(b as *const core::ffi::c_char);
             ge::ee_ge_text_set_text(text(a), &w as *const _ as *const c_void);

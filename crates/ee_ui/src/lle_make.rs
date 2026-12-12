@@ -28,7 +28,6 @@ use crate::direct::{self, Cpp};
 use crate::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
 use crate::filelistobj::{ee_ui_file_list_call, ee_ui_file_list_new, EeUiFileList, EeUiFileListCall, FileListRef};
 use crate::formobj::EeUiFormCall;
-use crate::graphobj::{ee_ui_graph_new, EeUiGraph, EeUiGraphFormatFn, EeUiGraphKind};
 use crate::hotkeyobj::EeUiHotKey;
 use crate::ids::UIControlType;
 use crate::labelobj::{ee_ui_label_call, ee_ui_label_new, EeUiLabel, EeUiLabelCall};
@@ -40,7 +39,7 @@ use crate::lle_bg_edit::ee_ui_edit_host;
 use crate::lle_combo::ee_ui_combo_construct;
 use crate::lle_control::{delete_control_rust, ee_ui_control_construct, free_box, RustControlHead};
 use crate::lle_hosts::{
-    ee_ui_bitmap_host, ee_ui_button_host, ee_ui_file_combo_host, ee_ui_file_list_host, ee_ui_graph_host,
+    ee_ui_bitmap_host, ee_ui_button_host, ee_ui_file_combo_host, ee_ui_file_list_host,
     ee_ui_label_host, ee_ui_list_host, ee_ui_scroll_bar_host, ee_ui_slider_host, ee_ui_status_bar_host, FormEvents,
 };
 use crate::managerobj::EeUiManagerCall;
@@ -53,7 +52,7 @@ use crate::statusobj::{ee_ui_status_bar_new, EeUiStatusBar};
 use crate::tableobj::{EeUiTableKind as K, EeUiTableMake};
 
 /// `UIControl` + typed shared `Arc<T>` (`UIButton`, `UISlider`, `UIScrollBar`, `UITextLabel`,
-/// `UIStatusBar`, `UIEditBox`, `UIGraph`, `UIComboBox`, and their zero-member subclasses).
+/// `UIStatusBar`, `UIEditBox`, `UIComboBox`, and their zero-member subclasses).
 #[repr(C)]
 struct RustControlObj<T> {
     head: RustControlHead,
@@ -437,40 +436,6 @@ pub unsafe fn ee_ui_make_list_box_raw(
     }
 }
 
-/// Constructs a Rust-allocated `UIGraph` (line graph or post-game summary graph).
-///
-/// # Safety
-/// `form` is a live `UIForm*`.
-#[allow(clippy::too_many_arguments)]
-pub unsafe fn make_graph(
-    id: u32,
-    rect: UiRect,
-    form: *mut c_void,
-    index: u32,
-    border: u32,
-    kind: EeUiGraphKind,
-    format: EeUiGraphFormatFn,
-) -> *mut c_void {
-    // SAFETY: `ctl` is freshly allocated and its zeroed head initialized immediately below
-    unsafe {
-        let ctl = Box::into_raw(Box::new(RustControlObj::<EeUiGraph> { head: core::mem::zeroed(), rust: None }));
-        init_head::<RustControlObj<EeUiGraph>>(
-            ctl.cast(),
-            addr_of_mut!((*ctl).head),
-            UIControlType::kControlTypeGraph,
-            id,
-            rect,
-            form,
-            index,
-            border,
-            0,
-        );
-        (*ctl).head.fields.mControlKind = EeUiControlKind::Graph;
-        (*ctl).rust = Some(ee_ui_graph_new(ctl.cast(), Some(ee_ui_graph_host), kind, format));
-        ctl.cast()
-    }
-}
-
 /// Constructs a Rust-allocated `UITriStateCheckBox`.
 ///
 /// # Safety
@@ -737,7 +702,6 @@ pub unsafe fn make_control(m: &EeUiTableMake) -> *mut c_void {
                 (*ctl).file_list = Some(ee_ui_file_list_new(ctl.cast(), Some(ee_ui_file_list_host), false));
                 ctl.cast()
             }
-            K::LineGraph => make_graph(m.id, rect, form, m.index, m.border, EeUiGraphKind::Line, None),
             K::ListBox => {
                 let ctl = Box::into_raw(Box::new(core::mem::zeroed::<RustLBString>()));
                 init_lbstring_in_place::<RustLBString>(

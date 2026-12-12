@@ -103,8 +103,8 @@ pub enum EeUiControlKind {
     TextLabel,
     TLScrolling,
     Slider,
-    Graph,
-    StatusBar,
+    // 12 was the line graph. Preserve the remaining class numbers.
+    StatusBar = 13,
     ScrollBar,
     Bitmap,
     /// `UIListBox<T>` (its own kinds: listobj.rs `EeUiListKind`).
@@ -150,7 +150,7 @@ impl EeUiControlKind {
         use EeUiControlKind as K;
         Some(match self {
             K::Plain => return None,
-            K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::Graph | K::StatusBar => K::Plain,
+            K::Button | K::ComboBox | K::EditBox | K::TextLabel | K::Slider | K::StatusBar => K::Plain,
             K::ScrollBar | K::Bitmap | K::ListBox | K::RustControl => K::Plain,
             K::BlinkingButton | K::CheckBox | K::RadioButton | K::TriStateCheckBox | K::Upgrade => K::Button,
             K::StatusButton | K::ShellButton => K::Button,
@@ -198,7 +198,6 @@ impl EeUiControlKind {
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",
             K::Slider | K::ShellSlider => "UISlider",
-            K::Graph => "UIGraph",
             K::StatusBar => "UIStatusBar",
             K::ScrollBar => "UIScrollBar",
             K::Bitmap => "UIBitmap",
