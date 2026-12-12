@@ -529,17 +529,8 @@ pub(crate) unsafe fn ee_won_logicshell_made_set_text(logic: *mut c_void, data: *
     }
 }
 
-/// Returns the promotion-link buffer pointer and writes its length into `out_len`.
-///
-/// # Safety
-/// `logic` must be a live Rust-made `RustLogic`; `out_len` must be null or writable.
-pub(crate) unsafe fn ee_won_logicshell_made_text(logic: *const c_void, out_len: *mut usize) -> *const u8 {
-    let t = made_of(logic).text.borrow();
-    if !out_len.is_null() {
-        // SAFETY: caller's out pointer
-        unsafe { *out_len = t.len() };
-    }
-    t.as_ptr()
+pub(crate) fn promotion_link(logic: *const c_void) -> String {
+    String::from_utf8_lossy(&made_of(logic).text.borrow()).into_owned()
 }
 
 /// A new completion of `logic` (null unbound): `ShellCompletion(logic, done, code)` with its `mCheckTracker` set
