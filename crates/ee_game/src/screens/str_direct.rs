@@ -834,6 +834,12 @@ fn wide_bytes<'a>(w: *const EeUWideString) -> &'a [u8] {
     }
 }
 
+/// Copy the two message strings before the UI thread releases their handles (0x440).
+pub(crate) fn uim_motd(_ui: usize, game: usize, system: usize) {
+    let text = |p: usize| String::from_utf8_lossy(wide_bytes(wide_at(p as *const c_void)));
+    ee_won_lobby::gameprv::set_message_of_the_day(&text(game), &text(system));
+}
+
 /// `sprintf(*out, format, ...)`: the formatted text assigned to `out`.
 fn print_into(out: *mut EeUWideString, format: *const EeUWideString, args: &[PrintArg]) {
     let mut text = c_print(wide_bytes(format), args);

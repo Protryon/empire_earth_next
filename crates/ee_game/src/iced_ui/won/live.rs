@@ -137,14 +137,15 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         }
     }
 
-    // Show initialization diagnostics until the session has a server feed.
     fn motd(&mut self) -> String {
-        String::new()
+        ee_won_lobby::gameprv::message_of_the_day()
     }
 
     fn login_help(&mut self) -> std::sync::Arc<str> {
         ee_won_lobby::gameprv::login_help()
     }
+
+    // Show initialization diagnostics until the session has a server feed.
     fn server_news(&mut self) -> String {
         ee_won_lobby::gameprv::init_detail()
     }
