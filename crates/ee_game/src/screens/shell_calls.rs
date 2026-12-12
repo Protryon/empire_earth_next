@@ -16,10 +16,7 @@ use crate::screens::shells::EE_SCREENS_SH_APPEND_NUMBERED;
 use crate::screens::shells::EE_SCREENS_SH_FILL;
 use crate::screens::shells::{EE_SCREENS_SH_APPEND_STRING, EE_SCREENS_SH_TEXT_FG};
 use crate::screens::shells_chat::EE_SCREENS_SH_CHAT_FREE;
-use crate::screens::shells_editor::{
-    EE_SCREENS_SH_BITMAP_COORDS, EE_SCREENS_SH_LIST_OF_COMBO_SELECTION, EE_SCREENS_SH_NEW_BITMAP,
-    EE_SCREENS_SH_SELECT_TAB, EE_SCREENS_SH_TEXTURE_SIZE,
-};
+use crate::screens::shells_editor::EE_SCREENS_SH_LIST_OF_COMBO_SELECTION;
 use crate::screens::shells_files::{EE_SCREENS_SH_FILE_APPEND_LISTED, EE_SCREENS_SH_FILE_FIND_LINE};
 use crate::screens::shells_icon_bar::{EE_SCREENS_SH_IB_FREE, EE_SCREENS_SH_SIZE};
 use crate::screens::shells_paint::{
@@ -273,35 +270,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctl: usize, op: u32, a: i64, b: i
             let mut s: u32 = 0;
             c.sh_combo_list_selection(ctl, OutUL::of(&mut s));
             s as i64
-        }
-        EE_SCREENS_SH_NEW_BITMAP => {
-            // texture a's picture on the form's screen (b) or the game's
-            let bitmap = c.sh_bitmap_new();
-            if b != 0 {
-                c.sh_bitmap_texture_form(bitmap, a as usize, ctl);
-            } else {
-                c.sh_bitmap_texture_global(bitmap, a as usize);
-            }
-            bitmap as i64
-        }
-        EE_SCREENS_SH_BITMAP_COORDS => {
-            c.sh_bitmap_coords(a as usize, f[0], f[1], f[2], f[3]);
-            0
-        }
-        EE_SCREENS_SH_TEXTURE_SIZE => {
-            f[0] = c.sh_texture_width(a as usize);
-            f[1] = c.sh_texture_height(a as usize);
-            0
-        }
-        EE_SCREENS_SH_SELECT_TAB => {
-            // the editor's tab (b's high word) and page: posted to the UI thread (a == 0, when there is one)
-            let (tab, page) = ((b >> 32) as u8, b as i32);
-            if a == 0 && c.sh_has_user_interface() {
-                c.sh_post_select_tab(tab, page);
-            } else {
-                c.sh_select_tab(ctl, tab, page);
-            }
-            0
         }
         EE_SCREENS_SH_LIST_CURRENT => {
             let mut s: u32 = 0;

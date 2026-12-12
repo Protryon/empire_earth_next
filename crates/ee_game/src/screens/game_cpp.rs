@@ -2019,15 +2019,6 @@ shims! {
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
     fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
     fn sh_combo_list_selection(control: usize, selection: EeScreensShimULongOut) = obj_direct::sh_combo_list_selection;
-    fn sh_bitmap_new() -> usize = obj_direct::bitmap_new;
-    fn sh_bitmap_texture_form(bitmap: usize, texture: usize, control: usize) = obj_direct::sh_bitmap_texture_form;
-    fn sh_bitmap_texture_global(bitmap: usize, texture: usize) = obj_direct::sh_bitmap_texture_global;
-    fn sh_bitmap_coords(bitmap: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sh_bitmap_coords;
-    fn sh_texture_width(texture: usize) -> f32 = obj_direct::sh_texture_width;
-    fn sh_texture_height(texture: usize) -> f32 = obj_direct::sh_texture_height;
-    fn sh_has_user_interface() -> bool = uit_globals::sh_has_user_interface;
-    fn sh_post_select_tab(tab: u8, page: i32) = ui14a_direct::sh_post_select_tab;
-    fn sh_select_tab(control: usize, tab: u8, page: i32) = ui15a_direct::sh_select_tab;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
     fn sh_form_control(control: usize, id: i64) -> usize = uit_direct::sh_form_control;
     fn sh_tech_filter(control: usize) -> i32 = ui15a_direct::sh_tech_filter;

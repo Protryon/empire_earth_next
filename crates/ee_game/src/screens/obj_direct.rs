@@ -887,17 +887,6 @@ pub(crate) fn gb_swap_scale(b: usize) {
 pub(crate) fn bitmap_set_texture(b: usize, texture: usize, screen: u32) {
     bitmap_texture(b, texture, screen as u32);
 }
-pub(crate) fn sh_bitmap_texture_global(b: usize, texture: usize) {
-    bitmap_texture(b, texture, screen_index());
-}
-/// `SetTexture(texture, control->GetForm()->GetManager()->GetScreen())`.
-pub(crate) fn sh_bitmap_texture_form(b: usize, texture: usize, c: usize) {
-    let manager = direct::form_call(form(c), F::Manager, 0, 0) as usize;
-    bitmap_texture(b, texture, manager_screen(manager));
-}
-pub(crate) fn sh_bitmap_coords(b: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    bitmap_uvs(b, [[left, top], [right, top], [left, bottom], [right, bottom]]);
-}
 pub(crate) fn sb_bitmap_set_coordinates(icon: i64, u0: f32, v0: f32, u1: f32, v1: f32) {
     bitmap_uvs(icon_bitmap(icon), [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
 }
@@ -1333,12 +1322,6 @@ pub(crate) fn texture_size(t: usize, height: bool) -> u32 {
         cppobj::surface_logical_size(surface, height)
     }
 }
-pub(crate) fn sh_texture_width(t: usize) -> f32 {
-    texture_size(t, false) as f32
-}
-pub(crate) fn sh_texture_height(t: usize) -> f32 {
-    texture_size(t, true) as f32
-}
 pub(crate) fn mm_texture_width(t: usize) -> u32 {
     texture_size(t, false) as u32
 }
@@ -1734,10 +1717,6 @@ mod round13 {
         use crate::screens::shells::{
             EE_SCREENS_SH_BG_COLOR, EE_SCREENS_SH_BG_OPACITY, EE_SCREENS_SH_FIRE, EE_SCREENS_SH_RELEASE_MOUSE,
         };
-        use crate::screens::shells_editor::{
-            EE_SCREENS_SH_BITMAP_OFFSET, EE_SCREENS_SH_BITMAP_SCALE, EE_SCREENS_SH_SET_NORMAL,
-            EE_SCREENS_SH_SET_PRESSED,
-        };
         use crate::screens::shells_paint::EE_SCREENS_SH_WINDOW_SIZE;
         use crate::screens::shells_saved::{
             EE_SCREENS_SH_SG_INDEX, EE_SCREENS_SH_SG_NEW_PORTRAIT, EE_SCREENS_SH_SG_SET_TEXTURE, EE_SCREENS_SH_SG_SHIFT,
@@ -1755,18 +1734,8 @@ mod round13 {
             EE_SCREENS_SH_ALWAYS_DIRTY => sf_set_always_dirty(c, a != 0),
             EE_SCREENS_SH_SG_INDEX => return Some(ctl(c, 0, |r| r.mIndex) as i64),
             EE_SCREENS_SH_SG_SHIFT => return Some(pressed(UiKeyPress::Shift) as i64),
-            EE_SCREENS_SH_SET_NORMAL => um_button_set_normal(c, a as usize),
-            EE_SCREENS_SH_SET_PRESSED => um_button_set_pressed(c, a as usize),
-            EE_SCREENS_SH_BITMAP_OFFSET => {
-                direct::button_call_f(ui(c), B::SetBitmapDrawOffset, 0, 0, &mut [f[0], f[1], 0.0, 0.0]);
-            }
             EE_SCREENS_SH_FOCUSED_TEXT_COLOR => {
                 direct::button_call_f(ui(c), B::SetFocusedTextColor, 0, 0, &mut [f[0], f[1], f[2], 0.0]);
-            }
-            EE_SCREENS_SH_BITMAP_SCALE => {
-                let p = bitmap(a as usize);
-                // SAFETY: a live bitmap
-                unsafe { ee_ge_bmp_set_xy_scale(p, f[0], f[1]) }
             }
             EE_SCREENS_SH_SG_NEW_PORTRAIT => return Some(bitmap_new() as i64),
             EE_SCREENS_SH_SG_SET_TEXTURE => bitmap_texture(a as usize, b as usize, sh_screen_index(c) as u32),

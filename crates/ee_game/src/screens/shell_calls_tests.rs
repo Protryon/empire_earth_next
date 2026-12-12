@@ -171,10 +171,6 @@ fn the_rest_of_the_shells_round_9() {
     assert_eq!(out[5], 3.0);
     for op in [
         EE_SCREENS_SH_LIST_OF_COMBO_SELECTION,
-        EE_SCREENS_SH_NEW_BITMAP,
-        EE_SCREENS_SH_BITMAP_COORDS,
-        EE_SCREENS_SH_TEXTURE_SIZE,
-        EE_SCREENS_SH_SELECT_TAB,
         EE_SCREENS_SH_FORM_CHECKED,
         EE_SCREENS_SH_TECH_NAME_ID,
         EE_SCREENS_SH_TECH_OBSOLETE,
