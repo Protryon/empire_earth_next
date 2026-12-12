@@ -2313,7 +2313,7 @@ shims! {
     fn cur_sel_priest(ctx: usize, index: u32) -> bool = ui14a_direct::cur_sel_priest;
     fn cur_sel_can_attack(ctx: usize, index: u32) -> bool = ui15a_direct::cur_sel_can_attack;
     fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool = ui15a_direct::cur_cargo_can_attack;
-    // EEScreens.cpp's hot keys and selections (screens_more_calls.rs)
+    // EEScreens.cpp's hot keys (screens_more_calls.rs)
     fn hk_target_reset() = es_direct::hk_target_reset;
     fn hk_location_at() -> bool = ui15a_direct::hk_location_at;
     fn hk_tile_at(x: EeScreensShimLongOut, y: EeScreensShimLongOut) = ui15a_direct::hk_tile_at;
@@ -2321,9 +2321,6 @@ shims! {
     fn hk_target_y() -> f32 = es_direct::hk_target_y;
     fn hk_units_clear() = es_direct::hk_units_clear;
     fn hk_units_push(unit: u64) = es_direct::hk_units_push;
-    fn sel_control(form: usize, control: u32) -> usize = scr_direct::sel_control;
-    fn sel_list(control: usize, selection: EeScreensShimULongOut) -> i32 = scr_direct::sel_list;
-    fn sel_combo(control: usize, selection: EeScreensShimULongOut) -> i32 = scr_direct::sel_combo;
     // EEScreens.cpp's chat log file (chat_log_ffi.rs)
     fn cl_read_ulong(file: usize, value: EeScreensShimULongOut) -> i32 = es_direct::cl_read_ulong;
     fn cl_read_string(file: usize) -> i32 = es_direct::cl_read_string;

@@ -27,7 +27,7 @@ use ee_ui::managerobj::EeUiManagerCall;
 use ee_ui::statusobj::EeUiStatusBarCall;
 
 use crate::gamecpp::globals::get;
-use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
+use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::hud_direct::{atoi, label_set_text, label_text, wide_bytes, CppWide};
 use crate::screens::ui_ids::{EEChatControl, EEFormID, EEMainGameControl};
 use crate::screens::ui_objects;
@@ -101,26 +101,12 @@ fn text_set_fg(text: isize, red: f32, green: f32, blue: f32) {
     }
 }
 
-/// `list->GetCurrentSelection(*selection)` of a `UIListBox` (0 for another control).
-fn list_selection(list: UiCpp, selection: EeScreensShimULongOut) -> i32 {
-    let Some(l) = direct::list(list) else {
-        return 0;
-    };
-    // SAFETY: a live list box; the out number of the call
-    unsafe { ee_ui::listobj::ee_ui_list_current_selection(&l, selection.0) as i32 }
-}
-
 /// One of `UIHotKey`'s methods.
 fn hot_key(key: usize, call: EeUiHotKeyCall, a: isize, b: isize) {
     ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
 }
 
 // ---- forms and the manager
-
-/// `form->GetControl(control)`.
-pub(crate) fn sel_control(form: usize, control: u32) -> usize {
-    ctl(ui(form), control) as usize
-}
 
 /// `form->GetControl(control)`.
 pub(crate) fn form_control(form: usize, control: u32) -> usize {
@@ -384,24 +370,6 @@ pub(crate) fn sc_ds_button_number(form: usize, control: u32) -> u32 {
 pub(crate) fn cbh_button_blink(button: usize, value: bool) {
     direct::button_call(ui(button), EeUiButtonCall::BlinkSetIsBlinking, value as isize, 0);
 }
-
-// ---- lists and combo boxes
-
-/// `static_cast<UILBString*>(control)->GetCurrentSelection(*selection)`.
-pub(crate) fn sel_list(control: usize, selection: EeScreensShimULongOut) -> i32 {
-    list_selection(ui(control), selection)
-}
-
-/// `static_cast<UIComboBox*>(control)->GetCurrentSelection(*selection)`.
-pub(crate) fn sel_combo(control: usize, selection: EeScreensShimULongOut) -> i32 {
-    if !direct::is(Kind::Combo, control as *const c_void) {
-        return 0;
-    }
-    // SAFETY: a live combo box; the out number of the call
-    unsafe { direct::combo_current_selection(control as *mut c_void, selection.0) as i32 }
-}
-
-// ---- file lists (UIFileListBox, UIFileComboBox: their own Rust file list)
 
 // ---- hot keys
 
