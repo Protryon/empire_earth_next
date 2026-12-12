@@ -970,7 +970,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         Sub::Triggers => {}
         Sub::Objects => {
             push(0x836, K::List, false);
-            for id in [0x842, 0x843, 0x847, 0x854, 0x859] {
+            for id in [0x842, 0x843] {
                 push(id, K::Combo, false);
             }
         }
@@ -1016,6 +1016,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
         }
         editor_triggers::Action::CycleObjectFilter(filter) => {
             crate::screens::editor_tabsx::cycle_object_filter(form as usize, filter)
+        }
+        editor_triggers::Action::SetObjectReference(reference, line) => {
+            crate::screens::editor_tabsx::select_object_reference(form as usize, reference, line)
         }
         editor_triggers::Action::SetObjectPlayer(role, line) => {
             crate::screens::editor_tabsx::select_object_player(form as usize, role, line)

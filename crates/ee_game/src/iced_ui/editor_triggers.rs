@@ -35,6 +35,7 @@ use crate::screens::editor_ids::{
 };
 use crate::screens::editor_object::{
     FilterState, ObjectChoice, ObjectFields, ObjectFilter, ObjectFlag, ObjectMode, ObjectNumber, ObjectPlayer,
+    ObjectReference,
 };
 use crate::screens::editor_trigger::{
     ClauseEdit, StatementAction, TriggerFlag, TriggerOptions, TriggerRows, TriggerStatement,
@@ -915,7 +916,6 @@ pub(crate) fn object_control_binding(id: u32) -> Option<(u32, usize)> {
     Some(match id {
         CTL_OBJECT_FAMILY => (0x841, 0),
         CTL_OBJECT_CLASS => (0x841, 1),
-        CTL_OBJECT_NEAR_OBJECT => (0x849, 0),
         _ => return None,
     })
 }
@@ -928,6 +928,8 @@ fn object_combo_key(id: u32) -> Option<&'static str> {
         CTL_OBJECT_FAMILY => Some("et_obj_family"),
         CTL_OBJECT_CLASS => Some("et_obj_class"),
         CTL_OBJECT_PARENT => Some("et_obj_parent"),
+        0x847 => Some("et_obj_area_name"),
+        CTL_OBJECT_NEAR_OBJECT => Some("et_obj_near_name"),
         CTL_OBJECT_NEAR_MODE => Some("et_obj_proximity"),
         0x84b => Some("et_obj_attribute_kind"),
         0x851 => Some("et_obj_action"),
@@ -1001,6 +1003,26 @@ fn append_object_fields(
                 [x, y, x + width - 1.0, y + 19.0],
                 fields.player_lines[role as usize],
             );
+        }
+    }
+    let parent_y = 524.0 + 4.0 * font;
+    for (reference, id, rect, shown) in [
+        (ObjectReference::Parent, CTL_OBJECT_PARENT, [589.0, parent_y, 788.0, parent_y + 19.0], !on_map),
+        (
+            ObjectReference::Area,
+            0x847,
+            [114.0, 616.0, 383.0, 635.0],
+            fields.filters[ObjectFilter::Area as usize] != FilterState::Off,
+        ),
+        (
+            ObjectReference::Near,
+            CTL_OBJECT_NEAR_OBJECT,
+            [114.0, 652.0, 383.0, 671.0],
+            fields.filters[ObjectFilter::Near as usize] != FilterState::Off,
+        ),
+    ] {
+        if shown {
+            dropdown(reference.names(fields).to_vec(), id, rect, fields.references[reference as usize]);
         }
     }
     let mut choice =
@@ -1668,6 +1690,7 @@ pub enum Action {
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
     SetObjectPlayer(ObjectPlayer, u32),
+    SetObjectReference(ObjectReference, u32),
     CycleObjectFilter(ObjectFilter),
     CommitObjectCounts,
     SetAreaMode(AreaMode),
@@ -2113,6 +2136,9 @@ impl EditorTriggersScreen {
                     }
                 }
                 if self.snapshot.active_sub == TriggerSubScreen::Objects {
+                    if let Some(reference) = ObjectReference::from_id(control) {
+                        return vec![Action::SetObjectReference(reference, line as u32)];
+                    }
                     if let Some(role) = ObjectPlayer::from_id(control) {
                         return vec![Action::SetObjectPlayer(role, line as u32)];
                     }
@@ -2912,14 +2938,18 @@ impl EditorTriggersScreen {
                     let page = match dc.id {
                         0x9ce | 0x9cf => Some(1),
                         0x9d4 | 0x9d5 => Some(2),
+                        0x847 => Some(4),
                         _ => None,
                     };
-                    if let Some(key) = object_combo_key(dc.id) {
+                    let combo: Element<'_, Message, R> = if let Some(key) = object_combo_key(dc.id) {
                         ProbeWrap::new(key, dc.text.as_str(), combo).into()
-                    } else if let Some((kind, target)) = page.zip(dc.selected) {
-                        iced_widget::mouse_area(combo).on_right_press(Message::JumpToEntry(kind, target as u32)).into()
                     } else {
                         combo.into()
+                    };
+                    if let Some((kind, target)) = page.zip(dc.selected) {
+                        iced_widget::mouse_area(combo).on_right_press(Message::JumpToEntry(kind, target as u32)).into()
+                    } else {
+                        combo
                     }
                 }
                 DetailControlKind::Radio | DetailControlKind::Check | DetailControlKind::Filter(_) => {
