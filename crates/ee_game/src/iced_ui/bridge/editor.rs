@@ -309,8 +309,8 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         (elevation.tool.slider() == control).then(|| elevation.value())
     }
 
-    fn unit_type_mode(&mut self) -> usize {
-        crate::screens::shells_unit::ee_screens_shell_unit_type_mode().max(0) as usize
+    fn unit_palette(&mut self) -> crate::screens::editor_unit::UnitPalette {
+        crate::screens::editor_form_ffi::unit_palette(self.0 as usize)
     }
 
     fn active_tab_index(&mut self) -> usize {
@@ -381,6 +381,9 @@ pub(crate) fn read_scenario_editor_snapshot(form: Cpp) -> scenario_editor::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor::Action) {
     match action {
+        scenario_editor::Action::SelectUnitPalette(palette) => {
+            crate::screens::editor_form_ffi::select_unit_palette(form as usize, palette);
+        }
         scenario_editor::Action::SelectElevationTool(tool) => {
             crate::screens::editor_form_ffi::update_model(form as usize, |m| m.elevation.select(tool));
         }

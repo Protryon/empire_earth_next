@@ -210,9 +210,6 @@ impl SeplHost for Host {
                 crate::screens::editor_world::host(op, i, f, |i, f| {
                     // the statement sequences composed in Rust (editor_seunx.rs) over the C++'s single statements
                     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-                        if let Some(r) = crate::screens::editor_seunx::ge_op(op, p, f) {
-                            return r;
-                        }
                         if let Some(r) =
                             record(op, p, i, f).or_else(|| crate::screens::editor_shells::seunx(op, p, i, f))
                         {
@@ -293,7 +290,14 @@ pub unsafe fn ee_screens_seun_new(
     index: *mut u32,
 ) -> *mut EeScreensSeUnit {
     let mut next = unsafe { *index };
-    let u = UnitTab::new(&mut Host, shell as usize, form as usize, players as usize, &mut next);
+    let u = UnitTab::new(
+        &mut Host,
+        shell as usize,
+        form as usize,
+        players as usize,
+        &mut next,
+        crate::screens::editor_form_ffi::building_model(form as usize),
+    );
     unsafe { *index = next };
     Box::into_raw(Box::new(EeScreensSeUnit(u)))
 }

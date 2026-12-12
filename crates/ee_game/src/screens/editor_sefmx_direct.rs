@@ -766,7 +766,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUN_OP_SHOW_UNIT => {
                 crate::screens::editor_tabsx::ee_screens_seup_show(ptr::<c_void>(p[0]), ptr::<c_void>(p[1]))
             }
-            EE_SCREENS_SEUN_OP_TYPE_MODE => return Some(crate::screens::shells_unit::ee_screens_shell_unit_type_mode()),
             EE_SCREENS_SEUN_OP_LIST_TOP => {
                 direct::list_call(p[0] as Cpp, ee_ui::listobj::EeUiListCall::SetScrollValue, 0, 0);
             }
@@ -787,40 +786,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             }
             EE_SCREENS_SEUN_OP_IN_VIEW => return Some(Ffi.view_contains(f[0], f[1]) as i32),
             // ---- the statements
-            EE_SCREENS_SEUNX_BUTTON_TEXTURE => {
-                slot(crate::screens::editor_calls::sefm_get(editor(), EE_SCREENS_SEFM_BUTTON_TEXTURE))
-            }
-            // SAFETY: a live GEBitmap (its Rust bitmap)
-            EE_SCREENS_SEUNX_BITMAP_RUST => slot({ ee_render::ge::cppobj::counted::<c_void>(p[1]) } as usize),
-            // SAFETY: as above
-            EE_SCREENS_SEUNX_BITMAP_SCALE => {
-                let b = ee_render::ge::cppobj::counted::<ee_render::ge::bmpobj::EeGeBitmap>(p[1]);
-                ee_render::ge::bmpobj::ee_ge_bmp_set_xy_scale(b, f[0], f[1])
-            }
-            EE_SCREENS_SEUNX_RADIO_UP_CHECKED => {
-                direct::button_call(o, B::RadioSetUpChecked, p[2] as isize, 0);
-            }
-            EE_SCREENS_SEUNX_RADIO_DOWN_CHECKED => {
-                direct::button_call(o, B::RadioSetDownChecked, p[2] as isize, 0);
-            }
-            EE_SCREENS_SEUNX_RADIO_DOWN_UNCHECKED => {
-                direct::button_call(o, B::RadioSetDownUnchecked, p[2] as isize, 0);
-            }
-            EE_SCREENS_SEUNX_RADIO_UP_UNCHECKED => {
-                direct::button_call(o, B::RadioSetUpUnchecked, p[2] as isize, 0);
-            }
-            EE_SCREENS_SEUNX_RADIO_NO_FOCUS => {
-                direct::button_call(o, B::SetFocusedBitmap, 0, 0);
-            }
-            EE_SCREENS_SEUNX_RADIO_DRAW_OFFSET => {
-                direct::button_call_f(o, B::SetBitmapDrawOffset, 0, 0, &mut [0.0; 4]);
-            }
-            EE_SCREENS_SEUNX_RADIO_TRIGGER => {
-                let up = ee_ui::ids::UIControlTriggerID::kControlTriggerButtonUp as isize;
-                direct::control_call(o, EeUiControlCall::SetTrigger, up, p[2] as isize);
-            }
-            EE_SCREENS_SEUNX_RADIO_STRING_ID => fields(o, |r| r.mStringTableID = i[0] as u32),
-            EE_SCREENS_SEUNX_ADD_RADIO | EE_SCREENS_SEUNX_ADD_BUTTON => {
+            EE_SCREENS_SEUNX_ADD_BUTTON => {
                 direct::form_call(o, EeUiFormCall::AddControl, p[2] as isize, i[0] as u32 as isize);
             }
             EE_SCREENS_SEUNX_ADD_SELECT_UNITS | EE_SCREENS_SEUNX_ADD_COMMAND_UNITS => {

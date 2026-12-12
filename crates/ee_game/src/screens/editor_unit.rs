@@ -19,10 +19,6 @@ use crate::screens::editor_players::*;
 pub const EE_SCREENS_SEUN_OP_SORT_EVENT: u32 = 300;
 /// The control p0's trigger i0 set to the event p1 (`SetTriggerEvent`; the event's reference kept by the control).
 pub const EE_SCREENS_SEUN_OP_SET_EVENT: u32 = 301;
-/// A unit type button: p0 -> three handles (the button, its normal and its pressed bitmap), made on the form p1 at
-/// the control index i0 for the palette i1 (its cells f0, f1 normal and f2, f3 pressed in the button texture), the
-/// help string i2, at x i3; its button-up event the sort event p2; added to group 6.
-pub const EE_SCREENS_SEUN_OP_TYPE_BUTTON: u32 = 302;
 /// The remove cargo button: p0 -> its handle, made on the form p1 at the index i0, at x f0.
 pub const EE_SCREENS_SEUN_OP_REMOVE_CARGO: u32 = 303;
 /// An action made (i0: `EE_SCREENS_SEUN_ACTION_*`) -> its handle in p0.
@@ -73,8 +69,6 @@ pub const EE_SCREENS_SEUN_OP_PLACE_UNIT: u32 = 323;
 pub const EE_SCREENS_SEUN_OP_SHOW_UNIT: u32 = 324;
 /// The background p1 drawn on the form where the shell p0's panel rectangle overlaps the rectangle p2.
 pub const EE_SCREENS_SEUN_OP_DRAW: u32 = 325;
-/// -> the palette the type buttons set (`EEUIFSEBUnitType::Check`).
-pub const EE_SCREENS_SEUN_OP_TYPE_MODE: u32 = 327;
 /// The shell p1's panel rectangle set to (0, 0)-(224, 605) and added to the dirty rectangles of the manager of the
 /// control p0's form.
 pub const EE_SCREENS_SEUN_OP_DIRTY: u32 = 328;
@@ -182,18 +176,36 @@ const IDS_SE_EPOCH: u32 = EE_SCREENS_SEUN_IDS_ALPHA + 1;
 const IDS_FAMILY: u32 = EE_SCREENS_SEUN_IDS_ALPHA + 2;
 
 /// The tab's control group.
-const GROUP: u32 = 6;
+pub(crate) const GROUP: u32 = 6;
 
-/// The six unit type buttons: the palette, its normal and pressed cells in the button texture, its help string
-/// (0x8c4458).
-const TYPE_BUTTONS: [(i32, [f32; 4], i32); 6] = [
-    (0, [0.0, 146.0, 37.0, 146.0], 8501),
-    (1, [74.0, 146.0, 111.0, 146.0], 8505),
-    (2, [148.0, 146.0, 185.0, 146.0], 8502),
-    (3, [0.0, 171.0, 37.0, 171.0], 8504),
-    (4, [74.0, 171.0, 111.0, 171.0], 8503),
-    (5, [148.0, 171.0, 185.0, 171.0], 8500),
-];
+/// The Units panel's icon order and the class filter use the same palette.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum UnitPalette {
+    #[default]
+    Land = EE_SCREENS_SEUN_PALETTE_LAND,
+    Air = EE_SCREENS_SEUN_PALETTE_AIR,
+    Naval = EE_SCREENS_SEUN_PALETTE_NAVAL,
+    Structures = EE_SCREENS_SEUN_PALETTE_STRUCTURES,
+    Heroes = EE_SCREENS_SEUN_PALETTE_HEROES,
+    Resources = EE_SCREENS_SEUN_PALETTE_RESOURCES,
+}
+
+impl UnitPalette {
+    pub(crate) fn from_id(id: u32) -> Option<Self> {
+        Self::ALL.get(id.checked_sub(0x406)? as usize).copied()
+    }
+
+    pub(crate) fn at(first: u32, slot: u32) -> Option<Self> {
+        Self::ALL.get(slot.checked_sub(first)?.checked_sub(4)? as usize).copied()
+    }
+
+    pub(crate) fn help(self) -> u32 {
+        [8501, 8505, 8502, 8504, 8503, 8500][self as usize]
+    }
+
+    pub const ALL: [Self; 6] = [Self::Land, Self::Air, Self::Naval, Self::Structures, Self::Heroes, Self::Resources];
+}
 
 /// The Units tab's rotation is shared by placement, keyboard input and the iced arrow.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -256,8 +268,7 @@ pub struct UnitTab {
     pub world_button: usize,
     pub players_button: usize,
     pub sort_label: usize,
-    pub type_buttons: [usize; 6],
-    pub bitmaps: [usize; 12],
+    model: crate::screens::editor_form::SharedEditorModel,
     pub unit_list: usize,
     pub alpha_button: usize,
     pub epoch_button: usize,
@@ -363,11 +374,18 @@ pub fn placeable(c: i32, layer: i32) -> bool {
 }
 
 impl UnitTab {
-    /// `EESEUnit`'s constructor on the form: the sort event, the cargo title, the owner and sort radios, the six
-    /// type buttons, the class and cargo lists, the remove button, the actions and the selection and
+    /// `EESEUnit`'s constructor on the form: the sort event, the cargo title, the owner and sort radios, the class and cargo lists, the remove button, the actions and the selection and
     /// command tools, the background, the upgrade panel; `index` is the form's next control index (advanced).
-    pub fn new<H: SeplHost + ?Sized>(h: &mut H, shell: usize, form: usize, players: usize, index: &mut u32) -> UnitTab {
-        let mut u = UnitTab { form, shell, players, ..UnitTab::default() };
+    pub(crate) fn new<H: SeplHost + ?Sized>(
+        h: &mut H,
+        shell: usize,
+        form: usize,
+        players: usize,
+        index: &mut u32,
+        model: crate::screens::editor_form::SharedEditorModel,
+    ) -> UnitTab {
+        model.lock().unit_start = Some(*index);
+        let mut u = UnitTab { form, model, shell, players, ..UnitTab::default() };
         u.sort_event = made(h, EE_SCREENS_SEUN_OP_SORT_EVENT, 0, 0, [0; 4], [0.0; 4]);
         let ev = u.sort_event;
         let font = EE_SCREENS_SEPL_FONT_SCREEN;
@@ -379,18 +397,8 @@ impl UnitTab {
         u.players_button = m.make(radio(0x3ea, EE_SCREENS_SEPL_IDS_SE_PLAYERS, 0.0, y, 140.0, true).font(font));
         set_event(m.h, u.players_button, EE_SCREENS_SEPL_TRIGGER_CHECKED, ev);
         u.sort_label = m.make(label(0x3ed, EE_SCREENS_SEUN_IDS_SORT, 145.0, 30.0, 67.0).font(font));
-        let mut x = 0;
-        for (palette, cells, help) in TYPE_BUTTONS {
-            let mut out = [0usize; 3];
-            let ints = [m.index as i32, palette, help, x];
-            op(m.h, EE_SCREENS_SEUN_OP_TYPE_BUTTON, [out.as_mut_ptr() as usize, form, ev], ints, cells);
-            m.index += 1;
-            let k = palette as usize;
-            u.type_buttons[k] = out[0];
-            u.bitmaps[k * 2] = out[1];
-            u.bitmaps[k * 2 + 1] = out[2];
-            x += 0x23;
-        }
+        // Preserve the class list and tools' slots. Iced owns the six palette buttons.
+        m.index += UnitPalette::ALL.len() as u32;
         u.unit_list = m.make(
             EeScreensSeplCtl::new(EE_SCREENS_SEPL_UNIT_LIST, 0x3f1, 0.0, 125.0, 212.0, 481.0)
                 .font(EE_SCREENS_SEPL_FONT_530)
@@ -460,9 +468,6 @@ impl UnitTab {
         for c in [self.world_button, self.players_button, self.sort_label, self.cargo_title] {
             delete(h, c);
         }
-        for c in self.type_buttons {
-            delete(h, c);
-        }
         for c in [
             self.alpha_button,
             self.epoch_button,
@@ -480,9 +485,6 @@ impl UnitTab {
         };
         for a in [self.mouse_click, self.lasso, self.place_unit, self.place_gate, self.place_wall, self.move_unit] {
             release(h, a, 0);
-        }
-        for b in self.bitmaps {
-            release(h, b, 1);
         }
         release(h, self.background, 1);
         release(h, self.sort_event, 2);
@@ -704,7 +706,7 @@ impl UnitTab {
     /// `RefreshUnitList`: when the palette, owner or sort changed, any placement cancelled and the classes the
     /// editor lists, the owner may place and the palette holds listed (sorted by the list's comparator).
     pub fn refresh_unit_list<H: SeplHost + ?Sized>(&self, h: &mut H) {
-        let mode = op(h, EE_SCREENS_SEUN_OP_TYPE_MODE, [0; 3], [0; 4], [0.0; 4]);
+        let mode = self.model.lock().unit_palette as i32;
         let sort = self.get_sort_mode(h);
         let layer = self.get_layer(h);
         if mode == self.type_mode.get() && sort == self.sort_mode.get() && layer == self.layer.get() {
@@ -837,7 +839,6 @@ mod tests {
         listed: Vec<i32>,
         list_selection: i32,
         place: (i32, i32, i32),
-        type_mode: i32,
         cargo: Vec<u32>,
         cargo_lines: u32,
         keep: i32,
@@ -868,13 +869,6 @@ mod tests {
                 EE_SCREENS_SEPL_OP_SET_DISPLAY => {
                     self.mode.insert(p[0], i[0]);
                 }
-                EE_SCREENS_SEUN_OP_TYPE_BUTTON => {
-                    let o = p[0] as *mut usize;
-                    self.next += 3;
-                    unsafe { *o = 9000 + self.next };
-                    unsafe { *o.add(1) = 9001 + self.next };
-                    unsafe { *o.add(2) = 9002 + self.next };
-                }
                 EE_SCREENS_SEUN_OP_SORT_EVENT
                 | EE_SCREENS_SEUN_OP_REMOVE_CARGO
                 | EE_SCREENS_SEUN_OP_ACTION
@@ -888,7 +882,6 @@ mod tests {
                     out(7000);
                     i[0] += 2;
                 }
-                EE_SCREENS_SEUN_OP_TYPE_MODE => return self.type_mode,
                 EE_SCREENS_SEUN_OP_CLASS_COUNT => return self.classes.len() as i32,
                 EE_SCREENS_SEUN_OP_CLASS => {
                     i[1] = i[0] + 100;
@@ -929,7 +922,7 @@ mod tests {
 
     fn tab(r: &mut Rec) -> UnitTab {
         let mut index = 55;
-        let u = UnitTab::new(r, 1, 2, 3, &mut index);
+        let u = UnitTab::new(r, 1, 2, 3, &mut index, Default::default());
         assert_eq!(index, 55 + 19 + 2);
         r.cargo_handle = u.cargo_list;
         u
@@ -954,10 +947,6 @@ mod tests {
                 (0x3f2, 69)
             ]
         );
-        // the type buttons at 59..64, 35 apart, the bitmaps paired
-        let buttons = logged(&r, EE_SCREENS_SEUN_OP_TYPE_BUTTON);
-        assert_eq!(buttons.iter().map(|i| (i[0], i[1], i[3])).collect::<Vec<_>>()[5], (64, 5, 175));
-        assert_eq!(u.bitmaps[11], u.type_buttons[5] + 2);
         // the remove button right of the cargo list, rotation after it
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_REMOVE_CARGO)[0][0], 70);
         assert_eq!(logged(&r, EE_SCREENS_SEUN_OP_SELECT_UNITS)[0][0], 72);
@@ -993,6 +982,32 @@ mod tests {
     }
 
     #[test]
+    fn scripted_palette_rows_follow_the_units_tab_start() {
+        for (i, palette) in UnitPalette::ALL.into_iter().enumerate() {
+            assert_eq!(UnitPalette::at(55, 59 + i as u32), Some(palette));
+            assert_eq!(UnitPalette::from_id(0x406 + i as u32), Some(palette));
+        }
+        assert_eq!(UnitPalette::at(55, 58), None);
+        assert_eq!(UnitPalette::at(55, 65), None);
+        assert_eq!(UnitPalette::from_id(0x405), None);
+    }
+
+    #[test]
+    fn palette_changes_refresh_only_the_owning_editor() {
+        let mut r = Rec::default();
+        let u = tab(&mut r);
+        let other = tab(&mut Rec::default());
+        let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
+        r.classes = vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA];
+        u.refresh_unit_list(&mut r);
+        assert_eq!(r.listed, [100]);
+        u.model.lock().unit_palette = UnitPalette::Naval;
+        u.refresh_unit_list(&mut r);
+        assert_eq!(r.listed, [101]);
+        assert_eq!(other.model.lock().unit_palette, UnitPalette::Land);
+    }
+
+    #[test]
     fn palettes_follow_the_original_chain() {
         let hero_air = EE_SCREENS_SEUN_CLASS_HERO | EE_SCREENS_SEUN_CLASS_AIR;
         assert!(in_palette(hero_air, EE_SCREENS_SEUN_PALETTE_HEROES));
@@ -1017,7 +1032,6 @@ mod tests {
         let s = EE_SCREENS_SEUN_CLASS_SELECTABLE | EE_SCREENS_SEUN_CLASS_PLAYER;
         r.classes =
             vec![s | EE_SCREENS_SEUN_CLASS_LAND, s | EE_SCREENS_SEUN_CLASS_SEA, s, s | EE_SCREENS_SEUN_CLASS_LAND];
-        r.type_mode = EE_SCREENS_SEUN_PALETTE_LAND;
         r.log.clear();
         u.refresh_unit_list(&mut r);
         assert_eq!(r.listed, [100, 103]);
@@ -1137,9 +1151,9 @@ mod tests {
         let u = tab(&mut r);
         r.log.clear();
         u.destroy(&mut r);
-        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 4 + 6 + 8);
+        assert_eq!(logged(&r, EE_SCREENS_SEPL_OP_DELETE).len(), 4 + 8);
         let released = logged(&r, EE_SCREENS_SEUN_OP_RELEASE);
-        assert_eq!(released.len(), 6 + 12 + 1 + 1 + 1);
+        assert_eq!(released.len(), 6 + 1 + 1 + 1);
         assert_eq!(released.last().unwrap()[0], 3);
     }
 }

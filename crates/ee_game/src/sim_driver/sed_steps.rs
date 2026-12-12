@@ -766,6 +766,9 @@ pub fn step(w: &[String]) -> Step {
             // selection-changed event processed, a slider moved and its range-changed event processed, a radio
             // checked (it fires unless it was checked)
             use crate::screens::editor_elevation::ElevationRow;
+            if let ("radio", Some(palette)) = (c, x::unit_palette(w1)) {
+                return x::check_palette(palette);
+            }
             if let ("radio", Some(crate::screens::editor_terrain::TerrainRow::Radio(mode))) = (c, x::terrain_row(w1)) {
                 return x::terrain_mode(mode);
             }
@@ -1002,6 +1005,9 @@ pub fn step(w: &[String]) -> Step {
             hs(O::EditSetText, x::editor_control(w1), text);
         }),
         "buttonup" => Box::new(|_: &mut Vec<String>| {
+            if let Some(palette) = x::unit_palette(w1) {
+                return x::check_palette(palette);
+            }
             if x::map_row(w1).is_some_and(|r| r.kind == crate::screens::editor_map::MapKind::Create) {
                 return x::create_map();
             }
@@ -1068,6 +1074,9 @@ pub fn step(w: &[String]) -> Step {
             x::deref(a);
         }),
         "fire" => Box::new(|_: &mut Vec<String>| {
+            if x::unit_palette(w1).is_some() {
+                return x::fire_palette();
+            }
             let id = match w1.strip_prefix('%').map(strtoul_0) {
                 Some(index @ 138..=145) => 0x9d8 + index - 138,
                 _ => strtoul_0(w1),
