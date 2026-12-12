@@ -1095,14 +1095,6 @@ pub fn ee_won_lobby_game_screen_type() -> i32 {
     screens_call(EeWonLobbyScreensCall::GameScreenType, 0) as i32
 }
 
-pub(crate) fn ee_won_lobby_color_scheme() -> *mut c_void {
-    let c = lobby_container();
-    if c == 0 {
-        return null_mut();
-    }
-    crate::widgets::kcall(c as isize, EeWonCompCall::ColorScheme, 0, 0) as *mut c_void
-}
-
 pub fn ee_won_lobby_root_window() -> *mut c_void {
     let c = lobby_container();
     if c == 0 {
@@ -1487,7 +1479,6 @@ pub(crate) fn netdisp_op(op: crate::netdisp::EeWonNetDispOp, a: isize, b: isize,
 // ---- LobbyCtrlHost, LobbyDialogHost, DialogLogicHost in Rust (R6 WON round 56)
 
 static EE_LOBBY_BYTES: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-static DLG_NEW_WINDOW: Mutex<usize> = Mutex::new(0);
 
 pub(crate) fn host_of(op: isize) -> *mut ee_won_net::hostop::EeWonHostOp {
     ee_won_net::cppcore::object_of(op as *mut c_void, ee_won_net::cppcore::EeWonCoreObject::HostOp)
@@ -1643,70 +1634,14 @@ pub(crate) fn ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -
     })
 }
 
-/// Remaining `LobbyDialogHost` ops answered in Rust (`lobbydlg.rs::op` delegates here).
-pub(crate) fn dlg_op(op: crate::lobbydlg::EeWonLobbyDlgOp, a: isize, b: isize) -> Option<isize> {
-    use crate::lobbydlg::EeWonLobbyDlgOp as O;
-    if !compobj::is_real_game() {
-        return None;
-    }
-    Some(match op {
-        O::IdsClear => {
-            if a != 0 {
-                // SAFETY: `a` is `&mut Vec<u32>` from `logicshell.rs::route_op(BadUserIds)`
-                unsafe { (&mut *(a as *mut Vec<u32>)).clear() };
-            }
-            0
-        }
-        O::IdsPush => {
-            if a != 0 {
-                // SAFETY: `a` is `&mut Vec<u32>` from `logicshell.rs::route_op(BadUserIds)`
-                unsafe { (&mut *(a as *mut Vec<u32>)).push(b as u32) };
-            }
-            0
-        }
-        _ => return None,
-    })
-}
-
 /// `DialogLogicHost` ops answered in Rust (`dlglogic.rs::op` delegates here).
-pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isize, c: isize) -> Option<isize> {
+pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp) -> Option<isize> {
     use crate::dlglogic::EeWonDlgLogicOp as O;
-    use ee_won_gui::winobj::{EeWonWinCall, EeWonWinField};
     if !compobj::is_real_game() {
         return None;
     }
     Some(match op {
-        O::LobbyRoot => lobby_container() as isize,
-        O::RootWindow => ee_won_lobby_root_window() as isize,
-        O::WindowClose => {
-            if let Some(p) = gamewin::parts(a) {
-                p.win.call(EeWonWinCall::Close, 0, 0);
-            }
-            0
-        }
-        O::SetClientSize => {
-            if let Some(p) = gamewin::parts(a) {
-                p.win.call(EeWonWinCall::SetClientSize, b as i32 as isize, c as i32 as isize);
-            }
-            0
-        }
-        O::WindowRoot => gamewin::parts(a).map_or(0, |p| p.root),
-        O::WindowCenter => {
-            if let Some(p) = gamewin::parts(a) {
-                p.win.call(EeWonWinCall::Center, 1, 0);
-            }
-            0
-        }
-        O::CenterLayout => {
-            ee_won_gui::layoutobj::add_center(a, &[b], true, true);
-            0
-        }
-        O::WindowShow => {
-            if let Some(p) = gamewin::parts(a) {
-                p.win.call(EeWonWinCall::Show, 1, 0);
-            }
-            0
-        }
+        O::LobbySuspended => (lobbyprv::ee_won_lobbyprv_get(lobbyprv::EeWonLobbyPrvField::Suspended) != 0) as isize,
         O::SoundEffects => {
             let r = persistobj::lobby_call_num(
                 EeWonPersistCall::Flag,
@@ -1717,66 +1652,6 @@ pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isi
         }
         O::PlayErrorSound => {
             ee_won_lobby_play_sound(resource::sound(EeWonLobbyRes::LobbyGlobal_Error_Sound as usize) as *mut c_void);
-            0
-        }
-        O::WmDefault => gamewin::ee_won_wm_default() as isize,
-        O::WmPopupsOf => isize::from(
-            gamewin::made::call(a, EeWonWmCall::GetField, ee_won_gui::wmobj::EeWonWmField::OwnWindow as isize, 0) != 0,
-        ),
-        O::NewWindowMake => {
-            let w = gamewin::ee_won_win_made_new() as usize;
-            let old = {
-                let mut g = DLG_NEW_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-                rc_assign(&mut g, w)
-            };
-            rc_drop_val(old);
-            0
-        }
-        O::NewWindowOneComponent => {
-            let w = *DLG_NEW_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(p) = gamewin::parts(w as isize) {
-                p.win.call(EeWonWinCall::SetField, EeWonWinField::OneComponent as isize, 1);
-            }
-            0
-        }
-        O::NewWindowGet => *DLG_NEW_WINDOW.lock().unwrap_or_else(|e| e.into_inner()) as isize,
-        O::NewWindowDrop => {
-            let old = {
-                let mut g = DLG_NEW_WINDOW.lock().unwrap_or_else(|e| e.into_inner());
-                rc_assign(&mut g, 0)
-            };
-            rc_drop_val(old);
-            0
-        }
-        O::WindowSetParent => {
-            if let Some(p) = gamewin::parts(a) {
-                p.win.call(EeWonWinCall::SetParent, b, 0);
-            }
-            0
-        }
-        O::WindowSetPopupStyle => {
-            if let Some(p) = gamewin::parts(a) {
-                p.win.call(EeWonWinCall::SetField, EeWonWinField::Style as isize, 0x22);
-            }
-            0
-        }
-        O::WindowCreatePopup => {
-            if let Some(pw) = gamewin::parts(a).and_then(|p| p.plat) {
-                let rect: [i32; 4] = [0, 0, 100, 100];
-                pw.call(ee_won_gui::platwin::EeWonPlatWinCall::Create, rect.as_ptr() as isize, 0, 0, 0);
-            }
-            0
-        }
-        O::WindowListenRoot => {
-            if let Some(p) = gamewin::parts(a) {
-                lobby_add_logic_listener(p.root as *mut c_void);
-            }
-            0
-        }
-        O::WindowRootSetScheme => {
-            if let Some(p) = gamewin::parts(a) {
-                crate::widgets::kcall(p.root, EeWonCompCall::SetColorScheme, ee_won_lobby_color_scheme() as isize, 0);
-            }
             0
         }
         _ => return None,

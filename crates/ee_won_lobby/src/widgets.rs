@@ -28,6 +28,7 @@ use ee_won_gui::registry::lookup;
 use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
+#[cfg(test)]
 use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 
@@ -281,6 +282,7 @@ pub(crate) fn list_call(a: isize, call: L, x: isize, y: isize) -> Option<isize> 
 }
 
 /// The dialog host's widget ops (lobbydlg.rs's game mode); `None`: not one, or no object.
+#[cfg(test)]
 pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Option<isize> {
     let bi = b as i32 as isize;
     match op {
@@ -565,32 +567,6 @@ pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Optio
         ),
         _ => None,
     }
-}
-
-/// The dialog logic's component ops in the game (R6 WON lobby/net round 44; LobbyLogicHost.cpp's DialogLogicHost
-/// cases): the members, the container's children, the root window. `None`: not one, or not the game.
-pub(crate) fn dlglogic_op(op: crate::dlglogic::EeWonDlgLogicOp, a: isize, b: isize) -> Option<isize> {
-    use crate::dlglogic::EeWonDlgLogicOp as O;
-    if !ee_won_core::game::is_game() {
-        return None;
-    }
-    Some(match op {
-        // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
-        O::AddRefComponent | O::AddRefWindow => return crate::hostops::rc(true, a),
-        O::ReleaseComponent | O::ReleaseWindow => return crate::hostops::rc(false, a),
-        O::Parent => m::parent(a),
-        O::Width | O::BoundsWidth => m::width(a) as isize,
-        O::Height | O::BoundsHeight => m::height(a) as isize,
-        O::BoundsX => m::left(a) as isize,
-        O::BoundsY => m::top(a) as isize,
-        // `((Container*)a)->AddChild(b)`, `RemoveChild(b)`
-        O::AddChild => zero(container(a)?.call(EeWonCtCall::AddChild, b, 0, 0)),
-        O::RemoveChild => zero(kcall(a, K::RemoveChild, b, 0)),
-        O::LobbySuspended => {
-            (crate::lobbyprv::ee_won_lobbyprv_get(crate::lobbyprv::EeWonLobbyPrvField::Suspended) != 0) as isize
-        }
-        _ => return None,
-    })
 }
 
 /// The options popups' widget ops (lobbypopup.rs's game mode; `popup` the C++ popup); `None`: not one, or no object.

@@ -293,11 +293,8 @@ pub fn ee_app_won_glue_init() {
             ee_won_gui::gfxrun::ee_won_graphics_register(None, ee_won_gui::records::EE_WON_SCHEME_COLORS_AT);
             ee_won_gui::compobj::register_game();
             ee_won_gui::gamewin::ee_won_gui_ref_register(Some(won_gui_ref));
-            let alloc_hosts = ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts {
-                ctl: None,
-                dialog: None,
-                browse: Some(img_text_browse),
-            };
+            let alloc_hosts =
+                ee_won_lobby::lobbyalloc::EeWonLobbyAllocHosts { ctl: None, browse: Some(img_text_browse) };
             ee_won_lobby::lobbyalloc::ee_won_lobby_alloc_hosts(&alloc_hosts);
         }
         ee_won_lobby::lobbytext::register_combo_edit(ee_won_gui::records::EE_WON_COMBO_PARTS_AT);

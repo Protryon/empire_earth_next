@@ -1,27 +1,22 @@
-//! The lobby dialog host's compound cases composed in Rust (R6 WON round 34): an op the dialogs' Rust object sends
-//! to the C++ host (LobbyDialogHost.cpp) that was a run of C++ statements is answered here in the game, its decisions
-//! in Rust and each C++ statement one case of the host (or a row op, rows.rs). Reached from lobbydlg.rs's `op` for a
-//! game dialog (`ee_won_lobbydlg_new_model`) while the network core is bound; the drivers' scripted hosts never reach
-//! it, so the dialogs' goldens see the ops as before. won_dlg34_test runs the deleted cases (as they were) against
-//! these over one stand-in world.
-//!
-//! - BadUsersInsert / BadUserId: BadUserItem is a Rust row (rows.rs `BadUser`); its constructor's texts (the record's
-//!   name, moderator and comment, the ids as `%d`, the expiry in days, hours, minutes or seconds) are made here.
-//! - AdminTitleRes: the title text built over the host's `GUIString` local.
-//! - AdapterAddDefault: the default row and its name.
+//! Owned restriction records from the routing service. The legacy dialog host,
+//! list rows and file operations are retained for scripted replay tests only.
 
 #[cfg(test)]
 use std::ffi::c_char;
 use std::ffi::c_void;
 
+#[cfg(test)]
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
+#[cfg(test)]
 use crate::lobbydlg::{EeWonLobbyDlgHostFn, EeWonLobbyDlgOp as Op};
+#[cfg(test)]
 use crate::resource::EeWonLobbyRes as R;
 #[cfg(test)]
 use ee_base::plat_sys::constants::PlatFindData;
 use ee_won_net::routeop::{EeWonRouteRecord, EE_WON_RTR_BAD_USER};
 
 /// The calls out: a dialog op to the host the dialog was made with.
+#[cfg(test)]
 pub(crate) type Out<'a> = &'a dyn Fn(Op, isize, isize, isize) -> isize;
 
 // the platform layer's search (ee_base plat_sys)
@@ -42,7 +37,9 @@ pub(crate) struct BadUserRec {
     pub name: Vec<u16>,
     pub user_id: u32,
     pub expiration: u32,
+    #[cfg(test)]
     pub moderator_name: Vec<u16>,
+    #[cfg(test)]
     pub moderator_id: u32,
     pub comment: Vec<u16>,
 }
@@ -65,7 +62,9 @@ impl BadUserRec {
             name: units(r.name, r.name_len),
             user_id: r.user_id,
             expiration: r.expiration,
+            #[cfg(test)]
             moderator_name: units(r.moderator_name, r.moderator_name_len),
+            #[cfg(test)]
             moderator_id: r.moderator_id,
             comment: units(r.comment, r.comment_len),
         }
@@ -73,6 +72,7 @@ impl BadUserRec {
 }
 
 /// The op answered here (`None`: the C++ host's).
+#[cfg(test)]
 pub(crate) fn game_op(op: Op, a: isize, b: isize, c: isize, out: Out, host: EeWonLobbyDlgHostFn) -> Option<isize> {
     match op {
         Op::BadUsersInsert => {
@@ -156,6 +156,7 @@ pub(crate) fn route_bad_users(op: *const c_void) -> Vec<BadUserRec> {
 }
 
 /// `aList->InsertItem(new BadUserItem(record, simple), -1)` for each record.
+#[cfg(test)]
 pub(crate) fn bad_users_insert(list: isize, recs: &[BadUserRec], simple: bool, out: Out, host: EeWonLobbyDlgHostFn) {
     for r in recs {
         let item = bad_user_new(r, simple, out, host);
@@ -164,6 +165,7 @@ pub(crate) fn bad_users_insert(list: isize, recs: &[BadUserRec], simple: bool, o
 }
 
 /// BadUserItem's constructor: the row made, then its texts and keys in the original's order.
+#[cfg(test)]
 fn bad_user_new(r: &BadUserRec, simple: bool, out: Out, host: EeWonLobbyDlgHostFn) -> isize {
     let item = crate::rows::bad_user_new(simple, host);
     let Some(s) = crate::rows::bad_user_of(item) else {
@@ -190,6 +192,7 @@ fn bad_user_new(r: &BadUserRec, simple: bool, out: Out, host: EeWonLobbyDlgHostF
 }
 
 /// The expiry as a count and its unit's text: days, hours, minutes or seconds (one or several), or infinite.
+#[cfg(test)]
 pub(crate) fn expiry(seconds: u32) -> (u32, R) {
     let one_or_many = |n: u32, one: R, many: R| if n > 1 { many } else { one };
     if seconds > 86400 {
