@@ -1216,6 +1216,17 @@ def multiplayer_hover(rect, window):
     return int(x + width / 2), int(y + height / 2)
 
 
+def capture_pointer(g, form, key=None):
+    """Place the game cursor for a capture. An iclick only moves the widget cursor during the click."""
+    if key is None:
+        x, y = 0, 0
+    else:
+        i, listing = widget(g, form, key, 'hover ' + key)
+        left, top, width, height = listing[i]['rect']
+        x, y = int(left + width / 2), int(top + height / 2)
+    fixture_driver._command(g, f'pointer {form} {x} {y} 0', ('pointer-moved',), f'capture pointer {form}')
+
+
 def editor_pointer_back(g, form, what, at=None):
     """Restore the pointer used in the frozen capture so the same hover and help text appear."""
     at = at or getattr(g, 'pointer_at', None)
@@ -1465,7 +1476,12 @@ def iced_tour(g, a, summary):
 
     # the game tools: the civilization builder, the scenario editor and its tabs, the campaign editor
     press(g, cov, MAIN, 'game_tools', (EDITORS,), 'game tools')
+    # This view has no hovered tool. The menu's center pointer would open Scenario Editor help.
+    previous_pointer = g.pointer_at
+    capture_pointer(g, EDITORS)
+    g.wait(lambda s: 'iced_help 0' in g.raw(), 'Game Tools help closed', 30)
     ms('game-tools', EDITORS)
+    editor_pointer_back(g, EDITORS, 'game tools', previous_pointer)
     press(g, cov, EDITORS, 'civ_builder', (CIV_BUILDER,), 'civilization builder', 120)
     time.sleep(2)
     assert_civ_builder_list_not_blank(ms('civ-builder', CIV_BUILDER))
@@ -1561,6 +1577,8 @@ def iced_tour(g, a, summary):
     press(g, cov, CAMPAIGN_SCENARIO, 'start', (SCENARIO_INTRO,), 'scenario intro')
     time.sleep(1.0)
     ms('scenario-intro', SCENARIO_INTRO)
+    # The following three views include help for the selected tab.
+    previous_pointer = g.pointer_at
     prev_si = 'scenario-intro'
     blank_glyphs = os.environ.get('EE_TEST_BLANK_GLYPHS') == '1'
     for name, key in (
@@ -1569,9 +1587,11 @@ def iced_tour(g, a, summary):
         ('scenario-intro-map', 'map'),
     ):
         press(g, cov, SCENARIO_INTRO, key, (SCENARIO_INTRO,), name)
+        capture_pointer(g, SCENARIO_INTRO, key)
         time.sleep(0.5)
         ms(name, SCENARIO_INTRO, differ=None if blank_glyphs else prev_si)
         prev_si = name
+    editor_pointer_back(g, SCENARIO_INTRO, 'scenario intro', previous_pointer)
     st = press(g, cov, SCENARIO_INTRO, 'back', (CAMPAIGN_SCENARIO, PLAY_CAMPAIGN), 'scenario intro closed')
     if st['form'] == CAMPAIGN_SCENARIO:
         press(g, cov, CAMPAIGN_SCENARIO, 'back', (PLAY_CAMPAIGN,), 'campaign scenario closed')
