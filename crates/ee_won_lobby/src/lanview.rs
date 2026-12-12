@@ -1371,6 +1371,7 @@ enum DialogOwner {
     Toolkit(std::sync::Arc<()>),
     Input { wait: Option<ee_won_net::rc::WonObj>, then: ResumeInput },
     Adapter { rows: Vec<AdapterRow>, selected: Option<usize> },
+    Files(files::SavedGames),
 }
 
 struct DialogEntry {
@@ -1403,15 +1404,14 @@ fn push_toolkit(dialog: LobbyDialog, lobby_dialog: Option<crate::lobbydlg::Lobby
     DialogGuard(token)
 }
 
-/// Pushes the active modal dialog for the duration of a `lobbyops.rs` dialog call.
-pub(crate) fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: isize) -> DialogGuard {
+#[cfg(test)]
+fn push_dialog(kind: LobbyDialogKind, title_ptr: isize, details_ptr: isize) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: text(title_ptr), details: text(details_ptr) };
     push_toolkit(dialog, None)
 }
 
 /// Pushes the active modal dialog `kind` for the duration of the lobby's run of its dialog `lobby_dialog`: an
-/// external UI reads its rows from that dialog and presses its buttons ([`connect_dialog`],
-/// [`file_dialog`]).
+/// external UI reads its rows from that dialog and presses its buttons ([`connect_dialog`]).
 pub(crate) fn push_dialog_on(kind: LobbyDialogKind, lobby_dialog: Option<crate::lobbydlg::LobbyDlgRef>) -> DialogGuard {
     let dialog = LobbyDialog { kind, title: String::new(), details: String::new() };
     push_toolkit(dialog, lobby_dialog)
@@ -1466,6 +1466,32 @@ pub(crate) fn finish_status(wait: ee_won_net::rc::WonObj, result: Option<i32>) -
     found
 }
 
+/// Read a cached page using the same binary file reader and plain-text conversion as ShowFiles.
+fn terms_page(path: Vec<u8>) -> Option<String> {
+    let path = std::ffi::CString::new(path).ok()?;
+    let mut file = ee_won_net::file::EeWonFileReader::new();
+    if !file.open_path(&path) {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let mut buf = [0; 4096];
+    loop {
+        let (count, _) = file.read_some(&mut buf);
+        if count <= 0 {
+            break;
+        }
+        bytes.extend_from_slice(&buf[..count as usize]);
+    }
+    Some(ee_won_net::plaintext::page_text(&bytes, false))
+}
+
+/// Load both documents once per request. A missing document leaves the other readable.
+pub(crate) fn ask_terms(paths: [Vec<u8>; 2], then: impl FnOnce(bool) + Send + 'static) {
+    let pages = paths.into_iter().filter_map(terms_page).filter(|page| !page.is_empty()).collect::<Vec<_>>();
+    let dialog = LobbyDialog { kind: LobbyDialogKind::TermsOfUse, title: String::new(), details: pages.join("\n\n") };
+    ask_prompt(dialog, move |answer| then(answer.accepted));
+}
+
 /// The driver must route input to the model even without a window-manager modal.
 pub fn model_dialog_active() -> bool {
     DIALOG_STACK.with(|s| s.borrow().last().is_some_and(|e| !matches!(e.owner, DialogOwner::Toolkit(_))))
@@ -1493,8 +1519,10 @@ pub(crate) fn cancel_input_dialogs() {
         let idx = stack.iter().rposition(|entry| !matches!(entry.owner, DialogOwner::Toolkit(_)))?;
         Some(stack.remove(idx).owner)
     }) {
-        if let DialogOwner::Input { then, .. } = owner {
-            then(DialogAnswer::cancel());
+        match owner {
+            DialogOwner::Input { then, .. } => then(DialogAnswer::cancel()),
+            DialogOwner::Files(files) => (files.then)(false),
+            _ => {}
         }
     }
 }
@@ -1522,6 +1550,18 @@ pub fn active_dialog() -> Option<LobbyDialog> {
     DIALOG_STACK.with(|s| s.borrow().last().map(|e| e.dialog.clone()))
 }
 
+/// Inspect the active kind without copying its document text during event routing.
+pub fn active_dialog_kind() -> Option<LobbyDialogKind> {
+    DIALOG_STACK.with(|s| s.borrow().last().map(|e| e.dialog.kind))
+}
+
+/// Read only the requested document, or empty text when another prompt is on top.
+pub fn active_dialog_details(kind: LobbyDialogKind) -> String {
+    DIALOG_STACK.with(|s| {
+        s.borrow().last().filter(|e| e.dialog.kind == kind).map(|e| e.dialog.details.clone()).unwrap_or_default()
+    })
+}
+
 /// Number of currently nested `lobbyops.rs` modal dialogs on the UI thread (`0` when none).
 pub fn dialog_depth() -> usize {
     DIALOG_STACK.with(|s| s.borrow().len())
@@ -1529,11 +1569,11 @@ pub fn dialog_depth() -> usize {
 
 /// Answers the top model prompt or ends the current toolkit dialog (`true` = OK/Yes, `false` = Cancel/No).
 pub fn end_dialog(accepted: bool) {
-    if close_adapter(None) {
+    if close_adapter(None) || files::close(false) {
         return;
     }
-    if let Some(dialog) = active_dialog() {
-        if answer_dialog(dialog.kind, DialogAnswer { accepted, inputs: Vec::new() }) {
+    if let Some(kind) = active_dialog_kind() {
+        if answer_dialog(kind, DialogAnswer { accepted, inputs: Vec::new() }) {
             return;
         }
     }
@@ -1640,30 +1680,10 @@ pub fn connect_dialog() -> Option<(bool, Vec<ConnectRow>)> {
     Some((is_captain(), rows))
 }
 
-/// The lobby's running file dialog: its entries (the saved games' names) in the list's order and the selected one
-/// (None: no file dialog).
-pub fn file_dialog() -> Option<(Vec<String>, Option<usize>)> {
-    let dlg = top_dialog(LobbyDialogKind::LobbyFile)?;
-    Some(dlg.file_entries())
-}
-
-/// The file dialog's Load with entry `index` selected (none: as selected; the lobby's own load: a file it cannot use
-/// is refused with its message, the dialog stays). Returns `false` without the dialog or that entry.
-pub fn load_saved_game(index: Option<usize>) -> bool {
-    match top_dialog(LobbyDialogKind::LobbyFile) {
-        Some(dlg) => dlg.file_load(index),
-        None => false,
-    }
-}
-
-/// The file dialog's Delete with entry `index` selected (none: as selected; the lobby's question, then the file
-/// removed on a yes). Returns `false` without the dialog or that entry.
-pub fn delete_saved_game(index: Option<usize>) -> bool {
-    match top_dialog(LobbyDialogKind::LobbyFile) {
-        Some(dlg) => dlg.file_delete(index),
-        None => false,
-    }
-}
+#[path = "lanview_files.rs"]
+mod files;
+pub(crate) use files::ask_saved_game;
+pub use files::{delete_saved_game, file_dialog, load_saved_game};
 
 /// The game room's Game Type chosen as the lobby's combo box chooses it (`EELobbyGameOptionsCtrl::ChangeGameType`):
 /// a saved game (1) through the lobby's file dialog, the room reverting when it is cancelled. The host's only.
@@ -1975,6 +1995,31 @@ mod tests {
         assert_eq!(rx.try_recv().unwrap(), DialogAnswer::cancel());
         assert_eq!(dialog_depth(), 1);
         assert_eq!(active_dialog().unwrap().kind, LobbyDialogKind::MessageBox);
+    }
+
+    #[test]
+    fn terms_prompt_reads_and_keeps_both_pages_until_accept_or_decline() {
+        let dir = std::env::temp_dir().join(format!("ee_won_lobby_terms_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (sys, game) = (dir.join("system.txt"), dir.join("game.txt"));
+        std::fs::write(&sys, b"System\r\nterms").unwrap();
+        std::fs::write(&game, b"Game terms").unwrap();
+        let paths = [sys.to_str().unwrap().as_bytes().to_vec(), game.to_str().unwrap().as_bytes().to_vec()];
+        let (tx, rx) = std::sync::mpsc::channel();
+        let accept = tx.clone();
+        ask_terms(paths.clone(), move |yes| accept.send(yes).unwrap());
+        std::fs::remove_file(sys).unwrap();
+        assert_eq!(active_dialog_kind(), Some(LobbyDialogKind::TermsOfUse));
+        assert_eq!(active_dialog_details(LobbyDialogKind::TermsOfUse), "System\nterms\n\nGame terms");
+        assert_eq!(active_dialog_details(LobbyDialogKind::Credits), "");
+        end_dialog(true);
+        assert!(rx.try_recv().unwrap());
+        ask_terms(paths, move |yes| tx.send(yes).unwrap());
+        assert_eq!(active_dialog_details(LobbyDialogKind::TermsOfUse), "Game terms");
+        end_dialog(false);
+        assert!(!rx.try_recv().unwrap());
+        std::fs::remove_file(game).unwrap();
+        std::fs::remove_dir(dir).unwrap();
     }
 
     #[test]

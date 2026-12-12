@@ -229,7 +229,7 @@ fn the_completions() {
 fn init_only_looks_up_remaining_toolkit_dialogs() {
     let names =
         |kind| dialogs(kind).iter().map(|r| (r.slot, r.kind, r.name.to_str().unwrap(), r.line)).collect::<Vec<_>>();
-    assert_eq!(names(K::Account), [(0, Dk::Credits, "CreditsDialog", 43), (1, Dk::Tou, "TOUDialog", 44)]);
+    assert!(dialogs(K::Account).is_empty());
     assert!(dialogs(K::Init).is_empty());
     assert!(dialogs(K::Lan).is_empty());
     // Keep the remaining routing slots stable.
@@ -245,7 +245,6 @@ fn init_only_looks_up_remaining_toolkit_dialogs() {
     assert_eq!(names(K::Staging), [(0, Dk::CreateGame, "CreateGameDialog", 41)]);
     assert!(dialogs(K::Dialog).is_empty());
     // the files a missing dialog's error names
-    assert!(dialogs(K::Account).iter().all(|r| r.file.to_str().unwrap().ends_with("\\WONLobby\\AccountLogic.cpp")));
     assert!(dialogs(K::Routing).iter().all(|r| r.file.to_str().unwrap().ends_with("\\WONLobby\\RoutingLogic.cpp")));
     assert!(dialogs(K::Staging).iter().all(|r| r.file.to_str().unwrap() == "StagingLogic.cpp"));
     // every slot within the shell's six, none twice in a kind

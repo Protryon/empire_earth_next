@@ -274,11 +274,8 @@ const fn row(slot: i32, kind: Dk, name: &'static CStr, file: &'static CStr, line
     DialogRow { slot, kind, name, file, line }
 }
 
-const ACCOUNT_FILE: &CStr = c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\AccountLogic.cpp";
 const ROUTING_FILE: &CStr = c"C:\\EEX\\Empire Earth\\WONAPI\\WONLobby\\RoutingLogic.cpp";
 
-static ACCOUNT_DIALOGS: [DialogRow; 2] =
-    [row(0, Dk::Credits, c"CreditsDialog", ACCOUNT_FILE, 43), row(1, Dk::Tou, c"TOUDialog", ACCOUNT_FILE, 44)];
 static ROUTING_DIALOGS: [DialogRow; 4] = [
     row(1, Dk::AdminAction, c"AdminActionDialog", ROUTING_FILE, 126),
     row(2, Dk::BadUser, c"BadUserDialog", ROUTING_FILE, 127),
@@ -290,10 +287,10 @@ static STAGING_DIALOGS: [DialogRow; 1] = [row(0, Dk::CreateGame, c"CreateGameDia
 /// dlglogic.rs `Init`).
 pub fn dialogs(kind: EeWonLogicShellKind) -> &'static [DialogRow] {
     match kind {
-        EeWonLogicShellKind::Account => &ACCOUNT_DIALOGS,
         EeWonLogicShellKind::Routing => &ROUTING_DIALOGS,
         EeWonLogicShellKind::Staging => &STAGING_DIALOGS,
-        EeWonLogicShellKind::Lan
+        EeWonLogicShellKind::Account
+        | EeWonLogicShellKind::Lan
         | EeWonLogicShellKind::Init
         | EeWonLogicShellKind::Dialog
         | EeWonLogicShellKind::Ping => &[],
@@ -797,40 +794,6 @@ fn ask(logic: usize, slot: i32, then: impl FnOnce(crate::lanview::DialogAnswer) 
     crate::lobbyprv::dlg_begin(cpp, Box::new(move |result| then(d.answer(result))));
 }
 
-/// AccountLogic's ShowCredits without its nested loop: the credits reset and scrolling, the dialog begun (an
-/// external UI shows it as the lobby's Credits), its scrolling stopped once it has ended.
-pub(crate) fn show_credits(logic: usize) {
-    use crate::lobbydlg::EeWonLobbyDlgCall as LD;
-    let shell = std::ptr::with_exposed_provenance_mut(logic);
-    let _ = dlg_lcall(shell, ACCOUNT_CREDITS, LD::ResetScrolling, 0, 0);
-    let _ = dlg_lcall(shell, ACCOUNT_CREDITS, LD::StartScrolling, 0, 0);
-    let Some((d, cpp)) = dialog(shell, ACCOUNT_CREDITS) else { return };
-    let shown = crate::lanview::push_dialog(crate::lanview::LobbyDialogKind::Credits, 0, 0);
-    crate::lobbyprv::dlg_begin(
-        cpp,
-        Box::new(move |_| {
-            drop(shown);
-            d.call(LD::StopScrolling, 0, 0, 0);
-        }),
-    );
-}
-
-/// AccountLogic's terms of use asked (`Reset`, then the dialog, which an external UI shows as the lobby's Terms of
-/// Use): `then` gets whether they were accepted (the dialog's 1) once it has ended; without the dialog at once, not.
-pub(crate) fn ask_tou(logic: usize, then: impl FnOnce(bool) + Send + 'static) {
-    let shell = std::ptr::with_exposed_provenance_mut(logic);
-    let _ = dlg_lcall(shell, ACCOUNT_TOU, crate::lobbydlg::EeWonLobbyDlgCall::Reset, 0, 0);
-    let Some((_, cpp)) = dialog(shell, ACCOUNT_TOU) else { return then(false) };
-    let shown = crate::lanview::push_dialog(crate::lanview::LobbyDialogKind::TermsOfUse, 0, 0);
-    crate::lobbyprv::dlg_begin(
-        cpp,
-        Box::new(move |result| {
-            drop(shown);
-            then(result == 1);
-        }),
-    );
-}
-
 /// The routing logic's dialog asked: `then` gets its answer once it has ended (an external UI's for the add friend
 /// and password dialogs, else its own controls').
 pub(crate) fn ask_route_dialog(
@@ -870,8 +833,6 @@ const ROUTING_ADMIN_ACTION: i32 = 1;
 const ROUTING_BAD_USER: i32 = 2;
 const ROUTING_CREATE_ROOM: i32 = 3;
 const ROUTING_ROOM: i32 = 4;
-const ACCOUNT_CREDITS: i32 = 0;
-const ACCOUNT_TOU: i32 = 1;
 const STAGING_CREATE_GAME: i32 = 0;
 /// The staging kind's slots (`kStagingGame`, `kStagingMyClient`, `kStagingJoinOp`: WONLobbyStaging.h).
 const STAGING_GAME: i32 = 0;

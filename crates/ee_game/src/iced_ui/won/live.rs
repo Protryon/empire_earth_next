@@ -33,17 +33,17 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) {
     let model = ee_won_lobby::lanview::model_dialog_active();
     let depth = ee_won_lobby::lanview::dialog_depth();
     let internet_dialog = matches!(
-        ee_won_lobby::lanview::active_dialog().map(|d| d.kind),
+        ee_won_lobby::lanview::active_dialog_kind(),
         Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits)
     );
-    let won_dialogs_on = ScreenId::WonDialogs.is_enabled() || (internet_dialog && ScreenId::WonInternet.is_enabled());
-    if !(model || (won_dialogs_on && depth > 0)) && lobby_covered() && lobbyrun::modal_open() {
+    let owner = if internet_dialog { ScreenId::WonInternet } else { ScreenId::WonDialogs };
+    if !(model || (owner.is_enabled() && depth > 0)) && lobby_covered() && lobbyrun::modal_open() {
         super::super::mailbox(|m| m.stack.clear());
     }
     let rest = event
         .filter(|e| {
             if model && super::dialog_input(e.input.event_type) {
-                if super::super::mailbox(|m| m.stack.last() == Some(&ScreenId::WonDialogs)) {
+                if super::super::mailbox(|m| m.stack.last() == Some(&owner)) {
                     offer_lobby(e);
                 }
                 return false;
@@ -59,9 +59,8 @@ pub(in super::super) fn lobby_screens() -> Option<Vec<ScreenId>> {
     use ee_won_lobby::lanview::LobbyDialogKind;
     let shown = crate::won_glue::ee_app_won_lobby_state(1) && ee_won_lobby::lanview::is_open();
     let state = shown.then(|| {
-        let dlg = ee_won_lobby::lanview::active_dialog();
-        let internet_dialog =
-            matches!(dlg.as_ref().map(|d| d.kind), Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
+        let dlg = ee_won_lobby::lanview::active_dialog_kind();
+        let internet_dialog = matches!(dlg, Some(LobbyDialogKind::TermsOfUse | LobbyDialogKind::Credits));
         LobbyState {
             modal: lobbyrun::modal_open(),
             iced_dialog: dlg.is_some() && !internet_dialog,
@@ -145,14 +144,12 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
         ee_won_lobby::lanview::internet_is_moderator()
     }
 
-    // the terms of use and the credits are the servers' too (none yet: the screen shows the lobby's request to
-    // agree to the terms)
     fn tou_text(&mut self) -> String {
-        String::new()
+        ee_won_lobby::lanview::active_dialog_details(ee_won_lobby::lanview::LobbyDialogKind::TermsOfUse)
     }
 
     fn credits_text(&mut self) -> String {
-        String::new()
+        ee_won_lobby::lanview::active_dialog_details(ee_won_lobby::lanview::LobbyDialogKind::Credits)
     }
 
     fn rooms(&mut self) -> Vec<won_internet::WonRoomRow> {
@@ -236,8 +233,8 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
 
     fn active_sub_view(&mut self) -> Option<won_internet::WonSubView> {
         use ee_won_lobby::lanview::LobbyDialogKind;
-        if let Some(d) = ee_won_lobby::lanview::active_dialog() {
-            match d.kind {
+        if let Some(kind) = ee_won_lobby::lanview::active_dialog_kind() {
+            match kind {
                 LobbyDialogKind::TermsOfUse => return Some(won_internet::WonSubView::TermsOfUse),
                 LobbyDialogKind::Credits => return Some(won_internet::WonSubView::Credits),
                 _ => {}

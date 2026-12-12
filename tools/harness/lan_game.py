@@ -408,6 +408,18 @@ def capture_file_dialog(g):
     time.sleep(1)
     fixture_game.wait_iced_synced(g, 'the file dialog drawn')
     g.capture('dialog-file', view=lobby_view)
+    # A model question over the file picker owns the clicks until it is answered. Cancel must
+    # uncover the same picker and leave the staged saves intact.
+    if 'won_file_delete' in iced_keys(g.raw()):
+        g.iclick('won_file_row_0', 'select the first saved game')
+        g.iclick('won_file_delete', 'ask to delete the saved game')
+        g.wait_lobby(lambda s: s.get('won_dialog') == 'yes_no', 'the delete question', 30)
+        g.iclick('won_confirm_cancel', 'keep the saved game')
+        g.wait_lobby(lambda s: s.get('won_dialog') == 'lobby_file', 'the file picker restored', 30)
+        g.iced_index('won_file_row_1', 'both saved games still listed')
+        folder = fixture_game.STAGE / 'Data' / 'Saved Games'
+        if not all((folder / f'{name}.ees').is_file() for name in FIXTURE_SAVES):
+            raise RuntimeError('cancelling delete removed a staged saved game')
     close_lobby_dialog(g, 'lobby_file', 'won_file_cancel')
 
 
@@ -434,21 +446,16 @@ def capture_staging_team_chat(host, joiner, staging_iced=False):
 
 
 def capture_leave_confirm(g, iced):
-    """The host's Leave in the staging room: the lobby asks to dissolve the game (stagingobj leave_game: lobbyops
-    YesNo, drawn by the lobby or by iced WonDialogs' Confirm); captured, answered No (the game stays)."""
+    """Capture the host's dissolve question and answer No to stay in the game."""
     if iced:
         g.iclick('ws_leave', 'Leave')
     else:
         g.wonclick(ID_LEAVE, 'Leave')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'yes_no', 'the dissolve question', 60)
-    if iced:
-        g.iced_index('won_confirm_cancel', 'the iced question')
+    g.iced_index('won_confirm_cancel', 'the iced question')
     time.sleep(1)
     g.capture('dialog-confirm', view=lobby_view)
-    if iced:
-        g.iclick('won_confirm_cancel', 'No (stay)')
-    else:
-        g.wonclick(ID_CANCEL, 'No (stay)')
+    g.iclick('won_confirm_cancel', 'No (stay)')
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) is None and s['lobby'] is not None and s['lobby']['game'] == 1,
                  'the question answered, still in the game', 60)
 
@@ -822,10 +829,7 @@ def join_password(g):
     g.wait_lobby(lambda s: lobby_dialog(g.raw()) == 'message_box', 'the wrong password message', 90)
     time.sleep(1)
     g.capture('dialog-error', view=lobby_view)
-    if 'won_error_back' in iced_keys(g.raw()):
-        g.iclick('won_error_back', 'OK (the message)')
-    else:
-        g.wonclick(ID_CANCEL, 'OK (the message)')
+    g.iclick('won_error_back', 'OK (the message)')
     g.iced_index('won_password_input', 'the password prompt again', timeout=60)
     g.itype('won_password_input', GAME_PASSWORD, 'the password')
     g.iclick('won_password_ok', 'OK (the password)')

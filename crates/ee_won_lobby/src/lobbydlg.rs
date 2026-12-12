@@ -1635,26 +1635,6 @@ impl EeWonLobbyDlg {
         (0..n).map(|i| self.op(Op::ListGetItem, list, i, 0)).collect()
     }
 
-    /// The position of the list control `slot`'s selected item.
-    fn list_selected(&self, slot: usize, items: &[isize]) -> Option<usize> {
-        let list = self.ctl(slot);
-        let item = if list != 0 { self.op(Op::ListGetSel, list, 0, 0) } else { 0 };
-        if item == 0 {
-            return None;
-        }
-        items.iter().position(|&i| i == item)
-    }
-
-    /// The list control `slot`'s item `index` selected (as a click on it selects it).
-    fn list_select(&self, slot: usize, index: usize) -> bool {
-        let list = self.ctl(slot);
-        if list == 0 || index >= self.list_items(slot).len() {
-            return false;
-        }
-        self.op(Op::ListSetSel, list, index as isize, 1);
-        true
-    }
-
     /// EELobbyConnectDialog: its lines' slots and images, in the list's order.
     pub(crate) fn connect_lines(&self) -> Vec<(u8, ConnectLine)> {
         if self.kind != EeWonLobbyDlgKind::Connect {
@@ -1675,38 +1655,6 @@ impl EeWonLobbyDlg {
                 (slot, line)
             })
             .collect()
-    }
-
-    /// EELobbyFileDialog: its entries (the files' names without the extension), in the list's order, and the
-    /// selected one.
-    pub(crate) fn file_entries(&self) -> (Vec<String>, Option<usize>) {
-        if self.kind != EeWonLobbyDlgKind::File {
-            return (Vec::new(), None);
-        }
-        let items = self.list_items(FD_LIST);
-        let names = items.iter().map(|&item| self.item_text(item).iter().map(|&b| b as char).collect()).collect();
-        let selected = self.list_selected(FD_LIST, &items);
-        (names, selected)
-    }
-
-    /// EELobbyFileDialog: entry `index` selected (none: the selection as it is), then Load's press (the saved game
-    /// loaded; the dialog ends when it was).
-    pub(crate) fn file_load(&self, index: Option<usize>) -> bool {
-        if self.kind != EeWonLobbyDlgKind::File || index.is_some_and(|i| !self.list_select(FD_LIST, i)) {
-            return false;
-        }
-        self.load_selected_file();
-        true
-    }
-
-    /// EELobbyFileDialog: entry `index` selected (none: the selection as it is), then Delete's press (its question
-    /// first).
-    pub(crate) fn file_delete(&self, index: Option<usize>) -> bool {
-        if self.kind != EeWonLobbyDlgKind::File || index.is_some_and(|i| !self.list_select(FD_LIST, i)) {
-            return false;
-        }
-        self.delete_selected_file();
-        true
     }
 
     /// HandleComponentEvent: Delete (after a yes) removes the file and its entry; Load or a left double click
