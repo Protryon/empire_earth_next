@@ -13,8 +13,6 @@ pub(crate) use player_list::PlayerList;
 
 // ---- the host's ops (three handles, four integers and four floats)
 
-/// The control p0 deleted (none: nothing).
-pub const EE_SCREENS_SEPL_OP_DELETE: u32 = 2;
 /// The game options' rules: -> f-less i0 minimum, i1 maximum, i2 default of the unit limit.
 pub const EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES: u32 = 30;
 /// -> `gWorld.GetNumPlayers()` / whether player i0 exists / `gMaxPlayers`.
@@ -1412,9 +1410,6 @@ mod tests {
                 EE_SCREENS_SEPL_OP_UNIT_LIMIT_RULES => {
                     *i = [100, 1200, 500, 0];
                     0
-                }
-                EE_SCREENS_SEPL_OP_DELETE => {
-                    panic!("Players must not allocate toolkit controls")
                 }
                 EE_SCREENS_SEPL_OP_NUM_PLAYERS => self.players as i32,
                 EE_SCREENS_SEPL_OP_PLAYER_EXISTS => ((i[0] as u32) < self.players) as i32,

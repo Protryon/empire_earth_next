@@ -336,10 +336,6 @@ pub(crate) fn tp_ce_question(m: usize, form: usize, index: u32, t: EeScreensShim
     question(ui(m), text(t), ui(form), answer(EE_SCREENS_QA_CE_YES, index), answer(EE_SCREENS_QA_CE_NO, index))
 }
 
-/// `delete control` (a `UIControl*` no form holds).
-pub(crate) fn control_delete(control: usize) {
-    direct::control_delete(ui(control));
-}
 /// `delete key` (a `UIHotKey*`).
 pub(crate) fn hot_key_delete(key: usize) {
     ee_base::input::hotkeyobj::EeUiHotKey::destroy(HotKey(key));

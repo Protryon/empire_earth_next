@@ -93,7 +93,7 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
         return r;
     }
     // (the C++ host, `ee_screenscpp_sepl`, is gone since UI round 14: an op nothing answers is 0, as its default was)
-    crate::screens::editor_more_direct::sepl(op, q, i).unwrap_or(0)
+    crate::screens::editor_more_direct::sepl(op, i).unwrap_or(0)
 }
 
 // ---------------------------------------------------------------------------------------- the object screen's host
