@@ -2,10 +2,10 @@
 
 Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by `python3 -I tools/iced_view_coverage.py --check`.
 
-- **Total reachable iced views**: 111
+- **Total reachable iced views**: 112
 - **Covered by live parity milestone**: 99
-- **Explicitly excluded (with reason)**: 12
-- **Backed by snapshot golden**: 110/111
+- **Explicitly excluded (with reason)**: 13
+- **Backed by snapshot golden**: 111/112
 - **`dbuiforms.csv` forms audited**: 38/38
 
 ## Reachable Views
@@ -84,6 +84,7 @@ Source of truth: [`docs/progress/iced-views.json`](iced-views.json). Verified by
 | `editor_hidden_ui` | `editor_triggers` | — | Scenario Editor — Hide UI State | `iced:editor-hidden-ui` | `scenario_editor_hidden_ui` | `scenario_editor_tests::golden_snapshots_for_editor_tabs_and_hidden_ui` |  |
 | `won_internet_root` | `won_internet` | 31 | WON Root / Multiplayer Entry Screen (Init Failed: no WON server reachable) | `won:host-lobby-open` (+ `won:joiner-lobby-open`) | `won_internet_root_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
 | `won_internet_login` | `won_internet` | 31 | WON Internet — Login Screen | `won:host-internet-login` | `won_internet_login_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |
+| `won_internet_login_help` | `won_internet` | 31 | WON Internet — Login Help | — | `won_login_help_1024x768` | `won_internet_tests::login_help_opens_the_local_page_without_requesting_terms` | The frozen original login capture shows announcements. No original Login Help page was captured before the legacy renderer was removed. |
 | `won_internet_lost_username` | `won_internet` | 31 | WON Internet — Lost Username | — | `won_login_lost_username_1024x768` | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Username panel was captured before the legacy renderer was removed. |
 | `won_internet_lost_password` | `won_internet` | 31 | WON Internet — Lost Password | — | `won_login_lost_password_1024x768` | `won_internet_tests::login_help_forms_route_only_valid_input_for_the_visible_panel` | The frozen original login capture shows the sign-in form. No original Lost Password panel was captured before the legacy renderer was removed. |
 | `won_internet_create_account` | `won_internet` | 36 | WON Internet — Create Account Screen | `won:host-internet-create-account` | `won_internet_create_account_1024x768` | `won_internet_tests::pixels_login_and_internet_lobby_800x600_and_1024x768` |  |

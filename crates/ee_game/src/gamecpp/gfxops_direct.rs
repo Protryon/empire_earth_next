@@ -43,9 +43,6 @@ mod stubs {
     pub(crate) fn window_size(_: bool) -> u32 {
         0
     }
-    pub(crate) fn target_size(_: bool) -> u32 {
-        0
-    }
     pub(crate) fn surface_lock(_: P, _: bool) {}
     pub(crate) fn visible_rect(_: bool) -> (u32, u32) {
         (0, 0)
@@ -121,7 +118,7 @@ mod imp {
     use ee_base::math::types::{GeColor, GeRectangle, GeVector};
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
     use ee_render::dx7::surfobj::{ee_dx7sf_lock, ee_dx7sf_unlock};
-    use ee_render::ge::cppobj::{self, plain};
+    use ee_render::ge::cppobj::plain;
     use ee_render::ge::game_hosts::ee_ge_game_prim_new;
     use ee_render::ge::light::{
         ee_ge_light_set_color, ee_ge_light_set_direction, ee_ge_light_set_intensity, EeGeLight,
@@ -263,10 +260,6 @@ mod imp {
         pref::<u32>(&gobj::gScreenIndex)
     }
 
-    fn render_target(screen: u32) -> usize {
-        ge::rs(rasterizer(), screen).render_target as usize
-    }
-
     pub(crate) fn show_all_backgrounds(show: bool) {
         use crate::screens::main_form as mf;
         let which = if show { mf::EE_SCREENS_MF_DO_SHOW_BACKGROUNDS } else { mf::EE_SCREENS_MF_DO_HIDE_BACKGROUNDS };
@@ -319,7 +312,6 @@ mod imp {
     enum GfxCmd<'a> {
         ScreenLine(f32, f32, f32, f32, f32, f32),
         WindowSize(bool),
-        TargetSize(bool),
         SurfaceLock(P, bool),
         SurfaceLoadPng(P, P),
         GobjFrameCount(P, usize),
@@ -364,9 +356,6 @@ mod imp {
                     r as i64
                 }
                 GfxCmd::WindowSize(height) => ee_ge_win_size(plain(game_window()), height) as i64,
-                GfxCmd::TargetSize(height) => {
-                    cppobj::surface_logical_size(render_target(screen_index()), height) as i64
-                }
                 GfxCmd::SurfaceLock(p, lock) => {
                     if lock {
                         ee_dx7sf_lock(ge::sf(p));
@@ -438,9 +427,6 @@ mod imp {
     }
     pub(crate) fn window_size(height: bool) -> u32 {
         exec(GfxCmd::WindowSize(height)) as u32
-    }
-    pub(crate) fn target_size(height: bool) -> u32 {
-        exec(GfxCmd::TargetSize(height)) as u32
     }
     pub(crate) fn surface_lock(p: P, lock: bool) {
         exec(GfxCmd::SurfaceLock(p, lock));

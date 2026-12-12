@@ -114,6 +114,17 @@ fn the_paint_areas() {
 }
 
 #[test]
+fn tech_rebuild_reads_the_editor_filter_and_display_epochs_in_both_states() {
+    let mut f = Fake::default();
+    f.answer("sh_tech_filter", &[3, 0]).answer("sh_display_epochs", &[1, 0]);
+    for value in [1, 0] {
+        for id in [0x14d, 0x15e] {
+            assert_eq!(run(&mut f, EE_SCREENS_SH_FORM_CHECKED, id, 0, [0.0; 4]).0, Some(value));
+        }
+    }
+}
+
+#[test]
 fn the_rest_of_the_shells_round_9() {
     // the listed files, their extensions cut; the numbered lines
     let mut f = Fake::default();

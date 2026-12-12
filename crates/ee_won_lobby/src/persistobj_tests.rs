@@ -216,29 +216,23 @@ fn users_by_name_and_the_current_user() {
     // again: the same record, its id kept, its time stamped
     let t = unsafe { (*ann).last_use };
     assert_eq!(call(&mut p, C::AddUser, "aNN", "x", 0, 0), ann as isize);
-    assert!(unsafe { (*ann).last_use } > t);
+    assert!(call(&mut p, C::UserLastUseAt, "", "", 0, 0) > t as isize);
     assert_eq!(unsafe { &*ann }.password, u("x"));
     p.prefs.set_current_user(2);
     assert_eq!(call(&mut p, C::CurrentUser, "", "", 0, 0), bob as isize);
 }
 
 #[test]
-fn the_hosts_ops_answer_from_the_object() {
-    use crate::lobbyctl::{EeWonLobbyCtlOp as O, EeWonLobbyCtlPref as P};
+fn model_preferences_feed_the_routing_and_lobby_hosts() {
+    use EeWonPersistCall as C;
     let q = PersistRef::new(*make(false));
-    assert_eq!(ctl_op(Some(&q), O::PrefGet, P::ConnectionSpeed as isize, 0), Some(25));
-    ctl_op(Some(&q), O::PrefSet, P::ConnectionSpeed as isize, 70_056);
-    assert_eq!(ctl_op(Some(&q), O::PrefGet, P::ConnectionSpeed as isize, 0), Some(70_056 & 0xffff));
-    ctl_op(Some(&q), O::PrefSet, P::AutoPingGames as isize, 5);
-    assert_eq!(ctl_op(Some(&q), O::PrefGet, P::AutoPingGames as isize, 0), Some(1));
+    assert_eq!(num_call(Some(&q), C::ConnectionSpeed, 0, 0), 25);
+    num_call(Some(&q), C::ChangeConnectionSpeed, 70_056, 0);
+    assert_eq!(num_call(Some(&q), C::ConnectionSpeed, 0, 0), 70_056 & 0xffff);
+    num_call(Some(&q), C::ChangeFlag, F::AutoPingGames as i64, 1);
+    assert_eq!(num_call(Some(&q), C::Flag, F::AutoPingGames as i64, 0), 1);
     assert_eq!(route_op(Some(&q), crate::routelogic::EeWonRouteLogicOp::Pref, 4, 0), Some(1));
-    // the C++'s Pref values
     assert_eq!(route_op(Some(&q), crate::routelogic::EeWonRouteLogicOp::Pref, 8, 0), None);
-    assert_eq!(ctl_op(Some(&q), O::MGet, 0, 0), None);
     assert_eq!(lobby_op(Some(&q), crate::lobbyhost::EeWonLobbyOp::ShowConfirmations), Some(1));
-    drop(q);
-    // without lobby data: the functions' defaults
-    assert_eq!(ctl_op(None, O::PrefGet, P::ConnectionSpeed as isize, 0), Some(50));
-    // the drivers never set the game's function: their hosts answer
-    assert_eq!(game_ctl_op(O::PrefGet, 0, 0), None);
+    assert_eq!(num_call(None, C::ConnectionSpeed, 0, 0), 50);
 }

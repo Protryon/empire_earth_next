@@ -376,8 +376,6 @@ ops! {
     mgr_form_rect => |o, a, b, f| { form_rect(p(a), f); 0 };
     /// `a->GetFormID()`.
     mgr_form_id => |o, a, b, f| ul(form_call(p(a), F::FormId, 0, 0));
-    /// `a->GetUseGDIForText()`.
-    mgr_form_use_gdi => |o, a, b, f| bl(form_call(p(a), F::UseGdiForText, 0, 0));
     /// `a->GetKeyboardCaptured()`.
     mgr_form_keyboard => |o, a, b, f| form_call(p(a), F::KeyboardCaptured, 0, 0);
     /// `a->GetMouseCaptured()`.

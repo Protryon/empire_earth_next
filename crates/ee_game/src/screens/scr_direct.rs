@@ -28,7 +28,7 @@ use ee_ui::managerobj::EeUiManagerCall;
 
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::hud_direct::{label_set_text, label_text, CppWide};
-use crate::screens::ui_ids::{EEChatControl, EEFormID, EEMainGameControl};
+use crate::screens::ui_ids::{EEChatControl, EEFormID};
 use crate::screens::ui_objects;
 
 fn ui(p: usize) -> UiCpp {
@@ -84,11 +84,6 @@ fn ge_text(text: isize) -> *mut EeGeText {
 
 /// `form->GetControl(control)`.
 pub(crate) fn form_control(form: usize, control: u32) -> usize {
-    ctl(ui(form), control) as usize
-}
-
-/// `reinterpret_cast<EEUIFMainGame*>(form)->GetControl(control)`.
-pub(crate) fn sci_main_control(form: usize, control: u32) -> usize {
     ctl(ui(form), control) as usize
 }
 
@@ -219,11 +214,6 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
     direct::background_call(b as UiCpp, EeUiBgCall::SetVisibility, visible as isize, 0);
 }
 
-/// `gUIManager->GetMainGameForm()->GetControl(kMainGameLargeCivBuilderAlert)`.
-pub(crate) fn cbh_main_alert_button() -> usize {
-    ctl(main_form(), EEMainGameControl::kMainGameLargeCivBuilderAlert as u32) as usize
-}
-
 // ---- controls
 
 /// `form->GetControl(kChatTextEditBox)->SetTriggerEvent(kControlTriggerEnterPressed, event)`.
@@ -271,11 +261,6 @@ pub(crate) fn button_font(form: usize, control: u32) -> usize {
     }
     // SAFETY: a live text
     unsafe { ee_ge_text_font(t) as usize }
-}
-
-/// `static_cast<UIBlinkingButton*>(button)->SetIsBlinking(value)`.
-pub(crate) fn cbh_button_blink(button: usize, value: bool) {
-    direct::button_call(ui(button), EeUiButtonCall::BlinkSetIsBlinking, value as isize, 0);
 }
 
 // ---- hot keys

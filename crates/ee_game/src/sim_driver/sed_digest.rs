@@ -1111,6 +1111,16 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
+        if snapshot.player_headings.is_display_epochs(i) {
+            if group < 0 || group == 5 {
+                out.push(format!(
+                    "  c{i} UICheckBox id=0x15e ix={i} g={} r=5,370,154,389 m=1 bg=0.4,0,0,0 b=0 h=0 k={} fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}' e1=EEScreenEvent e2=EEScreenEvent",
+                    player_groups[1], u8::from(snapshot.display_epochs),
+                    editor_string(crate::screens::editor_players::EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS)
+                ));
+            }
+            continue;
+        }
         if snapshot.player_headings.is_max_players(i) {
             if group < 0 || group == 4 {
                 let counts = snapshot.player_counts;

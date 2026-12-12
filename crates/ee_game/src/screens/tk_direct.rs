@@ -751,14 +751,6 @@ pub(crate) fn mfb_background_contains(b: usize, x: f32, y: f32) -> bool {
     let r = unsafe { (*bg(b)).mRectangle };
     x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
 }
-/// `DrawBackground(GetRectangle())` (the kind's draw).
-pub(crate) fn background_draw(b: usize) {
-    // SAFETY: the live background's record
-    let r = unsafe { (*bg(b)).mRectangle };
-    let f = [r.bottom, r.left, r.right, r.top];
-    // SAFETY: as above; four floats (UIF4's order)
-    unsafe { ee_ui::bgobj::ee_ui_bg_virtual(bg(b), ee_ui::bgobj::EeUiBgSlot::Draw, f.as_ptr()) };
-}
 fn rec_form(rec: usize) -> Cpp {
     // SAFETY: the host's live call record
     unsafe { (*(rec as *const FormCallHead)).o.mForm as Cpp }

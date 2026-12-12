@@ -621,6 +621,7 @@ pub enum EeUiOp {
     /// *Pure*: form `a`'s `GetFormID()`.
     MgrFormId = 401,
     /// *Pure*: form `a`'s `GetUseGDIForText()`.
+    #[cfg(test)]
     MgrFormUseGdi = 402,
     /// *Pure*: form `a`'s `GetKeyboardCaptured()` -> the control.
     MgrFormKeyboard = 403,
@@ -639,10 +640,13 @@ pub enum EeUiOp {
     /// *Pure*: texture `a`'s `(float)GetWidth()`, `(float)GetHeight()` -> `f[0]`, `f[1]`.
     MgrTextureSize = 410,
     /// *Pure*: the rasterizer's `GetBlending(source, destination, screen)` -> source | destination << 32.
+    #[cfg(test)]
     MgrBlending = 411,
     /// `TSScheduler::CreateCriticalSection` (assert line `a`) -> the lock.
+    #[cfg(test)]
     MgrLockNew = 420,
     /// `TSScheduler::DestroyCriticalSection(a)`.
+    #[cfg(test)]
     MgrLockDelete = 421,
     /// `LoadTexture("textures\UIControls")` (after the rasterizer's `GetScreen(screen)`) -> the referenced texture.
     MgrTextureLoad = 422,
@@ -682,6 +686,7 @@ pub enum EeUiOp {
     /// in `b` (low, high), its right and top in `c`.
     MgrCandidateOpen = 436,
     /// The rasterizer's `SetBlending(a, b, screen)`.
+    #[cfg(test)]
     MgrSetBlending = 437,
     /// `UIHotKey::UpdatePressedPollAmount()`.
     MgrHotKeyPoll = 438,
@@ -1049,6 +1054,10 @@ impl EeUiOp {
     #[cfg(test)]
     pub fn is_pure(self) -> bool {
         use EeUiOp::*;
+        #[cfg(test)]
+        if matches!(self, MgrFormUseGdi | MgrBlending) {
+            return true;
+        }
         matches!(
             self,
             Rect | MouseLocation
@@ -1130,7 +1139,6 @@ impl EeUiOp {
                 | FormHotKeyMod2
                 | MgrFormRect
                 | MgrFormId
-                | MgrFormUseGdi
                 | MgrFormKeyboard
                 | MgrFormMouse
                 | MgrCtlIme
@@ -1139,7 +1147,6 @@ impl EeUiOp {
                 | MgrWindow
                 | MgrWindowSize
                 | MgrTextureSize
-                | MgrBlending
                 | TblWindowWidth
                 | TblWindowHeight
                 | TblFormById

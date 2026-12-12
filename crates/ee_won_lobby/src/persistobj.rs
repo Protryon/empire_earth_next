@@ -1424,15 +1424,6 @@ pub(crate) fn game_name_ignored(name: &WonText) -> bool {
     call_on(lobby().as_ref(), EeWonPersistCall::IsIgnored, name.units().to_vec(), Vec::new(), 0, 0).0 != 0
 }
 
-/// [`ctl_op`] on the lobby's object, in the game only.
-#[cfg(test)]
-pub(crate) fn game_ctl_op(op: crate::lobbyctl::EeWonLobbyCtlOp, a: isize, b: isize) -> Option<isize> {
-    if in_game() {
-        ctl_op(lobby().as_ref(), op, a, b)
-    } else {
-        None
-    }
-}
 /// [`route_op`] on the lobby's object, in the game only.
 pub(crate) fn game_route_op(op: crate::routelogic::EeWonRouteLogicOp, a: isize, b: isize) -> Option<isize> {
     if in_game() {
@@ -1461,103 +1452,6 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp) -> Option<isize>
         }
         _ => lobby_op(p.as_ref(), op),
     }
-}
-
-/// The options popup's preference (`EeWonLobbyCtlPref`, PrefGet / PrefSet) as its flag; None for the connection
-/// speed (a number) and for no preference.
-#[cfg(test)]
-fn pref_flag(p: isize) -> Option<F> {
-    use crate::lobbyctl::EeWonLobbyCtlPref as P;
-    const PREFS: [P; 12] = [
-        P::CrossPromotion,
-        P::DoAutoAfk,
-        P::AutoPingGames,
-        P::ShowGamesInProgress,
-        P::LobbyMusic,
-        P::LobbySoundEffects,
-        P::ChatSoundEffects,
-        P::StagingSoundEffects,
-        P::ShowConfirmations,
-        P::FilterDirtyWords,
-        P::AnonymousToFriends,
-        P::ConnectionSpeed,
-    ];
-    let p = *PREFS.get(usize::try_from(p).ok()?)?;
-    Some(match p {
-        P::CrossPromotion => F::CrossPromotion,
-        P::DoAutoAfk => F::DoAutoAfk,
-        P::AutoPingGames => F::AutoPingGames,
-        P::ShowGamesInProgress => F::ShowGamesInProgress,
-        P::LobbyMusic => F::LobbyMusic,
-        P::LobbySoundEffects => F::LobbySoundEffects,
-        P::ChatSoundEffects => F::ChatSoundEffects,
-        P::StagingSoundEffects => F::StagingSoundEffects,
-        P::ShowConfirmations => F::ShowConfirmations,
-        P::FilterDirtyWords => F::FilterDirtyWords,
-        P::AnonymousToFriends => F::AnonymousToFriends,
-        // (ctl_op's number)
-        P::ConnectionSpeed => return None,
-    })
-}
-
-/// The lobby controls' ops over the saved settings (LobbyCtrlHost.cpp's and LobbyNetCtrlHost.cpp's cases), for the
-/// controls made by `ee_won_lobbyctl_new_model` in the game (once `ee_won_persist_set_lobby` ran): the answer, or `None` for an op that is not one of them.
-#[cfg(test)]
-pub(crate) fn ctl_op(
-    p: Option<&PersistRef>,
-    op: crate::lobbyctl::EeWonLobbyCtlOp,
-    a: isize,
-    b: isize,
-) -> Option<isize> {
-    let lobby_call = |c, a, b| num_call(p, c, a, b);
-    let flag = |f: F| num_call(p, EeWonPersistCall::Flag, f as i64, 0);
-    use crate::lobbyctl::EeWonLobbyCtlOp as O;
-    use crate::lobbyctl::EeWonLobbyCtlPref as P;
-    use EeWonPersistCall as C;
-    let pref = pref_flag;
-    Some(match op {
-        O::LanBroadcastPort => lan_broadcast_port(p),
-        O::PrefGet => match pref(a) {
-            Some(f) => flag(f),
-            None if a == P::ConnectionSpeed as isize => lobby_call(C::ConnectionSpeed, 0, 0),
-            None => 0,
-        },
-        O::PrefSet => {
-            match pref(a) {
-                Some(f) => lobby_call(C::ChangeFlag, f as i64, i64::from(b != 0)),
-                None if a == P::ConnectionSpeed as isize => lobby_call(C::ChangeConnectionSpeed, b as i32 as i64, 0),
-                None => 0,
-            };
-            0
-        }
-        O::LanNameCount => lobby_call(C::LanNameCount, 0, 0),
-        O::RestoreDefaults => lobby_call(C::RestoreDefaults, 0, 0),
-        O::ResetFilters => lobby_call(C::ResetFilters, 0, 0),
-        O::RemoveLanName => lobby_call(C::RemoveLanName, 0, 0),
-        O::IgnoredCount => lobby_call(C::IgnoredCount, 0, 0),
-        O::FriendCount => lobby_call(C::FriendCount, 0, 0),
-        O::FriendAt => lobby_call(C::FriendAt, a as i64, 0),
-        O::CurrentUser => lobby_call(C::CurrentUser, 0, 0),
-        O::UserCount => lobby_call(C::UserCount, 0, 0),
-        O::UserLastUseAt => lobby_call(C::UserLastUseAt, a as i64, 0),
-        // the texts' calls (R6 WON GUI round 40: the texts are Rust's): a held text out, the texts in
-        O::IgnoredAt => text_out(p, C::IgnoredAt, a as i64),
-        O::UserPassword => {
-            let user = text_call(p, C::FindUser, a, 0, 0) as *const EeWonPersistUser;
-            if user.is_null() {
-                crate::lobbytext::held_units(&[])
-            } else {
-                // SAFETY: a saved user's record (alive while saved)
-                crate::lobbytext::held_units(&unsafe { &*user }.password)
-            }
-        }
-        O::AddUser => {
-            text_call(p, C::AddUser, a, b, 1);
-            0
-        }
-        O::FilterCount => text_call(p, C::FilterCount, a, 0, 0),
-        _ => return None,
-    })
 }
 
 /// A call on the lobby's object with two wide texts' bytes (`wchar_t` units), in the game only (AccountLogic's saved
@@ -1611,13 +1505,6 @@ pub(crate) fn user_text(user: isize, which: i32) -> isize {
 /// `LobbyPC2(c, Txt(t1), Txt(t2), a)`.
 fn text_call(p: Option<&PersistRef>, call: EeWonPersistCall, t1: isize, t2: isize, a: i64) -> isize {
     call_on(p, call, crate::lobbytext::units(t1), crate::lobbytext::units(t2), a, 0).0
-}
-
-/// `LobbyPCText(c, a)` as a held text.
-#[cfg(test)]
-fn text_out(p: Option<&PersistRef>, call: EeWonPersistCall, a: i64) -> isize {
-    let units = call_text_vec(p, call, Vec::new(), a);
-    crate::lobbytext::held_units(&units)
 }
 
 /// RoutingLogic's ops over the saved settings (RoutingLogic.cpp's cases), for the game's logic.

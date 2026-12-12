@@ -46,7 +46,7 @@ pub const EE_SCREENS_SH_LIST_LINE_COUNT: u32 = 0x54;
 pub const EE_SCREENS_SH_LIST_START_LINE: u32 = 0x55;
 /// A list box's `ChangeSelectionIndex(a, false, true)` (virtual).
 pub const EE_SCREENS_SH_LIST_SELECT_SCROLL: u32 = 0x56;
-/// The form's control of id `a`: `GetIsChecked()` (a check box or radio button).
+/// Technology filter or epoch display setting from the owning editor.
 pub const EE_SCREENS_SH_FORM_CHECKED: u32 = 0x57;
 /// Refill both technology lists after applying a change to the player tree.
 pub const EE_SCREENS_SH_FILL_TECH_LISTS: u32 = 0x27;
@@ -77,7 +77,7 @@ pub const EE_SCREENS_SH_TECH_BARS: u32 = 0x61;
 /// The enabled list, the disabled list; Display Epochs (0x15e), the Technologies page (0x14d).
 const TECH_LIST: u32 = 0x154;
 const OTHER_LIST: u32 = 0x155;
-const DISPLAY_EPOCH: i64 = 0x15e;
+pub(crate) const DISPLAY_EPOCH: i64 = 0x15e;
 const BY_TECH: i64 = 0x14d;
 /// "no tech".
 const NONE: i64 = 100_000;

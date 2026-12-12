@@ -1163,6 +1163,21 @@
       ]
     },
     {
+      "id": "won_internet_login_help",
+      "screen": "won_internet",
+      "form_id": 31,
+      "view": "WON Internet — Login Help",
+      "fixture_reach": "lan_game.py --internet-smoke, login screen → Help (host-internet-login-help)",
+      "milestone": null,
+      "exercise": null,
+      "golden": "won_login_help_1024x768",
+      "simulator_test": "won_internet_tests::login_help_opens_the_local_page_without_requesting_terms",
+      "exclusion_reason": "The frozen original login capture shows announcements. No original Login Help page was captured before the legacy renderer was removed.",
+      "code": [
+        "won_sub_view:LoginHelp"
+      ]
+    },
+    {
       "id": "won_internet_lost_username",
       "screen": "won_internet",
       "form_id": 31,

@@ -445,11 +445,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             c.shell_op(control, if icon_bar { EE_SCREENS_SKOP_IB_UPDATE } else { EE_SCREENS_SKOP_SG_REFRESH });
             1
         }
-        EE_SCREENS_MF_OP_DRAW_BACKGROUND => {
-            let background = c.mf_background(rec, a as u32);
-            c.background_draw(background);
-            0
-        }
         EE_SCREENS_MF_OP_FPS => {
             io.f[0] = c.mf_fps(rec);
             0

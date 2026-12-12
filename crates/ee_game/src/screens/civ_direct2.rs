@@ -672,18 +672,6 @@ pub(crate) fn cbh_set_blink_flag(value: bool) {
     }
 }
 
-pub(crate) fn cbh_main_builder_button(form: usize) -> usize {
-    let ctl = ee_ui::direct::control(form as *mut c_void, 5); // kMainGameCivSelectorBuilder
-    if ctl.is_null() {
-        return 0;
-    }
-    if ee_ui::direct::control_is(ctl, ee_ui::controlobj::EeUiControlKind::BlinkingButton) {
-        ctl as usize
-    } else {
-        0
-    }
-}
-
 pub(crate) fn cbh_players_clear() {
     CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner()).clear();
 }

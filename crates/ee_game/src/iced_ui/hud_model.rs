@@ -37,6 +37,9 @@ pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
     help_due: Option<u64>,
+    /// F11 cycles through no clock, game time and FPS.
+    clock_mode: u32,
+    pub(crate) blinking: BTreeMap<u32, u64>,
     pub(crate) player_colors: BTreeMap<u32, [f32; 3]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
@@ -65,6 +68,12 @@ pub(crate) struct HudModel {
 #[cfg(not(test))]
 pub(crate) fn close() {
     super::mailbox::mailbox(|m| m.hud = HudModel::default());
+}
+
+#[cfg(not(test))]
+pub(crate) fn record_blink(index: u32, blinking: bool) {
+    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    super::mailbox::mailbox(|m| m.hud.set_blink(index, blinking, now));
 }
 
 pub(crate) fn record_visible(index: u32, shown: bool) {
@@ -172,6 +181,17 @@ pub(crate) fn owns_control(index: u32) -> bool {
         || super::hud::model_button(index)
 }
 
+/// The HUD hotkey and the periodic label refresh share this mode, even behind a dialog.
+#[cfg(not(test))]
+pub(crate) fn clock_mode(set: Option<u32>) -> u32 {
+    super::mailbox::mailbox(|m| {
+        if let Some(mode) = set {
+            m.hud.clock_mode = mode;
+        }
+        m.hud.clock_mode
+    })
+}
+
 /// Command generation is suppressed while targeting. The cancel button starts hidden.
 #[cfg(not(test))]
 pub(crate) fn cancel_hidden() -> bool {
@@ -248,6 +268,16 @@ pub(crate) fn record_queue_count(slot: u32, count: i32) {
 }
 
 impl HudModel {
+    /// Turning blinking on shows the button. Turning it off preserves its explicit display mode.
+    fn set_blink(&mut self, index: u32, blinking: bool, now: u64) {
+        if !blinking {
+            self.blinking.remove(&index);
+        } else if let std::collections::btree_map::Entry::Vacant(entry) = self.blinking.entry(index) {
+            entry.insert(now);
+            self.shown.insert(index, true);
+        }
+    }
+
     fn set_help(&mut self, text: &[u8], delay_ms: u32, now: u64) {
         let index = super::hud::CTL_HELP_INFO;
         if text.is_empty() {

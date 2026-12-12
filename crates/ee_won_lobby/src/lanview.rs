@@ -6,6 +6,7 @@
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
 mod account;
+pub use crate::account_validation::is_valid_birth_date;
 pub use account::{
     account_profile, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest, ProfileUpdate,
 };
@@ -440,10 +441,15 @@ pub fn return_to_internet() {
     }
 }
 
-/// Switches `LoginScreen`'s right panel to Create Account (`LobbyShowCreateAccount` / page 1).
+/// Route through AccountLogic so the session requests terms before creating an account.
 pub fn open_create_account() {
-    if is_open() {
-        crate::gameprv::ee_won_lobby_show_login_page(1);
+    account::show_panel(crate::lobbyids::ID_ShowCreateAccount);
+}
+
+/// LoginHelpCtrl is a local page, available even if the lobby failed to initialize.
+pub fn open_login_help() {
+    if on_login_screen() {
+        crate::gameprv::open_login_help(document("help/loginhelp.html"));
     }
 }
 
@@ -547,6 +553,7 @@ pub fn internet_remove_restriction(key: RestrictionKey) {
 /// The routing server indexes games by group, independent of the LAN address list.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InternetGame {
+    pub options: Option<GameOptions>,
     pub id: u16,
     pub name: String,
     pub host: String,
@@ -575,6 +582,7 @@ fn internet_game(server: isize, game: isize) -> Option<InternetGame> {
     };
     let count = |field| modelobj::get(game, field).clamp(0, u8::MAX as isize) as u8;
     Some(InternetGame {
+        options: modelobj::shell_ee_ref(game).map(|ee| read_options(&ee)),
         id,
         name: modelobj::text(game, ModelText::GameName).to_string(),
         host: if host == 0 { String::new() } else { modelobj::text(host, ModelText::ClientName).to_string() },
