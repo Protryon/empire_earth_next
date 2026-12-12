@@ -1651,7 +1651,7 @@ struct TextOut<'a> {
 
 impl TextDraw for TextOut<'_> {
     fn draw(&mut self, r: UiRect) -> i32 {
-        self.f.op_rect(Op::FormTextDraw, self.text, r)
+        self.f.op_rect(Op::FormTextDraw, self.text, r) as i32
     }
 }
 
