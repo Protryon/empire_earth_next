@@ -14,7 +14,36 @@ use crate::screens::ui14a_direct::SelectionActions;
 
 struct Host<'a>(&'a SelectionActions);
 
+fn scenario_object(entry: u32) -> Option<ee_sim::ids::ScenarioElementId> {
+    crate::screens::editor_trigx_ffi::scenario_element(ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS, entry)
+}
+
 impl ObjectHost for Host<'_> {
+    fn store_units(&mut self, entry: u32, ids: &[u32]) {
+        use ee_sim::world::unit_arrays::VecMember;
+        if let Some(id) = scenario_object(entry) {
+            ee_sim::scenario::store::with_object_mut(id, |o| o.mUnits.assign(ids));
+        }
+    }
+
+    fn restore_units(&mut self, entry: u32) {
+        // Selection can call back into the scenario. Finish reading its store before selecting live units.
+        let Some(id) = scenario_object(entry) else { return };
+        let ids = ee_sim::scenario::store::with_object(id, |o| o.mUnits.items.clone()).unwrap_or_default();
+        for id in ids {
+            let unit = Ffi.world_unit(u64::from(id));
+            if unit != 0 {
+                crate::screens::editor_calls::sefm_call(
+                    crate::screens::editor_form_ffi::editor_rust() as usize,
+                    crate::screens::editor_form::EE_SCREENS_SEFM_SELECT_UNIT,
+                    0,
+                    unit,
+                    core::ptr::null(),
+                );
+            }
+        }
+    }
+
     fn pointer(&self) -> Pointer {
         Pointer {
             view: crate::screens::obj_direct::view_rect(),
@@ -180,7 +209,7 @@ pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, 
             o.cancel_selection(h);
             o.set_mode(if a != 0 { ObjectMode::Map } else { ObjectMode::Specification })
         }
-        EE_SCREENS_SEOB_CLEAR_UNIT_IDS => o.unit_ids.borrow_mut().clear(),
+        EE_SCREENS_SEOB_CLEAR_UNIT_IDS => o.clear_unit_ids(),
         _ => {}
     }
     0

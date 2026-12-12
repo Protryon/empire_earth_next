@@ -112,13 +112,12 @@ pub(crate) fn scenario_manager() -> *mut c_void {
 
 /// `gWorld.mScenarioManager->GetEntry(list, index)` (0 past the end).
 pub(crate) fn scenario_entry(list: u32, index: u32) -> usize {
-    ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64)
-        .and_then(|mid| {
-            ee_sim::scenario::store::with_manager(mid, |mgr| {
-                mgr.lists.list(list).get(index as usize).map_or(0, |id| id.to_raw() as usize)
-            })
-        })
-        .unwrap_or(0)
+    scenario_element(list, index).map_or(0, |id| id.to_raw() as usize)
+}
+
+pub(crate) fn scenario_element(list: u32, index: u32) -> Option<ee_sim::ids::ScenarioElementId> {
+    let manager = ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64)?;
+    ee_sim::scenario::store::with_manager(manager, |m| m.lists.list(list).get(index as usize).copied())?
 }
 
 /// The ids `p` holds (`n` `uint32_t`s) as the C++ widened them (`std::vector<unsigned long>(p, p + n)`).
@@ -131,11 +130,6 @@ unsafe fn ids_in(p: usize, n: i32) -> Vec<u32> {
     }
     // SAFETY: the contract
     unsafe { core::slice::from_raw_parts(p as *const u32, n as usize) }.iter().map(|&v| v as u32).collect()
-}
-
-thread_local! {
-    /// `sSeobUnits`: the object's units `EE_SCREENS_SEOBX_UNITS_GET` keeps.
-    static SEOB_UNITS: core::cell::RefCell<Vec<u32>> = const { core::cell::RefCell::new(Vec::new()) };
 }
 
 /// The statements on the scenario's records (were the statement hosts' cases: the elements' texts, numbers and
@@ -282,18 +276,6 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 ee_scenario_en_object_set_name(e, &text_in());
                 0
             }
-            EE_SCREENS_SEOBX_SET_UNITS => {
-                let ids = ids_in(p[1], i[0]);
-                store::with_object_mut(eid(), |o| o.mUnits.assign(&ids));
-                0
-            }
-            EE_SCREENS_SEOBX_UNITS_GET => {
-                let v = store::with_object(eid(), |o| o.mUnits.items.clone()).unwrap_or_default();
-                SEOB_UNITS.with(|s| *s.borrow_mut() = v);
-                0
-            }
-            EE_SCREENS_SEOBX_UNITS_COUNT => SEOB_UNITS.with(|s| s.borrow().len() as i32),
-            EE_SCREENS_SEOBX_UNITS_AT => SEOB_UNITS.with(|s| s.borrow()[i[0] as usize] as i32),
             // ee_screenscpp_setrx: the trigger and its entries
             EE_SCREENS_SETRX_SET_NAME => {
                 let t = text_in();

@@ -141,16 +141,8 @@ pub const EE_SCREENS_SEOBX_TYPES_AT: u32 = 210;
 // (211, the object p0's record, went: the editor reads and writes it in the scenario store by id)
 /// The object p0's `SetParent(i1)`.
 pub const EE_SCREENS_SEOBX_SET_PARENT: u32 = 214;
-/// The object p0's `SetName(the text)`, `SetUnits(p1's i0 ids)`.
+/// The object p0's `SetName(the text)`.
 pub const EE_SCREENS_SEOBX_SET_NAME: u32 = 216;
-pub const EE_SCREENS_SEOBX_SET_UNITS: u32 = 217;
-/// The object p0's `GetUnits` into the kept units, their count, unit i0; `gWorld.GetUnit(i0)` (found, an `EEUnit*`);
-/// the editor of control p0's `SelectUnit(p1)`.
-pub const EE_SCREENS_SEOBX_UNITS_GET: u32 = 218;
-pub const EE_SCREENS_SEOBX_UNITS_COUNT: u32 = 219;
-pub const EE_SCREENS_SEOBX_UNITS_AT: u32 = 220;
-pub const EE_SCREENS_SEOBX_WORLD_UNIT: u32 = 221;
-pub const EE_SCREENS_SEOBX_SELECT_UNIT: u32 = 222;
 /// The editor p0's selected unit i0's class's `mNameStringID`.
 pub const EE_SCREENS_SEOBX_SELECTED_NAME_ID: u32 = 224;
 // ---------------------------------------------------------------- the statements: ee_screenscpp_setrx (300..)
@@ -819,8 +811,9 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f3
             | EE_SCREENS_SEOB_OP_OBJ_SET
             | EE_SCREENS_SEOB_OP_OBJ_EXISTS
             | EE_SCREENS_SEOB_OP_OBJ_SET_NAME
-    ) || (EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN..=EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS)
-        .contains(&op);
+            | EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN
+            | EE_SCREENS_SEOB_OP_NAME_TO_EDIT
+    );
     let o = if object_op { find(x, EE_SCREENS_SEETX_OBJECT, 0, 0, [i[0], 0, 0, 0]) } else { 0 };
     if object_op && o == 0 && op != EE_SCREENS_SEOB_OP_OBJ_EXISTS {
         return Some(0);
@@ -881,27 +874,10 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f3
             put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
             0
         }
-        EE_SCREENS_SEOB_OP_OBJ_SET_UNITS => {
-            st(x, EE_SCREENS_SEOBX_SET_UNITS, [o, p[0], 0], [i[1], 0, 0, 0]);
-            0
-        }
         EE_SCREENS_SEOB_OP_OBJ_EXISTS => (o != 0) as i32,
         EE_SCREENS_SEOB_OP_NAME_TO_EDIT => {
             let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
             put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
-            0
-        }
-        EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS => {
-            st(x, EE_SCREENS_SEOBX_UNITS_GET, [o, 0, 0], [0; 4]);
-            let mut k = 0;
-            while k < st(x, EE_SCREENS_SEOBX_UNITS_COUNT, [0; 3], [0; 4]) {
-                let id = st(x, EE_SCREENS_SEOBX_UNITS_AT, [0; 3], [k, 0, 0, 0]);
-                let unit = find(x, EE_SCREENS_SEOBX_WORLD_UNIT, 0, 0, [id, 0, 0, 0]);
-                if unit != 0 {
-                    st(x, EE_SCREENS_SEOBX_SELECT_UNIT, [p[0], unit, 0], [0; 4]);
-                }
-                k += 1;
-            }
             0
         }
         EE_SCREENS_SEOB_OP_TEXT => {

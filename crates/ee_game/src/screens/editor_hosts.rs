@@ -265,27 +265,17 @@ fn window_size(height: bool) -> f32 {
 /// The object screen's statements (`EE_SCREENS_SEOB_OP_*` from 100, `EE_SCREENS_SEOBX_*` from 200).
 pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     let selected = |k: isize| calls::sefm_selected(editor(), k);
-    // SAFETY: (every arm) the statement's contract: a live unit where named
-    unsafe {
-        match op {
-            EE_SCREENS_SEOB_OP_CLEAR_SELECTION => {
-                calls::sefm_call(editor(), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
-            }
-            EE_SCREENS_SEOB_OP_PLAYER_COUNT => {
-                let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
-                return calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT)
-                    as i32;
-            }
-            EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as u32 as isize) as i32,
-            EE_SCREENS_SEOB_OP_SELECTED_COUNT => return selected(-1) as i32,
-            EE_SCREENS_SEOBX_WORLD_UNIT => {
-                found(p[2], Ffi.world_unit(i[0] as u32 as u64));
-            }
-            EE_SCREENS_SEOBX_SELECT_UNIT => {
-                calls::sefm_call(editor(), EE_SCREENS_SEFM_SELECT_UNIT, 0, p[1], core::ptr::null());
-            }
-            _ => return crate::screens::editor_seunx_direct::seobx(op, p, i, f).unwrap_or(0),
+    match op {
+        EE_SCREENS_SEOB_OP_CLEAR_SELECTION => {
+            calls::sefm_call(editor(), EE_SCREENS_SEFM_CLEAR_SELECTION, 0, 0, core::ptr::null());
         }
+        EE_SCREENS_SEOB_OP_PLAYER_COUNT => {
+            let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
+            return calls::sepl_call(players, crate::screens::editor_players_ffi::EE_SCREENS_SEPL_PLAYER_COUNT) as i32;
+        }
+        EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID => return selected(i[0] as u32 as isize) as i32,
+        EE_SCREENS_SEOB_OP_SELECTED_COUNT => return selected(-1) as i32,
+        _ => return crate::screens::editor_seunx_direct::seobx(op, p, i, f).unwrap_or(0),
     }
     0
 }

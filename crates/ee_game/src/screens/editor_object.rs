@@ -3,13 +3,11 @@
 //! Store and load translate between the UI and the scenario
 //! entry, including generated names and the selected unit IDs.
 //!
-//! Selection callbacks may re-enter the screen, so release any model lock or borrow of
-//! the selected unit IDs before calling the host.
+//! Selection callbacks may re-enter the screen. Release the model lock before calling the host.
 
 pub mod selection;
 use crate::screens::editor_form::SharedEditorModel;
 use crate::screens::editor_players::*;
-use core::cell::RefCell;
 use selection::{Gesture, Pointer};
 
 // ---- the object screen's host ops (`ee_screenscpp_seob`)
@@ -28,14 +26,11 @@ pub const EE_SCREENS_SEOB_OP_TRIGGER_TEXT: u32 = 110;
 /// The scenario object i0 (1 from the first): its field i1 (`EE_SCREENS_SEOB_F_*`) -> / set to i2.
 pub const EE_SCREENS_SEOB_OP_OBJ_GET: u32 = 114;
 pub const EE_SCREENS_SEOB_OP_OBJ_SET: u32 = 115;
-/// The scenario object i0 named from the trigger screen's name / given the units p0[..i1] / -> whether it exists.
+/// The scenario object i0 named from the trigger screen's name / -> whether it exists.
 pub const EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN: u32 = 116;
-pub const EE_SCREENS_SEOB_OP_OBJ_SET_UNITS: u32 = 117;
 pub const EE_SCREENS_SEOB_OP_OBJ_EXISTS: u32 = 118;
 /// The trigger screen's name box set to the scenario object i0's name.
 pub const EE_SCREENS_SEOB_OP_NAME_TO_EDIT: u32 = 119;
-/// The scenario object i0's existing units selected in the editor.
-pub const EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS: u32 = 120;
 /// -> the editor's (the form p0) selected unit i0's id / the number of selected units.
 pub const EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID: u32 = 124;
 pub const EE_SCREENS_SEOB_OP_SELECTED_COUNT: u32 = 125;
@@ -222,6 +217,8 @@ impl ObjectFilter {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ObjectFields {
     pub font_height: u32,
+    /// The scenario remembers these IDs even if the displayed list is cleared while switching modes.
+    pub unit_ids: std::sync::Arc<[u32]>,
     pub unit_labels: std::sync::Arc<[String]>,
     pub unit_line: Option<usize>,
     pub families: ObjectTypes,
@@ -290,6 +287,8 @@ impl ObjectCategory {
 }
 
 pub trait ObjectHost: SeplHost {
+    fn store_units(&mut self, entry: u32, ids: &[u32]);
+    fn restore_units(&mut self, entry: u32);
     fn pointer(&self) -> Pointer;
     fn gesture(&mut self, gesture: Gesture);
 
@@ -507,8 +506,6 @@ impl ObjectFlag {
 pub struct Object {
     pub form: usize,
     model: SharedEditorModel,
-    /// the units picked on the map (their ids)
-    pub unit_ids: RefCell<Vec<u32>>,
 }
 
 /// A text from the host (`EE_SCREENS_SEOB_OP_TEXT`); `None` for none.
@@ -545,7 +542,7 @@ impl Object {
         model: SharedEditorModel,
         font_height: f32,
     ) -> Object {
-        let o = Object { form, model, ..Default::default() };
+        let o = Object { form, model };
         let view = h.pointer().view;
         o.model.lock().object_selection = selection::Selection::new(*index, view);
         use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
@@ -580,6 +577,10 @@ impl Object {
         if active {
             h.gesture(Gesture::Cancel);
         }
+    }
+
+    pub fn clear_unit_ids(&self) {
+        self.model.lock().object_fields.unit_ids = Default::default();
     }
 
     pub fn clear_unit_list(&self) {
@@ -632,13 +633,13 @@ impl Object {
     /// `Store`: the controls written into the scenario object of the entry `selection`: its name (the trigger
     /// screen's), the mode, the picked units, the counts (the larger kept no smaller than the other), dynamic, the
     /// owner, family (a unit set by its manager's index), class, parent, the filters and their values.
-    pub fn store<H: SeplHost + ?Sized>(&self, h: &mut H, selection: u32) {
+    pub fn store<H: ObjectHost + ?Sized>(&self, h: &mut H, selection: u32) {
         let e = selection.wrapping_add(1);
         call(h, EE_SCREENS_SEOB_OP_OBJ_NAME_FROM_SCREEN, [0; 3], [e as i32, 0, 0, 0]);
         let v = self.is_select_on_map() as i32;
         obj_set(h, e, EE_SCREENS_SEOB_F_SELECT_ON_MAP, v);
-        let ids = self.unit_ids.borrow().clone();
-        call(h, EE_SCREENS_SEOB_OP_OBJ_SET_UNITS, [ids.as_ptr() as usize, 0, 0], [e as i32, ids.len() as i32, 0, 0]);
+        let ids = self.model.lock().object_fields.unit_ids.clone();
+        h.store_units(e, &ids);
         let (min, max) = self.model.lock().object_fields.counts.store();
         obj_set(h, e, EE_SCREENS_SEOB_F_MIN, min);
         obj_set(h, e, EE_SCREENS_SEOB_F_MAX, max);
@@ -710,8 +711,8 @@ impl Object {
             mode_changed(mode);
         }
         call(h, EE_SCREENS_SEOB_OP_CLEAR_SELECTION, [self.form, 0, 0], [0; 4]);
-        self.unit_ids.borrow_mut().clear();
-        call(h, EE_SCREENS_SEOB_OP_SELECT_OBJECT_UNITS, [self.form, 0, 0], [e as i32, 0, 0, 0]);
+        self.clear_unit_ids();
+        h.restore_units(e);
         let min = obj_get(h, e, EE_SCREENS_SEOB_F_MIN);
         let max = obj_get(h, e, EE_SCREENS_SEOB_F_MAX);
         let value = obj_get(h, e, EE_SCREENS_SEOB_F_DYNAMIC) != 0;
@@ -782,8 +783,8 @@ impl Object {
                 labels.push(label.clone());
                 ids.push(call(h, EE_SCREENS_SEOB_OP_SELECTED_UNIT_ID, [self.form, 0, 0], [i as i32, 0, 0, 0]) as u32);
             }
-            *self.unit_ids.borrow_mut() = ids;
             let mut m = self.model.lock();
+            m.object_fields.unit_ids = ids.into();
             m.object_fields.unit_labels = labels.into();
             m.object_fields.unit_line = None;
         }
@@ -894,10 +895,20 @@ mod tests {
         fields: HashMap<(i32, i32), i32>,
         names: HashMap<i32, Vec<u8>>,
         selected: Vec<(i32, Vec<u8>)>,
+        stored: HashMap<u32, Vec<u32>>,
         log: Vec<(u32, [usize; 3], [i32; 4])>,
     }
 
     impl ObjectHost for Rec {
+        fn store_units(&mut self, entry: u32, ids: &[u32]) {
+            self.stored.insert(entry, ids.to_vec());
+        }
+        fn restore_units(&mut self, entry: u32) {
+            if let Some(ids) = self.stored.get(&entry) {
+                self.selected = ids.iter().map(|&id| (id as i32, format!("Unit {id}").into_bytes())).collect();
+            }
+        }
+
         fn pointer(&self) -> Pointer {
             self.pointer
         }
@@ -993,11 +1004,31 @@ mod tests {
         h.selected = vec![(7, b"Pike".to_vec()), (2, vec![]), (3, b"Citizen".to_vec())];
         o.update_selection(&mut h, 0);
         assert_eq!(&*o.model.lock().object_fields.unit_labels, ["Pike", "Pike", "Citizen"]);
-        assert_eq!(*o.unit_ids.borrow(), [7, 2, 3]);
+        assert_eq!(&*o.model.lock().object_fields.unit_ids, [7, 2, 3]);
         o.model.lock().object_fields.unit_line = Some(2);
         o.clear_unit_list();
         assert!(o.model.lock().object_fields.unit_labels.is_empty());
         assert_eq!(o.model.lock().object_fields.unit_line, None);
+    }
+
+    #[test]
+    fn stored_map_units_round_trip_in_order_independently_of_the_display_list() {
+        let (mut h, o, _) = made();
+        h.selected = vec![(8, b"Citizen".to_vec()), (2, b"Pike".to_vec())];
+        o.update_selection(&mut h, 0);
+        o.clear_unit_list();
+        o.store(&mut h, 0);
+        assert_eq!(h.stored[&1], [8, 2]);
+        o.clear_unit_ids();
+        h.selected.clear();
+        o.load(&mut h, 0, |mode| o.set_mode(mode));
+        let restored = o.model.lock().object_fields.clone();
+        assert_eq!(&*restored.unit_ids, [8, 2]);
+        assert_eq!(&*restored.unit_labels, ["Unit 8", "Unit 2"]);
+        o.clear_unit_ids();
+        o.store(&mut h, 0);
+        assert!(h.stored[&1].is_empty());
+        assert_eq!(&*restored.unit_ids, [8, 2]);
     }
 
     #[test]
@@ -1158,7 +1189,7 @@ mod tests {
         h.selected = vec![(1234, b"Citizen".to_vec()), (7, b"Clubman".to_vec())];
         o.update_selection(&mut h, 0);
         assert_eq!(h.names[&1], b"<Citizen234+>");
-        assert_eq!(*o.unit_ids.borrow(), vec![1234, 7]);
+        assert_eq!(&*o.model.lock().object_fields.unit_ids, [1234, 7]);
         h.selected.clear();
         o.update_selection(&mut h, 0);
         assert_eq!(h.names[&1], format!("<S{}>", EE_SCREENS_SEOB_IDS_NONE).into_bytes());
