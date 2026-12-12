@@ -27,7 +27,9 @@ fn the_hot_keys_and_chat() {
     );
     let mut f = Fake::default();
     f.answer("hot_key_new", &[7]).answer("screen_event_new", &[8]);
-    run(&mut f, EE_SCREENS_OP_CH_SEND_KEYS, 0x33, 0, 0, 0);
+    assert_eq!(run(&mut f, EE_SCREENS_OP_CH_SEND_KEYS, 0x33, 0, 0, 0), None);
+    assert!(f.calls().is_empty());
+    replay_chat_keys(&mut f, FORM, 0x33);
     assert_eq!(
         f.calls(),
         "hot_key_new()\nscreen_event_new(51)\nhot_key_set_key(7, 28)\nhot_key_set_just_pressed(7, 8)\n\

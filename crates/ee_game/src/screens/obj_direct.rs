@@ -213,16 +213,6 @@ const STAGE_OP_TEXTURE: u32 = 1;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 
-// ---- more GEText and GEBitmap statements over controls' rectangles
-
-// ---- the toolkit controls the shims made (LLE/UI round 5): the controls table's makers (`direct::make`) over the
-// same constructor arguments
-
-/// `new UIHotKey`.
-pub(crate) fn hot_key_new() -> usize {
-    direct::hot_key_new().0
-}
-
 /// A plain scratch value `EEScratch<T>(slot)` (zeros until a shim writes it).
 fn scratch<T: Copy>(slot: EeScreensScratch) -> T {
     // SAFETY: the slot's storage, sized and aligned for `T`, a plain type (no constructor: zeros are its value)

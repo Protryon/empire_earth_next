@@ -206,6 +206,13 @@ macro_rules! recorded_calls {
 
 #[cfg(test)]
 recorded_calls! {
+    fn hot_key_new() -> usize;
+    fn hot_key_set_key(key: usize, code: u32);
+    fn hot_key_set_just_pressed(key: usize, event: usize);
+    fn chat_set_enter_trigger(form: usize, event: usize);
+    fn form_add_hot_key(form: usize, key: usize);
+    fn hot_key_delete(key: usize);
+
     fn up_attribute(call: usize) -> i64;
     fn up_set_attribute(call: usize, value: i64);
     fn up_level(call: usize) -> i64;
@@ -625,12 +632,6 @@ shims! {
     fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     fn mini_map_refresh() = crate::gamecpp::minimap::ee_screenscpp_mini_map_refresh;
     fn set_camera_following(following: bool) = es_direct::set_camera_following;
-    fn hot_key_new() -> usize = obj_direct::hot_key_new;
-    fn hot_key_set_key(key: usize, code: u32) = scr_direct::hot_key_set_key;
-    fn hot_key_set_just_pressed(key: usize, event: usize) = scr_direct::hot_key_set_just_pressed;
-    fn chat_set_enter_trigger(form: usize, event: usize) = scr_direct::chat_set_enter_trigger;
-    fn form_add_hot_key(form: usize, key: usize) = scr_direct::form_add_hot_key;
-    fn hot_key_delete(key: usize) = scr_direct::hot_key_delete;
     fn ghosts_lock_enter() = es_direct::ghosts_lock_enter;
     fn world_clear_ghosts() = cpp_direct::world_clear_ghosts;
     fn ghosts_lock_leave() = es_direct::ghosts_lock_leave;
