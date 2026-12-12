@@ -2116,6 +2116,20 @@ impl HudScreen {
                 }
                 BgFillSpec::Bitmap(cut) => {
                     if let Some(handle) = self.assets.sprites.get(cut) {
+                        // The original HUD composited each panel frame twice over the world.
+                        // Keep both source-over passes for the translucent edge shadows.
+                        // Opaque texels are unchanged, and the panel fills stay single-pass.
+                        if matches!(
+                            live_bg.id,
+                            BG_UNIT_INFO_TOP_EDGE
+                                | BG_UNIT_INFO_TOP_RIGHT
+                                | BG_UNIT_INFO_BOTTOM_RIGHT
+                                | BG_MINIMAP_BOTTOM_LEFT
+                                | BG_MINIMAP_TOP_LEFT
+                                | BG_MINIMAP_TOP_EDGE
+                        ) {
+                            items.push((rect, TiledSprite::single(handle.clone()).into()));
+                        }
                         items.push((rect, TiledSprite::single(handle.clone()).into()));
                     }
                 }

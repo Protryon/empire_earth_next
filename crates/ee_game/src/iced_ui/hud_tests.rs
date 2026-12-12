@@ -1101,6 +1101,58 @@ fn portrait_halves_dispatch_and_update_help_independently() {
     }
 }
 
+fn render_hud_rgba(assets: Assets, snap: Snapshot) -> Vec<u8> {
+    use iced_core::renderer::Headless;
+    let screen = HudScreen::new(assets, snap);
+    let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let mut elem = screen.view::<iced_tiny_skia::Renderer>(DESIGN);
+    let mut tree = iced_core::widget::Tree::new(&elem);
+    let node = elem.as_widget_mut().layout(&mut tree, &renderer, &iced_core::layout::Limits::new(Size::ZERO, DESIGN));
+    let viewport = Rectangle::with_size(DESIGN);
+    elem.as_widget().draw(
+        &tree,
+        &mut renderer,
+        &iced_core::Theme::Dark,
+        &iced_core::renderer::Style { text_color: Color::WHITE },
+        iced_core::Layout::new(&node),
+        iced_core::mouse::Cursor::Unavailable,
+        &viewport,
+    );
+    renderer.screenshot(iced_core::Size::new(DESIGN.width as u32, DESIGN.height as u32), 1.0, Color::BLACK)
+}
+
+#[test]
+fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
+    theme::load_test_fonts();
+    let mut assets = Assets::synthetic();
+    let mut snapshot = Snapshot::default();
+    let frames = [
+        BG_UNIT_INFO_TOP_EDGE,
+        BG_UNIT_INFO_TOP_RIGHT,
+        BG_UNIT_INFO_BOTTOM_RIGHT,
+        BG_MINIMAP_BOTTOM_LEFT,
+        BG_MINIMAP_TOP_LEFT,
+        BG_MINIMAP_TOP_EDGE,
+    ];
+    // Draw one half-opaque white sample of each sprite over black. The epoch
+    // bookend is also a bitmap but belongs to a single-pass part of the HUD.
+    let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64) }.handle();
+    for (i, id) in frames.into_iter().chain([BG_EPOCH_LEFT_BOOKEND]).enumerate() {
+        let bg = assets.db.backgrounds.iter().find(|b| b.id == id).unwrap();
+        let BgFillSpec::Bitmap(cut) = &bg.fill else { panic!("expected a frame sprite") };
+        assets.sprites.insert(cut.clone(), white.clone());
+        let x = i as f32 / 8.0;
+        snapshot.backgrounds.push(LiveBackground { id, rect_frac: [x, 0.35, x + 0.1, 0.65] });
+    }
+    let pixels = render_hud_rgba(assets, snapshot);
+    for i in 0..=frames.len() {
+        let x = (DESIGN.width * (i as f32 / 8.0 + 0.05)) as usize;
+        let offset = 4 * (DESIGN.height as usize / 2 * DESIGN.width as usize + x);
+        let expected = if i == frames.len() { 128 } else { 192 };
+        assert_eq!(pixels[offset], expected, "sprite {i}");
+    }
+}
+
 #[test]
 fn portrait_training_progress_overlay_renders_only_when_active() {
     theme::load_test_fonts();
@@ -1110,29 +1162,8 @@ fn portrait_training_progress_overlay_renders_only_when_active() {
     let mut active_snap = idle_snap.clone();
     active_snap.portrait_progress = PortraitProgress { training: Some(0.5), improvement: None };
 
-    let render_rgba = |snap: Snapshot| -> Vec<u8> {
-        use iced_core::renderer::Headless;
-        let screen = HudScreen::new(Assets::synthetic(), snap);
-        let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
-        let mut elem = screen.view::<iced_tiny_skia::Renderer>(DESIGN);
-        let mut tree = iced_core::widget::Tree::new(&elem);
-        let node =
-            elem.as_widget_mut().layout(&mut tree, &renderer, &iced_core::layout::Limits::new(Size::ZERO, DESIGN));
-        let viewport = Rectangle::with_size(DESIGN);
-        elem.as_widget().draw(
-            &tree,
-            &mut renderer,
-            &iced_core::Theme::Dark,
-            &iced_core::renderer::Style { text_color: Color::WHITE },
-            iced_core::Layout::new(&node),
-            iced_core::mouse::Cursor::Unavailable,
-            &viewport,
-        );
-        renderer.screenshot(iced_core::Size::new(DESIGN.width as u32, DESIGN.height as u32), 1.0, Color::BLACK)
-    };
-
-    let idle_rgba = render_rgba(idle_snap);
-    let active_rgba = render_rgba(active_snap);
+    let idle_rgba = render_hud_rgba(Assets::synthetic(), idle_snap);
+    let active_rgba = render_hud_rgba(Assets::synthetic(), active_snap);
     assert_ne!(idle_rgba, active_rgba, "active training progress must paint over the unit portrait");
 
     // Sample the portrait region (`CTL_PORTRAIT` = 42) in the active render: left side greener, right side redder.
