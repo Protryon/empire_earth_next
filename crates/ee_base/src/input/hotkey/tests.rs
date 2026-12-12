@@ -143,14 +143,7 @@ struct Form<'a> {
     ime: bool,
 }
 
-impl KeyboardHost for Form<'_> {
-    fn captured(&self) -> bool {
-        self.captured
-    }
-    fn captured_ime_enabled(&mut self) -> bool {
-        self.w.log.push("  ime 0".into());
-        self.ime
-    }
+impl HotKeyGroups for Form<'_> {
     fn groups(&self) -> usize {
         self.groups.len()
     }
@@ -168,6 +161,16 @@ impl KeyboardHost for Form<'_> {
         let k = k.0;
         let hot = self.groups[k >> 16][k & 0xffff];
         fire_events(&mut Firing { w: self.w, k: hot })
+    }
+}
+
+impl KeyboardHost for Form<'_> {
+    fn captured(&self) -> bool {
+        self.captured
+    }
+    fn captured_ime_enabled(&mut self) -> bool {
+        self.w.log.push("  ime 0".into());
+        self.ime
     }
     fn tabbing(&self) -> bool {
         self.tabbing

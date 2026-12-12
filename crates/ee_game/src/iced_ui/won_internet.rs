@@ -3635,6 +3635,38 @@ impl<'a> WonInternetLobbyView<'a> {
         layers.push(place_in_tab_bg([865.0, 335.0 + dy, 1005.0, 375.0 + dy], tab_bg, size, refresh_btn));
     }
 
+    /// Both lobby layouts put the timestamp next to a wrapped message. Account for the fixed
+    /// borders of the root tab, panel padding and scrollbar before measuring the text.
+    fn chat_lines<R: UiRenderer + 'static>(
+        &self,
+        sx: f32,
+        sy: f32,
+        panel_width: f32,
+        padding: f32,
+    ) -> Element<'a, Message, R> {
+        let s = self.screen;
+        let tab = s.assets.won.layout.root.tab_bg;
+        let tab_width = tab[2] - tab[0];
+        let scale = (tab_width + (sx - 1.0) * DESIGN.width) / tab_width;
+        let available = panel_width * scale - padding * sx - 12.0;
+        let font = s.assets.fonts.get(LobbyFontId::Default);
+        let metrics = s.fonts.get(super::toolkit_text::Face::Sans, font.px(sy), font.bold);
+        let mut lines = column![].spacing(2.0 * sy).width(Length::Fill);
+        for entry in s.snapshot.filtered_chat() {
+            let stamp = if entry.timestamp.is_empty() { String::new() } else { format!("[{}] ", entry.timestamp) };
+            let stamp_width = metrics
+                .as_ref()
+                .map_or_else(|| stamp.chars().count() as f32 * font.px(sy) as f32, |f| f.measure(&stamp) as f32);
+            let width = (available - stamp_width).max(1.);
+            let message = s.snapshot.texts.chat_line(entry);
+            lines = lines.push(row![
+                s.label(&stamp, LobbyFontId::Default, sy, TIMESTAMP_COLOR),
+                s.paragraph(&message, LobbyFontId::Default, sy, entry.channel.color(), width, false),
+            ]);
+        }
+        lines.into()
+    }
+
     fn push_main_chat<R: UiRenderer + 'static>(
         &self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -3657,16 +3689,7 @@ impl<'a> WonInternetLobbyView<'a> {
             size,
             SunkenFrame3D { thickness: 2.0, fill: Some(skin::TRANSLUCENT_BG) },
         ));
-        let mut lines = column![].spacing(2.0 * sy).width(Length::Fill);
-        for entry in s.snapshot.filtered_chat() {
-            let stamp = if entry.timestamp.is_empty() { String::new() } else { format!("[{}] ", entry.timestamp) };
-            let line = row![
-                self.screen.label(&stamp, LobbyFontId::Default, sy, TIMESTAMP_COLOR),
-                self.screen.label(&t.chat_line(entry), LobbyFontId::Default, sy, entry.channel.color()),
-            ]
-            .align_y(alignment::Vertical::Center);
-            lines = lines.push(line);
-        }
+        let lines = self.chat_lines::<R>(sx, sy, 745.0 + dx, 12.0);
         layers.push(place_in_tab_bg(
             [11.0, 412.0 + dy, 756.0 + dx, 655.0],
             tab_bg,
@@ -4237,16 +4260,8 @@ impl<'a> WonInternetLobbyView<'a> {
         ]
         .align_y(alignment::Vertical::Center);
 
-        let mut lines = column![].spacing(2.0 * sy).width(Length::Fill);
-        for entry in s.snapshot.filtered_chat() {
-            let stamp = if entry.timestamp.is_empty() { String::new() } else { format!("[{}] ", entry.timestamp) };
-            let line = row![
-                self.screen.label(&stamp, LobbyFontId::Default, sy, TIMESTAMP_COLOR),
-                self.screen.label(&t.chat_line(entry), LobbyFontId::Default, sy, entry.channel.color()),
-            ]
-            .align_y(alignment::Vertical::Center);
-            lines = lines.push(line);
-        }
+        let panel = s.assets.won.layout.internet.chat_panel;
+        let lines = self.chat_lines::<R>(sx, sy, panel[2] - panel[0], 24.0);
 
         let log_box: Element<'a, Message, R> = Stack::with_children(vec![
             Element::from(SunkenFrame3D { thickness: 1.0, fill: None }),

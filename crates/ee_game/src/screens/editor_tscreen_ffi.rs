@@ -80,11 +80,14 @@ impl TriggerHost for Host<'_> {
             EE_SCREENS_SETS_OP_STORING => {
                 crate::gamecpp::globals::set!(gB4C3220, i[0] != 0);
             }
-            _ => {
-                return crate::screens::editor_direct::sets(op, p, i)
-                    .or_else(|| crate::screens::editor_trigx_ffi::sets(op, p, i, f))
-                    .unwrap_or(0)
+            EE_SCREENS_SETS_OP_DEBUG_IDS => {
+                return ee_sim::ids::ScenarioManagerId::from_raw(
+                    crate::gamecpp::records::g_fields().mScenarioManager as usize as u64,
+                )
+                .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mShowDebugIDs as i32))
+                .unwrap_or(0);
             }
+            _ => return crate::screens::editor_trigx_ffi::sets(op, p, i, f).unwrap_or(0),
         }
         0
     }
@@ -98,9 +101,9 @@ pub(crate) struct TriggerPages {
 
 /// The tab's members: `AlphaSort`, `SelectEntry`, `Leave`, `Update`, `DecPriority`, `DeleteEntry`,
 /// `DuplicateEntry`, `ShowTab(a: the button's id)`, `StoreEntry`, `Disable`, `HideText`, `ShowText`,
-/// `HideAlphaSort`, `ShowAlphaSort`, `ShowSelection`, `IncPriority`, `HideGroups`, `Load`, `NewEntry`, `Enter`,
+/// `HideAlphaSort`, `ShowAlphaSort`, `ShowSelection`, `IncPriority`, `NewEntry`, `Enter`,
 /// `SelectName`, `FillList`, `Enable`, `UpdateKeys`, `MouseMove(x, y)`, `RefreshScreen`, `Draw(p: the rectangle)`;
-/// the constructor's end after the sub-screens; choosing an entry by row.
+/// choosing an entry by row.
 pub const EE_SCREENS_SETS_ALPHA_SORT: u32 = 1;
 pub const EE_SCREENS_SETS_SELECT_ENTRY: u32 = 2;
 pub const EE_SCREENS_SETS_LEAVE: u32 = 3;
@@ -117,7 +120,6 @@ pub const EE_SCREENS_SETS_HIDE_ALPHA_SORT: u32 = 13;
 pub const EE_SCREENS_SETS_SHOW_ALPHA_SORT: u32 = 14;
 pub const EE_SCREENS_SETS_SHOW_SELECTION: u32 = 15;
 pub const EE_SCREENS_SETS_INC_PRIORITY: u32 = 16;
-pub const EE_SCREENS_SETS_HIDE_GROUPS: u32 = 17;
 pub const EE_SCREENS_SETS_NEW_ENTRY: u32 = 18;
 pub const EE_SCREENS_SETS_ENTER: u32 = 19;
 pub const EE_SCREENS_SETS_SELECT_NAME: u32 = 20;
@@ -126,7 +128,6 @@ pub const EE_SCREENS_SETS_ENABLE: u32 = 22;
 pub const EE_SCREENS_SETS_UPDATE_KEYS: u32 = 23;
 pub const EE_SCREENS_SETS_MOUSE_MOVE: u32 = 24;
 pub const EE_SCREENS_SETS_REFRESH_SCREEN: u32 = 25;
-pub const EE_SCREENS_SETS_FINISH: u32 = 27;
 pub const EE_SCREENS_SETS_CHOOSE_ENTRY: u32 = 30;
 
 impl TriggerPages {
@@ -148,7 +149,7 @@ impl TriggerPages {
                 sub.obj = obj;
             }
         }
-        tab.finish(&mut Host(&pages));
+        tab.finish();
         Self { tab, pages }
     }
 
@@ -212,7 +213,6 @@ impl TriggerPages {
             EE_SCREENS_SETS_SHOW_ALPHA_SORT => t.show_alpha_sort(true),
             EE_SCREENS_SETS_SHOW_SELECTION => t.show_selection(h),
             EE_SCREENS_SETS_INC_PRIORITY => t.inc_priority(h),
-            EE_SCREENS_SETS_HIDE_GROUPS => t.hide_groups(h),
             EE_SCREENS_SETS_NEW_ENTRY => t.new_entry(h),
             EE_SCREENS_SETS_ENTER => t.enter(h),
             EE_SCREENS_SETS_SELECT_NAME => t.select_name(h),
@@ -227,7 +227,6 @@ impl TriggerPages {
             EE_SCREENS_SETS_REFRESH_SCREEN => {
                 t.when_selected(h, crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH, 0.0, 0.0)
             }
-            EE_SCREENS_SETS_FINISH => t.finish(h),
             EE_SCREENS_SETS_CHOOSE_ENTRY => t.choose_entry(h, a),
             _ => {}
         }

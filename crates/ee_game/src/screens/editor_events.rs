@@ -77,8 +77,7 @@ fn call3<H: SeeHost + ?Sized>(h: &mut H, op: u32, p: [usize; 3], ints: [i32; 4],
     h.op(op, p, &mut i, &mut f)
 }
 
-/// Typed shared reference to an `EESEERust` event (`SeeKind`), stored directly in
-/// `ee_ui::eventobj::EeUiEventFields::payload`.
+/// Shared state owned by a scenario event and its viewport updates.
 pub type SeeEventRef = std::sync::Arc<std::sync::Mutex<Option<SeeKind>>>;
 
 /// What an event does.

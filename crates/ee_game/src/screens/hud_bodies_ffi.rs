@@ -10,5 +10,6 @@ pub fn ee_screens_mfb_create_group(form: usize, index: u32) {
 }
 
 pub fn ee_screens_mfb_destroy(form: usize) {
-    b::main_destroy(&mut Ffi, form)
+    b::main_destroy(&mut Ffi, form);
+    super::ui14a_direct::Shortcuts(form as _).release();
 }

@@ -490,3 +490,29 @@ fn editing_instructions_keeps_the_previous_frame_unchanged() {
     assert_eq!(frame.instructions.field(HISTORY), Some(b"Before".as_slice()));
     assert_eq!(form.snapshot().instructions.field(HISTORY), Some(b"After".as_slice()));
 }
+
+#[test]
+fn replay_groups_follow_editor_tabs_player_pages_and_trigger_visibility() {
+    use crate::screens::editor_players::PlayerPage;
+    let enabled = |state: &EditorModel| (0..EDITOR_GROUP_COUNT).filter(|&g| state.group_enabled(g)).collect::<Vec<_>>();
+    let mut state = EditorModel::default();
+    assert_eq!(enabled(&state), [0]);
+    for tab in EDITOR_TABS {
+        state.enable_group(tab.flag);
+        assert_eq!(enabled(&state), [0, tab.flag]);
+    }
+    state.enable_group(4);
+    for (page, group) in PlayerPage::ALL.into_iter().zip([4, 4, 4, 5, 8]) {
+        state.player_page = page;
+        assert_eq!(enabled(&state), [0, group]);
+    }
+    state.enable_group(14);
+    state.trigger_screen = Some(2);
+    state.trigger_screen_enabled = true;
+    assert_eq!(enabled(&state), [0, 13, 14]);
+    state.ui_hidden = true;
+    assert_eq!(enabled(&state), [0, 13]);
+    state.trigger_screen_enabled = false;
+    assert_eq!(enabled(&state), [0]);
+    assert!(!state.group_enabled(EDITOR_GROUP_COUNT));
+}

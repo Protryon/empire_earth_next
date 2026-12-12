@@ -77,17 +77,12 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
 ///
 /// cbindgen:ignore
 pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
-    if code == 0 {
-        ptr::null_mut()
-    } else {
-        ee_ui::eventobj::event_new(ee_ui::eventobj::EeUiEventKind::Screen, code as usize, 0, 0)
-    }
+    crate::screens::cpp_events::screen_event(code, 0, 0)
 }
 
 pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
-    ee_ui::eventobj::event_new(
-        ee_ui::eventobj::EeUiEventKind::Screen,
-        crate::screens::cpp_events::EE_SCREENS_EV_HOT_KEY as usize,
+    crate::screens::cpp_events::screen_event(
+        crate::screens::cpp_events::EE_SCREENS_EV_HOT_KEY,
         button,
         usize::from(pressed),
     ) as usize
@@ -189,15 +184,9 @@ pub(crate) fn um_new_editor(manager: usize) {
     // SAFETY: `form` and `manager` are live
     unsafe {
         (*form).civ.mName = ee_sim::wide_text::WideText::new();
-        let rust = ee_ui_form_new(
-            form.cast(),
-            Some(ee_ui_form_host),
-            1000,
-            0xf,
-            manager as *mut c_void,
-            u32::MAX as u32,
-            true,
-        );
+        // Keep manager events and hotkeys. Controls and group visibility live in the editor model.
+        let rust =
+            ee_ui_form_new(form.cast(), Some(ee_ui_form_host), 0, 0, manager as *mut c_void, u32::MAX as u32, true);
         (*form).rust = Some(rust.clone());
         crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
         crate::screens::editor_form_ffi::ee_screens_sefm_construct(form.cast(), addr_of_mut!((*form).se_rust));

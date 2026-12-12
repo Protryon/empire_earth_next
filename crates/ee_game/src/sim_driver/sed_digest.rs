@@ -1061,73 +1061,24 @@ fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::Editor
     ))
 }
 
-/// The player pages no longer enable toolkit groups. Preserve their numbered
-/// visibility flags for scripts that inspect either controls or form state.
-fn group_enabled(state: &crate::screens::editor_form::EditorModel, group: i64, handle: usize) -> bool {
-    use crate::screens::editor_players::PlayerPage;
-    if matches!(group, 4 | 5 | 8) {
-        let page = match state.player_page {
-            PlayerPage::Tech => 5,
-            PlayerPage::Options => 8,
-            _ => 4,
-        };
-        return state.entity_group_enabled && state.entity_group == 4 && page == group;
-    }
-    handle != 0 && h(O::GroupIsEnabled, handle, &[]) != 0
-}
-
 /// The form's controls: every control with an index in [first, last] or in the entity group `group` (-1: any): its
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
 pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
     use crate::screens::editor_brush::BrushRow;
-    let form = x::editor();
     let snapshot = x::editor_snapshot();
     use crate::screens::editor_elevation::ElevationRow;
-    let mut brush_groups = Vec::new();
     use crate::screens::editor_map::MapRow;
     use crate::screens::editor_terrain::TerrainRow;
-    let mut player_groups = [String::new(), String::new(), String::new()];
-    let mut toolbar_group = String::new();
-    let mut effect_group = String::new();
-    let mut unit_group = String::new();
-    let mut terrain_group = String::new();
-    let mut map_group = String::new();
-    let mut elevation_group = String::new();
-    for gi in 0..h(O::FormGroupCount, form, &[]) {
-        let gr = h(O::FormGroup, form, &[gi]) as usize;
-        if gr == 0 {
-            continue;
-        }
-        let enabled = group_enabled(&snapshot, gi, gr);
-        if gi == 13 {
-            effect_group = format!("{gi}{}", if enabled { "" } else { "d" });
-        }
-        if gi == 8 {
-            player_groups[2] = format!("{gi}{}", if enabled { "" } else { "d" });
-        }
-        if matches!(gi, 4 | 5) {
-            player_groups[gi as usize - 4] = format!("{gi}{}", if enabled { "" } else { "d" });
-        }
-        if gi == 0 {
-            toolbar_group = format!("{gi}{}", if enabled { "" } else { "d" });
-        }
-        if gi as u32 == crate::screens::editor_unit::GROUP {
-            unit_group = format!("{gi}{}", if enabled { "" } else { "d" });
-        }
-        if gi as i32 == TerrainRow::GROUP {
-            terrain_group = format!("{gi}{}", if enabled { "" } else { "d" });
-        }
-        if gi as i32 == MapRow::GROUP {
-            map_group = format!("{gi}{}", if enabled { "" } else { "d" });
-        }
-        if gi as i32 == ElevationRow::GROUP {
-            elevation_group = format!("{gi}{}", if enabled { "" } else { "d" });
-        }
-        if BrushRow::GROUPS.contains(&(gi as i32)) {
-            brush_groups.push(format!("{gi}{}", if enabled { "" } else { "d" }));
-        }
-    }
+    let label = |group: u32| format!("{group}{}", if snapshot.group_enabled(group) { "" } else { "d" });
+    let player_groups = [4, 5, 8].map(label);
+    let toolbar_group = label(0);
+    let effect_group = label(13);
+    let unit_group = label(crate::screens::editor_unit::GROUP);
+    let terrain_group = label(TerrainRow::GROUP as u32);
+    let map_group = label(MapRow::GROUP as u32);
+    let elevation_group = label(ElevationRow::GROUP as u32);
+    let brush_groups = BrushRow::GROUPS.map(|group| label(group as u32)).join(",");
     use crate::screens::editor_form::{ToolbarRow, TOOLBAR_ROWS};
     // The toolbar is reserved last. Its end is the logical form length, including
     // model-owned entries that never have native control objects.
@@ -1546,7 +1497,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         }
         if let Some(row) = snapshot.brush_start.and_then(|first| BrushRow::at(first, i)) {
             if group < 0 || BrushRow::GROUPS.contains(&group) {
-                out.push(brush_control(i, row, &brush_groups.join(","), snapshot.brush.size, brush_label(row)));
+                out.push(brush_control(i, row, &brush_groups, snapshot.brush.size, brush_label(row)));
             }
         }
     }
@@ -1796,9 +1747,8 @@ pub fn form_state(out: &mut Vec<String>) {
     }
     out.push(line);
     let mut groups = "  groups".to_string();
-    for gi in 0..h(O::FormGroupCount, e, &[]) {
-        let gr = h(O::FormGroup, e, &[gi]) as usize;
-        groups += if group_enabled(&state, gi, gr) { " 1" } else { " 0" };
+    for group in 0..crate::screens::editor_form::EDITOR_GROUP_COUNT {
+        groups += if state.group_enabled(group) { " 1" } else { " 0" };
     }
     out.push(groups);
 }

@@ -309,6 +309,7 @@ pub mod hud;
 pub mod hud_ctl;
 
 pub(crate) mod hud_direct;
+pub(crate) mod hud_shortcuts;
 // the game UI classes' members as Rust records (round 15)
 pub mod hud_fields;
 pub(crate) mod hud_sends;

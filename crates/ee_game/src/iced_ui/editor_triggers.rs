@@ -66,7 +66,6 @@ pub const CTL_TAB_OBJECT: u32 = EE_SCREENS_SE_TRIGGER_TAB_OBJECT as u32;
 pub const CTL_TAB_AREA: u32 = EE_SCREENS_SE_TRIGGER_TAB_AREA as u32;
 pub const CTL_NAME_EDIT: u32 = 0x7db;
 pub const CTL_TEXT_EDIT: u32 = 0x963;
-pub const CTL_LOAD_TEXT: u32 = 9;
 
 // Trigger sub-screen controls (`editor_trigger.rs`, group 9)
 pub const CTL_TRIGGER_COND_NOT: [u32; 2] = [0x9cc, 0x9cd];
@@ -545,7 +544,7 @@ pub struct DetailControl {
 /// Read-only host interface for populating an [`EditorTriggersScreen`] [`Snapshot`] without `with_world_mut`.
 pub trait EditorTriggersHost {
     fn string(&mut self, id: u32) -> String;
-    fn label_text(&mut self, control: u32) -> String;
+    fn load_status(&mut self) -> String;
     fn ui_hidden(&mut self) -> bool;
     fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
         crate::screens::editor_tscreen::TriggerToolbar::default()
@@ -1110,7 +1109,7 @@ impl Snapshot {
 
         let help_popup = host.help_popup();
         let status_text = {
-            let load = host.label_text(CTL_LOAD_TEXT);
+            let load = host.load_status();
             if !load.is_empty() {
                 load
             } else if active_sub == TriggerSubScreen::Areas && area_no_selection_visible {

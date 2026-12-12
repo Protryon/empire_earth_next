@@ -320,16 +320,6 @@ ops! {
     form_hot_key_always => |o, a, b, f| hot_key(p(a), |k| k.always_fire()) as isize;
     /// `a->GetKeyCount()`.
     form_hot_key_keys => |o, a, b, f| hot_key(p(a), |k| k.key_count()) as isize;
-    /// `a->mKey`.
-    form_hot_key_key => |o, a, b, f| hot_key(p(a), |k| k.key()) as isize;
-    /// `a->mModifiers[0]`.
-    form_hot_key_mod0 => |o, a, b, f| hot_key(p(a), |k| k.modifier(0)) as isize;
-    /// `a->mModifiers[1]`.
-    form_hot_key_mod1 => |o, a, b, f| hot_key(p(a), |k| k.modifier(1)) as isize;
-    /// `a->mModifiers[2]`.
-    form_hot_key_mod2 => |o, a, b, f| hot_key(p(a), |k| k.modifier(2)) as isize;
-    /// `a->mEnabled = b != 0`.
-    form_hot_key_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
     /// `a->mAlwaysFire = b != 0`.
     form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
     /// `static_cast<UIHotKey*>(a)->SetEnabled(b != 0)` (a group's hot key).

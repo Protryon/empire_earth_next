@@ -2393,8 +2393,13 @@ fn room_commands_do_not_echo_even_when_unknown() {
 #[test]
 fn room_chat_keeps_the_latest_line_in_both_browser_layouts() {
     theme::load_test_fonts();
-    for size in [SIZE_800, SIZE_1024] {
+    for (size, split) in [(SIZE_800, false), (SIZE_1024, true)] {
         let mut snap = sample_lobby_snapshot(false);
+        if split {
+            snap.rooms.clear();
+            snap.selected_room = None;
+            snap.current_room = None;
+        }
         snap.chat = (0..80)
             .map(|n| WonChatEntry {
                 sender: "Ada".into(),
@@ -2404,18 +2409,23 @@ fn room_chat_keeps_the_latest_line_in_both_browser_layouts() {
                 text: format!("message {n}"),
             })
             .collect();
+        let long = "a long message ".repeat(14);
+        snap.chat.last_mut().unwrap().text = format!("{long}first");
         let path = std::env::temp_dir().join(format!("ee-room-overflow-{}", std::process::id()));
         let file = path.with_file_name(format!("ee-room-overflow-{}-tiny-skia.sha256", std::process::id()));
         let _ = std::fs::remove_file(&file);
         let matches = |snap: &WonInternetSnapshot| {
-            let screen = WonRootScreen::new(Assets::synthetic(), snap.clone());
+            let mut screen = WonRootScreen::new(Assets::synthetic(), snap.clone());
+            if split {
+                screen.split.x = -400;
+            }
             let mut ui = simulator_at(&screen, size);
             ui.snapshot(&Theme::Dark).unwrap().matches_hash(&path).unwrap()
         };
         assert!(matches(&snap));
         snap.chat[0].text = "oldest".into();
         assert!(matches(&snap), "old lines are off screen at {size:?}");
-        snap.chat.last_mut().unwrap().text = "latest".into();
+        snap.chat.last_mut().unwrap().text = format!("{long}last");
         assert!(!matches(&snap), "the latest room message must be visible at {size:?}");
         std::fs::remove_file(file).unwrap();
     }

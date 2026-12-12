@@ -6,7 +6,7 @@ named iced widgets and checks the lobby model's state through the in-process fix
 
   python -I tools/harness/lan_game.py [--exe EXE] [--data TREE] [--out DIR] [--play-seconds 60] [--timeout 900] [--slot K]
 
-With --chat-smoke, the two ends exchange whispers, a private reply and an emote, then verify local help and clearing.
+With --chat-smoke, both players observe and resume, then check private messages, emotes, local help and clearing.
 With --return-via-summary, the joiner exits through the pause menu and the post-game summary.
 Both the summary and the resumed LAN lobby must draw before the run passes.
 With --internet-smoke, one client opens both account help panels and selects a Quick Play
@@ -346,6 +346,24 @@ def check_staging_tabs(g, game_name, host):
     g.iclick('lan_tab_game', 'return to the active Game tab')
     g.iced_widget('ws_launch' if host else 'ws_ready', 'the same game room restored')
     g.wait_lobby(same_game, 'both players remain in the game after returning', 30)
+
+
+def check_staging_observers(host, joiner):
+    """Each player can leave and rejoin the playing seats without leaving the room."""
+    def seats_match(g, observing=None):
+        keys = {w['key'] for w in g.state()['iced'].values()}
+        return all((f'ws_slot_team_{seat}' in keys) == (seat != observing) for seat in (0, 1))
+
+    for client, seat in ((joiner, 1), (host, 0)):
+        for g in (host, joiner):
+            g.wait_lobby(lambda _: seats_match(g), 'both playing seats', 15)
+        client.iclick(f'ws_slot_observe_{seat}', 'watch the game')
+        for g in (host, joiner):
+            g.wait_lobby(lambda _: seats_match(g, seat), f'observing seat {seat}', 15)
+        client.iclick(f'ws_slot_observe_{seat}', 'resume playing')
+        for g in (host, joiner):
+            g.wait_lobby(lambda _: seats_match(g), 'both playing seats restored', 15)
+        client.note(f'OBSERVE PASS both ends updated for seat {seat}')
 
 
 def capture_staging_team_chat(host, joiner):
@@ -945,6 +963,9 @@ def exercise(a):
         for g in (host, joiner):
             check_staging_tabs(g, st['lobby']['name'], g is host)
         summary['staging_tabs'] = True
+        if getattr(a, 'chat_smoke', False):
+            check_staging_observers(host, joiner)
+            summary['observe_smoke'] = True
         joiner.iclick('ws_ready', 'Ready')
         joiner.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['ready'] == 1, 'the joiner ready', 30)
         host.wait_lobby(lambda s: s['lobby'] is not None and s['lobby']['allready'] == 1, 'everyone ready', 30)
@@ -1055,7 +1076,7 @@ def main():
     ap.add_argument('--config', action='append', default=[], help='block.key=VALUE in the fresh config.yaml')
     ap.add_argument('--play-seconds', type=float, default=60, help='wall seconds of play after both ends run')
     ap.add_argument('--chat-smoke', action='store_true',
-                    help='verify two-client LAN staging commands and private delivery through the iced controls')
+                    help='verify LAN observer toggles, staging commands and private delivery through the iced controls')
     ap.add_argument('--internet-smoke', action='store_true',
                     help='one offline client opens both account help panels and Quick Play without submitting')
     ap.add_argument('--lobby-only', action='store_true',

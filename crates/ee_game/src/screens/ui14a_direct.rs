@@ -44,6 +44,22 @@ fn objects<'a>(form: *mut c_void) -> &'a mut MfO {
     // SAFETY: a live main game form's record at its registered offset
     unsafe { &mut *rec::<MfO>(form as usize, Rec::MainFormObjects) }
 }
+
+/// Keep all form-record access scoped to the operation. Firing a shortcut can
+/// issue a new selection and synchronously replace the command group.
+pub(super) struct Shortcuts(pub(super) ee_ui::direct::Cpp);
+impl Shortcuts {
+    pub(super) fn with<R>(&self, f: impl FnOnce(&mut super::hud_shortcuts::Groups) -> R) -> R {
+        f(objects(self.0).shortcuts.get_or_insert_with(Default::default))
+    }
+
+    pub(super) fn release(self) {
+        if let Some(groups) = objects(self.0).shortcuts.take() {
+            super::hud_shortcuts::live::destroy(*groups);
+        }
+    }
+}
+
 /// `gUIManager->GetMainGameForm()`.
 fn main_game_form() -> *mut c_void {
     r::ui_manager().mMainGameForm

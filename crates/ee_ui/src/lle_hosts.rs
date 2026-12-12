@@ -189,13 +189,6 @@ fn form_hot_key_temp(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, 
         as isize
 }
 
-/// The keyboard's input entity for key `a` (NULL when it has none).
-#[cfg(not(test))]
-fn form_key_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
-    use ee_base::input::{bindings::EntityHandle, hotkey::ScanCode};
-    EntityHandle::keyboard(ScanCode(a as u32)).0 as isize
-}
-
 /// The mouse's input entity for button `a` (NULL when it has none).
 #[cfg(not(test))]
 fn form_mouse_entity(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
