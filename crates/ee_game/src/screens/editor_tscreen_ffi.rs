@@ -135,12 +135,10 @@ pub const EE_SCREENS_SETS_FINISH: u32 = 27;
 pub const EE_SCREENS_SETS_DESTROY_FIRST: u32 = 28;
 pub const EE_SCREENS_SETS_DESTROY_REST: u32 = 29;
 
-/// The tab's controls by name (`ee_screens_sets_control`): the list, the name and description boxes, the sub-tab
-/// `a`; the open sub-screen and its control group.
+/// The tab's controls by name (`ee_screens_sets_control`): the list, the name and description boxes, the open sub-screen and its control group.
 pub const EE_SCREENS_SETS_LIST: u32 = 1;
 pub const EE_SCREENS_SETS_NAME_EDIT: u32 = 2;
 pub const EE_SCREENS_SETS_TEXT_EDIT: u32 = 3;
-pub const EE_SCREENS_SETS_TAB: u32 = 4;
 pub const EE_SCREENS_SETS_CURRENT_SCREEN: u32 = 5;
 pub const EE_SCREENS_SETS_CURRENT_GROUP: u32 = 6;
 
@@ -172,7 +170,7 @@ pub unsafe fn ee_screens_sets_new(form: *mut c_void, index: *mut u32) -> *mut Ee
     Box::into_raw(Box::new(EeScreensSeTriggerTab(t, s)))
 }
 
-/// The destructor: the list and the sub-tabs deleted, the five sub-screens (in order), the rest of the controls,
+/// The destructor: the list deleted, the five sub-screens (in order), the rest of the controls,
 /// the object freed.
 ///
 /// # Safety
@@ -299,8 +297,8 @@ pub unsafe fn ee_screens_sets_call(
         EE_SCREENS_SETS_DISABLE => t.disable(h),
         EE_SCREENS_SETS_HIDE_TEXT => t.hide_text(h),
         EE_SCREENS_SETS_SHOW_TEXT => t.show_text(h),
-        EE_SCREENS_SETS_HIDE_ALPHA_SORT => t.show_alpha_sort(h, false),
-        EE_SCREENS_SETS_SHOW_ALPHA_SORT => t.show_alpha_sort(h, true),
+        EE_SCREENS_SETS_HIDE_ALPHA_SORT => t.show_alpha_sort(false),
+        EE_SCREENS_SETS_SHOW_ALPHA_SORT => t.show_alpha_sort(true),
         EE_SCREENS_SETS_SHOW_SELECTION => t.show_selection(h),
         EE_SCREENS_SETS_INC_PRIORITY => t.inc_priority(h),
         EE_SCREENS_SETS_HIDE_GROUPS => t.hide_groups(h),
@@ -326,11 +324,11 @@ pub unsafe fn ee_screens_sets_call(
     }
 }
 
-/// A control (as a handle) or value of the tab (`EE_SCREENS_SETS_LIST` ...; `a` the sub-tab).
+/// A control (as a handle) or value of the tab (`EE_SCREENS_SETS_LIST` ...).
 ///
 /// # Safety
 /// `tab` comes from `ee_screens_sets_new` (or is NULL).
-pub unsafe fn ee_screens_sets_control(tab: *const EeScreensSeTriggerTab, what: u32, a: u32) -> *mut c_void {
+pub unsafe fn ee_screens_sets_control(tab: *const EeScreensSeTriggerTab, what: u32, _a: u32) -> *mut c_void {
     if tab.is_null() {
         return core::ptr::null_mut();
     }
@@ -339,7 +337,6 @@ pub unsafe fn ee_screens_sets_control(tab: *const EeScreensSeTriggerTab, what: u
         EE_SCREENS_SETS_LIST => t.list,
         EE_SCREENS_SETS_NAME_EDIT => t.name_edit,
         EE_SCREENS_SETS_TEXT_EDIT => t.text_edit,
-        EE_SCREENS_SETS_TAB => t.tabs.get(a as usize).copied().unwrap_or(0),
         EE_SCREENS_SETS_CURRENT_SCREEN => t.screen() as usize,
         EE_SCREENS_SETS_CURRENT_GROUP => t.group() as usize,
         _ => 0,

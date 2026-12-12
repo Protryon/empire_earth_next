@@ -758,6 +758,10 @@ impl editor_triggers::EditorTriggersHost for LiveEditorTriggersHost {
         self.1.trigger_area
     }
 
+    fn toolbar(&mut self) -> crate::screens::editor_tscreen::TriggerToolbar {
+        self.1.trigger_toolbar
+    }
+
     fn ui_hidden(&mut self) -> bool {
         self.1.ui_hidden
     }
@@ -915,6 +919,9 @@ pub(crate) fn read_editor_triggers_snapshot(form: Cpp) -> editor_triggers::Snaps
 #[cfg(not(test))]
 pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers::Action) {
     match action {
+        editor_triggers::Action::ShowTab(page) => {
+            crate::screens::editor_tabsx::show_trigger_tab(form as usize, page.tab_control_id());
+        }
         editor_triggers::Action::SetAreaMode(mode) => {
             crate::screens::editor_tabsx::select_area_mode(form as usize, mode);
         }

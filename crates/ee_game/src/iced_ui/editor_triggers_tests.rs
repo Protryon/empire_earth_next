@@ -469,7 +469,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     // Conditions sub-screen
     assert_eq!(
         screen.update(Message::SelectSubScreen(TriggerSubScreen::Conditions)),
-        vec![Action::ScenarioControlEvent { control: CTL_TAB_CONDITION, event: EE_SCREENS_SE_SHOW_TAB }]
+        vec![Action::ShowTab(TriggerSubScreen::Conditions)]
     );
     assert_eq!(
         screen.update(Message::SelectConditionType(ConditionType::PlayerTechnology)),
@@ -491,7 +491,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     // Effects & Actions sub-screen
     assert_eq!(
         screen.update(Message::SelectSubScreen(TriggerSubScreen::Effects)),
-        vec![Action::ScenarioControlEvent { control: CTL_TAB_EFFECT, event: EE_SCREENS_SE_SHOW_TAB }]
+        vec![Action::ShowTab(TriggerSubScreen::Effects)]
     );
     assert_eq!(
         screen.update(Message::SelectEffectType(EffectType::Object)),
@@ -521,7 +521,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     // Objects sub-screen
     assert_eq!(
         screen.update(Message::SelectSubScreen(TriggerSubScreen::Objects)),
-        vec![Action::ScenarioControlEvent { control: CTL_TAB_OBJECT, event: EE_SCREENS_SE_SHOW_TAB }]
+        vec![Action::ShowTab(TriggerSubScreen::Objects)]
     );
     assert_eq!(
         screen.update(Message::SetObjectSelectOnMap(false)),
@@ -543,7 +543,7 @@ fn update_dispatches_condition_effect_object_and_area_events() {
     // Areas sub-screen
     assert_eq!(
         screen.update(Message::SelectSubScreen(TriggerSubScreen::Areas)),
-        vec![Action::ScenarioControlEvent { control: CTL_TAB_AREA, event: EE_SCREENS_SE_SHOW_TAB }]
+        vec![Action::ShowTab(TriggerSubScreen::Areas)]
     );
     for mode in AreaMode::ALL {
         assert_eq!(screen.update(Message::SetAreaMode(mode)), vec![Action::SetAreaMode(mode)]);
