@@ -550,7 +550,6 @@ pub(crate) fn dispatch_hud_click(host: &mut impl ButtonHost, right_button: bool,
     let modifiers = ClickModifiers { shift: Some(shift) };
     if right_button {
         let mut h = Ops(host);
-        h.o(EE_SCREENS_SB_OP_RELEASE_MOUSE);
         if h.o(EE_SCREENS_SB_OP_IS_COMMAND) == 0 {
             cancel_tech(&mut h, modifiers);
             return;

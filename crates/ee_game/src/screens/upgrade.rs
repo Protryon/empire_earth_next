@@ -269,6 +269,13 @@ pub fn help<H: UpgradeHost + ?Sized>(h: &mut H) -> bool {
 /// otherwise, unless greyed out, the refusal sound and the reason in the chat log at most once per interval; the
 /// help text updated; the toolkit's release when pressed.
 pub fn button_up<H: UpgradeHost + ?Sized>(h: &mut H) {
+    buy(h);
+    if op(h, EE_SCREENS_UP_OP_PRESSED, 0) != 0 {
+        op(h, EE_SCREENS_UP_OP_BASE_BUTTON_UP, 0);
+    }
+}
+
+fn buy<H: UpgradeHost + ?Sized>(h: &mut H) {
     let (can, unit) = can_upgrade(h);
     if can {
         let unit = unit.unwrap_or(0);
@@ -289,9 +296,6 @@ pub fn button_up<H: UpgradeHost + ?Sized>(h: &mut H) {
         }
     }
     op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0);
-    if op(h, EE_SCREENS_UP_OP_PRESSED, 0) != 0 {
-        op(h, EE_SCREENS_UP_OP_BASE_BUTTON_UP, 0);
-    }
 }
 
 /// `MouseMove`: with a selection, when the improvement's level changed the help label shows the new tooltip (the
@@ -336,7 +340,7 @@ pub(crate) fn hud_click(h: &mut impl UpgradeHost, right_button: bool) {
         sell(h);
         op(h, EE_SCREENS_UP_OP_UPDATE_HELP, 0);
     } else {
-        button_up(h);
+        buy(h);
     }
 }
 
