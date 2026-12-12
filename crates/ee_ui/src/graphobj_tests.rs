@@ -9,15 +9,44 @@
 
 use super::*;
 use crate::obj::replay::Replay;
+use core::ffi::c_void;
+use std::cell::RefCell;
 
 const GOLDEN: &str = include_str!("golden_graphobj.txt");
 
-unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    // SAFETY: the call numbers are EeUiGraphCall's (the golden's); the target is the live graph
-    unsafe {
-        let g = &*(target as *const Option<GraphRef>);
-        g.as_ref().map_or(0, |g| ee_ui_graph_call(g, core::mem::transmute::<u32, EeUiGraphCall>(call), a, b, 0, f))
+type Slot = RefCell<Option<EeUiGraph>>;
+
+unsafe fn dispatch(target: *const c_void, call: u32, a: isize, _b: isize, f: *mut f32) -> isize {
+    // SAFETY: replay holds the slot for the entire run and provides a live four-float buffer.
+    let (slot, v) = unsafe { (&*target.cast::<Slot>(), crate::obj::read_buf(f)) };
+    let graph = slot.borrow();
+    let Some(g) = graph.as_ref() else { return 0 };
+    // The driver emits series data as separate records, so call 12 never carries a raw points pointer.
+    match call {
+        1 => return g.copy_data(),
+        2 => return g.draw_polygons() as isize,
+        3 => return g.draw_text() as isize,
+        4 => g.set_font(a),
+        5 => g.set_font_color([v[0], v[1], v[2]]),
+        6 => {
+            g.host.op(Op::SetDirty, 1, 0, 0, 0);
+        }
+        7 => {
+            g.host.op(Op::ReleaseMouse, 0, 0, 0, 0);
+            g.host.op(Op::ReleaseKeyboard, 0, 0, 0, 0);
+            g.host.op(Op::SetDirty, 1, 0, 0, 0);
+        }
+        8 => {
+            g.s.lock().unwrap_or_else(|e| e.into_inner()).zoom_location = UiPoint { x: v[0], y: v[1] };
+            g.zoom(true);
+        }
+        9 => g.zoom(false),
+        10 => g.set_label_x(a != 0),
+        11 => g.set_label_y(a != 0),
+        13 => g.show_graph(a as u32),
+        _ => panic!("unknown graph call {call}"),
     }
+    0
 }
 
 /// The driver's test format of the summary's values.
@@ -38,26 +67,27 @@ fn hex_bytes(s: &str) -> Vec<u8> {
 
 fn replay(golden: &str) -> (usize, usize) {
     let r = Replay::new(golden, dispatch);
-    let slot: *mut Option<GraphRef> = Box::into_raw(Box::new(None));
-    r.target.set(slot as *const c_void);
+    let slot = Slot::default();
+    r.target.set((&slot as *const Slot).cast());
     let mut formats = 0;
     r.run(|r, w| match w[0] {
         "new" => {
             let (o, h) = r.host();
             let (kind, format): (EeUiGraphKind, EeUiGraphFormatFn) =
                 if w[1] == "0" { (EeUiGraphKind::Line, None) } else { (EeUiGraphKind::PostGame, Some(test_format)) };
-            unsafe { *slot = Some(ee_ui_graph_new(o, h, kind, format)) };
+            slot.replace(Some(EeUiGraph::new(Host::new(o, h), kind, format)));
             true
         }
         "free" => {
-            if let Some(g) = unsafe { (*slot).take() } {
-                ee_ui_graph_free(&g);
+            if let Some(g) = slot.take() {
+                g.release();
             }
             true
         }
         "label" => {
             let text = hex_bytes(w[3]);
-            unsafe { (*slot).as_ref() }
+            slot.borrow()
+                .as_ref()
                 .expect("live graph")
                 .graph_at(w[1].parse().unwrap(), |g| match w[2] {
                     "0" => g.title = text,
@@ -72,14 +102,16 @@ fn replay(golden: &str) -> (usize, usize) {
             let n: usize = w[5].parse().unwrap();
             let v: Vec<i32> = w[6..6 + 2 * n].iter().map(|x| x.parse().unwrap()).collect();
             let points: Vec<(i32, i32)> = v.chunks(2).map(|p| (p[0], p[1])).collect();
-            let g = unsafe { (*slot).as_ref() }.expect("live graph");
+            let graph = slot.borrow();
+            let g = graph.as_ref().expect("live graph");
             assert!(g.graph_at(w[1].parse().unwrap(), |_| ()).is_some(), "the series' graph");
             g.add_graph_series(w[1].parse().unwrap(), &points, [c[0], c[1], c[2]]);
             true
         }
         "enable" => {
             let s: usize = w[2].parse().unwrap();
-            unsafe { (*slot).as_ref() }
+            slot.borrow()
+                .as_ref()
                 .expect("live graph")
                 .graph_at(w[1].parse().unwrap(), |g| g.data.set_enabled(s, w[3] == "1"))
                 .expect("the graph");
@@ -93,8 +125,6 @@ fn replay(golden: &str) -> (usize, usize) {
         }
         _ => false,
     });
-    // SAFETY: made above
-    drop(unsafe { Box::from_raw(slot) });
     (r.checked.get(), formats)
 }
 

@@ -978,8 +978,10 @@ pub enum EeUiOp {
     /// Path `a`'s `Dereference()`.
     FlPathRelease = 667,
     /// Line `a`'s `SetOpacity(f[0])`.
+    #[cfg(test)]
     LineSetOpacity = 668,
     /// The virtual `DrawBorder(f, a)` -> its result.
+    #[cfg(test)]
     DrawBorder = 669,
 
     // ---- the list boxes' lines for the direct path (R6 game screens B, round 3: `UIListBoxRust<T>::Op`)

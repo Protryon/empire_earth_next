@@ -261,16 +261,6 @@ tables! {
         RhombusDelete => x ge::rhombus_delete,
         FormRhombusLabelColor => x crate::lle_cpp::gecalls::form_rhombus_label_color,
     }
-    /// the graph's own ops (the texts, the lines, the border)
-    graph {
-        TextSetBytes => x own::text_set_bytes,
-        TextFgColor => x chains::graph_text_fg_color,
-        TextSetTransparent => x own::text_set_transparent,
-        SetBgRectangle => x chains::set_bg_rectangle,
-        DrawBorder => x chains::ctl_draw_border,
-        LineCreate => x ge::line_create_plain,
-        LineDelete => x ge::line_delete,
-    }
     /// the text label's own ops (the strings, the scroll bar, the polls, its virtuals)
     label {
         StringNew => x crate::lle_cpp::gecalls::label_string_new,
