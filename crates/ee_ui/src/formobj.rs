@@ -24,6 +24,7 @@ use core::ffi::{c_char, c_void};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
+#[cfg(test)]
 use crate::draw::{self, Clipping, TextDraw};
 use crate::form::{self, FormHost, HitHost};
 use crate::form_state::{self, intersects, DirtyRect, FormEvent, Handle, LifeHost, Lists, HIDDEN, SHOWN};
@@ -74,6 +75,7 @@ pub enum EeUiFormCall {
     UpdateMouse = 12,
     /// The virtual `SetRectangle(f)`'s base body.
     SetRectangle = 13,
+    #[cfg(test)]
     AddClipRectangle = 15,
     /// `AddControl(a, group b)`.
     AddControl = 16,
@@ -94,8 +96,10 @@ pub enum EeUiFormCall {
     /// `AddHotKey(key, m1, m2, m3, the four events, group, always)`: the key and modifiers 16 bits each in `a` (low to
     /// high, each at most 0xffff), the group in `b`'s low 32 bits, always-fire above.
     AddHotKeyBuild = 24,
+    #[cfg(test)]
     ClearAllClipRectangles = 25,
     /// `DrawClippedText(f, text a, control b)` -> its result.
+    #[cfg(test)]
     DrawClippedText = 29,
     /// `GetAvailableIndex` -> the index, or -1 for false.
     AvailableIndex = 30,
@@ -246,6 +250,7 @@ struct State {
     db: Vec<(u32, isize)>,
     dirty: VecDeque<DirtyRect>,
     copies: Vec<UiRect>,
+    #[cfg(test)]
     clips: Vec<UiRect>,
     #[cfg(test)]
     form_manager: isize,
@@ -392,6 +397,7 @@ impl EeUiForm {
             db: Vec::new(),
             dirty: VecDeque::new(),
             copies: Vec::new(),
+            #[cfg(test)]
             clips: Vec::new(),
             #[cfg(test)]
             form_manager: 0,
@@ -846,6 +852,7 @@ impl EeUiForm {
         result
     }
 
+    #[cfg(test)]
     pub fn draw_clipped_text(&self, r: UiRect, text: isize, control: isize) -> isize {
         let (clips, popup) = self.with(|s| (s.clips.clone(), s.copied_popup));
         let clipping = if !clips.is_empty() {
@@ -1372,6 +1379,7 @@ impl EeUiForm {
                 }
             }
             C::SetRectangle => self.with(|s| s.rect = rect),
+            #[cfg(test)]
             C::AddClipRectangle => self.with(|s| s.clips.push(rect)),
             C::AddControl => self.add_control(a, b as u32),
             C::AddDatabaseControl => self.with(|s| s.db.push((a as u32, b))),
@@ -1395,7 +1403,9 @@ impl EeUiForm {
                 s.pending_events[3] = b;
             }),
             C::AddHotKeyBuild => self.add_hot_key_build(a, b as u32, (b as u64 >> 32) != 0),
+            #[cfg(test)]
             C::ClearAllClipRectangles => self.with(|s| s.clips.clear()),
+            #[cfg(test)]
             C::DrawClippedText => return self.draw_clipped_text(rect, a, b),
             C::AvailableIndex => return self.available_index().map_or(-1, |i| i as isize),
             C::ControlById => return self.control_by_id(a as u32),
@@ -1526,11 +1536,13 @@ impl EeUiForm {
 }
 
 /// The text draws of `DrawClippedText`: each piece through the rasterizer.
+#[cfg(test)]
 struct TextOut<'a> {
     f: &'a EeUiForm,
     text: isize,
 }
 
+#[cfg(test)]
 impl TextDraw for TextOut<'_> {
     fn draw(&mut self, r: UiRect) -> i32 {
         self.f.op_rect(Op::FormTextDraw, self.text, r) as i32

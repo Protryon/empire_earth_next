@@ -65,8 +65,10 @@ pub trait StackHost {
     /// `form->RedrawIntersectControls(rect)`.
     fn redraw_intersect(&mut self, form: Form, rect: UiRect);
     /// `form->ClearAllClipRectangles()`.
+    #[cfg(test)]
     fn clear_clips(&mut self, form: Form);
     /// `form->AddClipRectangle(rect)`.
+    #[cfg(test)]
     fn add_clip(&mut self, form: Form, rect: UiRect);
     /// The virtual `RelayoutForm(rect)`.
     fn relayout(&mut self, form: Form, rect: UiRect);
@@ -224,6 +226,7 @@ pub(crate) fn remove_clipped_forms(h: &mut impl StackHost, index: usize) {
 }
 
 /// `ResetClippedForms`: each visible form's clip rectangles are the rectangles of the visible forms above it.
+#[cfg(test)]
 pub(crate) fn reset_clipped_forms(h: &mut impl StackHost) {
     let mut i = 0;
     while i < h.visible_len() {
@@ -260,6 +263,7 @@ pub fn pop(h: &mut impl StackHost) {
             h.activate(below);
         }
     }
+    #[cfg(test)]
     reset_clipped_forms(h);
 }
 
@@ -289,6 +293,7 @@ pub fn push(h: &mut impl StackHost, form: Form) {
     remove_clipped_forms(h, last);
     let rect = h.rect(form);
     add_dirty_rectangle(h, rect, form);
+    #[cfg(test)]
     reset_clipped_forms(h);
 }
 
@@ -324,6 +329,7 @@ pub fn swap_form(h: &mut impl StackHost, form: Form) {
     remove_clipped_forms(h, last);
     let rect = h.rect(form);
     add_dirty_rectangle(h, rect, form);
+    #[cfg(test)]
     reset_clipped_forms(h);
 }
 
@@ -349,6 +355,7 @@ pub(crate) fn relayout_all_forms(h: &mut impl StackHost, window_width: u32, wind
         h.relayout(form, rect);
         i += 1;
     }
+    #[cfg(test)]
     reset_clipped_forms(h);
 }
 

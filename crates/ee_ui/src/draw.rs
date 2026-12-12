@@ -5,10 +5,10 @@
 //! lines a label or list box copies for drawing, a list box's selection and focus rectangle and the rows of a
 //! string list box, and the check box's and radio button's bitmap scale.
 //!
-//! The C++ makes every draw call itself, in the original order, from these plans (the line, rhombus, bitmap and
-//! text objects and the rasterizer stay C++); the clipped text draw is the one sequence run here, its draws going
-//! back to the C++ through [`TextDraw`]. Float operations are the C++'s, in its order and association.
+//! The original clipping algorithm is retained only for control and form replays.
+//! Iced paints the live controls and clips their text in the widget tree.
 
+#[cfg(test)]
 use crate::form_state::intersects;
 use crate::rect::{UiPoint, UiRect};
 
@@ -49,12 +49,14 @@ pub(crate) fn border_line(r: &UiRect, side: u32, i: u32, border_type: u32) -> Bo
 }
 
 /// The text draws of `UIForm::DrawClippedText`: `Draw(text, rectangle, drawing surface)` -> its result.
+#[cfg(test)]
 pub trait TextDraw {
     fn draw(&mut self, r: UiRect) -> i32;
 }
 
 /// What the form clips a text draw against, as `DrawClippedText` tests it in order.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg(test)]
 pub enum Clipping {
     /// The form's clip rectangles (at least one).
     Rectangles(Vec<UiRect>),
@@ -66,6 +68,7 @@ pub enum Clipping {
 }
 
 /// `RemoveIntersectingRectangle(other, out)` appending to `out` (`existing` = its size before the call).
+#[cfg(test)]
 fn remove_intersecting(r: &UiRect, other: &UiRect, out: &mut Vec<UiRect>) {
     let g = |x: &UiRect| ee_base::math::types::GeRectangle::new(x.left, x.top, x.right, x.bottom);
     let existing = out.len();
@@ -73,6 +76,7 @@ fn remove_intersecting(r: &UiRect, other: &UiRect, out: &mut Vec<UiRect>) {
 }
 
 /// The pieces of `r` drawn while `around` covers part of it, stopping at the first draw that fails.
+#[cfg(test)]
 fn draw_pieces(h: &mut impl TextDraw, pieces: &[UiRect]) -> i32 {
     let mut result = 0;
     for p in pieces {
@@ -87,6 +91,7 @@ fn draw_pieces(h: &mut impl TextDraw, pieces: &[UiRect]) -> i32 {
 /// `UIForm::DrawClippedText(r, text, control)`: the text drawn into `r` whole, or into the pieces of `r` outside
 /// the rectangles that cover it (none when they cover it all). The whole draw's result is returned as it is; a
 /// pieced draw stops at its first failing piece.
+#[cfg(test)]
 pub(crate) fn draw_clipped_text(h: &mut impl TextDraw, r: UiRect, clipping: &Clipping) -> i32 {
     let mut pieces = Vec::new();
     match clipping {

@@ -114,6 +114,7 @@ pub enum EeUiManagerCall {
     RemoveSoundInstance = 55,
     #[cfg(test)]
     SetSoundInstance = 56,
+    #[cfg(test)]
     ResetClippedForms = 57,
     #[cfg(test)]
     ChangeRasterizer = 58,
@@ -217,6 +218,7 @@ const F_OPEN: isize = 0;
 const F_CLOSE: isize = 1;
 const F_ACTIVATE: isize = 2;
 const F_DEACTIVATE: isize = 3;
+#[cfg(test)]
 const F_CLEAR_CLIPS: isize = 4;
 const F_ALL_DIRTY: isize = 5;
 const F_COPY: isize = 6;
@@ -230,6 +232,7 @@ const F_DELETE: isize = 11;
 // MgrFormRectCall's
 const R_ADD_DIRTY: isize = 0;
 const R_REDRAW: isize = 1;
+#[cfg(test)]
 const R_ADD_CLIP: isize = 2;
 const R_RELAYOUT: isize = 3;
 const R_MOUSE_LOCATION: isize = 4;
@@ -784,6 +787,7 @@ impl EeUiManager {
             C::RemoveSoundInstance => manager_media::remove_sound_instance(&mut Media { m: self, args: 0 }),
             #[cfg(test)]
             C::SetSoundInstance => manager_media::set_sound_instance(&mut Media { m: self, args: 0 }, a as Instance),
+            #[cfg(test)]
             C::ResetClippedForms => manager::reset_clipped_forms(&mut Stack(self)),
             #[cfg(test)]
             C::ChangeRasterizer => self.change_rasterizer(core::ptr::with_exposed_provenance_mut(a as usize)),
@@ -876,9 +880,11 @@ impl StackHost for Stack<'_> {
     fn redraw_intersect(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_REDRAW, 0, rect_buf(rect));
     }
+    #[cfg(test)]
     fn clear_clips(&mut self, form: Form) {
         self.0.op(Op::MgrFormCall, form as isize, F_CLEAR_CLIPS, 0, 0);
     }
+    #[cfg(test)]
     fn add_clip(&mut self, form: Form, rect: UiRect) {
         self.0.op_f(Op::MgrFormRectCall, form as isize, R_ADD_CLIP, 0, rect_buf(rect));
     }

@@ -238,7 +238,6 @@ fn mgr_form_call(o: *mut c_void, a: isize, b: isize, c: isize, d: isize, f: &mut
         1 => S::Close,
         2 => S::Activate,
         3 => S::Deactivate,
-        4 => return chains::mgr_form_clear_clips(o, a, b, c, d, f),
         5 => return chains::mgr_form_all_dirty(o, a, b, c, d, f),
         6 => S::CopyData,
         9 => S::UpdateKeyboard,
@@ -267,7 +266,6 @@ fn mgr_form_rect_call(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize,
     let call = match b {
         0 => F::AddDirtyRectangle,
         1 => F::RedrawIntersectControls,
-        2 => F::AddClipRectangle,
         3 => {
             let ptr = if f.is_empty() { core::ptr::null_mut() } else { f.as_mut_ptr() };
             // SAFETY: the host contract: `a` a live form, `f` its rectangle

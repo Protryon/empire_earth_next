@@ -208,8 +208,6 @@ ops! {
     obj_control_count => |o, a, b, f| ul(form_call(form_of(o), F::ControlCount, 0, 0));
     /// `f[0] = ctl->GetBgOpacity()`.
     obj_bg_opacity => |o, a, b, f| { let mut v = [0.0f32; 4]; direct::control_call_f(o, C::BgOpacity, 0, 0, &mut v); f[0] = v[0]; 0 };
-    /// `ctl->GetForm()->DrawClippedText(rect f, a, ctl)`.
-    obj_draw_clipped_text => |o, a, b, f| form_f(form_of(o), F::DrawClippedText, a, o as isize, f) as i32 as isize;
     /// `f = a->GetRectangle()` (a part).
     obj_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
     // ---- the controls table's (a the form, d the manager)
@@ -234,8 +232,6 @@ ops! {
     form_ctl_id => |o, a, b, f| ctl(p(a), |r| r.mId) as isize;
     /// `f = a->GetRectangle()`.
     form_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `f = a->GetCopiedDrawRectangle()`.
-    form_part_copied_draw_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mCopiedDrawRectangle)); 0 };
     /// `a->SetStringTableID(b)`.
     form_ctl_set_string_id => |o, a, b, f| { ctl(p(a), |r| r.mStringTableID = b as u32); 0 };
     /// `a->FireTriggerEvent(b)`.
@@ -289,8 +285,6 @@ ops! {
     mgr_form_mouse => |o, a, b, f| form_call(p(a), F::MouseCaptured, 0, 0);
     /// `f = a->GetRectangle()` (a control).
     mgr_part_rect => |o, a, b, f| { ctl(p(a), |r| put_rect(f, &r.mRectangle)); 0 };
-    /// `a->ClearAllClipRectangles()` (a form).
-    mgr_form_clear_clips => |o, a, b, f| form_call(p(a), F::ClearAllClipRectangles, 0, 0) * 0;
     /// `a->SetAllControlsDirty()`.
     mgr_form_all_dirty => |o, a, b, f| form_call(p(a), F::SetAllControlsDirty, 0, 0) * 0;
     // ---- the labels', lists' and edit boxes' (o the control)

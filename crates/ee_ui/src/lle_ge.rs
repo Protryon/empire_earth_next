@@ -619,12 +619,6 @@ ops! {
         ee_render::ge::smallobj::ee_ge_text_set_text(plain(direct::list_text(o, 1)), line as *const c_void);
         0
     };
-    /// `LBS->GetForm()->DrawClippedText(UIObjHost::Rect(f), LBS->mCopiedText, LBS)`.
-    lbs_draw_clipped => |o, a, b, c, d, f| {
-        let form = direct::with_fields(o, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-        let mut rect = [f[0], f[1], f[2], f[3]];
-        direct::form_call_f(form, F::DrawClippedText, direct::list_text(o, 1) as isize, o as isize, &mut rect)
-    };
     /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
     font_create_ref => |o, a, b, c, d, f| {
         let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as u32, b as u32, c as u32);

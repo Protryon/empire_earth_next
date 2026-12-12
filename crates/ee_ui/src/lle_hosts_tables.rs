@@ -126,7 +126,6 @@ tables! {
         FormCtlChecked => x chains::form_ctl_checked,
         FormCtlImeEnabled => x chains::part_ime_enabled,
         PartRect => x chains::form_part_rect,
-        PartCopiedDrawRect => x chains::form_part_copied_draw_rect,
         PartCopyData => x chains::part_copy_data,
         PartDrawPolygons => x chains::part_draw_polygons,
         PartDrawText => x chains::part_draw_text,
@@ -250,7 +249,6 @@ tables! {
         ListProcessEnd => x chains::list_process_end,
         StringListTextAt => x crate::lle_cpp::gecalls::lbs_text_at,
         StringListTextLine => x crate::lle_cpp::gecalls::lbs_text_line,
-        StringListDrawClipped => x crate::lle_cpp::gecalls::lbs_draw_clipped,
         StringListCopyText => x crate::lle_cpp::gecalls::lbs_copy_text,
         PollCreate => x polls::create,
         PollDelete => x polls::delete,
@@ -326,7 +324,6 @@ tables! {
         TextSetText => x own::text_set_text,
         TextSetLocation => x own::text_set_location,
         TextSetFgColor => x own::text_set_fg_color,
-        DrawClippedText => x chains::obj_draw_clipped_text,
     }
     /// a part's ops (another control's virtuals, a the part)
     part {

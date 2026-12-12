@@ -454,8 +454,10 @@ pub enum EeUiOp {
     /// *Pure*: table `a`'s `GetStringTableID()`.
     FormTableStringId = 226,
     /// *Pure*: the manager's `GetDrawCandidateWindow()`.
+    #[cfg(test)]
     FormCandidateShown = 227,
     /// *Pure*: the candidate window's `GetIMECopyCandidateRectangle()` -> `f`.
+    #[cfg(test)]
     FormCandidateRect = 228,
     /// *Pure*: label `a`'s `GetFitRectToText()`.
     FormLabelFit = 229,
@@ -581,6 +583,7 @@ pub enum EeUiOp {
     /// The once-virtual `DrawBackground(f)` -> its result (likewise).
     FormVirtDrawBackground = 297,
     /// The rasterizer's `Draw(text a, f, the manager's drawing surface)` -> its result.
+    #[cfg(test)]
     FormTextDraw = 300,
     /// The rasterizer's `Draw(rhombus a, the manager's screen)` -> its result.
     FormRhombusDraw = 301,
