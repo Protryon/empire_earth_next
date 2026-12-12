@@ -1266,10 +1266,6 @@ pub const EE_SCREENS_MF_DO_INFO_PAUSE: u32 = 11;
 pub const EE_SCREENS_MF_DO_CHAT_TOP: u32 = 12;
 pub const EE_SCREENS_MF_DO_SAVED_GROUPS: u32 = 13;
 pub const EE_SCREENS_MF_DO_ICON_BAR: u32 = 14;
-/// `UpdateKeyboard()` in the keyboard mode a (`mKeyboardModes[mUIState]`), `UpdateMouse()`: their results.
-pub const EE_SCREENS_MF_DO_KEYBOARD: u32 = 15;
-pub const EE_SCREENS_MF_DO_MOUSE: u32 = 16;
-
 /// The title label (`kMainGameTitle`), the error log, the information's scrolling text, the icon bar.
 pub const EE_SCREENS_MF_CTL_TITLE: i64 = 25;
 pub const EE_SCREENS_MF_CTL_DIALOG_MESSAGE: i64 = 211;
@@ -1281,8 +1277,6 @@ pub const EE_SCREENS_MF_IDS_DEFEATED: i64 = 30402;
 /// The form's default background media (`mMediaID` when none), the carbon one.
 pub const EE_SCREENS_MF_MEDIA_CARBON: i64 = 0x377;
 
-/// Runs the member `which` with its argument `a` (`EE_SCREENS_MF_DO_*`): `DrawPolygons`', `UpdateKeyboard`'s and
-/// `UpdateMouse`'s answers, else 0.
 pub fn member(h: &mut impl FormHost, which: u32, a: i64) -> i64 {
     match which {
         EE_SCREENS_MF_DO_ACTIVATE => activate(h),
@@ -1291,8 +1285,6 @@ pub fn member(h: &mut impl FormHost, which: u32, a: i64) -> i64 {
         EE_SCREENS_MF_DO_CLOSE => close(h),
         #[cfg(test)]
         EE_SCREENS_MF_DO_DRAW => return draw_polygons(h),
-        EE_SCREENS_MF_DO_KEYBOARD => return crate::screens::mouse_modes::update_keyboard(h, a),
-        EE_SCREENS_MF_DO_MOUSE => return crate::screens::mouse_modes::update_mouse(h),
         EE_SCREENS_MF_DO_UPDATE_MEDIA => update_background_media(h, a != 0),
         EE_SCREENS_MF_DO_SHOW_BACKGROUNDS => show_all_backgrounds(h),
         EE_SCREENS_MF_DO_HIDE_BACKGROUNDS => hide_all_backgrounds(h),

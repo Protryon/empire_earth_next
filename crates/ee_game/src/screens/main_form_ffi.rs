@@ -145,33 +145,34 @@ pub unsafe fn ee_screens_main_form_new(
     ee_screens_main_form_construct(call);
 }
 
-/// `EEUIFMainGame::SetUIState(state)`.
-pub fn ee_screens_main_form_ui_state(call: *mut c_void, state: i64) {
-    main_form::set_ui_state(&mut Host(call), state);
-}
-
-/// `form->SetUIState(state)` from Rust (`EEUIFMGFormCall(form)`: a call record of the form alone, its three strings
-/// empty; nothing for a NULL form).
-#[cfg(not(test))]
+/// Set the HUD's current interaction mode.
 pub(crate) fn set_ui_state_of(form: *mut c_void, state: i64) {
-    use crate::screens::hud_direct::{EeScreensFormCallObjects, FormCallHead};
-    use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
-    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
-    // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
-    let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
-    o.mForm = form;
-    let mut call = FormCallHead { o, text: wide() };
-    ee_screens_main_form_ui_state(core::ptr::from_mut(&mut call).cast(), state);
-    // SAFETY: the three records made above, not used again
-    unsafe {
-        ee_uwstring_delete(call.text.rec);
-    }
+    with_call(form, |call| main_form::set_ui_state(&mut Host(call), state));
 }
 
 /// `form->Rust(which, a)` (an `EE_SCREENS_MF_DO_*` member) from Rust, on a call record of the form alone (as
 /// [`set_ui_state_of`]).
 #[cfg(not(test))]
 pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64) -> i64 {
+    with_call(form, |call| ee_screens_main_form_member(call, which, a))
+}
+
+pub(crate) fn update_input(form: *mut c_void, pass: super::ui_helpers::WorldInput) {
+    use super::ui_helpers::WorldInput;
+    with_call(form, |call| match pass {
+        WorldInput::Keyboard => {
+            let mode = super::main_form_fields::record(form).map_or(0, |r| {
+                // SAFETY: the current main form remains registered under the frame guard.
+                let record = unsafe { &*r };
+                record.mKeyboardModes.get(record.mUIState as usize).copied().unwrap_or(0)
+            });
+            super::mouse_modes::update_keyboard(&mut Host(call), i64::from(mode))
+        }
+        WorldInput::Mouse => super::mouse_modes::update_mouse(&mut Host(call)),
+    });
+}
+
+fn with_call<T>(form: *mut c_void, dispatch: impl FnOnce(*mut c_void) -> T) -> T {
     use crate::screens::hud_direct::{EeScreensFormCallObjects, FormCallHead};
     use ee_base::ustring::{ee_uwstring_delete, ee_uwstring_new, EeUWideStringObj};
     let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
@@ -179,7 +180,7 @@ pub(crate) fn member_of(form: *mut c_void, which: u32, a: i64) -> i64 {
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
     let mut call = FormCallHead { o, text: wide() };
-    let r = ee_screens_main_form_member(core::ptr::from_mut(&mut call).cast(), which, a);
+    let r = dispatch(core::ptr::from_mut(&mut call).cast());
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);

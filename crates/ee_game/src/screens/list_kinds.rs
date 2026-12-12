@@ -50,8 +50,6 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
     let which = match slot {
         S::Activate => mf::EE_SCREENS_MF_DO_ACTIVATE,
         S::Deactivate => mf::EE_SCREENS_MF_DO_DEACTIVATE,
-        S::UpdateKeyboard => mf::EE_SCREENS_MF_DO_KEYBOARD,
-        S::UpdateMouse => mf::EE_SCREENS_MF_DO_MOUSE,
         S::Close => mf::EE_SCREENS_MF_DO_CLOSE,
         S::Open => mf::EE_SCREENS_MF_DO_OPEN,
         S::CopyData => 0,
@@ -62,14 +60,6 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
         }
         _ => return None,
     };
-    // the keyboard mode of the form's interface state (`mKeyboardModes[mUIState]`)
-    let a = if slot == S::UpdateKeyboard {
-        // SAFETY: the live main form's record
-        crate::screens::main_form_fields::record(form)
-            .map_or(0, |r| unsafe { (*r).mKeyboardModes.get((*r).mUIState as usize).copied().unwrap_or(0) as i64 })
-    } else {
-        0
-    };
     let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
     // SAFETY: an all-NULL objects record is the C++ constructor's (only mForm set)
     let mut objects: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
@@ -77,7 +67,7 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
     let mut call = FormCallHead { o: objects, text: wide() };
     let p = core::ptr::from_mut(&mut call).cast();
     let r =
-        if slot == S::CopyData { ee_screens_main_form_copy_data(p) } else { ee_screens_main_form_member(p, which, a) };
+        if slot == S::CopyData { ee_screens_main_form_copy_data(p) } else { ee_screens_main_form_member(p, which, 0) };
     // SAFETY: the three strings were made here and nothing holds them
     unsafe {
         call.text.free();

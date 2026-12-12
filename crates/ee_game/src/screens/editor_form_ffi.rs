@@ -439,7 +439,30 @@ pub(crate) fn update_brush(edit: impl FnOnce(&mut EditorBrush)) {
     update_model(crate::screens::ui_objects::editor_form() as usize, |model| edit(&mut model.brush));
 }
 
-/// Dispatch editor lifecycle and input directly. Return None for base form hooks.
+fn with_live_editor<T>(form: *mut c_void, callback: impl FnOnce(&EditorForm) -> T) -> Option<T> {
+    let object = editors().get(&(form as usize)).copied()?;
+    // SAFETY: the UI thread owns the registered editor through this synchronous callback.
+    let editor = unsafe { &(*(object as *const EeScreensSeForm)).0 };
+    Some(callback(editor))
+}
+
+pub(crate) fn update_keyboard(form: *mut c_void) {
+    with_live_editor(form, |editor| {
+        if editor.update_keyboard(&mut Host) {
+            super::hud_shortcuts::live::Owner::Editor(editor).dispatch();
+        }
+    });
+}
+
+pub(crate) fn update_mouse(form: *mut c_void) {
+    with_live_editor(form, |editor| {
+        if editor.update_mouse(&mut Host) {
+            super::camera_ffi::pointer(super::camera::View::Editor);
+        }
+    });
+}
+
+/// Dispatch editor lifecycle directly. Return None for base form hooks.
 /// Leave the registry unlocked because updates can reenter through tab callbacks.
 pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Option<isize> {
     use ee_ui::formobj::EeUiFormSlot as S;
@@ -460,14 +483,6 @@ pub(crate) fn editor_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot)
             editor.copy_data(&mut Host);
             return Some(super::editor_sefmx_direct::copy_data(form) as isize);
         }
-        S::UpdateKeyboard if editor.update_keyboard(&mut Host) => {
-            super::hud_shortcuts::live::Owner::Editor(editor).dispatch();
-        }
-        S::UpdateMouse if editor.update_mouse(&mut Host) => {
-            super::camera_ffi::pointer(super::camera::View::Editor);
-        }
-        // The tab consumed the input or editor updates are suspended.
-        S::UpdateKeyboard | S::UpdateMouse => {}
         _ => return None,
     }
     Some(0)
