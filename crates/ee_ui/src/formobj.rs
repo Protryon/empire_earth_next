@@ -277,6 +277,7 @@ struct State {
     copied_popup: isize,
     mouse_over: isize,
     help_label: isize,
+    help_sink: Option<fn(&[u8], u32)>,
     events: [isize; EVENTS],
     wheel_event: isize,
     help_poll: isize,
@@ -424,6 +425,7 @@ impl EeUiForm {
             copied_popup: 0,
             mouse_over: 0,
             help_label: 0,
+            help_sink: None,
             events: [0; EVENTS],
             wheel_event: 0,
             help_poll: 0,
@@ -690,6 +692,9 @@ impl EeUiForm {
             self.with(|s| s.keyboard = 0);
         }
         self.with(|s| s.mouse_over = 0);
+        if let Some(sink) = self.with(|s| s.help_sink) {
+            sink(&[], 0);
+        }
     }
 
     /// The form's current rectangle in screen pixels.
@@ -1288,6 +1293,24 @@ impl EeUiForm {
         self.fire(EV_KEYBOARD);
     }
 
+    /// Route hover text to the form owner's model. It owns presentation and the delay timer.
+    pub fn set_help_sink(&self, sink: fn(&[u8], u32)) {
+        self.with(|s| s.help_sink = Some(sink));
+    }
+
+    #[cfg(not(test))]
+    fn publish_help(&self, restart: bool) -> bool {
+        let (Some(sink), over, delay) = self.with(|s| (s.help_sink, s.mouse_over, s.help_delay)) else {
+            return false;
+        };
+        if over != 0 && self.op(Op::FormHelpGet, over, 0) != 0 {
+            crate::lle_cpp::gecalls::publish_help(sink, if restart { delay } else { 0 });
+        } else {
+            sink(&[], 0);
+        }
+        true
+    }
+
     pub fn set_mouse_over_control(&self, c: isize) {
         let old = self.with(|s| s.mouse_over);
         if old != 0 {
@@ -1297,6 +1320,10 @@ impl EeUiForm {
         let now = self.with(|s| s.mouse_over);
         if now != 0 {
             self.op(Op::FormCtlFireTrigger, now, TRIGGER_MOUSE_OVER);
+        }
+        #[cfg(not(test))]
+        if self.publish_help(true) {
+            return;
         }
         let label = self.with(|s| s.help_label);
         if label == 0 {
@@ -1319,6 +1346,10 @@ impl EeUiForm {
     }
 
     pub fn update_help_string(&self) {
+        #[cfg(not(test))]
+        if self.publish_help(false) {
+            return;
+        }
         let (label, over) = self.with(|s| (s.help_label, s.mouse_over));
         if label == 0 || over == 0 {
             return;

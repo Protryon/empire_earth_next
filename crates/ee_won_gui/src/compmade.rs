@@ -863,6 +863,7 @@ pub unsafe fn ee_won_text_area_op(c: *mut c_void, op: EeWonTextAreaOp, a: isize,
 /// A Rust-made text area's config setters (cfggame.rs): `AddSegment(s, false)` in its colour and font (1),
 /// `AddFormatedText(s, false)` (2), `SetFont` (3), `mSelColor = *sel` (5) and `SetLinkFont` (6); false for any other
 /// component or setter.
+#[cfg(test)]
 pub(crate) fn text_area_set(c: isize, n: i32, s: isize, units: isize, len: isize, font: isize, sel: isize) -> bool {
     if class_of(c) != EeWonMadeClass::TextArea {
         return false;
@@ -889,7 +890,7 @@ pub(crate) fn text_area_set(c: isize, n: i32, s: isize, units: isize, len: isize
                 s as *const c_void,
                 units as *const c_void,
                 len as u16,
-                crate::compcfg::WCHAR_SIZE,
+                ee_won_core::guistring::WCHAR as u32,
                 false,
             ),
             3 => crate::gamefwd::set_font(tail_at(c, text_at::FONT) as *mut isize, font),
@@ -1520,6 +1521,7 @@ pub enum EeWonInputSet {
 ///
 /// # Safety
 /// `c` NULL or a live component; `v` as `what` says.
+#[cfg(test)]
 pub(crate) unsafe fn ee_won_input_made_set(c: *mut c_void, what: EeWonInputSet, v: isize) -> isize {
     use EeWonInputSet as S;
     let c = c as isize;

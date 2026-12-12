@@ -65,6 +65,7 @@ impl FakeTriggersHost {
             (30310, "Owner"),
             (30313, "Min"),
             (30314, "Max"),
+            (30315, "Dynamic"),
             (30321, "Object Details"),
             (30323, "Select Area Type"),
             (30325, "Center Camera On Area"),
@@ -1053,4 +1054,68 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
     assert!(!screen.snapshot.detail_controls[1].checked);
     host.entries.selected = None;
     assert!(Snapshot::read(&mut host).detail_controls.is_empty());
+}
+
+#[test]
+fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
+    let mut h = FakeTriggersHost::sample();
+    let ids =
+        [CTL_OBJECT_OWNER_COMBO, CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS, CTL_OBJECT_NEAR_MODE, CTL_OBJECT_NEAR_OBJECT];
+    assert_eq!(
+        ids.map(|id| object_control_binding(id).unwrap()),
+        [(0x841, 0), (0x841, 1), (0x841, 2), (0x849, 0), (0x849, 1)]
+    );
+    h.strings.insert(20538, "Family".into());
+    h.strings.insert(30311, "Class".into());
+    let mut controls = Vec::new();
+    for (id, y) in [(CTL_OBJECT_OWNER_COMBO, 474.0), (CTL_OBJECT_FAMILY, 512.0), (CTL_OBJECT_CLASS, 550.0)] {
+        controls.push(DetailControl {
+            id,
+            rect: [589.0, y, 788.0, y + 19.0],
+            kind: DetailControlKind::Combo,
+            text: String::new(),
+            checked: false,
+            centered: false,
+            lines: Vec::new(),
+            selected: None,
+            thumb: None,
+        });
+    }
+    append_object_labels(&mut h, &mut controls);
+    assert_eq!(controls.len(), 6);
+    assert_eq!(controls[4].text, "Family");
+    assert_eq!(controls[4].rect, [589.0, 496.0, 788.0, 511.0]);
+    assert_eq!(controls[5].text, "Class");
+    assert_eq!(controls[5].rect, [589.0, 534.0, 788.0, 549.0]);
+    h.active_sub = Some(3);
+    let mut snap = Snapshot::read(&mut h);
+    snap.detail_controls = controls;
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control: CTL_OBJECT_FAMILY, line: 3 }),
+        vec![Action::CommitObjectCombo { control: CTL_OBJECT_FAMILY, line: 3 }]
+    );
+    assert_eq!(screen.snapshot.detail_controls[0].selected, None);
+    assert_eq!(screen.snapshot.detail_controls[1].selected, Some(3));
+}
+
+#[test]
+fn object_numeric_edits_and_flags_follow_the_model_and_are_visible_by_mode() {
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(3);
+    host.object_mode = Some(ObjectMode::Map);
+    assert!(!Snapshot::read(&mut host).detail_controls.iter().any(|d| d.id == CTL_OBJECT_MIN_EDIT));
+    host.object_mode = Some(ObjectMode::Specification);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let item = screen.snapshot.detail_controls.iter().find(|d| d.id == CTL_OBJECT_MIN_EDIT).unwrap();
+    assert_eq!(item.rect, [341.0, 583.0, 390.0, 604.0]);
+    assert_eq!(
+        screen.update(Message::EditText { control: CTL_OBJECT_MIN_EDIT, text: "123456".into() }),
+        vec![Action::SetObjectNumber(ObjectNumber::Minimum, "12345".into())]
+    );
+    assert_eq!(
+        screen.update(Message::ClickDetailControl(0x844)),
+        vec![Action::SetObjectFlag(ObjectFlag::Dynamic, true)]
+    );
+    assert_eq!(screen.update(Message::CommitObjectCounts), vec![Action::CommitObjectCounts]);
 }

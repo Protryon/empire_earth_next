@@ -511,6 +511,7 @@ impl EeWonStaging {
         let action = self.h().on(Op::EventAction, event) as i32;
         let kind = self.h().on(Op::GameType, g) as i32;
         match flow::game_action(action, kind) {
+            #[cfg(test)]
             7 => {
                 self.h().on(Op::GameShowOptions, g);
             }

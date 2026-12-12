@@ -214,7 +214,7 @@ pub(crate) fn shell_form_self(form: *mut c_void, v: u32) -> i64 {
 }
 
 /// The game's control kinds' overrides (LLE/UI round 10: `UIRadioButton::Check`/`UnCheck`, `UIComboBox::ChangeSelection`,
-/// `UISlider::ChangeRange`, `UIEditBox::ProcessEnterKey` and `UIControl::SetDirty` are plain members that ask the
+/// `UISlider::ChangeRange` and `UIControl::SetDirty` are plain members that ask the
 /// control's kind, ee_ui controlobj.rs `EeUiControlKind`): the upgrade buttons' `SetDirty`, and a shell's are its
 /// Rust kind's when its override mask has them; whether the override ran (else the toolkit class's body runs).
 #[cfg(not(test))]
@@ -239,7 +239,6 @@ pub(crate) fn control_virt(
         S::UnCheck => sh::EE_SCREENS_SV_UNCHECK,
         S::ChangeSelection => sh::EE_SCREENS_SV_CHANGE_SELECTION,
         S::ChangeRange => sh::EE_SCREENS_SV_CHANGE_RANGE,
-        S::ProcessEnterKey => sh::EE_SCREENS_SV_PROCESS_ENTER,
         S::SetDirty => sh::EE_SCREENS_SV_SET_DIRTY,
         // UIControl's once-virtual members: ctl_slots.rs
         _ => return false,

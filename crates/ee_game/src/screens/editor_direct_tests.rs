@@ -76,9 +76,6 @@ fn the_maker_s_texts_are_sepl_text_s() {
     use crate::screens::editor_players::*;
     assert_eq!(sepl_text(EE_SCREENS_SEPL_TEXT_NONE, 0, 5), b"".to_vec());
     assert_eq!(sepl_text(EE_SCREENS_SEPL_TEXT_NUMBER, 0, -12), b"-12".to_vec());
-    assert_eq!(sepl_text(EE_SCREENS_SEPL_TEXT_CHAR, 0, (3 << 8) | b'x' as i32), b"xxx".to_vec());
-    assert_eq!(sepl_text(EE_SCREENS_SEPL_TEXT_CHAR, 0, b'y' as i32), b"y".to_vec());
-    assert_eq!(sepl_text(EE_SCREENS_SEPL_TEXT_CHAR, 0, 5 << 8), b"".to_vec());
     assert_eq!(sepl_text(99, 0, 5), b"".to_vec());
 }
 

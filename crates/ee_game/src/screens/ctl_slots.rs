@@ -395,7 +395,6 @@ pub(crate) fn shell_base(ctl: *mut c_void, v: u32, a: i64, b: i64, f: &mut [f32;
         EE_SCREENS_SV_CHANGE_SELECTION_INDEX => {
             direct::list_call(ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, a, b)
         }
-        EE_SCREENS_SV_PROCESS_ENTER => direct::edit_call(ctl, ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0),
         EE_SCREENS_SV_CHANGE_RANGE => direct::slider_call(ctl, ee_ui::sliderobj::EeUiSliderCall::ChangeRange, a, 0),
         // the string list's ButtonUp: the trigger event (UIListBox's)
         // SAFETY: the live control's record

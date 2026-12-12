@@ -27,6 +27,7 @@ use crate::shell::{
     EeWonShellKind as K, EeWonShellOp as O, EeWonShellVirt as V, Sh, ShellKind,
 };
 use crate::skinlay::{EeWonSkinField as Sf, EeWonSkinLay as Sl, EeWonSkinLayKind as Lk, EeWonSkinPart as Sp};
+#[cfg(test)]
 use crate::skinobj::SkinRef;
 use crate::tabobj::{EeWonTabCall as Tb, EeWonTabCtrl};
 use crate::wonbtnobj::{EeWonWbCall as Wb, EeWonWbField as Wf};
@@ -199,6 +200,7 @@ fn new_kind(sh: &Sh, k: K, a: isize, b: isize) -> isize {
 
 /// The skin a kind holds (`SmartPtr<WONSkin>`: the skin is the game's one, never freed, so no reference is taken):
 /// a handle-table value (`ee_won_skin_new`), looked up, never dereferenced.
+#[cfg(test)]
 fn skin(p: isize) -> Option<SkinRef> {
     crate::skinobj::from_id(p as usize)
 }
@@ -741,8 +743,11 @@ impl ShellKind for WonHeaderControl {
         0
     }
     fn op(&self, sh: &Sh, op: O, a: isize, b: isize) -> isize {
+        #[cfg(not(test))]
+        let _ = (sh, b);
         match op {
             // SetColumn(column, title, desiredHeight): a new skin header button with the title on the column
+            #[cfg(test)]
             O::WonSetColumn => {
                 let [title, desired] = pair(b);
                 let Some(s) = skin(self.skin.get()) else { return 0 };
@@ -790,6 +795,8 @@ impl ShellKind for WonTabCtrl {
         0
     }
     fn op(&self, sh: &Sh, op: O, a: isize, b: isize) -> isize {
+        #[cfg(not(test))]
+        let _ = b;
         let me = sh.comp();
         match op {
             // SetFrame: a stretched frame image over the page area and, when opaque, a dialog back inside it
@@ -824,6 +831,7 @@ impl ShellKind for WonTabCtrl {
                 }
             }
             // AddStandardTab(text, container): a page with the skin's tab button showing the text
+            #[cfg(test)]
             O::AddStandardTab => {
                 let Some(s) = skin(self.skin.get()) else { return 0 };
                 let button = s.get_tab_button(sh);

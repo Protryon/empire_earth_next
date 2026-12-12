@@ -7,8 +7,37 @@ use crate::{
     resource::{self, EeWonResKind, RESOURCES},
 };
 use ee_won_core::text::WonText;
-use ee_won_gui::compcfg::resource_file;
+
 use std::{collections::HashMap, ffi::CStr};
+
+static RESOURCE_FOLDER: std::sync::Mutex<Vec<u8>> = std::sync::Mutex::new(Vec::new());
+
+/// `SetResourceFolder`: a '/' added unless it ends in a slash or a backslash (an empty folder reads its last byte
+/// as the original's `[length-1]`, past the start: here it gets the '/').
+pub(crate) fn set_resource_folder(folder: &[u8]) {
+    let mut f = folder.to_vec();
+    match f.last() {
+        Some(b'/') | Some(b'\\') => {}
+        _ => f.push(b'/'),
+    }
+    *RESOURCE_FOLDER.lock().unwrap_or_else(|e| e.into_inner()) = f;
+}
+
+/// `GetResourceFile`: a drive path kept, "./" stripped, else the resource folder first (the UNC and "html" tests
+/// only ran for names under two bytes, where they never match).
+pub(crate) fn resource_file(file: &[u8]) -> Vec<u8> {
+    if file.len() >= 2 {
+        if file[1] == b':' {
+            return file.to_vec();
+        }
+        if file[0] == b'.' && (file[1] == b'/' || file[1] == b'\\') {
+            return file[2..].to_vec();
+        }
+    }
+    let mut out = RESOURCE_FOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    out.extend_from_slice(file);
+    out
+}
 
 fn read(name: &str) -> Option<String> {
     lanview::read_local(resource_file(name.as_bytes())).map(|bytes| decode(&bytes))
@@ -119,6 +148,7 @@ pub(super) fn load() -> Result<(), String> {
     credits(&required("CreditsDialog.cfg")?, read("GameCredits.cfg").as_deref(), &mut HashMap::new(), &mut lines)?;
     let game =
         eeresource::EE_RESOURCES.iter().map(|r| text(&strings, r.section, r.key)).collect::<Result<Vec<_>, _>>()?;
+    let mut pending_sounds = Vec::new();
     let mut pending = Pending(Vec::with_capacity(RESOURCES.len()));
     for (index, row) in RESOURCES.iter().enumerate() {
         let held = match row.kind {
@@ -128,21 +158,22 @@ pub(super) fn load() -> Result<(), String> {
                 let name = row.key.to_string_lossy();
                 let desc = audio.get(name.as_ref()).ok_or_else(|| format!("Missing sound: {name}"))?;
                 let sound = if name == "LobbyMusic" {
-                    crate::eesound::ee_won_eesound_music() as isize
+                    crate::eesound::ee_won_eesound_music()
                 } else {
-                    ee_won_gui::soundobj::decode(desc.flags, &resource_file(desc.path.as_bytes())) as isize
+                    ee_won_core::sound::decode(desc.flags, &resource_file(desc.path.as_bytes()))
+                        .ok_or_else(|| format!("Could not decode sound: {}", desc.path))?
                 };
-                if sound == 0 {
-                    return Err(format!("Could not decode sound: {}", desc.path));
-                }
-                crate::hostops::rc(true, sound);
-                sound
+                pending_sounds.push((index, sound));
+                continue;
             }
         };
         pending.0.push((index, held));
     }
     for (index, held) in pending.0.drain(..) {
-        resource::install(index, held);
+        resource::install_text(index, held);
+    }
+    for (index, sound) in pending_sounds {
+        resource::install_sound(index, sound);
     }
     for (index, value) in game.iter().enumerate() {
         eeresource::set_text(index, value.units());

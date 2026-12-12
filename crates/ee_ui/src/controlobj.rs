@@ -127,14 +127,14 @@ pub enum EeUiControlKind {
     StatusButton,
     /// `EECBUIListBox` (a string list).
     CivList,
-    /// The shells (`EEUIShell::Base` order: button, radio, check, combo, list, edit, slider, control).
+    /// Retain the shell tags after retiring the terrain and WON lists.
     ShellButton = 36,
     ShellRadio,
     ShellCheck,
     ShellCombo,
     ShellList,
-    ShellEdit,
-    ShellSlider,
+    // Preserve the discriminants following the retired edit shell.
+    ShellSlider = Self::ShellList as u8 + 2,
     ShellControl,
 }
 
@@ -157,7 +157,6 @@ impl EeUiControlKind {
             K::TriggerSelectUnits => K::SelectUnits,
             K::ShellRadio => K::RadioButton,
             K::ShellCheck => K::CheckBox,
-            K::ShellEdit => K::EditBox,
             K::ShellSlider => K::Slider,
         })
     }
@@ -186,7 +185,7 @@ impl EeUiControlKind {
             K::RadioButton | K::ShellRadio => "UIRadioButton",
             K::TriStateCheckBox => "UITriStateCheckBox",
             K::ComboBox | K::ShellCombo => "UIComboBox",
-            K::EditBox | K::ShellEdit => "UIEditBox",
+            K::EditBox => "UIEditBox",
             K::TextLabel => "UITextLabel",
             K::TLScrolling => "UITLScrolling",
             K::Slider | K::ShellSlider => "UISlider",
@@ -232,8 +231,6 @@ pub enum EeUiControlSlot {
     ChangeSelection = 2,
     /// `UISlider::ChangeRange(a)`.
     ChangeRange = 3,
-    /// `UIEditBox::ProcessEnterKey()`.
-    ProcessEnterKey = 4,
     /// `UIControl::SetDirty(a)` (the upgrade buttons' and the shells').
     SetDirty = 5,
     // UIControl's once-virtual members (LLE/UI round 11; ctlslots.rs): every kind's body by the kind

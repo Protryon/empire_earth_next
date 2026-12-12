@@ -22,7 +22,6 @@ use ee_ui::checkobj::ee_ui_button_box_rect;
 use ee_ui::comboobj::EeUiCombo;
 use ee_ui::controlobj::EeUiControlKind;
 use ee_ui::direct::{self, Cpp};
-use ee_ui::editobj::{ee_ui_edit_flags, ee_ui_edit_new, EeUiEdit};
 use ee_ui::formobj::{
     ee_ui_form_free, ee_ui_form_kind, ee_ui_form_new, ee_ui_form_new_db, ee_ui_form_set_kind, ee_ui_form_virtual,
     EeUiFormCall, EeUiFormKind, EeUiFormSlot, FormRef,
@@ -43,7 +42,6 @@ mod ui_sys {
 
     // the toolkit's game-side hosts and makers (ee_ui lle_*.rs)
     pub(crate) use ee_ui::lle_bg_edit::ee_ui_background_host;
-    pub(crate) use ee_ui::lle_bg_edit::ee_ui_edit_host;
     pub(crate) use ee_ui::lle_combo::ee_ui_combo_construct;
     pub(crate) use ee_ui::lle_control::ee_ui_control_construct;
     pub(crate) use ee_ui::lle_form::ee_ui_form_host;
@@ -53,16 +51,16 @@ mod ui_sys {
     pub(crate) use ee_ui::lle_manager::ee_ui_manager_start;
 }
 use ui_sys::{
-    ee_ui_background_host, ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_edit_host,
-    ee_ui_form_host, ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start, ee_ui_slider_host,
+    ee_ui_background_host, ee_ui_button_host, ee_ui_combo_construct, ee_ui_control_construct, ee_ui_form_host,
+    ee_ui_manager_destroy, ee_ui_manager_host, ee_ui_manager_start, ee_ui_slider_host,
 };
 
 use crate::screens::backgrounds_calls::ffi::ee_screens_gb_construct;
 use crate::screens::command_units::{EeScreensCommandUnitsFields, EE_SCREENS_CU_DO_INIT};
 use crate::screens::command_units_calls::ffi::ee_screens_cu_construct;
 use crate::screens::editor_shells::{
-    BUTTON as SH_BUTTON, CHECK as SH_CHECK, COMBO as SH_COMBO, CONTROL as SH_CONTROL, EDIT as SH_EDIT,
-    EE_SCREENS_SHELL_COMBO, EE_SCREENS_SHELL_TRISTATE, LIST as SH_LIST, RADIO as SH_RADIO, SLIDER as SH_SLIDER,
+    BUTTON as SH_BUTTON, CHECK as SH_CHECK, COMBO as SH_COMBO, CONTROL as SH_CONTROL, EE_SCREENS_SHELL_COMBO,
+    EE_SCREENS_SHELL_TRISTATE, LIST as SH_LIST, RADIO as SH_RADIO, SLIDER as SH_SLIDER,
 };
 use crate::screens::editor_whole::EE_SCREENS_SEW_ROTATE;
 use crate::screens::game_cpp::EeScreensShimText;
@@ -292,7 +290,6 @@ pub unsafe fn ee_screens_shell_of_control(ctl: *mut c_void) -> *mut c_void {
         | EeUiControlKind::ShellRadio
         | EeUiControlKind::ShellCheck
         | EeUiControlKind::ShellCombo
-        | EeUiControlKind::ShellEdit
         | EeUiControlKind::ShellSlider => offset_of!(RustShellObj<EeUiSlider>, shell),
         EeUiControlKind::ShellList => offset_of!(RustShellList, shell),
         EeUiControlKind::ShellControl => offset_of!(RustShellControl, shell),
@@ -817,7 +814,6 @@ fn shell_control_kind(base: u32) -> EeUiControlKind {
         SH_CHECK => EeUiControlKind::ShellCheck,
         SH_COMBO => EeUiControlKind::ShellCombo,
         SH_LIST => EeUiControlKind::ShellList,
-        SH_EDIT => EeUiControlKind::ShellEdit,
         SH_SLIDER => EeUiControlKind::ShellSlider,
         _ => EeUiControlKind::ShellControl,
     }
@@ -1012,35 +1008,6 @@ pub(crate) unsafe fn make_shell(
                     EeUiListKind::ShellList,
                 );
                 finish_shell(addr_of_mut!((*ctl).base.head), addr_of_mut!((*ctl).shell), base, kind, args);
-                ctl.cast()
-            }
-            SH_EDIT => {
-                let ctl = Box::into_raw(Box::new(RustShellObj::<EeUiEdit> {
-                    head: core::mem::zeroed(),
-                    rust: None,
-                    shell: core::mem::zeroed(),
-                }));
-                init_head::<RustShellObj<EeUiEdit>>(
-                    ctl.cast(),
-                    addr_of_mut!((*ctl).head),
-                    UIControlType::kControlTypeEditBox,
-                    m.id,
-                    rect,
-                    form,
-                    m.index,
-                    m.border,
-                    0,
-                );
-                (*ctl).rust = Some(ee_ui_edit_new(
-                    ctl.cast(),
-                    Some(ee_ui_edit_host),
-                    font,
-                    m.max_chars as u32,
-                    ee_ui_edit_flags(m.flag_a, m.flag_b, m.flag_c),
-                    m.border,
-                ));
-                (*ctl).head.fields.mControlKind = EeUiControlKind::EditBox;
-                finish_shell(addr_of_mut!((*ctl).head), addr_of_mut!((*ctl).shell), base, kind, args);
                 ctl.cast()
             }
             SH_SLIDER => {
@@ -1335,6 +1302,7 @@ pub(crate) fn um_new_main_game(manager: usize, data: usize) -> usize {
         call.name.free();
         call.chat.free();
         ee_ui_form_set_kind(&rust, EeUiFormKind::MainGame);
+        rust.set_help_sink(crate::iced_ui::hud_model::record_help);
     }
     form as usize
 }

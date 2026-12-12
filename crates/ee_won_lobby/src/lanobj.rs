@@ -698,6 +698,7 @@ impl EeWonLan {
     }
 
     /// Opens the options popup for a player.
+    #[cfg(test)]
     fn show_client_options(&self, client: *mut c_void, room_spec: isize) {
         if self.my_client().is_null() || client.is_null() {
             return;
@@ -712,6 +713,7 @@ impl EeWonLan {
         let room_spec = self.on(Op::EventClientActionRoomSpec, event) as i32;
         let action = self.on(Op::EventClientActionAction, event) as i32;
         match lanlogic::client_action(connected, room_spec, !client.is_null(), action) {
+            #[cfg(test)]
             18 => {
                 let room_spec = self.on(Op::EventClientActionRoomSpec, event);
                 self.show_client_options(client, room_spec);

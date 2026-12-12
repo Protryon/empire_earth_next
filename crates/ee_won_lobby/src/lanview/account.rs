@@ -119,9 +119,88 @@ pub fn submit_account(request: AccountRequest<'_>) {
     }
 }
 
+/// Latest reply from the account server. The revision changes even when two
+/// queries return the same values, so either can replace a local draft.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AccountProfile {
+    pub email: String,
+    pub newsletter: bool,
+    pub revision: u64,
+    pub password_error: bool,
+}
+
+pub fn account_profile() -> AccountProfile {
+    crate::gameprv::account_profile()
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct ProfileUpdate {
+    pub password: String,
+    pub email: String,
+    pub newsletter: bool,
+}
+
+impl std::fmt::Debug for ProfileUpdate {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProfileUpdate").finish_non_exhaustive()
+    }
+}
+
+impl ProfileUpdate {
+    pub fn valid_password(&self) -> bool {
+        self.password.is_empty() || (4..=65).contains(&self.password.chars().count())
+    }
+    pub fn valid_email(&self) -> bool {
+        self.email.is_empty()
+            || (self.email.chars().count() <= 256 && crate::account_validation::is_valid_email(self.email.as_bytes()))
+    }
+}
+
+/// The original form allows a query regardless of any unfinished edits.
+pub fn request_profile(current: &str, update: Option<&ProfileUpdate>) {
+    if !super::on_internet_screen() || !crate::gameprv::allow_profile_request(current) {
+        return;
+    }
+    let Some(account) = crate::lobbyprv::account() else { return };
+    let Some(update) = update else {
+        account.call(EeWonLogicCall::AcctEvent, 0, 100040, 0);
+        return;
+    };
+    if !update.valid_password() || !update.valid_email() {
+        return;
+    }
+    let text = |value: &str| {
+        crate::lobbytext::GuiText::new(&ee_won_core::text::WonText::from_utf16(
+            &value.encode_utf16().collect::<Vec<_>>(),
+        ))
+    };
+    let email = text(&update.email);
+    let password = text(&update.password);
+    let ty = crate::lobbyids::LobbyEvent_UpdateAccount;
+    let held = HeldEvent::new(crate::ctlgame::new_event(
+        ty,
+        Kind::UpdateAccount,
+        &[email.data(), password.data(), update.newsletter.into()],
+    ));
+    account.call(EeWonLogicCall::AcctEvent, held.raw(), ty as isize, 0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_changes_allow_blank_fields_and_validate_edits() {
+        let mut update = ProfileUpdate::default();
+        assert!(update.valid_password() && update.valid_email());
+        update.password = "123".into();
+        update.email = "bad".into();
+        assert!(!update.valid_password() && !update.valid_email());
+        update.password.push('4');
+        update.email = "a@b.c".into();
+        assert!(update.valid_password() && update.valid_email());
+        assert!(!format!("{update:?}").contains(&update.password));
+    }
 
     #[test]
     fn help_uses_the_current_panel_and_its_event_encoding() {

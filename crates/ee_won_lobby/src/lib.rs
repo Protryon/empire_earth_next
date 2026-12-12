@@ -48,6 +48,7 @@ pub(crate) mod lobbyevt;
 pub(crate) mod lobbyhost;
 pub(crate) mod lobbymap;
 pub(crate) mod lobbyops;
+#[cfg(test)]
 pub(crate) mod lobbypopup;
 pub mod lobbyprv;
 pub(crate) mod lobbyqueue;

@@ -475,6 +475,17 @@ pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigg
     }
 }
 
+/// Enter on either object count commits the entry before recalculating its automatic name.
+#[cfg(not(test))]
+pub(crate) fn commit_object_counts(form: usize) {
+    use crate::screens::editor_object::{EE_SCREENS_SEOB_STORE, EE_SCREENS_SEOB_UPDATE_SELECTION};
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_STORE, 0, 0);
+        calls::sets_sub_op(tab, TABSX_SCREEN_OBJECT, EE_SCREENS_SEOB_UPDATE_SELECTION, 0, 0);
+    }
+}
+
 /// Iced passes the complete mode so the two anchor types remain distinct when the scenario is saved.
 #[cfg(not(test))]
 pub(crate) fn select_area_mode(form: usize, mode: crate::screens::editor_area::AreaMode) {
@@ -740,10 +751,6 @@ pub fn see(x: &mut Sefmx, y: &mut Sefmx, op: u32, p: [usize; 3], i: &[i32; 4], f
                 0
             }
             EE_SCREENS_SEE_OP_FILL_AREA_OBJECT => st(y, EE_SCREENS_SEEX_FILL_AREA_OBJECT, [c, 0, 0], ii, none),
-            EE_SCREENS_SEE_OP_REFRESH_UNIT_LIST => {
-                seun_call(tab_of(x, c, TABSX_TAB_UNITS), EE_SCREENS_SEUN_REFRESH, 0, 0);
-                0
-            }
             EE_SCREENS_SEE_OP_FILL_EPOCHS => {
                 on(y, EE_SCREENS_SEEX_NAMES_CLEAR, 0, 0);
                 let count = on(y, EE_SCREENS_SEEX_EPOCH_COUNT, 0, 0);

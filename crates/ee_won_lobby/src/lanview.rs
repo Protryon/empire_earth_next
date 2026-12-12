@@ -6,11 +6,27 @@
 //! UI thread only. An action may leave a dialog on the stack until a later pass of the game pump.
 
 mod account;
-pub use account::{submit_account, AccountHelp, AccountRequest};
+pub use account::{
+    account_profile, request_profile, submit_account, AccountHelp, AccountProfile, AccountRequest, ProfileUpdate,
+};
 
 use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
 use crate::modelobj::{self, EeWonModelCall as MC, EeWonModelField as MF, ModelText};
+
+/// The current server banner, after its download to the local WON cache has completed.
+/// The image and destination belong to the session. A new download can reuse the same path.
+#[derive(Clone, Debug)]
+pub struct Promotion {
+    pub image: std::path::PathBuf,
+    pub link: String,
+}
+
+/// A disabled or absent promotion uses the bundled artwork.
+pub fn promotion() -> Option<std::sync::Arc<Promotion>> {
+    let banner = crate::gameprv::promotion()?;
+    prefs_flag(crate::prefsobj::EeWonPrefsFlag::CrossPromotion).then_some(banner)
+}
 
 /// A LAN game's key: its address's six wire bytes (the IP address and the game's port).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -1310,6 +1326,7 @@ pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
 /// The Internet options' own check boxes (LobbyOptionsCtrl(false)'s, besides [`LobbyOptionFlag`]'s).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InternetOptionFlag {
+    AutoAfk,
     AutoPingGames,
     FilterDirtyWords,
     AnonymousToFriends,
@@ -1323,6 +1340,7 @@ pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
     }
     use crate::prefsobj::EeWonPrefsFlag as F;
     let pref = match flag {
+        InternetOptionFlag::AutoAfk => F::DoAutoAfk,
         InternetOptionFlag::AutoPingGames => F::AutoPingGames,
         InternetOptionFlag::FilterDirtyWords => F::FilterDirtyWords,
         InternetOptionFlag::AnonymousToFriends => F::AnonymousToFriends,
@@ -1331,16 +1349,18 @@ pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
 }
 
 /// The Internet options' own flags (auto ping, the dirty-word filter, the anonymity) as saved.
-pub fn internet_option_flags() -> [(InternetOptionFlag, bool); 3] {
+pub fn internet_option_flags() -> [(InternetOptionFlag, bool); 4] {
     use crate::prefsobj::EeWonPrefsFlag as F;
     if !is_open() {
         return [
+            (InternetOptionFlag::AutoAfk, false),
             (InternetOptionFlag::AutoPingGames, false),
             (InternetOptionFlag::FilterDirtyWords, false),
             (InternetOptionFlag::AnonymousToFriends, false),
         ];
     }
     [
+        (InternetOptionFlag::AutoAfk, prefs_flag(F::DoAutoAfk)),
         (InternetOptionFlag::AutoPingGames, prefs_flag(F::AutoPingGames)),
         (InternetOptionFlag::FilterDirtyWords, prefs_flag(F::FilterDirtyWords)),
         (InternetOptionFlag::AnonymousToFriends, prefs_flag(F::AnonymousToFriends)),
@@ -1436,7 +1456,7 @@ fn home_location(config: &str) -> &str {
 }
 
 fn help_page() -> String {
-    use ee_won_gui::compcfg::resource_file;
+    use crate::lobby_data::resource_file;
     use ee_won_net::httpget::{url_kind, EE_WON_URL_FTP, EE_WON_URL_HTTP};
     let cfg = read_local(resource_file(b"LanScreen.cfg")).map(|b| crate::lobbystrings::decode(&b)).unwrap_or_default();
     let location = home_location(&cfg);

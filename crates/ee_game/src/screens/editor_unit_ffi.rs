@@ -365,10 +365,9 @@ pub unsafe fn ee_screens_seun_get(tab: *const EeScreensSeUnit, what: u32) -> i32
         return 0;
     }
     let u = unsafe { &(*tab).0 };
-    let h = &mut Host;
     match what {
-        EE_SCREENS_SEUN_GET_LAYER => u.get_layer(h),
-        EE_SCREENS_SEUN_GET_SORT => u.get_sort_mode(h),
+        EE_SCREENS_SEUN_GET_LAYER => u.get_layer(),
+        EE_SCREENS_SEUN_GET_SORT => u.get_sort_mode(),
         EE_SCREENS_SEUN_GET_UNDER_MOUSE => u.under_mouse.get(),
         EE_SCREENS_SEUN_GET_FLAGS => {
             u.placing.get() as i32

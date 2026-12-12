@@ -3370,37 +3370,8 @@ pub(crate) fn game_lobby_op(op: crate::lobbyhost::EeWonLobbyOp, a: isize, bb: is
     })
 }
 
-/// The options popups' ops on their client and game (lobbypopup.rs `EeWonLobbyPopupOp`; LobbyDialogHost.cpp's).
-pub(crate) fn popup_op(op: crate::lobbypopup::EeWonLobbyPopupOp, a: isize, bb: isize) -> Option<isize> {
-    use crate::lobbypopup::EeWonLobbyPopupOp as O;
-    let m = || must(a);
-    let flags = || model::client_status(m().client().flags.get() as u32, 0, 0);
-    Some(match op {
-        O::ClientIsModerator => b(flags().moderator),
-        O::ClientIsCaptain => {
-            b(if bb != 0 { m().client().game_captain.get() } else { m().client().chat_captain.get() })
-        }
-        O::ClientId => m().client().id.get() as isize,
-        O::ClientWonUserId => m().client().won_user_id.get() as isize,
-        O::ClientGameGroupId => m().client().game_group.get() as isize,
-        O::ClientIsInvited => b(m().client().invited.get()),
-        O::ClientIsFriend => b(m().client().is_friend.get()),
-        O::ClientIsAway => b(flags().away),
-        O::ClientIsIgnored => b(m().client().ignored.get()),
-        O::ClientIsBlocked => b(m().client().blocked.get()),
-        O::ClientIsMuted => {
-            let s = m().client_status();
-            b(if bb != 0 { s.muted_game } else { s.muted_chat })
-        }
-        O::GameCanJoin => b(m().game_join_status() == 0),
-        O::GameInProgress => b(m().game().in_progress.get()),
-        O::GameType => m().game().game_type.get() as isize,
-        O::GameShowDetails => b(m().game().show_details.get()),
-        _ => return None,
-    })
-}
-
 /// `GetName()` of the client, game or friend `obj`.
+#[cfg(test)]
 pub(crate) fn name_of(obj: isize, client: bool, game: bool) -> WonText {
     must(obj).text(if client {
         ModelText::ClientName

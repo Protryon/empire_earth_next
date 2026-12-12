@@ -1999,3 +1999,16 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
   remaining lines identical to the pre-migration run. The debug run finished after fixing the
   loader read lock and preserving the stored NaN payload in the effect editor. The live editor
   exercise stopped at an overlapping help probe while clicking Terrain. Harness repair is pending.
+
+- 2026-12-12, Linux integration through 48f85787c. Moved account help, login panel state, moderation
+  prompts, LAN browser tabs and staging to models. Removed the native lobby modal stack, retired
+  additional editor and HUD controls and added terrain palette rendering. Both release profiles linked.
+  The Rust suite passed 7,824 tests with 10 ignored. After fixing one test lint, workspace Clippy and
+  formatting passed. The unsafe ratchet, tour, AI and LAN games passed, both peers reaching PT 2661.
+  The editor exercise with the repaired probe selector passed through Terrain, Units, Triggers,
+  test play and two-scenario campaign save and reload. The EE-SIM replay matched the previous release
+  on all 13,960 surviving lines. Raw comparison flags 568 deleted control lines.
+  The prior batch's effects check passed 3/3 and frozen iced remained 59/70. Most shared editor drift
+  is above the panels in the world viewport. The real wrong-view region test still passed.
+  Frozen thresholds and reference files remain unchanged. Account-help and startup-error inventory
+  entries and the headless lobby resource loader are being checked separately.

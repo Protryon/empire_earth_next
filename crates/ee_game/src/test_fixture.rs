@@ -1699,19 +1699,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 i64::from(bytes == s.unwrap_or(&[]))
             }
             O::EditEnter => {
-                let fields = ee_ui::direct::fields(ptr(p));
-                // SAFETY: p is a live UIEditBox*
-                let handled = !fields.is_null() && {
-                    ee_ui::controlobj::ee_ui_control_kind_virt(
-                        fields,
-                        ptr(p),
-                        ee_ui::controlobj::EeUiControlSlot::ProcessEnterKey,
-                        0,
-                    )
-                };
-                if !handled {
-                    ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
-                }
+                ee_ui::direct::edit_call(ptr(p), ee_ui::editobj::EeUiEditCall::ProcessEnterKey, 0, 0);
                 0
             }
             O::BrushRect | O::BrushHighlight | O::BrushCentered | O::BrushSize => {
