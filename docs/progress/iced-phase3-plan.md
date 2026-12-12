@@ -1736,3 +1736,16 @@ Decided by the owner on 2026-12-10 (recorded by `p3-0`). They override the secti
     the portrait's icon and progress, help ids and the help strip, the minimap, covering rects, background states;
     clicks are synthesized mouse slots (`hud::Action::TriggerControl`, `Minimap`, `UnitIconClick`); then the world
     view (`ro_views.rs`, `render_object.rs` control 28). render_compare's `ui-world2d` box select not looked at.
+  - `EE_GX_STATS` was not measured: the tours run with `EE_GX_STATS=600` logged no stats lines in the evidence
+    (the fixture's game log did not carry them), and this round's code does not touch the HUD's per-frame path.
+  - Two tours of an earlier tip stalled the graphics thread after the civilization builder's pop (no frame after
+    "layers [Hud]"; the sim and the UI thread ran on); the same build passed the gates' tour twice after, and the
+    baseline passed both of its tours. Not reproduced, cause not found: watch for it.
+  - Checks (tip 0d36bf453, origin/rust 59070e24d merged): both builds link; workspace clippy `-D warnings`, rustfmt
+    and `rust_build.py gate` clean; the census ratchet against origin/rust passes; `gates.sh` GATES PASS (tour;
+    ai-game time-cap PT 9938, units [5, 28, 28], alive_computers [2, 3], classic_lua x2; lan-game PT 2874/2874);
+    `iced_compare --reference --exercise iced`: COMPARE PASS, 71 milestones (pause-menu 1.25% / non-text 0.30%,
+    drift 0.00/0.00; chat-log 0.69% / 0.37%, 0.02/0.00; diplomacy 1.16% / 0.39%, 0.09/0.00; hud 0.46%,
+    hud-selected 0.64%, hud-one-unit 0.48%, hud-building 0.56%, hud-training-queue 0.89%, drift 0.00 each) with the
+    help-strip stopgap removed; EE-SIM oracle seed 2 equal to `ref` but the AI folder hash and the wall-clock fields
+    (time-cap PT 43204); `sim_capture check --profile effects --seeds 2` PASS (3 digests).
