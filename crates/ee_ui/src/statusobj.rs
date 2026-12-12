@@ -5,7 +5,7 @@
 //! The C++ `UIStatusBar` stays the type the loading screen and the controls table hold: its methods are one-line
 //! forwarders to [`ee_ui_status_bar_call`], its constructor and destructor make and free this object, and every call
 //! out is an [`EeUiOp`] through its host. The bar's two rhombi (the bar and its copy for drawing) are this object's
-//! (LLE/UI round 11: once C++ members): GE shells drawn and set directly (draw2d.rs); a replay's rhombus ops name
+//! (LLE/UI round 11: once C++ members): GE shells drawn and set directly (geometry.rs); a replay's rhombus ops name
 //! them 0 (the bar) and 1 (the copy).
 //!
 //! The arithmetic is round 7's (`status.rs`, pinned by its golden).
@@ -13,7 +13,7 @@
 use core::ffi::c_void;
 use std::sync::{Arc, Mutex};
 
-use crate::draw2d;
+use crate::geometry;
 use crate::obj::{read_buf, EeUiHostFn, EeUiOp as Op, Host};
 use crate::rect::UiRect;
 use crate::status;
@@ -152,22 +152,22 @@ impl EeUiStatusBar {
     }
     fn set_rect(&self, which: isize, r: UiRect) {
         let p = self.rh(which);
-        draw2d::rhombus_set_rect(p, r, || self.host.op_rect(Op::RhombusSetRect, p, 0, r));
+        geometry::rhombus_set_rect(p, r, || self.host.op_rect(Op::RhombusSetRect, p, 0, r));
     }
     fn rect(&self, which: isize) -> UiRect {
         let p = self.rh(which);
-        draw2d::rhombus_rect(p, || self.host.get_rect(Op::RhombusRect, p))
+        geometry::rhombus_rect(p, || self.host.get_rect(Op::RhombusRect, p))
     }
     fn set_opacity(&self, o: f32) {
         let p = self.rh.bar;
-        draw2d::rhombus_set_opacity(p, o, || {
+        geometry::rhombus_set_opacity(p, o, || {
             self.host.op_f(Op::RhombusSetOpacity, p, 0, 0, 0, &mut [o, 0.0, 0.0, 0.0])
         });
     }
     fn set_color(&self, c: [f32; 3]) {
         self.with_st(|s| s.bar_color = c);
         let p = self.rh.bar;
-        draw2d::rhombus_set_color(p, c, || {
+        geometry::rhombus_set_color(p, c, || {
             self.host.op_f(Op::RhombusSetColor, p, 0, 0, 0, &mut [c[0], c[1], c[2], 0.0])
         });
     }
@@ -199,7 +199,7 @@ impl EeUiStatusBar {
         let h = &self.host;
         let border = h.op(Op::BorderThickness, 0, 0, 0, 0) as u32;
         let r = h.op(Op::BaseCopyData, 0, 0, 0, 0);
-        draw2d::rhombus_assign(self.rh.copy, self.rh.bar, || h.op(Op::RhombusCopy, 0, 0, 0, 0));
+        geometry::rhombus_assign(self.rh.copy, self.rh.bar, || h.op(Op::RhombusCopy, 0, 0, 0, 0));
         if let Some(fill) = status::copy_fill(self.rect(COPY), border) {
             self.set_rect(COPY, fill);
         }

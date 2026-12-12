@@ -46,9 +46,8 @@ pub use shortcuts::KeyShortcuts;
 pub use skin::{ButtonSkin, Rgba, SkinnedButton};
 pub use wgpu;
 
-/// The toolkit's drop-shadow offset in logical pixels on a target drawn at `render_scale` physical pixels per
-/// logical one ([`Target::scale`]; `draw2d.rs`: `round(scale).max(1)` physical pixels down-right, divided by the
-/// scale; a scale below 1 counts as 1).
+/// The toolkit renders shadows `round(scale).max(1)` physical pixels down and right. Convert to logical pixels
+/// using [`Target::scale`], clamping the render scale to at least one.
 pub fn shadow_offset_logical(render_scale: f32) -> f32 {
     let s = if render_scale > 1.0 { render_scale } else { 1.0 };
     s.round().max(1.0) / s

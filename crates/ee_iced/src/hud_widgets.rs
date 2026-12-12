@@ -1310,7 +1310,7 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudStatusBar> for Element<'a, M,
 // =====================================================================================================================
 
 /// Translucent training/research (green) and unit-improvement (yellow) progress bars drawn over the
-/// selected unit/building portrait (`EEUICPortrait`), with a translucent red remainder (`hud_draw.rs`).
+/// selected unit/building portrait (`EEUICPortrait`), with a translucent red remainder.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PortraitProgressOverlay {
     /// Training / research progress (`0.0..=1.0`), rendered in translucent green + red remainder.

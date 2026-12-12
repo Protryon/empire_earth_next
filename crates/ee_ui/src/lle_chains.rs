@@ -212,15 +212,6 @@ ops! {
     ctl_release_mouse => |o, a, b, f| ctl_call(o, C::ReleaseMouse, 0) * 0;
     /// `a->ReleaseCapturedMouse()` (the form's control).
     form_ctl_release_mouse => |o, a, b, f| ctl_call(p(a), C::ReleaseMouse, 0) * 0;
-    /// `ctl->DrawBorder(rect f, a)`: the bevelled border over the record's copied opacity and type.
-    ctl_draw_border => |o, a, b, f| {
-        let m = mgr(form_of(o));
-        let (opacity, kind) = ctl(o, |r| (r.mCopiedBorderOpacity, r.mCopiedBorderType));
-        let rect = UiRect { bottom: f[0], left: f[1], right: f[2], top: f[3] };
-        let rasterizer = mgr_call(m, M::Rasterizer, 0, 0, 0) as usize;
-        let screen = mgr_call(m, M::Screen, 0, 0, 0) as u32;
-        crate::draw2d::draw_border(ee_render::ge::list2d::Target { rasterizer, screen }, rect, ul(a) as u32, opacity, kind) as isize
-    };
     /// `a->Open()`, `->Close()`, `->LoadBackground()`, `->UnloadBackground()`, `->DrawBackground(rect f)` (the form's
     /// background: the once-virtual members by its kind, bgobj.rs `Bg::virt`)
     form_bg_open => |o, a, b, f| bg_virtual(p(a), crate::bgobj::EeUiBgSlot::Open, f) * 0;
@@ -1156,7 +1147,7 @@ setters! {
     /// `SetListBoxSelectedBgColor(GEColor(f))`: the list's selected rhombus and the combo's colour.
     tbl_set_combo_selected_bg => |a, c, d, f| {
         let rh = list(part_of(p(a), 2), Ls::SelectedBackground, 0, 0, [0.0; 4]);
-        crate::draw2d::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
+        crate::geometry::rhombus_set_color(rh, [f[0], f[1], f[2]], || 0);
         combo(p(a), Cb::SetSelectedColor, 0, 0, rgb(f));
     };
     /// `SetTextBoxBgOpacity(f[0])`: the text box's `SetBgOpacity`.

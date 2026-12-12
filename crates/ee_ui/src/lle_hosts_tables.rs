@@ -421,7 +421,6 @@ tables! {
         PartSetBgColor => x chains::ctl_set_bg_color,
         BgOpacity => x chains::obj_bg_opacity,
         CtlTabbedTo => x chains::obj_tabbed_to,
-        CtlVirtDrawBorder => x chains::ctl_draw_border,
         CtlVirtMouseDown => x chains::obj_mouse_down,
         CtlBgRhombusOpacity => x fields::bg_rhombus_opacity,
     }
