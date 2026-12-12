@@ -39,8 +39,6 @@ pub(crate) use round13::*;
 
 #[cfg(not(test))]
 mod round13 {
-    use super::*;
-
     use crate::rts::minimap::EeRtsMiniMapFields;
 
     /// An `EEMiniMap*`'s record (its first base).
