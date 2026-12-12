@@ -2,6 +2,7 @@
 //! The form model owns page navigation and player counts. Other controls use the player host.
 //! Host calls can reenter the tab, so drop model locks before invoking them.
 
+pub(crate) mod engine;
 pub(crate) mod epochs;
 pub mod options;
 pub mod tech;
@@ -38,8 +39,6 @@ pub const EE_SCREENS_SEPL_TEXT_NONE: u32 = 0;
 pub const EE_SCREENS_SEPL_TEXT_STRING: u32 = 1;
 pub const EE_SCREENS_SEPL_TEXT_NUMBER: u32 = 2;
 pub const EE_SCREENS_SEPL_TEXT_STRING_NUMBER: u32 = 3;
-/// An engine choice's text (Classic, Random, or the AI's manifest name): `string` is the choice.
-pub const EE_SCREENS_SEPL_TEXT_ENGINE: u32 = 6;
 
 /// The screen font and its small, medium and large variants.
 pub const EE_SCREENS_SEPL_FONT_SCREEN: u32 = 0;
@@ -155,9 +154,6 @@ pub const EE_SCREENS_SEPL_OP_RECT: u32 = 3;
 /// The control p0's display mode set to i0 / -> its display mode.
 pub const EE_SCREENS_SEPL_OP_SET_DISPLAY: u32 = 4;
 pub const EE_SCREENS_SEPL_OP_DISPLAY: u32 = 5;
-/// The combo box p0 emptied / given a line (text i0, string i1, number i2 as `EE_SCREENS_SEPL_TEXT_*`).
-pub const EE_SCREENS_SEPL_OP_COMBO_CLEAR: u32 = 8;
-pub const EE_SCREENS_SEPL_OP_COMBO_APPEND: u32 = 9;
 /// -> the combo box p0's selection (`GetCurrentSelection`; -1 left when it has none).
 pub const EE_SCREENS_SEPL_OP_COMBO_SELECTION: u32 = 10;
 /// The combo box p0's selection set to i0.
@@ -433,6 +429,10 @@ impl PlayerPage {
 
 /// The form, its controls and the world.
 pub trait SeplHost {
+    fn engine_count(&mut self) -> u32 {
+        crate::cp_engine::ee_cp_engine_choice_count() as u32
+    }
+
     /// The two hosts that change the active player notify the unit and technology tabs.
     fn player_changed(&mut self) {}
 
@@ -680,8 +680,6 @@ pub struct Row {
     player: usize,
     pub color: usize,
     pub control: usize,
-    /// the computer player's AI (Classic, Random, the manifest's AIs; none on the all-players row)
-    pub engine: usize,
 }
 
 /// One shared stance per unordered pair. A cell stays blank until loaded or clicked.
@@ -1102,22 +1100,15 @@ fn make_row<H: SeplHost + ?Sized>(m: &mut Maker<'_, H>, id: &mut u32, y: f32, pl
         m.index += 1;
         let c = EeScreensSeplCtl::new(EE_SCREENS_SEPL_COLOR, 0, 110.0, y, 0.0, 0.0).extra([player as i32, 0, 0, 0]);
         row.color = next(m, id, c);
-        // CPU only and Shared LOS are model-backed.
-        *id += 2;
-        m.index += 2;
-        // the computer player's AI, on the page with the civilization, the name and the CPU-only box
-        row.engine = next(m, id, combo(605.0));
+        // CPU only, Shared LOS and AI engine.
+        *id += 3;
+        m.index += 3;
     }
     *id += EE_SCREENS_SEPL_AI_COUNT as u32;
     m.index += EE_SCREENS_SEPL_AI_COUNT as u32;
     *id += 2; // Citizen percentage slider and its label.
     m.index += 2;
     row
-}
-
-/// A combo box line or a label text: `EE_SCREENS_SEPL_TEXT_*`, the resource string, the number.
-fn append<H: SeplHost + ?Sized>(h: &mut H, combo: usize, text: u32, string: u32, number: i32) {
-    call(h, EE_SCREENS_SEPL_OP_COMBO_APPEND, [combo, 0, 0], [text as i32, string as i32, number, 0]);
 }
 
 fn color<H: SeplHost + ?Sized>(h: &mut H, button: usize) -> i32 {
@@ -1146,6 +1137,7 @@ impl Row {
             let mut state = model.lock();
             state.player_resources[self.player].shown = false;
             state.player_epochs[self.player].shown = false;
+            state.player_engines[self.player].shown = false;
             state.player_identities[self.player].title_shown = false;
             state.player_identities[self.player].name_shown = false;
             let flags = &mut state.player_checks[self.player];
@@ -1153,8 +1145,7 @@ impl Row {
             flags.show_los = false;
             flags.show_ai = false;
         }
-        let optional = [self.color, self.control];
-        for c in optional.into_iter().chain([self.engine]) {
+        for c in [self.color, self.control] {
             if c != 0 {
                 display(h, c, false);
             }
@@ -1196,7 +1187,7 @@ impl Row {
                     return;
                 }
                 model.lock().player_checks[self.player].show_cpu = true;
-                maybe(h, self.engine);
+                model.lock().player_engines[self.player].shown = true;
             }
             EE_SCREENS_SEPL_AI_SETTINGS => {
                 maybe(h, self.color);
@@ -1219,16 +1210,15 @@ impl Row {
         if from_control != NONE && is_shown(h, self.control) {
             set_selection(h, self.control, from_control);
         }
-        if from.engine != 0 && self.engine != 0 && is_shown(h, self.engine) {
-            let engine = selection(h, from.engine);
-            if engine != NONE {
-                set_selection(h, self.engine, engine);
-            }
-        }
         {
             let mut state = model.lock();
             if self.player != 0 && from.player != 0 {
                 state.player_identities[self.player].name = state.player_identities[from.player].name.clone();
+                if state.player_engines[self.player].shown {
+                    if let Some(choice) = state.player_engines[from.player].to_save() {
+                        state.player_engines[self.player].select(choice);
+                    }
+                }
             }
             let source_epochs = state.player_epochs[from.player];
             state.player_epochs[self.player].copy_shown(source_epochs);
@@ -1275,15 +1265,9 @@ impl Row {
         let name = h.player_name(player);
         model.lock().player_identities[self.player].edit(&name);
         call(h, EE_SCREENS_SEPL_OP_CIV_SELECT, [self.control, 0, 0], [player as i32, 0, 0, 0]);
-        if self.engine != 0 {
-            let count = crate::cp_engine::ee_cp_engine_choice_count() as u32;
-            call(h, EE_SCREENS_SEPL_OP_COMBO_CLEAR, [self.engine, 0, 0], [0; 4]);
-            for choice in 0..count {
-                append(h, self.engine, EE_SCREENS_SEPL_TEXT_ENGINE, choice, 0);
-            }
-            let engine = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_ENGINE, 0) as u32;
-            set_selection(h, self.engine, if engine < count { engine } else { 0 });
-        }
+        let count = h.engine_count();
+        let engine = player_get(h, player, EE_SCREENS_SEPL_PV_OPTIONS_ENGINE, 0) as u32;
+        model.lock().player_engines[self.player].load(engine, count);
         if !is_computer(h, player) {
             return;
         }
@@ -1543,18 +1527,8 @@ impl Players {
         let flags = self.model.lock().player_checks[row.player];
         let cpu = i32::from(flags.cpu_only);
         player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_CPU, 0, cpu);
-        let engine = if row.engine != 0 {
-            let choice = selection(h, row.engine);
-            let count = crate::cp_engine::ee_cp_engine_choice_count() as u32;
-            if choice == NONE || choice >= count {
-                0
-            } else {
-                choice
-            }
-        } else {
-            0
-        };
-        if row.engine != 0 {
+        let engine = self.model.lock().player_engines[row.player].to_save();
+        if let Some(engine) = engine {
             player_set(h, player, EE_SCREENS_SEPL_PV_OPTIONS_ENGINE, 0, engine as i32);
         }
         let name = self.model.lock().player_identities[row.player].name.clone();
@@ -1569,7 +1543,7 @@ impl Players {
             }
             let v = flags.citizens.value;
             player_set(h, player, EE_SCREENS_SEPL_PV_CITIZENS, 0, v);
-            if row.engine != 0 {
+            if let Some(engine) = engine {
                 call(h, EE_SCREENS_SEPL_OP_APPLY_ENGINE, [0; 3], [player as i32, engine as i32, 0, 0]);
             }
         }
@@ -1670,7 +1644,7 @@ impl Players {
     /// The destructor: every control deleted in the original's order.
     pub fn destroy<H: SeplHost + ?Sized>(&self, h: &mut H) {
         for row in &self.rows {
-            for c in [row.color, row.control, row.engine] {
+            for c in [row.color, row.control] {
                 delete(h, c);
             }
         }
@@ -1694,10 +1668,15 @@ mod tests {
         players: u32,
         computer: bool,
         current_epoch: i32,
+        engines: [i32; 17],
         names: std::collections::HashMap<u32, Vec<u8>>,
     }
 
     impl SeplHost for Rec {
+        fn engine_count(&mut self) -> u32 {
+            5
+        }
+
         fn player_name(&mut self, player: u32) -> Vec<u8> {
             self.names.get(&player).cloned().unwrap_or_default()
         }
@@ -1743,6 +1722,13 @@ mod tests {
                 // Asymmetric on purpose, player 2 considers player 1 an enemy.
                 EE_SCREENS_SEPL_OP_ENEMY => i32::from(i[0] == 2 && i[1] == 1),
                 EE_SCREENS_SEPL_OP_IS_COMPUTER => self.computer as i32,
+                EE_SCREENS_SEPL_OP_PLAYER_GET if i[1] == EE_SCREENS_SEPL_PV_OPTIONS_ENGINE => {
+                    self.engines[i[0] as usize]
+                }
+                EE_SCREENS_SEPL_OP_PLAYER_SET if i[1] == EE_SCREENS_SEPL_PV_OPTIONS_ENGINE => {
+                    self.engines[i[0] as usize] = i[3];
+                    0
+                }
                 EE_SCREENS_SEPL_OP_PLAYER_GET if i[1] == EE_SCREENS_SEPL_PV_CURRENT_EPOCH => self.current_epoch,
                 EE_SCREENS_SEPL_OP_MAX_PLAYERS => 4,
                 _ => {
@@ -1777,14 +1763,14 @@ mod tests {
         // sliders, 5 boxes
         let player_controls = 1 + 1 + 18 + 16 * 24 + 5;
         let count = 25 + player_controls + 4 + 4 + 2 + 4 + 1 + 45 + 120 + 2 + 6 + 2 + 5;
-        let checks = 8 + 16 * 10;
-        assert_eq!(h.made.len(), count - 227 - checks - 17 * 5 - 16 * 2 - 17 * 4);
+        assert_eq!(h.made.len(), 1 + 16 * 2); // Civilizations and player colours.
         assert_eq!(index, 270 + count as u32);
         let headings = p.model.lock().player_headings;
         let slots: Vec<_> = (270..index)
             .filter(|&slot| {
                 if let Some(id) = headings.player_row_id(slot) {
-                    return epochs::EpochField::by_id(id).is_none()
+                    return engine::EngineChoice::row(id).is_none()
+                        && epochs::EpochField::by_id(id).is_none()
                         && PlayerCheck::by_id(id).is_none()
                         && PlayerResource::by_id(id).is_none()
                         && PlayerIdentity::title_row(id).is_none()
@@ -1955,6 +1941,46 @@ mod tests {
         h.computer = false;
         p.rows[9].show(&mut h, EE_SCREENS_SEPL_AI_SETTINGS, &p.model);
         assert!(p.model.lock().player_checks[9].show_ai);
+    }
+
+    #[test]
+    fn engine_selection_round_trips_without_resetting_unknown_or_hidden_choices() {
+        let (mut h, tab, _) = made();
+        let row = tab.rows[2];
+        h.computer = true;
+        h.engines[2] = 1;
+        row.load(&mut h, &tab.model);
+        row.show(&mut h, EE_SCREENS_SEPL_PAGE2, &tab.model);
+        assert!(tab.model.lock().player_engines[2].shown);
+        tab.model.lock().player_engines[2].select(3);
+        tab.copy_first_to_all(&mut h);
+        row.show(&mut h, EE_SCREENS_SEPL_PAGE1, &tab.model);
+        assert!(!tab.model.lock().player_engines[2].shown);
+        tab.apply_row(&mut h, 2);
+        assert_eq!(h.engines[2], 3);
+        assert!(h.log.contains(&(EE_SCREENS_SEPL_OP_APPLY_ENGINE, [0; 3], [2, 3, 0, 0])));
+        row.load(&mut h, &tab.model);
+        assert_eq!(tab.model.lock().player_engines[2].index(), 3);
+
+        h.log.clear();
+        h.engines[2] = 99;
+        row.load(&mut h, &tab.model);
+        tab.apply_row(&mut h, 2);
+        assert_eq!(h.engines[2], 99);
+        assert!(!h.log.iter().any(|e| e.0 == EE_SCREENS_SEPL_OP_APPLY_ENGINE));
+        tab.model.lock().player_engines[2].select(0);
+        tab.apply_row(&mut h, 2);
+        assert_eq!(h.engines[2], 0);
+
+        h.log.clear();
+        h.computer = false;
+        h.engines[2] = 4;
+        row.load(&mut h, &tab.model);
+        row.show(&mut h, EE_SCREENS_SEPL_PAGE2, &tab.model);
+        assert!(!tab.model.lock().player_engines[2].shown);
+        tab.apply_row(&mut h, 2);
+        assert_eq!(h.engines[2], 4);
+        assert!(!h.log.iter().any(|e| e.0 == EE_SCREENS_SEPL_OP_APPLY_ENGINE));
     }
 
     #[test]

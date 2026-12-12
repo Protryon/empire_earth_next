@@ -481,6 +481,10 @@ mod screens_sys {
         let _ = arrow;
         fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow))
     }
+    pub(crate) fn pick_engine(row: usize, index: u32) {
+        let _ = (row, index);
+        fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| m.player_engines[row].select(index)))
+    }
     pub(crate) fn pick_epoch(field: crate::screens::editor_players::epochs::EpochField, index: u32) {
         let _ = (field, index);
         fwd!(crate::screens::editor_form_ffi::update_model(super::editor(), |m| field
