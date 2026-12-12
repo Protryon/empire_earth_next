@@ -162,6 +162,7 @@ pub struct Texts {
     /// `AdminActionDialog.Warn`, `.Mute`, `.UnMute`, `.Kick`, `.Ban`
     pub warn: String,
     pub mute: String,
+    pub apply_to_server: String,
     pub unmute: String,
     pub kick: String,
     pub ban: String,
@@ -282,6 +283,7 @@ impl Texts {
             whispers_to_you: get("ChatCtrl", "SomeoneWhispersToYou"),
             warn: get("AdminActionDialog", "Warn"),
             mute: get("AdminActionDialog", "Mute"),
+            apply_to_server: get("AdminActionDialog", "ApplyToServer"),
             unmute: get("AdminActionDialog", "UnMute"),
             kick: get("AdminActionDialog", "Kick"),
             ban: get("AdminActionDialog", "Ban"),
@@ -882,6 +884,10 @@ pub trait WonInternetHost {
     fn bad_users(&mut self) -> Vec<BadUserEntry>;
     fn chat_log(&mut self) -> Vec<WonChatEntry>;
     /// Optional authoritative sub-view from the live lobby (None in standalone tests).
+    fn routing_prompt(&mut self) -> Option<(u64, ee_won_lobby::lanview::InternetPrompt)> {
+        None
+    }
+
     fn active_sub_view(&mut self) -> Option<WonSubView> {
         None
     }
@@ -894,6 +900,7 @@ pub struct WonInternetSnapshot {
     pub active_tab: RootTab,
     pub sub_view: WonSubView,
     pub host_sub_view: Option<WonSubView>,
+    pub routing_prompt: Option<(u64, ee_won_lobby::lanview::InternetPrompt)>,
     pub connection_status: ConnectionStatus,
     pub motd: String,
     pub server_news: String,
@@ -924,6 +931,7 @@ impl Default for WonInternetSnapshot {
             active_tab: RootTab::Internet,
             sub_view: WonSubView::Login,
             host_sub_view: None,
+            routing_prompt: None,
             connection_status: ConnectionStatus::Disconnected,
             motd: String::new(),
             server_news: String::new(),
@@ -962,6 +970,7 @@ impl WonInternetSnapshot {
             active_tab: RootTab::Internet,
             sub_view: host_sub_view.unwrap_or(if is_logged_in { WonSubView::InternetLobby } else { WonSubView::Login }),
             host_sub_view,
+            routing_prompt: host.routing_prompt(),
             connection_status: host.connection_status(),
             motd: host.motd(),
             server_news: host.server_news(),
@@ -1250,7 +1259,7 @@ impl WonRootScreen {
 
     pub fn new(assets: Assets, snapshot: WonInternetSnapshot) -> Self {
         let login_form = LoginForm { username: snapshot.username.clone(), ..LoginForm::default() };
-        WonRootScreen {
+        let mut screen = WonRootScreen {
             fonts: FontCache::default(),
             assets,
             snapshot,
@@ -1262,7 +1271,9 @@ impl WonRootScreen {
             chat_input: String::new(),
             tou_return_view: WonSubView::Login,
             credits_return_view: WonSubView::Login,
-        }
+        };
+        screen.apply_routing_prompt();
+        screen
     }
 
     /// Replaces the snapshot on (re)open.
@@ -1271,6 +1282,7 @@ impl WonRootScreen {
         self.login_form.error = None;
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
+        self.apply_routing_prompt();
         self.chat_input.clear();
     }
 
@@ -1305,7 +1317,45 @@ impl WonRootScreen {
                 .and_then(|i| self.snapshot.players.get(i))
                 .and_then(|old| snapshot.players.iter().position(|row| row.id == old.id && row.name == old.name));
         }
+        let changed = self.snapshot.routing_prompt != snapshot.routing_prompt;
         self.snapshot = snapshot;
+        if changed {
+            self.apply_routing_prompt();
+        }
+        if !self.snapshot.is_moderator
+            && matches!(self.lobby_modal, LobbyModal::AdminAction { .. } | LobbyModal::BadUserList)
+        {
+            self.lobby_modal = LobbyModal::None;
+        }
+    }
+
+    fn apply_routing_prompt(&mut self) {
+        use ee_won_lobby::lanview::{InternetPrompt, ModerationKind};
+        let Some((_, prompt)) = &self.snapshot.routing_prompt else {
+            return;
+        };
+        match prompt {
+            InternetPrompt::CreateRoom => {
+                self.create_room_form = CreateRoomForm::default();
+                self.lobby_modal = LobbyModal::CreateRoom;
+            }
+            InternetPrompt::Moderate { id, name, kind } if self.snapshot.is_moderator => {
+                if !self.snapshot.players.iter().any(|p| p.id == id.0 && p.name == *name && !p.is_local) {
+                    return;
+                }
+                let kind = match kind {
+                    ModerationKind::Warn => AdminActionKind::Warn,
+                    ModerationKind::Mute => AdminActionKind::Mute,
+                    ModerationKind::Unmute => AdminActionKind::Unmute,
+                    ModerationKind::Kick => AdminActionKind::Kick,
+                    ModerationKind::Ban => AdminActionKind::Ban,
+                };
+                self.admin_form = AdminActionForm { kind, ..Default::default() };
+                self.lobby_modal = LobbyModal::AdminAction { target_id: id.0, target_name: name.clone() };
+            }
+            InternetPrompt::Restrictions if self.snapshot.is_moderator => self.lobby_modal = LobbyModal::BadUserList,
+            _ => {}
+        }
     }
 
     pub fn sub_view(&self) -> WonSubView {
@@ -1507,7 +1557,7 @@ impl WonRootScreen {
             Message::CancelCreateAccount => {
                 self.create_account_form.error = None;
                 self.snapshot.sub_view = WonSubView::Login;
-                Vec::new()
+                vec![WonInternetAction::SelectRootTab(RootTab::Internet)]
             }
             Message::SelectRoom(idx) => {
                 let Some(room) = self.snapshot.rooms.get(idx) else { return Vec::new() };
@@ -3734,6 +3784,7 @@ impl<'a> WonInternetLobbyView<'a> {
         let mut list = column![].spacing(4.0 * sy).width(Length::Fill);
         for b in &s.snapshot.bad_users {
             let kind = if b.key.muted { &t.mute } else { &t.ban };
+            let scope = if b.key.server_wide { format!(" · {}", t.apply_to_server) } else { String::new() };
             let time = ee_won_lobby::lobbystrings::fill(&t.x_minutes, &[&b.remaining_mins.to_string()]);
             let remove_btn: Element<'a, Message, R> = ProbeWrap::new(
                 "won_bad_user_remove",
@@ -3747,7 +3798,7 @@ impl<'a> WonInternetLobbyView<'a> {
             list = list.push(
                 row![
                     container(self.screen.label(
-                        &format!("{} ({kind}, {time}) - {}", b.name, b.reason),
+                        &format!("{} ({kind}{scope}, {time}) - {}", b.name, b.reason),
                         LobbyFontId::Default,
                         sy,
                         Color::WHITE

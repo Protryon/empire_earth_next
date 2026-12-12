@@ -198,7 +198,7 @@ fn sample_players() -> Vec<WonPlayerRow> {
 fn sample_bad_users() -> Vec<BadUserEntry> {
     vec![BadUserEntry {
         name: "Troublemaker".into(),
-        key: RestrictionKey { revision: 7, user_id: 842, muted: true },
+        key: RestrictionKey { revision: 7, user_id: 842, muted: true, server_wide: false },
         reason: "Chat spam".into(),
         remaining_mins: 15,
     }]
@@ -243,6 +243,7 @@ fn sample_login_snapshot() -> WonInternetSnapshot {
         active_tab: RootTab::Internet,
         sub_view: WonSubView::Login,
         host_sub_view: None,
+        routing_prompt: None,
         connection_status: ConnectionStatus::Connected,
         motd: "Welcome to Empire Earth Online (WON.net)!".into(),
         server_news: "Season 4 Ladder is live. Report bugs on the community tracker.".into(),
@@ -574,7 +575,11 @@ fn player_actions_admin_moderation_and_bad_user_list() {
     assert!(s.update(Message::RemoveBadUser(key)).is_empty());
     assert_eq!(s.update(Message::OpenBadUserList), vec![WonInternetAction::RefreshBadUsers]);
     assert_eq!(*s.lobby_modal(), LobbyModal::BadUserList);
-    for stale in [RestrictionKey { muted: false, ..key }, RestrictionKey { revision: 6, ..key }] {
+    for stale in [
+        RestrictionKey { server_wide: true, ..key },
+        RestrictionKey { muted: false, ..key },
+        RestrictionKey { revision: 6, ..key },
+    ] {
         assert!(s.update(Message::RemoveBadUser(stale)).is_empty());
     }
     assert_eq!(s.update(Message::RemoveBadUser(key)), vec![WonInternetAction::RemoveBadUser(key)]);
@@ -1241,4 +1246,29 @@ fn room_selection_does_not_follow_a_group_to_another_server() {
         screen.update(Message::SelectRoom(0)),
         vec![WonInternetAction::JoinRoom { room_id: lobby.rooms[0].id, room_name: lobby.rooms[0].name.clone() }]
     );
+}
+
+#[test]
+fn routing_prompts_survive_delayed_snapshots_without_reopening_after_cancel() {
+    use ee_won_lobby::lanview::{ClientId, InternetPrompt, ModerationKind};
+    let mut lobby = sample_lobby_snapshot(true);
+    lobby.routing_prompt = Some((1, InternetPrompt::CreateRoom));
+    let mut screen = WonRootScreen::new(Assets::synthetic(), lobby.clone());
+    assert_eq!(screen.lobby_modal(), &LobbyModal::CreateRoom);
+    screen.update(Message::CancelLobbyModal);
+    screen.refresh_snapshot(lobby.clone());
+    assert_eq!(screen.lobby_modal(), &LobbyModal::None);
+    lobby.routing_prompt = Some((
+        2,
+        InternetPrompt::Moderate { id: ClientId(3), name: "Troublemaker".into(), kind: ModerationKind::Kick },
+    ));
+    screen.refresh_snapshot(lobby.clone());
+    assert!(matches!(screen.lobby_modal(), LobbyModal::AdminAction { target_id: 3, .. }));
+    assert_eq!(screen.admin_form.kind, AdminActionKind::Kick);
+    lobby.routing_prompt = Some((3, InternetPrompt::Restrictions));
+    screen.refresh_snapshot(lobby.clone());
+    assert_eq!(screen.lobby_modal(), &LobbyModal::BadUserList);
+    lobby.is_moderator = false;
+    screen.refresh_snapshot(lobby);
+    assert_eq!(screen.lobby_modal(), &LobbyModal::None);
 }
