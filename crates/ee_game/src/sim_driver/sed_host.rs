@@ -1092,6 +1092,14 @@ pub(crate) fn tech_filter(word: &str) -> Option<crate::screens::editor_players::
     }
 }
 
+pub(crate) fn display_epochs(word: &str) -> bool {
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => editor_snapshot().player_headings.is_display_epochs(strtoul_0(n)),
+        None => strtoul_0(word) == 0x15e,
+    }
+}
+
 pub(crate) fn max_players(word: &str) -> bool {
     use ee_render::gx::cformat::strtoul_0;
     match word.strip_prefix('%') {

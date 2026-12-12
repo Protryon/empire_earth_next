@@ -94,11 +94,6 @@ pub(crate) fn mm_form_mouse_x(map: usize) -> f32 {
 pub(crate) fn mm_form_mouse_y(map: usize) -> f32 {
     form_mouse(ctl_form(map)).1
 }
-/// `GetForm()->GetControlById(id)`.
-pub(crate) fn sh_form_control(control: usize, id: i64) -> usize {
-    direct::form_call(ctl_form(control), F::ControlById, id as u32 as isize, 0) as usize
-}
-
 // ---- the forms and managers
 
 pub(crate) fn um_form_by_id(manager: usize, id: u32) -> usize {

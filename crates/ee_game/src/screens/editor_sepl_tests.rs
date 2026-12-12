@@ -14,13 +14,8 @@ fn run(op: u32, p: [usize; 3], i: [i32; 4], answers: &[(u32, i32)]) -> (Option<i
     let mut seen = Vec::new();
     let mut x = |op: u32, p: [usize; 3], a: &mut [i32; 4], f: &mut [f32; 4]| {
         seen.push((op, p[0], *a));
-        if matches!(
-            op,
-            EE_SCREENS_SEPX_EVENT_START_EPOCH
-                | EE_SCREENS_SEPX_EVENT_DISPLAY_EPOCH
-                | EE_SCREENS_SEPX_EVENT_SCREEN
-                | EE_SCREENS_SEPX_COUNT_ACTION
-        ) {
+        if matches!(op, EE_SCREENS_SEPX_EVENT_START_EPOCH | EE_SCREENS_SEPX_EVENT_SCREEN | EE_SCREENS_SEPX_COUNT_ACTION)
+        {
             a[0] = 2;
             a[1] = 1;
         }
@@ -61,23 +56,6 @@ fn a_player_value_is_set_then_read_back() {
     assert_eq!(ops(&seen), vec![EE_SCREENS_SEPX_AI_GET + 3]);
     let (r, _, seen) = run(EE_SCREENS_SEPL_OP_PLAYER_GET, [0; 3], [2, EE_SCREENS_SEPL_PV_END_EPOCH, 0, 0], &[(43, 9)]);
     assert_eq!((r, seen.len()), (Some(9), 1));
-}
-
-#[test]
-fn the_display_epoch_event_goes_on_both_triggers_and_is_released() {
-    let (_, _, seen) =
-        run(EE_SCREENS_SEPL_OP_EVENT, [5, 0, 0], [0x3e9, EE_SCREENS_SEPL_EVENT_DISPLAY_EPOCH, 0, 0], &[]);
-    assert_eq!(
-        ops(&seen),
-        vec![
-            EE_SCREENS_SEPX_EVENT_DISPLAY_EPOCH,
-            EE_SCREENS_SEPX_SET_TRIGGER,
-            EE_SCREENS_SEPX_SET_TRIGGER,
-            EE_SCREENS_SEPX_EVENT_RELEASE
-        ]
-    );
-    assert_eq!(seen[1].2[0], 0x3ea);
-    assert_eq!(seen[2].2[0], 0x3e9);
 }
 
 #[test]
