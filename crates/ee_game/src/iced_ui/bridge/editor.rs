@@ -44,9 +44,6 @@ fn dispatch_toolbar(control: u32) -> bool {
 
 #[cfg(not(test))]
 fn control_by_id(form: Cpp, id: u32) -> Cpp {
-    if let Some((original, n)) = editor_triggers::object_control_binding(id) {
-        return nth_control_with_id(form, original, n);
-    }
     // the Instructions tab's hints and history boxes share an id: the hints box is the first of it, the history box
     // (named by its own constant) the second; `GetControlByID` finds the last
     match id {
@@ -911,9 +908,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
         Sub::Triggers => {}
         Sub::Objects => {
             push(0x836, K::List, false);
-            for id in [0x842, 0x843] {
-                push(id, K::Combo, false);
-            }
         }
         Sub::Areas => {}
     }
@@ -987,11 +981,8 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
             let mut host = crate::screens::menus_ffi::Form(form, entity);
             crate::screens::scenario_editor_ffi::dispatch(&mut host, event);
         }
-        editor_triggers::Action::CommitObjectCombo { control, line } => {
-            let ctl = control_by_id(form, control);
-            if !ctl.is_null() {
-                direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
-            }
+        editor_triggers::Action::SetObjectCategory(category, line) => {
+            crate::screens::editor_tabsx::select_object_category(form as usize, category, line)
         }
         editor_triggers::Action::SelectListLine { control, line, event } => {
             let ctl = control_by_id(form, control);

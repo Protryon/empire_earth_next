@@ -105,6 +105,16 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_category(word: &str) -> Option<crate::screens::editor_object::ObjectCategory> {
+    use crate::screens::editor_object::ObjectCategory;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(238) => Some(ObjectCategory::Family),
+        Some(240) => Some(ObjectCategory::Class),
+        None if strtoul_0(word) == 0x841 => Some(ObjectCategory::Class),
+        _ => None,
+    }
+}
+
 fn object_reference(word: &str) -> Option<crate::screens::editor_object::ObjectReference> {
     use crate::screens::editor_object::ObjectReference;
     match word.strip_prefix('%').map(strtoul_0) {
@@ -861,6 +871,9 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
+                if let Some(category) = object_category(w1) {
+                    return crate::screens::editor_tabsx::select_object_category(x::editor(), category, l(2) as usize);
+                }
                 if let Some(reference) = object_reference(w1) {
                     return crate::screens::editor_tabsx::select_object_reference(x::editor(), reference, l(2) as u32);
                 }
@@ -1195,6 +1208,10 @@ pub fn step(w: &[String]) -> Step {
                 return x::pick_map(row.id, l(2) as usize);
             }
             #[cfg(not(test))]
+            if let Some(category) = object_category(w1) {
+                return crate::screens::editor_tabsx::select_object_category(x::editor(), category, l(2) as usize);
+            }
+            #[cfg(not(test))]
             if let Some(reference) = object_reference(w1) {
                 return crate::screens::editor_tabsx::select_object_reference(x::editor(), reference, l(2) as u32);
             }
@@ -1472,6 +1489,8 @@ mod tests {
         assert_eq!(object_player("%259"), object_player("0x84f"));
         assert_eq!(object_player("%263"), object_player("0x853"));
         assert_eq!(object_player("0x841"), None);
+        assert_eq!(object_category("%238"), Some(crate::screens::editor_object::ObjectCategory::Family));
+        assert_eq!(object_category("%240"), object_category("0x841"));
         assert_eq!(object_choice("%261"), object_choice("0x851"));
         assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
         assert_eq!(object_filter("0x84a"), object_filter("%250"));

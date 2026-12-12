@@ -1024,16 +1024,14 @@ fn se_trigger_tab() -> *const crate::screens::editor_tscreen_ffi::EeScreensSeTri
 pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     unsafe {
         use crate::screens::editor_form_ffi;
-        use crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT;
-        use crate::screens::editor_object::EE_SCREENS_SEOB_UPDATE_SELECTION;
         use crate::screens::editor_players_ffi::{EE_SCREENS_SEPL_FILL_TECH_LISTS, EE_SCREENS_SEPL_SET_PLAYER_COUNT};
         use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
         use crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN;
         use crate::screens::editor_unit_ffi::EE_SCREENS_SEUN_SELECT;
         use crate::screens::shells::EE_SCREENS_SH_CLOSE_FORM;
         use crate::screens::shells::{
-            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, EE_SCREENS_SH_SELECTION_INDEX,
-            EE_SCREENS_SH_TRIGGER_JUMP, EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
+            EE_SCREENS_SH_BG_PLAYER_COLOR, EE_SCREENS_SH_SELECTION_INDEX, EE_SCREENS_SH_TRIGGER_JUMP,
+            EE_SCREENS_SH_TRIGGER_REFRESH, EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN,
         };
         use crate::screens::shells_editor::{EE_SCREENS_SH_FILL_TECH_LISTS, EE_SCREENS_SH_SET_PLAYER_COUNT};
         use crate::screens::shells_paint::{
@@ -1147,19 +1145,6 @@ pub(crate) fn shell_case(c: usize, op: u32, a: i64, b: i64, f: &mut [f32; 4]) ->
             }
             EE_SCREENS_SH_TRIGGER_JUMP => {
                 crate::screens::editor_trigx_ffi::ee_screens_trgx_trigger_jump(a as u32, b as u32);
-                0
-            }
-            EE_SCREENS_SH_OBJECT_UPDATE_SELECTION => {
-                // SAFETY: live trigger tab
-                {
-                    crate::screens::editor_tscreen_ffi::ee_screens_sets_sub_op(
-                        se_trigger_tab(),
-                        EE_SCREENS_SE_TRIGGER_SCREEN_OBJECT as u32,
-                        EE_SCREENS_SEOB_UPDATE_SELECTION,
-                        0,
-                        0,
-                    );
-                }
                 0
             }
             _ => return None,

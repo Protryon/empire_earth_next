@@ -95,8 +95,6 @@ pub const EE_SCREENS_SK_CONDITION_COMBO: u32 = 4;
 pub const EE_SCREENS_SK_EFFECT_COMBO: u32 = 5;
 /// `EESETSEScenarioComboBox` (a combo box; args: the screen, the mode).
 pub const EE_SCREENS_SK_SCENARIO_COMBO: u32 = 6;
-/// `EESETSAComboBox` (a combo box).
-pub const EE_SCREENS_SK_OBJECT_COMBO: u32 = 8;
 /// `EESETSUICBPlayer` (a combo box).
 pub const EE_SCREENS_SK_PLAYER_COMBO: u32 = 9;
 /// `EEUIFMGErrorLog` (a string list box).
@@ -174,8 +172,6 @@ pub const EE_SCREENS_SH_TRIGGER_REFRESH: u32 = 0x40;
 pub const EE_SCREENS_SH_TRIGGER_REFRESH_SCREEN: u32 = 0x41;
 /// `EESETriggerJump(a, b)` (the jump to the entry of kind `a`, line `b`).
 pub const EE_SCREENS_SH_TRIGGER_JUMP: u32 = 0x42;
-/// The object screen's `UpdateSelection()`.
-pub const EE_SCREENS_SH_OBJECT_UPDATE_SELECTION: u32 = 0x43;
 /// `kControlTriggerSelectionChanged` (lle/UIControl.h).
 const TRIGGER_SELECTION_CHANGED: i64 = 0x3eb;
 /// `kSETriggerScreenCondition`, `kSETriggerScreenEffect`, `kSETriggerScreenArea` (editor_ids.rs).
@@ -279,7 +275,6 @@ pub fn make_kind(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
         EE_SCREENS_SK_SCENARIO_COMBO => {
             Box::new(ScenarioCombo { screen: arg(args, 0) as i32, mode: Cell::new(arg(args, 1) as u32) })
         }
-        EE_SCREENS_SK_OBJECT_COMBO => Box::new(ObjectCombo),
         EE_SCREENS_SK_PLAYER_COMBO => Box::new(PlayerCombo { flags: Cell::new(0), count: Cell::new(0) }),
         EE_SCREENS_SK_ERROR_LOG => Box::new(ErrorLog),
         EE_SCREENS_SK_UNIT_LIST => Box::new(UnitList),
@@ -416,25 +411,6 @@ impl Kind for ScenarioCombo {
             _ => {}
         }
         0
-    }
-}
-
-/// `EESETSAComboBox`: an object page combo box; a changed selection updates the page's generated name.
-struct ObjectCombo;
-
-impl Kind for ObjectCombo {
-    fn name(&self) -> &'static CStr {
-        c"EESETSAComboBox"
-    }
-    fn overrides(&self) -> u64 {
-        bit(EE_SCREENS_SV_CHANGE_SELECTION)
-    }
-    fn virt(&self, c: &Ctx, v: u32, a: i64, b: i64, f: &mut [f32; 4]) -> i64 {
-        let r = c.base(v, a, b, f);
-        if v == EE_SCREENS_SV_CHANGE_SELECTION {
-            c.call(EE_SCREENS_SH_OBJECT_UPDATE_SELECTION, 0, 0);
-        }
-        r
     }
 }
 

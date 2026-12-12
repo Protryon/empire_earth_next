@@ -361,9 +361,7 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
     };
     use crate::screens::editor_elevation::EE_SCREENS_SEPL_LABEL_BG;
     use crate::screens::editor_map::EE_SCREENS_SEPL_FG_WHITE;
-    use crate::screens::editor_object::{
-        EE_SCREENS_SEPL_COMBO_OBJECT, EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO,
-    };
+    use crate::screens::editor_object::{EE_SCREENS_SEPL_COMBO_PLAYER, EE_SCREENS_SEPL_COMBO_SCENARIO};
     use crate::screens::editor_unit::{EE_SCREENS_SEPL_LIST_OBJECT, EE_SCREENS_SEPL_LIST_UNIT_TYPES};
     use crate::screens::shells::*;
     // SAFETY: the contract
@@ -516,9 +514,6 @@ unsafe fn make(x: &mut Sepx, p: [usize; 3]) -> i32 {
         EE_SCREENS_SEPL_DIPLOMACY => made(x, EE_SCREENS_SEPX_MAKE_DIPLOMACY, sized(23.0, 23.0), [0; 4]),
         EE_SCREENS_SEPL_LIST_COMBO => {
             let shell = match c.extra[0] {
-                EE_SCREENS_SEPL_COMBO_OBJECT => {
-                    Some((EE_SCREENS_SEPX_MAKE_SHELL_COMBO, EE_SCREENS_SK_OBJECT_COMBO, false))
-                }
                 EE_SCREENS_SEPL_COMBO_PLAYER => {
                     Some((EE_SCREENS_SEPX_MAKE_SHELL_COMBO, EE_SCREENS_SK_PLAYER_COMBO, false))
                 }
