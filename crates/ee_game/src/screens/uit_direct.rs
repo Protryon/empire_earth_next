@@ -898,12 +898,6 @@ pub(crate) fn ghost_type(ghost: u32) -> u32 {
     { ClassView::of(&t, class as u64) }.map_or(0, |c| c.unit_type() as u32)
 }
 
-/// `reinterpret_cast<const UIDbDataForms*>(data)->mFormID` (`uint32_t` of the `int32_t`).
-pub(crate) fn um_form_data_id(data: usize) -> u32 {
-    // SAFETY: the shim's contract: a live form record
-    unsafe { (*ui(data).cast::<ee_ui::formobj::DbForm>()).form_id as u32 }
-}
-
 // ---- gWorld's flags and counts, a unit's player and tile node, the form's mouse mode (the world's members the
 // layout places; the form's record)
 

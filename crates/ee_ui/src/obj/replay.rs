@@ -251,23 +251,8 @@ impl<'a> Replay<'a> {
         // a combo box's typed key (R6 ui round 15)
         // SAFETY: that action passes NUL-terminated bytes
         let tc = if op == EeUiOp::ComboAct && a == 13 { unsafe { fnv(c) } } else { c };
-        // the backgrounds' texture loads (R6 ui round 20): the name as its hash, the description as its digest
-        // SAFETY: that op passes NUL-terminated bytes and a description
-        let (ta, tb) = if op == EeUiOp::BgTextureLoad {
-            unsafe { (fnv(a), crate::bgobj::description_digest(&*(b as *const crate::bgobj::EeUiTextureDescription))) }
-        } else {
-            (ta, tb)
-        };
         let tb = if op == EeUiOp::BgtFileRead { 0 } else { tb };
-        // a wide op's other eight floats follow its four
-        let wide = if op.is_wide() {
-            // SAFETY: wide ops pass twelve floats
-            let w = unsafe { core::slice::from_raw_parts(f.add(4), 8) };
-            format!(" {} {}", hex4(&[w[0], w[1], w[2], w[3]]), hex4(&[w[4], w[5], w[6], w[7]]))
-        } else {
-            String::new()
-        };
-        self.expect(&format!("op {} {ta} {tb} {tc} {d} {}{wide}", op as u32, hex4(&inb)));
+        self.expect(&format!("op {} {ta} {tb} {tc} {d} {}", op as u32, hex4(&inb)));
         loop {
             let l = self.next();
             let w: Vec<&str> = l.split(' ').collect();

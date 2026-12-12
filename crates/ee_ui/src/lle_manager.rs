@@ -191,7 +191,7 @@ const DB_NAMES: [&[u8]; 5] = [
     b"DB\\dbuihotkey.dat",
 ];
 
-/// Load fonts, forms, controls, events and hot keys. Iced reads its own background data.
+/// Load fonts, the HUD, controls, events and hot keys. Iced reads its own background data.
 pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, directory: usize) {
     for (table, &(find_line, file_line, create_line)) in DB_TABLES.iter().enumerate() {
         let mut file = 0usize;
@@ -204,7 +204,7 @@ pub(crate) fn load_database<C: Cpp + ?Sized>(c: &mut C, m: usize, path: usize, d
         }
         let created: i32 = match table {
             0 => c.db_fonts(file, m),
-            1 => c.db_forms(file, m),
+            1 => c.db_hud(file, m),
             2 => {
                 c.db_controls(file, m);
                 0

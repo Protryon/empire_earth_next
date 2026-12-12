@@ -1,51 +1,9 @@
-//! `UIBackground.cpp`'s and `UIEditBox.cpp`'s multi-statement host cases in Rust over one-statement shims (UI lane
-//! round 12): a background's texture size and load (the UI textures' stages, `lle_manager.rs`'), an edit box's form
-//! mouse location, its scroll bar, its lines, its text colour and the keyboard's A, L and Return keys. The other
-//! cases stay the C++ hosts' (`UIBackgroundHost::Op`, `UIEditBoxRust::Op`: one statement each).
-
+//! Keyboard and text operations for the remaining edit controls.
 // the logic is the game's hosts (absent from the crate's own tests)
 #![cfg_attr(test, allow(dead_code))]
 
-use crate::lle_cpp::{Cpp, EeUiShimText, HostArgs};
-use crate::lle_manager::ui_texture_stages;
+use crate::lle_cpp::{Cpp, HostArgs};
 use crate::obj::EeUiOp;
-
-/// A background's moved cases (`h.obj` the background's record).
-pub(crate) fn background_call<C: Cpp + ?Sized>(c: &mut C, h: &HostArgs) -> Option<isize> {
-    match h.op {
-        EeUiOp::BgTextureSize => {
-            let texture = h.a as usize;
-            h.set_f(0, c.texture_height(texture) as f32);
-            Some(c.texture_width(texture) as isize)
-        }
-        EeUiOp::BgTextureLoad => {
-            // SAFETY: the op's NUL-terminated name, live for the call
-            let name = unsafe { core::ffi::CStr::from_ptr(h.a as *const core::ffi::c_char) }.to_bytes();
-            let texture = c.bg_texture_load(h.obj, EeUiShimText::of(name), h.b as usize);
-            ui_texture_stages(c, texture);
-            Some(texture as isize)
-        }
-        _ => None,
-    }
-}
-
-/// The backgrounds' host: [`background_call`], then `UIBackgroundHost::Op`.
-///
-/// # Safety
-/// The C++ class's host contract: `obj` its live object, `f` the live floats its op reads and writes.
-#[cfg(not(test))]
-pub unsafe fn ee_ui_background_host(
-    obj: *mut core::ffi::c_void,
-    op: crate::obj::EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the host contract, the arguments as given
-    unsafe { crate::lle_cpp::host(background_call, &[crate::lle_hosts::background], obj, op, a, b, c, d, f) }
-}
 
 /// The keyboard keys of `EditKey` 14..16 (`kKeyA`, `kKeyL`, `kKeyReturn` just pressed).
 const EDIT_KEY_A: isize = 14;
@@ -119,23 +77,6 @@ pub unsafe fn ee_ui_edit_host(
 mod tests {
     use super::*;
     use crate::lle_cpp::Fake;
-
-    #[test]
-    fn a_background_texture_is_loaded_with_the_ui_stages() {
-        let mut fake = Fake::default();
-        fake.answer("bg_texture_load", &[70]).answer("texture_height", &[32]).answer("texture_width", &[64]);
-        let name = c"textures/x";
-        let mut f = [0.0f32; 4];
-        let h = HostArgs::new(5, EeUiOp::BgTextureLoad, [name.as_ptr() as isize, 9, 0, 0], &mut f);
-        assert_eq!(background_call(&mut fake, &h), Some(70));
-        let h = HostArgs::new(5, EeUiOp::BgTextureSize, [70, 0, 0, 0], &mut f);
-        assert_eq!(background_call(&mut fake, &h), Some(64));
-        assert_eq!(f[0], 32.0);
-        let calls = fake.calls();
-        assert!(calls.starts_with("bg_texture_load(5, \"textures/x\", 9)\ntexture_stage_alpha(70, "), "{calls}");
-        let h = HostArgs::new(5, EeUiOp::BgAdd, [0; 4], &mut f);
-        assert_eq!(background_call(&mut fake, &h), None);
-    }
 
     #[test]
     fn an_edit_box_answers_its_moved_cases() {

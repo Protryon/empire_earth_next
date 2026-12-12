@@ -18,13 +18,13 @@ use crate::obj::EeUiOp;
 /// Game-layer callbacks registered by `ee_game::screens::ui_manager_ffi` when `UIManager` is constructed.
 #[derive(Copy, Clone)]
 pub struct ManagerHooks {
-    /// Whether a database row belongs to a form still owned by the toolkit.
-    pub creates_toolkit_form: fn(id: u32) -> bool,
+    /// The one form loaded from dbuiforms. The editor creates its shell on demand.
+    pub hud_id: u32,
+    pub create_hud: fn(manager: usize, data: &crate::formobj::DbForm) -> usize,
     /// A form kept for world input may have model-owned controls.
     pub creates_toolkit_control: fn(form: u32, slot: u32) -> bool,
     pub create_control_event: fn(id: u32) -> usize,
     pub create_control: unsafe fn(manager: usize, table: usize) -> usize,
-    pub create_form: unsafe fn(manager: usize, data: usize) -> usize,
     /// `EEDbFindFile(path, name, out)`: the db table's text form served as a memory file (ee_game gamecpp
     /// db_text.rs; `name` NUL-terminated, `out` the file pointer written).
     pub db_find_file: unsafe fn(path: *mut c_void, name: *const core::ffi::c_char, out: *mut *mut c_void) -> i32,
@@ -45,12 +45,6 @@ pub(crate) fn hooks() -> &'static ManagerHooks {
 pub(crate) fn hook_create_control(o: *mut c_void, _: isize, _: isize, _: isize, d: isize, _: &mut [f32]) -> isize {
     // SAFETY: registered hook and live manager/table pointers
     unsafe { (hooks().create_control)(d as usize, o as usize) as isize }
-}
-
-#[cfg(not(test))]
-pub(crate) fn hook_create_form(m: usize, data: crate::lle_cpp::EeUiShimBytes) -> usize {
-    // SAFETY: registered hook and live manager/form-data pointers
-    unsafe { (hooks().create_form)(m, data.ptr as usize) }
 }
 
 /// A table: the op's answer, `None` when the op is not the table's.
@@ -91,9 +85,8 @@ pub(crate) unsafe fn chain_raw(
     d: isize,
     f: *mut f32,
 ) -> isize {
-    let len = if op.is_wide() { 12 } else { 4 };
     // SAFETY: the host contract
-    let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, len) } };
+    let buf = if f.is_null() { &mut [][..] } else { unsafe { core::slice::from_raw_parts_mut(f, 4) } };
     chain(tables, o, op, a, b, c, d, buf)
 }
 
@@ -455,25 +448,6 @@ pub unsafe fn ee_ui_control_virt(control: *mut c_void, which: u32, f: *const f32
         1 => chains::virt_bg(control, true, v),
         _ => chains::virt_release_keyboard(control),
     }
-}
-
-/// UIFullBackground's host: the backgrounds' host, its Rust cases (lle_bg_edit.rs: the texture's size and load)
-/// before the C++ ones.
-///
-/// # Safety
-/// The host contract: `o` the class's live object, `f` the live floats its op reads and writes.
-#[cfg(not(test))]
-pub(crate) unsafe fn ee_ui_background_full_host(
-    o: *mut c_void,
-    op: EeUiOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    f: *mut f32,
-) -> isize {
-    // SAFETY: the contract
-    unsafe { crate::lle_bg_edit::ee_ui_background_host(o, op, a, b, c, d, f) }
 }
 
 /// The events' `InitializeEvent` and `UninitializeEvent`, which no event overrides: kErrorOK.
@@ -958,8 +932,6 @@ mod own {
         text_font_height => |a, b, f| height(ge::ee_ge_text_font(text(a)) as usize);
         /// `((GEFont*)a)->GetHeight()`.
         font_height => |a, b, f| height(a as usize);
-        /// `GEBitmap::Make()`.
-        bitmap_new => |a, b, f| ee_render::ge::cppobj::made::ee_ge_bitmap_make() as isize;
         /// A wide string's length.
         string_length => |a, b, f| ee_base::ustring::ee_uwstring_length(ee_render::ge::cppobj::wstr(a as usize)) as isize;
         /// `delete (UWideString*)a` (the controls table's string: lle_cpp.rs `string_new`).

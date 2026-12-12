@@ -75,7 +75,6 @@ pub enum EeUiFormCall {
     UpdateMouse = 12,
     /// The virtual `SetRectangle(f)`'s base body.
     SetRectangle = 13,
-    AddBackground = 14,
     AddClipRectangle = 15,
     /// `AddControl(a, group b)`.
     AddControl = 16,
@@ -107,19 +106,16 @@ pub enum EeUiFormCall {
     DrawClippedText = 29,
     /// `GetAvailableIndex` -> the index, or -1 for false.
     AvailableIndex = 30,
-    BackgroundById = 31,
     ControlById = 32,
     EntityGroupById = 33,
     ShouldFadeIn = 34,
     /// `GetToolTipShadowRectangle(f) -> f`.
     ToolTipShadow = 35,
-    LoadBackgrounds = 36,
     /// `LockDrawBackground` (`a` 1) / `UnlockDrawBackground` (0).
     LockDraw = 37,
     RedrawIntersectControls = 38,
     RemoveAllHotKeys = 39,
     RemoveAllHotKeysForAGroup = 40,
-    RemoveBackground = 41,
     /// `RemoveControl(a, group b)`.
     RemoveControl = 42,
     /// `RemoveHotKey(key, m1, m2, m3, group b)`: `a` packed as `AddHotKeyBuild`'s.
@@ -149,7 +145,6 @@ pub enum EeUiFormCall {
     SetUseToolTips = 57,
     ShiftTab = 58,
     Tab = 59,
-    UnloadBackgrounds = 60,
     UpdateHelpString = 61,
     UpdateMouseLocation = 62,
     SetKeyboardCaptured = 63,
@@ -255,7 +250,6 @@ struct State {
     event_data: Vec<(u32, u32)>,
     hot_keys: Vec<Vec<isize>>,
     hot_key_list: Vec<isize>,
-    backgrounds: Vec<isize>,
     db: Vec<(u32, isize)>,
     dirty: VecDeque<DirtyRect>,
     copies: Vec<UiRect>,
@@ -404,7 +398,6 @@ impl EeUiForm {
             event_data: Vec::new(),
             hot_keys: Vec::new(),
             hot_key_list: Vec::new(),
-            backgrounds: Vec::new(),
             db: Vec::new(),
             dirty: VecDeque::new(),
             copies: Vec::new(),
@@ -590,12 +583,6 @@ impl EeUiForm {
             self.op(Op::FormGroupDelete, g, 0);
             i -= 1;
         }
-        let mut i = 0;
-        while let Some(b) = self.with(|s| s.backgrounds.get(i).copied()) {
-            self.op(Op::FormBgDelete, b, 0);
-            self.with(|s| s.backgrounds[i] = 0);
-            i += 1;
-        }
         let mut i = self.with(|s| s.db.len()) as isize - 1;
         while i >= 0 {
             let index = self.with(|s| s.db[i as usize].0);
@@ -709,19 +696,6 @@ impl EeUiForm {
     /// The form's current rectangle in screen pixels.
     pub fn rectangle(&self) -> UiRect {
         self.with(|s| s.rect)
-    }
-
-    /// `DrawBackground(rect)`: every visible background meeting it redraws it -> the last result.
-    pub fn draw_background(&self, r: UiRect) -> isize {
-        let mut result = 0;
-        let mut i = 0;
-        while let Some(b) = self.with(|s| s.backgrounds.get(i).copied()) {
-            if self.op(Op::FormBgVisible, b, 0) != 0 && intersects(&r, &self.host.get_rect(Op::FormBgRect, b)) {
-                result = self.op_rect(Op::FormBgDraw, b, r);
-            }
-            i += 1;
-        }
-        result
     }
 
     /// A once-virtual member by the form's kind: the game's kinds' override (registered), else the base's.
@@ -925,11 +899,6 @@ impl EeUiForm {
     pub fn relayout(&self, parent: UiRect) {
         self.with(|s| s.rect = s.layout.calculate(&parent, false));
         let mut i = 0;
-        while let Some(b) = self.with(|s| s.backgrounds.get(i).copied()) {
-            self.op(Op::FormBgRelayout, b, 0);
-            i += 1;
-        }
-        let mut i = 0;
         while let Some((index, c)) = self.with(|s| s.db.get(i).copied()) {
             let table = self.op(Op::FormTable, index as isize, 0);
             if table != 0 {
@@ -1048,56 +1017,6 @@ impl EeUiForm {
             s.draws.resize(n, 0);
             s.control_count = n as i32;
         });
-    }
-
-    // ---- backgrounds
-
-    pub fn add_background(&self, b: isize) {
-        let priority = self.op(Op::FormBgPriority, b, 0) as u32;
-        let mut i = 0;
-        while let Some(x) = self.with(|s| s.backgrounds.get(i).copied()) {
-            if priority <= self.op(Op::FormBgPriority, x, 0) as u32 {
-                break;
-            }
-            i += 1;
-        }
-        self.with(|s| s.backgrounds.insert(i, b));
-    }
-
-    fn background_by_id(&self, id: u32) -> isize {
-        let mut i = 0;
-        while let Some(b) = self.with(|s| s.backgrounds.get(i).copied()) {
-            if self.op(Op::FormBgId, b, 0) as u32 == id {
-                return b;
-            }
-            i += 1;
-        }
-        0
-    }
-
-    pub(crate) fn background_by_id_ptr(&self, id: u32) -> crate::direct::Cpp {
-        core::ptr::with_exposed_provenance_mut(self.background_by_id(id) as usize)
-    }
-
-    fn remove_background(&self, b: isize) {
-        let id = self.op(Op::FormBgId, b, 0) as u32;
-        let mut i = 0;
-        while let Some(x) = self.with(|s| s.backgrounds.get(i).copied()) {
-            if id == self.op(Op::FormBgId, x, 0) as u32 {
-                self.with(|s| s.backgrounds.remove(i));
-                self.op(Op::FormBgDelete, b, 0);
-                break;
-            }
-            i += 1;
-        }
-    }
-
-    fn each_background(&self, op: Op) {
-        let mut i = 0;
-        while let Some(b) = self.with(|s| s.backgrounds.get(i).copied()) {
-            self.op(op, b, 0);
-            i += 1;
-        }
     }
 
     // ---- hot keys
@@ -1471,7 +1390,7 @@ impl EeUiForm {
             C::CopyData => return form_state::copy_data(&mut Life(self)) as isize,
             C::DrawPolygons => return self.draw_polygons(),
             C::DrawText => return self.draw_text(),
-            C::DrawBackground => return self.draw_background(rect),
+            C::DrawBackground => return 0, // Iced owns the screen background.
             C::RelayoutForm => self.relayout(rect),
             C::SetHelpTextPopupLocation => self.set_help_text_popup_location(),
             C::UpdateKeyboard => return hotkey::update_keyboard(&mut Life(self)) as isize,
@@ -1484,7 +1403,6 @@ impl EeUiForm {
                 }
             }
             C::SetRectangle => self.with(|s| s.rect = rect),
-            C::AddBackground => self.add_background(a),
             C::AddClipRectangle => self.with(|s| s.clips.push(rect)),
             C::AddControl => self.add_control(a, b as u32),
             C::AddDatabaseControl => self.with(|s| s.db.push((a as u32, b))),
@@ -1520,7 +1438,6 @@ impl EeUiForm {
             }
             C::DrawClippedText => return self.draw_clipped_text(rect, a, b),
             C::AvailableIndex => return self.available_index().map_or(-1, |i| i as isize),
-            C::BackgroundById => return self.background_by_id(a as u32),
             C::ControlById => return self.control_by_id(a as u32),
             C::EntityGroupById => return self.entity_group_by_id(a as u32),
             C::ShouldFadeIn => return 0,
@@ -1528,7 +1445,6 @@ impl EeUiForm {
                 // SAFETY: the contract
                 unsafe { write_buf(f, rect_buf(form_state::tool_tip_shadow(&rect))) };
             }
-            C::LoadBackgrounds => self.each_background(Op::FormBgLoad),
             C::LockDraw => {
                 let lock = self.with(|s| s.lock);
                 self.op(if a != 0 { Op::FormLockEnter } else { Op::FormLockLeave }, lock, 0);
@@ -1536,7 +1452,6 @@ impl EeUiForm {
             C::RedrawIntersectControls => form_state::redraw_intersect_controls(&mut Life(self), rect),
             C::RemoveAllHotKeys => self.remove_all_hot_keys(),
             C::RemoveAllHotKeysForAGroup => self.remove_all_hot_keys_for_group(a as u32),
-            C::RemoveBackground => self.remove_background(a),
             C::RemoveControl => self.remove_control(a, b as u32),
             C::RemoveHotKeyKeys => self.remove_hot_key_keys(a, b as u32),
             C::RemoveHotKeyAt => self.remove_hot_key_at(a as u32, b as u32),
@@ -1592,7 +1507,6 @@ impl EeUiForm {
                 let (on, stop) = self.with(|s| (s.tabbing_on, s.tab_stop));
                 form::tab(&mut Life(self), on, stop);
             }
-            C::UnloadBackgrounds => self.each_background(Op::FormBgUnload),
             C::UpdateHelpString => self.update_help_string(),
             C::UpdateMouseLocation => self.update_mouse_location(UiPoint { x: buf[0], y: buf[1] }),
             C::SetKeyboardCaptured => self.set_keyboard_captured(a),
@@ -1819,17 +1733,6 @@ impl LifeHost for Life<'_> {
     }
     fn draw_shadow(&self) -> bool {
         self.0.with(|s| s.draw_shadow)
-    }
-    fn background_count(&self) -> usize {
-        self.0.with(|s| s.backgrounds.len())
-    }
-    fn background_open(&mut self, i: usize) {
-        let b = self.0.with(|s| s.backgrounds[i]);
-        self.0.op(Op::FormBgOpen, b, 0);
-    }
-    fn background_close(&mut self, i: usize) {
-        let b = self.0.with(|s| s.backgrounds[i]);
-        self.0.op(Op::FormBgClose, b, 0);
     }
     fn db_count(&self) -> usize {
         self.0.with(|s| s.db.len())
@@ -2090,20 +1993,8 @@ pub fn ee_ui_form_new(
     )
 }
 
-/// A new Rust form from the database record `data` (a `UIDbDataForms*`); its music file name lower-cased
-/// (`PlatMbsLwr`).
-///
-/// # Safety
-/// `data` is a live record.
-pub unsafe fn ee_ui_form_new_db(
-    form: *mut c_void,
-    host: EeUiHostFn,
-    manager: *mut c_void,
-    data: *const c_void,
-    gdi: bool,
-) -> FormRef {
-    // SAFETY: the contract
-    let d = unsafe { &*(data as *const DbForm) };
+/// The game HUD from its typed database record, with the music file name lower-cased.
+pub fn ee_ui_form_new_db(form: *mut c_void, host: EeUiHostFn, manager: *mut c_void, d: &DbForm, gdi: bool) -> FormRef {
     let n = d.music_file.iter().position(|&b| b == 0).unwrap_or(d.music_file.len());
     let mut music = d.music_file[..n].to_vec();
     music.push(0);

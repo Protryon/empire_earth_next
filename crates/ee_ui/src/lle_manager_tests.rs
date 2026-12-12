@@ -134,7 +134,7 @@ fn database_loads_five_tables_in_order() {
     assert_eq!(
         calls,
         "db_find(2, 3, \"DB\\\\dbuifonts.dat\", out)\ndb_fonts(96, 1)\nfile_delete(96)\n\
-         db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\ndb_forms(96, 1)\nfile_delete(96)\n\
+         db_find(2, 3, \"DB\\\\dbuiforms.dat\", out)\ndb_hud(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuicontrols.dat\", out)\ndb_controls(96, 1)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuicontrolevents.dat\", out)\ndb_control_events(96)\nfile_delete(96)\n\
          db_find(2, 3, \"DB\\\\dbuihotkey.dat\", out)\ndb_hot_keys(96)\nfile_delete(96)"
