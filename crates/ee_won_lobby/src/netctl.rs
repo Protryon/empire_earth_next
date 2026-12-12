@@ -147,13 +147,14 @@ impl EeWonLobbyCtl {
                 self.is(self.m(U_SECOND), F::UserSortKey, 1);
                 self.users_update_buttons();
             }
-            Kind::QuickPlay | Kind::LoginStatus | Kind::DirectConnect => {
-                let n = match self.kind {
-                    Kind::QuickPlay => 6,
-                    Kind::LoginStatus => 1,
-                    _ => 3,
-                };
+            Kind::QuickPlay | Kind::LoginStatus => {
+                let n = if self.kind == Kind::QuickPlay { 6 } else { 1 };
                 self.find_range(config, first, n, local);
+                self.op(Op::SubscribeBroadcast, 1, 0, 0);
+            }
+            #[cfg(test)]
+            Kind::DirectConnect => {
+                self.find_range(config, first, 3, local);
                 self.op(Op::SubscribeBroadcast, 1, 0, 0);
             }
             Kind::Login => {
@@ -1386,6 +1387,7 @@ impl EeWonLobbyCtl {
                 }
                 self.op(Op::BaseEvent, event, 0, 0);
             }
+            #[cfg(test)]
             Kind::DirectConnect => {
                 if kind == Ev::ButtonPressed {
                     if component == self.m(1) {
@@ -1506,7 +1508,9 @@ pub(crate) const LS_HELP: usize = 5;
 /// The number of members each small kind holds.
 pub(crate) fn net_member_count(kind: Kind) -> usize {
     match kind {
-        Kind::Room | Kind::DirectConnect | Kind::InitFailed => 3,
+        #[cfg(test)]
+        Kind::DirectConnect => 3,
+        Kind::Room | Kind::InitFailed => 3,
         Kind::Friends | Kind::Login => 4,
         Kind::Users => 5,
         Kind::QuickPlay | Kind::LoginScreen => 6,

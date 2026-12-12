@@ -194,8 +194,10 @@ pub enum EeWonRootScreenOp {
     /// `SafeGetComponent(a, sRootTab, "LobbyTab", __FILE__, 96)`.
     FindLobbyTab,
     /// `SafeGetComponent(a, sRootTab, "LanTab", __FILE__, 101)`.
+    #[cfg(test)]
     FindLanTab,
     /// `SafeGetComponent(a, sRootTab, "DirectConnectTab", __FILE__, 102)`.
+    #[cfg(test)]
     FindDirectConnectTab,
     /// `this->BroadcastEventDown(SetRoomSpecFlagsEvent(a))`.
     BroadcastRoomSpec,
@@ -229,8 +231,10 @@ pub enum EeWonRootScreenCall {
     /// `HandleComponentEvent((ComponentEvent*)a)`, its type `b`.
     Event,
     /// `OnDirectConnectTab()`.
+    #[cfg(test)]
     OnDirectConnectTab,
     /// `OnLanTab()`.
+    #[cfg(test)]
     OnLanTab,
     /// `EnterGameTab(a != 0)`.
     EnterGameTab,
@@ -408,6 +412,27 @@ impl Screen<'_> {
         self.on(Op::TabSetCurByPref);
     }
 
+    fn init_tabs(&self, config: isize) {
+        let find = |op: Op| self.op(op, config, 0, 0);
+        let tab = |op: Op, f: F| {
+            find(op);
+            self.set(f, self.on(Op::TabIdOfFound) as i32);
+        };
+        tab(Op::FindGameTab, F::GameTab);
+        self.op(Op::TabEnable, self.get(F::GameTab) as isize, 0, 0);
+        // The LAN root is only replayed by the original control tests.
+        #[cfg(test)]
+        if self.get(F::IsLan) != 0 {
+            tab(Op::FindLanTab, F::LanTab);
+            tab(Op::FindDirectConnectTab, F::DirectConnectTab);
+            self.op(Op::BroadcastRoomSpec, 8, 0, 0);
+            return;
+        }
+        find(Op::FindNewsTab);
+        tab(Op::FindLobbyTab, F::LobbyTab);
+        self.op(Op::BroadcastRoomSpec, 4, 0, 0);
+    }
+
     fn init(&self, init: isize) {
         if self.op(Op::InitType, init, 0, 0) != 2 {
             return;
@@ -427,21 +452,7 @@ impl Screen<'_> {
         ] {
             find(op);
         }
-        let tab = |op: Op, f: F| {
-            find(op);
-            self.set(f, self.on(Op::TabIdOfFound) as i32);
-        };
-        tab(Op::FindGameTab, F::GameTab);
-        self.op(Op::TabEnable, self.get(F::GameTab) as isize, 0, 0);
-        if self.get(F::IsLan) == 0 {
-            find(Op::FindNewsTab);
-            tab(Op::FindLobbyTab, F::LobbyTab);
-            self.op(Op::BroadcastRoomSpec, 4, 0, 0);
-        } else {
-            tab(Op::FindLanTab, F::LanTab);
-            tab(Op::FindDirectConnectTab, F::DirectConnectTab);
-            self.op(Op::BroadcastRoomSpec, 8, 0, 0);
-        }
+        self.init_tabs(config);
         self.op(Op::Subscribe, 0, 0, 0);
         self.on(Op::TabFoundClear);
     }
@@ -482,9 +493,11 @@ impl Screen<'_> {
             C::InitComponent => self.init(a),
             C::SizeChanged => self.size_changed(),
             C::Event => self.event(a, b as i32),
+            #[cfg(test)]
             C::OnDirectConnectTab => {
                 return (self.get(F::IsLan) != 0 && self.cur_tab() == self.get(F::DirectConnectTab)) as isize
             }
+            #[cfg(test)]
             C::OnLanTab => return (self.get(F::IsLan) != 0 && self.cur_tab() == self.get(F::LanTab)) as isize,
             C::EnterGameTab => self.enter_game_tab(a != 0),
             C::ShowLobbyTab => {
@@ -840,10 +853,12 @@ fn game_call(root: &GameRoot, call: EeWonRootScreenCall, a: isize, b: isize) -> 
             assign_found(find(a, c"LobbyTab", 96, container));
             0
         }),
+        #[cfg(test)]
         Op::FindLanTab => zero({
             assign_found(find(a, c"LanTab", 101, container));
             0
         }),
+        #[cfg(test)]
         Op::FindDirectConnectTab => zero({
             assign_found(find(a, c"DirectConnectTab", 102, container));
             0
@@ -924,9 +939,9 @@ fn root_sub_free(c: isize, root: Arc<GameRoot>) {
     assign(&root.tab_ctrl, 0);
 }
 
-/// `new RootScreen(lan)` in the game: a Rust-made Container with its members, its layer and its constructor run.
+/// `new RootScreen(false)` in the game: a Rust-made Container with its members, its layer and its constructor run.
 /// No reference to it yet.
-pub(crate) fn make(lan: bool) -> isize {
+pub(crate) fn make() -> isize {
     let c = ee_won_gui::compmade::ee_won_comp_made_new(ee_won_gui::compmade::EeWonMadeClass::Container, 0);
     let root = Arc::new(GameRoot {
         screen: c as isize,
@@ -939,7 +954,7 @@ pub(crate) fn make(lan: bool) -> isize {
     });
     ee_won_gui::compmade::set_sub_arc(c as isize, Arc::clone(&root), root_sub_free);
     ee_won_gui::compkind::push_arc(c as isize, &root, root_layer);
-    game_call(&root, EeWonRootScreenCall::Construct, isize::from(lan), 0);
+    game_call(&root, EeWonRootScreenCall::Construct, 0, 0);
     c as isize
 }
 
@@ -948,37 +963,12 @@ pub(crate) fn is_root(c: *mut c_void) -> bool {
     ee_won_gui::compmade::sub_of_arc::<GameRoot>(c as isize).is_some()
 }
 
-/// A method of the game's root screen `screen` (one `make` made; 0 for any other component): `OnDirectConnectTab`,
-/// `OnLanTab`, `EnterGameTab(a)`, `ShowLobbyTab`.
+/// A method of the game's Internet root screen (0 for any other component).
 pub(crate) fn ee_won_rootscreen_made_call(screen: *mut c_void, call: EeWonRootScreenCall, a: isize) -> isize {
     match ee_won_gui::compmade::sub_of_arc::<GameRoot>(screen as isize) {
         Some(root) => game_call(&root, call, a, 0),
         None => 0,
     }
-}
-
-/// The selected tab id of a game root screen (its tab model; `None` when not a root screen).
-pub(crate) fn cur_tab_id(screen: isize) -> Option<i32> {
-    let root = ee_won_gui::compmade::sub_of_arc::<GameRoot>(screen)?;
-    let id = root.tabs.borrow().cur;
-    Some(id)
-}
-
-/// A game root screen's tab `tab_id` selected as a click on it selects it (`SetCurTab(tab_id, true)` on the tab
-/// model, the control mirroring it). False when not a root screen.
-pub(crate) fn set_cur_tab(screen: isize, tab_id: i32) -> bool {
-    let Some(root) = ee_won_gui::compmade::sub_of_arc::<GameRoot>(screen) else {
-        return false;
-    };
-    select_tab(&root, tab_id);
-    true
-}
-
-/// The `HelpTab` (`GameBrowserCtrl`) component of a game root screen (`None` if unset).
-pub(crate) fn help_tab_component(screen: isize) -> Option<isize> {
-    let root = ee_won_gui::compmade::sub_of_arc::<GameRoot>(screen)?;
-    let c = root.help_tab.get();
-    (c != 0).then_some(c)
 }
 
 #[cfg(test)]

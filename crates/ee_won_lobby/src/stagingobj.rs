@@ -81,6 +81,8 @@ pub struct EeWonStaging {
     host: Host,
     join_status: AtomicI16,
     in_staging: AtomicBool,
+    /// The room, including a LAN room with no toolkit controls, owns the selected page.
+    pub(crate) bottom_tab: ee_won_core::handles::SyncCell<crate::lanview::StagingBottomTab>,
     last_ready: AtomicBool,
     last_all_ready: AtomicBool,
     last_ready_time: AtomicI64,
@@ -187,6 +189,7 @@ impl EeWonStaging {
             host: Host { logic: logic as usize, call, model: false },
             join_status: AtomicI16::new(0),
             in_staging: AtomicBool::new(false),
+            bottom_tab: ee_won_core::handles::SyncCell::new(Default::default()),
             last_ready: AtomicBool::new(false),
             last_all_ready: AtomicBool::new(false),
             last_ready_time: AtomicI64::new(0),
@@ -1094,6 +1097,7 @@ impl EeWonStaging {
         if self.in_staging.load(Ordering::Relaxed) {
             self.lobby_event(LOBBY_EVENT_LEFT_STAGING);
             self.in_staging.store(false, Ordering::Relaxed);
+            self.bottom_tab.set(Default::default());
         }
         drop(game);
         true
