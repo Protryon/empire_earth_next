@@ -10,7 +10,7 @@
 //! the forwarders prints the same file, and the same on two more seeds at ten times the size.
 
 use super::*;
-use crate::rect::UiPoint;
+use crate::plat_ui::rect::UiPoint;
 
 const GOLDEN: &str = include_str!("../golden_label_fit.txt");
 const FONT_HEIGHTS: [i32; 3] = [8, 12, 23];
@@ -43,7 +43,7 @@ fn width_of(text: &[u8], height: i32) -> f32 {
     let mut w = 0.0f32;
     let mut at = 0;
     while at < text.len() {
-        let (c, l) = ee_base::plat_core::utf8::decode(&text[at..]);
+        let (c, l) = crate::plat_core::utf8::decode(&text[at..]);
         w += (3 + c.wrapping_mul(7) % 9) as f32 * (height / 8 + 1) as f32;
         at += l.max(1);
     }

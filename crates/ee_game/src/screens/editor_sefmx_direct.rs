@@ -89,12 +89,12 @@ fn form_base(form: Cpp, slot: ee_ui::formobj::EeUiFormSlot) -> i32 {
 /// The hot key's event `which` set (`SetDoublePressedEvent` 0, `SetJustPressedEvent` 1, `SetPressedEvent` 2,
 /// `SetJustUnpressedEvent` 3).
 fn hot_key(key: usize, which: isize, event: usize) {
-    hot_key_call(key, ee_ui::hotkeyobj::EeUiHotKeyCall::SetEvent, which, event as isize);
+    hot_key_call(key, ee_base::input::hotkeyobj::EeUiHotKeyCall::SetEvent, which, event as isize);
 }
 
 /// The hot key's `call(a, b)`.
-fn hot_key_call(key: usize, call: ee_ui::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) {
-    direct::hotkey_call(key as Cpp, call, a, b);
+fn hot_key_call(key: usize, call: ee_base::input::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) {
+    ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
 }
 
 /// `gUIManager`.
@@ -492,7 +492,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             // ---- the controls and hot keys
             EE_SCREENS_SEFMX_DELETE_CONTROL => Ffi.control_delete(p[0]),
             EE_SCREENS_SEFMX_HOT_KEY_KEY => {
-                hot_key_call(p[0], ee_ui::hotkeyobj::EeUiHotKeyCall::SetKey, sefm_key(i[0]) as isize, 0)
+                hot_key_call(p[0], ee_base::input::hotkeyobj::EeUiHotKeyCall::SetKey, sefm_key(i[0]) as isize, 0)
             }
             EE_SCREENS_SEFMX_HOT_KEY_DELETE => Ffi.hot_key_delete(p[0]),
             EE_SCREENS_SEFMX_FORM_ADD_HOT_KEY_KEYS => {
@@ -580,10 +580,6 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                         drop(Box::from_raw(g));
                     }
                 }
-            }
-            EE_SCREENS_SEFMX_BRUSH_HIGHLIGHT => {
-                // SAFETY: the live group's record
-                (*(ptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p[0]))).show(i[0] != 0);
             }
             // ---- the tab groups
             EE_SCREENS_SEFMX_NEW_TAB_GROUP => {

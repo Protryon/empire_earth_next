@@ -298,7 +298,11 @@ pub fn step(w: &[String]) -> Step {
         "tab" => Box::new(|_: &mut Vec<String>| {
             x::shell_op(x::slot(19 + l(1) as u32), crate::screens::shells_editor::EE_SCREENS_SKOP_CHECK_DIRECT, 0, 0);
         }),
-        "blank" => Box::new(|_: &mut Vec<String>| x::deref(x::sea_new(SEA_BLANK_MAP, 0, &[l(1), l(2), l(3)]))),
+        "blank" => Box::new(|_: &mut Vec<String>| {
+            #[cfg(not(test))]
+            crate::screens::editor_map_ffi::capture_blank_map_inputs();
+            x::deref(x::sea_new(SEA_BLANK_MAP, 0, &[l(1), l(2), l(3)]));
+        }),
         "random" => Box::new(|_: &mut Vec<String>| x::deref(x::sea_new(SEA_RANDOM_MAP, 0, &[l(1), l(2)]))),
         "terrain" => Box::new(|_: &mut Vec<String>| {
             let color = h(O::TerrainColorType, 0, &[l(1) as i64]);
@@ -991,7 +995,7 @@ pub fn step(w: &[String]) -> Step {
             }
         }),
         "brushhl" => Box::new(|_: &mut Vec<String>| {
-            hf(O::BrushSetHighlight, x::brush_group(), &[(l(3) != 0) as i64], &[f(1), f(2)]);
+            x::brush_highlight([f(1), f(2)], l(3) != 0);
         }),
         "techfill" => Box::new(|_: &mut Vec<String>| {
             x::shell_op(

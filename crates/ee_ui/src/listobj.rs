@@ -284,14 +284,13 @@ pub struct EeUiList {
 }
 
 /// Per-instance terrain-type list state (`EESEUITerrainTypeLB`'s `mText`, `mCopyText`, `mBitmap`,
-/// `mIsSelectionFramed`, plus its live `(name, category)` entries).
+/// `mIsSelectionFramed`).
 #[derive(Debug)]
 pub struct TerrainTypeParts {
     pub text: usize,
     pub copy_text: usize,
     pub bitmap: usize,
     pub framed: bool,
-    pub entries: Vec<(String, String)>,
 }
 
 /// Typed shared reference to a [`EeUiList`].

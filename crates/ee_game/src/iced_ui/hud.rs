@@ -1076,8 +1076,6 @@ pub trait HudHost {
     fn is_visible(&mut self, control: u32) -> bool;
     /// Live `[left, top, right, bottom]` rectangle of control `control` in form pixels, if present.
     fn control_rect(&mut self, control: u32) -> Option<[f32; 4]>;
-    /// Whether button control `control` is currently pressed (`mLeftButtonDown`).
-    fn is_pressed(&mut self, control: u32) -> bool;
     /// Status bar `(current, max)` for control `control`, if it is a status bar and visible.
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)>;
     /// Detailed status bar state (`EEUIFMGStatusBar`: icon, values, color, enabled) if available.
@@ -1125,7 +1123,6 @@ pub struct LiveControl {
     /// Normalized `[x0, y0, x1, y1]` in `[0..1]` form coordinates.
     pub rect_frac: [f32; 4],
     pub text: String,
-    pub pressed: bool,
     pub disabled: bool,
     pub queue_count: i32,
     pub button_icon_id: Option<i32>,
@@ -1208,7 +1205,6 @@ impl Snapshot {
                 ControlRole::Label | ControlRole::Button => host.label_text(ctl.index),
                 _ => String::new(),
             };
-            let pressed = ctl.role == ControlRole::Button && host.is_pressed(ctl.index);
             let CommandFace { icon_id: button_icon_id, disabled, queue_count } = match ctl.role {
                 ControlRole::Button => host.command_face(ctl.index),
                 ControlRole::Portrait => {
@@ -1239,7 +1235,6 @@ impl Snapshot {
                 index: ctl.index,
                 rect_frac,
                 text,
-                pressed,
                 disabled,
                 queue_count,
                 button_icon_id,
@@ -1526,6 +1521,8 @@ pub enum Message {
     Minimap(MinimapEvent),
     /// Left/right click on a unit slot in the selected-units icon bar (`CTL_UNIT_ICON_BAR`).
     UnitIconClicked(UnitIconClick),
+    /// Finish selecting marked units when Shift is released.
+    FinishIconSelection,
 }
 
 /// Actions dispatched back to the game on the UI thread.
@@ -1543,10 +1540,12 @@ pub enum Action {
     SavedGroup { group: u32, click: ButtonClick },
     /// Buy (left) or sell (right) the selected unit's improvement.
     Upgrade { control: u32, right_button: bool },
-    /// Forward a minimap left-click/drag (camera jump / flare) or right-click (minimap order) to `EEUIMiniMap`.
-    Minimap(MinimapEvent),
+    /// The clicked point and layout of the minimap that received the event.
+    Minimap { event: MinimapEvent, size_fraction: (f32, f32), border: f32 },
     /// Forward a unit-icon-bar left/right click (select / type-select / Shift-collect / right-deselect / unload).
     UnitIconClick(UnitIconClick),
+    /// Finish selecting marked units when Shift is released.
+    FinishIconSelection,
 }
 
 /// The left-click action of a form 11 control, if bound.
@@ -1698,8 +1697,12 @@ impl HudScreen {
                 None
             }
             Message::ControlClicked(index, click) => action_for_control_click(index, click),
-            Message::Minimap(ev) => Some(Action::Minimap(ev)),
+            Message::Minimap(event) => {
+                let def = self.assets.db.controls.get(*self.ctl_by_index.get(&CTL_MINIMAP)?)?;
+                Some(Action::Minimap { event, size_fraction: self.minimap_rect_frac(), border: def.border_width })
+            }
             Message::UnitIconClicked(click) => Some(Action::UnitIconClick(click)),
+            Message::FinishIconSelection => Some(Action::FinishIconSelection),
         }
     }
 
@@ -1823,7 +1826,8 @@ impl HudScreen {
                         let icon_h = if bar.icon_h > 1.0 { bar.icon_h } else { rect.height };
                         let icon_w = if bar.icon_w > 1.0 { bar.icon_w } else { icon_h };
                         let widget = HudUnitIconBar::new(slots, frame, (icon_w, icon_h), bar.spacing)
-                            .on_click(Message::UnitIconClicked);
+                            .on_click(Message::UnitIconClicked)
+                            .on_shift_release(|| Message::FinishIconSelection);
                         items.push((rect, widget.into()));
                     }
                 }
@@ -1849,7 +1853,6 @@ impl HudScreen {
                         .normal(normal)
                         .pressed(pressed)
                         .backdrop(backdrop)
-                        .forced_pressed(live_ctl.pressed)
                         .disabled(live_ctl.disabled)
                         .on_click(move |click| Message::ControlClicked(ctl_index, click))
                         .on_hover(move |over| {

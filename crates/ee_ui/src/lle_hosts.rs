@@ -497,7 +497,6 @@ hosts! {
     ee_ui_group_host => [group];
     ee_ui_file_list_host => [file_shared, file_list];
     ee_ui_file_combo_host => [file_shared, file_combo];
-    ee_ui_hotkey_host => [hotkey];
     ee_ui_font_table_host => [fonts];
     ee_ui_bg_table_host => [bg_table];
 }
@@ -561,6 +560,26 @@ fn file_delete(_o: *mut c_void, a: isize, b: isize, _c: isize, _d: isize, f: &mu
 #[cfg(not(test))]
 fn event_virt_ok(_o: *mut c_void, _a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {
     0
+}
+
+/// Connect a shortcut to the live keyboard and the form's event targets.
+#[cfg(not(test))]
+pub(crate) fn ee_ui_hotkey_host(o: crate::hotkey::HotKey, op: crate::hotkeyobj::HotKeyOp, a: isize, b: isize) -> isize {
+    use crate::hotkeyobj::HotKeyOp::*;
+    let call = match op {
+        HkValue => input::entity_value,
+        HkDoublePressed => input::entity_double_pressed,
+        HkJustPressed => input::entity_just_pressed,
+        HkJustUnpressed => input::entity_just_unpressed,
+        HkKeyboardState => input::keyboard_modifiers,
+        HkModifierState => input::modifier_of,
+        HkKeyIndex => input::entity_index,
+        HkProcess => chains::hk_process,
+        HkEntity => hotkey_entity,
+        HkEntityResult => hotkey_entity_result,
+        HkEventCall => hotkey_event_call,
+    };
+    call(core::ptr::without_provenance_mut(o.0), a, b, 0, 0, &mut [0.0; 4])
 }
 
 /// The hot keys' `HkEntity`: the keyboard's entity of key `a` (`a` itself when there is none, the original's

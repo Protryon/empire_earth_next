@@ -867,20 +867,22 @@ pub(crate) fn delete_part(_o: *mut c_void, a: isize, _b: isize, _c: isize, _d: i
 
 /// `new UIHotKey`.
 pub fn hot_key_new() -> *mut c_void {
-    EeUiHotKey::create(Some(ee_ui_hotkey_host))
+    core::ptr::without_provenance_mut(EeUiHotKey::create(ee_ui_hotkey_host).0)
 }
 
 /// `new UIHotKey(form, *other)`.
 pub fn hot_key_copy(form: *mut c_void, other: *const c_void) -> *mut c_void {
     match crate::direct::hotkey(other as *mut c_void) {
-        Some(src) => EeUiHotKey::create_copy(Some(ee_ui_hotkey_host), &src, form),
-        None => EeUiHotKey::create(Some(ee_ui_hotkey_host)),
+        Some(src) => {
+            core::ptr::without_provenance_mut(EeUiHotKey::create_copy(ee_ui_hotkey_host, &src, form as usize).0)
+        }
+        None => core::ptr::without_provenance_mut(EeUiHotKey::create(ee_ui_hotkey_host).0),
     }
 }
 
 /// `delete (UIHotKey*)key`.
 pub fn hot_key_delete(key: *mut c_void) {
-    EeUiHotKey::destroy(key);
+    EeUiHotKey::destroy(crate::hotkey::HotKey(key.addr()));
 }
 
 pub(crate) fn form_hot_key_copy(o: *mut c_void, a: isize, _b: isize, _c: isize, _d: isize, _f: &mut [f32]) -> isize {

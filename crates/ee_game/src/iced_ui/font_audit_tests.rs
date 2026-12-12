@@ -101,25 +101,6 @@ impl crate::screens::menus::MenuHost for RealAuditHost {
     fn start_local_server(&mut self, _human: &[u8]) {}
 }
 
-impl crate::screens::save_load::SaveLoadHost for RealAuditHost {
-    fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
-        if op == crate::screens::custom_campaign::EE_SCREENS_OP_FORM_LIST_COUNT {
-            2
-        } else {
-            0
-        }
-    }
-    fn text(&mut self, _which: u32, arg: u32) -> Vec<u8> {
-        format!("Empire Save {}", (arg & 0xffff) + 1).into_bytes()
-    }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
-        0
-    }
-    fn string(&mut self, id: u32) -> Vec<u8> {
-        self.real_str(id).into_bytes()
-    }
-}
-
 impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
     fn call(&mut self, _form: u32, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
         use crate::screens::lobby_form::*;
@@ -483,11 +464,23 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     a.screen("campaign", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
 
+    let mut files = crate::iced_ui::nav::Model::default();
+    for control in [3, 4] {
+        files.list_append(control, b"Empire Save 1");
+        files.list_append(control, b"Empire Save 2");
+        files.list_select(control, 0, false);
+    }
+    let picker = |kind| {
+        let mut snap = file_picker::Snapshot::localized(kind, |id| host.real_str(id));
+        snap.read_model(kind, &files);
+        snap
+    };
+
     // 6. load_save (file_picker LoadGame with real English texts + 2 save files)
     let s = file_picker::FilePicker::new(
         file_picker::FilePickerKind::LoadGame,
         file_picker::Assets::synthetic(),
-        file_picker::Snapshot::read(&mut *host, file_picker::FilePickerKind::LoadGame),
+        picker(file_picker::FilePickerKind::LoadGame),
     );
     a.screen("load_save", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
@@ -496,7 +489,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     let s = file_picker::FilePicker::new(
         file_picker::FilePickerKind::InGameLoad,
         file_picker::Assets::synthetic(),
-        file_picker::Snapshot::read(&mut *host, file_picker::FilePickerKind::InGameLoad),
+        picker(file_picker::FilePickerKind::InGameLoad),
     );
     a.screen("in_game_load", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
@@ -505,7 +498,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     let s = file_picker::FilePicker::new(
         file_picker::FilePickerKind::Scenario,
         file_picker::Assets::synthetic(),
-        file_picker::Snapshot::read(&mut *host, file_picker::FilePickerKind::Scenario),
+        picker(file_picker::FilePickerKind::Scenario),
     );
     a.screen("scenario_picker", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
@@ -581,7 +574,6 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
                 index: 0,
                 rect_frac: [0.02, 0.01, 0.12, 0.04],
                 text: "Food: 500".into(),
-                pressed: false,
                 disabled: false,
                 queue_count: 0,
                 button_icon_id: None,
@@ -594,7 +586,6 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
                 index: 1,
                 rect_frac: [0.15, 0.01, 0.25, 0.04],
                 text: "Wood: 350".into(),
-                pressed: false,
                 disabled: false,
                 queue_count: 0,
                 button_icon_id: None,
@@ -607,7 +598,6 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
                 index: 3,
                 rect_frac: [0.28, 0.01, 0.38, 0.04],
                 text: "Gold: 200".into(),
-                pressed: false,
                 disabled: false,
                 queue_count: 0,
                 button_icon_id: None,
@@ -620,7 +610,6 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
                 index: 4,
                 rect_frac: [0.41, 0.01, 0.51, 0.04],
                 text: "Pop: 12/25".into(),
-                pressed: false,
                 disabled: false,
                 queue_count: 0,
                 button_icon_id: None,
@@ -637,7 +626,10 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     a.audited += 1;
 
     // 13. save_game (real English texts + file list + text_input)
-    let s = save_game::SaveGameDialog::new(save_game::Assets::synthetic(), save_game::Snapshot::read(&mut *host));
+    files.set_edit_text(save_game::CONTROL_SAVE_NAME, b"Empire Save 1");
+    let mut save = save_game::Snapshot::localized(false, |id| host.real_str(id));
+    save.read_model(&files);
+    let s = save_game::SaveGameDialog::new(save_game::Assets::synthetic(), save);
     a.screen("save_game", s.view::<AuditR>(SIZE), 6);
     a.audited += 1;
 

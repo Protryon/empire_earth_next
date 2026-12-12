@@ -19,7 +19,6 @@ struct FakeHudHost {
     labels: BTreeMap<u32, String>,
     visible_bgs: BTreeSet<u32>,
     visible_ctls: BTreeSet<u32>,
-    pressed_ctls: BTreeSet<u32>,
     status_bars: BTreeMap<u32, (i32, i32)>,
     help_ids: BTreeMap<u32, u32>,
     queue_counts: BTreeMap<u32, i32>,
@@ -123,7 +122,6 @@ impl FakeHudHost {
             labels,
             visible_bgs,
             visible_ctls,
-            pressed_ctls: BTreeSet::new(),
             status_bars: BTreeMap::new(),
             help_ids,
             queue_counts: BTreeMap::new(),
@@ -207,10 +205,6 @@ impl HudHost for FakeHudHost {
         let def = db.controls.iter().find(|c| c.index == control)?;
         let (w, h) = self.form_size;
         Some([def.rect_frac[0] * w, def.rect_frac[1] * h, def.rect_frac[2] * w, def.rect_frac[3] * h])
-    }
-
-    fn is_pressed(&mut self, control: u32) -> bool {
-        self.pressed_ctls.contains(&control)
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
@@ -525,6 +519,18 @@ fn pixels_idle_selected_and_topbar_states() {
     let mut sel_sim = sim_of(&sel_screen, size);
     golden::check(&mut sel_sim, "hud_selected");
 
+    // The widget owns the press between frames, without a second snapshot from the host.
+    let probes = collect_probes(&sel_screen, size);
+    let p = probes.iter().find(|p| p.key == "hud_grp_1").unwrap().bounds.center();
+    sel_sim.point_at(p);
+    sel_sim.simulate([Event::Mouse(mouse::Event::CursorMoved { position: p })]);
+    golden::check(&mut sel_sim, "hud_selected");
+    sel_sim.simulate([Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))]);
+    let pressed = sel_sim.snapshot(&iced_core::Theme::Dark).unwrap();
+    assert!(!pressed.matches_hash(concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots/hud_selected")).unwrap());
+    sel_sim.simulate([Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))]);
+    golden::check(&mut sel_sim, "hud_selected");
+
     let mut top_host = FakeHudHost::idle();
     top_host.visible_ctls.insert(CTL_CIV_BUILDER);
     top_host.visible_ctls.insert(CTL_BRIEFING);
@@ -604,7 +610,7 @@ fn unit_selected_detail_status_bar_and_icon_bar_render() {
 }
 
 #[test]
-fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
+fn simulator_minimap_left_click_drag_and_right_click_capture_the_view_layout() {
     let mut host = FakeHudHost::idle();
     let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
     let size = DESIGN;
@@ -627,7 +633,7 @@ fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
     assert!(
         actions.iter().any(|a| matches!(
             a,
-            Action::Minimap(MinimapEvent { button: MinimapButton::Left, drag: false, u, v, .. })
+            Action::Minimap { event: MinimapEvent { button: MinimapButton::Left, drag: false, u, v, .. }, .. }
                 if (*u - 0.25).abs() < 0.05 && (*v - 0.75).abs() < 0.05
         )),
         "expected left-click Action::Minimap, got {actions:?}"
@@ -635,7 +641,7 @@ fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
     assert!(
         actions.iter().any(|a| matches!(
             a,
-            Action::Minimap(MinimapEvent { button: MinimapButton::Left, drag: true, u, v, .. })
+            Action::Minimap { event: MinimapEvent { button: MinimapButton::Left, drag: true, u, v, .. }, .. }
                 if (*u - 0.75).abs() < 0.05 && (*v - 0.50).abs() < 0.05
         )),
         "expected left-drag Action::Minimap, got {actions:?}"
@@ -656,7 +662,7 @@ fn simulator_minimap_left_click_drag_and_right_click_reach_toolkit_action() {
     assert!(
         actions.iter().any(|a| matches!(
             a,
-            Action::Minimap(MinimapEvent { button: MinimapButton::Right, drag: false, shift: true, u, v, .. })
+            Action::Minimap { event: MinimapEvent { button: MinimapButton::Right, drag: false, shift: true, u, v, .. }, .. }
                 if (*u - 0.5).abs() < 0.05 && (*v - 0.5).abs() < 0.05
         )),
         "expected right-click Action::Minimap, got {actions:?}"
@@ -712,6 +718,25 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
     assert_eq!(
         actions,
         vec![Action::UnitIconClick(UnitIconClick { slot: 1, right_button: false, shift: false, ctrl: false })]
+    );
+
+    // Releasing Shift without moving the pointer finalizes the collection exactly once.
+    let mut sim = sim_of(&screen, size);
+    sim.point_at(p_slot1);
+    sim.simulate([
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::empty())),
+        Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::CTRL)),
+    ]);
+    let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+    assert_eq!(
+        actions,
+        vec![
+            Action::UnitIconClick(UnitIconClick { slot: 1, right_button: false, shift: true, ctrl: false }),
+            Action::FinishIconSelection
+        ]
     );
 
     // Right-click slot 2 with Ctrl held.

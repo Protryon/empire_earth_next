@@ -31,9 +31,12 @@ impl SharedEditorModel {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EditorModel {
     pub brush: EditorBrush,
+    pub terrain: crate::screens::editor_terrain::TerrainSelection,
+    pub map: std::sync::Arc<crate::screens::editor_map::MapDraft>,
+    pub map_elevation: Option<crate::screens::editor_map::MapElevation>,
     pub map_mode: crate::screens::editor_map::MapMode,
     pub current_tab: usize,
     pub entity_group: u32,
@@ -51,6 +54,10 @@ pub(crate) struct EditorModel {
 }
 
 impl EditorModel {
+    pub(crate) fn map_mut(&mut self) -> &mut crate::screens::editor_map::MapDraft {
+        std::sync::Arc::make_mut(&mut self.map)
+    }
+
     /// Capture the active group and mark it disabled before the host updates its controls.
     pub(super) fn disable_group(&mut self) -> Option<u32> {
         std::mem::take(&mut self.entity_group_enabled).then_some(self.entity_group)

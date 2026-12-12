@@ -59,6 +59,37 @@ pub(crate) fn make(kind: u32, args: &[i64]) -> Option<Box<dyn Kind>> {
     })
 }
 
+/// Form 11 receives the slot and modifiers from iced. Record the new occupancy before sending the
+/// message so another click sees it immediately and a subsequent simulation refresh wins.
+pub(crate) fn hud_saved_group_click(
+    c: &mut impl crate::screens::game_cpp::Cpp,
+    group: u32,
+    click: ee_iced::ButtonClick,
+    occupied: bool,
+    record: impl FnOnce(u32, bool),
+) {
+    use super::main_form::{EE_SCREENS_MF_SOUND_BUTTON1, EE_SCREENS_MF_SOUND_BUTTON2};
+    if click.right_button {
+        if occupied {
+            record(group, false);
+            c.send_saved_group_clear(group);
+        }
+        c.mf_play_sound(EE_SCREENS_MF_SOUND_BUTTON2);
+    } else if c.current_player() != 0 {
+        if !occupied {
+            record(group, c.selected_first_unit() != 0);
+        }
+        c.mf_play_sound(EE_SCREENS_MF_SOUND_BUTTON1);
+        if click.shift {
+            c.send_saved_group_add_selection(group);
+        } else if occupied {
+            c.send_saved_group_select(group, false);
+        } else {
+            c.send_saved_group_create(group);
+        }
+    }
+}
+
 /// `EEUIBSavedGroup`'s members.
 #[derive(Default)]
 struct SavedGroup {
@@ -85,9 +116,9 @@ impl SavedGroup {
     fn send(c: &Ctx, msg: i64, group: i64, flag: bool) {
         c.call(EE_SCREENS_SH_SG_SEND, msg, (group & 0xff) | i64::from(flag) << 8);
     }
-    fn left_click(&self, c: &Ctx, player: i64, group: i64, shift: Option<bool>) {
+    fn left_click(&self, c: &Ctx, player: i64, group: i64) {
         if player != 0 {
-            let msg = if shift.unwrap_or_else(|| c.call(EE_SCREENS_SH_SG_SHIFT, 0, 0) != 0) {
+            let msg = if c.call(EE_SCREENS_SH_SG_SHIFT, 0, 0) != 0 {
                 if !self.has_unit.get() {
                     self.set_unit(c, c.call(EE_SCREENS_SH_SG_FIRST_UNIT, 0, 0));
                 }
@@ -155,15 +186,6 @@ impl Kind for SavedGroup {
     fn name(&self) -> &'static CStr {
         c"EEUIBSavedGroup"
     }
-    fn hud_saved_group_click(&self, c: &Ctx, group: u32, click: ee_iced::ButtonClick) {
-        if click.right_button {
-            self.clear_group(c, i64::from(group));
-            c.call(EE_SCREENS_SH_SG_PLAY, self.up.get(), 0);
-        } else {
-            let player = c.call(EE_SCREENS_SH_SG_PLAYER, 0, 0);
-            self.left_click(c, player, i64::from(group), Some(click.shift));
-        }
-    }
     fn overrides(&self) -> u64 {
         (1 << EE_SCREENS_SV_COPY_DATA)
             | (1 << EE_SCREENS_SV_DRAW_POLYGONS)
@@ -206,7 +228,7 @@ impl Kind for SavedGroup {
             EE_SCREENS_SV_MOUSE_L_UP => {
                 let player = c.call(EE_SCREENS_SH_SG_PLAYER, 0, 0);
                 let group = Self::group(c);
-                self.left_click(c, player, group, None);
+                self.left_click(c, player, group);
                 c.base0(EE_SCREENS_SV_MOUSE_L_UP)
             }
             // a right press is the base's left press
@@ -225,8 +247,11 @@ impl Kind for SavedGroup {
         match op {
             EE_SCREENS_SKOP_SG_REFRESH => self.refresh(c),
             EE_SCREENS_SKOP_SG_SET_UNIT => self.set_unit(c, a),
-            _ => {}
+            _ => return 0,
         }
+        // The hotkey writer and simulation refresh share this entry point.
+        #[cfg(not(test))]
+        crate::iced_ui::hud_model::record_saved_group(Self::group(c) as u32, self.has_unit.get());
         0
     }
     fn free(&self, c: &Ctx) {

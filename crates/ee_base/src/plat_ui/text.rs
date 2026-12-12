@@ -1,12 +1,10 @@
-//! Every place `ee_ui` interprets game text: character stepping, spaces, word ends and line ends. Game text is UTF-8
+//! Shared game text processing: character stepping, spaces, word ends and line ends. Game text is UTF-8
 //! (decision D6, `ee_plat_core::utf8`): a character is one code point, a stray byte one character of its own. The
-//! widget code ([`crate::wrap`], the edit boxes, the lists) asks [`Mbcs`] and the predicates below, never a byte
+//! widget code ([`crate::plat_ui::wrap`], the edit boxes, the lists) asks [`Mbcs`] and the predicates below, never a byte
 //! value, as it asked the C runtime's multibyte functions when the text was Windows-1252. Widths are not here: they
 //! come from the caller's font (`GEText`), per word.
 
-use core::ffi::{c_int, c_uint};
-
-use ee_base::plat_core::utf8;
+use crate::plat_core::utf8;
 
 /// The multibyte stepping of the C++'s `_mbs*` calls, on NUL-terminated byte slices (`s` includes the terminator).
 pub trait Mbcs {
@@ -15,13 +13,13 @@ pub trait Mbcs {
     /// `_mbsninc`: `n` characters on from `at`, stopping at the terminator.
     fn ninc(&self, s: &[u8], at: usize, n: usize) -> usize;
     /// `_ismbcspace` of a character value (`multi_byte_char`'s).
-    fn is_space(&self, c: c_uint) -> bool;
+    fn is_space(&self, c: u32) -> bool;
     /// `_ismbblead`.
     fn is_lead(&self, b: u8) -> bool;
     /// `_ismbcdigit` of a character value.
-    fn is_digit(&self, c: c_uint) -> bool;
+    fn is_digit(&self, c: u32) -> bool;
     /// `_mbsicmp` of two NUL-terminated texts: their order with the case folded.
-    fn compare_no_case(&self, a: &[u8], b: &[u8]) -> c_int;
+    fn compare_no_case(&self, a: &[u8], b: &[u8]) -> i32;
     /// `GetMultiByteChar`: the character at `s[0]`. The default is the original's, from *signed* chars (a byte above
     /// 0x7f is negative, as the C++'s `char` was), a lead byte and its trail as `(lead << 8) + trail`.
     fn char_at(&self, s: &[u8]) -> i32 {
@@ -53,16 +51,16 @@ impl Mbcs for SingleByte {
         }
         at
     }
-    fn is_space(&self, c: c_uint) -> bool {
+    fn is_space(&self, c: u32) -> bool {
         c == 0x20 || (0x09..=0x0d).contains(&c)
     }
     fn is_lead(&self, _b: u8) -> bool {
         false
     }
-    fn is_digit(&self, c: c_uint) -> bool {
+    fn is_digit(&self, c: u32) -> bool {
         (0x30..=0x39).contains(&c)
     }
-    fn compare_no_case(&self, a: &[u8], b: &[u8]) -> c_int {
+    fn compare_no_case(&self, a: &[u8], b: &[u8]) -> i32 {
         // the UCRT's _mbsicmp in the C locale folds to lower case, as _stricmp does (the list box golden: '_' sorts
         // before the letters)
         for (&x, &y) in a.iter().zip(b) {
@@ -106,16 +104,16 @@ impl Mbcs for Platform {
         }
         at
     }
-    fn is_space(&self, c: c_uint) -> bool {
+    fn is_space(&self, c: u32) -> bool {
         utf8::is_space(c)
     }
     fn is_lead(&self, b: u8) -> bool {
         utf8::is_lead(b)
     }
-    fn is_digit(&self, c: c_uint) -> bool {
+    fn is_digit(&self, c: u32) -> bool {
         utf8::is_digit(c)
     }
-    fn compare_no_case(&self, a: &[u8], b: &[u8]) -> c_int {
+    fn compare_no_case(&self, a: &[u8], b: &[u8]) -> i32 {
         utf8::compare_folded(body(a), body(b))
     }
     /// The code point (a stray byte: `0xDC00 + byte`), as `PlatUtf8Decode` gives `GetMultiByteChar`; 0 at the end.
@@ -130,18 +128,18 @@ impl Mbcs for Platform {
 }
 
 /// `GetMultiByteChar` (`lle/UIMultiByte.h`): the character at `s[0]` as `_ismbcspace` takes it ([`Mbcs::char_at`]).
-pub(crate) fn multi_byte_char(m: &impl Mbcs, s: &[u8]) -> i32 {
+pub fn multi_byte_char(m: &impl Mbcs, s: &[u8]) -> i32 {
     m.char_at(s)
 }
 
 /// The character `s[..]` (one character's bytes) ends a word: a newline, a space as the code page sees it, or a tab
 /// (`UITextLabel::ReadWord`'s test, which looks at the first byte for the newline and the tab).
-pub(crate) fn ends_word(m: &impl Mbcs, ch: &[u8]) -> bool {
-    ch[0] == b'\n' || m.is_space(multi_byte_char(m, ch) as c_uint) || ch[0] == b'\t'
+pub fn ends_word(m: &impl Mbcs, ch: &[u8]) -> bool {
+    ch[0] == b'\n' || m.is_space(multi_byte_char(m, ch) as u32) || ch[0] == b'\t'
 }
 
 /// The character at `s[at]` is a line end (`ReadLine` and `SetText` compare its first byte with a newline).
-pub(crate) fn is_line_end(s: &[u8], at: usize) -> bool {
+pub fn is_line_end(s: &[u8], at: usize) -> bool {
     s[at] == b'\n'
 }
 
@@ -156,13 +154,13 @@ pub fn starts_with(s: &[u8], at: usize, b: u8) -> bool {
 }
 
 /// The character at `s[at..]` is a space as the code page sees it (`_ismbcspace(GetMultiByteChar(s))`).
-pub(crate) fn is_space_at(m: &impl Mbcs, s: &[u8], at: usize) -> bool {
-    m.is_space(multi_byte_char(m, &s[at..]) as c_uint)
+pub fn is_space_at(m: &impl Mbcs, s: &[u8], at: usize) -> bool {
+    m.is_space(multi_byte_char(m, &s[at..]) as u32)
 }
 
 /// The character at `s[at..]` is a digit (`_ismbcdigit(GetMultiByteChar(s))`: the edit boxes' numbers-only filter).
-pub(crate) fn is_digit_at(m: &impl Mbcs, s: &[u8], at: usize) -> bool {
-    m.is_digit(multi_byte_char(m, &s[at..]) as c_uint)
+pub fn is_digit_at(m: &impl Mbcs, s: &[u8], at: usize) -> bool {
+    m.is_digit(multi_byte_char(m, &s[at..]) as u32)
 }
 
 // --- UWideString's view of a text: NUL-terminated bytes counted in characters ---------------------------------------
@@ -223,7 +221,7 @@ pub fn append(a: &mut Vec<u8>, b: &[u8]) {
 }
 
 /// `_mbschr(s, '\n') != NULL`: the text holds a line end (a single-byte character; a trail byte never matches).
-pub(crate) fn has_line_end(m: &impl Mbcs, s: &[u8]) -> bool {
+pub fn has_line_end(m: &impl Mbcs, s: &[u8]) -> bool {
     let mut at = 0;
     while s[at] != 0 {
         let next = m.inc(s, at);
@@ -236,7 +234,7 @@ pub(crate) fn has_line_end(m: &impl Mbcs, s: &[u8]) -> bool {
 }
 
 /// `_mbsnccnt(s, bytes)`: the characters in the first `bytes` bytes.
-pub(crate) fn chars_in_bytes(m: &impl Mbcs, s: &[u8], bytes: usize) -> usize {
+pub fn chars_in_bytes(m: &impl Mbcs, s: &[u8], bytes: usize) -> usize {
     let (mut at, mut n) = (0, 0);
     while at < bytes && s[at] != 0 {
         at = m.inc(s, at);
@@ -246,7 +244,7 @@ pub(crate) fn chars_in_bytes(m: &impl Mbcs, s: &[u8], bytes: usize) -> usize {
 }
 
 /// `UWSNoCaseAlphaSort`: `a` sorts before `b` with the case folded (the list boxes' alphabetical order).
-pub(crate) fn less_no_case(m: &impl Mbcs, a: &[u8], b: &[u8]) -> bool {
+pub fn less_no_case(m: &impl Mbcs, a: &[u8], b: &[u8]) -> bool {
     m.compare_no_case(a, b) < 0
 }
 
@@ -293,16 +291,16 @@ mod tests {
             }
             at
         }
-        fn is_space(&self, c: c_uint) -> bool {
+        fn is_space(&self, c: u32) -> bool {
             SingleByte.is_space(c)
         }
         fn is_lead(&self, b: u8) -> bool {
             (0x81..=0x9f).contains(&b)
         }
-        fn is_digit(&self, c: c_uint) -> bool {
+        fn is_digit(&self, c: u32) -> bool {
             SingleByte.is_digit(c)
         }
-        fn compare_no_case(&self, a: &[u8], b: &[u8]) -> c_int {
+        fn compare_no_case(&self, a: &[u8], b: &[u8]) -> i32 {
             SingleByte.compare_no_case(a, b)
         }
     }
@@ -370,7 +368,7 @@ mod tests {
         assert_eq!(multi_byte_char(&p, b"a"), 0x61);
         assert_eq!(multi_byte_char(&p, &[0xC3, 0]), 0xDCC3, "a stray byte is its own character");
         assert_eq!(multi_byte_char(&p, &[0x80, 0]), 0xDC80, "a stray continuation byte too");
-        assert_eq!(multi_byte_char(&p, b" "), 0);
+        assert_eq!(multi_byte_char(&p, b"\0"), 0);
         assert!(p.is_lead(0xC3) && p.is_lead(0xF0) && !p.is_lead(0x80) && !p.is_lead(b'a'));
         // words end at the C locale's spaces only: no-break and ideographic spaces are letters to the wrapper
         assert!(ends_word(&p, b" ") && ends_word(&p, b"\n") && ends_word(&p, b"\t"));

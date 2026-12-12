@@ -44,11 +44,13 @@ pub mod formobj;
 pub(crate) mod graph;
 pub mod graphobj;
 pub mod groupobj;
-pub(crate) mod hotkey;
-pub mod hotkeyobj;
+pub(crate) use ee_base::input::hotkey;
+pub(crate) use ee_base::input::hotkeyobj;
+mod hotkey_db;
+pub mod hotkey_ffi;
 pub mod iced_forms;
 pub mod ids;
-pub(crate) mod label_fit;
+pub(crate) use ee_base::plat_ui::label_fit;
 pub mod labelobj;
 pub mod layout;
 pub(crate) mod list;
@@ -198,7 +200,7 @@ pub mod managerobj;
 pub mod mediaobj;
 pub(crate) mod mouse;
 pub mod obj;
-pub mod rect;
+pub use ee_base::plat_ui::rect;
 pub(crate) mod scrollbar;
 pub mod scrollbarobj;
 pub(crate) mod scrolling;
@@ -208,19 +210,16 @@ pub mod sliderobj;
 pub(crate) mod status;
 pub mod statusobj;
 pub mod tableobj;
-pub mod text;
+pub use ee_base::plat_ui::text;
 pub mod text_box;
 pub(crate) mod variantobj;
-pub mod wrap;
+pub use ee_base::plat_ui::wrap;
 
-// the hot keys' name and order (UIHotKey.cpp, UIForm.cpp)
-pub mod hotkey_ffi;
 // imports the C++ controls' and form's mouse calls (UIControl.cpp, UIForm.cpp), absent from a test binary
 #[cfg(not(test))]
 pub mod mouse_ffi;
 // imports the C++ scrolling label's members, timers and lines (UITLScrolling.cpp), absent from a test binary
 // imports the C++ text measuring (UITextLabel.cpp)
 
-pub use controls_table::font_scales_to_window;
 pub use layout::{Edge, Layout};
 pub use rect::{float_to_long, UiPoint, UiRect};

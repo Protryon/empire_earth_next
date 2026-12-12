@@ -78,12 +78,14 @@ fn read_control_text(form: Cpp, id: u32) -> String {
 
 #[cfg(not(test))]
 fn read_list_lines(form: Cpp, id: u32) -> Vec<String> {
+    if id == scenario_editor::CTL_TERRAIN_TYPE_LIST {
+        return crate::screens::editor_terrain_ffi::active_tab()
+            .map(|tab| tab.entries.iter().map(|(name, _)| name.clone()).collect())
+            .unwrap_or_default();
+    }
     let ctl = control_by_id(form, id);
     if ctl.is_null() {
         return Vec::new();
-    }
-    if id == scenario_editor::CTL_TERRAIN_TYPE_LIST {
-        return crate::screens::editor_terrain::terrain_type_names(ctl);
     }
     let combo_l = direct::combo_list(ctl);
     let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
@@ -278,12 +280,24 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_selection(&mut self, control: u32) -> Option<usize> {
-        read_list_selection(self.0, control)
+        use scenario_editor::{CTL_TERRAIN_COLOR_LIST, CTL_TERRAIN_TYPE_LIST};
+        match control {
+            CTL_TERRAIN_TYPE_LIST => {
+                crate::screens::editor_form_ffi::editor_snapshot().terrain.kind.map(|row| row as usize)
+            }
+            CTL_TERRAIN_COLOR_LIST => {
+                crate::screens::editor_form_ffi::editor_snapshot().terrain.colour.map(|row| row as usize)
+            }
+            _ => read_list_selection(self.0, control),
+        }
     }
 
     fn is_checked(&mut self, control: u32) -> bool {
         if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
             return crate::screens::editor_form_ffi::editor_snapshot().map_mode == mode;
+        }
+        if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
+            return crate::screens::editor_form_ffi::editor_snapshot().terrain.mode == mode;
         }
         read_is_checked(self.0, control)
     }
@@ -313,13 +327,11 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn terrain_entries(&mut self) -> Vec<(String, String)> {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_TYPE_LIST);
-        crate::screens::editor_terrain::terrain_type_entries(ctl)
+        crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.entries.clone()).unwrap_or_default()
     }
 
     fn terrain_color_ramps(&mut self) -> Vec<Vec<[f32; 3]>> {
-        let ctl = control_by_id(self.0, scenario_editor::CTL_TERRAIN_COLOR_LIST);
-        crate::screens::editor_terrain::terrain_color_ramps(ctl)
+        crate::screens::editor_terrain_ffi::active_tab().map(|tab| tab.ramps.clone()).unwrap_or_default()
     }
 
     fn minimap(&mut self, rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
@@ -330,6 +342,10 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
         &mut self,
         wanted: &[(u32, editor_triggers::DetailControlKind)],
     ) -> Vec<editor_triggers::DetailControl> {
+        if wanted == scenario_editor::MAP_TAB_CONTROLS {
+            let model = crate::screens::editor_form_ffi::editor_snapshot();
+            return scenario_editor::map::controls(&model.map, model.map_mode, |id| self.string(id));
+        }
         wanted.iter().filter_map(|&(id, kind)| read_control(self.0, id, kind, false)).collect()
     }
 
@@ -342,6 +358,13 @@ impl scenario_editor::ScenarioEditorHost for LiveScenarioEditorHost {
     }
 
     fn list_scroll(&mut self, control: u32) -> Option<editor_subscreens::scroll::ListScroll> {
+        if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
+            let tab = crate::screens::editor_terrain_ffi::active_tab()?;
+            let total =
+                if control == scenario_editor::CTL_TERRAIN_TYPE_LIST { tab.entries.len() } else { tab.ramps.len() };
+            let selection = crate::screens::editor_form_ffi::editor_snapshot().terrain;
+            return Some(scenario_editor::terrain_scroll::window(&selection, control, total));
+        }
         read_list_scroll(self.0, control)
     }
 
@@ -378,6 +401,25 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
                 );
             }
             TriggerControlTarget::ButtonUp(control) => {
+                if let Some(mode) = crate::screens::editor_map::MapMode::from_radio(control) {
+                    crate::screens::editor_form_ffi::select_map_mode(form as usize, mode);
+                    return;
+                }
+                if control == scenario_editor::CTL_MAP_CREATE {
+                    crate::screens::editor_map_ffi::create_from_model();
+                    return;
+                }
+                if let Some(mode) = scenario_editor::TerrainPaintMode::from_radio(control) {
+                    crate::screens::editor_form_ffi::update_model(form as usize, |model| model.terrain.mode = mode);
+                    return;
+                }
+                if let Some(size) = control
+                    .checked_sub(scenario_editor::CTL_BRUSH_BASE)
+                    .filter(|&size| size < scenario_editor::BRUSH_SIZE_COUNT as u32)
+                {
+                    crate::screens::editor_form_ffi::update_model(form as usize, |model| model.brush.size = size);
+                    return;
+                }
                 let ctl = control_by_id(form, control);
                 if !ctl.is_null() {
                     direct::button_virtual_up(ctl);
@@ -385,35 +427,48 @@ pub(crate) fn dispatch_scenario_editor_action(form: Cpp, action: scenario_editor
             }
         },
         scenario_editor::Action::SelectListLine { control, line } => {
+            if matches!(control, scenario_editor::CTL_TERRAIN_TYPE_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST) {
+                crate::screens::editor_terrain_ffi::pick_terrain(
+                    line,
+                    control == scenario_editor::CTL_TERRAIN_COLOR_LIST,
+                );
+                return;
+            }
             let ctl = control_by_id(form, control);
             if !ctl.is_null() {
                 let combo_l = direct::combo_list(ctl);
                 let list_ctl = if combo_l.is_null() { ctl } else { combo_l };
-                // the unit and terrain colour lists act on their selection's trigger, as a click on a line fires it
-                let fire = isize::from(matches!(
-                    control,
-                    scenario_editor::CTL_UNIT_LIST | scenario_editor::CTL_TERRAIN_COLOR_LIST
-                ));
+                let fire = isize::from(control == scenario_editor::CTL_UNIT_LIST);
                 direct::list_call(list_ctl, ee_ui::listobj::EeUiListCall::ChangeSelectionIndex, line as isize, fire);
             }
         }
         scenario_editor::Action::CommitComboLine { control, line } => {
+            if scenario_editor::MAP_TAB_CONTROLS.contains(&(control, editor_triggers::DetailControlKind::Combo)) {
+                crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().pick(control, line));
+                return;
+            }
             let ctl = control_by_id(form, control);
             direct::combo_call(ctl, ee_ui::comboobj::EeUiComboCall::CommitLine, line as isize, 0);
         }
         scenario_editor::Action::SetEditText { control, text } => {
-            use crate::screens::menus::MenuHost;
-            let ctl = control_by_id(form, control);
-            if let Some(idx) = direct::with_fields(ctl, |f| f.mIndex) {
-                let mut host = crate::screens::menus_ffi::Form(form, std::ptr::null_mut());
-                host.set_edit_text(idx, text.as_bytes());
-            }
+            crate::screens::editor_form_ffi::update_model(form as usize, |m| m.map_mut().edit(control, text));
         }
         scenario_editor::Action::SliderDragTo { control, x, y } => {
             let mut f = [x as f32, y as f32, 0.0, 0.0];
             direct::slider_call_f(control_by_id(form, control), ee_ui::sliderobj::EeUiSliderCall::DragTo, 0, 0, &mut f);
         }
-        scenario_editor::Action::ListScroll(call) => dispatch_list_scroll(form, call),
+        scenario_editor::Action::ListScroll(call) => {
+            let mut handled = false;
+            if let Some(tab) = crate::screens::editor_terrain_ffi::active_tab() {
+                let counts = [tab.entries.len(), tab.ramps.len()];
+                crate::screens::editor_form_ffi::update_model(form as usize, |model| {
+                    handled = scenario_editor::terrain_scroll::scroll(&mut model.terrain, &call, counts);
+                });
+            }
+            if !handled {
+                dispatch_list_scroll(form, call);
+            }
+        }
         scenario_editor::Action::PointerAt { x, y } => pointer_at(form, x, y),
         scenario_editor::Action::RotateStep(step) => {
             let ctl = control_by_id(form, scenario_editor::CTL_UNIT_ROTATION);

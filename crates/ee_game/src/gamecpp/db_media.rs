@@ -399,7 +399,7 @@ pub(super) fn terrain_set_texture_set_id(t: P, id: i32) {
     terrain_obj(t).members.mTextureSetID = id;
 }
 
-pub(super) fn terrain_color_at(i: u32) -> [f32; 3] {
+pub(crate) fn terrain_color_at(i: u32) -> [f32; 3] {
     let entry = terrain_colors().at(i as usize) as *const EeGameTerrainColor;
     // SAFETY: live terrain color entry in the table
     let c = super::records::at_head_mut::<EeGameTerrainColor>(entry as P, 0).mColor;
@@ -1049,10 +1049,7 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
 
 /// EEButtonObject::GetHotKey (and the node's): the hot key of an index (its `UIHotKey*`), NULL out of range.
 pub fn ee_gamecpp_db_hot_key(index: i32) -> *mut c_void {
-    if index > 0 && index < ee_ui::hotkeyobj::ee_ui_hotkey_count() as i32 {
-        return ee_ui::hotkeyobj::ee_ui_hotkey_at(index as u32);
-    }
-    std::ptr::null_mut()
+    core::ptr::without_provenance_mut(ee_base::input::hotkeyobj::database_key(index).0)
 }
 
 // ---- the animal types

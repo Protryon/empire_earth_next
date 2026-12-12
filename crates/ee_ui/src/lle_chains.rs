@@ -781,17 +781,17 @@ ops! {
     /// `a->GetKeyCount()`.
     form_hot_key_keys => |o, a, b, f| hot_key(p(a), |k| k.key_count()) as isize;
     /// `a->mKey`.
-    form_hot_key_key => |o, a, b, f| hot_key(p(a), |k| k.key() as usize) as isize;
+    form_hot_key_key => |o, a, b, f| hot_key(p(a), |k| k.key()) as isize;
     /// `a->mModifiers[0]`.
-    form_hot_key_mod0 => |o, a, b, f| hot_key(p(a), |k| k.modifier(0) as usize) as isize;
+    form_hot_key_mod0 => |o, a, b, f| hot_key(p(a), |k| k.modifier(0)) as isize;
     /// `a->mModifiers[1]`.
-    form_hot_key_mod1 => |o, a, b, f| hot_key(p(a), |k| k.modifier(1) as usize) as isize;
+    form_hot_key_mod1 => |o, a, b, f| hot_key(p(a), |k| k.modifier(1)) as isize;
     /// `a->mModifiers[2]`.
-    form_hot_key_mod2 => |o, a, b, f| hot_key(p(a), |k| k.modifier(2) as usize) as isize;
+    form_hot_key_mod2 => |o, a, b, f| hot_key(p(a), |k| k.modifier(2)) as isize;
     /// `a->mEnabled = b != 0`.
     form_hot_key_set_enabled => |o, a, b, f| { hot_key(p(a), |k| k.set_enabled(b != 0)); 0 };
     /// `a->mForm = theForm`.
-    form_hot_key_set_form => |o, a, b, f| { hot_key(p(a), |k| k.set_form(o)); 0 };
+    form_hot_key_set_form => |o, a, b, f| { hot_key(p(a), |k| k.set_form(o as usize)); 0 };
     /// `a->mAlwaysFire = b != 0`.
     form_hot_key_set_always => |o, a, b, f| { hot_key(p(a), |k| k.set_always_fire(b != 0)); 0 };
     /// `a->SetKey(b)`.
@@ -968,7 +968,30 @@ pub(crate) unsafe fn db_form_events(file: usize, m: usize) {
 /// # Safety
 /// As [`db_backgrounds`].
 pub(crate) unsafe fn db_hot_keys(file: usize) {
-    crate::hotkeyobj::ee_ui_hotkey_create_all(file as *mut c_void, Some(crate::lle_hosts::ee_ui_hotkey_host));
+    use crate::lle_cpp::{Cpp as _, EeUiShimU8Out, EeUiShimULongOut, Ffi};
+    struct File(usize, crate::hotkey_db::DbHotKey);
+    impl crate::hotkeyobj::HotKeyFile for File {
+        fn open(&mut self) {
+            Ffi.file_open(self.0)
+        }
+        fn read_count(&mut self, count: &mut u32) -> i32 {
+            Ffi.file_read_count(self.0, EeUiShimULongOut::of(count))
+        }
+        fn read_record(&mut self, record: &mut crate::hotkey::DbHotKey) -> i32 {
+            // A short read preserves the previous record's remaining bytes.
+            let len = core::mem::size_of_val(&self.1) as u32;
+            let result = Ffi.file_read(self.0, EeUiShimU8Out(core::ptr::from_mut(&mut self.1).cast()), len);
+            *record = (&self.1).into();
+            result
+        }
+        fn close(&mut self) {
+            Ffi.file_close(self.0)
+        }
+    }
+    crate::hotkeyobj::create_all(
+        &mut File(file, crate::hotkey_db::DbHotKey::zeroed()),
+        crate::lle_hosts::ee_ui_hotkey_host,
+    );
 }
 /// `UIControlsTable::DeleteAll()`.
 pub(crate) fn db_remove_controls() {
@@ -986,7 +1009,7 @@ pub(crate) fn db_remove_fonts() {
 
 ops! {
     /// `UIHotKey::DeleteHotKeys()` (the manager's).
-    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::ee_ui_hotkey_delete_all(Some(crate::lle_hosts::ee_ui_hotkey_host)); 0 };
+    mgr_hot_keys_delete => |o, a, b, f| { crate::hotkeyobj::delete_all(); 0 };
     /// `UIFontTable::GetFont(a)` (the controls table's).
     tbl_font_get => |o, a, b, f| ee_ui_font_tables(EeUiFontsCall::GetFont, ul(a), 0, 0, 0, Some(crate::lle_hosts::ee_ui_font_table_host));
 }
@@ -1701,7 +1724,7 @@ ops! {
 ops! {
     /// The hot key's event `a`: `ProcessEvent(the form, this hot key)` (`o` is the hot key handle).
     hk_process => |o, a, b, f| {
-        let form = direct::hotkey(o).map_or(core::ptr::null_mut(), |hk| hk.form());
+        let form = direct::hotkey(o).map_or(core::ptr::null_mut(), |hk| core::ptr::with_exposed_provenance_mut(hk.form()));
         crate::eventobj::ee_ui_event_process(crate::eventobj::fields_of(a as *mut c_void), form, o);
         0
     };

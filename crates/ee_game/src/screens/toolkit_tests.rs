@@ -4,11 +4,6 @@ use core::ptr::null_mut;
 use ee_ui::formobj::{ee_ui_form_free, ee_ui_form_new};
 
 thread_local! {
-    /// The records' colours `GAME_PGS_COMBINE` reads (the statistics' in the game).
-    pub(super) static RECORD_COLOURS: core::cell::RefCell<Vec<[f32; 3]>> = const { core::cell::RefCell::new(Vec::new()) };
-}
-
-thread_local! {
     /// The events the tests' helper made and the reference changes it saw: (op, event, code).
     pub(super) static EVENTS: core::cell::RefCell<Vec<(u32, usize, u32)>> = const { core::cell::RefCell::new(Vec::new()) };
 }
@@ -29,10 +24,26 @@ fn p(v: usize) -> *mut c_void {
 }
 
 #[test]
+fn retired_settings_operations_stay_out_of_the_toolkit() {
+    // Range get/set, list selection, mouse release, entity id and the slider label.
+    for o in [0x126, 0x127, 0x12a, 0x12d, 0x12f, 0x132] {
+        assert_eq!(op(null_mut(), null_mut(), o, 1, 2, 3), None, "{o:#x}");
+    }
+    // Form music, combo text and list append.
+    assert_eq!(text(null_mut(), 0x20, 0), None);
+    assert_eq!(put_text(null_mut(), 0x20, 0, b"x"), None);
+    assert_eq!(text(null_mut(), 0x27, 0), None);
+    assert_eq!(put_text(null_mut(), 0x2c, 0, b"x"), None);
+}
+
+#[test]
 fn the_game_ops_go_to_the_host() {
-    for o in [EE_SCREENS_OP_POST_EVENT, EE_SCREENS_OP_SLIDER_LABEL, 0, 0xffff_ffff] {
+    for o in [EE_SCREENS_OP_POST_EVENT, 0, 0xffff_ffff] {
         assert_eq!(op(p(0x6100), p(0x6200), o, 1, 2, 3), None, "{o:#x}");
     }
+    // The model-backed lobby checks its screen stack without consulting the toolkit.
+    let visible = crate::screens::lobby_form::EE_SCREENS_OP_LE_FORM_VISIBLE;
+    assert_eq!(op(null_mut(), null_mut(), visible, crate::iced_ui::FORM_RANDOM_MAP, 0, 0), None);
     assert_eq!(text(p(0x6100), EE_SCREENS_TEXT_STRING, 5), None);
     assert_eq!(put_text(p(0x6100), EE_SCREENS_TEXT_QUESTION, 0, b"x"), None);
 }
@@ -45,7 +56,6 @@ fn unknown_controls_answer_as_missing_ones() {
         EE_SCREENS_OP_RADIO,
         EE_SCREENS_OP_CONTROL_ID,
         EE_SCREENS_OP_LABEL_LINE_COUNT,
-        EE_SCREENS_OP_LE_FORM_VISIBLE,
         EE_SCREENS_OP_DSU_SLIDER,
         EE_SCREENS_OP_SHOW,
         EE_SCREENS_OP_PUSH,
@@ -192,8 +202,8 @@ fn the_list_ops_reach_the_list_s_lines() {
     LIST_OPS.with(|l| l.borrow_mut().clear());
     assert_eq!(direct::list_line(cpp, 1), Some(b"second".to_vec()));
     assert_eq!(direct::list_line(cpp, 2), None);
-    assert_eq!(list_selection(cpp), Some((0, 0)));
-    list_select(cpp, 4, true, false);
+    assert_eq!(direct::list_op(cpp, O::ListSelection, 0, 0, 0).map(|(r, f)| (r, f[0].to_bits())), Some((0, 0)));
+    list_op(cpp, O::ListChangeSelection, 4, 1, 0);
     list_op(cpp, O::ListAppendText, c"third".as_ptr() as isize, 0, 0);
     // (the once-virtual members are the Rust list's since LLE/UI round 9: no op reaches the host)
     let seen: Vec<(u32, isize, isize, isize)> = LIST_OPS.with(|l| l.borrow().clone());
@@ -201,7 +211,7 @@ fn the_list_ops_reach_the_list_s_lines() {
     assert_eq!(direct::list_line(cpp, 2), Some(b"third".to_vec()));
     // not a list: nothing
     assert_eq!(direct::list_line(p(0x6800), 0), None);
-    assert_eq!(list_selection(p(0x6800)), None);
+    assert_eq!(direct::list_op(p(0x6800), O::ListSelection, 0, 0, 0), None);
     ee_ui::listobj::ee_ui_list_free(&list);
-    assert_eq!(list_selection(cpp), None);
+    assert_eq!(direct::list_op(cpp, O::ListSelection, 0, 0, 0), None);
 }

@@ -1,15 +1,7 @@
 //! `GERectangle` (`include/lle/GERectangle.h`) as the UI code uses it: a pinned record (bottom, left, right, top;
 //! sizeof 0x10) and the float helpers of `LowLevelEngineCore.h` the UI arithmetic goes through.
 
-/// `GERectangle`: the C++ member order, `mBottom` first.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct UiRect {
-    pub bottom: f32,
-    pub left: f32,
-    pub right: f32,
-    pub top: f32,
-}
+pub use crate::math::types::GeRectangle as UiRect;
 
 const _: () = assert!(core::mem::size_of::<UiRect>() == 0x10);
 
@@ -21,11 +13,6 @@ pub struct UiPoint {
 }
 
 impl UiRect {
-    /// `GERectangle(float left, float top, float right, float bottom)`.
-    pub const fn new(left: f32, top: f32, right: f32, bottom: f32) -> Self {
-        UiRect { bottom, left, right, top }
-    }
-
     /// `GetWidth`: right - left.
     pub fn width(&self) -> f32 {
         self.right - self.left
@@ -88,7 +75,7 @@ pub fn um_floor(value: f32) -> i32 {
 
 /// `UMFloorUnsigned`: as [`um_floor`], on the `unsigned long` the rounding gives.
 #[inline]
-pub(crate) fn um_floor_unsigned(value: f32) -> u32 {
+pub fn um_floor_unsigned(value: f32) -> u32 {
     let r = float_to_long(value) as u32;
     if (r as f32) > value {
         r.wrapping_sub(1)

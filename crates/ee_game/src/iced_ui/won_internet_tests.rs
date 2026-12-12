@@ -114,7 +114,8 @@ fn sample_games() -> Vec<WonGameRow> {
             max_players: 4,
             skill_level: 2,
             status: GameStatus::Open,
-            ping_ms: 34,
+            ping_ms: Some(34),
+            join_allowed: true,
             has_password: false,
         },
         WonGameRow {
@@ -125,7 +126,8 @@ fn sample_games() -> Vec<WonGameRow> {
             max_players: 4,
             skill_level: 4,
             status: GameStatus::Full,
-            ping_ms: 48,
+            ping_ms: Some(48),
+            join_allowed: true,
             has_password: true,
         },
         WonGameRow {
@@ -136,7 +138,8 @@ fn sample_games() -> Vec<WonGameRow> {
             max_players: 6,
             skill_level: 3,
             status: GameStatus::InProgress,
-            ping_ms: 62,
+            ping_ms: Some(62),
+            join_allowed: true,
             has_password: false,
         },
     ]
@@ -323,7 +326,9 @@ fn login_and_create_account_validation_and_tou_gating() {
             remember_password: true,
         }]
     );
-    assert_eq!(s.sub_view(), WonSubView::InternetLobby);
+    assert_eq!(s.sub_view(), WonSubView::Login);
+    assert!(!s.snapshot().is_logged_in);
+    s.set_snapshot(sample_lobby_snapshot(false));
     assert!(s.snapshot().is_logged_in);
 
     // Logout returns to Login
@@ -372,9 +377,14 @@ fn login_and_create_account_validation_and_tou_gating() {
             username: "Augustus".into(),
             password: "pass1234".into(),
             email: "augustus@rome.example".into(),
+            month: 9,
+            day: 23,
+            year: 1985,
+            newsletter: true,
         }]
     );
-    assert_eq!(s.sub_view(), WonSubView::InternetLobby);
+    assert_eq!(s.sub_view(), WonSubView::CreateAccount);
+    assert!(!s.snapshot().is_logged_in);
 }
 
 #[test]
@@ -432,8 +442,8 @@ fn room_creation_validation_and_selection() {
         vec![WonInternetAction::CreateRoom { name: "Pro Players".into(), password: Some("vip42".into()) }]
     );
     assert_eq!(*s.lobby_modal(), LobbyModal::None);
-    assert_eq!(s.snapshot().rooms.len(), 4);
-    assert!(s.snapshot().rooms.last().unwrap().has_password);
+    assert_eq!(s.snapshot().rooms.len(), 3);
+    assert_eq!(s.snapshot().selected_room, Some(1));
 }
 
 #[test]
@@ -1172,4 +1182,16 @@ fn lobby_refresh_tracks_identities_and_drops_reused_ids() {
     assert_eq!(screen.snapshot().selected_game, None);
     assert!(screen.update(Message::ToggleIgnoreSelected).is_empty());
     assert!(screen.update(Message::AddSelectedFriend).is_empty());
+}
+
+#[test]
+fn internet_rows_handle_unreported_capacity_and_pending_ping() {
+    let mut game = sample_games().remove(0);
+    game.ping_ms = None;
+    game.max_players = 0;
+    assert_eq!(game.ping_label(), "");
+    assert_eq!(game.players_label(), "2");
+    assert!(game.is_joinable());
+    game.join_allowed = false;
+    assert!(!game.is_joinable());
 }

@@ -1,8 +1,7 @@
 //! The iced screens (docs/progress/iced-migration-plan.md): which form iced shows, its events and its frame.
 //!
-//! - `config.yaml`'s `ui_iced:` block turns screens on (`main_menu: true`, `single_player: true`, ...); the toolkit
-//!   then stops drawing those forms (`ee_ui::iced_forms`), and iced draws whichever enabled form is on top. The
-//!   toolkit's form stays: its open event runs as before, and the fixture's `click` still fires its (undrawn) controls.
+//! - Model-backed screens always use iced. For forms still shared with the toolkit, `ee_ui::iced_forms`
+//!   suppresses drawing the same controls twice.
 //! - The UI thread ([`pump_begin`], [`offer`], from `gamecpp::window_pump`): sets the active form, reads the screen's
 //!   texts when it opens, takes the mouse buttons and the wheel while a screen is up (the pointer's moves still go
 //!   to the game: the pointer is the game's), and runs the screen events the screen sent, under the UI's lock as
@@ -321,7 +320,7 @@ impl ScreenId {
     }
 
     /// Whether the screen is model-backed: its toolkit form is never created, and it lives on the screen stack
-    /// ([`nav`]). It has no off path (its `ui_iced` switch is not read).
+    /// ([`nav`]). It has no off path.
     const fn is_model_backed(self) -> bool {
         match self.toolkit_form() {
             Some(form) => matches!(nav::model_backed(form), Some(s) if s as u32 == self as u32),
@@ -336,36 +335,15 @@ impl ScreenId {
         }
         let s = crate::gamecpp::records::settings();
         let flag = match self {
-            ScreenId::MainMenu => s.mIcedMainMenu,
-            ScreenId::SinglePlayer => s.mIcedSinglePlayer,
-            ScreenId::Settings => s.mIcedSettings,
-            ScreenId::RandomMap => s.mIcedRandomMap && !crate::gamecpp::records::lobby_options().mIsMultiplayer,
-            ScreenId::Campaign => s.mIcedCampaign,
-            ScreenId::LoadSave | ScreenId::InGameLoad => s.mIcedLoadSave,
-            ScreenId::ScenarioPicker => s.mIcedScenarioPicker,
-            ScreenId::PauseMenu => s.mIcedPauseMenu,
-            ScreenId::ChatLog => s.mIcedChatLog,
-            ScreenId::PostGame => s.mIcedPostGame,
-            ScreenId::CivBuilder | ScreenId::CivName | ScreenId::CivSave | ScreenId::CivLoad => s.mIcedCivBuilder,
             ScreenId::Hud => s.mIcedHud,
-            ScreenId::SaveGame => s.mIcedSaveGame,
-            ScreenId::GameTools => s.mIcedGameTools,
-            ScreenId::ScenarioIntro => s.mIcedScenarioIntro,
-            ScreenId::Diplomacy => s.mIcedDiplomacy,
             ScreenId::ScenarioEditor => s.mIcedScenarioEditor,
-            ScreenId::CustomCampaign => s.mIcedCustomCampaign,
-            ScreenId::CampaignScenario => s.mIcedCampaignScenario,
-            ScreenId::CivChoice => s.mIcedCivChoice,
-            ScreenId::ChatInput => s.mIcedChatInput,
-            ScreenId::Splash => s.mIcedSplash,
             ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
-            ScreenId::CampaignEditor => s.mIcedCampaignEditor,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
             ScreenId::LanLobby => s.mIcedLanLobby,
             ScreenId::WonInternet => s.mIcedWonInternet,
             ScreenId::WonDialogs => s.mIcedWonDialogs,
             ScreenId::WonStaging => s.mIcedWonStaging,
-            ScreenId::ModalDialog => s.mIcedModalDialog,
+            _ => unreachable!("model-backed screens are always enabled"),
         };
         flag && !mailbox(|m| m.failed.contains(self))
     }
@@ -934,7 +912,6 @@ pub(crate) fn fixture_nav_lists(form: u32) -> Option<nav::ListView> {
 /// fixture's `lselect` and `editnum` -> whether `form` is the top screen of all and has such a control.
 pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> bool {
     use crate::screens::lobby_model::LobbyAct;
-    use crate::screens::settings_model::{Kind, SettingsAct};
     if nav_top_form() != Some(form) {
         return false;
     }
@@ -952,7 +929,7 @@ pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> boo
             _ => false,
         };
     }
-    let action: actions::SetupAction = match form {
+    let action: actions::ScreenAction = match form {
         FORM_RANDOM_MAP => {
             let act = match act {
                 FixtureAct::Pick(line) => LobbyAct::Pick(line),
@@ -960,24 +937,17 @@ pub(crate) fn fixture_model_act(form: u32, control: u32, act: FixtureAct) -> boo
                 FixtureAct::Click => LobbyAct::Click,
                 FixtureAct::Range(_) | FixtureAct::Number(_) => return false,
             };
-            actions::SetupAction::LobbyAct { control, act }
+            actions::SetupAction::LobbyAct { control, act }.into()
         }
         FORM_SETTINGS => {
-            let radio = with_settings(|m| m.controls.get(&control).is_some_and(|c| c.kind == Kind::Radio));
-            let act = match act {
-                FixtureAct::Pick(line) => SettingsAct::Pick(line),
-                FixtureAct::Check(true) if radio => SettingsAct::Radio,
-                FixtureAct::Check(_) if radio => return false,
-                FixtureAct::Check(checked) => SettingsAct::Check(checked),
-                FixtureAct::Click => SettingsAct::Click,
-                FixtureAct::Range(value) => SettingsAct::Range(value),
-                FixtureAct::Number(_) => return false,
+            let Some(action) = with_settings(|m| settings::Action::from_fixture(m, control, act)) else {
+                return false;
             };
-            actions::SetupAction::SettingsAct { control, act }
+            actions::MenuAction::Settings(action).into()
         }
         _ => return false,
     };
-    mailbox(|m| m.outbox.push(action.into()));
+    mailbox(|m| m.outbox.push(action));
     true
 }
 
@@ -1364,6 +1334,21 @@ fn key_route(screen_up: bool, text_focused: bool, owns_keys: bool, event: &Event
 /// [`key_route`]. The pointer's moves stay the game's (the pointer is the game's).
 pub fn offer(event_type: u32, key: &PlatKeyData, mouse: &PlatMouseData, text: &PlatTextData) -> bool {
     use ee_iced::events::{self, KeyInput, TextInput};
+    // A modifier key alone need not map to an iced key. Also refresh the HUD from each mouse
+    // button's own modifier snapshot when the key was pressed before the HUD opened.
+    let modifiers = match event_type {
+        events::PLAT_EVENT_KEY_DOWN | events::PLAT_EVENT_KEY_UP => Some(key.modifiers),
+        events::PLAT_EVENT_MOUSE_DOWN | events::PLAT_EVENT_MOUSE_UP => Some(mouse.modifiers),
+        _ => None,
+    };
+    if let Some(bits) = modifiers {
+        mailbox(|m| {
+            if m.stack.last() == Some(&ScreenId::Hud) {
+                let changed = iced_core::keyboard::Event::ModifiersChanged(events::modifiers(bits));
+                m.events.push((Event::Keyboard(changed), None));
+            }
+        });
+    }
     if let Some(event) = events::mouse_event(event_type, mouse.button, mouse.wheel) {
         return offer_mouse(event);
     }

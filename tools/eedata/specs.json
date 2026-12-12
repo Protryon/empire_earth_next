@@ -11473,7 +11473,7 @@
   "UIDbDataHotKeys": {
    "name": "UIDbDataHotKeys",
    "size": 124,
-   "source": "crates/ee_ui/src/hotkey.rs",
+   "source": "crates/ee_ui/src/hotkey_db.rs",
    "size_check": [
     124,
     "static_assert"

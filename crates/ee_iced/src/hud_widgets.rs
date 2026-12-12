@@ -188,7 +188,6 @@ pub struct SpriteButton<'a, M> {
     text_color: Color,
     text_shadow: Option<f32>,
     align_x: text::Alignment,
-    forced_pressed: bool,
     disabled: bool,
     width: Length,
     height: Length,
@@ -216,7 +215,6 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
             text_color: Color::WHITE,
             text_shadow: None,
             align_x: text::Alignment::Center,
-            forced_pressed: false,
             disabled: false,
             width: Length::Fill,
             height: Length::Fill,
@@ -288,11 +286,6 @@ impl<'a, M: Clone> SpriteButton<'a, M> {
 
     pub fn align_x(mut self, align_x: text::Alignment) -> Self {
         self.align_x = align_x;
-        self
-    }
-
-    pub fn forced_pressed(mut self, pressed: bool) -> Self {
-        self.forced_pressed = pressed;
         self
     }
 
@@ -454,7 +447,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
         let state = tree.state.downcast_ref::<SpriteButtonState>();
-        let is_pressed = self.forced_pressed || (state.pressed && state.hovered);
+        let is_pressed = state.pressed && state.hovered;
 
         if self.backdrop.is_some() || self.border_color.is_some() {
             let border = match self.border_color {
@@ -1447,6 +1440,7 @@ pub struct HudUnitIconBar<'a, M> {
     width: Length,
     height: Length,
     on_click: Option<Box<dyn Fn(UnitIconClick) -> M + 'a>>,
+    on_shift_release: Option<Box<dyn Fn() -> M + 'a>>,
 }
 
 impl<'a, M> HudUnitIconBar<'a, M> {
@@ -1459,11 +1453,17 @@ impl<'a, M> HudUnitIconBar<'a, M> {
             width: Length::Fill,
             height: Length::Fill,
             on_click: None,
+            on_shift_release: None,
         }
     }
 
     pub fn on_click(mut self, handler: impl Fn(UnitIconClick) -> M + 'a) -> Self {
         self.on_click = Some(Box::new(handler));
+        self
+    }
+
+    pub fn on_shift_release(mut self, handler: impl Fn() -> M + 'a) -> Self {
+        self.on_shift_release = Some(Box::new(handler));
         self
     }
 
@@ -1517,6 +1517,11 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for HudUnitIconBar<
     ) {
         let state = tree.state.downcast_mut::<HudUnitIconBarState>();
         if let Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) = event {
+            if state.modifiers.shift() && !mods.shift() {
+                if let Some(release) = &self.on_shift_release {
+                    shell.publish(release());
+                }
+            }
             state.modifiers = *mods;
         }
         let bounds = layout.bounds();

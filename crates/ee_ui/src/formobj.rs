@@ -1910,13 +1910,13 @@ impl KeyboardHost for Life<'_> {
         self.0.with(|s| s.hot_keys[g].len())
     }
     fn hot_key(&self, g: usize, j: usize) -> HotKey {
-        self.0.with(|s| s.hot_keys[g][j]) as HotKey
+        HotKey(self.0.with(|s| s.hot_keys[g][j]) as usize)
     }
     fn always_fire(&self, k: HotKey) -> bool {
-        self.0.op(Op::FormHotKeyAlways, k as isize, 0) != 0
+        self.0.op(Op::FormHotKeyAlways, k.0 as isize, 0) != 0
     }
     fn fire(&mut self, k: HotKey) -> bool {
-        self.0.op(Op::FormHotKeyFire, k as isize, 0) != 0
+        self.0.op(Op::FormHotKeyFire, k.0 as isize, 0) != 0
     }
     fn tabbing(&self) -> bool {
         self.0.with(|s| s.tabbing_on)

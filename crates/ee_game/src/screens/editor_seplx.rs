@@ -452,6 +452,7 @@ pub struct EeScreensSeBrushGroup {
 }
 
 impl EeScreensSeBrushGroup {
+    #[cfg(test)]
     pub(crate) fn brush(&self) -> crate::screens::editor_form::EditorBrush {
         self.model.lock().brush
     }
@@ -464,6 +465,7 @@ impl EeScreensSeBrushGroup {
         self.model.lock().brush.shown = shown;
     }
 
+    #[cfg(test)]
     pub(crate) fn set_area(&self, rect: [f32; 4]) {
         self.model.lock().brush.rect = rect;
     }
@@ -545,16 +547,6 @@ pub unsafe fn ee_screens_sebr_group_new(
         out
     };
     brush_group_new(&mut sepx_statement, g, font as usize, build, index);
-}
-
-/// `EEUIFSEBrushGroup::SetHighlight`.
-///
-/// # Safety
-/// `group` is a live C++ group.
-#[cfg(not(test))]
-pub unsafe fn ee_screens_sebr_group_highlight(group: *mut EeScreensSeBrushGroup, x: f32, y: f32, centered: bool) {
-    // SAFETY: the contract
-    brush_group_highlight(unsafe { &*group }, x, y, centered);
 }
 
 /// A statement that only reads or stores a member of a Rust record (were `ee_screenscpp_sepx` cases): the world's

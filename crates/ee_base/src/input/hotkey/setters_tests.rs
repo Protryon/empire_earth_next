@@ -73,12 +73,12 @@ struct World {
 }
 
 fn handle(i: usize) -> HotKey {
-    (i + 1) as HotKey
+    HotKey(i + 1)
 }
 
 impl World {
     fn key(&mut self, k: HotKey) -> &mut Key {
-        &mut self.keys[k as usize - 1]
+        &mut self.keys[k.0 - 1]
     }
     fn read(&mut self, out: &mut [u8]) -> i32 {
         let r = self.reads;
@@ -97,7 +97,7 @@ impl EventSlotHost for World {
     fn get(&self) -> Event {
         let e = self.keys[0].events[self.slot];
         if e < 0 {
-            core::ptr::null_mut()
+            0
         } else {
             (e + 1) as Event
         }
@@ -107,7 +107,7 @@ impl EventSlotHost for World {
         self.keys[0].events[slot] = e as i32 - 1;
     }
     fn call(&mut self, e: Event, c: EventCall) {
-        let i = e as usize - 1;
+        let i = e - 1;
         match c {
             EventCall::Uninitialize => self.out.push(format!("  uninit {i}")),
             EventCall::Dereference => self.refs[i] -= 1,
@@ -118,7 +118,7 @@ impl EventSlotHost for World {
 }
 
 impl KeysHost for World {
-    fn get_entity(&mut self, key: HotKey, code: u32, member: usize) -> i32 {
+    fn get_entity(&mut self, key: HotKey, ScanCode(code): ScanCode, member: usize) -> i32 {
         self.out.push(format!("  entity {code}"));
         let id = (code & 0xff) as i32;
         let k = self.key(key);
@@ -133,11 +133,11 @@ impl KeysHost for World {
             0
         }
     }
-    fn modifier_state(&mut self, code: u32) -> u32 {
+    fn modifier_state(&mut self, ScanCode(code): ScanCode) -> u32 {
         compute_modifier_state(code)
     }
     fn state(&self, key: HotKey) -> u32 {
-        self.keys[key as usize - 1].state
+        self.keys[key.0 - 1].state
     }
     fn set_state(&mut self, key: HotKey, state: u32) {
         self.key(key).state = state;
@@ -212,7 +212,7 @@ fn replay(golden: &str) -> (usize, usize) {
             "op" => {
                 w.out.push(line.to_string());
                 if t[1] == "modifier" {
-                    set_modifier(&mut w, handle(0), t[2].parse().unwrap(), t[3].parse().unwrap());
+                    set_modifier(&mut w, handle(0), ScanCode(t[2].parse().unwrap()), t[3].parse().unwrap());
                 } else {
                     w.slot = t[2].parse().unwrap();
                     let e: i32 = t[3].parse().unwrap();
@@ -226,7 +226,7 @@ fn replay(golden: &str) -> (usize, usize) {
                 // the hot key's events released (the driver's four SetX(NULL)), before the line
                 for slot in 0..4 {
                     w.slot = slot;
-                    set_event(&mut w, core::ptr::null_mut());
+                    set_event(&mut w, 0);
                 }
                 w.out.push("end".into());
                 refs(&mut w);
@@ -257,8 +257,7 @@ fn replay(golden: &str) -> (usize, usize) {
                 let result = create(&mut w);
                 w.out.push(format!("  result {result} table {}", w.table.len()));
                 for (n, k) in w.table.clone().iter().enumerate() {
-                    let l =
-                        if k.is_null() { format!("  {n} null") } else { w.keys[*k as usize - 1].text(&n.to_string()) };
+                    let l = if k.0 == 0 { format!("  {n} null") } else { w.keys[k.0 - 1].text(&n.to_string()) };
                     w.out.push(l);
                 }
             }

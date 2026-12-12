@@ -2218,36 +2218,22 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     v.first as usize as i64
                 }
             }
-            O::BrushRect => {
-                if p != 0 && a[0] != 0 {
-                    // SAFETY: p is a live EEUIFSEBrushGroup*, a[0] is caller's [f32; 4] out buffer
-                    let g = &*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p));
-                    *(core::ptr::with_exposed_provenance_mut::<[f32; 4]>(a[0] as usize)) = g.brush().rect;
-                }
-                0
-            }
-            O::BrushHighlight => {
+            O::BrushRect | O::BrushHighlight | O::BrushCentered | O::BrushSize => {
                 if p == 0 {
-                    0
-                } else {
-                    // SAFETY: p is a live EEUIFSEBrushGroup*
-                    i64::from((*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).brush().shown)
+                    return Some(0);
                 }
-            }
-            O::BrushCentered => {
-                if p == 0 {
-                    0
-                } else {
-                    // SAFETY: p is a live EEUIFSEBrushGroup*
-                    i64::from((*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).brush().centered)
-                }
-            }
-            O::BrushSize => {
-                if p == 0 {
-                    0
-                } else {
-                    // SAFETY: p is a live EEUIFSEBrushGroup*
-                    (*(cptr::<crate::screens::editor_seplx::EeScreensSeBrushGroup>(p))).brush().size as i64
+                let brush = crate::sim_driver::sed_host::editor_snapshot().brush;
+                match op {
+                    O::BrushHighlight => i64::from(brush.shown),
+                    O::BrushCentered => i64::from(brush.centered),
+                    O::BrushSize => i64::from(brush.size),
+                    _ => {
+                        if a[0] != 0 {
+                            // SAFETY: a[0] is the caller's [f32; 4] out buffer
+                            *(core::ptr::with_exposed_provenance_mut::<[f32; 4]>(a[0] as usize)) = brush.rect;
+                        }
+                        0
+                    }
                 }
             }
             O::LoadThreadPostDone => {

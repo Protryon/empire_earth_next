@@ -10,11 +10,7 @@ use iced_widget::{button, column, container, scrollable, Space, Stack};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{self, Align, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::custom_campaign::{
-    CustomCampaignHost, CC_DESCRIPTION, EE_SCREENS_CC_CANCEL, EE_SCREENS_CC_OK, EE_SCREENS_CC_SELECT,
-    EE_SCREENS_OP_FORM_LIST_COUNT, EE_SCREENS_OP_FORM_LIST_SELECTION, EE_SCREENS_TEXT_FORM_LABEL,
-    EE_SCREENS_TEXT_FORM_LIST_DATA,
-};
+use crate::screens::custom_campaign::{CC_DESCRIPTION, EE_SCREENS_CC_CANCEL, EE_SCREENS_CC_OK, EE_SCREENS_CC_SELECT};
 
 /// Form ID (`dbuiforms.csv`, `choose_custom_campaign_form`).
 pub const FORM_CUSTOM_CAMPAIGN: u32 = 34;
@@ -95,33 +91,20 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
-    /// Reads labels, custom campaign list, active selection, and description from `host`.
-    pub fn read(host: &mut impl CustomCampaignHost) -> Snapshot {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(IDS_TITLE);
-        let list_label = string(IDS_LIST_LABEL);
-        let description_label = string(IDS_DESCRIPTION_LABEL);
-        let ok_label = string(IDS_OK);
-        let cancel_label = string(IDS_CANCEL);
-
-        let count = host.call(EE_SCREENS_OP_FORM_LIST_COUNT, FORM_CUSTOM_CAMPAIGN, CTL_CAMPAIGN_LIST, 0);
-        let mut campaigns = Vec::with_capacity(count as usize);
-        for line in 0..count {
-            let arg = FORM_CUSTOM_CAMPAIGN << 24 | CTL_CAMPAIGN_LIST << 16 | (line & 0xffff);
-            let raw = host.text(EE_SCREENS_TEXT_FORM_LIST_DATA, arg);
-            campaigns.push(String::from_utf8_lossy(&raw).into_owned());
+    pub(super) fn localized(mut string: impl FnMut(u32) -> String) -> Self {
+        Self {
+            title: string(IDS_TITLE),
+            list_label: string(IDS_LIST_LABEL),
+            description_label: string(IDS_DESCRIPTION_LABEL),
+            ok_label: string(IDS_OK),
+            cancel_label: string(IDS_CANCEL),
+            ..Self::default()
         }
-        let selected = if count == 0 {
-            None
-        } else {
-            let sel = host.call(EE_SCREENS_OP_FORM_LIST_SELECTION, FORM_CUSTOM_CAMPAIGN, CTL_CAMPAIGN_LIST, 0) as usize;
-            Some(sel.min(campaigns.len().saturating_sub(1)))
-        };
-        // the description label as the dialog's logic set it (the chosen campaign's description, or its load error)
-        let label = host.text(EE_SCREENS_TEXT_FORM_LABEL, FORM_CUSTOM_CAMPAIGN << 16 | CC_DESCRIPTION);
-        let description = String::from_utf8_lossy(&label).into_owned();
+    }
 
-        Snapshot { title, list_label, description_label, ok_label, cancel_label, campaigns, selected, description }
+    pub(super) fn read_model(&mut self, model: &super::nav::Model) {
+        (self.campaigns, self.selected) = model.campaign_list(CTL_CAMPAIGN_LIST);
+        self.description = String::from_utf8_lossy(&model.label(CC_DESCRIPTION)).into_owned();
     }
 }
 

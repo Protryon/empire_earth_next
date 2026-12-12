@@ -38,11 +38,9 @@ use crate::screens::menus::{
     EE_SCREENS_GAME_START_EDITOR,
 };
 use crate::screens::post_game::{
-    EE_SCREENS_GAME_PGS_ADD_SERIES, EE_SCREENS_GAME_PGS_NEW_MANAGER, EE_SCREENS_GAME_PGS_PROTOCOL,
-    EE_SCREENS_GAME_PGS_SAVE, EE_SCREENS_GAME_PGS_SCI_DELETE, EE_SCREENS_GAME_PGS_SET_PAGE, EE_SCREENS_GAME_PGS_WINDOW,
-    EE_SCREENS_OP_PGS_APPLY_R, EE_SCREENS_OP_PGS_IS_BITMAP, EE_SCREENS_OP_PGS_SET_R,
+    EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_GAME_PGS_SAVE, EE_SCREENS_GAME_PGS_SCI_DELETE,
+    EE_SCREENS_GAME_PGS_SET_PAGE, EE_SCREENS_OP_PGS_APPLY_R, EE_SCREENS_OP_PGS_IS_BITMAP, EE_SCREENS_OP_PGS_SET_R,
 };
-use crate::screens::post_game_calls;
 use crate::screens::save_load::{
     EE_SCREENS_GAME_OPEN_SAVED_MAIN_FORM, EE_SCREENS_GAME_SAVE_POST, EE_SCREENS_GAME_SAVE_SEND,
 };
@@ -179,15 +177,6 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             c.sc_pgs_apply_r(form, a);
             0
         }
-        EE_SCREENS_GAME_PGS_ADD_SERIES => {
-            post_game_calls::add_series(c, form, a, b);
-            0
-        }
-        EE_SCREENS_GAME_PGS_NEW_MANAGER => {
-            c.sc_pgs_new_manager(form);
-            0
-        }
-        EE_SCREENS_GAME_PGS_WINDOW => post_game_calls::window(c, form, a),
         EE_SCREENS_OP_PGS_IS_BITMAP => c.sc_pgs_is_bitmap(form, a) as u32,
         EE_SCREENS_GAME_PGS_PROTOCOL => {
             c.sc_pgs_protocol();
@@ -529,13 +518,10 @@ mod tests {
             EE_SCREENS_GAME_PGS_SET_PAGE,
             EE_SCREENS_OP_PGS_SET_R,
             EE_SCREENS_OP_PGS_APPLY_R,
-            EE_SCREENS_GAME_PGS_NEW_MANAGER,
-            EE_SCREENS_GAME_PGS_WINDOW,
             EE_SCREENS_OP_PGS_IS_BITMAP,
             EE_SCREENS_GAME_PGS_PROTOCOL,
             EE_SCREENS_GAME_PGS_SCI_DELETE,
             EE_SCREENS_GAME_PGS_SAVE,
-            EE_SCREENS_GAME_PGS_ADD_SERIES,
             EE_SCREENS_GAME_PDCS_PAUSE,
             EE_SCREENS_GAME_DSU_VOLUME,
             EE_SCREENS_GAME_SINGLE,

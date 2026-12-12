@@ -287,7 +287,7 @@ impl UiDb {
         let spec = self.fonts.get(&c.font).filter(|_| c.font > 0)?;
         let scale = if !c.scale_to_control {
             FontScale::Table
-        } else if ee_ui::font_scales_to_window(c.control_type, c.control_type == CB_LIST_BOX) {
+        } else if ee_base::plat_ui::control::font_scales_to_window(c.control_type, c.control_type == CB_LIST_BOX) {
             FontScale::Window
         } else {
             FontScale::Control
@@ -350,7 +350,7 @@ impl ScreenFonts {
 
 /// `kDbControlCBListBox`: the civilization builder's bonus lists, whose font `CreateUserDefinedControl` scales to
 /// the window.
-const CB_LIST_BOX: u32 = ee_ui::ids::UIDbControlType::kDbControlCBListBox as u32;
+const CB_LIST_BOX: u32 = ee_base::plat_ui::control::UIDbControlType::kDbControlCBListBox as u32;
 
 #[cfg(test)]
 #[path = "ui_db_tests.rs"]

@@ -3,8 +3,13 @@
 //! `plat_sdl`. Text is UTF-8 throughout (decision D6; the conversions are `plat_core::utf8`).
 
 pub mod blank_glyphs;
+pub mod control;
 pub mod event;
 pub mod font;
 pub mod keys;
+pub mod label_fit;
+pub mod rect;
+pub mod text;
 pub mod ttf;
 pub mod window;
+pub mod wrap;

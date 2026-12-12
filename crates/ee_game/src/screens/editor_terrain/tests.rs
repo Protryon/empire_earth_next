@@ -3,14 +3,13 @@ use crate::screens::editor_players::{EE_SCREENS_SEPL_OP_MAKE, EE_SCREENS_SEPL_OP
 
 /// A recording host over a small world: colour types 0x10, 0x20, 0x30 (ids 1, 2, 3), terrains 0x100 .. 0x300 (ids 7,
 /// 8, 9; colour types 2, 9 (no table), 1; the last ambient-only with unit class 44), each made control a counted
-/// handle with the record's rectangle, the selections and the radios' checks set by the test.
+/// handle with the record's rectangle, the list events supplied by the test.
 #[derive(Default)]
 struct Rec {
     log: Vec<String>,
     next: usize,
     rects: Vec<(usize, [f32; 4])>,
     selections: [i32; 2],
-    checked: Vec<usize>,
     colour_counts: i32,
     line_textures: bool,
     current: bool,
@@ -43,7 +42,6 @@ impl SeplHost for Rec {
                 *f = self.rects.iter().find(|r| r.0 == p[0]).map_or([0.0; 4], |r| r.1);
                 0
             }
-            EE_SCREENS_SEPL_OP_RADIO_IS_CHECKED => i32::from(self.checked.contains(&p[0])),
             EE_SCREENS_SETN_OP_TABLES => {
                 let v: &[usize] = if i[0] == 0 { &[0x10, 0x20, 0x30] } else { &[0x100, 0x200, 0x300] };
                 if p[0] != 0 {
@@ -117,7 +115,7 @@ impl SeplHost for Rec {
 
 fn tab(h: &mut Rec) -> TerrainTab {
     let mut index = 20;
-    let t = TerrainTab::new(h, 0xabc, 0x50, 0x60, 0x70, &mut index);
+    let t = TerrainTab::new(h, 0xabc, 0x50, 0x60, 0x70, &mut index, SharedEditorModel::default());
     assert_eq!(index, 28);
     t
 }
@@ -165,7 +163,7 @@ fn enter_sets_the_previews_and_loads_the_selection() {
     let mut h = Rec::new();
     let t = tab(&mut h);
     h.log.clear();
-    h.selections = [1, 0];
+    t.model.lock().terrain.kind = Some(1);
     t.enter(&mut h);
     let log = h.log.join("\n");
     assert!(
@@ -176,7 +174,7 @@ fn enter_sets_the_previews_and_loads_the_selection() {
     assert!(log.contains("1015 0x1005 0x1008 [1, 0, 0, 0]") && log.contains("1017 0x1006"), "{log}");
     assert!(log.contains("1021 0x50 0x0 [1032, 8, 0, 0]"), "{log}");
     assert_eq!(t.get(EE_SCREENS_SETN_GET_SELECTED, 0), 1);
-    h.selections = [-1, -1];
+    t.model.lock().terrain.kind = None;
     t.enter(&mut h);
     assert_eq!(t.get(EE_SCREENS_SETN_GET_SELECTED, 0), -1);
     h.log.clear();
@@ -229,15 +227,18 @@ fn colour_change_tints_the_corners() {
 fn paint_action_follows_the_radios_and_lists() {
     let mut h = Rec::new();
     let t = tab(&mut h);
-    assert_eq!(t.paint_action(&mut h), (PaintAction::Bulldozer, Some(false)));
-    h.checked = vec![0x1001];
-    assert_eq!(t.paint_action(&mut h), (PaintAction::None, None));
-    h.selections = [0, 2];
-    assert_eq!(t.paint_action(&mut h), (PaintAction::Terrain(7, 3), Some(true)));
-    h.selections = [1, -1];
-    assert_eq!(t.paint_action(&mut h), (PaintAction::Terrain(8, 0), Some(true)));
-    h.selections = [2, -1];
-    assert_eq!(t.paint_action(&mut h), (PaintAction::Terrain(9, 2), Some(true)));
+    t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
+    assert_eq!(t.paint_action(), (PaintAction::Bulldozer, Some(false)));
+    t.model.lock().terrain = TerrainSelection::default();
+    assert_eq!(t.paint_action(), (PaintAction::None, None));
+    t.pick_type(&mut h, 0);
+    t.pick_colour(2);
+    assert_eq!(t.paint_action(), (PaintAction::Terrain(7, 3), Some(true)));
+    t.select_terrain(&mut h, 1);
+    t.model.lock().terrain.colour = None;
+    assert_eq!(t.paint_action(), (PaintAction::Terrain(8, 0), Some(true)));
+    t.select_terrain(&mut h, 2);
+    assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 2), Some(true)));
     h.log.clear();
     assert_eq!(t.create_paint_action(&mut h, 0x1007), 0xacc);
     assert_eq!(h.log[0], "1022 0x1007 [0, 9, 2, 1]");
@@ -252,7 +253,7 @@ fn mouse_and_check() {
     h.log.clear();
     t.update(&mut h);
     assert_eq!(h.log[0], "906 0x50 0x0 [1, 1, 0, 0] [5.0, 6.0, 0.0, 0.0]");
-    h.checked = vec![0x1002];
+    t.model.lock().terrain.mode = TerrainPaintMode::Bulldozer;
     t.mouse_move(&mut h, [1.0, 2.0]);
     assert_eq!(h.log[1], "906 0x50 0x0 [1, 0, 0, 0] [1.0, 2.0, 0.0, 0.0]");
     h.current = false;
@@ -269,4 +270,38 @@ fn mouse_and_check() {
     h.log.clear();
     paint_type_check(&mut h, 0x50, 0x99);
     assert!(h.log.is_empty());
+}
+
+#[test]
+fn model_picks_publish_terrain_and_colour_without_reading_controls() {
+    let mut h = Rec::new();
+    let form = crate::screens::editor_form::EditorForm::new(0x50);
+    let t = TerrainTab::new(&mut h, 0xabc, 0x50, 0x60, 0x70, &mut 20, form.model.clone());
+    h.log.clear();
+    t.pick_type(&mut h, 2);
+    let selection = form.snapshot().terrain;
+    assert_eq!(selection.kind, Some(2));
+    assert_eq!(selection.colour, Some(0));
+    assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 1), Some(true)));
+    t.pick_colour(2);
+    t.pick_type(&mut h, u32::MAX);
+    t.pick_colour(u32::MAX);
+    assert_eq!(t.paint_action(), (PaintAction::Terrain(9, 3), Some(true)));
+    assert_eq!(h.log.len(), 2);
+    assert!(h.log.iter().all(|entry| entry.starts_with("1021 ")));
+    for mode in [TerrainPaintMode::Terrain, TerrainPaintMode::Bulldozer] {
+        assert_eq!(TerrainPaintMode::from_radio(mode.control_id()), Some(mode));
+    }
+}
+
+#[test]
+fn palette_follows_the_paint_tables_instead_of_control_handles() {
+    let mut t = tab(&mut Rec::new());
+    t.load_palette(|table| (format!("{table:x}"), String::new()), |table| vec![[table as f32; 3]]);
+    assert_eq!(t.entries.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["100", "200", "300"]);
+    assert_eq!(t.ramps, [vec![[16.0; 3]], vec![[32.0; 3]], vec![[48.0; 3]]]);
+    t.pick_type(&mut Rec::new(), 0);
+    let selection = t.model.lock().terrain;
+    assert_eq!(t.entries[selection.kind.unwrap() as usize].0, "100");
+    assert_eq!(t.ramps[selection.colour.unwrap() as usize], [[32.0; 3]]);
 }

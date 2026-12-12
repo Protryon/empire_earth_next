@@ -166,7 +166,28 @@ impl won_internet::WonInternetHost for LiveWonInternetHost {
     }
 
     fn games(&mut self) -> Vec<won_internet::WonGameRow> {
-        Vec::new()
+        use won_internet::GameStatus;
+        ee_won_lobby::lanview::internet_games()
+            .into_iter()
+            .map(|g| won_internet::WonGameRow {
+                id: g.id.into(),
+                name: g.name,
+                host: g.host,
+                players: g.players,
+                max_players: g.capacity,
+                skill_level: g.skill,
+                status: if g.in_progress {
+                    GameStatus::InProgress
+                } else if g.capacity > 0 && g.players >= g.capacity {
+                    GameStatus::Full
+                } else {
+                    GameStatus::Open
+                },
+                ping_ms: g.ping,
+                join_allowed: g.join_allowed,
+                has_password: g.password,
+            })
+            .collect()
     }
 
     fn players(&mut self) -> Vec<won_internet::WonPlayerRow> {
@@ -324,13 +345,45 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::RefreshGames => ee_won_lobby::lanview::internet_refresh_games(),
         won_internet::Action::HostGame => ee_won_lobby::gameprv::lan_host_game(),
         won_internet::Action::Logout => ee_won_lobby::lanview::internet_logout(),
-        won_internet::Action::SelectRootTab(won_internet::RootTab::Lan) => ee_won_lobby::lanview::show_lan_screen(),
+        won_internet::Action::SelectRootTab(tab) => {
+            use ee_won_lobby::lanview::{self, LanTab};
+            match tab {
+                won_internet::RootTab::Internet => lanview::return_to_internet(),
+                won_internet::RootTab::Lan => lanview::open_lan_tab(LanTab::Lan),
+                won_internet::RootTab::DirectConnect => lanview::open_lan_tab(LanTab::DirectConnect),
+            }
+        }
+        won_internet::Action::OpenOptions => ee_won_lobby::lanview::open_lan_tab(ee_won_lobby::lanview::LanTab::Options),
         won_internet::Action::OpenCreateAccount => ee_won_lobby::lanview::open_create_account(),
         won_internet::Action::OpenTou => ee_won_lobby::lanview::open_tou(),
         won_internet::Action::OpenCredits => ee_won_lobby::lanview::open_credits(),
         won_internet::Action::AcceptTou => ee_won_lobby::lanview::end_dialog(true),
         won_internet::Action::DeclineTou | won_internet::Action::CloseCredits => {
             ee_won_lobby::lanview::end_dialog(false);
+        }
+        won_internet::Action::Login { username, password, remember_password } => {
+            ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Login {
+                username: &username,
+                password: &password,
+                remember: remember_password,
+            })
+        }
+        won_internet::Action::CreateAccount { username, password, email, month, day, year, newsletter } => {
+            ee_won_lobby::lanview::submit_account(ee_won_lobby::lanview::AccountRequest::Create {
+                username: &username,
+                password: &password,
+                email: &email,
+                month,
+                day,
+                year,
+                newsletter,
+            })
+        }
+        won_internet::Action::JoinGame { game_id, game_name } => {
+            ee_won_lobby::lanview::internet_join_game(game_id, &game_name)
+        }
+        won_internet::Action::CreateRoom { name, password } => {
+            ee_won_lobby::lanview::internet_create_room(&name, password.as_deref())
         }
         won_internet::Action::JoinRoom { room_id, room_name } => {
             ee_won_lobby::lanview::internet_join_room(room_id, &room_name)
@@ -351,13 +404,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
         won_internet::Action::SendWhisper { target, text } => {
             ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))
         }
-        won_internet::Action::SelectRootTab(_)
-        | won_internet::Action::OpenOptions
-        | won_internet::Action::Login { .. }
-        | won_internet::Action::CreateAccount { .. }
-        | won_internet::Action::CreateRoom { .. }
-        | won_internet::Action::JoinGame { .. }
-        | won_internet::Action::AdminAction { .. }
+        won_internet::Action::AdminAction { .. }
         | won_internet::Action::RemoveBadUser(_) => {}
     }
 }

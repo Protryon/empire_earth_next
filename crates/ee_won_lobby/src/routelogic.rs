@@ -1237,6 +1237,12 @@ impl EeWonRouteLogic {
         }
         routing::default_server(&picks).map_or(0, |i| list[i])
     }
+    /// The current server and its game list are valid together only after the list refresh.
+    pub(crate) fn current_games(&self) -> Option<(isize, isize)> {
+        let server = self.current.get();
+        (server != 0 && self.have_game_list.get() && self.lists.1 != 0).then_some((server, self.lists.1))
+    }
+
     fn my_client(&self) -> isize {
         let s = self.current.get();
         if s == 0 {
@@ -2563,6 +2569,30 @@ impl EeWonRouteLogic {
         if server == 0 {
             return;
         }
+        self.create_chat_group(server, name, password, true);
+    }
+
+    /// The iced dialog has already collected both fields. Only the server can assign the new group id.
+    pub(crate) fn create_current_room(&self, name: &str, password: Option<&str>) {
+        let server = self.current.get();
+        let name = name.trim();
+        if server == 0
+            || self.pending.get() != 0
+            || name.is_empty()
+            || name.contains('\0')
+            || name.chars().count() > 32
+            || password.is_some_and(|p| p.trim().is_empty() || p.contains('\0') || p.chars().count() > 24)
+        {
+            return;
+        }
+        let field = |text: &str| {
+            let value = ee_won_core::text::WonText::from_utf16(&text.encode_utf16().collect::<Vec<_>>());
+            self.keep_text(crate::lobbytext::gstring_of_units(value.units()))
+        };
+        self.create_chat_group(server, field(name), field(password.unwrap_or_default()), false);
+    }
+
+    fn create_chat_group(&self, server: isize, name: Kept, password: Kept, close_dialog: bool) {
         let done = Self::pending_then(|_, ()| {});
         self.connect_to_server(server, false, move |lg, connected| {
             if !connected {
@@ -2575,7 +2605,7 @@ impl EeWonRouteLogic {
             lg.create_group(lg.pending.get(), n, p, 0x800, move |lg, id| {
                 if let Some(id) = id {
                     lg.joined_group(id, false);
-                    if lg.h(Op::DialogNum, &[3]) != 0 {
+                    if close_dialog && lg.h(Op::DialogNum, &[3]) != 0 {
                         lg.h(Op::RoomDialogEnd, &[]);
                     }
                 }

@@ -95,11 +95,6 @@ def iced_on(a):
     return 'lan_lobby' in fixture_game.iced_switches(a)
 
 
-def pause_iced_on(a):
-    """The run draws the iced pause menu (ui_iced.pause_menu: on unless the run pins it off; fixture_game.iced_switches)."""
-    return 'pause_menu' in fixture_game.iced_switches(a)
-
-
 def staging_iced_on(a):
     """The run drives the iced staging room (ui_iced.won_staging: on unless the run pins it off; fixture_game.iced_switches)."""
     return 'won_staging' in fixture_game.iced_switches(a)
@@ -612,14 +607,11 @@ def launch_holds(host, joiner, a, launch, summary):
     # the halted multiplayer game presents few frames: an iced menu takes some seconds to reach one. With the iced
     # pause menu on, wait for its widgets (its frame drawn: up to 60 s on a loaded machine); then the same wait in
     # both runs
-    if pause_iced_on(a):
-        host.iced_index('return_to_game', 'the iced pause menu drawn', timeout=60)
+    host.iced_index('return_to_game', 'the iced pause menu drawn', timeout=60)
     time.sleep(5)
     fixture_driver.pointer(host, PAUSE, *fixture_driver.PARK)   # off the menu, at one place in both runs
-    if pause_iced_on(a):
-        # the halted game draws a frame or two a second: the capture waits for frames drawn with the menu after the
-        # pointer moved (the iced_drawn line: the graphics thread's frames and the screens they drew)
-        wait_iced_drawn(host, 'PauseMenu', 'the iced pause menu drawn after the pointer moved')
+    # Wait for frames drawn after the pointer moved in the halted game.
+    wait_iced_drawn(host, 'PauseMenu', 'the iced pause menu drawn after the pointer moved')
     host.capture('pause-menu-mp', view=pause_view)
     fixture_game.press(host, a, {}, PAUSE, 'return_to_game', fixture_game.EV['go_return'], (GAME,), 'the pause menu closed')
 

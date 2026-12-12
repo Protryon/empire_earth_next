@@ -50,19 +50,13 @@ fn with_parts(ctl: Option<ee_ui::listobj::ListRef>, set: impl FnOnce(&mut Terrai
 }
 
 /// The type list `ctl` made (`EESEUITerrainTypeLB`'s constructor's own members): two texts in the font 0x531934, a
-/// bitmap, no frame, and its live `(name, category)` entries attached per-instance to the `EeUiList`.
-pub(crate) fn type_list_made(ctl: Cpp, entries: Vec<(String, String)>) {
+/// bitmap and no frame.
+fn type_list_made(ctl: Cpp) {
     let font = get!(gU531934);
     // SAFETY: the game's font (or NULL)
     let (text, copy_text) =
         unsafe { (cppobj::made::ee_ge_text_make(font) as usize, cppobj::made::ee_ge_text_make(font) as usize) };
-    let p = TerrainTypeParts {
-        text,
-        copy_text,
-        bitmap: cppobj::made::ee_ge_bitmap_make() as usize,
-        framed: false,
-        entries,
-    };
+    let p = TerrainTypeParts { text, copy_text, bitmap: cppobj::made::ee_ge_bitmap_make() as usize, framed: false };
     if let Some(l) = direct::list(ctl) {
         l.set_terrain_parts(p);
     }
@@ -401,66 +395,43 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         EE_SCREENS_SETNX_LINES_NEW => {
             let n = i[0] as usize;
             let mut g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
-            g.lines.clear();
-            g.lines.reserve(n);
+            g.clear();
+            g.reserve(n);
             for _ in 0..n {
-                g.lines.push(StagedTerrainLine(EeScreensSeTerrainLine {
+                g.push(StagedTerrainLine(EeScreensSeTerrainLine {
                     name: EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
                     texture: 0,
                     color_set: 0,
                 }));
             }
-            g.entries.clear();
-            g.entries.resize(n, (String::new(), String::new()));
         }
         EE_SCREENS_SETNX_LINE_NAME => {
             let idx = i[0] as usize;
             // SAFETY: `p[1]` is an array of `EETerrainTable*` pointers
-            let (name_id, cat_name_id) = unsafe {
-                let rec = crate::gamecpp::records::terrain(*(p[1] as *const usize).add(idx));
-                let cat_id = (rec.mTerrainType >= 0
-                    && (rec.mTerrainType as usize)
-                        < ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes))
-                .then(|| {
-                    let tt = ee_data::tables::ee_data_list_get(
-                        ee_data::tables::EeDataList::TerrainTypes,
-                        rec.mTerrainType as usize,
-                    ) as usize;
-                    (tt != 0).then(|| crate::gamecpp::records::terrain_type(tt).mNameID)
-                })
-                .flatten();
-                (rec.mNameID, cat_id)
-            };
-            let cat_name = cat_name_id
-                .and_then(|id| ee_base::util::strings::resource_string_for_get(id as u16))
-                .map(|b| String::from_utf8_lossy(&b).trim_end_matches('\0').to_owned())
-                .unwrap_or_default();
-            let mut g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
+            let name_id = unsafe { crate::gamecpp::records::terrain(*(p[1] as *const usize).add(idx)).mNameID };
+            let g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(mut bytes) = ee_base::util::strings::resource_string_for_get(name_id as u16) {
-                if let Some(slot) = g.entries.get_mut(idx) {
-                    *slot = (String::from_utf8_lossy(&bytes).trim_end_matches('\0').to_owned(), cat_name);
-                }
                 bytes.push(0);
                 // SAFETY: live `UWideString` record and NUL-terminated text
                 unsafe {
-                    ee_base::ustring::ee_uwstring_assign_text(g.lines[idx].0.name.rec, bytes.as_ptr().cast());
+                    ee_base::ustring::ee_uwstring_assign_text(g[idx].0.name.rec, bytes.as_ptr().cast());
                 }
             }
         }
         EE_SCREENS_SETNX_LINE_COLOR_SET => {
             let mut g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
-            g.lines[i[0] as usize].0.color_set = i[1] as i32;
+            g[i[0] as usize].0.color_set = i[1] as i32;
         }
         EE_SCREENS_SETNX_TYPE_LIST_NEW => {
-            let mut g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
+            let g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
             let rect = ee_ui::rect::UiRect { left: f[0], top: f[1], right: f[2], bottom: f[3] };
-            // SAFETY: `p[1]` is a live `UIForm*`; `p[0]` is the out slot; `g.lines` holds contiguous `EeScreensSeTerrainLine`s
+            // SAFETY: `p[1]` is a live `UIForm*`; `p[0]` is the out slot; `g` holds contiguous `EeScreensSeTerrainLine`s
             let ctl = unsafe {
                 ee_ui_make_list_box_raw(
                     crate::screens::editor_ids::EE_SCREENS_SE_TERRAIN_TERRAIN_TYPE as u32,
                     &TERRAIN_LINE_OPS,
-                    g.lines.as_ptr().cast(),
-                    g.lines.len(),
+                    g.as_ptr().cast(),
+                    g.len(),
                     core::mem::size_of::<EeScreensSeTerrainLine>(),
                     0x10,
                     false,
@@ -471,15 +442,13 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
                     ee_ui::listobj::EeUiListKind::TerrainType,
                 )
             };
-            let entries = core::mem::take(&mut g.entries);
             drop(g);
             slot(ctl as usize);
-            type_list_made(ctl, entries);
+            type_list_made(ctl);
         }
         EE_SCREENS_SETNX_LINES_CLEAR => {
             let mut g = STAGED_LINES.lock().unwrap_or_else(|e| e.into_inner());
-            g.lines.clear();
-            g.entries.clear();
+            g.clear();
         }
         EE_SCREENS_SETNX_COLORS_NEW => {
             let n = i[0] as usize;
@@ -488,9 +457,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             g.resize_with(n, Vec::new);
         }
         EE_SCREENS_SETNX_COLORS_PUSH => {
-            let ptr = ee_data::db_tables::terrain_colors().at(i[1] as usize);
-            // SAFETY: `EETerrainColorTable` has `GEColor mColor` (`[f32; 3]`) at offset 0
-            let color = unsafe { *(ptr as *const [f32; 3]) };
+            let color = crate::gamecpp::db_media::terrain_color_at(i[1] as u32);
             STAGED_COLORS.lock().unwrap_or_else(|e| e.into_inner())[i[0] as usize].push(color);
         }
         EE_SCREENS_SETNX_COLOR_LIST_NEW => {
@@ -553,37 +520,7 @@ impl Drop for StagedTerrainLine {
     }
 }
 
-struct StagedTerrainLines {
-    lines: Vec<StagedTerrainLine>,
-    entries: Vec<(String, String)>,
-}
-
-static STAGED_LINES: Mutex<StagedTerrainLines> =
-    Mutex::new(StagedTerrainLines { lines: Vec::new(), entries: Vec::new() });
-
-/// Live terrain type names read from the `EESEUITerrainTypeLB` (`0xcc`) instance `ctl`.
-#[cfg(not(test))]
-pub(crate) fn terrain_type_names(ctl: Cpp) -> Vec<String> {
-    direct::list(ctl)
-        .and_then(|l| l.with_terrain_parts(|p| p.entries.iter().map(|(n, _)| n.clone()).collect()))
-        .unwrap_or_default()
-}
-
-/// Live `(name, category)` pairs read from the `EESEUITerrainTypeLB` (`0xcc`) instance `ctl`.
-#[cfg(not(test))]
-pub(crate) fn terrain_type_entries(ctl: Cpp) -> Vec<(String, String)> {
-    direct::list(ctl).and_then(|l| l.with_terrain_parts(|p| p.entries.clone())).unwrap_or_default()
-}
-
-/// Live terrain color ramps read directly from the `EESEUITerrainColorLB` (`0xcf`) instance `ctl`.
-#[cfg(not(test))]
-pub(crate) fn terrain_color_ramps(ctl: Cpp) -> Vec<Vec<[f32; 3]>> {
-    if ctl.is_null() {
-        return Vec::new();
-    }
-    let n = lines(ctl as usize, ListBuf::Data).max(0);
-    (0..n).map(|i| colors(ctl as usize, ListBuf::Data, i).to_vec()).collect()
-}
+static STAGED_LINES: Mutex<Vec<StagedTerrainLine>> = Mutex::new(Vec::new());
 static STAGED_COLORS: Mutex<Vec<Vec<[f32; 3]>>> = Mutex::new(Vec::new());
 
 extern "C" fn terrain_line_make() -> *mut c_void {

@@ -1,14 +1,15 @@
 //! The hot keys (`User Interface/UIHotKey.cpp`: `CalculateKeyCount`, `GetHotKeyName`, `FireEvents`) and the form's
 //! use of them (`UIForm.cpp`: the `UIHotKeySorter` order, `UpdateKeyboard`'s hot-key pass and Tab handling).
 //!
-//! The hot keys, their keys and events and the form's per-group lists stay C++ objects (`std::sort` and the lists'
-//! edits too); the decisions are here, the keys' and events' virtuals are host calls. Key names are game text, read
-//! as C strings of UTF-8 bytes (decision D6).
+//! The host supplies the input entities, event targets and per-form lists. Key names are UTF-8 bytes.
 
-use core::ffi::c_void;
+/// Opaque shortcut identifier. Zero denotes an unused database slot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HotKey(pub usize);
 
-/// A C++ `UIHotKey*`, opaque.
-pub type HotKey = *mut c_void;
+/// A keyboard scan code from the shortcut database or a form binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScanCode(pub u32);
 
 /// `CalculateKeyCount`: the key (when set) and each modifier that is set.
 pub fn key_count(has_key: bool, modifiers: [bool; 3]) -> u32 {
@@ -43,7 +44,7 @@ pub(crate) fn without_key_suffix(name: &[u8]) -> &[u8] {
 
 /// `GetHotKeyName`: "Ctrl + Shift + A" from the modifiers' and the key's names (each without " key").
 /// Returns an empty name when the key itself has no name (avoids emitting a broken "D + " label).
-pub(crate) fn hot_key_name(modifiers: [Option<&[u8]>; 3], key: &[u8]) -> Vec<u8> {
+pub fn hot_key_name(modifiers: [Option<&[u8]>; 3], key: &[u8]) -> Vec<u8> {
     let key = without_key_suffix(key);
     if key.is_empty() {
         return Vec::new();
@@ -98,7 +99,7 @@ pub trait FireHost {
 
 /// `FireEvents`: when enabled and every set modifier is down, and the keyboard's modifier state is the hot key's (or
 /// the key's own, for a modifier used as the key), the first event whose test passes fires -> whether one did.
-pub(crate) fn fire_events(h: &mut impl FireHost) -> bool {
+pub fn fire_events(h: &mut impl FireHost) -> bool {
     if !h.enabled() {
         return false;
     }
@@ -199,7 +200,7 @@ pub fn update_keyboard(h: &mut impl KeyboardHost) -> i32 {
 }
 
 /// A `UIEvent*`, opaque.
-pub type Event = *mut c_void;
+pub type Event = usize;
 
 /// The calls a hot key's event setters make on an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -226,13 +227,13 @@ pub trait EventSlotHost {
 /// (an event held only there is deleted before it is referenced again, as in the C++).
 pub fn set_event(h: &mut impl EventSlotHost, event: Event) {
     let old = h.get();
-    if !old.is_null() {
+    if old != 0 {
         h.call(old, EventCall::Uninitialize);
         h.call(old, EventCall::Dereference);
     }
     h.set(event);
     let new = h.get();
-    if !new.is_null() {
+    if new != 0 {
         h.call(new, EventCall::Reference);
         h.call(new, EventCall::Initialize);
     }
@@ -243,27 +244,12 @@ pub const KEY_NONE: u32 = 0x7fff;
 /// `kErrorOK`.
 const ERROR_OK: i32 = 0;
 
-/// One hot key record of the UI database (`UIDbDataHotKeys`, 124 bytes on every target).
-#[repr(C)]
-#[derive(Clone, Copy)]
+/// The binding fields supplied by a shortcut database.
+#[derive(Clone, Copy, Default)]
 pub struct DbHotKey {
-    pub unused: u32,
-    /// Negative: no hot key in this slot.
     pub id: i32,
-    pub label: [u8; 100],
-    /// `DIK_*` codes, [`KEY_NONE`]: none.
     pub modifiers: [u32; 3],
     pub key: u32,
-}
-
-const _: () = assert!(core::mem::size_of::<DbHotKey>() == 124);
-
-impl DbHotKey {
-    /// A record of zero bytes (the C++'s was uninitialised until the first read).
-    pub fn zeroed() -> DbHotKey {
-        // SAFETY: integers and a byte array: all bits zero is a value of each
-        unsafe { core::mem::zeroed() }
-    }
 }
 
 /// Which key member `GetEntity` fills: a modifier slot (0 to 2) or the key.
@@ -272,9 +258,9 @@ pub const KEY_SLOT: usize = 3;
 /// A hot key's keys (`SetModifier`, `CreateHotKeys`).
 pub trait KeysHost {
     /// `gISKeyboard->GetEntity(code, member)`, `member` a modifier slot or [`KEY_SLOT`]; its result.
-    fn get_entity(&mut self, key: HotKey, code: u32, member: usize) -> i32;
+    fn get_entity(&mut self, key: HotKey, code: ScanCode, member: usize) -> i32;
     /// `ISKeyboard::ComputeModifierState(code)`.
-    fn modifier_state(&mut self, code: u32) -> u32;
+    fn modifier_state(&mut self, code: ScanCode) -> u32;
     /// `mModifierState`.
     fn state(&self, key: HotKey) -> u32;
     fn set_state(&mut self, key: HotKey, state: u32);
@@ -285,7 +271,7 @@ pub trait KeysHost {
 }
 
 /// `SetModifier(code, slot)`: the code's modifier state added, the slot's entity set, the keys counted again.
-pub fn set_modifier(h: &mut impl KeysHost, key: HotKey, code: u32, slot: usize) {
+pub fn set_modifier(h: &mut impl KeysHost, key: HotKey, code: ScanCode, slot: usize) {
     let s = h.state(key) | h.modifier_state(code);
     h.set_state(key, s);
     h.get_entity(key, code, slot);
@@ -313,7 +299,7 @@ pub fn create(h: &mut impl CreateHost) -> i32 {
     let mut count: u32 = 0;
     let mut result = h.read_count(&mut count);
     if result == ERROR_OK {
-        let mut record = DbHotKey::zeroed();
+        let mut record = DbHotKey::default();
         let mut i: u32 = 0;
         while i < count {
             result = h.read_record(&mut record);
@@ -322,18 +308,18 @@ pub fn create(h: &mut impl CreateHost) -> i32 {
                 for m in 0..3 {
                     let code = record.modifiers[m];
                     if code != KEY_NONE {
-                        h.get_entity(k, code, m);
-                        let s = h.state(k) | h.modifier_state(code);
+                        h.get_entity(k, ScanCode(code), m);
+                        let s = h.state(k) | h.modifier_state(ScanCode(code));
                         h.set_state(k, s);
                     } else {
                         h.clear_modifier(k, m);
                     }
                 }
-                result = h.get_entity(k, record.key, KEY_SLOT);
+                result = h.get_entity(k, ScanCode(record.key), KEY_SLOT);
                 h.count_keys(k);
                 k
             } else {
-                core::ptr::null_mut()
+                HotKey::default()
             };
             h.push(key);
             i += 1;
