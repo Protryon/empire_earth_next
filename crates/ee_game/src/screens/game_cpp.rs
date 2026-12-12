@@ -2038,6 +2038,7 @@ shims! {
     fn sh_select_tab(control: usize, tab: u8, page: i32) = ui15a_direct::sh_select_tab;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
     fn sh_form_control(control: usize, id: i64) -> usize = uit_direct::sh_form_control;
+    fn sh_tech_filter(control: usize) -> i32 = ui15a_direct::sh_tech_filter;
     fn sh_check_checked(control: usize) -> bool = obj_direct::sh_check_checked;
     fn sh_tech_name_id(technology: i64) -> i64 = tech_direct::sh_tech_name_id;
     fn sh_tech_class_name_id(technology: i64) -> i64 = tech_direct::sh_tech_class_name_id;
