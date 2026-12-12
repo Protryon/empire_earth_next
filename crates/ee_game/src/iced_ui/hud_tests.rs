@@ -225,8 +225,8 @@ impl HudHost for FakeHudHost {
         self.minimap.clone()
     }
 
-    fn button_queue_count(&mut self, control: u32) -> i32 {
-        self.queue_counts.get(&control).copied().unwrap_or(0)
+    fn command_face(&mut self, control: u32) -> CommandFace {
+        CommandFace { queue_count: self.queue_counts.get(&control).copied().unwrap_or(0), ..Default::default() }
     }
 }
 

@@ -101,6 +101,8 @@ pub struct EeScreensStatusButtonFields {
     pub mShowCount: bool,
     pub mAvailable: bool,
     pub mDrawIcon: bool,
+    /// The command's form slot from its table row. CopyData receives only the button.
+    pub hud_slot: Option<u32>,
 }
 
 /// `EEUIFMGStatusBox`'s members (ee/EEUIFMGStatusBox.h) as the record the class is (its only base, at offset 0:

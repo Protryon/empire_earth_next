@@ -2,14 +2,16 @@
 //! toolkit's controls, read by the iced HUD (`bridge::hud::LiveHudHost`) instead of the controls.
 //!
 //! It holds the status box's bars, icons and colours, the selected units' icon bar and the main form's dynamic labels.
-//! The toolkit still owns the constructor texts, the help strip and the buttons' faces.
+//! The command buttons publish their icon, dither and queue count together. The toolkit still owns the constructor
+//! texts, the help strip and the portrait.
 //!
 //! The model belongs to the UI thread's screen state (the mailbox), like the other screens' models, and is dropped
 //! when the HUD closes.
 
 use std::collections::BTreeMap;
 
-use super::hud::{StatusBarDetail, UnitIconBarSnapshot};
+use super::hud::{CommandFace, StatusBarDetail, UnitIconBarSnapshot};
+use crate::screens::uit_direct::HudStatusButtonState;
 
 /// The status box's bars, icons and colours, cleared on a selection change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -29,6 +31,7 @@ pub(crate) struct BoxVisuals {
 pub(crate) struct HudModel {
     /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
+    commands: BTreeMap<u32, CommandFace>,
     pub(crate) box_visuals: BoxVisuals,
     pub(crate) icon_bar: UnitIconBarSnapshot,
 }
@@ -54,7 +57,56 @@ pub(crate) fn record_label(index: u32, line: &[u8]) {
     super::mailbox::mailbox(|m| m.hud.set_label(index, text));
 }
 
+/// The form table has separate ranges for actions and research. Other buttons have different records.
+pub(crate) fn command_slot(form: u32, index: u32) -> Option<u32> {
+    use super::hud::{CTL_ACTION_COUNT, CTL_ACTION_FIRST, FORM_MAIN_GAME};
+    let action = (CTL_ACTION_FIRST..CTL_ACTION_FIRST + CTL_ACTION_COUNT as u32).contains(&index);
+    (form == FORM_MAIN_GAME && (action || (110..=205).contains(&index))).then_some(index)
+}
+
+impl From<HudStatusButtonState> for CommandFace {
+    fn from(state: HudStatusButtonState) -> Self {
+        Self {
+            icon_id: state.icon_id,
+            disabled: state.draw_icon && !state.available,
+            queue_count: if state.show_count { state.count } else { 0 },
+        }
+    }
+}
+
+/// CopyData has computed all three fields and can publish them together.
+#[cfg(not(test))]
+pub(crate) fn record_command(state: HudStatusButtonState) {
+    super::mailbox::mailbox(|m| m.hud.set_command(state));
+}
+
+/// ShowCommands releases the old buttons before binding the selection's commands.
+pub(crate) fn clear_commands() {
+    super::mailbox::mailbox(|m| m.hud.commands.clear());
+}
+
+/// The main group can change a shown count between CopyData calls.
+pub(crate) fn record_queue_count(slot: u32, count: i32) {
+    super::mailbox::mailbox(|m| m.hud.set_queue_count(slot, count));
+}
+
 impl HudModel {
+    fn set_command(&mut self, state: HudStatusButtonState) {
+        if let Some(slot) = state.hud_slot {
+            self.commands.insert(slot, state.into());
+        }
+    }
+
+    fn set_queue_count(&mut self, slot: u32, count: i32) {
+        if let Some(face) = self.commands.get_mut(&slot) {
+            face.queue_count = count;
+        }
+    }
+
+    pub(crate) fn command(&self, slot: u32) -> Option<CommandFace> {
+        self.commands.get(&slot).copied()
+    }
+
     fn set_label(&mut self, index: u32, text: String) {
         self.labels.insert(index, text);
     }

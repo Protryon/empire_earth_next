@@ -493,12 +493,18 @@ pub(crate) fn main_group(owner: impl FnOnce() -> Cpp, op: u32, a: i64, b: i64) -
     let r = unsafe { &mut *rec };
     Some(match op {
         EE_SCREENS_MGR_OP_RESET_COUNT => {
+            if r.mShowCount && r.mCount != 0 {
+                crate::iced_ui::hud_model::record_queue_count(a as u32, 0);
+            }
             r.mCount = 0;
             direct::control_virtual(button, EeUiOp::SetDirty, 1, 0, &mut [0.0; 4]);
             0
         }
         EE_SCREENS_MGR_OP_ADD_COUNT => {
             r.mCount = r.mCount.wrapping_add(b as i32);
+            if r.mShowCount {
+                crate::iced_ui::hud_model::record_queue_count(a as u32, r.mCount);
+            }
             0
         }
         _ => {

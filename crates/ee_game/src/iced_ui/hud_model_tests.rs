@@ -104,3 +104,42 @@ fn bar_writes_replace_both_lines_and_enabled_but_preserve_the_selections_icons()
     model.box_visuals = BoxVisuals::default();
     assert_eq!(model.bar(30), None);
 }
+
+#[test]
+fn only_the_action_and_research_ranges_of_form_11_own_command_slots() {
+    for slot in [78, 86, 110, 205] {
+        assert_eq!(command_slot(11, slot), Some(slot));
+        assert_eq!(command_slot(24, slot), None);
+    }
+    for slot in [42, 77, 87, 109, 206] {
+        assert_eq!(command_slot(11, slot), None);
+    }
+}
+
+#[test]
+fn command_copy_updates_the_icon_dither_and_visible_count_together() {
+    let mut model = HudModel::default();
+    let state = || HudStatusButtonState {
+        hud_slot: Some(111),
+        icon_id: Some(7),
+        draw_icon: true,
+        available: false,
+        show_count: true,
+        count: 4,
+    };
+    model.set_command(state());
+    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
+    assert_eq!(model.command(111), Some(expected));
+    model.set_queue_count(111, 0);
+    expected.queue_count = 0;
+    assert_eq!(model.command(111), Some(expected));
+    model.set_queue_count(111, 2);
+    expected.queue_count = 2;
+    assert_eq!(model.command(111), Some(expected));
+    model.set_queue_count(112, 1);
+    assert_eq!(model.command(112), None);
+    model.set_command(HudStatusButtonState { draw_icon: false, icon_id: None, show_count: false, ..state() });
+    assert_eq!(model.command(111), Some(CommandFace::default()));
+    model.set_command(HudStatusButtonState { hud_slot: None, ..state() });
+    assert_eq!(model.command(111), Some(CommandFace::default()));
+}
