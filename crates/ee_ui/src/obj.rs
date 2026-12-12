@@ -122,6 +122,7 @@ pub enum EeUiOp {
     /// The virtual `ButtonUp()` (the slider's, the button's).
     ButtonUp = 22,
     /// The manager's `CreateBitmapForScaledControl(drag bar, f)` -> the thumb bitmap.
+    #[cfg(test)]
     ThumbCreate = 23,
     /// Bitmap `a`'s `Dereference()`.
     BitmapRelease = 24,
@@ -132,6 +133,7 @@ pub enum EeUiOp {
     #[cfg(test)]
     BitmapDraw = 26,
     /// *Pure*: the manager's drag bar bitmap's `GetXScale()`, `GetYScale()` -> `f[0]`, `f[1]`.
+    #[cfg(test)]
     DragBarScale = 27,
     /// Bitmap `a`'s `SetXYScale(f[0], f[1])` (the slider's thumb, the check box's and radio button's box).
     BitmapSetScale = 28,

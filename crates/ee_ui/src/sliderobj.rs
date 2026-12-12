@@ -1,6 +1,4 @@
-//! `UISlider` as a whole Rust object (R6 ui round 10): the thumb's rectangle and its copy, the thumb bitmap (a C++
-//! object held by address), the style, the pixel scale, the value range, the page size, the track's pixels and the
-//! drag, with every method of `UISlider.cpp` and the header's.
+//! Slider geometry and range input. Only drawing replays need a thumb bitmap and display copy.
 //!
 //! Scroll bars own their slider. Each call into the host can reenter the object, so the
 //! slider never borrows its state across an operation.
@@ -19,6 +17,7 @@ use crate::slider::{self, SliderFields, SliderHost};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeUiSliderCall {
     /// `CopyData()` -> its result.
+    #[cfg(test)]
     CopyData = 1,
     /// `DrawPolygons()` -> its result.
     #[cfg(test)]
@@ -79,6 +78,10 @@ pub enum EeUiSliderCall {
 pub struct EeUiSlider {
     host: Host,
     f: Mutex<SliderFields>,
+    #[cfg(test)]
+    thumb_bitmap: isize,
+    #[cfg(test)]
+    copied_thumb: crate::obj::SyncCell<UiRect>,
 }
 
 /// Typed shared reference to a [`EeUiSlider`].
@@ -110,7 +113,7 @@ impl SliderHost for H<'_> {
 
 impl EeUiSlider {
     /// The constructor's part after `UIControl`'s (the C++ set `mBorderType` to 0): the style, the track and the
-    /// square thumb at the control's top-left, the thumb bitmap scaled to it, an empty range and no page size.
+    /// square thumb at the control's top-left, an empty range and no page size.
     ///
     /// The original called `SetRange(0, 0)` on members it had not set; whichever way its first test went the result
     /// is this one (range 0, both scales 0, the value 0 inside). The copied thumb starts zeroed (the original's was
@@ -119,8 +122,6 @@ impl EeUiSlider {
         let zero = UiRect::default();
         let mut f = SliderFields {
             thumb: zero,
-            copied_thumb: zero,
-            thumb_bitmap: 0,
             style,
             pixels_per_unit: 0.0,
             units_per_pixel: 0.0,
@@ -137,9 +138,14 @@ impl EeUiSlider {
         };
         let rect = host.rect();
         slider::init(&mut f, &rect, style);
-        let bitmap = host.op_rect(Op::ThumbCreate, 0, 0, f.thumb);
-        f.thumb_bitmap = bitmap as usize;
-        EeUiSlider { host, f: Mutex::new(f) }
+        EeUiSlider {
+            host,
+            #[cfg(test)]
+            thumb_bitmap: host.op_rect(Op::ThumbCreate, 0, 0, f.thumb),
+            #[cfg(test)]
+            copied_thumb: crate::obj::SyncCell::new(zero),
+            f: Mutex::new(f),
+        }
     }
 
     fn fields(&self) -> SliderFields {
@@ -150,23 +156,23 @@ impl EeUiSlider {
     }
 
     /// The destructor: the thumb bitmap's reference.
+    #[cfg(test)]
     pub fn release(&self) {
-        let bitmap = self.fields().thumb_bitmap;
-        self.host.op(Op::BitmapRelease, bitmap as isize, 0, 0, 0);
+        self.host.op(Op::BitmapRelease, self.thumb_bitmap, 0, 0, 0);
     }
 
+    #[cfg(test)]
     pub fn copy_data(&self) -> isize {
         let r = self.host.op(Op::BaseCopyData, 0, 0, 0, 0);
-        self.with_fields(|f| f.copied_thumb = f.thumb);
+        self.copied_thumb.set(self.fields().thumb);
         r
     }
 
     #[cfg(test)]
     pub fn draw_polygons(&self) -> isize {
         self.host.op(Op::BaseDrawPolygons, 0, 0, 0, 0);
-        let f = self.fields();
-        let bitmap = f.thumb_bitmap as isize;
-        let at = f.copied_thumb.top_left();
+        let bitmap = self.thumb_bitmap;
+        let at = self.copied_thumb.get().top_left();
         crate::geometry::bitmap_set_location(bitmap, at.x, at.y, || {
             self.host.op_point(Op::BitmapSetLocation, bitmap, at)
         });
@@ -174,13 +180,17 @@ impl EeUiSlider {
     }
 
     pub fn set_location(&self, at: UiPoint) {
-        let thickness = slider::set_location(&mut H(self), at);
-        let scale = self.host.get_point(Op::DragBarScale, 0);
-        let bitmap = self.fields().thumb_bitmap as isize;
-        let mut b = [scale.x * thickness * 0.05, scale.y * thickness * 0.05, 0.0, 0.0];
-        crate::geometry::bitmap_set_scale(bitmap, b[0], b[1], || {
-            self.host.op_f(Op::BitmapSetScale, bitmap, 0, 0, 0, &mut b)
-        });
+        let _thickness = slider::set_location(&mut H(self), at);
+        #[cfg(test)]
+        {
+            let thickness = _thickness;
+            let scale = self.host.get_point(Op::DragBarScale, 0);
+            let bitmap = self.thumb_bitmap;
+            let mut b = [scale.x * thickness * 0.05, scale.y * thickness * 0.05, 0.0, 0.0];
+            crate::geometry::bitmap_set_scale(bitmap, b[0], b[1], || {
+                self.host.op_f(Op::BitmapSetScale, bitmap, 0, 0, 0, &mut b)
+            });
+        }
     }
 
     pub fn change_range(&self, value: u32) {
@@ -207,6 +217,7 @@ impl EeUiSlider {
         type C = EeUiSliderCall;
         let at = UiPoint { x: buf[0], y: buf[1] };
         match call {
+            #[cfg(test)]
             C::CopyData => return self.copy_data(),
             #[cfg(test)]
             C::DrawPolygons => return self.draw_polygons(),
@@ -273,9 +284,10 @@ pub fn ee_ui_slider_new(slider: *mut c_void, host: EeUiHostFn, style: u32) -> Sl
     )
 }
 
-/// The destructor: releases the thumb bitmap and unregisters the object.
+/// Unregister the slider.
 pub(crate) fn ee_ui_slider_free(slider: &EeUiSlider) {
     crate::direct::forget_cpp(crate::direct::Kind::Slider, slider.host.obj_ptr());
+    #[cfg(test)]
     slider.release();
 }
 

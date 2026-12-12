@@ -233,7 +233,6 @@ unsafe fn toolkit(k: K, r: *mut EeUiControlFields, slot: S, a: isize, b: isize, 
             K::Slider => {
                 let o = direct::get_ref::<EeUiSlider>(Kind::Slider, cpp)?;
                 let call = match slot {
-                    S::CopyData => Sl::CopyData,
                     S::SetLocation => Sl::SetLocation,
                     S::ButtonUp => Sl::ButtonUp,
                     S::MouseLButtonDown => Sl::MouseLButtonDown,

@@ -151,8 +151,6 @@ pub fn scroll(geometry: &TextBoxGeometry, lines: usize, top: u32, input: BarInpu
 fn blank_slider() -> SliderFields {
     SliderFields {
         thumb: UiRect::default(),
-        copied_thumb: UiRect::default(),
-        thumb_bitmap: 0,
         style: 1,
         pixels_per_unit: 0.0,
         units_per_pixel: 0.0,

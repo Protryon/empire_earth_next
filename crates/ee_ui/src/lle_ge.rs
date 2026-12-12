@@ -11,8 +11,8 @@ use core::ffi::c_void;
 use ee_base::fs::cppfile::{ee_fs_file_close, ee_fs_file_open, ee_fs_file_read, ee_fs_read_ulong};
 use ee_base::fs::spec::EeFsSpec;
 use ee_render::ge::bmpobj::{
-    ee_ge_bmp_getf, ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_stretch, ee_ge_bmp_texture,
-    EeGeBitmap, EeGeBmpFloat, EeGeBmpQuadCall,
+    ee_ge_bmp_quad, ee_ge_bmp_set_texture, ee_ge_bmp_set_values, ee_ge_bmp_stretch, ee_ge_bmp_texture, EeGeBitmap,
+    EeGeBmpQuadCall,
 };
 use ee_render::ge::cppobj::{counted, plain, str_text, surface_logical_size, CppScreen};
 use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen};
@@ -273,14 +273,6 @@ ops! {
     /// The window's size of the form `o`'s manager.
     form_window_width => |o, a, b, c, d, f| window_size(form_mgr(o as usize), false);
     form_window_height => |o, a, b, c, d, f| window_size(form_mgr(o as usize), true);
-    /// `*(GE2DPoint*)f = (the manager's drag bar bitmap's x scale, y scale)` (o the slider).
-    slider_drag_bar_scale => |o, a, b, c, d, f| {
-        let bar = bmp(direct::manager_call(ctl_mgr(o as usize) as Cpp, M::Bitmap, 10, 0, 0) as usize);
-        let (x, y) = (ee_ge_bmp_getf(bar, EeGeBmpFloat::XScale), ee_ge_bmp_getf(bar, EeGeBmpFloat::YScale));
-        f[0] = x;
-        f[1] = y;
-        0
-    };
     /// Open, read and close the controls and font tables.
     file_open_a => |o, a, b, c, d, f| { file_open(a as usize); 0 };
     file_close_a => |o, a, b, c, d, f| { file_close(a as usize); 0 };

@@ -345,13 +345,11 @@ tables! {
         SliderSetPageSize => x chains::bar_slider_set_page_size,
         SliderSetRange => x chains::bar_slider_set_range,
     }
-    /// the slider's own ops (its virtuals, the thumb)
+    /// the slider's own ops
     slider {
         SliderChangeRange => x chains::slider_change_range,
         ButtonDown => x chains::obj_button_down,
         ButtonUp => x chains::obj_button_up,
-        ThumbCreate => x chains::slider_thumb_create,
-        DragBarScale => x crate::lle_cpp::gecalls::slider_drag_bar_scale,
     }
     /// The controls table's (UIControlsTable.cpp; lle_table.rs: the constructors, setters and texts)
     table {

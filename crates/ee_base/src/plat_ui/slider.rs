@@ -12,13 +12,10 @@
 
 use crate::plat_ui::rect::{um_floor, UiPoint, UiRect};
 
-/// `UISlider`'s members in their C++ order (the record starts at `mThumbRectangle`).
+/// Live slider geometry, range and input state.
 #[derive(Clone, Copy, Debug)]
 pub struct SliderFields {
     pub thumb: UiRect,
-    pub copied_thumb: UiRect,
-    /// `GEBitmap*`, C++'s (never touched here).
-    pub thumb_bitmap: usize,
     pub style: u32,
     pub pixels_per_unit: f32,
     pub units_per_pixel: f32,
@@ -364,8 +361,6 @@ mod tests {
         // the driver's `new UISlider` met zeroed memory: SetRange(0, 0) in the constructor returned at once
         SliderFields {
             thumb: UiRect::default(),
-            copied_thumb: UiRect::default(),
-            thumb_bitmap: 0,
             style: 0,
             pixels_per_unit: 0.0,
             units_per_pixel: 0.0,

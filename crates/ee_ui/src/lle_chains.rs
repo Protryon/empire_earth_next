@@ -285,12 +285,6 @@ ops! {
     base_release_keyboard => |o, a, b, f| ctl_call(o, C::ReleaseKeyboard, 0) * 0;
     /// `e->GetForm()->GetManager()->UpdateTranslatedKey(a, 1)`.
     edit_translated_key => |o, a, b, f| mgr_call(mgr(form_of(o)), M::UpdateTranslatedKey, a, 1, 0) * 0;
-    // ---- the slider's
-    /// `theManager->CreateBitmapForScaledControl(theManager->GetDragBarBitmap(), rect f)`.
-    slider_thumb_create => |o, a, b, f| {
-        let m = mgr(form_of(o));
-        mgr_f(m, M::ScaledBitmap, mgr_call(m, M::Bitmap, 10, 0, 0), f)
-    };
     // ---- the combo box's (o the combo box)
     /// `CB->GetForm()->GetTabbingOn()`.
     combo_q_tabbing_on => |o, a, b, f| bl(form_call(form_of(o), F::TabbingOn, 0, 0));
