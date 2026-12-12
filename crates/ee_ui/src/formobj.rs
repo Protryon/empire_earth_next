@@ -61,6 +61,7 @@ pub enum EeUiFormCall {
     DrawBackground = 8,
     RelayoutForm = 9,
     /// The virtual `SetHelpTextPopupLocation()`'s base body.
+    #[cfg(test)]
     SetHelpTextPopupLocation = 10,
     UpdateKeyboard = 11,
     UpdateMouse = 12,
@@ -100,6 +101,7 @@ pub enum EeUiFormCall {
     EntityGroupById = 33,
     ShouldFadeIn = 34,
     /// `GetToolTipShadowRectangle(f) -> f`.
+    #[cfg(test)]
     ToolTipShadow = 35,
     /// `LockDrawBackground` (`a` 1) / `UnlockDrawBackground` (0).
     #[cfg(test)]
@@ -124,7 +126,9 @@ pub enum EeUiFormCall {
     SetFormEvent = 47,
     #[cfg(test)]
     SetFormManager = 48,
+    #[cfg(test)]
     SetHelpTextLabel = 49,
+    #[cfg(test)]
     SetHelpTextTimeDelay = 50,
     /// `SetHotKeyGroupEnabled(a, b != 0)`.
     #[cfg(test)]
@@ -137,14 +141,17 @@ pub enum EeUiFormCall {
     SetTabbing = 55,
     /// -> 1 when moved.
     SetTabStop = 56,
+    #[cfg(test)]
     SetUseToolTips = 57,
     ShiftTab = 58,
     Tab = 59,
+    #[cfg(test)]
     UpdateHelpString = 61,
     UpdateMouseLocation = 62,
     SetKeyboardCaptured = 63,
     SetMouseCaptured = 64,
     SetMouseOverControl = 65,
+    #[cfg(test)]
     UpdateHelpText = 66,
     /// `CheckedRadioButton(a)` -> the index.
     #[cfg(test)]
@@ -165,6 +172,7 @@ pub enum EeUiFormCall {
     FormId = 78,
     #[cfg(test)]
     FormManager = 79,
+    #[cfg(test)]
     HelpTextLabel = 80,
     HowLongOpen = 81,
     KeyboardCaptured = 82,
@@ -195,6 +203,7 @@ pub struct FormSpec {
     pub designed_width: u32,
     pub designed_height: u32,
     pub music: Vec<u8>,
+    #[cfg(test)]
     pub help_text_time_delay: u32,
     pub tabbing_on: bool,
     pub use_tool_tips: bool,
@@ -237,11 +246,12 @@ struct State {
     #[cfg(test)]
     copied_popup: isize,
     mouse_over: isize,
+    #[cfg(test)]
     help_label: isize,
-    help_sink: Option<fn(&[u8], u32)>,
     events: [isize; EVENTS],
     #[cfg(test)]
     wheel_event: isize,
+    #[cfg(test)]
     help_poll: isize,
     #[cfg(test)]
     lock: isize,
@@ -253,9 +263,11 @@ struct State {
     form_id: u32,
     designed_width: u32,
     designed_height: u32,
+    #[cfg(test)]
     help_delay: u32,
     open_time: u32,
     fade: f32,
+    #[cfg(test)]
     use_tool_tips: bool,
     tabbing_on: bool,
     use_gdi: bool,
@@ -297,7 +309,6 @@ pub enum EeUiFormSlot {
     Deactivate = 1,
     /// `f` the rectangle.
     RelayoutForm = 3,
-    SetHelpTextPopupLocation = 4,
     UpdateKeyboard = 5,
     UpdateMouse = 6,
     /// `a` the key (`const char*`), `b` the repeat count.
@@ -387,11 +398,12 @@ impl EeUiForm {
             #[cfg(test)]
             copied_popup: 0,
             mouse_over: 0,
+            #[cfg(test)]
             help_label: 0,
-            help_sink: None,
             events: [0; EVENTS],
             #[cfg(test)]
             wheel_event: 0,
+            #[cfg(test)]
             help_poll: 0,
             #[cfg(test)]
             lock: 0,
@@ -403,9 +415,11 @@ impl EeUiForm {
             form_id: 0,
             designed_width: 0,
             designed_height: 0,
+            #[cfg(test)]
             help_delay: 0,
             open_time: 0,
             fade: 0.0,
+            #[cfg(test)]
             use_tool_tips: false,
             tabbing_on: false,
             use_gdi: false,
@@ -433,9 +447,12 @@ impl EeUiForm {
         s.control_count = d.control_count as i32;
         s.group_count = d.control_group_count as i32;
         s.form_id = d.form_id;
-        s.use_tool_tips = d.use_tool_tips;
+        #[cfg(test)]
+        {
+            s.use_tool_tips = d.use_tool_tips;
+            s.help_delay = d.help_text_time_delay;
+        }
         s.draw_shadow = d.use_tool_tips;
-        s.help_delay = d.help_text_time_delay;
         s.music = d.music;
         if s.music.last() != Some(&0) {
             s.music.push(0);
@@ -480,7 +497,7 @@ impl EeUiForm {
 
     // ---- construction and destruction
 
-    /// Initialize the input keys, help poll, control slots and groups.
+    /// Initialize the input keys, control slots and groups.
     fn init(&self) {
         #[cfg(test)]
         {
@@ -491,15 +508,13 @@ impl EeUiForm {
         if self.op(Op::FormKeysReady, 0, 0) == 0 {
             self.op(Op::FormKeysFetch, 0, 0);
         }
-        let delay = self.with(|s| {
-            if s.help_delay == 0 {
-                s.help_delay = 1;
-            }
-            s.help_delay
-        });
-        let poll = self.op(Op::PollCreate, delay as isize, 0);
+        #[cfg(test)]
+        {
+            let delay = self.with(|s| s.help_delay.max(1));
+            let poll = self.op(Op::PollCreate, delay as isize, 0);
+            self.with(|s| s.help_poll = poll);
+        }
         let groups = self.with(|s| {
-            s.help_poll = poll;
             let n = s.control_count.max(0) as usize;
             s.controls = vec![0; n];
             #[cfg(test)]
@@ -522,7 +537,7 @@ impl EeUiForm {
         }
     }
 
-    /// Release events, hot keys, groups, database controls and the help poll.
+    /// Release events, hot keys, groups, database controls.
     pub fn release(&self) {
         for ev in [
             EV_CLOSE,
@@ -578,9 +593,12 @@ impl EeUiForm {
                 i -= 1;
             }
         }
-        let poll = self.with(|s| s.help_poll);
-        if poll != 0 {
-            self.op(Op::PollDelete, poll, 0);
+        #[cfg(test)]
+        {
+            let poll = self.with(|s| s.help_poll);
+            if poll != 0 {
+                self.op(Op::PollDelete, poll, 0);
+            }
         }
         #[cfg(test)]
         {
@@ -651,12 +669,15 @@ impl EeUiForm {
     pub fn deactivate(&self) {
         self.fire(EV_DEACTIVATE);
         self.set_popup(0);
-        let label = self.with(|s| s.help_label);
-        if label != 0 {
-            self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
+        #[cfg(test)]
+        {
+            let label = self.with(|s| s.help_label);
+            if label != 0 {
+                self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
+            }
+            let poll = self.with(|s| s.help_poll);
+            self.op(Op::PollStop, poll, 0);
         }
-        let poll = self.with(|s| s.help_poll);
-        self.op(Op::PollStop, poll, 0);
         let c = self.with(|s| s.mouse_captured);
         if c != 0 {
             self.op(Op::FormCtlReleaseMouse, c, 0);
@@ -668,9 +689,6 @@ impl EeUiForm {
             self.with(|s| s.keyboard = 0);
         }
         self.with(|s| s.mouse_over = 0);
-        if let Some(sink) = self.with(|s| s.help_sink) {
-            sink(&[], 0);
-        }
     }
 
     /// The form's current rectangle in screen pixels.
@@ -704,7 +722,6 @@ impl EeUiForm {
             S::Activate => C::Activate,
             S::Deactivate => C::Deactivate,
             S::RelayoutForm => C::RelayoutForm,
-            S::SetHelpTextPopupLocation => C::SetHelpTextPopupLocation,
             S::UpdateKeyboard => C::UpdateKeyboard,
             S::UpdateMouse => C::UpdateMouse,
             S::UpdateTranslatedKey => {
@@ -837,6 +854,7 @@ impl EeUiForm {
         }
     }
 
+    #[cfg(test)]
     pub fn set_help_text_popup_location(&self) {
         let label = self.with(|s| s.help_label);
         let lr = self.ctl_rect(label);
@@ -1154,27 +1172,10 @@ impl EeUiForm {
         self.fire(EV_KEYBOARD);
     }
 
-    /// Route hover text to the form owner's model. It owns presentation and the delay timer.
-    pub fn set_help_sink(&self, sink: fn(&[u8], u32)) {
-        self.with(|s| s.help_sink = Some(sink));
-    }
-
     /// Place a model-owned tooltip using the owner's pointer and the form bounds.
     /// An open popup takes precedence over a tooltip.
     pub fn tooltip_origin(&self, pointer: UiPoint, bounds: UiRect) -> Option<UiPoint> {
         self.with(|s| (s.popup == 0).then(|| form_state::help_popup_location(pointer, bounds, s.rect)))
-    }
-
-    #[cfg(not(test))]
-    fn publish_help(&self, restart: bool) {
-        let (Some(sink), over, delay) = self.with(|s| (s.help_sink, s.mouse_over, s.help_delay)) else {
-            return;
-        };
-        if over != 0 && self.op(Op::FormHelpGet, over, 0) != 0 {
-            crate::lle_cpp::gecalls::publish_help(sink, if restart { delay } else { 0 });
-        } else {
-            sink(&[], 0);
-        }
     }
 
     pub fn set_mouse_over_control(&self, c: isize) {
@@ -1187,13 +1188,16 @@ impl EeUiForm {
         if now != 0 {
             self.op(Op::FormCtlFireTrigger, now, TRIGGER_MOUSE_OVER);
         }
+        #[cfg(test)]
         self.publish_help(true);
     }
 
+    #[cfg(test)]
     pub fn update_help_string(&self) {
         self.publish_help(false);
     }
 
+    #[cfg(test)]
     pub fn update_help_text(&self, force: bool) {
         let poll = self.with(|s| s.help_poll);
         if !(force || self.op(Op::PollRunning, poll, 0) != 0 && self.op(Op::PollPoll, poll, 0) as i32 > 0) {
@@ -1201,13 +1205,7 @@ impl EeUiForm {
         }
         if self.with(|s| s.use_tool_tips) {
             if self.with(|s| s.popup) == 0 {
-                #[cfg(test)]
                 self.op(Op::FormVirtHelpLocation, 0, 0);
-                #[cfg(not(test))]
-                // SAFETY: no floats read
-                unsafe {
-                    self.virt(EeUiFormSlot::SetHelpTextPopupLocation, 0, 0, core::ptr::null_mut())
-                };
                 let poll = self.with(|s| s.help_poll);
                 self.op(Op::PollStop, poll, 0);
                 let label = self.with(|s| s.help_label);
@@ -1235,13 +1233,16 @@ impl EeUiForm {
                 let group = self.with(|s| at(&s.groups, g));
                 found = self.op(Op::FormGroupEntity, group, j as isize);
             }
-            let (tips, label, popup, mouse) = self.with(|s| (s.use_tool_tips, s.help_label, s.popup, s.mouse));
-            if tips && label != 0 && popup == label && self.ctl_rect(label).contains(mouse) {
-                let poll = self.with(|s| s.help_poll);
-                self.op(Op::PollStop, poll, 0);
-                let label = self.with(|s| s.help_label);
-                self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
-                self.set_popup(0);
+            #[cfg(test)]
+            {
+                let (tips, label, popup, mouse) = self.with(|s| (s.use_tool_tips, s.help_label, s.popup, s.mouse));
+                if tips && label != 0 && popup == label && self.ctl_rect(label).contains(mouse) {
+                    let poll = self.with(|s| s.help_poll);
+                    self.op(Op::PollStop, poll, 0);
+                    let label = self.with(|s| s.help_label);
+                    self.op(Op::FormCtlSetDisplayMode, label, HIDDEN as isize);
+                    self.set_popup(0);
+                }
             }
         }
         if self.with(|s| s.mouse_over) != found {
@@ -1278,6 +1279,7 @@ impl EeUiForm {
             #[cfg(test)]
             C::DrawBackground => return 0, // Iced owns the screen background.
             C::RelayoutForm => self.relayout(rect),
+            #[cfg(test)]
             C::SetHelpTextPopupLocation => self.set_help_text_popup_location(),
             C::UpdateKeyboard => return hotkey::update_keyboard(&mut Life(self)) as isize,
             C::UpdateMouse => return mouse::form_update_mouse(&mut Life(self)) as isize,
@@ -1316,6 +1318,7 @@ impl EeUiForm {
             C::ControlById => return self.control_by_id(a as u32),
             C::EntityGroupById => return self.entity_group_by_id(a as u32),
             C::ShouldFadeIn => return 0,
+            #[cfg(test)]
             C::ToolTipShadow => {
                 // SAFETY: the contract
                 unsafe { write_buf(f, rect_buf(form_state::tool_tip_shadow(&rect))) };
@@ -1350,7 +1353,9 @@ impl EeUiForm {
                 }
                 self.with(|s| s.form_manager = a);
             }
+            #[cfg(test)]
             C::SetHelpTextLabel => self.with(|s| s.help_label = a),
+            #[cfg(test)]
             C::SetHelpTextTimeDelay => {
                 let poll = self.with(|s| s.help_poll);
                 self.op(Op::PollSetDelay, poll, a as u32 as isize);
@@ -1378,6 +1383,7 @@ impl EeUiForm {
             C::SetPopup => self.set_popup(a),
             C::SetTabbing => self.set_tabbing(a != 0),
             C::SetTabStop => return self.set_tab_stop(a as u32) as isize,
+            #[cfg(test)]
             C::SetUseToolTips => self.with(|s| s.use_tool_tips = a != 0),
             C::ShiftTab => {
                 let (on, stop) = self.with(|s| (s.tabbing_on, s.tab_stop));
@@ -1387,11 +1393,13 @@ impl EeUiForm {
                 let (on, stop) = self.with(|s| (s.tabbing_on, s.tab_stop));
                 form::tab(&mut Life(self), on, stop);
             }
+            #[cfg(test)]
             C::UpdateHelpString => self.update_help_string(),
             C::UpdateMouseLocation => self.update_mouse_location(UiPoint { x: buf[0], y: buf[1] }),
             C::SetKeyboardCaptured => self.set_keyboard_captured(a),
             C::SetMouseCaptured => self.with(|s| s.mouse_captured = a),
             C::SetMouseOverControl => self.set_mouse_over_control(a),
+            #[cfg(test)]
             C::UpdateHelpText => self.update_help_text(a != 0),
             #[cfg(test)]
             C::CheckedRadioButton => {
@@ -1427,6 +1435,7 @@ impl EeUiForm {
             C::FormId => return self.id() as isize,
             #[cfg(test)]
             C::FormManager => return self.with(|s| s.form_manager),
+            #[cfg(test)]
             C::HelpTextLabel => return self.with(|s| s.help_label),
             C::HowLongOpen => {
                 let now = self.op(Op::FormNow, 0, 0) as u32;
@@ -1551,6 +1560,7 @@ impl LifeHost for Life<'_> {
     fn manager_process_events(&mut self) {
         self.0.op(Op::FormManagerProcessEvents, 0, 0);
     }
+    #[cfg(test)]
     fn update_help_text(&mut self, force: bool) {
         self.0.update_help_text(force);
     }
@@ -1609,6 +1619,7 @@ impl LifeHost for Life<'_> {
     fn set_popup_draw_count(&mut self, n: u32) {
         self.0.with(|s| s.popup_draw_count = n);
     }
+    #[cfg(test)]
     fn help_label(&self) -> Handle {
         self.0.with(|s| s.help_label) as Handle
     }
@@ -1616,9 +1627,11 @@ impl LifeHost for Life<'_> {
     fn set_help_label(&mut self, c: Handle) {
         self.0.with(|s| s.help_label = c as isize);
     }
+    #[cfg(test)]
     fn mouse_over(&self) -> Handle {
         self.0.with(|s| s.mouse_over) as Handle
     }
+    #[cfg(test)]
     fn draw_shadow(&self) -> bool {
         self.0.with(|s| s.draw_shadow)
     }
@@ -1720,6 +1733,7 @@ impl LifeHost for Life<'_> {
     fn ctl_set_dirty(&mut self, c: Handle, dirty: bool) {
         self.0.op(Op::FormCtlSetDirty, c as isize, dirty as isize);
     }
+    #[cfg(test)]
     fn ctl_set_display_mode(&mut self, c: Handle, mode: u32) {
         self.0.op(Op::FormCtlSetDisplayMode, c as isize, mode as isize);
     }
@@ -1925,7 +1939,7 @@ pub fn ee_ui_form_with_layout(
     )
 }
 
-/// The destructor: the events, hot keys, groups, backgrounds, database controls, poll, form manager and lock
+/// The destructor: the events, hot keys, groups, backgrounds, database controls, form manager and lock
 /// released; the form unregistered.
 pub fn ee_ui_form_free(form: &EeUiForm) {
     form.release();

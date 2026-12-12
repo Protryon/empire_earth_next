@@ -1450,7 +1450,7 @@ fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_remova
         assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     let mut host = FakeHudHost::idle();
-    // A HUD with no toolkit hover has no native help strip row.
+    // The database row only supplies the help strip layout.
     host.visible_ctls.remove(&CTL_HELP_INFO);
     let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
     let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
@@ -1459,6 +1459,14 @@ fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_remova
     assert_eq!(help(&screen), None);
     screen.set_pointer(point, true, DESIGN, 2);
     assert_eq!(help(&screen).as_deref(), Some("Diplomacy"));
+    // Hover changes restart the delay. Snapshot changes refresh text in place.
+    let update = |s: &mut HudScreen, text: &str| {
+        s.snapshot.controls.iter_mut().find(|ctl| ctl.index == CTL_DIPLOMACY).unwrap().help = text.to_owned();
+    };
+    update(&mut screen, "changed price");
+    screen.set_pointer(point, true, DESIGN, 2);
+    assert_eq!(help(&screen).as_deref(), Some("changed price"));
+    update(&mut screen, "Diplomacy");
     screen.set_pointer(point, false, DESIGN, 3);
     assert!(screen.button_help.is_none());
     screen.set_pointer(point, true, DESIGN, 4);

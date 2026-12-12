@@ -46,8 +46,6 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
             crate::screens::hud_bodies_ffi::ee_screens_mfb_destroy(form as usize);
             return Some(0);
         }
-        // (an empty `ret` in the original)
-        S::SetHelpTextPopupLocation => return Some(0),
         _ => return None,
     };
     // the keyboard mode of the form's interface state (`mKeyboardModes[mUIState]`)

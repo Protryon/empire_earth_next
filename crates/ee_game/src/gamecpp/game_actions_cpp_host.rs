@@ -848,11 +848,6 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             }
             0
         }
-        EE_SCREENS_GAH_E_HELP => {
-            let form = rec::ui_manager().mScenarioEditorForm;
-            ee_ui::direct::form_call(form, ee_ui::formobj::EeUiFormCall::UpdateHelpString, 0, 0);
-            0
-        }
         EE_SCREENS_GAH_E_POST406 => {
             #[cfg(not(test))]
             {

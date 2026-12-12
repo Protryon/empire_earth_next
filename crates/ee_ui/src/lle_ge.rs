@@ -97,9 +97,6 @@ ops! {
 // ---- Batch A: remaining toolkit C++ shims moved to Rust (User Interface.cpp) ----
 
 thread_local! {
-    /// `sUIFormHelpString`: the UI thread's shared help string.
-    static HELP_STRING: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
-        const { core::cell::RefCell::new(None) };
     /// `sUIManagerKey`: the UI thread's translated key character.
     static MANAGER_KEY: core::cell::RefCell<Option<ee_base::ustring::EeUWideStringObj>> =
         const { core::cell::RefCell::new(None) };
@@ -141,23 +138,6 @@ pub(crate) fn form_translated_key(form: usize, repeat: i32) -> i32 {
             core::ptr::null_mut(),
         ) as i32
     }
-}
-
-pub(crate) fn form_help_clear() {
-    with_tl_wstr(&HELP_STRING, |s| {
-        // SAFETY: live record
-        unsafe { ee_base::ustring::ee_uwstring_assign_text(s.rec, c"".as_ptr()) };
-    });
-}
-
-/// Deliver the current virtual GetHelpString result before the UI thread reuses it.
-pub(crate) fn publish_help(sink: fn(&[u8], u32), delay_ms: u32) {
-    with_tl_wstr(&HELP_STRING, |s| sink(s.bytes(), delay_ms));
-}
-
-pub(crate) fn control_help_string(control: usize) -> bool {
-    // the virtual call (`CTL(control)->GetHelpString(sUIFormHelpString)`), not `UIControl`'s base body
-    with_tl_wstr(&HELP_STRING, |s| crate::ctlslots::help_string(control as Cpp, s as *mut _ as isize))
 }
 
 pub(crate) fn event_initialize(event: usize) {
