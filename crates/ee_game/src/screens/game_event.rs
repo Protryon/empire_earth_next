@@ -94,7 +94,6 @@ mod tests {
 }
 
 /// Bindings retain the events they can fire, independently of the active form.
-#[cfg(not(test))]
 pub(crate) mod shortcuts {
     use crate::screens::obj_direct;
     use core::{ffi::c_void, ptr};
@@ -133,7 +132,38 @@ pub(crate) mod shortcuts {
         }
     }
 
+    #[cfg(not(test))]
     pub(crate) fn load(file: &mut ee_base::fs::CppFile) {
         hotkeyobj::create_all(file, &Bindings);
+    }
+
+    #[test]
+    fn copied_shortcut_owns_its_event_and_can_remove_itself_while_firing() {
+        use ee_base::input::hotkey::HotKeyEvent;
+        use std::sync::Arc;
+
+        #[derive(Debug)]
+        struct RemoveSelf(Arc<()>);
+
+        impl super::Event for RemoveSelf {
+            unsafe fn process(&self, form: *mut c_void, entity: *mut c_void) -> i32 {
+                assert_eq!(form.addr(), 0x50);
+                EeUiHotKey::destroy(HotKey(entity.addr()));
+                assert_eq!(Arc::strong_count(&self.0), 2);
+                0
+            }
+        }
+
+        let probe = Arc::new(());
+        let event = super::event_new(3, 42, RemoveSelf(Arc::clone(&probe))) as usize;
+        let source = new();
+        hotkeyobj::hotkey(source).unwrap().set_event(HotKeyEvent::JustPressed, event);
+        obj_direct::ref_release(event);
+        let bound = copy(0x50, source);
+        EeUiHotKey::destroy(source);
+        assert_eq!(Arc::strong_count(&probe), 2);
+        Bindings.process(bound, event);
+        assert!(hotkeyobj::hotkey(bound).is_none());
+        assert_eq!(Arc::strong_count(&probe), 1);
     }
 }

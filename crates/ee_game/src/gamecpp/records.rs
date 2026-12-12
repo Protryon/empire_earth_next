@@ -263,7 +263,8 @@ pub fn cp_fields_mut<'a>(c: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
 }
 
 /// The shared handler for a live game event.
-pub fn ui_event<'a>(event: P) -> &'a crate::screens::game_event::Record {
+#[cfg(not(test))]
+pub(crate) fn ui_event<'a>(event: P) -> &'a crate::screens::game_event::Record {
     // SAFETY: the caller holds a reference to a live event for the borrow.
     unsafe { &*at_head(event, 0) }
 }
