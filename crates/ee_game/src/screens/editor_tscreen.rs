@@ -108,6 +108,45 @@ impl ConditionHour {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConditionPlayer {
+    Primary,
+    Other,
+}
+
+/// Conditions offer the same player groups for each of their two selectors.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConditionPlayers {
+    /// The player list is empty until the condition screen is activated.
+    pub count: Option<u32>,
+    pub lines: [Option<u32>; 2],
+}
+
+impl ConditionPlayers {
+    pub(crate) fn list(self) -> crate::screens::shells::PlayerList {
+        crate::screens::shells::PlayerList {
+            count: self.count.unwrap_or_default(),
+            flags: if self.count.is_some() { 0xde } else { 0 },
+        }
+    }
+
+    pub fn select(&mut self, index: usize, line: u32) {
+        if line < self.list().len() {
+            if let Some(slot) = self.lines.get_mut(index) {
+                *slot = Some(line);
+            }
+        }
+    }
+
+    pub fn player(self, index: usize) -> u32 {
+        self.list().player_of(self.lines[index].unwrap_or(u32::MAX))
+    }
+
+    pub fn set_player(&mut self, index: usize, player: u32) {
+        self.select(index, self.list().line_of(player));
+    }
+}
+
 /// A condition dropdown retains its options when hidden. The two player attributes share
 /// the same list, with independent selections.
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
@@ -164,6 +203,7 @@ impl ConditionTrigger {
 pub struct TriggerDraft {
     pub effect_amount: EffectAmount,
     pub chat: std::sync::Arc<[u8]>,
+    pub condition_players: ConditionPlayers,
     pub choices: [ConditionChoice; 3],
     pub condition_trigger: ConditionTrigger,
     pub condition_captions: crate::screens::editor_conditions::ConditionCaptions,
@@ -195,6 +235,11 @@ impl EffectAmount {
 }
 
 impl TriggerDraft {
+    pub fn set_comparison(&mut self, compare: bool) {
+        self.compare_player_attribute = compare;
+        self.choices[2].visible = compare;
+    }
+
     pub(crate) fn show_game_fields(&mut self) {
         let [difficulty, elapsed, hour] = self.condition_checks;
         self.choices[0].visible = difficulty;

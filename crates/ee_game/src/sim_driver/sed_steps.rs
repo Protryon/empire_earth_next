@@ -869,7 +869,7 @@ pub fn step(w: &[String]) -> Step {
         "cctl" => Box::new(|_: &mut Vec<String>| {
             // cctl edit|text INDEX TEXT | player|combo|scen INDEX LINE: a condition control's text typed ('_' a
             // space) or its line set (no event: the next Store reads them)
-            let t = x::condition_controls();
+            #[cfg(not(test))]
             let i = l(2) as usize;
             #[cfg(not(test))]
             let text = spaced(w.get(3));
@@ -887,7 +887,10 @@ pub fn step(w: &[String]) -> Step {
                     });
                 }
                 "player" => {
-                    x::shell_op(t.players[i], EE_SCREENS_SKOP_SET_SELECTED_PLAYER, l(3) as u32 as i64, 0);
+                    #[cfg(not(test))]
+                    crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
+                        m.trigger_draft.condition_players.set_player(i, l(3) as u32)
+                    });
                 }
                 "scen" =>
                 {
@@ -1030,6 +1033,14 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
+                use crate::screens::editor_tscreen::ConditionPlayer;
+                if let Some(role) = match (w1, strtoul_0(w1)) {
+                    ("%171", _) | (_, 0x92e) => Some(ConditionPlayer::Primary),
+                    ("%172", _) | (_, 0x92f) => Some(ConditionPlayer::Other),
+                    _ => None,
+                } {
+                    return crate::screens::editor_tabsx::select_condition_player(x::editor(), role, l(2) as u32);
+                }
                 let slot = match (w1, strtoul_0(w1)) {
                     ("%156", _) | (_, 0x933) => Some(0),
                     ("%157", _) | (_, 0x934) => Some(1),

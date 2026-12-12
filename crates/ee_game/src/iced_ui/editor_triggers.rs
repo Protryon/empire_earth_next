@@ -47,6 +47,7 @@ use crate::screens::editor_trigger::{
     EE_SCREENS_SETR_REMOVE_SECOND_CONDITION, EE_SCREENS_SETR_REMOVE_SECOND_EFFECT,
     EE_SCREENS_SETR_SECOND_CONDITION_OPERATOR, EE_SCREENS_SETR_SECOND_EFFECT_OPERATOR,
 };
+use crate::screens::editor_tscreen::ConditionPlayer;
 use crate::screens::scenario_editor::{
     EE_SCREENS_SE_ALPHA_SORT, EE_SCREENS_SE_CENTER_CAMERA_ON_AREA, EE_SCREENS_SE_CHANGE_EFFECT_ACTION,
     EE_SCREENS_SE_CLEAR_ADD_LINE, EE_SCREENS_SE_DEC_PRIORITY, EE_SCREENS_SE_DELETE_ENTRY,
@@ -820,6 +821,30 @@ impl Snapshot {
                     });
                 }
             }
+            let player_rects: &[[f32; 4]] = match condition_type {
+                ConditionType::PlayerAttribute if draft.compare_player_attribute => {
+                    &[[4.0, 646.0, 153.0, 665.0], [506.0, 646.0, 655.0, 665.0]]
+                }
+                ConditionType::PlayerAttribute | ConditionType::PlayerTechnology => &[[4.0, 646.0, 153.0, 665.0]],
+                ConditionType::PlayerDiplomacy => &[[4.0, 666.0, 153.0, 685.0], [163.0, 666.0, 312.0, 685.0]],
+                _ => &[],
+            };
+            for (index, &rect) in player_rects.iter().enumerate() {
+                let selected = draft.condition_players.lines[index].map(|v| v as usize);
+                let lines = player_labels(host, draft.condition_players.list());
+                let text = selected.and_then(|i| lines.get(i)).cloned().unwrap_or_default();
+                detail_controls.push(DetailControl {
+                    id: CTL_CONDITION_PLAYER_COMBO + index as u32,
+                    kind: DetailControlKind::Combo,
+                    rect,
+                    text,
+                    checked: false,
+                    centered: false,
+                    lines,
+                    selected,
+                    thumb: None,
+                });
+            }
             for (index, choice) in draft.choices.iter().enumerate() {
                 if !choice.visible {
                     continue;
@@ -1075,7 +1100,10 @@ fn object_number(id: u32) -> Option<ObjectNumber> {
 }
 
 fn object_players(host: &mut impl EditorTriggersHost, fields: &ObjectFields, role: ObjectPlayer) -> Vec<String> {
-    let list = role.list(fields);
+    player_labels(host, role.list(fields))
+}
+
+fn player_labels(host: &mut impl EditorTriggersHost, list: crate::screens::shells::PlayerList) -> Vec<String> {
     (0..list.len())
         .map(|row| String::from_utf8_lossy(&list.label(row, |id| host.string(id).into_bytes())).into_owned())
         .collect()
@@ -1509,6 +1537,14 @@ fn read_condition_props(
     ty: ConditionType,
     draft: &crate::screens::editor_tscreen::TriggerDraft,
 ) -> Vec<PropertyRow> {
+    let player_row = |host: &mut _, id, label, index: usize| PropertyRow {
+        id,
+        label: tr(host, label),
+        value: PropertyValue::Cycle {
+            options: player_labels(host, draft.condition_players.list()),
+            selected: draft.condition_players.lines[index].unwrap_or(0) as usize,
+        },
+    };
     let choice_row = |id, label, index: usize| {
         let choice = &draft.choices[index];
         PropertyRow {
@@ -1536,7 +1572,7 @@ fn read_condition_props(
             },
         ],
         ConditionType::PlayerAttribute => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO)),
+            player_row(host, 1, IDS_SE_PLAYER, 0),
             choice_row(2, tr(host, IDS_ATTRIBUTE), 0),
             choice_row(3, tr(host, IDS_STATE), 1),
             PropertyRow {
@@ -1550,10 +1586,9 @@ fn read_condition_props(
                 value: PropertyValue::Number { value: draft.number(0) as i32, min: 0, max: 100000, step: 50 },
             },
         ],
-        ConditionType::PlayerTechnology => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO)),
-            choice_row(2, tr(host, IDS_TECHNOLOGY), 0),
-        ],
+        ConditionType::PlayerTechnology => {
+            vec![player_row(host, 1, IDS_SE_PLAYER, 0), choice_row(2, tr(host, IDS_TECHNOLOGY), 0)]
+        }
         ConditionType::TriggerAttribute => vec![
             target_row(tr(host, IDS_TARGET_TRIGGER)),
             PropertyRow { id: 2, label: tr(host, IDS_IS_ON), value: PropertyValue::Toggle(draft.condition_checks[0]) },
@@ -1564,8 +1599,8 @@ fn read_condition_props(
             },
         ],
         ConditionType::PlayerDiplomacy => vec![
-            read_combo_row(host, (1, IDS_SE_PLAYER, CTL_CONDITION_PLAYER_COMBO)),
-            read_combo_row(host, (2, IDS_TOWARDS, CTL_CONDITION_PLAYER2_COMBO)),
+            player_row(host, 1, IDS_SE_PLAYER, 0),
+            player_row(host, 2, IDS_TOWARDS, 1),
             choice_row(3, tr(host, IDS_DIPLOMACY), 0),
         ],
         ConditionType::GameAttribute => {
@@ -1799,6 +1834,7 @@ pub enum Action {
     CompareConditionPlayer(bool),
     SetConditionCheck(usize, bool),
     SetConditionTrigger(usize),
+    SetConditionPlayer(ConditionPlayer, u32),
     SetConditionChoice(usize, usize),
     SetObjectFlag(ObjectFlag, bool),
     SetObjectChoice(ObjectChoice, u32),
@@ -2237,6 +2273,16 @@ impl EditorTriggersScreen {
                         dc.text = txt.clone();
                     }
                 }
+                if matches!(control, CTL_CONDITION_PLAYER_COMBO | CTL_CONDITION_PLAYER2_COMBO) {
+                    return vec![Action::SetConditionPlayer(
+                        if control == CTL_CONDITION_PLAYER_COMBO {
+                            ConditionPlayer::Primary
+                        } else {
+                            ConditionPlayer::Other
+                        },
+                        line as u32,
+                    )];
+                }
                 if (CTL_CONDITION_COMBO_0..=CTL_CONDITION_COMBO_2).contains(&control) {
                     return vec![Action::SetConditionChoice((control - CTL_CONDITION_COMBO_0) as usize, line)];
                 }
@@ -2440,6 +2486,15 @@ impl EditorTriggersScreen {
             }
             (TriggerSubScreen::Conditions, PropertyChange::Cycle(id, line)) => {
                 let index = match (self.snapshot.condition_type, *id) {
+                    (
+                        ConditionType::PlayerAttribute
+                        | ConditionType::PlayerTechnology
+                        | ConditionType::PlayerDiplomacy,
+                        1,
+                    ) => return vec![Action::SetConditionPlayer(ConditionPlayer::Primary, *line as u32)],
+                    (ConditionType::PlayerDiplomacy, 2) => {
+                        return vec![Action::SetConditionPlayer(ConditionPlayer::Other, *line as u32)]
+                    }
                     (
                         ConditionType::PlayerAttribute | ConditionType::PlayerTechnology | ConditionType::GameAttribute,
                         2,
@@ -3130,7 +3185,11 @@ impl EditorTriggersScreen {
                         0x847 => Some(4),
                         _ => None,
                     };
-                    let combo: Element<'_, Message, R> = if dc.id == CTL_CONDITION_COMBO_0 {
+                    let combo: Element<'_, Message, R> = if dc.id == CTL_CONDITION_PLAYER_COMBO {
+                        ProbeWrap::new("et_condition_player", dc.text.as_str(), combo).into()
+                    } else if dc.id == CTL_CONDITION_PLAYER2_COMBO {
+                        ProbeWrap::new("et_condition_player2", dc.text.as_str(), combo).into()
+                    } else if dc.id == CTL_CONDITION_COMBO_0 {
                         ProbeWrap::new("et_condition_choice", dc.text.as_str(), combo).into()
                     } else if dc.id == CTL_CONDITION_COMBO_1 {
                         ProbeWrap::new("et_condition_operator", dc.text.as_str(), combo).into()
@@ -3423,6 +3482,8 @@ impl EditorTriggersScreen {
                     ProbeWrap::new(key, self.snapshot.area_mode_labels[mode as usize].as_str(), row_button).into()
                 } else if let Some(key) = type_key {
                     ProbeWrap::new(key, "", row_button).into()
+                } else if matches!(open_id, CTL_CONDITION_PLAYER_COMBO | CTL_CONDITION_PLAYER2_COMBO) {
+                    ProbeWrap::new("et_condition_player_option", "", row_button).into()
                 } else if (CTL_CONDITION_COMBO_0..=CTL_CONDITION_COMBO_2).contains(&open_id) {
                     ProbeWrap::new("et_condition_option", "", row_button).into()
                 } else if open_id == CTL_CONDITION_SCEN_COMBO {

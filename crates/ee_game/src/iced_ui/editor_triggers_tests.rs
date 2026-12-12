@@ -238,6 +238,26 @@ fn check_snapshot(ui: &mut Simulator<'_, Message, Theme, Cpu>, name: &str) -> St
 // =====================================================================================================================
 
 #[test]
+fn diplomacy_uses_both_player_lists_and_their_separate_selections() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(1);
+    h.trigger_types.condition = 5;
+    h.draft.condition_players.count = Some(2);
+    h.draft.condition_players.set_player(0, 1);
+    h.draft.condition_players.set_player(1, 8);
+    let snapshot = Snapshot::read(&mut h);
+    let target = snapshot.detail_controls.iter().find(|d| d.id == CTL_CONDITION_PLAYER2_COMBO).unwrap();
+    assert_eq!(target.lines.len(), 7);
+    assert_eq!(target.selected, Some(6));
+    assert_eq!(target.rect, [163.0, 666.0, 312.0, 685.0]);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snapshot);
+    assert_eq!(
+        screen.update(Message::SelectDetailCombo { control: CTL_CONDITION_PLAYER2_COMBO, line: 2 }),
+        vec![Action::SetConditionPlayer(ConditionPlayer::Other, 2)]
+    );
+}
+
+#[test]
 fn trigger_attribute_dropdown_uses_the_draft_for_display_and_selection() {
     let mut h = FakeTriggersHost::sample();
     h.active_sub = Some(1);

@@ -974,11 +974,6 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
     let mut push = |id: u32, kind: K, centered: bool| out.extend(read_control(form, id, kind, centered));
 
     match sub {
-        Sub::Conditions => {
-            for id in [0x92e, 0x92f] {
-                push(id, K::Combo, false);
-            }
-        }
         Sub::Effects => {
             for id in 0x96a..=0x976 {
                 push(id, K::Label, false);
@@ -1002,7 +997,7 @@ fn read_detail_controls(form: Cpp, sub: editor_triggers::TriggerSubScreen) -> Ve
                 push(id, K::List, false);
             }
         }
-        Sub::Triggers | Sub::Objects | Sub::Areas => {}
+        Sub::Triggers | Sub::Conditions | Sub::Objects | Sub::Areas => {}
     }
 
     out
@@ -1045,6 +1040,9 @@ pub(crate) fn dispatch_editor_triggers_action(form: Cpp, action: editor_triggers
                     choice.select(line);
                 }
             })
+        }
+        editor_triggers::Action::SetConditionPlayer(index, line) => {
+            crate::screens::editor_tabsx::select_condition_player(form as usize, index, line)
         }
         editor_triggers::Action::SetConditionTrigger(line) => {
             crate::screens::editor_tabsx::select_condition_trigger(form as usize, line)

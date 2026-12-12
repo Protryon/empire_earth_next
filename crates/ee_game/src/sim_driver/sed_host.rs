@@ -330,10 +330,6 @@ mod screens_sys {
         let _ = (tab, unit);
         fwd_unsafe!(crate::screens::editor_unit_ffi::ee_screens_seun_set_under_mouse(tab as *const _, unit))
     }
-    pub fn ee_screens_secd_handle(screen: usize) -> usize {
-        let _ = screen;
-        fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_secd_handle(screen as *const _) as usize)
-    }
     pub fn ee_screens_sefx_handle(screen: usize) -> usize {
         let _ = screen;
         fwd_unsafe!(crate::screens::editor_subscreens_ffi::ee_screens_sefx_handle(screen as *const _) as usize)
@@ -1293,12 +1289,6 @@ pub fn process_event(event: usize, control: usize) {
     h(O::ProcessEvent, event, &[control as i64]);
 }
 
-/// The trigger tab's condition screen's controls (EESETSConditionControls: 2 pointers).
-#[repr(C)]
-pub struct CondControls {
-    pub players: [usize; 2],
-}
-
 /// The effect screen's controls (EESETSEffectControls: 44 pointers).
 #[repr(C)]
 pub struct EffControls {
@@ -1316,15 +1306,9 @@ pub struct EffControls {
     pub lists: [usize; 2],
 }
 
-/// The condition screen's controls.
-pub fn condition_controls() -> &'static CondControls {
-    // SAFETY: the screen's shared controls (EESETSConditionControls, pointers only), alive while the editor is
-    gc::records::at_head_mut::<CondControls>(ee_screens_secd_handle(trigger_sub(1)), 0)
-}
-
 /// The effect screen's controls.
 pub fn effect_controls() -> &'static EffControls {
-    // SAFETY: as condition_controls
+    // SAFETY: The effect control table remains alive while the editor is open.
     gc::records::at_head_mut::<EffControls>(ee_screens_sefx_handle(trigger_sub(2)), 0)
 }
 
@@ -1477,7 +1461,6 @@ mod tests {
 
     #[test]
     fn layouts() {
-        assert_eq!(std::mem::size_of::<CondControls>(), 2 * std::mem::size_of::<usize>());
         assert_eq!(
             std::mem::size_of::<EffControls>(),
             crate::screens::editor_effects::EE_SCREENS_SEET_EFFECT_SLOTS * std::mem::size_of::<usize>()

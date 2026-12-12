@@ -464,15 +464,20 @@ pub(crate) fn statement_action(form: usize, action: crate::screens::editor_trigg
     }
 }
 
+#[cfg(not(test))]
+fn refresh_trigger_screen(form: usize) {
+    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
+    if tab != 0 {
+        calls::sets_call(tab, crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN, 0);
+    }
+}
+
 /// PlayerCombo::ChangeSelection refreshed the current trigger page. Release the
 /// model lock before refreshing because this callback can read the same form.
 #[cfg(not(test))]
 pub(crate) fn select_object_player(form: usize, role: crate::screens::editor_object::ObjectPlayer, line: u32) {
     crate::screens::editor_form_ffi::update_model(form, |m| role.select(&mut m.object_fields, line));
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
-    if tab != 0 {
-        calls::sets_call(tab, crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN, 0);
-    }
+    refresh_trigger_screen(form);
 }
 
 #[cfg(not(test))]
@@ -502,21 +507,21 @@ pub(crate) fn select_object_category(
 
 #[cfg(not(test))]
 pub(crate) fn compare_condition_player(form: usize, compare: bool) {
-    use crate::screens::editor_subscreens::EE_SCREENS_SESC_COMPARE_PLAYER;
-    crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.compare_player_attribute = compare);
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
-    if tab != 0 {
-        calls::sets_sub_op(tab, TABSX_SCREEN_CONDITION, EE_SCREENS_SESC_COMPARE_PLAYER, 0, 0);
-    }
+    crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.set_comparison(compare));
+}
+
+#[cfg(not(test))]
+pub(crate) fn select_condition_player(form: usize, role: crate::screens::editor_tscreen::ConditionPlayer, line: u32) {
+    crate::screens::editor_form_ffi::update_model(form, |m| {
+        m.trigger_draft.condition_players.select(role as usize, line)
+    });
+    refresh_trigger_screen(form);
 }
 
 #[cfg(not(test))]
 pub(crate) fn select_condition_trigger(form: usize, index: usize) {
     crate::screens::editor_form_ffi::update_model(form, |m| m.trigger_draft.condition_trigger.select(index));
-    let tab = tab_of(&mut crate::screens::editor_sefmx::cpp, form, TABSX_TAB_TRIGGERS);
-    if tab != 0 {
-        calls::sets_call(tab, crate::screens::editor_tscreen_ffi::EE_SCREENS_SETS_REFRESH_SCREEN, 0);
-    }
+    refresh_trigger_screen(form);
 }
 
 #[cfg(not(test))]
