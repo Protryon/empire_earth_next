@@ -453,8 +453,11 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             }
             EE_SCREENS_SELTX_SPEC_FILE => {
                 // `SetFile(text)`: the text p2's a2 bytes
-                let t =
-                    crate::screens::game_cpp::EeScreensShimText { ptr: cptr::<u8>(p[2] as usize), len: a[2] as usize };
+                let data = cptr::<u8>(p[2]);
+                // SAFETY: the editor passes a2 readable bytes at p2 for this operation.
+                let bytes =
+                    if data.is_null() || a[2] <= 0 { &[] } else { core::slice::from_raw_parts(data, a[2] as usize) };
+                let t = crate::screens::game_cpp::EeScreensShimText::of(bytes);
                 crate::screens::fs_direct::spec_set_file(p[1], t);
                 0
             }

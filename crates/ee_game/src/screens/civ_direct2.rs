@@ -180,8 +180,7 @@ fn c_text(t: EeScreensShimText) -> CString {
 }
 
 fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
-    // SAFETY: an out text is a live Vec<u8> for the call
-    unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, bytes.as_ptr(), bytes.len()) }
+    o.0.extend_from_slice(bytes);
 }
 
 pub(crate) fn cbh_f_volume() {
@@ -269,8 +268,7 @@ pub(crate) fn civl_open(s: usize) -> i32 {
 
 /// `spec->GetLength(*out)`.
 pub(crate) fn civl_length(s: usize, out: EeScreensShimULongOut) -> i32 {
-    // SAFETY: a live C++ file; the out number is writable
-    unsafe { cppfile::file_length(s as *mut c_void, out.0) as i32 }
+    CppFile(s as *mut c_void).length(out.0)
 }
 
 pub(crate) fn civl_buffer_resize(size: u64) {
@@ -401,10 +399,10 @@ use crate::screens::civ_load::{load_civilization, upgrades_of};
 /// or the relative one (`"Civilizations\\"`).
 pub(crate) fn civl_directory(user: bool, o: EeScreensShimOut) {
     if user {
-        cbh_startup_directory(o);
-        shim_out(o, b"Users\\default\\");
+        o.0.extend_from_slice(startup_path(true).bytes());
+        o.0.extend_from_slice(b"Users\\default\\");
     }
-    shim_out(o, b"Civilizations\\");
+    o.0.extend_from_slice(b"Civilizations\\");
 }
 
 /// CVLD (TEST ONLY: the capture's record of one load; `out_name` the `UWideString*` as a C string).
@@ -436,13 +434,8 @@ pub(crate) fn civl_capture(
 }
 
 /// A shim text's bytes.
-fn raw_bytes(t: &EeScreensShimText) -> &[u8] {
-    if t.len == 0 || t.ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: a text lives for the call it is handed to
-        unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
-    }
+fn raw_bytes<'a>(t: &EeScreensShimText<'a>) -> &'a [u8] {
+    t.bytes()
 }
 
 /// `new EEMRecord(kind, {player, points, upgrades, name})` (`name` a `UWideString*`): a civilization's upgrades

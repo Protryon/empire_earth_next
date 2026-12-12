@@ -64,11 +64,9 @@ pub(crate) fn md_order_at_none(x: f32, y: f32) {
         core::ptr::null_mut(),
     );
 }
-/// `ee_physics_minutes_and_seconds(gPhysics, minutes, seconds, time)`.
+/// Split the HUD timer into whole minutes and remaining seconds.
 pub(crate) fn mg_minutes_seconds(time: u32, minutes: EeScreensShimULongOut, seconds: EeScreensShimULongOut) {
-    let physics = get!(gPhysics);
-    // SAFETY: the live physics; the caller's outs
-    unsafe { crate::physics::ee_physics_minutes_and_seconds(physics, minutes.0, seconds.0, time as _) }
+    (*minutes.0, *seconds.0) = crate::physics::minutes_and_seconds(get!(gPhysics), time);
 }
 pub(crate) fn ug_collect_computers() {
     ee_sim::ai::next_game::schedule::ee_ai_collect_computer_players()

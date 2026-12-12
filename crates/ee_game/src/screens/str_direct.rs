@@ -33,7 +33,7 @@ use ee_base::ustring::{EeUString, EeUStringObj, EeUWideString};
 use ee_base::util::strings::resource_string_for_get;
 
 use crate::gamecpp::global_objects as gobj;
-use crate::screens::game_cpp::{ee_screens_shim_out, EeScreensShimOut, EeScreensShimText};
+use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::hud_direct::CppWide;
 use crate::screens::scratch::{ee_screens_scratch, plain_slot, slot_get, EeScreensScratch as S};
 
@@ -80,16 +80,10 @@ pub(crate) fn ustring_at(p: *const c_void) -> *mut EeUString {
     }
 }
 
-/// The bytes handed out (`ee_screens_shim_out`).
-pub(crate) fn out_bytes(o: EeScreensShimOut, text: *const c_char, length: usize) {
-    // SAFETY: an out text is a live Vec<u8> for the call; `text` holds `length` bytes
-    unsafe { ee_screens_shim_out(o.0, text as *const u8, length) };
-}
-
 /// `EEShimOut(out, wide)`: its first `GetTCHARLength()` bytes.
 pub(crate) fn out_wide(o: EeScreensShimOut, w: *const EeUWideString) {
     let value = CppWide { rec: w.cast_mut() };
-    out_bytes(o, value.string(), value.byte_length() as usize);
+    o.0.extend_from_slice(value.bytes());
 }
 
 /// Constructing a wide string from a C string preserves all bytes through the first terminator.
@@ -97,7 +91,7 @@ pub(crate) fn out_wide_of_text(o: EeScreensShimOut, text: *const c_char) {
     if !text.is_null() {
         // SAFETY: the caller's C string lives for this call.
         let bytes = unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes();
-        out_bytes(o, text, bytes.len());
+        o.0.extend_from_slice(bytes);
     }
 }
 
@@ -105,7 +99,7 @@ pub(crate) fn out_wide_of_text(o: EeScreensShimOut, text: *const c_char) {
 pub(crate) fn out_ustring(o: EeScreensShimOut, s: *const EeUString) {
     let value = EeUStringObj { rec: s.cast_mut() };
     let text = value.as_cstr();
-    out_bytes(o, text.as_ptr(), text.to_bytes().len());
+    o.0.extend_from_slice(text.to_bytes());
 }
 
 /// `x = UWideString()` empties the string while keeping its buffer.
@@ -129,12 +123,7 @@ fn get_string(id: i32, w: *mut EeUWideString) -> i32 {
 
 /// A text handed in, NUL-terminated (`std::string(ptr, len).c_str()`: cut at its first NUL).
 pub(crate) fn shim_c_text(t: EeScreensShimText) -> Vec<u8> {
-    let bytes: &[u8] = if t.len == 0 || t.ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: a shim's text lives for the call it is handed to
-        unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
-    };
+    let bytes = t.bytes();
     ee_base::plat_ui::font::c_terminated(bytes)
 }
 
@@ -460,7 +449,7 @@ fn list_with_extension(path: *const c_void, extension: *mut c_void, list: S) {
 fn out_name(o: EeScreensShimOut, list: S, index: u32) {
     with_names(list, |n| {
         let s = &n.names()[index as usize];
-        out_bytes(o, s.as_ptr(), s.as_bytes().len());
+        o.0.extend_from_slice(s.as_bytes());
     });
 }
 

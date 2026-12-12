@@ -9,18 +9,13 @@ use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::ui_objects;
 
 /// A text handed in (the bytes of the call).
-fn text(t: EeScreensShimText) -> &'static [u8] {
-    if t.len == 0 || t.ptr.is_null() {
-        return &[];
-    }
-    // SAFETY: a shim's text lives for the call it is handed to (and this one's use ends inside it)
-    unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
+fn text(t: EeScreensShimText<'_>) -> &[u8] {
+    t.bytes()
 }
 
 /// The out text's bytes appended (`EEShimOut`).
 fn out(o: EeScreensShimOut, bytes: &[u8]) {
-    // SAFETY: an out text is a live Vec<u8> for the call
-    unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, bytes.as_ptr(), bytes.len()) };
+    o.0.extend_from_slice(bytes);
 }
 
 // ---- forms and the manager

@@ -24,12 +24,8 @@ use crate::civilization::EeGameCivFields;
 use crate::screens::game_cpp::{Cpp as _, EeScreensShimText, Ffi};
 
 /// A text handed in (the bytes of the call).
-fn text(t: EeScreensShimText) -> &'static [u8] {
-    if t.len == 0 || t.ptr.is_null() {
-        return &[];
-    }
-    // SAFETY: a shim's text lives for the call it is handed to (and this one's use ends inside it)
-    unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
+fn text(t: EeScreensShimText<'_>) -> &[u8] {
+    t.bytes()
 }
 
 // ---- EECivilizationBuilder.cpp's builder host (civ_host.rs)

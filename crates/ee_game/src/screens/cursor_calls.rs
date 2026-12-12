@@ -29,8 +29,8 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, ctx: usize, op: u32, a: u32, b: u
             if c.cur_t_has_complex(ctx) && c.cur_t_has_model(ctx) {
                 let scale = c.cur_t_scale(ctx);
                 let mut point = [0.0f32; 3];
-                c.cur_t_default_point(ctx, F32Out(point.as_mut_ptr()));
-                c.cur_t_place(ctx, point[0] * scale, point[1] * scale, point[2] * scale, F32Out(aim.as_mut_ptr()));
+                c.cur_t_default_point(ctx, F32Out(&mut point));
+                c.cur_t_place(ctx, point[0] * scale, point[1] * scale, point[2] * scale, F32Out(&mut aim));
             } else {
                 aim[0] = c.cur_t_tile_x(ctx) as f32 + 0.5;
                 aim[1] = c.cur_t_tile_y(ctx) as f32 + 0.5;

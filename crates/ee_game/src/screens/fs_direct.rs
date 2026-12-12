@@ -20,12 +20,7 @@ use crate::screens::scratch::{ee_screens_scratch, plain_slot, slot_get, EeScreen
 
 /// A shim's text cut at its first NUL, NUL-terminated (`UString(std::string(bytes).c_str())`'s).
 fn c_text(t: EeScreensShimText) -> Vec<u8> {
-    let bytes = if t.len == 0 || t.ptr.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: a shim's text lives for the call it is handed to
-        unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
-    };
+    let bytes = t.bytes();
     bytes.iter().copied().take_while(|&b| b != 0).chain([0]).collect()
 }
 
@@ -80,8 +75,7 @@ fn set_file(s: *mut EeFsSpec, t: EeScreensShimText) {
 pub(crate) fn spec_file(s: usize, o: EeScreensShimOut) {
     let file = CppFile(s as *mut c_void);
     let b = file.file_name_bytes();
-    // SAFETY: an out text is a live Vec<u8> for the call
-    unsafe { crate::screens::game_cpp::ee_screens_shim_out(o.0, b.as_ptr(), b.len()) }
+    o.0.extend_from_slice(b);
 }
 
 pub(crate) fn spec_set_file(s: usize, t: EeScreensShimText) {
@@ -253,7 +247,14 @@ pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimPtrOut) 
     let name = OwnedUString::from_bytes(&c_text(file));
     let path = path_of(get!(gDataPath) as usize);
     // SAFETY: the game's data path (set before the screens run); the out pointer of the call
-    unsafe { path_obj::ee_fs_path_find_file(path, &name.0, out.0 as *mut *mut EeFsSpec, core::ptr::null_mut()) as i32 }
+    unsafe {
+        path_obj::ee_fs_path_find_file(
+            path,
+            &name.0,
+            core::ptr::from_mut(out.0).cast::<*mut EeFsSpec>(),
+            core::ptr::null_mut(),
+        ) as i32
+    }
 }
 
 /// `gDataPath->AddArchive(*archive, true)`.
@@ -391,8 +392,7 @@ pub(crate) fn cem_file_open() -> i64 {
 
 /// `file->GetLength(*length)`.
 pub(crate) fn cem_file_length(length: crate::screens::game_cpp::EeScreensShimULongOut) -> i64 {
-    // SAFETY: the editor's live file; the out number of the call
-    unsafe { i64::from(cem_file().length(&mut *length.0)) }
+    i64::from(cem_file().length(length.0))
 }
 
 /// `file->Read(EEScratch<unsigned char>(kScratchCEMByte))`.

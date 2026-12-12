@@ -13,13 +13,8 @@ use crate::screens::hud_direct::{wide_bytes, BoxCallHead, FormCallHead};
 use crate::screens::scratch::EeScreensScratch as S;
 
 /// A shim's text (its bytes as handed over).
-fn text(t: EeScreensShimText) -> &'static [u8] {
-    if t.ptr.is_null() || t.len == 0 {
-        &[]
-    } else {
-        // SAFETY: a shim's text lives for the call it is handed to
-        unsafe { core::slice::from_raw_parts(t.ptr, t.len) }
-    }
+fn text(t: EeScreensShimText<'_>) -> &[u8] {
+    t.bytes()
 }
 
 // ---- the status box's value labels (the call record's held text)
@@ -99,7 +94,7 @@ fn mb_directory() -> *mut ee_base::fs::spec::EeFsSpec {
 /// `EEOpenSaveGameFile(name, "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
 fn open_save_game_file(name: &[u8]) -> i64 {
     use crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file;
-    let t = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };
+    let t = EeScreensShimText::of;
     // SAFETY: the texts for the call; the slot holds the found spec
     unsafe { ee_screenscpp_open_save_game_file(t(name), t(b""), scratch::<usize>(S::kScratchMBFile)) as i64 }
 }
@@ -361,7 +356,7 @@ pub(crate) fn uim_delete_dialog(dialog: usize) {
 
 /// `gUserInterface->AddChatLogEntry(text, 0)` (a white system line, posted).
 pub(crate) fn chat_line(t: &[u8]) {
-    crate::screens::es_direct::add_chat_log(EeScreensShimText { ptr: t.as_ptr(), len: t.len() }, 0);
+    crate::screens::es_direct::add_chat_log(EeScreensShimText::of(t), 0);
 }
 pub(crate) fn sbt_chat_add_string() {
     // SAFETY: the slot's live string

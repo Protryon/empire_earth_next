@@ -2035,14 +2035,16 @@ pub unsafe fn ee_physics_time_string(p: *mut c_void, out: *mut c_char, capacity:
 }
 
 /// `GetMinutesAndSeconds`: a game time in ms (0: the current one) as whole minutes and the seconds past them.
-///
-/// # Safety
-/// Both outputs are writable.
-pub unsafe fn ee_physics_minutes_and_seconds(p: *mut c_void, minutes: *mut u32, seconds: *mut u32, time: u32) {
+pub(crate) fn minutes_and_seconds(p: *mut c_void, time: u32) -> (u32, u32) {
     let time = if time == 0 { get!(this(p), mGameTime) as u32 } else { time };
-    let m = time / 1000 / 60;
-    *minutes = m;
-    *seconds = time.wrapping_sub(m.wrapping_mul(60000)) / 1000;
+    (time / 60_000, time / 1000 % 60)
+}
+
+#[test]
+fn explicit_hud_times_split_at_minute_boundaries() {
+    for (time, expected) in [(999, (0, 0)), (59_999, (0, 59)), (60_000, (1, 0)), (u32::MAX, (71582, 47))] {
+        assert_eq!(minutes_and_seconds(core::ptr::null_mut(), time), expected);
+    }
 }
 
 pub fn ee_physics_unit_swap_kind(p: *mut c_void, unit: *mut c_void) -> i32 {

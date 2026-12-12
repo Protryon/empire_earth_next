@@ -31,7 +31,11 @@ enum SdCmd<'a> {
     DialogShow(u32, *const c_void, *mut c_void, Option<Callback>, Option<Callback>, bool),
     LoadSound(&'a mut EeUStringObj),
     #[cfg(not(test))]
-    OpenSaveGame(crate::screens::game_cpp::EeScreensShimText, crate::screens::game_cpp::EeScreensShimText, *mut P),
+    OpenSaveGame(
+        crate::screens::game_cpp::EeScreensShimText<'a>,
+        crate::screens::game_cpp::EeScreensShimText<'a>,
+        *mut P,
+    ),
 }
 
 fn exec_sd(cmd: SdCmd<'_>) -> isize {
@@ -553,7 +557,7 @@ pub(crate) fn open_lobby_game_file(saved: bool, out: &mut P) -> bool {
         use crate::screens::game_cpp::EeScreensShimText;
         let name = wstr::bytes(records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE);
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
-        let text = |t: &[u8]| EeScreensShimText { ptr: t.as_ptr(), len: t.len() };
+        let text = EeScreensShimText::of;
         // SAFETY: the texts for the call; `out` the caller's
         exec_sd(SdCmd::OpenSaveGame(text(&name), text(directory), out as *mut P)) != 0
     }

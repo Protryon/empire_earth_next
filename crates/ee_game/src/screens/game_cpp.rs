@@ -1,42 +1,38 @@
 //! Screen host calls. The production implementation dispatches directly to Rust functions.
 //! Tests use a recording fake generated from the same list of signatures.
 
-use core::ffi::c_void;
 use core::fmt;
 
-/// Bytes handed to a shim (valid for the call): `ee/EEScreensShims.h`'s `EeScreensShimText`.
+/// A borrow of the caller's bytes, including any embedded NULs.
 #[derive(Clone, Copy)]
-pub struct EeScreensShimText {
-    pub ptr: *const u8,
-    pub len: usize,
-}
+pub struct EeScreensShimText<'a>(&'a [u8]);
 
-impl EeScreensShimText {
-    pub fn of(bytes: &[u8]) -> Self {
-        EeScreensShimText { ptr: bytes.as_ptr(), len: bytes.len() }
+impl<'a> EeScreensShimText<'a> {
+    pub fn of(bytes: &'a [u8]) -> Self {
+        Self(bytes)
+    }
+
+    pub fn bytes(self) -> &'a [u8] {
+        self.0
     }
 }
 
-impl fmt::Debug for EeScreensShimText {
+impl fmt::Debug for EeScreensShimText<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // SAFETY: a text lives for the call it is handed to (`of`'s slice)
-        let bytes = if self.len == 0 { &[][..] } else { unsafe { core::slice::from_raw_parts(self.ptr, self.len) } };
-        write!(f, "{:?}", String::from_utf8_lossy(bytes))
+        write!(f, "{:?}", String::from_utf8_lossy(self.0))
     }
 }
 
-/// A text a shim writes: the `Vec<u8>` the shim's `ee_screens_shim_out` calls append to.
-#[repr(transparent)]
-#[derive(Clone, Copy)]
-pub struct EeScreensShimOut(pub *mut c_void);
+/// An exclusive borrow for one append operation.
+pub struct EeScreensShimOut<'a>(pub(super) &'a mut Vec<u8>);
 
-impl EeScreensShimOut {
-    pub fn of(out: &mut Vec<u8>) -> Self {
-        EeScreensShimOut(out as *mut Vec<u8> as *mut c_void)
+impl<'a> EeScreensShimOut<'a> {
+    pub fn of(out: &'a mut Vec<u8>) -> Self {
+        Self(out)
     }
 }
 
-impl fmt::Debug for EeScreensShimOut {
+impl fmt::Debug for EeScreensShimOut<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("out")
     }
@@ -46,29 +42,25 @@ impl fmt::Debug for EeScreensShimOut {
 macro_rules! out_types {
     ($($(#[$m:meta])* $name:ident: $t:ty),*) => {$(
         $(#[$m])*
-        #[repr(transparent)]
-        #[derive(Clone, Copy)]
-        pub struct $name(pub *mut $t);
+        pub struct $name<'a>(pub &'a mut $t);
 
-        impl $name {
-            #[allow(dead_code)]
-            pub fn of(out: &mut $t) -> Self {
+        impl<'a> $name<'a> {
+            pub fn of(out: &'a mut $t) -> Self {
                 $name(out)
             }
         }
 
-        impl fmt::Debug for $name {
+        impl fmt::Debug for $name<'_> {
             fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
                 f.write_str("out")
             }
         }
 
-        impl ShimArg for $name {
+        impl ShimArg for $name<'_> {
             #[cfg(test)]
             fn fake(self, name: &'static str, fake: &mut Fake) {
                 let v = fake.outs.get_mut(name).and_then(|q| if q.is_empty() { None } else { Some(q.remove(0)) });
-                // SAFETY: the out number of the call
-                unsafe { *self.0 = v.unwrap_or(0) as $t };
+                *self.0 = v.unwrap_or(0) as $t;
             }
         }
     )*};
@@ -81,21 +73,25 @@ out_types!(
     /// An `int32_t*`.
     EeScreensShimI32Out: i32,
     /// A `long&`.
-    EeScreensShimLongOut: i32,
-    /// A `float*` (the C++ writes as many floats as the call says).
-    EeScreensShimF32Out: f32
+    EeScreensShimLongOut: i32
 );
 
-/// Appends `length` bytes at `text` to the shim's out text (`EeScreensShimOut`).
-///
-/// # Safety
-/// `out` is an `EeScreensShimOut` of a live `Vec<u8>`; `text` holds `length` bytes (or `length` is 0).
-pub unsafe fn ee_screens_shim_out(out: *mut c_void, text: *const u8, length: usize) {
-    if out.is_null() || text.is_null() || length == 0 {
-        return;
+/// Cursor placement always writes a three-component point.
+pub struct EeScreensShimF32Out<'a>(pub &'a mut [f32; 3]);
+
+impl fmt::Debug for EeScreensShimF32Out<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("out")
     }
-    // SAFETY: the contract
-    unsafe { (*(out as *mut Vec<u8>)).extend_from_slice(core::slice::from_raw_parts(text, length)) };
+}
+
+impl ShimArg for EeScreensShimF32Out<'_> {
+    #[cfg(test)]
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        if let Some(queue) = fake.outs.get_mut(name).filter(|q| !q.is_empty()) {
+            self.0[0] = queue.remove(0) as f32;
+        }
+    }
 }
 
 /// A shim's argument type (only the fake asks it).
@@ -109,7 +105,7 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
 macro_rules! plain_args {
     ($($t:ty),*) => { $(impl ShimArg for $t {})* };
 }
-plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeScreensShimText);
+plain_args!(u8, u32, i32, u64, i64, usize, isize, f32, bool, EeScreensShimText<'_>);
 
 impl ShimArg for &mut Vec<u8> {
     #[cfg(test)]
@@ -138,12 +134,10 @@ impl ShimArg for &mut i32 {
     }
 }
 
-impl ShimArg for EeScreensShimOut {
+impl ShimArg for EeScreensShimOut<'_> {
     #[cfg(test)]
     fn fake(self, name: &'static str, fake: &mut Fake) {
-        let text = fake.texts.get_mut(name).and_then(|q| if q.is_empty() { None } else { Some(q.remove(0)) });
-        // SAFETY: the out text of the call (a live Vec<u8>)
-        unsafe { (*(self.0 as *mut Vec<u8>)).extend_from_slice(&text.unwrap_or_default()) };
+        self.0.fake(name, fake);
     }
 }
 

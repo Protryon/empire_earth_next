@@ -9,10 +9,7 @@
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use ee_base::ts::{
-    ee_ts_lock_read, ee_ts_lock_read_unlock, ee_ts_lock_write, ee_ts_lock_write_unlock, ee_ts_section_enter,
-    ee_ts_section_leave, EeTsLock, EeTsSection,
-};
+use ee_base::ts::{ee_ts_section_enter, ee_ts_section_leave, EeTsSection};
 use ee_won_lobby::wonnet::{ee_won_wonnet_call, EeWonNet, EeWonNetCall};
 
 use crate::gamecpp::global_objects as gobj;
@@ -21,12 +18,6 @@ use crate::gamecpp::records;
 use crate::screens::scratch::{ee_screens_scratch, plain_slot as plain, slot_get, EeScreensScratch as S};
 
 // ---- the helpers
-
-/// `gWorld.mLobbyOptions.mLock` (`GetLock()`).
-fn options_lock() -> *const EeTsLock {
-    // SAFETY: the world's options live for the process; their lock member holds the Rust lock
-    unsafe { *((records::lobby_options_ptr() + gobj::OPT_LOCK) as *const *const EeTsLock) }
-}
 
 /// `gWonNet` (a WON object Rust made).
 fn won() -> *const EeWonNet {
@@ -44,26 +35,22 @@ fn ui_post(message: u32, p1: usize, p2: usize) -> i32 {
 
 /// `->WriteLock()`.
 pub fn options_write_lock() {
-    // SAFETY: the options' live lock
-    unsafe { ee_ts_lock_write(options_lock()) }
+    crate::gamecpp::entry_options_write_lock(true)
 }
 
 /// `->WriteUnlock()`.
 pub fn options_write_unlock() {
-    // SAFETY: as options_write_lock
-    unsafe { ee_ts_lock_write_unlock(options_lock()) }
+    crate::gamecpp::entry_options_write_lock(false)
 }
 
 /// `->ReadLock()`.
 pub fn options_read_lock() {
-    // SAFETY: as options_write_lock
-    unsafe { ee_ts_lock_read(options_lock()) }
+    crate::gamecpp::msg_direct::lobby_read_lock()
 }
 
 /// `->ReadUnlock()`.
 pub fn options_read_unlock() {
-    // SAFETY: as options_write_lock
-    unsafe { ee_ts_lock_read_unlock(options_lock()) }
+    crate::gamecpp::msg_direct::lobby_read_unlock()
 }
 
 pub fn lobby_options_write_lock() {
@@ -280,8 +267,7 @@ pub fn display_logical_size(
     height: crate::screens::game_cpp::EeScreensShimI32Out,
 ) -> i32 {
     let Some(size) = plat::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()) else { return 0 };
-    // SAFETY: the shim supplies a writable integer for each dimension.
-    unsafe { (*width.0, *height.0) = size };
+    (*width.0, *height.0) = size;
     1
 }
 
@@ -1005,7 +991,7 @@ pub fn tt_output_device(index: u32, out: EeScreensShimOut) {
 /// `EEShimOutC(out, text)`: up to its NUL.
 fn out_c_string(out: EeScreensShimOut, text: &[u8]) {
     let length = text.iter().position(|&b| b == 0).unwrap_or(text.len());
-    str_direct::out_bytes(out, text.as_ptr().cast(), length);
+    out.0.extend_from_slice(&text[..length]);
 }
 
 /// `EEShimOutC(out, EEScratch<char[32]>(kScratchServerHost))`.
@@ -1123,7 +1109,7 @@ use crate::gamecpp::utilities::{display_list, DisplayMode};
 
 /// `EEShimOut(out, text)` of bytes.
 fn shim_out(o: EeScreensShimOut, text: &[u8]) {
-    str_direct::out_bytes(o, text.as_ptr().cast::<core::ffi::c_char>(), text.len());
+    o.0.extend_from_slice(text);
 }
 
 /// The display list's rasterizer count (`gDisplayRasterizers.size()`).
@@ -1622,8 +1608,8 @@ pub fn gt_default_audio_device(out: EeScreensShimOut) {
 
 /// `file.Read(*value)` (an `unsigned long`).
 pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
-    // SAFETY: the saved game's live file; the out number of the call
-    unsafe { ee_base::fs::cppfile::ee_fs_read_ulong(file as *mut c_void, value.0) as i32 }
+    use ee_base::fs::FsFile;
+    ee_base::fs::cppfile::CppFile(file as *mut _).read_u32(value.0)
 }
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
@@ -1904,8 +1890,7 @@ pub fn find_generator(options: usize, line: crate::screens::game_cpp::EeScreensS
     let name = unsafe { std::ffi::CStr::from_ptr(map_type_text(options)) }.to_bytes();
     match crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::find_generator_index(name)) {
         Some(index) => {
-            // SAFETY: the out number of the call
-            unsafe { *line.0 = index };
+            *line.0 = index;
             0
         }
         None => 3,
@@ -2013,90 +1998,58 @@ pub fn rc_si_get_scenario() -> u32 {
     sci::ee_screens_sci_get_scenario(sci::ee_screens_sci_get(), spec) as u32
 }
 
-// ---- the campaign editor's campaign (`EEScratch<EECampaign>(kScratchCampaignEditorCampaign)`, ee/EECampaignFormManager.h):
-// its strings read and written in place (LLE/UI round 12: were EEScreens.cpp's shims)
-
-/// `EECampaign`'s size and its strings' offsets: `mScenarios` (a `std::vector`, three pointers), then the eight
-/// `UWideString`s (handles) in member order (EEScreens.cpp asserts the size).
-const CAMPAIGN_SIZE: usize = 3 * 8 + 8 * 8;
-const CAMPAIGN_AUTHOR_EMAIL: usize = 24;
-const CAMPAIGN_AUTHOR_NAME: usize = 32;
-const CAMPAIGN_BACKGROUND: usize = 40;
-const CAMPAIGN_DESCRIPTION: usize = 48;
-const CAMPAIGN_NAME: usize = 56;
-const CAMPAIGN_DIRECTORY: usize = 64;
-const CAMPAIGN_PASSWORD: usize = 72;
-const CAMPAIGN_REQUIRED_CIV: usize = 80;
-
-/// cbindgen:ignore
-mod campaign_sys {
-    pub(crate) use crate::screens::ui15a_direct::ee_screenscpp_cem_make;
-}
-
-/// The campaign's string at `offset`.
-fn campaign_string(offset: usize) -> *mut ee_base::ustring::EeUWideString {
-    // SAFETY: the slot holds the campaign, made by its C++ constructor at the slot's first use
-    let c = unsafe {
-        ee_screens_scratch(
-            S::kScratchCampaignEditorCampaign,
-            CAMPAIGN_SIZE,
-            8,
-            Some(campaign_sys::ee_screenscpp_cem_make),
-        )
-    };
-    str_direct::wide_at((c as usize + offset) as *const c_void)
-}
+// The campaign editor uses the same record for text edits, scenario lists and save/load.
+use crate::campaign_host::{editor_string, EditorField};
 
 pub fn cem_set_name(t: EeScreensShimText) {
-    str_direct::assign_shim_text(campaign_string(CAMPAIGN_NAME), t)
+    str_direct::assign_shim_text(editor_string(EditorField::Name), t)
 }
 pub fn cem_set_author(t: EeScreensShimText) {
-    str_direct::assign_shim_text(campaign_string(CAMPAIGN_AUTHOR_NAME), t)
+    str_direct::assign_shim_text(editor_string(EditorField::AuthorName), t)
 }
 pub fn cem_set_email(t: EeScreensShimText) {
-    str_direct::assign_shim_text(campaign_string(CAMPAIGN_AUTHOR_EMAIL), t)
+    str_direct::assign_shim_text(editor_string(EditorField::AuthorEmail), t)
 }
 pub fn cem_set_background(t: EeScreensShimText) {
-    str_direct::assign_shim_text(campaign_string(CAMPAIGN_BACKGROUND), t)
+    str_direct::assign_shim_text(editor_string(EditorField::Background), t)
 }
 pub fn cem_set_civilization(t: EeScreensShimText) {
-    str_direct::assign_shim_text(campaign_string(CAMPAIGN_REQUIRED_CIV), t)
+    str_direct::assign_shim_text(editor_string(EditorField::RequiredCiv), t)
 }
 pub fn cem_set_description(t: EeScreensShimText) {
-    str_direct::assign_shim_text(campaign_string(CAMPAIGN_DESCRIPTION), t)
+    str_direct::assign_shim_text(editor_string(EditorField::Description), t)
 }
 pub fn cem_set_password(t: EeScreensShimText) {
-    str_direct::assign_shim_text(campaign_string(CAMPAIGN_PASSWORD), t)
+    str_direct::assign_shim_text(editor_string(EditorField::Password), t)
 }
 
 /// `CEC.SetDirectory(gStartupDirectory + "data\\")`.
 pub fn cem_set_directory() {
-    // SAFETY: the startup directory is Rust-owned for the process
-    let mut d = unsafe { (*ee_base::ustring::ee_ustring_startup_path(true)).bytes() }.to_vec();
+    let mut d = ee_base::ustring::startup_path(true).bytes().to_vec();
     d.extend_from_slice(b"data\\");
-    str_direct::assign_shim_text(campaign_string(CAMPAIGN_DIRECTORY), EeScreensShimText::of(&d));
+    str_direct::assign_shim_text(editor_string(EditorField::Directory), EeScreensShimText::of(&d));
 }
 
 pub fn cem_name(o: EeScreensShimOut) {
-    str_direct::out_wide(o, campaign_string(CAMPAIGN_NAME))
+    str_direct::out_wide(o, editor_string(EditorField::Name))
 }
 pub fn cem_author(o: EeScreensShimOut) {
-    str_direct::out_wide(o, campaign_string(CAMPAIGN_AUTHOR_NAME))
+    str_direct::out_wide(o, editor_string(EditorField::AuthorName))
 }
 pub fn cem_email(o: EeScreensShimOut) {
-    str_direct::out_wide(o, campaign_string(CAMPAIGN_AUTHOR_EMAIL))
+    str_direct::out_wide(o, editor_string(EditorField::AuthorEmail))
 }
 pub fn cem_background(o: EeScreensShimOut) {
-    str_direct::out_wide(o, campaign_string(CAMPAIGN_BACKGROUND))
+    str_direct::out_wide(o, editor_string(EditorField::Background))
 }
 pub fn cem_civilization(o: EeScreensShimOut) {
-    str_direct::out_wide(o, campaign_string(CAMPAIGN_REQUIRED_CIV))
+    str_direct::out_wide(o, editor_string(EditorField::RequiredCiv))
 }
 pub fn cem_description(o: EeScreensShimOut) {
-    str_direct::out_wide(o, campaign_string(CAMPAIGN_DESCRIPTION))
+    str_direct::out_wide(o, editor_string(EditorField::Description))
 }
 pub fn cem_password(o: EeScreensShimOut) {
-    str_direct::out_wide(o, campaign_string(CAMPAIGN_PASSWORD))
+    str_direct::out_wide(o, editor_string(EditorField::Password))
 }
 
 // ---- the debug sound panel's unit (`EEScratch<EEComplexUnit*>(kScratchDsuUnit)`): its records read in place (LLE/UI
