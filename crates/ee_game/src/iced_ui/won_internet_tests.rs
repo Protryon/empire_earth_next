@@ -1605,3 +1605,21 @@ fn friends_menu_layout_and_long_location_fit_sidebar() {
     s.update(Message::Friends(friends::Edit::Menu(70_001)));
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("Friend options", |size| s.view(size));
 }
+
+#[test]
+fn pixels_friends_selection_and_options() {
+    theme::load_test_fonts();
+    for (main, size, edit, name) in [
+        (true, SIZE_800, friends::Edit::Select(70_001), "won_internet_friends_800x600"),
+        (false, SIZE_1024, friends::Edit::Menu(70_001), "won_internet_friend_options_1024x768"),
+    ] {
+        let mut s = friends_screen(main);
+        s.update(Message::Friends(friends::Edit::Show(true)));
+        s.update(Message::Friends(edit));
+        let sx = size.width / DESIGN.width;
+        let sy = size.height / DESIGN.height;
+        let panel = if main { Size::new(236.0 * sx, 238.0 * sy) } else { Size::new(262.0 * sx, 216.0 * sy) };
+        let mut ui = Simulator::with_size(Settings::default(), panel, s.lobby_view().friend_panel::<Cpu>(sx, sy));
+        check(&mut ui, name);
+    }
+}
