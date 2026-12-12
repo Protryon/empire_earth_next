@@ -46,11 +46,15 @@ mod ty {
     pub(crate) const RADIO_TAB: u32 = T::kDbControlRadioTab as u32;
     #[cfg(test)]
     pub(crate) const STATUS_BAR: u32 = T::kDbControlStatusBar as u32;
+    #[cfg(test)]
     pub(crate) const HORIZONTAL_SCROLL_BAR: u32 = T::kDbControlHorizontalScrollBar as u32;
     pub(crate) const TEXT_LABEL: u32 = T::kDbControlTextLabel as u32;
     pub(crate) const MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlMultiLineTextLabel as u32;
+    #[cfg(test)]
     pub(crate) const HORIZONTAL_SLIDER: u32 = T::kDbControlHorizontalSlider as u32;
+    #[cfg(test)]
     pub(crate) const VERTICAL_SLIDER: u32 = T::kDbControlVerticalSlider as u32;
+    #[cfg(test)]
     pub(crate) const VERTICAL_SCROLL_BAR: u32 = T::kDbControlVerticalScrollBar as u32;
     pub(crate) const NUMBER_TEXT_LABEL: u32 = T::kDbControlNumberTextLabel as u32;
     pub(crate) const NUMBER_MULTI_LINE_TEXT_LABEL: u32 = T::kDbControlNumberMultiLineTextLabel as u32;
@@ -231,10 +235,15 @@ pub enum EeUiTableSet {
     RadioUpUnchecked = 22,
     /// `SetDownUncheckedBitmap`, `SetDownCheckedBitmap`, `SetUpCheckedBitmap` (bitmap `c`).
     RadioPressed = 23,
+    #[cfg(test)]
     ScrollRange = 24,
+    #[cfg(test)]
     ScrollValue = 25,
+    #[cfg(test)]
     SliderRange = 26,
+    #[cfg(test)]
     SliderValue = 27,
+    #[cfg(test)]
     SliderPage = 28,
     #[cfg(test)]
     StatusRange = 29,
@@ -734,6 +743,9 @@ impl EeUiControlsTable {
         ctl
     }
 
+    // Only the original table replay builds standalone bars and sliders.
+    // The controls embedded in lists and scroll bars use the live part factory.
+    #[cfg(test)]
     fn create_scroll_bar(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let f = self.fields();
@@ -770,6 +782,7 @@ impl EeUiControlsTable {
         ctl
     }
 
+    #[cfg(test)]
     fn create_slider(&self, m: isize, r: UiRect) -> isize {
         let form = self.form(m);
         let f = self.fields();
@@ -862,6 +875,7 @@ impl EeUiControlsTable {
             ty::RADIO_BUTTON | ty::RADIO_TAB => self.create_radio_button(m, r),
             #[cfg(test)]
             ty::STATUS_BAR => self.create_status_bar(m, r),
+            #[cfg(test)]
             ty::HORIZONTAL_SCROLL_BAR | ty::VERTICAL_SCROLL_BAR => self.create_scroll_bar(m, r),
             ty::TEXT_LABEL
             | ty::MULTI_LINE_TEXT_LABEL
@@ -869,6 +883,7 @@ impl EeUiControlsTable {
             | ty::NUMBER_MULTI_LINE_TEXT_LABEL
             | ty::HELP_TEXT_LABEL
             | ty::MULTI_LINE_HELP_TEXT_LABEL => self.create_text_label(m, r),
+            #[cfg(test)]
             ty::HORIZONTAL_SLIDER | ty::VERTICAL_SLIDER => self.create_slider(m, r),
             ty::FILE_LIST_BOX => self.create_file_list_box(m, r),
             #[cfg(test)]

@@ -454,6 +454,7 @@ pub(crate) fn file_combo_size(rect: &UiRect) -> (f32, i32) {
 }
 
 /// `CreateScrollBar`: a bar's length, one more than the rectangle's height (vertical) or width.
+#[cfg(test)]
 pub(crate) fn scroll_bar_length(rect: &UiRect, vertical: bool) -> f32 {
     if vertical {
         rect.height() + 1.0
@@ -463,6 +464,7 @@ pub(crate) fn scroll_bar_length(rect: &UiRect, vertical: bool) -> f32 {
 }
 
 /// `CreateSlider`: the page size, capped below the range.
+#[cfg(test)]
 pub(crate) fn slider_page_size(start_range: i32, end_range: i32, page_size: i32) -> i32 {
     let range = end_range.wrapping_sub(start_range);
     if page_size >= range {

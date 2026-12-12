@@ -139,6 +139,10 @@ fn retired_database_factories_have_no_toolkit_owners() {
     let retired = [
         T::kDbControlFileComboBox as u32,
         T::kDbControlStatusBar as u32,
+        T::kDbControlHorizontalScrollBar as u32,
+        T::kDbControlVerticalScrollBar as u32,
+        T::kDbControlHorizontalSlider as u32,
+        T::kDbControlVerticalSlider as u32,
         EE_SCREENS_UMC_PING,
         EE_SCREENS_UMC_PGS_LINE_GRAPH,
     ];
