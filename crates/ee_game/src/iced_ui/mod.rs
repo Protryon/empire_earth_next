@@ -24,6 +24,7 @@ pub mod civ_choice;
 pub mod custom_campaign;
 pub mod debug_sound;
 pub mod diplomacy;
+mod editor_multiline;
 pub mod editor_subscreens;
 pub mod editor_triggers;
 pub mod file_picker;

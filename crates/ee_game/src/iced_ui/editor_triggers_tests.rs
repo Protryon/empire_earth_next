@@ -1424,3 +1424,40 @@ fn effect_text_drafts_keep_line_breaks_only_for_message_boxes() {
     assert!(screen.update(Message::EditText { control: 0x97e, text: "hidden".into() }).is_empty());
     assert_eq!(EffectText::Line.edit(&"é".repeat(128)), "é".repeat(127));
 }
+
+#[test]
+fn simulator_edits_media_message_lines_and_reveals_the_last_row() {
+    use iced_core::keyboard::key::Named;
+    theme::load_test_fonts();
+    let mut host = FakeTriggersHost::sample();
+    host.active_sub = Some(2);
+    let edit = &mut host.draft.effect_text[EffectText::Dialogue as usize];
+    edit.visible = true;
+    edit.rect = [404, 639, 628, 718];
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), Snapshot::read(&mut host));
+    let mut ui: Simulator<'_, Message, Theme, Cpu> =
+        Simulator::with_size(Settings::default(), SIZE, screen.view::<Cpu>(SIZE));
+    let p = Point::new(420.0, 648.0);
+    ui.point_at(p);
+    ui.simulate(ee_iced::events::click_at(p));
+    ui.typewrite("///123");
+    ui.tap_key(Named::Enter);
+    ui.typewrite("two");
+    ui.tap_key(Named::ArrowUp);
+    ui.tap_key(Named::Home);
+    ui.typewrite("A");
+    ui.tap_key(Named::ArrowDown);
+    ui.tap_key(Named::End);
+    for _ in 0..9 {
+        ui.tap_key(Named::Enter);
+        ui.typewrite("more");
+    }
+    let msgs = ui.into_messages().collect::<Vec<_>>();
+    let mut actions = Vec::new();
+    for msg in msgs {
+        actions.extend(screen.update(msg));
+    }
+    let expected = format!("A///123\ntwo{}", "\nmore".repeat(9));
+    assert_eq!(actions.last(), Some(&Action::SetEffectText(EffectText::Dialogue, expected)));
+    assert!(screen.effect_top > 0);
+}

@@ -1,6 +1,6 @@
 //! Local viewports for the three scenario text fields. The host always stores the complete text.
-mod input;
 use super::*;
+use crate::iced_ui::editor_multiline::Input;
 use ee_base::plat_ui::{
     rect::{UiPoint, UiRect},
     text_box::{self, BarInput, TextBoxGeometry},
@@ -51,7 +51,17 @@ impl EditorSubscreensScreen {
             return edit_box(shown, control, value, 11.5, 120.0, true);
         };
         let top = self.instruction_windows[index].as_ref().map_or(0, |window| window.scroll.top);
-        let input = Element::new(input::Input { control, value, geometry, font, top });
+        let input = Element::new(Input {
+            control,
+            value,
+            geometry,
+            font,
+            top,
+            size: Size::new(965.0, 120.0),
+            edit: |control, text| Message::EditCell { control, text },
+            reveal: |control, row, _| Message::RevealInstruction { control, row },
+            lookup: Some(Message::SubmitText),
+        });
         Stack::with_children(vec![shown, input]).width(Length::Fill).height(Length::Fill).into()
     }
 

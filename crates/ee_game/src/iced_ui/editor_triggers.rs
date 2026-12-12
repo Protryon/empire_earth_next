@@ -1961,6 +1961,11 @@ pub enum Action {
 /// Messages produced by the Trigger / Condition / Effect / Action sub-dialog widgets.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Message {
+    RevealEffectRow {
+        control: u32,
+        row: usize,
+        visible: usize,
+    },
     Minimap(scenario_editor::EditorMinimapInput),
     JumpToEntry(u32, u32),
     SelectSubScreen(TriggerSubScreen),
@@ -2062,7 +2067,9 @@ pub struct EditorTriggersScreen {
     action_category: Option<String>,
     action_filter: String,
     open_combo: Option<u32>,
-    /// The help label's font (the toolkit's text layout).
+    /// The message and dialogue boxes are mutually exclusive.
+    effect_top: usize,
+    /// Fonts for the help label and effect text boxes.
     fonts: super::toolkit_text::FontCache,
 }
 
@@ -2075,6 +2082,7 @@ impl EditorTriggersScreen {
             action_category: None,
             action_filter: String::new(),
             open_combo: None,
+            effect_top: 0,
             fonts: super::toolkit_text::FontCache::default(),
         }
     }
@@ -2105,6 +2113,12 @@ impl EditorTriggersScreen {
 
     /// Refreshes live fields from the UI thread without clobbering local filter state.
     pub fn refresh_snapshot(&mut self, snapshot: Snapshot) {
+        if self.snapshot.selected_entry != snapshot.selected_entry
+            || self.snapshot.selected_action != snapshot.selected_action
+            || self.snapshot.active_sub != snapshot.active_sub
+        {
+            self.effect_top = 0;
+        }
         self.snapshot.active_sub = snapshot.active_sub;
         self.snapshot.tab_labels = snapshot.tab_labels;
         self.snapshot.new_label = snapshot.new_label;
@@ -2448,6 +2462,12 @@ impl EditorTriggersScreen {
                 };
                 dc.checked = !dc.checked;
                 vec![Action::SetTriggerFlag(flag, dc.checked)]
+            }
+            Message::RevealEffectRow { control, row, visible } => {
+                if self.snapshot.detail_controls.iter().any(|d| d.id == control) {
+                    self.effect_top = self.effect_top.clamp((row + 1).saturating_sub(visible.max(1)), row);
+                }
+                Vec::new()
             }
             Message::EditText { control, text } => {
                 let commit_event = match control {
@@ -3153,6 +3173,66 @@ impl EditorTriggersScreen {
         )
     }
 
+    fn media_input<'a, R: UiRenderer + 'static>(
+        &'a self,
+        dc: &'a DetailControl,
+        rect: Rectangle,
+    ) -> Option<Element<'a, Message, R>> {
+        use super::toolkit_text::ControlFont;
+        use crate::gamecpp::startup::FONT_U531930;
+        use ee_base::plat_ui::{
+            rect::UiRect,
+            text_box::{self, TextBoxGeometry},
+        };
+        let [x, y, right, bottom] = dc.rect;
+        let size = Size::new(right - x, bottom - y);
+        let font = self.fonts.control(
+            ControlFont::global(FONT_U531930),
+            Rectangle::with_size(size),
+            2.0,
+            DESIGN.height,
+            DESIGN.height,
+        )?;
+        let geometry =
+            TextBoxGeometry { rect: UiRect::new(x, y, right, bottom), border: 2, font_height: font.line_height() };
+        let view = text_box::view(&geometry, dc.text.as_bytes(), self.effect_top as u32, &mut |bytes| {
+            font.measure(&String::from_utf8_lossy(bytes)) as f32
+        });
+        let top = view.top as usize;
+        let mut glyphs = Vec::new();
+        let sx = rect.width / size.width;
+        let sy = rect.height / size.height;
+        let scaled =
+            self.fonts.control(ControlFont::global(FONT_U531930), rect, 2.0, DESIGN.height * sy, DESIGN.height)?;
+        for (row, line) in view.lines.iter().skip(top).take(view.visible as usize).enumerate() {
+            let baseline = 3.0 + font.ascent() as f32 + row as f32 * font.line_height() as f32;
+            scaled.place(&String::from_utf8_lossy(line), 3.0 * sx - 2.0, baseline * sy - 2.0, &mut glyphs);
+        }
+        let shown =
+            container(scaled.text(glyphs, Color::from_rgb8(255, 248, 32)).width(Length::Fill).height(Length::Fill))
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .style(|_| container::Style {
+                    background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.40))),
+                    ..Default::default()
+                });
+        let input = Element::new(super::editor_multiline::Input {
+            control: dc.id,
+            value: &dc.text,
+            geometry,
+            font,
+            top,
+            size,
+            edit: |control, text| Message::EditText { control, text },
+            reveal: |control, row, visible| Message::RevealEffectRow { control, row, visible },
+            lookup: None,
+        });
+        let shown = theme::bevel_frame(shown.into(), 2.0, true);
+        let stack: Element<'_, Message, R> =
+            Stack::with_children(vec![shown, input]).width(Length::Fill).height(Length::Fill).into();
+        Some(stack)
+    }
+
     fn push_live_detail_controls<'a, R: UiRenderer + 'static>(
         &'a self,
         layers: &mut Vec<Element<'a, Message, R>>,
@@ -3214,18 +3294,22 @@ impl EditorTriggersScreen {
                         c = c.align_y(alignment::Vertical::Center);
                     }
                     let control = dc.id;
-                    let edit = editor_subscreens::typing_layer(
-                        theme::bevel_frame(c.into(), 2.0, true),
-                        dc.text.as_str(),
-                        text_sz,
-                        h * sy,
-                        move |text| Message::EditText { control, text },
-                        match control {
-                            CTL_OBJECT_MIN_EDIT | 0x838 => Some(Message::CommitObjectCounts),
-                            CTL_CONDITION_CHAT_EDIT => Some(Message::CommitConditionChat),
-                            _ => None,
-                        },
-                    );
+                    let multiline =
+                        matches!(EffectText::from_id(control), Some(EffectText::Message | EffectText::Dialogue));
+                    let edit = multiline.then(|| self.media_input(dc, rect)).flatten().unwrap_or_else(|| {
+                        editor_subscreens::typing_layer(
+                            theme::bevel_frame(c.into(), 2.0, true),
+                            dc.text.as_str(),
+                            text_sz,
+                            h * sy,
+                            move |text| Message::EditText { control, text },
+                            match control {
+                                CTL_OBJECT_MIN_EDIT | 0x838 => Some(Message::CommitObjectCounts),
+                                CTL_CONDITION_CHAT_EDIT => Some(Message::CommitConditionChat),
+                                _ => None,
+                            },
+                        )
+                    });
                     let key = match control {
                         0x97e => Some("et_effect_message"),
                         0x97f => Some("et_effect_dialogue"),

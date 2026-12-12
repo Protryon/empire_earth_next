@@ -1,9 +1,9 @@
 //! Selection and caret over the editor's measured lines. State lives in the iced widget tree so a burst of
 //! keyboard events in one frame sees the preceding edits before the host has published its next snapshot.
 
-use super::super::{Message, UiRenderer};
 use crate::iced_ui::toolkit_text::ToolkitFont;
 use ee_base::plat_ui::text_box::{self, TextBoxGeometry};
+use ee_iced::UiRenderer;
 use iced_core::{
     clipboard::Kind,
     input_method,
@@ -15,7 +15,11 @@ use iced_core::{
 };
 use std::{ops::Range, rc::Rc};
 
-pub(super) struct Input<'a> {
+pub(super) struct Input<'a, Message> {
+    pub size: Size,
+    pub edit: fn(u32, String) -> Message,
+    pub reveal: fn(u32, usize, usize) -> Message,
+    pub lookup: Option<fn(u32) -> Message>,
     pub control: u32,
     pub value: &'a str,
     pub geometry: TextBoxGeometry,
@@ -25,6 +29,7 @@ pub(super) struct Input<'a> {
 
 #[derive(Default)]
 struct State {
+    id: u32,
     focused: bool,
     dragging: bool,
     edited: bool,
@@ -97,7 +102,7 @@ impl State {
     }
 }
 
-impl Input<'_> {
+impl<Message> Input<'_, Message> {
     fn reflow(&self, state: &mut State) {
         let view = text_box::view(&self.geometry, state.text.as_bytes(), 0, &mut |s| {
             self.font.measure(&String::from_utf8_lossy(s)) as f32
@@ -193,10 +198,10 @@ impl Input<'_> {
                     state.replace(&s.replace("\r\n", "\n").replace('\r', "\n").replace('\0', ""));
                 }
             }
-            Key::Named(Named::Enter) if !extend && state.text.starts_with("///") => {
-                shell.publish(Message::SubmitText(self.control));
-            }
-            Key::Named(Named::Enter) => state.replace("\n"),
+            Key::Named(Named::Enter) => match self.lookup {
+                Some(submit) if !extend && state.text.starts_with("///") => shell.publish(submit(self.control)),
+                _ => state.replace("\n"),
+            },
             Key::Named(Named::Backspace | Named::Delete) => {
                 if selection.is_empty() {
                     state.anchor = if key == Key::Named(Named::Backspace) { state.previous() } else { state.next() };
@@ -210,7 +215,7 @@ impl Input<'_> {
     }
 }
 
-impl<R: UiRenderer> Widget<Message, Theme, R> for Input<'_> {
+impl<Message, R: UiRenderer> Widget<Message, Theme, R> for Input<'_, Message> {
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }
@@ -218,13 +223,16 @@ impl<R: UiRenderer> Widget<Message, Theme, R> for Input<'_> {
         tree::Tag::of::<State>()
     }
     fn state(&self) -> tree::State {
-        let mut state = State { text: self.value.to_owned(), ..State::default() };
+        let mut state = State { id: self.control, text: self.value.to_owned(), ..State::default() };
         self.reflow(&mut state);
         tree::State::new(state)
     }
     fn diff(&self, tree: &mut Tree) {
         let state = tree.state.downcast_mut::<State>();
-        if state.text != self.value {
+        if state.id != self.control {
+            *state = State { id: self.control, text: self.value.to_owned(), ..State::default() };
+            self.reflow(state);
+        } else if state.text != self.value {
             state.text = self.value.to_owned();
             state.move_to(0, false);
             self.reflow(state);
@@ -251,9 +259,9 @@ impl<R: UiRenderer> Widget<Message, Theme, R> for Input<'_> {
         let bounds = layout.bounds();
         let line_height = self.font.line_height() as f32;
         let hit = |state: &State, p: iced_core::Point| {
-            let row = ((p.y * 120.0 / bounds.height - 3.0) / line_height).floor() as isize;
+            let row = ((p.y * self.size.height / bounds.height - 3.0) / line_height).floor() as isize;
             let row = self.top.saturating_add_signed(row);
-            (row, self.hit(state, row, p.x * 965.0 / bounds.width - 3.0))
+            (row, self.hit(state, row, p.x * self.size.width / bounds.width - 3.0))
         };
 
         match event {
@@ -298,9 +306,9 @@ impl<R: UiRenderer> Widget<Message, Theme, R> for Input<'_> {
         }
         if std::mem::take(&mut state.edited) {
             self.reflow(state);
-            shell.publish(Message::EditCell { control: self.control, text: state.text.clone() });
+            shell.publish((self.edit)(self.control, state.text.clone()));
         }
-        shell.publish(Message::RevealInstruction { control: self.control, row: state.row() });
+        shell.publish((self.reveal)(self.control, state.row(), self.geometry.visible() as usize));
         shell.capture_event();
         shell.request_redraw();
     }
@@ -319,7 +327,7 @@ impl<R: UiRenderer> Widget<Message, Theme, R> for Input<'_> {
             return;
         }
         let b = layout.bounds();
-        let (sx, sy) = (b.width / 965.0, b.height / 120.0);
+        let (sx, sy) = (b.width / self.size.width, b.height / self.size.height);
         let height = self.font.line_height() as f32 * sy;
         let selected = s.selection();
         for (i, row) in s.rows.iter().enumerate().skip(self.top).take(self.geometry.visible() as usize) {
