@@ -113,27 +113,6 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             }
             text_held(a, b, out)
         }
-        // `GlueText(b, c).findNoCase(*(const GUIString*)d, 0)`
-        Op::TextFind => {
-            if !is_game() {
-                return None;
-            }
-            let t = text_held(b, c, out);
-            let r = crate::lobbytext::find_no_case(t, crate::lobbytext::of(v[3]));
-            crate::lobbytext::release(t);
-            r
-        }
-        // `GlueText(a, b).CompareNoCase(GlueText(c, d))`
-        Op::TextCompareNoCase => {
-            if !is_game() {
-                return None;
-            }
-            let (ta, tb) = (text_held(a, b, out), text_held(c, v[3], out));
-            let r = crate::lobbytext::compare_no_case(ta, tb);
-            crate::lobbytext::release(ta);
-            crate::lobbytext::release(tb);
-            r
-        }
         // `LobbyAddGameOption(a ? "MapType" : "Epoch", GlueText(b, c), true)`
         Op::AddGameOption => {
             if !is_game() {
@@ -147,30 +126,12 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             crate::lobbytext::release(column);
             0
         }
-        Op::SetFactories => 0,
-        // `gEELobbyRootWindow->SetSoundDecoder(new EELobbySoundDecoder)` (R6 WON GUI round 41: eesound.rs's)
         Op::RootSoundDecoder => {
             crate::eesound::install_decoder();
             0
         }
         Op::AddResources if is_game() => {
             crate::gameprv::add_loader();
-            0
-        }
-        Op::AddResources => {
-            for op in [
-                Op::ResInit,
-                Op::ResAllocGameOptions,
-                Op::ResAllocPlayerOptions,
-                Op::ResAllocColorButton,
-                Op::ResAllocFileDialog,
-                Op::ResAllocConnectDialog,
-                Op::ResAddMusic,
-                Op::ResAddLoader,
-                Op::ResDone,
-            ] {
-                o(op, 0, 0);
-            }
             0
         }
         // `EEGetPlayerColor(a)`'s channels into the `float[3]` `b`
@@ -182,7 +143,6 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             0
         }
         // `aData->mLength`, and with `b` its units copied to the `uint32_t*` `b` (R6 WON round 33)
-        // (the game's units read in place since R6 WON GUI round 40; a driver's world answers the two ops)
         Op::StringUnits if ee_won_core::game::is_game() => {
             let u = crate::lobbytext::units(a);
             if b != 0 {
@@ -191,18 +151,6 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             }
             u.len() as isize
         }
-        Op::StringUnits => {
-            let n = o(Op::StringLength, a, 0);
-            if b != 0 {
-                for i in 0..n.max(0) as u32 as isize {
-                    // SAFETY: the caller's buffer of `mLength` units (the op's contract)
-                    unsafe { *(b as *mut u32).offset(i) = o(Op::StringUnitAt, a, i) as u32 };
-                }
-            }
-            n
-        }
-        #[cfg(test)]
-        Op::FindDialog => o(if b != 0 { Op::FindConnectDialog } else { Op::FindFileDialog }, a, 0),
         Op::SaveNew => {
             let s = o(Op::SaveAlloc, 0, 0);
             o(Op::SaveSetFile, s, a);
@@ -443,12 +391,6 @@ mod tests {
         assert_eq!(log, vec!["WorldWriteUnlock 0 0", "UiUnlockCopy 0 0"]);
         let (_, log) = run(Op::LocksRetake, [0; 6], &|_| 0);
         assert_eq!(log, vec!["UiLockCopy 0 0", "WorldWriteLock 0 0"]);
-        let (_, log) = run(Op::AddResources, [0; 6], &|_| 0);
-        assert_eq!((log.len(), log[0].as_str(), log[8].as_str()), (9, "ResInit 0 0", "ResDone 0 0"));
-        let (r, log) = run(Op::FindDialog, [9, 1, 0, 0, 0, 0], &|_| 55);
-        assert_eq!((r, log), (Some(55), vec!["FindConnectDialog 9 0".into()]));
-        let (_, log) = run(Op::FindDialog, [9, 0, 0, 0, 0, 0], &|_| 55);
-        assert_eq!(log, vec!["FindFileDialog 9 0"]);
         let (_, log) = run(Op::DeleteCommunications, [0; 6], &|_| 0);
         assert_eq!(log, vec!["CommDelete 0 0", "CommClear 0 0"]);
         assert_eq!(run(Op::MyGame, [0; 6], &|_| 0).0, None);

@@ -987,8 +987,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         };
         let w = |x: isize| x as *mut c_void;
         Some(match op {
-            // the server list's columns, the lobby's resources and the glue's entry points
-            Op::SetColumnHandlers => 0,
+            // Lobby resources and the glue's entry points
             Op::ResourceDestroy => {
                 ee_won_lobby::eeresource::ee_won_eeresource_destroy();
                 0
