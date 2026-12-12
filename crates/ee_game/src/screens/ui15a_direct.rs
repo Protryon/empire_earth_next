@@ -753,13 +753,11 @@ pub(crate) fn sc_mg_entity_group(form: usize, group: u32) {
     // SAFETY: all zero pointers/numbers except `mForm`
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = ptr::<c_void>(form as usize);
-    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o, text: wide() };
     main_form_ffi::ee_screens_main_form_entity_group(core::ptr::from_mut(&mut call).cast(), group as i32 as i64);
     // SAFETY: temporary strings made above
     unsafe {
         ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.name.rec);
-        ee_uwstring_delete(call.chat.rec);
     }
 }
 
@@ -1896,15 +1894,8 @@ fn with_form_call(form: *mut c_void, init: impl FnOnce(&mut EeScreensFormCallObj
         let mut o: EeScreensFormCallObjects = core::mem::zeroed();
         o.mForm = form;
         init(&mut o);
-        let mut head = FormCallHead {
-            o,
-            text: EeUWideStringObj { rec: ee_uwstring_new() },
-            name: EeUWideStringObj { rec: ee_uwstring_new() },
-            chat: EeUWideStringObj { rec: ee_uwstring_new() },
-        };
+        let mut head = FormCallHead { o, text: EeUWideStringObj { rec: ee_uwstring_new() } };
         f(core::ptr::from_mut(&mut head).cast());
-        ee_uwstring_delete(head.chat.rec);
-        ee_uwstring_delete(head.name.rec);
         ee_uwstring_delete(head.text.rec);
     }
 }

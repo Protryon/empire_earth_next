@@ -11,6 +11,16 @@ pub struct Line {
     pub expires: u64,
 }
 
+impl Line {
+    fn rest(&mut self, cut: usize) {
+        // Skip the line break immediately following a soft wrap, but preserve an
+        // explicit blank line when the cut already consumed a newline.
+        let skip = !self.text[..cut].ends_with('\n') && self.text[cut..].starts_with('\n');
+        self.text.drain(..cut + usize::from(skip));
+        self.name.clear();
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Chat {
     pub(crate) lines: [Line; CTL_CHAT_LINE_COUNT],
@@ -79,8 +89,7 @@ impl FormHost for Display<'_> {
             // Cut, length and rest all use the same UTF-8 byte offsets.
             EE_SCREENS_MF_OP_CHAT_LENGTH => self.line.text.len() as i64,
             EE_SCREENS_MF_OP_CHAT_REST => {
-                self.line.text.drain(..a as usize);
-                self.line.name.clear();
+                self.line.rest(a as usize);
                 0
             }
             _ => unreachable!(),
@@ -140,6 +149,16 @@ mod tests {
         let line = Line { name: "A".into(), text: text.into(), color: [1.0, 0.0, 0.0], expires: now + 5 };
         display_chat_line(&mut Display { chat, line, now, width: 6.0, measure: &|s, _| s.chars().count() as f32 });
     }
+    #[test]
+    fn the_chat_rest_skips_one_line_break_and_empties_the_name() {
+        let mut line = Line { name: "Somebody".into(), text: "abc\ndef".into(), ..Default::default() };
+        line.rest(3);
+        assert_eq!(line.text, "def");
+        assert!(line.name.is_empty());
+        line.rest(1);
+        assert_eq!(line.text, "ef");
+    }
+
     #[test]
     fn name_only_on_first_line_and_utf8_wraps_at_spaces_and_newlines() {
         let mut chat = Chat::default();

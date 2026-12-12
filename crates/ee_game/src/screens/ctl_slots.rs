@@ -288,7 +288,7 @@ fn status_member(form: *mut c_void, button: *mut c_void, which: u32, out: *mut c
     objects.mButton = button;
     objects.mOut = out;
     let wide = || CppWide { rec: ee_uwstring_new() };
-    let mut call = FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o: objects, text: wide() };
     let r = crate::screens::status_button_ffi::ee_screens_status_button_member(
         core::ptr::from_mut(&mut call).cast(),
         which,
@@ -296,8 +296,6 @@ fn status_member(form: *mut c_void, button: *mut c_void, which: u32, out: *mut c
     // SAFETY: the three strings were made here and nothing holds them
     unsafe {
         call.text.free();
-        call.name.free();
-        call.chat.free();
     }
     r
 }

@@ -792,13 +792,11 @@ pub(crate) fn with_form_call<R>(form: *mut c_void, f: impl FnOnce(*mut c_void) -
     // SAFETY: the objects are pointers and integers (all NULL / 0 but the form)
     let mut o: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     o.mForm = form;
-    let mut call = FormCallHead { o, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o, text: wide() };
     let result = f(core::ptr::from_mut(&mut call).cast());
     // SAFETY: the three records made above, not used again
     unsafe {
         ee_uwstring_delete(call.text.rec);
-        ee_uwstring_delete(call.name.rec);
-        ee_uwstring_delete(call.chat.rec);
     }
     result
 }

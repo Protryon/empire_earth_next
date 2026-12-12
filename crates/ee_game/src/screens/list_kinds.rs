@@ -266,15 +266,13 @@ fn main_game_slot(form: *mut c_void, slot: ee_ui::formobj::EeUiFormSlot) -> Opti
     // SAFETY: an all-NULL objects record is the C++ constructor's (only mForm set)
     let mut objects: EeScreensFormCallObjects = unsafe { core::mem::zeroed() };
     objects.mForm = form;
-    let mut call = FormCallHead { o: objects, text: wide(), name: wide(), chat: wide() };
+    let mut call = FormCallHead { o: objects, text: wide() };
     let p = core::ptr::from_mut(&mut call).cast();
     let r =
         if slot == S::CopyData { ee_screens_main_form_copy_data(p) } else { ee_screens_main_form_member(p, which, a) };
     // SAFETY: the three strings were made here and nothing holds them
     unsafe {
         call.text.free();
-        call.name.free();
-        call.chat.free();
     }
     // (the members' results are `long`s)
     Some(r as i32 as isize)
