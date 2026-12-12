@@ -94,7 +94,7 @@ fn hot_key(key: usize, which: isize, event: usize) {
 
 /// The hot key's `call(a, b)`.
 fn hot_key_call(key: usize, call: ee_base::input::hotkeyobj::EeUiHotKeyCall, a: isize, b: isize) {
-    ee_base::input::hotkeyobj::hotkey_call(key as Cpp, call, a, b);
+    ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
 }
 
 /// `gUIManager`.

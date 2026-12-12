@@ -189,7 +189,7 @@ pub fn is(kind: Kind, cpp: *const c_void) -> bool {
         return false;
     }
     if kind == Kind::HotKey {
-        return crate::hotkeyobj::hotkey(cpp.cast_mut()).is_some();
+        return crate::hotkeyobj::hotkey(crate::hotkey::HotKey(cpp.addr())).is_some();
     }
     registry().refs.contains_key(&(cpp as usize, kind))
 }
@@ -330,7 +330,7 @@ pub fn form_mouse_location(form: Cpp) -> Option<(f32, f32)> {
 
 /// The Rust `UIHotKey` for `key`, if registered.
 pub fn hotkey(key: Cpp) -> Option<crate::hotkeyobj::HotKeyRef> {
-    let found = crate::hotkeyobj::hotkey(key);
+    let found = crate::hotkeyobj::hotkey(crate::hotkey::HotKey(key.addr()));
     if !key.is_null() {
         check(Kind::HotKey, key, found.is_some());
     }

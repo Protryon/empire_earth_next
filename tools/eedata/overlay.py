@@ -41,7 +41,7 @@ STRUCT_SOURCES = {
     'UIDbDataForms': 'crates/ee_ui/src/formobj.rs',
     'UIDbDataEvents': 'crates/ee_ui/src/event.rs',
     'UIDbDataFonts': 'crates/ee_ui/src/font.rs',
-    'UIDbDataHotKeys': 'crates/ee_base/src/input/hotkey.rs',
+    'UIDbDataHotKeys': 'crates/ee_ui/src/hotkey_db.rs',
     'EERandomMapRecord': 'crates/ee_data/src/tables.rs',
     'EETerrainGrayTextureRecord': 'crates/ee_data/src/tables.rs',
 }

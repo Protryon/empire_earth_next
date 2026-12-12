@@ -112,7 +112,7 @@ fn list_selection(list: UiCpp, selection: EeScreensShimULongOut) -> i32 {
 
 /// One of `UIHotKey`'s methods.
 fn hot_key(key: usize, call: EeUiHotKeyCall, a: isize, b: isize) {
-    ee_base::input::hotkeyobj::hotkey_call(key as *mut c_void, call, a, b);
+    ee_base::input::hotkeyobj::hotkey_call(ee_base::input::hotkey::HotKey(key), call, a, b);
 }
 
 // ---- forms and the manager

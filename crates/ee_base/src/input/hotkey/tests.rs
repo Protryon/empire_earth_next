@@ -158,14 +158,14 @@ impl KeyboardHost for Form<'_> {
         self.groups[g].len()
     }
     fn hot_key(&self, g: usize, j: usize) -> HotKey {
-        ((g << 16) | j) as HotKey
+        HotKey((g << 16) | j)
     }
     fn always_fire(&self, k: HotKey) -> bool {
-        let k = k as usize;
+        let k = k.0;
         self.groups[k >> 16][k & 0xffff].always
     }
     fn fire(&mut self, k: HotKey) -> bool {
-        let k = k as usize;
+        let k = k.0;
         let hot = self.groups[k >> 16][k & 0xffff];
         fire_events(&mut Firing { w: self.w, k: hot })
     }
