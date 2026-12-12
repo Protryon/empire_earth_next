@@ -1064,8 +1064,8 @@ fn object_mode_radios_follow_selection_and_share_the_model_action() {
 #[test]
 fn object_fields_with_shared_ids_have_distinct_targets_and_captions() {
     let mut h = FakeTriggersHost::sample();
-    let ids = [CTL_OBJECT_OWNER_COMBO, CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS, CTL_OBJECT_NEAR_OBJECT];
-    assert_eq!(ids.map(|id| object_control_binding(id).unwrap()), [(0x841, 0), (0x841, 1), (0x841, 2), (0x849, 0)]);
+    let ids = [CTL_OBJECT_FAMILY, CTL_OBJECT_CLASS, CTL_OBJECT_NEAR_OBJECT];
+    assert_eq!(ids.map(|id| object_control_binding(id).unwrap()), [(0x841, 0), (0x841, 1), (0x849, 0)]);
     h.strings.insert(20538, "Family".into());
     h.strings.insert(30311, "Class".into());
     let mut controls = Vec::new();
@@ -1165,4 +1165,31 @@ fn proximity_is_always_available_and_attribute_choices_follow_the_filter() {
         screen.update(Message::SelectDetailCombo { control: 0x84b, line: 2 }),
         vec![Action::SetObjectChoice(ObjectChoice::Attribute, 2)]
     );
+}
+
+#[test]
+fn player_selectors_use_their_own_categories_and_follow_mode_and_filter_visibility() {
+    let mut h = FakeTriggersHost::sample();
+    h.active_sub = Some(3);
+    h.object_mode = Some(ObjectMode::Specification);
+    h.strings.insert(29057, "Player %d".into());
+    let mut snap = Snapshot::read(&mut h);
+    assert!(!snap.detail_controls.iter().any(|c| matches!(c.id, 0x84f | 0x853)));
+    let mut fields = ObjectFields { player_count: 2, player_lines: [Some(5), Some(3), Some(1)], ..Default::default() };
+    fields.filters[ObjectFilter::VisibleBy as usize] = FilterState::On;
+    fields.filters[ObjectFilter::SelectedBy as usize] = FilterState::Negated;
+    snap.detail_controls.clear();
+    append_object_fields(&mut h, &mut snap.detail_controls, false, &fields);
+    let mut screen = EditorTriggersScreen::new(synthetic_assets(), snap);
+    for (control, role, count) in
+        [(0x841, ObjectPlayer::Owner, 7), (0x84f, ObjectPlayer::VisibleBy, 5), (0x853, ObjectPlayer::SelectedBy, 3)]
+    {
+        let c = screen.snapshot.detail_controls.iter().find(|c| c.id == control).unwrap();
+        assert_eq!(c.text, "Player 1");
+        assert_eq!(c.lines.len(), count);
+        assert_eq!(
+            screen.update(Message::SelectDetailCombo { control, line: 2 }),
+            vec![Action::SetObjectPlayer(role, 2)]
+        );
+    }
 }

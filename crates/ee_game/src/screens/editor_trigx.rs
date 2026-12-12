@@ -26,8 +26,7 @@ use crate::screens::editor_instructions::*;
 use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
 use crate::screens::editor_tscreen::{EE_SCREENS_SETS_OP_DRAW, EE_SCREENS_SETS_OP_VIEW};
-use crate::screens::shells::{EE_SCREENS_SKOP_SELECTED_PLAYER, EE_SCREENS_SKOP_SET_FLAGS, EE_SCREENS_SKOP_SET_MODE};
-use crate::screens::shells::{EE_SCREENS_SKOP_SET_PLAYER_COUNT, EE_SCREENS_SKOP_SET_SELECTED_PLAYER};
+use crate::screens::shells::EE_SCREENS_SKOP_SET_MODE;
 
 /// One statement: `x(op, p, i, f)`; the answer, i and f as the statement leaves them.
 pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
@@ -1047,20 +1046,6 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_HIDE_TEXT, 0, 0, 0]);
             st(x, EE_SCREENS_SEETX_TRIGGER_CALL, [0; 3], [SETS_SHOW_ALPHA_SORT, 0, 0, 0]);
             0
-        }
-        EE_SCREENS_SEOB_OP_PLAYER_COMBO => {
-            let (skop, arg) = match i[0] {
-                EE_SCREENS_SEOB_PC_COUNT => (EE_SCREENS_SKOP_SET_PLAYER_COUNT, i[1]),
-                EE_SCREENS_SEOB_PC_FLAGS => (EE_SCREENS_SKOP_SET_FLAGS, i[1]),
-                EE_SCREENS_SEOB_PC_GET => (EE_SCREENS_SKOP_SELECTED_PLAYER, 0),
-                _ => (EE_SCREENS_SKOP_SET_SELECTED_PLAYER, i[1]),
-            };
-            let r = st(x, EE_SCREENS_SEETX_SHELL_OP, [p[0], 0, 0], [skop as i32, arg, 0, 0]);
-            if i[0] == EE_SCREENS_SEOB_PC_GET {
-                r
-            } else {
-                0
-            }
         }
         EE_SCREENS_SEOB_OP_APPEND_NAMES => {
             let kind =

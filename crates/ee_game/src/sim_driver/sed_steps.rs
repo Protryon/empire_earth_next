@@ -105,6 +105,19 @@ fn object_number(word: &str) -> Option<crate::screens::editor_object::ObjectNumb
     }
 }
 
+fn object_player(word: &str) -> Option<crate::screens::editor_object::ObjectPlayer> {
+    use crate::screens::editor_object::ObjectPlayer;
+    match word.strip_prefix('%').map(strtoul_0) {
+        Some(236) => Some(ObjectPlayer::Owner),
+        Some(259) => Some(ObjectPlayer::VisibleBy),
+        Some(263) => Some(ObjectPlayer::SelectedBy),
+        Some(_) => None,
+        // Owner, family and class shared an ID. A lookup by ID still selects class.
+        None if strtoul_0(word) == 0x841 => None,
+        None => ObjectPlayer::from_id(strtoul_0(word)),
+    }
+}
+
 fn object_choice(word: &str) -> Option<crate::screens::editor_object::ObjectChoice> {
     use crate::screens::editor_object::ObjectChoice;
     match word.strip_prefix('%').map(strtoul_0) {
@@ -836,6 +849,9 @@ pub fn step(w: &[String]) -> Step {
             }
             #[cfg(not(test))]
             if c == "combo" {
+                if let Some(role) = object_player(w1) {
+                    return crate::screens::editor_tabsx::select_object_player(x::editor(), role, l(2) as u32);
+                }
                 if let Some(choice) = object_choice(w1) {
                     return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                         choice.select(&mut m.object_fields, l(2) as u32)
@@ -1164,6 +1180,10 @@ pub fn step(w: &[String]) -> Step {
                 return x::pick_map(row.id, l(2) as usize);
             }
             #[cfg(not(test))]
+            if let Some(role) = object_player(w1) {
+                return crate::screens::editor_tabsx::select_object_player(x::editor(), role, l(2) as u32);
+            }
+            #[cfg(not(test))]
             if let Some(choice) = object_choice(w1) {
                 return crate::screens::editor_form_ffi::update_model(x::editor(), |m| {
                     choice.select(&mut m.object_fields, l(2) as u32)
@@ -1426,6 +1446,10 @@ mod tests {
         assert_eq!(object_choice("0x849"), None);
         assert_eq!(object_choice("%251"), object_choice("0x84b"));
         assert_eq!(object_choice("%249"), None);
+        assert_eq!(object_player("%236"), Some(crate::screens::editor_object::ObjectPlayer::Owner));
+        assert_eq!(object_player("%259"), object_player("0x84f"));
+        assert_eq!(object_player("%263"), object_player("0x853"));
+        assert_eq!(object_player("0x841"), None);
         assert_eq!(object_choice("%261"), object_choice("0x851"));
         assert_eq!(object_filter("%250"), Some(crate::screens::editor_object::ObjectFilter::Attribute));
         assert_eq!(object_filter("0x84a"), object_filter("%250"));

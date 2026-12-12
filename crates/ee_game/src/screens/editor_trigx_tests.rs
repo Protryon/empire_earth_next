@@ -683,20 +683,6 @@ fn unit_types_skip_projectiles_and_missiles() {
 }
 
 #[test]
-fn the_player_combo_answers_only_its_get() {
-    let (r, fake) = with(&[(EE_SCREENS_SEETX_SHELL_OP, 5)], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_PLAYER_COMBO, [8, 0, 0], &mut [EE_SCREENS_SEOB_PC_GET, 9, 0, 0], &mut [0.0; 4])
-    });
-    assert_eq!(r, Some(5));
-    assert_eq!(fake.seen[0].i[..2], [EE_SCREENS_SKOP_SELECTED_PLAYER as i32, 0]);
-    let (r, fake) = with(&[(EE_SCREENS_SEETX_SHELL_OP, 5)], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_PLAYER_COMBO, [8, 0, 0], &mut [EE_SCREENS_SEOB_PC_FLAGS, 9, 0, 0], &mut [0.0; 4])
-    });
-    assert_eq!(r, Some(0));
-    assert_eq!(fake.seen[0].i[..2], [EE_SCREENS_SKOP_SET_FLAGS as i32, 9]);
-}
-
-#[test]
 fn the_view_press_tests_in_order() {
     let (r, fake) = with(&[], |x| seob(x, EE_SCREENS_SEOB_OP_VIEW_PRESS, [0; 3], &mut [0; 4], &mut [0.0; 4]));
     assert_eq!(r, Some(0));
