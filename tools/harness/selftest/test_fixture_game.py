@@ -31,6 +31,21 @@ def game(*states, verdict='iced-clicked'):
 
 
 class FixtureRoutes(unittest.TestCase):
+    def test_player_checks_require_the_visible_target_and_its_value(self):
+        from ai_game import parse_state
+        st = parse_state("form 9\niced_top_form 9\ncheck 10 1\n"
+                         "iced 8 esub_players_ai_check 182 74 20 20 checked 0\n"
+                         "iced 9 esub_players_ai_check 232 74 20 20 checked 1\n"
+                         "iced 10 esub_players_ai_check 282 74 20 20\n")
+        def at(x):
+            return fg.player_check_at(st, 9, 'esub_players_ai_check', x, 84)
+        self.assertIs(at(192), False)
+        self.assertIs(at(242), True)
+        self.assertIsNone(at(202))
+        self.assertIsNone(at(292))
+        st['iced_top_form'] = 12
+        self.assertIsNone(at(242))
+
     def test_hidden_editor_restores_world_cursor_after_players_hover(self):
         form = fg.EDITOR_FORMS[0]
         g = game(state(form, command=7), state(form, command=7))

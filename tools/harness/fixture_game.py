@@ -822,37 +822,36 @@ def editor_players(g, results, form):
         g.note(f'EDITOR MAP PASS: {checks}')
 
 
-def wait_checked(g, done, timeout=15):
-    """The top form's checked boxes once `done(checked)` holds, or as they are after `timeout` s."""
-    end = time.monotonic() + timeout
-    while True:
-        now = checked_boxes(g.raw())
-        if done(now) or time.monotonic() > end:
-            return now
-        time.sleep(0.25)
+def player_check_at(st, form, key, x, y):
+    """Read the checkbox under the click, independent of probe indices or help popups."""
+    if st['form'] != form or st.get('iced_top_form') != form:
+        return None
+    for widget in st['iced'].values():
+        if widget['key'] != key:
+            continue
+        left, top, width, height = widget['rect']
+        if left <= x < left + width and top <= y < top + height:
+            return widget.get('checked')
+    return None
 
 
-def checked_boxes(raw):
-    """The toolkit's checked check boxes and radios of the top form (ui-state `check <index> 1` lines)."""
-    return {line.split()[1] for line in raw.splitlines() if line.startswith('check ') and line.split()[2:3] == ['1']}
+def click_player_check(g, form, key, x, y, name, checked):
+    def at(st):
+        return player_check_at(st, form, key, x, y)
+    g.wait(lambda st: at(st) is (not checked), f'{name} before clicking', 15)
+    pclick(g, form, x, y, name, settle=1.0)
+    g.wait(lambda st: at(st) is checked, f'{name} checked={checked}', 15)
 
 
 def editor_players_controls(g, results, form):
-    """The Players tab's AI page as a person uses it (P3-5b): a click on the All Players row's Active box checks the
-    toolkit's box (one more checked box in the form's `check` lines) and clicks on its citizen track page the toolkit's
-    slider (the thumb moves); a click on the box again unchecks it. Then back to page 1."""
+    """Toggle Active for All Players, page the citizen slider, then restore Active."""
     _, win_h = g.state().get('window') or (1024, 768)
     s = win_h / 768
     pclick(g, form, int(375 * s), int(12 * s), 'the AI Settings page')
     widget(g, form, 'esub_players_ai_check', 'the AI page')
-    before = checked_boxes(g.raw())
     frame0 = fixture_driver.capture_frame(g, 'editor-players-ai-before')
-    pclick(g, form, int(192 * s), int(84 * s), 'the Active box')
-    time.sleep(1.0)
-    after = wait_checked(g, lambda now: len(now - before) == 1 and not before - now)
-    if len(after - before) != 1 or before - after:
-        raise RuntimeError(f'the AI page: the Active box did not check the toolkit box ({sorted(before)} -> '
-                           f'{sorted(after)})')
+    active = (g, form, 'esub_players_ai_check', int(192 * s), int(84 * s), 'the Active box')
+    click_player_check(*active, True)
     for _ in range(6):
         pclick(g, form, int(676 * s), int(84 * s), 'the citizen track', settle=0.5)
     time.sleep(1.0)
@@ -860,10 +859,7 @@ def editor_players_controls(g, results, form):
     n, of = changed(frame0, frame1, (int(570 * s), int(74 * s), int(690 * s), int(94 * s)), step=1)
     if n < 20:
         raise RuntimeError(f'the AI page: the citizen slider did not move ({n} of {of} pixels changed)')
-    pclick(g, form, int(192 * s), int(84 * s), 'the Active box again')
-    time.sleep(1.0)
-    if checked_boxes(g.raw()) != before:
-        raise RuntimeError('the AI page: a second click did not uncheck the Active box')
+    click_player_check(*active, False)
     results[-1]['checks'] = dict(active='checked and unchecked', slider=f'{n}/{of}')
     g.note(f'EDITOR AI PASS: {results[-1]["checks"]}')
     editor_diplomacy_help(g, results, form)
@@ -890,17 +886,10 @@ def editor_diplomacy_help(g, results, form):
     if not any(w['key'] == 'editor_help_label' for w in g.state()['iced'].values()):
         raise RuntimeError('the options page: no help label after resting on the diplomacy pair')
     checks['help'] = 'shown'
-    # the options page's check boxes reach the toolkit's (one more checked box, then one less)
     for name, x, y in EDITOR_OPTIONS_EDITS:
-        before = checked_boxes(g.raw())
-        pclick(g, form, int(x * s), int(y * s), f'the options page: {name}', settle=1.0)
-        # (the UI thread takes the click on its next pump, which a loaded machine holds back for seconds)
-        after = wait_checked(g, lambda now: len(now - before) == 1 and not before - now)
-        if len(after - before) != 1 or before - after:
-            raise RuntimeError(f'the options page: {name} did not check the toolkit box')
-        pclick(g, form, int(x * s), int(y * s), f'the options page: {name} again', settle=1.0)
-        if wait_checked(g, lambda now: now == before) != before:
-            raise RuntimeError(f'the options page: a second click did not uncheck {name}')
+        option = (g, form, 'esub_players_option_check', int(x * s), int(y * s), name)
+        click_player_check(*option, True)
+        click_player_check(*option, False)
     checks['boxes'] = 'checked and unchecked'
     seq = g.command(f'pointer {form} {int(900 * s)} {int(420 * s)} 0')
     g.wait(lambda st: st['command'] >= seq, 'the pointer away', 30)
