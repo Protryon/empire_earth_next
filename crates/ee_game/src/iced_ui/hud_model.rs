@@ -32,8 +32,9 @@ pub(crate) struct BoxVisuals {
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
-    /// Line zero by form slot. A missing entry still belongs to the toolkit. An empty line is an explicit clear.
+    /// Line zero by form slot. A missing entry uses the database initial value. An empty line is an explicit clear.
     labels: BTreeMap<u32, String>,
+    pub(crate) fitted_rects: BTreeMap<u32, [f32; 4]>,
     pub(crate) covering_rects: Vec<[f32; 4]>,
     /// Bar help changes independently of the selection's icons and persists until the next write.
     pub(crate) help_ids: BTreeMap<u32, u32>,
@@ -137,6 +138,11 @@ pub(crate) fn box_label_index(form_id: u32, slot: i64) -> Option<u32> {
         (FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_CIV) => Some(CTL_CIV_NAME),
         _ => None,
     }
+}
+
+/// Help, countdowns and the clock are laid out to the width of their current text.
+pub(crate) fn record_fitted_rect(index: u32, rect: [f32; 4]) {
+    super::mailbox::mailbox(|m| m.hud.fitted_rects.insert(index, rect));
 }
 
 /// Record the line as the toolkit laid it out. The writer knows the form slot. A control's mIndex can differ.

@@ -50,13 +50,13 @@ fn read_bar(ctl: Cpp) -> hud::StatusBarDetail {
 }
 
 #[cfg(not(test))]
-struct LiveHudHost {
-    form: Cpp,
+struct LiveHudHost<'a> {
+    db: &'a hud::Form11Db,
     size: (f32, f32),
 }
 
 #[cfg(not(test))]
-impl hud::HudHost for LiveHudHost {
+impl hud::HudHost for LiveHudHost<'_> {
     fn form_size(&mut self) -> (f32, f32) {
         self.size
     }
@@ -75,29 +75,16 @@ impl hud::HudHost for LiveHudHost {
         if let Some(line) = mailbox(|m| m.hud.label(control).map(str::to_owned)) {
             return line;
         }
-        // Initial text before the first write and toolkit-owned labels such as hover help.
-        let ctl = direct::control(self.form, control);
-        if ctl.is_null() {
-            return String::new();
-        }
-        String::from_utf8_lossy(&crate::screens::hud_direct::label_text(ctl)).into_owned()
+        self.db.initial_label(control, |id| self.string(id))
     }
 
     fn is_visible(&mut self, ctl: &hud::ControlDef) -> bool {
-        if ctl.index == hud::CTL_HELP_INFO {
-            return direct::with_fields(direct::control(self.form, ctl.index), |f| f.mDisplayMode == 1)
-                .unwrap_or(false);
-        }
         mailbox(|m| m.hud.visible(ctl))
     }
 
     fn control_rect(&mut self, ctl: &hud::ControlDef) -> Option<[f32; 4]> {
-        if matches!(ctl.index, 12..=23 | hud::CTL_GAME_CLOCK) {
-            return direct::with_fields(direct::control(self.form, ctl.index), |f| {
-                [f.mRectangle.left, f.mRectangle.top, f.mRectangle.right, f.mRectangle.bottom]
-            });
-        }
-        Some(ctl.layout_pixels(self.form_size()))
+        let fitted = mailbox(|m| m.hud.fitted_rects.get(&ctl.index).copied());
+        Some(fitted.unwrap_or_else(|| ctl.layout_pixels(self.form_size())))
     }
 
     fn status_bar(&mut self, control: u32) -> Option<(i32, i32)> {
@@ -169,7 +156,7 @@ pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hu
 }
 
 #[cfg(not(test))]
-pub(crate) fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
+pub(crate) fn read_hud_snapshot() -> hud::Snapshot {
     let db = mailbox(|m| {
         if m.hud_db.is_none() {
             let loaded = hud::Form11Db::load_from_root(std::path::Path::new("."))
@@ -183,7 +170,7 @@ pub(crate) fn read_hud_snapshot(form: Cpp) -> hud::Snapshot {
         crate::screens::obj_direct::window_size(false).saturating_sub(1) as f32,
         crate::screens::obj_direct::window_size(true).saturating_sub(1) as f32,
     );
-    hud::Snapshot::read_with_db(&mut LiveHudHost { form, size }, &db)
+    hud::Snapshot::read_with_db(&mut LiveHudHost { db: &db, size }, &db)
 }
 
 #[cfg(not(test))]

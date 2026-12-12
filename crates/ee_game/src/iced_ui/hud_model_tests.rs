@@ -195,6 +195,9 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
     )
     .unwrap();
+    assert_eq!(db.initial_label(CTL_FOOD, |_| unreachable!()), "0");
+    assert_eq!(db.initial_label(32, |id| id.to_string()), "30419");
+    assert_eq!(db.initial_label(CTL_ACTION_FIRST, |_| unreachable!()), "");
     let size = (1023.0, 639.0);
     let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
     let bg = db.backgrounds.iter().find(|bg| bg.id == 100).unwrap();

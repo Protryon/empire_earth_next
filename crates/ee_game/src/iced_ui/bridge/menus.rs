@@ -72,7 +72,7 @@ pub(crate) fn read_opened(screen: ScreenId, form: Cpp) -> OpenedTexts {
             OpenedTexts::CivBuilder(Box::new(read_civ_builder_snapshot(form_id_of(form))))
         }
         ScreenId::Hud => {
-            let snap = read_hud_snapshot(form);
+            let snap = read_hud_snapshot();
             OpenedTexts::Hud(Box::new(snap))
         }
         ScreenId::SaveGame => {
@@ -172,7 +172,7 @@ pub(crate) fn poll_screen(screen: ScreenId, form: Cpp) {
             }
         });
     } else if screen == ScreenId::Hud {
-        let snap = read_hud_snapshot(form);
+        let snap = read_hud_snapshot();
         mailbox(|m| {
             if m.last_hud.as_ref() != Some(&snap) {
                 m.last_hud = Some(snap.clone());

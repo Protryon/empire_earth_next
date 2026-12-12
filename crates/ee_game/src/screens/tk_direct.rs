@@ -127,7 +127,13 @@ pub(crate) fn upx_cost_differs(call: usize, _a: i64, _b: i64) -> i64 {
     (!label.is_null() && differs(&out, &label_text(label))) as i64
 }
 pub(crate) fn upx_cost_set(call: usize, _a: i64, _b: i64) {
-    label_set_wide(cost_label(call), up_call(call).o.mOut as *const CppWide);
+    let label = cost_label(call);
+    label_set_wide(label, up_call(call).o.mOut as *const CppWide);
+    if let Some((form, index @ 32..=40)) = direct::with_fields(label, |f| (f.mForm, f.mIndex)) {
+        if direct::form_call(form, F::FormId, 0, 0) as u32 == crate::iced_ui::hud::FORM_MAIN_GAME {
+            crate::iced_ui::hud_model::record_label(index, &label_text(label));
+        }
+    }
 }
 pub(crate) fn up_help_label_set(label: usize, call: usize) {
     label_set_wide(ui(label), &up_call(call).text);
@@ -1082,6 +1088,8 @@ pub(crate) fn mf_info_set_text(rec: usize) {
         .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.to_obj()))
     {
         label_set_wide(c, &obj);
+        let index = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32;
+        crate::iced_ui::hud_model::record_label(index, &label_text(c));
         // SAFETY: the copy made here, not used after
         unsafe { obj.free() };
     }
