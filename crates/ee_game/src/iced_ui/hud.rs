@@ -1522,9 +1522,10 @@ pub enum Action {
     MainGameEvent(u32),
     /// Dispatch a `screens::main_game_options` event (`EE_SCREENS_GO_*`).
     OptionsEvent(u32),
-    /// Fire `ButtonUp` (left) or `MouseRButtonUp` (right) on form 11 control `index` (`mFormIndex`),
-    /// preserving modifier state (e.g. Shift+click to queue/dequeue 5).
-    TriggerControl { control: u32, right_button: bool, shift: bool },
+    /// Invoke the action or research slot with the modifiers captured by the HUD.
+    Command { control: u32, right_button: bool, shift: bool },
+    /// The remaining controls (groups, improvements, etc.) still have dedicated toolkit handlers.
+    TriggerControl { control: u32, right_button: bool },
     /// Forward a minimap left-click/drag (camera jump / flare) or right-click (minimap order) to `EEUIMiniMap`.
     Minimap(MinimapEvent),
     /// Forward a unit-icon-bar left/right click (select / type-select / Shift-collect / right-deselect / unload).
@@ -1553,7 +1554,10 @@ pub fn action_for_control_click(control: u32, click: ButtonClick) -> Action {
             _ => {}
         }
     }
-    Action::TriggerControl { control, right_button: click.right_button, shift: click.shift }
+    if let Some(control) = super::hud_model::command_slot(FORM_MAIN_GAME, control) {
+        return Action::Command { control, right_button: click.right_button, shift: click.shift };
+    }
+    Action::TriggerControl { control, right_button: click.right_button }
 }
 
 /// Live state of the iced in-game HUD overlay.
