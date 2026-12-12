@@ -76,9 +76,10 @@ pub enum EeWonShellKind {
     /// `MSEtchedFrameGroup`.
     MsEtchedFrameGroup,
     /// `MSMessageBox` over `MSDialog` (`a` its texts, an `EeWonMsgBoxTexts*`, or 0 for the dialog alone).
+    #[cfg(test)]
     MsMessageBox,
     /// `WONSimpleButton` (the WON skin's kinds: shell_won.rs).
-    WonSimpleButton,
+    WonSimpleButton = 25,
     /// `WONScrollThumb`.
     WonScrollThumb,
     /// `WONHeaderButton` (over `WONButton`).
@@ -107,7 +108,7 @@ pub enum EeWonShellKind {
 impl EeWonShellKind {
     pub(crate) fn from_u32(v: u32) -> Option<Self> {
         use EeWonShellKind as K;
-        const ALL: [K; 36] = [
+        const ALL: &[K] = &[
             K::MsButton,
             K::MsHeaderButton,
             K::MsCheckbox,
@@ -131,6 +132,7 @@ impl EeWonShellKind {
             K::MsHeaderControl,
             K::MsTabCtrl,
             K::MsEtchedFrameGroup,
+            #[cfg(test)]
             K::MsMessageBox,
             K::WonSimpleButton,
             K::WonScrollThumb,
@@ -145,7 +147,7 @@ impl EeWonShellKind {
             K::WonFrameComponent,
             K::WonButton,
         ];
-        ALL.get(v.checked_sub(1)? as usize).copied()
+        ALL.iter().copied().find(|&kind| kind as u32 == v)
     }
 }
 
@@ -174,9 +176,10 @@ pub enum EeWonShellBase {
     /// `WONShellTab : TabCtrl`.
     Tab,
     /// `WONShellDialog : Dialog`.
+    #[cfg(test)]
     Dialog,
     /// `WONButton : Button` (the WonButton and WonHeaderButton kinds' shell; its base virtuals the Rust WONButton's).
-    WonButton,
+    WonButton = 12,
 }
 
 /// A base class's widget a kind makes (the host's `NewBase`).
@@ -289,9 +292,10 @@ pub enum EeWonShellOp {
     /// `MSEtchedFrameGroup::GetLabel()` (a `Component*`).
     GetLabel,
     /// `MSMessageBox`'s `mButton1` (a `Component*`).
+    #[cfg(test)]
     GetButton1,
     /// the WON kinds' `Duplicate()`: a new widget (a `Component*`, not held).
-    Duplicate,
+    Duplicate = 17,
     /// `WONScrollContainer::Duplicate()` on a scroll container or a list control.
     DuplicateScroll,
     /// `WONSimpleButton::SetImage(a, (Image*)b)`.
