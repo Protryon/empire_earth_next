@@ -11,7 +11,9 @@
 //!
 //! Pure-Rust, 0-`unsafe` state machine over [`WonInternetHost`], wired in `iced_ui/mod.rs`.
 
+mod quick_play;
 use ee_iced::{Element, ProbeWrap, UiRenderer};
+pub use ee_won_lobby::lanview::QuickPlaySkill;
 use iced_core::{alignment, Border, Color, Font, Length, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text, text_input, Space, Stack};
 
@@ -43,6 +45,10 @@ pub struct Texts {
     pub retrieve_username: String,
     /// `LobbyGlobal.QuickPlay`, `.Lobby`, `.Game`, `.Lan`, `.DirectConnect`: the mode tabs
     pub quick_play: String,
+    pub welcome: String,
+    pub user_welcome: String,
+    pub select_skill: String,
+    pub play_now: String,
     pub lobby: String,
     pub game: String,
     pub lan: String,
@@ -193,6 +199,10 @@ impl Texts {
         let get = |r: &str, n: &str| lookup(r, n).unwrap_or_else(|| format!("{r}.{n}"));
         Texts {
             quick_play: get("LobbyGlobal", "QuickPlay"),
+            welcome: get("InternetQuickPlay", "Welcome"),
+            user_welcome: get("InternetQuickPlay", "UserWelcome"),
+            select_skill: get("InternetQuickPlay", "SelectSkill"),
+            play_now: get("InternetQuickPlay", "PlayNow"),
             lobby: get("LobbyGlobal", "Lobby"),
             game: get("LobbyGlobal", "Game"),
             lan: get("LobbyGlobal", "Lan"),
@@ -884,6 +894,9 @@ pub trait WonInternetHost {
     fn server_news(&mut self) -> String;
     fn username(&mut self) -> String;
     fn is_logged_in(&mut self) -> bool;
+    fn prefers_quick_play(&mut self) -> bool {
+        false
+    }
     fn is_moderator(&mut self) -> bool;
     fn tou_text(&mut self) -> String;
     fn credits(&mut self) -> Vec<ee_won_lobby::lanview::CreditLine>;
@@ -907,6 +920,7 @@ pub trait WonInternetHost {
 pub struct WonInternetSnapshot {
     pub texts: Texts,
     pub active_tab: RootTab,
+    pub quick_play_selected: bool,
     pub sub_view: WonSubView,
     pub host_sub_view: Option<WonSubView>,
     pub routing_prompt: Option<(u64, ee_won_lobby::lanview::InternetPrompt)>,
@@ -937,6 +951,7 @@ impl Default for WonInternetSnapshot {
     fn default() -> Self {
         WonInternetSnapshot {
             texts: Texts::default(),
+            quick_play_selected: false,
             active_tab: RootTab::Internet,
             sub_view: WonSubView::Login,
             host_sub_view: None,
@@ -976,6 +991,7 @@ impl WonInternetSnapshot {
         let host_sub_view = host.active_sub_view();
         WonInternetSnapshot {
             texts: host.texts(),
+            quick_play_selected: is_logged_in && host.prefers_quick_play(),
             active_tab: RootTab::Internet,
             sub_view: host_sub_view.unwrap_or(if is_logged_in { WonSubView::InternetLobby } else { WonSubView::Login }),
             host_sub_view,
@@ -1030,6 +1046,9 @@ use ee_won_lobby::lanview::AccountHelp;
 /// Messages produced by WON Internet widgets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
+    OpenQuickPlay,
+    SelectSkill(QuickPlaySkill),
+    PlayNow,
     // Root navigation shell
     SelectRootTab(RootTab),
     OpenRootOverview,
@@ -1101,6 +1120,7 @@ pub enum Message {
 pub enum WonInternetAction {
     OpenAccountHelp(AccountHelp),
     RequestHelp(AccountHelp, String),
+    QuickPlay(QuickPlaySkill),
     SelectRootTab(RootTab),
     OpenOptions,
     OpenCreateAccount,
@@ -1156,6 +1176,7 @@ pub struct WonRootScreen {
     snapshot: WonInternetSnapshot,
     login_form: LoginForm,
     help_input: String,
+    quick_play_skill: QuickPlaySkill,
     create_account_form: CreateAccountForm,
     create_room_form: CreateRoomForm,
     admin_form: AdminActionForm,
@@ -1282,6 +1303,7 @@ impl WonRootScreen {
             snapshot,
             login_form,
             help_input: String::new(),
+            quick_play_skill: QuickPlaySkill::default(),
             create_account_form: CreateAccountForm::default(),
             create_room_form: CreateRoomForm::default(),
             admin_form: AdminActionForm::default(),
@@ -1299,6 +1321,7 @@ impl WonRootScreen {
         self.help_input.clear();
         self.login_form.username = snapshot.username.clone();
         self.login_form.error = None;
+        self.quick_play_skill = QuickPlaySkill::default();
         self.snapshot = snapshot;
         self.lobby_modal = LobbyModal::None;
         self.apply_routing_prompt();
@@ -1314,6 +1337,11 @@ impl WonRootScreen {
         }
         if snapshot.sub_view != self.snapshot.sub_view {
             self.help_input.clear();
+        }
+        if snapshot.is_logged_in && self.snapshot.is_logged_in {
+            snapshot.quick_play_selected = self.snapshot.quick_play_selected;
+        } else {
+            self.quick_play_skill = QuickPlaySkill::default();
         }
         snapshot.active_tab = self.snapshot.active_tab;
         snapshot.game_filter = self.snapshot.game_filter;
@@ -1423,7 +1451,25 @@ impl WonRootScreen {
     /// Processes a widget [`Message`], mutating local UI state and returning any [`WonInternetAction`]s.
     pub fn update(&mut self, msg: Message) -> Vec<WonInternetAction> {
         match msg {
+            Message::OpenQuickPlay => {
+                if self.snapshot.sub_view == WonSubView::InternetLobby
+                    && self.snapshot.is_logged_in
+                    && self.lobby_modal == LobbyModal::None
+                {
+                    self.snapshot.quick_play_selected = true;
+                }
+                Vec::new()
+            }
+            Message::SelectSkill(skill) => {
+                if self.quick_play_active() {
+                    self.quick_play_skill = skill;
+                }
+                Vec::new()
+            }
+            Message::PlayNow if self.quick_play_active() => vec![WonInternetAction::QuickPlay(self.quick_play_skill)],
+            Message::PlayNow => Vec::new(),
             Message::SelectRootTab(tab) => {
+                self.snapshot.quick_play_selected = false;
                 self.snapshot.active_tab = tab;
                 if tab == RootTab::Internet {
                     self.snapshot.sub_view =
@@ -1865,21 +1911,33 @@ impl WonRootScreen {
         let t = &self.snapshot.texts;
         let mut content_layers: Vec<Element<'_, Message, R>> = Vec::new();
         if self.snapshot.sub_view == WonSubView::InternetLobby {
-            self.lobby_view().push_lobby_layers(&mut content_layers, size, sx, sy);
+            let quick = self.quick_play_active();
+            if quick {
+                self.push_quick_play(&mut content_layers, size, sx, sy);
+            } else {
+                self.lobby_view().push_lobby_layers(&mut content_layers, size, sx, sy);
+            }
             return skin::won_internet_chrome_tabs(
                 won,
                 size,
                 [&t.quick_play, &t.lobby, &t.game, &t.news, &t.options, &t.help],
-                [None, Some("won_tab_internet"), None, None, Some("won_nav_options"), Some("won_nav_credits")],
                 [
+                    Some("won_tab_quick_play"),
+                    Some("won_tab_internet"),
                     None,
+                    None,
+                    Some("won_nav_options"),
+                    Some("won_nav_credits"),
+                ],
+                [
+                    Some(Message::OpenQuickPlay),
                     Some(Message::SelectRootTab(RootTab::Internet)),
                     None,
                     None,
                     Some(Message::OpenOptions),
                     Some(Message::OpenCredits),
                 ],
-                1,
+                usize::from(!quick),
                 false,
                 t.logout.as_str(),
                 "won_lobby_logout",

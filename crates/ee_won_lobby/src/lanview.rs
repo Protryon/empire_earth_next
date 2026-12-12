@@ -623,6 +623,38 @@ pub struct InternetRoom {
     pub password: bool,
 }
 
+/// Game types used by QuickPlayCtrl and the routing server.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum QuickPlaySkill {
+    #[default]
+    Novice = 1,
+    Intermediate = 2,
+    Advanced = 3,
+    Expert = 4,
+}
+
+pub fn internet_quick_play(skill: QuickPlaySkill) {
+    if let Some(route) = internet_route() {
+        route.play_skill(skill);
+    }
+}
+
+/// The persisted tab is the translated caption, as on the LAN screen.
+pub fn internet_prefers_quick_play() -> bool {
+    let selected = prefs_text(crate::prefsobj::EeWonPrefsText::TabSelect);
+    !selected.is_empty() && selected == crate::lobbystrings::text("LobbyGlobal", "QuickPlay")
+}
+
+pub fn internet_user_name() -> String {
+    use crate::persistobj::{self, EeWonPersistCall};
+    let user = persistobj::game_num(EeWonPersistCall::CurrentUser, 0, 0);
+    let t = persistobj::user_text(user, 0);
+    let name = text(t);
+    crate::lobbytext::release(t);
+    name
+}
+
 fn internet_route() -> Option<crate::routelogic::RouteLogicRef> {
     if !on_internet_screen() {
         return None;
@@ -1105,7 +1137,7 @@ pub const PLAYER_COLORS: u8 = 16;
 
 /// The lobby's player colour `i` (below [`PLAYER_COLORS`]) as red, green and blue.
 pub fn player_color(i: u8) -> [u8; 3] {
-    let c = crate::eecolor::palette(i as usize);
+    let c = crate::player_colors::palette(i as usize);
     [(c >> 16) as u8, (c >> 8) as u8, c as u8]
 }
 
@@ -1229,7 +1261,7 @@ pub fn lobby_options() -> LobbyOptionsState {
         return LobbyOptionsState::default();
     }
     let speed = crate::persistobj::game_num(PC::ConnectionSpeed, 0, 0) as i32;
-    let speed_idx = crate::lobbyctl::connection_speed_index(speed).clamp(0, 5) as usize;
+    let speed_idx = crate::lobby_options::connection_speed_index(speed).clamp(0, 5) as usize;
     let port = crate::persistobj::game_num(PC::LanBroadcastPort, 0, 0).clamp(0, u16::MAX as isize) as u16;
     let name_count = crate::persistobj::game_num(PC::LanNameCount, 0, 0).max(0) as usize;
     let mut usernames = Vec::with_capacity(name_count);
@@ -1261,27 +1293,22 @@ pub fn lobby_options() -> LobbyOptionsState {
     }
 }
 
-/// The Options tab's check box of `flag` set to `value` as a person's click does: the lobby's own handler
-/// (`LobbyOptionsCtrl::HandleButton`'s arm) saves and applies it (the lobby music stopped or resumed, the click sound
-/// muted, the games list told to show or hide the games in progress). The options' model is the preferences
-/// ([`lobby_options`] reads them); an options tab that is up shows the new check (P3-6 step 4).
+/// Save the setting and apply any immediate effects to lobby sound or discovery.
 pub fn set_lobby_option_flag(flag: LobbyOptionFlag, value: bool) {
-    if is_open() {
-        crate::lobbyctl::apply_lobby_option(option_button_id(flag), value);
+    use crate::prefsobj::EeWonPrefsFlag as F;
+    if !is_open() {
+        return;
     }
-}
-
-/// The Options tab's check box of `flag`: its control id (LobbyOptionsCtrl.cpp).
-fn option_button_id(flag: LobbyOptionFlag) -> isize {
-    match flag {
-        LobbyOptionFlag::ShowBanners => 3,
-        LobbyOptionFlag::LobbySoundEffects => 6,
-        LobbyOptionFlag::ChatSoundEffects => 2,
-        LobbyOptionFlag::StagingSoundEffects => 12,
-        LobbyOptionFlag::LobbyMusic => 5,
-        LobbyOptionFlag::ShowGamesInProgress => 11,
-        LobbyOptionFlag::ShowConfirmations => 10,
-    }
+    let pref = match flag {
+        LobbyOptionFlag::ShowBanners => F::CrossPromotion,
+        LobbyOptionFlag::LobbySoundEffects => F::LobbySoundEffects,
+        LobbyOptionFlag::ChatSoundEffects => F::ChatSoundEffects,
+        LobbyOptionFlag::StagingSoundEffects => F::StagingSoundEffects,
+        LobbyOptionFlag::LobbyMusic => F::LobbyMusic,
+        LobbyOptionFlag::ShowGamesInProgress => F::ShowGamesInProgress,
+        LobbyOptionFlag::ShowConfirmations => F::ShowConfirmations,
+    };
+    crate::lobby_options::set(pref, value);
 }
 
 /// The Internet options' own check boxes (LobbyOptionsCtrl(false)'s, besides [`LobbyOptionFlag`]'s).
@@ -1298,12 +1325,13 @@ pub fn set_internet_option_flag(flag: InternetOptionFlag, value: bool) {
     if !is_open() {
         return;
     }
-    let id = match flag {
-        InternetOptionFlag::AutoPingGames => 1,
-        InternetOptionFlag::FilterDirtyWords => 0x30d55,
-        InternetOptionFlag::AnonymousToFriends => 0x30d56,
+    use crate::prefsobj::EeWonPrefsFlag as F;
+    let pref = match flag {
+        InternetOptionFlag::AutoPingGames => F::AutoPingGames,
+        InternetOptionFlag::FilterDirtyWords => F::FilterDirtyWords,
+        InternetOptionFlag::AnonymousToFriends => F::AnonymousToFriends,
     };
-    crate::lobbyctl::apply_lobby_option(id, value);
+    crate::lobby_options::set(pref, value);
 }
 
 /// The Internet options' own flags (auto ping, the dirty-word filter, the anonymity) as saved.
@@ -1338,7 +1366,7 @@ pub fn set_connection_speed_index(index: usize) {
     if !is_open() {
         return;
     }
-    let speed = crate::lobbyctl::connection_speed(index.min(5) as i32) as i64;
+    let speed = crate::lobby_options::connection_speed(index.min(5) as i32) as i64;
     crate::persistobj::game_num(crate::persistobj::EeWonPersistCall::ChangeConnectionSpeed, speed, 0);
 }
 

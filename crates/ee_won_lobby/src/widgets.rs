@@ -11,6 +11,7 @@
 //! An answer needs the control's object in the registry; without one (never in the game: every control the lobby
 //! holds was made by its C++ constructor, which registered it) the op goes to the C++ host as before.
 
+#[cfg(test)]
 use ee_won_gui::btnobj::{EeWonBtnCall, EeWonBtnField, EeWonButton};
 use ee_won_gui::comboobj::{EeWonComboBox, EeWonComboCall};
 use ee_won_gui::compmem as m;
@@ -18,23 +19,33 @@ use ee_won_gui::compobj::{host, Comp, EeWonCompCall as K};
 use ee_won_gui::ctobj::{EeWonContainer, EeWonCtCall};
 #[cfg(test)]
 use ee_won_gui::dialogobj::EeWonDlgField;
+#[cfg(test)]
 use ee_won_gui::dialogobj::{EeWonDialog, EeWonDlgCall};
+#[cfg(test)]
 use ee_won_gui::guihost::EeWonGuiField;
+#[cfg(test)]
 use ee_won_gui::inputobj::EeWonInput;
 use ee_won_gui::listobj::{EeWonList, EeWonListCall as L};
+#[cfg(test)]
 use ee_won_gui::multiobj::{EeWonMulti, EeWonMultiCall};
+#[cfg(test)]
 use ee_won_gui::paneobj::{EeWonPaneCall, EeWonScrollPane};
+#[cfg(test)]
 use ee_won_gui::registry::lookup;
+#[cfg(test)]
 use ee_won_gui::treeobj::{EeWonTNode, EeWonTNodeCall, EeWonTree, EeWonTreeCall};
 
+#[cfg(test)]
 use crate::lobbyctl::EeWonLobbyCtlOp as COp;
 #[cfg(test)]
 use crate::lobbydlg::EeWonLobbyDlgOp as DOp;
 use crate::lobbypopup::EeWonLobbyPopupOp as POp;
 
+#[cfg(test)]
 pub(crate) fn input(a: isize) -> Option<std::sync::Arc<EeWonInput>> {
     ee_won_gui::registry::lookup_arc(a)
 }
+#[cfg(test)]
 pub(crate) fn button(a: isize) -> Option<std::sync::Arc<EeWonButton>> {
     lookup(a)
 }
@@ -42,6 +53,7 @@ pub(crate) fn combo(a: isize) -> Option<std::sync::Arc<EeWonComboBox>> {
     ee_won_gui::registry::lookup_arc(a)
 }
 /// `((ComboBox*)combo)->InsertItem(item, pos)` on the combo box's Rust object (None for another component).
+#[cfg(test)]
 pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<()> {
     combo(combo_box)?.call(EeWonComboCall::InsertItem, item, pos, 0);
     Some(())
@@ -49,18 +61,23 @@ pub(crate) fn combo_insert(combo_box: isize, item: isize, pos: isize) -> Option<
 pub(crate) fn list(a: isize) -> Option<std::sync::Arc<EeWonList>> {
     ee_won_gui::registry::lookup_arc(a)
 }
+#[cfg(test)]
 pub(crate) fn multi(a: isize) -> Option<std::sync::Arc<EeWonMulti>> {
     ee_won_gui::registry::lookup_arc(a)
 }
+#[cfg(test)]
 fn pane(a: isize) -> Option<std::sync::Arc<EeWonScrollPane>> {
     ee_won_gui::registry::lookup_arc(a)
 }
+#[cfg(test)]
 fn tree(a: isize) -> Option<std::sync::Arc<EeWonTree>> {
     ee_won_gui::registry::lookup_arc(a)
 }
+#[cfg(test)]
 fn node(a: isize) -> Option<std::sync::Arc<EeWonTNode>> {
     ee_won_gui::registry::lookup_arc(a)
 }
+#[cfg(test)]
 pub(crate) fn dialog_obj(a: isize) -> Option<std::sync::Arc<EeWonDialog>> {
     ee_won_gui::registry::lookup_arc(a)
 }
@@ -89,9 +106,11 @@ pub(crate) fn kcall3(c: isize, k: K, x: isize, y: isize, z: isize) -> isize {
 }
 
 /// Where a C++ `Image` keeps its Rust image (`mRust`, after RefCount's 16 bytes; LobbyNetCtrlHost.cpp asserts it).
+#[cfg(test)]
 const IMAGE_RUST_AT: usize = 16;
 
 /// `((Image*)image)->Get(f)` (its Rust image's value).
+#[cfg(test)]
 fn image_get(image: isize, f: ee_won_gui::imgobj::EeWonImageField) -> isize {
     // SAFETY: a live C++ Image (the op's); its Rust image at IMAGE_RUST_AT
     unsafe {
@@ -101,10 +120,12 @@ fn image_get(image: isize, f: ee_won_gui::imgobj::EeWonImageField) -> isize {
 }
 
 /// Where a C++ `Label` keeps its wrapped text (`mWrappedText`; LobbyNetCtrlHost.cpp asserts it).
+#[cfg(test)]
 const LABEL_WRAP_AT: usize = 72;
 
 /// `((Label*)label)->SetText(GUIString(data), invalidate)`: the wrapped text set, then the Rust label's steps.
 /// `data` a live text (NULL: a new empty one).
+#[cfg(test)]
 pub(crate) fn label_set(label: isize, data: isize, invalidate: bool) -> Option<isize> {
     let l = labelobj(label)?;
     let held = if data == 0 { crate::lobbytext::held_units(&[]) } else { 0 };
@@ -126,11 +147,15 @@ pub(crate) fn label_set(label: isize, data: isize, invalidate: bool) -> Option<i
 /// Where a C++ `ListArea` keeps its font (`mFont`, a `SmartPtr<Font>`) and its selection colour (`mSelColor`, an
 /// `EeWonSelColor`); a MultiListArea's are the same (LobbyNetCtrlHost.cpp asserts them).
 pub(crate) const LIST_FONT_AT: usize = 144;
+#[cfg(test)]
 const LIST_SEL_AT: usize = 152;
 /// Where a C++ `TextListItem` keeps its font and its image (`mFont`, `mImage`; LobbyNetCtrlHost.cpp asserts them).
+#[cfg(test)]
 pub(crate) const ITEM_FONT_AT: usize = 48;
+#[cfg(test)]
 pub(crate) const ITEM_IMAGE_AT: usize = 56;
 /// Where a C++ `ComboBox` keeps its list (`mListArea`; LobbyNetCtrlHost.cpp asserts it).
+#[cfg(test)]
 pub(crate) const COMBO_LIST_AT: usize = 96;
 
 /// The pointer member at `at` bytes into the live C++ object `obj` (a `SmartPtr`'s `get()`).
@@ -150,12 +175,14 @@ pub(crate) fn list_font_height(list: isize) -> isize {
 }
 
 /// `((ListArea*)list)->GetSelColor()`.
+#[cfg(test)]
 fn list_sel(list: isize) -> ee_won_gui::guidraw::EeWonSelColor {
     // SAFETY: a live C++ ListArea: its selection colour at LIST_SEL_AT
     unsafe { *((list as usize + LIST_SEL_AT) as *const ee_won_gui::guidraw::EeWonSelColor) }
 }
 
 /// `Txt(data)`'s text: `data`, or the empty text for 0.
+#[cfg(test)]
 pub(crate) fn text_or_empty(data: isize) -> isize {
     if data != 0 {
         data
@@ -165,6 +192,7 @@ pub(crate) fn text_or_empty(data: isize) -> isize {
 }
 
 /// `g->DrawString(GUIString(data), x, y)` on the game's Graphics `g` (`data` a live text, or 0: the empty text).
+#[cfg(test)]
 pub(crate) fn gfx_draw_text(g: isize, data: isize, xy: isize) -> isize {
     let data = text_or_empty(data);
     let n = crate::lobbytext::len(data) as i32;
@@ -172,6 +200,7 @@ pub(crate) fn gfx_draw_text(g: isize, data: isize, xy: isize) -> isize {
 }
 
 /// `g->GetFont()->GetStringWidth(GUIString(data))` on the game's Graphics (`data` a live text, or 0).
+#[cfg(test)]
 fn gfx_text_width(g: isize, data: isize) -> isize {
     if data == 0 {
         return 0;
@@ -214,10 +243,12 @@ pub(crate) fn combo_clear(combo_box: isize) -> Option<isize> {
 }
 
 /// `((Button*)button)->SetText(GUIString(data), true)` (`data` a live text).
+#[cfg(test)]
 pub(crate) fn button_set(button_: isize, data: isize) -> Option<isize> {
     Some(zero(button(button_)?.call(EeWonBtnCall::SetText, &data as *const isize as isize, 1, 0)))
 }
 
+#[cfg(test)]
 pub(crate) fn labelobj(a: isize) -> Option<std::sync::Arc<ee_won_gui::labelobj::EeWonLabel>> {
     ee_won_gui::registry::lookup_arc(a)
 }
@@ -251,9 +282,11 @@ pub(crate) fn gcall(
 }
 
 /// The low and high 32 bits of a packed pair (the C++ host's `Lo`, `Hi`).
+#[cfg(test)]
 pub(crate) fn lo(v: isize) -> i32 {
     v as i32
 }
+#[cfg(test)]
 pub(crate) fn hi(v: isize) -> i32 {
     (v >> 32) as i32
 }
@@ -265,6 +298,7 @@ fn number_units(n: i32) -> Vec<u32> {
 }
 
 /// A C++ `GUIStringData`'s units (the hosts' `Txt(b)`), read in place.
+#[cfg(test)]
 pub(crate) fn text_units(data: isize) -> Vec<u32> {
     // SAFETY: the op's text is a live GUIStringData (or NULL)
     unsafe { ee_won_gui::guistrobj::data_units(data as *const std::ffi::c_void) }
@@ -357,6 +391,7 @@ pub(crate) fn dlg_op(dialog: isize, op: DOp, a: isize, b: isize, c: isize) -> Op
 
 /// The control hosts' widget ops (lobbyctl.rs's game mode; `ctl` the C++ control the op is for); `None`: not one,
 /// or no object.
+#[cfg(test)]
 pub(crate) fn ctl_op(ctl: isize, op: COp, a: isize, b: isize, c: isize) -> Option<isize> {
     let bi = b as i32 as isize;
     let on_ctl = matches!(

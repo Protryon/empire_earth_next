@@ -642,3 +642,29 @@ fn server_picker_uses_current_directory_order_and_skips_missing_entries() {
     assert!(made(Op::RNew).is_empty());
     lg.current.set(0);
 }
+
+#[test]
+fn quick_play_selected_skill_routes_without_a_control_event() {
+    use crate::lanview::QuickPlaySkill::*;
+    for (skill, wanted) in [(Novice, 1), (Intermediate, 2), (Advanced, 3), (Expert, 4)] {
+        let lg = with_script(Box::new(|op, v| match op {
+            Op::Lobby if v[0] == L_LEAVE_GAME => 1,
+            Op::ConfigPingCeiling => 999,
+            Op::GameList if v[0] == 3 => (nexts() < 4) as isize,
+            Op::GameList if v[0] == 4 => 0x5000 + nexts(),
+            Op::GameNum => match v[1] {
+                GM_CAN_JOIN => 1,
+                GM_PING => 50,
+                GM_SKILL => v[0] - 0x5000,
+                _ => 0,
+            },
+            _ => 0,
+        }));
+        lg.assign(&lg.current, 0x1000);
+        lg.have_game_list.set(true);
+        lg.play_skill(skill);
+        assert!(made(Op::EventNum).is_empty());
+        assert_eq!(made(Op::JoinGame), [[0x5000 + wanted, 0, 0, 0, 0]]);
+        lg.release_all();
+    }
+}

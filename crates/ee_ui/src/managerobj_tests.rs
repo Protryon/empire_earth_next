@@ -13,35 +13,99 @@ const MUSIC: [&[u8]; 5] =
 /// The driver's translated keys (`UpdateTranslatedKey`'s one character), NUL-terminated.
 const KEYS: [&[u8]; 4] = [b"a\0", b"Z\0", b"\xc3\0", b"1\0"];
 
-/// The original event factory registry lives only in the replay driver. Its callback
-/// handles are opaque numbers passed back to the trace, never function pointers.
-struct ReplayManager {
+/// The original golden registers callback handles and calls the first factory that returns an
+/// event. Only the replay needs these handles. The game now uses typed event hooks.
+struct RecordedManager {
     manager: EeUiManager,
     callbacks: [std::cell::RefCell<Vec<isize>>; 2],
 }
 
+fn recorded_call(id: u32) -> EeUiManagerCall {
+    use EeUiManagerCall::*;
+    const CALLS: &[EeUiManagerCall] = &[
+        AddDirtyRectangle,
+        AddEventToTrigger,
+        AppendForm,
+        AddImeResult,
+        ChangeCandidateWindow,
+        ChangeComposition,
+        CloseCandidateWindow,
+        CloseComposition,
+        CopyData,
+        ScaledBitmap,
+        CreateCandidateWindow,
+        DrawPolygons,
+        DrawText,
+        Bitmap,
+        CandidateWindow,
+        CurrentForm,
+        DrawCandidateWindow,
+        Font,
+        FormById,
+        FormCount,
+        StackedForm,
+        NumberOfSurfaces,
+        Rasterizer,
+        Screen,
+        SoundManager,
+        StringTable,
+        TextureBitDepth,
+        VisibleFormCount,
+        IsFormOnStack,
+        IsFormVisible,
+        LockForCopy,
+        OpenCandidateWindow,
+        OpenComposition,
+        Pop,
+        PopTo,
+        ProcessAllEventsForForm,
+        Push,
+        RedrawAll,
+        RelayoutAllForms,
+        SetFont,
+        SwapForm,
+        SetMusicVolume,
+        SetNumberOfFonts,
+        StartMusic,
+        StopMusic,
+        UpdateUi,
+        UpdateTranslatedKey,
+        UpdateKeyboard,
+        UpdateMouse,
+        RemoveAndStopSoundInstance,
+        RemoveSoundInstance,
+        SetSoundInstance,
+        ResetClippedForms,
+        ChangeRasterizer,
+        ForceUiUpdate,
+        Init,
+        UiLock,
+    ];
+    CALLS.iter().copied().find(|call| *call as u32 == id).unwrap_or_else(|| panic!("unknown manager call {id}"))
+}
+
 unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut f32) -> isize {
-    // SAFETY: run keeps the boxed replay target alive for each call.
-    let target = unsafe { &*target.cast::<ReplayManager>() };
+    // SAFETY: run keeps the boxed replay target alive for the whole sequence.
+    let target = unsafe { &*target.cast::<RecordedManager>() };
     match call {
         41 | 42 => {
             target.callbacks[usize::from(call == 41)].borrow_mut().push(a);
             return 0;
         }
         11 | 12 => {
-            let (control, id, form) = if call == 11 { (1, b, a) } else { (0, a, 0) };
-            let callbacks = target.callbacks[control].borrow().clone();
-            return callbacks
-                .into_iter()
-                .map(|cb| target.manager.op(Op::MgrCallback, cb, control as isize, id, form))
-                .find(|&event| event != 0)
-                .unwrap_or(0);
+            let control = usize::from(call == 11);
+            let (id, form) = if control == 1 { (b, a) } else { (a, 0) };
+            for &factory in target.callbacks[control].borrow().iter() {
+                let event = target.manager.op(Op::MgrCallback, factory, control as isize, id, form);
+                if event != 0 {
+                    return event;
+                }
+            }
+            return 0;
         }
-        1..=10 | 13..=40 | 43..=61 => {}
-        _ => panic!("unknown manager call {call}"),
+        _ => {}
     }
-    // SAFETY: the three accepted ranges contain only current EeUiManagerCall discriminants.
-    let call: EeUiManagerCall = unsafe { core::mem::transmute(call) };
+    let call = recorded_call(call);
     // the string arguments travel as their hash (StartMusic) or their byte (UpdateTranslatedKey)
     let a = match call {
         EeUiManagerCall::StartMusic => {
@@ -68,7 +132,7 @@ unsafe fn dispatch(target: *const c_void, call: u32, a: isize, b: isize, f: *mut
 /// Replays a golden -> the lines checked.
 fn run(golden: &str) -> usize {
     let replay = Replay::new(golden, dispatch);
-    let mut manager: Option<Box<ReplayManager>> = None;
+    let mut manager: Option<Box<RecordedManager>> = None;
     replay.run(|r, w| match w[0] {
         "new" => {
             let n = |i: usize| w[i].parse::<i64>().expect("an integer");
@@ -81,11 +145,11 @@ fn run(golden: &str) -> usize {
                 string_table: n(5) as isize,
                 screen: n(6) as u32,
             };
-            let b = Box::new(ReplayManager {
+            let b = Box::new(RecordedManager {
                 manager: EeUiManager::new(Host::new(obj, f), c),
                 callbacks: Default::default(),
             });
-            r.target.set(&*b as *const ReplayManager as *const c_void);
+            r.target.set(&*b as *const RecordedManager as *const c_void);
             manager = Some(b);
             true
         }
@@ -205,4 +269,40 @@ fn a_covered_top_form_loses_the_mouse_pass() {
     update(&mut f);
     m.release();
     assert_eq!(passes, 2);
+}
+
+#[test]
+fn redraw_dirties_all_visible_forms_before_copying_any() {
+    thread_local! {
+        static CALLS: std::cell::RefCell<Vec<(isize, isize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn record(_: *mut c_void, op: Op, form: isize, action: isize, _: isize, _: isize, _: *mut f32) -> isize {
+        if matches!(op, Op::MgrFormCall | Op::MgrFormRectCall) {
+            CALLS.with_borrow_mut(|calls| calls.push((form, action)));
+        }
+        0
+    }
+    let c = Config { rasterizer: 0, sound: 0, surfaces: 1, depth: 16, string_table: 0, screen: 0 };
+    let m = EeUiManager::new(Host::new(core::ptr::null_mut(), Some(record)), c);
+    m.with(|s| {
+        s.stack.extend([1, 2, 3]);
+        s.visible.extend([2, 3]);
+    });
+    m.copy_data(true);
+    m.copy_data(false);
+    CALLS.with_borrow(|calls| {
+        assert_eq!(
+            calls.as_slice(),
+            [
+                (2, R_ADD_DIRTY),
+                (2, F_ALL_DIRTY),
+                (3, R_ADD_DIRTY),
+                (3, F_ALL_DIRTY),
+                (2, F_COPY),
+                (3, F_COPY),
+                (2, F_COPY),
+                (3, F_COPY),
+            ]
+        )
+    });
 }

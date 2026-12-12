@@ -331,8 +331,7 @@ pub(crate) fn seobx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
 
 /// `gUIManager->RedrawAll()`.
 pub(crate) fn redraw_all() {
-    let m = ui_manager();
-    direct::manager_call(m, ee_ui::managerobj::EeUiManagerCall::RedrawAll, 0, 0, 0);
+    ee_base::plat_ui::frame::request_redraw();
 }
 
 /// A `GEFont`'s head (lle/GEFont.h): `UReferenceCounter`, then its Rust font.

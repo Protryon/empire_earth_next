@@ -334,12 +334,11 @@ impl ScreenId {
 
     #[cfg(not(test))]
     pub(crate) fn is_enabled(self) -> bool {
-        if self.is_model_backed() || won::is_lobby_screen(self) {
+        if self.is_model_backed() || won::is_lobby_screen(self) || self == ScreenId::Hud {
             return true;
         }
         let s = crate::gamecpp::records::settings();
         let flag = match self {
-            ScreenId::Hud => s.mIcedHud,
             ScreenId::ScenarioEditor => return true,
             ScreenId::EditorSubscreens => s.mIcedEditorSubscreens,
             ScreenId::EditorTriggers => s.mIcedEditorTriggers,
@@ -1169,12 +1168,7 @@ fn pump_pass() {
         m.top_form = top_form;
     });
     if redraw {
-        // the menus' frames are drawn when the toolkit has something to redraw: one frame drawn before this pump
-        // published the new screens would be the last for a while, without them
-        let manager = ui_manager();
-        if !manager.is_null() {
-            direct::manager_call(manager, EeUiManagerCall::RedrawAll, 0, 0, 0);
-        }
+        ee_base::plat_ui::frame::request_redraw();
     }
     let Some(&sender) = stack.last() else { return };
     bridge::dispatch_actions(sender);
@@ -1657,10 +1651,7 @@ pub fn fixture_click(form: u32, n: usize) -> bool {
     });
     #[cfg(not(test))]
     if ok {
-        let manager = ui_manager();
-        if !manager.is_null() {
-            direct::manager_call(manager, EeUiManagerCall::RedrawAll, 0, 0, 0);
-        }
+        ee_base::plat_ui::frame::request_redraw();
     }
     ok
 }

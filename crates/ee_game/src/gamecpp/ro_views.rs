@@ -68,6 +68,13 @@ fn ui_manager(call: ee_ui::managerobj::EeUiManagerCall) {
 /// player has a selected unit or a viewed unit).
 pub fn ee_gamecpp_gu_frame_starting(ro: *mut c_void) {
     let _ = ro;
+    // Only toolkit forms use dirty rectangles. Iced draws every frame.
+    let manager = crate::rts::render_objects::ui_manager().cast();
+    if !ee_ui::direct::manager_current_form(manager).is_null()
+        && (super::global_objects::with_pref(|p| p.mAntiAliasing) || !rast().dirty_rectangle_support())
+    {
+        ee_base::plat_ui::frame::request_redraw();
+    }
     ui_manager(ee_ui::managerobj::EeUiManagerCall::CopyData);
     let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let active = player != 0

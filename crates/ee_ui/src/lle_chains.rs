@@ -217,9 +217,9 @@ ops! {
         let m = mgr(form_of(o));
         let (opacity, kind) = ctl(o, |r| (r.mCopiedBorderOpacity, r.mCopiedBorderType));
         let rect = UiRect { bottom: f[0], left: f[1], right: f[2], top: f[3] };
-        let rasterizer = mgr_call(m, M::Rasterizer, 0, 0, 0) as *mut c_void;
+        let rasterizer = mgr_call(m, M::Rasterizer, 0, 0, 0) as usize;
         let screen = mgr_call(m, M::Screen, 0, 0, 0) as u32;
-        crate::lle_control::ee_ui_control_draw_border(rasterizer, screen, rect, ul(a) as u32, opacity, kind) as isize
+        crate::draw2d::draw_border(ee_render::ge::list2d::Target { rasterizer, screen }, rect, ul(a) as u32, opacity, kind) as isize
     };
     /// `a->Open()`, `->Close()`, `->LoadBackground()`, `->UnloadBackground()`, `->DrawBackground(rect f)` (the form's
     /// background: the once-virtual members by its kind, bgobj.rs `Bg::virt`)

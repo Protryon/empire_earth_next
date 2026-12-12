@@ -8,13 +8,16 @@
 pub(crate) mod account_validation;
 #[cfg(test)]
 mod chat_golden;
+#[cfg(test)]
 pub(crate) mod chatctl;
+#[cfg(test)]
 pub(crate) mod chatlink;
 pub(crate) mod chatobj;
 mod ctlgame;
 pub(crate) mod dialogs;
 pub(crate) mod dirread;
 pub(crate) mod dlglogic;
+#[cfg(test)]
 pub(crate) mod eecolor;
 pub mod eegame;
 pub mod eeglue;
@@ -27,15 +30,17 @@ pub(crate) mod gamelogic;
 pub mod gameprv;
 pub mod gluesplit;
 pub(crate) mod hostops;
-pub(crate) mod imgtext;
 pub(crate) mod lan;
 pub(crate) mod lanlogic;
 pub(crate) mod lanobj;
 pub(crate) mod lanown;
 pub mod lanview;
-pub mod lobbyalloc;
+mod lobby_options;
+mod lobbyalloc;
+#[cfg(test)]
 pub(crate) mod lobbycfgrd;
 pub(crate) mod lobbyconf;
+#[cfg(test)]
 pub(crate) mod lobbyctl;
 #[cfg(test)]
 pub(crate) mod lobbydlg;
@@ -45,6 +50,7 @@ pub(crate) mod lobbymap;
 pub(crate) mod lobbyops;
 pub(crate) mod lobbypopup;
 pub mod lobbyprv;
+pub(crate) mod lobbyqueue;
 pub mod lobbyrun;
 pub(crate) mod lobbyscreens;
 pub mod lobbystrings;
@@ -53,12 +59,14 @@ pub(crate) mod logics;
 pub(crate) mod model;
 pub(crate) mod modelbuf;
 pub mod modelobj;
+#[cfg(test)]
 pub(crate) mod netctl;
 pub(crate) mod netdisp;
 pub(crate) mod netlogicops;
 pub(crate) mod netops;
 pub(crate) mod persist;
 pub(crate) mod persistobj;
+mod player_colors;
 pub(crate) mod prefsobj;
 /// The records C++ classes derive from or embed (include/rust/won_lobby/records.h, declaring no function).
 pub mod records;
@@ -67,9 +75,11 @@ pub mod resource;
 mod rootscreen;
 pub(crate) mod routelogic;
 pub(crate) mod routing;
+#[cfg(test)]
 pub(crate) mod rows;
 #[cfg(test)]
 pub(crate) mod scrolltext;
+#[cfg(test)]
 pub mod srvlistctl;
 pub(crate) mod staging;
 pub(crate) mod stagingobj;

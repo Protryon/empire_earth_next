@@ -44,6 +44,7 @@ fn game_one(op: Op, a: isize, b: isize) -> Option<isize> {
     Some(match op {
         Op::GameRust => crate::modelobj::shell_ee(a),
         Op::GameIsHost => crate::modelobj::game_is_host(a) as isize,
+        #[cfg(test)]
         Op::ItemGame => crate::rows::ctl_op(crate::lobbyctl::EeWonLobbyCtlOp::RowGame, a, 0, 0).unwrap_or(isize::MIN),
         Op::SetColor => {
             crate::widgets::gcall(a, G::SetColor, b as i32, 0, 0, 0, 0);
@@ -229,6 +230,7 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
         }
         Op::SetFactories => {
             // (the SDK's game and player factories are LobbyGame::CreateGame's and CreatePlayer's own: R6 WON round 55)
+            #[cfg(test)]
             crate::rows::ee_won_lobby_rows_ee_details(); // the game list's rows paint the EE game's details
             0
         }

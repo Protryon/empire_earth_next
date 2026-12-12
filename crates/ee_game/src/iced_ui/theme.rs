@@ -835,10 +835,18 @@ pub fn help_banner<'a, M: 'a, R: UiRenderer + 'a>(help: &str, sx: f32, sy: f32) 
         .into()
 }
 
+/// Use the same eight-bit values as the original iced skins.
+const fn bevel_color([r, g, b]: [f32; 3]) -> Color {
+    const fn channel(v: f32) -> u8 {
+        (v * 255.0 + 0.5) as u8
+    }
+    Color::from_rgb8(channel(r), channel(g), channel(b))
+}
+
 /// Toolkit 3D bevel highlight (`EEUIControl` raised top/left, sunken bottom/right).
-pub const BEVEL_LIGHT: Color = Color::from_rgb8(176, 194, 193);
+pub const BEVEL_LIGHT: Color = bevel_color(ee_base::plat_ui::control::BEVEL_LIGHT);
 /// Toolkit 3D bevel shadow (`EEUIControl` sunken top/left, raised bottom/right).
-pub const BEVEL_DARK: Color = Color::from_rgb8(89, 101, 100);
+pub const BEVEL_DARK: Color = bevel_color(ee_base::plat_ui::control::BEVEL_DARK);
 
 /// Wraps `content` in a crisp `thickness`-pixel 3D bevel (sunken when `sunken == true`, raised otherwise).
 pub fn bevel_frame<'a, M: 'a, R: UiRenderer + 'a>(
@@ -966,6 +974,12 @@ pub(crate) fn synthetic_control_skins() -> ControlSkins {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shared_bevel_colors_match_the_original_iced_skins() {
+        assert_eq!(BEVEL_DARK, Color::from_rgb8(89, 101, 100));
+        assert_eq!(BEVEL_LIGHT, Color::from_rgb8(176, 194, 193));
+    }
 
     /// Encodes a minimal valid uncompressed RGBA PNG of `width` x `height` filled with `rgba` (no external crate).
     fn encode_test_png(width: u32, height: u32, rgba: [u8; 4]) -> Vec<u8> {

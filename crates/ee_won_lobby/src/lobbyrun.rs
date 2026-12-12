@@ -210,8 +210,7 @@ pub(crate) fn ee_won_lobbyrun_call(host: EeWonRunHostFn, run: EeWonRunCall, a: i
     call(run, a, &op)
 }
 
-// The lobby owns its run and its continuation. The remaining toolkit queue handles timers,
-// posted network events and dialogs. It has no loop or completion callback of its own.
+// The lobby owns its run and its continuation. The platform adapter still handles window input.
 struct Run {
     queue: ee_won_gui::wmobj::Dispatch,
     ended: Box<dyn FnOnce(i32) + Send>,
@@ -239,6 +238,10 @@ pub(crate) fn begin(ended: Box<dyn FnOnce(i32) + Send>) -> Result<(), Box<dyn Fn
     Ok(())
 }
 
+pub(crate) fn running() -> bool {
+    active().as_ref().is_some_and(|r| r.queue.result().is_none())
+}
+
 pub(crate) fn exit() {
     if let Some(run) = active().as_ref() {
         run.queue.exit();
@@ -252,6 +255,7 @@ pub fn dispatch(
 ) {
     use ee_won_gui::gamewin::{ee_won_wm_default, made};
     let event = event.map(|(input, text)| ee_won_gui::platwm::EeWonPlatEvent::of_input(input, text));
+    crate::lobbyqueue::pump();
     made::dispatch(ee_won_wm_default() as isize, event, covered);
     finish_pass();
 }

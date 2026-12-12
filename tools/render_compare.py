@@ -39,15 +39,10 @@ import iced_compare  # noqa: E402  (read_bmp, write_png)
 import render_scenes  # noqa: E402
 
 
-# the in-game iced screens pinned off in every renderer run (crates/ee_game/src/app/settings.rs `ui_iced`): the
-# HUD (iced Phase 3 turned it on: the references show the old one, and `ui-world2d`'s box select does not settle under
-# it) and the scenario editor's shell, subscreens and triggers, and the campaign editor
+# Only the optional editor pages retain a toolkit drawing path.
 RENDERER_PINS = (
-    'ui_iced.hud=false',
-    'ui_iced.scenario_editor=false',
     'ui_iced.editor_subscreens=false',
     'ui_iced.editor_triggers=false',
-    'ui_iced.campaign_editor=false',
 )
 
 

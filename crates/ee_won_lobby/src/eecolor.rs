@@ -13,7 +13,7 @@
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ops::Deref;
-use std::sync::atomic::{AtomicU32, Ordering};
+
 use std::sync::{Arc, Mutex, Weak};
 
 use ee_won_core::handles::SyncCell;
@@ -145,43 +145,7 @@ const SWATCH: i32 = 20;
 const PITCH: i32 = 28;
 const MARGIN: i32 = 8;
 
-/// The original `gEELobbyColors` (0x00rrggbb), replaced by the game's player colours at the lobby's set-up.
-static PALETTE: [AtomicU32; 16] = {
-    const fn c(v: u32) -> AtomicU32 {
-        AtomicU32::new(v)
-    }
-    [
-        c(0x0000ff),
-        c(0xff0000),
-        c(0xffff00),
-        c(0xff00ff),
-        c(0xff8800),
-        c(0x008800),
-        c(0x00ffff),
-        c(0x880000),
-        c(0x888888),
-        c(0x000088),
-        c(0xbbbbbb),
-        c(0xdddddd),
-        c(0xffff88),
-        c(0x88ff88),
-        c(0x8800ff),
-        c(0xff8888),
-    ]
-};
-
-/// Colour `i` of the palette (0..15).
-pub fn palette(i: usize) -> u32 {
-    PALETTE[i & 15].load(Ordering::Relaxed)
-}
-
-/// Sets the palette's first `n` colours (the lobby's set-up, `EELobbyGetPlayerColors(gEELobbyColors, 16)`).
-pub(crate) fn set_palette(colors: &[u32]) {
-    for (slot, &c) in PALETTE.iter().zip(colors) {
-        slot.store(c, Ordering::Relaxed);
-    }
-}
-
+pub(crate) use crate::player_colors::{palette, set_palette};
 /// The swatch under a point of the chooser, -1 in the gaps or outside (MouseMove's rule).
 pub(crate) fn swatch_at(x: i32, y: i32) -> i32 {
     let mut outside = false;
@@ -540,11 +504,6 @@ pub(crate) fn ee_won_eecolor_make(kind: EeWonEeColorKind, host: EeWonEeColorHost
     ee_won_gui::compmade::set_sub_arc(c as isize, Arc::clone(&p.0), color_sub_free);
     ee_won_gui::compkind::push_arc(c as isize, &p.0, color_layer);
     c
-}
-
-/// `new EELobbyColorButton` for the resource table's allocator.
-pub(crate) fn ee_won_eecolor_new_button() -> *mut c_void {
-    ee_won_eecolor_make(EeWonEeColorKind::Button, None)
 }
 
 /// The colour button's or chooser's Rust object of the component `c` when it is one of `kind`, `None` otherwise.

@@ -5,15 +5,12 @@
 //! rows dark to x 773 and 772 of a box ending at 774, the bottom-left column dark at y 148 for one pixel), which a
 //! frame of four bars does not draw.
 
+use crate::iced_ui::theme::{BEVEL_DARK as DARK, BEVEL_LIGHT as LIGHT};
 use ee_iced::UiRenderer;
 use iced_core::layout::{self, Layout};
 use iced_core::widget::tree::Tree;
 use iced_core::widget::Widget;
 use iced_core::{mouse, renderer, Background, Border, Color, Element, Length, Rectangle, Size};
-
-/// The toolkit's border colours (`theme::BEVEL_LIGHT`, `theme::BEVEL_DARK`: the manager's light and dark).
-const LIGHT: Color = Color::from_rgb8(176, 194, 193);
-const DARK: Color = Color::from_rgb8(89, 101, 100);
 
 /// One line of a border: its pixels (whole design pixels, `[x0, y0, x1, y1)`) and whether it is light.
 #[derive(Clone, Copy, Debug, PartialEq)]

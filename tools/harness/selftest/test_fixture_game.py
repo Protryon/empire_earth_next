@@ -93,11 +93,12 @@ class FixtureRoutes(unittest.TestCase):
         clicks = [c.args for c in pointer.call_args_list if c.args[-1] == 'lclick']
         self.assertEqual(clicks, [(g, fg.GAME, 0.44, 0.47, 'lclick')])
 
-    def test_disabled_hud_keeps_screen_event(self):
-        g = game(state(fg.GAME), state(fg.PAUSE, command=7), verdict='screen-event')
+    def test_stale_hud_flag_still_uses_iced_buttons(self):
         a = SimpleNamespace(config=['ui_iced.hud=false'])
-        fg.press_hud(g, a, {}, 'hud_options', fg.EV['mg_options'], (fg.PAUSE,), 'pause')
-        g.command.assert_called_once_with(f'screenevent {fg.GAME} {fg.EV["mg_options"]}')
+        self.assertIn('hud', fg.iced_switches(a))
+        g = game(state(fg.GAME, 'hud_options'), state(fg.PAUSE, command=7))
+        fg.press(g, {}, fg.GAME, 'hud_options', (fg.PAUSE,), 'pause')
+        g.command.assert_called_once_with(f'iclick {fg.GAME} 0')
 
     def test_terrain_tab_receives_click_under_elevation_help_label(self):
         form = fg.EDITOR_FORMS[0]

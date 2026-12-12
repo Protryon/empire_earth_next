@@ -837,17 +837,11 @@ impl JoinRun {
     }
 }
 
-/// Quick Play's event (held past its waits in the game).
-struct QuickPlay {
-    event: isize,
-    held: Option<crate::logics::HeldEvent>,
-}
-
-impl QuickPlay {
-    /// The event (the held one's in the game).
-    fn event(&self) -> isize {
-        self.held.as_ref().map_or(self.event, crate::logics::HeldEvent::raw)
-    }
+/// Carry the selected skill through asynchronous room and ping waits. The
+/// event-based caller keeps its original event alive until the last pick.
+enum QuickPlay {
+    Skill(crate::lanview::QuickPlaySkill),
+    Event { event: isize, held: Option<crate::logics::HeldEvent> },
 }
 
 /// A continuation that gets the routing logic and whether its flow succeeded.
@@ -2156,7 +2150,17 @@ impl EeWonRouteLogic {
     }
     fn quick_play(&self, event: isize) {
         // the event read at each pick, as the original's (held past the waits in the game)
-        let play = QuickPlay { event, held: self.model.then(|| crate::logics::HeldEvent::new(event)) };
+        self.start_quick_play(QuickPlay::Event {
+            event,
+            held: self.model.then(|| crate::logics::HeldEvent::new(event)),
+        });
+    }
+
+    pub(crate) fn play_skill(&self, skill: crate::lanview::QuickPlaySkill) {
+        self.start_quick_play(QuickPlay::Skill(skill));
+    }
+
+    fn start_quick_play(&self, play: QuickPlay) {
         self.leave_then(move |lg, left| {
             if !left {
                 return;
@@ -2192,7 +2196,14 @@ impl EeWonRouteLogic {
         if self.current.get() == 0 {
             return;
         }
-        let game = self.select_game(self.event_num(play.event(), E_QUICK_PLAY_TYPE) as i32, 1000);
+        let skill = match &play {
+            QuickPlay::Skill(skill) => *skill as i32,
+            QuickPlay::Event { event, held } => {
+                let event = held.as_ref().map_or(*event, crate::logics::HeldEvent::raw);
+                self.event_num(event, E_QUICK_PLAY_TYPE) as i32
+            }
+        };
+        let game = self.select_game(skill, 1000);
         if game != 0 {
             self.h(Op::JoinGame, &[game]);
             return;
