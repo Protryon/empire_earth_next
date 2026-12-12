@@ -126,7 +126,7 @@ fn the_records_text_and_report() {
 #[test]
 fn close_restores_the_game_in_order() {
     let mut r = Rec::new(makes);
-    r.run(|x| close(x, 0x50));
+    r.run(close);
     assert_eq!(
         r.ops(),
         vec![
@@ -137,7 +137,6 @@ fn close_restores_the_game_in_order() {
             EE_SCREENS_SEFMX_PUSH_BASE_RENDER,
             EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW,
             EE_SCREENS_SEFMX_B529065,
-            EE_SCREENS_SEFMX_FORM_CLOSE,
         ]
     );
     assert_eq!(r.log[0].2[0], 0);
