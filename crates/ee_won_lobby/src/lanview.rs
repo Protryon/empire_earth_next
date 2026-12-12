@@ -1075,6 +1075,23 @@ pub struct InternetChatLine {
     pub text: String,
 }
 
+/// Clear only the visible chat buffer. This is local to the current session.
+pub fn clear_room_chat() {
+    if let Some(route) = internet_route() {
+        route.clear_room_chat();
+    }
+}
+
+pub fn clear_game_chat(team: bool) {
+    if on_internet_screen() {
+        if let Some(route) = internet_route() {
+            route.clear_game_chat(team);
+        }
+    } else if let Some(lan) = crate::gameprv::lan_logic() {
+        lan.clear_game_chat(team);
+    }
+}
+
 pub fn internet_chat_lines() -> Vec<InternetChatLine> {
     internet_route().map(|route| route.chat_lines()).unwrap_or_default()
 }

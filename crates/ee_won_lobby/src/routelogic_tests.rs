@@ -876,6 +876,17 @@ fn staging_transcript_follows_game_membership_independently_of_lobby_chat() {
     lg.set_chat_room(2);
     assert_eq!(lg.game_lines(), lines);
     assert!(lg.chat_lines().is_empty());
+    push(5, 0, 7, "before clear");
+    lg.clear_game_chat(true);
+    assert_eq!(lg.game_lines(), lines[..1]);
+    assert_eq!(lg.chat_lines().len(), 1);
+    lg.clear_room_chat();
+    assert!(lg.chat_lines().is_empty());
+    assert_eq!(lg.game_lines(), lines[..1]);
+    push(0x16, 0x100, 7, "remaining");
+    lg.clear_game_chat(false);
+    assert_eq!(lg.game_lines().len(), 1);
+    assert_eq!(lg.game_lines()[0].text, "remaining");
     push(5, 0, 7, "new lobby");
     lg.set_game_room(9);
     assert!(lg.game_lines().is_empty());

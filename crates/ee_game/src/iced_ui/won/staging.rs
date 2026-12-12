@@ -227,6 +227,7 @@ pub(in super::super) fn dispatch_won_staging_action(action: ws::Action) {
             option(flag, value as usize);
         }
         A::SendWhisper { target, text } => lanview::send_game_whisper(&target, &text),
+        A::ClearChat { team } => lanview::clear_game_chat(team),
         A::SendChat(text) => {
             lanview::send_chat(&text, false);
         }

@@ -192,6 +192,7 @@ pub struct Texts {
     /// `ChatCommandLogic.Whisper`: the whisper commands ("w, whisper, t, tell")
     pub whisper_commands: String,
     pub reply_commands: String,
+    pub clear_commands: String,
     /// `GameStagingCtrl.LobbyChat`, `ChatCtrl.Send`
     pub lobby_chat: String,
     pub send: String,
@@ -335,6 +336,7 @@ impl Texts {
             moderator: get("ChatCommandLogic", "Moderator"),
             whisper_commands: get("ChatCommandLogic", "Whisper"),
             reply_commands: get("ChatCommandLogic", "Reply"),
+            clear_commands: get("ChatCommandLogic", "Clear"),
             lobby_chat: get("GameStagingCtrl", "LobbyChat"),
             send: get("ChatCtrl", "Send"),
             normal_chat: get("ChatCtrl", "NormalChat"),
@@ -1259,6 +1261,7 @@ pub enum WonInternetAction {
     RefreshGames,
     StopRefresh,
     SendRoomChat(String),
+    ClearChat,
     SendWhisper { target: String, text: String },
     Reply { target: WhisperTarget, text: String },
     Friend(InternetFriendAction),
@@ -2192,9 +2195,12 @@ impl WonRootScreen {
             }
             Message::SendChat => {
                 let texts = &self.snapshot.texts;
-                let Some(parsed) =
-                    parse_chat_commands(&self.chat_input.value, &texts.whisper_commands, &texts.reply_commands)
-                else {
+                let Some(parsed) = parse_chat_commands(
+                    &self.chat_input.value,
+                    &texts.whisper_commands,
+                    &texts.reply_commands,
+                    &texts.clear_commands,
+                ) else {
                     return Vec::new();
                 };
                 if !matches!(parsed, ParsedChat::Reply(_)) {
@@ -2202,6 +2208,10 @@ impl WonRootScreen {
                 }
                 let sender = self.snapshot.texts.user_name(&self.snapshot.username).to_owned();
                 match parsed {
+                    ParsedChat::Clear => {
+                        self.snapshot.chat.clear();
+                        vec![WonInternetAction::ClearChat]
+                    }
                     ParsedChat::Reply(text) => {
                         let Some(target) =
                             self.chat_input.reply(&texts.whisper_commands, self.snapshot.reply_target.as_ref(), &text)

@@ -263,6 +263,7 @@ pub struct Texts {
     pub ask_to_join_expl: String,
     pub whisper_commands: String,
     pub reply_commands: String,
+    pub clear_commands: String,
     pub you_whisper: String,
     pub whispers_to_you: String,
     pub accept: String,
@@ -342,6 +343,7 @@ impl Texts {
             ask_to_join_expl: get("ChatCtrl", "SomeoneAsksToJoinExpl"),
             whisper_commands: get("ChatCommandLogic", "Whisper"),
             reply_commands: get("ChatCommandLogic", "Reply"),
+            clear_commands: get("ChatCommandLogic", "Clear"),
             you_whisper: get("ChatCtrl", "YouWhisper"),
             whispers_to_you: get("ChatCtrl", "SomeoneWhispersToYou"),
             accept: get("ChatCtrl", "Accept"),
@@ -1059,6 +1061,7 @@ pub enum Action {
     SetFlag { name: &'static str, value: bool },
     SendChat(String),
     SendTeamChat(String),
+    ClearChat { team: bool },
     SendWhisper { target: WhisperTarget, text: String },
     SelectTab(StagingTab),
     Browse(StagingBrowser),
@@ -1172,7 +1175,8 @@ impl WonStagingScreen {
     fn submit_chat(&mut self, team: bool) -> Vec<Action> {
         let t = &self.snapshot.texts;
         let input = if team { &mut self.team_chat_input } else { &mut self.chat_input };
-        let Some(parsed) = parse_chat_commands(&input.value, &t.whisper_commands, &t.reply_commands) else {
+        let Some(parsed) = parse_chat_commands(&input.value, &t.whisper_commands, &t.reply_commands, &t.clear_commands)
+        else {
             return Vec::new();
         };
         let action = match parsed {
@@ -1181,6 +1185,11 @@ impl WonStagingScreen {
                 let (Some(peer), None) = (peers.next(), peers.next()) else { return Vec::new() };
                 input.submit();
                 Action::SendWhisper { target: peer.clone(), text }
+            }
+            ParsedChat::Clear => {
+                input.submit();
+                self.snapshot.chat.retain(|entry| entry.is_team != team);
+                Action::ClearChat { team }
             }
             ParsedChat::Reply(text) => {
                 let Some(target) = input.reply(&t.whisper_commands, self.snapshot.reply_target(), &text) else {

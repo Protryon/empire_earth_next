@@ -8,6 +8,7 @@ pub enum ParsedChat {
     Room(String),
     Whisper { target: String, text: String },
     Reply(String),
+    Clear,
 }
 
 /// The whisper commands of a `ChatCommandLogic.Whisper` text ("w, whisper, t, tell"): the names, without the `/`.
@@ -19,7 +20,7 @@ pub fn whisper_commands(list: &str) -> impl Iterator<Item = &str> {
 
 /// Parse chat using the installed whisper commands and built-in reply aliases.
 pub fn parse_chat_input(raw: &str, whisper: &str) -> Option<ParsedChat> {
-    parse_chat_commands(raw, whisper, "")
+    parse_chat_commands(raw, whisper, "", "")
 }
 
 pub fn whisper_prefix(aliases: &str, name: &str) -> String {
@@ -31,7 +32,7 @@ pub fn whisper_prefix(aliases: &str, name: &str) -> String {
     }
 }
 
-pub fn parse_chat_commands(raw: &str, whisper: &str, reply: &str) -> Option<ParsedChat> {
+pub fn parse_chat_commands(raw: &str, whisper: &str, reply: &str, clear: &str) -> Option<ParsedChat> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -46,6 +47,13 @@ pub fn parse_chat_commands(raw: &str, whisper: &str, reply: &str) -> Option<Pars
         return Some(ParsedChat::Reply(rest.trim().to_owned()));
     }
     if !whisper_commands(whisper).chain(["w", "whisper", "t", "tell"]).any(|c| c.eq_ignore_ascii_case(name)) {
+        if ["clr", "cls", "clear"]
+            .into_iter()
+            .chain(clear.split(',').map(str::trim))
+            .any(|alias| !alias.is_empty() && alias.eq_ignore_ascii_case(name))
+        {
+            return Some(ParsedChat::Clear);
+        }
         return Some(ParsedChat::Room(trimmed.to_owned()));
     }
     // GetToken accepts a quoted player name. Never reinterpret an incomplete
@@ -96,7 +104,8 @@ impl ChatInput {
 
     /// Bind /r at the start of the edit, so incoming chat cannot redirect a draft.
     pub fn edit_message(&mut self, value: String, whisper: &str, reply: &str, peer: Option<&WhisperTarget>) {
-        let is_reply = |value: &str| matches!(parse_chat_commands(value, whisper, reply), Some(ParsedChat::Reply(_)));
+        let is_reply =
+            |value: &str| matches!(parse_chat_commands(value, whisper, reply, ""), Some(ParsedChat::Reply(_)));
         if is_reply(&value) && !is_reply(&self.value) {
             self.reply_draft = peer.cloned();
         }

@@ -772,6 +772,10 @@ impl EeWonLan {
         chat.push(line);
     }
 
+    pub(crate) fn clear_game_chat(&self, team: bool) {
+        self.chat.lock().unwrap_or_else(|e| e.into_inner()).retain(|line| line.team != team);
+    }
+
     /// The chat lines delivered since the last game was entered, oldest first.
     pub(crate) fn chat_lines(&self) -> Vec<LanChatLine> {
         self.chat.lock().unwrap_or_else(|e| e.into_inner()).clone()

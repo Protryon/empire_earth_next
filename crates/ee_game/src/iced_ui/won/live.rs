@@ -522,6 +522,7 @@ pub(in super::super) fn dispatch_won_internet_action(action: won_internet::Actio
             ee_won_lobby::lanview::InternetPlayerAction::Ignore(ignored),
         ),
         won_internet::Action::Reply { target, text } => ee_won_lobby::lanview::reply_to_whisper(&target, &text),
+        won_internet::Action::ClearChat => ee_won_lobby::lanview::clear_room_chat(),
         won_internet::Action::SendRoomChat(text) => ee_won_lobby::lanview::internet_send_chat(&text, None),
         won_internet::Action::SendWhisper { target, text } => {
             ee_won_lobby::lanview::internet_send_chat(&text, Some(&target))

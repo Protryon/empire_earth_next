@@ -2363,3 +2363,17 @@ fn replies_never_become_public_or_follow_an_incoming_whisper_mid_draft() {
     assert!(s.update(Message::SendChat).is_empty());
     assert_eq!(s.chat_input(), "/r hello there");
 }
+
+#[test]
+fn clear_room_chat_is_local_and_never_broadcasts() {
+    for cmd in ["/clr", "/cls", "/CLEAR", "/effacer"] {
+        let mut snap = sample_lobby_snapshot(false);
+        snap.texts.clear_commands = "effacer".into();
+        let mut s = WonRootScreen::new(Assets::synthetic(), snap);
+        assert!(!s.snapshot.chat.is_empty());
+        s.update(Message::ChatInputChanged(cmd.into()));
+        assert_eq!(s.update(Message::SendChat), [WonInternetAction::ClearChat]);
+        assert!(s.snapshot.chat.is_empty());
+        assert_eq!(s.chat_input(), "");
+    }
+}

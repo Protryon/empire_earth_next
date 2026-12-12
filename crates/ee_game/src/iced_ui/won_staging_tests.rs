@@ -1035,3 +1035,22 @@ fn private_commands_from_either_staging_field_never_broadcast() {
         assert!(s.update(Message::SendChat).is_empty());
     }
 }
+
+#[test]
+fn clear_empties_only_the_current_staging_transcript_and_keeps_history() {
+    let mut snap = sample_host_snapshot(false, true);
+    snap.texts.clear_commands = "effacer".into();
+    let mut s = WonStagingScreen::new(Assets::synthetic(), snap);
+    s.update(Message::TeamChatInputChanged("team".into()));
+    s.update(Message::SendTeamChat);
+    s.update(Message::ChatInputChanged("/Effacer".into()));
+    assert_eq!(s.update(Message::SendChat), [Action::ClearChat { team: false }]);
+    assert_eq!(s.snapshot.chat.len(), 1);
+    assert!(s.snapshot.chat[0].is_team);
+    s.update(Message::TeamChatInputChanged("/cls".into()));
+    assert_eq!(s.update(Message::SendTeamChat), [Action::ClearChat { team: true }]);
+    assert!(s.snapshot.chat.is_empty());
+    s.update(Message::RecallTeamChat(Recall::Older));
+    s.update(Message::RecallTeamChat(Recall::Older));
+    assert_eq!(s.team_chat_input(), "team");
+}

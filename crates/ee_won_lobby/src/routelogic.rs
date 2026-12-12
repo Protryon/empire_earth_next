@@ -2676,9 +2676,17 @@ impl EeWonRouteLogic {
         self.game_lines.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect()
     }
 
+    pub(crate) fn clear_game_chat(&self, team: bool) {
+        self.game_lines.lock().unwrap_or_else(|e| e.into_inner()).retain(|line| line.team != team);
+    }
+
+    pub(crate) fn clear_room_chat(&self) {
+        self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     fn set_chat_room(&self, group: isize) {
         if group != self.chat.get() {
-            self.chat_lines.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.clear_room_chat();
             self.reply_target.lock().unwrap_or_else(|e| e.into_inner()).take();
             self.room_restrictions().invalidate();
             self.set_prompt(None);
