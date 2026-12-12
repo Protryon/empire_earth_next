@@ -508,54 +508,6 @@ pub(crate) fn logic_op(op: Op, a: isize, b: isize, c: isize, d: isize, out: Out)
     Some(r)
 }
 
-/// The lobby's control numbers (lobbyids.rs, from 200001), as the hosts pass them.
-const ID_SHOW_CREATE_ACCOUNT: isize = crate::lobbyids::ID_ShowCreateAccount as isize;
-const ID_SHOW_LOST_PASSWORD: isize = crate::lobbyids::ID_ShowLostPassword as isize;
-const ID_SHOW_LOST_USER_NAME: isize = crate::lobbyids::ID_ShowLostUserName as isize;
-const ID_LOGIN_SCREEN_BACK: isize = crate::lobbyids::ID_LoginScreenBack as isize;
-const ID_SHOW_INTERNET_SCREEN: isize = crate::lobbyids::ID_ShowInternetScreen as isize;
-const ID_CHANGE_ROOM: isize = crate::lobbyids::ID_ChangeRoom as isize;
-const ID_REFRESH_GAME_LIST: isize = crate::lobbyids::ID_RefreshGameList as isize;
-const ID_ADD_FRIEND: isize = crate::lobbyids::ID_AddFriend as isize;
-const ID_REFRESH_FRIENDS: isize = crate::lobbyids::ID_RefreshFriends as isize;
-const ID_FILTER_DIRTY_WORDS_CHECK: isize = crate::lobbyids::ID_FilterDirtyWordsCheck as isize;
-const ID_ANONYMOUS_TO_FRIENDS_CHECK: isize = crate::lobbyids::ID_AnonymousToFriendsCheck as isize;
-const ID_CHOOSE_NETWORK_ADAPTER: isize = crate::lobbyids::ID_ChooseNetworkAdapter as isize;
-
-/// AccountLogic::HandleControlEvent's choice: 1 create account, 2 lost password, 3 lost user name, 0 none.
-pub(crate) fn account_control_of(id: isize) -> isize {
-    match id {
-        ID_SHOW_CREATE_ACCOUNT => 1,
-        ID_SHOW_LOST_PASSWORD => 2,
-        ID_SHOW_LOST_USER_NAME => 3,
-        _ => 0,
-    }
-}
-
-/// InitLogic::HandleControlEvent's choice: 1 back, 2 the Internet screen, 3 the network adapter, 0 none.
-pub(crate) fn init_control_of(id: isize) -> isize {
-    match id {
-        ID_LOGIN_SCREEN_BACK => 1,
-        ID_SHOW_INTERNET_SCREEN => 2,
-        ID_CHOOSE_NETWORK_ADAPTER => 3,
-        _ => 0,
-    }
-}
-
-/// RoutingLogic::HandleControlEvent's choice: 1 change room, 2 add friend, 3 anonymous, 4 dirty words, 5 refresh
-/// friends, 6 refresh the game list, 0 none.
-pub(crate) fn route_control_of(id: isize) -> isize {
-    match id {
-        ID_CHANGE_ROOM => 1,
-        ID_ADD_FRIEND => 2,
-        ID_ANONYMOUS_TO_FRIENDS_CHECK => 3,
-        ID_FILTER_DIRTY_WORDS_CHECK => 4,
-        ID_REFRESH_FRIENDS => 5,
-        ID_REFRESH_GAME_LIST => 6,
-        _ => 0,
-    }
-}
-
 // ---- RoutingLogic's (RoutingLogic.cpp), in its model mode (the game's)
 
 /// The routing connection's notices: the op type and `RoutingOpCompletion`'s code (routelogic.rs N_*), in the
@@ -759,16 +711,6 @@ mod tests {
         assert!(log[12..].iter().all(|x| x.0 == Op::Release));
         let (_, log) = run(Op::StartDocuments, 0, 0);
         assert!(log.is_empty());
-    }
-
-    #[test]
-    fn the_control_maps() {
-        assert_eq!(account_control_of(200002), 2);
-        assert_eq!(account_control_of(200004), 0);
-        assert_eq!(init_control_of(200023), 3);
-        assert_eq!(route_control_of(200016), 6);
-        assert_eq!(route_control_of(200013), 0);
-        assert_eq!(init_control_of(200006), 1);
     }
 
     #[test]

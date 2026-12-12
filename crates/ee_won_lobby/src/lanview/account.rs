@@ -2,10 +2,10 @@
 //! response, terms, status dialogs and the eventual transition to the Internet lobby.
 
 use crate::lobbyevt::{self, EeWonLobbyEvtField as Field, EeWonLobbyEvtKind as Kind, HeldEvent};
-use crate::lobbyids::{
-    LobbyEvent_CreateAccount, LobbyEvent_GetLostPassword, LobbyEvent_GetLostUserName, LobbyEvent_Login,
-};
 use crate::logics::EeWonLogicCall;
+use crate::logics::{
+    LOBBY_EVENT_CREATE_ACCOUNT, LOBBY_EVENT_LOGIN, LOBBY_EVENT_LOST_PASSWORD, LOBBY_EVENT_LOST_USER_NAME,
+};
 
 /// The login name selector uses the persisted map order and initially highlights the
 /// most recently used name. Neither passwords nor internal user records leave persistence.
@@ -30,10 +30,17 @@ pub enum AccountHelp {
     Username,
 }
 
-pub(super) fn show_panel(id: i32) {
+#[derive(Clone, Copy)]
+pub(super) enum AccountPanel {
+    Create = 1,
+    Password,
+    Username,
+}
+
+pub(super) fn show_panel(panel: AccountPanel) {
     if super::on_login_screen() {
         if let Some(account) = crate::lobbyprv::account() {
-            account.call(EeWonLogicCall::AcctControlId, id as isize, 0, 0);
+            account.call(EeWonLogicCall::AcctControl, panel as isize, 0, 0);
         }
     }
 }
@@ -41,8 +48,8 @@ pub(super) fn show_panel(id: i32) {
 impl AccountHelp {
     pub fn open(self) {
         show_panel(match self {
-            Self::Password => crate::lobbyids::ID_ShowLostPassword,
-            Self::Username => crate::lobbyids::ID_ShowLostUserName,
+            Self::Password => AccountPanel::Password,
+            Self::Username => AccountPanel::Username,
         });
     }
 
@@ -69,12 +76,12 @@ fn wide(value: &str) -> Vec<u8> {
 }
 
 impl AccountRequest<'_> {
-    fn event_type(&self) -> (i32, Kind) {
+    fn event_type(&self) -> (isize, Kind) {
         match self {
-            Self::Help(AccountHelp::Password, _) => (LobbyEvent_GetLostPassword, Kind::GetLostPassword),
-            Self::Help(AccountHelp::Username, _) => (LobbyEvent_GetLostUserName, Kind::GetLostUserName),
-            Self::Login { .. } => (LobbyEvent_Login, Kind::Login),
-            Self::Create { .. } => (LobbyEvent_CreateAccount, Kind::CreateAccount),
+            Self::Help(AccountHelp::Password, _) => (LOBBY_EVENT_LOST_PASSWORD, Kind::GetLostPassword),
+            Self::Help(AccountHelp::Username, _) => (LOBBY_EVENT_LOST_USER_NAME, Kind::GetLostUserName),
+            Self::Login { .. } => (LOBBY_EVENT_LOGIN, Kind::Login),
+            Self::Create { .. } => (LOBBY_EVENT_CREATE_ACCOUNT, Kind::CreateAccount),
         }
     }
 
@@ -140,7 +147,7 @@ pub fn submit_account(request: AccountRequest<'_>) {
     let (ty, kind) = request.event_type();
     let held = HeldEvent::create(kind, &[]);
     if lobbyevt::with_shell_mut(held.raw(), |event| request.fill(event)).is_some() {
-        account.call(EeWonLogicCall::AcctEvent, held.raw(), ty as isize, 0);
+        account.call(EeWonLogicCall::AcctEvent, held.raw(), ty, 0);
     }
 }
 
@@ -201,9 +208,9 @@ pub fn request_profile(current: &str, update: Option<&ProfileUpdate>) {
     };
     let email = text(&update.email);
     let password = text(&update.password);
-    let ty = crate::lobbyids::LobbyEvent_UpdateAccount;
+    let ty = crate::logics::LOBBY_EVENT_UPDATE_ACCOUNT;
     let held = HeldEvent::create(Kind::UpdateAccount, &[email.data(), password.data(), update.newsletter.into()]);
-    account.call(EeWonLogicCall::AcctEvent, held.raw(), ty as isize, 0);
+    account.call(EeWonLogicCall::AcctEvent, held.raw(), ty, 0);
 }
 
 #[cfg(test)]
@@ -234,7 +241,9 @@ mod tests {
             assert!(request.allowed(page));
             assert!(!request.allowed(Announcements));
             assert!(!AccountRequest::Help(kind, " ").allowed(page));
-            let h = lobbyevt::ee_won_lobbyevt_new(request.event_type().1, &[], None);
+            let (event_id, event) = request.event_type();
+            assert_eq!(event_id, if kind == AccountHelp::Password { 100018 } else { 100019 });
+            let h = lobbyevt::ee_won_lobbyevt_new(event, &[], None);
             lobbyevt::with_handle_mut(h, |e| request.fill(e)).unwrap();
             assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, field), bytes);
             lobbyevt::ee_won_lobbyevt_free(h);
@@ -270,7 +279,7 @@ mod tests {
         };
         let (ty, kind) = request.event_type();
         let h = lobbyevt::ee_won_lobbyevt_new(kind, &[], None);
-        assert_eq!(ty, LobbyEvent_CreateAccount);
+        assert_eq!(ty, 100010);
         lobbyevt::with_handle_mut(h, |e| request.fill(e)).unwrap();
         assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, Field::UserName), wide("Māra"));
         assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, Field::Email), b"a@example.org");
@@ -284,7 +293,7 @@ mod tests {
     fn login_values_are_wide_and_remember_is_explicit() {
         let request = AccountRequest::Login { username: "Player", password: "example", remember: true };
         let (ty, kind) = request.event_type();
-        assert_eq!(ty, LobbyEvent_Login);
+        assert_eq!(ty, 100035);
         let h = lobbyevt::ee_won_lobbyevt_new(kind, &[], None);
         lobbyevt::with_handle_mut(h, |e| request.fill(e)).unwrap();
         assert_eq!(lobbyevt::ee_won_lobbyevt_bytes(h, Field::Password), wide("example"));

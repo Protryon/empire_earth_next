@@ -491,7 +491,7 @@ pub fn return_to_internet() {
 
 /// Route through AccountLogic so the session requests terms before creating an account.
 pub fn open_create_account() {
-    account::show_panel(crate::lobbyids::ID_ShowCreateAccount);
+    account::show_panel(account::AccountPanel::Create);
 }
 
 /// LoginHelpCtrl is a local page, available even if the lobby failed to initialize.

@@ -525,7 +525,7 @@ pub enum EeWonRouteLogicCall {
     Logout,
     /// `EnterInternetScreen(a != 0)`.
     EnterInternet,
-    /// `HandleControlEvent`: a 1 change room, 2 add friend, 3 anonymous check, 4 dirty-word check, 5 refresh
+    /// Routing commands: a 1 change room, 2 add friend, 3 anonymous check, 4 dirty-word check, 5 refresh
     /// friends, 6 refresh the game list.
     Control,
     /// `HandleComponentEvent((ComponentEvent*)a)` of type `b`.
@@ -541,8 +541,6 @@ pub enum EeWonRouteLogicCall {
     /// a member: 0 the current server, 1 the chat room, 2 the pending server, 3 the game room, 4 the wait op, 5
     /// suppress idle, 6 idle, 7 have the game list, 8 want to be moderator, 9 the last server refresh.
     Field,
-    /// `HandleControlEvent(a)` (R6 WON round 32): the control's number mapped here, then `Control`.
-    ControlId = 40,
 }
 use EeWonRouteLogicCall as Call;
 
@@ -4192,13 +4190,6 @@ impl EeWonRouteLogic {
             }
             Call::Control => {
                 self.control(a);
-                0
-            }
-            Call::ControlId => {
-                let which = crate::netlogicops::route_control_of(a);
-                if which != 0 {
-                    self.control(which);
-                }
                 0
             }
             Call::Event => {

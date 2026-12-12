@@ -429,7 +429,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             }
         },
         O::LogicMgrInit => {
-            let r = ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::Init, 0, 0);
+            let r = ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::Init, 0);
             if r == EE_WON_LOBBY_THROWN {
                 EE_WON_LOBBY_THROWN
             } else {
@@ -455,7 +455,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
             0
         }
         O::LogicMgrKill => {
-            ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::Kill, 0, 0);
+            ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::Kill, 0);
             0
         }
         O::UdpIs => isize::from(p.udp_manager != 0),
@@ -689,7 +689,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
                 O::AddLanLogic => 5,
                 _ => 6,
             };
-            ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::AddLogic, p.logics[idx] as isize, 0);
+            ee_won_logicmgr_call(p.logic_mgr, EeWonLogicMgrCall::AddLogic, p.logics[idx] as isize);
             0
         }
     }
@@ -700,7 +700,7 @@ fn game_prv_host(prv_ptr: *mut c_void, op: EeWonLobbyPrvOp, a: isize) -> isize {
 pub(crate) fn dispatch_timer() {
     let mgr = lock().prv.as_ref().map_or(0, |p| p.logic_mgr);
     if mgr != 0 {
-        ee_won_logicmgr_call(mgr, EeWonLogicMgrCall::DispatchTimerEvent, 0, 0);
+        ee_won_logicmgr_call(mgr, EeWonLogicMgrCall::DispatchTimerEvent, 0);
     }
 }
 
