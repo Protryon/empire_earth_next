@@ -16,12 +16,9 @@ pub enum EeSimDriverSed {
     // the editor form
     /// `mRust`
     FormRust = 1,
-    FormGroupCount = 5,
-    FormGroup,
-    SelectedUnit,
+    SelectedUnit = 7,
     SelectedUnitId,
     TriggerStoring = Self::SelectedUnitId as u32 + 2,
-    GroupIsEnabled,
     // Preserve fixture operation numbers after retiring the native control and text reads.
     EdgeScrollEdges = 94,
     LoadThreadPostDone,
@@ -536,17 +533,10 @@ fn call(op: O, p: usize, a: &[i64], f: &[f32], s: Option<&[u8]>) -> i64 {
 /// same call the C++ made (`None`: the C++ host's, EETestFixture.cpp). The pattern of sim_ops.rs' `direct`.
 fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Option<i64> {
     use ee_sim::scenario::entry as en;
-    use ee_ui::direct as ui;
-    use ee_ui::formobj::EeUiFormCall as F;
-    use ee_ui::groupobj::EeUiEntityGroupCall as G;
     let _ = f;
     let cpp = p as *mut c_void;
     let null = std::ptr::null_mut::<c_void>();
     let r = match op {
-        // the editor form and its groups (ee_ui formobj.rs, groupobj.rs: the form is its UIForm base)
-        O::FormGroupCount => ui::form_call(cpp, F::ControlGroupCount, 0, 0) as u32 as i64,
-        O::FormGroup => ui::form_call(cpp, F::EntityGroup, a[0] as u32 as isize, 0) as i64,
-        O::GroupIsEnabled => i64::from(ui::group_call(cpp, G::IsEnabled, 0) != 0),
         // the world, the ghosts, the brush (the Rust bodies the C++ forwarded to)
         O::WorldMap => gc::map::world_map() as i64,
         O::NodeUnitPlayer => gc::records::unit_player(p) as i64,

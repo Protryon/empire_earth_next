@@ -107,8 +107,6 @@ pub const EE_SCREENS_SEFM_OP_BASICS: u32 = 800;
 pub const EE_SCREENS_SEFM_OP_TAB_GROUP: u32 = 806;
 /// The quick save/load action (`EESEAQuickSaveLoad` over the scenario extension) -> into p0.
 pub const EE_SCREENS_SEFM_OP_QUICK_ACTION: u32 = 808;
-/// The form's control group i0 enabled (i1 = 1) or disabled.
-pub const EE_SCREENS_SEFM_OP_GROUP_ENABLE: u32 = 810;
 /// A screen event of code i0 (`EECreateScreenEvent`) / an `EESEERust` of kind i0 over the object p1 -> into p0.
 pub const EE_SCREENS_SEFM_OP_SCREEN_EVENT: u32 = 811;
 pub const EE_SCREENS_SEFM_OP_SEE_EVENT: u32 = 812;
@@ -371,8 +369,8 @@ pub const EE_SCREENS_SEFM_IDS_CIVILIZATION_BUILDER_TOOL: u32 = 8537;
 const DEREF_EVENT: i32 = 0;
 const DEREF_ACTION: i32 = 1;
 const DEREF_SCROLL: i32 = 2;
-/// The editor's control group 0 (the form's own controls).
-const GROUP_FORM: i32 = 0;
+/// Numbered groups from the shared toolbar (0) through the trigger tab (14).
+pub(crate) const EDITOR_GROUP_COUNT: u32 = 15;
 
 // the scenario's records (`ee_sim scenario::ids`; the host static_asserts them)
 const CONDITION_OBJECT: u32 = 1;
@@ -529,7 +527,6 @@ impl EditorForm {
             state.entity_group = EDITOR_TABS[0].flag;
             state.current_tab = 0;
         }
-        op(h, EE_SCREENS_SEFM_OP_GROUP_ENABLE, [0, self.shell, 0], [GROUP_FORM, 1, 0, 0], [0.0; 4]);
 
         self.create_camera_keys(h);
 
@@ -669,10 +666,7 @@ impl EditorForm {
         if !self.model().switching {
             self.group_call(h, EE_SCREENS_SEFM_GROUP_LEAVE, [0.0; 4]);
         }
-        let group = self.model().disable_group();
-        if let Some(g) = group {
-            op(h, EE_SCREENS_SEFM_OP_GROUP_ENABLE, [0, self.shell, 0], [g as i32, 0, 0, 0], [0.0; 4]);
-        }
+        self.model().entity_group_enabled = false;
     }
 
     /// `SelectTab(flag, tab)`: the full view entered or left, the tab's controls enabled, its group entered and
@@ -688,12 +682,11 @@ impl EditorForm {
         {
             let mut state = self.model();
             state.current_tab = tab;
+            state.enable_group(flag);
             if tab == 4 {
                 state.viewport.enter_triggers(editor_width());
             }
         }
-        op(h, EE_SCREENS_SEFM_OP_GROUP_ENABLE, [0, self.shell, 0], [flag as i32, 1, 0, 0], [0.0; 4]);
-        self.model().enable_group(flag);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_ENTER, [0.0; 4]);
         self.group_call(h, EE_SCREENS_SEFM_GROUP_LOAD, [0.0; 4]);
         if self.current_tab().brush {

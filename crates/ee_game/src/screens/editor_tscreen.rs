@@ -25,9 +25,6 @@ pub const EE_SCREENS_SETS_OP_DEBUG_IDS: u32 = 410;
 pub const EE_SCREENS_SETS_OP_REDRAW: u32 = 415;
 /// The writing-back flag (`gB4C3220`) set to i0.
 pub const EE_SCREENS_SETS_OP_STORING: u32 = 416;
-/// The form's control group i0 enabled (i1 = 1) or disabled (p0 the form).
-pub const EE_SCREENS_SETS_OP_GROUP: u32 = 417;
-
 /// The sub-screens' members (`EESETSBaseObject`'s slots).
 pub const EE_SCREENS_SETS_SCREEN_SORT: i32 = 0;
 pub const EE_SCREENS_SETS_SCREEN_MOVE_DOWN: i32 = 1;
@@ -46,14 +43,11 @@ pub const EE_SCREENS_SETS_SCREEN_UPDATE_KEYS: i32 = 13;
 pub const EE_SCREENS_SETS_SCREEN_MOUSE_MOVE: i32 = 14;
 pub const EE_SCREENS_SETS_SCREEN_REFRESH: i32 = 15;
 
-/// The sub-tabs' control ids (`kSETriggerTabTrigger`..), the sub-screens' first control group (9: the trigger).
+/// First trigger tab button ID.
 pub const EE_SCREENS_SETS_TAB_FIRST: u32 = 0x7d0;
-const GROUP_FIRST: i32 = 9;
 /// Each sub-screen's control group (`kEntityGroup*`: the trigger 9, the condition 12, the effect 13, the object 10,
 /// the area 11).
 pub const EE_SCREENS_SETS_GROUPS: [i32; 5] = [9, 12, 13, 10, 11];
-/// The tab's own control group.
-const GROUP: u32 = 14;
 
 /// Language resource IDs (New, Duplicate, Delete, Name are consecutive).
 pub const EE_SCREENS_SETS_IDS_NEW: u32 = 30304;
@@ -533,7 +527,8 @@ impl TriggerTab {
         self.model.lock().trigger_screen.unwrap_or(0) as i32
     }
 
-    pub(crate) fn group(&self) -> i32 {
+    #[cfg(test)]
+    fn group(&self) -> i32 {
         self.model.lock().trigger_screen.map_or(0, |index| EE_SCREENS_SETS_GROUPS[index])
     }
 
@@ -544,9 +539,10 @@ impl TriggerTab {
     }
 
     /// The constructor's end, after the sub-screens: their groups disabled, the trigger sub-screen open.
-    pub fn finish<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.hide_groups(h);
-        self.model.lock().trigger_screen = Some(0);
+    pub(crate) fn finish(&self) {
+        let mut state = self.model.lock();
+        state.trigger_screen_enabled = false;
+        state.trigger_screen = Some(0);
     }
 
     fn screen_call<H: TriggerHost + ?Sized>(&self, h: &mut H, what: i32) {
@@ -586,10 +582,6 @@ impl TriggerTab {
         }
     }
 
-    fn group_on<H: TriggerHost + ?Sized>(&self, h: &mut H, group: i32, enable: bool) {
-        op(h, EE_SCREENS_SETS_OP_GROUP, [self.form, 0, 0], [group, enable as i32, 0, 0], [0.0; 4]);
-    }
-
     /// `AlphaSort`: with a selection, the entries sorted and the first one selected.
     pub fn alpha_sort<H: TriggerHost + ?Sized>(&self, h: &mut H) {
         if self.list_selection().is_none() {
@@ -627,7 +619,7 @@ impl TriggerTab {
     /// the sub-screen deactivated.
     pub fn leave<H: TriggerHost + ?Sized>(&self, h: &mut H) {
         op(h, EE_SCREENS_SETS_OP_VIEW, [self.form, 0, 0], [0; 4], [0.0; 4]);
-        self.hide_groups(h);
+        self.model.lock().trigger_screen_enabled = false;
         self.store_entry(h);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
     }
@@ -680,7 +672,7 @@ impl TriggerTab {
     /// sub-screen's entry selected again (the last one when out of range), the sub-screen activated.
     pub fn show_tab<H: TriggerHost + ?Sized>(&self, h: &mut H, id: u32) {
         self.store_entry(h);
-        self.group_on(h, self.group(), false);
+        self.model.lock().trigger_screen_enabled = false;
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_DEACTIVATE);
         self.show_text(false);
         let k = id.wrapping_sub(EE_SCREENS_SETS_TAB_FIRST);
@@ -712,9 +704,8 @@ impl TriggerTab {
         }
     }
 
-    /// `Disable`: the tab's group disabled, the sub-screen's controls hidden.
+    /// Hide the current detail page along with the editor UI.
     pub fn disable<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.group_on(h, GROUP as i32, false);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_HIDE);
     }
 
@@ -740,7 +731,7 @@ impl TriggerTab {
         } else {
             self.set_selection(h, None, Some(false));
         }
-        self.group_on(h, self.group(), shown.is_some());
+        self.model.lock().trigger_screen_enabled = shown.is_some();
         if shown.is_some() {
             self.screen_call(h, EE_SCREENS_SETS_SCREEN_LOAD);
         } else {
@@ -762,13 +753,6 @@ impl TriggerTab {
         self.show_selection(h);
     }
 
-    /// `HideGroups`: the five sub-screens' groups (9..13) disabled.
-    pub fn hide_groups<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        for g in GROUP_FIRST..GROUP_FIRST + 5 {
-            self.group_on(h, g, false);
-        }
-    }
-
     /// `NewEntry`: the open entry stored, a new one added and selected.
     pub fn new_entry<H: TriggerHost + ?Sized>(&self, h: &mut H) {
         self.store_entry(h);
@@ -783,7 +767,7 @@ impl TriggerTab {
     /// sub-screen's entry selected again when still valid, the sub-screen activated.
     pub fn enter<H: TriggerHost + ?Sized>(&self, h: &mut H) {
         op(h, EE_SCREENS_SETS_OP_VIEW, [self.form, 0, 0], [1, 0, 0, 0], [0.0; 4]);
-        self.group_on(h, self.group(), true);
+        self.model.lock().trigger_screen_enabled = true;
         self.fill_list(h);
         let (s, has) = self.selection_of(h);
         if has {
@@ -809,17 +793,19 @@ impl TriggerTab {
     pub fn fill_list<H: TriggerHost + ?Sized>(&self, h: &mut H) {
         self.set_selection(h, None, Some(false));
         let names = h.entry_names(self.screen());
-        self.model.lock().trigger_entries = TriggerEntries { names: names.into(), selected: None };
-        let any = self.line_count() > 0;
-        self.group_on(h, self.group(), any);
+        let any = !names.is_empty();
+        {
+            let mut state = self.model.lock();
+            state.trigger_entries = TriggerEntries { names: names.into(), selected: None };
+            state.trigger_screen_enabled = any;
+        }
         if any {
             self.set_selection(h, None, Some(true));
         }
     }
 
-    /// `Enable`: the tab's group enabled, the sub-screen's controls shown.
+    /// Show the current detail page after restoring the editor UI.
     pub fn enable<H: TriggerHost + ?Sized>(&self, h: &mut H) {
-        self.group_on(h, GROUP as i32, true);
         self.screen_call(h, EE_SCREENS_SETS_SCREEN_SHOW);
     }
 
@@ -882,10 +868,10 @@ mod tests {
         r.log.iter().filter(|(o, _)| *o == EE_SCREENS_SETS_OP_SCREEN).map(|(_, i)| i[1]).collect()
     }
 
-    fn tab(r: &mut Rec) -> TriggerTab {
+    fn tab() -> TriggerTab {
         let mut index = 100;
         let t = TriggerTab::new(8, &mut index, SharedEditorModel::default());
-        t.finish(r);
+        t.finish();
         t
     }
 
@@ -914,18 +900,17 @@ mod tests {
 
     #[test]
     fn the_constructor_reserves_the_retired_control_indices() {
-        let mut r = Rec::default();
         let mut index = 100;
         let t = TriggerTab::new(8, &mut index, SharedEditorModel::default());
         assert_eq!(index, 117);
-        t.finish(&mut r);
+        t.finish();
         assert_eq!((t.screen(), t.group()), (0, 9));
     }
 
     #[test]
     fn toolbar_tracks_sort_description_and_debug_ids_without_widgets() {
         let mut host = Rec { debug_ids: true, ..Rec::default() };
-        let tab = tab(&mut host);
+        let tab = tab();
         tab.new_entry(&mut host);
         tab.show_alpha_sort(true);
         tab.show_text(true);
@@ -942,7 +927,7 @@ mod tests {
     #[test]
     fn new_duplicate_and_delete_keep_the_selection_in_range() {
         let mut r = Rec::default();
-        let t = tab(&mut r);
+        let t = tab();
         t.new_entry(&mut r);
         t.new_entry(&mut r);
         assert_eq!((t.line_count(), t.list_selection()), (2, Some(1)));
@@ -963,7 +948,7 @@ mod tests {
     #[test]
     fn priorities_move_within_the_list() {
         let mut r = Rec::default();
-        let t = tab(&mut r);
+        let t = tab();
         for _ in 0..3 {
             t.new_entry(&mut r);
         }
@@ -990,7 +975,7 @@ mod tests {
         let mut index = 100;
         let tab = TriggerTab::new(8, &mut index, model.clone());
         assert_eq!(model.lock().trigger_screen, None);
-        tab.finish(&mut host);
+        tab.finish();
         for (index, group) in EE_SCREENS_SETS_GROUPS.into_iter().enumerate() {
             tab.show_tab(&mut host, EE_SCREENS_SETS_TAB_FIRST + index as u32);
             assert_eq!(model.lock().trigger_screen, Some(index));
@@ -1003,7 +988,7 @@ mod tests {
     #[test]
     fn show_tab_switches_screens_and_groups() {
         let mut r = Rec::default();
-        let t = tab(&mut r);
+        let t = tab();
         r.names[2] = 3;
         r.screens[2] = (7, true);
         r.log.clear();
@@ -1012,19 +997,21 @@ mod tests {
         // out of range: the last entry
         assert_eq!(t.list_selection(), Some(2));
         assert_eq!(r.screens[2], (2, true));
-        let groups: Vec<[i32; 4]> =
-            r.log.iter().filter(|(o, _)| *o == EE_SCREENS_SETS_OP_GROUP).map(|(_, i)| *i).collect();
-        assert_eq!(groups[0], [9, 0, 0, 0]);
+        let effect = t.model.lock().clone();
+        assert!(effect.group_enabled(13));
+        assert!(!effect.group_enabled(9));
         // an empty sub-screen
         t.show_tab(&mut r, EE_SCREENS_SETS_TAB_FIRST + 4);
         assert_eq!(r.screens[4], (0, false));
+        assert!(!(9..=13).any(|group| t.model.lock().group_enabled(group)));
+        assert!(effect.group_enabled(13));
         assert_eq!(t.list_selection(), None);
     }
 
     #[test]
     fn choose_entry_keeps_prior_snapshots_and_ignores_stale_rows() {
         let mut host = Rec::default();
-        let tab = tab(&mut host);
+        let tab = tab();
         tab.new_entry(&mut host);
         tab.new_entry(&mut host);
         let before = tab.model.lock().trigger_entries.clone();
@@ -1041,7 +1028,7 @@ mod tests {
     #[test]
     fn select_entry_without_selection_takes_the_last_or_clears() {
         let mut r = Rec::default();
-        let t = tab(&mut r);
+        let t = tab();
         t.select_entry(&mut r);
         assert_eq!(r.screens[0], (0, false));
         r.names[0] = 2;

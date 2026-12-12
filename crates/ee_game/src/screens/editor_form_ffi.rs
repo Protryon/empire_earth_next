@@ -41,15 +41,17 @@ impl SeplHost for Host {
     }
 
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        let p = p.map(|x| x as *mut c_void);
+        if op == EE_SCREENS_SEFM_OP_CAPTURED {
+            use ee_ui::formobj::EeUiFormCall;
+            let call = if i[0] != 0 { EeUiFormCall::KeyboardCaptured } else { EeUiFormCall::MouseCaptured };
+            return (ee_ui::direct::form_call(p[1] as *mut c_void, call, 0, 0) != 0) as i32;
+        }
+        // SAFETY: the editor supplies the live objects and buffers for this operation.
         unsafe {
             if op >= 800 {
-                let p = p.map(|x| x as usize);
-                if let Some(r) = crate::screens::editor_direct::sefm(op, p, i) {
-                    return r;
-                }
                 crate::screens::editor_sefmx::compose(&mut crate::screens::editor_sefmx::cpp, op, p, i, f)
             } else {
+                let p = p.map(|x| x as *mut c_void);
                 crate::screens::editor_world::host(op, i, f, |i, f| {
                     crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)
                 })

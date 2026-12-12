@@ -138,67 +138,6 @@ pub unsafe fn seob(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     })
 }
 
-// ------------------------------------------------------------------------- the trigger tab's and trigger screen's
-
-/// The trigger tab's host ops on its list and groups answered in Rust (`ee_screenscpp_sets`,
-/// `Scenario Editor/EESETriggerScreen.cpp`; p0 the list or a control), and the trigger screen's event slot
-/// (`ee_screenscpp_setr`, `EESETSTrigger.cpp`). `None`: the C++ host's.
-pub fn sets(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
-    use crate::screens::editor_tscreen::*;
-    let c = p[0] as Cpp;
-    Some(match op {
-        EE_SCREENS_SETS_OP_DEBUG_IDS => ee_sim::ids::ScenarioManagerId::from_raw(
-            crate::gamecpp::records::g_fields().mScenarioManager as usize as u64,
-        )
-        .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.fields.mShowDebugIDs as i32))
-        .unwrap_or(0),
-        EE_SCREENS_SETS_OP_GROUP => {
-            form_group_enable(c, i[0], i[1] != 0);
-            0
-        }
-        _ => return None,
-    })
-}
-
-fn form_group_enable(form: Cpp, group: i32, on: bool) {
-    let g = direct::form_call(form, ee_ui::formobj::EeUiFormCall::EntityGroup, group as u32 as isize, 0);
-    let call =
-        if on { ee_ui::groupobj::EeUiEntityGroupCall::Enable } else { ee_ui::groupobj::EeUiEntityGroupCall::Disable };
-    direct::group_call(g as Cpp, call, 0);
-}
-
-// ---------------------------------------------------------------------------------------------- the map tab's host
-
-// ------------------------------------------------------------------------------------------ the editor form's host
-
-/// The editor form's host ops on the toolkit answered in Rust (`ee_screenscpp_sefm`,
-/// `Scenario Editor/EEUIFScenarioEditor.cpp`; p0 a control, p1 the form or a text). `None`: the C++ host's.
-///
-/// # Safety
-/// `p` are the host's arguments for `op` (the live form and controls, a live `UWideString` the op names).
-pub unsafe fn sefm(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
-    use crate::screens::editor_form::*;
-    use ee_ui::formobj::EeUiFormCall;
-    let form = p[1] as Cpp;
-    Some(match op {
-        EE_SCREENS_SEFM_OP_GROUP_ENABLE => {
-            let g = direct::form_call(form, EeUiFormCall::EntityGroup, i[0] as u32 as isize, 0);
-            let call = if i[1] != 0 {
-                ee_ui::groupobj::EeUiEntityGroupCall::Enable
-            } else {
-                ee_ui::groupobj::EeUiEntityGroupCall::Disable
-            };
-            direct::group_call(g as Cpp, call, 0);
-            0
-        }
-        EE_SCREENS_SEFM_OP_CAPTURED => {
-            let call = if i[0] != 0 { EeUiFormCall::KeyboardCaptured } else { EeUiFormCall::MouseCaptured };
-            (direct::form_call(form, call, 0, 0) != 0) as i32
-        }
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 #[path = "editor_direct_tests.rs"]
 mod tests;

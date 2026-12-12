@@ -92,6 +92,7 @@ pub(crate) struct EditorModel {
     pub saved_view: [f32; 4],
     /// Selected trigger sub-screen (trigger, condition, effect, object or area) after the tab has been built.
     pub trigger_screen: Option<usize>,
+    pub trigger_screen_enabled: bool,
     pub trigger_rows: crate::screens::editor_trigger::TriggerRows,
     pub trigger_statement: Option<crate::screens::editor_trigger::TriggerStatement>,
     pub trigger_options: crate::screens::editor_trigger::TriggerOptions,
@@ -157,9 +158,30 @@ impl EditorModel {
         std::sync::Arc::make_mut(&mut self.map)
     }
 
-    /// Capture the active group and mark it disabled before the host updates its controls.
-    pub(super) fn disable_group(&mut self) -> Option<u32> {
-        std::mem::take(&mut self.entity_group_enabled).then_some(self.entity_group)
+    /// Numbered editor groups exposed by the scenario editor replay. The toolbar
+    /// remains available across tabs. Only one player page and one trigger
+    /// detail page can be enabled at a time.
+    pub(crate) fn group_enabled(&self, group: u32) -> bool {
+        use crate::screens::editor_players::PlayerPage;
+        use crate::screens::editor_tscreen::EE_SCREENS_SETS_GROUPS;
+        match group {
+            0 => true,
+            4 | 5 | 8 => {
+                let page = match self.player_page {
+                    PlayerPage::Tech => 5,
+                    PlayerPage::Options => 8,
+                    _ => 4,
+                };
+                self.entity_group_enabled && self.entity_group == 4 && page == group
+            }
+            9..=13 => {
+                self.trigger_screen_enabled
+                    && self.trigger_screen.and_then(|index| EE_SCREENS_SETS_GROUPS.get(index)).copied()
+                        == Some(group as i32)
+            }
+            14 => self.entity_group_enabled && self.entity_group == group && !self.ui_hidden,
+            _ => group < EDITOR_GROUP_COUNT && self.entity_group_enabled && self.entity_group == group,
+        }
     }
 
     pub(super) fn enable_group(&mut self, flag: u32) {
