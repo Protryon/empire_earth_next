@@ -13,7 +13,6 @@
 
 use ee_ui::direct::{self, Cpp};
 use ee_ui::formobj::EeUiFormCall as F;
-use ee_ui::managerobj::EeUiManagerCall as M;
 
 fn ui(p: usize) -> Cpp {
     core::ptr::with_exposed_provenance_mut(p)
@@ -22,10 +21,6 @@ fn ui(p: usize) -> Cpp {
 /// The game's manager (`gUIManager`).
 fn manager() -> Cpp {
     direct::manager_of(core::ptr::null_mut())
-}
-
-fn mgr(m: Cpp, call: M, a: isize) -> isize {
-    direct::manager_call(m, call, a, 0, 0)
 }
 
 /// `gUIManager->GetFormByID(id)`.
