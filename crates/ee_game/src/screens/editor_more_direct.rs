@@ -9,7 +9,6 @@ use std::sync::Mutex;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
-use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_vertices4, EeGePrim, EeGePrimKind};
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::controlobj::EeUiControlCall;
 use ee_ui::direct::{self, Cpp};
@@ -177,43 +176,18 @@ fn out_i(i: &mut [i32; 4], v: usize) -> i32 {
     0
 }
 
-/// The unit tab's Rust-owned parts (exact layout match for `struct EESEUnit`, ee/EESEUnit.h): `EETestFixture.cpp`
-/// reads `mBuildWall` and `mBuildGate` directly from its pointer.
-#[repr(C)]
+/// The editor's placement tools share this allocation with the simulation driver.
 #[allow(non_snake_case)]
 pub(crate) struct EeScreensSeUnitParts {
-    pub mRhombus: *mut EeGePrim,
     pub mBuildWall: EeScreensBuildWallFields,
     pub mBuildGate: EeScreensBuildGateFields,
-    pub mPanelRectangle: GeRectangle,
-    pub mForm: *mut c_void,
 }
 
-impl Drop for EeScreensSeUnitParts {
-    fn drop(&mut self) {
-        if !self.mRhombus.is_null() {
-            // SAFETY: made by `ee_ge_game_prim_new` in `unit_parts_new`
-            unsafe { ee_ge_prim_destroy(self.mRhombus) };
-        }
-    }
-}
-
-/// `new EESEUnit(form)`: rhombus coloured black, editor wall and gate placements, empty panel rectangle, form.
-fn unit_parts_new(form: usize) -> usize {
-    // SAFETY: `ee_ge_game_prim_new` allocates a rhombus; black colour is three f32s
-    unsafe {
-        let rhombus = ee_render::ge::game_hosts::ee_ge_game_prim_new(core::ptr::null_mut(), EeGePrimKind::Rhombus);
-        let black = [0.0f32; 3];
-        let c = black.as_ptr().cast::<c_void>();
-        ee_ge_prim_vertices4(rhombus, ee_render::ge::bmpobj::EeGeBmpOp::VertexSetColor, c, c, c, c);
-        Box::into_raw(Box::new(EeScreensSeUnitParts {
-            mRhombus: rhombus,
-            mBuildWall: crate::screens::placement_ffi::ee_screens_wall_new(true),
-            mBuildGate: crate::screens::placement_ffi::ee_screens_gate_new(true),
-            mPanelRectangle: GeRectangle::default(),
-            mForm: form as *mut c_void,
-        })) as usize
-    }
+fn unit_parts_new() -> usize {
+    Box::into_raw(Box::new(EeScreensSeUnitParts {
+        mBuildWall: crate::screens::placement_ffi::ee_screens_wall_new(true),
+        mBuildGate: crate::screens::placement_ffi::ee_screens_gate_new(true),
+    })) as usize
 }
 
 /// The unit tab's gate placement (`&SeunTab(tab)->mBuildGate`).
@@ -505,7 +479,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
                 civ.mMaxPoints = pts;
                 civ.mAvailablePoints = pts;
             }
-            EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, unit_parts_new(p[1]))),
+            EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, unit_parts_new())),
             EE_SCREENS_SEFMX_DELETE_TAB_GROUP => {
                 let parts = crate::screens::editor_groups_ffi::ee_screens_segr_free(ptr::<_>(p[0] as usize));
                 if !parts.is_null() {
@@ -702,29 +676,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                 );
                 *(ptr::<i32>(p[1] as usize)) = pt[0];
                 *(ptr::<i32>(p[2] as usize)) = pt[1];
-            }
-            EE_SCREENS_SEUNX_PANEL_LEFT => (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mPanelRectangle.left = f[0],
-            EE_SCREENS_SEUNX_PANEL_TOP => (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mPanelRectangle.top = f[0],
-            EE_SCREENS_SEUNX_PANEL_RIGHT => {
-                (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mPanelRectangle.right = f[0]
-            }
-            EE_SCREENS_SEUNX_PANEL_BOTTOM => {
-                (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mPanelRectangle.bottom = f[0]
-            }
-            EE_SCREENS_SEUNX_PANEL_DIRTY => {
-                let tab = &*(cptr::<EeScreensSeUnitParts>(p[1] as usize));
-                let form = p[2] as Cpp;
-                let mgr = form_manager(form as usize);
-                let r = tab.mPanelRectangle;
-                let mut buf = [r.bottom, r.left, r.right, r.top];
-                direct::manager_call_f(
-                    mgr,
-                    ee_ui::managerobj::EeUiManagerCall::AddDirtyRectangle,
-                    form as isize,
-                    0,
-                    0,
-                    &mut buf,
-                );
             }
             EE_SCREENS_SEUNX_GATE_FIELDS => {
                 *(ptr::<usize>(p[0] as usize)) =

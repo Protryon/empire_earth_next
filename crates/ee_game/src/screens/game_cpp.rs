@@ -597,7 +597,6 @@ shims! {
     fn texture_mip_bias(texture: usize, bias: f32) = obj_direct::texture_mip_bias;
     fn texture_clamp(texture: usize) = obj_direct::texture_clamp;
     fn bitmap_new() -> usize = obj_direct::bitmap_new;
-    fn bitmap_set_texture(bitmap: usize, texture: usize, screen: u32) = obj_direct::bitmap_set_texture;
     fn bitmap_dereference(bitmap: usize) = obj_direct::ref_release;
     fn control_delete(control: usize) = scr_direct::control_delete;
     fn pgs_campaign_first_from_civ() = es_direct::pgs_campaign_first_from_civ;
