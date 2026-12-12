@@ -1,8 +1,4 @@
-//! Immediate GE drawing for the toolkit, HUD and font bitmaps.
-//!
-//! Bitmap, line and rhombus draws use the registered DX7 rasterizer. Clipped text uses the font
-//! bitmap when present, otherwise it draws on the designated surface or the screen's secondary
-//! surface. Unclipped text draws onto the font bitmap's surface.
+//! Immediate bitmap, line and rhombus drawing through the registered DX7 rasterizer.
 //!
 //! A replay uses its own host and never registers game drawing. In that case [`ready`] is false
 //! and temporary [`Shape`]s are unavailable.
@@ -67,27 +63,6 @@ pub enum Cmd {
     Rhombus(usize),
     /// A `GELine` array and its count.
     Lines(usize, u32),
-    /// A `GEText*` clipped to the rectangle, on a surface (0: the screen's secondary surface).
-    TextClipped { text: usize, clip: GeRectangle, surface: usize },
-    /// A `GEText*` on a surface.
-    Text { text: usize, surface: usize },
-}
-
-/// Text backed by a font bitmap is drawn through its atlas. Only ordinary text needs a surface.
-#[derive(Debug, PartialEq, Eq)]
-enum ClippedTarget {
-    FontBitmap(usize),
-    Surface(usize),
-}
-
-fn clipped_target(bitmap: usize, surface: usize, secondary: impl FnOnce() -> usize) -> ClippedTarget {
-    if bitmap != 0 {
-        ClippedTarget::FontBitmap(bitmap)
-    } else if surface != 0 {
-        ClippedTarget::Surface(surface)
-    } else {
-        ClippedTarget::Surface(secondary())
-    }
 }
 
 /// Draw one command immediately. Without a live backend the original host returns zero.
@@ -108,24 +83,14 @@ pub fn draw(t: Target, cmd: &Cmd) -> i32 {
 
 #[cfg(not(test))]
 fn draw_direct(t: Target, cmd: &Cmd) -> i32 {
-    use crate::dx7::draw_ffi::{
-        ee_dx7r_draw_bitmap, ee_dx7r_draw_lines, ee_dx7r_draw_rhombus, ee_dx7r_draw_text, ee_dx7r_draw_text_clipped,
-    };
+    use crate::dx7::draw_ffi::{ee_dx7r_draw_bitmap, ee_dx7r_draw_lines, ee_dx7r_draw_rhombus};
     use crate::dx7::rastobj::EeDx7Rasterizer;
-    use crate::dx7::surfobj::ee_dx7sf_gx;
-    use crate::ge::smallobj::{ee_ge_font_bitmap, ee_ge_text_font};
-    let r = match cmd {
-        Cmd::Bitmap(_) | Cmd::Rhombus(_) | Cmd::Lines(_, _) => {
-            let dx7 = direct_of(t.rasterizer);
-            if dx7 == 0 {
-                return 0;
-            }
-            dx7 as *mut EeDx7Rasterizer
-        }
-        Cmd::Text { .. } | Cmd::TextClipped { .. } => core::ptr::null_mut(),
-    };
+    let r = direct_of(t.rasterizer) as *mut EeDx7Rasterizer;
+    if r.is_null() {
+        return 0;
+    }
     // SAFETY: the registered rasterizer and command objects live through this synchronous call.
-    // Bitmap and surface handles refer to counted objects. Text and rasterizer handles are plain.
+    // Bitmaps are counted objects. Primitive handles are plain.
     unsafe {
         match *cmd {
             Cmd::Bitmap(bitmap) => {
@@ -134,32 +99,6 @@ fn draw_direct(t: Target, cmd: &Cmd) -> i32 {
             }
             Cmd::Rhombus(shape) => ee_dx7r_draw_rhombus(r, t.screen, shape as *mut c_void),
             Cmd::Lines(lines, count) => ee_dx7r_draw_lines(r, t.screen, lines as *mut c_void, count),
-            Cmd::TextClipped { text, clip, surface } => {
-                let font = ee_ge_text_font(cppobj::plain(text));
-                let fb = ee_ge_font_bitmap(cppobj::counted(font as usize));
-                let text = text as *mut c_void;
-                let target = clipped_target(fb as usize, surface, || {
-                    (*crate::ge::rastobj::ee_ge_rast_screen(cppobj::plain(t.rasterizer), t.screen)).secondary_surface
-                        as usize
-                });
-                match target {
-                    ClippedTarget::FontBitmap(bitmap) => crate::ge::fbobj::ee_ge_fb_draw(
-                        cppobj::counted(bitmap),
-                        text,
-                        &clip,
-                        t.rasterizer as *mut c_void,
-                        0,
-                    ),
-                    ClippedTarget::Surface(surface) => {
-                        let gx = ee_dx7sf_gx(cppobj::counted(surface));
-                        ee_dx7r_draw_text_clipped(text, core::ptr::from_ref(&clip).cast(), gx)
-                    }
-                }
-            }
-            Cmd::Text { text, surface } => {
-                let gx = ee_dx7sf_gx(cppobj::counted(surface));
-                ee_dx7r_draw_text(text as *mut c_void, core::ptr::null(), gx)
-            }
         }
     }
 }
@@ -383,26 +322,9 @@ mod tests {
         assert!(Shape::rhombus().is_none());
         assert!(Shape::line().is_none());
         let t = Target { rasterizer: 0x1000, screen: 1 };
-        let clip = GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
-        for cmd in [
-            Cmd::Rhombus(0x2000),
-            Cmd::Bitmap(1),
-            Cmd::Lines(2, 3),
-            Cmd::TextClipped { text: 7, clip, surface: 0 },
-            Cmd::TextClipped { text: 7, clip, surface: 11 },
-            Cmd::Text { text: 3, surface: 11 },
-        ] {
+        for cmd in [Cmd::Rhombus(0x2000), Cmd::Bitmap(1), Cmd::Lines(2, 3)] {
             assert_eq!(draw(t, &cmd), 0, "{cmd:?}");
         }
-    }
-
-    #[test]
-    fn clipped_text_uses_the_font_bitmap_then_the_requested_surface_then_the_screen() {
-        let unused = || panic!("unexpected screen lookup");
-        assert_eq!(clipped_target(5, 7, unused), ClippedTarget::FontBitmap(5));
-        assert_eq!(clipped_target(5, 0, unused), ClippedTarget::FontBitmap(5));
-        assert_eq!(clipped_target(0, 7, unused), ClippedTarget::Surface(7));
-        assert_eq!(clipped_target(0, 0, || 9), ClippedTarget::Surface(9));
     }
 
     #[test]

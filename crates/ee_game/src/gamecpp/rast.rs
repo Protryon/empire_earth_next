@@ -24,6 +24,7 @@ use ee_render::renderer::terrain_state::TerrainRender;
 use ee_sim::terrain::TerrainField;
 
 /// `kZBufferDisabled`.
+#[cfg(test)]
 pub(crate) const Z_BUFFER_DISABLED: u32 = GEZBufferMode::kZBufferDisabled as u32;
 /// `kZBufferTestOnly`.
 pub(crate) const Z_BUFFER_TEST_ONLY: u32 = GEZBufferMode::kZBufferTestOnly as u32;

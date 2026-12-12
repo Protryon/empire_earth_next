@@ -839,12 +839,6 @@ ops! {
     mgr_sound_play => |o, a, b, c, d, f| {
         ee_audio::sound::managerobj::ee_sound_manager_play_node(mgr_sound(o as usize) as usize, a as i32 as u32, f[0], 0.0, 1.0, true) as isize
     };
-    /// `new GEFontBitmap(TM->GetRasterizer(), (GEFont*)a, TM->GetScreen())`.
-    tbl_font_bitmap_new => |o, a, b, c, d, f| {
-        let rast = mgr_call(d as usize, M::Rasterizer) as *mut c_void;
-        ee_render::ge::cppobj::made::font_bitmap_make(rast, a as *mut c_void, screen(d as usize));
-        0
-    };
     /// `new GEFont(*(const UString*)a, d, b, c)` + `Reference()`.
     font_create_ref => |o, a, b, c, d, f| {
         let font = ee_render::ge::cppobj::made::font_make(a as *const c_void, d as u32, b as u32, c as u32);

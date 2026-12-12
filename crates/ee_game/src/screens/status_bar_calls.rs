@@ -12,15 +12,6 @@ const SBA_INSET: f32 = 0.46;
 const SBA_VALUE: u32 = 0;
 const SBA_VALUE2: u32 = 1;
 
-/// A label's font: the closest to `height`, with its bitmap made when it has none and the form draws text itself.
-fn sba_font(c: &mut impl Cpp, form: usize, height: f32) -> usize {
-    let font = c.sba_closest_font(height as u32);
-    if font != 0 && !c.sba_font_has_bitmap(font) && !c.sba_form_gdi(form) {
-        c.sba_font_bitmap_new(font, form);
-    }
-    font
-}
-
 /// A value label's look: right aligned, white, transparent.
 fn sba_value_style(c: &mut impl Cpp, bar: usize, which: u32) {
     c.sba_value_right(bar, which);
@@ -63,13 +54,13 @@ pub(crate) fn construct(c: &mut impl Cpp, bar: usize, rect: usize, form: usize, 
     c.sba_bar_opaque(bar);
     let value_top = c.sba_bar_bottom(bar) + 2.0;
     let value_bottom = bottom - border;
-    let font = sba_font(c, form, value_bottom - value_top);
+    let font = c.sba_closest_font((value_bottom - value_top) as u32);
     c.sba_value_new(bar, SBA_VALUE, font, form, left + border, value_top, right - border, value_bottom);
     c.sba_value_verify(bar);
     sba_value_style(c, bar, SBA_VALUE);
     let value2_top = top + border + 2.0;
     let value2_bottom = c.sba_bar_top(bar);
-    let font = sba_font(c, form, value2_bottom - value2_top);
+    let font = c.sba_closest_font((value2_bottom - value2_top) as u32);
     c.sba_value_new(bar, SBA_VALUE2, font, form, left + border, value2_top, right - border, value2_bottom);
     c.sba_font_dereference(font);
     sba_value_style(c, bar, SBA_VALUE2);
@@ -190,10 +181,7 @@ mod tests {
         let calls = f.calls();
         assert!(calls.contains("sba_icon_new(176, 2, 11.0, 21.0, 58.875, 68.875)"));
         assert!(calls.contains("sba_bar_new(176, 2, 57.875, 43.0, 107.0, 47.0)"));
-        assert!(
-            calls.contains("sba_closest_font(17)\nsba_font_has_bitmap(5)\nsba_form_gdi(2)\nsba_font_bitmap_new(5, 2)")
-        );
-        assert!(calls.contains("sba_value_new(176, 0, 5, 2, 11.0, 52.0, 109.0, 69.0)"));
+        assert!(calls.contains("sba_closest_font(17)\nsba_value_new(176, 0, 5, 2, 11.0, 52.0, 109.0, 69.0)"));
         assert!(calls.contains("sba_value_new(176, 1, 6, 2, 11.0, 23.0, 109.0, 43.0)\nsba_font_dereference(6)"));
         assert!(calls.contains("sba_count_new(176, 6)\nsba_left(176)\nsba_top(176)\nsba_count_at(176, 12.0, 22.0)"));
         assert!(calls.ends_with("sba_set_show_count(176, false)"));

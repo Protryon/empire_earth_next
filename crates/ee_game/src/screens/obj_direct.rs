@@ -326,10 +326,6 @@ pub(crate) fn sba_bar_top(bar: usize) -> f32 {
 pub(crate) fn sba_bar_bottom(bar: usize) -> f32 {
     rect(sba_bar(bar)).bottom
 }
-/// `SBAF(form)->GetUseGDIForText()`.
-pub(crate) fn sba_form_gdi(form: usize) -> bool {
-    direct::form_call(ui(form), F::UseGdiForText, 0, 0) != 0
-}
 /// The value label's `SetAlignment(kTextAlignRight)`.
 pub(crate) fn sba_value_right(bar: usize, which: u32) {
     direct::label_call(ui(sba_value(bar, which)), L::SetAlignment, TEXT_ALIGN_RIGHT as isize, 0);

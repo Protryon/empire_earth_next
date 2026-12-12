@@ -1003,8 +1003,6 @@ mod own {
         text_font_height => |a, b, f| height(ge::ee_ge_text_font(text(a)) as usize);
         /// `((GEFont*)a)->GetHeight()`.
         font_height => |a, b, f| height(a as usize);
-        /// `((GEFont*)a)`'s bitmap font is not NULL.
-        font_has_bitmap => |a, b, f| !ge::ee_ge_font_bitmap(ee_render::ge::cppobj::counted(a as usize)).is_null() as isize;
         /// `GEBitmap::Make()`.
         bitmap_new => |a, b, f| ee_render::ge::cppobj::made::ee_ge_bitmap_make() as isize;
         /// A wide string's length.

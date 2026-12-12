@@ -778,12 +778,6 @@ pub(crate) fn dlg_font16_height() -> f32 {
     // SAFETY: the live font
     unsafe { ee_render::ge::smallobj::ee_ge_font_value(f, ee_render::ge::smallobj::EeGeFontValue::Height) as f32 }
 }
-/// The font has its font bitmap.
-pub(crate) fn sba_font_has_bitmap(f: usize) -> bool {
-    // SAFETY: the live font
-    !unsafe { ee_render::ge::smallobj::ee_ge_font_bitmap(font(f)) }.is_null()
-}
-
 // ---- the main game form's (its call record's form), the upgrade and status buttons' and the main group's toolkit
 // calls
 

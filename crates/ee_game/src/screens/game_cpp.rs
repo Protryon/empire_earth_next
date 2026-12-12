@@ -1581,9 +1581,6 @@ shims! {
     fn sba_bar_top(bar: usize) -> f32 = obj_direct::sba_bar_top;
     fn sba_bar_bottom(bar: usize) -> f32 = obj_direct::sba_bar_bottom;
     fn sba_closest_font(height: u32) -> usize = obj_direct::sba_closest_font;
-    fn sba_font_has_bitmap(font: usize) -> bool = tk_direct::sba_font_has_bitmap;
-    fn sba_form_gdi(form: usize) -> bool = obj_direct::sba_form_gdi;
-    fn sba_font_bitmap_new(font: usize, form: usize) = ui_make::sba_font_bitmap_new;
     fn sba_font_dereference(font: usize) = obj_direct::ref_release;
     fn sba_value_new(bar: usize, which: u32, font: usize, form: usize, left: f32, top: f32, right: f32, bottom: f32) = obj_direct::sba_value_new;
     fn sba_value_verify(bar: usize) = ui15a_direct::sba_value_verify;

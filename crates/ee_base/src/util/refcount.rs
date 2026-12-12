@@ -41,7 +41,7 @@ pub enum EeRefKind {
     UiEventRust,
     /// `GEFont` made in Rust (ee_render cppobj.rs `ee_ge_font_make`)
     GeFontRust,
-    /// `GEFontBitmap` made in Rust (ee_render cppobj.rs `ee_ge_font_bitmap_make`)
+    /// Reserved for the retired GEFontBitmap wrapper.
     GeFontBitmapRust,
     /// `GETexture` made in Rust (ee_render cppobj.rs `ee_ge_texture_make*`)
     GeTextureRust,

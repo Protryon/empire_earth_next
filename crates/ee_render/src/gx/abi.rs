@@ -189,6 +189,7 @@ impl GxMatrix {
 }
 
 /// cbindgen:ignore
+#[cfg(test)]
 /// `platform/PlatFont.h`'s `PlatFontTarget`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -203,9 +204,6 @@ pub struct PlatFontTarget {
 
 /// `GXTestSetPresentHook`'s hook (tools/harness/presentation_bridge.c).
 pub type PresentHook = extern "C" fn(*mut c_void, *mut c_void);
-/// A `GXSurface::TextCallback` (a pointer where the C++ callback takes a reference).
-pub type TextCallback = extern "C" fn(*const PlatFontTarget, i32, i32, *mut c_void) -> bool;
-
 /// cbindgen:ignore
 /// `PLAT_FONT_TARGET_PREMULTIPLIED`.
 pub const PLAT_FONT_TARGET_PREMULTIPLIED: u32 = 1;
