@@ -11,6 +11,8 @@
 //! `screens::campaign_editor_ffi::dispatch` and safe toolkit control helpers (never `with_world_mut`).
 
 use ee_iced::{ButtonSkin, Element, FlatButton, FlatButtonSkin, ProbeWrap, SkinnedButton, SkinnedCombo, UiRenderer};
+use ee_ui::rect::{UiPoint, UiRect};
+use ee_ui::text_box::{self, BarInput, TextBoxGeometry};
 use iced_core::{Background, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, column, container, image, row, scrollable, text_input, Space, Stack};
 
@@ -40,6 +42,24 @@ pub const CTL_SCENARIOS_LIST: u32 = 40;
 pub const CTL_BACKGROUND_COMBO: u32 = 44;
 pub const CTL_CIVILIZATION_EDIT: u32 = 47;
 
+/// The screen event of the editor form's button `control` (its form index: the fixture's `click`, EE-SIM's), as the
+/// button's trigger fired it (`dbuicontrolevents` 190..202).
+pub(crate) fn control_event(control: u32) -> Option<u32> {
+    match control {
+        4 => Some(EE_SCREENS_CE_SAVE),
+        5 => Some(EE_SCREENS_CE_DELETE),
+        16 => Some(EE_SCREENS_CE_ADD_SCENARIO),
+        17 => Some(EE_SCREENS_CE_REMOVE_SCENARIO),
+        18 => Some(EE_SCREENS_CE_MOVE_UP),
+        19 => Some(EE_SCREENS_CE_MOVE_DOWN),
+        20 => Some(EE_SCREENS_CE_EDITOR),
+        21 => Some(EE_SCREENS_CE_MAIN_SCREEN),
+        37 => Some(EE_SCREENS_CE_NEW),
+        39 => Some(EE_SCREENS_CE_PASSWORD),
+        _ => None,
+    }
+}
+
 // String table IDs (`dbuicontrols.csv`, `campaign_editor_form`).
 const IDS_CAMPAIGN_NAME: u32 = 7084;
 const IDS_CIV_NAME: u32 = 7064;
@@ -64,7 +84,7 @@ const IDS_MOVE_DOWN: u32 = 7092;
 
 const IDS_BACK: u32 = 7063;
 const IDS_SCENARIO_EDITOR: u32 = 30202;
-/// `IDS_SE_MAP_NONE` (`<NONE>`), used by `EE_SCREENS_OP_CE_BG_NONE` when the background combo is empty.
+/// `IDS_SE_MAP_NONE` (`<NONE>`), the background combo box's first line (`ControlOp::FillBackgrounds`).
 const IDS_NONE: u32 = 20009;
 
 const LABEL_IDS: [u32; 11] = [
@@ -92,8 +112,13 @@ pub trait CampaignEditorUiHost {
     fn combo_lines(&mut self, control: u32) -> Vec<String>;
     fn combo_selected(&mut self, control: u32) -> Option<usize>;
     fn is_unlocked(&mut self) -> bool;
-    /// The description box's lines and scroll bar (none where the host has no toolkit box).
+    /// The description box's lines and scroll bar as given (a test's), else none.
     fn description_scroll(&mut self) -> Option<EditScroll> {
+        None
+    }
+    /// The description box's bar value (its first line shown) when the screen lays the box out from its text, as the
+    /// toolkit's box did (the model-backed screen's); none for a host without the box.
+    fn description_top(&mut self) -> Option<u32> {
         None
     }
 }
@@ -107,8 +132,11 @@ pub struct Snapshot {
     pub email: String,
     pub password: String,
     pub description: String,
-    /// The description box's lines and scroll bar as the toolkit's box holds them.
+    /// The description box's lines and scroll bar as the toolkit's box held them (laid out by the screen from the
+    /// text and [`Snapshot::description_top`], or given).
     pub description_scroll: Option<EditScroll>,
+    /// The description box's bar value, when the screen lays the box out.
+    pub description_top: Option<u32>,
     pub unlocked: bool,
     pub backgrounds: Vec<String>,
     pub selected_background: usize,
@@ -148,6 +176,7 @@ impl Snapshot {
         let password = host.edit_text(CTL_PASSWORD_EDIT);
         let description = host.edit_text(CTL_DESCRIPTION_EDIT);
         let description_scroll = host.description_scroll();
+        let description_top = host.description_top();
         let unlocked = host.is_unlocked();
 
         let none_label = tr(host, IDS_NONE);
@@ -180,6 +209,7 @@ impl Snapshot {
             password,
             description,
             description_scroll,
+            description_top,
             unlocked,
             backgrounds,
             selected_background,
@@ -244,8 +274,8 @@ pub enum Action {
     SelectComboLine { control: u32, line: u32 },
     /// Dispatch a campaign editor screen event through `screens::campaign_editor_ffi::dispatch`.
     Event(u32),
-    /// The description box's scroll bar's input on the toolkit box's bar.
-    DescriptionScroll(ListScrollCall),
+    /// The description box's bar moved: its new value (the first line shown).
+    DescriptionTop(u32),
 }
 
 /// Messages produced by [`CampaignEditorScreen`] widgets.
@@ -296,7 +326,7 @@ const LIST_CONTROLS: [u32; 4] = [CTL_FILE_LIST, CTL_AVAILABLE_LIST, CTL_SCENARIO
 /// The fonts of the form's controls that draw text the toolkit's way, from their `dbuicontrols` records.
 pub(crate) fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let mut controls: Vec<u32> = LABEL_CONTROLS.into_iter().chain(ACTION_CONTROLS).chain(LIST_CONTROLS).collect();
-    controls.push(CTL_BACKGROUND_COMBO);
+    controls.extend([CTL_BACKGROUND_COMBO, CTL_DESCRIPTION_EDIT]);
     db.screen_fonts(&[(FORM_CAMPAIGN_EDITOR, &controls)])
 }
 
@@ -315,7 +345,65 @@ impl CampaignEditorScreen {
     }
 
     pub fn new(assets: Assets, snapshot: Snapshot) -> Self {
-        Self { assets, snapshot, fonts: FontCache::default(), selected_asset: None }
+        let mut screen = Self { assets, snapshot, fonts: FontCache::default(), selected_asset: None };
+        screen.lay_out_description();
+        screen
+    }
+
+    /// The description box as the toolkit's multi-line box (`UIEditBox`) at 1024 x 768: its rectangle
+    /// (`dbuicontrols` form 24 control 11, its offsets on the 1024 x 768 form, rounded), its border and its font's
+    /// height; `None` when the font is not registered.
+    fn description_geometry(&self) -> Option<(TextBoxGeometry, std::rc::Rc<toolkit_text::ToolkitFont>)> {
+        let font = self.assets.fonts.of(FORM_CAMPAIGN_EDITOR, CTL_DESCRIPTION_EDIT);
+        let rect = UiRect::new(573.0, 135.0, 1013.0, 385.0);
+        let bounds = Rectangle { x: rect.left, y: rect.top, width: rect.width() + 1.0, height: rect.height() + 1.0 };
+        let designed = self.assets.fonts.designed_height(FORM_CAMPAIGN_EDITOR);
+        let font = self.fonts.control(font, bounds, 2.0, designed, designed)?;
+        Some((TextBoxGeometry { rect, border: 2, font_height: font.line_height() }, font))
+    }
+
+    /// The description box's lines and bar laid out from its text and bar value as the toolkit's box wrapped and
+    /// scrolled them, when the snapshot asks for it ([`Snapshot::description_top`]).
+    fn lay_out_description(&mut self) {
+        let Some(top) = self.snapshot.description_top else { return };
+        let Some((geometry, font)) = self.description_geometry() else { return };
+        let mut measure = |text: &[u8]| font.measure(&String::from_utf8_lossy(text)) as f32;
+        let view = text_box::view(&geometry, self.snapshot.description.as_bytes(), top, &mut measure);
+        let corners = |r: UiRect| [r.left, r.top, r.right, r.bottom].map(|v| v.round() as i32);
+        let bar = view.bar.map(|b| (corners(b.rect), corners(b.thumb), b.track.top.round() as i32));
+        self.snapshot.description_scroll = Some(EditScroll {
+            lines: view.lines.iter().map(|l| String::from_utf8_lossy(l).into_owned()).collect(),
+            scroll: edit_scroll::ListScroll {
+                top: view.top as usize,
+                shown: view.visible as usize,
+                thumb: bar.map(|(_, thumb, _)| thumb),
+                track_top: bar.map(|(_, _, track)| track),
+            },
+            bar: bar.map_or(corners(text_box::bar_rect(&geometry)), |(rect, _, _)| rect),
+        });
+    }
+
+    /// The description box's bar after `call`: its new value, `None` when the box has no bar to move.
+    fn description_scrolled(&mut self, call: &ListScrollCall) -> Option<u32> {
+        let es = self.snapshot.description_scroll.as_ref()?;
+        es.scroll.thumb?;
+        let (geometry, _) = self.description_geometry()?;
+        let input = match *call {
+            ListScrollCall::Step { by, .. } => BarInput::Step(by),
+            ListScrollCall::Drag { x, y, .. } => BarInput::DragTo(UiPoint { x: x as f32, y: y as f32 }),
+            ListScrollCall::Release { x, y, .. } => BarInput::ReleaseAt(UiPoint { x: x as f32, y: y as f32 }),
+            // (the toolkit's edit box took no wheel)
+            ListScrollCall::Wheel { .. } => return None,
+        };
+        let top = text_box::scroll(&geometry, es.lines.len(), es.scroll.top as u32, input);
+        if let Some(es) = self.snapshot.description_scroll.as_mut() {
+            es.scroll.top = top as usize;
+        }
+        if self.snapshot.description_top.is_some() {
+            self.snapshot.description_top = Some(top);
+            self.lay_out_description();
+        }
+        Some(top)
     }
 
     pub fn snapshot(&self) -> &Snapshot {
@@ -327,6 +415,7 @@ impl CampaignEditorScreen {
             self.selected_asset = None;
         }
         self.snapshot = snapshot;
+        self.lay_out_description();
     }
 
     /// Processes a widget message, updating local state and returning UI-thread [`Action`]s.
@@ -354,9 +443,16 @@ impl CampaignEditorScreen {
             }
             Message::DescriptionChanged(text) => {
                 self.snapshot.description = text.clone();
+                // (`SetText`: the box's bar back at the top)
+                if self.snapshot.description_top.is_some() {
+                    self.snapshot.description_top = Some(0);
+                    self.lay_out_description();
+                }
                 vec![Action::SetEditText { control: CTL_DESCRIPTION_EDIT, text }]
             }
-            Message::DescriptionScroll(call) => vec![Action::DescriptionScroll(call)],
+            Message::DescriptionScroll(call) => {
+                self.description_scrolled(&call).map(Action::DescriptionTop).into_iter().collect()
+            }
             Message::CycleBackground(delta) => {
                 let len = self.snapshot.backgrounds.len();
                 if len == 0 {

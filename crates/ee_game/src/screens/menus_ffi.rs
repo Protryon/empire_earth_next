@@ -591,7 +591,7 @@ pub unsafe fn ee_screens_event(event: u32, form: *mut c_void, entity: *mut c_voi
     if let Some(result) = crate::screens::civ_choice_ffi::dispatch(&mut host, event) {
         return result;
     }
-    if let Some(result) = crate::screens::campaign_editor_ffi::dispatch(&mut host, event) {
+    if let Some(result) = crate::screens::campaign_editor::dispatch(&mut host, event) {
         return result;
     }
     if let Some(result) = crate::screens::scenario_editor_ffi::dispatch(&mut host, event) {
