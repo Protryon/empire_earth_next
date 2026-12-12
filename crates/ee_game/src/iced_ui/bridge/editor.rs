@@ -152,27 +152,15 @@ fn read_help_popup(form: Cpp) -> Option<editor_subscreens::help::HelpPopup> {
     help.visible.then(|| editor_subscreens::help::HelpPopup::new(help.rect, help.text))?
 }
 
-/// The pointer is in design pixels. Remaining trigger details can also publish native help.
+/// A model transition starts the timer once per target, even when neighbouring controls share help text.
 #[cfg(not(test))]
 fn pointer_at(form: Cpp, x: i32, y: i32) {
     use crate::screens::editor_form_ffi;
     let mut changed = None;
-    let mut trigger_details = false;
-    editor_form_ffi::update_model(form as usize, |state| {
-        changed = state.move_pointer(x, y);
-        trigger_details =
-            state.current_tab == crate::screens::editor_groups::TAB_TRIGGERS as usize && !state.viewport.hide_requested;
-    });
-    if changed == Some(None) {
-        editor_form_ffi::record_help(&[], 0);
-    }
-    if trigger_details {
-        if let Some(shell) = direct::form(form) {
-            shell.update_mouse_location(ee_ui::UiPoint { x: x as f32, y: y as f32 });
-        }
-    }
-    if let Some(Some(id)) = changed {
-        editor_form_ffi::record_help(crate::screens::hud_direct::resource_string(id).unwrap_or_default(), 600);
+    editor_form_ffi::update_model(form as usize, |state| changed = state.move_pointer(x, y));
+    if let Some(target) = changed {
+        let text = target.and_then(crate::screens::hud_direct::resource_string).unwrap_or_default();
+        editor_form_ffi::record_help(text, 600);
     }
 }
 

@@ -1,4 +1,4 @@
-//! Editor hover targets in inclusive design pixels. Only the trigger details still have native controls.
+//! Editor hover targets in inclusive design pixels.
 use super::*;
 use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::screens::editor_map::MapRow;
@@ -43,6 +43,11 @@ impl EditorModel {
                 (500..550, 633..683) => Some(8516),
                 _ => None,
             },
+            TAB_TRIGGERS => self
+                .help
+                .effect_control
+                .and_then(|control| self.trigger_draft.effect_help.string_id(control))
+                .map(i64::from),
             TAB_INSTRUCTIONS => crate::screens::editor_instructions::help_at(x, y),
             TAB_PLAYERS => {
                 self.diplomacy.hovered.and_then(|id| self.diplomacy.stance(id)).map(|pair| pair.help().into())
@@ -61,8 +66,19 @@ impl EditorModel {
         } else {
             None
         };
+        let previous_effect = self.help.effect_control;
+        self.help.effect_control = if self.current_tab as u32 == TAB_TRIGGERS
+            && self.trigger_screen == Some(crate::screens::editor_ids::EE_SCREENS_SE_TRIGGER_SCREEN_EFFECT as usize)
+            && !self.viewport.hide_requested
+        {
+            self.trigger_draft.effect_help.hit(x, y)
+        } else {
+            None
+        };
         let id = self.help_id(x, y);
-        let changed = previous != self.diplomacy.hovered || (previous.is_none() && self.help.resource != id);
+        let changed = previous_effect != self.help.effect_control
+            || previous != self.diplomacy.hovered
+            || (previous.is_none() && self.help.resource != id);
         self.help.resource = id;
         changed.then_some(id)
     }
@@ -85,6 +101,18 @@ mod tests {
         assert_eq!(model.move_pointer(849, 736), Some(Some(8538)));
         model.viewport.hide_requested = true;
         assert_eq!(model.move_pointer(822, 767), Some(None));
+    }
+
+    #[test]
+    fn effect_fields_restart_timers_and_clear_when_the_page_changes() {
+        let mut model =
+            EditorModel { current_tab: TAB_TRIGGERS as usize, trigger_screen: Some(2), ..EditorModel::default() };
+        model.trigger_draft.effect_help.show(0, 28504, true);
+        assert_eq!(model.move_pointer(10, 692), Some(Some(28504)));
+        assert_eq!(model.move_pointer(135, 712), None);
+        assert_eq!(model.move_pointer(135, 713), Some(Some(28504)));
+        model.trigger_screen = Some(1);
+        assert_eq!(model.move_pointer(135, 713), Some(None));
     }
 
     #[test]

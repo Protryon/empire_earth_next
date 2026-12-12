@@ -1181,14 +1181,6 @@ impl EeUiForm {
         self.with(|s| s.help_sink = Some(sink));
     }
 
-    /// A form without database tooltips can supply its own initial delay.
-    pub fn set_tooltip_sink(&self, sink: fn(&[u8], u32), delay_ms: u32) {
-        self.with(|s| {
-            s.help_delay = delay_ms;
-            s.help_sink = Some(sink);
-        });
-    }
-
     /// Place a model-owned tooltip using the owner's pointer and the form bounds.
     /// An open popup takes precedence over a tooltip.
     pub fn tooltip_origin(&self, pointer: UiPoint, bounds: UiRect) -> Option<UiPoint> {

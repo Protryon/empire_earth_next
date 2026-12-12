@@ -104,8 +104,6 @@ pub const EE_SCREENS_SEET_OP_SET_SLIDER: u32 = 30;
 pub const EE_SCREENS_SEET_OP_RANGE: u32 = 31;
 pub const EE_SCREENS_SEET_OP_PAGE_SIZE: u32 = 32;
 pub const EE_SCREENS_SEET_OP_FIRE_RANGE: u32 = 33;
-/// The control's help string set to i2 (`SetStringTableID`).
-pub const EE_SCREENS_SEET_OP_STRING_TABLE: u32 = 34;
 /// The combo box's text font set to `gU531930`.
 pub const EE_SCREENS_SEET_OP_FONT_530: u32 = 35;
 /// -> the player picker's player / set to i2 / its flags set to i2 (`SetFlags`: refilled).
@@ -567,9 +565,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     pub(crate) fn fire_range(&mut self, k: u32) {
         self.op(EE_SCREENS_SEET_OP_FIRE_RANGE, SLIDER, k, 0, 0);
-    }
-    pub(crate) fn string_table(&mut self, a: u32, k: u32, id: u32) {
-        self.op(EE_SCREENS_SEET_OP_STRING_TABLE, a, k, id as i32, 0);
     }
     pub(crate) fn font_530(&mut self, a: u32, k: u32) {
         self.op(EE_SCREENS_SEET_OP_FONT_530, a, k, 0, 0);

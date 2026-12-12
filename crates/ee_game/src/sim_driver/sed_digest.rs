@@ -1593,17 +1593,22 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         }
         let mut bg = [0f32; 3];
         h(O::ControlBgColor, c, &[bg.as_mut_ptr() as i64]);
+        let id = h(O::ControlId, c, &[]) as u32;
         let mut line = format!(
             "  c{i} {} id=0x{:x} ix={} g={group_list} r={} m={} bg={},{} b={} h={}",
             type_name(c),
-            h(O::ControlId, c, &[]) as u32,
+            id,
             h(O::ControlIndex, c, &[]) as u32,
             rect_text(x::rect(h(O::ControlRect, c, &[]) as usize)),
             x::display_mode(c),
             format_g(x::hd(O::ControlBgOpacity, c, 0)),
             colour(bg),
             h(O::ControlBorder, c, &[]) as u32,
-            h(O::ControlStringTableId, c, &[]) as u32
+            snapshot
+                .trigger_draft
+                .effect_help
+                .string_id(id)
+                .unwrap_or_else(|| h(O::ControlStringTableId, c, &[]) as u32)
         );
         let checked = |op: O| if h(op, c, &[]) != 0 { "1" } else { "0" };
         if h(O::IsRadio, c, &[]) != 0 {

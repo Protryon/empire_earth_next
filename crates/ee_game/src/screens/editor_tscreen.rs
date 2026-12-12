@@ -245,6 +245,7 @@ pub struct TriggerDraft {
     pub effect_checks: [EffectCheck; 2],
     pub effect_amount: EffectAmount,
     pub effect_text: [EffectField; 3],
+    pub(crate) effect_help: EffectHelp,
     pub chat: std::sync::Arc<[u8]>,
     pub condition_players: ConditionPlayers,
     pub choices: [ConditionChoice; 3],
@@ -265,6 +266,50 @@ pub struct EffectCheck {
     pub checked: bool,
     pub label: Option<u32>,
     pub bounds: Option<[i32; 4]>,
+}
+
+/// Each AI attribute row shares one help string across the caption, range, slider and value.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EffectHelp {
+    strings: [u32; 3],
+    visible: [bool; 3],
+}
+
+impl EffectHelp {
+    pub(crate) const LEFT: [i32; 3] = [10, 220, 405];
+    pub(crate) const TOP: i32 = 692;
+
+    pub(crate) fn show(&mut self, row: usize, help: u32, visible: bool) {
+        self.visible[row] = visible;
+        // The scripted editor also inspects hidden fields. Their previous string
+        // remains assigned until the entire attribute page is dismissed.
+        if visible {
+            self.strings[row] = help;
+        }
+    }
+
+    pub(crate) fn string_id(&self, control: u32) -> Option<u32> {
+        let row = match control {
+            0x96e..=0x976 => (control - 0x96e) / 3,
+            0x9a6..=0x9a8 => control - 0x9a6,
+            _ => return None,
+        };
+        Some(self.strings[row as usize])
+    }
+
+    pub(crate) fn hit(&self, x: i32, y: i32) -> Option<u32> {
+        let row = Self::LEFT.iter().position(|&left| (left..left + 176).contains(&x))?;
+        if !self.visible[row] || !(Self::TOP..Self::TOP + 42).contains(&y) {
+            return None;
+        }
+        let title = 0x96e + 3 * row as u32;
+        Some(match (x - Self::LEFT[row] < 126, y - Self::TOP < 21) {
+            (true, true) => title,
+            (false, true) => title + 1,
+            (true, false) => 0x9a6 + row as u32,
+            (false, false) => title + 2,
+        })
+    }
 }
 
 /// The selected effect reuses one numeric field for amounts, angles and durations.

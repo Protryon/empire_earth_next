@@ -365,10 +365,6 @@ pub unsafe fn seet(condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f:
                 }
             }
         }
-        EE_SCREENS_SEET_OP_STRING_TABLE => {
-            direct::with_fields(at(), |r| r.mStringTableID = i[2] as u32);
-            0
-        }
         EE_SCREENS_SEET_OP_STRING => {
             // SAFETY: p2 holds i1 bytes
             unsafe { write(p[2], i[1], &string(i[2])) }

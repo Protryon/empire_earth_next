@@ -807,7 +807,6 @@ pub(crate) fn um_new_editor(manager: usize) {
         crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
         crate::screens::editor_form_ffi::ee_screens_sefm_construct(form.cast(), addr_of_mut!((*form).se_rust));
         ee_ui_form_set_kind(&rust, EeUiFormKind::ScenarioEditor);
-        rust.set_tooltip_sink(crate::screens::editor_form_ffi::record_help, 600);
         (*(manager as *mut RustUiManager)).fields.mScenarioEditorForm = form.cast();
     }
 }

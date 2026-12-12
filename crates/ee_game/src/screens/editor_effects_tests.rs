@@ -254,10 +254,24 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     // a scale of 0 reads as 1
     let modifier = m.log.iter().find(|x| x.0 == EE_SCREENS_SEET_OP_SLIDER_MODIFIER);
     assert!(modifier.is_some());
+    let help = m.model.lock().trigger_draft.effect_help;
+    assert_eq!(help.hit(10, 692), Some(0x96e));
+    assert_eq!(help.hit(135, 713), Some(0x9a6));
+    assert_eq!(help.hit(136, 712), Some(0x96f));
+    assert_eq!(help.hit(185, 733), Some(0x970));
+    assert_eq!(help.hit(186, 733), None);
+    assert_eq!(help.hit(220, 692), None);
+    assert_eq!(help.hit(405, 713), Some(0x9a8));
+    assert_eq!(help.string_id(0x9a8), Some(28500));
+    assert_eq!(help.string_id(0x976), Some(28500));
+    assert_eq!(help.string_id(0x9a7), Some(0));
     // out of range: nothing
     let n = m.log.len();
     run(&mut m, &mut e, |c| ai.show_ranges(c, u32::MAX));
     assert_eq!(m.log.len(), n);
+    ai.family.current.set(5);
+    run(&mut m, &mut e, |c| ai.call(c, EE_SCREENS_SEET_HIDE));
+    assert_eq!(m.model.lock().trigger_draft.effect_help, Default::default());
 }
 
 #[test]

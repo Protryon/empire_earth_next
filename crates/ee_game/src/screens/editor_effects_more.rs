@@ -13,6 +13,7 @@ use core::cell::RefCell;
 
 use crate::screens::editor_effects::*;
 use crate::screens::editor_players::SeplHost;
+use crate::screens::editor_tscreen::EffectHelp;
 
 // ---- media
 
@@ -847,22 +848,7 @@ impl AiTypes {
                 for k in 0..3 {
                     c.event_null(SLIDER, k, T_RANGE);
                 }
-                for (a, k) in [
-                    (LABEL, 4),
-                    (LABEL, 6),
-                    (SLIDER, 0),
-                    (LABEL, 5),
-                    (LABEL, 7),
-                    (LABEL, 9),
-                    (SLIDER, 1),
-                    (LABEL, 8),
-                    (LABEL, 10),
-                    (LABEL, 12),
-                    (SLIDER, 2),
-                    (LABEL, 11),
-                ] {
-                    c.string_table(a, k, 0);
-                }
+                c.model.lock().trigger_draft.effect_help = EffectHelp::default();
                 c.event_null(COMBO, 1, T_SELECTION);
             }
             EE_SCREENS_SEET_LOAD => {
@@ -911,19 +897,19 @@ impl AiTypes {
                 }
                 c.show(COMBO, 1);
                 // the three sliders' rows: the name (the second is never shown), range label, slider, value label
-                for (k, x, name) in [
-                    (0u32, 10.0f32, IDS_SET_INT_VALUE_1),
-                    (1, 220.0, IDS_SET_INT_VALUE_2),
-                    (2, 405.0, IDS_SET_FLOAT_VALUE),
-                ] {
+                for (row, name) in
+                    [IDS_SET_INT_VALUE_1, IDS_SET_INT_VALUE_2, IDS_SET_FLOAT_VALUE].into_iter().enumerate()
+                {
+                    let k = row as u32;
+                    let x = EffectHelp::LEFT[row] as f32;
                     let (title, range, value) = (4 + 3 * k, 5 + 3 * k, 6 + 3 * k);
-                    c.set_rect(LABEL, title, x, 692.0, 125.0, 20.0);
+                    c.set_rect(LABEL, title, x, EffectHelp::TOP as f32, 125.0, 20.0);
                     c.text_id(LABEL, title, name);
                     if k != 1 {
                         c.show(LABEL, title);
                     }
                     let x2 = c.right(LABEL, title) + 1.0;
-                    c.set_rect(LABEL, range, x2, 692.0, 49.0, 20.0);
+                    c.set_rect(LABEL, range, x2, EffectHelp::TOP as f32, 49.0, 20.0);
                     c.show(LABEL, range);
                     c.align(LABEL, range, AL_RIGHT);
                     let y = c.bottom(LABEL, title) + 1.0;
@@ -954,6 +940,7 @@ impl AiTypes {
             let (lo, hi) = (c.behavior(b, 1 + 2 * k as i32), c.behavior(b, 2 + 2 * k as i32));
             let (title, range, value) = (4 + 3 * k, 5 + 3 * k, 6 + 3 * k);
             let controls = [(LABEL, title), (LABEL, value), (SLIDER, k), (LABEL, range)];
+            c.model.lock().trigger_draft.effect_help.show(k as usize, help, lo != hi);
             if lo == hi {
                 for (a, i) in controls {
                     c.hide(a, i);
@@ -981,9 +968,6 @@ impl AiTypes {
             }
             for (a, i) in controls {
                 c.show(a, i);
-            }
-            for (a, i) in controls {
-                c.string_table(a, i, help);
             }
         }
     }

@@ -216,6 +216,7 @@ impl EditorModel {
 pub(crate) struct EditorHelp {
     pub pointer: [i32; 2],
     pub(super) resource: Option<i64>,
+    pub(super) effect_control: Option<u32>,
     pub text: String,
     pub lines: Vec<String>,
     pub rect: [i32; 4],
@@ -228,6 +229,7 @@ impl Default for EditorHelp {
         Self {
             pointer: [0; 2],
             resource: None,
+            effect_control: None,
             text: String::new(),
             lines: Vec::new(),
             rect: [0, 0, ee_base::plat_ui::label_fit::TEXT_LABEL_MARGIN as i32, 0],
