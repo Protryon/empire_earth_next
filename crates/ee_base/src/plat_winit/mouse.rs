@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use winit::dpi::PhysicalPosition;
 use winit::event::{DeviceEvent, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{CursorGrabMode, CursorIcon};
 
 use super::{on_main, set_last_error, window::PlatWindow};
@@ -22,8 +23,21 @@ struct Click {
     count: u8,
 }
 
+/// Winit 0.30 on X11 uses a pointer grab with owner_events enabled.
+/// XInput2 then delivers raw input both through the grab and to the root
+/// listener. Each pair precedes a single window event while inside the client.
+/// Outside, only the raw pair reaches us.
+#[derive(Default)]
+struct X11Pointer {
+    grabbed: bool,
+    outside: bool,
+    second_motion: bool,
+    button: Option<(u32, ElementState)>,
+}
+
 #[derive(Default)]
 pub(super) struct Mouse {
+    x11: Option<X11Pointer>,
     position: Point,
     // A locked OS cursor stays stationary even when the player moves.
     click_position: Point,
@@ -78,11 +92,37 @@ impl Mouse {
         }
     }
 
+    fn button_input(&mut self, button: MouseButton, state: ElementState, modifiers: u32) -> (u32, PlatMouseData) {
+        let down = state == ElementState::Pressed;
+        let mut data = self.data(modifiers);
+        (data.button, data.clicks) = self.button(button, down, Instant::now());
+        (if down { PLAT_EVENT_MOUSE_DOWN } else { PLAT_EVENT_MOUSE_UP }, data)
+    }
+
     pub(super) fn event(&mut self, event: &WindowEvent, modifiers: u32) -> Vec<PlatInputEvent> {
         packet(self.window_input(event, modifiers))
     }
 
     fn window_input(&mut self, event: &WindowEvent, modifiers: u32) -> Option<(u32, PlatMouseData)> {
+        if let Some(x11) = &mut self.x11 {
+            match *event {
+                WindowEvent::CursorLeft { .. } => x11.outside = true,
+                WindowEvent::CursorEntered { .. } => x11.outside = false,
+                WindowEvent::Focused(_) => {
+                    x11.button = None;
+                    x11.second_motion = false;
+                }
+                WindowEvent::AxisMotion { .. } | WindowEvent::CursorMoved { .. } => x11.second_motion = false,
+                WindowEvent::MouseWheel { .. } => {
+                    // X11 wheel buttons produce a LineDelta for both press and
+                    // release. Continuous scrolling has no button transition.
+                    if matches!(x11.button.take(), Some((4..=7, ElementState::Released))) {
+                        return None;
+                    }
+                }
+                _ => {}
+            }
+        }
         match *event {
             WindowEvent::Focused(focused) => {
                 self.unfocused = !focused;
@@ -109,10 +149,7 @@ impl Mouse {
                 }
             }
             WindowEvent::MouseInput { button, state, .. } => {
-                let down = state == ElementState::Pressed;
-                let mut data = self.data(modifiers);
-                (data.button, data.clicks) = self.button(button, down, Instant::now());
-                return Some((if down { PLAT_EVENT_MOUSE_DOWN } else { PLAT_EVENT_MOUSE_UP }, data));
+                return Some(self.button_input(button, state, modifiers));
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let mut data = self.data(modifiers);
@@ -134,7 +171,45 @@ impl Mouse {
     }
 
     fn device_input(&mut self, event: &DeviceEvent, modifiers: u32) -> Option<(u32, PlatMouseData)> {
-        if self.relative && !self.unfocused {
+        if self.unfocused {
+            return None;
+        }
+        if let Some(x11) = &mut self.x11 {
+            match *event {
+                DeviceEvent::MouseMotion { .. } if x11.grabbed => {
+                    // Count deliveries, never compare timestamps or deltas.
+                    // At the clip boundary the window stops sending axis events.
+                    x11.second_motion = !x11.second_motion;
+                    if !x11.second_motion {
+                        return None;
+                    }
+                }
+                DeviceEvent::Button { button, state } => {
+                    if x11.button.replace((button, state)) == Some((button, state)) {
+                        return None;
+                    }
+                    if x11.grabbed && x11.outside {
+                        let button = match button {
+                            1 => MouseButton::Left,
+                            2 => MouseButton::Middle,
+                            3 => MouseButton::Right,
+                            4 | 5 if state == ElementState::Pressed => {
+                                let mut data = self.data(modifiers);
+                                data.wheel = if button == 4 { 1.0 } else { -1.0 };
+                                return Some((PLAT_EVENT_MOUSE_WHEEL, data));
+                            }
+                            8 => MouseButton::Back,
+                            9 => MouseButton::Forward,
+                            _ => return None,
+                        };
+                        return Some(self.button_input(button, state, modifiers));
+                    }
+                }
+                DeviceEvent::MouseWheel { .. } => x11.button = None,
+                _ => {}
+            }
+        }
+        if self.relative {
             if let DeviceEvent::MouseMotion { delta: (x, y) } = *event {
                 let mut data = self.data(modifiers);
                 data.delta_x = x as i32;
@@ -190,6 +265,12 @@ pub fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> c_int {
         if state.mouse.relative != enable {
             state.mouse.click_position = state.mouse.position;
             state.mouse.clicks.fill(None);
+        }
+        if matches!(w.window_handle().map(|h| h.as_raw()), Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_))) {
+            let x11 = state.mouse.x11.get_or_insert_with(Default::default);
+            x11.grabbed = enable && grab.is_ok();
+            x11.second_motion = false;
+            x11.button = None;
         }
         state.mouse.scale = Some(w.scale_factor());
         state.mouse.relative = enable;
@@ -337,5 +418,75 @@ mod tests {
             let data = read(mouse.window_input(&wheel, 4), PLAT_EVENT_MOUSE_WHEEL);
             assert_eq!((data.x, data.y, data.wheel, data.modifiers), (125, 43, expected, 4));
         }
+    }
+
+    fn x11_mouse(grabbed: bool) -> Mouse {
+        Mouse { x11: Some(X11Pointer { grabbed, ..Default::default() }), relative: grabbed, ..Default::default() }
+    }
+
+    #[test]
+    fn x11_grab_preserves_equal_steps_with_and_without_window_axes() {
+        let mut mouse = x11_mouse(true);
+        let raw = DeviceEvent::MouseMotion { delta: (40., 0.) };
+        let axis = WindowEvent::AxisMotion { device_id: DeviceId::dummy(), axis: 0, value: 40. };
+        for with_axis in [true, false, true] {
+            for _ in 0..100 {
+                let data = read(mouse.device_input(&raw, 0), PLAT_EVENT_MOUSE_MOVE);
+                assert_eq!(data.delta_x, 40);
+                assert!(mouse.device(&raw, 0).is_empty());
+                if with_axis {
+                    assert!(mouse.event(&axis, 0).is_empty());
+                }
+            }
+        }
+        // A window axis also ends a group on a server with single delivery.
+        for _ in 0..2 {
+            assert_eq!(mouse.device(&raw, 0).len(), 1);
+            mouse.event(&axis, 0);
+        }
+    }
+
+    #[test]
+    fn x11_discrete_wheel_counts_the_press_and_keeps_continuous_scroll() {
+        let mut mouse = x11_mouse(true);
+        let wheel = WindowEvent::MouseWheel {
+            device_id: DeviceId::dummy(),
+            delta: MouseScrollDelta::LineDelta(0., 1.),
+            phase: TouchPhase::Moved,
+        };
+        for state in [ElementState::Pressed, ElementState::Released] {
+            for _ in 0..2 {
+                assert!(mouse.device(&DeviceEvent::Button { button: 4, state }, 0).is_empty());
+            }
+            assert_eq!(mouse.event(&wheel, 0).len(), usize::from(state.is_pressed()));
+        }
+        assert_eq!(read(mouse.window_input(&wheel, 0), PLAT_EVENT_MOUSE_WHEEL).wheel, 1.);
+    }
+
+    #[test]
+    fn x11_buttons_continue_at_the_grab_boundary() {
+        let mut mouse = x11_mouse(true);
+        let device_id = DeviceId::dummy();
+        mouse.event(&WindowEvent::CursorLeft { device_id }, 0);
+        for button in [1, 3, 5] {
+            for state in [ElementState::Pressed, ElementState::Released] {
+                let event = DeviceEvent::Button { button, state };
+                let first = mouse.device_input(&event, 1);
+                if button == 5 {
+                    if state.is_pressed() {
+                        assert_eq!(read(first, PLAT_EVENT_MOUSE_WHEEL).wheel, -1.);
+                    } else {
+                        assert!(first.is_none());
+                    }
+                } else {
+                    let kind = if state.is_pressed() { PLAT_EVENT_MOUSE_DOWN } else { PLAT_EVENT_MOUSE_UP };
+                    assert_eq!(read(first, kind).button, button);
+                }
+                assert!(mouse.device(&event, 1).is_empty());
+            }
+        }
+        assert_eq!(mouse.buttons, 0);
+        mouse.event(&WindowEvent::CursorEntered { device_id }, 0);
+        assert!(mouse.device(&DeviceEvent::Button { button: 1, state: ElementState::Pressed }, 0).is_empty());
     }
 }
