@@ -56,19 +56,14 @@ fn selected_unit(index: i32) -> usize {
     crate::rts::units::ee_rts_unit_resolve(id) as usize
 }
 
-/// `control->StartSelection(point)` (an `EEUICSelectUnits`) / `StartCommand(point)` (an `EEUICCommandUnits`).
-fn start(control: usize, command: bool, x: f32, y: f32) {
+/// Start the editor's command gesture.
+fn start(control: usize, x: f32, y: f32) {
     let record = direct::with_fields(control as Cpp, |r| r.mKindRecord).unwrap_or(core::ptr::null_mut());
     let ctl = control as *mut c_void;
     // SAFETY: the live control, its kind record and the control (its host)
     unsafe {
-        if command {
-            let which = crate::screens::command_units::EE_SCREENS_CU_DO_START;
-            crate::screens::hud_ctl_ffi::ee_screens_command_units(record.cast(), ctl, which, x, y);
-        } else {
-            let which = crate::screens::select_units::EE_SCREENS_SU_DO_START;
-            crate::screens::hud_ctl_ffi::ee_screens_select_units(record.cast(), ctl, which, x, y);
-        }
+        let which = crate::screens::command_units::EE_SCREENS_CU_DO_START;
+        crate::screens::hud_ctl_ffi::ee_screens_command_units(record.cast(), ctl, which, x, y);
     }
 }
 
@@ -148,8 +143,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let class = crate::tech_tree::objects::nd(node).mUnitClass;
                 h(O::PlUnloadClassMedia, p[1] as _, &[class as i64]);
             }
-            EE_SCREENS_SEUN_OP_START_SELECTION => start(p[0], false, f[0], f[1]),
-            EE_SCREENS_SEUN_OP_START_COMMAND => start(p[0], true, f[0], f[1]),
+            EE_SCREENS_SEUN_OP_START_COMMAND => start(p[0], f[0], f[1]),
             // ---- the statements
             EE_SCREENS_SEUNX_ACTION_CLICK => slot(ga_new(EE_SCREENS_GA_EDITOR_CLICK)),
             EE_SCREENS_SEUNX_TILES_CLEAR => {
@@ -230,10 +224,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_CURRENT_PLAYER => {
                 let player = world_current_player(g_world());
                 return Some((*crate::gamecpp::records::pl_rts(player as usize)).mPlayerID as u32 as i32);
-            }
-            EE_SCREENS_SEUNX_SELECT_UNITS => {
-                let pair = *(p[2] as *const [usize; 2]);
-                slot(crate::screens::ui_make::make_select_units(p[1], 0x3f6, i[0] as u32, pair[0], pair[1]));
             }
             _ => return crate::screens::editor_more_direct::seunx(op, p, i, f),
         }

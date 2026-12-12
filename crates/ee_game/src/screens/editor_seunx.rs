@@ -21,10 +21,7 @@ pub const EE_SCREENS_SEUNX_ACTION_PLACE_UNIT: u32 = 27;
 pub const EE_SCREENS_SEUNX_ACTION_PLACE_GATE: u32 = 28;
 pub const EE_SCREENS_SEUNX_ACTION_PLACE_WALL: u32 = 29;
 pub const EE_SCREENS_SEUNX_ACTION_MOVE_UNIT: u32 = 30;
-/// The selection tool (form p1, the tools p2, index i0) and its add to form p1 (p2); the command tool (form p1, the
-/// click p2, index i0) and its add.
-pub const EE_SCREENS_SEUNX_SELECT_UNITS: u32 = 31;
-pub const EE_SCREENS_SEUNX_ADD_SELECT_UNITS: u32 = 32;
+/// The command tool on form p1 with click p2.
 pub const EE_SCREENS_SEUNX_COMMAND_UNITS: u32 = 33;
 pub const EE_SCREENS_SEUNX_ADD_COMMAND_UNITS: u32 = 34;
 /// Release action p1.
@@ -329,14 +326,9 @@ pub unsafe fn compose(
             unsafe { put(p[0], 0, a) };
             0
         }
-        EE_SCREENS_SEUN_OP_SELECT_UNITS | EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
-            let (new, add) = if op == EE_SCREENS_SEUN_OP_SELECT_UNITS {
-                (EE_SCREENS_SEUNX_SELECT_UNITS, EE_SCREENS_SEUNX_ADD_SELECT_UNITS)
-            } else {
-                (EE_SCREENS_SEUNX_COMMAND_UNITS, EE_SCREENS_SEUNX_ADD_COMMAND_UNITS)
-            };
-            let t = mk(x, new, p[1], p[2], [i[0], 0, 0, 0], z);
-            st(x, add, p[1], t, [0; 4], z);
+        EE_SCREENS_SEUN_OP_COMMAND_UNITS => {
+            let t = mk(x, EE_SCREENS_SEUNX_COMMAND_UNITS, p[1], p[2], [i[0], 0, 0, 0], z);
+            st(x, EE_SCREENS_SEUNX_ADD_COMMAND_UNITS, p[1], t, [0; 4], z);
             // SAFETY: p0 the op's out slot
             unsafe { put(p[0], 0, t) };
             0

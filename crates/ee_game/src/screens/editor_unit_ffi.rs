@@ -200,6 +200,20 @@ fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
 }
 
 impl SeplHost for Host {
+    fn unit_view(&mut self) -> ee_base::math::types::GeRectangle {
+        crate::screens::obj_direct::view_rect()
+    }
+    fn selection_bounds(&mut self, rect: Option<ee_base::math::types::GeRectangle>) {
+        use crate::screens::{obj_direct::window_size, tk_direct::mouse_set_bounds};
+        if let Some(view) = rect {
+            mouse_set_bounds(view.left, view.top, view.right, view.bottom);
+        } else {
+            mouse_set_bounds(0.0, 0.0, window_size(false) as f32, window_size(true) as f32);
+        }
+    }
+    fn select_world(&mut self, action: usize, rect: Option<ee_base::math::types::GeRectangle>) {
+        crate::screens::ui14a_direct::select_world(action, rect, ee_base::input::ffi::keyboard_modifiers() as u32);
+    }
     fn unit_status(&mut self, unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
         let mut panel = Default::default();
         crate::screens::editor_world::host(
@@ -313,9 +327,6 @@ pub const EE_SCREENS_SEUN_GET_FLAGS: u32 = 23;
 pub const EE_SCREENS_SEUN_GET_LISTED_MODE: u32 = 24;
 pub const EE_SCREENS_SEUN_GET_LISTED_SORT: u32 = 25;
 pub const EE_SCREENS_SEUN_GET_LISTED_LAYER: u32 = 26;
-/// Handles: the selection tool.
-pub const EE_SCREENS_SEUN_GET_SELECT_UNITS: u32 = 27;
-
 /// `EESEUnit`'s constructor: every control made on `form` from the control index `*index` (advanced); `shell` is
 /// the C++ `EESEUnit` (its build tools). Freed by `ee_screens_seun_free`.
 ///
@@ -409,21 +420,6 @@ pub unsafe fn ee_screens_seun_get(tab: *const EeScreensSeUnit, what: u32) -> i32
         EE_SCREENS_SEUN_GET_LISTED_SORT => u.sort_mode.get(),
         EE_SCREENS_SEUN_GET_LISTED_LAYER => u.layer.get(),
         _ => 0,
-    }
-}
-
-/// A handle of the tab (`EE_SCREENS_SEUN_GET_SELECT_UNITS`).
-///
-/// # Safety
-/// `tab` comes from `ee_screens_seun_new` (or is NULL).
-pub unsafe fn ee_screens_seun_handle(tab: *const EeScreensSeUnit, what: u32) -> *mut c_void {
-    if tab.is_null() {
-        return core::ptr::null_mut();
-    }
-    let u = unsafe { &(*tab).0 };
-    match what {
-        EE_SCREENS_SEUN_GET_SELECT_UNITS => u.select_units as *mut c_void,
-        _ => core::ptr::null_mut(),
     }
 }
 
