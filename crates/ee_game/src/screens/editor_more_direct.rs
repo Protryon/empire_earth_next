@@ -9,8 +9,6 @@ use std::sync::Mutex;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
-use ee_render::ge::bmpobj::{ee_ge_bmp_set_texture, EeGeBitmap};
-use ee_render::ge::cppobj::counted;
 use ee_render::ge::prim::{ee_ge_prim_destroy, ee_ge_prim_vertices4, EeGePrim, EeGePrimKind};
 use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_ui::controlobj::EeUiControlCall;
@@ -20,7 +18,6 @@ use ee_ui::listobj::{EeUiListCall, EeUiListSlot};
 use ee_ui::rect::UiRect;
 use ee_ui::slider_change::slider_change_event_new;
 
-use crate::gamecpp::db_media::EeGameButton;
 use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
 
 /// cbindgen:ignore
@@ -955,7 +952,7 @@ pub(crate) fn seupx(op: u32, p: [usize; 3]) -> Option<i32> {
 }
 
 /// The terrain tab's statements answered in Rust (were `ee_screenscpp_setnx` cases); None for the C++ host's.
-pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
+pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_setnx::*;
     // `GetLoadThread()->Post408(i0)`, `Post409(i0)`: a terrain type's media to load, to unload
     if op == EE_SCREENS_SETNX_POST_408 || op == EE_SCREENS_SETNX_POST_409 {
@@ -965,50 +962,7 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
     }
     // SAFETY: (every arm) live controls, terrains, classes, and out slots per the statement contract
     unsafe {
-        let bitmap_of = |c: usize| -> *mut c_void {
-            let off = core::mem::size_of::<usize>() + core::mem::size_of::<ee_ui::controlobj::EeUiControlFields>();
-            let rec = (c + off) as *const ee_ui::mediaobj::EeUiBitmapFields;
-            (*rec).mBitmap
-        };
         Some(match op {
-            EE_SCREENS_SETNX_UIBITMAP_NEW => {
-                let mut m = ee_ui::tableobj::EeUiTableMake::of(
-                    ee_ui::tableobj::EeUiTableKind::Bitmap,
-                    crate::screens::editor_ids::EE_SCREENS_SE_TERRAIN_BITMAP as u32,
-                    p[1] as Cpp,
-                    i[0] as u32,
-                    0,
-                    UiRect::new(f[0], f[1], f[2], f[3]),
-                );
-                m.normal = p[2] as isize;
-                *(ptr::<usize>(p[0] as usize)) = direct::make(&m) as usize;
-                0
-            }
-            EE_SCREENS_SETNX_CLASS_BUTTON_TEXTURE => {
-                let btn = crate::gamecpp::records::uc_links(crate::gamecpp::records::uc_at(i[0] as usize) as usize)
-                    .mButton
-                    .raw();
-                *(ptr::<usize>(p[0] as usize)) = (*(btn as *const EeGameButton)).members.mTexture as usize;
-                0
-            }
-            EE_SCREENS_SETNX_PREVIEW_TEXTURE => {
-                let bmp = bitmap_of(p[1]);
-                let form = direct::with_fields(p[0] as Cpp, |r| r.mForm).unwrap_or(core::ptr::null_mut());
-                let screen = direct::manager_call(
-                    form_manager(form as usize),
-                    ee_ui::managerobj::EeUiManagerCall::Screen,
-                    0,
-                    0,
-                    0,
-                ) as u32;
-                ee_ge_bmp_set_texture(counted(bmp as usize), ptr::<c_void>(p[2] as usize), screen);
-                0
-            }
-            EE_SCREENS_SETNX_PREVIEW_BITMAP => {
-                let bmp = bitmap_of(p[1]);
-                *(ptr::<usize>(p[0] as usize)) = counted::<EeGeBitmap>(bmp as usize) as usize;
-                0
-            }
             EE_SCREENS_SETNX_PAINT_TERRAIN | EE_SCREENS_SETNX_PAINT_BULLDOZER => {
                 let a = crate::screens::editor_seunx_direct::ga_new(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
@@ -1023,13 +977,6 @@ pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
                 *(ptr::<usize>(p[0] as usize)) = a;
                 0
             }
-            EE_SCREENS_SETNX_T_CLASS_COUNT => (*(cptr::<EeGameTerrain>(p[1] as usize))).members.mUnitClassCount as i32,
-            EE_SCREENS_SETNX_T_PREVIEW => {
-                *(ptr::<usize>(p[2] as usize)) =
-                    (*(cptr::<EeGameTerrain>(p[1] as usize))).members.mPreviewTexture as usize;
-                0
-            }
-            EE_SCREENS_SETNX_T_CLASS => *(*(cptr::<EeGameTerrain>(p[1] as usize))).members.mUnitClasses as i32,
             _ => return None,
         })
     }

@@ -248,8 +248,6 @@ pub(crate) mod editor_selt_direct;
 mod editor_selt_ffi;
 pub mod editor_sepl;
 pub mod editor_seplx;
-#[cfg(not(test))]
-mod editor_setlb_direct;
 pub mod editor_setnx;
 pub mod editor_seunx;
 #[cfg(not(test))]

@@ -127,10 +127,8 @@ pub enum EeUiControlKind {
     StatusButton,
     /// `EECBUIListBox` (a string list).
     CivList,
-    /// The editor's terrain lists and the WON boxes (`UIListBox`s).
-    TerrainColorList,
-    TerrainTypeList,
-    WonGamesBox,
+    /// The WON boxes retain their original tags after retiring the terrain lists.
+    WonGamesBox = 33,
     WonRoomsBox,
     WonStatBox,
     /// The shells (`EEUIShell::Base` order: button, radio, check, combo, list, edit, slider, control).
@@ -156,7 +154,7 @@ impl EeUiControlKind {
             K::StatusButton | K::ShellButton => K::Button,
             K::FileComboBox | K::ShellCombo => K::ComboBox,
             K::TLScrolling => K::TextLabel,
-            K::LBString | K::TerrainColorList | K::TerrainTypeList => K::ListBox,
+            K::LBString => K::ListBox,
             K::WonGamesBox | K::WonRoomsBox | K::WonStatBox => K::ListBox,
             K::FileListBox | K::CivList | K::ShellList => K::LBString,
             K::CommandUnits | K::Ping | K::Portrait | K::SelectUnits | K::MiniMap | K::ShellControl => K::RustControl,
@@ -216,8 +214,6 @@ impl EeUiControlKind {
             K::MgStatusBar => "EEUIFMGStatusBar",
             K::StatusButton => "EEUIFMGStatusButton",
             K::CivList => "EECBUIListBox",
-            K::TerrainColorList => "EESEUITerrainColorLB",
-            K::TerrainTypeList => "EESEUITerrainTypeLB",
             K::WonGamesBox => "EEUICWonNetGamesBox",
             K::WonRoomsBox => "EEUICWonNetRoomsBox",
             K::WonStatBox => "EEUICWonNetStatBox",

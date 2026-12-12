@@ -874,47 +874,6 @@ fn group_enable(c: Cpp, group: i32, on: bool) {
 
 // ---------------------------------------------------------------------------------------------- the map tab's host
 
-/// The map tab's host ops on the toolkit answered in Rust (`ee_screenscpp_semp`, `Scenario Editor/EEUIFSEMap.cpp`;
-/// the terrain tab routes its own there too). `None`: the C++ host's.
-///
-/// # Safety
-/// `p` are the host's arguments for `op` (live controls, the out words the op names).
-pub unsafe fn semp_direct(op: u32, p: [usize; 3], i: &[i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_map::*;
-    let c = p[0] as Cpp;
-    Some(match op {
-        EE_SCREENS_SEMP_OP_CONTROL => {
-            let control = direct::form_call(c, ee_ui::formobj::EeUiFormCall::ControlById, i[0] as u32 as isize, 0);
-            // SAFETY: p1 is the out word
-            unsafe { *(p[1] as *mut usize) = control as usize };
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The map tab's host: an op answered in Rust ([`semp_direct`]), else the C++'s `ee_screenscpp_semp`.
-///
-/// # Safety
-/// As `ee_screenscpp_semp`: `p` points at the three handles of the op, `i` and `f` at four values each.
-#[cfg(not(test))]
-pub(crate) unsafe fn semp(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32 {
-    // SAFETY: the contract
-    unsafe {
-        let q = [*p as usize, *p.add(1) as usize, *p.add(2) as usize];
-        if let Some(r) = semp_direct(op, q, &*(i as *const [i32; 4]), &mut *(f as *mut [f32; 4])) {
-            return r;
-        }
-        use crate::screens::editor_tabsx as tabsx;
-        let composed = tabsx::semp(&mut tabsx::sempx, op, &mut *(i as *mut [i32; 4]));
-        if let Some(r) = composed {
-            return r;
-        }
-        // the file's statements answer the other ops (Rust's first, then the C++ host's)
-        tabsx::sempx(op, q, &mut *(i as *mut [i32; 4]), &mut *(f as *mut [f32; 4]))
-    }
-}
-
 // ------------------------------------------------------------------------------------------- the unit tab's host
 
 /// The unit tab's host ops on its lists and events answered in Rust (`ee_screenscpp_seun`,

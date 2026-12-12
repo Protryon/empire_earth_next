@@ -13,7 +13,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::cell::Cell;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, c_void};
 
 use ee_base::math::types::{GeColor, GeRectangle};
 use ee_base::ustring::EeUStringObj;
@@ -67,7 +67,7 @@ pub struct EeGameTerrainMembers {
     /// The lead string: the texture file, numbered _1 .. _n.
     pub mTextureName: EeUStringObj,
     pub mColor: GeColor,
-    /// The terrain list's preview (a `GETexture*` the old UI's editor list draws; EELoadTerrainPreviews).
+    /// Reserved for the original terrain record layout. The editor owns its decoded thumbnails.
     pub mPreviewTexture: *mut c_void,
     /// The renderer's textures, `[mColumns * row + column]` (mRows * mColumns; empty while unloaded).
     pub mTextures: Vec<Option<AnimatedTextureId>>,
@@ -242,10 +242,9 @@ fn step<F: FnMut() -> i32>(f: &mut F) -> EeDataMediaStep {
     EeDataMediaStep { context: f as *mut F as *mut c_void, call: Some(run_step::<F>) }
 }
 
-/// Bytes as a C string (cut at a NUL, as the C++'s `c_str` would be read).
-fn c_text(bytes: &[u8]) -> CString {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    CString::new(&bytes[..end]).unwrap_or_default()
+/// Stop at the first NUL in a database texture name.
+fn before_nul(bytes: &[u8]) -> &[u8] {
+    &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())]
 }
 
 /// fprintf(file, "%s", text) on a media dump file (its stream).
@@ -591,12 +590,6 @@ pub fn ee_gamecpp_db_terrain_dump(file: *mut c_void) {
             line.extend(format!(" has a media count of {}\n", uses as i32).bytes());
             print(file, &line);
         }
-        if !o.members.mPreviewTexture.is_null() {
-            let mut line = b"\t".to_vec();
-            line.extend(o.members.mName.bytes());
-            line.extend(b" was loaded for list box display\n");
-            print(file, &line);
-        }
     }
 }
 
@@ -692,8 +685,7 @@ pub fn ee_gamecpp_db_terrain_texture(terrain: *mut c_void, name: &str) -> Option
 fn texture_file(t: P, n: i32) -> String {
     let mut file = terrain_texture_file(terrain_obj(t).members.mTextureName.bytes(), n);
     file.truncate(DB_TEXTURE_NAME_ROOM - 1);
-    let end = file.iter().position(|&b| b == 0).unwrap_or(file.len());
-    String::from_utf8_lossy(&file[..end]).into_owned()
+    String::from_utf8_lossy(before_nul(&file)).into_owned()
 }
 
 /// The terrain list shows the first unit button for ambient-only terrain, otherwise texture 1.
@@ -723,74 +715,12 @@ fn load_texture(t: P, n: i32) -> Option<AnimatedTextureId> {
     ee_gamecpp_db_terrain_texture(t as *mut c_void, &texture_file(t, n))
 }
 
-/// EETerrainTable::LoadTexture for the old UI: a terrain's texture _n as a GE texture of the texture manager's
-/// (referenced), with the terrain stage modes, for the editor's terrain list (2D, until iced Phase 3).
-fn load_ge_texture(t: P, n: i32) -> P {
-    let description = EeGeTextureDescription {
-        surface_volatility: 1,
-        frame_format: 0,
-        pixel_depth: pixel_depth(),
-        num_mip_levels_to_drop: super::records::settings().mTerrainMIPLevelsToDrop as i32,
-        is_3d_renderable: false,
-        is_transparency_enabled: false,
-        has_alpha: terrain_fields(t).mHasAlpha,
-        create_mipmaps: true,
-        use_texture_pack: true,
-    };
-    let name = c_text(texture_file(t, n).as_bytes());
-    let texture = load_texture_named(name.as_ptr(), &description);
-    tex_reference(texture);
-    tex_op(texture, None, true);
-    tex_stage(texture, TexStage::AlphaMode, DB_STAGE_MODULATE);
-    tex_stage(texture, TexStage::ColorMode, DB_STAGE_MODULATE);
-    tex_stage(texture, TexStage::MinFilterMode, 1);
-    tex_stage(texture, TexStage::MagFilterMode, 1);
-    tex_mip_bias(texture, -1.0);
-    tex_stage(texture, TexStage::TextureAddressingMode, DB_ADDRESSING_CLAMP);
-    let mip = if super::global_objects::with_pref(|p| p.mTrilinearFilter) { DB_MIP_LINEAR } else { DB_MIP_POINT };
-    tex_stage(texture, TexStage::MipFilterMode, mip);
-    texture
-}
-
 /// EETerrainTable::LoadTextures: every texture of the grid (numbered _n, from the last down).
 pub fn ee_gamecpp_db_terrain_textures(terrain: *mut c_void) {
     let t = terrain as P;
     let f = *terrain_fields(t);
     let count = f.mRows.wrapping_mul(f.mColumns) as u32 as usize;
     terrain_obj(t).members.mTextures = (1..=count).rev().map(|n| load_texture(t, n as i32)).collect();
-}
-
-/// EELoadTerrainPreviews (`load`) and EEReleaseTerrainPreviews: each terrain's list-box preview (its texture _1)
-/// loaded or released, and its first unit class's button referenced or dereferenced.
-pub fn ee_gamecpp_db_terrain_previews(load: bool) {
-    let count = terrains().len() as u32;
-    for i in 0..count {
-        let t = terrain_get(i as i32);
-        if t == 0 {
-            continue;
-        }
-        if load {
-            let preview = load_ge_texture(t, 1);
-            terrain_obj(t).members.mPreviewTexture = preview as *mut c_void;
-        } else {
-            let m = &mut terrain_obj(t).members;
-            tex_dereference(std::mem::replace(&mut m.mPreviewTexture, std::ptr::null_mut()) as P);
-        }
-        let m = &terrain_obj(t).members;
-        if m.mUnitClassCount == 0 {
-            continue;
-        }
-        let class =
-            crate::tech_tree::objects::class_at(*super::records::at_head_mut::<i32>(m.mUnitClasses as P, 0) as i64);
-        if class != 0 {
-            let button = super::records::uc_links(class).mButton.raw();
-            if load {
-                button_acquire(button);
-            } else {
-                button_release(button);
-            }
-        }
-    }
 }
 
 // ---- the cliff terrains
@@ -1303,7 +1233,7 @@ mod tests {
 
     #[test]
     fn a_c_text_stops_at_a_nul_and_a_texture_name_keeps_255_bytes() {
-        assert_eq!(c_text(b"ab\0cd").as_bytes(), b"ab");
+        assert_eq!(before_nul(b"ab\0cd"), b"ab");
         let mut long = terrain_texture_file(&[b'x'; 300], 1);
         long.truncate(DB_TEXTURE_NAME_ROOM - 1);
         assert_eq!(long.len(), 255);
