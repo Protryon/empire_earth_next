@@ -2015,7 +2015,7 @@ shims! {
     fn sh_combo_append_text(control: usize) = tk_direct::sh_combo_append_text;
     fn sh_numbered_format(id: i64) = str_direct::sh_numbered_format;
     fn sh_numbered_print(number: u32) = str_direct::sh_numbered_print;
-    fn sh_editor_player(selection: EeScreensShimULongOut) = ui15a_direct::sh_editor_player;
+    fn sh_editor_player() -> u32 = ui15a_direct::sh_editor_player;
     fn sh_list_current(control: usize, selection: EeScreensShimULongOut) -> i64 = obj_direct::sh_list_current;
     fn sh_tech_filter(control: usize) -> i32 = ui15a_direct::sh_tech_filter;
     fn sh_display_epochs(control: usize) -> bool = ui15a_direct::sh_display_epochs;

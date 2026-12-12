@@ -840,6 +840,9 @@ pub fn step(w: &[String]) -> Step {
         "effectstate" => Box::new(|out: &mut Vec<String>| d::effect_state(out)),
         "ui" => Box::new(|out: &mut Vec<String>| d::controls_digest(w1 == "c", out)),
         "combo" | "slider" | "radio" => Box::new(|_: &mut Vec<String>| {
+            if c == "combo" && x::player_selector(w1) {
+                return x::choose_player(l(2) as usize);
+            }
             if c == "radio" {
                 #[cfg(not(test))]
                 if let Some(crate::screens::editor_form::ToolbarRow::Tab(tab)) = x::toolbar_row(w1) {
@@ -956,6 +959,10 @@ pub fn step(w: &[String]) -> Step {
                     .map_or_else(|| strtoul_0(word) == MINIMAP_ID, |i| strtoul_0(i) == MINIMAP_INDEX)
                 {
                     out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().minimap_visible)));
+                    continue;
+                }
+                if x::player_selector(word) {
+                    out.push(format!("  {word} mode={}", u8::from(x::editor_snapshot().player_selector.visible)));
                     continue;
                 }
                 if x::tech_arrow(word).is_some()
@@ -1228,6 +1235,9 @@ pub fn step(w: &[String]) -> Step {
             h(O::ButtonUp, x::editor_control(w1), &[]);
         }),
         "changesel" => Box::new(|_: &mut Vec<String>| {
+            if x::player_selector(w1) {
+                return x::choose_player(l(2) as usize);
+            }
             if x::max_players(w1) {
                 return x::choose_player_count(l(2) as usize);
             }

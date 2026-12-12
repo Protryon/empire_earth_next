@@ -628,11 +628,6 @@ pub unsafe fn sepl_direct(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32
             group_enable(c, i[0], i[1] != 0);
             0
         }
-        EE_SCREENS_SEPL_OP_SET_LOCATION => {
-            let mut g = [f[0], f[1], 0.0, 0.0];
-            direct::control_virtual(c, EeUiOp::VirtSetLocation, 0, 0, &mut g);
-            0
-        }
         EE_SCREENS_SEPL_OP_LIST_CLEAR => {
             direct::list_op(c, EeUiOp::ListDeleteAll, 0, 0, 0);
             0
@@ -671,15 +666,10 @@ pub(crate) unsafe fn sepl(op: u32, p: *const *mut c_void, i: &mut [i32; 4], f: &
     }
     // the statement sequences composed in Rust (editor_sepl.rs) over the C++'s single statements
     let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-        use crate::screens::editor_players::EE_SCREENS_SEPL_OP_COMBO_SELECTION;
         if op >= crate::screens::editor_seplx::EE_SCREENS_SEPX_R_FIRST {
             if let Some(r) = crate::screens::editor_seplx::direct(op, p, i) {
                 return r;
             }
-        }
-        if op == crate::screens::editor_sepl::EE_SCREENS_SEPL_OP_COMBO_SELECTION_RAW {
-            // SAFETY: p0 the op's live combo box
-            return unsafe { sepl_direct(EE_SCREENS_SEPL_OP_COMBO_SELECTION, p, i, f) }.unwrap_or(-1);
         }
         let mut cpp = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
             if let Some(r) =
@@ -895,10 +885,6 @@ pub unsafe fn sefm(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEFM_OP_CAPTURED => {
             let call = if i[0] != 0 { EeUiFormCall::KeyboardCaptured } else { EeUiFormCall::MouseCaptured };
             (direct::form_call(form, call, 0, 0) != 0) as i32
-        }
-        EE_SCREENS_SEFM_OP_COMBO_SELECT => {
-            direct::combo_call(p[0] as Cpp, EeUiComboCall::SetCurrentSelection, i[0] as u32 as isize, 0);
-            0
         }
         _ => return None,
     })

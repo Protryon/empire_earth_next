@@ -259,9 +259,7 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
             0
         }
         EE_SCREENS_SEPL_OP_FILL_TECHS => {
-            // p0 the list, p1 the other, p2 the player combo (its selection + 1 the player), i0 the tech list
-            let selection = st(x, EE_SCREENS_SEPL_OP_COMBO_SELECTION_RAW, [p[2], 0, 0], [0; 4]);
-            let player = selection.wrapping_add(1);
+            let player = i[1];
             st(x, EE_SCREENS_SEPX_TECH_CLEAR, [p[1], 0, 0], [0; 4]);
             st(x, EE_SCREENS_SEPX_TECH_CLEAR, [p[0], 0, 0], [0; 4]);
             let count = st(x, EE_SCREENS_SEPX_FT_COUNT, p, [i[0], 0, 0, 0]) as u32;
@@ -278,9 +276,6 @@ pub fn compose(x: &mut Sepx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [
         _ => return crate::screens::editor_seplx::compose(x, op, p, i, f),
     })
 }
-
-/// The combo box p0's `GetCurrentSelection` as the C++ wrote it into its `unsigned long` (`ee_screenscpp_sepx`).
-pub const EE_SCREENS_SEPL_OP_COMBO_SELECTION_RAW: u32 = 117;
 
 // ---- the shared maker's control (`SeplMake`): its statements on the record p0, the form p1 and the made control p2
 // (`ee_screenscpp_sepx`); the rectangle in f (left, top, right, bottom)

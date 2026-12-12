@@ -279,22 +279,16 @@ pub const EE_SCREENS_SEUN_GET_LISTED_LAYER: u32 = 26;
 pub const EE_SCREENS_SEUN_GET_SELECT_UNITS: u32 = 27;
 
 /// `EESEUnit`'s constructor: every control made on `form` from the control index `*index` (advanced); `shell` is
-/// the C++ `EESEUnit` (its build tools), `players` the editor's player combo box. Freed by `ee_screens_seun_free`.
+/// the C++ `EESEUnit` (its build tools). Freed by `ee_screens_seun_free`.
 ///
 /// # Safety
 /// `index` points at the form's next control index.
-pub unsafe fn ee_screens_seun_new(
-    shell: *mut c_void,
-    form: *mut c_void,
-    players: *mut c_void,
-    index: *mut u32,
-) -> *mut EeScreensSeUnit {
+pub unsafe fn ee_screens_seun_new(shell: *mut c_void, form: *mut c_void, index: *mut u32) -> *mut EeScreensSeUnit {
     let mut next = unsafe { *index };
     let u = UnitTab::new(
         &mut Host,
         shell as usize,
         form as usize,
-        players as usize,
         &mut next,
         crate::screens::editor_form_ffi::building_model(form as usize),
     );

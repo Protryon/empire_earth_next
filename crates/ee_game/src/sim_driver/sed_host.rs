@@ -522,6 +522,10 @@ mod screens_sys {
         let _ = arrow;
         fwd!(crate::screens::ui15a_direct::move_technology(super::editor(), arrow))
     }
+    pub(crate) fn choose_player(line: usize) {
+        let _ = line;
+        fwd!(crate::screens::editor_form_ffi::choose_player(line))
+    }
     pub(crate) fn choose_player_count(line: usize) {
         let _ = line;
         fwd!(crate::screens::ui15a_direct::choose_player_count(line))
@@ -1097,6 +1101,15 @@ pub(crate) fn display_epochs(word: &str) -> bool {
     match word.strip_prefix('%') {
         Some(n) => editor_snapshot().player_headings.is_display_epochs(strtoul_0(n)),
         None => strtoul_0(word) == 0x15e,
+    }
+}
+
+pub(crate) fn player_selector(word: &str) -> bool {
+    use crate::screens::editor_form::{PLAYER_ID, PLAYER_INDEX};
+    use ee_render::gx::cformat::strtoul_0;
+    match word.strip_prefix('%') {
+        Some(n) => strtoul_0(n) == PLAYER_INDEX,
+        None => strtoul_0(word) == PLAYER_ID,
     }
 }
 
