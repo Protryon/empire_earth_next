@@ -94,8 +94,6 @@ pub const LobbyEvent_RecvChat: i32 = 100044;
 pub const LobbyEvent_ServerChanged: i32 = 100047;
 /// T1 RTTI SetChatInputEvent: its ctor passes 100048 to LobbyEvent
 pub const LobbyEvent_SetChatInput: i32 = 100048;
-/// T1 RTTI SetCrossPromotionEvent: its ctor passes 100049 to LobbyEvent
-pub const LobbyEvent_SetCrossPromotion: i32 = 100049;
 /// T1 RTTI SetLoginFieldsEvent: its ctor passes 100051 to LobbyEvent
 pub const LobbyEvent_SetLoginFields: i32 = 100051;
 /// T1 RTTI SetRoomSpecFlagsEvent: its ctor passes 100054 to LobbyEvent

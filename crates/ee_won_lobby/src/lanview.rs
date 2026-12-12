@@ -12,6 +12,20 @@ use crate::eegame::{EeGameRef, EeWonEeGameCall as G};
 use crate::lanobj::LanChatLine;
 use crate::modelobj::{self, EeWonModelCall as MC, EeWonModelField as MF, ModelText};
 
+/// The current server banner, after its download to the local WON cache has completed.
+/// The image and destination belong to the session. A new download can reuse the same path.
+#[derive(Clone, Debug)]
+pub struct Promotion {
+    pub image: std::path::PathBuf,
+    pub link: String,
+}
+
+/// A disabled or absent promotion uses the bundled artwork.
+pub fn promotion() -> Option<std::sync::Arc<Promotion>> {
+    let banner = crate::gameprv::promotion()?;
+    prefs_flag(crate::prefsobj::EeWonPrefsFlag::CrossPromotion).then_some(banner)
+}
+
 /// A LAN game's key: its address's six wire bytes (the IP address and the game's port).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GameKey(pub [u8; 6]);

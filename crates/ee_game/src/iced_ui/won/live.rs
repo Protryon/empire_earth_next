@@ -58,6 +58,7 @@ pub fn drive_lobby(event: Option<PumpedEvent<'_>>) -> bool {
             )
         });
     lobbyrun::dispatch();
+    super::banner::update(ee_won_lobby::lanview::promotion());
     forward
 }
 

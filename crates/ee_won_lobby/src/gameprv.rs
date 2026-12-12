@@ -67,6 +67,7 @@ struct GamePrv {
     auth_context: usize,
     cd_key: usize,
     screen: Screen,
+    promotion: Option<std::sync::Arc<crate::lanview::Promotion>>,
     browser: crate::lanview::LanBrowser,
     login_page: LoginPage,
     login_community: Vec<u16>,
@@ -156,6 +157,16 @@ fn drop_prv(mut p: Box<GamePrv>) {
 
 pub(crate) fn has_prv() -> bool {
     lock().prv.is_some()
+}
+
+pub(crate) fn set_promotion(promotion: Option<crate::lanview::Promotion>) {
+    if let Some(session) = lock().prv.as_mut() {
+        session.promotion = promotion.map(std::sync::Arc::new);
+    }
+}
+
+pub(crate) fn promotion() -> Option<std::sync::Arc<crate::lanview::Promotion>> {
+    lock().prv.as_ref()?.promotion.clone()
 }
 
 pub(crate) fn game_persist() -> Option<persistobj::PersistRef> {
@@ -735,6 +746,7 @@ pub(crate) fn add_loader() -> bool {
         auth_context: 0,
         cd_key: unsafe { ee_won_cdkey_obj_new(null(), 0) } as usize,
         screen: Screen::Login,
+        promotion: None,
         browser: Default::default(),
         login_page: LoginPage::default(),
         login_community: Vec::new(),

@@ -78,6 +78,7 @@ pub enum EeWonLobbyEvtKind {
     JumpToRoom = 38,
     #[cfg(test)]
     QuickPlay = 39,
+    #[cfg(test)]
     SetCrossPromotion = 40,
     #[cfg(test)]
     UpdateAccount = 41,
@@ -143,7 +144,9 @@ pub enum EeWonLobbyEvtField {
     Year = 47,
     Games = 48,
     GameType = 49,
+    #[cfg(test)]
     Image = 50,
+    #[cfg(test)]
     Link = 51,
     NewPassword = 52,
 }
@@ -260,6 +263,7 @@ pub fn layout(k: K) -> &'static [(F, Ty)] {
         K::JumpToRoom => &[(F::RoomName, Ref), (F::GroupId, Int), (F::Address, Addr)],
         #[cfg(test)]
         K::QuickPlay => &[(F::GameType, Int)],
+        #[cfg(test)]
         K::SetCrossPromotion => &[(F::Image, Int), (F::Link, Bytes)],
         #[cfg(test)]
         K::UpdateAccount => &[(F::Email, Ref), (F::NewPassword, Ref), (F::Newsletter, Int)],

@@ -28,7 +28,7 @@ use crate::lobbytext::GuiText;
 use crate::logics::{ee_won_pingop_body, EeWonLogicOp};
 use crate::logicshell::{
     ee_won_logicshell_made_killed, ee_won_logicshell_made_rust, ee_won_logicshell_made_set_slot,
-    ee_won_logicshell_made_set_text, ee_won_logicshell_made_slot, ee_won_logicshell_made_text,
+    ee_won_logicshell_made_set_text, ee_won_logicshell_made_slot, promotion_link,
 };
 use crate::modelbuf::{self, EeWonModelBufCall};
 use crate::modelobj::{self, EeWonModelCall, EeWonModelField, ModelText as MT};
@@ -40,9 +40,7 @@ use crate::routelogic::EeWonRouteLogicOp;
 use crate::stagingobj::{ee_won_staging_call, EeWonStaging, EeWonStagingCall};
 use ee_won_core::text::WonText;
 use ee_won_gui::compobj::{ee_won_comp_call, ee_won_comp_game_host, EeWonCompCall};
-use ee_won_gui::gamewin;
 use ee_won_gui::guistrobj::{self, EE_WON_GSTR_WCHAR};
-use ee_won_gui::wmobj::{EeWonWmCall, EeWonWmField};
 use ee_won_net::authcpp::made_auth_core;
 use ee_won_net::authlogin::{ee_won_auth_login_set_wide, EE_WON_AUTH_LOGIN_NAME, EE_WON_AUTH_LOGIN_PASSWORD};
 use ee_won_net::authobj::{
@@ -426,29 +424,11 @@ pub(crate) fn game_init_host(obj: *mut c_void, op: EeWonLogicOp, a: isize, b: is
             ee_won_lobby_reset_room_dir();
             0
         }
-        O::PromotionDecode => {
+        O::PromotionImage => {
             let path = gameprv::host_bytes(a, EE_WON_HTTPGET_LOCAL_PATH, 0);
-            let cpath = CString::new(path).unwrap_or_default();
-            let wm = gamewin::ee_won_wm_default() as isize;
-            if wm == 0 {
-                return 0;
-            }
-            let win = gamewin::made::call(wm, EeWonWmCall::GetField, EeWonWmField::DefaultWindow as isize, 0);
-            if win == 0 {
-                return 0;
-            }
-            // `ee_won_win_decode_image` returns an owned reference (already 1 ref, matching `Held(DecodeImage(...))`)
-            // SAFETY: `win` is the default `Window*`, `cpath` is NUL-terminated
-            unsafe { gamewin::ee_won_win_decode_image(win as *mut c_void, cpath.as_ptr()) as isize }
-        }
-        O::PromotionBroadcast => {
-            let mut n = 0usize;
-            // SAFETY: `obj` is a live `RustLogic`
-            let p = unsafe { ee_won_logicshell_made_text(obj, &mut n) };
-            broadcast_event(
-                lobbyids::LobbyEvent_SetCrossPromotion,
-                EK::SetCrossPromotion,
-                &[a, p as isize, n as isize],
+            let image = std::str::from_utf8(&path).ok().filter(|path| !path.is_empty());
+            gameprv::set_promotion(
+                image.map(|path| crate::lanview::Promotion { image: path.into(), link: promotion_link(obj) }),
             );
             0
         }
@@ -468,11 +448,7 @@ pub(crate) fn game_init_host(obj: *mut c_void, op: EeWonLogicOp, a: isize, b: is
             0
         }
         O::BroadcastNoPromotion => {
-            broadcast_event(
-                lobbyids::LobbyEvent_SetCrossPromotion,
-                EK::SetCrossPromotion,
-                &[0, b"".as_ptr() as isize, 0],
-            );
+            gameprv::set_promotion(None);
             0
         }
         O::FirewallSocketNew => {
