@@ -837,9 +837,8 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     Some(v)
 }
 
-/// `kActionIdle`, `kHiddenFlagMoved`, `kMovementAir`, `kResourceNone`
+/// `kActionIdle`, `kMovementAir`, `kResourceNone`
 const CU_VIEW_ACTION_IDLE: u32 = 5000;
-const CU_VIEW_HIDDEN_FLAG_MOVED: u8 = 16;
 const CU_VIEW_MOVEMENT_AIR: u8 = 1;
 const CU_VIEW_RESOURCE_NONE: u32 = 0;
 
@@ -940,10 +939,7 @@ pub(crate) fn eu_view(
             0
         }
         EE_UNITS_EU_SET_TILE => edit(UnitEdit::Tile(b as u32, c as u32)),
-        EE_UNITS_EU_SET_TILE_X => edit(UnitEdit::TileX(b as i32)),
-        EE_UNITS_EU_SET_TILE_Y => edit(UnitEdit::TileY(b as i32)),
         EE_UNITS_EU_SET_HIT_POINTS => edit(UnitEdit::HitPoints(b as i32)),
-        EE_UNITS_EU_MARK_MOVED => edit(UnitEdit::MarkMoved),
         EE_UNITS_EU_SET_RESOURCE_AMOUNT => edit(UnitEdit::ResourceAmount(b as i32)),
         EE_UNITS_EU_TAKE_RESOURCE => edit(UnitEdit::TakeResource(b as i32)),
         EE_UNITS_EU_CLEAR_TARGET_SEARCH_TIMER => edit(UnitEdit::ClearTargetSearchTimer),
@@ -973,7 +969,6 @@ pub(crate) fn eu_view(
                     EE_UNITS_EU_IN_CINEMATIC => {
                         crate::world::WorldView::from_world(w).map_or(0, |v| i64::from(v.fields().get().mInCinematic))
                     }
-                    EE_UNITS_EU_REGIONS => w.map().map_or(0, |m| m.unit_regions_handle() as i64),
                     EE_UNITS_EU_MAP_TILE_EXISTS => i64::from(tile().is_some()),
                     EE_UNITS_EU_TERRAIN_OF => other()
                         .and_then(|x| w.map()?.tile_at_pos(x.rts.mTile?))
@@ -1050,7 +1045,6 @@ pub(crate) fn eu_view(
                     }
                     EE_UNITS_EU_DAMAGE_EFFECT => class().map_or(0, |cls| cls.links.mDamageEffect.raw() as i64),
                     EE_UNITS_EU_TILE_X => other().map_or(0, |x| long(x.rts.mTileX)),
-                    EE_UNITS_EU_TILE_Y => other().map_or(0, |x| long(x.rts.mTileY)),
                     EE_UNITS_EU_CATEGORY => class().map_or(0, |cls| ulong(cls.fields.mCategory)),
                     EE_UNITS_EU_UNIT_TYPE => class().map_or(0, |cls| ulong(cls.fields.mUnitType)),
                     EE_UNITS_EU_CLASS_TILE_SIZE => class().map_or(0, |cls| long(cls.fields.mTileSize)),
@@ -1142,10 +1136,7 @@ pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 #[derive(Clone, Copy)]
 enum UnitEdit {
     Tile(u32, u32),
-    TileX(i32),
-    TileY(i32),
     HitPoints(i32),
-    MarkMoved,
     ResourceAmount(i32),
     TakeResource(i32),
     CopyResourceType(u64),
@@ -1188,12 +1179,7 @@ impl UnitEdit {
         let Some(u) = w.units_mut().get_mut(id) else { return };
         match self {
             Self::Tile(..) => u.rts.mTile = pos,
-            Self::TileX(x) => u.rts.mTileX = x,
-            Self::TileY(y) => u.rts.mTileY = y,
             Self::HitPoints(n) => u.unit.mHitPoints = n,
-            Self::MarkMoved => {
-                u.hidden_flags.fetch_or(CU_VIEW_HIDDEN_FLAG_MOVED, std::sync::atomic::Ordering::Relaxed);
-            }
             Self::ResourceAmount(n) => u.unit.mResourceAmount = n,
             Self::TakeResource(n) => u.unit.mResourceAmount = u.unit.mResourceAmount.wrapping_sub(n),
             Self::CopyResourceType(_) => u.unit.mResourceType = source.0,

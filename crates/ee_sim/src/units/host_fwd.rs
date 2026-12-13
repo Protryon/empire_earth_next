@@ -998,9 +998,12 @@ pub(in crate::units) fn cu(
         }
         EE_UNITS_CU_COPY_WAYPOINTS => {
             if unit != a {
-                if let Some(src) = with_unit(a, |u| u.waypoints.clone()).flatten() {
-                    with_unit_mut(unit, |u| u.waypoints = Some(src));
-                }
+                crate::units::rec::with_units_mut(|units| {
+                    let Some(src) = units.get_by_handle(a).and_then(|u| u.waypoints.clone()) else { return };
+                    if let Some(dest) = units.get_by_handle_mut(unit) {
+                        dest.waypoints = Some(src);
+                    }
+                });
             }
             0
         }
@@ -1135,7 +1138,7 @@ pub(in crate::units) fn cu(
                 return Some(0);
             };
             let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
-            if op == EE_UNITS_CU_INIT_COLLIDABLE {
+            let edit = if op == EE_UNITS_CU_INIT_COLLIDABLE {
                 let flies_over = || {
                     let row = crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
                     crate::units::cu_fwd_view::class_test(row, class) != 0
@@ -1144,12 +1147,13 @@ pub(in crate::units) fn cu(
                     && (!air || flies_over())
                     && !k.mIsProjectile
                     && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
-                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Collidable(v));
+                UnitEdit::Collidable(v)
             } else {
                 let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
                     || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
-                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Hideable(hideable));
-            }
+                UnitEdit::Hideable(hideable)
+            };
+            crate::units::uc_body::apply_unit_edit(unit, edit);
             0
         }
         EE_UNITS_CU_QUEUE_GOAL => {
@@ -1643,21 +1647,19 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         crate::units::dop_repair::EE_UNITS_DOP_OWN_TECH_NODE => {
             tech_node_ptr(crate::units::rec::unit_player_handle(unit), cls_fields(unit).mTechnology as i64) as i64
         }
-        crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION => {
-            let model = crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                crate::units::rec::unit_player_handle(a),
-                crate::units::rec::unit_class_handle(b as u64),
-                0,
-                0,
-                0,
-            ) as usize;
-            let handle = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(model);
-            crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mModel = handle);
-            0
-        }
-        crate::units::dop_file::EE_UNITS_DOP_MODEL_OF => {
-            let model = unit_model(a) as usize;
+        crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION | crate::units::dop_file::EE_UNITS_DOP_MODEL_OF => {
+            let model = if op == crate::units::dop_file::EE_UNITS_DOP_MODEL_FOUNDATION {
+                crate::units::uu_body::game::ee_units_ub_body(
+                    crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
+                    crate::units::rec::unit_player_handle(a),
+                    crate::units::rec::unit_class_handle(b as u64),
+                    0,
+                    0,
+                    0,
+                ) as usize
+            } else {
+                unit_model(a) as usize
+            };
             let handle = crate::world::unit_class_fields::GraphicObjectHandle::from_raw(model);
             crate::units::obj_fields::with_doppelganger_mut(unit, |d| d.complex.mModel = handle);
             0
