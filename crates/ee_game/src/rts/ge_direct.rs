@@ -16,7 +16,7 @@ use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen, EeGeRasterizer};
 
 use crate::gamecpp::rast::{clear_rect, screen_clear_rect};
 use ee_base::math::types::Ge2DPoint;
-use ee_render::gfx::mouse_frame::{ee_gfx_mouse_frame_call, EeGfxMouseSurfaces};
+use ee_render::gfx::mouse_frame::EeGfxMouseSurfaces;
 
 use super::mouse::EeRtsVideoMode;
 
@@ -239,39 +239,25 @@ fn surface_release(surface: *mut c_void) {
     // SAFETY: a counted surface the frame held a reference to
     crate::gamecpp::release_counted(surface as usize)
 }
-static MOUSE_SURFACES: EeGfxMouseSurfaces = EeGfxMouseSurfaces { dereference: surface_release };
+pub(super) static MOUSE_SURFACES: EeGfxMouseSurfaces = EeGfxMouseSurfaces { dereference: surface_release };
 
-/// The mouse frame's call `op` (1 SaveUnder, 2 Draw, 3 RestoreUnder) on `surface` at `origin`, with the mouse's
-/// pointer and overlay.
-pub fn frame_call(m: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> i32 {
-    let r = mouse(m);
-    // SAFETY: the mouse's live frame; the surface and origin the caller holds
-    unsafe {
-        ee_gfx_mouse_frame_call(
-            r.mFrame.cast(),
-            &MOUSE_SURFACES,
-            op,
-            surface as *mut c_void,
-            origin,
-            r.mPointer as u32,
-            r.mOverlay as u32,
-            flag,
-        ) as i32
-    }
+/// The pointer thread holds the render lock across all three operations.
+pub fn redraw_pointer(m: usize, surface: usize, origin: Ge2DPoint) {
+    let frame = &mut mouse(m).mFrame;
+    let mut surfaces = &MOUSE_SURFACES;
+    let target = core::ptr::with_exposed_provenance_mut(surface);
+    frame.restore_under(&mut surfaces, target, origin, false);
+    frame.save_under(&mut surfaces, target, origin);
+    frame.draw(&mut surfaces, target, origin);
 }
 
-/// `inMouse->SaveUnder(inSurface, *inOrigin)`.
-pub fn mouse_save_at(m: usize, surface: usize, origin: *const Ge2DPoint) {
-    frame_call(m, 1, surface, origin, false);
+pub(crate) fn release_pointer_surfaces(m: usize) {
+    let frame = &mut mouse(m).mFrame;
+    let mut surfaces = &MOUSE_SURFACES;
+    frame.release_extra(&mut surfaces);
+    frame.release(&mut surfaces);
 }
-/// `inMouse->Draw(inSurface, *inOrigin)`.
-pub fn mouse_draw_at(m: usize, surface: usize, origin: *const Ge2DPoint) {
-    frame_call(m, 2, surface, origin, false);
-}
-/// `inMouse->RestoreUnder(inSurface, *inOrigin, false)`.
-pub fn mouse_restore_at(m: usize, surface: usize, origin: *const Ge2DPoint) {
-    frame_call(m, 3, surface, origin, false);
-}
+
 /// `*outPosition = inMouse->mPosition`.
 pub fn mouse_position(m: usize, out: &mut Ge2DPoint) {
     *out = mouse(m).mPosition;
@@ -392,20 +378,20 @@ pub fn sim_mode() -> bool {
 pub fn mouse_refresh_xy() {
     ee_base::input::ffi::ee_input_mouse_refresh_xy(ee_base::input::system::system_mouse());
 }
-/// `*outOrigin = inWindow->GetClientOrigin()`.
-pub fn client_origin(window: usize, out: *mut Ge2DPoint) {
-    // SAFETY: a live window (its Rust object alone); the caller's out
-    unsafe { *out = *(ee_render::ge::smallobj::ee_ge_win_origin(cppobj::plain(window)) as *const Ge2DPoint) }
+/// The pointer thread draws in logical coordinates relative to winit's
+/// current client area. It does not need to update a shared GE window cache.
+pub fn client_origin() -> Ge2DPoint {
+    let (x, y) = ee_base::plat_winit::exports::PlatWindowGetPosition(core::ptr::null_mut());
+    Ge2DPoint { x: x as f32, y: y as f32 }
 }
 
 // ---- the game's mouse, Rust-made (EEMouse is its record alone; was its C++ constructor and destructor)
 
-/// The public record stays at offset zero. Its frame and both sections share
+/// The public record stays at offset zero. Both critical sections share
 /// its allocation, so their addresses stay stable until the view is unregistered.
 #[repr(C)]
 struct MouseOwner {
     fields: super::mouse::EeRtsMouseFields,
-    frame: ee_render::gfx::mouse_frame::EeGfxMouseFrame,
     render: ee_base::ts::EeTsSection,
     input: ee_base::ts::EeTsSection,
 }
@@ -417,13 +403,11 @@ pub(crate) fn mouse_new() {
     let desktop = PlatWindowGetDisplaySize(core::ptr::null_mut()).unwrap_or_default();
     let owner = Box::leak(Box::new(MouseOwner {
         fields: super::mouse::initial_fields(desktop),
-        frame: ee_render::gfx::mouse_frame::EeGfxMouseFrame::new(),
         render: EeTsSection::new(&PlatHost),
         input: EeTsSection::new(&PlatHost),
     }));
     let address = core::ptr::from_mut(owner);
     let fields = &mut owner.fields;
-    fields.mFrame = core::ptr::from_mut(&mut owner.frame).cast();
     fields.mRenderLock = core::ptr::from_mut(&mut owner.render).cast();
     fields.mInputLock = core::ptr::from_mut(&mut owner.input).cast();
     let view = EeGfxMouseView {

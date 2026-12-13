@@ -2,9 +2,6 @@
 //! fake game in the unit tests, and the game's own answers ([`CppGame`]: sim_host.rs and the other modules; the C++
 //! table EESim.cpp filled, its world lock, after-load dump, extensions, cancel and wonder count, is Rust's).
 
-#[cfg(not(test))]
-use std::ffi::c_void;
-
 /// The physics' clock and state (`gPhysics`).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeSimDriverPhysics {
@@ -242,11 +239,8 @@ impl Game for CppGame {
         super::stdio::rng_trace(ms, path)
     }
     fn tick_hook(&self) {
-        // --dump-tick: the physics' after-tick hook (gPhysicsAfterTickHook, gamecpp globals.rs) to the driver's
         #[cfg(not(test))]
-        let hook: fn() = super::ffi::ee_sim_driver_tick_dump;
-        #[cfg(not(test))]
-        crate::gamecpp::globals::set!(gPhysicsAfterTickHook, hook as *mut c_void);
+        let _ = crate::rts::physics::rust::AFTER_TICK.set(super::ffi::ee_sim_driver_tick_dump);
     }
     fn quit(&self, code: i32) -> ! {
         super::stdio::quit(code)

@@ -11,14 +11,16 @@
 //! (graphics.rs).
 
 use core::ffi::{c_char, c_void};
+#[cfg(not(test))]
 use core::ptr::{addr_of, read_volatile};
 use core::sync::atomic::{AtomicI32, Ordering};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::shim::ShimOut;
+use ee_render::gfx::mouse_frame::EeGfxMouseFrame;
 use ee_render::renderer::texture_files::{with_pack, TexturePack};
 
-use crate::rts::{EeCxxGfxMouseFrame, EeCxxTsSection};
+use crate::rts::EeCxxTsSection;
 
 /// `RTSMouse`' plain members (`ee/EEMouse.h`), in the class's order: the base of `EEMouse`.
 #[repr(C)]
@@ -43,7 +45,7 @@ pub struct EeRtsMouseFields {
     pub mBounds: GeRectangle,
     /// the frame's state (ee_render gfx mouse_frame.rs: the drawn position, the save-under records, the pointer
     /// pictures, the in-frame and just-loaded flags)
-    pub mFrame: *mut EeCxxGfxMouseFrame,
+    pub mFrame: Box<EeGfxMouseFrame>,
     /// (named by the ctor's asserts)
     pub mRenderLock: *mut EeCxxTsSection,
     pub mInputLock: *mut EeCxxTsSection,
@@ -63,7 +65,7 @@ impl Default for EeRtsMouseFields {
             mIsFrozen: false,
             mPosition: Ge2DPoint::default(),
             mBounds: GeRectangle::default(),
-            mFrame: core::ptr::null_mut(),
+            mFrame: Box::default(),
             mRenderLock: core::ptr::null_mut(),
             mInputLock: core::ptr::null_mut(),
         }
@@ -85,8 +87,6 @@ ee_base::cpp_shims! {
     fn fields(mouse: usize) -> *mut EeRtsMouseFields = crate::rts::ge_direct::mouse_fields;
     fn position(mouse: usize) -> *mut Ge2DPoint = rust::position;
     fn bounds(mouse: usize) -> *mut GeRectangle = rust::bounds;
-    fn frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> i32 = crate::rts::ge_direct::frame_call;
-    fn slot(mouse: usize, index: u32) -> *mut *mut c_void = rust::slot;
     fn debug_out_long(format: *const c_char, value: i32) = crate::rts::ge_direct::debug_out_long;
     fn screen_mode(screen: usize) -> EeRtsVideoMode = crate::rts::ge_direct::screen_mode;
     fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> i32 = crate::rts::ge_direct::screen_create_surface;
@@ -108,8 +108,7 @@ ee_base::cpp_shims! {
     fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> i32 = crate::rts::ge_direct::surf_copy;
 }
 
-/// The calls [`MouseCpp`] answers in Rust: the record's members (through the one C++ call, `fields`, that finds the
-/// record in the class) and the frame's pointer slots (gfx mouse_frame.rs).
+/// Accessors for the shared position and bounds records.
 #[cfg(not(test))]
 mod rust {
     use super::*;
@@ -119,11 +118,6 @@ mod rust {
     }
     pub fn bounds(mouse: usize) -> *mut GeRectangle {
         core::ptr::from_mut(&mut mf(&mut ee_base::shim::ShimFfi, mouse).mBounds)
-    }
-    pub fn slot(mouse: usize, index: u32) -> *mut *mut c_void {
-        let frame = mf(&mut ee_base::shim::ShimFfi, mouse).mFrame;
-        // SAFETY: the live object's frame
-        unsafe { ee_render::gfx::mouse_frame::ee_gfx_mouse_frame_slot(frame.cast(), index) }
     }
 }
 
@@ -223,9 +217,6 @@ fn texture_pack_log() -> bool {
 
 fn mf<'a, C: MouseCpp>(c: &mut C, mouse: usize) -> &'a mut EeRtsMouseFields {
     crate::gamecpp::records::at_head_mut(c.fields(mouse) as usize, 0)
-}
-fn slot_mut<'a>(slot: *mut *mut c_void) -> &'a mut *mut c_void {
-    crate::gamecpp::records::at_head_mut(slot as usize, 0)
 }
 
 /// Initialize the published fields before registering any pointers to them.
@@ -374,30 +365,29 @@ pub fn load_pointer<C: MouseCpp>(c: &mut C, file: &core::ffi::CStr, screen: usiz
 /// `RTSMouse::Load`: the ten pointer pictures and the two 32x32 save-under surfaces on a screen; the first error.
 pub fn load<C: MouseCpp>(
     c: &mut C,
-    mouse: usize,
+    frame: &mut EeGfxMouseFrame,
     screen: usize,
     load_one: &mut dyn FnMut(&mut C, &core::ffi::CStr, &mut *mut c_void) -> i32,
     verify: &mut dyn FnMut(bool, u32, &'static [u8]),
 ) -> i32 {
     let mode = c.screen_mode(screen);
     let mut result = OK;
-    let mut i = 0;
-    while i < 10 && result == OK {
-        let slot = slot_mut(c.slot(mouse, i as u32));
-        result = load_one(c, POINTER_FILES[i], slot);
-        i += 1;
+    for (file, slot) in POINTER_FILES.iter().zip(&mut frame.pointers) {
+        result = load_one(c, file, slot);
+        if result != OK {
+            break;
+        }
     }
     if result == OK {
         let mut d = description(&mode, 0, false);
-        for (index, line) in [(24, 349), (25, 356)] {
-            let slot = slot_mut(c.slot(mouse, index));
-            if slot.is_null() {
-                result = c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), slot);
+        for (save, line) in frame.saves.iter_mut().zip([349, 356]) {
+            if save.surface.is_null() {
+                result = c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast(), &mut save.surface);
                 verify(result == OK, line, b"theResult == keseOK");
             }
         }
     }
-    c.frame_call(mouse, 7, 0, core::ptr::null(), false); // the next restore only clears the flag
+    frame.just_loaded = true; // the next restore only clears the flag, even on failure
     result
 }
 
@@ -443,22 +433,6 @@ pub fn update<C: MouseCpp, I: MouseInput>(c: &mut C, i: &mut I, mouse: usize) {
     f.mWheel = if wheel != 0 { i.value(wheel) } else { 0 };
 }
 
-/// `RTSMouse::BeginFrame`: the render lock entered (EndFrame leaves it), then the frame started at the position
-/// (in shift mode the pointer with the overlay over it).
-pub fn begin_frame<C: MouseCpp>(c: &mut C, mouse: usize, enter: &mut dyn FnMut(*mut c_void)) {
-    let f = mf(c, mouse);
-    enter(f.mRenderLock.cast());
-    // SAFETY: volatile shift mode
-    let (position, shift) = (f.mPosition, unsafe { read_volatile(addr_of!(f.mShiftMode)) });
-    c.frame_call(mouse, 0, 0, &position, shift);
-}
-
-/// `RTSMouse::EndFrame`: the frame's pointer released, the render lock left.
-pub fn end_frame<C: MouseCpp>(c: &mut C, mouse: usize, leave: &mut dyn FnMut(*mut c_void)) {
-    c.frame_call(mouse, 4, 0, core::ptr::null(), false);
-    leave(mf(c, mouse).mRenderLock.cast());
-}
-
 #[cfg(not(test))]
 pub(crate) fn update_direct(mouse: usize) {
     update(&mut ee_base::shim::ShimFfi, &mut ffi::Input, mouse)
@@ -471,14 +445,22 @@ fn section_ref(s: *mut c_void) -> &'static ee_base::ts::EeTsSection {
 
 #[cfg(not(test))]
 pub(crate) fn begin_frame_direct(mouse: usize) {
-    let mut enter = |s: *mut c_void| section_ref(s).enter(&ee_base::ts::PlatHost);
-    begin_frame(&mut ee_base::shim::ShimFfi, mouse, &mut enter)
+    let mut host = ee_base::shim::ShimFfi;
+    let lock = mf(&mut host, mouse).mRenderLock;
+    section_ref(lock.cast()).enter(&ee_base::ts::PlatHost);
+    let f = mf(&mut host, mouse);
+    // SAFETY: the live mouse holds its shift flag for the entire frame.
+    let shift = unsafe { read_volatile(addr_of!(f.mShiftMode)) };
+    let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
+    f.mFrame.begin(&mut surfaces, f.mPosition, f.mPointer as u32, f.mOverlay as u32, shift);
 }
 
 #[cfg(not(test))]
 pub(crate) fn end_frame_direct(mouse: usize) {
-    let mut leave = |s: *mut c_void| section_ref(s).leave(&ee_base::ts::PlatHost);
-    end_frame(&mut ee_base::shim::ShimFfi, mouse, &mut leave)
+    let f = mf(&mut ee_base::shim::ShimFfi, mouse);
+    let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
+    f.mFrame.end(&mut surfaces);
+    section_ref(f.mRenderLock.cast()).leave(&ee_base::ts::PlatHost);
 }
 
 #[cfg(not(test))]
@@ -492,10 +474,17 @@ pub(crate) mod ffi {
         }
     }
 
-    /// `RTSMouse::Load`.
-    pub fn load_direct(mouse: usize, screen: usize) -> i32 {
+    /// Load the game's extra pictures before the engine's ten base pictures.
+    pub fn load_direct(mouse: usize, screen: usize, extra: &[&core::ffi::CStr; 14]) -> i32 {
+        let frame = &mut mf(&mut Ffi, mouse).mFrame;
+        for (file, slot) in extra.iter().zip(&mut frame.pointers[POINTER_FILES.len()..]) {
+            let result = load_pointer(&mut Ffi, file, screen, slot);
+            if result != OK {
+                return result;
+            }
+        }
         let mut one = |c: &mut Ffi, file: &core::ffi::CStr, slot: &mut *mut c_void| load_pointer(c, file, screen, slot);
-        load(&mut Ffi, mouse, screen, &mut one, &mut verify)
+        load(&mut Ffi, frame, screen, &mut one, &mut verify)
     }
 
     use ee_base::input::bindings::EntityHandle;
@@ -533,7 +522,7 @@ mod tests {
             mIsFrozen: true,
             mPosition: Ge2DPoint::default(),
             mBounds: GeRectangle::default(),
-            mFrame: core::ptr::null_mut(),
+            mFrame: Box::default(),
             mRenderLock: core::ptr::null_mut(),
             mInputLock: core::ptr::null_mut(),
         })
@@ -541,7 +530,13 @@ mod tests {
 
     #[test]
     fn construction_sets_the_defaults_and_the_desktop() {
+        use core::mem::{offset_of, size_of};
         let f = initial_fields((1920, 1080));
+        assert_eq!(
+            offset_of!(EeRtsMouseFields, mRenderLock) - offset_of!(EeRtsMouseFields, mFrame),
+            size_of::<usize>()
+        );
+        assert!(f.mFrame.just_loaded && !f.mFrame.in_frame);
         assert_eq!((f.mDesktopWidth, f.mDesktopHeight, f.mOverlay, f.mPointer), (1920, 1080, 8, 0));
         assert!(!f.mIsFrozen && !f.mShiftMode && !f.mBA2);
         assert_eq!(f.mSensitivity, 1.0);
@@ -601,9 +596,8 @@ mod tests {
     #[test]
     fn load_stops_at_the_first_failed_pointer_and_clears_the_restore_flag() {
         let mut c = ShimFake::default();
-        let mut slots = [core::ptr::null_mut::<c_void>(); 26];
-        let base = slots.as_mut_ptr() as i64;
-        c.answer("slot", &(0..26).map(|i| base + i * 8).collect::<Vec<_>>());
+        let mut frame = EeGfxMouseFrame::new();
+        frame.just_loaded = false;
         let mut seen = Vec::new();
         let mut one = |_: &mut ShimFake, file: &core::ffi::CStr, _slot: &mut *mut c_void| {
             seen.push(file.to_str().unwrap().to_string());
@@ -613,24 +607,28 @@ mod tests {
                 0
             }
         };
-        let r = load(&mut c, 1, 2, &mut one, &mut |_, _, _| {});
+        let r = load(&mut c, &mut frame, 2, &mut one, &mut |_, _, _| {});
         assert_eq!(r, 5);
         assert_eq!(
             seen,
             ["Textures\\Normal Pointer.png", "Textures\\Attack Pointer.png", "Textures\\Invalid Target Pointer.png"]
         );
         assert_eq!(c.count("screen_create_surface"), 0);
-        assert!(c.calls().ends_with("frame_call(1, 7, 0, 0x0, false)"));
+        assert!(frame.just_loaded);
         // all ten: the two save-under surfaces are created
         let mut c = ShimFake::default();
-        c.answer(
-            "slot",
-            &(0..12).map(|i| base + [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 24, 25][i as usize] * 8).collect::<Vec<_>>(),
-        );
-        let mut ok = |_: &mut ShimFake, _: &core::ffi::CStr, _: &mut *mut c_void| 0;
+        let mut loaded = 0;
+        let mut ok = |_: &mut ShimFake, _: &core::ffi::CStr, slot: &mut *mut c_void| {
+            loaded += 1;
+            *slot = core::ptr::dangling_mut();
+            0
+        };
         let mut lines = Vec::new();
-        let r = load(&mut c, 1, 2, &mut ok, &mut |ok, l, _| lines.push((ok, l)));
+        let r = load(&mut c, &mut frame, 2, &mut ok, &mut |ok, l, _| lines.push((ok, l)));
         assert_eq!(r, 0);
+        assert_eq!(loaded, 10);
+        assert!(frame.pointers[..10].iter().all(|slot| !slot.is_null()));
+        assert!(frame.pointers[10..].iter().all(|slot| slot.is_null()));
         assert_eq!(c.count("screen_create_surface"), 2);
         assert_eq!(lines, [(true, 349), (true, 356)]);
     }

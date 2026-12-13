@@ -767,22 +767,7 @@ fn exec_rv(cmd: RvCmd<'_>) -> i32 {
     unsafe {
         match cmd {
             #[cfg(not(test))]
-            RvCmd::MouseLoad(mouse, screen) => {
-                use crate::rts::mouse::{load_pointer, MouseCpp};
-                use ee_base::shim::ShimFfi;
-                let mut result: i32 = 0;
-                for (i, name) in MO_POINTER_FILES.iter().enumerate() {
-                    if result != 0 {
-                        break;
-                    }
-                    let slot = ShimFfi.slot(mouse, 10 + i as u32);
-                    result = load_pointer(&mut ShimFfi, name, screen, &mut *slot);
-                }
-                if result == 0 {
-                    result = crate::rts::mouse::ffi::load_direct(mouse, screen);
-                }
-                result
-            }
+            RvCmd::MouseLoad(mouse, screen) => crate::rts::mouse::ffi::load_direct(mouse, screen, &MO_POINTER_FILES),
             RvCmd::RfilWrite(w, f) => {
                 rfil::write(w, f);
                 0
@@ -794,13 +779,10 @@ fn exec_rv(cmd: RvCmd<'_>) -> i32 {
     }
 }
 
-/// EEMouse::Release: the extra pointer images (the frame's op 5), then the engine's (RTSMouse::Release: op 6); 0.
+/// Release the game's extra pictures before the engine's pictures and saved surfaces.
 #[cfg(not(test))]
 pub fn ee_gamecpp_mo_release(mouse: *mut c_void) -> i32 {
-    use crate::rts::mouse::MouseCpp;
-    use ee_base::shim::ShimFfi;
-    ShimFfi.frame_call(mouse as usize, 5, 0, std::ptr::null(), false);
-    ShimFfi.frame_call(mouse as usize, 6, 0, std::ptr::null(), false);
+    crate::rts::ge_direct::release_pointer_surfaces(mouse as usize);
     0
 }
 

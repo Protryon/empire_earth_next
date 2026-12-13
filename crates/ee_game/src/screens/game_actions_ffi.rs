@@ -78,9 +78,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             return Some(0);
         }
         EE_SCREENS_GAH_E_NO_OWED => {
-            let physics = crate::gamecpp::records::g_physics_rts();
-            // SAFETY: the live physics' record; the member is volatile (the timer thread writes it)
-            unsafe { std::ptr::write_volatile(std::ptr::addr_of_mut!(physics.mTicksOwed), 0) };
+            crate::gamecpp::records::g_physics_rts().clear_ticks_owed();
             return Some(0);
         }
         _ => {}

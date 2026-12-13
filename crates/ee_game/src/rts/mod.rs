@@ -68,12 +68,6 @@ pub struct EeCxxRtsGraphics {
 pub struct EeCxxGeRasterizer {
     _opaque: [u8; 0],
 }
-/// ee_render gfx mouse_frame.rs' `EeGfxMouseFrame` (not C-layout: its own crate's object), as the mouse's record
-/// holds it (renamed `struct EeGfxMouseFrame`).
-#[repr(C)]
-pub struct EeCxxGfxMouseFrame {
-    _opaque: [u8; 0],
-}
 /// ee_base time's `EeTimeTimer` (not C-layout), as the physics' record holds it (renamed `struct EeTimeTimer`).
 #[repr(C)]
 pub struct EeCxxTimeTimer {
