@@ -32,11 +32,6 @@ const MM_RESOURCE_STONE: i32 = 4;
 const MM_RESOURCE_GOLD: i32 = 5;
 const MM_RESOURCE_IRON: i32 = 6;
 
-fn player_id(pl: P) -> u32 {
-    // SAFETY: a live player's record
-    crate::gamecpp::records::pl_rts_mut(pl).mPlayerID
-}
-
 fn pack_a4r4g4b4(c: ee_base::records::GeColor) -> u16 {
     ee_ge_pack_color_float(2, c.red, c.green, c.blue, 1.0) as u16
 }
@@ -70,73 +65,72 @@ fn hides_units(category: u32, unit_type: u32, resource: i32) -> bool {
             || resource == MM_RESOURCE_STONE)
 }
 
-/// A building image's dot: gaia's in its class colour, others' in the owner's shade; a resource heading the cell keeps
-/// the units' dots after it (a wall's facing for its next three segments).
-fn building_item(d: ee_sim::ids::DoppelgangerId, wall: bool) -> EeAppMiniMapItem {
-    let unit = crate::gamecpp::records::dop::unit(d);
-    let cx = crate::gamecpp::records::with_units(|units| {
-        let u = units.get_by_handle(unit as u64).expect("live unit");
-        units.handle_of_opt(u.unit.mComplexUnit) as P
-    });
-    let (color_index, tile_size, hides) = super::records::try_with_unit_class(unit, |class| {
-        let c = &class.fields;
-        (c.mMiniMapColor, c.mTileSize, hides_units(c.mCategory, c.mUnitType, c.mResourceType))
+/// A building added directly supplies its wall flag. Redrawing from a tile
+/// instead uses the airport class rule. Unit dots use live resource data.
+#[derive(Clone, Copy)]
+enum Dot {
+    Building(Option<bool>),
+    Unit,
+}
+
+/// Snapshot the class, owner, and complex part together. Resolve palette colours
+/// after returning the borrow, before handing the completed item to the layers.
+fn item(handle: P, dot: Dot) -> EeAppMiniMapItem {
+    let (mut item, index, color) = super::records::read_unit(super::records::UnitKey::Handle(handle), |world, unit| {
+        let class = &world.class(unit.unit.mUnitClass?)?.fields;
+        let complex = unit.unit.mComplexUnit.and_then(|id| world.units().get(id));
+        let mut item = EeAppMiniMapItem {
+            shown: class.mMiniMapColor != MM_NO_COLOR,
+            tile_size: class.mTileSize,
+            ..Default::default()
+        };
+        let resource = match dot {
+            Dot::Building(wall) => {
+                item.wall = wall.unwrap_or(class.mUnitType == MM_TYPE_AIRPORT);
+                if item.wall {
+                    item.facing = complex?.complex.mFacing as i32;
+                }
+                class.mResourceType
+            }
+            Dot::Unit => {
+                item.unit = true;
+                item.x = unit.rts.mTileX;
+                item.y = unit.rts.mTileY;
+                if item.shown && complex.is_some_and(|c| c.complex.mIsFoundation) {
+                    let current = ee_sim::world::WorldView::from_world(world)
+                        .and_then(|w| w.current_player())
+                        .map_or(0, |p| p.handle());
+                    item.shown = unit.rts.mPlayer.is_some_and(|id| world.player_handle(id) == current);
+                }
+                unit.unit.mResourceType as i32
+            }
+        };
+        let color = if item.shown {
+            let id = unit.rts.mPlayer?;
+            // A loading map can refer to a staged owner before its slot is installed.
+            let player = world.player(id).or_else(|| world.player_by_handle(world.player_handle(id)))?;
+            item.player = player.rts.mPlayerID as u16;
+            item.flag = i32::from(hides_units(class.mCategory, class.mUnitType, resource));
+            Some(if item.unit { player.objects.mColor } else { player.objects.mShadeColor })
+        } else {
+            None
+        };
+        Some((item, class.mMiniMapColor, color))
     })
-    .expect("live building class");
-    let mut item = EeAppMiniMapItem { shown: color_index != MM_NO_COLOR, ..Default::default() };
-    if item.shown {
-        let pl = crate::gamecpp::records::dop::player(d);
-        let id = player_id(pl);
-        let color = if id == 0 { pack_table_color(color_index, 2) } else { pack_player_shade(pl) };
-        item.player = id as u16;
-        item.color = color;
-        item.flag = i32::from(hides);
-    }
-    item.tile_size = tile_size;
-    item.wall = wall;
-    if wall {
-        item.facing = crate::gamecpp::records::with_unit(cx, |u| u.complex.mFacing as i32);
+    .expect("live mini map item");
+    if let Some(color) = color {
+        item.color = if item.player == 0 {
+            pack_table_color(index, if item.unit { 1 } else { 2 })
+        } else {
+            pack_a4r4g4b4(color)
+        };
     }
     item
 }
 
-/// A unit's dot (none for a class without a mini map colour or another player's foundation): gaia's in its class
-/// colour, others' in the owner's.
-fn unit_item(u: P) -> EeAppMiniMapItem {
-    let (resource, cx, tile_x, tile_y) = crate::gamecpp::records::with_units(|units| {
-        let unit = units.get_by_handle(u as u64).expect("live unit");
-        (
-            unit.unit.mResourceType as i32,
-            units.handle_of_opt(unit.unit.mComplexUnit) as P,
-            unit.rts.mTileX,
-            unit.rts.mTileY,
-        )
-    });
-    let (color_index, tile_size, hides) = super::records::try_with_unit_class(u, |class| {
-        let c = &class.fields;
-        (c.mMiniMapColor, c.mTileSize, hides_units(c.mCategory, c.mUnitType, resource))
-    })
-    .expect("live unit class");
-    let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
-    let mut item = EeAppMiniMapItem {
-        shown: color_index != MM_NO_COLOR
-            && !(cx != 0
-                && super::records::with_unit(cx, |u| u.complex.mIsFoundation)
-                && pl != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize),
-        ..Default::default()
-    };
-    if item.shown {
-        let id = player_id(pl);
-        let color = if id == 0 { pack_table_color(color_index, 1) } else { pack_player_color(pl) };
-        item.player = id as u16;
-        item.color = color;
-        item.flag = i32::from(hides);
-    }
-    item.tile_size = tile_size;
-    item.unit = true;
-    item.x = tile_x;
-    item.y = tile_y;
-    item
+fn tile_sight(visibility: u32, all: bool) -> TileSight {
+    let seen = all || visibility > 1;
+    TileSight { seen, visible: !seen && visibility > 0, all, visibility }
 }
 
 /// Direct Rust [`MiniMapHost`] implementation for `EEMiniMap`.
@@ -168,13 +162,8 @@ impl MiniMapHost for MiniMapIoHost {
         if tile == 0 {
             return None;
         }
-        let seen = super::map::tile_seen_by(tile, player) || super::globals::get!(gFreeCamera);
-        let visible = !seen && super::map::tile_visible_to(tile, player);
-        // SAFETY: the player's record
-        let sees_all = crate::gamecpp::records::pl_rts_mut(player).mSeesAll;
-        let all = sees_all || super::globals::get!(gFreeCamera);
-        let visibility = super::map::tile_visibility(tile, player_id(player) as usize);
-        Some(TileSight { seen, visible, all, visibility })
+        let (visibility, sees_all) = super::map::player_tile_sight(tile, player);
+        Some(tile_sight(visibility, sees_all || super::globals::get!(gFreeCamera)))
     }
     fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>) {
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
@@ -187,17 +176,14 @@ impl MiniMapHost for MiniMapIoHost {
                 && (!crate::gamecpp::records::dop::is_complex(d) || crate::gamecpp::records::dop::tile(d) == tile)
             {
                 let unit = crate::gamecpp::records::dop::unit(d);
-                let airport =
-                    super::records::try_with_unit_class(unit, |class| class.fields.mUnitType == MM_TYPE_AIRPORT)
-                        .unwrap_or(false);
-                out.push(building_item(d, airport));
+                out.push(item(unit, Dot::Building(None)));
             }
         }
         for unit in super::map::tile_units(tile) {
             let (hit_points, tx, ty) =
                 crate::gamecpp::records::with_unit(unit, |u| (u.unit.mHitPoints, u.rts.mTileX, u.rts.mTileY));
             if hit_points != 0 && tx == x && ty == y && ee_units_uu_cloaked_enemy(unit as u64, player as u64) == 0 {
-                out.push(unit_item(unit));
+                out.push(item(unit, Dot::Unit));
             }
         }
     }
@@ -231,13 +217,13 @@ static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
 });
 
 pub fn ee_gamecpp_minimap_doppelganger(d: ee_sim::ids::DoppelgangerId, x: i32, y: i32, wall: bool, add: bool) {
-    let item = building_item(d, wall);
+    let item = item(super::records::dop::unit(d), Dot::Building(Some(wall)));
     with_map_mut(|map| map.layers.building(&mut MiniMapIoHost::new(), &item, x, y, add));
 }
 
 /// Move a unit dot between cells (-10000 marks an off-map coordinate).
 pub fn ee_gamecpp_minimap_move_unit(unit: u64, ox: i32, oy: i32, x: i32, y: i32) {
-    let item = unit_item(unit as P);
+    let item = item(unit as P, Dot::Unit);
     with_map_mut(|map| map.layers.move_unit(&mut MiniMapIoHost::new(), &item, ox, oy, x, y));
 }
 
@@ -327,6 +313,20 @@ fn redraw_pixels(rect: [i32; 4]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visibility_thresholds_and_camera_override_keep_the_original_word() {
+        for (word, all, seen, visible) in [
+            (0, false, false, false),
+            (1, false, false, true),
+            (2, false, true, false),
+            (0, true, true, false),
+            (1, true, true, false),
+            (7, true, true, false),
+        ] {
+            assert_eq!(tile_sight(word, all), TileSight { seen, visible, all, visibility: word });
+        }
+    }
 
     #[test]
     fn the_resources_that_hide_the_units() {

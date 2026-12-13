@@ -1601,35 +1601,41 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
             let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
             key.add(x as u32);
             key.add(y as u32);
-            let visible = super::map::tile_visible_to(tile, player);
-            let seen = super::map::tile_seen_by(tile, player);
+            let (visibility, all) = super::map::player_tile_sight(tile, player);
+            let visible = all || visibility > 0;
+            let seen = all || visibility > 1;
             key.add(visible as u32 | (seen as u32) << 1);
             key.add(super::map::tile_doppelgangers(tile).len() as u32);
             for unit in super::map::tile_units(tile) {
-                key.add(super::unit_id(unit) as u32);
-                key.add((crate::gamecpp::records::un(unit).mHitPoints as i64) as u32);
-                key.add((crate::gamecpp::records::un(unit).mResourceAmount as i64) as u32);
-                let complex = crate::gamecpp::records::complex_of(unit);
-                if complex != 0 {
-                    let command = ee_sim::ids::ActionHandle::opt_raw(crate::gamecpp::records::cx(complex).mCommand);
-                    let location = super::records::with_unit(complex, |u| u.physical_model.location);
+                // Preserve RFIL byte order and release the arena before querying selection.
+                let complex = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, unit| {
+                    key.add(unit.rts.mUnitID);
+                    key.add(unit.unit.mHitPoints as u32);
+                    key.add(unit.unit.mResourceAmount as u32);
+                    let cx = world.units().get(unit.unit.mComplexUnit?)?;
+                    for row in cx.physical_model.location.m {
+                        for v in row {
+                            key.bytes(&v.to_le_bytes());
+                        }
+                    }
+                    key.add(cx.physical_model.frame);
+                    key.add(cx.complex.mNextFrame as u32);
+                    key.bytes(&cx.complex.mAnimationFraction.to_le_bytes());
+                    key.add(cx.complex.mAnimation);
+                    Some((
+                        cx.as_handle() as P,
+                        ee_sim::ids::ActionHandle::opt_raw(cx.complex.mCommand),
+                        cx.complex.mIsBuilt,
+                    ))
+                });
+                if let Some((complex, command, built)) = complex {
                     let kind = if command == 0 {
                         0
                     } else {
                         super::records::at_head_mut::<ee_sim::units::script::Action>(command as P, 0).kind
                     };
-                    for row in location.m {
-                        for v in row {
-                            key.bytes(&v.to_le_bytes());
-                        }
-                    }
-                    key.add(super::physical_frame(complex));
-                    key.add((crate::gamecpp::records::cx(complex).mNextFrame as i64) as u32);
-                    key.bytes(&crate::gamecpp::records::cx(complex).mAnimationFraction.to_le_bytes());
-                    key.add((crate::gamecpp::records::cx(complex).mAnimation as i64) as u32);
                     key.add(kind);
-                    let built = (crate::gamecpp::records::cx(complex).mIsBuilt as i64) != 0;
-                    let selected = crate::gamecpp::sim_calls::selected_contains(player, complex as P);
+                    let selected = crate::gamecpp::sim_calls::selected_contains(player, complex);
                     key.add(built as u32 | (selected as u32) << 1);
                 }
             }

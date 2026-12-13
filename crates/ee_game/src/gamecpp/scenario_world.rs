@@ -137,10 +137,9 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 match op {
                     // `gWorld.mCameraControl.GetEndOffset()`
                     EE_SCENARIO_WY_KEY_OFFSET => key.mOffset = (*super::camera_io::fields()).mEndOffset,
-                    EE_SCENARIO_WY_KEY_FOCUS => super::camera_host::ee_gamecpp_camera_unit_point(
-                        core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                        core::ptr::from_mut(&mut key.mFocus).cast(),
-                    ),
+                    EE_SCENARIO_WY_KEY_FOCUS => {
+                        key.mFocus = super::camera_host::unit_point(super::records::UnitKey::Handle(a[1] as usize));
+                    }
                     EE_SCENARIO_WY_KEY_TURN => {
                         let id = if a[1] != 0 {
                             crate::rts::units::unit_handle_id(crate::gamecpp::records::rts(a[1] as usize))

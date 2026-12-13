@@ -52,35 +52,6 @@ impl Drop for PickGuard {
     }
 }
 
-/// A unit's members the walks read, from its records (units round 16: were EEUnitPicker.cpp's field cases); each
-/// keeps the C++ `return`'s conversion. A handle is a live `EEUnit*` (with a class; with stats for the scale).
-mod rec {
-    use super::P;
-    use crate::gamecpp::records;
-
-    pub(super) fn unit_type(u: P) -> u32 {
-        records::uc(records::unit_class(u)).mUnitType as u32
-    }
-    pub(super) fn category(u: P) -> u32 {
-        records::uc(records::unit_class(u)).mCategory as u32
-    }
-    pub(super) fn family(u: P) -> u32 {
-        records::uc(records::unit_class(u)).mFamily as u32
-    }
-    pub(super) fn wall(u: P) -> bool {
-        records::uc(records::unit_class(u)).mIsWall
-    }
-    pub(super) fn projectile(u: P) -> bool {
-        records::uc(records::unit_class(u)).mIsProjectile
-    }
-    pub(super) fn resource_type(u: P) -> u32 {
-        records::with_unit(u, |unit| unit.unit.mResourceType as u32)
-    }
-    pub(super) fn scale(u: P) -> f32 {
-        ee_sim::units::rec::with_unit_stats(u as u64, |s| s.mScale).expect("live unit stats for picker scale")
-    }
-}
-
 /// EEUnitPicker::Contains: search the active entries from the last one.
 pub fn contains(unit: P) -> bool {
     let id = super::unit_id(unit);
@@ -121,29 +92,37 @@ pub fn reset() {
 /// at its stats' scale.
 pub fn add_unit(unit: P, loc: &GeTransformation, pixel_size: f32) {
     let mut picker = unit_picker();
-    let complex = crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize;
     let index = picker.count;
-    let add = EeGfxPickAdd {
-        count: index as u32,
-        capacity: picker.entries.len() as u32,
-        pixel_size,
-        unit_type: rec::unit_type(unit),
-        category: rec::category(unit),
-        projectile: rec::projectile(unit),
-        free_camera: crate::gamecpp::globals::get!(gFreeCamera),
-    };
+    let free_camera = super::globals::get!(gFreeCamera);
+    let (add, id, model) = super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
+        let class = &world.class(u.unit.mUnitClass?)?.fields;
+        let add = EeGfxPickAdd {
+            count: index as u32,
+            capacity: picker.entries.len() as u32,
+            pixel_size,
+            unit_type: class.mUnitType,
+            category: class.mCategory,
+            projectile: class.mIsProjectile,
+            free_camera,
+        };
+        let model = u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map(|cx| {
+            let pm = &cx.physical_model;
+            (pm.model, pm.built_volumes, pm.collision_model, pm.scale, pm.frame)
+        });
+        Some((add, u.rts.mUnitID, model))
+    })
+    .expect("live picker unit");
     if !admits(&add) {
         return;
     }
     let entry = &mut picker.entries[index as usize];
-    entry.unit_id = super::unit_id(unit) as u32;
-    if complex != 0 {
-        let pm = &super::records::at_head_mut::<ee_sim::world::unit::Unit>(complex, 0).physical_model;
-        let _ = set_entry_model(&mut entry.model, pm.model);
-        entry.volumes = pm.built_volumes;
-        entry.collision_model = pm.collision_model;
-        entry.scale = pm.scale;
-        entry.frame = pm.frame;
+    entry.unit_id = id;
+    if let Some((model, volumes, collision_model, scale, frame)) = model {
+        let _ = set_entry_model(&mut entry.model, model);
+        entry.volumes = volumes;
+        entry.collision_model = collision_model;
+        entry.scale = scale;
+        entry.frame = frame;
         entry.location = *loc;
     } else {
         entry.frame = 0;
@@ -152,28 +131,12 @@ pub fn add_unit(unit: P, loc: &GeTransformation, pixel_size: f32) {
                 .model(0);
         entry.collision_model = set_entry_model(&mut entry.model, model);
         entry.volumes = None;
-        let scale = rec::scale(unit);
+        let scale =
+            ee_sim::units::rec::with_unit_stats(unit as u64, |s| s.mScale).expect("live unit stats for picker scale");
         entry.location = *loc;
         entry.scale = scale;
     }
     picker.count += 1;
-}
-
-/// the facts GetUnitPickPriority reads
-fn facts(unit: P) -> EeGfxPickUnit {
-    let (hit_points, resource_amount) =
-        crate::gamecpp::records::with_unit(unit, |u| (u.unit.mHitPoints as i32, u.unit.mResourceAmount as i32));
-    EeGfxPickUnit {
-        complex: crate::gamecpp::gameops_direct::un_get_complex(unit, &[], &[]) as usize != 0,
-        gaia: crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
-            == crate::gamecpp::records::g_player(0),
-        wall: rec::wall(unit),
-        hit_points,
-        family: rec::family(unit),
-        category: rec::category(unit),
-        resource_type: rec::resource_type(unit),
-        resource_amount,
-    }
 }
 
 struct Walk {
@@ -188,9 +151,22 @@ impl PickHost for Walk {
     }
 
     fn find_unit(&mut self, unit: *mut c_void) -> EeGfxPickFindUnit {
-        let unit = unit as P;
-        let tile_x = crate::gamecpp::records::with_unit(unit, |u| u.rts.mTileX as i32);
-        EeGfxPickFindUnit { facts: facts(unit), tile_x }
+        let gaia = super::records::g_player(0) as u64;
+        super::records::read_unit(super::records::UnitKey::Handle(unit as P), |world, u| {
+            let class = &world.class(u.unit.mUnitClass?)?.fields;
+            let facts = EeGfxPickUnit {
+                complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
+                gaia: u.rts.mPlayer.map_or(0, |id| world.player_handle(id)) == gaia,
+                wall: class.mIsWall,
+                hit_points: u.unit.mHitPoints,
+                family: class.mFamily,
+                category: class.mCategory,
+                resource_type: u.unit.mResourceType,
+                resource_amount: u.unit.mResourceAmount as i32,
+            };
+            Some(EeGfxPickFindUnit { facts, tile_x: u.rts.mTileX })
+        })
+        .expect("live picker unit")
     }
 
     fn ask(&mut self, unit: *mut c_void, question: EeGfxPickQuestion) -> bool {
@@ -238,33 +214,36 @@ impl PickHost for Walk {
 
     fn box_unit(&mut self, unit: *mut c_void) -> EeGfxPickBoxUnit {
         let unit = unit as P;
-        let (complex, cls, alive, player, outer_id, outer_cls) = crate::sim_world::with_world(|w| {
-            let units = w.units();
-            let uid = crate::gamecpp::records::unit_id_in(units, unit as u64).expect("live picked unit");
-            let u = units.get(uid).expect("live picked unit");
-            let (_, oid) = crate::gamecpp::records::outer_part_with_id_in(units, uid, unit);
-            let ou = units.get(oid).expect("live outer unit");
-            let player_ptr = u
-                .rts
-                .mPlayer
-                .and_then(|pid| w.player(pid))
-                .map_or(std::ptr::null(), |p| std::ptr::with_exposed_provenance::<c_void>(p.as_handle() as usize));
-            (
-                u.unit.mComplexUnit.is_some(),
-                u.unit.mUnitClass.and_then(|c| w.class(c)).map_or(0, |c| c.as_handle() as P),
-                u.unit.mHitPoints > 0,
-                player_ptr,
-                ou.rts.mUnitID,
-                ou.unit.mUnitClass.and_then(|c| w.class(c)).map_or(0, |c| c.as_handle() as P),
-            )
-        });
+        let (complex, cls, category, unit_type, alive, player, outer_id, outer_cls) =
+            crate::sim_world::with_world(|w| {
+                let units = w.units();
+                let uid = crate::gamecpp::records::unit_id_in(units, unit as u64).expect("live picked unit");
+                let u = units.get(uid).expect("live picked unit");
+                let (_, oid) = crate::gamecpp::records::outer_part_with_id_in(units, uid, unit);
+                let ou = units.get(oid).expect("live outer unit");
+                let class = w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class");
+                let player_ptr =
+                    u.rts.mPlayer.and_then(|pid| w.player(pid)).map_or(std::ptr::null(), |p| {
+                        std::ptr::with_exposed_provenance::<c_void>(p.as_handle() as usize)
+                    });
+                (
+                    u.unit.mComplexUnit.is_some(),
+                    class.as_handle() as P,
+                    class.fields.mCategory,
+                    class.fields.mUnitType,
+                    u.unit.mHitPoints > 0,
+                    player_ptr,
+                    ou.rts.mUnitID,
+                    ou.unit.mUnitClass.and_then(|c| w.class(c)).map_or(0, |c| c.as_handle() as P),
+                )
+            });
         EeGfxPickBoxUnit {
             complex,
             pickable: crate::gamecpp::sim_calls::class_ask(ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_PICKABLE, cls)
                 != 0,
             alive,
-            category: rec::category(unit),
-            unit_type: rec::unit_type(unit),
+            category,
+            unit_type,
             player,
             outer_id,
             outer_land_building: crate::gamecpp::gameops_direct::uc_is_land_building(outer_cls, &[], &[]) != 0,

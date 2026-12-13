@@ -162,18 +162,21 @@ pub(crate) fn tile_terrain_type(t: P) -> i32 {
     tile_ref(t).terrain_type() as i32
 }
 
-#[cfg_attr(test, allow(dead_code))]
-fn player_vis(player: P) -> (usize, bool) {
-    // SAFETY: a live player's record
-    let r = &*super::records::pl_rts_mut(player);
-    (r.mPlayerID as usize, r.mSeesAll)
+/// Keep the visibility word and its player's override together when a caller
+/// needs both thresholds. A visibility of one is visible but not explored.
+pub(crate) fn player_tile_sight(tile: P, player: P) -> (u32, bool) {
+    let (id, all) = {
+        let r = super::records::pl_rts_mut(player);
+        (r.mPlayerID as usize, r.mSeesAll)
+    };
+    (tile_visibility(tile, id), all)
 }
 
 /// `tile->IsVisibleTo(player)`: the player sees the tile now (its visibility above 0) or sees everything.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn tile_visible_to(t: P, player: P) -> bool {
-    let (id, sees_all) = player_vis(player);
-    tile_visibility(t, id) > 0 || sees_all
+    let (visibility, sees_all) = player_tile_sight(t, player);
+    visibility > 0 || sees_all
 }
 
 /// `player->IsAlly(other)`: the same player, or not its enemy.
@@ -184,8 +187,8 @@ pub(crate) fn player_is_ally(player: P, other: P) -> bool {
 
 /// `tile->IsSeenBy(player)`: the player explored the tile (its visibility above 1) or sees everything.
 pub(crate) fn tile_seen_by(t: P, player: P) -> bool {
-    let (id, sees_all) = player_vis(player);
-    tile_visibility(t, id) > 1 || sees_all
+    let (visibility, sees_all) = player_tile_sight(t, player);
+    visibility > 1 || sees_all
 }
 
 /// `tile->mDoppelgangers`: the doppelgangers seen on the tile.
