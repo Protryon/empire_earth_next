@@ -163,7 +163,6 @@ pub fn unit_field_in(world: &crate::World, unit: u64, field: i32) -> Option<i64>
 }
 
 /// Evaluate a native attribute without re-entering the host for each member.
-#[cfg(not(test))]
 pub(super) fn read_attribute(unit: u64, attribute: u32, percent: bool) -> i32 {
     crate::scenario::world_views::read_world(|world| {
         crate::scenario::world_views::unit_id_in(world, unit)
@@ -175,7 +174,6 @@ pub(super) fn read_attribute(unit: u64, attribute: u32, percent: bool) -> i32 {
 /// The read ops the world views answer (the rest are the host's): `cpp(op)` asks the host for the context's unit
 /// (`EE_SCENARIO_READ_CONTEXT_UNIT`); None when the host must answer (a member no record holds, an index the arrays
 /// do not have).
-#[cfg(not(test))]
 pub fn read(cpp: &mut dyn FnMut(u32) -> i64, op: u32, a: i32, b: i32) -> Option<i64> {
     use crate::scenario::host::*;
     use crate::world::{ClassView, WorldView};
@@ -294,6 +292,49 @@ mod tests {
         assert_eq!(field(EE_SCENARIO_UNIT_SCALE, &u, Some(&c), None, None), None);
         assert_eq!(field(EE_SCENARIO_UNIT_HAS_STATS, &u, None, None, None), Some(0));
         assert_eq!(field(EE_SCENARIO_STATS_POWER, &u, None, None, None), None);
+    }
+
+    #[test]
+    fn trigger_attribute_reads_do_not_reenter_the_registered_world() {
+        use crate::ids::{ClassId, StatsHandle};
+        use crate::scenario::host::EE_SCENARIO_READ_CONTEXT_UNIT;
+        use crate::scenario::world_views::{read_world, write_world};
+        use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+
+        // Carrier Strike and The Meat Grinder evaluate a unit attribute on the first tick.
+        // Resolve both classes through the registered World so a second global read panics.
+        let mut base = UnitClass::new();
+        base.fields.mHitPoints = 90;
+        let mut current = UnitClass::new();
+        current.fields.mHitPoints = 60;
+        let (_classes, _) = crate::world::unit_class::install_test_classes(vec![Some(base), Some(current)]);
+        let (id, handle, upgrade) = write_world(|w| {
+            let mut stats = UnitClassUpgrade::new(Some(ClassId::new(0)));
+            stats.fields.mMaxHitPoints = 120;
+            let upgrade = w.register_upgrade(stats);
+            let mut unit = Box::new(Unit::new(false));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+            unit.unit.mUnitClass = Some(ClassId::new(1));
+            unit.unit.mStats = StatsHandle::from_u64(upgrade);
+            let (id, handle) = w.units_mut().insert(unit, false);
+            (id, handle, upgrade)
+        });
+
+        let mut context = |op| {
+            assert_eq!(op, EE_SCENARIO_READ_CONTEXT_UNIT);
+            read_world(|w| w.units().handle_of(id).unwrap() as i64)
+        };
+        let mut field = |key| read(&mut context, EE_SCENARIO_READ_UNIT_FIELD, key, 0);
+        assert_eq!(field(EE_SCENARIO_UNIT_HAS_CLASS), Some(1));
+        assert_eq!(field(EE_SCENARIO_CLASS_HIT_POINTS), Some(60));
+        assert_eq!(field(EE_SCENARIO_OF_STATS + EE_SCENARIO_CLASS_HIT_POINTS), Some(90));
+        // Attribute 33 is the upgrade bonus as a percentage of the current class.
+        assert_eq!(read_attribute(handle, 33, true), 50);
+
+        write_world(|w| {
+            w.units_mut().remove(id);
+            w.remove_upgrade(upgrade);
+        });
     }
 
     #[test]
