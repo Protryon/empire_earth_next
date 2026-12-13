@@ -279,12 +279,6 @@ pub mod game {
         // the tile list is opaque to the C++ (it hands it back to ee_scenario_tiles_push)
     }
 
-    thread_local! {
-        /// GetUnits' list (`EE_SCENARIO_RX_OBJECT_GET_UNITS`, `_IDS_*`: the original's local, once the C++
-        /// host's `sSMReadIDs`)
-        static READ_IDS: std::cell::RefCell<Vec<u32>> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-
     /// One statement or member with optional typed I/O payload.
     fn en_call(entry_id: u32, p: *mut c_void, a: i64, io: EeScenarioEntryIo<'_>) -> i64 {
         use crate::world::view::WorldView;
@@ -476,6 +470,14 @@ pub mod game {
                 use crate::scenario::read_compose::*;
                 let obj_ptr = core::ptr::with_exposed_provenance_mut(a[0] as usize);
                 match op {
+                    EE_SCENARIO_RX_OBJECT_FIRST_UNIT => {
+                        return opt_elem_id(obj_ptr)
+                            .and_then(|id| {
+                                crate::scenario::store::with_object(id, |o| o.mUnits.as_slice().first().copied())
+                            })
+                            .flatten()
+                            .map_or(-1, i64::from);
+                    }
                     EE_SCENARIO_RX_OBJECT_UNIT_COUNT => return with_object(obj_ptr, |o| o.mUnits.len() as i64),
                     EE_SCENARIO_RX_OBJECT_UNIT_AT => {
                         return with_object(obj_ptr, |o| o.mUnits.as_slice()[a[1] as usize] as i64)
@@ -521,17 +523,6 @@ pub mod game {
                             core::ptr::with_exposed_provenance_mut(a[3] as usize),
                         ) as i64
                     }
-                    EE_SCENARIO_RX_OBJECT_GET_UNITS => {
-                        let units = with_object(obj_ptr, |o| o.mUnits.as_slice().to_vec());
-                        READ_IDS.with(|ids| *ids.borrow_mut() = units);
-                        return 0;
-                    }
-                    EE_SCENARIO_RX_IDS_CLEAR => {
-                        READ_IDS.with(|ids| ids.borrow_mut().clear());
-                        return 0;
-                    }
-                    EE_SCENARIO_RX_IDS_COUNT => return READ_IDS.with(|ids| ids.borrow().len() as i64),
-                    EE_SCENARIO_RX_IDS_AT => return READ_IDS.with(|ids| ids.borrow()[a[0] as usize] as i64),
                     _ => {}
                 }
             }

@@ -8,7 +8,6 @@
 #![allow(non_snake_case, non_upper_case_globals, clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::scenario::event::*;
 use crate::units::upgrade_media::{
@@ -16,18 +15,10 @@ use crate::units::upgrade_media::{
     EE_UNITS_MEDIA_MODEL, EE_UNITS_MEDIA_SELECTION,
 };
 
-/// `gEventsEnabled` (ee/EEEvent.h; .data 0x4c5a84 = 1): the events run (EETechTree clears it while it changes the
-/// tree: EEPlayer.cpp's `O::TkEventsEnabled`).
-static EVENTS_ENABLED: AtomicBool = AtomicBool::new(true);
-
-/// Read whether scenario events are enabled.
-pub fn events_enabled() -> bool {
-    EVENTS_ENABLED.load(Ordering::Relaxed)
-}
-
-/// Update whether scenario events are enabled.
+/// Only suppress events for the tree's simulation. The event host reads
+/// the flag during the existing table lookup, before invoking any effects.
 pub fn set_events_enabled(enabled: bool) {
-    EVENTS_ENABLED.store(enabled, Ordering::Relaxed);
+    with_table(|table| table.set_events_enabled(enabled));
 }
 
 /// The upgrade calls of `ee_units_upgrade_call` (EEUnitClass.cpp).
@@ -73,7 +64,6 @@ fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i64 {
 /// The answer of event statement `op`, or None for an operation this host does not name (the C++ host answered 0).
 pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
     Some(match op {
-        EE_SCENARIO_EV_EVENTS_ENABLED => events_enabled() as i64,
         EE_SCENARIO_EV_MAKE_AREA_EFFECTS => {
             use crate::units::cu_world::EE_UNITS_CU_DO_MAKE_AREA_EFFECTS;
             crate::units::cu_body::game::ee_units_cu_body(
@@ -308,28 +298,23 @@ fn read(file: i64, out: &mut [u8]) -> i64 {
 /// `upgrade->SetRange(value)`: `ee_units_upgrade_set_range(upgrade, upgrade->mUnitClass,
 /// upgrade->mUnitClass->mProjectileClass, value)` on the records (the class attribute's and the event's statement).
 pub fn set_range(upgrade: u64, value: f32) {
-    let Some((own, projectile)) = crate::world::game_hooks::with_world(|w| {
-        let cid = w.upgrade(upgrade)?.class_id()?;
-        let cls = w.class(cid)?;
-        let proj = cls.links.mProjectileClass.and_then(|pid| w.class(pid)).map(|k| k.fields);
-        Some((cls.fields, proj))
-    }) else {
-        return;
-    };
-    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| {
-        crate::units::improve::ee_units_upgrade_set_range(&mut u.fields, &own, projectile.as_ref(), value);
+    crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (own, projectile)| {
+        if let Some(own) = own {
+            crate::units::improve::ee_units_upgrade_set_range(
+                &mut u.fields,
+                &own.fields,
+                projectile.map(|p| &p.fields),
+                value,
+            );
+        }
     });
 }
 
 /// `upgrade->SetMaxVelocity(value)`: `ee_units_upgrade_set_max_velocity(upgrade, upgrade->mUnitClass, value)`.
 pub fn set_max_velocity(upgrade: u64, value: f32) {
-    let Some(own) = crate::world::game_hooks::with_world(|w| {
-        let cid = w.upgrade(upgrade)?.class_id()?;
-        Some(w.class(cid)?.fields)
-    }) else {
-        return;
-    };
-    crate::world::unit_class_upgrade::with_upgrade_mut(upgrade, |u| {
-        crate::units::stats::ee_units_upgrade_set_max_velocity(&mut u.fields, &own, value);
+    crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (own, _)| {
+        if let Some(own) = own {
+            crate::units::stats::ee_units_upgrade_set_max_velocity(&mut u.fields, &own.fields, value);
+        }
     });
 }

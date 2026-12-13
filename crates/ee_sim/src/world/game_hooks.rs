@@ -4,7 +4,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::panic::Location;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
 /// Shared read hook into the game's single owned [`crate::World`].
@@ -320,17 +319,4 @@ pub fn world_complex(id: u32) -> u64 {
 /// `dynamic_cast<EEUnit*>(gWorld.GetUnit(id))`
 pub fn world_eeunit(id: u32) -> u64 {
     world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_UNIT)
-}
-
-/// `GetIsLoadingScenario()`: set while a scenario file is loaded (ee_game persist_save.rs `loader_load`).
-static LOADING_SCENARIO: AtomicBool = AtomicBool::new(false);
-
-/// Sets `GetIsLoadingScenario()`'s flag (ee_game's loader).
-pub fn set_loading_scenario(on: bool) {
-    LOADING_SCENARIO.store(on, Ordering::Release);
-}
-
-/// `GetIsLoadingScenario()`.
-pub fn loading_scenario() -> bool {
-    LOADING_SCENARIO.load(Ordering::Acquire)
 }

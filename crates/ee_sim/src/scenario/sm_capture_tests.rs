@@ -18,6 +18,7 @@ fn take() -> Vec<Record> {
 /// A world of answers by (op, p, a); unknown reads answer 0. Saves write their element's address into the file.
 #[derive(Default)]
 struct Table {
+    session: CaptureSession,
     answers: HashMap<(u32, u64, i64), i64>,
     floats: HashMap<(u32, u64), f32>,
     texts: HashMap<(u32, u64, i64), Vec<u8>>,
@@ -34,6 +35,10 @@ impl Table {
 }
 
 impl CaptureWorld for Table {
+    fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R {
+        f(&mut self.session)
+    }
+
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
         self.reads.push(op);
         match op {
@@ -241,7 +246,7 @@ fn every_120th_round_records_the_saves_too() {
     let mid = crate::scenario::store::new_manager();
     w.set(EE_SCENARIO_CAP_TIMED, mid.to_raw(), 0, mid.to_raw() as i64);
     take();
-    ROUNDS.store(118, std::sync::atomic::Ordering::Relaxed);
+    w.session.rounds = 118;
     update(&mut w, mid.to_raw(), true, 0);
     update(&mut w, mid.to_raw(), true, 0);
     crate::scenario::store::remove_manager(mid);
@@ -340,4 +345,25 @@ fn the_effect_record_is_read_in_the_store_by_id() {
     crate::scenario::store::remove_element(eid);
     assert_eq!(words(&take()[0])[0], 17);
     no_record_reads(&w);
+}
+
+#[test]
+fn nested_evaluations_and_rounds_are_local_to_the_world() {
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let a = first.scenario_mut().capture_mut();
+    let b = second.scenario_mut().capture_mut();
+    a.begin_object();
+    a.begin_object();
+    a.end_object();
+    assert!(a.in_object());
+    assert!(!b.in_object());
+    std::thread::scope(|scope| {
+        scope.spawn(|| assert!(!a.in_object())).join().unwrap();
+    });
+    a.end_object();
+    assert!(!a.in_object());
+    assert_eq!(a.next_round(), 1);
+    assert_eq!(a.next_round(), 2);
+    assert_eq!(b.next_round(), 1);
 }
