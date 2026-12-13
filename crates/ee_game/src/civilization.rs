@@ -422,8 +422,7 @@ mod tests {
 
     #[test]
     fn player_edit_prices_against_existing_purchases_with_preloaded_rates() {
-        let mut civ = EeGameCivFields::default();
-        civ.mAvailablePoints = 20;
+        let mut civ = EeGameCivFields { mAvailablePoints: 20, ..Default::default() };
         assert!(purchase(&mut civ, 1, true, (10, 3)));
         assert_eq!(price(&civ, 2, (10, 3)), 13);
         assert!(!purchase(&mut civ, 2, true, (10, 3)));
