@@ -51,6 +51,9 @@ impl Fake {
 }
 
 impl PathHost for Fake {
+    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
+        Endpoints { map: if map == 0 { 0x77 } else { map }, tiles }
+    }
     fn clock(&self) -> PathClock {
         PathClock { time: self.time as u32, ..Default::default() }
     }
@@ -78,7 +81,6 @@ impl PathHost for Fake {
             }
             EE_PATH_SUB_SECTORS => 9,
             EE_PATH_MAP => 0x77,
-            EE_PATH_CLAMP => 0,
             EE_PATH_PM_NEW => self.machine(false) as i64,
             EE_PATH_GM_NEW => self.machine(true) as i64,
             EE_PATH_PM_DELETE | EE_PATH_GM_DELETE => {
@@ -486,12 +488,37 @@ fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
     let services = PathServices {
         closest_tile: |map, point| {
             assert_eq!(map, 0x7000);
-            assert_eq!((point.x, point.y, point.z), (-1.5, 4.5, 0.0));
+            let second = read_world(|world| world.reported_missing_path_unit);
+            assert_eq!((point.x, point.y, point.z), if second { (7.5, 8.5, 0.0) } else { (-1.5, 4.5, 0.0) });
             write_world(|world| world.reported_missing_path_unit = true);
-            (-7, 9)
+            if second {
+                (4, 5)
+            } else {
+                (-7, 9)
+            }
         },
         ..test_services()
     };
-    assert_eq!(crate::astar::pm_apply::clamp(&services, 0x7000, -2, 4), (-7, 9));
+    assert_eq!(services.endpoints(0x7000, [(-2, 4), (7, 8)]), Endpoints { map: 0x7000, tiles: [(-7, 9), (4, 5)] });
     assert!(read_world(|world| world.reported_missing_path_unit));
+}
+
+#[test]
+fn request_endpoints_resolve_the_current_map_before_clamping() {
+    let services = test_services();
+    let tiles = [(1, 2), (2, 3)];
+    assert_eq!(services.endpoints(0, tiles), Endpoints { map: 0, tiles });
+    let mut map = Box::new(crate::world::Map::new(1.0));
+    map.rts.mSize = 4;
+    map.rts.mU19561C = 4;
+    map.reserve_tiles(16);
+    map.reset_grid(16);
+    for (x, y) in tiles {
+        let (idx, _) = map.take_next_tile(2.5).unwrap();
+        map.set_grid_slot(x as usize, y as usize, Some(idx));
+    }
+    let handle = write_world(|world| world.install_map(map));
+    assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
+    assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
+    write_world(|world| world.remove_map(handle));
 }

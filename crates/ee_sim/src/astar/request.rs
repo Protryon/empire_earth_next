@@ -265,8 +265,9 @@ pub fn path_reachable(unit: u64, from: (i32, i32), to: (i32, i32)) -> bool {
     let path = request_path(player, (i64::from(from.0), i64::from(from.1)), to64, &flags, 1, 10, 0, true);
     let mut reachable = false;
     if let Some(last) = with_request(path, |q| q.path.last().copied()).flatten() {
-        let first = sub_sector_at(i64::from(last[0]), i64::from(last[1]));
-        let second = sub_sector_at(to64.0, to64.1);
+        let record = crate::astar::world_view::cm();
+        let first = sub_sector_at(record, i64::from(last[0]), i64::from(last[1]));
+        let second = sub_sector_at(record, to64.0, to64.1);
         reachable = first == second;
         let neighbor = first != 0
             && second != 0

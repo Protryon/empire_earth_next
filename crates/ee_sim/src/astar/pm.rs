@@ -85,8 +85,6 @@ pub const EE_PATH_REQUEST_DEREFERENCE: i32 = 6;
 pub const EE_PATH_SUB_SECTORS: i32 = 8;
 /// `gWorld.mMap`
 pub const EE_PATH_MAP: i32 = 9;
-/// `ClampTile(gWorld.mMap, (i0, i1))` -> `i0`, `i1`
-pub const EE_PATH_CLAMP: i32 = 10;
 /// a new `EEPathMachine(1, h1 map)`
 pub const EE_PATH_PM_NEW: i32 = 11;
 /// `delete` path machine `h0`
@@ -200,7 +198,15 @@ pub struct PathClock {
     pub speed: f32,
 }
 
+/// The search map and the two endpoint tiles in that map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Endpoints {
+    pub map: u64,
+    pub tiles: [(i32, i32); 2],
+}
+
 pub trait PathHost {
+    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
     fn clock(&self) -> PathClock;
     fn world_unit(&self, id: u32) -> u64;
     fn unit_stranded(&mut self, unit: u64);
@@ -767,9 +773,7 @@ impl PathManager {
         if from.0 == -10000 || from.1 == -10000 {
             return;
         }
-        let map = op(host, EE_PATH_MAP, &[], &[]) as u64;
-        let mut from = clamp(host, from);
-        let mut to = clamp(host, to);
+        let Endpoints { map, tiles: [mut from, mut to] } = host.endpoints(0, [from, to]);
         let mut started = false;
         let mut no_path = true;
         if use_graph {
@@ -1084,12 +1088,6 @@ impl PathManager {
         );
         s
     }
-}
-
-/// `ClampTile(gWorld.mMap, tile)`
-fn clamp(host: &mut dyn PathHost, tile: (i32, i32)) -> (i32, i32) {
-    let (_, io) = ask(host, EE_PATH_CLAMP, &[], &[tile.0 as i64, tile.1 as i64]);
-    (io.i[0] as i32, io.i[1] as i32)
 }
 
 // ---- the saved game
@@ -1909,6 +1907,26 @@ pub struct PathServices {
 }
 
 impl PathHost for PathServices {
+    fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints {
+        // Both current-map lookups are pure. The alternate-map callback may
+        // re-enter the simulation, so call it after releasing the borrow.
+        read_world(|world| {
+            let current = world.map();
+            let handle = current.map_or(0, |m| m.as_handle());
+            if map != 0 && map != handle {
+                return None;
+            }
+            Some(Endpoints {
+                map: handle,
+                tiles: current.map_or(tiles, |m| tiles.map(|tile| crate::astar::pm_apply::clamp(m, tile))),
+            })
+        })
+        .unwrap_or_else(|| Endpoints {
+            map,
+            tiles: tiles.map(|tile| (self.closest_tile)(map, crate::astar::pm_apply::tile_center(tile))),
+        })
+    }
+
     fn clock(&self) -> PathClock {
         let token = crate::astar::world_view::token();
         crate::world::WorldView::global(&token).map_or_else(PathClock::default, |w| PathClock {

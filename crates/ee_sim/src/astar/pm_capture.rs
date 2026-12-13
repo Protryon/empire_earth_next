@@ -371,6 +371,9 @@ mod tests {
 
     struct NoHost;
     impl PathHost for NoHost {
+        fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> crate::astar::pm::Endpoints {
+            crate::astar::pm::Endpoints { map, tiles }
+        }
         fn clock(&self) -> crate::astar::pm::PathClock {
             unreachable!()
         }

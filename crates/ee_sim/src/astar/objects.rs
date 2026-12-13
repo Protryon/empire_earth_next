@@ -403,6 +403,20 @@ impl AreaTable {
         }
     }
 
+    pub(crate) fn sector(&self, handle: u64) -> Option<&EeAStarSectorRecord> {
+        match &self.get(self.id_of(handle)?)?.payload {
+            AreaPayload::Sector(area) => Some(&area.rec),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn sub(&self, handle: u64) -> Option<&EeAStarSubSectorRecord> {
+        match &self.get(self.id_of(handle)?)?.payload {
+            AreaPayload::SubSector(area) => Some(&area.rec),
+            _ => None,
+        }
+    }
+
     pub(crate) fn sector_mut(&mut self, handle: u64) -> Option<&mut EeAStarSectorRecord> {
         let id = self.id_of(handle)?;
         match &mut self.arena.get_mut(id)?.payload {

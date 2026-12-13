@@ -7,28 +7,16 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-/// Clamp to the map containing the search. An explicit alternate map
-/// belongs to the game and can only be queried after the World borrow ends.
-pub(crate) fn clamp(services: &crate::astar::pm::PathServices, map: u64, x: i64, y: i64) -> (i64, i64) {
-    let point = ee_base::math::types::Ge3DPoint { x: x as i32 as f32 + 0.5, y: y as i32 as f32 + 0.5, z: 0.0 };
-    let tile = crate::world::game_hooks::with_world(|w| {
-        let m = w.map()?;
-        if map != 0 && map != m.as_handle() {
-            return None;
-        }
-        if m.tile(x, y).is_some() {
-            return Some((x, y));
-        }
-        let (tx, ty) = m.terrain.closest_tile_to_point(point);
-        Some((i64::from(tx), i64::from(ty)))
-    });
-    tile.unwrap_or_else(|| {
-        if map == 0 {
-            return (x, y);
-        }
-        let (tx, ty) = (services.closest_tile)(map, point);
-        (i64::from(tx), i64::from(ty))
-    })
+pub(super) fn tile_center((x, y): (i32, i32)) -> ee_base::math::types::Ge3DPoint {
+    ee_base::math::types::Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: 0.0 }
+}
+
+pub(super) fn clamp(map: &crate::world::Map, tile: (i32, i32)) -> (i32, i32) {
+    if map.tile(i64::from(tile.0), i64::from(tile.1)).is_some() {
+        tile
+    } else {
+        map.terrain.closest_tile_to_point(tile_center(tile))
+    }
 }
 
 /// `kGoalLocation`, `kGoalAttackUnit`; `kActionPrepareToMove`
