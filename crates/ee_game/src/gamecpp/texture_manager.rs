@@ -90,7 +90,13 @@ impl Manager {
                     if path.is_null() {
                         return status::NOT_FOUND;
                     }
-                    ee_base::fs::path_obj::path_find_file_status(path, name, spec)
+                    match ee_base::fs::path_obj::path_find_file_status(path, name) {
+                        Ok(found) => {
+                            *spec = found.into_raw();
+                            status::OK
+                        }
+                        Err(status) => status,
+                    }
                 }
             }
         }

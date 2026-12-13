@@ -7,7 +7,8 @@ use crate::fs::archive_obj::EeFsArchiveObj;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{
-    startup_directory, startup_volume, EeFsMemFileObj, EeFsSpec, EeFsString, TempSpec, EE_FS_KIND_MEMORY,
+    startup_directory, startup_volume, EeFsMemFileObj, EeFsSpec, EeFsString, FsFileMut, FsFileRef, TempSpec,
+    EE_FS_KIND_MEMORY,
 };
 use crate::fs::status;
 use crate::ustring::compare as ustring_compare;
@@ -20,11 +21,50 @@ fn rust_memory_file_new(spec: TempSpec, member: EeFsMemFile) -> *mut EeFsSpec {
     Box::into_raw(Box::new(EeFsMemFileObj::with_spec(spec, member))).cast()
 }
 
+/// Search results own both the specification and, for an archive, the
+/// decompressed bytes. The result remains usable after the path is replaced.
+pub enum FoundFile {
+    Disk(TempSpec),
+    Memory(Box<EeFsMemFileObj>),
+}
+
+impl FoundFile {
+    pub fn file(&self) -> FsFileRef<'_> {
+        match self {
+            Self::Disk(s) => FsFileRef::Spec(&s.0),
+            Self::Memory(m) => FsFileRef::Mem(m),
+        }
+    }
+
+    pub fn file_mut(&mut self) -> FsFileMut<'_> {
+        match self {
+            Self::Disk(s) => FsFileMut::Spec(&mut s.0),
+            Self::Memory(m) => FsFileMut::Mem(m),
+        }
+    }
+
+    /// For synchronous mixer calls only. Neither variant transfers ownership.
+    pub fn as_mut_ptr(&mut self) -> *mut EeFsSpec {
+        match self {
+            Self::Disk(s) => &mut s.0,
+            Self::Memory(m) => std::ptr::from_mut(&mut **m).cast(),
+        }
+    }
+
+    /// Transfer ownership to a legacy caller of FindFile.
+    pub fn into_raw(self) -> *mut EeFsSpec {
+        match self {
+            Self::Disk(s) => Box::into_raw(Box::new(s.into_inner())),
+            Self::Memory(m) => Box::into_raw(m).cast(),
+        }
+    }
+}
+
 /// Name a member before transferring the spec and contents to the returned file.
-pub(super) fn new_archive_member(archive: &EeFsArchiveObj, name: &EeFsString, member: EeFsMemFile) -> *mut EeFsSpec {
+pub(super) fn new_archive_member(archive: &EeFsArchiveObj, name: &EeFsString, member: EeFsMemFile) -> FoundFile {
     let mut spec = TempSpec::startup();
     archive.name_member(&mut spec.0, name);
-    rust_memory_file_new(spec, member)
+    FoundFile::Memory(Box::new(EeFsMemFileObj::with_spec(spec, member)))
 }
 
 /// An `FSPath` object (lle/FSPath.h): `UReferenceCounter`'s vtable pointer and count, then its Rust path.
@@ -55,15 +95,13 @@ pub fn spec_object_new() -> *mut EeFsSpec {
     rust_spec_new(&fresh.0)
 }
 
-/// Search the retained path. On failure the caller's output is unchanged.
+/// Search a retained legacy path. The result owns its file independently.
 ///
 /// # Safety
 /// `path` is a live counted `FSPath` with no concurrent mutation.
-pub unsafe fn path_find_file_status(path: *mut c_void, name: &CStr, out: &mut *mut EeFsSpec) -> i32 {
-    let name = crate::ustring::OwnedUString::from_bytes(name.to_bytes());
-    let mut directory = TempSpec::startup();
+pub unsafe fn path_find_file_status(path: *mut c_void, name: &CStr) -> Result<FoundFile, i32> {
     let object = &*path.cast::<PathObj>();
-    object.rust.find_file(&name, out, &mut directory.0)
+    object.rust.find_owned(name.to_bytes())
 }
 
 /// `new FSMemoryFile(member, true)` as its `FSFileSpec`.
@@ -87,37 +125,14 @@ pub unsafe fn delete_found_file(file: *mut c_void) {
     }
 }
 
-/// Retain a nonzero sound manager path.
-pub fn path_reference_handle(path: usize) {
-    if path != 0 {
-        // SAFETY: `path` is a live `FSPath` handle.
-        unsafe { crate::util::refcount::reference(path as *mut c_void) };
-    }
-}
-
-/// Release a nonzero sound manager path.
-pub fn path_dereference_handle(path: usize) {
-    if path != 0 {
-        // SAFETY: `path` is a live `FSPath` handle.
-        unsafe { crate::util::refcount::release(path as *mut c_void) };
-    }
-}
-
-/// Safe handle wrapper for finding a file in an `FSPath` handle. Returns 0 when not found or `path == 0`.
-pub fn path_find_file_handle(path: usize, name: &str) -> usize {
+/// Look up a file on a retained render or audio path. Reject embedded NULs as before.
+pub fn path_find_file_handle(path: usize, name: &str) -> Option<FoundFile> {
     if path == 0 {
-        return 0;
+        return None;
     }
-    let Ok(c) = CString::new(name) else {
-        return 0;
-    };
-    let mut found = std::ptr::null_mut();
-    // SAFETY: `path` is a live `FSPath` handle and `c` is NUL-terminated.
-    let r = unsafe { path_find_file_status(path as *mut c_void, &c, &mut found) };
-    if r != status::OK {
-        return 0;
-    }
-    found as usize
+    let name = CString::new(name).ok()?;
+    // SAFETY: the calling manager retains its counted path through the lookup.
+    unsafe { path_find_file_status(path as *mut c_void, &name) }.ok()
 }
 
 /// Safe handle wrapper for `delete_found_file` (`file == 0` is a no-op).
@@ -199,6 +214,21 @@ impl EeFsPath {
     /// `FindFile(inName, outFile, outDirectory)`: the directories first, then the archives; a new `FSFileSpec` (or a
     /// memory file named after its archive) in `*out_file`; kErrorNotFound when neither has it.
     pub fn find_file(&self, name: &EeFsString, out_file: &mut *mut EeFsSpec, out_directory: &mut EeFsSpec) -> i32 {
+        match self.lookup(name, out_directory) {
+            Ok(file) => {
+                *out_file = file.into_raw();
+                status::OK
+            }
+            Err(status) => status,
+        }
+    }
+
+    pub fn find_owned(&self, name: &[u8]) -> Result<FoundFile, i32> {
+        let name = crate::ustring::OwnedUString::from_bytes(name);
+        self.lookup(&name, &mut TempSpec::startup().0)
+    }
+
+    fn lookup(&self, name: &EeFsString, out_directory: &mut EeFsSpec) -> Result<FoundFile, i32> {
         let mut file = TempSpec::startup();
         let mut member: Option<EeFsMemFile> = None;
         let mut archive = 0usize;
@@ -213,16 +243,16 @@ impl EeFsPath {
             startup_volume(),
             startup_directory(),
         );
-        if result == status::OK {
-            if let Some(member) = member {
-                let mut lowered = crate::ustring::OwnedUString::from_bytes(name.bytes());
-                lowered.change_case(false);
-                *out_file = new_archive_member(&self.archives[archive], &lowered, member);
-            } else {
-                *out_file = rust_spec_new(&file.0);
-            }
+        if result != status::OK {
+            return Err(result);
         }
-        result
+        if let Some(member) = member {
+            let mut lowered = crate::ustring::OwnedUString::from_bytes(name.bytes());
+            lowered.change_case(false);
+            Ok(new_archive_member(&self.archives[archive], &lowered, member))
+        } else {
+            Ok(FoundFile::Disk(TempSpec::clone_from(&file.0)))
+        }
     }
 
     /// `FindFile(inName)`: whether the path has the file (the found file deleted).

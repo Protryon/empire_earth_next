@@ -5,8 +5,7 @@
 use core::cell::RefCell;
 use core::ffi::{c_void, CStr};
 
-use ee_base::fs::spec::{EeFsSpec, TempSpec};
-use ee_base::fs::CppFile;
+use ee_base::fs::path_obj::FoundFile;
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::units::goal_obj::{ee_units_goal_register_host, EeUnitsGoalBase};
@@ -38,42 +37,34 @@ mod sys {
     pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_target;
 }
 
-struct UnitScript(*mut EeFsSpec);
+struct UnitScript(Option<FoundFile>);
 impl ScriptFile for UnitScript {
     fn find(&mut self, name: &[u8]) -> bool {
-        let name = ee_base::ustring::OwnedUString::from_bytes(name);
-        let mut dir = TempSpec::startup();
-        let result = super::startup::with_data_path(|path| path.find_file(&name, &mut self.0, &mut dir.0))
-            .unwrap_or(ee_base::fs::status::NOT_FOUND);
-        result == 0 && !self.0.is_null()
+        self.0 = super::startup::with_data_path(|path| path.find_owned(name).ok()).flatten();
+        self.0.is_some()
     }
     fn open(&mut self) -> bool {
-        CppFile(self.0.cast()).open(FILE_ACCESS_READ) == 0
+        self.0.as_mut().is_some_and(|f| f.file_mut().open(FILE_ACCESS_READ) == 0)
     }
     fn length(&self) -> u32 {
         let mut len = 0;
-        CppFile(self.0.cast()).length(&mut len);
+        if let Some(f) = &self.0 {
+            f.file().length(&mut len);
+        }
         len
     }
     fn read_bytes(&mut self, bytes: &mut [u8]) {
-        CppFile(self.0.cast()).as_file_mut().read_bytes(bytes);
-    }
-    fn close(&mut self) {
-        let file = std::mem::replace(&mut self.0, std::ptr::null_mut());
-        if !file.is_null() {
-            CppFile(file.cast()).close();
-            ee_base::fs::path_obj::delete_found_file_handle(file as usize);
+        if let Some(f) = &mut self.0 {
+            f.file_mut().read_bytes(bytes);
         }
     }
-}
-impl Drop for UnitScript {
-    fn drop(&mut self) {
-        self.close();
+    fn close(&mut self) {
+        self.0 = None;
     }
 }
 
 pub fn load_unit_script(name: &[u8]) -> Option<Vec<u8>> {
-    read_script(&mut UnitScript(std::ptr::null_mut()), name)
+    read_script(&mut UnitScript(None), name)
 }
 
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.

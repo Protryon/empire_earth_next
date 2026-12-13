@@ -672,7 +672,15 @@ mod tests {
         let name = crate::ustring::OwnedUString::from_bytes(b"A.TXT");
         assert_eq!(path.find_file(&name, &mut found, &mut source.0), status::OK);
         assert_eq!(source.0.file.bytes(), b"t.ssa");
+        let mut owned = path.find_owned(b"A.TXT").unwrap();
+        assert!(matches!(path.find_owned(b"absent"), Err(status::NOT_FOUND)));
         drop(path);
+        assert_eq!(owned.file().file_name_bytes(), b"a.txt");
+        assert_eq!(owned.file_mut().open(1), status::OK);
+        let mut prefix = [0; 5];
+        assert_eq!(owned.file_mut().read_bytes(&mut prefix), (status::OK, Some(5)));
+        assert_eq!(&prefix, b"hello");
+        assert_eq!(owned.file_mut().close(), status::OK);
         // A found memory file owns both its lowered name and its decompressed bytes.
         let file = crate::fs::CppFile(found.cast());
         assert_eq!(file.file_name_bytes(), b"a.txt");

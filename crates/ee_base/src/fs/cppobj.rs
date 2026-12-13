@@ -50,7 +50,7 @@ pub fn archive_find_file(a: &EeFsArchiveObj, name: &EeFsString, out: &mut *mut c
     lower.change_case(false);
     let (result, member) = a.find_member(lower.bytes());
     if let Some(member) = member {
-        *out = crate::fs::path_obj::new_archive_member(a, &lower, member).cast();
+        *out = crate::fs::path_obj::new_archive_member(a, &lower, member).into_raw().cast();
     }
     result
 }
