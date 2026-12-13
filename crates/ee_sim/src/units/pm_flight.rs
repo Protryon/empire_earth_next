@@ -221,7 +221,7 @@ pub fn rate(group: Option<&EeUnitsActiveGroupFields>, stats: &EeUnitsUnitClassUp
 
 /// A single snapshot for all rates used by one decision. Group membership
 /// can change between decisions, so keep the borrow local to this call.
-fn rates_in<const N: usize>(w: &crate::World, u: &crate::world::Unit, which: [i32; N]) -> [f32; N] {
+pub(super) fn rates_in<const N: usize>(w: &crate::World, u: &crate::world::Unit, which: [i32; N]) -> [f32; N] {
     let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id.raw_u64())) else { return [0.; N] };
     let group = u.complex.mActiveGroup.and_then(|id| w.groups().get(id)).map(|g| &g.fields);
     which.map(|key| rate(group, &stats.fields, key))
@@ -235,6 +235,61 @@ pub(super) fn unit_rates<const N: usize>(unit: u64, which: [i32; N]) -> [f32; N]
 #[cfg(not(test))]
 pub fn unit_rate(unit: u64, which: i32) -> f32 {
     unit_rates(unit, [which])[0]
+}
+
+pub(super) fn turn_input_in(
+    w: &crate::World,
+    u: &crate::world::Unit,
+    cls: Option<&crate::world::UnitClass>,
+    facing: bool,
+) -> crate::units::physics::EeUnitsTurnIn {
+    let [accel, max, inverse_accel] = rates_in(
+        w,
+        u,
+        [
+            EE_UNITS_PM_RATE_ANGULAR_ACCELERATION,
+            EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY,
+            EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION,
+        ],
+    );
+    let class = cls.filter(|_| facing);
+    crate::units::physics::EeUnitsTurnIn {
+        accel,
+        max,
+        inverse_accel,
+        rate: u.complex.mAngularVelocity.yaw,
+        use_facing: u8::from(facing),
+        broadside: u8::from(class.is_some_and(|c| c.fields.mFiresBroadside)),
+        facing_offset: class.map_or(0., |c| c.fields.mFacingOffset),
+        ..Default::default()
+    }
+}
+
+pub(super) fn speed_input_in(
+    w: &crate::World,
+    u: &crate::world::Unit,
+    cls: Option<&crate::world::UnitClass>,
+    helicopter: bool,
+) -> crate::units::physics::EeUnitsSpeedIn {
+    let [max_speed, accel, inverse_accel] = rates_in(
+        w,
+        u,
+        [EE_UNITS_PM_RATE_MAX_VELOCITY, EE_UNITS_PM_RATE_ACCELERATION, EE_UNITS_PM_RATE_INVERSE_ACCELERATION],
+    );
+    let path = u.waypoints.as_deref();
+    let waypoints = path.map_or(0, |p| p.len() as i32);
+    let path_length = path.filter(|_| waypoints >= 2).and_then(|p| p.path_start()).map_or(0., |(_, len)| len);
+    crate::units::physics::EeUnitsSpeedIn {
+        speed: u.complex.mVelocity,
+        max_speed,
+        accel,
+        inverse_accel,
+        yaw_rate: u.complex.mAngularVelocity.yaw,
+        slope_penalty: cls.filter(|_| !helicopter).map_or(0., |c| c.fields.mSlopeSpeedPenalty),
+        waypoints,
+        path_length,
+        ..Default::default()
+    }
 }
 
 #[cfg(test)]

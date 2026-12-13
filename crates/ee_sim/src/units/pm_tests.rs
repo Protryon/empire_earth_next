@@ -448,6 +448,57 @@ fn the_kinds_are_the_singletons_order() {
 }
 
 #[test]
+fn idle_dispatch_keeps_pending_contacts_roll_and_collision_time() {
+    let mut unit = crate::world::Unit::new(true);
+    unit.unit.mHitPoints = 1;
+    unit.complex.mCurrentPhysicsAction = 3;
+    unit.complex.mIsCollidable = 1;
+    unit.complex.mVelocity = -0.;
+    let idle = StepInputs::from_unit(&unit);
+    assert!(idle.alive && idle.stationary && !idle.after_step_pending);
+    unit.add_contact_head(9);
+    assert!(StepInputs::from_unit(&unit).after_step_pending);
+    unit.complex.mIsCollidable = 0;
+    assert!(!StepInputs::from_unit(&unit).after_step_pending);
+    unit.complex.mRoll = 0.3;
+    assert!(StepInputs::from_unit(&unit).after_step_pending);
+    unit.complex.mRoll = 0.;
+    unit.complex.mCollisionResolutionCount = 1.;
+    unit.complex.mAngularVelocity.yaw = 0.01;
+    let moving = StepInputs::from_unit(&unit);
+    assert!(moving.after_step_pending && !moving.stationary);
+}
+
+#[test]
+fn turning_and_speed_inputs_follow_the_live_class_and_waypoints() {
+    use crate::units::pm_flight::{speed_input_in, turn_input_in};
+    let mut world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    let mut class = crate::world::UnitClass::new();
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mAcceleration = 1.25;
+    stats.fields.mMaxAngularVelocity = 1.5;
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.complex.mAngularVelocity.yaw = -0.125;
+    unit.complex.mVelocity = 2.;
+    class.fields.mSlopeSpeedPenalty = 0.25;
+    class.fields.mFiresBroadside = true;
+    class.fields.mFacingOffset = 0.5;
+    unit.waypoints = Some(Box::default());
+    unit.waypoints.as_mut().unwrap().add([3., 4., 0.], [0.; 3]);
+    let first = speed_input_in(&world, &unit, Some(&class), false);
+    assert_eq!((first.speed, first.accel, first.slope_penalty), (2., 1.25, 0.25));
+    assert_eq!((first.waypoints, first.path_length), (1, 0.));
+    unit.waypoints.as_mut().unwrap().add([3., 4., 2.], [0.; 3]);
+    let next = speed_input_in(&world, &unit, Some(&class), true);
+    assert_eq!((next.waypoints, next.path_length, next.slope_penalty), (2, 7., 0.));
+    let aim = turn_input_in(&world, &unit, Some(&class), true);
+    assert_eq!((aim.max, aim.rate, aim.broadside, aim.facing_offset), (1.5, -0.125, 1, 0.5));
+    let forward = turn_input_in(&world, &unit, Some(&class), false);
+    assert_eq!((forward.broadside, forward.facing_offset), (0, 0.));
+}
+
+#[test]
 fn the_projectile_and_missile_steps_are_the_hosts() {
     let mut w = World::new();
     let p = w.add(ident(), 0.1);

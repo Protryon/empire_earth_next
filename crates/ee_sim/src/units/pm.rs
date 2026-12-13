@@ -173,6 +173,42 @@ pub struct EeUnitsPmTile {
     pub height: f32,
 }
 
+/// Steady turns use individual statistics, even in a group moving together.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SteadyTurnInputs {
+    pub accel: f32,
+    pub max: f32,
+    pub rate: f32,
+    pub order: u32,
+    pub command: u32,
+    pub location: GeTransformation,
+}
+
+/// Dispatch-only facts, sampled before a step begins. A moving step or
+/// any bob callback invalidates the initial collision state.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct StepInputs {
+    pub action: u32,
+    pub stationary: bool,
+    pub alive: bool,
+    pub after_step_pending: bool,
+}
+
+impl StepInputs {
+    pub(super) fn from_unit(u: &crate::world::Unit) -> Self {
+        let cx = &u.complex;
+        let action = cx.mCurrentPhysicsAction;
+        Self {
+            action,
+            stationary: action == 3 && cx.mVelocity == 0. && cx.mAngularVelocity.yaw == 0.,
+            alive: u.unit.mHitPoints > 0,
+            after_step_pending: cx.mRoll != 0.
+                || cx.mCollisionResolutionCount != 0.
+                || (cx.mIsCollidable != 0 && !u.contacts().is_empty()),
+        }
+    }
+}
+
 /// The C++ the models call. Units are `EEComplexUnit*` (`obj`), plain units `EEUnit*`, tiles `RTSTile*`, nodes the
 /// lists' node pointers (walked live, as the C++ walked them).
 pub trait PmHost {
@@ -185,6 +221,21 @@ pub trait PmHost {
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit;
     fn with_cx(&mut self, obj: u64, f: &mut dyn FnMut(&EeUnitsComplexUnitFields));
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut EeUnitsComplexUnitFields));
+    fn step_inputs(&mut self, obj: u64) -> StepInputs {
+        let mut action = 0;
+        let mut speed = 0.;
+        self.with_cx(obj, &mut |cx| {
+            action = cx.mCurrentPhysicsAction;
+            speed = cx.mVelocity;
+        });
+        StepInputs {
+            action,
+            stationary: action == 3 && speed == 0. && self.angular_velocity(obj).yaw == 0.,
+            alive: action <= 5 || self.hit_points(obj) > 0,
+            // Hosts without a combined read check contacts in after_step.
+            after_step_pending: true,
+        }
+    }
     /// `(mUnitID, mTileX, mTileY)` from `RTSUnit`.
     fn rts_summary(&mut self, obj: u64) -> (u32, i32, i32);
     /// `mHitPoints` from `EEUnit`.
@@ -223,9 +274,61 @@ pub trait PmHost {
     fn turn_rates(&mut self, obj: u64) -> [f32; 3] {
         [self.angular_acceleration(obj), self.max_angular_velocity(obj), self.inverse_angular_acceleration(obj)]
     }
-    /// Maximum, acceleration and inverse acceleration for a speed decision.
-    fn speed_rates(&mut self, obj: u64) -> [f32; 3] {
-        [self.max_velocity(obj), self.acceleration(obj), self.inverse_acceleration(obj)]
+    fn steady_turn_inputs(&mut self, obj: u64) -> SteadyTurnInputs {
+        let stats = self.stats(obj);
+        let rate = self.angular_velocity(obj).yaw;
+        let mut order = 0;
+        self.with_cx(obj, &mut |cx| order = cx.mCurrentPhysicsOrder);
+        SteadyTurnInputs {
+            accel: stats.angular_acceleration,
+            max: stats.max_angular_velocity,
+            rate,
+            order,
+            command: self.command_type(obj),
+            location: self.location(obj),
+        }
+    }
+    /// The instantaneous inputs for one turn. The tick and target come from the caller.
+    fn turn_input(&mut self, obj: u64, facing: bool) -> EeUnitsTurnIn {
+        let [accel, max, inverse_accel] = self.turn_rates(obj);
+        let rate = self.angular_velocity(obj).yaw;
+        let class = self.class(obj);
+        EeUnitsTurnIn {
+            accel,
+            max,
+            inverse_accel,
+            rate,
+            use_facing: u8::from(facing),
+            broadside: u8::from(facing && class.fires_broadside != 0),
+            facing_offset: if facing { class.facing_offset } else { 0. },
+            ..Default::default()
+        }
+    }
+    /// Motion and waypoint inputs, before a terrain query can re-enter the host.
+    fn speed_input(&mut self, obj: u64, helicopter: bool) -> EeUnitsSpeedIn {
+        let class = self.class(obj);
+        let mut speed = 0.;
+        self.with_cx(obj, &mut |cx| speed = cx.mVelocity);
+        let mut i = EeUnitsSpeedIn {
+            speed,
+            max_speed: self.max_velocity(obj),
+            accel: self.acceleration(obj),
+            inverse_accel: self.inverse_acceleration(obj),
+            yaw_rate: self.angular_velocity(obj).yaw,
+            slope_penalty: if helicopter { 0. } else { class.slope_penalty },
+            waypoints: self.waypoint_count(obj),
+            ..Default::default()
+        };
+        if i.waypoints >= 2 {
+            self.path_length(obj, &mut i.path_length);
+        }
+        i
+    }
+    /// The beginning and destination of a single movement leg.
+    fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
+        let t = self.location(obj);
+        let mut target = Ge3DPoint::default();
+        (self.next_waypoint(obj, &mut target) == 0).then_some((t, target))
     }
     /// `mWaypoints.size()`
     fn waypoint_count(&mut self, obj: u64) -> i32;
@@ -540,23 +643,32 @@ impl Ctx<'_> {
 /// `EEPhysicsModel::Step`: the step of the unit's physics action, then the after-step work (not after action 2,
 /// nor for a dead unit in another action).
 pub fn step(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let action = rd!(c, u, mCurrentPhysicsAction);
-    step_action(c, k, u, action);
+    let input = c.h.step_inputs(u.obj);
+    step_action(c, k, u, input);
 }
 
-fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, action: u32) {
-    match action {
+fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, input: StepInputs) {
+    match input.action {
         0 => step0(c, k, u),
         1 => step1(c, k, u),
         2 => {
             step2(c, k, u);
             return;
         }
-        3 => step3(c, k, u),
-        4 => step4(c, k, u),
+        // Step3 re-bobs a stopped ship. Other stopped kinds have no
+        // callback here, so the initial collision predicate is still valid.
+        3 if input.stationary && k != Kind::Helicopter => {
+            if matches!(k, Kind::Naval | Kind::Spaceship) {
+                remove_bob(c, k, u);
+                apply_bob(c, k, u);
+            } else if !input.after_step_pending {
+                return;
+            }
+        }
+        3 | 4 => step4(c, k, u),
         5 => step5(c, k, u),
         _ => {
-            if hit_points(c, u) <= 0 {
+            if !input.alive || !input.after_step_pending {
                 return;
             }
         }
@@ -605,17 +717,6 @@ pub(crate) fn step2(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
         Kind::Helicopter => crate::units::pm_air::heli_step2(c, k, u),
         Kind::Projectile => c.h.projectile_step2(u.obj),
         Kind::Missile | Kind::Spaceship => {}
-    }
-}
-
-/// `EEPhysicsModel::Step3` (no override): re-bobs a unit that stands still (not under the helicopter model), else
-/// brakes it as `Step4`.
-pub(crate) fn step3(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    if rd!(c, u, mVelocity) == 0.0 && c.h.angular_velocity(u.obj).yaw == 0.0 && k != Kind::Helicopter {
-        remove_bob(c, k, u);
-        apply_bob(c, k, u);
-    } else {
-        step4(c, k, u);
     }
 }
 
@@ -742,10 +843,17 @@ pub(crate) fn accelerate(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, distance: f32, 
     if k == Kind::SeaAnimal {
         return crate::units::pm_ground::sea_animal_accelerate(c, k, u, distance, turn);
     }
-    let speed = rd!(c, u, mVelocity);
-    let max_speed = c.h.max_velocity(u.obj);
-    let accel = c.h.acceleration(u.obj);
-    let mode = speed_mode(c, k, u, distance, turn);
+    let (speed, max_speed, accel, mode) = if matches!(k, Kind::Airplane | Kind::AirAnimal) {
+        let speed = rd!(c, u, mVelocity);
+        let max_speed = c.h.max_velocity(u.obj);
+        let accel = c.h.acceleration(u.obj);
+        (speed, max_speed, accel, speed_mode(c, k, u, distance, turn))
+    } else {
+        let helicopter = k == Kind::Helicopter;
+        let input = c.h.speed_input(u.obj, helicopter);
+        let mode = speed_mode_for(c, u, helicopter, distance, turn, input);
+        (input.speed, input.max_speed, input.accel, mode)
+    };
     accelerate_with(c, u, speed, max_speed, accel, distance, mode)
 }
 
@@ -779,19 +887,6 @@ pub fn compute_roll(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
 
 // ---- the base model's arithmetic leaves (with their USST notes)
 
-fn turn_in(c: &mut Ctx, u: EeUnitsPmUnit) -> EeUnitsTurnIn {
-    let [accel, max, inverse_accel] = c.h.turn_rates(u.obj);
-    EeUnitsTurnIn {
-        tick_seconds: c.t.tick_seconds,
-        ticks_per_second: c.t.ticks_per_second,
-        accel,
-        max,
-        inverse_accel,
-        rate: c.h.angular_velocity(u.obj).yaw,
-        ..Default::default()
-    }
-}
-
 /// `TurnTowardAngle`: (the angle left, the new rate, the new heading).
 pub(crate) fn turn_toward_angle(
     c: &mut Ctx,
@@ -800,13 +895,11 @@ pub(crate) fn turn_toward_angle(
     target: f32,
     flag: bool,
 ) -> (f32, f32, f32) {
-    let mut i = turn_in(c, u);
-    let class = c.h.class(u.obj);
+    let mut i = c.h.turn_input(u.obj, flag);
+    i.tick_seconds = c.t.tick_seconds;
+    i.ticks_per_second = c.t.ticks_per_second;
     i.current = current;
     i.target = target;
-    i.use_facing = u8::from(flag);
-    i.broadside = u8::from(flag && class.fires_broadside != 0);
-    i.facing_offset = if flag { class.facing_offset } else { 0.0 };
     let t = physics::turn_toward_angle(&i);
     if c.h.noting() {
         let words = [
@@ -847,29 +940,17 @@ pub(crate) fn turn_toward_base(
 /// `SteadyTurn`: (0, the new rate, the new heading).
 pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32, f32) {
     let step = c.t.tick_seconds;
-    let stats = c.h.stats(u.obj);
-    let rate = c.h.angular_velocity(u.obj).yaw;
-    let state = rd!(c, u, mCurrentPhysicsOrder);
-    let command = c.h.command_type(u.obj);
-    let location = c.h.location(u.obj);
+    let SteadyTurnInputs { accel, max, rate, order, command, location } = c.h.steady_turn_inputs(u.obj);
     let current = heading(&location);
-    let t = physics::steady_turn(
-        rate,
-        current,
-        step,
-        stats.angular_acceleration,
-        stats.max_angular_velocity,
-        state as i32,
-        command,
-    );
+    let t = physics::steady_turn(rate, current, step, accel, max, order as i32, command);
     if c.h.noting() {
         let words = [
             bits(step),
-            bits(stats.angular_acceleration),
-            bits(stats.max_angular_velocity),
+            bits(accel),
+            bits(max),
             bits(rate),
             bits(current),
-            state as u32,
+            order,
             command,
             bits(t.rate),
             bits(t.heading),
@@ -881,12 +962,14 @@ pub(crate) fn steady_turn(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32, f32) {
 
 /// `SpinDown`: (the new rate, the new heading).
 pub(crate) fn spin_down(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32) {
-    let step = c.t.tick_seconds;
-    let rate = c.h.angular_velocity(u.obj).yaw;
     let location = c.h.location(u.obj);
-    let current = heading(&location);
-    let accel = c.h.angular_acceleration(u.obj);
-    let max = c.h.max_angular_velocity(u.obj);
+    spin_down_at(c, u, &location)
+}
+
+pub(crate) fn spin_down_at(c: &mut Ctx, u: EeUnitsPmUnit, location: &GeTransformation) -> (f32, f32) {
+    let step = c.t.tick_seconds;
+    let current = heading(location);
+    let EeUnitsTurnIn { rate, accel, max, .. } = c.h.turn_input(u.obj, false);
     let t = physics::spin_down(rate, current, step, accel, max);
     if c.h.noting() {
         let words = [bits(step), bits(accel), bits(max), bits(rate), bits(current), bits(t.rate), bits(t.heading)];
@@ -1011,26 +1094,20 @@ pub(crate) fn accelerate_with(
 
 /// `EEPMSpeedMode` (`helicopter`: `EEPMHelicopter::SpeedMode`).
 pub(crate) fn speed_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, helicopter: bool, distance: f32, turn: f32) -> i32 {
-    let class = c.h.class(u.obj);
-    let speed = rd!(c, u, mVelocity);
-    let [max_speed, accel, inverse_accel] = c.h.speed_rates(u.obj);
-    let mut i = EeUnitsSpeedIn {
-        tick_seconds: c.t.tick_seconds,
-        ticks_per_second: c.t.ticks_per_second,
-        speed,
-        max_speed,
-        accel,
-        inverse_accel,
-        yaw_rate: c.h.angular_velocity(u.obj).yaw,
-        slope_penalty: if helicopter { 0.0 } else { class.slope_penalty },
-        waypoints: c.h.waypoint_count(u.obj),
-        path_length: 0.0,
-        terrain_pitch: 0.0,
-    };
-    // the reads the mode makes only when it needs them
-    if i.waypoints >= 2 {
-        c.h.path_length(u.obj, &mut i.path_length);
-    }
+    let input = c.h.speed_input(u.obj, helicopter);
+    speed_mode_for(c, u, helicopter, distance, turn, input)
+}
+
+fn speed_mode_for(
+    c: &mut Ctx,
+    u: EeUnitsPmUnit,
+    helicopter: bool,
+    distance: f32,
+    turn: f32,
+    mut i: EeUnitsSpeedIn,
+) -> i32 {
+    i.tick_seconds = c.t.tick_seconds;
+    i.ticks_per_second = c.t.ticks_per_second;
     if !helicopter && i.slope_penalty < 1.0 {
         let location = c.h.location(u.obj);
         i.terrain_pitch = c.h.terrain_pitch(&location);
@@ -1046,7 +1123,7 @@ pub(crate) fn speed_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, helicopter: bool, d
             bits(i.accel),
             bits(i.inverse_accel),
             bits(i.yaw_rate),
-            if helicopter { 0 } else { bits(class.slope_penalty) },
+            bits(i.slope_penalty),
             i.waypoints as u32,
             bits(if i.waypoints >= 2 { i.path_length } else { distance }),
             bits(i.terrain_pitch),
@@ -1601,9 +1678,9 @@ pub fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
         let unit = h.view(obj);
         let t = h.tick();
         let mut ctx = Ctx { h, t };
-        let action = rd!(&mut ctx, unit, mCurrentPhysicsAction);
-        step_action(&mut ctx, k, unit, action);
-        action
+        let input = ctx.h.step_inputs(obj);
+        step_action(&mut ctx, k, unit, input);
+        input.action
     });
     if crate::app::capture_record::active() {
         crate::units::pm_host::note_step(kind, obj, action as u32);

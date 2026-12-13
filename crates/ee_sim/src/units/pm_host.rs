@@ -292,6 +292,9 @@ impl PmHost for Game {
     fn with_cx_mut(&mut self, obj: u64, f: &mut dyn FnMut(&mut crate::units::unit_fields::EeUnitsComplexUnitFields)) {
         crate::units::rec::with_unit_mut(obj, |u| f(&mut u.complex));
     }
+    fn step_inputs(&mut self, obj: u64) -> crate::units::pm::StepInputs {
+        read_unit(obj, crate::units::pm::StepInputs::from_unit).unwrap_or_default()
+    }
     fn rts_summary(&mut self, obj: u64) -> (u32, i32, i32) {
         crate::units::rec::with_unit(obj, |u| (u.rts.mUnitID as u32, u.rts.mTileX as i32, u.rts.mTileY as i32))
             .unwrap_or((0, 0, 0))
@@ -413,14 +416,38 @@ impl PmHost for Game {
             ],
         )
     }
-    fn speed_rates(&mut self, obj: u64) -> [f32; 3] {
-        use crate::units::pm_flight::*;
-        unit_rates(
-            obj,
-            [EE_UNITS_PM_RATE_MAX_VELOCITY, EE_UNITS_PM_RATE_ACCELERATION, EE_UNITS_PM_RATE_INVERSE_ACCELERATION],
-        )
+    fn steady_turn_inputs(&mut self, obj: u64) -> crate::units::pm::SteadyTurnInputs {
+        with_unit(obj, |u| {
+            let (accel, max) = u.stats().map_or((0., 0.), |s| {
+                let f = &s.upgrade().fields;
+                (f.mAngularAcceleration, f.mMaxAngularVelocity)
+            });
+            let cx = u.complex_fields();
+            crate::units::pm::SteadyTurnInputs {
+                accel,
+                max,
+                rate: cx.mAngularVelocity.yaw,
+                order: cx.mCurrentPhysicsOrder,
+                command: u.command_type(),
+                location: GeTransformation { m: u.transform() },
+            }
+        })
+    }
+    fn turn_input(&mut self, obj: u64, facing: bool) -> crate::units::physics::EeUnitsTurnIn {
+        with_unit_and_class(obj, |w, u, cls| pm_flight::turn_input_in(w, u, cls, facing))
+            .unwrap_or(crate::units::physics::EeUnitsTurnIn { use_facing: u8::from(facing), ..Default::default() })
+    }
+    fn speed_input(&mut self, obj: u64, helicopter: bool) -> crate::units::physics::EeUnitsSpeedIn {
+        with_unit_and_class(obj, |w, u, cls| pm_flight::speed_input_in(w, u, cls, helicopter)).unwrap_or_default()
     }
     // the waypoints: Rust's list (waypoints.rs); `obj` is the model's live complex unit
+    fn waypoint_leg(&mut self, obj: u64) -> Option<(GeTransformation, Ge3DPoint)> {
+        read_unit(obj, |u| {
+            let next = u.waypoints.as_deref()?.front()?;
+            Some((u.physical_model.location, point(next.location)))
+        })
+        .flatten()
+    }
     fn waypoint_count(&mut self, obj: u64) -> i32 {
         read_unit(obj, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as i32)).unwrap_or(0)
     }
@@ -508,14 +535,14 @@ impl PmHost for Game {
     }
     fn gather_resource(&mut self, obj: u64) -> u64 {
         let g = goal_state(obj);
-        if g == 0 || self.goal_kind(obj) != GOAL_GATHER {
+        if g == 0 || goal_kind_of(g) != GOAL_GATHER {
             return 0;
         }
         goal(ASK_GATHER_RESOURCE, g)
     }
     fn build_target(&mut self, obj: u64) -> u64 {
         let g = goal_state(obj);
-        if g == 0 || self.goal_kind(obj) != GOAL_BUILD_REPAIR {
+        if g == 0 || goal_kind_of(g) != GOAL_BUILD_REPAIR {
             return 0;
         }
         goal(ASK_BUILD_TARGET, g)
