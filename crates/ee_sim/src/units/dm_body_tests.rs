@@ -200,3 +200,40 @@ fn unregistering_frees_the_players_doppelgangers_everywhere() {
     assert_eq!(w.tiles[&tile(1, 0)], [601]);
     assert_eq!(w.freed, [600]);
 }
+
+#[test]
+fn interleaved_loads_keep_their_own_file_positions_and_last_fields() {
+    use ee_base::fs::field_io::{BufferIo, END_OF_FILE};
+
+    let mut outer = DmFile::new(BufferIo::reader(vec![2, 0x78, 0x56, 0x34, 0xf2, 0xfe, 0xff, 0xff, 0xff]));
+    let mut inner = DmFile::new(BufferIo::reader(vec![0, 7, 0, 0, 0]));
+    assert_eq!(outer.read_flag(), 0);
+    assert_eq!(outer.read_value(), 0);
+    assert_eq!(inner.read_flag(), 0);
+    assert_eq!(inner.read_value(), 0);
+    assert_eq!(outer.read_coordinate(), 0);
+    assert_eq!(inner.read_coordinate(), END_OF_FILE);
+
+    assert_eq!((outer.flag, outer.value, outer.coordinate), (2, 0xf2345678, -2));
+    assert_eq!((inner.flag, inner.value, inner.coordinate), (0, 7, 0));
+    assert_eq!((outer.file.position, inner.file.position), (9, 5));
+}
+
+#[test]
+fn save_fields_use_one_byte_for_the_flag_and_four_for_each_id() {
+    use ee_base::fs::field_io::{BufferIo, FAILED};
+
+    let mut out = DmFile::new(BufferIo { write_limit: 9, ..BufferIo::writer() });
+    assert_eq!(out.write_flag(true), 0);
+    assert_eq!(out.write_id(0x12345678), 0);
+    assert_eq!(out.write_id(u32::MAX), 0);
+    assert_eq!(out.write_flag(false), FAILED);
+    assert_eq!(out.file.bytes, [1, 0x78, 0x56, 0x34, 0x12, 0xff, 0xff, 0xff, 0xff]);
+}
+
+#[test]
+fn failed_file_binding_stops_before_reading_or_allocating() {
+    let mut w = World::default().answer(EE_UNITS_DM_SET_FILE, 0, 0, 9);
+    assert_eq!(load(&mut w, 0, 1, 0), 0);
+    assert_eq!(w.log, [(EE_UNITS_DM_SET_FILE, 0, 0, 0)]);
+}
