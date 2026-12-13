@@ -863,8 +863,7 @@ fn push_axes_are_mutated_together_and_unchanged_zero_keeps_its_sign() {
 
 #[test]
 fn collision_rest_threshold_is_strict_for_mobile_units() {
-    let mut cx = EeUnitsComplexUnitFields::default();
-    cx.mPushVelocityX = -TURN_EPSILON;
+    let mut cx = EeUnitsComplexUnitFields { mPushVelocityX: -TURN_EPSILON, ..Default::default() };
     assert!(!linear_rest(&cx, 1.));
     assert!(linear_rest(&cx, 0.));
     cx.mPushVelocityX *= 0.5;
