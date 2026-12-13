@@ -1439,13 +1439,13 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         EE_UNITS_EU_MAP_SIZE => map_size(b),
         crate::units::eu_hit::EE_UNITS_EU_STATS_RESET | crate::units::eu_hit::EE_UNITS_EU_HAS_UNITS_STATE => {
             let Some(pid) = u8::try_from(b).ok().and_then(crate::ids::PlayerId::new) else { return Some(0) };
-            let reset = op == crate::units::eu_hit::EE_UNITS_EU_STATS_RESET;
+            let is_reset = op == crate::units::eu_hit::EE_UNITS_EU_STATS_RESET;
             let (player, has_state) = crate::world::game_hooks::with_world(|w| {
-                let has_state = !reset
+                let has_state = !is_reset
                     && w.player(pid).and_then(|p| p.computer()).is_some_and(|cp| cp.objects.mUnitsState.is_some());
                 (w.player_handle(pid), has_state)
             });
-            if reset && player != 0 {
+            if is_reset && player != 0 {
                 crate::units::player_stats::player_record(player, 1, c as i32 as i64, 1);
             }
             i64::from(has_state)
