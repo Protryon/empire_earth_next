@@ -434,6 +434,15 @@ fn a_unit_by_id_is_the_stores_object() {
     let t = read_token();
     assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
     assert!(UnitView::by_id(&t, id + 1).is_none());
+    // Simulate a disagreement between the saved index and the plain-state
+    // store, then an absent index and finally a stale store entry.
+    let saved = crate::ids::SavedUnitId::new(id);
+    crate::world::game_hooks::with_world_mut(|w| w.units_mut().register_saved_id(saved, f.tree_id));
+    assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(f.tree_addr as u64));
+    crate::world::game_hooks::with_world_mut(|w| w.units_mut().unregister_saved_id(saved, f.tree_id));
+    assert_eq!(UnitView::by_id(&t, id).map(|u| u.handle()), Some(object));
+    crate::world::game_hooks::with_world_mut(|w| w.units_mut().remove(f.soldier_id));
+    assert!(UnitView::by_id(&t, id).is_none());
     crate::units::store::with_store(|s| s.remove(id, object));
 }
 

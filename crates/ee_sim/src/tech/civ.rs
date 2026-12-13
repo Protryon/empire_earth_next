@@ -687,6 +687,7 @@ pub fn ee_tech_civ_load_powers(bytes: &[u8]) -> i32 {
 }
 
 /// `mCategoryCount`
+#[cfg(test)]
 pub fn ee_tech_civ_category_count() -> u32 {
     with_tables(CivTables::category_count)
 }
