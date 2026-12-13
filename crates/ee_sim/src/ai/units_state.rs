@@ -306,6 +306,21 @@ pub enum Layer {
 }
 
 impl UnitsState {
+    /// Sort by distance and then id. A negative limit returns every match.
+    pub fn sort_results(&mut self, limit: i32) -> usize {
+        self.sorted.sort();
+        let n = self.sorted.len();
+        usize::try_from(limit).map_or(n, |cap| n.min(cap))
+    }
+
+    /// Copy just the ids for the next Lua writes so no borrow spans the calls.
+    pub fn copy_result_ids(&self, start: usize, ids: &mut [i32]) {
+        let end = start + ids.len();
+        for (dst, entry) in ids.iter_mut().zip(&self.sorted[start..end]) {
+            *dst = entry.id;
+        }
+    }
+
     /// `EECPUnitsForward`: a swapped unit's id followed (8 steps at most).
     pub fn forward_id(&self, mut id: i32) -> i32 {
         for _ in 0..8 {
@@ -906,6 +921,21 @@ mod tests {
         assert!(cp.remove_units(&mut world).is_none());
         assert_ne!(cp.ensure_units(&mut world), key);
         assert!(world.ai_units_states().get(key).is_none());
+    }
+
+    #[test]
+    fn sorted_ids_keep_ties_and_limits_across_lua_batches() {
+        let mut state = UnitsState::default();
+        state.sorted = (1..=140).rev().map(|id| EeAiUnitsSortEntry { key: i64::from(id % 2), id }).collect();
+        let expected: Vec<i32> = (2..=140).step_by(2).chain((1..=140).step_by(2)).collect();
+        for (limit, count) in [(-1, 140), (0, 0), (63, 63), (64, 64), (65, 65), (131, 131), (200, 140)] {
+            assert_eq!(state.sort_results(limit), count);
+            let mut ids = vec![0; count];
+            for (k, chunk) in ids.chunks_mut(64).enumerate() {
+                state.copy_result_ids(k * 64, chunk);
+            }
+            assert_eq!(ids, expected[..count]);
+        }
     }
 
     #[test]

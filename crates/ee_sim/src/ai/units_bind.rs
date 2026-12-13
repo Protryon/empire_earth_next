@@ -113,9 +113,15 @@ impl StateRef {
     }
 
     fn with<R>(&self, f: impl FnOnce(&UnitsState) -> R) -> R {
-        crate::world::game_hooks::with_world(|w| {
-            let st = w.ai_units_states().get(self.0).expect("live UnitsState");
-            f(st)
+        self.read(|_, st| f(st))
+    }
+
+    /// A scan can read its player state and the world in one consistent borrow.
+    /// No Lua API or host calls are allowed in this scope.
+    fn read<R>(&self, f: impl FnOnce(&crate::World, &UnitsState) -> R) -> R {
+        crate::world::game_hooks::with_world(|world| {
+            let state = world.ai_units_states().get(self.0).expect("live UnitsState");
+            f(world, state)
         })
     }
 
@@ -353,9 +359,17 @@ fn category(u: &UnitView<'_>) -> u64 {
     u.class().map_or(u64::MAX, |c| c.category())
 }
 
+fn projectile_class(class: Option<ClassView<'_>>) -> bool {
+    class.is_some_and(|c| matches!(c.category(), 9 | 0xb | 0xc | 0x14))
+}
+
 /// `EECPUnitsIsProjectile`
 fn is_projectile(u: &UnitView<'_>) -> bool {
-    matches!(category(u), 9 | 0xb | 0xc | 0x14)
+    projectile_class(u.class())
+}
+
+fn contained(world: &crate::World, unit: &UnitView<'_>) -> bool {
+    unit.complex_fields().mContainer.is_some_and(|id| world.units().get(id).is_some())
 }
 
 /// `EEUnitClass::IsBuilding`: the class body table's answer for its category
@@ -415,17 +429,22 @@ fn strength(u: &UnitView<'_>) -> i32 {
 }
 
 /// `EECPUnitsAction` of a complex unit
-fn action(c: &UnitView<'_>) -> &'static CStr {
-    if c.container_handle() != 0 {
+fn action(
+    c: &UnitView<'_>,
+    inside: bool,
+    class: Option<ClassView<'_>>,
+    goal: impl FnOnce() -> Option<(u8, u32)>,
+) -> &'static CStr {
+    if inside {
         return c"inside";
     }
-    if c.class().is_some_and(|k| is_building(&k)) {
+    if class.is_some_and(|k| is_building(&k)) {
         if !c.is_built() {
             return c"unbuilt";
         }
         return if c.current_research() != NO_RESEARCH { c"produce" } else { c"idle" };
     }
-    match c.goal() {
+    match goal() {
         None => c"idle",
         Some((kind, _)) => match kind {
             1 => c"move",
@@ -445,10 +464,6 @@ fn action(c: &UnitView<'_>) -> &'static CStr {
     }
 }
 
-fn is_idle(c: &UnitView<'_>) -> bool {
-    c.container_handle() == 0 && action(c) == c"idle"
-}
-
 fn centi(v: f32) -> i32 {
     um::floor(v * 100.0) as i32
 }
@@ -457,27 +472,25 @@ fn centi(v: f32) -> i32 {
 // The state's work for the game
 
 /// `EECPUnitsRemember`: what the player sees of its enemies (every game second)
-fn remember(g: &Game<'_>, s: &mut UnitsState) {
-    let now = g.world.game_time() as i32;
-    let n = g.world.num_players().min(64);
+fn remember(world: &crate::World, g: &Game<'_>, s: &mut UnitsState, now: i32, n: u64) {
     for p in 1..n {
-        let Some(other) = g.world.player(p as usize) else { continue };
+        let Some(other) = g.world.player_in(world, p as usize) else { continue };
         if other.handle() == g.me.handle() || g.is_ally(&other) {
             continue;
         }
-        for u in other.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            if !(u.hit_points() > 0) || c.container_handle() != 0 || is_projectile(&u) || !Game::on_map(&u) {
+        for u in other.units_in(world) {
+            let Some(c) = u.complex_unit_in(world) else { continue };
+            let class = u.class_in(world);
+            if !(u.hit_points() > 0) || contained(world, &c) || projectile_class(class) || u.tile_xy().0 == NO_TILE {
                 continue;
             }
-            if !u.tile().is_some_and(|t| g.tile_seen(&t)) {
+            if !u.tile_in(world).is_some_and(|t| g.tile_seen(&t)) {
                 continue;
             }
             let id = u.id() as i32;
             if !s.memory.contains_key(&id) && s.memory.len() >= MAX_REMEMBERED {
                 continue;
             }
-            let class = u.class();
             let (x, y) = u.tile_xy();
             let r = s.memory.entry(id).or_default();
             r.player = p as i32;
@@ -489,7 +502,12 @@ fn remember(g: &Game<'_>, s: &mut UnitsState) {
             r.building = class.is_some_and(|c| is_building(&c)) as i32;
         }
     }
-    // forget: the dead whose place is seen; buildings whose tile is seen without them; mobile units after memory_ms
+}
+
+/// Forgetting mobile enemies can ask the host whether an id is alive.
+/// Run this between the visibility walk and danger rebuild, outside both borrows.
+fn forget(g: &Game<'_>, s: &mut UnitsState) {
+    let now = g.world.game_time() as i32;
     let map = g.world.map();
     let memory_ms = s.memory_ms;
     let ids: Vec<(i32, Remembered)> = s.memory.iter().map(|(&k, &v)| (k, v)).collect();
@@ -508,14 +526,12 @@ fn remember(g: &Game<'_>, s: &mut UnitsState) {
 }
 
 /// The player `p`'s upgrade of class `t`'s attack (rounded) and floored range, if it has one
-fn upgrade_attack_range(g: &Game<'_>, r: &Remembered) -> Option<(i32, i32)> {
-    if r.unit_type < 0
-        || r.unit_type as usize >= ClassView::count(g.t)
-        || ClassView::by_index(g.t, r.unit_type as usize).is_none()
-    {
+fn upgrade_attack_range(world: &crate::World, g: &Game<'_>, r: &Remembered, players: u64) -> Option<(i32, i32)> {
+    world.unit_classes().handle_at(usize::try_from(r.unit_type).ok()?)?;
+    if r.player <= 0 || r.player as u64 >= players {
         return None;
     }
-    let owner = g.player_slot(r.player).filter(|_| r.player > 0)?;
+    let owner = g.world.player_in(world, r.player as usize)?;
     let h = *owner.player().objects.upgrades.get(r.unit_type as usize)?;
     let st = crate::ai::stats_view(g.t, h)?;
     Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
@@ -523,32 +539,43 @@ fn upgrade_attack_range(g: &Game<'_>, r: &Remembered) -> Option<(i32, i32)> {
 
 /// `EECPUnitsDangerBuild`: the threat layer from what the player sees and remembers and where its citizens were
 /// hurt, the lost layer, the influence layer
-fn danger_build(g: &Game<'_>, s: &mut UnitsState) {
+fn danger_build(seat: StateRef, g: &Game<'_>, s: &mut UnitsState) {
     let (w, h) = host_ops::map_size(g.world.map().is_some());
     s.danger_begin(w, h);
     let now = g.world.game_time() as i32;
-    let memory: Vec<Remembered> = s.memory.values().copied().collect();
-    for r in &memory {
-        if let Some((attack, range)) = upgrade_attack_range(g, r) {
+    let players = g.world.num_players();
+    seat.read(|world, _| {
+        let memory: Vec<_> = s
+            .memory
+            .values()
+            .filter_map(|r| {
+                let (attack, range) = upgrade_attack_range(world, g, r, players)?;
+                Some((*r, attack, range))
+            })
+            .collect();
+        for &(ref r, attack, range) in &memory {
             s.danger_remembered(r, attack, range, now);
         }
-    }
-    s.danger_spots_and_lost(now);
-    for u in g.me.units() {
-        if !(u.hit_points() > 0) || !Game::on_map(&u) || u.stats().is_none() || is_projectile(&u) {
-            continue;
+        s.danger_spots_and_lost(now);
+        for u in g.me.units_in(world) {
+            if !(u.hit_points() > 0)
+                || u.tile_xy().0 == NO_TILE
+                || u.tile_in(world).is_none()
+                || u.stats().is_none()
+                || projectile_class(u.class_in(world))
+            {
+                continue;
+            }
+            let v = strength(&u);
+            if v > 0 {
+                let (x, y) = u.tile_xy();
+                s.influence_add(x as i32, y as i32, v);
+            }
         }
-        let v = strength(&u);
-        if v > 0 {
-            let (x, y) = u.tile_xy();
-            s.influence_add(x as i32, y as i32, v);
+        for (r, attack, _) in memory {
+            s.influence_remembered(&r, attack, now);
         }
-    }
-    for r in &memory {
-        if let Some((attack, _)) = upgrade_attack_range(g, r) {
-            s.influence_remembered(r, attack, now);
-        }
-    }
+    });
 }
 
 /// `EECPUnitsTake`: the unit becomes the script's (out of the engine's attack and gatherer bookkeeping)
@@ -679,13 +706,16 @@ pub(super) fn player_tick(slot: u8, now: i32) -> Option<(CpHandle, i32)> {
         });
         Some((me, key, micro, refresh))
     })?;
-    // These walks use world views and cannot call this player's bindings
-    // (as in StateRef::with_taken). Keep the World borrow out of the walks.
+    // A separate borrow for each walk leaves the host queries in between free to re-enter.
     if let Some(mut state) = refresh {
         crate::ai::ai_world_read(|t| {
             if let Some(g) = BindingWorld::new(t, me).game() {
-                remember(&g, &mut state);
-                danger_build(&g, &mut state);
+                let seat = StateRef(key);
+                let players = g.world.num_players().min(64);
+                let now = g.world.game_time() as i32;
+                seat.read(|world, _| remember(world, &g, &mut state, now, players));
+                forget(&g, &mut state);
+                danger_build(seat, &g, &mut state);
             }
         });
         crate::ai::ai_world_mut(|world| {
@@ -876,22 +906,25 @@ fn read_ids(l: LuaCtx<'_>, index: i32, s: StateRef) -> usize {
     });
     n
 }
-fn push_sorted(l: LuaCtx<'_>, s: StateRef, limit: i32) {
-    let n = s.with_mut(|st| {
-        if !st.sorted.is_empty() {
-            st.sorted.sort();
-        }
-        let mut n = st.sorted.len() as i32;
-        if limit >= 0 && n > limit {
-            n = limit;
-        }
-        n
+/// Keep the vector out of Lua calls (which can longjmp) and borrow the
+/// state once per batch of plain ids, never while writing to Lua.
+fn push_sorted(l: LuaCtx<'_>, s: StateRef, sorted: Vec<EeAiUnitsSortEntry>, tested: i64, limit: i32) {
+    let len = sorted.len();
+    s.with_mut(|st| {
+        st.sorted = sorted;
+        st.used = true;
     });
-    l.create_table(n, 0);
-    for k in 0..n.max(0) as usize {
-        let id = s.with(|st| st.sorted[k].id as i64);
-        l.push_integer(id);
-        l.raw_seti(-2, k as i64 + 1);
+    l.charge(COST_CALL + tested * COST_SCAN + len as i64 * COST_ID);
+    let n = s.with_mut(|st| st.sort_results(limit));
+    l.create_table(n as i32, 0);
+    let mut ids = [0; 64];
+    for start in (0..n).step_by(ids.len()) {
+        let count = ids.len().min(n - start);
+        s.with(|st| st.copy_result_ids(start, &mut ids[..count]));
+        for (k, &id) in ids[..count].iter().enumerate() {
+            l.push_integer(id as i64);
+            l.raw_seti(-2, (start + k + 1) as i64);
+        }
     }
 }
 
@@ -913,13 +946,18 @@ fn type_match(f: &EeAiUnitsFilter<'_>, t: i32) -> bool {
 }
 
 /// `EECPUnitsPasses` -> the sort key (the squared distance with near, else 0)
-fn passes(u: &UnitView<'_>, f: &EeAiUnitsFilter<'_>) -> Option<i64> {
-    let t = u.class().map_or(-1, |c| c.unit_type() as i32);
+fn passes(
+    u: &UnitView<'_>,
+    f: &EeAiUnitsFilter<'_>,
+    class: Option<ClassView<'_>>,
+    on_map: impl FnOnce() -> bool,
+) -> Option<i64> {
+    let t = class.map_or(-1, |c| c.unit_type() as i32);
     if !type_match(f, t) {
         return None;
     }
     if let Some(cat) = f.category {
-        if cat != unit_category(u) {
+        if cat != class.map_or(c"soldier", |c| category_class(&c, u.resource_amount() > 0)) {
             return None;
         }
     }
@@ -927,7 +965,7 @@ fn passes(u: &UnitView<'_>, f: &EeAiUnitsFilter<'_>) -> Option<i64> {
         return None;
     }
     if f.has_near {
-        if !Game::on_map(u) {
+        if !on_map() {
             return None;
         }
         let (x, y) = u.tile_xy();
@@ -1035,36 +1073,42 @@ fn lua_map(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
     let f = read_filter(l, 1);
-    s.with_mut(|st| st.sorted.clear());
+    let mut sorted = s.with_mut(|st| std::mem::take(&mut st.sorted));
+    sorted.clear();
     let mut tested: i64 = 0;
-    for u in g.me.units() {
-        tested += 1;
-        let Some(c) = u.complex_unit() else { continue };
-        if !(u.hit_points() > 0) || !u.valid() || is_projectile(&u) {
-            continue;
-        }
-        let Some(key) = passes(&u, &f) else { continue };
-        if f.idle >= 0 && is_idle(&c) as c_int != f.idle {
-            continue;
-        }
-        if f.built >= 0 && c.is_built() as c_int != f.built {
-            continue;
-        }
-        if let Some(held) = f.held {
-            if (held == c"lua") != s.with(|st| st.held.contains(&(u.id() as i32))) {
+    s.read(|world, st| {
+        for u in g.me.units_in(world) {
+            tested += 1;
+            let Some(c) = u.complex_unit_in(world) else { continue };
+            let class = u.class_in(world);
+            if !(u.hit_points() > 0) || !u.valid() || projectile_class(class) {
                 continue;
             }
-        }
-        if let Some(act) = f.action {
-            if act != action(&c) {
+            let Some(key) = passes(&u, &f, class, || u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some()) else {
+                continue;
+            };
+            let activity = (f.idle >= 0 || f.action.is_some())
+                .then(|| action(&c, contained(world, &c), c.class_in(world), || c.goal_in(world)));
+            if f.idle >= 0 && (activity == Some(c"idle")) as c_int != f.idle {
                 continue;
             }
+            if f.built >= 0 && c.is_built() as c_int != f.built {
+                continue;
+            }
+            if let Some(held) = f.held {
+                if (held == c"lua") != st.held.contains(&(u.id() as i32)) {
+                    continue;
+                }
+            }
+            if let Some(act) = f.action {
+                if Some(act) != activity {
+                    continue;
+                }
+            }
+            sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
         }
-        s.with_mut(|st| st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 }));
-    }
-    let sorted_len = s.with(|st| st.sorted.len() as i64);
-    charge(l, s, COST_CALL + tested * COST_SCAN + sorted_len * COST_ID);
-    push_sorted(l, s, f.limit);
+    });
+    push_sorted(l, s, sorted, tested, f.limit);
     1
 }
 
@@ -1072,29 +1116,40 @@ fn lua_units(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 fn lua_seen(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
     let f = read_filter(l, 1);
-    s.with_mut(|st| st.sorted.clear());
+    let mut sorted = s.with_mut(|st| std::mem::take(&mut st.sorted));
+    sorted.clear();
     let mut tested: i64 = 0;
-    for p in 1..g.world.num_players().min(64) {
-        let Some(other) = g.world.player(p as usize) else { continue };
-        if other.handle() == g.me.handle() || (f.player >= 0 && p as i32 != f.player) {
-            continue;
-        }
-        if f.enemy >= 0 && (!g.is_ally(&other)) as c_int != f.enemy {
-            continue;
-        }
-        for u in other.units() {
-            tested += 1;
-            let Some(c) = u.complex_unit() else { continue };
-            if !(u.hit_points() > 0) || c.container_handle() != 0 || is_projectile(&u) || !g.seen(&u) {
+    let players = g.world.num_players().min(64);
+    let gaia = g.gaia();
+    s.read(|world, _| {
+        for p in 1..players {
+            let Some(other) = g.world.player_in(world, p as usize) else { continue };
+            if other.handle() == g.me.handle() || (f.player >= 0 && p as i32 != f.player) {
                 continue;
             }
-            let Some(key) = passes(&u, &f) else { continue };
-            s.with_mut(|st| st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 }));
+            if f.enemy >= 0 && (!g.is_ally(&other)) as c_int != f.enemy {
+                continue;
+            }
+            for u in other.units_in(world) {
+                tested += 1;
+                let Some(c) = u.complex_unit_in(world) else { continue };
+                let class = u.class_in(world);
+                if !(u.hit_points() > 0) || contained(world, &c) || projectile_class(class) {
+                    continue;
+                }
+                let shared = u.player_in(world).is_some_and(|owner| {
+                    owner.handle() == g.me.handle() || (owner.handle() != gaia && g.is_ally(&owner))
+                });
+                let tile = (u.tile_xy().0 != NO_TILE).then(|| u.tile_in(world)).flatten();
+                if !shared && !tile.is_some_and(|t| g.tile_seen(&t)) {
+                    continue;
+                }
+                let Some(key) = passes(&u, &f, class, || tile.is_some()) else { continue };
+                sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
+            }
         }
-    }
-    let sorted_len = s.with(|st| st.sorted.len() as i64);
-    charge(l, s, COST_CALL + tested * COST_SCAN + sorted_len * COST_ID);
-    push_sorted(l, s, f.limit);
+    });
+    push_sorted(l, s, sorted, tested, f.limit);
     1
 }
 
@@ -1103,7 +1158,8 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
     let f = read_filter(l, 1);
     let room = opt_bool(l, 1, c"has_room", false);
-    s.with_mut(|st| st.sorted.clear());
+    let mut sorted = s.with_mut(|st| std::mem::take(&mut st.sorted));
+    sorted.clear();
     let mut tested: i64 = 0;
     if let Some(gaia) = g.world.player(0) {
         for u in gaia.units() {
@@ -1114,16 +1170,14 @@ fn lua_resources(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             if f.kind >= 0 && u.resource_type() as i32 - RESOURCE_FOOD as i32 != f.kind {
                 continue;
             }
-            let Some(key) = passes(&u, &f) else { continue };
+            let Some(key) = passes(&u, &f, u.class(), || Game::on_map(&u)) else { continue };
             if room && !crate::ai::next_game::next_has_room(g.me_ptr, u.handle()) {
                 continue;
             }
-            s.with_mut(|st| st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 }));
+            sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 });
         }
     }
-    let sorted_len = s.with(|st| st.sorted.len() as i64);
-    charge(l, s, COST_CALL + tested * COST_SCAN + sorted_len * COST_ID);
-    push_sorted(l, s, f.limit);
+    push_sorted(l, s, sorted, tested, f.limit);
     1
 }
 
@@ -1172,7 +1226,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
     if !Game::on_map(u) && building && !c.is_built() {
         set_bool(l, c"pending", true); // a foundation the builders have not reached (ai.build's id)
     }
-    let mut act = action(&c);
+    let mut act = action(&c, c.container_handle() != 0, c.class(), || c.goal());
     if !own && !ally {
         // what a human sees of another player's unit: moving, attacking or standing
         if act != c"move" && act != c"attack" && act != c"idle" {
@@ -1647,7 +1701,7 @@ fn route_args(l: LuaCtx<'_>, opts: i32, g: &Game<'_>, s: StateRef) -> Option<[i3
         return None;
     }
     if s.with(|st| st.danger_w <= 0) {
-        s.with_taken(|st| danger_build(g, st));
+        s.with_taken(|st| danger_build(s, g, st));
     }
     Some([x1, y1, x2, y2, avoid, avoid_lost, sea as i32])
 }
