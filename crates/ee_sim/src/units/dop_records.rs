@@ -10,7 +10,7 @@ use crate::world::unit_class_fields::GraphicObjectHandle;
 use crate::world::unit_fields::{EeUnitsProductionEntry, EeUnitsTilePoint};
 use crate::world::Unit;
 use crate::World;
-use ee_base::math::types::GeTransformation;
+use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 
 pub(super) enum UnitEdit<'a> {
     ClearBuild,
@@ -55,6 +55,18 @@ pub(super) enum UnitEdit<'a> {
     PushCargo(u32),
     ClearLastAttacker,
     ClearOwner,
+    ConversionEffect(u32),
+    HealEffect(u32),
+    FireEffect(u32),
+    ProjectileStart(Ge3DPoint),
+    LastMapPosition(Ge3DPoint),
+    AngularVelocity(GeOrientation),
+    Orientation(GeOrientation),
+    Pair([f32; 2]),
+    Color([f32; 3]),
+    ContactX(f32),
+    ContactY(f32),
+    ContactZ(f32),
 }
 
 impl UnitEdit<'_> {
@@ -121,6 +133,25 @@ impl UnitEdit<'_> {
             Self::PushCargo(id) => u.pending_load_refs_mut().cargo.push(id),
             Self::ClearLastAttacker => x.mLastAttacker = None,
             Self::ClearOwner => x.mOwner = None,
+            Self::ConversionEffect(v) => x.mConversionEffect.mValue = v,
+            Self::HealEffect(v) => x.mHealEffect.mValue = v,
+            Self::FireEffect(v) => x.mFireEffect.mValue = v,
+            Self::ProjectileStart(v) => x.mProjectileStart = v,
+            Self::LastMapPosition(v) => x.mLastMapPosition = v,
+            Self::AngularVelocity(v) => x.mAngularVelocity = v,
+            Self::Orientation(v) => x.mOrientation = v,
+            Self::Pair([a, b]) => {
+                x.mU0DC.x = a;
+                x.mU0DC.y = b;
+            }
+            Self::Color([r, g, b]) => {
+                x.mColor.red = r;
+                x.mColor.green = g;
+                x.mColor.blue = b;
+            }
+            Self::ContactX(v) => x.mInitialContactLocation.x = v,
+            Self::ContactY(v) => x.mInitialContactLocation.y = v,
+            Self::ContactZ(v) => x.mInitialContactLocation.z = v,
         }
     }
 }
@@ -491,5 +522,37 @@ mod tests {
         assert_eq!((d.mTileX, d.mTileY, d.mScale, d.mPackedHitPoints), (-10000, 8, 0.0, i32::MIN | 9));
         let m = &d.mTransformation.m;
         assert_eq!([m[0][3], m[1][3], m[2][3]], [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn decoded_parts_update_only_the_selected_components() {
+        use UnitEdit::*;
+        let mut u = Unit::new(true);
+        for edit in [
+            ConversionEffect(9),
+            HealEffect(10),
+            FireEffect(11),
+            Pair([5.0, -2.0]),
+            Color([0.25, 0.5, 0.75]),
+            ProjectileStart(Ge3DPoint { x: 7.0, ..Default::default() }),
+            LastMapPosition(Ge3DPoint { y: 8.0, ..Default::default() }),
+            AngularVelocity(GeOrientation { roll: -1.0, ..Default::default() }),
+            Orientation(GeOrientation { pitch: 1.0, ..Default::default() }),
+            ContactX(1.0),
+            ContactY(2.0),
+            ContactZ(3.0),
+            ContactY(-2.0),
+        ] {
+            edit.apply(&mut u);
+        }
+        let x = &u.complex;
+        assert_eq!((x.mConversionEffect.mValue, x.mHealEffect.mValue, x.mFireEffect.mValue), (9, 10, 11));
+        assert_eq!((x.mU0DC.x, x.mU0DC.y), (5.0, -2.0));
+        assert_eq!((x.mColor.red, x.mColor.green, x.mColor.blue), (0.25, 0.5, 0.75));
+        assert_eq!(
+            (x.mProjectileStart.x, x.mLastMapPosition.y, x.mAngularVelocity.roll, x.mOrientation.pitch),
+            (7.0, 8.0, -1.0, 1.0)
+        );
+        assert_eq!(x.mInitialContactLocation, Ge3DPoint { x: 1.0, y: -2.0, z: 3.0 });
     }
 }
