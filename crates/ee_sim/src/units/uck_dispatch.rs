@@ -413,15 +413,16 @@ pub mod game {
     use std::os::raw::c_void;
 
     /// The kinds' host (`ee_units_uck_host`, through uck_kinds.rs's; the class host's statements pass through it)
-    struct GameD;
+    #[derive(Default)]
+    struct GameD(crate::units::uck_kinds::GameK);
 
     impl UcHost for GameD {
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            crate::units::uck_kinds::GameK.uc(op, class, unit, a, b, c, f)
+            self.0.uc(op, class, unit, a, b, c, f)
         }
         fn uc_typed(&mut self, op: crate::units::uc_body::UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.0.scratch, op)
         }
     }
 
@@ -502,12 +503,12 @@ pub mod game {
 
     /// Safe handle-based entry point for [`dispatch`].
     pub fn call(row: usize, objs: [u64; 3], args: [i64; 2], f: Option<&mut [f32; 3]>) -> i64 {
-        dispatch(&mut GameD, row, objs[0], objs[1], objs[2], args[0], args[1], f)
+        dispatch(&mut GameD::default(), row, objs[0], objs[1], objs[2], args[0], args[1], f)
     }
 
     /// Safe handle-based entry point for `GetSoundParameters`.
     pub(crate) fn sound_params(objs: [u64; 3], outs: &mut SoundOuts<'_>) {
-        super::sound(&mut GameD, objs[0], objs[1], objs[2], outs);
+        super::sound(&mut GameD::default(), objs[0], objs[1], objs[2], outs);
     }
 
     /// The kind dispatcher `row` (`EE_UNITS_BODY_*`) of `class` on `unit` (see [`dispatch`]).
@@ -525,12 +526,12 @@ pub mod game {
         f: *mut f32,
     ) -> i64 {
         let f = if f.is_null() { None } else { Some(&mut *f.cast::<[f32; 3]>()) };
-        dispatch(&mut GameD, row, class as usize as u64, unit as usize as u64, a, b, c, f)
+        dispatch(&mut GameD::default(), row, class as usize as u64, unit as usize as u64, a, b, c, f)
     }
 
     /// Safe internal dispatch for unit-class body `row`.
     pub(crate) fn run_dispatch(row: usize, objs: (u64, u64), args: (u64, i64, i64), f: Option<&mut [f32; 3]>) -> i64 {
-        dispatch(&mut GameD, row, objs.0, objs.1, args.0, args.1, args.2, f)
+        dispatch(&mut GameD::default(), row, objs.0, objs.1, args.0, args.1, args.2, f)
     }
 
     /// `GetSoundParameters(unit, sound, outs)` of `class`.
@@ -543,7 +544,13 @@ pub mod game {
         pitch: &mut f32,
     ) {
         let mut outs = SoundOuts { volume, pan, pitch };
-        super::sound(&mut GameD, class as usize as u64, unit as usize as u64, sound as usize as u64, &mut outs);
+        super::sound(
+            &mut GameD::default(),
+            class as usize as u64,
+            unit as usize as u64,
+            sound as usize as u64,
+            &mut outs,
+        );
     }
 }
 

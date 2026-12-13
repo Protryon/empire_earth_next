@@ -686,12 +686,9 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
     }
 }
 
-/// `ee_units_ghost_host` (was `EEComplexUnit.cpp`).
-/// cbindgen:ignore
-pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
-    use ee_sim::units::ghost_body::*;
-    use ee_sim::units::ghost_make::EE_UNITS_GHOST_NEW;
-    use ee_sim::units::ghost_more::EE_UNITS_GHOST_M_START_FRAME;
+/// Answer a single placement preview query with caller-owned outputs.
+pub fn ghost_host(ghost: u64, request: ee_sim::units::ghost_body::GhostRequest<'_>) -> i64 {
+    use ee_sim::units::ghost_body::GhostRequest::*;
     // the ghost's record by value (`ghost` its id's `to_raw`; a gone one reads as the default)
     let g_fields = || rec::ghost(ghost).map(|g| g.fields).unwrap_or_default();
     let ghost_model = || {
@@ -700,82 +697,67 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
         let upgrade = ee_sim::units::player_upgrades::upgrade(gf.mPlayer.raw() as u64, i64::from(unit_type));
         ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |record| record.links.mModel.raw() as u64)
     };
-    match op {
-        EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => {
+    match request {
+        AreaEffect { x, y } => {
             #[cfg(not(test))]
             {
                 let pid = rec::pl_rts_mut(g_fields().mPlayer.raw()).mPlayerID;
                 i64::from(
-                    crate::screens::civ_whole_ffi::ee_screens_aem_find(
-                        3,
-                        (b as i32) as f32,
-                        (c as i32) as f32,
-                        pid,
-                        true,
-                        None,
-                    )
-                    .is_some(),
+                    crate::screens::civ_whole_ffi::ee_screens_aem_find(3, x as f32, y as f32, pid, true, None)
+                        .is_some(),
                 )
             }
             #[cfg(test)]
-            0
+            {
+                let _ = (x, y);
+                0
+            }
         }
-        EE_UNITS_GHOST_VIEW_CONTAINS => {
+        ViewContains(pt) => {
             let r = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
-            let pt = *rec::at_head_mut::<ee_base::math::types::Ge2DPoint>(a as usize, 0);
             i64::from(pt.x >= r.left && pt.x <= r.right && pt.y >= r.top && pt.y <= r.bottom)
         }
-        EE_UNITS_GHOST_POINT_UNIT_OR_TILE => i64::from(crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
-            core::ptr::with_exposed_provenance::<c_void>(a as usize),
-            b as usize as *mut *mut c_void,
-            core::ptr::with_exposed_provenance_mut::<c_void>(c as usize),
-            true,
-        )),
-        EE_UNITS_GHOST_GET_MODEL => {
+        Ground(mut screen, out) => {
+            let mut tile = core::ptr::null_mut();
+            let mut point = ee_base::math::types::Ge3DPoint::default();
+            let found = crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
+                core::ptr::from_mut(&mut screen).cast_const().cast(),
+                &mut tile,
+                core::ptr::from_mut(&mut point).cast(),
+                true,
+            );
+            *out = [point.x, point.y, point.z];
+            i64::from(found)
+        }
+        Model => {
             let _ = ghost_model();
             0
         }
-        EE_UNITS_GHOST_PICK_UNIT => {
+        PickUnit(pt) => {
             #[cfg(not(test))]
             {
-                let pt = *rec::at_head_mut::<[f32; 2]>(a as usize, 0);
-                crate::gamecpp::picker::pick_default_at(pt, 0, true) as i64
+                crate::gamecpp::picker::pick_default_at([pt.x, pt.y], 0, true) as i64
             }
             #[cfg(test)]
-            0
+            {
+                let _ = pt;
+                0
+            }
         }
-        EE_UNITS_GHOST_POINT_TILE_XY => {
-            let xy = core::ptr::with_exposed_provenance_mut::<i32>(c as usize);
+        Tile(mut screen, [x, y]) => {
+            let mut tile = core::ptr::null_mut();
             crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
-                core::ptr::with_exposed_provenance::<c_void>(a as usize),
-                b as usize as *mut *mut c_void,
-                xy,
-                xy.wrapping_add(1),
+                core::ptr::from_mut(&mut screen).cast_const().cast(),
+                &mut tile,
+                x,
+                y,
                 true,
             );
             0
         }
-        EE_UNITS_GHOST_NEW => {
-            #[cfg(not(test))]
-            {
-                let unit_type = rec::uc(a as usize).mUnitType;
-                let handle = ee_sim::units::obj_fields::new_ghost();
-                ee_sim::units::ghost_more::ee_units_ghost_more(
-                    ee_sim::units::ghost_more::EE_UNITS_GHOST_M_DO_CONSTRUCT,
-                    handle,
-                    core::ptr::with_exposed_provenance_mut::<c_void>(b as usize),
-                    unit_type as i64,
-                    c,
-                );
-                handle as i64
-            }
-            #[cfg(test)]
-            0
-        }
-        EE_UNITS_GHOST_M_START_FRAME => ghost_model()
+        StartFrame(index) => ghost_model()
             .and_then(crate::preload_media::graphic_object_fields_by_handle)
-            .and_then(|model| model.mStartFrames.get(b as usize).copied())
+            .and_then(|model| model.mStartFrames.get(index).copied())
             .map_or(0, i64::from),
-        _ => 0,
     }
 }

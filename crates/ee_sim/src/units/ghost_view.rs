@@ -25,11 +25,6 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_CLASS_AT => {
             return Some(crate::world::unit_class::class_handle_at(b as usize).unwrap_or(0) as i64);
         }
-        EE_UNITS_GHOST_TILES_SIZE => return Some(crate::units::ghost_make::game::wall_plan_len() as i64),
-        EE_UNITS_GHOST_TILES_AT => {
-            return Some(crate::units::ghost_make::game::wall_plan_tile(b as usize, usize::from(c != 0)) as i64);
-        }
-        EE_UNITS_GHOST_CORNER_AT => return Some(crate::units::ghost_make::game::wall_plan_corner(b as usize) as i64),
         EE_UNITS_GHOST_CLASS_FIXED
         | EE_UNITS_GHOST_CLASS_TYPE
         | EE_UNITS_GHOST_CLASS_TILE_SIZE

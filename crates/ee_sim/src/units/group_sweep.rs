@@ -9,6 +9,17 @@
 //! and the tech tree's views by [`ee_units_group_command_sweep`]) by [`player_cases`], in the C++ sweep's order and
 //! with its field carry-over between cases (each case's record holds the fields its body reads).
 
+/// The dry command host records patrol decisions in USGC. Its nearest-town
+/// probes must still run, without emitting independent hull records.
+pub(crate) fn town_geometry_capture() -> crate::astar::area_ops::GeometryCapture {
+    use crate::astar::area_ops::GeometryCapture;
+    if crate::units::dry::active() {
+        GeometryCapture::Suppressed
+    } else {
+        GeometryCapture::TopLevel
+    }
+}
+
 /// The bodies (the record's first word).
 pub const SWEEP_ATTACK_GROUND: u32 = 1;
 pub const SWEEP_PATROL: u32 = 2;
@@ -713,16 +724,9 @@ pub mod game {
         }
     }
 
-    /// TEST ONLY: the sweep (EE-SIM, every five game minutes, while the capture runs), inside a geometry capture
-    /// scope: its towns' hull reads are the sweep's, not the game's (the HULL/AREA records skip them; units round 20:
-    /// was EEGroup.cpp's `EEGroupCommandSweep`).
+    /// EE-SIM runs this sweep every five game minutes. Only the dry command
+    /// cases suppress their nested town geometry, via `town_geometry_capture`.
     pub fn ee_units_group_command_sweep() {
-        crate::app::capture_record::ee_sim_capture_geom_enter();
-        sweep();
-        crate::app::capture_record::ee_sim_capture_geom_leave();
-    }
-
-    fn sweep() {
         if !crate::app::capture::ee_app_capture_active() {
             return;
         }

@@ -654,7 +654,10 @@ pub(crate) mod game {
     }
 
     /// The game's host (`uc_host`).
-    pub(crate) struct Game;
+    #[derive(Default)]
+    pub(crate) struct Game {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
 
     impl UcHost for Game {
         #[allow(clippy::too_many_arguments)]
@@ -662,21 +665,29 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Class, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Class,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
     }
 
     /// `EEUnitClass`'s body `what` (`EE_UNITS_UC_DO_*`) of `class` on `unit`.
     pub fn ee_units_uc_body(what: i32, class: *mut c_void, unit: *mut c_void) {
-        run(&mut Game, what, class as usize as u64, unit as usize as u64)
+        run(&mut Game::default(), what, class as usize as u64, unit as usize as u64)
     }
 }
 

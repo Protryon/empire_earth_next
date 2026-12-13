@@ -508,12 +508,12 @@ pub mod game {
 
     /// Safe internal entry for `EE_UNITS_EU_DO_*` bodies on `unit`.
     pub(crate) fn run_eu(action: i32, unit: u64, args: (i64, i64, i64)) -> i64 {
-        run(&mut Game, action, unit, args.0, args.1, args.2)
+        run(&mut Game::default(), action, unit, args.0, args.1, args.2)
     }
 
     /// Safe internal entry for `EEUnit::CanGather`.
     pub(crate) fn run_can_gather(units: (u64, u64), tile: (i64, i64), flags: (bool, bool)) -> bool {
-        can_gather(&mut Game, units.0, units.1, tile.0, tile.1, flags.0, flags.1)
+        can_gather(&mut Game::default(), units.0, units.1, tile.0, tile.1, flags.0, flags.1)
     }
 
     /// `EEUnit`'s body `what` (`EE_UNITS_EU_DO_*`) on `unit`.
@@ -521,7 +521,7 @@ pub mod game {
     /// # Safety
     /// `unit` is a live `EEUnit`, on the simulation thread.
     pub fn ee_units_eu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
-        run(&mut Game, what, unit as usize as u64, a, b, c)
+        run(&mut Game::default(), what, unit as usize as u64, a, b, c)
     }
 
     /// `EEUnit::CanGather(other, x, y, visible, ignore_amount)` on `unit`.
@@ -536,18 +536,26 @@ pub mod game {
         visible: u8,
         ignore: u8,
     ) -> u8 {
-        u8::from(can_gather(&mut Game, unit as usize as u64, other as usize as u64, x, y, visible != 0, ignore != 0))
+        u8::from(can_gather(
+            &mut Game::default(),
+            unit as usize as u64,
+            other as usize as u64,
+            x,
+            y,
+            visible != 0,
+            ignore != 0,
+        ))
     }
 
     /// Safe internal entry for `ee_units_eu_nearest_footprint_tile`.
     pub(crate) fn run_nearest_footprint_tile(unit: u64, other: u64) -> (i32, i32) {
-        let (_, x, y) = nearest_footprint_tile(&mut Game, unit, other);
+        let (_, x, y) = nearest_footprint_tile(&mut Game::default(), unit, other);
         (x as i32, y as i32)
     }
 
     /// `EEUnit::GetNearestFootprintTile(other, out_x, out_y)` on `unit`: the squared distance, the tile written.
     pub fn ee_units_eu_nearest_footprint_tile(unit: u64, other: u64, out_x: &mut i32, out_y: &mut i32) -> f32 {
-        let (d, x, y) = nearest_footprint_tile(&mut Game, unit, other);
+        let (d, x, y) = nearest_footprint_tile(&mut Game::default(), unit, other);
         *out_x = x as i32;
         *out_y = y as i32;
         d

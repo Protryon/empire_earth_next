@@ -884,7 +884,10 @@ pub(crate) mod game {
     use crate::units::uc_body::game::uc_host;
 
     /// The air classes' host (`ee_units_uc_host`, EEUnitClass.cpp's since units round 14; the plain statements are the views').
-    struct GameA;
+    #[derive(Default)]
+    struct GameA {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
 
     impl UcHost for GameA {
         #[allow(clippy::too_many_arguments)]
@@ -892,16 +895,24 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::uca(op, unit, a, b, c) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Air, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Air,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             // SAFETY: the body runs inside the C++ member that handed over its live class and unit
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
     }
 
@@ -937,17 +948,17 @@ pub(crate) mod game {
     /// Safe handle-based entry point for Rust callers passing no float buffer.
     pub(crate) fn call(stmt: i32, objs: [u64; 2], b: i64) -> i64 {
         let mut f = [0.0f32; 3];
-        run(&mut GameA, stmt, objs[0], objs[1], b, &mut f)
+        run(&mut GameA::default(), stmt, objs[0], objs[1], b, &mut f)
     }
 
     /// Safe internal entry for `EE_UNITS_UCA_DO_*` bodies with a 3-float inout buffer.
     pub(crate) fn run_uca(action: i32, objs: (u64, u64), f: &mut [f32; 3]) -> i64 {
-        run(&mut GameA, action, objs.0, objs.1, 0, f)
+        run(&mut GameA::default(), action, objs.0, objs.1, 0, f)
     }
 
     /// Safe internal entry for `EELandableActionOperation`.
     pub(crate) fn landable_op_call(objs: (u64, u64), mode: i32, c: i64, slot: &mut u64) -> i64 {
-        landable_op(&mut GameA, mode, objs.0, objs.1, c, slot)
+        landable_op(&mut GameA::default(), mode, objs.0, objs.1, c, slot)
     }
 }
 

@@ -125,7 +125,7 @@ fn the_dry_answers_never_ask_the_game() {
     let mut farms = Vec::new();
     h.free_farms(EE_UNIT_ID_NONE, &mut farms);
     assert_eq!(farms, DRY_FARMS.to_vec());
-    assert_eq!(h.wall_plan(player(), 1, (0.0, 0.0), (1.0, 1.0)).1, 2);
+    assert_eq!(h.wall_plan(player(), 1, (0.0, 0.0), (1.0, 1.0)).len(), 2);
     let (log, _) = end();
     assert_eq!(&log[..5], &[CAN_PRODUCE, 7, 12, MAKE_BUILDING, 7]);
     assert_eq!(&log[8..13], &[FREE_FARMS, EE_UNIT_ID_NONE, 2, DRY_FARMS[0], DRY_FARMS[1]]);

@@ -238,13 +238,9 @@ impl UuHost for Game {
         if virtual_call {
             return surrounding_tiles_of(class, target, 1);
         }
-        with_tile_vec(|list| {
-            crate::units::uc_rest::game::call(
-                crate::units::uc_rest::EE_UNITS_UC_DO_R_BASE_SURROUNDING,
-                (class, target),
-                (list, 1, 0),
-            );
-        })
+        let mut tiles = Vec::new();
+        crate::units::uc_rest::game::collect_surrounding((class, target), 1, false, &mut tiles);
+        tiles
     }
     fn container_continent(&mut self, container: u64, unit: u64) -> u64 {
         let Some((cls_id, cx)) = crate::units::rec::with_units(|units| {
@@ -727,39 +723,9 @@ impl UuWorld for Game {
     }
 }
 
-/// Allocates a temporary tile vector slot, passes its handle to `f`, and returns the collected tiles.
-fn with_tile_vec(f: impl FnOnce(u64)) -> Vec<Tile> {
-    let h = crate::units::uc_scratch_view::push_tile_list();
-    f(h);
-    crate::units::uc_scratch_view::pop_tile_list(h)
-}
-
-/// `class->GetSurroundingTiles(unit, tiles, corners, false)` (ucn_noted.rs) into a fresh list, as the
-/// originals' locals: the tiles.
+/// Returns a fresh surrounding-tile list, including for recursive searches.
 pub(crate) fn surrounding_tiles_of(class: u64, unit: u64, corners: i32) -> Vec<Tile> {
-    with_tile_vec(|list| {
-        crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, unit, list, corners, false);
-    })
+    let mut tiles = Vec::new();
+    crate::units::ucn_noted::ee_units_ucn_surrounding_tiles(class, unit, &mut tiles, corners, false);
+    tiles
 }
-
-/// Reads the tiles of a temporary tile vector handle.
-pub(crate) fn tiles_of_handle(h: u64) -> Vec<Tile> {
-    if h == 0 {
-        return Vec::new();
-    }
-    crate::units::uc_scratch_view::with_tile_list(h, |v| v.clone())
-}
-
-/// Replaces the tiles of a temporary tile vector handle.
-pub(crate) fn set_tiles_handle(h: u64, tiles: &[Tile]) {
-    if h != 0 {
-        crate::units::uc_scratch_view::with_tile_list(h, |v| {
-            v.clear();
-            v.extend_from_slice(tiles);
-        });
-    }
-}
-
-pub(super) use super::unit_lists::{
-    edit_units, units_of_handle, units_vector_delete, units_vector_new, with_units_vector,
-};

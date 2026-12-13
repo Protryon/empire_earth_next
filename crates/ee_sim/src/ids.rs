@@ -234,8 +234,6 @@ macro_rules! define_generational_id {
 }
 
 define_generational_id! {
-    /// A temporary unit list used by a wall plan or unit goal.
-    UnitListId;
     /// Generational key for a unit in the world's unit arena.
     UnitId;
     /// Generational key for a unit goal in the world's goal arena.

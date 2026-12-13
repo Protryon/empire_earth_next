@@ -29,7 +29,7 @@ pub(crate) fn load_op(unit: u64, op: i32, index: u32, value: i64) -> Option<i64>
         (EE_UNITS_UNIT_LOAD_GET, EE_UNITS_UNIT_LOAD_GET_CONTACTS_EMPTY) => Load::Empty,
         (EE_UNITS_UNIT_LOAD_SET, EE_UNITS_UNIT_LOAD_SET_CONTACTS_REGISTER) => {
             game_hooks::after_load(Box::new(|| {
-                restore_loaded_contacts(&mut crate::units::dop_repair::game::Game);
+                restore_loaded_contacts(&mut crate::units::dop_repair::game::Game::default());
             }));
             return Some(0);
         }

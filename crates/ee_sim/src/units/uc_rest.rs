@@ -25,8 +25,6 @@ pub const EE_UNITS_UC_R_LINE_OF_SIGHT: i32 = 3100;
 pub const EE_UNITS_UC_R_GATHER_RESOURCE: i32 = 3101;
 /// `gContinentManager.CanGetToUnit(unit a, unit)`
 pub const EE_UNITS_UC_R_CAN_GET_TO_UNIT: i32 = 3102;
-/// `class->FindResourceOfKind(unit, unit a, unit b, the bits of f[0], the bits of f[1], the vector c, true)`
-pub const EE_UNITS_UC_R_FIND_RESOURCE_OF_KIND: i32 = 3103;
 /// `EECombatFindDropLocation(unit, NULL, f[0..3])`
 pub const EE_UNITS_UC_R_FIND_DROP_LOCATION: i32 = 3104;
 /// goal `a`'s `GetDestination(unit, f[0..3])`
@@ -211,7 +209,6 @@ pub const EE_UNITS_UCB_R_ATTACK_GROUND: i32 = 3183;
 // ---- the bodies (`ee_units_uc_rest`'s `what`)
 pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH: i32 = 3200;
 pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED: i32 = 3201;
-pub const EE_UNITS_UC_DO_R_FIND_NEXT_RESOURCE: i32 = 3202;
 pub const EE_UNITS_UC_DO_R_ELEVATION_FACTOR: i32 = 3203;
 pub const EE_UNITS_UC_DO_R_UPDATE_ORBITALS: i32 = 3204;
 pub const EE_UNITS_UC_DO_R_PRIEST_LOAD_MEDIA: i32 = 3205;
@@ -321,27 +318,13 @@ pub fn helicopter_priest_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit
     s.with_float(EE_UNITS_UC_R_SET_HEIGHT, 0, z);
 }
 
-fn find_resource_of_kind<H: UcHost + ?Sized>(
-    s: &mut S<'_, H>,
-    center: u64,
-    resource: u64,
-    range: i32,
-    kind: u32,
-    units: u64,
-) -> u64 {
-    let mut f = [f32::from_bits(range as u32), f32::from_bits(kind), 0.0, 0.0];
-    s.f(EE_UNITS_UC_R_FIND_RESOURCE_OF_KIND, center, resource as i64, units as i64, &mut f) as u64
-}
-
-/// `FindNextResource(unit, resource, kind, units)`: a resource of the kind within five lines of sight, around the
-/// gather goal's storage first when the unit can get to it.
+/// Search within five lines of sight, trying reachable gather storage before the unit itself.
+/// The caller supplies the search with its borrowed exclusion list.
 pub fn find_next_resource<H: UcHost + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
-    resource: u64,
-    kind: u32,
-    units: u64,
+    mut search: impl FnMut(u64, i32) -> u64,
 ) -> u64 {
     let mut s = S { h, class, unit };
     let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
@@ -349,13 +332,13 @@ pub fn find_next_resource<H: UcHost + ?Sized>(
     if goal != 0 && s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_GATHER {
         let storage = s.a(EE_UNITS_UC_R_GATHER_RESOURCE, goal) as u64;
         if storage != 0 && s.a(EE_UNITS_UC_R_CAN_GET_TO_UNIT, storage) != 0 {
-            let found = find_resource_of_kind(&mut s, storage, resource, range, kind, units);
+            let found = search(storage, range);
             if found != 0 {
                 return found;
             }
         }
     }
-    find_resource_of_kind(&mut s, unit, resource, range, kind, units)
+    search(unit, range)
 }
 
 /// `GetElevationFactor(unit, target)`: the attack's high or low ground factor (the rules' attacker, launcher and
@@ -765,7 +748,6 @@ pub fn run<H: UcHost + UcRestRust + ?Sized>(
     match what {
         EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH => helicopter_priest_path(h, class, unit),
         EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED => helicopter_priest_created(h, class, unit),
-        EE_UNITS_UC_DO_R_FIND_NEXT_RESOURCE => return find_next_resource(h, class, unit, a, b as u32, c as u64) as i64,
         EE_UNITS_UC_DO_R_ELEVATION_FACTOR => f[0] = elevation_factor(h, class, unit, a),
         EE_UNITS_UC_DO_R_UPDATE_ORBITALS => update_orbitals(h, unit),
         EE_UNITS_UC_DO_R_PRIEST_LOAD_MEDIA => priest_media(h, class, a, true),
@@ -807,7 +789,16 @@ pub mod game {
     /// The class host (EEUnitClass.cpp), or the buildings' for `EruptVolcano` (its statements pass on to the class
     /// host's)
     struct GameR {
+        base: crate::units::uc_body::game::Game,
         buildings: bool,
+    }
+
+    /// Give the body the caller's tile buffer, preserving append order across nested calls.
+    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
+        let mut host = GameR { base: Default::default(), buildings: false };
+        host.base.scratch.surrounding = std::mem::take(tiles);
+        base_surrounding(&mut host, objects.0, objects.1, 1, corners as i32, append);
+        *tiles = host.base.scratch.surrounding;
     }
 
     impl UcHost for GameR {
@@ -822,18 +813,26 @@ pub mod game {
                 return v;
             }
             if self.buildings {
-                if let Some(v) =
-                    crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Buildings, op, class, unit, a, b, c, f)
-                {
+                if let Some(v) = crate::units::uc_view::uc_view(
+                    &mut self.base.scratch,
+                    crate::units::uc_view::Kind::Buildings,
+                    op,
+                    class,
+                    unit,
+                    a,
+                    b,
+                    c,
+                    f,
+                ) {
                     return v;
                 }
                 crate::units::uc_body::game::uc_host(op, [class, unit, a], [b, c], f)
             } else {
-                crate::units::uc_body::game::Game.uc(op, class, unit, a, b, c, f)
+                self.base.uc(op, class, unit, a, b, c, f)
             }
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.base.scratch, op)
         }
     }
 
@@ -859,22 +858,31 @@ pub mod game {
         fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
             crate::units::uu_host::surrounding_tiles_of(class, unit, 1)
         }
-        fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool) {
-            crate::units::uu_ffi::block_ring_handle(corners, ring, tiles, append, true);
+        fn block_ring(&mut self, corners: i32, ring: [i32; 4], _tiles: u64, append: bool) {
+            crate::units::uu_ffi::block_ring(
+                corners,
+                ring[0],
+                ring[1],
+                ring[2],
+                ring[3],
+                &mut self.base.scratch.surrounding,
+                append,
+                true,
+            );
         }
     }
 
     /// Safe handle-based float entry point for Rust callers.
     pub(crate) fn call_f(stmt: i32, objs: [u64; 3], pt: [f32; 3]) -> f32 {
         let mut f = [pt[0], pt[1], pt[2], 0.0];
-        let mut h = GameR { buildings: stmt == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
+        let mut h = GameR { base: Default::default(), buildings: stmt == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
         run(&mut h, stmt, objs[0], objs[1], objs[2], 0, 0, &mut f, None);
         f[0]
     }
 
     /// Safe entry for `EE_UNITS_UC_DO_R_*` bodies that do not write an out-target pointer.
     pub fn run_rest(action: i32, objs: (u64, u64), args: (u64, i64, i64), f: &mut [f32; 4]) -> i64 {
-        let mut h = GameR { buildings: action == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
+        let mut h = GameR { base: Default::default(), buildings: action == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
         run(&mut h, action, objs.0, objs.1, args.0, args.1, args.2, f, None)
     }
 
@@ -887,7 +895,7 @@ pub mod game {
     /// Safe entry for `EE_UNITS_UC_DO_R_FIND_TARGET_NEAR`.
     pub(crate) fn find_target_near(objs: (u64, u64), sight_bits: i64, out_target: &mut u64) -> bool {
         let mut local = [0.0f32; 4];
-        let mut h = GameR { buildings: false };
+        let mut h = GameR { base: Default::default(), buildings: false };
         run(&mut h, EE_UNITS_UC_DO_R_FIND_TARGET_NEAR, objs.0, objs.1, 0, sight_bits, 0, &mut local, Some(out_target))
             != 0
     }
@@ -900,7 +908,7 @@ pub mod game {
 
     /// The sound body `stmt` (`EE_UNITS_UC_SOUND_*`) of `objs[0]` for `objs[1]` (an `EEUnit`) and `objs[2]`.
     pub fn ee_units_uc_rest_sound(stmt: i32, objs: [u64; 3], outs: &mut SoundOuts<'_>) {
-        super::sound(&mut GameR { buildings: false }, stmt, objs[0], objs[1], objs[2], outs);
+        super::sound(&mut GameR { base: Default::default(), buildings: false }, stmt, objs[0], objs[1], objs[2], outs);
     }
 }
 

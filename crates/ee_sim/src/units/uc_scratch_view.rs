@@ -1,15 +1,9 @@
-//! The class host's scratch values, kept here (the units' lane, round 14): EEUnitClass.cpp's file statics that one
-//! statement filled and the next read back (the three combat formulas' outputs, Heal's effect handle, the closest
-//! tile, the turret part) are this thread's cells, and the statements that only stored or read them are answered
-//! here before the C++ host is asked. A statement that still calls C++ is passed on to `ee_units_uc_host` with the
-//! cell's address in an operand the original left unused; the ones whose callee is Rust call it from here.
-//! [`uc_view`](super::uc_view::uc_view) asks [`scratch_view`] after the kinds' own statements.
+//! Each unit-class body owns its intermediate results until the body returns.
+//! Nested calls create their own host, so callbacks cannot overwrite an outer body's results.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-
-use std::cell::{Cell, RefCell};
 
 use crate::combat::captured::{ee_combat_heal_captured, ee_combat_regenerate_captured, ee_combat_timer_captured};
 use crate::combat::{
@@ -30,11 +24,11 @@ use crate::units::uc_rest::{
 };
 use crate::units::uc_view::Ctx;
 use crate::units::ucb_gate::{
-    EE_UNITS_UCB_GATE_TILES_CLEAR, EE_UNITS_UCB_MESH_Z, EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE, EE_UNITS_UCB_RING,
-    EE_UNITS_UCB_SORT_UNIQUE, EE_UNITS_UCB_TILES_LEVEL, EE_UNITS_UCB_TILES_SIZE, EE_UNITS_UCB_TILES_VEC,
-    EE_UNITS_UCB_TILE_X, EE_UNITS_UCB_TILE_Y, EE_UNITS_UCB_UNITS_AT, EE_UNITS_UCB_UNITS_CLEAR,
+    EE_UNITS_UCB_FIT_ON_UNIT, EE_UNITS_UCB_GATE_TILES_CLEAR, EE_UNITS_UCB_MESH_Z, EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE,
+    EE_UNITS_UCB_RING, EE_UNITS_UCB_SORT_UNIQUE, EE_UNITS_UCB_TILES_LEVEL, EE_UNITS_UCB_TILES_SIZE,
+    EE_UNITS_UCB_TILES_VEC, EE_UNITS_UCB_TILE_X, EE_UNITS_UCB_TILE_Y, EE_UNITS_UCB_UNITS_AT, EE_UNITS_UCB_UNITS_CLEAR,
     EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES, EE_UNITS_UCB_UNITS_ON, EE_UNITS_UCB_UNITS_SIZE, EE_UNITS_UCB_UNITS_VEC,
-    EE_UNITS_UCB_WALL_GATE_TILES,
+    EE_UNITS_UCB_WALL_GATE_FIT, EE_UNITS_UCB_WALL_GATE_TILES,
 };
 use crate::units::ucb_release::EE_UNITS_UCB_TILES_CLEAR;
 use crate::units::ucg_sea::{EE_UNITS_UCG_GROUND_POINT, EE_UNITS_UCG_MESH_Z, EE_UNITS_UCG_TERRAIN_Z};
@@ -45,65 +39,42 @@ use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
-thread_local! {
-    /// `EECombatTimer`'s, `EECombatHeal`'s and `EECombatRegenerate`'s last outputs (each read right after it)
-    static TIMER: Cell<EeCombatTimerOut> = Cell::new(EeCombatTimerOut::default());
-    static HEAL: Cell<EeCombatHealOut> = Cell::new(EeCombatHealOut::default());
-    static REGENERATE: Cell<EeCombatRegenerateOut> = Cell::new(EeCombatRegenerateOut::default());
-    /// Heal's effect handle (the effect manager fills it; 0 when it makes none)
-    static HANDLE: Cell<EeUnitsEffectHandle> = const { Cell::new(EeUnitsEffectHandle { mValue: 0 }) };
-    /// the closest tile's x and y (`GetClosestTile`'s and `EEUpdateUnitTile`'s outputs)
-    static TILE: Cell<[i32; 2]> = const { Cell::new([0; 2]) };
-    /// ProduceUnit's tile line (units round 22: was EEUnitClass.cpp's `sUcLine`)
-    static LINE: RefCell<Vec<Tile>> = const { RefCell::new(Vec::new()) };
-    /// the gate bodies' unit and tile lists, one per local of the originals (ucb_gate.rs; units round 22: were
-    /// EEUnitClass.cpp's `sUcbUnits[9]` and `sUcbTiles[3]`); a handle is the list's address
-    static UNIT_LISTS: [RefCell<Vec<u64>>; 9] = const { [const { RefCell::new(Vec::new()) }; 9] };
-    static TILE_LISTS: RefCell<Vec<Vec<Tile>>> = const { RefCell::new(Vec::new()) };
+#[derive(Default)]
+pub(crate) struct Scratch {
+    timer: EeCombatTimerOut,
+    heal: EeCombatHealOut,
+    regenerate: EeCombatRegenerateOut,
+    handle: EeUnitsEffectHandle,
+    tile: Tile,
+    line: Vec<Tile>,
+    pub(super) conversion: EeUnitsEffectHandle,
+    pub(super) nearby: Vec<u64>,
+    pub(super) boarding: Vec<Tile>,
+    pub(super) surrounding: Vec<Tile>,
+    gates: Option<Box<GateLists>>,
+}
+
+/// Only gate bodies allocate the numbered list slots used by their statements.
+#[derive(Default)]
+struct GateLists {
+    units: [Vec<u64>; 8],
+    tiles: [Vec<Tile>; 3],
+}
+
+impl Scratch {
+    pub(super) fn gate_units(&mut self, slot: u64) -> &mut Vec<u64> {
+        &mut self.gates.get_or_insert_with(Default::default).units[slot as usize - 1]
+    }
+
+    fn gate_tiles(&mut self, slot: u64) -> &mut Vec<Tile> {
+        &mut self.gates.get_or_insert_with(Default::default).tiles[slot as usize - 1]
+    }
 }
 
 type Tile = [i32; 2];
 
 // the map's C++ reads (EEPhysics.cpp, EEFOFindNewTargetNearOldTarget.cpp)
 use crate::units::uu_host::ee_units_uu_host_mesh_z;
-
-/// Runs `f` on the gate body's unit list for 1-based slot handle `handle`.
-pub(crate) fn with_unit_list<R>(handle: u64, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-    UNIT_LISTS.with(|l| f(&mut l[(handle - 1) as usize].borrow_mut()))
-}
-
-/// Runs `f` on the tile list for 1-based slot handle `handle` (1..=3 are the gate bodies' slots; >= 4 are
-/// stack-scoped temporary lists pushed by `uu_host::with_tile_vec`).
-pub(crate) fn with_tile_list<R>(handle: u64, f: impl FnOnce(&mut Vec<Tile>) -> R) -> R {
-    TILE_LISTS.with(|l| {
-        let mut lists = l.borrow_mut();
-        if lists.len() < 3 {
-            lists.resize_with(3, Vec::new);
-        }
-        f(&mut lists[(handle - 1) as usize])
-    })
-}
-
-/// Pushes a fresh temporary tile list and returns its 1-based handle (>= 4).
-pub(crate) fn push_tile_list() -> u64 {
-    TILE_LISTS.with(|l| {
-        let mut lists = l.borrow_mut();
-        if lists.len() < 3 {
-            lists.resize_with(3, Vec::new);
-        }
-        lists.push(Vec::new());
-        lists.len() as u64
-    })
-}
-
-/// Pops the temporary tile list pushed by [`push_tile_list`] and returns its contents.
-pub(crate) fn pop_tile_list(handle: u64) -> Vec<Tile> {
-    TILE_LISTS.with(|l| {
-        let mut lists = l.borrow_mut();
-        debug_assert_eq!(lists.len(), handle as usize);
-        lists.pop().unwrap_or_default()
-    })
-}
 
 fn ub_body(stmt: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
     crate::units::uu_body::game::call(stmt, objs, args)
@@ -145,11 +116,6 @@ fn bundeswehr() -> Option<crate::tech::civ::EeTechCivPower> {
     crate::tech::civ::with_tables(|t| t.power(id).copied())
 }
 
-/// The gate bodies' unit list `which` (its 1-based slot handle).
-pub(crate) fn gate_units(which: usize) -> u64 {
-    (which + 1) as u64
-}
-
 #[inline]
 fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -165,7 +131,7 @@ fn i(v: i32) -> i32 {
 }
 
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
-pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
+pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
         UcTypedOp::SetPhysical { target, matrix, .. } => {
             crate::units::host_fwd::set_unit_transform(target, *matrix);
@@ -244,7 +210,7 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
             0
         }
         UcTypedOp::UpdateUnitTile { unit, matrix, .. } => {
-            TILE.set(crate::units::uu_body::game::update_tile(unit, matrix));
+            scratch.tile = crate::units::uu_body::game::update_tile(unit, matrix);
             0
         }
         UcTypedOp::LocationMatrix { target, out, .. } => {
@@ -308,7 +274,14 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
 }
 
 /// The statement `op` when it is one of the scratch values'.
-pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn scratch_view(
+    scratch: &mut Scratch,
+    x: &Ctx<'_>,
+    op: i32,
+    b: i64,
+    c: i64,
+    f: &mut [f32; 4],
+) -> Option<i64> {
     let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
         // `gPhysics->GetRandom()`
@@ -325,10 +298,10 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
                 interval: interval(),
             };
             let out = ee_combat_timer_captured(&input);
-            TIMER.set(out);
+            scratch.timer = out;
             i64::from(out.due)
         }
-        EE_UNITS_UC_TIMER_VALUE => i64::from(TIMER.get().timer),
+        EE_UNITS_UC_TIMER_VALUE => i64::from(scratch.timer.timer),
         // a garrisoned unit a's heal: EECombatHeal({a->GetHitPoints(), mStats->mHealingPoints, a's max hit points})
         EE_UNITS_UC_COMBAT_HEAL => {
             let (u, o) = (x.u()?, x.o()?);
@@ -338,10 +311,10 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
                 max_hit_points: o.stats()?.max_hit_points() as i32,
             };
             let out = ee_combat_heal_captured(&input);
-            HEAL.set(out);
+            scratch.heal = out;
             i64::from(out.set)
         }
-        EE_UNITS_UC_HEAL_HIT_POINTS => i64::from(HEAL.get().hit_points),
+        EE_UNITS_UC_HEAL_HIT_POINTS => i64::from(scratch.heal.hit_points),
         // Regenerate's: EECombatRegenerate({mRegenerationTimer, the tick, mHitPoints, the stats' regeneration and
         // maximum, the rules' interval})
         EE_UNITS_UC_COMBAT_REGENERATE => {
@@ -356,14 +329,14 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
                 interval: interval(),
             };
             let out = ee_combat_regenerate_captured(&input);
-            REGENERATE.set(out);
+            scratch.regenerate = out;
             i64::from(out.set)
         }
-        EE_UNITS_UC_REGENERATE_HIT_POINTS => i64::from(REGENERATE.get().hit_points),
-        EE_UNITS_UC_REGENERATE_TIMER => i64::from(REGENERATE.get().timer),
+        EE_UNITS_UC_REGENERATE_HIT_POINTS => i64::from(scratch.regenerate.hit_points),
+        EE_UNITS_UC_REGENERATE_TIMER => i64::from(scratch.regenerate.timer),
         // Heal's handle: reset, filled by the effect's creation (its address in c), read
         EE_UNITS_UC_RESET_HANDLE => {
-            HANDLE.set(EeUnitsEffectHandle { mValue: 0 });
+            scratch.handle = EeUnitsEffectHandle { mValue: 0 };
             0
         }
         EE_UNITS_UC_HEAL_BETWEEN | EE_UNITS_UC_HEAL_ON_TARGET => {
@@ -376,19 +349,19 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             };
             let created = effects().create(&EffectRequest { graphic_effect: x.a, place });
             if !created.handle.is_none() {
-                HANDLE.set(EeUnitsEffectHandle { mValue: created.handle.0 });
+                scratch.handle = EeUnitsEffectHandle { mValue: created.handle.0 };
             }
             i64::from(created.result != 0)
         }
-        EE_UNITS_UC_HANDLE => i64::from(HANDLE.get().mValue),
+        EE_UNITS_UC_HANDLE => i64::from(scratch.handle.mValue),
         // Save coordinates for the two following tile queries.
         EE_UNITS_UC_CLOSEST_TILE => {
             let (_, tx, ty) = (crate::host::game().ee_units_map_closest_tile)(0, [f[0], f[1], f[2]]);
-            TILE.set([tx, ty]);
+            scratch.tile = [tx, ty];
             0
         }
-        EE_UNITS_UC_TILE_OUT_X => TILE.get()[0] as i64,
-        EE_UNITS_UC_TILE_OUT_Y => TILE.get()[1] as i64,
+        EE_UNITS_UC_TILE_OUT_X => scratch.tile[0] as i64,
+        EE_UNITS_UC_TILE_OUT_Y => scratch.tile[1] as i64,
         // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
         EE_UNITS_UC_CAN_GATHER => {
             let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();
@@ -579,7 +552,7 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         crate::units::ucp_people::EE_UNITS_UCP_THUNDER_EVERY => i64::from(unit_epoch_media(x)?.removal_thunder_every),
         // ProduceUnit's tile line: from unit a's tile to (b, c), both ends, thin (EEGetTileLine; uu_line.rs)
         EE_UNITS_UC_LINE_RESET => {
-            LINE.with(|l| l.borrow_mut().clear());
+            scratch.line.clear();
             0
         }
         EE_UNITS_UC_TILE_LINE => {
@@ -587,73 +560,83 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             let mut h = crate::units::uu_line::game_host();
             let line =
                 crate::units::uu_line::tile_line_recorded(&mut h, tx as i32, ty as i32, b as i32, c as i32, true, true);
-            LINE.with(|l| *l.borrow_mut() = line.iter().map(|&(x, y)| [x, y]).collect());
+            scratch.line = line.iter().map(|&(x, y)| [x, y]).collect();
             0
         }
-        EE_UNITS_UC_LINE_LEN => LINE.with(|l| l.borrow().len() as i64),
-        EE_UNITS_UC_LINE_X => LINE.with(|l| l.borrow().get(b as usize).map_or(0, |t| i64::from(t[0]))),
-        EE_UNITS_UC_LINE_Y => LINE.with(|l| l.borrow().get(b as usize).map_or(0, |t| i64::from(t[1]))),
+        EE_UNITS_UC_LINE_LEN => scratch.line.len() as i64,
+        EE_UNITS_UC_LINE_X => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[0])),
+        EE_UNITS_UC_LINE_Y => scratch.line.get(b as usize).map_or(0, |t| i64::from(t[1])),
         // the gate bodies' lists (ucb_gate.rs): Rust's, a handle is the 1-based slot index
-        EE_UNITS_UCB_UNITS_VEC => gate_units(b as usize) as i64,
-        EE_UNITS_UCB_TILES_VEC => (b as usize + 1) as i64,
-        EE_UNITS_UCB_UNITS_SIZE => with_unit_list(x.a, |v| v.len() as i64),
-        EE_UNITS_UCB_UNITS_AT => with_unit_list(x.a, |v| v[b as usize] as i64),
+        EE_UNITS_UCB_UNITS_VEC | EE_UNITS_UCB_TILES_VEC => b + 1,
+        EE_UNITS_UCB_WALL_GATE_FIT => i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
+            b as i32,
+            (b >> 32) as i32,
+            c as i32,
+            (c >> 32) as u32,
+            scratch.gate_units(x.a),
+        )),
+        EE_UNITS_UCB_FIT_ON_UNIT => {
+            let (tx, ty) = x.o()?.tile_xy();
+            i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
+                tx as i32,
+                ty as i32,
+                b as i32,
+                (b >> 32) as u32,
+                scratch.gate_units(c as u64),
+            ))
+        }
+        EE_UNITS_UCB_UNITS_SIZE => scratch.gate_units(x.a).len() as i64,
+        EE_UNITS_UCB_UNITS_AT => scratch.gate_units(x.a)[b as usize] as i64,
         EE_UNITS_UCB_UNITS_CLEAR => {
-            with_unit_list(x.a, |v| v.clear());
+            scratch.gate_units(x.a).clear();
             0
         }
         EE_UNITS_UCB_GATE_TILES_CLEAR => {
-            with_tile_list(x.a, |v| v.clear());
+            scratch.gate_tiles(x.a).clear();
             0
         }
-        EE_UNITS_UCB_TILES_SIZE => with_tile_list(x.a, |v| v.len() as i64),
-        EE_UNITS_UCB_TILE_X => i64::from(with_tile_list(x.a, |v| v[b as usize][0])),
-        EE_UNITS_UCB_TILE_Y => i64::from(with_tile_list(x.a, |v| v[b as usize][1])),
+        EE_UNITS_UCB_TILES_SIZE => scratch.gate_tiles(x.a).len() as i64,
+        EE_UNITS_UCB_TILE_X => i64::from(scratch.gate_tiles(x.a)[b as usize][0]),
+        EE_UNITS_UCB_TILE_Y => i64::from(scratch.gate_tiles(x.a)[b as usize][1]),
         EE_UNITS_UCB_WALL_GATE_TILES => {
-            with_tile_list(x.a, |v| {
-                crate::units::ucn_noted::wall_gate_tiles_into(b as i32, (b >> 32) as i32, c as i32, v);
-            });
+            crate::units::ucn_noted::wall_gate_tiles_into(
+                b as i32,
+                (b >> 32) as i32,
+                c as i32,
+                scratch.gate_tiles(x.a),
+            );
             0
         }
-        EE_UNITS_UCB_UNITS_ON => {
-            let tiles = with_tile_list(x.a, |v| v.clone());
-            with_unit_list(b as u64, |out| crate::units::uu_ffi::units_on(&tiles, out));
-            0
-        }
-        EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES => {
-            let tiles = with_tile_list(x.a, |v| v.clone());
-            with_unit_list(c as u64, |out| crate::units::uu_ffi::units_of_type_on_tiles(&tiles, b as i32, out));
+        EE_UNITS_UCB_UNITS_ON | EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES => {
+            let gates = scratch.gates.get_or_insert_with(Default::default);
+            let tiles = &gates.tiles[x.a as usize - 1];
+            if op == EE_UNITS_UCB_UNITS_ON {
+                crate::units::uu_ffi::units_on(tiles, &mut gates.units[b as usize - 1]);
+            } else {
+                crate::units::uu_ffi::units_of_type_on_tiles(tiles, b as i32, &mut gates.units[c as usize - 1]);
+            }
             0
         }
         EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE => {
-            with_unit_list(x.a, |out| crate::units::uu_ffi::player_units_of_type(b as i32, c as i32, out));
+            crate::units::uu_ffi::player_units_of_type(b as i32, c as i32, scratch.gate_units(x.a));
             0
         }
         EE_UNITS_UCB_RING => {
-            let ring = crate::units::uu_ffi::square_ring_tiles(b as i32, (b >> 32) as i32, c as i32);
-            with_tile_list(x.a, |v| *v = ring);
+            *scratch.gate_tiles(x.a) = crate::units::uu_ffi::square_ring_tiles(b as i32, (b >> 32) as i32, c as i32);
             0
         }
-        EE_UNITS_UCB_TILES_LEVEL => i64::from(with_tile_list(x.a, |v| crate::units::ucn_noted::tiles_level(v))),
-        // a C++ tile vector's (a building's surrounding tiles): `clear()`, `size()`, and EESortUnique's sort (MSVC's
-        // `std::sort` with U2DPoint's `<`: the lower y, then the larger x) and `unique`
-        EE_UNITS_UCB_TILES_CLEAR
-        | EE_UNITS_UC_R_VEC_TILES_CLEAR
-        | EE_UNITS_UC_R_VEC_TILES_SIZE
-        | EE_UNITS_UCB_SORT_UNIQUE => match op {
-            EE_UNITS_UCB_TILES_CLEAR | EE_UNITS_UC_R_VEC_TILES_CLEAR => {
-                crate::units::uu_host::set_tiles_handle(x.a, &[]);
-                0
-            }
-            EE_UNITS_UC_R_VEC_TILES_SIZE => crate::units::uu_host::tiles_of_handle(x.a).len() as i64,
-            _ => {
-                let mut tiles = crate::units::uu_host::tiles_of_handle(x.a);
-                crate::units::msvc_sort::sort_by(&mut tiles, |p, q| p[1] < q[1] || (p[1] == q[1] && p[0] > q[0]));
-                tiles.dedup();
-                crate::units::uu_host::set_tiles_handle(x.a, &tiles);
-                0
-            }
-        },
+        EE_UNITS_UCB_TILES_LEVEL => i64::from(crate::units::ucn_noted::tiles_level(scratch.gate_tiles(x.a))),
+        EE_UNITS_UCB_TILES_CLEAR | EE_UNITS_UC_R_VEC_TILES_CLEAR => {
+            scratch.surrounding.clear();
+            0
+        }
+        EE_UNITS_UC_R_VEC_TILES_SIZE => scratch.surrounding.len() as i64,
+        EE_UNITS_UCB_SORT_UNIQUE => {
+            let tiles = &mut scratch.surrounding;
+            crate::units::msvc_sort::sort_by(tiles, |p, q| p[1] < q[1] || (p[1] == q[1] && p[0] > q[0]));
+            tiles.dedup();
+            0
+        }
         // ResearchTechnology's Bundeswehr test (`GetPower(kCivPowerBundeswehr, ...)`, then the power's technology is
         // node a's first prerequisite)
         EE_UNITS_UCP_GET_BUNDESWEHR => i64::from(bundeswehr().is_some()),

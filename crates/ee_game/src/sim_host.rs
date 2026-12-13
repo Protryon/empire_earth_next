@@ -198,6 +198,8 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_screens_aem_template_media: crate::screens::area_effect_ffi::ee_screens_aem_template_media,
     ee_units_uu_host_world: crate::gamecpp::unit_ai_host::uu_host_world,
     insurance_notice: crate::gamecpp::unit_complex_host::insurance_notice,
+    graphic_orbital: crate::preload_media::graphic_orbital,
+    graphic_wheel: crate::preload_media::graphic_wheel,
     ee_units_cu_host: crate::gamecpp::unit_complex_host::cu_host,
     ee_gamecpp_calamity_class_can_cast: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast,
     ee_gamecpp_calamity_class_random_location:

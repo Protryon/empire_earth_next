@@ -165,6 +165,7 @@ pub(crate) fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
 /// object, `b` and `c` values, `f` floats in and out); None for the C++ host's.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc_view(
+    scratch: &mut super::uc_scratch_view::Scratch,
     kind: Kind,
     op: i32,
     class: u64,
@@ -180,14 +181,14 @@ pub(crate) fn uc_view(
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
         if kind != Kind::Class {
-            if let Some(v) = crate::units::uc_kind_view::kind_view(kind, &x, op, b, c, f) {
+            if let Some(v) = crate::units::uc_kind_view::kind_view(scratch, kind, &x, op, b, c, f) {
                 return Some(v);
             }
         }
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(kind, &x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, c, f) {
             return Some(v);
         }
-        if let Some(v) = crate::units::uc_scratch_view::scratch_view(&x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, c, f) {
             return Some(v);
         }
         base(&x, op, b, c, f)

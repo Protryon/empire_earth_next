@@ -75,6 +75,7 @@ struct Registration {
     // Temporary bridge for legacy callers without an explicit session argument.
     // Only World owns the session. Registration must never keep a world alive.
     ai: Weak<crate::ai::Session>,
+    recording: Weak<crate::app::capture::Recording>,
 }
 
 static HOOKS: OnceLock<Registration> = OnceLock::new();
@@ -92,16 +93,30 @@ pub(crate) fn ai_session() -> Arc<crate::ai::Session> {
     FALLBACK_WORLD.with(|world| world.ai.upgrade().expect("fallback world dropped"))
 }
 
+/// Legacy capture callbacks may run while World is already borrowed.
+/// Like AI, they temporarily resolve a non-owning handle to this world's session.
+pub(crate) fn recording() -> Arc<crate::app::capture::Recording> {
+    if let Some(game) = HOOKS.get() {
+        return game.recording.upgrade().expect("registered world dropped");
+    }
+    FALLBACK_WORLD.with(|w| w.recording.upgrade().expect("fallback world dropped"))
+}
+
 struct FallbackWorld {
     world: RefCell<crate::World>,
     ai: Weak<crate::ai::Session>,
+    recording: Weak<crate::app::capture::Recording>,
 }
 
 thread_local! {
     /// Fallback [`crate::World`] used only when `ee_game` has not registered hooks (i.e. `ee_sim` unit tests).
     static FALLBACK_WORLD: FallbackWorld = {
         let world = crate::World::new();
-        FallbackWorld { ai: Arc::downgrade(&world.ai_session), world: RefCell::new(world) }
+        FallbackWorld {
+            ai: Arc::downgrade(&world.ai_session),
+            recording: Arc::downgrade(&world.recording),
+            world: RefCell::new(world),
+        }
     };
     /// The caller holding the [`crate::World`] on this thread (production and the test fallback alike).
     static HELD: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
@@ -188,9 +203,12 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
 /// Registers the game's bodies (once).
 pub fn register(hooks: GameHooks) {
     HOOKS.get_or_init(|| {
-        let mut ai = None;
-        (hooks.world_read)(Location::caller(), &mut |world| ai = Some(Arc::downgrade(&world.ai_session)));
-        Registration { game: hooks, ai: ai.expect("world_read hook must invoke callback once") }
+        let mut sessions = None;
+        (hooks.world_read)(Location::caller(), &mut |world| {
+            sessions = Some((Arc::downgrade(&world.ai_session), Arc::downgrade(&world.recording)));
+        });
+        let (ai, recording) = sessions.expect("world_read hook must invoke callback once");
+        Registration { game: hooks, ai, recording }
     });
 }
 

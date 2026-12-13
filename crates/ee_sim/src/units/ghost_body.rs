@@ -71,7 +71,7 @@ pub const EE_UNITS_GHOST_HAS_AREA_EFFECT_3: i32 = 28;
 pub const EE_UNITS_GHOST_LOCK_ENTER: i32 = 30;
 /// `gWorld.mGhostUnitsLock->Leave()`
 pub const EE_UNITS_GHOST_LOCK_LEAVE: i32 = 31;
-/// `gViewport.GetViewRectangle().Contains(*(const GE2DPoint*)a)`
+/// `gViewport.GetViewRectangle().Contains(screen)`
 pub const EE_UNITS_GHOST_VIEW_CONTAINS: i32 = 32;
 /// `gWorld.GetNumGhostUnits()`
 pub const EE_UNITS_GHOST_NUM_GHOSTS: i32 = 33;
@@ -79,7 +79,7 @@ pub const EE_UNITS_GHOST_NUM_GHOSTS: i32 = 33;
 pub const EE_UNITS_GHOST_SET_CHANGED: i32 = 34;
 /// `gWorld.mGhostUnits[b]`
 pub const EE_UNITS_GHOST_GHOST_AT: i32 = 35;
-/// `EEPointUnitOrTile(*(const GE2DPoint*)a, the scratch tile, the preview's scratch position, true)`
+/// `EEPointUnitOrTile(screen, the scratch tile, the preview's scratch position, true)`
 pub const EE_UNITS_GHOST_POINT_UNIT_OR_TILE: i32 = 36;
 /// the preview's scratch position's x, y, z (b 0, 1, 2; its bits)
 pub const EE_UNITS_GHOST_POSITION: i32 = 37;
@@ -101,11 +101,11 @@ pub const EE_UNITS_GHOST_IS_COMPLEX: i32 = 44;
 pub const EE_UNITS_GHOST_SET_POSITION: i32 = 45;
 /// `mUnitClass->LocationToTile(the preview's scratch position, mTileX, mTileY)`
 pub const EE_UNITS_GHOST_LOCATION_TO_TILE: i32 = 46;
-/// `gUnitPicker.PickUnit(*(const GE2DPoint*)a, 0)`
+/// `gUnitPicker.PickUnit(screen, 0)`
 pub const EE_UNITS_GHOST_PICK_UNIT: i32 = 47;
 /// unit `a`'s `mUnitClass->mIsWall`
 pub const EE_UNITS_GHOST_UNIT_IS_WALL: i32 = 48;
-/// `EEPointUnitOrTileXY(*(const GE2DPoint*)a, the scratch tile, the scratch x, the scratch y, true)`
+/// `EEPointUnitOrTileXY(screen, the scratch tile, the scratch x, the scratch y, true)`
 pub const EE_UNITS_GHOST_POINT_TILE_XY: i32 = 49;
 /// the scratch x, y (b 0, 1)
 pub const EE_UNITS_GHOST_SCRATCH_XY: i32 = 50;
@@ -461,18 +461,17 @@ pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, ghost: u64) {
 }
 
 /// `EEPreviewPlacement(location)`: the placement ghosts moved under the cursor and each rechecked; an airport turns
-/// to its facing quarter with its runways behind it, farm ghosts take their slots. `location` is the
-/// `const GE2DPoint*`.
-pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, location: u64) {
+/// to its facing quarter with its runways behind it, farm ghosts take their slots.
+pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
     let s = &mut S { h, g: 0 };
     let mut direction = 0i64;
     s.q(EE_UNITS_GHOST_POSITION_RESET);
     s.q(EE_UNITS_GHOST_LOCK_ENTER);
-    if s.qa(EE_UNITS_GHOST_VIEW_CONTAINS, location) == 0 || s.q(EE_UNITS_GHOST_NUM_GHOSTS) == 0 {
+    if s.q(EE_UNITS_GHOST_VIEW_CONTAINS) == 0 || s.q(EE_UNITS_GHOST_NUM_GHOSTS) == 0 {
         s.qb(EE_UNITS_GHOST_SET_CHANGED, 0);
     } else {
         s.qb(EE_UNITS_GHOST_SET_CHANGED, 1);
-        let on_map = s.qa(EE_UNITS_GHOST_POINT_UNIT_OR_TILE, location) != 0;
+        let on_map = s.q(EE_UNITS_GHOST_POINT_UNIT_OR_TILE) != 0;
         let x = trunc(float(s.qb(EE_UNITS_GHOST_POSITION, 0)));
         let y = trunc(float(s.qb(EE_UNITS_GHOST_POSITION, 1)));
         let mut i = 0i64;
@@ -604,18 +603,18 @@ fn place_gate_part<H: GhostHost + ?Sized>(
 
 /// `PreviewGate(location, direction)`: the gate ghost's three parts moved onto the wall tiles under the cursor;
 /// placeable only over a marked wall piece, whose gate direction it takes (`direction` in and out).
-pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, location: u64, direction: &mut i64) {
+pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
     let s = &mut S { h, g: 0 };
     let mut new_gate = true;
     s.q(EE_UNITS_GHOST_LOCK_ENTER);
-    if s.qa(EE_UNITS_GHOST_VIEW_CONTAINS, location) == 0 {
+    if s.q(EE_UNITS_GHOST_VIEW_CONTAINS) == 0 {
         s.qb(EE_UNITS_GHOST_SET_CHANGED, 0);
     } else {
         s.qb(EE_UNITS_GHOST_SET_CHANGED, 1);
-        let unit = s.qa(EE_UNITS_GHOST_PICK_UNIT, location) as u64;
+        let unit = s.q(EE_UNITS_GHOST_PICK_UNIT) as u64;
         let (x, y);
         if unit == 0 || s.qa(EE_UNITS_GHOST_UNIT_IS_WALL, unit) == 0 {
-            s.qa(EE_UNITS_GHOST_POINT_TILE_XY, location);
+            s.q(EE_UNITS_GHOST_POINT_TILE_XY);
             x = s.qb(EE_UNITS_GHOST_SCRATCH_XY, 0);
             y = s.qb(EE_UNITS_GHOST_SCRATCH_XY, 1);
         } else {
@@ -656,16 +655,33 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, location: u64, direction: 
     s.q(EE_UNITS_GHOST_LOCK_LEAVE);
 }
 
+/// The remaining presentation queries. The host borrows output buffers
+/// only for this call. The cursor is the snapshot taken at preview entry.
+pub enum GhostRequest<'a> {
+    ViewContains(ee_base::math::types::Ge2DPoint),
+    Ground(ee_base::math::types::Ge2DPoint, &'a mut [f32; 3]),
+    PickUnit(ee_base::math::types::Ge2DPoint),
+    Tile(ee_base::math::types::Ge2DPoint, &'a mut [i32; 2]),
+    AreaEffect { x: i32, y: i32 },
+    Model,
+    StartFrame(usize),
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
+    use crate::units::ghost_scratch_view::Scratch;
+    use ee_base::math::types::Ge2DPoint;
 
-    /// the game's host (ghost_make.rs's extern functions use it too)
-    pub(crate) struct Game;
+    #[derive(Default)]
+    pub(crate) struct Game {
+        screen: Ge2DPoint,
+        scratch: Scratch,
+    }
 
     impl GhostHost for Game {
         fn ghost(&mut self, op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
-            if let Some(v) = crate::units::ghost_scratch_view::ghost_scratch_view(op, ghost, a, b, c) {
+            if let Some(v) = self.scratch.apply(op, ghost, a, b, c) {
                 return v;
             }
             if let Some(v) = crate::units::tech_cases::ghost(op, a, b) {
@@ -692,44 +708,34 @@ pub mod game {
             if let Some(v) = crate::units::host_fwd::ghost(op, ghost, a, b, c) {
                 return v;
             }
-            (crate::host::game().ee_units_ghost_host)(op, ghost, a, b, c)
+            let request = match op {
+                EE_UNITS_GHOST_VIEW_CONTAINS => GhostRequest::ViewContains(self.screen),
+                EE_UNITS_GHOST_POINT_UNIT_OR_TILE => GhostRequest::Ground(self.screen, &mut self.scratch.position),
+                EE_UNITS_GHOST_PICK_UNIT => GhostRequest::PickUnit(self.screen),
+                EE_UNITS_GHOST_POINT_TILE_XY => GhostRequest::Tile(self.screen, &mut self.scratch.xy),
+                EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => GhostRequest::AreaEffect { x: b as i32, y: c as i32 },
+                EE_UNITS_GHOST_GET_MODEL => GhostRequest::Model,
+                crate::units::ghost_more::EE_UNITS_GHOST_M_START_FRAME => GhostRequest::StartFrame(b as usize),
+                _ => return 0,
+            };
+            (crate::host::game().ee_units_ghost_host)(ghost, request)
         }
     }
 
-    /// `EEGhostUnit`'s body `what` (`EE_UNITS_GHOST_DO_*`) on `objs.0` (`objs.1`: the location, a `const GE2DPoint*`
-    /// address; `b`: the gate direction); the footprint offset's bits for `EE_UNITS_GHOST_DO_FOOTPRINT_OFFSET`.
-    pub fn ee_units_ghost_body(what: i32, objs: (u64, u64), b: Option<&mut i32>) -> i64 {
-        let (ghost, a) = objs;
-        match what {
-            EE_UNITS_GHOST_DO_FILL_SQUARE => fill_square(&mut Game, ghost),
-            EE_UNITS_GHOST_DO_FILL_DOCK_SQUARE => fill_dock_square(&mut Game, ghost),
-            EE_UNITS_GHOST_DO_FILL_RIM_SQUARE => fill_rim_square(&mut Game, ghost),
-            EE_UNITS_GHOST_DO_UPDATE_FOOTPRINT => update_footprint(&mut Game, ghost),
-            EE_UNITS_GHOST_DO_FILL_VOLCANO_SQUARE => fill_volcano_square(&mut Game, ghost),
-            EE_UNITS_GHOST_DO_FOOTPRINT_OFFSET => return bits(footprint_offset(&mut Game, ghost)),
-            EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT => preview_placement(&mut Game, a),
-            EE_UNITS_GHOST_DO_PREVIEW_GATE => {
-                if let Some(out) = b {
-                    let mut d = i64::from(*out);
-                    preview_gate(&mut Game, a, &mut d);
-                    *out = d as i32;
-                }
-            }
-            _ => {}
-        }
-        0
+    pub fn fill_ghost_square(ghost: u64) {
+        fill_square(&mut Game::default(), ghost);
+    }
+
+    pub fn preview_at(screen: Ge2DPoint) {
+        preview_placement(&mut Game { screen, ..Game::default() });
+    }
+
+    pub fn preview_gate_at(screen: Ge2DPoint, direction: &mut i32) {
+        let mut d = i64::from(*direction);
+        preview_gate(&mut Game { screen, ..Game::default() }, &mut d);
+        *direction = d as i32;
     }
 }
-
-// ---- the bodies (`ee_units_ghost_body`'s `what`)
-pub const EE_UNITS_GHOST_DO_FILL_SQUARE: i32 = 1;
-pub const EE_UNITS_GHOST_DO_FILL_DOCK_SQUARE: i32 = 2;
-pub const EE_UNITS_GHOST_DO_FILL_RIM_SQUARE: i32 = 3;
-pub const EE_UNITS_GHOST_DO_UPDATE_FOOTPRINT: i32 = 4;
-pub const EE_UNITS_GHOST_DO_FILL_VOLCANO_SQUARE: i32 = 5;
-pub const EE_UNITS_GHOST_DO_FOOTPRINT_OFFSET: i32 = 6;
-pub const EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT: i32 = 7;
-pub const EE_UNITS_GHOST_DO_PREVIEW_GATE: i32 = 8;
 
 #[cfg(test)]
 #[path = "ghost_body_tests.rs"]

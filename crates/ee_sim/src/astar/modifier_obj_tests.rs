@@ -71,7 +71,7 @@ fn the_flat_costs() {
     assert_eq!(r.cost(0, 0, 1, 1, 0, 0), 1);
     assert!(r.can_enter(7, 0, 0, false));
     assert!(!r.can_enter(0, 0, 0, false));
-    assert!(r.graph_can_enter(&crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
+    assert!(r.kind.graph_can_enter(&crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
 }
 
 #[test]
@@ -111,15 +111,15 @@ fn the_saved_route_planners_come_back() {
     let mut i = Influence { player: 3, enemy: 2, ..Default::default() };
     i.weights[4] = 1.5;
     let e = new(Kind::EnemyAvoidance(i));
-    assert_eq!(e.save(&mut out), Some(SAVED_ENEMY_AVOIDANCE));
+    assert_eq!(e.kind.save(&mut out), Some(SAVED_ENEMY_AVOIDANCE));
     assert_eq!((out.modifier_player, out.modifier_enemy, out.weights[4]), (3, 2, 1.5));
     out.modifier = SAVED_ENEMY_AVOIDANCE as i32;
     let back = from_saved(&out).unwrap();
     assert_eq!(back.kind, Kind::EnemyAvoidance(i));
     let r = new(Kind::StormSnow);
-    assert_eq!(r.save(&mut out), Some(SAVED_STORM_SNOW));
+    assert_eq!(r.kind.save(&mut out), Some(SAVED_STORM_SNOW));
     let t = new(Kind::WallsDoNotBlock);
-    assert_eq!(t.save(&mut out), None, "a tile modifier is no route planner");
+    assert_eq!(t.kind.save(&mut out), None, "a tile modifier is no route planner");
     for (kind, want) in [(2, Some(Kind::WallPlanner(Influence::default()))), (9, Some(Kind::StormRain)), (5, None)] {
         let s = EePathSavedGraph { modifier: kind, ..Default::default() };
         assert_eq!(from_saved(&s).map(|m| m.kind), want);

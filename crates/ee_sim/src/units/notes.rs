@@ -5,6 +5,10 @@
 //! 32-bit words into an FNV-1a 64; the update and action operations are gathered per unit and noted as one call
 //! when the unit's step (kind 12) or its outermost `ActionChanged` (kind 13) returns.
 
+mod stream;
+pub(super) use stream::Active;
+pub use stream::NoteStream;
+
 /// `kUnitStateUpdate`
 const NOTE_KIND_UPDATE: u32 = 12;
 /// `kUnitStateActionChanged`
@@ -126,6 +130,11 @@ pub(crate) struct Diagnostics {
     pub(crate) physics: crate::units::pm_note::PmStepNotes,
     pub(crate) notes: Notes,
     most_unrecorded: u32,
+    pub(super) last_selection: Vec<String>,
+    pub(super) utilities: Option<NoteStream<128>>,
+    pub(super) class_bodies: Option<NoteStream<64>>,
+    #[cfg(test)]
+    pub(super) utility_host: crate::units::uu_note::TestHost,
 }
 
 impl Diagnostics {
@@ -138,7 +147,7 @@ impl Diagnostics {
     }
 }
 
-fn with<R>(f: impl FnOnce(&mut Diagnostics) -> R) -> R {
+pub(super) fn with<R>(f: impl FnOnce(&mut Diagnostics) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(&mut w.unit_diagnostics))
 }
 
@@ -222,6 +231,25 @@ pub fn ee_units_note_step_commit(ticks: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_a_world_detaches_in_flight_notes_and_selection_history() {
+        let mut world = crate::World::new();
+        let d = &mut world.unit_diagnostics;
+        d.last_selection.push("units=1".into());
+        let utility = d.utilities.get_or_insert_with(Default::default).enter(true).unwrap();
+        let body = d.class_bodies.get_or_insert_with(Default::default).enter(true).unwrap();
+        utility.push(9);
+        world.clear();
+        let fresh = &mut world.unit_diagnostics;
+        assert!(fresh.last_selection.is_empty());
+        let next_utility = fresh.utilities.get_or_insert_with(Default::default).enter(true).unwrap();
+        let next_body = fresh.class_bodies.get_or_insert_with(Default::default).enter(true).unwrap();
+        utility.finish(1, &[]);
+        body.finish(1, &[3]);
+        assert_eq!(next_utility.finish(2, &[4]).record, None);
+        assert_eq!(next_body.finish(2, &[5]).record, None);
+    }
 
     #[test]
     fn pending_notes_and_read_failures_are_local_to_one_world_and_one_game() {

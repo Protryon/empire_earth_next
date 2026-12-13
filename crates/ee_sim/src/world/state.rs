@@ -82,6 +82,8 @@ pub struct World {
     atcs: Arena<AtcId, EeUnitsAtc>,
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
+    /// A recording can span multiple games, so World::clear preserves this handle.
+    pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
     /// The AI database follows the world. Chat and pending responses reset per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
@@ -109,10 +111,17 @@ pub struct World {
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
     pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
     pub(crate) path_waits: crate::astar::request::Waits,
+    /// Graph machines keyed by path manager request handles.
+    pub(crate) graph_searches: crate::astar::graph_search::Searches,
     /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
     pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
+    /// Capture only the outermost continent query. Its record is owned by the query.
+    pub(crate) cm_capturing: bool,
+    /// Nested A* search events and path-manager capture records for this world.
+    pub(crate) search_runs: Vec<crate::astar::search_note::Events>,
+    pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
     /// Deferred computer-player restores during save loading (moved from `cp::player_game::DEFERRED`).
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) cp_deferred_restores: Vec<(u64, i32)>,
@@ -202,6 +211,7 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
+            recording: Default::default(),
             ai_session: Default::default(),
             towns: TownTable::default(),
             scenario: ScenarioStore::new(),
@@ -215,8 +225,12 @@ impl Default for World {
             update_order: crate::units::order::UpdateOrder::new(),
             path_requests: Arena::new(),
             path_waits: Default::default(),
+            graph_searches: Default::default(),
             choke_grids: None,
             cm_loaded_regions: Vec::new(),
+            cm_capturing: false,
+            search_runs: Vec::new(),
+            path_scopes: Vec::new(),
             cp_deferred_restores: Vec::new(),
             event_table: crate::scenario::event::EvTable::default(),
             unit_players: crate::units::players::Players::new(),

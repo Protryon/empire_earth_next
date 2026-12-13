@@ -46,7 +46,7 @@ mod sys {
 
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::rts::units::ffi::ee_rts_player_unit;
-    pub(crate) use ee_sim::units::ghost_body::game::ee_units_ghost_body;
+    pub(crate) use ee_sim::units::ghost_body::game::{preview_at, preview_gate_at};
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_build_walls;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
@@ -1115,13 +1115,7 @@ pub(crate) fn mf_start_command(call: &FormCallHead) {
 }
 
 pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {
-    let p = Ge2DPoint { x, y };
-    let out = direction.0;
-    sys::ee_units_ghost_body(
-        ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
-        (0, core::ptr::from_ref(&p) as usize as u64),
-        Some(out),
-    );
+    sys::preview_gate_at(Ge2DPoint { x, y }, direction.0);
 }
 
 pub(crate) fn mf_wall_update(call: &FormCallHead) {
@@ -1151,13 +1145,7 @@ pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
 }
 
 pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
-    let pos = r::g_mouse_rts().mPosition;
-    let out = direction.0;
-    sys::ee_units_ghost_body(
-        ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_GATE,
-        (0, core::ptr::from_ref(&pos) as usize as u64),
-        Some(out),
-    );
+    sys::preview_gate_at(r::g_mouse_rts().mPosition, direction.0);
 }
 
 /// Use the player's current upgrade, just like the selection portrait.
@@ -1238,12 +1226,7 @@ pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
 }
 
 pub(crate) fn mf_preview_placement_mouse() {
-    let pos = r::g_mouse_rts().mPosition;
-    sys::ee_units_ghost_body(
-        ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
-        (0, core::ptr::from_ref(&pos) as usize as u64),
-        None,
-    );
+    sys::preview_at(r::g_mouse_rts().mPosition);
 }
 
 pub(crate) fn mf_population_limit() -> i64 {
@@ -1389,12 +1372,7 @@ pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
 
 pub(crate) fn md_preview(call: &FormCallHead) {
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(call.o.mForm);
-    let p = Ge2DPoint { x, y };
-    sys::ee_units_ghost_body(
-        ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
-        (0, core::ptr::from_ref(&p) as usize as u64),
-        None,
-    );
+    sys::preview_at(Ge2DPoint { x, y });
 }
 
 // ---- Batch 3: PanelGroups, MainGroup and StatusBox

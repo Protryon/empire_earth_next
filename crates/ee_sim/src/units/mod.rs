@@ -67,8 +67,6 @@ pub mod cu_more;
 pub mod cu_small;
 #[cfg(not(test))]
 pub(crate) mod cu_view;
-#[cfg(not(test))]
-pub use cu_view::{set_scratch_orbital, set_scratch_wheel};
 pub mod cu_wheel;
 pub mod cu_world;
 pub mod dm_body;
@@ -243,7 +241,6 @@ pub mod unit_fields;
 /// cbindgen:ignore
 pub mod unit_file;
 pub mod unit_geom;
-mod unit_lists;
 pub mod unit_load;
 pub mod unit_save;
 pub mod unit_save_views;
