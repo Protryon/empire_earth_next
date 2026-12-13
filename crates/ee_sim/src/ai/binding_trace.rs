@@ -21,30 +21,32 @@
 
 use std::ffi::{CStr, CString};
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use crate::ai::lua_api::*;
 
 /// The output callback (`ESDebugOut("%s", text)`).
 pub type EeAiBindingTraceOut = fn(&CStr);
 
-static MODE: AtomicI32 = AtomicI32::new(-1);
-static OUT: Mutex<Option<EeAiBindingTraceOut>> = Mutex::new(None);
+#[derive(Debug, Default)]
+pub(super) struct Bindings {
+    mode: OnceLock<i32>,
+    out: Mutex<Option<EeAiBindingTraceOut>>,
+}
 
-/// 0 off, 1 hashes, 2 hashes and text (`EE_AI_BINDING_TRACE`, read once).
-pub fn mode() -> i32 {
-    let m = MODE.load(Ordering::Relaxed);
-    if m >= 0 {
-        return m;
+impl Bindings {
+    fn mode(&self, read: impl FnOnce() -> Option<String>) -> i32 {
+        *self.mode.get_or_init(|| match read().as_deref() {
+            Some("full") => 2,
+            None | Some("" | "0") => 0,
+            Some(_) => 1,
+        })
     }
-    let m = match std::env::var("EE_AI_BINDING_TRACE") {
-        Ok(v) if v == "full" => 2,
-        Ok(v) if !v.is_empty() && v != "0" => 1,
-        _ => 0,
-    };
-    MODE.store(m, Ordering::Relaxed);
-    m
+}
+
+/// 0 off, 1 hashes, 2 hashes and text (`EE_AI_BINDING_TRACE`, read once per session).
+pub fn mode() -> i32 {
+    crate::ai::session().traces.bindings.mode(|| std::env::var("EE_AI_BINDING_TRACE").ok())
 }
 
 /// Whether the binding trace is on.
@@ -54,7 +56,7 @@ pub fn ee_ai_binding_trace_on() -> bool {
 
 /// Registers the trace's output.
 pub fn ee_ai_binding_trace_set_out(out: EeAiBindingTraceOut) {
-    *OUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
+    *crate::ai::session().traces.bindings.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
 }
 
 /// FNV-1a 64.
@@ -68,7 +70,7 @@ pub fn fnv64(bytes: &[u8]) -> u64 {
 }
 
 fn emit(line: &str) {
-    let out = *OUT.lock().unwrap_or_else(|e| e.into_inner());
+    let out = *crate::ai::session().traces.bindings.out.lock().unwrap_or_else(|e| e.into_inner());
     let Some(f) = out else {
         eprintln!("{line}");
         return;
@@ -208,6 +210,16 @@ pub fn trace_step(player: i64, what: &str, view: &[u8], orders: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binding_mode_is_cached_for_just_one_session() {
+        let a = Bindings::default();
+        assert_eq!(a.mode(|| Some("full".into())), 2);
+        assert_eq!(a.mode(|| panic!("already initialized")), 2);
+        for (input, expected) in [("", 0), ("0", 0), ("1", 1), ("hash", 1)] {
+            assert_eq!(Bindings::default().mode(|| Some(input.into())), expected);
+        }
+    }
 
     #[test]
     fn fnv_is_the_standard_one() {

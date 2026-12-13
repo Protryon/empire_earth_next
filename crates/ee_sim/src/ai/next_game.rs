@@ -15,7 +15,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_void, CStr, CString};
-use std::sync::Mutex;
 
 use crate::ai::CpHandle;
 

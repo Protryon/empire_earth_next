@@ -9,16 +9,27 @@
 
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 
 use ee_data::generated::rules_gen::{AIPersonalityRule, AIPersonalityRules};
 
 use super::switches;
 
-static TRACE_READ: AtomicBool = AtomicBool::new(false);
-/// `gCPTraceOn`: EE_AI_TRACE set (read at the first `EECPTraceInit`), or the game log's trace
-static TRACE_ON: AtomicBool = AtomicBool::new(false);
-/// `gCPTraceHashOn`: EE_AI_TRACE set: the sim hash lines too
-static TRACE_HASH_ON: AtomicBool = AtomicBool::new(false);
+#[derive(Debug, Default)]
+pub(super) struct TraceFlags {
+    environment: OnceLock<bool>,
+    game_log: AtomicBool,
+}
+
+impl TraceFlags {
+    fn hashes(&self) -> bool {
+        self.environment.get().copied().unwrap_or(false)
+    }
+
+    fn decisions(&self) -> bool {
+        self.hashes() || self.game_log.load(Ordering::Relaxed)
+    }
+}
 
 /// `gWorld.mLobbyOptions.mDifficulty` (the world view's copy of the lobby's options; was EEComputerPlayer.cpp's)
 #[cfg(not(test))]
@@ -34,24 +45,30 @@ fn ee_ai_host_difficulty() -> u32 {
 
 /// `EECPTraceInit`: the environment read once.
 fn init() {
-    if !TRACE_READ.load(Ordering::Acquire) {
+    let session = crate::ai::session();
+    let flags = &session.traces.flags;
+    if flags.environment.get().is_some() {
+        return;
+    }
+    let trace = cfg!(not(test)) && std::env::var("EE_AI_TRACE").is_ok_and(|t| !t.is_empty() && t != "0");
+    if flags.environment.set(trace).is_ok() {
         trace_init();
     }
 }
 
 /// `gCPTraceOn` (the trace's lines are written).
 pub fn trace_on() -> bool {
-    TRACE_ON.load(Ordering::Relaxed)
+    crate::ai::session().traces.flags.decisions()
 }
 
 /// `gCPTraceHashOn` (the sim hash lines too).
 pub fn trace_hash_on() -> bool {
-    TRACE_HASH_ON.load(Ordering::Relaxed)
+    crate::ai::session().traces.flags.hashes()
 }
 
 /// `gCPTraceOn = true` (the game log's decision trace).
 pub fn set_trace_on() {
-    TRACE_ON.store(true, Ordering::Relaxed);
+    crate::ai::session().traces.flags.game_log.store(true, Ordering::Relaxed);
 }
 
 /// `gCPTraceOn` for the C++ (`EE_CP_TRACE`, ee/EECPTrace.h).
@@ -64,20 +81,8 @@ fn find(rules: &AIPersonalityRules, name: &str) -> i32 {
     rules.personalities.iter().position(|p| p.id == name.as_bytes()).map_or(-1, |k| k as i32)
 }
 
-/// `EECPTraceInit`: EE_AI_TRACE ("" and "0": off) into the trace's flags, and the TEST ONLY switches; once (later
-/// calls do nothing).
+/// Initialize the experiment switches after publishing the trace flags.
 fn trace_init() {
-    if TRACE_READ.swap(true, Ordering::AcqRel) {
-        return;
-    }
-    let trace = std::env::var("EE_AI_TRACE").ok();
-    let trace_on = trace.as_deref().is_some_and(|t| !t.is_empty() && t != "0");
-    // (in a test binary the flags stay off: the tests set no trace)
-    if cfg!(not(test)) {
-        TRACE_ON.store(trace_on, Ordering::Relaxed);
-        // the sim hash only with EE_AI_TRACE (the game log turns the trace on alone)
-        TRACE_HASH_ON.store(trace_on, Ordering::Relaxed);
-    }
     switches::init(
         |name| find(&crate::tech::civ::rules().ai_personalities, name),
         |line| {
@@ -91,16 +96,24 @@ fn trace_init() {
 
 /// `EEAIPersonalityRules::ForPlayer`: the assignment's personality for player `id` (n takes `assign[(n - 1) %
 /// size]`; the first for a bad position; "balanced"'s defaults without any).
-pub fn for_player(rules: &AIPersonalityRules, id: u64) -> &AIPersonalityRule {
-    static NONE: std::sync::OnceLock<AIPersonalityRule> = std::sync::OnceLock::new();
+pub fn for_player(rules: &AIPersonalityRules, id: u64) -> AIPersonalityRule {
+    assigned_position(rules, id).map_or_else(balanced, |k| rules.personalities[k].clone())
+}
+
+fn balanced() -> AIPersonalityRule {
+    AIPersonalityRule { id: b"balanced".to_vec(), ..AIPersonalityRule::default() }
+}
+
+fn assigned_position(rules: &AIPersonalityRules, id: u64) -> Option<usize> {
     if rules.personalities.is_empty() {
-        return NONE.get_or_init(|| AIPersonalityRule { id: b"balanced".to_vec(), ..AIPersonalityRule::default() });
+        return None;
     }
-    let mut k: i64 = 0;
-    if !rules.assign.is_empty() {
-        k = rules.assign[(id.saturating_sub(1) % rules.assign.len() as u64) as usize] as i64;
+    if rules.assign.is_empty() {
+        return Some(0);
     }
-    &rules.personalities[if k >= 0 && (k as usize) < rules.personalities.len() { k as usize } else { 0 }]
+    let index = (id.saturating_sub(1) % rules.assign.len() as u64) as usize;
+    let k = rules.assign[index] as usize;
+    Some(if k < rules.personalities.len() { k } else { 0 })
 }
 
 /// The position of the player's personality in `rules` (None: the "balanced" defaults of no list).
@@ -109,8 +122,7 @@ fn position(rules: &AIPersonalityRules, id: u64) -> Option<usize> {
     if k >= 0 && (k as usize) < rules.personalities.len() {
         return Some(k as usize);
     }
-    let p = for_player(rules, id);
-    rules.personalities.iter().position(|q| std::ptr::eq(q, p))
+    assigned_position(rules, id)
 }
 
 /// `EECPPersonality`: the player's personality.
@@ -120,7 +132,7 @@ pub fn rule(id: u64) -> AIPersonalityRule {
     let rules = &guard.ai_personalities;
     match position(rules, id) {
         Some(k) => rules.personalities[k].clone(),
-        None => for_player(rules, id).clone(),
+        None => balanced(),
     }
 }
 
@@ -278,6 +290,19 @@ pub fn cheat_names(id: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logging_enables_decisions_without_sim_hashes() {
+        let flags = TraceFlags::default();
+        flags.game_log.store(true, Ordering::Relaxed);
+        flags.environment.set(false).unwrap();
+        assert!(flags.decisions());
+        assert!(!flags.hashes());
+        let second = TraceFlags::default();
+        assert!(!second.decisions());
+        second.environment.set(true).unwrap();
+        assert!(second.hashes() && second.decisions());
+    }
 
     fn rules(n: usize, assign: Vec<i32>) -> AIPersonalityRules {
         AIPersonalityRules {
