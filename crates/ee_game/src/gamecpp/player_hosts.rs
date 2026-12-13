@@ -249,17 +249,6 @@ pub(crate) mod hosts {
             EE_UNITS_PLAYER_X_SHARE_APPLY => share_bonus(false),
             EE_UNITS_PLAYER_X_MINIMAP => return i64::from(crate::rts::minimap::installed()),
             EE_UNITS_PLAYER_X_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(),
-            EE_UNITS_PLAYER_X_UP_TOTAL => {
-                return ee_sim::world::unit_class_upgrade::with_upgrade(a[0] as u64, |up| i64::from(up.total_cost))
-                    .unwrap_or_default();
-            }
-            EE_UNITS_PLAYER_X_UP_LEVEL => {
-                return ee_sim::world::unit_class_upgrade::with_upgrade(a[0] as u64, |up| {
-                    up.levels.get(a[1] as usize).copied()
-                })
-                .flatten()
-                .map_or(0, i64::from);
-            }
             EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = crate::gamecpp::app_direct::variant_factor(a[0]),
             _ => {}
         }
