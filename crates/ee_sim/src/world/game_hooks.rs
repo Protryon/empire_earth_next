@@ -2,7 +2,7 @@
 //! (`ee_rust_init`), as it does the loading progress (rmap object.rs). Unregistered (the unit tests): the defaults
 //! below.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -105,44 +105,55 @@ pub(crate) fn recording() -> Arc<crate::app::capture::Recording> {
 }
 
 struct FallbackWorld {
-    world: RefCell<crate::World>,
+    world: WorldAccess,
     ai: Weak<crate::ai::Session>,
     recording: Weak<crate::app::capture::Recording>,
 }
 
 thread_local! {
-    /// Fallback [`crate::World`] used only when `ee_game` has not registered hooks (i.e. `ee_sim` unit tests).
+    /// Unregistered callers, including tests in dependent crates, still share a
+    /// world per thread. Standalone drivers can own a WorldAccess explicitly
+    /// once their callbacks take an owner instead of consulting the hooks.
     static FALLBACK_WORLD: FallbackWorld = {
         let world = crate::World::new();
         FallbackWorld {
             ai: Arc::downgrade(&world.ai_session),
             recording: Arc::downgrade(&world.recording),
-            world: RefCell::new(world),
+            world: WorldAccess::new(world),
         }
     };
-    /// The caller holding the [`crate::World`] on this thread (production and the test fallback alike).
-    static HELD: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
 }
 
-/// Marks the [`crate::World`] held on this thread for its lifetime. Any second access on the same thread, a read
-/// included, panics naming both callers: ee_game's owner (`sim_world.rs`) and the unit tests' fallback below take
-/// it alike, so a nested access a test runs fails the test the way it would crash the game.
-pub struct WorldHeld(());
+/// Owns the simulation world and checks each leaf borrow, independently of any
+/// other world on the thread. The game synchronizes access between threads.
+/// Even a read requires an exclusive borrow because callbacks may mutate the
+/// world. A nested call must fail before it can observe the borrowed state.
+pub struct WorldAccess {
+    world: RefCell<crate::World>,
+    caller: Cell<&'static Location<'static>>,
+}
 
-impl WorldHeld {
-    /// Takes the thread's hold for `caller`; panics if this thread already holds the World.
-    pub fn enter(caller: &'static Location<'static>) -> Self {
-        if let Some(prev) = HELD.with(Cell::get) {
-            panic!("nested World access on same thread: inner at {caller}, outer already held at {prev}");
-        }
-        HELD.with(|c| c.set(Some(caller)));
-        Self(())
+impl WorldAccess {
+    pub fn new(world: crate::World) -> Self {
+        Self { world: RefCell::new(world), caller: Cell::new(Location::caller()) }
     }
-}
 
-impl Drop for WorldHeld {
-    fn drop(&mut self) {
-        HELD.with(|c| c.set(None));
+    fn borrow(&self, caller: &'static Location<'static>) -> RefMut<'_, crate::World> {
+        let world = self.world.try_borrow_mut().unwrap_or_else(|_| {
+            panic!("nested World access on same thread: inner at {caller}, outer already held at {}", self.caller.get())
+        });
+        // Only read on contention. The RefMut, including on unwind, determines
+        // whether there is an active caller and releases the borrow on drop.
+        self.caller.set(caller);
+        world
+    }
+
+    pub fn read<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+        f(&self.borrow(caller))
+    }
+
+    pub fn write<R>(&self, caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        f(&mut self.borrow(caller))
     }
 }
 
@@ -180,8 +191,7 @@ fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> 
         });
         out.expect("world_read hook must invoke callback once")
     } else {
-        let _held = WorldHeld::enter(caller);
-        FALLBACK_WORLD.with(|cell| f(&cell.world.borrow()))
+        FALLBACK_WORLD.with(|cell| cell.world.read(caller, f))
     }
 }
 
@@ -197,8 +207,7 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
         });
         out.expect("world_write hook must invoke callback once")
     } else {
-        let _held = WorldHeld::enter(caller);
-        FALLBACK_WORLD.with(|cell| f(&mut cell.world.borrow_mut()))
+        FALLBACK_WORLD.with(|cell| cell.world.write(caller, f))
     }
 }
 

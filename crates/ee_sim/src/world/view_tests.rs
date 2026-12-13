@@ -8,8 +8,8 @@ use super::unit::Unit;
 use super::unit_class::UnitClass;
 use super::unit_class_upgrade::UnitClassUpgrade;
 use super::view::{
-    read_depth, with_test_world_offsets, ClassView, GroupView, MapView, PlayerView, TestWorldOffsets, TileView,
-    UnitView, WorldRead, WorldView,
+    with_test_world_offsets, ClassView, GroupView, MapView, PlayerView, TestWorldOffsets, TileView, UnitView,
+    WorldRead, WorldView,
 };
 use crate::records::{EeRtsWorldFields, EeWorldFields};
 
@@ -266,18 +266,18 @@ pub(crate) fn fixture() -> Fixture {
 }
 
 #[test]
-fn tokens_are_counted_per_thread_in_debug_builds() {
-    let before = read_depth();
-    let a = read_token();
-    let b = read_token();
-    super::ee_world_read_begin();
-    if cfg!(debug_assertions) {
-        assert_eq!(read_depth(), before + 3);
+fn overlapping_reads_can_end_in_either_order() {
+    let f = fixture();
+    let first = read_token();
+    let second = read_token();
+    let soldier = UnitView::of_id(&second, f.soldier_id).unwrap();
+    drop(first);
+    assert_eq!(soldier.hit_points(), 90);
+    {
+        let nested = read_token();
+        assert!(UnitView::of_id(&nested, f.tree_id).is_some());
     }
-    super::ee_world_read_end();
-    drop(a);
-    drop(b);
-    assert_eq!(read_depth(), before);
+    assert_eq!(soldier.id(), 0x0100_0002);
 }
 
 #[test]
