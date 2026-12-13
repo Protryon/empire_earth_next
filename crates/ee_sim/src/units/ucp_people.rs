@@ -762,10 +762,15 @@ pub mod game {
         run(&mut GameP::default(), what, class as usize as u64, unit as usize as u64, a, b)
     }
 
+    /// The shield status belongs to this query. Cyber units skip the shield check.
+    pub(crate) fn conversion(priest: u64, target: u64) -> (bool, Option<bool>) {
+        can_convert(&mut GameP::default(), priest, target)
+    }
+
     /// `EECanConvert(priest, target, flag)`: whether the priest can convert the target now; `flag` written when the
     /// decision writes it.
     pub fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, flag: &mut bool) -> bool {
-        let (result, written) = can_convert(&mut GameP::default(), priest as usize as u64, target as usize as u64);
+        let (result, written) = conversion(priest as usize as u64, target as usize as u64);
         if let Some(value) = written {
             *flag = value;
         }

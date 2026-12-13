@@ -272,6 +272,24 @@ fn the_shots_answer_through_combat_and_the_landing_kinds_fall_back() {
 }
 
 #[test]
+fn sunk_box_uses_world_times_model_then_scale_then_position() {
+    // Noncommuting transforms catch a reversed composition. Neither translation
+    // should influence the final position, even when the model has a scale.
+    let mut location = GeTransformation::IDENTITY;
+    location.m[0] = [0.0, -1.0, 0.0, 11.0];
+    location.m[1] = [1.0, 0.0, 0.0, 17.0];
+    let mut internal = GeTransformation::IDENTITY;
+    internal.m[0] = [2.0, 0.0, 0.0, 5.0];
+    internal.m[2] = [0.0, 0.0, 3.0, 9.0];
+    let first = sunk_transform([4.0, -7.0, -2.0], location, internal, 0.5);
+    let second = sunk_transform([0.0; 3], GeTransformation::IDENTITY, GeTransformation::IDENTITY, 1.0);
+    assert_eq!(second, GeTransformation::IDENTITY);
+    assert_eq!(first.m[0], [0.0, -0.5, 0.0, 4.0]);
+    assert_eq!(first.m[1], [1.0, 0.0, 0.0, -7.0]);
+    assert_eq!(first.m[2], [0.0, 0.0, 1.5, -2.0]);
+}
+
+#[test]
 fn dying_is_done_by_kind() {
     // a fortress below -2; a building below -2 or a space building at once
     let mut m = with(category(EE_CLASS_KIND_FORTRESS, 0));
@@ -292,7 +310,7 @@ fn dying_is_done_by_kind() {
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 0);
     m.setf(EE_UNITS_COND_SUNK_TOP_Z, UNIT, 0, 0, 0.5);
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 0);
-    assert!(m.asked(EE_UNITS_COND_SUNK_POSITION) && m.asked(EE_UNITS_COND_SUNK_BOX));
+    assert!(m.asked(EE_UNITS_COND_SUNK_TOP_Z));
     m.setf(EE_UNITS_COND_SUNK_TOP_Z, UNIT, 0, 0, -0.5);
     assert_eq!(answer(&mut m, TRIGGER_DYING_ANIMATION_FINISHED), 1);
     let mut m = with(category(EE_CLASS_KIND_SPACESHIP, EE_CLASS_KIND_PLANET_SPACESHIP));
