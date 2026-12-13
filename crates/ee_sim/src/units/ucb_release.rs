@@ -35,8 +35,6 @@ pub const EE_UNITS_UCB_QUEUE_SHIFT_MODE: i32 = 1005;
 pub const EE_UNITS_UCB_GOAL_STATE_OF: i32 = 1006;
 /// complex unit `a`'s `mUnitID`
 pub const EE_UNITS_UCB_UNIT_ID_OF: i32 = 1007;
-/// `unit->SetExitingUnitID(b)`
-pub const EE_UNITS_UCB_SET_EXITING: i32 = 1008;
 /// complex unit `a`'s `mIsDetachedFromAI`
 pub const EE_UNITS_UCB_DETACHED: i32 = 1009;
 /// complex unit `a`'s `mGoalQueues[0].Clear()`
@@ -129,8 +127,6 @@ pub const EE_UNITS_UCB_RESOURCE_TYPE: i32 = 1052;
 pub const EE_UNITS_UCB_SET_RESOURCE_AMOUNT: i32 = 1053;
 /// `EEGetUnitFacingQuarter(unit)`
 pub const EE_UNITS_UCB_FACING_QUARTER: i32 = 1054;
-/// `unit->SetFacing(b)`
-pub const EE_UNITS_UCB_SET_FACING: i32 = 1055;
 /// `GetNavyYardFacing(unit->GetTileX(), unit->GetTileY())`
 pub const EE_UNITS_UCB_NAVY_YARD_FACING: i32 = 1057;
 /// `f[0] = EEGetSpaceDockYaw(unit->GetTileX() + 1, unit->GetTileY() + 1, unit->mUnitClass->GetTileSize())`
@@ -278,7 +274,7 @@ pub fn select_to_release<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -
             }
             if leave || s.a(EE_UNITS_UCB_GOAL_STATE_OF, cargo) != 0 {
                 let id = s.a(EE_UNITS_UCB_UNIT_ID_OF, cargo);
-                s.b(EE_UNITS_UCB_SET_EXITING, id);
+                s.h.edit_unit(s.unit, UnitEdit::ExitingUnit(id as i32));
                 result = true;
                 if s.a(EE_UNITS_UCB_GOAL_STATE_OF, cargo) != 0
                     && s.a(EE_UNITS_UCB_HUMAN_OF, cargo) != 0
@@ -295,7 +291,7 @@ pub fn select_to_release<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -
                 if goal != 0 {
                     s.a(EE_UNITS_UCB_CLEAR_QUEUE0, cargo);
                     let id = s.a(EE_UNITS_UCB_UNIT_ID_OF, cargo);
-                    s.b(EE_UNITS_UCB_SET_EXITING, id);
+                    s.h.edit_unit(s.unit, UnitEdit::ExitingUnit(id as i32));
                     if explore != 0 {
                         s.ab(EE_UNITS_UC_START_ACTION, cargo, ACTION_FIND_UNEXPLORED_AREA);
                         s.a(EE_UNITS_UC_ACTION_CHANGED, cargo);
@@ -348,7 +344,7 @@ pub fn naval_select_to_release<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: 
         }
         if ready || (s.s(EE_UNITS_UCB_COMPUTER_PLAYER) != 0 && s.a(EE_UNITS_UCB_GOAL_STATE_OF, cargo) != 0) {
             let id = s.a(EE_UNITS_UCB_UNIT_ID_OF, cargo);
-            s.b(EE_UNITS_UCB_SET_EXITING, id);
+            s.h.edit_unit(s.unit, UnitEdit::ExitingUnit(id as i32));
             result = true;
         }
     }
@@ -500,7 +496,7 @@ pub fn release_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             if goal == 0 {
                 s.a(EE_UNITS_UCB_LOAD_CARGO, cargo);
                 s.a(EE_UNITS_UCB_ATC_REMOVE_TAKEOFF, cargo);
-                s.b(EE_UNITS_UCB_SET_EXITING, -1);
+                s.h.edit_unit(s.unit, UnitEdit::ExitingUnit(-1));
                 return;
             }
         }
@@ -538,7 +534,7 @@ pub fn release_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.a(EE_UNITS_UCB_SET_HOME_BASE, cargo);
     s.ab(EE_UNITS_UC_START_ACTION, cargo, ACTION_TAKEOFF);
     s.a(EE_UNITS_UC_ACTION_CHANGED, cargo);
-    s.b(EE_UNITS_UCB_SET_EXITING, -1);
+    s.h.edit_unit(s.unit, UnitEdit::ExitingUnit(-1));
 }
 
 /// `BuildingUnitCreated(unit)`: a new building set up (built, its resource stock, regeneration); an airport turned
@@ -551,13 +547,13 @@ pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if s.s(EE_UNITS_UCB_RESOURCE_TYPE) != RESOURCE_NONE {
         s.s(EE_UNITS_UCB_SET_RESOURCE_AMOUNT);
     }
-    s.b(EE_UNITS_UC_SET_REGENERATION_TIMER, 1000);
+    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(1000));
     let unit_type = s.s(EE_UNITS_UC_THIS_UNIT_TYPE);
     if unit_type == UNIT_TYPE_AIRPORT {
         let mut t = GeTransformation::IDENTITY;
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
         let quarter = s.s(EE_UNITS_UCB_FACING_QUARTER);
-        s.b(EE_UNITS_UCB_SET_FACING, quarter);
+        s.h.edit_unit(s.unit, UnitEdit::Facing(quarter as u32));
         let yaw = FACING_YAWS[quarter as usize];
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
         s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
@@ -568,7 +564,7 @@ pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         });
     } else if unit_type == UNIT_TYPE_NAVY_YARD {
         let facing = s.s(EE_UNITS_UCB_NAVY_YARD_FACING);
-        s.b(EE_UNITS_UCB_SET_FACING, facing);
+        s.h.edit_unit(s.unit, UnitEdit::Facing(facing as u32));
     } else if unit_type == UNIT_TYPE_SPACE_DOCK {
         let mut t = GeTransformation::IDENTITY;
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
@@ -625,7 +621,7 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = st(h, class, unit);
     let frame = s.s(EE_UNITS_UC_FRAME);
-    s.s(EE_UNITS_UC_KEEP_LAST_HIT_POINTS);
+    s.h.edit_unit(s.unit, UnitEdit::RememberHitPoints);
     if s.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0 && s.s(EE_UNITS_UCB_TILE_X_FIELD) as i32 != -10000 {
         s.s(EE_UNITS_UC_PHYSICS_STEP);
         s.s(EE_UNITS_UCB_UPDATE_TURRETS);

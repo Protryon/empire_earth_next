@@ -3,13 +3,15 @@
 //! the floats it writes from `floats`.
 
 use crate::units::uc_anim::UcRegions;
-use crate::units::uc_body::UcHost;
+use crate::units::uc_body::{UcHost, UnitEdit};
 use crate::units::uc_create::UcCreateRust;
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    /// Number of host calls completed at each edit, target handle and value.
+    pub edits: Vec<(usize, u64, UnitEdit)>,
     pub class_media: Vec<(u64, u64)>,
     pub class_effects: [u32; crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS],
     pub classified: Vec<u64>,
@@ -34,6 +36,13 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn edited(&self, unit: u64, change: UnitEdit) -> bool {
+        self.edits.iter().any(|&(_, target, edit)| target == unit && edit == change)
+    }
+    pub fn edit_at(&self, change: UnitEdit) -> usize {
+        self.edits.iter().find(|e| e.2 == change).expect("unit edit").0
+    }
+
     pub fn units_at(mut self, tile: u64, units: &[u64]) -> Self {
         self.tile_units.insert(tile, units.to_vec());
         self
@@ -73,6 +82,10 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+        self.edits.push((self.log.len(), unit, edit));
+    }
+
     fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
         self.tile_units.get(&tile).cloned().unwrap_or_default()
     }

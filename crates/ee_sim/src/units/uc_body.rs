@@ -50,8 +50,6 @@ pub const EE_UNITS_UC_PRODUCE_UNIT: i32 = 20;
 pub const EE_UNITS_UC_RESEARCH: i32 = 21;
 /// `unit->PlayEffect(100000)`
 pub const EE_UNITS_UC_PLAY_NO_EFFECT: i32 = 22;
-/// `unit->SetProductionTime(b)`
-pub const EE_UNITS_UC_SET_PRODUCTION_TIME: i32 = 23;
 /// `unit->UpdateOrbitals()`
 pub const EE_UNITS_UC_UPDATE_ORBITALS: i32 = 24;
 /// `class->UpdateCamouflageTimer(unit)`
@@ -64,14 +62,10 @@ pub const EE_UNITS_UC_COMMAND_KIND: i32 = 27;
 pub const EE_UNITS_UC_UPDATE_ROTTING: i32 = 28;
 /// unit `a`'s `mNextPart` (0: the unit's)
 pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
-/// unit `a`'s `SetRottingAwayTime(b)`
-pub const EE_UNITS_UC_SET_ROTTING: i32 = 30;
 /// `unit->ContinueProduction()`
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
 /// `unit->mPhysicalModel.GetFrame()`
 pub const EE_UNITS_UC_FRAME: i32 = 33;
-/// `unit->SetLastHitPoints(unit->mHitPoints)`
-pub const EE_UNITS_UC_KEEP_LAST_HIT_POINTS: i32 = 34;
 /// `class->mPhysicsModel != NULL`
 pub const EE_UNITS_UC_HAS_PHYSICS_MODEL: i32 = 35;
 /// `unit->GetTileX()`
@@ -126,8 +120,6 @@ pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
 /// complex unit `a`'s `SetVelocity(0.0f)`
 pub const EE_UNITS_UC_STOP: i32 = 64;
-/// complex unit `a`'s `SetLauncherClass(its GetUnitClass())`
-pub const EE_UNITS_UC_OWN_LAUNCHER_CLASS: i32 = 65;
 /// complex unit `a`'s `SetOwner(unit)`
 pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
 /// complex unit `a`'s `SetProjectileStart(f[0..3])`
@@ -288,8 +280,106 @@ pub enum UcTypedOp<'a> {
     },
 }
 
+/// Inline unit changes. Each edit targets a single unit and finishes before
+/// the next host call, which may change the unit, its class or its stats.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UnitEdit {
+    ProductionTime(i32),
+    RottingTime(i32),
+    RegenerationTimer(i32),
+    PhysicsAction(u32),
+    DisableCommands,
+    AnimationPaused(bool),
+    AnimationTime(u32),
+    NextFrame(i32),
+    TrailTimer(i32),
+    RememberHitPoints,
+    RememberMaxHitPoints,
+    OwnLauncher,
+    Launcher(u64),
+    Height(f32),
+    GateDirection(u32),
+    GateAppearance { tinted: bool, direction: u32 },
+    ExitingUnit(i32),
+    Facing(u32),
+    Tinted(bool),
+    Power(i32),
+    HealDelayFrom(u64),
+    LoadoutFrom(u64),
+    RestoreBehavior,
+}
+
+impl UnitEdit {
+    pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> Option<()> {
+        let id = world.units().id_of_handle(handle)?;
+        let u = world.units_mut().get_mut(id)?;
+        let c = &mut u.complex;
+        match self {
+            Self::Launcher(class) => {
+                let launcher = world.unit_classes().id_of_handle(class);
+                world.units_mut().get_mut(id)?.complex.mLauncherClass = launcher;
+            }
+            Self::RememberMaxHitPoints => {
+                let stats = world.units().get(id)?.unit.mStats?;
+                let hp = world.upgrade(stats.raw_u64())?.fields.mMaxHitPoints;
+                world.units_mut().get_mut(id)?.complex.mLastHitPoints = hp;
+            }
+            Self::HealDelayFrom(class) => {
+                let delay = world.unit_classes_mut().by_handle_mut(class)?.fields.mHealDelay;
+                world.units_mut().get_mut(id)?.complex.mHealSearchTimer = delay;
+            }
+            Self::LoadoutFrom(class) => {
+                let base = world.unit_classes_mut().by_handle_mut(class)?;
+                let (ammo, behavior) = (base.fields.mAmmunition, base.links.mBehavior);
+                let u = &mut world.units_mut().get_mut(id)?.complex;
+                u.mAmmunition = ammo as u32;
+                u.mBehavior = behavior;
+            }
+            Self::RestoreBehavior => {
+                let class = world.units().get(id)?.unit.mUnitClass?;
+                let behavior = world.class(class)?.links.mBehavior;
+                world.units_mut().get_mut(id)?.complex.mBehavior = behavior;
+            }
+            Self::ProductionTime(time) => c.mProductionTime = time,
+            Self::RottingTime(time) => c.mRottingAwayTime = time,
+            Self::RegenerationTimer(time) => c.mRegenerationTimer = time,
+            Self::PhysicsAction(action) => c.mCurrentPhysicsAction = action,
+            Self::DisableCommands => c.mIsCommandable = false,
+            Self::AnimationPaused(paused) => c.mIsAnimationPaused = paused,
+            Self::AnimationTime(time) => c.mAnimationTime = time,
+            Self::NextFrame(frame) => c.mNextFrame = frame,
+            Self::TrailTimer(time) => c.mTrailEffectTimer = time,
+            Self::RememberHitPoints => c.mLastHitPoints = u.unit.mHitPoints,
+            Self::OwnLauncher => c.mLauncherClass = u.unit.mUnitClass,
+            // Preserve the sign of zero when the previous and new heights compare equal.
+            Self::Height(height) if c.mHeight != height => c.mHeight = height,
+            Self::Height(_) => {}
+            Self::GateDirection(direction) => c.mGateDirection = direction,
+            Self::GateAppearance { tinted, direction } => {
+                c.mIsTinted = tinted;
+                c.mGateDirection = direction;
+            }
+            Self::ExitingUnit(id) => c.mExitingUnitID = id,
+            Self::Facing(facing) => c.mFacing = facing,
+            Self::Tinted(tinted) => c.mIsTinted = tinted,
+            Self::Power(power) => c.mPower = power,
+        }
+        Some(())
+    }
+
+    pub(crate) fn apply(self, unit: u64) {
+        if unit != 0 {
+            crate::world::game_hooks::with_world_mut(|world| self.apply_in(world, unit));
+        }
+    }
+}
+
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+        edit.apply(unit);
+    }
+
     /// Replace only this child, even if a broken link makes it look like the head.
     fn replace_gate_child(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
         self.uc(
@@ -536,7 +626,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
                 b.s(EE_UNITS_UC_PLAY_NO_EFFECT);
             }
         }
-        b.sb(EE_UNITS_UC_SET_PRODUCTION_TIME, i64::from(left));
+        b.h.edit_unit(b.unit, UnitEdit::ProductionTime(left));
     }
     b.s(EE_UNITS_UC_UPDATE_ORBITALS);
     b.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
@@ -545,7 +635,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         let time = b.s(EE_UNITS_UC_UPDATE_ROTTING);
         let mut linked = b.sa(EE_UNITS_UC_NEXT_PART, 0) as u64;
         while linked != 0 {
-            b.sab(EE_UNITS_UC_SET_ROTTING, linked, time);
+            b.h.edit_unit(linked, UnitEdit::RottingTime(time as i32));
             linked = b.sa(EE_UNITS_UC_NEXT_PART, linked) as u64;
         }
     }
@@ -557,7 +647,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
     let frame = b.s(EE_UNITS_UC_FRAME);
-    b.s(EE_UNITS_UC_KEEP_LAST_HIT_POINTS);
+    b.h.edit_unit(b.unit, UnitEdit::RememberHitPoints);
     if b.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0 && b.s(EE_UNITS_UC_TILE_X) != -10000 {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
     }
@@ -632,7 +722,7 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let created = b.h.uc(EE_UNITS_UC_CREATE_UNIT, class, unit, spawn, x, y, &mut [0.0; 4]) as u64;
     let goal = b.sf(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, &mut point.clone());
     b.sa(EE_UNITS_UC_STOP, created);
-    b.sa(EE_UNITS_UC_OWN_LAUNCHER_CLASS, created);
+    b.h.edit_unit(created, UnitEdit::OwnLauncher);
     b.sa(EE_UNITS_UC_SET_OWNER, created);
     b.sf(EE_UNITS_UC_SET_PROJECTILE_START, created, &mut point.clone());
     b.sab(EE_UNITS_UC_SET_GOAL, created, goal);

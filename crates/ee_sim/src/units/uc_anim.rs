@@ -54,12 +54,8 @@ pub const EE_UNITS_UC_MAX_VELOCITY: i32 = 435;
 pub const EE_UNITS_UC_YAW_VELOCITY: i32 = 436;
 /// `f[0] = class->mMaxAngularVelocity`
 pub const EE_UNITS_UC_MAX_ANGULAR_VELOCITY: i32 = 437;
-/// `unit->SetIsAnimationPaused(b != 0)`
-pub const EE_UNITS_UC_SET_PAUSED: i32 = 438;
 /// `unit->SetAnimationFrame(b)`
 pub const EE_UNITS_UC_SET_ANIMATION_FRAME: i32 = 439;
-/// `unit->SetAnimationTime(b)`
-pub const EE_UNITS_UC_SET_ANIMATION_TIME: i32 = 440;
 /// `unit->mSound`
 pub const EE_UNITS_UC_SOUND_INSTANCE: i32 = 441;
 /// `gSoundManager->Stop(instance a, !gSoundManager->GetIsLooping(instance a))`
@@ -90,8 +86,6 @@ pub const EE_UNITS_UC_MODEL_SOUNDS2_AT: i32 = 453;
 pub const EE_UNITS_UC_FRACTION: i32 = 454;
 /// `unit->mAnimationFraction = f[0]`
 pub const EE_UNITS_UC_SET_FRACTION: i32 = 455;
-/// `unit->SetNextFrame(b)`
-pub const EE_UNITS_UC_SET_NEXT_FRAME: i32 = 456;
 /// `gSoundManager->GetIsLooping(instance a)`
 pub const EE_UNITS_UC_IS_LOOPING: i32 = 457;
 /// `gSoundManager->PlayAndReturnReferencedNode(sound a->GetSampleID(), f[0], f[1], f[2], sound a->GetLooping(),
@@ -119,8 +113,6 @@ pub const EE_UNITS_UC_TURRET_PART_TRANSFORM: i32 = 467;
 pub const EE_UNITS_UC_SET_TURRET_ANGLE: i32 = 468;
 /// `unit->mTrailEffectTimer`
 pub const EE_UNITS_UC_TRAIL_TIMER: i32 = 469;
-/// `unit->SetTrailEffectTimer(b)`
-pub const EE_UNITS_UC_SET_TRAIL_TIMER: i32 = 470;
 /// `gEffectManager->CreateUnitEffect(unit, class->mTrailEffect, NULL, 0, 0, 0)`
 pub const EE_UNITS_UC_TRAIL_EFFECT_ON: i32 = 471;
 /// `unit->SetTrailEffectTimer(class->mTrailEffect->mTime1)`
@@ -175,8 +167,6 @@ pub const EE_UNITS_UC_IS_CURRENT_PLAYER: i32 = 494;
 pub const EE_UNITS_UC_GROUP_CONTAINS: i32 = 495;
 /// `gUIManager->GetMainGameForm()->mGroups[0]->Reset()`
 pub const EE_UNITS_UC_RESET_GROUP_PANEL: i32 = 496;
-/// `unit->SetRegenerationTimer(b)`
-pub const EE_UNITS_UC_SET_REGENERATION_TIMER: i32 = 497;
 /// the regeneration scratch = `EECombatRegenerate({unit->mRegenerationTimer, gPhysics->mTickTimeMs,
 /// unit->mHitPoints, unit->mStats->mRegeneration, unit->mStats->mMaxHitPoints, the rules' mRegenerationInterval})`
 /// (CBRG); its `set`
@@ -261,13 +251,13 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
     }
     let o = animate_clock(&i);
     if o.set_paused {
-        s.b(EE_UNITS_UC_SET_PAUSED, i64::from(o.paused));
+        s.h.edit_unit(s.unit, UnitEdit::AnimationPaused(o.paused));
     }
     if o.set_frame {
         s.b(EE_UNITS_UC_SET_ANIMATION_FRAME, i64::from(o.frame));
     }
     if o.set_time {
-        s.b(EE_UNITS_UC_SET_ANIMATION_TIME, i64::from(o.time));
+        s.h.edit_unit(s.unit, UnitEdit::AnimationTime(o.time));
     }
     if o.stop_sound {
         let instance = s.s(EE_UNITS_UC_SOUND_INSTANCE) as u64;
@@ -307,7 +297,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         if s.float(EE_UNITS_UC_FRACTION, 0, 0) != o.fraction {
             s.with_float(EE_UNITS_UC_SET_FRACTION, 0, o.fraction);
         }
-        s.b(EE_UNITS_UC_SET_NEXT_FRAME, i64::from(o.next_frame));
+        s.h.edit_unit(s.unit, UnitEdit::NextFrame(o.next_frame as i32));
     }
     let steps = i64::from(o.steps);
     if sound == 0 {
@@ -442,7 +432,7 @@ pub fn update_trail<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         if left < 0 {
             left = 0;
         }
-        s.b(EE_UNITS_UC_SET_TRAIL_TIMER, left as i64);
+        s.h.edit_unit(s.unit, UnitEdit::TrailTimer(left));
     } else {
         s.s(EE_UNITS_UC_TRAIL_EFFECT_ON);
         s.s(EE_UNITS_UC_RESET_TRAIL_TIMER);
@@ -548,7 +538,7 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             s.s(EE_UNITS_UC_RESET_GROUP_PANEL);
         }
     }
-    s.b(EE_UNITS_UC_SET_REGENERATION_TIMER, timer);
+    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer as i32));
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
@@ -566,7 +556,7 @@ pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             s.s(EE_UNITS_UC_RESET_GROUP_PANEL);
         }
     }
-    s.b(EE_UNITS_UC_SET_REGENERATION_TIMER, timer);
+    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer as i32));
 }
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or

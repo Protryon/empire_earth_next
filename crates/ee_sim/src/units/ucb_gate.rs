@@ -60,8 +60,6 @@ pub const EE_UNITS_UCB_REPLACE_UNIT: i32 = 1120;
 pub const EE_UNITS_UCB_TURN_GATE_PART: i32 = 1121;
 /// complex unit `a`'s `SetTransformation(the transformation at b, true)`
 pub const EE_UNITS_UCB_SET_TRANSFORMATION_OF: i32 = 1122;
-/// complex unit `a`'s `SetGateDirection(b)`
-pub const EE_UNITS_UCB_SET_GATE_DIRECTION_OF: i32 = 1123;
 /// unit `a`'s `GetComplexUnit()->GetPosition(f[0..3])`
 pub const EE_UNITS_UCB_POSITION_OF: i32 = 1124;
 /// `f[0] = ::gWorld.GetMap()->mTerrainMesh.GetMeshZ(f[0], f[1])`
@@ -112,8 +110,6 @@ pub const EE_UNITS_UCB_PLAYER_UNITS_OF_TYPE: i32 = 1146;
 pub const EE_UNITS_UCB_COMPLEX_FIELD: i32 = 1147;
 /// complex unit `a`'s `SetColor(b != 0 ? the highlight : the normal colour)`
 pub const EE_UNITS_UCB_SET_COLOR: i32 = 1148;
-/// complex unit `a`'s `SetIsTinted(b != 0)`
-pub const EE_UNITS_UCB_SET_TINTED: i32 = 1149;
 /// complex unit `a`'s `mIsTinted`
 pub const EE_UNITS_UCB_IS_TINTED: i32 = 1150;
 /// `EEDoesWallGateFitOnUnit(complex unit a, b's low 32 bits, b's high 32 bits, unit vector c)`
@@ -215,7 +211,7 @@ fn turn_piece<H: UcHost + ?Sized>(s: &mut S<'_, H>, piece: u64, direction: i64, 
     let action = s.h.uc_typed(UcTypedOp::TurnGatePart { class: s.class, unit: s.unit, m: &mut t.m, direction, index });
     s.ab(EE_UNITS_UCB_SET_TRANSFORMATION_OF, piece, addr(&mut t.m) as i64);
     s.ab(EE_UNITS_UCB_SET_ANIMATION_OF, piece, action);
-    s.ab(EE_UNITS_UCB_SET_GATE_DIRECTION_OF, piece, direction);
+    s.h.edit_unit(piece, UnitEdit::GateDirection(direction as u32));
     piece
 }
 
@@ -390,8 +386,7 @@ pub fn clear_gate_highlights<H: UcHost + ?Sized>(h: &mut H, player: u64, kind: i
             continue;
         }
         s.ab(EE_UNITS_UCB_SET_COLOR, wall, 0);
-        s.ab(EE_UNITS_UCB_SET_TINTED, wall, 0);
-        s.ab(EE_UNITS_UCB_SET_GATE_DIRECTION_OF, wall, 0);
+        s.h.edit_unit(wall, UnitEdit::GateAppearance { tinted: false, direction: 0 });
     }
 }
 
@@ -421,8 +416,7 @@ pub fn highlight_gate_walls<H: UcHost + ?Sized>(h: &mut H, player: u64, kind: i6
                 let wall = s.a(EE_UNITS_UCB_COMPLEX_FIELD, side[middle]) as u64;
                 if s.a(EE_UNITS_UCB_IS_TINTED, wall) == 0 {
                     s.ab(EE_UNITS_UCB_SET_COLOR, wall, 1);
-                    s.ab(EE_UNITS_UCB_SET_TINTED, wall, 1);
-                    s.ab(EE_UNITS_UCB_SET_GATE_DIRECTION_OF, wall, d as i64 + 1);
+                    s.h.edit_unit(wall, UnitEdit::GateAppearance { tinted: true, direction: d as u32 + 1 });
                 }
             }
         }

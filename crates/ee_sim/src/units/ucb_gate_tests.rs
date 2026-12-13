@@ -127,7 +127,7 @@ fn the_middle_wall_of_the_one_fitting_direction_is_highlighted() {
     h.sequences.insert(EE_UNITS_UCB_COMPLEX_FIELD, vec![51]);
     highlight_gate_walls(&mut h, 9, 0x30);
     assert_eq!(h.args(EE_UNITS_UCB_SET_COLOR), [(51, 1, 0)]);
-    assert_eq!(h.args(EE_UNITS_UCB_SET_GATE_DIRECTION_OF), [(51, 2, 0)]);
+    assert!(h.edited(51, UnitEdit::GateAppearance { tinted: true, direction: 2 }));
     assert_eq!(h.args(EE_UNITS_UCB_FIT_ON_UNIT)[1], (40, pair(2, 0x30), 73));
 }
 

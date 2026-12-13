@@ -39,8 +39,6 @@ pub const EE_UNITS_UC_R_LANDING_POINT: i32 = 3108;
 pub const EE_UNITS_UC_R_HEIGHT_AT: i32 = 3109;
 /// `unit->SetTransformation(the transformation at a, true)`
 pub const EE_UNITS_UC_R_SET_TRANSFORMATION: i32 = 3110;
-/// `unit->SetHeight(f[0])`
-pub const EE_UNITS_UC_R_SET_HEIGHT: i32 = 3111;
 /// `class->mCategory`
 pub const EE_UNITS_UC_R_CATEGORY: i32 = 3112;
 /// unit `a`'s `mUnitClass->mCategory`
@@ -299,7 +297,7 @@ pub fn helicopter_priest_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit
     let z = f[0];
     t.m[2][3] = z;
     s.a(EE_UNITS_UC_R_SET_TRANSFORMATION, addr(&mut t.m));
-    s.with_float(EE_UNITS_UC_R_SET_HEIGHT, 0, z);
+    s.h.edit_unit(s.unit, UnitEdit::Height(z));
 }
 
 /// Search within five lines of sight, trying reachable gather storage before the unit itself.

@@ -11,7 +11,7 @@ fn a_healed_unit_with_a_goal_is_picked_to_leave() {
         .answer(EE_UNITS_UCB_GOAL_STATE_OF, 9)
         .answer(EE_UNITS_UCB_UNIT_ID_OF, 333);
     assert!(select_to_release(&mut h, 1, 2));
-    assert_eq!(h.args(EE_UNITS_UCB_SET_EXITING), [(0, 333, 0)]);
+    assert!(h.edited(2, UnitEdit::ExitingUnit(333)));
     // a computer player's unit keeps its goals
     assert!(!h.has(EE_UNITS_UCB_CLEAR_QUEUE0));
 }
@@ -47,7 +47,7 @@ fn a_human_ship_with_a_move_goal_leaves_the_dock() {
         .answer(EE_UNITS_UCB_HAS_LOCATION, 1)
         .answer(EE_UNITS_UCB_UNIT_ID_OF, 7);
     assert!(naval_select_to_release(&mut h, 1, 2));
-    assert_eq!(h.args(EE_UNITS_UCB_SET_EXITING), [(0, 7, 0)]);
+    assert!(h.edited(2, UnitEdit::ExitingUnit(7)));
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn a_released_unit_without_goals_goes_back_in() {
         .answer(EE_UNITS_UCB_UNLOAD_BY_ID, 70);
     release_unit(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UCB_LOAD_CARGO), [(70, 0, 0)]);
-    assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UCB_SET_EXITING);
+    assert_eq!(h.edits.last(), Some(&(h.log.len(), 2, UnitEdit::ExitingUnit(-1))));
     assert!(!h.has(EE_UNITS_UCB_SET_HOME_BASE));
 }
 
@@ -129,10 +129,10 @@ fn an_airport_faces_its_quarter() {
     unit_created(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UCB_SET_BUILT), [(0, 0, 3)]);
     assert!(h.has(EE_UNITS_UCB_SET_RESOURCE_AMOUNT));
-    assert_eq!(h.args(EE_UNITS_UCB_SET_FACING), [(0, 2, 0)]);
+    assert!(h.edited(2, UnitEdit::Facing(2)));
     assert!(h.has(EE_UNITS_UC_SET_PHYSICAL_LOCATION));
     // BaseUnitCreated's statements ran before the resource stock
-    assert!(h.at(EE_UNITS_UC_SET_HEAL_SEARCH_TIMER) < h.at(EE_UNITS_UCB_SET_RESOURCE_TYPE));
+    assert!(h.edit_at(UnitEdit::HealDelayFrom(1)) <= h.at(EE_UNITS_UCB_SET_RESOURCE_TYPE));
 }
 
 #[test]

@@ -153,11 +153,6 @@ fn is_human(player: u64) -> i64 {
     i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
 }
 
-/// The class's `mHealDelay`, `mAmmunition` and `mBehavior`
-fn class_members(class: u64) -> Option<(f32, i32, Option<crate::ids::BehaviorId>)> {
-    read_class(class, |k| (k.unit_class().fields.mHealDelay, k.unit_class().fields.mAmmunition, k.links().mBehavior))
-}
-
 /// `gWorld.mInCinematic`
 fn in_cinematic() -> Option<bool> {
     with_read(|t| Some(WorldView::global(t)?.in_cinematic()))
@@ -745,109 +740,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_INSERT_UNLISTED => {
             crate::units::us_fill::game::ee_units_store_insert_unlisted_object(a);
-            0
-        }
-        // EEUnit.h's inline setters (`if (m != v) m = v`)
-        EE_UNITS_UC_SET_PRODUCTION_TIME => {
-            with_unit_mut(unit, |u| u.complex.mProductionTime = b as i32);
-            0
-        }
-        EE_UNITS_UC_SET_ROTTING => {
-            with_unit_mut(other, |u| u.complex.mRottingAwayTime = b as i32);
-            0
-        }
-        EE_UNITS_UC_SET_REGENERATION_TIMER => {
-            with_unit_mut(unit, |u| u.complex.mRegenerationTimer = b as i32);
-            0
-        }
-        EE_UNITS_UC_SET_PHYSICS_ACTION => {
-            with_unit_mut(unit, |u| u.complex.mCurrentPhysicsAction = b as i32 as u32);
-            0
-        }
-        EE_UNITS_UC_NOT_COMMANDABLE => {
-            with_unit_mut(unit, |u| u.complex.mIsCommandable = false);
-            0
-        }
-        EE_UNITS_UC_SET_PAUSED => {
-            with_unit_mut(unit, |u| u.complex.mIsAnimationPaused = b != 0);
-            0
-        }
-        EE_UNITS_UC_SET_ANIMATION_TIME => {
-            with_unit_mut(unit, |u| u.complex.mAnimationTime = b as u32);
-            0
-        }
-        EE_UNITS_UC_SET_NEXT_FRAME => {
-            with_unit_mut(unit, |u| u.complex.mNextFrame = b as u32 as i32);
-            0
-        }
-        EE_UNITS_UC_SET_TRAIL_TIMER => {
-            with_unit_mut(unit, |u| u.complex.mTrailEffectTimer = b as i32);
-            0
-        }
-        EE_UNITS_UC_KEEP_LAST_HIT_POINTS => {
-            with_unit_mut(unit, |u| u.complex.mLastHitPoints = u.unit.mHitPoints);
-            0
-        }
-        EE_UNITS_UC_OWN_LAUNCHER_CLASS => {
-            with_unit_mut(other, |u| u.complex.mLauncherClass = u.unit.mUnitClass);
-            0
-        }
-        EE_UNITS_UC_SET_LAUNCHER => {
-            crate::world::game_hooks::with_world_mut(|world| {
-                let cid = world.unit_classes().id_of_handle(class);
-                if let Some(u) = crate::units::rec::unit_mut_in(world, other) {
-                    u.complex.mLauncherClass = cid;
-                }
-            });
-            0
-        }
-        EE_UNITS_UC_SET_FULL_LAST_HIT_POINTS => {
-            crate::world::game_hooks::with_world_mut(|world| {
-                let id = crate::units::rec::unit_id_in(world, unit)?;
-                let stats = crate::ids::StatsHandle::opt_u64(world.units().get(id)?.unit.mStats);
-                let hp = world.upgrade(stats)?.fields.mMaxHitPoints;
-                world.units_mut().get_mut(id)?.complex.mLastHitPoints = hp;
-                Some(())
-            })?;
-            0
-        }
-        // SetHeight: written only when it compares unequal (a -0.0 keeps a 0.0's bits, as the C++ setter did)
-        EE_UNITS_UC_SET_HEIGHT_OF | EE_UNITS_UC_R_SET_HEIGHT => {
-            let target = if op == EE_UNITS_UC_SET_HEIGHT_OF { other } else { unit };
-            with_unit_mut(target, |u| {
-                if u.complex.mHeight != f[0] {
-                    u.complex.mHeight = f[0];
-                }
-            });
-            0
-        }
-        EE_UNITS_UCB_SET_GATE_DIRECTION_OF => {
-            with_unit_mut(other, |u| u.complex.mGateDirection = b as u32);
-            0
-        }
-        EE_UNITS_UCB_SET_EXITING => {
-            with_unit_mut(unit, |u| u.complex.mExitingUnitID = b as u32 as i32);
-            0
-        }
-        EE_UNITS_UCB_SET_FACING => {
-            with_unit_mut(unit, |u| u.complex.mFacing = b as u32);
-            0
-        }
-        EE_UNITS_UCB_SET_TINTED | EE_UNITS_UCS_SET_TINTED => {
-            with_unit_mut(other, |u| u.complex.mIsTinted = b != 0);
-            0
-        }
-        EE_UNITS_UCX_SET_POWER => {
-            with_unit_mut(unit, |u| u.complex.mPower = b as i32);
-            0
-        }
-        EE_UNITS_UC_SET_HEAL_SEARCH_TIMER | EE_UNITS_UC_SET_AMMUNITION | EE_UNITS_UC_SET_BEHAVIOR => {
-            let (delay, ammo, behavior) = class_members(class)?;
-            with_unit_mut(unit, |u| match op {
-                EE_UNITS_UC_SET_HEAL_SEARCH_TIMER => u.complex.mHealSearchTimer = delay,
-                EE_UNITS_UC_SET_AMMUNITION => u.complex.mAmmunition = ammo as u32,
-                _ => u.complex.mBehavior = behavior,
-            });
             0
         }
         // the effects (world effects.rs: the game's registered ones)

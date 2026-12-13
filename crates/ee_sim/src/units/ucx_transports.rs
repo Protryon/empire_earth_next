@@ -73,8 +73,6 @@ pub const EE_UNITS_UCX_UNLOAD_COST: i32 = 1825;
 /// `gFortressUnloadCost` (0x4c8fa4, a word never written: units round 22, was EEUnitClass.cpp's): the faith a
 /// teleporter spends per full unload
 pub const FORTRESS_UNLOAD_COST: u16 = 100;
-/// `unit->SetPower(b)`
-pub const EE_UNITS_UCX_SET_POWER: i32 = 1826;
 /// `unit->mPlayer->mEvents.AddEvent(U2DPoint<long>(b, c), 2, unit->GetPlayer(), 0x274e, false)`
 pub const EE_UNITS_UCX_UNLOAD_EVENT: i32 = 1827;
 /// goal `a`'s `GetDestination(unit, f[0..3])`
@@ -201,7 +199,7 @@ fn lift<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation) {
     let z = p[0];
     t.m[2][3] = z;
     s.a(EE_UNITS_UCX_SET_TRANSFORMATION, addr(&mut t.m));
-    s.with_float(EE_UNITS_UC_SET_HEIGHT_OF, unit, z);
+    s.h.edit_unit(unit, UnitEdit::Height(z));
 }
 
 /// `HelicopterTransportUnitCreated(unit)`: a new transport helicopter set up as a transport, lifted to its flying
@@ -271,7 +269,7 @@ pub fn fortress_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.uc(EE_UNITS_UCX_SET_BUILT, class, unit, 0, 0, 0, &mut [0.0; 4]);
     base_unit_created(&mut *h, class, unit);
     let mut s = S { h, class, unit };
-    s.b(EE_UNITS_UC_SET_REGENERATION_TIMER, 1000);
+    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(1000));
 }
 
 /// `FortressUnloadAt(transport, x, y)`: a teleporter needs its unload cost in faith and spends it in proportion to
@@ -295,7 +293,7 @@ pub fn fortress_unload_at<H: UcHost + ?Sized>(h: &mut H, class: u64, transport: 
     if before != after {
         let fraction = before.wrapping_sub(after) as f32 / capacity as f32;
         let power = s.s(EE_UNITS_UCX_POWER) as i32;
-        s.b(EE_UNITS_UCX_SET_POWER, i64::from(power.wrapping_sub(lrintf(fraction * f32::from(cost)) as i32)));
+        s.h.edit_unit(s.unit, UnitEdit::Power(power.wrapping_sub(lrintf(fraction * f32::from(cost)) as i32)));
     }
 }
 

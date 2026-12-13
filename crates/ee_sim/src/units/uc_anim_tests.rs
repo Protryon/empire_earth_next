@@ -9,7 +9,7 @@ fn a_paused_unit_only_counts_its_hold() {
     assert_eq!(steps, 0);
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
     assert!(!h.has(EE_UNITS_UC_GET_VELOCITY));
-    assert!(!h.has(EE_UNITS_UC_SET_NEXT_FRAME));
+    assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::NextFrame(_))));
 }
 
 #[test]
@@ -21,7 +21,7 @@ fn a_running_unit_steps_its_frames_and_sets_the_next() {
         .answer(EE_UNITS_UC_MODEL_LAST_FRAME, 9)
         .answer(EE_UNITS_UC_MODEL_LOOPS, 1);
     animate(&mut h, 1, 2);
-    assert!(h.has(EE_UNITS_UC_SET_NEXT_FRAME));
+    assert!(h.edits.iter().any(|e| matches!(e.2, UnitEdit::NextFrame(_))));
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
 }
 
@@ -82,7 +82,7 @@ fn turrets_aim_at_a_simple_target_tile() {
 fn the_trail_timer_counts_down_then_fires() {
     let mut h = Mock::default().answer(EE_UNITS_UC_TRAIL_TIMER, 30).answer(EE_UNITS_UC_TICK_MS, 100);
     update_trail(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UC_SET_TRAIL_TIMER), [(0, 0, 0)]);
+    assert!(h.edited(2, UnitEdit::TrailTimer(0)));
     let mut h = Mock::default();
     update_trail(&mut h, 1, 2);
     assert_eq!(h.ops()[1..], [EE_UNITS_UC_TRAIL_EFFECT_ON, EE_UNITS_UC_RESET_TRAIL_TIMER]);
@@ -141,7 +141,7 @@ fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
     heal_garrison(&mut h, 1, 2);
     assert_eq!(h.count(EE_UNITS_UC_SET_HIT_POINTS_OF), 2);
     assert!(h.has(EE_UNITS_UC_RESET_GROUP_PANEL));
-    assert_eq!(h.args(EE_UNITS_UC_SET_REGENERATION_TIMER), [(0, 3, 0)]);
+    assert!(h.edited(2, UnitEdit::RegenerationTimer(3)));
 }
 
 #[test]
@@ -163,7 +163,7 @@ fn regeneration_sets_the_hit_points_and_the_timer() {
     regenerate(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UC_SET_HIT_POINTS_SELF), [(0, 9, 0)]);
     assert!(!h.has(EE_UNITS_UC_RESET_GROUP_PANEL));
-    assert_eq!(h.args(EE_UNITS_UC_SET_REGENERATION_TIMER), [(0, 4, 0)]);
+    assert!(h.edited(2, UnitEdit::RegenerationTimer(4)));
 }
 
 #[test]
