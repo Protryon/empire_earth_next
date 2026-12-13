@@ -25,6 +25,7 @@ pub struct Editable {
     pub player: u8,
     /// `Some(unlimited)` for the creator.
     pub creator: Option<bool>,
+    _editor: Option<super::world_form::EditorCiv>,
     choices: Mutex<Choices>,
 }
 
@@ -37,7 +38,7 @@ impl Editable {
     /// The ctor (`EECBEditableCivilization(civ, player)`: back to the start, then the civilization's name); the
     /// creator's (`EECBCivilizationCreator(civ, unlimited)`: player 0, no points when unlimited).
     pub fn new<H: CbHost + ?Sized>(h: &mut H, civ: usize, player: u8, creator: Option<bool>) -> Self {
-        let e = Self { civ, player, creator, choices: Mutex::default() };
+        let e = Self { civ, player, creator, _editor: super::world_form::editor_owner(civ), choices: Mutex::default() };
         e.reset_to_start(h);
         let (_, name) = h.t(EE_SCREENS_CBW_C_NAME, civ, 0, 0, 0);
         e.choices().name = name;

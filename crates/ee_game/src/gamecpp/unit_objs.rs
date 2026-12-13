@@ -7,7 +7,7 @@
 
 use core::ffi::c_void;
 use core::mem::offset_of;
-use core::ptr::{addr_of_mut, null_mut};
+use core::ptr::null_mut;
 
 use ee_sim::world::unit::Unit;
 
@@ -18,7 +18,7 @@ mod runtime {
 
     use crate::gamecpp::unit_complex_host::cu_leaked_push as ee_units_cu_leaked_push;
     use crate::rts::units::ffi::ee_rts_unit_construct;
-    use crate::screens::area_effect_ffi::ee_screens_ael_clear;
+    use crate::screens::ae_direct::effect_dereference;
     use ee_sim::units::eu_more::game::ee_units_eu_more;
     use ee_sim::units::goals::{clear_unit_goal_queues, resize_unit_goal_queues};
     use ee_sim::units::unit_calls::game::ee_units_unit_call;
@@ -65,8 +65,14 @@ mod runtime {
     fn exec_uo(cmd: UoCmd<'_>) -> usize {
         match cmd {
             UoCmd::DropComplex(u) => {
-                ee_screens_ael_clear(addr_of_mut!(u.complex.mAffectingAreaEffects).cast());
-                ee_screens_ael_clear(addr_of_mut!(u.complex.mAreaEffects).cast());
+                // This unit is being detached from the arena. Release its
+                // references directly without looking up the dying unit.
+                for effect in core::mem::take(&mut u.complex.mAffectingAreaEffects.items) {
+                    effect_dereference(effect.raw());
+                }
+                for effect in core::mem::take(&mut u.complex.mAreaEffects.items) {
+                    effect_dereference(effect.raw());
+                }
                 ee_units_cu_arrays_free(&mut u.complex);
                 u.waypoints = None;
                 ee_render::model_cache::set_placed_model(&mut u.physical_model.model, None);

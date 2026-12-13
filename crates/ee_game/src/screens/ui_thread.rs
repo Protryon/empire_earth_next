@@ -848,7 +848,7 @@ pub fn handle_event(
                     let mut key = [0u8; 8];
                     key[..n.min(8)].copy_from_slice(&ev.text[at..at + n.min(8)]);
                     if !matches!(key[0], b'\t' | 0x1b | 8 | b'\r') {
-                        h.a(EE_SCREENS_UI_EV_TRANSLATED_KEY, key.as_ptr() as i64);
+                        h.a(EE_SCREENS_UI_EV_TRANSLATED_KEY, i64::from_le_bytes(key));
                     }
                     if n == 0 {
                         break;

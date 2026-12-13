@@ -6,10 +6,6 @@
 
 type Cpp = *mut core::ffi::c_void;
 
-fn ui(p: usize) -> Cpp {
-    core::ptr::with_exposed_provenance_mut(p)
-}
-
 /// `form->GetMouseLocation()` for the other direct modules.
 pub(crate) fn sh_form_mouse(form: Cpp) -> (f32, f32) {
     super::world_form::get(form).map_or((0.0, 0.0), |world| {
@@ -87,7 +83,6 @@ pub(crate) fn status_box_unit(call: &BoxCallHead) -> i64 {
 // ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
 
-use crate::app::game_options::EeAppOptionsFields;
 use crate::rts::graphics::is_paused as graphics_paused;
 use ee_render::gfx::input_views;
 
@@ -304,13 +299,8 @@ pub(crate) fn mg_player_jit_on(player: usize) -> bool {
 }
 
 pub(crate) fn world_options_set_load_type(load_type: i32) {
-    let t = token();
-    if let Some(w) = WorldView::global(&t) {
-        // SAFETY: the editor is initializing the world options under the
-        // UI write lock. Only this scalar is written before opening the map.
-        unsafe {
-            (*ui(w.game_options_handle() as usize).cast::<EeAppOptionsFields>()).mLoadType = load_type as u32;
-        }
+    if WorldView::global(&token()).is_some() {
+        crate::gamecpp::global_objects::with_world_options(|options| options.fields_mut().mLoadType = load_type as u32);
     }
 }
 /// Clear multiplayer in the game state, separate from the lobby options.
@@ -729,7 +719,7 @@ mod record_tests {
         use super::super::main_form_fields::{register_objects, remove_objects};
         let mut call = FormCallHead::default();
         let key = 0x7211;
-        call.o.mForm = ui(key);
+        call.o.mForm = core::ptr::with_exposed_provenance_mut(key);
         register_objects(key);
         assert_eq!(mf_build_tech(&call), 0);
         assert!(!md_is_caster(&call));

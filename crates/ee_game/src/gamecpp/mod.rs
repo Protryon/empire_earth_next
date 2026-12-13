@@ -292,7 +292,6 @@ enum HostCmd<'a> {
     UrandomGenerate(&'a mut ee_base::random::EeURandom, &'a mut f32),
     TimeOfDay(&'a mut ee_base::time::EeTimeOfDay),
     UckDispatch(usize, P, u64, i64, i64, *mut f32),
-    WonCall(*const std::ffi::c_void, ee_won_lobby::wonnet::EeWonNetCall, isize),
     EntryNewServer(u32),
     CommDelete(*mut std::ffi::c_void),
     #[cfg(not(test))]
@@ -304,22 +303,18 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
     PlUpgradeMedia(*mut ee_sim::world::UnitClassUpgrade, i32, i32, P),
-    #[cfg(not(test))]
-    TsSectionFree(P),
     EffectQueuesDraw(u32),
     UstringLoadFile(*mut ee_base::ustring::EeUString, P),
     #[cfg(not(test))]
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
     UiEditorClearSelection,
-    TsThreadPost(*mut std::ffi::c_void, u32, P, P),
     PathFindFile(P, *const std::ffi::c_char, &'a mut *mut std::ffi::c_void),
     PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
     TexpackSet(*const std::ffi::c_char, u32, u32),
     PlatConfigSetInt(*const std::ffi::c_char, *const std::ffi::c_char, i32),
     UrandomInt(&'a mut ee_base::random::EeURandom, i32, i32),
     TechSumCosts(P, i32, i32, *mut i32),
-    NewFullOptions(*const ee_sim::app::options_fields::EeAppOptionsFields, P),
     TagsFind(*const ee_render::gfx::tags::EeGfxGraphicTags, Option<ee_sim::geom::model_handle::ModelHandle>, i32),
     UwideFileIo(*mut std::ffi::c_void, P, bool),
     #[cfg(not(test))]
@@ -366,10 +361,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                     out,
                 ) as isize
             }
-            HostCmd::WonCall(won, call, a) => {
-                ee_won_lobby::wonnet::ee_won_wonnet_call(won as *const _, call, a, 0, 0);
-                0
-            }
             HostCmd::EntryNewServer(adapter) => {
                 globals::set!(gCommunications, session_objs::server_new(b"EEName", adapter, 0, 0, true, true));
                 0
@@ -414,11 +405,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 );
                 0
             }
-            #[cfg(not(test))]
-            HostCmd::TsSectionFree(sec) => {
-                ee_base::ts::ee_ts_section_free(core::ptr::with_exposed_provenance_mut(sec));
-                0
-            }
             HostCmd::EffectQueuesDraw(kind) => {
                 ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw(kind);
                 0
@@ -438,16 +424,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                     0,
                     0,
                     None,
-                );
-                0
-            }
-            HostCmd::TsThreadPost(thread, msg, p1, p2) => {
-                ee_base::ts::ee_ts_thread_post(
-                    thread.cast(),
-                    msg,
-                    p1 as *mut std::ffi::c_void,
-                    p2 as *mut std::ffi::c_void,
-                    true,
                 );
                 0
             }
@@ -476,9 +452,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 );
                 0
             }
-            HostCmd::NewFullOptions(opts, map_type) => {
-                mrecord::ee_gamecpp_new_full_options(opts, map_type as *const std::ffi::c_void) as isize
-            }
             HostCmd::TagsFind(tags, model, tag_type) => {
                 ee_render::gfx::tags::ee_gfx_tags_find(tags, model, tag_type) as isize
             }
@@ -504,9 +477,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     }
 }
 
-pub(crate) fn ts_thread_post(thread: *mut std::ffi::c_void, msg: u32, p1: P, p2: P) {
-    exec_host(HostCmd::TsThreadPost(thread, msg, p1, p2));
-}
 pub(crate) fn path_find_file_status(path: P, name: *const std::ffi::c_char, spec: &mut *mut std::ffi::c_void) -> i64 {
     exec_host(HostCmd::PathFindFile(path, name, spec)) as i64
 }
@@ -533,9 +503,6 @@ pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32
 }
 pub(crate) fn tech_sum_costs_captured(tree: P, id: i32, class: i32, costs: *mut i32) {
     exec_host(HostCmd::TechSumCosts(tree, id, class, costs));
-}
-pub(crate) fn new_full_options(opts: *const ee_sim::app::options_fields::EeAppOptionsFields, map_type: P) -> P {
-    exec_host(HostCmd::NewFullOptions(opts, map_type)) as P
 }
 pub(crate) fn tags_find(
     tags: *const ee_render::gfx::tags::EeGfxGraphicTags,
@@ -716,11 +683,6 @@ pub(crate) fn calamity_io_call(calamity: P, file: P, loading: bool) -> i32 {
         core::ptr::with_exposed_provenance_mut(file),
         loading,
     )
-}
-
-/// Calls a WON lobby operation on `won`.
-pub(crate) fn won_call(won: *const std::ffi::c_void, call: ee_won_lobby::wonnet::EeWonNetCall, a: isize) {
-    exec_host(HostCmd::WonCall(won, call, a));
 }
 
 pub fn h(op: O, p: P, a: &[i64]) -> i64 {
@@ -1185,14 +1147,6 @@ pub(crate) fn ts_section<'a>(sec: P) -> &'a ee_base::ts::EeTsSection {
     records::at_head_mut::<ee_base::ts::EeTsSection>(sec, 0)
 }
 
-/// Frees a live `EeTsSection` handle (no-op if 0).
-#[cfg(not(test))]
-pub(crate) fn ts_section_free(sec: P) {
-    if sec != 0 {
-        exec_host(HostCmd::TsSectionFree(sec));
-    }
-}
-
 /// Reclaims a `Box<T>` previously leaked with `Box::into_raw`.
 pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     // SAFETY: `p` was created by `Box::into_raw::<T>` and is uniquely owned here
@@ -1207,18 +1161,6 @@ pub(crate) fn slice_from_raw<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
         // SAFETY: caller guarantees `ptr` points to `len` live `T`s
         unsafe { core::slice::from_raw_parts(ptr, len) }
     }
-}
-
-/// Reads an unaligned `T` from `ptr`.
-pub(crate) fn read_unaligned<T>(ptr: *const T) -> T {
-    // SAFETY: caller guarantees `ptr` points to a readable `T`
-    unsafe { core::ptr::read_unaligned(ptr) }
-}
-
-/// Writes an unaligned `T` to `ptr`.
-pub(crate) fn write_unaligned<T>(ptr: *mut T, val: T) {
-    // SAFETY: caller guarantees `ptr` points to writable storage for `T`
-    unsafe { core::ptr::write_unaligned(ptr, val) };
 }
 
 /// Returns the inner Rust object of a `UReferenceCounter`-backed `cppobj` handle.

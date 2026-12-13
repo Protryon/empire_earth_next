@@ -804,7 +804,7 @@ fn unit_effect(unit: usize, index: i64, affecting: bool) -> Option<usize> {
     }
     gc::records::try_with_unit(unit, |u| {
         let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
-        effects.items().get(index).map(|item| *item as usize)
+        effects.items().get(index).map(|item| item.raw())
     })
     .flatten()
     .filter(|&item| item != 0)
@@ -852,7 +852,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             O::ClickSetMessage => {
                 if p != 0 {
                     // SAFETY: p is a live EEARust*
-                    (*crate::screens::actions::ga_fields(p)).mMessage = ptr(a[0] as usize);
+                    (&mut *crate::screens::actions::ga_fields(p)).mMessage = ptr(a[0] as usize);
                 }
                 0
             }
@@ -1033,28 +1033,11 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 0
             }
             #[cfg(not(test))]
-            O::SeaNew => {
-                // SAFETY: allocates EEARust(EE_SCREENS_GA_EDITOR_WHOLE), binds and begins EeScreensSewAction
-                {
-                    let act = crate::gamecpp::game_actions_cpp_host::ga_new(
-                        crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE,
-                    );
-                    let w = crate::screens::editor_whole_ffi::ee_screens_sew_new(
-                        act,
-                        a[0] as u32,
-                        ptr(p),
-                        a[1] as i32,
-                        a[2] as i32,
-                        a[3] as i32,
-                        a[4] as i32,
-                    );
-                    (*crate::screens::actions::ga_fields(act as usize)).mAction = w.clone();
-                    if let Some(ref w) = w {
-                        crate::screens::editor_whole_ffi::ee_screens_sew_begin(w);
-                    }
-                    act as usize as i64
-                }
-            }
+            O::SeaNew => gc::editor_actions_host::sea_new(
+                a[0] as u32,
+                ptr(p),
+                [a[1] as i32, a[2] as i32, a[3] as i32, a[4] as i32],
+            ) as usize as i64,
             #[cfg(not(test))]
             O::ClickNew => {
                 // SAFETY: allocates EESEAMouseClick
@@ -1109,7 +1092,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let rect = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
                 // SAFETY: p is a live EEARust*; rect is live
                 {
-                    (*crate::screens::actions::ga_fields(p)).mMessage =
+                    (&mut *crate::screens::actions::ga_fields(p)).mMessage =
                         gc::msg_objs::ee_gamecpp_msg_select_units(rect, a[0] as i32, a[1] as u8);
                 }
                 0

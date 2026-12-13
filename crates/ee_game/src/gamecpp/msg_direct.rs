@@ -6,7 +6,6 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge2DPoint;
-use ee_base::ts::EeTsThread;
 
 use super::globals::get;
 use super::records;
@@ -170,14 +169,11 @@ pub(crate) fn fast_selection_lock(enter: bool) {
 
 // ---- the threads (the physics', the graphics', the data preloading's)
 
-fn thread_post(thread: *mut EeTsThread, message: u32, p1: usize, p2: usize) {
-    // SAFETY: a live thread of the game
-    super::ts_thread_post(thread.cast(), message, p1 as P, p2 as P);
-}
-
 /// `gPhysics->mThread->Post(message, NULL, NULL, true)`.
 pub(crate) fn physics_post(message: u32) {
-    thread_post(records::g_physics_rts().mThread.cast(), message, 0, 0);
+    if let Some(thread) = records::g_physics_rts().mThread.as_deref() {
+        thread.post(&ee_base::ts::PlatHost, message, core::ptr::null_mut(), core::ptr::null_mut(), true);
+    }
 }
 
 /// `gPhysics->SetSlowPlayback(slow)`: stored, then the speed set again.

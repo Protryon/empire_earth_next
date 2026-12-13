@@ -13,10 +13,10 @@ use std::sync::OnceLock;
 
 #[cfg(not(test))]
 use crate::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};
-use crate::records::EeAreaEffectList;
+use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
 use crate::scenario::entry::{EeScenarioEntryIo, EeScenarioStreamIo};
 use crate::scenario::host::EeScenarioTiles;
-use crate::tech::area_effect::EeCxxAreaEffect;
+use crate::tech::area_effect::UnitEffectList;
 #[cfg(not(test))]
 use crate::units::group_host::EeUnitsGroupIo;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
@@ -128,12 +128,11 @@ pub struct GameHost {
     pub ee_gamecpp_map_tile_location: fn(*mut c_void, i32, i32, *mut Ge3DPoint) -> bool,
     pub ee_gamecpp_map_clear_runs: fn(*mut c_void),
     pub ee_gamecpp_map_area_outlines: fn(&[[i32; 4]], &[u16]),
-    pub ee_screens_ae_dereference: fn(*mut EeCxxAreaEffect),
-    pub ee_screens_ael_add: fn(*mut EeAreaEffectList, *mut EeCxxAreaEffect),
-    pub ee_screens_ael_clear: fn(*mut EeAreaEffectList),
-    pub ee_screens_ael_assign: fn(*mut EeAreaEffectList, *const EeAreaEffectList),
-    pub ee_screens_ae_checksum: fn(*mut EeCxxAreaEffect) -> i32,
-    pub ee_screens_ae_dump: unsafe fn(*mut EeCxxAreaEffect, *mut c_void),
+    pub ee_screens_ae_dereference: fn(Option<AreaEffectHandle>),
+    pub ee_screens_ael_add: fn(usize, AreaEffectHandle),
+    pub ee_screens_ael_clear: fn(usize, UnitEffectList),
+    pub ee_screens_ae_checksum: fn(AreaEffectHandle) -> i32,
+    pub ee_screens_ae_dump: unsafe fn(AreaEffectHandle, *mut c_void),
     pub ee_screens_ae_removed_from: fn(usize, usize),
     pub ee_screens_ael_keep_strongest: fn(usize),
     /// `EEWorld::ActivateUnit`, `DeactivateUnit`, `ResortUnit` (gamecpp)
@@ -156,7 +155,7 @@ pub struct GameHost {
     pub ee_gamecpp_minimap_move_unit: fn(*mut c_void, *mut c_void, i32, i32, i32, i32),
     pub ee_gamecpp_minimap_count_cell: fn(*mut c_void, i32, i32, bool),
     /// the area-effect list's modifiers, a new area effect of the manager (screens)
-    pub ee_screens_ael_apply_modifiers: fn(*mut c_void, i32, i32, *mut c_void) -> i32,
+    pub ee_screens_ael_apply_modifiers: fn(usize, i32, i32) -> i32,
     pub ee_screens_aem_create: fn(usize, u64, usize) -> usize,
     /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
     pub ee_screenscpp_camera_clear_unit_a: fn(),
@@ -166,7 +165,7 @@ pub struct GameHost {
     pub ee_screens_ui_post_icon_bar_once: fn(),
     /// the area-effect list's dirty mark (screens), a player's pending unit (rts units.rs), the physics' unit
     /// swap queue (physics.rs)
-    pub ee_screens_ael_mark_dirty: fn(*mut c_void),
+    pub ee_screens_ael_mark_dirty: fn(usize),
     pub ee_rts_player_pending_unit: fn(*mut c_void, u32) -> *mut c_void,
     pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
     /// `gEEAIRegionSize` (a `long&`: the path manager's member, ee_game global_objects.rs)
@@ -179,7 +178,7 @@ pub struct GameHost {
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
     pub ee_rts_minimap_ping: fn(&[f32; 2]),
-    pub ee_screens_aem_find: fn(*mut c_void, i32, f32, f32, u32, bool, *mut c_void) -> *mut c_void,
+    pub ee_screens_aem_find: fn(i32, f32, f32, u32, bool, Option<AreaOwnerHandle>) -> Option<AreaEffectHandle>,
     pub ee_units_snd_get: fn(u32) -> *mut c_void,
     pub ee_units_snd_media: fn(u64, bool) -> i32,
     pub ee_units_snd_play: fn(u64, f32, f32, f32) -> i32,

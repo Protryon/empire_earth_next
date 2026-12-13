@@ -11,9 +11,9 @@
 
 use std::ffi::{CStr, CString};
 
-use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-use ee_base::fs::CppFile;
-use ee_base::ustring::{ee_ustring_startup_path, nested_tokenize, tokenize, EeUStringObj};
+use ee_base::fs::spec::{EeFsSpec, EeFsString, FsFileMut, TempSpec};
+use ee_base::fs::status;
+use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
 use super::global_objects as gobj;
 use super::{wstr, P};
@@ -24,7 +24,6 @@ const ENTRY_OK: i64 = 0;
 const ENTRY_CHUNK: usize = 0x800;
 /// EEInitializeNetwork's checksum directories under the start-up directory (were Empire Earth.cpp's
 /// `kNetworkFolders`).
-const NET_EXE: &CStr = c"";
 const NET_DB: &CStr = c"Data\\Db\\";
 const NET_TAI: &CStr = c"Data\\Unit AI Scripts\\";
 const NET_MODELS: &CStr = c"Data\\Models\\";
@@ -49,11 +48,6 @@ const fn entry_lobby_code(commit: &str) -> u32 {
 /// The file name the checksum skips, encrypted (was Empire Earth.cpp's `gU530BE0`, 0x530be0).
 const ENTRY_EXCLUDED: &[u8] = b"B7B226DDB7B226DDBCD9344624C93DE6C4A90DD4B7B20375";
 
-/// `spec->SetDirectory(gStartupDirectory + folder)`.
-fn set_network_folder(spec: P, folder: &CStr) {
-    super::spec_set_startup_dir(spec, folder.to_bytes());
-}
-
 /// `UEDecryptUString(gU530BE0, name)`: the skipped file's name (the text up to its first NUL, as the UString sink
 /// kept it).
 pub fn entry_excluded_name() -> CString {
@@ -75,163 +69,79 @@ pub fn entry_byte_sum(sum: u32, bytes: &[u8]) -> u32 {
     bytes.iter().fold(sum, |s, &b| s.wrapping_add(b as u32))
 }
 
-/// EEGetFileChecksum: the checksum over the directory's files matching the pattern, in file name order (one encrypted
-/// name skipped): each file's bytes, or with `use_file_times` its write time's high word plus its size. A file that
-/// cannot be opened is skipped; a read that returns nothing ends that file (the port's fix of two endless loops).
-///
-/// # Safety
-/// `directory` is a live FSFileSpec, `pattern` a live UString.
-pub unsafe fn ee_gamecpp_entry_file_checksum(
-    directory: *mut std::ffi::c_void,
-    pattern: *const std::ffi::c_void,
-    use_file_times: i32,
-) -> u32 {
-    let mut checksum: u32 = 0;
-    let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
-    let pat = CStr::from_ptr((*(pattern as *const EeUStringObj)).string());
-    let vol = &*(ee_ustring_startup_path(false) as *const EeFsString);
-    let dir = &*(ee_ustring_startup_path(true) as *const EeFsString);
-    if CppFile(directory).as_file_mut().first_file(pat, &mut *(file.0 as *mut EeFsSpec), vol, dir) as i64 != ENTRY_OK {
-        return checksum;
+/// EEGetFileChecksum reads matching files in bytewise name order. The
+/// excluded name is case-insensitive. A missing directory contributes zero.
+pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -> u32 {
+    let mut found = TempSpec::startup();
+    if directory.first_file(pattern, &mut found.0, startup_path(false), startup_path(true)) != status::OK {
+        return 0;
     }
     let excluded = entry_excluded_name();
-    let mut files: Vec<*mut EeFsSpec> = Vec::new();
+    let mut files = Vec::new();
     loop {
-        let f = (*(file.0 as *const EeFsSpec)).file.string();
-        if ee_base::plat_core::string::PlatStrICmp(f, excluded.as_ptr()) != 0 {
-            let s = ee_base::fs::path_obj::spec_object_new();
-            (*s).init_copy(&*(file.0 as *const EeFsSpec));
-            files.push(s);
+        let name = found.0.file.as_cstr().to_bytes();
+        if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()) != 0 {
+            files.push(TempSpec::clone_from(&found.0));
         }
-        if CppFile(directory).as_file_mut().next_file(&mut *(file.0 as *mut EeFsSpec)) as i64 != ENTRY_OK {
+        if directory.next_file(&mut found.0) != status::OK {
             break;
         }
     }
-    files.sort_by(|x, y| (**x).file.bytes().cmp((**y).file.bytes()));
-    let mut buffer = vec![0u8; ENTRY_CHUNK];
-    for src in &files {
-        (*(file.0 as *mut EeFsSpec)).assign(&**src);
-        if (use_file_times as u8) != 0 {
-            checksum = checksum.wrapping_add(time_and_size(file.0));
+    files.sort_by(|a, b| a.0.file.bytes().cmp(b.0.file.bytes()));
+
+    let mut checksum = 0;
+    let mut buffer = [0u8; ENTRY_CHUNK];
+    for mut file in files {
+        if file.0.open(1) != status::OK {
             continue;
         }
-        if super::db_text::file_open_read(file.0) != ENTRY_OK {
-            continue;
-        }
-        let mut length: u32 = 0;
-        super::db_text::file_length(file.0, &mut length);
+        let mut length = 0;
+        file.0.get_length(&mut length);
         while length > 0 {
             let amount = length.min(ENTRY_CHUNK as u32);
-            let mut read: u32 = 0;
-            super::db_text::file_read(file.0, &mut buffer[..amount as usize], &mut read);
+            let (_, read) = file.0.read_bytes(&mut buffer[..amount as usize]);
             if read == 0 || read > amount {
                 break;
             }
             checksum = entry_byte_sum(checksum, &buffer[..read as usize]);
             length -= read;
         }
-        crate::gamecpp::gameops_direct::file_close(file.0, &[], &[]);
-    }
-    for s in files {
-        ee_base::fs::path_obj::delete_found_file(s.cast());
+        file.0.close();
     }
     checksum
 }
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod file_sys {
-
-    pub(crate) use ee_base::plat_sys::file::imp::PlatFileClose;
-    pub(crate) use ee_base::plat_sys::file::imp::PlatFileGetSize;
-    pub(crate) use ee_base::plat_sys::file::imp::PlatFileGetWriteTime;
-    pub(crate) use ee_base::plat_sys::file::imp::PlatFileOpen;
-}
-#[cfg(not(test))]
-use file_sys::*;
-#[cfg(test)]
-fn PlatFileOpen(_: *const std::ffi::c_char, _: u32) -> *mut std::ffi::c_void {
-    panic!("no platform in the tests")
-}
-#[cfg(test)]
-fn PlatFileGetWriteTime(_: *mut std::ffi::c_void, _: *mut u64) -> i32 {
-    panic!("no platform in the tests")
-}
-#[cfg(test)]
-fn PlatFileGetSize(_: *mut std::ffi::c_void) -> u32 {
-    panic!("no platform in the tests")
-}
-#[cfg(test)]
-fn PlatFileClose(_: *mut std::ffi::c_void) -> i32 {
-    panic!("no platform in the tests")
-}
-
+#[cfg(all(windows, not(test)))]
 enum EntryCmd<'a> {
-    TimeAndSize(&'a CString),
-    FolderChecksum(P, &'a mut EeUStringObj),
-    #[cfg(all(windows, not(test)))]
     ComInit,
-    #[cfg(all(windows, not(test)))]
     ComUninit,
-    #[cfg(all(windows, not(test)))]
     CreateMutex(&'a [u8], &'a mut (*mut std::ffi::c_void, u32)),
-    #[cfg(all(windows, not(test)))]
     CloseMutex(*mut std::ffi::c_void),
 }
 
+#[cfg(all(windows, not(test)))]
 fn exec_entry(cmd: EntryCmd<'_>) -> i64 {
-    // SAFETY: live platform/UI/FS/Windows handles owned by entry startup/shutdown
-    #[allow(unused_unsafe)]
+    // SAFETY: The Windows entry code owns the COM and mutex lifetimes and
+    // passes a NUL-terminated mutex name kept alive through CreateMutexA.
     unsafe {
         match cmd {
-            EntryCmd::TimeAndSize(path) => {
-                let native = PlatFileOpen(path.as_ptr(), 1);
-                if native.is_null() {
-                    return 0;
-                }
-                let mut time = 0u64;
-                PlatFileGetWriteTime(native, &mut time);
-                let sum = ((time >> 32) as u32).wrapping_add(PlatFileGetSize(native) as u32);
-                PlatFileClose(native);
-                sum as i64
-            }
-            EntryCmd::FolderChecksum(file, text) => {
-                let sum = ee_gamecpp_entry_file_checksum(file as *mut _, core::ptr::from_ref(text).cast(), 0);
-                text.free();
-                sum as i64
-            }
-            #[cfg(all(windows, not(test)))]
             EntryCmd::ComInit => i64::from(windows_sys::Win32::System::Com::CoInitialize(std::ptr::null())),
-            #[cfg(all(windows, not(test)))]
             EntryCmd::ComUninit => {
                 windows_sys::Win32::System::Com::CoUninitialize();
                 0
             }
-            #[cfg(all(windows, not(test)))]
             EntryCmd::CreateMutex(name, out) => {
                 use windows_sys::Win32::{Foundation::GetLastError, System::Threading::CreateMutexA};
                 let handle = CreateMutexA(std::ptr::null(), 0, name.as_ptr().cast());
                 *out = (handle, if handle.is_null() { 0 } else { GetLastError() });
                 0
             }
-            #[cfg(all(windows, not(test)))]
             EntryCmd::CloseMutex(h) => {
                 windows_sys::Win32::Foundation::CloseHandle(h);
                 0
             }
         }
     }
-}
-
-/// A file's write time's high word plus its size (GetFileAttributesEx's ftLastWriteTime.dwHighDateTime, nFileSizeHigh
-/// and nFileSizeLow; files stay below 4 GB); 0 when it cannot be opened.
-fn time_and_size(file: P) -> u32 {
-    let s = super::records::at_head_mut::<EeFsSpec>(file, 0);
-    let mut full = s.volume.bytes().to_vec();
-    full.extend_from_slice(s.directory.bytes());
-    full.extend_from_slice(s.file.bytes());
-    let path = cstr(&full);
-    exec_entry(EntryCmd::TimeAndSize(&path)) as u32
 }
 
 /// `sscanf(text, "%ld", &value)`: the value when the text starts (after white space) with a number, else `previous`.
@@ -266,10 +176,12 @@ pub fn entry_version_suffix(checksum: u32) -> String {
 }
 
 /// The checksum of the start-up directory's files of a pattern (one EEGetFileChecksum).
-fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
-    set_network_folder(file, folder);
-    let mut text = EeUStringObj::from_bytes(pattern);
-    exec_entry(EntryCmd::FolderChecksum(file, &mut text)) as u32
+fn folder_checksum(folder: &CStr, pattern: &CStr) -> u32 {
+    let mut directory = TempSpec::startup();
+    let mut path = directory.0.directory.bytes().to_vec();
+    path.extend_from_slice(folder.to_bytes());
+    directory.0.directory.assign_bytes(&path);
+    directory_checksum(FsFileMut::Spec(&mut directory.0), pattern)
 }
 
 /// EEInitializeNetwork: the network engine started (with the game's tokio runtime handle) and its message types
@@ -277,27 +189,23 @@ fn folder_checksum(file: P, folder: &CStr, pattern: &[u8]) -> u32 {
 /// computer players' AIs and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed.
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle) {
-    let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
-    let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
-    set_network_folder(directory.0, NET_EXE);
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1578], &[]);
     let result = i64::from(ee_base::util::system::register_shutdown_fn(empty_shutdown));
     crate::gamecpp::gameops_direct::verify(0, &[(result == ENTRY_OK) as i64, 1586], &[]);
-    super::set_volume_startup(file.0);
     ee_base::time::ee_time_get();
     // The original summed the executable (and, before that, the engine DLLs). Those bytes differ by
     // architecture and by link, so that sum cannot be a LAN check between machines. The build's commit is
     // the same on every platform. The data files below are what still have to match.
     let mut checksum = entry_lobby_code(ENTRY_COMMIT);
     // the db tables, which the game reads only as text (EEDbFindFile; the original summed the .dat files here)
-    checksum = checksum.wrapping_add(folder_checksum(file.0, NET_DB, b"*.csv"));
-    checksum = checksum.wrapping_add(folder_checksum(file.0, NET_DB, b"*.yaml"));
-    checksum = checksum.wrapping_add(folder_checksum(file.0, NET_TAI, b"*.tai"));
+    checksum = checksum.wrapping_add(folder_checksum(NET_DB, c"*.csv"));
+    checksum = checksum.wrapping_add(folder_checksum(NET_DB, c"*.yaml"));
+    checksum = checksum.wrapping_add(folder_checksum(NET_TAI, c"*.tai"));
     // the models (glTF only since D9: GEFindModelFile)
-    checksum = checksum.wrapping_add(folder_checksum(file.0, NET_MODELS, b"*.glb"));
-    checksum = checksum.wrapping_add(folder_checksum(file.0, NET_MODELS, b"*.gltf"));
-    checksum = checksum.wrapping_add(folder_checksum(file.0, NET_MODELS, b"*.bin"));
+    checksum = checksum.wrapping_add(folder_checksum(NET_MODELS, c"*.glb"));
+    checksum = checksum.wrapping_add(folder_checksum(NET_MODELS, c"*.gltf"));
+    checksum = checksum.wrapping_add(folder_checksum(NET_MODELS, c"*.bin"));
     // port: the computer players' AIs (Data\ai: the manifest ais.json and every Lua script), so a joiner whose AI
     // folder differs from the host's is refused like any other data mismatch (kConnectionBadChecksum)
     checksum = checksum.wrapping_add(crate::cp_engine::ee_cp_engine_folder_hash());
@@ -431,13 +339,11 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
     let action = {
         #[cfg(not(test))]
         {
-            let act = super::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_JOIN)
-                as *mut super::game_actions_cpp_host::EeARustObj;
-            let obj = super::records::ref_mut(act);
-            obj.fields.mJoinMode = kind as i32;
-            obj.player_name.assign_bytes(player_c.to_bytes());
-            obj.game_name.assign_bytes(other_c.to_bytes());
-            act as usize
+            super::game_actions_cpp_host::ga_new_with(crate::screens::game_actions::EE_SCREENS_GA_JOIN, |obj| {
+                obj.fields.mJoinMode = kind as i32;
+                obj.fields.data.player_name.assign_bytes(player_c.to_bytes());
+                obj.fields.data.game_name.assign_bytes(other_c.to_bytes());
+            }) as usize
         }
         #[cfg(test)]
         {
@@ -826,10 +732,38 @@ mod tests {
         let name = entry_excluded_name();
         assert!(!name.as_bytes().is_empty());
         assert!(!name.as_bytes().contains(&b'\\'));
-        assert_eq!(NET_EXE.to_bytes(), b"");
         assert_eq!(NET_DB.to_bytes(), b"Data\\Db\\");
         assert_eq!(NET_TAI.to_bytes(), b"Data\\Unit AI Scripts\\");
         assert_eq!(NET_MODELS.to_bytes(), b"Data\\Models\\");
+    }
+
+    #[test]
+    fn directory_checksum_reuses_a_folder_and_reads_partial_final_chunks() {
+        let id = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let root = std::env::temp_dir().join(format!("ee_checksum_{}_{id}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let native = format!("{}{}", root.display(), std::path::MAIN_SEPARATOR);
+        let path = if cfg!(windows) { native } else { format!("C:{}", native.replace('/', "\\")) };
+        let (volume, folder) = path.as_bytes().split_at(2);
+        let mut directory = TempSpec::new();
+        directory.0.volume.assign_bytes(volume);
+        directory.0.directory.assign_bytes(folder);
+
+        let excluded = entry_excluded_name();
+        let excluded = excluded.to_str().unwrap().to_ascii_uppercase();
+        std::fs::write(root.join(excluded), [51, 52]).unwrap();
+        std::fs::write(root.join("z.bin"), [1, 2]).unwrap();
+        std::fs::write(root.join("a.bin"), [255; ENTRY_CHUNK + 1]).unwrap();
+        std::fs::write(root.join("empty.bin"), []).unwrap();
+        std::fs::write(root.join("other.csv"), [4, 5]).unwrap();
+
+        let mut sum = |pattern| directory_checksum(FsFileMut::Spec(&mut directory.0), pattern);
+        let bins = 3 + 255 * (ENTRY_CHUNK as u32 + 1);
+        assert_eq!(sum(c"missing.bin"), 0);
+        assert_eq!(sum(c"*.bin"), bins);
+        assert_eq!(sum(c"z.bin"), 3);
+        assert_eq!(sum(c"*"), bins + 9);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

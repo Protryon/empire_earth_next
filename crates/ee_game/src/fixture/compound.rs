@@ -126,12 +126,7 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
                         } else {
                             std::slice::from_raw_parts(c.ids, c.n).iter().map(|&x| x as i32).collect()
                         };
-                        let list = V {
-                            list: if ids.is_empty() { c"".as_ptr().cast() } else { ids.as_ptr().cast() },
-                            list_count: ids.len(),
-                            list_element: 4,
-                            ..V::integer(0)
-                        };
+                        let list = V::ids(crate::gamecpp::mrecord::Ids::Units(&ids));
                         new_record(M::kMessageSelectTheseUnits as u8, &[list])
                     }
                     1 => new_record(M::kMessageKillUnit as u8, &[V::integer(0)]), // the first selected unit
@@ -269,17 +264,14 @@ pub(super) fn run(call: &mut EeFixtureCall, sink: &mut EeFixtureSink) -> Option<
             Op::Goal => goal(c),
             Op::MessageValue => {
                 // the game record's member i0 (an int32, a bool or a float: EEMRecord::Get, its size verified)
-                let size = if i[1] == 1 { 1 } else { 4 };
-                let at = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(
-                    c.h as *const std::ffi::c_void,
-                    i[0] as u32,
-                    size,
-                );
+                use crate::gamecpp::mrecord::field;
+                let m = c.h as usize;
+                let index = i[0] as u32;
                 match i[1] {
-                    0 => i64::from(std::ptr::read_unaligned(at as *const i32)),
-                    1 => i64::from(*at != 0),
+                    0 => i64::from(i32::from_le_bytes(field(m, index))),
+                    1 => i64::from(field::<1>(m, index)[0] != 0),
                     _ => {
-                        c.f[0] = std::ptr::read_unaligned(at as *const f32);
+                        c.f[0] = f32::from_le_bytes(field(m, index));
                         0
                     }
                 }

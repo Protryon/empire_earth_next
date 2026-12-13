@@ -424,22 +424,6 @@ pub mod made {
         crate::geval::vertarr::ee_ge_va_destroy(b.rust.cast());
     }
 
-    unsafe extern "C" fn font_free(object: *mut c_void) {
-        let b = Box::from_raw(object.cast::<CppCounted>());
-        crate::ge::smallobj::ee_ge_font_destroy(b.rust.cast());
-    }
-
-    /// `new GEFont(name, size, style, quality)`.
-    ///
-    /// # Safety
-    /// `name` is a live `const UString*`.
-    pub unsafe fn font_make(name: *const c_void, size: u32, style: u32, quality: u32) -> *mut c_void {
-        let kind = ee_ref_kind(EeRefKind::GeFontRust, font_free);
-        let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
-        (*b).rust = crate::ge::game_hosts::ee_ge_game_font_new(b.cast(), name, size, style, quality).cast();
-        b.cast()
-    }
-
     unsafe extern "C" fn texture_free(object: *mut c_void) {
         let b = Box::from_raw(object.cast::<CppCounted>());
         crate::ge::texobj_tex::EeGeTexture::destroy(b.rust.cast());

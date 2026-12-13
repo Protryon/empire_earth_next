@@ -80,6 +80,19 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
 }
 
 #[test]
+fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
+    let mut h = Mock::default();
+    copy_from(&mut h, 1, 7, 8);
+    let ops: Vec<_> = h
+        .log
+        .iter()
+        .filter(|op| matches!(op.0, EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS | EE_UNITS_CU_SELF_ASSIGN_AFFECTING))
+        .map(|op| (op.0, op.1))
+        .collect();
+    assert_eq!(ops, [(EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS, 7), (EE_UNITS_CU_SELF_ASSIGN_AFFECTING, 7)]);
+}
+
+#[test]
 fn a_humans_copy_drops_harass() {
     let mut h = Mock::default()
         .answer(EE_UNITS_CU_PLAYER_IS_HUMAN, 0, 0, 1)

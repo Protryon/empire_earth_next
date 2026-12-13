@@ -5,9 +5,7 @@
 
 use core::ffi::{c_char, c_int, c_void};
 
-use ee_base::math::types::{Ge2DPoint, GeRectangle};
-use ee_base::time::EeTimePoll;
-use ee_base::ustring::EeUWideStringObj;
+use ee_base::math::types::GeRectangle;
 
 use crate::screens::mouse_modes::{
     EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts, Placement,
@@ -22,11 +20,6 @@ mod sys {
 #[inline]
 fn ptr<T>(h: usize) -> *mut T {
     core::ptr::with_exposed_provenance_mut(h)
-}
-
-#[inline]
-fn cptr<T>(h: usize) -> *const T {
-    core::ptr::with_exposed_provenance(h)
 }
 
 use crate::gamecpp::globals::get;
@@ -57,21 +50,6 @@ pub(crate) fn unit_gate(tab: usize) -> Placement<EeScreensBuildGateFields> {
 
 pub(crate) fn unit_wall(tab: usize) -> Placement<EeScreensBuildWallFields> {
     EeScreensSeUnitParts::lookup(tab).expect("live unit tab").wall
-}
-
-/// An `EEARust` prefix up to `mName` (ee/EEARust.h: `RustAction`, `mPoint`, `mEdges`, `mPoll`, strings).
-#[repr(C)]
-struct ActionWithText {
-    action: crate::screens::actions::RustAction,
-    point: Ge2DPoint,
-    edges: GeRectangle,
-    poll: EeTimePoll,
-    text: EeUWideStringObj,
-    player_name: EeUWideStringObj,
-    game_name: EeUWideStringObj,
-    file_name: ee_base::ustring::EeUStringObj,
-    description: ee_base::ustring::EeUStringObj,
-    name: ee_base::ustring::EeUStringObj,
 }
 
 /// Direct world updates from the Players page.
@@ -146,7 +124,7 @@ fn editor_quick_action(load: bool) -> usize {
 
 pub(crate) fn named_editor_quick_action(load: bool, name: &[u8]) -> usize {
     crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_EDITOR_QUICK, |owner| {
-        owner.name.assign_bytes(name);
+        owner.fields.data.name.assign_bytes(name);
         if load {
             owner.fields.mIsLoad = true;
         } else {
@@ -171,7 +149,8 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
             EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
                 let pts = crate::screens::es_direct::civ_builder_points() as u32;
                 // construct_editor passes the newly allocated editor, before the manager registers it.
-                let civ = &mut (*(p[1] as *mut super::ui_make::RustScenarioEditorForm)).civ;
+                let Some(owner) = super::world_form::editor_owner(p[1]) else { return Some(0) };
+                let mut civ = owner.lock().unwrap();
                 civ.mMaxPoints = pts;
                 civ.mAvailablePoints = pts;
             }
@@ -182,7 +161,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
             EE_SCREENS_SEFMX_SCROLL_EDGES => {
                 let w = crate::screens::obj_direct::gb_window_width();
                 let h = crate::screens::obj_direct::gb_window_height();
-                (*(ptr::<ActionWithText>(p[0] as usize))).edges =
+                (*super::actions::ga_fields(p[0] as usize)).data.edges =
                     GeRectangle { bottom: h - 1.0, left: 0.0, right: w - 1.0, top: 0.0 };
             }
             x if x == EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT => {
@@ -199,8 +178,8 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
                 return Some(crate::screens::ui_objects_ffi::post_editor_civ_builder(p[1]));
             }
             EE_SCREENS_SEFMX_NEW_LOAD_THREAD => {
-                // `new EESELoadThread(p2, 0)`: the handle into i0 (low 32 bits) and i1 (high)
-                return Some(out_i(i, new(p[2])));
+                // `Start the editor load worker`: the handle into i0 (low 32 bits) and i1 (high)
+                return Some(out_i(i, new()));
             }
             // `Post401()` (leave the editor and quit), `Post404()`, `Post405()` (start the scenario test)
             EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0),
@@ -223,17 +202,20 @@ pub(crate) fn seltx(
     use crate::screens::editor_selt::*;
     use ee_base::fs::spec::EeFsSpec;
     let spec = ptr::<EeFsSpec>(p[1] as usize);
-    // SAFETY: POST_TEXT uses the load thread's live action. Stream operations run on a successfully opened file.
+    if op == EE_SCREENS_SELTX_POST_TEXT {
+        let Transfer::Text(text) = transfer else { return None };
+        // Each queued notification owns its text until the UI consumes it.
+        let action =
+            crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_LOAD_TEXT, |owner| {
+                owner.fields.data.text.assign_bytes(text)
+            }) as usize;
+        super::es_direct::post_action(action);
+        super::obj_direct::ref_release(action);
+        return Some(0);
+    }
+    // SAFETY: Stream operations run on a successfully opened file.
     unsafe {
         Some(match op {
-            EE_SCREENS_SELTX_POST_TEXT => {
-                let lt = &*(cptr::<crate::screens::editor_selt_direct::EeScreensSeLoadThread>(p[0] as usize));
-                let act = lt.mChangeLoadText as *mut ActionWithText;
-                let Transfer::Text(text) = transfer else { return None };
-                (*act).text.assign_bytes(text);
-                crate::screens::es_direct::post_action(lt.mChangeLoadText);
-                0
-            }
             EE_SCREENS_SELTX_SET_CLASS_MEDIA => {
                 let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
                 crate::preload::set_unit_class_media(p[1], a[0]);

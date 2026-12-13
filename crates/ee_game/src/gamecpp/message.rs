@@ -234,16 +234,14 @@ pub(super) fn pfields<'a>(pl: P) -> &'a mut EeUnitsPlayerFields {
     crate::gamecpp::records::pl_fields_mut(pl)
 }
 
-/// A record's member `i` (1 = the first after the selection id) as T.
-fn get<T: Copy>(m: P, i: i64) -> T {
-    let at =
-        super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, i as u32, std::mem::size_of::<T>()) as *const T;
-    // SAFETY: the record's bytes of the member (its size verified by the C++)
-    super::read_unaligned(at)
+fn get_i32(m: P, index: u32) -> i32 {
+    i32::from_le_bytes(super::mrecord::field(m, index))
 }
-
-fn get_bool(m: P, i: i64) -> bool {
-    get::<u8>(m, i) != 0
+fn get_byte(m: P, index: u32) -> u8 {
+    super::mrecord::field::<1>(m, index)[0]
+}
+fn get_bool(m: P, index: u32) -> bool {
+    get_byte(m, index) != 0
 }
 
 pub(super) fn world() -> P {
@@ -366,7 +364,7 @@ fn chat_game_line(text: P) {
 /// The sender's selection (and its saved group) given a new formation of the requested type.
 fn change_formation(m: P) {
     let group = pobj(sender(m)).mActiveGroup.raw();
-    let formation = ee_sim::formations::units::formation_new(get::<i32>(m, 1) as i32) as P;
+    let formation = ee_sim::formations::units::formation_new(get_i32(m, 1) as i32) as P;
     md::formation_set_b5c(formation, get_bool(m, 2));
     group_set_formation(group, formation);
     // SAFETY: the live selection's head (EESelectedGroup::GetSavedGroup)
@@ -381,14 +379,14 @@ fn change_formation(m: P) {
 /// are bought; the choice locked for players other than the local one.
 fn civ_upgrades_purchased(m: P) {
     let name = new_str();
-    let index = get::<u8>(m, 1) as i64;
+    let index = get_byte(m, 1) as i64;
     let pl = world_player(index);
     let apply = if md::can_buy_civilization() { !psaved(pl).mCivUpgradesPurchased } else { true };
     if apply {
         // name = m->mString
         wstr::assign_from(name.0, super::mrecord::string(m));
-        if get::<i32>(m, 2) != 0 {
-            res(&name, get::<i32>(m, 2) as i64);
+        if get_i32(m, 2) != 0 {
+            res(&name, get_i32(m, 2) as i64);
         }
         super::pl_civ_set_name(pl, name.0);
         // mCivilization.AddUpgrades(the message's list, index, true) (the list copied, as GetList did)
@@ -416,7 +414,7 @@ fn civ_upgrades(m: P) -> Vec<u32> {
 /// The server validates a player's requested civilization upgrades (`EECBRequestUpgrades`: ee_sim tech civ_file.rs
 /// `request_upgrades` over [`CivRequest`]).
 fn civ_upgrades_requested(m: P) {
-    let index = get::<u8>(m, 1);
+    let index = get_byte(m, 1);
     let mut request = CivRequest {
         index,
         player: world_player(i64::from(index)),
@@ -476,12 +474,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
             // `new EEMRecord(kMessageCivUpgradesPurchased, {index, points, upgrades, name})`, sent in multiplayer
             EE_TECH_CIVF_OP_GRANT => {
                 use super::mrecord::{new_record, EeGamecppMrValue as V};
-                let list = V {
-                    list: self.upgrades.as_ptr().cast::<u8>(),
-                    list_count: self.upgrades.len(),
-                    list_element: std::mem::size_of::<u32>(),
-                    ..V::integer(0)
-                };
+                let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&self.upgrades));
                 let message = new_record(
                     ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
                     &[V::integer(i64::from(self.index)), V::integer(a as i32 as i64), list, V::string(self.name)],
@@ -524,8 +517,8 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
 /// One cargo unit unloaded from a living, enabled transport at once; if that fails, the transport class's
 /// unload-failed event posted to its owner.
 fn immediate_cargo_unload(m: P) {
-    let transport = crate::gamecpp::gameops_direct::world_unit(0, &[get::<i32>(m, 1) as i64], &[]) as usize;
-    let cargo = crate::gamecpp::gameops_direct::world_unit(0, &[get::<i32>(m, 2) as i64], &[]) as usize;
+    let transport = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 1) as i64], &[]) as usize;
+    let cargo = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 2) as i64], &[]) as usize;
     let mut text: i32 = 0;
     if transport != 0
         && cargo != 0
@@ -562,7 +555,7 @@ fn immediate_cargo_unload(m: P) {
 /// With the flag set, the graphics thread restarted and waited for; otherwise paused, the game (or scenario editor)
 /// screen shown and the server answered with a load-main-screen response.
 fn load_main_screen(m: P) {
-    if get::<u8>(m, 1) != 0 {
+    if get_byte(m, 1) != 0 {
         super::globals::graphics_post_resume();
         loop {
             if !crate::rts::graphics::is_paused() {
@@ -607,7 +600,7 @@ fn load_or_save_game(m: P) {
     let text = new_str();
     let format = new_str();
     let result;
-    if get::<u8>(m, 1) != 0 && crate::gamecpp::net::global().is_server() && !super::cheats::multiplayer_session() {
+    if get_byte(m, 1) != 0 && crate::gamecpp::net::global().is_server() && !super::cheats::multiplayer_session() {
         res(&format, IDS_LOADING);
         format_s(text.0, format.0, super::mrecord::string(m));
         chat(text.0, 0);
@@ -616,7 +609,7 @@ fn load_or_save_game(m: P) {
         }) as i64;
         let response = super::mrecord::new_record(
             ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGameResponse as u8,
-            &[super::mrecord::EeGamecppMrValue::integer(get::<i32>(m, 3) as i64)],
+            &[super::mrecord::EeGamecppMrValue::integer(get_i32(m, 3) as i64)],
         );
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
         ee_net::net::ffi_server::ee_net_sv_log_response(super::net::global().server, response);
@@ -635,7 +628,7 @@ fn load_or_save_game(m: P) {
 /// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
 fn load_unit_data(m: P) {
     let pl = sender(m);
-    let class = get::<i32>(m, 1) as u32;
+    let class = get_i32(m, 1) as u32;
     if pfields(pl).mHackUnitClass != class {
         let preload = |load: bool, pl: P| {
             for i in 1..num_players() {
@@ -652,7 +645,7 @@ fn load_unit_data(m: P) {
             }
         };
         preload(false, pl);
-        pfields(pl).mHackUnitClass = get::<i32>(m, 1) as i32 as u32;
+        pfields(pl).mHackUnitClass = get_i32(m, 1) as i32 as u32;
         preload(true, pl);
     }
 }
@@ -662,8 +655,8 @@ fn load_unit_data(m: P) {
 fn migration_slot_info(m: P) {
     let text = new_str();
     let format = new_str();
-    let index = get::<u8>(m, 1) as i64;
-    if get::<u8>(m, 2) == MSG_SLOT_NONE {
+    let index = get_byte(m, 1) as i64;
+    if get_byte(m, 2) == MSG_SLOT_NONE {
         let slot = prts(world_player(index)).mSlot;
         if slot != MSG_SLOT_NONE && slot != MSG_SLOT_SERVER {
             res(&format, IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME);
@@ -675,7 +668,7 @@ fn migration_slot_info(m: P) {
             set_game_result(world_player(index), 2);
         }
     }
-    prts(world_player(index)).mSlot = get::<u8>(m, 2);
+    prts(world_player(index)).mSlot = get_byte(m, 2);
     if index as u32 == prts(current()).mPlayerID && super::net::global().is_client() {
         res(&text, IDS_NEW_HOST_ESTABLISHED);
         chat(text.0, 0);
@@ -738,7 +731,7 @@ fn saved_group_select(m: P) {
     let main_group = crate::screens::main_form_fields::main_group_key(form);
     let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
-    group_with(pobj(pl).mActiveGroup.raw(), 4, md::saved_group(pl, get::<u8>(m, 1) as i64));
+    group_with(pobj(pl).mActiveGroup.raw(), 4, md::saved_group(pl, get_byte(m, 1) as i64));
     if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
         ee_render::gfx::input_views::set_mouse_pointer(0);
         md::game_ui_show_commands(main_group);
@@ -782,7 +775,7 @@ fn saved_group_select(m: P) {
 fn send_flare(m: P) {
     let pl = sender(m);
     let allies = player_list(pl as u64, EE_UNITS_LISTS_ALLIES);
-    let (x, y) = (get::<i32>(m, 1) as i64, get::<i32>(m, 2) as i64);
+    let (x, y) = (get_i32(m, 1) as i64, get_i32(m, 2) as i64);
     add_event(pl, x, y, 3, pl, -1, true);
     for ally in allies {
         let ally = ally as P;
@@ -808,13 +801,13 @@ fn set_diplomatic_stance(m: P) {
     super::world::ee_gamecpp_world_set_stance(
         world() as *mut c_void,
         prts(pl).mPlayerID,
-        get::<i32>(m, 1) as i32,
-        get::<i32>(m, 2) as i32,
+        get_i32(m, 1) as i32,
+        get_i32(m, 2) as i32,
     );
     res(&ally, IDS_HOSTILE);
     res(&enemy, IDS_FRIENDLY);
     res(&is_now, IDS_CHANGES_DIPLOMATIC_STANCE_TO);
-    let stance = if get::<i32>(m, 2) == 0 { enemy.0 } else { ally.0 };
+    let stance = if get_i32(m, 2) == 0 { enemy.0 } else { ally.0 };
     let (name, is_now, stance) = (crate::gamecpp::player_name(pl), wstr::bytes(is_now.0), wstr::bytes(stance));
     format_into(text.0, b"%s %s %s", &[&name, &is_now, &stance]);
     wstr::add_chat_player_line(pl, &wstr::bytes(text.0));
@@ -828,16 +821,15 @@ pub fn msg_start_loading(m: P) {
     if ee_base::plat_core::sim::gPlatSimSeedSet.get() != 0 {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
         let seed = ee_base::plat_core::sim::gPlatSimSeed.get() as i32;
-        // SAFETY: the record's member 2 (an int32)
-        super::write_unaligned(super::mrecord::ee_gamecpp_mrecord_field(m as *const c_void, 2, 4) as *mut i32, seed);
+        super::mrecord::set_field(m, 2, &seed.to_le_bytes());
     }
     md::lobby_read_lock();
     md::lobby_read_unlock();
-    crate::physics::set_random_seed(super::globals::get!(gPhysics), get::<i32>(m, 2) as i32 as u32);
-    super::world::set_ui_seed(get::<i32>(m, 2) as i32);
+    crate::physics::set_random_seed(super::globals::get!(gPhysics), get_i32(m, 2) as i32 as u32);
+    super::world::set_ui_seed(get_i32(m, 2) as i32);
     let comms = super::net::global();
-    comms.set(EeNetCommsField::NumHumanPlayers, get::<u8>(m, 1) as u32);
-    comms.set(EeNetCommsField::IsMultiplayerSession, (get::<u8>(m, 1) > 1) as u32);
+    comms.set(EeNetCommsField::NumHumanPlayers, get_byte(m, 1) as u32);
+    comms.set(EeNetCommsField::IsMultiplayerSession, (get_byte(m, 1) > 1) as u32);
     if !crate::won_glue::defer_join_loading() {
         crate::screens::ui_objects::ui_post_start_loading();
     }
@@ -847,10 +839,10 @@ pub fn msg_start_loading(m: P) {
 /// click and sees the reason in the chat log.
 fn improve_unit(m: P) {
     let text = new_str();
-    let unit = crate::gamecpp::gameops_direct::world_unit(0, &[get::<i32>(m, 1) as i64], &[]) as usize;
+    let unit = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 1) as i64], &[]) as usize;
     if unit != 0 && uf(unit).mHitPoints > 0 {
         let owner = crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize;
-        let kind = get::<i32>(m, 2) as i64;
+        let kind = get_i32(m, 2) as i64;
         let unit_type = ucf(unit_class(unit)).mUnitType as i64;
         if md::player_econ(owner, EE_UNITS_ECON_CAN_BUY, 0, unit_type as i32 as i64, kind as i32 as i64, 0, 0.0, text.0)
             != 0
@@ -899,9 +891,9 @@ pub fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> i32 {
     let position = md::mouse_position();
     md::system_mouse_buffered(false);
     let result = with_save_names(m, |name, directory| {
-        super::persist_save::ee_gamecpp_ps_save_game(name, get::<i32>(m, 4) as u32, get_bool(m, 2), directory)
+        super::persist_save::ee_gamecpp_ps_save_game(name, get_i32(m, 4) as u32, get_bool(m, 2), directory)
     }) as i64;
-    if get::<u8>(m, 5) == 1 {
+    if get_byte(m, 5) == 1 {
         super::persist_save::trim_auto_saves_now();
     }
     if crate::gamecpp::net::global().is_server() && !get_bool(m, 2) && result == 0 {
@@ -914,7 +906,7 @@ pub fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> i32 {
     if result != 0 {
         md::ui_show_load_save_error();
     }
-    get::<i32>(m, 3) as i32
+    get_i32(m, 3) as i32
 }
 
 // ---- the messages' host's actions (EENetMsgHost's EE_NETMSG_OP_*; i the host's integers, f its floats)

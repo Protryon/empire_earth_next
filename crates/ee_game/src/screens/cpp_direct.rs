@@ -65,12 +65,6 @@ pub fn rc_texture_resolution(value: i32) {
     crate::gamecpp::preferences::ee_gamecpp_prefs_texture_resolution(value);
 }
 
-/// `delete gWonNet`'s object `won` (its Rust object freed).
-pub fn sc_won_net_delete(won: usize) {
-    // SAFETY: the caller's live WON object, released once
-    unsafe { ee_won_lobby::wonnet::ee_won_wonnet_free(won as *mut _) }
-}
-
 /// The grab scroll released (`ee_screens_camera_grab_reset(0)`).
 pub fn mfb_release_grab_scroll() {
     crate::screens::camera_ffi::ee_screens_camera_grab_reset(0);

@@ -448,6 +448,18 @@ pub(crate) fn find(m: *mut EeGfxEffectManager, handle: u32) -> EffectPtr {
     ep(unsafe { (*m).store.find(handle) })
 }
 
+/// A local click effect is visible only to one player and excluded from saves.
+/// A failed creation or an expired handle has no effect to update.
+pub fn set_local(handle: u32, player: i32) {
+    let effect = find(current(), handle);
+    if !effect.is_null() {
+        let state = record(effect as usize);
+        state.saved = false;
+        state.local_only = true;
+        state.player = player;
+    }
+}
+
 pub(crate) fn destroy(m: *mut EeGfxEffectManager, handle: u32) {
     if !m.is_null() {
         // SAFETY: a live manager

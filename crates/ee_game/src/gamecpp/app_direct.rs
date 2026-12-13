@@ -259,10 +259,7 @@ fn action_new(kind: u32, set: impl FnOnce(&mut crate::screens::game_actions::EeS
         let _ = &set; // no C++ in the tests: no action
         return 0;
     }
-    // SAFETY: a new action
-    let action = crate::gamecpp::game_actions_cpp_host::ga_new(kind) as P;
-    set(rec::at_head_mut(crate::screens::actions::ga_fields(action) as P, 0));
-    action
+    crate::gamecpp::game_actions_cpp_host::ga_new_with(kind, |action| set(&mut action.fields)) as P
 }
 
 /// `new EEARemovePlayer(player, exiting)`.

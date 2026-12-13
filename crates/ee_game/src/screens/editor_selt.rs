@@ -5,48 +5,22 @@
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use ee_base::ts::EeTsPosted;
+#[path = "editor_selt_queue.rs"]
+pub(crate) mod queue;
+use queue::{Command, Inbox};
 
 use crate::screens::hud_direct::{atoi, resource_string};
 
 // A statement carries two handles, two numeric arguments and an optional payload.
 
-/// The constructor's: `mIsDone = a0 != 0`, `mEditor = p1`, `ESVERIFY_AT(CreateEvent(mThreadCreated / mThreadDone /
-/// mMessageQueueDone) == keseOK)`, `CreateThread(mThread, Main, this)`, `mThread->SetPriority(a0)`,
-/// `mThreadCreated->Wait(infinite)`, `mThread->SetName(gScenarioEditorThreadName)`, `mChangeLoadText = new
-/// EESEAChangeLoadText`.
-pub const EE_SCREENS_SELTX_SET_DONE: u32 = 0;
-pub const EE_SCREENS_SELTX_SET_EDITOR: u32 = 1;
-pub const EE_SCREENS_SELTX_CREATE_EVENT_CREATED: u32 = 2;
-pub const EE_SCREENS_SELTX_CREATE_EVENT_DONE: u32 = 3;
-pub const EE_SCREENS_SELTX_CREATE_EVENT_QUEUE: u32 = 4;
-pub const EE_SCREENS_SELTX_CREATE_THREAD: u32 = 5;
-pub const EE_SCREENS_SELTX_SET_PRIORITY: u32 = 6;
-pub const EE_SCREENS_SELTX_WAIT_CREATED: u32 = 7;
-pub const EE_SCREENS_SELTX_SET_NAME: u32 = 8;
-pub const EE_SCREENS_SELTX_NEW_LOAD_TEXT: u32 = 9;
-/// The destructor's: `mChangeLoadText->Dereference()`, `DestroyEvent` of the three events, `DestroyThread`.
-pub const EE_SCREENS_SELTX_LOAD_TEXT_RELEASE: u32 = 10;
-pub const EE_SCREENS_SELTX_DESTROY_EVENT_CREATED: u32 = 11;
-pub const EE_SCREENS_SELTX_DESTROY_EVENT_DONE: u32 = 12;
-pub const EE_SCREENS_SELTX_DESTROY_EVENT_QUEUE: u32 = 13;
-pub const EE_SCREENS_SELTX_DESTROY_THREAD: u32 = 14;
-/// Main's: `mThreadCreated->Set()`, `mThread->SetPriority(PLAT_PRIORITY_ABOVE_NORMAL)`, `mIsDone`, `mThread->Receive`
-/// into Main's locals (the message at p1, the two parameters at p2), `delete this`.
-pub const EE_SCREENS_SELTX_SIGNAL_CREATED: u32 = 15;
-pub const EE_SCREENS_SELTX_PRIORITY_ABOVE_NORMAL: u32 = 16;
-pub const EE_SCREENS_SELTX_IS_DONE: u32 = 17;
-pub const EE_SCREENS_SELTX_RECEIVE: u32 = 18;
-pub const EE_SCREENS_SELTX_DELETE: u32 = 19;
 /// The messages': `gUserInterface->LeaveScenarioEditor()`, `StartScenarioTest()`, `StartScenarioTest2()`,
-/// `PostEvent(p1, NULL)`, p1's `Dereference()`, `ShowLoadedObject(p1)`, `mMessageQueueDone->Set()`.
+/// `PostEvent(p1, NULL)`, p1's `Dereference()`, `ShowLoadedObject(p1)`.
 pub const EE_SCREENS_SELTX_LEAVE_EDITOR: u32 = 20;
 pub const EE_SCREENS_SELTX_START_TEST: u32 = 21;
 pub const EE_SCREENS_SELTX_START_TEST2: u32 = 22;
 pub const EE_SCREENS_SELTX_POST_EVENT: u32 = 23;
 pub const EE_SCREENS_SELTX_DEREFERENCE: u32 = 24;
 pub const EE_SCREENS_SELTX_SHOW_LOADED: u32 = 25;
-pub const EE_SCREENS_SELTX_QUEUE_DONE: u32 = 26;
 /// The handlers': `gWorld.mLock`'s `ReadLock()`, `ReadUnlock()`, `WriteLock()`, `WriteUnlock()`; `gWorld.mPlayers[a0]`;
 /// `mChangeLoadText->Post(the text)`; player p1's `LoadAllClassMedia()`, `UnloadAllClassMedia()`, its
 /// `mTechnologies->Get(a0)`'s `LoadMedia(p1)` / `UnloadMedia(p1)`.
@@ -161,7 +135,6 @@ const MSG_LOAD_EPOCHS: u32 = 0x406;
 const MSG_UNLOAD_EPOCHS: u32 = 0x407;
 const MSG_LOAD_TERRAIN: u32 = 0x408;
 const MSG_UNLOAD_TERRAIN: u32 = 0x409;
-const MSG_QUEUE_DONE: u32 = 0x40a;
 const MSG_POST_EVENT: u32 = 0x40b;
 const MSG_SHOW_LOADED: u32 = 0x40c;
 /// The strings (ee/EEStringIDs.h; EESELoadThread.cpp asserts them).
@@ -206,7 +179,6 @@ pub enum Transfer<'a> {
     Text(&'a [u8]),
     Output(&'a mut Vec<u8>),
     Line(&'a mut [u8; LINE_BUFFER]),
-    Receive(&'a mut EeTsPosted),
 }
 
 pub type Seltx<'a> = dyn FnMut(u32, [usize; 2], [i64; 2], Transfer<'_>) -> i64 + 'a;
@@ -285,51 +257,49 @@ pub fn c_format(format: &[u8], args: &[EeScreensSeltArg]) -> Vec<u8> {
 
 // ------------------------------------------------------------------------------------------------ the load thread
 
-/// `EESELoadThread::EESELoadThread(editor, priority)`.
-pub fn construct(x: &mut Seltx, t: usize, editor: usize, priority: i64) {
-    st(x, EE_SCREENS_SELTX_SET_DONE, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_SET_EDITOR, t, editor, 0);
-    st(x, EE_SCREENS_SELTX_CREATE_EVENT_CREATED, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_CREATE_EVENT_DONE, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_CREATE_EVENT_QUEUE, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_CREATE_THREAD, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_SET_PRIORITY, t, 0, priority);
-    st(x, EE_SCREENS_SELTX_WAIT_CREATED, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_SET_NAME, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_NEW_LOAD_TEXT, t, 0, 0);
+/// Return the references retained by the editor for messages that never ran.
+pub(crate) fn discard(x: &mut Seltx, t: usize, item: Command) {
+    let Command::Post { id, first, .. } = item else { return };
+    let release = match id {
+        MSG_POST_EVENT => EE_SCREENS_SELTX_RELEASE_EVENT,
+        MSG_SHOW_LOADED => EE_SCREENS_SELTX_DEREFERENCE,
+        _ => return,
+    };
+    st(x, release, t, first, 0);
 }
 
-/// `EESELoadThread::~EESELoadThread()`.
-pub fn destroy(x: &mut Seltx, t: usize) {
-    st(x, EE_SCREENS_SELTX_LOAD_TEXT_RELEASE, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_DESTROY_EVENT_CREATED, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_DESTROY_EVENT_DONE, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_DESTROY_EVENT_QUEUE, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_DESTROY_THREAD, t, 0, 0);
-}
-
-/// `EESELoadThread::Main`: the messages handled with 53-bit precision until told to quit, then the thread object
-/// deleted.
-pub fn main(x: &mut Seltx, t: usize) -> u32 {
-    st(x, EE_SCREENS_SELTX_SIGNAL_CREATED, t, 0, 0);
-    st(x, EE_SCREENS_SELTX_PRIORITY_ABOVE_NORMAL, t, 0, 0);
+/// Process one message per iteration with the editor's floating-point mode.
+pub(crate) fn main(x: &mut Seltx, inbox: Inbox) {
+    let t = inbox.id();
     st(x, EE_SCREENS_SELTX_R_FP_SET53, t, 0, 0);
-    while st(x, EE_SCREENS_SELTX_IS_DONE, t, 0, 0) == 0 {
-        let mut post = EeTsPosted { message: 0, parameter1: core::ptr::null_mut(), parameter2: core::ptr::null_mut() };
-        let result = x(EE_SCREENS_SELTX_RECEIVE, [t, 0], [0; 2], Transfer::Receive(&mut post));
+    loop {
+        let item = inbox.receive();
         if st(x, EE_SCREENS_SELTX_R_FP_IS53, t, 0, 0) == 0 {
             st(x, EE_SCREENS_SELTX_R_FP_SET53, t, 0, 0);
         }
         if st(x, EE_SCREENS_SELTX_R_FP_ROUNDING, t, 0, 0) != 0 {
             st(x, EE_SCREENS_SELTX_R_FP_ROUND0, t, 0, 0);
         }
-        if result == 0 {
-            handle_message(x, t, post.message, post.parameter1 as usize, post.parameter2 as usize);
+        let mut done = false;
+        match item {
+            Some(Command::Post { id, first, second }) => {
+                handle_message(x, t, id, first, second);
+                done = matches!(id, MSG_QUIT | MSG_START_TEST | MSG_START_TEST2);
+            }
+            Some(Command::Barrier(reply)) => {
+                let _ = reply.send(());
+            }
+            None => {}
         }
         st(x, EE_SCREENS_SELTX_R_SLEEP, t, 0, 0);
+        if done {
+            break;
+        }
     }
-    st(x, EE_SCREENS_SELTX_DELETE, t, 0, 0);
-    0
+    inbox.close();
+    while let Some(item) = inbox.receive() {
+        discard(x, t, item);
+    }
 }
 
 /// `EESELoadThread::HandleMessage`.
@@ -337,14 +307,12 @@ pub fn handle_message(x: &mut Seltx, t: usize, message: u32, p1: usize, p2: usiz
     match message {
         MSG_QUIT => {
             st(x, EE_SCREENS_SELTX_LEAVE_EDITOR, t, 0, 0);
-            st(x, EE_SCREENS_SELTX_SET_DONE, t, 0, 1);
         }
         MSG_GHOST => handle_402(x, t, p1 as u32, p2 as u32),
         MSG_LOAD_EPOCHS => handle_406(x, t, p1 as u32, p2 as u32),
         MSG_RELOAD_TECH => handle_403(x, t, p1 as u32, p2 != 0),
         MSG_START_TEST => {
             st(x, EE_SCREENS_SELTX_START_TEST, t, 0, 0);
-            st(x, EE_SCREENS_SELTX_SET_DONE, t, 0, 1);
         }
         MSG_POST_EVENT => {
             st(x, EE_SCREENS_SELTX_POST_EVENT, t, p1, 0);
@@ -357,13 +325,9 @@ pub fn handle_message(x: &mut Seltx, t: usize, message: u32, p1: usize, p2: usiz
         }
         MSG_START_TEST2 => {
             st(x, EE_SCREENS_SELTX_START_TEST2, t, 0, 0);
-            st(x, EE_SCREENS_SELTX_SET_DONE, t, 0, 1);
         }
         MSG_UNLOAD_EPOCHS => handle_407(x, t, p1 as u32, p2 as u32),
         MSG_UNLOAD_TERRAIN => handle_408(x, t, p1 as u32, true),
-        MSG_QUEUE_DONE => {
-            st(x, EE_SCREENS_SELTX_QUEUE_DONE, t, 0, 0);
-        }
         _ => {}
     }
 }

@@ -84,8 +84,7 @@ pub fn ee_screens_seu_lasso_message(message: *mut c_void) {
     if message.is_null() {
         return;
     }
-    let field = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(message, 3, core::mem::size_of::<GeRectangle>());
-    let rectangle = crate::gamecpp::read_unaligned::<GeRectangle>(field.cast());
+    let rectangle = crate::gamecpp::mrecord::rectangle(message as usize);
     apply_lasso(&mut Selection, message as usize, rectangle);
 }
 

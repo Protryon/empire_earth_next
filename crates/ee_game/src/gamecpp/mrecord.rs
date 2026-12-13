@@ -6,7 +6,7 @@ use std::ffi::c_void;
 
 use ee_sim::message_ids::EEMessageID;
 
-use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
+use crate::app::game_options::EeAppOptionsPlayerFields;
 
 use ee_sim::netmsg::ffi::{ee_netmsg_fixed_size, Incoming, Member, Outgoing, Source};
 use ee_sim::netmsg::records::{
@@ -23,17 +23,34 @@ use super::P;
 /// EEMRecord::mRecord's size (EE_NETMSG_RECORD_BYTES).
 pub(crate) const MR_RECORD_BYTES: usize = 64;
 
-/// A sender's value for one member (EEMRecordValue, ee/EEMessage.h: its layout).
-#[repr(C)]
+/// The sender lends the list until the message copies its low bytes.
 #[derive(Clone, Copy, Debug)]
-pub struct EeGamecppMrValue {
+pub enum Ids<'a> {
+    Units(&'a [i32]),
+    Upgrades(&'a [u32]),
+}
+
+impl Ids<'_> {
+    fn append(self, width: usize, out: &mut Vec<u8>) {
+        if !(1..=4).contains(&width) {
+            verify(false, 115);
+            return;
+        }
+        let mut push = |bytes: [u8; 4]| out.extend_from_slice(&bytes[..width]);
+        match self {
+            Self::Units(ids) => ids.iter().for_each(|id| push(id.to_le_bytes())),
+            Self::Upgrades(ids) => ids.iter().for_each(|id| push(id.to_le_bytes())),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct EeGamecppMrValue<'a> {
     pub integer: i64,
     pub floats: [f32; 3],
     pub is_float: bool,
     pub string: *const c_void,
-    pub list: *const u8,
-    pub list_count: usize,
-    pub list_element: usize,
+    pub list: Option<Ids<'a>>,
 }
 
 fn verify(ok: bool, line: i64) {
@@ -209,7 +226,7 @@ pub fn execute(m: P, framing: u8) {
     let fast = *super::records::ref_of(fast_id(m));
     // Executing a message may reenter the host and mutate the list.
     let list = with_list(m, <[u8]>::to_vec);
-    let host: ee_sim::netmsg::bodies::EeNetMsgHostFn = |op, call| super::msg_host::netmsg_host(op, call);
+    let host = super::msg_host::netmsg_host;
     let rec = super::records::ref_mut(record(m).cast::<[u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES]>());
 
     ee_sim::netmsg::bodies::ee_netmsg_execute(
@@ -237,37 +254,45 @@ pub fn export_size(m: P) -> u32 {
 
 // ---- EEMRecord (p the record as an NEMessage*)
 
-/// Member `index`'s address in the record, its kind and size verified (EEMRecord::Field).
-fn field_at(m: P, index: u32, size: usize) -> *mut u8 {
-    let f = ee_netmsg_record_member(message_type(m), index);
-    verify(f.kind != EE_NETMSG_RECORD_FIELD_NONE && f.size as usize == size, 143);
-    // SAFETY: an offset inside the record's bytes
-    record(m).wrapping_add(f.offset as usize)
+/// Validate the declared member and its complete range before accessing the packed payload.
+fn field_range(kind: u8, index: u32, width: usize) -> Option<std::ops::Range<usize>> {
+    let field = ee_netmsg_record_member(kind, index);
+    let start = field.offset as usize;
+    let end = start.checked_add(width)?;
+    (field.kind != EE_NETMSG_RECORD_FIELD_NONE && field.size as usize == width && end <= MR_RECORD_BYTES)
+        .then_some(start..end)
 }
 
-/// Read an integer member without taking an unaligned reference into a packed message.
-pub(crate) fn word(message: P, index: u32) -> u32 {
-    let member = ee_netmsg_record_member(message_type(message), index);
-    if member.kind == EE_NETMSG_RECORD_FIELD_NONE || member.size != 4 {
+pub(crate) fn field<const N: usize>(m: P, index: u32) -> [u8; N] {
+    let Some(range) = field_range(message_type(m), index, N) else {
         verify(false, 143);
-        return 0;
-    }
-    let offset = member.offset as usize;
-    let record = fixed_fields(message);
-    record
-        .get(offset..)
-        .and_then(|bytes| bytes.get(..4))
-        .map_or(0, |bytes| u32::from_ne_bytes(bytes.try_into().unwrap()))
+        return [0; N];
+    };
+    let record = fixed_fields(m);
+    record[range].try_into().unwrap()
 }
 
-/// EEMRecord::Field.
-pub fn ee_gamecpp_mrecord_field(message: *const c_void, index: u32, size: usize) -> *mut u8 {
-    field_at(message as P, index, size)
+pub(crate) fn set_field(m: P, index: u32, bytes: &[u8]) {
+    let Some(range) = field_range(message_type(m), index, bytes.len()) else {
+        verify(false, 143);
+        return;
+    };
+    with_record(m, |r| r.record[range].copy_from_slice(bytes));
 }
 
-fn get_u32(m: P, index: u32) -> u32 {
-    // SAFETY: a 4-byte member of the record
-    super::read_unaligned(field_at(m, index, 4) as *const u32)
+pub(crate) fn word(m: P, index: u32) -> u32 {
+    u32::from_le_bytes(field(m, index))
+}
+
+pub(crate) fn set_rectangle(m: P, rect: ee_base::math::types::GeRectangle) {
+    let components = [rect.bottom, rect.left, rect.right, rect.top].map(f32::to_le_bytes);
+    set_field(m, 3, components.as_flattened());
+}
+
+pub(crate) fn rectangle(m: P) -> ee_base::math::types::GeRectangle {
+    let bytes = field::<16>(m, 3);
+    let number = |i: usize| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
+    ee_base::math::types::GeRectangle { bottom: number(0), left: number(4), right: number(8), top: number(12) }
 }
 
 /// A sender's value as the member's integer, float and bool (an integer truncated, a float's integer part).
@@ -308,15 +333,10 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
                 super::wstr::assign_from(string(m), v.string as P);
             }
             EE_NETMSG_RECORD_FIELD_LIST => {
-                verify(!v.list.is_null() && v.list_element >= f.size as usize, 115);
-                let sz = f.size as usize;
-                if sz != 0 {
-                    with_record(m, |r| {
-                        for k in 0..v.list_count {
-                            r.list
-                                .extend_from_slice(super::slice_from_raw(v.list.wrapping_add(k * v.list_element), sz));
-                        }
-                    });
+                if let Some(ids) = v.list {
+                    with_record(m, |r| ids.append(f.size as usize, &mut r.list));
+                } else {
+                    verify(false, 115);
                 }
             }
             _ => {
@@ -329,18 +349,13 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
     m
 }
 
-impl EeGamecppMrValue {
+impl<'a> EeGamecppMrValue<'a> {
+    pub fn ids(ids: Ids<'a>) -> Self {
+        Self { list: Some(ids), ..Self::integer(0) }
+    }
     /// An integer value (`EEMRecordValue(T)` of an integral or enum `T`).
     pub fn integer(integer: i64) -> Self {
-        EeGamecppMrValue {
-            integer,
-            floats: [0.0; 3],
-            is_float: false,
-            string: std::ptr::null(),
-            list: std::ptr::null(),
-            list_count: 0,
-            list_element: 0,
-        }
+        EeGamecppMrValue { integer, floats: [0.0; 3], is_float: false, string: std::ptr::null(), list: None }
     }
 
     /// A string member's value (`EEMRecordValue(const UWideString&)`: `string` a UWideString alive for the call).
@@ -349,20 +364,17 @@ impl EeGamecppMrValue {
     }
 }
 
-impl EeGamecppMrValue {
+impl EeGamecppMrValue<'_> {
     /// A float value (`EEMRecordValue(double)`).
     pub fn float(x: f32) -> Self {
         EeGamecppMrValue { floats: [x, 0.0, 0.0], is_float: true, ..Self::integer(0) }
     }
 }
 
-/// EENewFullGameOptions (was EEMRecord.cpp's, WON lobby/net 43): the lobby's game options, whole (the server sends
-/// gGameOptions), the members in wire order; `map_type` is the options' mMapType.
-///
-/// # Safety
-/// `options` is a live EEGameOptions' plain members and `map_type` its UWideString.
-pub unsafe fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, map_type: *const c_void) -> *mut c_void {
-    let o = &*options;
+/// Copy the options before allocating a message or calling any host code.
+pub(crate) fn new_full_options() -> P {
+    let o = *super::records::lobby_options();
+    let map_type = super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE;
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
         i(o.mAllowCustomCivs as i64),
@@ -383,9 +395,9 @@ pub unsafe fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, ma
         i(o.mUnitLimit as i32 as i64),
         i(o.mVictory as i64),
         i(o.mWondersForVictory as i32 as i64),
-        EeGamecppMrValue::string(map_type as P),
+        EeGamecppMrValue::string(map_type),
     ];
-    new_record(EEMessageID::kMessageFullGameOptions as u8, &values) as *mut c_void
+    new_record(EEMessageID::kMessageFullGameOptions as u8, &values)
 }
 
 /// EENewFullPlayerInformation (was EEMRecord.cpp's, WON lobby/net 43): one lobby slot, whole (the server sends it
@@ -412,7 +424,7 @@ pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &ee_base::ustr
 /// A game action's record value (`EeScreensGaValue`) as the sender's (were EEARust.cpp's EEMRecordValue
 /// conversions): a point (`EEMRecordValue(GE2DPoint)`) and a float (`EEMRecordValue(double)`) are float values, an
 /// integer an integer.
-pub fn ga_value(v: &EeScreensGaValue) -> EeGamecppMrValue {
+pub fn ga_value(v: &EeScreensGaValue) -> EeGamecppMrValue<'static> {
     match v.kind {
         EE_SCREENS_GA_VALUE_POINT => {
             EeGamecppMrValue { floats: [v.f[0], v.f[1], 0.0], is_float: true, ..EeGamecppMrValue::integer(0) }
@@ -435,7 +447,7 @@ pub(crate) fn action_record(kind: u32, values: &[EeScreensGaValue]) -> P {
 pub fn wait_id(m: P, out: &mut u32) -> bool {
     let rules = ee_netmsg_record_rules(message_type(m));
     if rules.wait_field != 0 {
-        *out = get_u32(m, rules.wait_field as u32);
+        *out = word(m, rules.wait_field as u32);
     }
     rules.wait_field != 0
 }
@@ -444,9 +456,7 @@ pub fn wait_id(m: P, out: &mut u32) -> bool {
 pub fn set_wait_id(m: P, id: u32) {
     let rules = ee_netmsg_record_rules(message_type(m));
     if rules.wait_field != 0 {
-        let to = field_at(m, rules.wait_field as u32, 4);
-        // SAFETY: a 4-byte member of the record
-        super::write_unaligned(to as *mut u32, id);
+        set_field(m, rules.wait_field as u32, &id.to_le_bytes());
     }
 }
 
@@ -455,23 +465,15 @@ pub fn is_response(m: P, other: P) -> bool {
     let rules = ee_netmsg_record_rules(message_type(m));
     rules.response_type != 0
         && message_type(other) == rules.response_type
-        && get_u32(m, rules.response_mine as u32) == get_u32(other, rules.response_theirs as u32)
+        && word(m, rules.response_mine as u32) == word(other, rules.response_theirs as u32)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn value(integer: i64, floats: [f32; 3], is_float: bool) -> EeGamecppMrValue {
-        EeGamecppMrValue {
-            integer,
-            floats,
-            is_float,
-            string: std::ptr::null(),
-            list: std::ptr::null(),
-            list_count: 0,
-            list_element: 0,
-        }
+    fn value(integer: i64, floats: [f32; 3], is_float: bool) -> EeGamecppMrValue<'static> {
+        EeGamecppMrValue { integer, floats, is_float, string: std::ptr::null(), list: None }
     }
 
     #[test]
@@ -509,7 +511,7 @@ mod tests {
     fn the_value_constructors() {
         let v = EeGamecppMrValue::integer(7);
         assert_eq!(value_forms(&v), (7, 7.0, true));
-        assert!(v.string.is_null() && v.list.is_null());
+        assert!(v.string.is_null() && v.list.is_none());
         let w = EeGamecppMrValue::string(0x1000);
         assert_eq!((w.string as usize, w.integer, w.is_float), (0x1000, 0, false));
     }
@@ -534,10 +536,24 @@ mod tests {
     }
 
     #[test]
-    fn the_value_layout_is_the_cpp_struct() {
-        assert_eq!(std::mem::offset_of!(EeGamecppMrValue, floats), 8);
-        assert_eq!(std::mem::offset_of!(EeGamecppMrValue, is_float), 20);
-        assert_eq!(std::mem::offset_of!(EeGamecppMrValue, string), 24);
-        assert_eq!(std::mem::size_of::<EeGamecppMrValue>(), 24 + 4 * std::mem::size_of::<usize>());
+    fn list_ids_keep_their_low_bytes_in_order() {
+        let mut bytes = Vec::new();
+        Ids::Units(&[-1, 0x12345678]).append(3, &mut bytes);
+        Ids::Upgrades(&[0x11223344]).append(2, &mut bytes);
+        assert_eq!(bytes, [255, 255, 255, 0x78, 0x56, 0x34, 0x44, 0x33]);
+    }
+
+    #[test]
+    fn selection_rectangle_round_trips_without_touching_adjacent_fields() {
+        use ee_base::math::types::GeRectangle;
+        let kind = EEMessageID::kMessageSelectUnits as u8;
+        assert!(field_range(kind, 3, 4).is_none());
+        let message = new_record(kind, &[4, 0, 0, 12].map(EeGamecppMrValue::integer));
+        let rect = GeRectangle { bottom: -1.5, left: 0.5, right: 2.0, top: 17.25 };
+        set_rectangle(message, rect);
+        let read = rectangle(message);
+        assert_eq!([read.bottom, read.left, read.right, read.top], [-1.5, 0.5, 2.0, 17.25]);
+        assert_eq!(word(message, 4), 12);
+        crate::lle::nemsg::release(message);
     }
 }

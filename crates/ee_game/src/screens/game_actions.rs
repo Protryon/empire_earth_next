@@ -1,6 +1,5 @@
-//! The game's actions whole in Rust: one C++ action class (`EEARust`, `ee/EEARust.h`) holds an
-//! [`EeScreensGaFields`] record (its base: the members keep the original names, so the forms that set them compile
-//! unchanged) and runs every kind here over one host (`ee_screenscpp_ga`, `Actions/EEARust.cpp`). The kinds are the
+//! The game's actions run over one borrowed [`EeScreensGaFields`] record per dispatch.
+//! The names of the plain members match the original action fields. The kinds are the
 //! original `Actions` classes and the quick save/load of `Scenario Editor Actions`: the lobby's chat line
 //! (`EEAAddChatMessage`), the cancelled game (`EEABootClientFromCanceledGame`), the build, gate and wall placements
 //! (`EEABuild`), the calamity cast and its check (`EEACalamity`), the camera's centring (`EEACenterCamera`), the
@@ -11,8 +10,8 @@
 //! (`EEAServerMigration`), the improvement raise and lower (`EEAUpgradeImprovement`), the pause (`EEAUserPauseGame`)
 //! and the quick save/load (`EEAQuickSaveLoad`, `EESEAQuickSaveLoad`).
 //!
-//! The C++ objects (the strings, the poll, the mini map's point and the scroll's edges) stay members of the C++
-//! class, read by the host. Every world read and call is a host op, in the original's order; the decisions are here.
+//! The action also owns the strings, poll, minimap point and scroll edges used by the host.
+//! Only the plain state is cloned across host operations.
 //! An action owns an exclusive borrow of its record for one dispatch. Each host op receives a reborrow
 //! for that call, and the next operation sees any changes the host made.
 #![allow(non_snake_case)]
@@ -67,7 +66,7 @@ pub const EE_SCREENS_GA_EDITOR_REDO: u32 = 28;
 
 /// An action's plain members (the C++ class's second base; the names are the original members').
 #[derive(Debug, Clone)]
-pub struct EeScreensGaFields {
+pub struct GaState {
     /// The kind (`EE_SCREENS_GA_*`).
     pub mKind: u32,
     /// The message built and not sent yet (`EEMessage*`: the click, lasso, build and calamity).
@@ -127,10 +126,38 @@ pub struct EeScreensGaFields {
     pub mWriteToFile: bool,
 }
 
+/// Only the plain state is snapshotted across callbacks. Strings, polling state
+/// and the identity of the queue entry stay with their owning action.
+#[derive(Debug)]
+pub struct EeScreensGaFields {
+    state: GaState,
+    pub(crate) data: crate::gamecpp::game_actions_cpp_host::ActionData,
+}
+
 impl EeScreensGaFields {
+    pub fn zeroed(kind: u32) -> Self {
+        Self { state: GaState::zeroed(kind), data: crate::gamecpp::game_actions_cpp_host::ActionData::new() }
+    }
+}
+
+impl core::ops::Deref for EeScreensGaFields {
+    type Target = GaState;
+
+    fn deref(&self) -> &Self::Target {
+        &self.state
+    }
+}
+
+impl core::ops::DerefMut for EeScreensGaFields {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.state
+    }
+}
+
+impl GaState {
     /// The C++ constructor's value-initialised record (every member zero, `mKind` set).
     pub fn zeroed(kind: u32) -> Self {
-        EeScreensGaFields {
+        Self {
             mKind: kind,
             mMessage: core::ptr::null_mut(),
             mCalamityClass: core::ptr::null_mut(),
@@ -206,6 +233,7 @@ pub const EE_SCREENS_GA_OP_SEND: u32 = 2;
 pub const EE_SCREENS_GA_OP_MESSAGE_RELEASE: u32 = 3;
 /// A selection message (`EENewSelectUnits`) over the rectangle `p` (`GERectangle*`): i0 its type (0x4e select,
 /// 0x4f add, 0x50 add and remove), i1 the unit type; answers the message.
+#[cfg(test)]
 pub const EE_SCREENS_GA_OP_SELECT_UNITS: u32 = 4;
 /// `EEUnitClassCount()`.
 pub const EE_SCREENS_GA_OP_CLASS_COUNT: u32 = 5;
@@ -595,6 +623,15 @@ const CONTROL: u32 = 2;
 
 /// The host (`ee_screenscpp_ga`, `action_record`).
 pub trait GaHost {
+    /// The lasso rectangle is copied into a new selection message.
+    fn select_units(
+        &mut self,
+        r: &mut EeScreensGaFields,
+        rect: ee_base::math::types::GeRectangle,
+        ty: i32,
+        kind: u8,
+    ) -> usize;
+
     /// One op on the action `r` (`EE_SCREENS_GA_OP_*`): `p` an object, `i` and `f` its arguments and answers.
     fn op(&mut self, op: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
     /// A record message (`new EEMRecord(kind, {values})`).
@@ -654,8 +691,8 @@ impl<'a, H: GaHost> Ga<'a, H> {
     pub fn new(r: &'a mut EeScreensGaFields, h: &'a mut H) -> Self {
         Ga { r, h }
     }
-    fn get(&self) -> EeScreensGaFields {
-        self.r.clone()
+    fn get(&self) -> GaState {
+        self.r.state.clone()
     }
     fn set(&mut self, f: impl FnOnce(&mut EeScreensGaFields)) {
         f(self.r)
@@ -1424,7 +1461,13 @@ impl<'a, H: GaHost> Ga<'a, H> {
 
     /// `SelectUnits`: the selection message for a lasso over `rect` (flags 0 select, Control add and remove, Shift
     /// add; a known unit type selects that type, the path point type the patrol group) and the action posted.
-    pub fn lasso_select(&mut self, rect: usize, flags: i32, unit_type: u32, patrol_group: i32) {
+    pub fn lasso_select(
+        &mut self,
+        rect: ee_base::math::types::GeRectangle,
+        flags: i32,
+        unit_type: u32,
+        patrol_group: i32,
+    ) {
         let known = (unit_type as i64) < self.op(EE_SCREENS_GA_OP_CLASS_COUNT, 0, &[]);
         let message = if known && unit_type as i64 == EE_SCREENS_GA_TYPE_PATH_POINT {
             self.record(EE_SCREENS_GA_MSG_PATROL_GROUP, &[vi(patrol_group as i64)])
@@ -1439,7 +1482,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
             } else {
                 EE_SCREENS_GA_MSG_SELECT_UNITS
             };
-            self.op(EE_SCREENS_GA_OP_SELECT_UNITS, rect, &[kind as i64, ty]) as usize
+            self.h.select_units(self.r, rect, ty as i32, kind as u8)
         };
         self.set(|r| r.mMessage = message as *mut c_void);
         self.post();

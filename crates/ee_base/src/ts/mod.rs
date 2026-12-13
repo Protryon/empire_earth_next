@@ -746,10 +746,48 @@ impl Scheduler {
         stack: u32,
         suspended: bool,
     ) -> i32 {
+        self.create_rust_thread_with(
+            host,
+            |thread| *out = Arc::as_ptr(thread).cast_mut(),
+            function,
+            parameter,
+            stack,
+            suspended,
+        )
+    }
+
+    /// Publish a registered thread handle before the worker can read its mailbox.
+    pub fn create_owned_rust_thread_into(
+        &self,
+        host: &impl Host,
+        out: &mut Option<Arc<EeTsThread>>,
+        function: fn(*mut c_void) -> u32,
+        parameter: *mut c_void,
+        stack: u32,
+        suspended: bool,
+    ) -> i32 {
+        self.create_rust_thread_with(
+            host,
+            |thread| *out = Some(Arc::clone(thread)),
+            function,
+            parameter,
+            stack,
+            suspended,
+        )
+    }
+
+    fn create_rust_thread_with(
+        &self,
+        host: &impl Host,
+        publish: impl FnOnce(&Arc<EeTsThread>),
+        function: EeTsRustThreadFn,
+        parameter: *mut c_void,
+        stack: u32,
+        suspended: bool,
+    ) -> i32 {
         let thread = Arc::new(EeTsThread::new_rust(host, function, parameter, std::ptr::null_mut(), 0, suspended));
-        let raw = Arc::as_ptr(&thread) as *mut EeTsThread;
         self.threads().push(Arc::clone(&thread));
-        *out = raw;
+        publish(&thread);
         thread.start(host, stack)
     }
 
@@ -981,17 +1019,6 @@ pub fn ee_ts_thread_current() -> *mut EeTsThread {
 pub unsafe fn ee_ts_thread_set_priority(thread: *const EeTsThread, priority: i32) -> i32 {
     (*thread).set_priority(&PlatHost, priority)
 }
-/// # Safety
-/// `thread` is live.
-pub unsafe fn ee_ts_thread_post(
-    thread: *const EeTsThread,
-    message: u32,
-    p1: *mut c_void,
-    p2: *mut c_void,
-    queue: bool,
-) -> i32 {
-    (*thread).post(&PlatHost, message, p1, p2, queue)
-}
 /// `Receive`: the outputs are written unless nothing was taken.
 ///
 /// # Safety
@@ -1087,7 +1114,26 @@ pub mod safe {
         }
     }
 
+    /// Keeps a recursive section alive while a callback borrows its owning record again.
+    /// The same thread must leave the platform mutex it entered.
+    #[must_use = "the section is released when its guard is dropped"]
+    pub struct SectionGuard {
+        section: Arc<OwnedSection>,
+        _thread: std::marker::PhantomData<std::rc::Rc<()>>,
+    }
+
+    impl Drop for SectionGuard {
+        fn drop(&mut self) {
+            self.section.leave();
+        }
+    }
+
     impl OwnedSection {
+        pub fn lock(self: &Arc<Self>) -> SectionGuard {
+            self.enter();
+            SectionGuard { section: Arc::clone(self), _thread: std::marker::PhantomData }
+        }
+
         pub fn enter(&self) {
             self.0.as_ref().unwrap().enter(&PlatHost);
         }
@@ -1257,6 +1303,20 @@ mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
 
+    #[test]
+    fn section_guard_keeps_recursive_lock_live_until_last_exit() {
+        let section = Arc::new(safe::OwnedSection::default());
+        let weak = Arc::downgrade(&section);
+        let first = section.lock();
+        {
+            let _nested = section.lock();
+        }
+        drop(section);
+        assert!(weak.upgrade().is_some());
+        drop(first);
+        assert!(weak.upgrade().is_none());
+    }
+
     /// A platform that hands out handles and records the calls.
     #[derive(Default)]
     struct Fake {
@@ -1380,6 +1440,24 @@ mod tests {
         t.post(&h, 0x401, 3 as *mut c_void, std::ptr::null_mut(), false);
         assert_eq!(t.receive(&h, &sch).0, EE_TS_OK);
         t.destroy(&h);
+    }
+
+    #[test]
+    fn owned_worker_uses_the_registered_mailbox() {
+        let host = Fake { current: Cell::new(77), ..Fake::default() };
+        let scheduler = Scheduler::new();
+        let mut slot = None;
+        let result = scheduler.create_owned_rust_thread_into(&host, &mut slot, |_| 0, std::ptr::null_mut(), 0, false);
+        assert_eq!(result, EE_TS_OK);
+        let worker = slot.take().unwrap();
+        let current = scheduler.current(&host);
+        assert_eq!(current, Arc::as_ptr(&worker).cast_mut());
+        assert_eq!(worker.post(&host, 0x502, std::ptr::null_mut(), std::ptr::null_mut(), true), EE_TS_OK);
+        assert_eq!(scheduler.lookup(current).unwrap().receive(&host, &scheduler).1.unwrap().message, 0x502);
+        let weak = Arc::downgrade(&worker);
+        drop(worker);
+        assert_eq!(scheduler.destroy_thread(&host, current), EE_TS_OK);
+        assert!(weak.upgrade().is_none());
     }
 
     #[test]

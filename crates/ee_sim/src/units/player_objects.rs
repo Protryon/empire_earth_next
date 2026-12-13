@@ -229,18 +229,18 @@ impl PlayerText {
     }
 }
 
-enum PlayerTextUpdate<'a> {
-    Name(&'a [u8]),
-    CivilizationFile(&'a [u8]),
+/// Resolve the world-owned player once. The returned value cannot borrow
+/// the player's records. Finish the update before applying game callbacks.
+fn edit_profile<R>(player: u64, edit: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
+    crate::units::player::with_player_mut(player, edit)
 }
 
-impl PlayerTextUpdate<'_> {
-    fn apply(self, player: u64) {
-        crate::units::player::with_player_mut(player, |pl| match self {
-            Self::Name(name) => pl.names.mName.assign_bytes(name),
-            Self::CivilizationFile(file) => assign_civ_file(pl, file),
-        });
-    }
+/// The civilization's owner id and its data come from the same live player.
+pub fn with_player_civ_mut<R>(
+    player: u64,
+    edit: impl FnOnce(u32, &mut crate::units::player_civ::EeGameCivFields) -> R,
+) -> Option<R> {
+    edit_profile(player, |pl| edit(pl.rts.mPlayerID, &mut pl.civilization))
 }
 
 /// Player `p`'s name (`GetName()`; empty for 0 or a player the world does not hold).
@@ -260,7 +260,7 @@ pub fn civilization_name(p: u64) -> Vec<u8> {
 
 /// Change the saved scenario name of a world-owned player.
 pub fn set_player_name(p: u64, name: &[u8]) {
-    PlayerTextUpdate::Name(name).apply(p);
+    edit_profile(p, |pl| pl.names.mName.assign_bytes(name));
 }
 
 /// Copy the scenario civilization filename while the player is borrowed.
@@ -270,7 +270,7 @@ pub fn player_civ_file(p: u64) -> Vec<u8> {
 
 /// Store the editor's choice. Clearing a civilization also refunds its purchased upgrades.
 pub fn set_player_civ_file(p: u64, file: &[u8]) {
-    PlayerTextUpdate::CivilizationFile(file).apply(p);
+    edit_profile(p, |pl| assign_civ_file(pl, file));
 }
 
 fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
@@ -324,6 +324,7 @@ mod tests {
 
     #[test]
     fn missing_player_text_is_empty_and_ignores_assignments() {
+        assert!(with_player_civ_mut::<()>(0, |_, _| panic!("missing player")).is_none());
         set_player_name(0, b"absent");
         set_player_civ_file(0, b"absent.civ");
         assert!(player_name(0).is_empty());

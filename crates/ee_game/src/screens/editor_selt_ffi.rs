@@ -32,7 +32,7 @@ impl Drop for WorldWriteIfUnlocked {
 }
 
 /// Dispatch one synchronous operation while its borrowed inputs and outputs are live.
-fn statement(op: u32, p: [usize; 2], a: [i64; 2], mut transfer: Transfer<'_>) -> i64 {
+fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64 {
     use ee_base::util::fp;
     match op {
         EE_SCREENS_SELTX_TERRAIN => {
@@ -152,10 +152,7 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], mut transfer: Transfer<'_>) ->
             crate::screens::editor_more_direct::seltx(op, p, [EE_SCREENS_SELT_TEXT_VERSION, a[1]], transfer)
                 .unwrap_or(0)
         }
-        _ => world(op, p, a)
-            .or_else(|| crate::screens::editor_selt_direct::answer(op, p, a, &mut transfer))
-            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer))
-            .unwrap_or(0),
+        _ => world(op, p, a).or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer)).unwrap_or(0),
     }
 }
 
@@ -291,19 +288,12 @@ pub(crate) fn post_localization(job: Localization) {
     super::actions_ffi::ee_screens_actions_post(action);
 }
 
-/// `EESELoadThread::EESELoadThread(editor, priority)`.
-pub fn ee_screens_selt_construct(thread: *mut c_void, editor: *mut c_void, priority: i32) {
-    construct(&mut statement, thread as usize, editor as usize, priority as i64);
+pub(crate) fn run_worker(inbox: queue::Inbox) {
+    main(&mut statement, inbox);
 }
 
-/// `EESELoadThread::~EESELoadThread()`.
-pub fn ee_screens_selt_destroy(thread: *mut c_void) {
-    destroy(&mut statement, thread as usize);
-}
-
-/// `EESELoadThread::Main(thread)` (the thread procedure).
-pub fn ee_screens_selt_main(thread: *mut c_void) -> u32 {
-    main(&mut statement, thread as usize)
+pub(crate) fn discard_post(thread: usize, item: queue::Command) {
+    discard(&mut statement, thread, item);
 }
 
 pub(crate) fn run_localization(job: &Localization) {

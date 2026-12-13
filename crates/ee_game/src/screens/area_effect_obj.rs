@@ -317,12 +317,12 @@ pub(crate) fn pass<C: Cpp + ?Sized>(
             }
         }
         EE_SCREENS_AEM_PASS_REMOVE_REDUNDANT => {
-            let list = c.aem_affecting_list(unit);
+            let list = area_effect_lists::EffectList(unit, ae::UnitEffectList::Affecting);
             area_effect_lists::keep_strongest(c, list);
         }
         EE_SCREENS_AEM_PASS_UPDATE_GENERATED => c.aem_update_area_effects(unit, elapsed),
         EE_SCREENS_AEM_PASS_UPDATE_AFFECTED => {
-            let list = c.aem_affecting_list(unit);
+            let list = area_effect_lists::EffectList(unit, ae::UnitEffectList::Affecting);
             area_effect_lists::tick(c, list, unit, elapsed);
         }
         _ => {}

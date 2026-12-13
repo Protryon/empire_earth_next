@@ -221,7 +221,7 @@ fn exec_weather(cmd: WeatherCmd<'_>) -> i64 {
                 let f = file.0 as *mut c_void;
                 ee_base::math::u2d::ee_u2d_rect_io(
                     f,
-                    ee_base::fs::cppfile::file_is_open(f),
+                    file.is_open(),
                     rect as *mut EeGamecppStormRect as *mut _,
                     false,
                     save,

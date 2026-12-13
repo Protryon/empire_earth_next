@@ -11,10 +11,11 @@
 use core::ffi::c_void;
 use std::sync::Mutex;
 
-use ee_sim::ids::{AreaGraphicHandle, AreaMediaHandle};
+use super::area_effect_lists::EffectList;
+use ee_sim::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaTemplateHandle};
 use ee_sim::tech::area_effect::{
     EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields,
-    EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks, EeCxxAreaEffect, EeCxxAreaEffectTemplate,
+    EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks, UnitEffectList,
 };
 use ee_sim::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 use ee_sim::world::{UnitView, WorldRead, WorldView};
@@ -88,121 +89,73 @@ pub(crate) fn ael_t_media(t: usize) -> usize {
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
 
-/// Only borrow a list for a single operation. Releasing an effect may
-/// reenter the manager, so callbacks operate on a snapshot of its IDs.
-fn with_list<R>(l: usize, f: impl FnOnce(&mut EeAreaEffectList) -> R) -> R {
-    // SAFETY: a live world-thread list (a unit's or an ael_list_new allocation).
-    // No list borrow can escape the operation.
-    f(unsafe { &mut *(l as *mut EeAreaEffectList) })
+/// No unit or scratch-list borrow crosses an effect callback.
+fn read_list<R>(EffectList(unit, kind): EffectList, read: impl FnOnce(&EeAreaEffectList) -> R) -> R {
+    crate::gamecpp::records::with_unit(unit, |u| read(kind.get(&u.complex)))
 }
 
-fn snapshot(list: &EeAreaEffectList) -> Vec<usize> {
-    list.items().iter().map(|&e| e as usize).collect()
+fn edit_list<R>(EffectList(unit, kind): EffectList, edit: impl FnOnce(&mut EeAreaEffectList) -> R) -> R {
+    crate::gamecpp::records::with_unit_mut(unit, |u| edit(kind.get_mut(&mut u.complex)))
 }
 
-pub(crate) fn ael_count(l: usize) -> usize {
-    with_list(l, |list| list.len())
+pub(crate) fn ael_count(list: EffectList) -> usize {
+    read_list(list, EeAreaEffectList::len)
 }
 
-pub(crate) fn ael_at(l: usize, index: usize) -> usize {
-    with_list(l, |list| list.items()[index] as usize)
+pub(crate) fn ael_at(list: EffectList, index: usize) -> usize {
+    read_list(list, |list| list.items[index].raw())
 }
 
-/// `Add(effect)`: referenced, then appended.
-pub(crate) fn ael_add(l: usize, effect: usize) {
-    EFFECTS.retain(effect);
-    with_list(l, |list| list.push(effect as *mut EeCxxAreaEffect));
+pub(crate) fn ael_add(list: EffectList, effect: AreaEffectHandle) {
+    EFFECTS.retain(effect.raw());
+    edit_list(list, |list| list.items.push(effect));
 }
 
-/// `Remove(effect)`: the first slot holding it dereferenced, then erased.
-pub(crate) fn ael_remove(l: usize, effect: usize) {
-    let Some(at) = with_list(l, |list| list.items().iter().position(|&e| e as usize == effect)) else { return };
+pub(crate) fn ael_remove(list: EffectList, effect: usize) {
+    let Some(at) = read_list(list, |list| list.items.iter().position(|e| e.raw() == effect)) else { return };
     effect_dereference(effect);
-    with_list(l, |list| list.remove(at));
+    edit_list(list, |list| list.items.remove(at));
 }
 
-/// `Clear()`: every effect dereferenced, then the list emptied (its array freed).
-pub(crate) fn clear(l: usize) {
-    let items = with_list(l, |list| snapshot(list));
+pub(crate) fn clear(list: EffectList) {
+    let items = read_list(list, |list| list.items.clone());
     for e in items {
-        effect_dereference(e);
+        effect_dereference(e.raw());
     }
-    with_list(l, EeAreaEffectList::clear);
+    edit_list(list, EeAreaEffectList::clear);
 }
 
-/// `operator=(other)`: cleared, then a referenced copy of each of `other`'s effects (read after the clear: a list
-/// assigned to itself ends empty, as the original's did).
-pub(crate) fn ael_list_assign(l: usize, other: usize) {
-    clear(l);
-    let items = with_list(other, |list| snapshot(list));
-    for e in items {
-        ael_add(l, e);
+pub(crate) fn ael_replace(list: EffectList, kept: EeAreaEffectList) {
+    for effect in &kept.items {
+        EFFECTS.retain(effect.raw());
     }
-}
-
-/// `new EEUnitAreaEffectList`.
-pub(crate) fn ael_list_new() -> usize {
-    Box::into_raw(Box::new(EeAreaEffectList::default())) as usize
-}
-
-/// `delete list`: cleared, then freed.
-pub(crate) fn ael_list_free(l: usize) {
-    clear(l);
-    // SAFETY: made by `ael_list_new`
-    drop(unsafe { Box::from_raw(l as *mut EeAreaEffectList) });
-}
-
-// ---- the units' lists and the manager
-
-// Keep the world's unit borrow local. In particular, effect release may call
-// back into the unit and must run between list operations.
-fn with_own<R>(unit: usize, f: impl FnOnce(&mut EeAreaEffectList) -> R) -> R {
-    crate::gamecpp::records::with_unit_mut(unit, |u| f(&mut u.complex.mAreaEffects))
-}
-
-fn with_affecting<R>(unit: usize, f: impl FnOnce(&mut EeAreaEffectList) -> R) -> R {
-    crate::gamecpp::records::with_unit_mut(unit, |u| f(&mut u.complex.mAffectingAreaEffects))
+    clear(list);
+    edit_list(list, |list| *list = kept);
 }
 
 pub(crate) fn aes_own_count(unit: usize) -> usize {
-    with_own(unit, |list| list.len())
+    ael_count(EffectList(unit, UnitEffectList::Generated))
 }
 
 pub(crate) fn aes_own_at(unit: usize, index: usize) -> usize {
-    with_own(unit, |list| list.items()[index] as usize)
+    ael_at(EffectList(unit, UnitEffectList::Generated), index)
 }
 
 pub(crate) fn aes_affecting_count(unit: usize) -> usize {
-    with_affecting(unit, |list| list.len())
+    ael_count(EffectList(unit, UnitEffectList::Affecting))
 }
 
 pub(crate) fn aes_affecting_at(unit: usize, index: usize) -> usize {
-    with_affecting(unit, |list| list.items()[index] as usize)
+    ael_at(EffectList(unit, UnitEffectList::Affecting), index)
 }
 
 pub(crate) fn aes_affecting_clear(unit: usize) {
-    let items = with_affecting(unit, |list| snapshot(list));
-    for effect in items {
-        effect_dereference(effect);
-    }
-    with_affecting(unit, EeAreaEffectList::clear);
+    clear(EffectList(unit, UnitEffectList::Affecting));
 }
 
 pub(crate) fn aem_affecting_add(unit: usize, effect: usize) {
-    EFFECTS.retain(effect);
-    with_affecting(unit, |list| list.push(effect as *mut EeCxxAreaEffect));
-}
-
-pub(crate) fn aem_affecting_list(unit: usize) -> usize {
-    with_affecting(unit, |list| core::ptr::from_mut(list) as usize)
-}
-
-pub(crate) fn aem_list_count(l: usize) -> usize {
-    ael_count(l)
-}
-
-pub(crate) fn aem_list_at(l: usize, index: usize) -> usize {
-    ael_at(l, index)
+    let effect = AreaEffectHandle::from_raw(effect).expect("live area effect");
+    ael_add(EffectList(unit, UnitEffectList::Affecting), effect);
 }
 
 /// `&gAEManager` (its storage is Rust's: gamecpp global_objects.rs).
@@ -226,12 +179,12 @@ pub(crate) fn aem_effects_count(m: usize) -> usize {
 }
 
 pub(crate) fn aem_effects_at(m: usize, index: usize) -> usize {
-    with_manager(m, |manager| manager.mEffects.items()[index] as usize)
+    with_manager(m, |manager| manager.mEffects.items[index].raw())
 }
 
 pub(crate) fn aem_effects_release(m: usize) {
-    for effect in with_manager(m, |manager| snapshot(&manager.mEffects)) {
-        effect_dereference(effect);
+    for effect in with_manager(m, |manager| manager.mEffects.items.clone()) {
+        effect_dereference(effect.raw());
     }
     aem_effects_erase(m);
 }
@@ -243,7 +196,9 @@ pub(crate) fn aem_effects_erase(m: usize) {
 
 pub(crate) fn aem_effects_add(m: usize, effect: usize) {
     EFFECTS.retain(effect);
-    with_manager(m, |manager| manager.mEffects.push(effect as *mut EeCxxAreaEffect));
+    with_manager(m, |manager| {
+        manager.mEffects.items.push(AreaEffectHandle::from_raw(effect).expect("live area effect"))
+    });
 }
 
 pub(crate) fn aem_templates_count(m: usize) -> usize {
@@ -251,7 +206,7 @@ pub(crate) fn aem_templates_count(m: usize) -> usize {
 }
 
 pub(crate) fn aem_template_at(m: usize, index: usize) -> usize {
-    with_manager(m, |manager| manager.mTemplates.items()[index] as usize)
+    with_manager(m, |manager| AreaTemplateHandle::opt_raw(manager.mTemplates[index]))
 }
 
 /// `mTemplates.clear()` (each was dereferenced first).
@@ -260,7 +215,7 @@ pub(crate) fn aem_templates_clear(m: usize) {
 }
 
 pub(crate) fn aes_templates_push(m: usize, t: usize) {
-    with_manager(m, |manager| manager.mTemplates.push(t as *mut EeCxxAreaEffectTemplate));
+    with_manager(m, |manager| manager.mTemplates.push(AreaTemplateHandle::from_raw(t)));
 }
 
 // ---- the units through ee_sim's views
@@ -390,7 +345,7 @@ pub(crate) fn aem_update_area_effects(unit: usize, elapsed: f32) {
     let value = (elapsed as u32) as f32;
     crate::screens::area_effect_lists::move_and_update(
         &mut Ffi,
-        with_own(unit, |list| core::ptr::from_mut(list) as usize),
+        EffectList(unit, UnitEffectList::Generated),
         at[0],
         at[1],
         value,

@@ -48,7 +48,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 | File | Function | Note |
 | --- | --- | --- |
-| `ee_game/src/screens/editor_selt_direct.rs` | `main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
 
 #### `ee_won_lobby` (19)
 
@@ -70,7 +69,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_lobby/src/modelobj.rs` | `lan_client_set_socket` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/netlogicops.rs` | `sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/netlogicops.rs` | `take` | former C++ WON lobby callback / host seam |
-| `ee_won_lobby/src/wonnet.rs` | `ee_won_wonnet_call` | former C++ WON lobby callback / host seam |
 
 #### `ee_won_net` (29)
 
@@ -112,7 +110,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | --- | --- | --- |
 | `ee_render/src/dx7/rastobj.rs` | `device_enumerated` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `bitmap_free` | former C++ renderer callback / destructor seam |
-| `ee_render/src/ge/cppobj.rs` | `font_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `texture_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/cppobj.rs` | `surface_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/font_ffi.rs` | `measure` | former C++ renderer callback / destructor seam |

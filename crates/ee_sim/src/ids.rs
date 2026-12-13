@@ -338,6 +338,8 @@ define_opaque_handle! {
     StatsHandle;
     /// Non-zero handle to a unit's active script action (`EEUnitAction`).
     ActionHandle;
+    /// Retained effect in a unit or manager list.
+    AreaEffectHandle;
     /// An area effect's retained source template.
     AreaTemplateHandle;
     /// An area effect's retained complex unit.

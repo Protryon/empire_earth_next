@@ -13,13 +13,15 @@
 //! The UI can clear the pending ticks during a world update. Atomic counters keep
 //! that reset and the simulation thread's tick accounting in one modification order.
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use ee_base::shim::ShimOut;
 
-use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer, EeCxxTsSection};
+use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer};
+use ee_base::ts::safe::OwnedSection;
 use ee_base::ts::{EeTsEvent, EeTsThread};
+use std::sync::Arc;
 
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class.
 #[repr(C)]
@@ -49,14 +51,14 @@ pub struct EeRtsPhysicsFields {
     /// the ctor's graphics (the loop sets its `mRenderNow`)
     pub mGraphics: *mut EeCxxRtsGraphics,
     /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
-    pub mThread: *mut EeTsThread,
+    pub mThread: Option<Arc<EeTsThread>>,
     pub mThreadCreated: Option<Box<EeTsEvent>>,
     pub mStartThreadMainLoop: Option<Box<EeTsEvent>>,
     pub mThreadDone: Option<Box<EeTsEvent>>,
     pub mTimerTick: Option<Box<EeTsEvent>>,
     /// the ctor's timer
     pub mTimer: *mut EeCxxTimeTimer,
-    pub mServerMessageQueueLock: *mut EeCxxTsSection,
+    pub mServerMessageQueueLock: Option<Arc<OwnedSection>>,
 }
 
 impl EeRtsPhysicsFields {
@@ -84,13 +86,10 @@ impl EeRtsPhysicsFields {
 ee_base::cpp_shims! {
     trait PhysicsCpp;
     fn fields(physics: usize) -> *mut EeRtsPhysicsFields = rust::f;
-    fn thread_slot(physics: usize) -> *mut *mut c_void = rust::thread_slot;
-    fn lock_slot(physics: usize) -> *mut *mut c_void = rust::lock_slot;
     fn set_graphics(physics: usize, graphics: usize) = rust::set_graphics;
     fn signal_render_now(physics: usize) = rust::signal_render_now;
     fn set_timer(physics: usize, timer: usize) = rust::set_timer;
     fn timer(physics: usize) -> *mut c_void = rust::timer;
-    fn thread_name() -> *const c_char = rust::thread_name;
     fn random_seed(physics: usize) -> u32 = rust::random_seed;
     fn set_random_seed(physics: usize, seed: u32) = rust::set_random_seed;
     fn random(physics: usize) -> f32 = crate::rts::physics::random;
@@ -111,7 +110,6 @@ ee_base::cpp_shims! {
     fn after_tick_hook() -> Option<fn()> = rust::after_tick_hook;
     fn cts_processed() -> u32 = rust::cts_processed;
     fn current_ct() -> u32 = rust::current_ct;
-    fn debug_out(text: *const c_char) = rust::debug_out;
     fn read_ulong(file: usize, out: ShimOut<u32>) -> i32 = rust::read_ulong;
     fn read_bool(file: usize, out: ShimOut<bool>) -> i32 = rust::read_bool;
     fn read_float(file: usize, out: ShimOut<f32>) -> i32 = rust::read_float;
@@ -136,10 +134,6 @@ pub(crate) mod rust {
     fn p<'a>(physics: usize) -> &'a mut EeRtsPhysicsFields {
         pf(&mut ee_base::shim::ShimFfi, physics)
     }
-    /// `gPhysicsThreadName` ("Physics")
-    pub fn thread_name() -> *const c_char {
-        c"Physics".as_ptr()
-    }
     /// `mRandom.GetSeed()`
     pub fn random_seed(physics: usize) -> u32 {
         random_ref(physics).seed
@@ -152,12 +146,6 @@ pub(crate) mod rust {
     pub fn tick(physics: usize) {
         crate::physics::ee_physics_tick(physics as *mut c_void)
     }
-    /// `ESDebugOut("%s", text)` (cut at 1023 bytes, as ESDebugOut did)
-    pub fn debug_out(text: *const c_char) {
-        // SAFETY: the caller's NUL-terminated text
-        let bytes = crate::gamecpp::cstr_bytes(text);
-        ee_base::error::debug_out(bytes);
-    }
     pub fn messages_size(physics: usize) -> usize {
         super::server_queue_len(physics)
     }
@@ -166,12 +154,6 @@ pub(crate) mod rust {
     }
     pub fn messages_pop_front(physics: usize) {
         super::server_queue_pop_front(physics)
-    }
-    pub fn thread_slot(physics: usize) -> *mut *mut c_void {
-        core::ptr::from_mut(&mut p(physics).mThread).cast()
-    }
-    pub fn lock_slot(physics: usize) -> *mut *mut c_void {
-        core::ptr::from_mut(&mut p(physics).mServerMessageQueueLock).cast()
     }
     pub fn set_graphics(physics: usize, graphics: usize) {
         p(physics).mGraphics = core::ptr::with_exposed_provenance_mut(graphics);
@@ -270,15 +252,17 @@ pub trait PhysicsPlat {
     fn event_set(&mut self, event: Option<&EeTsEvent>);
     fn event_clear(&mut self, event: Option<&EeTsEvent>);
     fn event_wait(&mut self, event: Option<&EeTsEvent>, timeout: u32) -> i32;
-    fn section_new(&mut self, slot: &mut *mut c_void);
-    fn section_enter(&mut self, section: *mut c_void);
-    fn section_leave(&mut self, section: *mut c_void);
-    fn section_free(&mut self, section: *mut c_void);
-    fn thread_new(&mut self, slot: &mut *mut c_void, parameter: usize) -> i32;
-    fn thread_free(&mut self, thread: *mut c_void);
-    fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32;
-    fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
-    fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
+    fn thread_new(&mut self, slot: &mut Option<Arc<EeTsThread>>, parameter: usize) -> i32;
+    fn thread_free(&mut self, thread: Option<Arc<EeTsThread>>);
+    fn thread_set_priority(&mut self, thread: Option<&EeTsThread>, priority: i32) -> i32;
+    fn thread_set_name(&mut self, thread: Option<&EeTsThread>, name: &[u8]);
+    fn thread_receive(
+        &mut self,
+        thread: Option<&EeTsThread>,
+        message: &mut u32,
+        first: &mut usize,
+        second: &mut usize,
+    ) -> i32;
     fn timer_stop(&mut self, timer: *mut c_void);
     fn timer_start(&mut self, timer: *mut c_void) -> i32;
     fn timer_set_interval(&mut self, timer: *mut c_void, interval: u32);
@@ -358,10 +342,6 @@ fn pf<'a, C: PhysicsCpp>(c: &mut C, physics: usize) -> &'a mut EeRtsPhysicsField
     crate::gamecpp::records::at_head_mut(c.fields(physics) as usize, 0)
 }
 
-fn slot_ref<'a>(slot: *mut *mut c_void) -> &'a mut *mut c_void {
-    crate::gamecpp::records::at_head_mut(slot as usize, 0)
-}
-
 /// `RTSPhysics::RTSPhysics`: the events, a stopped timer, the thread (waited for until it starts) and the server
 /// messages' lock.
 pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
@@ -403,16 +383,16 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     let interval = pf(c, physics).mTimerInterval;
     p.timer_set_interval(t, interval);
     pf(c, physics).mSlowPlayback = true;
-    let r = p.thread_new(slot_ref(c.thread_slot(physics)), physics);
+    let r = p.thread_new(&mut pf(c, physics).mThread, physics);
     p.verify(r == OK, 81, b"TSScheduler::CreateThread(this->mThread, RTSPhysics::Main, (void*)this) == keseOK");
-    let thread = *slot_ref(c.thread_slot(physics));
-    let r = p.thread_set_priority(thread, priority);
+    let thread = pf(c, physics).mThread.clone();
+    let r = p.thread_set_priority(thread.as_deref(), priority);
     p.verify(r == OK, 82, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
     p.event_wait(pf(c, physics).mThreadCreated.as_deref(), u32::MAX);
-    p.thread_set_name(thread, c.thread_name());
-    p.section_new(slot_ref(c.lock_slot(physics)));
-    let lock = *slot_ref(c.lock_slot(physics));
-    p.verify(!lock.is_null(), 91, b"TSScheduler::CreateCriticalSection(this->mServerMessageQueueLock) == keseOK");
+    p.thread_set_name(thread.as_deref(), b"Physics");
+    let lock = &mut pf(c, physics).mServerMessageQueueLock;
+    *lock = Some(Arc::new(OwnedSection::default()));
+    p.verify(lock.is_some(), 91, b"TSScheduler::CreateCriticalSection(this->mServerMessageQueueLock) == keseOK");
 }
 
 /// `RTSPhysics::~RTSPhysics`: the timer stopped, the events and the thread destroyed, the queued server messages
@@ -423,16 +403,14 @@ pub fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: us
     p.event_free(pf(c, physics).mThreadDone.take());
     p.event_free(pf(c, physics).mStartThreadMainLoop.take());
     p.event_free(pf(c, physics).mTimerTick.take());
-    p.thread_free(*slot_ref(c.thread_slot(physics)));
-    let lock = *slot_ref(c.lock_slot(physics));
-    p.section_enter(lock);
+    p.thread_free(pf(c, physics).mThread.take());
+    let _guard = pf(c, physics).mServerMessageQueueLock.as_ref().expect("live server queue lock").lock();
     while c.messages_size(physics) > 0 {
         let m = c.messages_front(physics);
         c.messages_pop_front(physics);
         c.message_dereference(m);
     }
-    p.section_leave(lock);
-    p.section_free(lock);
+    pf(c, physics).mServerMessageQueueLock = None;
 }
 
 /// `RTSPhysics::GetRandom(long, long)`: an integer from `min` to `max` inclusive from one draw (`UMFloatToLong`, a
@@ -608,9 +586,9 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
     p.event_set(pf(c, physics).mThreadCreated.as_deref());
     p.event_wait(pf(c, physics).mStartThreadMainLoop.as_deref(), u32::MAX);
     p.fp_precision53();
+    let thread = pf(c, physics).mThread.clone();
     while !stop(c) {
-        let thread = *slot_ref(c.thread_slot(physics));
-        let r = p.thread_receive(thread, &mut message, &mut first, &mut second);
+        let r = p.thread_receive(thread.as_deref(), &mut message, &mut first, &mut second);
         p.fp_check53();
         if r == OK {
             c.handle_message(physics, message, first, second);
@@ -637,8 +615,7 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
                 if !more {
                     break;
                 }
-                let thread = *slot_ref(c.thread_slot(physics));
-                if p.thread_receive(thread, &mut message, &mut first, &mut second) == OK {
+                if p.thread_receive(thread.as_deref(), &mut message, &mut first, &mut second) == OK {
                     c.handle_message(physics, message, first, second);
                 }
             }
@@ -657,8 +634,8 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
                     let interval = pf(c, physics).mTimerInterval;
                     p.timer_set_interval(t, interval);
                     p.timer_start(t);
-                    c.debug_out(
-                        c"!RTSPhysics::Main: the timer wasn't ticking. Performed a hard reset on the timer.\n".as_ptr(),
+                    ee_base::error::debug_out(
+                        b"!RTSPhysics::Main: the timer wasn't ticking. Performed a hard reset on the timer.\n",
                     );
                 }
                 if r != WAIT_TIMEOUT {
@@ -692,6 +669,7 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
             p.sleep(1);
         }
     }
+    drop(thread);
     p.event_set(pf(c, physics).mThreadDone.as_deref());
     0
 }
@@ -709,16 +687,6 @@ fn test_halted() -> bool {
 /// The platform calls on the Rust objects themselves.
 #[cfg(not(test))]
 pub struct Plat;
-
-#[cfg(not(test))]
-impl Plat {
-    fn section(section: *mut c_void) -> &'static ee_base::ts::EeTsSection {
-        crate::gamecpp::records::at_head_mut(section as usize, 0)
-    }
-    fn thread(thread: *mut c_void) -> &'static ee_base::ts::EeTsThread {
-        crate::gamecpp::records::at_head_mut(thread as usize, 0)
-    }
-}
 
 #[cfg(not(test))]
 impl PhysicsPlat for Plat {
@@ -745,41 +713,35 @@ impl PhysicsPlat for Plat {
     fn event_wait(&mut self, event: Option<&EeTsEvent>, timeout: u32) -> i32 {
         event.expect("constructed physics event").wait(&ee_base::ts::PlatHost, timeout)
     }
-    fn section_new(&mut self, slot: &mut *mut c_void) {
-        *slot = ee_base::ts::ee_ts_section_new().cast();
-    }
-    fn section_enter(&mut self, section: *mut c_void) {
-        Self::section(section).enter(&ee_base::ts::PlatHost);
-    }
-    fn section_leave(&mut self, section: *mut c_void) {
-        Self::section(section).leave(&ee_base::ts::PlatHost);
-    }
-    fn section_free(&mut self, section: *mut c_void) {
-        // SAFETY: the constructor's section
-        crate::gamecpp::ts_section_free(section as usize)
-    }
-    fn thread_new(&mut self, slot: &mut *mut c_void, parameter: usize) -> i32 {
-        let out = crate::gamecpp::records::at_head_mut(core::ptr::from_mut(slot) as usize, 0);
-        ee_base::ts::SCHEDULER.create_rust_thread_into(
+    fn thread_new(&mut self, slot: &mut Option<Arc<EeTsThread>>, parameter: usize) -> i32 {
+        ee_base::ts::SCHEDULER.create_owned_rust_thread_into(
             &ee_base::ts::PlatHost,
-            out,
+            slot,
             ee_rts_physics_main,
             parameter as *mut c_void,
             0,
             false,
         )
     }
-    fn thread_free(&mut self, thread: *mut c_void) {
-        ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, thread.cast());
+    fn thread_free(&mut self, thread: Option<Arc<EeTsThread>>) {
+        if let Some(thread) = thread {
+            ee_base::ts::SCHEDULER.destroy_thread(&ee_base::ts::PlatHost, Arc::as_ptr(&thread).cast_mut());
+        }
     }
-    fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32 {
-        Self::thread(thread).set_priority(&ee_base::ts::PlatHost, priority)
+    fn thread_set_priority(&mut self, thread: Option<&EeTsThread>, priority: i32) -> i32 {
+        thread.expect("live physics thread").set_priority(&ee_base::ts::PlatHost, priority)
     }
-    fn thread_set_name(&mut self, thread: *mut c_void, _name: *const c_char) {
-        Self::thread(thread).set_name(b"Physics");
+    fn thread_set_name(&mut self, thread: Option<&EeTsThread>, name: &[u8]) {
+        thread.expect("live physics thread").set_name(name);
     }
-    fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32 {
-        let (r, taken) = Self::thread(thread).receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
+    fn thread_receive(
+        &mut self,
+        thread: Option<&EeTsThread>,
+        message: &mut u32,
+        first: &mut usize,
+        second: &mut usize,
+    ) -> i32 {
+        let (r, taken) = thread.expect("live physics thread").receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
         if let Some(m) = taken {
             *message = m.message;
             *first = m.parameter1 as usize;
@@ -939,35 +901,23 @@ mod tests {
                 self.waits.remove(0)
             }
         }
-        fn section_new(&mut self, slot: &mut *mut c_void) {
-            self.note("section_new".into());
-            *slot = 0x200 as *mut c_void;
-        }
-        fn section_enter(&mut self, _s: *mut c_void) {
-            self.note("section_enter".into());
-        }
-        fn section_leave(&mut self, _s: *mut c_void) {
-            self.note("section_leave".into());
-        }
-        fn section_free(&mut self, _s: *mut c_void) {
-            self.note("section_free".into());
-        }
-        fn thread_new(&mut self, slot: &mut *mut c_void, _p: usize) -> i32 {
+        fn thread_new(&mut self, slot: &mut Option<Arc<EeTsThread>>, _p: usize) -> i32 {
             self.note("thread_new".into());
-            *slot = 0x300 as *mut c_void;
+            *slot = None;
             0
         }
-        fn thread_free(&mut self, _t: *mut c_void) {
+        fn thread_free(&mut self, _t: Option<Arc<EeTsThread>>) {
             self.note("thread_free".into());
         }
-        fn thread_set_priority(&mut self, _t: *mut c_void, p: i32) -> i32 {
+        fn thread_set_priority(&mut self, _t: Option<&EeTsThread>, p: i32) -> i32 {
             self.note(format!("priority({p})"));
             0
         }
-        fn thread_set_name(&mut self, _t: *mut c_void, _n: *const c_char) {
+        fn thread_set_name(&mut self, _t: Option<&EeTsThread>, name: &[u8]) {
+            assert_eq!(name, b"Physics");
             self.note("name".into());
         }
-        fn thread_receive(&mut self, _t: *mut c_void, m: &mut u32, _a: &mut usize, _b: &mut usize) -> i32 {
+        fn thread_receive(&mut self, _t: Option<&EeTsThread>, m: &mut u32, _a: &mut usize, _b: &mut usize) -> i32 {
             let (r, msg) = if self.receives.is_empty() { (1, 0) } else { self.receives.remove(0) };
             *m = msg;
             r
@@ -1018,24 +968,21 @@ mod tests {
         Box::new(EeRtsPhysicsFields { mSpeed: 1.0, mTimerInterval: 1000, mTicksPerSecond: 1, ..Default::default() })
     }
 
-    /// A fake whose `fields` is the record and whose slots are cells.
-    fn fake(f: &mut EeRtsPhysicsFields, slots: &mut [*mut c_void; 2]) -> ShimFake {
+    /// A fake whose `fields` is the record.
+    fn fake(f: &mut EeRtsPhysicsFields) -> ShimFake {
         let mut c = ShimFake::default();
         c.answer("fields", &[f as *mut _ as i64; 64]);
-        for (i, name) in ["thread_slot", "lock_slot"].into_iter().enumerate() {
-            c.answer(name, &[&mut slots[i] as *mut _ as i64; 64]);
-        }
         c
     }
 
     #[test]
     fn construction_makes_the_events_timer_thread_and_lock_in_order() {
         let mut f = record();
-        let mut slots = [core::ptr::null_mut(); 2];
-        let mut c = fake(&mut f, &mut slots);
+        let mut c = fake(&mut f);
         let log = std::cell::RefCell::new(Vec::new());
         let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
         construct(&mut c, &mut p, 7, 8, 9, 15, 3);
+        assert!(f.mServerMessageQueueLock.is_some());
         assert_eq!(f.mDefaultTicksPerSecond, 15);
         assert!(f.mSlowPlayback);
         assert_eq!(f.mTimerInterval, 1000);
@@ -1043,16 +990,22 @@ mod tests {
             log.borrow().join(" "),
             "plat:event_new(true) plat:event_new(true) plat:event_new(true) plat:event_new(false) plat:timer_stop \
              plat:timer_type(1) plat:timer_event plat:timer_interval(1000) plat:thread_new plat:priority(3) \
-             plat:event_wait(4294967295) plat:name plat:section_new"
+             plat:event_wait(4294967295) plat:name"
         );
         assert!(c.calls().contains("set_graphics(7, 8)\nset_random_seed(7, 1)\nset_timer(7, 9)"));
+        let lock = Arc::downgrade(f.mServerMessageQueueLock.as_ref().unwrap());
+        c.answer("messages_size", &[1, 0]);
+        c.answer("messages_front", &[91]);
+        destruct(&mut c, &mut p, 7);
+        assert!(lock.upgrade().is_none());
+        assert!(f.mServerMessageQueueLock.is_none());
+        assert_eq!(c.count("message_dereference"), 1);
     }
 
     #[test]
     fn load_stops_at_the_first_error_and_resets_the_timer() {
         let mut f = record();
-        let mut slots = [core::ptr::null_mut(); 2];
-        let mut c = fake(&mut f, &mut slots);
+        let mut c = fake(&mut f);
         c.out("read_ulong", 77).out("read_ulong", 5);
         c.answer("read_bool", &[0, 4]);
         c.out("read_bool", 1);
@@ -1069,7 +1022,7 @@ mod tests {
         assert_eq!(log.borrow().join(" "), "plat:timer_stop plat:timer_interval(0)");
         // an error stops the reads
         let mut g = record();
-        let mut c2 = fake(&mut g, &mut slots);
+        let mut c2 = fake(&mut g);
         c2.answer("read_ulong", &[0, 3]);
         let r = load(&mut c2, &mut p, 1, 2);
         assert_eq!(r, 3);
@@ -1080,8 +1033,7 @@ mod tests {
     fn save_writes_ten_fields_and_stops_at_an_error() {
         let mut f = record();
         f.mL28 = 4;
-        let mut slots = [core::ptr::null_mut(); 2];
-        let mut c = fake(&mut f, &mut slots);
+        let mut c = fake(&mut f);
         c.answer("random_seed", &[99]);
         assert_eq!(save(&mut c, 1, 2), 0);
         let writes: Vec<_> = c.log.iter().filter(|l| l.starts_with("write")).cloned().collect();
@@ -1089,7 +1041,7 @@ mod tests {
         assert_eq!(writes[0], "write_ulong(2, 99)");
         assert_eq!(writes[1], "write_ulong(2, 4)");
         assert_eq!(writes[3], "write_float(2, 1.0)");
-        let mut c2 = fake(&mut f, &mut slots);
+        let mut c2 = fake(&mut f);
         c2.answer("write_bool", &[6]);
         assert_eq!(save(&mut c2, 1, 2), 6);
         assert_eq!(c2.log.iter().filter(|l| l.starts_with("write")).count(), 3);
@@ -1098,8 +1050,7 @@ mod tests {
     #[test]
     fn set_speed_and_messages() {
         let mut f = record();
-        let mut slots = [core::ptr::null_mut(); 2];
-        let mut c = fake(&mut f, &mut slots);
+        let mut c = fake(&mut f);
         let log = std::cell::RefCell::new(Vec::new());
         let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
         set_speed(&mut c, &mut p, 1, 0.25);
@@ -1145,8 +1096,7 @@ mod tests {
         let mut f = record();
         f.set_timer_running(true);
         f.mTimerInterval = 10;
-        let mut slots = [core::ptr::null_mut(); 2];
-        let mut c = fake(&mut f, &mut slots);
+        let mut c = fake(&mut f);
         c.answer("ee_physics", &[1, 1]);
         c.answer("ticks_to_process", &[5, 5, 5, 5]);
         c.answer("cts_processed", &[3]);
@@ -1176,13 +1126,10 @@ mod tests {
     impl PhysicsCpp for PassOnce {
         forward! {
             fields(physics: usize) -> *mut EeRtsPhysicsFields;
-            thread_slot(physics: usize) -> *mut *mut c_void;
-            lock_slot(physics: usize) -> *mut *mut c_void;
             set_graphics(physics: usize, graphics: usize);
             signal_render_now(physics: usize);
             set_timer(physics: usize, timer: usize);
             timer(physics: usize) -> *mut c_void;
-            thread_name() -> *const c_char;
             random_seed(physics: usize) -> u32;
             set_random_seed(physics: usize, seed: u32);
             random(physics: usize) -> f32;
@@ -1202,7 +1149,6 @@ mod tests {
             after_tick_hook() -> Option<fn()>;
             cts_processed() -> u32;
             current_ct() -> u32;
-            debug_out(text: *const c_char);
             read_ulong(file: usize, out: ShimOut<u32>) -> i32;
             read_bool(file: usize, out: ShimOut<bool>) -> i32;
             read_float(file: usize, out: ShimOut<f32>) -> i32;

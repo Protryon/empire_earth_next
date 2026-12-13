@@ -7,61 +7,51 @@ use super::civ_file_calls::CivFileContext;
 use ee_sim::units::player_civ::EeGameCivFields;
 
 impl CivFileContext {
-    /// The host applies the file to a live player. Only borrow the civilization
-    /// for one operation, releasing it before calls that can re-enter game code.
-    fn civilization(&mut self) -> &mut EeGameCivFields {
-        assert_ne!(self.player, 0, "civilization file requires a player");
-        let civ = ee_sim::units::player_objects::civilization_of(self.player as u64);
-        // SAFETY: the application owns the player's civilization for this host
-        // operation. The borrow cannot outlive the exclusive context borrow.
-        unsafe { &mut *civ }
+    /// Each file operation resolves its player again. A context can outlive
+    /// a player removed by an earlier upgrade callback.
+    fn edit_civ<R: Default>(&self, edit: impl FnOnce(&mut EeGameCivFields) -> R) -> R {
+        ee_sim::units::player_objects::with_player_civ_mut(self.player as u64, |_, civ| edit(civ)).unwrap_or_default()
     }
 }
 
 pub(crate) fn civf_civ_set_name(ctx: &mut CivFileContext) {
     let name = crate::gamecpp::wstr::bytes(ctx.name.0);
-    let civ = ctx.civilization();
-    civ.mName.assign_bytes(&name);
-    civ.mUnchanged = false;
+    ctx.edit_civ(|civ| {
+        civ.mName.assign_bytes(&name);
+        civ.mUnchanged = false;
+    });
 }
 
 pub(crate) fn civf_civ_clear(ctx: &mut CivFileContext) {
-    ctx.civilization().mPurchasedUpgrades.clear();
+    ctx.edit_civ(|civ| civ.mPurchasedUpgrades.clear());
 }
 
 pub(crate) fn civf_civ_points_to_max(ctx: &mut CivFileContext) {
-    let civ = ctx.civilization();
-    civ.mAvailablePoints = civ.mMaxPoints;
+    ctx.edit_civ(|civ| civ.mAvailablePoints = civ.mMaxPoints);
 }
 
 pub(crate) fn civf_civ_set_points_and_max(ctx: &mut CivFileContext, points: u64) {
-    let civ = ctx.civilization();
-    civ.mMaxPoints = points as u32;
-    civ.mAvailablePoints = points as u32;
+    ctx.edit_civ(|civ| {
+        civ.mMaxPoints = points as u32;
+        civ.mAvailablePoints = points as u32;
+    });
 }
 
 pub(crate) fn civf_civ_set_points(ctx: &mut CivFileContext) {
-    ctx.civilization().mAvailablePoints = 0;
+    ctx.edit_civ(|civ| civ.mAvailablePoints = 0);
 }
 
 pub(crate) fn civf_civ_max_points(ctx: &mut CivFileContext) -> u64 {
-    u64::from(ctx.civilization().mMaxPoints)
+    ctx.edit_civ(|civ| u64::from(civ.mMaxPoints))
 }
 
-/// CanAfford always writes the cost, even for a free buy that exceeds the budget.
 pub(crate) fn civf_civ_cost(ctx: &mut CivFileContext, upgrade: u32) -> u32 {
-    let mut cost = 0;
-    let civ = core::ptr::from_mut(ctx.civilization());
-    crate::civilization::ee_gamecpp_civ_can_afford(civ.cast(), upgrade, &mut cost);
-    cost
+    let allow = crate::civilization::allow_custom();
+    ctx.edit_civ(|civ| crate::civilization::price(civ, upgrade, allow).1)
 }
 
 pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {
-    let player = ctx.player as u64;
-    let civ = core::ptr::from_mut(ctx.civilization());
-    // SAFETY: the same live player's distinct RTS record. Copy the ID before buying.
-    let id = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID };
-    crate::civilization::ee_gamecpp_civ_buy(civ.cast(), upgrade, id as i32, true);
+    crate::civilization::buy_for_player(ctx.player as u64, upgrade);
 }
 
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the

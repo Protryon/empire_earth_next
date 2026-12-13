@@ -187,25 +187,6 @@ pub(crate) fn redraw_all() {
     crate::frame::request_redraw();
 }
 
-/// A `GEFont`'s head (lle/GEFont.h): `UReferenceCounter`, then its Rust font.
-#[repr(C)]
-struct GeFontHead {
-    counter: ee_base::record_head::UReferenceCounterHead,
-    rust: *const ee_render::ge::smallobj::EeGeFont,
-}
-
-/// `font->GetHeight()`.
-pub(crate) fn font_height(font: *mut c_void) -> i32 {
-    if font.is_null() {
-        return 0;
-    }
-    // SAFETY: a live GEFont (its head)
-    unsafe {
-        let r = (*(font as *const GeFontHead)).rust;
-        ee_render::ge::smallobj::ee_ge_font_value(r, ee_render::ge::smallobj::EeGeFontValue::Height)
-    }
-}
-
 /// The trigger tab's statements (`EE_SCREENS_SETSX_*`, 400..).
 pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
     match op {

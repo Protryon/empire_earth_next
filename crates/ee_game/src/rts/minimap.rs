@@ -16,7 +16,9 @@ use ee_sim::world::cxx::EeCxxMap;
 
 use crate::app::minimap::EeAppMiniMap;
 
-use super::{EeCxxGeSurface, EeCxxGeTexture, EeCxxTsSection};
+use super::{EeCxxGeSurface, EeCxxGeTexture};
+use ee_base::ts::safe::OwnedSection;
+use std::sync::Arc;
 
 /// `RTSMiniMap`'s members (`ee/EEMiniMap.h`), in the class's order: a base of the class.
 #[repr(C)]
@@ -40,8 +42,8 @@ pub struct EeRtsMiniMapFields {
     pub mUnitSurface: *mut EeCxxGeSurface,
     /// the 0x40 x 0x40 battle-flag grid (Rust's allocation)
     pub mBattleFlags: Option<Box<[u8; FLAGS_BYTES]>>,
-    pub mTerrainCriticalSection: *mut EeCxxTsSection,
-    pub mUnitCriticalSection: *mut EeCxxTsSection,
+    pub mTerrainCriticalSection: Option<Arc<OwnedSection>>,
+    pub mUnitCriticalSection: Option<Arc<OwnedSection>>,
     /// the unit layer's locked pixels (EEMiniMap; untouched by the constructor)
     pub mPixels: *mut u16,
     pub mPixelsPerRow: i32,
@@ -85,8 +87,6 @@ pub trait MiniMapGe {
     fn surf_clear_black(&mut self, surface: usize);
     fn surf_dereference(&mut self, surface: usize);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
-    fn section_new(&mut self) -> *mut c_void;
-    fn section_free(&mut self, section: *mut c_void);
 }
 
 const OK: i32 = 0;
@@ -158,9 +158,9 @@ pub fn construct<G: MiniMapGe>(g: &mut G, m: &mut EeRtsMiniMapFields, player: us
     m.mUnitSurface = unit_surface.cast();
     g.verify(r == OK, 124, b"theResult == keseOK");
     g.surf_clear_black(m.mUnitSurface as usize);
-    m.mTerrainCriticalSection = g.section_new().cast();
+    m.mTerrainCriticalSection = Some(Arc::new(OwnedSection::default()));
     g.verify(true, 131, b"TSScheduler::CreateCriticalSection(this->mTerrainCriticalSection) == keseOK");
-    m.mUnitCriticalSection = g.section_new().cast();
+    m.mUnitCriticalSection = Some(Arc::new(OwnedSection::default()));
     g.verify(true, 132, b"TSScheduler::CreateCriticalSection(this->mUnitCriticalSection) == keseOK");
     m.mBattleFlagsWidth = 0x40;
     m.mBattleFlagsHeight = 0x40;
@@ -179,8 +179,8 @@ fn setup_texture<G: MiniMapGe>(g: &mut G, t: usize, filter: u32) {
 
 /// `RTSMiniMap::~RTSMiniMap`: the locks, the textures, the unit layer, the battle-flag grid.
 pub fn destruct<G: MiniMapGe>(g: &mut G, m: &mut EeRtsMiniMapFields) {
-    g.section_free(m.mTerrainCriticalSection.cast());
-    g.section_free(m.mUnitCriticalSection.cast());
+    m.mTerrainCriticalSection = None;
+    m.mUnitCriticalSection = None;
     g.texture_dereference(m.mTerrainTexture as usize);
     g.texture_dereference(m.mWorldTexture as usize);
     g.surf_dereference(m.mUnitSurface as usize);
@@ -268,13 +268,6 @@ pub(crate) mod ffi {
                 ee_base::error::verify_bytes(b"C:\\EEX\\RTS Engine\\Map\\RTSMiniMap.cpp", line, expression);
             }
         }
-        fn section_new(&mut self) -> *mut c_void {
-            ee_base::ts::ee_ts_section_new().cast()
-        }
-        fn section_free(&mut self, section: *mut c_void) {
-            // SAFETY: a section the constructor made
-            crate::gamecpp::ts_section_free(section as usize)
-        }
     }
 
     pub(crate) fn ee_rts_minimap_construct(player: *mut c_void, screen: *mut c_void) -> Box<EeRtsMiniMapFields> {
@@ -348,12 +341,6 @@ mod tests {
         fn verify(&mut self, ok: bool, line: u32, _: &'static [u8]) {
             self.lines.push((ok, line));
         }
-        fn section_new(&mut self) -> *mut c_void {
-            0x99 as *mut c_void
-        }
-        fn section_free(&mut self, s: *mut c_void) {
-            self.calls.push(format!("free({:#x})", s as usize));
-        }
     }
 
     #[test]
@@ -371,9 +358,16 @@ mod tests {
         assert_eq!((r.mViewingPlayer as usize, r.mUnitSurface as usize), (2, 0x70));
         let flags = r.mBattleFlags.as_ref().unwrap();
         assert!(flags.iter().all(|&b| b == 0));
+        let terrain = Arc::downgrade(r.mTerrainCriticalSection.as_ref().unwrap());
+        let units = Arc::downgrade(r.mUnitCriticalSection.as_ref().unwrap());
+        let guard = r.mTerrainCriticalSection.as_ref().unwrap().lock();
         g.calls.clear();
         destruct(&mut g, &mut r);
-        assert_eq!(g.calls, ["free(0x99)", "free(0x99)", "deref(0x50)", "deref(0x51)", "sderef(0x70)"]);
+        assert!(units.upgrade().is_none());
+        assert!(terrain.upgrade().is_some());
+        drop(guard);
+        assert!(terrain.upgrade().is_none());
+        assert_eq!(g.calls, ["deref(0x50)", "deref(0x51)", "sderef(0x70)"]);
         assert!(r.mBattleFlags.is_none());
         ping(&mut r, Ge2DPoint::default());
     }

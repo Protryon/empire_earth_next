@@ -36,12 +36,12 @@ impl ActionHost for Host {
                 EE_SCREENS_ACTION_REFERENCE => crate::screens::obj_direct::ref_reference(a as usize),
                 EE_SCREENS_ACTION_DEREFERENCE => crate::screens::obj_direct::ref_release(a as usize),
                 EE_SCREENS_ACTION_RUN => {
-                    assert_eq!((*a).head.mClass, 0, "unexpected action class");
-                    crate::screens::game_actions_ffi::ee_screens_ga_run(&mut (*a).ga);
+                    assert_eq!((*a).action.class, 0, "unexpected action class");
+                    crate::screens::game_actions_ffi::ee_screens_ga_run(&mut (*a).fields);
                 }
                 // (+0x08, the undo: empty in every action)
                 EE_SCREENS_ACTION_UNDO => {}
-                EE_SCREENS_ACTION_UNDOABLE => return u32::from((*a).head.mIsUndoable),
+                EE_SCREENS_ACTION_UNDOABLE => return u32::from((*a).action.is_undoable),
                 _ => {}
             }
         }

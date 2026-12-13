@@ -84,7 +84,7 @@ fn complex_of(unit: usize) -> usize {
     r::complex_of(unit)
 }
 /// `unit->mUnitID` as a message value (an `unsigned long`).
-fn id_of(unit: usize) -> V {
+fn id_of(unit: usize) -> V<'static> {
     V::integer(r::rts(unit).mUnitID as i64)
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
@@ -96,11 +96,11 @@ fn unit_is(unit: usize, which: i32) -> bool {
     ee_units_uc_is(class_of(unit) as u64, which)
 }
 /// A `(long)` message value of a 64-bit argument.
-fn long(v: i64) -> V {
+fn long(v: i64) -> V<'static> {
     V::integer(v as i32 as i64)
 }
 /// A `GE2DPoint` message value.
-fn point(x: f32, y: f32) -> V {
+fn point(x: f32, y: f32) -> V<'static> {
     V { floats: [x, y, 0.0], is_float: true, ..V::integer(0) }
 }
 /// `gCommunications->ProcessLocalUserInput(EENewMRecord(kind, {values}), kSlotNone)`.

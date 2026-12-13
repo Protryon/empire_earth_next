@@ -121,11 +121,6 @@ pub(crate) fn path_add_directory(path: usize, s: usize) {
     unsafe { (*path).add_directory(file.as_file().as_spec(), true) }
 }
 
-/// `new FSPath` (Rust-made since LLE/UI round 13: ee_base path_obj.rs `path_object_new`; freed by its kind).
-pub(crate) fn path_new() -> usize {
-    path_obj::path_object_new() as usize
-}
-
 pub(crate) fn cem_path_new(index: u32) {
     slots::with_campaign_path(index, |path| *path = EeFsPath::default());
 }
@@ -325,20 +320,12 @@ pub(crate) fn cem_file_close() {
     cem_file().close();
 }
 
-/// `ee_gamecpp_entry_file_checksum(&EEScratch<FSFileSpec>(kScratchCampaignEditorDirectory), &UString(text +
-/// gScenarioExtension), 0)`: the campaign editor's scenario files' checksum.
+/// Checksum of the editor's selected scenario file.
 pub(crate) fn cem_file_checksum(t: EeScreensShimText) -> u64 {
     let mut pattern: Vec<u8> = c_text(t);
     pattern.pop();
     crate::screens::str_direct::scenario_extension(EeScreensShimOut::of(&mut pattern));
     let pattern = OwnedUString::from_bytes(&pattern);
-    let directory = spec_slot(S::kScratchCampaignEditorDirectory);
-    // SAFETY: the live scratch spec and this call's string
-    unsafe {
-        crate::gamecpp::entry::ee_gamecpp_entry_file_checksum(
-            directory.cast(),
-            core::ptr::from_ref(&pattern.0).cast(),
-            0,
-        ) as u64
-    }
+    let mut directory = CppFile(spec_slot(S::kScratchCampaignEditorDirectory).cast());
+    u64::from(crate::gamecpp::entry::directory_checksum(directory.as_file_mut(), pattern.as_cstr()))
 }

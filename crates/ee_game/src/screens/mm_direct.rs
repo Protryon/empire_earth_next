@@ -47,22 +47,6 @@ mod round13 {
         .expect("gMiniMap is initialized")
     }
 
-    struct TerrainGuard<'a>(&'a ee_base::ts::EeTsSection);
-
-    impl Drop for TerrainGuard<'_> {
-        fn drop(&mut self) {
-            self.0.leave(&ee_base::ts::PlatHost);
-        }
-    }
-
-    fn lock_terrain(map: &EeRtsMiniMapFields) -> Option<TerrainGuard<'_>> {
-        // SAFETY: the map owns this section from construction to destruction.
-        // The guard borrows the same map and releases exactly this section.
-        let section = unsafe { map.mTerrainCriticalSection.cast::<ee_base::ts::EeTsSection>().as_ref() }?;
-        section.enter(&ee_base::ts::PlatHost);
-        Some(TerrainGuard(section))
-    }
-
     /// `(width, height, rgba_pixels, camera_trapezoid_lines)` captured from `EEMiniMap`.
     pub(crate) type MinimapCapture = (u32, u32, Vec<u8>, [[f32; 4]; 4]);
 
@@ -70,7 +54,7 @@ mod round13 {
     /// `[[x0, y0, x1, y1]; 4]` for the iced HUD minimap seam (until Renderer R3.8 supplies a GPU texture).
     pub(crate) fn minimap_snapshot(window_w: u32, window_h: u32, rect_w: f32, rect_h: f32) -> Option<MinimapCapture> {
         with_map(|m| {
-            let _guard = lock_terrain(m);
+            let _guard = m.mTerrainCriticalSection.as_ref().map(|section| section.lock());
             let pixels = m.mRust.as_deref()?.composite_rgba();
             let lines = crate::screens::mini_map::camera_outline(
                 [m.mCorner0, m.mCorner1, m.mCorner2, m.mCorner3].map(|p| [p.x, p.y]),

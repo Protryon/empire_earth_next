@@ -212,6 +212,38 @@ pub(crate) struct GameOptionsM {
     mLock: *mut c_void,
 }
 
+impl GameOptionsM {
+    /// The editor numbers players from 1. Slot zero belongs to player 1.
+    pub(crate) fn player_mut(&mut self, id: i32) -> Option<&mut EeAppOptionsPlayerFields> {
+        let index = usize::try_from(id).ok()?.checked_sub(1)?;
+        self.mPlayers.get_mut(index).map(|slot| &mut slot.base)
+    }
+
+    pub(crate) fn fields_mut(&mut self) -> &mut EeAppOptionsFields {
+        &mut self.base
+    }
+}
+
+/// The registered `gWorld` storage is initialized as a `WorldM` at startup.
+/// Limit each access to a single local operation on the requested member.
+fn with_world_record<R>(apply: impl FnOnce(&mut WorldM) -> R) -> R {
+    apply(super::records::at_head_mut::<WorldM>(super::records::g_world(), 0))
+}
+
+pub fn world_units_first() -> usize {
+    with_world_record(|world| world.mUnits as usize)
+}
+
+/// Access one options record while its owner is live. The callback must
+/// finish the local edit before calling back into the world.
+pub(crate) fn with_world_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
+    with_world_record(|world| apply(&mut world.mGameOptions))
+}
+
+pub(crate) fn with_lobby_options<R>(apply: impl FnOnce(&mut GameOptionsM) -> R) -> R {
+    with_world_record(|world| apply(&mut world.mLobbyOptions))
+}
+
 /// `EEGameSettings` (ee/EEGamePreferences.h): the plain members' base, the options, the strings.
 #[repr(C)]
 struct GameSettingsM {
@@ -295,7 +327,6 @@ macro_rules! ee_refs {
 ee_refs! {
     gDifficultyLevel2 = gGamePreferences + pref!(mGameOptions.base.mDifficulty), "mSettings.mGameOptions.mDifficulty";
     gPlayerName = gGamePreferences + pref!(mPlayerName), "mSettings.mPlayerName";
-    gWonPlayerName = gGamePreferences + pref!(mSierraUserID), "mSettings.mSierraUserID";
     gHostedGameName = gGamePreferences + pref!(mSierraGameName), "mSettings.mSierraGameName";
     gLoadSavedGameName = gGamePreferences + pref!(mLastGameFile), "mSettings.mLastGameFile";
     gLoadScenarioName = gGamePreferences + pref!(mLastScenarioFile), "mSettings.mLastScenarioFile";
@@ -346,6 +377,27 @@ pub fn settings() -> *mut EeAppSettingsFields {
 pub fn with_pref<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
     // SAFETY: gGamePreferences' storage lives as long as the program; C++ and Rust use it on the same threads as before
     f(super::records::at_head_mut(settings() as usize, 0))
+}
+
+pub(crate) enum NetworkName {
+    Player,
+    Host,
+    Sierra,
+}
+
+/// Change one preference without borrowing the other fields of the live settings.
+pub(crate) fn set_network_name(which: NetworkName, value: &EeUWideStringObj) {
+    let preferences = gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>();
+    // SAFETY: these three string slots are initialized by init_game_settings.
+    // The UI action dispatch serializes their updates with other preference writes.
+    unsafe {
+        let target = match which {
+            NetworkName::Player => &mut (*preferences).mSettings.mPlayerName,
+            NetworkName::Host => &mut (*preferences).mSettings.mHostGameName,
+            NetworkName::Sierra => &mut (*preferences).mSettings.mSierraUserID,
+        };
+        target.assign(value);
+    }
 }
 
 /// `EEGamePreferences::mSettings`.
@@ -543,13 +595,25 @@ fn class_of(object: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn editor_options_reject_invalid_one_based_player_slots() {
+        let mut options = super::GameOptionsM::default();
+        for id in [i32::MIN, -1, 0, 17, i32::MAX] {
+            assert!(options.player_mut(id).is_none());
+        }
+        options.player_mut(1).unwrap().mColor = 7;
+        options.player_mut(16).unwrap().mEngine = 3;
+        assert_eq!(options.mPlayers[0].base.mColor, 7);
+        assert_eq!(options.mPlayers[15].base.mEngine, 3);
+    }
+
     use super::*;
 
     #[test]
     fn symbols_and_counts() {
         assert_eq!(OBJECTS.len(), 24);
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 22);
+        assert_eq!(REFS.len(), 21);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
         let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
         names.sort_unstable();

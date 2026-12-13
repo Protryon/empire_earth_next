@@ -20,7 +20,7 @@ use crate::units::goal_calls::{
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
 use crate::units::goal_obj::{ee_units_goal_dealloc, EeUnitsGoalBase};
-use crate::units::host_fwd::{cx, destroy_effect, world_float};
+use crate::units::host_fwd::{destroy_effect, world_float};
 use crate::units::rec::{with_stats, with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
@@ -481,15 +481,9 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                     Some((u.rts.mTileX, u.rts.mTileY, crate::units::rec::player_handle_in(w, u.rts.mPlayer)))
                 })?;
                 let pid = crate::units::host_fwd::player_id_of(ph);
-                (crate::host::game().ee_screens_aem_find)(
-                    (crate::host::game().g_ae_manager)().cast(),
-                    8,
-                    tx as f32,
-                    ty as f32,
-                    pid,
-                    false,
-                    null_mut(),
-                ) as usize as i64
+                crate::ids::AreaEffectHandle::opt_raw((crate::host::game().ee_screens_aem_find)(
+                    8, tx as f32, ty as f32, pid, false, None,
+                )) as i64
             }
             EE_UNITS_UC_PHYSICS_STEP => {
                 let kind = crate::units::uc_view::physics_model_kind(class_links(class)?.mPhysicsModel.raw())?;
@@ -1804,8 +1798,7 @@ pub(crate) unsafe fn cls(
                 0
             }
             crate::units::cls_status_host::EE_UNITS_CLS_ST_AREA_CLOAK => {
-                let list = std::ptr::addr_of_mut!((*cx(a)).mAffectingAreaEffects);
-                i64::from((crate::host::game().ee_screens_ael_apply_modifiers)(list.cast(), 3, 0, p(a)))
+                i64::from((crate::host::game().ee_screens_ael_apply_modifiers)(a as usize, 3, 0))
             }
             crate::units::cls_host::EE_UNITS_CLS_SET_LOCATION => {
                 crate::units::u12a_small::game::cu_set_location(a, io.p[0], io.p[1], io.p[2], false);

@@ -205,7 +205,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                 match op {
                     EE_CP_CENTER_EFFECT_COUNT => UnitRead::Done(u.map_or(0, |u| u.complex.mAreaEffects.len() as i64)),
                     EE_CP_CENTER_EFFECT_AT => {
-                        UnitRead::Done(u.map_or(0, |u| u.complex.mAreaEffects.items()[v[0] as usize] as usize as i64))
+                        UnitRead::Done(u.map_or(0, |u| u.complex.mAreaEffects.items()[v[0] as usize].raw() as i64))
                     }
                     EE_CP_PLAYER_UNIT_IS_BUILDING | EE_CP_PLAYER_IS_TRANSPORT | EE_CP_PLAYER_ACTION_CHANGED => {
                         UnitRead::Class(
@@ -366,8 +366,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             (o.mEpochEnd - o.mEpochStart + 1) as i64
         }
         EE_CP_PLAYER_RANDOM_RANGE => super::herd_world::random_long(v0, v1) as i64,
-        // SAFETY: `a` is a live `FSFile*` passed by the caller.
-        EE_CP_PLAYER_FILE_OPEN => b(unsafe { ee_base::fs::cppfile::file_is_open(p(a)) }),
+        EE_CP_PLAYER_FILE_OPEN => b(ee_base::fs::CppFile(p(a)).is_open()),
         EE_CP_PLAYER_AI_LEVEL => {
             // ee_data_rules_ai_level(the rules, the lobby's difficulty)
             let d = crate::world::view::world_options(true).mDifficulty as u32;

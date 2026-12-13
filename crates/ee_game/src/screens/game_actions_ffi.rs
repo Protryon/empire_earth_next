@@ -36,9 +36,7 @@ impl GaCpp for Cpp {
         if let Some(v) = direct_case(key, r, p, i, f) {
             return v;
         }
-        // SAFETY: both argument arrays live through the call. Cases that access the enclosing
-        // action receive its embedded fields. The standalone minimap path supplies its own point.
-        unsafe { sys::ee_screenscpp_ga(key, core::ptr::from_mut(r).cast(), p as *mut c_void, i, f) }
+        sys::ee_screenscpp_ga(key, r, p, i, f)
     }
 }
 
@@ -137,6 +135,11 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         }
         // the unit classes (of the unit p): the getters' members
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TYPE) => class()?.unit_type() as u32 as i32 as i64,
+        (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_LAND_BUILDING) => {
+            use ee_sim::units::cls_dispatch::{EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
+            let body = EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING].get(class()?.category() as usize);
+            i64::from(matches!(body, Some(1 | 3)))
+        }
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_CATEGORY) => class()?.category() as u32 as i64,
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_FAMILY) => class()?.family() as u32 as i64,
         (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_ANIMAL_ID) => {
@@ -274,8 +277,8 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             crate::gamecpp::records::pl_rts_mut(current()?.handle() as usize).mSlot = 0xfe;
             0
         }
-        // Rust's globals: gWonNet set, gCommunications set, cleared; gCameraFollowing cleared
-        _ if key == EE_SCREENS_GAH_N_WON => have!(gWonNet) as i64,
+        // Recorded EE1 calls have no connected service in AoC.
+        _ if matches!(key, EE_SCREENS_GAH_N_WON | EE_SCREENS_GAH_N_WON_CLEAR | EE_SCREENS_GAH_N_WON_REJOIN) => 0,
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_COMMS) => have!(gCommunications) as i64,
         _ if key == EE_SCREENS_GAH_N_CLEAR => {
             set!(gCommunications, std::ptr::null_mut());
@@ -376,14 +379,6 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             0
         }
         // the network's and the editor's statements the game's cases already make word for word
-        _ if key == EE_SCREENS_GAH_N_WON_CLEAR => {
-            crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
-            0
-        }
-        _ if key == EE_SCREENS_GAH_N_WON_REJOIN => {
-            crate::gamecpp::server_direct::won_call(ee_won_lobby::wonnet::EeWonNetCall::RejoinRoom, 0);
-            0
-        }
         _ if key == EE_SCREENS_GAH_N_DELETE => h(O::EntryDeleteCommunicationsKeep, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_NEW_CLIENT => h(O::EntryNewClient, 0, &[]),
         _ if key == EE_SCREENS_GAH_N_OPT_LOCK => h(O::EntryOptionsWriteLock, 0, &[]),
@@ -451,6 +446,16 @@ fn tech(key: u32, i: &[i64; 8]) -> Option<i64> {
 }
 
 impl GaHost for Host {
+    fn select_units(
+        &mut self,
+        _: &mut EeScreensGaFields,
+        rect: ee_base::math::types::GeRectangle,
+        ty: i32,
+        kind: u8,
+    ) -> usize {
+        crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(rect, ty, kind) as usize
+    }
+
     fn op(&mut self, op: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         ee_screens_gah_run(&mut Cpp, op, r, p, i, f)
     }
@@ -534,7 +539,7 @@ pub fn ee_screens_ga_select_units(
     unit_type: u32,
     patrol_group: i32,
 ) {
-    Ga::new(r, &mut Host).lasso_select(core::ptr::from_ref(rect) as usize, flags, unit_type, patrol_group)
+    Ga::new(r, &mut Host).lasso_select(*rect, flags, unit_type, patrol_group)
 }
 
 /// The build's `Build`.

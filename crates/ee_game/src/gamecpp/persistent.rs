@@ -33,22 +33,18 @@ pub(super) const PF_BEYOND_END: i64 = 0xa;
 pub struct Pf(pub P);
 
 // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
-#[allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref)]
+#[allow(clippy::unnecessary_cast)]
 impl Pf {
     fn f(self) -> CppFile {
         CppFile(self.0 as *mut c_void)
     }
-    fn mut_ref<'a, T>(v: *mut T) -> &'a mut T {
-        // SAFETY: `v` is a valid value (the callers' contract)
-        super::records::at_head_mut(v as usize, 0)
-    }
     /// `Read(unsigned long&)`
-    pub fn read_ulong(self, v: *mut u32) -> i64 {
-        self.f().read_u32(Self::mut_ref(v)) as i64
+    pub fn read_ulong(self, v: &mut u32) -> i64 {
+        self.f().read_u32(v) as i64
     }
     /// `Read(long&)`
-    pub fn read_long(self, v: *mut i32) -> i64 {
-        self.f().read_i32(Self::mut_ref(v)) as i64
+    pub fn read_long(self, v: &mut i32) -> i64 {
+        self.f().read_i32(v) as i64
     }
     /// `Read(unsigned short&)`
     pub fn read_u16(self, v: &mut u16) -> i64 {
@@ -66,12 +62,12 @@ impl Pf {
         self.f().read_u8(v) as i64
     }
     /// `Read(float&)`
-    pub fn read_f32(self, v: *mut f32) -> i64 {
-        self.f().read_f32(Self::mut_ref(v)) as i64
+    pub fn read_f32(self, v: &mut f32) -> i64 {
+        self.f().read_f32(v) as i64
     }
     /// `Read(bool&)`
-    pub fn read_bool(self, v: *mut bool) -> i64 {
-        self.f().read_bool(Self::mut_ref(v)) as i64
+    pub fn read_bool(self, v: &mut bool) -> i64 {
+        self.f().read_bool(v) as i64
     }
     /// `Read(char*, length, read)`: the result and the count read
     pub fn read_chars(self, out: &mut [u8]) -> (i64, u32) {
@@ -105,10 +101,6 @@ impl Pf {
     /// `Write(const bool&)`
     pub fn write_bool(self, v: bool) -> i64 {
         self.f().write_bool(v) as i64
-    }
-    /// `Write(const char*, length, written)`
-    pub fn write_chars(self, data: &[u8]) -> i64 {
-        self.f().write_text(data).0 as i64
     }
     /// `Write(const char*, length, written)`: the result and the count written
     pub fn write_chars_count(self, data: &[u8]) -> (i64, u32) {
@@ -246,21 +238,30 @@ pub fn new_object_chunk(tag: i64, object: P) -> P {
     Box::into_raw(Box::new(ObjectChunk { tag: tag as i32, object: object as *mut c_void, owned: true })) as P
 }
 
-/// `FSPersistentList::RegisterPersistent` of the prototypes Rust allocates (EERegisterPersistents' seed, camera, world
-/// and multiplayer).
-pub fn register_prototype(tag: i64) {
-    let p = match tag {
-        PS_TAG_SEED => new_seed(0),
-        PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
-        PS_TAG_WORLD => new_world(false),
-        PS_TAG_PLAYERS => super::persist_parts::new_players(false),
-        PS_TAG_CALAMITIES => super::persist_parts::new_calamities(),
-        PS_TAG_CHECKSUM => new_checksum(true),
-        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => new_object_chunk(tag, 0),
-        _ => new_multiplayer(),
+/// Each entry creates a fresh object on demand. Registration no longer
+/// allocates and stores an unused instance of every kind of save chunk.
+static TYPES: ee_base::fs::persistent_list::PersistentList<P> = ee_base::fs::persistent_list::PersistentList::new();
+
+pub(super) fn register_type(tag: i64) {
+    let create: fn() -> P = match tag {
+        PS_TAG_SEED => || new_seed(0),
+        PS_TAG_CAMERA => || new_camera(Ge3DPoint::default()),
+        PS_TAG_WORLD => || new_world(false),
+        PS_TAG_PLAYERS => || super::persist_parts::new_players(false),
+        PS_TAG_CALAMITIES => super::persist_parts::new_calamities,
+        PS_TAG_CHECKSUM => || new_checksum(true),
+        PS_TAG_MULTIPLAYER => new_multiplayer,
+        PS_TAG_MAP => || new_object_chunk(PS_TAG_MAP, new_object_for_tag(PS_TAG_MAP)),
+        PS_TAG_SCENARIO => || new_object_chunk(PS_TAG_SCENARIO, new_object_for_tag(PS_TAG_SCENARIO)),
+        PS_TAG_EFFECTS => || new_object_chunk(PS_TAG_EFFECTS, new_object_for_tag(PS_TAG_EFFECTS)),
+        PS_TAG_ENVIRONMENT => || new_object_chunk(PS_TAG_ENVIRONMENT, new_object_for_tag(PS_TAG_ENVIRONMENT)),
+        _ => return,
     };
-    // SAFETY: newly allocated persistent prototype
-    register_persistent(p as *mut c_void);
+    TYPES.register(tag as i32, create);
+}
+
+pub(super) fn unregister_types() {
+    TYPES.clear();
 }
 
 const _: () = assert!(
@@ -280,11 +281,6 @@ fn object(p: *mut c_void) -> *mut c_void {
 /// `EEEffectManager::mRust` (its one member, at offset 0: no vtable; EESaveLoad.cpp's static_assert).
 fn effects_rust(m: *mut c_void) -> *mut EeGfxEffectManager {
     *super::records::at_head_mut::<*mut EeGfxEffectManager>(m as P, 0)
-}
-
-/// A saved-game persistent's tag (`EEPersistent::mTagID`, its kind); 0 for none.
-pub fn ee_gamecpp_persistent_tag(p: *mut c_void) -> i32 {
-    tag_of(p as P)
 }
 
 /// A live (or NULL) saved-game persistent's tag.
@@ -314,29 +310,6 @@ pub fn chunk_object(p: P) -> P {
 /// A template chunk lets its object go (`mOwned = false`: its delete keeps the object).
 pub fn chunk_unown(p: P) {
     super::records::at_head_mut::<ObjectChunk>(p, 0).owned = false;
-}
-
-/// `CreateDefault` by kind (FSPersistentList's prototypes; kFSCppCalls, lle/FSMemoryFile.h): a new default object
-/// of the persistent's kind; NULL for none or an unknown tag.
-///
-/// # Safety
-/// `p` is NULL or a live `EEPersistent`.
-pub fn ee_gamecpp_persistent_create_default(p: *mut c_void) -> *mut c_void {
-    let tag = ee_gamecpp_persistent_tag(p) as i64;
-    (match tag {
-        _ if p.is_null() => 0,
-        PS_TAG_CHECKSUM => new_checksum(true),
-        PS_TAG_SEED => new_seed(0),
-        PS_TAG_CAMERA => new_camera(Ge3DPoint::default()),
-        PS_TAG_MAP | PS_TAG_SCENARIO | PS_TAG_EFFECTS | PS_TAG_ENVIRONMENT => {
-            new_object_chunk(tag, new_object_for_tag(tag))
-        }
-        PS_TAG_PLAYERS => super::persist_parts::new_players(false),
-        PS_TAG_WORLD => new_world(false),
-        PS_TAG_MULTIPLAYER => new_multiplayer(),
-        PS_TAG_CALAMITIES => super::persist_parts::new_calamities(),
-        _ => 0,
-    }) as *mut c_void
 }
 
 /// `EEPTGeneric<unsigned long>`'s Load or Save: the value as 4 bytes; 0xe for a short read or write.
@@ -369,7 +342,7 @@ fn persistent_io(p: *mut c_void, major: u32, minor: u32, file: *mut c_void, save
     if p.is_null() {
         return 0;
     }
-    match ee_gamecpp_persistent_tag(p) as i64 {
+    match tag_of(p as P) as i64 {
         PS_TAG_CHECKSUM if save => pc_save(p as P, Pf(file as P)),
         PS_TAG_CHECKSUM => pc_load(p as P, Pf(file as P)),
         PS_TAG_SEED => seed_io(p, file, save),
@@ -407,7 +380,7 @@ pub(crate) fn delete_handle(p: P) {
     if p == 0 {
         return;
     }
-    let tag = ee_gamecpp_persistent_tag(p as *mut c_void) as i64;
+    let tag = tag_of(p) as i64;
     match tag {
         PS_TAG_CHECKSUM => {
             let chunk = super::take_boxed::<ChecksumChunk>(p);
@@ -430,15 +403,6 @@ pub(crate) fn delete_handle(p: P) {
         PS_TAG_CALAMITIES => super::persist_parts::delete_calamities(p),
         _ => {}
     }
-}
-
-/// `delete` by kind (a template chunk deletes its object when it owns it); nothing for NULL or an unknown tag.
-///
-/// # Safety
-/// `p` is NULL or a live `EEPersistent` made by this module's `new_*` (or `persist_parts.rs`); it is gone after the
-/// call.
-pub unsafe fn ee_gamecpp_persistent_delete(p: *mut c_void) {
-    delete_handle(p as P);
 }
 
 // ------------------------------------------------------------------------- the memory files Rust makes
@@ -505,37 +469,44 @@ impl Drop for MemFile {
     }
 }
 
-/// `FSPersistentList::RegisterPersistent(p)` in pure Rust (registers the Rust `EeFsCppCalls` table first).
-fn register_persistent(p: *mut c_void) -> i32 {
-    use ee_base::fs::cppobj::{ee_fs_cpp_register, EeFsCppCalls};
-    use ee_base::fs::EeFsMemFile;
+/// The borrowed file is always dropped before the chunk is finalized.
+pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: u32, item: P) -> i32 {
+    chunk.save_persistent(major, minor, |payload| {
+        let file = MemFile::borrowed(payload);
+        let status = persistent_io(item as *mut c_void, major, minor, file.0 as *mut c_void, true);
+        if status == 0 {
+            Ok(tag_of(item))
+        } else {
+            Err(status)
+        }
+    })
+}
 
-    fn load(p: *mut c_void, ma: u32, mi: u32, d: &mut EeFsMemFile) -> i32 {
-        let mf = MemFile::borrowed(d);
-        persistent_io(p, ma, mi, mf.0 as *mut c_void, false)
-    }
-    fn save(p: *mut c_void, ma: u32, mi: u32, d: &mut EeFsMemFile) -> i32 {
-        let mf = MemFile::borrowed(d);
-        persistent_io(p, ma, mi, mf.0 as *mut c_void, true)
-    }
-
-    static CALLS: EeFsCppCalls = EeFsCppCalls {
-        new_mem_file: ee_base::fs::path_obj::new_memory_file,
-        create_default: ee_gamecpp_persistent_create_default,
-        load,
-        save,
-        tag: ee_gamecpp_persistent_tag,
-        delete: ee_gamecpp_persistent_delete,
-    };
-    ee_fs_cpp_register(&CALLS);
-    // SAFETY: the prototype was freshly allocated by register_prototype.
-    // Registration takes ownership, including deletion on a duplicate tag.
-    unsafe { ee_base::fs::cppobj::ee_fs_persistent_register_object(p) }
+pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P) -> i32 {
+    let mut object = None;
+    let result = chunk.load_persistent(&TYPES, &mut object, |item, major, minor, payload| {
+        let file = MemFile::borrowed(payload);
+        persistent_io(*item as *mut c_void, major, minor, file.0 as *mut c_void, false)
+    });
+    *out = object.unwrap_or_default();
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seed_chunk_keeps_the_tag_version_and_little_endian_payload_after_release() {
+        let mut chunk = ee_base::fs::EeFsChunk::new();
+        let seed = new_seed(0x1234_5678);
+        let status = save_chunk(&mut chunk, 3, 4, seed);
+        delete_handle(seed);
+        assert_eq!(status, 0);
+        assert_eq!((chunk.major, chunk.minor, chunk.tag), (3, 4, PS_TAG_SEED as i32));
+        assert_eq!(chunk.chunk_size, 4);
+        assert_eq!(chunk.payload().unwrap().contents(), &[0x78, 0x56, 0x34, 0x12]);
+    }
 
     #[test]
     fn dropping_a_borrowed_file_keeps_the_chunk_open_at_the_written_position() {

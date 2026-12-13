@@ -928,7 +928,7 @@ impl FillHost for GameFill<'_> {
         // the area effects' readers are game-only modules (screens civ_direct, area_effect_ffi)
         #[cfg(not(test))]
         for &item in list.items() {
-            let effect = item as usize;
+            let effect = item.raw();
             let template = crate::screens::civ_direct::ae_template(effect);
             let kind = crate::screens::area_effect_obj::tfields(template).mKind;
             if RO_AE_MORALE.contains(&(kind as i64)) {

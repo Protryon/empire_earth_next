@@ -79,14 +79,8 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
             crate::frame::request_redraw();
         }
         // ---- the fonts and the game's flags
-        EE_SCREENS_SEFMX_FONT_SMALL => {
-            let font = get!(gU531930);
-            set!(gSeplScreenFont, font)
-        }
-        EE_SCREENS_SEFMX_FONT_LARGE => {
-            let font = get!(gU531938);
-            set!(gSeplScreenFont, font)
-        }
+        EE_SCREENS_SEFMX_FONT_SMALL => crate::gamecpp::startup::select_editor_font(false),
+        EE_SCREENS_SEFMX_FONT_LARGE => crate::gamecpp::startup::select_editor_font(true),
         EE_SCREENS_SEFMX_FREE_CAMERA => set!(gFreeCamera, i[0] != 0),
         EE_SCREENS_SEFMX_B529065 => set!(gB529065, i[0] != 0),
         EE_SCREENS_SEFMX_B529066_OFF => set!(gB529066, false),
@@ -338,8 +332,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             }
             EE_SCREENS_SEFMX_TURN_YPR => {
                 let mut t = SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner());
-                // SAFETY: the transformation, held
-                ee_base::math::ffi::ee_ge_t_set_orientation(&mut *t, 4, f[0], f[1], f[2]);
+                t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
             }
             EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN => camera_turn(true, i[0] != 0),
             EE_SCREENS_SEFMX_TURN_VIEW => camera_turn(false, false),

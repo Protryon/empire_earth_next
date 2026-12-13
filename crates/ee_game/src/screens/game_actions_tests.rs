@@ -13,6 +13,18 @@ struct Script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> {
 }
 
 impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> GaHost for Script<F> {
+    fn select_units(
+        &mut self,
+        r: &mut EeScreensGaFields,
+        rect: ee_base::math::types::GeRectangle,
+        ty: i32,
+        kind: u8,
+    ) -> usize {
+        let mut i = [i64::from(kind), i64::from(ty), 0, 0, 0, 0, 0, 0];
+        let mut f = [rect.left, rect.top, rect.right, rect.bottom, 0., 0., 0., 0.];
+        self.op(EE_SCREENS_GA_OP_SELECT_UNITS, r, 0, &mut i, &mut f) as usize
+    }
+
     fn op(&mut self, op: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         let args = format!("{op} {p:#x} {:?}", &i[..4]);
         let ret = (self.answer)(op, p, i, f);
@@ -66,16 +78,22 @@ fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
 fn the_lasso_picks_its_message_by_type_and_flags() {
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_LASSO);
     let mut seen = Vec::new();
-    let mut h = script(|op, _, i, _| match op {
+    let mut h = script(|op, _, i, f| match op {
         EE_SCREENS_GA_OP_CLASS_COUNT => 0x300,
         EE_SCREENS_GA_OP_SELECT_UNITS => {
+            assert_eq!(f[..4], [11., 22., 33., 44.]);
             seen.push((i[0], i[1]));
             0x77
         }
         _ => 0,
     });
     for (flags, ty) in [(0, 5u32), (2, 5), (1, 5), (4, 5), (1, 0xffff_ffff), (0, 0xdf)] {
-        Ga::new(&mut r, &mut h).lasso_select(0x55, flags, ty, 9);
+        Ga::new(&mut r, &mut h).lasso_select(
+            ee_base::math::types::GeRectangle { left: 11., top: 22., right: 33., bottom: 44. },
+            flags,
+            ty,
+            9,
+        );
     }
     drop(h);
     assert_eq!(seen, vec![(0x4e, 5), (0x50, 5), (0x4f, 5), (0x4e, 5), (0x4f, 0)]);
@@ -165,6 +183,16 @@ struct EditorScript {
 }
 
 impl GaHost for EditorScript {
+    fn select_units(
+        &mut self,
+        _: &mut EeScreensGaFields,
+        _: ee_base::math::types::GeRectangle,
+        _: i32,
+        _: u8,
+    ) -> usize {
+        unreachable!("editor uses its own selection messages")
+    }
+
     fn op(&mut self, op: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], _f: &mut [f32; 8]) -> i64 {
         self.log.push(format!("{op} {p:#x} {:?}", &i[..2]));
         if op == EE_SCREENS_GA_OP_ACTION {
@@ -316,15 +344,16 @@ fn ambient_area_uses_the_paint_record_after_the_action_header() {
     use super::editor_actions::{PaintRef, SePaintKind};
 
     let paint = PaintRef::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-    let mut action = RustAction { head: Default::default(), ga: EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_PAINT) };
-    action.ga.mPaint = Some(paint.clone());
+    let mut action =
+        RustAction { action: Default::default(), fields: EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_PAINT) };
+    action.fields.mPaint = Some(paint.clone());
     let owner = core::ptr::from_mut(&mut action) as usize;
     assert_ne!(ga_fields(owner) as usize, owner);
-    assert_eq!(ga_fields(owner), core::ptr::from_mut(&mut action.ga));
+    assert_eq!(ga_fields(owner), core::ptr::from_mut(&mut action.fields));
 
     let mut host = editor_script();
     host.queued = 1;
     let area = [0, 127, 127, 0];
-    assert!(Ga::new(&mut action.ga, &mut host).paint_set_area(area));
+    assert!(Ga::new(&mut action.fields, &mut host).paint_set_area(area));
     assert_eq!(host.calls, vec![GaEditorCall::PaintSetArea(paint, area)]);
 }

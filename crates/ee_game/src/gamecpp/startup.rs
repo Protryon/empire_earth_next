@@ -12,7 +12,7 @@
 
 use crate::gamecpp::pobj;
 use std::ffi::{c_void, CStr};
-use std::sync::atomic::{AtomicI32, AtomicI64, AtomicPtr, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
@@ -100,62 +100,56 @@ pub(crate) fn global_font(k: usize) -> (u8, bool, i64) {
     (family, bold, size)
 }
 
-/// Dialog wrapping uses the measured Tahoma 16 cell height, which can differ
-/// from the requested point size. Keep only the scalar after publishing the font.
-static DIALOG_FONT_HEIGHT: AtomicI32 = AtomicI32::new(0);
+/// Only the dialog and the two editor layouts use platform cell heights.
+/// Iced looks up names and sizes through `global_font` and owns its glyphs.
+const FONT_TAHOMA16: usize = 31;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct LayoutHeights {
+    dialog: i32,
+    small: i32,
+    large: i32,
+    editor: i32,
+}
+
+impl LayoutHeights {
+    fn measure(mut height: impl FnMut(u16, bool, i32) -> i32) -> Self {
+        let mut cell = |k| {
+            let (family, bold, size) = global_font(k);
+            height(FONT_FAMILY_NAMES[family as usize] as u16, bold, -(size as i32))
+        };
+        Self { small: cell(FONT_U531930), large: cell(FONT_U531938), dialog: cell(FONT_TAHOMA16), editor: 0 }
+    }
+
+    fn select_editor(&mut self, large: bool) {
+        self.editor = if large { self.large } else { self.small };
+    }
+}
+
+static HEIGHTS: std::sync::LazyLock<std::sync::Mutex<LayoutHeights>> = std::sync::LazyLock::new(Default::default);
+
+fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
+    let Some(text) = ee_base::util::strings::resource_string(resource) else {
+        ee_base::error::ee_error_record_native(1814);
+        return 0;
+    };
+    let face = text.as_bytes();
+    ee_base::plat_ui::font::create_font(face, height, bold, false, false, true).map_or(0, |font| font.metrics().height)
+}
 
 #[cfg(not(test))]
 pub(crate) fn dialog_font_height() -> f32 {
-    DIALOG_FONT_HEIGHT.load(Ordering::Acquire) as f32
+    HEIGHTS.lock().unwrap().dialog as f32
 }
 
-fn is_dialog_font(k: usize) -> bool {
-    core::ptr::eq(font_slot(k), &super::globals::gFontTahoma16)
+#[cfg(not(test))]
+pub(crate) fn select_editor_font(large: bool) {
+    HEIGHTS.lock().unwrap().select_editor(large);
 }
 
-/// The font globals in [`FONTS`] order (were Empire Earth.cpp's `kFonts`).
-fn font_slot(k: usize) -> &'static AtomicPtr<c_void> {
-    use super::globals as g;
-    [
-        &g::gFontArial8,
-        &g::gFontArial9,
-        &g::gU531930,
-        &g::gU531934,
-        &g::gU531938,
-        &g::gFontArial16,
-        &g::gFontArial18,
-        &g::gFontArial20,
-        &g::gFontArial24,
-        &g::gFontArial36,
-        &g::gFontArial48,
-        &g::gFontArial72,
-        &g::gFontArialBold8,
-        &g::gFontArialBold9,
-        &g::gFontArialBold10,
-        &g::gFontArialBold12,
-        &g::gFontArialBold14,
-        &g::gFontArialBold16,
-        &g::gFontTimesNewRoman9,
-        &g::gFontTimesNewRoman10,
-        &g::gFontTimesNewRoman12,
-        &g::gFontTimesNewRoman14,
-        &g::gFontCourier8,
-        &g::gFontCourier10,
-        &g::gFontCourier12,
-        &g::gFontCourier14,
-        &g::gFontTahoma8,
-        &g::gU531994,
-        &g::gFontTahoma10,
-        &g::gFontTahoma12,
-        &g::gFontTahoma14,
-        &g::gFontTahoma16,
-        &g::gFontTahoma18,
-        &g::gFontTahoma20,
-        &g::gFontTahoma24,
-        &g::gFontTahoma36,
-        &g::gFontTahoma48,
-        &g::gFontTahoma72,
-    ][k]
+#[cfg(not(test))]
+pub(crate) fn editor_font_height() -> f32 {
+    HEIGHTS.lock().unwrap().editor as f32
 }
 
 /// The game's timer (was Empire Earth.cpp's `sTimer`, 0x5319ec): a `TMTimer*`, made with the game objects and
@@ -200,19 +194,6 @@ pub fn startup_strtoul(text: &[u8]) -> u32 {
     } else {
         value
     }
-}
-
-/// Clear a graphics-owned slot before the final release. A repeated shutdown has
-/// no reference to release, even after a partial graphics startup.
-fn take_font<T>(slot: &AtomicPtr<T>) -> Option<P> {
-    let ptr = slot.swap(core::ptr::null_mut(), Ordering::Relaxed);
-    (!ptr.is_null()).then_some(ptr as P)
-}
-
-/// The fonts' release order (EEGraphicsShutdown): the Times New Roman fonts first, then the others in creation
-/// order.
-fn font_release_order() -> impl Iterator<Item = usize> {
-    (18..22).chain(0..18).chain(22..38)
 }
 
 /// `GERectangle(origin, end)`: the top left and the bottom right corners.
@@ -409,7 +390,7 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool 
         ee_gamecpp_startup_thread_fp();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
-        let r = exec_startup(StartupCmd::InitInput(window as P, super::globals::have!(gResource)));
+        let r = exec_startup(StartupCmd::InitInput(window != 0, super::globals::have!(gResource)));
         verify(r == KESE_OK, 823);
         ee_gamecpp_startup_thread_fp();
         if !ee_gamecpp_startup_sounds() {
@@ -435,10 +416,8 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool 
 }
 
 /// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
-/// objects and every UI font; the graphics shutdown registered.
+/// objects and the layout font measurements. Register graphics shutdown.
 pub fn ee_gamecpp_startup_graphics() {
-    let resource_name = super::OwnedPtr::new(super::str_new(), super::str_free);
-    let mut font_name = ee_base::ustring::OwnedUString::from_bytes(b"");
     super::app_direct_ops::new_texture_manager();
     verify(crate::gamecpp::globals::have!(gTextureManager), 1332);
     ee_gamecpp_startup_video_mode(640, 480, (crate::gamecpp::records::settings().mGameBitDepth as i64) as u32, true);
@@ -450,20 +429,8 @@ pub fn ee_gamecpp_startup_graphics() {
     render_states(screen(), true);
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
-    let mut family = usize::MAX;
-    for (k, &(f, bold, size, line)) in FONTS.iter().enumerate() {
-        if f as usize != family {
-            family = f as usize;
-            super::wstr::resource(resource_name.0, FONT_FAMILY_NAMES[family] as i32 as i64);
-            font_name.assign_bytes(super::wstr::obj(resource_name.0).bytes());
-        }
-        let (font, height) = super::app_direct_ops::font_create(&font_name, bold, size);
-        if is_dialog_font(k) {
-            DIALOG_FONT_HEIGHT.store(height, Ordering::Release);
-        }
-        font_slot(k).store(font, Ordering::Relaxed);
-        verify(!font.is_null(), line);
-    }
+    let heights = LayoutHeights::measure(platform_cell_height);
+    *HEIGHTS.lock().unwrap() = heights;
     let r = register_shutdown(graphics_shutdown);
     verify(r == KESE_OK, 1526);
 }
@@ -475,7 +442,6 @@ pub fn ee_gamecpp_startup_persistents() {
         PS_TAG_CALAMITIES, PS_TAG_CAMERA, PS_TAG_CHECKSUM, PS_TAG_EFFECTS, PS_TAG_ENVIRONMENT, PS_TAG_MAP,
         PS_TAG_MULTIPLAYER, PS_TAG_PLAYERS, PS_TAG_SCENARIO, PS_TAG_SEED, PS_TAG_WORLD,
     };
-    // (every prototype is Rust's: player/tech rounds 11, 12, 13)
     for tag in [
         PS_TAG_CHECKSUM,
         PS_TAG_SEED,
@@ -489,21 +455,14 @@ pub fn ee_gamecpp_startup_persistents() {
         PS_TAG_CALAMITIES,
         PS_TAG_ENVIRONMENT,
     ] {
-        super::persistent::register_prototype(tag);
+        super::persistent::register_type(tag);
     }
     let r = ee_base::util::system::register_shutdown_fn(shutdown_persistents) as i64;
     verify(r == KESE_OK, 1863);
 }
 
 fn shutdown_persistents(_: bool) {
-    loop {
-        let p = ee_base::fs::persistent_list::ee_fs_persistent_take();
-        if p.is_null() {
-            break;
-        }
-        // SAFETY: live persistent object registered via FSPersistentList
-        super::persistent::delete_handle(p as P);
-    }
+    super::persistent::unregister_types();
 }
 
 /// CreatePlaneModels: the effects' plane models, made with the render objects' rasterizer.
@@ -752,31 +711,26 @@ pub fn ee_gamecpp_startup_menu_screen() {
     r.set_wait_for_vsync(super::records::settings().mWaitForVSync);
 }
 
-/// EEGraphicsShutdown: the models, textures and fonts released, the start-up video mode restored, the game window
+/// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
 /// destroyed, the render objects and the texture and model managers deleted.
 enum StartupCmd {
-    InitInput(P, bool),
+    InitInput(bool, bool),
     GraphicsShutdown,
-    WonFree(*mut c_void),
     TexmanRefreshAll,
 }
 
 fn exec_startup(cmd: StartupCmd) -> i64 {
-    // SAFETY: live startup/shutdown manager, input, WON, and physics globals
+    // SAFETY: the live startup/shutdown texture manager
     unsafe {
         match cmd {
-            StartupCmd::InitInput(window, has_resource) => {
-                i64::from(ee_base::input::system::initialize_globals(window as *mut c_void, has_resource, 100, 250))
+            StartupCmd::InitInput(has_window, has_resource) => {
+                i64::from(ee_base::input::system::initialize_globals(has_window, has_resource, 100, 250))
             }
             StartupCmd::GraphicsShutdown => {
                 ee_render::model_cache::cache().remove_all();
                 let tm =
                     *(super::globals::get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
                 ee_render::ge::texobj::ee_ge_texman_remove_all(tm);
-                0
-            }
-            StartupCmd::WonFree(won) => {
-                ee_won_lobby::wonnet::ee_won_wonnet_free(won.cast());
                 0
             }
             StartupCmd::TexmanRefreshAll => {
@@ -792,12 +746,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     exec_startup(StartupCmd::GraphicsShutdown);
     super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
     super::app_direct_ops::screen_release_window();
-    DIALOG_FONT_HEIGHT.store(0, Ordering::Release);
-    for k in font_release_order() {
-        if let Some(font) = take_font(font_slot(k)) {
-            super::release_counted(font);
-        }
-    }
+    *HEIGHTS.lock().unwrap() = LayoutHeights::default();
     super::utilities::display_clear();
     super::app_direct_ops::delete_game_window();
     ee_render::gfx::effect_batch::release_vertices();
@@ -824,9 +773,6 @@ fn shut_down_physics(quit_thread: impl FnOnce(), clear_global: impl FnOnce(), de
 pub fn ee_gamecpp_startup_shutdown_threads() {
     stop_physics_timer();
     super::comm_delete(false);
-    let won = crate::gamecpp::globals::get!(gWonNet);
-    crate::gamecpp::globals::set!(gWonNet, core::ptr::null_mut());
-    exec_startup(StartupCmd::WonFree(won));
     crate::rts::mouse_pointer::post(0x402, core::ptr::null_mut());
     while crate::rts::mouse_pointer::shown() {
         ee_base::plat_core::time::PlatSleep(1);
@@ -836,8 +782,7 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
     let rts = crate::gamecpp::records::physics_rts(physics as P);
     shut_down_physics(
         || {
-            // SAFETY: the scheduler owns this thread until physics destruction below.
-            let thread = unsafe { rts.mThread.as_ref() }.expect("live physics thread");
+            let thread = rts.mThread.as_deref().expect("live physics thread");
             let done = rts.mThreadDone.as_deref().expect("physics completion event");
             thread.post(
                 &ee_base::ts::PlatHost,
@@ -1757,32 +1702,27 @@ mod tests {
     }
 
     #[test]
-    fn a_graphics_font_slot_yields_its_reference_once_per_startup() {
-        let slot = AtomicPtr::new(core::ptr::null_mut());
-        assert_eq!(take_font(&slot), None);
-        for storage in &mut [0_u8, 1] {
-            let ptr = core::ptr::from_mut(storage);
-            slot.store(ptr, Ordering::Relaxed);
-            assert_eq!(take_font(&slot), Some(ptr as P));
-            assert!(slot.load(Ordering::Relaxed).is_null());
-            assert_eq!(take_font(&slot), None);
-        }
+    fn layouts_use_measured_cell_heights_and_editor_selection() {
+        let mut requests = Vec::new();
+        let mut heights = LayoutHeights::measure(|family, bold, height| {
+            requests.push((family, bold, height));
+            2 - height
+        });
+        assert_eq!(requests, [(1, false, -10), (1, false, -14), (4, false, -16)]);
+        assert_eq!(heights.dialog, 18);
+        assert_eq!(heights.editor, 0);
+        heights.select_editor(false);
+        assert_eq!(heights.editor, 12);
+        heights.select_editor(true);
+        assert_eq!(heights.editor, 16);
+        let empty = LayoutHeights::measure(|_, _, _| 0);
+        assert_eq!(empty, LayoutHeights::default());
     }
 
     #[test]
-    fn dialog_metric_uses_only_regular_tahoma_16() {
-        let fonts: Vec<_> = (0..FONTS.len()).filter(|&k| is_dialog_font(k)).map(global_font).collect();
-        assert_eq!(fonts, [(3, false, 16)]);
-    }
-
-    #[test]
-    fn font_slots_and_folders() {
-        let mut slots: Vec<usize> = (0..FONTS.len()).map(|k| font_slot(k) as *const _ as usize).collect();
-        slots.sort_unstable();
-        slots.dedup();
-        assert_eq!(slots.len(), 38);
-        assert!(core::ptr::eq(font_slot(0), &super::super::globals::gFontArial8));
-        assert!(core::ptr::eq(font_slot(37), &super::super::globals::gFontTahoma72));
+    fn font_catalog_and_folders() {
+        assert_eq!(global_font(0), (0, false, 8));
+        assert_eq!(global_font(37), (3, false, 72));
         assert_eq!(STARTUP_FOLDERS[0].to_bytes(), b"data\\");
         assert_eq!(STARTUP_FOLDERS[5].to_bytes(), b"Users\\default\\");
     }
@@ -1793,12 +1733,6 @@ mod tests {
         for w in FONTS.windows(2) {
             assert!(w[1].3 > w[0].3);
         }
-        let order: Vec<usize> = font_release_order().collect();
-        assert_eq!(order.len(), 38);
-        assert_eq!(&order[..5], &[18, 19, 20, 21, 0]);
-        let mut sorted = order.clone();
-        sorted.sort();
-        assert_eq!(sorted, (0..38).collect::<Vec<_>>());
     }
 
     #[test]

@@ -4,10 +4,10 @@
 //! Each function follows the original member's steps: the same platform calls in the same order with the same
 //! arguments, and the same native errors recorded.
 
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_int, c_void, CStr};
 use std::ptr;
 
-use crate::ustring::{ee_ustring_assign, find_backwards};
+use crate::ustring::find_backwards;
 
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::status;
@@ -637,6 +637,9 @@ impl EeFsSpec {
         if self.file_access & FS_ACCESS_READ == 0 {
             return (code::NOT_READABLE, 0);
         }
+        if u32::try_from(out.len()).is_err() {
+            return (status::FAILED, 0);
+        }
         let (ok, count) = file_read(self.handle.cast(), out);
         if count == 0 {
             if ok {
@@ -651,7 +654,7 @@ impl EeFsSpec {
     /// The scalar `Read`s: `out.len()` bytes into `out`; kErrorFailed on a short read that reported OK.
     pub fn read_value_bytes(&self, out: &mut [u8]) -> i32 {
         let (result, read) = self.read_bytes(out);
-        if read != out.len() as u32 && result == status::OK {
+        if read as usize != out.len() && result == status::OK {
             return status::FAILED;
         }
         result
@@ -724,8 +727,9 @@ impl EeFsSpec {
         if self.file_access & 6 == 0 {
             return (code::NOT_WRITABLE, 0);
         }
+        let Ok(expected) = u32::try_from(data.len()) else { return (status::FAILED, 0) };
         let (ok, count) = file_write(self.handle.cast(), data);
-        if !ok || count != data.len() as u32 {
+        if !ok || count != expected {
             record_native();
             return (code::NATIVE_ERROR, count);
         }
@@ -736,39 +740,6 @@ impl EeFsSpec {
     pub fn write_value_bytes(&self, data: &[u8]) -> i32 {
         self.write_bytes(data).0
     }
-}
-
-// ---- the mixer's calls on a sound's C++ file (LLE/UI round 7: were File System.cpp's ee_mixercpp_* shims)
-
-/// `spec->GetVolume() + spec->GetDirectory() + spec->GetFile()` into `out` (cut to `capacity` with its NUL, as
-/// `snprintf`'s `%s`).
-///
-/// # Safety
-/// `spec` is a live `FSFileSpec`, `out` writable for `capacity` bytes.
-pub unsafe fn full_path(spec: *const c_void, out: *mut c_char, capacity: usize) {
-    if capacity == 0 {
-        return;
-    }
-    let s = &*(spec as *const EeFsSpec);
-    let mut at = 0;
-    for part in [s.volume.bytes(), s.directory.bytes(), s.file.bytes()] {
-        for &c in part {
-            if at + 1 >= capacity {
-                break;
-            }
-            *out.add(at) = c as c_char;
-            at += 1;
-        }
-    }
-    *out.add(at) = 0;
-}
-
-/// `spec->GetFile()`'s text.
-///
-/// # Safety
-/// `spec` is a live `FSFileSpec`.
-pub unsafe fn file_name(spec: *const c_void) -> *const c_char {
-    (*(spec as *const EeFsSpec)).file.string()
 }
 
 /// Safe helper for downstream crates (e.g. `ee_audio`): reads a live `FSFileSpec` (disk or memory file)
@@ -979,79 +950,6 @@ fn lock_file(s: &EeFsSpec, on: bool) -> i32 {
     status::OK
 }
 
-// ------------------------------------------------------------------------------------------- FSBasicFile / FSFileSpec FFI shims (kept for Stage 2 callers)
-
-/// `FSBasicFile()`'s body: read access, version 0, closed.
-///
-/// # Safety
-/// `s` is a live record (its strings constructed).
-pub unsafe fn ee_fs_basic_init(s: *mut EeFsSpec) {
-    (*s).basic_init();
-}
-
-/// `FSBasicFile::Delete`: deletes the file; kErrorAlreadyOpen when open, kErrorBadPath past `PLAT_MAX_PATH`.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_fs_basic_delete(s: *const EeFsSpec) -> i32 {
-    (*s).basic_delete()
-}
-
-/// `FSFileSpec()`'s body: the startup volume and directory, no file name, closed, read access.
-///
-/// # Safety
-/// `s` is a live record; `startup_volume`/`startup_directory` the live `gStartupVolume`/`gStartupDirectory`.
-pub unsafe fn ee_fs_spec_init(
-    s: *mut EeFsSpec,
-    startup_volume: *const EeFsString,
-    startup_directory: *const EeFsString,
-) {
-    (*s).init(&*startup_volume, &*startup_directory);
-}
-
-/// `~FSFileSpec()`'s body: an open file closed, else a search handle closed.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_fs_spec_finish(s: *mut EeFsSpec) {
-    (*s).finish();
-}
-
-/// `operator=`: the names copied, closed, no handle or stream, read access.
-///
-/// # Safety
-/// Both are live records (the same one allowed).
-pub unsafe fn ee_fs_spec_assign(s: *mut EeFsSpec, from: *const EeFsSpec) {
-    ee_ustring_assign((*s).volume.us(), (*from).volume.usc());
-    ee_ustring_assign((*s).directory.us(), (*from).directory.usc());
-    ee_ustring_assign((*s).file.us(), (*from).file.usc());
-    reset(&mut *s);
-}
-
-/// `Create`: an empty new file.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_fs_spec_create(s: *mut EeFsSpec) -> i32 {
-    (*s).create()
-}
-
-/// `CreateDirectory`: the spec's directory; kErrorAlreadyExists when present.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_fs_spec_create_directory(s: *const EeFsSpec) -> i32 {
-    (*s).create_directory()
-}
-
-/// `Close`: the file handle, else the stdio stream.
-///
-/// # Safety
-/// `s` is a live record (when open without a handle its stream is a live `FILE*`).
-pub unsafe fn ee_fs_spec_close(s: *mut EeFsSpec) -> i32 {
-    (*s).close()
-}
-
 /// A file of a directory read whole as `FOpen("r")` and `fread` read it (text mode: CR LF comes back as LF), or
 /// `None` when it does not open (the Error System's `Filter.txt`; its native error is not recorded, as before).
 pub(crate) fn read_text_file(volume: &EeFsString, directory: &EeFsString, file: &[u8]) -> Option<Vec<u8>> {
@@ -1078,67 +976,6 @@ pub(crate) fn read_text_file(volume: &EeFsString, directory: &EeFsString, file: 
         libc::fclose(stream.cast());
         Some(out)
     }
-}
-
-/// `FOpen`: the file as a stdio stream (`PlatFOpen` with `mode`); open meanwhile, closed again on failure.
-///
-/// # Safety
-/// `s` is a live record, `mode` a C string.
-pub unsafe fn ee_fs_spec_fopen(s: *mut EeFsSpec, mode: *const c_char) -> i32 {
-    (*s).fopen(CStr::from_ptr(mode))
-}
-
-/// `GetFirstFile(pattern, outFile)`.
-///
-/// # Safety
-/// `s` and `out` are live records (different ones), `pattern` a C string, the startup strings as
-/// [`ee_fs_spec_init`].
-pub unsafe fn ee_fs_spec_first_file(
-    s: *mut EeFsSpec,
-    pattern: *const c_char,
-    out: *mut EeFsSpec,
-    startup_volume: *const EeFsString,
-    startup_directory: *const EeFsString,
-) -> i32 {
-    (*s).first_file(CStr::from_ptr(pattern), &mut *out, &*startup_volume, &*startup_directory)
-}
-
-/// `GetNextFile`.
-///
-/// # Safety
-/// `s` and `out` are live records (different ones); `s`'s handle is a search's or NULL.
-pub unsafe fn ee_fs_spec_next_file(s: *mut EeFsSpec, out: *mut EeFsSpec) -> i32 {
-    (*s).next_file(&mut *out)
-}
-
-/// `IsDirectory`: the spec names an existing directory and no file.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_fs_spec_is_directory(s: *const EeFsSpec) -> bool {
-    (*s).is_directory()
-}
-
-/// `Open`: the existing file for reading (1), writing (2), appending (4, at its end) or both (anything else).
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_fs_spec_open(s: *mut EeFsSpec, access: u32) -> i32 {
-    (*s).open(access)
-}
-
-/// `Write(const unsigned char*, length, outWritten)`: a native error on a short write.
-///
-/// # Safety
-/// `s` is a live record, `data` readable for `length` bytes, `written` writable.
-pub unsafe fn ee_fs_spec_write(s: *const EeFsSpec, data: *const u8, length: u32, written: *mut u32) -> i32 {
-    let s = &*s;
-    let slice = if length == 0 { &[] } else { std::slice::from_raw_parts(data, length as usize) };
-    let (res, count) = s.write_bytes(slice);
-    if s.is_open && !s.handle.is_null() && s.file_access & 6 != 0 {
-        *written = count;
-    }
-    res
 }
 
 // ------------------------------------------------------------------------------------------- File System.cpp

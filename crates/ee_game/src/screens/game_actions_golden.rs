@@ -72,6 +72,19 @@ impl Replay<'_> {
 }
 
 impl GaHost for Replay<'_> {
+    fn select_units(
+        &mut self,
+        r: &mut EeScreensGaFields,
+        _: ee_base::math::types::GeRectangle,
+        ty: i32,
+        kind: u8,
+    ) -> usize {
+        // The recorded host logged the input rectangle by its symbolic address.
+        let rect = self.handles.value("rect") as usize;
+        let mut i = [i64::from(kind), i64::from(ty), 0, 0, 0, 0, 0, 0];
+        self.op(EE_SCREENS_GA_OP_SELECT_UNITS, r, rect, &mut i, &mut [0.; 8]) as usize
+    }
+
     fn op(&mut self, op: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         let got = format!("o {op} {} {}|{}", self.handles.name(p as i64), ints(self.handles, i), floats(f));
         let case = self.case.clone();
@@ -228,7 +241,12 @@ fn call(rec: &mut EeScreensGaFields, host: &mut Replay<'_>, lookup: impl Fn(&str
             g.click_execute(x(1), x(2), n(3) != 0, n(4) as u32, n(5) != 0, x(6), n(7) != 0);
         }
         (EE_SCREENS_GA_MOUSE_CLICK, "M") => g.select_at_mouse(n(1) as u32),
-        (EE_SCREENS_GA_LASSO, "L") => g.lasso_select(lookup("rect"), n(5) as i32, n(6) as u32, n(7) as i32),
+        (EE_SCREENS_GA_LASSO, "L") => g.lasso_select(
+            ee_base::math::types::GeRectangle { left: x(1), top: x(2), right: x(3), bottom: x(4) },
+            n(5) as i32,
+            n(6) as u32,
+            n(7) as i32,
+        ),
         (EE_SCREENS_GA_BUILD, "B") => g.build(x(1), x(2)),
         (EE_SCREENS_GA_BUILD, "G") => g.build_gate(x(1), x(2), n(3) as i32),
         (EE_SCREENS_GA_BUILD, "W") => g.build_wall(x(1), x(2), x(3), x(4)),

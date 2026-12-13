@@ -8,8 +8,7 @@ use crate::fs::ffi::ee_fs_mem_finish;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{
-    ee_fs_spec_assign, startup_directory, startup_volume, EeFsMemFileObj, EeFsSpec, EeFsString, TempSpec,
-    EE_FS_KIND_MEMORY,
+    startup_directory, startup_volume, EeFsMemFileObj, EeFsSpec, EeFsString, TempSpec, EE_FS_KIND_MEMORY,
 };
 use crate::fs::status;
 use crate::ustring::compare as ustring_compare;
@@ -427,36 +426,6 @@ pub unsafe fn list_names_of(path: *const c_void, pattern: &CStr, out: &mut EeFsN
     out.clear();
     let rust_path = &*(*path.cast::<PathObj>()).rust;
     rust_path.list_into(pattern, out)
-}
-
-/// `GetArchive(inIndex, outArchive)` / `GetDirectory(inIndex, outDirectory)` (`directory`): the item assigned to
-/// `out`; kErrorBeyondEnd past the end.
-///
-/// # Safety
-/// `p` is live; `out` a live `FSArchive` (or `FSFileSpec` for a directory).
-pub unsafe fn ee_fs_path_get(p: *const EeFsPath, directory: bool, index: u32, out: *mut c_void) -> i32 {
-    let p = &*p;
-    if directory {
-        match p.directories.get(index as usize) {
-            Some(d) => ee_fs_spec_assign(out.cast(), &d.0),
-            None => return status::BEYOND_END,
-        }
-    } else {
-        match p.archives.get(index as usize) {
-            Some(a) => (*out.cast::<EeFsArchiveObj>()).assign(a),
-            None => return status::BEYOND_END,
-        }
-    }
-    status::OK
-}
-
-/// `GetArchiveCount()` / `GetDirectoryCount()` (`directory`).
-///
-/// # Safety
-/// `p` is live.
-pub unsafe fn ee_fs_path_count(p: *const EeFsPath, directory: bool) -> u32 {
-    let p = &*p;
-    (if directory { p.directories.len() } else { p.archives.len() }) as u32
 }
 
 #[cfg(test)]

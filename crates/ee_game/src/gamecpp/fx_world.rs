@@ -440,22 +440,22 @@ fn file_is_open(context: *mut c_void) -> bool {
 }
 // `FSFile::Read(v, 4)`: the bytes read land in `*v` itself, so a failed or short read leaves the rest of the old value
 // in place (as the C++ and the host op these replaced did).
-fn file_read_u32(context: *mut c_void, v: *mut u32) -> i32 {
-    let mut buf = super::read_unaligned(v).to_ne_bytes();
+fn file_read_u32(context: *mut c_void, v: &mut u32) -> i32 {
+    let mut buf = v.to_ne_bytes();
     let r = super::cpp_file_read_bytes(context as P, &mut buf);
-    super::write_unaligned(v, u32::from_ne_bytes(buf));
+    *v = u32::from_ne_bytes(buf);
     r
 }
-fn file_read_i32(context: *mut c_void, v: *mut i32) -> i32 {
-    let mut buf = super::read_unaligned(v).to_ne_bytes();
+fn file_read_i32(context: *mut c_void, v: &mut i32) -> i32 {
+    let mut buf = v.to_ne_bytes();
     let r = super::cpp_file_read_bytes(context as P, &mut buf);
-    super::write_unaligned(v, i32::from_ne_bytes(buf));
+    *v = i32::from_ne_bytes(buf);
     r
 }
-fn file_read_f32(context: *mut c_void, v: *mut f32) -> i32 {
+fn file_read_f32(context: *mut c_void, v: &mut f32) -> i32 {
     Pf(context as P).read_f32(v) as i32
 }
-fn file_read_bool(context: *mut c_void, v: *mut bool) -> i32 {
+fn file_read_bool(context: *mut c_void, v: &mut bool) -> i32 {
     Pf(context as P).read_bool(v) as i32
 }
 fn file_write_u32(context: *mut c_void, v: u32) -> i32 {

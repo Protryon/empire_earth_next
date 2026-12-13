@@ -266,9 +266,7 @@ pub(crate) fn seax(
                     floats: [0.0; 3],
                     is_float: false,
                     string: core::ptr::null(),
-                    list: core::ptr::null(),
-                    list_count: 0,
-                    list_element: 0,
+                    list: None,
                 }],
             ) as isize
         }

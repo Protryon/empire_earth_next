@@ -200,17 +200,18 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
         EE_SCREENS_UI_OP_CIV_BUILDER => {
             let shown = c != 0;
             let editor = !shown && b as u8 != 0;
-            let civ = if shown {
-                0
-            } else if editor {
-                let form = ui_objects::editor_form();
-                if form.is_null() || form as usize != a as usize {
+            let _retained = if editor {
+                if ui_objects::editor_form() as usize != a as usize {
                     return Some(0);
                 }
-                form.wrapping_byte_add(core::mem::offset_of!(super::ui_make::RustScenarioEditorForm, civ)) as i64
+                let Some(owner) = super::world_form::editor_owner(a as usize) else {
+                    return Some(0);
+                };
+                Some(owner)
             } else {
-                a
+                None
             };
+            let civ = if shown { 0 } else { a };
             ee_screens_ui_member(ui, EE_SCREENS_UG_DO_CIV_BUILDER, civ, editor as i64, shown as i64);
             0
         }

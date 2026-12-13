@@ -25,7 +25,7 @@ pub struct EeNetMsgCall {
 }
 
 /// The host callback (was EEMessage.cpp's `EENetMsgHost`).
-pub type EeNetMsgHostFn = fn(op: u32, call: &mut EeNetMsgCall) -> i64;
+pub type EeNetMsgHostFn = fn(op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64;
 
 // ---- the host operations (a: the first object, b: the second, i/f: the values) ----
 /// the sender (`gWorld.GetPlayerBySlot` of the message's originating slot)
@@ -66,7 +66,7 @@ pub const EE_NETMSG_OP_CHAT_TEXT: u32 = 17;
 pub const EE_NETMSG_OP_SOUND: u32 = 18;
 /// a body the C++ keeps (`EE_NETMSG_BODY_*`)
 pub const EE_NETMSG_OP_BODY: u32 = 19;
-/// a's selection from the ids at b (i1 of them): AddAndRemoveUnitsFromSelectedGroup (i0 0), AddUnitsToSelectedGroup
+/// a's selection from the borrowed ids (i1 of them): AddAndRemoveUnitsFromSelectedGroup (i0 0), AddUnitsToSelectedGroup
 /// (1), SelectUnits (2)
 pub const EE_NETMSG_OP_SELECT_LIST: u32 = 20;
 /// a's selection: RemoveUnitFromSelectedGroup(i1) (i0 0), AddUnitToSelectedGroup(i1, true) (1), SelectUnit(i1,
@@ -477,7 +477,7 @@ pub type OrderResult = (f32, f32);
 /// What the bodies ask of the world.
 pub trait MsgHost {
     /// One world call.
-    fn call(&mut self, op: u32, call: &mut EeNetMsgCall) -> i64;
+    fn call(&mut self, op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64;
     /// One unit order for the player and the selection (their addresses; the selection 0 for the orders that take
     /// none).
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult;
@@ -587,7 +587,7 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
         let mut c = EeNetMsgCall { message: self.message, a, b, ..Default::default() };
         c.i[..i.len()].copy_from_slice(i);
         c.f[..f.len()].copy_from_slice(f);
-        self.h.call(op, &mut c)
+        self.h.call(op, &mut c, &[])
     }
     fn obj(&mut self, op: u32, a: u64, i: &[i64]) -> u64 {
         self.op(op, a, 0, i, &[]) as u64
@@ -684,7 +684,10 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     }
 
     fn select_list(&mut self, player: u64, which: i64, ids: &[i32]) {
-        self.op(EE_NETMSG_OP_SELECT_LIST, player, ids.as_ptr() as u64, &[which, ids.len() as i64], &[]);
+        let mut call = EeNetMsgCall { message: self.message, a: player, ..Default::default() };
+        call.i[0] = which;
+        call.i[1] = ids.len() as i64;
+        self.h.call(EE_NETMSG_OP_SELECT_LIST, &mut call, ids);
     }
 
     /// The selected group's units (re-counting each step when `recount`, as some original loops did).
@@ -1707,8 +1710,8 @@ pub fn register_unit_orders(orders: UnitOrders) {
 struct GameHost(EeNetMsgHostFn);
 
 impl MsgHost for GameHost {
-    fn call(&mut self, op: u32, call: &mut EeNetMsgCall) -> i64 {
-        (self.0)(op, call)
+    fn call(&mut self, op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
+        (self.0)(op, call, ids)
     }
 
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
@@ -1752,6 +1755,7 @@ mod tests {
     #[derive(Default)]
     struct Script {
         calls: Vec<(u32, EeNetMsgCall)>,
+        selected: Vec<Vec<i32>>,
         orders: Vec<(u64, u64, Order)>,
         answer: Vec<(u32, i64, i64)>,
     }
@@ -1771,7 +1775,13 @@ mod tests {
     }
 
     impl MsgHost for Script {
-        fn call(&mut self, op: u32, call: &mut EeNetMsgCall) -> i64 {
+        fn call(&mut self, op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
+            if op == EE_NETMSG_OP_SELECT_LIST {
+                assert_eq!(call.i[1] as usize, ids.len());
+                self.selected.push(ids.to_vec());
+            } else {
+                assert!(ids.is_empty());
+            }
             self.calls.push((op, *call));
             self.answer.iter().rev().find(|a| a.0 == op && (a.1 == -1 || a.1 == call.i[0])).map_or(0, |a| a.2)
         }
@@ -1967,6 +1977,7 @@ mod tests {
         execute(&mut h, 1, t::SELECT_UNITS, 0, &mut r, &buffer[..n as usize]);
         let c = h.of(EE_NETMSG_OP_SELECT_LIST)[0];
         assert_eq!((c.a, c.i[0], c.i[1]), (0x50, 2, 2));
+        assert_eq!(h.selected[0], [0x0902_0304, 0x0902_0305]);
         assert_eq!(box_ids(&buffer[..n as usize]), [0x0902_0304, 0x0902_0305]);
         // an empty list reads nothing past its end
         assert!(box_ids(&[]).len() <= 0x100);

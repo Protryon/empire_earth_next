@@ -102,6 +102,11 @@ pub(crate) trait ShimArg: Sized + fmt::Debug {
     fn fake(self, _name: &'static str, _fake: &mut Fake) {}
 }
 
+use super::area_effect_lists::EffectList;
+use ee_sim::tech::area_effect::EeAreaEffectList;
+impl ShimArg for EffectList {}
+impl ShimArg for EeAreaEffectList {}
+
 use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
 #[cfg(test)]
@@ -318,7 +323,6 @@ recorded_calls! {
     fn upx_text_string(call: usize, a: i64, b: i64);
     fn upx_out_append(call: usize, a: i64, b: i64);
     fn upx_out_set(call: usize, a: i64, b: i64);
-    fn upx_out_bytes(call: usize, a: i64, b: i64);
     fn upx_base_help(call: usize, a: i64, b: i64);
     fn upx_upgrade(call: usize, a: i64, b: i64);
     fn upx_out_length(call: usize, a: i64, b: i64) -> i64;
@@ -1449,8 +1453,6 @@ shims! {
     fn sc_dsu_sound10() = ui15a_direct::sc_dsu_sound10;
     fn sc_dsu_has_sound() -> bool = es_direct::sc_dsu_has_sound;
     fn sc_dsu_volume(volume: f32) = ui15a_direct::sc_dsu_volume;
-    fn sc_won_net_clear() = es_direct::sc_won_net_clear;
-    fn sc_won_net_delete(won: usize) = cpp_direct::sc_won_net_delete;
     fn sc_send_player_information(a: u32, b: u32, value: i32) = es_direct::sc_send_player_information;
     fn sc_send_game_option(option: i32, value: i32) = es_direct::sc_send_game_option;
     fn sc_send_start_loading(flag: u8, time: i32) = es_direct::sc_send_start_loading;
@@ -1996,8 +1998,6 @@ shims! {
     fn aem_collect_alive() = ae_direct::aem_collect_alive;
     fn aem_units_count() -> usize = ae_direct::aem_units_count;
     fn aem_unit_complex(index: usize) -> usize = ae_direct::aem_unit_complex;
-    fn aem_list_count(list: usize) -> usize = ae_direct::aem_list_count;
-    fn aem_list_at(list: usize, index: usize) -> usize = ae_direct::aem_list_at;
     fn aem_unit_protected(unit: usize) -> bool = ae_direct::aem_unit_protected;
     fn aem_effect_radius(effect: usize) -> f32 = civ_direct::aem_effect_radius;
     fn aem_effect_kind(effect: usize) -> i64 = civ_direct::aem_effect_kind;
@@ -2120,11 +2120,10 @@ shims! {
     fn aes_file_close(file: usize) = ae_direct::aes_file_close;
     fn aem_manager() -> usize = ae_direct::aem_manager;
     // EEAreaEffectTemplate.cpp's (area_effect_lists.rs)
-    fn ael_count(list: usize) -> usize = ae_direct::ael_count;
-    fn ael_at(list: usize, index: usize) -> usize = ae_direct::ael_at;
+    fn ael_count(list: EffectList) -> usize = ae_direct::ael_count;
+    fn ael_at(list: EffectList, index: usize) -> usize = ae_direct::ael_at;
     fn ael_strength(effect: usize) -> i64 = crate::screens::area_effect_ffi::ee_screens_ae_strength;
-    fn ael_remove(list: usize, effect: usize) = ae_direct::ael_remove;
-    fn ael_add(list: usize, effect: usize) = ae_direct::ael_add;
+    fn ael_remove(list: EffectList, effect: usize) = ae_direct::ael_remove;
     fn ael_modify(effect: usize, kind: i32, value: i32, out: &mut i32) -> bool = crate::screens::area_effect_ffi::ee_screens_ae_modify;
     fn ael_show_on(effect: usize, unit: usize) = crate::screens::area_effect_ffi::ee_screens_ae_show_on;
     fn ael_mark_dirty(effect: usize) = crate::screens::area_effect_ffi::ee_screens_ae_mark_dirty;
@@ -2159,7 +2158,6 @@ shims! {
     fn aem_for_each(pass: u32, arg: usize, player: u64, elapsed: f32, x: f32, y: f32) = ae_direct::aem_for_each;
     fn aem_apply_area_effects(unit: usize) = ae_direct::aem_apply_area_effects;
     fn aem_remove_affecting(unit: usize) = ae_direct::aem_remove_affecting;
-    fn aem_affecting_list(unit: usize) -> usize = ae_direct::aem_affecting_list;
     fn aem_update_area_effects(unit: usize, elapsed: f32) = ae_direct::aem_update_area_effects;
     fn aem_effects_release(manager: usize) = ae_direct::aem_effects_release;
     fn aem_effects_erase(manager: usize) = ae_direct::aem_effects_erase;
@@ -2169,9 +2167,7 @@ shims! {
     fn aem_templates_clear(manager: usize) = ae_direct::aem_templates_clear;
     fn aem_effect_new(t: usize) -> usize = ae_direct::aem_effect_new;
     fn aem_set_effect_player(effect: usize, unit: usize) = civ_direct::aem_set_effect_player;
-    fn ael_list_new() -> usize = ae_direct::ael_list_new;
-    fn ael_list_assign(list: usize, other: usize) = ae_direct::ael_list_assign;
-    fn ael_list_free(list: usize) = ae_direct::ael_list_free;
+    fn ael_replace(list: EffectList, kept: EeAreaEffectList) = ae_direct::ael_replace;
     fn aec_num_players() -> u64 = civ_direct::aec_num_players;
     fn aec_player(index: u64) -> usize = civ_direct::aec_player;
     fn aec_first_unit(player: usize) -> usize = civ_direct::aec_first_unit;

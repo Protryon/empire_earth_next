@@ -650,9 +650,7 @@ pub fn cal_links<'a>(c: P) -> &'a mut ee_sim::tech::calamity_record::EeCalamityL
 // ---- round 18, fork C: `gWorld`'s records (direct `WorldM` access)
 
 /// `gWorld.mUnits.mFirst`: the world's unit chain's first unit (0 for none).
-pub fn world_units_first() -> P {
-    at_head_mut::<super::global_objects::WorldM>(g_world(), 0).mUnits as P
-}
+pub use super::global_objects::world_units_first;
 
 /// `&gWorld`.
 pub fn g_world() -> P {

@@ -36,8 +36,7 @@ mod game {
         player.names.mName = WideText::new();
         player.names.mCivilizationFile = UStringHandle::from_ptr(EeUStringObj::new().rec);
         player.names.mHumanName = WideText::new();
-        player.civilization.mName = WideText::new();
-        crate::civilization::ee_gamecpp_civ_init(std::ptr::from_mut(&mut player.civilization).cast());
+        crate::civilization::ee_gamecpp_civ_init(&mut player.civilization);
         player.statistics.mName = WideText::new();
         ee_sim::units::player_events::ee_units_events_init(
             &mut player.events,

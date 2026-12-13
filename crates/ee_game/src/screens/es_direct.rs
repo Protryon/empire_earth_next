@@ -199,20 +199,11 @@ pub fn rc_open_saved_main_form() {
     ui_post(0x40d, SAVED_MAIN_FORM.load(Ordering::Relaxed), 0);
 }
 
-// ---- the WON object (`gWonNet`)
-
-/// `gWonNet`.
+// The recorded EE1 menu calls have no service in AoC.
 pub fn won_net() -> usize {
-    get!(gWonNet) as usize
+    0
 }
 
-/// `gWonNet = NULL`.
-pub fn sc_won_net_clear() {
-    set!(gWonNet, core::ptr::null_mut());
-}
-
-// AoC has no EE1 EEWonNet object. Its retired dispatcher ignores every operation and
-// returns zero on all platforms. Keep the host methods for the recorded menu calls.
 pub fn won_clear_game_list() {}
 
 pub fn won_rejoin_room(_flag: bool) -> bool {
@@ -405,8 +396,7 @@ pub fn send_full_player(index: u32) {
 
 /// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &...mMapType), kSlotNone)`.
 pub fn send_full_options() {
-    let options = records::lobby_options_ptr();
-    let message = crate::gamecpp::new_full_options(records::opt_fields(options), options + gobj::OPT_MAP_TYPE);
+    let message = crate::gamecpp::mrecord::new_full_options();
     guaranteed_local(message as *mut c_void);
 }
 
@@ -1218,7 +1208,7 @@ pub fn won_info_reset() {
     *won_info() = Default::default();
 }
 
-// GetGameInfo and SetGameInfo were no-ops in ee_won_lobby::wonnet.
+// The original service never loaded or stored game information in AoC.
 pub fn won_info_load() {}
 
 pub fn won_info_store() {}
@@ -1493,17 +1483,17 @@ fn with_text<R>(bytes: &[u8], f: impl FnOnce(V) -> R) -> R {
 }
 
 /// `TMGetTime()`.
-fn now() -> V {
+fn now() -> V<'static> {
     V::integer(i64::from(ee_base::time::ee_time_get()))
 }
 
 /// `gPhysics->mGameTime`.
-fn game_time_value() -> V {
+fn game_time_value() -> V<'static> {
     V::integer(records::g_physics_saved().mGameTime as i64)
 }
 
 /// A `(long)` of a 64-bit argument (32 bits on Windows).
-fn long(v: i64) -> V {
+fn long(v: i64) -> V<'static> {
     V::integer(v as i32 as i64)
 }
 

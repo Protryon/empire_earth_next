@@ -45,7 +45,10 @@ struct View {
     shadow: bool,
 }
 
+pub(super) type EditorCiv = Arc<Mutex<crate::civilization::EeGameCivFields>>;
+
 pub(crate) struct WorldForm {
+    editor: Option<EditorCiv>,
     pub(super) hud: Option<Box<super::main_form_fields::RustMainGameForm>>,
     address: usize,
     id: u32,
@@ -69,7 +72,7 @@ pub(crate) fn get(form: *mut c_void) -> Option<Arc<WorldForm>> {
 /// Tests can use a token to exercise layout and stack operations without the game.
 #[cfg(test)]
 pub(crate) fn register<T>(record: core::ptr::NonNull<T>, spec: FormSpec) {
-    register_address(record.as_ptr() as usize, spec, None);
+    register_address(record.as_ptr() as usize, spec, None, None);
 }
 
 pub(super) fn register_hud(spec: FormSpec) -> *mut c_void {
@@ -77,7 +80,7 @@ pub(super) fn register_hud(spec: FormSpec) -> *mut c_void {
     let mut hud = Box::<super::main_form_fields::RustMainGameForm>::default();
     let form = core::ptr::from_mut(&mut *hud).cast::<c_void>();
     super::main_form_fields::register_objects(form as usize);
-    register_address(form as usize, spec, Some(hud));
+    register_address(form as usize, spec, Some(hud), None);
     form
 }
 
@@ -95,19 +98,31 @@ pub(super) fn group_owner(key: usize) -> Option<Arc<WorldForm>> {
         .cloned()
 }
 
-#[cfg(not(test))]
-pub(super) fn register_editor(editor: Box<super::ui_make::RustScenarioEditorForm>) -> *mut c_void {
-    let form = Box::into_raw(editor).cast();
+pub(super) fn editor_owner(address: usize) -> Option<EditorCiv> {
+    get(address as *mut c_void)?.editor.clone()
+}
+
+pub(super) fn register_editor(editor: crate::civilization::EeGameCivFields) -> *mut c_void {
+    // The editor and its civilization share a stable identity for the builder.
+    let owner = Arc::new(Mutex::new(editor));
+    let form = core::ptr::from_mut(&mut *owner.lock().unwrap()).cast::<c_void>();
     register_address(
         form as usize,
         FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() },
         None,
+        Some(owner),
     );
     form
 }
 
-fn register_address(address: usize, spec: FormSpec, hud: Option<Box<super::main_form_fields::RustMainGameForm>>) {
+fn register_address(
+    address: usize,
+    spec: FormSpec,
+    hud: Option<Box<super::main_form_fields::RustMainGameForm>>,
+    editor: Option<EditorCiv>,
+) {
     let state = WorldForm {
+        editor,
         hud,
         address,
         id: spec.form_id,
@@ -213,6 +228,18 @@ pub(crate) fn window_size() -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retained_editor_survives_unregistration_until_the_builder_closes() {
+        let key = register_editor(Default::default());
+        let held = editor_owner(key as usize).unwrap();
+        let weak = Arc::downgrade(&held);
+        get(key).unwrap().unregister();
+        assert!(editor_owner(key as usize).is_none());
+        assert_eq!(core::ptr::from_mut(&mut *held.lock().unwrap()).cast::<c_void>(), key);
+        drop(held);
+        assert!(weak.upgrade().is_none());
+    }
 
     #[test]
     fn destroy_keeps_the_record_visible_but_claims_it_only_once() {

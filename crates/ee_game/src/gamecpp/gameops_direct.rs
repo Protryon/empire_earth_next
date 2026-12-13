@@ -1448,29 +1448,17 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_area_effects_add(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                ee_screens_ael_add(
-                    std::ptr::addr_of_mut!(cx().mAreaEffects).cast(),
-                    core::ptr::with_exposed_provenance_mut(a[0] as usize),
-                );
-                0
-            }
-        }
+        let effect = ee_sim::ids::AreaEffectHandle::from_raw(a[0] as usize).expect("live area effect");
+        ee_screens_ael_add(p, effect);
+        0
     }
 
     /// `CxAreaEffectsRemove`.
     #[allow(unused_variables)]
     pub(crate) fn cx_area_effects_remove(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let cx = || rec::cx(p);
-        {
-            {
-                ee_screens_ael_remove(std::ptr::addr_of_mut!(cx().mAreaEffects).cast(), l(a[0]));
-                0
-            }
-        }
+        ee_screens_ael_remove(p, l(a[0]));
+        0
     }
 
     /// `UpdateUnitTile`.
@@ -1832,40 +1820,14 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn ae_has(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        {
-            {
-                (!ee_screens_aem_find(
-                    crate::screens::ae_direct::aem_manager() as *mut c_void,
-                    l(a[0]),
-                    l(a[1]) as f32,
-                    l(a[2]) as f32,
-                    l(a[3]) as u32,
-                    false,
-                    std::ptr::null_mut(),
-                )
-                .is_null()) as i64
-            }
-        }
+        i64::from(ee_screens_aem_find(l(a[0]), l(a[1]) as f32, l(a[2]) as f32, l(a[3]) as u32, false, None).is_some())
     }
 
     /// `AeHas2`.
     #[allow(unused_variables)]
     pub(crate) fn ae_has2(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        {
-            {
-                (!ee_screens_aem_find(
-                    crate::screens::ae_direct::aem_manager() as *mut c_void,
-                    l(a[0]),
-                    l(a[1]) as f32,
-                    l(a[2]) as f32,
-                    l(a[3]) as u32,
-                    true,
-                    std::ptr::null_mut(),
-                )
-                .is_null()) as i64
-            }
-        }
+        i64::from(ee_screens_aem_find(l(a[0]), l(a[1]) as f32, l(a[2]) as f32, l(a[3]) as u32, true, None).is_some())
     }
 
     /// `AeCreate`.
@@ -1883,7 +1845,7 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                ee_screens_ae_dereference(p as *mut _);
+                ee_screens_ae_dereference(ee_sim::ids::AreaEffectHandle::from_raw(p));
                 0
             }
         }

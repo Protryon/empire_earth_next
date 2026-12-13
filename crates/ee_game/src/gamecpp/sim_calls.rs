@@ -90,11 +90,6 @@ pub fn picker_reset() {
     super::picker::reset();
 }
 
-/// `ee_won_wonnet_call(gWonNet, call, 0, 0, 0)` (gWonNet is the Rust object)
-pub fn won_call(call: ee_won_lobby::wonnet::EeWonNetCall) {
-    super::won_call(super::globals::get!(gWonNet), call, 0);
-}
-
 /// `ee_screens_aem_clear(&gAEManager)` (`effects` false) or `ee_screens_aem_clear_effects(&gAEManager)` (true)
 pub fn ae_clear(effects: bool) {
     let m = std::ptr::addr_of!(super::global_objects::gAEManager) as usize;

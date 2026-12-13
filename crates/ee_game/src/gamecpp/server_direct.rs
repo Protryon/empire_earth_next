@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use ee_base::fs::spec::EeFsSpec;
-use ee_base::ustring::{ee_ustring_startup_path, EeUWideStringObj};
+use ee_base::ustring::ee_ustring_startup_path;
 
 use super::globals::get;
 use super::wstr;
@@ -312,39 +312,6 @@ pub(crate) fn new_screen_event(code: u32) -> P {
         let _ = code;
         0
     }
-}
-
-// ---- the lobby service (EEWonNet; never made in AoC)
-
-/// `EEWonNetGameInfo`: its numbers' record, then the three texts.
-#[repr(C)]
-pub(crate) struct WonInfo {
-    pub fields: ee_won_lobby::records::EeWonNetInfoFields,
-    name: EeUWideStringObj,
-    address: EeUWideStringObj,
-    password: EeUWideStringObj,
-}
-
-impl WonInfo {
-    pub(crate) fn new() -> Box<WonInfo> {
-        let s = EeUWideStringObj::new;
-        Box::new(WonInfo { fields: Default::default(), name: s(), address: s(), password: s() })
-    }
-}
-
-impl Drop for WonInfo {
-    fn drop(&mut self) {
-        super::wstr::free_wide(&mut self.name);
-        super::wstr::free_wide(&mut self.address);
-        super::wstr::free_wide(&mut self.password);
-    }
-}
-
-/// `gWonNet->call(info)` (GetGameInfo, SetGameInfo, RejoinRoom).
-pub(crate) fn won_call(call: ee_won_lobby::wonnet::EeWonNetCall, a: isize) {
-    let won = get!(gWonNet) as *const ee_won_lobby::wonnet::EeWonNet;
-    // SAFETY: the live front end (the session asks only when there is one)
-    super::won_call(won.cast(), call, a);
 }
 
 // ---- the sounds

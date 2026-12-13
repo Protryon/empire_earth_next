@@ -10,12 +10,6 @@ use super::world_form::{self, FormSpec, Slot};
 
 pub(super) use super::main_form_fields::RustMainGameForm;
 
-/// The scenario editor owns the civilization used by the player tab.
-#[repr(C)]
-pub(crate) struct RustScenarioEditorForm {
-    pub civ: ee_sim::units::player_civ::EeGameCivFields,
-}
-
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
 
 /// `EECreateScreenEvent(code)` exported under the old C++ shim name for `gamecpp::server_direct`.
@@ -68,14 +62,8 @@ pub(crate) fn drop_form(form: *mut c_void) {
     state.dispatch(Slot::Destroy);
     super::world_stack::forget(form);
     state.unregister();
-    match state.id() {
-        crate::iced_ui::FORM_MAIN_GAME => super::main_form_fields::remove_objects(state.address()),
-        crate::iced_ui::FORM_SCENARIO_EDITOR => {
-            // SAFETY: only the editor constructor registers an editor form.
-            let mut boxed = unsafe { Box::from_raw(form as *mut RustScenarioEditorForm) };
-            ee_sim::units::player_civ::ee_civ_free(&mut boxed.civ);
-        }
-        _ => unreachable!("unknown world form"),
+    if state.id() == crate::iced_ui::FORM_MAIN_GAME {
+        super::main_form_fields::remove_objects(state.address());
     }
 }
 
@@ -87,8 +75,8 @@ pub(crate) fn new_hud(data: FormSpec) -> usize {
 
 /// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
 pub(crate) fn um_new_editor(manager: usize) {
-    let mut editor = Box::new(RustScenarioEditorForm { civ: Default::default() });
-    crate::civilization::ee_gamecpp_civ_init(ptr::from_mut(&mut editor.civ).cast());
+    let mut editor = crate::civilization::EeGameCivFields::default();
+    crate::civilization::ee_gamecpp_civ_init(&mut editor);
     let form = world_form::register_editor(editor);
     super::editor_form_ffi::construct_editor(form);
     if let Some(fields) = super::ui_objects::manager_for(manager) {

@@ -2,17 +2,15 @@
 //! [`EeCampaignCpp`] operation in pure Rust, plus `EECampaign` creation/deletion.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_char, c_void, CStr};
 use core::ptr::addr_of;
 
 use crate::screens::file_archive;
-use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::path_obj::EeFsPath;
-use ee_base::fs::spec::{EeFsSpec, TempSpec};
+use ee_base::fs::spec::EeFsSpec;
 use ee_base::fs::{status, CppFile};
 use ee_base::ustring::{startup_path, EeUWideStringObj, OwnedUString};
 
-use crate::campaign::{EeCampaignCpp as O, EeCampaignText};
+use crate::campaign::{path_find_file, EeCampaignCpp as O};
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::wstr;
@@ -162,48 +160,22 @@ fn format_two_s(format: &[u8], first: &[u8], second: &[u8]) -> Vec<u8> {
 }
 
 /// Answers one [`EeCampaignCpp`] operation.
-pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
+pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
     // SAFETY: each arm mirrors the original C++ statement on live objects owned by `campaign.rs`
     unsafe {
-        let push_bytes = |sink: i64, bytes: &[u8]| {
-            (*(sink as *mut EeCampaignText)).push(bytes);
-        };
-        let cbytes = |addr: i64| -> &'static [u8] {
-            let ptr = core::ptr::with_exposed_provenance::<c_char>(addr as usize);
-            if ptr.is_null() {
-                b""
-            } else {
-                CStr::from_ptr(ptr).to_bytes()
-            }
-        };
-        let temp_ustr = |addr: i64| OwnedUString::from_bytes(cbytes(addr));
         let path_of = |path: usize| -> *mut EeFsPath { ee_render::ge::cppobj::counted::<EeFsPath>(path) };
         match op {
             O::StartupVolume => {
-                push_bytes(a[0], startup_path(false).bytes());
+                output.extend_from_slice(startup_path(false).bytes());
                 0
             }
             O::StartupDirectory => {
-                push_bytes(a[0], startup_path(true).bytes());
+                output.extend_from_slice(startup_path(true).bytes());
                 0
             }
             O::ArchiveExtension => {
-                push_bytes(a[0], wstr::narrow::obj(addr_of!(gobj::gU530B88) as usize).bytes());
+                output.extend_from_slice(wstr::narrow::obj(addr_of!(gobj::gU530B88) as usize).bytes());
                 0
-            }
-            O::PathNew => fs_direct::path_new() as i64,
-            O::PathDereference => {
-                crate::screens::obj_direct::ref_release(p);
-                0
-            }
-            O::PathAddDirectory => {
-                fs_direct::path_add_directory(p, a[0] as usize);
-                0
-            }
-            O::PathFindFile => {
-                let name = temp_ustr(a[0]);
-                let mut dir = TempSpec::startup();
-                (*path_of(p)).find_file(&name.0, &mut *(a[1] as usize as *mut *mut EeFsSpec), &mut dir.0) as i64
             }
             O::SpecDelete => {
                 fs_direct::spec_delete(p);
@@ -220,47 +192,30 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 fs_direct::archive_delete(p);
                 0
             }
-            O::ArchiveSetTag => {
-                file_archive::with(p, |archive| archive.set_tag(cbytes(a[0]), cbytes(a[1])));
+            O::ArchiveSetTag(key, value) => {
+                file_archive::with(p, |archive| archive.set_tag(key.to_bytes(), value.to_bytes()));
                 status::OK as i64
             }
-            O::ArchiveFindFile => {
-                let name = temp_ustr(a[0]);
-                let out = &mut *(a[1] as usize as *mut usize);
-                let mut file = *out as *mut c_void;
-                let result = file_archive::with(p, |archive| archive_find_file(archive, &name.0, &mut file));
-                *out = file as usize;
-                i64::from(result)
-            }
-            O::MemoryCopy => CppFile(p as *mut _).as_file_mut().copy(
-                CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)),
-                false,
-                true,
-            ) as i64,
             O::AvailablePoints => {
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
                 (*ee_sim::units::player_objects::civilization_of(pl as u64)).mAvailablePoints as i64
             }
-            O::AddPoints => {
+            O::AddPoints(points) => {
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
                 let civ = ee_sim::units::player_objects::civilization_of(pl as u64);
-                crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), a[0] as u32 as i32);
+                crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), points as i32);
                 0
             }
             O::CivBuilderEdit => {
                 crate::screens::civ_whole_ffi::ee_screens_cb_edit_current();
                 0
             }
-            O::CivBuilderSave => {
-                let bytes = cbytes(a[0]);
+            O::CivBuilderSave(value) => {
+                let bytes = value.to_bytes();
                 crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true) as i64
             }
-            O::CivBuilderFree => {
-                crate::screens::civ_whole_ffi::ee_screens_cb_free_civilization();
-                0
-            }
-            O::ApplyCivilization => {
-                let text = cbytes(a[0]);
+            O::ApplyCivilization(value) => {
+                let text = value.to_bytes();
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
                 crate::screens::civ_whole_ffi::apply_civilization_file(text, pl) as i64
             }
@@ -272,48 +227,44 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             O::MemberAuthorEmail => (p + CAMPAIGN_AUTHOR_EMAIL) as i64,
             O::MemberPassword => (p + CAMPAIGN_PASSWORD) as i64,
             O::MemberDirectory => (p + CAMPAIGN_DIRECTORY) as i64,
-            O::WideAssign => {
-                wstr::assign(p, cbytes(a[0]));
+            O::WideAssign(value) => {
+                wstr::assign(p, value.to_bytes());
                 0
             }
-            O::DataPathFindFile => {
-                let name = temp_ustr(a[0]);
+            O::DataPathFindFile(name, out) => {
                 let path = &*path_of(g::get!(gDataPath) as usize);
-                let mut dir = TempSpec::startup();
-                path.find_file(&name.0, &mut *(a[1] as usize as *mut *mut EeFsSpec), &mut dir.0) as i64
+                i64::from(path_find_file(path, name, out))
             }
-            O::DataPathExists => {
+            O::DataPathExists(value) => {
                 let path = &*path_of(g::get!(gDataPath) as usize);
-                (path.has_file_bytes(cbytes(a[0])) == 0) as i64
+                (path.has_file_bytes(value.to_bytes()) == 0) as i64
             }
-            O::ArchiveGetTagInto => file_archive::with(p, |archive| match archive.get_tag(cbytes(a[0])) {
-                Some(value) => {
-                    wstr::obj_mut(a[1] as usize).assign_bytes(value);
-                    status::OK as i64
-                }
-                None => status::NOT_FOUND as i64,
-            }),
-            O::MemoryDelete => {
-                fs_direct::spec_delete(p);
-                0
+            O::ArchiveGetTagInto(key, member) => {
+                file_archive::with(p, |archive| match archive.get_tag(key.to_bytes()) {
+                    Some(value) => {
+                        wstr::obj_mut(member).assign_bytes(value);
+                        status::OK as i64
+                    }
+                    None => status::NOT_FOUND as i64,
+                })
             }
             O::ScenariosClear => {
                 let campaign = &mut *(p as *mut EeCampaignObj);
                 campaign.scenarios.clear();
                 0
             }
-            O::ScenariosPush => {
+            O::ScenariosPush(value) => {
                 let campaign = &mut *(p as *mut EeCampaignObj);
-                campaign.scenarios.push(cbytes(a[0]).to_vec());
+                campaign.scenarios.push(value.to_bytes().to_vec());
                 0
             }
             O::ScenarioCount => {
                 let campaign = &*(p as *const EeCampaignObj);
                 campaign.scenarios.len() as i64
             }
-            O::ScenarioAt => {
+            O::ScenarioAt(index) => {
                 let campaign = &*(p as *const EeCampaignObj);
-                push_bytes(a[0], &campaign.scenarios[a[1] as usize]);
+                output.extend_from_slice(&campaign.scenarios[index]);
                 0
             }
             O::ErrorReadingTag => {
@@ -325,11 +276,11 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::WideText => {
-                push_bytes(a[0], wstr::obj(p).bytes());
+                output.extend_from_slice(wstr::obj(p).bytes());
                 0
             }
-            O::WideAppend => {
-                wstr::append(p, cbytes(a[0]));
+            O::WideAppend(value) => {
+                wstr::append(p, value.to_bytes());
                 0
             }
             O::WideNew => Box::into_raw(Box::new(EeUWideStringObj::new())) as usize as i64,
@@ -339,24 +290,24 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::ScenarioExtension => {
-                push_bytes(a[0], wstr::narrow::obj(addr_of!(gobj::gScenarioExtension) as usize).bytes());
+                output.extend_from_slice(wstr::narrow::obj(addr_of!(gobj::gScenarioExtension) as usize).bytes());
                 0
             }
             O::CampaignExtension => {
-                push_bytes(a[0], wstr::narrow::obj(addr_of!(gobj::gCampaignExtension) as usize).bytes());
+                output.extend_from_slice(wstr::narrow::obj(addr_of!(gobj::gCampaignExtension) as usize).bytes());
                 0
             }
             O::ScenarioPrefix => {
-                push_bytes(a[0], wstr::obj(addr_of!(gobj::gU52A280) as usize).bytes());
+                output.extend_from_slice(wstr::obj(addr_of!(gobj::gU52A280) as usize).bytes());
                 0
             }
-            O::ResourceString => {
-                wstr::resource(p, a[0] as i32 as i64);
+            O::ResourceString(id) => {
+                wstr::resource(p, id as i32 as i64);
                 0
             }
-            O::Sprintf => {
-                let fmt = wstr::bytes(a[0] as usize);
-                let out = format_two_s(&fmt, cbytes(a[1]), cbytes(a[2]));
+            O::Sprintf(format, first, second) => {
+                let fmt = wstr::bytes(format);
+                let out = format_two_s(&fmt, first.to_bytes(), second.to_bytes());
                 wstr::assign(p, &out);
                 0
             }
@@ -365,46 +316,34 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 fs_direct::set_volume_startup(p as *mut EeFsSpec);
                 0
             }
-            O::SpecSetDirectory => {
-                CppFile(p as *mut _).as_file_mut().as_spec_mut().directory.assign_bytes(cbytes(a[0]));
+            O::SpecSetDirectory(value) => {
+                CppFile(p as *mut _).as_file_mut().as_spec_mut().directory.assign_bytes(value.to_bytes());
                 0
             }
-            O::SpecSetFile => {
-                CppFile(p as *mut _).as_file_mut().as_spec_mut().file.assign_bytes(cbytes(a[0]));
+            O::SpecSetFile(value) => {
+                CppFile(p as *mut _).as_file_mut().as_spec_mut().file.assign_bytes(value.to_bytes());
                 0
             }
             O::SpecCreate => CppFile(p as *mut _).create() as i64,
             O::SpecOpenWrite => CppFile(p as *mut _).open(2) as i64,
             O::SpecClose => CppFile(p as *mut _).close() as i64,
-            O::SpecCopy => CppFile(p as *mut _).as_file_mut().copy(
-                CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)),
-                false,
-                false,
-            ) as i64,
+            O::SpecCopy(value) => CppFile(p as *mut _).as_file_mut().copy(value, false, false) as i64,
             O::SpecPathText => {
                 let file = CppFile(p as *mut _);
                 let s = file.as_file().as_spec();
                 let mut full = s.volume.bytes().to_vec();
                 full.extend_from_slice(s.directory.bytes());
                 full.extend_from_slice(s.file.bytes());
-                push_bytes(a[0], &full);
+                output.extend_from_slice(&full);
                 0
             }
-            O::ArchiveStatus => {
+            O::ArchiveStatus(name, archived) => {
                 let path = &*path_of(g::get!(gDataPath) as usize);
-                let name = temp_ustr(a[0]);
-                path.archive_status(&name.0, &mut *core::ptr::with_exposed_provenance_mut::<bool>(a[1] as usize));
+                let name = OwnedUString::from_bytes(name.to_bytes());
+                path.archive_status(&name, archived);
                 0
             }
-            O::FileChecksum => {
-                let pattern = temp_ustr(a[0]);
-                crate::gamecpp::entry::ee_gamecpp_entry_file_checksum(
-                    p as *mut c_void,
-                    core::ptr::from_ref(&pattern.0).cast(),
-                    0,
-                ) as i64
-            }
-            O::BuiltInName => {
+            O::BuiltInName(index) => {
                 let ptrs: [usize; 5] = [
                     addr_of!(gobj::gCampaignAOCRoman) as usize,
                     addr_of!(gobj::gCampaignAOCPacific) as usize,
@@ -412,10 +351,10 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                     addr_of!(gobj::gCampaignEEDemo) as usize,
                     addr_of!(gobj::gCampaignEELearning) as usize,
                 ];
-                push_bytes(a[0], wstr::obj(ptrs[a[1] as usize]).bytes());
+                output.extend_from_slice(wstr::obj(ptrs[index]).bytes());
                 0
             }
-            O::BuiltInChecksum => {
+            O::BuiltInChecksum(index) => {
                 let vals: [i32; 5] = [
                     g::get!(gAOCRomanChecksum),
                     g::get!(gAOCPacificChecksum),
@@ -423,7 +362,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                     g::get!(gEEDemoChecksum),
                     g::get!(gEELearningChecksum),
                 ];
-                vals[a[0] as usize] as i64
+                vals[index] as i64
             }
         }
     }

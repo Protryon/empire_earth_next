@@ -82,63 +82,52 @@ fn header_version_reads_the_braces() {
 }
 
 #[test]
-fn construct_and_destroy_run_the_ctor_s_statements() {
-    let mut r = Rec::default();
-    r.run(|x| construct(x, 7, 9, 2));
-    assert_eq!(
-        r.names(),
-        [
-            EE_SCREENS_SELTX_SET_DONE,
-            EE_SCREENS_SELTX_SET_EDITOR,
-            EE_SCREENS_SELTX_CREATE_EVENT_CREATED,
-            EE_SCREENS_SELTX_CREATE_EVENT_DONE,
-            EE_SCREENS_SELTX_CREATE_EVENT_QUEUE,
-            EE_SCREENS_SELTX_CREATE_THREAD,
-            EE_SCREENS_SELTX_SET_PRIORITY,
-            EE_SCREENS_SELTX_WAIT_CREATED,
-            EE_SCREENS_SELTX_SET_NAME,
-            EE_SCREENS_SELTX_NEW_LOAD_TEXT
-        ]
-    );
-    assert_eq!(r.ops[1].1, [7, 9]);
-    assert_eq!(r.ops[6].2[0], 2);
-    let mut r = Rec::default();
-    r.run(|x| destroy(x, 7));
-    assert_eq!(r.names()[0], EE_SCREENS_SELTX_LOAD_TEXT_RELEASE);
-    assert_eq!(r.names().len(), 5);
+fn quit_cancels_late_barriers_and_releases_unprocessed_references() {
+    for stop in [MSG_QUIT, MSG_START_TEST, MSG_START_TEST2] {
+        let inbox = Inbox::new();
+        let t = inbox.id();
+        for (id, first) in [(stop, 0), (MSG_POST_EVENT, 41), (MSG_SHOW_LOADED, 42)] {
+            queue::send(t, Command::Post { id, first, second: 0 }).unwrap();
+        }
+        let (reply, wait) = std::sync::mpsc::channel();
+        queue::send(t, Command::Barrier(reply)).unwrap();
+        let mut r = Rec::default();
+        r.run(|x| main(x, inbox));
+        assert!(r.ops.ends_with(&[
+            (EE_SCREENS_SELTX_RELEASE_EVENT, [t, 41], [0; 2]),
+            (EE_SCREENS_SELTX_DEREFERENCE, [t, 42], [0; 2]),
+        ]));
+        assert!(!r.names().contains(&EE_SCREENS_SELTX_POST_EVENT));
+        assert!(!r.names().contains(&EE_SCREENS_SELTX_SHOW_LOADED));
+        assert_eq!(wait.try_recv(), Err(std::sync::mpsc::TryRecvError::Disconnected));
+    }
 }
 
 #[test]
-fn main_loops_until_done_and_deletes() {
+fn worker_preserves_precision_checks_for_each_message_and_acknowledges_barriers() {
     let mut r = Rec::default();
-    r.answer(EE_SCREENS_SELTX_IS_DONE, &[0, 0, 1]);
-    r.answer(EE_SCREENS_SELTX_RECEIVE, &[1, 1]);
+    let inbox = Inbox::new();
+    let (reply, wait) = std::sync::mpsc::channel();
+    queue::send(inbox.id(), Command::Barrier(reply)).unwrap();
+    queue::send(inbox.id(), Command::Post { id: MSG_QUIT, first: 0, second: 0 }).unwrap();
     r.answer(EE_SCREENS_SELTX_R_FP_IS53, &[0, 1]);
     r.answer(EE_SCREENS_SELTX_R_FP_ROUNDING, &[0, 2]);
-    r.run(|x| {
-        main(x, 5);
-    });
+    r.run(|x| main(x, inbox));
+    assert_eq!(wait.try_recv(), Ok(()));
     use EE_SCREENS_SELTX_R_FP_SET53 as SET53;
     assert_eq!(
         r.names(),
         [
-            EE_SCREENS_SELTX_SIGNAL_CREATED,
-            EE_SCREENS_SELTX_PRIORITY_ABOVE_NORMAL,
             SET53,
-            EE_SCREENS_SELTX_IS_DONE,
-            EE_SCREENS_SELTX_RECEIVE,
             EE_SCREENS_SELTX_R_FP_IS53,
             SET53,
             EE_SCREENS_SELTX_R_FP_ROUNDING,
             EE_SCREENS_SELTX_R_SLEEP,
-            EE_SCREENS_SELTX_IS_DONE,
-            EE_SCREENS_SELTX_RECEIVE,
             EE_SCREENS_SELTX_R_FP_IS53,
             EE_SCREENS_SELTX_R_FP_ROUNDING,
             EE_SCREENS_SELTX_R_FP_ROUND0,
+            EE_SCREENS_SELTX_LEAVE_EDITOR,
             EE_SCREENS_SELTX_R_SLEEP,
-            EE_SCREENS_SELTX_IS_DONE,
-            EE_SCREENS_SELTX_DELETE
         ]
     );
 }
@@ -150,7 +139,6 @@ fn the_messages_dispatch() {
         handle_message(x, 1, 0x401, 0, 0);
         handle_message(x, 1, 0x40b, 44, 0);
         handle_message(x, 1, 0x40c, 45, 0);
-        handle_message(x, 1, 0x40a, 0, 0);
         handle_message(x, 1, 0x404, 0, 0);
         handle_message(x, 1, 0x405, 0, 0);
         handle_message(x, 1, 0x999, 0, 0);
@@ -159,20 +147,16 @@ fn the_messages_dispatch() {
         r.names(),
         [
             EE_SCREENS_SELTX_LEAVE_EDITOR,
-            EE_SCREENS_SELTX_SET_DONE,
             EE_SCREENS_SELTX_POST_EVENT,
             EE_SCREENS_SELTX_RELEASE_EVENT,
             EE_SCREENS_SELTX_SHOW_LOADED,
             EE_SCREENS_SELTX_DEREFERENCE,
-            EE_SCREENS_SELTX_QUEUE_DONE,
             EE_SCREENS_SELTX_START_TEST,
-            EE_SCREENS_SELTX_SET_DONE,
             EE_SCREENS_SELTX_START_TEST2,
-            EE_SCREENS_SELTX_SET_DONE
         ]
     );
-    assert_eq!(r.ops[1].2[0], 1);
-    assert_eq!(r.ops[3].1[1], 44);
+    assert_eq!(r.ops[2].1[1], 44);
+    assert_eq!(r.ops[4].1[1], 45);
 }
 
 #[test]

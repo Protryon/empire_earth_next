@@ -304,6 +304,8 @@ pub mod game_view;
 pub(crate) mod game_view_calls;
 #[cfg(not(test))]
 mod game_view_ffi;
+#[cfg(test)]
+mod golden_record;
 pub mod hot_keys;
 #[cfg(not(test))]
 mod hot_keys_ffi;

@@ -274,11 +274,17 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
 }
 
 fn write_block(file: Pf, bytes: &[u8]) -> i64 {
-    let mut r = file.write_ulong(bytes.len() as u32);
-    if r == PF_OK && !bytes.is_empty() {
-        r = file.write_chars(bytes);
+    let Ok(length) = u32::try_from(bytes.len()) else { return PF_FAILED };
+    let status = file.write_ulong(length);
+    if status != PF_OK || bytes.is_empty() {
+        return status;
     }
-    r
+    let (status, written) = file.write_chars_count(bytes);
+    if status == PF_OK && written != length {
+        PF_FAILED
+    } else {
+        status
+    }
 }
 
 /// `EEPPlayerHelper::Save`: the player count, slot count, local player index and each player with its type (and a

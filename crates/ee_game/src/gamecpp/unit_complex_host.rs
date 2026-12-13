@@ -177,9 +177,7 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                         floats: [0.0; 3],
                         is_float: false,
                         string: core::ptr::null(),
-                        list: core::ptr::null(),
-                        list_count: 0,
-                        list_element: 0,
+                        list: None,
                     }],
                 );
                 crate::gamecpp::net::global().local_input(msg as *mut c_void, 0xff);
@@ -278,13 +276,12 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                         io_f[0] = x;
                         io_f[1] = y;
                     }
-                    let list = core::ptr::addr_of_mut!(rec::cx(u).mAreaEffects).cast();
-                    sys::ee_screens_aem_collect(f32::from_bits(b as u32), x, y, c as u32, list, unit);
+                    sys::ee_screens_aem_collect(f32::from_bits(b as u32), x, y, c as u32, u);
                 }
                 0
             }
             EE_UNITS_CU_AFFECTING_KIND | EE_UNITS_CU_SET_OUT_EFFECT => {
-                let effect = rec::cx(u).mAffectingAreaEffects.items()[b as usize] as usize;
+                let effect = rec::cx(u).mAffectingAreaEffects.items()[b as usize].raw();
                 let (kind, graphic) = crate::screens::area_effect_obj::affecting_template(effect);
                 if op == EE_UNITS_CU_AFFECTING_KIND {
                     i64::from(kind)

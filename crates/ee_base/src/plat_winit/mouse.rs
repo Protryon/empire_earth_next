@@ -249,10 +249,7 @@ pub fn PlatMouseGetState(window: *mut PlatWindow) -> ([i32; 2], u32) {
     .unwrap_or_default()
 }
 
-pub fn PlatMouseSetRelative(window: *mut PlatWindow, relative: c_int) -> c_int {
-    if window.is_null() {
-        return 0;
-    }
+pub fn PlatMouseSetRelative(relative: c_int) -> c_int {
     on_main(move |_, state| {
         let Some(w) = &state.window else { return 0 };
         let enable = relative != 0;

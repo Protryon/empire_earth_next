@@ -674,9 +674,7 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                         floats: [0.0; 3],
                         is_float: false,
                         string: core::ptr::null(),
-                        list: core::ptr::null(),
-                        list_count: 0,
-                        list_element: 0,
+                        list: None,
                     }],
                 );
                 crate::gamecpp::net::global().local_input(msg as *mut c_void, 0xff);
@@ -773,16 +771,15 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             {
                 let pid = rec::pl_rts_mut(g_fields().mPlayer.raw()).mPlayerID;
                 i64::from(
-                    !crate::screens::civ_whole_ffi::ee_screens_aem_find(
-                        addr_of!(gobj::gAEManager).cast_mut().cast(),
+                    crate::screens::civ_whole_ffi::ee_screens_aem_find(
                         3,
                         (b as i32) as f32,
                         (c as i32) as f32,
                         pid,
                         true,
-                        core::ptr::null_mut(),
+                        None,
                     )
-                    .is_null(),
+                    .is_some(),
                 )
             }
             #[cfg(test)]

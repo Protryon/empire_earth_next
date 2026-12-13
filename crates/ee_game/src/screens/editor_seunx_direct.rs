@@ -28,11 +28,6 @@ fn sea_new(kind: u32, a: [i32; 4]) -> usize {
     sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), a) as usize
 }
 
-/// `static_cast<EEAction*>(new EEARust(kind))` (the editor's click and lasso classes are its constructors).
-pub(crate) fn ga_new(kind: u32) -> usize {
-    crate::gamecpp::game_actions_cpp_host::ga_new(kind) as usize
-}
-
 /// `gUnitPicker.PickUnit(point, 0)` (referenced).
 fn pick_unit(x: f32, y: f32) -> usize {
     crate::gamecpp::picker::pick_default_at([x, y], 0, true)
@@ -232,71 +227,61 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_seplx::*;
     let player = || g_player(i[0] as usize);
     let civ_path = || get!(gCivilizationDataPath) as *const c_void;
-    // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
-    unsafe {
-        match op {
-            x if x == EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION as u32 => {
-                crate::gamecpp::world::ee_gamecpp_world_set_count(g_world() as *mut c_void, true, i[0] as u32);
-            }
-            EE_SCREENS_SEPX_SET_CITIZENS => {
-                let ai = crate::gamecpp::pobj(player()).mComputerPlayer.raw() as u64;
-                ee_sim::cp::player_game::ee_cp_pl_set_citizen_percentage(ai, i[3] as f32 * 0.01f32);
-            }
-            EE_SCREENS_SEPX_AI_SET => {
-                let ai = crate::gamecpp::pobj(player()).mComputerPlayer.raw() as u64;
-                ee_sim::cp::player_game::ee_cp_pl_set_active(ai, i[3] != 0);
-            }
-            // the branch's AI choice (the player tab's engine box): the options slot is the id less one
-            EE_SCREENS_SEPX_OPTIONS_ENGINE | EE_SCREENS_SEPX_SET_OPTIONS_ENGINE => {
-                let id = i[0].clamp(1, 16);
-                let slot = crate::gamecpp::hp(
-                    O::OptPlayer,
-                    crate::gamecpp::records::world_options_ptr(g_world()),
-                    &[(id - 1) as i64],
-                );
-                let fields = crate::gamecpp::records::opt_player_fields(slot);
+    match op {
+        x if x == EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION as u32 => {
+            crate::gamecpp::world::ee_gamecpp_world_set_count(g_world() as *mut c_void, true, i[0] as u32);
+        }
+        EE_SCREENS_SEPX_SET_CITIZENS => {
+            let ai = crate::gamecpp::pobj(player()).mComputerPlayer.raw() as u64;
+            ee_sim::cp::player_game::ee_cp_pl_set_citizen_percentage(ai, i[3] as f32 * 0.01f32);
+        }
+        EE_SCREENS_SEPX_AI_SET => {
+            let ai = crate::gamecpp::pobj(player()).mComputerPlayer.raw() as u64;
+            ee_sim::cp::player_game::ee_cp_pl_set_active(ai, i[3] != 0);
+        }
+        // the branch's AI choice (the player tab's engine box): the options slot is the id less one
+        EE_SCREENS_SEPX_OPTIONS_ENGINE | EE_SCREENS_SEPX_SET_OPTIONS_ENGINE => {
+            return Some(crate::gamecpp::global_objects::with_world_options(|options| {
+                let fields = options.player_mut(i[0].clamp(1, 16)).expect("clamped editor player");
                 if op == EE_SCREENS_SEPX_SET_OPTIONS_ENGINE {
-                    (*fields).mEngine = i[3] as u32;
-                    return Some(i[3]);
+                    fields.mEngine = i[3] as u32;
                 }
-                return Some((*fields).mEngine as i32);
-            }
-            EE_SCREENS_SEPX_APPLY_ENGINE => {
-                if (1..=16).contains(&i[0]) {
-                    let pl = crate::gamecpp::records::world_player(g_world(), i[0] as usize);
-                    if pl != 0 {
-                        let cp = crate::gamecpp::pobj(pl).mComputerPlayer;
-                        if !cp.is_null() {
-                            crate::ai_host::engine_set(cp.cast::<c_void>(), i[3] as u64);
-                        }
+                fields.mEngine as i32
+            }));
+        }
+        EE_SCREENS_SEPX_APPLY_ENGINE => {
+            if (1..=16).contains(&i[0]) {
+                let pl = crate::gamecpp::records::world_player(g_world(), i[0] as usize);
+                if pl != 0 {
+                    let cp = crate::gamecpp::pobj(pl).mComputerPlayer;
+                    if !cp.is_null() {
+                        crate::ai_host::engine_set(cp.cast::<c_void>(), i[3] as u64);
                     }
                 }
             }
-            EE_SCREENS_SEPX_UNIT_LIMIT_MIN | EE_SCREENS_SEPX_UNIT_LIMIT_MAX | EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT => {
-                use crate::gamecpp::options::{option_rules, rule_long};
-                let r = option_rules();
-                let n = match op {
-                    EE_SCREENS_SEPX_UNIT_LIMIT_MIN => &r.unit_limit_minimum,
-                    EE_SCREENS_SEPX_UNIT_LIMIT_MAX => &r.unit_limit_maximum,
-                    _ => &r.unit_limit_default,
-                };
-                return Some(rule_long(n) as i32);
-            }
-            EE_SCREENS_SEPX_COUNT_ACTION => {
-                return Some(out(
-                    i,
-                    sea_new(crate::screens::editor_whole::EE_SCREENS_SEW_PLAYER_COUNT, [i[0], 0, 0, 0]),
-                ))
-            }
-            // the civilization files
-            EE_SCREENS_SEPX_FILES_CLEAR => FILES.with(|l| l.borrow_mut().clear()),
-            EE_SCREENS_SEPX_FILES_LIST => {
-                let path = civ_path();
-                FILES.with(|l| ee_base::fs::path_obj::list_names_of(path, c"*.civ", &mut l.borrow_mut()));
-            }
-            EE_SCREENS_SEPX_FILES_COUNT => return Some(FILES.with(|l| l.borrow().names().len()) as i32),
-            _ => return None,
         }
+        EE_SCREENS_SEPX_UNIT_LIMIT_MIN | EE_SCREENS_SEPX_UNIT_LIMIT_MAX | EE_SCREENS_SEPX_UNIT_LIMIT_DEFAULT => {
+            use crate::gamecpp::options::{option_rules, rule_long};
+            let r = option_rules();
+            let n = match op {
+                EE_SCREENS_SEPX_UNIT_LIMIT_MIN => &r.unit_limit_minimum,
+                EE_SCREENS_SEPX_UNIT_LIMIT_MAX => &r.unit_limit_maximum,
+                _ => &r.unit_limit_default,
+            };
+            return Some(rule_long(n) as i32);
+        }
+        EE_SCREENS_SEPX_COUNT_ACTION => {
+            return Some(out(i, sea_new(crate::screens::editor_whole::EE_SCREENS_SEW_PLAYER_COUNT, [i[0], 0, 0, 0])))
+        }
+        // the civilization files
+        EE_SCREENS_SEPX_FILES_CLEAR => FILES.with(|l| l.borrow_mut().clear()),
+        EE_SCREENS_SEPX_FILES_LIST => {
+            let path = civ_path();
+            // SAFETY: the global civilization path stays live throughout the enumeration.
+            FILES.with(|l| unsafe { ee_base::fs::path_obj::list_names_of(path, c"*.civ", &mut l.borrow_mut()) });
+        }
+        EE_SCREENS_SEPX_FILES_COUNT => return Some(FILES.with(|l| l.borrow().names().len()) as i32),
+        _ => return None,
     }
     Some(0)
 }

@@ -21,7 +21,6 @@ use crate::units::cu_world::*;
 use crate::units::eu_body::*;
 use crate::units::eu_more::*;
 use crate::units::rec::{with_unit, with_unit_mut};
-use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 /// The mesh questions' codes (ee_game gamecpp unit_map.rs `EE_UNITS_MAP_Q_*`)
 pub(crate) const MAP_Q_SPACE_MAP: u32 = 0;
@@ -244,10 +243,6 @@ fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
     } else {
         0
     }
-}
-
-pub(crate) fn cx(unit: u64) -> *mut EeUnitsComplexUnitFields {
-    with_unit_mut(unit, |u| std::ptr::addr_of_mut!(u.complex)).unwrap_or(null_mut())
 }
 
 /// `EEUnitClassOfKind<kind>(class)`: returns `class` if its category has bit `kind`, else 0.
@@ -643,20 +638,16 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             u.physical_model.built_volumes = None;
         });
     };
-    let affecting_ptr = |u_h: u64| {
-        with_unit_mut(u_h, |u| std::ptr::from_mut(&mut u.complex.mAffectingAreaEffects)).unwrap_or(null_mut())
-    };
-    let area_ptr =
-        |u_h: u64| with_unit_mut(u_h, |u| std::ptr::from_mut(&mut u.complex.mAreaEffects)).unwrap_or(null_mut());
+    use crate::tech::area_effect::UnitEffectList;
     let affecting_item =
-        |idx: usize| with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[idx]).unwrap_or(null_mut());
-    let area_item = |idx: usize| with_unit(unit, |u| u.complex.mAreaEffects.items()[idx]).unwrap_or(null_mut());
+        |idx: usize| with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[idx]).expect("live effect owner");
+    let area_item = |idx: usize| with_unit(unit, |u| u.complex.mAreaEffects.items()[idx]).expect("live effect owner");
     let sound_raw = || crate::ids::SoundInstanceHandle::opt_raw(with_unit(unit, |u| u.complex.mSound).flatten());
     let world = |f: i32| cgq_world(f, unit, a, 0, None, None);
     Some(match op {
         // the area-effect lists (ee_game screens area_effect_ffi.rs)
         EE_UNITS_CU_AFFECTING_KEEP_STRONGEST => {
-            (crate::host::game().ee_screens_ael_keep_strongest)(affecting_ptr(unit) as usize);
+            (crate::host::game().ee_screens_ael_keep_strongest)(unit as usize);
             0
         }
         crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_XY => {
@@ -771,43 +762,43 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
             0
         }
         EE_UNITS_CU_AFFECTING_CLEAR => {
-            (crate::host::game().ee_screens_ael_clear)(affecting_ptr(unit).cast());
+            (crate::host::game().ee_screens_ael_clear)(unit as usize, UnitEffectList::Affecting);
             0
         }
         EE_UNITS_CU_AREA_EFFECTS_CLEAR => {
-            (crate::host::game().ee_screens_ael_clear)(area_ptr(unit).cast());
+            (crate::host::game().ee_screens_ael_clear)(unit as usize, UnitEffectList::Generated);
             0
         }
         EE_UNITS_CU_AREA_EFFECT_RADIUS => {
-            i64::from((crate::host::game().ee_screens_ae_radius)(area_item(b as usize) as usize).to_bits())
+            i64::from((crate::host::game().ee_screens_ae_radius)(area_item(b as usize).raw()).to_bits())
         }
         EE_UNITS_CU_AFFECTING_REMOVED_FROM => {
-            (crate::host::game().ee_screens_ae_removed_from)(affecting_item(b as usize) as usize, unit as usize);
+            (crate::host::game().ee_screens_ae_removed_from)(affecting_item(b as usize).raw(), unit as usize);
             0
         }
         EE_UNITS_CU_AFFECTING_CHECKSUM => {
-            (crate::host::game().ee_screens_ae_checksum)(affecting_item(b as usize).cast()) as i64
+            (crate::host::game().ee_screens_ae_checksum)(affecting_item(b as usize)) as i64
         }
-        EE_UNITS_CU_AREA_EFFECT_CHECKSUM => {
-            (crate::host::game().ee_screens_ae_checksum)(area_item(b as usize).cast()) as i64
-        }
+        EE_UNITS_CU_AREA_EFFECT_CHECKSUM => (crate::host::game().ee_screens_ae_checksum)(area_item(b as usize)) as i64,
         EE_UNITS_CU_AREA_EFFECTS_ADD => {
-            (crate::host::game().ee_screens_ael_add)(area_ptr(unit).cast(), p(a).cast());
+            (crate::host::game().ee_screens_ael_add)(
+                unit as usize,
+                crate::ids::AreaEffectHandle::from_raw(a as usize).expect("live area effect"),
+            );
             0
         }
         EE_UNITS_CU_EFFECT_DEREFERENCE => {
-            (crate::host::game().ee_screens_ae_dereference)(p(a).cast());
+            (crate::host::game().ee_screens_ae_dereference)(crate::ids::AreaEffectHandle::from_raw(a as usize));
             0
         }
-        // the other unit's lists assigned to themselves
+        // The legacy assignment clears the destination before reading the
+        // source. With identical lists that means the result is empty.
         EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS => {
-            let l = area_ptr(a);
-            (crate::host::game().ee_screens_ael_assign)(l.cast(), l.cast());
+            (crate::host::game().ee_screens_ael_clear)(a as usize, UnitEffectList::Generated);
             0
         }
         EE_UNITS_CU_SELF_ASSIGN_AFFECTING => {
-            let l = affecting_ptr(a);
-            (crate::host::game().ee_screens_ael_assign)(l.cast(), l.cast());
+            (crate::host::game().ee_screens_ael_clear)(a as usize, UnitEffectList::Affecting);
             0
         }
         // the effects
@@ -1521,9 +1512,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         }
         EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as i32, c as i32) as i64,
         crate::units::eu_hit::EE_UNITS_EU_APPLY_MODIFIERS => {
-            let list = with_unit_mut(complex, |u| std::ptr::from_mut(&mut u.complex.mAffectingAreaEffects).cast())
-                .unwrap_or(null_mut());
-            i64::from((crate::host::game().ee_screens_ael_apply_modifiers)(list, 1, b as i32, p(complex)))
+            i64::from((crate::host::game().ee_screens_ael_apply_modifiers)(complex as usize, 1, b as i32))
         }
         // gDoppelgangerManager.GetDoppelganger(tile a, this, mPlayer->mPlayerID) != NULL (dm_body.rs)
         EE_UNITS_EU_HAS_DOPPELGANGER => {
@@ -1781,9 +1770,10 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             i64::from(goal != 0 && goal_calls::ee_units_location_goal_of(goal).auto_waypoint)
         }
         crate::units::dop_repair::EE_UNITS_DOP_AREA_EFFECTS_CLEAR => {
-            let ptr =
-                with_unit_mut(unit, |u| std::ptr::from_mut(&mut u.complex.mAreaEffects).cast()).unwrap_or(null_mut());
-            (crate::host::game().ee_screens_ael_clear)(ptr);
+            (crate::host::game().ee_screens_ael_clear)(
+                unit as usize,
+                crate::tech::area_effect::UnitEffectList::Generated,
+            );
             0
         }
         // EEFindLoadedGhost(b): the unit made for the ghost, when it is a complex unit
@@ -2464,9 +2454,7 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
         }
         EE_UNITS_UB_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
         EE_UNITS_UB_MARK_AREA_EFFECTS => {
-            let ptr =
-                with_unit_mut(a, |u| std::ptr::from_mut(&mut u.complex.mAreaEffects).cast()).unwrap_or(null_mut());
-            (crate::host::game().ee_screens_ael_mark_dirty)(ptr);
+            (crate::host::game().ee_screens_ael_mark_dirty)(a as usize);
             0
         }
         EE_UNITS_UB_NUM_PENDING => crate::units::rec::with_player_ref(a, |pl| {

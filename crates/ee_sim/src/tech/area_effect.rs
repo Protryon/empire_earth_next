@@ -14,7 +14,7 @@
 // the records keep the C++ member names; c_long is 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::ids::{AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, AreaTemplateHandle};
+use crate::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, AreaTemplateHandle};
 use crate::tech::ftol;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
@@ -212,22 +212,6 @@ pub struct EeAreaEffectFields {
     pub mUnit: Option<AreaOwnerHandle>,
 }
 
-/// `EEAreaEffectTemplate`, the C++ class the record's template points to: opaque to Rust, written `class
-/// EEAreaEffectTemplate` in the generated header (rust/cbindgen.toml's renames, like `EeCxxComplexUnit`).
-pub struct EeCxxAreaEffectTemplate {
-    _opaque: [u8; 0],
-}
-
-/// `EEAreaEffect`, the class a list holds (opaque; `class EEAreaEffect` in the generated header).
-pub struct EeCxxAreaEffect {
-    _opaque: [u8; 0],
-}
-
-/// `EEMedia`, a template's sound media (opaque; `class EEMedia`).
-pub struct EeCxxMedia {
-    _opaque: [u8; 0],
-}
-
 /// The reference count of an area effect or a template, their first base (player/tech round 8: both are
 /// Rust-owned objects, made and freed by ee_game's area_effect_store.rs; no vtable).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -235,61 +219,57 @@ pub struct EeAreaEffectCount {
     pub mReferenceCount: u32,
 }
 
-/// A list of referenced area effects (a unit's own and affecting lists, the manager's active list; the original's
-/// `UReferenceContainer<EEAreaEffect*>`): a Rust `Vec`'s parts, owned by ee_game's area_effect_store.rs. C++ reads
-/// `mItems[i]` and `mCount`.
-/// A list of area effects (a unit's own, its affecting, the manager's active list).
+/// Which list to access on a unit. Hosts resolve the unit afresh for each
+/// operation, so reentrant callbacks never retain a pointer into the arena.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitEffectList {
+    Generated,
+    Affecting,
+}
+
+impl UnitEffectList {
+    pub fn get(self, unit: &crate::world::unit_fields::EeUnitsComplexUnitFields) -> &EeAreaEffectList {
+        match self {
+            Self::Generated => &unit.mAreaEffects,
+            Self::Affecting => &unit.mAffectingAreaEffects,
+        }
+    }
+
+    pub fn get_mut(self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) -> &mut EeAreaEffectList {
+        match self {
+            Self::Generated => &mut unit.mAreaEffects,
+            Self::Affecting => &mut unit.mAffectingAreaEffects,
+        }
+    }
+}
+
+/// Each entry represents one retained reference. The host releases references
+/// before erasing a list, outside of any unit borrow.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectList {
-    pub items: Vec<*mut EeCxxAreaEffect>,
+    pub items: Vec<AreaEffectHandle>,
 }
 
-/// The manager's templates by index (referenced; an empty slot is null).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EeAreaEffectTemplateList {
-    pub items: Vec<*mut EeCxxAreaEffectTemplate>,
+impl EeAreaEffectList {
+    pub fn items(&self) -> &[AreaEffectHandle] {
+        &self.items
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.items = Vec::new();
+    }
 }
 
-macro_rules! pointer_array {
-    ($t:ty, $item:ty) => {
-        impl $t {
-            /// The items.
-            pub fn items(&self) -> &[*mut $item] {
-                &self.items
-            }
-
-            /// Number of items in the list.
-            pub fn len(&self) -> usize {
-                self.items.len()
-            }
-
-            /// Whether the list is empty.
-            pub fn is_empty(&self) -> bool {
-                self.items.is_empty()
-            }
-
-            /// Appends an item to the list.
-            pub fn push(&mut self, item: *mut $item) {
-                self.items.push(item);
-            }
-
-            /// Removes and returns the item at `index`.
-            pub fn remove(&mut self, index: usize) -> *mut $item {
-                self.items.remove(index)
-            }
-
-            /// Clears the list and releases its backing buffer (items must already be released).
-            pub fn clear(&mut self) {
-                self.items = Vec::new();
-            }
-        }
-
-        // SAFETY: the C++ objects' lists, used on the thread that owns them (as the C++ vectors were)
-        unsafe impl Send for $t {}
-    };
-}
-pointer_array!(EeAreaEffectList, EeCxxAreaEffect);
-pointer_array!(EeAreaEffectTemplateList, EeCxxAreaEffectTemplate);
+/// Database indices stay stable across missing templates.
+pub type EeAreaEffectTemplateList = Vec<Option<AreaTemplateHandle>>;
 
 /// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

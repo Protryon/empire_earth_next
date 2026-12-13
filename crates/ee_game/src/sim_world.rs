@@ -7,9 +7,6 @@
 //! [`with_world_mut`]) assert in debug builds that the calling thread holds a [`WorldCell`] guard while
 //! [`WorldHeld`](ee_sim::world::game_hooks::WorldHeld) enforces non-reentrant leaf borrows and the
 //! inner `Mutex<World>` serializes transitional leaf mutations made under shared UI/session read scopes.
-//!
-//! Once `EeAreaEffectList` moves from `*mut EeCxxAreaEffect` to typed `AreaEffectId`s (`World: Sync`),
-//! `WorldCell`'s inner `world: Mutex<World>` can be borrowed directly under `gate` without per-closure mutex takes.
 
 use std::cell::Cell;
 use std::panic::Location;

@@ -1041,14 +1041,14 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
                 put(a, &text)
             }
             EE_UNITS_CU_DUMP_AFFECTING => {
-                let item =
-                    with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[b as usize]).unwrap_or(null_mut());
-                (crate::host::game().ee_screens_ae_dump)(item.cast(), p(a));
+                let item = with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[b as usize])
+                    .expect("live effect owner");
+                (crate::host::game().ee_screens_ae_dump)(item, p(a));
                 0
             }
             EE_UNITS_CU_DUMP_AREA_EFFECT => {
-                let item = with_unit(unit, |u| u.complex.mAreaEffects.items()[b as usize]).unwrap_or(null_mut());
-                (crate::host::game().ee_screens_ae_dump)(item.cast(), p(a));
+                let item = with_unit(unit, |u| u.complex.mAreaEffects.items()[b as usize]).expect("live effect owner");
+                (crate::host::game().ee_screens_ae_dump)(item, p(a));
                 0
             }
             // units round 21 (fork C): the statements whose callee is Rust (host_fwd.rs)

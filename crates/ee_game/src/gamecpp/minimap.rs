@@ -52,18 +52,6 @@ fn mini<'a>(mm: P) -> &'a mut EeRtsMiniMapFields {
     super::records::at_head_mut(mm, 0)
 }
 
-/// A mini map lock entered (`Enter`) or left.
-fn section(lock: *mut crate::rts::EeCxxTsSection, enter: bool) {
-    let lock = lock as *const ee_base::ts::EeTsSection;
-    // SAFETY: the mini map's live lock (an ee_base ts section)
-    let sec = super::ts_section(lock as P);
-    if enter {
-        sec.enter(&ee_base::ts::PlatHost);
-    } else {
-        sec.leave(&ee_base::ts::PlatHost);
-    }
-}
-
 fn class_fields<'a>(uc: P) -> &'a EeUnitsUnitClassFields {
     // SAFETY: a live unit class's record
     crate::gamecpp::records::uc(uc)
@@ -553,20 +541,18 @@ pub fn count_cell(x: i32, y: i32, on: bool) {
 /// RedrawAll: every terrain pixel recomputed, the terrain texture flagged changed.
 pub fn ee_gamecpp_minimap_redraw_all(mm: *mut c_void) {
     let m = mm as P;
-    section(mini(m).mTerrainCriticalSection, true);
+    let _terrain = mini(m).mTerrainCriticalSection.as_ref().expect("live minimap terrain lock").lock();
     ee_gamecpp_minimap_redraw_pixels(mm, 0, 0x80, 0, 0x80);
     mini(m).mB12184 = true;
-    section(mini(m).mTerrainCriticalSection, false);
 }
 
 /// RedrawRect: the terrain pixels covering a map rectangle recomputed, the texture flagged changed.
 pub fn ee_gamecpp_minimap_redraw_rect(mm: *mut c_void, left: i32, right: i32, bottom: i32, top: i32) {
     let m = mm as P;
-    section(mini(m).mTerrainCriticalSection, true);
+    let _terrain = mini(m).mTerrainCriticalSection.as_ref().expect("live minimap terrain lock").lock();
     let r = mini(m).mRust.as_deref_mut().expect("minimap initialized").pixel_rect(left, right, bottom, top);
     ee_gamecpp_minimap_redraw_pixels(mm, r[0], r[1], r[2], r[3]);
     mini(m).mB12184 = true;
-    section(mini(m).mTerrainCriticalSection, false);
 }
 
 /// RedrawPixels: each pixel's terrain colour in a texture rectangle (ee_app minimap.rs), MMPX's record.

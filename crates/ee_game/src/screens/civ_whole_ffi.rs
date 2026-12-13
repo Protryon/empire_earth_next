@@ -110,39 +110,50 @@ pub(crate) fn apply_player_civilization(player: usize) {
     apply_civilization_file(&name, player);
 }
 
-/// `EEAEManager::CollectEffects(radius, location, player, list, unit)` (`list` the `EEUnitAreaEffectList*`, `unit`
-/// the `EEComplexUnit*`; `area_effect_manager.rs`).
-pub fn ee_screens_aem_collect(radius: f32, x: f32, y: f32, player: u32, list: *mut c_void, unit: *mut c_void) {
-    let ffi = &mut crate::screens::game_cpp::Ffi;
-    crate::screens::area_effect_manager::collect_effects(ffi, radius, x, y, player as u64, list as usize, unit as usize)
+use super::area_effect_lists::EffectList;
+use ee_sim::ids::{AreaEffectHandle, AreaOwnerHandle};
+use ee_sim::tech::area_effect::UnitEffectList;
+
+/// Resolve the generated list on each access so callbacks may move units.
+pub fn ee_screens_aem_collect(radius: f32, x: f32, y: f32, player: u32, unit: usize) {
+    crate::screens::area_effect_manager::collect_effects(
+        &mut crate::screens::game_cpp::Ffi,
+        radius,
+        x,
+        y,
+        player as u64,
+        unit,
+    )
 }
 
-/// `gAEManager.HasAreaEffect(kind, x, y, player)`: an effect of the kind covers the tile and affects the player (the
-/// computer player's centres, ee_sim cp player_world.rs).
 pub fn ee_screens_aem_has_area_effect(kind: i32, x: i32, y: i32, player: i32) -> bool {
-    let m = crate::screens::ae_direct::aem_manager() as *mut c_void;
-    !ee_screens_aem_find(m, kind, x as f32, y as f32, player as u32, false, core::ptr::null_mut()).is_null()
+    ee_screens_aem_find(kind, x as f32, y as f32, player as u32, false, None).is_some()
 }
 
-/// `gAEManager.mTemplates.mItems[index]->mRadius` (ee_sim cp player_world.rs).
 pub fn ee_screens_aem_template_radius(index: u32) -> f32 {
     crate::screens::civ_direct::aem_template_radius(index as usize)
 }
 
-/// `EEAEManager::FindEffect(kind, x, y, player, mode, exclude)` on the manager -> the `EEAreaEffect*` or NULL.
+/// Skip the excluded unit's generated effects, when supplied.
 pub fn ee_screens_aem_find(
-    manager: *mut c_void,
     kind: i32,
     x: f32,
     y: f32,
     player: u32,
     mode: bool,
-    exclude: *mut c_void,
-) -> *mut c_void {
+    exclude: Option<AreaOwnerHandle>,
+) -> Option<AreaEffectHandle> {
     let ffi = &mut crate::screens::game_cpp::Ffi;
-    let m = manager as usize;
-    crate::screens::area_effect_manager::find_effect(ffi, m, kind as i64, x, y, player as u64, mode, exclude as usize)
-        as *mut c_void
+    AreaEffectHandle::from_raw(crate::screens::area_effect_manager::find_effect(
+        ffi,
+        crate::screens::ae_direct::aem_manager(),
+        kind as i64,
+        x,
+        y,
+        player as u64,
+        mode,
+        exclude,
+    ))
 }
 
 /// The area effects' running state's I/O over an `FSFile` (was EEAEManager.cpp's `EEAEIoCall`).
@@ -198,24 +209,29 @@ pub fn ee_screens_aes_load(file: *mut c_void) -> i32 {
 }
 
 /// Apply each matching effect to the supplied value and return the last result.
-pub fn ee_screens_ael_apply_modifiers(list: *mut c_void, kind: i32, value: i32, unit: *mut c_void) -> i32 {
+pub fn ee_screens_ael_apply_modifiers(unit: usize, kind: i32, value: i32) -> i32 {
     crate::screens::area_effect_lists::apply_modifiers(
         &mut crate::screens::game_cpp::Ffi,
-        list as usize,
+        EffectList(unit, UnitEffectList::Affecting),
         kind,
         value,
-        unit as usize,
+        unit,
     )
 }
 
-/// `EEUnitAreaEffectList::Remove(kind)` on the list -> whether one was removed.
-pub fn ee_screens_ael_remove(list: *mut c_void, kind: i32) -> bool {
-    crate::screens::area_effect_lists::remove(&mut crate::screens::game_cpp::Ffi, list as usize, kind as i64)
+pub fn ee_screens_ael_remove(unit: usize, kind: i32) -> bool {
+    crate::screens::area_effect_lists::remove(
+        &mut crate::screens::game_cpp::Ffi,
+        EffectList(unit, UnitEffectList::Generated),
+        kind as i64,
+    )
 }
 
-/// `EEUnitAreaEffectList::MarkDirty` on the list.
-pub fn ee_screens_ael_mark_dirty(list: *mut c_void) {
-    crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
+pub fn ee_screens_ael_mark_dirty(unit: usize) {
+    crate::screens::area_effect_lists::mark_dirty(
+        &mut crate::screens::game_cpp::Ffi,
+        EffectList(unit, UnitEffectList::Generated),
+    )
 }
 
 // ---- the builder's entry points
@@ -248,11 +264,6 @@ pub fn ee_screens_cb_save_civilization(name: &[u8], overwrite: bool) -> i32 {
 /// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
 pub fn ee_screens_cb_edit_current() {
     civ_whole::edit_current_civilization(&mut Host)
-}
-
-/// The edited civilization deleted (`delete gEditableCivilization`).
-pub fn ee_screens_cb_free_civilization() {
-    civ_whole::free_editable()
 }
 
 /// A question's Yes (`EE_SCREENS_CBW_ANSWER_*`) with its form.

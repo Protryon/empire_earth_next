@@ -142,8 +142,7 @@ fn a_long_is_read_through_a_32_bit_copy_kept_on_a_short_read() {
         assert_eq!(f.read_i32(&mut v), 0);
         assert_eq!(v, -2);
         let mut u: u32 = 9;
-        // SAFETY: a registered file and a valid value
-        assert_eq!(unsafe { ee_fs_read_ulong(f.0, &mut u) }, 0x12);
+        assert_eq!(f.read_u32(&mut u), 0x12);
         assert_eq!(u, 9);
     });
     assert_eq!(m.log, ["read_i32", "read_u32"]);

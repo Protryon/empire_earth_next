@@ -189,7 +189,7 @@ fn option(o: &mut EeAppOptionsFields, which: i64, v: i64) -> bool {
 ///
 /// # Safety
 /// `c`'s object pointers are the world's live objects.
-pub fn netmsg_host(op: u32, c: &mut EeNetMsgCall) -> i64 {
+pub fn netmsg_host(op: u32, c: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
     let (m, a, b) = (c.message as *mut c_void, c.a as *mut c_void, c.b as *mut c_void);
     let i = c.i;
     match op {
@@ -255,7 +255,6 @@ pub fn netmsg_host(op: u32, c: &mut EeNetMsgCall) -> i64 {
             0
         }
         EE_NETMSG_OP_SELECT_LIST => {
-            let ids = super::slice_from_raw(b as *const i32, i[1].max(0) as usize);
             msg_select_list(a as P, i[0], ids);
             0
         }

@@ -299,7 +299,8 @@ pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShim
         crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME,
         |act| {
             act.fields.mFlag = true;
-            for (field, bytes) in [(&mut act.file_name, name.bytes()), (&mut act.description, description.bytes())] {
+            let data = &mut act.fields.data;
+            for (field, bytes) in [(&mut data.file_name, name.bytes()), (&mut data.description, description.bytes())] {
                 let span = CopySpan { start: 0, count: bytes.len() as u32, destination: 0 };
                 field.as_record_mut().expect("new save action string").copy_bytes(bytes, span, true);
             }
@@ -652,7 +653,7 @@ fn with_scroll_edges<R>(action: usize, read: impl FnOnce(&mut ee_base::math::typ
     let owner = core::ptr::with_exposed_provenance_mut::<crate::gamecpp::game_actions_cpp_host::EeARustObj>(action);
     assert!(!owner.is_null() && owner.is_aligned(), "missing scroll action");
     // SAFETY: the form retains the scroll action throughout this UI step.
-    unsafe { read(&mut (*owner).edges) }
+    unsafe { read(&mut (*owner).fields.data.edges) }
 }
 
 /// Live camera bounds in editor coordinate order.
@@ -701,12 +702,7 @@ pub(crate) fn ib_queued_goal(unit: usize, goal: u64) -> bool {
 
 pub(crate) fn ib_select_these(ids: &[i32]) -> usize {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    let v = V {
-        list: ids.as_ptr().cast(),
-        list_count: ids.len(),
-        list_element: core::mem::size_of::<i32>(),
-        ..V::integer(0)
-    };
+    let v = V::ids(crate::gamecpp::mrecord::Ids::Units(ids));
     new_record(ee_sim::message_ids::EEMessageID::kMessageSelectTheseUnits as u8, &[v])
 }
 
@@ -1828,11 +1824,7 @@ pub(crate) fn pointer_post_surface(message: u32) {
 
 /// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
 pub(crate) fn rasterizer_release_screen(index: u32) {
-    let screen = crate::gamecpp::rast::rast_on(index).screen_object();
-    let dx7 = crate::gamecpp::rast::screen_dx7(screen);
-    let win = get!(gGameWindow);
-    // SAFETY: live GEScreen and gGameWindow
-    unsafe { ee_render::dx7::scrobj::ee_dx7sc_release(dx7, win) };
+    crate::gamecpp::app_direct_ops::release_window_on(index);
 }
 
 /// `ESVERIFY_AT(result == keseOK, 252)`.

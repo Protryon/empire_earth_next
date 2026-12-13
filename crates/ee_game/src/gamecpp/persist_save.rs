@@ -230,7 +230,7 @@ impl Chunk {
     }
     /// Serialize one persistent from the save list and write its chunk only on success.
     pub(crate) fn write_persistent(&mut self, item: P, file: P) -> i64 {
-        let result = exec_ps(PsCmd::ChunkSave(&mut self.0, major() as u32, minor() as u32, item));
+        let result = i64::from(super::persistent::save_chunk(&mut self.0, major() as u32, minor() as u32, item));
         if result != PF_OK {
             return result;
         }
@@ -240,45 +240,6 @@ impl Chunk {
     /// `LoadChunkFromFile(file)`.
     pub(crate) fn load_from_file(&mut self, file: P) -> i64 {
         self.0.load_from_file(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64
-    }
-}
-
-enum PsCmd<'a> {
-    ChunkFree(&'a mut ee_base::fs::EeFsChunk),
-    ChunkSave(&'a mut ee_base::fs::EeFsChunk, u32, u32, P),
-    ChunkLoad(&'a mut ee_base::fs::EeFsChunk, &'a mut *mut c_void),
-    FindFile(*mut c_void, *const std::ffi::c_char, &'a mut *mut c_void),
-    #[cfg(not(test))]
-    DeleteFile(&'a [u8]),
-}
-
-fn exec_ps(cmd: PsCmd<'_>) -> i64 {
-    // SAFETY: live FSChunk, FSFileSpec, FSPath, and platform file handles
-    unsafe {
-        match cmd {
-            PsCmd::ChunkFree(c) => {
-                c.free();
-                0
-            }
-            PsCmd::ChunkSave(c, maj, min, item) => {
-                ee_base::fs::cppobj::ee_fs_chunk_save_persistent(c, maj, min, item as *mut c_void) as i64
-            }
-            PsCmd::ChunkLoad(c, out) => ee_base::fs::cppobj::ee_fs_chunk_load_persistent(c, out) as i64,
-            PsCmd::FindFile(path, text, spec) => ee_base::fs::path_obj::path_find_file_status(path, text, spec) as i64,
-            #[cfg(not(test))]
-            PsCmd::DeleteFile(path) => {
-                if plat::PlatDeleteFile(path.as_ptr().cast()) == 0 {
-                    ee_base::error::ee_error_record_native(plat::PlatGetLastError() as u32);
-                }
-                0
-            }
-        }
-    }
-}
-
-impl Drop for Chunk {
-    fn drop(&mut self) {
-        exec_ps(PsCmd::ChunkFree(&mut self.0));
     }
 }
 
@@ -848,9 +809,7 @@ fn read_persistent(file: P, out: &mut P) -> i64 {
     *out = 0;
     let mut r = chunk.load_from_file(file);
     if r == PF_OK {
-        let mut object = core::ptr::null_mut();
-        r = exec_ps(PsCmd::ChunkLoad(&mut chunk.0, &mut object));
-        *out = object as P;
+        r = i64::from(super::persistent::load_chunk(&mut chunk.0, out));
     }
     r
 }
@@ -1015,7 +974,8 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
     let text = std::ffi::CString::new(name).unwrap_or_default();
     let path = crate::gamecpp::globals::get!(gDataPath) as *mut c_void;
     let mut spec: *mut c_void = std::ptr::null_mut();
-    let mut r = exec_ps(PsCmd::FindFile(path, text.as_ptr(), &mut spec));
+    // SAFETY: the data path is live throughout this synchronous lookup.
+    let mut r = i64::from(unsafe { ee_base::fs::path_obj::path_find_file_status(path, text.as_ptr(), &mut spec) });
     let found = spec as P;
     let mut effects = None;
     if r == PF_OK {
@@ -1058,24 +1018,15 @@ pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i3
     }
 }
 
-/// The platform layer's file calls (src/Platform).
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod plat {
-
-    pub(crate) use ee_base::plat_sys::file::imp::PlatDeleteFile;
-    pub(crate) use ee_base::plat_sys::thread::imp::PlatGetLastError;
-}
-
 /// `PLAT_MAX_PATH`.
 const PS_MAX_PATH: usize = 260;
 
 /// The text twin's path of a save (its volume, directory and `GetSaveTextName(file, false)`), or None when it is
 /// longer than `PLAT_MAX_PATH`.
 fn text_twin_path(volume: &[u8], directory: &[u8], file: &[u8]) -> Option<Vec<u8>> {
-    let name = super::persist_text::save_text_name(file, file.len() as u32, false);
+    let name = super::persist_text::save_text_name(file, u32::try_from(file.len()).ok()?, false);
     let name = name.split(|&c| c == 0).next().unwrap_or(&[]);
-    if volume.len() + directory.len() + name.len() > PS_MAX_PATH {
+    if volume.len().checked_add(directory.len())?.checked_add(name.len())? > PS_MAX_PATH {
         return None;
     }
     Some([volume, directory, name, &[0]].concat())
@@ -1085,11 +1036,13 @@ fn text_twin_path(volume: &[u8], directory: &[u8], file: &[u8]) -> Option<Vec<u8
 /// (FSBasicFile::Delete: a path longer than PLAT_MAX_PATH is left alone, a failure records the native error).
 fn delete_text_twin(file: P) {
     let s = super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0);
-    let text = |t: &ee_base::fs::spec::EeFsString| super::slice_from_raw(t.string() as *const u8, t.length() as usize);
-    let path = text_twin_path(text(&s.volume), text(&s.directory), text(&s.file));
+    let path = text_twin_path(s.volume.bytes(), s.directory.bytes(), s.file.bytes());
     #[cfg(not(test))]
     if let Some(path) = path {
-        exec_ps(PsCmd::DeleteFile(&path));
+        let name = std::ffi::CStr::from_bytes_until_nul(&path).expect("text_twin_path appends NUL");
+        if !ee_base::plat_sys::file::safe::delete_file(name) {
+            ee_base::error::ee_error_record_native(ee_base::plat_sys::thread::last_error());
+        }
     }
     #[cfg(test)]
     let _ = path;

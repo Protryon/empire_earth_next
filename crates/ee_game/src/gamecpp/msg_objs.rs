@@ -67,9 +67,7 @@ pub fn ee_gamecpp_msg_select_units(
     // SAFETY: the new record; the buffer's `size` bytes
     super::mrecord::list_assign_slice(message, &buffer[..usize::from(size)]);
     // MSG->Set<GERectangle>(3, rectangle): the type's off-the-wire member 3 (four floats)
-    let field =
-        super::mrecord::ee_gamecpp_mrecord_field(message as *const c_void, 3, core::mem::size_of_val(&rectangle));
-    super::write_unaligned(field.cast(), rectangle);
+    super::mrecord::set_rectangle(message, rectangle);
     if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
         // TEST ONLY: the UI fixture's box selection (the message's list, as EESelectUnitsIDs decodes it)
         let ids: Vec<i64> = select_ids(&buffer[..usize::from(size)]).into_iter().map(i64::from).collect();

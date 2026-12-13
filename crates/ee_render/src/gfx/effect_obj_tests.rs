@@ -404,28 +404,24 @@ fn read<const N: usize>(c: *mut c_void) -> Option<[u8; N]> {
 fn is_open(_: *mut c_void) -> bool {
     true
 }
-fn ru(c: *mut c_void, v: *mut u32) -> i32 {
+fn ru(c: *mut c_void, v: &mut u32) -> i32 {
     let Some(b) = read::<4>(c) else { return 0xe };
-    // SAFETY: the reader's value
-    unsafe { *v = u32::from_le_bytes(b) };
+    *v = u32::from_le_bytes(b);
     0
 }
-fn ri(c: *mut c_void, v: *mut i32) -> i32 {
+fn ri(c: *mut c_void, v: &mut i32) -> i32 {
     let Some(b) = read::<4>(c) else { return 0xe };
-    // SAFETY: as above
-    unsafe { *v = i32::from_le_bytes(b) };
+    *v = i32::from_le_bytes(b);
     0
 }
-fn rf(c: *mut c_void, v: *mut f32) -> i32 {
+fn rf(c: *mut c_void, v: &mut f32) -> i32 {
     let Some(b) = read::<4>(c) else { return 0xe };
-    // SAFETY: as above
-    unsafe { *v = f32::from_le_bytes(b) };
+    *v = f32::from_le_bytes(b);
     0
 }
-fn rb(c: *mut c_void, v: *mut bool) -> i32 {
+fn rb(c: *mut c_void, v: &mut bool) -> i32 {
     let Some(b) = read::<1>(c) else { return 0xe };
-    // SAFETY: as above
-    unsafe { *v = b[0] != 0 };
+    *v = b[0] != 0;
     0
 }
 fn wu(c: *mut c_void, v: u32) -> i32 {

@@ -497,9 +497,6 @@ fn world_clear(w: P) {
     if crate::gamecpp::globals::have!(gSoundManager) {
         ee_audio::sound::managerobj::ee_sound_manager_set_muted(super::globals::get!(gSoundManager) as usize, false);
     }
-    if crate::gamecpp::globals::have!(gWonNet) {
-        crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
-    }
     crate::screens::civ_whole::free_editable();
     ee_sim::units::ffi::ee_units_world_clearing(false);
     wf(w).mClearing = false;
@@ -852,10 +849,9 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::app_direct_ops::w_create_influence_table(w, map(w));
     progress(17);
     if crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::NumHumanPlayers) > 1 {
-        let won = crate::gamecpp::globals::have!(gWonNet);
         let mut i: u32 = 0;
         while (i as usize) < super::state::players_len() {
-            if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize), won) {
+            if !super::app_direct_ops::st_player_is_local_name(super::state::player(i as usize)) {
                 i += 1;
                 continue;
             }

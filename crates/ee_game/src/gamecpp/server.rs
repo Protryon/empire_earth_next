@@ -235,11 +235,11 @@ fn lock(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_LOCK_ATTEMPT => SessionLock::Attempt,
         EE_NETMSG_SESS_LOCK_FAST => SessionLock::Fast,
         _ => {
-            let sec = super::ts_section(super::records::g_physics_rts().mServerMessageQueueLock as P);
+            let sec = super::records::g_physics_rts().mServerMessageQueueLock.as_ref().expect("live server queue lock");
             if on {
-                sec.enter(&ee_base::ts::PlatHost);
+                sec.enter();
             } else {
-                sec.leave(&ee_base::ts::PlatHost);
+                sec.leave();
             }
             return 0;
         }
@@ -269,7 +269,7 @@ fn fact(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_FACT_NUM_PLAYERS => n(f).sv_get(EeNetSvGet::NumberOfPlayers) as u8 as i64,
         EE_NETMSG_SESS_FACT_WORLD_PLAYERS => super::message::num_players() as i64,
         EE_NETMSG_SESS_FACT_TIME => i64::from(ee_base::time::ee_time_get()),
-        EE_NETMSG_SESS_FACT_WON => super::globals::have!(gWonNet) as i64,
+        EE_NETMSG_SESS_FACT_WON => 0,
         EE_NETMSG_SESS_FACT_SCREEN_ACTIVE => {
             crate::gamecpp::records::world(super::message::world()).mGameScreenActive as i64
         }
@@ -330,11 +330,7 @@ fn send(f: P, v: &[i64; 8]) -> i64 {
             0
         }
         EE_NETMSG_SESS_SEND_FULL_OPTIONS => {
-            let options = super::records::lobby_options_ptr();
-            let message = super::new_full_options(
-                super::records::opt_fields(options),
-                options + super::global_objects::OPT_MAP_TYPE,
-            ) as *mut c_void;
+            let message = super::mrecord::new_full_options() as *mut c_void;
             net::global().local_input(message, v[1] as u8);
             0
         }
@@ -477,12 +473,6 @@ fn display(text: i64, cancel: bool, flag: bool) {
     sd::display_message(&wstr::bytes(s.0), cancel, flag);
 }
 
-/// Back to the game list (the lobby service's leave).
-fn won_leave(_f: P) {
-    crate::gamecpp::sim_calls::won_call(ee_won_lobby::wonnet::EeWonNetCall::ClearGameList);
-    sd::won_call(ee_won_lobby::wonnet::EeWonNetCall::RejoinRoom, 0);
-}
-
 fn ui(f: P, v: &[i64; 8]) -> i64 {
     match v[0] {
         EE_NETMSG_SESS_UI_LOBBY_PLAYER => super::msg_direct::ui_lobby_update_player(v[1], 8),
@@ -530,9 +520,6 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
             // back to the game list, the reason shown (with the host's version and ours) or the boot posted, then
             // disconnected
             let (text, format) = (WStr::new(), WStr::new());
-            if super::globals::have!(gWonNet) {
-                won_leave(f);
-            }
             if v[2] == EE_NETMSG_SESS_LEAVE_BOOT {
                 post(super::app_direct::boot_client_action(v[1] as i32));
             } else if v[2] != EE_NETMSG_SESS_LEAVE_QUIET {
@@ -556,27 +543,6 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
         }
     }
     0
-}
-
-fn won(f: P, kind: i64, a: i64, b: i64) {
-    use ee_won_lobby::wonnet::EeWonNetCall;
-    match kind {
-        EE_NETMSG_SESS_WON_COUNT | EE_NETMSG_SESS_WON_HUMANS_DEC => {
-            let mut info = sd::WonInfo::new();
-            let at = &mut *info as *mut sd::WonInfo as isize;
-            sd::won_call(EeWonNetCall::GetGameInfo, at);
-            if kind == EE_NETMSG_SESS_WON_COUNT {
-                info.fields.mPlayers = a as u32;
-                info.fields.mHumans = b as u32;
-            } else {
-                info.fields.mHumans = info.fields.mHumans.wrapping_sub(1);
-            }
-            sd::won_call(EeWonNetCall::SetGameInfo, at);
-        }
-        // EEWonNet::PlayerJoined: an empty body
-        EE_NETMSG_SESS_WON_JOINED => {}
-        _ => won_leave(f),
-    }
 }
 
 fn sound(v: &[i64; 8]) {
@@ -857,10 +823,8 @@ impl SessHost for session_objs::Frame {
             EE_NETMSG_SESS_OP_SEND => send(f, &v),
             EE_NETMSG_SESS_OP_MSG => message(f, &v),
             EE_NETMSG_SESS_OP_UI => ui(f, &v),
-            EE_NETMSG_SESS_OP_WON => {
-                won(f, v[0], v[1], v[2]);
-                0
-            }
+            // The original EE1 network service is absent in AoC.
+            EE_NETMSG_SESS_OP_WON => 0,
             EE_NETMSG_SESS_OP_SOUND => {
                 sound(&v);
                 0

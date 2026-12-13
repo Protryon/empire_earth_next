@@ -1,61 +1,44 @@
-//! `extern "C"` for the area effects' objects whole in Rust (`area_effect_obj.rs`, UI lane round 12): the C++
-//! members' forwards (`EEAreaEffect`, `EEAreaEffectTemplate`, `EEAEManager`, `EEAEPassFunctor::Apply`,
-//! `EEUnitAreaEffectList::KeepStrongest`) and the capture's hook (`area_effect_capture.rs`). The objects cross as
-//! addresses (`EEAreaEffect*`, `EEAreaEffectTemplate*`, `EEComplexUnit*`, `EEAEManager*`), as the shims take them;
-//! the entries some shim lists name (`aem_covers`, `ael_strength`, ...) keep those shims' types.
+//! Simulation callbacks for area effects. Lists are selected by unit and kind.
+//! Each entry is a retained handle into the effect store.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
-#![allow(clippy::missing_safety_doc)]
 
 use std::sync::atomic::AtomicBool;
 
-use ee_sim::tech::area_effect::{is_immunity, EeAreaEffectList, EeCxxAreaEffect};
+use super::area_effect_lists::EffectList;
+use ee_sim::ids::AreaEffectHandle;
+use ee_sim::tech::area_effect::{is_immunity, UnitEffectList};
 
 use crate::screens::ae_direct;
 use crate::screens::area_effect_obj as obj;
 use crate::screens::game_cpp::{Cpp, Ffi};
 
-// ---- the Rust-owned objects and lists (player/tech round 8: ae_direct.rs; the C++ classes have no members of
-// their own)
-
-/// An effect's `Dereference()` (freed at the last one).
-pub fn ee_screens_ae_dereference(effect: *mut EeCxxAreaEffect) {
-    if !effect.is_null() {
-        ae_direct::effect_dereference(effect as usize)
+pub fn ee_screens_ae_dereference(effect: Option<AreaEffectHandle>) {
+    if let Some(effect) = effect {
+        ae_direct::effect_dereference(effect.raw());
     }
 }
 
-/// A list's `Add(effect)` (referenced).
-pub fn ee_screens_ael_add(list: *mut EeAreaEffectList, effect: *mut EeCxxAreaEffect) {
-    ae_direct::ael_add(list as usize, effect as usize)
+pub fn ee_screens_ael_add(unit: usize, effect: AreaEffectHandle) {
+    ae_direct::ael_add(EffectList(unit, UnitEffectList::Generated), effect)
 }
 
-/// A list's `Clear()` (every effect dereferenced).
-pub fn ee_screens_ael_clear(list: *mut EeAreaEffectList) {
-    ae_direct::clear(list as usize)
+pub fn ee_screens_ael_clear(unit: usize, kind: UnitEffectList) {
+    ae_direct::clear(EffectList(unit, kind))
 }
 
-/// A list's `operator=(other)` (a list assigned to itself ends empty).
-pub fn ee_screens_ael_assign(list: *mut EeAreaEffectList, other: *const EeAreaEffectList) {
-    ae_direct::ael_list_assign(list as usize, other as usize)
-}
-
-/// `Checksum()`: the location's bits, the player and the owner's id (0 without one).
-pub fn ee_screens_ae_checksum(effect: *mut EeCxxAreaEffect) -> i32 {
-    crate::screens::civ_direct::aec_checksum(effect as usize) as i32
+pub fn ee_screens_ae_checksum(effect: AreaEffectHandle) -> i32 {
+    crate::screens::civ_direct::aec_checksum(effect.raw()) as i32
 }
 
 /// `Dump(file)`: the out-of-synch dump's four lines (the location, the owner's id, the player) on the C stream.
-pub unsafe fn ee_screens_ae_dump(effect: *mut EeCxxAreaEffect, file: *mut core::ffi::c_void) {
+/// # Safety
+/// The caller keeps the C output stream open for the duration of this call.
+pub unsafe fn ee_screens_ae_dump(effect: AreaEffectHandle, file: *mut core::ffi::c_void) {
     extern "C" {
         fn fputs(text: *const core::ffi::c_char, file: *mut core::ffi::c_void) -> core::ffi::c_int;
     }
-    let e = effect as usize;
-    let f = obj::fields(e);
-    let owner = if f.mUnit.is_none() {
-        -1i64 as i32 as u32
-    } else {
-        crate::screens::civ_direct::aes_unit_id(ee_sim::ids::AreaOwnerHandle::opt_raw(f.mUnit)) as u32
-    };
+    let f = obj::fields(effect.raw());
+    let owner = f.mUnit.map_or(u32::MAX, |owner| crate::screens::civ_direct::aes_unit_id(owner.raw()) as u32);
     for line in [
         format!(
             "OUT OF SYNCH DUMP:  Area Effect Position Location X: {:6.6}
@@ -193,8 +176,8 @@ pub fn ee_screens_aem_template_media(manager: usize, index: u64, load: bool) {
 }
 
 /// `EEUnitAreaEffectList::KeepStrongest`.
-pub fn ee_screens_ael_keep_strongest(list: usize) {
-    crate::screens::area_effect_lists::keep_strongest(&mut Ffi, list)
+pub fn ee_screens_ael_keep_strongest(unit: usize) {
+    crate::screens::area_effect_lists::keep_strongest(&mut Ffi, EffectList(unit, UnitEffectList::Affecting))
 }
 
 /// TEST ONLY: the capture's record after a tick (`EEAECaptureTick`'s target).

@@ -10,14 +10,13 @@ pub(crate) use stubs::*;
 
 #[cfg(test)]
 mod stubs {
-    use core::ffi::c_void;
 
     use super::super::P;
 
     pub(crate) fn data_path_find_file(_: P, _: &mut P) -> i32 {
         0
     }
-    pub(crate) fn st_player_is_local_name(_: P, _: bool) -> bool {
+    pub(crate) fn st_player_is_local_name(_: P) -> bool {
         false
     }
     pub(crate) fn message_show_error(_: P, _: P) {}
@@ -86,9 +85,6 @@ mod stubs {
         0
     }
     pub(crate) fn delete_game_window() {}
-    pub(crate) fn font_create(_: &ee_base::ustring::EeUStringObj, _: bool, _: i64) -> (*mut c_void, i32) {
-        (core::ptr::null_mut(), 0)
-    }
     pub(crate) fn st_delete_map(_: P) {}
     pub(crate) fn new_graphics() {}
 }
@@ -176,7 +172,7 @@ mod imp {
 
     enum AppCmd<'a> {
         DataPathFindFile(P, &'a mut P),
-        StPlayerIsLocalName(P, bool),
+        StPlayerIsLocalName(P),
         MessageShowError(P, P),
         WindowResize(u32, u32),
         GameSizeFromPreferences,
@@ -205,7 +201,7 @@ mod imp {
         RasterizerIsPreferred,
         RastActivateScreen(bool, u32),
         ScreenCapture,
-        ScreenReleaseWindow,
+        ScreenReleaseWindow(u32),
         StNewEnvironmentManager,
         StDeleteScenario(P),
         WDeleteScenario(P),
@@ -232,16 +228,11 @@ mod imp {
                     *out = spec as P;
                     r
                 }
-                AppCmd::StPlayerIsLocalName(pl, won) => {
-                    let pl_name =
-                        std::ffi::CString::new((*ee_sim::units::player_objects::names_of(pl as u64)).mName.bytes_vec())
-                            .unwrap_or_default();
-                    let pl_name = pl_name.as_ptr();
-                    let other = if won {
-                        wstr::obj(gobj::gWonPlayerName.0 as usize).string()
-                    } else {
-                        wstr::obj(gobj::gPlayerName.0 as usize).string()
-                    };
+                AppCmd::StPlayerIsLocalName(pl) => {
+                    let owned = std::ffi::CString::new(ee_sim::units::player_objects::player_name(pl as u64))
+                        .unwrap_or_default();
+                    let pl_name = owned.as_ptr();
+                    let other = wstr::obj(gobj::gPlayerName.0 as usize).string();
                     (ee_base::plat_core::string::PlatMbsICmp(pl_name.cast(), other.cast()) == 0) as i64
                 }
                 AppCmd::MessageShowError(text_h, title_h) => {
@@ -450,11 +441,21 @@ mod imp {
                 }
                 AppCmd::ScreenCapture => {
                     let (sid, full) = gobj::with_pref(|p| (p.mScreenID as u32, p.mFullScreen));
-                    ee_render::dx7::scrobj::ee_dx7sc_capture(screen_dx7_at(sid), g::get!(gGameWindow), full) as i64
+                    ee_render::dx7::scrobj::EeDx7Screen::capture(
+                        screen_dx7_at(sid),
+                        &mut RawGx,
+                        &mut RawHost,
+                        g::get!(gGameWindow),
+                        full,
+                    ) as i64
                 }
-                AppCmd::ScreenReleaseWindow => {
-                    let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                    ee_render::dx7::scrobj::ee_dx7sc_release(screen_dx7_at(sid), g::get!(gGameWindow));
+                AppCmd::ScreenReleaseWindow(sid) => {
+                    ee_render::dx7::scrobj::EeDx7Screen::release(
+                        screen_dx7_at(sid),
+                        &mut RawGx,
+                        &mut RawHost,
+                        g::get!(gGameWindow),
+                    );
                     0
                 }
                 AppCmd::StNewEnvironmentManager => {
@@ -552,8 +553,8 @@ mod imp {
     pub(crate) fn data_path_find_file(name: P, out: &mut P) -> i32 {
         exec(AppCmd::DataPathFindFile(name, out)) as i32
     }
-    pub(crate) fn st_player_is_local_name(pl: P, won: bool) -> bool {
-        exec(AppCmd::StPlayerIsLocalName(pl, won)) != 0
+    pub(crate) fn st_player_is_local_name(pl: P) -> bool {
+        exec(AppCmd::StPlayerIsLocalName(pl)) != 0
     }
     pub(crate) fn message_show_error(text: P, title: P) {
         exec(AppCmd::MessageShowError(text, title));
@@ -664,7 +665,10 @@ mod imp {
         exec(AppCmd::ScreenCapture)
     }
     pub(crate) fn screen_release_window() {
-        exec(AppCmd::ScreenReleaseWindow);
+        release_window_on(gobj::with_pref(|p| p.mScreenID as u32));
+    }
+    pub(crate) fn release_window_on(screen: u32) {
+        exec(AppCmd::ScreenReleaseWindow(screen));
     }
     pub(crate) fn st_new_environment_manager() -> P {
         exec(AppCmd::StNewEnvironmentManager) as P
@@ -692,18 +696,6 @@ mod imp {
     }
     pub(crate) fn delete_game_window() {
         exec(AppCmd::DeleteGameWindow);
-    }
-    /// Measure before the initial reference transfers to a global font slot.
-    pub(crate) fn font_create(name: &EeUStringObj, bold: bool, size: i64) -> (*mut c_void, i32) {
-        use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFont, EeGeFontValue};
-        // SAFETY: GEFont copies the borrowed UString during construction. The
-        // newly allocated counted object owns this Rust font throughout measurement.
-        unsafe {
-            let font = cppobj::made::font_make(core::ptr::from_ref(name).cast(), size as u32, u32::from(bold), 2);
-            let record = cppobj::counted::<EeGeFont>(font as usize);
-            let height = if record.is_null() { 0 } else { ee_ge_font_value(record, EeGeFontValue::Height) };
-            (font, height)
-        }
     }
     pub(crate) fn st_delete_map(p: P) {
         exec(AppCmd::StDeleteMap(p));

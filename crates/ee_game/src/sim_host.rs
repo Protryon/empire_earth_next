@@ -96,7 +96,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_screens_ae_dereference: crate::screens::area_effect_ffi::ee_screens_ae_dereference,
     ee_screens_ael_add: crate::screens::area_effect_ffi::ee_screens_ael_add,
     ee_screens_ael_clear: crate::screens::area_effect_ffi::ee_screens_ael_clear,
-    ee_screens_ael_assign: crate::screens::area_effect_ffi::ee_screens_ael_assign,
     ee_screens_ae_checksum: crate::screens::area_effect_ffi::ee_screens_ae_checksum,
     ee_screens_ae_dump: crate::screens::area_effect_ffi::ee_screens_ae_dump,
     ee_screens_ae_removed_from: crate::screens::area_effect_ffi::ee_screens_ae_removed_from,

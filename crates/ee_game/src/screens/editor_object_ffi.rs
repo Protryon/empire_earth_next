@@ -150,12 +150,7 @@ impl SeplHost for Host {
 pub(super) struct ObjectPage(Object);
 impl ObjectPage {
     pub(super) fn new(index: &mut u32, model: SharedEditorModel) -> Self {
-        let object = Object::new(
-            &mut Host,
-            index,
-            model,
-            crate::screens::editor_hosts::font_height(crate::gamecpp::globals::get!(gSeplScreenFont) as _) as f32,
-        );
+        let object = Object::new(&mut Host, index, model, crate::gamecpp::startup::editor_font_height());
         Self(object)
     }
     pub(super) fn call(&self, what: u32, a: u32, b: u32) -> u32 {

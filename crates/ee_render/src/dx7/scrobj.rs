@@ -426,15 +426,6 @@ mod ffi {
         EeDx7Screen::destroy(p, &mut RawGx)
     }
 
-    /// `Capture` (`window` a `GEWindow*`).
-    pub unsafe fn ee_dx7sc_capture(p: *mut EeDx7Screen, window: *mut c_void, exclusive: bool) -> i32 {
-        EeDx7Screen::capture(p, &mut RawGx, &mut RawHost, window, exclusive)
-    }
-
-    pub unsafe fn ee_dx7sc_release(p: *mut EeDx7Screen, window: *mut c_void) -> i32 {
-        EeDx7Screen::release(p, &mut RawGx, &mut RawHost, window)
-    }
-
     /// `CreateSurface`: the description is the C++ reference argument (its updates kept).
     pub unsafe fn ee_dx7sc_create_surface(
         p: *mut EeDx7Screen,

@@ -115,12 +115,22 @@ pub fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
     ee_gamecpp_capture_camera(camera, 1, elapsed);
 }
 
-/// A plain value's floats, in order.
-fn floats<T>(r: &mut Record, v: &T) {
-    // SAFETY: T is a repr(C) value of f32s only
-    let all = super::slice_from_raw(v as *const T as *const f32, std::mem::size_of::<T>() / 4);
-    for &f in all {
-        r.f32(f);
+// CAMU stores points XYZ, quaternions XYZW and matrices row by row.
+fn point(r: &mut Record, p: &Ge3DPoint) {
+    r.f32(p.x);
+    r.f32(p.y);
+    r.f32(p.z);
+}
+
+fn quaternion(r: &mut Record, q: &ee_base::math::types::GeQuaternion) {
+    for component in [q.x, q.y, q.z, q.w] {
+        r.f32(component);
+    }
+}
+
+fn matrix(r: &mut Record, value: &ee_base::math::types::GeTransformation) {
+    for &component in value.m.iter().flatten() {
+        r.f32(component);
     }
 }
 
@@ -142,16 +152,16 @@ pub fn ee_gamecpp_capture_camera(camera: *mut c_void, phase: u32, elapsed: f32) 
     let mut r = Record::new(u32::from_le_bytes(*b"CAMU"));
     r.u32(phase);
     r.f32(elapsed);
-    floats(&mut r, &c.mQ014);
-    floats(&mut r, &c.mQ024);
-    floats(&mut r, &c.mStartOffset);
-    floats(&mut r, &c.mStartFocus);
-    floats(&mut r, &c.mQ04C);
-    floats(&mut r, &c.mQ05C);
-    floats(&mut r, &c.mEndOffset);
-    floats(&mut r, &c.mEndFocus);
-    floats(&mut r, &c.mView);
-    floats(&mut r, &c.mTargetPoint);
+    quaternion(&mut r, &c.mQ014);
+    quaternion(&mut r, &c.mQ024);
+    point(&mut r, &c.mStartOffset);
+    point(&mut r, &c.mStartFocus);
+    quaternion(&mut r, &c.mQ04C);
+    quaternion(&mut r, &c.mQ05C);
+    point(&mut r, &c.mEndOffset);
+    point(&mut r, &c.mEndFocus);
+    matrix(&mut r, &c.mView);
+    point(&mut r, &c.mTargetPoint);
     r.u32(crate::app::camera_ffi::ee_app_camera_unit(0));
     r.u32(crate::app::camera_ffi::ee_app_camera_unit(1));
     for f in [c.mFraction, c.mRate, c.mZoom, c.mWait, c.mWaited, c.mTurnYaw, c.mTurnPitch] {
@@ -163,10 +173,10 @@ pub fn ee_gamecpp_capture_camera(camera: *mut c_void, phase: u32, elapsed: f32) 
     let keys = super::camera_io::keys().clone();
     r.u32(keys.len() as u32);
     for k in keys {
-        floats(&mut r, &k.mT00);
-        floats(&mut r, &k.mT40);
-        floats(&mut r, &k.mOffset);
-        floats(&mut r, &k.mFocus);
+        matrix(&mut r, &k.mT00);
+        matrix(&mut r, &k.mT40);
+        point(&mut r, &k.mOffset);
+        point(&mut r, &k.mFocus);
         r.f32(k.mWait);
         r.f32(k.mRate);
         r.u32(k.mChanged as u32);
@@ -185,11 +195,14 @@ mod tests {
     #[test]
     fn the_floats_are_the_values_in_order() {
         let mut r = Record::new(0);
-        floats(&mut r, &Ge3DPoint::new(1.0, 2.0, 3.0));
+        point(&mut r, &Ge3DPoint::new(1.0, 2.0, 3.0));
         assert_eq!(r.data.len(), 12);
         assert_eq!(&r.data[4..8], &2.0f32.to_le_bytes());
         let mut r = Record::new(0);
-        floats(&mut r, &GeTransformation::IDENTITY);
+        matrix(&mut r, &GeTransformation::IDENTITY);
         assert_eq!(r.data.len(), 64);
+        let mut r = Record::new(0);
+        quaternion(&mut r, &ee_base::math::types::GeQuaternion { x: -1., y: 2., z: 3., w: 4. });
+        assert_eq!(r.data, [-1.0f32, 2., 3., 4.].map(f32::to_le_bytes).concat());
     }
 }

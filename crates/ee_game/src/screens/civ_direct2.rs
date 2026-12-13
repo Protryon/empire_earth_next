@@ -405,12 +405,7 @@ fn raw_bytes<'a>(t: &EeScreensShimText<'a>) -> &'a [u8] {
 /// requested or purchased.
 pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: usize) -> usize {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    let list = V {
-        list: upgrades.as_ptr().cast::<u8>(),
-        list_count: upgrades.len(),
-        list_element: core::mem::size_of::<u32>(),
-        ..V::integer(0)
-    };
+    let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(upgrades));
     new_record(kind, &[V::integer(i64::from(player)), V::integer(points as i64), list, V::string(name)])
 }
 

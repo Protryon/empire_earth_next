@@ -215,9 +215,15 @@ mod imp {
     }
 
     pub(crate) fn area_effect(cx: P, kind: i32, player: u32, x: f32, y: f32) -> bool {
-        let manager = gobj::gAEManager.as_mut_ptr().cast::<c_void>();
-        let list = std::ptr::addr_of_mut!(rec::cx(cx).mAreaEffects) as *mut c_void;
-        !crate::screens::civ_whole_ffi::ee_screens_aem_find(manager, kind, x, y, player, false, list).is_null()
+        crate::screens::civ_whole_ffi::ee_screens_aem_find(
+            kind,
+            x,
+            y,
+            player,
+            false,
+            ee_sim::ids::AreaOwnerHandle::from_raw(cx),
+        )
+        .is_some()
     }
 
     pub(crate) fn world_placed_effect(point: &Ge3DPoint, effect: P) -> i32 {

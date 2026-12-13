@@ -74,18 +74,16 @@ fn apply(upgrade: u32, player: i32) -> bool {
 }
 
 /// `EECivilization()`: unnamed, no points or upgrades, unchanged.
-pub fn ee_gamecpp_civ_init(civilization: *mut c_void) {
-    let cv = civilization as P;
-    let f = fields(cv);
+pub fn ee_gamecpp_civ_init(f: &mut EeGameCivFields) {
     if f.mName.is_null() {
         f.mName = ee_sim::wide_text::WideText::new();
     }
     f.mName.assign_str("");
-    *available(cv) = 0;
-    *maximum(cv) = 0;
-    *no_points_added(cv) = true;
-    *unchanged(cv) = true;
-    fields(cv).mDeferredUpgrades.clear();
+    f.mAvailablePoints = 0;
+    f.mMaxPoints = 0;
+    f.mNoPointsAdded = true;
+    f.mUnchanged = true;
+    f.mDeferredUpgrades.clear();
 }
 
 /// `AddPoints`: to both the available and the maximum points.
@@ -192,9 +190,8 @@ fn player_id(player: *mut c_void) -> i32 {
 }
 
 /// `gGameOptions.mAllowCustomCivs` (the lobby's options: off, every upgrade is affordable).
-fn allow_custom() -> bool {
-    // SAFETY: the lobby's options record
-    crate::gamecpp::records::lobby_options().mAllowCustomCivs
+pub(crate) fn allow_custom() -> bool {
+    crate::gamecpp::global_objects::with_lobby_options(|options| options.fields_mut().mAllowCustomCivs)
 }
 
 /// `CanAfford`: whether the upgrade is affordable (always, with custom civilizations off) and its cost into
@@ -213,16 +210,50 @@ pub fn ee_gamecpp_civ_can_afford_all(civilization: *mut c_void, items: *const u3
     ee_sim::tech::civilization::ee_tech_civ_can_afford_all(&bought, &list, *available(cv), allow_custom())
 }
 
-/// `Buy`: an upgrade applied to a player, first paid for and recorded when buying; whether it applied.
-pub fn ee_gamecpp_civ_buy(civilization: *mut c_void, upgrade: u32, player: i32, purchase: bool) -> bool {
-    let cv = civilization as P;
-    let mut cost: u32 = 0;
-    if purchase && !ee_gamecpp_civ_can_afford(civilization, upgrade, &mut cost) {
-        return false;
+/// Evaluate the price and affordability against the same purchased list.
+/// Cost is returned even when the player cannot pay it.
+pub(crate) fn price(civ: &EeGameCivFields, upgrade: u32, allow: bool) -> (bool, u32) {
+    let mut cost = 0;
+    let affordable = ee_sim::tech::civilization::ee_tech_civ_can_afford(
+        upgrade,
+        civ.mPurchasedUpgrades.as_slice(),
+        civ.mAvailablePoints,
+        allow,
+        Some(&mut cost),
+    );
+    (affordable, cost)
+}
+
+fn purchase(civ: &mut EeGameCivFields, upgrade: u32, allow: bool) -> bool {
+    let (affordable, cost) = price(civ, upgrade, allow);
+    if affordable {
+        civ.mAvailablePoints = civ.mAvailablePoints.wrapping_sub(cost);
+        civ.mPurchasedUpgrades.push(upgrade);
     }
-    if purchase {
-        *available(cv) = available(cv).wrapping_sub(cost);
-        fields(cv).mPurchasedUpgrades.push(upgrade);
+    affordable
+}
+
+/// Applying an upgrade can re-enter world code. Release the player before
+/// that callback and re-resolve it afterwards for the final flag write.
+#[cfg(not(test))]
+pub(crate) fn buy_for_player(player: u64, upgrade: u32) {
+    use ee_sim::units::player_objects::with_player_civ_mut;
+    let allow = allow_custom();
+    let Some(id) = with_player_civ_mut(player, |id, civ| purchase(civ, upgrade, allow).then_some(id)).flatten() else {
+        return;
+    };
+    apply(upgrade, id as i32);
+    with_player_civ_mut(player, |_, civ| civ.mUnchanged = false);
+}
+
+/// `Buy`: an upgrade applied to a player, first paid for and recorded when buying; whether it applied.
+pub fn ee_gamecpp_civ_buy(civilization: *mut c_void, upgrade: u32, player: i32, buy: bool) -> bool {
+    let cv = civilization as P;
+    if buy {
+        let allow = allow_custom();
+        if !purchase(fields(cv), upgrade, allow) {
+            return false;
+        }
     }
     apply(upgrade, player);
     *unchanged(cv) = false;
@@ -393,6 +424,19 @@ pub fn wonder_load(major: u32, minor: u32, f: Pf) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_and_editor_start_with_an_allocated_empty_civilization() {
+        let mut civ = EeGameCivFields::default();
+        civ.mDeferredUpgrades.push(12);
+        civ.mAvailablePoints = 50;
+        ee_gamecpp_civ_init(&mut civ);
+        assert!(!civ.mName.is_null());
+        assert!(civ.mName.bytes().is_empty());
+        assert!(civ.mDeferredUpgrades.as_slice().is_empty());
+        assert_eq!((civ.mMaxPoints, civ.mAvailablePoints), (0, 0));
+        assert!(civ.mNoPointsAdded && civ.mUnchanged);
+    }
 
     #[test]
     fn the_winning_wonder_is_the_counts_by_time_then_player() {

@@ -126,8 +126,7 @@ pub(crate) fn cu_transform_reset() {
     state(|s| s.transform = GeTransformation::IDENTITY)
 }
 pub(crate) fn cu_transform_yaw(yaw: f32) {
-    // SAFETY: the state's transformation
-    state(|s| unsafe { ee_base::math::ffi::ee_ge_t_set_orientation(&mut s.transform, 4, yaw, 0.0, 0.0) })
+    state(|s| s.transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0))
 }
 pub(crate) fn cu_transform_position(x: f32, y: f32, z: f32) {
     state(|s| {
