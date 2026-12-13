@@ -271,3 +271,14 @@ fn finish_load_rounds_the_units_hit_points() {
     finish_hit_points(&mut u, 100);
     assert_eq!(u.mHitPoints, 1);
 }
+
+#[test]
+fn rts_load_normalizes_noncanonical_flag_bytes_before_views_read_them() {
+    let mut f = File::default();
+    f.data.extend([0, 0, 0, 2, 0, 255].map(|b| (0, 0, b)));
+    let mut r = EeUnitsRtsUnitFields::default();
+    assert_eq!(rts_load(&mut f, &mut r), 0);
+    assert!(r.mIsQueuedForDelete);
+    assert!(!r.mIsEditorSelected);
+    assert!(r.mIsValid);
+}
