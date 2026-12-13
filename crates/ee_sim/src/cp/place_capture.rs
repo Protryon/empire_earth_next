@@ -11,9 +11,10 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use crate::app::capture::with_placement;
+use crate::app::capture::{active_recording, Recording};
 use std::collections::HashSet;
 use std::mem::offset_of;
+use std::sync::Arc;
 use std::thread::ThreadId;
 
 use super::fields::EeCpFields;
@@ -46,6 +47,7 @@ const fn tag(name: &[u8; 4]) -> u32 {
 
 /// An open scope that records (one exists only while the capture is on and the scope is its thread's outermost).
 pub struct EeCpPlaceScope {
+    owner: Arc<Recording>,
     player: u64,
     events: bool,
     method: u32,
@@ -54,8 +56,9 @@ pub struct EeCpPlaceScope {
 }
 
 /// The record a closed scope commits (its words already appended).
-fn record(scope: &EeCpPlaceScope) -> capture_record::Record {
-    let mut r = capture_record::Record::new(if scope.events { tag(b"CPEV") } else { tag(b"PLCE") });
+fn record(scope: EeCpPlaceScope) -> capture_record::Record {
+    let mut r =
+        capture_record::Record::for_recording(if scope.events { tag(b"CPEV") } else { tag(b"PLCE") }, scope.owner);
     r.u32(scope.method);
     r.u32(scope.player_id);
     r.u32(scope.words.len() as u32);
@@ -126,22 +129,23 @@ impl EeCpPlaceScope {
 /// Opens a scope of `method` for the computer player `player` (0: none), CPEV when `events`.
 /// `None` when it does not record; close it with [`scope_end`] and the same `events` either way.
 pub fn scope_begin(player: u64, method: u32, events: bool) -> Option<EeCpPlaceScope> {
-    if !with_placement(|scopes| scopes.enter(events, std::thread::current().id()))? {
+    let owner = active_recording()?;
+    if !owner.with_placement(|scopes| scopes.enter(events, std::thread::current().id()))? {
         return None;
     }
     let player_id = with_player(player, Player::raw_id).unwrap_or(0xffff_ffff);
-    Some(EeCpPlaceScope { player, events, method, player_id, words: Vec::new() })
+    Some(EeCpPlaceScope { owner, player, events, method, player_id, words: Vec::new() })
 }
 
 /// Closes a scope: a recording one appends the player's state (CPEV) and commits its record.
 pub fn scope_end(scope: Option<EeCpPlaceScope>, events: bool) {
     let Some(mut s) = scope else { return };
     debug_assert_eq!(events, s.events);
-    with_placement(|scopes| scopes.leave(s.events, std::thread::current().id()));
+    s.owner.with_placement(|scopes| scopes.leave(s.events, std::thread::current().id()));
     if s.events {
         s.player_state();
     }
-    record(&s).commit();
+    record(s).commit();
 }
 
 impl EeCpPlaceScope {
@@ -173,7 +177,8 @@ impl EeCpPlaceScope {
 /// Notes the thread that runs the computer players' Update (CPEV records only there): its first call while the
 /// capture is on.
 pub fn ee_cp_capture_thread() {
-    with_placement(|scopes| {
+    let Some(owner) = active_recording() else { return };
+    owner.with_placement(|scopes| {
         scopes.event_thread.get_or_insert_with(|| std::thread::current().id());
     });
 }
@@ -208,8 +213,15 @@ mod tests {
 
     #[test]
     fn a_record_holds_method_player_and_words() {
-        let s = EeCpPlaceScope { player: 0, events: false, method: 7, player_id: 3, words: vec![1, 0xffff_fffe] };
-        let r = record(&s);
+        let s = EeCpPlaceScope {
+            owner: Arc::default(),
+            player: 0,
+            events: false,
+            method: 7,
+            player_id: 3,
+            words: vec![1, 0xffff_fffe],
+        };
+        let r = record(s);
         assert_eq!(r.tag, tag(b"PLCE"));
         let words: Vec<u32> = r.data.chunks(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
         assert_eq!(words, vec![7, 3, 2, 1, 0xffff_fffe]);

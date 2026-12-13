@@ -27,10 +27,6 @@ pub const EE_TECH_HOST_PLAYER_INDEX: i32 = 7;
 /// The researching unit's id (`unit`, an `EEComplexUnit*`; -1 without one) -> `v[0]`
 pub const EE_TECH_HOST_UNIT_ID: i32 = 8;
 
-fn active() -> bool {
-    capture::ee_app_capture_active()
-}
-
 fn player_index<H: TechHost + ?Sized>(h: &mut H) -> i32 {
     h.value(EE_TECH_HOST_PLAYER_INDEX, -1)
 }
@@ -67,47 +63,47 @@ pub fn research_node<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, un
     if let Some(id) = epoch_id(h, n) {
         return research_epoch(h, t, n, id, unit);
     }
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         return node_research(h, n, unit);
-    }
+    };
     let mut r = Bytes::default();
     r.u32(0).i32(player_index(h) as i64);
     node_state(h, &mut r, t, n);
     let result = node_research(h, n, unit);
     r.i32(result as i64);
     node_state(h, &mut r, t, n);
-    capture::commit(tag(b"TNRS"), &r.0);
+    owner.commit(tag(b"TNRS"), &r.0);
     result
 }
 
 /// `EETechTreeEpoch::Research(id, unit)` (TNRS 1).
 pub fn research_epoch<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, id: i32, unit: *mut c_void) -> i32 {
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         return epoch_research(h, t, e, id, unit);
-    }
+    };
     let mut r = Bytes::default();
     r.u32(1).i32(player_index(h) as i64).i32(id as i64);
     epoch_state(h, &mut r, t, e);
     let result = epoch_research(h, t, e, id, unit);
     r.i32(result as i64);
     epoch_state(h, &mut r, t, e);
-    capture::commit(tag(b"TNRS"), &r.0);
+    owner.commit(tag(b"TNRS"), &r.0);
     result
 }
 
 /// `EETechTreeNode::SetPrerequisite(id)` (TNPR).
 pub fn set_prerequisite<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId, id: i32) {
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         node_set_prerequisite(h, n, id);
         return;
-    }
+    };
     let mut r = Bytes::default();
     r.i32(player_index(h) as i64);
     node_state(h, &mut r, t, n);
     r.i32(id as i64);
     node_set_prerequisite(h, n, id);
     node_state(h, &mut r, t, n);
-    capture::commit(tag(b"TNPR"), &r.0);
+    owner.commit(tag(b"TNPR"), &r.0);
 }
 
 fn counter_step<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, kind: u32) {
@@ -118,16 +114,16 @@ fn counter_step<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, kind: u
             epoch_update_availability(h, t, e)
         }
     };
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         body(h);
         return;
-    }
+    };
     let mut r = Bytes::default();
     r.u32(kind).i32(player_index(h) as i64);
     epoch_state(h, &mut r, t, e);
     body(h);
     epoch_state(h, &mut r, t, e);
-    capture::commit(tag(b"TSOL"), &r.0);
+    owner.commit(tag(b"TSOL"), &r.0);
 }
 
 /// `EETechTreeEpoch::AddSOL` (TSOL 0).
@@ -142,10 +138,10 @@ pub fn update_availability<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNode
 
 /// `EETechTree::Research(id, unit)` (TTRS): the next epoch's counter before and after.
 pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: *mut c_void) {
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         tree_research(h, t, id, unit);
         return;
-    }
+    };
     // the next epoch as it was before the research (the C++ computed it once)
     let next = t.with_ref(|tf| tf.mCurrentEpoch as i32) + 1;
     let next_sol = |h: &mut H| {
@@ -168,28 +164,28 @@ pub fn research<H: TechHost + ?Sized>(h: &mut H, t: Tree, id: i32, unit: *mut c_
     tree_state(&mut r, t, player);
     let after = next_sol(h);
     r.i32(after as i64);
-    capture::commit(tag(b"TTRS"), &r.0);
+    owner.commit(tag(b"TTRS"), &r.0);
 }
 
 /// TEPO: `SetEpoch` (`what` 0), `ResearchToEpoch` (1), `SetEpochRange` (2, with `end`), before their walk.
 pub fn epochs_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, what: i32, epoch: i32, end: i32) {
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         return;
-    }
+    };
     let mut r = Bytes::default();
     r.u32(what as u32).i32(epoch as i64);
     if what == 2 {
         r.i32(end as i64);
     }
     tree_state(&mut r, t, player_index(h));
-    capture::commit(tag(b"TEPO"), &r.0);
+    owner.commit(tag(b"TEPO"), &r.0);
 }
 
 /// TRTE: the record of the ResearchToEpoch whose steps were collected: their head, the tree, every epoch.
 pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32, local: bool, steps: &[[i32; 2]]) {
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         return;
-    }
+    };
     let epochs = h.epochs();
     let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch as i32, epochs as i32, local, steps));
     tree_state(&mut r, t, player_index(h));
@@ -197,12 +193,13 @@ pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch:
         let e = h.epoch(i);
         epoch_state(h, &mut r, t, e);
     }
-    capture::commit(tag(b"TRTE"), &r.0);
+    owner.commit(tag(b"TRTE"), &r.0);
 }
 
 /// TNWK / TNMT: the walk's record (its head with the steps taken off, the node's state, the tree's).
 #[allow(clippy::too_many_arguments)]
-pub fn walk_record(
+fn walk_record(
+    owner: &capture::Recording,
     kind: i32,
     player: i32,
     epoch_count: i32,
@@ -213,9 +210,6 @@ pub fn walk_record(
     result: i32,
     steps: &[[i32; 2]],
 ) {
-    if !active() {
-        return;
-    }
     let mut r = Bytes(capture_rec::capture_walk(
         kind as i32,
         if tree.is_some() { player as i32 } else { -1 },
@@ -230,14 +224,14 @@ pub fn walk_record(
     if let Some(t) = tree {
         r.0.extend_from_slice(&tree_bytes(t, player as i32).0);
     }
-    capture::commit(capture_rec::ee_tech_capture_walk_tag(kind as i32), &r.0);
+    owner.commit(capture_rec::ee_tech_capture_walk_tag(kind as i32), &r.0);
 }
 
 /// The host's TNWK walk record (`node` may be empty; the tree's state when `with_tree`).
 pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo, steps: &[[i32; 2]]) {
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         return;
-    }
+    };
     let [kind, a, b, result, with_tree] = io.v;
     let player = player_index(h);
     let count = h.epoch_count();
@@ -245,7 +239,7 @@ pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo, steps: 
     t.with_ref(|tf| {
         let tree = (with_tree != 0).then_some(tf);
         let node = node_snap.as_ref().map(|(nf, df)| (nf, df.as_ref(), Some(tf)));
-        walk_record(kind, player, count, tree, node, a, b, result, steps);
+        walk_record(&owner, kind, player, count, tree, node, a, b, result, steps);
     });
 }
 
@@ -260,16 +254,16 @@ pub fn ee_tech_capture_node_walk(
     b: i32,
     result: i32,
 ) {
-    if !active() {
+    let Some(owner) = capture::active_recording() else {
         return;
-    }
+    };
     if let Some(node) = node {
         crate::tech::store::with(|s| {
             let tree = node_tree.map(|t| s.tree_fields(t));
-            walk_record(kind, -1, s.epochs.count, None, Some((node, data, tree)), a, b, result, &[]);
+            walk_record(&owner, kind, -1, s.epochs.count, None, Some((node, data, tree)), a, b, result, &[]);
         });
     } else {
-        walk_record(kind, -1, 0, None, None, a, b, result, &[]);
+        walk_record(&owner, kind, -1, 0, None, None, a, b, result, &[]);
     }
 }
 
