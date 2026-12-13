@@ -454,7 +454,7 @@ impl PlaceHost for Game<'_> {
         self.q(EE_CP_PLACE_HAS_MAP, 0, &[]) != 0
     }
     fn map_flags(&mut self) -> u32 {
-        map_characteristics()
+        map_characteristics().unwrap_or(0)
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
         let r = self.q(EE_CP_PLACE_TILE_TERRAIN, 0, &xy(t));
@@ -984,9 +984,7 @@ pub fn avoids_enemies(ctx: &EeCpPlaceCtx, unit: u64) -> bool {
     ev::avoids_enemies(&mut game(ctx), unit)
 }
 
-/// `gWorld.mMap->mMapCharacteristics` (0 without a map).
-pub(crate) fn map_characteristics() -> u32 {
-    world_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.as_map().fields.mMapCharacteristics)
-    })
+/// Read the map and its characteristics together. A zero flag word can still describe a live map.
+pub(crate) fn map_characteristics() -> Option<u32> {
+    crate::cp::cp_world(|w| w.map().map(|m| m.fields.mMapCharacteristics))
 }
