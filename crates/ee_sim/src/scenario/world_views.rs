@@ -327,6 +327,15 @@ pub fn answer(
     a: &[i64; 6],
     look: &dyn Lookups,
 ) -> Option<i64> {
+    answer_from(None, (op, a), ctx, look)
+}
+
+fn answer_from(
+    view: Option<WorldView<'_>>,
+    (op, a): (u32, &[i64; 6]),
+    ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
+    look: &dyn Lookups,
+) -> Option<i64> {
     let (ctx_host, ctx_run) = match ctx {
         crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
@@ -409,7 +418,10 @@ pub fn answer(
                 }
                 _ => {}
             }
-            let w = WorldView::global(t)?;
+            let w = match view {
+                Some(w) => w,
+                None => WorldView::global(t)?,
+            };
             let node_of = |handle: i64| NodeView::of(t, handle as u64);
             let tile_of = |handle: i64| TileView::of(t, handle as u64);
             use crate::ids::{ScenarioElementId, ScenarioMessageId};
@@ -798,8 +810,20 @@ pub fn read(
     unit: &mut dyn FnMut(i64) -> u64,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
+    read_from(None, (op, a, b), unit, object)
+}
+
+fn read_from(
+    view: Option<WorldView<'_>>,
+    (op, a, b): (u32, i32, i32),
+    unit: &mut dyn FnMut(i64) -> u64,
+    object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
+) -> Option<i64> {
     with_read(|t| {
-        let w = WorldView::global(t)?;
+        let w = match view {
+            Some(w) => w,
+            None => WorldView::global(t)?,
+        };
         let pack = |x: i64, y: i64| crate::scenario::world_route::ee_scenario_pack_xy(x as i32, y as i32);
         // the world's player slot a (none outside the array, as no original index reached)
         let slot = || if a < 0 { None } else { w.player(a as usize) };
@@ -913,8 +937,15 @@ pub fn write(op: u32, player: i64, b: i64, c: i64) -> bool {
 /// The answer to the events' statement `op` (`EE_SCENARIO_EV_*`, event.rs; pointers as integers) that reads the
 /// world (EEEvent.cpp's cases), or None for the C++ host's.
 pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
+    event_from(None, (op, a))
+}
+
+fn event_from(view: Option<WorldView<'_>>, (op, a): (u32, &[i64; 4])) -> Option<i64> {
     with_read(|t| {
-        let w = WorldView::global(t)?;
+        let w = match view {
+            Some(w) => w,
+            None => WorldView::global(t)?,
+        };
         let by = |handle: i64| UnitView::of(t, handle as u64);
         let player_of = |handle: i64| PlayerView::of(t, handle as u64);
         let stats_of = |handle: i64| StatsView::of(t, handle as u64);
@@ -976,6 +1007,10 @@ pub fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
 /// that reads the world (EEScenarioCapture.cpp's cases), or None for the C++ host's. (An element's record is no
 /// read: sm_capture.rs reads it in the scenario store by the element's id.)
 pub fn capture(op: u32, p: u64, a: i64) -> Option<i64> {
+    capture_from(None, (op, p, a))
+}
+
+fn capture_from(view: Option<WorldView<'_>>, (op, p, a): (u32, u64, i64)) -> Option<i64> {
     use crate::scenario::sm_capture::*;
     with_read(|t| {
         if matches!(
@@ -1066,7 +1101,10 @@ pub fn capture(op: u32, p: u64, a: i64) -> Option<i64> {
                 })
             });
         }
-        let w = WorldView::global(t)?;
+        let w = match view {
+            Some(w) => w,
+            None => WorldView::global(t)?,
+        };
         let pl = || PlayerView::of(t, p);
         let area = || {
             crate::ids::ScenarioElementId::from_raw(p)
@@ -1257,11 +1295,18 @@ fn camera_op(op: u32, a: i64, round: bool) -> Option<(u32, i64)> {
 /// The answer to the round's operation `op` (`EE_SCENARIO_ROUND_*`, round.rs) that reads the world
 /// (EEScenarioManager.cpp's cases), or None for the C++ host's.
 pub fn round(op: u32, a: i64) -> Option<i64> {
+    round_from(None, (op, a))
+}
+
+fn round_from(view: Option<WorldView<'_>>, (op, a): (u32, i64)) -> Option<i64> {
     if let Some((c, x)) = camera_op(op, a, true) {
         return camera(c, x);
     }
     with_read(|t| {
-        let w = WorldView::global(t)?;
+        let w = match view {
+            Some(w) => w,
+            None => WorldView::global(t)?,
+        };
         let player = || if a < 0 { None } else { w.player(a as u32 as usize) };
         Some(match op {
             EE_SCENARIO_ROUND_GAME_SPEED => bits(w.game_speed()),
