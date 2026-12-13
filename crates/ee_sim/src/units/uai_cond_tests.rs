@@ -11,6 +11,8 @@ struct Mock {
     location: [f32; 3],
     point: [f32; 3],
     seen_f: Vec<f32>,
+    conversion: (bool, Option<bool>),
+    point_input: Option<[f32; 3]>,
 }
 
 impl Mock {
@@ -31,6 +33,11 @@ impl Mock {
 }
 
 impl UaiHost for Mock {
+    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
+        assert_eq!((priest, target), (7, 56));
+        self.conversion
+    }
+
     fn uai(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsCondIo) -> i64 {
         assert_eq!(a, 7);
         self.log.push((op, b, c, d));
@@ -38,7 +45,10 @@ impl UaiHost for Mock {
         if let Some(f) = self.floats.get(&(op, b)) {
             io.f = *f;
         }
-        if op == EE_UNITS_UAI_CONTACT_LOCATION || op == EE_UNITS_UAI_POINT {
+        if matches!(op, EE_UNITS_UAI_FIND_DROP | EE_UNITS_UAI_GROUND_POINT) {
+            self.point_input = Some(io.p);
+        }
+        if op == EE_UNITS_UAI_CONTACT_LOCATION || op == EE_UNITS_UAI_FIND_DROP {
             io.p = self.point;
         }
         *self.answers.get(&(op, b)).unwrap_or(&0)
@@ -118,12 +128,21 @@ fn a_priest_does_not_attack_a_unit_it_cannot_convert() {
         .answer(EE_UNITS_UAI_IS_LAND_BUILDING, 55, 1)
         .float(EE_UNITS_UAI_ATTACK_OF, 55, 2.0)
         .answer(EE_UNITS_UAI_CATEGORY, 0, CATEGORY_BUILDING_PRIEST)
-        .answer(EE_UNITS_UAI_AS_COMPLEX, 55, 56)
-        .answer(EE_UNITS_UAI_CAN_CONVERT, 56, 1)
-        .answer(EE_UNITS_UAI_CONVERT_FLAG, 0, 1);
+        .answer(EE_UNITS_UAI_AS_COMPLEX, 55, 56);
+    h.conversion = (true, Some(true));
     assert!(!attack_nearby(&mut h, 7, 0));
     assert!(h.asked(EE_UNITS_UAI_NEW_ATTACK).is_none());
     assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UAI_RESTART_SEARCH);
+    h.conversion = (false, None);
+    assert!(!attack_nearby(&mut h, 7, 0));
+
+    // A shielded result must not veto the next target when cyber units skip
+    // the shield check and the conversion succeeds without writing that flag.
+    h.conversion = (false, Some(true));
+    assert!(!attack_nearby(&mut h, 7, 0));
+    h.conversion = (true, None);
+    assert!(attack_nearby(&mut h, 7, 0));
+    assert!(h.asked(EE_UNITS_UAI_NEW_ATTACK).is_some());
 }
 
 #[test]
@@ -191,14 +210,21 @@ fn off_map_tests_floor_the_location() {
 }
 
 #[test]
-fn drop_location_and_ground_use_a_cleared_point() {
-    let mut h = Mock { point: [1.0, 2.0, 3.0], ..Default::default() }.answer(EE_UNITS_UAI_FIND_DROP, 0, 44);
-    let (v, io) = run(&mut h, EE_UNITS_COND_DROP_LOCATION, 0, 0);
-    assert_eq!((v, io.p), (Some(44), [1.0, 2.0, 3.0]));
-    assert_eq!(h.ops(), vec![EE_UNITS_UAI_CLEAR_POINT, EE_UNITS_UAI_FIND_DROP, EE_UNITS_UAI_POINT]);
-    let mut h = Mock::default().float(EE_UNITS_UAI_POINT_Z, 0, -1.5);
-    let (_, io) = run(&mut h, EE_UNITS_COND_GROUND_Z, 0, 0);
+fn drop_location_starts_clear_but_ground_height_uses_the_input_position() {
+    let mut h = Mock { point: [1.0, 2.0, 3.0], ..Default::default() }.answer(EE_UNITS_UAI_FIND_DROP, 0, 44).float(
+        EE_UNITS_UAI_GROUND_POINT,
+        0,
+        -1.5,
+    );
+    let mut io = EeUnitsCondIo { p: [99.0; 3], f: 2.0 };
+    let target = compound(&mut h, EE_UNITS_COND_DROP_LOCATION, 7, 0, 0, &mut io);
+    assert_eq!(h.point_input, Some([0.0; 3]));
+    assert_eq!((target, io.p), (Some(44), [1.0, 2.0, 3.0]));
+    assert_eq!(compound(&mut h, EE_UNITS_COND_GROUND_Z, 7, 0, 0, &mut io), Some(0));
+    assert_eq!(h.point_input, Some([1.0, 2.0, 3.0]));
+    assert_eq!(io.p, [1.0, 2.0, 3.0]);
     assert_eq!(io.f, -1.5);
+    assert_eq!(h.ops(), vec![EE_UNITS_UAI_FIND_DROP, EE_UNITS_UAI_GROUND_POINT]);
 }
 
 #[test]
