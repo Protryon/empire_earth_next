@@ -386,11 +386,12 @@ pub mod game {
                 EE_UNITS_AI_H_GOAL_ACTION => return self.1 as i64,
                 // `theUnit->mGoalState->IsActive(&action)` (goal_calls.rs)
                 EE_UNITS_AI_H_GOAL_ACTIVE => {
-                    let goal = crate::units::rec::with_unit(unit, |u| {
-                        u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)
-                    })
-                    .unwrap_or(0);
-                    return i64::from(crate::units::goal_calls::ee_units_goal_is_active(goal, &mut self.1));
+                    let active = crate::world::game_hooks::with_world(|w| {
+                        let u = crate::units::rec::unit_in(w, unit)?;
+                        let goal = u.complex.mGoalState?;
+                        crate::units::goal_obj::goal_base_in(w, goal.to_raw())
+                    });
+                    return i64::from(active.is_some_and(|g| crate::units::goal_calls::is_active(&g, &mut self.1)));
                 }
                 // `(long)theUnit->mUnitClass->EvaluateCondition(theUnit, (unsigned long)trigger)`
                 EE_UNITS_AI_H_CONDITION => {

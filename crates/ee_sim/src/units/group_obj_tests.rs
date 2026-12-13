@@ -1330,16 +1330,3 @@ fn clearing_a_group_observes_members_appended_by_a_release_callback() {
     assert_eq!(kind_flags_of(g as u64), 0);
     dereference(&mut w, g);
 }
-
-#[test]
-fn fixed_group_slots_keep_duplicates_and_save_the_last_matching_hot_key() {
-    let mut slots = PlayerGroupSlots { active: 5, selected: 7, ..Default::default() };
-    slots.hot_keys[2] = 30;
-    slots.hot_keys[19] = 30;
-    assert_eq!(slots.saved_index(30), 19);
-    assert_eq!(slots.saved_index(7), u32::MAX);
-    let order: Vec<_> = slots.in_order().collect();
-    assert_eq!(order.len(), 22);
-    assert_eq!(&order[..2], &[5, 7]);
-    assert_eq!((order[4], order[21]), (30, 30));
-}

@@ -289,14 +289,6 @@ pub fn is_active(goal: &crate::units::goal_obj::GoalBaseSnapshot, out: &mut u32)
     goal.is_active
 }
 
-/// `EEUnitGoal::IsActive(out)`.
-pub fn ee_units_goal_is_active(goal: u64, out: &mut u32) -> bool {
-    let Some(base) = crate::units::goal_obj::goal_base(goal) else {
-        return false;
-    };
-    is_active(&base, out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

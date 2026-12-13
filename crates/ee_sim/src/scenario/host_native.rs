@@ -947,11 +947,16 @@ pub fn world(
                     } else {
                         crate::unit_ids::EEUnitGoalKind::kGoalLoadTransport
                     } as u8;
-                    let goal =
-                        read_complex(unit(a[0]), |_, u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw));
-                    ctx_run.as_deref_mut().expect("effect run").mGoal =
-                        if goal != 0 && crate::units::goal_obj::goal_kind_at(goal as usize) == kind { goal } else { 0 };
-                    ctx_run.as_deref_mut().expect("effect run").mGoal as i64
+                    let handle = unit(a[0]);
+                    let goal = read_world(|w| {
+                        let id = unit_id_in(w, handle)?;
+                        let (_, complex) = complex_of_id_in(w, id)?;
+                        let key = w.units().get(complex)?.complex.mGoalState?;
+                        (w.goals().get(key)?.kind == kind).then_some(key.to_raw())
+                    })
+                    .unwrap_or(0);
+                    ctx_run.as_deref_mut().expect("effect run").mGoal = goal;
+                    goal as i64
                 }
                 EE_SCENARIO_WX_SET_RUN_GOAL => {
                     crate::units::goals::ee_units_unit_set_goal(
