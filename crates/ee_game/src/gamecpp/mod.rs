@@ -451,7 +451,7 @@ pub(crate) fn mem_file_length(p: P) -> u32 {
 /// Only the initialized part of the file can be read, and only during this call.
 pub(crate) fn with_mem_bytes<R>(p: P, read: impl FnOnce(&[u8]) -> R) -> R {
     let file = records::ref_of(p as *const ee_base::fs::spec::EeFsMemFileObj);
-    read(file.state().map_or(&[], |state| state.contents()))
+    read(file.state().contents())
 }
 
 /// Rewinds an `FSFile` handle to byte offset 0 (`kFileOriginBegin`).
@@ -1206,9 +1206,7 @@ pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
 
 /// Rewinds a live `EeFsMemFileObj` to byte offset 0.
 pub(crate) fn mem_file_rewind(file: P) {
-    if let Some(st) = records::at_head_mut::<ee_base::fs::spec::EeFsMemFileObj>(file, 0).state_mut() {
-        st.set_position(0, 0);
-    }
+    records::at_head_mut::<ee_base::fs::spec::EeFsMemFileObj>(file, 0).state_mut().set_position(0, 0);
 }
 
 /// Copies an `EEGameOptionsPlayer` slot (`fields` + `mName`).

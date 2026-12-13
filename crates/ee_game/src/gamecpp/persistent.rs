@@ -422,18 +422,8 @@ impl MemFile {
         MemFile(ee_base::fs::path_obj::new_memory_file(state) as P)
     }
 
-    /// Wrap an existing chunk payload without taking ownership.
-    pub(super) fn borrowed(state: *mut ee_base::fs::EeFsMemFile) -> MemFile {
-        use ee_base::fs::spec::{TempSpec, EE_FS_KIND_MEMORY};
-        use ee_base::ustring::EeUStringObj;
-        let mut spec = TempSpec::startup().into_inner();
-        spec.kind = EE_FS_KIND_MEMORY;
-        let temporary_file_name = EeUStringObj::new();
-        MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: false })) as P)
-    }
-
     fn state(&mut self) -> &mut ee_base::fs::EeFsMemFile {
-        super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state_mut().expect("memory file state")
+        super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state_mut()
     }
 
     /// Written bytes, excluding spare capacity. Borrowing the owner prevents
@@ -469,11 +459,36 @@ impl Drop for MemFile {
     }
 }
 
+/// Loan a chunk's contents to a scoped file. Swap the updated state back
+/// before the file closes, including on error returns and unwinding.
+struct ChunkFile<'a> {
+    file: EeFsMemFileObj,
+    payload: &'a mut ee_base::fs::EeFsMemFile,
+}
+
+impl<'a> ChunkFile<'a> {
+    fn new(payload: &'a mut ee_base::fs::EeFsMemFile) -> Self {
+        let mut file = EeFsMemFileObj::new(ee_base::fs::EeFsMemFile::new(1, false, 0));
+        std::mem::swap(payload, file.state_mut());
+        Self { file, payload }
+    }
+
+    fn as_ptr(&mut self) -> *mut c_void {
+        core::ptr::from_mut(&mut self.file).cast()
+    }
+}
+
+impl Drop for ChunkFile<'_> {
+    fn drop(&mut self) {
+        std::mem::swap(self.payload, self.file.state_mut());
+    }
+}
+
 /// The borrowed file is always dropped before the chunk is finalized.
 pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: u32, item: P) -> i32 {
     chunk.save_persistent(major, minor, |payload| {
-        let file = MemFile::borrowed(payload);
-        let status = persistent_io(item as *mut c_void, major, minor, file.0 as *mut c_void, true);
+        let mut file = ChunkFile::new(payload);
+        let status = persistent_io(item as *mut c_void, major, minor, file.as_ptr(), true);
         if status == 0 {
             Ok(tag_of(item))
         } else {
@@ -485,8 +500,8 @@ pub(super) fn save_chunk(chunk: &mut ee_base::fs::EeFsChunk, major: u32, minor: 
 pub(super) fn load_chunk(chunk: &mut ee_base::fs::EeFsChunk, out: &mut P) -> i32 {
     let mut object = None;
     let result = chunk.load_persistent(&TYPES, &mut object, |item, major, minor, payload| {
-        let file = MemFile::borrowed(payload);
-        persistent_io(*item as *mut c_void, major, minor, file.0 as *mut c_void, false)
+        let mut file = ChunkFile::new(payload);
+        persistent_io(*item as *mut c_void, major, minor, file.as_ptr(), false)
     });
     *out = object.unwrap_or_default();
     result
@@ -512,12 +527,26 @@ mod tests {
     fn dropping_a_borrowed_file_keeps_the_chunk_open_at_the_written_position() {
         let mut payload = ee_base::fs::EeFsMemFile::new(16, true, 1);
         {
-            let mut wrapper = MemFile::borrowed(&mut payload);
-            assert_eq!(wrapper.state().write(b"chunk"), (0, 5));
+            let mut wrapper = ChunkFile::new(&mut payload);
+            assert_eq!(wrapper.file.state_mut().write(b"chunk"), (0, 5));
         }
         assert_eq!(payload.position(), 5);
         assert_eq!(payload.write(b"!"), (0, 1));
         assert_eq!(payload.length(), 6);
+    }
+
+    #[test]
+    fn chunk_payload_is_restored_during_unwind() {
+        let mut payload = ee_base::fs::EeFsMemFile::new(16, true, 1);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut wrapper = ChunkFile::new(&mut payload);
+            wrapper.file.state_mut().write(b"partial");
+            panic!("interrupted");
+        }));
+        assert!(result.is_err());
+        assert_eq!(payload.contents(), b"partial");
+        assert_eq!(payload.write(b"!"), (0, 1));
+        assert_eq!(payload.contents(), b"partial!");
     }
 
     #[test]

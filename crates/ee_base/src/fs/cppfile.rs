@@ -28,7 +28,7 @@ impl<'a> FsFileRef<'a> {
     pub fn length(&self, out: &mut u32) -> i32 {
         match self {
             FsFileRef::Mem(o) => {
-                *out = o.state().expect("live memory file state").length() as u32;
+                *out = o.state().length() as u32;
                 status::OK
             }
             FsFileRef::Spec(s) => s.get_length(out),
@@ -39,7 +39,7 @@ impl<'a> FsFileRef<'a> {
     pub fn position(&self, out: &mut i32) -> i32 {
         match self {
             FsFileRef::Mem(o) => {
-                *out = o.state().expect("live memory file state").position() as i32;
+                *out = o.state().position() as i32;
                 status::OK
             }
             FsFileRef::Spec(s) => s.get_position(out),
@@ -57,7 +57,7 @@ impl FsFileMut<'_> {
     pub fn read_bytes(&mut self, out: &mut [u8]) -> (i32, Option<u32>) {
         match self {
             FsFileMut::Mem(o) => {
-                let (result, got) = o.state_mut().expect("live memory file state").read(out);
+                let (result, got) = o.state_mut().read(out);
                 #[allow(clippy::unnecessary_cast)]
                 (result, got.map(|n| n as u32))
             }
@@ -71,7 +71,7 @@ impl FsFileMut<'_> {
     /// Scalar `FSFile::ReadBytes` by kind (a short read is a failure).
     pub fn read_value(&mut self, out: &mut [u8]) -> i32 {
         match self {
-            FsFileMut::Mem(o) => o.state_mut().expect("live memory file state").read(out).0,
+            FsFileMut::Mem(o) => o.state_mut().read(out).0,
             FsFileMut::Spec(s) => s.read_value_bytes(out),
         }
     }
@@ -80,7 +80,7 @@ impl FsFileMut<'_> {
     pub fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
         match self {
             FsFileMut::Mem(o) => {
-                let (result, wrote) = o.state_mut().expect("live memory file state").write(data);
+                let (result, wrote) = o.state_mut().write(data);
                 #[allow(clippy::unnecessary_cast)]
                 (result, wrote as u32)
             }
@@ -91,7 +91,7 @@ impl FsFileMut<'_> {
     /// Scalar `FSFile::WriteBytes` by kind.
     pub fn write_value(&mut self, data: &[u8]) -> i32 {
         match self {
-            FsFileMut::Mem(o) => o.state_mut().expect("live memory file state").write(data).0,
+            FsFileMut::Mem(o) => o.state_mut().write(data).0,
             FsFileMut::Spec(s) => s.write_value_bytes(data),
         }
     }
@@ -100,7 +100,7 @@ impl FsFileMut<'_> {
     pub fn create(&mut self) -> i32 {
         match self {
             FsFileMut::Mem(o) => {
-                if o.state().expect("live memory file state").data().is_none() {
+                if o.state().data().is_none() {
                     FAILED
                 } else {
                     status::OK
@@ -113,7 +113,7 @@ impl FsFileMut<'_> {
     /// `FSFile::Open(access)` by kind.
     pub fn open(&mut self, access: u32) -> i32 {
         match self {
-            FsFileMut::Mem(o) => o.state_mut().expect("live memory file state").open(),
+            FsFileMut::Mem(o) => o.state_mut().open(),
             FsFileMut::Spec(s) => s.open(access),
         }
     }
@@ -121,12 +121,7 @@ impl FsFileMut<'_> {
     /// `FSFile::Close()` by kind (a memory file's temporary disk copy closed too).
     pub fn close(&mut self) -> i32 {
         match self {
-            FsFileMut::Mem(o) => {
-                let state = o.state;
-                // SAFETY: `o.state` is a live `EeFsMemFile` disjoint from `o.spec` and `o.temporary_file_name`.
-                let m = unsafe { &mut *state };
-                mem_close_disk(m, &mut o.spec.stream, &o.temporary_file_name)
-            }
+            FsFileMut::Mem(o) => mem_close_disk(&mut o.state, &mut o.spec.0.stream, &o.temporary_file_name),
             FsFileMut::Spec(s) => s.close(),
         }
     }
@@ -134,7 +129,7 @@ impl FsFileMut<'_> {
     /// `FSFile::Delete()` by kind (a memory file: emptied and closed).
     pub fn delete(&mut self) -> i32 {
         match self {
-            FsFileMut::Mem(o) => o.state_mut().expect("live memory file state").delete(),
+            FsFileMut::Mem(o) => o.state_mut().delete(),
             FsFileMut::Spec(s) => s.basic_delete(),
         }
     }
@@ -142,7 +137,7 @@ impl FsFileMut<'_> {
     /// `FSFile::SetPosition(offset, origin, extend)` by kind (a memory file: within the written data).
     pub fn set_position(&mut self, offset: i32, origin: u32, extend: bool) -> i32 {
         match self {
-            FsFileMut::Mem(o) => o.state_mut().expect("live memory file state").set_position(offset as i64, origin),
+            FsFileMut::Mem(o) => o.state_mut().set_position(offset as i64, origin),
             FsFileMut::Spec(s) => s.set_position(offset, origin, extend),
         }
     }
@@ -150,7 +145,7 @@ impl FsFileMut<'_> {
     /// `FSFile::Copy(destination, overwrite, keepTimes)` by kind.
     pub fn copy(&mut self, destination: &CStr, overwrite: bool, keep_times: bool) -> i32 {
         match self {
-            FsFileMut::Mem(o) => mem_copy_disk(o.state_mut().expect("live memory file state"), destination, overwrite),
+            FsFileMut::Mem(o) => mem_copy_disk(o.state_mut(), destination, overwrite),
             FsFileMut::Spec(s) => s.copy_to(destination, overwrite, keep_times),
         }
     }
@@ -158,12 +153,7 @@ impl FsFileMut<'_> {
     /// `FSFile::FOpen(mode)` by kind (a memory file: a temporary disk copy).
     pub fn fopen(&mut self, mode: &CStr) -> i32 {
         match self {
-            FsFileMut::Mem(o) => {
-                let state = o.state;
-                // SAFETY: `o.state` is a live `EeFsMemFile` disjoint from `o.spec` and `o.temporary_file_name`.
-                let m = unsafe { &mut *state };
-                mem_fopen_disk(m, mode, &mut o.spec.stream, &mut o.temporary_file_name)
-            }
+            FsFileMut::Mem(o) => mem_fopen_disk(&mut o.state, mode, &mut o.spec.0.stream, &mut o.temporary_file_name),
             FsFileMut::Spec(s) => s.fopen(mode),
         }
     }

@@ -38,25 +38,6 @@ pub fn mem_close_disk(file: &mut EeFsMemFile, stream: &mut *mut c_void, temporar
     result
 }
 
-/// `~FSMemoryFile`: an owned state closed as `Close` closes it and freed; a borrowed one (a chunk's payload) left.
-///
-/// # Safety
-/// `file` is live (if `owns` is true) and not used again; `stream` is the object's `mStream`, `temporary` its
-/// `mTemporaryFileName`.
-pub unsafe fn ee_fs_mem_finish(
-    file: *mut EeFsMemFile,
-    owns: bool,
-    stream: *mut *mut c_void,
-    temporary: *const EeFsString,
-) {
-    if owns {
-        mem_close_disk(&mut *file, &mut *stream, &*temporary);
-        if !file.is_null() {
-            drop(Box::from_raw(file));
-        }
-    }
-}
-
 /// `FSMemoryFile::Copy(inDestination, inFailIfExists, ...)`: the contents written to a disk file; kErrorAlreadyExists
 /// when asked to fail on an existing file, kErrorNativeError when it cannot be created. The position is reset.
 pub fn mem_copy_disk(file: &mut EeFsMemFile, destination: &CStr, fail_if_exists: bool) -> i32 {

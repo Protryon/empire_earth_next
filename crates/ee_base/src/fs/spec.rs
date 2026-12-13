@@ -7,7 +7,7 @@
 use std::ffi::{c_int, c_void, CStr};
 use std::ptr;
 
-use crate::ustring::find_backwards;
+use crate::ustring::{find_backwards, OwnedUString};
 
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::status;
@@ -94,27 +94,37 @@ pub const EE_FS_KIND_SPEC: u8 = 0;
 /// [`EeFsSpec::kind`]: an `FSMemoryFile` ([`EeFsMemFileObj`]).
 pub const EE_FS_KIND_MEMORY: u8 = 1;
 
-/// An `FSMemoryFile` (lle/FSMemoryFile.h) from its first word on: the spec, the temporary file's name, the
-/// contents (memfile.rs) and whether the object owns them.
+/// A memory file owns its state. The transparent spec stays at offset zero
+/// for the by-kind FSFile dispatch.
 #[repr(C)]
 pub struct EeFsMemFileObj {
-    pub spec: EeFsSpec,
-    pub temporary_file_name: EeFsString,
-    pub state: *mut EeFsMemFile,
-    pub owns_state: bool,
+    pub(super) spec: TempSpec,
+    pub(super) temporary_file_name: OwnedUString,
+    pub(super) state: Box<EeFsMemFile>,
 }
 
 impl EeFsMemFileObj {
-    /// Shared reference to the backing memory file, if present.
-    pub fn state(&self) -> Option<&EeFsMemFile> {
-        // SAFETY: `state` is null or a live `EeFsMemFile`.
-        unsafe { self.state.as_ref() }
+    pub fn new(state: EeFsMemFile) -> Self {
+        Self::with_spec(TempSpec::startup(), state)
     }
 
-    /// Mutable reference to the backing memory file, if present.
-    pub fn state_mut(&mut self) -> Option<&mut EeFsMemFile> {
-        // SAFETY: `state` is null or a live `EeFsMemFile`.
-        unsafe { self.state.as_mut() }
+    pub(super) fn with_spec(mut spec: TempSpec, state: EeFsMemFile) -> Self {
+        spec.0.kind = EE_FS_KIND_MEMORY;
+        Self { spec, temporary_file_name: OwnedUString(EeFsString::new()), state: Box::new(state) }
+    }
+
+    pub fn state(&self) -> &EeFsMemFile {
+        &self.state
+    }
+
+    pub fn state_mut(&mut self) -> &mut EeFsMemFile {
+        &mut self.state
+    }
+}
+
+impl Drop for EeFsMemFileObj {
+    fn drop(&mut self) {
+        crate::fs::ffi::mem_close_disk(&mut self.state, &mut self.spec.0.stream, &self.temporary_file_name);
     }
 }
 
@@ -171,7 +181,7 @@ impl<'a> FsFileRef<'a> {
     pub fn as_spec(self) -> &'a EeFsSpec {
         match self {
             FsFileRef::Spec(s) => s,
-            FsFileRef::Mem(m) => &m.spec,
+            FsFileRef::Mem(m) => &m.spec.0,
         }
     }
 }
@@ -193,7 +203,7 @@ impl<'a> FsFileMut<'a> {
     pub fn as_spec(&self) -> &EeFsSpec {
         match self {
             FsFileMut::Spec(s) => s,
-            FsFileMut::Mem(m) => &m.spec,
+            FsFileMut::Mem(m) => &m.spec.0,
         }
     }
 
@@ -201,7 +211,7 @@ impl<'a> FsFileMut<'a> {
     pub fn as_spec_mut(&mut self) -> &mut EeFsSpec {
         match self {
             FsFileMut::Spec(s) => s,
-            FsFileMut::Mem(m) => &mut m.spec,
+            FsFileMut::Mem(m) => &mut m.spec.0,
         }
     }
 }
@@ -794,8 +804,8 @@ pub fn read_spec_bytes(spec: usize) -> Option<(Vec<u8>, Vec<u8>)> {
     // SAFETY: `spec` is a live `FSFileSpec*` (or `FSMemoryFile*`).
     match unsafe { FsFileRef::from_raw(spec as *const EeFsSpec) } {
         FsFileRef::Mem(mem_obj) => {
-            let name = mem_obj.spec.file.bytes().to_vec();
-            let bytes = mem_obj.state().map_or_else(Vec::new, |m| m.contents().to_vec());
+            let name = mem_obj.spec.0.file.bytes().to_vec();
+            let bytes = mem_obj.state().contents().to_vec();
             Some((name, bytes))
         }
         FsFileRef::Spec(s) => {
@@ -834,23 +844,28 @@ pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
 
 /// A temporary `FSFileSpec` of the original's (`FSFileSpec theSpec(thePath)`): its strings are freed on drop, it is
 /// never opened.
+#[repr(transparent)]
 pub struct TempSpec(pub EeFsSpec);
 
 impl TempSpec {
-    /// `FSBasicFile()`: three `UString(256)`, read access, version 0, closed (no handle or stream yet).
-    pub fn new() -> Self {
-        TempSpec(EeFsSpec {
+    fn closed(name: impl Fn() -> EeFsString) -> EeFsSpec {
+        EeFsSpec {
             reserved: ptr::null(),
-            volume: EeFsString::with_capacity(256),
-            directory: EeFsString::with_capacity(256),
-            file: EeFsString::with_capacity(256),
+            volume: name(),
+            directory: name(),
+            file: name(),
             file_access: FS_ACCESS_READ,
             version: 0,
             is_open: false,
             kind: EE_FS_KIND_SPEC,
             handle: ptr::null_mut(),
             stream: ptr::null_mut(),
-        })
+        }
+    }
+
+    /// `FSBasicFile()`: three `UString(256)`, read access, version 0, closed.
+    pub fn new() -> Self {
+        Self(Self::closed(|| EeFsString::with_capacity(256)))
     }
 
     /// `FSFileSpec()` initialised with the process startup volume and directory.
@@ -862,27 +877,15 @@ impl TempSpec {
 
     /// `FSFileSpec(const FSFileSpec&)`: `UString()` members (the default capacity) assigned from `from`'s, closed.
     pub fn clone_from(from: &EeFsSpec) -> Self {
-        let mut t = TempSpec(EeFsSpec {
-            reserved: ptr::null(),
-            volume: EeFsString::new(),
-            directory: EeFsString::new(),
-            file: EeFsString::new(),
-            file_access: FS_ACCESS_READ,
-            version: 0,
-            is_open: false,
-            kind: EE_FS_KIND_SPEC,
-            handle: ptr::null_mut(),
-            stream: ptr::null_mut(),
-        });
+        let mut t = Self(Self::closed(EeFsString::new));
         t.0.init_copy(from);
         t
     }
 
     /// The record, its strings no longer freed here (it becomes part of another record).
-    pub fn into_inner(self) -> EeFsSpec {
-        let s = std::mem::ManuallyDrop::new(self);
-        // SAFETY: read once; `s` is never dropped
-        unsafe { ptr::read(&s.0) }
+    pub fn into_inner(mut self) -> EeFsSpec {
+        // Leave an inert, allocation-free spec for Drop.
+        std::mem::replace(&mut self.0, Self::closed(EeFsString::null))
     }
 }
 
@@ -896,11 +899,8 @@ impl Drop for TempSpec {
     fn drop(&mut self) {
         // ~FSFileSpec(): an open file or a search closed, then the strings freed
         self.0.finish();
-        // SAFETY: the three records are live and owned by this `TempSpec`.
-        unsafe {
-            self.0.volume.free();
-            self.0.directory.free();
-            self.0.file.free();
+        for name in [&mut self.0.volume, &mut self.0.directory, &mut self.0.file] {
+            drop(OwnedUString(std::mem::replace(name, EeFsString::null())));
         }
     }
 }

@@ -677,7 +677,7 @@ mod tests {
         let file = crate::fs::CppFile(found.cast());
         assert_eq!(file.file_name_bytes(), b"a.txt");
         let FsFileRef::Mem(member) = file.as_file() else { panic!("expected an archive member") };
-        assert_eq!(member.state().unwrap().contents(), b"hello hello hello hello hello");
+        assert_eq!(member.state().contents(), b"hello hello hello hello hello");
         crate::fs::path_obj::delete_found_file_handle(found as usize);
         crate::plat_core::test_remove_dir(&dir);
     }
