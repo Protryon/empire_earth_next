@@ -19,6 +19,7 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | 21 at 34c71a95e | 0 | 0 | 0 | 0 | 0 | 1 | 1,532 |
 | 22 at eca2c6970 | 0 | 0 | 0 | 0 | 0 | 1 | 1,494 |
 | 23 at b233f5260 | 0 | 0 | 0 | 0 | 0 | 1 | 1,421 |
+| 24 at 11258bee1 | 0 | 0 | 0 | 0 | 0 | 1 | 1,023 |
 
 Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
@@ -98,6 +99,85 @@ matching hot key.
 Goal construction, scenario state and queries pass the generational key
 directly. The goal arena reads kind and ID together and restores the
 counter and provisional ID in one borrow when loading an empty goal.
+
+## Checkpoint 24
+
+The primary measure is the number of indirect World access sites. Across
+the three crates it fell from 1,647 to 1,213, a reduction of 434 (26.4%).
+
+| Crate | Direct hooks | Token lookups | Wrapped calls | Total |
+| --- | ---: | ---: | ---: | ---: |
+| ee_sim | 307 → 306 | 238 → 164 | 876 → 553 | 1,421 → 1,023 |
+| ee_game | 32 → 32 | 56 → 41 | 126 → 105 | 214 → 178 |
+| ee_render | 10 → 10 | 0 → 0 | 2 → 2 | 12 → 12 |
+| All | 349 → 348 | 294 → 205 | 1,004 → 660 | 1,647 → 1,213 |
+
+The biggest change was in `units/cu_view.rs`, down from 310 to 75 sites.
+The dispatcher decodes plain record operations before borrowing the World.
+The operation then reads or edits the supplied records. Unit-class edits
+can share an exclusive borrow across related fields. The fallback
+`apply_unit_edit` is a free function so the census also counts callers
+that still need a borrow. The earlier method escaped that check.
+
+AI bindings reuse a read token. Herd checks, placement ghosts, unit save
+and restore, player utilities and game order lookups use scoped views or
+snapshots. Unit-set loading finishes file reads before replacing and
+linking the records together. Callbacks that can re-enter the simulation
+run outside the borrow.
+
+### Runtime measurements
+
+Consolidating dispatch can remove many source sites while still taking
+one borrow per operation. To measure the effect separately, run the
+Linux release `ee-sim` with `ee_game/test_profile`, Hard difficulty,
+no cheats or capture, one process per seed and a 600-second game limit.
+In a separate build, count calls to the production `with_world_at` and
+`with_world_mut_at` functions in `ee_game/src/sim_world.rs` from startup
+through the final sample in `sim_driver/driver.rs`. Exclude recording
+probes. The temporary counters are absent from the shipping code.
+
+| Seed | Reads before | Reads after | Writes before | Writes after | Fewer calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | 160,775,742 | 159,757,549 | 27,910,933 | 26,912,145 | 2,016,981 |
+| 3 | 152,566,212 | 151,583,953 | 26,520,546 | 25,568,825 | 1,933,980 |
+
+The two runs fell from 367,773,433 to 363,822,472 calls, down 1.07%.
+Both revisions reached PT 9,604 and 600,250 game milliseconds on
+each seed. The reports matched on all 21 samples per seed and all
+other fields excluding wall-clock timings. These counts measure
+access frequency. They do not establish a speedup.
+
+A second pass sampled every 997th read and write independently, grouped
+by the caller location recorded by the game. The two reads in
+`units/rec.rs` together accounted for about 41% of all sampled accesses
+on each seed. Start with callers of `unit_view` and `with_unit` that can
+reuse a World via `unit_view_in` and `unit_in`. The next largest read
+was `world::unit_class::class_handle_at` at roughly 7%. These percentages
+describe where to investigate. Some callers still need an initial borrow.
+
+### Verification
+
+Linux passed 7,722 workspace tests with eight ignored, strict Clippy,
+formatting and both release builds. Windows cross-Clippy passed for all
+eight crates and all targets with and without the test profile using
+the existing Lua override. Production simulation globals remain at zero.
+
+The 2,700-second simulation matched all 106 available C++ digests.
+Four lacked a reference. Against checkpoint 23, all 10,714,614 records
+outside TNMT matched byte for byte in order. All 34 TNMT records also
+matched in their own order, with 26 appearing at different positions
+among the other records. The effects capture and the 9,358-line editor
+output matched checkpoint 23 byte for byte. All three effects digests
+matched the C++ reference.
+
+The tour, editor and LAN exercises passed. Host and joiner finished at
+PT 2,662. The first graphical AI exercise exited with SIGSEGV during
+early play. It passed on the same binary in the original slot, in
+another slot and under GDB. One additional run timed out waiting for
+form 7 to close while the game log advanced beyond 960 game seconds.
+The next run in that slot passed. Neither the crash nor the timeout
+has a confirmed cause. The iced exercise passed all 70 milestones
+across 26 forms and 90 clicks.
 
 ## Standalone world access
 
