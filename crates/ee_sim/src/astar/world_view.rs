@@ -311,11 +311,9 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     crate::scenario::world_views::unit_id_in(w, handle)
 }
 
-/// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
-/// constructing the view).
+/// Resolve the handle and its record in the same arena under one read.
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = read_world(|w| unit_id_in(w, handle))?;
-    UnitView::of_id(t, id)
+    read_world(|w| UnitView::of_id_in(t, w, unit_id_in(w, handle)?))
 }
 
 /// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
@@ -748,8 +746,12 @@ fn rank_probe_blocked(v: &EeAStarWorldView, walker: Unit, continent: u16, x: i32
 }
 
 fn can_enter(v: &EeAStarWorldView, modifier: *mut c_void, x: i32, y: i32, at_goal: bool) -> bool {
-    let tl = read_world(|world| tile_in(world, v, x, y).map_or(0, |tl| tl.handle()));
-    let a = modifier_obj::with_handle(modifier, |m| m.can_enter(tl, x, y, at_goal)).unwrap_or(false);
+    let query = read_world(|world| {
+        let m = modifier_obj::TileModifier::resolve(world, modifier)?;
+        let tile = tile_in(world, v, x, y).map_or(0, |tl| tl.handle());
+        Some((m, tile))
+    });
+    let a = query.is_some_and(|(m, tl)| m.can_enter(tl, x, y, at_goal));
     note_bool(v, Q_CAN_ENTER, x, y, a, i32::from(at_goal), 0)
 }
 
@@ -764,7 +766,8 @@ fn modifier_cost(
     px: i32,
     py: i32,
 ) -> i32 {
-    let cost = modifier_obj::with_handle(modifier, |m| m.cost(fx, fy, x, y, px, py)).unwrap_or(0);
+    let query = read_world(|world| modifier_obj::TileModifier::resolve(world, modifier));
+    let cost = query.map_or(0, |m| m.cost(fx, fy, x, y, px, py));
     note(v, Q_MODIFIER_COST, x, y, cost, fx, fy);
     note(v, Q_MODIFIER_COST, x, y, cost, px, py)
 }
