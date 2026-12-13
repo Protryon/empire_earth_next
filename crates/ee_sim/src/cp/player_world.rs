@@ -27,14 +27,6 @@ fn ptr_mut<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn ptr_const<T>(h: u64) -> *const T {
-    std::ptr::with_exposed_provenance(h as usize)
-}
-
-fn goal_ptr(h: u64) -> *const crate::units::goal_obj::EeUnitsGoalBase {
-    ptr_const(h)
-}
-
 fn b(v: bool) -> i64 {
     i64::from(v)
 }
@@ -396,42 +388,6 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             );
             0
         }
-        EE_CP_PLAYER_LOAD_UNITS => {
-            let g = goal_ptr(b_);
-            crate::units::goal_obj::ee_units_goal_call(
-                crate::units::rust_goal::EE_UNITS_GOAL_LOAD_UNIT_COUNT,
-                g,
-                0,
-                0,
-                null_mut(),
-            ) as u32 as i64
-        }
-        EE_CP_PLAYER_HAS_LOAD_UNIT => {
-            let g = goal_ptr(b_);
-            b(crate::units::goal_obj::ee_units_goal_call(
-                crate::units::rust_goal::EE_UNITS_GOAL_LOAD_HAS_UNIT,
-                g,
-                a,
-                0,
-                null_mut(),
-            ) != 0)
-        }
-        EE_CP_PLAYER_GOAL_CONDITION => {
-            let g = goal_ptr(b_);
-            b(crate::units::goal_obj::ee_units_goal_call(
-                crate::units::rust_goal::EE_UNITS_GOAL_EVALUATE,
-                g,
-                a,
-                v[0] as u32 as u64,
-                null_mut(),
-            ) != 0)
-        }
-        EE_CP_PLAYER_LOAD_TILE_X | EE_CP_PLAYER_LOAD_TILE_Y => {
-            let g = goal_ptr(b_);
-            let i = i32::from(op == EE_CP_PLAYER_LOAD_TILE_Y);
-            crate::units::goal_calls::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, g, i)
-                as i32 as i64
-        }
         EE_CP_PLAYER_UNLOAD_AT => {
             crate::units::cu_body::game::ee_units_cu_body(
                 crate::units::cu_cargo::EE_UNITS_CU_DO_UNLOAD_CARGO_AT_TILE,
@@ -452,16 +408,6 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             v1 as i64,
             0,
         ) as usize as i64,
-        EE_CP_PLAYER_CAN_UNLOAD => {
-            let g = goal_ptr(b_);
-            b(crate::units::goal_obj::ee_units_goal_call(
-                crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD,
-                g,
-                0,
-                0,
-                null_mut(),
-            ) != 0)
-        }
         EE_CP_PLAYER_SET_EMPTY => b(crate::app::unit_sets::is_empty(v0 as usize)),
         EE_CP_PLAYER_SET_HAS => b(crate::app::unit_sets::ee_unit_sets_contains(v0 as usize, v1 as u32)),
 
