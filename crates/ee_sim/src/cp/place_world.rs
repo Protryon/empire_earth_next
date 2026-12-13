@@ -100,6 +100,32 @@ fn unit_info_in(w: &crate::World, handle: u64) -> super::place_host::EeCpUnitInf
     i
 }
 
+/// The region walk, footprint reads, house predicate and final ID-based
+/// duplicate removal must all observe the same map and unit arena.
+fn houses_in_rect(
+    world: &crate::World,
+    rect: crate::units::uu_reads::TileRect,
+    player: u64,
+    include_built: bool,
+    units: &mut Vec<u64>,
+) {
+    let Some(regions) = world.map().and_then(|m| m.unit_regions_ref()) else { return };
+    let footprint = |handle| {
+        let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
+        let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
+        ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
+    };
+    let keep = |handle| {
+        crate::world::UnitView::from_world_handle(world, handle).is_some_and(|u| {
+            u.player_in(world).map_or(0, |p| p.handle()) == player
+                && u.class_in(world).is_some_and(|c| c.unit_type() == 0x25)
+                && (include_built || !u.is_built())
+                && u.hit_points() > 0
+        })
+    };
+    crate::units::uu_reads::units_in_rectangle(regions, rect, footprint, keep, units);
+}
+
 #[cfg(not(test))]
 pub(crate) use game::*;
 
@@ -109,7 +135,7 @@ mod game {
     use super::super::place_game::{self as pg, EeCpPlaceCtx, EeCpPlaceIo};
     use super::*;
     use crate::astar::cm_io;
-    use crate::world::{PlayerView, UnitView};
+    use crate::world::PlayerView;
 
     fn push(io: &mut EeCpPlaceIo, a: i64, b: i64) {
         io.list.push([a, b]);
@@ -199,15 +225,22 @@ mod game {
                 }
             }),
             pg::EE_CP_PLACE_UNIT_INFO
+            | pg::EE_CP_PLACE_UNITS_IN_RECT
             | pg::EE_CP_PLACE_TILE_TERRAIN
             | pg::EE_CP_PLACE_MAP_TILE_TERRAIN
-            | pg::EE_CP_PLACE_TILE_FREE => crate::cp::cp_world(|w| {
-                if op == pg::EE_CP_PLACE_UNIT_INFO {
+            | pg::EE_CP_PLACE_TILE_FREE => crate::cp::cp_world(|w| match op {
+                pg::EE_CP_PLACE_UNIT_INFO => {
                     io.unit = unit_info_in(w, a);
                     0
-                } else {
-                    tile_answer(w, v0, v1, op == pg::EE_CP_PLACE_TILE_FREE)
                 }
+                pg::EE_CP_PLACE_UNITS_IN_RECT => {
+                    let rect = (v0 as i32, v1 as i32, io.v[2] as i32, io.v[3] as i32);
+                    let mut units = io.input.iter().map(|p| p[0] as u64).collect();
+                    houses_in_rect(w, rect, player, io.v[4] == 1, &mut units);
+                    io.list.extend(units.into_iter().map(|u| [u as i64, 0]));
+                    0
+                }
+                _ => tile_answer(w, v0, v1, op == pg::EE_CP_PLACE_TILE_FREE),
             }),
             pg::EE_CP_PLACE_SHORE_NEXT_TO => {
                 let mut tiles = input_pairs(io);
@@ -265,7 +298,6 @@ mod game {
                 }
                 0
             }
-            pg::EE_CP_PLACE_UNITS_IN_RECT => units_in_rect(player, io),
             // the first of unit `a`'s area effects that is a morale from buildings one (EECPResourceCenter.cpp's
             // EECPRCMoraleEffect), 0 for none
             EE_CP_CENTER_MORALE_EFFECT => {
@@ -323,34 +355,6 @@ mod game {
         })
     }
 
-    /// `EE_CP_PLACE_UNITS_IN_RECT` (the centres' house filters: `v4` 1 any living house of the player, else an unbuilt
-    /// one): `EEGetUnitsInRectangle(rect, units, filter, true)` on the input units.
-    fn units_in_rect(player: u64, io: &mut EeCpPlaceIo) -> i64 {
-        let (left, top, right, bottom) = (io.v[0] as i32, io.v[1] as i32, io.v[2] as i32, io.v[3] as i32);
-        let live = io.v[4] == 1;
-        let mut units: Vec<u64> = input_pairs(io).into_iter().map(|p| p.0 as u64).collect();
-        let keep = |u: u64| {
-            crate::cp::cp_world(|w| {
-                UnitView::from_world_handle(w, u).is_some_and(|v| {
-                    let (x, y) = v.tile_xy();
-                    v.player_in(w).map_or(0, |p| p.handle()) == player
-                        && v.class_in(w).is_some_and(|c| c.unit_type() == 0x25)
-                        && (live || !v.is_built())
-                        && v.hit_points() > 0
-                        && x >= i64::from(left)
-                        && x <= i64::from(right)
-                        && y >= i64::from(top)
-                        && y <= i64::from(bottom)
-                })
-            })
-        };
-        crate::units::uu_ffi::collect_units((left, top, right, bottom), keep, &mut units);
-        for u in units {
-            push(io, u as i64, 0);
-        }
-        0
-    }
-
     /// `EEComplexUnit::DistanceSquaredToUnit(other)` of the complex unit `unit`.
     pub(crate) fn distance_squared_to_unit(unit: u64, other: u64) -> f32 {
         let (from, to) = crate::cp::cp_world(|w| {
@@ -381,6 +385,51 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn house_search_keeps_input_and_deduplicates_large_buildings_by_id() {
+        use crate::ids::{ClassId, PlayerId};
+        use crate::world::{Map, Player, Unit, UnitClass};
+
+        let mut w = crate::World::new();
+        let owner = PlayerId::new(1).unwrap();
+        w.set_player(owner, Box::new(Player::new()));
+        let player = w.player_handle(owner);
+        let class_id = ClassId::new(1);
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = 0x25;
+        class.fields.mTileSize = 2;
+        w.unit_classes_mut().insert(class_id, class);
+        let mut map = Box::new(Map::new(1.0));
+        map.init_unit_regions(2, 4);
+        let mut house = |id, x, built, health| {
+            let mut u = Box::new(Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mPlayer = Some(owner);
+            u.rts.mUnitID = id;
+            u.rts.mTileX = x;
+            u.rts.mTileY = 2;
+            u.unit.mUnitClass = Some(class_id);
+            u.unit.mHitPoints = health;
+            u.complex.mIsBuilt = built;
+            let h = w.units_mut().insert(u, false).1;
+            map.unit_regions_mut().unwrap().footprint(x, 2, 2, h, true);
+            h
+        };
+        let unfinished = house(2, 3, false, 1);
+        let built = house(1, 4, true, 2);
+        house(3, 3, false, 0);
+        house(4, 5, false, 2);
+        w.install_map(map);
+        let rect = (3, 2, 4, 2);
+        let mut found = Vec::new();
+        houses_in_rect(&w, rect, player, false, &mut found);
+        assert_eq!(found, [unfinished]);
+        houses_in_rect(&w, rect, 0, true, &mut found);
+        assert_eq!(found, [unfinished]);
+        houses_in_rect(&w, rect, player, true, &mut found);
+        assert_eq!(found, [built, unfinished]);
+    }
 
     #[test]
     fn placement_resolves_class_and_complex_links_in_the_supplied_arena() {
