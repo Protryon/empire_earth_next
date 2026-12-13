@@ -111,9 +111,3 @@ pub(crate) fn cp_player_view<'t>(t: &'t crate::world::WorldRead, handle: u64) ->
 pub(crate) fn cp_class_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::ClassView<'t>> {
     crate::units::rec::class_view(t, handle)
 }
-
-/// Shared-read helper for a live tile handle inside `cp`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn cp_tile_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::TileView<'t>> {
-    crate::units::rec::tile_view(t, handle)
-}

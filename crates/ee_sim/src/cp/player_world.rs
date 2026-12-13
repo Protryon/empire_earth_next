@@ -15,7 +15,7 @@ use std::ptr::null_mut;
 use super::place_game::*;
 use super::place_world::{EE_CP_CENTER_EFFECT_AT, EE_CP_CENTER_EFFECT_COUNT, EE_CP_CENTER_EFFECT_DIRTY};
 use super::player_game::*;
-use crate::world::{UnitView, WorldRead, WorldView};
+use crate::world::UnitView;
 
 fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -30,7 +30,7 @@ fn b(v: bool) -> i64 {
 }
 
 /// Class dispatch uses row zero's category for an absent class.
-fn building(category: u32) -> bool {
+pub(super) fn building(category: u32) -> bool {
     use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
     EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING].get(category as usize) == Some(&1)
 }
@@ -134,10 +134,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
         EE_CP_PLAYER_BASE_CAN_AFFORD => {
             b(base_virtual(me, crate::units::player::EE_UNITS_PLAYER_CAN_AFFORD, a, v0 as i64, v1 as i64) != 0)
         }
-        EE_CP_PLAYER_NUM_PLAYERS => {
-            let t = WorldRead::begin();
-            WorldView::global(&t).map_or(0, |w| w.num_players() as u32 as i64)
-        }
+        EE_CP_PLAYER_NUM_PLAYERS => i64::from(player_count()),
         EE_CP_PLAYER_HUMAN | EE_CP_PLAYER_POPULATION | EE_CP_PLAYER_HANDLE | EE_CP_PLACE_HAS_PLAYER0 => {
             let index = match op {
                 EE_CP_PLACE_HAS_PLAYER0 => 0,
@@ -240,9 +237,6 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                 _ => unreachable!(),
             }
         }
-        EE_CP_PLAYER_CLASS_IS_BUILDING => {
-            crate::cp::cp_world(|w| b(building(w.unit_classes().by_handle(a).map_or(0, |c| c.fields.mCategory))))
-        }
         EE_CP_PLAYER_SEEN_BY => b(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, b_, true)),
         EE_CP_PLAYER_KILL => {
             crate::units::unit_calls::game::ee_units_unit_call(
@@ -270,14 +264,6 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             (0, 0, 0),
             None,
         ) != 0),
-        EE_CP_PLAYER_IS_ALLY => {
-            // IsAlly(a): itself, or a player it is not the enemy of
-            b(a == me
-                || crate::cp::cp_world(|w| {
-                    let id = w.player_by_handle(a).map_or(0, |p| p.raw_id() as usize);
-                    w.player_by_handle(me).is_some_and(|p| p.saved.mEnemies.get(id).copied().unwrap_or(0) == 0)
-                }))
-        }
         EE_CP_PLAYER_ADD_STRANDED => {
             crate::units::player_lists::player_op(
                 me,

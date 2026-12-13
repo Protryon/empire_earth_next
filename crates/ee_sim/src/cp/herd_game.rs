@@ -40,13 +40,25 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
     let cm = crate::astar::world_view::cm();
     let (x, y) = (io.v[0], io.v[1]);
     Some(match op {
-        EE_CP_HERD_RESOLVE => {
-            let id = io.v[0] as u32;
-            if id == u32::MAX {
-                0
-            } else {
-                crate::units::ffi::ee_units_resolve(id) as i64
-            }
+        EE_CP_HERD_RESOLVE | EE_CP_HERD_PLAYER | EE_CP_HERD_PLAYER_ID | EE_CP_HERD_PLAYER_HERDS => {
+            crate::cp::cp_world(|w| match op {
+                EE_CP_HERD_RESOLVE => {
+                    crate::units::ffi::resolve_unit_in(w, x as u32).map_or(0, |u| u.as_handle() as i64)
+                }
+                EE_CP_HERD_PLAYER => crate::ids::PlayerId::from_index(x as u32 as usize)
+                    .and_then(|id| w.player(id))
+                    .map_or(0, |p| p.as_handle() as i64),
+                EE_CP_HERD_PLAYER_ID => w.player_by_handle(a).map_or(0, |p| i64::from(p.raw_id())),
+                EE_CP_HERD_PLAYER_HERDS => {
+                    if let Some(p) = crate::world::PlayerView::from_world_handle(w, a) {
+                        for i in (0..p.herds_len()).rev() {
+                            io.list.push([p.herd_handle(i) as i64, 0, 0, 0]);
+                        }
+                    }
+                    0
+                }
+                _ => unreachable!(),
+            })
         }
         EE_CP_HERD_AREA_POINT => {
             // area `a`'s `GetRandomPoint()`, x high, y low
@@ -134,22 +146,6 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
                 io.list.push([i64::from(q.x), i64::from(q.y), 0, 0]);
             }
             0
-        }
-        EE_CP_HERD_PLAYER_HERDS => {
-            crate::cp::cp_world_read(|t| {
-                if let Some(p) = crate::cp::cp_player_view(t, a) {
-                    for i in (0..p.herds_len()).rev() {
-                        io.list.push([p.herd_handle(i) as i64, 0, 0, 0]);
-                    }
-                }
-            });
-            0
-        }
-        EE_CP_HERD_MAP_TILE => crate::cp::cp_world_read(|t| {
-            i64::from(crate::world::WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).is_some())
-        }),
-        EE_CP_HERD_PLAYER_ID => {
-            crate::cp::cp_world_read(|t| crate::cp::cp_player_view(t, a).map_or(0, |p| i64::from(p.id())))
         }
         _ => return super::herd_world::herd_op(herd, op, a, b, io),
     })
