@@ -12,7 +12,7 @@ use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::ustring::startup_path;
 use ee_sim::app::unit_sets::ee_unit_sets_contains;
-use ee_sim::world::{ClassView, PlayerView, StatsView, WorldRead, WorldView};
+use ee_sim::world::{ClassView, PlayerView, StatsView, WorldRead};
 
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
@@ -24,11 +24,11 @@ fn token() -> WorldRead {
 }
 
 fn player_view(t: &WorldRead, index: i64) -> Option<PlayerView<'_>> {
-    WorldView::global(t)?.player(usize::try_from(index).ok()?)
+    PlayerView::of(t, player_handle(index))
 }
 
 fn player_handle(index: i64) -> u64 {
-    player_view(&token(), index).map_or(0, |p| p.handle())
+    crate::gamecpp::records::PlayerRoster::capture().at(index) as u64
 }
 
 /// Take copies of class data before acquiring mutable access to the upgrade.

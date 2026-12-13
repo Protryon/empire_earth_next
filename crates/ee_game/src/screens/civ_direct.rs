@@ -50,20 +50,15 @@ fn token() -> WorldRead {
 
 /// `gWorld.mPlayers[index]` (0: an empty slot or no world).
 fn player_handle(index: i64) -> usize {
-    let t = token();
-    usize::try_from(index)
-        .ok()
-        .and_then(|i| WorldView::global(&t).and_then(|w| w.player(i)))
-        .map_or(0, |p| p.handle() as usize)
+    crate::gamecpp::records::PlayerRoster::capture().at(index)
 }
 
 fn current_player(t: &WorldRead) -> Option<PlayerView<'_>> {
-    WorldView::global(t)?.current_player()
+    PlayerView::of(t, current_player_handle() as u64)
 }
 
-/// `gWorld.GetCurrentPlayer()` (0: none).
 fn current_player_handle() -> usize {
-    current_player(&token()).map_or(0, |p| p.handle() as usize)
+    crate::gamecpp::map::local_player()
 }
 
 /// The unit `handle`'s view handed to `f` (`default` for 0).
@@ -89,14 +84,12 @@ pub(crate) fn cbh_current_player() -> usize {
 
 /// `(unsigned char)gWorld.mCurrentPlayer`.
 pub(crate) fn cbh_player_id() -> u8 {
-    let t = token();
-    WorldView::global(&t).map_or(0, |w| w.current_player_index() as u8)
+    crate::gamecpp::records::PlayerRoster::capture().current_index as u8
 }
 
 /// `gWorld.mNumPlayers`.
 pub(crate) fn cbh_num_players() -> u32 {
-    let t = token();
-    WorldView::global(&t).map_or(0, |w| w.num_players() as u32)
+    crate::gamecpp::records::PlayerRoster::capture().count
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen`.
@@ -208,8 +201,7 @@ pub(crate) fn aeh_current_player() -> usize {
 
 /// `gWorld.mInCinematic`.
 pub(crate) fn aeh_in_cinematic() -> bool {
-    let t = token();
-    WorldView::global(&t).is_some_and(|w| w.in_cinematic())
+    crate::gamecpp::records::PlayerRoster::capture().cinematic
 }
 
 /// `player->mEnemies[other->mPlayerID] != 0`.

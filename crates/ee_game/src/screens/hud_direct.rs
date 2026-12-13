@@ -277,8 +277,7 @@ pub(crate) fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64, c: i64
     }
     if op == EE_SCREENS_BOX_OP_IN_CINEMATIC {
         // SAFETY: the UI thread holds the world's lock over the box's update
-        let t = crate::gamecpp::records::world_read();
-        return Some(ee_sim::world::WorldView::global(&t).is_some_and(|w| w.in_cinematic()) as i64);
+        return Some(crate::gamecpp::records::PlayerRoster::capture().cinematic as i64);
     }
     if !matches!(op, EE_SCREENS_BOX_OP_GET | EE_SCREENS_BOX_OP_SET) {
         return None;
@@ -327,8 +326,7 @@ pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
         EE_SCREENS_GAME_MG_DIALOG_SHOWN => {
             let shown = crate::iced_ui::hud_model::dialog::shown();
             // SAFETY: the UI thread holds the world over its events
-            let t = crate::gamecpp::records::world_read();
-            Some((shown || ee_sim::world::WorldView::global(&t).is_some_and(|w| w.in_cinematic())) as u32)
+            Some((shown || crate::gamecpp::records::PlayerRoster::capture().cinematic) as u32)
         }
         _ => None,
     }

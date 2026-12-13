@@ -123,7 +123,7 @@ fn media(player: P, what: i32, id: i32, load: bool) {
 /// group panel refreshed.
 pub fn ee_gamecpp_tech_update_interface(tree: *mut c_void, epoch_changed: bool) {
     let tree = tree as P;
-    let current = ob::current_player();
+    let current = crate::gamecpp::records::PlayerRoster::capture().current();
     if current == 0 || load::player_index(tree) as i64 != ob::player_id(current) {
         return;
     }
@@ -172,19 +172,18 @@ pub(crate) fn world_variant() -> EeDataGameVariantFields {
 fn class_has_rally_point(class: i64) -> bool {
     use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
     let Ok(idx) = usize::try_from(class) else { return false };
-    let t = crate::gamecpp::records::world_read();
-    let Some(v) = ee_sim::world::ClassView::by_index(&t, idx) else { return false };
-    let c = v.handle() as P;
-    let f = &v.unit_class().fields;
+    let Some((c, can_set, category, air, unit_type)) = crate::gamecpp::records::with_class_at(idx, |view| {
+        let f = &view.unit_class().fields;
+        (view.handle() as P, f.mCanSetRallyPoint, f.mCategory, f.mAirTrafficType, f.mUnitType)
+    }) else {
+        return false;
+    };
     let land = crate::gamecpp::gameops_direct::uc_is_land_building(c, &[], &[]) != 0;
-    let can_set: bool = f.mCanSetRallyPoint;
-    let category: u32 = f.mCategory;
-    let air: i32 = f.mAirTrafficType;
     (land && can_set)
         || ((category == EEUnitCategory::kUnitCategoryNavalBuilding as u32
             || category == EEUnitCategory::kUnitCategorySpaceBuilding as u32)
             && air != 0)
-        || v.unit_type() as i32 == EEUnitTypeID::kUnitTypeCpMissileBase as i32
+        || unit_type as i32 == EEUnitTypeID::kUnitTypeCpMissileBase as i32
 }
 
 /// The walks' host (ee_sim tech nodes.rs EE_TECH_HOST_*; was EETechTree.cpp's EETechHost): the tree's containers, the
@@ -249,7 +248,8 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
             ee_sim::scenario::event_native::set_events_enabled(v[0] != 0);
         }
         EE_TECH_HOST_IS_LOCAL => {
-            return (ob::world_player(load::player_index(tree) as i64) == ob::current_player()) as i32
+            let roster = crate::gamecpp::records::PlayerRoster::capture();
+            return (roster.at(load::player_index(tree) as i64) == roster.current()) as i32;
         }
         EE_TECH_HOST_SHOW_EPOCH_NAME => show_epoch_name(tree, Some(v[0] as i64)),
         EE_TECH_HOST_ASSERT => {
@@ -277,11 +277,10 @@ pub fn ee_gamecpp_tech_host(tree: ee_sim::tech::nodes::TechCtx, op: i32, io: &mu
         }
         EE_TECH_HOST_MEDIA => media(unit, v[0], v[1], v[2] != 0),
         EE_TECH_HOST_CLASS_TYPE => {
-            let class = if v[0] >= 0 && (v[0] as i64) < ob::class_count() { ob::class_at(v[0] as i64) } else { 0 };
-            if class == 0 {
+            let Some(kind) = crate::gamecpp::records::with_class_at(v[0] as usize, |class| class.unit_type()) else {
                 return 0;
-            }
-            v[0] = ob::class_type(class) as i32;
+            };
+            v[0] = kind as i32;
             return 1;
         }
         _ => {}
@@ -435,10 +434,12 @@ pub fn ee_gamecpp_tech_node_cost(node: TechNodeId, resource: i32, unit_class: i3
 
 /// The player's `mJITManufacturing`.
 fn player_jit(player: P) -> bool {
-    let t = crate::gamecpp::records::world_read();
-    ee_sim::world::WorldView::global(&t)
-        .and_then(|w| (0..w.num_players() as usize).filter_map(|i| w.player(i)).find(|p| p.handle() == player as u64))
-        .is_some_and(|p| p.player().fields.mJITManufacturing)
+    let roster = crate::gamecpp::records::PlayerRoster::capture();
+    if player == 0 || !(0..roster.count).any(|i| roster.at(i64::from(i)) == player) {
+        return false;
+    }
+    let token = crate::gamecpp::records::world_read();
+    ee_sim::world::PlayerView::of(&token, player as u64).is_some_and(|p| p.player().fields.mJITManufacturing)
 }
 
 /// TCST (TEST ONLY: ee_sim tech capture_rec.rs): a node's (`kind` 0) or an epoch's (1) GetCost, recorded while the

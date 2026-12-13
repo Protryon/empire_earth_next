@@ -2125,18 +2125,16 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn cx_max_velocity_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        let group = rec::cx(p).mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
-        let gf = (group != 0)
-            .then(|| {
-                crate::sim_world::with_world(|w| {
-                    ee_sim::ids::GroupId::from_raw(group).and_then(|id| w.groups().get(id)).map(|gr| gr.fields)
-                })
-            })
-            .flatten();
-        f64::from(match gf {
-            Some(gf) if gf.mMovesTogether => gf.mSpeed,
-            _ => rec::stats(ee_sim::ids::StatsHandle::opt_raw(rec::un(p).mStats)).mMaxVelocity,
+        rec::read_unit(rec::UnitKey::Handle(p), |world, unit| {
+            if let Some(group) = unit.complex.mActiveGroup.and_then(|id| world.groups().get(id)) {
+                if group.fields.mMovesTogether {
+                    return Some(f64::from(group.fields.mSpeed));
+                }
+            }
+            let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
+            Some(f64::from(stats.fields.mMaxVelocity))
         })
+        .expect("live unit velocity")
     }
 
     /// `UcHeightAt`.

@@ -194,18 +194,90 @@ pub fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
     at_head(cx, core::mem::offset_of!(Unit, complex))
 }
 
-/// Read a class only while its world guard is alive.
-pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R) -> Option<R> {
-    let t = world_read();
-    ee_sim::world::view::ClassView::by_index(&t, k).map(read)
+/// A short-lived snapshot of the published game slots, including players
+/// being staged before installation into the simulation arena. Consume it
+/// before calls which can load or replace players.
+#[derive(Default)]
+pub(crate) struct PlayerRoster {
+    slots: [P; ee_sim::world::view::EE_WORLD_PLAYER_SLOTS],
+    pub count: u32,
+    pub current_index: i32,
+    pub cinematic: bool,
 }
 
-/// Resolve an editor class handle against the current table. Check the address again after
-/// looking up its slot so a replacement class cannot supply data for a stale selection.
+impl PlayerRoster {
+    pub fn capture() -> Self {
+        let token = world_read();
+        let Some(view) = ee_sim::world::WorldView::global(&token) else { return Self::default() };
+        let rts = view.rts().get();
+        let fields = view.fields().get();
+        Self {
+            slots: rts.mPlayers.map(|p| p as P),
+            count: rts.mNumPlayers,
+            current_index: fields.mCurrentPlayer,
+            cinematic: fields.mInCinematic,
+        }
+    }
+
+    pub fn at(&self, index: i64) -> P {
+        usize::try_from(index).ok().and_then(|i| self.slots.get(i)).copied().unwrap_or(0)
+    }
+
+    pub fn current(&self) -> P {
+        self.at(i64::from(self.current_index))
+    }
+}
+
+#[test]
+fn roster_preserves_staged_slots_and_rejects_out_of_range_indices() {
+    let mut players = PlayerRoster { count: 2, current_index: 16, ..Default::default() };
+    players.slots[16] = 42;
+    assert_eq!(players.current(), 42);
+    assert_eq!(players.at(17), 0);
+    assert_eq!(players.at(i64::MAX), 0);
+    players.current_index = -1;
+    assert_eq!(players.current(), 0);
+}
+
+pub(crate) enum ClassKey {
+    Index(usize),
+    Handle(P),
+}
+
+impl ClassKey {
+    fn resolve<'a>(&self, world: &'a ee_sim::World) -> Option<&'a ee_sim::world::UnitClass> {
+        match *self {
+            Self::Index(index) => world.class(ee_sim::ids::ClassId::new(u16::try_from(index).ok()?)),
+            Self::Handle(handle) => world.unit_classes().by_handle(handle as u64),
+        }
+    }
+}
+
+/// Read the class in the same world that validates its slot or handle.
+/// The projection must not call back into the simulation.
+pub(crate) fn read_class<R>(key: ClassKey, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
+    crate::sim_world::with_world(|world| key.resolve(world).map(read))
+}
+
+pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R) -> Option<R> {
+    read_class(ClassKey::Index(k), |class| read(ee_sim::world::ClassView::from_class(class)))
+}
+
 #[cfg(not(test))]
 pub(crate) fn try_with_class<R>(handle: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
-    let id = ee_sim::world::unit_class::class_id_of_handle(handle as u64)?;
-    with_class_at(id.index(), |view| (view.handle() == handle as u64).then(|| read(view.unit_class())))?
+    read_class(ClassKey::Handle(handle), read)
+}
+
+#[test]
+fn class_lookup_uses_the_supplied_world_and_rejects_truncated_indices() {
+    let mut world = ee_sim::World::new();
+    let id = ee_sim::ids::ClassId::new(1);
+    let handle = world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
+    assert_eq!(ClassKey::Index(1).resolve(&world).unwrap().as_handle(), handle);
+    assert!(ClassKey::Index(65537).resolve(&world).is_none());
+    assert!(ClassKey::Handle(handle as P).resolve(&ee_sim::World::new()).is_none());
+    world.unit_classes_mut().insert(id, ee_sim::world::UnitClass::new());
+    assert!(ClassKey::Handle(handle as P).resolve(&world).is_none());
 }
 
 /// `gUnitClassTable[k]` (0 for an empty slot or past the table).
