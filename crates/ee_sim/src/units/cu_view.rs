@@ -3110,11 +3110,7 @@ pub(crate) fn dop_view(
         }
         // units round 22: RepairPointers' new angles (were the C++'s sRepairTurrets, new float[] and delete[])
         // units round 22 (were the C++ host's): a build goal's technology, the behaviours' table (ee_data's)
-        EE_UNITS_DOP_BUILD_TECH => {
-            use crate::units::rust_goal::EE_UNITS_GOAL_BUILD_FIELDS;
-            let goal = a as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
-            crate::units::goal_calls::ee_units_goal_field(EE_UNITS_GOAL_BUILD_FIELDS, goal, 1) as i32 as i64
-        }
+        EE_UNITS_DOP_BUILD_TECH => i64::from(crate::units::build::technology(a)),
         EE_UNITS_DOP_BEHAVIOR_GET => {
             ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, b as u32 as usize) as usize
                 as i64

@@ -100,16 +100,6 @@ pub fn ee_units_goal_call3(op: i32, goal: u64, targets: (u64, u64), vals: [i64; 
     crate::units::goal_obj::invoke_io(goal, op, targets, &mut io)
 }
 
-/// `EEUnitGoal::Field(operation, index)`: the operation over an empty block, then its `i[index]`.
-///
-/// # Safety
-/// `goal` a live goal.
-pub fn ee_units_goal_field(op: i32, goal: *const EeUnitsGoalBase, index: i32) -> i64 {
-    let mut io = EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io(goal as usize as u64, op, (0, 0), &mut io);
-    io.i[index as usize]
-}
-
 /// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
 pub fn ee_units_goal_set_path_attempts(op: i32, goal: *mut EeUnitsGoalBase, value: i32) {
     crate::units::goal_obj::goal_set_path_attempts(goal as usize as u64, value);

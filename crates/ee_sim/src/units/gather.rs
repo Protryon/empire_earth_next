@@ -105,6 +105,12 @@ pub fn resource_of(goal: u64) -> u64 {
     get(goal).resource.object()
 }
 
+/// Resource and storage handles from one goal snapshot.
+pub fn gather_units(goal: u64) -> (u64, u64) {
+    let state = get(goal);
+    (state.resource.object(), state.storage.object())
+}
+
 fn get(goal: u64) -> Gather {
     with_goals(|goals| match goals.kind_state(goal) {
         Some(GoalKind::Gather(g)) => *g,

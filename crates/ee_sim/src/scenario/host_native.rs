@@ -976,11 +976,8 @@ pub fn world(
                     0
                 }
                 EE_SCENARIO_WORLD_GOAL_VALID => {
-                    (gc::ee_units_goal_field(
-                        crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS,
-                        ctx_run.as_deref_mut().expect("effect run").mGoal,
-                        4,
-                    ) != 0) as i64
+                    let goal = ctx_run.as_deref().expect("effect run").mGoal;
+                    i64::from(crate::units::load::is_valid(goal as u64))
                 }
                 EE_SCENARIO_WORLD_GOAL_LOAD_TILE => {
                     let goal = ctx_run.as_deref().expect("effect run").mGoal;

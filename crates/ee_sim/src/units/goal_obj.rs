@@ -222,8 +222,11 @@ pub struct GoalBaseSnapshot {
 
 /// Returns a copy of a live goal's base fields from `w`, if present.
 pub fn goal_base_in(w: &World, goal: u64) -> Option<GoalBaseSnapshot> {
-    let x = w.goals().get_raw(goal)?;
-    Some(GoalBaseSnapshot {
+    w.goals().get_raw(goal).map(snapshot)
+}
+
+fn snapshot(x: &crate::world::goal::Goal) -> GoalBaseSnapshot {
+    GoalBaseSnapshot {
         is_active: x.is_active,
         kind: x.kind,
         action: x.action,
@@ -233,25 +236,12 @@ pub fn goal_base_in(w: &World, goal: u64) -> Option<GoalBaseSnapshot> {
         path_attempts: x.path_attempts,
         b1c: x.b1c,
         b1d: x.b1d,
-    })
+    }
 }
 
 /// Returns a copy of a live goal's base fields, if present.
 pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
-    with_goals(|g| {
-        let x = g.get_raw(goal)?;
-        Some(GoalBaseSnapshot {
-            is_active: x.is_active,
-            kind: x.kind,
-            action: x.action,
-            start_time: x.start_time,
-            creation_time: x.creation_time,
-            id: x.id,
-            path_attempts: x.path_attempts,
-            b1c: x.b1c,
-            b1d: x.b1d,
-        })
-    })
+    with_goals(|g| g.get_raw(goal).map(snapshot))
 }
 
 /// `kActionIdle`
@@ -510,23 +500,20 @@ pub(crate) fn delete_goal(goal: u64) {
 /// Clone a goal with its original construction argument. Release the read
 /// of the base fields before the clone invokes its host.
 pub fn clone_goal(goal: u64) -> u64 {
-    let arg = u64::from(goal_b1c(goal));
-    invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_CLONE, (0, arg)) as u64
+    let Some(op) = registered() else { return 0 };
+    let Some(base) = goal_base(goal) else { return 0 };
+    let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+    crate::units::rust_goal::run_goal(
+        (crate::units::rust_goal::EE_UNITS_GOAL_CLONE, base.kind),
+        goal,
+        (0, u64::from(base.b1c)),
+        &mut EeUnitsGoalIo::default(),
+        &host,
+    ) as u64
 }
 
-/// Resource and storage handles come from the same gather query.
-pub fn gather_units(goal: u64) -> (u64, u64) {
-    let mut io = EeUnitsGoalIo::default();
-    let resource = invoke_io(goal, crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0), &mut io);
-    (resource as u64, io.i[0] as u64)
-}
-
-/// Fetch the moving unit's two tile coordinates in one load-goal query.
-pub(crate) fn load_unit_tile(goal: u64) -> [i32; 2] {
-    let mut io = EeUnitsGoalIo::default();
-    invoke_io(goal, crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, (0, 0), &mut io);
-    [io.i[2] as i32, io.i[3] as i32]
-}
+pub use crate::units::gather::gather_units;
+pub(crate) use crate::units::load::load_unit_tile;
 
 /// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host over `context` (a file body's context: the
 /// goal queue's record loads and saves, goals.rs): its result.

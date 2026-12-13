@@ -152,13 +152,7 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
             i64::from(long(c) >= 0 && long(c) < i64::from(crate::tech::tech_ids::ee_tech_epoch_count()))
         }
         // goal `b`'s `IsLoadGarrisonValid()`
-        EE_UNITS_UH_LOAD_VALID => i64::from(
-            crate::units::goal_calls::ee_units_goal_field(
-                crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS,
-                b as usize as *const _,
-                4,
-            ) != 0,
-        ),
+        EE_UNITS_UH_LOAD_VALID => i64::from(crate::units::load::is_valid(b)),
         // `ComplexOf(a)->GetLoadGoal()` (mActiveGoal)
         EE_UNITS_UH_LOAD_GOAL => {
             crate::units::rec::with_unit(id()?, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw) as i64)

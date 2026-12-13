@@ -111,6 +111,11 @@ impl Build {
     }
 }
 
+#[cfg(not(test))]
+pub(crate) fn technology(goal: u64) -> i32 {
+    get(goal).technology
+}
+
 fn get(goal: u64) -> Build {
     with_goals(|g| match g.kind_state(goal) {
         Some(GoalKind::Build(b)) => *b,
