@@ -411,9 +411,15 @@ pub fn len(g: G) -> usize {
     try_group(raw_of(g), |gr| gr.units.len()).unwrap_or(0)
 }
 
+/// Read the bounds and handle together. Recheck after every host call because
+/// removing a member shifts the next unit into the same index.
+fn member_at(g: G, i: usize) -> Option<u64> {
+    try_group(raw_of(g), |gr| gr.units.get(i).copied()).flatten()
+}
+
 /// `GetUnit(i)` (0 past the end, where the original read past it).
 pub fn unit_at(g: G, i: usize) -> u64 {
-    try_group(raw_of(g), |gr| gr.units.get(i).copied().unwrap_or(0)).unwrap_or(0)
+    member_at(g, i).unwrap_or(0)
 }
 
 /// The units (a copy).
@@ -467,8 +473,8 @@ pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
                 return;
             }
             base_add(h, g, unit);
-            if unit == first_unit(g) {
-                let index = with_group(g, |gr| gr.index);
+            let (first, index) = with_group_ref(g, |gr| (gr.units.first().copied().unwrap_or(0), gr.index));
+            if unit == first {
                 h.post_saved_group(index);
             }
         }
@@ -479,12 +485,15 @@ pub fn add<H: GroupHost>(h: &mut H, g: G, unit: u64) {
 
 /// `EEGroup::Clear`: every unit released (from the first), the type counts and kind flags reset.
 fn base_clear<H: GroupHost>(h: &mut H, g: G) {
-    while let Some(u) = with_group(g, |gr| gr.units.first().copied()) {
-        h.dereference_unit(u);
-        with_group(g, |gr| {
+    let mut next = with_group_ref(g, |gr| gr.units.first().copied());
+    while let Some(unit) = next {
+        // The callback sees the current front and may append more members.
+        h.dereference_unit(unit);
+        next = with_group(g, |gr| {
             if !gr.units.is_empty() {
                 gr.units.remove(0);
             }
+            gr.units.first().copied()
         });
     }
     with_group(g, |gr| {
@@ -531,9 +540,9 @@ pub fn update_kind_flags<H: GroupHost>(h: &mut H, g: G) {
     }
 }
 
-/// `RemoveAt(i)`: the unit released; its type's last unit leaving recomputes the kind flags.
-fn remove_at<H: GroupHost>(h: &mut H, g: G, i: usize) {
-    let unit = with_group(g, |gr| gr.units[i]);
+/// Release the first matching unit. Losing the last of a type recomputes the kind flags.
+fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
+    let Some(i) = with_group_ref(g, |gr| gr.units.iter().position(|&u| u == unit)) else { return };
     let unit_type = h.unit(unit).unit_type;
     h.dereference_unit(unit);
     let last = with_group(g, |gr| {
@@ -555,13 +564,6 @@ fn remove_at<H: GroupHost>(h: &mut H, g: G, i: usize) {
     }
 }
 
-/// `EEGroup::RemoveUnit`.
-fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    if let Some(i) = with_group(g, |gr| gr.units.iter().position(|&u| u == unit)) {
-        remove_at(h, g, i);
-    }
-}
-
 /// `RemoveUnit(unit)` (virtual): a hot-key group refreshes its button first when the unit was its first; a selection
 /// refreshes the outlines and the user interface after and forgets its saved group; an active group also unlinks
 /// the unit, forgets its destination, recomputes its speeds and takes it out of its path request (cancelling one
@@ -569,8 +571,8 @@ fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
 pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
     match with_group(g, |gr| gr.kind) {
         GroupKind::Saved => {
-            if unit == first_unit(g) {
-                let index = with_group(g, |gr| gr.index);
+            let (first, index) = with_group_ref(g, |gr| (gr.units.first().copied().unwrap_or(0), gr.index));
+            if unit == first {
                 h.post_saved_group(index);
             }
             base_remove_unit(h, g, unit);
@@ -1021,10 +1023,10 @@ pub fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
         }
         result = file.write_ulong(h.unit(u).id as u32);
     }
-    if with_group(g, |gr| gr.kind) != GroupKind::Selected || result != OK {
+    let (kind, player, saved) = with_group_ref(g, |gr| (gr.kind, gr.player, gr.saved_group));
+    if kind != GroupKind::Selected || result != OK {
         return result;
     }
-    let (player, saved) = with_group(g, |gr| (gr.player, gr.saved_group));
     let mut index = u32::MAX;
     for i in 0..20 {
         if h.player_group(player, i) == saved {
@@ -1052,8 +1054,8 @@ pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
             add(h, g, complex);
         }
     }
-    if with_group(g, |gr| gr.kind) == GroupKind::Selected {
-        let (saved, player) = with_group(g, |gr| (gr.saved_group as usize, gr.player));
+    let (kind, player, saved) = with_group_ref(g, |gr| (gr.kind, gr.player, gr.saved_group as usize));
+    if kind == GroupKind::Selected {
         let resolved = if saved == usize::MAX { 0 } else { h.player_group(player, saved as u32 as i32 as i64) };
         with_group(g, |gr| gr.saved_group = resolved);
         show_selection_areas(h, g);
@@ -1070,8 +1072,7 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
         GroupKind::Saved => {
             let mut first_removed = false;
             let mut i = 0;
-            while i < len(g) {
-                let unit = unit_at(g, i);
+            while let Some(unit) = member_at(g, i) {
                 let u = h.unit(unit);
                 if u.valid && u.hit_points > 0 && u.player == with_group(g, |gr| gr.player) {
                     i += 1;
@@ -1089,8 +1090,7 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
         }
         GroupKind::Selected => {
             let mut i = 0;
-            while i < len(g) {
-                let unit = unit_at(g, i);
+            while let Some(unit) = member_at(g, i) {
                 let u = h.unit(unit);
                 let carried =
                     (u.category == CATEGORY_AIRPLANE || u.category == CATEGORY_PLANET_SPACESHIP) && u.container != 0;
@@ -1109,8 +1109,7 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
         }
         GroupKind::Active => {
             let mut i = 0;
-            while i < len(g) {
-                let unit = unit_at(g, i);
+            while let Some(unit) = member_at(g, i) {
                 let u = h.unit(unit);
                 if u.valid && u.hit_points > 0 {
                     i += 1;
@@ -1118,9 +1117,10 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
                     remove_unit(h, g, unit);
                 }
             }
-            if !with_group(g, |gr| gr.requests.is_empty()) {
+            let (waiting, empty) = with_group_ref(g, |gr| (!gr.requests.is_empty(), gr.units.is_empty()));
+            if waiting {
                 move_along_found_paths(h, g);
-            } else if len(g) == 0 {
+            } else if empty {
                 finish(h, g);
             }
         }
@@ -1157,10 +1157,11 @@ pub fn copy_selection<H: GroupHost>(h: &mut H, g: G, other: G) {
 /// and the outlines refreshed; the time stamped.
 pub fn add_unit<H: GroupHost>(h: &mut H, g: G, unit: u64, sort: bool) {
     base_add(h, g, unit);
-    if sort {
-        with_group(g, |gr| gr.needs_sort = true);
-    }
-    if with_group(g, |gr| gr.player) == h.current_player() {
+    let player = with_group(g, |gr| {
+        gr.needs_sort |= sort;
+        gr.player
+    });
+    if player == h.current_player() {
         h.post_selection();
         refresh_selection_areas(h, g, unit);
     }
@@ -1188,10 +1189,8 @@ pub fn select_saved_group<H: GroupHost>(h: &mut H, g: G, group: G, remember: boo
 
 /// `SortUnits()`: sorted by `EESGUnitSorter` (MSVC's `std::sort`) when a change asked for it.
 pub fn sort_units<H: GroupHost>(h: &mut H, g: G) {
-    if !with_group_ref(g, |gr| gr.needs_sort) {
-        return;
-    }
-    let mut keyed: Vec<(u64, GroupUnit)> = units(g).into_iter().map(|u| (u, h.unit(u))).collect();
+    let Some(members) = with_group_ref(g, |gr| gr.needs_sort.then(|| gr.units.clone())) else { return };
+    let mut keyed: Vec<(u64, GroupUnit)> = members.into_iter().map(|u| (u, h.unit(u))).collect();
     msvc_sort::sort_by(&mut keyed, |a, b| selection_less(&a.1, &b.1));
     with_group(g, |gr| {
         gr.units = keyed.into_iter().map(|(u, _)| u).collect();
@@ -1388,8 +1387,10 @@ pub fn finish<H: GroupHost>(h: &mut H, g: G) {
     clear_goal(h, g);
     let player = with_group(g, |gr| gr.player);
     h.player_groups_push(player, 2, g as u64);
-    reference(g);
-    with_group(g, |gr| gr.fields.mIsFinished = true);
+    with_group(g, |gr| {
+        gr.references = gr.references.wrapping_add(1);
+        gr.fields.mIsFinished = true;
+    });
 }
 
 /// `Fill(selection, sort, slot)`: emptied, idle, the selection's formation; the selection's valid living units of the
@@ -1460,8 +1461,7 @@ pub fn request_all_paths<H: GroupHost>(h: &mut H, g: G) {
 /// removed.
 pub fn keep<H: GroupHost>(h: &mut H, g: G, test: u32) {
     let mut i = 0;
-    while i < len(g) {
-        let unit = unit_at(g, i);
+    while let Some(unit) = member_at(g, i) {
         let id = h.unit(unit).id;
         if h.keeps(test, id) {
             i += 1;

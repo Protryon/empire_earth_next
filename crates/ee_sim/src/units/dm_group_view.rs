@@ -1,9 +1,4 @@
-//! The doppelganger manager's, the active groups' and the groups' hosts' plain statements over the world views (the
-//! units' lane, round 13, second leg): each statement of `ee_units_dm_host` (EEDoppelgangerManager.cpp),
-//! `ee_units_ag_host` (EEActiveGroup.cpp) and `ee_units_group_host` (EEGroup.cpp) that reads or stores one member
-//! of a Rust record (a unit's, its class's, a player's, a tile's, a tile node's, the world's) or that called a unit
-//! or class member whose inline body is one call of a Rust entry point, answered here before the C++ host is asked
-//! (dm_body.rs `Game`, ag_host.rs `AgGame`, group_host.rs `GameGroups`); their cases left the C++.
+//! Plain doppelganger and active-group operations over the world and unit records.
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -27,30 +22,23 @@ fn cu_body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
     crate::units::cu_body::game::run_body(what, unit, (a, b, c))
 }
 
-fn set_hit_points(unit: u64, value: i64) {
-    let w = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-    crate::units::eu_body::game::run_eu(w, unit, (value, 0, 0));
-}
-
 /// The doppelganger `a`'s record statements (units round 15: `EeUnitsDopFields`) and its unit's record reads.
 fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     use crate::units::dm_dop::*;
-    use crate::units::obj_fields::{with_doppelganger, with_doppelganger_mut};
+    use crate::units::obj_fields::{doppelganger_id, with_doppelganger, with_doppelganger_mut};
     use crate::units::rec;
-    let unit = || with_doppelganger(a, |d| d.base.mUnit.raw() as u64).unwrap_or(0);
     Some(match op {
         EE_UNITS_DM_DOPPELGANGER_PLAYER => with_doppelganger(a, |d| d.base.mPlayer.raw() as i64)?,
         EE_UNITS_DM_DOPPELGANGER_UNIT => with_doppelganger(a, |d| d.base.mUnit.raw() as i64)?,
         // `GetTile()` (no class overrides it)
         EE_UNITS_DM_DOPPELGANGER_TILE => {
-            let idx = with_doppelganger(a, |d| d.base.mTile)?;
-            idx.and_then(|i| {
-                crate::world::game_hooks::with_world(|w| {
-                    w.map()?.tile_by_array_index(i as usize).map(crate::world::map::Tile::as_handle)
-                })
-            })
-            .unwrap_or(0) as i64
+            let id = doppelganger_id(a)?;
+            crate::world::game_hooks::with_world(|w| {
+                let index = w.doppelganger(id)?.base.mTile;
+                let tile = index.and_then(|i| w.map()?.tile_by_array_index(i as usize));
+                Some(tile.map_or(0, |t| t.as_handle() as i64))
+            })?
         }
         EE_UNITS_DM_COMPLEX_TILE => {
             with_doppelganger(a, |d| (if b == 0 { d.complex.mTileX } else { d.complex.mTileY }) as i64)?
@@ -68,35 +56,37 @@ fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
             0
         }
         EE_UNITS_DM_DG_SET_TILE => {
-            let idx = if b == 0 {
-                None
-            } else {
-                crate::world::game_hooks::with_world(|w| w.map()?.array_index_of_handle(b as u64))
-            };
-            with_doppelganger_mut(a, |d| d.base.mTile = idx)?;
-            0
-        }
-        EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => {
-            let class = rec::unit_class_handle(unit());
-            crate::world::game_hooks::with_world(|w| {
-                w.unit_classes().by_handle(class).map(|c| c.fields.mTileSize as i64)
+            let id = doppelganger_id(a)?;
+            crate::world::game_hooks::with_world_mut(|w| {
+                let index = if b == 0 { None } else { w.map().and_then(|m| m.array_index_of_handle(b as u64)) };
+                w.doppelganger_mut(id)?.base.mTile = index;
+                Some(0)
             })?
         }
-        EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => {
-            let class = rec::unit_class_handle(unit());
-            crate::world::game_hooks::with_world(|w| {
-                w.unit_classes().by_handle(class).map(|c| c.fields.mUnitType as i64)
-            })?
-        }
-        EE_UNITS_DM_DOPPELGANGER_FACING => {
-            crate::units::host_fwd::with_complex_unit(unit(), |c| c.complex.mFacing as i64).unwrap_or(0)
-        }
-        EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => crate::units::rec::unit_player_handle(unit()) as i64,
-        EE_UNITS_DM_DG_UNIT_ID | EE_UNITS_DM_DG_IS_VALID => crate::units::rec::with_unit(unit(), |x| match op {
-            EE_UNITS_DM_DG_UNIT_ID => x.rts.mUnitID as i64,
-            _ => i64::from(x.rts.mIsValid),
-        })
-        .unwrap_or(0),
+        // Resolve the owning unit and its related records together. Unknown
+        // classes fall through to the host; absent unit fields read as zero.
+        EE_UNITS_DM_DOPPELGANGER_TILE_SIZE
+        | EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE
+        | EE_UNITS_DM_DOPPELGANGER_FACING
+        | EE_UNITS_DM_DOPPELGANGER_GET_PLAYER
+        | EE_UNITS_DM_DG_UNIT_ID
+        | EE_UNITS_DM_DG_IS_VALID => crate::world::game_hooks::with_world(|w| {
+            let unit = doppelganger_id(a)
+                .and_then(|id| w.doppelganger(id))
+                .and_then(|d| rec::unit_in(w, d.base.mUnit.raw() as u64));
+            Some(match op {
+                EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => w.class(unit?.unit.mUnitClass?)?.fields.mTileSize as i64,
+                EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => w.class(unit?.unit.mUnitClass?)?.fields.mUnitType as i64,
+                EE_UNITS_DM_DOPPELGANGER_FACING => {
+                    unit.and_then(|u| w.units().get(u.unit.mComplexUnit?)).map_or(0, |c| c.complex.mFacing as i64)
+                }
+                EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => {
+                    unit.and_then(|u| u.rts.mPlayer).map_or(0, |pid| w.player_handle(pid) as i64)
+                }
+                EE_UNITS_DM_DG_UNIT_ID => unit.map_or(0, |u| u.rts.mUnitID as i64),
+                _ => i64::from(unit.is_some_and(|u| u.rts.mIsValid)),
+            })
+        })?,
         _ => return None,
     })
 }
@@ -230,33 +220,6 @@ pub(crate) fn ag_plain(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
             0
         }
         EE_UNITS_AG_POWER => crate::units::rec::with_unit(a, |u| u.complex.mPower as i64)?,
-        _ => return None,
-    })
-}
-
-/// `ee_units_group_host`'s statement `op` (`a` a unit or a player, `c` a value).
-pub(crate) fn group_plain(op: i32, a: u64, c: i64) -> Option<i64> {
-    use crate::units::group_host::*;
-    Some(match op {
-        EE_UNITS_GROUP_OP_SET_HIT_POINTS => {
-            set_hit_points(a, c as i32 as i64);
-            0
-        }
-        EE_UNITS_GROUP_OP_CLASS_COUNT => crate::world::unit_class::class_table_len() as u32 as i64,
-        EE_UNITS_GROUP_OP_SET_FLIGHT_TIME => {
-            crate::units::rec::with_unit_mut(a, |u| u.complex.mFlightTime = c as i32)?;
-            0
-        }
-        EE_UNITS_GROUP_OP_PLAYER_GROUP => {
-            if !(0..20).contains(&c) {
-                return Some(0);
-            }
-            crate::units::player::with_player(a, |pl| pl.objects.mGroups[c as usize].raw() as i64).unwrap_or(0)
-        }
-        EE_UNITS_GROUP_OP_PLAYER_SELECTION => crate::units::player::with_player(a, |pl| {
-            (if c == 0 { pl.objects.mActiveGroup } else { pl.objects.mSelectedGroup }).raw() as i64
-        })
-        .unwrap_or(0),
         _ => return None,
     })
 }

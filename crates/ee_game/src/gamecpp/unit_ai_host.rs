@@ -1,5 +1,5 @@
 //! `EEUnitAI.cpp` hosts answered directly in Rust (sim round 3): unit AI script file I/O,
-//! goal host (`GoalOp`), group host (`ee_units_group_host`), and unit helper host (`ee_units_uh_host`).
+//! goal host (`GoalOp`), and unit helper host (`ee_units_uh_host`).
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use core::cell::RefCell;
@@ -11,9 +11,6 @@ use ee_base::ustring::EeUWideStringObj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
 use ee_sim::units::goal_obj::{ee_units_goal_register_host, EeUnitsGoalBase};
 use ee_sim::units::goal_split::*;
-use ee_sim::units::group_host::{
-    EeUnitsGroupIo, EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS, EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO,
-};
 use ee_sim::units::rust_goal::{
     run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
     EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
@@ -183,27 +180,6 @@ pub fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_voi
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
 pub fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
     ee_sim::combat::goal_attack::ee_combat_attack_of(goal as usize as u64).target as usize as *mut c_void
-}
-
-/// `ee_units_group_host` (was `EEUnitAI.cpp`).
-/// cbindgen:ignore
-pub fn group_host(op: i32, _a: u64, _b: u64, c: i64, _d: i64, io: Option<&mut EeUnitsGroupIo>) -> i64 {
-    match op {
-        EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO => {
-            crate::screens::ui_objects::UiSignal::SavedGroup(i64::from(c as i32)).post();
-            0
-        }
-        EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS => {
-            #[cfg(not(test))]
-            if let Some(io) = io {
-                io.f = crate::screens::civ_direct::aem_template_radius(c as usize);
-            }
-            #[cfg(test)]
-            let _ = io;
-            0
-        }
-        _ => 0,
-    }
 }
 
 /// `ee_units_uh_host` (was `EEUnitAI.cpp`).

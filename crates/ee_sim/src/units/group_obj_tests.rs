@@ -29,6 +29,7 @@ struct Path {
 struct World {
     units: BTreeMap<u64, GroupUnit>,
     refs: BTreeMap<u64, i32>,
+    append_on_release: Option<(G, u64)>,
     flags: BTreeMap<u64, [u8; 17]>,
     formations: BTreeMap<u64, (i64, i32, [f32; 3])>,
     next_formation: u64,
@@ -96,6 +97,10 @@ impl GroupHost for World {
         *self.refs.entry(unit).or_insert(0) += 1;
     }
     fn dereference_unit(&mut self, unit: u64) {
+        if let Some((group, extra)) = self.append_on_release.take() {
+            assert_eq!(first_unit(group), unit);
+            add(self, group, extra);
+        }
         *self.refs.entry(unit).or_insert(0) -= 1;
     }
     fn set_active_group_member(&mut self, unit: u64, group: u64) {
@@ -1299,4 +1304,21 @@ fn the_complex_unit_walk_skips_the_plain_units() {
     w.log.clear();
     damage_taken(&mut w, PLAYER, 0, 30);
     assert_eq!(bodies(&w.log), vec![format!("body {EE_UNITS_PLAYER_BODY_DAMAGE_ADD} 0x0 0 30")]);
+}
+
+#[test]
+fn clearing_a_group_observes_members_appended_by_a_release_callback() {
+    let mut w = World::default();
+    let a = w.unit(0x10, 1, 7, 1);
+    let b = w.unit(0x20, 2, 9, 2);
+    let g = new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, 0);
+    add(&mut w, g, a);
+    w.append_on_release = Some((g, b));
+    clear(&mut w, g);
+    assert!(w.append_on_release.is_none());
+    assert_eq!((w.refs(a), w.refs(b)), (0, 0));
+    assert!(units(g).is_empty());
+    assert!(type_counts(g).is_empty());
+    assert_eq!(kind_flags_of(g as u64), 0);
+    dereference(&mut w, g);
 }

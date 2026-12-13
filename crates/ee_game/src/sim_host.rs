@@ -66,7 +66,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_eu_host: crate::gamecpp::unit_complex_host::eu_host,
     ee_units_game_over_host: crate::gamecpp::app_direct_ops::ee_units_game_over_host,
     ee_units_ghost_host: crate::gamecpp::unit_ai_host::ghost_host,
-    ee_units_group_host: crate::gamecpp::unit_ai_host::group_host,
     ee_units_map_mesh_q: crate::gamecpp::unit_map::ee_units_map_mesh_q,
     ee_units_map_mesh_z: crate::gamecpp::unit_map::ee_units_map_mesh_z,
     ee_units_map_ground_point: crate::gamecpp::unit_map::ee_units_map_ground_point,

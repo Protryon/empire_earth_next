@@ -17,8 +17,6 @@ use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
 use crate::scenario::entry::{EeScenarioEntryIo, EeScenarioStreamIo};
 use crate::scenario::host::EeScenarioTiles;
 use crate::tech::area_effect::UnitEffectList;
-#[cfg(not(test))]
-use crate::units::group_host::EeUnitsGroupIo;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// The game's functions (each field names the symbol it replaced).
@@ -98,8 +96,6 @@ pub struct GameHost {
     pub ee_units_eu_host: fn(i32, u64) -> i64,
     pub ee_units_game_over_host: fn(i32, i64, i64) -> i64,
     pub ee_units_ghost_host: fn(u64, crate::units::ghost_body::GhostRequest<'_>) -> i64,
-    #[cfg(not(test))]
-    pub ee_units_group_host: fn(i32, u64, u64, i64, i64, Option<&mut EeUnitsGroupIo>) -> i64,
     /// The maps' and terrain meshes' questions (ee_game gamecpp unit_map.rs; `map` 0: the world's)
     pub ee_units_map_mesh_q: fn(u64, u32, u32, u32) -> i64,
     pub ee_units_map_mesh_z: fn(u64, f32, f32) -> f32,
