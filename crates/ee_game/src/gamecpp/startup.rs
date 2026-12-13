@@ -518,22 +518,38 @@ pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::EeFsPa
 }
 
 fn replace_data_path(path: *mut core::ffi::c_void) {
-    let old = {
-        let _guard = DATA_PATH_ACCESS.lock().unwrap();
-        super::globals::swap!(gDataPath, path)
-    };
+    // The legacy reference count is non-atomic. Serialize the decrement
+    // with the sound resolver's last release as well as publication.
+    let _guard = DATA_PATH_ACCESS.lock().unwrap();
+    let old = super::globals::swap!(gDataPath, path);
     if !old.is_null() {
         super::release_counted(old as usize);
     }
 }
 
+/// Pin the current path, not the global slot. A manager retains its old
+/// archives until SetPath and any outstanding lookup have both finished.
+fn sound_path() -> ee_audio::sound::managerobj::SoundPath {
+    let _guard = DATA_PATH_ACCESS.lock().unwrap();
+    let path = super::globals::get!(gDataPath) as usize;
+    if path == 0 {
+        return None;
+    }
+    super::reference_counted(path);
+    let owner = super::OwnedPtr::new(path, |path| {
+        let _guard = DATA_PATH_ACCESS.lock().unwrap();
+        super::release_counted(path);
+    });
+    Some(std::sync::Arc::new(move |name| {
+        let _guard = DATA_PATH_ACCESS.lock().unwrap();
+        ee_base::fs::path_obj::path_find_file_handle(owner.0, name)
+    }))
+}
+
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
 pub fn ee_gamecpp_startup_set_data_paths() {
     super::app_direct::managers_set_path();
-    ee_audio::sound::managerobj::ee_sound_manager_set_path(
-        super::globals::get!(gSoundManager) as usize,
-        super::globals::get!(gDataPath) as usize,
-    );
+    ee_audio::sound::managerobj::ee_sound_manager_set_path(super::globals::get!(gSoundManager) as usize, sound_path());
 }
 
 /// EEShowSinglePlayerScreen: the data search path (the game's Data folder, behind a Data\data.ssa when one is
@@ -1047,7 +1063,7 @@ pub fn ee_gamecpp_startup_sounds() -> bool {
     let r = ee_audio::sound::conductorobj::ee_sound_conductor_set_music_folder(c, &path) as i64;
     verify(r == KESE_OK, 0x7a4);
     let sm = ee_audio::sound::managerobj::ee_sound_manager_new(
-        super::globals::get!(gDataPath) as usize,
+        sound_path(),
         super::globals::get!(gConductor) as usize,
         50,
         0,
