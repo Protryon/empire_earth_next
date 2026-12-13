@@ -1,5 +1,78 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Fourth burndown checkpoint
+
+At `3a7a16425`, Linux reports **781 distinct unsafe locations in 177 files**.
+That removes 180 sites since Batch 3 and 585 (42.8%) since winit.
+Of the remaining sites, 497 (63.6%) are in `screens/`.
+The [per-file CSV](ee-game-unsafe-by-file.csv) records locations and
+diagnostic counts separately.
+
+| Measure | Winit | Burndown 2 | Burndown 3 | Burndown 4 |
+|---|---:|---:|---:|---:|
+| Textual occurrences | 1,425 | 1,199 | 1,008 | 826 |
+| Distinct compiler locations | 1,366 | 1,143 | 961 | 781 |
+| Locations in `screens/` | 1,055 | 838 | 659 | 497 |
+| Compiler reports | 3,154 | 1,174 | 991 | 816 |
+| Global World access sites | 262 | 262 | 245 | 245 |
+
+The workspace source census counts 3,999 unsafe occurrences. The
+`ee_game` share includes 651 blocks, 165 unsafe functions, five unsafe
+implementations and five other textual matches. The source census counts
+the word `unsafe` even in comments.
+Ten more files reached zero compiler sites. Three save-dialog callbacks
+left the C ABI, bringing the workspace total to 91.
+
+### Ownership changes
+
+- The trigger tab owns the trigger, condition, effect, object and area
+  pages. The replay driver reads the selection and its validity together.
+  The object page releases its selection actions on drop. An ID list
+  returns copies so a callback can rebuild the list during dispatch.
+- A pending save holds either a scenario action or a game message.
+  Cancellation and replacement release the matching payload. Submission
+  moves the reference to the correct queue, including across a server
+  shutdown. Borrowed sends retain the original reference-counting path.
+- The civilization editor keeps choices and balance together. Callbacks
+  retain their owner if a dialog closes during a read. The editor uses the
+  actual civilization field instead of an obsolete byte offset.
+- Graphic records keep stable addresses for media consumers. The owner
+  retains the typed part lists and refreshes the exported pointer ranges.
+  The mouse owner holds its frame and synchronization objects.
+
+### Remaining work
+
+`screens/ui15a_direct.rs` is the largest file at 47 sites. Some reductions
+consolidate access to live records. In particular, `hud_direct.rs` gained
+three sites and the macros in `uit_direct.rs` produced seven additional
+diagnostics at the same locations. Null and alignment checks cannot prove
+that an address still refers to a live object or that access is exclusive.
+The next priority is passing borrowed form, status-box and cursor records
+from their dispatchers through the entire call. Other risks include
+input buffer lifetimes in `lle/netrecord.rs` and native media consumers
+retaining a view after the corresponding owner has been released.
+
+### Verification of the fourth batch
+
+An independent build reproduced every per-file compiler count. The
+two executables produced no unsafe diagnostics. Both Linux release
+profiles built. The workspace passed 7,331 tests with eight ignored.
+Strict Clippy, formatting, the source ratchet and the callback inventory
+all passed. Windows
+cross-Clippy passed for `ee_game` and `ee_net` in both configurations
+with the Lua link override. No Windows runtime tests were run.
+
+The editor replay matched all 9,358 lines. The live editor returned from
+a test game and saved and reopened a campaign. The iced tour passed
+70 milestones across 26 forms and 90 clicks. The gameplay and AI tests
+passed, and both LAN peers reached tick 2,665. Seed 2 matched 106
+simulation and three effects digests. Four streams lack reference data.
+
+Comparing the two live runs, 44 of 70 iced frames and 15 of 26 editor
+frames matched byte for byte. The other frames include the changing
+map, gameplay and menu captures. The same named frames varied between
+Batches 2 and 3. These observations do not establish full visual parity.
+
 ## Third burndown checkpoint
 
 At `6325432fe`, Linux reports **961 distinct unsafe locations in 187 files**.
