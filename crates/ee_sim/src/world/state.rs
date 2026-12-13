@@ -81,6 +81,8 @@ pub struct World {
     atcs: Arena<AtcId, EeUnitsAtc>,
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
+    /// The AI database follows the world. Chat and pending responses reset per game.
+    pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
     /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
@@ -199,6 +201,7 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
+            ai_session: Default::default(),
             towns: TownTable::default(),
             scenario: ScenarioStore::new(),
             tick_count: 0,
@@ -263,6 +266,7 @@ impl World {
         }
         self.staging_players = [0; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
+        self.ai_session.clear();
         self.goals.clear();
         self.groups.clear();
         self.patrol_groups.clear();
