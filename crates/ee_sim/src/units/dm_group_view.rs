@@ -26,69 +26,66 @@ fn cu_body(what: i32, unit: u64, a: i64, b: i64, c: i64) -> i64 {
 fn dop_plain(op: i32, a: u64, b: i64) -> Option<i64> {
     use crate::units::dm_body::*;
     use crate::units::dm_dop::*;
-    use crate::units::obj_fields::{doppelganger_id, with_doppelganger, with_doppelganger_mut};
+    use crate::units::obj_fields::doppelganger_id;
     use crate::units::rec;
-    Some(match op {
-        EE_UNITS_DM_DOPPELGANGER_PLAYER => with_doppelganger(a, |d| d.base.mPlayer.raw() as i64)?,
-        EE_UNITS_DM_DOPPELGANGER_UNIT => with_doppelganger(a, |d| d.base.mUnit.raw() as i64)?,
-        // `GetTile()` (no class overrides it)
-        EE_UNITS_DM_DOPPELGANGER_TILE => {
-            let id = doppelganger_id(a)?;
-            crate::world::game_hooks::with_world(|w| {
-                let index = w.doppelganger(id)?.base.mTile;
-                let tile = index.and_then(|i| w.map()?.tile_by_array_index(i as usize));
-                Some(tile.map_or(0, |t| t.as_handle() as i64))
-            })?
-        }
-        EE_UNITS_DM_COMPLEX_TILE => {
-            with_doppelganger(a, |d| (if b == 0 { d.complex.mTileX } else { d.complex.mTileY }) as i64)?
-        }
-        EE_UNITS_DM_DG_SET_UNIT => {
-            with_doppelganger_mut(a, |d| {
-                d.base.mUnit = crate::units::player_objects::UnitPtrHandle::from_raw(b as usize)
-            })?;
-            0
-        }
-        EE_UNITS_DM_DG_SET_PLAYER => {
-            with_doppelganger_mut(a, |d| {
-                d.base.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(b as usize)
-            })?;
-            0
-        }
-        EE_UNITS_DM_DG_SET_TILE => {
+    match op {
+        EE_UNITS_DM_DG_SET_UNIT | EE_UNITS_DM_DG_SET_PLAYER | EE_UNITS_DM_DG_SET_TILE => {
             let id = doppelganger_id(a)?;
             crate::world::game_hooks::with_world_mut(|w| {
-                let index = if b == 0 { None } else { w.map().and_then(|m| m.array_index_of_handle(b as u64)) };
-                w.doppelganger_mut(id)?.base.mTile = index;
+                match op {
+                    EE_UNITS_DM_DG_SET_UNIT => {
+                        w.doppelganger_mut(id)?.base.mUnit =
+                            crate::units::player_objects::UnitPtrHandle::from_raw(b as usize);
+                    }
+                    EE_UNITS_DM_DG_SET_PLAYER => {
+                        w.doppelganger_mut(id)?.base.mPlayer =
+                            crate::units::player_objects::HumanPlayerHandle::from_raw(b as usize);
+                    }
+                    _ => {
+                        let index = if b == 0 { None } else { w.map().and_then(|m| m.array_index_of_handle(b as u64)) };
+                        w.doppelganger_mut(id)?.base.mTile = index;
+                    }
+                }
                 Some(0)
-            })?
+            })
         }
-        // Resolve the owning unit and its related records together. Unknown
-        // classes fall through to the host; absent unit fields read as zero.
-        EE_UNITS_DM_DOPPELGANGER_TILE_SIZE
+        // The doppelganger can outlive its unit. Its own fields still resolve
+        // then, while missing unit fields read as zero and unknown classes
+        // fall through to the host.
+        EE_UNITS_DM_DOPPELGANGER_PLAYER
+        | EE_UNITS_DM_DOPPELGANGER_UNIT
+        | EE_UNITS_DM_DOPPELGANGER_TILE
+        | EE_UNITS_DM_COMPLEX_TILE
+        | EE_UNITS_DM_DOPPELGANGER_TILE_SIZE
         | EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE
         | EE_UNITS_DM_DOPPELGANGER_FACING
         | EE_UNITS_DM_DOPPELGANGER_GET_PLAYER
         | EE_UNITS_DM_DG_UNIT_ID
         | EE_UNITS_DM_DG_IS_VALID => crate::world::game_hooks::with_world(|w| {
-            let unit = doppelganger_id(a)
-                .and_then(|id| w.doppelganger(id))
-                .and_then(|d| rec::unit_in(w, d.base.mUnit.raw() as u64));
+            let dop = doppelganger_id(a).and_then(|id| w.doppelganger(id));
+            let unit = || rec::unit_in(w, dop?.base.mUnit.raw() as u64);
             Some(match op {
-                EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => w.class(unit?.unit.mUnitClass?)?.fields.mTileSize as i64,
-                EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => w.class(unit?.unit.mUnitClass?)?.fields.mUnitType as i64,
+                EE_UNITS_DM_DOPPELGANGER_PLAYER => dop?.base.mPlayer.raw() as i64,
+                EE_UNITS_DM_DOPPELGANGER_UNIT => dop?.base.mUnit.raw() as i64,
+                EE_UNITS_DM_DOPPELGANGER_TILE => {
+                    let tile = dop?.base.mTile.and_then(|i| w.map()?.tile_by_array_index(i as usize));
+                    tile.map_or(0, |t| t.as_handle() as i64)
+                }
+                EE_UNITS_DM_COMPLEX_TILE => (if b == 0 { dop?.complex.mTileX } else { dop?.complex.mTileY }) as i64,
+                EE_UNITS_DM_DOPPELGANGER_TILE_SIZE => w.class(unit()?.unit.mUnitClass?)?.fields.mTileSize as i64,
+                EE_UNITS_DM_DOPPELGANGER_UNIT_TYPE => w.class(unit()?.unit.mUnitClass?)?.fields.mUnitType as i64,
                 EE_UNITS_DM_DOPPELGANGER_FACING => {
-                    unit.and_then(|u| w.units().get(u.unit.mComplexUnit?)).map_or(0, |c| c.complex.mFacing as i64)
+                    unit().and_then(|u| w.units().get(u.unit.mComplexUnit?)).map_or(0, |c| c.complex.mFacing as i64)
                 }
                 EE_UNITS_DM_DOPPELGANGER_GET_PLAYER => {
-                    unit.and_then(|u| u.rts.mPlayer).map_or(0, |pid| w.player_handle(pid) as i64)
+                    unit().and_then(|u| u.rts.mPlayer).map_or(0, |pid| w.player_handle(pid) as i64)
                 }
-                EE_UNITS_DM_DG_UNIT_ID => unit.map_or(0, |u| u.rts.mUnitID as i64),
-                _ => i64::from(unit.is_some_and(|u| u.rts.mIsValid)),
+                EE_UNITS_DM_DG_UNIT_ID => unit().map_or(0, |u| u.rts.mUnitID as i64),
+                _ => i64::from(unit().is_some_and(|u| u.rts.mIsValid)),
             })
-        })?,
-        _ => return None,
-    })
+        }),
+        _ => None,
+    }
 }
 
 /// `ee_units_dm_host`'s statement `op` (`a` a tile, a unit, a player or a tile node; `b`, `c` values).

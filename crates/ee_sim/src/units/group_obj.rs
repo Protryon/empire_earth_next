@@ -210,7 +210,27 @@ pub struct FormationState {
     pub b5c: bool,
 }
 
-/// The C++ the bodies call.
+/// Fixed slots read together before callbacks begin. The running, pending and
+/// finished lists have independent lifetimes and are read at their point of use.
+#[derive(Default)]
+pub struct PlayerGroupSlots {
+    pub active: u64,
+    pub selected: u64,
+    pub hot_keys: [u64; crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS],
+}
+
+impl PlayerGroupSlots {
+    fn in_order(self) -> impl Iterator<Item = u64> {
+        [self.active, self.selected].into_iter().chain(self.hot_keys)
+    }
+
+    /// The saved game stores the last matching slot, or -1 when none matched.
+    fn saved_index(&self, group: u64) -> u32 {
+        self.hot_keys.iter().rposition(|&g| g == group).map_or(u32::MAX, |i| i as u32)
+    }
+}
+
+/// Host operations used by the group bodies.
 pub trait GroupHost {
     fn unit(&mut self, unit: u64) -> GroupUnit;
     fn reference_unit(&mut self, unit: u64);
@@ -260,9 +280,12 @@ pub trait GroupHost {
     fn post_selection(&mut self);
     /// `if (gUserInterface != NULL) gUserInterface->PostRefreshSavedGroup(index)`
     fn post_saved_group(&mut self, index: i32);
-    fn current_player(&mut self) -> u64;
-    /// the player's `mSelectedGroup`
-    fn selected_group_of(&mut self, player: u64) -> u64;
+    fn current_player(&mut self) -> u64 {
+        self.current_selection().map_or(0, |(player, _)| player)
+    }
+    /// Current player and that player's selected group.
+    fn current_selection(&mut self) -> Option<(u64, u64)>;
+    fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots;
     /// the player's `mGroups[index]` (0 past them)
     fn player_group(&mut self, player: u64, index: i64) -> u64;
     fn player_id(&mut self, player: u64) -> i64;
@@ -569,9 +592,10 @@ fn base_remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
 /// the unit, forgets its destination, recomputes its speeds and takes it out of its path request (cancelling one
 /// left empty). The unit is held across (the original's use after free of a dead unit's last reference).
 pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
-    match with_group(g, |gr| gr.kind) {
+    let (kind, player, first, index) =
+        with_group_ref(g, |gr| (gr.kind, gr.player, gr.units.first().copied().unwrap_or(0), gr.index));
+    match kind {
         GroupKind::Saved => {
-            let (first, index) = with_group_ref(g, |gr| (gr.units.first().copied().unwrap_or(0), gr.index));
             if unit == first {
                 h.post_saved_group(index);
             }
@@ -580,7 +604,7 @@ pub fn remove_unit<H: GroupHost>(h: &mut H, g: G, unit: u64) {
         GroupKind::Selected => {
             base_remove_unit(h, g, unit);
             refresh_selection_areas(h, g, unit);
-            if with_group(g, |gr| gr.player) == h.current_player() {
+            if player == h.current_player() {
                 h.post_selection();
             }
             let now = h.time() as i32;
@@ -1027,13 +1051,7 @@ pub fn save<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
     if kind != GroupKind::Selected || result != OK {
         return result;
     }
-    let mut index = u32::MAX;
-    for i in 0..20 {
-        if h.player_group(player, i) == saved {
-            index = i as u32;
-        }
-    }
-    file.write_ulong(index)
+    file.write_ulong(h.player_group_slots(player).saved_index(saved))
 }
 
 /// `RepairPointers(major, minor)` (virtual): the loaded ids back to units (its kind's Add; the ids no unit has
@@ -1068,13 +1086,16 @@ pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
 /// carrier), follows its found paths and refreshes its outlines; an active group drops invalid and dead units, then
 /// follows its found paths or finishes when left empty.
 pub fn validate<H: GroupHost>(h: &mut H, g: G) {
-    match with_group(g, |gr| gr.kind) {
+    // Kind, owner and slot are fixed at construction. Recheck membership
+    // after each removal, since it can reenter via the UI refresh.
+    let (kind, player, index) = with_group_ref(g, |gr| (gr.kind, gr.player, gr.index));
+    match kind {
         GroupKind::Saved => {
             let mut first_removed = false;
             let mut i = 0;
             while let Some(unit) = member_at(g, i) {
                 let u = h.unit(unit);
-                if u.valid && u.hit_points > 0 && u.player == with_group(g, |gr| gr.player) {
+                if u.valid && u.hit_points > 0 && u.player == player {
                     i += 1;
                 } else {
                     remove_unit(h, g, unit);
@@ -1084,7 +1105,6 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
                 }
             }
             if first_removed {
-                let index = with_group(g, |gr| gr.index);
                 h.post_saved_group(index);
             }
         }
@@ -1247,8 +1267,8 @@ pub fn velocity_less(a: &GroupUnit, b: &GroupUnit) -> bool {
 /// building of the type of the selection's first built building (not an airport) with an area effect; else the
 /// outlines cleared (once).
 pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
-    let player = h.current_player();
-    if player == 0 || g as u64 != h.selected_group_of(player) {
+    let Some((player, selected)) = h.current_selection() else { return };
+    if g as u64 != selected {
         return;
     }
     let mut found = None;
@@ -1271,11 +1291,11 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
     let mut areas = Vec::new();
     let mut continents = Vec::new();
     for other in h.player_units(player) {
-        if h.unit(other).unit_type != unit_type {
+        let info = h.unit(other);
+        if info.unit_type != unit_type {
             continue;
         }
-        let complex = h.unit(other).complex;
-        let c = h.unit(complex);
+        let c = if info.complex == other { info } else { h.unit(info.complex) };
         if !c.built {
             continue;
         }
@@ -1952,11 +1972,9 @@ pub fn release_running<H: GroupHost>(h: &mut H, player: u64) {
 
 /// `~EEPlayer`'s other groups: the finished ones, the two selections and the 20 hot-key groups emptied and released.
 pub fn release_others<H: GroupHost>(h: &mut H, player: u64) {
-    let mut groups = h.player_groups(player, 2);
-    groups.push(h.player_selection(player, 0));
-    groups.push(h.player_selection(player, 1));
-    groups.extend((0..20).map(|i| h.player_group(player, i)));
-    for g in groups {
+    let groups = h.player_groups(player, 2);
+    let slots = h.player_group_slots(player);
+    for g in groups.into_iter().chain(slots.in_order()) {
         clear(h, g as G);
         dereference(h, g as G);
     }
@@ -1994,10 +2012,9 @@ pub fn removals_done<H: GroupHost>(h: &mut H, player: u64) {
 /// The player tick's validation of its groups: the active selection, the selection, the 20 hot-key groups, the
 /// running groups (those there when it starts).
 pub fn validate_player<H: GroupHost>(h: &mut H, player: u64) {
-    let mut groups = vec![h.player_selection(player, 0), h.player_selection(player, 1)];
-    groups.extend((0..20).map(|i| h.player_group(player, i)));
-    groups.extend(h.player_groups(player, 0));
-    for g in groups {
+    let slots = h.player_group_slots(player);
+    let running = h.player_groups(player, 0);
+    for g in slots.in_order().chain(running) {
         validate(h, g as G);
     }
 }
