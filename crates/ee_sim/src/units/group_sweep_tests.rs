@@ -124,3 +124,27 @@ fn a_record_holds_its_bodys_fields() {
     assert_eq!(&r[24..28], &(5u32 | 0x8000_0000).to_le_bytes());
     assert_eq!(r.len(), 4 * 10);
 }
+
+#[test]
+fn only_dry_town_probes_suppress_their_hull_records() {
+    use crate::astar::area::EeAStarAreaRecord;
+    use crate::astar::area_ops::{
+        hull_closest_outline_point_with_capture, hull_contains_with_capture, GeometryCapture,
+    };
+    use crate::astar::hull::EeHullPoint;
+    use crate::units::dry;
+
+    let mut area = EeAStarAreaRecord::default();
+    let point = EeHullPoint::new;
+    area.set_hull(&[point(0, 0), point(4, 0), point(4, 4), point(0, 4)]);
+    assert_eq!(town_geometry_capture(), GeometryCapture::TopLevel);
+    dry::begin(&[1]);
+    let capture = town_geometry_capture();
+    let inside = hull_contains_with_capture(&area, point(2, 2), capture);
+    let nearest = hull_closest_outline_point_with_capture(&area, point(8, 4), capture);
+    let _ = dry::end();
+    assert_eq!(capture, GeometryCapture::Suppressed);
+    assert!(inside);
+    assert_eq!(nearest, point(4, 4));
+    assert_eq!(town_geometry_capture(), GeometryCapture::TopLevel);
+}
