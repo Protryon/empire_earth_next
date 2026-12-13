@@ -104,7 +104,7 @@ pub struct World {
     /// Group formations registry (`EEFormation`; moved from `formations::units::FORMATIONS`).
     pub(crate) formations: crate::formations::units::FormationStore,
     /// Random map generators (`EERandomMap::sRandomMapGenerators`; outlives a game; moved from `rmap::object::GENERATORS`).
-    pub(crate) rmap_generators: Vec<crate::rmap::object::Generator>,
+    pub(crate) rmap_generators: crate::rmap::object::GeneratorCatalog,
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
@@ -222,7 +222,7 @@ impl Default for World {
             app_ghosts: Vec::new(),
             teams: Vec::new(),
             formations: crate::formations::units::FormationStore::new(),
-            rmap_generators: Vec::new(),
+            rmap_generators: Default::default(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
             path_requests: Arena::new(),

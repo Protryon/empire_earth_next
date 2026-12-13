@@ -1616,7 +1616,7 @@ fn with_map_type<R>(options: usize, read: impl FnOnce(&[u8]) -> R) -> R {
 /// `EERMFindGenerator(GOPT(options)->GetMapType(), *line)`.
 pub fn find_generator(options: usize, line: crate::screens::game_cpp::EeScreensShimULongOut) -> i32 {
     let index = with_map_type(options, |name| {
-        crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::find_generator_index(name))
+        crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_catalog().find_index(name))
     });
     match index {
         Some(index) => {
@@ -1630,7 +1630,7 @@ pub fn find_generator(options: usize, line: crate::screens::game_cpp::EeScreensS
 /// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(GOPT(options)->GetMapType())))`.
 pub fn le_map_display(options: usize, o: EeScreensShimOut) {
     with_map_type(options, |name| {
-        match crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_display_by_name(name)) {
+        match crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_catalog().display_by_name(name)) {
             Some(display) => o.0.extend_from_slice(display.as_bytes()),
             None => o.0.extend_from_slice(name),
         }
@@ -1639,13 +1639,13 @@ pub fn le_map_display(options: usize, o: EeScreensShimOut) {
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(index)))`.
 pub fn tt_generator_display(index: u32, o: EeScreensShimOut) {
-    let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(index, true));
+    let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_catalog().text(index, true));
     o.0.extend_from_slice(text.as_bytes());
 }
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorName(index)))`.
 pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
-    let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(index, false));
+    let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_catalog().text(index, false));
     o.0.extend_from_slice(text.as_bytes());
 }
 

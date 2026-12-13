@@ -227,12 +227,11 @@ pub fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
     *fields(o) = target;
     let map_type = src + gobj::OPT_MAP_TYPE;
     let name = wstr::bytes(map_type);
-    if source.mLoadType != 0
-        || super::with_world_read_lock(|| ee_sim::rmap::object::find_generator_index(&name).is_some())
-    {
-        wstr::assign_from(o + gobj::OPT_MAP_TYPE, map_type);
+    let catalog = (source.mLoadType == 0).then(|| super::with_world_read_lock(ee_sim::rmap::object::generator_catalog));
+    if let Some(fallback) = catalog.filter(|list| list.find_index(&name).is_none()) {
+        first_generator(o, &fallback);
     } else {
-        first_generator(o);
+        wstr::assign_from(o + gobj::OPT_MAP_TYPE, map_type);
     }
     for op in STRINGS {
         wstr::assign_from(o + op, src + op);
@@ -243,11 +242,9 @@ pub fn ee_gamecpp_options_assign(options: *mut c_void, other: *const c_void) {
 }
 
 /// The map type the first generator's name ("" with none).
-fn first_generator(o: P) {
+fn first_generator(o: P, catalog: &ee_sim::rmap::object::GeneratorCatalog) {
     let map_type = o + gobj::OPT_MAP_TYPE;
-    let first = super::with_world_read_lock(|| {
-        (ee_sim::rmap::object::ee_rmap_generator_count() >= 1).then(|| ee_sim::rmap::object::generator_text(0, false))
-    });
+    let first = (catalog.count() >= 1).then(|| catalog.text(0, false));
     if let Some(name) = first {
         wstr::assign_from(map_type, WStr::from_text(name.as_bytes()).0);
     } else {
@@ -268,7 +265,7 @@ pub fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
     let difficulty = super::records::at_head_mut::<crate::app::settings::EeAppSettingsFields>(settings as P, 0)
         .mComputerPlayerDifficultyLevel;
     game_options::set_defaults(fields(o), &l, difficulty as u32);
-    first_generator(o);
+    first_generator(o, &super::with_world_read_lock(ee_sim::rmap::object::generator_catalog));
     for op in STRINGS {
         set_text(o + op, true, b"");
     }
