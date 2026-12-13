@@ -76,7 +76,7 @@ pub fn status_name(s: u32) -> &'static CStr {
 }
 
 /// A line of script output (print).
-pub type WriteFn = fn(context: *mut c_void, text: &CStr);
+pub type WriteFn = Rc<dyn Fn(&CStr)>;
 /// The extension's setup (`EECPLuaConfig::mOpen`): called with the `ai` table on top; may raise a Lua error.
 pub(crate) type OpenFn = fn(l: LuaCtx<'_>, context: *mut c_void);
 /// Script file reader: given a game-relative path, returns the file bytes if present.
@@ -91,7 +91,6 @@ pub struct Config {
     pub budget: i64,
     pub read: Option<ReadFn>,
     pub write: Option<WriteFn>,
-    pub write_context: *mut c_void,
     pub check_memory: bool,
     pub(crate) open: Option<OpenFn>,
     pub open_context: *mut c_void,
@@ -109,6 +108,8 @@ struct AllocState {
 
 /// The mutable part of a single Lua state, shared only with that state's callbacks.
 struct Host {
+    #[cfg(test)]
+    replay_output: String,
     config: Config,
     rng: u64,
     used: i64,
@@ -205,7 +206,7 @@ fn with_host<R>(l: LuaCtx<'_>, f: impl FnOnce(&mut Host) -> R) -> R {
     let state = NonNull::new(l.raw()).expect("live Lua state");
     let mut data = ptr::null_mut();
     // SAFETY: the callback receives a live state. lua_getallocf only reads the allocator
-    // and writes its userdata. Only LuaHost::new installs our private allocator, always
+    // and writes its userdata. Only LuaHost::allocate installs our private allocator, always
     // with the address of its Rc<AllocState>. It is never swapped. The Rc stays alive
     // through lua_close, including setup failure. Reject foreign states before the cast.
     let alloc = unsafe {
@@ -502,9 +503,11 @@ fn lua_print(ctx: LuaCtx<'_>) -> i32 {
         }
         luaL_pushresult(b);
     }
-    let (write_fn, write_ctx) = with_host(ctx, |h| (h.config.write, h.config.write_context));
-    if let (Some(w), Some(s)) = (write_fn, ctx.to_cstr(-1)) {
-        w(write_ctx, s);
+    // Finish the potentially raising Lua calls before cloning the writer.
+    // Release the host borrow before calling it, so a writer can run another script.
+    let Some(text) = ctx.to_cstr(-1) else { return 0 };
+    if let Some(write) = with_host(ctx, |h| h.config.write.clone()) {
+        write(text);
     }
     0
 }
@@ -1110,9 +1113,29 @@ impl LuaHost {
 
     /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
     pub fn new(config: Config) -> LuaHost {
+        let mut host = Self::allocate(config);
+        let Some(state) = host.state else { return host };
+        // SAFETY: allocate returned a live state owned by host.
+        unsafe {
+            lua_atpanic(state.as_ptr(), host_cb::<CB_PANIC>);
+        }
+        let mut j = Job::new(JobKind::Setup);
+        if !host.call(&mut j, None, b"setup") {
+            let e = std::mem::take(&mut host.error);
+            host.close();
+            host.fail(Status::NoState, e);
+        }
+        host
+    }
+
+    /// Create a state before installing any libraries. The unit bindings'
+    /// golden driver installs a smaller set and measures every allocation.
+    fn allocate(config: Config) -> LuaHost {
         let rng = config.seed;
         let limit = config.memory_limit;
         let host = RefCell::new(Host {
+            #[cfg(test)]
+            replay_output: String::new(),
             config,
             rng,
             used: 0,
@@ -1143,16 +1166,6 @@ impl LuaHost {
             return host;
         };
         host.state = Some(nn);
-        // SAFETY: `l` is a live Lua state created above.
-        unsafe {
-            lua_atpanic(l, host_cb::<CB_PANIC>);
-        }
-        let mut j = Job::new(JobKind::Setup);
-        if !host.call(&mut j, None, b"setup") {
-            let e = std::mem::take(&mut host.error);
-            host.close();
-            host.fail(Status::NoState, e);
-        }
         host
     }
 
@@ -1453,6 +1466,34 @@ impl LuaHost {
     }
 }
 
+/// Run the unit helper golden with its own output and the same allocator,
+/// seed and close semantics as a script. No libraries are loaded implicitly.
+#[cfg(test)]
+pub(super) fn replay(run: impl FnOnce(LuaCtx<'_>, &LuaHost)) -> String {
+    let mut host = LuaHost::allocate(Config {
+        session: Default::default(),
+        seed: 0,
+        memory_limit: usize::MAX,
+        budget: 0,
+        read: None,
+        write: None,
+        check_memory: false,
+        open: None,
+        open_context: ptr::null_mut(),
+    });
+    assert!(host.is_open());
+    run(host.ctx(), &host);
+    host.close();
+    assert_eq!(host.memory_used(), 0);
+    let mut state = host.host_mut();
+    std::mem::take(&mut state.replay_output)
+}
+
+#[cfg(test)]
+pub(super) fn replay_output(ctx: LuaCtx<'_>, text: &str) {
+    with_host(ctx, |host| host.replay_output.push_str(text));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1460,12 +1501,18 @@ mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
 
-    thread_local! {
-        static PRINTED: RefCell<Vec<Vec<u8>>> = const { RefCell::new(Vec::new()) };
-    }
+    #[derive(Default)]
+    struct Printed(Rc<RefCell<Vec<Vec<u8>>>>);
 
-    fn capture(_: *mut c_void, text: &CStr) {
-        PRINTED.with(|p| p.borrow_mut().push(text.to_bytes().to_vec()));
+    impl Printed {
+        fn writer(&self) -> WriteFn {
+            let lines = Rc::clone(&self.0);
+            Rc::new(move |text| lines.borrow_mut().push(text.to_bytes().to_vec()))
+        }
+
+        fn take(&self) -> Vec<Vec<u8>> {
+            self.0.take()
+        }
     }
 
     fn lua_cost(ctx: LuaCtx<'_>) -> i32 {
@@ -1496,7 +1543,6 @@ mod tests {
             memory_limit: 2_000_000,
             read: None,
             write: None,
-            write_context: ptr::null_mut(),
             check_memory: false,
             open: Some(open_test),
             open_context: ptr::null_mut(),
@@ -1513,6 +1559,30 @@ mod tests {
         super::super::chat::push(&owner, 3, b"hello");
         assert_eq!(super::super::chat::poll(&other.session()), None);
         assert_eq!(super::super::chat::poll(&session(host.ctx())), Some((3, b"hello".to_vec())));
+    }
+
+    #[test]
+    fn script_output_stays_with_its_writer_during_nested_execution() {
+        let inner = Printed::default();
+        let mut settings = config(15);
+        settings.write = Some(inner.writer());
+        let nested = RefCell::new(LuaHost::new(settings));
+
+        let outer = Printed::default();
+        let writer = outer.writer();
+        let mut settings = config(11);
+        settings.write = Some(Rc::new(move |text| {
+            if nested.borrow_mut().run(b"print('inside')", c"inner", &mut Value::Nil) {
+                writer(text);
+            }
+        }));
+        let mut host = LuaHost::new(settings);
+        assert!(host.run(b"print('first'); print('second')", c"outer", &mut Value::Nil));
+        assert_eq!(outer.take(), [b"first".to_vec(), b"second".to_vec()]);
+        assert_eq!(inner.take(), [b"inside".to_vec(), b"inside".to_vec()]);
+        drop(host);
+        assert_eq!(Rc::strong_count(&outer.0), 1);
+        assert_eq!(Rc::strong_count(&inner.0), 1);
     }
 
     #[test]
@@ -1617,7 +1687,7 @@ mod tests {
         String::from_utf8_lossy(&b[..end]).into_owned()
     }
 
-    fn report(out: &mut Vec<String>, hr: &LuaHost, what: &str, ok: bool, result: Option<&Value>) {
+    fn report(printed: &Printed, out: &mut Vec<String>, hr: &LuaHost, what: &str, ok: bool, result: Option<&Value>) {
         let mut line = format!(
             "{what} -> {} status={} instr={} mem={} peak={} rng={}",
             if ok { "ok" } else { "FAIL" },
@@ -1634,11 +1704,9 @@ mod tests {
         if !hr.error().is_empty() {
             out.extend(format!("  error: {}", c_text(hr.error())).split('\n').map(str::to_string));
         }
-        PRINTED.with(|p| {
-            for t in p.borrow_mut().drain(..) {
-                out.extend(format!("  print: {}", c_text(&t)).split('\n').map(str::to_string));
-            }
-        });
+        for t in printed.take() {
+            out.extend(format!("  print: {}", c_text(&t)).split('\n').map(str::to_string));
+        }
     }
 
     fn hex(b: &[u8]) -> String {
@@ -1648,6 +1716,7 @@ mod tests {
     /// golden_lua.txt's part B: the driver's commands (chunks.txt) on the Rust state.
     fn part_b(chunks: &str, folder: &std::path::Path) -> Vec<String> {
         let mut out = vec!["== part B".to_string()];
+        let printed = Printed::default();
         let lines: Vec<&str> = chunks.lines().collect();
         let mut h: Option<LuaHost> = None;
         let mut saved: Vec<u8> = Vec::new();
@@ -1670,14 +1739,13 @@ mod tests {
                         memory_limit: num(3) as usize,
                         check_memory: num(4) != 0,
                         read: if flags & 2 != 0 { None } else { Some(make_reader(folder.to_path_buf())) },
-                        write: if flags & 4 != 0 { None } else { Some(capture) },
-                        write_context: ptr::null_mut(),
+                        write: if flags & 4 != 0 { None } else { Some(printed.writer()) },
                         open: if flags & 1 != 0 { Some(open_test) } else { None },
                         open_context: ptr::null_mut(),
                     };
                     let host = LuaHost::new(config);
                     out.push(format!("new {} open={}", &l[4..], host.is_open() as i32));
-                    report(&mut out, &host, "new", host.is_open(), None);
+                    report(&printed, &mut out, &host, "new", host.is_open(), None);
                     h = Some(host);
                 }
                 "run" => {
@@ -1694,18 +1762,18 @@ mod tests {
                     // EECPLuaState::Run takes a C string (strlen)
                     let len = src.bytes().position(|c| c == 0).unwrap_or(src.len());
                     let ok = host.run(&src.as_bytes()[..len], &name, &mut r);
-                    report(&mut out, host, &format!("run {}", words[1]), ok, Some(&r));
+                    report(&printed, &mut out, host, &format!("run {}", words[1]), ok, Some(&r));
                 }
                 "load" => {
                     let host = h.as_mut().unwrap();
                     let m = std::ffi::CString::new(words[1]).unwrap();
                     let ok = host.load(Some(&m), false);
-                    report(&mut out, host, l, ok, None);
+                    report(&printed, &mut out, host, l, ok, None);
                 }
                 "reload" => {
                     let host = h.as_mut().unwrap();
                     let ok = host.load(None, true);
-                    report(&mut out, host, l, ok, None);
+                    report(&printed, &mut out, host, l, ok, None);
                 }
                 "init" | "step" => {
                     let host = h.as_mut().unwrap();
@@ -1714,7 +1782,7 @@ mod tests {
                     let mut found = false;
                     let name = if words[0] == "init" { c"init" } else { c"step" };
                     let ok = host.entry(name, words[0] == "init", &v, 0, &mut o, &mut found);
-                    report(&mut out, host, l, ok, Some(&o));
+                    report(&printed, &mut out, host, l, ok, Some(&o));
                 }
                 "opt" => {
                     let host = h.as_mut().unwrap();
@@ -1723,7 +1791,14 @@ mod tests {
                     let mut o = Value::Nil;
                     let mut found = true;
                     let ok = host.entry(&name, true, &v, num(3), &mut o, &mut found);
-                    report(&mut out, host, &format!("{l}{}", if found { " found" } else { " notfound" }), ok, Some(&o));
+                    report(
+                        &printed,
+                        &mut out,
+                        host,
+                        &format!("{l}{}", if found { " found" } else { " notfound" }),
+                        ok,
+                        Some(&o),
+                    );
                 }
                 "save" => {
                     let host = h.as_mut().unwrap();
@@ -1732,7 +1807,7 @@ mod tests {
                     if !ok {
                         b.clear();
                     }
-                    report(&mut out, host, l, ok, None);
+                    report(&printed, &mut out, host, l, ok, None);
                     out.push(format!("  bytes {} {}", b.len(), hex(&b)));
                     if ok {
                         saved = b;
@@ -1750,13 +1825,13 @@ mod tests {
                         b[n] ^= 0x41;
                     }
                     let ok = host.restore_memory(&b);
-                    report(&mut out, host, l, ok, None);
+                    report(&printed, &mut out, host, l, ok, None);
                 }
                 "getmem" => {
                     let host = h.as_mut().unwrap();
                     let m = host.get_memory();
                     let ok = m.is_some();
-                    report(&mut out, host, l, ok, Some(m.as_ref().unwrap_or(&Value::Nil)));
+                    report(&printed, &mut out, host, l, ok, Some(m.as_ref().unwrap_or(&Value::Nil)));
                 }
                 "rand" => out.push(format!("rand {}", h.as_mut().unwrap().random())),
                 _ => out.push(format!("unknown command {l}")),
