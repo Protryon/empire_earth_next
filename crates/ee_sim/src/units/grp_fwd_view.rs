@@ -126,11 +126,6 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         }
         // goal `b`'s `IsLoadGarrisonValid()`
         EE_UNITS_UH_LOAD_VALID => i64::from(crate::units::load::is_valid(b)),
-        // `ComplexOf(a)->GetLoadGoal()` (mActiveGoal)
-        EE_UNITS_UH_LOAD_GOAL => {
-            crate::units::rec::with_unit(id()?, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw) as i64)
-                .unwrap_or(0)
-        }
         // units round 21 (fork G): town `b`'s `mPatrolGroup` (its record); player `a`'s patrol groups list gets `b`
         EE_UNITS_UH_TOWN_PATROL_GROUP => {
             crate::astar::objects::with_town_fields(b, |f| f.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw))
@@ -144,35 +139,44 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
             );
             0
         }
-        // `EEPatrolGoalCast(ComplexOf(a)->GetGoal())`, `EEGatherGoalCast(ComplexOf(a)->GetLoadGoal())`: the goal when
-        // it is of the kind (kGoalPatrol 9, kGoalGather 6), else NULL
-        EE_UNITS_UH_PATROL_GOAL | EE_UNITS_UH_LOAD_GATHER_GOAL => {
-            let (goal, kind) = crate::units::rec::with_unit(id()?, |u| {
-                if op == EE_UNITS_UH_PATROL_GOAL {
-                    (u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize, 9)
-                } else {
-                    (u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw) as usize, 6)
-                }
-            })?;
-            if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == kind {
-                goal as i64
-            } else {
-                0
+        // An absent registry entry falls through to the host. An absent
+        // or stale goal on a live unit is a successful zero result.
+        EE_UNITS_UH_PATROL_GOAL | EE_UNITS_UH_LOAD_GATHER_GOAL | EE_UNITS_UH_LOAD_GOAL | EE_UNITS_UH_CAN_TAKE => {
+            if a as u32 == crate::units::host::EE_UNIT_ID_NONE {
+                return None;
             }
-        }
-        // units round 21 (fork B): `UnitOf(b)->mComplexUnit`'s `mReloadTimer = 0`, `SetPower(mStats->mPower)`
-        EE_UNITS_UH_CLEAR_RELOAD => {
-            crate::units::rec::with_unit_mut(complex_of(b), |u| u.complex.mReloadTimer = 0);
-            0
-        }
-        EE_UNITS_UH_FULL_POWER => {
-            let cx = complex_of(b);
-            let power = crate::units::rec::with_unit_stats(cx, |s| s.mPower).unwrap_or(0);
-            crate::units::rec::with_unit_mut(cx, |u| {
-                if u.complex.mPower != power {
-                    u.complex.mPower = power;
+            crate::units::ffi::with_resolved_id(a as u32, false, |world, handle| {
+                if handle == 0 {
+                    return None;
                 }
-            });
+                let unit = world.units().get_by_handle(handle as u64);
+                if op == EE_UNITS_UH_CAN_TAKE {
+                    if b as u32 == crate::units::host::EE_UNIT_ID_NONE {
+                        return None;
+                    }
+                    let other = world.unit_ids.resolve(b as u32, false);
+                    if other == 0 {
+                        return None;
+                    }
+                    let have = unit.map_or(0, |u| u.unit.mResourceType);
+                    let want = world.units().get_by_handle(other as u64).map_or(0, |u| u.unit.mResourceType);
+                    return Some(i64::from(have == 1 || have == want));
+                }
+                if op == EE_UNITS_UH_LOAD_GOAL {
+                    return Some(unit.and_then(|u| u.complex.mActiveGoal).map_or(0, crate::ids::GoalId::to_raw) as i64);
+                }
+                let (goal, kind) = if op == EE_UNITS_UH_PATROL_GOAL {
+                    (unit?.complex.mGoalState, 9)
+                } else {
+                    (unit?.complex.mActiveGoal, 6)
+                };
+                Some(goal.filter(|&id| world.goal_kind(id) == Some(kind)).map_or(0, crate::ids::GoalId::to_raw) as i64)
+            })?
+        }
+        EE_UNITS_UH_CLEAR_RELOAD | EE_UNITS_UH_FULL_POWER => {
+            use crate::units::uc_body::{edit_complex_unit, UnitEdit};
+            let edit = if op == EE_UNITS_UH_CLEAR_RELOAD { UnitEdit::ClearReload } else { UnitEdit::PowerFromStats };
+            edit_complex_unit(b, edit);
             0
         }
         // `delete goal b` (its destructor's call, then the Rust object freed)
@@ -201,16 +205,6 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         EE_UNITS_UH_MAKE_BUILDING => {
             let w = crate::units::uu_body::EE_UNITS_UB_DO_MAKE_BUILDING;
             crate::units::uu_body::game::ee_units_ub_body(w, a, 0, long(b as i64), long(c), long(d))
-        }
-        // `ComplexOf(a)->CanTake(ComplexOf(b), ComplexOf(b)->mResourceType)`
-        EE_UNITS_UH_CAN_TAKE => {
-            let other = crate::units::goal_spec::resolve(b as u32);
-            if other == 0 {
-                return None;
-            }
-            let have = crate::units::rec::with_unit(id()?, |u| u.unit.mResourceType as u64).unwrap_or(0);
-            let want = crate::units::rec::with_unit(other, |u| u.unit.mResourceType as u64).unwrap_or(0);
-            i64::from(have == 1 || have == want)
         }
         // goal `b`'s `GetPatrolGroup()`, `GetGatherResource()` (goal_obj.rs)
         EE_UNITS_UH_GOAL_PATROL_GROUP | EE_UNITS_UH_GATHER_RESOURCE => {

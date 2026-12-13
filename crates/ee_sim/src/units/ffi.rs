@@ -79,13 +79,19 @@ pub fn resolve_unit_in(world: &crate::World, id: u32) -> Option<&crate::world::u
     world.units().get_by_handle(handle as u64)
 }
 
+/// Read an RTS id and its related records without releasing the World
+/// between resolving the registry entry and following the link.
+pub(super) fn with_resolved_id<R>(id: u32, referenced: bool, read: impl FnOnce(&crate::World, usize) -> R) -> R {
+    crate::world::game_hooks::with_world(|w| read(w, w.unit_ids.resolve(id, referenced)))
+}
+
 pub fn ee_units_resolve(id: u32) -> *mut c_void {
-    crate::world::game_hooks::with_world(|w| core::ptr::with_exposed_provenance_mut(w.unit_ids.resolve(id, false)))
+    with_resolved_id(id, false, |_, handle| core::ptr::with_exposed_provenance_mut(handle))
 }
 
 /// A holder may still reference an invalidated unit until the last FreeNode.
 pub fn ee_units_resolve_referenced(id: u32) -> *mut c_void {
-    crate::world::game_hooks::with_world(|w| core::ptr::with_exposed_provenance_mut(w.unit_ids.resolve(id, true)))
+    with_resolved_id(id, true, |_, handle| core::ptr::with_exposed_provenance_mut(handle))
 }
 
 /// A unit enters a player's list: its record (replacing any under its id).
@@ -124,11 +130,7 @@ pub fn ee_units_store_set(id: u32, object: u64, field: u32, value: i64) -> bool 
 /// Place a unit in the editor. Resolve its complex part, write the transform and
 /// update the matching store record while the same World owns both.
 pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
-    crate::world::game_hooks::with_world_mut(|world| {
-        let complex = world.units().get_by_handle(handle)?.unit.mComplexUnit?;
-        let target = world.units().handle_of(complex)?;
-        crate::units::uc_body::UnitEdit::Transform(matrix).apply_in(world, target)
-    })
+    crate::units::uc_body::edit_complex_unit(handle, crate::units::uc_body::UnitEdit::Transform(matrix))
 }
 
 /// The out-of-sync checksum's flag 2 over the store's units on the map (`Store::checksum_flag2`).

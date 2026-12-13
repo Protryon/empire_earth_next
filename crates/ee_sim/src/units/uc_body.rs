@@ -374,6 +374,8 @@ pub enum UnitEdit {
     RestoreBehavior,
     ResourceFrom(u64),
     PowerFromClass,
+    PowerFromStats,
+    ClearReload,
     LaunchTimers,
     Velocity(f32),
     FullSpeed,
@@ -440,6 +442,15 @@ impl UnitEdit {
                 dest.mResourceType = kind;
                 if kind != 0 {
                     dest.mResourceAmount = amount;
+                }
+            }
+            Self::ClearReload => c.mReloadTimer = 0,
+            Self::PowerFromStats => {
+                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+                let current = c.mPower;
+                let power = world.upgrade(stats).map_or(0, |s| s.fields.mPower);
+                if current != power {
+                    world.units_mut().get_mut(id)?.complex.mPower = power;
                 }
             }
             Self::PowerFromClass => {
@@ -594,10 +605,27 @@ impl UnitEdit {
 
 /// Use this boundary only when the caller does not already own a World borrow.
 pub(crate) fn apply_unit_edit(unit: u64, edit: UnitEdit) -> Option<()> {
+    edit_target(unit, false, edit)
+}
+
+/// Follow mComplexUnit and apply the edit within the same borrow.
+pub(crate) fn edit_complex_unit(unit: u64, edit: UnitEdit) -> Option<()> {
+    edit_target(unit, true, edit)
+}
+
+fn edit_target(unit: u64, linked: bool, edit: UnitEdit) -> Option<()> {
     if unit == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, unit))
+    crate::world::game_hooks::with_world_mut(|world| {
+        let target = if linked {
+            let complex = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
+            world.units().handle_of(complex)?
+        } else {
+            unit
+        };
+        edit.apply_in(world, target)
+    })
 }
 
 /// The C++ statements of the bodies.
