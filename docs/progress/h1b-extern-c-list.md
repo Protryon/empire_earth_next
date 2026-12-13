@@ -3,11 +3,11 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 62
+- **Total `extern "C" fn` definitions:** 59
 - **(a) Foreign callbacks (keep):** 4
-- **(b) Rust-only seams (burn down):** 58
+- **(b) Rust-only seams (burn down):** 55
   - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 6
-  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 52
+  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 49
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
 > C Lua `extern "C-unwind" fn` callbacks are real foreign ABI callbacks not counted under `extern "C" fn`.
@@ -98,14 +98,11 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_net/src/virt.rs` | `ee_won_virt_socket_hook` | former C++ WON net callback / factory / virtual seam |
 | `ee_won_net/src/virt.rs` | `ee_won_virt_route` | former C++ WON net callback / factory / virtual seam |
 
-#### `ee_render` (7)
+#### `ee_render` (4)
 
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_render/src/dx7/rastobj.rs` | `device_enumerated` | former C++ renderer callback / destructor seam |
-| `ee_render/src/ge/cppobj.rs` | `bitmap_free` | former C++ renderer callback / destructor seam |
-| `ee_render/src/ge/cppobj.rs` | `texture_free` | former C++ renderer callback / destructor seam |
-| `ee_render/src/ge/cppobj.rs` | `surface_free` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/font_ffi.rs` | `measure` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/font_ffi.rs` | `measure` | former C++ renderer callback / destructor seam |
 | `ee_render/src/ge/startup.rs` | `shutdown` | former C++ renderer callback / destructor seam |

@@ -340,10 +340,10 @@ pub mod made {
     use super::*;
     use crate::ge::bmpobj::EeGeBitmap;
     use crate::ge::game_hosts::ee_ge_game_bmp_new;
-    use ee_base::util::refcount::{ee_ref_kind, EeRefKind};
+    use ee_base::util::refcount::{ee_ref_kind_rust, EeRefKind};
 
     /// The kind's deletion: the Rust bitmap destroyed (its vertex array, its textures released), the box freed.
-    unsafe extern "C" fn bitmap_free(object: *mut c_void) {
+    unsafe fn bitmap_free(object: *mut c_void) {
         let b = Box::from_raw(object.cast::<CppCounted>());
         crate::ge::bmpobj::EeGeBitmap::destroy(b.rust.cast::<EeGeBitmap>());
     }
@@ -351,7 +351,7 @@ pub mod made {
     /// `new GEBitmap`: white, unscaled, one texture slot per screen, one reference.
     pub fn ee_ge_bitmap_make() -> *mut c_void {
         // SAFETY: the deletion frees exactly what this makes
-        let kind = unsafe { ee_ref_kind(EeRefKind::GeBitmap, bitmap_free) };
+        let kind = unsafe { ee_ref_kind_rust(EeRefKind::GeBitmap, bitmap_free) };
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
         // SAFETY: the box is live until its last reference
         unsafe { (*b).rust = ee_ge_game_bmp_new(b.cast()).cast() };
@@ -383,7 +383,7 @@ pub mod made {
         crate::geval::vertarr::ee_ge_va_destroy(b.rust.cast());
     }
 
-    unsafe extern "C" fn texture_free(object: *mut c_void) {
+    unsafe fn texture_free(object: *mut c_void) {
         let b = Box::from_raw(object.cast::<CppCounted>());
         crate::ge::texobj_tex::EeGeTexture::destroy(b.rust.cast());
     }
@@ -404,7 +404,7 @@ pub mod made {
     /// # Safety
     /// `manager` is a live `GETextureManager*`.
     pub unsafe fn texture_make(manager: *mut c_void) -> *mut c_void {
-        let kind = ee_ref_kind(EeRefKind::GeTextureRust, texture_free);
+        let kind = ee_ref_kind_rust(EeRefKind::GeTextureRust, texture_free);
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
         (*b).rust = crate::ge::texobj_tex::ee_ge_tex_new(noop_tex_host, b.cast(), manager).cast();
         b.cast()
@@ -415,14 +415,14 @@ pub mod made {
     /// # Safety
     /// `surface` and `manager` are live C++ objects.
     pub unsafe fn texture_make_on_surface(surface: *mut c_void, manager: *mut c_void) -> *mut c_void {
-        let kind = ee_ref_kind(EeRefKind::GeTextureRust, texture_free);
+        let kind = ee_ref_kind_rust(EeRefKind::GeTextureRust, texture_free);
         let b = Box::into_raw(Box::new(CppCounted { kind, count: 1, rust: core::ptr::null_mut() }));
         (*b).rust = crate::ge::texobj_tex::ee_ge_tex_new_on_surface(noop_tex_host, b.cast(), manager, surface).cast();
         b.cast()
     }
 
     #[cfg(not(test))]
-    unsafe extern "C" fn surface_free(object: *mut c_void) {
+    unsafe fn surface_free(object: *mut c_void) {
         let b = Box::from_raw(object.cast::<CppSurface>());
         crate::dx7::surfobj::ee_dx7sf_destroy(b.counted.rust.cast());
     }
@@ -438,7 +438,7 @@ pub mod made {
         desc: *const crate::dx7::api::SurfaceDescription,
         parent: *mut c_void,
     ) -> *mut c_void {
-        let kind = ee_ref_kind(EeRefKind::GeSurfaceRust, surface_free);
+        let kind = ee_ref_kind_rust(EeRefKind::GeSurfaceRust, surface_free);
         let b = Box::into_raw(Box::new(CppSurface {
             counted: CppCounted { kind, count: 1, rust: core::ptr::null_mut() },
             logical_shift: 0,
