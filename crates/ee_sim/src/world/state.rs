@@ -168,10 +168,6 @@ pub struct World {
     pub(crate) damage_tables: Option<crate::combat::damage_table::DamageTables>,
     /// Civilization builder and civ powers tables (`gCivilizationManager`, `gCivPowersManager`; moved from `tech::civ::TABLES`).
     pub(crate) civ_tables: crate::tech::civ::CivTables,
-    /// Tech node id -> epoch block index (`sNodeEpochs`; moved from `tech::tech_ids::NODE_EPOCHS`).
-    pub(crate) tech_node_epochs: std::collections::BTreeMap<i32, i32>,
-    /// Tech tree epoch title string ids (`gTechTree.mEpochs[e].mTitleID`; moved from `tech::tech_ids::TITLES`).
-    pub(crate) tech_titles: Vec<i32>,
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
@@ -237,8 +233,6 @@ impl Default for World {
             unit_sets: crate::app::unit_sets::UnitSetTable::default(),
             damage_tables: None,
             civ_tables: crate::tech::civ::CivTables::default(),
-            tech_node_epochs: std::collections::BTreeMap::new(),
-            tech_titles: Vec::new(),
             scripts: crate::units::script::Scripts::default(),
             tech_class_info: std::collections::BTreeMap::new(),
         }

@@ -186,12 +186,12 @@ pub fn epochs_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, what: i32, epoch:
 }
 
 /// TRTE: the record of the ResearchToEpoch whose steps were collected: their head, the tree, every epoch.
-pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32, local: bool) {
+pub fn research_to_epoch_record<H: TechHost + ?Sized>(h: &mut H, t: Tree, epoch: i32, local: bool, steps: &[[i32; 2]]) {
     if !active() {
         return;
     }
     let epochs = h.epochs();
-    let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch as i32, epochs as i32, local));
+    let mut r = Bytes(capture_rec::research_to_epoch_bytes(epoch as i32, epochs as i32, local, steps));
     tree_state(&mut r, t, player_index(h));
     for i in 0..epochs {
         let e = h.epoch(i);
@@ -211,6 +211,7 @@ pub fn walk_record(
     a: i32,
     b: i32,
     result: i32,
+    steps: &[[i32; 2]],
 ) {
     if !active() {
         return;
@@ -221,6 +222,7 @@ pub fn walk_record(
         a as i32,
         b as i32,
         result as i32,
+        steps,
     ));
     if let Some((n, d, nt)) = node {
         r.0.extend_from_slice(&node_bytes(n, d, nt, epoch_count as i32).0);
@@ -232,7 +234,7 @@ pub fn walk_record(
 }
 
 /// The host's TNWK walk record (`node` may be empty; the tree's state when `with_tree`).
-pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo) {
+pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo, steps: &[[i32; 2]]) {
     if !active() {
         return;
     }
@@ -243,26 +245,32 @@ pub fn walk<H: TechHost + ?Sized>(h: &mut H, t: Tree, io: &EeTechHostIo) {
     t.with_ref(|tf| {
         let tree = (with_tree != 0).then_some(tf);
         let node = node_snap.as_ref().map(|(nf, df)| (nf, df.as_ref(), Some(tf)));
-        walk_record(kind, player, count, tree, node, a, b, result);
+        walk_record(kind, player, count, tree, node, a, b, result, steps);
     });
 }
 
-/// TNWK / TNMT of a walk (a node's NeedsUnitMedia, kind 10; an epoch's GetBuildTime, 6): `node` and `data` may be
-/// `None` (no node's state), `tree` too (no tree's state, player -1).
-#[allow(clippy::too_many_arguments)]
+/// TNMT records have no steps or tree trailer. A media query includes the
+/// node's tree state, read alongside its epoch count under one borrow.
 pub fn ee_tech_capture_node_walk(
     kind: i32,
-    tree: Option<&EeTechTreeFields>,
-    player: i32,
     node: Option<&EeTechNodeFields>,
     data: Option<&EeTechNodeDataFields>,
-    node_tree: Option<&EeTechTreeFields>,
+    node_tree: Option<crate::ids::TechTreeId>,
     a: i32,
     b: i32,
     result: i32,
 ) {
-    let node = node.map(|n| (n, data, node_tree));
-    walk_record(kind, player, crate::tech::tech_ids::epoch_count(), tree, node, a, b, result);
+    if !active() {
+        return;
+    }
+    if let Some(node) = node {
+        crate::tech::store::with(|s| {
+            let tree = node_tree.map(|t| s.tree_fields(t));
+            walk_record(kind, -1, s.epochs.count, None, Some((node, data, tree)), a, b, result, &[]);
+        });
+    } else {
+        walk_record(kind, -1, 0, None, None, a, b, result, &[]);
+    }
 }
 
 #[cfg(test)]
@@ -300,7 +308,7 @@ mod tests {
         assert!(read_node(n).mIsResearched);
         assert!(!h.log.contains(&EE_TECH_HOST_PLAYER_INDEX));
         epochs_record(&mut h, t, 2, 1, 4);
-        research_to_epoch_record(&mut h, t, 1, false);
+        research_to_epoch_record(&mut h, t, 1, false, &[]);
         assert!(!h.log.contains(&EE_TECH_HOST_PLAYER_INDEX));
     }
 

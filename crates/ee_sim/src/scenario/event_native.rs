@@ -266,7 +266,9 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             // set a0's ForEach of the functor (player a1, terrain a2, enabled a3): every unit type in order
             let set = a[0] as u64;
             let mut unit_type = crate::app::unit_sets::next_in_handle(set, 0);
-            while unit_type != 0 && pathfinding(&mut EeScenarioEvGame, a[1], a[2] as i32, a[3] != 0, unit_type as i32) {
+            while unit_type != 0
+                && pathfinding(&mut EeScenarioEvGame::default(), a[1], a[2] as i32, a[3] != 0, unit_type as i32)
+            {
                 unit_type = crate::app::unit_sets::next_in_handle(set, unit_type);
             }
             0

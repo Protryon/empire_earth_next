@@ -80,6 +80,7 @@ impl TechNodeData {
 /// Every tech tree, node, epoch and node data of the game.
 #[derive(Debug, Default)]
 pub struct TechStore {
+    pub(super) epochs: tech_ids::EpochCatalog,
     trees: Arena<TechTreeId, EeTechTreeFields>,
     global_tree: Option<TechTreeId>,
     nodes: Arena<TechNodeId, TechNode>,
@@ -236,10 +237,7 @@ pub fn with_tree_mut<R>(id: TechTreeId, f: impl FnOnce(&mut EeTechTreeFields) ->
 /// `EETechTree::Get` on a tree in the world's tech store.
 #[track_caller]
 pub fn tree_get(tree: TechTreeId, id: i32) -> Option<TechNodeId> {
-    crate::world::game_hooks::with_world(|w| {
-        let epoch = tech_ids::epoch_of_in(&w.tech_node_epochs, id);
-        w.tech().tree_get_in_epoch(tree, id, epoch)
-    })
+    with(|s| s.tree_get_in_epoch(tree, id, s.epochs.epoch_of(id)))
 }
 
 /// A copy of the node's plain members.
