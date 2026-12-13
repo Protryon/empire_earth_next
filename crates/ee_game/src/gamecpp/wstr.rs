@@ -34,13 +34,6 @@ pub(crate) fn bytes(s: P) -> Vec<u8> {
     obj(s).bytes().to_vec()
 }
 
-#[cfg(not(test))]
-fn c_text(text: &[u8]) -> Vec<u8> {
-    let mut z: Vec<u8> = text.iter().copied().take_while(|&b| b != 0).collect();
-    z.push(0);
-    z
-}
-
 /// `s = text` (the text cut at its first NUL).
 pub(crate) fn assign(s: P, text: &[u8]) {
     obj_mut(s).assign_bytes(text)
@@ -172,17 +165,7 @@ pub(crate) fn add_chat_line(colour: [f32; 3], name: &[u8], text: &[u8], time: u3
     #[cfg(test)]
     let _ = (colour, name, text, time, kind);
     #[cfg(not(test))]
-    let head = crate::screens::chat_log_ffi::EeScreensChatLogHead { colour, kind, time };
-    #[cfg(not(test))]
-    let (name, text) = (c_text(name), c_text(text));
-    #[cfg(not(test))]
-    crate::screens::ui_objects::ui_post_with(0x418, || {
-        crate::screens::chat_log_ffi::ee_screens_chat_entry_new(
-            head,
-            name.as_ptr().cast::<c_char>(),
-            text.as_ptr().cast::<c_char>(),
-        ) as *mut c_void
-    });
+    crate::screens::chat_log_ffi::post(colour, name, text, time, kind);
 }
 
 /// `gUserInterface->AddChatLogEntry(text, kind)`: a white " > " line shown three times the usual time (the kind is

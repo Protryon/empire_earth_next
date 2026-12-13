@@ -576,7 +576,7 @@ fn ghost_lock<H: SeaxHost + ?Sized>(h: &mut H, take: i32) {
     }
 }
 
-/// `EE_SCREENS_SEW_OP_RANDOM_MAP`: `EERandomMap::CreateRandomMap` for the players (indices), the local index
+/// `EERandomMap::CreateRandomMap` for the players (indices), the local index
 /// `local`, the generator of `style`, the start `epoch`, the map `size` -> the camera's location.
 pub fn random_map<H: SeaxHost + ?Sized>(
     h: &mut H,
@@ -897,10 +897,9 @@ fn unit_flags<H: SeaxHost + ?Sized>(h: &mut H, t: &mut GeTransformation, id: i32
     flags
 }
 
-/// `EE_SCREENS_SEP_PARTS`: the unit's parts' ids (each referenced) into `out` (at most `room` after a simple unit's
-/// own) -> their count (0: no such unit).
-pub fn parts<H: SeaxHost + ?Sized>(h: &mut H, id: i32, room: i32, out: &mut [i32]) -> i32 {
-    if id as u32 == u32::MAX {
+/// Reference only the parts whose ids fit in the caller's destination.
+pub fn parts<H: SeaxHost + ?Sized>(h: &mut H, id: i32, out: &mut [i32]) -> usize {
+    if id as u32 == u32::MAX || out.is_empty() {
         return 0;
     }
     let unit = c(h, EE_SCREENS_SEAX_SEP_UNIT, 0, 0, &[id]) as usize;
@@ -911,12 +910,12 @@ pub fn parts<H: SeaxHost + ?Sized>(h: &mut H, id: i32, room: i32, out: &mut [i32
     let mut part = c(h, EE_SCREENS_SEAX_UNIT_COMPLEX, unit, 0, &[]) as usize;
     if part == 0 {
         c(h, EE_SCREENS_SEAX_UNIT_REFERENCE, unit, 0, &[]);
-        out[count as usize] = c(h, EE_SCREENS_SEAX_UNIT_ID, unit, 0, &[]) as i32;
+        out[count] = c(h, EE_SCREENS_SEAX_UNIT_ID, unit, 0, &[]) as i32;
         count += 1;
     }
-    while part != 0 && count < room {
+    while part != 0 && count < out.len() {
         c(h, EE_SCREENS_SEAX_COMPLEX_REFERENCE, part, 0, &[]);
-        out[count as usize] = c(h, EE_SCREENS_SEAX_COMPLEX_ID, part, 0, &[]) as i32;
+        out[count] = c(h, EE_SCREENS_SEAX_COMPLEX_ID, part, 0, &[]) as i32;
         count += 1;
         part = c(h, EE_SCREENS_SEAX_COMPLEX_NEXT, part, 0, &[]) as usize;
     }

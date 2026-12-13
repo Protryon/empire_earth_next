@@ -72,34 +72,67 @@ pub(crate) fn ga_new(kind: u32) -> *mut c_void {
 
 /// Configure the fresh action before transferring its initial reference to the caller.
 pub(crate) fn ga_new_with(kind: u32, configure: impl FnOnce(&mut EeARustObj)) -> *mut c_void {
-    // SAFETY: zero-initializing plain POD structs and initializing fresh boxed fields
-    let mut obj = unsafe {
-        let ref_kind =
-            ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::ActionRust, ga_delete);
-        let mut poll: EeTimePoll = core::mem::zeroed();
-        ee_base::time::ee_time_poll_init(&mut poll, 10, 0, false);
-        Box::new(EeARustObj {
-            action: EeActionHead { ref_kind, references: 1, _pad: 0, is_undoable: false, class: 0 },
-            fields: core::mem::zeroed(),
-            point: core::mem::zeroed(),
-            edges: core::mem::zeroed(),
-            poll,
-            text: EeUWideStringObj::new(),
-            player_name: EeUWideStringObj::new(),
-            game_name: EeUWideStringObj::new(),
-            file_name: EeUStringObj::new(),
-            description: EeUStringObj::new(),
-            name: EeUStringObj::new(),
-            detected_name: EeUWideStringObj::new(),
-            players: Vec::new(),
-        })
-    };
-    #[cfg(not(test))]
-    crate::screens::game_actions_ffi::ee_screens_ga_init(&mut obj.fields, kind);
-    #[cfg(test)]
-    let _ = kind;
+    let mut obj = ga_box(kind);
     configure(&mut obj);
     Box::into_raw(obj).cast()
+}
+
+fn ga_box(kind: u32) -> Box<EeARustObj> {
+    // SAFETY: every ActionRust is allocated as EeARustObj and dropped by ga_delete.
+    let ref_kind =
+        unsafe { ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::ActionRust, ga_delete) };
+    let obj = Box::new(EeARustObj {
+        action: EeActionHead { ref_kind, references: 1, _pad: 0, is_undoable: false, class: 0 },
+        fields: crate::screens::game_actions::EeScreensGaFields::zeroed(kind),
+        point: Ge2DPoint::default(),
+        edges: GeRectangle::default(),
+        poll: EeTimePoll::new(&ee_base::time::TIME, &ee_base::time::PlatClock, 10, 0, false),
+        text: EeUWideStringObj::new(),
+        player_name: EeUWideStringObj::new(),
+        game_name: EeUWideStringObj::new(),
+        file_name: EeUStringObj::new(),
+        description: EeUStringObj::new(),
+        name: EeUStringObj::new(),
+        detected_name: EeUWideStringObj::new(),
+        players: Vec::new(),
+    });
+    #[cfg(not(test))]
+    let obj = {
+        let mut obj = obj;
+        crate::screens::game_actions_ffi::ee_screens_ga_init(&mut obj.fields, kind);
+        obj
+    };
+    obj
+}
+
+/// The HUD owns the initial intrusive reference. Other action queues may retain
+/// their own references, so releasing a slot must go through the reference counter.
+#[derive(Default, Debug)]
+pub(crate) struct HudAction(Option<core::ptr::NonNull<EeARustObj>>);
+
+impl HudAction {
+    pub(crate) fn new(kind: u32) -> Self {
+        Self(core::ptr::NonNull::new(Box::into_raw(ga_box(kind))))
+    }
+
+    pub(crate) fn address(&self) -> usize {
+        self.0.map_or(0, |action| action.as_ptr() as usize)
+    }
+
+    pub(crate) fn fields(&mut self) -> &mut crate::screens::game_actions::EeScreensGaFields {
+        let action = self.0.expect("HUD action must be initialized");
+        // SAFETY: new owns a live EeARustObj until Drop. The HUD accesses its
+        // fields on the UI thread and borrows only the payload, never the counter.
+        unsafe { &mut (*action.as_ptr()).fields }
+    }
+}
+
+impl Drop for HudAction {
+    fn drop(&mut self) {
+        if let Some(action) = self.0.take() {
+            crate::screens::obj_direct::ref_release(action.as_ptr() as usize);
+        }
+    }
 }
 
 /// Allocates an `EEAResetAllPlayerInfo` (`EEARust(EE_SCREENS_GA_RESET_PLAYERS)` with `players`).
@@ -955,5 +988,26 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             0
         }
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod hud_action_tests {
+    use super::HudAction;
+    use crate::screens::game_actions::{EE_SCREENS_GA_BUILD, EE_SCREENS_GA_SCROLL};
+
+    #[test]
+    fn replacing_and_releasing_a_slot_preserves_a_queued_action() {
+        let mut slot = HudAction::new(EE_SCREENS_GA_BUILD);
+        slot.fields().mTechnology = 47;
+        crate::screens::obj_direct::ref_reference(slot.address());
+        let mut queued = HudAction(slot.0);
+        slot = HudAction::new(EE_SCREENS_GA_SCROLL);
+        assert_ne!(slot.address(), queued.address());
+        assert_eq!(slot.fields().mKind, EE_SCREENS_GA_SCROLL);
+        assert_eq!(queued.fields().mKind, EE_SCREENS_GA_BUILD);
+        drop(core::mem::take(&mut slot));
+        assert_eq!(slot.address(), 0);
+        assert_eq!(queued.fields().mTechnology, 47);
     }
 }

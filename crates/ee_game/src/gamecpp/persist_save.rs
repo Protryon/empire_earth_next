@@ -511,8 +511,7 @@ fn unmute(loading: bool, quiet: bool) -> i64 {
     if !quiet && crate::gamecpp::net::global().is_server() && loading == true {
         // `gUserInterface->OpenForm(gUIManager->GetMainGameForm())`, then `gGraphics->mRenderNow->Wait(kTSWaitInfinite)`
         super::server_direct::ui_open_main_game_form();
-        super::ts_event(super::records::g_graphics_rts().mRenderNow as P)
-            .wait(&ee_base::ts::PlatHost, ee_base::ts::EE_TS_WAIT_INFINITE);
+        crate::rts::graphics::wait_render_now(super::globals::get!(gGraphics) as usize);
     }
     0
 }

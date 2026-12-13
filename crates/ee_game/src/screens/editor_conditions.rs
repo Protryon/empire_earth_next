@@ -384,7 +384,17 @@ mod tests {
     }
 
     impl SeplHost for Rec {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+        fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+            self.trigger(op, &mut crate::screens::editor_trigx::Statement { args, ..Default::default() }, i, f)
+        }
+
+        fn trigger(
+            &mut self,
+            op: u32,
+            call: &mut crate::screens::editor_trigx::Statement<'_>,
+            i: &mut [i32; 4],
+            _f: &mut [f32; 4],
+        ) -> i32 {
             self.ops.push((op, *i));
             match op {
                 EE_SCREENS_SEET_OP_TECHS => 3,
@@ -396,17 +406,10 @@ mod tests {
                     } else {
                         format!("s{}", i[2]).into_bytes()
                     };
-                    if (i[1] as usize) >= s.len() {
-                        // SAFETY: the buffer p2 holds i1 bytes
-                        unsafe { core::ptr::copy_nonoverlapping(s.as_ptr(), p[2] as *mut u8, s.len()) };
-                    }
-                    s.len() as i32
+                    call.write(&s)
                 }
                 EE_SCREENS_SEET_OP_SET_EFFECT_TEXT => {
-                    let n = i[3];
-                    // SAFETY: p2 holds n bytes
-                    let b = unsafe { core::slice::from_raw_parts(p[2] as *const u8, n as usize) };
-                    self.texts.push(b.to_vec());
+                    self.texts.push(call.input.to_vec());
                     0
                 }
                 _ => 0,

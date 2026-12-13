@@ -88,46 +88,53 @@ pub(crate) fn ael_t_media(t: usize) -> usize {
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
 
-fn list<'a>(l: usize) -> &'a mut EeAreaEffectList {
-    // SAFETY: a live list record (a unit's, the manager's, or one `ael_list_new` made)
-    unsafe { &mut *(l as *mut EeAreaEffectList) }
+/// Only borrow a list for a single operation. Releasing an effect may
+/// reenter the manager, so callbacks operate on a snapshot of its IDs.
+fn with_list<R>(l: usize, f: impl FnOnce(&mut EeAreaEffectList) -> R) -> R {
+    // SAFETY: a live world-thread list (a unit's or an ael_list_new allocation).
+    // No list borrow can escape the operation.
+    f(unsafe { &mut *(l as *mut EeAreaEffectList) })
+}
+
+fn snapshot(list: &EeAreaEffectList) -> Vec<usize> {
+    list.items().iter().map(|&e| e as usize).collect()
 }
 
 pub(crate) fn ael_count(l: usize) -> usize {
-    list(l).len()
+    with_list(l, |list| list.len())
 }
 
 pub(crate) fn ael_at(l: usize, index: usize) -> usize {
-    list(l).items()[index] as usize
+    with_list(l, |list| list.items()[index] as usize)
 }
 
 /// `Add(effect)`: referenced, then appended.
 pub(crate) fn ael_add(l: usize, effect: usize) {
     EFFECTS.retain(effect);
-    list(l).push(effect as *mut EeCxxAreaEffect);
+    with_list(l, |list| list.push(effect as *mut EeCxxAreaEffect));
 }
 
 /// `Remove(effect)`: the first slot holding it dereferenced, then erased.
 pub(crate) fn ael_remove(l: usize, effect: usize) {
-    let Some(at) = list(l).items().iter().position(|&e| e as usize == effect) else { return };
+    let Some(at) = with_list(l, |list| list.items().iter().position(|&e| e as usize == effect)) else { return };
     effect_dereference(effect);
-    list(l).remove(at);
+    with_list(l, |list| list.remove(at));
 }
 
 /// `Clear()`: every effect dereferenced, then the list emptied (its array freed).
 pub(crate) fn clear(l: usize) {
-    let items: Vec<usize> = list(l).items().iter().map(|&e| e as usize).collect();
+    let items = with_list(l, |list| snapshot(list));
     for e in items {
         effect_dereference(e);
     }
-    list(l).clear();
+    with_list(l, EeAreaEffectList::clear);
 }
 
 /// `operator=(other)`: cleared, then a referenced copy of each of `other`'s effects (read after the clear: a list
 /// assigned to itself ends empty, as the original's did).
 pub(crate) fn ael_list_assign(l: usize, other: usize) {
     clear(l);
-    let items: Vec<usize> = list(other).items().iter().map(|&e| e as usize).collect();
+    let items = with_list(other, |list| snapshot(list));
     for e in items {
         ael_add(l, e);
     }
@@ -196,51 +203,54 @@ pub(crate) fn aem_manager() -> usize {
     crate::gamecpp::global_objects::gAEManager.as_mut_ptr() as usize
 }
 
-fn manager<'a>(m: usize) -> &'a mut EeAreaEffectManagerFields {
-    // SAFETY: the live manager (`EEAEManager : EeAreaEffectManagerFields`, its only base)
-    unsafe { &mut *(m as *mut EeAreaEffectManagerFields) }
-}
-
-fn effects(m: usize) -> usize {
-    core::ptr::addr_of_mut!(manager(m).mEffects) as usize
+fn with_manager<R>(m: usize, f: impl FnOnce(&mut EeAreaEffectManagerFields) -> R) -> R {
+    let manager = crate::gamecpp::global_objects::gAEManager.as_mut_ptr().cast::<EeAreaEffectManagerFields>();
+    assert_eq!(m, manager as usize);
+    // SAFETY: global_objects initializes this single manager before the world
+    // thread uses it. No borrow escapes or spans a callback.
+    f(unsafe { &mut *manager })
 }
 
 pub(crate) fn aem_effects_count(m: usize) -> usize {
-    ael_count(effects(m))
+    with_manager(m, |manager| manager.mEffects.len())
 }
 
 pub(crate) fn aem_effects_at(m: usize, index: usize) -> usize {
-    ael_at(effects(m), index)
+    with_manager(m, |manager| manager.mEffects.items()[index] as usize)
 }
 
 pub(crate) fn aem_effects_release(m: usize) {
-    clear(effects(m));
+    for effect in with_manager(m, |manager| snapshot(&manager.mEffects)) {
+        effect_dereference(effect);
+    }
+    aem_effects_erase(m);
 }
 
 /// `mEffects.mItems.clear()` (after the release: already empty).
 pub(crate) fn aem_effects_erase(m: usize) {
-    list(effects(m)).clear();
+    with_manager(m, |manager| manager.mEffects.clear());
 }
 
 pub(crate) fn aem_effects_add(m: usize, effect: usize) {
-    ael_add(effects(m), effect);
+    EFFECTS.retain(effect);
+    with_manager(m, |manager| manager.mEffects.push(effect as *mut EeCxxAreaEffect));
 }
 
 pub(crate) fn aem_templates_count(m: usize) -> usize {
-    manager(m).mTemplates.len()
+    with_manager(m, |manager| manager.mTemplates.len())
 }
 
 pub(crate) fn aem_template_at(m: usize, index: usize) -> usize {
-    manager(m).mTemplates.items()[index] as usize
+    with_manager(m, |manager| manager.mTemplates.items()[index] as usize)
 }
 
 /// `mTemplates.clear()` (each was dereferenced first).
 pub(crate) fn aem_templates_clear(m: usize) {
-    manager(m).mTemplates.clear();
+    with_manager(m, |manager| manager.mTemplates.clear());
 }
 
 pub(crate) fn aes_templates_push(m: usize, t: usize) {
-    manager(m).mTemplates.push(t as *mut EeCxxAreaEffectTemplate);
+    with_manager(m, |manager| manager.mTemplates.push(t as *mut EeCxxAreaEffectTemplate));
 }
 
 // ---- the units through ee_sim's views

@@ -144,9 +144,6 @@ pub const EE_SCREENS_SEW_OP_DEFAULT_TERRAIN: u32 = 39;
 pub const EE_SCREENS_SEW_OP_MAX_PLAYERS: u32 = 40;
 /// The player i0: -> whether there is one; i1 observing, i2 human, i3 its tech tree's start epoch.
 pub const EE_SCREENS_SEW_OP_PLAYER: u32 = 41;
-/// `EERandomMap::CreateRandomMap` for the players p (i32 ids, i0 of them), the local index i1, the generator of
-/// style i2, the start epoch i3, the size i4 -> the camera's location f0..f2.
-pub const EE_SCREENS_SEW_OP_RANDOM_MAP: u32 = 42;
 /// The player i0's pending units given their media and added to the world (buildings' buttons loaded).
 pub const EE_SCREENS_SEW_OP_ADD_PENDING: u32 = 43;
 /// The player i0 loads the media of the technology i1's unit class (`SetUnitClassMedia(.., 0x7f)`).
@@ -187,6 +184,8 @@ pub struct SewElevation {
 
 /// The world, the screens and the files (the placements' world calls: [`SepHost`]).
 pub trait SewHost: SepHost {
+    /// Build the map for the active slots and return the camera location.
+    fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3];
     /// One op of the `EE_SCREENS_SEW_OP_*` list.
     fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32;
     /// The map tab's elevation file when one is picked and reads whole (`CreateMap`'s files).
@@ -793,10 +792,8 @@ fn random_map<H: SewHost + ?Sized>(h: &mut H, size: u32, style: u32) {
             epoch = i[3];
         }
     }
-    let mut i = [active.len() as i32, local_index, style as i32, epoch, size as i32, 0, 0, 0];
-    let mut f = [0.0f32; 4];
-    h.op(EE_SCREENS_SEW_OP_RANDOM_MAP, active.as_ptr() as usize, &mut i, &mut f);
-    op_f(h, EE_SCREENS_SEW_OP_CAMERA, &[], &[f[0], f[1], f[2]]);
+    let camera = h.random_map(&active, local_index, style as i32, epoch, size as i32);
+    op_f(h, EE_SCREENS_SEW_OP_CAMERA, &[], &camera);
     for k in 0..slots {
         op(h, EE_SCREENS_SEW_OP_ADD_PENDING, &[k]);
     }
@@ -829,6 +826,9 @@ mod tests {
     }
 
     impl SepHost for Rec {
+        fn parts(&mut self, _: i32, _: &mut [i32]) -> usize {
+            panic!("unexpected unit pickup")
+        }
         fn sep(&mut self, op: u32, _: usize, _: &mut GeTransformation, _: &mut [i32; 8], _: &mut [f32; 4]) -> i32 {
             self.log.push(format!("sep {op}"));
             0
@@ -836,6 +836,10 @@ mod tests {
     }
 
     impl SewHost for Rec {
+        fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3] {
+            self.log.push(format!("random {players:?} local {local} style {style} epoch {epoch} size {size}"));
+            [5.0, 6.0, 0.0]
+        }
         fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
             match op {
                 EE_SCREENS_SEW_OP_MAP_SIZE => return self.size as i32,
@@ -865,13 +869,6 @@ mod tests {
                 EE_SCREENS_SEW_OP_MAP_DIMENSIONS => {
                     i[0] = 100;
                     i[1] = 90;
-                    return 0;
-                }
-                EE_SCREENS_SEW_OP_RANDOM_MAP => {
-                    let ids = unsafe { core::slice::from_raw_parts(p as *const i32, i[0] as usize) };
-                    self.log.push(format!("random {ids:?} local {} style {} epoch {} size {}", i[1], i[2], i[3], i[4]));
-                    f[0] = 5.0;
-                    f[1] = 6.0;
                     return 0;
                 }
                 _ => {}
@@ -907,11 +904,17 @@ mod tests {
         // the unit 7 exists (player 3): posted, run with that player; the unit 8 does not: not posted
         struct Units(Rec);
         impl SepHost for Units {
+            fn parts(&mut self, id: i32, out: &mut [i32]) -> usize {
+                self.0.parts(id, out)
+            }
             fn sep(&mut self, op: u32, p: usize, t: &mut GeTransformation, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
                 self.0.sep(op, p, t, i, f)
             }
         }
         impl SewHost for Units {
+            fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3] {
+                self.0.random_map(players, local, style, epoch, size)
+            }
             fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
                 if op == EE_SCREENS_SEW_OP_UNIT_PLAYER {
                     self.0.log.push(format!("unit {}", i[0]));

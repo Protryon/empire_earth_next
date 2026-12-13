@@ -210,7 +210,7 @@ pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
 macro_rules! mfb_release {
     ($($name:ident: $field:ident),*) => {$(
         pub(crate) fn $name(form: usize) {
-            ref_release(with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| r.$field) as usize)
+            drop(with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| core::mem::take(&mut r.$field)))
         }
     )*};
 }
@@ -351,9 +351,11 @@ mod round13 {
         let target = ctx.target;
         crate::gamecpp::unit_dereference(target as _);
     }
-    /// The form call's picked unit (`EEUIFMGFormCall`'s first base is its record).
+    /// Release the referenced unit only if its generation is still live.
     pub(crate) fn mf_picked_dereference(rec: &crate::screens::hud_direct::FormCallHead) {
-        let picked = rec.o.mPicked;
-        crate::gamecpp::unit_dereference(picked as _);
+        let picked = crate::gamecpp::records::unit_handle_opt(rec.o.mPicked);
+        if picked != 0 {
+            crate::gamecpp::unit_dereference(picked);
+        }
     }
 }

@@ -160,6 +160,22 @@ impl ShimArg for &mut u32 {
     }
 }
 
+#[cfg(test)]
+impl ShimArg for &mut bool {
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        if let Some(queue) = fake.outs.get_mut(name).filter(|q| !q.is_empty()) {
+            *self = queue.remove(0) != 0;
+        }
+    }
+}
+
+#[cfg(test)]
+impl ShimRet for ee_base::time::EeTimeOfDay {
+    fn from_fake(_: i64) -> Self {
+        Self::default()
+    }
+}
+
 impl ShimArg for &mut i32 {
     #[cfg(test)]
     fn fake(self, name: &'static str, fake: &mut Fake) {
@@ -655,7 +671,7 @@ shims! {
     fn protocol_clear() = es_direct::protocol_clear;
     fn protocol_load() = ui15a_direct::protocol_load;
     fn world_move_player_to_editor() = ui15a_direct::world_move_player_to_editor;
-    fn time_of_day(time: usize) = ui15a_direct::time_of_day;
+    fn time_of_day() -> ee_base::time::EeTimeOfDay = crate::gamecpp::time_of_day;
     fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
     fn settings_set_last_quick_save(name: EeScreensShimText) = es_direct::settings_set_last_quick_save;
     fn preferences_save() -> bool = cpp_direct::preferences_save;
@@ -1049,7 +1065,7 @@ shims! {
     fn mg_hide(group: usize, control: u32) = tk_direct::mg_hide;
     fn mg_show(group: usize, control: u32) = tk_direct::mg_show;
     fn mg_cancel_hidden(group: usize) -> bool = tk_direct::mg_cancel_hidden;
-    fn mg_mode(group: usize) -> i64 = uit_direct::mg_mode;
+    fn mg_mode(group: usize) -> i64 = ui15a_direct::mg_mode;
     fn mg_unit_complex(unit: usize) -> usize = uit_direct::mg_unit_complex;
     fn mg_unit_alive(unit: usize) -> bool = uit_direct::mg_unit_alive;
     fn mg_unit_player(unit: usize) -> usize = uit_direct::mg_unit_player;
@@ -1905,8 +1921,6 @@ shims! {
     fn ib_queued_goal(unit: usize, goal: u64) -> bool = ui15a_direct::ib_queued_goal;
     fn ib_goals_empty(unit: usize) -> bool = ui14a_direct::ib_goals_empty;
     fn ib_goal_front_none(unit: usize) -> bool = ui14a_direct::ib_goal_front_none;
-    fn ib_select_these(ids: usize, count: u64) -> usize = ui15a_direct::ib_select_these;
-    fn ib_send(message: usize) = ui14a_direct::ib_send;
     // EECBCivilizationFiles.cpp's (civ_file_calls.rs)
     fn civf_load(ctx: &mut crate::screens::civ_file_calls::CivFileContext, user: bool) -> i64 = civ_direct2::civf_load;
     fn civf_name_string(ctx: &mut crate::screens::civ_file_calls::CivFileContext, id: i64) = str_direct::civf_name_string;
@@ -2127,9 +2141,7 @@ shims! {
     fn ael_media_load(media: usize) = ae_direct::ael_media_load;
     fn ael_media_unload(media: usize) = ae_direct::ael_media_unload;
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
-    fn ae_fields(effect: usize) -> usize = civ_direct::ae_fields;
     fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
-    fn ae_template_fields(t: usize) -> usize = civ_direct::ae_template_fields;
     fn ae_set_template(effect: usize, t: usize) = civ_direct::ae_set_template;
     fn ae_template_reference(t: usize) = ae_direct::ae_template_reference;
     fn ae_template_dereference(t: usize) = ae_direct::ae_template_dereference;
@@ -2258,7 +2270,7 @@ shims! {
     fn disp_current_bits(screen: u32) -> u64 = es_direct::disp_current_bits;
     fn disp_game_size(percent: u32, windowed: bool, width: EeScreensShimULongOut, height: EeScreensShimULongOut) = ui15a_direct::disp_game_size;
     // the status button's bodies (hud_more.rs, UI lane round 13)
-    fn mff_read_bool(file: usize, field: usize) -> i64 = ui15a_direct::mff_read_bool;
+    fn mff_read_bool(file: usize, field: &mut bool) -> i64 = ui15a_direct::mff_read_bool;
     fn mff_write_bool(file: usize, value: bool) -> i64 = ui15a_direct::mff_write_bool;
     // the free UI helpers' (ui_helpers.rs; EEScreens.cpp, EEUIManager.cpp)
     fn uh_translate(text: EeScreensShimText, id: u32, reference: bool) = str_direct::uh_translate;

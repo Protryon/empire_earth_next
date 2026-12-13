@@ -41,12 +41,12 @@ pub(crate) fn su_pick() -> usize {
 /// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
 pub(crate) fn mf_pick(rec: &mut FormCallHead) -> usize {
     let u = pick_at_mouse(0);
-    rec.o.mPicked = u as *mut c_void;
+    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u as u64);
     u
 }
 pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32) -> bool {
     let u = pick_at(x, y, 0);
-    rec.o.mPicked = u as *mut c_void;
+    rec.o.mPicked = crate::gamecpp::records::arena_unit_id(u as u64);
     u != 0
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
@@ -268,8 +268,9 @@ pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
 
 /// Copy the posted text while the scenario message still owns it.
 pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
-    let m = rec.o.mMessage as usize as u64;
-    let text = ee_sim::ids::ScenarioMessageId::from_raw(m)
+    let text = rec
+        .o
+        .mMessage
         .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
         .unwrap_or_default();
     crate::iced_ui::hud_model::record_label(crate::iced_ui::hud::CTL_DIALOG_MESSAGE, &text);
@@ -279,8 +280,7 @@ pub(crate) fn chat_entry_text_from_dialog(entry: usize, dialog: usize) {
     if let Some(t) = ee_sim::ids::ScenarioMessageId::from_raw(dialog as u64)
         .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
     {
-        let t = std::ffi::CString::new(t).unwrap_or_default();
-        crate::screens::chat_log_ffi::ee_screens_chat_entry_set_text(entry, t.as_ptr());
+        crate::screens::chat_log_ffi::ee_screens_chat_entry_set_text(entry, t);
     }
 }
 /// `ee_scenario_message_free(dialog)` (the message the UI thread was posted).

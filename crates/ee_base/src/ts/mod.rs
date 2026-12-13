@@ -1048,6 +1048,32 @@ pub fn ee_ts_shutdown(_forced: bool) {
     SCHEDULER.shutdown(&PlatHost)
 }
 
+/// A platform event destroyed with its last owner. A waiter or signaler can
+/// hold an Arc to this event without borrowing a worker's mutable state.
+pub struct ScopedEvent(Option<Box<EeTsEvent>>);
+
+impl ScopedEvent {
+    pub fn create(manual: bool) -> Result<Self, i32> {
+        EeTsEvent::create(&PlatHost, manual).map(|event| Self(Some(event)))
+    }
+}
+
+impl core::ops::Deref for ScopedEvent {
+    type Target = EeTsEvent;
+
+    fn deref(&self) -> &Self::Target {
+        self.0.as_deref().expect("live event")
+    }
+}
+
+impl Drop for ScopedEvent {
+    fn drop(&mut self) {
+        if let Some(event) = self.0.take() {
+            event.destroy(&PlatHost);
+        }
+    }
+}
+
 /// Safe Rust wrappers over the Thread System's section, event, and thread handles for downstream crates.
 pub mod safe {
     use super::*;
@@ -1061,17 +1087,8 @@ pub mod safe {
         }
     }
 
-    struct OwnedEvent(Option<Box<EeTsEvent>>);
-    impl Drop for OwnedEvent {
-        fn drop(&mut self) {
-            if let Some(e) = self.0.take() {
-                e.destroy(&PlatHost);
-            }
-        }
-    }
-
     static SAFE_SECTIONS: Mutex<Vec<Option<Arc<OwnedSection>>>> = Mutex::new(Vec::new());
-    static SAFE_EVENTS: Mutex<Vec<Option<Arc<OwnedEvent>>>> = Mutex::new(Vec::new());
+    static SAFE_EVENTS: Mutex<Vec<Option<Arc<ScopedEvent>>>> = Mutex::new(Vec::new());
 
     fn insert_slot<T>(table: &Mutex<Vec<Option<Arc<T>>>>, value: T) -> usize {
         let mut slots = table.lock().unwrap_or_else(|e| e.into_inner());
@@ -1129,8 +1146,8 @@ pub mod safe {
 
     /// Create a new event (manual reset when `manual` is true). Returns 0 on failure.
     pub fn event_new(manual: bool) -> usize {
-        match EeTsEvent::create(&PlatHost, manual) {
-            Ok(e) => insert_slot(&SAFE_EVENTS, OwnedEvent(Some(e))),
+        match ScopedEvent::create(manual) {
+            Ok(e) => insert_slot(&SAFE_EVENTS, e),
             Err(_) => 0,
         }
     }
@@ -1143,7 +1160,7 @@ pub mod safe {
     /// Set (signal) an event.
     pub fn event_set(event: usize) -> i32 {
         match get_slot(&SAFE_EVENTS, event) {
-            Some(e) => e.0.as_deref().map_or(EE_TS_OK, |ev| ev.set(&PlatHost)),
+            Some(e) => e.set(&PlatHost),
             None => EE_TS_OK,
         }
     }
@@ -1151,7 +1168,7 @@ pub mod safe {
     /// Clear (reset) an event.
     pub fn event_clear(event: usize) -> i32 {
         match get_slot(&SAFE_EVENTS, event) {
-            Some(e) => e.0.as_deref().map_or(EE_TS_OK, |ev| ev.clear(&PlatHost)),
+            Some(e) => e.clear(&PlatHost),
             None => EE_TS_OK,
         }
     }
@@ -1159,14 +1176,14 @@ pub mod safe {
     /// Wait on a single event up to `timeout` ms.
     pub fn event_wait(event: usize, timeout: u32) -> i32 {
         match get_slot(&SAFE_EVENTS, event) {
-            Some(e) => e.0.as_deref().map_or(EE_TS_WAIT_FAILED, |ev| ev.wait(&PlatHost, timeout)),
+            Some(e) => e.wait(&PlatHost, timeout),
             None => EE_TS_WAIT_FAILED,
         }
     }
 
     /// Wait on any of `events` up to `timeout` ms.
     pub fn event_wait_any(events: &[usize], timeout: u32) -> i32 {
-        let arcs: Vec<Arc<OwnedEvent>> = {
+        let arcs: Vec<Arc<ScopedEvent>> = {
             let slots = SAFE_EVENTS.lock().unwrap_or_else(|e| e.into_inner());
             let mut out = Vec::with_capacity(events.len());
             for &id in events {
@@ -1177,14 +1194,14 @@ pub mod safe {
             }
             out
         };
-        let refs: Vec<&EeTsEvent> = arcs.iter().filter_map(|a| a.0.as_deref()).collect();
+        let refs: Vec<_> = arcs.iter().map(|a| -> &EeTsEvent { a }).collect();
         EeTsEvent::wait_any(&PlatHost, &refs, timeout)
     }
 
     /// Underlying platform handle (`TSEvent::GetHandle`), or 0 if `event == 0`.
     pub fn event_handle(event: usize) -> usize {
         match get_slot(&SAFE_EVENTS, event) {
-            Some(e) => e.0.as_deref().map_or(0, |ev| ev.handle() as usize),
+            Some(e) => e.handle() as usize,
             None => 0,
         }
     }

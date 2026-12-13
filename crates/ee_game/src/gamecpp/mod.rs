@@ -298,7 +298,6 @@ enum HostCmd<'a> {
     TimeOfDay(&'a mut ee_base::time::EeTimeOfDay),
     UckDispatch(usize, P, u64, i64, i64, *mut f32),
     WonCall(*const std::ffi::c_void, ee_won_lobby::wonnet::EeWonNetCall, isize),
-    QuitPreloadThread(*mut std::ffi::c_void, *mut std::ffi::c_void),
     EntryNewServer(u32),
     CommDelete(*mut std::ffi::c_void),
     #[cfg(not(test))]
@@ -313,8 +312,6 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     WindowOsOp(usize, u8),
     TsSectionFree(P),
-    #[cfg_attr(test, allow(dead_code))]
-    TsEventFree(P),
     EffectQueuesDraw(u32),
     UstringLoadFile(*mut ee_base::ustring::EeUString, P),
     #[cfg(not(test))]
@@ -392,10 +389,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_won_lobby::wonnet::ee_won_wonnet_call(won as *const _, call, a, 0, 0);
                 0
             }
-            HostCmd::QuitPreloadThread(thread, done) => {
-                startup::ee_gamecpp_startup_quit_thread(thread, done);
-                0
-            }
             HostCmd::EntryNewServer(adapter) => {
                 globals::set!(gCommunications, session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true));
                 0
@@ -448,10 +441,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             }
             HostCmd::TsSectionFree(sec) => {
                 ee_base::ts::ee_ts_section_free(core::ptr::with_exposed_provenance_mut(sec));
-                0
-            }
-            HostCmd::TsEventFree(ev) => {
-                ee_base::ts::ee_ts_event_free(core::ptr::with_exposed_provenance_mut(ev));
                 0
             }
             HostCmd::EffectQueuesDraw(kind) => {
@@ -1120,8 +1109,7 @@ pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
 
 /// Quits the data preloading thread.
 pub(crate) fn preload_shutdown() {
-    let pre = records::at_head_mut::<crate::preload::EePreloadFields>(globals::get!(gDataPreLoading) as P, 0);
-    exec_host(HostCmd::QuitPreloadThread(pre.mThread.cast(), pre.mThreadDone.cast()));
+    crate::preload::shutdown();
 }
 
 /// Sets music intensity and signals the music thread.
@@ -1357,14 +1345,6 @@ pub(crate) fn ts_event<'a>(ev: P) -> &'a ee_base::ts::EeTsEvent {
 pub(crate) fn ts_section_free(sec: P) {
     if sec != 0 {
         exec_host(HostCmd::TsSectionFree(sec));
-    }
-}
-
-/// Frees a live `EeTsEvent` handle (no-op if 0).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ts_event_free(ev: P) {
-    if ev != 0 {
-        exec_host(HostCmd::TsEventFree(ev));
     }
 }
 

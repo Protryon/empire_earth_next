@@ -195,8 +195,7 @@ fn camera_turn(offset: bool, immediate: bool) {
 
 /// `new EESEARust(kind, NULL, a...)` (an `EEAction*`).
 fn sea_new(kind: u32, a: [i32; 4]) -> usize {
-    // SAFETY: the maker's arguments
-    unsafe { sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), a.as_ptr()) as usize }
+    sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), a) as usize
 }
 
 /// The trigger-only save's file `FSFileSpec*` p0 (`SefxFile`).
@@ -374,11 +373,10 @@ mod sys {
 /// The unit tab's host ops and statements answered in Rust (were `ee_screenscpp_seunx` cases: `EE_SCREENS_SEUN_OP_*`
 /// with p0 the tab's control, `EE_SCREENS_SEUNX_*` with p0 the made object's out slot, p1 the object, p2 a second
 /// one); None for the C++ host's.
-pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     use crate::screens::editor_unit::*;
-    // SAFETY: p0 the statement's out slot where named
-    let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
+    let mut slot = |v: usize| *out = v;
     match op {
         // ---- the host ops
         EE_SCREENS_SEUN_OP_REDRAW => {
@@ -417,7 +415,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
         EE_SCREENS_SEUNX_R_RELEASED => return Some(Ffi.mouse_right_just_unpressed() as i32),
         EE_SCREENS_SEUNX_GET_UNIT => slot(Ffi.world_unit(i[0] as u32 as u64)),
         EE_SCREENS_SEUNX_PLAYER => slot(crate::gamecpp::records::g_player(i[0] as u32 as usize) as usize),
-        _ => return crate::screens::editor_seunx_direct::seunx(op, p, i, f),
+        _ => return crate::screens::editor_seunx_direct::seunx(op, p, i, f, out),
     }
     Some(0)
 }
@@ -428,80 +426,24 @@ pub(crate) fn see_on(kind: u32, object: usize) -> usize {
     sys::ee_screenscpp_see_wrap(e) as usize
 }
 
-/// The terrain tab's host ops and statements answered in Rust (were `ee_screenscpp_setnx` cases: p0 the control or
-/// the made object's out slot, p1 the form, the object or a control, p2 a second one); None for the C++ host's.
-pub(crate) fn setnx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_setnx::*;
-    use crate::screens::editor_terrain::*;
-    // SAFETY: p0 the statement's out slot where named
-    let slot = |v: usize| unsafe { *(ptr::<usize>(p[0])) = v };
-    unsafe {
-        match op {
-            // ---- the text (`sSetnxText`) and the radios made with it
-            EE_SCREENS_SETNX_STRING => get_string(i[0] as i64, &SETNX_TEXT),
-            EE_SCREENS_SETNX_TEXT => {
-                // the text's bytes (NUL-terminated; they live until the next string)
-                slot(SETNX_TEXT.lock().unwrap_or_else(|e| e.into_inner()).as_ptr() as usize)
-            }
-            // ---- the terrain types and terrains (ee_data's tables)
-            EE_SCREENS_SETN_OP_TYPE_TABLE | EE_SCREENS_SETNX_TT_GET => slot(terrain_type(i[0]) as usize),
-            EE_SCREENS_SETNX_TT_COUNT => {
-                return Some(ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::TerrainTypes) as i32)
-            }
-            EE_SCREENS_SETNX_TT_IN_EDITOR => {
-                let t = terrain_type(i[0]);
-                // SAFETY: a loaded terrain type's record
-                return Some((!t.is_null() && { (*t).mIsInEditor }) as i32);
-            }
-            EE_SCREENS_SETNX_T_COUNT => return Some(ee_data::db_tables::terrains().len() as i32),
-            EE_SCREENS_SETNX_T_IN_EDITOR => {
-                let t = terrain(i[0]);
-                // SAFETY: a loaded terrain's record
-                return Some((!t.is_null() && { (*t).mIsInEditor }) as i32);
-            }
-            _ => return crate::screens::editor_sorted::setnx(op, p, i, f),
-        }
-    }
-    Some(0)
-}
-
-/// `EETerrainTypeTable::Get(index)`: the terrain type `index`, NULL past the list.
-fn terrain_type(index: i32) -> *const ee_data::tables::EeDataTerrainTypeFields {
-    use ee_data::tables::{ee_data_list_count, ee_data_list_get, EeDataList};
-    let k = index as u32 as usize;
-    if k < ee_data_list_count(EeDataList::TerrainTypes) {
-        ee_data_list_get(EeDataList::TerrainTypes, k) as *const ee_data::tables::EeDataTerrainTypeFields
-    } else {
-        core::ptr::null()
-    }
-}
-
-/// `EETerrainTable::Get(index)`: the loaded terrain `index`, NULL past the table or for an entry with a negative id.
-fn terrain(index: i32) -> *const ee_data::tables::EeDataTerrainFields {
-    let t = ee_data::db_tables::terrains().at(index as u32 as usize) as *const ee_data::tables::EeDataTerrainFields;
-    // SAFETY: a loaded terrain's record (its first base)
-    if t.is_null() || unsafe { (*t).mID } < 0 {
-        core::ptr::null()
-    } else {
-        t
-    }
-}
-
 /// Map table discovery, random seed and whole-map actions.
 pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_map::EE_SCREENS_SEMP_OP_TERRAIN_COUNT;
     use crate::screens::editor_tabsx::*;
     use crate::screens::editor_whole::{EE_SCREENS_SEW_BLANK_MAP, EE_SCREENS_SEW_RANDOM_MAP};
     use ee_base::random::{ee_urandom_generate_int, EeURandom};
-    let t = || terrain(i[0]);
+    let t = || super::editor_setnx::terrain(i[0] as u32 as usize);
     unsafe {
         match op {
             EE_SCREENS_SEMP_OP_TERRAIN_COUNT => return Some(ee_data::db_tables::terrains().len() as i32),
-            EE_SCREENS_SEMPX_TERRAIN_EXISTS => return Some(!t().is_null() as i32),
-            // SAFETY (the three): the loaded terrain i0 (the composer asked EXISTS first)
-            EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR => return Some({ (*t()).mIsInEditor } as i32),
-            EE_SCREENS_SEMPX_TERRAIN_ID => return Some({ (*t()).mID } as i32),
-            EE_SCREENS_SEMPX_TERRAIN_NAME => return Some({ (*t()).mNameID } as i32),
+            EE_SCREENS_SEMPX_TERRAIN_EXISTS => return Some(t().is_some() as i32),
+            EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR => {
+                return Some(t().is_some_and(|row| crate::gamecpp::records::terrain(row.table).mIsInEditor) as i32)
+            }
+            EE_SCREENS_SEMPX_TERRAIN_ID => return t().map(|row| row.id),
+            EE_SCREENS_SEMPX_TERRAIN_NAME => {
+                return t().map(|row| crate::gamecpp::records::terrain(row.table).mNameID as i32)
+            }
             EE_SCREENS_SEMPX_BLANK_MAP => {
                 Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0]))
             }
@@ -547,13 +489,8 @@ pub(crate) fn sepx(op: u32, p: [usize; 3]) -> Option<i32> {
     Some(0)
 }
 
-// ---- the editor statement hosts' texts (once `gSefxText`, the form's and its tabs', and the terrain tab's
-// `sSetnxText`): NUL-terminated
-
 /// `gSefxText`.
 static SEFX_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-/// `sSetnxText`.
-static SETNX_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 /// The text, NUL-terminated (an empty one before its first string).
 fn text_of(text: &Mutex<Vec<u8>>) -> Vec<u8> {
     let t = text.lock().unwrap_or_else(|e| e.into_inner()).clone();

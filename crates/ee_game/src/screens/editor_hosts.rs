@@ -49,32 +49,6 @@ fn names_get(which: u32) -> i32 {
     count
 }
 
-/// The `n` bytes at `p` up to a NUL (`UWideString(std::string(p, n).c_str())`).
-///
-/// # Safety
-/// `p` holds `n` bytes (or `n` is not positive).
-unsafe fn bytes(p: usize, n: i32) -> Vec<u8> {
-    if n <= 0 || p == 0 {
-        return Vec::new();
-    }
-    // SAFETY: the contract
-    let b = unsafe { core::slice::from_raw_parts(p as *const u8, n as usize) };
-    b[..b.iter().position(|&c| c == 0).unwrap_or(b.len())].to_vec()
-}
-
-/// A text into the buffer `p` of `capacity` bytes (`EESEWrite`): its whole length.
-///
-/// # Safety
-/// `p` holds `capacity` bytes.
-unsafe fn write(p: usize, capacity: i32, t: &[u8]) -> i32 {
-    let n = t.len().min(capacity.max(0) as usize);
-    if n > 0 {
-        // SAFETY: the contract
-        unsafe { core::ptr::copy_nonoverlapping(t.as_ptr(), p as *mut u8, n) };
-    }
-    t.len() as i32
-}
-
 /// The editor's tab group `group`'s tab (`GetTab`).
 fn tab(group: i32) -> usize {
     calls::segr_tab(super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_GROUP + group as u32))
@@ -304,34 +278,31 @@ fn seetx_set(op: u32, i: &[i32; 4]) -> Option<i32> {
 }
 
 /// Remaining shared effect and condition operations.
-pub(crate) fn seet(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> i32 {
-    // SAFETY: (every arm) the op's contract: p2 a buffer of i1 bytes where named
-    unsafe {
-        match op {
-            EE_SCREENS_SEET_OP_NAME => {
-                let t = NAMES.with_borrow(|n| n[i[2] as usize].clone());
-                write(p[2], i[1], &t)
-            }
-            EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
-                crate::screens::editor_form_ffi::set_trigger_text(
-                    op == EE_SCREENS_SEET_OP_SET_TEXT_BOX,
-                    &bytes(p[2], i[2]),
-                );
-                0
-            }
-            EE_SCREENS_SEET_OP_NAME_BOX => {
-                write(p[2], i[1], &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
-            }
-            EE_SCREENS_SEET_OP_PLAYER_COUNT => {
-                let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
-                calls::with_players(players, |tab, _| tab.player_count()) as i32
-            }
-            EE_SCREENS_SEET_OP_CALAMITY_COUNT => {
-                crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager())
-                    .mCalamityClasses
-                    .len() as i32
-            }
-            _ => crate::screens::editor_more_direct::seet(op, i).unwrap_or(0),
+pub(crate) fn seet(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &mut [i32; 4]) -> i32 {
+    match op {
+        EE_SCREENS_SEET_OP_NAME => {
+            let t = NAMES.with_borrow(|n| n[i[2] as usize].clone());
+            call.write(&t)
         }
+        EE_SCREENS_SEET_OP_SET_NAME_BOX | EE_SCREENS_SEET_OP_SET_TEXT_BOX => {
+            crate::screens::editor_form_ffi::set_trigger_text(
+                op == EE_SCREENS_SEET_OP_SET_TEXT_BOX,
+                call.input.split(|&c| c == 0).next().unwrap_or_default(),
+            );
+            0
+        }
+        EE_SCREENS_SEET_OP_NAME_BOX => {
+            call.write(&crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
+        }
+        EE_SCREENS_SEET_OP_PLAYER_COUNT => {
+            let players = tab(EE_SCREENS_SE_EDITOR_TAB_PLAYERS);
+            calls::with_players(players, |tab, _| tab.player_count()) as i32
+        }
+        EE_SCREENS_SEET_OP_CALAMITY_COUNT => {
+            crate::gamecpp::calamity_objects::mgr(crate::gamecpp::calamity_objects::calamity_manager())
+                .mCalamityClasses
+                .len() as i32
+        }
+        _ => crate::screens::editor_more_direct::seet(op, i).unwrap_or(0),
     }
 }

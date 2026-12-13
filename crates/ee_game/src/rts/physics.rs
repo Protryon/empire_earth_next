@@ -18,7 +18,8 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use ee_base::shim::ShimOut;
 
-use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer, EeCxxTsEvent, EeCxxTsSection, EeCxxTsThread};
+use crate::rts::{EeCxxRtsGraphics, EeCxxTimeTimer, EeCxxTsSection};
+use ee_base::ts::{EeTsEvent, EeTsThread};
 
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class.
 #[repr(C)]
@@ -47,11 +48,11 @@ pub struct EeRtsPhysicsFields {
     /// the ctor's graphics (the loop sets its `mRenderNow`)
     pub mGraphics: *mut EeCxxRtsGraphics,
     /// `CreateThread(this->mThread, RTSPhysics::Main, this)` (the game posts 0x502/0x503 through it)
-    pub mThread: *mut EeCxxTsThread,
-    pub mThreadCreated: *mut EeCxxTsEvent,
-    pub mStartThreadMainLoop: *mut EeCxxTsEvent,
-    pub mThreadDone: *mut EeCxxTsEvent,
-    pub mTimerTick: *mut EeCxxTsEvent,
+    pub mThread: *mut EeTsThread,
+    pub mThreadCreated: Option<Box<EeTsEvent>>,
+    pub mStartThreadMainLoop: Option<Box<EeTsEvent>>,
+    pub mThreadDone: Option<Box<EeTsEvent>>,
+    pub mTimerTick: Option<Box<EeTsEvent>>,
     /// the ctor's timer
     pub mTimer: *mut EeCxxTimeTimer,
     pub mServerMessageQueueLock: *mut EeCxxTsSection,
@@ -83,13 +84,9 @@ ee_base::cpp_shims! {
     trait PhysicsCpp;
     fn fields(physics: usize) -> *mut EeRtsPhysicsFields = rust::f;
     fn thread_slot(physics: usize) -> *mut *mut c_void = rust::thread_slot;
-    fn created_slot(physics: usize) -> *mut *mut c_void = rust::created_slot;
-    fn start_slot(physics: usize) -> *mut *mut c_void = rust::start_slot;
-    fn done_slot(physics: usize) -> *mut *mut c_void = rust::done_slot;
-    fn tick_slot(physics: usize) -> *mut *mut c_void = rust::tick_slot;
     fn lock_slot(physics: usize) -> *mut *mut c_void = rust::lock_slot;
     fn set_graphics(physics: usize, graphics: usize) = rust::set_graphics;
-    fn render_now(physics: usize) -> *mut c_void = rust::render_now;
+    fn signal_render_now(physics: usize) = rust::signal_render_now;
     fn set_timer(physics: usize, timer: usize) = rust::set_timer;
     fn timer(physics: usize) -> *mut c_void = rust::timer;
     fn thread_name() -> *const c_char = rust::thread_name;
@@ -172,30 +169,14 @@ pub(crate) mod rust {
     pub fn thread_slot(physics: usize) -> *mut *mut c_void {
         core::ptr::from_mut(&mut p(physics).mThread).cast()
     }
-    pub fn created_slot(physics: usize) -> *mut *mut c_void {
-        core::ptr::from_mut(&mut p(physics).mThreadCreated).cast()
-    }
-    pub fn start_slot(physics: usize) -> *mut *mut c_void {
-        core::ptr::from_mut(&mut p(physics).mStartThreadMainLoop).cast()
-    }
-    pub fn done_slot(physics: usize) -> *mut *mut c_void {
-        core::ptr::from_mut(&mut p(physics).mThreadDone).cast()
-    }
-    pub fn tick_slot(physics: usize) -> *mut *mut c_void {
-        core::ptr::from_mut(&mut p(physics).mTimerTick).cast()
-    }
     pub fn lock_slot(physics: usize) -> *mut *mut c_void {
         core::ptr::from_mut(&mut p(physics).mServerMessageQueueLock).cast()
     }
     pub fn set_graphics(physics: usize, graphics: usize) {
         p(physics).mGraphics = core::ptr::with_exposed_provenance_mut(graphics);
     }
-    pub fn render_now(physics: usize) -> *mut c_void {
-        let graphics = p(physics).mGraphics as usize;
-        let g = crate::rts::graphics::GraphicsCpp::fields(&mut ee_base::shim::ShimFfi, graphics);
-        crate::gamecpp::records::at_head_mut::<crate::rts::graphics::EeRtsGraphicsFields>(g as usize, 0)
-            .mRenderNow
-            .cast()
+    pub fn signal_render_now(physics: usize) {
+        crate::rts::graphics::signal_render_now(p(physics).mGraphics as usize);
     }
     pub fn set_timer(physics: usize, timer: usize) {
         p(physics).mTimer = core::ptr::with_exposed_provenance_mut(timer);
@@ -283,11 +264,11 @@ pub(crate) mod rust {
 /// The platform's calls (the Rust Thread System, Time Manager and simulation flags), a trait so that the tests can
 /// stand in for them.
 pub trait PhysicsPlat {
-    fn event_new(&mut self, slot: &mut *mut c_void, manual: bool) -> i32;
-    fn event_free(&mut self, event: *mut c_void);
-    fn event_set(&mut self, event: *mut c_void);
-    fn event_clear(&mut self, event: *mut c_void);
-    fn event_wait(&mut self, event: *mut c_void, timeout: u32) -> i32;
+    fn event_new(&mut self, slot: &mut Option<Box<EeTsEvent>>, manual: bool) -> i32;
+    fn event_free(&mut self, event: Option<Box<EeTsEvent>>);
+    fn event_set(&mut self, event: Option<&EeTsEvent>);
+    fn event_clear(&mut self, event: Option<&EeTsEvent>);
+    fn event_wait(&mut self, event: Option<&EeTsEvent>, timeout: u32) -> i32;
     fn section_new(&mut self, slot: &mut *mut c_void);
     fn section_enter(&mut self, section: *mut c_void);
     fn section_leave(&mut self, section: *mut c_void);
@@ -301,7 +282,7 @@ pub trait PhysicsPlat {
     fn timer_start(&mut self, timer: *mut c_void) -> i32;
     fn timer_set_interval(&mut self, timer: *mut c_void, interval: u32);
     fn timer_set_type(&mut self, timer: *mut c_void, kind: u32);
-    fn timer_set_event(&mut self, timer: *mut c_void, event: *mut c_void);
+    fn timer_set_event(&mut self, timer: *mut c_void, event: Option<&EeTsEvent>);
     fn fp_precision53(&mut self);
     fn fp_check53(&mut self);
     fn time(&mut self) -> u32;
@@ -391,13 +372,13 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     default_ticks_per_second: i32,
     priority: i32,
 ) {
-    let r = p.event_new(slot_ref(c.created_slot(physics)), true);
+    let r = p.event_new(&mut pf(c, physics).mThreadCreated, true);
     p.verify(r == OK, 49, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
-    let r = p.event_new(slot_ref(c.done_slot(physics)), true);
+    let r = p.event_new(&mut pf(c, physics).mThreadDone, true);
     p.verify(r == OK, 50, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
-    let r = p.event_new(slot_ref(c.start_slot(physics)), true);
+    let r = p.event_new(&mut pf(c, physics).mStartThreadMainLoop, true);
     p.verify(r == OK, 51, b"TSScheduler::CreateEvent(this->mStartThreadMainLoop) == keseOK");
-    let r = p.event_new(slot_ref(c.tick_slot(physics)), false);
+    let r = p.event_new(&mut pf(c, physics).mTimerTick, false);
     p.verify(r == OK, 52, b"TSScheduler::CreateEvent(this->mTimerTick,false) == keseOK");
     {
         let f = pf(c, physics);
@@ -417,7 +398,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     let t = c.timer(physics);
     p.timer_stop(t);
     p.timer_set_type(t, 1);
-    p.timer_set_event(t, *slot_ref(c.tick_slot(physics)));
+    p.timer_set_event(t, pf(c, physics).mTimerTick.as_deref());
     let interval = pf(c, physics).mTimerInterval;
     p.timer_set_interval(t, interval);
     pf(c, physics).mSlowPlayback = true;
@@ -426,7 +407,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
     let thread = *slot_ref(c.thread_slot(physics));
     let r = p.thread_set_priority(thread, priority);
     p.verify(r == OK, 82, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
-    p.event_wait(*slot_ref(c.created_slot(physics)), u32::MAX);
+    p.event_wait(pf(c, physics).mThreadCreated.as_deref(), u32::MAX);
     p.thread_set_name(thread, c.thread_name());
     p.section_new(slot_ref(c.lock_slot(physics)));
     let lock = *slot_ref(c.lock_slot(physics));
@@ -437,10 +418,10 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
 /// dereferenced under their lock, the lock destroyed.
 pub fn destruct<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize) {
     p.timer_stop(c.timer(physics));
-    p.event_free(*slot_ref(c.created_slot(physics)));
-    p.event_free(*slot_ref(c.done_slot(physics)));
-    p.event_free(*slot_ref(c.start_slot(physics)));
-    p.event_free(*slot_ref(c.tick_slot(physics)));
+    p.event_free(pf(c, physics).mThreadCreated.take());
+    p.event_free(pf(c, physics).mThreadDone.take());
+    p.event_free(pf(c, physics).mStartThreadMainLoop.take());
+    p.event_free(pf(c, physics).mTimerTick.take());
     p.thread_free(*slot_ref(c.thread_slot(physics)));
     let lock = *slot_ref(c.lock_slot(physics));
     p.section_enter(lock);
@@ -584,7 +565,7 @@ pub fn handle_message<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physi
         0x402 | 0x403 => {
             pf(c, physics).set_timer_running(false);
             p.timer_stop(c.timer(physics));
-            p.event_clear(*slot_ref(c.tick_slot(physics)));
+            p.event_clear(pf(c, physics).mTimerTick.as_deref());
             if message == 0x403 {
                 let default_tps = pf(c, physics).mDefaultTicksPerSecond;
                 set_speed(c, p, physics, 1.0 / default_tps as f32);
@@ -599,7 +580,7 @@ pub fn handle_message<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physi
                 f.mTicksRun = 0;
                 f.clear_ticks_owed();
             }
-            p.event_clear(*slot_ref(c.tick_slot(physics)));
+            p.event_clear(pf(c, physics).mTimerTick.as_deref());
             p.timer_start(c.timer(physics));
             pf(c, physics).set_timer_running(true);
         }
@@ -623,8 +604,8 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
     let stop = |c: &mut C| pf(c, physics).mStopThread.load(Ordering::Acquire);
     let running = |c: &mut C| pf(c, physics).timer_running();
     let owed = |c: &mut C| pf(c, physics).mTicksOwed.load(Ordering::Relaxed);
-    p.event_set(*slot_ref(c.created_slot(physics)));
-    p.event_wait(*slot_ref(c.start_slot(physics)), u32::MAX);
+    p.event_set(pf(c, physics).mThreadCreated.as_deref());
+    p.event_wait(pf(c, physics).mStartThreadMainLoop.as_deref(), u32::MAX);
     p.fp_precision53();
     while !stop(c) {
         let thread = *slot_ref(c.thread_slot(physics));
@@ -667,7 +648,7 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
                 pf(c, physics).mTicksOwed.fetch_add(ticks - 1, Ordering::Relaxed);
             }
             loop {
-                let r = p.event_wait(*slot_ref(c.tick_slot(physics)), 3000);
+                let r = p.event_wait(pf(c, physics).mTimerTick.as_deref(), 3000);
                 last_time = p.time();
                 if r == WAIT_TIMEOUT {
                     let t = c.timer(physics);
@@ -702,15 +683,15 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
                     pf(c, physics).finish_tick();
                 }
             }
-            p.event_set(c.render_now(physics));
+            c.signal_render_now(physics);
             c.unlock(physics);
         } else {
             c.idle(physics);
-            p.event_set(c.render_now(physics));
+            c.signal_render_now(physics);
             p.sleep(1);
         }
     }
-    p.event_set(*slot_ref(c.done_slot(physics)));
+    p.event_set(pf(c, physics).mThreadDone.as_deref());
     0
 }
 
@@ -730,9 +711,6 @@ pub struct Plat;
 
 #[cfg(not(test))]
 impl Plat {
-    fn event(event: *mut c_void) -> &'static ee_base::ts::EeTsEvent {
-        crate::gamecpp::records::at_head_mut(event as usize, 0)
-    }
     fn section(section: *mut c_void) -> &'static ee_base::ts::EeTsSection {
         crate::gamecpp::records::at_head_mut(section as usize, 0)
     }
@@ -743,27 +721,28 @@ impl Plat {
 
 #[cfg(not(test))]
 impl PhysicsPlat for Plat {
-    fn event_new(&mut self, slot: &mut *mut c_void, manual: bool) -> i32 {
+    fn event_new(&mut self, slot: &mut Option<Box<EeTsEvent>>, manual: bool) -> i32 {
         match ee_base::ts::EeTsEvent::create(&ee_base::ts::PlatHost, manual) {
             Ok(ev) => {
-                *slot = Box::into_raw(ev).cast();
+                *slot = Some(ev);
                 OK
             }
             Err(code) => code,
         }
     }
-    fn event_free(&mut self, event: *mut c_void) {
-        // SAFETY: an event the constructor made
-        crate::gamecpp::ts_event_free(event as usize)
+    fn event_free(&mut self, event: Option<Box<EeTsEvent>>) {
+        if let Some(event) = event {
+            event.destroy(&ee_base::ts::PlatHost);
+        }
     }
-    fn event_set(&mut self, event: *mut c_void) {
-        Self::event(event).set(&ee_base::ts::PlatHost);
+    fn event_set(&mut self, event: Option<&EeTsEvent>) {
+        event.expect("constructed physics event").set(&ee_base::ts::PlatHost);
     }
-    fn event_clear(&mut self, event: *mut c_void) {
-        Self::event(event).clear(&ee_base::ts::PlatHost);
+    fn event_clear(&mut self, event: Option<&EeTsEvent>) {
+        event.expect("constructed physics event").clear(&ee_base::ts::PlatHost);
     }
-    fn event_wait(&mut self, event: *mut c_void, timeout: u32) -> i32 {
-        Self::event(event).wait(&ee_base::ts::PlatHost, timeout)
+    fn event_wait(&mut self, event: Option<&EeTsEvent>, timeout: u32) -> i32 {
+        event.expect("constructed physics event").wait(&ee_base::ts::PlatHost, timeout)
     }
     fn section_new(&mut self, slot: &mut *mut c_void) {
         *slot = ee_base::ts::ee_ts_section_new().cast();
@@ -819,8 +798,8 @@ impl PhysicsPlat for Plat {
     fn timer_set_type(&mut self, timer: *mut c_void, kind: u32) {
         ee_base::time::timer_set_type(ee_base::time::TimerId(timer as usize), kind);
     }
-    fn timer_set_event(&mut self, timer: *mut c_void, event: *mut c_void) {
-        let handle = if event.is_null() { core::ptr::null_mut() } else { Self::event(event).handle() };
+    fn timer_set_event(&mut self, timer: *mut c_void, event: Option<&EeTsEvent>) {
+        let handle = event.map_or(core::ptr::null_mut(), EeTsEvent::handle);
         ee_base::time::timer_set_event(ee_base::time::TimerId(timer as usize), handle.cast());
     }
     fn fp_precision53(&mut self) {
@@ -937,21 +916,21 @@ mod tests {
         }
     }
     impl PhysicsPlat for FakePlat<'_> {
-        fn event_new(&mut self, slot: &mut *mut c_void, manual: bool) -> i32 {
+        fn event_new(&mut self, slot: &mut Option<Box<EeTsEvent>>, manual: bool) -> i32 {
             self.note(format!("event_new({manual})"));
-            *slot = 0x100 as *mut c_void;
+            *slot = None;
             0
         }
-        fn event_free(&mut self, _e: *mut c_void) {
+        fn event_free(&mut self, _e: Option<Box<EeTsEvent>>) {
             self.note("event_free".into());
         }
-        fn event_set(&mut self, e: *mut c_void) {
-            self.note(format!("event_set({:x})", e as usize));
+        fn event_set(&mut self, _e: Option<&EeTsEvent>) {
+            self.note("event_set".into());
         }
-        fn event_clear(&mut self, _e: *mut c_void) {
+        fn event_clear(&mut self, _e: Option<&EeTsEvent>) {
             self.note("event_clear".into());
         }
-        fn event_wait(&mut self, _e: *mut c_void, t: u32) -> i32 {
+        fn event_wait(&mut self, _e: Option<&EeTsEvent>, t: u32) -> i32 {
             self.note(format!("event_wait({t})"));
             if self.waits.is_empty() {
                 0
@@ -1005,7 +984,7 @@ mod tests {
         fn timer_set_type(&mut self, _t: *mut c_void, k: u32) {
             self.note(format!("timer_type({k})"));
         }
-        fn timer_set_event(&mut self, _t: *mut c_void, _e: *mut c_void) {
+        fn timer_set_event(&mut self, _t: *mut c_void, _e: Option<&EeTsEvent>) {
             self.note("timer_event".into());
         }
         fn fp_precision53(&mut self) {}
@@ -1048,22 +1027,20 @@ mod tests {
             mSlowPlayback: false,
             mGraphics: core::ptr::null_mut(),
             mThread: core::ptr::null_mut(),
-            mThreadCreated: core::ptr::null_mut(),
-            mStartThreadMainLoop: core::ptr::null_mut(),
-            mThreadDone: core::ptr::null_mut(),
-            mTimerTick: core::ptr::null_mut(),
+            mThreadCreated: None,
+            mStartThreadMainLoop: None,
+            mThreadDone: None,
+            mTimerTick: None,
             mTimer: core::ptr::null_mut(),
             mServerMessageQueueLock: core::ptr::null_mut(),
         })
     }
 
     /// A fake whose `fields` is the record and whose slots are cells.
-    fn fake(f: &mut EeRtsPhysicsFields, slots: &mut [*mut c_void; 6]) -> ShimFake {
+    fn fake(f: &mut EeRtsPhysicsFields, slots: &mut [*mut c_void; 2]) -> ShimFake {
         let mut c = ShimFake::default();
         c.answer("fields", &[f as *mut _ as i64; 64]);
-        for (i, name) in
-            ["thread_slot", "created_slot", "start_slot", "done_slot", "tick_slot", "lock_slot"].into_iter().enumerate()
-        {
+        for (i, name) in ["thread_slot", "lock_slot"].into_iter().enumerate() {
             c.answer(name, &[&mut slots[i] as *mut _ as i64; 64]);
         }
         c
@@ -1072,7 +1049,7 @@ mod tests {
     #[test]
     fn construction_makes_the_events_timer_thread_and_lock_in_order() {
         let mut f = record();
-        let mut slots = [core::ptr::null_mut(); 6];
+        let mut slots = [core::ptr::null_mut(); 2];
         let mut c = fake(&mut f, &mut slots);
         let log = std::cell::RefCell::new(Vec::new());
         let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
@@ -1092,7 +1069,7 @@ mod tests {
     #[test]
     fn load_stops_at_the_first_error_and_resets_the_timer() {
         let mut f = record();
-        let mut slots = [core::ptr::null_mut(); 6];
+        let mut slots = [core::ptr::null_mut(); 2];
         let mut c = fake(&mut f, &mut slots);
         c.out("read_ulong", 77).out("read_ulong", 5);
         c.answer("read_bool", &[0, 4]);
@@ -1121,7 +1098,7 @@ mod tests {
     fn save_writes_ten_fields_and_stops_at_an_error() {
         let mut f = record();
         f.mL28 = 4;
-        let mut slots = [core::ptr::null_mut(); 6];
+        let mut slots = [core::ptr::null_mut(); 2];
         let mut c = fake(&mut f, &mut slots);
         c.answer("random_seed", &[99]);
         assert_eq!(save(&mut c, 1, 2), 0);
@@ -1139,7 +1116,7 @@ mod tests {
     #[test]
     fn set_speed_and_messages() {
         let mut f = record();
-        let mut slots = [core::ptr::null_mut(); 6];
+        let mut slots = [core::ptr::null_mut(); 2];
         let mut c = fake(&mut f, &mut slots);
         let log = std::cell::RefCell::new(Vec::new());
         let mut p = FakePlat { log: &log, waits: vec![], receives: vec![], times: vec![], sim: false };
@@ -1168,6 +1145,7 @@ mod tests {
     #[test]
     fn completing_a_tick_after_a_ui_reset_leaves_zero_debt() {
         use core::mem::offset_of;
+        assert_eq!(core::mem::size_of::<Option<Box<EeTsEvent>>>(), core::mem::size_of::<usize>());
         assert_eq!(offset_of!(EeRtsPhysicsFields, mTicksOwed), 24);
         assert_eq!(offset_of!(EeRtsPhysicsFields, mStopThread), 32);
         assert_eq!(offset_of!(EeRtsPhysicsFields, mSlowPlayback), 33);
@@ -1185,13 +1163,12 @@ mod tests {
         let mut f = record();
         f.set_timer_running(true);
         f.mTimerInterval = 10;
-        let mut slots = [core::ptr::null_mut(); 6];
+        let mut slots = [core::ptr::null_mut(); 2];
         let mut c = fake(&mut f, &mut slots);
         c.answer("ee_physics", &[1, 1]);
         c.answer("ticks_to_process", &[5, 5, 5, 5]);
         c.answer("cts_processed", &[3]);
         c.answer("current_ct", &[4]);
-        c.answer("render_now", &[0x55]);
         let log = std::cell::RefCell::new(Vec::new());
         // no message; the time 35 after 0 at an interval of 10 is 3 ticks: 2 owed late
         let mut p = FakePlat { log: &log, waits: vec![0], receives: vec![(1, 0)], times: vec![35, 40], sim: false };
@@ -1202,7 +1179,7 @@ mod tests {
         assert_eq!(f.mTicksRun, 2);
         // 2 owed late + 1, two run: 1 left
         assert_eq!(f.mTicksOwed.load(Ordering::Relaxed), 1);
-        assert!(log.borrow().iter().any(|l| l == "plat:event_set(55)"));
+        assert_eq!(pass.inner.count("signal_render_now"), 1);
     }
 
     /// The fake, with `unlock` ending the loop (sets the stop flag) so that one pass runs.
@@ -1218,13 +1195,9 @@ mod tests {
         forward! {
             fields(physics: usize) -> *mut EeRtsPhysicsFields;
             thread_slot(physics: usize) -> *mut *mut c_void;
-            created_slot(physics: usize) -> *mut *mut c_void;
-            start_slot(physics: usize) -> *mut *mut c_void;
-            done_slot(physics: usize) -> *mut *mut c_void;
-            tick_slot(physics: usize) -> *mut *mut c_void;
             lock_slot(physics: usize) -> *mut *mut c_void;
             set_graphics(physics: usize, graphics: usize);
-            render_now(physics: usize) -> *mut c_void;
+            signal_render_now(physics: usize);
             set_timer(physics: usize, timer: usize);
             timer(physics: usize) -> *mut c_void;
             thread_name() -> *const c_char;

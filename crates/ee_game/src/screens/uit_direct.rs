@@ -39,7 +39,6 @@ pub(crate) enum Rec {
     MainForm = 9,
     MainFormObjects = 10,
     Action = 11,
-    ButtonObject = 14,
     SelectedGroup = 16,
     // 17: a ghost unit's record (ghosts are the world's, read by id since the simids lane)
     // 18: the scenario intro's manager (Rust-made since LLE/UI round 13: form_managers.rs)
@@ -49,7 +48,7 @@ pub(crate) enum Rec {
 }
 
 /// The record `T` of kind `kind` in the typed object pointer `o`.
-pub(crate) fn rec_ptr<T>(o: Cpp, kind: Rec) -> *mut T {
+fn rec_ptr<T>(o: Cpp, kind: Rec) -> *mut T {
     #[cfg(not(test))]
     let off = crate::screens::ui_make::rec_offset(kind);
     #[cfg(test)]
@@ -63,16 +62,6 @@ pub(crate) fn rec_ptr<T>(o: Cpp, kind: Rec) -> *mut T {
 /// The record `T` of kind `kind` in the object `o`.
 pub(crate) fn rec<T>(o: usize, kind: Rec) -> *mut T {
     rec_ptr(ui(o), kind)
-}
-
-/// `o`'s record of kind `$kind` read or written from a typed [`Cpp`] pointer: `$e` over `r`.
-macro_rules! with_rec_ptr {
-    ($o:expr, $kind:ident, $t:ty, |$r:ident| $e:expr) => {{
-        // SAFETY: the caller's contract: `o` a live object pointer of the kind's class, whose record is at the offset
-        let $r: &mut $t =
-            unsafe { &mut *$crate::screens::uit_direct::rec_ptr::<$t>($o, $crate::screens::uit_direct::Rec::$kind) };
-        $e
-    }};
 }
 
 /// `o`'s record of kind `$kind` read or written: `$e` over `r`.
@@ -122,15 +111,14 @@ pub(crate) fn mf_current_group(rec: &FormCallHead) -> u32 {
     with_rec!(call_form(rec), MainForm, MfF, |r| r.mCurrentGroup as u32)
 }
 pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
-    rec.o.mPicked = core::ptr::null_mut()
+    rec.o.mPicked = None
 }
 pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
-    rec.o.mCaster = core::ptr::null_mut()
+    rec.o.mCaster = None
 }
 /// `MF(rec)->mBuild`'s technology (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
-    let build = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild);
-    with_rec_ptr!(build, Action, GaF, |r| r.mTechnology as i64)
+    with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild.fields().mTechnology as i64)
 }
 pub(crate) fn quick_save_set_load(action: usize) {
     with_rec!(action, Action, GaF, |r| r.mIsLoad = true)
@@ -142,7 +130,7 @@ pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
 }
 /// The status box call's unit (`(int64_t)mUnit`).
 pub(crate) fn status_box_unit(call: &BoxCallHead) -> i64 {
-    call.o.mUnit as i64
+    crate::gamecpp::records::unit_handle_opt(call.o.mUnit) as i64
 }
 // ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
@@ -247,7 +235,7 @@ macro_rules! node_data {
 
 /// The call record's picked unit (`R(rec)->mPicked`).
 fn call_picked(rec: &FormCallHead) -> usize {
-    rec.o.mPicked as usize
+    crate::gamecpp::records::unit_handle_opt(rec.o.mPicked)
 }
 
 /// The status box call's unit (`SBC(call).mUnit`).
@@ -421,30 +409,31 @@ pub(crate) fn ui_mute_in_background() -> bool {
 
 // ---- the button objects', the dialog messages', the selected groups' and the ghosts' records (`EE_REC` rows)
 
-use ee_data::tables::EeDataButtonFields as ButtonF;
+use crate::gamecpp::db_media::EeGameButton;
 use ee_sim::units::obj_fields::EeUnitsGhostFields as GhostF;
 
+/// Snapshot only a registered button's database fields. Tech nodes can
+/// outlive a table entry and must not retain a borrowed `EeGameButton`.
+pub(crate) fn button_fields(object: usize) -> Option<ee_data::tables::EeDataButtonFields> {
+    if !ee_data::db_tables::buttons().contains(object as u64) {
+        return None;
+    }
+    // SAFETY: button entries are live EeGameButton records on the HUD thread.
+    Some(unsafe { (*(object as *const EeGameButton)).fields })
+}
 pub(crate) fn mg_object_position(object: usize) -> i64 {
-    with_rec!(object, ButtonObject, ButtonF, |r| r.mPosition as i64)
+    button_fields(object).map_or(0, |r| r.mPosition as i64)
 }
 pub(crate) fn mg_object_id(object: usize) -> i64 {
-    with_rec!(object, ButtonObject, ButtonF, |r| r.mID as i64)
+    button_fields(object).map_or(0, |r| r.mID as i64)
 }
 
-/// `R(rec)->mMessage` (an `EESMDialogMessage*`).
-fn call_message(rec: &FormCallHead) -> usize {
-    rec.o.mMessage as usize
-}
 pub(crate) fn mf_info_unit_type(rec: &FormCallHead) -> u32 {
-    ee_sim::ids::ScenarioMessageId::from_raw(call_message(rec) as u64)
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mUnitType as u32))
-        .unwrap_or(0)
+    rec.o.mMessage.and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mUnitType as u32)).unwrap_or(0)
 }
 /// `(int64_t)mDuration` (an `unsigned long`).
 pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
-    ee_sim::ids::ScenarioMessageId::from_raw(call_message(rec) as u64)
-        .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mDuration as i64))
-        .unwrap_or(0)
+    rec.o.mMessage.and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mDuration as i64)).unwrap_or(0)
 }
 
 use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;
@@ -548,22 +537,20 @@ pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
 // ---- the call records' pointers (`R(rec)`, `CR(ctx)`, `UMCALL(call)`), the main group's mode, the form's, the
 // improvement button's, the status button's and the mini map's records, the camera's zoom (LLE/UI round 4, fork D)
 
-use crate::screens::main_form_fields::EeScreensMainGroupFields as GroupFields;
-
 pub(crate) fn mf_has_wall(rec: &FormCallHead) -> bool {
     !rec.o.mWall.is_null()
 }
 pub(crate) fn mf_first_clear(rec: &mut FormCallHead) {
-    rec.o.mFirst = core::ptr::null_mut()
+    rec.o.mFirst = None
 }
 pub(crate) fn mf_has_first(rec: &FormCallHead) -> bool {
-    !rec.o.mFirst.is_null()
+    rec.o.mFirst.is_some()
 }
 pub(crate) fn mf_unit(rec: &FormCallHead) -> usize {
-    rec.o.mUnit as usize
+    crate::gamecpp::records::unit_handle_opt(rec.o.mUnit)
 }
 pub(crate) fn mf_has_caster(rec: &FormCallHead) -> bool {
-    !rec.o.mCaster.is_null()
+    rec.o.mCaster.is_some()
 }
 pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
     rec.o.mNode.is_some()
@@ -582,30 +569,25 @@ pub(crate) fn md_damage(a: i64, b: i64) -> f32 {
     ee_sim::combat::damage_table::ee_combat_damage_factor(a as i32, b as i32)
 }
 pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {
-    !rec.o.mPicked.is_null()
+    rec.o.mPicked.is_some()
 }
 /// `CR(ctx)->mTarget != NULL`.
 pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
     !ctx.target.is_null()
 }
-/// `MG(group)->mMode` (the record is EEUIFMGMainGroup's only base, at its start: the class has no vtable).
-pub(crate) fn mg_mode(group: usize) -> i64 {
-    // SAFETY: the shim's contract: a live main group
-    unsafe { (*ui(group).cast::<GroupFields>()).mMode as i64 }
-}
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
-    let build = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild);
-    with_rec_ptr!(build, Action, GaF, |r| r.mIsQueued = queued as u8)
+    with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild.fields().mIsQueued = queued as u8)
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
-    let first = rec.o.mFirst as usize;
-    let calamity = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mCalamity);
-    if calamity.is_null() {
-        return false;
-    }
-    let caster = with_rec_ptr!(calamity, Action, GaF, |r| r.mCasterID);
+    let first = crate::gamecpp::records::unit_handle_opt(rec.o.mFirst);
+    let caster = with_rec!(call_form(rec), MainFormObjects, MfO, |r| {
+        if r.mCalamity.address() == 0 {
+            return false;
+        }
+        r.mCalamity.fields().mCasterID
+    });
     with_unit(first, false, |u| u.id() == caster as u32)
 }
 /// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
@@ -830,4 +812,15 @@ pub(crate) fn actions_process() {
 #[cfg(not(test))]
 pub(crate) fn chat_log_clear() {
     crate::screens::chat_log_ffi::ee_screens_chat_log_clear()
+}
+
+#[cfg(test)]
+mod button_tests {
+    #[test]
+    fn command_metadata_ignores_absent_and_unregistered_buttons() {
+        for object in [0, usize::MAX] {
+            assert_eq!(super::mg_object_id(object), 0);
+            assert_eq!(super::mg_object_position(object), 0);
+        }
+    }
 }

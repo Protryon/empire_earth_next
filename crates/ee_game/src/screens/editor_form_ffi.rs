@@ -66,11 +66,7 @@ impl SeplHost for Host {
         if op >= 800 {
             return super::editor_sefmx::compose(&mut super::editor_sefmx::cpp, op, p, i, f);
         }
-        let p = p.map(|x| x as *mut c_void);
-        crate::screens::editor_world::host(op, i, f, |i, f| {
-            // SAFETY: this tab operation receives three live editor objects.
-            unsafe { crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f) }
-        })
+        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(op, p, i, f))
     }
 }
 

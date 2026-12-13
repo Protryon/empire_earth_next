@@ -1,5 +1,5 @@
 //! More of the scenario editor's single statements answered in Rust (UI round 14; were cases of
-//! `ee_screenscpp_seet`/`_sect`, `_sepl`, `_sepx`, `_sefmx`, `_seltx` and `_setnx` in Scenario
+//! `ee_screenscpp_seet`/`_sect`, `_sepl`, `_sepx`, `_sefmx`, `_seltx` and `_seunx` in Scenario
 //! Editor/EEUIFScenarioEditor.cpp): the toolkit's calls on its Rust objects, the tables' reads, the file specs.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
@@ -359,7 +359,7 @@ pub(crate) fn seltx(
 }
 
 /// The unit tab's statements answered in Rust (were `ee_screenscpp_seunx` cases).
-pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
+pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     // SAFETY: (every arm) live tab, control, unit, and out pointers per the statement contract
     unsafe {
@@ -369,23 +369,15 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SEUNX_MOUSE_TILE => {
                 let pos = crate::gamecpp::msg_direct::mouse_position();
-                let mut pt = [0 as i32; 2];
+                let mut point = ee_base::math::types::Ge3DPoint::default();
+                let mut tile = core::ptr::null_mut();
                 crate::gamecpp::utilities::ee_gamecpp_point_unit_or_tile(
                     core::ptr::from_ref(&pos).cast(),
-                    p[0] as *mut *mut c_void,
-                    pt.as_mut_ptr().cast(),
+                    &mut tile,
+                    core::ptr::from_mut(&mut point).cast(),
                     true,
                 );
-                *(ptr::<i32>(p[1] as usize)) = pt[0];
-                *(ptr::<i32>(p[2] as usize)) = pt[1];
-            }
-            EE_SCREENS_SEUNX_GATE_FIELDS => {
-                *(ptr::<usize>(p[0] as usize)) =
-                    core::ptr::addr_of_mut!((*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mBuildGate) as usize;
-            }
-            EE_SCREENS_SEUNX_WALL_FIELDS => {
-                *(ptr::<usize>(p[0] as usize)) =
-                    core::ptr::addr_of_mut!((*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mBuildWall) as usize;
+                *f = [point.x, point.y, point.z, 0.0];
             }
             EE_SCREENS_SEUNX_GATE_WALL_OF_UNIT => {
                 let (pl, cls) = (crate::gamecpp::records::unit_player(p[2]), crate::gamecpp::records::unit_class(p[2]));
@@ -414,28 +406,15 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
 
 /// Read one selection into a private status model. The call record lives only through Fill.
 pub(crate) fn unit_status(unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
-    let mut fields = crate::screens::main_form_fields::EeScreensStatusBoxFields::default();
     let mut model = crate::iced_ui::hud_model::HudModel::default();
     let mut call = crate::screens::hud_direct::BoxCallHead {
         o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
-            mBox: core::ptr::from_mut(&mut fields).cast(),
-            mUnit: ptr::<c_void>(unit),
-            mComplex: core::ptr::null_mut(),
+            mBox: Default::default(),
+            mUnit: crate::gamecpp::records::arena_unit_id(unit as u64),
+            mComplex: None,
         },
         text: Default::default(),
     };
     crate::screens::status_box_ffi::fill_editor(&mut call, unit != 0, &mut model);
     crate::screens::editor_unit::status::UnitStatus::read(&model)
-}
-
-/// The terrain tab's statements answered in Rust (were `ee_screenscpp_setnx` cases); None for the C++ host's.
-pub(crate) fn setnx(op: u32, _p: [usize; 3], i: &[i32; 4], _f: &[f32; 4]) -> Option<i32> {
-    use crate::screens::editor_setnx::*;
-    // `GetLoadThread()->Post408(i0)`, `Post409(i0)`: a terrain type's media to load, to unload
-    if op == EE_SCREENS_SETNX_POST_408 || op == EE_SCREENS_SETNX_POST_409 {
-        let message = if op == EE_SCREENS_SETNX_POST_408 { 0x408 } else { 0x409 };
-        crate::screens::editor_selt_direct::post_editor(message, i[0] as isize as usize, 0);
-        return Some(0);
-    }
-    None
 }

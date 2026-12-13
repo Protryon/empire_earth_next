@@ -18,7 +18,6 @@ mod sys {
     pub(crate) use ee_sim::units::player_kind::ee_units_player_can_produce;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_footprint_visible;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
-    pub(crate) use ee_won_lobby::wonnet::ee_won_wonnet_call;
 }
 
 pub(super) struct Host;
@@ -260,26 +259,20 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
         _ if key == EE_SCREENS_GAH_N_CURRENT_TICK => i64::from(world.physics()?.get().mCurrentTick),
         // mUserPaused = i1; a player's mSlot = i2, the current player's 0xfe (their records written in place)
         _ if key == EE_SCREENS_GAH_N_SET_USER_PAUSED => {
-            // SAFETY: the world's record's bool member
-            unsafe { (*(world.fields().ptr() as *mut ee_sim::records::EeWorldFields)).mUserPaused = i[1] != 0 };
+            crate::gamecpp::records::world(world.handle() as usize).mUserPaused = i[1] != 0;
             0
         }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_LAG_CLEAR) => {
-            // SAFETY: the world's record's member
-            unsafe { (*(world.fields().ptr() as *mut ee_sim::records::EeWorldFields)).mLagStatus = 0 };
+            crate::gamecpp::records::world(world.handle() as usize).mLagStatus = 0;
             0
         }
         (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_SET_SLOT) => {
-            let rts =
-                world.player(i[1] as usize)?.rts().ptr() as *mut ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
-            // SAFETY: the live player's record
-            unsafe { (*rts).mSlot = i[2] as u8 };
+            let player = world.player(i[1] as usize)?;
+            crate::gamecpp::records::pl_rts_mut(player.handle() as usize).mSlot = i[2] as u8;
             0
         }
         _ if key == EE_SCREENS_GAH_N_SLOT_FE => {
-            let rts = current()?.rts().ptr() as *mut ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
-            // SAFETY: as above
-            unsafe { (*rts).mSlot = 0xfe };
+            crate::gamecpp::records::pl_rts_mut(current()?.handle() as usize).mSlot = 0xfe;
             0
         }
         // Rust's globals: gWonNet set, gCommunications set, cleared; gCameraFollowing cleared
@@ -409,8 +402,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             0
         }
         (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_DELETE_FILE) => {
-            // SAFETY: the quick save's memory file (EE_SCREENS_GAH_E_NEW_MEMORY), freed once
-            unsafe { crate::gamecpp::persistent::MemFile::free(p) };
+            crate::gamecpp::persistent::MemFile::free_handle(p);
             0
         }
         _ if key == EE_SCREENS_GAH_E_NEW_SPEC => h(O::FileSpecNew, 0, &[]),
@@ -604,11 +596,9 @@ pub fn ee_screens_ga_paint_set_area(r: &mut EeScreensGaFields, left: i32, top: i
 /// The improvement's constructor: the improvement, raise (else lower) and in-game (else the scenario editor's)
 /// flags set, the unit (an `EEUnit*`) referenced and held, the action posted.
 ///
-/// # Safety
-/// `unit` must be live while the action takes its own reference.
-pub unsafe fn ee_screens_ga_upgrade_begin(
+pub(crate) fn ee_screens_ga_upgrade_begin(
     r: &mut EeScreensGaFields,
-    unit: *mut c_void,
+    unit: usize,
     improvement: i32,
     raise: bool,
     in_game: bool,
@@ -616,7 +606,7 @@ pub unsafe fn ee_screens_ga_upgrade_begin(
     r.mImprovement = improvement;
     r.mRaise = raise;
     r.mIsInGame = in_game;
-    Ga::new(r, &mut Host).upgrade_begin(unit as usize)
+    Ga::new(r, &mut Host).upgrade_begin(unit)
 }
 
 /// Additional `ee_screenscpp_ga` cases answered directly in Rust (sim round 2).
@@ -722,9 +712,9 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
             EE_SCREENS_GAH_E_LOAD => {
                 (sys::ee_gamecpp_ps_load_saved_game_file(p as *mut c_void, true, true, true) != 0) as i64
             }
-            EE_SCREENS_GAH_E_OPEN => (ee_base::fs::cppfile::file_open(p as *mut c_void, 2) == 0) as i64,
+            EE_SCREENS_GAH_E_OPEN => (ee_base::fs::CppFile(p as *mut c_void).open(2) == 0) as i64,
             EE_SCREENS_GAH_E_CLOSE => {
-                ee_base::fs::cppfile::file_close(p as *mut c_void);
+                ee_base::fs::CppFile(p as *mut c_void).close();
                 0
             }
             _ => match (op, field) {
@@ -796,20 +786,8 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                     );
                     0
                 }
-                (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_FIREWALL) => {
-                    let w = get!(gWonNet);
-                    if w.is_null() {
-                        0
-                    } else {
-                        (sys::ee_won_wonnet_call(
-                            w.cast(),
-                            ee_won_lobby::wonnet::EeWonNetCall::IsBehindFirewall,
-                            0,
-                            0,
-                            0,
-                        ) != 0) as i64
-                    }
-                }
+                // The retired EE1 WonNet dispatcher in AoC always returned zero.
+                (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_FIREWALL) => 0,
                 (EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SOUND) => {
                     let sid = if i[1] == 1 {
                         ee_sim::game_ids::EESoundID::kSoundButton1 as u32

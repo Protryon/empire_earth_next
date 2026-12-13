@@ -8,7 +8,7 @@
 
 use std::sync::atomic::AtomicBool;
 
-use ee_sim::tech::area_effect::{is_immunity, EeAreaEffectFields, EeAreaEffectList, EeCxxAreaEffect};
+use ee_sim::tech::area_effect::{is_immunity, EeAreaEffectList, EeCxxAreaEffect};
 
 use crate::screens::ae_direct;
 use crate::screens::area_effect_obj as obj;
@@ -50,7 +50,7 @@ pub unsafe fn ee_screens_ae_dump(effect: *mut EeCxxAreaEffect, file: *mut core::
         fn fputs(text: *const core::ffi::c_char, file: *mut core::ffi::c_void) -> core::ffi::c_int;
     }
     let e = effect as usize;
-    let f = *(Ffi.ae_fields(e) as *const EeAreaEffectFields);
+    let f = obj::fields(e);
     let owner = if f.mUnit.is_null() {
         -1i64 as i32 as u32
     } else {
@@ -107,7 +107,7 @@ pub fn ee_screens_ae_level(effect: usize) -> i64 {
 }
 
 pub fn ae_kind(effect: usize) -> i32 {
-    obj::kind(&mut Ffi, effect)
+    obj::kind(effect)
 }
 
 pub fn ae_max_level(effect: usize) -> i32 {
@@ -120,9 +120,7 @@ pub fn ee_screens_ae_radius(effect: usize) -> f32 {
 
 /// `IsImmunity` (`aem_is_immunity`).
 pub fn ee_screens_ae_is_immunity(effect: usize) -> bool {
-    let p = Ffi.ae_fields(effect) as *const EeAreaEffectFields;
-    // SAFETY: the live effect's record
-    is_immunity(unsafe { &*p })
+    is_immunity(&obj::fields(effect))
 }
 
 /// Write the result only when the effect applies.
@@ -138,7 +136,7 @@ pub fn ee_screens_ae_modify(effect: usize, kind: i32, value: i32, out: &mut i32)
 
 /// `MarkDirty` (`ael_mark_dirty`).
 pub fn ee_screens_ae_mark_dirty(effect: usize) {
-    obj::mark_dirty(&mut Ffi, effect)
+    obj::mark_dirty(effect)
 }
 
 /// `Recount(arg)` (`ael_recount`; the argument unread).

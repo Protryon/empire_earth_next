@@ -96,9 +96,7 @@ pub(crate) fn find_effect<C: Cpp + ?Sized>(
         if c.aem_effect_kind(effect) != kind {
             continue;
         }
-        // SAFETY: a live effect's record
-        let owner_player =
-            unsafe { (*(c.ae_fields(effect) as *const ee_sim::tech::area_effect::EeAreaEffectFields)).mPlayer } as i64;
+        let owner_player = super::area_effect_obj::fields(effect).mPlayer as i64;
         let affects = if !mode {
             c.aem_affects_player(effect, owner_player, player)
         } else {
@@ -148,14 +146,19 @@ mod tests {
     #[test]
     fn find_skips_the_excluded_and_tests_the_reversed_players_in_immunity_mode() {
         let mut fake = Fake::default();
-        fake.answer("aem_effects_count", &[2]).answer("aem_effects_at", &[50, 51]);
+        let effect =
+            crate::screens::area_effect_store::fixture::effect(ee_sim::tech::area_effect::EeAreaEffectFields {
+                mPlayer: 2,
+                ..Default::default()
+            });
+        let id = effect.id;
+        fake.answer("aem_effects_count", &[2]).answer("aem_effects_at", &[50, id as i64]);
         fake.answer("aem_list_count", &[1, 1]).answer("aem_list_at", &[50, 50]);
-        let mut effect = ee_sim::tech::area_effect::EeAreaEffectFields { mPlayer: 2, ..Default::default() };
-        fake.answer("aem_is_immunity", &[1])
-            .answer("aem_effect_kind", &[4])
-            .answer("ae_fields", &[&mut effect as *mut _ as i64]);
+        fake.answer("aem_is_immunity", &[1]).answer("aem_effect_kind", &[4]);
         fake.answer("aem_affects_player_reversed", &[1]).answer("aem_in_range", &[1]);
-        assert_eq!(find_effect(&mut fake, 1, 4, 3.0, 4.0, 5, true, 8), 51);
-        assert!(fake.calls().contains("aem_affects_player_reversed(51, 2, 5)\naem_in_range(51, 3.0, 4.0)"));
+        assert_eq!(find_effect(&mut fake, 1, 4, 3.0, 4.0, 5, true, 8), id);
+        assert!(fake
+            .calls()
+            .contains(&format!("aem_affects_player_reversed({id}, 2, 5)\naem_in_range({id}, 3.0, 4.0)")));
     }
 }

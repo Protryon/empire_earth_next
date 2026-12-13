@@ -229,7 +229,7 @@ mod answers {
                 }
                 // mStartThreadMainLoop->Set()
                 O::StartMainLoop => {
-                    ts::ee_ts_event_set(object(p).rts.mStartThreadMainLoop.cast());
+                    object(p).rts.mStartThreadMainLoop.as_deref().expect("physics start event").set(&ts::PlatHost);
                     0
                 }
                 O::InputMessages => object(p).members.mInputMessagesProcessed as i64,

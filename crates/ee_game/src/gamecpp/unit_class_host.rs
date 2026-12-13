@@ -422,7 +422,7 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
                     if !form.is_null() {
                         let main_group =
                             crate::screens::uit_direct::with_rec!(form as P, MainFormObjects, MfObjects, |r| r
-                                .mMainGroup) as P;
+                                .main_group_ptr()) as P;
                         crate::gamecpp::msg_direct::main_group_reset(main_group);
                     }
                 }

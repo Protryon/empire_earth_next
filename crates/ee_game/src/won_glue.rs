@@ -6,6 +6,10 @@
 //! is the glue host's `sEELobbyPlayer` (its `PlayerRecord` op). Bound with the game's glue host
 //! ([`ee_app_won_glue_set_game_host`]); the drivers' scripted hosts still see every op.
 
+mod temporaries;
+#[cfg(not(test))]
+use temporaries::Handles;
+
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -318,9 +322,17 @@ pub(crate) fn defer_join_loading() -> bool {
     join_load().defer()
 }
 
-/// `sEELobbyAddressList` (the hosts of LobbyGetNetAddresses' list) and `sEELobbyColor` (EELobbyGlueHost.cpp's).
+// AddressesGet, RunSierraUpdate and the two save operations allocate and
+// release these temporary objects synchronously on the calling thread.
 #[cfg(not(test))]
-static ADDRESSES: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+thread_local! {
+    static ADDRESSES: std::cell::RefCell<Vec<isize>> = const { std::cell::RefCell::new(Vec::new()) };
+    static ADDRESS_LISTS: std::cell::RefCell<Handles<Vec<isize>>> = const { std::cell::RefCell::new(Handles::new()) };
+    static MESSAGES: std::cell::RefCell<Handles<std::cell::RefCell<Vec<u8>>>> = const { std::cell::RefCell::new(Handles::new()) };
+    static SAVES: std::cell::RefCell<Handles<SavedGame>> = const { std::cell::RefCell::new(Handles::new()) };
+    static SAVE_LENGTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 #[cfg(not(test))]
 static PLAYER_COLOR: std::sync::Mutex<[f32; 3]> = std::sync::Mutex::new([0.0; 3]);
 
@@ -452,11 +464,9 @@ fn rw_lock(at: usize, how: u8) -> isize {
 #[cfg(not(test))]
 fn copy_player(to: usize, from: usize) -> isize {
     use crate::gamecpp::global_objects as gobj;
-    let name = gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
     // SAFETY: two live slots' records
-    *crate::gamecpp::records::at_head_mut::<EeAppOptionsPlayerFields>(to, 0) =
-        *crate::gamecpp::records::at_head_mut::<EeAppOptionsPlayerFields>(from, 0);
-    crate::gamecpp::wstr::assign_from(to + name, from + name);
+    *crate::gamecpp::records::opt_player_mut(to) = *crate::gamecpp::records::opt_player_mut(from);
+    crate::gamecpp::wstr::assign_from(gobj::opt_player_name(to), gobj::opt_player_name(from));
     0
 }
 
@@ -465,9 +475,8 @@ fn copy_player(to: usize, from: usize) -> isize {
 fn clear_player(p: usize) -> isize {
     use crate::gamecpp::global_objects as gobj;
     // SAFETY: a live slot's record
-    *crate::gamecpp::records::at_head_mut::<EeAppOptionsPlayerFields>(p, 0) =
-        crate::app::game_options::player_default();
-    crate::gamecpp::preferences::set_text(p + gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0), true, b"");
+    *crate::gamecpp::records::opt_player_mut(p) = crate::app::game_options::player_default();
+    crate::gamecpp::preferences::set_text(gobj::opt_player_name(p), true, b"");
     0
 }
 
@@ -480,12 +489,11 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
     unsafe {
         use crate::gamecpp::global_objects as gobj;
         use crate::gamecpp::globals::get;
-        use crate::gamecpp::records::{lobby_options_ptr, server_fields};
+        use crate::gamecpp::records::lobby_options_ptr;
         use ee_net::net::ffi_server::EeNetSvSet;
         let lobby_lock = || lobby_options_ptr() + gobj::OPT_LOCK;
         let defaults = || gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_OPTIONS;
         let net = crate::gamecpp::net::global;
-        let comm = || get!(gCommunications) as usize;
         let p = |x: isize| x as usize;
         Some(match op {
             // the options' and the world's locks
@@ -519,7 +527,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
                 0
             }
             Op::PlayerGetNameEmpty => {
-                let name = p(a) + gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0);
+                let name = gobj::opt_player_name(p(a));
                 crate::gamecpp::preferences::get_text(name, true).is_empty() as isize
             }
             Op::PlayerNew => clear_player(lobby_player_record() as usize),
@@ -622,11 +630,11 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             }
             // SAFETY (the two): gCommunications is the live EEServer
             Op::ServerClearLoadResponses => {
-                (*server_fields(comm())).mNumLoadResponses = 0;
+                crate::screens::es_direct::server_set_load_responses(false);
                 0
             }
             Op::ServerSetLoadState => {
-                (*server_fields(comm())).mLoadState = 1;
+                crate::screens::es_direct::server_set_load_state(true);
                 0
             }
             Op::ClientStartThreads | Op::ClientStartThreadsDynamic => {
@@ -647,14 +655,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             // SAFETY (the two): the caller's live GESurface
             Op::SurfaceWidth => ({ ee_render::ge::cppobj::surface_logical_size(p(a), false) }) as i32 as isize,
             Op::SurfaceHeight => ({ ee_render::ge::cppobj::surface_logical_size(p(a), true) }) as i32 as isize,
-            Op::GameOsWindow => {
-                let window = get!(gGameWindow) as usize;
-                // SAFETY: gGameWindow is the live game window (a GEWindow: its only member is its Rust object)
-                {
-                    let w = ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeWin>(window);
-                    ee_render::ge::smallobj::ee_ge_win_os(w) as isize
-                }
-            }
+            Op::GameOsWindow => crate::screens::obj_direct::game_window_os(get!(gGameWindow) as usize) as isize,
             _ => return None,
         })
     }
@@ -713,30 +714,17 @@ fn connection_request(behind_firewall: bool, name: &[u8]) -> usize {
     m
 }
 
-/// EELobbySavedGame (EELobbyGlueHost.cpp's struct until R6 WON round 52): a saved game's header (`EEPSaveGameHeader`)
-/// and file (`FSFileSpec`), the game's objects.
+/// Drop the file before its header, matching the lobby's previous release order.
 #[cfg(not(test))]
 struct SavedGame {
-    header: usize,
-    spec: usize,
+    spec: crate::gamecpp::OwnedPtr,
+    header: crate::gamecpp::OwnedPtr,
 }
 
-/// A saved game SaveAlloc made.
 #[cfg(not(test))]
-fn save<'a>(s: isize) -> &'a SavedGame {
-    // SAFETY: the glue's live saved game
-    crate::gamecpp::records::at_head_mut::<SavedGame>(s as usize, 0)
+fn save(id: isize) -> std::rc::Rc<SavedGame> {
+    SAVES.with_borrow(|saves| saves.get(id)).expect("live lobby save")
 }
-
-/// `sEELobbySaveLength` (the file's length GetLength wrote).
-#[cfg(not(test))]
-static SAVE_LENGTH: AtomicUsize = AtomicUsize::new(0);
-
-/// `offsetof(EEPSaveGameHeader, mGameOptions)`: the options follow the header's record, at their pointer alignment
-/// (EELobbyGlueHost.cpp asserts it).
-#[cfg(not(test))]
-const SAVE_HEADER_OPTIONS_AT: usize =
-    std::mem::size_of::<crate::gamecpp::persist_parts::EeGameSaveHeaderFields>().next_multiple_of(8);
 
 /// EELobbyGlueHost.cpp's cases on the game's files, strings, messages, players and communications (R6 WON round 52):
 /// EELobbyRunSierraUpdate's file and message (the file an `FSFileSpec` of the game's, the message the UTF-8 text a
@@ -747,10 +735,8 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         use crate::gamecpp::global_objects as gobj;
         use crate::gamecpp::server_direct as files;
         use crate::screens::game_cpp::{Cpp, EeScreensShimText as Text, Ffi};
-        use ee_base::fs::spec::EeFsSpec;
         use ee_won_lobby::gluesplit::game as lobby_game;
-        let spec = |f: isize| core::ptr::with_exposed_provenance_mut::<EeFsSpec>(f as usize);
-        let message = |m: isize| m as *mut Vec<u8>;
+        let message = |id| MESSAGES.with_borrow(|messages| messages.get(id)).expect("live lobby message");
         Some(match op {
             // EELobbyRunSierraUpdate's file and message
             Op::SierraFileNew => crate::gamecpp::hp(crate::gamecpp::O::FileSpecNew, 0, &[]) as isize,
@@ -763,13 +749,11 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
                 0
             }
             Op::SierraSetDirectory => {
-                use ee_base::ustring::ee_ustring_startup_path;
-                // SAFETY: a live spec; the startup directory Rust's
-                {
-                    let dir = &mut (*spec(a)).directory;
-                    dir.assign(&*ee_ustring_startup_path(true));
-                    dir.append_str("Sierra Update\\");
-                }
+                let mut file = ee_base::fs::CppFile(a as *mut c_void);
+                let mut file = file.as_file_mut();
+                let dir = &mut file.as_spec_mut().directory;
+                dir.assign(ee_base::ustring::startup_path(true));
+                dir.append_str("Sierra Update\\");
                 0
             }
             Op::SierraSetFile => {
@@ -785,28 +769,26 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             }
             #[cfg(windows)]
             Op::SierraLaunch => {
-                // SAFETY: a live spec
-                let s = { &*spec(a) };
+                let file = ee_base::fs::CppFile(a as *mut c_void);
+                let s = file.as_file().as_spec();
                 let directory = [s.volume.bytes(), s.directory.bytes()].concat();
                 shell_open(&[directory.as_slice(), s.file.bytes()].concat(), &directory) as isize
             }
             #[cfg(not(windows))]
             Op::SierraOpen | Op::SierraClose | Op::SierraLaunch => 0,
-            Op::MessageNew => Box::into_raw(Box::new(Vec::<u8>::new())) as isize,
+            Op::MessageNew => MESSAGES.with_borrow_mut(|messages| messages.insert(Default::default())),
             Op::SierraFailMessage => {
-                let id = 32817; // IDS_UNABLE_TO_LAUNCH_UPDATE_UTILITY
-                                // SAFETY: a message MessageNew made
-                *message(a) = crate::screens::game_calls::string(id);
+                let text = crate::screens::game_calls::string(32817);
+                message(a).replace(text);
                 0
             }
             Op::MessageShow => {
-                // SAFETY: a message MessageNew made
-                Ffi.display_message(Text::of(&*message(a)), true);
+                let text = message(a).borrow().clone();
+                Ffi.display_message(Text::of(&text), true);
                 0
             }
             Op::MessageFree => {
-                // SAFETY: a message MessageNew made, not used again
-                drop(Box::from_raw(message(a)));
+                MESSAGES.with_borrow_mut(|messages| messages.remove(a));
                 0
             }
             // a saved game file's name and size (`WONFile(a)`)
@@ -832,10 +814,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             }
             Op::PlayerSetName => {
                 let p = lobby_player_record() as usize;
-                crate::gamecpp::wstr::assign(
-                    p + gobj::opt_slot_name(0, 0) - gobj::opt_slot(0, 0),
-                    &lobby_game::utf8_of(a),
-                );
+                crate::gamecpp::wstr::assign(gobj::opt_player_name(p), &lobby_game::utf8_of(a));
                 0
             }
             Op::SetPlayerNameFromClient => {
@@ -845,61 +824,56 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             }
             // a saved game's header and file (EELobbyGetSavedGameInfo's and EELobbyLoadSavedGame's locals)
             Op::SaveAlloc => {
-                let header = crate::gamecpp::persist_parts::ee_gamecpp_hdr_new() as usize;
-                let spec = crate::gamecpp::hp(crate::gamecpp::O::FileSpecNew, 0, &[]);
-                Box::into_raw(Box::new(SavedGame { header, spec })) as isize
+                use crate::gamecpp::{file_spec_delete, file_spec_new, persist_parts, OwnedPtr};
+                let header = OwnedPtr::new(persist_parts::hdr_new_usize(), persist_parts::hdr_delete_usize);
+                let spec = OwnedPtr::new(file_spec_new(), file_spec_delete);
+                SAVES.with_borrow_mut(|saves| saves.insert(SavedGame { spec, header }))
             }
             Op::SaveFree => {
-                // SAFETY: a saved game SaveAlloc made, not used again
-                let s = { Box::from_raw(a as *mut SavedGame) };
-                files::file_free(s.spec);
-                // SAFETY: the header ee_gamecpp_hdr_new made, not used after
-                crate::gamecpp::persist_parts::ee_gamecpp_hdr_delete(s.header as *mut core::ffi::c_void);
+                // Do not run destructors under the table borrow.
+                drop(SAVES.with_borrow_mut(|saves| saves.remove(a)));
                 0
             }
             Op::SaveSetFile => {
                 // SAFETY: the glue's NUL-ended path
                 let path = { std::ffi::CStr::from_ptr(b as *const std::ffi::c_char) }.to_bytes();
-                files::file_set_file(save(a).spec, path);
+                files::file_set_file(save(a).spec.0, path);
                 0
             }
-            Op::SaveOpen => files::file_open(save(a).spec, 1) as isize,
+            Op::SaveOpen => files::file_open(save(a).spec.0, 1) as isize,
             Op::SaveClose => {
-                files::file_close(save(a).spec);
+                files::file_close(save(a).spec.0);
                 0
             }
             Op::SaveLengthClear => {
-                SAVE_LENGTH.store(0, Ordering::Relaxed);
+                SAVE_LENGTH.set(0);
                 0
             }
             Op::SaveGetLength => {
                 let mut length: u32 = 0;
-                ee_base::fs::CppFile(save(a).spec as *mut _).length(&mut length);
-                SAVE_LENGTH.store(length as usize, Ordering::Relaxed);
+                ee_base::fs::CppFile(save(a).spec.0 as *mut _).length(&mut length);
+                SAVE_LENGTH.set(length);
                 0
             }
-            Op::SaveLengthValue => SAVE_LENGTH.load(Ordering::Relaxed) as u32 as isize,
+            Op::SaveLengthValue => SAVE_LENGTH.get() as isize,
             Op::SaveSetMajor | Op::SaveSetMinor => {
-                let h = crate::gamecpp::persist_parts::hdr(save(a).header);
-                // SAFETY: the saved game's live header
-                {
-                    if op == Op::SaveSetMajor {
-                        (*h).mMajorVersion = gobj::kSaveGameMajorVersion;
-                    } else {
-                        (*h).mMinorVersion = gobj::kSaveGameMinorVersion;
-                    }
+                let saved = save(a);
+                let h = crate::gamecpp::persist_parts::hdr_mut(saved.header.0);
+                if op == Op::SaveSetMajor {
+                    h.mMajorVersion = gobj::kSaveGameMajorVersion;
+                } else {
+                    h.mMinorVersion = gobj::kSaveGameMinorVersion;
                 }
                 0
             }
             Op::SaveLoadFile => {
                 let s = save(a);
-                let r = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(s.header as _, s.spec as _);
+                let r = crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(s.header.0 as _, s.spec.0 as _);
                 (r == 0) as isize
             }
-            // SAFETY: the saved game's live header
-            Op::SaveChecksum => ({ (*crate::gamecpp::persist_parts::hdr(save(a).header)).mChecksum }) as isize,
-            // the original copied the header's options into the saved game's own; the glue reads them before the free
-            Op::SaveOptions => (save(a).header + SAVE_HEADER_OPTIONS_AT) as isize,
+            Op::SaveChecksum => crate::gamecpp::persist_parts::hdr_mut(save(a).header.0).mChecksum as isize,
+            // The caller reads the header's options before releasing the save.
+            Op::SaveOptions => crate::gamecpp::persist_parts::hdr_options(save(a).header.0) as isize,
             // the host's and the joiner's connection requests (EELobbyHostGame's, EELobbyJoinGame's)
             Op::HostRequest => {
                 let me = gobj::opt_player_name(lobby_host_me() as usize);
@@ -1027,32 +1001,26 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             // the local addresses (LobbyGetNetAddresses' hosts: the glue reads only their handles) and the local host
             Op::LocalHost => ee_won_net::ipobj::ee_won_ipaddr_local_host() as isize,
             Op::AddressListFill => {
-                unsafe extern "C" fn sink(list: *mut c_void, _: *const u8, _: usize, host: u32) {
-                    // SAFETY: the list below, for the call
-                    (*(list as *mut Vec<isize>)).push(host as i32 as isize);
-                }
-                let mut list = ADDRESSES.lock().unwrap_or_else(|e| e.into_inner());
-                list.clear();
-                // SAFETY: the sink and its list, for the call
-                ee_won_net::ffi_net::ee_won_ipaddr_local_addresses(
-                    false,
-                    sink,
-                    &mut *list as *mut Vec<isize> as *mut c_void,
-                );
+                let hosts = ee_won_net::ipaddr::local_addresses(false)
+                    .into_iter()
+                    .map(|(_, host)| host as i32 as isize)
+                    .collect();
+                ADDRESSES.set(hosts);
                 0
             }
             Op::AddressVectorNew => {
-                Box::into_raw(Box::new(ADDRESSES.lock().unwrap_or_else(|e| e.into_inner()).clone())) as isize
+                let snapshot = ADDRESSES.with_borrow(Clone::clone);
+                ADDRESS_LISTS.with_borrow_mut(|lists| lists.insert(snapshot))
             }
             Op::AddressListClear => {
-                ADDRESSES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                ADDRESSES.with_borrow_mut(Vec::clear);
                 0
             }
-            // SAFETY (the three): a vector AddressVectorNew made, not yet freed
-            Op::AddressesCount => (*(a as *const Vec<isize>)).len() as isize,
-            Op::AddressHandle => (&*(a as *const Vec<isize>))[b as usize],
+            Op::AddressesCount => ADDRESS_LISTS.with_borrow(|lists| lists.get(a).map_or(0, |v| v.len() as isize)),
+            Op::AddressHandle => ADDRESS_LISTS
+                .with_borrow(|lists| lists.get(a).and_then(|v| v.get(b as usize).copied()).unwrap_or_default()),
             Op::AddressesFree => {
-                drop(Box::from_raw(a as *mut Vec<isize>));
+                ADDRESS_LISTS.with_borrow_mut(|lists| lists.remove(a));
                 0
             }
             // `sEELobbyColor = EEGetPlayerColor(a)` and its channels (EEColorTable's main colour: ee_data's table)

@@ -63,7 +63,7 @@ mod real {
     }
     pub fn see_viewport(event: usize, rectangle: &[f32; 4], hidden: bool) {
         if let Some(ev) = editor_whole_ffi::see_from_ui_event(event as *mut c_void) {
-            unsafe { editor_whole_ffi::ee_screens_see_viewport(&ev, rectangle.as_ptr(), hidden as u8) };
+            editor_whole_ffi::ee_screens_see_viewport(&ev, *rectangle, hidden);
         }
     }
 }

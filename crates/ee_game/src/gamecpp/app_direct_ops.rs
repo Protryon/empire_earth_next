@@ -357,18 +357,12 @@ mod imp {
                     0
                 }
                 AppCmd::NewDataPreLoading => {
-                    let ptr =
-                        Box::into_raw(Box::new(core::mem::zeroed::<crate::preload::EePreloadFields>())) as *mut c_void;
-                    crate::preload::ee_preload_construct(ptr, 0);
-                    g::set!(gDataPreLoading, ptr);
+                    g::set!(gDataPreLoading, crate::preload::ee_preload_construct(0));
                     0
                 }
                 AppCmd::PreloadDelete => {
                     let ptr = g::swap!(gDataPreLoading, core::ptr::null_mut());
-                    if !ptr.is_null() {
-                        crate::preload::ee_preload_destruct(ptr);
-                        drop(Box::from_raw(ptr as *mut crate::preload::EePreloadFields));
-                    }
+                    crate::preload::ee_preload_destruct(ptr);
                     0
                 }
                 AppCmd::NewUserInterface => {
@@ -454,11 +448,11 @@ mod imp {
                     0
                 }
                 AppCmd::MiniMapDelete => {
-                    let ptr = g::get!(gMiniMap) as *mut EeRtsMiniMapFields;
+                    let ptr = g::swap!(gMiniMap, core::ptr::null_mut()).cast::<EeRtsMiniMapFields>();
                     if !ptr.is_null() {
-                        super::super::minimap::free_rust((*ptr).mRust);
-                        sys::ee_rts_minimap_destruct(ptr.cast());
-                        drop(Box::from_raw(ptr));
+                        let mut map = Box::from_raw(ptr);
+                        super::super::minimap::free_rust(map.mRust);
+                        sys::ee_rts_minimap_destruct(&mut map);
                     }
                     0
                 }
@@ -534,19 +528,13 @@ mod imp {
                     0
                 }
                 AppCmd::WCreateMiniMap(w, st_h) => {
-                    let old = g::get!(gMiniMap) as *mut EeRtsMiniMapFields;
-                    if !old.is_null() {
-                        super::super::minimap::free_rust((*old).mRust);
-                        sys::ee_rts_minimap_destruct(old.cast());
-                        drop(Box::from_raw(old));
-                    }
-                    let mm = Box::into_raw(Box::new(core::mem::zeroed::<EeRtsMiniMapFields>()));
+                    minimap_delete();
                     let rast = ee_render::ge::rastobj::ee_ge_rast_active() as usize;
                     let screen_idx = *(gobj::gScreenIndex.0 as *const u32);
                     let screen = ge::rs(rast, screen_idx).screen;
                     let state = cptr::<ee_sim::records::EeGameStateFields>(st_h);
                     let player = super::super::state::ee_gamecpp_state_player((*state).mLocalPlayer);
-                    sys::ee_rts_minimap_construct(mm.cast(), player, screen);
+                    let mm = Box::into_raw(sys::ee_rts_minimap_construct(player, screen));
                     super::super::minimap::ee_gamecpp_minimap_construct(mm.cast(), core::ptr::null_mut());
                     g::set!(gMiniMap, mm.cast());
                     let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;

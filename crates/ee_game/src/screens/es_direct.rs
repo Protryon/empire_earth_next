@@ -536,20 +536,7 @@ pub fn uh_intro_has_media() -> bool {
 
 /// `AddChatLogEntry(GEColor(1, 1, 1), " > ", text, kWorldChatLogDisplayTime * 3, 2)`: posted as message 0x418.
 fn chat_log_line(t: crate::screens::game_cpp::EeScreensShimText) {
-    let text = str_direct::shim_c_text(t);
-    let time = ee_data::tables::ee_data_world_entry(
-        ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32,
-    )
-    .mLongValue
-    .wrapping_mul(3);
-    let head =
-        crate::screens::chat_log_ffi::EeScreensChatLogHead { colour: [1.0, 1.0, 1.0], kind: 2, time: time as u32 };
-    let entry = crate::screens::chat_log_ffi::ee_screens_chat_entry_new(
-        head,
-        c" > ".as_ptr(),
-        text.as_ptr().cast::<core::ffi::c_char>(),
-    );
-    ui_post(0x418, entry as usize, 0);
+    crate::gamecpp::wstr::add_chat_text(t.bytes());
 }
 
 /// `gUserInterface->AddChatLogEntry(EEShimText(text), value)`.
@@ -792,10 +779,11 @@ pub fn civ_builder_points() -> i32 {
     .mLongValue
 }
 
-/// `ee_campaign_update_checksum(EECampaignFormManager::Get())`.
+/// Release the manager borrow before the file lookup.
 pub fn campaign_update_checksum() {
-    // SAFETY: the live manager
-    unsafe { crate::campaign::ee_campaign_update_checksum(crate::campaign::ee_campaign_form_manager()) }
+    let name = with_cfm(|m| m.mCampaignName.bytes().to_vec());
+    let checksum = crate::campaign::campaign_checksum(&name);
+    with_cfm(|m| m.mChecksum = checksum);
 }
 
 pub fn rc_campaign_update_checksum() {
@@ -1287,34 +1275,13 @@ pub fn won_info_humans() -> u8 {
 
 // ---- the campaign form manager (LLE/UI round 11: its members read and written here, in place)
 
-/// `EECampaign` (ee/EECampaignFormManager.h): the scenario list (a `std::vector<UWideString>`, three pointers),
-/// then its eight texts (`UWideString` handles).
-#[repr(C)]
-struct CampaignCxx {
-    scenarios: [*mut c_void; 3],
-    author_email: *mut EeUWideString,
-    author_name: *mut EeUWideString,
-    background_image: *mut EeUWideString,
-    description: *mut EeUWideString,
-    campaign_name: *mut EeUWideString,
-    directory: *mut EeUWideString,
-    password: *mut EeUWideString,
-    required_civ: *mut EeUWideString,
-}
-
 /// `EECampaignFormManager` (Rust-made: form_managers.rs).
 use crate::screens::form_managers::EeScreensCampaignForm as CampaignManagerCxx;
 
 /// `EECampaignFormManager::Get()`.
 fn with_cfm<R>(f: impl FnOnce(&mut CampaignManagerCxx) -> R) -> R {
     // SAFETY: the live manager (made and attached on first use; the form owns it)
-    f(unsafe { &mut *(crate::campaign::ee_campaign_form_manager() as *mut CampaignManagerCxx) })
-}
-
-/// The manager's campaign (`->mCampaign`).
-fn campaign_of(m: &CampaignManagerCxx) -> &CampaignCxx {
-    // SAFETY: the manager's live campaign (made with it)
-    unsafe { &*(m.mCampaign as *const CampaignCxx) }
+    f(unsafe { &mut *crate::iced_ui::campaign_form_manager() })
 }
 
 /// The post-game summary's campaign manager (`EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)`).
@@ -1363,7 +1330,7 @@ pub fn options_campaign_first_map() {
 }
 
 pub fn campaign_background_image(out: EeScreensShimOut) {
-    with_cfm(|m| str_direct::out_wide(out, campaign_of(m).background_image));
+    out.0.extend_from_slice(&crate::campaign::background_image(active_campaign()));
 }
 
 pub fn campaign_set_difficulty(level: i32) {
@@ -1383,11 +1350,11 @@ pub fn rc_campaign_all_open(open: bool) {
 }
 
 pub fn gt_campaign_description(out: EeScreensShimOut) {
-    with_cfm(|m| str_direct::out_wide(out, campaign_of(m).description));
+    out.0.extend_from_slice(&crate::campaign::description(active_campaign()));
 }
 
 pub fn gt_campaign_civilization(out: EeScreensShimOut) {
-    with_cfm(|m| str_direct::out_wide(out, campaign_of(m).required_civ));
+    out.0.extend_from_slice(&crate::campaign::required_civ(active_campaign()));
 }
 
 pub fn gt_campaign_name(out: EeScreensShimOut) {
@@ -1415,11 +1382,13 @@ pub fn tp_campaign_first(text: EeScreensShimText) {
 }
 
 pub fn pgs_campaign_first_from_civ() {
-    with_pgs_cfm(|m| wide_copy(m.mFirstScenario.rec, campaign_of(m).required_civ));
+    let text = crate::campaign::required_civ(summary_campaign());
+    with_pgs_cfm(|m| m.mFirstScenario.assign_bytes(&text));
 }
 
 pub fn pgs_campaign_description() {
-    with_pgs_cfm(|m| wide_copy(m.mDescription.rec, campaign_of(m).description));
+    let text = crate::campaign::description(summary_campaign());
+    with_pgs_cfm(|m| m.mDescription.assign_bytes(&text));
 }
 
 pub fn pgs_campaign_set_all_open(open: bool) {

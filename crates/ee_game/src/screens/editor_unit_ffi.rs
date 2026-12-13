@@ -31,11 +31,11 @@ struct Host;
 
 /// A statement that only reads or writes a member of a Rust record (were `ee_screenscpp_seunx` cases): the class
 /// p1's placeable flags, the tech node p1's data's kind and id, the unit p1's id, the tab p1's gate's and wall's
-/// members (their records through `GATE_FIELDS` / `WALL_FIELDS`); None for the C++'s.
+/// members. Other statements dispatch through the tab host.
 ///
 /// # Safety
 /// p1 is the live object the statement names.
-unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
     use crate::gamecpp::records::{pl_rts, uc_fields, un_rts};
     use crate::screens::editor_seunx::*;
     use crate::screens::hud_ctl::Rec;
@@ -60,7 +60,7 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
             EE_SCREENS_SEUNX_CLASS_EXISTS => table(i[0]).is_some() as i32,
             EE_SCREENS_SEUNX_CLASS_TECH => table(i[0]).map_or(0, |c| (*uc_fields(c as usize)).mTechnology as i32),
             EE_SCREENS_SEUNX_CLASS => {
-                *(p[0] as *mut usize) = table(i[0]).unwrap_or(0) as usize;
+                *out = table(i[0]).unwrap_or(0) as usize;
                 0
             }
             EE_SCREENS_SEUNX_PLAYER_ID => (*pl_rts(p[1])).mPlayerID as i32,
@@ -89,7 +89,7 @@ unsafe fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4]) -> Opti
             }
             // the placement action p1 (passed through to `sew` which reads its `mAction`) into the out slot p0
             EE_SCREENS_SEUNX_SEW_ACTION => {
-                *(p[0] as *mut usize) = p[1];
+                *out = p[1];
                 0
             }
             EE_SCREENS_SEUNX_WALL_START | EE_SCREENS_SEUNX_WALL_END => {
@@ -286,40 +286,41 @@ impl SeplHost for Host {
         row
     }
 
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        let p = p.map(|x| x as *mut c_void);
-        unsafe {
-            if op >= 300 {
-                crate::screens::editor_world::host(op, i, f, |i, f| {
-                    // the statement sequences composed in Rust (editor_seunx.rs) over the C++'s single statements
-                    let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| -> i32 {
-                        if let Some(r) = record(op, p, i, f) {
-                            return r;
-                        }
-                        if let Some(r) = crate::screens::editor_sefmx_direct::seunx(op, p, i, f) {
-                            return r;
-                        }
-                        // player p1's GetTechTree()->Get(i0) into the out slot (the tree is Rust's)
-                        if op == crate::screens::editor_seunx::EE_SCREENS_SEUNX_TREE_NODE {
-                            use crate::tech_tree::objects::{get, player_tree};
-                            *(p[0] as *mut usize) = crate::tech_tree::objects::handle_of(get(player_tree(p[1]), i[0]));
-                            return 0;
-                        }
-                        0
-                    };
-                    let q = p.map(|v| v as usize);
-                    match crate::screens::editor_seunx::compose(&mut x, &mut sew, op, q, i, f) {
-                        Some(r) => r,
-                        None => crate::screens::editor_sefmx_direct::seunx(op, q, i, f).unwrap_or(0),
-                    }
-                })
-            } else {
-                crate::screens::editor_world::host(op, i, f, |i, f| {
-                    crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)
-                })
-            }
-        }
+    fn unit_handle(&mut self, request: super::editor_unit::UnitHandle) -> usize {
+        use super::editor_unit::{UnitHandle, EE_SCREENS_SEUN_OP_GATE_PLAYER, EE_SCREENS_SEUN_OP_WALL_PLAYER};
+        let (op, object) = match request {
+            UnitHandle::Action(kind) => return super::editor_seunx::action(&mut statement, kind),
+            UnitHandle::GatePlayer(gate) => (EE_SCREENS_SEUN_OP_GATE_PLAYER, gate),
+            UnitHandle::WallPlayer(wall) => (EE_SCREENS_SEUN_OP_WALL_PLAYER, wall),
+        };
+        let mut result = 0;
+        statement(op, [0, object, 0], &mut [0; 4], &mut [0.0; 4], &mut result);
+        result
     }
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        super::editor_world::host(op, i, f, |i, f| {
+            if op < 300 {
+                return super::editor_direct::sepl(op, p, i, f);
+            }
+            super::editor_seunx::compose(&mut statement, &mut sew, op, p, i, f)
+                .unwrap_or_else(|| super::editor_sefmx_direct::seunx(op, p, i, f, &mut 0).unwrap_or(0))
+        })
+    }
+}
+
+fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> i32 {
+    // SAFETY: the units tab supplies live class, tree and placement handles for each statement.
+    if let Some(r) = unsafe { record(op, p, i, f, out) } {
+        return r;
+    }
+    if let Some(r) = super::editor_sefmx_direct::seunx(op, p, i, f, out) {
+        return r;
+    }
+    if op == super::editor_seunx::EE_SCREENS_SEUNX_TREE_NODE {
+        use crate::tech_tree::objects::{get, handle_of, player_tree};
+        *out = handle_of(get(player_tree(p[1]), i[0]));
+    }
+    0
 }
 
 use crate::screens::editor_groups_ffi::unit_tab;

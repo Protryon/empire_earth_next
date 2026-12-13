@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use ee_base::fs::spec::EeFsSpec;
-use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
+use ee_base::ustring::{ee_ustring_startup_path, EeUWideStringObj};
 
 use super::globals::get;
 use super::wstr;
@@ -29,7 +29,6 @@ enum SdCmd<'a> {
     EeGlue(ee_won_lobby::eeglue::EeWonEeGlueCall, isize, isize),
     #[cfg(not(test))]
     DialogShow(u32, *const c_void, *mut c_void, Option<Callback>, Option<Callback>, bool),
-    LoadSound(&'a mut EeUStringObj),
     #[cfg(not(test))]
     OpenSaveGame(
         crate::screens::game_cpp::EeScreensShimText<'a>,
@@ -55,18 +54,6 @@ fn exec_sd(cmd: SdCmd<'_>) -> isize {
             SdCmd::DialogShow(kind, text, data, first, second, flag) => {
                 let bytes = crate::screens::hud_direct::wide_bytes(text.cast());
                 error_display(kind, &bytes, data, first, second, flag);
-                0
-            }
-            SdCmd::LoadSound(s) => {
-                let (mut sample, mut instance): (u32, u32) = (0, 0);
-                super::startup::ee_gamecpp_startup_load_sound(
-                    core::ptr::from_ref(s).cast(),
-                    0x31,
-                    &mut sample,
-                    &mut instance,
-                    1,
-                );
-                s.free();
                 0
             }
             #[cfg(not(test))]
@@ -442,8 +429,7 @@ pub(crate) fn server_sound_play() {
 
 /// `EELoadSound(UString(name), 0x31, sample, instance, 1)`.
 pub(crate) fn load_sound(name: &[u8]) {
-    let mut s = EeUStringObj::from_bytes(name);
-    exec_sd(SdCmd::LoadSound(&mut s));
+    super::startup::load_sound(name, true);
 }
 
 /// The session's `EELoadSound` (1 out of synch, else booted).

@@ -193,20 +193,39 @@ fn the_status_box_starts_with_no_assigned_attribute_slots() {
 }
 
 #[test]
+fn replacing_a_group_preserves_only_in_flight_status_updates() {
+    use crate::screens::main_form_fields::EEUIFMGMainGroup;
+    use crate::screens::status_box::*;
+    let make_group = || {
+        Box::new(EEUIFMGMainGroup {
+            fields: Default::default(),
+            owner: core::ptr::null_mut(),
+            status: Default::default(),
+        })
+    };
+    let mut group = make_group();
+    let previous = std::sync::Arc::downgrade(&group.status);
+    let mut fill = BoxCallHead::default();
+    fill.o.mBox = group.status.clone();
+    let field = EE_SCREENS_BOX_FIELD_ATTRIBUTES + 2;
+    assert_eq!(status_box(&mut fill, EE_SCREENS_BOX_OP_SET, field, 42, 0), Some(0));
+    let mut refresh = BoxCallHead::default();
+    refresh.o.mBox = group.status.clone();
+    drop(fill);
+    group = make_group();
+    assert_eq!(status_box(&mut refresh, EE_SCREENS_BOX_OP_GET, field, 0, 0), Some(42));
+    assert_eq!(group.status.lock().unwrap().mAttributes[2], -1);
+    drop(refresh);
+    assert!(previous.upgrade().is_none());
+}
+
+#[test]
 fn the_status_box_fields_and_formats() {
     use crate::screens::status_box::*;
-    let mut r = crate::screens::main_form_fields::EeScreensStatusBoxFields::default();
-    let mut call = BoxCallHead {
-        o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
-            mBox: &mut r as *mut _ as *mut c_void,
-            mUnit: core::ptr::null_mut(),
-            mComplex: core::ptr::null_mut(),
-        },
-        text: Default::default(),
-    };
+    let mut call = BoxCallHead::default();
     call.text.assign_bytes(b"x\0ignored");
     assert_eq!(call.text.bytes(), b"x");
-    let op = |call: &mut BoxCallHead, op, a, b, c| unsafe { status_box(call, op, a, b, c) };
+    let op = status_box;
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_COUNT, 5, 0), Some(0));
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_ATTRIBUTES + 3, 9, 0), Some(0));
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN, 2, 0), Some(0));
@@ -225,7 +244,7 @@ fn the_status_box_fields_and_formats() {
     }
     // the C++'s ops (the unit's, the bars', the bitmaps')
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_NAME, 0, 0, 0), None);
-    assert_eq!(r.mAttributeCount, 5);
+    assert_eq!(call.o.mBox.lock().unwrap().mAttributeCount, 5);
 }
 
 #[test]

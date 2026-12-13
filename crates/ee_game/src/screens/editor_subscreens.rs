@@ -450,14 +450,20 @@ mod tests {
     }
 
     impl SeplHost for Log {
-        fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-            self.ops.push((op, p, *i));
+        fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+            self.trigger(op, &mut crate::screens::editor_trigx::Statement { args, ..Default::default() }, i, f)
+        }
+
+        fn trigger(
+            &mut self,
+            op: u32,
+            call: &mut crate::screens::editor_trigx::Statement<'_>,
+            i: &mut [i32; 4],
+            _f: &mut [f32; 4],
+        ) -> i32 {
+            self.ops.push((op, call.args, *i));
             match op {
-                EE_SCREENS_SEET_OP_ENTRY => {
-                    // SAFETY: the out word
-                    unsafe { *(p[2] as *mut usize) = self.effect.to_raw() as usize };
-                    0
-                }
+                EE_SCREENS_SEET_OP_ENTRY => call.found(self.effect.to_raw() as usize),
                 _ => 0,
             }
         }

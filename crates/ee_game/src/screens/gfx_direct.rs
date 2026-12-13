@@ -32,7 +32,10 @@ pub fn fade_in(value: u32) {
 
 /// `gGraphics->PostScreenShot(capture)` (message 0x505).
 pub fn capture_post(capture: usize) {
-    ro::post(0x505, capture);
+    let Some(request) = crate::gamecpp::render_to::ScreenCapture::get(capture) else { return };
+    if crate::rts::graphics::post_direct(graphics(), 0x505, (capture, 0)) != ee_base::ts::EE_TS_OK {
+        request.complete(capture);
+    }
 }
 
 /// `gGraphics->PostPause()` (its result ignored).

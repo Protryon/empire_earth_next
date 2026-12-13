@@ -494,15 +494,18 @@ fn parts_of_a_simple_and_a_complex_unit() {
         _ => 0,
     });
     let mut out = [0i32; 8];
-    assert_eq!(parts(&mut h, 5, 2, &mut out), 2);
+    assert_eq!(parts(&mut h, 5, &mut []), 0);
+    assert!(h.ops().is_empty(), "no part may be referenced without room for its id");
+    assert_eq!(parts(&mut h, 5, &mut out[..2]), 2);
+    assert_eq!(h.ops().iter().filter(|&&op| op == EE_SCREENS_SEAX_COMPLEX_REFERENCE).count(), 2);
     assert_eq!(&out[..2], &[120, 121]);
-    assert_eq!(parts(&mut h, -1, 2, &mut out), 0);
+    assert_eq!(parts(&mut h, -1, &mut out[..2]), 0);
     let mut h = Rec::new(|op, _| match op {
         EE_SCREENS_SEAX_SEP_UNIT => 10,
         EE_SCREENS_SEAX_UNIT_ID => 7,
         _ => 0,
     });
-    assert_eq!(parts(&mut h, 5, 8, &mut out), 1);
+    assert_eq!(parts(&mut h, 5, &mut out), 1);
     assert_eq!(
         h.ops(),
         [

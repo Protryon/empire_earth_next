@@ -151,7 +151,6 @@ pub(crate) mod chat_ffi;
 #[cfg(test)]
 pub mod chat_line;
 pub mod chat_log;
-#[cfg(not(test))]
 pub(crate) mod chat_log_ffi;
 pub mod civ_builder;
 #[cfg(not(test))]

@@ -20,42 +20,41 @@ struct Mock {
     behaviors: Vec<[i32; 8]>,
 }
 
-fn write(p: usize, cap: i32, text: &[u8]) -> i32 {
-    let n = text.len().min(cap as usize);
-    unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), p as *mut u8, n) };
-    text.len() as i32
-}
-
-fn bytes(p: usize, n: i32) -> Vec<u8> {
-    unsafe { core::slice::from_raw_parts(p as *const u8, n as usize) }.to_vec()
-}
-
 impl SeplHost for Mock {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+    fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        self.trigger(op, &mut crate::screens::editor_trigx::Statement { args, ..Default::default() }, i, f)
+    }
+
+    fn trigger(
+        &mut self,
+        op: u32,
+        call: &mut crate::screens::editor_trigx::Statement<'_>,
+        i: &mut [i32; 4],
+        _f: &mut [f32; 4],
+    ) -> i32 {
         let mut text = Vec::new();
         let r = match op {
-            EE_SCREENS_SEET_OP_STRING => write(p[2], i[1], format!("S{}", i[2]).as_bytes()),
-            EE_SCREENS_SEET_OP_FORMAT_NUMBER => write(p[2], i[1], format!("F{}:{}", i[2], i[3]).as_bytes()),
+            EE_SCREENS_SEET_OP_STRING => call.write(format!("S{}", i[2]).as_bytes()),
+            EE_SCREENS_SEET_OP_FORMAT_NUMBER => call.write(format!("F{}:{}", i[2], i[3]).as_bytes()),
             EE_SCREENS_SEET_OP_EFFECT_TEXT => {
                 let t = self.effect_texts.get(&i[2]).cloned().unwrap_or_default();
-                write(p[2], i[1], &t)
+                call.write(&t)
             }
             EE_SCREENS_SEET_OP_SET_EFFECT_TEXT => {
-                text = bytes(p[2], i[3]);
+                text = call.input.to_vec();
                 self.effect_texts.insert(i[2], text.clone());
                 0
             }
             EE_SCREENS_SEET_OP_SET_NAME_BOX => {
-                text = bytes(p[2], i[2]);
+                text = call.input.to_vec();
                 0
             }
             EE_SCREENS_SEET_OP_NAMES => 4,
-            EE_SCREENS_SEET_OP_NAME => write(p[2], i[1], format!("Target {}", i[2]).as_bytes()),
+            EE_SCREENS_SEET_OP_NAME => call.write(format!("Target {}", i[2]).as_bytes()),
             EE_SCREENS_SEET_OP_OBJECT_COUNT => self.objects.len() as i32,
             EE_SCREENS_SEET_OP_OBJECT => self.objects[i[2] as usize] as i32,
             EE_SCREENS_SEET_OP_SET_OBJECTS => {
-                // SAFETY: Fx::set_objects borrows the live slice for this call.
-                self.objects = unsafe { core::slice::from_raw_parts(p[2] as *const u32, i[2] as usize) }.to_vec();
+                self.objects = call.ids.to_vec();
                 0
             }
             EE_SCREENS_SEET_OP_CALAMITY_COUNT => 2,

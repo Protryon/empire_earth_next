@@ -210,16 +210,13 @@ pub(crate) fn physics_set_slow_playback(slow: bool) {
 
 /// `gGraphics->PostSetFlag5B(flag)` (0x40a).
 pub(crate) fn graphics_post_flag_5b(flag: bool) {
-    thread_post(records::g_graphics_rts().mThread.cast(), 0x40a, flag as usize, 0);
+    crate::rts::graphics::post_direct(get!(gGraphics) as usize, 0x40a, (flag as usize, 0));
 }
 
 /// `gDataPreLoading->Post*(player, value)`: 0x404 `PostLoadUnitClass`, 0x409 `PostUnloadUnitClass`, 0x40a
-/// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`; the object's `mThread` is at its address.
+/// `PostLoadTechnology`, 0x40b `PostUnloadTechnology`.
 pub(crate) fn preload_post(post: ee_sim::host::PreloadPost) {
-    let preloading = get!(gDataPreLoading) as *const *mut EeTsThread;
-    // SAFETY: the live preloading object's first member
-    let thread = *super::records::at_head_mut(preloading as usize, 0);
-    thread_post(thread, post.message, post.player as isize as usize, post.value as isize as usize);
+    crate::preload::post(post.message, post.player as isize as usize, post.value as isize as usize);
 }
 
 /// `gWorld.mVoting.Propose(edict, 15)` (ee_sim app voting.rs).

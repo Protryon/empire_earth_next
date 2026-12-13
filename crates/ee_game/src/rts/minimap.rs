@@ -21,6 +21,7 @@ use super::{EeCxxGeSurface, EeCxxGeTexture, EeCxxTsSection};
 /// `RTSMiniMap`'s members (`ee/EEMiniMap.h`), in the class's order: a base of the class.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[derive(Default)]
 pub struct EeRtsMiniMapFields {
     /// the view trapezoid's corners (bottom left, bottom right, top left, top right; EEMiniMap::Refresh)
     pub mCorner0: Ge2DPoint,
@@ -38,7 +39,7 @@ pub struct EeRtsMiniMapFields {
     /// the unit layer (system memory)
     pub mUnitSurface: *mut EeCxxGeSurface,
     /// the 0x40 x 0x40 battle-flag grid (Rust's allocation)
-    pub mBattleFlags: *mut u8,
+    pub mBattleFlags: Option<Box<[u8; FLAGS_BYTES]>>,
     pub mTerrainCriticalSection: *mut EeCxxTsSection,
     pub mUnitCriticalSection: *mut EeCxxTsSection,
     /// the unit layer's locked pixels (EEMiniMap; untouched by the constructor)
@@ -164,8 +165,8 @@ pub fn construct<G: MiniMapGe>(g: &mut G, m: &mut EeRtsMiniMapFields, player: us
     m.mBattleFlagsWidth = 0x40;
     m.mBattleFlagsHeight = 0x40;
     // (zeroed: the original new[]'ed it and cleared it)
-    m.mBattleFlags = Box::into_raw(Box::new([0u8; FLAGS_BYTES])).cast();
-    g.verify(!m.mBattleFlags.is_null(), 138, b"this->mBattleFlags != NULL");
+    m.mBattleFlags = Some(Box::new([0; FLAGS_BYTES]));
+    g.verify(m.mBattleFlags.is_some(), 138, b"this->mBattleFlags != NULL");
 }
 
 fn setup_texture<G: MiniMapGe>(g: &mut G, t: usize, filter: u32) {
@@ -183,11 +184,7 @@ pub fn destruct<G: MiniMapGe>(g: &mut G, m: &mut EeRtsMiniMapFields) {
     g.texture_dereference(m.mTerrainTexture as usize);
     g.texture_dereference(m.mWorldTexture as usize);
     g.surf_dereference(m.mUnitSurface as usize);
-    if !m.mBattleFlags.is_null() {
-        // SAFETY: the battle-flag grid allocated by `construct`
-        drop(crate::gamecpp::take_boxed::<[u8; FLAGS_BYTES]>(m.mBattleFlags as usize));
-        m.mBattleFlags = core::ptr::null_mut();
-    }
+    m.mBattleFlags = None;
 }
 
 /// `GETransformation::Apply(const GE2DPoint&, GE2DPoint&)` (the header's inline arithmetic, in its order).
@@ -202,11 +199,15 @@ fn apply(t: &GeTransformation, p: Ge2DPoint) -> Ge2DPoint {
 pub fn ping(m: &mut EeRtsMiniMapFields, point: Ge2DPoint) {
     let center = Ge2DPoint { x: point.x + 0.5, y: point.y + 0.5 };
     let cell = apply(&m.mMapToCell, center);
-    // (unsigned char)float: the conversion through int the C++ compiles to
-    let x = cell.x as i32 as u8;
-    let y = cell.y as i32 as u8;
-    let at = m.mBattleFlags.wrapping_offset((y as i32 * m.mBattleFlagsWidth + x as i32) as isize);
-    *crate::gamecpp::records::at_head_mut::<u8>(at as usize, 0) = 8;
+    // Check both coordinates before flattening. Off-map pings must not
+    // wrap into the next row or touch an already destroyed grid.
+    if !(0.0..m.mBattleFlagsWidth as f32).contains(&cell.x) || !(0.0..m.mBattleFlagsHeight as f32).contains(&cell.y) {
+        return;
+    }
+    let index = cell.y as usize * m.mBattleFlagsWidth as usize + cell.x as usize;
+    if let Some(flag) = m.mBattleFlags.as_mut().and_then(|grid| grid.get_mut(index)) {
+        *flag = 8;
+    }
 }
 
 #[cfg(not(test))]
@@ -282,20 +283,14 @@ pub(crate) mod ffi {
         }
     }
 
-    /// `RTSMiniMap::RTSMiniMap`.
-    ///
-    /// # Safety
-    /// `map` is the C++ object's record under construction, `screen` a live screen.
-    pub unsafe fn ee_rts_minimap_construct(map: *mut EeRtsMiniMapFields, player: *mut c_void, screen: *mut c_void) {
-        construct(&mut Ge, &mut *map, player as usize, screen as usize)
+    pub(crate) fn ee_rts_minimap_construct(player: *mut c_void, screen: *mut c_void) -> Box<EeRtsMiniMapFields> {
+        let mut map = Box::<EeRtsMiniMapFields>::default();
+        construct(&mut Ge, &mut map, player as usize, screen as usize);
+        map
     }
 
-    /// `RTSMiniMap::~RTSMiniMap`.
-    ///
-    /// # Safety
-    /// `map` is the C++ object's record being destroyed.
-    pub unsafe fn ee_rts_minimap_destruct(map: *mut EeRtsMiniMapFields) {
-        destruct(&mut Ge, &mut *map)
+    pub(crate) fn ee_rts_minimap_destruct(map: &mut EeRtsMiniMapFields) {
+        destruct(&mut Ge, map)
     }
 }
 
@@ -312,38 +307,7 @@ mod tests {
     }
 
     fn record() -> EeRtsMiniMapFields {
-        let p = Ge2DPoint { x: 0.0, y: 0.0 };
-        EeRtsMiniMapFields {
-            mCorner0: p,
-            mCorner1: p,
-            mCorner2: p,
-            mCorner3: p,
-            mMapToPixel: identity(),
-            mPixelToMap: identity(),
-            mMapToCell: identity(),
-            mCellToMap: identity(),
-            mViewingPlayer: core::ptr::null_mut(),
-            mTerrainTexture: core::ptr::null_mut(),
-            mWorldTexture: core::ptr::null_mut(),
-            mUnitSurface: core::ptr::null_mut(),
-            mBattleFlags: core::ptr::null_mut(),
-            mTerrainCriticalSection: core::ptr::null_mut(),
-            mUnitCriticalSection: core::ptr::null_mut(),
-            mPixels: core::ptr::null_mut(),
-            mPixelsPerRow: 0,
-            mBattleFlagsWidth: 0,
-            mBattleFlagsHeight: 0,
-            mRust: core::ptr::null_mut(),
-            mU1215C: p,
-            mU12164: p,
-            mU1216C: p,
-            mL12174: core::ptr::null_mut(),
-            mL12178: 0,
-            mL1217C: 0,
-            mL12180: 0,
-            mB12184: false,
-            mB12185: false,
-        }
+        EeRtsMiniMapFields { mMapToCell: identity(), ..Default::default() }
     }
 
     #[derive(Default)]
@@ -411,27 +375,43 @@ mod tests {
         assert_eq!((r.mBattleFlagsWidth, r.mBattleFlagsHeight), (0x40, 0x40));
         assert_eq!((r.mTerrainTexture as usize, r.mWorldTexture as usize), (0x50, 0x51));
         assert_eq!((r.mViewingPlayer as usize, r.mUnitSurface as usize), (2, 0x70));
-        // SAFETY: the grid the constructor made
-        let flags: &[u8; FLAGS_BYTES] = crate::gamecpp::records::at_head_mut(r.mBattleFlags as usize, 0);
+        let flags = r.mBattleFlags.as_ref().unwrap();
         assert!(flags.iter().all(|&b| b == 0));
         g.calls.clear();
         destruct(&mut g, &mut r);
         assert_eq!(g.calls, ["free(0x99)", "free(0x99)", "deref(0x50)", "deref(0x51)", "sderef(0x70)"]);
-        assert!(r.mBattleFlags.is_null());
+        assert!(r.mBattleFlags.is_none());
+        ping(&mut r, Ge2DPoint::default());
     }
 
     #[test]
     fn ping_flags_the_cell_under_the_point() {
         let mut r = record();
-        let mut flags = vec![0u8; FLAGS_BYTES];
-        r.mBattleFlags = flags.as_mut_ptr();
+        r.mBattleFlags = Some(Box::new([0; FLAGS_BYTES]));
         r.mBattleFlagsWidth = 0x40;
+        r.mBattleFlagsHeight = 0x40;
         // the cell transformation halves the map coordinates
         r.mMapToCell.m[0][0] = 0.5;
         r.mMapToCell.m[1][1] = 0.5;
         ping(&mut r, Ge2DPoint { x: 6.0, y: 9.0 });
         // (6.5 / 2, 9.5 / 2) -> (3, 4)
+        let flags = r.mBattleFlags.as_ref().unwrap();
         assert_eq!(flags[4 * 0x40 + 3], 8);
+        assert_eq!(flags.iter().filter(|&&b| b != 0).count(), 1);
+    }
+
+    #[test]
+    fn off_map_pings_do_not_alias_live_cells() {
+        let mut r = record();
+        r.mBattleFlags = Some(Box::new([0; FLAGS_BYTES]));
+        r.mBattleFlagsWidth = 64;
+        r.mBattleFlagsHeight = 64;
+        for (x, y) in [(64.0, 0.0), (0.0, 64.0), (-1.0, 0.0), (1.0, -1.0), (256.0, 0.0), (f32::NAN, 1.0)] {
+            ping(&mut r, Ge2DPoint { x, y });
+        }
+        ping(&mut r, Ge2DPoint { x: 63.0, y: 63.0 });
+        let flags = r.mBattleFlags.as_ref().unwrap();
+        assert_eq!(flags[FLAGS_BYTES - 1], 8);
         assert_eq!(flags.iter().filter(|&&b| b != 0).count(), 1);
     }
 }

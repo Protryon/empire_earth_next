@@ -1,5 +1,4 @@
 //! Live host for the Players tab. The group owns the tab and its model.
-use core::ffi::c_void;
 
 use crate::screens::editor_players::{Players, SeplHost};
 
@@ -96,12 +95,7 @@ impl SeplHost for Host {
     }
 
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        let p = p.map(|x| x as *mut c_void);
-        unsafe {
-            crate::screens::editor_world::host(op, i, f, |i, f| {
-                crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)
-            })
-        }
+        crate::screens::editor_world::host(op, i, f, |i, f| crate::screens::editor_direct::sepl(op, p, i, f))
     }
 }
 

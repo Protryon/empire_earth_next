@@ -651,6 +651,21 @@ fn member_text(op: O, campaign: P) -> Vec<u8> {
     wide_text(h(op, campaign, &[]) as P)
 }
 
+#[cfg(not(test))]
+pub(crate) fn background_image(campaign: P) -> Vec<u8> {
+    member_text(O::MemberBackgroundImage, campaign)
+}
+
+#[cfg(not(test))]
+pub(crate) fn description(campaign: P) -> Vec<u8> {
+    member_text(O::MemberDescription, campaign)
+}
+
+#[cfg(not(test))]
+pub(crate) fn required_civ(campaign: P) -> Vec<u8> {
+    member_text(O::MemberRequiredCiv, campaign)
+}
+
 fn wide_append(wide: P, value: &[u8]) {
     let value = C::new(value);
     h(O::WideAppend, wide, &[value.a()]);
@@ -1069,14 +1084,8 @@ pub fn campaign_save(campaign: P, error: P) -> bool {
 /// `EECampaignFormManager::UpdateChecksum`: the chosen campaign file's checksum ("Campaigns\<name><extension>" on
 /// the data path; 0 when it is missing).
 #[cfg(not(test))]
-pub fn update_checksum(manager: P) {
-    let m = manager as *mut crate::screens::form_managers::EeScreensCampaignForm;
-    let name = cat(&[
-        &wide_text(
-            manager + core::mem::offset_of!(crate::screens::form_managers::EeScreensCampaignForm, mCampaignName),
-        ),
-        &text(O::CampaignExtension, 0, &[]),
-    ]);
+pub(crate) fn campaign_checksum(campaign_name: &[u8]) -> u32 {
+    let name = cat(&[campaign_name, &text(O::CampaignExtension, 0, &[])]);
     let checksum = match find_data(&cat(&[b"Campaigns\\", &name])) {
         Some(spec) => {
             let (empty, name) = (C::new(b""), C::new(&name));
@@ -1087,8 +1096,7 @@ pub fn update_checksum(manager: P) {
         }
         None => 0,
     };
-    crate::gamecpp::records::at_head_mut::<crate::screens::form_managers::EeScreensCampaignForm>(m as usize, 0)
-        .mChecksum = checksum as u32;
+    checksum as u32
 }
 
 /// The built-in campaigns (the three AoC campaigns, the demo, the tutorial: `BuiltInName`'s indices).
@@ -1112,13 +1120,6 @@ pub fn built_in_campaign(name: &[u8]) -> u32 {
 #[cfg(not(test))]
 pub fn ee_campaign_form_manager() -> *mut c_void {
     crate::iced_ui::campaign_form_manager().cast()
-}
-
-/// # Safety
-/// `manager` is a live `EECampaignFormManager`.
-#[cfg(not(test))]
-pub unsafe fn ee_campaign_update_checksum(manager: *mut c_void) {
-    update_checksum(manager as P)
 }
 
 /// `EECampaign::Save` (`campaign` the C++ object, `error` its `UWideString&`).

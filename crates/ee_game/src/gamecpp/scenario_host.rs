@@ -1421,16 +1421,7 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
                 let mut path = b"Sounds\\".to_vec();
                 path.extend_from_slice(&sme_sound_path());
                 path.extend_from_slice(&file_name);
-                let s = wstr::narrow::NStr::new();
-                wstr::narrow::assign(s.0, &path);
-                let (mut sample, mut instance): (u32, u32) = (0, 0);
-                crate::gamecpp::startup::ee_gamecpp_startup_load_sound(
-                    s.0 as *const c_void,
-                    0x31,
-                    &mut sample,
-                    &mut instance,
-                    0,
-                );
+                let (sample, instance) = crate::gamecpp::startup::load_sound(&path, false);
                 ((sample as u64) | ((instance as u64) << 32)) as i64
             }
             EE_SCENARIO_WY_SECTION_APPEND => {

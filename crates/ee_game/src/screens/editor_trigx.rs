@@ -29,6 +29,8 @@ pub struct Statement<'a> {
     pub args: [usize; 3],
     pub input: &'a [u8],
     pub output: &'a mut [u8],
+    pub ids: &'a [u32],
+    pub types: &'a mut [u32],
     pub object: usize,
 }
 
@@ -402,21 +404,23 @@ pub fn unit_type_less(x: &mut Trgx, a: u32, b: u32) -> bool {
 
 // ----------------------------------------------------------------- the effect and condition screens' generic host
 
-/// The generic host's op composed (`condition`: the condition screen's host, `ee_screenscpp_sect`), or `None` for
-/// the C++ host's. p0 the controls, p1 the entry or a handle, p2 a buffer or an out word; i0 the control array, i1
-/// its index, i2 and i3 the arguments.
-pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
-    let k = i[1];
-    // a text op's answer into its buffer (p2, capacity i1)
-    // SAFETY: p2 holds i1 bytes (the op's contract)
-    let out = |t: &[u8]| unsafe { write(p[2], k, t) };
+/// Compose a condition or effect request over the scenario records.
+pub fn seet(
+    x: &mut Trgx,
+    condition: bool,
+    op: u32,
+    call: &mut Statement<'_>,
+    i: &mut [i32; 4],
+    _f: &mut [f32; 4],
+) -> Option<i32> {
+    let p = call.args;
     Some(match op {
         EE_SCREENS_SEET_OP_FORMAT_NUMBER => {
             use crate::screens::panel_groups::{c_printf, PrintArg};
             let format = string_new(x, i[2]);
             let mut text = c_printf(c_str(&format), &[PrintArg::Number(i64::from(i[3]))]);
             text.truncate(511); // The editor's 512-byte label buffer included its terminator.
-            out(&text)
+            call.write(&text)
         }
         EE_SCREENS_SEET_OP_NAMES => st(x, EE_SCREENS_SEETX_NAMES_GET, [0; 3], [i[2], 0, 0, 0]),
         EE_SCREENS_SEET_OP_OBJECT_NAME | EE_SCREENS_SEET_OP_TRIGGER_NAME => {
@@ -430,7 +434,7 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
                 -1
             } else {
                 let t = text(x, name, o, 0, [0; 3]);
-                out(&t)
+                call.write(&t)
             }
         }
         EE_SCREENS_SEET_OP_CALAMITY => {
@@ -506,11 +510,11 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
                 let id = st(x, EE_SCREENS_SEETX_NODE_ID, [node, 0, 0], [0; 4]) as i32;
                 t = format!("BAD Node {id} - (name not available in release)").into_bytes();
             }
-            out(&t)
+            call.write(&t)
         }
         EE_SCREENS_SEET_OP_TECH_NAME => {
             let t = tech_name(x, i[2] as i32);
-            out(&t)
+            call.write(&t)
         }
         EE_SCREENS_SEET_OP_TSCREEN => {
             let what = match i[2] {
@@ -523,15 +527,13 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
         }
         EE_SCREENS_SEET_OP_TEXT_BOX => {
             let t = text(x, EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION, 0, 0, [0; 3]);
-            out(&t)
+            call.write(&t)
         }
         // ---- the entry's ops (ee_screenscpp_seet's and ee_screenscpp_sect's own)
         EE_SCREENS_SEET_OP_ENTRY => {
             let get = if condition { EE_SCREENS_SEETX_CONDITION_ENTRY } else { EE_SCREENS_SEETX_EFFECT_ENTRY };
             let e = find(x, get, 0, 0, [i[2], 0, 0, 0]);
-            // SAFETY: p2 holds an out word (the op's contract)
-            unsafe { *(p[2] as *mut usize) = e };
-            0
+            call.found(e)
         }
         EE_SCREENS_SEET_OP_LIST => {
             let list = if condition { EE_SCENARIO_LIST_CONDITIONS } else { EE_SCENARIO_LIST_EFFECTS };
@@ -562,51 +564,25 @@ pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32;
             };
             if op == EE_SCREENS_SEET_OP_EFFECT_TEXT {
                 let t = text(x, get + field, p[1], 0, [0; 3]);
-                out(&t)
+                call.write(&t)
             } else {
-                // SAFETY: p2 holds i3 bytes (the op's contract)
-                let t = unsafe { bytes(p[2], i[3]) };
-                put(x, set + field, p[1], &t, [0; 3]);
+                put(x, set + field, p[1], call.input, [0; 3]);
                 0
             }
         }
         EE_SCREENS_SEET_OP_SET_OBJECTS if !condition => {
-            st(x, EE_SCREENS_SEETX_SET_OBJECTS, [p[1], p[2], 0], [i[2].max(0), 0, 0, 0]);
+            let mut request = Statement { args: [p[1], 0, 0], ids: call.ids, ..Default::default() };
+            x(EE_SCREENS_SEETX_SET_OBJECTS, &mut request, &mut [call.ids.len() as i32, 0, 0, 0], &mut [0.0; 4]);
             0
         }
         _ => return None,
     })
 }
 
-/// `SeetBytes`' input: the `n` bytes at `p`.
-///
-/// # Safety
-/// `p` holds `n` bytes (or `n` is not positive).
-unsafe fn bytes(p: usize, n: i32) -> Vec<u8> {
-    if n <= 0 || p == 0 {
-        return Vec::new();
-    }
-    // SAFETY: the contract
-    unsafe { core::slice::from_raw_parts(p as *const u8, n as usize) }.to_vec()
-}
-
-/// `SeetWrite` into the caller's buffer `out` (capacity `cap`): the whole length.
-///
-/// # Safety
-/// `out` holds `cap` bytes (or `cap` is not positive).
-unsafe fn write(out: usize, cap: i32, t: &[u8]) -> i32 {
-    let n = t.len().min(cap.max(0) as usize);
-    if n > 0 {
-        // SAFETY: the contract
-        unsafe { core::ptr::copy_nonoverlapping(t.as_ptr(), out as *mut u8, n) };
-    }
-    t.len() as i32
-}
-
 // --------------------------------------------------------------------------------------- the object screen's host
 
 /// The object screen's host op composed (`ee_screenscpp_seob`), or `None` for the C++ host's.
-pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
+pub fn seob(x: &mut Trgx, op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     // the ops on a scenario object (the C++'s: nothing for a missing one but the existence test)
     let object_op = matches!(
         op,
@@ -639,11 +615,8 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f3
             }
             st(x, EE_SCREENS_SEOBX_TYPES_SORT, [0; 3], [0; 4]);
             let n = st(x, EE_SCREENS_SEOBX_TYPES_COUNT, [0; 3], [0; 4]);
-            let w = p[0] as *mut u32;
-            for k in 0..n.min(i[0]).max(0) {
-                let v = st(x, EE_SCREENS_SEOBX_TYPES_AT, [0; 3], [k, 0, 0, 0]);
-                // SAFETY: p0 holds i0 words (the op's contract)
-                unsafe { *w.add(k as usize) = v as u32 };
+            for (k, slot) in call.types.iter_mut().take(n.min(i[0]).max(0) as usize).enumerate() {
+                *slot = st(x, EE_SCREENS_SEOBX_TYPES_AT, [0; 3], [k as i32, 0, 0, 0]) as u32;
             }
             n
         }
@@ -699,13 +672,10 @@ pub fn seob(x: &mut Trgx, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f3
                 }
                 _ => Vec::new(),
             };
-            // SAFETY: p0 holds i2 bytes (the op's contract)
-            unsafe { write(p[0], i[2], c_str(&t)) }
+            call.write(c_str(&t))
         }
         EE_SCREENS_SEOB_OP_OBJ_SET_NAME => {
-            // SAFETY: p0 holds i1 bytes (the op's contract)
-            let t = unsafe { bytes(p[0], i[1]) };
-            put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(&t), [0; 3]);
+            put(x, EE_SCREENS_SEOBX_SET_NAME, o, c_str(call.input), [0; 3]);
             let t = text(x, EE_SCREENS_SEETX_OBJECT_NAME, o, 0, [0; 3]);
             put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [0; 3]);
             0

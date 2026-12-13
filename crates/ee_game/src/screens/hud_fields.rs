@@ -27,9 +27,9 @@ pub struct EeScreensSciFormFields {
     pub mSound: *mut c_void,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub struct EeScreensStatusBoxCallObjects {
-    pub mBox: *mut c_void,
-    pub mUnit: *mut c_void,
-    pub mComplex: *mut c_void,
+    pub mBox: super::main_form_fields::StatusFields,
+    pub mUnit: Option<ee_sim::ids::UnitId>,
+    pub mComplex: Option<ee_sim::ids::UnitId>,
 }

@@ -15,9 +15,10 @@
 
 use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
+use ee_base::ts::{PlatHost, ScopedEvent};
 use std::sync::{Arc, Mutex};
 
-use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread};
+use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse};
 
 /// A new graphics worker starts paused. Post and acknowledge use the same
 /// state, independent of the mutable render record and its lifetime.
@@ -60,22 +61,64 @@ impl PauseState {
     }
 }
 
+/// The physics, save and graphics threads may use these signals concurrently.
+/// A waiter keeps its own reference and never holds the sender lock while waiting.
+#[derive(Default)]
+pub(crate) struct GraphicsSignals {
+    pause: PauseState,
+    render_now: Option<ScopedEvent>,
+    created: Option<ScopedEvent>,
+    done: Option<ScopedEvent>,
+    pub(crate) queue_done: Option<ScopedEvent>,
+    pub(crate) lock_mode: AtomicI32,
+}
+
+pub(crate) fn signals(graphics: usize) -> Option<Arc<GraphicsSignals>> {
+    SENDER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|sender| sender.address == graphics)
+        .map(|sender| Arc::clone(&sender.state))
+}
+
+#[cfg(not(test))]
+pub(crate) fn signal_render_now(graphics: usize) {
+    if let Some(state) = signals(graphics) {
+        if let Some(event) = &state.render_now {
+            event.set(&PlatHost);
+        }
+    }
+}
+
+pub(crate) fn wait_render_now(graphics: usize) {
+    if let Some(state) = signals(graphics) {
+        if let Some(event) = &state.render_now {
+            event.wait(&PlatHost, u32::MAX);
+        }
+    }
+}
+
 /// Hold the scheduler registration through a post. Removing this sender
 /// before freeing the platform handles also excludes late posts.
 struct GraphicsSender {
     address: usize,
     thread: Arc<ee_base::ts::EeTsThread>,
-    state: Arc<PauseState>,
+    state: Arc<GraphicsSignals>,
+    stopping: bool,
 }
 
 static SENDER: Mutex<Option<GraphicsSender>> = Mutex::new(None);
 
 pub(crate) fn is_paused() -> bool {
-    SENDER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.state.paused())
+    SENDER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.state.pause.paused())
 }
 
 impl GraphicsSender {
     fn post(&self, message: u32, (first, second): (usize, usize)) -> i32 {
+        if self.stopping {
+            return ee_base::ts::EE_TS_NOT_FOUND;
+        }
         self.thread.post(&ee_base::ts::PlatHost, message, first as *mut c_void, second as *mut c_void, true)
     }
 }
@@ -85,7 +128,10 @@ pub(crate) fn request_pause(pause: bool) -> i32 {
         {
             let slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
             let Some(sender) = slot.as_ref() else { return ee_base::ts::EE_TS_NOT_FOUND };
-            if sender.state.request(pause) {
+            if sender.stopping {
+                return ee_base::ts::EE_TS_NOT_FOUND;
+            }
+            if sender.state.pause.request(pause) {
                 return sender.post(if pause { 0x402 } else { 0x403 }, (0, 0));
             }
         }
@@ -93,7 +139,7 @@ pub(crate) fn request_pause(pause: bool) -> i32 {
     }
 }
 
-/// Graphics thread fields. The queue only shares the pause state.
+/// Worker-owned graphics data. The queue shares only the synchronization state.
 #[derive(Default)]
 #[repr(C)]
 #[allow(non_snake_case)]
@@ -106,14 +152,10 @@ pub struct EeRtsGraphicsFields {
     pub mIsQuitting: bool,
     /// message 0x40a
     pub mIsSlowPlayback: bool,
-    pause: Arc<PauseState>,
+    signals: Arc<GraphicsSignals>,
     /// (named by the ctor's asserts)
-    pub mThread: *mut EeCxxTsThread,
+    mThread: *mut ee_base::ts::EeTsThread,
     pub mRasterizer: *mut EeCxxGeRasterizer,
-    /// (named by the ctor's asserts)
-    pub mRenderNow: *mut EeCxxTsEvent,
-    pub mThreadCreated: *mut EeCxxTsEvent,
-    pub mThreadDone: *mut EeCxxTsEvent,
     pub mMouse: *mut EeCxxRtsMouse,
     /// the screen's secondary surface
     pub mSurface: *mut EeCxxGeSurface,
@@ -121,10 +163,6 @@ pub struct EeRtsGraphicsFields {
     /// changed by the messages 0x404..0x406)
     pub mRenderObjects: [u8; 16],
     pub mRenderObjectCount: usize,
-    /// (EEGraphics' own, named by its ctor's assert) PostMessage50AAndWait waits on it
-    pub mMessageQueueDone: *mut EeCxxTsEvent,
-    /// message 0x502: FrameStarting and FrameDone lock the world by it
-    pub mLockMode: AtomicI32,
 }
 
 ee_base::cpp_shims! {
@@ -176,15 +214,10 @@ ee_base::cpp_shims! {
 
 /// The Rust objects' calls (the Thread System, the time, the floating-point control), a trait for the tests.
 pub trait GraphicsPlat {
-    fn event_new(&mut self, manual: bool) -> (i32, *mut c_void);
-    fn event_free(&mut self, event: *mut c_void);
-    fn event_set(&mut self, event: *mut c_void);
-    fn event_wait(&mut self, event: *mut c_void);
-    fn thread_new(&mut self, slot: &mut *mut super::EeCxxTsThread, parameter: usize) -> i32;
+    fn thread_new(&mut self, slot: &mut *mut ee_base::ts::EeTsThread, parameter: usize) -> i32;
     fn thread_free(&mut self, thread: *mut c_void);
     fn thread_set_priority(&mut self, thread: *mut c_void, priority: i32) -> i32;
     fn thread_set_name(&mut self, thread: *mut c_void, name: *const c_char);
-    fn thread_post(&mut self, thread: *mut c_void, message: u32, first: usize, second: usize) -> i32;
     fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
     fn fp_precision24(&mut self);
     fn fp_check24(&mut self);
@@ -289,59 +322,58 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     mouse: usize,
     priority: i32,
 ) {
-    let f = gf(c, graphics);
-    let (r, ev) = p.event_new(false);
-    f.mRenderNow = ev.cast();
-    p.verify(r == OK, 72, b"TSScheduler::CreateEvent(this->mRenderNow, false) == keseOK");
-    let (r, ev) = p.event_new(true);
-    f.mThreadCreated = ev.cast();
-    p.verify(r == OK, 73, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
-    let (r, ev) = p.event_new(true);
-    f.mThreadDone = ev.cast();
-    p.verify(r == OK, 74, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
+    let render_now = ScopedEvent::create(false).ok();
+    p.verify(render_now.is_some(), 72, b"TSScheduler::CreateEvent(this->mRenderNow, false) == keseOK");
+    let created = ScopedEvent::create(true).ok();
+    p.verify(created.is_some(), 73, b"TSScheduler::CreateEvent(this->mThreadCreated) == keseOK");
+    let done = ScopedEvent::create(true).ok();
+    p.verify(done.is_some(), 74, b"TSScheduler::CreateEvent(this->mThreadDone) == keseOK");
+    let queue_done = ScopedEvent::create(true).ok();
+    if queue_done.is_none() {
+        crate::gamecpp::gameops_direct::verify(0, &[0, 78], &[]);
+    }
+    let state = Arc::new(GraphicsSignals { render_now, created, done, queue_done, ..Default::default() });
     c.set_rasterizer(graphics, rasterizer);
     let surface = c.raster_secondary(rasterizer, screen);
     set_surface(c, graphics, surface);
     c.set_mouse(graphics, mouse);
+    let f = gf(c, graphics);
     f.mScreen = screen;
-    f.pause = Arc::default();
+    f.signals = Arc::clone(&state);
     f.mIsQuitting = false;
     f.mIsSlowPlayback = false;
     f.mShowOverdraw = false;
-    // the render objects' list empty and EEGraphics' own members cleared before the thread starts (the C++
-    // object's record is not zeroed; EEGraphics' constructor body, gamecpp render_to.rs, makes the event)
     f.mRenderObjectCount = 0;
-    f.mMessageQueueDone = core::ptr::null_mut();
-    f.mLockMode.store(0, Ordering::Release);
-    let created = f.mThreadCreated.cast();
-    #[cfg(not(test))]
-    let state = Arc::clone(&f.pause);
     let r = p.thread_new(&mut f.mThread, graphics);
     let thread = f.mThread.cast();
     p.verify(r == OK, 111, b"TSScheduler::CreateThread(this->mThread, RTSGraphics::Main, (void*)this) == keseOK");
     let r = p.thread_set_priority(thread, priority);
     p.verify(r == OK, 112, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
-    p.event_wait(created);
+    if let Some(created) = &state.created {
+        created.wait(&PlatHost, u32::MAX);
+    }
     p.thread_set_name(thread, c.thread_name());
     #[cfg(not(test))]
     {
         let thread = ee_base::ts::SCHEDULER.lookup(thread.cast()).expect("registered graphics thread");
-        *SENDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(GraphicsSender { address: graphics, thread, state });
+        *SENDER.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(GraphicsSender { address: graphics, thread, state, stopping: false });
     }
 }
 
 /// `RTSGraphics::~RTSGraphics` destroys the events and the thread.
 pub fn destruct<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
     let f = gf(c, graphics);
-    p.event_free(f.mRenderNow.cast());
-    p.event_free(f.mThreadCreated.cast());
-    p.event_free(f.mThreadDone.cast());
+    f.signals = Arc::default();
     p.thread_free(f.mThread.cast());
 }
 
 /// `RTSGraphics::Main`'s start: the creation event set, single precision.
 pub fn main_start<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
-    p.event_set(gf(c, graphics).mThreadCreated.cast());
+    let state = Arc::clone(&gf(c, graphics).signals);
+    if let Some(created) = &state.created {
+        created.set(&PlatHost);
+    }
     p.fp_precision24();
 }
 
@@ -392,7 +424,7 @@ fn next_frame(c: &mut impl GraphicsCpp, f: &EeRtsGraphicsFields, redraw: &Redraw
     // StartLoading can arrive while the joining player still has the connect dialog open.
     // Once we acknowledge Pause, the UI thread can deactivate the rasterizer and replace
     // its screens. The lobby renderer must leave them alone until Resume.
-    if f.pause.paused() || f.mIsQuitting || c.sim_mode() || !redraw.take() {
+    if f.signals.pause.paused() || f.mIsQuitting || c.sim_mode() || !redraw.take() {
         return None;
     }
     Some(if c.lobby_shown() { Frame::Lobby } else { Frame::Game })
@@ -405,7 +437,10 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
     let f = gf(c, graphics);
     if f.mIsQuitting {
         crate::iced_ui::release_graphics_runtime();
-        p.event_set(f.mThreadDone.cast());
+        let state = Arc::clone(&f.signals);
+        if let Some(done) = &state.done {
+            done.set(&PlatHost);
+        }
         return false;
     }
     let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
@@ -471,8 +506,8 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
             let r = c.rasterizer(graphics);
             c.raster_vsync(r, on, f.mScreen)
         }
-        0x402 => f.pause.acknowledge(true),
-        0x403 => f.pause.acknowledge(false),
+        0x402 => f.signals.pause.acknowledge(true),
+        0x403 => f.signals.pause.acknowledge(false),
         0x404 => c.objects_push(graphics, first),
         0x405 => c.objects_pop(graphics),
         0x406 => c.objects_clear(graphics),
@@ -570,10 +605,24 @@ pub fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u32) {
 }
 
 /// `RTSGraphics::Shutdown`: the quit posted, then waited for.
-pub fn shutdown<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
-    let f = gf(c, graphics);
-    p.thread_post(f.mThread.cast(), MESSAGE_QUIT, 0, 0);
-    p.event_wait(f.mThreadDone.cast());
+#[cfg(not(test))]
+fn shutdown(graphics: usize) {
+    // Queue quit and close admissions atomically: a later capture or queue
+    // barrier cannot be accepted behind the worker's last message.
+    let state = {
+        let mut slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(sender) = slot.as_mut().filter(|s| s.address == graphics) else { return };
+        if !sender.stopping {
+            if sender.post(MESSAGE_QUIT, (0, 0)) != OK {
+                return;
+            }
+            sender.stopping = true;
+        }
+        Arc::clone(&sender.state)
+    };
+    if let Some(done) = &state.done {
+        done.wait(&PlatHost, u32::MAX);
+    }
 }
 
 /// Select the render target. The pointer is composited by the renderer, so no secondary
@@ -588,37 +637,17 @@ pub struct Plat;
 
 #[cfg(not(test))]
 impl Plat {
-    fn event(event: *mut c_void) -> &'static ee_base::ts::EeTsEvent {
-        crate::gamecpp::records::at_head_mut(event as usize, 0)
-    }
-    fn thread(thread: *mut c_void) -> &'static ee_base::ts::EeTsThread {
-        crate::gamecpp::records::at_head_mut(thread as usize, 0)
+    fn thread(thread: *mut c_void) -> Arc<ee_base::ts::EeTsThread> {
+        ee_base::ts::SCHEDULER.lookup(thread.cast()).expect("registered graphics thread")
     }
 }
 
 #[cfg(not(test))]
 impl GraphicsPlat for Plat {
-    fn event_new(&mut self, manual: bool) -> (i32, *mut c_void) {
-        match ee_base::ts::EeTsEvent::create(&ee_base::ts::PlatHost, manual) {
-            Ok(ev) => (OK, Box::into_raw(ev).cast()),
-            Err(code) => (code, core::ptr::null_mut()),
-        }
-    }
-    fn event_free(&mut self, event: *mut c_void) {
-        // SAFETY: an event the constructor made
-        crate::gamecpp::ts_event_free(event as usize)
-    }
-    fn event_set(&mut self, event: *mut c_void) {
-        Self::event(event).set(&ee_base::ts::PlatHost);
-    }
-    fn event_wait(&mut self, event: *mut c_void) {
-        Self::event(event).wait(&ee_base::ts::PlatHost, u32::MAX);
-    }
-    fn thread_new(&mut self, slot: &mut *mut super::EeCxxTsThread, parameter: usize) -> i32 {
-        let out = crate::gamecpp::records::at_head_mut(core::ptr::from_mut(slot) as usize, 0);
+    fn thread_new(&mut self, slot: &mut *mut ee_base::ts::EeTsThread, parameter: usize) -> i32 {
         ee_base::ts::SCHEDULER.create_rust_thread_into(
             &ee_base::ts::PlatHost,
-            out,
+            slot,
             ee_rtsgcpp_main,
             parameter as *mut c_void,
             0,
@@ -633,9 +662,6 @@ impl GraphicsPlat for Plat {
     }
     fn thread_set_name(&mut self, thread: *mut c_void, _name: *const c_char) {
         Self::thread(thread).set_name(crate::rts::ge_direct::graphics_thread_name_str().as_bytes());
-    }
-    fn thread_post(&mut self, thread: *mut c_void, message: u32, first: usize, second: usize) -> i32 {
-        Self::thread(thread).post(&ee_base::ts::PlatHost, message, first as *mut c_void, second as *mut c_void, true)
     }
     fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32 {
         let (r, taken) = Self::thread(thread).receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
@@ -702,14 +728,15 @@ use ee_base::shim::ShimFfi as Ffi;
 #[cfg(not(test))]
 pub fn construct_direct(graphics: usize, rasterizer: usize, screen: u32, mouse: usize, priority: i32) {
     construct(&mut Ffi, &mut Plat, graphics, rasterizer, screen, mouse, priority);
-    crate::gamecpp::render_to::ee_gamecpp_gfx_construct(graphics as *mut c_void);
+    crate::gamecpp::render_to::register_viewport(true);
 }
 
 /// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
 #[cfg(not(test))]
 pub fn destruct_direct(graphics: usize) {
     SENDER.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| s.address == graphics);
-    crate::gamecpp::render_to::ee_gamecpp_gfx_destruct(graphics as *mut c_void);
+    crate::gamecpp::render_to::register_viewport(false);
+    crate::gamecpp::render_object::ee_gamecpp_ro_release_scene();
     destruct(&mut Ffi, &mut Plat, graphics)
 }
 
@@ -750,7 +777,7 @@ pub fn objects_pass_direct(graphics: usize, which: u32) {
 /// `RTSGraphics::Shutdown`.
 #[cfg(not(test))]
 pub fn shutdown_direct(graphics: usize) {
-    shutdown(&mut Ffi, &mut Plat, graphics)
+    shutdown(graphics)
 }
 
 /// `RTSGraphics::SetSurface`.
@@ -768,20 +795,15 @@ mod tests {
         Box::new(EeRtsGraphicsFields {
             mScreen: 2,
             mShowOverdraw: false,
-            pause: Arc::default(),
+            signals: Arc::default(),
             mIsQuitting: false,
             mIsSlowPlayback: false,
             mThread: core::ptr::null_mut(),
             mRasterizer: core::ptr::null_mut(),
-            mRenderNow: core::ptr::null_mut(),
-            mThreadCreated: core::ptr::null_mut(),
-            mThreadDone: core::ptr::null_mut(),
             mMouse: core::ptr::null_mut(),
             mSurface: core::ptr::null_mut(),
             mRenderObjects: [0; 16],
             mRenderObjectCount: 0,
-            mMessageQueueDone: core::ptr::null_mut(),
-            mLockMode: 0.into(),
         })
     }
 
@@ -795,6 +817,30 @@ mod tests {
     }
 
     #[test]
+    fn a_physics_signal_survives_worker_release_and_resets_after_one_wait() {
+        let mut f = record();
+        f.signals = Arc::new(GraphicsSignals {
+            render_now: Some(ScopedEvent::create(false).unwrap()),
+            queue_done: Some(ScopedEvent::create(true).unwrap()),
+            ..Default::default()
+        });
+        let waiter = Arc::clone(&f.signals);
+        let sender = Arc::clone(&f.signals);
+        drop(f);
+        let worker = std::thread::spawn(move || {
+            sender.render_now.as_ref().unwrap().set(&PlatHost);
+            sender.queue_done.as_ref().unwrap().set(&PlatHost);
+        });
+        worker.join().unwrap();
+        let render = waiter.render_now.as_ref().unwrap();
+        assert_eq!(render.wait(&PlatHost, 0), ee_base::ts::EE_TS_OK);
+        assert_eq!(render.wait(&PlatHost, 0), ee_base::ts::EE_TS_TIMEOUT);
+        let queue = waiter.queue_done.as_ref().unwrap();
+        assert_eq!(queue.wait(&PlatHost, 0), ee_base::ts::EE_TS_OK);
+        assert_eq!(queue.wait(&PlatHost, 0), ee_base::ts::EE_TS_OK);
+    }
+
+    #[test]
     fn unregistered_graphics_rejects_posts_without_touching_a_thread() {
         assert_eq!(post_direct(0, 0x407, (0, 0)), ee_base::ts::EE_TS_NOT_FOUND);
         assert_eq!(request_pause(true), ee_base::ts::EE_TS_NOT_FOUND);
@@ -805,7 +851,8 @@ mod tests {
     fn opposite_requests_wait_for_the_graphics_thread_to_acknowledge() {
         let mut f = record();
         let mut c = fake(&mut f);
-        let pause = Arc::clone(&f.pause);
+        let state = Arc::clone(&f.signals);
+        let pause = &state.pause;
         assert!(pause.paused());
         assert!(pause.request(false));
         assert!(!pause.request(true));
@@ -880,7 +927,7 @@ mod tests {
         handle_message(&mut c, 1, 0x40e, 7, 0);
         handle_message(&mut c, 1, 0x407, 0x71, 5);
         handle_message(&mut c, 1, 0x401, 0, 0);
-        assert!(!f.pause.paused());
+        assert!(!f.signals.pause.paused());
         assert!(f.mShowOverdraw);
         assert_eq!(f.mScreen, 5);
         assert!(f.mIsQuitting);

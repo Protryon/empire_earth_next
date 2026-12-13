@@ -13,6 +13,10 @@ mod sys {
 struct MessageHost(*mut c_void);
 
 impl UiHost for MessageHost {
+    fn discard_chat(&mut self, entry: usize) {
+        super::chat_log_ffi::ee_screens_chat_entry_free(entry);
+    }
+
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
         if let Ok(by_id) = crate::screens::hud_views::ById::try_from((op, [a, b, c])) {
             return crate::screens::hud_views::ui_message_by_id(by_id);

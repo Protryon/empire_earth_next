@@ -751,37 +751,31 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 
         (i[0], i[1]) = (v as u32 as i32, (v as u64 >> 32) as u32 as i32);
         0
     };
-    // SAFETY: (every call) the statement's contract: p0 (and p1) live objects of the op's kind
-    unsafe {
-        match op {
-            EE_SCREENS_SEEX_REFERENCE => {
-                crate::screens::obj_direct::ref_reference(p[0] as usize);
-                0
-            }
-            EE_SCREENS_SEEX_NEW_VIEWPORT => {
-                use crate::screens::editor_events::EE_SCREENS_SEE_CHANGE_VIEWPORT;
-                let e = crate::screens::editor_whole_ffi::ee_screens_see_new(
-                    EE_SCREENS_SEE_CHANGE_VIEWPORT,
-                    core::ptr::null_mut(),
-                );
-                out(i, sys::ee_screenscpp_see_wrap(e) as usize)
-            }
-            // pass the UIEvent* itself through so `see_viewport` extracts its typed payload
-            EE_SCREENS_SEEX_EVENT_RUST => out(i, p[0]),
-            EE_SCREENS_SEEX_POST_EVENT => crate::screens::ui_objects::ui_post_event(p[0] as *mut c_void),
-            EE_SCREENS_SEEX_NEW_QUICK_SAVE => {
-                use crate::screens::editor_whole::EE_SCREENS_SEW_QUICK_SAVE;
-                let args = [0i32; 4];
-                out(
-                    i,
-                    sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_QUICK_SAVE, p[0] as *mut c_void, args.as_ptr()) as usize,
-                )
-            }
-            crate::screens::editor_events::EE_SCREENS_SEEX_HAS_EDITOR => {
-                !crate::screens::ui_objects::editor_form().is_null() as i32
-            }
-            _ => 0,
+    match op {
+        EE_SCREENS_SEEX_REFERENCE => {
+            crate::screens::obj_direct::ref_reference(p[0] as usize);
+            0
         }
+        EE_SCREENS_SEEX_NEW_VIEWPORT => {
+            use crate::screens::editor_events::EE_SCREENS_SEE_CHANGE_VIEWPORT;
+            let e = crate::screens::editor_whole_ffi::ee_screens_see_new(
+                EE_SCREENS_SEE_CHANGE_VIEWPORT,
+                core::ptr::null_mut(),
+            );
+            out(i, sys::ee_screenscpp_see_wrap(e) as usize)
+        }
+        // pass the UIEvent* itself through so `see_viewport` extracts its typed payload
+        EE_SCREENS_SEEX_EVENT_RUST => out(i, p[0]),
+        EE_SCREENS_SEEX_POST_EVENT => crate::screens::ui_objects::ui_post_event(p[0] as *mut c_void),
+        EE_SCREENS_SEEX_NEW_QUICK_SAVE => {
+            use crate::screens::editor_whole::EE_SCREENS_SEW_QUICK_SAVE;
+            let args = [0i32; 4];
+            out(i, sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_QUICK_SAVE, p[0] as *mut c_void, args) as usize)
+        }
+        crate::screens::editor_events::EE_SCREENS_SEEX_HAS_EDITOR => {
+            !crate::screens::ui_objects::editor_form().is_null() as i32
+        }
+        _ => 0,
     }
 }
 
@@ -942,18 +936,6 @@ fn general(v: f64, precision: usize, alt: bool, upper: bool) -> Vec<u8> {
         out = digits;
     }
     out
-}
-
-/// The elevation tab's host (also the terrain tab's ops from 900): every op composed here.
-///
-/// # Safety
-/// `p` points at the op's three handles, `i` and `f` at four values each.
-#[cfg(not(test))]
-pub(crate) unsafe fn seel_host(op: u32, p: *const *mut c_void, i: *mut i32, f: *mut f32) -> i32 {
-    unsafe {
-        let q = [*p as usize, *p.add(1) as usize, *p.add(2) as usize];
-        seel(&mut seelx, op, q, &*(i as *const [i32; 4]), &mut *(f as *mut [f32; 4]))
-    }
 }
 
 #[cfg(test)]

@@ -28,11 +28,6 @@ pub mod world;
 pub struct EeCxxTsThread {
     _opaque: [u8; 0],
 }
-/// `TSEvent` (a Rust event, ee_base ts).
-#[repr(C)]
-pub struct EeCxxTsEvent {
-    _opaque: [u8; 0],
-}
 /// `TSCriticalSection` (a Rust section, ee_base ts).
 #[repr(C)]
 pub struct EeCxxTsSection {

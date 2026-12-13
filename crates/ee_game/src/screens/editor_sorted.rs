@@ -17,12 +17,10 @@ mod live {
 
     use ee_sim::units::msvc_sort;
 
-    use crate::screens::editor_setnx::*;
     use crate::screens::editor_trigx::*;
 
     static TYPES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
     static TECHS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
-    static TERRAINS: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
     fn with<T, R>(list: &Mutex<Vec<T>>, f: impl FnOnce(&mut Vec<T>) -> R) -> R {
         f(&mut list.lock().unwrap_or_else(|e| e.into_inner()))
@@ -92,40 +90,6 @@ mod live {
     /// The effect and condition hosts' `EE_SCREENS_SEET_OP_TECH`: kept technology `index`.
     pub(crate) fn tech_at(index: i32) -> i32 {
         with(&TECHS, |v| v[index as usize] as i32)
-    }
-
-    /// The terrain tab's kept terrains (were `ee_screenscpp_setnx` cases; p0 the out slot); None for another statement.
-    pub(crate) fn setnx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Option<i32> {
-        Some(match op {
-            EE_SCREENS_SETNX_T_CLEAR => with(&TERRAINS, |v| {
-                v.clear();
-                0
-            }),
-            EE_SCREENS_SETNX_T_PUSH => {
-                // `EETerrainTable::Get(i0)` (its record at its address)
-                let t = ee_data::db_tables::terrains().at(i[0] as u32 as usize)
-                    as *const ee_data::tables::EeDataTerrainFields;
-                // SAFETY: a loaded terrain's record (its first base)
-                let t = if t.is_null() || unsafe { (*t).mID } < 0 { 0 } else { t as usize };
-                with(&TERRAINS, |v| {
-                    v.push(t);
-                    0
-                })
-            }
-            EE_SCREENS_SETNX_T_SIZE => with(&TERRAINS, |v| v.len() as i32),
-            EE_SCREENS_SETNX_T_SORT => {
-                use crate::screens::editor_terrain_ffi::ee_screens_setnx_terrain_less as less;
-                let name = |t: &usize| crate::gamecpp::records::terrain(*t).mNameID as i32;
-                sort(&TERRAINS, |a, b| less(name(a), name(b)));
-                0
-            }
-            EE_SCREENS_SETNX_T_AT => {
-                // SAFETY: p0 the statement's out slot
-                unsafe { *(p[0] as *mut usize) = with(&TERRAINS, |v| v[i[0] as u32 as usize]) };
-                0
-            }
-            _ => return crate::screens::editor_more_direct::setnx(op, p, i, f),
-        })
     }
 }
 

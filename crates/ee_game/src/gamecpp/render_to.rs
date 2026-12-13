@@ -6,7 +6,11 @@
 //!
 //! Only a game with a window runs this (a screenshot, the post-game map); no gate reaches the post-game map.
 
+use ee_base::ts::{PlatHost, ScopedEvent};
+use std::collections::BTreeMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::math::um::{lrintf, um_cos};
@@ -54,20 +58,71 @@ fn world_line() -> Ge3DLine {
     super::records::g_rts().mLine
 }
 
-/// `EEScreenCapture` (ee/EEGraphics.h, EEGraphics.cpp asserts the layout): the asked width (-1: the render target),
-/// the surface, the done event, a post-game capture.
-#[repr(C)]
+/// Requests travel through the UI and graphics queues by ID. Rendering works
+/// on a local copy so no queue lock is held while drawing or waiting.
+#[derive(Clone)]
 pub(crate) struct ScreenCapture {
     pub(crate) width: i32,
-    pub(crate) surface: *mut c_void,
-    pub(crate) done: *mut c_void,
+    pub(crate) surface: usize,
     pub(crate) post_game: bool,
+    done: Option<Arc<ScopedEvent>>,
 }
 
-/// The capture request at `capture`.
-pub(crate) fn capture_of<'a>(capture: P) -> &'a mut ScreenCapture {
-    // SAFETY: a live EEScreenCapture (the requester waits for its event)
-    super::records::at_head_mut::<ScreenCapture>(capture, 0)
+static CAPTURES: Mutex<BTreeMap<usize, ScreenCapture>> = Mutex::new(BTreeMap::new());
+
+fn captures() -> std::sync::MutexGuard<'static, BTreeMap<usize, ScreenCapture>> {
+    CAPTURES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl ScreenCapture {
+    pub(crate) fn request(width: i32) -> usize {
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        captures().insert(id, Self { width, surface: 0, post_game: false, done: None });
+        id
+    }
+
+    pub(crate) fn get(id: usize) -> Option<Self> {
+        captures().get(&id).cloned()
+    }
+
+    pub(crate) fn prepare(id: usize) -> bool {
+        let Ok(done) = ScopedEvent::create(true) else {
+            // A capture without a waiter cannot safely transfer a new surface.
+            Self::remove(id);
+            return false;
+        };
+        let mut requests = captures();
+        let Some(request) = requests.get_mut(&id) else { return false };
+        request.done = Some(Arc::new(done));
+        true
+    }
+
+    pub(crate) fn wait(id: usize) {
+        if let Some(event) = Self::get(id).and_then(|request| request.done) {
+            event.wait(&PlatHost, u32::MAX);
+        }
+    }
+
+    pub(crate) fn complete(self, id: usize) {
+        if let Some(request) = captures().get_mut(&id) {
+            request.width = self.width;
+            request.surface = self.surface;
+        }
+        if let Some(done) = self.done {
+            done.set(&PlatHost);
+        }
+    }
+
+    pub(crate) fn release_event(id: usize) {
+        if let Some(request) = captures().get_mut(&id) {
+            request.done = None;
+        }
+    }
+
+    pub(crate) fn remove(id: usize) {
+        captures().remove(&id);
+    }
 }
 
 fn ortho_rectangle() -> GeRectangle {
@@ -101,67 +156,24 @@ fn height_of(r: &GeRectangle) -> f32 {
     r.bottom - r.top
 }
 
-/// The graphics object's record (rts graphics.rs; the object is its record).
-fn record(g: *mut c_void) -> *mut crate::rts::graphics::EeRtsGraphicsFields {
-    g.cast()
+/// Register the process-lifetime main viewport during graphics startup and
+/// unregister it before releasing the scene.
+#[cfg(not(test))]
+pub(crate) fn register_viewport(active: bool) {
+    let viewport = if active { super::global_objects::gViewport.as_mut_ptr().cast() } else { std::ptr::null_mut() };
+    // SAFETY: gViewport lives through graphics shutdown and is unregistered before scene release.
+    unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(viewport) }
 }
 
-enum RtCmd {
-    Construct(*mut c_void),
-    Destruct(*mut c_void),
-    #[cfg(not(test))]
-    Post50a(*mut c_void),
-}
-
-fn exec_rt(cmd: RtCmd) -> i32 {
-    // SAFETY: live graphics object, event, and main viewport handles
-    unsafe {
-        match cmd {
-            RtCmd::Construct(g) => {
-                let f = record(g);
-                (*f).mLockMode.store(0, std::sync::atomic::Ordering::Release);
-                let created =
-                    ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0;
-                crate::gamecpp::gameops_direct::verify(0, &[created as i64, 78], &[]);
-                ee_render::gfx::input_views::ee_gfx_main_viewport_set(
-                    super::global_objects::gViewport.as_mut_ptr().cast(),
-                );
-                0
-            }
-            RtCmd::Destruct(g) => {
-                ee_render::gfx::input_views::ee_gfx_main_viewport_set(std::ptr::null_mut());
-                super::render_object::ee_gamecpp_ro_release_scene();
-                ee_base::ts::ee_ts_event_free((*record(g)).mMessageQueueDone.cast());
-                0
-            }
-            #[cfg(not(test))]
-            RtCmd::Post50a(g) => crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0)),
-        }
-    }
-}
-
-/// EEGraphics' constructor body (after RTSGraphics'): the frame lock mode 0, the message-queue-done event, and the
-/// main viewport registered for the Rust readers (ee_gfx input_views.rs).
-pub fn ee_gamecpp_gfx_construct(g: *mut c_void) {
-    exec_rt(RtCmd::Construct(g));
-}
-
-/// EEGraphics' destructor body: the main viewport unregistered, the scene released, the event destroyed.
-pub fn ee_gamecpp_gfx_destruct(g: *mut c_void) {
-    exec_rt(RtCmd::Destruct(g));
-}
-
-/// EEGraphics::PostMessage50AAndWait: the queue-done message (0x50a) posted, then a wait until the graphics thread
-/// has handled every earlier message; the post's result. (`g` is gGraphics, live while the game runs: only Rust
-/// calls it.)
-#[allow(clippy::not_unsafe_ptr_arg_deref)]
+/// Post the queue barrier, waiting only when the graphics worker accepted it.
 pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
     #[cfg(not(test))]
     {
-        let result = exec_rt(RtCmd::Post50a(g));
+        let Some(state) = crate::rts::graphics::signals(g as usize) else { return ee_base::ts::EE_TS_NOT_FOUND };
+        let Some(done) = &state.queue_done else { return ee_base::ts::EE_TS_NOT_FOUND };
+        let result = crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0));
         if result == 0 {
-            super::ts_event(super::records::ref_of(record(g)).mMessageQueueDone as usize)
-                .wait(&ee_base::ts::PlatHost, u32::MAX);
+            done.wait(&PlatHost, u32::MAX);
         }
         result
     }
@@ -182,9 +194,7 @@ fn render_frame(g: P) {
 
 /// EEGraphics::RenderTo (its member forwards here).
 #[cfg_attr(test, allow(unused_assignments))]
-pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
-    let (g, capture) = (g as P, capture as P);
-    let surface_slot = &mut capture_of(capture).surface as *mut *mut c_void as P;
+pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
     let the_zoom = zoom();
     let screen = super::global_objects::with_pref(|p| p.mScreenID) as i64;
     let saved_orthographic_view = super::orthographic();
@@ -194,9 +204,9 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
 
     super::world_read_lock(true);
     super::globals::set!(gB529065, true);
-    if capture_of(capture).width == -1 {
+    if capture.width == -1 {
         render_frame(g);
-        capture_of(capture).surface = super::rast::rast_on(screen as u32).render_target();
+        capture.surface = super::rast::rast_on(screen as u32).render_target() as usize;
     } else {
         let saved_location = super::camera_io::location();
         let saved_view = super::rast::game_viewport_ref().view_rectangle;
@@ -226,21 +236,19 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
         let map_height = (crate::gamecpp::records::world_map_rts().mL195614 as i64) as i32;
         let aspect = map_width as f64 / map_height as f64;
         if aspect > RT_ONE {
-            let cap = capture_of(capture);
-            cap.width = (cap.width as f64 / (aspect * cos)) as i32;
+            capture.width = (capture.width as f64 / (aspect * cos)) as i32;
         }
         let view = ortho_rectangle();
         let mut view_width = width_of(&view) as f64;
         let mut view_height = height_of(&view) as f64;
         let the_map_height = map_height as f64;
-        let mut ratio = capture_of(capture).width as f64 / the_map_height;
+        let mut ratio = capture.width as f64 / the_map_height;
         let mut tile_width = ratio * view_width * RT_TILE_FACTOR;
         let mut tile_height = tile_width * cos;
         while tile_width > window_width as f64 || (window_height as f64) < tile_height {
             if zoom() <= 0.0 {
-                let cap = capture_of(capture);
-                cap.width /= 2;
-                ratio = cap.width as f64 / the_map_height;
+                capture.width /= 2;
+                ratio = capture.width as f64 / the_map_height;
                 set_zoom(1.0);
             } else {
                 set_zoom(zoom() - 0.1f32);
@@ -253,7 +261,7 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
             tile_height = tile_width * cos;
         }
 
-        let capture_width = capture_of(capture).width;
+        let capture_width = capture.width;
         let description = SurfaceDescription {
             mType: RT_SURFACE_SYSTEM_MEMORY,
             mPixelFormat: super::target_pixel_format(screen as u32) as u32,
@@ -267,11 +275,13 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
             mIsTransparencyEnabled: false,
             mNoAlpha: false,
         };
+        let mut surface = std::ptr::null_mut();
         let result = super::gfxops_direct::create_surface(
             Some(screen as u32),
             core::ptr::from_ref(&description).cast(),
-            core::ptr::with_exposed_provenance_mut(surface_slot),
+            &mut surface,
         ) as i64;
+        capture.surface = surface as usize;
         crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
 
         let fraction_x =
@@ -327,7 +337,7 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
                 #[cfg(not(test))]
                 crate::rts::ge_direct::surf_copy(
                     super::rast::rast_on(screen as u32).render_target() as usize,
-                    capture_of(capture).surface as usize,
+                    capture.surface,
                     &mut source as *mut GeRectangle as *mut f32,
                     &mut destination as *mut GeRectangle as *mut f32,
                 );
@@ -395,6 +405,27 @@ pub fn ee_gamecpp_gfx_render_to(g: *mut c_void, capture: *mut c_void) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_capture_publishes_its_result_before_waking_the_requester() {
+        let id = ScreenCapture::request(1024);
+        assert!(ScreenCapture::prepare(id));
+        let mut render = ScreenCapture::get(id).unwrap();
+        let event = Arc::downgrade(render.done.as_ref().unwrap());
+        let worker = std::thread::spawn(move || {
+            render.width = 512;
+            render.surface = 123;
+            render.complete(id);
+        });
+        ScreenCapture::wait(id);
+        ScreenCapture::release_event(id);
+        let result = ScreenCapture::get(id).unwrap();
+        assert_eq!((result.width, result.surface), (512, 123));
+        ScreenCapture::remove(id);
+        worker.join().unwrap();
+        assert!(ScreenCapture::get(id).is_none());
+        assert!(event.upgrade().is_none());
+    }
 
     #[test]
     fn the_ceiling_rounds_to_nearest_then_steps_up() {

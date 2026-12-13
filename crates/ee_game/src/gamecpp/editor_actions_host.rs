@@ -65,26 +65,30 @@ pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> *m
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
 /// cbindgen:ignore
 #[allow(unused_variables)]
-pub unsafe fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_void {
+pub(crate) fn sea_new(kind: u32, obj: *mut c_void, args: [i32; 4]) -> *mut c_void {
     #[cfg(not(test))]
     {
-        let act =
-            crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE)
-                as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
-        let sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(
-            act.cast(),
-            kind,
-            obj,
-            *args,
-            *args.add(1),
-            *args.add(2),
-            *args.add(3),
+        let mut sew = None;
+        let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
+            crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE,
+            |owner| {
+                let [a, b, c, d] = args;
+                sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(
+                    core::ptr::from_mut(owner).cast(),
+                    kind,
+                    obj,
+                    a,
+                    b,
+                    c,
+                    d,
+                );
+                owner.fields.mAction = sew.clone();
+            },
         );
-        (*act).fields.mAction = sew.clone();
-        if let Some(ref s) = sew {
-            crate::screens::editor_whole_ffi::ee_screens_sew_begin(s);
+        if let Some(s) = sew {
+            crate::screens::editor_whole_ffi::ee_screens_sew_begin(&s);
         }
-        act.cast()
+        action
     }
     #[cfg(test)]
     null_mut()
@@ -208,7 +212,7 @@ pub unsafe fn seax(
             #[cfg(not(test))]
             {
                 let args = [iv(0), 0, 0, 0];
-                sea_new(EE_SCREENS_SEW_DELETE_UNIT, null_mut(), args.as_ptr());
+                sea_new(EE_SCREENS_SEW_DELETE_UNIT, null_mut(), args);
             }
             0
         }

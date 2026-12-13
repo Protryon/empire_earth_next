@@ -338,24 +338,6 @@ pub(crate) fn ae_unit_player_id(unit: usize) -> i32 {
 
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
 
-/// `static_cast<EeAreaEffectFields*>(effect)` (0 for 0).
-pub(crate) fn ae_fields(effect: usize) -> usize {
-    if effect == 0 {
-        0
-    } else {
-        effect + core::mem::offset_of!(ee_sim::world::heads::AreaEffectHead, fields)
-    }
-}
-
-/// `static_cast<EeAreaEffectTemplateFields*>(t)` (0 for 0).
-pub(crate) fn ae_template_fields(t: usize) -> usize {
-    if t == 0 {
-        0
-    } else {
-        t + core::mem::offset_of!(ee_sim::world::heads::AreaEffectTemplateHead, fields)
-    }
-}
-
 /// `effect->mUnit`.
 pub(crate) fn aeh_owner(effect: usize) -> usize {
     EFFECTS.read(effect, |e| e.fields.mUnit as usize)

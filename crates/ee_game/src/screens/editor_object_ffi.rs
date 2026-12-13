@@ -1,6 +1,5 @@
 //! The object page retains its selection actions until the last tab callback returns.
 use super::editor_form::SharedEditorModel;
-use core::ffi::c_void;
 
 use crate::screens::editor_object::selection::{Button, Gesture, Pointer};
 use crate::screens::editor_object::*;
@@ -123,22 +122,29 @@ impl ObjectHost for Host<'_> {
 }
 
 impl SeplHost for Host<'_> {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-        let p = p.map(|x| x as *mut c_void);
-        unsafe {
-            if op >= 100 {
-                if let Some(r) = crate::screens::editor_direct::seob(op, p.map(|x| x as usize), i) {
-                    return r;
-                }
-                if let Some(r) = crate::screens::editor_trigx_ffi::seob(op, p.map(|x| x as usize), i, f) {
-                    return r;
-                }
-                crate::screens::editor_hosts::seobx(op, p.map(|x| x as usize), i, f)
-            } else {
-                crate::screens::editor_world::host(op, i, f, |i, f| {
-                    crate::screens::editor_direct::sepl(op, p.as_ptr(), i, f)
-                })
+    fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        self.trigger(op, &mut crate::screens::editor_trigx::Statement { args, ..Default::default() }, i, f)
+    }
+
+    fn trigger(
+        &mut self,
+        op: u32,
+        call: &mut crate::screens::editor_trigx::Statement<'_>,
+        i: &mut [i32; 4],
+        f: &mut [f32; 4],
+    ) -> i32 {
+        if op >= 100 {
+            if let Some(r) = crate::screens::editor_direct::seob(op, call, i) {
+                return r;
             }
+            if let Some(r) = crate::screens::editor_trigx_ffi::seob(op, call, i, f) {
+                return r;
+            }
+            crate::screens::editor_hosts::seobx(op, call.args, i, f)
+        } else {
+            crate::screens::editor_world::host(op, i, f, |i, f| {
+                crate::screens::editor_direct::sepl(op, call.args, i, f)
+            })
         }
     }
 }

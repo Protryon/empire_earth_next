@@ -736,7 +736,8 @@ fn saved_group_select(m: P) {
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
     let form = crate::screens::ui_objects::main_game_form() as usize;
-    let main_group = crate::screens::uit_direct::with_rec!(form, MainFormObjects, MfObjects, |r| r.mMainGroup) as P;
+    let main_group =
+        crate::screens::uit_direct::with_rec!(form, MainFormObjects, MfObjects, |r| r.main_group_ptr()) as P;
     let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
     group_with(pobj(pl).mActiveGroup.raw(), 4, md::saved_group(pl, get::<u8>(m, 1) as i64));

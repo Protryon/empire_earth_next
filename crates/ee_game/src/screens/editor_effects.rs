@@ -18,6 +18,7 @@ use std::sync::{
     Mutex,
 };
 
+use super::editor_trigx::Statement;
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
 use crate::screens::editor_players::SeplHost;
@@ -25,26 +26,26 @@ pub(crate) use crate::screens::editor_tscreen::sliders::Role as SliderRole;
 
 pub(crate) use crate::screens::editor_tscreen::EffectText;
 
-// ---- the host's ops (`ee_screenscpp_seet`: p0 reserved, p1 the effect or a handle, p2 a byte buffer or an
-// out handle; i0 the array, i1 the index, i2 and i3 the arguments; f the floats)
+// The host takes the effect handle in args[1]. Text, object ids and the entry result
+// use separate fields of Statement. Integer arguments retain their original indices.
 
-/// The string i2 / the string i2 as a `sprintf` format of the number i3 into p2 (capacity i1) -> the length.
+/// The string i2 / the string i2 as a `sprintf` format of the number i3 into the output slice -> the length.
 pub const EE_SCREENS_SEET_OP_STRING: u32 = 53;
 pub const EE_SCREENS_SEET_OP_FORMAT_NUMBER: u32 = 54;
-/// The trigger tab's name box set to the i2 bytes at p2 / its name (`GetName`) into p2 (capacity i1).
+/// The trigger tab's name box set to the input text / its name (`GetName`) into the output slice.
 pub const EE_SCREENS_SEET_OP_SET_NAME_BOX: u32 = 56;
 pub const EE_SCREENS_SEET_OP_NAME_BOX: u32 = 57;
-/// The effect p1's text i2 (`EE_SCREENS_SEET_S_*`) into p2 (capacity i1) / set to the i3 bytes at p2.
+/// The effect p1's text i2 (`EE_SCREENS_SEET_S_*`) into the output slice / set to the input text.
 pub const EE_SCREENS_SEET_OP_EFFECT_TEXT: u32 = 58;
 pub const EE_SCREENS_SEET_OP_SET_EFFECT_TEXT: u32 = 59;
-/// The effect p1's objects: -> their count / the object i2 / set to the i2 words at p2.
+/// The effect p1's objects: -> their count / the object i2 / set to the borrowed id list.
 pub const EE_SCREENS_SEET_OP_OBJECT_COUNT: u32 = 60;
 pub const EE_SCREENS_SEET_OP_OBJECT: u32 = 61;
 pub const EE_SCREENS_SEET_OP_SET_OBJECTS: u32 = 62;
-/// The scenario's names of the kind i2 kept by the host -> their count / the kept name i2 into p2 (capacity i1).
+/// The scenario's names of the kind i2 kept by the host -> their count / the kept name i2 into the output slice.
 pub const EE_SCREENS_SEET_OP_NAMES: u32 = 63;
 pub const EE_SCREENS_SEET_OP_NAME: u32 = 64;
-/// The scenario object / trigger i2's name into p2 (capacity i1) -> its length, -1 when there is none.
+/// The scenario object / trigger i2's name into the output slice -> its length, -1 when there is none.
 pub const EE_SCREENS_SEET_OP_OBJECT_NAME: u32 = 65;
 pub const EE_SCREENS_SEET_OP_TRIGGER_NAME: u32 = 66;
 /// -> the calamity class count / whether the class i2 exists (its id into i2, its name into i3).
@@ -63,20 +64,19 @@ pub const EE_SCREENS_SEET_OP_UNIT_TYPE: u32 = 74;
 /// -> the unit type i2's name string.
 pub const EE_SCREENS_SEET_OP_UNIT_NAME: u32 = 75;
 /// The editor's technologies kept by the host (the tree's nodes shown in the editor and the epochs, sorted by
-/// name; i2 = 1: only those making no unit, the condition types') -> their count / the kept technology i2 / the technology i2's line into p2 (capacity i1).
+/// name; i2 = 1: only those making no unit, the condition types') -> their count / the kept technology i2 / the technology i2's line into the output slice.
 pub const EE_SCREENS_SEET_OP_TECHS: u32 = 76;
 pub const EE_SCREENS_SEET_OP_TECH: u32 = 77;
 pub const EE_SCREENS_SEET_OP_TECH_LINE: u32 = 78;
-/// The technology i2's name (the unit class's for a unit-making node, "" for none) into p2 (capacity i1).
+/// The technology i2's name (the unit class's for a unit-making node, "" for none) into the output slice.
 pub const EE_SCREENS_SEET_OP_TECH_NAME: u32 = 82;
-/// The scenario's condition / effect i2 (`GetCondition` / `GetEffect`) -> its pointer and its numbers' into p2's two
-/// words (0: none).
+/// Look up the scenario condition or effect at i2 and return its packed store id in Statement::object.
 pub const EE_SCREENS_SEET_OP_ENTRY: u32 = 85;
 /// The conditions' / effects' list operation i2 (`EE_SCREENS_SEOB_SM_*`) on the entry i3.
 pub const EE_SCREENS_SEET_OP_LIST: u32 = 86;
 /// The trigger tab's i2 (`EE_SCREENS_SEET_TS_*`).
 pub const EE_SCREENS_SEET_OP_TSCREEN: u32 = 88;
-/// The trigger tab's description box's whole text into p2 (capacity i1) / set to the i2 bytes at p2.
+/// The trigger tab's description box's whole text into the output slice / set to the input text.
 pub const EE_SCREENS_SEET_OP_TEXT_BOX: u32 = 89;
 pub const EE_SCREENS_SEET_OP_SET_TEXT_BOX: u32 = 90;
 /// The player count from the player tab.
@@ -206,14 +206,14 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         unsafe { &mut *self.fields }
     }
 
-    fn call(&mut self, op: u32, p: [usize; 2], i: [i32; 4], f: [f32; 4]) -> (i32, [i32; 4], [f32; 4]) {
+    fn call(&mut self, op: u32, entry: usize, i: [i32; 4], f: [f32; 4]) -> (i32, [i32; 4], [f32; 4]) {
         let (mut i, mut f) = (i, f);
-        let r = self.h.op(op, [0, p[0], p[1]], &mut i, &mut f);
+        let r = self.h.op(op, [0, entry, 0], &mut i, &mut f);
         (r, i, f)
     }
 
     pub(crate) fn op(&mut self, op: u32, a: u32, k: u32, x: i32, y: i32) -> i32 {
-        self.call(op, [self.effect, 0], [a as i32, k as i32, x, y], [0.0; 4]).0
+        self.call(op, self.effect, [a as i32, k as i32, x, y], [0.0; 4]).0
     }
 
     /// A text the host writes into a buffer (capacity in `i[cap]`), grown and asked again when short.
@@ -221,7 +221,8 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         let mut buf = vec![0u8; 256];
         loop {
             i[cap] = buf.len() as i32;
-            let (n, _, _) = self.call(op, [p1, buf.as_mut_ptr() as usize], i, [0.0; 4]);
+            let mut request = Statement { args: [0, p1, 0], output: &mut buf, ..Default::default() };
+            let n = self.h.trigger(op, &mut request, &mut i, &mut [0.0; 4]);
             if n < 0 {
                 return None;
             }
@@ -505,7 +506,8 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         self.read(EE_SCREENS_SEET_OP_FORMAT_NUMBER, 0, [0, 0, id as i32, n], 1).unwrap_or_default()
     }
     pub(crate) fn set_name_box(&mut self, text: &[u8]) {
-        self.call(EE_SCREENS_SEET_OP_SET_NAME_BOX, [0, text.as_ptr() as usize], [0, 0, text.len() as i32, 0], [0.0; 4]);
+        let mut request = Statement { input: text, ..Default::default() };
+        self.h.trigger(EE_SCREENS_SEET_OP_SET_NAME_BOX, &mut request, &mut [0, 0, text.len() as i32, 0], &mut [0.0; 4]);
     }
     pub(crate) fn name_box(&mut self) -> Vec<u8> {
         self.read(EE_SCREENS_SEET_OP_NAME_BOX, 0, [0; 4], 1).unwrap_or_default()
@@ -514,11 +516,12 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         self.read(EE_SCREENS_SEET_OP_EFFECT_TEXT, self.effect, [0, 0, which, 0], 1).unwrap_or_default()
     }
     pub(crate) fn set_effect_text(&mut self, which: i32, text: &[u8]) {
-        self.call(
+        let mut request = Statement { args: [0, self.effect, 0], input: text, ..Default::default() };
+        self.h.trigger(
             EE_SCREENS_SEET_OP_SET_EFFECT_TEXT,
-            [self.effect, text.as_ptr() as usize],
-            [0, 0, which, text.len() as i32],
-            [0.0; 4],
+            &mut request,
+            &mut [0, 0, which, text.len() as i32],
+            &mut [0.0; 4],
         );
     }
     pub(crate) fn objects(&mut self) -> Vec<u32> {
@@ -526,11 +529,12 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         (0..n).map(|k| self.op(EE_SCREENS_SEET_OP_OBJECT, 0, 0, k as i32, 0) as u32).collect()
     }
     pub(crate) fn set_objects(&mut self, objects: &[u32]) {
-        self.call(
+        let mut request = Statement { args: [0, self.effect, 0], ids: objects, ..Default::default() };
+        self.h.trigger(
             EE_SCREENS_SEET_OP_SET_OBJECTS,
-            [self.effect, objects.as_ptr() as usize],
-            [0, 0, objects.len() as i32, 0],
-            [0.0; 4],
+            &mut request,
+            &mut [0, 0, objects.len() as i32, 0],
+            &mut [0.0; 4],
         );
     }
     pub(crate) fn names(&mut self, kind: i32) -> Vec<Vec<u8>> {
@@ -548,7 +552,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         let n = self.op(EE_SCREENS_SEET_OP_CALAMITY_COUNT, 0, 0, 0, 0).max(0) as u32;
         let mut out = Vec::new();
         for k in 0..=n {
-            let (r, i, _) = self.call(EE_SCREENS_SEET_OP_CALAMITY, [0, 0], [0, 0, k as i32, 0], [0.0; 4]);
+            let (r, i, _) = self.call(EE_SCREENS_SEET_OP_CALAMITY, 0, [0, 0, k as i32, 0], [0.0; 4]);
             if r != 0 {
                 out.push((i[2] as u32, i[3] as u32));
             }
@@ -560,7 +564,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         let n = self.op(EE_SCREENS_SEET_OP_GRAPHIC_COUNT, 0, 0, 0, 0).max(0) as u32;
         let mut out = Vec::new();
         for k in 0..n {
-            let (r, i, _) = self.call(EE_SCREENS_SEET_OP_GRAPHIC, [0, 0], [0, 0, k as i32, 0], [0.0; 4]);
+            let (r, i, _) = self.call(EE_SCREENS_SEET_OP_GRAPHIC, 0, [0, 0, k as i32, 0], [0.0; 4]);
             if r != 0 {
                 out.push((i[2] as u32, i[3] as u32));
             }
@@ -572,7 +576,7 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     }
     /// The unit type list's entry `k`: (its domain or -1 when it is not scenario selectable, its unit type).
     pub(crate) fn unit_type(&mut self, k: u32) -> (i32, i32) {
-        let (r, i, _) = self.call(EE_SCREENS_SEET_OP_UNIT_TYPE, [0, 0], [0, 0, k as i32, 0], [0.0; 4]);
+        let (r, i, _) = self.call(EE_SCREENS_SEET_OP_UNIT_TYPE, 0, [0, 0, k as i32, 0], [0.0; 4]);
         (r, i[2])
     }
     /// The editor's technologies (the host's sorted list).
@@ -597,9 +601,9 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
 
     /// The scenario's entry `k`: its packed store id.
     pub(crate) fn entry(&mut self, k: i32) -> Option<usize> {
-        let mut out = 0usize;
-        self.call(EE_SCREENS_SEET_OP_ENTRY, [0, &mut out as *mut usize as usize], [0, 0, k, 0], [0.0; 4]);
-        (out != 0).then_some(out)
+        let mut request = Statement::default();
+        self.h.trigger(EE_SCREENS_SEET_OP_ENTRY, &mut request, &mut [0, 0, k, 0], &mut [0.0; 4]);
+        (request.object != 0).then_some(request.object)
     }
     /// The list operation `op` (`EE_SCREENS_SEOB_SM_*`) on the entry `k`.
     pub(crate) fn list(&mut self, op: i32, k: i32) {
@@ -612,7 +616,8 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
         self.read(EE_SCREENS_SEET_OP_TEXT_BOX, 0, [0; 4], 1).unwrap_or_default()
     }
     pub(crate) fn set_text_box(&mut self, text: &[u8]) {
-        self.call(EE_SCREENS_SEET_OP_SET_TEXT_BOX, [0, text.as_ptr() as usize], [0, 0, text.len() as i32, 0], [0.0; 4]);
+        let mut request = Statement { input: text, ..Default::default() };
+        self.h.trigger(EE_SCREENS_SEET_OP_SET_TEXT_BOX, &mut request, &mut [0, 0, text.len() as i32, 0], &mut [0.0; 4]);
     }
     pub(crate) fn player_count(&mut self) -> i32 {
         self.op(EE_SCREENS_SEET_OP_PLAYER_COUNT, 0, 0, 0, 0)

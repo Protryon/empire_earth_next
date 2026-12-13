@@ -572,31 +572,27 @@ pub(crate) fn release_data_path(civ: bool) {
     super::release_counted(p);
 }
 
-/// EESetGameViewRectangle: the viewport set to the rectangle (in 1600x1200 layout units, scaled to the window and
-/// rounded unless the camera is free); the camera stops following.
-///
-/// # Safety
-/// `rectangle` is the caller's rectangle.
-pub unsafe fn ee_gamecpp_startup_game_view(rectangle: *const GeRectangle) {
-    set_game_view(*rectangle);
+fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle {
+    GeRectangle {
+        left: (input.left * GAME_VIEW_SCALE_X * width).round_ties_even(),
+        right: (input.right * GAME_VIEW_SCALE_X * width).round_ties_even(),
+        top: (input.top * GAME_VIEW_SCALE_Y * height).round_ties_even(),
+        bottom: (input.bottom * GAME_VIEW_SCALE_Y * height).round_ties_even(),
+    }
 }
 
-fn set_game_view(input: GeRectangle) {
-    let mut r = GeRectangle::default();
-    if !crate::gamecpp::globals::get!(gFreeCamera) {
-        let width = (super::records::settings().mGameWindowWidth as i64) as u32 as f32;
-        r.left = input.left * GAME_VIEW_SCALE_X * width;
-        r.right = input.right * GAME_VIEW_SCALE_X * width;
-        let height = (super::records::settings().mGameWindowHeight as i64) as u32 as f32;
-        r.top = input.top * GAME_VIEW_SCALE_Y * height;
-        r.bottom = input.bottom * GAME_VIEW_SCALE_Y * height;
-        r.left = r.left.round_ties_even();
-        r.top = r.top.round_ties_even();
-        r.right = r.right.round_ties_even();
-        r.bottom = r.bottom.round_ties_even();
+/// EESetGameViewRectangle scales the 1600x1200 layout unless the camera is free.
+pub(crate) fn set_game_view(input: GeRectangle) {
+    let r = if crate::gamecpp::globals::get!(gFreeCamera) {
+        input
     } else {
-        r = input;
-    }
+        let settings = super::records::settings();
+        scaled_game_view(
+            input,
+            settings.mGameWindowWidth as i64 as u32 as f32,
+            settings.mGameWindowHeight as i64 as u32 as f32,
+        )
+    };
     super::viewport_set_view_rect(&r);
     // gB529066 = false, gCameraFollowing = false, gB529068 = false
     crate::gamecpp::globals::set!(gB529066, false);
@@ -801,22 +797,6 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
 /// `kThreadMessageQuit`: every thread's message loop stops on it.
 const THREAD_MESSAGE_QUIT: u32 = 0x401;
 
-/// A thread's Shutdown (were RTSMousePointer's, RTSPhysics' and EEDataPreLoading's inlines): the quit message posted
-/// and queued, then the thread's done event awaited.
-///
-/// # Safety
-/// `thread` is the object's live TSThread, `done` its TSEvent (the Thread System's records).
-pub unsafe fn ee_gamecpp_startup_quit_thread(thread: *mut c_void, done: *mut c_void) {
-    ee_base::ts::ee_ts_thread_post(
-        thread.cast(),
-        THREAD_MESSAGE_QUIT,
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-        true,
-    );
-    ee_base::ts::ee_ts_event_wait(done.cast(), ee_base::plat_sys::constants::PLAT_WAIT_INFINITE);
-}
-
 /// The physics' shutdown: its thread quits first (it drains its queue, which reads `gPhysics`), then `gPhysics` is
 /// set NULL, then the object is freed.
 fn shut_down_physics(quit_thread: impl FnOnce(), clear_global: impl FnOnce(), delete: impl FnOnce()) {
@@ -842,8 +822,19 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
     let physics = crate::gamecpp::globals::get!(gPhysics);
     let rts = crate::gamecpp::records::physics_rts(physics as P);
     shut_down_physics(
-        // SAFETY: the live physics' thread and event
-        || unsafe { ee_gamecpp_startup_quit_thread(rts.mThread.cast(), rts.mThreadDone.cast()) },
+        || {
+            // SAFETY: the scheduler owns this thread until physics destruction below.
+            let thread = unsafe { rts.mThread.as_ref() }.expect("live physics thread");
+            let done = rts.mThreadDone.as_deref().expect("physics completion event");
+            thread.post(
+                &ee_base::ts::PlatHost,
+                THREAD_MESSAGE_QUIT,
+                core::ptr::null_mut(),
+                core::ptr::null_mut(),
+                true,
+            );
+            done.wait(&ee_base::ts::PlatHost, ee_base::plat_sys::constants::PLAT_WAIT_INFINITE);
+        },
         || crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut()),
         // SAFETY: gPhysics' object, no longer reachable
         || unsafe { crate::physics::ee_physics_delete(physics) },
@@ -1606,51 +1597,110 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
 #[cfg_attr(windows, export_name = "?EELoadSound@@YAXAEBVUString@@KAEAK1K@Z")]
 #[cfg_attr(not(windows), export_name = "_Z11EELoadSoundRK7UStringmRmS2_m")]
 pub unsafe fn ee_gamecpp_startup_load_sound(
-    name: *const c_void,
+    name: *const ee_base::ustring::EeUStringObj,
     kind: u32,
     sample: *mut u32,
     instance: *mut u32,
     flag: u32,
 ) {
-    let name = name as P;
-    let mut s: u32 = u32::MAX;
-    let mut i: u32 = u32::MAX;
-    let none = |v: u32| v as u32 == u32::MAX;
-    let name_bytes = super::wstr::narrow::bytes(name);
-    let has_sound_ext = name_bytes.len() > 4
-        && (name_bytes[name_bytes.len() - 4..].eq_ignore_ascii_case(b".wav")
-            || name_bytes[name_bytes.len() - 4..].eq_ignore_ascii_case(b".mp3"));
-    if has_sound_ext {
-        let sm = super::globals::get!(gSoundManager) as usize;
-        s = ee_audio::sound::managerobj::ee_sound_manager_load(sm, &name_bytes, kind, 1);
-        if !none(s) {
-            i = ee_audio::sound::managerobj::ee_sound_manager_play(sm, s, 1.0, 0.0, 1.0, false);
-            if none(i) {
-                crate::gamecpp::gameops_direct::sound_unload_sample(0, &[s as i64], &[]);
-                s = u32::MAX;
-            } else if flag as u8 == 1 {
-                ee_audio::sound::managerobj::ee_sound_manager_register_one_shot(sm, s, i);
-            }
-        }
-    } else {
-        let other = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
-        for ext in [b".wav" as &[u8], b".mp3"] {
-            if ext == b".mp3" && !none(s) {
-                break;
-            }
-            let mut b = super::wstr::narrow::bytes(name);
-            b.extend_from_slice(ext);
-            super::wstr::narrow::assign(other.0, &b);
-            ee_gamecpp_startup_load_sound(other.0 as *const c_void, kind, &mut s, &mut i, flag);
-        }
-    }
+    // The two C++ output references may alias. Store the results in order.
+    let (s, i) = play_sound((&*name).bytes(), SoundCategory(kind), flag as u8 == 1);
     *sample = s;
     *instance = i;
+}
+
+/// Keep the original path bytes, including non-UTF8 game asset names.
+fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
+    let name = name.split(|&b| b == 0).next().unwrap_or_default();
+    let extensions = [b".wav", b".mp3"];
+    if name.len() > 4 && extensions.iter().any(|ext| name[name.len() - 4..].eq_ignore_ascii_case(*ext)) {
+        return play(name);
+    }
+    let mut path = name.to_vec();
+    for ext in extensions {
+        path.truncate(name.len());
+        path.extend_from_slice(ext);
+        if let Some(handles) = play(&path) {
+            return Some(handles);
+        }
+    }
+    None
+}
+
+struct SoundCategory(u32);
+
+/// UI, session and scenario effects share sound category 0x31.
+pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> (u32, u32) {
+    play_sound(name, SoundCategory(0x31), one_shot)
+}
+
+fn play_sound(name: &[u8], category: SoundCategory, one_shot: bool) -> (u32, u32) {
+    use ee_audio::sound::managerobj::{
+        ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_register_one_shot,
+    };
+    let sm = super::globals::get!(gSoundManager) as usize;
+    try_sound_names(name, |path| {
+        let s = ee_sound_manager_load(sm, path, category.0, 1);
+        if s == u32::MAX {
+            return None;
+        }
+        let i = ee_sound_manager_play(sm, s, 1.0, 0.0, 1.0, false);
+        if i == u32::MAX {
+            crate::gamecpp::gameops_direct::sound_unload_sample(0, &[s as i64], &[]);
+            return None;
+        }
+        if one_shot {
+            ee_sound_manager_register_one_shot(sm, s, i);
+        }
+        Some((s, i))
+    })
+    .unwrap_or((u32::MAX, u32::MAX))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewport_scales_axes_independently_with_even_pixel_ties() {
+        let input = GeRectangle { left: 1.0, right: 3.0, top: 0.0, bottom: 1200.0 };
+        let r = scaled_game_view(input, 800.0, 720.0);
+        assert_eq!((r.left, r.right, r.top, r.bottom), (0.0, 2.0, 0.0, 720.0));
+    }
+
+    #[test]
+    fn bare_sound_paths_try_wav_then_mp3_and_stop_on_success() {
+        let mut paths = Vec::new();
+        let pair = try_sound_names(b"\xfftone\0", |path| {
+            paths.push(path.to_vec());
+            path.ends_with(b".mp3").then_some((7, 9))
+        });
+        assert_eq!(paths, [b"\xfftone.wav", b"\xfftone.mp3"]);
+        assert_eq!(pair, Some((7, 9)));
+        assert_eq!(
+            try_sound_names(b"bell", |path| {
+                assert_eq!(path, b"bell.wav");
+                Some((2, 3))
+            }),
+            Some((2, 3))
+        );
+    }
+
+    #[test]
+    fn explicit_sound_suffix_does_not_fall_back() {
+        for name in [b"song.Mp3", b"song.WAV"] {
+            let mut attempts = 0;
+            assert_eq!(
+                try_sound_names(name, |path| {
+                    assert_eq!(path, name);
+                    attempts += 1;
+                    None
+                }),
+                None
+            );
+            assert_eq!(attempts, 1);
+        }
+    }
 
     #[test]
     fn the_video_mode_line_is_size_by_bits_at_refresh() {

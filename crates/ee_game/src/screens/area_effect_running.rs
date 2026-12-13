@@ -10,11 +10,7 @@ use ee_sim::tech::calamity_record::CalamityIo;
 
 use crate::screens::game_cpp::{Cpp, EeScreensShimULongOut};
 
-/// The effect's record (`EEAreaEffect`'s `EeAreaEffectFields`), read and written in place.
-fn fields<'a, C: Cpp + ?Sized>(c: &mut C, effect: usize) -> &'a mut ee_sim::tech::area_effect::EeAreaEffectFields {
-    // SAFETY: a live effect's record
-    unsafe { &mut *(c.ae_fields(effect) as *mut ee_sim::tech::area_effect::EeAreaEffectFields) }
-}
+use super::area_effect_store::EFFECTS;
 
 /// `EEAEManager::Load(file)` on the manager: the record count, then each record (an empty slot for an id of 0; 3
 /// when a template fails to initialize, as the original, until the next read's result).
@@ -96,7 +92,7 @@ pub(crate) fn save<C: Cpp + ?Sized, H: CalamityIo>(c: &mut C, io: &mut H) {
                 state.add_unit(c.aes_unit_id(u) as u32);
                 for i in 0..c.aes_own_count(u) {
                     let e = c.aes_own_at(u, i);
-                    let f = fields(c, e);
+                    let f = super::area_effect_obj::fields(e);
                     let morale = f.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
                     let (dirty, count) = (f.mDirty, f.mCount);
                     let own = EeAreaEffectSavedOwn {
@@ -154,11 +150,13 @@ pub(crate) fn restore<C: Cpp + ?Sized>(c: &mut C, s: &EeAreaEffectRunning) {
             let effect = c.aes_own_at(unit, i);
             c.aes_set_x(effect, saved.mX);
             c.aes_set_y(effect, saved.mY);
-            let f = fields(c, effect);
-            if f.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS && saved.mIsMorale {
-                f.mDirty = saved.mDirty;
-                f.mCount = saved.mCount;
-            }
+            EFFECTS.update(effect, |record| {
+                let f = &mut record.fields;
+                if f.mKind == EE_AREA_EFFECT_MORALE_FROM_BUILDINGS && saved.mIsMorale {
+                    f.mDirty = saved.mDirty;
+                    f.mCount = saved.mCount;
+                }
+            });
         }
     }
     // the effects acting on each unit (every list is empty after a load), in their saved order
@@ -287,19 +285,20 @@ mod tests {
         // the save: one player, one unit with one morale effect acting on itself, active too
         let mut fake = Fake::default();
         fake.answer("cbh_num_players", &[2]).answer("aeh_player", &[100]).answer("civh_first_unit", &[10]);
-        fake.answer("aes_unit_complex", &[11]).answer("aes_own_count", &[1; 6]).answer("aes_own_at", &[50; 4]);
-        let mut effect = ee_sim::tech::area_effect::EeAreaEffectFields {
+        use crate::screens::area_effect_store::fixture;
+        use ee_sim::tech::area_effect::EeAreaEffectFields;
+        let effect = fixture::effect(EeAreaEffectFields {
             mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
             mCount: 4,
             mDirty: true,
             ..Default::default()
-        };
-        let e = &mut effect as *mut _ as i64;
-        fake.answer("ae_fields", &[e]);
+        });
+        let e = effect.id as i64;
+        fake.answer("aes_unit_complex", &[11]).answer("aes_own_count", &[1; 6]).answer("aes_own_at", &[e; 4]);
         fake.answer("aes_effect_x", &[2]).answer("aes_effect_y", &[3]);
-        fake.answer("aes_affecting_count", &[1, 1]).answer("aes_affecting_at", &[50]);
+        fake.answer("aes_affecting_count", &[1, 1]).answer("aes_affecting_at", &[e]);
         fake.answer("aeh_owner", &[11, 11]).answer("aes_unit_id", &[77; 3]).answer("aem_manager", &[9]);
-        fake.answer("aem_effects_count", &[1]).answer("aem_effects_at", &[50]);
+        fake.answer("aem_effects_count", &[1]).answer("aem_effects_at", &[e]);
         let mut buf = Buf { bytes: Vec::new(), at: 0 };
         save(&mut fake, &mut buf);
         assert!(!buf.bytes.is_empty());
@@ -308,17 +307,17 @@ mod tests {
         fake.answer("aes_after_load", &[0]);
         let state = EeAreaEffectRunning::load_from(&mut buf).expect("the saved state");
         fake.answer("aes_world_unit", &[10; 4]).answer("aes_unit_complex", &[11; 4]).answer("aes_own_count", &[1; 3]);
-        let mut loaded = ee_sim::tech::area_effect::EeAreaEffectFields {
-            mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
-            ..Default::default()
-        };
-        fake.answer("aes_own_at", &[50; 3]).answer("ae_fields", &[&mut loaded as *mut _ as i64]);
+        let restored =
+            fixture::effect(EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() });
+        let id = restored.id;
+        fake.answer("aes_own_at", &[id as i64; 3]);
         restore(&mut fake, &state);
         let calls = fake.calls();
-        assert!(calls.contains("aes_set_x(50, 2.0)\naes_set_y(50, 3.0)\nae_fields(50)"));
+        assert!(calls.contains(&format!("aes_set_x({id}, 2.0)\naes_set_y({id}, 3.0)")));
+        let loaded = crate::screens::area_effect_obj::fields(id);
         assert_eq!((loaded.mDirty, loaded.mCount), (true, 4));
         assert!(calls.contains("aes_affecting_clear(11)"));
-        assert!(calls.contains("aem_affecting_add(11, 50)"));
-        assert!(calls.ends_with("aes_clear_effects()\naes_world_unit(77)\naes_unit_complex(10)\naes_own_count(11)\naes_own_at(11, 0)\naes_add_active(50)"));
+        assert!(calls.contains(&format!("aem_affecting_add(11, {id})")));
+        assert!(calls.ends_with(&format!("aes_clear_effects()\naes_world_unit(77)\naes_unit_complex(10)\naes_own_count(11)\naes_own_at(11, 0)\naes_add_active({id})")));
     }
 }

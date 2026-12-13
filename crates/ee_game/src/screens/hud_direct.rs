@@ -61,22 +61,21 @@ pub(crate) fn atoi(text: &[u8]) -> i32 {
 
 // ---------------------------------------------------------------------------------------- the main game form
 
-/// The main game form's transient call record. The form is first, followed by the picked
-/// unit and the arguments for dialog, placement and command operations.
-#[repr(C)]
+/// One form action. Unit and scenario IDs survive callbacks without retaining
+/// pointers into either arena.
 #[allow(non_snake_case)]
 #[derive(Default)]
 pub struct EeScreensFormCallObjects {
     pub mForm: *mut c_void,
-    pub mPicked: *mut c_void,
-    pub mMessage: *const c_void,
+    pub mPicked: Option<ee_sim::ids::UnitId>,
+    pub mMessage: Option<ee_sim::ids::ScenarioMessageId>,
     pub mNode: Option<ee_sim::ids::TechNodeId>,
-    pub mUnit: *mut c_void,
-    pub mCaster: *mut c_void,
+    pub mUnit: Option<ee_sim::ids::UnitId>,
+    pub mCaster: Option<ee_sim::ids::UnitId>,
     pub mCalamity: *mut c_void,
     pub mOldMedia: *mut c_void,
     pub mMedia: *mut c_void,
-    pub mFirst: *mut c_void,
+    pub mFirst: Option<ee_sim::ids::UnitId>,
     pub mTile: *mut c_void,
     pub mWall: *mut c_void,
     pub mGate: *mut c_void,
@@ -264,17 +263,15 @@ impl Drop for CallText {
 }
 
 /// A status update owns its text. The group retains the box between updates.
+#[derive(Default)]
 pub(crate) struct BoxCallHead {
     pub(crate) o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects,
     pub(crate) text: CallText,
 }
 
-/// Status fields are borrowed only for a single GET or SET operation.
-///
-/// # Safety
-/// A non-null `mBox` must point to the owning group's or editor's live status
-/// fields, exclusively accessible during a field operation.
-pub(crate) unsafe fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
+/// Lock the shared status fields for one GET or SET only. All other operations
+/// may call back into the UI without holding the lock.
+pub(crate) fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
     use crate::screens::status_box::*;
     if op == EE_SCREENS_BOX_OP_FORMAT {
         let (b, c) = (b as i32, c as i32);
@@ -298,8 +295,7 @@ pub(crate) unsafe fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64,
     if !matches!(op, EE_SCREENS_BOX_OP_GET | EE_SCREENS_BOX_OP_SET) {
         return None;
     }
-    // SAFETY: field operations target the live status record, when present.
-    let rec = unsafe { call.o.mBox.cast::<crate::screens::main_form_fields::EeScreensStatusBoxFields>().as_mut()? };
+    let mut rec = call.o.mBox.lock().expect("status fields");
     Some(match op {
         EE_SCREENS_BOX_OP_GET => match a {
             EE_SCREENS_BOX_FIELD_COUNT => rec.mAttributeCount as i64,

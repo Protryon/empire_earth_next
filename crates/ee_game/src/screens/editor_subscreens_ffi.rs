@@ -10,16 +10,24 @@ macro_rules! host {
         struct $name;
 
         impl SeplHost for $name {
-            fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-                // SAFETY: the host's arguments for the op (scenario records and buffers)
-                if let Some(r) = unsafe { crate::screens::editor_direct::seet($cond, op, p, i, f) } {
+            fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+                self.trigger(op, &mut crate::screens::editor_trigx::Statement { args, ..Default::default() }, i, f)
+            }
+
+            fn trigger(
+                &mut self,
+                op: u32,
+                call: &mut crate::screens::editor_trigx::Statement<'_>,
+                i: &mut [i32; 4],
+                f: &mut [f32; 4],
+            ) -> i32 {
+                if let Some(r) = crate::screens::editor_direct::seet($cond, op, call, i) {
                     return r;
                 }
-                // the statement sequences composed in Rust (editor_trigx.rs)
-                if let Some(r) = crate::screens::editor_trigx_ffi::seet($cond, op, p, i, f) {
+                if let Some(r) = crate::screens::editor_trigx_ffi::seet($cond, op, call, i, f) {
                     return r;
                 }
-                crate::screens::editor_hosts::seet(op, p, i)
+                crate::screens::editor_hosts::seet(op, call, i)
             }
         }
     };

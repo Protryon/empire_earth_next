@@ -289,7 +289,6 @@ enum RoCmd<'a> {
     ),
     EffectQueuesClear(bool),
     EffectQueuesFill(*const i64, usize),
-    StartupGameView(&'a GeRectangle),
     PickIds(P, *const c_void, bool, *mut c_void, &'a mut Vec<u32>),
     PickerPick(*mut c_void, *const f32),
     CaptureGroundCircle(
@@ -322,10 +321,6 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
             }
             RoCmd::EffectQueuesFill(p, count) => {
                 ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(p, count);
-                0
-            }
-            RoCmd::StartupGameView(view) => {
-                super::startup::ee_gamecpp_startup_game_view(view);
                 0
             }
             RoCmd::PickIds(pk, rect, all, player, out) => {
@@ -524,7 +519,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     // the zoom changed: the view band, the bars cleared (one row more at the top), the UI's backgrounds at full view
     if step.set_view {
         let view = GeRectangle { bottom: bars.bottom, left: bars.left, right: bars.right, top: bars.top };
-        exec_ro(RoCmd::StartupGameView(&view));
+        super::startup::set_game_view(view);
         clear(0.0, bars.top_bar_end + 1.0);
         clear(bars.bottom_bar_start, height);
         if step.show_backgrounds {
@@ -936,13 +931,8 @@ impl FillHost for GameFill<'_> {
         #[cfg(not(test))]
         for &item in list.items() {
             let effect = item as usize;
-            let template =
-                crate::screens::civ_direct::ae_template_fields(crate::screens::civ_direct::ae_template(effect));
-            let kind = super::records::at_head_mut::<ee_sim::tech::area_effect::EeAreaEffectTemplateFields>(
-                template as usize,
-                0,
-            )
-            .mKind;
+            let template = crate::screens::civ_direct::ae_template(effect);
+            let kind = crate::screens::area_effect_obj::tfields(template).mKind;
             if RO_AE_MORALE.contains(&(kind as i64)) {
                 morale.found = true;
                 morale.strength = crate::screens::area_effect_ffi::ee_screens_ae_strength(effect) as i32 as u32;

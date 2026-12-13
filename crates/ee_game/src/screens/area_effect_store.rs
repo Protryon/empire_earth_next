@@ -74,6 +74,37 @@ impl<T> Store<T> {
 }
 
 #[cfg(test)]
+pub(super) mod fixture {
+    use super::*;
+    use ee_sim::tech::area_effect::{EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectTemplateFields};
+
+    pub(crate) struct Record<T: 'static> {
+        pub(crate) id: usize,
+        store: &'static Store<T>,
+    }
+
+    impl<T> Drop for Record<T> {
+        fn drop(&mut self) {
+            self.store.release(self.id, || {});
+        }
+    }
+
+    pub(crate) fn effect(fields: EeAreaEffectFields) -> Record<AreaEffectHead> {
+        let id = EFFECTS.insert(AreaEffectHead { count: EeAreaEffectCount { mReferenceCount: 1 }, fields });
+        Record { id, store: &EFFECTS }
+    }
+
+    pub(crate) fn template(fields: EeAreaEffectTemplateFields) -> Record<AreaEffectTemplateHead> {
+        let id = TEMPLATES.insert(AreaEffectTemplateHead {
+            count: EeAreaEffectCount { mReferenceCount: 1 },
+            fields,
+            links: Default::default(),
+        });
+        Record { id, store: &TEMPLATES }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use ee_sim::tech::area_effect::{
@@ -82,27 +113,30 @@ mod tests {
 
     #[test]
     fn last_reference_keeps_records_live_during_nested_destruction() {
-        let template = TEMPLATES.insert(AreaEffectTemplateHead {
+        // Keep address-reuse assertions isolated from other tests' allocations.
+        let templates = Store::new(|t: &mut AreaEffectTemplateHead| &mut t.count.mReferenceCount);
+        let effects = Store::new(|e: &mut AreaEffectHead| &mut e.count.mReferenceCount);
+        let template = templates.insert(AreaEffectTemplateHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectTemplateFields::default(),
             links: EeAreaEffectTemplateLinks::default(),
         });
-        let effect = EFFECTS.insert(AreaEffectHead {
+        let effect = effects.insert(AreaEffectHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
             fields: EeAreaEffectFields { mTemplate: template as *mut _, ..Default::default() },
         });
-        EFFECTS.retain(effect);
-        EFFECTS.update(effect, |e| e.fields.mLocation.x = 12.5);
-        EFFECTS.release(effect, || panic!("still referenced"));
-        assert_eq!(EFFECTS.read(effect, |e| e.count.mReferenceCount), 1);
-        EFFECTS.release(effect, || {
-            let fields = EFFECTS.read(effect, |e| e.fields);
+        effects.retain(effect);
+        effects.update(effect, |e| e.fields.mLocation.x = 12.5);
+        effects.release(effect, || panic!("still referenced"));
+        assert_eq!(effects.read(effect, |e| e.count.mReferenceCount), 1);
+        effects.release(effect, || {
+            let fields = effects.read(effect, |e| e.fields);
             assert_eq!(fields.mLocation.x, 12.5);
-            TEMPLATES.release(fields.mTemplate as usize, || {
-                assert_eq!(TEMPLATES.read(template, |t| t.count.mReferenceCount), 0);
+            templates.release(fields.mTemplate as usize, || {
+                assert_eq!(templates.read(template, |t| t.count.mReferenceCount), 0);
             });
         });
-        assert!(!EFFECTS.objects.lock().unwrap().contains_key(&effect));
-        assert!(!TEMPLATES.objects.lock().unwrap().contains_key(&template));
+        assert!(!effects.objects.lock().unwrap().contains_key(&effect));
+        assert!(!templates.objects.lock().unwrap().contains_key(&template));
     }
 }

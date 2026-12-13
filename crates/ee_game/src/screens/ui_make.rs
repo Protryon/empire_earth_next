@@ -32,28 +32,14 @@ pub(crate) struct RustUiManager {
     pub fields: crate::screens::ui_objects::EeScreensUiManagerFields,
 }
 
-/// `EEAction` followed by `EeScreensGaFields` (`EEARust` in `ee/EEARust.h`).
-#[repr(C)]
-struct RustEeAction {
-    ref_count: crate::preload_media::EeRefCounter,
-    is_undoable: bool,
-    class: u8,
-}
-
-#[repr(C)]
-struct RustEeActionHead {
-    action: RustEeAction,
-    fields: crate::screens::game_actions::EeScreensGaFields,
-}
-
 /// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
 pub(crate) fn rec_offset(kind: Rec) -> isize {
     match kind {
         Rec::UiManager => offset_of!(RustUiManager, fields) as isize,
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
-        Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
-        Rec::ButtonObject | Rec::SelectedGroup => 0,
+        Rec::Action => offset_of!(crate::screens::actions::RustAction, ga) as isize,
+        Rec::SelectedGroup => 0,
         Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
     }
 }
@@ -82,14 +68,11 @@ pub(crate) fn uim_delete_wstring(text: usize) {
 }
 
 pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
-    if let Some(ui) = super::ui_objects::ui() {
-        let cap = Box::new(crate::gamecpp::render_to::ScreenCapture {
-            width: size,
-            surface: ptr::null_mut(),
-            done: ptr::null_mut(),
-            post_game: false,
-        });
-        ui.post(0x41b, Box::into_raw(cap).cast(), usize::from(plain) as *mut c_void, true);
+    if let Some(ui) = super::ui_objects::ui().filter(|ui| ui.mThread.is_some()) {
+        let id = crate::gamecpp::render_to::ScreenCapture::request(size);
+        if ui.post(0x41b, id as *mut c_void, usize::from(plain) as *mut c_void, true) != 0 {
+            crate::gamecpp::render_to::ScreenCapture::remove(id);
+        }
     }
 }
 
@@ -98,10 +81,7 @@ pub(crate) fn post_cinematic_screen_shot() {
 }
 
 pub(crate) fn uim_capture_delete(capture: usize) {
-    if capture != 0 {
-        // SAFETY: `capture` was allocated by `uh_post_screen_shot`
-        drop(unsafe { Box::from_raw(capture as *mut crate::gamecpp::render_to::ScreenCapture) });
-    }
+    crate::gamecpp::render_to::ScreenCapture::remove(capture);
 }
 
 // ---- Rust-allocated UIForm family, UIManager, and EECBUIListBox (UI round 23) ----
@@ -131,22 +111,7 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
 pub(crate) fn new_hud(data: FormSpec) -> usize {
     debug_assert_eq!(data.form_id, crate::iced_ui::FORM_MAIN_GAME);
-    let mut hud = Box::new(RustMainGameForm {
-        fields: Default::default(),
-        objects: super::main_form_fields::EeScreensMainFormObjects {
-            shortcuts: None,
-            mUnitHack: None,
-            mPoll: None,
-            mScroll: ptr::null_mut(),
-            mMouseClick: ptr::null_mut(),
-            mLasso: ptr::null_mut(),
-            mBuild: ptr::null_mut(),
-            mCalamity: ptr::null_mut(),
-            mBuildWall: super::placement_ffi::ee_screens_wall_new(false),
-            mBuildGate: super::placement_ffi::ee_screens_gate_new(false),
-            mMainGroup: ptr::null_mut(),
-        },
-    });
+    let mut hud = Box::new(RustMainGameForm { fields: Default::default(), objects: Default::default() });
     let fields = ptr::from_mut(&mut hud.fields);
     let form = Box::into_raw(hud);
     world_form::register(ptr::NonNull::new(form).unwrap(), data);

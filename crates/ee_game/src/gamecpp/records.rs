@@ -563,11 +563,6 @@ pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
     &mut physics_obj(physics).rts
 }
 
-/// `gGraphics`' record (the object is its record since LLE/UI round 8's fold).
-pub fn g_graphics_rts<'a>() -> &'a mut crate::rts::graphics::EeRtsGraphicsFields {
-    at_head_mut(super::globals::get!(gGraphics) as P, 0)
-}
-
 /// `gMouse`'s `RTSMouse` record.
 pub fn g_mouse_rts<'a>() -> &'a mut crate::rts::mouse::EeRtsMouseFields {
     at_head_mut(super::globals::get!(gMouse) as P, 0)

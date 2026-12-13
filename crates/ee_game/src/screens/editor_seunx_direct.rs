@@ -25,8 +25,7 @@ static SEUNX_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec:
 
 /// `static_cast<EEAction*>(new EESEARust(kind, NULL, a...))`.
 fn sea_new(kind: u32, a: [i32; 4]) -> usize {
-    // SAFETY: a new action; the arguments live for the call
-    unsafe { sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), a.as_ptr()) as usize }
+    sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), a) as usize
 }
 
 /// `static_cast<EEAction*>(new EEARust(kind))` (the editor's click and lasso classes are its constructors).
@@ -78,9 +77,9 @@ pub(crate) fn cargo_row(carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
     ))
 }
 
-/// The unit tab's statements answered here (p0 the made object's out slot, p1 the object, p2 a second one); None for
+/// The unit tab's statements answered here (p1 the object, p2 a second one); None for
 /// the C++ host's.
-pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
     use crate::screens::editor_seunx::*;
     use crate::screens::editor_unit::*;
     use crate::screens::editor_whole::*;
@@ -88,8 +87,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
     use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
     use ee_sim::units::ghost_body::{EE_UNITS_GHOST_DO_PREVIEW_GATE, EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT};
     use ee_sim::units::ucb_gate::{EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS, EE_UNITS_UCB_DO_FIND_GATE_WALL};
-    // SAFETY: p0 the statement's out slot where named
-    let slot = |v: usize| unsafe { *(p[0] as *mut usize) = v };
+    let mut slot = |v: usize| *out = v;
     let mouse = || crate::gamecpp::msg_direct::mouse_position();
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
@@ -164,22 +162,13 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
             EE_SCREENS_SEUNX_PREVIEW_GATE => {
                 let m = mouse();
                 let what = EE_UNITS_GHOST_DO_PREVIEW_GATE;
-                sys::ee_units_ghost_body(
-                    what,
-                    (0, core::ptr::from_ref(&m) as usize as u64),
-                    Some(&mut *(p[2] as *mut i32)),
-                );
+                sys::ee_units_ghost_body(what, (0, core::ptr::from_ref(&m) as usize as u64), Some(&mut i[2]));
             }
             EE_SCREENS_SEUNX_FIND_GATE_WALL => {
                 let tile = (i[0] as i32 as u32 as i64) | ((i[1] as i32 as u32 as i64) << 32);
                 let what = EE_UNITS_UCB_DO_FIND_GATE_WALL;
-                let r = ee_sim::units::ucb_gate::game::ee_units_ucb_gate(
-                    what,
-                    (0, 0),
-                    (0, tile, 0),
-                    0.0,
-                    Some(&mut *(p[2] as *mut i32)),
-                );
+                let r =
+                    ee_sim::units::ucb_gate::game::ee_units_ucb_gate(what, (0, 0), (0, tile, 0), 0.0, Some(&mut i[2]));
                 return Some((r != 0) as i32);
             }
             EE_SCREENS_SEUNX_CREATE_GATE => {

@@ -274,14 +274,8 @@ mod screens_sys {
     }
     pub fn ee_screens_sew_place_push(action: usize, player: i32, unit_type: i32, t: &[[f32; 4]; 4], animation: i32) {
         let _ = (action, player, unit_type, t, animation);
-        fwd_unsafe!(if let Some(a) = sew_ref(action) {
-            crate::screens::editor_whole_ffi::ee_screens_sew_place_push(
-                &a,
-                player,
-                unit_type,
-                t.as_ptr().cast(),
-                animation,
-            );
+        fwd!(if let Some(a) = sew_ref(action) {
+            crate::screens::editor_whole_ffi::ee_screens_sew_place_push(&a, player, unit_type, t, animation);
         })
     }
     pub fn ee_screens_sew_rotate(action: usize, yaw: f32) {

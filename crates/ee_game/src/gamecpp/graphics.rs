@@ -10,7 +10,8 @@
 
 use std::ffi::{c_void, CString};
 
-use crate::rts::graphics::EeRtsGraphicsFields;
+use crate::rts::graphics::signals;
+use std::sync::atomic::Ordering;
 
 #[cfg(not(test))]
 use super::rast::rast;
@@ -19,48 +20,9 @@ use super::P;
 /// `kErrorAlreadyExists`.
 const GFX_ALREADY_EXISTS: i64 = 2;
 
-enum GfxThreadCmd {
-    ReadLockMode(P),
-    HandleFallback(P, u32, usize, usize),
-    SurfSave(*mut c_void, *mut c_void, u8, *mut c_void),
-}
-
-fn exec_gfx_thread(cmd: GfxThreadCmd) -> i32 {
-    // SAFETY: live graphics object, event, and DX7 surface handles
-    unsafe {
-        match cmd {
-            GfxThreadCmd::ReadLockMode(g) => {
-                (*(g as *const EeRtsGraphicsFields)).mLockMode.load(std::sync::atomic::Ordering::Acquire)
-            }
-            GfxThreadCmd::HandleFallback(g, message, p1, p2) => {
-                match message {
-                    0x502 => (*(g as *const EeRtsGraphicsFields))
-                        .mLockMode
-                        .store(p1 as i32, std::sync::atomic::Ordering::Release),
-                    0x50a => {
-                        ee_base::ts::ee_ts_event_set((*(g as *const EeRtsGraphicsFields)).mMessageQueueDone.cast());
-                    }
-                    _ => {
-                        #[cfg(not(test))]
-                        crate::rts::graphics::handle_message_direct(g, message, p1, p2);
-                        #[cfg(test)]
-                        let _ = (p1, p2);
-                    }
-                }
-                0
-            }
-            GfxThreadCmd::SurfSave(surface, file, fmt, done) => {
-                ee_render::openformats::surface_file::surf_save(surface, file, fmt);
-                ee_base::ts::ee_ts_event_set(done as *const ee_base::ts::EeTsEvent);
-                0
-            }
-        }
-    }
-}
-
-/// The frame lock mode (`mLockMode`).
+/// The graphics thread reads only the shared frame lock mode.
 fn lock_mode(g: P) -> i32 {
-    exec_gfx_thread(GfxThreadCmd::ReadLockMode(g))
+    signals(g).map_or(0, |state| state.lock_mode.load(Ordering::Acquire))
 }
 
 /// The engine's render objects' pass `which` (RTSGraphics::FrameStarting 0, FrameDone 3).
@@ -143,10 +105,25 @@ pub fn ee_gamecpp_gfx_handle_message(g: *mut c_void, message: u32, p1: *mut c_vo
             super::render_object::ee_gamecpp_ro_release_scene();
         }
         0x50b => crate::frame::request_redraw(),
-        0x505 => ee_gamecpp_gfx_screenshot(g as *mut c_void, p1 as *mut c_void),
+        0x505 => screenshot(g, p1),
         0x501 => {}
+        0x502 => {
+            if let Some(state) = signals(g) {
+                state.lock_mode.store(p1 as i32, Ordering::Release);
+            }
+        }
+        0x50a => {
+            if let Some(state) = signals(g) {
+                if let Some(done) = &state.queue_done {
+                    done.set(&ee_base::ts::PlatHost);
+                }
+            }
+        }
         _ => {
-            exec_gfx_thread(GfxThreadCmd::HandleFallback(g, message, p1, p2));
+            #[cfg(not(test))]
+            crate::rts::graphics::handle_message_direct(g, message, p1, p2);
+            #[cfg(test)]
+            let _ = p2;
         }
     }
 }
@@ -201,12 +178,12 @@ pub fn ee_gamecpp_gfx_restore_surfaces(g: *mut c_void) -> i32 {
 
 /// EEGraphics::SaveScreenShot: the capture rendered into the first free file EE###.bmp (or .jpg), or
 /// EEPostGame-M-D-Y-###.jpg for the post-game map, then the capture signalled done.
-pub fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void) {
-    let (g, capture) = (g as P, capture as P);
+fn screenshot(g: P, id: usize) {
+    let Some(mut capture) = super::render_to::ScreenCapture::get(id) else { return };
     let file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
     let t = super::time_of_day();
     let now = [t.mMonth, t.mDay, t.mYear, t.mHour, t.mMinute, t.mSecond];
-    let post_game = super::render_to::capture_of(capture).post_game;
+    let post_game = capture.post_game;
     let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || post_game;
     let extension = if jpg { "jpg" } else { "bmp" };
     let mut index: i32 = 0;
@@ -224,14 +201,15 @@ pub fn ee_gamecpp_gfx_screenshot(g: *mut c_void, capture: *mut c_void) {
             break;
         }
     }
-    super::render_to::ee_gamecpp_gfx_render_to(g as *mut c_void, capture as *mut c_void);
-    let capture = super::render_to::capture_of(capture);
+    super::render_to::ee_gamecpp_gfx_render_to(g, &mut capture);
     let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || capture.post_game;
-    // kImageFileJPG, kImageFileBMP; the event the requester waits on (a TSEvent* is its Rust event)
-    exec_gfx_thread(GfxThreadCmd::SurfSave(
-        capture.surface,
-        file.0 as *mut c_void,
-        if jpg { 2 } else { 1 },
-        capture.done,
-    ));
+    // SAFETY: the capture retains the surface until completion and the file is owned above.
+    unsafe {
+        ee_render::openformats::surface_file::surf_save(
+            capture.surface as *mut c_void,
+            file.0 as *mut c_void,
+            if jpg { 2 } else { 1 },
+        );
+    }
+    capture.complete(id);
 }

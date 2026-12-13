@@ -13,6 +13,9 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 /// The host: one op with up to three arguments (pointers and values as `i64`) and its answer.
 pub trait UiHost {
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64;
+
+    /// Release an owned chat payload when the HUD has gone away. Replay hosts carry only numbers.
+    fn discard_chat(&mut self, _entry: usize) {}
 }
 
 // ---- the thread messages' ops (`ee_screenscpp_ui_message`)
@@ -383,6 +386,7 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64) {
         }
         0x418 => {
             if !h.has_main() {
+                h.0.discard_chat(p1 as usize);
                 return;
             }
             h.lock(SCREENS_UI_LOCK_UI);

@@ -144,7 +144,7 @@ fn target_names_follow_the_requested_scenario_list_and_return_its_size() {
     use crate::screens::editor_effects::{NAMES_AREAS, NAMES_OBJECTS};
     for (kind, count) in [(NAMES_AREAS, 0), (NAMES_OBJECTS, 3)] {
         let (r, fake) = with(&[(EE_SCREENS_SEETX_NAMES_GET, count)], |x| {
-            seet(x, false, EE_SCREENS_SEET_OP_NAMES, [0; 3], &mut [0, 0, kind, 0], &mut [0.0; 4])
+            seet(x, false, EE_SCREENS_SEET_OP_NAMES, &mut Statement::default(), &mut [0, 0, kind, 0], &mut [0.0; 4])
         });
         assert_eq!(r, Some(count));
         assert_eq!(fake.ops(), [EE_SCREENS_SEETX_NAMES_GET]);
@@ -154,42 +154,43 @@ fn target_names_follow_the_requested_scenario_list_and_return_its_size() {
 
 #[test]
 fn an_op_the_cpp_answers_is_not_composed() {
-    let (r, fake) =
-        with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_GRAPHIC_COUNT, [1, 0, 0], &mut [0; 4], &mut [0.0; 4]));
+    let (r, fake) = with(&[], |x| {
+        seet(
+            x,
+            false,
+            EE_SCREENS_SEET_OP_GRAPHIC_COUNT,
+            &mut Statement { args: [1, 0, 0], ..Default::default() },
+            &mut [0; 4],
+            &mut [0.0; 4],
+        )
+    });
     assert_eq!(r, None);
     assert!(fake.seen.is_empty());
-    let (r, _) = with(&[], |x| seet(x, true, EE_SCREENS_SEET_OP_SET_OBJECTS, [1, 0, 0], &mut [0; 4], &mut [0.0; 4]));
+    let (r, _) = with(&[], |x| {
+        seet(
+            x,
+            true,
+            EE_SCREENS_SEET_OP_SET_OBJECTS,
+            &mut Statement { args: [1, 0, 0], ..Default::default() },
+            &mut [0; 4],
+            &mut [0.0; 4],
+        )
+    });
     assert_eq!(r, None, "the condition host has no objects");
 }
 
 #[test]
 fn the_entry_is_its_id_alone() {
     // the entry's id only: its record is the store's, never looked up as an address
-    let mut out = 7usize;
-    let (_, fake) = with(&[], |x| {
-        seet(
-            x,
-            true,
-            EE_SCREENS_SEET_OP_ENTRY,
-            [0, 0, &mut out as *mut usize as usize],
-            &mut [0, 0, 4, 0],
-            &mut [0.0; 4],
-        )
-    });
+    let mut out = Statement { object: 7, ..Default::default() };
+    let (_, fake) = with(&[], |x| seet(x, true, EE_SCREENS_SEET_OP_ENTRY, &mut out, &mut [0, 0, 4, 0], &mut [0.0; 4]));
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_CONDITION_ENTRY]);
-    assert_eq!(out, handle(EE_SCREENS_SEETX_CONDITION_ENTRY));
+    assert_eq!(out.object, handle(EE_SCREENS_SEETX_CONDITION_ENTRY));
     let (_, fake) = with(&[(EE_SCREENS_SEETX_EFFECT_ENTRY, 0)], |x| {
-        seet(
-            x,
-            false,
-            EE_SCREENS_SEET_OP_ENTRY,
-            [0, 0, &mut out as *mut usize as usize],
-            &mut [0, 0, 4, 0],
-            &mut [0.0; 4],
-        )
+        seet(x, false, EE_SCREENS_SEET_OP_ENTRY, &mut out, &mut [0, 0, 4, 0], &mut [0.0; 4])
     });
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_EFFECT_ENTRY]);
-    assert_eq!(out, 0);
+    assert_eq!(out.object, 0);
 }
 
 #[test]
@@ -200,7 +201,7 @@ fn the_entry_texts_by_field() {
             x,
             false,
             EE_SCREENS_SEET_OP_EFFECT_TEXT,
-            [0, 5, buf.as_mut_ptr() as usize],
+            &mut Statement { args: [0, 5, 0], output: &mut buf, ..Default::default() },
             &mut [0, 16, EE_SCREENS_SEET_S_DESCRIPTION, 0],
             &mut [0.0; 4],
         )
@@ -213,7 +214,7 @@ fn the_entry_texts_by_field() {
             x,
             true,
             EE_SCREENS_SEET_OP_SET_EFFECT_TEXT,
-            [0, 5, text.as_ptr() as usize],
+            &mut Statement { args: [0, 5, 0], input: text, ..Default::default() },
             &mut [0, 0, EE_SCREENS_SEET_S_NAME, 5],
             &mut [0.0; 4],
         )
@@ -233,8 +234,9 @@ fn the_lists_entry_operations() {
         (EE_SCREENS_SEOB_SM_DUPLICATE, EE_SCREENS_SEETX_SM_DUPLICATE, [2, 6, 0]),
         (EE_SCREENS_SEOB_SM_NEW, EE_SCREENS_SEETX_SM_NEW, [2, 0, 0]),
     ] {
-        let (_, fake) =
-            with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_LIST, [0; 3], &mut [0, 0, op, 6], &mut [0.0; 4]));
+        let (_, fake) = with(&[], |x| {
+            seet(x, false, EE_SCREENS_SEET_OP_LIST, &mut Statement::default(), &mut [0, 0, op, 6], &mut [0.0; 4])
+        });
         assert_eq!(fake.ops(), [want]);
         assert_eq!(fake.seen[0].i[..3], entry);
     }
@@ -264,7 +266,7 @@ fn techs_keep_the_shown_then_sort() {
             _ => 0,
         }
     };
-    let r = seet(&mut x, true, EE_SCREENS_SEET_OP_TECHS, [0; 3], &mut [0, 0, 1, 0], &mut [0.0; 4]);
+    let r = seet(&mut x, true, EE_SCREENS_SEET_OP_TECHS, &mut Statement::default(), &mut [0, 0, 1, 0], &mut [0.0; 4]);
     drop(x);
     assert_eq!(r, Some(3));
     assert_eq!(
@@ -322,7 +324,7 @@ fn a_fonts_tech_line_names_its_node() {
         &mut x,
         false,
         EE_SCREENS_SEET_OP_TECH_LINE,
-        [0, 0, buf.as_mut_ptr() as usize],
+        &mut Statement { output: &mut buf, ..Default::default() },
         &mut [0, 64, 3, 0],
         &mut [0.0; 4],
     );
@@ -355,12 +357,14 @@ fn the_unit_type_domain() {
                 (EE_SCREENS_SEETX_CLASS_TYPE, 17),
                 (EE_SCREENS_SEETX_CLASS_DOMAINS, domains),
             ],
-            |x| seet(x, false, EE_SCREENS_SEET_OP_UNIT_TYPE, [0; 3], &mut i, &mut [0.0; 4]),
+            |x| seet(x, false, EE_SCREENS_SEET_OP_UNIT_TYPE, &mut Statement::default(), &mut i, &mut [0.0; 4]),
         );
         assert_eq!(r, Some(want));
         assert_eq!(i[2], 17);
     }
-    let (r, _) = with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_UNIT_TYPE, [0; 3], &mut [0, 0, 3, 0], &mut [0.0; 4]));
+    let (r, _) = with(&[], |x| {
+        seet(x, false, EE_SCREENS_SEET_OP_UNIT_TYPE, &mut Statement::default(), &mut [0, 0, 3, 0], &mut [0.0; 4])
+    });
     assert_eq!(r, Some(-1), "not selectable");
 }
 
@@ -368,16 +372,21 @@ fn the_unit_type_domain() {
 fn calamity_and_graphic_reads() {
     let mut i = [0, 0, 2, 0];
     let (r, _) = with(&[(EE_SCREENS_SEETX_CALAMITY_ID, 8), (EE_SCREENS_SEETX_CALAMITY_NAME, 9)], |x| {
-        seet(x, false, EE_SCREENS_SEET_OP_CALAMITY, [0; 3], &mut i, &mut [0.0; 4])
+        seet(x, false, EE_SCREENS_SEET_OP_CALAMITY, &mut Statement::default(), &mut i, &mut [0.0; 4])
     });
     assert_eq!((r, i[2], i[3]), (Some(1), 8, 9));
-    let (r, fake) = with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_GRAPHIC, [0; 3], &mut [0, 0, 2, 0], &mut [0.0; 4]));
+    let (r, fake) = with(&[], |x| {
+        seet(x, false, EE_SCREENS_SEET_OP_GRAPHIC, &mut Statement::default(), &mut [0, 0, 2, 0], &mut [0.0; 4])
+    });
     assert_eq!(r, Some(0), "not listed");
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_GRAPHIC, EE_SCREENS_SEETX_GRAPHIC_LISTED]);
-    let (r, _) = with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_BEHAVIOR, [0; 3], &mut [0, 0, 2, 99], &mut [0.0; 4]));
+    let (r, _) = with(&[], |x| {
+        seet(x, false, EE_SCREENS_SEET_OP_BEHAVIOR, &mut Statement::default(), &mut [0, 0, 2, 99], &mut [0.0; 4])
+    });
     assert_eq!(r, Some(0));
-    let (_, fake) =
-        with(&[], |x| seet(x, false, EE_SCREENS_SEET_OP_BEHAVIOR, [0; 3], &mut [0, 0, 2, 99], &mut [0.0; 4]));
+    let (_, fake) = with(&[], |x| {
+        seet(x, false, EE_SCREENS_SEET_OP_BEHAVIOR, &mut Statement::default(), &mut [0, 0, 2, 99], &mut [0.0; 4])
+    });
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE as u32]);
 }
 
@@ -389,8 +398,8 @@ fn player_label_formats_the_localized_number_and_reports_its_full_length() {
             x,
             false,
             EE_SCREENS_SEET_OP_FORMAT_NUMBER,
-            [0, 0, buf.as_mut_ptr() as usize],
-            &mut [0, buf.len() as i32, PLAYER_LABEL, 7],
+            &mut Statement { output: &mut buf, ..Default::default() },
+            &mut [0, 10, PLAYER_LABEL, 7],
             &mut [0.0; 4],
         )
     });
@@ -404,17 +413,21 @@ fn player_label_formats_the_localized_number_and_reports_its_full_length() {
 #[test]
 fn an_object_op_on_a_missing_object_does_nothing() {
     let (r, fake) = with(&[(EE_SCREENS_SEETX_OBJECT, 0)], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, 1, 2, 0], &mut [0.0; 4])
+        seob(x, EE_SCREENS_SEOB_OP_OBJ_SET, &mut Statement::default(), &mut [4, 1, 2, 0], &mut [0.0; 4])
     });
     assert_eq!(r, Some(0));
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_OBJECT]);
     let (r, _) = with(&[(EE_SCREENS_SEETX_OBJECT, 0)], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, [0; 3], &mut [4, 0, 0, 0], &mut [0.0; 4])
+        seob(x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, &mut Statement::default(), &mut [4, 0, 0, 0], &mut [0.0; 4])
     });
     assert_eq!(r, Some(0));
-    let (r, _) = with(&[], |x| seob(x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, [0; 3], &mut [4, 0, 0, 0], &mut [0.0; 4]));
+    let (r, _) = with(&[], |x| {
+        seob(x, EE_SCREENS_SEOB_OP_OBJ_EXISTS, &mut Statement::default(), &mut [4, 0, 0, 0], &mut [0.0; 4])
+    });
     assert_eq!(r, Some(1));
-    let (r, fake) = with(&[], |x| seob(x, EE_SCREENS_SEOB_OP_SELECTED_COUNT, [0; 3], &mut [0; 4], &mut [0.0; 4]));
+    let (r, fake) = with(&[], |x| {
+        seob(x, EE_SCREENS_SEOB_OP_SELECTED_COUNT, &mut Statement::default(), &mut [0; 4], &mut [0.0; 4])
+    });
     assert_eq!(r, None);
     assert!(fake.seen.is_empty(), "no object for the other ops");
 }
@@ -423,7 +436,13 @@ fn an_object_op_on_a_missing_object_does_nothing() {
 fn the_object_fields_by_kind() {
     // the parent through SetParent; the flags and numbers in the object's record
     let (_, fake) = with(&[], |x| {
-        seob(x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, EE_SCREENS_SEOB_F_PARENT, -1, 0], &mut [0.0; 4])
+        seob(
+            x,
+            EE_SCREENS_SEOB_OP_OBJ_SET,
+            &mut Statement::default(),
+            &mut [4, EE_SCREENS_SEOB_F_PARENT, -1, 0],
+            &mut [0.0; 4],
+        )
     });
     assert_eq!(fake.ops(), [EE_SCREENS_SEETX_OBJECT, EE_SCREENS_SEOBX_SET_PARENT]);
     assert_eq!(fake.seen[1].i[..2], [EE_SCREENS_SEOB_F_PARENT, -1]);
@@ -436,10 +455,11 @@ fn the_object_fields_by_kind() {
         let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
         for (field, v) in [(EE_SCREENS_SEOB_F_DYNAMIC, 5), (EE_SCREENS_SEOB_F_OWNER, -1), (EE_SCREENS_SEOB_F_STATE, 7)]
         {
-            seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, field, v, 0], &mut [0.0; 4]);
+            seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_SET, &mut Statement::default(), &mut [4, field, v, 0], &mut [0.0; 4]);
         }
-        let get =
-            |x: &mut Trgx, field| seob(x, EE_SCREENS_SEOB_OP_OBJ_GET, [0; 3], &mut [4, field, 0, 0], &mut [0.0; 4]);
+        let get = |x: &mut Trgx, field| {
+            seob(x, EE_SCREENS_SEOB_OP_OBJ_GET, &mut Statement::default(), &mut [4, field, 0, 0], &mut [0.0; 4])
+        };
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_DYNAMIC), Some(1));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_PERCENT), Some(0));
         assert_eq!(get(&mut x, EE_SCREENS_SEOB_F_OWNER), Some(-1));
@@ -455,11 +475,21 @@ fn the_object_fields_by_kind() {
     ee_sim::scenario::store::remove_element(oid);
     {
         let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
-        let set =
-            seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, EE_SCREENS_SEOB_F_STATE, 3, 0], &mut [0.0; 4]);
+        let set = seob(
+            &mut x,
+            EE_SCREENS_SEOB_OP_OBJ_SET,
+            &mut Statement::default(),
+            &mut [4, EE_SCREENS_SEOB_F_STATE, 3, 0],
+            &mut [0.0; 4],
+        );
         assert_eq!(set, Some(0));
-        let get =
-            seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_GET, [0; 3], &mut [4, EE_SCREENS_SEOB_F_STATE, 0, 0], &mut [0.0; 4]);
+        let get = seob(
+            &mut x,
+            EE_SCREENS_SEOB_OP_OBJ_GET,
+            &mut Statement::default(),
+            &mut [4, EE_SCREENS_SEOB_F_STATE, 0, 0],
+            &mut [0.0; 4],
+        );
         assert_eq!(get, Some(0));
     }
 }
@@ -492,7 +522,7 @@ fn unit_types_skip_projectiles_and_missiles() {
     let r = seob(
         &mut x,
         EE_SCREENS_SEOB_OP_UNIT_TYPES,
-        [out.as_mut_ptr() as usize, 0, 0],
+        &mut Statement { types: &mut out, ..Default::default() },
         &mut [1, 0, 0, 0],
         &mut [0.0; 4],
     );
@@ -702,4 +732,31 @@ fn name_sort_compares_bytes_up_to_the_first_nul() {
     assert!(!mbs_less(b"same\0a", b"same\0b"));
     assert!(mbs_less(b"ab\0z", b"abc"));
     assert!(mbs_less("é".as_bytes(), "ë".as_bytes()));
+}
+
+#[test]
+fn effect_object_ids_are_borrowed_and_replacement_can_be_empty() {
+    let mut received = Vec::new();
+    let mut host = |op, request: &mut Statement<'_>, i: &mut [i32; 4], _: &mut [f32; 4]| {
+        assert_eq!(op, EE_SCREENS_SEETX_SET_OBJECTS);
+        assert_eq!(request.args[0], 27);
+        assert_eq!(i[0] as usize, request.ids.len());
+        received.push(request.ids.to_vec());
+        0
+    };
+    for ids in [&[5, 9, u32::MAX][..], &[]] {
+        let mut request = Statement { args: [0, 27, 0], ids, ..Default::default() };
+        assert_eq!(
+            seet(
+                &mut host,
+                false,
+                EE_SCREENS_SEET_OP_SET_OBJECTS,
+                &mut request,
+                &mut [0, 0, ids.len() as i32, 0],
+                &mut [0.0; 4]
+            ),
+            Some(0)
+        );
+    }
+    assert_eq!(received, [vec![5, 9, u32::MAX], vec![]]);
 }

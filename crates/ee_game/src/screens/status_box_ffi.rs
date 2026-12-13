@@ -123,8 +123,7 @@ impl BoxHost for Host<'_> {
                 }
             }
         }
-        // SAFETY: the host owns the live call record for shared unit data.
-        unsafe { crate::screens::hud_direct::status_box(self.call, op, a, b, c) }.unwrap_or_else(|| {
+        crate::screens::hud_direct::status_box(self.call, op, a, b, c).unwrap_or_else(|| {
             crate::screens::status_box_calls::call(&mut crate::screens::game_cpp::Ffi, self.call, op, a, b, c)
         })
     }
