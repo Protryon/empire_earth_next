@@ -155,7 +155,7 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
             )
         },
         scenario_world: gamecpp::scenario_world::answer,
-        world_read: |caller, f| sim_world::with_world_at(caller, |w| f(w)),
+        world_read: sim_world::read_request,
         world_write: |caller, f| sim_world::with_world_mut_at(caller, |w| f(w)),
         world_address: || gamecpp::records::g_world() as u64,
         world_rts_fields: |w| {

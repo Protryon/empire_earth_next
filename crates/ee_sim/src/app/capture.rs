@@ -50,7 +50,7 @@ pub fn only_tags(tags: &[u32]) -> Vec<u32> {
 }
 
 #[derive(Default)]
-pub(crate) struct Recording {
+pub struct Recording {
     stream: OnceLock<Option<Mutex<CaptureStream<BufWriter<File>>>>>,
 }
 
