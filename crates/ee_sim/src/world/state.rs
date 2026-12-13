@@ -100,10 +100,12 @@ pub struct World {
     pub(crate) formations: crate::formations::units::FormationStore,
     /// Random map generators (`EERandomMap::sRandomMapGenerators`; outlives a game; moved from `rmap::object::GENERATORS`).
     pub(crate) rmap_generators: Vec<crate::rmap::object::Generator>,
+    pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
     pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
+    pub(crate) path_waits: crate::astar::request::Waits,
     /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
     pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
@@ -207,8 +209,10 @@ impl Default for World {
             teams: Vec::new(),
             formations: crate::formations::units::FormationStore::new(),
             rmap_generators: Vec::new(),
+            rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
             path_requests: Arena::new(),
+            path_waits: Default::default(),
             choke_grids: None,
             cm_loaded_regions: Vec::new(),
             cp_deferred_restores: Vec::new(),

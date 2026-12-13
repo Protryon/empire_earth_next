@@ -195,11 +195,15 @@ fn hull_bounds(h: u64) -> AStarRect {
 
 /// `EEAITileUnits`: the units of a map tile, in its list's order.
 pub(crate) fn tile_units(tl: &TileView<'_>) -> Vec<EeTileUnit> {
-    tl.units().flatten().map(|u| tile_unit(&u)).collect()
+    crate::astar::world_view::read_world(|world| tile_units_in(world, tl))
 }
 
-fn tile_unit(u: &UnitView<'_>) -> EeTileUnit {
-    let c = u.class();
+pub(crate) fn tile_units_in(world: &crate::World, tl: &TileView<'_>) -> Vec<EeTileUnit> {
+    tl.units_in(world).flatten().map(|u| tile_unit(world, &u)).collect()
+}
+
+fn tile_unit(world: &crate::World, u: &UnitView<'_>) -> EeTileUnit {
+    let c = u.class_in(world);
     let unit_type = c.map_or(0, |c| c.unit_type());
     EeTileUnit {
         wood: c.is_some_and(|c| c.unit_class().fields.mResourceType as i64 == RESOURCE_WOOD),
