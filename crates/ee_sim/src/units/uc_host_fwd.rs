@@ -19,7 +19,7 @@ use crate::units::goal_calls::{
     ee_units_goal_location_point_any, ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location,
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
-use crate::units::goal_obj::{ee_units_goal_dealloc, EeUnitsGoalBase};
+use crate::units::goal_obj::EeUnitsGoalBase;
 use crate::units::host_fwd::{destroy_effect, world_float};
 use crate::units::rec::{with_stats, with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
@@ -29,7 +29,6 @@ use crate::world::view::{ClassView, WorldRead, WorldView};
 
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_class::*;
 use crate::units::uc_create::*;
 use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
@@ -205,56 +204,10 @@ pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields:
     read_class(class, |k| *k.links())
 }
 
-/// Mutates a live class's `EeUnitsUnitClassLinks` through `World::unit_classes_mut()`.
-fn with_class_links_mut<R>(
-    class: u64,
-    f: impl FnOnce(&mut crate::world::unit_class_fields::EeUnitsUnitClassLinks) -> R,
-) -> Option<R> {
-    crate::world::game_hooks::with_world_mut(|w| Some(f(&mut w.unit_classes_mut().by_handle_mut(class)?.links)))
-}
-
 /// Reads an `i32` field at `off` from a `DbUnitClass` row in `ee_data::tables` by its registered address.
 fn db_i32(addr: u64, off: usize) -> Option<i32> {
     let bytes = ee_data::tables::object_bytes_by_addr(addr as usize)?;
     Some(i32::from_ne_bytes(bytes.get(off..off + 4)?.try_into().ok()?))
-}
-
-/// Byte offset of effect slot `i` in `ee_data::tables::DbUnitClass` (matches `world::unit_class_fields::record_effect`).
-fn record_effect_offset(i: usize) -> Option<usize> {
-    use core::mem::offset_of;
-    use ee_data::tables::DbUnitClass as D;
-    const OFFSETS: [usize; 29] = [
-        offset_of!(D, mDeathEffect),
-        offset_of!(D, mDamageEffect),
-        offset_of!(D, mHealEffect),
-        offset_of!(D, mUnusedFireTrailEffect),
-        offset_of!(D, mTrailEffect),
-        offset_of!(D, mMuzzleFlashEffect),
-        offset_of!(D, mRippleEffect),
-        offset_of!(D, mSplashEffect),
-        offset_of!(D, mImpactSparksEffect),
-        offset_of!(D, mImpactBloodEffect),
-        offset_of!(D, mAttachedEffect),
-        offset_of!(D, mUnusedEffect1),
-        offset_of!(D, mCreationEffect),
-        offset_of!(D, mUnusedEffect2),
-        offset_of!(D, mUnusedEffect3),
-        offset_of!(D, mUnusedEffect4),
-        offset_of!(D, mUnusedEffect5),
-        offset_of!(D, mUnusedEffect6),
-        offset_of!(D, mSpecialAttackEffect),
-        offset_of!(D, mUnusedEffect7),
-        offset_of!(D, mShotEffect),
-        offset_of!(D, mLeprosyEffect),
-        offset_of!(D, mPlagueEffect),
-        offset_of!(D, mPulseCannonEffect),
-        offset_of!(D, mMoraleEffect),
-        offset_of!(D, mBattleCryEffect),
-        offset_of!(D, mShellHoleEffect),
-        offset_of!(D, mUnusedEffect8),
-        offset_of!(D, mBloodStainEffect),
-    ];
-    OFFSETS.get(i).copied()
 }
 
 /// `player->GetPlayerID()` of a live player
@@ -327,34 +280,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_GROUND_POINT => {
             let out = (crate::host::game().ee_units_map_ground_point)(a, [f[0], f[1], f[2]]);
             f[..3].copy_from_slice(&out);
-            0
-        }
-        EE_UNITS_UC_SET_CREATION_SOUND
-        | EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND
-        | EE_UNITS_UC_SET_SELECTION_SOUND
-        | EE_UNITS_UC_SET_DEATH_SOUND => {
-            use core::mem::offset_of;
-            use ee_data::tables::DbUnitClass as D;
-            let off = match op {
-                EE_UNITS_UC_SET_CREATION_SOUND => offset_of!(D, mCreationSound),
-                EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND if b == 0 => offset_of!(D, mAcknowledgeSound1),
-                EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND => offset_of!(D, mAcknowledgeSound2),
-                EE_UNITS_UC_SET_SELECTION_SOUND if b == 0 => offset_of!(D, mSelectionSound1),
-                EE_UNITS_UC_SET_SELECTION_SOUND => offset_of!(D, mSelectionSound2),
-                _ => offset_of!(D, mDeathSound),
-            };
-            let id = db_i32(unit, off)? as u32;
-            // The sound host can reenter the simulation. Resolve it before borrowing the class.
-            let snd = (crate::host::game().ee_units_snd_get)(id).cast();
-            with_class_links_mut(class, |links| {
-                let slot = match op {
-                    EE_UNITS_UC_SET_CREATION_SOUND => &mut links.mCreationSound,
-                    EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND => &mut links.mAcknowledgeSounds[b as usize],
-                    EE_UNITS_UC_SET_SELECTION_SOUND => &mut links.mSelectionSounds[b as usize],
-                    _ => &mut links.mDeathSound,
-                };
-                *slot = crate::world::unit_class_fields::SoundObjectHandle::from_ptr(snd);
-            });
             0
         }
         EE_UNITS_UC_R_SOUND_VOLUME => {
@@ -447,10 +372,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     as usize as u64;
             (crate::host::game().ee_units_snd_play_sample)(snd, f[0], f[1], f[2], false, false);
             0
-        }
-        EE_UNITS_UC_RECORD_EFFECT => {
-            let id = db_i32(unit, record_effect_offset(b as usize)?)?;
-            graphic_effect(id as u32) as i64
         }
         EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
             // Never take a second world borrow via reference while the tile is live.
@@ -727,7 +648,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_DELETE_GOAL => {
             if a != 0 {
                 call(EE_UNITS_GOAL_DESTROY, a, 0, 0);
-                ee_units_goal_dealloc(ptr_mut::<EeUnitsGoalBase>(a));
+                crate::units::goal_obj::dealloc(a);
             }
             0
         }
@@ -996,56 +917,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_SEEN_BY_CURRENT => {
             i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, current_player()?, true))
         }
-        // the class's flags (CreateUnitClasses')
-        EE_UNITS_UC_SET_IS_WALL
-        | EE_UNITS_UC_SET_IS_CYBER
-        | EE_UNITS_UC_SET_IS_HORSE
-        | EE_UNITS_UC_SET_IS_HUMAN
-        | EE_UNITS_UC_SET_IS_MEDIC
-        | EE_UNITS_UC_SET_IS_FLARE
-        | EE_UNITS_UC_SET_IS_BOOBY_TRAP
-        | EE_UNITS_UC_SET_IS_PARATROOPER_BOMBER
-        | EE_UNITS_UC_SET_SKIPS_LINE_OF_FIRE => {
-            crate::world::game_hooks::with_world_mut(|world| {
-                let id = world.unit_classes().id_of_handle(a)?;
-                let ty = world.class(id)?.fields.mUnitType;
-                let set = match op {
-                    EE_UNITS_UC_SET_IS_WALL => 9,
-                    EE_UNITS_UC_SET_IS_CYBER => 0x38,
-                    EE_UNITS_UC_SET_IS_HORSE => 0x6e,
-                    EE_UNITS_UC_SET_IS_HUMAN => 0x71,
-                    EE_UNITS_UC_SET_IS_MEDIC => 0x81,
-                    EE_UNITS_UC_SET_IS_FLARE => 0x8a,
-                    EE_UNITS_UC_SET_IS_BOOBY_TRAP => 0x97,
-                    EE_UNITS_UC_SET_IS_PARATROOPER_BOMBER => 0x96,
-                    _ => 0x86,
-                };
-                let val = crate::app::unit_sets::contains_in(world, set, ty);
-                let k = &mut world.unit_classes_mut().get_mut(id)?.fields;
-                match op {
-                    EE_UNITS_UC_SET_IS_WALL => k.mIsWall = val,
-                    EE_UNITS_UC_SET_IS_CYBER => k.mIsCyber = val,
-                    EE_UNITS_UC_SET_IS_HORSE => k.mIsHorse = val,
-                    EE_UNITS_UC_SET_IS_HUMAN => k.mIsHuman = val,
-                    EE_UNITS_UC_SET_IS_MEDIC => k.mIsMedic = val,
-                    EE_UNITS_UC_SET_IS_FLARE => k.mIsFlare = val,
-                    EE_UNITS_UC_SET_IS_BOOBY_TRAP => k.mIsBoobyTrap = val,
-                    EE_UNITS_UC_SET_IS_PARATROOPER_BOMBER => k.mIsParatrooperBomber = val,
-                    _ => k.mSkipsLineOfFireCheck = val,
-                }
-                Some(())
-            })?;
-            0
-        }
-        EE_UNITS_UC_SET_LAND_BUILDING_CLASS => {
-            use crate::units::{cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, uck_dispatch::game::run_dispatch};
-            let land = run_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, (a, 0), (0, 0, 0), None) != 0;
-            crate::world::game_hooks::with_world_mut(|world| {
-                world.unit_classes_mut().by_handle_mut(a)?.fields.mIsLandBuildingClass = land;
-                Some(())
-            })?;
-            0
-        }
         // more Rust bodies (round 21, fork D's second pass)
         EE_UNITS_UC_UPDATE_ROTTING => {
             use crate::units::ucp_people::{game::ee_units_ucp_call, EE_UNITS_UCP_DO_ROTTING_TIME};
@@ -1257,24 +1128,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::u12a_small::game::cu_set_location(of, f[0], f[1], f[2], true);
             0
         }
-        // the upgrade's button and range from its class (Init's)
-        EE_UNITS_UC_R_UPGRADE_BUTTON | EE_UNITS_UC_R_UPGRADE_RANGE => {
-            crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(a, |upgrade, (base, projectile)| {
-                let base = base?;
-                if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
-                    upgrade.links.mButton = base.links.mButton;
-                } else {
-                    crate::units::improve::ee_units_upgrade_set_range(
-                        &mut upgrade.fields,
-                        &base.fields,
-                        projectile.map(|p| &p.fields),
-                        base.fields.mRange,
-                    );
-                }
-                Some(())
-            })??;
-            0
-        }
         // the empty UpdateDone, the queue's front, the target tests, the stats' scale
         EE_UNITS_UC_UPDATE_DONE => 0,
         EE_UNITS_UCB_QUEUE_FRONT_OF => {
@@ -1340,23 +1193,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             0
         }
-        EE_UNITS_UC_SET_BUTTON => {
-            let id = db_i32(unit, core::mem::offset_of!(ee_data::tables::DbUnitClass, mButton))?;
-            let btn = (crate::host::game().ee_units_btn_get)(id).cast();
-            with_class_links_mut(class, |l| {
-                l.mButton = crate::world::unit_class_fields::ButtonHandle::from_ptr(btn);
-            });
-            0
-        }
-        EE_UNITS_UC_SET_MODEL => {
-            let id = db_i32(unit, core::mem::offset_of!(ee_data::tables::DbUnitClass, mGraphic))? as u32;
-            let mdl = (crate::host::game().ee_units_media_get)(id).cast();
-            with_class_links_mut(class, |l| {
-                l.mModel = crate::world::unit_class_fields::GraphicObjectHandle::from_ptr(mdl);
-            });
-            0
-        }
-
         EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
             (crate::host::game().ee_units_media_load)(a, op == EE_UNITS_UC_MODEL_LOAD);
             0
@@ -1378,44 +1214,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 a,
                 b as i32,
                 crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-            );
-            0
-        }
-        EE_UNITS_UC_R_UPGRADE_MODEL => {
-            let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
-            let val = class_links(cls)?.mModel.raw() as u64;
-            crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_MODEL, val);
-            0
-        }
-        EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE => {
-            let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
-            let val = class_links(cls)?.mAcknowledgeSounds[b as usize].raw() as u64;
-            crate::units::host_fwd::upgrade_set_media(
-                a,
-                crate::units::upgrade_media::EE_UNITS_MEDIA_ACKNOWLEDGE + b as usize,
-                val,
-            );
-            0
-        }
-        EE_UNITS_UC_R_UPGRADE_CREATION => {
-            let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
-            let val = class_links(cls)?.mCreationSound.raw() as u64;
-            crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_CREATION, val);
-            0
-        }
-        EE_UNITS_UC_R_UPGRADE_DEATH => {
-            let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
-            let val = class_links(cls)?.mDeathSound.raw() as u64;
-            crate::units::host_fwd::upgrade_set_media(a, crate::units::upgrade_media::EE_UNITS_MEDIA_DEATH, val);
-            0
-        }
-        EE_UNITS_UC_R_UPGRADE_SELECTION => {
-            let cls = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
-            let val = class_links(cls)?.mSelectionSounds[b as usize].raw() as u64;
-            crate::units::host_fwd::upgrade_set_media(
-                a,
-                crate::units::upgrade_media::EE_UNITS_MEDIA_SELECTION + b as usize,
-                val,
             );
             0
         }
@@ -1653,8 +1451,7 @@ pub(crate) fn cls(
         }
         EE_UNITS_CLS_R_LOAD_GOAL => cast(state(), K::kGoalLoadTransport) as i64,
         EE_UNITS_CLS_R_LOAD_GOAL_TILE => {
-            let x = crate::units::goal_calls::ee_units_goal_field(EE_UNITS_GOAL_LOAD_FIELDS, g(b), 2) as i32;
-            let y = crate::units::goal_calls::ee_units_goal_field(EE_UNITS_GOAL_LOAD_FIELDS, g(b), 3) as i32;
+            let [x, y] = crate::units::goal_obj::load_unit_tile(b);
             i64::from(x as u32) | (i64::from(y as u32) << 32)
         }
         EE_UNITS_CLS_R_ATTACK_GOAL => cast(state(), K::kGoalAttackUnit) as i64,

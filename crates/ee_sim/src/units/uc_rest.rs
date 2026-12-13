@@ -175,27 +175,8 @@ pub const EE_UNITS_UC_R_FACES_POINT: i32 = 3165;
 pub const EE_UNITS_UC_R_VEC_TILES_SIZE: i32 = 3166;
 /// tile vector `a`'s `clear()`
 pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
-/// upgrade `a`'s `mButton = mUnitClass->mButton`
-pub const EE_UNITS_UC_R_UPGRADE_BUTTON: i32 = 3168;
-/// upgrade `a`'s `SetModel(mUnitClass->mModel)`
-pub const EE_UNITS_UC_R_UPGRADE_MODEL: i32 = 3169;
-/// upgrade `a`'s `SetAcknowledgeSound(mUnitClass->mAcknowledgeSounds[b], b)`
-pub const EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE: i32 = 3170;
-/// upgrade `a`'s `SetCreationSound(mUnitClass->mCreationSound)`
-pub const EE_UNITS_UC_R_UPGRADE_CREATION: i32 = 3171;
-/// upgrade `a`'s `SetDeathSound(mUnitClass->mDeathSound)`
-pub const EE_UNITS_UC_R_UPGRADE_DEATH: i32 = 3172;
-/// upgrade `a`'s `SetSelectionSound(mUnitClass->mSelectionSounds[b], b)`
-pub const EE_UNITS_UC_R_UPGRADE_SELECTION: i32 = 3173;
-/// upgrade `a`'s `SetRange(mUnitClass->mRange)`
-pub const EE_UNITS_UC_R_UPGRADE_RANGE: i32 = 3174;
-/// `ee_units_upgrade_init(upgrade a, its mUnitClass)` (the copies from the class's record)
-pub const EE_UNITS_UC_R_UPGRADE_INIT: i32 = 3175;
 /// upgrade `a`'s `mImprovement.Reapply(mUnitClass, upgrade)`
 pub const EE_UNITS_UC_R_UPGRADE_REAPPLY: i32 = 3176;
-/// `ee_units_upgrade_init_finish(upgrade a, its mUnitClass)`
-pub const EE_UNITS_UC_R_UPGRADE_INIT_FINISH: i32 = 3177;
-
 // (the buildings' host, EEUnitClassBuildings.cpp: 3180..3199)
 /// Volcano class handle, or zero if unavailable.
 pub const EE_UNITS_UCB_R_VOLCANO_CLASS: i32 = 3180;
@@ -254,6 +235,9 @@ pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
+    /// Replace one media slot, releasing or loading the object as needed.
+    fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64);
+
     /// `ee_units_mv_path_toward(unit, from, to, snap)` (`PathToward`'s one call)
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
     /// `ee_units_uu_aim_point(unit, target, out)` (its UUTL note is the original call's)
@@ -712,22 +696,53 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
 
 /// `EEUnitClassUpgrade::Init()`: the copy reset to its class (media, button, stats), then its improvements
 /// reapplied.
-pub fn upgrade_init<H: UcHost + ?Sized>(h: &mut H, upgrade: u64) {
+pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
+    use crate::units::upgrade_media::*;
+    use crate::world::unit_class_upgrade::with_upgrade_and_classes_mut;
+
+    let Some(handle) = crate::ids::StatsHandle::from_u64(upgrade) else { return };
+    // The class's media handles are stable across the load/release callbacks.
+    // Copy them in constructor order, then release the borrow before calling the host.
+    let media = with_upgrade_and_classes_mut(upgrade, |u, (base, _)| {
+        let links = &base?.links;
+        u.links.mButton = links.mButton;
+        Some([
+            (EE_UNITS_MEDIA_MODEL, links.mModel.raw()),
+            (EE_UNITS_MEDIA_ACKNOWLEDGE, links.mAcknowledgeSounds[0].raw()),
+            (EE_UNITS_MEDIA_ACKNOWLEDGE + 1, links.mAcknowledgeSounds[1].raw()),
+            (EE_UNITS_MEDIA_CREATION, links.mCreationSound.raw()),
+            (EE_UNITS_MEDIA_DEATH, links.mDeathSound.raw()),
+            (EE_UNITS_MEDIA_SELECTION, links.mSelectionSounds[0].raw()),
+            (EE_UNITS_MEDIA_SELECTION + 1, links.mSelectionSounds[1].raw()),
+        ])
+    })
+    .flatten();
+    let Some(media) = media else { return };
+    for (slot, value) in media {
+        h.set_upgrade_media(handle, slot, value as u64);
+    }
+    let copied = with_upgrade_and_classes_mut(upgrade, |u, (base, projectile)| {
+        let class = &base?.fields;
+        crate::units::improve::ee_units_upgrade_set_range(
+            &mut u.fields,
+            class,
+            projectile.map(|p| &p.fields),
+            class.mRange,
+        );
+        crate::units::stats::init(&mut u.fields, class);
+        Some(())
+    })
+    .flatten();
+    if copied.is_none() {
+        return;
+    }
     let mut s = S { h, class: 0, unit: 0 };
-    s.a(EE_UNITS_UC_R_UPGRADE_BUTTON, upgrade);
-    s.a(EE_UNITS_UC_R_UPGRADE_MODEL, upgrade);
-    for i in 0..2 {
-        s.ab(EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE, upgrade, i);
-    }
-    s.a(EE_UNITS_UC_R_UPGRADE_CREATION, upgrade);
-    s.a(EE_UNITS_UC_R_UPGRADE_DEATH, upgrade);
-    for i in 0..2 {
-        s.ab(EE_UNITS_UC_R_UPGRADE_SELECTION, upgrade, i);
-    }
-    s.a(EE_UNITS_UC_R_UPGRADE_RANGE, upgrade);
-    s.a(EE_UNITS_UC_R_UPGRADE_INIT, upgrade);
     s.a(EE_UNITS_UC_R_UPGRADE_REAPPLY, upgrade);
-    s.a(EE_UNITS_UC_R_UPGRADE_INIT_FINISH, upgrade);
+    with_upgrade_and_classes_mut(upgrade, |u, (base, _)| {
+        if let Some(class) = base {
+            crate::units::stats::init_finish(&mut u.fields, &class.fields);
+        }
+    });
 }
 
 /// Runs body `what` (`EE_UNITS_UC_DO_R_*`) of `class` on `unit`: `a`, `b`, `c` its arguments, `f` its floats (a
@@ -837,6 +852,10 @@ pub mod game {
     }
 
     impl UcRestRust for GameR {
+        fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
+            crate::units::host_fwd::upgrade_set_media(upgrade.raw_u64(), slot, value);
+        }
+
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             crate::units::cls_move_host::ee_units_mv_path_toward(
                 unit,
