@@ -47,7 +47,6 @@ mod sys {
     pub(crate) use ee_sim::units::group_host::ee_units_group_contains;
     pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
     pub(crate) use ee_sim::units::player_save_members::ee_units_statistics_file;
-    pub(crate) use ee_sim::units::upgrade_media::acknowledge_sound as ee_units_upgrade_acknowledge_sound;
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
 }
 
@@ -798,10 +797,7 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                 }) else {
                     return 0;
                 };
-                let snd = ee_sim::world::unit_class_upgrade::with_upgrade(stats, |upgrade| {
-                    sys::ee_units_upgrade_acknowledge_sound(&upgrade.links, -1)
-                })
-                .unwrap_or(0) as usize as *mut c_void;
+                let snd = ee_sim::units::upgrade_media::game::sound(stats, false, -1) as *mut c_void;
                 crate::gamecpp::utilities::ee_gamecpp_play_for_local(player(a[0]) as *mut c_void, snd);
             }
             0

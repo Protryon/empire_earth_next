@@ -9,7 +9,6 @@ use crate::units::player::ee_units_queued_digest;
 use crate::units::player_events::{ee_units_events_digest, EeUnitsPlayerEvents};
 use crate::units::player_stats::EeUnitsPlayerStats;
 use crate::world::view::PlayerView;
-use crate::world::WorldRead;
 
 /// The FNV-1a of the C++ digest (`EEPlayerDigest`).
 pub struct Digest(pub u64);
@@ -102,6 +101,42 @@ fn fields_digest(p: &PlayerView) -> u64 {
     d.0
 }
 
+/// Borrowed inputs for [`capture_player_state_in`].
+pub struct PlayerCaptureRefs<'a> {
+    pub player: u64,
+    pub game_time: u32,
+    pub stats: &'a EeUnitsPlayerStats,
+    pub end_time: u32,
+    pub events: &'a EeUnitsPlayerEvents,
+}
+
+/// Safe `PLST` capture for `refs.player` borrowing `w` directly.
+pub fn capture_player_state_in(w: &crate::World, refs: PlayerCaptureRefs<'_>) {
+    if !capture::ee_app_capture_active() {
+        return;
+    }
+    // the economy's records (PLEC) come from this thread (player_econ.rs)
+    crate::units::player_econ::note_capture_thread();
+    let Some(p) = PlayerView::from_world_handle(w, refs.player) else { return };
+    let pl = p.player();
+    let mut r = Vec::new();
+    put(&mut r, pl.rts.mPlayerID as u32);
+    put(&mut r, refs.game_time);
+    put_hash(&mut r, statistics_digest(refs.stats, refs.end_time));
+    put_hash(&mut r, ee_units_events_digest(refs.events));
+    put_hash(&mut r, ee_units_queued_digest(&pl.fields.mQueued));
+    put_hash(&mut r, fields_digest(&p));
+    let s = &pl.saved;
+    for v in &s.mResourceCaps[2..7] {
+        put(&mut r, *v as u32);
+    }
+    let counts = [s.mPopulationCount, s.mEndOfGameCount, s.mNumVitalBuildings, s.mNumCapitols, s.mPopLimit];
+    for v in counts {
+        put(&mut r, v as u32);
+    }
+    capture::commit(u32::from_le_bytes(*b"PLST"), &r);
+}
+
 /// PLST for the player `player` (an `EEPlayer*`): `game_time` the physics' game time (0 without physics), `stats`
 /// and `end_time` its statistics (`mSavedGroups`), `events` its event list's Rust object.
 ///
@@ -117,27 +152,10 @@ pub unsafe fn ee_app_capture_player_state(
     if !capture::ee_app_capture_active() {
         return;
     }
-    // the economy's records (PLEC) come from this thread (player_econ.rs)
-    crate::units::player_econ::note_capture_thread();
-    let mut r = Vec::new();
-    let token = WorldRead::begin();
-    let Some(p) = PlayerView::of(&token, player) else { return };
-    let pl = p.player();
-    put(&mut r, pl.rts.mPlayerID as u32);
-    put(&mut r, game_time);
-    put_hash(&mut r, statistics_digest(&*stats, end_time));
-    put_hash(&mut r, ee_units_events_digest(&*events));
-    put_hash(&mut r, ee_units_queued_digest(&pl.fields.mQueued));
-    put_hash(&mut r, fields_digest(&p));
-    let s = &pl.saved;
-    for v in &s.mResourceCaps[2..7] {
-        put(&mut r, *v as u32);
-    }
-    let counts = [s.mPopulationCount, s.mEndOfGameCount, s.mNumVitalBuildings, s.mNumCapitols, s.mPopLimit];
-    for v in counts {
-        put(&mut r, v as u32);
-    }
-    capture::commit(u32::from_le_bytes(*b"PLST"), &r);
+    let (stats, events) = (&*stats, &*events);
+    crate::world::game_hooks::with_world(|w| {
+        capture_player_state_in(w, PlayerCaptureRefs { player, game_time, stats, end_time, events });
+    });
 }
 
 #[cfg(test)]

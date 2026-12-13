@@ -397,3 +397,17 @@ fn attribute_uses_the_set_snapshot_in_order_and_skips_empty_sets() {
     assert_eq!(h.visited_classes, [CLASS + 2, CLASS]);
     assert_eq!(h.upgrade.mAttack, 18.0);
 }
+
+#[test]
+fn event_suppression_is_local_to_the_world() {
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let enabled =
+        |w: &mut crate::World| w.event_table.op(EE_SCENARIO_EV_EVENTS_ENABLED, &[0; 4], &mut |_, _| unreachable!());
+    assert_eq!(enabled(&mut first), Some(1));
+    first.event_table.set_events_enabled(false);
+    assert_eq!(enabled(&mut first), Some(0));
+    assert_eq!(enabled(&mut second), Some(1));
+    first.event_table.set_events_enabled(true);
+    assert_eq!(enabled(&mut first), Some(1));
+}

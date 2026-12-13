@@ -1572,6 +1572,14 @@ struct FfiHost<F> {
     f: F,
     /// the tree's record (the captured operations' tree)
     t: Tree,
+    walks: crate::tech::capture_rec::Walks,
+    epoch_steps: Vec<[i32; 2]>,
+}
+
+impl<F> FfiHost<F> {
+    fn new(ctx: TechCtx, f: F, t: Tree) -> Self {
+        Self { ctx, f, t, walks: Default::default(), epoch_steps: Vec::new() }
+    }
 }
 
 /// The node of a captured entry point's call (the walks always pass one).
@@ -1581,9 +1589,7 @@ fn node(io: &EeTechHostIo) -> TechNodeId {
 
 impl<F: FnMut(TechCtx, i32, &mut EeTechHostIo) -> i32> TechHost for FfiHost<F> {
     fn call(&mut self, op: i32, io: &mut EeTechHostIo) -> i32 {
-        use crate::tech::capture_rec::{
-            ee_tech_capture_epoch_step, ee_tech_capture_walk_begin, ee_tech_capture_walk_step,
-        };
+        use crate::app::capture::ee_app_capture_active as active;
         use crate::tech::nodes_capture as cap;
         let t = self.t;
         let v = io.v;
@@ -1597,12 +1603,28 @@ impl<F: FnMut(TechCtx, i32, &mut EeTechHostIo) -> i32> TechHost for FfiHost<F> {
             EE_TECH_HOST_EPOCH_RESEARCH => return cap::research_epoch(self, t, node(io), v[0], io.unit),
             EE_TECH_HOST_ADD_SOL => cap::add_sol(self, t, node(io)),
             EE_TECH_HOST_UPDATE_AVAILABILITY => cap::update_availability(self, t, node(io)),
-            EE_TECH_HOST_WALK_BEGIN => ee_tech_capture_walk_begin(),
-            EE_TECH_HOST_WALK_STEP => ee_tech_capture_walk_step(v[0] as i32, v[1] as i32),
-            EE_TECH_HOST_WALK => cap::walk(self, t, io),
+            EE_TECH_HOST_WALK_BEGIN => {
+                if active() {
+                    self.walks.begin();
+                }
+            }
+            EE_TECH_HOST_WALK_STEP => self.walks.step(v[0], v[1]),
+            EE_TECH_HOST_WALK => {
+                let steps = self.walks.finish();
+                cap::walk(self, t, io, &steps);
+            }
             EE_TECH_HOST_CAPTURE_EPOCHS => cap::epochs_record(self, t, v[0], v[1], v[2]),
-            EE_TECH_HOST_CAPTURE_EPOCH_STEP => ee_tech_capture_epoch_step(v[0] as i32, v[1] as i32),
-            EE_TECH_HOST_CAPTURE_RESEARCH_TO_EPOCH => cap::research_to_epoch_record(self, t, v[0], v[1] != 0),
+            EE_TECH_HOST_CAPTURE_EPOCH_STEP => {
+                if v[0] < 0 {
+                    self.epoch_steps.clear();
+                } else if active() {
+                    self.epoch_steps.push([v[0], v[1]]);
+                }
+            }
+            EE_TECH_HOST_CAPTURE_RESEARCH_TO_EPOCH => {
+                let steps = std::mem::take(&mut self.epoch_steps);
+                cap::research_to_epoch_record(self, t, v[0], v[1] != 0, &steps);
+            }
             _ => return (self.f)(self.ctx, op, io),
         }
         0
@@ -1655,7 +1677,7 @@ pub fn ee_tech_walk_node(
     unit: *mut c_void,
 ) -> i32 {
     let t = Tree(t);
-    let h = &mut FfiHost { ctx, f, t };
+    let h = &mut FfiHost::new(ctx, f, t);
     match op {
         EeTechNodeOp::IsAvailable => return i32::from(is_available(h, t, n)),
         EeTechNodeOp::IsObsolete => return i32::from(is_obsolete(h, t, n)),
@@ -1706,7 +1728,7 @@ pub fn ee_tech_walk_epoch(
     unit: *mut c_void,
 ) -> i32 {
     let t = Tree(t);
-    let h = &mut FfiHost { ctx, f, t };
+    let h = &mut FfiHost::new(ctx, f, t);
     match op {
         EeTechEpochOp::AddSol => crate::tech::nodes_capture::add_sol(h, t, e),
         EeTechEpochOp::UpdateAvailability => crate::tech::nodes_capture::update_availability(h, t, e),
@@ -1767,7 +1789,7 @@ pub fn ee_tech_walk_tree(
     unit: *mut c_void,
 ) -> i32 {
     let t = Tree(t);
-    let h = &mut FfiHost { ctx, f, t };
+    let h = &mut FfiHost::new(ctx, f, t);
     match op {
         EeTechTreeOp::Research => crate::tech::nodes_capture::research(h, t, a, unit),
         EeTechTreeOp::ResearchToEpoch => tree_research_to_epoch(h, t, a),
@@ -1807,7 +1829,7 @@ pub fn ee_tech_is_latest_effect(
     if let Some(info) = list {
         table.insert(unit_type, info);
     }
-    is_latest_effect(&mut FfiHost { ctx, f, t: Tree(t) }, Tree(t), &table, id, unit_type, kind)
+    is_latest_effect(&mut FfiHost::new(ctx, f, Tree(t)), Tree(t), &table, id, unit_type, kind)
 }
 
 /// `EETechTreeNode::operator=` (0x5cfde2, `epoch` false) and `EETechTreeEpoch::operator=` (0x5ceb26, `epoch` true):

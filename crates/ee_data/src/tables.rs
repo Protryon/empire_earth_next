@@ -2638,7 +2638,12 @@ pub fn ee_data_world_load(index: usize, bytes: &[u8]) {
 
 /// Row `id` (`EEWorldConstant`); zero past the table (where the C++ read past its vector).
 pub fn ee_data_world_entry(id: u32) -> EeDataWorldEntry {
-    WORLD.read().unwrap_or_else(|e| e.into_inner()).get(id as usize).copied().unwrap_or_default()
+    world_entry(id).unwrap_or_default()
+}
+
+/// Distinguish a missing row from an explicitly configured zero.
+pub fn world_entry(id: u32) -> Option<EeDataWorldEntry> {
+    WORLD.read().unwrap_or_else(|e| e.into_inner()).get(id as usize).copied()
 }
 
 #[cfg(test)]
@@ -2649,6 +2654,8 @@ mod world_tests {
     fn rows_load_in_place_and_read_zero_past_the_table() {
         // (the only test of the world table)
         ee_data_world_begin(2);
+        assert_eq!(world_entry(0), Some(EeDataWorldEntry::default()));
+        assert_eq!(world_entry(2), None);
         let e = EeDataWorldEntry { mFloatValue: 1.5, mLongValue: -3, mLongValue2: 7, ..Default::default() };
         let bytes = e.to_bytes();
         ee_data_world_load(1, &bytes);

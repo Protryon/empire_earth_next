@@ -796,10 +796,8 @@ pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
     crate::gamecpp::calamity_objects::calamity_class_fields(calamity as u64)
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
-/// `ee_netmsg_player_trade_price(gWorld.GetCurrentPlayer(), resource, buy)`.
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool) -> i64 {
-    let player = es_direct::current_player() as *mut c_void;
-    ee_sim::netmsg::execute::ffi::ee_netmsg_player_trade_price(player, resource as i32, buy as u8) as i64
+    ee_sim::netmsg::bodies::player_trade_price(es_direct::current_player(), resource as i32, buy)
 }
 
 // ---- the tech tree's (ee_game tech_tree objects.rs: a tree's and a node's members as the C++ inline ones made them)

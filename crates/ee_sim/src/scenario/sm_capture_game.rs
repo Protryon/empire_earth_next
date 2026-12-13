@@ -15,6 +15,10 @@ use crate::scenario::sm_capture::{
 struct Game;
 
 impl CaptureWorld for Game {
+    fn session<R>(&mut self, f: impl FnOnce(&mut sm_capture::CaptureSession) -> R) -> R {
+        crate::scenario::store::with_mut(|s| f(s.capture_mut()))
+    }
+
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
         use crate::scenario::{entry, world_views};
         if op == crate::scenario::sm_capture::EE_SCENARIO_CAP_UNIT {

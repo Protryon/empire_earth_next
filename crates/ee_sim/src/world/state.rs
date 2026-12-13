@@ -34,6 +34,7 @@ use std::collections::HashMap;
 pub struct World {
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
+    pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
     upgrades: HashMap<u64, Box<UnitClassUpgrade>>,
@@ -81,6 +82,8 @@ pub struct World {
     atcs: Arena<AtcId, EeUnitsAtc>,
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
+    /// The AI database follows the world. Chat and pending responses reset per game.
+    pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
     /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
@@ -100,10 +103,12 @@ pub struct World {
     pub(crate) formations: crate::formations::units::FormationStore,
     /// Random map generators (`EERandomMap::sRandomMapGenerators`; outlives a game; moved from `rmap::object::GENERATORS`).
     pub(crate) rmap_generators: Vec<crate::rmap::object::Generator>,
+    pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
     pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
+    pub(crate) path_waits: crate::astar::request::Waits,
     /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
     pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
@@ -117,6 +122,7 @@ pub struct World {
     pub(crate) unit_players: crate::units::players::Players,
     /// Unit plain-state store (moved from `units::store::STORE`).
     pub(crate) unit_store: crate::units::store::Store,
+    pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
     /// Shadowed live units during world reload/clear (moved from `units::ffi::SHADOWED`).
     pub(crate) unit_shadowed: Vec<(u32, usize)>,
     /// Invalidated but still-referenced units (moved from `units::ffi::DYING`).
@@ -168,10 +174,6 @@ pub struct World {
     pub(crate) damage_tables: Option<crate::combat::damage_table::DamageTables>,
     /// Civilization builder and civ powers tables (`gCivilizationManager`, `gCivPowersManager`; moved from `tech::civ::TABLES`).
     pub(crate) civ_tables: crate::tech::civ::CivTables,
-    /// Tech node id -> epoch block index (`sNodeEpochs`; moved from `tech::tech_ids::NODE_EPOCHS`).
-    pub(crate) tech_node_epochs: std::collections::BTreeMap<i32, i32>,
-    /// Tech tree epoch title string ids (`gTechTree.mEpochs[e].mTitleID`; moved from `tech::tech_ids::TITLES`).
-    pub(crate) tech_titles: Vec<i32>,
     /// Loaded unit AI scripts and action lookup cache (`EEUnitAction`; moved from `units::script::SCRIPTS`).
     pub(crate) scripts: crate::units::script::Scripts,
     /// Per-unit-type tech media info built by `EETechTree::BuildUnitClassInfo` (moved from `world::unit_class::TECH_CLASS_INFO`).
@@ -182,6 +184,7 @@ impl Default for World {
     fn default() -> Self {
         Self {
             unit_classes: UnitClassTable::default(),
+            sound_turns: Default::default(),
             upgrades: HashMap::new(),
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
@@ -199,6 +202,7 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
+            ai_session: Default::default(),
             towns: TownTable::default(),
             scenario: ScenarioStore::new(),
             tick_count: 0,
@@ -207,14 +211,17 @@ impl Default for World {
             teams: Vec::new(),
             formations: crate::formations::units::FormationStore::new(),
             rmap_generators: Vec::new(),
+            rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
             path_requests: Arena::new(),
+            path_waits: Default::default(),
             choke_grids: None,
             cm_loaded_regions: Vec::new(),
             cp_deferred_restores: Vec::new(),
             event_table: crate::scenario::event::EvTable::default(),
             unit_players: crate::units::players::Players::new(),
             unit_store: crate::units::store::Store::new(),
+            unit_diagnostics: Default::default(),
             unit_shadowed: Vec::new(),
             unit_dying: Vec::new(),
             sweep_point: [0.0; 4],
@@ -237,8 +244,6 @@ impl Default for World {
             unit_sets: crate::app::unit_sets::UnitSetTable::default(),
             damage_tables: None,
             civ_tables: crate::tech::civ::CivTables::default(),
-            tech_node_epochs: std::collections::BTreeMap::new(),
-            tech_titles: Vec::new(),
             scripts: crate::units::script::Scripts::default(),
             tech_class_info: std::collections::BTreeMap::new(),
         }
@@ -263,12 +268,14 @@ impl World {
         }
         self.staging_players = [0; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
+        self.ai_session.clear();
         self.goals.clear();
         self.groups.clear();
         self.patrol_groups.clear();
         let _ = self.units.drain_all();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
+        self.unit_diagnostics = Default::default();
         self.tick_count = 0;
     }
 
@@ -770,7 +777,10 @@ impl World {
 
     /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
     /// refreshes and saved-id syncs never re-enter `with_world`.
-    pub(crate) fn with_unit_store_ctx<R>(&mut self, f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>) -> R) -> R {
+    pub(crate) fn with_unit_store_ctx<R>(
+        &mut self,
+        f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) -> R,
+    ) -> R {
         let mut ctx = crate::units::store::StoreCtx::new(
             &mut self.unit_store,
             &self.goals,
@@ -778,7 +788,7 @@ impl World {
             &self.unit_classes,
             &self.scripts,
         );
-        f(&mut ctx)
+        f(&mut ctx, &mut self.unit_diagnostics)
     }
 }
 

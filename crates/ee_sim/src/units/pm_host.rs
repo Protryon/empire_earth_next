@@ -746,8 +746,14 @@ impl PmHost for Game {
         point(p)
     }
     fn route_dock_waypoint(&mut self, obj: u64) {
-        pm_note::with_notes(|n| n.deck_walk());
-        crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(class_of(obj), obj)
+        let class = crate::world::game_hooks::with_world_mut(|w| {
+            w.unit_diagnostics.physics.deck_walk();
+            crate::units::rec::unit_in(w, obj)
+                .and_then(|u| u.unit.mUnitClass)
+                .and_then(|id| w.class(id))
+                .map_or(0, |class| class.as_handle())
+        });
+        crate::units::ucn_noted::ee_units_ucn_route_dock_waypoint(class, obj)
     }
     fn home_base(&mut self, obj: u64) -> u64 {
         with_unit(obj, |u| u.home_base_handle())
@@ -887,7 +893,10 @@ const HEIGHT_EPSILON: f32 = 0.01;
 
 /// TEST ONLY: the PMST note of a step of model `kind` (pm_note.rs): the unit's state after it, read in place.
 pub fn note_step(kind: i32, obj: u64, action: u32) {
-    let Some((unit_id, words)) = crate::world::game_hooks::with_world(|w| {
+    let ticks = crate::units::rec::with_read(|t| {
+        crate::world::view::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |p| p.get().mNumTicksDone)
+    });
+    let out = crate::world::game_hooks::with_world_mut(|w| {
         let u = crate::units::rec::unit_in(w, obj)?;
         let m = flat(&u.physical_model.location);
         let a = u.complex.mAngularVelocity;
@@ -928,12 +937,10 @@ pub fn note_step(kind: i32, obj: u64, action: u32) {
             fields.mHitPoints as u32,
             c.mPushImmuneUntil,
         ]);
-        Some((rts.mUnitID, words))
-    }) else {
-        return;
-    };
-    let ticks = crate::units::rec::with_read(|t| {
-        crate::world::view::WorldView::global(t).and_then(|w| w.physics()).map_or(0, |p| p.get().mNumTicksDone)
+        let id = rts.mUnitID;
+        Some(w.unit_diagnostics.physics.note(ticks, kind as u32, id, action, &words))
     });
-    pm_note::note(ticks, kind as u32, unit_id, action, &words);
+    if let Some(out) = out {
+        pm_note::publish(out);
+    }
 }

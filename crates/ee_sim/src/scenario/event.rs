@@ -237,10 +237,10 @@ pub trait EvHost {
     fn capturing(&mut self) -> bool;
     /// A record committed.
     fn commit(&mut self, record: &Record);
-    /// EVUN: one unit of a walk (`ee_tech_capture_unit_step`: dropped when not capturing).
+    /// EVUN: one unit of a walk (`UnitSteps::push`: dropped when not capturing).
     #[allow(clippy::too_many_arguments)]
     fn unit_step(&mut self, id: u32, unit_type: i32, hp: i32, flags: u32, flight: i32, applies: bool, value: i32);
-    /// EVUN: the walk's record (`ee_tech_capture_unit_walk`).
+    /// EVUN: the walk's record (`UnitSteps::commit`).
     fn unit_walk(&mut self, walk: i32, effect: i32, unit_type: i32, a: i32, b: i32);
     /// EVHP (`ee_tech_capture_rescale`).
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32);
@@ -1111,11 +1111,17 @@ pub struct EeScenarioEvent {
 /// Every dbeffects record and every dbevents row with its owned effect list.
 #[derive(Debug, Default)]
 pub struct EvTable {
+    /// EETechTree temporarily suppresses events while applying changes.
+    suppressed: bool,
     effects: Vec<EeScenarioEvEffect>,
     events: Vec<EeScenarioEvent>,
 }
 
 impl EvTable {
+    pub fn set_events_enabled(&mut self, enabled: bool) {
+        self.suppressed = !enabled;
+    }
+
     fn event_handle(&self, handle: i64) -> Option<&EeScenarioEvent> {
         let idx = usize::try_from(handle.checked_sub(1)?).ok()?;
         self.events.get(idx)
@@ -1130,6 +1136,7 @@ impl EvTable {
     /// reads the C++ file `a0`'s unsigned long into the place (`FSFile::Read(unsigned long&)`).
     pub fn op(&mut self, op: u32, a: &[i64; 4], read: &mut dyn FnMut(i64, &mut u32) -> i64) -> Option<i64> {
         Some(match op {
+            EE_SCENARIO_EV_EVENTS_ENABLED => i64::from(!self.suppressed),
             EE_SCENARIO_EV_EFFECTS_DATA => self.effects.as_mut_ptr() as usize as i64,
             EE_SCENARIO_EV_EFFECTS_COUNT => self.effects.len() as i64,
             EE_SCENARIO_EV_EFFECTS_ASSIGN => {
@@ -1208,7 +1215,7 @@ fn with_table_read<R>(f: impl FnOnce(&EvTable) -> R) -> R {
 
 /// Run `f` with exclusive access to the world's event table.
 #[cfg(not(test))]
-fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
+pub(super) fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(&mut w.event_table))
 }
 
@@ -1237,7 +1244,10 @@ pub fn event_effect_index(id: i32, index: usize) -> Option<i32> {
 // ---- the game's host and the C ABI (EEEvent.cpp's members forward here)
 
 /// The game's host: the C++ statements, the capture writer, the unit utilities.
-pub struct EeScenarioEvGame;
+#[derive(Default)]
+pub struct EeScenarioEvGame {
+    unit_steps: crate::tech::capture_rec::UnitSteps,
+}
 
 /// `gResource->GetString(UMFloatToLong(f(a0)), sEvText)`.
 pub const EE_SCENARIO_EV_NAME_TEXT: u32 = 3001;
@@ -1321,10 +1331,10 @@ impl EvHost for EeScenarioEvGame {
         record.commit();
     }
     fn unit_step(&mut self, id: u32, unit_type: i32, hp: i32, flags: u32, flight: i32, applies: bool, value: i32) {
-        crate::tech::capture_rec::ee_tech_capture_unit_step(id, unit_type, hp, flags, flight, applies, value);
+        self.unit_steps.push([id as i32, unit_type, hp, flags as i32, flight, i32::from(applies), value]);
     }
     fn unit_walk(&mut self, walk: i32, effect: i32, unit_type: i32, a: i32, b: i32) {
-        crate::tech::capture_rec::ee_tech_capture_unit_walk(walk, effect, unit_type, a, b);
+        self.unit_steps.commit([walk, effect, unit_type, a, b]);
     }
     fn rescale(&mut self, what: i32, unit: u32, value: i32, old: u32, new: i32, amount: f32) {
         crate::tech::capture_rec::ee_tech_capture_rescale(what, unit, value, old, new, amount);
@@ -1373,12 +1383,12 @@ pub fn ee_scenario_ev_trigger(
     player: *mut std::ffi::c_void,
     unit: *mut std::ffi::c_void,
 ) -> i32 {
-    trigger(&mut EeScenarioEvGame, event, index, id, player as usize as i64, unit as usize as i64)
+    trigger(&mut EeScenarioEvGame::default(), event, index, id, player as usize as i64, unit as usize as i64)
 }
 
 /// `EEEvent::LoadEvents` (`events`, `effects` the two `FSFileSpec*`).
 pub fn ee_scenario_ev_load(events: *mut std::ffi::c_void, effects: *mut std::ffi::c_void) -> i32 {
-    load(&mut EeScenarioEvGame, events as usize as i64, effects as usize as i64)
+    load(&mut EeScenarioEvGame::default(), events as usize as i64, effects as usize as i64)
 }
 
 #[cfg(test)]

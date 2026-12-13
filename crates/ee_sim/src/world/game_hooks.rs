@@ -4,8 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::panic::Location;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock, Weak};
 
 /// Shared read hook into the game's single owned [`crate::World`].
 pub type WorldReadHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&crate::World));
@@ -71,11 +70,39 @@ pub struct GameHooks {
     pub sound_sample_id: fn(u64) -> u32,
 }
 
-static HOOKS: OnceLock<GameHooks> = OnceLock::new();
+struct Registration {
+    game: GameHooks,
+    // Temporary bridge for legacy callers without an explicit session argument.
+    // Only World owns the session. Registration must never keep a world alive.
+    ai: Weak<crate::ai::Session>,
+}
+
+static HOOKS: OnceLock<Registration> = OnceLock::new();
+
+fn hooks() -> Option<&'static GameHooks> {
+    HOOKS.get().map(|registration| &registration.game)
+}
+
+/// Acquire the AI handle without re-entering the world from Lua or logging.
+/// The registered world keeps its identity across World::clear.
+pub(crate) fn ai_session() -> Arc<crate::ai::Session> {
+    if let Some(game) = HOOKS.get() {
+        return game.ai.upgrade().expect("registered world dropped");
+    }
+    FALLBACK_WORLD.with(|world| world.ai.upgrade().expect("fallback world dropped"))
+}
+
+struct FallbackWorld {
+    world: RefCell<crate::World>,
+    ai: Weak<crate::ai::Session>,
+}
 
 thread_local! {
     /// Fallback [`crate::World`] used only when `ee_game` has not registered hooks (i.e. `ee_sim` unit tests).
-    static FALLBACK_WORLD: RefCell<crate::World> = RefCell::new(crate::World::new());
+    static FALLBACK_WORLD: FallbackWorld = {
+        let world = crate::World::new();
+        FallbackWorld { ai: Arc::downgrade(&world.ai_session), world: RefCell::new(world) }
+    };
     /// The caller holding the [`crate::World`] on this thread (production and the test fallback alike).
     static HELD: Cell<Option<&'static Location<'static>>> = const { Cell::new(None) };
 }
@@ -126,7 +153,7 @@ pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&
 
 /// The read access of [`with_world`] and [`with_world_at`]: the registered game's World, else the tests' fallback.
 fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         let mut f = Some(f);
         let mut out = None;
         (h.world_read)(caller, &mut |w| {
@@ -137,13 +164,13 @@ fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> 
         out.expect("world_read hook must invoke callback once")
     } else {
         let _held = WorldHeld::enter(caller);
-        FALLBACK_WORLD.with(|cell| f(&cell.borrow()))
+        FALLBACK_WORLD.with(|cell| f(&cell.world.borrow()))
     }
 }
 
 /// The write access of [`with_world_mut`] and [`with_world_mut_at`].
 fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World) -> R) -> R {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         let mut f = Some(f);
         let mut out = None;
         (h.world_write)(caller, &mut |w| {
@@ -154,140 +181,144 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
         out.expect("world_write hook must invoke callback once")
     } else {
         let _held = WorldHeld::enter(caller);
-        FALLBACK_WORLD.with(|cell| f(&mut cell.borrow_mut()))
+        FALLBACK_WORLD.with(|cell| f(&mut cell.world.borrow_mut()))
     }
 }
 
 /// Registers the game's bodies (once).
 pub fn register(hooks: GameHooks) {
-    let _ = HOOKS.set(hooks);
+    HOOKS.get_or_init(|| {
+        let mut ai = None;
+        (hooks.world_read)(Location::caller(), &mut |world| ai = Some(Arc::downgrade(&world.ai_session)));
+        Registration { game: hooks, ai: ai.expect("world_read hook must invoke callback once") }
+    });
 }
 
 /// Whether the game hooks have been registered (`false` in standalone unit tests).
 pub fn is_installed() -> bool {
-    HOOKS.get().is_some()
+    hooks().is_some()
 }
 
 /// `&gWorld` (0 if unregistered).
 pub fn world_address() -> u64 {
-    HOOKS.get().map_or(0, |h| (h.world_address)())
+    hooks().map_or(0, |h| (h.world_address)())
 }
 
 /// `RTSWorld`'s record (`EeRtsWorldFields`) of a world object (null if unregistered).
 pub fn world_rts_fields(world: u64) -> *const crate::records::EeRtsWorldFields {
-    HOOKS.get().map_or(std::ptr::null(), |h| (h.world_rts_fields)(world))
+    hooks().map_or(std::ptr::null(), |h| (h.world_rts_fields)(world))
 }
 
 /// `EEWorld`'s record (`EeWorldFields`) of a world object (null if unregistered).
 pub fn world_fields(world: u64) -> *mut crate::records::EeWorldFields {
-    HOOKS.get().map_or(std::ptr::null_mut(), |h| (h.world_fields)(world))
+    hooks().map_or(std::ptr::null_mut(), |h| (h.world_fields)(world))
 }
 
 /// `&world->mGameOptions` (an `EEGameOptions*`) of a world object (0 if unregistered).
 pub fn world_game_options(world: u64) -> u64 {
-    HOOKS.get().map_or(0, |h| (h.world_game_options)(world))
+    hooks().map_or(0, |h| (h.world_game_options)(world))
 }
 
 /// `&world->mLobbyOptions` (an `EEGameOptions*`) of a world object (0 if unregistered).
 pub fn world_lobby_options(world: u64) -> u64 {
-    HOOKS.get().map_or(0, |h| (h.world_lobby_options)(world))
+    hooks().map_or(0, |h| (h.world_lobby_options)(world))
 }
 
 /// `gWorld.mUnits.mFirst` (0 if unregistered or empty).
 pub fn world_units_first() -> u64 {
-    HOOKS.get().map_or(0, |h| (h.world_units_first)())
+    hooks().map_or(0, |h| (h.world_units_first)())
 }
 
 /// `RTSDummyHead(link) != NULL`: whether `link` is `&gWorld.mUnits` (`false` if unregistered).
 pub fn is_world_units_head(link: u64) -> bool {
-    HOOKS.get().is_some_and(|h| (h.is_world_units_head)(link))
+    hooks().is_some_and(|h| (h.is_world_units_head)(link))
 }
 
 /// `EETechHost`: the tech tree walk host callback (`None` if unregistered).
 pub fn tech_host() -> Option<crate::tech::nodes::EeTechHostFn> {
-    HOOKS.get().map(|h| h.tech_host)
+    hooks().map(|h| h.tech_host)
 }
 
 /// `gPhysics` pointer (0 if unregistered or before physics exists).
 pub fn physics_ptr() -> u64 {
-    HOOKS.get().map_or(0, |h| (h.physics_ptr)())
+    hooks().map_or(0, |h| (h.physics_ptr)())
 }
 
 /// `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), null if unregistered or before physics exists.
 pub fn physics_saved() -> *const crate::units::physics_save::EeUnitsPhysicsSaved {
-    HOOKS.get().map_or(std::ptr::null(), |h| (h.physics_saved)())
+    hooks().map_or(std::ptr::null(), |h| (h.physics_saved)())
 }
 
 /// `gPhysics->mRandom.Generate()` (0.0 if unregistered).
 pub fn physics_generate() -> f32 {
-    HOOKS.get().map_or(0.0, |h| (h.physics_generate)())
+    hooks().map_or(0.0, |h| (h.physics_generate)())
 }
 
 /// `gEffectDetail` preference value (0 if unregistered).
 pub fn effect_detail() -> u32 {
-    HOOKS.get().map_or(0, |h| (h.effect_detail)())
+    hooks().map_or(0, |h| (h.effect_detail)())
 }
 
 /// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*` (null if unregistered).
 pub fn graphic_effect_fields(effect: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
-    HOOKS.get().map_or(std::ptr::null(), |h| (h.graphic_effect_fields)(effect))
+    hooks().map_or(std::ptr::null(), |h| (h.graphic_effect_fields)(effect))
 }
 
 /// `((EESoundObject*)sound)->mSampleID` (0 if unregistered).
 pub fn sound_sample_id(sound: u64) -> u32 {
-    HOOKS.get().map_or(0, |h| (h.sound_sample_id)(sound))
+    hooks().map_or(0, |h| (h.sound_sample_id)(sound))
 }
 
 /// `gWorld.GetUnit(id)` (0: none, or no world registered).
 pub fn world_unit(id: u32) -> u64 {
-    HOOKS.get().map_or(0, |h| (h.world_unit)(id)) as u64
+    hooks().map_or(0, |h| (h.world_unit)(id)) as u64
 }
 
 /// `EEAfterLoad(f)` (unregistered: dropped, as no game runs).
 pub fn after_load(f: Box<dyn FnOnce() + Send>) {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         (h.after_load)(f);
     }
 }
 
 /// `EEAfterLoad(f)` with exclusive `&mut World` access (unregistered: dropped, as no game runs).
 pub fn after_load_world(f: AfterLoadWorldFn) {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         (h.after_load_world)(f);
     }
 }
 
 /// `RTSUnit::FreeNode()` on `unit` (unregistered: nothing).
 pub fn rts_free_node(unit: u64) {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         (h.rts_free_node)(unit);
     }
 }
 
 /// `RTSUnit::Reset()` on `unit` (unregistered: nothing).
 pub fn rts_reset(unit: u64) {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         (h.rts_reset)(unit);
     }
 }
 
 /// `RTSUnit::Initialize(linked)` on `unit` (unregistered: nothing).
 pub fn rts_initialize(unit: u64, linked: i64) {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         (h.rts_initialize)(unit, linked);
     }
 }
 
 /// `EESendGroupCommand(group, target, player id, command, queue)` (unregistered: nothing).
 pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, queue: i32) {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         (h.msg_group_command)(group, target, player_id, command, queue);
     }
 }
 
 /// `player->KillUnit(unit, false)` (unregistered: nothing).
 pub fn player_kill_unit(player: u64, unit: u64) {
-    if let Some(h) = HOOKS.get() {
+    if let Some(h) = hooks() {
         (h.player_kill_unit)(player, unit);
     }
 }
@@ -295,7 +326,7 @@ pub fn player_kill_unit(player: u64, unit: u64) {
 /// The scenario world statement `op` (arguments `a`, context `ctx`: a host context, an effect run for the run's
 /// statements) on ee_game's exports (unregistered: None, the C++ host's).
 pub fn scenario_world(ctx: *mut std::ffi::c_void, op: u32, a: &[i64]) -> Option<i64> {
-    HOOKS.get().and_then(|h| (h.scenario_world)(ctx, op, a))
+    hooks().and_then(|h| (h.scenario_world)(ctx, op, a))
 }
 
 /// `EEUnitCast<T>(gWorld.GetUnit(id))` (or its `dynamic_cast`): the unit of `id` when its object is of the kind `bit`
@@ -320,17 +351,4 @@ pub fn world_complex(id: u32) -> u64 {
 /// `dynamic_cast<EEUnit*>(gWorld.GetUnit(id))`
 pub fn world_eeunit(id: u32) -> u64 {
     world_unit_of_kind(id, crate::units::kinds::EE_OBJECT_KIND_UNIT)
-}
-
-/// `GetIsLoadingScenario()`: set while a scenario file is loaded (ee_game persist_save.rs `loader_load`).
-static LOADING_SCENARIO: AtomicBool = AtomicBool::new(false);
-
-/// Sets `GetIsLoadingScenario()`'s flag (ee_game's loader).
-pub fn set_loading_scenario(on: bool) {
-    LOADING_SCENARIO.store(on, Ordering::Release);
-}
-
-/// `GetIsLoadingScenario()`.
-pub fn loading_scenario() -> bool {
-    LOADING_SCENARIO.load(Ordering::Acquire)
 }

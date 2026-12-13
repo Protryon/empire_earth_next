@@ -333,23 +333,6 @@ pub(crate) fn goal_has_location(goal: P) -> bool {
     goal_is(goal, kGoalLocation) || goal_is(goal, kGoalHealUnit)
 }
 
-/// `EEGetTradePrice(pl, resource, buy)` (EEComplexUnit.cpp): the market price from the world table's rate and the
-/// player's trade balance in the resource.
-pub(crate) fn trade_price(pl: P, resource: i32, buy: u8) -> i64 {
-    use ee_data::world_constants::EEWorldConstant::{kWorldTradeRateFoodWood, kWorldTradeRateStoneIron};
-    let entry = |c: ee_data::world_constants::EEWorldConstant| ee_data::tables::ee_data_world_entry(c as u32);
-    // SAFETY: the live player's saved record
-    let trade = records::saved(pl).mResourceTrade[(resource - 2) as usize];
-    let rate = match resource {
-        2 => entry(kWorldTradeRateFoodWood).mFloatValue,
-        3 => entry(kWorldTradeRateFoodWood).mFloatValue2,
-        4 => entry(kWorldTradeRateStoneIron).mFloatValue,
-        6 => entry(kWorldTradeRateStoneIron).mFloatValue2,
-        _ => 1.0,
-    };
-    ee_sim::netmsg::execute::ffi::ee_netmsg_trade_price(rate, trade as i64, buy) as i32 as i64
-}
-
 /// `sound->Play()` (volume 1, pan 0, pitch 1: preload_media.rs).
 pub(crate) fn sound_play(sound: P) {
     // SAFETY: a live sound object

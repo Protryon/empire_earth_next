@@ -10,7 +10,6 @@ use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 use ee_base::fs::{CppFile, FsFile, FsWrite};
 use ee_base::math::types::{GeTransformation, U2DPointLong};
-use std::cell::Cell;
 use std::ffi::{c_int, c_void};
 
 /// The save's or load's context (the original's `EEUnitSaveContext`): the unit (its `RTSUnit*`), the file, the
@@ -21,14 +20,10 @@ struct Context {
     major: u32,
     minor: u32,
     spare: Option<crate::units::goals::EeUnitsGoalQueue>,
-}
-
-thread_local! {
-    /// the shared locals of the original's operations: the path goal's tile, the loaded location, the loaded waypoint
-    static GOAL_TILE: Cell<U2DPointLong> = const { Cell::new(U2DPointLong { x: 0, y: 0 }) };
-    static LOCATION: Cell<GeTransformation> = const { Cell::new(GeTransformation::IDENTITY) };
-    static WAYPOINT: Cell<crate::units::waypoints::EeUnitsWaypoint> =
-        Cell::new(crate::units::waypoints::EeUnitsWaypoint::default());
+    goal_tile: U2DPointLong,
+    location: GeTransformation,
+    waypoint: crate::units::waypoints::EeUnitsWaypoint,
+    loading_scenario: bool,
 }
 
 /// `RTSUnit::Load`/`Save` (`depth` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
@@ -45,7 +40,17 @@ pub fn ee_units_unit_file(
     let u = unit as usize as u64;
     let is_complex = depth >= 2;
     let spare = (load && is_complex).then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
-    let mut ctx = Context { unit: u, file, major, minor, spare };
+    let mut ctx = Context {
+        unit: u,
+        file,
+        major,
+        minor,
+        spare,
+        goal_tile: U2DPointLong { x: 0, y: 0 },
+        location: GeTransformation::IDENTITY,
+        waypoint: Default::default(),
+        loading_scenario: load && crate::scenario::store::with(crate::scenario::store::ScenarioStore::loading_scenario),
+    };
     let input = EeUnitsUnitSaveIn {
         major: major as u32,
         minor: minor as u32,
@@ -154,41 +159,36 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
                 _ => None,
             };
             let (x, y) = goal.unwrap_or((0, 0));
-            GOAL_TILE.set(U2DPointLong { x: x as i32, y: y as i32 });
+            ctx.goal_tile = U2DPointLong { x: x as i32, y: y as i32 };
             io.b = u8::from(goal.is_none());
             0
         }
         EE_UNITS_DOPS_TILE_SAVE => {
-            let tile = GOAL_TILE.get();
+            let tile = ctx.goal_tile;
             let mut pair = [tile.x, tile.y];
             ee_base::math::u2d::point_io_long(&mut f, &mut pair, true)
         }
         EE_UNITS_DOPS_TILE_RESET => {
-            GOAL_TILE.set(U2DPointLong { x: 0, y: 0 });
+            ctx.goal_tile = U2DPointLong { x: 0, y: 0 };
             0
         }
         // `mHerd->HasUnit(this)`: a read whose answer the original dropped
         EE_UNITS_DOPS_HERD_HAS_UNIT => 0,
-        EE_UNITS_DOPS_LOCATION_LOAD => {
-            let mut t = LOCATION.get();
-            let r = ee_data::value_codecs::transform_load(&mut t, CppFile(file));
-            LOCATION.set(t);
-            r
-        }
+        EE_UNITS_DOPS_LOCATION_LOAD => ee_data::value_codecs::transform_load(&mut ctx.location, CppFile(file)),
         EE_UNITS_DOPS_SET_LOCATION => {
-            let t = LOCATION.get();
+            let t = ctx.location;
             with_unit_mut(unit, |u| u.physical_model.location = t);
             0
         }
         EE_UNITS_DOPS_TILE_LOAD => {
-            let tile = GOAL_TILE.get();
+            let tile = ctx.goal_tile;
             let mut pair = [tile.x, tile.y];
             let r = ee_base::math::u2d::point_io_long(&mut f, &mut pair, false);
-            GOAL_TILE.set(U2DPointLong { x: pair[0], y: pair[1] });
+            ctx.goal_tile = U2DPointLong { x: pair[0], y: pair[1] };
             r
         }
         EE_UNITS_DOPS_ADD_PENDING => {
-            let tile = GOAL_TILE.get();
+            let tile = ctx.goal_tile;
             let unit_id = with_unit(unit, |u| u.rts.mUnitID as u32).unwrap_or(0);
             crate::astar::pm::call(crate::astar::pm::PathCall::AddPending {
                 unit: unit_id,
@@ -197,7 +197,7 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             0
         }
         EE_UNITS_DOPS_LOADING_SCENARIO => {
-            io.i = i64::from(crate::world::game_hooks::loading_scenario());
+            io.i = i64::from(ctx.loading_scenario);
             0
         }
         EE_UNITS_DOPS_SET_SCALE => {
@@ -223,23 +223,22 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             0
         }
         EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION => {
-            let mut w = WAYPOINT.get();
+            let w = &mut ctx.waypoint;
             let mut pt = ee_base::math::types::Ge3DPoint { x: w.location[0], y: w.location[1], z: w.location[2] };
             let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(file));
             w.location = [pt.x, pt.y, pt.z];
-            WAYPOINT.set(w);
             r
         }
         EE_UNITS_DOPS_SET_WAYPOINT_DISTANCE => {
-            WAYPOINT.set(crate::units::waypoints::EeUnitsWaypoint { distance: io.f, ..WAYPOINT.get() });
+            ctx.waypoint.distance = io.f;
             0
         }
         EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE => {
-            WAYPOINT.set(crate::units::waypoints::EeUnitsWaypoint { start_distance: io.f, ..WAYPOINT.get() });
+            ctx.waypoint.start_distance = io.f;
             0
         }
         EE_UNITS_DOPS_WAYPOINT_PUSH => {
-            let w = WAYPOINT.get();
+            let w = ctx.waypoint;
             with_unit_mut(unit, |u| {
                 if let Some(ws) = u.waypoints.as_deref_mut() {
                     ws.push_back(w);

@@ -163,10 +163,12 @@ fn view_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     }
     let t = crate::combat::world_views::token();
     if code == EE_COMBAT_G_HEAL_ENV {
-        let w = WorldView::global(&t)?;
-        a[0] = i64::from(w.in_cinematic());
-        a[1] = w.tick_ms();
-        return Some(0);
+        return crate::combat::world_views::read_world(|w| {
+            let wv = WorldView::from_world(w)?;
+            a[0] = i64::from(wv.in_cinematic());
+            a[1] = wv.tick_ms();
+            Some(0)
+        });
     }
     if code == EE_COMBAT_G_PLAYER_READ {
         return crate::combat::world_views::read_player(unit, |p| {

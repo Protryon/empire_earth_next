@@ -14,7 +14,6 @@ use std::cell::Cell;
 use std::ffi::c_void;
 
 use ee_sim::ids::TechNodeId;
-use ee_sim::tech::capture_rec::ee_tech_capture_walk_begin;
 use ee_sim::tech::ffi::{ee_tech_epoch_build_time, ee_tech_needs_unit_media};
 use ee_sim::tech::nodes::{
     assign as ee_tech_node_assign, ee_tech_walk_tree, fill_from_record, EeTechHostIo, EeTechNodeDataFields,
@@ -304,37 +303,18 @@ pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
         start as i32,
     );
     if captured {
-        ee_tech_capture_walk_begin(); // TNMT (TEST ONLY: ee_sim tech nodes_capture.rs)
         let (unit_class, family) = class_family();
         let nf = ob::nf(n);
         let nd = store::data_fields(n);
-        if let Some(tid) = ob::tree_id(tree) {
-            store::with_tree(tid, |tf| {
-                ee_tech_capture_node_walk(
-                    10,
-                    None,
-                    -1,
-                    Some(&nf),
-                    nd.as_ref(),
-                    Some(tf),
-                    unit_class,
-                    family.unwrap_or(-1),
-                    result as i32,
-                );
-            });
-        } else {
-            ee_tech_capture_node_walk(
-                10,
-                None,
-                -1,
-                Some(&nf),
-                nd.as_ref(),
-                None,
-                unit_class,
-                family.unwrap_or(-1),
-                result as i32,
-            );
-        }
+        ee_tech_capture_node_walk(
+            10,
+            Some(&nf),
+            nd.as_ref(),
+            ob::tree_id(tree),
+            unit_class,
+            family.unwrap_or(-1),
+            result as i32,
+        );
     }
     result
 }
@@ -345,8 +325,7 @@ pub fn ee_gamecpp_tech_epoch_build_time(e: TechNodeId) -> i32 {
     let human = i64::from(crate::gamecpp::records::player_is_human(tree_player(ob::tree_of(e)) as usize)) as i32;
     let build_time = data_of(e).mBuildTime as i32;
     let result = ee_tech_epoch_build_time(human, build_time);
-    ee_tech_capture_walk_begin(); // TNMT (TEST ONLY)
-    ee_tech_capture_node_walk(6, None, -1, None, None, None, human, build_time, result);
+    ee_tech_capture_node_walk(6, None, None, None, human, build_time, result);
     result as i32
 }
 

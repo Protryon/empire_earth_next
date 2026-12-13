@@ -16,7 +16,6 @@
 #![allow(clippy::unnecessary_cast)] // `long` and `unsigned long` are 32-bit here, 64-bit on LP64
 
 use ee_base::plat_core::utf8;
-use std::sync::atomic::{AtomicI32, Ordering};
 
 use ee_base::math::types::Ge2DPoint;
 use ee_base::random::URandom;
@@ -182,8 +181,13 @@ fn text(op: O, p: usize, a: &[i64]) -> Vec<u8> {
     sink.0
 }
 
-/// `gSpaceTerrain`: the terrain named "Space" (kept from one map to the next, as the C++ global).
-static SPACE_TERRAIN: AtomicI32 = AtomicI32::new(0);
+/// Preserve the last matching Space index across maps of this world.
+fn resolve_space_terrain(world: &mut crate::World, terrains: &[(Vec<u8>, i32)]) -> i32 {
+    if let Some((_, index)) = terrains.iter().rev().find(|(name, _)| name.eq_ignore_ascii_case(b"Space")) {
+        world.rmap_space_terrain = *index;
+    }
+    world.rmap_space_terrain
+}
 
 /// `kTerrainCliff`, `kTerrainDeepWater`, `kTerrainShallowWater`, `kAIKindFortification`, the wall's mid-build
 /// animation.
@@ -227,6 +231,7 @@ pub struct RandomMap {
     pub water_points: Vec<Point>,
     pub cliff_names: Vec<(Vec<u8>, i32)>,
     pub terrain_names: Vec<(Vec<u8>, i32)>,
+    pub space_terrain: i32,
     /// Port: "Age of AI" biome texture indices (found in `initialize_values`), -1 when absent.
     pub aoi_snow: i32,
     pub aoi_grass: i32,
@@ -722,11 +727,10 @@ impl RandomMap {
                 continue;
             }
             let Some(name) = script_name(&text(O::TerrainName, table, &[])) else { continue };
-            if name.eq_ignore_ascii_case(b"Space") {
-                SPACE_TERRAIN.store(i as i32, Ordering::Relaxed);
-            }
             self.terrain_names.push((name, i as i32));
         }
+        self.space_terrain =
+            crate::world::game_hooks::with_world_mut(|world| resolve_space_terrain(world, &self.terrain_names));
         // Port: "Age of AI" biome texture indices (found by name, case-insensitive substring)
         let find = |needle: &[u8]| -> i32 {
             self.terrain_names
@@ -997,7 +1001,7 @@ impl RandomMap {
             terrain_band_offset: m.terrain_band_offset as u32,
             max_loop_count: m.max_loop_count as u32,
             tile_unit: hd(O::MapTileUnit, world.context, &[]),
-            space_terrain: SPACE_TERRAIN.load(Ordering::Relaxed),
+            space_terrain: self.space_terrain,
             random_seed: self.random.0.seed,
             random_integers_seed: self.random_integers.0.seed,
             resource_terrain_texture: std::array::from_fn(|i| m.resource_terrain_texture[i] as i32),
@@ -1409,6 +1413,15 @@ mod tests {
 #[cfg(test)]
 mod generator_tests {
     use super::*;
+
+    #[test]
+    fn space_index_is_retained_only_in_the_generating_world() {
+        let mut world = crate::World::new();
+        let names = [(b"Space".to_vec(), 2), (b"sPACE".to_vec(), 8)];
+        assert_eq!(resolve_space_terrain(&mut world, &names), 8);
+        assert_eq!(resolve_space_terrain(&mut world, &[]), 8);
+        assert_eq!(resolve_space_terrain(&mut crate::World::new(), &[]), 0);
+    }
 
     #[test]
     fn generators_sort_by_display_name_and_keep_equal_ones_in_order() {

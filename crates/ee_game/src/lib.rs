@@ -83,133 +83,6 @@ use ee_won_net as _;
 #[cfg(not(test))]
 use ee_sim as _;
 
-/// The combat reads' bridge to the unit store (ee_combat store.rs: ee_combat cannot depend on ee_units, whose host
-/// imports C++): the record of the unit object (an `EEUnit*`'s address: ee_units' object index) into `out`; a unit
-/// the store has no record of (one out of every player's list) filled from the object by the store's own C++ fill.
-/// False for no object (always in a test binary, which has no store's host).
-pub fn ee_combat_store_unit_of(object: u64) -> Option<ee_sim::combat::store::EeCombatStoredUnit> {
-    #[cfg(not(test))]
-    {
-        if object == 0 {
-            return None;
-        }
-        let r = match ee_sim::units::store::with_store(|s| s.by_object(object).copied()) {
-            Some(r) => r,
-            None => {
-                let mut r = ee_sim::units::store::EeUnitRecord::default();
-                host::ee_combat_host_unit_record(object, &mut r);
-                r
-            }
-        };
-        Some(combat_stored(&r))
-    }
-    #[cfg(test)]
-    {
-        let _ = object;
-        None
-    }
-}
-
-/// The bridge of the stats (ee_combat store.rs, ee_units stats.rs): the record of the stats object (an
-/// `EEUnitClassUpgrade*`'s address, a unit record's `stats`), read in place. None for absent (always
-/// in a test binary).
-pub fn ee_combat_store_stats_of(object: u64) -> Option<ee_sim::combat::store::EeCombatStoredStats> {
-    #[cfg(not(test))]
-    {
-        let s = ee_sim::units::stats::stats_of(object)?;
-        Some(ee_sim::combat::store::EeCombatStoredStats {
-            scale: s.scale,
-            range: s.range,
-            max_velocity: s.max_velocity,
-            attack: s.attack,
-            flight_time: s.flight_time,
-            reload_time: s.reload_time,
-            max_hit_points: s.max_hit_points,
-            healing_points: s.healing_points,
-            armor: s.armor,
-            can_fire_over_walls: s.can_fire_over_walls,
-        })
-    }
-    #[cfg(test)]
-    {
-        let _ = object;
-        None
-    }
-}
-
-/// The bridge of the players' tables (ee_combat store.rs): the table of the player object (an `EEPlayer*`'s address);
-/// one without a table read from the object by the C++. None for no object (always in a test binary).
-pub fn ee_combat_store_player_of(object: u64) -> Option<ee_sim::combat::store::EeCombatStoredPlayer> {
-    #[cfg(not(test))]
-    {
-        if object == 0 {
-            return None;
-        }
-        let table = match ee_sim::units::players::with_players(|p| p.get(object).copied()) {
-            Some(p) => ee_sim::combat::store::EeCombatStoredPlayer { id: p.id, enemies: p.enemies },
-            None => {
-                let mut t = ee_sim::combat::store::EeCombatStoredPlayer::default();
-                host::ee_combat_host_player_table(object, &mut t.id, &mut t.enemies);
-                t
-            }
-        };
-        Some(table)
-    }
-    #[cfg(test)]
-    {
-        let _ = object;
-        None
-    }
-}
-
-/// The store's C++ fills the bridges fall back on (ee_sim us_fill.rs; declared nowhere else: cbindgen must not).
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod host {
-    pub(crate) use ee_sim::units::us_fill::game::ee_combat_host_player_table;
-    pub(crate) use ee_sim::units::us_fill::game::ee_combat_host_unit_record;
-}
-
-#[cfg(not(test))]
-fn combat_stored(r: &ee_sim::units::store::EeUnitRecord) -> ee_sim::combat::store::EeCombatStoredUnit {
-    ee_sim::combat::store::EeCombatStoredUnit {
-        object: r.object,
-        player: r.player,
-        id: r.id,
-        object_kind: r.object_kind,
-        complex: r.complex,
-        built: r.built,
-        cloakable: r.cloakable,
-        cloaked: r.cloaked,
-        herd: r.herd,
-        container: r.container,
-        crusader: r.crusader,
-        paratrooper_bomber: r.paratrooper_bomber,
-        class_flags: r.class_flags,
-        domains: r.domains,
-        land_building: r.land_building,
-        goal_kind: r.goal_kind,
-        tile_x: r.tile_x,
-        tile_y: r.tile_y,
-        hit_points: r.hit_points,
-        unit_type: r.unit_type,
-        category: r.category,
-        command: r.command,
-        location: r.location,
-        velocity: r.velocity,
-        heal_threshold: r.heal_threshold,
-        target_search_timer: r.target_search_timer,
-        reload_timer: r.reload_timer,
-        rotting_away_time: r.rotting_away_time,
-        flight_time: r.flight_time,
-        cloak_timer: r.cloak_timer,
-        family: r.family,
-        cloak_radius: r.cloak_radius,
-        resource_amount: r.resource_amount,
-        stats: r.stats,
-    }
-}
-
 // the game messages' wire codec (ee_netmsg/src/ffi.rs), called by EEMessage.cpp's ExportMessage/ImportMessage
 use ee_sim as _;
 // the game screens' decisions (ee_screens: the settings form's presets and value tables) behind the C++ event classes
@@ -234,12 +107,6 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     // the game's functions the simulation calls (sim_host.rs; ee_sim host.rs)
     #[cfg(not(test))]
     sim_host::register();
-    // the combat goals' bodies behind ee_units' goal dispatch (attack unit, attack ground: ee_combat goal_dispatch.rs)
-    #[cfg(not(test))]
-    // the combat goals' bodies are registered directly in ee_sim::units::rust_goal::run_goal
-    // the game messages' unit orders through the units lane's bodies (ee_netmsg bodies.rs)
-    #[cfg(not(test))]
-    ee_sim::netmsg::bodies::register_unit_orders(unit_order);
     // the simulation's effects on the renderer's effect manager (ee_sim world/effects.rs, ee_render sim_effects.rs)
     #[cfg(not(test))]
     ee_sim::world::effects::register(&ee_render::gfx::sim_effects::RENDER_EFFECTS);
@@ -366,52 +233,6 @@ fn dispatch_llm_request(req: ee_sim::ai::llm::LlmRequest, on_complete: ee_sim::a
 #[cfg(not(test))]
 fn world_unit_hook(id: u32) -> usize {
     rts::world::g_world_unit(id)
-}
-
-/// A game message's unit order (ee_netmsg bodies.rs) by the units lane's body for it (ee_units ffi.rs): the sender (or
-/// the message's player) and its selection (0 for the orders that take none); a path's point as the body moved it, a
-/// hacked unit's class (its bits in `.0`).
-#[cfg(not(test))]
-fn unit_order(player: u64, group: u64, order: ee_sim::netmsg::bodies::Order) -> ee_sim::netmsg::bodies::OrderResult {
-    use ee_sim::netmsg::bodies::Order::*;
-    use ee_sim::units::ffi::*;
-    let (p, g) = (player as *mut std::ffi::c_void, group as *mut std::ffi::c_void);
-    match order {
-        AddPatrolPoint { x, y } => ee_units_add_patrol_point(p, g, x, y),
-        AttackGround { x, y } => ee_units_attack_ground(p, g, x, y),
-        AttackUnit { target, queued, convert } => ee_units_attack_unit(p, g, target, queued, convert),
-        BuildUnit { technology, x, y, queued } => ee_units_build_unit(p, g, technology, x, y, queued),
-        BuildWall { technology, start, end } => ee_units_build_wall(p, g, technology, start.0, start.1, end.0, end.1),
-        CastCalamity { caster, target, x, y, technology } => {
-            ee_units_cast_calamity(p, g, caster, target, x, y, technology)
-        }
-        ClearAirportCommands => ee_units_clear_airport_commands(g),
-        DropoffResource { target } => ee_units_dropoff_resource(p, g, target),
-        Explore => ee_units_explore(p, g),
-        Gather { target, queued } => ee_units_gather(p, g, target, queued),
-        HackNewUnit { unit_type, x, y, player_id } => {
-            return (f32::from_bits(ee_units_hack_new_unit(p, unit_type, x, y, player_id) as u32), 0.0)
-        }
-        HealUnit { target } => ee_units_heal_unit(p, g, target),
-        LoadGarrison { target } => ee_units_load_garrison(p, g, target),
-        LoadTransport { transport, passenger } => ee_units_load_transport(p, g, transport, passenger),
-        PathTo { mut x, mut y, facing, forced, rotating, queued, group_movement } => {
-            // SAFETY: two locals for the call
-            ee_units_path_to(p, g, &mut x, &mut y, facing, forced, rotating, queued, group_movement);
-            return (x, y);
-        }
-        Patrol { target } => ee_units_patrol(p, g, target),
-        Repair { target, queued } => ee_units_repair(p, g, target, queued),
-        Research { building, technology, five } => ee_units_research_technology(p, g, building, technology, five),
-        SetAirportCommand { x, y, command, target, queued } => {
-            ee_units_set_airport_command(p, g, x, y, command, target, queued)
-        }
-        SetRallyGoal { building, x, y, target, queued } => ee_units_set_rally_goal(p, building, x, y, target, queued),
-        SmartFarmers { target } => ee_units_smart_farmers(p, g, target),
-        StopActiveGroup => ee_units_stop_active_group(g),
-        UnloadTransport { x, y } => ee_units_unload_transport(p, g, x, y),
-    }
-    (0.0, 0.0)
 }
 
 // ee_combat's mirrors of ee_units' goal host and block, and the operation numbers it copies

@@ -56,16 +56,37 @@ pub fn only_tags(tags: &[u32]) -> Vec<u32> {
 static FILTERS: Filters =
     Filters { exclusive: AtomicBool::new(false), closed: AtomicBool::new(false), held: AtomicBool::new(false) };
 
+/// Metadata belongs to the recording, not to a particular game world.
+struct CaptureStream<W> {
+    writer: W,
+    decision_tables_done: bool,
+}
+
+impl<W> CaptureStream<W> {
+    fn new(writer: W) -> Self {
+        Self { writer, decision_tables_done: false }
+    }
+
+    fn claim_decision_tables(&mut self) -> bool {
+        !std::mem::replace(&mut self.decision_tables_done, true)
+    }
+}
+
+/// Claim the tables before emitting records so their writes can lock the stream.
+pub(crate) fn claim_decision_tables() -> bool {
+    stream().is_some_and(|s| s.lock().unwrap_or_else(|e| e.into_inner()).claim_decision_tables())
+}
+
 /// The capture file, opened once at the first call (the game changes into its data root first: the path is
 /// absolute); None when `EE_SIM_CAPTURE` is unset or empty, or the open failed.
-fn stream() -> Option<&'static Mutex<BufWriter<File>>> {
-    static FILE: OnceLock<Option<Mutex<BufWriter<File>>>> = OnceLock::new();
+fn stream() -> Option<&'static Mutex<CaptureStream<BufWriter<File>>>> {
+    static FILE: OnceLock<Option<Mutex<CaptureStream<BufWriter<File>>>>> = OnceLock::new();
     FILE.get_or_init(|| {
         let path = std::env::var_os("EE_SIM_CAPTURE")?;
         if path.is_empty() {
             return None;
         }
-        File::create(path).ok().map(|f| Mutex::new(BufWriter::new(f)))
+        File::create(path).ok().map(|f| Mutex::new(CaptureStream::new(BufWriter::new(f))))
     })
     .as_ref()
 }
@@ -113,20 +134,30 @@ pub fn commit(tag: u32, payload: &[u8]) {
         return;
     }
     let bytes = record_bytes(tag, payload);
-    let mut writer = f.lock().unwrap_or_else(|e| e.into_inner());
-    let _ = writer.write_all(&bytes);
+    let mut stream = f.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = stream.writer.write_all(&bytes);
 }
 
 /// `Flush()`: the stream's buffer written out (EE-SIM's Quit, before the process ends).
 pub fn ee_app_capture_flush() {
     let Some(f) = stream() else { return };
-    let mut writer = f.lock().unwrap_or_else(|e| e.into_inner());
-    let _ = writer.flush();
+    let mut stream = f.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = stream.writer.flush();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decision_tables_are_emitted_once_per_recording_across_games() {
+        let mut recording = CaptureStream::new(Vec::<u8>::new());
+        assert!(recording.claim_decision_tables());
+        assert!(!recording.claim_decision_tables());
+        let mut next = CaptureStream::new(Vec::<u8>::new());
+        assert!(next.claim_decision_tables());
+        assert!(!recording.claim_decision_tables());
+    }
 
     #[test]
     fn records_and_filters() {
