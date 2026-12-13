@@ -41,7 +41,8 @@ impl Default for DbUnitSet {
 }
 
 impl DbUnitSet {
-    fn from_le_bytes(bytes: &[u8]) -> Self {
+    pub fn from_le_bytes(bytes: &[u8]) -> Self {
+        assert!(bytes.len() >= std::mem::size_of::<Self>(), "a dbunitset record");
         let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
         let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
         let mut r = Self::default();
@@ -178,15 +179,10 @@ pub fn ee_unit_sets_record_size() -> usize {
     std::mem::size_of::<DbUnitSet>()
 }
 
-/// [`ee_unit_sets_clear`] operating directly on `w`.
+/// Clear all sets before loading a replacement table.
 pub fn clear_in(w: &mut crate::World) {
     w.unit_sets.sets.clear();
     w.unit_sets.links.clear();
-}
-
-/// Every set deleted (the manager's dtor; a load's start).
-pub fn ee_unit_sets_clear() {
-    crate::world::game_hooks::with_world_mut(clear_in);
 }
 
 fn load_db_record_in(w: &mut crate::World, r: &DbUnitSet) {
@@ -203,28 +199,26 @@ fn load_db_record_in(w: &mut crate::World, r: &DbUnitSet) {
     }
 }
 
-/// [`load_record`] operating directly on `w`.
+/// Append one database row to an explicitly owned world.
 pub fn load_record_in(w: &mut crate::World, bytes: &[u8]) {
-    assert!(bytes.len() >= std::mem::size_of::<DbUnitSet>(), "a dbunitset record");
-    let r = DbUnitSet::from_le_bytes(bytes);
-    load_db_record_in(w, &r);
+    load_db_record_in(w, &DbUnitSet::from_le_bytes(bytes));
 }
 
-/// The next record's set (an empty slot for an unused record), appended; linked by [`ee_unit_sets_link`].
-/// `bytes` is a whole record (a shorter slice panics).
-pub fn load_record(bytes: &[u8]) {
-    crate::world::game_hooks::with_world_mut(|w| load_record_in(w, bytes));
-}
-
-/// [`ee_unit_sets_link`] operating directly on `w`.
+/// Resolve included and excluded sets only after all slots exist.
 pub fn link_in(w: &mut crate::World) {
     let links = std::mem::take(&mut w.unit_sets.links);
     link(&mut w.unit_sets.sets, &links);
 }
 
-/// `Load`'s end: the sets' included and excluded sets.
-pub fn ee_unit_sets_link() {
-    crate::world::game_hooks::with_world_mut(link_in);
+/// Publish a complete table in a single borrow. File reads have already finished.
+pub fn replace_records(records: &[DbUnitSet]) {
+    crate::world::game_hooks::with_world_mut(|world| {
+        clear_in(world);
+        for record in records {
+            load_db_record_in(world, record);
+        }
+        link_in(world);
+    });
 }
 
 /// [`ee_unit_sets_count`] operating directly on `w`.
@@ -395,12 +389,7 @@ mod tests {
 
     #[test]
     fn the_table_loads_links_and_walks() {
-        // (the only test of the table)
-        ee_unit_sets_clear();
-        for r in [record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)] {
-            crate::world::game_hooks::with_world_mut(|w| load_db_record_in(w, &r));
-        }
-        ee_unit_sets_link();
+        replace_records(&[record(1, &[], &[12, 14], 0, 0), record(0, &[], &[], 0, 0), record(3, &[], &[13], 0, 0)]);
         assert_eq!(ee_unit_sets_count(), 3);
         assert_eq!((set_handle(1), set_handle(7)), (0, 0));
         let s = set_handle(0);
@@ -418,6 +407,7 @@ mod tests {
         assert_eq!(unit_types(7).count(), 0);
         assert!(!ee_unit_sets_contains(1, 12), "an unused slot holds nothing");
         assert_eq!(ee_unit_sets_record_size(), 184);
-        ee_unit_sets_clear();
+        replace_records(&[]);
+        assert_eq!(ee_unit_sets_count(), 0);
     }
 }

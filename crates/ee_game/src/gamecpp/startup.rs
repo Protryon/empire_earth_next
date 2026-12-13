@@ -1246,16 +1246,17 @@ fn load_calamity(f: *mut c_void) -> i32 {
     super::calamity_objects::calamity_load_classes(mgr, f as P)
 }
 fn load_unit_set(f: *mut c_void) -> i32 {
-    ee_sim::app::unit_sets::ee_unit_sets_clear();
+    use ee_sim::app::unit_sets;
+    let mut records = Vec::new();
     let res = super::db_media::read_records(
         f as P,
-        ee_sim::app::unit_sets::ee_unit_sets_record_size(),
+        unit_sets::ee_unit_sets_record_size(),
         &mut |_| true,
         &mut |_| {},
-        &mut |_, rec| ee_sim::app::unit_sets::load_record(rec),
+        &mut |_, rec| records.push(unit_sets::DbUnitSet::from_le_bytes(rec)),
         false,
     );
-    ee_sim::app::unit_sets::ee_unit_sets_link();
+    unit_sets::replace_records(&records);
     res as i32
 }
 fn load_area_effect(f: *mut c_void) -> i32 {
