@@ -22,10 +22,12 @@ pub(super) struct TraceFlags {
 }
 
 impl TraceFlags {
+    fn initialize(&self, read: impl FnOnce() -> bool) {
+        self.environment.get_or_init(read);
+    }
+
     fn hashes(&self) -> bool {
-        *self
-            .environment
-            .get_or_init(|| cfg!(not(test)) && std::env::var("EE_AI_TRACE").is_ok_and(|v| !v.is_empty() && v != "0"))
+        self.environment.get().copied().unwrap_or(false)
     }
 
     fn decisions(&self) -> bool {
@@ -43,6 +45,13 @@ fn ee_ai_host_difficulty() -> u32 {
 #[cfg(test)]
 fn ee_ai_host_difficulty() -> u32 {
     1
+}
+
+/// Read the trace option with the computer player's initial personality
+/// settings. Earlier probes during player setup must leave it unset.
+#[cfg(not(test))]
+pub(crate) fn initialize_trace(session: &super::Session) {
+    session.traces.flags.initialize(|| std::env::var("EE_AI_TRACE").is_ok_and(|v| !v.is_empty() && v != "0"));
 }
 
 #[cfg(not(test))]
@@ -276,16 +285,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn probes_before_player_init_do_not_cache_a_disabled_trace() {
+        let flags = TraceFlags::default();
+        assert!(!flags.decisions());
+        assert!(!flags.hashes());
+        flags.initialize(|| true);
+        flags.initialize(|| panic!("second player must reuse session switches"));
+        assert!(flags.hashes() && flags.decisions());
+    }
+
+    #[test]
     fn logging_enables_decisions_without_sim_hashes() {
         let session = crate::ai::Session::default();
         let flags = &session.traces.flags;
         flags.game_log.store(true, Ordering::Relaxed);
-        flags.environment.set(false).unwrap();
+        flags.initialize(|| false);
         assert!(flags.decisions());
         assert!(!flags.hashes());
         let second = TraceFlags::default();
-        assert!(!second.game_log.load(Ordering::Relaxed));
-        second.environment.set(true).unwrap();
+        assert!(!second.decisions());
+        second.initialize(|| true);
         assert!(second.hashes() && second.decisions());
     }
 

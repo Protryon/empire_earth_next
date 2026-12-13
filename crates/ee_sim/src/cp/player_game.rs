@@ -402,6 +402,7 @@ fn ee_cp_pl_init(player: u64) {
     drop(behaviors_guard);
     let mut io_lvl = io();
     let level = call(&ctx, EE_CP_PLAYER_AI_LEVEL, 0, 0, &mut io_lvl) as i32;
+    crate::ai::personality::initialize_trace(ctx.session.as_deref().expect("computer player context"));
     let cheat = crate::ai::personality::cheat_on(player_id as u64, ops::CHEAT_COST as i32);
     // The settings and cheat lookups above may access the World.
     crate::units::player::with_player_mut(player, |pl| {
