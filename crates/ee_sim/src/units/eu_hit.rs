@@ -356,7 +356,11 @@ pub mod game {
     use std::os::raw::c_void;
 
     /// the game's host (eu_body.rs's extern functions use it too)
-    pub(crate) struct Game;
+    #[derive(Default)]
+    pub(crate) struct Game {
+        // BadlyHurt can trigger a nested TakeHit before the new points are read.
+        hit: crate::combat::EeCombatHitPointsOut,
+    }
 
     impl EuHost for Game {
         fn eu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
@@ -364,7 +368,7 @@ pub mod game {
             if let Some(v) = unsafe { crate::units::cu_fwd_view::eu_fwd(op, unit, a, b, c) } {
                 return v;
             }
-            if let Some(v) = crate::units::cu_view::eu_view(op, unit, a, b, c) {
+            if let Some(v) = crate::units::cu_view::eu_view(&mut self.hit, op, unit, a, b, c) {
                 return v;
             }
             (crate::host::game().ee_units_eu_host)(op, unit)
@@ -394,7 +398,7 @@ pub mod game {
 
     /// Safe internal entry for `EEUnit::TakeHit`.
     pub(crate) fn run_take_hit(units: (u64, u64), damage: i64, player: u32, mode: i64) {
-        take_hit(&mut Game, units.0, units.1, damage, i64::from(player), mode);
+        take_hit(&mut Game::default(), units.0, units.1, damage, i64::from(player), mode);
     }
 
     /// `EEUnit::TakeHit(attacker, damage, player, mode)` on `unit`.
@@ -402,7 +406,7 @@ pub mod game {
     /// # Safety
     /// `unit` is a live `EEUnit`, `attacker` a live one or null, on the simulation thread.
     pub fn ee_units_eu_take_hit(unit: *mut c_void, attacker: *mut c_void, damage: i64, player: u32, mode: i64) {
-        take_hit(&mut Game, unit as usize as u64, attacker as usize as u64, damage, i64::from(player), mode);
+        take_hit(&mut Game::default(), unit as usize as u64, attacker as usize as u64, damage, i64::from(player), mode);
     }
 }
 

@@ -288,13 +288,13 @@ pub mod game {
     /// `EEComplexUnit`'s body `what` (`EE_UNITS_CUM_DO_*`) on `unit`: `x`, `y`, `z` the floats in; the first float
     /// Safe internal entry for `EE_UNITS_CUM_DO_*` bodies on `unit`.
     pub(crate) fn run_more(action: i32, unit: u64, args: (i64, i64, i64), f: &mut [f32; 4]) {
-        run(&mut Game, action, unit, args.0, args.1, args.2, f);
+        run(&mut Game::default(), action, unit, args.0, args.1, args.2, f);
     }
 
     /// Safe internal entry for `AddCenterOffset`.
     pub(crate) fn center_offset(unit: u64, x: f32, y: f32) -> (f32, f32) {
         let mut f = [x, y, 0.0, 0.0];
-        run(&mut Game, EE_UNITS_CUM_DO_CENTER_OFFSET, unit, 0, 0, 0, &mut f);
+        run(&mut Game::default(), EE_UNITS_CUM_DO_CENTER_OFFSET, unit, 0, 0, 0, &mut f);
         (f[0], f[1])
     }
 
@@ -313,7 +313,7 @@ pub mod game {
         out_y: Option<&mut f32>,
     ) -> f32 {
         let mut f = [x, y, z, 0.0];
-        run(&mut Game, what, unit, a, b, c, &mut f);
+        run(&mut Game::default(), what, unit, a, b, c, &mut f);
         if let Some(ox) = out_x {
             *ox = f[0];
         }

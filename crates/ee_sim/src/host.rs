@@ -256,6 +256,9 @@ pub struct GameHost {
     pub ee_screens_aem_template_media: fn(usize, u64, bool),
     pub ee_units_uu_host_world: fn(i32, u64, u64, u64, i32, i32, f32) -> u64,
     pub insurance_notice: fn(u64, &[u8]),
+    /// Model parts copied into the caller's pending graphic, before the old angles are applied.
+    pub graphic_orbital: fn(usize, usize) -> Option<crate::world::unit_fields::EeUnitsOrbital>,
+    pub graphic_wheel: fn(usize, usize) -> Option<crate::world::unit_fields::EeUnitsWheel>,
     pub ee_units_cu_host: fn(i32, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
     pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,

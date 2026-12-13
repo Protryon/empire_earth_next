@@ -193,18 +193,6 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                 graphic as i64
             }
         }
-        EE_UNITS_CU_SCRATCH_ORBITAL_NEW => {
-            if let Some(src) = crate::preload_media::graphic_orbital(a as usize, b as usize) {
-                ee_sim::units::set_scratch_orbital(b as usize, src);
-            }
-            0
-        }
-        EE_UNITS_CU_SCRATCH_WHEEL_NEW => {
-            if let Some(src) = crate::preload_media::graphic_wheel(a as usize, b as usize) {
-                ee_sim::units::set_scratch_wheel(b as usize, src);
-            }
-            0
-        }
         _ => 0,
     }
 }

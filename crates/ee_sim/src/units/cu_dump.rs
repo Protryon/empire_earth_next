@@ -222,7 +222,7 @@ pub mod game {
         if !crate::units::cu_fwd_view::is_complex(unit) {
             return None;
         }
-        let input = dump_fill(&mut Game, unit);
+        let input = dump_fill(&mut Game::default(), unit);
         let mut report = crate::world::game_hooks::with_world(|w| {
             let record = crate::units::rec::unit_in(w, unit)?;
             let class = w.class(record.unit.mUnitClass?)?;
@@ -264,7 +264,7 @@ pub mod game {
                 crate::units::cu_world::EE_UNITS_CU_AREA_EFFECTS_SIZE | EE_UNITS_CU_AREA_EFFECT_COUNT => self.generated.len() as i64,
                 EE_UNITS_CU_DUMP_PART => put(&self.parts[b as usize]),
                 EE_UNITS_CU_DUMP_ACTION => {
-                    let kind = Game.cu(EE_UNITS_CU_COMMAND_TYPE, unit, 0, 0, 0, &mut [0.0; 4]) as u32;
+                    let kind = Game::default().cu(EE_UNITS_CU_COMMAND_TYPE, unit, 0, 0, 0, &mut [0.0; 4]) as u32;
                     let raw_name = crate::units::script::action_name(kind);
                     let name_bytes = raw_name.strip_suffix(b"\0").unwrap_or(raw_name);
                     let line = format!("OUT OF SYNCH DUMP:  Action:             {}({})\n", String::from_utf8_lossy(name_bytes), kind as i32);
@@ -325,7 +325,7 @@ pub mod game {
                     let Some([x, y, z]) = crate::units::waypoints::with_list(unit, |w| w.get(b as usize).map(|wp| wp.location)).flatten() else { return 0 };
                     put(&format!("OUT OF SYNCH DUMP:  Waypoint[{}]: X:{:.6}, Y:{:.6}, Z:{:.6}\n", b as i32, f64::from(x), f64::from(y), f64::from(z)))
                 }
-                _ => Game.cu(op, unit, a, b, c, fl),
+                _ => Game::default().cu(op, unit, a, b, c, fl),
             }
         }
     }
@@ -351,15 +351,20 @@ pub mod game {
             return;
         };
         let action = has_cmd.then(|| {
-            let name = crate::units::script::action_name(
-                Game.cu(EE_UNITS_CU_COMMAND_TYPE, unit, 0, 0, 0, &mut [0.0; 4]) as u32,
-            );
+            let name = crate::units::script::action_name(Game::default().cu(
+                EE_UNITS_CU_COMMAND_TYPE,
+                unit,
+                0,
+                0,
+                0,
+                &mut [0.0; 4],
+            ) as u32);
             String::from_utf8_lossy(name.strip_suffix(b"\0").unwrap_or(name)).into_owned()
         });
         text.append_str(&describe_text(action.as_deref(), collision_state, tile, velocity));
         if has_goal {
             let t = std::ptr::from_mut(text).addr() as u64;
-            Game.cu(EE_UNITS_CU_DESCRIBE_GOAL, unit, t, 0, 0, &mut [0.0; 4]);
+            Game::default().cu(EE_UNITS_CU_DESCRIBE_GOAL, unit, t, 0, 0, &mut [0.0; 4]);
         }
     }
 }

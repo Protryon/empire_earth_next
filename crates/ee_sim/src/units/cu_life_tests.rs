@@ -292,3 +292,32 @@ fn the_checksum_sums_the_selected_parts_as_longs() {
         .answer(EE_UNITS_CU_AREA_EFFECT_CHECKSUM, 0, 0, 7);
     assert_eq!(get_checksum(&mut h, 1, 0x28), 17);
 }
+
+#[test]
+fn nested_graphic_swaps_keep_their_pending_parts() {
+    use crate::world::unit_fields::{EeUnitsOrbital, EeUnitsWheel};
+    let mut outer = GraphicSwap::default();
+    outer.turrets.push(0.25);
+    outer.orbitals.push(EeUnitsOrbital { speed: 8.0, ..Default::default() });
+    outer.wheels.push(EeUnitsWheel { radius: 4.0, ..Default::default() });
+
+    let mut inner = GraphicSwap::default();
+    inner.turrets.push(0.75);
+    inner.orbitals.push(EeUnitsOrbital::default());
+    inner.wheels.push(EeUnitsWheel::default());
+    let mut unit = crate::world::unit_fields::EeUnitsComplexUnitFields::default();
+    inner.assign_turrets(&mut unit);
+    inner.assign_orbitals(&mut unit);
+    inner.assign_wheels(&mut unit);
+    assert_eq!(unit.mTurretAngles, [0.75]);
+    assert_eq!(unit.mOrbitals, [EeUnitsOrbital::default()]);
+    assert_eq!(unit.mWheels, [EeUnitsWheel::default()]);
+
+    outer.assign_turrets(&mut unit);
+    outer.assign_orbitals(&mut unit);
+    outer.assign_wheels(&mut unit);
+    assert_eq!(unit.mTurretAngles, [0.25]);
+    assert_eq!(unit.mOrbitals[0].speed, 8.0);
+    assert_eq!(unit.mWheels[0].radius, 4.0);
+    assert!(outer.turrets.is_empty() && outer.orbitals.is_empty() && outer.wheels.is_empty());
+}

@@ -824,7 +824,7 @@ fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usi
 
 #[cfg(not(test))]
 pub fn immunity_graphic(unit: u64) -> Option<usize> {
-    get_effect(&mut crate::units::cu_body::game::Game, unit, 3)
+    get_effect(&mut crate::units::cu_body::game::Game::default(), unit, 3)
 }
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).
@@ -1183,7 +1183,7 @@ pub(crate) mod game {
 
     /// `EEComplexUnit::SightMoved(old x, old y, new x, new y)` on `unit` (the tiles as `long`s).
     pub fn ee_units_cu_sight_moved(unit: *mut c_void, ox: i64, oy: i64, nx: i64, ny: i64) {
-        sight_moved(&mut Game, unit as usize as u64, ox, oy, nx, ny);
+        sight_moved(&mut Game::default(), unit as usize as u64, ox, oy, nx, ny);
     }
 }
 
