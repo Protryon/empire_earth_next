@@ -28,7 +28,7 @@ use crate::plat_core::utf8;
 #[derive(Debug)]
 pub struct EeUString {
     /// The buffer (`mString`): `capacity` bytes, at least 1.
-    pub string: *mut c_char,
+    pub(super) string: Box<[u8]>,
     /// The bytes before the terminator (`mLength`).
     pub length: u32,
     /// The bytes allocated, the terminator included (`mCapacity`).
@@ -46,24 +46,16 @@ pub(crate) fn c_len(bytes: &[u8]) -> usize {
 }
 
 /// `new char[capacity]`, zero-filled.
-pub(crate) fn allocate(capacity: u32) -> *mut c_char {
-    let buf = vec![0u8; (capacity as usize).max(1)].into_boxed_slice();
-    Box::into_raw(buf).cast()
+pub(crate) fn allocate(capacity: u32) -> Box<[u8]> {
+    vec![0u8; (capacity as usize).max(1)].into_boxed_slice()
 }
 
 /// Allocates a NUL-terminated buffer holding `bytes` (`bytes.len() + 1` bytes).
-pub(crate) fn allocate_bytes(bytes: &[u8]) -> *mut c_char {
+pub(crate) fn allocate_bytes(bytes: &[u8]) -> Box<[u8]> {
     let mut v = Vec::with_capacity(bytes.len() + 1);
     v.extend_from_slice(bytes);
     v.push(0);
-    Box::into_raw(v.into_boxed_slice()).cast()
-}
-
-/// `delete[]` of a buffer of `capacity` bytes.
-pub(crate) unsafe fn release(p: *mut c_char, capacity: u32) {
-    if !p.is_null() {
-        drop(Box::from_raw(ptr::slice_from_raw_parts_mut(p.cast::<u8>(), (capacity as usize).max(1))));
-    }
+    v.into_boxed_slice()
 }
 
 /// `strcmp`'s sign.
@@ -125,45 +117,38 @@ impl EeUString {
     pub fn clone_record(&self) -> Self {
         let cap = self.capacity;
         let mut s = Self { string: allocate(cap), length: self.length, capacity: cap };
-        if !self.string.is_null() {
+        if !self.string.is_empty() {
             let n = (self.as_bytes().len() + 1).min((cap as usize).max(1));
             s.buf_mut()[..n].copy_from_slice(&self.buf()[..n]);
         }
         s
     }
 
-    /// The full allocated buffer (`capacity.max(1)` bytes, or empty if null).
+    /// Borrow the NUL-terminated text until the next mutation. Blank records have no buffer.
+    pub fn as_ptr(&self) -> *const c_char {
+        if self.string.is_empty() {
+            ptr::null()
+        } else {
+            self.string.as_ptr().cast()
+        }
+    }
+
     pub(crate) fn buf(&self) -> &[u8] {
-        if self.string.is_null() {
-            &[]
-        } else {
-            // SAFETY: a live EeUString's buffer has `capacity.max(1)` bytes.
-            unsafe { std::slice::from_raw_parts(self.string.cast::<u8>(), (self.capacity as usize).max(1)) }
-        }
+        &self.string
     }
 
-    /// Mutable view of the full allocated buffer (`capacity.max(1)` bytes, or empty if null).
     pub(crate) fn buf_mut(&mut self) -> &mut [u8] {
-        if self.string.is_null() {
-            &mut []
-        } else {
-            // SAFETY: a live EeUString's buffer has `capacity.max(1)` exclusively owned bytes.
-            unsafe { std::slice::from_raw_parts_mut(self.string.cast::<u8>(), (self.capacity as usize).max(1)) }
-        }
+        &mut self.string
     }
 
-    /// Replaces the buffer with `(fresh, new_capacity)` and frees the previous buffer.
-    fn replace_buf(&mut self, fresh: *mut c_char, new_capacity: u32) {
-        let (old_ptr, old_cap) = (self.string, self.capacity);
+    fn replace_buf(&mut self, fresh: Box<[u8]>, new_capacity: u32) {
         self.string = fresh;
         self.capacity = new_capacity;
-        // SAFETY: `old_ptr` was allocated by `allocate`/`allocate_bytes` with `old_cap`.
-        unsafe { release(old_ptr, old_cap) };
     }
 
-    /// Frees the buffer and nulls `self.string`.
+    /// Release the buffer early, retaining the legacy length and capacity.
     pub fn free_buffer(&mut self) {
-        self.replace_buf(ptr::null_mut(), self.capacity);
+        self.string = Box::default();
     }
 
     /// The bytes up to the first NUL terminator.
@@ -195,7 +180,7 @@ impl EeUString {
 
     /// Empties the string in place.
     pub fn clear(&mut self) {
-        if !self.string.is_null() {
+        if !self.string.is_empty() {
             self.buf_mut()[0] = 0;
         }
         self.length = 0;
@@ -208,7 +193,7 @@ impl EeUString {
         if size > self.capacity {
             self.replace_buf(allocate(size), size);
         }
-        if !source.string.is_null() && size > 0 {
+        if !source.string.is_empty() && size > 0 {
             self.buf_mut()[..size as usize].copy_from_slice(&source.buf()[..size as usize]);
         }
         self.finish_assignment(size);
@@ -267,7 +252,7 @@ impl EeUString {
     /// `operator+=(const UString&)` (truncates to remaining capacity).
     pub fn append_from(&mut self, source: &EeUString) {
         let space = if self.capacity == 0 { 0 } else { self.capacity.wrapping_sub(self.length).wrapping_sub(1) };
-        if space != 0 && !source.string.is_null() {
+        if space != 0 && !source.string.is_empty() {
             let n = source.length.min(space) as usize;
             let start = self.length as usize;
             let src = &source.buf()[..n.min(source.buf().len())];
@@ -399,7 +384,7 @@ impl EeUString {
                     let mut v = vec![0u8; (new_cap as usize).max(1)];
                     let old_cap = self.capacity as usize;
                     v[..old_cap].copy_from_slice(&self.buf()[..old_cap]);
-                    self.replace_buf(Box::into_raw(v.into_boxed_slice()).cast(), new_cap);
+                    self.replace_buf(v.into_boxed_slice(), new_cap);
                 }
                 let (s, d, n) = (start as usize, destination as usize, n as usize);
                 let buf = self.buf_mut();
@@ -457,7 +442,7 @@ impl EeUString {
 
 /// `UConvertLoadedText`: a loaded text (up to its terminator) that is not well-formed UTF-8, or any while a legacy
 /// load runs, is converted from Windows-1252 into a fresh buffer of exactly its size.
-pub(crate) fn convert_loaded(bytes: &[u8]) -> Option<(*mut c_char, u32)> {
+pub(crate) fn convert_loaded(bytes: &[u8]) -> Option<(Box<[u8]>, u32)> {
     if is_legacy_text_load() || !utf8::is_valid(bytes) {
         let converted = utf8::from_cp1252(bytes);
         let new_cap = converted.len() as u32 + 1;
@@ -500,9 +485,16 @@ mod tests {
     }
 
     #[test]
-    fn layout_is_the_originals() {
-        assert_eq!(std::mem::size_of::<EeUString>(), 8 + 2 * std::mem::size_of::<u32>());
-        assert_eq!(std::mem::align_of::<EeUString>(), 8);
+    fn zero_capacity_has_a_terminator_until_released() {
+        let mut s = EeUString::with_capacity(0);
+        assert_eq!(s.buf(), &[0]);
+        assert_eq!(s.size_of_record(), 12);
+        assert_eq!(s.bytes_to_save(), 5);
+        assert!(!s.as_ptr().is_null());
+        s.free_buffer();
+        s.free_buffer();
+        assert!(s.as_ptr().is_null());
+        assert!(s.as_bytes().is_empty());
     }
 
     #[test]
@@ -522,9 +514,9 @@ mod tests {
     #[test]
     fn format_grows_and_keeps_the_arguments() {
         let mut s = EeUString::from_bytes(b"ab");
-        let old_ptr = s.string;
+        let old_ptr = s.as_ptr();
         s.format_bytes(b"ab-ab");
-        assert_ne!(s.string, old_ptr);
+        assert_ne!(s.as_ptr(), old_ptr);
         assert_eq!((s.length, s.capacity, s.as_bytes()), (5, 6, &b"ab-ab"[..]));
         s.free_buffer();
     }

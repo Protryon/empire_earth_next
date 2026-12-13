@@ -29,7 +29,7 @@ pub fn ustring_save(s: &EeUString, file: &mut dyn FsWrite) -> i32 {
     if result != OK {
         return result;
     }
-    let bytes = if s.string.is_null() { &[0u8][..] } else { &s.buf()[..length as usize] };
+    let bytes = if s.string.is_empty() { &[0u8][..] } else { &s.buf()[..length as usize] };
     let (result, written) = file.write_text(bytes);
     if result == OK && (written as u32) < length {
         return FAILED;
@@ -66,7 +66,7 @@ pub fn uwstring_save(s: &EeUWideString, file: &mut dyn FsWrite) -> i32 {
     if result != OK {
         return result;
     }
-    let bytes = if s.string.is_null() { &[0u8][..] } else { &s.buf()[..size as usize] };
+    let bytes = if s.string.is_empty() { &[0u8][..] } else { &s.buf()[..size as usize] };
     let (result, written) = file.write_text(bytes);
     if result == OK && (written as u32) < size {
         return FAILED;
