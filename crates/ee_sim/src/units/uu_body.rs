@@ -842,13 +842,21 @@ pub fn make_unit_copy<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, cla
     new
 }
 
+/// Parameters used to build the successor before releasing the original unit.
+pub struct Replacement {
+    pub unit: u64,
+    pub player: i64,
+    pub class: u64,
+}
+
 /// `EEReplaceUnit(unit, player, class)` (pack/unpack): a new unit of `class` with the hit point share, the groups and
 /// the effects; the new complex unit.
 pub fn replace_unit<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
-    replace(h, unit, player, class, true)
+    replace(h, Replacement { unit, player, class }, true)
 }
 
-fn replace<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64, replace_children: bool) -> u64 {
+fn replace<H: UbHost + ?Sized>(h: &mut H, request: Replacement, replace_children: bool) -> u64 {
+    let Replacement { unit, player, class } = request;
     let note = Note::begin(85);
     note.u(unit).i(player).c(class);
     let new_unit = make_unit_copy(h, unit, player, class);
@@ -1527,8 +1535,8 @@ pub mod game {
         }
     }
 
-    pub(crate) fn replace_gate_child(old: u64, player: i64, class: u64) -> u64 {
-        replace(&mut Game, old, i64::from(player as u32), class, false)
+    pub(crate) fn replace_gate_child(request: Replacement) -> u64 {
+        replace(&mut Game, request, false)
     }
 
     /// Safe handle-based entry point for Rust callers.

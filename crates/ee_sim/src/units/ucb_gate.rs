@@ -334,7 +334,11 @@ pub fn gate_replaced<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, unit:
         }
         taken.push(old);
         let id = s.a(EE_UNITS_UCB_UNIT_PLAYER_ID, unit);
-        let piece = s.h.replace_gate_child(old, id, new_class);
+        let piece = s.h.replace_gate_child(crate::units::uu_body::Replacement {
+            unit: old,
+            player: i64::from(id as u32),
+            class: new_class,
+        });
         pieces[i as usize] = turn_piece(&mut s, piece, direction, i);
     }
     link(&mut s, &pieces);
@@ -587,8 +591,8 @@ pub mod game {
     }
 
     impl UcHost for GameG {
-        fn replace_gate_child(&mut self, old: u64, player: i64, class: u64) -> u64 {
-            crate::units::uu_body::game::replace_gate_child(old, player, class)
+        fn replace_gate_child(&mut self, request: crate::units::uu_body::Replacement) -> u64 {
+            crate::units::uu_body::game::replace_gate_child(request)
         }
 
         #[allow(clippy::too_many_arguments)]

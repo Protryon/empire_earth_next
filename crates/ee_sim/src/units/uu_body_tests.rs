@@ -177,7 +177,7 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
         .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, NEW_UNIT as i64)
         .answer(EE_UNITS_UB_COMPLEX_OF, NEW_UNIT, NEW_UNIT as i64)
         .answer(EE_UNITS_UB_COMPLEX_OF, UNIT, UNIT as i64);
-    assert_eq!(replace(&mut h, UNIT, 1, CLASS, false), NEW_UNIT);
+    assert_eq!(replace(&mut h, Replacement { unit: UNIT, player: 1, class: CLASS }, false), NEW_UNIT);
     assert!(h.find(EE_UNITS_UB_GATE_REPLACED).is_empty());
 }
 
