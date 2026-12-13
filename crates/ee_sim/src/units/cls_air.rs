@@ -318,6 +318,14 @@ pub fn take_off_from_runway<H: FlightHost + ?Sized>(
     h.fly_to_goal(class, Ge3DPoint { x: end_x, y: end_y, z: cruise * 0.75 }, unit);
 }
 
+/// The condition host already holds this World. Follow the class ID directly,
+/// since converting it back to a handle would borrow the global World again.
+pub(super) fn projectile_category_in(world: &crate::World, class: u64) -> Option<i64> {
+    let source = world.unit_classes().by_handle(class)?;
+    let projectile = source.links.mProjectileClass.and_then(|id| world.class(id));
+    Some(projectile.map_or(-1, |p| i64::from(p.fields.mCategory)))
+}
+
 /// The landing kinds' trigger questions (the game's: cls_host.rs).
 pub trait ConditionHost: FlightHost {
     /// the unit's current command's type (0: none)
@@ -547,6 +555,34 @@ pub fn air_animal_condition<H: ConditionHost + ?Sized>(h: &mut H, unit: u64, eve
 mod tests {
     use super::*;
     use crate::units::unit_fields::EeUnitsComplexUnitFields;
+
+    #[test]
+    fn projectile_category_uses_the_held_world_for_present_and_missing_links() {
+        use crate::ids::ClassId;
+        use crate::world::UnitClass;
+
+        let mut aircraft = UnitClass::new();
+        aircraft.links.mProjectileClass = Some(ClassId::new(1));
+        let mut bomb = UnitClass::new();
+        bomb.fields.mCategory = CATEGORY_BOMB as u32;
+        let mut missing = UnitClass::new();
+        missing.links.mProjectileClass = Some(ClassId::new(3));
+        let (_classes, handles) = crate::world::unit_class::install_test_classes(vec![
+            Some(aircraft),
+            Some(bomb),
+            Some(missing),
+            None,
+            Some(UnitClass::new()),
+        ]);
+
+        // A second global read here would panic, just as it does in the live host.
+        crate::world::game_hooks::with_world(|world| {
+            assert_eq!(projectile_category_in(world, handles[0]), Some(i64::from(CATEGORY_BOMB)));
+            assert_eq!(projectile_category_in(world, handles[2]), Some(-1));
+            assert_eq!(projectile_category_in(world, handles[4]), Some(-1));
+            assert_eq!(projectile_category_in(world, 0), None);
+        });
+    }
 
     struct Mock {
         cx: Box<EeUnitsComplexUnitFields>,

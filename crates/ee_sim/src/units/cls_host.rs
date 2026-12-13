@@ -149,11 +149,7 @@ fn cls_view(op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsClsIo) -> O
     crate::world::game_hooks::with_world(|world| {
         match op {
             EE_UNITS_CLS_MAP_SIZE => return Some(world.map()?.rts.mSize as i64),
-            EE_UNITS_CLS_PROJECTILE_CATEGORY => {
-                let class = world.unit_classes().by_handle(b)?;
-                let projectile = class.links.mProjectileClass.and_then(|id| world.class(id));
-                return Some(projectile.map_or(-1, |p| p.fields.mCategory as i64));
-            }
+            EE_UNITS_CLS_PROJECTILE_CATEGORY => return air::projectile_category_in(world, b),
             _ => {}
         }
         let u = crate::world::UnitView::from_world_handle(world, a)?;
