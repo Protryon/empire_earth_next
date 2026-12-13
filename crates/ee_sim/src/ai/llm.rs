@@ -419,4 +419,25 @@ mod tests {
         assert_eq!(poll(1, 0), Some((b"newer".to_vec(), 5)));
         reset_state();
     }
+
+    #[test]
+    fn a_late_response_cannot_unblock_or_answer_a_new_game() {
+        reset_state();
+        let (tx, rx) = std::sync::mpsc::channel::<CompleteFn>();
+        register_transport(Arc::new(move |_: LlmRequest, done: CompleteFn| tx.send(done).is_ok()));
+        let enable = || configure("http://localhost", "", "m", true, 10, false, 100, 80, "");
+        enable();
+        assert_eq!(request(1, None, b"first"), 1);
+        let old = rx.try_recv().unwrap();
+        crate::ai::session().clear();
+        enable();
+        assert_eq!(request(1, None, b"second"), 1);
+        let fresh = rx.try_recv().unwrap();
+        std::thread::spawn(move || old(LlmResponse { player: 1, seq: 2, answer: b"old".to_vec() })).join().unwrap();
+        assert_eq!(poll(1, 0), None);
+        assert_eq!(request(1, None, b"third"), 0);
+        std::thread::spawn(move || fresh(LlmResponse { player: 1, seq: 2, answer: b"fresh".to_vec() })).join().unwrap();
+        assert_eq!(poll(1, 0), Some((b"fresh".to_vec(), 2)));
+        reset_state();
+    }
 }

@@ -87,4 +87,14 @@ mod tests {
         assert_eq!(table_index(b"dbtechtree"), Some(1));
         assert_eq!(table_index(b"dbworld"), None);
     }
+
+    #[test]
+    fn names_survive_map_reset_but_are_local_to_a_world() {
+        let mut a = crate::World::new();
+        let b = crate::World::new();
+        a.ai_session.names.0.write().unwrap()[0] = Names::new([(1, b"worker".to_vec())], TABLES[0].1);
+        a.clear();
+        assert_eq!(a.ai_session.names.0.read().unwrap()[0].key_of(b"worker"), 1);
+        assert_eq!(b.ai_session.names.0.read().unwrap()[0].key_of(b"worker"), -1);
+    }
 }
