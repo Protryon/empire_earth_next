@@ -191,8 +191,10 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         O::MapTileUnit => rts().mF1955F4.to_bits() as i64,
         O::MeshZ => terrain().z(x, y).to_bits() as i64,
         O::ClassName => {
-            let name_addr = super::records::at_head_mut::<ee_sim::world::UnitClass>(p, 0).name_rec_addr() as P;
-            push_ustring_obj(a[0], super::records::at_head_mut::<EeUStringObj>(name_addr, 0));
+            let name = super::records::at_head_mut::<ee_sim::world::UnitClass>(p, 0).name_ustring();
+            if !name.as_ptr().is_null() {
+                push_bytes(a[0], name.text_bytes());
+            }
             0
         }
         O::ClassIsLandCitizen => {
