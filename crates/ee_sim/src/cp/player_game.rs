@@ -1350,7 +1350,7 @@ pub fn ee_cp_pl_repair_pointers(player: u64, major: u32, minor: u32) -> i32 {
     let cp = Cp::of(player);
     let r = pk::own_repair_pointers(player, major, minor);
     if cp.on(EE_CP_PLAYER_DEFER_RESTORE) {
-        crate::world::game_hooks::with_world_mut(|w| w.cp_deferred_restores.push((player, r)));
+        crate::cp::cp_world_mut(|w| w.cp_deferred_restores.push((player, r)));
         return r;
     }
     restore_managers(&cp, major, minor, r)
@@ -1361,7 +1361,7 @@ pub fn ee_cp_pl_repair_pointers(player: u64, major: u32, minor: u32) -> i32 {
 /// # Safety
 /// The deferred players are live.
 pub fn ee_cp_pl_restore_deferred(major: u32, minor: u32) {
-    let list = crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.cp_deferred_restores));
+    let list = crate::cp::cp_world_mut(|w| std::mem::take(&mut w.cp_deferred_restores));
     for (player, r) in list {
         restore_managers(&Cp::of(player), major, minor, r);
     }
@@ -1806,59 +1806,58 @@ fn count_own(cp: &Cp, unit_type: i32) -> i32 {
 /// # Safety
 /// As [`ee_cp_pl_set_combat_state`].
 pub fn ee_cp_pl_hero_count(player: u64, by_class: bool, requests: bool) -> i32 {
-    let own: Vec<u64> = with_player_view(player, |p| p.units().map(|u| u.handle()).collect()).unwrap_or_default();
-    let unit_ids: Vec<crate::ids::UnitId> =
-        crate::cp::cp_world(|w| own.into_iter().filter_map(|u| crate::cp::unit_id_in(w, u)).collect());
-    world_read(|t| {
-        let hero = |class: i64| {
-            class > 0 && ClassView::by_index(t, class as usize).is_some_and(|c| c.ai_kind() as u32 == ops::AI_KIND_HERO)
+    crate::cp::cp_world(|w| {
+        let Some(owner) = w.player_by_handle(player) else {
+            return 0;
         };
-        let units: Vec<UnitView<'_>> = unit_ids.into_iter().filter_map(|id| UnitView::of_id(t, id)).collect();
-        let mut count: i32 = 0;
-        if by_class {
-            let mut types: Vec<u32> = units
-                .iter()
-                .filter_map(|u| {
-                    let c = u.class()?;
-                    let hp = u.hit_points() as i32;
-                    ops::hero_walk_counts(u.complex_unit_handle() != 0, hp, c.category() as u32, c.unit_type() as u32)
-                        .then_some(c.unit_type() as u32)
+        let hero = |class: i64| {
+            class > 0
+                && u16::try_from(class)
+                    .ok()
+                    .and_then(|id| w.class(crate::ids::ClassId::new(id)))
+                    .is_some_and(|c| c.fields.mAIKind == ops::AI_KIND_HERO)
+        };
+        let makes_hero = |tech: i64| {
+            owner
+                .objects
+                .mTechnologies
+                .and_then(|tree| w.tech().tree_get(tree, tech as i32))
+                .and_then(|id| w.tech().node_data(id))
+                .is_some_and(|d| hero(i64::from(d.fields.mUnitClass)))
+        };
+        // The total is additive. Count each matching class once per live unit
+        // while walking the list, and query only the buildings' actual queues.
+        let mut count = 0i32;
+        for unit in PlayerView::from_player(owner).units_in(w) {
+            if by_class
+                && unit.class_in(w).is_some_and(|c| {
+                    ops::hero_walk_counts(
+                        unit.complex_unit_handle_in(w) != 0,
+                        unit.hit_points() as i32,
+                        c.category() as u32,
+                        c.unit_type() as u32,
+                    ) && hero(c.unit_type() as i64)
                 })
-                .collect();
-            types.sort();
-            // each class's units counted as one list (CountUnits)
-            let mut i = 0;
-            while i < types.len() {
-                let n = types[i..].iter().take_while(|&&k| k == types[i]).count();
-                if hero(types[i] as i64) {
-                    count = count.wrapping_add(n as i32);
-                }
-                i += n;
+            {
+                count = count.wrapping_add(1);
             }
-        }
-        let mut requested: i32 = 0;
-        if requests {
-            let made = |tech: i64| -> i64 {
-                crate::cp::cp_player_view(t, player)
-                    .and_then(|p| p.tech_tree()?.node(tech).map(node_data_unit_class))
-                    .unwrap_or(0)
-            };
-            for u in &units {
-                let Some(c) = u.complex_unit() else { continue };
-                if !c.class().is_some_and(|k| k.land_building()) {
-                    continue;
-                }
-                let research = c.current_research();
-                if research != ops::TECH_NONE as i64 && hero(made(research)) {
-                    requested += 1;
-                }
-                for k in (0..c.build_queue_len()).rev() {
-                    if c.build_queue_technology(k).is_some_and(|tech| hero(made(tech))) {
-                        requested += 1;
-                    }
+            if !requests {
+                continue;
+            }
+            let Some(builder) = unit.complex_unit_in(w) else { continue };
+            if !builder.class_in(w).is_some_and(|k| k.land_building()) {
+                continue;
+            }
+            let current = builder.current_research();
+            if current != ops::TECH_NONE as i64 && makes_hero(current) {
+                count = count.wrapping_add(1);
+            }
+            for i in (0..builder.build_queue_len()).rev() {
+                if builder.build_queue_technology(i).is_some_and(makes_hero) {
+                    count = count.wrapping_add(1);
                 }
             }
         }
-        count.wrapping_add(requested)
+        count
     })
 }
