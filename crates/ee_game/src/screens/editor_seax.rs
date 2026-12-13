@@ -260,7 +260,7 @@ pub(crate) fn class_member(op: u32, class: &ee_sim::world::UnitClass) -> Option<
     let fields = &class.fields;
     Some(match op {
         EE_SCREENS_SEAX_GHOST_TYPE | EE_SCREENS_SEAX_CLASS_TYPE => fields.mUnitType as isize,
-        EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => fields.mTileSize as i32 as isize,
+        EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => fields.mTileSize as isize,
         EE_SCREENS_SEAX_CLASS_PITCHES => fields.mPitchesWithTerrain as isize,
         _ => return None,
     })
