@@ -4,76 +4,21 @@
 //! later tick's first note ends. Every 20,000 ticks the kinds' counts go to stderr (`EE-UCBD-COUNT`). Nothing is
 //! noted unless the capture runs.
 
-use std::cell::Cell;
-use std::sync::Mutex;
+use super::notes::{Active, NoteStream};
 
 /// "UCBD"
 pub const UCBD: u32 = 0x4442_4355;
+#[cfg(test)]
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+#[cfg(test)]
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-
-thread_local! {
-    /// The thread's open notes.
-    static DEPTH: Cell<i32> = const { Cell::new(0) };
-}
-
-/// The folded notes of the current physics tick.
-struct State {
-    digest: u64,
-    calls: u32,
-    tick: u32,
-    kinds: [u32; 64],
-}
-
-static STATE: Mutex<State> = Mutex::new(State { digest: FNV_OFFSET, calls: 0, tick: 0, kinds: [0; 64] });
 
 /// The world a note asks: whether the capture runs, the physics' ticks done, a record written.
 pub trait UcbdWorld {
-    fn active(&mut self) -> bool;
+    fn stream(&mut self) -> Option<NoteStream<64>>;
     fn ticks(&mut self) -> u32;
     fn record(&mut self, tick: u32, calls: u32, digest: u64);
     fn counts(&mut self, tick: u32, kinds: &[u32; 64]);
-}
-
-/// A note opens: whether it records (the thread's outermost, with the capture running).
-pub fn begin<W: UcbdWorld + ?Sized>(w: &mut W) -> bool {
-    let depth = DEPTH.with(|d| {
-        d.set(d.get() + 1);
-        d.get()
-    });
-    depth == 1 && w.active()
-}
-
-/// A note closes (`on` its `begin`'s answer): its words folded into the tick's digest (the last tick's record
-/// written first when the tick moved on).
-pub fn end<W: UcbdWorld + ?Sized>(w: &mut W, on: bool, words: &[u32]) {
-    DEPTH.with(|d| d.set(d.get() - 1));
-    if !on {
-        return;
-    }
-    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    let tick = w.ticks();
-    if tick != state.tick {
-        if state.calls != 0 {
-            w.record(state.tick, state.calls, state.digest);
-        }
-        if tick / 20000 != state.tick / 20000 {
-            w.counts(tick, &state.kinds);
-        }
-        state.digest = FNV_OFFSET;
-        state.calls = 0;
-        state.tick = tick;
-    }
-    if let Some(&kind) = words.first() {
-        state.kinds[(kind & 63) as usize] += 1;
-    }
-    for &word in words {
-        for b in 0..4 {
-            state.digest ^= u64::from((word >> (8 * b)) & 0xff);
-            state.digest = state.digest.wrapping_mul(FNV_PRIME);
-        }
-    }
-    state.calls += 1;
 }
 
 /// What a note reads of the world: the units' ids, the classes' types, a unit's path, location and goal, the C++
@@ -102,26 +47,26 @@ pub trait NoteWorld {
 /// A note (`EEUCNote`): its words gathered while it is on (the thread's outermost note with the capture running), in
 /// the order the C++ wrote them; [`Note::end`] folds them.
 pub struct Note {
-    on: bool,
+    scope: Option<Active<64>>,
     words: Vec<u32>,
 }
 
 impl Note {
     /// `EEUCNote theNote(kind)`.
     pub fn begin<W: UcbdWorld + ?Sized>(w: &mut W, kind: u32) -> Note {
-        let mut n = Note { on: begin(w), words: Vec::new() };
+        let mut n = Note { scope: w.stream().and_then(|stream| stream.enter(true)), words: Vec::new() };
         n.i(i64::from(kind));
         n
     }
     pub fn is_on(&self) -> bool {
-        self.on
+        self.scope.is_some()
     }
     pub fn words(&self) -> &[u32] {
         &self.words
     }
     /// `I`: a value (its low 32 bits)
     pub fn i(&mut self, v: i64) -> &mut Self {
-        if self.on {
+        if self.scope.is_some() {
             self.words.push(v as u32);
         }
         self
@@ -140,7 +85,7 @@ impl Note {
     }
     /// `U`: a unit's id (-2: none)
     pub fn u<N: NoteWorld + ?Sized>(&mut self, n: &mut N, unit: u64) -> &mut Self {
-        if !self.on {
+        if self.scope.is_none() {
             return self;
         }
         let v = if unit == 0 { -2 } else { i64::from(n.unit_id(unit)) };
@@ -148,7 +93,7 @@ impl Note {
     }
     /// `C`: a class's unit type (-2: none)
     pub fn c<N: NoteWorld + ?Sized>(&mut self, n: &mut N, class: u64) -> &mut Self {
-        if !self.on {
+        if self.scope.is_none() {
             return self;
         }
         let v = if class == 0 { -2 } else { i64::from(n.class_type(class)) };
@@ -156,7 +101,7 @@ impl Note {
     }
     /// `Ts`: a tile vector's length and tiles
     pub fn ts<N: NoteWorld + ?Sized>(&mut self, n: &mut N, v: u64) -> &mut Self {
-        if !self.on {
+        if self.scope.is_none() {
             return self;
         }
         let tiles = n.tiles(v);
@@ -168,7 +113,7 @@ impl Note {
     }
     /// `Us`: a unit vector's length and ids
     pub fn us<N: NoteWorld + ?Sized>(&mut self, n: &mut N, v: u64) -> &mut Self {
-        if !self.on {
+        if self.scope.is_none() {
             return self;
         }
         let units = n.units(v);
@@ -176,7 +121,7 @@ impl Note {
     }
     /// `Us` of a Rust list
     pub fn ul<N: NoteWorld + ?Sized>(&mut self, n: &mut N, units: &[u64]) -> &mut Self {
-        if !self.on {
+        if self.scope.is_none() {
             return self;
         }
         self.i(units.len() as i64);
@@ -187,7 +132,7 @@ impl Note {
     }
     /// `S`: a unit's path, location, goal kind (-1: none) and a location goal's point (-2: no unit)
     pub fn s<N: NoteWorld + ?Sized>(&mut self, n: &mut N, unit: u64) -> &mut Self {
-        if !self.on || unit == 0 {
+        if self.scope.is_none() || unit == 0 {
             return self.i(-2);
         }
         let path = n.path(unit);
@@ -212,7 +157,7 @@ impl Note {
     }
     /// `U` of the unit's home base
     pub fn home<N: NoteWorld + ?Sized>(&mut self, n: &mut N, unit: u64) -> &mut Self {
-        if !self.on {
+        if self.scope.is_none() {
             return self;
         }
         let base = n.home_base(unit);
@@ -220,7 +165,7 @@ impl Note {
     }
     /// `I(mResourceAmount).I((long)mResourceType)`
     pub fn resource<N: NoteWorld + ?Sized>(&mut self, n: &mut N, unit: u64) -> &mut Self {
-        if !self.on {
+        if self.scope.is_none() {
             return self;
         }
         let (amount, kind) = n.resource(unit);
@@ -228,7 +173,15 @@ impl Note {
     }
     /// The note's end (`~EEUCNote`): its words folded.
     pub fn end<W: UcbdWorld + ?Sized>(self, w: &mut W) {
-        end(w, self.on, &self.words);
+        let Some(scope) = self.scope else { return };
+        let tick = w.ticks();
+        let output = scope.finish(tick, &self.words);
+        if let Some((previous, calls, digest)) = output.record {
+            w.record(previous, calls, digest);
+        }
+        if let Some(counts) = output.counts {
+            w.counts(tick, &counts);
+        }
     }
 }
 
@@ -243,12 +196,13 @@ mod game {
     pub(crate) struct Game;
 
     impl UcbdWorld for Game {
-        fn active(&mut self) -> bool {
+        fn stream(&mut self) -> Option<NoteStream<64>> {
             crate::app::capture_record::active()
+                .then(|| crate::units::notes::with(|d| d.class_bodies.get_or_insert_with(Default::default).clone()))
         }
         fn ticks(&mut self) -> u32 {
             // the physics' ticks done (the unit utilities' note host, EEFOFindNewTargetNearOldTarget.cpp)
-            crate::units::uu_note::host(1, 0, 0, 0, 0)
+            crate::units::uu_cases::views::ticks()
         }
         fn record(&mut self, tick: u32, calls: u32, digest: u64) {
             let mut r = crate::app::capture_record::Record::new(UCBD);
