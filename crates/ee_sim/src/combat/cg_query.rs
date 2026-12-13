@@ -600,11 +600,7 @@ mod game {
             crate::units::unit_geom::with_unit(unit, |u| u.hit_points() as i32).expect("a live unit")
         }
         fn distance_squared_to(&mut self, candidate: u64, target: u64) -> f32 {
-            crate::units::unit_geom::with_unit(candidate, |c| {
-                crate::units::unit_geom::with_unit(target, |t| crate::units::unit_geom::distance_squared_to(c, t))
-            })
-            .flatten()
-            .expect("live units")
+            crate::units::unit_geom::complex_distance(candidate, target).expect("live units")
         }
         fn class_facts(&mut self, unit: u64) -> ClassFacts {
             crate::units::unit_geom::with_unit(unit, |u| {
