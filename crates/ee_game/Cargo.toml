@@ -48,6 +48,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 test_profile = ["ee_won_lobby/test_profile"]
 
 [dev-dependencies]
+# Unit tests call simulation hooks without installing the game host.
+ee_sim = { path = "../ee_sim", features = ["test-world"] }
 # the iced screens' tests (docs/progress/iced-migration-plan.md "Testing")
 iced_test = "0.14.0"
 iced_tiny_skia = { version = "0.14.1", features = ["image"] }

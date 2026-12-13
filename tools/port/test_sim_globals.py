@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 sim = runpy.run_path(str(Path(__file__).with_name('sim_globals.py')))
@@ -68,6 +69,33 @@ class CensusTests(unittest.TestCase):
         self.assertEqual([s['name'] for s in sites if s['scope'] == 'test'], list('ACEGH'))
         self.assertEqual([s['name'] for s in sites if 'thread_local' in s['tags']], list('ABC'))
         self.assertEqual(sites[-1]['category'], 'immutable')
+
+    def test_world_fixture_is_only_a_dev_dependency(self):
+        fixture = rows("""
+            #[cfg(any(test, feature = "test-world"))]
+            thread_local! { static FIXTURE: Fixture = build(); }
+            #[cfg(any(test, feature = "test_profile"))]
+            thread_local! { static PROFILE: Cell<u32> = init(); }
+            #[cfg(any(test, feature = "test-world", windows))]
+            static MIXED: AtomicBool = init();
+        """)
+        self.assertEqual([s['scope'] for s in fixture], ['test', 'production', 'production'])
+        self.assertEqual(sim['summarize'](fixture)['test']['mutable'], 1)
+
+        # Check every workspace manifest for accidental activation by normal
+        # dependencies, feature forwarding, platform overrides or defaults.
+        owners = set()
+        root = sim['ROOT']
+        for path in [root / 'Cargo.toml', *root.glob('crates/*/Cargo.toml')]:
+            manifest = tomllib.loads(path.read_text(encoding='utf-8'))
+            if path.parent.name == 'ee_sim':
+                self.assertEqual(manifest['features'].pop('test-world'), [])
+            support = manifest.get('dev-dependencies', {}).get('ee_sim', {})
+            if isinstance(support, dict) and 'test-world' in support.get('features', []):
+                owners.add(path.parent.name)
+                support['features'].remove('test-world')
+            self.assertNotIn('test-world', json.dumps(manifest), str(path))
+        self.assertEqual(owners, {'ee_game', 'ee_render'})
 
     def test_tests_and_out_of_line_modules(self):
         decl = "static SLOT: AtomicU32 = 0;"

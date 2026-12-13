@@ -10,7 +10,8 @@ count as state, even if a thread only initializes its slot once. Other Once
 registrations and immutable tables are reported apart. Unknown wrappers need
 review. Production includes capture and tracing code compiled outside cfg(test),
 even if comments describe its purpose as testing. Examples and benches are
-grouped with tests. This is a source inventory across features and platforms, with no
+grouped with tests, as is the test-world fixture enabled only by dev-dependencies
+in the workspace. This is a source inventory across features and platforms, with no
 macro expansion or Rust type resolution. A macro template counts once.
 Reviewed wrappers in INDIRECT expose state hidden behind a named type.
 'wrapped' counts mutable sites inside Once or Lazy containers.
@@ -105,12 +106,16 @@ def production_possible(expr):
     return None if None in values else not decisive
 
 
-def test_ranges(code):
+def test_ranges(code, source):
     for m in ATTR.finditer(code):
         end = end_of(code, code.index('[', m.start()), '')
         attr = ''.join(code[m.start():end].split())
         if 'cfg(' in attr and production_possible(attr.split('cfg(', 1)[1][:-2]) is not False:
-            continue
+            # The lexer masks strings in code. Match the exact fixture gate in
+            # source. The manifest test guards its dev-dependency-only use.
+            original = ''.join(source[m.start():end].split())
+            if original != '#[cfg(any(test,feature="test-world"))]':
+                continue
         if m[1]:
             # Inner attribute on a file or an inline module.
             opening = code.rfind('{', 0, m.start())
@@ -265,7 +270,7 @@ def census(files):
         if 'static' not in text and 'mod' not in text:
             continue
         code = clean(text)
-        spans = list(test_ranges(code))
+        spans = list(test_ranges(code, text))
         for child, guarded in module_edges(path, text, code, spans):
             # A shared module remains production if any normal build can reach it.
             parents[child].add(None if guarded else path)
