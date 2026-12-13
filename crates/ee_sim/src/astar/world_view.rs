@@ -294,7 +294,6 @@ pub(crate) fn read_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
 }
 
 /// Exclusive write access to the simulation [`crate::World`] at an `astar` boundary.
-#[cfg(not(test))]
 pub(crate) fn write_world<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     crate::scenario::world_views::write_world(f)
 }
@@ -387,12 +386,16 @@ fn can_move_on_terrain(w: &UnitView<'_>, terrain: i32) -> bool {
 
 /// `EEAIHasResourceUnit`: the wood kind of the first wood unit on a tile not in deep water, 0 if none.
 pub(crate) fn tile_resource_kind(tl: Option<TileView<'_>>) -> i32 {
+    read_world(|world| tile_resource_kind_in(world, tl))
+}
+
+pub(crate) fn tile_resource_kind_in(world: &crate::World, tl: Option<TileView<'_>>) -> i32 {
     let Some(tl) = tl else { return 0 };
     if tl.terrain_type() == TERRAIN_DEEP_WATER {
         return 0;
     }
-    for u in tl.units().flatten() {
-        let Some(c) = u.class() else { continue };
+    for u in tl.units_in(world).flatten() {
+        let Some(c) = u.class_in(world) else { continue };
         let r: i32 = c.unit_class().fields.mResourceType;
         if r as i64 == RESOURCE_WOOD {
             return resource_kind(c.unit_type());
