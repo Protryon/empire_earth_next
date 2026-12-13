@@ -215,15 +215,7 @@ fn list<H: UcHost + ?Sized>(s: &mut S<'_, H>, v: u64) -> Vec<u64> {
 }
 
 /// Replaces a piece: the new owner and class, turned for the gate (its action), the gate direction kept.
-fn replace_piece<H: UcHost + ?Sized>(
-    s: &mut S<'_, H>,
-    old: u64,
-    player: i64,
-    class: u64,
-    direction: i64,
-    index: i64,
-) -> u64 {
-    let piece = s.abc(EE_UNITS_UCB_REPLACE_UNIT, old, player, class as i64) as u64;
+fn turn_piece<H: UcHost + ?Sized>(s: &mut S<'_, H>, piece: u64, direction: i64, index: i64) -> u64 {
     let mut t = GeTransformation::IDENTITY;
     s.location_matrix(EE_UNITS_UCB_LOCATION_MATRIX_OF, piece, &mut t.m);
     let action = s.h.uc_typed(UcTypedOp::TurnGatePart { class: s.class, unit: s.unit, m: &mut t.m, direction, index });
@@ -281,7 +273,8 @@ pub fn build_gate<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2], player: i32, te
             health = ratio;
         }
         let id = s.a(EE_UNITS_UCB_PLAYER_ID, p);
-        gate.push(replace_piece(&mut s, wall, id, class, i64::from(direction), j as i64));
+        let piece = s.abc(EE_UNITS_UCB_REPLACE_UNIT, wall, id, class as i64) as u64;
+        gate.push(turn_piece(&mut s, piece, i64::from(direction), j as i64));
     }
     let mut post4 = [0.0f32; 3];
     let mut post0 = [0.0f32; 3];
@@ -324,17 +317,6 @@ pub fn build_gate<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2], player: i32, te
 /// head to `EEReplaceUnit`) does nothing, where both recursed until the stack overflowed. A gate with all five
 /// pieces is unchanged.
 pub fn gate_replaced<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, unit: u64) {
-    thread_local! {
-        static REPLACING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
-    if REPLACING.with(|r| r.replace(true)) {
-        return;
-    }
-    gate_replaced_pieces(h, class, gate, unit);
-    REPLACING.with(|r| r.set(false));
-}
-
-fn gate_replaced_pieces<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, unit: u64) {
     let mut s = S { h, class, unit: 0 };
     let mut taken: Vec<u64> = Vec::with_capacity(4);
     let new_class = s.a(EE_UNITS_UCB_UNIT_CLASS_OF, unit) as u64;
@@ -352,7 +334,8 @@ fn gate_replaced_pieces<H: UcHost + ?Sized>(h: &mut H, class: u64, gate: u64, un
         }
         taken.push(old);
         let id = s.a(EE_UNITS_UCB_UNIT_PLAYER_ID, unit);
-        pieces[i as usize] = replace_piece(&mut s, old, id, new_class, direction, i);
+        let piece = s.h.replace_gate_child(old, id, new_class);
+        pieces[i as usize] = turn_piece(&mut s, piece, direction, i);
     }
     link(&mut s, &pieces);
     let start = |s: &mut S<'_, H>, piece: u64, action: i64| {
@@ -604,6 +587,10 @@ pub mod game {
     }
 
     impl UcHost for GameG {
+        fn replace_gate_child(&mut self, old: u64, player: i64, class: u64) -> u64 {
+            crate::units::uu_body::game::replace_gate_child(old, player, class)
+        }
+
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::ucb(op, unit, a, b) {

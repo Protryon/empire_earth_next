@@ -139,10 +139,8 @@ pub struct World {
     /// Unit plain-state store (moved from `units::store::STORE`).
     pub(crate) unit_store: crate::units::store::Store,
     pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
-    /// Shadowed live units during world reload/clear (moved from `units::ffi::SHADOWED`).
-    pub(crate) unit_shadowed: Vec<(u32, usize)>,
-    /// Invalidated but still-referenced units (moved from `units::ffi::DYING`).
-    pub(crate) unit_dying: Vec<(u32, usize)>,
+    /// Live and deferred unit IDs, including overlapping generations during reload.
+    pub(crate) unit_ids: crate::units::ffi::UnitIds,
     /// Test-only unit sweep scratch point (moved from `units::unit_sweep::POINT`).
     pub(crate) sweep_point: [f32; 4],
     /// Test-only unit sweep producer unit ids per player (moved from `units::unit_sweep::PRODUCERS`).
@@ -248,8 +246,7 @@ impl Default for World {
             unit_players: crate::units::players::Players::new(),
             unit_store: crate::units::store::Store::new(),
             unit_diagnostics: Default::default(),
-            unit_shadowed: Vec::new(),
-            unit_dying: Vec::new(),
+            unit_ids: Default::default(),
             sweep_point: [0.0; 4],
             sweep_producers: Vec::new(),
             pending_towns: None,
@@ -299,6 +296,7 @@ impl World {
         self.groups.clear();
         self.patrol_groups.clear();
         let _ = self.units.drain_all();
+        self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();

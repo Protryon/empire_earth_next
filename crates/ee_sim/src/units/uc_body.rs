@@ -290,6 +290,12 @@ pub enum UcTypedOp<'a> {
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    /// Replace only this child, even if a broken link makes it look like the head.
+    fn replace_gate_child(&mut self, old: u64, player: i64, class: u64) -> u64 {
+        self.uc(crate::units::ucb_gate::EE_UNITS_UCB_REPLACE_UNIT, 0, 0, old, player, class as i64, &mut [0.0; 4])
+            as u64
+    }
+
     /// Record a formula while inputs and outputs are borrowed from the caller.
     fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
         record.commit();

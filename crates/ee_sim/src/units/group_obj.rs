@@ -1244,14 +1244,10 @@ pub fn velocity_less(a: &GroupUnit, b: &GroupUnit) -> bool {
     }
 }
 
-/// Whether the area outlines are shown (`sAreasShown`).
-static AREAS_SHOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 /// `ShowSelectionAreas()`: for the current player's selection, the area-effect range and continent of every built
 /// building of the type of the selection's first built building (not an airport) with an area effect; else the
 /// outlines cleared (once).
 pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
-    use std::sync::atomic::Ordering;
     let player = h.current_player();
     if player == 0 || g as u64 != h.selected_group_of(player) {
         return;
@@ -1268,9 +1264,8 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
         }
     }
     let Some((unit_type, radius)) = found else {
-        if AREAS_SHOWN.load(Ordering::Relaxed) {
+        if with_groups_mut(|g| std::mem::take(&mut g.areas_shown)) {
             h.clear_area_outlines();
-            AREAS_SHOWN.store(false, Ordering::Relaxed);
         }
         return;
     };
@@ -1299,7 +1294,7 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
         });
     }
     h.area_outlines(&areas, &continents);
-    AREAS_SHOWN.store(true, Ordering::Relaxed);
+    with_groups_mut(|g| g.areas_shown = true);
 }
 
 /// `RefreshSelectionAreas(unit)`: the outlines refreshed when the unit is a building.

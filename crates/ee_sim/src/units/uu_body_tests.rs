@@ -172,6 +172,16 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
 }
 
 #[test]
+fn a_detached_gate_child_does_not_replace_its_siblings() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, NEW_UNIT as i64)
+        .answer(EE_UNITS_UB_COMPLEX_OF, NEW_UNIT, NEW_UNIT as i64)
+        .answer(EE_UNITS_UB_COMPLEX_OF, UNIT, UNIT as i64);
+    assert_eq!(replace(&mut h, UNIT, 1, CLASS, false), NEW_UNIT);
+    assert!(h.find(EE_UNITS_UB_GATE_REPLACED).is_empty());
+}
+
+#[test]
 fn an_airport_site_sets_every_part_to_one_hit_point() {
     let mut h = Mock::default()
         .answer_c(EE_UNITS_UB_CLASS_OF_TYPE, UNIT_TYPE_AIRPORT, CLASS as i64)
