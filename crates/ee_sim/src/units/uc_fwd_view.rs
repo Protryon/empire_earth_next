@@ -437,20 +437,6 @@ pub(crate) fn fwd_view(
                 f[..3].copy_from_slice(&pt);
                 0
             }
-            (_, EE_UNITS_UC_R_UPGRADE_INIT) | (_, EE_UNITS_UC_R_UPGRADE_INIT_FINISH) => {
-                let cf = crate::world::game_hooks::with_world(|w| {
-                    let cid = w.upgrade(a)?.class_id()?;
-                    Some(w.class(cid)?.fields)
-                })?;
-                crate::world::unit_class_upgrade::with_upgrade_mut(a, |u| {
-                    if op == EE_UNITS_UC_R_UPGRADE_INIT {
-                        crate::units::stats::init(&mut u.fields, &cf);
-                    } else {
-                        crate::units::stats::init_finish(&mut u.fields, &cf);
-                    }
-                })?;
-                0
-            }
             (_, EE_UNITS_UCB_LINK_PART) => {
                 let (from, to) = (x.o()?.complex_unit_handle(), unit_of(x, b as u64)?.complex_unit_handle());
                 done(ee_units_cu_body(EE_UNITS_CU_DO_LINK_PART, p(from), to as i64, 0, 0))

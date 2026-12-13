@@ -2,6 +2,13 @@ use super::*;
 use crate::units::uc_mock::Mock;
 
 impl UcRestRust for Mock {
+    fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
+        let upgrade = upgrade.raw_u64();
+        // A media callback can reenter the World while resetting the upgrade.
+        assert!(crate::world::unit_class_upgrade::is_live_upgrade(upgrade));
+        self.log.push((-6, upgrade, slot as i64, value as i64));
+    }
+
     fn path_toward(&mut self, unit: u64, _from: [f32; 3], to: [f32; 3], snap: bool) {
         self.log.push((-3, unit, to[2] as i64, i64::from(snap)));
     }
@@ -235,11 +242,28 @@ fn the_base_ring_empties_the_list_unless_appending() {
 
 #[test]
 fn an_upgrade_copies_its_class_then_reapplies() {
+    use crate::world::unit_class_fields::{GraphicObjectHandle, SoundObjectHandle};
+    use crate::world::unit_class_upgrade::{new_upgrade, remove_upgrade};
+    let mut base = crate::world::UnitClass::new();
+    base.fields.mRange = 11.0;
+    base.fields.mScale = 1.5;
+    base.links.mModel = GraphicObjectHandle::from_raw(20);
+    base.links.mAcknowledgeSounds = [21, 22].map(SoundObjectHandle::from_raw);
+    base.links.mCreationSound = SoundObjectHandle::from_raw(23);
+    base.links.mDeathSound = SoundObjectHandle::from_raw(24);
+    base.links.mSelectionSounds = [25, 26].map(SoundObjectHandle::from_raw);
+    let (_classes, _) = crate::world::unit_class::install_test_classes(vec![Some(base)]);
+    let upgrade = new_upgrade(Some(crate::ids::ClassId::new(0)));
     let mut h = Mock::default();
-    upgrade_init(&mut h, 5);
-    assert_eq!(h.count(EE_UNITS_UC_R_UPGRADE_ACKNOWLEDGE), 2);
-    assert!(h.at(EE_UNITS_UC_R_UPGRADE_RANGE) < h.at(EE_UNITS_UC_R_UPGRADE_INIT));
-    assert!(h.at(EE_UNITS_UC_R_UPGRADE_REAPPLY) < h.at(EE_UNITS_UC_R_UPGRADE_INIT_FINISH));
+    upgrade_init(&mut h, upgrade);
+    assert_eq!(
+        h.args(-6),
+        [(1, 20), (4, 21), (5, 22), (2, 23), (3, 24), (6, 25), (7, 26)].map(|(slot, value)| (upgrade, slot, value))
+    );
+    assert_eq!(h.at(EE_UNITS_UC_R_UPGRADE_REAPPLY), 7);
+    let u = remove_upgrade(upgrade).unwrap();
+    assert_eq!((u.fields.mRange, u.fields.mScale), (11.0, 1.5));
+    assert!(u.fields.mIsInitialized);
 }
 
 #[test]
