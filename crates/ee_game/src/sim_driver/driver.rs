@@ -1496,6 +1496,7 @@ impl Driver {
 
     /// The driver starts before the game installs its World. Apply the hold to
     /// the registered recording before any startup activity can emit a record.
+    #[cfg(not(test))]
     pub(crate) fn prepare_recording(&self) {
         let hold = {
             let o = self.opt();
