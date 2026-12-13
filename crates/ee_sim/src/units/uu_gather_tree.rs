@@ -31,14 +31,8 @@ pub const EE_UNITS_GT_PLAYER: i32 = 13;
 pub const EE_UNITS_GT_IS_DROP_SITE: i32 = 14;
 /// complex unit `a`'s `CanTake(complex b, 3)`
 pub const EE_UNITS_GT_CAN_TAKE: i32 = 15;
-/// `gWorld.GetMap()->GetTile(c, d)`'s first unit node (`mUnits`), 0 off the map... see `MAP_TILE`
+/// The map tile at (c, d), or zero off the map.
 pub const EE_UNITS_GT_MAP_TILE: i32 = 19;
-/// tile `a`'s `mUnits`
-pub const EE_UNITS_GT_FIRST_NODE: i32 = 20;
-/// node `a`'s `mUnit`
-pub const EE_UNITS_GT_NODE_UNIT: i32 = 21;
-/// node `a`'s `mNext`
-pub const EE_UNITS_GT_NEXT_NODE: i32 = 22;
 /// complex unit `a`'s `CanGather(unit b, c, d, false, false)`
 pub const EE_UNITS_GT_CAN_GATHER: i32 = 23;
 /// complex unit `a`'s citizen class's `HasGatherPoint(a, unit b)` (its UCBD note)
@@ -55,6 +49,10 @@ const FAMILY_ANIMAL: i64 = 0x11;
 pub trait GtHost {
     /// Units near the tree in search order.
     fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64>;
+
+    /// The tile list in traversal order, detached before the first unit callback.
+    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64>;
+
     /// one statement (`EE_UNITS_GT_*`)
     fn gt(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64;
 }
@@ -119,9 +117,7 @@ pub fn gather_next_tree<H: GtHost + ?Sized>(h: &mut H, unit: u64, resource: u64)
         if map_tile == 0 {
             continue;
         }
-        let mut node = sa(h, EE_UNITS_GT_FIRST_NODE, map_tile) as u64;
-        while node != 0 {
-            let tree = sa(h, EE_UNITS_GT_NODE_UNIT, node) as u64;
+        for tree in h.snapshot_units(map_tile) {
             if tree != 0
                 && sa(h, EE_UNITS_GT_RESOURCE_TYPE, tree) == RESOURCE_WOOD
                 && h.gt(EE_UNITS_GT_CAN_GATHER, unit, tree, x, y) != 0
@@ -130,7 +126,6 @@ pub fn gather_next_tree<H: GtHost + ?Sized>(h: &mut H, unit: u64, resource: u64)
             {
                 return tree;
             }
-            node = sa(h, EE_UNITS_GT_NEXT_NODE, node) as u64;
         }
     }
     0
@@ -143,6 +138,10 @@ pub(crate) mod game {
     struct Game;
 
     impl GtHost for Game {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        }
+
         fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
             crate::units::uu_ffi::units_in_radius(center[0], center[1], radius)
         }
@@ -201,6 +200,11 @@ mod tests {
     }
 
     impl GtHost for Mock {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            assert_eq!(tile, 70);
+            vec![9]
+        }
+
         fn units_in_radius(&mut self, center: [f32; 2], radius: f32) -> Vec<u64> {
             self.queries.push((center, radius));
             std::mem::take(&mut self.nearby)
@@ -254,8 +258,6 @@ mod tests {
         h.by_cd.insert((EE_UNITS_GT_FOREST_ID, 10, 10), 4);
         h.by_cd.insert((EE_UNITS_GT_FOREST_ID, 7, 7), 4);
         h.by_cd.insert((EE_UNITS_GT_MAP_TILE, 7, 7), 70);
-        h.answers.insert((EE_UNITS_GT_FIRST_NODE, 70), 71);
-        h.answers.insert((EE_UNITS_GT_NODE_UNIT, 71), 9);
         h.answers.insert((EE_UNITS_GT_CAN_GATHER, UNIT), 1);
         h.answers.insert((EE_UNITS_GT_HAS_GATHER_POINT, UNIT), 1);
         assert_eq!(gather_next_tree(&mut h, UNIT, TREE), 9);

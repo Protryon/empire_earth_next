@@ -1443,11 +1443,7 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_MAP_TILE => map_tile(b, c),
         EE_UNITS_CU_TILE_TERRAIN => rec::with_tile_mut(a, |t| i64::from(t.terrain_type())).unwrap_or(0),
         EE_UNITS_CU_TILE_LEVEL => rec::with_tile_mut(a, |t| i64::from(t.ai_value())).unwrap_or(0),
-        EE_UNITS_CU_TILE_FIRST_NODE => {
-            rec::with_tile_mut(a, |t| crate::world::map::tile_cursor::first(t) as i64).unwrap_or(0)
-        }
-        EE_UNITS_CU_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
-        EE_UNITS_CU_NODE_COMPLEX => U(crate::world::map::tile_cursor::unit(a)).complex().0 as i64,
+        EE_UNITS_CU_UNIT_COMPLEX => U(a).complex().0 as i64,
         EE_UNITS_CU_GAME_TIME => game_time(),
         // the goal queues (Rust's: goals.rs; past the queues the C++ indexed unchecked)
         EE_UNITS_CU_S_NUM_GOAL_QUEUES | EE_UNITS_CU_GOAL_QUEUE_COUNT => goals::unit_queues(unit).len() as i64,
@@ -2307,10 +2303,6 @@ pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4
     let o = U(b);
     let v = match op {
         EE_UNITS_UH_MAP_TILE => map_tile(_c, _d),
-        EE_UNITS_UH_TILE_UNITS => {
-            rec::with_tile_mut(b, |t| crate::world::map::tile_cursor::first(t) as i64).unwrap_or(0)
-        }
-        EE_UNITS_UH_NODE_NEXT => crate::world::map::tile_cursor::next(b) as i64,
         EE_UNITS_UH_TILE_HEIGHT => {
             f[0] = rec::with_tile_mut(b, |t| t.height()).unwrap_or(0.0);
             0

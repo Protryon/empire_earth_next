@@ -53,12 +53,8 @@ pub const EE_UNITS_GHOST_SET_CAN_PLACE: i32 = 20;
 pub const EE_UNITS_GHOST_CAN_PLACE: i32 = 21;
 /// `mTransformation.SetOrientationYPR(the float of the bits b, 0.0f, 0.0f)`
 pub const EE_UNITS_GHOST_SET_YAW: i32 = 22;
-/// `gWorld.GetMap()->GetTile(b, c)` (the tile's first unit node: its `mUnits`; 0 without the tile)
-pub const EE_UNITS_GHOST_TILE_FIRST_NODE: i32 = 23;
-/// node `a`'s `mNext`
-pub const EE_UNITS_GHOST_NODE_NEXT: i32 = 24;
-/// node `a`'s unit is of the ghost's overlap set (`mUnit != NULL && gUnitSetManager.Contains(...type, mUnitSet)`)
-pub const EE_UNITS_GHOST_NODE_IN_SET: i32 = 25;
+/// unit `a` is of the ghost's overlap set (`mUnit != NULL && gUnitSetManager.Contains(...type, mUnitSet)`)
+pub const EE_UNITS_GHOST_UNIT_IN_SET: i32 = 25;
 /// `ee_units_uu_is_tile_unblocked(mPlayer, the type, gWorld.GetMap()->GetTile(b, c))`
 pub const EE_UNITS_GHOST_TILE_UNBLOCKED: i32 = 26;
 /// `gWorld.GetMap()->IsEdgeTile(b, c)`
@@ -113,8 +109,6 @@ pub const EE_UNITS_GHOST_SCRATCH_XY: i32 = 50;
 pub const EE_UNITS_GHOST_UNIT_TILE: i32 = 51;
 /// unit `a`'s `Dereference()`
 pub const EE_UNITS_GHOST_UNIT_DEREFERENCE: i32 = 52;
-/// node `a`'s `mUnit`
-pub const EE_UNITS_GHOST_NODE_UNIT: i32 = 53;
 /// unit `a`'s `mComplexUnit != NULL && mComplexUnit->mIsTinted`
 pub const EE_UNITS_GHOST_UNIT_TINTED: i32 = 54;
 /// unit `a`'s `mComplexUnit->mGateDirection`
@@ -165,6 +159,10 @@ const ROW: i64 = 12;
 
 /// The C++ statements of the bodies.
 pub trait GhostHost {
+    fn snapshot_units(&mut self, _x: i32, _y: i32) -> Vec<u64> {
+        Vec::new()
+    }
+
     /// one statement (`EE_UNITS_GHOST_*`) on the ghost `ghost` (0: none)
     fn ghost(&mut self, op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64;
 }
@@ -364,12 +362,13 @@ pub fn update_footprint<H: GhostHost + ?Sized>(h: &mut H, ghost: u64) {
     s.qb(EE_UNITS_GHOST_SET_CAN_PLACE, 0);
     let x = s.q(EE_UNITS_GHOST_TILE_X) - 1;
     let y = s.q(EE_UNITS_GHOST_TILE_Y) - 1;
-    let mut node = s.qbc(EE_UNITS_GHOST_TILE_FIRST_NODE, x, y) as u64;
-    while node != 0 && !s.yes(EE_UNITS_GHOST_CAN_PLACE) {
-        if s.qa(EE_UNITS_GHOST_NODE_IN_SET, node) != 0 {
+    for unit in s.h.snapshot_units(x as i32, y as i32) {
+        if s.yes(EE_UNITS_GHOST_CAN_PLACE) {
+            break;
+        }
+        if s.qa(EE_UNITS_GHOST_UNIT_IN_SET, unit) != 0 {
             s.qb(EE_UNITS_GHOST_SET_CAN_PLACE, 1);
         }
-        node = s.qa(EE_UNITS_GHOST_NODE_NEXT, node) as u64;
     }
     let can = s.yes(EE_UNITS_GHOST_CAN_PLACE);
     fill_inner(s, sq, can);
@@ -628,12 +627,11 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
         let middle = s.qb(EE_UNITS_GHOST_GHOST_AT, 1) as u64;
         let right = s.qb(EE_UNITS_GHOST_GHOST_AT, 2) as u64;
         if s.qbc(EE_UNITS_GHOST_TILE_EXISTS, x, y) != 0 {
-            let mut node = s.qbc(EE_UNITS_GHOST_TILE_FIRST_NODE, x, y) as u64;
-            let mut existing = if node != 0 { s.qa(EE_UNITS_GHOST_NODE_UNIT, node) as u64 } else { 0 };
-            while existing != 0 && s.qa(EE_UNITS_GHOST_UNIT_IS_WALL, existing) == 0 && node != 0 {
-                node = s.qa(EE_UNITS_GHOST_NODE_NEXT, node) as u64;
-                if node != 0 {
-                    existing = s.qa(EE_UNITS_GHOST_NODE_UNIT, node) as u64;
+            let mut existing = 0;
+            for unit in s.h.snapshot_units(x as i32, y as i32) {
+                existing = unit;
+                if existing == 0 || s.qa(EE_UNITS_GHOST_UNIT_IS_WALL, existing) != 0 {
+                    break;
                 }
             }
             if existing != 0
@@ -680,6 +678,14 @@ pub mod game {
     }
 
     impl GhostHost for Game {
+        fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
+            crate::units::host_fwd::with_map(|map| {
+                map.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot)
+            })
+            .flatten()
+            .unwrap_or_default()
+        }
+
         fn ghost(&mut self, op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             if let Some(v) = self.scratch.apply(op, ghost, a, b, c) {
                 return v;

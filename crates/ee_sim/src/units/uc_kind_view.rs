@@ -240,11 +240,6 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
             i64::from(o.complex_unit()?.is_built() && o.hit_points() > 0)
         }
         EE_UNITS_UCB_IS_TINTED => i64::from(o()?.complex_fields().mIsTinted),
-        EE_UNITS_UCB_TILE_NODES | EE_UNITS_UCB_TILE_UNITS => {
-            crate::units::rec::with_tile_mut(x.a, |tl| crate::world::map::tile_cursor::first(tl) as i64).unwrap_or(0)
-        }
-        EE_UNITS_UCB_GATE_NODE_UNIT | EE_UNITS_UCB_NODE_UNIT => crate::world::map::tile_cursor::unit(x.a) as i64,
-        EE_UNITS_UCB_GATE_NODE_NEXT | EE_UNITS_UCB_NODE_NEXT => crate::world::map::tile_cursor::next(x.a) as i64,
         EE_UNITS_UCB_TINTED_WALL => {
             let o = o()?;
             i64::from(

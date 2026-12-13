@@ -264,12 +264,10 @@ fn tile_clip_step(
                     result = if info.ai_value < 0 { water == 0 } else { water != 3 };
                 }
                 if result {
-                    let mut node = c.h.tile_unit_first(tile);
-                    while node != 0 {
-                        blocker = c.h.tile_unit(node);
+                    for unit in c.h.tile_units(tile) {
+                        blocker = unit;
                         result = c.h.passable_by(blocker, u.obj)
                             || (shore == Shore::Land && c.h.unbuilt_land_building(blocker));
-                        node = c.h.tile_unit_next(node);
                         if !result {
                             break;
                         }
@@ -923,9 +921,7 @@ pub(crate) fn sub_collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
             if tile == 0 {
                 continue;
             }
-            let mut node = c.h.tile_unit_first(tile);
-            while node != 0 {
-                let unit = c.h.tile_unit(node);
+            for unit in c.h.tile_units(tile) {
                 let other = c.h.unit_complex(unit);
                 let skip = unit == u.obj
                     || other == 0
@@ -948,7 +944,6 @@ pub(crate) fn sub_collide(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
                         break 'tiles;
                     }
                 }
-                node = c.h.tile_unit_next(node);
             }
         }
     }

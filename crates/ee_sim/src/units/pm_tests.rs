@@ -377,25 +377,8 @@ impl PmHost for World {
         let (x, y) = key_tile(tile);
         EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), ai_value: 0, height: 0.0 }
     }
-    fn tile_unit_first(&mut self, tile: u64) -> u64 {
-        let (x, y) = key_tile(tile);
-        if self.tiles[&(x, y)].1.is_empty() {
-            0
-        } else {
-            (tile << 8) + 1
-        }
-    }
-    fn tile_unit_next(&mut self, node: u64) -> u64 {
-        let (x, y) = key_tile(node >> 8);
-        if ((node & 0xff) as usize) < self.tiles[&(x, y)].1.len() {
-            node + 1
-        } else {
-            0
-        }
-    }
-    fn tile_unit(&mut self, node: u64) -> u64 {
-        let (x, y) = key_tile(node >> 8);
-        self.tiles[&(x, y)].1[(node & 0xff) as usize - 1]
+    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
+        self.tiles[&key_tile(tile)].1.clone()
     }
     fn is_edge_tile(&mut self, _x: i32, _y: i32) -> bool {
         false

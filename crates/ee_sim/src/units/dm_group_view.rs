@@ -107,10 +107,7 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     if let Some(v) = dop_plain(op, a, b) {
         return Some(v);
     }
-    if matches!(
-        op,
-        EE_UNITS_DM_PLAYER_ID | EE_UNITS_DM_SAVES_VIS_MAP | EE_UNITS_DM_TILE_FIRST_NODE | EE_UNITS_DM_TILE_VISIBILITY
-    ) {
+    if matches!(op, EE_UNITS_DM_PLAYER_ID | EE_UNITS_DM_SAVES_VIS_MAP | EE_UNITS_DM_TILE_VISIBILITY) {
         return crate::world::game_hooks::with_world(|w| match op {
             EE_UNITS_DM_PLAYER_ID => {
                 w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).map(|p| i64::from(p.raw_id()))
@@ -118,11 +115,6 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_DM_SAVES_VIS_MAP => {
                 w.player_id_of_addr(a as usize).and_then(|id| w.player(id)).map(|p| i64::from(p.rts.mSaveVisMap))
             }
-            EE_UNITS_DM_TILE_FIRST_NODE => Some(
-                w.map()
-                    .and_then(|m| m.array_index_of_handle(a).and_then(|idx| m.tile_by_array_index(idx as usize)))
-                    .map_or(0, |tl| crate::world::map::tile_cursor::first(tl) as i64),
-            ),
             _ => {
                 let m = w.map()?;
                 let idx = m.array_index_of_handle(a)?;
@@ -140,8 +132,6 @@ pub(crate) fn dm_plain(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
                 let w = w()?;
                 i64::from(w.player(w.current_player_index() as usize).map_or(0, |q| q.handle()) == a)
             }
-            EE_UNITS_DM_NODE_UNIT => crate::world::map::tile_cursor::unit(a) as i64,
-            EE_UNITS_DM_NODE_NEXT => crate::world::map::tile_cursor::next(a) as i64,
             EE_UNITS_DM_UNIT_TYPE => u()?.class()?.unit_type() as i64,
             EE_UNITS_DM_CLASS_FLAG => {
                 let k = &u()?.class()?.unit_class().fields;

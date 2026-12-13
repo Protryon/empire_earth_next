@@ -338,10 +338,6 @@ mod stubs {
         unreachable!("MapTile: no C++ in the tests")
     }
 
-    pub(crate) fn tile_units(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("TileUnits: no C++ in the tests")
-    }
-
     pub(crate) fn mesh_valid_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("MeshValidTile: no C++ in the tests")
     }
@@ -1721,17 +1717,6 @@ mod imp {
     pub(crate) fn map_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         map::map_tile(map::world_map(), l(a[0]) as i64, l(a[1]) as i64) as i64
-    }
-
-    /// `TileUnits`.
-    #[allow(unused_variables)]
-    pub(crate) fn tile_units(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        if p == 0 {
-            return 0;
-        }
-        // SAFETY: live `Tile`
-        ee_sim::world::map::tile_cursor::first(rec::at_head_mut(p, 0)) as i64
     }
 
     /// `MeshValidTile`.

@@ -9,6 +9,7 @@ type Answer = Box<dyn FnMut(u32, &mut SeaxArgs) -> isize>;
 
 /// Records every statement (op, p, q, the first integers) and answers it from the closure.
 struct Rec {
+    units: Vec<u64>,
     tool: ElevationTool,
     calls: Vec<(u32, usize, usize, [i32; 5])>,
     answer: Answer,
@@ -19,6 +20,7 @@ struct Rec {
 impl Rec {
     fn new(answer: impl FnMut(u32, &mut SeaxArgs) -> isize + 'static) -> Self {
         Rec {
+            units: Vec::new(),
             tool: ElevationTool::Hills,
             calls: Vec::new(),
             answer: Box::new(answer),
@@ -32,6 +34,11 @@ impl Rec {
 }
 
 impl SeaxHost for Rec {
+    fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
+        assert_eq!((x, y), (3, 4));
+        self.units.clone()
+    }
+
     fn elevation_tool(&self) -> ElevationTool {
         self.tool
     }
@@ -126,26 +133,22 @@ fn sea_elevation_mode_and_raise_through_the_longs() {
 
 #[test]
 fn tile_units_climb_to_the_first_part_and_reference_each() {
-    // tile (3, 4): nodes 1 -> 2; node 1's unit 11 (on a tile, parts 11 <- 12 <- 13 means 11's previous is 12, 12's 13),
-    // node 2's unit 21 (no tile node: not climbed)
+    // Only unit 11 is on a tile, so climb its parts to 13.
     let mut h = Rec::new(|op, a| match (op, a.p) {
-        (EE_SCREENS_SEAX_TILE_FIRST_NODE, 0) if a.i[..2] == [3, 4] => 1,
-        (EE_SCREENS_SEAX_NODE_NEXT, 1) => 2,
-        (EE_SCREENS_SEAX_NODE_UNIT, 1) => 11,
-        (EE_SCREENS_SEAX_NODE_UNIT, 2) => 21,
         (EE_SCREENS_SEAX_UNIT_ON_TILE, 11) => 1,
         (EE_SCREENS_SEAX_UNIT_PREVIOUS_PART, 11) => 12,
         (EE_SCREENS_SEAX_UNIT_PREVIOUS_PART, 12) => 13,
         (EE_SCREENS_SEAX_UNIT_PATH_POINT, 21) => 1,
         _ => 0,
     });
+    h.units = vec![11, 21];
     assert_eq!(tile_units(&mut h, 3, 4), [(13, false), (21, true)]);
     let refs: Vec<usize> = h.calls.iter().filter(|c| c.0 == EE_SCREENS_SEAX_UNIT_REFERENCE).map(|c| c.1).collect();
     assert_eq!(refs, [13, 21]);
     // off the map: nothing
     let mut none = Rec::new(|_, _| 0);
     assert!(tile_units(&mut none, 3, 4).is_empty());
-    assert_eq!(none.ops(), [EE_SCREENS_SEAX_TILE_FIRST_NODE]);
+    assert!(none.ops().is_empty());
 }
 
 #[test]

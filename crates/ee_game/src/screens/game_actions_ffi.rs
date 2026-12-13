@@ -213,19 +213,19 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             let enemies: [u32; 17] = current()?.player().saved.mEnemies;
             *enemies.get(i[1] as u32 as usize)? as i32 as i64
         }
-        // the tile p: IsVisibleTo(the current player); its unit list's first node, a node's next and unit
+        // the tile p: IsVisibleTo(the current player); its unit at a given index
         (EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_VISIBLE) => {
             let pl = current()?;
             // SAFETY: the case's object is a live tile
             let tile = { TileView::of(&token, p as u64) }?;
             (tile.visibility(pl.id() as usize) > 0 || pl.sees_all()) as i64
         }
-        _ if key == EE_SCREENS_GAH_T_FIRST => {
-            // SAFETY: live `Tile`
-            { TileView::of(&token, p as u64) }.map_or(0, |t| ee_sim::world::map::tile_cursor::first(t.as_tile()) as i64)
+        (EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_UNIT_AT) => {
+            let index = i[1].max(0) as usize;
+            TileView::of(&token, p as u64)
+                .and_then(|tile| tile.as_tile().units().get(index).copied())
+                .unwrap_or_default() as i64
         }
-        _ if key == EE_SCREENS_GAH_T_NEXT => ee_sim::world::map::tile_cursor::next(p as u64) as i64,
-        _ if key == EE_SCREENS_GAH_T_NODE_UNIT => ee_sim::world::map::tile_cursor::unit(p as u64) as i64,
         // the map: its presence, tile (i1, i2) (0 off the map), the tile p's height
         (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_EXISTS) => world.map().is_some() as i64,
         _ if key == EE_SCREENS_GAH_M_TILE_PTR => {

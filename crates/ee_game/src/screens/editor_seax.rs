@@ -56,10 +56,6 @@ pub const EE_SCREENS_SEAX_PLANT_CREATE: u32 = 3011;
 pub const EE_SCREENS_SEAX_LONG_SET: u32 = 3013;
 pub const EE_SCREENS_SEAX_LONG_GET: u32 = 3014;
 pub const EE_SCREENS_SEAX_RAISE: u32 = 3015;
-/// -> the first unit node at (i0, i1), a node's next and unit.
-pub const EE_SCREENS_SEAX_TILE_FIRST_NODE: u32 = 3017;
-pub const EE_SCREENS_SEAX_NODE_NEXT: u32 = 3018;
-pub const EE_SCREENS_SEAX_NODE_UNIT: u32 = 3019;
 /// The unit p (`EEUnit*`): -> on a tile's list; -> its complex unit's previous part (an `EEUnit*`); referenced;
 /// -> a path point; -> a resource; emptied; killed; taken from its player; released.
 pub const EE_SCREENS_SEAX_UNIT_ON_TILE: u32 = 3020;
@@ -317,6 +313,7 @@ impl SeaxArgs {
 
 /// The statements' host (`ee_screenscpp_seax`).
 pub trait SeaxHost {
+    fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64>;
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool;
     /// Assign the complete file name to one live elevation file spec.
     fn set_file(&mut self, spec: usize, file: &[u8]);
@@ -411,9 +408,8 @@ pub fn sea<H: SeaxHost + ?Sized>(h: &mut H, op: u32, i: &mut [i32; 6], f: &mut [
 /// in the tile's list order (the original `ee_screenscpp_sea_units`).
 pub fn tile_units<H: SeaxHost + ?Sized>(h: &mut H, x: i32, y: i32) -> Vec<(usize, bool)> {
     let mut out = Vec::new();
-    let mut node = c(h, EE_SCREENS_SEAX_TILE_FIRST_NODE, 0, 0, &[x, y]) as usize;
-    while node != 0 {
-        let mut unit = c(h, EE_SCREENS_SEAX_NODE_UNIT, node, 0, &[]) as usize;
+    for handle in h.snapshot_units(x, y) {
+        let mut unit = handle as usize;
         if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[]) != 0 {
             loop {
                 let previous = c(h, EE_SCREENS_SEAX_UNIT_PREVIOUS_PART, unit, 0, &[]) as usize;
@@ -426,7 +422,6 @@ pub fn tile_units<H: SeaxHost + ?Sized>(h: &mut H, x: i32, y: i32) -> Vec<(usize
         c(h, EE_SCREENS_SEAX_UNIT_REFERENCE, unit, 0, &[]);
         let path = c(h, EE_SCREENS_SEAX_UNIT_PATH_POINT, unit, 0, &[]) != 0;
         out.push((unit, path));
-        node = c(h, EE_SCREENS_SEAX_NODE_NEXT, node, 0, &[]) as usize;
     }
     out
 }

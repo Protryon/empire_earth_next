@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub tile_units: BTreeMap<u64, Vec<u64>>,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
     /// answers by op (any a)
@@ -30,6 +31,11 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn units_at(mut self, tile: u64, units: &[u64]) -> Self {
+        self.tile_units.insert(tile, units.to_vec());
+        self
+    }
+
     pub fn answer(mut self, op: i32, value: i64) -> Self {
         self.by_op.insert(op, value);
         self
@@ -64,6 +70,10 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+        self.tile_units.get(&tile).cloned().unwrap_or_default()
+    }
+
     fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
         use crate::combat::captured::UnitCapture;
         let (op, a, b) = match record {
