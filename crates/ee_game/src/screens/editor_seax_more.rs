@@ -13,12 +13,6 @@ use crate::screens::editor_place as pl;
 use crate::screens::editor_seax::*;
 use crate::screens::editor_whole as w;
 
-/// `EETerrainTable::Get(index)`: the loaded entry (the statements name a loaded terrain, as the C++ assumed).
-fn terrain<'a>(index: i32) -> &'a EeGameTerrain {
-    // SAFETY: a loaded terrain
-    unsafe { &*(ee_data::db_tables::terrains().at(index as u32 as usize) as *const EeGameTerrain) }
-}
-
 /// The editor's unit tab (`GetUnitTab()`).
 fn unit_tab() -> usize {
     use crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS;
@@ -30,8 +24,8 @@ fn unit_tab() -> usize {
 /// The statements answered here; None for the C++ host's.
 ///
 /// # Safety
-/// The operands are what the statement reads and writes (`i` eight integers).
-pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<isize> {
+/// The operands are what the statement reads and writes.
+pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
     use crate::screens::editor_unit_ffi::{
         EE_SCREENS_SEUN_GET_UNDER_MOUSE, EE_SCREENS_SEUN_SELECT, EE_SCREENS_SEUN_UPDATE_SELECTION,
     };
@@ -58,8 +52,7 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
     const DESELECT: u32 = SEU + a::EE_SCREENS_SEU_DESELECT;
     const UPDATE_SELECTION: u32 = SEU + a::EE_SCREENS_SEU_UPDATE_SELECTION;
     const SEU_POST: u32 = SEU + a::EE_SCREENS_SEU_POST;
-    // SAFETY: the statement's integers
-    let n = |k: usize| unsafe { *i.add(k) };
+    let n = |k: usize| i[k];
     let form = |what: u32, a: i32, p: usize| {
         calls::sefm_call(what, a, p, None);
     };
@@ -74,14 +67,23 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: *mut i32) -> Option<is
             0
         }
         // ---- the terrains
-        TERRAIN_CLASS => {
-            // SAFETY: the terrain's ambient classes (i1 an index among them)
-            unsafe { *terrain(n(0)).members.mUnitClasses.add(n(1) as i32 as u32 as usize) as i32 as isize }
+        TERRAIN_CLASS
+        | TERRAIN_AMBIENT
+        | EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY
+        | EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES
+        | EE_SCREENS_SEAX_TERRAIN_CHANCE => {
+            let entry = ee_data::db_tables::terrains().at(n(0) as u32 as usize).cast::<EeGameTerrain>();
+            // SAFETY: while the editor is active the loaded terrain table owns
+            // each non-null entry. Nothing borrows the row beyond this read.
+            let Some(terrain) = (unsafe { entry.as_ref() }) else { return Some(0) };
+            match op {
+                TERRAIN_CLASS => terrain.members.mUnitClasses[n(1) as u32 as usize] as isize,
+                TERRAIN_AMBIENT => (terrain.fields.mAmbientUnitChance > 0) as isize,
+                EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY => terrain.fields.mIsAmbientsOnly as isize,
+                EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES => terrain.members.mUnitClasses.len() as isize,
+                _ => terrain.fields.mAmbientUnitChance as isize,
+            }
         }
-        TERRAIN_AMBIENT => (terrain(n(0)).fields.mAmbientUnitChance > 0) as isize,
-        EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY => terrain(n(0)).fields.mIsAmbientsOnly as isize,
-        EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES => terrain(n(0)).members.mUnitClassCount as i32 as isize,
-        EE_SCREENS_SEAX_TERRAIN_CHANCE => terrain(n(0)).fields.mAmbientUnitChance as i32 as isize,
         // ---- the editor form and its unit tab
         EXIT_EDITOR => {
             form(EE_SCREENS_SEFM_EXIT_EDITOR, (n(0) != 0) as i32, 0);

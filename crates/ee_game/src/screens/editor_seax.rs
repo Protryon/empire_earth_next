@@ -289,14 +289,14 @@ pub const EE_SCREENS_SEAX_SEU: u32 = 4800;
 pub struct SeaxArgs {
     pub p: usize,
     pub q: usize,
-    pub t: [f32; 16],
+    pub t: GeTransformation,
     pub i: [i32; 8],
     pub f: [f32; 4],
 }
 
 impl SeaxArgs {
     fn new(p: usize, q: usize, ints: &[i32], floats: &[f32]) -> Self {
-        let mut a = SeaxArgs { p, q, t: [0.0; 16], i: [0; 8], f: [0.0; 4] };
+        let mut a = SeaxArgs { p, q, t: GeTransformation::default(), i: [0; 8], f: [0.0; 4] };
         a.i[..ints.len()].copy_from_slice(ints);
         a.f[..floats.len()].copy_from_slice(floats);
         a
@@ -326,26 +326,10 @@ fn cf<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, ints: &[i32], floats: 
 /// A statement over the transformation `t` (in and out) -> its result.
 fn ct<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, t: &mut GeTransformation, ints: &[i32]) -> isize {
     let mut a = SeaxArgs::new(p, 0, ints, &[]);
-    a.t = flat(t);
+    a.t = *t;
     let r = h.x(op, &mut a);
-    *t = unflat(&a.t);
+    *t = a.t;
     r
-}
-
-fn flat(t: &GeTransformation) -> [f32; 16] {
-    let mut out = [0.0; 16];
-    for (k, v) in out.iter_mut().enumerate() {
-        *v = t.m[k / 4][k % 4];
-    }
-    out
-}
-
-fn unflat(v: &[f32; 16]) -> GeTransformation {
-    let mut t = GeTransformation { m: [[0.0; 4]; 4] };
-    for (k, x) in v.iter().enumerate() {
-        t.m[k / 4][k % 4] = *x;
-    }
-    t
 }
 
 /// A unit removed as the bulldozer and the deletion remove it (a resource emptied first, killed, taken from its

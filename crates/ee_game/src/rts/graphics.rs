@@ -14,13 +14,87 @@
 //! caps the frame rate at that call by its return address (tools/harness/timeshim.py `RENDER_MAIN`).
 
 use core::ffi::{c_char, c_void};
-use core::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::rts::{EeCxxGeRasterizer, EeCxxGeSurface, EeCxxRtsMouse, EeCxxTsEvent, EeCxxTsThread};
 
-/// The graphics thread object's members (`ee/EEGraphics.h`: RTSGraphics' then EEGraphics' own), in the class's order:
-/// the class's only base.
+/// A new graphics worker starts paused. Post and acknowledge use the same
+/// state, independent of the mutable render record and its lifetime.
+struct PauseState {
+    paused: AtomicBool,
+    pause_pending: AtomicBool,
+    resume_pending: AtomicBool,
+}
+
+impl Default for PauseState {
+    fn default() -> Self {
+        Self { paused: true.into(), pause_pending: false.into(), resume_pending: false.into() }
+    }
+}
+
+impl PauseState {
+    fn paused(&self) -> bool {
+        self.paused.load(Ordering::Acquire)
+    }
+
+    /// Callers serialize requests on the queue. A conflicting request must
+    /// wait until the graphics thread has handled the previous one.
+    fn request(&self, pause: bool) -> bool {
+        let (pending, opposite) = if pause {
+            (&self.pause_pending, &self.resume_pending)
+        } else {
+            (&self.resume_pending, &self.pause_pending)
+        };
+        if opposite.load(Ordering::Acquire) {
+            return false;
+        }
+        pending.store(true, Ordering::Release);
+        true
+    }
+
+    fn acknowledge(&self, pause: bool) {
+        self.paused.store(pause, Ordering::Release);
+        let pending = if pause { &self.pause_pending } else { &self.resume_pending };
+        pending.store(false, Ordering::Release);
+    }
+}
+
+/// Hold the scheduler registration through a post. Removing this sender
+/// before freeing the platform handles also excludes late posts.
+struct GraphicsSender {
+    address: usize,
+    thread: Arc<ee_base::ts::EeTsThread>,
+    state: Arc<PauseState>,
+}
+
+static SENDER: Mutex<Option<GraphicsSender>> = Mutex::new(None);
+
+pub(crate) fn is_paused() -> bool {
+    SENDER.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|s| s.state.paused())
+}
+
+impl GraphicsSender {
+    fn post(&self, message: u32, (first, second): (usize, usize)) -> i32 {
+        self.thread.post(&ee_base::ts::PlatHost, message, first as *mut c_void, second as *mut c_void, true)
+    }
+}
+
+pub(crate) fn request_pause(pause: bool) -> i32 {
+    loop {
+        {
+            let slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
+            let Some(sender) = slot.as_ref() else { return ee_base::ts::EE_TS_NOT_FOUND };
+            if sender.state.request(pause) {
+                return sender.post(if pause { 0x402 } else { 0x403 }, (0, 0));
+            }
+        }
+        ee_base::plat_core::time::PlatSleep(1);
+    }
+}
+
+/// Graphics thread fields. The queue only shares the pause state.
+#[derive(Default)]
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeRtsGraphicsFields {
@@ -28,16 +102,11 @@ pub struct EeRtsGraphicsFields {
     pub mScreen: u32,
     /// message 0x40e: the overdraw display mode
     pub mShowOverdraw: bool,
-    /// (= true; volatile)
-    pub mIsPaused: bool,
-    /// PostResume waits for it to clear (volatile)
-    pub mIsPausePending: bool,
-    /// PostPause waits for it to clear (volatile)
-    pub mIsResumePending: bool,
     /// message 0x401: the thread ends
     pub mIsQuitting: bool,
     /// message 0x40a
     pub mIsSlowPlayback: bool,
+    pause: Arc<PauseState>,
     /// (named by the ctor's asserts)
     pub mThread: *mut EeCxxTsThread,
     pub mRasterizer: *mut EeCxxGeRasterizer,
@@ -54,8 +123,8 @@ pub struct EeRtsGraphicsFields {
     pub mRenderObjectCount: usize,
     /// (EEGraphics' own, named by its ctor's assert) PostMessage50AAndWait waits on it
     pub mMessageQueueDone: *mut EeCxxTsEvent,
-    /// message 0x502: FrameStarting and FrameDone lock the world by it (volatile)
-    pub mLockMode: i32,
+    /// message 0x502: FrameStarting and FrameDone lock the world by it
+    pub mLockMode: AtomicI32,
 }
 
 ee_base::cpp_shims! {
@@ -119,7 +188,6 @@ pub trait GraphicsPlat {
     fn thread_receive(&mut self, thread: *mut c_void, message: &mut u32, first: &mut usize, second: &mut usize) -> i32;
     fn fp_precision24(&mut self);
     fn fp_check24(&mut self);
-    fn sleep(&mut self, milliseconds: u32);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
 }
 
@@ -209,14 +277,6 @@ const MESSAGE_QUIT: u32 = 0x401;
 fn gf<'a, C: GraphicsCpp>(c: &mut C, graphics: usize) -> &'a mut EeRtsGraphicsFields {
     crate::gamecpp::records::at_head_mut(c.fields(graphics) as usize, 0)
 }
-fn vol_read<T: Copy>(r: &T) -> T {
-    // SAFETY: live volatile graphics record field
-    unsafe { read_volatile(addr_of!(*r)) }
-}
-fn vol_write<T>(r: &mut T, v: T) {
-    // SAFETY: live volatile graphics record field
-    unsafe { write_volatile(addr_of_mut!(*r), v) }
-}
 
 /// `RTSGraphics::RTSGraphics`: the events, the members, the thread (waited for).
 #[allow(clippy::too_many_arguments)]
@@ -244,24 +304,30 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
     set_surface(c, graphics, surface);
     c.set_mouse(graphics, mouse);
     f.mScreen = screen;
-    f.mIsPaused = true;
+    f.pause = Arc::default();
     f.mIsQuitting = false;
-    f.mIsPausePending = false;
-    f.mIsResumePending = false;
     f.mIsSlowPlayback = false;
     f.mShowOverdraw = false;
     // the render objects' list empty and EEGraphics' own members cleared before the thread starts (the C++
     // object's record is not zeroed; EEGraphics' constructor body, gamecpp render_to.rs, makes the event)
     f.mRenderObjectCount = 0;
     f.mMessageQueueDone = core::ptr::null_mut();
-    vol_write(&mut f.mLockMode, 0);
+    f.mLockMode.store(0, Ordering::Release);
+    let created = f.mThreadCreated.cast();
+    #[cfg(not(test))]
+    let state = Arc::clone(&f.pause);
     let r = p.thread_new(&mut f.mThread, graphics);
     let thread = f.mThread.cast();
     p.verify(r == OK, 111, b"TSScheduler::CreateThread(this->mThread, RTSGraphics::Main, (void*)this) == keseOK");
     let r = p.thread_set_priority(thread, priority);
     p.verify(r == OK, 112, b"this->mThread->SetPriority(inThreadPriority) == keseOK");
-    p.event_wait(f.mThreadCreated.cast());
+    p.event_wait(created);
     p.thread_set_name(thread, c.thread_name());
+    #[cfg(not(test))]
+    {
+        let thread = ee_base::ts::SCHEDULER.lookup(thread.cast()).expect("registered graphics thread");
+        *SENDER.lock().unwrap_or_else(|e| e.into_inner()) = Some(GraphicsSender { address: graphics, thread, state });
+    }
 }
 
 /// `RTSGraphics::~RTSGraphics` destroys the events and the thread.
@@ -326,7 +392,7 @@ fn next_frame(c: &mut impl GraphicsCpp, f: &EeRtsGraphicsFields, redraw: &Redraw
     // StartLoading can arrive while the joining player still has the connect dialog open.
     // Once we acknowledge Pause, the UI thread can deactivate the rasterizer and replace
     // its screens. The lobby renderer must leave them alone until Resume.
-    if vol_read(&f.mIsPaused) || vol_read(&f.mIsQuitting) || c.sim_mode() || !redraw.take() {
+    if f.pause.paused() || f.mIsQuitting || c.sim_mode() || !redraw.take() {
         return None;
     }
     Some(if c.lobby_shown() { Frame::Lobby } else { Frame::Game })
@@ -337,7 +403,7 @@ fn next_frame(c: &mut impl GraphicsCpp, f: &EeRtsGraphicsFields, redraw: &Redraw
 /// minimized. Only normal game and lobby frames are paced by window redraws.
 pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) -> bool {
     let f = gf(c, graphics);
-    if vol_read(&f.mIsQuitting) {
+    if f.mIsQuitting {
         crate::iced_ui::release_graphics_runtime();
         p.event_set(f.mThreadDone.cast());
         return false;
@@ -348,6 +414,8 @@ pub fn main_pass<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics
     if r == OK {
         c.handle_message(graphics, message, first, second);
     }
+    // The message handler may have mutated the graphics record.
+    let f = gf(c, graphics);
     match next_frame(c, f, &REDRAW) {
         None => {}
         Some(Frame::Game) => {
@@ -403,14 +471,8 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: usize, message: u32, 
             let r = c.rasterizer(graphics);
             c.raster_vsync(r, on, f.mScreen)
         }
-        0x402 => {
-            vol_write(&mut f.mIsPausePending, false);
-            vol_write(&mut f.mIsPaused, true);
-        }
-        0x403 => {
-            vol_write(&mut f.mIsResumePending, false);
-            vol_write(&mut f.mIsPaused, false);
-        }
+        0x402 => f.pause.acknowledge(true),
+        0x403 => f.pause.acknowledge(false),
         0x404 => c.objects_push(graphics, first),
         0x405 => c.objects_pop(graphics),
         0x406 => c.objects_clear(graphics),
@@ -507,31 +569,11 @@ pub fn objects_pass<C: GraphicsCpp>(c: &mut C, graphics: usize, which: u32) {
     }
 }
 
-/// `RTSGraphics::PostPause`: once a pending resume is handled, the pause pending and posted (0x402).
-pub fn post_pause<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) -> i32 {
-    let f = gf(c, graphics);
-    while vol_read(&f.mIsResumePending) {
-        p.sleep(1);
-    }
-    vol_write(&mut f.mIsPausePending, true);
-    p.thread_post(f.mThread.cast(), 0x402, 0, 0)
-}
-
 /// `RTSGraphics::Shutdown`: the quit posted, then waited for.
 pub fn shutdown<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
     let f = gf(c, graphics);
     p.thread_post(f.mThread.cast(), MESSAGE_QUIT, 0, 0);
     p.event_wait(f.mThreadDone.cast());
-}
-
-/// `RTSGraphics::PostResume`: once a pending pause is handled, the resume pending and posted (0x403).
-pub fn post_resume<C: GraphicsCpp, P: GraphicsPlat>(c: &mut C, p: &mut P, graphics: usize) {
-    let f = gf(c, graphics);
-    while vol_read(&f.mIsPausePending) {
-        p.sleep(1);
-    }
-    vol_write(&mut f.mIsResumePending, true);
-    p.thread_post(f.mThread.cast(), 0x403, 0, 0);
 }
 
 /// Select the render target. The pointer is composited by the renderer, so no secondary
@@ -615,9 +657,6 @@ impl GraphicsPlat for Plat {
             ee_base::util::ee_util_fp_set_rounding(0);
         }
     }
-    fn sleep(&mut self, milliseconds: u32) {
-        ee_base::plat_core::time::PlatSleep(milliseconds);
-    }
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]) {
         if !ok {
             ee_base::error::verify_bytes(b"C:\\EEX\\RTS Engine\\Graphics\\RTSGraphics.cpp", line, expression);
@@ -669,6 +708,7 @@ pub fn construct_direct(graphics: usize, rasterizer: usize, screen: u32, mouse: 
 /// `EEGraphics::~EEGraphics`: the game's teardown, then RTSGraphics'.
 #[cfg(not(test))]
 pub fn destruct_direct(graphics: usize) {
+    SENDER.lock().unwrap_or_else(|e| e.into_inner()).take_if(|s| s.address == graphics);
     crate::gamecpp::render_to::ee_gamecpp_gfx_destruct(graphics as *mut c_void);
     destruct(&mut Ffi, &mut Plat, graphics)
 }
@@ -682,19 +722,11 @@ pub fn restore_surfaces_direct(graphics: usize) -> i32 {
 }
 
 /// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.
-#[cfg(not(test))]
 pub(crate) fn post_direct(graphics: usize, message: u32, params: (usize, usize)) -> i32 {
-    let f = gf(&mut Ffi, graphics);
-    Plat.thread_post(f.mThread.cast(), message, params.0, params.1)
-}
-
-/// A message posted to the graphics thread (`mThread->Post(message, first, second, true)`); the post's result.
-///
-/// # Safety
-/// `graphics` is the live object.
-#[cfg(not(test))]
-pub unsafe fn post(graphics: *mut c_void, message: u32, first: usize, second: usize) -> i32 {
-    post_direct(graphics as usize, message, (first, second))
+    let slot = SENDER.lock().unwrap_or_else(|e| e.into_inner());
+    slot.as_ref()
+        .filter(|sender| sender.address == graphics)
+        .map_or(ee_base::ts::EE_TS_NOT_FOUND, |sender| sender.post(message, params))
 }
 
 /// `RTSGraphics::HandleMessage` (the game's, gamecpp graphics.rs, passes it the engine's messages).
@@ -715,28 +747,10 @@ pub fn objects_pass_direct(graphics: usize, which: u32) {
     objects_pass(&mut Ffi, graphics, which)
 }
 
-/// `RTSGraphics::PostPause`.
-///
-/// # Safety
-/// `graphics` is the live object.
-#[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_post_pause(graphics: *mut c_void) -> i32 {
-    post_pause(&mut Ffi, &mut Plat, graphics as usize)
-}
-
 /// `RTSGraphics::Shutdown`.
 #[cfg(not(test))]
 pub fn shutdown_direct(graphics: usize) {
     shutdown(&mut Ffi, &mut Plat, graphics)
-}
-
-/// `RTSGraphics::PostResume`.
-///
-/// # Safety
-/// `graphics` is the live object.
-#[cfg(not(test))]
-pub unsafe fn ee_rts_graphics_post_resume(graphics: *mut c_void) {
-    post_resume(&mut Ffi, &mut Plat, graphics as usize)
 }
 
 /// `RTSGraphics::SetSurface`.
@@ -754,9 +768,7 @@ mod tests {
         Box::new(EeRtsGraphicsFields {
             mScreen: 2,
             mShowOverdraw: false,
-            mIsPaused: true,
-            mIsPausePending: false,
-            mIsResumePending: false,
+            pause: Arc::default(),
             mIsQuitting: false,
             mIsSlowPlayback: false,
             mThread: core::ptr::null_mut(),
@@ -769,7 +781,7 @@ mod tests {
             mRenderObjects: [0; 16],
             mRenderObjectCount: 0,
             mMessageQueueDone: core::ptr::null_mut(),
-            mLockMode: 0,
+            mLockMode: 0.into(),
         })
     }
 
@@ -780,6 +792,30 @@ mod tests {
         c.answer("surface", &[0x80; 64]);
         c.answer("mouse", &[0x90; 64]);
         c
+    }
+
+    #[test]
+    fn unregistered_graphics_rejects_posts_without_touching_a_thread() {
+        assert_eq!(post_direct(0, 0x407, (0, 0)), ee_base::ts::EE_TS_NOT_FOUND);
+        assert_eq!(request_pause(true), ee_base::ts::EE_TS_NOT_FOUND);
+        assert!(!is_paused());
+    }
+
+    #[test]
+    fn opposite_requests_wait_for_the_graphics_thread_to_acknowledge() {
+        let mut f = record();
+        let mut c = fake(&mut f);
+        let pause = Arc::clone(&f.pause);
+        assert!(pause.paused());
+        assert!(pause.request(false));
+        assert!(!pause.request(true));
+        handle_message(&mut c, 1, 0x403, 0, 0);
+        assert!(!pause.paused());
+        assert!(pause.request(true));
+        assert!(!pause.request(false));
+        handle_message(&mut c, 1, 0x402, 0, 0);
+        assert!(pause.paused());
+        assert!(pause.request(false));
     }
 
     #[test]
@@ -844,7 +880,7 @@ mod tests {
         handle_message(&mut c, 1, 0x40e, 7, 0);
         handle_message(&mut c, 1, 0x407, 0x71, 5);
         handle_message(&mut c, 1, 0x401, 0, 0);
-        assert!(!f.mIsPaused);
+        assert!(!f.pause.paused());
         assert!(f.mShowOverdraw);
         assert_eq!(f.mScreen, 5);
         assert!(f.mIsQuitting);

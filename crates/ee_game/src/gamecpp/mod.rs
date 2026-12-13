@@ -325,8 +325,6 @@ enum HostCmd<'a> {
     TsThreadPost(*mut std::ffi::c_void, u32, P, P),
     PathFindFile(P, *const std::ffi::c_char, &'a mut *mut std::ffi::c_void),
     PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
-    #[cfg(not(test))]
-    GfxResumePause(bool),
     TexpackSet(*const std::ffi::c_char, u32, u32),
     PlatConfigSetInt(*const std::ffi::c_char, *const std::ffi::c_char, i32),
     CampaignLoad(P, P, P),
@@ -499,15 +497,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::plat_core::message::PlatMessageShow(title, text, flags);
                 0
             }
-            #[cfg(not(test))]
-            HostCmd::GfxResumePause(resume) => {
-                if resume {
-                    crate::rts::graphics::ee_rts_graphics_post_resume(globals::get!(gGraphics));
-                } else {
-                    crate::rts::graphics::ee_rts_graphics_post_pause(globals::get!(gGraphics));
-                }
-                0
-            }
             HostCmd::TexpackSet(dir, shift, drop) => {
                 ee_render::ge::manager_ffi::ee_ge_texpack_set(dir, shift as i32, drop as i32);
                 0
@@ -589,7 +578,7 @@ pub(crate) fn plat_message_show(title: *const std::ffi::c_char, text: *const std
 }
 pub(crate) fn gfx_resume_pause(resume: bool) {
     #[cfg(not(test))]
-    exec_host(HostCmd::GfxResumePause(resume));
+    crate::rts::graphics::request_pause(!resume);
     #[cfg(test)]
     let _ = resume;
 }
@@ -1443,14 +1432,6 @@ pub(crate) fn cppobj_counted<T>(p: usize) -> *mut T {
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn cppobj_plain<T>(p: usize) -> *mut T {
     core::ptr::with_exposed_provenance_mut(exec_host(HostCmd::CppObjPlain(p)) as usize)
-}
-
-/// Reclaims a leaked boxed slice `[T]` (no-op if null).
-pub(crate) fn free_boxed_slice<T>(ptr: *mut T, len: usize) {
-    if !ptr.is_null() {
-        // SAFETY: `ptr` was created from `Box<[T]>` of length `len`
-        unsafe { drop(Box::from_raw(core::ptr::slice_from_raw_parts_mut(ptr, len))) };
-    }
 }
 
 /// Draws queued graphic effects of `kind` (`ee_gfx_effect_queues_draw`).

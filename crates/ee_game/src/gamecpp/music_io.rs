@@ -3,8 +3,10 @@
 //! `ee_audio::sound::music` via a direct [`ee_audio::sound::music::Host`] implementation.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
+use crate::preload_media::EeGameMusicObject;
 use std::ffi::c_void;
 use std::ptr::{addr_of, addr_of_mut, read_volatile, write_volatile};
+use std::sync::Arc;
 
 use ee_audio::sound::conductor::Score;
 use ee_audio::sound::conductorobj;
@@ -54,11 +56,6 @@ fn conductor(manager: *mut c_void) -> usize {
     members_mut(manager).mConductor as usize
 }
 
-fn song_obj<'a>(s: Song) -> &'a crate::preload_media::EeGameMusicObject {
-    // SAFETY: a live music object from `preload_media`
-    super::records::at_head_mut::<crate::preload_media::EeGameMusicObject>(s.0, 0)
-}
-
 fn verify(ok: bool, line: u32, expression: &'static [u8]) {
     if !ok {
         let s = std::str::from_utf8(expression).unwrap_or("");
@@ -79,9 +76,27 @@ const EVENT_EXPRESSIONS: [&[u8]; 7] = [
 
 struct MusicHost {
     manager: *mut c_void,
+    // A transition draws the next song before unloading the old one. Keep both
+    // alive until the step completes, even when the database is being cleared.
+    tracks: Vec<Arc<EeGameMusicObject>>,
 }
 
 impl MusicHost {
+    fn new(manager: *mut c_void) -> Self {
+        Self { manager, tracks: Vec::new() }
+    }
+
+    fn track(&self, song: Song) -> &EeGameMusicObject {
+        self.tracks.iter().find(|t| t.handle() == song.0).expect("song selected by this music thread")
+    }
+
+    fn step(&mut self, result: i32, elapsed: u32) -> bool {
+        let done = music::step(self, result, elapsed);
+        let selected = self.music();
+        self.tracks.retain(|t| Some(Song(t.handle())) == selected);
+        done
+    }
+
     fn volatile_time(p: *mut u32, set: Option<u32>) -> u32 {
         // SAFETY: live volatile field on music manager
         unsafe {
@@ -183,20 +198,24 @@ impl Host for MusicHost {
         ee_base::plat_core::time::PlatSleep(ms);
     }
     fn random_song(&mut self, epoch: i32) -> Option<Song> {
-        let p = crate::preload_media::ee_musiccpp_random_song(epoch) as usize;
-        (p != 0).then_some(Song(p))
+        let track = crate::preload_media::random_song(epoch)?;
+        let song = Song(track.handle());
+        if !self.tracks.iter().any(|t| t.handle() == song.0) {
+            self.tracks.push(track);
+        }
+        Some(song)
     }
     fn song_load(&mut self, s: Song) {
-        crate::preload_media::music_load_score(s.0);
+        self.track(s).load();
     }
     fn song_score_id(&self, s: Song) -> i32 {
-        song_obj(s).mScoreID
+        self.track(s).score_id()
     }
     fn song_unload(&mut self, s: Song) -> i32 {
-        crate::preload_media::music_unload_score(s.0)
+        self.track(s).unload()
     }
     fn song_reverb(&self, s: Song) -> [f32; 4] {
-        let f = &song_obj(s).fields;
+        let f = &self.track(s).fields;
         [f.mReverbGain, f.mReverbHighFreqRTRatio, f.mReverbMix, f.mReverbTime]
     }
     fn volume(&self) -> f32 {
@@ -237,7 +256,7 @@ impl Host for MusicHost {
 /// `SetIntensity`'s rule (the caller sets the event after it).
 #[cfg(not(test))]
 pub(crate) fn request_intensity(manager: *mut c_void, intensity: u32) {
-    music::request_intensity(&mut MusicHost { manager }, intensity);
+    music::request_intensity(&mut MusicHost::new(manager), intensity);
 }
 
 /// The constructor: no song, intensity 0, ten minutes to the next song, the generator seeded with the time, the
@@ -297,6 +316,7 @@ pub unsafe fn ee_gamecpp_music_destroy(manager: *mut c_void) {
 pub unsafe fn ee_gamecpp_music_main(manager: *mut c_void) -> u32 {
     let m = members(manager);
     let mut last = ee_base::time::ee_time_get();
+    let mut host = MusicHost::new(manager);
     ts::ee_ts_event_set((*m).mEvents[CREATED]);
     let events: [&EeTsEvent; WAKE_UPS] = std::array::from_fn(|k| &*((*m).mEvents[EXIT + k] as *const EeTsEvent));
     ee_base::util::fp::ee_util_fp_set_precision(PRECISION_53);
@@ -312,7 +332,7 @@ pub unsafe fn ee_gamecpp_music_main(manager: *mut c_void) -> u32 {
         let now = ee_base::time::ee_time_get();
         let elapsed = now.wrapping_sub(last);
         last = now;
-        if music::step(&mut MusicHost { manager }, result, elapsed) {
+        if host.step(result, elapsed) {
             break;
         }
     }

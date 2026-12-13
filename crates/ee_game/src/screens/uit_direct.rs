@@ -148,24 +148,14 @@ pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
     }
 }
 /// The status box call's unit (`(int64_t)mUnit`).
-pub(crate) fn status_box_unit(call: Cpp) -> i64 {
-    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
-    unsafe { (*call.cast::<BoxCall>()).mUnit as i64 }
+pub(crate) fn status_box_unit(call: &BoxCallHead) -> i64 {
+    call.o.mUnit as i64
 }
 // ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
 
-use crate::rts::graphics::EeRtsGraphicsFields;
+use crate::rts::graphics::is_paused as graphics_paused;
 use crate::rts::mouse::EeRtsMouseFields;
-
-/// `gGraphics->mIsPaused`, read afresh (the graphics thread writes it; ResumeGraphics polls it).
-fn graphics_paused() -> bool {
-    // SAFETY: the game's graphics object (the UI thread's calls run while it lives); the member is its record's
-    unsafe {
-        let f = crate::gamecpp::globals::get!(gGraphics).cast::<EeRtsGraphicsFields>();
-        core::ptr::read_volatile(core::ptr::addr_of!((*f).mIsPaused).cast::<u8>()) != 0
-    }
-}
 
 /// `gMouse`'s record `f` over `e`.
 pub(crate) fn with_mouse<R>(e: impl FnOnce(&mut EeRtsMouseFields) -> R) -> R {

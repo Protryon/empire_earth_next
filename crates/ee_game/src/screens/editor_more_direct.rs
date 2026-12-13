@@ -230,7 +230,12 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
 
 /// The load thread's and the text actions' statements (were `ee_screenscpp_seltx` cases: p1 the terrain or the file
 /// spec, p2 a text of a2 bytes); None for the C++ host's.
-pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
+pub(crate) fn seltx(
+    op: u32,
+    p: [usize; 2],
+    a: [i64; 2],
+    transfer: crate::screens::editor_selt::Transfer<'_>,
+) -> Option<i64> {
     use crate::screens::editor_selt::*;
     use ee_base::fs::spec::EeFsSpec;
     // `EETerrainTable::Get(a0)`: the loaded entry, 0 past the table's end or for a negative id
@@ -250,7 +255,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             EE_SCREENS_SELTX_POST_TEXT => {
                 let lt = &*(cptr::<crate::screens::editor_selt_direct::EeScreensSeLoadThread>(p[0] as usize));
                 let act = lt.mChangeLoadText as *mut ActionWithText;
-                let text = core::slice::from_raw_parts(cptr::<u8>(p[2]), a[2].max(0) as usize);
+                let Transfer::Text(text) = transfer else { return None };
                 (*act).text.assign_bytes(text);
                 crate::screens::es_direct::post_action(lt.mChangeLoadText);
                 0
@@ -276,15 +281,20 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             }
             EE_SCREENS_SELTX_FEOF => (libc::feof((*spec).stream as *mut libc::FILE) != 0) as i64,
             EE_SCREENS_SELTX_FGETS => {
-                (!libc::fgets(ptr::<c_char>(p[2] as usize), a[3] as c_int, (*spec).stream as *mut libc::FILE).is_null())
-                    as i64
+                let Transfer::Line(line) = transfer else { return None };
+                (!libc::fgets(
+                    line.as_mut_ptr().cast::<c_char>(),
+                    line.len() as c_int,
+                    (*spec).stream as *mut libc::FILE,
+                )
+                .is_null()) as i64
             }
             EE_SCREENS_SELTX_WRITE_HEADER => {
                 libc::fprintf((*spec).stream as *mut libc::FILE, c"{Version_%d}\n\n".as_ptr(), a[0] as i32) as u32
                     as i64
             }
             EE_SCREENS_SELTX_MESSAGE | EE_SCREENS_SELTX_FORM_MESSAGE => {
-                let bytes = core::slice::from_raw_parts(cptr::<u8>(p[2] as usize), a[2].max(0) as usize);
+                let Transfer::Text(bytes) = transfer else { return None };
                 crate::gamecpp::server_direct::error_display(
                     crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE,
                     bytes,
@@ -296,7 +306,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCREENS_SELTX_QUESTION | EE_SCREENS_SELTX_FORM_QUESTION => {
-                let bytes = core::slice::from_raw_parts(cptr::<u8>(p[2] as usize), a[2].max(0) as usize);
+                let Transfer::Text(bytes) = transfer else { return None };
                 let cb = qa_callback(crate::screens::question_answers_ffi::EE_SCREENS_QA_SEIA, u32::from(a[0] != 0));
                 crate::gamecpp::server_direct::error_display(
                     crate::screens::dialog::EE_SCREENS_DIALOG_QUESTION,
@@ -316,10 +326,12 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             EE_SCREENS_SELTX_TERRAIN => terrain(a[0]) as usize as i64,
             EE_SCREENS_SELTX_TERRAIN_NAME_ID => (*terrain(a[0])).fields.mNameID as i64,
             EE_SCREENS_SELTX_TERRAIN_CLASSES => {
-                (*(cptr::<EeGameTerrain>(p[1] as usize))).members.mUnitClassCount as i64
+                let terrain = &*cptr::<EeGameTerrain>(p[1] as usize);
+                terrain.members.mUnitClasses.len() as i64
             }
             EE_SCREENS_SELTX_TERRAIN_CLASS => {
-                *(*(cptr::<EeGameTerrain>(p[1] as usize))).members.mUnitClasses.add(a[0] as u32 as usize) as i64
+                let terrain = &*cptr::<EeGameTerrain>(p[1] as usize);
+                terrain.members.mUnitClasses[a[0] as u32 as usize] as i64
             }
             EE_SCREENS_SELTX_FOPEN_W => ee_base::fs::cppfile::ee_fs_file_fopen(spec, c"w".as_ptr()) as i64,
             EE_SCREENS_SELTX_FOPEN_R => ee_base::fs::cppfile::ee_fs_file_fopen(spec, c"r".as_ptr()) as i64,
@@ -332,11 +344,7 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                 is_land_building(p[1]) as i64
             }
             EE_SCREENS_SELTX_SPEC_FILE => {
-                // `SetFile(text)`: the text p2's a2 bytes
-                let data = cptr::<u8>(p[2]);
-                // SAFETY: the editor passes a2 readable bytes at p2 for this operation.
-                let bytes =
-                    if data.is_null() || a[2] <= 0 { &[] } else { core::slice::from_raw_parts(data, a[2] as usize) };
+                let Transfer::Text(bytes) = transfer else { return None };
                 let t = crate::screens::game_cpp::EeScreensShimText::of(bytes);
                 crate::screens::fs_direct::spec_set_file(p[1], t);
                 0
@@ -388,24 +396,14 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
             }
             EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {
                 let tab = &mut *(ptr::<EeScreensSeUnitParts>(p[1] as usize));
-                let mut call: crate::screens::hud_direct::FormCallHead = core::mem::zeroed();
+                let mut call = crate::screens::hud_direct::FormCallHead::default();
                 call.o.mForm = super::ui_objects::main_game_form();
                 if op == EE_SCREENS_SEUNX_GATE_UPDATE {
                     call.o.mGate = core::ptr::from_mut(&mut tab.mBuildGate).cast();
-                    crate::screens::main_form_ffi::ee_screens_gate_update(
-                        core::ptr::from_mut(&mut call).cast(),
-                        &mut tab.mBuildGate,
-                        f[0],
-                        f[1],
-                    );
+                    crate::screens::main_form_ffi::ee_screens_gate_update(&mut call, &mut tab.mBuildGate, f[0], f[1]);
                 } else {
                     call.o.mWall = core::ptr::from_mut(&mut tab.mBuildWall).cast();
-                    crate::screens::main_form_ffi::ee_screens_wall_update(
-                        core::ptr::from_mut(&mut call).cast(),
-                        &mut tab.mBuildWall,
-                        f[0],
-                        f[1],
-                    );
+                    crate::screens::main_form_ffi::ee_screens_wall_update(&mut call, &mut tab.mBuildWall, f[0], f[1]);
                 }
             }
             _ => return None,
@@ -418,20 +416,15 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &[i32; 4], f: &[f32; 4]) -> Optio
 pub(crate) fn unit_status(unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
     let mut fields = crate::screens::main_form_fields::EeScreensStatusBoxFields::default();
     let mut model = crate::iced_ui::hud_model::HudModel::default();
-    // SAFETY: Fill reads the selected unit under the world guard, keeps no pointers
-    // to the local fields or call, and the temporary text is freed once.
-    unsafe {
-        let mut call = crate::screens::hud_direct::BoxCallHead {
-            o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
-                mBox: core::ptr::from_mut(&mut fields).cast(),
-                mUnit: ptr::<c_void>(unit),
-                mComplex: core::ptr::null_mut(),
-            },
-            text: EeUWideStringObj::from_bytes(b""),
-        };
-        crate::screens::status_box_ffi::fill_editor(core::ptr::from_mut(&mut call).cast(), unit != 0, &mut model);
-        call.text.free();
-    }
+    let mut call = crate::screens::hud_direct::BoxCallHead {
+        o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects {
+            mBox: core::ptr::from_mut(&mut fields).cast(),
+            mUnit: ptr::<c_void>(unit),
+            mComplex: core::ptr::null_mut(),
+        },
+        text: Default::default(),
+    };
+    crate::screens::status_box_ffi::fill_editor(&mut call, unit != 0, &mut model);
     crate::screens::editor_unit::status::UnitStatus::read(&model)
 }
 

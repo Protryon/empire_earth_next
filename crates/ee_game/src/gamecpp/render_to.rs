@@ -119,7 +119,7 @@ fn exec_rt(cmd: RtCmd) -> i32 {
         match cmd {
             RtCmd::Construct(g) => {
                 let f = record(g);
-                (*f).mLockMode = 0;
+                (*f).mLockMode.store(0, std::sync::atomic::Ordering::Release);
                 let created =
                     ee_base::ts::ee_ts_event_new(core::ptr::addr_of_mut!((*f).mMessageQueueDone).cast(), true) == 0;
                 crate::gamecpp::gameops_direct::verify(0, &[created as i64, 78], &[]);
@@ -135,7 +135,7 @@ fn exec_rt(cmd: RtCmd) -> i32 {
                 0
             }
             #[cfg(not(test))]
-            RtCmd::Post50a(g) => crate::rts::graphics::post(g, 0x50a, 0, 0),
+            RtCmd::Post50a(g) => crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0)),
         }
     }
 }

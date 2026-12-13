@@ -33,19 +33,20 @@ impl Drop for WorldWriteIfUnlocked {
 }
 
 /// One statement: the `_R_` ones here, the others the C++'s.
-fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
+fn statement(op: u32, p: [usize; 2], a: [i64; 2], mut transfer: Transfer<'_>) -> i64 {
     use ee_base::util::fp;
     match op {
-        // the class p1's name string and unit type (its record)
-        // SAFETY: the statement's live class
-        EE_SCREENS_SELTX_CLASS_NAME_ID => {
+        EE_SCREENS_SELTX_CLASS_NAME_ID | EE_SCREENS_SELTX_CLASS_TYPE => {
             let _world = crate::gamecpp::WorldReadGuard::acquire();
-            unsafe { (*crate::gamecpp::records::uc_fields(p[1])).mNameStringID as i64 }
-        }
-        // SAFETY: as above
-        EE_SCREENS_SELTX_CLASS_TYPE => {
-            let _world = crate::gamecpp::WorldReadGuard::acquire();
-            unsafe { (*crate::gamecpp::records::uc_fields(p[1])).mUnitType as i64 }
+            if p[1] == 0 {
+                return 0;
+            }
+            let class = crate::gamecpp::records::uc_mut(p[1]);
+            if op == EE_SCREENS_SELTX_CLASS_NAME_ID {
+                class.mNameStringID as i64
+            } else {
+                class.mUnitType as i64
+            }
         }
         // `gUnitClassTable[a0]`
         EE_SCREENS_SELTX_CLASS => {
@@ -76,12 +77,9 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
             0
         }
         EE_SCREENS_SELTX_R_EDIT_TEXT => {
-            let draft = super::editor_instructions_ffi::draft(p[0]);
-            let text = &draft.localization;
-            let n = text.len().min(a[3].max(0) as usize);
-            // SAFETY: p2 holds a3 bytes (the statement's contract)
-            unsafe { core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n) };
-            text.len() as i64
+            let Transfer::Output(out) = transfer else { return 0 };
+            *out = super::editor_instructions_ffi::draft(p[0]).localization.clone();
+            out.len() as i64
         }
         // the text actions' payload (EeScreensSeltInfo, once the actions' members and EESEImportInfo)
         EE_SCREENS_SELTX_EXPORT_FILE | EE_SCREENS_SELTX_IMPORT_FILE => unsafe { info_at(p[0]) }.spec as i64,
@@ -116,56 +114,47 @@ fn statement(op: u32, p: [usize; 3], a: [i64; 4]) -> i64 {
                 if op == EE_SCREENS_SELTX_ERROR_COUNT {
                     return errors.items.len() as i64;
                 }
-                // SAFETY: a0 indexes the errors (the caller's loop); p2 holds a3 bytes
-                unsafe {
-                    let text = errors.items[a[0] as usize].bytes_vec();
-                    let n = text.len().min(a[3].max(0) as usize);
-                    core::ptr::copy_nonoverlapping(text.as_ptr(), p[2] as *mut u8, n);
-                    text.len() as i64
+                let Transfer::Output(out) = transfer else { return 0 };
+                if let Some(error) = errors.items.get(a[0] as usize) {
+                    *out = error.bytes_vec();
                 }
+                out.len() as i64
             })
             .unwrap_or(0)
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there
         EE_SCREENS_SELTX_NAME_CHANGED | EE_SCREENS_SELTX_SET_EXPORT_NAME => {
-            use ee_base::ustring::EeUWideStringObj;
             use ee_sim::scenario::entry::{element_record, EE_SCENARIO_EN_MANAGER};
             let _world = WorldWriteIfUnlocked::acquire();
-            // SAFETY: the statement's live spec p1
-            let file = unsafe { core::ffi::CStr::from_ptr(ee_base::fs::spec::file_name(p[1] as *const c_void)) };
+            let spec = ee_base::fs::CppFile(p[1] as *mut c_void);
+            let file = spec.file_name_bytes();
             let mid = ee_sim::ids::ScenarioManagerId::from_raw(element_record(EE_SCENARIO_EN_MANAGER, 0))
                 .expect("live manager");
-            let mut w = EeUWideStringObj::from_bytes(file.to_bytes());
-            let r = ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
+            ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
                 let name = &mut mgr.data.mExportFileName;
                 if op == EE_SCREENS_SELTX_NAME_CHANGED {
-                    (w.bytes() != name.bytes_vec().as_slice()) as i64
+                    i64::from(file != name.bytes_vec().as_slice())
                 } else {
-                    name.assign_bytes(w.bytes());
+                    name.assign_bytes(file);
                     0
                 }
             })
-            .unwrap_or(0);
-            // SAFETY: the temporary, freed once
-            unsafe { w.free() };
-            r
+            .unwrap_or(0)
         }
-        EE_SCREENS_SELTX_WRITE_HEADER => crate::screens::editor_more_direct::seltx(
-            op,
-            [p[0], p[1], p[2]],
-            [EE_SCREENS_SELT_TEXT_VERSION, a[1], a[2], a[3]],
-        )
-        .unwrap_or(0),
+        EE_SCREENS_SELTX_WRITE_HEADER => {
+            crate::screens::editor_more_direct::seltx(op, p, [EE_SCREENS_SELT_TEXT_VERSION, a[1]], transfer)
+                .unwrap_or(0)
+        }
         _ => world(op, p, a)
-            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a))
-            .or_else(|| crate::screens::editor_selt_direct::answer(op, p, a))
+            .or_else(|| crate::screens::editor_selt_direct::answer(op, p, a, &mut transfer))
+            .or_else(|| crate::screens::editor_more_direct::seltx(op, p, a, transfer))
             .unwrap_or(0),
     }
 }
 
 /// The statements on the world, its players and the user interface (were `ee_screenscpp_seltx` cases: each the call
 /// the C++ made, on the Rust object it forwarded to); None for the C++'s.
-fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
+fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     use crate::gamecpp::{h, records, O};
     /// cbindgen:ignore
     mod sys {
@@ -302,8 +291,8 @@ unsafe fn info_at(info: usize) -> EeScreensSeltInfo {
 
 /// A payload with its own copy of the spec `spec` (the original's `FSFileSpec` copy into the action or the info).
 fn info_new(spec: usize, validate: bool) -> usize {
-    let spec = crate::screens::editor_more_direct::seltx(EE_SCREENS_SELTX_SPEC_COPY, [0, spec, 0], [0; 4]).unwrap_or(0)
-        as usize;
+    let spec = crate::screens::editor_more_direct::seltx(EE_SCREENS_SELTX_SPEC_COPY, [0, spec], [0; 2], Transfer::None)
+        .unwrap_or(0) as usize;
     Box::into_raw(Box::new(EeScreensSeltInfo { spec, validate })) as usize
 }
 
@@ -311,7 +300,7 @@ fn info_new(spec: usize, validate: bool) -> usize {
 fn post_text(kind: u32, info: usize) -> i64 {
     // (Rust's own statement: the C++ host has had no case for it since scenario/RTS round 6, when a direct call here
     // left the action unposted)
-    world(EE_SCREENS_SELTX_POST_TEXT_ACTION, [0, info, 0], [kind as i64, 0, 0, 0]).unwrap_or(0)
+    world(EE_SCREENS_SELTX_POST_TEXT_ACTION, [0, info], [kind as i64, 0]).unwrap_or(0)
 }
 
 /// A payload freed with its spec (the action's destructor, the import question's answer).
@@ -321,47 +310,43 @@ pub fn seia_info_free(info: *mut c_void) {
     crate::screens::fs_direct::spec_delete(info.spec);
 }
 
-fn host() -> impl FnMut(u32, [usize; 3], [i64; 4]) -> i64 {
-    statement
-}
-
 /// `EESELoadThread::EESELoadThread(editor, priority)`.
 pub fn ee_screens_selt_construct(thread: *mut c_void, editor: *mut c_void, priority: i32) {
-    construct(&mut host(), thread as usize, editor as usize, priority as i64);
+    construct(&mut statement, thread as usize, editor as usize, priority as i64);
 }
 
 /// `EESELoadThread::~EESELoadThread()`.
 pub fn ee_screens_selt_destroy(thread: *mut c_void) {
-    destroy(&mut host(), thread as usize);
+    destroy(&mut statement, thread as usize);
 }
 
 /// `EESELoadThread::Main(thread)` (the thread procedure).
 pub fn ee_screens_selt_main(thread: *mut c_void) -> u32 {
-    main(&mut host(), thread as usize)
+    main(&mut statement, thread as usize)
 }
 
 /// The text actions' `Virtual4` (`action` its [`EeScreensSeltInfo`]): the export (`import` false) or the import.
 pub fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
     if import_text {
-        import(&mut host(), action as usize);
+        import(&mut statement, action as usize);
     } else {
-        export(&mut host(), action as usize);
+        export(&mut statement, action as usize);
     }
 }
 
 /// The questions' answers: `EESEExportTextAnswer(spec)` (`import` false) or `EESEImportTextAnswer(info)`.
 pub fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
     if import_text {
-        import_answer(&mut host(), p as usize);
+        import_answer(&mut statement, p as usize);
     } else {
-        export_answer(&mut host(), p as usize);
+        export_answer(&mut statement, p as usize);
     }
 }
 
 pub(crate) fn import_localization(form: usize) {
-    import_event(&mut host(), form);
+    import_event(&mut statement, form);
 }
 
 pub(crate) fn export_localization(form: usize) {
-    export_event(&mut host(), form);
+    export_event(&mut statement, form);
 }

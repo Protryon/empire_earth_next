@@ -566,17 +566,17 @@ fn load_main_screen(m: P) {
     if get::<u8>(m, 1) != 0 {
         super::globals::graphics_post_resume();
         loop {
-            if (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) == 0 {
+            if !crate::rts::graphics::is_paused() {
                 break;
             }
             ee_base::plat_core::time::PlatSleep(1);
         }
     } else {
         super::globals::graphics_post_pause();
-        let mut started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
+        let mut started = crate::rts::graphics::is_paused();
         while !started {
             ee_base::plat_core::time::PlatSleep(1);
-            started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
+            started = crate::rts::graphics::is_paused();
         }
         if crate::gamecpp::records::world(world()).mGameScreenActive {
             md::ui_swap_to_main_game();

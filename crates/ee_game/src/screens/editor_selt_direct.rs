@@ -13,6 +13,7 @@ use ee_base::ts::{self, EeTsEvent, EeTsThread};
 use crate::screens::editor_selt::*;
 
 /// `EESELoadThread` (ee/EESELoadThread.h is its C++ view: the layout asserted there).
+#[derive(Default)]
 #[repr(C)]
 pub struct EeScreensSeLoadThread {
     /// The editor (the ghost statement reads its mouse location and unit tab).
@@ -40,8 +41,7 @@ fn verify(ok: bool, line: u32, expression: &core::ffi::CStr) {
 
 /// `new EESELoadThread(editor, 0)`.
 pub(crate) fn new(editor: usize) -> usize {
-    // SAFETY: a record of pointers and a flag: zeros until the constructor's statements fill it
-    let t = Box::into_raw(Box::new(unsafe { core::mem::zeroed::<EeScreensSeLoadThread>() }));
+    let t = Box::into_raw(Box::new(EeScreensSeLoadThread::default()));
     crate::screens::editor_selt_ffi::ee_screens_selt_construct(t as *mut c_void, editor as *mut c_void, 0);
     t as usize
 }
@@ -81,7 +81,7 @@ fn send(thread: usize, message: Option<(u32, usize, usize)>) {
 }
 
 /// The thread's own statements (p0 the load thread; were `ee_screenscpp_seltx` cases); None for another statement.
-pub(crate) fn answer(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
+pub(crate) fn answer(op: u32, p: [usize; 2], a: [i64; 2], transfer: &mut Transfer<'_>) -> Option<i64> {
     if op > EE_SCREENS_SELTX_DELETE && op != EE_SCREENS_SELTX_QUEUE_DONE {
         return None;
     }
@@ -107,7 +107,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
                 c"TSScheduler::CreateEvent(T(p)->mMessageQueueDone) == keseOK",
             ),
             EE_SCREENS_SELTX_CREATE_THREAD => {
-                unsafe extern "C" fn main(thread: *mut c_void) -> u32 {
+                extern "C" fn main(thread: *mut c_void) -> u32 {
                     crate::screens::editor_selt_ffi::ee_screens_selt_main(thread)
                 }
                 let this = t as *mut EeScreensSeLoadThread as *mut c_void;
@@ -146,8 +146,13 @@ pub(crate) fn answer(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             }
             EE_SCREENS_SELTX_IS_DONE => return Some(t.mIsDone as i64),
             EE_SCREENS_SELTX_RECEIVE => {
-                let q = p[2] as *mut *mut c_void;
-                return Some(ts::ee_ts_thread_receive(t.mThread, p[1] as *mut u32, q, q.add(1)) as i64);
+                let Transfer::Receive(post) = transfer else { return None };
+                return Some(ts::ee_ts_thread_receive(
+                    t.mThread,
+                    &mut post.message,
+                    &mut post.parameter1,
+                    &mut post.parameter2,
+                ) as i64);
             }
             EE_SCREENS_SELTX_DELETE => {
                 // `delete thread`: the destructor's statements, then the record

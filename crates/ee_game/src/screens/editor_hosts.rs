@@ -75,16 +75,6 @@ unsafe fn write(p: usize, capacity: i32, t: &[u8]) -> i32 {
     t.len() as i32
 }
 
-/// `*out = v` (a statement's out word p2).
-///
-/// # Safety
-/// `out` is an out word.
-unsafe fn found(out: usize, v: usize) -> i32 {
-    // SAFETY: the contract
-    unsafe { *(out as *mut usize) = v };
-    0
-}
-
 /// The editor's tab group `group`'s tab (`GetTab`).
 fn tab(group: i32) -> usize {
     calls::segr_tab(super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_GROUP + group as u32))
@@ -98,96 +88,92 @@ fn trigger_tab() -> usize {
 // ---------------------------------------------------------------------------------------- the trigger screen
 
 /// Resolve the tab when jumping to a condition or effect from a row.
-pub(crate) fn setrx(op: u32, p: [usize; 3], _i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
+pub(crate) fn setrx(op: u32, call: &mut super::editor_trigx::Statement<'_>) -> i32 {
     if op == EE_SCREENS_SETRX_TRIGGER_TAB {
-        // SAFETY: The jump statement supplies a live result word.
-        unsafe { found(p[2], trigger_tab()) };
+        call.found(trigger_tab());
     }
     0
 }
 
 // ---------------------------------------------------------------------------------------- the area screen
 
+pub(crate) fn area_tile_at() -> usize {
+    SEAR.with(|s| {
+        let s = &mut *s.borrow_mut();
+        let map = crate::gamecpp::map::world_map() as *mut c_void;
+        crate::gamecpp::map::ee_gamecpp_map_tile_at(map, &s.point, &mut s.x, &mut s.y) as usize
+    })
+}
+
 /// The area screen's statements (`EE_SCREENS_SEAR_OP_*` from 600, `EE_SCREENS_SEARX_*` from 500).
 pub(crate) fn searx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    // SAFETY: tile queries and edge scrolling use the live editor and world.
-    unsafe {
-        match op {
-            EE_SCREENS_SEAR_OP_IN_VIEW => {
-                let (x, y) = if i[0] != 0 { (Ffi.mouse_x(), Ffi.mouse_y()) } else { (f[0], f[1]) };
-                return Ffi.view_contains(x, y) as i32;
-            }
-            EE_SCREENS_SEARX_POINT => SEAR.with(|s| {
-                let mut s = s.borrow_mut();
-                s.point = if i[0] != 0 {
-                    Ge2DPoint { x: Ffi.mouse_x(), y: Ffi.mouse_y() }
-                } else {
-                    Ge2DPoint { x: f[0], y: f[1] }
-                };
-            }),
-            EE_SCREENS_SEARX_XY_RESET => SEAR.with(|s| (s.borrow_mut().x, s.borrow_mut().y) = (0, 0)),
-            EE_SCREENS_SEARX_LOCATION_RESET => SEAR.with(|s| s.borrow_mut().location = Ge3DPoint::default()),
-            EE_SCREENS_SEARX_PICK => {
-                return SEAR.with(|s| {
-                    let s = &mut *s.borrow_mut();
-                    let map = crate::gamecpp::map::world_map() as *mut c_void;
-                    !crate::gamecpp::map_more::ee_gamecpp_mx_pick_tile(map, &s.point, &mut s.x, &mut s.y, true)
-                        .is_null() as i32
-                });
-            }
-            EE_SCREENS_SEARX_TILE_AT => {
-                let t = SEAR.with(|s| {
-                    let s = &mut *s.borrow_mut();
-                    let map = crate::gamecpp::map::world_map() as *mut c_void;
-                    crate::gamecpp::map::ee_gamecpp_map_tile_at(map, &s.point, &mut s.x, &mut s.y) as usize
-                });
-                found(p[2], t);
-            }
-            EE_SCREENS_SEARX_SCREEN_LINE => SEAR.with(|s| {
-                let s = &mut *s.borrow_mut();
-                crate::gamecpp::map::ee_gamecpp_map_screen_line(&s.point, &mut s.line);
-            }),
-            EE_SCREENS_SEARX_SOLVE => {
-                let z = crate::gamecpp::map::tile_height(p[0] as _);
-                SEAR.with(|s| {
-                    let s = &mut *s.borrow_mut();
-                    if let Some((_, at)) = s.line.solve_for_z_point(z) {
-                        s.location = at;
-                    }
-                });
-            }
-            EE_SCREENS_SEARX_GROUND_X => SEAR.with(|s| {
-                let s = &mut *s.borrow_mut();
-                s.x = s.location.x as i32;
-            }),
-            EE_SCREENS_SEARX_GROUND_Y => SEAR.with(|s| {
-                let s = &mut *s.borrow_mut();
-                s.y = s.location.y as i32;
-            }),
-            EE_SCREENS_SEARX_X => return SEAR.with(|s| s.borrow().x as i32),
-            EE_SCREENS_SEARX_Y => return SEAR.with(|s| s.borrow().y as i32),
-            EE_SCREENS_SEARX_LBUTTON_DOWN => return Ffi.mouse_left_down() as i32,
-            EE_SCREENS_SEARX_LBUTTON_PRESSED => return Ffi.mouse_left_just_pressed() as i32,
-            EE_SCREENS_SEARX_LBUTTON_UNPRESSED => return Ffi.mouse_left_just_unpressed() as i32,
-            EE_SCREENS_SEARX_BOUNDS_VIEW => {
-                Ffi.mouse_set_bounds(Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom());
-            }
-            EE_SCREENS_SEARX_VIEW_LEFT => f[0] = Ffi.view_left(),
-            EE_SCREENS_SEARX_VIEW_TOP => f[0] = Ffi.view_top(),
-            EE_SCREENS_SEARX_VIEW_RIGHT => f[0] = Ffi.view_right(),
-            EE_SCREENS_SEARX_VIEW_BOTTOM => f[0] = Ffi.view_bottom(),
-            EE_SCREENS_SEARX_BOUNDS_WINDOW => {
-                let (w, h) = (window_size(false), window_size(true));
-                Ffi.mouse_set_bounds(0.0, 0.0, w, h);
-            }
-            EE_SCREENS_SEARX_WINDOW_WIDTH => f[0] = window_size(false),
-            EE_SCREENS_SEARX_WINDOW_HEIGHT => f[0] = window_size(true),
-            EE_SCREENS_SEARX_SET_EDGES => {
-                let scroll = super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_EDGE_SCROLL);
-                crate::screens::ui15a_direct::ga_set_edges(scroll, f[0], f[1], f[2], f[3]);
-            }
-            _ => {}
+    match op {
+        EE_SCREENS_SEAR_OP_IN_VIEW => {
+            let (x, y) = if i[0] != 0 { (Ffi.mouse_x(), Ffi.mouse_y()) } else { (f[0], f[1]) };
+            return Ffi.view_contains(x, y) as i32;
         }
+        EE_SCREENS_SEARX_POINT => SEAR.with(|s| {
+            let mut s = s.borrow_mut();
+            s.point = if i[0] != 0 {
+                Ge2DPoint { x: Ffi.mouse_x(), y: Ffi.mouse_y() }
+            } else {
+                Ge2DPoint { x: f[0], y: f[1] }
+            };
+        }),
+        EE_SCREENS_SEARX_XY_RESET => SEAR.with(|s| (s.borrow_mut().x, s.borrow_mut().y) = (0, 0)),
+        EE_SCREENS_SEARX_LOCATION_RESET => SEAR.with(|s| s.borrow_mut().location = Ge3DPoint::default()),
+        EE_SCREENS_SEARX_PICK => {
+            return SEAR.with(|s| {
+                let s = &mut *s.borrow_mut();
+                let map = crate::gamecpp::map::world_map() as *mut c_void;
+                !crate::gamecpp::map_more::ee_gamecpp_mx_pick_tile(map, &s.point, &mut s.x, &mut s.y, true).is_null()
+                    as i32
+            });
+        }
+        EE_SCREENS_SEARX_SCREEN_LINE => SEAR.with(|s| {
+            let s = &mut *s.borrow_mut();
+            crate::gamecpp::map::ee_gamecpp_map_screen_line(&s.point, &mut s.line);
+        }),
+        EE_SCREENS_SEARX_SOLVE => {
+            let z = crate::gamecpp::map::tile_height(p[0] as _);
+            SEAR.with(|s| {
+                let s = &mut *s.borrow_mut();
+                if let Some((_, at)) = s.line.solve_for_z_point(z) {
+                    s.location = at;
+                }
+            });
+        }
+        EE_SCREENS_SEARX_GROUND_X => SEAR.with(|s| {
+            let s = &mut *s.borrow_mut();
+            s.x = s.location.x as i32;
+        }),
+        EE_SCREENS_SEARX_GROUND_Y => SEAR.with(|s| {
+            let s = &mut *s.borrow_mut();
+            s.y = s.location.y as i32;
+        }),
+        EE_SCREENS_SEARX_X => return SEAR.with(|s| s.borrow().x as i32),
+        EE_SCREENS_SEARX_Y => return SEAR.with(|s| s.borrow().y as i32),
+        EE_SCREENS_SEARX_LBUTTON_DOWN => return Ffi.mouse_left_down() as i32,
+        EE_SCREENS_SEARX_LBUTTON_PRESSED => return Ffi.mouse_left_just_pressed() as i32,
+        EE_SCREENS_SEARX_LBUTTON_UNPRESSED => return Ffi.mouse_left_just_unpressed() as i32,
+        EE_SCREENS_SEARX_BOUNDS_VIEW => {
+            Ffi.mouse_set_bounds(Ffi.view_left(), Ffi.view_top(), Ffi.view_right(), Ffi.view_bottom());
+        }
+        EE_SCREENS_SEARX_VIEW_LEFT => f[0] = Ffi.view_left(),
+        EE_SCREENS_SEARX_VIEW_TOP => f[0] = Ffi.view_top(),
+        EE_SCREENS_SEARX_VIEW_RIGHT => f[0] = Ffi.view_right(),
+        EE_SCREENS_SEARX_VIEW_BOTTOM => f[0] = Ffi.view_bottom(),
+        EE_SCREENS_SEARX_BOUNDS_WINDOW => {
+            let (w, h) = (window_size(false), window_size(true));
+            Ffi.mouse_set_bounds(0.0, 0.0, w, h);
+        }
+        EE_SCREENS_SEARX_WINDOW_WIDTH => f[0] = window_size(false),
+        EE_SCREENS_SEARX_WINDOW_HEIGHT => f[0] = window_size(true),
+        EE_SCREENS_SEARX_SET_EDGES => {
+            let scroll = super::editor_form_ffi::active_handle(EE_SCREENS_SEFM_EDGE_SCROLL);
+            crate::screens::ui15a_direct::ga_set_edges(scroll, f[0], f[1], f[2], f[3]);
+        }
+        _ => {}
     }
     0
 }
@@ -272,28 +258,24 @@ fn minimap() -> *mut c_void {
 // ---------------------------------------------------------------------------------------- the effect screens
 
 /// The trigger tab family's statements (`EE_SCREENS_SEETX_*`, 0..199).
-pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
-    // SAFETY: (every arm) the statement's contract: live controls and objects, p2 an out word or a buffer of i3
-    // bytes where named
-    unsafe {
-        match op {
-            EE_SCREENS_SEETX_NAMES_GET => return names_get(i[0] as u32),
-            EE_SCREENS_SEETX_TRIGGER_CALL => {
-                calls::sets_call(trigger_tab(), i[0] as u32, 0);
-            }
-            EE_SCREENS_SEETX_CALAMITY => {
-                let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
-                found(p[2], crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as u32) as usize);
-            }
-            EE_SCREENS_SEETX_GRAPHIC => {
-                found(p[2], ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32) as usize);
-            }
-            EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
-                let id = ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32);
-                found(p[2], crate::gamecpp::records::uc_at(id as usize) as usize);
-            }
-            _ => return seetx_set(op, i).unwrap_or(0),
+pub(crate) fn seetx(op: u32, call: &mut super::editor_trigx::Statement<'_>, i: &mut [i32; 4]) -> i32 {
+    match op {
+        EE_SCREENS_SEETX_NAMES_GET => return names_get(i[0] as u32),
+        EE_SCREENS_SEETX_TRIGGER_CALL => {
+            calls::sets_call(trigger_tab(), i[0] as u32, 0);
         }
+        EE_SCREENS_SEETX_CALAMITY => {
+            let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
+            call.found(crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as u32) as usize);
+        }
+        EE_SCREENS_SEETX_GRAPHIC => {
+            call.found(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32) as usize);
+        }
+        EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
+            let id = ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32);
+            call.found(crate::gamecpp::records::uc_at(id as usize) as usize);
+        }
+        _ => return seetx_set(op, i).unwrap_or(0),
     }
     0
 }

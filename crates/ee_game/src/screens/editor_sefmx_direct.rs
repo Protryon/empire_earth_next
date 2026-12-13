@@ -23,9 +23,20 @@ fn ptr<T>(h: usize) -> *mut T {
     core::ptr::with_exposed_provenance_mut(h)
 }
 
-#[inline]
-fn cptr<T>(h: usize) -> *const T {
-    core::ptr::with_exposed_provenance(h)
+/// Preserve platform text-mode output for the trigger report.
+pub(crate) fn write_trigger_report(text: &[u8]) {
+    let mut path = ee_base::ustring::startup_path(false).bytes().to_vec();
+    path.extend_from_slice(ee_base::ustring::startup_path(true).bytes());
+    path.extend_from_slice(b"ScenarioTriggers.txt\0");
+    let path = core::ffi::CStr::from_bytes_with_nul(&path).expect("startup paths exclude NUL");
+    let stream = ee_base::plat_sys::file::imp::fopen(path, c"w").cast::<libc::FILE>();
+    if !stream.is_null() {
+        // SAFETY: this function owns the open stream and the slice is valid for the write.
+        unsafe {
+            libc::fwrite(text.as_ptr().cast(), 1, text.len(), stream);
+            libc::fclose(stream);
+        }
+    }
 }
 
 /// `EESEOut`: the handle into i0 (low 32 bits) and i1 (high).
@@ -301,15 +312,14 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             EE_SCREENS_SEFMX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[0] as _),
             // ---- the tab groups
             EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
-                // SAFETY: the live editor's Rust form; the tab's parts p0 and the index p2
-                let g = {
-                    crate::screens::editor_groups_ffi::create(
-                        i[0] as u32,
-                        ptr::<c_void>(p[1]),
-                        ptr::<c_void>(p[0]),
-                        &mut *ptr::<u32>(p[2]),
-                    )
-                };
+                let mut index = i[2] as u32;
+                let g = crate::screens::editor_groups_ffi::create(
+                    i[0] as u32,
+                    ptr::<c_void>(p[1]),
+                    ptr::<c_void>(p[0]),
+                    &mut index,
+                );
+                i[2] = index as i32;
                 return Some(out(i, g));
             }
             EE_SCREENS_SEFMX_SET_RECTANGLE => {
@@ -343,33 +353,11 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
             EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
                 let write = ee_base::lle_enums::FSFileAccess::kFileAccessWrite as u32;
-                // SAFETY: the live file spec
-                return Some({ ee_base::fs::cppfile::file_open(file(p) as *mut c_void, write) } as i32);
+                return Some(ee_base::fs::CppFile(file(p) as *mut c_void).open(write));
             }
             EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),
             EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(file(p)),
             EE_SCREENS_SEFMX_FILE_DELETE => Ffi.spec_delete(file(p)),
-            EE_SCREENS_SEFMX_TEXT_OPEN => {
-                // `PlatFOpen(gStartupVolume + gStartupDirectory + "ScenarioTriggers.txt", "w")`
-                let mut path = Vec::new();
-                for directory in [false, true] {
-                    let s =
-                        ee_base::ustring::ee_ustring_startup_path(directory) as *const ee_base::fs::spec::EeFsString;
-                    // SAFETY: the startup strings are Rust-owned for the process
-                    path.extend_from_slice((*s).bytes());
-                }
-                path.extend_from_slice(b"ScenarioTriggers.txt\0");
-                // SAFETY: a C string and mode
-                return Some(out(i, { sys::PlatFOpen(path.as_ptr().cast::<c_char>(), c"w".as_ptr()) } as usize));
-            }
-            // SAFETY: the open stream p2 and the bytes at p0
-            EE_SCREENS_SEFMX_TEXT_WRITE => {
-                libc::fwrite(cptr::<c_void>(p[0]), 1, i[0] as usize, ptr::<libc::FILE>(p[2]));
-            }
-            // SAFETY: the open stream p0
-            EE_SCREENS_SEFMX_TEXT_CLOSE => {
-                libc::fclose(ptr::<libc::FILE>(p[0]));
-            }
             _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f),
         }
     }
@@ -381,7 +369,6 @@ mod sys {
 
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::gamecpp::editor_actions_host::see_wrap as ee_screenscpp_see_wrap;
-    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
 }
 
 /// The unit tab's host ops and statements answered in Rust (were `ee_screenscpp_seunx` cases: `EE_SCREENS_SEUN_OP_*`

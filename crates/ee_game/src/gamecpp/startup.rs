@@ -288,10 +288,10 @@ fn render_states(screen: i64, projection: bool) {
 /// Waits for the graphics thread to pause after asking it to.
 fn pause_graphics() {
     super::globals::graphics_post_pause();
-    let mut started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
+    let mut started = crate::rts::graphics::is_paused();
     while !started {
         ee_base::plat_core::time::PlatSleep(1);
-        started = (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0;
+        started = crate::rts::graphics::is_paused();
     }
 }
 

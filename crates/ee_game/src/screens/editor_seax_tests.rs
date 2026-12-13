@@ -370,7 +370,7 @@ fn sep_ghost_flags_and_transformation() {
         EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => 3,
         EE_SCREENS_SEAX_GHOST_ANIMATION => 2,
         EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
-            a.t[3] = 42.0;
+            a.t.m[0][3] = 42.0;
             0
         }
         EE_SCREENS_SEAX_GHOST_CAN_PLACE => 1,
@@ -622,4 +622,19 @@ fn the_message_ids_and_unit_types_equal_the_cpp_enumerators() {
     assert_eq!(u("kUnitTypeGranary"), i64::from(EE_SCREENS_SEAX_TYPE_GRANARY));
     assert_eq!(u("kUnitTypeGranaryImproved"), i64::from(EE_SCREENS_SEAX_TYPE_GRANARY_IMPROVED));
     assert_eq!(u("kUnitTypeCameraObject"), i64::from(EE_SCREENS_SEAX_TYPE_CAMERA_OBJECT));
+}
+
+#[test]
+fn transform_statement_round_trips_each_row() {
+    let mut transform = GeTransformation { m: std::array::from_fn(|r| std::array::from_fn(|c| (r * 4 + c) as f32)) };
+    let original = transform;
+    let mut host = Rec::new(move |_, a| {
+        assert_eq!(a.t, original);
+        a.t.m[3][2] = 82.0;
+        15
+    });
+    assert_eq!(ct(&mut host, EE_SCREENS_SEAX_GHOST_TRANSFORMATION, 0, &mut transform, &[]), 15);
+    let mut expected = original;
+    expected.m[3][2] = 82.0;
+    assert_eq!(transform, expected);
 }

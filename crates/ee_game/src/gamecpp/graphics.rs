@@ -30,14 +30,13 @@ fn exec_gfx_thread(cmd: GfxThreadCmd) -> i32 {
     unsafe {
         match cmd {
             GfxThreadCmd::ReadLockMode(g) => {
-                core::ptr::read_volatile(core::ptr::addr_of!((*(g as *const EeRtsGraphicsFields)).mLockMode))
+                (*(g as *const EeRtsGraphicsFields)).mLockMode.load(std::sync::atomic::Ordering::Acquire)
             }
             GfxThreadCmd::HandleFallback(g, message, p1, p2) => {
                 match message {
-                    0x502 => core::ptr::write_volatile(
-                        core::ptr::addr_of_mut!((*(g as *mut EeRtsGraphicsFields)).mLockMode),
-                        p1 as i32,
-                    ),
+                    0x502 => (*(g as *const EeRtsGraphicsFields))
+                        .mLockMode
+                        .store(p1 as i32, std::sync::atomic::Ordering::Release),
                     0x50a => {
                         ee_base::ts::ee_ts_event_set((*(g as *const EeRtsGraphicsFields)).mMessageQueueDone.cast());
                     }

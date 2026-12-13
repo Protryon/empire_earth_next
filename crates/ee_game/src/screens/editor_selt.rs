@@ -10,12 +10,11 @@
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
+use ee_base::ts::EeTsPosted;
 
 use crate::screens::hud_direct::{atoi, resource_string};
 
-// ---- the statements: x(op, p, a): p0 the load thread or the action / event's form, p1 a handle, p2 a text (in: its
-// bytes, a2 their count; out: a buffer of a3 bytes, the answer the text's whole length)
+// A statement carries two handles, two numeric arguments and an optional borrowed payload.
 
 /// The constructor's: `mIsDone = a0 != 0`, `mEditor = p1`, `ESVERIFY_AT(CreateEvent(mThreadCreated / mThreadDone /
 /// mMessageQueueDone) == keseOK)`, `CreateThread(mThread, Main, this)`, `mThread->SetPriority(a0)`,
@@ -203,29 +202,29 @@ pub const EE_SCREENS_SELTX_LOCALIZATION_EDIT: i64 = 0x45b;
 /// `fgets`' buffer (0x200 bytes).
 const LINE_BUFFER: usize = 0x200;
 
-/// One statement: `x(op, p, a)` -> its answer.
-pub type Seltx<'a> = dyn FnMut(u32, [usize; 3], [i64; 4]) -> i64 + 'a;
+/// Data borrowed for a single synchronous load-thread operation.
+pub enum Transfer<'a> {
+    None,
+    Text(&'a [u8]),
+    Output(&'a mut Vec<u8>),
+    Line(&'a mut [u8; LINE_BUFFER]),
+    Receive(&'a mut EeTsPosted),
+}
+
+pub type Seltx<'a> = dyn FnMut(u32, [usize; 2], [i64; 2], Transfer<'_>) -> i64 + 'a;
 
 fn st(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64) -> i64 {
-    x(op, [p0, p1, 0], [a0, 0, 0, 0])
+    x(op, [p0, p1], [a0, 0], Transfer::None)
 }
 
-/// A statement taking a text (p2 its bytes, a2 their count).
 fn st_text(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64, text: &[u8]) -> i64 {
-    x(op, [p0, p1, text.as_ptr() as usize], [a0, 0, text.len() as i64, 0])
+    x(op, [p0, p1], [a0, 0], Transfer::Text(text))
 }
 
-/// A statement answering a text into a buffer (p2, a3 its size; the answer the whole length).
 fn read_text(x: &mut Seltx, op: u32, p0: usize, p1: usize, a0: i64) -> Vec<u8> {
-    let mut buffer = vec![0u8; 256];
-    loop {
-        let n = x(op, [p0, p1, buffer.as_mut_ptr() as usize], [a0, 0, 0, buffer.len() as i64]).max(0) as usize;
-        if n <= buffer.len() {
-            buffer.truncate(n);
-            return buffer;
-        }
-        buffer = vec![0u8; n];
-    }
+    let mut text = Vec::new();
+    x(op, [p0, p1], [a0, 0], Transfer::Output(&mut text));
+    text
 }
 
 /// `gResource->GetString(id, out)`: the string, or `out` left as it was when there is none.
@@ -318,10 +317,8 @@ pub fn main(x: &mut Seltx, t: usize) -> u32 {
     st(x, EE_SCREENS_SELTX_PRIORITY_ABOVE_NORMAL, t, 0, 0);
     st(x, EE_SCREENS_SELTX_R_FP_SET53, t, 0, 0);
     while st(x, EE_SCREENS_SELTX_IS_DONE, t, 0, 0) == 0 {
-        let mut message: u32 = 0;
-        let mut parameters = [core::ptr::null_mut::<c_void>(); 2];
-        let p = [t, &mut message as *mut u32 as usize, parameters.as_mut_ptr() as usize];
-        let result = x(EE_SCREENS_SELTX_RECEIVE, p, [0; 4]);
+        let mut post = EeTsPosted { message: 0, parameter1: core::ptr::null_mut(), parameter2: core::ptr::null_mut() };
+        let result = x(EE_SCREENS_SELTX_RECEIVE, [t, 0], [0; 2], Transfer::Receive(&mut post));
         if st(x, EE_SCREENS_SELTX_R_FP_IS53, t, 0, 0) == 0 {
             st(x, EE_SCREENS_SELTX_R_FP_SET53, t, 0, 0);
         }
@@ -329,7 +326,7 @@ pub fn main(x: &mut Seltx, t: usize) -> u32 {
             st(x, EE_SCREENS_SELTX_R_FP_ROUND0, t, 0, 0);
         }
         if result == 0 {
-            handle_message(x, t, message, parameters[0] as usize, parameters[1] as usize);
+            handle_message(x, t, post.message, post.parameter1 as usize, post.parameter2 as usize);
         }
         st(x, EE_SCREENS_SELTX_R_SLEEP, t, 0, 0);
     }
@@ -484,7 +481,7 @@ pub fn handle_402(x: &mut Seltx, t: usize, class_index: u32, player_index: u32) 
     let unit_type = st(x, EE_SCREENS_SELTX_CLASS_TYPE, t, class, 0);
     st(x, EE_SCREENS_SELTX_SET_CLASS_MEDIA, t, player, unit_type);
     let turned = st(x, EE_SCREENS_SELTX_CLASS_LAND_BUILDING, t, class, 0) == 0;
-    x(EE_SCREENS_SELTX_GHOST, [t, player, 0], [unit_type, turned as i64, 0, 0]);
+    x(EE_SCREENS_SELTX_GHOST, [t, player], [unit_type, turned as i64], Transfer::None);
     st(x, EE_SCREENS_SELTX_UNLOAD_CLASS_MEDIA, t, player, unit_type);
     post_text(x, t, b"");
 }
@@ -621,7 +618,7 @@ pub fn import_event(x: &mut Seltx, form: usize) -> i64 {
         if result == 0 {
             let info = st(x, EE_SCREENS_SELTX_INFO_NEW, 0, spec, 1) as usize;
             let text = string(EE_SCREENS_SELTX_IDS_IMPORTING_FILE_REPLACES_ALL_TEXT);
-            x(EE_SCREENS_SELTX_FORM_QUESTION, [form, info, text.as_ptr() as usize], [1, 0, text.len() as i64, 0]);
+            st_text(x, EE_SCREENS_SELTX_FORM_QUESTION, form, info, 1, &text);
             st(x, EE_SCREENS_SELTX_CLOSE, 0, spec, 0);
         } else {
             st_text(x, EE_SCREENS_SELTX_FORM_MESSAGE, form, 0, 0, &string(EE_SCREENS_SELTX_IDS_FILE_NAME_NOT_FOUND));
@@ -647,8 +644,7 @@ pub fn import(x: &mut Seltx, action: usize) {
     let mut line = Vec::new();
     if st(x, EE_SCREENS_SELTX_FOPEN_R, 0, file, 0) == 0 && st(x, EE_SCREENS_SELTX_FEOF, 0, file, 0) == 0 {
         let mut buffer = [0u8; LINE_BUFFER];
-        let read =
-            x(EE_SCREENS_SELTX_FGETS, [0, file, buffer.as_mut_ptr() as usize], [0, 0, 0, LINE_BUFFER as i64]) != 0;
+        let read = x(EE_SCREENS_SELTX_FGETS, [0, file], [0; 2], Transfer::Line(&mut buffer)) != 0;
         line = if read {
             buffer[..buffer.iter().position(|&c| c == 0).unwrap_or(LINE_BUFFER)].to_vec()
         } else {
@@ -658,7 +654,7 @@ pub fn import(x: &mut Seltx, action: usize) {
             if version <= st(x, EE_SCREENS_SELTX_TEXT_VERSION, 0, 0, 0) as u32 {
                 let validate = st(x, EE_SCREENS_SELTX_IMPORT_VALIDATE, action, 0, 0) != 0;
                 let failed =
-                    x(EE_SCREENS_SELTX_IMPORT_TEXT, [0, file, 0], [version as i64, validate as i64, 0, 0]) != 0;
+                    x(EE_SCREENS_SELTX_IMPORT_TEXT, [0, file], [version as i64, validate as i64], Transfer::None) != 0;
                 if failed {
                     if validate {
                         get_string(EE_SCREENS_SELTX_IDS_FOLLOWING_ERRORS_OCCURRED_WHILE_IMPORTING, &mut line);
@@ -670,7 +666,7 @@ pub fn import(x: &mut Seltx, action: usize) {
                             i += 1;
                         }
                         let info = st(x, EE_SCREENS_SELTX_INFO_NEW, 0, file, 0) as usize;
-                        x(EE_SCREENS_SELTX_QUESTION, [0, info, line.as_ptr() as usize], [1, 0, line.len() as i64, 0]);
+                        st_text(x, EE_SCREENS_SELTX_QUESTION, 0, info, 1, &line);
                     }
                 } else {
                     message(x, &string(EE_SCREENS_SELTX_IDS_FILE_IMPORTED_SUCCESSFULLY));

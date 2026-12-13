@@ -15,18 +15,18 @@ impl Rec {
         self.answers.insert(op, values.iter().rev().copied().collect());
     }
     fn run(&mut self, f: impl FnOnce(&mut Seltx)) {
-        let mut x = |op: u32, p: [usize; 3], a: [i64; 4]| -> i64 {
-            self.ops.push((op, [p[0], p[1]], [a[0], a[1]]));
-            if a[2] > 0 && p[2] != 0 {
-                // SAFETY: the statement's text (p2, a2 bytes)
-                let t = unsafe { core::slice::from_raw_parts(p[2] as *const u8, a[2] as usize) }.to_vec();
-                self.texts.push((op, t));
-            }
-            if a[3] > 0 && p[2] != 0 && !self.out_text.is_empty() {
-                let n = self.out_text.len().min(a[3] as usize);
-                // SAFETY: p2 holds a3 bytes
-                unsafe { core::ptr::copy_nonoverlapping(self.out_text.as_ptr(), p[2] as *mut u8, n) };
-                return self.out_text.len() as i64;
+        let mut x = |op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>| -> i64 {
+            self.ops.push((op, p, a));
+            match transfer {
+                Transfer::Text(text) => self.texts.push((op, text.to_vec())),
+                Transfer::Output(out) => out.clone_from(&self.out_text),
+                Transfer::Line(line) if !self.out_text.is_empty() => {
+                    let n = (line.len() - 1).min(self.out_text.len());
+                    line[..n].copy_from_slice(&self.out_text[..n]);
+                    line[n] = 0;
+                    return 1;
+                }
+                _ => {}
             }
             match self.answers.get_mut(&op) {
                 Some(v) if v.len() > 1 => v.pop().unwrap(),
@@ -39,6 +39,14 @@ impl Rec {
     fn names(&self) -> Vec<u32> {
         self.ops.iter().map(|o| o.0).collect()
     }
+}
+
+#[test]
+fn reads_complete_error_text_in_one_host_call() {
+    let text = "échec\0エラー".repeat(80).into_bytes();
+    let mut r = Rec { out_text: text.clone(), ..Rec::default() };
+    r.run(|x| assert_eq!(read_text(x, EE_SCREENS_SELTX_ERROR, 0, 0, 3), text));
+    assert_eq!(r.ops, [(EE_SCREENS_SELTX_ERROR, [0, 0], [3, 0])]);
 }
 
 #[test]

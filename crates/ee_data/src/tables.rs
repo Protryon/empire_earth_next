@@ -3062,14 +3062,6 @@ mod list_tests {
 
 // ---- the songs by epoch (EEMusicObject::sSongs, sShuffled)
 
-/// Each epoch's songs and what is left of its shuffled order (the C++'s song objects, as addresses).
-type SongLists = (Vec<Vec<usize>>, Vec<Vec<usize>>);
-static SONGS: std::sync::Mutex<SongLists> = std::sync::Mutex::new((Vec::new(), Vec::new()));
-
-fn songs() -> std::sync::MutexGuard<'static, SongLists> {
-    SONGS.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// `GetRandom`'s pick: the epoch's shuffled order, refilled when empty by drawing each next song from the songs not
 /// yet drawn (`draw(0, left - 1)`, the music's generator), then taken from its end; `None` for an epoch without songs.
 pub fn pick_song(songs: &[usize], shuffled: &mut Vec<usize>, mut draw: impl FnMut(i32, i32) -> i32) -> Option<usize> {
@@ -3081,48 +3073,6 @@ pub fn pick_song(songs: &[usize], shuffled: &mut Vec<usize>, mut draw: impl FnMu
         }
     }
     shuffled.pop()
-}
-
-/// `LoadTable`'s start: `epochs` empty song lists.
-pub fn ee_data_songs_reset(epochs: usize) {
-    let mut s = songs();
-    s.0 = vec![Vec::new(); epochs];
-    s.1 = vec![Vec::new(); epochs];
-}
-
-/// Adds a song to an epoch's list (the C++ takes its reference).
-pub fn ee_data_songs_add(epoch: usize, song: *mut c_void) {
-    if let Some(list) = songs().0.get_mut(epoch) {
-        list.push(song as usize);
-    }
-}
-
-/// `GetRandom`: the epoch's next song (see [`pick_song`]); NULL for an epoch out of range or without songs.
-pub fn ee_data_songs_random(
-    epoch: i32,
-    draw: fn(context: *mut c_void, minimum: i32, maximum: i32) -> i32,
-    context: *mut c_void,
-) -> *mut c_void {
-    let mut s = songs();
-    let (all, shuffled) = &mut *s;
-    if epoch < 0 || epoch as usize >= all.len() {
-        return std::ptr::null_mut();
-    }
-    let e = epoch as usize;
-    pick_song(&all[e], &mut shuffled[e], |a, b| draw(context, a, b)).map_or(std::ptr::null_mut(), |p| p as *mut c_void)
-}
-
-/// `ClearAll`: `release` for each song of each epoch (in order), then every list empty (the epochs stay).
-pub fn ee_data_songs_clear(release: fn(song: *mut c_void)) {
-    let lists: Vec<Vec<usize>> = {
-        let mut s = songs();
-        let lists = s.0.iter_mut().map(std::mem::take).collect();
-        s.1.iter_mut().for_each(Vec::clear);
-        lists
-    };
-    for song in lists.into_iter().flatten() {
-        release(song as *mut c_void);
-    }
 }
 
 #[cfg(test)]

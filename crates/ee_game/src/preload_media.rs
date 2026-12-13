@@ -1,18 +1,19 @@
 //! The data pre-loading thread's media objects' bodies (world lane round 2): the graphic object table's dump and
 //! delete and the turret part lookup (`EEGraphicObject`), the graphic effects' links, dump, unload and random graphic
 //! (`EEGraphicEffect`), the sound table's dump and unload and a one-shot play (`EESoundObject`), the music table's
-//! "New Music.txt" override and its epochs' songs (`EEMusicObject`). The C++ classes stay (their members are what the
-//! game reads); each C++ call is one operation ([`EePreloadMediaCpp`]) answered by a one-statement case of
-//! `ee_preload_mediacpp` (`src/Empire Earth/Data Pre-Loading Thread/EESoundObject.cpp`).
+//! "New Music.txt" override and shared per-epoch songs.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ee_audio::sound::managerobj;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::ustring::{ustring_load, EeUStringObj, OwnedUString};
 use ee_data::db_tables::{media, sounds};
-use ee_data::media::{EeDataMediaLock, EeDataMediaStep, EeDataMediaUse};
+use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
 
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks};
 use ee_render::gfx::effect_reads::{Gobj, GraphicEffect};
@@ -144,24 +145,19 @@ pub struct EeGameGraphicEffect {
     pub mNumLoads: i32,
 }
 
-/// `EEMusicObject` (ee/EEMusicObject.h): exact C++ layout, Rust-allocated.
+/// A song shared by the epoch catalog and the music thread. The media kind
+/// stays first so an EEMedia handle also identifies this song.
 #[repr(C)]
-#[allow(non_snake_case)]
-pub struct EeGameMusicObject {
-    pub ref_count: EeRefCounter,
-    pub media_kind: usize,
-    pub fields: ee_data::tables::EeDataMusicFields,
-    pub usage: EeDataMediaUse,
-    pub mFileName: ee_base::ustring::EeUWideStringObj,
-    pub mScoreID: i32,
+pub(crate) struct EeGameMusicObject {
+    media_kind: usize,
+    pub(crate) fields: ee_data::tables::EeDataMusicFields,
+    usage: EeDataMediaUse,
+    filename: Box<[u8]>,
+    score_id: AtomicI32,
 }
 
 fn graphic_obj<'a>(object: P) -> &'a EeGameGraphicObject {
     crate::gamecpp::records::ref_of(object as *const EeGameGraphicObject)
-}
-
-fn music_obj<'a>(song: P) -> &'a mut EeGameMusicObject {
-    crate::gamecpp::records::at_head_mut(song, 0)
 }
 
 fn graphic_new(mut names: Box<[OwnedUString; GRAPHIC_NAMES]>) -> Box<GraphicAllocation> {
@@ -235,45 +231,113 @@ fn effect_new(fields: EeDataGraphicEffectFields, media_index: u64) -> P {
     })) as P
 }
 
-fn music_free(p: *mut c_void) {
-    if !p.is_null() {
-        // SAFETY: allocated by `music_new`, `mFileName` is its own handle
-        unsafe {
-            let mut obj = Box::from_raw(p as *mut EeGameMusicObject);
-            obj.mFileName.free();
-        }
+impl EeGameMusicObject {
+    fn from_record(record: &[u8]) -> Arc<Self> {
+        let mut fields = ee_data::tables::EeDataMusicFields::default();
+        let mut name = ee_data::tables::ee_data_music_from_record(record, &mut fields).0;
+        name.extend_from_slice(b".sgt");
+        Arc::new(Self {
+            media_kind: EE_MEDIA_KIND_MUSIC,
+            fields,
+            usage: EeDataMediaUse::default(),
+            filename: name.into_boxed_slice(),
+            score_id: AtomicI32::new(-1),
+        })
+    }
+
+    pub(crate) fn handle(&self) -> usize {
+        std::ptr::from_ref(self) as usize
+    }
+
+    pub(crate) fn score_id(&self) -> i32 {
+        self.score_id.load(Ordering::Acquire)
+    }
+
+    fn load_with(&self, load: impl FnOnce(&[u8], &mut i32) -> i32) -> i32 {
+        ee_data::media::acquire(
+            &self.usage,
+            &rust_media_lock(),
+            || {
+                let mut id = 0;
+                let result = load(&self.filename, &mut id);
+                if result == 0 {
+                    self.score_id.store(id, Ordering::Release);
+                }
+                result
+            },
+            || {},
+            true,
+        )
+    }
+
+    pub(crate) fn load(&self) -> i32 {
+        self.load_with(|name, id| {
+            ee_audio::sound::conductorobj::ee_sound_conductor_load_score(conductor(), name, id) as i32
+        })
+    }
+
+    fn unload_with(&self, unload: impl FnOnce(i32) -> i32) -> i32 {
+        let mut result = 0;
+        ee_data::media::release(&self.usage, &rust_media_lock(), || {
+            result = unload(self.score_id());
+            if result == 5 {
+                // The conductor is busy. Keep the last use for the retry.
+                return false;
+            }
+            self.score_id.store(-1, Ordering::Release);
+            true
+        });
+        result
+    }
+
+    pub(crate) fn unload(&self) -> i32 {
+        self.unload_with(|id| ee_audio::sound::conductorobj::ee_sound_conductor_unload_score(conductor(), id) as i32)
     }
 }
 
-fn music_new(record: &[u8]) -> P {
-    // SAFETY: `music_free` matches `EeGameMusicObject`
-    let kind = unsafe {
-        ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::MusicObject, music_free)
-    };
-    let mut fields = ee_data::tables::EeDataMusicFields::default();
-    let name = ee_data::tables::ee_data_music_from_record(record, &mut fields);
-    let raw = name.as_bytes();
-    let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
-    let mut bytes = Vec::with_capacity(len + 4);
-    bytes.extend_from_slice(&raw[..len]);
-    bytes.extend_from_slice(b".sgt");
-    Box::into_raw(Box::new(EeGameMusicObject {
-        ref_count: EeRefCounter { mRefKind: kind, mReferenceCount: 1 },
-        media_kind: EE_MEDIA_KIND_MUSIC,
-        fields,
-        usage: EeDataMediaUse::default(),
-        mFileName: ee_base::ustring::EeUWideStringObj::from_bytes(&bytes),
-        mScoreID: -1,
-    })) as P
+#[derive(Default)]
+struct EpochSongs {
+    songs: Vec<usize>,
+    shuffled: Vec<usize>,
 }
 
-fn song_deref(song: *mut c_void) {
-    crate::screens::obj_direct::ref_release(song as P);
+#[derive(Default)]
+struct MusicCatalog {
+    songs: BTreeMap<usize, Arc<EeGameMusicObject>>,
+    epochs: Vec<EpochSongs>,
 }
 
-/// `EEMusicObject::ClearAll`: releases every song and empties all epoch song lists and shuffled lists.
+impl MusicCatalog {
+    fn add_epoch(&mut self, songs: impl IntoIterator<Item = Arc<EeGameMusicObject>>) {
+        let mut epoch = EpochSongs::default();
+        for song in songs {
+            let handle = song.handle();
+            epoch.songs.push(handle);
+            self.songs.entry(handle).or_insert(song);
+        }
+        self.epochs.push(epoch);
+    }
+
+    fn add_rows(&mut self, songs: &[Arc<EeGameMusicObject>], rows: &[i32]) {
+        self.add_epoch(rows.iter().filter_map(|&row| songs.get(usize::try_from(row).ok()?).cloned()));
+    }
+
+    fn pick(&mut self, epoch: i32, draw: impl FnMut(i32, i32) -> i32) -> Option<Arc<EeGameMusicObject>> {
+        let epoch = self.epochs.get_mut(usize::try_from(epoch).ok()?)?;
+        let handle = ee_data::tables::pick_song(&epoch.songs, &mut epoch.shuffled, draw)?;
+        self.songs.get(&handle).cloned()
+    }
+}
+
+fn catalog() -> std::sync::MutexGuard<'static, MusicCatalog> {
+    static MUSIC: std::sync::LazyLock<Mutex<MusicCatalog>> = std::sync::LazyLock::new(Default::default);
+    MUSIC.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Clearing the playlists releases their songs. The music thread keeps its
+/// current track alive until it finishes unloading it.
 pub fn clear_songs() {
-    ee_data::tables::ee_data_songs_clear(song_deref);
+    *catalog() = MusicCatalog::default();
 }
 
 fn gobj_sound_load(sound: *mut c_void) {
@@ -367,22 +431,28 @@ fn graphic_load_step(object: *mut c_void) -> i32 {
     }
 }
 
-fn graphic_unload_step(object: *mut c_void) -> i32 {
+fn graphic_unload_step(object: *mut c_void) -> bool {
     // SAFETY: a live `EeGameGraphicObject`
     unsafe { ee_render::gfx::gobj_media::ee_gfx_gobj_unload(object, &GOBJ_HOST) };
-    1
+    true
 }
 
 /// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.
 pub fn graphic_load_media(object: P) -> i32 {
-    let load = step(object as *mut c_void, graphic_load_step);
-    ee_data::media::acquire(&graphic_obj(object).usage, &rust_media_lock(), &load, &NO_STEP, false)
+    ee_data::media::acquire(
+        &graphic_obj(object).usage,
+        &rust_media_lock(),
+        || graphic_load_step(object as *mut c_void),
+        || {},
+        false,
+    )
 }
 
 /// `EEGraphicObject::UnloadMedia`: releases the models, textures, sounds and parts on last use; 0.
 pub fn graphic_unload_media(object: P) -> i32 {
-    let unload = step(object as *mut c_void, graphic_unload_step);
-    ee_data::media::release(&graphic_obj(object).usage, &rust_media_lock(), &unload);
+    ee_data::media::release(&graphic_obj(object).usage, &rust_media_lock(), || {
+        graphic_unload_step(object as *mut c_void)
+    });
     0
 }
 
@@ -748,39 +818,6 @@ fn scan_new_music(text: &[u8]) -> ([u8; 0x100], [f32; 4]) {
     (name, reverb)
 }
 
-/// Each epoch's songs from the rules' rows (rows outside `songs` skipped), each added song referenced; then the
-/// table's own references dropped.
-pub fn add_epoch_songs(songs: &[P]) {
-    let music: Vec<Vec<i32>> = ee_data::ffi::game_rules().epochs.iter().map(|e| e.music.clone()).collect();
-    for (epoch, rows) in music.iter().enumerate() {
-        for &row in rows {
-            if row < 0 || row as usize >= songs.len() {
-                continue;
-            }
-            let song = songs[row as usize];
-            ee_data::tables::ee_data_songs_add(epoch, song as *mut c_void);
-            crate::screens::obj_direct::ref_reference(song);
-        }
-    }
-    for &song in songs {
-        crate::screens::obj_direct::ref_release(song);
-    }
-}
-
-/// `EEGetRules().mEpochs.size()`.
-fn epoch_count() -> usize {
-    ee_data::ffi::game_rules().epochs.len()
-}
-
-/// The one song of "New Music.txt" in every epoch (referenced once per epoch, then its own reference dropped).
-pub fn add_song_to_every_epoch(song: P) {
-    for epoch in 0..epoch_count() {
-        ee_data::tables::ee_data_songs_add(epoch, song as *mut c_void);
-        crate::screens::obj_direct::ref_reference(song);
-    }
-    crate::screens::obj_direct::ref_release(song);
-}
-
 // ---- the tables' loads (EEDbReadLeadRecords' shape: the count, then each record after its lead strings)
 
 /// Reads a counted table from an open file: the u32 count, `begin(count)` (false: no records), then for each record
@@ -957,27 +994,33 @@ pub fn load_effects(file: P) -> i32 {
 pub fn load_music(file: P) -> i32 {
     let size = ee_data::tables::ee_data_music_record_size();
     let mut record = vec![0u8; size];
-    ee_data::tables::ee_data_songs_reset(epoch_count());
+    let mut next = MusicCatalog::default();
     music_random().seed = ee_base::time::ee_time_get();
     let mut result = read_new_music(&mut record);
     if result != 0 {
-        let songs: RefCell<Vec<P>> = RefCell::new(Vec::new());
+        let mut songs = Vec::new();
         result = read_table(
             file,
             size,
             |_| true,
             |_, _| {},
             |index, row, ()| {
-                songs.borrow_mut().push(music_new(row));
+                songs.push(EeGameMusicObject::from_record(row));
                 let mut flags = [false; 14];
                 ee_data::tables::ee_data_music_epoch_flags(row, &mut flags);
                 ee_data::ffi::game_rules_mut().set_music_from_flags(index as i32, &flags);
             },
         );
-        add_epoch_songs(&songs.into_inner());
+        for epoch in &ee_data::ffi::game_rules().epochs {
+            next.add_rows(&songs, &epoch.music);
+        }
     } else {
-        add_song_to_every_epoch(music_new(&record));
+        let song = EeGameMusicObject::from_record(&record);
+        for _ in &ee_data::ffi::game_rules().epochs {
+            next.add_epoch([Arc::clone(&song)]);
+        }
     }
+    *catalog() = next;
     result
 }
 
@@ -1022,83 +1065,31 @@ fn lock_sleep() {
     ee_base::plat_core::time::PlatSleep(1);
 }
 
-fn step(context: *mut c_void, call: fn(*mut c_void) -> i32) -> EeDataMediaStep {
-    EeDataMediaStep { context, call: Some(call) }
-}
-
-const NO_STEP: EeDataMediaStep = EeDataMediaStep { context: std::ptr::null_mut(), call: None };
-
-fn sound_load_step(sound: *mut c_void) -> i32 {
-    if sound_obj(sound as P).members.mName.bytes().is_empty() || is_none32(sound_load_sample(sound as P) as i64) {
-        9
-    } else {
-        0
-    }
-}
-
-fn sound_unload_step(sound: *mut c_void) -> i32 {
-    let s = sound_obj(sound as P);
-    managerobj::ee_sound_manager_unload(sound_manager(), sample32(s.members.mSampleID));
-    s.members.mSampleID = 0;
-    1
-}
-
-/// `EESoundObject::LoadMedia`: the sample loaded on first use; 9 when it has no name or does not load.
+/// The first user loads the sample. Return 9 if it has no name or fails to load.
 pub fn sound_load_media(sound: P) -> i32 {
-    let load = step(sound as *mut c_void, sound_load_step);
-    ee_data::media::acquire(&sound_obj(sound).usage, &rust_media_lock(), &load, &NO_STEP, false)
+    ee_data::media::acquire(
+        &sound_obj(sound).usage,
+        &rust_media_lock(),
+        || {
+            if sound_obj(sound).members.mName.bytes().is_empty() || is_none32(sound_load_sample(sound) as i64) {
+                9
+            } else {
+                0
+            }
+        },
+        || {},
+        false,
+    )
 }
 
-/// `EESoundObject::UnloadMedia`: the last use unloads the sample; 0.
 pub fn sound_unload_media(sound: P) -> i32 {
-    let unload = step(sound as *mut c_void, sound_unload_step);
-    ee_data::media::release(&sound_obj(sound).usage, &rust_media_lock(), &unload);
+    ee_data::media::release(&sound_obj(sound).usage, &rust_media_lock(), || {
+        let s = sound_obj(sound);
+        managerobj::ee_sound_manager_unload(sound_manager(), sample32(s.members.mSampleID));
+        s.members.mSampleID = 0;
+        true
+    });
     0
-}
-
-fn music_load_step(song: *mut c_void) -> i32 {
-    let m = music_obj(song as P);
-    let mut id: i32 = 0;
-    let name = m.mFileName.bytes();
-    let result = ee_audio::sound::conductorobj::ee_sound_conductor_load_score(conductor(), name, &mut id) as i32;
-    if result == 0 {
-        m.mScoreID = id;
-    }
-    result
-}
-
-/// The music unload's song and the conductor's answer.
-struct MusicUnload {
-    song: P,
-    result: i32,
-}
-
-fn music_unload_step(context: *mut c_void) -> i32 {
-    let unload: &mut MusicUnload = crate::gamecpp::records::at_head_mut(context as usize, 0);
-    let m = music_obj(unload.song);
-    // SAFETY: live conductor
-    let score_id = m.mScoreID;
-    unload.result = ee_audio::sound::conductorobj::ee_sound_conductor_unload_score(conductor(), score_id) as i32;
-    if unload.result == 5 {
-        return 0;
-    }
-    m.mScoreID = -1;
-    1
-}
-
-/// `EEMusicObject::LoadScore`: the score loaded on first use (a failed load leaves the count at 0).
-pub fn music_load_score(song: P) -> i32 {
-    let load = step(song as *mut c_void, music_load_step);
-    ee_data::media::acquire(&music_obj(song).usage, &rust_media_lock(), &load, &NO_STEP, true)
-}
-
-/// `EEMusicObject::UnloadScore`: the last use unloads the score unless the conductor is busy with it (5).
-pub fn music_unload_score(song: P) -> i32 {
-    let mut unload = MusicUnload { song, result: 0 };
-    let context = core::ptr::from_mut(&mut unload).cast();
-    let step = step(context, music_unload_step);
-    ee_data::media::release(&music_obj(song).usage, &rust_media_lock(), &step);
-    unload.result
 }
 
 /// `gMusicRandom` (EEMusicObject.cpp's song shuffle generator; `URandomIntegers()`: seed 1, reseeded by the
@@ -1113,14 +1104,9 @@ fn music_random() -> std::sync::MutexGuard<'static, ee_base::random::EeURandom> 
     RANDOM.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn music_draw(_: *mut c_void, minimum: i32, maximum: i32) -> i32 {
-    music_random().generate_int(minimum, maximum)
-}
-
-/// `EEMusicObject::GetRandom(epoch)`: the next song of the epoch's shuffled order (reshuffled when it runs out),
-/// NULL when the epoch has none (the music manager's, ee_audio music_ffi.rs).
-pub fn ee_musiccpp_random_song(epoch: i32) -> *mut c_void {
-    ee_data::tables::ee_data_songs_random(epoch, music_draw, std::ptr::null_mut())
+/// Draw from the epoch's shuffled list. The caller owns the selected song.
+pub(crate) fn random_song(epoch: i32) -> Option<Arc<EeGameMusicObject>> {
+    catalog().pick(epoch, |minimum, maximum| music_random().generate_int(minimum, maximum))
 }
 
 // ---- the C++ forwards
@@ -1171,18 +1157,6 @@ pub(crate) fn load_music_file(file: *mut c_void) -> i32 {
     load_music(file as P)
 }
 
-/// # Safety
-/// `sound` is a live `EESoundObject`.
-pub unsafe fn ee_preload_sound_load_media(sound: *mut c_void) -> i32 {
-    sound_load_media(sound as P)
-}
-
-/// # Safety
-/// As [`ee_preload_sound_load_media`].
-pub unsafe fn ee_preload_sound_unload_media(sound: *mut c_void) -> i32 {
-    sound_unload_media(sound as P)
-}
-
 // ---- EEMedia's kinds (LLE/UI round 8: were its vtable's LoadMedia/UnloadMedia overrides)
 
 /// `EEGraphicObject` (the media table's).
@@ -1211,9 +1185,6 @@ pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> usize {
     slots.get(index).map_or(0, |&sound| sound as usize)
 }
 
-/// `EEMedia::LoadMedia` (`load`) / `UnloadMedia`: the object's own by its kind (`mMediaKind`, the base's first
-/// member); all four kinds are Rust.
-///
 /// `((EESoundObject*)sound)->mSampleID`.
 pub(crate) fn sound_sample_id(sound: usize) -> u32 {
     sound_obj(sound).members.mSampleID
@@ -1222,17 +1193,15 @@ pub(crate) fn sound_sample_id(sound: usize) -> u32 {
 pub(crate) fn media_load_inner(media: P, load: bool) -> i32 {
     use core::mem::offset_of;
     let media_ptr = media as *mut c_void;
-    let kind: usize = *crate::gamecpp::records::at_head_mut(media, 0);
+    let kind = *crate::gamecpp::records::ref_of(media as *const usize);
     match kind {
         EE_MEDIA_KIND_SOUND if load => sound_load_media(media),
         EE_MEDIA_KIND_SOUND => sound_unload_media(media),
         EE_MEDIA_KIND_GRAPHIC if load => graphic_load_media(media),
         EE_MEDIA_KIND_GRAPHIC => graphic_unload_media(media),
-        EE_MEDIA_KIND_MUSIC if load => {
-            music_load_score(record_owner(media_ptr, offset_of!(EeGameMusicObject, fields) as u64))
-        }
         EE_MEDIA_KIND_MUSIC => {
-            music_unload_score(record_owner(media_ptr, offset_of!(EeGameMusicObject, fields) as u64))
+            let song = catalog().songs.get(&media).cloned();
+            song.map_or(0, |song| if load { song.load() } else { song.unload() })
         }
         EE_MEDIA_KIND_EFFECT if load => {
             effect_load(record_owner(media_ptr, offset_of!(EeGameGraphicEffect, fields) as u64), false);
@@ -1286,6 +1255,65 @@ pub fn effect_unload(effect: P) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_song(name: &[u8]) -> Arc<EeGameMusicObject> {
+        let mut record = vec![0; ee_data::tables::ee_data_music_record_size()];
+        ee_data::tables::ee_data_new_music_record(name, [0.25, 0.5, 0.75, 1.0], &mut record);
+        EeGameMusicObject::from_record(&record)
+    }
+
+    #[test]
+    fn epochs_share_songs_and_playback_outlives_catalog_teardown() {
+        let mut library = MusicCatalog::default();
+        let songs = [test_song(b"first"), test_song(b"second"), test_song(b"unused")];
+        let unused = Arc::downgrade(&songs[2]);
+        library.add_rows(&songs, &[-1, 0, 9, 1]);
+        library.add_rows(&songs, &[1, 1]);
+        drop(songs);
+        assert!(unused.upgrade().is_none());
+        assert_eq!(library.songs.len(), 2);
+        assert!(library.pick(-1, |_, _| unreachable!()).is_none());
+        assert!(library.pick(2, |_, _| unreachable!()).is_none());
+        let selected = library.pick(0, |lo, _| lo).unwrap();
+        assert_eq!(&*selected.filename, b"second.sgt");
+        assert_eq!(selected.fields.mReverbGain, 0.25);
+        assert_eq!(&*library.pick(0, |_, _| unreachable!()).unwrap().filename, b"first.sgt");
+        assert!(Arc::ptr_eq(&selected, &library.pick(1, |lo, _| lo).unwrap()));
+        assert!(Arc::ptr_eq(&selected, &library.pick(1, |_, _| unreachable!()).unwrap()));
+        let weak = Arc::downgrade(&selected);
+        drop(library);
+        assert_eq!(Arc::strong_count(&selected), 1);
+        drop(selected);
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn score_load_failure_and_busy_unload_keep_the_expected_reference_counts() {
+        let song = test_song(b"Theme");
+        assert_eq!(song.load_with(|_, _| 9), 9);
+        assert_eq!((song.score_id(), song.usage.count()), (-1, 0));
+        assert_eq!(
+            song.load_with(|name, id| {
+                assert_eq!(name, b"Theme.sgt");
+                *id = 12;
+                0
+            }),
+            0
+        );
+        assert_eq!(song.load_with(|_, _| unreachable!()), 0);
+        assert_eq!((song.score_id(), song.usage.count()), (12, 2));
+        assert_eq!(song.unload_with(|_| unreachable!()), 0);
+        assert_eq!(song.unload_with(|_| 5), 5);
+        assert_eq!((song.score_id(), song.usage.count()), (12, 1));
+        assert_eq!(
+            song.unload_with(|id| {
+                assert_eq!(id, 12);
+                0
+            }),
+            0
+        );
+        assert_eq!((song.score_id(), song.usage.count()), (-1, 0));
+    }
 
     #[test]
     fn the_dump_lines_are_the_printf_texts() {

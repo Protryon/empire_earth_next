@@ -773,7 +773,7 @@ fn start(v: &[i64; 8]) {
         ee_net::net::ffi_protocol::ee_net_pr_status(protocol);
     } else if v[0] == EE_NETMSG_SESS_START_RESUME {
         super::globals::graphics_post_resume();
-        while (crate::gamecpp::records::g_graphics_rts().mIsPaused as i64) != 0 {
+        while crate::rts::graphics::is_paused() {
             ee_base::plat_core::time::PlatSleep(1);
         }
     } else {

@@ -601,7 +601,7 @@ mod imp {
                 }
                 AppCmd::NewGraphics => {
                     let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                    let obj = Box::into_raw(Box::new(core::mem::zeroed::<crate::rts::graphics::EeRtsGraphicsFields>()));
+                    let obj = Box::into_raw(Box::<crate::rts::graphics::EeRtsGraphicsFields>::default());
                     crate::rts::graphics::construct_direct(
                         obj as usize,
                         g::get!(gRasterizer) as usize,

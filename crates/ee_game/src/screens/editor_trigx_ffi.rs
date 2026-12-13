@@ -6,41 +6,6 @@ use core::ffi::c_void;
 use crate::screens::editor_trigx::{self as trgx, *};
 use crate::screens::hud_direct::resource_string;
 
-/// The `n` bytes at `p`.
-///
-/// # Safety
-/// `p` holds `n` bytes (or `n` is not positive).
-unsafe fn bytes(p: usize, n: i32) -> Vec<u8> {
-    if n <= 0 || p == 0 {
-        return Vec::new();
-    }
-    // SAFETY: the contract
-    unsafe { core::slice::from_raw_parts(p as *const u8, n as usize) }.to_vec()
-}
-
-/// A text into the statement's buffer (p2, capacity i3): its whole length.
-///
-/// # Safety
-/// p2 holds i3 bytes.
-unsafe fn out(p: [usize; 3], i: &[i32; 4], t: &[u8]) -> i32 {
-    let n = t.len().min(i[3].max(0) as usize);
-    if n > 0 {
-        // SAFETY: the contract
-        unsafe { core::ptr::copy_nonoverlapping(t.as_ptr(), p[2] as *mut u8, n) };
-    }
-    t.len() as i32
-}
-
-/// The found object into the word p2 points at.
-///
-/// # Safety
-/// p2 is an out word.
-unsafe fn found(p: [usize; 3], v: usize) -> i32 {
-    // SAFETY: the contract
-    unsafe { *(p[2] as *mut usize) = v };
-    0
-}
-
 /// A statement that only reads a member of a Rust record (were the statement hosts' cases): a unit class's, a tech
 /// node's data's, a trigger's entries' and values; None for the C++'s.
 ///
@@ -127,8 +92,8 @@ unsafe fn ids_in(p: usize, n: i32) -> Vec<u32> {
 /// lists, the manager's lists), answered on the records; None for the C++'s.
 ///
 /// # Safety
-/// p0 is the live element the statement names; p1 i0 bytes of a text; p2 the out word or a buffer of i3 bytes.
-unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+/// The statement names a live scenario element or manager.
+unsafe fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
     use crate::screens::editor_trigger::*;
     use ee_sim::ids::{ScenarioCondEntryId, ScenarioEffEntryId, ScenarioElementId};
     use ee_sim::scenario::entry::*;
@@ -148,12 +113,10 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
     const CONDITION_TEXT_END: u32 = EE_SCREENS_SEETX_CONDITION_TEXT + 2;
     const SET_CONDITION_TEXT_END: u32 = EE_SCREENS_SEETX_SET_CONDITION_TEXT + 2;
     const RECT_END: u32 = EE_SCREENS_SEARX_RECT + 3;
+    let p = call.args;
     let e = p[0] as *mut c_void;
     let eid = || ScenarioElementId::from_raw(p[0] as u64).expect("live scenario element id");
-    // a text passed in (p1's i0 bytes), an index as the C++'s `(unsigned long)(uint32_t)i[k]`, and the C++'s
-    // `(int64_t)(unsigned long)i[k]` as the trigger's members take it
-    // SAFETY: the statement's contract
-    let text_in = || unsafe { bytes(p[1], i[0]) };
+    let input = call.input;
     let index = |v: i32| v as u32 as u32;
     let ul = |v: i32| v as u32 as i64;
     let none = core::ptr::null_mut();
@@ -189,36 +152,34 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
         let class = |k: i32| &*crate::gamecpp::records::uc_fields(crate::gamecpp::records::uc_at(k as usize));
         Some(match op {
             // ee_screenscpp_seetx: the elements and their texts
-            EE_SCREENS_SEETX_OBJECT => found(p, scenario_entry(EE_SCENARIO_LIST_OBJECTS, index(i[0]))),
+            EE_SCREENS_SEETX_OBJECT => call.found(scenario_entry(EE_SCENARIO_LIST_OBJECTS, index(i[0]))),
             EE_SCREENS_SEETX_OBJECT_NAME => {
                 let b = store::with_object(eid(), |o| o.mName.bytes_vec()).unwrap_or_default();
-                out(p, i, &b)
+                call.write(&b)
             }
-            EE_SCREENS_SEETX_TRIGGER => found(p, scenario_entry(EE_SCENARIO_LIST_TRIGGERS, index(i[0]))),
+            EE_SCREENS_SEETX_TRIGGER => call.found(scenario_entry(EE_SCENARIO_LIST_TRIGGERS, index(i[0]))),
             EE_SCREENS_SEETX_TRIGGER_NAME => {
                 let b = store::with_trigger(eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
-                out(p, i, &b)
+                call.write(&b)
             }
-            EE_SCREENS_SEETX_EFFECT_ENTRY => found(p, scenario_entry(EE_SCENARIO_LIST_EFFECTS, index(i[0]))),
-            EE_SCREENS_SEETX_CONDITION_ENTRY => found(p, scenario_entry(EE_SCENARIO_LIST_CONDITIONS, index(i[0]))),
+            EE_SCREENS_SEETX_EFFECT_ENTRY => call.found(scenario_entry(EE_SCENARIO_LIST_EFFECTS, index(i[0]))),
+            EE_SCREENS_SEETX_CONDITION_ENTRY => call.found(scenario_entry(EE_SCENARIO_LIST_CONDITIONS, index(i[0]))),
             EE_SCREENS_SEETX_EFFECT_TEXT..=EFFECT_TEXT_END => {
                 let mut b = Vec::new();
                 with_effect_text(op - EE_SCREENS_SEETX_EFFECT_TEXT, &mut |s| b.extend_from_slice(&s.bytes_vec()));
-                out(p, i, &b)
+                call.write(&b)
             }
             EE_SCREENS_SEETX_SET_EFFECT_TEXT..=SET_EFFECT_TEXT_END => {
-                let t = text_in();
-                with_effect_text(op - EE_SCREENS_SEETX_SET_EFFECT_TEXT, &mut |s| s.assign_bytes(&t));
+                with_effect_text(op - EE_SCREENS_SEETX_SET_EFFECT_TEXT, &mut |s| s.assign_bytes(input));
                 0
             }
             EE_SCREENS_SEETX_CONDITION_TEXT..=CONDITION_TEXT_END => {
                 let mut b = Vec::new();
                 with_condition_text(op - EE_SCREENS_SEETX_CONDITION_TEXT, &mut |s| b.extend_from_slice(&s.bytes_vec()));
-                out(p, i, &b)
+                call.write(&b)
             }
             EE_SCREENS_SEETX_SET_CONDITION_TEXT..=SET_CONDITION_TEXT_END => {
-                let t = text_in();
-                with_condition_text(op - EE_SCREENS_SEETX_SET_CONDITION_TEXT, &mut |s| s.assign_bytes(&t));
+                with_condition_text(op - EE_SCREENS_SEETX_SET_CONDITION_TEXT, &mut |s| s.assign_bytes(input));
                 0
             }
             EE_SCREENS_SEETX_SET_OBJECTS => {
@@ -254,7 +215,7 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             EE_SCREENS_SEETX_CLASS_CATEGORY => class(i[0]).mCategory as i32,
             EE_SCREENS_SEETX_CLASS_SELECTABLE_AT => class(i[0]).mIsScenarioSelectable as i32,
             // the database tree (`gTechTree`, Rust's): node i0, its data's editor flags; the epochs
-            EE_SCREENS_SEETX_TECH_NODE => found(p, handle_of(tech(i[0]))),
+            EE_SCREENS_SEETX_TECH_NODE => call.found(handle_of(tech(i[0]))),
             EE_SCREENS_SEETX_TECH_SHOWN => nd(tech(i[0]).expect("the database tree's node")).mShowInEditor as i32,
             EE_SCREENS_SEETX_TECH_NO_UNIT => !nd(tech(i[0]).expect("the database tree's node")).mMakesUnit as i32,
             EE_SCREENS_SEETX_EPOCH_COUNT => ee_sim::tech::tech_ids::ee_tech_epoch_count() as i32 as i32,
@@ -264,30 +225,28 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 0
             }
             EE_SCREENS_SEOBX_SET_NAME => {
-                ee_scenario_en_object_set_name(e, &text_in());
+                ee_scenario_en_object_set_name(e, input);
                 0
             }
             // ee_screenscpp_setrx: the trigger and its entries
             EE_SCREENS_SETRX_SET_NAME => {
-                let t = text_in();
-                store::with_trigger_mut(eid(), |tr| tr.mName.assign_bytes(&t));
+                store::with_trigger_mut(eid(), |tr| tr.mName.assign_bytes(input));
                 0
             }
             EE_SCREENS_SETRX_SET_TEXT => {
-                let t = text_in();
-                store::with_trigger_mut(eid(), |tr| tr.mText.assign_bytes(&t));
+                store::with_trigger_mut(eid(), |tr| tr.mText.assign_bytes(input));
                 0
             }
             EE_SCREENS_SETRX_NAME => {
                 let b = store::with_trigger(eid(), |t| t.mName.bytes_vec()).unwrap_or_default();
-                out(p, i, &b)
+                call.write(&b)
             }
             EE_SCREENS_SETRX_TEXT => {
                 let b = store::with_trigger(eid(), |t| t.mText.bytes_vec()).unwrap_or_default();
-                out(p, i, &b)
+                call.write(&b)
             }
-            EE_SCREENS_SETRX_CONDITION => found(p, member(EE_SCENARIO_TRM_GET, 0, ul(i[0]), 0, 0) as usize),
-            EE_SCREENS_SETRX_EFFECT => found(p, member(EE_SCENARIO_TRM_GET, 1, ul(i[0]), 0, 0) as usize),
+            EE_SCREENS_SETRX_CONDITION => call.found(member(EE_SCENARIO_TRM_GET, 0, ul(i[0]), 0, 0) as usize),
+            EE_SCREENS_SETRX_EFFECT => call.found(member(EE_SCENARIO_TRM_GET, 1, ul(i[0]), 0, 0) as usize),
             EE_SCREENS_SETRX_CONDITION_VALUE => {
                 ScenarioCondEntryId::from_raw(p[0] as u64).and_then(store::cond_entry).map_or(0, |c| c.mValue as i32)
             }
@@ -352,14 +311,14 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
                 0
             }
             // ee_screenscpp_searx: the area
-            EE_SCREENS_SEARX_AREA => found(p, scenario_entry(EE_SCENARIO_LIST_AREAS, i[0] as u32)),
+            EE_SCREENS_SEARX_AREA => call.found(scenario_entry(EE_SCENARIO_LIST_AREAS, i[0] as u32)),
             EE_SCREENS_SEARX_NAME => {
                 let b = store::with_area(eid(), |a| a.mName.bytes_vec()).unwrap_or_default();
-                out(p, i, &b)
+                call.write(&b)
             }
             EE_SCREENS_SEARX_TEXT => {
                 let b = store::with_area(eid(), |a| a.mText.bytes_vec()).unwrap_or_default();
-                out(p, i, &b)
+                call.write(&b)
             }
             EE_SCREENS_SEARX_RECT..=RECT_END => {
                 let r = store::with_area(eid(), |a| a.mFields.mRect).unwrap_or_default();
@@ -374,13 +333,11 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             }
             EE_SCREENS_SEARX_SELECT_MODE => store::with_area(eid(), |a| a.mFields.mSelectMode as i32).unwrap_or(0),
             EE_SCREENS_SEARX_SET_NAME => {
-                let t = text_in();
-                store::with_area_mut(eid(), |a| a.mName.assign_bytes(&t));
+                store::with_area_mut(eid(), |a| a.mName.assign_bytes(input));
                 0
             }
             EE_SCREENS_SEARX_SET_TEXT => {
-                let t = text_in();
-                store::with_area_mut(eid(), |a| a.mText.assign_bytes(&t));
+                store::with_area_mut(eid(), |a| a.mText.assign_bytes(input));
                 0
             }
             EE_SCREENS_SEARX_SET_SELECT_MODE => {
@@ -401,23 +358,23 @@ unsafe fn scenario(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
 }
 
 /// One statement of the family: a toolkit call answered here, else its file's C++ statement host.
-fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
-    // SAFETY: the statements' contract (editor_trigx.rs): live controls and objects, p1 i0 bytes of a text, p2 the
-    // out word or a buffer of i3 bytes
+fn statement(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    let p = call.args;
+    // SAFETY: the statement names live objects for scenario and record access.
     unsafe {
         match op {
             EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT => {
-                crate::screens::editor_form_ffi::set_trigger_text(i[1] != 0, &bytes(p[1], i[0]));
+                crate::screens::editor_form_ffi::set_trigger_text(i[1] != 0, call.input);
                 0
             }
             EE_SCREENS_TRGX_R_TRIGGER_NAME => {
-                out(p, i, &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
+                call.write(&crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.name)
             }
             EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION => {
-                out(p, i, &crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.description)
+                call.write(&crate::screens::editor_form_ffi::editor_snapshot().trigger_draft.description)
             }
             EE_SCREENS_TRGX_R_STRING => match resource_string(i[0] as u32 as i64) {
-                Some(t) => out(p, i, t),
+                Some(t) => call.write(t),
                 None => -1,
             },
             EE_SCREENS_TRGX_R_SETS_SUB_SELECT => {
@@ -431,7 +388,7 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 0
             }
             _ => {
-                if let Some(r) = scenario(op, p, i, f) {
+                if let Some(r) = scenario(op, call, i, f) {
                     return r;
                 }
                 if let Some(r) = record(op, p) {
@@ -439,10 +396,11 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
                 }
                 use crate::screens::editor_hosts as hosts;
                 match op {
-                    0..=199 => hosts::seetx(op, p, i, f),
+                    0..=199 => hosts::seetx(op, call, i),
                     200..=299 => hosts::seobx(op, p, i, f),
-                    300..=399 => hosts::setrx(op, p, i, f),
+                    300..=399 => hosts::setrx(op, call),
                     400..=499 => hosts::setsx(op, f),
+                    EE_SCREENS_SEARX_TILE_AT => call.found(hosts::area_tile_at()),
                     500..=599 => hosts::searx(op, p, i, f),
                     _ => 0,
                 }
@@ -452,7 +410,7 @@ fn statement(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 
 }
 
 /// The live statements as the compositions take them.
-fn live() -> impl FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 {
+fn live() -> impl FnMut(u32, &mut Statement<'_>, &mut [i32; 4], &mut [f32; 4]) -> i32 {
     statement
 }
 

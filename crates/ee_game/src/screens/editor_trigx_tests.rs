@@ -71,11 +71,10 @@ impl Fake {
         Fake { answers: answers.iter().copied().collect(), seen: Vec::new(), object: None }
     }
 
-    fn statement(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn statement(&mut self, op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         let text = if PUTS.contains(&op) {
-            let base = if p[1] != 0 { p[1] } else { p[0] };
-            // SAFETY: the statement's text (i0 bytes)
-            unsafe { core::slice::from_raw_parts(base as *const u8, i[0].max(0) as usize) }.to_vec()
+            assert_eq!(p.input.len(), i[0] as usize);
+            p.input.to_vec()
         } else {
             Vec::new()
         };
@@ -88,18 +87,14 @@ impl Fake {
             EE_SCREENS_SEARX_WINDOW_HEIGHT => f[0] = 768.0,
             _ => {}
         }
-        self.seen.push(Seen { op, p0: p[0], p1: p[1], i: *i, f: *f, text });
+        self.seen.push(Seen { op, p0: p.args[0], p1: p.args[1], i: *i, f: *f, text });
         let answer = self.answers.get(&op).copied();
         if let (EE_SCREENS_SEETX_OBJECT, Some(o)) = (op, self.object) {
-            // SAFETY: the out word
-            unsafe { *(p[2] as *mut usize) = o };
-            return 0;
+            return p.found(o);
         }
         if FINDS.contains(&op) {
             let v = if answer == Some(0) { 0 } else { 0x1000 + op as usize };
-            // SAFETY: the out word
-            unsafe { *(p[2] as *mut usize) = v };
-            return 0;
+            return p.found(v);
         }
         if TEXTS.contains(&op) || op == EE_SCREENS_TRGX_R_STRING {
             if op == EE_SCREENS_TRGX_R_STRING && answer == Some(-1) {
@@ -110,10 +105,8 @@ impl Fake {
                 (EE_SCREENS_TRGX_R_STRING, id) => format!("s{id}"),
                 _ => format!("t{op}"),
             };
-            let n = t.len().min(i[3].max(0) as usize);
-            // SAFETY: the buffer of i3 bytes
-            unsafe { core::ptr::copy_nonoverlapping(t.as_ptr(), p[2] as *mut u8, n) };
-            return t.len() as i32;
+            assert_eq!(p.output.len(), i[3] as usize);
+            return p.write(t.as_bytes());
         }
         if op == EE_SCREENS_SEARX_RECT + 2 {
             f[0] = 7.5;
@@ -134,7 +127,7 @@ impl Fake {
 fn with(answers: &[(u32, i32)], body: impl FnOnce(&mut Trgx) -> Option<i32>) -> (Option<i32>, Fake) {
     let mut fake = Fake::new(answers);
     let r = {
-        let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
+        let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
         body(&mut x)
     };
     (r, fake)
@@ -252,7 +245,7 @@ fn techs_keep_the_shown_then_sort() {
     // the node ids 10, 11, 12, then the two epochs pushed; 11 not shown, 12 makes a unit (dropped with i2 != 0)
     let mut kept: Vec<i32> = vec![10, 11, 12];
     let mut seen = Vec::new();
-    let mut x = |op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
+    let mut x = |op: u32, _p: &mut Statement<'_>, i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
         seen.push(op);
         match op {
             EE_SCREENS_SEETX_EPOCH_COUNT => 2,
@@ -316,20 +309,12 @@ fn tech_names_take_the_unit_class_when_there_is_one() {
 #[test]
 fn a_fonts_tech_line_names_its_node() {
     let mut buf = [0u8; 64];
-    let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
+    let mut x = |op: u32, p: &mut Statement<'_>, _i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
         match op {
-            EE_SCREENS_SEETX_TECH_NODE => {
-                // SAFETY: the out word
-                unsafe { *(p[2] as *mut usize) = 5 };
-                0
-            }
+            EE_SCREENS_SEETX_TECH_NODE => p.found(5),
             EE_SCREENS_SEETX_NODE_UNIT_CLASS => -1,
             EE_SCREENS_SEETX_NODE_ID => 42,
-            EE_SCREENS_TRGX_R_STRING => {
-                // SAFETY: the buffer
-                unsafe { core::ptr::copy_nonoverlapping(b"FONTS".as_ptr(), p[2] as *mut u8, 5.min(i[3] as usize)) };
-                5
-            }
+            EE_SCREENS_TRGX_R_STRING => p.write(b"FONTS"),
             _ => 0,
         }
     };
@@ -448,7 +433,7 @@ fn the_object_fields_by_kind() {
     let mut fake = Fake::new(&[]);
     fake.object = Some(oid.to_raw() as usize);
     {
-        let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
+        let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
         for (field, v) in [(EE_SCREENS_SEOB_F_DYNAMIC, 5), (EE_SCREENS_SEOB_F_OWNER, -1), (EE_SCREENS_SEOB_F_STATE, 7)]
         {
             seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, field, v, 0], &mut [0.0; 4]);
@@ -469,7 +454,7 @@ fn the_object_fields_by_kind() {
     // an object gone from the store reads 0 and takes no write (never a dereference of its id)
     ee_sim::scenario::store::remove_element(oid);
     {
-        let mut x = |op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
+        let mut x = |op: u32, p: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4]| fake.statement(op, p, i, f);
         let set =
             seob(&mut x, EE_SCREENS_SEOB_OP_OBJ_SET, [0; 3], &mut [4, EE_SCREENS_SEOB_F_STATE, 3, 0], &mut [0.0; 4]);
         assert_eq!(set, Some(0));
@@ -483,7 +468,7 @@ fn the_object_fields_by_kind() {
 fn unit_types_skip_projectiles_and_missiles() {
     // classes 1..4: 1 a projectile, 2 missing, 3 selectable, then the sort; two types kept
     let mut out = [0u32; 4];
-    let mut x = |op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
+    let mut x = |op: u32, _p: &mut Statement<'_>, i: &mut [i32; 4], _f: &mut [f32; 4]| -> i32 {
         match op {
             EE_SCREENS_SEETX_CLASS_COUNT => 4,
             EE_SCREENS_SEETX_CLASS_EXISTS => (i[0] != 2) as i32,
@@ -686,4 +671,35 @@ fn the_paint_begins_with_the_view_less_one() {
     let (_, fake) = with(&[], |x| sear(x, EE_SCREENS_SEAR_OP_PAINT_BEGIN, &mut [0; 4], &mut [0.0; 4]));
     assert_eq!(fake.of(EE_SCREENS_SEARX_SET_EDGES)[0].f, [10.0, 20.0, 1033.0, 466.0]);
     assert_eq!(fake.ops()[0], EE_SCREENS_SEARX_BOUNDS_VIEW);
+}
+
+#[test]
+fn typed_statement_preserves_long_text_and_full_width_handles() {
+    let bytes: Vec<_> = (0..513).map(|n| n as u8).collect();
+    let mut capacities = Vec::new();
+    let mut host = |op, call: &mut Statement<'_>, _: &mut [i32; 4], _: &mut [f32; 4]| match op {
+        EE_SCREENS_SEETX_OBJECT => call.found(usize::MAX - 1),
+        EE_SCREENS_SEETX_OBJECT_NAME => {
+            assert_eq!(call.args[0], usize::MAX - 1);
+            capacities.push(call.output.len());
+            call.write(&bytes)
+        }
+        EE_SCREENS_SEOBX_SET_NAME => {
+            assert_eq!(call.input, bytes.as_slice());
+            0
+        }
+        _ => panic!("unexpected statement"),
+    };
+    let object = find(&mut host, EE_SCREENS_SEETX_OBJECT, 0, 0, [0; 4]);
+    let name = text(&mut host, EE_SCREENS_SEETX_OBJECT_NAME, object, 0, [0; 3]);
+    assert_eq!(name, bytes);
+    put(&mut host, EE_SCREENS_SEOBX_SET_NAME, object, &name, [0; 3]);
+    assert_eq!(capacities, [256, 513]);
+}
+
+#[test]
+fn name_sort_compares_bytes_up_to_the_first_nul() {
+    assert!(!mbs_less(b"same\0a", b"same\0b"));
+    assert!(mbs_less(b"ab\0z", b"abc"));
+    assert!(mbs_less("é".as_bytes(), "ë".as_bytes()));
 }

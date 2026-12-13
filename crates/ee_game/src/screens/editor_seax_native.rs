@@ -25,7 +25,6 @@ use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_LOAD_MEDIA};
 mod sys {
 
     pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
-    pub(crate) use crate::rts::graphics::ee_rts_graphics_post_resume;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::atc::ee_units_atc_remove_airport;
@@ -49,9 +48,15 @@ static SEAX_RMAP: std::sync::Mutex<(Vec<usize>, [f32; 3])> = std::sync::Mutex::n
 /// objects.
 ///
 /// # Safety
-/// The objects are the live ones the op names; `t` a transformation (sixteen floats), `i` holds eight integers and
-/// `f` four floats.
-pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i32, f: *mut f32) -> Option<isize> {
+/// The objects are the live ones the op names.
+pub(crate) unsafe fn native(
+    op: u32,
+    p: usize,
+    q: usize,
+    t: Option<&mut GeTransformation>,
+    integers: &[i32],
+    f: &mut [f32],
+) -> Option<isize> {
     const SEA: u32 = EE_SCREENS_SEAX_SEA;
     const SEW: u32 = EE_SCREENS_SEAX_SEW;
     const SEP: u32 = EE_SCREENS_SEAX_SEP;
@@ -95,9 +100,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
     const SEA_ELEV: u32 = SEA + a::EE_SCREENS_SEA_ELEVATION_CHANGED;
     const SEW_CAM: u32 = SEW + w::EE_SCREENS_SEW_OP_CAMERA;
     const SEP_LEVEL: u32 = SEP + pl::EE_SCREENS_SEP_LEVEL;
-    let integers = i;
-    // SAFETY: the statement's eight integers
-    let i = |k: usize| unsafe { *i.add(k) };
+    let i = |k: usize| integers[k];
     // the C++'s (long)i[k] (and its conversion to unsigned long)
     let l = |k: usize| i(k) as i32;
     let u = |k: usize| i(k) as i32 as u32;
@@ -155,7 +158,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             ROTATE => {
-                crate::screens::editor_actions_ffi::ee_screens_seu_rotate(*f);
+                crate::screens::editor_actions_ffi::ee_screens_seu_rotate(f[0]);
                 0
             }
             PLAYER_COUNT => g_rts().mNumPlayers as i32 as isize,
@@ -262,7 +265,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 (sys::ee_units_uck_dispatch(EE_UNITS_BODY_FLIES_OVER, pv, n, 0, 0, 0, n.cast()) != 0) as isize
             }
             EE_SCREENS_SEAX_CLASS_CRUISE => {
-                *f = uc(p).mCruiseAltitude;
+                f[0] = uc(p).mCruiseAltitude;
                 0
             }
             EE_SCREENS_SEAX_UNIT_TRANSPORTS => {
@@ -321,7 +324,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 // the levelling's terrain handle: the map's
                 let mesh = map() as u64;
                 let (x, y) = (rts(p).mTileX as i64 as u64, rts(p).mTileY as i64 as u64);
-                sys::ee_units_lv_level_ground(crate::gamecpp::records::unit_class(p) as u64, mesh, x, y, &mut *f);
+                sys::ee_units_lv_level_ground(crate::gamecpp::records::unit_class(p) as u64, mesh, x, y, &mut f[0]);
                 0
             }
             EE_SCREENS_SEAX_ATC_REMOVE => {
@@ -337,11 +340,11 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             POINT | EE_SCREENS_SEAX_MESH_VALID_POINT => terrain().is_valid_point(u(0), u(1)) as isize,
             TILE => terrain().is_valid_tile(u(0), u(1)) as isize,
             GET_Z | EE_SCREENS_SEAX_MESH_Z => {
-                *f = terrain().z(u(0), u(1));
+                f[0] = terrain().z(u(0), u(1));
                 0
             }
             SET_Z => {
-                terrain().set_z(u(0), u(1), *f);
+                terrain().set_z(u(0), u(1), f[0]);
                 0
             }
             NORMAL => {
@@ -373,18 +376,19 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             EE_SCREENS_SEAX_NODE_NEXT => ee_sim::world::map::tile_cursor::next(p as u64) as isize,
             EE_SCREENS_SEAX_NODE_UNIT => ee_sim::world::map::tile_cursor::unit(p as u64) as isize,
             EE_SCREENS_SEAX_TILE_HEIGHT => {
-                *f = (*(p as *const ee_sim::world::Tile)).height();
+                f[0] = (*(p as *const ee_sim::world::Tile)).height();
                 0
             }
             EE_SCREENS_SEAX_TILE_SET_HEIGHT => {
                 let t = tile(i(0), i(1));
                 if t != 0 {
-                    (*(t as *mut ee_sim::world::Tile)).set_height(*f);
+                    (*(t as *mut ee_sim::world::Tile)).set_height(f[0]);
                 }
                 0
             }
             SEP_TERRAIN_PITCH => {
-                *f = crate::gamecpp::map::ee_gamecpp_map_terrain_pitch(map(), t as *const GeTransformation);
+                f[0] =
+                    crate::gamecpp::map::ee_gamecpp_map_terrain_pitch(map(), t.expect("terrain pitch transformation"));
                 0
             }
             // `gWorld.GetUnit(id)`, `gWorld.GetPlayer(p)->GetUnit(id)`
@@ -429,7 +433,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 (land(class) && uc(class).mAirTrafficType != 0) as isize
             }
             EE_SCREENS_SEAX_CREATE_AT => {
-                let mat = (!t.is_null()).then(|| *t.cast::<[[f32; 4]; 4]>());
+                let mat = t.map(|transform| transform.m);
                 ee_sim::units::uck_dispatch::game::create_unit_at(p as u64, 0, mat, i(0) as i64, 0) as isize
             }
             EE_SCREENS_SEAX_PLAYERS_CLEAR => {
@@ -463,15 +467,15 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_POINT_X => {
-                *f = SEAX_RMAP.lock().unwrap().1[0];
+                f[0] = SEAX_RMAP.lock().unwrap().1[0];
                 0
             }
             EE_SCREENS_SEAX_POINT_Y => {
-                *f = SEAX_RMAP.lock().unwrap().1[1];
+                f[0] = SEAX_RMAP.lock().unwrap().1[1];
                 0
             }
             EE_SCREENS_SEAX_POINT_Z => {
-                *f = SEAX_RMAP.lock().unwrap().1[2];
+                f[0] = SEAX_RMAP.lock().unwrap().1[2];
                 0
             }
             SEA_ELEV => {
@@ -481,7 +485,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             SEW_CAM => {
-                sys::ee_screenscpp_camera_set_location(*f, *f.add(1), *f.add(2), true, true);
+                sys::ee_screenscpp_camera_set_location(f[0], f[1], f[2], true, true);
                 0
             }
             SEP_LEVEL => {
@@ -489,7 +493,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 let cls = crate::gamecpp::records::unit_class(crate::gamecpp::records::complex_of(u)) as u64;
                 // the levelling's terrain handle: the map's
                 let m = map() as u64;
-                sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, &mut *f);
+                sys::ee_units_lv_level_ground(cls, m, i(1) as u64, i(2) as u64, &mut f[0]);
                 0
             }
             EE_SCREENS_SEAX_SLEEP => {
@@ -510,7 +514,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_GRAPHICS_RESUME => {
-                sys::ee_rts_graphics_post_resume(crate::gamecpp::globals::get!(gGraphics));
+                crate::rts::graphics::request_pause(false);
                 0
             }
             EE_SCREENS_SEAX_GHOST_ENTER => {

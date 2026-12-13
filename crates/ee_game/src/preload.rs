@@ -9,9 +9,7 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::Mutex;
 
-use ee_base::ts::{
-    ee_ts_event_free, ee_ts_thread_free, ee_ts_thread_set_priority, EeTsEvent, EeTsThread, PlatHost, SCHEDULER,
-};
+use ee_base::ts::{ee_ts_event_free, ee_ts_thread_free, EeTsEvent, EeTsThread, PlatHost, SCHEDULER};
 use ee_base::util::fp;
 
 use crate::gamecpp::globals;
@@ -30,11 +28,6 @@ pub struct EePreloadFields {
 /// The pre-loader's members.
 fn fields<'a>(p: P) -> &'a mut EePreloadFields {
     crate::gamecpp::records::at_head_mut(p, 0)
-}
-
-/// The pre-loader's thread.
-fn thread(p: P) -> *const EeTsThread {
-    fields(p).mThread.cast()
 }
 
 fn thread_ref<'a>(p: P) -> &'a EeTsThread {
@@ -191,15 +184,13 @@ fn handle_message(p: P, message: u32, parameter1: usize, parameter2: usize) {
 /// `LoadGame`: the game world built from the current game options with the load progress, then loaded reported to
 /// the host; on failure the game exits and shows the error.
 fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
-    let mut error = ee_base::ustring::EeUWideStringObj::new();
-    // SAFETY: `gWorld.mLobbyOptions` is live; the pre-loader's thread is live (this runs on it)
-    let (options, priority) = unsafe {
-        let options =
-            crate::gamecpp::global_objects::new_game_options_copy(crate::gamecpp::records::lobby_options_ptr());
-        let priority = (*thread(p)).priority(&ee_base::ts::PlatHost);
-        ee_ts_thread_set_priority(thread(p), PRIORITY_ABOVE_NORMAL);
-        (options, priority)
-    };
+    let error = crate::gamecpp::wstr::WStr::new();
+    // SAFETY: The preloader copies the live lobby options for this load.
+    let options =
+        unsafe { crate::gamecpp::global_objects::new_game_options_copy(crate::gamecpp::records::lobby_options_ptr()) };
+    let options = crate::gamecpp::OwnedPtr::new(options, crate::gamecpp::global_objects::delete_game_options);
+    let priority = thread_ref(p).priority(&PlatHost);
+    thread_ref(p).set_priority(&PlatHost, PRIORITY_ABOVE_NORMAL);
     // TEST ONLY: the fixture's start hold (the loading screen as it opens: no progress, no status yet)
     #[cfg(feature = "test_profile")]
     crate::fixture::scene::wait_load_hold(crate::fixture::scene::LoadPoint::Start);
@@ -215,11 +206,8 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         crate::gamecpp::records::g_fields().mLoadingSavedGame = true;
     }
     let state = crate::gamecpp::global_objects::gGameState.as_mut_ptr().cast();
-    let created = crate::gamecpp::state::ee_gamecpp_state_create(
-        state,
-        options as *mut c_void,
-        core::ptr::from_mut(&mut error).cast(),
-    );
+    let created =
+        crate::gamecpp::state::ee_gamecpp_state_create(state, options.0 as *mut c_void, error.0 as *mut c_void);
     crate::gamecpp::world_write_lock(false);
     if created {
         if clear_world {
@@ -284,19 +272,16 @@ fn load_game(p: P, skip_game_media: bool, clear_world: bool) {
         crate::gamecpp::utilities::ee_gamecpp_exit_game();
         crate::gamecpp::server_direct::error_display_at(
             0,
-            core::ptr::from_ref(&error).cast(),
+            error.0 as *const c_void,
             null_mut(),
             Some(load_game_error_done),
             None,
             true,
         );
     }
-    // SAFETY: live thread; local error string; `options` allocated by `new_game_options_copy` above
-    unsafe {
-        ee_ts_thread_set_priority(thread(p), priority);
-        error.free();
-        crate::gamecpp::global_objects::delete_game_options(options);
-    }
+    thread_ref(p).set_priority(&PlatHost, priority);
+    drop(error);
+    drop(options);
 }
 
 /// `FlushQueue`: queueing off, every queued message handled in order, the queue emptied.

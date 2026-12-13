@@ -8,10 +8,8 @@
 //!
 //! The statements are numbered once for the family (one C++ statement host per file: `ee_screenscpp_seetx` 0..199,
 //! `_seobx` 200.., `_setrx` 300.., `_setsx` 400.., `_searx` 500.., `_seinx` 600..). The live adapter
-//! (`editor_trigx_ffi.rs`) handles the model updates. A statement's arguments: p0 (and p1)
-//! its objects, i and f its numbers; a statement that makes or finds an object writes it to the word p2 points at;
-//! a statement that reads a text writes it into the buffer p2 (capacity i3) and answers its whole length; a text
-//! passed in is p1's bytes, i0 of them (p0's for a statement with no object).
+//! (`editor_trigx_ffi.rs`) handles the model updates. Text is borrowed for one statement and object results
+//! return through a separate field, independent of the scalar operands.
 
 // (the casts of the C `unsigned long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
@@ -25,8 +23,30 @@ use crate::screens::editor_object::*;
 use crate::screens::editor_trigger::*;
 use crate::screens::editor_tscreen::EE_SCREENS_SETS_OP_VIEW;
 
-/// One statement: `x(op, p, i, f)`; the answer, i and f as the statement leaves them.
-pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
+/// One synchronous trigger statement. The input and output cannot outlive the caller.
+#[derive(Default)]
+pub struct Statement<'a> {
+    pub args: [usize; 3],
+    pub input: &'a [u8],
+    pub output: &'a mut [u8],
+    pub object: usize,
+}
+
+impl Statement<'_> {
+    pub fn found(&mut self, object: usize) -> i32 {
+        self.object = object;
+        0
+    }
+
+    /// Return the full length so the caller can retry with a larger buffer.
+    pub fn write(&mut self, text: &[u8]) -> i32 {
+        let n = text.len().min(self.output.len());
+        self.output[..n].copy_from_slice(&text[..n]);
+        text.len() as i32
+    }
+}
+
+pub type Trgx<'a> = dyn FnMut(u32, &mut Statement<'_>, &mut [i32; 4], &mut [f32; 4]) -> i32 + 'a;
 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_seetx (0..199)
 /// Names used by the selected effect type.
@@ -246,13 +266,13 @@ const SETS_SHOW_ALPHA_SORT: i32 = 14;
 /// A statement over a copy of its integers.
 fn st(x: &mut Trgx, op: u32, p: [usize; 3], a: [i32; 4]) -> i32 {
     let mut a = a;
-    x(op, p, &mut a, &mut [0.0; 4])
+    x(op, &mut Statement { args: p, ..Default::default() }, &mut a, &mut [0.0; 4])
 }
 
 /// A statement's float answer (f0).
 fn fl(x: &mut Trgx, op: u32) -> f32 {
     let mut f = [0.0f32; 4];
-    x(op, [0; 3], &mut [0; 4], &mut f);
+    x(op, &mut Statement::default(), &mut [0; 4], &mut f);
     f[0]
 }
 
@@ -260,25 +280,28 @@ fn fl(x: &mut Trgx, op: u32) -> f32 {
 fn stf(x: &mut Trgx, op: u32, p: [usize; 3], a: [i32; 4], f: [f32; 4]) -> i32 {
     let mut a = a;
     let mut f = f;
-    x(op, p, &mut a, &mut f)
+    x(op, &mut Statement { args: p, ..Default::default() }, &mut a, &mut f)
 }
 
-/// A finding or making statement: the object it writes to the word p2 points at.
+/// Return the object found or made by one statement.
 fn find(x: &mut Trgx, op: u32, p0: usize, p1: usize, a: [i32; 4]) -> usize {
     find_f(x, op, p0, p1, a, [0.0; 4])
 }
 
 fn find_f(x: &mut Trgx, op: u32, p0: usize, p1: usize, a: [i32; 4], f: [f32; 4]) -> usize {
-    let mut out = 0usize;
-    stf(x, op, [p0, p1, &mut out as *mut usize as usize], a, f);
-    out
+    let mut call = Statement { args: [p0, p1, 0], ..Default::default() };
+    let (mut a, mut f) = (a, f);
+    x(op, &mut call, &mut a, &mut f);
+    call.object
 }
 
 /// A reading statement's text (into a buffer, again larger when it did not fit).
 fn text(x: &mut Trgx, op: u32, p0: usize, p1: usize, a: [i32; 3]) -> Vec<u8> {
     let mut buf = vec![0u8; 256];
     loop {
-        let n = st(x, op, [p0, p1, buf.as_mut_ptr() as usize], [a[0], a[1], a[2], buf.len() as i32]);
+        let mut i = [a[0], a[1], a[2], buf.len() as i32];
+        let mut call = Statement { args: [p0, p1, 0], output: &mut buf, ..Default::default() };
+        let n = x(op, &mut call, &mut i, &mut [0.0; 4]);
         if n < 0 {
             return Vec::new();
         }
@@ -290,15 +313,18 @@ fn text(x: &mut Trgx, op: u32, p0: usize, p1: usize, a: [i32; 3]) -> Vec<u8> {
     }
 }
 
-/// A statement taking a text: p0 the object, p1 the text, i0 its length, then the integers `a`.
+/// A text statement takes the object, the borrowed bytes and the integer arguments.
 fn put(x: &mut Trgx, op: u32, p0: usize, t: &[u8], a: [i32; 3]) -> i32 {
-    st(x, op, [p0, t.as_ptr() as usize, 0], [t.len() as i32, a[0], a[1], a[2]])
+    let mut call = Statement { args: [p0, 0, 0], input: t, ..Default::default() };
+    x(op, &mut call, &mut [t.len() as i32, a[0], a[1], a[2]], &mut [0.0; 4])
 }
 
 /// The language string `id` (`None`: none, the C++ leaves its text alone).
 fn string(x: &mut Trgx, id: i32) -> Option<Vec<u8>> {
     let mut buf = vec![0u8; 4500];
-    let n = st(x, EE_SCREENS_TRGX_R_STRING, [0, 0, buf.as_mut_ptr() as usize], [id, 0, 0, buf.len() as i32]);
+    let mut i = [id, 0, 0, buf.len() as i32];
+    let mut call = Statement { output: &mut buf, ..Default::default() };
+    let n = x(EE_SCREENS_TRGX_R_STRING, &mut call, &mut i, &mut [0.0; 4]);
     if n < 0 {
         return None;
     }
@@ -354,9 +380,7 @@ pub fn tech_less(x: &mut Trgx, a: i32, b: i32) -> bool {
 
 /// `UWCompare(a, b) < 0` (`PlatMbsCmp`).
 pub fn mbs_less(a: &[u8], b: &[u8]) -> bool {
-    let (a, b) = (ee_base::plat_ui::font::c_terminated(a), ee_base::plat_ui::font::c_terminated(b));
-    // SAFETY: two NUL-terminated strings
-    unsafe { ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) < 0 }
+    ee_base::plat_core::utf8::compare(c_str(a), c_str(b)) < 0
 }
 
 /// `EESETSOUnitTypeNameLess`: type 0 first, then the classes by name (a missing class's name empty).
@@ -919,7 +943,12 @@ pub fn sear(x: &mut Trgx, op: u32, i: &mut [i32; 4], f: &mut [f32; 4]) -> Option
             put(x, EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT, 0, &t, [1, 0, 0]);
             for (n, v) in f.iter_mut().enumerate() {
                 let mut g = [0.0f32; 4];
-                x(EE_SCREENS_SEARX_RECT + n as u32, [area, 0, 0], &mut [0; 4], &mut g);
+                x(
+                    EE_SCREENS_SEARX_RECT + n as u32,
+                    &mut Statement { args: [area, 0, 0], ..Default::default() },
+                    &mut [0; 4],
+                    &mut g,
+                );
                 *v = g[0];
             }
             i[1] = st(x, EE_SCREENS_SEARX_ANCHOR_X, [area, 0, 0], [0; 4]);

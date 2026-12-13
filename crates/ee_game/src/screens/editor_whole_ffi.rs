@@ -30,12 +30,8 @@ impl SepHost for Host {
         if let Some(r) = editor_seax::sep(&mut Seax, op, t, i, f) {
             return r;
         }
-        // a transformation is sixteen floats, row by row (GETransformation's mMatrix)
-        let t = t.m.as_mut_ptr().cast::<f32>();
         let (op, null) = (editor_seax::EE_SCREENS_SEAX_SEP + op, core::ptr::null_mut());
-        unsafe {
-            crate::screens::editor_seax_ffi::host(op, p as *mut c_void, null, t, i.as_mut_ptr(), f.as_mut_ptr()) as i32
-        }
+        unsafe { crate::screens::editor_seax_ffi::host(op, p as *mut c_void, null, Some(t), i, f) as i32 }
     }
 }
 
@@ -60,16 +56,7 @@ impl SewHost for Host {
             return r;
         }
         let (op, null) = (editor_seax::EE_SCREENS_SEAX_SEW + op, core::ptr::null_mut());
-        unsafe {
-            crate::screens::editor_seax_ffi::host(
-                op,
-                p as *mut c_void,
-                null,
-                core::ptr::null_mut(),
-                i.as_mut_ptr(),
-                f.as_mut_ptr(),
-            ) as i32
-        }
+        unsafe { crate::screens::editor_seax_ffi::host(op, p as *mut c_void, null, None, i, f) as i32 }
     }
     fn delete(&mut self, what: crate::screens::editor_actions::SeuDelete) {
         crate::screens::editor_actions::delete_units(&mut crate::screens::editor_actions_ffi::Selection, what);

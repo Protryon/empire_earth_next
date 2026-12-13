@@ -2,6 +2,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::c_void;
+use ee_base::math::types::GeTransformation;
 
 use ee_sim::world::view::WorldRead;
 
@@ -25,14 +26,23 @@ mod sys {
 ///
 /// # Safety
 /// The operands are what the op reads and writes.
-pub(crate) unsafe fn host(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut i32, f: *mut f32) -> isize {
+pub(crate) unsafe fn host(
+    op: u32,
+    p: *mut c_void,
+    q: *mut c_void,
+    mut t: Option<&mut GeTransformation>,
+    i: &[i32],
+    f: &mut [f32],
+) -> isize {
     // SAFETY: the op's operands (a record statement reads i0 only)
-    if let Some(r) = unsafe { record(op, p as usize, || *i) } {
+    if let Some(r) = unsafe { record(op, p as usize, i[0]) } {
         return r;
     }
     #[cfg(not(test))]
     // SAFETY: the op's operands
-    if let Some(r) = unsafe { crate::screens::editor_seax_native::native(op, p as usize, q as usize, t, i, f) } {
+    if let Some(r) =
+        unsafe { crate::screens::editor_seax_native::native(op, p as usize, q as usize, t.as_deref_mut(), i, f) }
+    {
         return r;
     }
     if let Some(r) = crate::screens::editor_tech::seax(op, p as usize) {
@@ -46,7 +56,7 @@ pub(crate) unsafe fn host(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, 
 ///
 /// # Safety
 /// p is the live object the op names (a unit, a complex unit, a class, a player, a ghost, the game options).
-unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
+unsafe fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
     const IN_EDITOR: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_IN_EDITOR;
     const MAP_SIZE: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAP_SIZE;
     const MAX_PLAYERS: u32 = EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_MAX_PLAYERS;
@@ -58,8 +68,6 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
     const REFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_REFERENCE;
     #[cfg(not(test))]
     const DEREFERENCE: u32 = EE_SCREENS_SEAX_SEW + crate::screens::editor_whole::EE_SCREENS_SEW_OP_DEREFERENCE;
-    #[cfg(not(test))]
-    let graphics = crate::gamecpp::globals::get!(gGraphics) as usize;
     // SAFETY: (every read and store) the live object's records, as the C++ statements read them
     unsafe {
         // a ghost crosses `p` as its id (`EE_SCREENS_SEAX_GHOST`'s `to_raw`); its record read by value
@@ -67,8 +75,8 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
         // `sSeaxLong[k]` (LONG_GET's (int32_t))
         let kept_long = |k: i32| {
             let n = core::ptr::null_mut();
-            let mut i = [k, 0, 0, 0, 0, 0, 0, 0];
-            sys::ee_screenscpp_seax(EE_SCREENS_SEAX_LONG_GET, n, n, n.cast(), i.as_mut_ptr(), n.cast()) as i32
+            let i = [k];
+            sys::ee_screenscpp_seax(EE_SCREENS_SEAX_LONG_GET, n, n, None, &i, &[]) as i32
         };
         Some(match op {
             // the actions' and events' references (UReferenceCounter's: Rust's)
@@ -86,7 +94,7 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             MAP_SIZE => (*crate::gamecpp::map::map_rts(crate::gamecpp::map::world_map())).mSize as i32 as isize,
             MAX_PLAYERS => g_fields().mMaxPlayers as i32 as isize,
             SET_MAX_PLAYERS => {
-                g_fields().mMaxPlayers = i0() as i32;
+                g_fields().mMaxPlayers = i0 as i32;
                 0
             }
             IS_SELECTED | EE_SCREENS_SEAX_COMPLEX_EDITOR_SELECTED => (*un_rts(p)).mIsEditorSelected as isize,
@@ -98,16 +106,13 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
                 (*cx_fields(crate::gamecpp::records::complex_of(p))).mPreviousPart,
             ) as isize,
             #[cfg(not(test))]
-            EE_SCREENS_SEAX_GRAPHICS_PAUSED => {
-                use crate::rts::graphics::GraphicsCpp;
-                (*ee_base::shim::ShimFfi.fields(graphics)).mIsPaused as isize
-            }
+            EE_SCREENS_SEAX_GRAPHICS_PAUSED => crate::rts::graphics::is_paused() as isize,
             EE_SCREENS_SEAX_OPTIONS_MAP_SIZE => {
-                (*(p as *mut EeAppOptionsFields)).mMapSize = i0() as u32;
+                (*(p as *mut EeAppOptionsFields)).mMapSize = i0 as u32;
                 0
             }
             EE_SCREENS_SEAX_OPTIONS_EPOCH => {
-                (*(p as *mut EeAppOptionsFields)).mEpochStart = i0() as i32;
+                (*(p as *mut EeAppOptionsFields)).mEpochStart = i0 as i32;
                 0
             }
             EE_SCREENS_SEAX_PLAYER_OBSERVER => (*pl_rts(p)).mObserverMode as isize,
@@ -133,7 +138,7 @@ unsafe fn record(op: u32, p: usize, i0: impl FnOnce() -> i32) -> Option<isize> {
             EE_SCREENS_SEAX_CLASS_PITCHES => (*uc_fields(p)).mPitchesWithTerrain as isize,
             EE_SCREENS_SEAX_FACING => (*cx_fields(p)).mFacing as isize,
             EE_SCREENS_SEAX_SET_FACING => {
-                (*cx_fields(p)).mFacing = i0() as u32;
+                (*cx_fields(p)).mFacing = i0 as u32;
                 0
             }
             // the quick save's record (its cast)
@@ -172,27 +177,6 @@ impl SeaxHost for Seax {
     }
 
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
-        // SAFETY: the statement's operands
-        if let Some(r) = unsafe { record(op, a.p, || a.i[0]) } {
-            return r;
-        }
-        #[cfg(not(test))]
-        // SAFETY: the statement's operands
-        if let Some(r) = unsafe {
-            crate::screens::editor_seax_native::native(
-                op,
-                a.p,
-                a.q,
-                a.t.as_mut_ptr(),
-                a.i.as_mut_ptr(),
-                a.f.as_mut_ptr(),
-            )
-        } {
-            return r;
-        }
-        if let Some(r) = crate::screens::editor_tech::seax(op, a.p) {
-            return r;
-        }
         // the lasso's picked ids (were EESEARust.cpp's sSeaxIDs): gUnitPicker's box pick of every player's units of
         // the type in the screen rectangle `p`
         match op {
@@ -209,18 +193,7 @@ impl SeaxHost for Seax {
             EE_SCREENS_SEAX_IDS_COUNT => return SEAX_IDS.lock().unwrap().len() as isize,
             EE_SCREENS_SEAX_ID => return SEAX_IDS.lock().unwrap()[a.i[0] as usize] as isize,
             // SAFETY: the statement's operands
-            _ => {
-                return unsafe {
-                    sys::ee_screenscpp_seax(
-                        op,
-                        a.p as *mut c_void,
-                        a.q as *mut c_void,
-                        a.t.as_mut_ptr(),
-                        a.i.as_mut_ptr(),
-                        a.f.as_mut_ptr(),
-                    )
-                }
-            }
+            _ => return unsafe { host(op, a.p as *mut c_void, a.q as *mut c_void, Some(&mut a.t), &a.i, &mut a.f) },
         }
         0
     }
@@ -244,14 +217,14 @@ mod tests {
             (*uc_fields(c)).mUnitType = 77;
             (*uc_fields(c)).mPitchesWithTerrain = true;
             (*un_rts(u)).mUnitID = 0xffff_fffe;
-            assert_eq!(record(EE_SCREENS_SEAX_CLASS_TYPE, c, || 0), Some(77));
-            assert_eq!(record(EE_SCREENS_SEAX_CLASS_PITCHES, c, || 0), Some(1));
-            assert_eq!(record(EE_SCREENS_SEAX_UNIT_ID, u, || 0), Some(-2), "(int32_t) of the id");
-            assert_eq!(record(EE_SCREENS_SEAX_SET_FACING, u, || 5), Some(0));
+            assert_eq!(record(EE_SCREENS_SEAX_CLASS_TYPE, c, 0), Some(77));
+            assert_eq!(record(EE_SCREENS_SEAX_CLASS_PITCHES, c, 0), Some(1));
+            assert_eq!(record(EE_SCREENS_SEAX_UNIT_ID, u, 0), Some(-2), "(int32_t) of the id");
+            assert_eq!(record(EE_SCREENS_SEAX_SET_FACING, u, 5), Some(0));
             assert_eq!((*cx_fields(u)).mFacing, 5);
-            assert_eq!(record(EE_SCREENS_SEAX_FACING, u, || 0), Some(5));
+            assert_eq!(record(EE_SCREENS_SEAX_FACING, u, 0), Some(5));
             // the C++'s statements
-            assert_eq!(record(EE_SCREENS_SEAX_POST_ACTION, o, || 0), None);
+            assert_eq!(record(EE_SCREENS_SEAX_POST_ACTION, 0, 0), None);
         }
     }
 }

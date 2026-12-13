@@ -230,11 +230,9 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             push_ustring_obj(a[0], &super::records::at_head_mut::<EeGameTerrain>(p, 0).members.mName);
             0
         }
-        O::TerrainUnitCount => super::records::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClassCount as i64,
+        O::TerrainUnitCount => super::records::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClasses.len() as i64,
         O::TerrainUnitClass => {
-            let classes = super::records::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClasses;
-            *super::records::at_head_mut::<i32>(classes as P, (a[0] as u32 as usize) * core::mem::size_of::<i32>())
-                as i64
+            super::records::at_head_mut::<EeGameTerrain>(p, 0).members.mUnitClasses[a[0] as u32 as usize] as i64
         }
         O::TerrainAmbientChance => db_media::terrain_ambient_chance(a[0] as u32 as i32) as i64,
         O::CliffCount => db_media::cliff_count() as i64,

@@ -93,13 +93,20 @@ pub unsafe fn sea_new(kind: u32, obj: *mut c_void, args: *const i32) -> *mut c_v
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
-pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut i32, f: *mut f32) -> isize {
+pub unsafe fn seax(
+    op: u32,
+    p: *mut c_void,
+    q: *mut c_void,
+    t: Option<&mut GeTransformation>,
+    i: &[i32],
+    f: &[f32],
+) -> isize {
     use crate::screens::editor_actions::*;
     use crate::screens::editor_place::*;
     use crate::screens::editor_seax::*;
     use crate::screens::editor_whole::*;
-    let iv = |idx: usize| *i.add(idx);
-    let fv = |idx: usize| *f.add(idx);
+    let iv = |idx: usize| i[idx];
+    let fv = |idx: usize| f[idx];
     match op {
         x if x == EE_SCREENS_SEAX_SEW + EE_SCREENS_SEW_OP_CONTINENTS_CLEAR => {
             ee_sim::astar::cm_inline::clear_world(rec::g_rts().mMap as usize as u64);
@@ -179,7 +186,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         }
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_SET_LOCATION => {
             let u = sep_unit(iv(0));
-            let val = *(t as *const GeTransformation);
+            let val = *t.expect("placement transformation");
             let cx = rec::complex_of(u);
             let (in_store, unit_id) = rec::with_unit_mut(cx, |unit| {
                 unit.physical_model.location = val;
@@ -385,12 +392,12 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
         EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
             // `p` is the ghost's id (`EE_SCREENS_SEAX_GHOST`'s `to_raw`)
             if let Some(g) = rec::ghost(p as u64) {
-                *(t as *mut GeTransformation) = g.transformation;
+                *t.expect("placement transformation") = g.transformation;
             }
             0
         }
         EE_SCREENS_SEAX_CLOSEST_TILE => {
-            let tr = *(t as *const GeTransformation);
+            let tr = *t.expect("placement transformation");
             let pt = Ge3DPoint { x: tr.m[0][3], y: tr.m[1][3], z: tr.m[2][3] };
             let (x, y) = crate::gamecpp::rast::terrain_of(rec::g_rts().mMap as P).closest_tile_to_point(pt);
             SEAX.with(|s| {
@@ -428,7 +435,7 @@ pub unsafe fn seax(op: u32, p: *mut c_void, q: *mut c_void, t: *mut f32, i: *mut
             0
         }
         EE_SCREENS_SEAX_COMPLEX_LOCATION => {
-            *(t as *mut GeTransformation) = rec::with_unit(p as usize, |unit| unit.physical_model.location);
+            *t.expect("placement transformation") = rec::with_unit(p as usize, |unit| unit.physical_model.location);
             0
         }
         EE_SCREENS_SEAX_COMPLEX_MOVE_TO | EE_SCREENS_SEAX_UNIT_MOVE_TO => {
