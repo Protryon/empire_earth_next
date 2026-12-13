@@ -276,3 +276,25 @@ fn frame_and_contact_edits_keep_equal_signed_zeros() {
     assert_eq!(c.mInitialContactLocation.x.to_bits(), (-0.0f32).to_bits());
     assert_eq!(c.mInitialContactHeading, 0.0);
 }
+
+#[test]
+fn tick_snapshot_filters_only_living_disabled_or_stationary_foundations() {
+    let mut u = crate::world::Unit::new(true);
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.mTileX = -10000;
+    u.unit.mHitPoints = 10;
+    u.physical_model.frame = 4;
+    u.complex.mIsFoundation = true;
+    u.complex.mCurrentPhysicsAction = 0;
+    let standing = UnitTick::read(&u);
+    u.complex.mCurrentPhysicsAction = 2;
+    u.physical_model.frame = 5;
+    assert!(standing.skip_armed());
+    assert_eq!(standing.frame, 4);
+    assert!(!standing.on_map);
+    assert!(!UnitTick::read(&u).skip_armed());
+    u.complex.mIsDisabled = true;
+    assert!(UnitTick::read(&u).skip_armed());
+    u.unit.mHitPoints = 0;
+    assert!(!UnitTick::read(&u).skip_armed());
+}

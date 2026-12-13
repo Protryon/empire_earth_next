@@ -160,8 +160,49 @@ const ACTION_RESOURCES_ROTTING: i64 = 6001;
 const ACTION_UNIT_ROTTING: i64 = 6002;
 const ACTION_ADVANCE: i64 = 10003;
 
+/// Immutable inputs used before the first physics or production callback.
+/// Later statements must re-read any state those callbacks can change.
+#[derive(Clone, Copy)]
+pub struct UnitTick {
+    pub(super) frame: i64,
+    pub(super) on_map: bool,
+    alive: bool,
+    disabled: bool,
+    standing_foundation: bool,
+    production: i32,
+}
+
+impl UnitTick {
+    pub(super) fn read(u: &crate::world::Unit) -> Self {
+        let cx = &u.complex;
+        let complex = crate::units::kinds::EE_UNIT_OBJECT_KINDS[u.rts.mObjectKind.mValue as usize]
+            & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT
+            != 0;
+        Self {
+            frame: i64::from(u.physical_model.frame),
+            on_map: u.rts.mTileX != -10000,
+            alive: u.unit.mHitPoints > 0,
+            disabled: cx.mIsDisabled,
+            standing_foundation: complex && cx.mIsFoundation && cx.mCurrentPhysicsAction != 2,
+            production: cx.mProductionTime,
+        }
+    }
+    pub(super) fn snapshot(h: &mut (impl UcHost + ?Sized), unit: u64) -> Option<Self> {
+        let mut out = None;
+        h.uc_typed(UcTypedOp::TickStart { unit, out: &mut out });
+        out
+    }
+    pub(super) fn skip_armed(self) -> bool {
+        self.alive && (self.disabled || self.standing_foundation)
+    }
+}
+
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
+    TickStart {
+        unit: u64,
+        out: &'a mut Option<UnitTick>,
+    },
     AnimationInput {
         class: u64,
         unit: u64,
@@ -592,7 +633,7 @@ pub trait UcHost {
     fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
         match op {
             // Hosts without arena access supply individual fields instead.
-            UcTypedOp::AnimationInput { .. } => 0,
+            UcTypedOp::TickStart { .. } | UcTypedOp::AnimationInput { .. } => 0,
             UcTypedOp::SetPhysical { class, unit, target, .. } => self.uc(
                 crate::units::uc_create::EE_UNITS_UC_SET_PHYSICAL_LOCATION,
                 class,
@@ -785,15 +826,32 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// garrison's healing.
 pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
-    if b.s(EE_UNITS_UC_DISABLED) != 0 && b.s(EE_UNITS_UC_HIT_POINTS) > 0 {
-        return;
-    }
-    if b.s(EE_UNITS_UC_PRODUCTION_TIME) > 0 && b.s(EE_UNITS_UC_HIT_POINTS) > 0 && b.s(EE_UNITS_UC_IN_CINEMATIC) == 0 {
+    let production = if let Some(start) = UnitTick::snapshot(b.h, unit) {
+        if start.disabled && start.alive {
+            return;
+        }
+        if start.alive {
+            start.production
+        } else {
+            0
+        }
+    } else {
+        if b.s(EE_UNITS_UC_DISABLED) != 0 && b.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+            return;
+        }
+        let time = b.s(EE_UNITS_UC_PRODUCTION_TIME) as i32;
+        if time > 0 && b.s(EE_UNITS_UC_HIT_POINTS) > 0 {
+            time
+        } else {
+            0
+        }
+    };
+    if production > 0 && b.s(EE_UNITS_UC_IN_CINEMATIC) == 0 {
         let mut step = b.s(EE_UNITS_UC_TICK_MS) as i32;
         if step == 0 {
             step = 1;
         }
-        let mut left = (b.s(EE_UNITS_UC_PRODUCTION_TIME) as i32).wrapping_sub(step);
+        let mut left = production.wrapping_sub(step);
         if b.s(EE_UNITS_UC_INSTANT_BUILD) != 0 && left >= 0 {
             left = -1;
         }
@@ -829,9 +887,11 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
-    let frame = b.s(EE_UNITS_UC_FRAME);
+    let start = UnitTick::snapshot(b.h, unit);
+    let frame = start.map_or_else(|| b.s(EE_UNITS_UC_FRAME), |t| t.frame);
     b.h.edit_unit(b.unit, UnitEdit::RememberHitPoints);
-    if b.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0 && b.s(EE_UNITS_UC_TILE_X) != -10000 {
+    if b.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0 && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map)
+    {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
     }
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);

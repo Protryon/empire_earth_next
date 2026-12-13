@@ -86,24 +86,30 @@ const KINDS_TYPE_NAVY_YARD: u64 = 65;
 /// effect's detail level within `gEffectDetail`; the trail's: hit points `> 0`, `mTrailEffect`, a moving unit and
 /// its detail level.
 fn effects_due(x: &Ctx<'_>, op: i32) -> Option<bool> {
-    let (cls, u) = (x.cls()?, x.u()?);
+    let cls = x.cls()?;
     let links = cls.links();
-    let hp = u.hit_points();
+    // Most classes have no matching effect. Do not enter the unit arena
+    // until a class-level check says that its live state matters.
     if op == EE_UNITS_UCK_TRAIL_DUE {
         let trail = links.mTrailEffect;
-        let velocity: f32 = u.complex_fields().mVelocity;
-        return Some(hp > 0 && !trail.is_null() && velocity != 0.0 && effect_detailed(trail.raw() as u64));
+        if trail.is_null() {
+            return Some(false);
+        }
+        let u = x.u()?;
+        return Some(u.hit_points() > 0 && u.complex_fields().mVelocity != 0.0 && effect_detailed(trail.raw() as u64));
     }
     let ripple = links.mRippleEffect;
+    if ripple.is_null()
+        || (op == EE_UNITS_UCK_RIPPLES_DUE_4 && !matches!(cls.unit_type(), KINDS_TYPE_DOCK | KINDS_TYPE_NAVY_YARD))
+    {
+        return Some(false);
+    }
+    let u = x.u()?;
+    let hp = u.hit_points();
     let due = match op {
-        EE_UNITS_UCK_RIPPLES_DUE => !ripple.is_null() && u.class()?.unit_type() == KINDS_TYPE_CATALINA && hp != 0,
-        EE_UNITS_UCK_RIPPLES_DUE_4 => {
-            (cls.unit_type() == KINDS_TYPE_DOCK || cls.unit_type() == KINDS_TYPE_NAVY_YARD)
-                && !ripple.is_null()
-                && hp != 0
-        }
-        EE_UNITS_UCK_RIPPLES_DUE_5 => !ripple.is_null() && hp > 0,
-        _ => !ripple.is_null() && hp != 0,
+        EE_UNITS_UCK_RIPPLES_DUE => u.class()?.unit_type() == KINDS_TYPE_CATALINA && hp != 0,
+        EE_UNITS_UCK_RIPPLES_DUE_5 => hp > 0,
+        _ => hp != 0,
     };
     Some(due && effect_detailed(ripple.raw() as u64))
 }
