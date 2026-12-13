@@ -1,5 +1,70 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Seventh burndown checkpoint
+
+At `fed342dee`, the Linux compiler reports **361 distinct unsafe locations
+in 140 files**. Batch 7 removed 118 locations, including 90 in screens.
+Eight more files reached zero. The total has fallen by 1,005 locations
+(73.6%) since winit. The [per-file inventory](ee-game-unsafe-by-file.csv)
+shows where one macro expansion yields multiple diagnostics.
+
+| Measure | Winit | Batch 6 | Batch 7 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 512 | 395 |
+| Distinct compiler locations | 1,366 | 479 | 361 |
+| Locations in `screens/` | 1,055 | 252 | 162 |
+| Compiler reports | 3,154 | 508 | 389 |
+| Global World access sites | 262 | 245 | 243 |
+
+The source census found 302 blocks, 83 functions, five implementations
+and five other matches in `ee_game`. The number of `repr(C)` declarations
+fell from 132 to 127. The workspace had 3,539 textual occurrences.
+
+### What changed
+
+- The picker owns its entries. The renderer passes the active entry to
+  the pixel-size callback, preserving the temporary hit-test scale
+  without creating an overlapping mutable reference. Editor lasso
+  selections pass a rectangle by value and return their own list of IDs.
+- Placement tools remain alive while their group is retained. The final
+  group release removes the tools outside the group lock. Localization
+  dialogs own their filenames through retries and cancellation.
+- Campaign selection and progress, temporary file archives, physics
+  queues and player capture lists use owned values or slices.
+  Graphic effects remain registered after table unload until the last
+  unit or running effect releases its reference.
+
+### Remaining work
+
+The largest files are `gamecpp/mod.rs` (11 locations), `rts/ge_direct.rs`
+and `screens/uit_direct.rs` (10 each). The generic memory helpers in
+`gamecpp/mod.rs` still depend on callers for validity. Callback lifetimes
+and pending UI and simulation events remain priorities.
+
+### Verification of the seventh batch
+
+Linux passed 7,391 tests with eight ignored, strict Clippy and rustfmt. The first run caught an
+obsolete assertion about the map-size setter. The revised test checks
+the entire sequence including both dimensions and options teardown.
+Both Linux release builds, the source ratchet and classification of 87
+callbacks passed. Neither executable reported unsafe sites. Windows
+cross-Clippy passed in both configurations for `ee_game`, `ee_render`,
+`ee_net`, `ee_base`, `ee_sim` and `ee_won_lobby` with the Lua override.
+
+The Windows GPU stress test now waits for progress on each outstanding
+submission. The old idle check could continue after one timeout for
+the entire queue. The peak limits and final resource assertions are
+unchanged. A Windows runner still needs to confirm the failure is fixed.
+
+The editor replay matched all 9,358 lines. Seed 2 matched all 106
+simulation and three effects digests with references. Four streams lack
+references. The live editor, campaign reopen, gameplay tour, AI match
+and LAN match passed. The intermittent Batch 5 LAN crash remains open.
+The iced tour completed 70 milestones across 26 forms with 90 clicks.
+Compared with Batch 6, 15 of 26 live editor frames and 44 of 70 iced
+frames matched byte for byte. Ten more iced frames differed by at most
+one per channel. Map and HUD captures still vary.
+
 ## Sixth burndown checkpoint
 
 At `42147571e`, the Linux compiler reports **479 distinct unsafe locations
