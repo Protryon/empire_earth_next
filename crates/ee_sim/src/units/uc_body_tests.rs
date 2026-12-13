@@ -298,3 +298,22 @@ fn tick_snapshot_filters_only_living_disabled_or_stationary_foundations() {
     u.unit.mHitPoints = 0;
     assert!(!UnitTick::read(&u).skip_armed());
 }
+
+#[test]
+fn animal_and_priest_tick_retains_frame_and_health_before_physics() {
+    let mut u = crate::world::Unit::new(true);
+    u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    u.rts.mTileX = 9;
+    u.physical_model.frame = 6;
+    u.unit.mHitPoints = 80;
+    u.complex.mLastHitPoints = 90;
+    let start = UnitTick::read_and_remember(&mut u);
+    u.physical_model.frame = 7;
+    u.unit.mHitPoints = 75;
+    u.rts.mTileX = -10000;
+    assert_eq!(start.frame, 6);
+    assert!(start.on_map);
+    assert_eq!(u.complex.mLastHitPoints, 80);
+    assert!(!UnitTick::read_and_remember(&mut u).on_map);
+    assert_eq!(u.complex.mLastHitPoints, 75);
+}

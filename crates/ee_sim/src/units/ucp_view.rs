@@ -56,16 +56,6 @@ pub(crate) fn people_view(
     }
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
-        // `theUnit->mGoalQueues[0].mGoals.size()` and its goal b's kind (an `unsigned char`)
-        EE_UNITS_UCP_QUEUE0_LEN | EE_UNITS_UCP_QUEUE0_KIND => {
-            let goals = crate::units::goals::with_queue(x.unit, 0, |q| q.goals.clone()).unwrap_or_default();
-            if op == EE_UNITS_UCP_QUEUE0_LEN {
-                goals.len() as i64
-            } else {
-                let goal = goals[b as usize];
-                i64::from(crate::units::goal_obj::goal_kind_at(goal as usize))
-            }
-        }
         EE_UNITS_UCP_WORK_TIMER_INT => i64::from(u()?.complex_fields().mWorkTimer as i32),
         // the tech node a's record's `mMakesUnit`, `mKind`
         EE_UNITS_UCP_NODE_MAKES_UNIT | EE_UNITS_UCP_NODE_KIND => {

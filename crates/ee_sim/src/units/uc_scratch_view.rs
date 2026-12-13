@@ -138,8 +138,12 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             crate::units::ucp_people::game::combat_timers(unit);
             0
         }
-        UcTypedOp::TickStart { unit, out } => {
-            *out = crate::units::rec::with_unit(unit, UnitTick::read);
+        UcTypedOp::TickStart { unit, remember, out } => {
+            *out = if remember {
+                crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
+            } else {
+                crate::units::rec::with_unit(unit, UnitTick::read)
+            };
             0
         }
         UcTypedOp::AnimationInput { class, unit, out } => {
@@ -561,10 +565,6 @@ pub(crate) fn scratch_view(
             };
             ub_body(what, [a, bb], [cc, dd, ee])
         }
-        // `theUnit->GetCargo(b)` (its Rust array)
-        EE_UNITS_UC_CARGO_AT => crate::units::host_fwd::with_world_unit(x.unit, |w, u| {
-            w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
-        })?,
         // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
         crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
             unit_epoch_media(x)?.removal_effects.len() as i64

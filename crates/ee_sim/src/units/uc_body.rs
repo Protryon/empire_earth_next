@@ -187,9 +187,31 @@ impl UnitTick {
             production: cx.mProductionTime,
         }
     }
+    pub(super) fn read_and_remember(u: &mut crate::world::Unit) -> Self {
+        let start = Self::read(u);
+        u.complex.mLastHitPoints = u.unit.mHitPoints;
+        start
+    }
+
+    /// Animals and priests save health immediately after reading the frame.
+    /// Hosts without a unit arena still get the two individual statements.
+    pub(super) fn remember(h: &mut (impl UcHost + ?Sized), class: u64, unit: u64) -> (i64, Option<Self>) {
+        let mut out = None;
+        h.uc_typed(UcTypedOp::TickStart { unit, remember: true, out: &mut out });
+        let frame = out.map_or_else(
+            || {
+                let frame = h.uc(EE_UNITS_UC_FRAME, class, unit, 0, 0, 0, &mut [0.0; 4]);
+                h.edit_unit(unit, UnitEdit::RememberHitPoints);
+                frame
+            },
+            |t| t.frame,
+        );
+        (frame, out)
+    }
+
     pub(super) fn snapshot(h: &mut (impl UcHost + ?Sized), unit: u64) -> Option<Self> {
         let mut out = None;
-        h.uc_typed(UcTypedOp::TickStart { unit, out: &mut out });
+        h.uc_typed(UcTypedOp::TickStart { unit, remember: false, out: &mut out });
         out
     }
     pub(super) fn skip_armed(self) -> bool {
@@ -205,6 +227,7 @@ pub enum UcTypedOp<'a> {
     },
     TickStart {
         unit: u64,
+        remember: bool,
         out: &'a mut Option<UnitTick>,
     },
     AnimationInput {
@@ -925,9 +948,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut b = Body { h, class, unit };
-    let start = UnitTick::snapshot(b.h, unit);
-    let frame = start.map_or_else(|| b.s(EE_UNITS_UC_FRAME), |t| t.frame);
-    b.h.edit_unit(b.unit, UnitEdit::RememberHitPoints);
+    let (frame, start) = UnitTick::remember(b.h, class, unit);
     if b.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0 && start.map_or_else(|| b.s(EE_UNITS_UC_TILE_X) != -10000, |t| t.on_map)
     {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
