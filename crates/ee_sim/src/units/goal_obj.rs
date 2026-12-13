@@ -267,19 +267,7 @@ pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) 
 
 /// The game time a new goal is stamped with (`gPhysics->mGameTime`; 0 without a world).
 pub(crate) fn game_time() -> u32 {
-    #[cfg(not(test))]
-    {
-        with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time() as i32 as u32))
-    }
-    #[cfg(test)]
-    {
-        TEST_TIME.with(|t| t.get())
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    static TEST_TIME: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time() as i32 as u32))
 }
 
 /// Allocates a new goal in `w` stamped with `time`.
@@ -290,7 +278,7 @@ pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 pub fn goal_new(kind: u8, arg: bool) -> u64 {
-    let time = game_time() as u32;
+    let time = game_time();
     with_goals_mut(|g| g.alloc(kind, arg, time).to_raw())
 }
 
@@ -639,38 +627,33 @@ mod tests {
 
     #[test]
     fn a_new_goal_is_active_idle_and_numbered() {
-        TEST_TIME.with(|t| t.set(1234));
-        let first = goal_new(9, true);
+        let first = crate::world::game_hooks::with_world_mut(|world| goal_new_in(world, 9, true, 1234));
         let second = goal_new(1, false);
         let (f, s) = (goal_base(first).unwrap(), goal_base(second).unwrap());
         assert!(
             f.is_active && f.b1c && !f.b1d && f.kind == 9 && f.action == ACTION_IDLE as u32 && f.path_attempts == 0
         );
         assert_eq!(f.creation_time, 1234);
+        assert_eq!(s.creation_time, 0, "no physics clock installed");
         assert_eq!(s.id, f.id.wrapping_add(1));
         assert!(!s.b1c && s.kind == 1);
-        // (the one test that makes goals: the counter is the process's)
         assert_eq!(ee_units_goal_counter(), s.id);
         assert_eq!(ee_units_goal_counter_back(), f.id);
         ee_units_goal_counter_set(s.id);
         dealloc(first);
         dealloc(second);
-        the_base_operations_are_answered_and_the_rest_forwarded();
     }
 
-    thread_local! {
-        static TEST_INNER_CALLS: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
-    }
-
-    fn inner_op(_context: &EeUnitsGoalContext, op: i32, targets: [u64; 2], _io: &mut EeUnitsGoalIo) -> i64 {
-        let [a, _b] = targets;
-        TEST_INNER_CALLS.with(|c| c.set(c.get() + 1));
+    fn inner_op(context: &EeUnitsGoalContext, op: i32, targets: [u64; 2], _io: &mut EeUnitsGoalIo) -> i64 {
+        let [a, b] = targets;
+        use std::fmt::Write;
+        writeln!(context.dump.borrow_mut(), "{op} {a} {b}").unwrap();
         i64::from(op) * 1000 + a as i64
     }
 
+    #[test]
     fn the_base_operations_are_answered_and_the_rest_forwarded() {
         let goal = goal_new(1, true);
-        TEST_INNER_CALLS.with(|c| c.set(0));
         let inner = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op: inner_op };
         let mut io = EeUnitsGoalIo::default();
         assert_eq!(base_host_op(&inner, EE_UNITS_GOAL_HOST_GOAL_ARG, [goal, 0], &mut io), 1);
@@ -686,7 +669,7 @@ mod tests {
         assert_eq!(&io.i[..6], &[7, 0, 99, 1, 5, 6]);
         assert_eq!(base_host_op(&inner, 3, [42, 0], &mut io), 3042);
         dealloc(goal);
-        assert_eq!(TEST_INNER_CALLS.with(std::cell::Cell::get), 1);
+        assert_eq!(inner.context.dump.into_inner(), "3 42 0\n");
     }
 
     /// A file of a byte buffer: each call logged, reads from the front, writes appended.
