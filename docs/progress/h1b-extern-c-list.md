@@ -25,13 +25,13 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 ### Active core crates
 
-#### `ee_game` (9)
+#### `ee_game` (1)
 
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_game/src/fixture/poll.rs` | `present_hook` | former C++ callback / host seam (only called by Rust) |
 
-#### `ee_base` (9)
+#### `ee_base` (5)
 
 | File | Function | Note |
 | --- | --- | --- |
@@ -43,12 +43,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 ### Legacy UI / WON / render crates
 
-#### `ee_game/screens` (15)
-
-| File | Function | Note |
-| --- | --- | --- |
-
-#### `ee_won_lobby` (19)
+#### `ee_won_lobby` (16)
 
 | File | Function | Note |
 | --- | --- | --- |
@@ -103,7 +98,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_net/src/virt.rs` | `ee_won_virt_socket_hook` | former C++ WON net callback / factory / virtual seam |
 | `ee_won_net/src/virt.rs` | `ee_won_virt_route` | former C++ WON net callback / factory / virtual seam |
 
-#### `ee_render` (8)
+#### `ee_render` (7)
 
 | File | Function | Note |
 | --- | --- | --- |
