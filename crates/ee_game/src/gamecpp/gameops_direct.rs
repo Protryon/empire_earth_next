@@ -242,10 +242,6 @@ mod stubs {
         unreachable!("CxAreaEffectsRemove: no C++ in the tests")
     }
 
-    pub(crate) fn update_unit_tile(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("UpdateUnitTile: no C++ in the tests")
-    }
-
     pub(crate) fn combat_find_drop(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CombatFindDrop: no C++ in the tests")
     }
@@ -642,7 +638,7 @@ mod imp {
     use ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
     use ee_sim::units::ucp_people::EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT;
     use ee_sim::units::unit_calls::{EE_UNITS_VC_KILL, EE_UNITS_VC_SIGHT_OFF_HERE, EE_UNITS_VC_SIGHT_ON_HERE};
-    use ee_sim::units::uu_body::{EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC, EE_UNITS_UB_DO_UPDATE_UNIT_TILE};
+    use ee_sim::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC;
 
     /// `kGoalAttackGround` (rust/sim/unit_ids.h)
     const GOAL_ATTACK_GROUND: u8 = 3;
@@ -1443,19 +1439,6 @@ mod imp {
         let (a, f) = pad(a, f);
         ee_screens_ael_remove(p, l(a[0]));
         0
-    }
-
-    /// `UpdateUnitTile`.
-    #[allow(unused_variables)]
-    pub(crate) fn update_unit_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                ee_units_ub_body(EE_UNITS_UB_DO_UPDATE_UNIT_TILE, a[0] as u64, p as u64, a[1], a[2], 0);
-                0
-            }
-        }
     }
 
     /// `CombatFindDrop`.

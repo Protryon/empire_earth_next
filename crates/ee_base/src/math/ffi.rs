@@ -1,7 +1,7 @@
 //! Thin math FFI wrappers still called by a handful of `ee_game` / `ee_render` sites.
 //! All other math callers use the safe Rust methods on `crate::math::types::*` and `crate::math::um::*` directly.
 
-use crate::math::types::{GeRectangle, GeVector};
+use crate::math::types::GeVector;
 use crate::math::um;
 use crate::math::vector::{build_quantized_table, quantized_index, QUANT_COUNT};
 
@@ -52,22 +52,6 @@ pub fn quantized_table_index(q: &GeVector) -> Option<usize> {
     let offset = std::ptr::from_ref(q).addr().wrapping_sub(table.as_ptr().addr());
     let index = offset / std::mem::size_of::<GeVector>();
     (index < table.len() && offset % std::mem::size_of::<GeVector>() == 0).then_some(index)
-}
-
-// ---- GERectangle ----
-
-/// `GERectangle::And(rectangle, out)`: `out` written only when they overlap.
-///
-/// # Safety
-/// The pointers are valid; `out` may equal either input.
-pub unsafe fn ee_ge_rect_and(r: *const GeRectangle, other: *const GeRectangle, out: *mut GeRectangle) -> bool {
-    match (*r).and(&*other) {
-        Some(v) => {
-            *out = v;
-            true
-        }
-        None => false,
-    }
 }
 
 #[cfg(test)]

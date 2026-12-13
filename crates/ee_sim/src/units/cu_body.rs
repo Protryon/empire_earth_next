@@ -1256,8 +1256,7 @@ pub mod game {
                 }
                 _ => {}
             }
-            // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-            if let Some(v) = unsafe { crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) } {
+            if let Some(v) = crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) {
                 return v;
             }
             // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)

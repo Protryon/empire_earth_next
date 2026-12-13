@@ -242,7 +242,7 @@ pub fn missile_ground<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> b
         let unit = s.unit;
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
         t.m[2][3] += out.offset;
-        s.a(EE_UNITS_UC_UPDATE_UNIT_TILE, addr(&mut t.m));
+        s.update_tile(&t.m);
     }
     if out.decal != 0 {
         s.point(EE_UNITS_UCS_DECAL, 0, 0, 0, &mut position);

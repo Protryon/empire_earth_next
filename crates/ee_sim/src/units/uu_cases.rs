@@ -12,12 +12,6 @@
 use crate::units::rec::{with_class_ref, with_unit, with_unit_class, with_unit_mut, with_unit_stats};
 use crate::world::unit_class_upgrade::{with_upgrade, with_upgrade_mut};
 
-/// The record at `object + offset`.
-fn rec<'a, T>(object: usize, offset: u64) -> &'a mut T {
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    unsafe { crate::world::unit_arrays::mut_at(object + offset as usize) }
-}
-
 /// Unit class handle at table index `i` (0 if empty or out of bounds).
 fn class_table(i: i64) -> usize {
     usize::try_from(i).ok().and_then(crate::world::unit_class::class_handle_at).unwrap_or(0) as usize
@@ -100,7 +94,7 @@ pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
 }
 
 /// `ee_units_ub_host`'s record cases.
-pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
     use crate::units::uu_body::{
         EE_UNITS_UB_AMMO_TYPE, EE_UNITS_UB_CATEGORY, EE_UNITS_UB_CLASS_OF_TYPE, EE_UNITS_UB_CLASS_TECHNOLOGY,
         EE_UNITS_UB_CLASS_TYPE, EE_UNITS_UB_CLEAR_COLLISION_COUNT, EE_UNITS_UB_CLEAR_COLLISION_STATE,
@@ -108,8 +102,7 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UB_FIRES_OVER_WALLS, EE_UNITS_UB_GOAL_STATE, EE_UNITS_UB_HEIGHT, EE_UNITS_UB_HIT_FRACTION,
         EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT, EE_UNITS_UB_IS_PAID_FOR, EE_UNITS_UB_IS_TOWER,
         EE_UNITS_UB_IS_WALL, EE_UNITS_UB_MAX_HIT_POINTS, EE_UNITS_UB_NEXT_PART, EE_UNITS_UB_PLAYER_OF,
-        EE_UNITS_UB_POINT, EE_UNITS_UB_PREVIOUS_PART, EE_UNITS_UB_PRODUCTION_TIME, EE_UNITS_UB_READ_LONG,
-        EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_LONG, EE_UNITS_UB_SET_PAID_FOR, EE_UNITS_UB_SET_POINT,
+        EE_UNITS_UB_PREVIOUS_PART, EE_UNITS_UB_PRODUCTION_TIME, EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_PAID_FOR,
         EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS, EE_UNITS_UB_SHOOTS_HIGH, EE_UNITS_UB_SHUTDOWN, EE_UNITS_UB_TILE_SIZE,
         EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y, EE_UNITS_UB_UNIT_CLASS,
     };
@@ -163,20 +156,6 @@ pub(crate) fn ub(op: i32, a: u64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UB_COLLISION_STATE => with_unit(a, |u| u.complex.mCollisionState as i64).unwrap_or(0),
         EE_UNITS_UB_CLEAR_COLLISION_STATE => {
             with_unit_mut(a, |u| u.complex.mCollisionState = 0);
-            0
-        }
-        EE_UNITS_UB_SET_LONG => {
-            *rec::<i32>(a as usize, 0) = c as i32;
-            0
-        }
-        EE_UNITS_UB_READ_LONG => *rec::<i32>(a as usize, 0) as i64,
-        EE_UNITS_UB_SET_POINT => {
-            *rec::<[f32; 3]>(a as usize, 0) = [f[0], f[1], f[2]];
-            0
-        }
-        EE_UNITS_UB_POINT => {
-            let p = *rec::<[f32; 3]>(a as usize, 0);
-            f[..3].copy_from_slice(&p);
             0
         }
         EE_UNITS_UB_DOMAINS => with_class_ref(a, |c| c.fields.mDomains as i64).unwrap_or(0),

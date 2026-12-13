@@ -993,7 +993,8 @@ pub fn ee_gamecpp_db_animal_load(file: *mut c_void) -> i32 {
             // SAFETY: a whole record; the animal's record and the media are live
             ee_data_animal_from_record(record, &mut animal_obj(a).fields, &mut m);
             animals().set(i as usize, a as *mut c_void);
-            ee_data::db_tables::set_animal_unit_type(i as usize, animal_obj(a).fields.mUnitType);
+            let fields = &animal_obj(a).fields;
+            ee_data::db_tables::set_animal_unit_type(i as usize, fields);
             if m.media >= 0 {
                 let media = crate::preload_media::media_get(m.media as u32 as u64);
                 animal_obj(a).members.mMedia = media as *mut c_void;

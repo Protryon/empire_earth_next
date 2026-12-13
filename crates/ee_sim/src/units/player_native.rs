@@ -20,6 +20,7 @@ use crate::units::town_split::{
     EE_UNITS_PLAYER_BODY_TOWN_SET_COUNTER, EE_UNITS_PLAYER_BODY_TOWN_SET_ID, EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_EDGE,
     EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_WATER,
 };
+use ee_base::sparse::EePoint;
 use std::ffi::c_void;
 
 /// Herd `h`'s record (an `EEHerd*`).
@@ -118,6 +119,11 @@ fn town_counter_set(f: &mut crate::cp::town::EeTownFields, i: i64, value: i32) {
         6 => f.mNumUnits = value,
         _ => f.mReach = value,
     }
+}
+
+/// The empty-set result is the input point, also used for a retired town.
+fn closest_town_tile(town: u64, point: EePoint) -> EePoint {
+    crate::astar::objects::with_area(town, |_, tiles| tiles.set.closest_point(point)).unwrap_or(point)
 }
 
 /// The answer of body operation `op` of player `p` (None: the C++ does it).
@@ -441,11 +447,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             #[cfg(not(test))]
             crate::units::town_split::EE_UNITS_PLAYER_BODY_TOWN_DELETE => crate::cp::town_game::delete_town(a),
             crate::units::player_rest::EE_UNITS_PLAYER_BODY_TOWN_CLOSEST => {
-                let q = ee_base::sparse::ee_sparse_closest_point(
-                    crate::astar::objects::area_tiles_ptr(a),
-                    b as i32,
-                    c as i32,
-                );
+                let q = closest_town_tile(a, EePoint { x: b as i32, y: c as i32 });
                 return Some(((q.x as u32 as u64) << 32 | q.y as u32 as u64) as i64);
             }
             // town `a`'s RefreshPatrolGroup, herd `a`'s RepairPointers(b, c) (ee_cp's bodies)
@@ -1205,12 +1207,7 @@ pub fn player(
             }
             crate::units::player_areas::EE_UNITS_PLAYER_TOWN_CONTAINS => {
                 let (x, y) = (io.i[1] as i32, io.i[2] as i32);
-                let area = &*(a0 as usize as *const crate::astar::area::EeAStarAreaRecord);
-                let point = crate::astar::hull::EeHullPoint::new(x as _, y as _);
-                return Some(i64::from(
-                    crate::astar::area_ops::ee_astar_area_hull_contains(area, point)
-                        && ee_base::sparse::ee_sparse_contains(crate::astar::objects::area_tiles_ptr(a0 as u64), x, y),
-                ));
+                return Some(i64::from(crate::astar::cm_host::contains(a0 as u64, x, y)));
             }
             #[cfg(not(test))]
             crate::units::player_split_more::EE_UNITS_PLAYER_X_HERD_DELETE => {
@@ -1219,8 +1216,7 @@ pub fn player(
             }
             #[cfg(not(test))]
             crate::units::player_areas::EE_UNITS_PLAYER_AREA_TILES => {
-                let tiles = crate::astar::objects::area_tiles_ptr(io.i[1] as u64);
-                return Some(ee_base::sparse::ee_sparse_size(tiles) as i32 as i64);
+                return Some(i64::from(crate::astar::cm_io::area_tile_count(io.i[1] as u64)));
             }
             #[cfg(not(test))]
             crate::units::player_areas::EE_UNITS_PLAYER_HERD_ANIMAL => {
@@ -1592,4 +1588,43 @@ pub fn save(
         _ => return None,
     }
     Some(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{closest_town_tile, EePoint};
+
+    #[test]
+    fn player_area_queries_follow_the_town_and_herd_lifetimes() {
+        use crate::astar::{cm_host, cm_io, hull::EeHullPoint, objects};
+
+        let town = objects::new_town_storage(0);
+        let herd = objects::new_herd(9);
+        let query = EePoint { x: 2, y: 1 };
+        assert_eq!(closest_town_tile(town, query), query);
+        objects::with_area(town, |area, tiles| {
+            area.set_hull(&[
+                EeHullPoint::new(0, 0),
+                EeHullPoint::new(4, 0),
+                EeHullPoint::new(4, 4),
+                EeHullPoint::new(0, 4),
+            ]);
+            tiles.set.insert_all(&[EePoint { x: 1, y: 1 }, EePoint { x: 3, y: 1 }, EePoint { x: 8, y: 8 }]);
+        })
+        .unwrap();
+        objects::with_area(herd, |_, tiles| tiles.set.insert(query)).unwrap();
+
+        assert_eq!(cm_io::area_tile_count(town), 3);
+        assert_eq!(cm_io::area_tile_count(herd), 1);
+        assert!(cm_host::contains(town, 1, 1));
+        assert!(!cm_host::contains(town, 2, 1)); // inside the hull, absent from the set
+        assert!(!cm_host::contains(town, 8, 8)); // present in the set, outside the hull
+        assert_eq!(closest_town_tile(town, query), EePoint { x: 3, y: 1 });
+
+        objects::delete_town_storage(town);
+        objects::delete_herd_storage(herd);
+        assert!(!cm_host::contains(town, 1, 1));
+        assert_eq!(cm_io::area_tile_count(herd), 0);
+        assert_eq!(closest_town_tile(town, query), query);
+    }
 }

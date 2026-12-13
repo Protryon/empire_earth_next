@@ -1,7 +1,7 @@
 //! `FSPath` whole in Rust (LLE round 9): the search path's archives and directories in order, their adding and
 //! removing, and every search ([`path_find`], [`path_list_directories`]).
 
-use std::ffi::{c_char, c_void, CStr, CString};
+use std::ffi::{c_void, CStr, CString};
 
 use crate::fs::archive_obj::EeFsArchiveObj;
 use crate::fs::ffi::ee_fs_mem_finish;
@@ -13,28 +13,26 @@ use crate::fs::spec::{
 use crate::fs::status;
 use crate::ustring::compare as ustring_compare;
 
-fn owned_archive_copy(archive: &EeFsArchiveObj) -> Box<EeFsArchiveObj> {
-    let mut obj = Box::new(EeFsArchiveObj {
-        archive_file: TempSpec::startup().into_inner(),
-        table: std::ptr::null_mut(),
-        mapping: std::ptr::null_mut(),
-        view: std::ptr::null(),
-        view_length: 0,
-    });
-    obj.init();
-    obj.assign(archive);
-    obj
-}
-
 fn rust_spec_new(spec: &EeFsSpec) -> *mut EeFsSpec {
     Box::into_raw(Box::new(TempSpec::clone_from(spec).into_inner()))
 }
 
-fn rust_memory_file_new(member: *mut EeFsMemFile) -> *mut EeFsSpec {
-    let mut spec = TempSpec::startup().into_inner();
-    spec.kind = EE_FS_KIND_MEMORY;
-    let temporary_file_name = EeFsString::new();
-    Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state: member, owns_state: true })).cast()
+fn rust_memory_file_new(mut spec: TempSpec, member: EeFsMemFile) -> *mut EeFsSpec {
+    spec.0.kind = EE_FS_KIND_MEMORY;
+    let file = EeFsMemFileObj {
+        spec: spec.into_inner(),
+        temporary_file_name: EeFsString::new(),
+        state: Box::into_raw(Box::new(member)),
+        owns_state: true,
+    };
+    Box::into_raw(Box::new(file)).cast()
+}
+
+/// Name a member before transferring the spec and contents to the returned file.
+pub(super) fn new_archive_member(archive: &EeFsArchiveObj, name: &EeFsString, member: EeFsMemFile) -> *mut EeFsSpec {
+    let mut spec = TempSpec::startup();
+    archive.name_member(&mut spec.0, name);
+    rust_memory_file_new(spec, member)
 }
 
 /// An `FSPath` object (lle/FSPath.h): `UReferenceCounter`'s vtable pointer and count, then its Rust path.
@@ -43,24 +41,6 @@ struct PathObj {
     vtable: *const c_void,
     count: u32,
     rust: *mut EeFsPath,
-}
-
-// ---- the sound manager's calls on its C++ path (LLE/UI round 7: were File System.cpp's ee_soundcpp_* shims)
-
-/// `path->Reference()`.
-///
-/// # Safety
-/// `path` is a live `FSPath`.
-pub unsafe fn path_reference(path: *mut c_void) {
-    (*path.cast::<PathObj>()).count += 1;
-}
-
-/// `path->Dereference()`: the last reference deletes the path by its kind.
-///
-/// # Safety
-/// `path` is a live `FSPath`, not used again if this was its last reference.
-pub unsafe fn path_dereference(path: *mut c_void) {
-    crate::util::refcount::release(path)
 }
 
 /// `new FSPath` made in Rust: reference-counted object (`UReferenceCounter`'s kind word and count, then its Rust
@@ -84,21 +64,20 @@ pub fn spec_object_new() -> *mut EeFsSpec {
     rust_spec_new(&fresh.0)
 }
 
-/// `path->FindFile(UString(name), outFile)`: the search's status, the spec (or what the search left) in `out`.
+/// Search the retained path. On failure the caller's output is unchanged.
 ///
 /// # Safety
-/// `path` is a live `FSPath`, `name` a C string.
-pub unsafe fn path_find_file_status(path: *mut c_void, name: *const c_char, out: &mut *mut c_void) -> i32 {
-    let n = crate::ustring::OwnedUString::from_bytes(CStr::from_ptr(name).to_bytes());
-    let mut found = (*out).cast::<EeFsSpec>();
-    let r = ee_fs_path_find_file((*path.cast::<PathObj>()).rust, &*n, &mut found, std::ptr::null_mut());
-    *out = found.cast();
-    r
+/// `path` is a live counted `FSPath` with no concurrent mutation.
+pub unsafe fn path_find_file_status(path: *mut c_void, name: &CStr, out: &mut *mut EeFsSpec) -> i32 {
+    let name = crate::ustring::OwnedUString::from_bytes(name.to_bytes());
+    let mut directory = TempSpec::startup();
+    let search = &*(*path.cast::<PathObj>()).rust;
+    search.find_file(&name, out, &mut directory.0)
 }
 
 /// `new FSMemoryFile(member, true)` as its `FSFileSpec`.
-pub fn new_memory_file(member: *mut EeFsMemFile) -> *mut c_void {
-    rust_memory_file_new(member).cast()
+pub fn new_memory_file(member: EeFsMemFile) -> *mut c_void {
+    rust_memory_file_new(TempSpec::startup(), member).cast()
 }
 
 /// `delete static_cast<FSFileSpec*>(file)` of a file found by `FSPath` (a memory file too).
@@ -121,19 +100,19 @@ pub unsafe fn delete_found_file(file: *mut c_void) {
     }
 }
 
-/// Safe handle wrapper for `path_reference` (`path == 0` is a no-op).
+/// Retain a nonzero sound manager path.
 pub fn path_reference_handle(path: usize) {
     if path != 0 {
         // SAFETY: `path` is a live `FSPath` handle.
-        unsafe { path_reference(path as *mut c_void) };
+        unsafe { crate::util::refcount::reference(path as *mut c_void) };
     }
 }
 
-/// Safe handle wrapper for `path_dereference` (`path == 0` is a no-op).
+/// Release a nonzero sound manager path.
 pub fn path_dereference_handle(path: usize) {
     if path != 0 {
         // SAFETY: `path` is a live `FSPath` handle.
-        unsafe { path_dereference(path as *mut c_void) };
+        unsafe { crate::util::refcount::release(path as *mut c_void) };
     }
 }
 
@@ -145,9 +124,9 @@ pub fn path_find_file_handle(path: usize, name: &str) -> usize {
     let Ok(c) = CString::new(name) else {
         return 0;
     };
-    let mut found: *mut c_void = std::ptr::null_mut();
+    let mut found = std::ptr::null_mut();
     // SAFETY: `path` is a live `FSPath` handle and `c` is NUL-terminated.
-    let r = unsafe { path_find_file_status(path as *mut c_void, c.as_ptr(), &mut found) };
+    let r = unsafe { path_find_file_status(path as *mut c_void, &c, &mut found) };
     if r != status::OK {
         return 0;
     }
@@ -170,12 +149,6 @@ pub struct EeFsPath {
     directories: Vec<TempSpec>,
 }
 
-impl Drop for EeFsPath {
-    fn drop(&mut self) {
-        self.clear();
-    }
-}
-
 impl EeFsPath {
     /// Search a single startup-relative directory. The path owns the copied
     /// directory, so callers can use it without retaining a file spec.
@@ -192,7 +165,7 @@ impl EeFsPath {
     /// `AddArchive(inArchive, inAppend)`: every archive closed, a copy added last (`append`) or first, every archive
     /// opened again.
     pub fn add_archive(&mut self, archive: &EeFsArchiveObj, append: bool) {
-        let copy = owned_archive_copy(archive);
+        let copy = Box::new(EeFsArchiveObj::new(Some(archive.archive_file())));
         for a in &mut self.archives {
             a.close();
         }
@@ -214,15 +187,6 @@ impl EeFsPath {
         } else {
             self.directories.insert(0, copy);
         }
-    }
-
-    /// The archives and directories deleted.
-    fn clear(&mut self) {
-        for mut a in self.archives.drain(..) {
-            a.finish();
-            drop(TempSpec(a.archive_file));
-        }
-        self.directories.clear();
     }
 
     /// Number of archives in the path (`GetArchiveCount()`).
@@ -264,19 +228,9 @@ impl EeFsPath {
         );
         if result == status::OK {
             if let Some(member) = member {
-                let mut spec = TempSpec::startup().into_inner();
-                spec.kind = EE_FS_KIND_MEMORY;
                 let mut lowered = crate::ustring::OwnedUString::from_bytes(name.bytes());
                 lowered.change_case(false);
-                self.archives[archive].name_member(&mut spec, &lowered);
-                let memory_file = Box::into_raw(Box::new(EeFsMemFileObj {
-                    spec,
-                    temporary_file_name: EeFsString::new(),
-                    state: Box::into_raw(Box::new(member)),
-                    owns_state: true,
-                }))
-                .cast();
-                *out_file = memory_file;
+                *out_file = new_archive_member(&self.archives[archive], &lowered, member);
             } else {
                 *out_file = rust_spec_new(&file.0);
             }
@@ -370,39 +324,6 @@ impl EeFsPath {
     }
 }
 
-/// `AddArchive(inArchive, inAppend)`.
-///
-/// # Safety
-/// `p` is live, `archive` a live `FSArchive`.
-pub unsafe fn ee_fs_path_add_archive(p: *mut EeFsPath, archive: *const EeFsArchiveObj, append: bool) {
-    (*p).add_archive(&*archive, append);
-}
-
-/// `AddDirectory(inDirectory, inAppend)`.
-///
-/// # Safety
-/// `p` is live, `directory` a live `FSFileSpec`.
-pub unsafe fn ee_fs_path_add_directory(p: *mut EeFsPath, directory: *const EeFsSpec, append: bool) {
-    (*p).add_directory(&*directory, append);
-}
-
-/// `FindFile(inName, outFile, outDirectory)` (`out_directory` null: a local one, `FindFile(inName, outFile)`).
-///
-/// # Safety
-/// `p` is live, `name` a live `UString`, `out_file` writable, `out_directory` null or a live `FSFileSpec`.
-pub unsafe fn ee_fs_path_find_file(
-    p: *const EeFsPath,
-    name: *const EeFsString,
-    out_file: *mut *mut EeFsSpec,
-    out_directory: *mut EeFsSpec,
-) -> i32 {
-    if out_directory.is_null() {
-        let mut directory = TempSpec::startup();
-        return (*p).find_file(&*name, &mut *out_file, &mut directory.0);
-    }
-    (*p).find_file(&*name, &mut *out_file, &mut *out_directory)
-}
-
 /// Unique file names kept in the original `std::set<UString>` order.
 #[derive(Debug, Default)]
 pub struct EeFsNameList {
@@ -447,24 +368,6 @@ mod tests {
         assert_eq!(startup_directory().bytes(), startup);
     }
 
-    /// An `FSArchive()` record: its file spec, then the archive's own fields.
-    fn new_archive() -> EeFsArchiveObj {
-        let mut a = EeFsArchiveObj {
-            archive_file: TempSpec::new().into_inner(),
-            table: std::ptr::null_mut(),
-            mapping: std::ptr::null_mut(),
-            view: std::ptr::null(),
-            view_length: 0,
-        };
-        a.init();
-        a
-    }
-
-    fn free_archive(mut a: EeFsArchiveObj) {
-        a.finish();
-        drop(TempSpec(a.archive_file));
-    }
-
     fn spec(file: &str) -> TempSpec {
         let mut s = TempSpec::new();
         s.0.file.assign_str(file);
@@ -482,12 +385,11 @@ mod tests {
         assert_eq!(p.directory(0).unwrap().file.bytes(), b"c");
         assert!(p.directory(3).is_none());
         // an archive (never opened: no file) is copied in and deleted with the path
-        let archive = new_archive();
+        let archive = EeFsArchiveObj::new(Some(&TempSpec::new().0));
         p.add_archive(&archive, true);
         assert_eq!(p.archive_count(), 1);
         assert!(p.archive(0).is_some());
         assert!(p.archive(1).is_none());
-        free_archive(archive);
     }
 
     #[test]

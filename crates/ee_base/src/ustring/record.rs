@@ -66,10 +66,6 @@ pub(crate) unsafe fn release(p: *mut c_char, capacity: u32) {
     }
 }
 
-pub(crate) unsafe fn text<'a>(p: *const c_char) -> &'a [u8] {
-    CStr::from_ptr(p).to_bytes()
-}
-
 /// `strcmp`'s sign.
 pub fn compare(a: &[u8], b: &[u8]) -> c_int {
     compare_count(a, b, usize::MAX)
@@ -215,6 +211,15 @@ impl EeUString {
         if !source.string.is_null() && size > 0 {
             self.buf_mut()[..size as usize].copy_from_slice(&source.buf()[..size as usize]);
         }
+        self.finish_assignment(size);
+    }
+
+    /// Self-assignment remeasures the buffer after restoring the trailing NUL.
+    pub fn assign_self(&mut self) {
+        self.finish_assignment(self.capacity);
+    }
+
+    fn finish_assignment(&mut self, size: u32) {
         if size > 0 {
             self.buf_mut()[(size - 1) as usize] = 0;
             self.measure();
@@ -468,78 +473,6 @@ pub(crate) fn set_default_allocation(length: u32) {
     DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
 }
 
-// ------------------------------------------------------------------------------------------- the C interface
-
-/// `UString(const char*)`: sized to fit.
-///
-/// # Safety
-/// `s` points at a record to initialise (its old contents are ignored); `source` is a C string.
-pub unsafe fn ee_ustring_init_text(s: *mut EeUString, source: *const c_char) {
-    s.write(EeUString::from_bytes(text(source)));
-}
-
-/// `operator=(const UString&)`: grows to the source's capacity if that is larger, then copies the source's whole
-/// buffer (bytes past its terminator too) and measures.
-///
-/// # Safety
-/// Both are live records (the same one allowed).
-pub unsafe fn ee_ustring_assign(s: *mut EeUString, source: *const EeUString) {
-    if ptr::eq(s, source) {
-        let size = (*s).capacity;
-        if size > 0 {
-            (*s).buf_mut()[(size - 1) as usize] = 0;
-            (*s).measure();
-        }
-        return;
-    }
-    (*s).assign_from(&*source);
-}
-
-/// `operator=(const char*)`: copies into the buffer when the text is shorter than the capacity less one, else
-/// replaces the buffer with one that fits exactly.
-///
-/// # Safety
-/// `s` is a live record, `source` a C string (inside the string's own buffer only if it fits).
-pub unsafe fn ee_ustring_assign_text(s: *mut EeUString, source: *const c_char) {
-    let src = text(source).to_vec();
-    (*s).assign_bytes(&src);
-}
-
-/// `operator+=(const char*)`.
-///
-/// # Safety
-/// `s` is a live record, `source` a C string.
-pub unsafe fn ee_ustring_append_text(s: *mut EeUString, source: *const c_char) {
-    let src = text(source).to_vec();
-    (*s).append_bytes(&src);
-}
-
-/// `Copy(const char*, start, count, destination, resize)`: copies from a C string (clamped to its
-/// length); a copy that reaches the last byte grows the buffer by what it needs (the port's fix of the original's
-/// terminator written past the buffer).
-///
-/// # Safety
-/// `s` is a live record, `source` a C string.
-pub unsafe fn ee_ustring_copy_text(
-    s: *mut EeUString,
-    source: *const c_char,
-    start: u32,
-    count: u32,
-    destination: u32,
-    resize: bool,
-) {
-    let src = text(source).to_vec();
-    (*s).copy_bytes(&src, CopySpan { start, count, destination }, resize);
-}
-
-/// `GetIndexedSubstring(first, last)`: `out` (uninitialised) becomes the bytes from `first` through `last`.
-///
-/// # Safety
-/// `out` is a record to initialise, `s` a live record.
-pub unsafe fn ee_ustring_indexed_substring(out: *mut EeUString, s: *const EeUString, first: u32, last: u32) {
-    out.write((*s).indexed_substring(first, last));
-}
-
 // ------------------------------------------------------------------------------------------- Load
 
 /// `USetLegacyTextLoad` (decision D6).
@@ -555,6 +488,16 @@ pub(crate) fn is_legacy_text_load() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn self_assignment_restores_the_terminator_and_length() {
+        let mut s = EeUString::from_bytes(b"abc");
+        s.buf_mut().copy_from_slice(b"a\0cx");
+        s.assign_self();
+        assert_eq!(s.buf(), b"a\0c\0");
+        assert_eq!(s.length, 1);
+        s.free_buffer();
+    }
 
     #[test]
     fn layout_is_the_originals() {

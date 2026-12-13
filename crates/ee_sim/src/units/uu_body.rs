@@ -264,26 +264,8 @@ pub const EE_UNITS_UB_DIRECTION_SET: i32 = 122;
 pub const EE_UNITS_UB_DIRECTION_NORMALIZE: i32 = 123;
 /// the direction vector's `Scale(f[0], f)` (three floats out)
 pub const EE_UNITS_UB_DIRECTION_SCALE: i32 = 124;
-/// the point at `a` (a `GE3DPoint*`) set to `f`
-pub const EE_UNITS_UB_SET_POINT: i32 = 125;
-/// the point at `a` into `f`
-pub const EE_UNITS_UB_POINT: i32 = 126;
-/// transformation `a`'s position into `f`
-pub const EE_UNITS_UB_TRANSFORMATION_POSITION: i32 = 127;
-/// transformation `a`'s matrix into the matrix at `c`
-pub const EE_UNITS_UB_TRANSFORMATION_MATRIX: i32 = 128;
-/// complex unit `a`'s location's matrix into the matrix at `c`
-pub const EE_UNITS_UB_LOCATION_MATRIX: i32 = 129;
-/// `*(long*)a = c`
-pub const EE_UNITS_UB_SET_LONG: i32 = 130;
 /// `gWorld.mMap->GetTile(c, d) != NULL`
 pub const EE_UNITS_UB_TILE_EXISTS: i32 = 131;
-/// complex unit `a`'s `SetTransformation(transformation b, true)`
-pub const EE_UNITS_UB_SET_TRANSFORMATION: i32 = 132;
-/// `gWorld.mMap->GetClosestTile(the point at f, the longs at c, d)` (f a `GE3DPoint`)
-pub const EE_UNITS_UB_CLOSEST_TILE: i32 = 133;
-/// complex unit `a`'s `mPhysicalModel.SetLocation(transformation b)`
-pub const EE_UNITS_UB_SET_LOCATION: i32 = 134;
 /// complex unit `a`'s `MoveTo(c, d, true)`
 pub const EE_UNITS_UB_MOVE_TO: i32 = 135;
 /// complex unit `a`'s `mWaypoints.size()`
@@ -413,8 +395,6 @@ pub const EE_UNITS_UB_POWER_TEXT: i32 = 204;
 pub const EE_UNITS_UB_AREA_TOP: i32 = 206;
 /// the search area's `mBottom = c`
 pub const EE_UNITS_UB_AREA_BOTTOM: i32 = 207;
-/// `*(long*)a`
-pub const EE_UNITS_UB_READ_LONG: i32 = 208;
 /// the unit list and the tile list emptied (the original's were new locals: the searches append to them)
 pub const EE_UNITS_UB_LISTS_CLEAR: i32 = 211;
 /// the search area's `mLeft = c`
@@ -432,8 +412,6 @@ pub const EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY: i32 = 6;
 pub const EE_UNITS_UB_DO_WORK_FARM: i32 = 7;
 pub const EE_UNITS_UB_DO_RETARGET_ATTACK: i32 = 8;
 pub const EE_UNITS_UB_DO_FIND_NEW_TARGET_NEAR_OLD: i32 = 9;
-pub const EE_UNITS_UB_DO_HELICOPTER_PRIEST_DESTINATION: i32 = 10;
-pub const EE_UNITS_UB_DO_UPDATE_UNIT_TILE: i32 = 11;
 pub const EE_UNITS_UB_DO_WAITING_GATHERER: i32 = 12;
 pub const EE_UNITS_UB_DO_UPGRADE_HIT_POINTS: i32 = 13;
 pub const EE_UNITS_UB_DO_RECOMPUTE_AREA_EFFECTS: i32 = 15;
@@ -510,15 +488,13 @@ const FOUNDATION_3: i64 = 0x133;
 
 /// The C++ statements of the bodies.
 pub trait UbHost {
+    fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2];
+    fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool);
+
     /// one statement (`EE_UNITS_UB_*`)
     #[allow(clippy::too_many_arguments)]
     fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, f: &mut [f32; 4]) -> i64;
-    /// `unit->mPhysicalModel.GetLocation()` (default forwards to `ub` for test mocks).
-    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4] {
-        let mut m = [[0.0f32; 4]; 4];
-        self.ub(EE_UNITS_UB_LOCATION_MATRIX, unit, 0, std::ptr::from_mut(&mut m) as usize as i64, 0, 0, &mut [0.0; 4]);
-        m
-    }
+    fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
     /// `EEFindDropLocation(unit, target, out)` (default forwards to `ub` for test mocks).
     fn find_drop_location(&mut self, unit: u64, target: u64, out: &mut [f32; 3]) -> i64 {
         self.ub(
@@ -1089,11 +1065,11 @@ fn point<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64) -> [f32; 3] {
 
 /// `EEGetHelicopterPriestDestination(unit, out)`: where the unit casts its calamity from, 90% of the calamity's range
 /// from the target along the line to the unit (the point at `out` untouched without the technology).
-pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, out: u64) {
+pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, out: &mut [f32; 3]) {
     let note = Note::begin(64);
     note.u(unit);
     if note.on() {
-        note.p(point(h, EE_UNITS_UB_POINT, out));
+        note.p(*out);
     }
     let goal = obj(h, EE_UNITS_UB_CALAMITY_GOAL, unit);
     let target = point(h, EE_UNITS_UB_GOAL_LOCATION, goal);
@@ -1101,7 +1077,7 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
     let technology = obj_ac(h, EE_UNITS_UB_UNIT_TECHNOLOGY, unit, calamity);
     if technology == 0 {
         if note.on() {
-            note.p(point(h, EE_UNITS_UB_POINT, out));
+            note.p(*out);
         }
         return;
     }
@@ -1112,41 +1088,29 @@ pub fn helicopter_priest_destination<H: UbHost + ?Sized>(h: &mut H, unit: u64, o
     s(h, EE_UNITS_UB_DIRECTION_NORMALIZE);
     let mut f = [(range as u32) as f32 * 0.9f32, 0.0, 0.0, 0.0];
     h.ub(EE_UNITS_UB_DIRECTION_SCALE, 0, 0, 0, 0, 0, &mut f);
-    let mut p = [target[0] + f[0], target[1] + f[1], target[2] + f[2], 0.0];
-    h.ub(EE_UNITS_UB_SET_POINT, out, 0, 0, 0, 0, &mut p);
+    *out = [target[0] + f[0], target[1] + f[1], target[2] + f[2]];
     if note.on() {
-        note.p(point(h, EE_UNITS_UB_POINT, out));
+        note.p(*out);
     }
 }
 
-fn matrix<H: UbHost + ?Sized>(h: &mut H, op: i32, a: u64) -> [[f32; 4]; 4] {
-    let mut m = [[0.0f32; 4]; 4];
-    h.ub(op, a, 0, &mut m as *mut _ as usize as i64, 0, 0, &mut [0.0; 4]);
-    m
-}
-
-/// `EEUpdateUnitTile(transformation, unit, out_x, out_y)`: the unit moved to the transformation; off the map it
-/// snaps to the closest tile (an aircraft's height follows its next waypoint). `out_x`, `out_y` are `long*`.
-pub fn update_unit_tile<H: UbHost + ?Sized>(h: &mut H, transformation: u64, unit: u64, out_x: u64, out_y: u64) {
+/// Move to the requested transform or snap an off-map position to its closest tile.
+/// The returned coordinates include the correction.
+pub fn update_unit_tile<H: UbHost + ?Sized>(h: &mut H, matrix: &[[f32; 4]; 4], unit: u64) -> [i32; 2] {
     let note = Note::begin(81);
     if note.on() {
-        note.m(&matrix(h, EE_UNITS_UB_TRANSFORMATION_MATRIX, transformation));
+        note.m(matrix);
     }
     note.u(unit);
-    let p = point(h, EE_UNITS_UB_TRANSFORMATION_POSITION, transformation);
-    let x = i64::from(ee_base::math::um::floor(p[0]));
-    sac(h, EE_UNITS_UB_SET_LONG, out_x, x);
-    let y = i64::from(ee_base::math::um::floor(p[1]));
-    sac(h, EE_UNITS_UB_SET_LONG, out_y, y);
-    let (mut x, mut y) = (x, y);
+    let point = [matrix[0][3], matrix[1][3], matrix[2][3]];
+    let mut x = i64::from(ee_base::math::um::floor(point[0]));
+    let mut y = i64::from(ee_base::math::um::floor(point[1]));
     if yes(h.ub(EE_UNITS_UB_TILE_EXISTS, 0, 0, x, y, 0, &mut [0.0; 4])) {
-        sab(h, EE_UNITS_UB_SET_TRANSFORMATION, unit, transformation);
+        h.set_transform(unit, matrix, true);
     } else {
-        let mut f = [p[0], p[1], p[2], 0.0];
-        h.ub(EE_UNITS_UB_CLOSEST_TILE, 0, 0, out_x as i64, out_y as i64, 0, &mut f);
-        sab(h, EE_UNITS_UB_SET_LOCATION, unit, transformation);
-        x = read_long(h, out_x);
-        y = read_long(h, out_y);
+        let tile = h.closest_tile(point);
+        h.set_transform(unit, matrix, false);
+        [x, y] = tile.map(i64::from);
         h.ub(EE_UNITS_UB_MOVE_TO, unit, 0, x, y, 0, &mut [0.0; 4]);
         let class = obj(h, EE_UNITS_UB_UNIT_CLASS, unit);
         if sa(h, EE_UNITS_UB_WAYPOINT_COUNT, unit) as i32 > 0 && sa(h, EE_UNITS_UB_DOMAINS, class) & MOVEMENT_AIR != 0 {
@@ -1160,10 +1124,7 @@ pub fn update_unit_tile<H: UbHost + ?Sized>(h: &mut H, transformation: u64, unit
     if note.on() {
         note.i(x).i(y).m(&h.location_matrix(unit));
     }
-}
-
-fn read_long<H: UbHost + ?Sized>(h: &mut H, at: u64) -> i64 {
-    sa(h, EE_UNITS_UB_READ_LONG, at)
+    [x as i32, y as i32]
 }
 
 /// `EEGetWaitingGatherer(unit)`: a unit around the given one (searched in a random rotation) whose gather goal
@@ -1423,14 +1384,6 @@ pub fn run<H: UbHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: 
             find_new_target_near_old(h, a, b);
             0
         }
-        EE_UNITS_UB_DO_HELICOPTER_PRIEST_DESTINATION => {
-            helicopter_priest_destination(h, a, b);
-            0
-        }
-        EE_UNITS_UB_DO_UPDATE_UNIT_TILE => {
-            update_unit_tile(h, a, b, c as u64, d as u64);
-            0
-        }
         EE_UNITS_UB_DO_WAITING_GATHERER => waiting_gatherer(h, a) as i64,
         EE_UNITS_UB_DO_UPGRADE_HIT_POINTS => {
             upgrade_hit_points(h, a, c, flt(d), b);
@@ -1472,7 +1425,27 @@ pub mod game {
 
     struct Game;
 
+    pub(crate) fn priest_destination(unit: u64, out: &mut [f32; 3]) {
+        helicopter_priest_destination(&mut Game, unit, out);
+    }
+
+    pub fn update_tile(unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
+        update_unit_tile(&mut Game, matrix, unit)
+    }
+
     impl UbHost for Game {
+        fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
+            let (_, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, point);
+            [x, y]
+        }
+        fn set_transform(&mut self, unit: u64, matrix: &[[f32; 4]; 4], update_tiles: bool) {
+            if update_tiles {
+                crate::units::u12a_small::game::set_transformation_of(unit, matrix, true);
+            } else {
+                crate::units::host_fwd::set_unit_transform(unit, *matrix);
+            }
+        }
+
         fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::ub(op, a, c) {
                 return v;
@@ -1496,7 +1469,7 @@ pub mod game {
                     ) != 0,
                 ),
                 _ => {
-                    if let Some(v) = crate::units::uu_cases::ub(op, a, c, f) {
+                    if let Some(v) = crate::units::uu_cases::ub(op, a, c) {
                         return v;
                     }
                     if let Some(v) = crate::units::uu_cases::calls::ub(op, a, b, c, d, e) {
@@ -1505,16 +1478,8 @@ pub mod game {
                     if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
                         return v;
                     }
-                    // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-                    if let Some(v) = unsafe { crate::units::host_fwd::ub(op, a, b, c, d, e, f) } {
+                    if let Some(v) = crate::units::host_fwd::ub(op, a, b, c, d, e, f) {
                         return v;
-                    }
-                    // the world map's closest tile to the point f, into the longs at c and d
-                    if op == EE_UNITS_UB_CLOSEST_TILE {
-                        let (_, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, [f[0], f[1], f[2]]);
-                        self.ub(EE_UNITS_UB_SET_LONG, c as u64, 0, i64::from(x), 0, 0, &mut [0.0; 4]);
-                        self.ub(EE_UNITS_UB_SET_LONG, d as u64, 0, i64::from(y), 0, 0, &mut [0.0; 4]);
-                        return 0;
                     }
                     crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
                         .unwrap_or_else(|| (crate::host::game().ee_units_ub_host)(op, a, b, c, d, e, Some(f)))

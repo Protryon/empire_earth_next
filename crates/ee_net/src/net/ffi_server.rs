@@ -79,8 +79,6 @@ pub enum EeNetSvOp {
     PrepareLocalInput = 32,
     /// a player -> IsPlayerPresent
     IsPlayerPresent = 33,
-    /// slots, their count, the warning: ReportLaggers(std::vector of the slots, warning)
-    ReportLaggers = 34,
     /// a message: ProcessSystemMessage
     ProcessSystemMessage = 35,
     /// a message -> GetOriginatingSlot()
@@ -143,7 +141,12 @@ pub enum EeNetSvEvent {
     ForceNextCt = 3,
 }
 
-pub type EeNetSvHostFn = fn(ctx: usize, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize;
+/// Server callbacks. The slot list belongs to the tuner for the duration of the call.
+#[derive(Clone, Copy)]
+pub struct ServerCallbacks {
+    pub call: fn(ctx: usize, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize,
+    pub report_laggers: fn(ctx: usize, slots: &[u8], warning: bool),
+}
 
 /// The constructor's arguments (NESynchronousServer's).
 pub struct EeNetSvArgs {
@@ -188,7 +191,7 @@ impl SvTcp {
 
 pub struct SvFfiHost {
     ctx: usize,
-    f: EeNetSvHostFn,
+    callbacks: ServerCallbacks,
     mm: EeNetMmHostFn,
     q: QFfiHost,
     tcp: Option<SvTcp>,
@@ -212,7 +215,7 @@ impl SvFfiHost {
         }
     }
     fn call(&self, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        (self.f)(self.ctx, op, a, b, c, d)
+        (self.callbacks.call)(self.ctx, op, a, b, c, d)
     }
 }
 
@@ -504,7 +507,7 @@ impl ServerHost for SvFfiHost {
         self.call(EeNetSvOp::IsPlayerPresent, player as usize, 0, 0, 0) != 0
     }
     fn report_laggers(&self, slots: &[u8], warning: bool) {
-        self.call(EeNetSvOp::ReportLaggers, slots.as_ptr() as usize, slots.len(), warning as usize, 0);
+        (self.callbacks.report_laggers)(self.ctx, slots, warning);
     }
     fn process_system_message(&self, m: Msg) {
         self.call(EeNetSvOp::ProcessSystemMessage, m, 0, 0, 0);
@@ -538,7 +541,7 @@ fn sv(s: EeNetServer) -> Option<Arc<Server<SvFfiHost>>> {
 #[allow(clippy::too_many_arguments)]
 pub fn ee_net_sv_new_game(
     ctx: usize,
-    host: EeNetSvHostFn,
+    host: ServerCallbacks,
     mmhost: EeNetMmHostFn,
     qhost: EeNetQHostFn,
     io: &'static MessageIo,
@@ -584,7 +587,7 @@ pub fn ee_net_sv_new_game(
 #[allow(clippy::too_many_arguments)]
 pub fn ee_net_sv_new(
     ctx: usize,
-    host: EeNetSvHostFn,
+    host: ServerCallbacks,
     mmhost: EeNetMmHostFn,
     qhost: EeNetQHostFn,
     io: &'static MessageIo,
@@ -599,7 +602,7 @@ pub fn ee_net_sv_new(
         server: AtomicUsize::new(0),
     });
     let q = QFfiHost { ctx, f: qhost, io, native: a.tcp };
-    let h = SvFfiHost { ctx, f: host, mm: mmhost, q, tcp };
+    let h = SvFfiHost { ctx, callbacks: host, mm: mmhost, q, tcp };
     let sa = ServerArgs {
         max_players: a.max_players,
         default_send_interval: a.default_send_interval,

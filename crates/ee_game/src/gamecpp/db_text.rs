@@ -224,8 +224,8 @@ pub(crate) fn find_in_data_path(name: &CStr, file: &mut P) -> i64 {
         Ok(data) => data,
         Err(status) => return i64::from(status),
     };
-    let mem = Box::new(ee_base::fs::EeFsMemFile::over(data.into_boxed_slice(), 1000, true));
-    *file = new_memory_file(Box::into_raw(mem)) as P;
+    let mem = ee_base::fs::EeFsMemFile::over(data.into_boxed_slice(), 1000, true);
+    *file = new_memory_file(mem) as P;
     DX_OK
 }
 

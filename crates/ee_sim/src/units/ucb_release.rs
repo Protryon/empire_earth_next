@@ -566,7 +566,12 @@ pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         s.b(EE_UNITS_UCB_SET_FACING, quarter);
         let yaw = FACING_YAWS[quarter as usize];
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        s.ab(EE_UNITS_UC_SET_PHYSICAL_LOCATION, unit, addr(&mut t.m) as i64);
+        s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
+            class: s.class,
+            unit: s.unit,
+            target: unit,
+            matrix: &t.m,
+        });
     } else if unit_type == UNIT_TYPE_NAVY_YARD {
         let facing = s.s(EE_UNITS_UCB_NAVY_YARD_FACING);
         s.b(EE_UNITS_UCB_SET_FACING, facing);
@@ -575,7 +580,12 @@ pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
         let yaw = s.float(EE_UNITS_UCB_SPACE_DOCK_YAW, 0, 0);
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        s.ab(EE_UNITS_UC_SET_PHYSICAL_LOCATION, unit, addr(&mut t.m) as i64);
+        s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
+            class: s.class,
+            unit: s.unit,
+            target: unit,
+            matrix: &t.m,
+        });
     }
 }
 

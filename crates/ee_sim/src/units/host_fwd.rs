@@ -614,10 +614,8 @@ pub(crate) fn map_size(b: i64) -> i64 {
 }
 
 /// The answer of `ee_units_cu_host`'s statement `op` (None: the C++ host answers it).
-///
-/// # Safety
-/// As the host's: `unit` a live `EEComplexUnit` (`a` a model handle's integer for `EE_UNITS_CU_T_PM_SET_MODEL`).
-pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+/// Unit and model handles are resolved by their owning subsystems.
+pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::combat::cg_query::{cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED};
     use crate::combat::world as cw;
     use crate::units::cu_more::*;
@@ -2166,11 +2164,7 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
 
 /// The answer of `ee_units_ub_host`'s statement `op` (None: the C++ host answers it; EEFOFindNewTargetNearOldTarget.cpp):
 /// the unit utilities' statements whose callee is Rust (units round 21), each the original statement.
-///
-/// # Safety
-/// For `EE_UNITS_UB_TRANSFORMATION_POSITION`, `EE_UNITS_UB_TRANSFORMATION_MATRIX`, and
-/// `EE_UNITS_UB_SET_LOCATION`, `a`/`b`/`c` must be live row-major 4x4 transformation matrix pointers.
-pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_body::*;
     let player_of = |u: u64| crate::units::rec::unit_player_handle(u);
     let complex_of = |u: u64| crate::units::rec::complex_handle(u);
@@ -2293,26 +2287,6 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
             f[2] = v.z * s;
             0
         }
-        EE_UNITS_UB_TRANSFORMATION_POSITION | EE_UNITS_UB_TRANSFORMATION_MATRIX | EE_UNITS_UB_SET_LOCATION => {
-            // SAFETY: caller's contract: `a`/`b`/`c` are live row-major 4x4 transformation matrix pointers.
-            unsafe {
-                match op {
-                    EE_UNITS_UB_TRANSFORMATION_POSITION => {
-                        let m = *pc::<[[f32; 4]; 4]>(a);
-                        f[0] = m[0][3];
-                        f[1] = m[1][3];
-                        f[2] = m[2][3];
-                    }
-                    EE_UNITS_UB_TRANSFORMATION_MATRIX => {
-                        *pm::<[[f32; 4]; 4]>(c as u64) = *pc::<[[f32; 4]; 4]>(a);
-                    }
-                    _ => {
-                        set_unit_transform(a, *pc::<[[f32; 4]; 4]>(b));
-                    }
-                }
-            }
-            0
-        }
         EE_UNITS_UB_NEXT_WAYPOINT_POINT => {
             let mut pt = UB_POINT.with(|p| p.get());
             if let Some((point, _)) = crate::units::waypoints::with_list(a, |w| w.path_start()).flatten() {
@@ -2408,14 +2382,11 @@ pub(crate) unsafe fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mu
         }) as i64,
         EE_UNITS_UB_TECH_NUM_CLASSES => crate::units::rec::with_node_data(a, |d| d.class_count() as i64).unwrap_or(0),
         EE_UNITS_UB_PART_LEFT_OUT => i64::from(
-            crate::units::uck_dispatch::game::ee_units_uck_dispatch(
+            crate::units::uck_dispatch::game::run_dispatch(
                 crate::units::cls_dispatch::EE_UNITS_BODY_IS_PART_LEFT_OUT,
-                p(a),
-                p(b),
-                0,
-                0,
-                0,
-                null_mut(),
+                (a, b),
+                (0, 0, 0),
+                None,
             ) != 0,
         ),
         EE_UNITS_UB_IS_LAND_BUILDING => {

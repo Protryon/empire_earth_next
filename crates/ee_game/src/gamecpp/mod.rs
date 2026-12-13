@@ -289,7 +289,6 @@ enum HostCmd<'a> {
     ReferenceCounted(P),
     FwriteBytes(P, &'a [u8]),
     Fflush(P),
-    TimeOfDay(&'a mut ee_base::time::EeTimeOfDay),
     UckDispatch(usize, P, u64, i64, i64, *mut f32),
     #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
@@ -326,10 +325,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::Fflush(file) => libc::fflush(core::ptr::with_exposed_provenance_mut(file)) as isize,
-            HostCmd::TimeOfDay(t) => {
-                ee_base::time::ee_time_of_day(t);
-                0
-            }
             HostCmd::UckDispatch(op, class, u, i0, i1, out) => {
                 ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch(
                     op,
@@ -561,11 +556,9 @@ pub(crate) fn physics_random() -> f32 {
     crate::rts::physics::random(globals::get!(gPhysics) as usize)
 }
 
-/// Current local time-of-day (`ee_time_of_day`).
+/// Current local time of day.
 pub(crate) fn time_of_day() -> ee_base::time::EeTimeOfDay {
-    let mut t = ee_base::time::EeTimeOfDay { mMonth: 0, mDay: 0, mYear: 0, mHour: 0, mMinute: 0, mSecond: 0 };
-    exec_host(HostCmd::TimeOfDay(&mut t));
-    t
+    ee_base::time::time_of_day()
 }
 
 /// Dispatches a unit-class body call (`ee_units_uck_dispatch`).

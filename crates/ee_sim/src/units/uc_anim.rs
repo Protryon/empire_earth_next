@@ -147,7 +147,7 @@ pub const EE_UNITS_UC_TAGS_SCALE: i32 = 481;
 pub const EE_UNITS_UC_TAG_POINT_AT: i32 = 482;
 /// `f[0] = ` tile `a`'s `mHeight`
 pub const EE_UNITS_UC_TILE_HEIGHT_OF: i32 = 483;
-/// `gEffectManager->CreateTransformationEffect(the transformation at a, class->mRippleEffect, NULL)`
+/// `gEffectManager->CreateTransformationEffect(the supplied transformation, class->mRippleEffect, NULL)`
 pub const EE_UNITS_UC_RIPPLE_EFFECT_AT: i32 = 484;
 /// `unit->mStats->mHealingPoints`
 pub const EE_UNITS_UC_HEALING_POINTS: i32 = 485;
@@ -516,7 +516,7 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         effect.m[0][3] = location[0];
         effect.m[1][3] = location[1];
         effect.m[2][3] = location[2];
-        s.a(EE_UNITS_UC_RIPPLE_EFFECT_AT, addr(&mut effect.m));
+        s.h.uc_typed(UcTypedOp::Ripple { class: s.class, unit: s.unit, matrix: &effect.m });
     }
 }
 

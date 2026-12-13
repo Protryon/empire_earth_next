@@ -170,6 +170,43 @@ const ACTION_ADVANCE: i64 = 10003;
 
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
+    SetPhysical {
+        class: u64,
+        unit: u64,
+        target: u64,
+        matrix: &'a [[f32; 4]; 4],
+    },
+    Ripple {
+        class: u64,
+        unit: u64,
+        matrix: &'a [[f32; 4]; 4],
+    },
+    Ballistic {
+        class: u64,
+        unit: u64,
+        from: [f32; 3],
+        to: [f32; 3],
+        pitch: &'a mut f32,
+    },
+    Elevation {
+        class: u64,
+        unit: u64,
+        input: &'a crate::combat::EeCombatElevationIn,
+        out: &'a mut f32,
+    },
+    AirSound {
+        class: u64,
+        unit: u64,
+        sound: u64,
+        volume: &'a mut f32,
+        pan: &'a mut f32,
+        pitch: &'a mut f32,
+    },
+    AnimalId {
+        class: u64,
+        record: u64,
+        out: &'a mut Option<i32>,
+    },
     TurretTransform {
         class: u64,
         unit: u64,
@@ -201,6 +238,11 @@ pub enum UcTypedOp<'a> {
         class: u64,
         record: u64,
         input: &'a crate::units::unit_class_fields::EeUnitsUnitClassFillIn,
+    },
+    UpdateUnitTile {
+        class: u64,
+        unit: u64,
+        matrix: &'a [[f32; 4]; 4],
     },
     LocationMatrix {
         op: i32,
@@ -260,6 +302,56 @@ pub trait UcHost {
     /// Typed statement carrying a Rust struct or matrix directly (default forwards to `uc` for test mocks).
     fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
         match op {
+            UcTypedOp::SetPhysical { class, unit, target, .. } => self.uc(
+                crate::units::uc_create::EE_UNITS_UC_SET_PHYSICAL_LOCATION,
+                class,
+                unit,
+                target,
+                0,
+                0,
+                &mut [0.; 4],
+            ),
+            UcTypedOp::Ripple { class, unit, .. } => {
+                self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
+            }
+            UcTypedOp::Ballistic { class, unit, pitch, .. } => {
+                let mut f = [0.; 4];
+                let result =
+                    self.uc(crate::units::ucs_shots::EE_UNITS_UCS_BALLISTIC_PITCH, class, unit, 0, 0, 0, &mut f);
+                *pitch = f[0];
+                result
+            }
+            UcTypedOp::Elevation { class, unit, out, .. } => {
+                let mut f = [0.; 4];
+                self.uc(crate::units::uc_rest::EE_UNITS_UC_R_ELEVATION, class, unit, 0, 0, 0, &mut f);
+                *out = f[0];
+                0
+            }
+            UcTypedOp::AirSound { class, unit, sound, .. } => self.uc(
+                crate::units::uck_dispatch::EE_UNITS_UCK_D_AIR_SOUND,
+                class,
+                0,
+                unit,
+                sound as i64,
+                0,
+                &mut [0.; 4],
+            ),
+            UcTypedOp::AnimalId { class, record, out } => {
+                let animal =
+                    self.uc(crate::units::uc_class::EE_UNITS_UC_FIND_ANIMAL, class, record, 0, 0, 0, &mut [0.; 4]);
+                *out = (animal != 0).then(|| {
+                    self.uc(
+                        crate::units::uc_class::EE_UNITS_UC_ANIMAL_ID,
+                        class,
+                        record,
+                        animal as u64,
+                        0,
+                        0,
+                        &mut [0.; 4],
+                    ) as i32
+                });
+                0
+            }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,
@@ -292,6 +384,9 @@ pub trait UcHost {
             }
             UcTypedOp::ClassFill { class, record, .. } => {
                 self.uc(crate::units::uc_class::EE_UNITS_UC_CLASS_FILL, class, record, 0, 0, 0, &mut [0.0; 4])
+            }
+            UcTypedOp::UpdateUnitTile { class, unit, .. } => {
+                self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
             }
             UcTypedOp::LocationMatrix { op, class, unit, target, .. } => {
                 let a = if op == crate::units::uca_air::EE_UNITS_UCA_LOCATION_MATRIX { 0 } else { target };
@@ -552,8 +647,7 @@ pub(crate) mod game {
     pub(crate) fn uc_host(stmt: i32, objs: [u64; 3], args: [i64; 2], f: &mut [f32; 4]) -> i64 {
         let [class, unit, a] = objs;
         let [b, c] = args;
-        // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-        match unsafe { crate::units::uc_host_fwd::uc(stmt, class, unit, a, b, c, f) } {
+        match crate::units::uc_host_fwd::uc(stmt, class, unit, a, b, c, f) {
             Some(v) => v,
             None => (crate::host::game().ee_units_uc_host)(stmt, class, unit, a, b, c, Some(f)),
         }

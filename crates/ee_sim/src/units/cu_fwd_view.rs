@@ -485,10 +485,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
 
 /// The answer of `ee_units_cu_host`'s (EEComplexUnit.cpp) statement `op` when its member's body is Rust (None: the
 /// game's host answers it).
-///
-/// # Safety
-/// As the host's: `unit` a live `EEComplexUnit`, `a` the statement's object (another unit, a file), `f` its floats.
-pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> Option<i64> {
     {
         use crate::units::player::{EE_UNITS_PLAYER_CAN_AFFORD, EE_UNITS_PLAYER_HERO_COUNT};
         use crate::units::player_econ::EE_UNITS_ECON_REFUND_TECHNOLOGY;

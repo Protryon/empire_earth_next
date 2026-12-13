@@ -21,7 +21,7 @@ use crate::units::uu_host::Game;
 use crate::units::uu_tiles::Tile;
 
 /// One host operation's values.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct EeUnitsClsIo {
     /// a tile or two values in and out
     pub a: i64,
@@ -31,8 +31,8 @@ pub struct EeUnitsClsIo {
     pub p: [f32; 3],
     /// a second point
     pub q: [f32; 3],
-    /// the list the operation pushes onto (`ee_units_cls_push`)
-    pub list: *mut c_void,
+    /// Owned query results, either tile coordinates or [region id, 0].
+    pub list: Vec<Tile>,
 }
 
 /// The waypoint operations (the paths lane's round 1: the list and its bodies are Rust, waypoints.rs); `a` the unit.
@@ -84,12 +84,6 @@ fn waypoint_op(op: i32, a: u64, c: i64, io: &mut EeUnitsClsIo) -> Option<i64> {
         }
         _ => return None,
     })
-}
-
-/// The list a host operation fills (pushed one pair at a time).
-#[derive(Default)]
-pub struct EeUnitsClsListHandle {
-    pub(crate) tiles: Vec<Tile>,
 }
 
 // ---- the host operations (`ee_units_cls_host`'s `op`)
@@ -238,14 +232,6 @@ pub(crate) fn uca_call(what: i32, class: u64, unit: u64, _a: u64, p: &mut [f32; 
     let _ = (what, class, unit, p);
 }
 
-/// Pushes a pair onto a host operation's list.
-///
-/// # Safety
-/// `list` is the `EeUnitsClsIo::list` of a running operation.
-pub fn ee_units_cls_push(list: &mut EeUnitsClsListHandle, x: i32, y: i32) {
-    list.tiles.push([x, y]);
-}
-
 /// The game's world for the class bodies.
 pub struct ClsGame(pub Game);
 
@@ -264,22 +250,15 @@ impl ClsGame {
             return v;
         }
         #[cfg(not(test))]
-        // SAFETY: the statements whose callee is Rust (uc_host_fwd.rs), on the live objects the bodies hand over
-        if let Some(v) = unsafe { crate::units::uc_host_fwd::cls(op, a, b, c, d, io) } {
+        if let Some(v) = crate::units::uc_host_fwd::cls(op, a, b, c, d, io) {
             return v;
         }
         0
     }
     fn list(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, ab: Tile) -> Vec<Tile> {
-        let mut handle = EeUnitsClsListHandle::default();
-        let mut io = EeUnitsClsIo {
-            a: ab[0] as i64,
-            b: ab[1] as i64,
-            list: std::ptr::addr_of_mut!(handle).cast(),
-            ..Default::default()
-        };
+        let mut io = EeUnitsClsIo { a: ab[0] as i64, b: ab[1] as i64, ..Default::default() };
         self.call(op, a, b, c, d, &mut io);
-        handle.tiles
+        io.list
     }
 }
 

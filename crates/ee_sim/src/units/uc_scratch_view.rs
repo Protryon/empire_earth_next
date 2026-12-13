@@ -167,6 +167,40 @@ fn i(v: i32) -> i32 {
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
     match op {
+        UcTypedOp::SetPhysical { target, matrix, .. } => {
+            crate::units::host_fwd::set_unit_transform(target, *matrix);
+            0
+        }
+        UcTypedOp::Ripple { class, matrix, .. } => {
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            if let Some(links) = crate::units::uc_host_fwd::class_links(class) {
+                effects().create(&EffectRequest {
+                    graphic_effect: links.mRippleEffect.raw() as u64,
+                    place: EffectPlace::Transformation(ee_base::math::types::GeTransformation { m: *matrix }),
+                });
+            }
+            0
+        }
+        UcTypedOp::Ballistic { unit, from, to, pitch, .. } => {
+            crate::units::uc_host_fwd::ballistic(unit, from, to, pitch).unwrap_or(0)
+        }
+        UcTypedOp::Elevation { input, out, .. } => {
+            *out = crate::combat::captured::ee_combat_elevation_captured(input);
+            0
+        }
+        UcTypedOp::AirSound { class, unit, sound, volume, pan, pitch } => {
+            crate::units::uc_host_fwd::air_sound(
+                class,
+                unit,
+                sound,
+                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
+            );
+            0
+        }
+        UcTypedOp::AnimalId { record, out, .. } => {
+            *out = crate::units::uc_host_fwd::animal_id(record);
+            0
+        }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
             (crate::host::game().ee_units_gobj_turret_part)(model, index, None, Some(out));
@@ -207,6 +241,10 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
                     }
                 });
             }
+            0
+        }
+        UcTypedOp::UpdateUnitTile { unit, matrix, .. } => {
+            TILE.set(crate::units::uu_body::game::update_tile(unit, matrix));
             0
         }
         UcTypedOp::LocationMatrix { target, out, .. } => {
@@ -343,20 +381,14 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             i64::from(created.result != 0)
         }
         EE_UNITS_UC_HANDLE => i64::from(HANDLE.get().mValue),
-        // the closest tile of the point f (from b, c) into the cell (its address in a), then its x and y
+        // Save coordinates for the two following tile queries.
         EE_UNITS_UC_CLOSEST_TILE => {
-            TILE.set([b as i32, c as i32]);
-            host(x, op, TILE.with(|t| t.as_ptr() as usize as u64), b, c, f)
+            let (_, tx, ty) = (crate::host::game().ee_units_map_closest_tile)(0, [f[0], f[1], f[2]]);
+            TILE.set([tx, ty]);
+            0
         }
         EE_UNITS_UC_TILE_OUT_X => TILE.get()[0] as i64,
         EE_UNITS_UC_TILE_OUT_Y => TILE.get()[1] as i64,
-        // `EEUpdateUnitTile(a, theUnit, &x, &y)` (its body is Rust: uu_body.rs)
-        EE_UNITS_UC_UPDATE_UNIT_TILE => {
-            let tile = TILE.with(|t| t.as_ptr() as usize);
-            let y = tile + std::mem::size_of::<i32>();
-            ub_body(crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE, [x.a, x.unit], [tile as i64, y as i64, 0]);
-            0
-        }
         // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
         EE_UNITS_UC_CAN_GATHER => {
             let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();
@@ -505,20 +537,20 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
         crate::units::ucb_gate::EE_UNITS_UCB_IN_EDITOR => {
             i64::from((crate::host::game().ee_screens_ui_in_scenario_editor)() && !x.world()?.game_screen_active())
         }
+        crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
+            crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
+            0
+        }
         // the unit utilities' bodies (uu_body.rs) the C++ statements called: EEMovePassengers(a, unit, false),
-        // EEGetHelicopterPriestDestination(unit, f), EEFindTargetNear(unit, b, c, f0), EEConvertUnit(a, the unit's
+        // EEFindTargetNear(unit, b, c, f0), EEConvertUnit(a, the unit's
         // player id, true) / EEConvertUnit(unit, 0, false)
         EE_UNITS_UC_MOVE_PASSENGERS
-        | crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION
         | crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR
         | crate::units::ucp_people::EE_UNITS_UCP_CONVERT_UNIT
         | crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
             use crate::units::uu_body::*;
             let (what, a, bb, cc, dd, ee) = match op {
                 EE_UNITS_UC_MOVE_PASSENGERS => (EE_UNITS_UB_DO_MOVE_PASSENGERS, x.a, x.unit, 0, 0, 0),
-                crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
-                    (EE_UNITS_UB_DO_HELICOPTER_PRIEST_DESTINATION, x.unit, f.as_mut_ptr() as usize as u64, 0, 0, 0)
-                }
                 crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => (
                     EE_UNITS_UB_DO_FIND_TARGET_NEAR,
                     x.unit,

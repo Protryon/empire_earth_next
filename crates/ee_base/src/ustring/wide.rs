@@ -13,7 +13,7 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::plat_core::utf8;
-use crate::ustring::record::{allocate, allocate_bytes, c_len, convert_loaded, release, text};
+use crate::ustring::record::{allocate, allocate_bytes, c_len, convert_loaded, release};
 
 /// A `UWideString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUWideStringObj`]);
 /// opaque to C++.
@@ -481,126 +481,6 @@ impl EeUWideString {
 #[cfg(test)]
 pub(crate) fn set_wide_default_allocation(length: u32) {
     DEFAULT_ALLOCATION.store(length as usize, Ordering::Relaxed);
-}
-
-// ------------------------------------------------------------------------------------------- the C interface
-
-/// `Clear`: empty, the buffer kept.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_uwstring_clear(s: *mut EeUWideString) {
-    (*s).clear();
-}
-
-// ------------------------------------------------------------------------------------------- assignment
-
-/// `operator=(const UWideString&)`: an empty source empties the string (the buffer kept); otherwise the buffer is
-/// fitted to the source's capacity and the text copied. Assigning a string to itself does nothing (port: the
-/// original's strcpy onto itself).
-///
-/// # Safety
-/// Both are live records.
-pub unsafe fn ee_uwstring_assign(s: *mut EeUWideString, source: *const EeUWideString) {
-    if ptr::eq(s, source) {
-        return;
-    }
-    (*s).assign_from(&*source);
-}
-
-/// `operator=(const char*)`: the buffer fitted to the text's bytes plus 2, the text copied.
-///
-/// # Safety
-/// `s` is a live record, `source` a C string.
-pub unsafe fn ee_uwstring_assign_text(s: *mut EeUWideString, source: *const c_char) {
-    let src = text(source).to_vec();
-    (*s).assign_bytes(&src);
-}
-
-/// `CopyString(const UWideString&, count)`: the first `count` characters of the source (an empty source empties
-/// the string), the buffer fitted as `operator=` fits it.
-///
-/// # Safety
-/// Both are live records; `count` is at most the source's characters.
-pub unsafe fn ee_uwstring_copy(s: *mut EeUWideString, source: *const EeUWideString, count: u32) {
-    if (*source).length == 0 {
-        (*s).clear();
-        return;
-    }
-    let cap = (*source).capacity;
-    let src = (*source).as_bytes().to_vec();
-    (*s).fit(cap);
-    (*s).copy_characters(&src, count);
-}
-
-/// `CopyString(const char*, count)`: the first `count` characters of the text, the buffer fitted to their bytes
-/// plus 1.
-///
-/// # Safety
-/// `s` is a live record, `source` a C string of at least `count` characters.
-pub unsafe fn ee_uwstring_copy_text(s: *mut EeUWideString, source: *const c_char, count: u32) {
-    let src = text(source).to_vec();
-    (*s).copy_bytes(&src, count);
-}
-
-/// The two `operator+=`s: appends the text when it fits the free space plus 2 (the original's test), else moves to
-/// a buffer of exactly the bytes, the text's and 2.
-///
-/// # Safety
-/// `s` is a live record, `source` a C string.
-pub unsafe fn ee_uwstring_append(s: *mut EeUWideString, source: *const c_char) {
-    let src = text(source).to_vec();
-    (*s).append_bytes(&src);
-}
-
-/// `InsertString`: the text at character `position`, the old tail after it unless `replace`; always into a new
-/// buffer, of the needed size when that is more than the capacity or the free space plus 2.
-///
-/// # Safety
-/// `s` is a live record, `source` a C string (it may lie in the string's own buffer).
-pub unsafe fn ee_uwstring_insert(s: *mut EeUWideString, source: *const c_char, position: u32, replace: bool) {
-    let src = text(source).to_vec();
-    (*s).insert_bytes(&src, position, replace);
-}
-
-// ------------------------------------------------------------------------------------------- reads
-
-/// `operator[]`: the first byte of character `index`, 0 outside the length.
-///
-/// # Safety
-/// `s` is a live record.
-pub unsafe fn ee_uwstring_at(s: *const EeUWideString, index: i32) -> c_char {
-    (*s).at(index) as c_char
-}
-
-/// `Import`: a size and that many bytes (`Export`'s form); the buffer grows (emptied) when the size is more than
-/// the capacity; the lengths are the input text's. Returns the bytes consumed.
-///
-/// # Safety
-/// `s` is a live record; `data` holds a size and that many bytes, with a terminator among them.
-pub unsafe fn ee_uwstring_import(s: *mut EeUWideString, data: *const u8) -> u32 {
-    let mut size_bytes = [0u8; 4];
-    ptr::copy_nonoverlapping(data, size_bytes.as_mut_ptr(), 4);
-    let size = u32::from_le_bytes(size_bytes) as usize;
-    let slice = std::slice::from_raw_parts(data, 4 + size);
-    (*s).import_bytes(slice)
-}
-
-/// `operator+`: `out` (uninitialised) is made with room for `characters` characters (the left's length plus the
-/// right's length or bytes, plus 1), then becomes `left` and has `right` appended.
-///
-/// # Safety
-/// `out` is a record to initialise, `left` a live record, `right` a C string.
-pub unsafe fn ee_uwstring_concat(
-    out: *mut EeUWideString,
-    characters: u32,
-    left: *const EeUWideString,
-    right: *const c_char,
-) {
-    let mut res = EeUWideString::with_characters(characters);
-    res.assign_from(&*left);
-    res.append_bytes(text(right));
-    out.write(res);
 }
 
 #[cfg(test)]

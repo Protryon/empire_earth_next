@@ -217,9 +217,9 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     g_sight_updates_enabled: || crate::gamecpp::globals::get!(gSightUpdatesEnabled),
     g_set_ghost_units_changed: |v| crate::gamecpp::globals::set!(gGhostUnitsChanged, v),
     g_ghost_lock: crate::gamecpp::ghost_lock,
-    g_camera_following: || crate::gamecpp::globals::gCameraFollowing.as_ptr(),
+    stop_camera_following: || crate::gamecpp::globals::set!(gCameraFollowing, false),
     preload_post: crate::gamecpp::msg_direct::preload_post,
-    g_user_interface: || crate::gamecpp::globals::gUserInterface.as_ptr(),
+    ui_exists: || crate::gamecpp::globals::have!(gUserInterface),
     g_ae_manager: || crate::gamecpp::global_objects::gAEManager.as_mut_ptr().cast(),
 };
 

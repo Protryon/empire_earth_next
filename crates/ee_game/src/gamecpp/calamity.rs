@@ -920,9 +920,7 @@ fn launch_meteor(kl: P, c: P) {
         &[um_cos(-0.707) * crate::gamecpp::gameops_direct::cx_max_velocity_f(meteor, &[], &[]) as f32],
     );
     t.set_orientation(RotationOrder::Ypr, yaw, -0.707, 0.0);
-    let mut tile_x: i32 = 0;
-    let mut tile_y: i32 = 0;
-    crate::gamecpp::gameops_direct::update_unit_tile(meteor, &[ptr(&mut t), ptr(&mut tile_x), ptr(&mut tile_y)], &[]);
+    ee_sim::units::uu_body::game::update_tile(meteor as u64, &t.m);
 }
 
 /// EECCCloaking::CloakUnit 0xafd37: a living capitol that is not already casting casts cloaking on itself, its power

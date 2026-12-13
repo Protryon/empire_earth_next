@@ -3,43 +3,21 @@
 //! their own copies, never a temporary archive handle.
 
 use ee_base::fs::archive_obj::EeFsArchiveObj;
-use ee_base::fs::spec::{EeFsSpec, TempSpec};
+use ee_base::fs::spec::EeFsSpec;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-struct Archive(Option<EeFsArchiveObj>);
-
-impl Drop for Archive {
-    fn drop(&mut self) {
-        if let Some(mut record) = self.0.take() {
-            record.finish();
-            drop(TempSpec(record.archive_file));
-        }
-    }
-}
-
 thread_local! {
-    static ARCHIVES: RefCell<BTreeMap<usize, Rc<RefCell<Archive>>>> = const { RefCell::new(BTreeMap::new()) };
+    static ARCHIVES: RefCell<BTreeMap<usize, Rc<RefCell<EeFsArchiveObj>>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 pub(crate) fn create(spec: Option<&EeFsSpec>) -> usize {
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     let id = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1)).expect("archive IDs");
-    let mut record = EeFsArchiveObj {
-        archive_file: TempSpec::startup().into_inner(),
-        table: core::ptr::null_mut(),
-        mapping: core::ptr::null_mut(),
-        view: core::ptr::null(),
-        view_length: 0,
-    };
-    if let Some(spec) = spec {
-        record.init_file(spec);
-    } else {
-        record.init();
-    }
-    ARCHIVES.with_borrow_mut(|archives| archives.insert(id, Rc::new(RefCell::new(Archive(Some(record))))));
+    let record = Rc::new(RefCell::new(EeFsArchiveObj::new(spec)));
+    ARCHIVES.with_borrow_mut(|archives| archives.insert(id, record));
     id
 }
 
@@ -48,7 +26,7 @@ pub(crate) fn create(spec: Option<&EeFsSpec>) -> usize {
 pub(crate) fn with<R>(id: usize, f: impl FnOnce(&mut EeFsArchiveObj) -> R) -> R {
     let archive = ARCHIVES.with_borrow(|archives| archives.get(&id).cloned()).expect("live archive");
     let mut record = archive.borrow_mut();
-    f(record.0.as_mut().unwrap())
+    f(&mut record)
 }
 
 pub(crate) fn delete(id: usize) {
@@ -64,7 +42,7 @@ mod tests {
         let first = create(None);
         with(first, |a| {
             a.set_tag(b"name", b"one");
-            let second = create(Some(&a.archive_file));
+            let second = create(Some(a.archive_file()));
             with(second, |b| {
                 b.set_tag(b"name", b"two");
                 assert_eq!(b.get_tag(b"name"), Some(&b"two"[..]));

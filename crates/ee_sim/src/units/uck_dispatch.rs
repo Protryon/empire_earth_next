@@ -67,7 +67,7 @@ pub const EE_UNITS_UCK_D_BASE_CREATE_UNIT_AT: i32 = 3525;
 pub const EE_UNITS_UCK_D_DOMAINS: i32 = 3526;
 /// `class->GateGateReplaced(gate a, unit b)`
 pub const EE_UNITS_UCK_D_GATE_GATE_REPLACED: i32 = 3527;
-/// `class->AirGetSoundParameters(unit a, sound b, the three out pointers at c)`
+/// `class->AirGetSoundParameters(unit a, sound b, the three borrowed outputs)`
 pub const EE_UNITS_UCK_D_AIR_SOUND: i32 = 3528;
 /// `class->BuildingGroundLocation(f[0..3])`
 pub const EE_UNITS_UCK_D_BUILDING_GROUND_LOCATION: i32 = 3530;
@@ -389,9 +389,14 @@ pub fn sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, o
     let chosen = body(&mut S { h: &mut *h, class, unit: 0 }, EE_UNITS_BODY_GET_SOUND_PARAMETERS);
     let what = match chosen {
         1 | 6 => {
-            let mut pointers =
-                [std::ptr::from_mut(outs.volume), std::ptr::from_mut(outs.pan), std::ptr::from_mut(outs.pitch)];
-            S { h, class, unit: 0 }.abc(EE_UNITS_UCK_D_AIR_SOUND, unit, sound as i64, pointers.as_mut_ptr() as i64);
+            h.uc_typed(crate::units::uc_body::UcTypedOp::AirSound {
+                class,
+                unit,
+                sound,
+                volume: outs.volume,
+                pan: outs.pan,
+                pitch: outs.pitch,
+            });
             return;
         }
         2 => uc_rest::EE_UNITS_UC_SOUND_HELICOPTER_PRIEST,

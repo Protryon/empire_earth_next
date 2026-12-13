@@ -264,7 +264,12 @@ fn with_set<R>(index: usize, f: impl FnOnce(&EeUnitSet) -> R) -> Option<R> {
 
 /// `EEUnitSetManager::Contains(type, set)`: false for no set at `index`.
 pub fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
-    crate::world::game_hooks::with_world(|w| contains(&w.unit_sets.sets, index, unit_type, &|t| family_of_in(w, t)))
+    crate::world::game_hooks::with_world(|w| contains_in(w, index, unit_type))
+}
+
+/// Check set membership during a world read, without reacquiring the world for every class.
+pub(crate) fn contains_in(w: &crate::World, index: usize, unit_type: u32) -> bool {
+    contains(&w.unit_sets.sets, index, unit_type, &|t| family_of_in(w, t))
 }
 
 /// `EEUnitSetManager::GetSet(index)->IsEmpty()` (true when absent).

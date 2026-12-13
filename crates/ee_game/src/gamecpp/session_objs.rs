@@ -16,8 +16,8 @@ use ee_base::ts::safe::OwnedSection;
 use ee_sim::netmsg::session::{
     EE_NETMSG_SESS_DO_BOOT, EE_NETMSG_SESS_DO_CLIENT_MESSAGE, EE_NETMSG_SESS_DO_CONNECTION_LOST,
     EE_NETMSG_SESS_DO_CONNECTION_REQUEST, EE_NETMSG_SESS_DO_CONNECTION_STATE, EE_NETMSG_SESS_DO_FILTER,
-    EE_NETMSG_SESS_DO_LAGGERS, EE_NETMSG_SESS_DO_LOCAL_INPUT, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT,
-    EE_NETMSG_SESS_DO_REMOVE, EE_NETMSG_SESS_DO_START_GAME, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE,
+    EE_NETMSG_SESS_DO_LOCAL_INPUT, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, EE_NETMSG_SESS_DO_REMOVE,
+    EE_NETMSG_SESS_DO_START_GAME, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE,
 };
 use std::sync::Arc;
 
@@ -290,7 +290,12 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
     let name_bytes = name.split(|&byte| byte == 0).next().unwrap_or_default();
     let server = ee_net::net::ffi_server::ee_net_sv_new_game(
         id,
-        server_game_host,
+        ee_net::net::ffi_server::ServerCallbacks {
+            call: server_game_host,
+            report_laggers: |server, slots, warning| {
+                ee_sim::netmsg::session::report_laggers(&mut Frame::new(server, true), slots, warning);
+            },
+        },
         server_mm_host,
         crate::lle::nemsg::queue_host,
         &crate::lle::nemsg::MESSAGE_IO,
@@ -542,7 +547,7 @@ pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool
     session(comms, server, EE_NETMSG_SESS_DO_REMOVE, player as i64, booted as i64, out_of_synch as i64, exiting as i64);
 }
 
-/// The server's calls out to the game (`EeNetSvHostFn`, the context the `EEServer`), then the engine's
+/// The server's calls out to the game (`ServerCallbacks`, the context the `EEServer`), then the engine's
 /// (the engine messages).
 fn server_game_host(
     server: P,
@@ -575,19 +580,6 @@ fn server_game_host(
             0
         }
         S::IsPlayerPresent => player_present(a as u8) as isize,
-        // the slots (a, b of them) and the warning flag
-        S::ReportLaggers => {
-            session(
-                server,
-                true,
-                EE_NETMSG_SESS_DO_LAGGERS,
-                if b == 0 { 0 } else { a as i64 },
-                b as i64,
-                (c != 0) as i64,
-                0,
-            );
-            0
-        }
         S::ProcessSystemMessage => {
             session(server, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, a as i64, 0, 0, 0);
             0

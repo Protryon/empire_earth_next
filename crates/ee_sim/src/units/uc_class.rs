@@ -182,9 +182,10 @@ pub fn construct<H: UcHost + ?Sized>(h: &mut H, class: u64, record: u64, is_comp
     s.s(EE_UNITS_UC_COPY_SCRIPT_NAME);
     s.s(EE_UNITS_UC_COPY_NAME);
     let mut input = EeUnitsUnitClassFillIn { is_complex, ..Default::default() };
-    let animal = s.s(EE_UNITS_UC_FIND_ANIMAL) as u64;
-    input.has_animal = animal != 0;
-    input.animal_id = if animal != 0 { s.a(EE_UNITS_UC_ANIMAL_ID, animal) as i32 } else { 0 };
+    let mut animal = None;
+    s.h.uc_typed(crate::units::uc_body::UcTypedOp::AnimalId { class, record, out: &mut animal });
+    input.has_animal = animal.is_some();
+    input.animal_id = animal.unwrap_or_default();
     let node = s.s(EE_UNITS_UC_RECORD_TECH_NODE) as u64;
     input.has_tech_node = node != 0;
     input.tech_epoch = if node != 0 { s.a(EE_UNITS_UC_NODE_EPOCH, node) as i32 } else { 0 };

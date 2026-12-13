@@ -61,7 +61,7 @@ pub const EE_UNITS_UC_R_HEIGHT: i32 = 3118;
 pub const EE_UNITS_UC_R_WORLD_FLOAT: i32 = 3119;
 /// `f[0] = unit->mPlayer->mHighGroundBonus`
 pub const EE_UNITS_UC_R_HIGH_GROUND_BONUS: i32 = 3120;
-/// `f[0] = EECombatElevation(the record at a)` (its CBEL record)
+/// `f[0] = EECombatElevation(the borrowed record)` (its CBEL record)
 pub const EE_UNITS_UC_R_ELEVATION: i32 = 3121;
 /// unit `a`'s `mTileX`
 pub const EE_UNITS_UC_R_TILE_X_OF: i32 = 3122;
@@ -388,7 +388,9 @@ pub fn elevation_factor<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, ta
         input.high_factor = s.float(EE_UNITS_UC_R_WORLD_FLOAT, 0, WORLD_ELEVATION_ROWS[2]);
         input.low_factor = s.float(EE_UNITS_UC_R_WORLD_FLOAT, 0, WORLD_ELEVATION_ROWS[3]);
     }
-    s.float(EE_UNITS_UC_R_ELEVATION, addr(&mut input), 0)
+    let mut out = 0.;
+    s.h.uc_typed(crate::units::uc_body::UcTypedOp::Elevation { class, unit, input: &input, out: &mut out });
+    out
 }
 
 /// The sound parameters' outs (`float* outVolume, float* outPan, float* outPitch`)

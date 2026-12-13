@@ -170,14 +170,6 @@ impl AreaPayload {
             Self::Sector(_) | Self::SubSector(_) => None,
         }
     }
-
-    fn tiles_ptr(&mut self) -> Option<*mut EeSparseArray> {
-        match self {
-            Self::Sector(_) => None,
-            Self::SubSector(b) => Some(std::ptr::from_mut(&mut b.tiles)),
-            _ => self.area_base_mut().map(|base| std::ptr::from_mut(&mut base.tiles)),
-        }
-    }
 }
 
 /// An owned continent-manager area, sector, or sub-sector stored in [`AreaTable`].
@@ -441,18 +433,6 @@ impl AreaTable {
         let id = *self.herd_by_handle.get(&handle)?;
         let obj = self.herds.get(id)?;
         Some(core::ptr::from_ref(&obj.herd).cast_mut())
-    }
-
-    /// Returns the `mTiles` sparse-array pointer for any CM area or herd in this table.
-    pub fn area_tiles_ptr(&mut self, handle: u64) -> Option<*mut EeSparseArray> {
-        if let Some(&id) = self.by_handle.get(&handle) {
-            return self.arena.get_mut(id)?.payload.tiles_ptr();
-        }
-        if let Some(&id) = self.herd_by_handle.get(&handle) {
-            let obj = self.herds.get_mut(id)?;
-            return Some(std::ptr::from_mut(&mut obj.area.tiles));
-        }
-        None
     }
 }
 
@@ -727,20 +707,6 @@ pub(crate) fn with_town_fields_mut<R>(handle: u64, f: impl FnOnce(&mut EeTownFie
     crate::world::game_hooks::with_world_mut(|w| w.towns_mut().get_mut(handle).map(|obj| f(&mut obj.town)))
 }
 
-/// Resolves an area handle's `mTiles` sparse-array pointer via [`World::areas`](crate::world::World::areas) /
-/// [`World::towns`](crate::world::World::towns) (null for 0 or a handle the world does not hold).
-pub fn area_tiles_ptr(handle: u64) -> *mut EeSparseArray {
-    if handle == 0 {
-        return std::ptr::null_mut();
-    }
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.areas_mut()
-            .area_tiles_ptr(handle)
-            .or_else(|| w.towns_mut().get_mut(handle).map(|obj| std::ptr::from_mut(&mut obj.area.tiles)))
-    })
-    .unwrap_or(std::ptr::null_mut())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -821,7 +787,8 @@ mod tests {
         assert!(world.towns().contains(h_town));
         assert!(world.areas().herd_fields_ptr(h_herd).is_some());
         assert!(world.towns().get(h_town).is_some());
-        assert!(world.areas_mut().area_tiles_ptr(h_herd).is_some_and(|p| !p.is_null()));
+        assert!(area_ref_in(world.areas(), world.towns(), h_herd).is_some());
+        assert!(area_ref_in(world.areas(), world.towns(), h_town).is_some());
 
         let herd = world.areas_mut().remove_herd(h_herd).expect("herd removed");
         assert_eq!(world.areas().area_kind_of(h_herd), None);

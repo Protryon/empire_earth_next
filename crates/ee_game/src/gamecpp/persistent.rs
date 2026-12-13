@@ -35,7 +35,7 @@ pub struct Pf(pub P);
 // (c_long/c_ulong: 32 bits on Windows, 64 on LP64)
 #[allow(clippy::unnecessary_cast)]
 impl Pf {
-    fn f(self) -> CppFile {
+    pub(super) fn f(self) -> CppFile {
         CppFile(self.0 as *mut c_void)
     }
     /// `Read(unsigned long&)`
@@ -418,8 +418,8 @@ impl MemFile {
     }
 
     pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
-        let state = Box::new(ee_base::fs::EeFsMemFile::new(block_size, growable, block_count));
-        MemFile(ee_base::fs::path_obj::new_memory_file(Box::into_raw(state)) as P)
+        let state = ee_base::fs::EeFsMemFile::new(block_size, growable, block_count);
+        MemFile(ee_base::fs::path_obj::new_memory_file(state) as P)
     }
 
     /// Wrap an existing chunk payload without taking ownership.

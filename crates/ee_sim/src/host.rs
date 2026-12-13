@@ -283,12 +283,12 @@ pub struct GameHost {
     /// `gWorld.mGhostUnitsLock->Enter()` / `Leave()`
     pub g_ghost_lock: fn(bool),
     /// `gCameraFollowing`
-    pub g_camera_following: fn() -> *mut bool,
+    pub stop_camera_following: fn(),
     /// `gMiniMap`
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
     pub preload_post: fn(PreloadPost),
-    /// `gUserInterface`
-    pub g_user_interface: fn() -> *mut *mut c_void,
+    /// Whether the game has a user interface to receive event notifications.
+    pub ui_exists: fn() -> bool,
     /// `gAEManager` (the object)
     pub g_ae_manager: fn() -> *mut u8,
 }

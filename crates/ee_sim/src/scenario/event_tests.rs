@@ -20,6 +20,8 @@ struct Fake {
     walks: Vec<[i32; 5]>,
     rescales: Vec<(i32, u32, i32)>,
     of_type: Vec<u64>,
+    class_sets: BTreeMap<u32, Vec<i64>>,
+    visited_classes: Vec<i64>,
 }
 
 const PLAYER: i64 = 0x1000;
@@ -51,6 +53,8 @@ impl Fake {
             walks: Vec::new(),
             rescales: Vec::new(),
             of_type: Vec::new(),
+            class_sets: BTreeMap::new(),
+            visited_classes: Vec::new(),
         }
     }
     fn ops(&self) -> Vec<u32> {
@@ -124,7 +128,11 @@ impl EvHost for Fake {
     fn event_effect(&mut self, event: i64, index: usize) -> Option<i32> {
         self.events.get((event - 1) as usize)?.get(index).copied()
     }
-    fn class_fields(&mut self, _class: i64) -> EeUnitsUnitClassFields {
+    fn classes_in_set(&mut self, set: u32) -> Vec<i64> {
+        self.class_sets.get(&set).cloned().unwrap_or_default()
+    }
+    fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields {
+        self.visited_classes.push(class);
         *self.class
     }
     fn with_player_fields(&mut self, _player: i64, f: &mut dyn FnMut(&mut EeUnitsPlayerFields)) {
@@ -374,4 +382,18 @@ fn the_tables_hold_the_effects_and_the_events_with_their_lists() {
     assert_eq!(t.op(EE_SCENARIO_EV_EVENTS_CLEAR, &[0; 4], &mut read), Some(0));
     assert_eq!(t.op(EE_SCENARIO_EV_EVENT_COUNT, &[0; 4], &mut read), Some(0));
     assert_eq!(t.op(EE_SCENARIO_EV_SOUND, &[0; 4], &mut read), None);
+}
+
+#[test]
+fn attribute_uses_the_set_snapshot_in_order_and_skips_empty_sets() {
+    let mut h = Fake::new();
+    h.effects = vec![EeScenarioEvEffect { mOffset: 3.0, mUnitClass: -1, mUnitSet: 4, ..effect(2, 1) }];
+    h.events = vec![vec![0]];
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
+    assert!(h.visited_classes.is_empty());
+    assert_eq!(h.upgrade.mAttack, 12.0);
+    h.class_sets.insert(4, vec![CLASS + 2, CLASS]);
+    assert_eq!(trigger(&mut h, 0, 1, 0, PLAYER, 0), 0);
+    assert_eq!(h.visited_classes, [CLASS + 2, CLASS]);
+    assert_eq!(h.upgrade.mAttack, 18.0);
 }

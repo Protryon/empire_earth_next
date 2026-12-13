@@ -90,10 +90,7 @@ impl Manager {
                     if path.is_null() {
                         return status::NOT_FOUND;
                     }
-                    let mut found = ptr::null_mut();
-                    let result = ee_base::fs::path_obj::path_find_file_status(path, name.as_ptr(), &mut found);
-                    *spec = found.cast();
-                    result
+                    ee_base::fs::path_obj::path_find_file_status(path, name, spec)
                 }
             }
         }

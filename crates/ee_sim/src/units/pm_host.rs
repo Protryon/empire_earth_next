@@ -57,22 +57,6 @@ const GATE_OPEN_COMMAND: u32 = 0x3a99;
 /// `kUnitCategoryGate`
 const CATEGORY_GATE: u64 = 0x19;
 
-/// `EEUpdateUnitTile(&matrix, unit, &x, &y)` (the tile ignored; uu_body.rs)
-fn update_tile(obj: u64, m: &[f32; 16]) {
-    let mut m = *m;
-    let mut tile: [i32; 2] = [0; 2];
-    let [x, y] = &mut tile;
-    // SAFETY: the live unit, this side's matrix and tile
-    crate::units::uu_body::game::ee_units_ub_body(
-        crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE,
-        m.as_mut_ptr() as usize as u64,
-        obj,
-        x as *mut i32 as usize as i64,
-        y as *mut i32 as usize as i64,
-        0,
-    );
-}
-
 /// An effect at the point (`EFFECT_*`).
 fn effect(which: i32, obj: u64, p: Ge3DPoint) {
     (crate::host::game().ee_units_pm_host_effect)(which, obj, &[p.x, p.y, p.z])
@@ -380,7 +364,7 @@ impl PmHost for Game {
         cu_tiny_call(EE_UNITS_CU_T_DO_SET_LOCATION_XY, obj, None, [x, y, 0.0]);
     }
     fn update_tile(&mut self, obj: u64, t: &GeTransformation) {
-        update_tile(obj, &flat(t))
+        crate::units::uu_body::game::update_tile(obj, &t.m);
     }
     fn set_scale(&mut self, obj: u64, s: f32) {
         // `mPhysicalModel.SetScale(s)`
@@ -881,7 +865,8 @@ impl FlightHost for Game {
         crate::units::rec::with_unit_mut(obj, |u| crate::units::cu_inline::set_velocity(&mut u.complex, bc, v));
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16]) {
-        update_tile(obj, m)
+        let matrix = std::array::from_fn(|r| std::array::from_fn(|c| m[4 * r + c]));
+        crate::units::uu_body::game::update_tile(obj, &matrix);
     }
     fn capture(&mut self, tag: u32, input: &[u8], output: &[u8]) {
         if !capture_record::active() {

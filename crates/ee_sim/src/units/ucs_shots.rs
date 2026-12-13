@@ -23,8 +23,7 @@ pub const EE_UNITS_UCS_SET_CONTACT_LOCATION: i32 = 1200;
 pub const EE_UNITS_UCS_FULL_SPEED: i32 = 1201;
 /// `unit->mUnitClass->mUnitType`
 pub const EE_UNITS_UCS_UNIT_TYPE: i32 = 1202;
-/// `EEGetBallisticPitch(unit->mOwner, unit->mPlayer->mUnitClassUpgrades[unit->mLauncherClass->mUnitType], the point
-/// at a, the point at b, &f[0])`
+/// `EEGetBallisticPitch(unit->mOwner, unit->mPlayer->mUnitClassUpgrades[unit->mLauncherClass->mUnitType], from, to, pitch)`
 pub const EE_UNITS_UCS_BALLISTIC_PITCH: i32 = 1203;
 /// `unit->SetFlightTime(b)`
 pub const EE_UNITS_UCS_SET_FLIGHT_TIME: i32 = 1204;
@@ -148,7 +147,7 @@ fn launch<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, yaw: f
     s.point(EE_UNITS_UC_SET_PROJECTILE_START, unit, 0, 0, &mut p);
     s.with_float(EE_UNITS_UC_SET_VELOCITY_OF, unit, velocity);
     t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-    s.a(EE_UNITS_UC_UPDATE_UNIT_TILE, addr(&mut t.m));
+    s.update_tile(&t.m);
 }
 
 /// The unit's forward direction (its transformation's y axis) and the yaw it gives
@@ -163,11 +162,14 @@ pub fn projectile_launch<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, l
     let mut s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
     s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
-    let mut from = position(&t);
-    let mut to = location;
-    let mut f = [0.0f32; 4];
-    let result = s.f(EE_UNITS_UCS_BALLISTIC_PITCH, addr(&mut from), addr(&mut to) as i64, 0, &mut f) != 0;
-    let angle = f[0];
+    let mut angle = 0.;
+    let result = s.h.uc_typed(crate::units::uc_body::UcTypedOp::Ballistic {
+        class,
+        unit,
+        from: position(&t),
+        to: location,
+        pitch: &mut angle,
+    }) != 0;
     let (_, yaw) = forward(&t);
     let speed = s.float(EE_UNITS_UCS_LAUNCH_SPEED, 0, 0);
     launch(&mut s, &mut t, yaw, angle, um_cos(angle) * speed);
@@ -198,8 +200,8 @@ pub fn missile_launch<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> b
     rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
     let mut here = GeTransformation::IDENTITY;
     s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut here.m);
-    let mut t = here.compose(&rotation);
-    s.a(EE_UNITS_UC_UPDATE_UNIT_TILE, addr(&mut t.m));
+    let t = here.compose(&rotation);
+    s.update_tile(&t.m);
     s.s(EE_UNITS_UCS_SET_LAUNCH_DELAY);
     s.s(EE_UNITS_UCS_SET_LIFETIME);
     s.a(EE_UNITS_UC_STOP, unit);

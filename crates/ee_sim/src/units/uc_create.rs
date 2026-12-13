@@ -33,9 +33,9 @@ pub const EE_UNITS_UC_SIMPLE_UNIT_CREATED: i32 = 304;
 pub const EE_UNITS_UC_GROUND_POINT: i32 = 305;
 /// `class->GroundLocation(f[0..3])`
 pub const EE_UNITS_UC_GROUND_LOCATION: i32 = 306;
-/// `f[0] = ` map `a`'s `GetTerrainPitch(the transformation at b)`
+/// `f[0] = ` map `a`'s `GetTerrainPitch(the supplied transformation)`
 pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
-/// `f[0] = ` map `a`'s `GetTerrainRoll(the transformation at b)`
+/// `f[0] = ` map `a`'s `GetTerrainRoll(the supplied transformation)`
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
 /// `class->GetNumGoalQueues()`
 pub const EE_UNITS_UC_NUM_GOAL_QUEUES: i32 = 309;
@@ -99,15 +99,15 @@ pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
 pub const EE_UNITS_UC_SET_ANIMATION_OF: i32 = 340;
 /// the transformation at `b` = complex unit `a`'s `mPhysicalModel.GetLocation()`
 pub const EE_UNITS_UC_LOCATION_MATRIX: i32 = 341;
-/// complex unit `a`'s `mPhysicalModel.SetLocation(the transformation at b)`
+/// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
 /// `class->mRemainsClass`
 pub const EE_UNITS_UC_REMAINS_CLASS: i32 = 343;
 /// `unit->mPlayer->GetPlayerID()`
 pub const EE_UNITS_UC_UNIT_PLAYER_ID: i32 = 344;
-/// class `a`'s `CreateUnitAt(the transformation at b, c, false, NULL)`
+/// class `a`'s `CreateUnitAt(the supplied transformation, c, false, NULL)`
 pub const EE_UNITS_UC_CREATE_AT_FOR: i32 = 345;
-/// class `a`'s `CreateUnitAt(the transformation at b, c, false, unit)`
+/// class `a`'s `CreateUnitAt(the supplied transformation, c, false, unit)`
 pub const EE_UNITS_UC_CREATE_AT_BY: i32 = 346;
 /// class `a`'s `CreateUnit(b's low 32 bits, b's high 32 bits, c, false, unit)`
 pub const EE_UNITS_UC_CREATE_UNIT_BY: i32 = 347;
@@ -334,6 +334,9 @@ impl<H: UcHost + ?Sized> S<'_, H> {
     /// reads `target`'s `mPhysicalModel.GetLocation()` into `out`
     pub(crate) fn location_matrix(&mut self, stmt: i32, target: u64, out: &mut [[f32; 4]; 4]) {
         self.h.uc_typed(UcTypedOp::LocationMatrix { op: stmt, class: self.class, unit: self.unit, target, out });
+    }
+    pub(crate) fn update_tile(&mut self, matrix: &[[f32; 4]; 4]) {
+        self.h.uc_typed(UcTypedOp::UpdateUnitTile { class: self.class, unit: self.unit, matrix });
     }
 }
 
@@ -626,7 +629,12 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                     s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, complex, &mut t.m);
                     t.set_orientation(RotationOrder::Ypr, WALL_ROTATIONS[piece as usize], 0.0, 0.0);
                     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, wall) as u64;
-                    s.ab(EE_UNITS_UC_SET_PHYSICAL_LOCATION, complex, addr(&mut t.m) as i64);
+                    s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
+                        class: s.class,
+                        unit: s.unit,
+                        target: complex,
+                        matrix: &t.m,
+                    });
                 }
             }
             x += size;
@@ -804,7 +812,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     }
     let index = launch_index(&input);
     let out = chained_launch(h, unit, &mut input, index, TAG_CBLS);
-    let mut t = unflatten(&out.launch);
+    let t = unflatten(&out.launch);
     let mut s = S { h, class, unit };
     let mut x = i64::from(out.tile[0]);
     let mut y = i64::from(out.tile[1]);
@@ -841,7 +849,12 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         s.a(EE_UNITS_UC_MOVE_PASSENGERS, complex);
     }
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, created) as u64;
-    s.ab(EE_UNITS_UC_SET_PHYSICAL_LOCATION, complex, addr(&mut t.m) as i64);
+    s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
+        class: s.class,
+        unit: s.unit,
+        target: complex,
+        matrix: &t.m,
+    });
     arm_shot(&mut s, created, shot_class, target, location, true, EE_UNITS_UC_GET_VELOCITY);
 }
 
@@ -960,7 +973,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let depth = 1.0f32 - s.float(EE_UNITS_UC_WORLD_FLOAT, 0, WORLD_TILE_STRAY_DISTANCE);
         let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
         set_position(&mut t, [p.x, p.y, p.z]);
-        s.a(EE_UNITS_UC_UPDATE_UNIT_TILE, addr(&mut t.m));
+        s.update_tile(&t.m);
     }
 }
 
