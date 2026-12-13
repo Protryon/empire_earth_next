@@ -1277,10 +1277,16 @@ impl LoadHost for OpHost<'_> {
     }
     fn unit_goal(&mut self, unit: u64, goal_state: bool) -> (u64, i64) {
         // GetGoal() (mGoalState) or GetLoadGoal() (mActiveGoal), its kind (-1: none)
-        read_unit(unit, |u| {
-            let (goal, kind) =
-                if goal_state { (u.goal_handle(), u.goal()) } else { (u.active_goal_handle(), u.active_goal()) };
-            (goal, kind.map_or(-1, |(k, _)| i64::from(k)))
+        with_read(|token| {
+            crate::units::rec::with_unit_view(token, unit, |world, u| {
+                let (goal, kind) = if goal_state {
+                    (u.goal_handle(), u.goal_in(world))
+                } else {
+                    (u.active_goal_handle(), u.active_goal_in(world))
+                };
+                (goal, kind.map_or(-1, |(k, _)| i64::from(k)))
+            })
+            .expect("a unit handle")
         })
     }
     fn queued_goal_kind(&mut self, unit: u64, index: i64) -> i64 {
