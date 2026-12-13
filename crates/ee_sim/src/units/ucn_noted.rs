@@ -52,9 +52,6 @@ impl NoteWorld for W {
     fn tiles(&mut self, v: u64) -> Vec<[i32; 2]> {
         crate::units::uu_host::tiles_of_handle(v)
     }
-    fn units(&mut self, v: u64) -> Vec<u64> {
-        crate::units::uu_host::units_of_handle(v)
-    }
     fn home_base(&mut self, unit: u64) -> u64 {
         read(|t| unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
     }
@@ -288,7 +285,7 @@ pub fn ee_units_ucn_away_from_goal(class: u64, unit: u64) -> bool {
 
 // ---- EEUnitClassPeople.cpp: the citizens' searches
 
-/// `FindResourceOfKind` (note 41): `units` a live `std::vector<EEUnit*>` (the units already taken).
+/// `FindResourceOfKind` (note 41), excluding units already taken by this goal.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_units_ucn_resource_of_kind(
     class: u64,
@@ -298,13 +295,12 @@ pub fn ee_units_ucn_resource_of_kind(
     wanted: u64,
     range: i32,
     kind: u32,
-    units: u64,
+    units: &[u64],
     farms: bool,
 ) -> u64 {
     let mut n = note(41);
     n.c(&mut W, class).u(&mut W, unit).u(&mut W, center).u(&mut W, wanted).i(i64::from(range)).i(i64::from(kind));
-    n.us(&mut W, units).i(i64::from(farms));
-    let taken = W.units(units);
+    n.ul(&mut W, units).i(i64::from(farms));
     let r = crate::units::citizen_host::ee_units_cz_find_resource_of_kind(
         category,
         unit,
@@ -312,7 +308,7 @@ pub fn ee_units_ucn_resource_of_kind(
         wanted,
         range,
         kind,
-        &taken,
+        units,
         u8::from(farms),
     );
     n.u(&mut W, r);

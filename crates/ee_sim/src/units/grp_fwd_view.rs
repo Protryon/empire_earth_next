@@ -295,17 +295,6 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
                 i64::from(crate::units::unit_calls::game::ee_units_unit_call(w, p(unit), complex, 0, 0, 0) == 0)
             }
         }
-        // units round 21 (fork E): the wall pieces' and farm drop sites' list (a fresh `std::vector<EEUnit*>`)
-        EE_UNITS_UH_NEW_PIECES => crate::units::uu_host::units_vector_new() as i64,
-        EE_UNITS_UH_PIECES_SIZE => crate::units::uu_host::units_of_handle(b).len() as i64,
-        EE_UNITS_UH_PIECE_ID => {
-            let unit = crate::units::uu_host::units_of_handle(b)[c as usize];
-            crate::units::rec::with_unit(unit, |u| u.rts.mUnitID as u32 as i64).unwrap_or(0)
-        }
-        EE_UNITS_UH_DELETE_PIECES => {
-            crate::units::uu_host::units_vector_delete(b);
-            0
-        }
         _ => return None,
     })
 }
