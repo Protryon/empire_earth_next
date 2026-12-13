@@ -162,6 +162,11 @@ const ACTION_ADVANCE: i64 = 10003;
 
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
+    AnimationInput {
+        class: u64,
+        unit: u64,
+        out: &'a mut Option<crate::units::animate::EeUnitsAnimateIn>,
+    },
     SetPhysical {
         class: u64,
         unit: u64,
@@ -555,6 +560,8 @@ pub trait UcHost {
     /// Typed statement carrying a Rust struct or matrix directly (default forwards to `uc` for test mocks).
     fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
         match op {
+            // Hosts without arena access supply individual fields instead.
+            UcTypedOp::AnimationInput { .. } => 0,
             UcTypedOp::SetPhysical { class, unit, target, .. } => self.uc(
                 crate::units::uc_create::EE_UNITS_UC_SET_PHYSICAL_LOCATION,
                 class,

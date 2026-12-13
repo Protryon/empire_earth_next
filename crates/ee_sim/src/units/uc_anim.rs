@@ -216,10 +216,65 @@ pub trait UcRegions {
     fn regions_remove(&mut self, table: u64, x: u32, y: u32, unit: u64);
 }
 
-/// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
-/// horse's breath, the frame sounds; the number of frames stepped.
-pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
-    let mut s = S { h, class, unit };
+/// Tick-local copy. No reference to a unit or class survives the graphics lookup.
+pub(super) struct AnimationSnapshot {
+    pub(super) model: u64,
+    input: EeUnitsAnimateIn,
+}
+
+impl AnimationSnapshot {
+    pub(super) fn read(w: &crate::World, unit: &crate::world::Unit, class: u64, tick_ms: u32) -> Option<Self> {
+        let cx = &unit.complex;
+        // Foundations select a player-specific model through a callback. Keep
+        // that lookup on the ordered statement path, as for unregistered data.
+        if cx.mIsFoundation {
+            return None;
+        }
+        let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
+        let fields = &w.unit_classes().by_handle(class)?.fields;
+        Some(Self {
+            model: stats.links.mModel.raw() as u64,
+            input: EeUnitsAnimateIn {
+                paused: cx.mIsAnimationPaused,
+                state: cx.mAnimation,
+                time: cx.mAnimationTime,
+                frame: unit.physical_model.frame,
+                tick_ms,
+                can_fire_over_walls: stats.fields.mCanFireOverWalls,
+                velocity: cx.mVelocity,
+                yaw_velocity: cx.mAngularVelocity.yaw,
+                max_velocity: fields.mMaxVelocity,
+                max_angular_velocity: fields.mMaxAngularVelocity,
+                ..Default::default()
+            },
+        })
+    }
+
+    pub(super) fn input(self, graphic: &ee_data::tables::EeDataGraphicObjectFields) -> EeUnitsAnimateIn {
+        let mut input = self.input;
+        let i = input.state as usize;
+        input.loops = graphic.mLoops[i];
+        input.speed_scaled = graphic.mIsSpeedScaled[i];
+        input.shares_frames = graphic.mSharesFrames[i];
+        input.hold_time = graphic.mHoldTimes[i];
+        input.start_frame = graphic.mStartFrames[i];
+        input.last_frame = graphic.mLastFrames[i];
+        input.frame_count = graphic.mFrameCounts[i];
+        input.frame_time = graphic.mFrameTimes[i];
+        input.sound1_frame = graphic.mSound1Frames[i];
+        input.sound2_frame = graphic.mSound2Frames[i];
+        input.can_fire_over_walls &= input.paused && input.loops && input.state == 8;
+        if input.paused || !input.speed_scaled {
+            input.velocity = 0.0;
+            input.yaw_velocity = 0.0;
+            input.max_velocity = 0.0;
+            input.max_angular_velocity = 0.0;
+        }
+        input
+    }
+}
+
+fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     let state = s.s(EE_UNITS_UC_ANIMATION);
     let mut i = EeUnitsAnimateIn { paused: s.s(EE_UNITS_UC_PAUSED) != 0, ..Default::default() };
     i.loops = s.b(EE_UNITS_UC_MODEL_LOOPS, state) != 0;
@@ -245,6 +300,17 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         i.yaw_velocity = s.float(EE_UNITS_UC_YAW_VELOCITY, 0, 0);
         i.max_angular_velocity = s.float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, 0, 0);
     }
+    i
+}
+
+/// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
+/// horse's breath, the frame sounds; the number of frames stepped.
+pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
+    let mut s = S { h, class, unit };
+    let mut input = None;
+    s.h.uc_typed(UcTypedOp::AnimationInput { class, unit, out: &mut input });
+    let i = input.unwrap_or_else(|| animation_fields(&mut s));
+    let state = i64::from(i.state);
     let o = animate_clock(&i);
     if o.set_paused {
         s.h.edit_unit(s.unit, UnitEdit::AnimationPaused(o.paused));

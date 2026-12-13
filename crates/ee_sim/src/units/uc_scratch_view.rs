@@ -134,6 +134,16 @@ fn i(v: i32) -> i32 {
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
+        UcTypedOp::AnimationInput { class, unit, out } => {
+            // Reading graphics is a host call. Release the world before asking for the model.
+            let snapshot = crate::units::host_fwd::with_world_unit(unit, |w, u| {
+                let tick = crate::world::WorldView::from_world(w)?.tick_ms() as u32;
+                crate::units::uc_anim::AnimationSnapshot::read(w, u, class, tick)
+            })
+            .flatten();
+            *out = snapshot.and_then(|s| crate::units::rec::with_graphic_fields(s.model, |g| s.input(g)));
+            0
+        }
         UcTypedOp::SetPhysical { target, matrix, .. } => {
             crate::units::host_fwd::set_unit_transform(target, *matrix);
             0
