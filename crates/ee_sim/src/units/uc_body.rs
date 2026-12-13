@@ -294,6 +294,7 @@ pub enum UnitEdit {
     Position(f32, f32, Option<f32>),
     KeepMapPosition,
     AdvanceOrbitals(f32),
+    AdvanceWheels(f32),
     ModelFrame(u32),
     ModelScale(f32),
     Color(ee_base::math::types::GeColor),
@@ -358,6 +359,30 @@ impl UnitEdit {
         let u = world.units_mut().get_mut(id)?;
         let c = &mut u.complex;
         match self {
+            Self::AdvanceWheels(tick_seconds) => {
+                if c.mNumWheels == 0 {
+                    return Some(());
+                }
+                let stats = u.unit.mStats?;
+                let mut input = crate::units::cu_wheel::EeUnitsWheelIn {
+                    scale: u.physical_model.scale,
+                    mode: c.mCurrentPhysicsAction,
+                    speed: c.mVelocity,
+                    yaw: c.mAngularVelocity.yaw,
+                    tick_seconds,
+                    ..Default::default()
+                };
+                let fields = &world.upgrade(stats.raw_u64())?.fields;
+                input.inverse_max_velocity = fields.mInverseMaxVelocity;
+                input.inverse_max_angular_velocity = fields.mInverseMaxAngularVelocity;
+                input.max_velocity = fields.mMaxVelocity;
+                let c = &mut world.units_mut().get_mut(id)?.complex;
+                for wheel in c.mWheels.iter_mut().take(c.mNumWheels as usize) {
+                    input.angle = wheel.angle;
+                    input.radius = wheel.radius;
+                    wheel.angle = crate::units::cu_wheel::wheel_angle(&input);
+                }
+            }
             Self::AdvanceOrbitals(tick_seconds) => {
                 for orb in c.mOrbitals.iter_mut().take(c.mNumOrbitals as usize) {
                     orb.angle = ee_base::math::um::advance_orbital(orb.angle, orb.speed, tick_seconds);

@@ -1094,30 +1094,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             );
             0
         }
-        crate::units::ucg_sea::EE_UNITS_UCG_WHEEL_UPDATE => {
-            let tick_seconds = crate::units::host_fwd::tick_seconds();
-            crate::world::game_hooks::with_world_mut(|w| {
-                let id = crate::units::rec::unit_id_in(w, unit)?;
-                let u = w.units().get(id)?;
-                let wheel = u.complex.mWheels.get(b as usize)?;
-                let stats = &w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?.fields;
-                let angle = crate::units::cu_wheel::wheel_angle(&crate::units::cu_wheel::EeUnitsWheelIn {
-                    angle: wheel.angle,
-                    scale: u.physical_model.scale,
-                    radius: wheel.radius,
-                    mode: u.complex.mCurrentPhysicsAction,
-                    speed: u.complex.mVelocity,
-                    yaw: u.complex.mAngularVelocity.yaw,
-                    inverse_max_velocity: stats.mInverseMaxVelocity,
-                    inverse_max_angular_velocity: stats.mInverseMaxAngularVelocity,
-                    max_velocity: stats.mMaxVelocity,
-                    tick_seconds,
-                });
-                w.units_mut().get_mut(id)?.complex.mWheels[b as usize].angle = angle;
-                Some(())
-            })?;
-            0
-        }
         EE_UNITS_UCP_REMOVAL_SOUND | EE_UNITS_UCP_THUNDER_SOUND => {
             let epoch = crate::units::host_fwd::player_epoch(crate::units::rec::unit_player_handle(unit));
             crate::units::host_fwd::epoch_sound(epoch, op == EE_UNITS_UCP_THUNDER_SOUND) as i64

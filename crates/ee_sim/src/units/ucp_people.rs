@@ -173,14 +173,6 @@ pub const EE_UNITS_UCP_CLEAR_GROW_TIME: i32 = 1474;
 pub const EE_UNITS_UCP_CAN_CONVERT_READ: i32 = 1475;
 /// `EECombatCapture(EE_COMBAT_TAG('C', 'B', 'C', 'N'), the record at a, the outcome at b)`
 pub const EE_UNITS_UCP_CAN_CONVERT_CAPTURE: i32 = 1476;
-/// `unit->mReloadTimer`, `mTargetSearchTimer`, `mRottingAwayTime`, `mResourceAmount` by `b` (0..3); `f[0] =
-/// mHealSearchTimer` for 4
-pub const EE_UNITS_UCP_TIMER: i32 = 1477;
-/// `SetReloadTimer(c)`, `SetTargetSearchTimer(c)`, `SetRottingAwayTime(c)`, `SetResourceAmount(c)` by `b`;
-/// `SetHealSearchTimer(f[0])` for 4
-pub const EE_UNITS_UCP_SET_TIMER: i32 = 1478;
-/// `EESimCaptureRecord::Active()`
-pub const EE_UNITS_UCP_CAPTURE_ACTIVE: i32 = 1479;
 /// `f[0] = gPhysics->mTickTime`
 pub const EE_UNITS_UCP_TICK_TIME: i32 = 1480;
 /// the units list's `clear()`
@@ -248,22 +240,6 @@ const STEP_KIND_TARGET_SEARCH: u32 = 2;
 const STEP_KIND_HEAL_SEARCH: u32 = 3;
 const STEP_KIND_ROTTING: u32 = 5;
 const STEP_KIND_RESOURCES_ROTTING: u32 = 6;
-/// the timers by `EE_UNITS_UCP_TIMER`'s `b`
-const TIMER_RELOAD: i64 = 0;
-const TIMER_TARGET_SEARCH: i64 = 1;
-const TIMER_ROTTING: i64 = 2;
-const TIMER_RESOURCE_AMOUNT: i64 = 3;
-const TIMER_HEAL_SEARCH: i64 = 4;
-
-/// The step countdowns and notes these bodies call (step.rs's and notes.rs's FFI functions, as the C++ called them).
-pub trait UcpRust {
-    fn countdown(&mut self, id: u32, object: u64, which: u32, member: i64, tick_ms: i64) -> Option<i64>;
-    fn heal_step(&mut self, id: u32, object: u64, member: f32, tick_time: f32) -> Option<f32>;
-    fn rotting(&mut self, id: u32, object: u64, member: i64, tick_ms: i64) -> i64;
-    fn resources_rotting(&mut self, id: u32, object: u64, time: i64, amount: i64, tick_ms: i64) -> (i64, Option<i64>);
-    fn note_step(&mut self, kind: u32, id: u32, words: &[u32]);
-}
-
 /// `EEPlayUnitEffect(unit, technology)`: the technology researched on the unit (idling it unless only attack, load
 /// or explore goals are queued); if that kills it, the epoch's removal effects and thunder where it stood.
 pub fn play_unit_effect<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, technology: i64) {
@@ -574,101 +550,123 @@ pub fn hide_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.s(EE_UNITS_UCP_CLEAR_GROW_TIME);
 }
 
-/// A step's USTM note when the capture runs (`words`' last the member after the step, read here)
-fn note<H: UcHost + UcpRust + ?Sized>(h: &mut H, unit: u64, kind: u32, id: u32, words: &mut Vec<u32>, last: i64) {
-    let mut s = S { h: &mut *h, class: 0, unit };
-    if s.s(EE_UNITS_UCP_CAPTURE_ACTIVE) == 0 {
-        return;
-    }
-    words.push(if last == TIMER_HEAL_SEARCH {
-        s.float(EE_UNITS_UCP_TIMER, 0, TIMER_HEAL_SEARCH).to_bits()
-    } else {
-        s.b(EE_UNITS_UCP_TIMER, last) as u32
-    });
-    h.note_step(kind, id, words);
+/// Tick values are fetched from the host before borrowing the World. Both
+/// the store mirror and the USTM digest belong to that same World.
+#[derive(Clone, Copy)]
+pub(super) enum TimerStep {
+    Reload(i32),
+    TargetSearch(i32),
+    HealSearch(f32),
+    Rotting(i32),
+    ResourcesRotting(i32),
 }
 
-/// `UpdateReloadTimer()` (`target_search`: `UpdateTargetSearchTimer()`): the timer counted down by the tick, not
-/// below 0 (step.rs over the store), written through the holder; noted as USTM while the capture runs.
-pub fn countdown_timer<H: UcHost + UcpRust + ?Sized>(h: &mut H, unit: u64, target_search: bool) {
-    let mut s = S { h: &mut *h, class: 0, unit };
-    let (which, timer, kind) = if target_search {
-        (crate::units::step::EE_UNITS_STEP_TARGET_SEARCH, TIMER_TARGET_SEARCH, STEP_KIND_TARGET_SEARCH)
-    } else {
-        (crate::units::step::EE_UNITS_STEP_RELOAD, TIMER_RELOAD, STEP_KIND_RELOAD)
-    };
-    let before = s.b(EE_UNITS_UCP_TIMER, timer) as i32;
-    let id = s.s(EE_UNITS_UC_UNIT_ID) as u32;
-    let tick = s.s(EE_UNITS_UC_TICK_MS) as i32;
-    let written = h.countdown(id, unit, which, i64::from(before), i64::from(tick));
-    let mut s = S { h: &mut *h, class: 0, unit };
-    if let Some(time) = written {
-        s.abc(EE_UNITS_UCP_SET_TIMER, 0, timer, time as i32 as i64);
+impl TimerStep {
+    fn apply_in(self, w: &mut crate::World, handle: u64, capture: bool) -> Option<i32> {
+        use crate::units::step;
+        let key = w.units().id_of_handle(handle)?;
+        let unit = w.units().get(key)?;
+        let id = unit.rts.mUnitID;
+        match self {
+            Self::Reload(tick) | Self::TargetSearch(tick) => {
+                let reload = matches!(self, Self::Reload(_));
+                let (which, kind, before) = if reload {
+                    (step::EE_UNITS_STEP_RELOAD, STEP_KIND_RELOAD, unit.complex.mReloadTimer)
+                } else {
+                    (step::EE_UNITS_STEP_TARGET_SEARCH, STEP_KIND_TARGET_SEARCH, unit.complex.mTargetSearchTimer)
+                };
+                let written = w.with_unit_store_ctx(|s, d| {
+                    step::step_countdown(s, &mut d.reads, id, handle, which, i64::from(before), i64::from(tick))
+                });
+                if let Some(time) = written {
+                    let c = &mut w.units_mut().get_mut(key)?.complex;
+                    if reload {
+                        c.mReloadTimer = time as i32;
+                    } else {
+                        c.mTargetSearchTimer = time as i32;
+                    }
+                }
+                if capture {
+                    let after = written.map_or(before, |n| n as i32);
+                    w.unit_diagnostics.notes.step(
+                        kind,
+                        id,
+                        &[before as u32, tick as u32, u32::from(written.is_some()), after as u32],
+                    );
+                }
+            }
+            Self::HealSearch(tick) => {
+                let before = unit.complex.mHealSearchTimer;
+                let written = w.with_unit_store_ctx(|s, d| step::step_heal(s, &mut d.reads, id, handle, before, tick));
+                if let Some(time) = written {
+                    w.units_mut().get_mut(key)?.complex.mHealSearchTimer = time;
+                }
+                if capture {
+                    w.unit_diagnostics.notes.step(
+                        STEP_KIND_HEAL_SEARCH,
+                        id,
+                        &[
+                            before.to_bits(),
+                            tick.to_bits(),
+                            u32::from(written.is_some()),
+                            written.unwrap_or(before).to_bits(),
+                        ],
+                    );
+                }
+            }
+            Self::Rotting(tick) => {
+                let before = unit.complex.mRottingAwayTime;
+                let time = w.with_unit_store_ctx(|s, d| {
+                    step::step_rotting(s, &mut d.reads, id, handle, i64::from(before), i64::from(tick))
+                }) as i32;
+                w.units_mut().get_mut(key)?.complex.mRottingAwayTime = time;
+                if capture {
+                    w.unit_diagnostics.notes.step(STEP_KIND_ROTTING, id, &[before as u32, tick as u32, time as u32]);
+                }
+                return Some(time);
+            }
+            Self::ResourcesRotting(tick) => {
+                let before = unit.complex.mRottingAwayTime;
+                let amount_before = unit.unit.mResourceAmount;
+                let (time, amount) = w.with_unit_store_ctx(|s, d| {
+                    step::step_resources_rotting(
+                        s,
+                        &mut d.reads,
+                        id,
+                        handle,
+                        i64::from(before),
+                        i64::from(amount_before),
+                        i64::from(tick),
+                    )
+                });
+                let dest = w.units_mut().get_mut(key)?;
+                if let Some(amount) = amount {
+                    dest.unit.mResourceAmount = amount as i32;
+                }
+                dest.complex.mRottingAwayTime = time as i32;
+                if capture {
+                    let after = dest.unit.mResourceAmount;
+                    w.unit_diagnostics.notes.step(
+                        STEP_KIND_RESOURCES_ROTTING,
+                        id,
+                        &[before as u32, amount_before as u32, tick as u32, time as u32, after as u32],
+                    );
+                }
+            }
+        }
+        Some(0)
     }
-    let tick = s.s(EE_UNITS_UC_TICK_MS) as u32;
-    let mut words = vec![before as u32, tick, u32::from(written.is_some())];
-    note(h, unit, kind, id, &mut words, timer);
-}
 
-/// `UpdateHealSearchTimer()`: the heal search timer (seconds) counted down by the tick, not below 0 (step.rs);
-/// noted as USTM while the capture runs.
-pub fn heal_search_timer<H: UcHost + UcpRust + ?Sized>(h: &mut H, unit: u64) {
-    let mut s = S { h: &mut *h, class: 0, unit };
-    let before = s.float(EE_UNITS_UCP_TIMER, 0, TIMER_HEAL_SEARCH);
-    let id = s.s(EE_UNITS_UC_UNIT_ID) as u32;
-    let tick = s.float(EE_UNITS_UCP_TICK_TIME, 0, 0);
-    let written = h.heal_step(id, unit, before, tick);
-    let mut s = S { h: &mut *h, class: 0, unit };
-    if let Some(time) = written {
-        let mut f = [time, 0.0, 0.0, 0.0];
-        s.f(EE_UNITS_UCP_SET_TIMER, 0, TIMER_HEAL_SEARCH, 0, &mut f);
+    pub(super) fn apply(self, handle: u64) -> i64 {
+        crate::world::game_hooks::with_world_mut(|w| {
+            let capture = w.recording.active();
+            i64::from(self.apply_in(w, handle, capture).unwrap_or(0))
+        })
     }
-    let tick = s.float(EE_UNITS_UCP_TICK_TIME, 0, 0);
-    let mut words = vec![before.to_bits(), tick.to_bits(), u32::from(written.is_some())];
-    note(h, unit, STEP_KIND_HEAL_SEARCH, id, &mut words, TIMER_HEAL_SEARCH);
-}
-
-/// `UpdateRottingAwayTime()`: the time left minus the tick, not below 0 (step.rs), written through the holder; the
-/// time.
-pub fn rotting_time<H: UcHost + UcpRust + ?Sized>(h: &mut H, unit: u64) -> i64 {
-    let mut s = S { h: &mut *h, class: 0, unit };
-    let before = s.b(EE_UNITS_UCP_TIMER, TIMER_ROTTING) as i32;
-    let id = s.s(EE_UNITS_UC_UNIT_ID) as u32;
-    let tick = s.s(EE_UNITS_UC_TICK_MS) as i32;
-    let time = h.rotting(id, unit, i64::from(before), i64::from(tick)) as i32;
-    let mut s = S { h: &mut *h, class: 0, unit };
-    s.abc(EE_UNITS_UCP_SET_TIMER, 0, TIMER_ROTTING, i64::from(time));
-    let tick = s.s(EE_UNITS_UC_TICK_MS) as u32;
-    let mut words = vec![before as u32, tick];
-    note(h, unit, STEP_KIND_ROTTING, id, &mut words, TIMER_ROTTING);
-    i64::from(time)
-}
-
-/// `UpdateResourcesRotting()`: the time plus the tick; past 4 s the resource amount loses one per whole 4 s
-/// (step.rs); noted as USTM while the capture runs.
-pub fn resources_rotting<H: UcHost + UcpRust + ?Sized>(h: &mut H, unit: u64) {
-    let mut s = S { h: &mut *h, class: 0, unit };
-    let before = s.b(EE_UNITS_UCP_TIMER, TIMER_ROTTING) as i32;
-    let amount_before = s.b(EE_UNITS_UCP_TIMER, TIMER_RESOURCE_AMOUNT) as i32;
-    let id = s.s(EE_UNITS_UC_UNIT_ID) as u32;
-    let tick = s.s(EE_UNITS_UC_TICK_MS) as i32;
-    let (time, amount) = h.resources_rotting(id, unit, i64::from(before), i64::from(amount_before), i64::from(tick));
-    let mut s = S { h: &mut *h, class: 0, unit };
-    if let Some(amount) = amount {
-        s.abc(EE_UNITS_UCP_SET_TIMER, 0, TIMER_RESOURCE_AMOUNT, amount as i32 as i64);
-    }
-    s.abc(EE_UNITS_UCP_SET_TIMER, 0, TIMER_ROTTING, time as i32 as i64);
-    if s.s(EE_UNITS_UCP_CAPTURE_ACTIVE) == 0 {
-        return;
-    }
-    let tick = s.s(EE_UNITS_UC_TICK_MS) as u32;
-    let after = s.b(EE_UNITS_UCP_TIMER, TIMER_ROTTING) as u32;
-    let amount_after = s.b(EE_UNITS_UCP_TIMER, TIMER_RESOURCE_AMOUNT) as u32;
-    h.note_step(STEP_KIND_RESOURCES_ROTTING, id, &[before as u32, amount_before as u32, tick, after, amount_after]);
 }
 
 /// Runs body `what` of `class` on `unit` (`a` an object, `b` a value); the body's answer, or 0.
-pub fn run<H: UcHost + UcpRust + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64) -> i64 {
+pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64) -> i64 {
     match what {
         EE_UNITS_UCP_DO_PLAY_UNIT_EFFECT => play_unit_effect(h, class, unit, b),
         EE_UNITS_UCP_DO_UPDATE_CITIZEN => update_citizen(h, class, unit),
@@ -681,11 +679,23 @@ pub fn run<H: UcHost + UcpRust + ?Sized>(h: &mut H, what: i32, class: u64, unit:
         }
         EE_UNITS_UCP_DO_SHOW_CONVERSION => show_conversion(h, class, unit),
         EE_UNITS_UCP_DO_HIDE_CONVERSION => hide_conversion(h, class, unit),
-        EE_UNITS_UCP_DO_RELOAD_TIMER => countdown_timer(h, unit, false),
-        EE_UNITS_UCP_DO_TARGET_SEARCH_TIMER => countdown_timer(h, unit, true),
-        EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER => heal_search_timer(h, unit),
-        EE_UNITS_UCP_DO_ROTTING_TIME => return rotting_time(h, unit),
-        EE_UNITS_UCP_DO_RESOURCES_ROTTING => resources_rotting(h, unit),
+        EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER => {
+            let tick = S { h, class: 0, unit }.float(EE_UNITS_UCP_TICK_TIME, 0, 0);
+            return TimerStep::HealSearch(tick).apply(unit);
+        }
+        EE_UNITS_UCP_DO_RELOAD_TIMER
+        | EE_UNITS_UCP_DO_TARGET_SEARCH_TIMER
+        | EE_UNITS_UCP_DO_ROTTING_TIME
+        | EE_UNITS_UCP_DO_RESOURCES_ROTTING => {
+            let tick = S { h, class: 0, unit }.s(EE_UNITS_UC_TICK_MS) as i32;
+            let step = match what {
+                EE_UNITS_UCP_DO_RELOAD_TIMER => TimerStep::Reload(tick),
+                EE_UNITS_UCP_DO_TARGET_SEARCH_TIMER => TimerStep::TargetSearch(tick),
+                EE_UNITS_UCP_DO_ROTTING_TIME => TimerStep::Rotting(tick),
+                _ => TimerStep::ResourcesRotting(tick),
+            };
+            return step.apply(unit);
+        }
         _ => {}
     }
     0
@@ -725,31 +735,6 @@ pub mod game {
             }
             // SAFETY: the body runs inside the C++ member that handed over its live class and unit
             uc_host(op, [class, unit, a], [b, c], f)
-        }
-    }
-
-    impl UcpRust for GameP {
-        fn countdown(&mut self, id: u32, object: u64, which: u32, member: i64, tick_ms: i64) -> Option<i64> {
-            crate::units::step::store_step_countdown(id, object, which, member, tick_ms)
-        }
-        fn heal_step(&mut self, id: u32, object: u64, member: f32, tick_time: f32) -> Option<f32> {
-            crate::units::step::store_step_heal(id, object, member, tick_time)
-        }
-        fn rotting(&mut self, id: u32, object: u64, member: i64, tick_ms: i64) -> i64 {
-            crate::units::step::ee_units_step_rotting(id, object, member, tick_ms)
-        }
-        fn resources_rotting(
-            &mut self,
-            id: u32,
-            object: u64,
-            time: i64,
-            amount: i64,
-            tick_ms: i64,
-        ) -> (i64, Option<i64>) {
-            crate::units::step::store_step_resources_rotting(id, object, time, amount, tick_ms)
-        }
-        fn note_step(&mut self, kind: u32, id: u32, words: &[u32]) {
-            crate::units::notes::step(kind, id, words);
         }
     }
 

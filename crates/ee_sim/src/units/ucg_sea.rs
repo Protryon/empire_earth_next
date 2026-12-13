@@ -33,11 +33,6 @@ pub const EE_UNITS_UCG_SET_LOCATION_OF: i32 = 3005;
 pub const EE_UNITS_UCG_RANDOM_GENERATE: i32 = 3006;
 /// `f[0] = gPhysics->GetRandom(f[0], f[1])`
 pub const EE_UNITS_UCG_RANDOM_RANGE: i32 = 3007;
-/// `unit->mNumWheels`
-pub const EE_UNITS_UCG_WHEEL_COUNT: i32 = 3008;
-/// `unit->mWheels[b]->Update(unit)`
-pub const EE_UNITS_UCG_WHEEL_UPDATE: i32 = 3009;
-
 // ---- the bodies (`ee_units_ucg_sea`'s `what`)
 pub const EE_UNITS_UCG_DO_AMBIENT_LOCATION_TO_TILE: i32 = 3020;
 pub const EE_UNITS_UCG_DO_SUBMERGED_GROUND_LOCATION: i32 = 3021;
@@ -381,10 +376,8 @@ pub fn sea_animal_adjust_path<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u
 /// `EEComplexUnit::UpdateWheels()`: each wheel's update.
 pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
     let mut s = S { h, class: 0, unit };
-    let count = s.s(EE_UNITS_UCG_WHEEL_COUNT) as u32;
-    for i in 0..count {
-        s.b(EE_UNITS_UCG_WHEEL_UPDATE, i64::from(i));
-    }
+    let tick_seconds = s.float(crate::units::uc_anim::EE_UNITS_UC_TICK_SECONDS, 0, 0);
+    s.h.edit_unit(unit, UnitEdit::AdvanceWheels(tick_seconds));
 }
 
 /// Runs body `what` (`EE_UNITS_UCG_DO_*`) of `class` on `unit`: `a` a simple unit (or the creator), `b` and `c`
