@@ -278,7 +278,10 @@ pub(crate) mod game {
     use crate::units::uc_body::game::uc_host;
 
     /// The ground classes' host (`ee_units_uc_host`; the class host's statements pass through it).
-    pub(crate) struct GameG;
+    #[derive(Default)]
+    pub(crate) struct GameG {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
 
     impl UcHost for GameG {
         #[allow(clippy::too_many_arguments)]
@@ -286,15 +289,23 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Ground, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Ground,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
     }
 
@@ -320,7 +331,7 @@ pub(crate) mod game {
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), `a` a live `EEUnit` (or 0), on the
     /// simulation thread.
     pub fn ee_units_ucg_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, f: f32) -> i64 {
-        run(&mut GameG, what, class as usize as u64, unit as usize as u64, a, f)
+        run(&mut GameG::default(), what, class as usize as u64, unit as usize as u64, a, f)
     }
 }
 

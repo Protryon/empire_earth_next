@@ -329,7 +329,10 @@ pub(crate) mod game {
     use crate::units::uc_body::game::uc_host;
 
     /// The transports' host (`ee_units_uc_host`, EEUnitClass.cpp's since units round 14; the plain statements are the views').
-    struct GameX;
+    #[derive(Default)]
+    struct GameX {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
 
     impl UcHost for GameX {
         #[allow(clippy::too_many_arguments)]
@@ -337,16 +340,24 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Transports, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Transports,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             // SAFETY: the body runs inside the C++ member that handed over its live class and unit
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
     }
 
@@ -395,12 +406,12 @@ pub(crate) mod game {
     /// The transports' body `what` (`EE_UNITS_UCX_DO_*`) of `class` on `unit`: `a` an object, `b`, `c` values; the
     /// choice, or 0.
     pub fn ee_units_ucx_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64 {
-        run(&mut GameX, what, class as usize as u64, unit as usize as u64, a, b, c)
+        run(&mut GameX::default(), what, class as usize as u64, unit as usize as u64, a, b, c)
     }
 
     /// `TransportFindBoardingLocation(transport, cargo, location, out)` of `class`.
     pub fn ee_units_ucx_boarding(objs: [u64; 3], at: [f32; 3], out: &mut [f32; 3]) -> bool {
-        boarding_location(&mut GameX, objs[0], objs[1], objs[2], at, out)
+        boarding_location(&mut GameX::default(), objs[0], objs[1], objs[2], at, out)
     }
 }
 

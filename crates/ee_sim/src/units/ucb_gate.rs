@@ -191,9 +191,6 @@ const U_BUILD_SIDE: i64 = 1;
 const U_HIGHLIGHT_UNITS: i64 = 2;
 const U_HIGHLIGHT_SIDES: i64 = 3; // ..=6
 const U_CLEAR_UNITS: i64 = 7;
-/// the AI host's wall gate test (ai_host.rs)
-#[cfg(not(test))]
-const U_AI_GATE: i64 = 8;
 const T_BUILD_TILES: i64 = 0;
 const T_FIT_TILES: i64 = 1;
 const T_RING_TILES: i64 = 2;
@@ -593,7 +590,18 @@ pub mod game {
     use super::*;
     use crate::units::uc_body::game::uc_host;
 
-    struct GameG;
+    #[derive(Default)]
+    struct GameG {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
+
+    /// Give the body the caller's tile buffer, preserving append order across nested calls.
+    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
+        let mut host = GameG::default();
+        host.scratch.surrounding = std::mem::take(tiles);
+        gate_surrounding(&mut host, objects.0, objects.1, 1, corners, append);
+        *tiles = host.scratch.surrounding;
+    }
 
     impl UcHost for GameG {
         #[allow(clippy::too_many_arguments)]
@@ -601,23 +609,31 @@ pub mod game {
             if let Some(v) = crate::units::tech_cases::ucb(op, unit, a, b) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Buildings, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Buildings,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             // SAFETY: the body runs inside the C++ function that handed over its live objects
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
     }
 
     /// Safe handle-based entry point for Rust callers (excluding `EE_UNITS_UCB_DO_FIND_GATE_WALL`).
     pub(crate) fn call(stmt: i32, objs: [u64; 3], args: [i64; 2], f: f32) -> i64 {
         debug_assert_ne!(stmt, EE_UNITS_UCB_DO_FIND_GATE_WALL);
-        run(&mut GameG, stmt, objs[0], objs[1], objs[2], args[0], args[1], f)
+        run(&mut GameG::default(), stmt, objs[0], objs[1], objs[2], args[0], args[1], f)
     }
 
     /// The gates' and buildings' body `what` (`EE_UNITS_UCB_DO_*`): `class` and `unit` the member's, `a` an object
@@ -630,7 +646,7 @@ pub mod game {
         f: f32,
         out_dir: Option<&mut i32>,
     ) -> i64 {
-        let r = run(&mut GameG, what, objs.0, objs.1, args.0, args.1, args.2, f);
+        let r = run(&mut GameG::default(), what, objs.0, objs.1, args.0, args.1, args.2, f);
         if what != EE_UNITS_UCB_DO_FIND_GATE_WALL {
             return r;
         }
@@ -643,12 +659,15 @@ pub mod game {
         1
     }
 
-    /// The AI's wall gate test's unit list (the gate bodies' ninth: was a fresh `new std::vector<EEUnit*>` in
-    /// Empire Earth.cpp's VecUnitsNew until game core round 26), emptied.
-    pub fn ai_gate_units() -> u64 {
-        let v = crate::units::uc_scratch_view::gate_units(U_AI_GATE as usize);
-        crate::units::uc_scratch_view::with_unit_list(v, |list| list.clear());
-        v
+    /// The nested fit body has its own tile lists. Only the selected walls
+    /// cross the call boundary, including any incoming contents for tracing.
+    pub(crate) fn fit(tile: [i32; 2], direction: i32, kind: u32, walls: &mut Vec<u64>) -> bool {
+        let mut host = GameG::default();
+        let slot = 1;
+        std::mem::swap(host.scratch.gate_units(slot), walls);
+        let fits = wall_gate_fit(&mut host, tile, direction, i64::from(kind), slot);
+        std::mem::swap(host.scratch.gate_units(slot), walls);
+        fits
     }
 }
 

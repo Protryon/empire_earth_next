@@ -89,8 +89,6 @@ pub trait NoteWorld {
     fn location(&mut self, unit: u64) -> [f32; 3];
     /// `mGoalState`: its kind and, a location (or heal) goal's, its point
     fn goal(&mut self, unit: u64) -> Option<(u8, Option<[f32; 3]>)>;
-    /// a `std::vector<U2DPoint<long> >`'s tiles
-    fn tiles(&mut self, v: u64) -> Vec<[i32; 2]>;
     /// a `std::vector<EEUnit*>`'s (or `<EEComplexUnit*>`'s) units
     fn units(&mut self, v: u64) -> Vec<u64>;
     /// the unit's `mHomeBase` (0: none)
@@ -155,13 +153,12 @@ impl Note {
         self.i(v)
     }
     /// `Ts`: a tile vector's length and tiles
-    pub fn ts<N: NoteWorld + ?Sized>(&mut self, n: &mut N, v: u64) -> &mut Self {
+    pub fn ts(&mut self, tiles: &[[i32; 2]]) -> &mut Self {
         if !self.on {
             return self;
         }
-        let tiles = n.tiles(v);
         self.i(tiles.len() as i64);
-        for t in tiles {
+        for &t in tiles {
             self.t(t);
         }
         self

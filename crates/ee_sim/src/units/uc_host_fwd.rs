@@ -1176,16 +1176,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(unit, current_player()?, true))
         }
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
-        EE_UNITS_UCB_FIT_ON_UNIT => {
-            let (tx, ty) = with_unit(other, |u| (u.rts.mTileX as i32, u.rts.mTileY as i32))?;
-            i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
-                tx,
-                ty,
-                b as i32,
-                (b >> 32) as i32 as u32,
-                c as u64,
-            ))
-        }
         EE_UNITS_UCB_TILE_FREE => {
             use crate::units::uc_rest::{game::call as uc_rest_call, EE_UNITS_UC_DO_R_TILE_FREE};
             let x = b as u32 as i64;

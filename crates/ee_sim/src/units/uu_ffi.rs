@@ -12,7 +12,7 @@ use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::uu;
-use crate::units::uu_host::{edit_units, set_tiles_handle, tiles_of_handle, units_of_handle, Game};
+use crate::units::uu_host::{edit_units, units_of_handle, Game};
 use crate::units::uu_note::Note;
 use crate::units::uu_place;
 use crate::units::uu_reads;
@@ -150,13 +150,6 @@ pub fn block_ring(
     }
     uu::block_ring(&mut Game, corners, x, y, width, height, tiles, append);
     n.t(tiles);
-}
-
-/// [`block_ring`] on a C++ tile vector handle.
-pub(crate) fn block_ring_handle(corners: i32, ring: [i32; 4], io: u64, append: bool, square: bool) {
-    let mut tiles = tiles_of_handle(io);
-    block_ring(corners, ring[0], ring[1], ring[2], ring[3], &mut tiles, append, square);
-    set_tiles_handle(io, &tiles);
 }
 
 /// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
