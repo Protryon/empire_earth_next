@@ -303,7 +303,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn civilization_filename_preserves_narrow_bytes_and_file_terminator() {
+    fn civilization_filename_saves_narrow_bytes_and_decodes_legacy_text_on_load() {
         #[derive(Default)]
         struct NameFile {
             size: u32,
@@ -341,7 +341,8 @@ mod tests {
         assert_eq!(file.text, b"a\xff\0");
         name.assign_bytes(b"other");
         assert_eq!(name.load(&mut file), 0);
-        assert_eq!(name.bytes_vec(), b"a\xff");
+        // UString decodes invalid UTF-8 as Windows-1252 on load.
+        assert_eq!(name.bytes_vec(), "aÿ".as_bytes());
         file.text.pop();
         assert_ne!(name.load(&mut file), 0);
         assert!(name.bytes_vec().is_empty());
