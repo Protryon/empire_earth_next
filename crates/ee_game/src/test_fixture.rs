@@ -1115,10 +1115,9 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 0
             }
             #[cfg(not(test))]
-            O::QuickSaveNew => crate::gamecpp::game_actions_cpp_host::ga_new_with(
-                crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
-                |action| action.name.assign_bytes(s.unwrap_or_default()),
-            ) as usize as i64,
+            O::QuickSaveNew => {
+                crate::screens::editor_more_direct::named_editor_quick_action(false, s.unwrap_or_default()) as i64
+            }
             O::TerrainColorType => {
                 gc::db_media::editor_terrain(a[0] as i32).map_or(0, |terrain| i64::from(terrain.color_type))
             }

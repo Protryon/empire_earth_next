@@ -141,8 +141,12 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
 fn editor_quick_action(load: bool) -> usize {
     let mut extension = Vec::new();
     super::str_direct::scenario_extension(super::game_cpp::EeScreensShimOut::of(&mut extension));
+    named_editor_quick_action(load, &extension)
+}
+
+pub(crate) fn named_editor_quick_action(load: bool, name: &[u8]) -> usize {
     crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_EDITOR_QUICK, |owner| {
-        owner.name.assign_bytes(&extension);
+        owner.name.assign_bytes(name);
         if load {
             owner.fields.mIsLoad = true;
         } else {
