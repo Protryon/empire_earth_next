@@ -10,9 +10,13 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 
 | Checkpoint | Mutable production | TLS | Mutex or indirect mutex | Atomic | Ambiguous | Test and example mutable | Indirect world sites in sim |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Baseline at e9dfe114d | 142 | 95 | 19 | 28 | 1 | 31 | 1,683 |
-| 15 at bd27b0bd7 | 107 | 88 | 7 | 12 | 1 | 29 | 1,651 |
-| 16 at 9426f6bd0 | 46 | 35 | 2 | 9 | 1 | 27 | 1,651 |
+| Baseline at e9dfe114d | 143 | 95 | 20 | 28 | 1 | 31 | 1,683 |
+| 15 at bd27b0bd7 | 108 | 88 | 8 | 12 | 1 | 29 | 1,651 |
+| 16 at 9426f6bd0 | 47 | 35 | 3 | 9 | 1 | 27 | 1,651 |
+| 18 at 88feacf38 | 3 | 1 | 2 | 0 | 0 | 26 | 1,610 |
+| 19 at d92823f75 | 0 | 0 | 0 | 0 | 0 | 27 | 1,610 |
+
+Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
 ## Checkpoint 15
 
@@ -25,6 +29,16 @@ Linux ran 7,587 tests with eight ignored. Both release configurations built and 
 Lua allocator state owns the AI host. Each operation owns temporary unit lists, class buffers, geometry records, load cursors and preview data. A recording now owns its file, per-thread filters, placement scopes and economy tick ownership. It survives game resets. AI and recording callbacks still reach these owners through the weak registration.
 
 Linux ran 7,601 tests with eight ignored. Both release builds, Windows cross-Clippy, live gameplay, LAN, editor, campaign reopen and all 70 UI milestones passed. The editor matched 9,358 reference lines and seed 2 matched 106 simulation digests with four lacking a reference. Effects replay exposed an early hold applied to the fallback recording. Applying the hold after world registration restored all three effects digests and byte-for-byte equality with checkpoint 15. The startup fix was checked with a release simulator rebuild and strict Linux Clippy.
+
+## Checkpoint 18
+
+Worlds own the path manager, search state, unit IDs and clearing state. Tile walks and contact callbacks take local snapshots. Each WorldAccess checks its own borrows. The game synchronizes its existing WorldCell and retains the outer frame and tick guards. A live replay caught a nested lookup when resolving gather goals. Planning now uses the already borrowed world for both IDs. A regression test covers that path.
+
+## Checkpoint 19
+
+Startup passes the AI session directly to callers. Combat capture belongs to the recording. The weak registrations and implicit production fallback world are gone. Legacy recording producers can still request the active stream through the game callback. This copies the recording handle independently of a state borrow. Mine depletion and waypoint insertion also avoid borrowing the same world twice.
+
+The production scan finds 20 write-once declarations for configuration, immutable tables and callback registration. The game still owns synchronized state. Calls through its registered functions can reach that state. The 1,610 indirect sites are a separate measure of remaining work to pass explicit world references.
 
 ## Standalone world access
 
