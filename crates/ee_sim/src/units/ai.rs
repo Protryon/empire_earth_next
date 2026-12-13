@@ -258,7 +258,7 @@ pub fn ai_step(host: &mut impl AIHost, is_citizen: bool, game_time: i64) -> EeUn
 }
 
 /// The host's statements over the store: `state` reads the members, then the record (under the store's lock,
-/// released before it returns) and counts a record that differs (`step::READS`).
+/// released before it returns) and counts a record that differs in the world's step diagnostics.
 struct StoreHost<'a, O: AIOps + ?Sized> {
     ops: &'a mut O,
     id: u32,
@@ -278,10 +278,14 @@ impl<O: AIOps + ?Sized> AIHost for StoreHost<'_, O> {
             next_trigger_time: self.q(EE_UNITS_AI_H_NEXT_TRIGGER_TIME),
             goal_kind: self.q(EE_UNITS_AI_H_GOAL_KIND) as i32,
         };
-        let rec = crate::units::store::with_store(|s| {
-            s.get(self.id).filter(|r| r.object == self.object).map(EeUnitsAIState::of)
+        let rec = crate::units::step::with_step_store(|s, reads| {
+            let rec = s.get(self.id).filter(|r| r.object == self.object).map(EeUnitsAIState::of);
+            match rec {
+                Some(value) => reads.mismatches += u32::from(value != m),
+                None => reads.unrecorded += 1,
+            }
+            rec
         });
-        crate::units::step::count_read(rec.map(|r| r != m));
         rec.unwrap_or(m)
     }
     fn command(&mut self) -> u64 {

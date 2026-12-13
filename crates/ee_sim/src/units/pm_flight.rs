@@ -183,18 +183,10 @@ pub fn missile_step0<H: FlightHost + ?Sized>(h: &mut H, obj: u64) {
     }
 }
 
-// ---- the trample's minimum squared distance (world table entry 79, set with the models; was `gPhysicsModelsF`)
-
-static TRAMPLE_MIN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f00_0000);
-
-/// The trample's minimum squared distance (0.5 until the models are made).
+/// Trample distance squared comes from row 79. Before the table loads the model uses 0.5.
 pub fn trample_min() -> f32 {
-    f32::from_bits(TRAMPLE_MIN.load(std::sync::atomic::Ordering::Relaxed))
-}
-
-/// `EEInitPhysicsModels`: the world table's trample minimum.
-pub fn ee_units_pm_set_trample_min(value: f32) {
-    TRAMPLE_MIN.store(value.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    ee_data::tables::world_entry(ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32)
+        .map_or(0.5, |entry| entry.mFloatValue)
 }
 
 // ---- the unit's group-aware rates (`EEComplexUnit::GetMaxVelocity` .. and `EEActiveGroup::Get*(unit)`)

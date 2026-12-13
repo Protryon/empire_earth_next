@@ -1421,11 +1421,6 @@ pub fn ee_gamecpp_startup_game_objects() {
     super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
     let world = super::records::world_options_ptr(super::records::g_world());
     super::options::ee_gamecpp_options_set_defaults(world as *mut c_void);
-    // EEInitPhysicsModels: the world table's trample minimum (the models are ee_sim's)
-    let trample = ee_data::tables::ee_data_world_entry(
-        ee_data::world_constants::EEWorldConstant::kWorldTrampleMinDistanceSquared as u32,
-    );
-    ee_sim::units::pm_flight::ee_units_pm_set_trample_min(trample.mFloatValue);
     super::mouse_new();
     verify(crate::gamecpp::globals::have!(gMouse), 0x4ee);
     let r = mouse_load_current_screen();

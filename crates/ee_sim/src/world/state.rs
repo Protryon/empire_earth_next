@@ -117,6 +117,7 @@ pub struct World {
     pub(crate) unit_players: crate::units::players::Players,
     /// Unit plain-state store (moved from `units::store::STORE`).
     pub(crate) unit_store: crate::units::store::Store,
+    pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
     /// Shadowed live units during world reload/clear (moved from `units::ffi::SHADOWED`).
     pub(crate) unit_shadowed: Vec<(u32, usize)>,
     /// Invalidated but still-referenced units (moved from `units::ffi::DYING`).
@@ -215,6 +216,7 @@ impl Default for World {
             event_table: crate::scenario::event::EvTable::default(),
             unit_players: crate::units::players::Players::new(),
             unit_store: crate::units::store::Store::new(),
+            unit_diagnostics: Default::default(),
             unit_shadowed: Vec::new(),
             unit_dying: Vec::new(),
             sweep_point: [0.0; 4],
@@ -269,6 +271,7 @@ impl World {
         let _ = self.units.drain_all();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
+        self.unit_diagnostics = Default::default();
         self.tick_count = 0;
     }
 
@@ -770,7 +773,10 @@ impl World {
 
     /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
     /// refreshes and saved-id syncs never re-enter `with_world`.
-    pub(crate) fn with_unit_store_ctx<R>(&mut self, f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>) -> R) -> R {
+    pub(crate) fn with_unit_store_ctx<R>(
+        &mut self,
+        f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) -> R,
+    ) -> R {
         let mut ctx = crate::units::store::StoreCtx::new(
             &mut self.unit_store,
             &self.goals,
@@ -778,7 +784,7 @@ impl World {
             &self.unit_classes,
             &self.scripts,
         );
-        f(&mut ctx)
+        f(&mut ctx, &mut self.unit_diagnostics)
     }
 }
 
