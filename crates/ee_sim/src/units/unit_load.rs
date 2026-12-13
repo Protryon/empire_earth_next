@@ -778,3 +778,6 @@ pub fn finish_hit_points(unit: &mut EeUnitsUnitFields, max_hit_points: i32) {
 #[cfg(test)]
 #[path = "unit_load_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(crate) use tests::loaded_built_flag;

@@ -210,9 +210,7 @@ pub(crate) fn fixture() -> Fixture {
         soldier.complex.mNextPart = Some(crate::ids::UnitId::from_parts(2, 1));
         soldier.complex.mCurrentResearch = 40;
         soldier.complex.mCargo = vec![Some(cargo_id), None];
-        // a bool byte that is neither 0 nor 1 (a hand-edited save's)
-        // SAFETY: the member is a byte of the boxed unit
-        unsafe { std::ptr::write(std::ptr::addr_of_mut!(soldier.complex.mIsBuilt).cast::<u8>(), 2) };
+        soldier.complex.mIsBuilt = crate::units::unit_load::loaded_built_flag(2);
         let cargo = w.units_mut().get_mut(cargo_id).unwrap();
         cargo.rts.mObjectKind.mValue = 2;
         cargo.rts.mUnitID = 0x0100_0003;
