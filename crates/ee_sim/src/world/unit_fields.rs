@@ -421,9 +421,6 @@ pub struct EeCxxRtsUnit {
 pub struct EeCxxRtsUnitLink {
     _opaque: [u8; 0],
 }
-pub struct EeCxxRtsTile {
-    _opaque: [u8; 0],
-}
 pub struct EeCxxUnit {
     _opaque: [u8; 0],
 }
