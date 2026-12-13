@@ -709,16 +709,8 @@ pub fn dump_effect_ids(file: P) {
     }
 }
 
-fn release_effect_rows(rows: Vec<usize>) {
-    for effect in rows {
-        if effect != 0 {
-            crate::screens::obj_direct::ref_release(effect);
-        }
-    }
-}
-
 pub fn unload_effects() {
-    release_effect_rows(table::take_effects());
+    table::clear_effects(crate::gamecpp::release_counted);
 }
 
 /// `GetMedia`: the effect's graphic, else a random one of its kind (`kind_count`, `kind_at`: the kind's table).
@@ -983,7 +975,7 @@ pub fn load_effects(file: P) -> i32 {
     let kind = unsafe {
         ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::GraphicEffect, effect_free)
     };
-    release_effect_rows(table::replace_effects(rows, kind, EE_MEDIA_KIND_EFFECT));
+    table::replace_effects(rows, kind, EE_MEDIA_KIND_EFFECT, crate::gamecpp::release_counted);
     result
 }
 

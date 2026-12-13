@@ -462,6 +462,13 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 let id = db_i32(unit, record_effect_offset(b as usize)?)?;
                 graphic_effect(id as u32) as i64
             }
+            EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
+                // Never take a second world borrow via reference while the tile is live.
+                if with_tile_mut(a, |t| t.add_unit_raw(b as u64)).is_some() && b != 0 {
+                    crate::units::unit_calls::shims::reference(b as usize);
+                }
+                0
+            }
             EE_UNITS_UC_R_RTS_TILE_REMOVE | EE_UNITS_UCG_TILE_REMOVE => {
                 if a != 0 {
                     let removed = with_tile_mut(a, |t| t.remove_unit_raw(b as u64)).unwrap_or(false);
@@ -703,15 +710,14 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 2,
                 0x274e,
             ),
-            // the calamity manager's class media for player a; the volcano's class into the pointer at a
+            // The calamity manager's class media for player a and the volcano class handle.
             EE_UNITS_UC_CALAMITY_LOAD | EE_UNITS_UC_CALAMITY_UNLOAD => {
                 (crate::host::game().ee_units_g_calamity_media)(p(a), b as u32, op == EE_UNITS_UC_CALAMITY_LOAD);
                 0
             }
             EE_UNITS_UCB_R_VOLCANO_CLASS => {
                 let class = (crate::host::game().ee_units_g_calamity_class)(9);
-                *ptr_mut::<*mut c_void>(a) = class;
-                i64::from(!class.is_null())
+                class as usize as i64
             }
             EE_UNITS_UCS_DECAL => {
                 (crate::host::game().ee_gamecpp_fx_place_impact_decal)(p(unit), f.as_ptr().cast());
@@ -1322,11 +1328,6 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 0
             }
             EE_UNITS_UCA_CLASS_AT => class_at(b as usize) as i64,
-            EE_UNITS_UCP_CONVERSION => {
-                *ptr_mut::<crate::combat::EeCombatConversionOut>(b as u64) =
-                    crate::combat::captured::ee_combat_conversion_captured(&*ptr_ref(a));
-                0
-            }
             EE_UNITS_UCB_FACING_QUARTER_AT => {
                 crate::units::ucn_noted::ee_units_ucn_facing(2, b as i32 as i32, c as i32 as i32) as i32 as i64
             }
@@ -1604,7 +1605,12 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                         .unwrap_or((0, 0));
                 let list = (crate::host::game().ee_units_gobj_tag_points)(m, anim);
                 let tag_model = (crate::host::game().ee_units_tag_at)(list, weapon_tag).map(|(model, _)| model);
-                i64::from((crate::host::game().ee_preload_find_turret_part)(m, tag_model, &mut *ptr_mut::<u32>(a)))
+                let mut index = 0;
+                if (crate::host::game().ee_preload_find_turret_part)(m, tag_model, &mut index) == 0 {
+                    i64::from(index)
+                } else {
+                    -1
+                }
             }
             EE_UNITS_UC_MODEL_TAGS => {
                 let m = crate::units::host_fwd::unit_model(unit);
@@ -1626,16 +1632,6 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 f[0] = pos[0];
                 f[1] = pos[1];
                 f[2] = pos[2];
-                0
-            }
-            EE_UNITS_UC_TURRET_PART_TRANSFORM => {
-                let m = crate::units::host_fwd::unit_model(unit);
-                (crate::host::game().ee_units_gobj_turret_part)(
-                    m,
-                    b as usize,
-                    None,
-                    Some(&mut *ptr_mut::<[[f32; 4]; 4]>(a)),
-                );
                 0
             }
             EE_UNITS_UCB_TAGS_EMPTY => i64::from((crate::host::game().ee_units_tag_op)(0, a, 0).1 == 0),
@@ -1788,12 +1784,11 @@ pub(crate) unsafe fn cls(
             // round 21, fork H: the minimap's dot, the cloak's area effects, the trial location
             crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP
             | crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP_SHOW => {
-                use crate::units::host_fwd::minimap;
                 let (x, y) = with_unit(a, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
                 if op == crate::units::cls_status_host::EE_UNITS_CLS_ST_MINI_MAP {
-                    (crate::host::game().ee_gamecpp_minimap_move_unit)(minimap(), p(a), x, y, -10000, -10000);
+                    (crate::host::game().ee_gamecpp_minimap_move_unit)(a, x, y, -10000, -10000);
                 } else {
-                    (crate::host::game().ee_gamecpp_minimap_move_unit)(minimap(), p(a), -10000, -10000, x, y);
+                    (crate::host::game().ee_gamecpp_minimap_move_unit)(a, -10000, -10000, x, y);
                 }
                 0
             }
@@ -1864,9 +1859,8 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
         EE_COMBAT_SHOT_MINIMAP_OFF => {
-            use crate::units::host_fwd::minimap;
             let (tx, ty) = crate::units::rec::with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            (crate::host::game().ee_gamecpp_minimap_move_unit)(minimap(), p(unit), tx, ty, -10000, -10000);
+            (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, tx, ty, -10000, -10000);
             0
         }
         EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {

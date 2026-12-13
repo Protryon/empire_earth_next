@@ -49,7 +49,7 @@ fn the_tables_and_the_loads() {
     let none = [u32::MAX; 3];
     let rows =
         vec![Some(effect(1, 20, 21, [3, 1, 200])), None, Some(effect(1, 21, 22, none)), Some(effect(5, 30, 0, none))];
-    assert!(replace_effects(rows, 11, 3).is_empty());
+    replace_effects(rows, 11, 3, |_| panic!("empty table"));
     assert_eq!(ee_gfx_geffect_count(), 4);
     let first = ee_gfx_geffect_get(0) as usize;
     let second = ee_gfx_geffect_get(2) as usize;
@@ -79,8 +79,12 @@ fn the_tables_and_the_loads() {
     assert_eq!(ee_gfx_geffect_ids(), vec![20]);
 
     // A running effect can still release its graphic after its table has gone.
-    let retained = replace_effects(vec![None, None], 11, 3);
-    assert_eq!(retained, vec![first, 0, second, follow]);
+    let mut retained = Vec::new();
+    replace_effects(vec![None, None], 11, 3, |handle| {
+        assert_eq!(ee_gfx_geffect_count(), 2);
+        retained.push(handle);
+    });
+    assert_eq!(retained, vec![first, second, follow]);
     assert_eq!(geffect_fields_by_handle(second as u64), None);
     assert_eq!(geffect_fields(1), None);
     ee_gfx_geffect_unload(second, &HOST);
@@ -91,6 +95,6 @@ fn the_tables_and_the_loads() {
     CALLS.lock().unwrap().clear();
     ee_gfx_geffect_load(first, true, &HOST);
     assert!(CALLS.lock().unwrap().is_empty());
-    assert_eq!(take_effects(), vec![0, 0]);
+    clear_effects(|_| panic!("missing effect slots hold no references"));
     assert_eq!(ee_gfx_geffect_count(), 0);
 }

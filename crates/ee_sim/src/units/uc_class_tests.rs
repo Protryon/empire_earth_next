@@ -40,7 +40,6 @@ fn the_fill_input_reads_the_animal_the_epoch_and_the_calamity_powers() {
 fn classes_are_built_by_category_and_linked() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_DB_COUNT, 2)
-        .answer(EE_UNITS_UC_DB_FILE, 1)
         .answer(EE_UNITS_UC_RECORD_ENABLED, 1)
         .sequence(EE_UNITS_UC_DB_RECORD, &[10, 11, 10, 11, 10, 11])
         .sequence(EE_UNITS_UC_RECORD_TYPE, &[5, 900, 5, 900, 5, 5, 900, 900])
@@ -49,11 +48,8 @@ fn classes_are_built_by_category_and_linked() {
         .answer(EE_UNITS_UC_CLASS_AT, 20)
         .sequence(EE_UNITS_UC_RECORD_RELATED, &[0, 3]);
     create_unit_classes(&mut h);
-    assert_eq!(
-        h.args(EE_UNITS_UC_VERIFY).iter().map(|e| (e.1, e.2)).collect::<Vec<_>>(),
-        [(1, 5710), (1, 5711), (1, 5713)]
-    );
-    assert!(h.has(EE_UNITS_UC_DB_DELETE));
+    assert_eq!(h.count(EE_UNITS_UC_DB_LOAD), 1);
+    assert!(!h.has(EE_UNITS_UC_VERIFY));
     assert_eq!(h.args(EE_UNITS_UC_TABLE_ASSIGN), [(0, 901, 0)]);
     // the building category's model 8; an unknown category registers no class
     assert_eq!(h.args(EE_UNITS_UC_NEW_CLASS), [(10, 8, 0)]);
@@ -63,4 +59,14 @@ fn classes_are_built_by_category_and_linked() {
     assert_eq!(h.count(EE_UNITS_UC_SET_IS_WALL), 2);
     assert_eq!(h.count(EE_UNITS_UC_SET_SKIPS_LINE_OF_FIRE), 2);
     assert!(h.at(EE_UNITS_UC_DB_CLEAR) < h.at(EE_UNITS_UC_SORT_TYPES));
+}
+
+#[test]
+fn class_creation_stops_before_allocating_when_the_db_read_fails() {
+    for failure in [5710, 5713] {
+        let mut h = Mock::default().answer(EE_UNITS_UC_DB_LOAD, failure);
+        create_unit_classes(&mut h);
+        assert_eq!(h.args(EE_UNITS_UC_VERIFY), [(0, 0, failure)]);
+        assert!(!h.has(EE_UNITS_UC_TABLE_ASSIGN));
+    }
 }

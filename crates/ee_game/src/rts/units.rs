@@ -9,7 +9,7 @@
 //! links and the buckets through one-statement shims ([`UnitsCpp`]), the virtuals and the unit store by call, in the
 //! original's order.
 
-use core::ffi::{c_char, CStr};
+use core::ffi::CStr;
 
 use ee_sim::world::player_fields::EeUnitsRtsPlayerFields;
 use ee_sim::world::unit::RtsUnitLink;
@@ -41,7 +41,7 @@ ee_base::cpp_shims! {
     fn removals_done(player: usize) = ffi::player_calls::removals_done;
     fn save_unit(player: usize, unit: usize, major: u32, minor: u32, file: usize) -> i32 = crate::gamecpp::player_hosts::save_unit;
     fn name_checksum(player: usize, checksum: usize) = ffi::player_calls::name_checksum;
-    fn checksum_add(checksum: usize, name: *const c_char, value: u32) = ffi::player_calls::checksum_add;
+    fn checksum_add(checksum: usize, name: &CStr, value: u32) = ffi::player_calls::checksum_add;
     fn write_ulong(file: usize, value: u32) -> i32 = crate::rts::physics::rust::write_ulong;
 }
 
@@ -671,8 +671,8 @@ pub fn player_checksum<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, ch
         f.mPlayerID.wrapping_mul(10).wrapping_add(f.mUnitCount).wrapping_add(f.mNextUniqueID)
     });
     c.name_checksum(player, checksum);
-    c.checksum_add(checksum, c"RTSPlayer-HashChecksum".as_ptr(), 0);
-    c.checksum_add(checksum, c"RTSPlayer".as_ptr(), value);
+    c.checksum_add(checksum, c"RTSPlayer-HashChecksum", 0);
+    c.checksum_add(checksum, c"RTSPlayer", value);
 }
 
 /// `RTSPlayer::GetPendingUnit`: NULL past the end.
@@ -782,10 +782,8 @@ pub(crate) mod ffi {
         }
 
         /// `checksum->AddChecksum(name, value)` (player/tech round 12: was EEPlayer.cpp's ee_rtspcpp_checksum_add).
-        pub fn checksum_add(checksum: usize, name: *const core::ffi::c_char, value: u32) {
-            // SAFETY: a C string
-            let desc = crate::gamecpp::cstr_bytes(name);
-            checksum_mut(checksum).add(desc, value);
+        pub fn checksum_add(checksum: usize, name: &core::ffi::CStr, value: u32) {
+            checksum_mut(checksum).add(name.to_bytes(), value);
         }
 
         /// `EEPlayerUnits(player, 0, unit, keep_id)`.
@@ -1175,8 +1173,8 @@ mod tests {
         fn name_checksum(&mut self, _p: usize, _c: usize) {
             self.note("name_checksum".into());
         }
-        fn checksum_add(&mut self, _c: usize, name: *const c_char, value: u32) {
-            self.note(format!("{}={value}", String::from_utf8_lossy(crate::gamecpp::cstr_bytes(name))));
+        fn checksum_add(&mut self, _c: usize, name: &CStr, value: u32) {
+            self.note(format!("{}={value}", name.to_string_lossy()));
         }
         fn write_ulong(&mut self, _f: usize, value: u32) -> i32 {
             if value != 0 {

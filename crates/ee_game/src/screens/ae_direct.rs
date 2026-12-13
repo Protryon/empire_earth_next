@@ -262,8 +262,7 @@ pub(crate) fn aeh_set_cloakable_own(t: usize) {
 /// The minimap's dot of `t` off the map (`MoveUnit(t, -10000, -10000, its tile)`).
 pub(crate) fn aeh_minimap_hide(t: usize) {
     let (x, y) = with_unit(t, (0, 0), |u| u.tile_xy());
-    let mm = crate::gamecpp::globals::get!(gMiniMap);
-    crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit(mm, t as *mut c_void, -10000, -10000, x as i32, y as i32);
+    crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit(t as u64, -10000, -10000, x as i32, y as i32);
 }
 
 pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {
@@ -580,9 +579,7 @@ pub(crate) fn aes_template_init(t: usize) -> bool {
 }
 
 fn debug_out(text: &str) {
-    let mut bytes = text.as_bytes().to_vec();
-    bytes.push(0);
-    h(O::DuDebugOut, 0, &[bytes.as_ptr() as usize as i64]);
+    ee_base::error::debug_out_str(text);
 }
 
 pub(crate) fn aes_template_error() {

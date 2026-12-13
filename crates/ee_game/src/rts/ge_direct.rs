@@ -8,44 +8,50 @@ use core::ffi::{c_char, c_void};
 
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
-use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::dx7::surfobj::EeDx7Surface;
 use ee_render::ge::cppobj::{CppScreen, CppSurface};
 
-use crate::gamecpp::rast::{clear_rect, screen_clear_rect};
+use crate::gamecpp::rast::screen_clear_rect;
+use crate::gamecpp::records;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::gfx::mouse_frame::EeGfxMouseSurfaces;
 
 use super::mouse::{EeRtsVideoMode, TextureFile, TextureLookup};
 
-/// A `GESurface*`'s object.
-fn cs<'a>(surface: usize) -> &'a mut CppSurface {
-    crate::gamecpp::records::at_head_mut(surface, 0)
+/// The caller holds the counted GE reference throughout this operation.
+/// Check its common header before interpreting any surface-specific fields.
+fn check_surface(surface: usize) {
+    assert_ne!(surface, 0, "missing GE surface");
+    let header = records::ref_of(surface as *const ee_render::ge::cppobj::CppCounted);
+    assert_eq!(header.kind, ee_base::util::refcount::EeRefKind::GeSurfaceRust as usize);
+    assert!(!header.rust.is_null(), "uninitialized GE surface");
 }
 
-/// A `GESurface*`'s Rust surface (`mDX7`).
-pub(crate) fn sf(surface: usize) -> *mut EeDx7Surface {
-    cs(surface).counted.rust.cast()
+/// Shared reads never borrow a surface mutably or export its borrow to the caller.
+fn read_surface<R>(surface: usize, read: impl FnOnce(&CppSurface, &EeDx7Surface) -> R) -> R {
+    check_surface(surface);
+    let owner = records::ref_of(surface as *const CppSurface);
+    read(owner, records::ref_of(owner.counted.rust.cast()))
 }
 
-/// A `GESurface*`'s Rust surface reference.
-fn sf_ref<'a>(surface: usize) -> &'a mut EeDx7Surface {
-    crate::gamecpp::records::at_head_mut(sf(surface) as usize, 0)
+fn update_surface<R>(surface: usize, update: impl FnOnce(&mut EeDx7Surface) -> R) -> R {
+    check_surface(surface);
+    let object = records::ref_of(surface as *const CppSurface).counted.rust;
+    update(records::ref_mut(object.cast()))
 }
 
-/// A surface's description (`GetSurfaceDescription()`).
-pub(crate) fn desc<'a>(surface: usize) -> &'a SurfaceDescription {
-    &sf_ref(surface).desc
+pub(crate) fn desc(surface: usize) -> SurfaceDescription {
+    read_surface(surface, |_, object| object.desc)
 }
 
-/// A `GERasterizer*`'s DX7 rasterizer (`mDX7`, after `mRust`).
-pub(crate) fn dx7r(rasterizer: usize) -> *mut EeDx7Rasterizer {
-    *crate::gamecpp::records::at_head_mut(rasterizer, core::mem::size_of::<usize>())
-}
-
-/// A `GERasterizer*`'s DX7 rasterizer reference.
-fn dx7r_ref<'a>(rasterizer: usize) -> &'a EeDx7Rasterizer {
-    crate::gamecpp::records::at_head_mut(dx7r(rasterizer) as usize, 0)
+pub(crate) fn surface_lock(surface: usize, lock: bool) {
+    update_surface(surface, |object| {
+        if lock {
+            object.lock(&mut RawGx, &mut RawHost);
+        } else {
+            object.unlock(&mut RawGx, &mut RawHost);
+        }
+    });
 }
 
 /// Select an existing rasterizer screen without handing out a mutable reference
@@ -80,22 +86,26 @@ pub fn raster_debug_mode(_rasterizer: usize, _on: bool, _screen: u32) {}
 /// `Clear(black, GetViewport(inScreen).GetViewRectangle(), inScreen)`.
 pub fn raster_clear_view(rasterizer: usize, screen: u32) {
     let r = rs(rasterizer, screen).view_rectangle();
-    dx7r_ref(rasterizer).clear(clear_rect(&r), BLACK_RGB, screen);
+    rs(rasterizer, screen).clear_black(&r);
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
 pub fn raster_clear_rect(rasterizer: usize, right: f32, bottom: f32, screen: u32) {
-    dx7r_ref(rasterizer).clear(screen_clear_rect(right, bottom), BLACK_RGB, screen);
+    rs(rasterizer, screen).dx7().clear(screen_clear_rect(right, bottom), BLACK_RGB, screen);
 }
 /// `ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(mDX7, inSurface, inScreen)`.
 pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
     // SAFETY: the live DX7 rasterizer and target
     unsafe {
-        ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(dx7r(rasterizer), surface as *mut c_void, screen) as i32
+        ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(
+            crate::gamecpp::rast::objects_of(rasterizer as *mut c_void).1,
+            surface as *mut c_void,
+            screen,
+        ) as i32
     }
 }
 /// Finish the scene on the selected screen.
 pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
-    dx7r_ref(rasterizer).end_scene(screen)
+    rs(rasterizer, screen).dx7().end_scene(screen)
 }
 /// `ShowScene(inScreen)`.
 pub fn raster_show(rasterizer: usize, screen: u32) -> i32 {
@@ -104,7 +114,7 @@ pub fn raster_show(rasterizer: usize, screen: u32) -> i32 {
 /// The alpha reference 0 (`ee_dx7r_set_float(mDX7, false, 0, inScreen)`) before the render objects' scenes: the
 /// rasterizer's and the 3D scene's.
 pub fn raster_alpha_ref_zero(rasterizer: usize, screen: u32) {
-    dx7r_ref(rasterizer).set_alpha_testing_ref_value(0.0, screen);
+    rs(rasterizer, screen).set_alpha_ref(0.0);
     crate::gamecpp::rast::scene(|s| s.alpha_ref = 0.0);
 }
 /// `GetScreen(inScreen)->CreateSurface(*inDescription, outSurface)`.
@@ -118,23 +128,15 @@ pub fn raster_create_surface(
 }
 /// Release the text lock.
 pub fn surf_text_unlock(surface: usize) {
-    sf_ref(surface).text_unlock();
+    update_surface(surface, EeDx7Surface::text_unlock);
 }
 /// `GetWidth()` (logical).
 pub fn surf_width(surface: usize) -> u32 {
-    let (width, shift) = {
-        let c = cs(surface);
-        (c.logical_width, c.logical_shift)
-    };
-    sf_ref(surface).logical_size(width, shift, false)
+    read_surface(surface, |owner, object| object.logical_size(owner.logical_width, owner.logical_shift, false))
 }
 /// `GetHeight()` (logical).
 pub fn surf_height(surface: usize) -> u32 {
-    let (height, shift) = {
-        let c = cs(surface);
-        (c.logical_height, c.logical_shift)
-    };
-    sf_ref(surface).logical_size(height, shift, true)
+    read_surface(surface, |owner, object| object.logical_size(owner.logical_height, owner.logical_shift, true))
 }
 /// `GetPixelWidth()`.
 pub fn surf_pixel_width(surface: usize) -> u32 {
@@ -145,12 +147,17 @@ pub fn surf_pixel_height(surface: usize) -> u32 {
     desc(surface).mHeight
 }
 pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
-    sf_ref(surface).locked_pixels32()
+    read_surface(surface, |_, object| object.locked_pixels32())
 }
 /// Copy the requested logical region between two live GE surfaces.
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
+    check_surface(from);
+    check_surface(to);
+    let source_object = records::ref_of(from as *const CppSurface).counted.rust.cast();
     // SAFETY: both surfaces remain live until the synchronous blit completes.
-    unsafe { EeDx7Surface::copy_to(sf(from), &mut RawGx, &mut RawHost, to as *mut c_void, source, destination, false) }
+    unsafe {
+        EeDx7Surface::copy_to(source_object, &mut RawGx, &mut RawHost, to as *mut c_void, source, destination, false)
+    }
 }
 
 // ---- the mouse's (rts mouse.rs MouseCpp, mouse_pointer.rs PointerCpp)
@@ -176,21 +183,22 @@ pub fn mouse_surface(screen: usize, request: super::mouse::MouseSurface) -> supe
 }
 /// `GetLogicalShift()`.
 pub fn surf_logical_shift(surface: usize) -> u32 {
-    cs(surface).logical_shift
+    read_surface(surface, |owner, _| owner.logical_shift)
 }
 /// `SetLogicalShift(inShift)`.
 pub fn surf_set_logical_shift(surface: usize, shift: u32) {
-    cs(surface).logical_shift = shift;
+    check_surface(surface);
+    records::ref_mut(surface as *mut CppSurface).logical_shift = shift;
 }
 /// The pointer textures' transparent colour, blue (0x5297a8).
 const TRANSPARENCY: [f32; 3] = [0.0, 0.0, 1.0];
 /// Enable blue as the colour key.
 pub fn surf_set_transparency(surface: usize) {
-    sf_ref(surface).set_transparency_color(&mut RawGx, TRANSPARENCY);
+    update_surface(surface, |object| object.set_transparency_color(&mut RawGx, TRANSPARENCY));
 }
 /// The parent screen of `inSurface` is full screen.
 pub fn full_screen(surface: usize) -> bool {
-    let owner = crate::gamecpp::records::ref_of(sf_ref(surface).parent.cast::<CppScreen>());
+    let owner = crate::gamecpp::records::ref_of(read_surface(surface, |_, object| object.parent.cast::<CppScreen>()));
     owner.dx7.as_deref().expect("screen initialized").full_screen
 }
 
@@ -212,7 +220,7 @@ fn g_mouse() -> usize {
 }
 
 /// The frame's one surface call: a surface's `Dereference()` (UReferenceCounter's).
-fn surface_release(surface: *mut c_void) {
+pub(super) fn surface_release(surface: *mut c_void) {
     // SAFETY: a counted surface the frame held a reference to
     crate::gamecpp::release_counted(surface as usize)
 }
@@ -284,18 +292,12 @@ fn screen_manager(screen: usize) -> usize {
 }
 /// A successful lookup transfers the new spec to exactly one owner.
 pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> TextureLookup {
-    let mut spec = core::ptr::null_mut();
-    // SAFETY: the screen retains its texture manager and search path during lookup.
-    let status = unsafe {
-        let manager = *(manager as *const *mut ee_render::ge::texobj::EeGeTextureManager);
-        ee_base::fs::path_obj::path_find_file_status((*manager).texture_path(), name.as_ptr(), &mut spec)
-    };
+    let (status, spec) = crate::gamecpp::texture_manager::find_file(manager, name);
     TextureLookup::from_spec(status, crate::gamecpp::OwnedPtr::new(spec as usize, crate::gamecpp::file_spec_delete))
 }
 /// `ESDebugOut(inFormat, inValue)` (the format's one `%ld`).
-pub fn debug_out_long(format: *const c_char, value: i32) {
-    // SAFETY: a NUL-terminated format
-    let text = String::from_utf8_lossy(crate::gamecpp::cstr_bytes(format)).replace("%ld", &value.to_string());
+pub fn debug_out_long(format: &core::ffi::CStr, value: i32) {
+    let text = format.to_string_lossy().replace("%ld", &value.to_string());
     ee_base::error::debug_out_str(&text);
 }
 /// Search the screen's texture path.
@@ -311,7 +313,9 @@ pub fn surf_load_png(surface: usize, file: &TextureFile) -> i32 {
     if surface == 0 {
         return 9;
     }
-    file.with_file(|f| ee_render::openformats::surface_file::load_surface_png(sf_ref(surface), f))
+    file.with_file(|f| {
+        update_surface(surface, |object| ee_render::openformats::surface_file::load_surface_png(object, f))
+    })
 }
 
 /// The capture retains its surface until completion. Failed render requests
@@ -321,8 +325,10 @@ pub(crate) fn save_capture(
     file: &mut ee_base::fs::CppFile,
     jpeg: bool,
 ) {
-    if capture.surface != 0 {
-        ee_render::openformats::surface_file::save_screenshot(sf_ref(capture.surface), file, jpeg);
+    if capture.surface() != 0 {
+        update_surface(capture.surface(), |object| {
+            ee_render::openformats::surface_file::save_screenshot(object, file, jpeg)
+        });
     }
 }
 

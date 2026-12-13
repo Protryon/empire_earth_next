@@ -82,11 +82,11 @@ impl Net {
         }
     }
     /// `ProcessLocalUserInput(message, player)`: the server's or the client's (not guaranteed).
-    pub fn local_input(self, message: *mut c_void, player: u8) -> i32 {
+    pub fn local_input(self, message: usize, player: u8) -> i32 {
         if self.server == 0 {
-            ee_net::net::ffi_client::ee_net_cl_process_user_input(self.client, message as usize, player, false)
+            ee_net::net::ffi_client::ee_net_cl_process_user_input(self.client, message, player, false)
         } else {
-            ee_net::net::ffi_server::ee_net_sv_process_local_user_input(self.server, message as usize, player)
+            ee_net::net::ffi_server::ee_net_sv_process_local_user_input(self.server, message, player)
         }
     }
 }

@@ -4,7 +4,7 @@
 //! `EERetargetAttack`, `EEFindNewTargetNearOld`, `EEGetHelicopterPriestDestination`, `EEUpdateUnitTile`,
 //! `EEGetWaitingGatherer`, `EEUpgradeHitPoints` and its functor's `Apply`, `EEForEachUnitOf`,
 //! `EEForEachPlayersUnit`, `EEMovePassengers`, `EETakeOverLoad`, `EEGetPlayerClassGraphic`, `EEFindTargetNear`,
-//! `EEFindNearbyTarget`, `EECanBallisticHit`, `EECanPriestConvert`, `EEPreviewWall`, the space walls' energy walls,
+//! `EEFindNearbyTarget`, `EECanBallisticHit`, `EECanPriestConvert`, the space walls' energy walls,
 //! `EEHasCivilizationUpgrade`. Every C++ statement of the originals is one operation of [`UbHost::ub`] (the game's:
 //! `ee_units_ub_host`, EEFOFindNewTargetNearOldTarget.cpp, one statement a case), asked in the original's order; the
 //! choices, loops and arithmetic are here. `a`, `b` objects (a unit as its `EEUnit*`), `c`, `d`, `e` values, `f`
@@ -387,14 +387,6 @@ pub const EE_UNITS_UB_LINE_TO_UNIT_BLOCKED: i32 = 187;
 pub const EE_UNITS_UB_IS_PRIEST: i32 = 188;
 /// `EECanConvert(complex a, complex b, the bool at c)`
 pub const EE_UNITS_UB_CAN_CONVERT: i32 = 189;
-/// `ee_units_uu_drop_tiles(c, the tiles at a)`
-pub const EE_UNITS_UB_DROP_TILES: i32 = 190;
-/// `EEPickWallPieces(the tiles at a, the corner list, gWorld.mMap)`
-pub const EE_UNITS_UB_PICK_WALL_PIECES: i32 = 191;
-/// `EEBuildWallGhosts(the tiles at a, the corner list, c, player b, 0.0f)`
-pub const EE_UNITS_UB_BUILD_WALL_GHOSTS: i32 = 192;
-/// the corner list emptied
-pub const EE_UNITS_UB_CORNERS_CLEAR: i32 = 193;
 /// civilization `a`'s purchased upgrade count
 pub const EE_UNITS_UB_PURCHASED_COUNT: i32 = 194;
 /// civilization `a`'s purchased upgrade `c`
@@ -452,7 +444,6 @@ pub const EE_UNITS_UB_DO_FIND_TARGET_NEAR: i32 = 20;
 pub const EE_UNITS_UB_DO_FIND_NEARBY_TARGET: i32 = 21;
 pub const EE_UNITS_UB_DO_CAN_BALLISTIC_HIT: i32 = 22;
 pub const EE_UNITS_UB_DO_CAN_PRIEST_CONVERT: i32 = 23;
-pub const EE_UNITS_UB_DO_PREVIEW_WALL: i32 = 24;
 pub const EE_UNITS_UB_DO_SPACE_ENERGY_WALL: i32 = 25;
 pub const EE_UNITS_UB_DO_HAS_CIVILIZATION_UPGRADE: i32 = 26;
 
@@ -1402,16 +1393,6 @@ pub fn can_priest_convert<H: UbHost + ?Sized>(h: &mut H, unit: u64, target: u64)
     target != 0 && yes(sa(h, EE_UNITS_UB_IS_PRIEST, class)) && h.can_convert(unit, target, &mut flag)
 }
 
-/// `EEPreviewWall(tiles, technology, player)`: the wall ghosts of a wall line.
-pub fn preview_wall<H: UbHost + ?Sized>(h: &mut H, tiles: u64, technology: i64, player_index: i64) {
-    let player = obj_c(h, EE_UNITS_UB_PLAYER_AT, player_index);
-    s(h, EE_UNITS_UB_CORNERS_CLEAR);
-    sac(h, EE_UNITS_UB_DROP_TILES, tiles, 1);
-    sac(h, EE_UNITS_UB_DROP_TILES, tiles, 0);
-    sa(h, EE_UNITS_UB_PICK_WALL_PIECES, tiles);
-    sabc(h, EE_UNITS_UB_BUILD_WALL_GHOSTS, tiles, player, technology);
-}
-
 /// `EETakeOverLoad(unit, other)`: the other's garrison into the unit (as much as its class allows), the other emptied.
 pub fn take_over_load<H: UbHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     sab(h, EE_UNITS_UB_TAKE_GARRISON, unit, other);
@@ -1472,10 +1453,6 @@ pub fn run<H: UbHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: 
         EE_UNITS_UB_DO_FIND_NEARBY_TARGET => find_nearby_target(h, a) as i64,
         EE_UNITS_UB_DO_CAN_BALLISTIC_HIT => i64::from(can_ballistic_hit(h, a, b)),
         EE_UNITS_UB_DO_CAN_PRIEST_CONVERT => i64::from(can_priest_convert(h, a, b)),
-        EE_UNITS_UB_DO_PREVIEW_WALL => {
-            preview_wall(h, a, c, d);
-            0
-        }
         EE_UNITS_UB_DO_SPACE_ENERGY_WALL => {
             space_energy_wall(h, a, c_bool(c));
             0
@@ -1518,11 +1495,6 @@ pub mod game {
                         0,
                     ) != 0,
                 ),
-                // units round 16 (fork C): `EEGetDropTiles` into the tile vector `a`
-                EE_UNITS_UB_DROP_TILES => {
-                    crate::units::uu_ffi::drop_tiles_handle(c as i32, a);
-                    0
-                }
                 _ => {
                     if let Some(v) = crate::units::uu_cases::ub(op, a, c, f) {
                         return v;

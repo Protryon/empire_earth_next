@@ -44,11 +44,6 @@ mod game {
         crate::preload_media::sound_sample_id(sound)
     }
 
-    /// `gMiniMap`'s ping point (`mU1216C`) and its flag (`mB12185`).
-    fn ping<'a>() -> &'a mut crate::rts::minimap::EeRtsMiniMapFields {
-        crate::gamecpp::records::at_head_mut(crate::gamecpp::globals::get!(gMiniMap) as P, 0)
-    }
-
     /// The event list's world, one statement an operation (were EEPlayer.cpp's; the compound ones are
     /// player_events_split.rs').
     pub fn ee_plcpp_events_host(l: &mut EeUnitsPlayerEventList, _player: u64, op: i32, ev: &EeUnitsPlayerEvent) -> i32 {
@@ -65,7 +60,9 @@ mod game {
                         crate::gamecpp::wstr::add_chat_text(text);
                     }
                 }
-                EE_UNITS_EVENTS_STOP_PING => ping().mB12185 = false,
+                EE_UNITS_EVENTS_STOP_PING => {
+                    crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
+                }
                 EE_UNITS_EVENTS_X_CELL_ON => crate::gamecpp::minimap::count_cell(ev.x, ev.y, true),
                 EE_UNITS_EVENTS_X_CELL_OFF => crate::gamecpp::minimap::count_cell(ev.x, ev.y, false),
                 EE_UNITS_EVENTS_X_TILE_ON => crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map())
@@ -79,9 +76,15 @@ mod game {
                 }
                 EE_UNITS_EVENTS_X_CURRENT_RELEASE => ee_sound_node_dereference(l.mSound.raw()),
                 EE_UNITS_EVENTS_X_PLAYED_REFERENCE => ee_sound_node_reference(l.mPlayed.raw()),
-                EE_UNITS_EVENTS_X_PING_X => ping().mU1216C.x = ev.source_x as f32,
-                EE_UNITS_EVENTS_X_PING_Y => ping().mU1216C.y = ev.source_y as f32,
-                EE_UNITS_EVENTS_X_PING_ON => ping().mB12185 = true,
+                EE_UNITS_EVENTS_X_PING_X => {
+                    crate::rts::minimap::with_map_mut(|map| map.mU1216C.x = ev.source_x as f32);
+                }
+                EE_UNITS_EVENTS_X_PING_Y => {
+                    crate::rts::minimap::with_map_mut(|map| map.mU1216C.y = ev.source_y as f32);
+                }
+                EE_UNITS_EVENTS_X_PING_ON => {
+                    crate::rts::minimap::with_map_mut(|map| map.mB12185 = true);
+                }
                 EE_UNITS_EVENTS_X_SOUND_GET => {
                     l.mSounds[(ev.kind - 1) as usize] = ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(
                         crate::preload_media::sound_get(EVENT_SOUNDS[(ev.kind - 1) as usize] as _),
@@ -109,8 +112,8 @@ pub(crate) mod hosts {
     use ee_base::math::types::GeTransformation;
     use ee_sim::cp::place_game::{EeCpPlaceCtx, EeCpPlaceIo};
     use ee_sim::cp::player_game::{
-        EE_CP_PLAYER_BASE_LOAD, EE_CP_PLAYER_BASE_SAVE, EE_CP_PLAYER_CIV_APPLY, EE_CP_PLAYER_DEFER_RESTORE,
-        EE_CP_PLAYER_EXPLORE_UNSEEN, EE_CP_PLAYER_SPACE_MAP,
+        EE_CP_PLAYER_BASE_LOAD, EE_CP_PLAYER_BASE_SAVE, EE_CP_PLAYER_DEFER_RESTORE, EE_CP_PLAYER_EXPLORE_UNSEEN,
+        EE_CP_PLAYER_SPACE_MAP,
     };
     use ee_sim::units::player::{with_player, with_player_mut};
     use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
@@ -121,7 +124,7 @@ pub(crate) mod hosts {
     use ee_sim::units::player_split::*;
     use ee_sim::units::player_split_more::*;
     use ee_sim::units::player_units::*;
-    use std::ffi::{c_char, c_void};
+    use std::ffi::c_void;
 
     /// cbindgen:ignore
     mod sys {
@@ -252,10 +255,8 @@ pub(crate) mod hosts {
             }
             EE_UNITS_PLAYER_X_SHARE_REMOVE => share_bonus(true),
             EE_UNITS_PLAYER_X_SHARE_APPLY => share_bonus(false),
-            EE_UNITS_PLAYER_X_MINIMAP => return (crate::gamecpp::globals::get!(gMiniMap) as usize != 0) as i64,
-            EE_UNITS_PLAYER_X_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(
-                crate::gamecpp::globals::get!(gMiniMap) as *mut c_void,
-            ),
+            EE_UNITS_PLAYER_X_MINIMAP => return i64::from(crate::rts::minimap::installed()),
+            EE_UNITS_PLAYER_X_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(),
             EE_UNITS_PLAYER_X_UP_TOTAL => {
                 return ee_sim::world::unit_class_upgrade::with_upgrade(a[0] as u64, |up| i64::from(up.total_cost))
                     .unwrap_or_default();
@@ -365,8 +366,7 @@ pub(crate) mod hosts {
                     );
                     let sum =
                         crate::tech_tree::objects::tree_walk(tree, ee_sim::tech::nodes::EeTechTreeOp::Checksum, 0, 0);
-                    let name = c"EETechTree".as_ptr();
-                    crate::rts::units::ffi::player_calls::checksum_add(ua, name, sum as u32 as u32);
+                    crate::rts::units::ffi::player_calls::checksum_add(ua, c"EETechTree", sum as u32);
                 }
                 EE_UNITS_PLAYER_BODY_ANIMAL_OF_TYPE => return ee_data::ffi::ee_data_animal_find(b as i32) as i64,
                 EE_UNITS_PLAYER_BODY_ANIMAL_ID => {
@@ -377,15 +377,6 @@ pub(crate) mod hosts {
                 }
                 EE_UNITS_PLAYER_BODY_GOAL_QUEUES => return ee_sim::units::goals::unit_queues(a).len() as i64,
                 EE_UNITS_PLAYER_BODY_GOALS0_SIZE => return ee_sim::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
-                EE_UNITS_PLAYER_BODY_CHAT_RESULT => {
-                    let text = |x: u64| {
-                        std::ffi::CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(x as usize))
-                            .to_bytes()
-                            .to_vec()
-                    };
-                    let time = crate::gamecpp::wstr::chat_time().wrapping_mul(2);
-                    crate::gamecpp::wstr::add_chat_line([1.0, 1.0, 1.0], &text(a), &text(b as u64), time, 0);
-                }
                 EE_UNITS_PLAYER_BODY_MOVE_TO => {
                     let point = core::ptr::with_exposed_provenance::<f32>(b as usize);
                     let mut t = GeTransformation::default();
@@ -449,12 +440,6 @@ pub(crate) mod hosts {
                         crate::gamecpp::fwrite_bytes(file, &out);
                     }
                 }
-                EE_UNITS_PLAYER_BODY_DUMP_TEXT => {
-                    crate::preload_media::print(
-                        ua,
-                        std::ffi::CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(b as usize)).to_bytes(),
-                    );
-                }
                 _ => {}
             }
         }
@@ -463,18 +448,20 @@ pub(crate) mod hosts {
 
     // ---- the computer player's and the herds' hosts (ee_sim cp)
 
+    pub fn player_chat_result(title: &[u8], line: &[u8]) {
+        let time = crate::gamecpp::wstr::chat_time().wrapping_mul(2);
+        crate::gamecpp::wstr::add_chat_line([1.0, 1.0, 1.0], title, line, time, 0);
+    }
+
+    pub fn apply_computer_civilization(player: u64, file: &[u8]) {
+        crate::screens::civ_whole_ffi::apply_civilization_file(file, player as P);
+    }
+
     /// cbindgen:ignore
-    /// The computer player's operations whose callee was C++ (ee_sim cp place_game.rs host_cpp): the civilization
-    /// file, the base player's load and save, the space map, the deferred restore, the map's ExploreUnseen.
+    /// The base player's load and save, the space map, the deferred restore, the map's ExploreUnseen.
     pub fn ee_cp_player_host(ctx: &EeCpPlaceCtx, op: i32, a: u64, _b: u64, io: &mut EeCpPlaceIo) -> i64 {
         let (p, v) = (ctx.player as P, io.v);
         match op {
-            EE_CP_PLAYER_CIV_APPLY => {
-                let file = crate::gamecpp::cstr_bytes(core::ptr::with_exposed_provenance::<c_char>(a as usize));
-                let r = crate::screens::civ_whole_ffi::apply_civilization_file(file, p) as i64;
-                with_player_mut(ctx.player, |pl| pl.names.mCivilizationFile.assign_bytes(file));
-                return r;
-            }
             EE_CP_PLAYER_SPACE_MAP => return space_map() as i64,
             EE_CP_PLAYER_DEFER_RESTORE => return crate::gamecpp::globals::get!(gDeferComputerPlayerRestore) as i64,
             EE_CP_PLAYER_BASE_LOAD => return player_load(p, v[0] as u32, v[1] as u32, a as P) as i64,

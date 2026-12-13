@@ -36,10 +36,6 @@ fn host(x: &Ctx<'_>, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
     uc_host(op, [x.class, x.unit, a], [b, c], f)
 }
 
-fn handle_cell() -> i64 {
-    HANDLE.with(|h| h.as_ptr() as usize as i64)
-}
-
 /// A unit's player pointer (0: none), compared as the C++ compares `mPlayer`s.
 fn player_of(u: &UnitView<'_>) -> u64 {
     u.player().map_or(0, |p| p.handle())
@@ -82,12 +78,25 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
                 data.mKind as i64
             }
         }
-        // the effect handle: reset, filled by a C++ creation (its address in c), compared, kept
+        // Keep only the handle produced by a successful creation.
         EE_UNITS_UCP_RESET_HANDLE => {
             HANDLE.set(EeUnitsEffectHandle { mValue: 0 });
             0
         }
-        EE_UNITS_UCP_REMOVAL_EFFECT => host(x, op, x.a, b, handle_cell(), f),
+        EE_UNITS_UCP_REMOVAL_EFFECT => {
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            let epoch = crate::units::uc_scratch_view::unit_epoch_media(x)?;
+            let id = *epoch.removal_effects.get(b as usize)?;
+            let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
+            let created = effects().create(&EffectRequest {
+                graphic_effect: effects().graphic_effect(id as u32),
+                place: EffectPlace::Placed { at },
+            });
+            if !created.handle.is_none() {
+                HANDLE.set(EeUnitsEffectHandle { mValue: created.handle.0 });
+            }
+            0
+        }
         EE_UNITS_UCP_CREATE_INDICATOR | EE_UNITS_UCP_CREATE_EFFECT => {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
             let (unit, id) = if op == EE_UNITS_UCP_CREATE_INDICATOR {

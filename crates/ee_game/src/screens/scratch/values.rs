@@ -23,7 +23,6 @@ macro_rules! handles {
     ($($name:ident),* $(,)?) => {$(pub(crate) static $name: Handle = Handle::new();)*};
 }
 handles!(
-    MB_FILE,
     LOBBY_FILE,
     LOBBY_HEADER,
     LOBBY_COPY,

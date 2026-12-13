@@ -10,7 +10,6 @@ pub use crate::gamecpp::db_media::{
     EeGameAnimal, EeGameAnimalMembers, EeGameButton, EeGameButtonMembers, EeGameCliff, EeGameCliffMembers,
     EeGameTerrain, EeGameTerrainColor, EeGameTerrainMembers,
 };
-pub use crate::gamecpp::mrecord::EeGamecppMRecord;
 pub use crate::gamecpp::persist_parts::EeGameSaveHeaderFields;
 pub use crate::physics::{EePhysicsMembers, EePhysicsObject};
 pub use crate::rts::graphics::EeRtsGraphicsFields;

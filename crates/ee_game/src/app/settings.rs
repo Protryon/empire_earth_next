@@ -525,6 +525,12 @@ fn chars_text(c: &[c_char; 128]) -> Vec<u8> {
     c.iter().take_while(|&&b| b != 0).map(|&b| b as u8).collect()
 }
 
+/// A non-terminated device field ends at the record boundary. Invalid
+/// UTF-8 selects the system default, as it does for an empty name.
+pub(crate) fn audio_device_name(settings: &EeAppSettingsFields) -> String {
+    String::from_utf8(chars_text(&settings.mAudioDevice)).unwrap_or_default()
+}
+
 /// `snprintf(mAudioDevice, 128, "%s", text)`.
 fn set_chars(c: &mut [c_char; 128], text: &[u8]) {
     let n = text.iter().position(|&b| b == 0).unwrap_or(text.len()).min(127);

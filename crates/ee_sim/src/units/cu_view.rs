@@ -1557,20 +1557,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 .and_then(|id| units.get(id))
                 .is_some_and(|x| x.complex.mActiveGroup.is_some())
         })),
-        EE_UNITS_CU_NO_ACTIVE_GROUP => i64::from(rec::with_units(|units| {
-            units
-                .get_by_handle(unit)
-                .and_then(|x| x.unit.mComplexUnit)
-                .and_then(|id| units.get(id))
-                .is_none_or(|x| x.complex.mActiveGroup.is_none())
-        })),
-        EE_UNITS_CU_HAS_GOAL_STATE_NOW => i64::from(rec::with_units(|units| {
-            units
-                .get_by_handle(unit)
-                .and_then(|x| x.unit.mComplexUnit)
-                .and_then(|id| units.get(id))
-                .is_some_and(|x| x.complex.mGoalState.is_some())
-        })),
         EE_UNITS_CU_COMMAND_OR_ZERO => u.complex().command_type(),
         EE_UNITS_CU_CHECKSUM_LOCATION => bits(u.complex().location(match b {
             0 => 0,
@@ -2292,7 +2278,6 @@ pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
 /// when it is a plain record read or store (None: the game's host answers it).
 ///
 pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::eu_describe::*;
     use crate::units::eu_more::*;
     let u = U(unit);
     let o = U(a);
@@ -2332,9 +2317,6 @@ pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
         EE_UNITS_EUM_RESOURCE_TYPE_NONE => {
             with_unit_mut(unit, |u| u.unit.mResourceType = CU_VIEW_RESOURCE_NONE);
             0
-        }
-        EE_UNITS_EUM_HAS_RESOURCE => {
-            i64::from(with_unit(unit, |u| u.unit.mResourceType != CU_VIEW_RESOURCE_NONE).unwrap_or(false))
         }
         EE_UNITS_EUM_SET_PLAYER => {
             u.set_player(a);

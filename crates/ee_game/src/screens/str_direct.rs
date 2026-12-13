@@ -204,7 +204,7 @@ pub(crate) fn lobby_missing_clear() {
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {
-    o.0.extend(wstr::bytes(gobj::gPlayerName.0 as usize));
+    o.0.extend(wstr::bytes(gobj::settings() as usize + gobj::SET_PLAYER_NAME));
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCRoman))`.
 pub(crate) fn gt_campaign_roman(o: EeScreensShimOut) {
@@ -244,11 +244,11 @@ pub(crate) fn gt_campaign_error(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, UWideString(gLoadSavedGameName))`.
 pub(crate) fn gt_load_saved_game_name(o: EeScreensShimOut) {
-    o.0.extend(wstr::narrow::bytes(gobj::gLoadSavedGameName.0 as usize));
+    o.0.extend(gobj::LoadName::SavedGame.bytes());
 }
 /// `EEShimOut(out, UWideString(gLoadScenarioName))`.
 pub(crate) fn gt_load_scenario_name(o: EeScreensShimOut) {
-    o.0.extend(wstr::narrow::bytes(gobj::gLoadScenarioName.0 as usize));
+    o.0.extend(gobj::LoadName::Scenario.bytes());
 }
 /// `EEShimOut(out, UWideString(EEScratch<UWideString>(kScratchLobbyMissing)))`.
 pub(crate) fn gt_lobby_missing(o: EeScreensShimOut) {
@@ -403,7 +403,7 @@ pub(crate) fn pdcs_name_at() -> usize {
 
 /// `gResource->GetString((long)id, ctx->mName)`.
 pub(crate) fn civf_name_string(ctx: &mut crate::screens::civ_file_calls::CivFileContext, id: i64) {
-    get_string(id as i32, crate::gamecpp::wstr::state(ctx.name.0));
+    wstr::resource(ctx.name.0, id);
 }
 /// `*(UWideString*)name = EEShimText(text)`.
 pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
@@ -728,15 +728,12 @@ mod print_tests {
     use super::{c_print, PrintArg as A};
 
     #[test]
-    fn assigning_a_handle_preserves_the_record_and_stops_at_nul() {
+    fn assigning_a_handle_stops_at_nul_and_empty_text_clears_it() {
         let text = super::wstr::WStr::new();
-        let record = super::wstr::state(text.0);
         super::assign_wide_text(text.0, super::EeScreensShimText::of("é가\0discarded".as_bytes()));
         assert_eq!(super::wstr::bytes(text.0), "é가".as_bytes());
-        assert_eq!(super::wstr::state(text.0), record);
         super::assign_wide_text(text.0, super::EeScreensShimText::of(b""));
         assert!(super::wstr::bytes(text.0).is_empty());
-        assert_eq!(super::wstr::state(text.0), record);
     }
 
     #[test]

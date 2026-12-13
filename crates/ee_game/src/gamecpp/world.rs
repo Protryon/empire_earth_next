@@ -482,8 +482,7 @@ fn world_clear(w: P) {
         ui_post_update_background();
     }
     super::startup::ee_gamecpp_startup_stop_sounds();
-    super::app_direct_ops::minimap_delete();
-    super::globals::set!(gMiniMap, core::ptr::null_mut());
+    crate::rts::minimap::remove();
     super::app_direct::path_manager_call(2);
     crate::gamecpp::globals::set!(gLocalPlayerOut, false);
     active_clear();
@@ -712,7 +711,7 @@ pub fn ee_gamecpp_world_remove_player(w: *mut c_void, won: bool, id: u32) {
     super::records::ref_mut(statistics).mEndTime = now as i32 as u32;
     direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_END_CINEMATIC);
     if pl == player(w, current(w) as u32) {
-        super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
+        super::minimap::ee_gamecpp_minimap_redraw();
         crate::gamecpp::globals::set!(gLocalPlayerOut, true);
     }
 }
@@ -873,7 +872,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     // below)
     let saved_regions = loaded && ee_sim::astar::cm_file::ee_astar_cm_regions_pending();
     progress(19);
-    super::app_direct_ops::w_create_minimap(w, st);
+    super::app_direct_ops::w_create_minimap(w);
     progress(20);
     wf(w).mUsingCarbon = sf(st).mUsingCarbon;
     ee_sim::ai::next_game::trace::ee_ai_new_game(); // the computer players' per-game statics cleared
@@ -926,14 +925,13 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     crate::gamecpp::globals::set!(gSightUpdatesEnabled, true);
     if loaded {
         let checksum = st + super::global_objects::STATE_CHECKSUM;
-        super::utilities::ee_gamecpp_report_load_failure(c"Game loaded.".as_ptr(), false, checksum as *mut c_void);
+        super::utilities::ee_gamecpp_report_load_failure(c"Game loaded.", false, checksum as *mut c_void);
     } else {
-        super::utilities::ee_gamecpp_report_load_failure(c"Game initialized.".as_ptr(), false, std::ptr::null_mut());
+        super::utilities::ee_gamecpp_report_load_failure(c"Game initialized.", false, std::ptr::null_mut());
     }
     if num_players(w) as i64 != map_players(map(w)) {
         super::map::map_set_player_count(map(w), num_players(w) as u32);
     }
-    super::minimap::set_viewer(player(w, current(w) as u32));
     if sf(st).mRevealMap == true {
         crate::sight_capture::ee_app_sight_open_whole(18, core::ptr::null()); // TSGT (TEST ONLY)
         let mut y: i32 = 0;
@@ -977,13 +975,13 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         }
         crate::sight_capture::ee_app_sight_close();
     }
-    super::minimap::ee_gamecpp_minimap_redraw_all(super::globals::get!(gMiniMap));
-    super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
-    super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
+    super::minimap::ee_gamecpp_minimap_redraw_all();
+    super::minimap::ee_gamecpp_minimap_redraw();
+    super::minimap::ee_gamecpp_minimap_refresh();
     ee_gamecpp_world_sight_all(w as *mut c_void, true);
-    super::minimap::ee_gamecpp_minimap_redraw_all(super::globals::get!(gMiniMap));
-    super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
-    super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
+    super::minimap::ee_gamecpp_minimap_redraw_all();
+    super::minimap::ee_gamecpp_minimap_redraw();
+    super::minimap::ee_gamecpp_minimap_refresh();
     progress(24);
     if saved_regions {
         super::app_direct::continents_restore(); // port (0.263): the saved regions (it builds them itself if it cannot read them)
@@ -1015,7 +1013,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     super::picker::lock_default(true);
     crate::gamecpp::sim_calls::picker_reset();
     super::picker::lock_default(false);
-    super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
+    super::minimap::ee_gamecpp_minimap_refresh();
     super::app_direct::path_manager_call(5);
     progress(27);
     for i in 1..num_players(w) {
@@ -1551,14 +1549,7 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
             u,
         );
         let (tx, ty) = (rts(u).mTileX, rts(u).mTileY);
-        super::minimap::ee_gamecpp_minimap_move_unit(
-            super::globals::get!(gMiniMap),
-            u as *mut c_void,
-            -10000,
-            -10000,
-            tx as i32,
-            ty as i32,
-        );
+        super::minimap::ee_gamecpp_minimap_move_unit(u as u64, -10000, -10000, tx as i32, ty as i32);
         if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize == 0 {
             continue;
         }
@@ -1643,9 +1634,8 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
         }
         let _ = selected;
         wf(world).mCurrentPlayer = index as i32;
-        super::minimap::set_viewer(player(world, index));
-        super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
-        super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
+        super::minimap::ee_gamecpp_minimap_redraw();
+        super::minimap::ee_gamecpp_minimap_refresh();
         player_body(pl, pb::EE_UNITS_PLAYER_DO_REFRESH_TERRAIN);
         crate::tech_tree::host::ee_gamecpp_tech_update_interface(
             crate::tech_tree::objects::player_tree(pl) as *mut std::ffi::c_void,

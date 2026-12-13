@@ -242,7 +242,7 @@ pub fn apply_port_g_prefs() {
     sys::brightness(s.mBrightness as f32 / 100.0f32);
     sys::render_stats();
     sys::master_volume(s.mMasterVolume as f32 / 100.0f32);
-    sys::output_device(s.mAudioDevice.as_ptr());
+    sys::output_device(&settings::audio_device_name(&s));
 }
 
 /// Focus callbacks may run while the settings form is being edited. Only
@@ -331,7 +331,6 @@ pub fn ee_gamecpp_prefs_init_defaults() {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
-    use std::ffi::c_char;
 
     use ee_render::gx::ffi::gx_set_brightness;
     use ee_render::gx::ffi::gx_set_frame_limit;
@@ -359,21 +358,14 @@ mod sys {
     pub fn master_volume(volume: f32) {
         ee_audio::mixer::ffi::SPIMSetMasterVolume(volume)
     }
-    pub fn output_device(name: *const c_char) {
-        let s = if name.is_null() {
-            ""
-        } else {
-            // SAFETY: the settings' NUL-ended device name
-            std::str::from_utf8(crate::gamecpp::cstr_bytes(name)).unwrap_or("")
-        };
-        ee_audio::mixer::ffi::SPIMSetOutputDevice(s)
+    pub fn output_device(name: &str) {
+        ee_audio::mixer::ffi::SPIMSetOutputDevice(name)
     }
 }
 
 /// The tests set nothing outside Rust: a call is a bug of the test.
 #[cfg(test)]
 mod sys {
-    use std::ffi::c_char;
 
     pub fn render_percent(_: u32) {
         panic!("no renderer in the tests")
@@ -393,7 +385,7 @@ mod sys {
     pub fn master_volume(_: f32) {
         panic!("no mixer in the tests")
     }
-    pub fn output_device(_: *const c_char) {
+    pub fn output_device(_: &str) {
         panic!("no mixer in the tests")
     }
 }

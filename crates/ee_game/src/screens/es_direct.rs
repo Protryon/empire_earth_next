@@ -212,17 +212,7 @@ pub fn won_rejoin_room(_flag: bool) -> bool {
 
 // ---- the window's platform calls (platform/PlatWindow.h: ee_base's)
 
-/// cbindgen:ignore
-mod plat {
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetFixedSize;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetFullscreen;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowSetSize;
-    extern "C" {
-        pub fn srand(seed: core::ffi::c_uint);
-        pub fn rand() -> core::ffi::c_int;
-    }
-}
+use ee_base::plat_winit::exports as plat;
 
 /// `PlatWindowSetFixedSize(window, fixed)`.
 pub fn window_set_fixed_size(window: usize, fixed: i32) {
@@ -301,26 +291,20 @@ pub fn physics_post(message: u32) {
     crate::physics::ee_physics_post(get!(gPhysics), message);
 }
 
-/// `ee_ge_texman_update_mip_filter(gTextureManager->mRust, mode)`.
 pub fn rc_mip_filter(mode: u32) {
-    let texture_manager = get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager;
-    // SAFETY: the live texture manager (its one member is its Rust object)
-    unsafe {
-        let manager = *texture_manager;
-        ee_render::ge::texobj::ee_ge_texman_update_mip_filter(manager, mode as u32)
-    }
+    crate::gamecpp::texture_manager::update_mip_filter(mode);
 }
 
 /// `srand(TMGetTime())`.
 pub fn rc_srand_time() {
     // SAFETY: the C library's generator
-    unsafe { plat::srand(ee_base::time::ee_time_get()) }
+    unsafe { libc::srand(ee_base::time::ee_time_get()) }
 }
 
 /// `rand()`.
 pub fn rc_rand() -> u32 {
     // SAFETY: as rc_srand_time
-    unsafe { plat::rand() as u32 }
+    unsafe { libc::rand() as u32 }
 }
 
 // ---- the communications (`gCommunications`: its members are ee_net's, NESynchronousCommunications.h)
@@ -372,16 +356,16 @@ pub fn gv_humans() -> u32 {
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotServer)`.
 pub fn send_to_server(message: usize) {
-    net::global().local_input(message as *mut c_void, SLOT_SERVER);
+    net::global().local_input(message, SLOT_SERVER);
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(message, kSlotNone)`.
-pub(crate) fn guaranteed_local(message: *mut c_void) {
+pub(crate) fn guaranteed_local(message: usize) {
     let n = net::global();
     if n.server == 0 {
-        ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message as usize, SLOT_NONE, true);
+        ee_net::net::ffi_client::ee_net_cl_process_user_input(n.client, message, SLOT_NONE, true);
     } else {
-        ee_net::net::ffi_server::ee_net_sv_process_local_user_input(n.server, message as usize, SLOT_NONE);
+        ee_net::net::ffi_server::ee_net_sv_process_local_user_input(n.server, message, SLOT_NONE);
     }
 }
 
@@ -391,13 +375,13 @@ pub fn send_full_player(index: u32) {
     // The dispatch checks the slot range. The message builder reads the name from this same slot.
     let slot = gobj::opt_slot(records::lobby_options_ptr(), index);
     let message = crate::gamecpp::session_objs::new_player_info(slot);
-    guaranteed_local(message as *mut c_void);
+    guaranteed_local(message);
 }
 
 /// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_options(&gWorld.mLobbyOptions, &...mMapType), kSlotNone)`.
 pub fn send_full_options() {
     let message = crate::gamecpp::mrecord::new_full_options();
-    guaranteed_local(message as *mut c_void);
+    guaranteed_local(message);
 }
 
 /// The server of `gCommunications` (the game's only server class is EEServer).
@@ -922,15 +906,15 @@ pub fn sc_dsu_first_selected() -> bool {
 // ---- the settings' and the globals' strings set from a text
 
 /// `ustring = UString(text)` (the temporary made, assigned, freed).
-fn assign_ustring_from_shim(s: usize, text: EeScreensShimText) {
+fn assign_ustring_from_shim(target: gobj::LoadName, text: EeScreensShimText) {
     let mut temp = ee_base::ustring::EeUString::from_bytes(text.bytes());
-    wstr::narrow::assign_record(s, &temp);
+    target.assign(&temp);
     temp.free_buffer();
 }
 
 /// `gPlayerName = EEShimText(text)`.
 pub fn tp_player(text: EeScreensShimText) {
-    str_direct::assign_wide_text(gobj::gPlayerName.0 as usize, text);
+    str_direct::assign_wide_text(settings_member(gobj::SET_PLAYER_NAME), text);
 }
 
 /// `gGamePreferences.GetSettings().mRasterizerName = std::string(text).c_str()`.
@@ -952,12 +936,12 @@ pub fn tp_audio_device(text: EeScreensShimText) {
 
 /// `gGamePreferences.mSettings.SetLoadSavedGameName(EEShimString(text))`: `mLastGameFile = UString(text)`.
 pub fn tp_load_saved_name(text: EeScreensShimText) {
-    assign_ustring_from_shim(settings_member(gobj::SET_LAST_GAME_FILE), text);
+    assign_ustring_from_shim(gobj::LoadName::SavedGame, text);
 }
 
 /// `SetLoadScenarioName(EEShimString(text))`: `mLastScenarioFile = UString(text)`.
 pub fn tp_load_scenario_name(text: EeScreensShimText) {
-    assign_ustring_from_shim(settings_member(gobj::SET_LAST_SCENARIO_FILE), text);
+    assign_ustring_from_shim(gobj::LoadName::Scenario, text);
 }
 
 pub fn rc_save_send() {
@@ -1443,24 +1427,18 @@ use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use ee_sim::message_ids::EEMessageID as M;
 
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`: the input's result.
-pub fn send_local(message: *mut c_void) -> i64 {
+pub fn send_local(message: usize) -> i64 {
     i64::from(net::global().local_input(message, SLOT_NONE))
 }
 
 /// `ProcessLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
 fn send_record(kind: M, values: &[V]) {
-    send_local(new_record(kind as u8, values) as *mut c_void);
+    send_local(new_record(kind as u8, values));
 }
 
 /// `ProcessGuaranteedLocalUserInput(new EEMRecord(kind, {values}), kSlotNone)`.
 fn send_guaranteed(kind: M, values: &[V]) {
-    guaranteed_local(new_record(kind as u8, values) as *mut c_void);
-}
-
-/// `values` with the text `text` (a `UWideString` temporary alive for the record's making) at the end.
-fn with_text<R>(bytes: &[u8], f: impl FnOnce(V) -> R) -> R {
-    let w = crate::gamecpp::wstr::WStr::from_text(bytes);
-    f(V::string(w.0))
+    guaranteed_local(new_record(kind as u8, values));
 }
 
 /// `TMGetTime()`.
@@ -1501,13 +1479,13 @@ pub fn send_change_formation(kind: i32) {
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
 fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::OwnedMessage {
     let cts = net::global().get(EeNetCommsField::CtsProcessed) as i64;
-    with_text(&str_direct::shim_c_text(name), |t| {
-        let values = [V::integer(0), V::integer(post), V::integer(cts), now(), V::integer(0), V::integer(0), t];
-        ee_net::net::server::OwnedMessage::new(
-            new_record(M::kMessageLoadOrSaveGame as u8, &values),
-            crate::lle::nemsg::release,
-        )
-    })
+    let name = str_direct::shim_c_text(name);
+    let values =
+        [V::integer(0), V::integer(post), V::integer(cts), now(), V::integer(0), V::integer(0), V::string(&name)];
+    ee_net::net::server::OwnedMessage::new(
+        new_record(M::kMessageLoadOrSaveGame as u8, &values),
+        crate::lle::nemsg::release,
+    )
 }
 
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
@@ -1531,7 +1509,7 @@ pub fn sc_send_player_information(a: u32, b: u32, value: i32) {
 }
 
 pub fn sc_send_game_option(option: i32, value: i32) {
-    with_text(b"", |t| send_guaranteed(M::kMessageGameOptions, &[long(i64::from(option)), long(i64::from(value)), t]));
+    send_guaranteed(M::kMessageGameOptions, &[long(i64::from(option)), long(i64::from(value)), V::string(b"")]);
 }
 
 pub fn sc_send_start_loading(flag: u8, time: i32) {
@@ -1539,12 +1517,12 @@ pub fn sc_send_start_loading(flag: u8, time: i32) {
 }
 
 pub fn tp_ch_chat(text: EeScreensShimText) {
-    with_text(&str_direct::shim_c_text(text), |t| send_record(M::kMessageInGameChat, &[t]));
+    send_record(M::kMessageInGameChat, &[V::string(&str_direct::shim_c_text(text))]);
 }
 
 pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
     let v = long(i64::from(value));
-    with_text(&str_direct::shim_c_text(text), |t| send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, t]));
+    send_guaranteed(M::kMessageGameOptions, &[V::integer(2), v, V::string(&str_direct::shim_c_text(text))]);
 }
 
 /// `(UIManager*)gUIManager`.
@@ -1597,7 +1575,7 @@ pub fn gv_client_playback() -> bool {
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
 pub fn rc_go_request_pause() {
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8, &[]);
-    net::global().local_input(message as *mut c_void, SLOT_NONE);
+    net::global().local_input(message, SLOT_NONE);
 }
 
 /// `gCommunications->ProcessGuaranteedLocalUserInput(new NEMRecord(kNetMessageClientDisconnectionNotification, {false}), kSlotNone)`.
@@ -1607,7 +1585,7 @@ pub fn rc_le_disconnect() {
         ee_net::msgid::NEMessageID::kNetMessageClientDisconnectionNotification as u8,
         &values,
     );
-    guaranteed_local(message as *mut c_void);
+    guaranteed_local(message);
 }
 
 /// The game settings' member at `offset` (`gGamePreferences.mSettings`).
@@ -1707,22 +1685,22 @@ pub fn world_dump_media(spec: usize, leaks: bool) {
 // ---- the names and map types taken from a file spec (LLE/UI round 12: were EEScreens.cpp's shims)
 
 /// `*target = file.GetIndexedSubstring(0, file.GetLength() - 5)` (the file name without its extension).
-fn name_from_file(target: &gobj::EeRef, spec: usize) {
+fn name_from_file(target: gobj::LoadName, spec: usize) {
     let file = CppFile(spec as *mut _);
     let Some(name) = file.as_file().as_spec().file.as_record() else { return };
     let mut sub = name.indexed_substring(0, name.length.wrapping_sub(5));
-    wstr::narrow::assign_record(target.0 as usize, &sub);
+    target.assign(&sub);
     sub.free_buffer();
 }
 
 /// `gLoadSavedGameName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
 pub fn load_saved_game_name_from_spec(spec: usize) {
-    name_from_file(&gobj::gLoadSavedGameName, spec)
+    name_from_file(gobj::LoadName::SavedGame, spec)
 }
 
 /// `gLoadScenarioName = spec->GetFile().GetIndexedSubstring(0, length - 5)`.
 pub fn load_scenario_name_from_spec(spec: usize) {
-    name_from_file(&gobj::gLoadScenarioName, spec)
+    name_from_file(gobj::LoadName::Scenario, spec)
 }
 
 /// The same of the scenario intro's file (`EEScratch<FSFileSpec>(kScratchScenario)`).
@@ -1752,57 +1730,58 @@ pub fn rc_si_get_scenario() -> u32 {
 }
 
 // The campaign editor uses the same record for text edits, scenario lists and save/load.
-use crate::campaign_host::{editor_string, EditorField};
+use crate::campaign::{field_text, set_field, Field as EditorField};
+use crate::campaign_host::editor_campaign;
 
 pub fn cem_set_name(t: EeScreensShimText) {
-    str_direct::assign_shim_text(editor_string(EditorField::Name), t)
+    set_field(editor_campaign(), EditorField::Name, t.bytes())
 }
 pub fn cem_set_author(t: EeScreensShimText) {
-    str_direct::assign_shim_text(editor_string(EditorField::AuthorName), t)
+    set_field(editor_campaign(), EditorField::AuthorName, t.bytes())
 }
 pub fn cem_set_email(t: EeScreensShimText) {
-    str_direct::assign_shim_text(editor_string(EditorField::AuthorEmail), t)
+    set_field(editor_campaign(), EditorField::AuthorEmail, t.bytes())
 }
 pub fn cem_set_background(t: EeScreensShimText) {
-    str_direct::assign_shim_text(editor_string(EditorField::Background), t)
+    set_field(editor_campaign(), EditorField::Background, t.bytes())
 }
 pub fn cem_set_civilization(t: EeScreensShimText) {
-    str_direct::assign_shim_text(editor_string(EditorField::RequiredCiv), t)
+    set_field(editor_campaign(), EditorField::RequiredCiv, t.bytes())
 }
 pub fn cem_set_description(t: EeScreensShimText) {
-    str_direct::assign_shim_text(editor_string(EditorField::Description), t)
+    set_field(editor_campaign(), EditorField::Description, t.bytes())
 }
 pub fn cem_set_password(t: EeScreensShimText) {
-    str_direct::assign_shim_text(editor_string(EditorField::Password), t)
+    set_field(editor_campaign(), EditorField::Password, t.bytes())
 }
 
 /// `CEC.SetDirectory(gStartupDirectory + "data\\")`.
 pub fn cem_set_directory() {
     let mut d = ee_base::ustring::startup_path(true).bytes().to_vec();
     d.extend_from_slice(b"data\\");
-    str_direct::assign_shim_text(editor_string(EditorField::Directory), EeScreensShimText::of(&d));
+    set_field(editor_campaign(), EditorField::Directory, &d);
 }
 
 pub fn cem_name(o: EeScreensShimOut) {
-    str_direct::out_wide(o, editor_string(EditorField::Name))
+    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::Name))
 }
 pub fn cem_author(o: EeScreensShimOut) {
-    str_direct::out_wide(o, editor_string(EditorField::AuthorName))
+    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::AuthorName))
 }
 pub fn cem_email(o: EeScreensShimOut) {
-    str_direct::out_wide(o, editor_string(EditorField::AuthorEmail))
+    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::AuthorEmail))
 }
 pub fn cem_background(o: EeScreensShimOut) {
-    str_direct::out_wide(o, editor_string(EditorField::Background))
+    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::Background))
 }
 pub fn cem_civilization(o: EeScreensShimOut) {
-    str_direct::out_wide(o, editor_string(EditorField::RequiredCiv))
+    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::RequiredCiv))
 }
 pub fn cem_description(o: EeScreensShimOut) {
-    str_direct::out_wide(o, editor_string(EditorField::Description))
+    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::Description))
 }
 pub fn cem_password(o: EeScreensShimOut) {
-    str_direct::out_wide(o, editor_string(EditorField::Password))
+    o.0.extend_from_slice(&field_text(editor_campaign(), EditorField::Password))
 }
 
 // ---- the debug sound panel's unit (`EEScratch<EEComplexUnit*>(kScratchDsuUnit)`): its records read in place (LLE/UI

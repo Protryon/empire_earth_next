@@ -986,11 +986,10 @@ pub fn pc_load(chunk: P, file: Pf) -> i32 {
     if r != PF_OK {
         return r as i32;
     }
-    let description = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
+    let mut description = ee_base::ustring::OwnedUString(EeUStringObj::new());
     let mut i = 0;
     while i < count && r == PF_OK {
-        // SAFETY: a live string and the load's live file
-        r = super::ustring_load_file(super::wstr::narrow::state(description.0), file.0) as _;
+        r = load_header_text(&mut description, file);
         if r != PF_OK {
             i += 1;
             continue;
@@ -998,8 +997,7 @@ pub fn pc_load(chunk: P, file: Pf) -> i32 {
         let mut value: u32 = 0;
         r = file.read_ulong(&mut value);
         if r == PF_OK {
-            let bytes = super::wstr::narrow::bytes(description.0);
-            set.push(&bytes, value);
+            set.push(description.bytes(), value);
         }
         i += 1;
     }

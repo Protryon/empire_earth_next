@@ -508,9 +508,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     }
     players_resize(1);
     tail(st).mNumPlayersMade = 1;
-    let mut world_name = ee_base::ustring::EeUWideStringObj::from_bytes(b"World");
-    player_set(0, super::player_alloc::new(super::player_alloc::NewKind::Human, &world_name as *const _ as P, 0));
-    wstr::free_wide(&mut world_name);
+    player_set(0, super::player_alloc::new(super::player_alloc::NewKind::Human, wstr::WStr::from_text(b"World").0, 0));
     let mut player_id: u32 = 1;
     let mut color: u32 = 0;
     let mut engines = [-1 as i32; 16];
@@ -681,7 +679,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             opts(opt).mEpochStart,
             &rmap_players,
             local_index as u32,
-            generator.as_ref().map_or(core::ptr::null(), |name| name.as_ptr()),
+            generator.as_ref().map_or(&[][..], |name| name.as_bytes()),
             seed as u32,
             map,
             &mut place,

@@ -309,7 +309,7 @@ pub fn random_of(physics: usize) -> *mut ee_base::random::EeURandom {
 }
 
 fn random_ref<'a>(physics: usize) -> &'a mut ee_base::random::EeURandom {
-    crate::gamecpp::records::at_head_mut(random_of(physics) as usize, 0)
+    &mut crate::gamecpp::records::physics_obj(physics).random
 }
 
 /// `mRandom.Generate()` (was EEPhysics.cpp's `ee_rtsphyscpp_random`).

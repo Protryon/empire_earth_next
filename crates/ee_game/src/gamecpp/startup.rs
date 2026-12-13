@@ -390,7 +390,12 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool 
         ee_gamecpp_startup_thread_fp();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let window = crate::screens::obj_direct::game_window_os(crate::screens::obj_direct::game_window());
-        let r = exec_startup(StartupCmd::InitInput(window != 0, super::globals::have!(gResource)));
+        let r = i64::from(ee_base::input::system::initialize_globals(
+            window != 0,
+            super::globals::have!(gResource),
+            100,
+            250,
+        ));
         verify(r == KESE_OK, 823);
         ee_gamecpp_startup_thread_fp();
         if !ee_gamecpp_startup_sounds() {
@@ -418,8 +423,8 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool 
 /// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
 /// objects and the layout font measurements. Register graphics shutdown.
 pub fn ee_gamecpp_startup_graphics() {
-    super::app_direct_ops::new_texture_manager();
-    verify(crate::gamecpp::globals::have!(gTextureManager), 1332);
+    super::texture_manager::start();
+    verify(super::texture_manager::current().is_some(), 1332);
     ee_gamecpp_startup_video_mode(640, 480, (crate::gamecpp::records::settings().mGameBitDepth as i64) as u32, true);
     super::app_direct_ops::window_resize(640, 480);
     // kPixelFormatZPrefer16
@@ -495,6 +500,33 @@ pub fn ee_gamecpp_startup_unload_media() {
     ee_render::gfx::shadows::ee_gfx_ground_shadows_release(super::ro_raster::ee_gamecpp_ro_raster());
 }
 
+// Searches can touch an archive's file cursor. Serialize these lookups with
+// archive additions and replacement of the game's reference to the path.
+pub(super) static DATA_PATH_ACCESS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// No reference to the active search path may escape the lookup.
+pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::EeFsPath) -> R) -> Option<R> {
+    let _guard = DATA_PATH_ACCESS.lock().unwrap();
+    let handle = super::globals::get!(gDataPath);
+    if handle.is_null() {
+        return None;
+    }
+    // SAFETY: only path_object_from publishes a non-null gDataPath. The
+    // game's reference cannot be replaced or released under this lock.
+    let path = super::cppobj_counted::<ee_base::fs::path_obj::EeFsPath>(handle as usize);
+    Some(read(unsafe { &*path }))
+}
+
+fn replace_data_path(path: *mut core::ffi::c_void) {
+    let old = {
+        let _guard = DATA_PATH_ACCESS.lock().unwrap();
+        super::globals::swap!(gDataPath, path)
+    };
+    if !old.is_null() {
+        super::release_counted(old as usize);
+    }
+}
+
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
 pub fn ee_gamecpp_startup_set_data_paths() {
     super::app_direct::managers_set_path();
@@ -520,19 +552,12 @@ pub fn ee_gamecpp_startup_data_paths() {
         let archive = super::OwnedPtr::new(file_archive::create(Some(&archive_file.0)), file_archive::delete);
         file_archive::with(archive.0, |a| data.add_archive(a, true));
     }
-    let data = ee_base::fs::path_obj::path_object_from(data);
-    let old = super::globals::swap!(gDataPath, data);
-    if !old.is_null() {
-        super::release_counted(old as usize);
-    }
+    replace_data_path(ee_base::fs::path_obj::path_object_from(data));
 }
 
 /// Give up the game’s path reference once, even after a partial startup.
 pub(crate) fn release_data_path() {
-    let old = super::globals::swap!(gDataPath, core::ptr::null_mut());
-    if !old.is_null() {
-        super::release_counted(old as usize);
-    }
+    replace_data_path(core::ptr::null_mut());
 }
 
 fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle {
@@ -702,37 +727,9 @@ pub fn ee_gamecpp_startup_menu_screen() {
 
 /// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
 /// destroyed, the render objects and the texture and model managers deleted.
-enum StartupCmd {
-    InitInput(bool, bool),
-    GraphicsShutdown,
-    TexmanRefreshAll,
-}
-
-fn exec_startup(cmd: StartupCmd) -> i64 {
-    // SAFETY: the live startup/shutdown texture manager
-    unsafe {
-        match cmd {
-            StartupCmd::InitInput(has_window, has_resource) => {
-                i64::from(ee_base::input::system::initialize_globals(has_window, has_resource, 100, 250))
-            }
-            StartupCmd::GraphicsShutdown => {
-                ee_render::model_cache::cache().remove_all();
-                let tm =
-                    *(super::globals::get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
-                ee_render::ge::texobj::ee_ge_texman_remove_all(tm);
-                0
-            }
-            StartupCmd::TexmanRefreshAll => {
-                let tm =
-                    *(super::globals::get!(gTextureManager) as *const *mut ee_render::ge::texobj::EeGeTextureManager);
-                ee_render::ge::texobj::ee_ge_texman_refresh_all(tm) as i64
-            }
-        }
-    }
-}
-
 pub fn ee_gamecpp_startup_graphics_shutdown() {
-    exec_startup(StartupCmd::GraphicsShutdown);
+    ee_render::model_cache::cache().remove_all();
+    super::texture_manager::clear();
     super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
     super::app_direct_ops::screen_release_window();
     *HEIGHTS.lock().unwrap() = LayoutHeights::default();
@@ -740,7 +737,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     super::app_direct_ops::delete_game_window();
     ee_render::gfx::effect_batch::release_vertices();
     super::rast::rast().deactivate();
-    super::app_direct_ops::delete_texture_manager();
+    super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     ee_render::model_cache::cache().remove_all();
 }
@@ -861,7 +858,7 @@ pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bo
     super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
     super::app_direct_ops::mouse_set_window_bounds();
     mouse_load_current_screen();
-    let r = exec_startup(StartupCmd::TexmanRefreshAll);
+    let r = i64::from(super::texture_manager::refresh());
     verify(r == KESE_OK, 3070);
     super::db_media::ee_gamecpp_db_button_reload();
     if had_pointer {
@@ -924,13 +921,13 @@ pub fn ee_gamecpp_startup_display() -> bool {
     let valid = |bits: i32| bits == 32 || bits == OTHER_DEPTH;
     let s = crate::gamecpp::records::settings();
     if !valid(s.mGameBitDepth)
-        || (s.mGameBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Display, true))
+        || (s.mGameBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Display, s.mScreenID as u32))
     {
         s.mGameBitDepth = OTHER_DEPTH;
     }
     let s = crate::gamecpp::records::settings();
     if !valid(s.mTextureBitDepth)
-        || (s.mTextureBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Texture, true))
+        || (s.mTextureBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Texture, s.mScreenID as u32))
     {
         s.mTextureBitDepth = OTHER_DEPTH;
     }
@@ -1334,7 +1331,7 @@ const TABLES_3: [TableLoad; 12] = [
 /// EEInitializeDatabase: the rules and every db table in start-up order, the user folders (campaigns, saved games,
 /// scenarios, users) made, the ambient sounds loaded, the game pools sized and the database shutdown registered.
 pub fn ee_gamecpp_startup_database() {
-    super::db_text::ee_gamecpp_db_load_rules(crate::gamecpp::globals::get!(gDataPath));
+    super::db_text::ee_gamecpp_db_load_rules();
     let mut k = 0usize;
     for (load, line) in TABLES_1 {
         load_table(k, load, line);
@@ -1472,10 +1469,7 @@ pub fn ee_gamecpp_startup_delete_game_objects() {
     mouse_release_current();
     super::mouse_delete();
     super::world::clear_g_world();
-    if crate::gamecpp::globals::have!(gMiniMap) {
-        super::app_direct_ops::minimap_delete();
-        super::globals::set!(gMiniMap, core::ptr::null_mut());
-    }
+    crate::rts::minimap::remove();
     crate::gamecpp::sim_calls::ae_clear(false);
     crate::gamecpp::sim_calls::game_state_clear();
     ee_sim::rmap::object::ee_rmap_generators_clear();

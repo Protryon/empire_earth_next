@@ -453,11 +453,6 @@ pub fn ee_units_script_delete_all() {
     delete_all()
 }
 
-/// The NUL-terminated name of an action id ("" unknown), static.
-pub fn ee_units_script_action_name(id: u32) -> *const std::ffi::c_char {
-    action_name(id).as_ptr().cast()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -7,7 +7,6 @@ use core::ffi::c_void;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
 
@@ -254,13 +253,7 @@ pub(crate) fn seax(
             let uid = rec::with_unit(p as usize, |unit| unit.rts.mUnitID);
             crate::gamecpp::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageAddUnitToSelectedGroup as u8,
-                &[crate::gamecpp::mrecord::EeGamecppMrValue {
-                    integer: uid as i64,
-                    floats: [0.0; 3],
-                    is_float: false,
-                    string: core::ptr::null(),
-                    list: None,
-                }],
+                &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(uid as i64)],
             ) as isize
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_NEW_UNSELECT_ALL => {
@@ -438,7 +431,7 @@ pub(crate) fn seax(
         }
         EE_SCREENS_SEAX_MINIMAP_UPDATE => {
             #[cfg(not(test))]
-            crate::screens::mini_map_calls::ffi::ee_screens_mm_update(g::get!(gMiniMap) as usize);
+            crate::screens::mini_map_calls::ffi::ee_screens_mm_update();
             0
         }
         EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::screens::cpp_events::screen_event(iv(0) as u32, 0, 0) as isize,

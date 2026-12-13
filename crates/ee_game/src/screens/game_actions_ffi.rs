@@ -362,7 +362,7 @@ fn record_case(key: u32, p: usize, i: &[i64; 8], f: &mut [f32; 8]) -> Option<i64
             0
         }
         (EE_SCREENS_GA_OP_MINI_MAP, EE_SCREENS_GA_MM_REFRESH) => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(get!(gMiniMap));
+            crate::gamecpp::minimap::ee_gamecpp_minimap_refresh();
             0
         }
         // the class table's size; the world's unit i0; a unit referenced, released (the game's shared cases)
@@ -453,7 +453,7 @@ impl GaHost for Host {
         ty: i32,
         kind: u8,
     ) -> usize {
-        crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(rect, ty, kind) as usize
+        crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(rect, ty, kind)
     }
 
     fn op(&mut self, op: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {

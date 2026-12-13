@@ -112,7 +112,7 @@ pub fn ee_gamecpp_wa_render_scene() {
     if let Some(render) = render {
         draw_water(render);
     }
-    draw_effect_queue(6);
+    super::effect_queues_draw(6);
     scene(|s| s.alpha_ref = alpha_ref);
 }
 
@@ -154,11 +154,6 @@ fn wa_water_frame(mesh: &TerrainRender) {
 
 // ---- EEROGroundShadows
 
-fn draw_effect_queue(kind: u32) {
-    // SAFETY: live graphics thread effect queues
-    super::effect_queues_draw(kind);
-}
-
 /// The snapshot mesh's water information at a tile (-1 off the map).
 fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
     let terrain = snapshot().terrain();
@@ -171,7 +166,7 @@ fn gs_tile_water(_: *mut c_void, x: u32, y: u32) -> i32 {
 fn gs_effects(_: *mut c_void) {
     // flush recorded ground shadows before the effects' ground queue (queue 2)
     super::ro_models::scene_shadows(false);
-    draw_effect_queue(2);
+    super::effect_queues_draw(2);
 }
 
 /// EEROGroundShadows::RenderScene: the static shadows and the unit shadows (when ground shadows are on; not the
@@ -596,7 +591,7 @@ fn te_draw(_: *mut c_void) {
 
 fn te_effects(_: *mut c_void) {
     // SAFETY: the graphics thread's frame
-    draw_effect_queue(4);
+    super::effect_queues_draw(4);
 }
 
 /// EEROTerrain::RenderScene: the terrain pass (with its highlights, grid, grid runs and 3D polylines) and the ground

@@ -354,7 +354,10 @@ pub(crate) fn stream_io(file: u64, io: ee_sim::scenario::entry::EeScenarioStream
         Io::LoadString(s) => {
             #[cfg(not(test))]
             {
-                super::uwide_file_io(s.rec.cast(), file as usize, false)
+                let Some(record) = s.as_record_mut() else {
+                    return ee_base::fs::status::FAILED;
+                };
+                ee_base::ustring::uwstring_load(record, &mut CppFile(file as *mut _))
             }
             #[cfg(test)]
             {
@@ -365,7 +368,10 @@ pub(crate) fn stream_io(file: u64, io: ee_sim::scenario::entry::EeScenarioStream
         Io::SaveString(s) => {
             #[cfg(not(test))]
             {
-                super::uwide_file_io(s.rec.cast(), file as usize, true)
+                let Some(record) = s.as_record() else {
+                    return ee_base::fs::status::FAILED;
+                };
+                ee_base::ustring::uwstring_save(record, &mut CppFile(file as *mut _))
             }
             #[cfg(test)]
             {
@@ -421,7 +427,7 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
             }
             let ph = crate::gamecpp::records::physics_obj(physics as P);
             if op == EE_SCENARIO_CAP_SEED {
-                return ph.random[0] as i64;
+                return ph.random.seed as i64;
             }
             if op == EE_SCENARIO_CAP_SET_LAST_SUM {
                 ph.members.mLastOutOfSynchChecksum = a as u32;

@@ -343,8 +343,8 @@ fn format_into(out: P, format: &[u8], args: &[&[u8]]) {
 }
 
 /// `sprintf(out, format, (const char*)arg)` (three live strings).
-fn format_s(out: P, format: P, arg: P) {
-    format_into(out, &wstr::bytes(format), &[&wstr::bytes(arg)]);
+fn format_s(out: P, format: P, arg: &[u8]) {
+    format_into(out, &wstr::bytes(format), &[arg]);
 }
 
 /// The chat texts EE_NETMSG_OP_CHAT_TEXT and EE_NETMSG_WACT_SHOW_CHAT name by index (ee/EEStringIDs.h:
@@ -384,7 +384,7 @@ fn civ_upgrades_purchased(m: P) {
     let apply = if md::can_buy_civilization() { !psaved(pl).mCivUpgradesPurchased } else { true };
     if apply {
         // name = m->mString
-        wstr::assign_from(name.0, super::mrecord::string(m));
+        wstr::assign(name.0, &super::mrecord::string(m));
         if get_i32(m, 2) != 0 {
             res(&name, get_i32(m, 2) as i64);
         }
@@ -419,11 +419,11 @@ fn civ_upgrades_requested(m: P) {
 }
 
 /// A player's civilization upgrade request (was EECBRequestUpgrades' C++ context, EECivFileContext, until game core
-/// round 26): the player and its index, the request's name (the record's string, read in place) and upgrades.
+/// round 26): the player and its index, the request's name snapshot and upgrades.
 struct CivRequest {
     index: u8,
     player: P,
-    name: P,
+    name: std::sync::Arc<[u8]>,
     upgrades: Vec<u32>,
 }
 
@@ -434,7 +434,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
             "civ request op {op}: no C++ in the tests ({}, {}, {}, {})",
             self.index,
             self.player,
-            self.name,
+            self.name.len(),
             self.upgrades.len()
         )
     }
@@ -453,8 +453,8 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 r.value = (Ffi.civf_custom_civs() || Ffi.civf_scenario_game() || Ffi.civf_in_scenario_editor()) as i64
             }
             EE_TECH_CIVF_OP_STATE => {
-                r.text = wstr::bytes(self.name);
-                r.characters = wstr::len(self.name) as u32;
+                r.text = self.name.to_vec();
+                r.characters = ee_base::plat_core::utf8::char_len(&self.name) as u32;
                 r.upgrades = self.upgrades.clone();
             }
             EE_TECH_CIVF_OP_CAN_AFFORD_ALL => {
@@ -466,7 +466,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(&self.upgrades));
                 let message = new_record(
                     ee_sim::message_ids::EEMessageID::kMessageCivUpgradesPurchased as u8,
-                    &[V::integer(i64::from(self.index)), V::integer(a as i32 as i64), list, V::string(self.name)],
+                    &[V::integer(i64::from(self.index)), V::integer(a as i32 as i64), list, V::string(&self.name)],
                 );
                 if Ffi.civf_multiplayer() {
                     Ffi.civf_send(message);
@@ -486,7 +486,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 let format = super::records::ref_of(scratch(S::kScratchCFFormat)).as_bytes().to_vec();
                 let names = [
                     crate::gamecpp::player_name(self.player),
-                    wstr::bytes(self.name),
+                    self.name.to_vec(),
                     crate::gamecpp::player_name(current()),
                 ];
                 use crate::screens::editor_selt::{c_format, EeScreensSeltArg};
@@ -579,7 +579,7 @@ fn load_main_screen(m: P) {
                 super::mrecord::EeGamecppMrValue::integer(super::records::g_fields().mCurrentPlayer as i64),
             ],
         );
-        super::net::global().local_input(response as *mut c_void, MSG_SLOT_SERVER);
+        super::net::global().local_input(response, MSG_SLOT_SERVER);
     }
 }
 
@@ -591,7 +591,7 @@ fn load_or_save_game(m: P) {
     let result;
     if get_byte(m, 1) != 0 && crate::gamecpp::net::global().is_server() && !super::cheats::multiplayer_session() {
         res(&format, IDS_LOADING);
-        format_s(text.0, format.0, super::mrecord::string(m));
+        format_s(text.0, format.0, &super::mrecord::string(m));
         chat(text.0, 0);
         result = with_save_names(m, |name, directory| {
             super::persist_save::ee_gamecpp_ps_load_from_directory(name, true, get_bool(m, 2), directory, true)
@@ -603,9 +603,9 @@ fn load_or_save_game(m: P) {
         crate::lle::nemsg::set_originating_slot(response, prts(current()).mSlot);
         ee_net::net::ffi_server::ee_net_sv_log_response(super::net::global().server, response);
     } else {
-        crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m as *mut c_void);
+        crate::physics::ee_physics_queue_message(super::globals::get!(gPhysics), m);
         res(&format, IDS_SAVING_GAME_AS);
-        format_s(text.0, format.0, super::mrecord::string(m));
+        format_s(text.0, format.0, &super::mrecord::string(m));
         chat(text.0, 0);
         result = 0;
     }
@@ -698,11 +698,9 @@ fn unload_transport(goal: P) -> P {
     ) as P
 }
 
-/// `f(UString(m->mString), UString("data\\Saved Games\\"))`: the record's file name and the saved games'
-/// directory as C++ `UString`s, for the saved games' load and save.
-fn with_save_names(m: P, f: impl FnOnce(*const c_void, *const c_void) -> i32) -> i32 {
-    let name = wstr::bytes(super::mrecord::string(m));
-    wstr::with_ustrings(&name, b"data\\Saved Games\\", f)
+/// Borrow the requested file name and the fixed saved-game directory for the duration of the request.
+fn with_save_names(m: P, f: impl FnOnce(&[u8], &[u8]) -> i32) -> i32 {
+    f(&super::mrecord::string(m), b"data\\Saved Games\\")
 }
 
 /// `pl->mEvents.AddEvent(U2DPoint<long>(x, y), kind, from, text, force)`.
@@ -735,7 +733,7 @@ fn saved_group_select(m: P) {
                 crate::gamecpp::gameops_direct::un_position(unit, &[ptr(&mut location)], &[]);
                 super::camera_io::set_changed();
                 super::camera_io::set_location(&location, false, true);
-                super::minimap::ee_gamecpp_minimap_refresh(super::globals::get!(gMiniMap));
+                super::minimap::ee_gamecpp_minimap_refresh();
                 crate::gamecpp::globals::set!(gCameraFollowing, false);
             }
             if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
@@ -875,8 +873,7 @@ pub fn msg_body(index: i64, m: P) {
 /// The saved game's request (the old EEMLoadOrSaveGame::LoadOrSave; EEPhysics::ServeLoadSaveRequests): the game
 /// saved under the requested name, the auto-saves rotated for an auto-save, the mouse restored and an error box
 /// shown on failure; the request's tick.
-pub fn ee_gamecpp_msg_load_or_save(m: *mut c_void) -> i32 {
-    let m = m as P;
+pub fn ee_gamecpp_msg_load_or_save(m: P) -> i32 {
     let position = md::mouse_position();
     md::system_mouse_buffered(false);
     let result = with_save_names(m, |name, directory| {
@@ -1022,7 +1019,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             let message =
                 crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.mLoadState = 0);
-            super::net::global().local_input(message as *mut c_void, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE);
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
         }
         EE_NETMSG_WACT_CLEAR_SEND_TO_SLOTS => {
@@ -1046,10 +1043,10 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
                 &[super::mrecord::EeGamecppMrValue::integer(0)],
             );
-            super::net::global().local_input(message as *mut c_void, MSG_SLOT_NONE);
+            super::net::global().local_input(message, MSG_SLOT_NONE);
         }
         EE_NETMSG_WACT_CHAT_LOG => {
-            let text = wstr::bytes(super::mrecord::string(m));
+            let text = super::mrecord::string(m);
             crate::game_log::ee_game_log_chat(prts(a).mPlayerID as u32, &text);
         }
         EE_NETMSG_WACT_SHOW_CHAT => {
@@ -1064,7 +1061,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
                 wstr::append(kind.0, b" ");
             }
             let mut line = wstr::bytes(kind.0);
-            line.extend_from_slice(&wstr::bytes(super::mrecord::string(m)));
+            line.extend_from_slice(&super::mrecord::string(m));
             wstr::add_chat_player_line(a, &line);
             let sound = if a != b {
                 crate::gamecpp::gameops_direct::sound_object_get(0, &[SOUND_INCOMING_CHAT], &[]) as usize
@@ -1076,7 +1073,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             }
         }
         EE_NETMSG_WACT_LAST_CHAT => {
-            md::scenario_set_last_chat(super::mrecord::string(m));
+            md::scenario_set_last_chat(&super::mrecord::string(m));
         }
         EE_NETMSG_WACT_TRIBUTE_TEXT => {
             // "<you tribute> <to> " (viewer 1) or "<from> <tributes you> ", the amounts
@@ -1365,7 +1362,7 @@ pub fn msg_player_act(i: &[i64], pl: P) {
         EE_NETMSG_PACT_SEES_ALL => {
             prts(pl).mSeesAll = !prts(pl).mSeesAll;
             if pl == current() {
-                super::minimap::ee_gamecpp_minimap_redraw(super::globals::get!(gMiniMap));
+                super::minimap::ee_gamecpp_minimap_redraw();
             }
         }
         EE_NETMSG_PACT_INCREMENT_EPIC => {

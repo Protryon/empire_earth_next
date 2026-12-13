@@ -1,15 +1,12 @@
-//! The minimap owns its CPU layers, camera geometry, terrain lock and battle flags.
+//! The minimap owns its CPU layers, camera geometry, and battle flags.
 //! The graphics thread builds its GPU image from those same layers.
 
 use ee_base::math::types::{Ge2DPoint, GeTransformation};
 
-use ee_sim::units::obj_fields::EeCxxPlayer;
-use ee_sim::world::cxx::EeCxxMap;
-
 use crate::app::minimap::EeAppMiniMap;
 
-use ee_base::ts::safe::OwnedSection;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::ThreadId;
 
 /// World state shared by the minimap renderer and game simulation.
 #[allow(non_snake_case)]
@@ -21,27 +18,23 @@ pub struct EeRtsMiniMapFields {
     pub mCorner2: Ge2DPoint,
     pub mCorner3: Ge2DPoint,
     pub layers: Box<EeAppMiniMap>,
-    /// the viewing player (`RTSPlayer` is EEPlayer; EEMiniMap's constructor passes gGameState's player)
-    pub mViewingPlayer: *mut EeCxxPlayer,
     /// the 0x40 x 0x40 battle-flag grid (Rust's allocation)
     pub mBattleFlags: Option<Box<[u8; FLAGS_BYTES]>>,
-    pub mTerrainCriticalSection: Arc<OwnedSection>,
     /// the battle grid's row length and height (0x40)
     pub mBattleFlagsWidth: i32,
     pub mBattleFlagsHeight: i32,
     /// The active flare in world coordinates.
     pub mU1216C: Ge2DPoint,
     /// SetMap's map (RefreshView refreshes only with one)
-    pub mL12174: *mut EeCxxMap,
+    pub has_map: bool,
     pub mB12185: bool,
 }
 
 const FLAGS_BYTES: usize = 64 * 64;
 
 impl EeRtsMiniMapFields {
-    pub(crate) fn new(player: *mut EeCxxPlayer) -> Self {
+    fn new() -> Self {
         Self {
-            mViewingPlayer: player,
             mBattleFlags: Some(Box::new([0; FLAGS_BYTES])),
             mBattleFlagsWidth: 64,
             mBattleFlagsHeight: 64,
@@ -50,13 +43,76 @@ impl EeRtsMiniMapFields {
     }
 }
 
-/// The live map is installed and removed under the game frame guard.
-/// Read only owned results and never retain the map across host calls.
+// Each world gets a separate owner. A callback can close or replace the world
+// without invalidating its in-flight map or restoring it over a newer one.
+static ACTIVE: Mutex<Option<Arc<Owner>>> = Mutex::new(None);
+
+struct Owner {
+    state: Mutex<State>,
+    ready: Condvar,
+}
+
+enum State {
+    Available(Box<EeRtsMiniMapFields>),
+    Busy(ThreadId),
+}
+
+struct Loan<'a> {
+    owner: &'a Owner,
+    map: Option<Box<EeRtsMiniMapFields>>,
+}
+
+impl Drop for Loan<'_> {
+    fn drop(&mut self) {
+        *self.owner.state.lock().unwrap() = State::Available(self.map.take().unwrap());
+        self.owner.ready.notify_one();
+    }
+}
+
+impl Owner {
+    fn new() -> Self {
+        Self { state: Mutex::new(State::Available(Box::new(EeRtsMiniMapFields::new()))), ready: Condvar::new() }
+    }
+
+    fn visit<R>(&self, visit: impl FnOnce(&mut EeRtsMiniMapFields) -> R) -> Option<R> {
+        let thread = std::thread::current().id();
+        let mut state = self.state.lock().unwrap();
+        while let State::Busy(writer) = *state {
+            // A nested call on the same thread cannot borrow the map twice.
+            if writer == thread {
+                return None;
+            }
+            state = self.ready.wait(state).unwrap();
+        }
+        let State::Available(map) = std::mem::replace(&mut *state, State::Busy(thread)) else { unreachable!() };
+        drop(state);
+        // No lock spans terrain, unit or renderer callbacks. Return the map even on unwind.
+        let mut loan = Loan { owner: self, map: Some(map) };
+        loan.map.as_deref_mut().map(visit)
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn install() {
+    let next = Arc::new(Owner::new());
+    *ACTIVE.lock().unwrap() = Some(next);
+}
+
+pub(crate) fn remove() {
+    ACTIVE.lock().unwrap().take();
+}
+
+pub(crate) fn installed() -> bool {
+    ACTIVE.lock().unwrap().is_some()
+}
+
+pub(crate) fn with_map_mut<R>(visit: impl FnOnce(&mut EeRtsMiniMapFields) -> R) -> Option<R> {
+    let owner = ACTIVE.lock().unwrap().clone()?;
+    owner.visit(visit)
+}
+
 pub(crate) fn with_map<R>(read: impl FnOnce(&EeRtsMiniMapFields) -> R) -> Option<R> {
-    let map = crate::gamecpp::globals::get!(gMiniMap).cast::<EeRtsMiniMapFields>();
-    // SAFETY: MiniMapCreate installs a boxed map and MiniMapDelete clears
-    // the slot before freeing it. The world/UI frame excludes deletion.
-    unsafe { map.as_ref() }.map(read)
+    with_map_mut(|map| read(map))
 }
 
 /// `GETransformation::Apply(const GE2DPoint&, GE2DPoint&)` (the header's inline arithmetic, in its order).
@@ -95,23 +151,52 @@ mod tests {
     }
 
     fn record() -> EeRtsMiniMapFields {
-        let mut map = EeRtsMiniMapFields::new(core::ptr::null_mut());
+        let mut map = EeRtsMiniMapFields::new();
         map.layers.map_to_cell = identity();
         map
     }
 
     #[test]
-    fn a_new_map_owns_its_pixels_and_drops_the_lock_after_the_last_reader() {
+    fn a_new_map_owns_its_pixels_and_flags() {
         let map = record();
         assert!(map.mBattleFlags.as_ref().unwrap().iter().all(|&b| b == 0));
         assert_eq!((map.mBattleFlagsWidth, map.mBattleFlagsHeight), (64, 64));
         assert!(map.layers.cell_pixels.iter().all(|&cell| cell == 0xf000));
-        let terrain = Arc::downgrade(&map.mTerrainCriticalSection);
-        let guard = map.mTerrainCriticalSection.lock();
-        drop(map);
-        assert!(terrain.upgrade().is_some());
-        drop(guard);
-        assert!(terrain.upgrade().is_none());
+    }
+
+    #[test]
+    fn exclusive_loans_reject_recursion_and_restore_the_map_after_unwind() {
+        let owner = Owner::new();
+        owner
+            .visit(|map| {
+                map.has_map = true;
+                assert!(owner.visit(|_| ()).is_none());
+            })
+            .unwrap();
+        assert!(std::panic::catch_unwind(|| owner.visit(|_| panic!("interrupted"))).is_err());
+        assert_eq!(owner.visit(|map| map.has_map), Some(true));
+    }
+
+    #[test]
+    fn readers_wait_for_the_complete_update_without_holding_the_state_mutex() {
+        let owner = Owner::new();
+        let (ready, started) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            let mut reader = None;
+            owner
+                .visit(|map| {
+                    assert!(owner.state.try_lock().is_ok());
+                    map.layers.width = 80;
+                    reader = Some(scope.spawn(|| {
+                        ready.send(()).unwrap();
+                        owner.visit(|m| (m.layers.width, m.layers.height))
+                    }));
+                    started.recv().unwrap();
+                    map.layers.height = 120;
+                })
+                .unwrap();
+            assert_eq!(reader.unwrap().join().unwrap(), Some((80, 120)));
+        });
     }
 
     #[test]

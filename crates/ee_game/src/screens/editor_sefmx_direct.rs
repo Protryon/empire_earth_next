@@ -10,7 +10,7 @@ use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::GeTransformation;
 
-use crate::gamecpp::globals::{get, set};
+use crate::gamecpp::globals::set;
 use crate::screens::editor_form::*;
 use crate::screens::editor_sefmx::*;
 use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
@@ -100,12 +100,10 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         _ if op == seelx(EE_SCREENS_SEELX_MOUSE_X) => f[0] = crate::gamecpp::msg_direct::mouse_position().x,
         _ if op == seelx(EE_SCREENS_SEELX_MOUSE_Y) => f[0] = crate::gamecpp::msg_direct::mouse_position().y,
         // ---- the mini map
-        EE_SCREENS_SEFMX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
-        EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
-        EE_SCREENS_SEFMX_MINIMAP_UPDATE => {
-            crate::screens::mini_map_calls::ffi::ee_screens_mm_update(get!(gMiniMap) as usize)
-        }
-        EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),
+        EE_SCREENS_SEFMX_MINIMAP => return Some(crate::rts::minimap::installed() as i32),
+        EE_SCREENS_SEFMX_MINIMAP_REFRESH_VIEW => crate::gamecpp::minimap::refresh_view(),
+        EE_SCREENS_SEFMX_MINIMAP_UPDATE => crate::screens::mini_map_calls::ffi::ee_screens_mm_update(),
+        EE_SCREENS_SEFMX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(),
         // ---- the units
         EE_SCREENS_SEFMX_UNIT_PLACED => {
             return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mTileNode.is_some()) as i32);
@@ -344,8 +342,8 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_CLEAR_B529066 => set!(gB529066, false),
         EE_SCREENS_SEUNX_CLEAR_FOLLOWING => set!(gCameraFollowing, false),
         EE_SCREENS_SEUNX_CLEAR_B529068 => set!(gB529068, false),
-        EE_SCREENS_SEUNX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
-        EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(get!(gMiniMap)),
+        EE_SCREENS_SEUNX_MINIMAP => return Some(crate::rts::minimap::installed() as i32),
+        EE_SCREENS_SEUNX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(),
         EE_SCREENS_SEUNX_REDRAW_ALL => {
             crate::frame::request_redraw();
         }
@@ -404,8 +402,8 @@ pub(crate) fn sepx(op: u32, p: [usize; 3]) -> Option<i32> {
     match op {
         EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0]),
         EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0]),
-        EE_SCREENS_SEPX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
-        EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),
+        EE_SCREENS_SEPX_MINIMAP => return Some(crate::rts::minimap::installed() as i32),
+        EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(),
         EE_SCREENS_SEPX_CIV_COUNT => return Some(ee_sim::tech::civ::ee_tech_civ_civilization_count() as i32),
         _ => return None,
     }

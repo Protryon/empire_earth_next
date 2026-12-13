@@ -73,16 +73,10 @@ pub const EE_UNITS_UC_AI_SCRIPT: i32 = 626;
 pub const EE_UNITS_UC_CLASS_FILL: i32 = 627;
 /// `class->mBehavior = EEUnitBehavior::sTable[record->mBehavior]`
 pub const EE_UNITS_UC_SET_CLASS_BEHAVIOR: i32 = 628;
-/// `EEDbFindFile(gDataPath, kDbObjectsFile, the file = NULL)`
-pub const EE_UNITS_UC_DB_FIND: i32 = 640;
+/// Load the compiled objects table. A nonzero result is the failing verification line.
+pub const EE_UNITS_UC_DB_LOAD: i32 = 643;
 /// `ESVERIFY_AT(b != 0, c)`
 pub const EE_UNITS_UC_VERIFY: i32 = 641;
-/// the file `!= NULL`
-pub const EE_UNITS_UC_DB_FILE: i32 = 642;
-/// `gDatabaseObjects.Load(the file)`
-pub const EE_UNITS_UC_DB_LOAD: i32 = 643;
-/// `delete the file`
-pub const EE_UNITS_UC_DB_DELETE: i32 = 644;
 /// `gDatabaseObjects.GetCount()`
 pub const EE_UNITS_UC_DB_COUNT: i32 = 645;
 /// `gDatabaseObjects.GetEntry(b)->mRecord`
@@ -226,14 +220,10 @@ pub fn construct<H: UcHost + ?Sized>(h: &mut H, class: u64, record: u64, is_comp
 /// unit type), the related classes linked, the unit-set flags set, the unit types sorted by name.
 pub fn create_unit_classes<H: UcHost + ?Sized>(h: &mut H) {
     let mut s = S { h, class: 0, unit: 0 };
-    let result = s.s(EE_UNITS_UC_DB_FIND);
-    s.bc(EE_UNITS_UC_VERIFY, i64::from(result == OK), 5710);
-    let file = s.s(EE_UNITS_UC_DB_FILE);
-    s.bc(EE_UNITS_UC_VERIFY, i64::from(file != 0), 5711);
-    let result = s.s(EE_UNITS_UC_DB_LOAD);
-    s.bc(EE_UNITS_UC_VERIFY, i64::from(result == OK), 5713);
-    if s.s(EE_UNITS_UC_DB_FILE) != 0 {
-        s.s(EE_UNITS_UC_DB_DELETE);
+    let status = s.s(EE_UNITS_UC_DB_LOAD);
+    if status != OK {
+        s.bc(EE_UNITS_UC_VERIFY, 0, status);
+        return;
     }
     // one class slot per unit type: as many as dbobjects has records, or the highest unit type + 1
     let mut slots = s.s(EE_UNITS_UC_DB_COUNT) as u32;

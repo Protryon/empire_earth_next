@@ -451,7 +451,7 @@ pub fn send_full_player_information(server: P, options: P) {
     };
     let name = wstr::bytes(sd::player_name_of(options));
     let info = super::mrecord::new_full_player(&player, &name);
-    handles(server).local_input(info as *mut c_void, SS_SLOT_NONE as u8);
+    handles(server).local_input(info, SS_SLOT_NONE as u8);
     super::msg_direct::ui_lobby_update_player(i64::from(player.mSlot), 8);
 }
 
@@ -487,7 +487,7 @@ pub fn send_ping_stat(server: P, player: i64, ping: f32) {
         ];
         let message =
             super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
-        handles(server).local_input(message as *mut c_void, 0xff);
+        handles(server).local_input(message, 0xff);
     }
     super::msg_direct::lobby_read_unlock();
 }
@@ -499,7 +499,7 @@ fn server_xfer_status(server: P, slot: u8, percent: u8, xfer_id: u32, status: u8
     // ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {player, percent, id, status}), kSlotNone)
     let values = [player as u8 as u32, percent as u32, xfer_id, status as u32];
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageXferStatus as u8, &values);
-    handles(s).local_input(message as *mut c_void, 0xff);
+    handles(s).local_input(message, 0xff);
 }
 
 // ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,

@@ -110,7 +110,7 @@ fn a_priest_stops_converting_an_ally() {
     update_conversion(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UCP_CLEAR_GOALS));
     assert_eq!(h.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_IDLE, 0)]);
-    assert!(!h.has(EE_UNITS_UCP_CONVERSION));
+    assert!(!h.has(EE_UNITS_UCP_WORK_TIMER_INT));
 }
 
 #[test]
@@ -124,15 +124,19 @@ fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
     update_conversion(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UCP_KEEP_HANDLE));
     assert_eq!(h.args(EE_UNITS_UCP_CONVERSION_EVENT), [(7, 0, 0)]);
-    assert!(!h.has(EE_UNITS_UCP_CONVERSION));
+    assert!(!h.has(EE_UNITS_UCP_WORK_TIMER_INT));
 }
 
 #[test]
-fn a_conversion_not_due_rewinds_the_work_timer() {
-    let mut h = Mock::default().answer(EE_UNITS_UCP_CONVERSION_TARGET, 7).answer(EE_UNITS_UCP_ENEMY_STATE, 1);
+fn a_conversion_not_due_advances_the_work_timer() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UCP_CONVERSION_TARGET, 7)
+        .answer(EE_UNITS_UCP_ENEMY_STATE, 1)
+        .answer(EE_UNITS_UCP_WORK_TIMER_INT, 60)
+        .float(EE_UNITS_UC_TICK_SECONDS, [0.125, 0.0, 0.0, 0.0]);
     update_conversion(&mut h, 1, 2);
-    // the host wrote no outcome: not due, timer 0
-    assert_eq!(h.args(EE_UNITS_UCP_SET_WORK_TIMER), [(0, 0, 0)]);
+    assert_eq!(h.args(EE_UNITS_UCP_SET_WORK_TIMER), [(0, 185, 0)]);
+    assert!(!h.has(EE_UNITS_UCP_RANDOM));
 }
 
 #[test]

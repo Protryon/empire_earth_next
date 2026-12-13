@@ -13,11 +13,11 @@ use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::ucg_ground::*;
 use ee_base::math::transform::RotationOrder;
-use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
+use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor;
 
 // ---- the statements (3000..3049)
-/// `memcpy(a, &::gWorld.mLine, sizeof(GE3DLine))` (its start, then its direction)
+/// Snapshot of the world view line.
 pub const EE_UNITS_UCG_WORLD_LINE: i32 = 3000;
 /// `f[0] = ::gWorld.GetMap()->mTerrainMesh.GetMeshZ(f[0], f[1])`
 pub const EE_UNITS_UCG_MESH_Z: i32 = 3001;
@@ -85,12 +85,9 @@ fn win_min(a: f32, b: f32) -> f32 {
 }
 
 fn world_line<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> Ge3DLine {
-    let mut words = [0.0f32; 6];
-    s.a(EE_UNITS_UCG_WORLD_LINE, addr(&mut words));
-    Ge3DLine {
-        start: Ge3DPoint { x: words[0], y: words[1], z: words[2] },
-        direction: GeVector { x: words[3], y: words[4], z: words[5] },
-    }
+    let mut out = Ge3DLine::default();
+    s.h.uc_typed(UcTypedOp::WorldLine { class: s.class, unit: s.unit, out: &mut out });
+    out
 }
 
 /// `theLine.SolveForZ(z, t, point)`: the point where it meets `z`, `point` unchanged when it runs parallel

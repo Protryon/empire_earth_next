@@ -197,17 +197,12 @@ pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
         EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
         EE_SCREENS_SETSX_CLEAR_FOLLOWING => crate::gamecpp::globals::set!(gCameraFollowing, false),
         EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
-        EE_SCREENS_SETSX_MINIMAP => return !minimap().is_null() as i32,
-        EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(minimap()),
+        EE_SCREENS_SETSX_MINIMAP => return crate::rts::minimap::installed() as i32,
+        EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(),
         EE_SCREENS_SETSX_REDRAW_ALL => redraw_all(),
         _ => {}
     }
     0
-}
-
-/// `gMiniMap`.
-fn minimap() -> *mut c_void {
-    crate::gamecpp::globals::get!(gMiniMap)
 }
 
 // ---------------------------------------------------------------------------------------- the effect screens

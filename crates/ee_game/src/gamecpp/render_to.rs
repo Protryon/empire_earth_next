@@ -58,12 +58,40 @@ fn world_line() -> Ge3DLine {
     super::records::g_rts().mLine
 }
 
+/// A viewport belongs to the rasterizer. A tiled capture instead receives one
+/// new GE reference, shared by the request and any outstanding render snapshots.
+#[derive(Clone, Default)]
+enum CaptureSurface {
+    #[default]
+    Empty,
+    Viewport(usize),
+    Created(Arc<super::OwnedPtr>),
+}
+
+impl CaptureSurface {
+    fn created(address: usize) -> Self {
+        if address == 0 {
+            Self::Empty
+        } else {
+            Self::Created(Arc::new(super::OwnedPtr::new(address, super::release_counted)))
+        }
+    }
+
+    fn address(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::Viewport(address) => *address,
+            Self::Created(owner) => owner.0,
+        }
+    }
+}
+
 /// Requests travel through the UI and graphics queues by ID. Rendering works
 /// on a local copy so no queue lock is held while drawing or waiting.
 #[derive(Clone)]
 pub(crate) struct ScreenCapture {
     pub(crate) width: i32,
-    pub(crate) surface: usize,
+    surface: CaptureSurface,
     pub(crate) post_game: bool,
     done: Option<Arc<ScopedEvent>>,
 }
@@ -78,7 +106,7 @@ impl ScreenCapture {
     pub(crate) fn request(width: i32) -> usize {
         static NEXT: AtomicUsize = AtomicUsize::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
-        captures().insert(id, Self { width, surface: 0, post_game: false, done: None });
+        captures().insert(id, Self { width, surface: CaptureSurface::Empty, post_game: false, done: None });
         id
     }
 
@@ -105,10 +133,14 @@ impl ScreenCapture {
     }
 
     pub(crate) fn complete(self, id: usize) {
+        // Move the new surface to the queue, and destroy any old surface
+        // outside its mutex. Cancellation leaves ownership with the renderer.
+        let mut surface = self.surface;
         if let Some(request) = captures().get_mut(&id) {
             request.width = self.width;
-            request.surface = self.surface;
+            std::mem::swap(&mut request.surface, &mut surface);
         }
+        drop(surface);
         if let Some(done) = self.done {
             done.set(&PlatHost);
         }
@@ -120,8 +152,19 @@ impl ScreenCapture {
         }
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn surface(&self) -> usize {
+        self.surface.address()
+    }
+
+    pub(crate) fn release_surface(id: usize) {
+        let removed = captures().get_mut(&id).map(|request| std::mem::take(&mut request.surface));
+        drop(removed);
+    }
+
     pub(crate) fn remove(id: usize) {
-        captures().remove(&id);
+        let removed = captures().remove(&id);
+        drop(removed);
     }
 }
 
@@ -206,7 +249,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
     super::globals::set!(gB529065, true);
     if capture.width == -1 {
         render_frame(g);
-        capture.surface = super::rast::rast_on(screen as u32).render_target() as usize;
+        capture.surface = CaptureSurface::Viewport(super::rast::rast_on(screen as u32).render_target() as usize);
     } else {
         let saved_location = super::camera_io::location();
         let saved_view = super::rast::game_viewport_ref().view_rectangle;
@@ -277,7 +320,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         };
         let mut surface = std::ptr::null_mut();
         let result = super::gfxops_direct::create_surface(Some(screen as u32), &mut description, &mut surface) as i64;
-        capture.surface = surface as usize;
+        capture.surface = CaptureSurface::created(surface as usize);
         crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
 
         let fraction_x =
@@ -333,7 +376,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
                 #[cfg(not(test))]
                 crate::rts::ge_direct::surf_copy(
                     super::rast::rast_on(screen as u32).render_target() as usize,
-                    capture.surface,
+                    capture.surface.address(),
                     source,
                     destination,
                 );
@@ -410,17 +453,42 @@ mod tests {
         let event = Arc::downgrade(render.done.as_ref().unwrap());
         let worker = std::thread::spawn(move || {
             render.width = 512;
-            render.surface = 123;
+            render.surface = CaptureSurface::Created(Arc::new(super::super::OwnedPtr::new(123, |_| {})));
             render.complete(id);
         });
         ScreenCapture::wait(id);
         ScreenCapture::release_event(id);
         let result = ScreenCapture::get(id).unwrap();
-        assert_eq!((result.width, result.surface), (512, 123));
+        assert_eq!((result.width, result.surface.address()), (512, 123));
         ScreenCapture::remove(id);
         worker.join().unwrap();
         assert!(ScreenCapture::get(id).is_none());
         assert!(event.upgrade().is_none());
+    }
+
+    #[test]
+    fn capture_releases_a_created_surface_once_after_the_last_reader() {
+        static FREES: AtomicUsize = AtomicUsize::new(0);
+        fn release(address: usize) {
+            assert_eq!(address, 321);
+            FREES.fetch_add(1, Ordering::Relaxed);
+        }
+        for cancel in [false, true] {
+            let id = ScreenCapture::request(512);
+            let mut render = ScreenCapture::get(id).unwrap();
+            render.surface = CaptureSurface::Created(Arc::new(super::super::OwnedPtr::new(321, release)));
+            if cancel {
+                ScreenCapture::remove(id);
+            }
+            render.complete(id);
+            let retained = ScreenCapture::get(id);
+            ScreenCapture::release_surface(id);
+            ScreenCapture::release_surface(id);
+            ScreenCapture::remove(id);
+            assert_eq!(FREES.load(Ordering::Relaxed), if cancel { 2 } else { 0 });
+            drop(retained);
+        }
+        assert_eq!(FREES.load(Ordering::Relaxed), 2);
     }
 
     #[test]

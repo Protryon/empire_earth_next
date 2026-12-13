@@ -199,7 +199,7 @@ pub const EE_UNITS_UC_R_UPGRADE_REAPPLY: i32 = 3176;
 pub const EE_UNITS_UC_R_UPGRADE_INIT_FINISH: i32 = 3177;
 
 // (the buildings' host, EEUnitClassBuildings.cpp: 3180..3199)
-/// `USingleton<EECalamityManager>::GetInstance()->GetCalamityClass(9, the class pointer at a)`
+/// Volcano class handle, or zero if unavailable.
 pub const EE_UNITS_UCB_R_VOLCANO_CLASS: i32 = 3180;
 /// the original's `ESVerify` of the volcano class
 pub const EE_UNITS_UCB_R_VOLCANO_VERIFY: i32 = 3181;
@@ -559,8 +559,8 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 /// buildings' host).
 pub fn erupt_volcano<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = S { h, class, unit };
-    let mut volcano: u64 = 0;
-    if s.a(EE_UNITS_UCB_R_VOLCANO_CLASS, addr(&mut volcano)) == 0 {
+    let volcano = s.s(EE_UNITS_UCB_R_VOLCANO_CLASS) as u64;
+    if volcano == 0 {
         s.s(EE_UNITS_UCB_R_VOLCANO_VERIFY);
     }
     let mut point = [0.0f32; 3];

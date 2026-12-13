@@ -97,7 +97,6 @@ mod imp {
     use ee_base::math::types::GeRectangle;
     use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
     use ee_render::dx7::draw_ffi::ee_dx7r_draw_lines;
-    use ee_render::dx7::gx::{RawGx, RawHost};
     use ee_render::ge::cppobj::plain;
     use ee_render::ge::game_hosts::ee_ge_game_prim_new;
     use ee_render::ge::light::{
@@ -111,10 +110,6 @@ mod imp {
     use ee_sim::combat::geometry::{
         EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_DEFAULT, EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
     };
-
-    fn pref<T: Copy>(r: &gobj::EeRef) -> T {
-        *rec::at_head_mut::<T>(r.0 as P, 0)
-    }
 
     fn rasterizer() -> usize {
         globals::get!(gRasterizer) as usize
@@ -178,7 +173,7 @@ mod imp {
     }
 
     fn texture_manager() -> usize {
-        globals::get!(gTextureManager) as usize
+        crate::gamecpp::texture_manager::current().map_or(0, |m| m.address() as usize)
     }
 
     fn game_window() -> usize {
@@ -186,7 +181,7 @@ mod imp {
     }
 
     fn screen_index() -> u32 {
-        pref::<u32>(&gobj::gScreenIndex)
+        gobj::with_pref(|p| p.mScreenID as u32)
     }
 
     pub(crate) fn show_all_backgrounds(show: bool) {
@@ -245,7 +240,6 @@ mod imp {
     enum GfxCmd<'a> {
         ScreenLine(f32, f32, f32, f32, f32, f32),
         WindowSize(bool),
-        SurfaceLock(P, bool),
         GobjFrameCount(P, usize),
         DrawUnitLists(
             &'a ee_render::gfx::raster::EeGfxRaster,
@@ -266,7 +260,7 @@ mod imp {
                     ee_ge_prim_set_xy(prim, 1, &Ge2DPoint { x: x1, y: y1 });
                     ee_ge_prim_set_opacities(prim, 2, op0, op1, 0.0, 0.0);
                     let r = ee_dx7r_draw_lines(
-                        ge::dx7r(rasterizer()),
+                        rast::rasterizer_objects().1,
                         screen_index(),
                         core::ptr::addr_of_mut!(prim).cast(),
                         1,
@@ -281,14 +275,6 @@ mod imp {
                     } else {
                         i64::from(ee_ge_win_size(window, height))
                     }
-                }
-                GfxCmd::SurfaceLock(p, lock) => {
-                    if lock {
-                        (*ge::sf(p)).lock(&mut RawGx, &mut RawHost);
-                    } else {
-                        (*ge::sf(p)).unlock(&mut RawGx, &mut RawHost);
-                    }
-                    0
                 }
                 GfxCmd::GobjFrameCount(gobj, idx) => {
                     ee_render::gfx::effect_reads::model_info(Gobj(gobj).model(idx)).frame_count() as i64
@@ -328,7 +314,7 @@ mod imp {
         exec(GfxCmd::WindowSize(height)) as u32
     }
     pub(crate) fn surface_lock(p: P, lock: bool) {
-        exec(GfxCmd::SurfaceLock(p, lock));
+        ge::surface_lock(p, lock);
     }
     /// The visible window's tile dimensions (`dims`) or its bottom-left point.
     pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {

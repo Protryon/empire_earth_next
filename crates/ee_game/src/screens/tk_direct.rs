@@ -12,11 +12,6 @@ use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::screens::scratch::WideSlot as S;
 
-/// A shim's text (its bytes as handed over).
-fn text(t: EeScreensShimText<'_>) -> &[u8] {
-    t.bytes()
-}
-
 // ---- gMouse, gUnitPicker, the sound manager
 
 /// `gMouse->SetBounds(GERectangle(left, top, right, bottom))`: the bounds kept, the position clamped to them.
@@ -57,83 +52,59 @@ pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
 
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
 
-// Find campaign and scenario maps in the save resources or on the data path.
-use crate::screens::scratch::values::MB_FILE;
-/// `EEOpenSaveGameFile(name, "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
-fn open_save_game_file(name: &[u8]) -> i64 {
-    let t = EeScreensShimText::of;
-    crate::screens::ui15a_direct::open_into(t(name), t(b""), &MB_FILE)
-}
-fn find_map_on_disk(name: &[u8]) -> bool {
+/// Give each lookup its own file. A nested preview must not overwrite the
+/// outer preview's file or release its archive member.
+fn map_file(name: &[u8]) -> Option<crate::gamecpp::OwnedPtr> {
+    use crate::gamecpp::OwnedPtr;
     use ee_base::{
-        fs::{path_obj::EeFsPath, spec::TempSpec},
+        fs::{path_obj::EeFsPath, spec::TempSpec, status},
         ustring::OwnedUString,
     };
-    let mut path = EeFsPath::default();
+
+    let mut resource = 0;
+    let result = crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(
+        EeScreensShimText::of(name),
+        EeScreensShimText::of(b""),
+        &mut resource,
+    );
+    let resource = OwnedPtr::new(resource, crate::screens::fs_direct::spec_delete);
+    if result == status::OK {
+        return Some(resource);
+    }
+
+    let path = EeFsPath::startup_directory_path(b"");
     let mut directory = TempSpec::startup();
-    path.add_directory(&directory.0, true);
-    let name = OwnedUString::from_bytes(name);
-    let mut file = MB_FILE.get() as *mut ee_base::fs::spec::EeFsSpec;
-    let result = path.find_file(&name, &mut file, &mut directory.0);
-    MB_FILE.set(file as usize);
-    result == 0
+    let mut file = core::ptr::null_mut();
+    let result = path.find_file(&OwnedUString::from_bytes(name), &mut file, &mut directory.0);
+    let file = OwnedPtr::new(file as usize, crate::screens::fs_direct::spec_delete);
+    (result == status::OK).then_some(file)
 }
+
 /// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
-    use crate::screens::obj_direct;
-    obj_direct::mb_file_clear();
-    let found = open_save_game_file(name) == 0 || find_map_on_disk(name);
-    let file = MB_FILE.get();
-    let picture = if found {
-        ee_base::fs::spec::read_spec_bytes(file)
-            .and_then(|(_, bytes)| crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes))
-    } else {
-        None
-    };
-    if obj_direct::mb_file() {
-        mb_file_delete();
-    }
-    picture
-}
-/// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchMBFile))`.
-pub(crate) fn mb_file_delete() {
-    crate::screens::fs_direct::spec_delete(MB_FILE.take());
+    let file = map_file(name)?;
+    let (_, bytes) = ee_base::fs::spec::read_spec_bytes(file.0)?;
+    crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes)
 }
 
 // ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the mouse's lock
 
-/// The C runtime's `LC_ALL`, `LC_CTYPE`, `LC_NUMERIC`.
-#[cfg(any(windows, target_os = "macos"))]
-const LC: (i32, i32, i32) = (0, 2, 4);
-#[cfg(not(any(windows, target_os = "macos")))]
-const LC: (i32, i32, i32) = (6, 0, 1);
-/// cbindgen:ignore
-mod sys {
-    use core::ffi::c_char;
-    pub(crate) use ee_base::plat_winit::exports::PlatWindowMinimize;
-    extern "C" {
-        pub fn setlocale(category: i32, locale: *const c_char) -> *mut c_char;
-        // the platform's (ee_base plat exports)
+use ee_base::plat_winit::exports::PlatWindowMinimize;
+
+/// The UI's ordered startup locale changes. Keep the C runtime's first-NUL
+/// behavior for translated names and use the platform's own category values.
+pub(crate) fn set_locale_all(name: EeScreensShimText) {
+    let name = ee_base::plat_ui::font::c_terminated(name.bytes());
+    let name = core::ffi::CStr::from_bytes_until_nul(&name).expect("terminated locale name");
+    // SAFETY: each name is a live C string. No borrowed pointer to the
+    // runtime's mutable locale buffer is retained between calls.
+    unsafe {
+        libc::setlocale(libc::LC_ALL, name.as_ptr());
+        libc::setlocale(libc::LC_NUMERIC, c"English".as_ptr());
+        libc::setlocale(libc::LC_CTYPE, c"C".as_ptr());
     }
 }
-use sys::{setlocale, PlatWindowMinimize};
-fn locale(category: i32, name: Option<&[u8]>) {
-    let z = name.map(ee_base::plat_ui::font::c_terminated);
-    // SAFETY: a C string or NULL (the query)
-    unsafe { setlocale(category, z.as_ref().map_or(core::ptr::null(), |z| z.as_ptr().cast::<core::ffi::c_char>())) };
-}
-pub(crate) fn set_locale_all(name: EeScreensShimText) {
-    locale(LC.0, Some(text(name)));
-}
-pub(crate) fn set_locale_numeric_english() {
-    locale(LC.2, Some(b"English"));
-}
-pub(crate) fn set_locale_ctype_c() {
-    locale(LC.1, Some(b"C"));
-}
-pub(crate) fn query_locale() {
-    locale(LC.0, None);
-}
+
 /// `kFPPrecision53`.
 const FP_PRECISION_53: u32 = 0x10000;
 pub(crate) fn fpu_set_precision_53() {

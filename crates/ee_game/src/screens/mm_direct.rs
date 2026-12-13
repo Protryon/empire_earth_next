@@ -18,24 +18,16 @@ mod round13 {
     }
 
     pub(crate) fn mm_pixel_to_map(row: u32, column: u32) -> f32 {
-        with_map(|m| m.layers.pixel_to_map.m[row as usize][column as usize]).expect("gMiniMap is initialized")
+        with_map(|m| m.layers.pixel_to_map.m[row as usize][column as usize]).expect("minimap is initialized")
     }
 
-    pub(crate) fn mm_set_transformation(minimap: usize) {
-        let matrix = with_map(|m| {
-            assert_eq!(minimap, core::ptr::from_ref(m) as usize);
-            m.layers.pixel_to_map
-        })
-        .expect("gMiniMap is initialized");
+    pub(crate) fn mm_set_transformation() {
+        let matrix = with_map(|m| m.layers.pixel_to_map).expect("minimap is initialized");
         crate::gamecpp::global_objects::set_minimap_transformation(matrix);
     }
 
-    pub(crate) fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 {
-        with_map(|m| {
-            assert_eq!(minimap, core::ptr::from_ref(m) as usize);
-            m.layers.map_to_pixel.m[row as usize][column as usize]
-        })
-        .expect("gMiniMap is initialized")
+    pub(crate) fn mm_update_map_to_pixel(row: u32, column: u32) -> f32 {
+        with_map(|m| m.layers.map_to_pixel.m[row as usize][column as usize]).expect("minimap is initialized")
     }
 
     /// `(width, height, rgba_pixels, camera_trapezoid_lines)` captured from `EEMiniMap`.
@@ -45,7 +37,6 @@ mod round13 {
     /// `[[x0, y0, x1, y1]; 4]` for the iced HUD minimap seam (until Renderer R3.8 supplies a GPU texture).
     pub(crate) fn minimap_snapshot(window_w: u32, window_h: u32, rect_w: f32, rect_h: f32) -> Option<MinimapCapture> {
         with_map(|m| {
-            let _guard = m.mTerrainCriticalSection.lock();
             let pixels = m.layers.composite_rgba();
             let lines = crate::screens::mini_map::camera_outline(
                 [m.mCorner0, m.mCorner1, m.mCorner2, m.mCorner3].map(|p| [p.x, p.y]),

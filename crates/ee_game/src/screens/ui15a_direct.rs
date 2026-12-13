@@ -374,7 +374,7 @@ pub(crate) fn campaign_load(file: EeScreensShimText) -> bool {
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
     let m = server_direct::connection_request(false, shim_bytes(name));
-    es_direct::send_local(ptr::<c_void>(m as usize));
+    es_direct::send_local(m);
 }
 
 /// `EEScratch<NEProtocol*>(kScratchPgsProtocol)->SendSingle(EEShimString(host), port, payload.ptr, payload.len)`.
@@ -1679,13 +1679,8 @@ fn scen_default_name() -> OwnedUString {
 /// `SaveGame(UString("ScenDefault") + gScenarioExtension, TMGetTime(), true, UString("data\\Scenarios\\"))`.
 pub(crate) fn ug_save_scenario() -> i64 {
     let name = scen_default_name();
-    let dir = OwnedUString::from_bytes(b"data\\Scenarios\\");
-    persist_save::ee_gamecpp_ps_save_game(
-        core::ptr::from_ref(&name.0).cast(),
-        ee_base::time::ee_time_get() as u32,
-        true,
-        core::ptr::from_ref(&dir.0).cast(),
-    ) as i64
+    persist_save::ee_gamecpp_ps_save_game(name.bytes(), ee_base::time::ee_time_get() as u32, true, b"data\\Scenarios\\")
+        as i64
 }
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.
@@ -1719,14 +1714,7 @@ pub(crate) fn ug_sim_run() -> bool {
 /// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.
 pub(crate) fn ug_load_scendefault() -> i64 {
     let name = scen_default_name();
-    let dir = OwnedUString::from_bytes(b"data\\Scenarios\\");
-    persist_save::ee_gamecpp_ps_load_from_directory(
-        core::ptr::from_ref(&name.0).cast(),
-        true,
-        true,
-        core::ptr::from_ref(&dir.0).cast(),
-        false,
-    ) as i64
+    persist_save::ee_gamecpp_ps_load_from_directory(name.bytes(), true, true, b"data\\Scenarios\\", false) as i64
 }
 
 // ---- EEUserInterface.cpp's UI thread message host (uim_*)
@@ -1755,11 +1743,7 @@ pub(crate) fn uim_capture_width(capture: usize) -> i64 {
 }
 
 pub(crate) fn uim_capture_surface_release(capture: usize) {
-    if let Some(request) = ScreenCapture::get(capture) {
-        if request.surface != 0 {
-            crate::screens::obj_direct::ref_release(request.surface);
-        }
-    }
+    ScreenCapture::release_surface(capture);
 }
 
 /// `ESVerify(__FILE__, line, "TSScheduler::CreateEvent(theCapture->mCaptureComplete) == keseOK")`.

@@ -175,7 +175,7 @@ pub fn ee_ai_next_host(op: i32, me: u64, args: [i64; 3], _out: u64) -> i64 {
                 0
             }
         }
-        EE_AI_NEXT_HOST_SIM_SEED => crate::gamecpp::records::physics_obj(physics()).random[0] as i64,
+        EE_AI_NEXT_HOST_SIM_SEED => crate::gamecpp::records::physics_obj(physics()).random.seed as i64,
         EE_AI_NEXT_HOST_SIM_INPUTS => {
             crate::gamecpp::records::physics_obj(physics()).members.mInputMessagesProcessed as i64
         }

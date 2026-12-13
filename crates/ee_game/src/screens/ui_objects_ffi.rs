@@ -9,7 +9,7 @@ use ee_base::ts::{EeTsEvent, PlatHost, SCHEDULER};
 use crate::screens::ui_objects::{self, ui_post, EeScreensUserInterfaceFields, UI};
 
 pub fn ee_screens_ui_construct() -> *mut EeScreensUserInterfaceFields {
-    let thread = SCHEDULER.lookup(ee_base::ts::ee_ts_thread_current());
+    let thread = SCHEDULER.current_arc(&PlatHost);
     let mut rec = ui_objects::construct(thread, ee_base::time::ee_time_get());
     rec.mMessageQueueDone = EeTsEvent::create(&PlatHost, true).ok();
     debug_assert!(rec.mMessageQueueDone.is_some(), "EEUserInterface.cpp line 177: CreateEvent");

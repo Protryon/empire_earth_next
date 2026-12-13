@@ -105,8 +105,9 @@ pub(crate) fn firewall_of(slot: u8) -> bool {
 /// `new EEMRecord(kMessagePlayerSlotInfo, {player, slot, the slot's firewall flag, address})`.
 pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
     use super::mrecord::{new_record, EeGamecppMrValue as V};
+    let address = wstr::bytes(address);
     let values =
-        [V::integer(player as i64), V::integer(slot as i64), V::integer(firewall_of(slot) as i64), V::string(address)];
+        [V::integer(player as i64), V::integer(slot as i64), V::integer(firewall_of(slot) as i64), V::string(&address)];
     new_record(ee_sim::message_ids::EEMessageID::kMessagePlayerSlotInfo as u8, &values)
 }
 

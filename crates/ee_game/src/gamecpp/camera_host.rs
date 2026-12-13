@@ -105,8 +105,8 @@ pub fn ee_gamecpp_camera_update(camera: *mut c_void, elapsed: f32) {
         set_world_camera(&super::records::ref_of(fields(c)).mView);
         ee_render::geval::viewport_ffi::ee_ge_viewport_set_field_of_view(vp, CAMERA_FIELD_OF_VIEW);
         super::camera_io::with_camera(|f, h| camera::set_clipping_distances(f, h));
-        if crate::gamecpp::globals::have!(gMiniMap) {
-            super::minimap::refresh_view(crate::gamecpp::globals::get!(gMiniMap) as *mut c_void);
+        if crate::rts::minimap::installed() {
+            super::minimap::refresh_view();
         }
         super::globals::set!(gB529066, false);
         super::globals::set!(gCameraFollowing, false);

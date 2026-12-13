@@ -351,12 +351,10 @@ pub(crate) fn call<C: Cpp + ?Sized>(c: &mut C, form: usize, op: u32, a: u32, b: 
             0
         }
         EE_SCREENS_GAME_GO_USER_PAUSE => {
-            // (1: our reference dropped, as the main game form's pause did; the options menu's original kept it)
+            // Both the options menu and the HUD transfer a separate reference to the queue.
             let action = c.user_pause_new();
             c.post_action(action);
-            if a != 0 {
-                c.action_dereference(action);
-            }
+            c.action_dereference(action);
             0
         }
         EE_SCREENS_GAME_GO_TO_SCENARIO_LOAD => {

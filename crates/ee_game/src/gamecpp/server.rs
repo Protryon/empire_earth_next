@@ -299,7 +299,7 @@ fn reg(f: &mut session_objs::Frame, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_REG_NAME_COPY => slots[r].name = slots[x as usize].name.clone(),
         EE_NETMSG_SESS_REG_NAME_ICMP => return sd::mbs_iequal(&slots[r].name, &slots[x as usize].name) as i64,
         EE_NETMSG_SESS_REG_NAME_EQ => return sd::mbs_equal(&slots[r].name, &slots[x as usize].name) as i64,
-        EE_NETMSG_SESS_REG_NAME_FROM_MSG => slots[r].name = wstr::bytes(super::mrecord::string(x as P)),
+        EE_NETMSG_SESS_REG_NAME_FROM_MSG => slots[r].name = super::mrecord::string(x as P).to_vec(),
         _ => {
             let _world = super::WorldReadGuard::acquire();
             return sd::mbs_iequal(&slots[r].name, &super::player_name(x as P)) as i64;
@@ -324,11 +324,11 @@ fn send(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
         }
         EE_NETMSG_SESS_SEND_LOCAL_RESPONSE => {
             let response = sd::new_connection_response(f.comms, v[1], v[2], v[3]);
-            n(f).local_input(response as *mut c_void, v[4] as u8);
+            n(f).local_input(response, v[4] as u8);
             0
         }
         EE_NETMSG_SESS_SEND_FULL_OPTIONS => {
-            let message = super::mrecord::new_full_options() as *mut c_void;
+            let message = super::mrecord::new_full_options();
             net::global().local_input(message, v[1] as u8);
             0
         }
@@ -338,7 +338,7 @@ fn send(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
             if v[3] != 0 {
                 crate::lle::nemsg::set_originating_slot(info as usize, session_objs::SLOT_SERVER);
             }
-            n(f).local_input(info as *mut c_void, v[2] as u8);
+            n(f).local_input(info, v[2] as u8);
             0
         }
         EE_NETMSG_SESS_SEND_NEW_RECORD => {
@@ -366,7 +366,7 @@ fn send(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
                 }
                 sd::new_slot_info(index as u8, slot as u8, address.0)
             };
-            net::global().local_input(message as *mut c_void, SS_SLOT_NONE as u8);
+            net::global().local_input(message, SS_SLOT_NONE as u8);
             0
         }
         // new NEMRecord(kNetMessagePhysicsTick, {the five members})
@@ -379,7 +379,7 @@ fn send(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
             let id = v[1] as u32;
             let response =
                 crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
-            n(f).local_input(response as *mut c_void, 0xff);
+            n(f).local_input(response, 0xff);
             0
         }
     }
@@ -432,7 +432,7 @@ fn message(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
             0
         }
         EE_NETMSG_SESS_MSG_LOCAL => {
-            n(f).local_input(m as P as *mut c_void, v[2] as u8);
+            n(f).local_input(m as P, v[2] as u8);
             0
         }
         EE_NETMSG_SESS_MSG_BROADCAST => {
@@ -578,7 +578,7 @@ fn world(v: &[i64; 8]) -> i64 {
                     let name = std::ptr::addr_of_mut!(
                         super::records::ref_mut(ee_sim::units::player_objects::names_of(pl as u64)).mHumanName
                     ) as P;
-                    super::wstr::assign_from(name, super::mrecord::string(v[2] as P));
+                    super::wstr::assign(name, &super::mrecord::string(v[2] as P));
                 }
                 // gWorld.GetPlayer(player)->mSlot = slot
                 EE_NETMSG_SESS_WORLD_RECONNECT => {

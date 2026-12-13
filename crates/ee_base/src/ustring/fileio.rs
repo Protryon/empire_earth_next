@@ -1,11 +1,9 @@
 //! `UString::Load`/`Save` and `UWideString::Load`/`Save` (the inline bodies of `include/lle/FSFile.h`): a 32-bit
-//! length and the text, through the C++ `FSFile`'s calls ([`CppFile`]; any [`FsFile`] in the tests).
-
-use std::ffi::c_void;
+//! length and the text through [`FsFile`] and [`FsWrite`].
 
 use super::{EeUString, EeUWideString};
 use crate::fs::status::{FAILED, OK};
-use crate::fs::{CppFile, FsFile, FsWrite};
+use crate::fs::{FsFile, FsWrite};
 
 /// `UString::Load(inFile)`: the stored length, then the text; on a failure the string is emptied.
 pub fn ustring_load(s: &mut EeUString, file: &mut dyn FsFile) -> i32 {
@@ -74,38 +72,6 @@ pub fn uwstring_save(s: &EeUWideString, file: &mut dyn FsWrite) -> i32 {
         return FAILED;
     }
     result
-}
-
-/// `UString::Load(FSFile&)` on the C++ file `file`.
-///
-/// # Safety
-/// `s` is a live record; `file` a live C++ `FSFile`.
-pub unsafe fn ee_ustring_load_file(s: *mut EeUString, file: *mut c_void) -> i32 {
-    ustring_load(&mut *s, &mut CppFile(file))
-}
-
-/// `UString::Save(FSFile&)` on the C++ file `file`.
-///
-/// # Safety
-/// As [`ee_ustring_load_file`].
-pub unsafe fn ee_ustring_save_file(s: *const EeUString, file: *mut c_void) -> i32 {
-    ustring_save(&*s, &mut CppFile(file))
-}
-
-/// `UWideString::Load(FSFile&)` on the C++ file `file`.
-///
-/// # Safety
-/// `s` is a live record; `file` a live C++ `FSFile`.
-pub unsafe fn ee_uwstring_load_file(s: *mut EeUWideString, file: *mut c_void) -> i32 {
-    uwstring_load(&mut *s, &mut CppFile(file))
-}
-
-/// `UWideString::Save(FSFile&)` on the C++ file `file`.
-///
-/// # Safety
-/// As [`ee_uwstring_load_file`].
-pub unsafe fn ee_uwstring_save_file(s: *const EeUWideString, file: *mut c_void) -> i32 {
-    uwstring_save(&*s, &mut CppFile(file))
 }
 
 #[cfg(test)]

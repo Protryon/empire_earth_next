@@ -86,7 +86,7 @@ fn fill_object_at<'a>(out: P) -> &'a mut EeGfxFillObject {
 
 /// `gMusicFollowsBattle` (a reference into the preferences).
 fn music_follows_battle() -> bool {
-    *super::records::at_head_mut::<bool>(super::global_objects::gMusicFollowsBattle.0 as P, 0)
+    super::global_objects::with_pref(|p| p.mMusicEnabled)
 }
 
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
@@ -596,7 +596,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         let lights = super::rast::light_terrain(world_render_terrain());
         super::ro_views::te_terrain_lights(lights);
     }
-    let hidden = *super::records::at_head_mut::<i32>(super::global_objects::gHiddenUnitsMode.0 as P, 0);
+    let hidden = super::global_objects::with_pref(|p| p.mL5BC);
     with_env(|e| e.env.show_hidden_units = hidden);
     super::globals::set!(gB529066, true);
 }
@@ -704,9 +704,9 @@ pub(super) fn lighting_inputs() -> EeGfxLightingInputs {
         light_fade: e.fade.light_fade,
         fog_color: color(e.fog),
         orthographic: super::orthographic(),
-        unit_lighting: *super::records::at_head_mut::<bool>(super::global_objects::gUnitLighting.0 as P, 0),
+        unit_lighting: super::global_objects::with_pref(|p| p.mUnitLighting),
         rear_clipping: rear_clipping(game_viewport()),
-        zoom_lock: *super::records::at_head_mut::<f32>(super::global_objects::gZoomLock.0 as P, 0),
+        zoom_lock: super::global_objects::with_pref(|p| p.mZoomLock),
         prelit: color(e.env.prelit_color),
         dim_prelit: color(e.env.dim_prelit_color),
         cloud: color(e.env.color54),

@@ -105,7 +105,7 @@ fn point(x: f32, y: f32) -> V<'static> {
 }
 /// `gCommunications->ProcessLocalUserInput(EENewMRecord(kind, {values}), kSlotNone)`.
 fn send(kind: M, values: &[V]) {
-    es_direct::send_local(new_record(kind as u8, values) as *mut c_void);
+    es_direct::send_local(new_record(kind as u8, values));
 }
 
 // ---- the cursor's reads (EEUIFMainGame.cpp's; cursor_calls.rs)
@@ -940,7 +940,7 @@ pub(crate) fn client_start_threads() {
 }
 /// `gCommunications->ProcessLocalUserInput(message, kSlotNone)`.
 pub(crate) fn ib_send(message: usize) {
-    es_direct::send_local(message as *mut c_void);
+    es_direct::send_local(message);
 }
 
 // ---- the main panel group's and the portrait's unit reads

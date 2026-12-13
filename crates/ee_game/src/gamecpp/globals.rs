@@ -173,7 +173,6 @@ macro_rules! ee_globals {
 }
 
 ee_globals! {
-    ptr gTextureManager = "?gTextureManager@@3PEAVGETextureManager@@EA";
     ptr gConductor = "?gConductor@@3PEAVSEMixer@@EA";
     ptr gSoundManager = "?gSoundManager@@3PEAVSESoundManager@@EA";
     ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
@@ -181,7 +180,6 @@ ee_globals! {
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
     ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
-    ptr gMiniMap = "?gMiniMap@@3PEAVEEMiniMap@@EA";
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
     ptr gMousePointer = "?gMousePointer@@3PEAVRTSMousePointer@@EA";
     ptr gGraphics = "?gGraphics@@3PEAVEEGraphics@@EA";
@@ -314,12 +312,11 @@ mod tests {
         assert!(!get!(gCameraFollowing) && !get!(gLocalPlayerOut));
         assert!(get!(gB4C3220));
         assert!(get!(gPhysics).is_null());
-        assert!(get!(gTextureManager).is_null());
     }
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 52);
+        assert_eq!(NAMES.len(), 50);
         assert!(!NAMES.iter().any(|(name, _)| *name == "gCivilizationDataPath"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gEEMessageExecutedTestHook"));
         assert!(!NAMES.iter().any(|(name, _)| *name == "gMusicManager"));

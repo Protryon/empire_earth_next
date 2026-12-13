@@ -234,3 +234,11 @@ fn an_upgrade_copies_its_class_then_reapplies() {
     assert!(h.at(EE_UNITS_UC_R_UPGRADE_RANGE) < h.at(EE_UNITS_UC_R_UPGRADE_INIT));
     assert!(h.at(EE_UNITS_UC_R_UPGRADE_REAPPLY) < h.at(EE_UNITS_UC_R_UPGRADE_INIT_FINISH));
 }
+
+#[test]
+fn volcano_location_uses_the_returned_class() {
+    let mut h = Mock::default().answer(EE_UNITS_UCB_R_VOLCANO_CLASS, 18);
+    assert!(erupt_volcano(&mut h, 1, 2));
+    assert!(!h.has(EE_UNITS_UCB_R_VOLCANO_VERIFY));
+    assert_eq!(h.args(EE_UNITS_UCB_R_RANDOM_LOCATION), [(18, 0, 0)]);
+}

@@ -102,10 +102,8 @@ pub enum EeRmapCpp {
     // ---- the game (p: unused)
     /// `gStartupVolume + gStartupDirectory + "Data\\Random Map Scripts\\"` into the sink a0
     ScriptDirectory,
-    /// `ESDebugOut("%s", a0)`
-    DebugOut,
     // ---- the script search (p: the EERMFind)
-    FindNew,
+    FindNew = Self::ScriptDirectory as u32 + 2,
     FindDelete,
     /// `mDirectory.GetFirstFile("*.rmv", mFile)`
     FindFirst,
@@ -1160,9 +1158,7 @@ pub fn register_load_progress(f: fn(f32)) {
 }
 
 fn debug_out(line: &str) {
-    let mut bytes = line.as_bytes().to_vec();
-    bytes.push(0);
-    h(O::DebugOut, 0, &[bytes.as_ptr() as usize as i64]);
+    ee_base::error::debug_out_str(line);
 }
 
 /// `EERandomMap::Initialize`: the generator list, every `.rmv` script of `Data\Random Map Scripts` that names the

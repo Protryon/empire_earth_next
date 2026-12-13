@@ -227,10 +227,6 @@ pub(crate) fn free_camera() -> i64 {
 fn sight_updates() -> i64 {
     i64::from((crate::host::game().g_sight_updates_enabled)())
 }
-pub(crate) fn minimap() -> *mut c_void {
-    (crate::host::game().g_mini_map)()
-}
-
 /// A goal's `Call(op, a, b)` (goal_obj.rs)
 fn goal_call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
     crate::units::goal_obj::invoke(goal, op, (a, b))
@@ -1181,7 +1177,7 @@ pub(crate) unsafe fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32
         EE_UNITS_CU_FREE_CAMERA => free_camera(),
         EE_UNITS_CU_S_MINIMAP_SHOW | EE_UNITS_CU_MINIMAP_REMOVE => {
             let (x, y) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or((0, 0));
-            (crate::host::game().ee_gamecpp_minimap_move_unit)(minimap(), p(unit), -10000, -10000, x, y);
+            (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, -10000, -10000, x, y);
             0
         }
         EE_UNITS_CU_RELEASE_RESOURCE_USER | EE_UNITS_CU_ADD_RESOURCE_USER => {
@@ -1537,7 +1533,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         }
         EE_UNITS_EU_MINIMAP_MOVE => {
             let (x, y) = tile_xy(unit);
-            (crate::host::game().ee_gamecpp_minimap_move_unit)(minimap(), p(unit), x, y, b as i32, c as i32);
+            (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, x, y, b as i32, c as i32);
             0
         }
         // gContinentManager (astar cm_inline.rs)
@@ -1687,7 +1683,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
         }
         crate::units::sight_host::EE_UNITS_SIGHT_SHOW | crate::units::sight_host::EE_UNITS_SIGHT_SHOW_OFF => {
             let on = op == crate::units::sight_host::EE_UNITS_SIGHT_SHOW;
-            (crate::host::game().ee_gamecpp_minimap_count_cell)(minimap(), c as i32, d as i32, on);
+            (crate::host::game().ee_gamecpp_minimap_count_cell)(c as i32, d as i32, on);
             0
         }
         crate::units::uu_cloak::EE_UNITS_CK_FREE_CAMERA => free_camera(),
@@ -1916,14 +1912,14 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
             let u = b as u64;
             let (x, y) = with_unit(u, |unit| (unit.rts.mTileX, unit.rts.mTileY)).unwrap_or((0, 0));
             if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
-                (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), d, x, y, c != 0, true);
+                (crate::host::game().ee_gamecpp_minimap_doppelganger)(d, x, y, c != 0, true);
             }
             0
         }
         EE_UNITS_DM_MINIMAP_REMOVE | EE_UNITS_DM_MINIMAP_REMOVE_WALL => {
             let wall = op == EE_UNITS_DM_MINIMAP_REMOVE_WALL;
             if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
-                (crate::host::game().ee_gamecpp_minimap_doppelganger)(minimap(), d, b as i32, c as i32, wall, false);
+                (crate::host::game().ee_gamecpp_minimap_doppelganger)(d, b as i32, c as i32, wall, false);
             }
             0
         }

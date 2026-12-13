@@ -194,8 +194,6 @@ pub fn prepare_human(human_out: bool) {
 /// Tick: DrainInput executes it, ServeLoadSaveRequests saves), between two communications ticks.
 pub fn request_save(name: &str) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    let text = gc::OwnedPtr::new(gc::str_new(), gc::str_free);
-    crate::gamecpp::preferences::set_text(text.0, true, name.as_bytes());
     let tick = i64::from(crate::gamecpp::net::global().get(ee_net::net::ffi_comms::EeNetCommsField::CtsProcessed));
     let time = i64::from(ee_base::time::ee_time_get());
     // load, quiet, tick, time, auto-save, the wait id, the name
@@ -206,7 +204,7 @@ pub fn request_save(name: &str) {
         V::integer(time),
         V::integer(0),
         V::integer(0),
-        V::string(text.0),
+        V::string(name.as_bytes()),
     ];
     let message = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values) as usize;
     h(O::SendToAllAndWait, message, &[]);
@@ -754,7 +752,7 @@ pub fn sweep(kind: i32, arg: i32) {
         EE_SIM_DRIVER_SWEEP_UNITS => ee_sim::units::unit_sweep::ee_units_unit_sweep(arg as i64), // --unit-sweep
         EE_SIM_DRIVER_SWEEP_MINUTE => {
             // every game minute: the mini map's cells (MMSN; ee_game app world_capture.rs), the tile sight (TSGT)
-            if crate::gamecpp::globals::have!(gMiniMap) {
+            if crate::rts::minimap::installed() {
                 h(O::MiniMapSnapshot, 0, &[]);
             }
             crate::sight_capture::ee_app_sight_open_whole(SIGHT_SNAPSHOT, std::ptr::null());

@@ -209,16 +209,15 @@ pub(crate) fn voting_propose(edict: u16) {
     ee_sim::app::voting::propose(super::records::at_head_mut(voting, 0), edict, 15);
 }
 
-/// `gWorld.mScenarioManager->mLastChatText = text` (a live UWideString).
-pub(crate) fn scenario_set_last_chat(text: P) {
+/// Update the scenario with the received chat text.
+pub(crate) fn scenario_set_last_chat(text: &[u8]) {
     #[cfg(not(test))]
     {
         if let Some(mid) =
             ee_sim::ids::ScenarioManagerId::from_raw(records::g_fields().mScenarioManager as usize as u64)
         {
-            let bytes = super::wstr::bytes(text);
             ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
-                mgr.data.mLastChatText.assign_bytes(&bytes);
+                mgr.data.mLastChatText.assign_bytes(text);
             });
         }
     }

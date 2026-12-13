@@ -82,7 +82,6 @@ fn members(r: &mut Record, m: P) {
         class
     });
     if class == EE_NETMSG_SELECT_UNITS {
-        // (the record is the game message the type names: EEGameMessageCast's, at the message's address)
         let ids = super::msg_objs::selection_ids(m);
         r.u32(ids.len() as u32);
         for id in ids {
@@ -121,8 +120,7 @@ fn release(m: P) {
 }
 
 /// NMEX: a game message the physics executes (types 0x41..0xfd), then built again from its export (its NMIM).
-pub fn ee_gamecpp_msgcap_executed(message: *mut std::ffi::c_void) {
-    let m = message as P;
+pub fn ee_gamecpp_msgcap_executed(m: P) {
     if m == 0 || !active() {
         return;
     }

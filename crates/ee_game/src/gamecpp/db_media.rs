@@ -13,7 +13,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::cell::Cell;
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 
 use ee_base::math::types::GeColor;
 use ee_base::ustring::EeUStringObj;
@@ -26,7 +26,7 @@ use ee_data::tables::{
     EeDataButtonFields, EeDataCliffTerrainFields, EeDataName, EeDataTerrainExtra, EeDataTerrainFields,
 };
 use ee_render::ge::cppobj::surface_logical_size;
-use ee_render::ge::texobj::{ee_ge_texman_load, ee_ge_texman_reload, EeGeTextureDescription, EeGeTextureManager};
+use ee_render::ge::texobj::EeGeTextureDescription;
 use ee_render::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_set_frame, EeGeTexVal, EeGeTexture};
 use ee_render::gfx::raster::EeGfxTextureLoad;
 use ee_render::renderer::terrain_state::{TerrainRender, TerrainTextureSet, TextureSetId};
@@ -236,14 +236,12 @@ fn use_count(usage: &EeDataMediaUse) -> u32 {
 
 // ---- the textures and surfaces (their C++ objects' Rust parts)
 
-enum DbGeCmd<'a> {
+enum DbGeCmd {
     TexOp(P, Option<EeGeTexVal>, bool),
     SurfaceSize(P, bool),
-    LoadTexture(*const c_char, &'a EeGeTextureDescription),
-    ReloadTexture(*const c_char, &'a EeGeTextureDescription),
 }
 
-fn exec_ge(cmd: DbGeCmd<'_>) -> isize {
+fn exec_ge(cmd: DbGeCmd) -> isize {
     // SAFETY: live GE texture and surface objects managed by the database media tables
     unsafe {
         match cmd {
@@ -260,8 +258,6 @@ fn exec_ge(cmd: DbGeCmd<'_>) -> isize {
                 }
             }
             DbGeCmd::SurfaceSize(surface, height) => surface_logical_size(surface, height) as isize,
-            DbGeCmd::LoadTexture(name, desc) => ee_ge_texman_load(texture_manager(), name, desc) as isize,
-            DbGeCmd::ReloadTexture(name, desc) => ee_ge_texman_reload(texture_manager(), name, desc) as isize,
         }
     }
 }
@@ -282,16 +278,6 @@ fn tex(texture: P) -> *mut EeGeTexture {
 
 fn surface_size(surface: P, height: bool) -> u32 {
     exec_ge(DbGeCmd::SurfaceSize(surface, height)) as u32
-}
-
-/// `gTextureManager`'s Rust object.
-fn texture_manager() -> *mut EeGeTextureManager {
-    *super::records::at_head_mut::<*mut EeGeTextureManager>(super::globals::get!(gTextureManager) as P, 0)
-}
-
-/// `gTextureManager->LoadTexture(name, description)`.
-fn load_texture_named(name: *const c_char, description: &EeGeTextureDescription) -> P {
-    exec_ge(DbGeCmd::LoadTexture(name, description)) as P
 }
 
 /// `gTexturePixelDepth`.
@@ -507,8 +493,9 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             terrain.set(t);
             let m = &mut terrain_obj(t).members;
             m.mFirstTexture = base.get();
-            // SAFETY: the terrain's live handle; the C++ file
-            super::ustring_load_file(m.mTextureName.us(), file);
+            if let Some(name) = m.mTextureName.as_record_mut() {
+                ee_base::ustring::ustring_load(name, &mut ee_base::fs::CppFile(file as *mut c_void));
+            }
         },
         &mut |i, record| {
             let t = terrain.get();
@@ -898,7 +885,7 @@ pub fn ee_gamecpp_db_button_load_texture(button: *mut c_void) -> i32 {
         create_mipmaps: false,
         use_texture_pack: true,
     };
-    let texture = load_texture_named(button_obj(b).members.mName.string(), &description);
+    let texture = super::texture_manager::load(button_obj(b).members.mName.as_cstr(), &description);
     button_obj(b).members.mTexture = texture as *mut c_void;
     if texture == 0 {
         return DB_NO_TEXTURE;
@@ -936,7 +923,7 @@ pub fn ee_gamecpp_db_button_reload() -> i32 {
         let b = buttons().at(i) as P;
         if b != 0 && use_count(button_use(b)) > 0 {
             description.has_alpha = button_obj(b).fields.mID < 50;
-            result = exec_ge(DbGeCmd::ReloadTexture(button_obj(b).members.mName.string(), &description)) as i64;
+            result = super::texture_manager::reload(button_obj(b).members.mName.as_cstr(), &description) as i64;
         }
         i += 1;
     }

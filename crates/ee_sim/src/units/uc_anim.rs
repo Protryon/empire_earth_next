@@ -113,7 +113,7 @@ pub const EE_UNITS_UC_TICK_SECONDS: i32 = 464;
 pub const EE_UNITS_UC_TURRET_PART_COUNT: i32 = 465;
 /// `f[0..3] = unit->GetModel()->mTurretParts[b]->mPosition`
 pub const EE_UNITS_UC_TURRET_PART_POSITION: i32 = 466;
-/// the transformation at `a` = `unit->GetModel()->mTurretParts[b]->mTransformation`
+/// Copy the transformation of the turret part at b.
 pub const EE_UNITS_UC_TURRET_PART_TRANSFORM: i32 = 467;
 /// `unit->mTurretAngles[b] = f[0]`
 pub const EE_UNITS_UC_SET_TURRET_ANGLE: i32 = 468;
@@ -381,7 +381,12 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
     for (k, part) in parts.iter_mut().enumerate() {
         let k = k as i64;
         s.point(EE_UNITS_UC_TURRET_PART_POSITION, 0, k, 0, &mut part.position);
-        s.ab(EE_UNITS_UC_TURRET_PART_TRANSFORM, addr(&mut part.transform), k);
+        s.h.uc_typed(UcTypedOp::TurretTransform {
+            class: s.class,
+            unit: s.unit,
+            index: k as usize,
+            out: &mut part.transform,
+        });
         part.angle = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k);
     }
     turn(&i, &mut parts);

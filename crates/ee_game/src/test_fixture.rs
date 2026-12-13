@@ -354,16 +354,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 return Some(0);
             }
             let window = gc::rast::rast_on(screen).window_handle();
-            // SAFETY: the current screen owns this GEWindow. Read both dimensions immediately,
-            // without exporting a window handle through the fixture or calling back into the game.
-            unsafe {
-                let w = ee_render::ge::cppobj::plain::<ee_render::ge::smallobj::EeGeWin>(window);
-                if w.is_null() {
-                    return Some(0);
-                }
-                c.i[0] = i64::from(ee_render::ge::smallobj::ee_ge_win_size(w, false));
-                c.i[1] = i64::from(ee_render::ge::smallobj::ee_ge_win_size(w, true));
-            }
+            let Some((width, height)) = ee_render::ge::smallobj::window_client_size(window) else { return Some(0) };
+            c.i[0] = i64::from(width);
+            c.i[1] = i64::from(height);
             1
         }
         Op::FxViewSide => {
@@ -520,15 +513,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
     use EeSimDriverSim as O;
 
     let r = match op {
-        O::PhysicsRandom => {
-            let phys = gc::globals::get!(gPhysics) as *mut crate::physics::EePhysicsObject;
-            if !phys.is_null() {
-                // The trace hook already borrows this generator. Compare addresses without reborrowing physics.
-                (phys as usize + core::mem::offset_of!(crate::physics::EePhysicsObject, random)) as i64
-            } else {
-                0
-            }
-        }
         O::MiniMapSnapshot => {
             if ee_sim::app::capture::ee_app_capture_active() {
                 crate::rts::minimap::with_map(|map| {
@@ -976,7 +960,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
             let rect = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
             gc::game_actions_cpp_host::with_fields(p, |action| {
                 let msg = gc::msg_objs::ee_gamecpp_msg_select_units(rect, a[0] as i32, a[1] as u8);
-                action.mMessage = core::num::NonZeroUsize::new(msg as usize);
+                action.mMessage = core::num::NonZeroUsize::new(msg);
             });
             0
         }

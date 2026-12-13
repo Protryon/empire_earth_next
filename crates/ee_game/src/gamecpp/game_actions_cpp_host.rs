@@ -12,7 +12,6 @@ use std::thread::ThreadId;
 
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeRectangle};
 use ee_base::time::{ee_time_get, EeTimePoll};
-use ee_base::ustring::OwnedUString;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
@@ -269,7 +268,6 @@ pub(crate) fn ga(
 ) -> i64 {
     use crate::screens::game_actions::*;
     use crate::screens::game_actions_host::*;
-    let p = p as *mut c_void;
     let cur_pl = || rec::g_player(rec::g_fields().mCurrentPlayer as usize);
     match op {
         EE_SCREENS_GA_OP_SEND | EE_SCREENS_GAH_N_INPUT => {
@@ -277,7 +275,7 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GA_OP_MESSAGE_RELEASE => {
-            crate::lle::nemsg::release(p as P);
+            crate::lle::nemsg::release(p);
             0
         }
         EE_SCREENS_GA_OP_SAVED_GROUP_RESET => {
@@ -299,8 +297,14 @@ pub(crate) fn ga(
                 let other = i[0] as usize;
                 let rts = rec::rts(other);
                 i64::from(
-                    sys::ee_units_eu_can_gather(p, other as *mut c_void, rts.mTileX as i64, rts.mTileY as i64, 0, 0)
-                        != 0,
+                    sys::ee_units_eu_can_gather(
+                        p as *mut c_void,
+                        other as *mut c_void,
+                        rts.mTileX as i64,
+                        rts.mTileY as i64,
+                        0,
+                        0,
+                    ) != 0,
                 )
             }
             #[cfg(test)]
@@ -309,13 +313,13 @@ pub(crate) fn ga(
         EE_SCREENS_GA_OP_CAN_HEAL => {
             #[cfg(not(test))]
             {
-                i64::from(sys::ee_units_lf_can_heal(p as usize as u64, i[0] as u64) != 0)
+                i64::from(sys::ee_units_lf_can_heal(p as u64, i[0] as u64) != 0)
             }
             #[cfg(test)]
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_PROTECTED) => {
-            let handle = if i[1] != 0 { p as usize } else { rec::complex_of(p as usize) };
+            let handle = if i[1] != 0 { p } else { rec::complex_of(p) };
             i64::from(
                 rec::try_with_unit(handle, |u| {
                     u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
@@ -326,13 +330,13 @@ pub(crate) fn ga(
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_SEEN) => {
             #[cfg(not(test))]
             {
-                i64::from(sys::ee_units_cgq_is_seen_by(p as usize as u64, cur_pl() as u64, true))
+                i64::from(sys::ee_units_cgq_is_seen_by(p as u64, cur_pl() as u64, true))
             }
             #[cfg(test)]
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_IMPROVEMENT_LEVEL) => {
-            let stats = rec::with_unit(p as usize, |u| ee_sim::ids::StatsHandle::opt_raw(u.unit.mStats));
+            let stats = rec::with_unit(p, |u| ee_sim::ids::StatsHandle::opt_raw(u.unit.mStats));
             ee_sim::world::unit_class_upgrade::with_upgrade(stats as u64, |u| u.levels().get(i[2] as usize).copied())
                 .flatten()
                 .map_or(0, i64::from)
@@ -370,14 +374,14 @@ pub(crate) fn ga(
             i64::from(found)
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_COUNT) => {
-            crate::gamecpp::map::tile_doppelgangers(p as usize).len() as i64
+            crate::gamecpp::map::tile_doppelgangers(p).len() as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
-            let dop = crate::gamecpp::map::tile_doppelgangers(p as usize)[i[1] as usize];
+            let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
             rec::unit_player(rec::dop::unit(dop)) as i64
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
-            let dop = crate::gamecpp::map::tile_doppelgangers(p as usize)[i[1] as usize];
+            let dop = crate::gamecpp::map::tile_doppelgangers(p)[i[1] as usize];
             rec::dop::unit(dop) as i64
         }
         EE_SCREENS_GAH_FD_CLEAR => {
@@ -387,7 +391,7 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_FD_FILL => {
             #[cfg(not(test))]
             {
-                let (_, v) = ee_sim::units::uu_ffi::farm_drop_sites(p as usize as u64);
+                let (_, v) = ee_sim::units::uu_ffi::farm_drop_sites(p as u64);
                 GA_FARMERS.with(|s| s.borrow_mut().extend(v));
             }
             0
@@ -409,7 +413,7 @@ pub(crate) fn ga(
                 let mut handle = i[1] as u32;
                 crate::gamecpp::fx_world::ee_gamecpp_fw_unit_to_point(
                     crate::gamecpp::fx_world::current(),
-                    p,
+                    p as *mut c_void,
                     &pt,
                     geff,
                     &mut handle,
@@ -518,7 +522,7 @@ pub(crate) fn ga(
         EE_SCREENS_GAH_E_APPLY_IMPROVEMENT => {
             #[cfg(not(test))]
             {
-                let u = p as usize;
+                let u = p;
                 let pl = rec::unit_player(u) as u64;
                 let ut = rec::try_with_unit_class(u, |class| class.fields.mUnitType as i32).expect("live unit class");
                 if let Some(refs) = ee_sim::units::player::refs_of(pl) {
@@ -549,21 +553,19 @@ pub(crate) fn ga(
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_EDITOR, EE_SCREENS_GA_E_SAVE) => {
-            let file = OwnedUString::from_bytes(&r.data.file_name);
-            let directory = OwnedUString::from_bytes(&r.data.description);
             crate::gamecpp::persist_save::ee_gamecpp_ps_save_game(
-                addr_of!(file.0).cast(),
+                &r.data.file_name,
                 ee_time_get() as u32,
                 r.mFlag,
-                addr_of!(directory.0).cast(),
+                &r.data.description,
             ) as i64
         }
         EE_SCREENS_GAH_E_SPEC_QUICK | EE_SCREENS_GAH_E_SPEC_FILE_NAME => {
             // The editor allocated this spec for the current save/load request.
-            if p.is_null() {
+            if p == 0 {
                 return 0;
             }
-            let mut file = ee_base::fs::CppFile(p);
+            let mut file = ee_base::fs::CppFile(p as *mut c_void);
             let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() else { return 0 };
             if op == EE_SCREENS_GAH_E_SPEC_QUICK {
                 let name = crate::gamecpp::persist_text::quick_save_name(r.data.name.as_slice());
@@ -579,14 +581,14 @@ pub(crate) fn ga(
             0
         }
         EE_SCREENS_GAH_E_WRITE => {
-            let file = OwnedUString::from_bytes(&r.data.file_name);
-            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(addr_of!(file.0).cast(), ee_time_get() as u32, p, p);
+            let file = p as *mut c_void;
+            crate::gamecpp::persist_save::ee_gamecpp_ps_write_save(&r.data.file_name, ee_time_get() as u32, file, file);
             0
         }
         EE_SCREENS_GAH_E_SAVE_INTO => {
             #[cfg(not(test))]
             {
-                let mut source = ee_base::fs::CppFile(p);
+                let mut source = ee_base::fs::CppFile(p as *mut c_void);
                 if let ee_base::fs::spec::FsFileMut::Mem(memory) = source.as_file_mut() {
                     if let Some(state) = memory.state_mut() {
                         state.save_prefixed(&mut ee_base::fs::CppFile(i[1] as usize as *mut c_void));
@@ -727,7 +729,7 @@ pub(crate) fn ga(
         }
         EE_SCREENS_GAH_N_SEND_START => {
             let c = super::net::global();
-            ee_net::net::ffi_client::ee_net_cl_send_start_connect_message(c.client, p as usize);
+            ee_net::net::ffi_client::ee_net_cl_send_start_connect_message(c.client, p);
             0
         }
         x if x == ga_k(EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_DETECTED_COUNT) => {
@@ -793,7 +795,7 @@ pub(crate) fn ga(
                         + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
                 );
                 use crate::screens::editor_unit_ffi::{send_unit_event, UnitEvent};
-                send_unit_event(group, UnitEvent::ShowUnit(p as usize));
+                send_unit_event(group, UnitEvent::ShowUnit(p));
             }
             0
         }

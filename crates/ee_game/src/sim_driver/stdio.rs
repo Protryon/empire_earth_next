@@ -261,12 +261,14 @@ fn callers() -> Vec<u64> {
 #[cfg(not(test))]
 #[inline(never)]
 fn rng_draw(r: &ee_base::random::EeURandom) {
-    use super::sim_ops::{h, EeSimDriverSim as O};
-    let physics_random = h(O::PhysicsRandom, 0, &[]) as usize;
-    if physics_random == 0 || physics_random != std::ptr::from_ref(r) as usize {
+    let physics = gc::globals::get!(gPhysics);
+    if physics.is_null() || !std::ptr::eq(crate::rts::physics::random_of(physics as usize), r) {
         return;
     }
-    let ms = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;
+    // Only borrow the saved block. The generator is still drawing from
+    // the adjacent random field and must not be reborrowed through physics.
+    let saved = physics.wrapping_byte_add(std::mem::offset_of!(crate::physics::EePhysicsObject, saved));
+    let ms = gc::records::ref_of(saved.cast::<ee_sim::units::physics_save::EeUnitsPhysicsSaved>()).mGameTime;
     let mut guard = RNG.lock().unwrap_or_else(|e| e.into_inner());
     let Some(trace) = guard.as_mut() else { return };
     if ms <= trace.after_ms {

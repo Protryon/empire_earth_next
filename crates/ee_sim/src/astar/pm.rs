@@ -1874,7 +1874,7 @@ impl PathHost for FnHost {
 }
 
 /// The game's manager (`gPathManager.mRust`): the manager and its host.
-pub struct EePathManager {
+struct EePathManager {
     m: PathManager,
     f: EePathHostFn,
 }
@@ -1885,12 +1885,13 @@ static BOUNDED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new
 /// The game's manager (null before `gPathManager` is constructed); made once, never freed.
 static GLOBAL: AtomicPtr<EePathManager> = AtomicPtr::new(std::ptr::null_mut());
 
-/// Makes the game's manager over the host `f`: the first one made is the one every call
-/// reaches. Returns it for `gPathManager.mRust`.
-pub fn install(f: EePathHostFn) -> *mut EePathManager {
-    let p = Box::into_raw(Box::new(EePathManager { m: PathManager::default(), f }));
-    let _ = GLOBAL.compare_exchange(std::ptr::null_mut(), p, Ordering::AcqRel, Ordering::Acquire);
-    p
+/// Install a single process-lifetime manager. Later calls keep the first host.
+pub fn install(f: EePathHostFn) {
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        let manager = Box::new(EePathManager { m: PathManager::default(), f });
+        GLOBAL.store(Box::into_raw(manager), Ordering::Release);
+    });
 }
 
 /// Runs `body` over the game's manager and its host; `None` before the manager is made.

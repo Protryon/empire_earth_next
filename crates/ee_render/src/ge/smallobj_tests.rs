@@ -269,18 +269,25 @@ fn window_origin_resize_and_destruction() {
     // SAFETY: the recording host serves the windows
     unsafe {
         let w = ee_ge_win_new(host, owner(), 0x400 as *mut c_void, 640, 480, 1, true);
+        assert_eq!(window_client_size(0), None);
+        assert_eq!(window_client_size(owner() as usize), Some((640, 480)));
         assert_eq!(ee_ge_win_size(w, false), 640);
         assert_eq!(ee_ge_win_size(w, true), 480);
         assert_eq!(ee_ge_win_os(w), 0x400 as *mut c_void);
         let o = ee_ge_win_origin(w);
         assert_eq!(*o, Ge2DPoint { x: 12.0, y: -4.0 });
         ee_ge_win_resize(w, 800, 600);
+        let owner_id = owner() as usize;
+        assert_eq!(std::thread::spawn(move || window_client_size(owner_id)).join().unwrap(), Some((800, 600)));
         assert_eq!(ee_ge_win_size(w, false), 800);
         assert_eq!(take_log(), ["window position", "window size 800 600"]);
         ee_ge_win_destroy(w);
+        assert_eq!(window_client_size(owner_id), None);
         assert_eq!(take_log(), ["window destroy 0x400"]);
         let v = ee_ge_win_new(host, owner(), 0x500 as *mut c_void, 1, 1, 0, false);
+        assert_eq!(window_client_size(owner_id), Some((1, 1)));
         ee_ge_win_destroy(v);
+        assert_eq!(window_client_size(owner_id), None);
         assert_eq!(take_log(), Vec::<String>::new());
     }
 }

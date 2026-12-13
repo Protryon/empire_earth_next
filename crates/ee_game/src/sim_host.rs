@@ -16,6 +16,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_path_after_load_last: crate::path_host::ee_path_after_load_last,
     ee_cp_animal_host: crate::gamecpp::player_hosts::hosts::ee_cp_animal_host,
     ee_cp_animal_fields: crate::gamecpp::player_hosts::hosts::cp_animal_fields,
+    apply_computer_civilization: crate::gamecpp::player_hosts::hosts::apply_computer_civilization,
     ee_cp_player_host: crate::gamecpp::player_hosts::hosts::ee_cp_player_host,
     ee_cp_engine_sees_all: crate::ai_host::ee_cp_engine_sees_all,
     ee_cp_engine_fills_garrison: crate::ai_host::ee_cp_engine_fills_garrison,
@@ -114,7 +115,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_rts_player_kill_unit: crate::rts::units::ffi::ee_rts_player_kill_unit,
     ee_gamecpp_world_resource_users: crate::gamecpp::world::ee_gamecpp_world_resource_users,
     ee_gamecpp_minimap_move_unit: crate::gamecpp::minimap::ee_gamecpp_minimap_move_unit,
-    ee_gamecpp_minimap_count_cell: crate::gamecpp::minimap::ee_gamecpp_minimap_count_cell,
+    ee_gamecpp_minimap_count_cell: crate::gamecpp::minimap::count_cell,
     ee_screens_ael_apply_modifiers: crate::screens::civ_whole_ffi::ee_screens_ael_apply_modifiers,
     ee_screens_aem_create: crate::screens::area_effect_ffi::ee_screens_aem_create,
     ee_screenscpp_camera_clear_unit_a: crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_a,
@@ -159,6 +160,8 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gfx_tags_scale: ee_render::gfx::tags::ee_gfx_tags_scale,
     ee_preload_find_turret_part: crate::preload_media::ee_preload_find_turret_part,
     ee_units_order_log_host: crate::game_log::ee_units_order_log_host,
+    player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
+    player_dump_text: |file, text| crate::preload_media::print(file as usize, text),
     ee_units_player_body_host: crate::gamecpp::player_hosts::hosts::ee_units_player_body_host,
     ee_game_log_income: crate::game_log::ee_game_log_income,
     ee_gamecpp_civ_reapply: crate::civilization::ee_gamecpp_civ_reapply,
@@ -206,6 +209,8 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_gemod_box_transform_top_z: crate::gamecpp::unit_gfx::ee_units_gemod_box_transform_top_z,
     ee_units_gemod_internal_transform: crate::gamecpp::unit_gfx::ee_units_gemod_internal_transform,
     ee_units_gemod_tag_point: crate::gamecpp::unit_gfx::ee_units_gemod_tag_point,
+    tag_chain: crate::gamecpp::unit_class_host::tag_chain,
+    world_line: || crate::gamecpp::records::g_rts().mLine,
     ee_units_uc_host: crate::gamecpp::unit_class_host::uc_host,
     ee_units_ub_host: crate::gamecpp::unit_ai_host::ub_host,
     g_free_camera: || crate::gamecpp::globals::get!(gFreeCamera),
@@ -213,11 +218,9 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     g_set_ghost_units_changed: |v| crate::gamecpp::globals::set!(gGhostUnitsChanged, v),
     g_ghost_lock: crate::gamecpp::ghost_lock,
     g_camera_following: || crate::gamecpp::globals::gCameraFollowing.as_ptr(),
-    g_mini_map: || crate::gamecpp::globals::get!(gMiniMap),
     preload_post: crate::gamecpp::msg_direct::preload_post,
     g_user_interface: || crate::gamecpp::globals::gUserInterface.as_ptr(),
     g_ae_manager: || crate::gamecpp::global_objects::gAEManager.as_mut_ptr().cast(),
-    g_ai_region_size: || crate::gamecpp::global_objects::gEEAIRegionSize.0.cast_const().cast(),
 };
 
 /// The unit store's bridges of the combat reads (ee_sim combat store.rs).
@@ -234,12 +237,8 @@ pub fn register() {
 }
 
 fn minimap_ping(point: &[f32; 2]) {
-    let map = crate::gamecpp::globals::get!(gMiniMap);
-    // SAFETY: global `gMiniMap`
-    crate::rts::minimap::ping(
-        crate::gamecpp::records::at_head_mut(map as usize, 0),
-        ee_base::math::types::Ge2DPoint { x: point[0], y: point[1] },
-    )
+    let at = ee_base::math::types::Ge2DPoint { x: point[0], y: point[1] };
+    crate::rts::minimap::with_map_mut(|map| crate::rts::minimap::ping(map, at));
 }
 
 fn world_flush_queued_placements() {

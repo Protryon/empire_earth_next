@@ -113,7 +113,7 @@ pub fn reset() {
     k.count = 0;
     k.viewport = *super::records::at_head_mut::<GeViewport>(super::rast::frame_viewport() as P, 0);
     k.orthographic = super::orthographic();
-    k.show_hidden = *super::records::at_head_mut::<i32>(super::global_objects::gHiddenUnitsMode.0 as P, 0);
+    k.show_hidden = super::global_objects::with_pref(|p| p.mL5BC);
 }
 
 /// EEUnitPicker::AddUnit: a unit at a transformation when there is room and it is big enough on screen (ee_gfx
@@ -298,7 +298,7 @@ fn find_unit(point: Ge2DPoint, prefer_resources: i32) -> P {
         orthographic: k.orthographic,
         show_hidden: k.show_hidden != 0,
         free_camera: super::globals::get!(gFreeCamera),
-        window_width: *super::records::at_head_mut::<u32>(super::global_objects::gGameWindowWidth.0 as P, 0),
+        window_width: super::global_objects::with_pref(|p| p.mGameWindowWidth),
     };
     let (mut host, entries) = k.walk();
     pick_walk::find_unit(&mut host, &models, entries, &view, point, prefer_resources != 0) as P

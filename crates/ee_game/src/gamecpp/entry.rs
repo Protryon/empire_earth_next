@@ -11,7 +11,7 @@
 
 use std::ffi::{CStr, CString};
 
-use ee_base::fs::spec::{EeFsSpec, EeFsString, FsFileMut, TempSpec};
+use ee_base::fs::spec::{EeFsSpec, FsFileMut, TempSpec};
 use ee_base::fs::status;
 use ee_base::ustring::{nested_tokenize, startup_path, tokenize};
 
@@ -321,10 +321,9 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
     start_client(tries);
     let player_c = cstr(player);
     let other_c = cstr(other);
-    wstr::assign(gobj::gPlayerName.0 as usize, player_c.to_bytes());
+    gobj::set_network_name(gobj::NetworkName::Player, player_c.to_bytes());
     if kind == ENTRY_HOST {
-        let host = (core::ptr::addr_of!(gobj::gGamePreferences) as usize + gobj::SET_HOST_GAME_NAME) as P;
-        wstr::assign(host, other_c.to_bytes());
+        gobj::set_network_name(gobj::NetworkName::Host, other_c.to_bytes());
     }
     push_main_menu();
     // the main menu's Multiplayer (its screen has no form: the menus' event over a host without one)
@@ -361,13 +360,10 @@ fn load_game(name: &[u8]) {
     full.extend_from_slice(name_c.to_bytes());
     let mut file_ptr: *mut EeFsSpec = core::ptr::null_mut();
     let (opened, file_bytes) = {
-        let mut fs_name = EeFsString::from_bytes(&full);
-        let path = super::records::ref_mut(super::cppobj_counted::<ee_base::fs::path_obj::EeFsPath>(
-            super::globals::get!(gDataPath) as usize,
-        ));
+        let fs_name = ee_base::ustring::OwnedUString::from_bytes(&full);
         let mut dir = TempSpec::startup();
-        let r = path.find_file(&fs_name, &mut file_ptr, &mut dir.0) as i64;
-        super::wstr::free_fs_str(&mut fs_name);
+        let r = super::startup::with_data_path(|path| path.find_file(&fs_name, &mut file_ptr, &mut dir.0))
+            .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
         let bytes = if r == ENTRY_OK { super::records::ref_of(file_ptr).file.bytes().to_vec() } else { Vec::new() };
         (r, bytes)
     };
@@ -394,7 +390,7 @@ fn load_game(name: &[u8]) {
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::ee_time_get())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);
-        super::net::global().local_input(message as *mut std::ffi::c_void, 0xff);
+        super::net::global().local_input(message, 0xff);
     } else {
         start_client(None);
     }
@@ -544,13 +540,11 @@ pub(crate) fn delete_resource() {
 /// such load.
 pub fn run(command_line: &str) -> i32 {
     let command_line = CString::new(command_line).unwrap_or_default();
-    let command_line = command_line.as_ptr();
 
     crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
-    // SAFETY: `command_line` is a NUL-terminated C string that stays alive for the duration of `run`; `instance` is
-    // the current module handle on Windows or null on POSIX.
+    // SAFETY: The instance is the current module handle on Windows or null on POSIX.
     unsafe {
         #[cfg(all(windows, feature = "test_profile"))]
         windows_sys::Win32::System::LibraryLoader::LoadLibraryA(c"TestPresentation.dll".as_ptr().cast());
@@ -623,7 +617,7 @@ pub fn run(command_line: &str) -> i32 {
                 if sim {
                     crate::sim_driver::ffi::ee_sim_driver_start(); // TEST ONLY: the simulation driver's thread
                 }
-                if ee_gamecpp_entry_parse_command_line(super::cstr_bytes(command_line)) {
+                if ee_gamecpp_entry_parse_command_line(command_line.as_bytes()) {
                     #[cfg(not(test))]
                     {
                         initialized =

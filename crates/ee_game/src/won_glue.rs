@@ -816,7 +816,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         Op::HostRequest => {
             let me = gobj::opt_player_name(lobby_host_me() as usize);
             let m = crate::gamecpp::server_direct::connection_request(a != 0, &crate::gamecpp::wstr::bytes(me));
-            crate::gamecpp::net::global().local_input(m as *mut c_void, 0xff);
+            crate::gamecpp::net::global().local_input(m, 0xff);
             0
         }
         Op::JoinSetService | Op::JoinSetGameName | Op::JoinSetAddress | Op::JoinSetName => {
@@ -864,7 +864,7 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
             if let Some(request) = request {
                 let net = crate::gamecpp::net::global();
                 if net.is_client() {
-                    net.local_input(request.into_message() as *mut c_void, 0xff);
+                    net.local_input(request.into_message(), 0xff);
                 }
             }
             0
@@ -1045,7 +1045,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             let values = [i64::from(a as u8), i64::from(unsafe { crt::rand() })]
                 .map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
             let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
-            crate::screens::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values) as *mut c_void);
+            crate::screens::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
             0
         }
         Op::SetNetworkAdapter => {

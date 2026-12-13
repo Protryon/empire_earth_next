@@ -54,10 +54,6 @@ thread_local! {
     static HANDLE: Cell<EeUnitsEffectHandle> = const { Cell::new(EeUnitsEffectHandle { mValue: 0 }) };
     /// the closest tile's x and y (`GetClosestTile`'s and `EEUpdateUnitTile`'s outputs)
     static TILE: Cell<[i32; 2]> = const { Cell::new([0; 2]) };
-    /// `FindTurretPart`'s part index
-    static PART: Cell<u32> = const { Cell::new(0) };
-    /// CreateUnitClasses' dbobjects file (an `FSFileSpec*`, `EEDbFindFile`'s output)
-    static DB_FILE: Cell<usize> = const { Cell::new(0) };
     /// ProduceUnit's tile line (units round 22: was EEUnitClass.cpp's `sUcLine`)
     static LINE: RefCell<Vec<Tile>> = const { RefCell::new(Vec::new()) };
     /// the gate bodies' unit and tile lists, one per local of the originals (ucb_gate.rs; units round 22: were
@@ -133,7 +129,7 @@ fn unit_model(x: &Ctx<'_>) -> Option<u64> {
 
 /// `EEGetRules().Epoch(unit's player's mTechnologies->mCurrentEpoch)`: the rules' epoch (clamped; the defaults
 /// without epochs, as ee_data's `ee_data_rules_epoch`).
-fn unit_epoch_media(x: &Ctx<'_>) -> Option<ee_data::generated::rules_gen::EpochMedia> {
+pub(super) fn unit_epoch_media(x: &Ctx<'_>) -> Option<ee_data::generated::rules_gen::EpochMedia> {
     let epoch = x.u()?.player()?.tech_tree()?.current_epoch();
     let epochs = &crate::tech::civ::rules().epochs;
     if epochs.is_empty() {
@@ -171,6 +167,15 @@ fn i(v: i32) -> i32 {
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
     match op {
+        UcTypedOp::TurretTransform { unit, index, out, .. } => {
+            let model = crate::units::host_fwd::unit_model(unit);
+            (crate::host::game().ee_units_gobj_turret_part)(model, index, None, Some(out));
+            0
+        }
+        UcTypedOp::WorldLine { out, .. } => {
+            *out = (crate::host::game().world_line)();
+            0
+        }
         UcTypedOp::ScaleTags { unit, from_stats, matrix, .. } => {
             let scale = if from_stats {
                 let scale = crate::units::rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats))
@@ -268,11 +273,6 @@ pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
 pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let interval = || crate::tech::civ::rules().combat.regeneration_interval;
     Some(match op {
-        // CreateUnitClasses' dbobjects file: found into the cell (its address in a), tested, loaded and deleted (its value
-        // in a)
-        EE_UNITS_UC_DB_FIND => host(x, op, DB_FILE.with(|d| d.as_ptr() as usize as u64), b, c, f),
-        EE_UNITS_UC_DB_FILE => i64::from(DB_FILE.get() != 0),
-        EE_UNITS_UC_DB_LOAD | EE_UNITS_UC_DB_DELETE => host(x, op, DB_FILE.get() as u64, b, c, f),
         // `gPhysics->GetRandom()`
         EE_UNITS_UC_RANDOM => {
             f[0] = crate::units::uc_view::physics_generate();
@@ -357,9 +357,6 @@ pub(crate) fn scratch_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4
             ub_body(crate::units::uu_body::EE_UNITS_UB_DO_UPDATE_UNIT_TILE, [x.a, x.unit], [tile as i64, y as i64, 0]);
             0
         }
-        // the turret part into the cell (its address in a), then the part
-        EE_UNITS_UC_FIND_TURRET_PART => host(x, op, PART.with(|p| p.as_ptr() as usize as u64), b, c, f),
-        EE_UNITS_UC_TURRET_PART => PART.get() as i64,
         // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
         EE_UNITS_UC_CAN_GATHER => {
             let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();

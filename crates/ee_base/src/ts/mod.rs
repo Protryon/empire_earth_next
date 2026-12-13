@@ -841,8 +841,8 @@ impl Scheduler {
         let threads = self.threads();
         threads.iter().find(|t| t.thread_id() == id).map_or(std::ptr::null_mut(), |t| Arc::as_ptr(t) as *mut EeTsThread)
     }
-    #[cfg(test)]
-    pub(crate) fn current_arc(&self, host: &impl Host) -> Option<Arc<EeTsThread>> {
+    /// Keep the calling thread alive across event dispatch and recursive message-lock restoration.
+    pub fn current_arc(&self, host: &impl Host) -> Option<Arc<EeTsThread>> {
         let id = host.current_thread_id();
         self.threads().iter().find(|t| t.thread_id() == id).cloned()
     }
@@ -1010,10 +1010,6 @@ pub unsafe fn ee_ts_thread_new(
 pub unsafe fn ee_ts_thread_free(thread: *mut EeTsThread) -> i32 {
     SCHEDULER.destroy_thread(&PlatHost, thread)
 }
-/// `TSScheduler::GetCurrentThread`.
-pub fn ee_ts_thread_current() -> *mut EeTsThread {
-    SCHEDULER.current(&PlatHost)
-}
 /// # Safety
 /// `thread` is live.
 pub unsafe fn ee_ts_thread_set_priority(thread: *const EeTsThread, priority: i32) -> i32 {
@@ -1042,13 +1038,6 @@ pub unsafe fn ee_ts_thread_receive(
 pub unsafe fn ee_ts_thread_set_name(thread: *const EeTsThread, name: *const std::ffi::c_char) {
     let bytes = if name.is_null() { &b""[..] } else { std::ffi::CStr::from_ptr(name).to_bytes() };
     (*thread).set_name(bytes)
-}
-/// The thread's message lock (`LockMessageQueue`/`UnlockMessageQueue` enter and leave it).
-///
-/// # Safety
-/// `thread` is live.
-pub unsafe fn ee_ts_thread_message_lock(thread: *const EeTsThread) -> *const EeTsSection {
-    (*thread).message_lock()
 }
 /// `TSThread::SetEventPump`.
 pub fn ee_ts_set_event_pump(pump: EeTsPump, thread_id: u32) {

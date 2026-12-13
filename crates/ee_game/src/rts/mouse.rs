@@ -10,7 +10,7 @@
 //! devices) is a one-statement shim of `EEGraphics.cpp` ([`MouseCpp`]); the surface reads are `EEGraphics.cpp`'s
 //! (graphics.rs).
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicI32, Ordering};
 use ee_render::gfx::input_views::MouseSignals;
 use std::sync::Arc;
@@ -138,15 +138,35 @@ pub struct MouseSurface(pub SurfaceDescription);
 #[cfg(test)]
 impl ee_base::shim::ShimArg for MouseSurface {}
 
+/// One reference returned by the screen, including a partial allocation
+/// on failure. Installing into the frame transfers that reference and
+/// releases the previous slot only after the new pointer is visible.
 pub struct CreatedSurface {
-    pub status: i32,
-    pub surface: *mut c_void,
+    status: i32,
+    surface: *mut c_void,
+    release: fn(*mut c_void),
 }
 
 impl CreatedSurface {
     pub(super) fn new(status: i32, surface: *mut c_void) -> Self {
         let status = if status == OK && surface.is_null() { FAILED } else { status };
-        Self { status, surface }
+        #[cfg(not(test))]
+        let release = super::ge_direct::surface_release;
+        #[cfg(test)]
+        let release = |_: *mut c_void| {};
+        Self { status, surface, release }
+    }
+
+    fn install(mut self, slot: &mut *mut c_void) {
+        std::mem::swap(slot, &mut self.surface);
+    }
+}
+
+impl Drop for CreatedSurface {
+    fn drop(&mut self) {
+        if !self.surface.is_null() {
+            (self.release)(self.surface);
+        }
     }
 }
 
@@ -160,7 +180,7 @@ impl ee_base::shim::ShimFromFake for CreatedSurface {
 ee_base::cpp_shims! {
     trait MouseCpp;
     fn fields(mouse: usize) -> *mut EeRtsMouseFields = crate::rts::ge_direct::mouse_fields;
-    fn debug_out_long(format: *const c_char, value: i32) = crate::rts::ge_direct::debug_out_long;
+    fn debug_out_long(format: &core::ffi::CStr, value: i32) = crate::rts::ge_direct::debug_out_long;
     fn screen_mode(screen: usize) -> EeRtsVideoMode = crate::rts::ge_direct::screen_mode;
     fn screen_create_surface(screen: usize, request: MouseSurface) -> CreatedSurface = crate::rts::ge_direct::mouse_surface;
     fn find_file(screen: usize, name: &core::ffi::CStr) -> TextureLookup = crate::rts::ge_direct::find_file;
@@ -176,7 +196,7 @@ ee_base::cpp_shims! {
     fn surf_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_height;
     fn surf_pixel_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_width;
     fn surf_pixel_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_height;
-    fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
+    fn surf_dereference(surface: *mut c_void) = crate::rts::ge_direct::surface_release;
     fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 = crate::rts::ge_direct::surf_copy;
 }
 
@@ -334,47 +354,43 @@ pub fn load_pack_pointer<C: MouseCpp>(
     let mut d = *base;
     d.mWidth = width;
     d.mHeight = height;
-    let mut full: *mut c_void = core::ptr::null_mut();
-    if result == OK {
-        let created = c.screen_create_surface(screen, MouseSurface(d));
-        result = created.status;
-        full = created.surface;
-    }
-    if result == OK {
-        result = c.surf_load_png(full as usize, &found);
-    }
+    let mut created = if result == OK {
+        let full = c.screen_create_surface(screen, MouseSurface(d));
+        result = full.status;
+        if result == OK {
+            result = c.surf_load_png(full.surface as usize, &found);
+        }
+        Some(full)
+    } else {
+        None
+    };
     c.file_close(&found);
     core::mem::drop(found);
-    let mut surface = full;
     if result == OK && drop > 0 {
         d.mWidth = width >> drop;
         d.mHeight = height >> drop;
-        let created = c.screen_create_surface(screen, MouseSurface(d));
-        surface = created.surface;
-        result = created.status;
+        let scaled = c.screen_create_surface(screen, MouseSurface(d));
+        result = scaled.status;
         if result == OK {
             let source = GeRectangle { bottom: height as f32, right: width as f32, ..Default::default() };
             let destination = GeRectangle { bottom: d.mHeight as f32, right: d.mWidth as f32, ..Default::default() };
-            result = c.surf_copy(full as usize, surface as usize, source, destination);
+            let full = created.as_ref().expect("decoded pointer");
+            result = c.surf_copy(full.surface as usize, scaled.surface as usize, source, destination);
         }
-        c.surf_dereference(full as usize);
+        created = Some(scaled);
     }
     if result != OK {
         if texture_pack_log() {
             let name = pack.to_string_lossy();
             eprintln!("texture pack: {name} not used ({width}x{height}, error {result})");
         }
-        if !surface.is_null() {
-            c.surf_dereference(surface as usize);
-        }
         return result;
     }
+    let created = created.expect("decoded pointer");
+    let surface = created.surface;
     c.surf_set_logical_shift(surface as usize, shift as u32);
     c.surf_set_transparency(surface as usize);
-    if !slot.is_null() {
-        c.surf_dereference(*slot as usize);
-    }
-    *slot = surface;
+    created.install(slot);
     if texture_pack_log() {
         let s = surface as usize;
         let name = pack.to_string_lossy();
@@ -400,18 +416,14 @@ pub fn load_pointer<C: MouseCpp>(c: &mut C, file: &core::ffi::CStr, screen: usiz
     }
     if !slot.is_null() && c.surf_logical_shift(*slot as usize) != 0 {
         // was a pack pointer: back to 32x32 pixels
-        c.surf_dereference(*slot as usize);
-        *slot = core::ptr::null_mut();
+        c.surf_dereference(std::mem::take(slot));
     }
     if slot.is_null() {
         let created = c.screen_create_surface(screen, MouseSurface(d));
         if created.status != OK {
-            if !created.surface.is_null() {
-                c.surf_dereference(created.surface as usize);
-            }
             return created.status;
         }
-        *slot = created.surface;
+        created.install(slot);
     }
     let found = match c.find_file(screen, file).0 {
         Ok(file) => file,
@@ -449,8 +461,10 @@ pub fn load<C: MouseCpp>(
         for (save, line) in frame.saves.iter_mut().zip([349, 356]) {
             if save.surface.is_null() {
                 let created = c.screen_create_surface(screen, MouseSurface(d));
-                save.surface = created.surface;
                 result = created.status;
+                if result == OK {
+                    created.install(&mut save.surface);
+                }
                 verify(result == OK, line, b"theResult == keseOK");
             }
         }
@@ -489,10 +503,10 @@ pub fn update<C: MouseCpp, I: MouseInput>(c: &mut C, i: &mut I, mouse: usize) {
         MIN_X.store(min_x, Ordering::Relaxed);
         MIN_Y.store(min_y, Ordering::Relaxed);
         if m.min_x_changed {
-            c.debug_out_long(c"!MinXValue now %ld\n".as_ptr(), min_x);
+            c.debug_out_long(c"!MinXValue now %ld\n", min_x);
         }
         if m.min_y_changed {
-            c.debug_out_long(c"!MinYValue now %ld\n".as_ptr(), min_y);
+            c.debug_out_long(c"!MinYValue now %ld\n", min_y);
         }
         if m.moved {
             f.mPosition = m.position;
@@ -753,6 +767,24 @@ mod tests {
         assert_eq!(FREES.load(Ordering::Relaxed), 1);
         drop(file);
         assert_eq!(FREES.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn created_surfaces_release_failed_results_and_replaced_slots_once() {
+        static RELEASES: AtomicI32 = AtomicI32::new(0);
+        let make = |status, address| CreatedSurface {
+            status,
+            surface: core::ptr::with_exposed_provenance_mut(address),
+            release: |pointer| {
+                RELEASES.fetch_add(pointer as i32, Ordering::Relaxed);
+            },
+        };
+        drop(make(FAILED, 1));
+        assert_eq!(RELEASES.load(Ordering::Relaxed), 1);
+        let mut slot = core::ptr::with_exposed_provenance_mut(2);
+        make(OK, 4).install(&mut slot);
+        assert_eq!(slot as usize, 4);
+        assert_eq!(RELEASES.load(Ordering::Relaxed), 3);
     }
 
     #[test]

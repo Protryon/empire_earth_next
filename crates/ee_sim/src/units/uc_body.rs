@@ -170,6 +170,17 @@ const ACTION_ADVANCE: i64 = 10003;
 
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
+    TurretTransform {
+        class: u64,
+        unit: u64,
+        index: usize,
+        out: &'a mut [[f32; 4]; 4],
+    },
+    WorldLine {
+        class: u64,
+        unit: u64,
+        out: &'a mut ee_base::math::types::Ge3DLine,
+    },
     ScaleTags {
         class: u64,
         unit: u64,
@@ -249,6 +260,18 @@ pub trait UcHost {
     /// Typed statement carrying a Rust struct or matrix directly (default forwards to `uc` for test mocks).
     fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
         match op {
+            UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
+                crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
+                class,
+                unit,
+                0,
+                index as i64,
+                0,
+                &mut [0.0; 4],
+            ),
+            UcTypedOp::WorldLine { class, unit, .. } => {
+                self.uc(crate::units::ucg_sea::EE_UNITS_UCG_WORLD_LINE, class, unit, 0, 0, 0, &mut [0.0; 4])
+            }
             UcTypedOp::ScaleTags { class, unit, list, from_stats, .. } => {
                 let op = if from_stats {
                     crate::units::ucb_release::EE_UNITS_UCB_TAGS_SCALE_STATS

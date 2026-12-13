@@ -43,6 +43,8 @@ pub struct GameHost {
     pub ee_cp_animal_fields: fn(u64) -> ee_data::tables::EeDataAnimalFields,
     /// The operations whose callee is still C++ (EEPlayer.cpp; the player's, the placement's and the centres' left)
     #[cfg(not(test))]
+    pub apply_computer_civilization: fn(u64, &[u8]),
+    #[cfg(not(test))]
     pub ee_cp_player_host: fn(&EeCpPlaceCtx, i32, u64, u64, &mut EeCpPlaceIo) -> i64,
     pub ee_cp_engine_sees_all: fn(*mut c_void) -> bool,
     pub ee_cp_engine_fills_garrison: fn(*mut c_void) -> bool,
@@ -153,15 +155,15 @@ pub struct GameHost {
     /// `EEWorld::ReleaseResourceUser` (delta -1), `AddResourceUser` (+1) (gamecpp world.rs)
     pub ee_gamecpp_world_resource_users: fn(*mut c_void, *mut c_void, i32) -> u32,
     /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
-    pub ee_gamecpp_minimap_move_unit: fn(*mut c_void, *mut c_void, i32, i32, i32, i32),
-    pub ee_gamecpp_minimap_count_cell: fn(*mut c_void, i32, i32, bool),
+    pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
+    pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
     /// the area-effect list's modifiers, a new area effect of the manager (screens)
     pub ee_screens_ael_apply_modifiers: fn(usize, i32, i32) -> i32,
     pub ee_screens_aem_create: fn(usize, u64, usize) -> usize,
     /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
     pub ee_screenscpp_camera_clear_unit_a: fn(),
     pub ee_screenscpp_camera_clear_unit_b: fn(),
-    pub ee_gamecpp_minimap_doppelganger: fn(*mut c_void, crate::ids::DoppelgangerId, i32, i32, bool, bool),
+    pub ee_gamecpp_minimap_doppelganger: fn(crate::ids::DoppelgangerId, i32, i32, bool, bool),
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
     pub ee_screens_ui_post_icon_bar_once: fn(),
     /// the area-effect list's dirty mark (screens), a player's pending unit (rts units.rs), the physics' unit
@@ -169,7 +171,6 @@ pub struct GameHost {
     pub ee_screens_ael_mark_dirty: fn(usize),
     pub ee_rts_player_pending_unit: fn(*mut c_void, u32) -> *mut c_void,
     pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
-    /// `gEEAIRegionSize` (a `long&`: the path manager's member, ee_game global_objects.rs)
     /// `RTSWorld::FlushQueuedPlacements` (rts world)
     pub ee_rts_world_flush_queued_placements: fn(),
     pub ee_rts_world_unit: fn(u32) -> *mut c_void,
@@ -214,6 +215,8 @@ pub struct GameHost {
     /// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`
     /// of the NUL-ended `text` (2) (ee_game game_log.rs)
     pub ee_units_order_log_host: fn(u8, i64, &mut [u8]) -> usize,
+    pub player_chat_result: fn(&[u8], &[u8]),
+    pub player_dump_text: fn(u64, &[u8]),
     pub ee_units_player_body_host: fn(i32, u64, u64, i64, i64, u64) -> i64,
     pub ee_game_log_income: fn(u64, i32, i32),
     pub ee_gamecpp_civ_reapply: fn(u64) -> i32,
@@ -266,6 +269,8 @@ pub struct GameHost {
     pub ee_units_gemod_internal_transform: fn(Option<crate::geom::model_handle::ModelHandle>, u32) -> [[f32; 4]; 4],
     pub ee_units_gemod_tag_point: fn(Option<crate::geom::model_handle::ModelHandle>, [u32; 2]) -> [f32; 3],
     /// the class host (EEUnitClass.cpp)
+    pub tag_chain: fn(u64, usize) -> Option<crate::units::uc_create::TagChain>,
+    pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(i32, u64, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     pub ee_units_ub_host: fn(i32, u64, u64, i64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
@@ -280,15 +285,12 @@ pub struct GameHost {
     /// `gCameraFollowing`
     pub g_camera_following: fn() -> *mut bool,
     /// `gMiniMap`
-    pub g_mini_map: fn() -> *mut c_void,
     /// `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b)
     pub preload_post: fn(PreloadPost),
     /// `gUserInterface`
     pub g_user_interface: fn() -> *mut *mut c_void,
     /// `gAEManager` (the object)
     pub g_ae_manager: fn() -> *mut u8,
-    /// `gEEAIRegionSize` (a `long&`: the path manager's member)
-    pub g_ai_region_size: fn() -> *const i32,
 }
 
 /// Payload for `gDataPreLoading->Post*(player, value)` (0x404/0x409/0x40a/0x40b).

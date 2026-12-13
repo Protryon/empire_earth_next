@@ -72,20 +72,6 @@ pub fn tiles_near_point(p: [f32; 3], distance: f32, tiles: &mut Vec<Tile>) {
     n.t(tiles);
 }
 
-/// `EEDropDiagonalCorners` (`which` 0, 15) and `EEDropRepeatedTiles` (1, 46) on tile vector handle `io`.
-pub(crate) fn drop_tiles_handle(which: i32, io: u64) {
-    let n = Note::begin(if which == 0 { 15 } else { 46 });
-    let mut tiles = tiles_of_handle(io);
-    n.t(&tiles);
-    if which == 0 {
-        uu_tiles::drop_diagonal_corners(&mut tiles);
-    } else {
-        uu_tiles::drop_repeated_tiles(&mut tiles);
-    }
-    set_tiles_handle(io, &tiles);
-    n.t(&tiles);
-}
-
 /// `EEGetNextTile` (30).
 pub fn tile_in_direction(x: i32, y: i32, direction: i32, distance: i32) -> [i32; 2] {
     let n = Note::begin(30);

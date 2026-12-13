@@ -99,7 +99,6 @@ pub(crate) fn native(
     let l = |k: usize| i(k) as i32;
     let u = |k: usize| i(k) as i32 as u32;
     let map = || g_rts().mMap as *mut c_void;
-    let minimap = || crate::gamecpp::globals::get!(gMiniMap);
     let pv = p as *mut c_void;
     let n = core::ptr::null_mut();
     // `EEUnitClass::IsLandBuilding()` (its class body)
@@ -127,23 +126,23 @@ pub(crate) fn native(
             0
         }
         SEA_MM_RECT => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect(minimap(), l(0), l(1), l(2), l(3));
+            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_rect(l(0), l(1), l(2), l(3));
             0
         }
         SEA_MM_REFRESH | EE_SCREENS_SEAX_MINIMAP_REFRESH => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_refresh(minimap());
+            crate::gamecpp::minimap::ee_gamecpp_minimap_refresh();
             0
         }
         EE_SCREENS_SEAX_MINIMAP_SET_MAP => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(minimap(), map());
+            crate::gamecpp::minimap::ee_gamecpp_minimap_set_map(map() as usize);
             0
         }
         EE_SCREENS_SEAX_MINIMAP_REDRAW_ALL => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all(minimap());
+            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all();
             0
         }
         EE_SCREENS_SEAX_MINIMAP_REDRAW => {
-            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(minimap());
+            crate::gamecpp::minimap::ee_gamecpp_minimap_redraw();
             0
         }
         ROTATE => {
@@ -406,7 +405,7 @@ pub(crate) fn native(
                 i(2),
                 &players,
                 i(0) as u32,
-                gen.as_ptr(),
+                gen.as_bytes(),
                 seed,
                 map() as usize,
                 &mut point,

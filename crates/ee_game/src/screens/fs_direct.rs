@@ -14,7 +14,6 @@ use ee_base::fs::path_obj::{self, EeFsPath};
 use ee_base::fs::spec::{EeFsSpec, TempSpec};
 use ee_base::ustring::{startup_path, OwnedUString};
 
-use crate::gamecpp::globals::get;
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText};
 use crate::screens::scratch::{values as slots, Object, SpecSlot as S};
 
@@ -190,11 +189,13 @@ pub(crate) fn tt_cs_progress_delete() {
 
 /// `gDataPath->FindFile(UString(file), *spec)`.
 pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimPtrOut) -> i32 {
-    let name = c_text(file);
-    let mut found = *out.0 as *mut c_void;
-    let status = crate::gamecpp::path_find_file_status(get!(gDataPath) as usize, name.as_ptr().cast(), &mut found);
+    let name = OwnedUString::from_bytes(file.bytes().split(|&b| b == 0).next().unwrap_or_default());
+    let mut directory = TempSpec::startup();
+    let mut found = spec_of(*out.0);
+    let status = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut found, &mut directory.0))
+        .unwrap_or(ee_base::fs::status::NOT_FOUND);
     *out.0 = found as usize;
-    status as i32
+    status
 }
 
 /// `gDataPath->AddArchive(*archive, true)`.

@@ -6,17 +6,35 @@
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
-use ee_base::fs::CppFile;
-use ee_base::math::types::{Ge3DLine, Ge3DPoint};
 use ee_sim::ids::ClassId;
 use ee_sim::world::{UnitClass, UnitClassUpgrade};
 
-use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
 
-/// `kFileAccessRead` (lle/FSFile.h).
-const FILE_ACCESS_READ: u32 = 1;
+/// Validate the length prefix before reserving the DB table. A malformed
+/// record count must not cause a huge allocation or publish partial rows.
+fn object_records(bytes: &[u8]) -> Option<std::slice::ChunksExact<'_, u8>> {
+    let (count, records) = bytes.split_first_chunk::<4>()?;
+    let size = ee_data::tables::ee_data_object_record_size();
+    let len = (u32::from_le_bytes(*count) as usize).checked_mul(size)?;
+    Some(records.get(..len)?.chunks_exact(size))
+}
+
+fn load_objects() -> i64 {
+    let Ok(bytes) = super::db_text::compile_table(br"db\dbobjects.dat") else {
+        return 5710;
+    };
+    let Some(records) = object_records(&bytes) else {
+        return 5713;
+    };
+    ee_data::tables::ee_data_objects_clear();
+    ee_data::tables::ee_data_objects_begin(records.len());
+    for (i, record) in records.enumerate() {
+        ee_data::tables::ee_data_objects_load(i, record);
+    }
+    0
+}
 
 struct UpgradeImpHost<'a> {
     upgrade: &'a mut UnitClassUpgrade,
@@ -80,7 +98,6 @@ impl ee_sim::units::improvement::ImprovementHost for UpgradeImpHost<'_> {
 #[cfg(not(test))]
 mod sys {
     pub(crate) use crate::screens::area_effect_ffi::ee_screens_ae_covers;
-    pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_get;
     pub(crate) use ee_sim::units::player_econ::game::ee_units_player_virtual;
     pub(crate) use ee_sim::units::pm::ee_units_pm_model;
     pub(crate) use ee_sim::units::save_prim::game::{
@@ -191,6 +208,24 @@ fn change_level_with_classes(
     );
 }
 
+pub(crate) fn tag_chain(unit: u64, index: usize) -> Option<ee_sim::units::uc_create::TagChain> {
+    let unit = unit as usize;
+    let (anim, frame) = rec::try_with_unit(unit, |u| (u.complex.mAnimation as usize, u.physical_model.frame))?;
+    let model = super::gameops_direct::un_get_model(unit, &[], &[]) as u64;
+    // Copy the tag under the graphic lock and release it before querying the model cache.
+    let (model, tag) = crate::preload_media::with_graphic(model as usize, |graphic| {
+        let list = graphic.mTags.as_ref()?.weapon(anim)?;
+        list.points().get(index).map(|point| (point.model, point.index))
+    })??;
+    let point = super::unit_gfx::ee_units_gemod_tag_point(Some(model), [tag, frame]);
+    let transforms = ee_render::gfx::effect_reads::model_info(Some(model))
+        .chain_at(frame as usize)
+        .into_iter()
+        .map(|step| std::array::from_fn(|i| step.m[i / 4][i % 4]))
+        .collect();
+    Some(ee_sim::units::uc_create::TagChain { point, transforms })
+}
+
 /// `ee_units_uc_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
@@ -202,292 +237,193 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
     use ee_sim::units::uc_media::*;
     use ee_sim::units::uc_produce::*;
     use ee_sim::units::uc_rest::*;
-    use ee_sim::units::ucg_ground::EE_UNITS_UCG_TILE_ADD;
-    use ee_sim::units::ucg_sea::EE_UNITS_UCG_WORLD_LINE;
-    use ee_sim::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT;
     let cls_p = cls as usize;
     let unit_p = unit as usize;
     let cls = core::ptr::with_exposed_provenance_mut::<c_void>(cls_p);
     let class_op =
         |action: ClassOp<'_>| crate::sim_world::with_world_mut(|w| action.apply(w.unit_classes_mut(), cls_p as u64));
     let f = io_f.as_deref().copied().unwrap_or([0.0; 4]);
-    #[allow(unused_unsafe)]
-    unsafe {
-        match op {
-            EE_UNITS_UC_RESEARCH_RESIZE => class_op(ClassOp::Resize(b as usize)).unwrap_or_default(),
-            EE_UNITS_UC_RESEARCH_SET => ClassRow::get(unit)
-                .and_then(|row| row.research(b as usize))
-                .and_then(|value| class_op(ClassOp::Research(b as usize, value)))
-                .unwrap_or_default(),
-            EE_UNITS_UC_LOS_WARNING => 0,
-            EE_UNITS_UC_COPY_SCRIPT_NAME | EE_UNITS_UC_COPY_NAME => {
-                if let Some(row) = ClassRow::get(unit) {
-                    class_op(if op == EE_UNITS_UC_COPY_NAME {
-                        ClassOp::Name(row.name())
-                    } else {
-                        ClassOp::ScriptName(row.script())
-                    });
-                }
-                0
-            }
-            EE_UNITS_UC_RECORD_TECH_NODE | EE_UNITS_UC_RESEARCH_TECH_NODE | EE_UNITS_UC_RESEARCH_NODE => {
-                let technology = if op == EE_UNITS_UC_RECORD_TECH_NODE {
-                    ClassRow::get(unit).map(|row| row.technology())
+    match op {
+        EE_UNITS_UC_RESEARCH_RESIZE => class_op(ClassOp::Resize(b as usize)).unwrap_or_default(),
+        EE_UNITS_UC_RESEARCH_SET => ClassRow::get(unit)
+            .and_then(|row| row.research(b as usize))
+            .and_then(|value| class_op(ClassOp::Research(b as usize, value)))
+            .unwrap_or_default(),
+        EE_UNITS_UC_LOS_WARNING => 0,
+        EE_UNITS_UC_COPY_SCRIPT_NAME | EE_UNITS_UC_COPY_NAME => {
+            if let Some(row) = ClassRow::get(unit) {
+                class_op(if op == EE_UNITS_UC_COPY_NAME {
+                    ClassOp::Name(row.name())
                 } else {
-                    class_op(ClassOp::Technology(b as usize)).map(|t| t as i32)
-                };
-                let Some(tech) = technology else { return 0 };
-                let tree =
-                    if op == EE_UNITS_UC_RESEARCH_NODE { a as usize } else { crate::tech_tree::objects::global_tree() };
-                crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(tree, tech)) as i64
+                    ClassOp::ScriptName(row.script())
+                });
             }
-            EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => class_op(ClassOp::Count).unwrap_or_default(),
-            EE_UNITS_UC_SCRIPT_NAME_LENGTH => class_op(ClassOp::ScriptLength).unwrap_or_default(),
-            EE_UNITS_UC_SET_AI_SCRIPT => {
-                #[cfg(not(test))]
-                if let Some(row) = ClassRow::get(unit) {
-                    // Use the same NUL and UTF-8 conversion as UnitClass's name copy.
-                    // Script loading can call back into the world.
-                    let bytes = row.script().split(|&b| b == 0).next().unwrap_or_default();
-                    let script = sys::ee_units_script_get(String::from_utf8_lossy(bytes).as_bytes());
-                    class_op(ClassOp::Script(script as usize));
+            0
+        }
+        EE_UNITS_UC_RECORD_TECH_NODE | EE_UNITS_UC_RESEARCH_TECH_NODE | EE_UNITS_UC_RESEARCH_NODE => {
+            let technology = if op == EE_UNITS_UC_RECORD_TECH_NODE {
+                ClassRow::get(unit).map(|row| row.technology())
+            } else {
+                class_op(ClassOp::Technology(b as usize)).map(|t| t as i32)
+            };
+            let Some(tech) = technology else { return 0 };
+            let tree =
+                if op == EE_UNITS_UC_RESEARCH_NODE { a as usize } else { crate::tech_tree::objects::global_tree() };
+            crate::tech_tree::objects::handle_of(crate::tech_tree::objects::get(tree, tech)) as i64
+        }
+        EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => class_op(ClassOp::Count).unwrap_or_default(),
+        EE_UNITS_UC_SCRIPT_NAME_LENGTH => class_op(ClassOp::ScriptLength).unwrap_or_default(),
+        EE_UNITS_UC_SET_AI_SCRIPT => {
+            #[cfg(not(test))]
+            if let Some(row) = ClassRow::get(unit) {
+                // Use the same NUL and UTF-8 conversion as UnitClass's name copy.
+                // Script loading can call back into the world.
+                let bytes = row.script().split(|&b| b == 0).next().unwrap_or_default();
+                let script = sys::ee_units_script_get(String::from_utf8_lossy(bytes).as_bytes());
+                class_op(ClassOp::Script(script as usize));
+            }
+            0
+        }
+        EE_UNITS_UC_VERIFY => {
+            #[cfg(not(test))]
+            if b == 0 {
+                ee_base::error::verify("EEUnitClass.cpp", c as u32, "verify");
+            }
+            0
+        }
+        EE_UNITS_UC_DB_LOAD => load_objects(),
+        EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
+        EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
+        EE_UNITS_UC_TABLE_ASSIGN => class_op(ClassOp::Assign(b as usize)).unwrap_or_default(),
+        EE_UNITS_UC_R_TABLE_SET => class_op(ClassOp::Register(ClassId::new(b as u16), a)).unwrap_or_default(),
+        EE_UNITS_UC_NEW_CLASS => {
+            #[cfg(not(test))]
+            {
+                let pm = if b >= 0 { sys::ee_units_pm_model(b as i32) } else { null_mut() };
+                let handle = class_op(ClassOp::Allocate).expect("new class");
+                sys::ee_units_uc_class(
+                    EE_UNITS_UC_DO_CONSTRUCT,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(handle as usize),
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
+                    i64::from(i32::from(b >= 0)),
+                    pm,
+                );
+                handle as i64
+            }
+            #[cfg(test)]
+            0
+        }
+        EE_UNITS_UC_REFERENCE_RELATED => 0,
+        EE_UNITS_UC_DB_CLEAR => {
+            ee_data::tables::ee_data_objects_clear();
+            0
+        }
+        EE_UNITS_UC_POPULATION_LIMIT => {
+            #[cfg(not(test))]
+            {
+                let pl = rec::unit_player(unit_p) as u64;
+                if let Some(refs) = ee_sim::units::player::refs_of(pl) {
+                    sys::ee_units_player_virtual(
+                        &refs,
+                        ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+                        null_mut(),
+                        0,
+                        0,
+                        false,
+                    )
+                } else {
+                    0
                 }
-                0
             }
-            EE_UNITS_UC_DB_FIND => {
-                let out_slot = a as usize as *mut *mut c_void;
-                *out_slot = null_mut();
-                crate::gamecpp::db_text::ee_gamecpp_db_find_file(
-                    g::get!(gDataPath),
-                    c"db\\dbobjects.dat".as_ptr(),
-                    out_slot,
+            #[cfg(test)]
+            0
+        }
+        EE_UNITS_UC_R_UPGRADE_REAPPLY => {
+            #[cfg(not(test))]
+            {
+                ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(a, |upg, (c, p)| {
+                    let mut host = UpgradeImpHost { upgrade: upg, file: null_mut(), classes: (c, p) };
+                    ee_sim::units::improvement::reapply(&mut host);
+                });
+            }
+            0
+        }
+        EE_UNITS_UC_EFFECT_OWNER => {
+            ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(a as usize).mUnit) as usize
+                as i64
+        }
+        EE_UNITS_UC_EFFECT_COVERS => {
+            #[cfg(not(test))]
+            {
+                i64::from(sys::ee_screens_ae_covers(a as usize, c as u32 as u64, b as usize, f[0], f[1]))
+            }
+            #[cfg(test)]
+            0
+        }
+        EE_UNITS_UC_GATHER_BEHAVIOR => {
+            let behavior = ee_sim::world::unit_fields::behavior_id_from_index(5);
+            rec::with_unit_mut(a as usize, |u| u.complex.mBehavior = behavior);
+            0
+        }
+        EE_UNITS_UC_IN_VIEW => {
+            // Release the world borrow before accessing the renderer's model cache.
+            let (placed, built) = rec::with_unit(unit_p, |u| {
+                let pm = &u.physical_model;
+                let placed = ee_render::model_cache::PlacedModel {
+                    location: pm.location,
+                    model: pm.model,
+                    scale: pm.scale,
+                    frame: pm.frame,
+                };
+                (placed, pm.built_volumes)
+            });
+            let ortho = crate::gamecpp::render_object::orthographic();
+            let viewport = crate::gamecpp::rast::game_viewport_ref();
+            i64::from(match built {
+                Some(volumes) => {
+                    ee_render::ge::physical::volumes_visible(&placed.location, placed.scale, &volumes, viewport, ortho)
+                }
+                None => placed.visible(viewport, ortho).unwrap_or(false),
+            })
+        }
+        EE_UNITS_UC_SIMPLE_CREATE => {
+            #[cfg(not(test))]
+            {
+                super::unit_objs::unit_create(
+                    cls,
+                    b as i32,
+                    c as i32,
+                    core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
                 ) as i64
             }
-            EE_UNITS_UC_VERIFY => {
-                #[cfg(not(test))]
-                if b == 0 {
-                    ee_base::error::verify("EEUnitClass.cpp", c as u32, "verify");
-                }
-                0
-            }
-            EE_UNITS_UC_DB_LOAD => {
-                ee_data::tables::ee_data_objects_clear();
-                let mut file = CppFile(core::ptr::with_exposed_provenance_mut(a as usize));
-                let rec_size = ee_data::tables::ee_data_object_record_size();
-                let mut buf = vec![0u8; rec_size];
-                let mut count_bytes = [0u8; 4];
-                file.open(FILE_ACCESS_READ);
-                let mut res = file.as_file_mut().read_bytes(&mut count_bytes).0;
-                let count = u32::from_le_bytes(count_bytes);
-                if res == 0 {
-                    ee_data::tables::ee_data_objects_begin(count as usize);
-                    for i in 0..count as usize {
-                        res = file.as_file_mut().read_bytes(&mut buf).0;
-                        ee_data::tables::ee_data_objects_load(i, &buf);
-                        if res != 0 {
-                            break;
-                        }
-                    }
-                }
-                file.close();
-                res as i64
-            }
-            EE_UNITS_UC_DB_DELETE => {
-                #[cfg(not(test))]
-                crate::screens::fs_direct::spec_delete(a as usize);
-                0
-            }
-            EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
-            EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
-            EE_UNITS_UC_TABLE_ASSIGN => class_op(ClassOp::Assign(b as usize)).unwrap_or_default(),
-            EE_UNITS_UC_R_TABLE_SET => class_op(ClassOp::Register(ClassId::new(b as u16), a)).unwrap_or_default(),
-            EE_UNITS_UC_NEW_CLASS => {
-                #[cfg(not(test))]
-                {
-                    let pm = if b >= 0 { sys::ee_units_pm_model(b as i32) } else { null_mut() };
-                    let handle = class_op(ClassOp::Allocate).expect("new class");
-                    sys::ee_units_uc_class(
-                        EE_UNITS_UC_DO_CONSTRUCT,
-                        core::ptr::with_exposed_provenance_mut::<c_void>(handle as usize),
-                        core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
-                        i64::from(i32::from(b >= 0)),
-                        pm,
-                    );
-                    handle as i64
-                }
-                #[cfg(test)]
-                0
-            }
-            EE_UNITS_UC_REFERENCE_RELATED => 0,
-            EE_UNITS_UC_DB_CLEAR => {
-                ee_data::tables::ee_data_objects_clear();
-                0
-            }
-            EE_UNITS_UC_POPULATION_LIMIT => {
-                #[cfg(not(test))]
-                {
-                    let pl = rec::unit_player(unit_p) as u64;
-                    if let Some(refs) = ee_sim::units::player::refs_of(pl) {
-                        sys::ee_units_player_virtual(
-                            &refs,
-                            ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-                            null_mut(),
-                            0,
-                            0,
-                            false,
-                        )
-                    } else {
-                        0
-                    }
-                }
-                #[cfg(test)]
-                0
-            }
-            EE_UNITS_UC_R_RTS_TILE_ADD | EE_UNITS_UCG_TILE_ADD => {
-                #[cfg(not(test))]
-                if a != 0 {
-                    (*(core::ptr::with_exposed_provenance_mut::<ee_sim::world::Tile>(a as usize))).add_unit(b as u64);
-                }
-                0
-            }
-            EE_UNITS_UC_R_UPGRADE_REAPPLY => {
-                #[cfg(not(test))]
-                {
-                    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(a, |upg, (c, p)| {
-                        let mut host = UpgradeImpHost { upgrade: upg, file: null_mut(), classes: (c, p) };
-                        ee_sim::units::improvement::reapply(&mut host);
-                    });
-                }
-                0
-            }
-            EE_UNITS_UC_EFFECT_OWNER => {
-                ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(a as usize).mUnit)
-                    as usize as i64
-            }
-            EE_UNITS_UC_EFFECT_COVERS => {
-                #[cfg(not(test))]
-                {
-                    i64::from(sys::ee_screens_ae_covers(a as usize, c as u32 as u64, b as usize, f[0], f[1]))
-                }
-                #[cfg(test)]
-                0
-            }
-            EE_UNITS_UC_GATHER_BEHAVIOR => {
-                let behavior = ee_sim::world::unit_fields::behavior_id_from_index(5);
-                rec::with_unit_mut(a as usize, |u| u.complex.mBehavior = behavior);
-                0
-            }
-            EE_UNITS_UC_IN_VIEW => {
-                // Release the world borrow before accessing the renderer's model cache.
-                let (placed, built) = rec::with_unit(unit_p, |u| {
-                    let pm = &u.physical_model;
-                    let placed = ee_render::model_cache::PlacedModel {
-                        location: pm.location,
-                        model: pm.model,
-                        scale: pm.scale,
-                        frame: pm.frame,
-                    };
-                    (placed, pm.built_volumes)
-                });
-                let ortho = crate::gamecpp::render_object::orthographic();
-                let viewport = crate::gamecpp::rast::game_viewport_ref();
-                i64::from(match built {
-                    Some(volumes) => ee_render::ge::physical::volumes_visible(
-                        &placed.location,
-                        placed.scale,
-                        &volumes,
-                        viewport,
-                        ortho,
-                    ),
-                    None => placed.visible(viewport, ortho).unwrap_or(false),
-                })
-            }
-            EE_UNITS_UC_SIMPLE_CREATE => {
-                #[cfg(not(test))]
-                {
-                    super::unit_objs::unit_create(
-                        cls,
-                        b as i32,
-                        c as i32,
-                        core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
-                    ) as i64
-                }
-                #[cfg(test)]
-                0
-            }
-            EE_UNITS_UC_CHAIN_RESET => {
-                ee_sim::units::uc_create::chain_clear();
-                0
-            }
-            EE_UNITS_UC_TAG_CHAIN => {
-                let model = crate::gamecpp::gameops_direct::un_get_model(unit_p, &[], &[]) as u64;
-                let (anim, frame) = rec::with_unit(unit_p, |u| (u.complex.mAnimation as usize, u.physical_model.frame));
-                let list = super::unit_gfx::ee_units_gobj_tag_points(model, anim);
-                let Some((model, index)) = super::unit_gfx::tag_at(list, c as usize) else { return 0 };
-                let launch_in = &mut *(core::ptr::with_exposed_provenance_mut::<
-                    ee_sim::combat::launch::EeCombatLaunchIn,
-                >(b as usize));
-                let local = crate::gamecpp::unit_gfx::ee_units_gemod_tag_point(Some(model), [index, frame]);
-                launch_in.point = local;
-                // the internal transforms at the frame, the tag point's model's then its parents' (its record's)
-                for step in ee_render::gfx::effect_reads::model_info(Some(model)).chain_at(frame as usize) {
-                    for row in step.m {
-                        ee_sim::units::uc_create::chain_push_row(&row);
-                    }
-                    launch_in.chain += 1;
-                }
-                0
-            }
-            EE_UNITS_UC_RESET_GROUP_PANEL => {
-                #[cfg(not(test))]
-                {
-                    let form = crate::screens::ui_objects::main_game_form();
-                    if !form.is_null() {
-                        let main_group = crate::screens::main_form_fields::main_group_key(form as usize);
-                        crate::gamecpp::msg_direct::main_group_reset(main_group);
-                    }
-                }
-                0
-            }
-            EE_UNITS_UC_SET_MEDIA_LOADED => {
-                class_op(ClassOp::MediaLoaded(b != 0));
-                0
-            }
-            EE_UNITS_UCG_WORLD_LINE => {
-                *(core::ptr::with_exposed_provenance_mut::<Ge3DLine>(a as usize)) = rec::g_rts().mLine;
-                0
-            }
-            EE_UNITS_UCP_REMOVAL_EFFECT => {
-                #[cfg(not(test))]
-                {
-                    let pl = rec::unit_player(unit_p);
-                    let tree = crate::tech_tree::objects::player_tree(pl);
-                    let epoch = crate::tech_tree::objects::current_epoch(tree) as i32;
-                    let rules = ee_data::ffi::game_rules();
-                    let idx = (epoch.clamp(0, rules.epochs.len().saturating_sub(1) as i32)) as usize;
-                    let eff_id = rules.epochs[idx].removal_effects[b as usize] as u32;
-                    let geff = sys::ee_gfx_geffect_get(eff_id as u32);
-                    let pt = Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-                    crate::gamecpp::fx_world::ee_gamecpp_fw_placed(
-                        crate::gamecpp::fx_world::current(),
-                        &pt,
-                        geff,
-                        core::ptr::with_exposed_provenance_mut::<u32>(c as usize),
-                    );
-                }
-                0
-            }
-            EE_UNITS_UCB_R_VOLCANO_VERIFY => {
-                #[cfg(not(test))]
-                ee_base::error::verify(
-                    "EEUnitClass.cpp",
-                    261,
-                    "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)",
-                );
-                0
-            }
-            _ => 0,
+            #[cfg(test)]
+            0
         }
+        EE_UNITS_UC_RESET_GROUP_PANEL => {
+            #[cfg(not(test))]
+            {
+                let form = crate::screens::ui_objects::main_game_form();
+                if !form.is_null() {
+                    let main_group = crate::screens::main_form_fields::main_group_key(form as usize);
+                    crate::gamecpp::msg_direct::main_group_reset(main_group);
+                }
+            }
+            0
+        }
+        EE_UNITS_UC_SET_MEDIA_LOADED => {
+            class_op(ClassOp::MediaLoaded(b != 0));
+            0
+        }
+        EE_UNITS_UCB_R_VOLCANO_VERIFY => {
+            #[cfg(not(test))]
+            ee_base::error::verify(
+                "EEUnitClass.cpp",
+                261,
+                "EECalamityManager::Instance()->FindCalamityClass(keectVolcano, theVolcanoClass)",
+            );
+            0
+        }
+        _ => 0,
     }
 }
 
@@ -565,6 +501,19 @@ pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
 #[cfg(test)]
 mod upgrade_level_tests {
     use super::*;
+
+    #[test]
+    fn object_records_check_count_and_incomplete_rows_before_allocation() {
+        assert!(object_records(&[0; 3]).is_none());
+        assert!(object_records(&u32::MAX.to_le_bytes()).is_none());
+        assert_eq!(object_records(&0u32.to_le_bytes()).unwrap().len(), 0);
+        let size = ee_data::tables::ee_data_object_record_size();
+        let mut bytes = 2u32.to_le_bytes().to_vec();
+        bytes.resize(4 + 2 * size, 42);
+        assert_eq!(object_records(&bytes).unwrap().collect::<Vec<_>>(), [&bytes[4..4 + size], &bytes[4 + size..]]);
+        bytes.pop();
+        assert!(object_records(&bytes).is_none());
+    }
 
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {

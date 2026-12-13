@@ -64,7 +64,7 @@ pub(crate) fn resize_game_screen<C: Cpp + ?Sized>(c: &mut C, width: u32, height:
     if was_shown {
         c.pointer_post(POINTER_SHOW);
     }
-    if c.mini_map() == 0 {
+    if !c.mini_map() {
         return;
     }
     c.world_write_lock();
@@ -238,9 +238,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
             // port (decision D6): game text is UTF-8, so the C runtime's character classes stay the "C" locale's
             let locale = string(STRING_ENGLISH);
             c.set_locale_all(Text::of(&locale));
-            c.set_locale_numeric_english();
-            c.set_locale_ctype_c();
-            c.query_locale();
             0
         }
         EE_SCREENS_UG_OP_CREATE_RENDER_OBJECT => {

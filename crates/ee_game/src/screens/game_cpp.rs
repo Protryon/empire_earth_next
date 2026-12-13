@@ -673,7 +673,7 @@ shims! {
     fn hot_key_unit_z(index: u32) -> f32 = es_direct::hot_key_unit_z;
     fn camera_set_changed() = crate::gamecpp::camera_io::ee_screenscpp_camera_set_changed;
     fn camera_set_location(x: f32, y: f32, z: f32, flag1: bool, flag2: bool) = crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
-    fn mini_map_refresh() = crate::gamecpp::minimap::ee_screenscpp_mini_map_refresh;
+    fn mini_map_refresh() = crate::gamecpp::minimap::ee_gamecpp_minimap_refresh;
     fn set_camera_following(following: bool) = es_direct::set_camera_following;
     fn ghosts_lock_enter() = es_direct::ghosts_lock_enter;
     fn world_clear_ghosts() = cpp_direct::world_clear_ghosts;
@@ -742,12 +742,12 @@ shims! {
     fn pointer_post_surface(message: u32) = ui15a_direct::pointer_post_surface;
     fn change_game_screen(width: u32, height: u32, flag: bool) = crate::screens::ui_manager_ffi::ee_screens_change_game_screen;
     fn manager_relayout_all() = input_direct::manager_relayout_all;
-    fn mini_map() -> usize = crate::gamecpp::minimap::ee_screenscpp_mini_map;
+    fn mini_map() -> bool = crate::rts::minimap::installed;
     fn world_write_lock() = input_direct::world_write_lock;
     fn world_write_unlock() = input_direct::world_write_unlock;
     fn world_read_lock() = input_direct::world_read_lock;
     fn world_read_unlock() = input_direct::world_read_unlock;
-    fn mini_map_redraw_all() = crate::gamecpp::minimap::ee_screenscpp_mini_map_redraw_all;
+    fn mini_map_redraw_all() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all;
     fn game_window_client_origin() = tk_direct::game_window_client_origin;
     fn rasterizer_screen_count() -> u32 = input_direct::rasterizer_screen_count;
     fn rasterizer_release_screen(index: u32) = ui15a_direct::rasterizer_release_screen;
@@ -778,7 +778,7 @@ shims! {
     fn player_assign_towns(player: u32) = ui14a_direct::player_assign_towns;
     fn player_refresh_resource_centres(player: u32) = ui14a_direct::player_refresh_resource_centres;
     fn player_refresh_town_groups(player: u32) = uit_world::player_refresh_town_groups;
-    fn mini_map_redraw() = crate::gamecpp::minimap::ee_screenscpp_mini_map_redraw;
+    fn mini_map_redraw() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw;
     fn ambient_enable_from_settings() = crate::gamecpp::ambient_io::game_set_enabled_by_preference;
     fn ambient_restart() = crate::gamecpp::ambient_io::game_restart;
     fn world_options_set_load_type(load_type: i32) = uit_direct::world_options_set_load_type;
@@ -792,9 +792,6 @@ shims! {
     fn mouse_suspend() = input_direct::mouse_suspend;
     fn keyboard_suspend() = input_direct::keyboard_suspend;
     fn set_locale_all(locale: EeScreensShimText) = tk_direct::set_locale_all;
-    fn set_locale_numeric_english() = tk_direct::set_locale_numeric_english;
-    fn set_locale_ctype_c() = tk_direct::set_locale_ctype_c;
-    fn query_locale() = tk_direct::query_locale;
     fn gfx_push_ui_render_object() = gfx_direct::push_ui_render_object;
     fn request_redraw() = crate::frame::request_redraw;
     fn gfx_post_resume() = gfx_direct::post_resume;
@@ -1149,9 +1146,9 @@ shims! {
     fn mm_map_width() -> i32 = uit_direct::mm_map_width;
     fn mm_map_height() -> i32 = uit_direct::mm_map_height;
     fn mm_map_size() -> i32 = uit_direct::mm_map_size;
-    fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 = mm_direct::mm_update_map_to_pixel;
+    fn mm_update_map_to_pixel(row: u32, column: u32) -> f32 = mm_direct::mm_update_map_to_pixel;
     fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = mm_direct::mm_set_bounds;
-    fn mm_set_transformation(minimap: usize) = mm_direct::mm_set_transformation;
+    fn mm_set_transformation() = mm_direct::mm_set_transformation;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_kept_clear() = str_direct::cem_kept_clear;
     fn cem_string(id: u32) -> u32 = str_direct::cem_string;

@@ -309,7 +309,7 @@ pub(crate) mod calls {
         use crate::units::dm_body::EE_UNITS_DM_DO_ADD_FOR_UNSEEN;
         use crate::units::uu_body::{
             EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
-            EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_CLEAR_GARRISON, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_TILES,
+            EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_CLEAR_GARRISON, EE_UNITS_UB_DROP_PATH,
             EE_UNITS_UB_DROP_UNSUITED_GOALS, EE_UNITS_UB_IGNORE_TARGET, EE_UNITS_UB_NUM_POWERS,
             EE_UNITS_UB_OUTERMOST_CARRIER, EE_UNITS_UB_PLAY_EFFECT, EE_UNITS_UB_REPLACE_RESEARCH,
             EE_UNITS_UB_SEARCH_ALONG_LIST,
@@ -366,10 +366,6 @@ pub(crate) mod calls {
             }
             EE_UNITS_UB_SEARCH_ALONG_LIST => {
                 ee_units_sr_search_along_list(a, c as i32 as i32, d as i32 as i32, f32::from_bits(e as u32)) as i64
-            }
-            EE_UNITS_UB_DROP_TILES => {
-                crate::units::uu_ffi::drop_tiles_handle(c as i32, a);
-                0
             }
             EE_UNITS_UB_NUM_POWERS => crate::tech::civ::ee_tech_civ_power_count() as i64,
             _ => return None,

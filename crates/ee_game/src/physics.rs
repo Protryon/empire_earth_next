@@ -56,12 +56,13 @@ pub struct EePhysicsMembers {
 
 /// An `EEPhysics` (ee/EEPhysics.h is its view: the two records, the members, then the `URandom`).
 #[repr(C)]
+#[derive(Default)]
 pub struct EePhysicsObject {
     pub rts: crate::rts::physics::EeRtsPhysicsFields,
     pub saved: EeUnitsPhysicsSaved,
     pub members: EePhysicsMembers,
     /// `mRandom` (a `URandom`: seed, multiplier, modulus, increment)
-    pub random: [u32; 4],
+    pub random: ee_base::random::EeURandom,
 }
 
 /// The physics' queues: the save and load requests (`NEMessage*`, referenced; under `mSaveGameLock`) and the unit
@@ -89,17 +90,6 @@ fn object<'a>(p: P) -> &'a mut EePhysicsObject {
 #[cfg_attr(test, allow(dead_code))] // (the tests run no physics)
 fn lists<'a>(p: P) -> &'a mut Lists {
     &mut object(p).members.mLists
-}
-
-impl Default for EePhysicsObject {
-    fn default() -> Self {
-        Self {
-            rts: Default::default(),
-            saved: Default::default(),
-            members: Default::default(),
-            random: [1, 0x343fd, 0x8000_0000, 0x269ec3],
-        }
-    }
 }
 
 impl EePhysicsObject {
@@ -256,7 +246,7 @@ mod answers {
                 0
             }
             // gCommunications->ProcessLocalUserInput(message, slot)
-            O::ProcessLocalInput => i64::from(gc::net::global().local_input(p as *mut c_void, a[0] as u8)),
+            O::ProcessLocalInput => i64::from(gc::net::global().local_input(p, a[0] as u8)),
             // SERVER->LogResponse(message)
             O::LogResponse => i64::from(ee_net::net::ffi_server::ee_net_sv_log_response(gc::net::global().server, p)),
             // SERVER->PauseGame()
@@ -364,11 +354,8 @@ mod sys {
 
 /// `mRandom.Generate()`
 fn random(p: P) -> f32 {
-    let raw = object(p).random;
-    let mut rng = ee_base::random::EeURandom { seed: raw[0], multiplier: raw[1], modulus: raw[2], increment: raw[3] };
-    let v = rng.generate();
-    object(p).random[0] = rng.seed;
-    v
+    // Generate in place so the trace sees the same physics stream as RTS draws.
+    crate::rts::physics::random(p)
 }
 
 /// `gPhysics->mRandom.Generate()`
@@ -379,7 +366,7 @@ pub(crate) fn random_generate() -> f32 {
 
 /// `mRandom.GetSeed()`
 fn random_seed(p: P) -> u32 {
-    object(p).random[0]
+    object(p).random.seed
 }
 
 /// A live player's pointer members (`EeUnitsPlayerObjects`).
@@ -429,10 +416,7 @@ fn unit_store_check(at: u64) {
 
 /// `gContinentManagerChecksum`
 fn continent_checksum() -> u32 {
-    *crate::gamecpp::records::at_head_mut::<u32>(
-        crate::gamecpp::global_objects::gContinentManagerChecksum.0 as usize,
-        0,
-    )
+    ee_sim::astar::world_view::cm().map_or(0, |record| record.checksum as u32)
 }
 
 /// `gWorld.mGameOptions.CanBuyCivilization()`
@@ -506,6 +490,32 @@ fn view<R>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
     // SAFETY: the physics thread's reads of the world it runs, as the C++ cases made them
     let token = crate::gamecpp::records::world_read();
     f(&WorldView::global(&token).expect("the world's layout"))
+}
+
+fn influence_rect([bottom, left, right, top]: [i32; 4], size: i32) -> Option<ee_sim::cp::influence::EeCpRect> {
+    (size > 0).then(|| ee_sim::cp::influence::EeCpRect {
+        left: left / size,
+        top: top / size,
+        right: right / size,
+        bottom: bottom / size,
+    })
+}
+
+/// Read the AI search rectangle and its region scale under one physics world borrow.
+pub(crate) fn sum_others_influence(player: u32, area: [i32; 4]) -> i64 {
+    view(|world| {
+        let Some((table, size)) = world.influence_table() else { return 0 };
+        influence_rect(area, size).map_or(0, |rect| i64::from(table.sum_others_value(player, rect)))
+    })
+}
+
+#[test]
+fn influence_regions_use_search_order_and_signed_truncation() {
+    let area = [31, -7, 20, 4];
+    let rect = influence_rect(area, 4).unwrap();
+    assert_eq!([rect.left, rect.top, rect.right, rect.bottom], [-1, 1, 5, 7]);
+    assert!(influence_rect(area, 0).is_none());
+    assert!(influence_rect(area, -1).is_none());
 }
 
 /// `gWorld.mNumPlayers`.
@@ -589,8 +599,6 @@ fn client_has_left() -> bool {
 fn send_auto_save(name: &[u8]) {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let net = gc::net::global();
-    let text = gc::str_new();
-    gc::wstr::append(text, name);
     let cts = net.get(EeNetCommsField::CtsProcessed) as i64;
     let values = [
         V::integer(0),
@@ -599,10 +607,9 @@ fn send_auto_save(name: &[u8]) {
         V::integer(ee_time_get() as i64),
         V::integer(1),
         V::integer(0),
-        V::string(text),
+        V::string(name),
     ];
     let record = new_record(ee_sim::message_ids::EEMessageID::kMessageLoadOrSaveGame as u8, &values);
-    gc::str_free(text);
     ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net.server, record, 15000, 12);
 }
 
@@ -645,7 +652,7 @@ fn cstr(text: &str) -> Vec<u8> {
 
 /// `physics->mRandom.SetSeed(seed)` (no 0 -> 1 fix-up; a seed is taken as its low 32 bits).
 pub(crate) fn set_random_seed(physics: *mut c_void, seed: u32) {
-    object(physics as P).random[0] = seed;
+    object(physics as P).random.seed = seed;
 }
 
 /// The physics' saved block. Each use reads or writes one field; none is held across a C++ call.
@@ -1015,8 +1022,7 @@ fn end_game(p: P, victory: bool) {
 
 /// One line of the out-of-synch dump.
 fn put(file: P, line: &str) {
-    let text = cstr(line);
-    gc::crt_fputs(file, text.as_ptr().cast::<std::ffi::c_char>());
+    gc::write_dump_text(file, line);
 }
 
 /// `GetOutOfSynchChecksum`'s dump to "OOS <date>.log".
@@ -1583,7 +1589,7 @@ fn drain_input(p: P) {
                 h(O::SetInputMessages, p, &[(h(O::InputMessages, p, &[]) as i32).wrapping_add(1) as i64]);
             }
             // TEST ONLY: the simulation capture's NMEX record; the unit store before the message; the UI fixture
-            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(input as *mut c_void);
+            crate::gamecpp::msg_capture::ee_gamecpp_msgcap_executed(input);
             if ee_sim::app::capture::ee_app_capture_active() {
                 unit_store_check(u64::from(crate::lle::nemsg::message_type(input)));
             }
@@ -1815,8 +1821,7 @@ fn serve_load_save_requests(p: P) {
             let mut result = 0;
             let mut i = 0;
             while i < h(O::LoadSaveCount, p, &[]) {
-                result = crate::gamecpp::message::ee_gamecpp_msg_load_or_save(hp(O::LoadSaveAt, p, &[i]) as *mut c_void)
-                    as i64;
+                result = crate::gamecpp::message::ee_gamecpp_msg_load_or_save(hp(O::LoadSaveAt, p, &[i])) as i64;
                 crate::lle::nemsg::release(hp(O::LoadSaveAt, p, &[i]));
                 h(O::LoadSaveSetNull, p, &[i]);
                 i += 1;
@@ -1940,12 +1945,40 @@ fn game_clock_keeps_hours_past_two_digits() {
 }
 
 #[test]
+fn physics_draws_keep_the_live_rng_identity_and_seed_order() {
+    use ee_base::random::{set_trace_hook, EeURandom};
+    thread_local! {
+        static DRAWS: std::cell::RefCell<Vec<(usize,u32)>> = const {std::cell::RefCell::new(Vec::new())};
+    }
+    fn record(r: &EeURandom) {
+        DRAWS.with_borrow_mut(|draws| draws.push((std::ptr::from_ref(r) as usize, r.seed)));
+    }
+    let mut physics = Box::<EePhysicsObject>::default();
+    let handle = std::ptr::from_mut(&mut *physics) as usize;
+    let stream = std::ptr::from_ref(&physics.random) as usize;
+    set_trace_hook(Some(record));
+    let first = random(handle);
+    let second = crate::rts::physics::random(handle);
+    set_trace_hook(None);
+    let mut expected = EeURandom::default();
+    assert_eq!(first.to_bits(), expected.generate().to_bits());
+    let first_seed = expected.seed;
+    assert_eq!(second.to_bits(), expected.generate().to_bits());
+    assert_eq!(physics.random.seed, expected.seed);
+    assert_eq!(DRAWS.take(), [(stream, first_seed), (stream, expected.seed)]);
+    physics.destroy();
+}
+
+#[test]
 fn physics_owns_independent_queues_and_has_the_original_random_seed() {
     let mut a = Box::<EePhysicsObject>::default();
     let b = Box::<EePhysicsObject>::default();
     a.members.mLists.load_save.push(17);
     assert!(b.members.mLists.load_save.is_empty());
-    assert_eq!(a.random, [1, 0x343fd, 0x8000_0000, 0x269ec3]);
+    assert_eq!(
+        a.random,
+        ee_base::random::EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 }
+    );
     assert_eq!(core::mem::offset_of!(EePhysicsObject, rts), 0);
     assert_eq!(core::mem::offset_of!(EePhysicsMembers, mLists), core::mem::size_of::<usize>() + 8);
     a.destroy();
@@ -1981,8 +2014,8 @@ pub fn ee_physics_tick(p: *mut c_void) {
     tick(this(p))
 }
 
-pub fn ee_physics_queue_message(p: *mut c_void, message: *mut c_void) {
-    queue_message(this(p), message as P)
+pub fn ee_physics_queue_message(p: *mut c_void, message: P) {
+    queue_message(this(p), message)
 }
 
 /// `PostAutoSave` (0x50a), `PostShowDialogMessage` (0x508), `PostInit` (0x509): the message posted to the physics

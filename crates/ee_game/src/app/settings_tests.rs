@@ -76,6 +76,17 @@ fn records() -> Records {
 }
 
 #[test]
+fn audio_device_decoding_stays_within_the_field_and_ignores_trailing_bytes() {
+    let mut settings = EeAppSettingsFields { mAudioDevice: [b'x' as _; 128], ..Default::default() };
+    assert_eq!(audio_device_name(&settings), "x".repeat(128));
+    settings.mAudioDevice[1] = 0;
+    settings.mAudioDevice[2] = 0xff_u8 as _;
+    assert_eq!(audio_device_name(&settings), "x");
+    settings.mAudioDevice[0] = 0xff_u8 as _;
+    assert_eq!(audio_device_name(&settings), "");
+}
+
+#[test]
 fn each_config_pass_updates_only_its_own_scalar_record() {
     let mut file = File::default();
     let mut strings = Text::default();

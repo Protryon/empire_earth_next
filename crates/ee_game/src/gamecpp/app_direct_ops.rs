@@ -57,7 +57,6 @@ mod stubs {
     pub(crate) fn st_delete_effects(_: P) {}
     pub(crate) fn w_set_effect_manager(_: P, _: P) {}
     pub(crate) fn tech_apply_saved(_: P) {}
-    pub(crate) fn minimap_delete() {}
     pub(crate) fn pref_set_rasterizer_name() {}
     pub(crate) fn rasterizer_is_preferred() -> bool {
         false
@@ -74,12 +73,10 @@ mod stubs {
     }
     pub(crate) fn st_delete_scenario(_: P) {}
     pub(crate) fn w_delete_scenario(_: P) {}
-    pub(crate) fn w_create_minimap(_: P, _: P) {}
+    pub(crate) fn w_create_minimap(_: P) {}
     pub(crate) fn ge_initialize() -> i64 {
         0
     }
-    pub(crate) fn new_texture_manager() {}
-    pub(crate) fn delete_texture_manager() {}
     pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32) -> i64 {
         0
     }
@@ -95,7 +92,7 @@ mod imp {
 
     use ee_base::fs::path_obj::EeFsPath;
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-    use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
+    use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
     use ee_render::dx7::gx::{RawGx, RawHost};
     use ee_render::ge::cppobj;
     use ee_render::ge::smallobj::{ee_ge_win_resize, ee_ge_win_size};
@@ -105,7 +102,6 @@ mod imp {
     use super::super::rast::rast_on;
     use super::super::records as rec;
     use super::super::{wstr, P};
-    use crate::rts::minimap::EeRtsMiniMapFields;
 
     /// cbindgen:ignore
     mod sys {
@@ -136,18 +132,6 @@ mod imp {
 
     fn startup(directory: bool) -> *const EeFsString {
         ee_ustring_startup_path(directory) as *const EeFsString
-    }
-
-    struct TempUStr(EeFsString);
-    impl TempUStr {
-        fn from_bytes(b: &[u8]) -> Self {
-            Self(EeFsString::from_bytes(b))
-        }
-    }
-    impl Drop for TempUStr {
-        fn drop(&mut self) {
-            super::super::wstr::free_fs_str(&mut self.0);
-        }
     }
 
     fn path_of(path: usize) -> *mut EeFsPath {
@@ -183,7 +167,6 @@ mod imp {
         StDeleteEffects(P),
         WSetEffectManager(P, P),
         TechApplySaved(P),
-        MiniMapDelete,
         PrefSetRasterizerName,
         RasterizerIsPreferred,
         RastActivateScreen(bool, u32),
@@ -192,10 +175,8 @@ mod imp {
         StNewEnvironmentManager,
         StDeleteScenario(P),
         WDeleteScenario(P),
-        WCreateMiniMap(P, P),
+        WCreateMiniMap(P),
         GeInitialize,
-        NewTextureManager,
-        DeleteTextureManager,
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
         StDeleteMap(P),
@@ -207,11 +188,11 @@ mod imp {
         unsafe {
             match cmd {
                 AppCmd::DataPathFindFile(name_h, out) => {
-                    let name = TempUStr::from_bytes((*(cptr::<EeUWideStringObj>(name_h))).bytes());
-                    let path = path_of(g::get!(gDataPath) as usize);
+                    let name = ee_base::ustring::OwnedUString::from_bytes(&wstr::bytes(name_h));
                     let mut dir = TempSpec::startup();
                     let mut spec: *mut EeFsSpec = core::ptr::null_mut();
-                    let r = (*path).find_file(&name.0, &mut spec, &mut dir.0) as i64;
+                    let r = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut dir.0))
+                        .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
                     *out = spec as P;
                     r
                 }
@@ -219,15 +200,20 @@ mod imp {
                     let owned = std::ffi::CString::new(ee_sim::units::player_objects::player_name(pl as u64))
                         .unwrap_or_default();
                     let pl_name = owned.as_ptr();
-                    let other = wstr::c_string(gobj::gPlayerName.0 as usize);
+                    let other = wstr::c_string(gobj::settings() as usize + gobj::SET_PLAYER_NAME);
                     let other = other.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
                     (ee_base::plat_core::string::PlatMbsICmp(pl_name.cast(), other.cast()) == 0) as i64
                 }
                 AppCmd::MessageShowError(text_h, title_h) => {
-                    let text = (*(cptr::<EeUWideStringObj>(text_h))).string();
-                    let title = (*(cptr::<EeUWideStringObj>(title_h))).string();
+                    // The platform dialog can process nested UI events that change either string.
+                    let text = wstr::c_string(text_h);
+                    let title = wstr::c_string(title_h);
                     // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
-                    sys::PlatMessageShow(text, title, 1 | 4 | 8);
+                    sys::PlatMessageShow(
+                        text.as_ref().map_or(core::ptr::null(), |s| s.as_ptr()),
+                        title.as_ref().map_or(core::ptr::null(), |s| s.as_ptr()),
+                        1 | 4 | 8,
+                    );
                     0
                 }
                 AppCmd::WindowResize(w, h) => {
@@ -245,6 +231,7 @@ mod imp {
                     0
                 }
                 AppCmd::DataAddArchive(archive) => {
+                    let _guard = crate::gamecpp::startup::DATA_PATH_ACCESS.lock().unwrap();
                     let data = g::get!(gDataPath);
                     if !data.is_null() {
                         crate::screens::file_archive::with(archive, |a| (*path_of(data as usize)).add_archive(a, true));
@@ -359,13 +346,6 @@ mod imp {
                     );
                     0
                 }
-                AppCmd::MiniMapDelete => {
-                    let ptr = g::swap!(gMiniMap, core::ptr::null_mut()).cast::<EeRtsMiniMapFields>();
-                    if !ptr.is_null() {
-                        drop(Box::from_raw(ptr));
-                    }
-                    0
-                }
                 AppCmd::PrefSetRasterizerName => {
                     let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
                     let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
@@ -396,10 +376,13 @@ mod imp {
                     let win = g::get!(gGameWindow);
                     let win_rust = game_window_rust();
                     let (sid, mode) = gobj::with_pref(|p| (p.mScreenID as u32, p.mScreenMode as u32));
+                    let Some(manager) = crate::gamecpp::texture_manager::current() else {
+                        return ee_base::fs::status::NOT_FOUND as i64;
+                    };
                     ee_render::dx7::rastobj::ee_dx7r_activate_screen(
                         dx7,
                         sid,
-                        g::get!(gTextureManager),
+                        manager.address(),
                         win,
                         ee_ge_win_size(win_rust, false) as u32,
                         ee_ge_win_size(win_rust, true) as u32,
@@ -453,34 +436,13 @@ mod imp {
                     }
                     0
                 }
-                AppCmd::WCreateMiniMap(w, st_h) => {
-                    minimap_delete();
-                    let state = cptr::<ee_sim::records::EeGameStateFields>(st_h);
-                    let player = super::super::state::ee_gamecpp_state_player((*state).mLocalPlayer);
-                    let mm = Box::into_raw(Box::new(EeRtsMiniMapFields::new(player.cast())));
-                    g::set!(gMiniMap, mm.cast());
+                AppCmd::WCreateMiniMap(w) => {
                     let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;
-                    super::super::minimap::ee_gamecpp_minimap_set_map(mm.cast(), map.cast());
-                    crate::screens::mini_map_calls::ffi::ee_screens_mm_update(mm as usize);
+                    crate::rts::minimap::install();
+                    super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
                     0
                 }
                 AppCmd::GeInitialize => ee_render::ge::startup::ee_ge_initialize(g::get!(gInstance)) as i64,
-                AppCmd::NewTextureManager => {
-                    let slot =
-                        Box::into_raw(Box::new(core::ptr::null_mut::<ee_render::ge::texobj::EeGeTextureManager>()));
-                    *slot = ee_render::ge::game_hosts::ee_ge_game_texman_new(slot.cast(), g::get!(gDataPath));
-                    g::set!(gTextureManager, slot.cast());
-                    0
-                }
-                AppCmd::DeleteTextureManager => {
-                    let old = g::swap!(gTextureManager, core::ptr::null_mut());
-                    if !old.is_null() {
-                        let slot = old as *mut *mut ee_render::ge::texobj::EeGeTextureManager;
-                        ee_render::ge::texobj::ee_ge_texman_free(*slot);
-                        drop(Box::from_raw(slot));
-                    }
-                    0
-                }
                 AppCmd::CreateGameWindow(x, y, w, h, flags) => {
                     let mut win = g::get!(gGameWindow);
                     let r = ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
@@ -625,9 +587,6 @@ mod imp {
     pub(crate) fn tech_apply_saved(p: P) {
         exec(AppCmd::TechApplySaved(p));
     }
-    pub(crate) fn minimap_delete() {
-        exec(AppCmd::MiniMapDelete);
-    }
     pub(crate) fn pref_set_rasterizer_name() {
         exec(AppCmd::PrefSetRasterizerName);
     }
@@ -655,17 +614,11 @@ mod imp {
     pub(crate) fn w_delete_scenario(w: P) {
         exec(AppCmd::WDeleteScenario(w));
     }
-    pub(crate) fn w_create_minimap(w: P, st: P) {
-        exec(AppCmd::WCreateMiniMap(w, st));
+    pub(crate) fn w_create_minimap(w: P) {
+        exec(AppCmd::WCreateMiniMap(w));
     }
     pub(crate) fn ge_initialize() -> i64 {
         exec(AppCmd::GeInitialize)
-    }
-    pub(crate) fn new_texture_manager() {
-        exec(AppCmd::NewTextureManager);
-    }
-    pub(crate) fn delete_texture_manager() {
-        exec(AppCmd::DeleteTextureManager);
     }
     pub(crate) fn create_game_window(x: f32, y: f32, w: u32, h: u32, flags: u32) -> i64 {
         exec(AppCmd::CreateGameWindow(x, y, w, h, flags))

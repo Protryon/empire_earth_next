@@ -5,7 +5,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_base::math::types::GeRectangle;
-use ee_render::ge::cppobj;
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
@@ -154,11 +153,6 @@ const STAGE_OP_TEXTURE: u32 = 1;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 
-/// `object->Dereference()` of a counted object (`UReferenceCounter`'s: not a texture's or a model's own).
-pub(crate) fn ref_release(object: usize) {
-    // SAFETY: a live counted object the caller holds a reference to
-    unsafe { cppobj::release(object) }
-}
 pub(crate) fn reference_arrow(model: ee_render::gfx::raster::EeGfxModel) {
     if !model.is_null() {
         let table = crate::gamecpp::ro_raster::ee_gamecpp_ro_raster();
@@ -200,7 +194,7 @@ pub(crate) use round13::*;
 mod round13 {
     use super::*;
 
-    use crate::screens::scratch::{geometry, values::MB_FILE};
+    use crate::screens::scratch::geometry;
 
     pub(crate) fn uh_point_x() -> f32 {
         geometry::UNIT_POINT.get().x
@@ -254,12 +248,6 @@ mod round13 {
         crate::gamecpp::records::settings().mGameWindowHeight
     }
 
-    pub(crate) fn mb_file_clear() {
-        MB_FILE.set(0);
-    }
-    pub(crate) fn mb_file() -> bool {
-        MB_FILE.get() != 0
-    }
     pub(crate) fn md_point_reset() {
         geometry::MOUSE_POINT.set(Default::default());
     }

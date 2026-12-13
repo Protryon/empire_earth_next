@@ -8,7 +8,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
 
 use crate::rts::graphics::signals;
 use std::sync::atomic::Ordering;
@@ -194,8 +194,7 @@ fn screenshot(g: P, id: usize) {
         } else {
             format!("EE{:03}.{}", index, extension)
         };
-        let name = CString::new(name).unwrap_or_default();
-        super::spec_set_file(file.0, name.as_ptr());
+        super::spec_set_file(file.0, name.as_bytes());
         index += 1;
         if super::cpp_file_create(file.0) != GFX_ALREADY_EXISTS {
             break;

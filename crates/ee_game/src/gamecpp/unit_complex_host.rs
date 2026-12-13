@@ -133,15 +133,9 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
             let uid = rec::rts(a as usize).mUnitID;
             let msg = crate::gamecpp::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
-                &[crate::gamecpp::mrecord::EeGamecppMrValue {
-                    integer: uid as i64,
-                    floats: [0.0; 3],
-                    is_float: false,
-                    string: core::ptr::null(),
-                    list: None,
-                }],
+                &[crate::gamecpp::mrecord::EeGamecppMrValue::integer(uid as i64)],
             );
-            crate::gamecpp::net::global().local_input(msg as *mut c_void, 0xff);
+            crate::gamecpp::net::global().local_input(msg, 0xff);
             0
         }
         EE_UNITS_CU_NEW_ORBITAL => {

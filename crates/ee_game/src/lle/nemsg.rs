@@ -3,7 +3,7 @@
 //! message (`NEMessage`'s virtuals and members) answered by the message's kind, the type byte's
 //! (`ee_netmsg_message_kind`): an engine message is an `NEMRecord` (netrecord.rs), a game message an `EEMRecord`
 //! (gamecpp mrecord.rs). Both share a reference count and four header bytes. Engine records use odd IDs,
-//! disjoint from the aligned game message addresses.
+//! disjoint from even game message IDs. No message ID is a memory address.
 //! The last release destroys the record matching its type. Exported bytes stay in Rust vectors.
 
 use core::ffi::{c_char, c_void};
@@ -18,18 +18,14 @@ use ee_sim::netmsg::ffi::{ee_netmsg_fixed_size, ee_netmsg_message_kind, EE_NETMS
 use ee_sim::netmsg::ne_records::{ee_netmsg_ne_type, EE_NETMSG_NE_PAUSED, EE_NETMSG_NE_THROTTLE};
 use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
 
-/// `NEMessage::mReferenceCount`'s offset (the first member: no vtable).
-pub(crate) const COUNT_AT: usize = 0;
-/// `NEMessage::mType`'s offset, after the count (then `mForSpecificSlot`, `mOriginatingSlot`, `mReserved`).
-pub(crate) const TYPE_AT: usize = COUNT_AT + core::mem::size_of::<u32>();
 /// Construct an engine message from the caller's fixed fields.
 pub fn make_fixed(message_type: u8, values: &[u32]) -> usize {
     let v: Vec<_> = values.iter().copied().map(i64::from).collect();
     super::netrecord::new_filled(message_type, &v, &[])
 }
 
-/// The in-memory ordering differs from the wire, where reserved comes first.
-#[repr(C)]
+/// Slot addressing for both record kinds. Reserved comes first on the wire.
+#[derive(Clone)]
 pub(crate) struct MessageHeader {
     pub(crate) reference_count: u32,
     pub(crate) message_type: u8,
@@ -103,8 +99,8 @@ pub fn reference(m: usize) {
 pub fn release(m: usize) {
     if super::netrecord::is_engine_handle(m) {
         super::netrecord::release(m);
-    } else if crate::gamecpp::mrecord::with_header(m, MessageHeader::release) {
-        crate::gamecpp::mrecord::free_record(m)
+    } else {
+        crate::gamecpp::mrecord::release(m);
     }
 }
 
@@ -113,7 +109,6 @@ pub fn is_available_to_send(m: usize) -> bool {
     if kind(m) != EE_NETMSG_KIND_GAME {
         return true;
     }
-    // `mCanSendWhenOut` follows `mFastSelectionID`
     !crate::gamecpp::globals::get!(gLocalPlayerOut) || crate::gamecpp::mrecord::can_send_when_out(m)
 }
 

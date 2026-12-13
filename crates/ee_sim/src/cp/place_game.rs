@@ -951,12 +951,11 @@ pub fn restore_favorites(ctx: &EeCpPlaceCtx) {
     ev::restore_favorites(&mut game(ctx))
 }
 
-/// `ChooseCivilization`'s pick: the civilization's name (NUL-terminated), or null for none
-pub fn choose_civilization(ctx: &EeCpPlaceCtx, epoch: i32, waterless: bool, space: bool) -> *const u8 {
-    match ev::choose_civilization(&mut game(ctx), epoch, waterless, space) {
-        Some(i) => ev::CP_CIVILIZATIONS[i].as_ptr(),
-        None => std::ptr::null(),
-    }
+/// Selected file name without the table's trailing NUL.
+pub fn choose_civilization(ctx: &EeCpPlaceCtx, epoch: i32, waterless: bool, space: bool) -> Option<&'static [u8]> {
+    let index = ev::choose_civilization(&mut game(ctx), epoch, waterless, space)?;
+    let bytes = ev::CP_CIVILIZATIONS[index].as_bytes();
+    Some(bytes.strip_suffix(&[0]).unwrap_or(bytes))
 }
 
 /// `EECPRetireObsoleteUnits`

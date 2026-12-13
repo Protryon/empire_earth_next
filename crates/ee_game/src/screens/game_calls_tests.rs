@@ -203,14 +203,16 @@ fn the_options_menu() {
          form_set_music(20, \"menu.mp3\")\nserver_dynamic()\nserver_pause(50)\npost_pause_information(true)\n\
          intro_set_flag(0, false)\nintro_set_flag(1, true)\nsave_main_game_form()"
     );
-    let mut f = Fake::default();
-    f.answer("user_pause_new", &[8]);
-    run(&mut f, EE_SCREENS_GAME_GO_USER_PAUSE, 0, 0, 0);
-    assert_eq!(f.calls(), "user_pause_new()\npost_action(8)");
-    let mut f = Fake::default();
-    f.answer("user_pause_new", &[8]);
-    run(&mut f, EE_SCREENS_GAME_GO_USER_PAUSE, 1, 0, 0);
-    assert_eq!(f.calls(), "user_pause_new()\npost_action(8)\naction_dereference(8)");
+}
+
+#[test]
+fn pause_from_options_or_hud_releases_the_posters_reference() {
+    for source in [0, 1] {
+        let mut f = Fake::default();
+        f.answer("user_pause_new", &[8]);
+        run(&mut f, EE_SCREENS_GAME_GO_USER_PAUSE, source, 0, 0);
+        assert_eq!(f.calls(), "user_pause_new()\npost_action(8)\naction_dereference(8)");
+    }
 }
 
 #[test]

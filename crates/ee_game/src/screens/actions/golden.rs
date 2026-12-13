@@ -211,3 +211,49 @@ fn clearing_a_pending_editor_step_disconnects_its_reply_without_dispatch() {
     assert_eq!(result.try_recv(), Err(mpsc::TryRecvError::Disconnected));
     assert!(h.0.is_empty());
 }
+
+#[test]
+fn posted_pause_survives_the_poster_until_run_or_cancellation() {
+    use crate::gamecpp::game_actions_cpp_host::{ga_new, release, retain, with_fields};
+    use crate::screens::game_actions::EE_SCREENS_GA_PAUSE;
+    struct PauseHost {
+        ran: bool,
+    }
+    impl ActionHost for PauseHost {
+        fn lobby(&mut self, _: LobbyTransition) {
+            unreachable!()
+        }
+        fn minimap(&mut self, _: MinimapAction) {
+            unreachable!()
+        }
+        fn call(&mut self, op: u32, action: Action) -> u32 {
+            match op {
+                EE_SCREENS_ACTION_REFERENCE => retain(action),
+                EE_SCREENS_ACTION_DEREFERENCE => release(action),
+                EE_SCREENS_ACTION_RUN => {
+                    assert_eq!(with_fields(action, |f| f.mKind), Some(EE_SCREENS_GA_PAUSE));
+                    assert!(!self.ran);
+                    self.ran = true;
+                }
+                EE_SCREENS_ACTION_LOCK | EE_SCREENS_ACTION_UNLOCK | EE_SCREENS_ACTION_UNDOABLE => (),
+                _ => unreachable!(),
+            }
+            0
+        }
+    }
+    for run in [false, true] {
+        let actions = Actions::new();
+        let mut host = PauseHost { ran: false };
+        let pause = ga_new(EE_SCREENS_GA_PAUSE);
+        actions.post(&mut host, pause);
+        release(pause);
+        assert!(with_fields(pause, |_| ()).is_some());
+        if run {
+            actions.process(&mut host);
+        } else {
+            actions.clear(&mut host, Queue::Actions);
+        }
+        assert_eq!(host.ran, run);
+        assert!(with_fields(pause, |_| ()).is_none());
+    }
+}

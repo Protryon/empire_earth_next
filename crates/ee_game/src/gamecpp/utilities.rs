@@ -8,7 +8,7 @@
 //! UI and graphics threads (only a live game reaches them: the tour).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_char, c_void};
+use std::ffi::{c_void, CStr};
 
 use ee_base::math::types::Ge3DPoint;
 
@@ -45,14 +45,6 @@ impl From<ee_render::dx7::screen::VideoMode> for EeGamecppVideoMode {
             pixel_format: mode.mPixelFormat,
         }
     }
-}
-
-fn c_text(t: P) -> Vec<u8> {
-    if t == 0 {
-        return Vec::new();
-    }
-    // SAFETY: a C string the C++ answered, read before its next call
-    super::cstr_bytes(t as *const c_char).to_vec()
 }
 
 #[cfg(test)]
@@ -97,8 +89,8 @@ pub fn checksum_verdict(ok: bool, verbose: bool) -> &'static [u8] {
 
 /// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum (under the
 /// world's read lock when asked) and whether it matches, its differences logged in verbose mode.
-pub fn ee_gamecpp_report_load_failure(message: *const c_char, lock: bool, checksum: *mut c_void) {
-    let mut text = c_text(message as P);
+pub fn ee_gamecpp_report_load_failure(message: &CStr, lock: bool, checksum: *mut c_void) {
+    let mut text = message.to_bytes().to_vec();
     let expected = checksum as P;
     if expected != 0 {
         // SAFETY: live expected checksum (`*mut *mut EeErrorChecksum`)
@@ -456,7 +448,7 @@ pub fn ee_gamecpp_exit_game() {
                 super::session_objs::remove_player(me as u8, false, false, true);
             } else {
                 let val: u32 = 1;
-                let msg = crate::lle::nemsg::make_fixed(36, &[val]) as *mut c_void;
+                let msg = crate::lle::nemsg::make_fixed(36, &[val]);
                 super::net::global().local_input(msg, 0xff);
             }
         }

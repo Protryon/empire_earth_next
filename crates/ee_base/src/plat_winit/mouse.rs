@@ -227,7 +227,7 @@ fn packet(input: Option<(u32, PlatMouseData)>) -> Vec<PlatInputEvent> {
     let Some((event_type, mouse)) = input else { return Vec::new() };
     let mut out = PlatInputEvent::zeroed();
     out.event_type = event_type;
-    out.data.mouse = mouse;
+    out.data = mouse.into();
     vec![out]
 }
 

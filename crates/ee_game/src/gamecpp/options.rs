@@ -318,17 +318,27 @@ struct OptionsFile {
 impl SaveHost for OptionsFile {
     fn call(&mut self, op: i32, index: u32, io: &mut EeAppSaveIo) -> i32 {
         (match op {
-            EE_APP_OPTIONS_NAME_LOAD => {
-                super::uwide_file_io(wstr::state(gobj::opt_slot_name(self.o, index)).cast(), self.file, false) as i64
-            }
-            EE_APP_OPTIONS_NAME_SAVE => {
-                super::uwide_file_io(wstr::state(gobj::opt_slot_name(self.o, index)).cast(), self.file, true) as i64
-            }
-            EE_APP_OPTIONS_STRING_LOAD => {
-                super::uwide_file_io(wstr::state(self.o + STRINGS[index as usize]).cast(), self.file, false) as i64
-            }
-            EE_APP_OPTIONS_STRING_SAVE => {
-                super::uwide_file_io(wstr::state(self.o + STRINGS[index as usize]).cast(), self.file, true) as i64
+            EE_APP_OPTIONS_NAME_LOAD
+            | EE_APP_OPTIONS_NAME_SAVE
+            | EE_APP_OPTIONS_STRING_LOAD
+            | EE_APP_OPTIONS_STRING_SAVE => {
+                let name = if matches!(op, EE_APP_OPTIONS_NAME_LOAD | EE_APP_OPTIONS_NAME_SAVE) {
+                    if index >= EE_APP_OPTIONS_SLOTS {
+                        return ee_base::fs::status::FAILED;
+                    }
+                    gobj::opt_slot_name(self.o, index)
+                } else {
+                    let Some(&offset) = STRINGS.get(index as usize) else {
+                        return ee_base::fs::status::FAILED;
+                    };
+                    self.o + offset
+                };
+                let mut file = ee_base::fs::CppFile(self.file as *mut c_void);
+                return if matches!(op, EE_APP_OPTIONS_NAME_LOAD | EE_APP_OPTIONS_STRING_LOAD) {
+                    wstr::load(name, &mut file)
+                } else {
+                    wstr::save(name, &mut file)
+                };
             }
             // gGameVariants[index] != NULL
             EE_APP_OPTIONS_VARIANT_KNOWN => i64::from(
@@ -380,6 +390,17 @@ pub fn ee_gamecpp_options_save(options: *mut c_void, file: *mut c_void) -> i32 {
 mod tests {
     use super::*;
     use crate::app::game_options::{EE_APP_OPTIONS_CAMPAIGN, EE_APP_OPTIONS_MAP_NAME, EE_APP_OPTIONS_SCENARIO};
+
+    #[test]
+    fn invalid_string_indices_fail_before_reading_options_or_file() {
+        let mut host = OptionsFile { o: 0, file: 0 };
+        for op in [EE_APP_OPTIONS_NAME_LOAD, EE_APP_OPTIONS_NAME_SAVE] {
+            assert_eq!(host.op_at(op, EE_APP_OPTIONS_SLOTS), ee_base::fs::status::FAILED);
+        }
+        for op in [EE_APP_OPTIONS_STRING_LOAD, EE_APP_OPTIONS_STRING_SAVE] {
+            assert_eq!(host.op_at(op, STRINGS.len() as u32), ee_base::fs::status::FAILED);
+        }
+    }
 
     #[test]
     fn the_strings_are_in_the_files_order() {

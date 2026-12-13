@@ -401,9 +401,9 @@ fn raw_bytes<'a>(t: &EeScreensShimText<'a>) -> &'a [u8] {
     t.bytes()
 }
 
-/// `new EEMRecord(kind, {player, points, upgrades, name})` (`name` a `UWideString*`): a civilization's upgrades
+/// `new EEMRecord(kind, {player, points, upgrades, name})`: a civilization's upgrades
 /// requested or purchased.
-pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: usize) -> usize {
+pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: &[u32], name: &[u8]) -> usize {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     let list = V::ids(crate::gamecpp::mrecord::Ids::Upgrades(upgrades));
     new_record(kind, &[V::integer(i64::from(player)), V::integer(points as i64), list, V::string(name)])
@@ -411,10 +411,9 @@ pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: 
 
 /// `new EEMRecord(kMessageCivUpgradesRequested, {player, 0, the upgrades, UWideString(name)})`.
 pub(crate) fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize {
-    let text = crate::gamecpp::wstr::WStr::from_text(name.bytes());
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
     let list = upgrades_of(raw_bytes(&upgrades));
-    civ_upgrades_message(kind, player, 0, &list, text.0)
+    civ_upgrades_message(kind, player, 0, &list, name.bytes())
 }
 
 /// The predefined civilizations' form's loaded upgrades (was EEScreens.cpp's sPdcsUpgrades).
@@ -442,7 +441,8 @@ pub(crate) fn civ_request_new() -> usize {
     let list = pdcs_upgrades().clone();
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
     let player = crate::screens::civ_direct::cbh_player_id();
-    civ_upgrades_message(kind, player, 0, &list, crate::screens::str_direct::pdcs_name_at())
+    let name = crate::gamecpp::wstr::bytes(crate::screens::str_direct::pdcs_name_at());
+    civ_upgrades_message(kind, player, 0, &list, &name)
 }
 
 /// The upgrades of the civilization last loaded for the choice form (its statistics list shows them).
@@ -535,14 +535,14 @@ pub(crate) fn cbh_reset_players_new() -> usize {
 }
 
 pub(crate) fn civf_send(message: usize) {
-    crate::screens::es_direct::send_local(message as *mut c_void);
+    crate::screens::es_direct::send_local(message);
 }
 
 pub(crate) fn civf_chat_type() {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
     use ee_sim::message_ids::EEMessageID as M;
     let m = new_record(M::kMessageSelectPlayerChatType as u8, &[V::integer(0)]);
-    crate::screens::es_direct::send_local(m as *mut c_void);
+    crate::screens::es_direct::send_local(m);
 }
 
 pub(crate) fn civf_chat() {
@@ -550,8 +550,8 @@ pub(crate) fn civf_chat() {
     use crate::screens::scratch::WideSlot as S;
     use ee_sim::message_ids::EEMessageID as M;
     let text = crate::screens::str_direct::scratch_handle(S::kScratchCFText);
-    let m = new_record(M::kMessageInGameChat as u8, &[V::string(text as crate::gamecpp::P)]);
-    crate::screens::es_direct::send_local(m as *mut c_void);
+    let m = new_record(M::kMessageInGameChat as u8, &[V::string(&crate::gamecpp::wstr::bytes(text as usize))]);
+    crate::screens::es_direct::send_local(m);
 }
 
 pub(crate) fn civf_random() {

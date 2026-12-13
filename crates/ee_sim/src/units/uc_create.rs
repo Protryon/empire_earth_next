@@ -147,13 +147,6 @@ pub const EE_UNITS_UC_WEAPON_TAG: i32 = 363;
 pub const EE_UNITS_UC_STATS_SCALE: i32 = 364;
 /// `f[0] = unit->mStats->mScale`
 pub const EE_UNITS_UC_STATS_SCALE_FIELD: i32 = 365;
-/// the shared chain's `clear()`
-pub const EE_UNITS_UC_CHAIN_RESET: i32 = 366;
-/// `EECombatTagPointChain(the animation's tag point list->GetTagPoint(c), unit->mPhysicalModel.GetFrame(),
-/// launch b's point, the chain, launch b's chain)`
-pub const EE_UNITS_UC_TAG_CHAIN: i32 = 367;
-/// the chain's `data()` (its floats)
-pub const EE_UNITS_UC_CHAIN_DATA: i32 = 368;
 /// `EECombatChainCapture(a, launch input b, the chain, launch output c)`
 pub const EE_UNITS_UC_CHAIN_CAPTURE: i32 = 369;
 /// `gWorld.mMap->GetTile(b, c)`
@@ -176,11 +169,8 @@ pub const EE_UNITS_UC_CLEAR_SPECIAL: i32 = 377;
 pub const EE_UNITS_UC_CLASS_OF: i32 = 378;
 /// `EEMovePassengers(complex unit a, unit, false)`
 pub const EE_UNITS_UC_MOVE_PASSENGERS: i32 = 379;
-/// `unit->GetModel()->FindTurretPart(the animation's tag point list->GetTagPoint(unit->mWeaponTagPoint)->mModel,
-/// the part scratch)`
+/// Index of the turret part, or -1 if the weapon tag has no matching part.
 pub const EE_UNITS_UC_FIND_TURRET_PART: i32 = 380;
-/// the part scratch
-pub const EE_UNITS_UC_TURRET_PART: i32 = 381;
 /// `f[0] = unit->mTurretAngles[b]`
 pub const EE_UNITS_UC_TURRET_ANGLE: i32 = 382;
 /// `class->mDeathClass`
@@ -280,6 +270,12 @@ const WALL_ROTATIONS: [f32; 4] = [0.0, PI, -FRAC_PI_2, FRAC_PI_2];
 /// `3.1415927f` (the created unit's yaw)
 const YAW_PI: f32 = PI;
 
+/// Owned per launch. Nested model queries cannot overwrite an earlier transform.
+pub struct TagChain {
+    pub point: [f32; 3],
+    pub transforms: Vec<[f32; 16]>,
+}
+
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
 pub trait UcCreateRust: UcRust {
     /// `ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0)`
@@ -287,8 +283,7 @@ pub trait UcCreateRust: UcRust {
     fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
     /// `ee_units_uu_escape_point(unit, &point)`: the point when one is found
     fn escape_point(&mut self, unit: u64) -> Option<[f32; 2]>;
-    /// the shared chain (`EE_UNITS_UC_CHAIN_DATA`) as `count` matrices
-    fn chain(&mut self, class: u64, unit: u64, count: i32) -> Vec<[f32; 16]>;
+    fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain>;
 }
 
 /// One body's statements on its class and unit.
@@ -747,19 +742,21 @@ fn arm_shot<H: UcHost + ?Sized>(
     s.point(EE_UNITS_UC_LAUNCH_PROJECTILE, shot_class, complex as i64, 0, &mut p);
 }
 
-/// The launch over the chain (reset, filled at tag point `index` when there is one, read), captured as `tag`
+/// Launch and capture the same owned chain, from the local tag to its parents.
 fn chained_launch<H: UcCreateRust + ?Sized>(
     h: &mut H,
-    class: u64,
     unit: u64,
     input: &mut EeCombatLaunchIn,
     index: i32,
     tag: u64,
 ) -> EeCombatLaunchOut {
-    if index >= 0 {
-        h.uc(EE_UNITS_UC_TAG_CHAIN, class, unit, 0, addr(input) as i64, i64::from(index), &mut [0.0; 4]);
-    }
-    let chain = h.chain(class, unit, input.chain);
+    let chain = if let Some(tag) = usize::try_from(index).ok().and_then(|index| h.tag_chain(unit, index)) {
+        input.point = tag.point;
+        tag.transforms
+    } else {
+        Vec::new()
+    };
+    input.chain = chain.len() as i32;
     let out = launch(input, &chain);
     h.capture_formula(crate::combat::captured::UnitCapture::Launch {
         tag: tag as u32,
@@ -804,10 +801,9 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         input.location = flatten(&here);
         input.scale = s.float(EE_UNITS_UC_STATS_SCALE, 0, 0);
         input.target = location;
-        s.s(EE_UNITS_UC_CHAIN_RESET);
     }
     let index = launch_index(&input);
-    let out = chained_launch(h, class, unit, &mut input, index, TAG_CBLS);
+    let out = chained_launch(h, unit, &mut input, index, TAG_CBLS);
     let mut t = unflatten(&out.launch);
     let mut s = S { h, class, unit };
     let mut x = i64::from(out.tile[0]);
@@ -857,20 +853,19 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     {
         let mut s = S { h: &mut *h, class, unit };
         index = s.s(EE_UNITS_UC_WEAPON_TAG);
-        if s.s(EE_UNITS_UC_FIND_TURRET_PART) != 0 {
+        let part = s.s(EE_UNITS_UC_FIND_TURRET_PART);
+        if part < 0 {
             launch_shot(h, class, unit, target, location, 0);
             return;
         }
-        let part = s.s(EE_UNITS_UC_TURRET_PART);
         input.kind = LAUNCH_KIND_TURRET;
         let mut here = GeTransformation::IDENTITY;
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut here.m);
         input.location = flatten(&here);
         input.scale = s.float(EE_UNITS_UC_STATS_SCALE_FIELD, 0, 0);
         input.yaw = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, part);
-        s.s(EE_UNITS_UC_CHAIN_RESET);
     }
-    let out = chained_launch(h, class, unit, &mut input, index as i32, TAG_CBLT);
+    let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT);
     let t = unflatten(&out.launch);
     let mut s = S { h, class, unit };
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
@@ -1062,26 +1057,6 @@ pub fn dispatch<H: UcCreateRust + crate::units::uc_anim::UcRegions + ?Sized>(
         .unwrap_or(0)
 }
 
-thread_local! {
-    /// Launch tag-point transform chain (`EE_UNITS_UC_TAG_CHAIN` -> `chain()` -> `EE_UNITS_UC_CHAIN_CAPTURE`).
-    static UC_CHAIN: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Clears the thread-local launch transform chain.
-pub fn chain_clear() {
-    UC_CHAIN.with(|ch| ch.borrow_mut().clear());
-}
-
-/// Appends one 4-float row of a launch chain matrix.
-pub fn chain_push_row(row: &[f32; 4]) {
-    UC_CHAIN.with(|ch| ch.borrow_mut().extend_from_slice(row));
-}
-
-/// Borrows the current launch transform chain floats.
-pub fn chain_with<R>(f: impl FnOnce(&[f32]) -> R) -> R {
-    UC_CHAIN.with(|ch| f(&ch.borrow()))
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -1096,11 +1071,8 @@ pub mod game {
             let mut point = [0.0f32; 2];
             crate::units::uu_ffi::escape_point(unit, &mut point).then_some(point)
         }
-        fn chain(&mut self, _class: u64, _unit: u64, count: i32) -> Vec<[f32; 16]> {
-            if count <= 0 {
-                return Vec::new();
-            }
-            chain_with(|floats| floats.as_chunks::<16>().0.iter().take(count as usize).copied().collect())
+        fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
+            (crate::host::game().tag_chain)(unit, index)
         }
     }
 

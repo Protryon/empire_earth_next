@@ -333,6 +333,23 @@ pub unsafe fn ee_ge_text_set_text(t: &mut EeGeText, text: *const c_void) {
 
 // ---- GEWindow
 
+// Diagnostic readers run on other threads. They only have the GEWindow owner
+// token, which can outlive its window across display reactivation. Publish each
+// size pair together and never hold this lock across a platform call.
+static CLIENT_SIZES: std::sync::Mutex<std::collections::BTreeMap<usize, (u32, u32)>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Client dimensions in game pixels for the live GEWindow identified by `owner`.
+pub fn window_client_size(owner: usize) -> Option<(u32, u32)> {
+    CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).get(&owner).copied()
+}
+
+fn publish_size(host: Host, width: u32, height: u32) {
+    if host.owner != 0 {
+        CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).insert(host.owner, (width, height));
+    }
+}
+
 /// The window.
 pub struct EeGeWin {
     host: Host,
@@ -359,6 +376,7 @@ pub fn ee_ge_win_new(
     full_screen: bool,
 ) -> *mut EeGeWin {
     let host = Host { host, owner: owner as usize };
+    publish_size(host, width, height);
     Box::into_raw(Box::new(EeGeWin {
         host,
         window: window as usize,
@@ -376,6 +394,7 @@ pub fn ee_ge_win_new(
 /// `p` is from `ee_ge_win_new`; it is not used again.
 pub unsafe fn ee_ge_win_destroy(p: *mut EeGeWin) {
     let w = Box::from_raw(p);
+    CLIENT_SIZES.lock().unwrap_or_else(|e| e.into_inner()).remove(&w.host.owner);
     let _ = w.depth;
     if w.full_screen {
         w.host.op(EeGeObjOp::PlatWindowDestroy, w.window, 0, 0);
@@ -433,6 +452,7 @@ pub unsafe fn ee_ge_win_resize(p: *mut EeGeWin, width: u32, height: u32) {
     host.op(EeGeObjOp::PlatWindowSetSize, window, width as i32 as isize, height as i32 as isize);
     (*p).width = width;
     (*p).height = height;
+    publish_size(host, width, height);
 }
 
 #[cfg(test)]

@@ -68,37 +68,10 @@ pub(crate) fn num_pending(player: P) -> i64 {
     player_op(player as u64, EE_UNITS_LISTS_PENDING, ListOp::Len) as u32 as i64
 }
 
-enum AdCmd<'a> {
-    Diplomacy(&'a ee_sim::units::player::EeUnitsPlayerRefs, P, u32, bool),
-    ManagersDump(P),
-    ManagersSetPath,
-}
-
-fn exec_ad(cmd: AdCmd<'_>) {
-    // SAFETY: live player, texture manager, model manager, and data path handles
-    unsafe {
-        match cmd {
-            AdCmd::Diplomacy(refs, other, stance, flag) => {
-                ee_sim::units::player_diplomacy::ee_units_player_diplomacy(refs, 0, other as *mut c_void, stance, flag);
-            }
-            AdCmd::ManagersDump(file) => {
-                let textures = super::globals::get!(gTextureManager) as *const *mut _;
-                ee_render::ge::texobj::ee_ge_texman_dump(*textures, file as *mut c_void);
-                ee_render::ge::managers::write_dump(file as usize, &ee_render::model_cache::cache().dump_text());
-            }
-            AdCmd::ManagersSetPath => {
-                let textures = super::globals::get!(gTextureManager) as *const *mut _;
-                let path = super::globals::get!(gDataPath) as *mut c_void;
-                ee_render::ge::texobj::ee_ge_texman_set_path(*textures, path);
-            }
-        }
-    }
-}
-
 /// `ee_units_player_diplomacy(EEPlayerRefs(player), 0, other, stance, flag)`.
 pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
     let refs = ee_sim::units::player::refs_of(player as u64).expect("a player host");
-    exec_ad(AdCmd::Diplomacy(&refs, other, stance, flag));
+    ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, other as *mut c_void, stance, flag);
 }
 
 /// `ee_cp_influence_unit(table->mTable, true, unit, x, y)` (`mTable` is EEInfluenceTable's first member).
@@ -145,10 +118,15 @@ pub(crate) fn mesh_reference_tile(x: i32, y: i32, dereference: bool) {
     }
 }
 
-/// `ee_ge_texman_dump(gTextureManager->mRust, file)` (the manager's first member is its Rust object), then the model
-/// cache's dump.
+/// Append the texture manager and model cache reports to the same stream.
 pub(crate) fn dump_textures_and_models(file: P) {
-    exec_ad(AdCmd::ManagersDump(file));
+    let mut dump = ee_base::fs::CppFile(file as *mut c_void);
+    let mut output = dump.as_file_mut();
+    let file = output.as_spec_mut();
+    if let Some(manager) = super::texture_manager::current() {
+        manager.dump(file);
+    }
+    file.write_stream(&ee_render::model_cache::cache().dump_text());
 }
 
 /// `upgrade->GetUnitClass()->mUnitType`.
@@ -248,9 +226,9 @@ pub(crate) fn set_game_speed(w: P, speed: f32) {
     crate::physics::ee_physics_update_timing(super::globals::get!(gPhysics) as *mut c_void);
 }
 
-/// `ee_ge_texman_set_path(gTextureManager->mRust, gDataPath)` and the model manager's.
+/// Retain the current data path for subsequent texture lookups.
 pub(crate) fn managers_set_path() {
-    exec_ad(AdCmd::ManagersSetPath);
+    super::texture_manager::set_data_path();
 }
 
 /// An `EESoundObject`'s `GetSampleID()`.

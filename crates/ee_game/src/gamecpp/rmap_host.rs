@@ -3,7 +3,7 @@
 //! conversions (a float as its bits).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 
 use ee_base::fs::spec::{EeFsString, TempSpec};
 use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
@@ -89,16 +89,14 @@ pub(crate) fn create_random_map(
     start_epoch: i32,
     players: &[usize],
     local_index: u32,
-    generator: *const c_char,
+    generator: &[u8],
     seed: u32,
     map: usize,
     out_location: &mut [f32; 3],
 ) -> i32 {
     let mut world = RmapWorld { map, players_ptr: players.as_ptr(), players_len: players.len() };
-    // SAFETY: live generator C string
-    let generator_bytes = super::cstr_bytes(generator);
     let world_arg = ee_sim::rmap::object::World { context: core::ptr::from_mut(&mut world) as usize, map, start_epoch };
-    ee_sim::rmap::object::create_random_map_by_name(world_arg, local_index, generator_bytes, seed, out_location)
+    ee_sim::rmap::object::create_random_map_by_name(world_arg, local_index, generator, seed, out_location)
 }
 
 /// The answer to the random map's operation `op` (`p` the world it makes the map in, an `RmapWorld*`, or the object
@@ -257,10 +255,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
             path.extend_from_slice(super::records::ref_of(startup(true)).bytes());
             path.extend_from_slice(b"Data\\Random Map Scripts\\");
             push_bytes(a[0], &path);
-            0
-        }
-        O::DebugOut => {
-            ee_base::error::debug_out(super::cstr_bytes(a[0] as *const c_char));
             0
         }
         O::FindNew => {

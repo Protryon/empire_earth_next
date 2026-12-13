@@ -4,7 +4,7 @@
 //! chat entry). Game core round 24.
 
 use std::cell::Cell;
-use std::ffi::{c_void, CString};
+use std::ffi::CString;
 
 use ee_base::ustring::{EeUWideString, EeUWideStringObj};
 
@@ -17,7 +17,7 @@ fn with_handle<R>(s: P, edit: impl FnOnce(&mut EeUWideStringObj) -> R) -> R {
 }
 
 /// The record of a live C++ `UWideString` at `s` (its one member).
-pub(crate) fn state(s: P) -> *mut EeUWideString {
+fn state(s: P) -> *mut EeUWideString {
     with_handle(s, |value| value.rec)
 }
 
@@ -31,8 +31,27 @@ pub(crate) fn bytes(s: P) -> Vec<u8> {
     with_handle(s, |value| value.bytes().to_vec())
 }
 
+/// File operations borrow only the string being serialized. A missing
+/// string cannot supply a writable record for a saved game.
+pub(super) fn load(s: P, file: &mut ee_base::fs::CppFile) -> i32 {
+    with_handle(s, |value| match value.as_record_mut() {
+        Some(record) => ee_base::ustring::uwstring_load(record, file),
+        None => ee_base::fs::status::FAILED,
+    })
+}
+
+pub(super) fn save(s: P, file: &mut ee_base::fs::CppFile) -> i32 {
+    with_handle(s, |value| match value.as_record() {
+        Some(record) => ee_base::ustring::uwstring_save(record, file),
+        None => ee_base::fs::status::FAILED,
+    })
+}
+
 /// Preserve the null/empty distinction and retain the text over game callbacks.
 pub(crate) fn c_string(s: P) -> Option<CString> {
+    if s == 0 {
+        return None;
+    }
     with_handle(s, |value| (!value.string().is_null()).then(|| value.as_cstr().to_owned()))
 }
 
@@ -148,7 +167,7 @@ pub(crate) mod narrow {
     }
 
     /// The record of a live C++ `UString` at `s` (its one member).
-    pub(crate) fn state(s: P) -> *mut EeUString {
+    fn state(s: P) -> *mut EeUString {
         with_handle(s, |value| value.rec)
     }
 
@@ -232,8 +251,6 @@ pub(crate) fn add_chat_player_line(pl: P, text: &[u8]) {
 enum FreeStr<'a> {
     Wide(&'a mut EeUWideStringObj),
     Narrow(&'a mut ee_base::ustring::EeUStringObj),
-    #[cfg_attr(test, allow(dead_code))]
-    Fs(&'a mut ee_base::fs::spec::EeFsString),
 }
 
 fn free_str(s: FreeStr<'_>) {
@@ -242,7 +259,6 @@ fn free_str(s: FreeStr<'_>) {
         match s {
             FreeStr::Wide(w) => w.free(),
             FreeStr::Narrow(n) => n.free(),
-            FreeStr::Fs(f) => f.free(),
         }
     }
 }
@@ -257,34 +273,32 @@ pub(crate) fn free_narrow(s: &mut ee_base::ustring::EeUStringObj) {
     free_str(FreeStr::Narrow(s));
 }
 
-/// Frees an owned `EeFsString`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn free_fs_str(s: &mut ee_base::fs::spec::EeFsString) {
-    free_str(FreeStr::Fs(s));
-}
-
-/// `f(UString(a), UString(b))`: two C texts as C++ `UString`s (handles Rust makes and frees around the call).
-pub(crate) fn with_ustrings(a: &[u8], b: &[u8], f: impl FnOnce(*const c_void, *const c_void) -> i32) -> i32 {
-    use ee_base::ustring::OwnedUString;
-    let a = OwnedUString::from_bytes(a);
-    let b = OwnedUString::from_bytes(b);
-    f(std::ptr::from_ref(&a.0).cast(), std::ptr::from_ref(&b.0).cast())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unallocated_records_fail_before_file_access() {
+        assert_eq!(c_string(0), None);
+        let mut empty = EeUWideStringObj::null();
+        let address = std::ptr::from_mut(&mut empty) as P;
+        let mut file = ee_base::fs::CppFile(std::ptr::null_mut());
+        assert_eq!(load(address, &mut file), ee_base::fs::status::FAILED);
+        assert_eq!(save(address, &mut file), ee_base::fs::status::FAILED);
+    }
 
     #[test]
     fn self_assignment_preserves_handles_and_snapshots_outlive_the_owner() {
         let copy = {
             let s = WStr::from_text(b"Wide");
             let address = s.0;
+            let record = state(address);
             let moved = s;
             assert_eq!(moved.0, address);
             assign_from(moved.0, moved.0);
             let saved = c_string(moved.0).unwrap();
             assign(moved.0, b"new");
+            assert_eq!(state(moved.0), record);
             saved
         };
         assert_eq!(copy.as_bytes(), b"Wide");

@@ -37,8 +37,6 @@ pub const EE_CP_PLAYER_IS_ALLY: i32 = 353;
 pub const EE_CP_PLAYER_EPOCH_MEDIA: i32 = 354;
 /// the epoch `v0`'s `ResearchKind(7, true)` (an epoch node)
 pub const EE_CP_PLAYER_EPOCH_RESEARCH: i32 = 357;
-/// the name `(const char*)a` applied (`EEApplyCivilizationFile`), then stored as `mCivilizationFile`
-pub const EE_CP_PLAYER_CIV_APPLY: i32 = 360;
 /// `gWorld.mMap->mTerrainMesh.GetIsSpaceMap()`
 pub const EE_CP_PLAYER_SPACE_MAP: i32 = 362;
 /// `gDeferComputerPlayerRestore`
@@ -1189,10 +1187,9 @@ fn choose_civilization(cp: &Cp) {
     let map = cp.q(pg::EE_CP_PLACE_HAS_MAP, 0, 0, &[]) != 0;
     let waterless = map && i64::from(pg::map_characteristics()) & ops::MAP_WATERLESS == ops::MAP_WATERLESS;
     let space = map && cp.on(EE_CP_PLAYER_SPACE_MAP);
-    // SAFETY: the player's context
-    let name = pg::choose_civilization(&cp.ctx, epoch, waterless, space);
-    if !name.is_null() {
-        cp.q(EE_CP_PLAYER_CIV_APPLY, name as u64, 0, &[]);
+    if let Some(name) = pg::choose_civilization(&cp.ctx, epoch, waterless, space) {
+        (crate::host::game().apply_computer_civilization)(cp.me(), name);
+        cp.with_player_mut(|player| player.names.mCivilizationFile.assign_bytes(name));
     }
     s.i(ops::civ_hash(&civ_name(cp)) as i32 as i64);
 }

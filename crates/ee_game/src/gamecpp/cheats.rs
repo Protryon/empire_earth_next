@@ -160,7 +160,7 @@ fn action(action: CheatAction, player: u32) {
                     super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageMakeWorldVisible as u8, &[]);
                 // SAFETY: the player's record
                 crate::lle::nemsg::set_originating_slot(message, super::records::pl_rts_mut(pl).mSlot);
-                super::net::global().local_input(message as *mut c_void, 0xff);
+                super::net::global().local_input(message, 0xff);
             }
         }
         CheatAction::ResearchAll => research_all(pl),

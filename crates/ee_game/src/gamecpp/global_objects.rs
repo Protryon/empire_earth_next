@@ -1,24 +1,6 @@
-//! The game's global objects' storage, the references the original's code made to their members and the save
-//! version, stored by Rust under the C++ symbols (were EEGlobals.cpp's `EE_GLOBAL_STORAGE` lines, reference
-//! definitions and constants; game core lane, round 13, fork A).
-//!
-//! - **Objects** (gWorld, gGamePreferences, the tables, the managers, the strings, the unit class vectors): zeroed
-//!   bytes aligned to 16 under the object's symbol. C++ constructs each in place (`EE_CONSTRUCT_GLOBAL` in Empire
-//!   Earth.cpp, EEUnitClass.cpp and EEScreens.cpp: ee/EEGlobalStorage.h) and reads it through the headers' `extern`
-//!   declarations. A storage is [`EE_GAME_STORAGE_FACTOR`] times its `EE_GAME_SIZE_*` (the Windows `sizeof`): the
-//!   LP64 builds' `long`s and standard containers are larger. `EE_CONSTRUCT_GLOBAL` static_asserts that the type fits
-//!   (size and alignment), on every platform, so a class that outgrows its storage stops the build.
-//! - **References** (`long& gNumPlayers`-style globals, which C++ stores as a pointer): a pointer to the member, the
-//!   object's storage plus the member's offset. The offsets come from C-layout mirrors of the members' path
-//!   (the classes' plain members are already Rust's C-layout structs: EeAppSettingsFields, EeAppOptionsFields,
-//!   EeAppOptionsPlayerFields, EeUString, EeUWideString, EeAStarCmRecord), so they hold on LP64 too; the test
-//!   `offsets_match_the_build_layout` pins every one against the Windows build's record layouts
-//!   (build/clang/layout.json, written by tools/harness/layout_gen.py at each build). gWorld's and gGameState's
-//!   members past their standard containers stay C++ references (Empire Earth.cpp): their LP64 offsets depend on the
-//!   standard library (libstdc++'s std::map is 48 bytes, libc++'s 24).
-//!
-//! Rust never reads or writes these: they are storage. Symbols: MSVC's mangled names on Windows (the link map), the
-//! plain (Itanium) names elsewhere.
+//! Storage for the game's process-lifetime objects. The legacy names and member offsets
+//! in REFS are checked against the recorded Windows layout in tests. Live code reads
+//! settings fields directly instead of keeping a second set of pointers to them.
 #![allow(non_upper_case_globals, non_snake_case)]
 
 use core::cell::UnsafeCell;
@@ -65,7 +47,7 @@ pub const EE_GAME_SIZE_gMousePointerThreadName: usize = 8;
 /// An object's storage: zeroed bytes, aligned to 16 (a compiler assumes that alignment for a global object of 16
 /// bytes or more: clang's movaps on gWorld's members).
 #[repr(C, align(16))]
-pub struct Storage<const N: usize>(pub UnsafeCell<[u8; N]>);
+pub struct Storage<const N: usize>(UnsafeCell<[u8; N]>);
 
 // SAFETY: game global object storage accessed under the game's thread/lock protocol.
 unsafe impl<const N: usize> Sync for Storage<N> {}
@@ -84,16 +66,10 @@ impl<const N: usize> Storage<N> {
     }
 }
 
-/// A reference global's pointer (C++ stores `T& gX = ...;` as a `T*`).
-#[repr(transparent)]
-pub struct EeRef(pub *mut u8);
-
-// SAFETY: the pointer is a constant address; Rust never dereferences it.
-unsafe impl Sync for EeRef {}
-
 macro_rules! ee_objects {
-    ($($name:ident: $size:expr;)*) => {
+    ($($(#[$attr:meta])* $name:ident: $size:expr;)*) => {
         $(
+            $(#[$attr])*
             pub static $name: Storage<{ $size * EE_GAME_STORAGE_FACTOR }> = Storage::zeroed();
         )*
         /// The objects' names and Windows sizes, for the tests.
@@ -112,6 +88,7 @@ ee_objects! {
     gGamePreferences: EE_GAME_SIZE_gGamePreferences;
     gWorld: EE_GAME_SIZE_gWorld;
     gTechTree: EE_GAME_SIZE_gTechTree;
+    #[cfg(test)]
     gPathManager: EE_GAME_SIZE_gPathManager;
     gContinentManager: EE_GAME_SIZE_gContinentManager;
     gGameState: EE_GAME_SIZE_gGameState;
@@ -130,13 +107,11 @@ ee_objects! {
     gGameVersion: EE_GAME_SIZE_gU530BC8;
 }
 
-/// `&EEGamePreferences::sDefaultSettings` (16-byte aligned heap storage, initialized once).
+/// The default settings have a stable identity distinct from the live preferences.
+static DEFAULT_SETTINGS: Storage<{ core::mem::size_of::<GameSettingsM>() }> = Storage::zeroed();
+
 pub fn default_settings() -> usize {
-    static DEFAULT_SETTINGS: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *DEFAULT_SETTINGS.get_or_init(|| {
-        Box::into_raw(Box::new(Storage::<{ EE_GAME_SIZE_gGamePreferences * EE_GAME_STORAGE_FACTOR }>::zeroed()))
-            as usize
-    })
+    DEFAULT_SETTINGS.as_mut_ptr() as usize
 }
 
 /// `gMiniMapTransformation` (was Empire Earth.cpp's `GETransformation gMiniMapTransformation`).
@@ -278,6 +253,7 @@ struct GamePreferencesM {
 }
 
 /// `EEPathManager`'s first members: the Rust manager, the region size (no vtable since game core round 25).
+#[cfg(test)]
 #[repr(C)]
 struct PathManagerM {
     mRust: *mut c_void,
@@ -312,15 +288,14 @@ pub(crate) struct WorldM {
 }
 
 /// A member of the settings: its offset in `EEGamePreferences`.
+#[cfg(test)]
 macro_rules! pref {
     ($($f:tt)+) => { offset_of!(GamePreferencesM, mSettings.$($f)+) };
 }
 
+#[cfg(test)]
 macro_rules! ee_refs {
     ($($name:ident = $object:ident + $offset:expr, $path:literal;)*) => {
-        $(
-            pub static $name: EeRef = EeRef($object.as_mut_ptr().wrapping_add($offset));
-        )*
         /// The references: name, object, offset, and the member's path in build/clang/layout.json.
         #[cfg(test)]
         pub(crate) const REFS: &[(&str, &str, usize, &str)] =
@@ -330,6 +305,7 @@ macro_rules! ee_refs {
 
 // data the original placed inside gGamePreferences, gPathManager, gContinentManager and gGameState (it addressed
 // them as globals); the original's offsets are in the C++ headers' comments
+#[cfg(test)]
 ee_refs! {
     gDifficultyLevel2 = gGamePreferences + pref!(mGameOptions.base.mDifficulty), "mSettings.mGameOptions.mDifficulty";
     gPlayerName = gGamePreferences + pref!(mPlayerName), "mSettings.mPlayerName";
@@ -402,6 +378,33 @@ pub(super) fn commit_config(records: &crate::app::settings::Records, game_option
         with_last_options(|live| *live = records.options);
     } else {
         with_pref(|live| *live = records.settings);
+    }
+}
+
+/// The two narrow strings used by the load screens. Do not pass addresses from
+/// the screens, since other settings slots hold wide strings or scalar values.
+#[derive(Clone, Copy)]
+pub(crate) enum LoadName {
+    SavedGame,
+    Scenario,
+}
+
+impl LoadName {
+    fn slot(self) -> usize {
+        let offset = match self {
+            Self::SavedGame => SET_LAST_GAME_FILE,
+            Self::Scenario => SET_LAST_SCENARIO_FILE,
+        };
+        settings() as usize + offset
+    }
+
+    pub(crate) fn bytes(self) -> Vec<u8> {
+        super::wstr::narrow::bytes(self.slot())
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn assign(self, value: &ee_base::ustring::EeUString) {
+        super::wstr::narrow::assign_record(self.slot(), value);
     }
 }
 
@@ -546,44 +549,51 @@ fn init_game_settings(s: &mut GameSettingsM) {
 /// Called once at startup from `ee_rust_init`.
 #[cfg(not(test))]
 pub(crate) unsafe fn init_globals() {
-    fn init_us(slot: *mut u8, s: &core::ffi::CStr) {
-        *crate::gamecpp::records::at_head_mut::<EeUStringObj>(slot as usize, 0) =
-            EeUStringObj::from_bytes(s.to_bytes());
+    use core::mem::{align_of, size_of};
+    // Every slot starts zeroed, is constructed once, and outlives all game threads.
+    // Check capacity and alignment before projecting the concrete startup records.
+    const {
+        assert!(size_of::<GamePreferencesM>() <= EE_GAME_SIZE_gGamePreferences * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<WorldM>() <= EE_GAME_SIZE_gWorld * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<GameStateM>() <= EE_GAME_SIZE_gGameState * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<ContinentManagerM>() <= EE_GAME_SIZE_gContinentManager * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<EeUStringObj>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
+        assert!(size_of::<EeUWideStringObj>() <= EE_GAME_SIZE_gU530BC8 * EE_GAME_STORAGE_FACTOR);
+        assert!(align_of::<GamePreferencesM>() <= 16 && align_of::<WorldM>() <= 16);
+        assert!(align_of::<GameStateM>() <= 16);
+        assert!(align_of::<ContinentManagerM>() <= 16);
+        assert!(align_of::<EeUStringObj>() <= 16 && align_of::<EeUWideStringObj>() <= 16);
     }
-    fn init_uws(slot: *mut u8, s: Option<&core::ffi::CStr>) {
-        *crate::gamecpp::records::at_head_mut::<EeUWideStringObj>(slot as usize, 0) = match s {
-            Some(t) => EeUWideStringObj::from_bytes(t.to_bytes()),
-            None => EeUWideStringObj::new(),
-        };
+    gGameVersion.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::from_bytes(b"2002.8.17.v1.00"));
+    init_game_settings(&mut *DEFAULT_SETTINGS.as_mut_ptr().cast::<GameSettingsM>());
+    gU530BC8.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::new());
+    for (slot, text) in [
+        (&gSavedGameExtension, ".ees"),
+        (&gScenarioExtension, ".scn"),
+        (&gU530B88, ".ssa"),
+        (&gCampaignExtension, ".ssa"),
+    ] {
+        slot.as_mut_ptr().cast::<EeUStringObj>().write(EeUStringObj::from_bytes(text.as_bytes()));
     }
-    init_uws(gGameVersion.as_mut_ptr().cast(), Some(c"2002.8.17.v1.00"));
-    init_game_settings(crate::gamecpp::records::at_head_mut(default_settings(), 0));
-    init_uws(gU530BC8.as_mut_ptr().cast(), None);
-    init_us(gSavedGameExtension.as_mut_ptr().cast(), c".ees");
-    init_us(gScenarioExtension.as_mut_ptr().cast(), c".scn");
-    init_us(gU530B88.as_mut_ptr().cast(), c".ssa");
-    init_us(gCampaignExtension.as_mut_ptr().cast(), c".ssa");
-    init_game_settings(crate::gamecpp::records::ref_mut(gGamePreferences.as_mut_ptr().cast()));
+    init_game_settings(&mut (*gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>()).mSettings);
 
     let w = gWorld.as_mut_ptr().cast::<WorldM>();
     (*w).mUnits = core::ptr::null_mut();
-    init_game_options(crate::gamecpp::records::ref_mut(addr_of_mut!((*w).mGameOptions)));
-    init_game_options(crate::gamecpp::records::ref_mut(addr_of_mut!((*w).mLobbyOptions)));
+    init_game_options(&mut (*w).mGameOptions);
+    init_game_options(&mut (*w).mLobbyOptions);
     let cam = addr_of_mut!((*w).mCameraControl);
     crate::gamecpp::camera_io::ee_gamecpp_camera_new(cam.cast(), cam);
     crate::rts::world::ffi::construct_direct(w as usize);
     crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 
-    let pm = gPathManager.as_mut_ptr().cast::<PathManagerM>();
-    (*pm).mRust = ee_sim::astar::pm::install(crate::path_host::ee_game_path_host).cast();
-    (*pm).mLC8 = 5;
+    ee_sim::astar::pm::install(crate::path_host::ee_game_path_host);
 
     let cm = gContinentManager.as_mut_ptr().cast::<ContinentManagerM>();
     addr_of_mut!((*cm).mRecord).write(EeAStarCmRecord::new());
     ee_sim::astar::world_view::ee_astar_world_view_set_manager(addr_of_mut!((*cm).mRecord));
 
     let st = gGameState.as_mut_ptr().cast::<GameStateM>();
-    init_game_options(crate::gamecpp::records::ref_mut(addr_of_mut!((*st).mGameOptions)));
+    init_game_options(&mut (*st).mGameOptions);
     (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(true)));
     crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
 
@@ -591,15 +601,23 @@ pub(crate) unsafe fn init_globals() {
     crate::screens::ae_direct::reset_manager();
     crate::gamecpp::ambient_io::init_game();
 
-    init_uws(gCampaignAOCRoman.as_mut_ptr().cast(), Some(c"AOCRoman"));
-    init_uws(gCampaignAOCPacific.as_mut_ptr().cast(), Some(c"AOCPacific"));
-    init_uws(gCampaignAOCAsian.as_mut_ptr().cast(), Some(c"AOCAsian"));
-    init_uws(gCampaignEEDemo.as_mut_ptr().cast(), Some(c"EEDemo"));
-    init_uws(gCampaignEELearning.as_mut_ptr().cast(), Some(c"EELearningCampaign"));
-    init_uws(gU52A280.as_mut_ptr().cast(), Some(c"een1ve1s_"));
-    init_us(gGraphicsThreadName.as_mut_ptr().cast(), c"Graphics");
-    init_us(gDataPreLoadingThreadName.as_mut_ptr().cast(), c"DataPreLd");
-    init_us(gMousePointerThreadName.as_mut_ptr().cast(), c"MousePtr");
+    for (slot, text) in [
+        (&gCampaignAOCRoman, "AOCRoman"),
+        (&gCampaignAOCPacific, "AOCPacific"),
+        (&gCampaignAOCAsian, "AOCAsian"),
+        (&gCampaignEEDemo, "EEDemo"),
+        (&gCampaignEELearning, "EELearningCampaign"),
+        (&gU52A280, "een1ve1s_"),
+    ] {
+        slot.as_mut_ptr().cast::<EeUWideStringObj>().write(EeUWideStringObj::from_bytes(text.as_bytes()));
+    }
+    for (slot, text) in [
+        (&gGraphicsThreadName, "Graphics"),
+        (&gDataPreLoadingThreadName, "DataPreLd"),
+        (&gMousePointerThreadName, "MousePtr"),
+    ] {
+        slot.as_mut_ptr().cast::<EeUStringObj>().write(EeUStringObj::from_bytes(text.as_bytes()));
+    }
 }
 
 /// The C++ class each storage holds, as build/clang/layout.json names it (the tests).
@@ -649,12 +667,15 @@ mod tests {
 
     #[test]
     fn references_point_into_their_objects() {
-        let base = gGamePreferences.as_mut_ptr() as usize;
-        assert_eq!(gPlayerName.0 as usize - base, pref!(mPlayerName));
-        let cm = gContinentManager.as_mut_ptr() as usize;
-        assert_eq!(gContinentManagerChecksum.0 as usize - cm, offset_of!(ContinentManagerM, mRecord.checksum));
-        for (name, _, offset, _) in REFS {
-            assert!(*offset < EE_GAME_SIZE_gGamePreferences, "{name}");
+        assert_eq!(PREFS_SETTINGS + SET_PLAYER_NAME, pref!(mPlayerName));
+        assert!(core::mem::size_of::<PathManagerM>() <= core::mem::size_of_val(&gPathManager));
+        assert_eq!(LoadName::SavedGame.slot() - prefs(), pref!(mLastGameFile));
+        assert_eq!(LoadName::Scenario.slot() - prefs(), pref!(mLastScenarioFile));
+        assert_ne!(LoadName::SavedGame.slot(), LoadName::Scenario.slot());
+        assert_ne!(settings() as usize, default_settings());
+        for (name, object, offset, _) in REFS {
+            let (_, size) = OBJECTS.iter().find(|(key, _)| key == object).unwrap();
+            assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
         assert_eq!(core::mem::align_of::<Storage<8>>(), 16);
         assert_eq!(kSaveGameMinorVersion, 283);

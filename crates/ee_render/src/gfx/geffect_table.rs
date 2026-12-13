@@ -123,9 +123,9 @@ fn kind_list(kind: i32) -> Vec<usize> {
     usize::try_from(kind).ok().and_then(|k| by_kind.get(k)).cloned().unwrap_or_default()
 }
 
-/// Resolve links before making the table visible. The caller releases each
-/// reference in the previous table after the lock is released.
-pub fn replace_effects(rows: Vec<Option<EffectRow>>, ref_kind: usize, media_kind: usize) -> Vec<usize> {
+/// Resolve links before publishing the table. Release each table-owned
+/// reference exactly once, outside the lock so its finalizer can re-enter.
+pub fn replace_effects(rows: Vec<Option<EffectRow>>, ref_kind: usize, media_kind: usize, release: impl FnMut(usize)) {
     let mut records: Vec<_> = rows
         .iter()
         .map(|row| row.as_ref().map(|row| Box::new(GraphicEffectRecord::new(row, ref_kind, media_kind))))
@@ -143,12 +143,19 @@ pub fn replace_effects(rows: Vec<Option<EffectRow>>, ref_kind: usize, media_kind
             effects.records.insert(handle, record);
         }
     }
-    std::mem::replace(&mut effects.rows, handles)
+    let old = std::mem::replace(&mut effects.rows, handles);
+    drop(effects);
+    retire(old, release);
 }
 
 /// Detach the current rows before releasing their table references.
-pub fn take_effects() -> Vec<usize> {
-    std::mem::take(&mut EFFECTS.write().unwrap().rows)
+pub fn clear_effects(release: impl FnMut(usize)) {
+    let old = std::mem::take(&mut EFFECTS.write().unwrap().rows);
+    retire(old, release);
+}
+
+fn retire(rows: Vec<usize>, release: impl FnMut(usize)) {
+    rows.into_iter().filter(|&handle| handle != 0).for_each(release);
 }
 
 /// The final UReferenceCounter release owns removal, including records

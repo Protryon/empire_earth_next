@@ -23,7 +23,7 @@
 // the C++'s own tests, kept as written
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::bool_comparison)]
 
-use std::ffi::{c_void, CString};
+use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um::{floor, um_cos};
@@ -180,8 +180,7 @@ fn is_none32(id: u32) -> bool {
 
 /// A file's text (the out-of-sync dumps).
 fn puts(file: P, text: &str) {
-    let t = CString::new(text).expect("no NUL");
-    crate::gamecpp::crt_fputs(file, t.as_ptr());
+    crate::gamecpp::write_dump_text(file, text);
 }
 
 // ---- EECalamity

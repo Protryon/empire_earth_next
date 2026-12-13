@@ -49,11 +49,7 @@ pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
 
 /// EENewSelectUnits: the local player's units of a type in the rectangle picked and stored compressed (the count,
 /// the blob), the rectangle and the type beside (members 3 and 4, off the wire); the UI fixture's hook sees the ids.
-pub fn ee_gamecpp_msg_select_units(
-    rectangle: ee_base::math::types::GeRectangle,
-    unit_type: i32,
-    kind: u8,
-) -> *mut c_void {
+pub fn ee_gamecpp_msg_select_units(rectangle: ee_base::math::types::GeRectangle, unit_type: i32, kind: u8) -> P {
     let current = super::records::world_current_player(super::records::g_world());
     // the local player's units of the type (only the low 32 (24) bits of an id count)
     let ids = super::picker::pick_ids(&rectangle, false, current as *mut c_void, unit_type);
@@ -64,7 +60,6 @@ pub fn ee_gamecpp_msg_select_units(
     // the list's size, 0, 0, the unit type (the C++'s `(unsigned char)`, `(long)`)
     let values = [size as u8 as i64, 0, 0, unit_type as i32 as i64].map(super::mrecord::EeGamecppMrValue::integer);
     let message = super::mrecord::new_record(kind as u8, &values);
-    // SAFETY: the new record; the buffer's `size` bytes
     super::mrecord::list_assign_slice(message, &buffer[..usize::from(size)]);
     // MSG->Set<GERectangle>(3, rectangle): the type's off-the-wire member 3 (four floats)
     super::mrecord::set_rectangle(message, rectangle);
@@ -73,7 +68,7 @@ pub fn ee_gamecpp_msg_select_units(
         let ids: Vec<i64> = select_ids(&buffer[..usize::from(size)]).into_iter().map(i64::from).collect();
         crate::fixture::boxsel::lasso(&ids);
     }
-    message as *mut c_void
+    message
 }
 
 /// EESelectUnitsIDs: a box selection's compact buffer (the live record `m`'s list) decoded into unit ids.

@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
     /// answers by op (any a)
     pub by_op: BTreeMap<i32, i64>,
@@ -122,13 +123,8 @@ impl UcCreateRust for Mock {
     fn escape_point(&mut self, _unit: u64) -> Option<[f32; 2]> {
         self.escape
     }
-    fn chain(&mut self, _class: u64, _unit: u64, count: i32) -> Vec<[f32; 16]> {
-        let mut identity = [0.0f32; 16];
-        identity[0] = 1.0;
-        identity[5] = 1.0;
-        identity[10] = 1.0;
-        identity[15] = 1.0;
-        vec![identity; count.max(0) as usize]
+    fn tag_chain(&mut self, _unit: u64, _index: usize) -> Option<crate::units::uc_create::TagChain> {
+        self.launch_tag.take()
     }
 }
 

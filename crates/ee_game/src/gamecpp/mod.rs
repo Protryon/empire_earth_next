@@ -36,6 +36,7 @@ pub mod graphics;
 pub mod message;
 pub mod startup;
 pub mod state;
+pub(crate) mod texture_manager;
 pub mod unit_ai_host;
 pub mod unit_class_host;
 pub mod unit_complex_host;
@@ -218,8 +219,7 @@ pub enum EeGameCpp {
     // External-caller variants retained only for screens/ (and shared screens/ call sites).
     CommDelete = 3,
     CommDeleteDetached,
-    DuDebugOut,
-    EntryClientStartThreads,
+    EntryClientStartThreads = 6,
     EntryDeleteCommunicationsKeep,
     EntryDereferenceEvent,
     EntryNewClient,
@@ -289,27 +289,18 @@ enum HostCmd<'a> {
     ReferenceCounted(P),
     FwriteBytes(P, &'a [u8]),
     Fflush(P),
-    UrandomGenerate(&'a mut ee_base::random::EeURandom, &'a mut f32),
     TimeOfDay(&'a mut ee_base::time::EeTimeOfDay),
     UckDispatch(usize, P, u64, i64, i64, *mut f32),
     #[cfg(not(test))]
-    CampaignNew,
-    #[cfg(not(test))]
-    CampaignDelete(P),
-    #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
     EffectQueuesDraw(u32),
-    UstringLoadFile(*mut ee_base::ustring::EeUString, P),
     #[cfg(not(test))]
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
     UiEditorClearSelection,
-    PathFindFile(P, *const std::ffi::c_char, &'a mut *mut std::ffi::c_void),
     PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
     TexpackSet(*const std::ffi::c_char, u32, u32),
     PlatConfigSetInt(*const std::ffi::c_char, *const std::ffi::c_char, i32),
-    UrandomInt(&'a mut ee_base::random::EeURandom, i32, i32),
-    UwideFileIo(*mut std::ffi::c_void, P, bool),
     #[cfg(not(test))]
     CurrentThreadId,
     #[cfg(not(test))]
@@ -335,10 +326,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::Fflush(file) => libc::fflush(core::ptr::with_exposed_provenance_mut(file)) as isize,
-            HostCmd::UrandomGenerate(rng, out) => {
-                *out = ee_base::random::ee_urandom_generate(rng);
-                0
-            }
             HostCmd::TimeOfDay(t) => {
                 ee_base::time::ee_time_of_day(t);
                 0
@@ -353,13 +340,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                     i1,
                     out,
                 ) as isize
-            }
-            #[cfg(not(test))]
-            HostCmd::CampaignNew => crate::campaign_host::campaign_new() as isize,
-            #[cfg(not(test))]
-            HostCmd::CampaignDelete(p) => {
-                crate::campaign_host::campaign_delete(p);
-                0
             }
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
@@ -379,9 +359,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_render::gfx::effect_obj::ee_gfx_effect_queues_draw(kind);
                 0
             }
-            HostCmd::UstringLoadFile(us, file) => {
-                ee_base::ustring::ee_ustring_load_file(us, core::ptr::with_exposed_provenance_mut(file)) as isize
-            }
             #[cfg(not(test))]
             HostCmd::DeleteUiManager(mgr) => {
                 crate::screens::ui_make::ui_manager_delete(mgr);
@@ -397,9 +374,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 );
                 0
             }
-            HostCmd::PathFindFile(path, name, spec) => {
-                ee_base::fs::path_obj::path_find_file_status(path as *mut std::ffi::c_void, name, spec) as isize
-            }
             HostCmd::PlatMessageShow(title, text, flags) => {
                 ee_base::plat_core::message::PlatMessageShow(title, text, flags);
                 0
@@ -411,16 +385,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             HostCmd::PlatConfigSetInt(sec, key, val) => {
                 ee_base::plat_core::config::PlatConfigSetInt(sec, key, val);
                 0
-            }
-            HostCmd::UrandomInt(rng, lo, hi) => ee_base::random::ee_urandom_generate_int(rng, lo, hi) as isize,
-            HostCmd::UwideFileIo(rec, file, save) => {
-                if save {
-                    ee_base::ustring::ee_uwstring_save_file(rec.cast(), core::ptr::with_exposed_provenance_mut(file))
-                        as isize
-                } else {
-                    ee_base::ustring::ee_uwstring_load_file(rec.cast(), core::ptr::with_exposed_provenance_mut(file))
-                        as isize
-                }
             }
             #[cfg(not(test))]
             HostCmd::CurrentThreadId => ee_base::plat_sys::thread::imp::current_thread_id() as isize,
@@ -435,9 +399,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
     }
 }
 
-pub(crate) fn path_find_file_status(path: P, name: *const std::ffi::c_char, spec: &mut *mut std::ffi::c_void) -> i64 {
-    exec_host(HostCmd::PathFindFile(path, name, spec)) as i64
-}
 pub(crate) fn plat_message_show(title: *const std::ffi::c_char, text: *const std::ffi::c_char, flags: u32) {
     exec_host(HostCmd::PlatMessageShow(title, text, flags));
 }
@@ -457,10 +418,7 @@ pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
     crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32) -> i32 {
-    exec_host(HostCmd::UrandomInt(rng, lo, hi)) as i32
-}
-pub(crate) fn uwide_file_io(rec: *mut std::ffi::c_void, file: P, save: bool) -> i32 {
-    exec_host(HostCmd::UwideFileIo(rec, file, save)) as i32
+    rng.generate_int(lo, hi)
 }
 #[cfg(not(test))]
 pub(crate) fn current_thread_id() -> u32 {
@@ -593,22 +551,14 @@ pub(crate) fn fflush_stream(file: P) {
     }
 }
 
-/// `fputs(text, file)` on a C stream of the dumps (were `C11CgText`).
-pub(crate) fn crt_fputs(file: P, text: *const std::ffi::c_char) {
-    fwrite_bytes(file, cstr_bytes(text));
-}
-
 /// Generates a uniform float in `[0, 1)` from a live `EeURandom`.
 pub(crate) fn urandom_generate(rng: &mut ee_base::random::EeURandom) -> f32 {
-    let mut out = 0.0;
-    exec_host(HostCmd::UrandomGenerate(rng, &mut out));
-    out
+    rng.generate()
 }
 
-/// `gPhysics->mRandom.Generate()` (were `C11CgRandom`): the physics' generator at the layout's offset.
+/// `gPhysics->mRandom.Generate()`.
 pub(crate) fn physics_random() -> f32 {
-    let at = core::mem::offset_of!(crate::physics::EePhysicsObject, random);
-    urandom_generate(records::at_head_mut(globals::get!(gPhysics) as usize, at))
+    crate::rts::physics::random(globals::get!(gPhysics) as usize)
 }
 
 /// Current local time-of-day (`ee_time_of_day`).
@@ -648,10 +598,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         }
         O::CommDeleteDetached => {
             comm_delete(true);
-            0
-        }
-        O::DuDebugOut => {
-            debug_out_cstr(a0);
             0
         }
         O::EntryClientStartThreads => {
@@ -844,17 +790,6 @@ pub(crate) fn str_free(p: P) {
     wstr::free_wide(&mut obj);
 }
 
-/// Allocates a new `UString` handle.
-pub(crate) fn ustr_new() -> P {
-    Box::into_raw(Box::new(ee_base::ustring::EeUStringObj::new())) as P
-}
-
-/// Frees a `UString` handle allocated by `ustr_new`.
-pub(crate) fn ustr_free(p: P) {
-    let mut obj = take_boxed::<ee_base::ustring::EeUStringObj>(p);
-    wstr::free_narrow(&mut obj);
-}
-
 /// Loads or unloads a player's class media/buttons.
 pub(crate) fn player_class_media(pl: P, class_id: i32, op: i32) {
     ee_sim::units::host_fwd::player_class_media(pl as u64, class_id, op);
@@ -872,9 +807,9 @@ pub(crate) fn preload_shutdown() {
     crate::preload::shutdown();
 }
 
-/// Writes a NUL-terminated C string to the debug output.
-pub(crate) fn debug_out_cstr(addr: i64) {
-    ee_base::error::debug_out(cstr_bytes(core::ptr::with_exposed_provenance::<std::ffi::c_char>(addr as usize)));
+/// Write the same prefix as fputs, bounded by the borrowed string.
+pub(crate) fn write_dump_text(file: P, text: &str) {
+    fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes());
 }
 
 /// Frees `gArtificialIntelligence`.
@@ -969,25 +904,7 @@ pub(crate) fn comm_delete(detach: bool) {
     session_objs::comms_delete(c as P);
 }
 
-/// Allocates a new `EECampaign` handle.
-pub(crate) fn campaign_new() -> P {
-    #[cfg(not(test))]
-    {
-        exec_host(HostCmd::CampaignNew) as P
-    }
-    #[cfg(test)]
-    0
-}
-
-/// Frees an `EECampaign` handle.
-pub(crate) fn campaign_delete(p: P) {
-    #[cfg(not(test))]
-    {
-        exec_host(HostCmd::CampaignDelete(p));
-    }
-    #[cfg(test)]
-    let _ = p;
-}
+pub(crate) use crate::campaign::{campaign_delete, campaign_new};
 
 /// Deletes `gGraphics`.
 pub(crate) fn gfx_delete() {
@@ -1018,15 +935,10 @@ pub(crate) enum ColorTarget {
     Texture,
 }
 
-/// Queries 32-bit support on the preferred screen or the current screen.
-pub(crate) fn screen_supports_32(target: ColorTarget, use_pref_screen: bool) -> bool {
+/// Queries 32-bit support on the selected screen.
+pub(crate) fn screen_supports_32(target: ColorTarget, sid: u32) -> bool {
     #[cfg(not(test))]
     {
-        let sid = if use_pref_screen {
-            global_objects::with_pref(|p| p.mScreenID as u32)
-        } else {
-            *records::at_head_mut::<u32>(global_objects::gScreenIndex.0 as P, 0)
-        };
         rast::rast_on(sid)
             .with_display(|display| match target {
                 ColorTarget::Display => display.device32,
@@ -1036,7 +948,7 @@ pub(crate) fn screen_supports_32(target: ColorTarget, use_pref_screen: bool) -> 
     }
     #[cfg(test)]
     {
-        let _ = (target, use_pref_screen);
+        let _ = (target, sid);
         false
     }
 }
@@ -1133,11 +1045,6 @@ pub(crate) fn effect_queues_draw(kind: u32) {
     }
 }
 
-/// Loads a `UString` from an `FSFile` handle.
-pub(crate) fn ustring_load_file(us: *mut ee_base::ustring::EeUString, file: P) -> i32 {
-    exec_host(HostCmd::UstringLoadFile(us, file)) as i32
-}
-
 /// Acquires or releases [`crate::sim_world::WorldCell`] for reading.
 pub(crate) fn world_read_lock(lock: bool) {
     if !crate::sim_world::is_lock_ready() {
@@ -1204,7 +1111,7 @@ pub(crate) fn ghost_lock(enter: bool) {
 
 /// `gOrthographicView`.
 pub(crate) fn orthographic() -> bool {
-    *records::at_head_mut::<bool>(global_objects::gOrthographicView.0 as P, 0)
+    global_objects::with_pref(|p| p.mB5D6)
 }
 
 /// `unit->GetUnitID()` (0 for no unit).
@@ -1440,19 +1347,9 @@ pub(crate) fn human_set_name(pl: P, src: P) {
     names.mHumanName.assign_bytes(&wstr::bytes(src));
 }
 
-/// Reads a NUL-terminated C string as bytes (empty slice for null).
-pub(crate) fn cstr_bytes<'a>(p: *const std::ffi::c_char) -> &'a [u8] {
-    if p.is_null() {
-        b""
-    } else {
-        // SAFETY: caller passes a live NUL-terminated C string
-        unsafe { std::ffi::CStr::from_ptr(p).to_bytes() }
-    }
-}
-
 /// `((FSFileSpec*)spec)->SetFile(name)` (the spec's record, ee_base fs spec.rs).
-pub(crate) fn spec_set_file(spec: P, name: *const std::ffi::c_char) {
-    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(cstr_bytes(name));
+pub(crate) fn spec_set_file(spec: P, name: &[u8]) {
+    records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(name);
 }
 
 /// `spec->SetDirectory(gStartupDirectory + subdir)`.
@@ -1462,11 +1359,6 @@ pub(crate) fn spec_set_startup_dir(spec: P, subdir: &[u8]) {
     let mut dir = startup_dir.bytes().to_vec();
     dir.extend_from_slice(subdir);
     records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).directory.assign_bytes(&dir);
-}
-
-/// `((FSFileSpec*)spec)->Delete()`.
-pub(crate) fn spec_delete(spec: P) {
-    ee_base::fs::CppFile(spec as *mut std::ffi::c_void).delete();
 }
 
 /// `((FSFileSpec*)spec)->Create()`.

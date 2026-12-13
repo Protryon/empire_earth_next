@@ -11,7 +11,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
-use crate::combat::{EeCombatConversionIn, EeCombatConversionOut};
+use crate::combat::EeCombatConversionIn;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -108,8 +108,6 @@ pub const EE_UNITS_UCP_TYPE_OF: i32 = 1441;
 pub const EE_UNITS_UCP_CONVERSION_RATE: i32 = 1442;
 /// `f[0] = ` complex unit `a`'s `mPlayer->mConversionFactor`
 pub const EE_UNITS_UCP_CONVERSION_FACTOR: i32 = 1443;
-/// the conversion at `b` = `EECombatConversion(the record at a)` (its CB record)
-pub const EE_UNITS_UCP_CONVERSION: i32 = 1444;
 /// `f[0] = gPhysics->mRandom.Generate()`
 pub const EE_UNITS_UCP_RANDOM: i32 = 1445;
 /// complex unit `a`'s `GetComplexUnit()->mIsDisabled`
@@ -433,8 +431,7 @@ pub fn update_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     );
     i.rate = s.float(EE_UNITS_UCP_CONVERSION_RATE, 0, 0);
     i.factor = s.float(EE_UNITS_UCP_CONVERSION_FACTOR, target, 0);
-    let mut o = EeCombatConversionOut::default();
-    s.ab(EE_UNITS_UCP_CONVERSION, addr(&mut i), addr(&mut o) as i64);
+    let o = crate::combat::captured::ee_combat_conversion_captured(&i);
     let time = o.timer;
     if o.due != 0 {
         if s.float(EE_UNITS_UCP_RANDOM, 0, 0) <= o.threshold
