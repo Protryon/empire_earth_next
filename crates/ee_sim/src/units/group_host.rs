@@ -135,21 +135,11 @@ impl GameGroups {
                     as i64;
             }
             EE_UNITS_GROUP_OP_PLAY_SOUND => {
-                let slot = crate::units::upgrade_media::sound_slot(c == 0, -1);
-                let sound = read(|t| {
-                    let s = crate::units::rec::unit_view(t, b)?.stats()?;
-                    let links = &s.upgrade().links;
-                    Some(match slot {
-                        0 => links.mButton.raw(),
-                        1 => links.mModel.raw(),
-                        2 => links.mCreationSound.raw(),
-                        3 => links.mDeathSound.raw(),
-                        4 => links.mAcknowledgeSounds[0].raw(),
-                        5 => links.mAcknowledgeSounds[1].raw(),
-                        6 => links.mSelectionSounds[0].raw(),
-                        7 => links.mSelectionSounds[1].raw(),
-                        _ => 0,
-                    })
+                let sound = crate::world::game_hooks::with_world_mut(|w| {
+                    let slot = w.sound_turns.slot(c == 0, -1);
+                    let unit = w.units().get_by_handle(b)?;
+                    let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+                    Some(w.upgrade(stats)?.links.media_slot(slot))
                 })
                 .unwrap_or(0);
                 (crate::host::game().ee_gamecpp_play_for_local)(a as usize as *mut c_void, sound as *mut c_void);

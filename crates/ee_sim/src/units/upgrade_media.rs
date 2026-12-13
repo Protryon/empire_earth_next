@@ -4,8 +4,6 @@
 //! The game resolves the owning upgrade separately for each field access. No
 //! world borrow crosses a database lock, sleep, or call into another host.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-
 /// The media slots (the order of the C++ members).
 pub const EE_UNITS_MEDIA_BUTTON: usize = 0;
 pub const EE_UNITS_MEDIA_MODEL: usize = 1;
@@ -226,27 +224,35 @@ pub fn unload_buttons<H: MediaHost + ?Sized>(h: &mut H) {
     h.leave(Lock::Upgrade);
 }
 
-/// The sounds' turns (`0x564460`, `0x564464`): one shared by every class each.
-static ACKNOWLEDGE_TURN: AtomicU32 = AtomicU32::new(0);
-static SELECTION_TURN: AtomicU32 = AtomicU32::new(0);
-
-/// `GetAcknowledgeSound(index)` (`selection` false) and `GetSelectionSound(index)`: the slot of sound `index`; -1
-/// takes the turn and alternates it (`turn = (turn - 1) & 1`).
-pub fn sound_slot(selection: bool, index: i32) -> usize {
-    let index = if index == -1 {
-        let turn = if selection { &SELECTION_TURN } else { &ACKNOWLEDGE_TURN };
-        let i = turn.load(Ordering::Relaxed);
-        turn.store(i.wrapping_sub(1) & 1, Ordering::Relaxed);
-        i as usize
-    } else {
-        index as usize
-    };
-    (if selection { EE_UNITS_MEDIA_SELECTION } else { EE_UNITS_MEDIA_ACKNOWLEDGE }) + index
+/// One turn per sound kind shared by all classes for this world's media lifetime.
+#[derive(Debug, Default)]
+pub(crate) struct SoundTurns {
+    selection: usize,
+    acknowledge: usize,
 }
 
-/// `GetAcknowledgeSound(index)` on a live `EeUnitsUnitClassUpgradeLinks`.
-pub fn acknowledge_sound(links: &crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks, index: i32) -> u64 {
-    links.media_slot(sound_slot(false, index))
+impl SoundTurns {
+    pub(crate) fn slot(&mut self, selection: bool, index: i32) -> usize {
+        let offset = if index == -1 {
+            let turn = if selection { &mut self.selection } else { &mut self.acknowledge };
+            let old = *turn;
+            *turn ^= 1;
+            old
+        } else {
+            index as usize
+        };
+        (if selection { EE_UNITS_MEDIA_SELECTION } else { EE_UNITS_MEDIA_ACKNOWLEDGE }) + offset
+    }
+}
+
+impl crate::World {
+    /// Resolve the sound while the upgrade is live, before invoking the audio host.
+    pub fn upgrade_sound(&mut self, handle: u64, selection: bool, index: i32) -> u64 {
+        let Some(links) = self.upgrade(handle).map(|u| u.links) else {
+            return 0;
+        };
+        links.media_slot(self.sound_turns.slot(selection, index))
+    }
 }
 
 // ---- the game's host (EEUnitClassUpgrade.cpp)
@@ -275,6 +281,7 @@ pub const EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE: i32 = 16;
 pub mod game {
     use super::*;
     use std::ffi::c_void;
+    use std::sync::atomic::Ordering;
 
     #[inline]
     fn ptr_mut(h: u64) -> *mut c_void {
@@ -448,8 +455,13 @@ pub mod game {
         let Some(upgrade) = StatsHandle::from_u64(upgrade) else {
             return 0;
         };
+        if matches!(op, EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND | EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND) {
+            return crate::world::game_hooks::with_world_mut(|w| {
+                w.upgrade_sound(upgrade.raw_u64(), op == EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, arg)
+            });
+        }
         let mut h = Game { upgrade, player };
-        let Some(initial) = h.snapshot() else {
+        if h.snapshot().is_none() {
             return 0;
         };
         match op {
@@ -459,10 +471,6 @@ pub mod game {
             EE_UNITS_UPGRADE_MEDIA_DESTROY => destroy(&mut h),
             EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS => load_buttons(&mut h),
             EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS => unload_buttons(&mut h),
-            EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND | EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND => {
-                let slot = sound_slot(op == EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, arg);
-                return initial.links.media_slot(slot);
-            }
             _ => {}
         }
         0
@@ -570,9 +578,11 @@ mod tests {
         unload_buttons(&mut f);
         assert_eq!(f.counts.1, 0);
         assert_eq!(f.log, vec!["class true true", "class false true"]);
-        assert_eq!(sound_slot(false, 1), 5);
-        let a = sound_slot(true, -1);
-        let b = sound_slot(true, -1);
+        let mut turns = SoundTurns::default();
+        assert_eq!(turns.slot(false, 1), 5);
+        assert_eq!(turns.slot(false, -1), 4);
+        let a = turns.slot(true, -1);
+        let b = turns.slot(true, -1);
         assert_ne!(a, b);
         assert!((6..8).contains(&a) && (6..8).contains(&b));
     }

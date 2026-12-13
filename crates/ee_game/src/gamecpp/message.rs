@@ -737,21 +737,8 @@ fn saved_group_select(m: P) {
                 crate::gamecpp::globals::set!(gCameraFollowing, false);
             }
             if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
-                let stats = ee_sim::ids::StatsHandle::opt_raw(uf(unit).mStats);
-                // SAFETY: the unit's live upgrade: its eight media members from mButton
-                // (EEUnitClassUpgrade::Media(EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, -1))
-                let sound = {
-                    let slots = std::ptr::addr_of_mut!(
-                        super::records::at_head_mut::<ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(
-                            stats, 0
-                        )
-                        .mButton
-                    ) as P;
-                    *super::records::at_head_mut::<*mut c_void>(
-                        slots,
-                        ee_sim::units::upgrade_media::sound_slot(true, -1) * core::mem::size_of::<*mut c_void>(),
-                    )
-                };
+                let stats = ee_sim::ids::StatsHandle::opt_u64(uf(unit).mStats);
+                let sound = crate::sim_world::with_world_mut(|w| w.upgrade_sound(stats, true, -1)) as *mut c_void;
                 super::utilities::ee_gamecpp_play_for_local(pl as *mut c_void, sound);
             }
         }
