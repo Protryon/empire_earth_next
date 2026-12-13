@@ -124,11 +124,7 @@ pub fn ee_units_store_set(id: u32, object: u64, field: u32, value: i64) -> bool 
 /// The location's write (`EEUnitStoreModel`'s setters): x, y and z as float bits, in one call; ignored unless the
 /// record under `id` is `object`'s.
 pub fn ee_units_store_set_location(id: u32, object: u64, x: u32, y: u32, z: u32) -> bool {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.unit_store.set(id, object, crate::units::store::EE_UNIT_FIELD_LOCATION_X, i64::from(x))
-            && w.unit_store.set(id, object, crate::units::store::EE_UNIT_FIELD_LOCATION_Y, i64::from(y))
-            && w.unit_store.set(id, object, crate::units::store::EE_UNIT_FIELD_LOCATION_Z, i64::from(z))
-    })
+    crate::world::game_hooks::with_world_mut(|w| w.unit_store.set_location(id, object, [x, y, z]))
 }
 
 /// The out-of-sync checksum's flag 2 over the store's units on the map (`Store::checksum_flag2`).

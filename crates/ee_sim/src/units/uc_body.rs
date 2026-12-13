@@ -284,6 +284,18 @@ pub enum UcTypedOp<'a> {
 /// the next host call, which may change the unit, its class or its stats.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum UnitEdit {
+    Transform([[f32; 4]; 4]),
+    CopyTransform(u64),
+    Position(f32, f32, Option<f32>),
+    KeepMapPosition,
+    ModelFrame(u32),
+    ModelScale(f32),
+    Color(ee_base::math::types::GeColor),
+    Collidable(bool),
+    Hideable(bool),
+    Planet(u16),
+    Command(Option<crate::ids::ActionHandle>),
+    FireEffect(u32),
     ProductionTime(i32),
     RottingTime(i32),
     RegenerationTimer(i32),
@@ -429,6 +441,32 @@ impl UnitEdit {
                 let behavior = world.class(class)?.links.mBehavior;
                 world.units_mut().get_mut(id)?.complex.mBehavior = behavior;
             }
+            Self::CopyTransform(src) => {
+                let matrix = world.units().get_by_handle(src).map_or([[0.; 4]; 4], |s| s.physical_model.location.m);
+                world.units_mut().get_mut(id)?.physical_model.location.m = matrix;
+            }
+            Self::Transform(matrix) => u.physical_model.location.m = matrix,
+            Self::Position(x, y, z) => {
+                let m = &mut u.physical_model.location.m;
+                m[0][3] = x;
+                m[1][3] = y;
+                if let Some(z) = z {
+                    m[2][3] = z;
+                }
+            }
+            Self::KeepMapPosition => {
+                let m = &u.physical_model.location.m;
+                c.mLastMapPosition = ee_base::math::types::Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
+            }
+            Self::ModelFrame(frame) => u.physical_model.frame = frame,
+            Self::ModelScale(scale) => u.physical_model.scale = scale,
+            Self::Color(color) if c.mColor != color => c.mColor = color,
+            Self::Color(_) => {}
+            Self::Collidable(v) => c.mIsCollidable = i32::from(v),
+            Self::Hideable(v) => c.mCanBeHidden = v,
+            Self::Planet(id) => c.mPlanetID = id,
+            Self::Command(action) => c.mCommand = action,
+            Self::FireEffect(handle) => c.mFireEffect.mValue = handle,
             Self::ProductionTime(time) => c.mProductionTime = time,
             Self::RottingTime(time) => c.mRottingAwayTime = time,
             Self::RegenerationTimer(time) => c.mRegenerationTimer = time,
@@ -457,6 +495,15 @@ impl UnitEdit {
             Self::Facing(facing) => c.mFacing = facing,
             Self::Tinted(tinted) => c.mIsTinted = tinted,
             Self::Power(power) => c.mPower = power,
+        }
+        if matches!(self, Self::Transform(_) | Self::CopyTransform(_) | Self::Position(..)) {
+            let target = world.units().get(id)?;
+            if target.rts.mInUnitStore {
+                let m = &target.physical_model.location.m;
+                let saved = target.rts.mUnitID as u32;
+                let bits = [m[0][3], m[1][3], m[2][3]].map(f32::to_bits);
+                world.unit_store.set_location(saved, handle, bits);
+            }
         }
         Some(())
     }
