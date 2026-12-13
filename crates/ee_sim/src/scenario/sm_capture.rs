@@ -184,6 +184,11 @@ pub enum CaptureText {
 
 /// The world as the records read it.
 pub trait CaptureWorld {
+    /// Deliver the complete record to this world's capture stream.
+    fn commit(&mut self, record: Record) {
+        record.commit();
+    }
+
     /// The capture counters are borrowed only while adjusting them. The
     /// actual reads and saves can call back into the simulation.
     fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R;
@@ -294,9 +299,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         self.r.u64(v);
     }
     fn commit(self) {
-        #[cfg(test)]
-        tests::COMMITTED.with(|c| c.borrow_mut().push(self.r.clone()));
-        self.r.commit();
+        self.w.commit(self.r);
     }
     /// The manager (0: none).
     fn manager(&mut self) -> u64 {
