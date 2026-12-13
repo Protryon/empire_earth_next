@@ -234,7 +234,7 @@ mod game {
         }
         if q.on() {
             if let Some(r) = cm() {
-                crate::astar::cm_queries::cntq_state(r);
+                q.state(r);
             }
         }
     }

@@ -216,8 +216,17 @@ pub(crate) fn clone_from_handle(m: *const c_void) -> Option<Modifier> {
     if m.is_null() {
         return None;
     }
-    let key = m as u64;
-    MODIFIERS.with(|map| map.borrow().get(&key).and_then(std::rc::Weak::upgrade))
+    lookup(m as u64)
+}
+
+fn lookup(handle: u64) -> Option<Modifier> {
+    MODIFIERS.with(|map| map.borrow().get(&handle).and_then(std::rc::Weak::upgrade))
+}
+
+/// Route planners depend only on their immutable kind and influence weights.
+/// The search owns these values independently of the tile modifier's goal links.
+pub(crate) fn graph_planner(handle: u64) -> Option<Kind> {
+    lookup(handle).map(|m| m.kind)
 }
 
 /// Runs `f` on the live modifier at handle `m` (null or stale for `None`).
@@ -537,10 +546,10 @@ fn planner_can_enter(goal: &EeAStarGraphGoalRec, sector: u64, from: u64, open: i
     result
 }
 
-impl EeAStarModifier {
+impl Kind {
     /// The route planner's `CanEnter(sector, from)` (slot +0x08).
     pub(crate) fn graph_can_enter(&self, goal: &EeAStarGraphGoalRec, sector: u64, from: u64) -> bool {
-        match self.kind {
+        match *self {
             Kind::EnemyAvoidance(i) => planner_can_enter(goal, sector, from, || gate_passable(sector, i.player)),
             Kind::WallPlanner(i) => planner_can_enter(goal, sector, from, || gate_open(sector, i.player)),
             Kind::StormRain | Kind::StormSnow => true,
@@ -550,7 +559,7 @@ impl EeAStarModifier {
 
     /// The route planner's `GetCost(parent, to)` (slot +0x04; `from` the parent node's sub sector).
     pub(crate) fn graph_cost(&self, from: u64, to: u64) -> i32 {
-        match self.kind {
+        match *self {
             Kind::EnemyAvoidance(i) => {
                 let loc = crate::astar::objects::with_sub(to, |s, _| s.location).unwrap_or_default();
                 let mut cost = sector_step(from, to);
@@ -561,7 +570,7 @@ impl EeAStarModifier {
             }
             Kind::WallPlanner(_) => sector_step(from, to),
             Kind::StormRain | Kind::StormSnow => {
-                let snow = self.kind == Kind::StormSnow;
+                let snow = *self == Kind::StormSnow;
                 let from_sec = crate::astar::objects::with_sub(from, |s, _| s.sector).unwrap_or(0);
                 let (to_sec, kind, loc) =
                     crate::astar::objects::with_sub(to, |s, _| (s.sector, s.kind, s.location)).unwrap_or_default();
@@ -585,7 +594,7 @@ impl EeAStarModifier {
     /// The route planner's kind in a saved game, with an influence planner's members into `out`; none for a kind
     /// a saved game cannot hold.
     pub(crate) fn save(&self, out: &mut EePathSavedGraph) -> Option<i64> {
-        let (kind, i) = match self.kind {
+        let (kind, i) = match *self {
             Kind::EnemyAvoidance(i) => (SAVED_ENEMY_AVOIDANCE, i),
             Kind::WallPlanner(i) => (SAVED_WALL_PLANNER, i),
             Kind::StormRain => return Some(SAVED_STORM_RAIN),
