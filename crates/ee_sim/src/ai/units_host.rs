@@ -18,24 +18,14 @@ use crate::world::UnitView;
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
 /// `((EEUnitGoal*)a)->GetGoalLocation(*(GE3DPoint*)out)`
 pub const EE_AI_UNITS_HOST_GOAL_LOCATION: i32 = 95;
-/// `EEUnitBehavior::sTable.size()`, `sTable[a]`
-pub const EE_AI_UNITS_HOST_BEHAVIORS: i32 = 98;
-pub const EE_AI_UNITS_HOST_BEHAVIOR_AT: i32 = 99;
 /// `EEDoesWallGateFitOnUnit(a, b, c, units)`
 pub const EE_AI_UNITS_HOST_GATE_FITS: i32 = 100;
-/// ai.tuning's C++ value: the space map (`IsDeathmatch()` and the game options' resources and epochs: Rust's,
-/// `world_options`)
-pub const EE_AI_UNITS_HOST_T_SPACE: i32 = 105;
-/// `EEPlayer::GetPopulationLimit(0)`
-pub const EE_AI_UNITS_HOST_T_POP_LIMIT: i32 = 106;
-/// `gCPBehaviors`
-pub const EE_AI_UNITS_HOST_T_BEHAVIORS: i32 = 123;
 
 /// cbindgen:ignore
 mod k {
     pub(super) const GOAL_ATTACK_UNIT: u8 = 2;
     pub(super) const GOAL_BUILD_REPAIR: u8 = 4;
-    pub(super) const GOAL_GATHER: u8 = 6;
+
     pub(super) const ACTION_WAIT_FOR_SITE: u32 = 4012;
     pub(super) const CATEGORY_WATER: i32 = 2;
     pub(super) const CATEGORY_GATE: u64 = 0x19;
@@ -46,9 +36,31 @@ mod k {
 
 use super::cpp_call as cpp;
 
-/// The computer player's id (`me` its `EEPlayer*`; 0: none).
-fn me_id(me: *mut c_void) -> u64 {
-    crate::ai::ai_world_read(|t| crate::ai::player_view(t, me).map_or(0, |p| p.id() as u64))
+pub(super) const GOAL_GATHER: u8 = 6;
+
+pub(super) fn land_building(class: &ClassView<'_>) -> bool {
+    crate::units::uck_dispatch::game::run_dispatch(
+        crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
+        (class.handle(), 0),
+        (0, 0, 0),
+        None,
+    ) != 0
+}
+
+pub(super) fn can_place(me: CpHandle, ty: i32, x: i32, y: i32) -> bool {
+    crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(me.0, 0, ty, x, y, 0, 1, None) != 0
+}
+
+fn behaviors() -> usize {
+    ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors)
+}
+
+fn behavior_at(index: usize) -> *mut c_void {
+    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index)
+}
+
+pub(super) fn behavior_valid(index: usize) -> bool {
+    index < behaviors() && !behavior_at(index).is_null()
 }
 
 fn record() -> Option<&'static EeAStarCmRecord> {
@@ -87,20 +99,14 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 
 /// `EE_AI_UNITS_HOST_FACTS`: the goal's place and target, a gatherer's kind and wait, a stalled builder, the home
 /// base, the terrain it crosses, the garrison, the stance.
-pub(super) fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
+pub(super) fn facts(unit: u64, f: &mut EeAiUnitsFacts) {
     f.reset();
     crate::ai::ai_world_read(|t| {
         let Some(u) = UnitView::of(t, unit) else { return };
         let g = u.goal_handle();
         let call = |op: i32| {
             let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-            let r = crate::units::goal_obj::ee_units_goal_call(
-                op,
-                std::ptr::with_exposed_provenance::<crate::units::goal_obj::EeUnitsGoalBase>(g as usize),
-                0,
-                0,
-                &mut io,
-            );
+            let r = crate::units::goal_obj::invoke_io(g, op, (0, 0), &mut io);
             (r, io)
         };
         let mut target = 0u64;
@@ -118,7 +124,7 @@ pub(super) fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
             f.tx = ee_base::math::um::floor(place[0]) as i32;
             f.ty = ee_base::math::um::floor(place[1]) as i32;
             target = match u.goal().map(|k| k.0) {
-                Some(k::GOAL_GATHER) => {
+                Some(GOAL_GATHER) => {
                     let target = call(crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS).0 as u64;
                     let r = u.resource_type() as i32 - 2;
                     if (0..5).contains(&r) {
@@ -173,9 +179,9 @@ pub(super) fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         }
         f.garrisoned = u.complex_fields().mGarrisonCount as i32;
         let behavior = u.behavior_handle();
-        let n = cpp(EE_AI_UNITS_HOST_BEHAVIORS, me, 0, 0, 0, std::ptr::null_mut());
+        let n = behaviors();
         for k in 0..n {
-            if cpp(EE_AI_UNITS_HOST_BEHAVIOR_AT, me, k, 0, 0, std::ptr::null_mut()) as u64 == behavior {
+            if behavior_at(k) as u64 == behavior {
                 f.stance = k as i32;
             }
         }
@@ -183,14 +189,19 @@ pub(super) fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
 }
 
 /// ai.tuning's values beyond the computer player's record.
-pub(super) fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
+pub(super) fn tuning(g: &Game<'_>, t: &mut EeAiUnitsTuning) {
+    let me = g.me_ptr.as_ptr();
     let q = |op: i32, a: i64| cpp(op, me, a, 0, 0, std::ptr::null_mut());
     t.deathmatch = crate::cp::player_game::is_deathmatch();
     let options = crate::world::view::world_options(false);
     t.all_managers = options.mResources == 5;
     t.epoch_start = options.mEpochStart;
     t.epoch_end = options.mEpochEnd;
-    t.space = q(EE_AI_UNITS_HOST_T_SPACE, 0) != 0;
+    t.space = g.world.map().is_some() && {
+        let ctx = crate::cp::player_game::ctx_of(g.me_ptr.0);
+        let mut io = crate::cp::place_game::place_io();
+        crate::cp::place_game::host_call(&ctx, crate::cp::player_game::EE_CP_PLAYER_SPACE_MAP, 0, 0, &mut io) != 0
+    };
     if let Some(r) = record() {
         t.water_tiles = r.num_water_tiles;
         t.land_tiles = r.num_land_tiles;
@@ -199,8 +210,12 @@ pub(super) fn tuning(me: *mut c_void, t: &mut EeAiUnitsTuning) {
     }
     t.fills_garrison = q(more::EE_AI_UNITS_HOST_FILLS_GARRISON, 0) != 0;
     t.sees_all = q(EE_AI_UNITS_HOST_SEES_ALL, 0) != 0;
-    t.population_limit = q(EE_AI_UNITS_HOST_T_POP_LIMIT, 0) as i32;
-    let id = me_id(me);
+    let fields = &g.me.player().fields;
+    t.population_limit = fields
+        .mPopulationLimitBonus
+        .wrapping_add(fields.mShareBonus)
+        .wrapping_add(g.world.player_population_limit() as i32);
+    let id = g.me.id() as u64;
     for k in 0..7 {
         t.cheats[k] = personality::cheat_on(id, 1 << k);
     }

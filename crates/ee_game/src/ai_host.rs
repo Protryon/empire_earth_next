@@ -185,7 +185,7 @@ pub fn ee_ai_next_host(op: i32, me: u64, args: [i64; 3], _out: u64) -> i64 {
 
 // ---------------------------------------------------------------------------------------------------------------
 // The per-unit interface's host (ee_sim::ai units_bind.rs `EE_AI_UNITS_HOST_*`; was EECPNextUnits.cpp's
-// `ee_ai_units_host_cpp`): the records' answers are ee_sim's (units_native.rs); here the world's units by id, a
+// `ee_ai_units_host_cpp`): the world's units by id, a
 // command run as the human's message, the borrowed slot, the manifest's flags, a tech node's scaled cost, the purchase
 // test, the stance, the gate fit, the resources and the tribute.
 
@@ -227,9 +227,6 @@ pub fn ee_ai_units_host_cpp(op: i32, me: u64, args: [i64; 3], out: u64) -> i64 {
     let [a, b, c] = args;
     let me = core::ptr::with_exposed_provenance_mut::<c_void>(me as usize);
     let out = core::ptr::with_exposed_provenance_mut::<c_void>(out as usize);
-    if let Some(r) = ee_sim::ai::units_bind::native::op(op, me, a, b, c) {
-        return r;
-    }
     // SAFETY (every arm): the bindings hand live objects of the operation, on the simulation thread
     unsafe {
         let world = crate::gamecpp::records::g_world() as *mut c_void;

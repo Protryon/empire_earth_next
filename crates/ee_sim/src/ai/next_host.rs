@@ -194,8 +194,7 @@ pub(super) fn goal_unit(goal: u64, target: GoalTargetKind) -> u64 {
         GoalTargetKind::Attack => unreachable!(),
     };
     let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-    crate::units::goal_obj::ee_units_goal_call(what, std::ptr::with_exposed_provenance(goal as usize), 0, 0, &mut io)
-        as u64
+    crate::units::goal_obj::invoke_io(goal, what, (0, 0), &mut io) as u64
 }
 
 pub(super) fn danger_count(me: CpHandle) -> usize {

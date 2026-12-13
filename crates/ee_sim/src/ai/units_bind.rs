@@ -34,12 +34,8 @@ pub const EE_AI_UNITS_HOST_MAP_SIZE: i32 = 4;
 pub const EE_AI_UNITS_HOST_CLASS_BY_NAME: i32 = 5;
 /// `EECPNextClassName(a)` into `out` (1024 bytes, NUL-terminated) -> its length.
 pub const EE_AI_UNITS_HOST_CLASS_NAME: i32 = 6;
-/// `player->DetachUnitFromAI(a)`.
-pub const EE_AI_UNITS_HOST_DETACH: i32 = 7;
 /// `a->mIsDetachedFromAI = false` (when set).
 pub const EE_AI_UNITS_HOST_ATTACH: i32 = 8;
-/// The player `a`'s `mUnitClassUpgrades[b]` (0: none or past the vector).
-pub const EE_AI_UNITS_HOST_UPGRADE: i32 = 10;
 /// `gContinentManager.GetContinent((a, b), c ? kAIPathWaterBody : kAIPathLandMass)`.
 pub const EE_AI_UNITS_HOST_CONTINENT: i32 = 11;
 /// With the trace on: `EECPTraceOut(player, a, "%s", b)` under the "next" scope.
@@ -50,11 +46,7 @@ pub const EE_AI_UNITS_HOST_FACTS: i32 = 13;
 pub const EE_AI_UNITS_HOST_ASSIGNED: i32 = 14;
 /// `EECPNextHasRoom(player, a)`.
 pub const EE_AI_UNITS_HOST_HAS_ROOM: i32 = 15;
-/// The player `a`'s `IsHuman()`.
-pub const EE_AI_UNITS_HOST_IS_HUMAN: i32 = 16;
 // (17..20, the teams: ee_sim app teams_ffi.rs, read directly)
-/// The complex unit `a`'s gather goal's resource id, when it has one and it is valid (0: none).
-pub const EE_AI_UNITS_HOST_GATHER_TARGET: i32 = 21;
 
 /// What a unit's record needs beyond the views (`EE_AI_UNITS_HOST_FACTS`): its goal's place and target, its home
 /// base, the terrain it crosses, its stance.
@@ -95,9 +87,6 @@ impl EeAiUnitsFacts {
 fn host_out_abc(op: i32, player: CpHandle, args: [i64; 3], out: *mut c_void) -> i64 {
     use crate::astar::cm::EeAStarCmTable;
     let [a, b, c] = args;
-    if let Some(r) = tech_ops::op(op, player, a, b) {
-        return r;
-    }
     let player_ptr = player.as_ptr();
     if let Some(r) = host_ops::op(op, player, args, out as usize) {
         return r;
@@ -142,9 +131,7 @@ fn host_out_abc(op: i32, player: CpHandle, args: [i64; 3], out: *mut c_void) -> 
 }
 
 pub(super) fn cpp_call(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
-    tech_ops::op(op, CpHandle::from_ptr(me), a, b).unwrap_or_else(|| {
-        (crate::host::game().ee_ai_units_host_cpp)(op, me as usize as u64, [a, b, c], out as usize as u64)
-    })
+    (crate::host::game().ee_ai_units_host_cpp)(op, me as usize as u64, [a, b, c], out as usize as u64)
 }
 
 fn host(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> i64 {
@@ -583,7 +570,7 @@ fn upgrade_attack_range(g: &Game<'_>, r: &Remembered) -> Option<(i32, i32)> {
         return None;
     }
     let owner = g.player_slot(r.player).filter(|_| r.player > 0)?;
-    let h = host(EE_AI_UNITS_HOST_UPGRADE, CpHandle::NULL, owner.handle() as i64, r.unit_type as i64, 0) as u64;
+    let h = *owner.player().objects.upgrades.get(r.unit_type as usize)?;
     let st = crate::ai::stats_view(g.t, h)?;
     Some((um::lrintf(attack_of(&st)) as i32, um::floor(st.range()) as i32))
 }
@@ -626,7 +613,7 @@ fn take(g: &Game<'_>, s: StateRef, c: &UnitView<'_>) {
         return;
     }
     if !c.class().is_some_and(|k| is_building(&k)) {
-        host(EE_AI_UNITS_HOST_DETACH, g.me_ptr, c.handle() as i64, 0, 0);
+        crate::cp::player_game::ee_cp_pl_detach_unit(c.handle());
     }
 }
 
@@ -1069,7 +1056,7 @@ fn lua_players(l: LuaCtx<'_>) -> i32 {
         }
         l.set_field(-2, c"allies");
         set_bool(l, c"alive", other.first_unit().is_some());
-        set_bool(l, c"human", host(EE_AI_UNITS_HOST_IS_HUMAN, g.me_ptr, other.handle() as i64, 0, 0) != 0);
+        set_bool(l, c"human", !other.player().objects.mHumanPlayer.is_null());
         // the displayed name (the persona's, the human's, the engine's; "" when none): what a line's {them} fills with
         let name = std::ffi::CString::new(other.player().names.mName.bytes_vec()).unwrap_or_default();
         set_str(l, c"name", &name);
@@ -1247,7 +1234,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
     }
     set_str(l, c"action", act);
     let mut f = EeAiUnitsFacts::default();
-    host_ops::facts(g.me_ptr.as_ptr(), c.handle(), &mut f);
+    host_ops::facts(c.handle(), &mut f);
     if f.has_goal {
         set_int(l, c"tx", f.tx);
         set_int(l, c"ty", f.ty);
@@ -1808,7 +1795,12 @@ fn lua_gatherers(l: LuaCtx<'_>) -> i32 {
         if !(u.hit_points() > 0) || !(k == CAT_LAND_CITIZEN || k == CAT_NAVAL_CITIZEN) {
             continue;
         }
-        let id = host(EE_AI_UNITS_HOST_GATHER_TARGET, g.me_ptr, c.handle() as i64, 0, 0) as i32;
+        let goal = c.goal_handle();
+        if goal == 0 || crate::units::goal_obj::goal_kind_at(goal as usize) != host_ops::GOAL_GATHER {
+            continue;
+        }
+        let target = crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0));
+        let id = g.unit(target as u64).filter(|u| u.valid()).map_or(0, |u| u.id() as i32);
         if id != 0 {
             *counts.entry(id).or_insert(0) += 1;
         }
@@ -1834,28 +1826,13 @@ fn lua_gatherers(l: LuaCtx<'_>) -> i32 {
 // ---------------------------------------------------------------------------------------------------------------
 // The commands: a human's messages run on the computer player's selection (AI_LUA_UNITS §3)
 
-/// The selection (`mActiveGroup`) cleared (0: the player has none).
-pub const EE_AI_UNITS_HOST_SELECT_BEGIN: i32 = 30;
-/// The complex unit `a` added to the selection.
-pub const EE_AI_UNITS_HOST_SELECT_ADD: i32 = 31;
 /// The message `out` (an `EeAiUnitsMessage`) run (its mode says how).
 pub const EE_AI_UNITS_HOST_EXEC: i32 = 32;
 /// `EECPNextTechByName(a)` (a NUL-terminated name).
 pub const EE_AI_UNITS_HOST_TECH_BY_NAME: i32 = 33;
-/// `player->EEPlayer::CanProduce(a, 0x20, 1, true, 3, NULL)`.
-pub const EE_AI_UNITS_HOST_CAN_PRODUCE: i32 = 34;
-/// `EECanPlaceOnTile(player, a, b, c, false, 1)`.
-pub const EE_AI_UNITS_HOST_CAN_PLACE: i32 = 35;
 fn is_transport(class: &ClassView<'_>) -> bool {
     matches!(class.category(), 0x10 | 0x11 | 0x12 | 0x21 | 0x1d)
 }
-
-/// `a` indexes a behaviour of `EEUnitBehavior::sTable` (in range, not NULL).
-pub const EE_AI_UNITS_HOST_BEHAVIOR_OK: i32 = 37;
-/// `player->mTechnologies->Get(a) != NULL`.
-pub const EE_AI_UNITS_HOST_HAS_NODE: i32 = 38;
-/// The class `a`'s `IsLandBuilding()`.
-pub const EE_AI_UNITS_HOST_LAND_BUILDING: i32 = 39;
 
 /// `EEMRecord`'s members as a command sends them: an integer (`kind` 0), a float (1) or a point (2: `x`, `y`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -2065,7 +2042,7 @@ fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: 
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
 fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
-    if host(EE_AI_UNITS_HOST_SELECT_BEGIN, g.me_ptr, 0, 0, 0) == 0 {
+    if !case_ops::clear_selection(&g.me) {
         return;
     }
     let n = s.with(|st| st.ids2.len());
@@ -2073,20 +2050,26 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
         let id = s.with(|st| st.ids2[k]);
         let c = g.own(s, id);
         if let Some(c) = c {
-            host(EE_AI_UNITS_HOST_SELECT_ADD, g.me_ptr, c.handle() as i64, 0, 0);
+            // Re-read the group each time. Taking a unit can call back into the game.
+            let group = g.me.player().objects.mActiveGroup.cast();
+            crate::units::group_host::ee_units_group_do(
+                group,
+                0,
+                std::ptr::with_exposed_provenance_mut(c.handle() as usize),
+            );
             if take_them {
                 take(g, s, &c);
             }
         }
     }
     let m = *m;
-    case_ops::exec(g.me_ptr.as_ptr(), &m);
+    case_ops::exec(g, &m);
 }
 
 fn exec_plain(g: &Game<'_>, m: &EeAiUnitsMessage) {
     let mut m = *m;
     m.mode = 1;
-    case_ops::exec(g.me_ptr.as_ptr(), &m);
+    case_ops::exec(g, &m);
 }
 
 /// `EECPUnitsBegin`: the ids at 1, the charge, the own units -> Some(the result's count) when refused
@@ -2274,16 +2257,15 @@ fn class_at<'t>(g: &Game<'t>, t: i32) -> Option<ClassView<'t>> {
 fn lua_build(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Citizen, "build");
     let unit_type = class_arg(l, 2);
-    let class = class_at(&g, unit_type)
-        .filter(|c| is_building(c) || host(EE_AI_UNITS_HOST_LAND_BUILDING, g.me_ptr, c.handle() as i64, 0, 0) != 0);
+    let class = class_at(&g, unit_type).filter(|c| is_building(c) || host_ops::land_building(c));
     let Some(class) = class.filter(|_| is_int(l, 3) && is_int(l, 4)) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let (x, y) = (int_at(l, 3), int_at(l, 4));
     let tech = class.technology();
-    if host(EE_AI_UNITS_HOST_CAN_PRODUCE, g.me_ptr, tech, 0, 0) == 0 {
+    if !crate::units::player_kind::own_can_produce(g.me_ptr.0, tech as i32, 0x20, 1, true, 3, 0) {
         trace_cmd(&g, s, "build", CANNOT_AFFORD, 0, unit_type, x);
         return result(l, CANNOT_AFFORD, 0, 0);
     }
-    if host(EE_AI_UNITS_HOST_CAN_PLACE, g.me_ptr, unit_type as i64, x as i64, y as i64) == 0 {
+    if !host_ops::can_place(g.me_ptr, unit_type, x, y) {
         trace_cmd(&g, s, "build", CANNOT_PLACE, 0, unit_type, x);
         return result(l, CANNOT_PLACE, 0, 0);
     }
@@ -2428,8 +2410,7 @@ fn lua_research(l: LuaCtx<'_>) -> i32 {
 /// `ai.stance(ids, n)`: the behaviour table's index
 fn lua_stance(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Any, "stance");
-    if !is_int(l, 2) || l.to_integer(2) < 0 || host(EE_AI_UNITS_HOST_BEHAVIOR_OK, g.me_ptr, l.to_integer(2), 0, 0) == 0
-    {
+    if !is_int(l, 2) || l.to_integer(2) < 0 || !host_ops::behavior_valid(l.to_integer(2) as u32 as usize) {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let n = int_at(l, 2);
@@ -2630,7 +2611,7 @@ fn lua_cast(l: LuaCtx<'_>) -> i32 {
     } else {
         -1
     };
-    if tech < 0 || host(EE_AI_UNITS_HOST_HAS_NODE, g.me_ptr, tech as i64, 0, 0) == 0 {
+    if tech < 0 || tech_ops::player_node(&g.me, tech).is_none() {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
     let (target, x, y) = match place_or_unit(l, &g, s, 3, false) {
@@ -2680,12 +2661,8 @@ fn lua_patrol(l: LuaCtx<'_>) -> i32 {
     done(l, &g, s, "patrol", n, first)
 }
 
-/// The player has a tech tree (`mTechnologies != NULL`).
-pub const EE_AI_UNITS_HOST_HAS_TREE: i32 = 40;
 /// `EECPWallClass(player)`: the epoch's wall as the classic wall manager takes it.
 pub const EE_AI_UNITS_HOST_WALL_CLASS: i32 = 41;
-/// The tech `a`'s node: -1 none, else `CanAfford(node, 0x20, 1)` (0 or 1).
-pub const EE_AI_UNITS_HOST_NODE_AFFORD: i32 = 42;
 pub const EE_AI_UNITS_MSG_BUILD_WALL: i32 = 26;
 const NOT_IN_EPOCH: i32 = 10;
 
@@ -2695,7 +2672,7 @@ fn lua_wall(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Citizen, "wall");
     // the class: "wall" (or nil) is the epoch's wall as the classic wall manager takes it (GetWallClass)
     let named = l.type_of(2) == LUA_TNIL || (l.type_of(2) == LUA_TSTRING && l.str_eq(2, c"wall"));
-    let unit_type = if named && host(EE_AI_UNITS_HOST_HAS_TREE, g.me_ptr, 0, 0, 0) != 0 {
+    let unit_type = if named && g.me.tech_tree().is_some() {
         host(EE_AI_UNITS_HOST_WALL_CLASS, g.me_ptr, 0, 0, 0) as i32
     } else {
         class_arg(l, 2)
@@ -2710,16 +2687,13 @@ fn lua_wall(l: LuaCtx<'_>) -> i32 {
     // (no CanProduce: EEPlanWall and EEBuildWall check the placement and pay the pieces; a wall tech is never
     // "available" the production way for a computer player)
     let tech = class.technology();
-    match host(EE_AI_UNITS_HOST_NODE_AFFORD, g.me_ptr, tech, 0, 0) {
-        -1 => {
-            trace_cmd(&g, s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
-            return result(l, NOT_IN_EPOCH, 0, 0);
-        }
-        0 => {
-            trace_cmd(&g, s, "wall", CANNOT_AFFORD, 0, unit_type, x1);
-            return result(l, CANNOT_AFFORD, 0, 0);
-        }
-        _ => {}
+    let Some(node) = tech_ops::player_node(&g.me, tech as i32) else {
+        trace_cmd(&g, s, "wall", NOT_IN_EPOCH, 0, unit_type, 0);
+        return result(l, NOT_IN_EPOCH, 0, 0);
+    };
+    if !crate::cp::player_game::ee_cp_pl_can_afford(g.me_ptr.0, node.to_raw(), 0x20, 1) {
+        trace_cmd(&g, s, "wall", CANNOT_AFFORD, 0, unit_type, x1);
+        return result(l, CANNOT_AFFORD, 0, 0);
     }
     let me_id = g.me.id() as i64;
     let m = message(
@@ -2997,7 +2971,7 @@ fn lua_find_site(l: LuaCtx<'_>) -> i32 {
                 if safe && s.with(|st| st.layer_at(Layer::Threat, tx, ty)) > 0 {
                     continue;
                 }
-                if host(EE_AI_UNITS_HOST_CAN_PLACE, me_ptr, unit_type as i64, tx as i64, ty as i64) != 0
+                if host_ops::can_place(me_ptr, unit_type, tx, ty)
                     && (!margin || case_ops::block_takes(me_ptr.as_ptr(), unit_type, tx, ty, size))
                 {
                     found = Some((tx, ty));
@@ -3296,11 +3270,6 @@ pub mod world_ops;
 // the host's operations whose bodies are Rust (AI Thread cluster round 9; were EECPNextUnits.cpp's)
 #[path = "units_cases.rs"]
 pub mod case_ops;
-
-// the host operations over the game's records (were EECPNextUnits.cpp's; ee_game ai_host.rs asks them first)
-#[cfg(not(test))]
-#[path = "units_native.rs"]
-pub mod native;
 
 // the host's tech tree operations (player/tech lane round 3; were EECPNextUnits.cpp's)
 #[path = "units_tech.rs"]

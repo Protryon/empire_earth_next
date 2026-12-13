@@ -13,30 +13,10 @@ use super::*;
 use crate::world::view::{WorldRead, WorldView};
 
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
-/// player `a`'s `mUnitClassUpgrades.size()`, its element `b`
-pub const EE_AI_UNITS_HOST_UPGRADE_COUNT: i32 = 141;
-pub const EE_AI_UNITS_HOST_UPGRADE_AT: i32 = 142;
-/// `EEGatherGoalCast(a->GetGoalState())` of unit `a`; the gather goal `a`'s `GetGatherResource()` (an `RTSUnit*`)
-pub const EE_AI_UNITS_HOST_GATHER_GOAL: i32 = 143;
-pub const EE_AI_UNITS_HOST_GATHER_RESOURCE: i32 = 144;
-/// the player's `mActiveGroup`'s `Clear()`
-pub const EE_AI_UNITS_HOST_GROUP_CLEAR: i32 = 146;
 /// the message record `out` of type `a` built and run as the human's, from the slot `b` (0: as it is)
 pub const EE_AI_UNITS_HOST_EXEC_RUN: i32 = 147;
 /// the player's `mSlot`; `mSlot = a`; `gWorld.GetPlayerBySlot(a) == me`
 pub const EE_AI_UNITS_HOST_SLOT_IS_ME: i32 = 150;
-/// the player's `mTechnologies->Get(a)`; `CanAfford(a, 0x20, 1)`
-pub const EE_AI_UNITS_HOST_NODE_OF: i32 = 151;
-pub const EE_AI_UNITS_HOST_CAN_AFFORD: i32 = 152;
-/// unit `a`'s `AddGarrison(b, c)`
-pub const EE_AI_UNITS_HOST_ADD_GARRISON: i32 = 153;
-/// the tech node `a`'s `mData != NULL`; its `mData->mCosts[kResourceFood + b]`
-pub const EE_AI_UNITS_HOST_NODE_HAS_DATA: i32 = 154;
-pub const EE_AI_UNITS_HOST_NODE_COST_AT: i32 = 155;
-/// The improvement table's cost factor, player level and scaling.
-pub const EE_AI_UNITS_HOST_IMPROVE_FACTOR: i32 = 158;
-pub const EE_AI_UNITS_HOST_IMPROVE_LEVEL: i32 = 159;
-pub const EE_AI_UNITS_HOST_COST_SCALE: i32 = 160;
 
 /// The slot id a computer player answers to while its order runs.
 const BORROWED_SLOT: i64 = 0xfd;
@@ -61,7 +41,6 @@ use super::cpp_call as cpp;
 pub(super) fn op(op: i32, player: crate::ai::CpHandle, args: [i64; 3], _out: usize) -> Option<i64> {
     let me = player.as_ptr();
     let [a, b, _c] = args;
-    let null = std::ptr::null_mut();
     Some(match op {
         EE_AI_UNITS_HOST_MAP_SIZE => {
             // `gMapWidth | gMapHeight << 32` (the continent manager's record holds them), 0 without a map
@@ -102,88 +81,18 @@ pub(super) fn op(op: i32, player: crate::ai::CpHandle, args: [i64; 3], _out: usi
             });
             0
         }
-        EE_AI_UNITS_HOST_UPGRADE => {
-            if b < 0 || b >= cpp(EE_AI_UNITS_HOST_UPGRADE_COUNT, me, a, 0, 0, null) {
-                0
-            } else {
-                cpp(EE_AI_UNITS_HOST_UPGRADE_AT, me, a, b, 0, null)
-            }
-        }
-        EE_AI_UNITS_HOST_GATHER_TARGET => {
-            // the gather goal's resource, when it is valid: its id
-            let goal = cpp(EE_AI_UNITS_HOST_GATHER_GOAL, me, a, 0, 0, null);
-            let resource = if goal != 0 { cpp(EE_AI_UNITS_HOST_GATHER_RESOURCE, me, goal, 0, 0, null) } else { 0 };
-            if resource == 0 {
-                return Some(0);
-            }
-            crate::ai::ai_world(|w| {
-                crate::ai::unit_id_in(w, resource as u64)
-                    .and_then(|id| w.units().get(id))
-                    .filter(|u| u.rts.mIsValid)
-                    .map_or(0, |u| i64::from(u.rts.mUnitID))
-            })
-        }
-        EE_AI_UNITS_HOST_SELECT_BEGIN => {
-            // `mActiveGroup == NULL` (`me` the computer player, its `EEPlayer` base at offset 0)
-            let no_group = crate::ai::ai_world(|w| {
-                w.player_id_of_addr(me as usize)
-                    .and_then(|pid| w.player(pid))
-                    .is_none_or(|p| p.objects.mActiveGroup.is_null())
-            });
-            if no_group {
-                0
-            } else {
-                cpp(EE_AI_UNITS_HOST_GROUP_CLEAR, me, 0, 0, 0, null);
-                1
-            }
-        }
-        EE_AI_UNITS_HOST_NODE_AFFORD => {
-            let node = cpp(EE_AI_UNITS_HOST_NODE_OF, me, a, 0, 0, null);
-            if node == 0 {
-                -1
-            } else {
-                cpp(EE_AI_UNITS_HOST_CAN_AFFORD, me, node, 0, 0, null)
-            }
-        }
-        more::EE_AI_UNITS_HOST_GARRISON_FILL => {
-            // `AddGarrison(mGarrisonCount + b, mGarrisonPopulation)`
-            let Some((cur, pop)) = crate::ai::ai_world(|w| {
-                crate::ai::unit_id_in(w, a as u64)
-                    .and_then(|id| w.units().get(id))
-                    .filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-                    .map(|u| (u.complex.mGarrisonCount as i32, u.complex.mGarrisonPopulation as i64))
-            }) else {
-                return Some(0);
-            };
-            let count = cur.wrapping_add(b as i32);
-            cpp(EE_AI_UNITS_HOST_ADD_GARRISON, me, a, count as i64, pop, null)
-        }
         _ => return None,
     })
 }
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
-pub(super) fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
-    let null = std::ptr::null_mut();
-    let Some((technology, table)) = crate::ai::ai_world_read(|t| {
-        if ty < 0 {
-            None
-        } else {
-            crate::world::ClassView::by_index(t, ty as usize).map(|c| (c.technology(), c.links().mImprovements.raw()))
-        }
-    }) else {
-        return false;
-    };
-    if cpp(EE_AI_UNITS_HOST_HAS_TREE, me, 0, 0, 0, null) == 0 {
-        return false;
-    }
-    let node = cpp(EE_AI_UNITS_HOST_NODE_OF, me, technology, 0, 0, null);
-    if node == 0
-        || cpp(EE_AI_UNITS_HOST_NODE_HAS_DATA, me, node, 0, 0, null) == 0
-        || cpp(more::EE_AI_UNITS_HOST_NODE_AVAILABLE, me, node, 0, 0, null) == 0
-        || cpp(more::EE_AI_UNITS_HOST_NODE_OBSOLETE, me, node, 0, 0, null) != 0
-    {
+pub(super) fn improve_cost(g: &Game<'_>, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
+    let Some(class) = class_at(g, ty) else { return false };
+    let table = class.links().mImprovements.raw();
+    let Some(node) = tech_ops::player_node(&g.me, class.technology() as i32) else { return false };
+    let Some(data) = crate::tech::store::data_fields(node) else { return false };
+    if !tech_ops::available(node) || crate::tech::tree_objects::is_obsolete(node) {
         return false;
     }
     if !(0..16).contains(&imp) || table == 0 {
@@ -192,16 +101,29 @@ pub(super) fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::E
     let Some(upg) = ee_data::tables::upgrade_by_addr(table as usize) else {
         return false;
     };
-    let upgrade = cpp(EE_AI_UNITS_HOST_UPGRADE_AT, me, me as usize as i64, ty as i64, 0, null);
-    out.level = cpp(EE_AI_UNITS_HOST_IMPROVE_LEVEL, me, ty as i64, imp as i64, 0, null) as i32;
+    let upgrade = g.me.player().objects.upgrades.get(ty as usize).copied().unwrap_or(0);
+    out.level = crate::units::player::refs_of(g.me_ptr.0).map_or(0, |refs| {
+        crate::units::player_econ::game::ee_units_player_econ(
+            &refs,
+            crate::units::player_econ::EE_UNITS_ECON_IMPROVEMENT_LEVEL,
+            std::ptr::null_mut(),
+            i64::from(ty),
+            i64::from(imp),
+            0,
+            0,
+            0,
+            0.0,
+            std::ptr::null_mut(),
+        ) as i32
+    });
     out.max = upg.mMaxLevel as i32;
     let cost_factor = upg.mFactors[imp as usize].mScale;
     let factor = cost_factor * out.level as f32;
     let scale = crate::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u| u.fields.mCostScale).unwrap_or(0.0);
     for i in 0..5 {
-        let base = cpp(EE_AI_UNITS_HOST_NODE_COST_AT, me, node, i, 0, null) as i32;
+        let base = data.mCosts[2 + i];
         let value = ee_base::math::um::lrintf(base as f32 * scale * factor);
-        out.cost[i as usize] = cpp(more::EE_AI_UNITS_HOST_SCALE_COST, me, value as i64, 0, 0, null) as i32;
+        out.cost[i] = more::scale_cost(g, value as i32);
     }
     true
 }
@@ -220,7 +142,8 @@ fn pack(w: i32, h: i32) -> i64 {
 
 /// A command's message (`EE_AI_UNITS_HOST_EXEC`): run as it is, or under the borrowed slot (the
 /// player's own slot put back after; on the selection the selection is cleared after).
-pub(super) fn exec(me: *mut c_void, m: &EeAiUnitsMessage) {
+pub(super) fn exec(g: &Game<'_>, m: &EeAiUnitsMessage) {
+    let me = g.me_ptr.as_ptr();
     let out = std::ptr::from_ref(m).cast_mut().cast();
     let kind = i64::from(MESSAGE_TYPES.get(m.message as usize).copied().unwrap_or(0));
     if m.mode == MODE_AS_IS {
@@ -247,8 +170,18 @@ pub(super) fn exec(me: *mut c_void, m: &EeAiUnitsMessage) {
         });
     }
     if m.mode == MODE_SELECTION {
-        cpp(EE_AI_UNITS_HOST_GROUP_CLEAR, me, 0, 0, 0, null);
+        clear_selection(&g.me);
     }
+}
+
+/// Snapshot just the current group before dispatch. Group updates may re-enter the game.
+pub(super) fn clear_selection(player: &PlayerView<'_>) -> bool {
+    let group = player.player().objects.mActiveGroup;
+    if group.is_null() {
+        return false;
+    }
+    crate::units::group_host::ee_units_group_do(group.cast(), 2, std::ptr::null_mut());
+    true
 }
 
 #[cfg(test)]

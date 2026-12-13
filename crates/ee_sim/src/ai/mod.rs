@@ -45,6 +45,7 @@ pub mod switches;
 pub mod trace_line;
 pub mod units_bind;
 pub mod units_lua;
+mod units_research;
 pub mod units_save;
 pub mod units_state;
 
