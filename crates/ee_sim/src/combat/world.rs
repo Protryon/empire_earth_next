@@ -736,9 +736,7 @@ impl QueryHost for EeCombatWorldHost<'_> {
 impl WorldHost for EeCombatWorldHost<'_> {
     fn op(&mut self, code: i32, object: EeCombatHandle, other: EeCombatHandle, args: &mut EeCombatWorldArgs) -> u64 {
         if crate::combat::world_views::answers(code) && crate::world::game_hooks::is_installed() {
-            if let Some(r) = crate::combat::world_views::with_read(|t| {
-                crate::combat::world_views::world_op(t, code, object, other, self.class, args)
-            }) {
+            if let Some(r) = crate::combat::world_views::world_op(code, object, other, self.class, args) {
                 return r;
             }
         }
@@ -794,9 +792,7 @@ impl WorldHost for EeCombatWorldHost<'_> {
         friendly: bool,
     ) {
         if crate::world::game_hooks::is_installed() {
-            crate::combat::world_views::with_read(|t| {
-                crate::combat::world_views::area_capture(t, unit, target, victims, tile, radius, friendly);
-            });
+            crate::combat::world_views::area_capture(unit, target, victims, tile, radius, friendly);
         }
     }
 }

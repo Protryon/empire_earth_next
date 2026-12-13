@@ -374,7 +374,7 @@ impl<H: ShotHost> ShotHost for StoredShot<'_, H> {
                 | EE_COMBAT_SHOT_R_FLIGHT_TIME
                 | EE_COMBAT_SHOT_R_CLOAKED
         ) {
-            if let Some(r) = store::unit_of(self.unit) {
+            if let Some(r) = crate::combat::world_views::read_world(|w| store::unit_of_in(w, self.unit)) {
                 return shot_field(&r, op);
             }
         }
@@ -721,8 +721,8 @@ pub(crate) fn shot_step_of(kind: i32, do_update: bool, func: u32, class: u64, un
     let slot = if do_update { 2 } else { 1 };
     let outer = crate::combat::cg_query::ee_combat_host_read_enter(slot);
     // EECombatCommandOf: the command's type (0: none)
-    let before = crate::combat::world_views::with_read(|t| {
-        crate::combat::world_views::unit_view(t, unit).map_or(0, |u| u.command_type())
+    let before = crate::combat::world_views::read_world(|w| {
+        crate::world::UnitView::from_world_handle(w, unit).map_or(0, |u| u.command_type())
     });
     let mut host = ShotHostImpl { unit, class };
     let mut stored = StoredShot { host: &mut host, unit };

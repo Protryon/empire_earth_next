@@ -17,7 +17,7 @@ use crate::combat::world::{
     EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
-use crate::world::view::{UnitView, WorldRead, WorldView};
+use crate::world::view::{UnitView, WorldRead};
 use ee_base::math::types::Ge3DPoint;
 
 /// Shared read access to the simulation [`crate::World`] at a `combat` boundary.
@@ -122,7 +122,7 @@ pub fn answers(code: i32) -> bool {
 /// The reach tests' continent manager queries (the paths lane's round 1: ee_sim::astar cm_unit.rs and the manager's
 /// record): `CanGetToUnit`, `GetContinentAt(unit)`, `AreAdjacent` of two continents' ids, `AreConnectedForUnit`.
 #[cfg(not(test))]
-fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> Option<u64> {
+fn reach_op(code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> Option<u64> {
     use crate::astar::cm::EeAStarCmTable;
     use crate::combat::world::{
         EE_COMBAT_W_CAN_GET_TO_UNIT, EE_COMBAT_W_CONNECTED_FOR_UNIT, EE_COMBAT_W_CONTINENT_AT,
@@ -154,7 +154,7 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
         EE_COMBAT_W_FIND_PATH => {
             // FindPath(object, the map, a0 a1, a2 a3, the window a4..a7, kind 0xb, revs a8, an attackable modifier):
             // the first tile into a0 a1, the path's length
-            let map = WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle());
+            let map = read_world(|w| w.map().map_or(0, |m| m.as_handle()));
             let modifier = crate::astar::modifier_obj::new_attackable(object, other);
             let window = crate::astar::pm_entry::EePathWindow {
                 top: a[4] as i32 as i32,
@@ -190,7 +190,7 @@ fn reach_op(t: &WorldRead, code: i32, object: u64, other: u64, a: &mut EeCombatW
 }
 
 #[cfg(test)]
-fn reach_op(_t: &WorldRead, _code: i32, _object: u64, _other: u64, _a: &mut EeCombatWorldArgs) -> Option<u64> {
+fn reach_op(_code: i32, _object: u64, _other: u64, _a: &mut EeCombatWorldArgs) -> Option<u64> {
     None
 }
 
@@ -201,7 +201,6 @@ const XA_AREA_DAMAGE: u32 = 4;
 /// TEST ONLY: the area damage's records: CBAD (the attacker, the centre, the radius, the victims) and CBXA (the
 /// victims' FNV-1a 32 of id, hit points and resource amount after the hits).
 pub(crate) fn area_capture(
-    t: &WorldRead,
     object: u64,
     other: u64,
     victim_handles: &[u64],
@@ -212,30 +211,33 @@ pub(crate) fn area_capture(
     if !crate::app::capture_record::active() {
         return;
     }
-    let (victims, unit, target) = read_world(|w| {
-        let victims: Vec<UnitView<'_>> = victim_handles
+    let (victims, attacker_id, target_id) = read_world(|w| {
+        let victims: Vec<_> = victim_handles
             .iter()
-            .map(|&h| unit_id_in(w, h).and_then(|id| UnitView::of_id_in(t, w, id)).expect("a live victim"))
+            .map(|&h| {
+                let v = UnitView::from_world_handle(w, h).expect("a live victim");
+                [v.id(), v.hit_points() as u32, v.resource_amount() as u32]
+            })
             .collect();
-        let unit = unit_id_in(w, object).and_then(|id| UnitView::of_id_in(t, w, id)).expect("a live attacker");
-        let target = unit_id_in(w, other).and_then(|id| UnitView::of_id_in(t, w, id));
-        (victims, unit, target)
+        let attacker = UnitView::from_world_handle(w, object).expect("a live attacker");
+        let target = UnitView::from_world_handle(w, other).filter(|u| u.complex_unit_handle_in(w) != 0);
+        (victims, attacker.id(), target.map_or(-1, |u| u.id() as i32))
     });
     let mut r = crate::app::capture_record::Record::new(u32::from_le_bytes(*b"CBAD"));
-    r.i32(unit.id() as i32);
+    r.i32(attacker_id as i32);
     r.i32(tile[0]);
     r.i32(tile[1]);
     r.f32(radius);
     r.i32(i32::from(friendly));
-    r.i32(target.filter(|t| t.complex_unit_handle() != 0).map_or(-1, |t| t.id() as i32));
+    r.i32(target_id);
     r.i32(victim_handles.len() as i32);
     for v in &victims {
-        r.i32(v.id() as i32);
+        r.i32(v[0] as i32);
     }
     r.commit();
     let mut hash: u32 = 0x811c_9dc5;
     for v in &victims {
-        for w in [v.id(), v.hit_points() as u32, v.resource_amount() as u32] {
+        for w in v {
             for b in w.to_le_bytes() {
                 hash = (hash ^ u32::from(b)).wrapping_mul(0x0100_0193);
             }
@@ -278,21 +280,13 @@ fn point_args(a: &mut EeCombatWorldArgs, p: [f32; 3], result: u64) -> u64 {
 
 /// `code` on `object` and `other` (their handles as the C++ host takes them; `class` the host's `mClass`); None for
 /// an operation the C++ host does (or one whose object is missing: the C++ statement's own outcome).
-pub fn world_op(
-    t: &WorldRead,
-    code: i32,
-    object: u64,
-    other: u64,
-    class: u64,
-    a: &mut EeCombatWorldArgs,
-) -> Option<u64> {
-    if let Some(v) = reach_op(t, code, object, other, a) {
+pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombatWorldArgs) -> Option<u64> {
+    if let Some(v) = reach_op(code, object, other, a) {
         return Some(v);
     }
     if !answers(code) {
         return None;
     }
-    let unit = |h: u64| unit_view(t, h);
     let host_class_effect = |idx: usize| read_class(class, |c| c.effect_handle(idx));
     let unit_effect = |unit: u64, graphic_effect: u64| {
         // `CreateUnitEffect(unit, effect, NULL, 0, 0, 0)`
@@ -307,12 +301,14 @@ pub fn world_op(
     };
     match code {
         EE_COMBAT_W_SPARKS_ON => {
-            let effect = unit(object)?.class()?.effect_handle(CLASS_EFFECT_IMPACT_SPARKS);
+            let effect = read_world(|w| {
+                Some(UnitView::from_world_handle(w, object)?.class_in(w)?.effect_handle(CLASS_EFFECT_IMPACT_SPARKS))
+            })?;
             unit_effect(object, effect);
         }
         EE_COMBAT_W_SPARKS_AT => {
             let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
-            let height = WorldView::global(t)?.map()?.tile(x, y)?.height();
+            let height = read_world(|w| w.map()?.tile(x, y).map(|tile| tile.height()))?;
             let at = Ge3DPoint { x: x as f32 + 0.5, y: y as f32 + 0.5, z: height };
             let effect = effects().graphic_effect(GRAPHIC_EFFECT_IMPACT_SPARKS);
             effects().create(&EffectRequest { graphic_effect: effect, place: EffectPlace::Placed { at } });
@@ -335,35 +331,58 @@ pub fn world_op(
         }
         EE_COMBAT_W_TILE_UNITS => {
             let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
-            return Some(match WorldView::global(t)?.map()?.tile(x, y) {
-                Some(tile) => crate::world::map::tile_cursor::first(tile.as_tile()),
-                None => 0,
+            return read_world(|w| {
+                Some(match w.map()?.tile(x, y) {
+                    Some(tile) => crate::world::map::tile_cursor::first(tile),
+                    None => 0,
+                })
             });
         }
         EE_COMBAT_W_NODE_NEXT => return Some(crate::world::map::tile_cursor::next(object)),
         EE_COMBAT_W_NODE_UNIT => {
             let node_unit = crate::world::map::tile_cursor::unit(object);
-            return Some(unit(node_unit)?.complex_unit_handle());
+            return read_world(|w| Some(UnitView::from_world_handle(w, node_unit)?.complex_unit_handle_in(w)));
         }
-        EE_COMBAT_W_LAST_ATTACKER => return Some(unit(object)?.last_attacker_handle()),
+        EE_COMBAT_W_LAST_ATTACKER => {
+            return read_world(|w| {
+                Some(
+                    UnitView::from_world_handle(w, object)?
+                        .last_attacker_id()
+                        .and_then(|id| w.units().handle_of(id))
+                        .unwrap_or(0),
+                )
+            })
+        }
         EE_COMBAT_W_SEES_MAP => {
-            let has_map = WorldView::global(t)?.map().is_some();
-            let vis = read_player(object, |p| p.rts.mSaveVisMap)?;
-            return Some(u64::from(has_map && vis));
+            return read_world(|w| {
+                let has_map = w.map().is_some();
+                let vis =
+                    w.player_id_of_addr(object as usize).and_then(|id| w.player(id)).map(|p| p.rts.mSaveVisMap)?;
+                Some(u64::from(has_map && vis))
+            });
         }
         EE_COMBAT_W_TILE_HEIGHT => {
-            let Some(tile) = unit(object)?.tile() else { return Some(0) };
-            a[0] = bits(tile.height());
+            let height =
+                read_world(|w| Some(UnitView::from_world_handle(w, object)?.tile_in(w).map(|tile| tile.height())))?;
+            let Some(height) = height else { return Some(0) };
+            a[0] = bits(height);
             return Some(1);
         }
         EE_COMBAT_W_POSITION => {
-            let p = crate::units::unit_geom::position(&unit(object)?);
+            let p = read_world(|w| {
+                let u = UnitView::from_world_handle(w, object)?;
+                if u.is_complex() {
+                    return Some(u.location_in(w));
+                }
+                let (x, y) = u.tile_xy();
+                Some(crate::units::unit_geom::tile_position(x, y, u.tile_in(w).map_or(0., |t| t.height())))
+            })?;
             return Some(point_args(a, p, 0));
         }
         EE_COMBAT_W_TILE_AT => {
             // gWorld.GetMap()->GetTileAtLocation((long)a[0], (long)a[1]) != NULL
             let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
-            return Some(u64::from(WorldView::global(t)?.map()?.tile(x, y).is_some()));
+            return read_world(|w| Some(u64::from(w.map()?.tile(x, y).is_some())));
         }
         EE_COMBAT_W_CORNER_BLOCKED => {
             #[cfg(not(test))]
@@ -400,10 +419,10 @@ mod tests {
 
     #[test]
     fn no_object_goes_to_the_cpp() {
-        with_read(|t| {
+        {
             let mut a = [0i64; 12];
-            assert_eq!(world_op(t, EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a), None);
-            assert_eq!(world_op(t, 9999, 0, 0, 0, &mut a), None);
-        });
+            assert_eq!(world_op(EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a), None);
+            assert_eq!(world_op(9999, 0, 0, 0, &mut a), None);
+        }
     }
 }

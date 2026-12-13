@@ -472,9 +472,11 @@ pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatCo
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
 pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u32) -> f32 {
     let mut input = EeCombatAttackFactorIn::default();
-    let Some((is_flare, family)) =
-        crate::combat::world_views::read_class(class, |c| (c.fields.mIsFlare, c.fields.mFamily))
-    else {
+    let Some((is_flare, factor)) = crate::combat::world_views::read_world(|w| {
+        let c = w.unit_classes().by_handle(class)?;
+        let factor = crate::combat::damage_table::damage_factor_in(w, c.fields.mFamily as i32, kind);
+        Some((c.fields.mIsFlare, factor))
+    }) else {
         return 0.0;
     };
     input.attackable = i32::from(!is_flare);
@@ -486,7 +488,7 @@ pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u3
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
             input.attacker_human = i32::from(kind_of(p) == EeUnitsPlayerKindTag::Human && player != 0);
             input.target_human = i32::from(kind_of(q) == EeUnitsPlayerKindTag::Human && target != 0);
-            input.factor = crate::combat::damage_table::ee_combat_damage_factor(family as i32, kind as i32);
+            input.factor = factor;
             let rules = ee_data::ffi::game_rules();
             let list = &rules.game_options.difficulties;
             let difficulty = crate::world::view::world_options(false).mDifficulty as usize;

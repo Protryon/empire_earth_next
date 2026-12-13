@@ -223,17 +223,9 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     g_ae_manager: || crate::gamecpp::global_objects::gAEManager.as_mut_ptr().cast(),
 };
 
-/// The unit store's bridges of the combat reads (ee_sim combat store.rs).
-static COMBAT_STORE: ee_sim::combat::store::StoreHost = ee_sim::combat::store::StoreHost {
-    unit_of: crate::ee_combat_store_unit_of,
-    player_of: crate::ee_combat_store_player_of,
-    stats_of: crate::ee_combat_store_stats_of,
-};
-
 /// Registers the tables with the simulation (before any simulation call).
 pub fn register() {
     ee_sim::host::register(&GAME_HOST);
-    ee_sim::combat::store::register(&COMBAT_STORE);
 }
 
 fn minimap_ping(point: &[f32; 2]) {
