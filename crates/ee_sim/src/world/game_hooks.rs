@@ -15,6 +15,8 @@ pub type AfterLoadWorldFn = Box<dyn FnOnce(&mut crate::World) + Send>;
 
 /// The bodies ee_game registers.
 pub struct GameHooks {
+    /// Stateless adapter to the renderer's effect manager.
+    pub effects: super::effects::Provider,
     /// `gWorld.GetUnit(id)`: the unit of an id in the one world, 0 if none (ee_game rts/world.rs `g_world_unit`)
     pub world_unit: fn(u32) -> usize,
     /// `EEAfterLoad(f)`: `f` run at the loaded game's first tick, in order with the C++ fixups (ee_game physics.rs)
@@ -80,7 +82,7 @@ struct Registration {
 
 static HOOKS: OnceLock<Registration> = OnceLock::new();
 
-fn hooks() -> Option<&'static GameHooks> {
+pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|registration| &registration.game)
 }
 

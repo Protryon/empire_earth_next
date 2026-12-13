@@ -107,9 +107,6 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     // the game's functions the simulation calls (sim_host.rs; ee_sim host.rs)
     #[cfg(not(test))]
     sim_host::register();
-    // the simulation's effects on the renderer's effect manager (ee_sim world/effects.rs, ee_render sim_effects.rs)
-    #[cfg(not(test))]
-    ee_sim::world::effects::register(&ee_render::gfx::sim_effects::RENDER_EFFECTS);
     // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
     #[cfg(not(test))]
     ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
@@ -121,6 +118,7 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
     ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
+        effects: ee_sim::world::effects::Provider::new(&ee_render::gfx::sim_effects::RENDER_EFFECTS),
         world_unit: world_unit_hook,
         after_load: physics::after_load_rust,
         after_load_world: physics::after_load_world_rust,
