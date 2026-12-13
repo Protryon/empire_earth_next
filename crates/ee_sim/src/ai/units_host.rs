@@ -71,14 +71,27 @@ fn table(r: &EeAStarCmRecord, t: EeAStarCmTable) -> &[u64] {
     &r.tables().tables[t as usize][..]
 }
 
-/// The operations whose bodies are Rust (None: the C++ host's).
-pub(super) fn op(op: i32, player: crate::ai::CpHandle, args: [i64; 3], _out: usize) -> Option<i64> {
-    let me = player.as_ptr();
-    let [a, b, _] = args;
-    Some(match op {
-        more::EE_AI_UNITS_HOST_GATE_SIDE => gate_side(me, a as i32, b as i32),
-        _ => return None,
-    })
+/// Map dimensions come from the continent manager. Its previous dimensions
+/// can persist while there is no active map.
+pub(super) fn map_size(has_map: bool) -> (i32, i32) {
+    match record() {
+        Some(r) if has_map => (r.width as i32, r.height as i32),
+        _ => (0, 0),
+    }
+}
+
+pub(super) fn area_by_id(id: i64) -> u64 {
+    record().map_or(0, |cm| crate::ai::units_area::lookup(table(cm, EeAStarCmTable::Continents), id))
+}
+
+pub(super) fn area_at(x: i32, y: i32) -> u64 {
+    let Some(cm) = record() else { return 0 };
+    let id = cm.continent_id_at(x, y);
+    crate::ai::units_area::lookup(table(cm, EeAStarCmTable::Continents), id as i64)
+}
+
+pub(super) fn forest_at(x: i32, y: i32) -> bool {
+    record().is_some_and(|cm| cm.area_at(crate::astar::cm_queries::CmArea::Forest, x, y) != 0)
 }
 
 pub(super) fn wall_line(t: &mut EeAiUnitsTiles) -> i64 {
@@ -436,7 +449,8 @@ pub(super) fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
 }
 
 /// The side (1..4) a gate fits on over the player's finished wall at the tile, as the classic wall manager picks it.
-fn gate_side(me: *mut c_void, x: i32, y: i32) -> i64 {
+pub(super) fn gate_side(player: CpHandle, x: i32, y: i32) -> i64 {
+    let me = player.as_ptr();
     let n = crate::units::uu_note::Note::begin(41);
     n.i(x as i64).i(y as i64);
     let mut units = Vec::new();

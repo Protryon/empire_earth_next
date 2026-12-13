@@ -9,7 +9,7 @@
 use super::more;
 use super::*;
 use crate::ai::CpHandle;
-use crate::world::{UnitView, WorldView};
+use crate::world::UnitView;
 
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
 /// the player `a`'s `TakeResource(b, c)`, `AddResource(b, c)`, `AddTribute(b >> 32, (int32_t)b, c)`
@@ -19,40 +19,37 @@ pub const EE_AI_UNITS_HOST_ADD_TRIBUTE: i32 = 140;
 
 use super::cpp_call as cpp;
 
-/// The operations whose bodies are Rust (None: the others').
-pub(super) fn op(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> Option<i64> {
-    Some(match op {
-        more::EE_AI_UNITS_HOST_ENEMY_NEAR_ALL => enemy_near_all(me, a as i32, b as i32) as i64,
-        more::EE_AI_UNITS_HOST_TRIBUTE => {
-            let (to, receiver_cp, sender) = crate::ai::ai_world_read(|t| {
-                let receiver = WorldView::global(t).and_then(|w| w.player(a as usize));
-                let sender = crate::ai::player_view(t, me).map_or(0, |p| p.id());
-                (
-                    receiver.map_or(0, |p| p.handle()) as i64,
-                    receiver.map_or(0, |p| p.computer_player_handle()),
-                    sender as i32,
-                )
-            });
-            let me_ptr = me.as_ptr();
-            let me64 = me.0 as i64;
-            cpp(EE_AI_UNITS_HOST_TAKE_RESOURCE, me_ptr, me64, b, c, std::ptr::null_mut());
-            cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me_ptr, me64, b & 0xffff_ffff, c, std::ptr::null_mut());
-            cpp(EE_AI_UNITS_HOST_ADD_RESOURCE, me_ptr, to, b, c, std::ptr::null_mut());
-            cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me_ptr, to, (1 << 32) | (b & 0xffff_ffff), c, std::ptr::null_mut());
-            if receiver_cp != 0 {
-                crate::ai::next_game::next_event_add(
-                    CpHandle(receiver_cp),
-                    crate::ai::names::EVENT_TRIBUTE as i32,
-                    sender,
-                    c as i32,
-                );
-            }
-            0
-        }
-        EE_AI_UNITS_HOST_WALL_CLASS => epoch_class(me, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class),
-        more::EE_AI_UNITS_HOST_GATE_CLASS => epoch_class(me, PLCE_GATE_CLASS, crate::cp::place_game::ee_cp_gate_class),
-        _ => return None,
-    })
+/// The caller has validated the destination before charging any resource.
+/// Resolve it again for each transfer, since notifications may reenter the game.
+pub(super) fn tribute(g: &Game<'_>, other: i32, resource: u64, amount: i32) {
+    let receiver = g.world.player(other as usize);
+    let to = receiver.as_ref().map_or(0, |p| p.handle()) as i64;
+    let receiver_cp = receiver.as_ref().map_or(0, |p| p.computer_player_handle());
+    let sender = g.me.id() as i32;
+    let me = g.me_ptr;
+    let (b, c) = (resource as i64, amount as i64);
+    let me_ptr = me.as_ptr();
+    let me64 = me.0 as i64;
+    cpp(EE_AI_UNITS_HOST_TAKE_RESOURCE, me_ptr, me64, b, c, std::ptr::null_mut());
+    cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me_ptr, me64, b & 0xffff_ffff, c, std::ptr::null_mut());
+    cpp(EE_AI_UNITS_HOST_ADD_RESOURCE, me_ptr, to, b, c, std::ptr::null_mut());
+    cpp(EE_AI_UNITS_HOST_ADD_TRIBUTE, me_ptr, to, (1 << 32) | (b & 0xffff_ffff), c, std::ptr::null_mut());
+    if receiver_cp != 0 {
+        crate::ai::next_game::next_event_add(
+            CpHandle(receiver_cp),
+            crate::ai::names::EVENT_TRIBUTE as i32,
+            sender,
+            c as i32,
+        );
+    }
+}
+
+pub(super) fn wall_class(g: &Game<'_>) -> i32 {
+    epoch_class(g, PLCE_WALL_CLASS, crate::cp::place_game::ee_cp_wall_class)
+}
+
+pub(super) fn gate_class(g: &Game<'_>) -> i32 {
+    epoch_class(g, PLCE_GATE_CLASS, crate::cp::place_game::ee_cp_gate_class)
 }
 
 /// PLCE's methods (ee/EECPPlaceCapture.h kPlce*)
@@ -87,13 +84,11 @@ impl Drop for Plce {
 }
 
 /// `EECPWallClass`, `EECPGateClass`: the class of the player's epoch.
-fn epoch_class(me: CpHandle, method: u32, class: fn(i32) -> i32) -> i64 {
-    let scope = Plce::open(me, method);
-    let epoch = crate::ai::ai_world_read(|t| {
-        crate::ai::player_view(t, me).and_then(|p| p.tech_tree()).map_or(0, |tree| tree.current_epoch())
-    });
-    let r = class(epoch as i32) as i64;
-    scope.i(r);
+fn epoch_class(g: &Game<'_>, method: u32, class: fn(i32) -> i32) -> i32 {
+    let scope = Plce::open(g.me_ptr, method);
+    let epoch = g.me.tech_tree().map_or(0, |tree| tree.current_epoch());
+    let r = class(epoch as i32);
+    scope.i(i64::from(r));
     r
 }
 
@@ -122,44 +117,40 @@ pub(super) fn place(me: CpHandle, p: &mut more::EeAiUnitsPlace<'_>) -> bool {
 /// The classic build manager's HasEnemyNear through the fog (the manifest's "sees_all"): every armed unit not the
 /// player's in the influence regions round the tile (one tile on small island and planet maps), idle searchers left
 /// out -> their count (the enemy influence when it is 0 or less).
-fn enemy_near_all(me: CpHandle, x: i32, y: i32) -> i32 {
-    crate::ai::ai_world_read(|t| {
-        let Some(w) = WorldView::global(t) else { return 0 };
-        let Some((table, size)) = w.influence_table() else { return 0 };
-        let Some(map) = w.map() else { return 0 };
-        let flags: u32 = map.as_map().fields.mMapCharacteristics;
-        let height: i32 = map.as_map().rts.mL195610;
-        let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
-        let r = if small { 1 } else { size };
-        let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
-        let regions = crate::cp::influence::EeCpRect {
-            left: left / size,
-            top: top / size,
-            right: right / size,
-            bottom: bottom / size,
-        };
-        let Some(pid) = crate::ai::player_view(t, me).map(|p| p.id()) else { return 0 };
-        let count = crate::cp::ffi::influence_enemies(table, w.handle(), pid, regions, true, true);
-        if count <= 0 {
-            return count;
-        }
-        let Some(units_table) = map.unit_regions_ref() else {
-            return 0;
-        };
-        let units = units_table.collect(left, top, right, bottom);
-        // Region collection may call into the engine. Once complete, all
-        // unit and owner reads below can share a single world borrow.
-        crate::ai::ai_world(|world| {
-            units
-                .into_iter()
-                .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
-                .filter(|v| {
-                    let theirs = v.player_in(world).is_none_or(|q| q.handle() != me.0);
-                    let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
-                    theirs && attack != 0.0 && v.complex_fields().mTargetSearchTimer <= 60000
-                })
-                .count() as i32
-        })
+pub(super) fn enemy_near_all(g: &Game<'_>, map: &crate::world::MapView<'_>, x: i32, y: i32) -> i32 {
+    let Some((table, size)) = g.world.influence_table() else { return 0 };
+    let flags: u32 = map.as_map().fields.mMapCharacteristics;
+    let height: i32 = map.as_map().rts.mL195610;
+    let small = (flags & 1 == 1 || flags & 4 == 4) && height <= 0x2a;
+    let r = if small { 1 } else { size };
+    let (left, right, top, bottom) = (x - r, x + r, y - r, y + r);
+    let regions = crate::cp::influence::EeCpRect {
+        left: left / size,
+        top: top / size,
+        right: right / size,
+        bottom: bottom / size,
+    };
+    let pid = g.me.id();
+    let count = crate::cp::ffi::influence_enemies(table, g.world.handle(), pid, regions, true, true);
+    if count <= 0 {
+        return count;
+    }
+    let Some(units_table) = map.unit_regions_ref() else {
+        return 0;
+    };
+    let units = units_table.collect(left, top, right, bottom);
+    // Region collection may call into the engine. Once complete, all
+    // unit and owner reads below can share a single world borrow.
+    crate::ai::ai_world(|world| {
+        units
+            .into_iter()
+            .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
+            .filter(|v| {
+                let theirs = v.player_in(world).is_none_or(|q| q.handle() != g.me_ptr.0);
+                let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
+                theirs && attack != 0.0 && v.complex_fields().mTargetSearchTimer <= 60000
+            })
+            .count() as i32
     })
 }
 

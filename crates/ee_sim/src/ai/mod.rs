@@ -43,6 +43,7 @@ pub mod personality;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
+mod units_area;
 pub mod units_bind;
 pub mod units_lua;
 mod units_research;
