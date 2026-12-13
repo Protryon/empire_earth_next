@@ -232,19 +232,6 @@ pub(super) fn order_move(unit: u64, tile: [i32; 2]) {
     });
 }
 
-pub(super) fn micro_player(slot: u8) -> CpHandle {
-    let cp = crate::ai::ai_world(|w| {
-        let pid = crate::ids::PlayerId::new(slot)?;
-        let p = w.player(pid)?;
-        let cp = p.computer()?;
-        if cp.objects.mUnitsState.is_none() || cp.objects.mNextState.is_null() || !cp.fields.mActive {
-            return None;
-        }
-        Some(CpHandle(std::ptr::from_ref(p) as usize as u64))
-    });
-    cp.unwrap_or(CpHandle::NULL)
-}
-
 fn cm_table(t: crate::astar::cm::EeAStarCmTable) -> &'static [u64] {
     crate::astar::world_view::cm().map_or(&[], |r| &r.tables().tables[t as usize][..])
 }

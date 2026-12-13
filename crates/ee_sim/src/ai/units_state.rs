@@ -56,6 +56,23 @@ pub const MAX_REMEMBERED: usize = 4000;
 /// The micro step's period (game ms).
 pub const MICRO_MS: i32 = 250;
 pub const MICRO_BUDGET: i64 = 300_000;
+pub const MICRO_NONE: i32 = i32::MAX;
+
+/// A changed micro deadline and whether to run the script on this tick.
+/// Preserve the original cadence across a late tick without replaying missed calls.
+pub(super) fn micro_step(previous: i32, now: i32) -> Option<(i32, bool)> {
+    if previous == MICRO_NONE {
+        return None;
+    }
+    let mut deadline = if previous < 0 { now.wrapping_add(MICRO_MS) } else { previous };
+    if now < deadline {
+        return (deadline != previous).then_some((deadline, false));
+    }
+    while deadline <= now {
+        deadline += MICRO_MS;
+    }
+    Some((deadline, true))
+}
 /// A swap's forwarding entry lives 10 minutes.
 pub const FORWARD_MS: i32 = 600_000;
 
@@ -889,6 +906,24 @@ mod tests {
         assert!(cp.remove_units(&mut world).is_none());
         assert_ne!(cp.ensure_units(&mut world), key);
         assert!(world.ai_units_states().get(key).is_none());
+    }
+
+    #[test]
+    fn micro_clock_waits_for_first_deadline_and_keeps_the_original_phase() {
+        assert_eq!(micro_step(-1, 17), Some((267, false)));
+        assert_eq!(micro_step(267, 266), None);
+        assert_eq!(micro_step(267, 267), Some((517, true)));
+        assert_eq!(micro_step(517, 1031), Some((1267, true)));
+        assert_eq!(micro_step(MICRO_NONE, 1031), None);
+    }
+
+    #[test]
+    fn micro_clock_resumes_on_the_saved_deadline() {
+        let state = UnitsState { micro_next: 911, ..UnitsState::default() };
+        let mut resumed = UnitsState::default();
+        assert!(resumed.load(&state.save()));
+        assert_eq!(micro_step(resumed.micro_next, 910), None);
+        assert_eq!(micro_step(resumed.micro_next, 911), Some((1161, true)));
     }
 
     #[test]

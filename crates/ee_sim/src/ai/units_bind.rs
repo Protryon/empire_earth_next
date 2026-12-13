@@ -162,7 +162,12 @@ impl StackCStr {
 }
 
 fn type_name_copy(l: LuaCtx<'_>, s: StateRef, unit_type: i32) -> StackCStr {
-    s.with_mut(|st| StackCStr::from_cstr(name_of(l, st, unit_type)))
+    if let Some(name) = s.with(|st| st.names.get(&unit_type).map(|v| StackCStr::from_cstr(v.as_c_str()))) {
+        return name;
+    }
+    let bytes = crate::ai::names_db::class_name(&crate::ai::lua_host::session(l), i64::from(unit_type));
+    let name = CString::new(&bytes[..bytes.len().min(1023)]).unwrap_or_default();
+    s.with_mut(|st| StackCStr::from_cstr(st.names.entry(unit_type).or_insert(name).as_c_str()))
 }
 
 fn set_type_str(l: LuaCtx<'_>, s: StateRef, key: &CStr, unit_type: i32) {
@@ -448,17 +453,6 @@ fn centi(v: f32) -> i32 {
     um::floor(v * 100.0) as i32
 }
 
-/// `EECPUnitsName`: a class's data id, kept in the state (the pointer lives while the state does)
-fn name_of<'s>(l: LuaCtx<'_>, s: &'s mut UnitsState, unit_type: i32) -> &'s CStr {
-    s.names
-        .entry(unit_type)
-        .or_insert_with(|| {
-            let name = crate::ai::names_db::class_name(&crate::ai::lua_host::session(l), i64::from(unit_type));
-            CString::new(&name[..name.len().min(1023)]).unwrap_or_default()
-        })
-        .as_c_str()
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // The state's work for the game
 
@@ -661,42 +655,45 @@ pub(crate) fn units_used(me: CpHandle) -> bool {
     with_units_state(me, |s| s.used).unwrap_or(false)
 }
 
-/// The micro step's timer: -1 not started, 0x7fffffff no micro.
-pub(crate) fn micro_next(me: CpHandle) -> i32 {
-    with_units_state(me, |s| s.micro_next).unwrap_or(0x7fff_ffff)
-}
-
 /// Sets the micro step's timer.
 pub(crate) fn set_micro_next(me: CpHandle, v: i32) {
     with_units_state_mut(me, |s| s.micro_next = v);
 }
 
-/// Once per game second take the state while advancing its deadline. The
-/// memory and danger walks use world views, so release the borrow first.
-/// These walks cannot call the player's bindings (as in StateRef::with_taken).
-pub(crate) fn second(me: CpHandle, now: i32) {
-    let Some((key, mut state)) = crate::ai::ai_world_mut(|w| {
-        let key = me.units_key(w)?;
-        let state = w.ai_units_states_mut().get_mut(key)?;
-        if now < state.memory_next {
+/// Resolve the seat at its turn, after any callbacks from earlier players.
+/// The common case reads the micro deadline and checks memory in one borrow.
+pub(super) fn player_tick(slot: u8, now: i32) -> Option<(CpHandle, i32)> {
+    let (me, key, micro, refresh) = crate::ai::ai_world_mut(|world| {
+        let player = world.player(crate::ids::PlayerId::new(slot)?)?;
+        let cp = player.computer()?;
+        if cp.objects.mNextState.is_null() || !cp.fields.mActive {
             return None;
         }
-        state.memory_next = now + 1000;
-        Some((key, std::mem::take(state)))
-    }) else {
-        return;
-    };
-    crate::ai::ai_world_read(|t| {
-        if let Some(g) = BindingWorld::new(t, me).game() {
-            remember(&g, &mut state);
-            danger_build(&g, &mut state);
-        }
-    });
-    crate::ai::ai_world_mut(|w| {
-        if let Some(slot) = w.ai_units_states_mut().get_mut(key) {
-            *slot = state;
-        }
-    });
+        let me = CpHandle(player.as_handle());
+        let key = cp.objects.mUnitsState?;
+        let state = world.ai_units_states_mut().get_mut(key)?;
+        let micro = state.micro_next;
+        let refresh = (now >= state.memory_next).then(|| {
+            state.memory_next = now + 1000;
+            std::mem::take(state)
+        });
+        Some((me, key, micro, refresh))
+    })?;
+    // These walks use world views and cannot call this player's bindings
+    // (as in StateRef::with_taken). Keep the World borrow out of the walks.
+    if let Some(mut state) = refresh {
+        crate::ai::ai_world_read(|t| {
+            if let Some(g) = BindingWorld::new(t, me).game() {
+                remember(&g, &mut state);
+                danger_build(&g, &mut state);
+            }
+        });
+        crate::ai::ai_world_mut(|world| {
+            *world.ai_units_states_mut().get_mut(key)? = state;
+            Some(())
+        })?;
+    }
+    Some((me, micro))
 }
 
 /// `EECPUnitsOnDamage`: a hit on the unit `unit` by a unit of `attacker_player`.
@@ -868,10 +865,16 @@ fn is_int(l: LuaCtx<'_>, i: i32) -> bool {
 fn int_at(l: LuaCtx<'_>, i: i32) -> i32 {
     l.to_integer(i) as i32
 }
-fn read_ids(l: LuaCtx<'_>, index: i32, out: &mut Vec<i32>) {
-    out.resize(MAX_IDS, 0);
-    let (n, _) = units_lua::read_ids(l, index, out);
-    out.truncate(n);
+fn read_ids(l: LuaCtx<'_>, index: i32, s: StateRef) -> usize {
+    // A Lua error can leave the callback nonlocally. Only borrow the World
+    // after the last Lua read, with plain stack storage across the reads.
+    let mut ids = [0; MAX_IDS];
+    let (n, _) = units_lua::read_ids(l, index, &mut ids);
+    s.with_mut(|st| {
+        st.ids.clear();
+        st.ids.extend_from_slice(&ids[..n]);
+    });
+    n
 }
 fn push_sorted(l: LuaCtx<'_>, s: StateRef, limit: i32) {
     let n = s.with_mut(|st| {
@@ -1264,10 +1267,7 @@ fn lua_unit(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 /// `ai.get(ids, fields)` -> {field = {values...}}; a unit not known: nil in each
 fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
-    let n = s.with_mut(|st| {
-        read_ids(l, 1, &mut st.ids);
-        st.ids.len()
-    });
+    let n = read_ids(l, 1, s);
     let fields = if l.type_of(2) == LUA_TTABLE { l.raw_len(2) as i32 } else { 0 };
     charge(l, s, COST_CALL + n as i64 * (fields as i64 * COST_FIELD + COST_ID));
     l.new_table(); // the result
@@ -1469,10 +1469,7 @@ fn lua_reach(l: LuaCtx<'_>) -> i32 {
 /// `ai.strength(ids)`: hit points x attack of the units the player may know of
 fn lua_strength(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     game!(l, input, g, s);
-    let n = s.with_mut(|st| {
-        read_ids(l, 1, &mut st.ids);
-        st.ids.len()
-    });
+    let n = read_ids(l, 1, s);
     charge(l, s, COST_CALL + n as i64 * COST_FIELD);
     let mut sum: i64 = 0;
     for k in 0..n {
@@ -1489,10 +1486,7 @@ fn hold(l: LuaCtx<'_>, input: BindingWorld<'_>, take_it: bool) -> i32 {
     game!(l, input, g, s);
     let work = !take_it && opt_bool(l, 2, c"gather", false);
     let _ = work;
-    let n_ids = s.with_mut(|st| {
-        read_ids(l, 1, &mut st.ids);
-        st.ids.len()
-    });
+    let n_ids = read_ids(l, 1, s);
     charge(l, s, COST_CALL + n_ids as i64 * COST_ID);
     let mut n: i32 = 0;
     for k in 0..n_ids {
@@ -2017,10 +2011,7 @@ fn exec_plain(g: &Game<'_>, m: &EeAiUnitsMessage) {
 
 /// `EECPUnitsBegin`: the ids at 1, the charge, the own units -> Some(the result's count) when refused
 fn begin(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, inside: bool, test: Test, verb: &str) -> Option<i32> {
-    let ids_count = s.with_mut(|st| {
-        read_ids(l, 1, &mut st.ids);
-        st.ids.len() as i64
-    });
+    let ids_count = read_ids(l, 1, s) as i64;
     charge(l, s, COST_COMMAND + ids_count * COST_ORDERED);
     let reason = own_units(g, s, inside, test);
     let ids2_len = s.with(|st| st.ids2.len() as i32);

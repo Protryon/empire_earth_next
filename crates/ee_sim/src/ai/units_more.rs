@@ -1430,7 +1430,7 @@ pub(super) fn lua_place(l: LuaCtx<'_>) -> i32 {
         l.get_field(3, c"units");
         if l.type_of(-1) == LUA_TTABLE {
             let top = l.get_top();
-            s.with_mut(|st| read_ids(l, top, &mut st.ids));
+            read_ids(l, top, s);
         }
         l.pop(1);
     }
