@@ -540,7 +540,7 @@ fn sound_path() -> ee_audio::sound::managerobj::SoundPath {
         let _guard = DATA_PATH_ACCESS.lock().unwrap();
         super::release_counted(path);
     });
-    Some(sound_resolver(owner))
+    sound_resolver(owner)
 }
 
 fn sound_resolver(owner: super::OwnedPtr) -> ee_audio::sound::managerobj::SoundPath {
