@@ -1443,8 +1443,7 @@ pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) {
     verify(r == KESE_OK, 0x4f2);
     super::app_direct_ops::mouse_set_window_bounds();
     super::mouse_set_position_xy(512.0, 384.0);
-    super::records::at_head_mut::<crate::rts::mouse::EeRtsMouseFields>(super::globals::get!(gMouse) as P, 0)
-        .mSensitivity = super::global_objects::with_pref(|p| p.mMouseSensitivity);
+    ee_render::gfx::input_views::set_mouse_sensitivity(super::global_objects::with_pref(|p| p.mMouseSensitivity));
     ee_render::gfx::input_views::set_mouse_pointer(0);
     crate::gamecpp::sim_calls::create_unit_classes();
     // dbtechtree was compiled in startup_database and dbobjects in

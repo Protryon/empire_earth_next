@@ -41,9 +41,7 @@ use super::{set_position, P};
 /// `gMouse->mPosition`.
 #[cfg(not(test))]
 fn pointer_position() -> Ge2DPoint {
-    let mut at = Ge2DPoint::default();
-    crate::rts::ge_direct::mouse_position(super::globals::get!(gMouse) as usize, &mut at);
-    at
+    ee_render::gfx::input_views::mouse_position().unwrap_or_default()
 }
 
 #[cfg(test)]

@@ -764,9 +764,7 @@ pub(crate) fn player_class_media(pl: P, class_id: i32, op: i32) {
 
 /// Sets `gMouse`'s position and clamps to its bounds.
 pub(crate) fn mouse_set_position_xy(x: f32, y: f32) {
-    let mouse = records::at_head_mut::<crate::rts::mouse::EeRtsMouseFields>(globals::get!(gMouse) as P, 0);
-    mouse.mPosition = ee_base::records::Ge2DPoint { x, y };
-    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut mouse.mPosition, &mouse.mBounds);
+    ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
 }
 
 /// Quits the data preloading thread.

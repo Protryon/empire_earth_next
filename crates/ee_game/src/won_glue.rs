@@ -239,13 +239,11 @@ pub fn ee_app_won_glue_init() {
                 })
             },
             position: || {
-                let point = crate::gamecpp::records::g_mouse_rts().mPosition;
+                let point = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
                 [point.x, point.y]
             },
             set_position: |[x, y]| {
-                let mouse = crate::gamecpp::records::g_mouse_rts();
-                mouse.mPosition = ee_base::math::types::Ge2DPoint { x, y };
-                ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut mouse.mPosition, &mouse.mBounds);
+                ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x, y });
             },
             client_size: |window| ee_base::plat_winit::exports::PlatWindowGetClientSize(window as *mut _).into(),
             pointer: |window| ee_base::plat_winit::exports::PlatMouseGetState(window as *mut _).0,

@@ -259,8 +259,10 @@ mod imp {
                     let win = g::get!(gGameWindow) as usize;
                     let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
                     let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
-                    let mouse = g::get!(gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
-                    (*mouse).mBounds = ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h };
+                    ee_render::gfx::input_views::set_mouse_bounds(
+                        ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
+                        false,
+                    );
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {

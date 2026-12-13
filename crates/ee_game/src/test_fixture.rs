@@ -107,11 +107,11 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             0
         }
         Op::FxMouseX => {
-            c.f[0] = if !gc::globals::get!(gMouse).is_null() { rec::g_mouse_rts().mPosition.x } else { 0.0 };
+            c.f[0] = ee_render::gfx::input_views::mouse_position().unwrap_or_default().x;
             0
         }
         Op::FxMouseY => {
-            c.f[0] = if !gc::globals::get!(gMouse).is_null() { rec::g_mouse_rts().mPosition.y } else { 0.0 };
+            c.f[0] = ee_render::gfx::input_views::mouse_position().unwrap_or_default().y;
             0
         }
         Op::FxModifierState => {
@@ -750,7 +750,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
         }
         O::MouseSetPosition => {
             if !gc::globals::get!(gMouse).is_null() {
-                rec::g_mouse_rts().mPosition = Ge2DPoint { x: f[0], y: f[1] };
+                ee_render::gfx::input_views::restore_mouse_position(Ge2DPoint { x: f[0], y: f[1] });
             }
             0
         }

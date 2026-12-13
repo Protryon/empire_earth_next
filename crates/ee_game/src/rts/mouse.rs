@@ -15,30 +15,24 @@ use core::sync::atomic::{AtomicI32, Ordering};
 use ee_render::gfx::input_views::MouseSignals;
 use std::sync::Arc;
 
-use ee_base::math::types::{Ge2DPoint, GeRectangle};
+#[cfg(test)]
+use ee_base::math::types::Ge2DPoint;
+use ee_base::math::types::GeRectangle;
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::gfx::mouse_frame::EeGfxMouseFrame;
 use ee_render::renderer::texture_files::{with_pack, TexturePack};
 
 use crate::rts::EeCxxTsSection;
 
-/// Mouse state owned by the game. Only cursor signals cross threads independently.
+/// The frame and its locks belong to the game. Cursor state is shared with the renderer.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeRtsMouseFields {
-    pub mSensitivity: f32,
     /// the desktop's height (unsigned: Update divides by it)
     pub mDesktopHeight: u32,
     pub mDesktopWidth: u32,
-    pub mWheel: i32,
     pub signals: Arc<MouseSignals>,
-    /// the overlay picture (= 8; volatile)
-    pub mOverlay: i32,
     pub mBA2: bool,
-    /// the unit calamities pick the unit under it
-    pub mPosition: Ge2DPoint,
-    /// the bounds the position is clamped to (SetBounds)
-    pub mBounds: GeRectangle,
     /// the frame's state (ee_render gfx mouse_frame.rs: the drawn position, the save-under records, the pointer
     /// pictures, the in-frame and just-loaded flags)
     pub mFrame: Box<EeGfxMouseFrame>,
@@ -50,15 +44,10 @@ pub struct EeRtsMouseFields {
 impl Default for EeRtsMouseFields {
     fn default() -> Self {
         Self {
-            mSensitivity: 0.0,
             mDesktopHeight: 0,
             mDesktopWidth: 0,
-            mWheel: 0,
             signals: Default::default(),
-            mOverlay: 0,
             mBA2: false,
-            mPosition: Ge2DPoint::default(),
-            mBounds: GeRectangle::default(),
             mFrame: Box::default(),
             mRenderLock: core::ptr::null_mut(),
             mInputLock: core::ptr::null_mut(),
@@ -252,19 +241,6 @@ pub fn pointer_file(index: u32) -> Option<&'static str> {
     }
 }
 
-/// Live pointer state `(position, pointer_index, overlay_index, shift_mode)` for `mouse` (R3.9).
-#[cfg(not(test))]
-pub fn pointer_state(mouse: usize) -> Option<([f32; 2], u32, u32, bool)> {
-    if mouse == 0 {
-        return None;
-    }
-    let f = mf(&mut ee_base::shim::ShimFfi, mouse);
-    // Slot 6 is Blank Pointer; still valid (draws transparent).
-    let pointer = f.signals.pointer().max(0) as u32;
-    let overlay = f.mOverlay.max(0) as u32;
-    Some(([f.mPosition.x, f.mPosition.y], pointer, overlay, f.signals.shift_mode()))
-}
-
 /// The smallest moves seen (`sMinXValue`, `sMinYValue`: 100 at the start).
 static MIN_X: AtomicI32 = AtomicI32::new(100);
 static MIN_Y: AtomicI32 = AtomicI32::new(100);
@@ -294,13 +270,12 @@ fn mf<'a, C: MouseCpp>(c: &mut C, mouse: usize) -> &'a mut EeRtsMouseFields {
     crate::gamecpp::records::at_head_mut(c.fields(mouse) as usize, 0)
 }
 
-/// Initialize the published fields before registering any pointers to them.
+/// Initialize the cursor before sharing it with the renderer.
 pub(crate) fn initial_fields((width, height): (i32, i32)) -> EeRtsMouseFields {
     EeRtsMouseFields {
-        mSensitivity: 1.0,
+        signals: Arc::new(MouseSignals::new(8, 1.0)),
         mDesktopHeight: height as u32,
         mDesktopWidth: width as u32,
-        mOverlay: 8,
         ..Default::default()
     }
 }
@@ -484,22 +459,17 @@ pub trait MouseInput {
 /// `RTSMouse::Update`: the pointer moved by the raw axes (scaled by bounds over desktop, sensitivity and the
 /// smallest move seen: gfx mouse.rs) unless frozen; the wheel read (0 without one).
 pub fn update<C: MouseCpp, I: MouseInput>(c: &mut C, i: &mut I, mouse: usize) {
-    let f = mf(c, mouse);
+    let (signals, desktop) = {
+        let f = mf(c, mouse);
+        (f.signals.clone(), [f.mDesktopWidth, f.mDesktopHeight])
+    };
     let x = i.entity(AXIS_X);
     let y = i.entity(AXIS_Y);
     let wheel = i.entity(AXIS_Z);
-    if !f.signals.frozen() {
-        let input = ee_render::gfx::mouse::EeGfxMouseInput {
-            position: f.mPosition,
-            bounds: f.mBounds,
-            desktop_width: f.mDesktopWidth,
-            desktop_height: f.mDesktopHeight,
-            sensitivity: f.mSensitivity,
-            move_x: i.normalized(x),
-            move_y: i.normalized(y),
-        };
+    if !signals.frozen() {
+        let axes = [i.normalized(x), i.normalized(y)];
         let (mut min_x, mut min_y) = (MIN_X.load(Ordering::Relaxed), MIN_Y.load(Ordering::Relaxed));
-        let m = ee_render::gfx::mouse::update_move(&input, &mut min_x, &mut min_y);
+        let m = signals.move_by(desktop, axes, &mut min_x, &mut min_y);
         MIN_X.store(min_x, Ordering::Relaxed);
         MIN_Y.store(min_y, Ordering::Relaxed);
         if m.min_x_changed {
@@ -508,11 +478,8 @@ pub fn update<C: MouseCpp, I: MouseInput>(c: &mut C, i: &mut I, mouse: usize) {
         if m.min_y_changed {
             c.debug_out_long(c"!MinYValue now %ld\n", min_y);
         }
-        if m.moved {
-            f.mPosition = m.position;
-        }
     }
-    f.mWheel = if wheel != 0 { i.value(wheel) } else { 0 };
+    signals.set_wheel(if wheel != 0 { i.value(wheel) } else { 0 });
 }
 
 #[cfg(not(test))]
@@ -533,7 +500,7 @@ pub(crate) fn begin_frame_direct(mouse: usize) {
     let f = mf(&mut host, mouse);
     let shift = f.signals.shift_mode();
     let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
-    f.mFrame.begin(&mut surfaces, f.mPosition, f.signals.pointer() as u32, f.mOverlay as u32, shift);
+    f.mFrame.begin(&mut surfaces, f.signals.position(), f.signals.pointer() as u32, f.signals.overlay() as u32, shift);
 }
 
 #[cfg(not(test))]
@@ -592,21 +559,17 @@ mod tests {
 
     fn record() -> Box<EeRtsMouseFields> {
         Box::new(EeRtsMouseFields {
-            mSensitivity: 0.0,
             mDesktopHeight: 0,
             mDesktopWidth: 0,
-            mWheel: 5,
             signals: {
                 let signals = MouseSignals::default();
+                signals.set_wheel(5);
                 signals.set_pointer(3);
                 signals.set_frozen(true);
                 signals.set_shift_mode(true);
                 Arc::new(signals)
             },
-            mOverlay: 0,
             mBA2: true,
-            mPosition: Ge2DPoint::default(),
-            mBounds: GeRectangle::default(),
             mFrame: Box::default(),
             mRenderLock: core::ptr::null_mut(),
             mInputLock: core::ptr::null_mut(),
@@ -622,9 +585,9 @@ mod tests {
             size_of::<usize>()
         );
         assert!(f.mFrame.just_loaded && !f.mFrame.in_frame);
-        assert_eq!((f.mDesktopWidth, f.mDesktopHeight, f.mOverlay, f.signals.pointer()), (1920, 1080, 8, 0));
+        assert_eq!((f.mDesktopWidth, f.mDesktopHeight, f.signals.overlay(), f.signals.pointer()), (1920, 1080, 8, 0));
         assert!(!f.signals.frozen() && !f.signals.shift_mode() && !f.mBA2);
-        assert_eq!(f.mSensitivity, 1.0);
+        assert_eq!(f.signals.sensitivity(), 1.0);
     }
 
     struct FakeInput(Vec<usize>, Vec<String>);
@@ -650,14 +613,14 @@ mod tests {
         c.answer("fields", &[&mut *f as *mut _ as i64]);
         let mut i = FakeInput(vec![1, 2, 3], vec![]);
         update(&mut c, &mut i, 9);
-        assert_eq!(f.mWheel, -120);
+        assert_eq!(f.signals.wheel(), -120);
         assert_eq!(i.1, ["entity(0)", "entity(1)", "entity(2)", "value(3)"]);
         // no wheel device: 0
         let mut c = ShimFake::default();
         c.answer("fields", &[&mut *f as *mut _ as i64]);
         let mut i = FakeInput(vec![1, 2], vec![]);
         update(&mut c, &mut i, 9);
-        assert_eq!(f.mWheel, 0);
+        assert_eq!(f.signals.wheel(), 0);
     }
 
     #[test]
@@ -666,16 +629,16 @@ mod tests {
         f.signals.set_frozen(false);
         f.mDesktopWidth = 100;
         f.mDesktopHeight = 100;
-        f.mSensitivity = 1.0;
-        f.mPosition = Ge2DPoint { x: 10.0, y: 10.0 };
-        f.mBounds = GeRectangle { bottom: 100.0, left: 0.0, right: 100.0, top: 0.0 };
+        f.signals.set_sensitivity(1.0);
+        f.signals.set_bounds(GeRectangle { bottom: 100.0, left: 0.0, right: 100.0, top: 0.0 }, true);
+        f.signals.set_position(Ge2DPoint { x: 10.0, y: 10.0 });
         let mut c = ShimFake::default();
         c.answer("fields", &[&mut *f as *mut _ as i64]);
         let mut i = FakeInput(vec![1, 2, 0], vec![]);
         update(&mut c, &mut i, 9);
         assert_eq!(i.1, ["entity(0)", "entity(1)", "entity(2)", "normalized(1)", "normalized(2)"]);
-        assert_eq!(f.mWheel, 0);
-        assert_eq!((f.mPosition.x, f.mPosition.y), (10.0, 10.0), "no motion, no move");
+        assert_eq!(f.signals.wheel(), 0);
+        assert_eq!((f.signals.position().x, f.signals.position().y), (10.0, 10.0), "no motion, no move");
     }
 
     #[test]

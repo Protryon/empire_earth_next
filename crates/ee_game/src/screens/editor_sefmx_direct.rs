@@ -274,10 +274,7 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
         }
         EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
             let (w, h) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
-            let m = crate::gamecpp::records::g_mouse_rts();
-            m.mBounds = ge_rect(&[0.0, 0.0, w, h]);
-            // SAFETY: the mouse's own members
-            ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
+            ee_render::gfx::input_views::set_mouse_bounds(ge_rect(&[0.0, 0.0, w, h]), true);
         }
         // ---- the camera turns
         EE_SCREENS_SEFMX_TURN_RESET => {
