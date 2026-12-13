@@ -17,8 +17,6 @@ use crate::units::host::{
 // ---- the statements (`ee_units_uh_host`'s `op`; `a` an id or object, `b` an object, `c`, `d` values, `f` floats)
 /// `f[0] = gWorld.GetMap()->GetHeight(GE3DPoint(f[0], f[1], 0))`
 pub const EE_UNITS_UH_MAP_HEIGHT: i32 = 1;
-/// unit `a`'s `FindNearestTown()`
-pub const EE_UNITS_UH_NEAREST_TOWN: i32 = 2;
 /// town `b`'s `mPatrolGroup`
 pub const EE_UNITS_UH_TOWN_PATROL_GROUP: i32 = 3;
 /// unit `a`'s `GetTileX()`, `GetTileY()`
@@ -271,10 +269,8 @@ pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
     qf(h, EE_UNITS_UH_MAP_HEIGHT, 0, 0, [x, y, 0.0, 0.0])
 }
 
-/// `ee_units_host_town_patrol_point`: the unit's nearest town; when it has a patrol group, that group's point
-/// nearest to the unit's tile (its id, or none).
-pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> Option<u32> {
-    let site = qa(h, EE_UNITS_UH_NEAREST_TOWN, id(unit)) as u64;
+/// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
+pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) -> Option<u32> {
     if site == 0 || qb(h, EE_UNITS_UH_TOWN_PATROL_GROUP, site) == 0 {
         return None;
     }

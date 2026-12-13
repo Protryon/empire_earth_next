@@ -412,7 +412,22 @@ pub const EE_UNITS_RESEARCH_BUNDESWEHR: u8 = 4;
 pub const EE_UNITS_RESEARCH_MAKES_UNIT: u8 = 8;
 pub const EE_UNITS_RESEARCH_EPOCH: u8 = 16;
 
-/// The game's host (C++). Absent from a test binary.
+/// The sweep records patrol decisions as part of USGC. Its town hull queries
+/// still run, but only the live host emits independent geometry records.
+pub(super) struct GameHost {
+    pub(super) town_capture: crate::astar::area_ops::GeometryCapture,
+}
+
+impl GameHost {
+    pub(super) fn live() -> Self {
+        Self { town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
+    }
+
+    pub(super) fn for_sweep() -> Self {
+        Self { town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
@@ -486,8 +501,6 @@ pub mod game {
     }
 
     use crate::units::uh_body::{self as uh, game::UhGame};
-
-    pub struct GameHost;
 
     impl Host for GameHost {
         fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
@@ -569,7 +582,16 @@ pub mod game {
             crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, by_id(unit) as u64)
         }
         fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            uh::town_patrol_point(&mut UhGame::default(), unit)
+            let object = crate::units::goal_spec::resolve(unit);
+            if object == 0 {
+                return None;
+            }
+            let town = crate::units::cu_world::find_nearest_town_with_capture(
+                &mut crate::units::cu_body::game::Game::default(),
+                object,
+                self.town_capture,
+            );
+            uh::town_patrol_point(&mut UhGame::default(), unit, town)
         }
         fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
             let route = view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0);

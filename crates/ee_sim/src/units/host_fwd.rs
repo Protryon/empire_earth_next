@@ -1206,27 +1206,6 @@ pub(in crate::units) fn cu(
             );
             0
         }
-        EE_UNITS_CU_TOWN_CONTAINS => {
-            let capture = crate::units::group_sweep::town_geometry_capture();
-            let pt = crate::astar::hull::EeHullPoint { x: b as i32, y: c as i32 };
-            i64::from(
-                crate::astar::objects::with_area(a, |ar, _| {
-                    crate::astar::area_ops::hull_contains_with_capture(ar, pt, capture)
-                })
-                .unwrap_or(false),
-            )
-        }
-        EE_UNITS_CU_TOWN_DISTANCE => {
-            let capture = crate::units::group_sweep::town_geometry_capture();
-            let pt = crate::astar::hull::EeHullPoint { x: b as i32, y: c as i32 };
-            let closest = crate::astar::objects::with_area(a, |ar, _| {
-                crate::astar::area_ops::hull_closest_outline_point_with_capture(ar, pt, capture)
-            })
-            .unwrap_or_default();
-            let dx = pt.x.wrapping_sub(closest.x);
-            let dy = pt.y.wrapping_sub(closest.y);
-            i64::from(dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)))
-        }
         EE_UNITS_CU_S_ANIMATION_MODEL => {
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
             let m = (crate::host::game().ee_units_gobj_model)(unit_model(unit), anim);
