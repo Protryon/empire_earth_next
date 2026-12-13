@@ -243,10 +243,6 @@ pub(crate) fn release_pointer_surfaces(m: usize) {
     frame.release(&mut surfaces);
 }
 
-/// `*outPosition = inMouse->mPosition`.
-pub fn mouse_position(m: usize, out: &mut Ge2DPoint) {
-    *out = mouse(m).mPosition;
-}
 /// `ee_rts_mouse_begin_frame(inMouse)`.
 pub fn mouse_begin_frame(m: usize) {
     super::mouse::begin_frame_direct(m)
@@ -372,7 +368,7 @@ pub fn client_origin() -> Ge2DPoint {
 // ---- the game's mouse, Rust-made (EEMouse is its record alone; was its C++ constructor and destructor)
 
 /// The public record stays at offset zero. Both critical sections share
-/// its allocation, so their addresses stay stable until the view is unregistered.
+/// its allocation, so their addresses stay stable until the mouse thread stops.
 #[repr(C)]
 struct MouseOwner {
     fields: super::mouse::EeRtsMouseFields,
@@ -383,27 +379,16 @@ struct MouseOwner {
 pub(crate) fn mouse_new() {
     use ee_base::plat_winit::exports::PlatWindowGetDisplaySize;
     use ee_base::ts::{EeTsSection, PlatHost};
-    use ee_render::gfx::input_views::{register_mouse, EeGfxMouseView};
     let desktop = PlatWindowGetDisplaySize(core::ptr::null_mut()).unwrap_or_default();
-    let owner = Box::leak(Box::new(MouseOwner {
+    let mut owner = Box::new(MouseOwner {
         fields: super::mouse::initial_fields(desktop),
         render: EeTsSection::new(&PlatHost),
         input: EeTsSection::new(&PlatHost),
-    }));
-    let address = core::ptr::from_mut(owner);
-    let fields = &mut owner.fields;
-    fields.mRenderLock = core::ptr::from_mut(&mut owner.render).cast();
-    fields.mInputLock = core::ptr::from_mut(&mut owner.input).cast();
-    let view = EeGfxMouseView {
-        position: &raw mut fields.mPosition,
-        bounds: &raw mut fields.mBounds,
-        wheel: &raw mut fields.mWheel,
-        signals: fields.signals.clone(),
-        overlay: &raw mut fields.mOverlay,
-        sensitivity: &raw mut fields.mSensitivity,
-    };
-    // SAFETY: the registered fields remain live until mouse_delete.
-    unsafe { register_mouse(view) };
+    });
+    owner.fields.mRenderLock = core::ptr::from_mut(&mut owner.render).cast();
+    owner.fields.mInputLock = core::ptr::from_mut(&mut owner.input).cast();
+    ee_render::gfx::input_views::register_mouse(owner.fields.signals.clone());
+    let address = Box::into_raw(owner);
     crate::gamecpp::globals::set!(gMouse, address.cast());
 }
 

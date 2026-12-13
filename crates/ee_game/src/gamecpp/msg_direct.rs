@@ -110,15 +110,12 @@ pub(crate) fn game_ui_show_commands(group: P) {
 
 /// `gMouse->mPosition`.
 pub(crate) fn mouse_position() -> Ge2DPoint {
-    records::g_mouse_rts().mPosition
+    ee_render::gfx::input_views::mouse_position().unwrap_or_default()
 }
 
 /// `gMouse->SetPosition(position)`: stored, then clamped to the bounds.
 pub(crate) fn mouse_set_position(position: Ge2DPoint) {
-    let m = records::g_mouse_rts();
-    m.mPosition = position;
-    // SAFETY: the mouse's own members
-    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
+    ee_render::gfx::input_views::set_mouse_position(position);
 }
 
 /// `gMouse->Update()`.

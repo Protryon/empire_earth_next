@@ -1036,8 +1036,7 @@ pub(crate) fn mf_calamity_cast(rec: &FormCallHead) {
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: &FormCallHead) {
-    let mut p = Ge2DPoint { x: 0.0, y: 0.0 };
-    crate::rts::ge_direct::mouse_position(crate::gamecpp::globals::get!(gMouse) as usize, &mut p);
+    let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
     dispatch_action(form(rec), |o| &mut o.mScroll, |a| gaf::ee_screens_ga_scroll_update(a, p.x, p.y));
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant

@@ -147,8 +147,7 @@ pub fn main_loop(me: &Pointer) -> u32 {
             gd::mouse_refresh_xy();
             gd::mouse_update();
             gd::mouse_input_leave();
-            let mut position = Ge2DPoint { x: 0.0, y: 0.0 };
-            gd::mouse_position(me.mouse, &mut position);
+            let position = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
             if position != last {
                 gd::mouse_begin_frame(me.mouse);
                 last = position;

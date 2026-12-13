@@ -860,7 +860,7 @@ pub(crate) fn create_unit(c: P, unit_class_index: i32, t: [[f32; 4]; 4], player:
 /// `gUnitPicker.PickUnit(gMouse->mPosition, 0)`: the unit under the mouse, referenced (0 if none).
 #[cfg(not(test))]
 fn pick_unit_at_mouse() -> P {
-    let position = super::records::g_mouse_rts().mPosition;
+    let position = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
     super::picker::pick_default_at([position.x, position.y], 0, true)
 }
 

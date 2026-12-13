@@ -31,7 +31,6 @@ use crate::gamecpp::persistent::Pf;
 use crate::gamecpp::records::{g_fields, g_physics_saved, g_player, g_rts, g_world, rts};
 use crate::gamecpp::{wstr, P};
 use crate::physics::ee_physics_out_of_synch_checksum;
-use crate::rts::mouse::EeRtsMouseFields;
 
 /// cbindgen:ignore
 #[cfg(not(test))]
@@ -103,7 +102,6 @@ pub(crate) fn graphics_post(msg: u32, value: usize) {
 
 enum ScCmd<'a> {
     WinSize(usize, bool),
-    MouseClamp(&'a mut ee_base::records::Ge2DPoint, &'a ee_base::records::GeRectangle),
     #[cfg(not(test))]
     PostDialog(&'a ee_sim::scenario::elements::EESMDialogMessage),
     FileWrite(*mut c_void, &'a CStr),
@@ -112,14 +110,10 @@ enum ScCmd<'a> {
 }
 
 fn exec_sc(cmd: ScCmd<'_>) -> i64 {
-    // SAFETY: live mouse/dialog/FILE/C-string buffers passed by scenario host callbacks
+    // SAFETY: live dialog/FILE/C-string buffers passed by scenario host callbacks
     unsafe {
         match cmd {
             ScCmd::WinSize(win, height) => ee_ge_win_size(super::cppobj_plain(win), height) as i64,
-            ScCmd::MouseClamp(pos, bounds) => {
-                ee_render::gfx::ffi::ee_gfx_mouse_clamp(pos, bounds);
-                0
-            }
             #[cfg(not(test))]
             ScCmd::PostDialog(msg) => {
                 crate::screens::ui_objects::ui_post_with(0x422, || {
@@ -233,10 +227,7 @@ pub(crate) fn round_op(
             let win = g::get!(gGameWindow) as usize;
             let x = (exec_sc(ScCmd::WinSize(win, false)) / 2) as f32;
             let y = (exec_sc(ScCmd::WinSize(win, true)) / 2) as f32;
-            let mouse = crate::gamecpp::records::at_head_mut::<EeRtsMouseFields>(g::get!(gMouse) as P, 0);
-            mouse.mPosition = ee_base::records::Ge2DPoint { x, y };
-            let bounds = mouse.mBounds;
-            exec_sc(ScCmd::MouseClamp(&mut mouse.mPosition, &bounds));
+            ee_render::gfx::input_views::set_mouse_position(ee_base::records::Ge2DPoint { x, y });
             0
         }
         EE_SCENARIO_ROUND_POST_DIALOG => {

@@ -16,9 +16,7 @@ use crate::screens::scratch::WideSlot as S;
 
 /// `gMouse->SetBounds(GERectangle(left, top, right, bottom))`: the bounds kept, the position clamped to them.
 pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
-    let m = crate::gamecpp::records::g_mouse_rts();
-    m.mBounds = ee_base::math::types::GeRectangle { left, top, right, bottom };
-    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
+    ee_render::gfx::input_views::set_mouse_bounds(ee_base::math::types::GeRectangle { left, top, right, bottom }, true);
 }
 
 /// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced (0 if none).
@@ -27,7 +25,7 @@ fn pick_at(x: f32, y: f32, flags: u32) -> usize {
 }
 /// The same at `gMouse->mPosition`.
 pub(crate) fn pick_at_mouse(flags: u32) -> usize {
-    let p = crate::gamecpp::records::g_mouse_rts().mPosition;
+    let p = ee_render::gfx::input_views::mouse_position().unwrap_or_default();
     pick_at(p.x, p.y, flags)
 }
 pub(crate) fn su_pick() -> usize {
@@ -126,9 +124,7 @@ pub(crate) fn ui_mute(muted: bool) {
 /// `gMouse->SetPosition(the game window's centre)`.
 pub(crate) fn ui_center_mouse() {
     let w = |height: bool| (crate::screens::obj_direct::window_size(height) >> 1) as f32;
-    let m = crate::gamecpp::records::g_mouse_rts();
-    m.mPosition = ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) };
-    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
+    ee_render::gfx::input_views::set_mouse_position(ee_base::math::types::Ge2DPoint { x: w(false), y: w(true) });
 }
 pub(crate) fn mouse_input_lock_enter() {
     crate::rts::ge_direct::mouse_input_enter();

@@ -552,11 +552,6 @@ pub fn physics_rts<'a>(physics: P) -> &'a mut EeRtsPhysicsFields {
     &mut physics_obj(physics).rts
 }
 
-/// `gMouse`'s `RTSMouse` record.
-pub fn g_mouse_rts<'a>() -> &'a mut crate::rts::mouse::EeRtsMouseFields {
-    at_head_mut(super::globals::get!(gMouse) as P, 0)
-}
-
 /// Access the current HUD only for the duration of the field operation.
 pub fn with_main_form<R>(
     f: impl FnOnce(&mut crate::screens::main_form_fields::EeScreensMainFormFields) -> R,

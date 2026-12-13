@@ -1141,11 +1141,11 @@ pub(crate) fn mf_gate_update(call: &FormCallHead) {
 }
 
 pub(crate) fn mouse_tile(x: EeScreensShimLongOut, y: EeScreensShimLongOut) {
-    super::uit_pick::ground_tile(r::g_mouse_rts().mPosition, x, y, true);
+    super::uit_pick::ground_tile(ee_render::gfx::input_views::mouse_position().unwrap_or_default(), x, y, true);
 }
 
 pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
-    sys::preview_gate_at(r::g_mouse_rts().mPosition, direction.0);
+    sys::preview_gate_at(ee_render::gfx::input_views::mouse_position().unwrap_or_default(), direction.0);
 }
 
 /// Use the player's current upgrade, just like the selection portrait.
@@ -1226,7 +1226,7 @@ pub(crate) fn mf_find_gate_wall(direction: EeScreensShimLongOut) -> bool {
 }
 
 pub(crate) fn mf_preview_placement_mouse() {
-    sys::preview_at(r::g_mouse_rts().mPosition);
+    sys::preview_at(ee_render::gfx::input_views::mouse_position().unwrap_or_default());
 }
 
 pub(crate) fn mf_population_limit() -> i64 {
