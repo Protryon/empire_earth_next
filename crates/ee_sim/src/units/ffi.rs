@@ -130,7 +130,8 @@ pub fn ee_units_store_set(id: u32, object: u64, field: u32, value: i64) -> bool 
 /// Place a unit in the editor. Resolve its complex part, write the transform and
 /// update the matching store record while the same World owns both.
 pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
-    crate::units::uc_body::edit_complex_unit(handle, crate::units::uc_body::UnitEdit::Transform(matrix))
+    use crate::units::uc_body::{apply_unit_edit, EditTarget, UnitEdit};
+    apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::Transform(matrix))
 }
 
 /// The out-of-sync checksum's flag 2 over the store's units on the map (`Store::checksum_flag2`).
@@ -562,10 +563,14 @@ mod tests {
     }
 
     #[test]
-    fn editor_placement_follows_the_complex_link_and_rejects_retired_parts() {
+    fn linked_edits_follow_the_complex_link_and_reject_retired_parts() {
+        use crate::units::uc_body::{apply_unit_edit, EditTarget, UnitEdit};
         use crate::world::{game_hooks::with_world_mut, Unit};
         let (parent, handle, part) = with_world_mut(|w| {
-            let (part, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            let mut linked = Box::new(Unit::new(true));
+            linked.complex.mPower = 13;
+            linked.complex.mReloadTimer = 17;
+            let (part, _) = w.units_mut().insert(linked, false);
             let mut unit = Box::new(Unit::new(false));
             unit.unit.mComplexUnit = Some(part);
             let (parent, handle) = w.units_mut().insert(unit, false);
@@ -573,8 +578,13 @@ mod tests {
         });
         let matrix = [[42.; 4]; 4];
         place_complex_unit(handle, matrix).unwrap();
+        apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::ClearReload).unwrap();
+        apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::PowerFromStats).unwrap();
         with_world_mut(|w| {
-            assert_eq!(w.units().get(part).unwrap().physical_model.location.m, matrix);
+            let linked = w.units().get(part).unwrap();
+            assert_eq!(linked.physical_model.location.m, matrix);
+            assert_eq!(linked.complex.mPower, 0); // absent stats
+            assert_eq!(linked.complex.mReloadTimer, 0);
             assert_ne!(w.units().get(parent).unwrap().physical_model.location.m, matrix);
             w.units_mut().remove(part);
         });

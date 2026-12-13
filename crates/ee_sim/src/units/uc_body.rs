@@ -626,29 +626,36 @@ impl UnitEdit {
     }
 }
 
-/// Use this boundary only when the caller does not already own a World borrow.
-pub(crate) fn apply_unit_edit(unit: u64, edit: UnitEdit) -> Option<()> {
-    edit_target(unit, false, edit)
+pub(crate) enum EditTarget {
+    Direct(u64),
+    ComplexOf(u64),
 }
 
-/// Follow mComplexUnit and apply the edit within the same borrow.
-pub(crate) fn edit_complex_unit(unit: u64, edit: UnitEdit) -> Option<()> {
-    edit_target(unit, true, edit)
+impl From<u64> for EditTarget {
+    fn from(unit: u64) -> Self {
+        Self::Direct(unit)
+    }
 }
 
-fn edit_target(unit: u64, linked: bool, edit: UnitEdit) -> Option<()> {
-    if unit == 0 {
+impl EditTarget {
+    fn resolve(self, world: &crate::World) -> Option<u64> {
+        match self {
+            Self::Direct(unit) => Some(unit),
+            Self::ComplexOf(unit) => {
+                let complex = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
+                world.units().handle_of(complex)
+            }
+        }
+    }
+}
+
+/// Resolve links and edit the target under the same World borrow.
+pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Option<()> {
+    let target = unit.into();
+    if matches!(target, EditTarget::Direct(0) | EditTarget::ComplexOf(0)) {
         return None;
     }
-    crate::world::game_hooks::with_world_mut(|world| {
-        let target = if linked {
-            let complex = world.units().get_by_handle(unit)?.unit.mComplexUnit?;
-            world.units().handle_of(complex)?
-        } else {
-            unit
-        };
-        edit.apply_in(world, target)
-    })
+    crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, target.resolve(world)?))
 }
 
 /// The C++ statements of the bodies.

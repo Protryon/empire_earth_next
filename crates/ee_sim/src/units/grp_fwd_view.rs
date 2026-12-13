@@ -174,9 +174,9 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
             })?
         }
         EE_UNITS_UH_CLEAR_RELOAD | EE_UNITS_UH_FULL_POWER => {
-            use crate::units::uc_body::{edit_complex_unit, UnitEdit};
+            use crate::units::uc_body::{apply_unit_edit, EditTarget, UnitEdit};
             let edit = if op == EE_UNITS_UH_CLEAR_RELOAD { UnitEdit::ClearReload } else { UnitEdit::PowerFromStats };
-            edit_complex_unit(b, edit);
+            apply_unit_edit(EditTarget::ComplexOf(b), edit);
             0
         }
         // `delete goal b` (its destructor's call, then the Rust object freed)

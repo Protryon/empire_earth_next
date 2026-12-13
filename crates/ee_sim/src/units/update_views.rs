@@ -391,10 +391,7 @@ impl UnitStore {
 
     fn apply_in(self, world: &mut crate::World, unit: u64, note: Option<(i32, i64, i64)>) -> bool {
         let Some(id) = world.units().id_of_handle(unit) else { return false };
-        if !world
-            .units()
-            .get(id)
-            .is_some_and(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
+        if world.units().get(id).is_none_or(|u| u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
         {
             return false;
         }
