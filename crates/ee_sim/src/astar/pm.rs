@@ -24,8 +24,9 @@
 //! its queue's front (the original's hazard) sees what the C++ saw. `long` is the Windows build's `i32`, the game
 //! time `unsigned long` (`u32`). No random draw, no float but the host's.
 
+use crate::astar::world_view::{read_world, write_world};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use ee_base::fs::{CppFile, FsFile, FsWrite};
 
@@ -264,6 +265,8 @@ pub struct EePathQueued {
 /// The manager.
 #[derive(Debug, Default)]
 pub struct PathManager {
+    /// Standalone managers (including replay hosts) have no registered owner.
+    owner: Weak<ManagerSlot>,
     nodes: Vec<Node>,
     free: Vec<u32>,
     pub paths: VecDeque<u32>,
@@ -309,7 +312,7 @@ impl PathManager {
         if id != EE_PATH_NO_UNIT {
             let unit = op(host, EE_PATH_UNIT_RESOLVE, &[], &[id as i64]) as u64;
             if unit != 0 {
-                op(host, EE_PATH_UNIT_DEREFERENCE, &[unit], &[]);
+                self.during_callback(|| op(host, EE_PATH_UNIT_DEREFERENCE, &[unit], &[]));
             }
         }
         self.node_mut(n).unit = EE_PATH_NO_UNIT;
@@ -398,7 +401,7 @@ impl PathManager {
             if op(host, EE_PATH_GM_COUNT, &[back], &[]) == count {
                 machine = back;
             } else {
-                op(host, EE_PATH_GM_DELETE, &[back], &[]);
+                self.during_callback(|| op(host, EE_PATH_GM_DELETE, &[back], &[]));
             }
             self.spare_graphs.pop_back();
             if machine != 0 {
@@ -417,7 +420,7 @@ impl PathManager {
         let machine = match self.spare_paths.pop_back() {
             Some(m) => {
                 if map != op(host, EE_PATH_PM_MAP, &[m], &[]) as u64 {
-                    op(host, EE_PATH_PM_DELETE, &[m], &[]);
+                    self.during_callback(|| op(host, EE_PATH_PM_DELETE, &[m], &[]));
                     op(host, EE_PATH_PM_NEW, &[0, map], &[]) as u64
                 } else {
                     m
@@ -432,36 +435,36 @@ impl PathManager {
     /// `ReleaseGraphMachine`
     fn release_graph_machine(&mut self, host: &mut dyn PathHost, machine: u64) {
         let keep = self.spare_graphs.len() < SPARE_GRAPH_MACHINES;
-        op(host, EE_PATH_GM_RELEASE, &[machine], &[keep as i64]);
+        self.during_callback(|| op(host, EE_PATH_GM_RELEASE, &[machine], &[keep as i64]));
         if keep {
             self.spare_graphs.push_back(machine);
         } else {
-            op(host, EE_PATH_GM_DELETE, &[machine], &[]);
+            self.during_callback(|| op(host, EE_PATH_GM_DELETE, &[machine], &[]));
         }
     }
 
     /// `ReleasePathMachine`
     fn release_path_machine(&mut self, host: &mut dyn PathHost, machine: u64) {
         let keep = self.spare_paths.len() < SPARE_PATH_MACHINES;
-        op(host, EE_PATH_PM_RELEASE, &[machine], &[keep as i64]);
+        self.during_callback(|| op(host, EE_PATH_PM_RELEASE, &[machine], &[keep as i64]));
         if keep {
             self.spare_paths.push_back(machine);
         } else {
-            op(host, EE_PATH_PM_DELETE, &[machine], &[]);
+            self.during_callback(|| op(host, EE_PATH_PM_DELETE, &[machine], &[]));
         }
     }
 
     /// `FreeMachines`
     pub fn free_machines(&mut self, host: &mut dyn PathHost) {
         while let Some(&m) = self.spare_paths.back() {
-            op(host, EE_PATH_PM_RESET, &[m], &[]);
+            self.during_callback(|| op(host, EE_PATH_PM_RESET, &[m], &[]));
             self.spare_paths.pop_back();
-            op(host, EE_PATH_PM_DELETE, &[m], &[]);
+            self.during_callback(|| op(host, EE_PATH_PM_DELETE, &[m], &[]));
         }
         while let Some(&m) = self.spare_graphs.back() {
-            op(host, EE_PATH_GM_RESET, &[m], &[]);
+            self.during_callback(|| op(host, EE_PATH_GM_RESET, &[m], &[]));
             self.spare_graphs.pop_back();
-            op(host, EE_PATH_GM_DELETE, &[m], &[]);
+            self.during_callback(|| op(host, EE_PATH_GM_DELETE, &[m], &[]));
         }
     }
 
@@ -603,7 +606,7 @@ impl PathManager {
             let n = self.auto_paths[i];
             let m = self.node(n).graph_machine;
             op(host, EE_PATH_GM_SET_REV_LIMIT, &[m], &[-1]);
-            op(host, EE_PATH_GM_RUN, &[m], &[]);
+            self.during_callback(|| op(host, EE_PATH_GM_RUN, &[m], &[]));
             self.finish_graph_path(host, n);
             self.cancel_auto_paths(host, unit);
         }
@@ -618,7 +621,7 @@ impl PathManager {
             let n = self.auto_paths[i];
             let m = self.node(n).graph_machine;
             op(host, EE_PATH_GM_SET_REV_LIMIT, &[m], &[-1]);
-            op(host, EE_PATH_GM_RUN, &[m], &[]);
+            self.during_callback(|| op(host, EE_PATH_GM_RUN, &[m], &[]));
             self.finish_graph_path(host, n);
             self.cancel_auto_path_request(host, request);
         }
@@ -634,7 +637,7 @@ impl PathManager {
         };
         let m = self.node(n).path_machine;
         op(host, EE_PATH_TM_SET_REV_LIMIT, &[m], &[-1]);
-        op(host, EE_PATH_TM_RUN, &[m], &[]);
+        self.during_callback(|| op(host, EE_PATH_TM_RUN, &[m], &[]));
         self.finish_path(host, n);
         self.cancel_paths(host, unit, true);
     }
@@ -645,7 +648,7 @@ impl PathManager {
     fn finish_path(&mut self, host: &mut dyn PathHost, n: u32) {
         let m = self.node(n).path_machine;
         let unit = self.unit_of(host, n);
-        crate::astar::pm_bounded::finish_path(host, m, unit);
+        self.during_callback(|| crate::astar::pm_bounded::finish_path(host, m, unit));
     }
 
     /// `SetGraphRevs`
@@ -706,19 +709,21 @@ impl PathManager {
         if unit != 0 {
             self.cancel_auto_paths(host, unit);
         }
-        let (_, io) = ask(
-            host,
-            EE_PATH_GM_START,
-            &[machine, unit, request, modifier],
-            &[from.0 as i64, from.1 as i64, to.0 as i64, to.1 as i64, player, unlimited as i64],
-        );
+        let (_, io) = self.during_callback(|| {
+            ask(
+                host,
+                EE_PATH_GM_START,
+                &[machine, unit, request, modifier],
+                &[from.0 as i64, from.1 as i64, to.0 as i64, to.1 as i64, player, unlimited as i64],
+            )
+        });
         let (from, to) = ((io.i[0] as i32, io.i[1] as i32), (io.i[2] as i32, io.i[3] as i32));
         if revs <= 0 {
             self.set_graph_revs(host, machine, from, to);
         } else {
             op(host, EE_PATH_SET_MAX_REVS, &[machine], &[1, revs]);
         }
-        let started = op(host, EE_PATH_GM_RUN, &[machine], &[]) != 0;
+        let started = self.during_callback(|| op(host, EE_PATH_GM_RUN, &[machine], &[])) != 0;
         if started {
             let n = self.new_node(host);
             self.set_request(host, n, request);
@@ -729,7 +734,7 @@ impl PathManager {
             node.passes = 1;
             self.auto_paths.push_back(n);
         } else {
-            op(host, EE_PATH_REQUEST_UNIT_PATHS, &[machine, unit, request], &[]);
+            self.during_callback(|| op(host, EE_PATH_REQUEST_UNIT_PATHS, &[machine, unit, request], &[]));
             self.release_graph_machine(host, machine);
         }
         started
@@ -782,7 +787,9 @@ impl PathManager {
         if !unlimited && (!arg8 || unit == 0 || op(host, EE_PATH_UNIT_WAYPOINTS, &[unit], &[]) < 7) {
             let queued = self.paths.len() as i32;
             let mut short = to;
-            let done = crate::astar::pm_bounded::try_short_path(host, unit, map, kind, from, &mut short, queued);
+            let done = self.during_callback(|| {
+                crate::astar::pm_bounded::try_short_path(host, unit, map, kind, from, &mut short, queued)
+            });
             from = short;
             if done {
                 return;
@@ -804,18 +811,20 @@ impl PathManager {
             let node = self.node_mut(n);
             node.path_machine = machine;
             node.tile = to;
-            op(
-                host,
-                EE_PATH_PM_START,
-                &[machine, unit],
-                &[from.0 as i64, from.1 as i64, to.0 as i64, to.1 as i64, limit, max_revs],
-            );
-            if op(host, EE_PATH_TM_RUN, &[machine], &[]) != 0 {
+            self.during_callback(|| {
+                op(
+                    host,
+                    EE_PATH_PM_START,
+                    &[machine, unit],
+                    &[from.0 as i64, from.1 as i64, to.0 as i64, to.1 as i64, limit, max_revs],
+                )
+            });
+            if self.during_callback(|| op(host, EE_PATH_TM_RUN, &[machine], &[])) != 0 {
                 self.node_mut(n).passes = 1;
                 self.paths.push_back(n);
             } else {
                 self.finish_path(host, n);
-                op(host, EE_PATH_PM_RESET, &[machine], &[]);
+                self.during_callback(|| op(host, EE_PATH_PM_RESET, &[machine], &[]));
                 self.release_path_machine(host, machine);
                 self.release_node(host, n);
             }
@@ -826,7 +835,9 @@ impl PathManager {
     fn finish_graph_path(&mut self, host: &mut dyn PathHost, n: u32) -> bool {
         let node = *self.node(n);
         let unit = self.unit_of(host, n);
-        let result = op(host, EE_PATH_REQUEST_UNIT_PATHS, &[node.graph_machine, unit, node.request], &[]) != 0;
+        let result = self
+            .during_callback(|| op(host, EE_PATH_REQUEST_UNIT_PATHS, &[node.graph_machine, unit, node.request], &[]))
+            != 0;
         if unit != 0 {
             let (has, io) = ask(host, EE_PATH_AUTO_WAYPOINT, &[unit], &[]);
             if has != 0 {
@@ -879,7 +890,7 @@ impl PathManager {
                 break;
             }
             let m = self.node(n).graph_machine;
-            let running = op(host, EE_PATH_GM_RUN, &[m], &[]) != 0;
+            let running = self.during_callback(|| op(host, EE_PATH_GM_RUN, &[m], &[])) != 0;
             let node = self.node_mut(n);
             node.passes = node.passes.wrapping_add(1);
             revs = revs.wrapping_add(op(host, EE_PATH_GM_STEPS, &[m], &[]));
@@ -907,7 +918,7 @@ impl PathManager {
                 break;
             }
             let m = self.node(n).path_machine;
-            let running = op(host, EE_PATH_TM_RUN, &[m], &[]) != 0;
+            let running = self.during_callback(|| op(host, EE_PATH_TM_RUN, &[m], &[])) != 0;
             let node = self.node_mut(n);
             node.passes = node.passes.wrapping_add(1);
             revs = revs.wrapping_add(op(host, EE_PATH_TM_STEPS, &[m], &[]));
@@ -936,7 +947,7 @@ impl PathManager {
                 let unit = op(host, EE_PATH_WORLD_UNIT, &[], &[id as i64]) as u64;
                 if unit != 0 {
                     self.cancel_paths(host, unit, true);
-                    op(host, EE_PATH_UNIT_STRANDED, &[unit], &[]);
+                    self.during_callback(|| op(host, EE_PATH_UNIT_STRANDED, &[unit], &[]));
                 }
             }
         }
@@ -948,7 +959,7 @@ impl PathManager {
         if self.next_region_time > time || !self.auto_paths.is_empty() {
             return;
         }
-        if op(host, EE_PATH_REBUILD, &[], &[]) == 0 {
+        if self.during_callback(|| op(host, EE_PATH_REBUILD, &[], &[])) == 0 {
             self.next_region_time = time.wrapping_add(100);
             return;
         }
@@ -973,7 +984,7 @@ impl PathManager {
 
     /// `Reset`
     pub fn reset(&mut self, host: &mut dyn PathHost) {
-        op(host, EE_PATH_BOUNDED_FREE, &[], &[]);
+        self.during_callback(|| op(host, EE_PATH_BOUNDED_FREE, &[], &[]));
         self.free_paths(host);
         self.free_machines(host);
         self.record = PathRecord::default();
@@ -986,7 +997,7 @@ impl PathManager {
 
     /// `Clear` (keeps the prune timers)
     pub fn clear(&mut self, host: &mut dyn PathHost) {
-        op(host, EE_PATH_BOUNDED_FREE, &[], &[]);
+        self.during_callback(|| op(host, EE_PATH_BOUNDED_FREE, &[], &[]));
         self.free_paths(host);
         self.free_machines(host);
         let (h, r) = (self.record.next_history_prune, self.record.next_region_prune);
@@ -1653,7 +1664,7 @@ impl PathManager {
             io.h[0] = machine;
             io.h[3] = unit;
             io.payload = PathPayload::SavedMachine(Box::new((s.m, s.lists.clone())));
-            let ok = host.call(EE_PATH_PM_LOAD, &mut io);
+            let ok = self.during_callback(|| host.call(EE_PATH_PM_LOAD, &mut io));
             if ok == 0 {
                 self.release_path_machine(host, machine);
                 continue;
@@ -1749,7 +1760,7 @@ impl PathManager {
             }
         }
         self.loaded_graphs = searches;
-        op(host, EE_PATH_QUEUE_RESOLVE, &[], &[]);
+        self.during_callback(|| op(host, EE_PATH_QUEUE_RESOLVE, &[], &[]));
         0
     }
 
@@ -1758,13 +1769,14 @@ impl PathManager {
     /// again.
     pub fn resolve_graphs(&mut self, host: &mut dyn PathHost) {
         let searches = std::mem::take(&mut self.loaded_graphs);
-        op(host, EE_PATH_AWAIT, &[], &[0]);
+        self.during_callback(|| op(host, EE_PATH_AWAIT, &[], &[0]));
         let mut restored = Vec::new();
         for s in &searches {
             let subsectors = op(host, EE_PATH_SUB_SECTORS, &[], &[]);
             let request = s.request_object;
             let request_id = if request != 0 { s.request.as_ref().map_or(0, |r| r.r.id) } else { 0 };
-            let owner = request != 0 && op(host, EE_PATH_AWAIT, &[], &[1, request_id as i64]) != 0;
+            let owner =
+                request != 0 && self.during_callback(|| op(host, EE_PATH_AWAIT, &[], &[1, request_id as i64])) != 0;
             let resolve = |host: &mut dyn PathHost, id: i32| -> u64 {
                 if id == -1 {
                     0
@@ -1794,7 +1806,7 @@ impl PathManager {
                 io.h[2] = crate::astar::modifier_obj::handle_of(modifier.as_ref());
                 io.h[3] = goal_unit;
                 io.payload = PathPayload::SavedGraph(Box::new((s.g, s.storage.clone())));
-                ok = host.call(EE_PATH_GM_LOAD, &mut io) != 0;
+                ok = self.during_callback(|| host.call(EE_PATH_GM_LOAD, &mut io)) != 0;
             }
             if ok {
                 let n = self.new_node(host);
@@ -1824,7 +1836,7 @@ impl PathManager {
             if request != 0 {
                 if ok && owner {
                     // the owner takes the load's reference
-                    op(host, EE_PATH_AWAIT, &[request], &[2, request_id as i64]);
+                    self.during_callback(|| op(host, EE_PATH_AWAIT, &[request], &[2, request_id as i64]));
                 } else {
                     op(host, EE_PATH_REQUEST_DEREFERENCE, &[request], &[]);
                 }
@@ -1833,7 +1845,7 @@ impl PathManager {
         for n in restored.into_iter().rev() {
             self.auto_paths.push_front(n);
         }
-        op(host, EE_PATH_AWAIT, &[], &[3]);
+        self.during_callback(|| op(host, EE_PATH_AWAIT, &[], &[3]));
     }
 }
 
@@ -1850,8 +1862,6 @@ pub type EePathHostFn = fn(i32, &mut EePathIo) -> i64;
 
 struct FnHost {
     f: EePathHostFn,
-    /// the manager's bounded machine handle (`EePathManager::bounded`), shared across nested host calls
-    bounded: &'static std::sync::atomic::AtomicU64,
 }
 
 impl PathHost for FnHost {
@@ -1863,7 +1873,7 @@ impl PathHost for FnHost {
             crate::astar::pm_host::answer(op, io, &mut cpp).unwrap_or_else(|| cpp(op, io))
         };
         // the searches' operations are the Rust searches'; the rest is the host's
-        if let Some(r) = crate::astar::path_search::intercept(self.bounded, op, io, &mut raw) {
+        if let Some(r) = crate::astar::path_search::intercept(op, io, &mut raw) {
             return r;
         }
         if let Some(r) = crate::astar::graph_search::intercept(op, io, &mut raw) {
@@ -1873,48 +1883,81 @@ impl PathHost for FnHost {
     }
 }
 
-/// The game's manager (`gPathManager.mRust`): the manager and its host.
-struct EePathManager {
-    m: PathManager,
+/// The simulation owns the queues. A running call takes them out of this
+/// slot, returning them temporarily when the host can call the manager back.
+type ManagerSlot = Mutex<Option<PathManager>>;
+
+#[derive(Clone, Debug)]
+pub(crate) struct Installed {
+    slot: Arc<ManagerSlot>,
     f: EePathHostFn,
 }
 
-/// The bounded machine handle (`mBoundedMachine`; 0 for none): a Rust search (`path_search.rs`).
-static BOUNDED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// The game's manager (null before `gPathManager` is constructed); made once, never freed.
-static GLOBAL: AtomicPtr<EePathManager> = AtomicPtr::new(std::ptr::null_mut());
-
-/// Install a single process-lifetime manager. Later calls keep the first host.
+/// Keep the first host registered for this world.
 pub fn install(f: EePathHostFn) {
-    static INSTALL: std::sync::Once = std::sync::Once::new();
-    INSTALL.call_once(|| {
-        let manager = Box::new(EePathManager { m: PathManager::default(), f });
-        GLOBAL.store(Box::into_raw(manager), Ordering::Release);
+    write_world(|world| {
+        world.path_manager.get_or_insert_with(|| Installed {
+            f,
+            slot: Arc::new_cyclic(|owner| {
+                Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))
+            }),
+        });
     });
 }
 
-/// Runs `body` over the game's manager and its host; `None` before the manager is made.
-///
-/// This keeps the raw-pointer form: the manager is reentered by the host's calls (a unit asking its path again
-/// while its search finishes), so no borrow of it outlives one call, and each call reads the queues afresh after
-/// every host call, as the C++ did.
-pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathHost) -> R) -> Option<R> {
-    let p = GLOBAL.load(Ordering::Acquire);
-    if p.is_null() {
-        return None;
+/// Restore the queues even if a host callback unwinds.
+struct Running<'a> {
+    slot: &'a ManagerSlot,
+    manager: PathManager,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        *self.slot.lock().unwrap() = Some(std::mem::take(&mut self.manager));
     }
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    let installed = unsafe { crate::world::unit_arrays::mut_at::<EePathManager>(p as usize) };
-    let (m, f) = (&mut installed.m, installed.f);
-    let mut host = FnHost { f, bounded: &BOUNDED };
-    Some(body(m, &mut host))
+}
+
+struct Published<'a> {
+    slot: &'a ManagerSlot,
+    caller: &'a mut PathManager,
+}
+
+impl Drop for Published<'_> {
+    fn drop(&mut self) {
+        *self.caller = self.slot.lock().unwrap().take().expect("nested path call returned its manager");
+    }
+}
+
+impl PathManager {
+    /// Give nested calls the live queues, then resume with their changes.
+    /// No world borrow, lock or reference to a queue crosses the callback.
+    fn during_callback<R>(&mut self, body: impl FnOnce() -> R) -> R {
+        let Some(slot) = self.owner.upgrade() else { return body() };
+        *slot.lock().unwrap() = Some(std::mem::take(self));
+        let _published = Published { slot: &slot, caller: self };
+        body()
+    }
+}
+
+/// Run a manager operation without holding a world borrow across host calls.
+pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathHost) -> R) -> Option<R> {
+    let installed = read_world(|world| world.path_manager.clone())?;
+    let manager = installed.slot.lock().unwrap().take()?;
+    let mut running = Running { slot: &installed.slot, manager };
+    Some(body(&mut running.manager, &mut FnHost { f: installed.f }))
+}
+
+/// Bounded queries only need the host. Leave the manager available to callbacks.
+#[cfg(not(test))]
+pub(crate) fn with_path_host<R>(body: impl FnOnce(&mut dyn PathHost) -> R) -> Option<R> {
+    let f = read_world(|world| world.path_manager.as_ref().map(|owner| owner.f))?;
+    Some(body(&mut FnHost { f }))
 }
 
 /// The game's manager's bounded machine handle (0 for none).
 #[cfg(not(test))]
 fn bounded() -> u64 {
-    BOUNDED.load(Ordering::Relaxed)
+    crate::astar::path_search::bounded_handle()
 }
 
 /// One of the manager's calls with its inputs (the C++ `EEPathManager` entry points): tiles as `(x, y)`, units,

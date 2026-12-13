@@ -99,10 +99,7 @@ struct Fill {
 impl Fill {
     fn new(kind: EeAStarFloodKind, machine: i32, p: &Pass) -> Fill {
         let f = Box::new(EeAStarFlood::new(kind, machine, p.size));
-        let cb = world_view_callbacks(EeAStarWorldView {
-            map: core::ptr::with_exposed_provenance_mut(p.handle as usize),
-            quiet: false,
-        });
+        let cb = world_view_callbacks(EeAStarWorldView { map: p.handle, quiet: false });
         Fill { f, cb }
     }
     fn state_ref(&self) -> &EeAStarFloodState {

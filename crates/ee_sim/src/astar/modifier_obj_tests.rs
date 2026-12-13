@@ -8,11 +8,11 @@ fn ptr_of(m: &Modifier) -> *const c_void {
 #[test]
 fn a_modifier_lives_until_its_last_reference() {
     let m = new(Kind::WallsDoNotBlock);
-    assert_eq!(Rc::strong_count(&m), 1);
+    assert_eq!(Arc::strong_count(&m), 1);
     let m2 = clone_from_handle(ptr_of(&m)).unwrap();
-    assert_eq!(Rc::strong_count(&m), 2);
+    assert_eq!(Arc::strong_count(&m), 2);
     drop(m2);
-    assert_eq!(Rc::strong_count(&m), 1);
+    assert_eq!(Arc::strong_count(&m), 1);
     // null is no modifier
     assert!(clone_from_handle(ptr::null()).is_none());
     assert!(with_handle(ptr::null(), |_| ()).is_none());
@@ -37,23 +37,23 @@ fn the_attackable_modifier_drops_both_units_last() {
 
 #[test]
 fn the_machine_types_modifiers_and_their_goals() {
-    let g = Rc::new(RefCell::new(EeAStarPathGoalRec::new()));
+    let g = Arc::new(Mutex::new(EeAStarPathGoalRec::new()));
     assert!(new_for_machine(1, false, &g).is_none());
     let plain = new_for_machine(2, false, &g).unwrap();
     let bounded = new_for_machine(0x10, true, &g).unwrap();
     assert_eq!(plain.kind, Kind::PlainSea);
-    assert!(Rc::ptr_eq(plain.goal.borrow().as_ref().unwrap(), &g));
-    assert!(plain.bounded_goal.borrow().is_none());
+    assert!(Arc::ptr_eq(plain.goal.lock().unwrap().as_ref().unwrap(), &g));
+    assert!(plain.bounded_goal.lock().unwrap().is_none());
     assert_eq!(bounded.kind, Kind::BoundedSpace);
-    assert!(Rc::ptr_eq(bounded.bounded_goal.borrow().as_ref().unwrap(), &g));
+    assert!(Arc::ptr_eq(bounded.bounded_goal.lock().unwrap().as_ref().unwrap(), &g));
     // a plain modifier is no bounded one: the bounded goal's attach gets none
-    let other = Rc::new(RefCell::new(EeAStarPathGoalRec::new()));
+    let other = Arc::new(Mutex::new(EeAStarPathGoalRec::new()));
     assert!(plain.attach(&other, false));
-    assert!(Rc::ptr_eq(plain.goal.borrow().as_ref().unwrap(), &other));
+    assert!(Arc::ptr_eq(plain.goal.lock().unwrap().as_ref().unwrap(), &other));
     assert!(!plain.attach(&other, true));
     assert!(bounded.attach(&other, true));
-    assert!(Rc::ptr_eq(bounded.goal.borrow().as_ref().unwrap(), &other));
-    assert!(Rc::ptr_eq(bounded.bounded_goal.borrow().as_ref().unwrap(), &other));
+    assert!(Arc::ptr_eq(bounded.goal.lock().unwrap().as_ref().unwrap(), &other));
+    assert!(Arc::ptr_eq(bounded.bounded_goal.lock().unwrap().as_ref().unwrap(), &other));
 }
 
 #[test]
@@ -79,16 +79,16 @@ fn the_attackable_modifier_moves_the_goal_onto_a_node_in_range() {
     let mut goal = EeAStarPathGoalRec::new();
     goal.destination = EePoint { x: 10, y: 10 };
     goal.goal = EePoint { x: 10, y: 10 };
-    let g = Rc::new(RefCell::new(goal));
+    let g = Arc::new(Mutex::new(goal));
     let m = new(Kind::Attackable { unit: 0, target: 0, range_squared: 9.0 });
     m.attach(&g, false);
     m.attach(&g, true);
     assert!(m.check_node(None));
     assert!(!m.check_node(Some((14, 10))), "16 is out of range");
-    assert_eq!(g.borrow().destination, EePoint { x: 10, y: 10 });
+    assert_eq!(g.lock().unwrap().destination, EePoint { x: 10, y: 10 });
     assert!(m.check_node(Some((13, 10))), "9 is in range");
-    assert_eq!(g.borrow().destination, EePoint { x: 13, y: 10 });
-    assert_eq!(g.borrow().goal, EePoint { x: 13, y: 10 });
+    assert_eq!(g.lock().unwrap().destination, EePoint { x: 13, y: 10 });
+    assert_eq!(g.lock().unwrap().goal, EePoint { x: 13, y: 10 });
     // the plain bounded ones only test for the end
     let s = new(Kind::BoundedSea);
     assert!(s.check_node(None));
@@ -124,4 +124,24 @@ fn the_saved_route_planners_come_back() {
         let s = EePathSavedGraph { modifier: kind, ..Default::default() };
         assert_eq!(from_saved(&s).map(|m| m.kind), want);
     }
+}
+
+#[test]
+fn a_modifier_unregisters_without_borrowing_the_world_again() {
+    let m = new(Kind::WallsDoNotBlock);
+    let key = handle(&m);
+    let registry = world_view::read_world(|world| world.path_modifiers.0.clone());
+    assert!(registry.lock().unwrap().contains_key(&key));
+    world_view::write_world(|_| drop(m));
+    assert!(!registry.lock().unwrap().contains_key(&key));
+    assert!(lookup(key).is_none());
+}
+
+#[test]
+fn a_different_world_cannot_resolve_a_live_modifier() {
+    let m = new(Kind::StormRain);
+    let key = handle(&m);
+    let other = crate::World::new();
+    assert!(!other.path_modifiers.0.lock().unwrap().contains_key(&key));
+    assert!(Arc::ptr_eq(&lookup(key).unwrap(), &m));
 }

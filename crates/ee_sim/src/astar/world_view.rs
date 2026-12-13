@@ -22,7 +22,7 @@ use crate::astar::objects;
 use crate::astar::search_note;
 use crate::world::{MapView, TileView, UnitView, WorldRead, WorldView};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::Ordering;
 
 // ---- the C++ facts
 
@@ -58,34 +58,31 @@ use cpp::*;
 /// A view of the world: `map` the search's map (an `EEMap*`), `quiet` a modifier's view whose answers are not noted.
 #[derive(Clone, Copy, Debug)]
 pub struct EeAStarWorldView {
-    pub map: *mut c_void,
+    pub map: u64,
     pub quiet: bool,
 }
 
 impl Default for EeAStarWorldView {
     fn default() -> Self {
-        Self { map: std::ptr::null_mut(), quiet: true }
+        Self { map: 0, quiet: true }
     }
 }
-
-/// The continent manager's record (`&gContinentManager.mRecord`), registered once.
-static CM_RECORD: AtomicPtr<EeAStarCmRecord> = AtomicPtr::new(std::ptr::null_mut());
 
 /// Registers the continent manager's record the views read (EEAIRegisterContinentState).
 ///
 /// # Safety
 /// `r` the global manager's record, live for the program.
 pub fn ee_astar_world_view_set_manager(r: *mut EeAStarCmRecord) {
-    CM_RECORD.store(r, Ordering::Release);
+    write_world(|world| *world.continent_record.get_mut() = r);
 }
 
 /// The registered record to change (null before it is registered).
 pub fn cm_ptr() -> *mut EeAStarCmRecord {
-    CM_RECORD.load(Ordering::Acquire)
+    read_world(|world| world.continent_record.load(Ordering::Relaxed))
 }
 
 pub fn cm() -> Option<&'static EeAStarCmRecord> {
-    let p = CM_RECORD.load(Ordering::Acquire);
+    let p = cm_ptr();
     // SAFETY: a live record of this type (host contract, unverified: census-laundering.md)
     (!p.is_null()).then(|| unsafe { &*p })
 }
@@ -274,7 +271,7 @@ fn note_bool(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg: i3
 }
 
 fn map<'t>(t: &'t WorldRead, v: &EeAStarWorldView) -> Option<MapView<'t>> {
-    if v.map.is_null() {
+    if v.map == 0 {
         return None;
     }
     world_map(t)

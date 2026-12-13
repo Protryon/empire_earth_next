@@ -380,3 +380,40 @@ fn loaded_searches_go_first() {
     assert_eq!(m.node(m.paths[0]).unit, 2);
     assert_eq!(m.node(m.paths[0]).tile, (7, 7));
 }
+
+#[test]
+fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
+    install(|op, _| panic!("unexpected game host operation {op}"));
+    call(PathCall::AddPending { unit: 3, tile: (1, 2) });
+    crate::astar::request::await_request(
+        27,
+        Box::new(|handle| {
+            assert_eq!(handle, 0);
+            let before = with_manager(|m, _| m.pending.len());
+            assert_eq!(before, Some(1));
+            call(PathCall::AddPending { unit: 4, tile: (5, 6) });
+        }),
+    );
+    crate::astar::request::ee_path_resolve_graph_searches();
+    let pending = with_manager(|m, _| m.pending.iter().map(|p| (p.unit, p.x, p.y)).collect::<Vec<_>>()).unwrap();
+    assert_eq!(pending, vec![(3, 1, 2), (4, 5, 6)]);
+}
+
+#[test]
+fn nested_manager_calls_restore_the_queues_on_unwind() {
+    install(|_, _| 0);
+    let result = std::panic::catch_unwind(|| {
+        with_manager(|m, _| {
+            m.lcc = 7;
+            m.during_callback(|| {
+                with_manager(|inner, _| {
+                    assert_eq!(inner.lcc, 7);
+                    inner.lcc = 13;
+                    panic!("host unwound");
+                });
+            });
+        });
+    });
+    assert!(result.is_err());
+    assert_eq!(with_manager(|m, _| m.lcc), Some(13));
+}
