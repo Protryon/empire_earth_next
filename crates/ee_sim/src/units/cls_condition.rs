@@ -167,6 +167,16 @@ pub struct CondUnit {
 pub trait CondHost {
     /// a unit's snapshot
     fn unit_snap(&mut self, obj: u64) -> CondUnit;
+    /// Resolve the active or state goal and its flags together when the host
+    /// owns both records. Replay hosts retain the original operation order.
+    fn goal_info(&mut self, unit: u64, state: bool) -> Option<Goal> {
+        let obj = ask(self, EE_UNITS_COND_GOAL, unit, 0, i64::from(state)) as u64;
+        if obj == 0 {
+            return None;
+        }
+        let info = ask(self, EE_UNITS_COND_GOAL_INFO, unit, obj, 0);
+        Some(Goal { obj, kind: (info & 0xff) as u32, b1c: info & 0x100 != 0, forced: info & 0x200 != 0 })
+    }
     /// a class object's record
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields;
     /// unit `a`'s location (`mPhysicalModel.GetLocation()`'s x, y, z)
@@ -333,11 +343,33 @@ const MEMBER_PASSER_NEAR: i64 = 4;
 
 /// A goal's kind and flags (`EE_UNITS_COND_GOAL_INFO`).
 #[derive(Clone, Copy, Debug)]
-struct Goal {
+pub struct Goal {
     obj: u64,
     kind: u32,
     b1c: bool,
     forced: bool,
+}
+
+impl Goal {
+    #[cfg(not(test))]
+    pub(crate) fn is_unforced_location(self) -> bool {
+        self.kind == GOAL_LOCATION && !self.forced
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn flags(self) -> i64 {
+        i64::from(self.kind) | (i64::from(self.b1c) << 8) | (i64::from(self.forced) << 9)
+    }
+
+    pub(crate) fn from_world(world: &crate::World, obj: u64) -> Self {
+        let Some(goal) = world.goals().get_raw(obj) else {
+            return Self { obj, kind: 0, b1c: false, forced: false };
+        };
+        let kind = u32::from(goal.kind);
+        let forced =
+            kind == GOAL_LOCATION && matches!(&goal.state, crate::world::GoalKind::Location(l) if l.forced_move);
+        Self { obj, kind, b1c: goal.b1c, forced }
+    }
 }
 
 /// The unit, its class (the `this` the body ran on) and the event.
@@ -365,12 +397,7 @@ fn ask_f<H: CondHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64, c: i64, d: i6
 }
 
 fn goal<H: CondHost + ?Sized>(h: &mut H, unit: u64, state: bool) -> Option<Goal> {
-    let obj = ask(h, EE_UNITS_COND_GOAL, unit, 0, i64::from(state)) as u64;
-    if obj == 0 {
-        return None;
-    }
-    let info = ask(h, EE_UNITS_COND_GOAL_INFO, unit, obj, 0);
-    Some(Goal { obj, kind: (info & 0xff) as u32, b1c: info & 0x100 != 0, forced: info & 0x200 != 0 })
+    h.goal_info(unit, state)
 }
 
 /// A unit's records (the complex unit's, the unit's and its class's).

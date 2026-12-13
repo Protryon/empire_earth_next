@@ -416,3 +416,19 @@ fn the_waypoint_and_location_statements_are_the_hosts() {
     m.set(EE_UNITS_COND_TILE, UNIT, 0, 0, i64::from(TERRAIN_SPACE));
     assert_eq!(answer(&mut m, TRIGGER_UNIT_HIT_SPACE), 1);
 }
+
+#[test]
+fn goal_snapshot_requires_a_live_location_for_the_forced_flag() {
+    let mut world = crate::World::new();
+    let id = world.goals_mut().alloc(GOAL_LOCATION as u8, true, 0);
+    let raw = id.to_raw();
+    let location = crate::units::location::EeUnitsLocationGoal { forced_move: true, ..Default::default() };
+    world.goals_mut().set_kind_state(raw, crate::world::GoalKind::Location(location));
+    let g = Goal::from_world(&world, raw);
+    assert_eq!((g.obj, g.kind, g.b1c, g.forced), (raw, GOAL_LOCATION, true, true));
+    world.goals_mut().get_mut(id).unwrap().kind = GOAL_ATTACK_UNIT as u8;
+    assert!(!Goal::from_world(&world, raw).forced);
+    world.goals_mut().remove(id);
+    let g = Goal::from_world(&world, raw);
+    assert_eq!((g.obj, g.kind, g.b1c, g.forced), (raw, 0, false, false));
+}
