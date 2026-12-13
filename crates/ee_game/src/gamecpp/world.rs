@@ -44,9 +44,8 @@ const LOAD_EFFECTS: [i64; 8] = [0xb8, 0xb9, 0xba, 0xbc, 0x56, 0x60, 0x62, 0xd2];
 const UNLOAD_EFFECTS: [i64; 8] = [0xb8, 0xb9, 0xba, 0xbc, 0x60, 0x62, 0xd2, 0x56];
 /// `kSoundButton1`, `kSoundButton2`.
 const BUTTON_SOUNDS: [i64; 2] = [0x207, 0x208];
-/// `kUnitTypePathPoint`, `kUnitTypeTownCenter`.
+/// `kUnitTypePathPoint`.
 const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
-const UNIT_TYPE_TOWN_CENTER: u32 = 0x23;
 /// `kSlotNone`.
 const SLOT_NONE: u8 = 0xff;
 /// The load progress steps (a unit-local .rdata block of the original).
@@ -170,10 +169,6 @@ fn map_size(m: P) -> i32 {
 fn map_players(m: P) -> i64 {
     // SAFETY: as map_size
     super::map::rts(m).mU19561C as i64
-}
-
-fn complex(u: P) -> P {
-    crate::gamecpp::records::complex_of(u)
 }
 
 fn unit_class(u: P) -> P {
@@ -309,11 +304,16 @@ fn unload_foundations(pl: P) {
 fn kill_units(pl: P) {
     let mut u = pobj(pl).mFirstUnit.raw();
     while u != 0 {
-        let next = next_unit(u);
-        let cx = complex(u);
-        if cx != 0 {
-            ee_sim::units::u12a_small::clear_collision_state(super::records::cx(cx));
-        }
+        // Get the successor before killing this unit unlinks it.
+        let next = super::records::with_units_mut(|units| {
+            let unit = units.get_by_handle(u as u64).expect("live player unit");
+            let next = units.handle_of_opt(unit.rts.mNext) as P;
+            let complex = unit.unit.mComplexUnit;
+            if let Some(cx) = complex.and_then(|id| units.get_mut(id)) {
+                ee_sim::units::u12a_small::clear_collision_state(&mut cx.complex);
+            }
+            next
+        });
         crate::gamecpp::gameops_direct::un_kill(u, &[0, 0, 0], &[]);
         rts_kill_unit(pl, u);
         u = next;
@@ -339,18 +339,25 @@ fn load_unit_media(pl: P, button_player_of_unit: bool) {
             i64::from(super::is_foundation(u)),
         );
         let class = unit_class(u);
-        if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 && cf(complex(u)).mIsBuilt == true
-        {
-            let owner = if button_player_of_unit {
-                crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize
-            } else {
-                pl
-            };
-            super::player_class_media(
-                owner,
-                ucf(unit_class(u)).mUnitType as i32,
-                ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
-            );
+        if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
+            let buttons = super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
+                if !world.units().get(unit.unit.mComplexUnit?)?.complex.mIsBuilt {
+                    return None;
+                }
+                let owner = if button_player_of_unit {
+                    unit.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P)
+                } else {
+                    pl
+                };
+                Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType as i32))
+            });
+            if let Some((owner, kind)) = buttons {
+                super::player_class_media(
+                    owner,
+                    kind,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS,
+                );
+            }
         }
         u = next_unit(u);
     }
@@ -1357,14 +1364,19 @@ pub fn ee_gamecpp_world_rebuild_active(w: *mut c_void) {
     active_clear();
     let mut u = super::app_direct::world_first_unit(crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize);
     while u != 0 {
-        let cx = complex(u);
-        let skip = cx == 0
-            || crate::gamecpp::records::cx(cx).mPreviousPart.is_some()
-            || rts(cx).mTileX == -10000
-            || ucf(unit_class(cx)).mUnitType == UNIT_TYPE_PATH_POINT
-            || (ucf(unit_class(u)).mIsInactive && !(uf(cx).mHitPoints <= 0));
-        if !skip {
-            ee_sim::app::active_ffi::ee_app_active_start(rts(cx).mUnitID as u32);
+        let active = super::records::read_unit(super::records::UnitKey::Handle(u), |world, unit| {
+            let cx = world.units().get(unit.unit.mComplexUnit?)?;
+            if cx.complex.mPreviousPart.is_some()
+                || cx.rts.mTileX == -10000
+                || world.class(cx.unit.mUnitClass?)?.fields.mUnitType == UNIT_TYPE_PATH_POINT
+                || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
+            {
+                return None;
+            }
+            Some((cx.as_handle() as P, cx.rts.mUnitID))
+        });
+        if let Some((cx, id)) = active {
+            ee_sim::app::active_ffi::ee_app_active_start(id);
             crate::gamecpp::unit_reference(cx);
             crate::gamecpp::unit_reference(cx);
         }
@@ -1416,47 +1428,82 @@ fn world_notify_loaded(w: P, major: u32, minor: u32) {
     }
 }
 
+/// Locate the insertion point from the current neighbours. Resorting
+/// stops between equal keys; fresh placements stop before the next equal
+/// key. The chain head is a sentinel, never a unit.
+fn resort_after(units: &ee_sim::world::unit::Units, head: P, x: i32, prev: P, mut next: P) -> P {
+    let mut at = if prev == head { next } else { prev };
+    if next == 0 {
+        next = prev;
+    }
+    while next != 0 && at != head {
+        let left = units.get_by_handle(at as u64).expect("live left neighbour");
+        if left.rts.mTileX > x {
+            next = at;
+            at = left.tile_node.expect("linked neighbour").prev;
+        } else {
+            let right = units.get_by_handle(next as u64).expect("live right neighbour");
+            if right.rts.mTileX >= x {
+                break;
+            }
+            at = next;
+            next = right.tile_node.expect("linked neighbour").next;
+        }
+    }
+    at
+}
+
+fn place_after(units: &ee_sim::world::unit::Units, head: P, first: P, mut at: P, x: i32) -> P {
+    let mut next = first;
+    if at == 0 {
+        at = head;
+    } else {
+        let anchor = units.get_by_handle(at as u64).expect("live creator");
+        match x.cmp(&anchor.rts.mTileX) {
+            std::cmp::Ordering::Equal => return at,
+            std::cmp::Ordering::Less => {
+                at = anchor.tile_node.expect("linked creator").prev;
+                while at != head {
+                    let u = units.get_by_handle(at as u64).expect("live previous unit");
+                    if x >= u.rts.mTileX {
+                        break;
+                    }
+                    at = u.tile_node.expect("linked unit").prev;
+                }
+                return at;
+            }
+            std::cmp::Ordering::Greater => next = anchor.tile_node.expect("linked creator").next,
+        }
+    }
+    while next != 0 {
+        let u = units.get_by_handle(next as u64).expect("live next unit");
+        if x <= u.rts.mTileX {
+            break;
+        }
+        at = next;
+        next = u.tile_node.expect("linked unit").next;
+    }
+    at
+}
+
 /// EEWorld::ResortUnit: the unit moved to its place in the world's list, sorted by tile x.
 pub fn ee_gamecpp_world_resort(u: *mut c_void) {
-    let cx = complex(u as P);
-    if cx == 0 {
+    let Some((cx, link)) = super::records::with_units(|units| {
+        let id = units.get_by_handle(u as u64)?.unit.mComplexUnit?;
+        let complex = units.get(id)?;
+        Some((complex.as_handle() as P, complex.tile_node?))
+    }) else {
         return;
-    }
-    let prev = tile_prev(cx);
-    let dummy = super::app_direct::dummy_head(prev);
-    let mut next = tile_next(cx);
-    if dummy != 0 && next == 0 {
+    };
+    let head = super::app_direct::world_units_head(super::records::g_world());
+    if link.prev == head && link.next == 0 {
         return;
     }
     direct::unlink(cx);
-    let mut at;
-    if dummy != 0 {
-        at = next;
-    } else {
-        at = prev;
-        if next == 0 {
-            next = prev;
-        }
-    }
-    let x = rts(cx).mTileX;
-    let mut stop: P = 0;
-    while next != 0 {
-        // one bracket test (the unit's x between at's and next's), then a step back or forward
-        if rts(at).mTileX <= x && rts(next).mTileX >= x {
-            break;
-        }
-        if rts(at).mTileX > x {
-            next = at;
-            at = tile_prev(at);
-            stop = super::app_direct::dummy_head(at);
-        } else {
-            at = next;
-            next = tile_next(next);
-        }
-        if stop != 0 {
-            break;
-        }
-    }
+    let at = super::records::with_units(|units| {
+        let x = units.get_by_handle(cx as u64).expect("live moving unit").rts.mTileX;
+        resort_after(units, head, x, link.prev, link.next)
+    });
     crate::gamecpp::sim_calls::unit_link(cx, at);
 }
 
@@ -1569,31 +1616,9 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
                 );
             }
         }
-        if at == 0 {
-            let mut head = super::app_direct::world_units_head(w);
-            let mut node = super::app_direct::world_first_unit(w);
-            while node != 0 && x > rts(node).mTileX {
-                head = node;
-                node = tile_next(node);
-            }
-            at = head;
-        } else if x != rts(at).mTileX {
-            if x < rts(at).mTileX {
-                at = tile_prev(at);
-                let mut done = false;
-                while !done {
-                    if super::app_direct::dummy_head(at) == 0 && x < rts(at).mTileX {
-                        at = tile_prev(at);
-                    } else {
-                        done = true;
-                    }
-                }
-            } else {
-                while tile_next(at) != 0 && x > rts(tile_next(at)).mTileX {
-                    at = tile_next(at);
-                }
-            }
-        }
+        let head = super::app_direct::world_units_head(w);
+        let first = super::app_direct::world_first_unit(w);
+        let at = super::records::with_units(|units| place_after(units, head, first, at, x));
         crate::gamecpp::sim_calls::unit_link(u, at);
         if uf(u).mHitPoints > 0 && cf(u).mIsCollidable != 0 {
             direct::cu_body(ee_sim::units::cu_world::EE_UNITS_CU_DO_CLEAR_CONTACTS, u);
@@ -1606,7 +1631,6 @@ pub fn ee_gamecpp_world_place_queued(w: *mut c_void) {
 /// holder; the local view switched to it when it takes the local slot.
 pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, name: *mut c_void) {
     let world = crate::gamecpp::gameops_direct::world_addr(0, &[], &[]) as usize;
-    let mut selected: P = 0;
     let old = ee_gamecpp_world_player_by_slot(world as *mut c_void, slot) as P;
     let old_name = super::str_new();
     let index = player_index as u32;
@@ -1624,15 +1648,8 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
         super::human_set_name(pl, name as P);
     }
     if prts(pl).mSlot == prts(super::records::world_current_player(world)).mSlot {
-        let mut u = pobj(player(world, index)).mFirstUnit.raw();
-        while u != 0 && ucf(unit_class(u)).mUnitType != UNIT_TYPE_TOWN_CENTER {
-            let cx = complex(u);
-            if super::records::unit_tile(u) != 0 || (cx != 0 && crate::gamecpp::records::cx(cx).mContainer.is_some()) {
-                selected = u;
-            }
-            u = next_unit(u);
-        }
-        let _ = selected;
+        // The old scan only assigned an unused local. No unit is selected
+        // on a slot transfer; refresh the local player's UI directly.
         wf(world).mCurrentPlayer = index as i32;
         super::minimap::ee_gamecpp_minimap_redraw();
         super::minimap::ee_gamecpp_minimap_refresh();
@@ -1750,6 +1767,30 @@ fn ui_post_pause_information(paused: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_and_resort_keep_the_original_equal_x_order() {
+        use ee_sim::world::unit::{RtsUnitLink, Unit, Units};
+        let mut units = Units::new();
+        let head = 1;
+        let [a, b, c] = [10, 20, 30].map(|x| {
+            let mut unit = Unit::new(true);
+            unit.rts.mTileX = x;
+            units.insert(Box::new(unit), false).1 as P
+        });
+        for (prev, current, next) in [(head, a, b), (a, b, c), (b, c, 0)] {
+            units.get_by_handle_mut(current as u64).unwrap().tile_node = Some(RtsUnitLink { prev, next });
+        }
+        assert_eq!(place_after(&units, head, a, 0, 20), a);
+        assert_eq!(place_after(&units, head, a, b, 20), b);
+        assert_eq!(place_after(&units, head, a, c, 20), b);
+        assert_eq!(place_after(&units, head, a, b, 5), head);
+        assert_eq!(place_after(&units, head, a, a, 35), c);
+        assert_eq!(resort_after(&units, head, 20, a, b), a);
+        assert_eq!(resort_after(&units, head, 20, b, c), b);
+        assert_eq!(resort_after(&units, head, 5, c, 0), head);
+        assert_eq!(resort_after(&units, head, 35, head, a), c);
+    }
 
     #[test]
     fn screen_projection_centers_the_view_and_inverts_vertical_motion() {

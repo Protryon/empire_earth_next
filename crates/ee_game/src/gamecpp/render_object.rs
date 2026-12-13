@@ -1302,11 +1302,12 @@ fn fill_ghost_records() {
 /// The unit picker's and the drawn set's questions of IsUnitDrawn (ee_gfx fill.rs, walk.rs).
 struct DrawnAsk<'a> {
     unit: P,
+    scale: f32,
     drawn: &'a mut BTreeSet<P>,
 }
 
 fn drawn_ask<'a>(ask: *mut c_void) -> &'a mut DrawnAsk<'a> {
-    // SAFETY: the DrawnAsk of is_unit_drawn's call
+    // SAFETY: the DrawnAsk of drawn_unit's call
     super::records::at_head_mut(ask as usize, 0)
 }
 
@@ -1316,8 +1317,9 @@ fn drawn_first(ask: *mut c_void) -> bool {
 }
 
 fn drawn_complex(ask: *mut c_void) -> bool {
-    let cx = super::records::complex_of(drawn_ask(ask).unit);
-    let (placed, volumes) = super::records::with_unit(cx, |u| {
+    let (placed, volumes) = super::records::with_units(|units| {
+        let owner = units.get_by_handle(drawn_ask(ask).unit as u64).expect("live drawn unit");
+        let u = units.get(owner.unit.mComplexUnit.expect("complex unit")).expect("live complex part");
         let pm = &u.physical_model;
         let placed = ee_render::model_cache::PlacedModel {
             location: pm.location,
@@ -1346,13 +1348,17 @@ fn drawn_model(ask: *mut c_void, x: f32, y: f32) -> bool {
     let model =
         ee_render::gfx::effect_reads::Gobj(crate::gamecpp::gameops_direct::un_get_model(unit, &[], &[]) as usize)
             .model(0);
-    let stats = super::records::with_unit(unit, |u| ee_sim::ids::StatsHandle::opt_raw(u.unit.mStats));
-    model_in_view(model, &t, super::records::stats(stats).mScale)
+    model_in_view(model, &t, drawn_ask(ask).scale)
+}
+
+struct DrawnUnit {
+    tree: bool,
+    complex: bool,
 }
 
 /// EERenderObject::IsUnitDrawn: the unit is seen by the current player (or the free camera) and in the view; a unit
 /// whose footprint spans several tiles counts once (`drawn`).
-fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_camera: bool) -> bool {
+fn drawn_unit(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_camera: bool) -> Option<DrawnUnit> {
     let (units, objects) = (unit_count(), object_count());
     let facts = crate::sim_world::with_world(|w| {
         let u = ee_sim::world::UnitView::from_world_handle(w, unit as u64).expect("a unit");
@@ -1360,7 +1366,7 @@ fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
         let p = ee_sim::world::PlayerView::from_world_handle(w, player as u64).expect("a player");
         ee_render::gfx::fill::unit_drawn_facts(w, u, t, p, free_camera, units, objects)
     });
-    let mut ask = DrawnAsk { unit, drawn };
+    let mut ask = DrawnAsk { unit, drawn, scale: facts.scale };
     let mut host = EeGfxDrawnHost {
         context: core::ptr::from_mut(&mut ask).cast(),
         first_drawn: drawn_first,
@@ -1368,6 +1374,7 @@ fn is_unit_drawn(unit: P, tile: P, drawn: &mut BTreeSet<P>, player: P, free_came
         model_in_view: drawn_model,
     };
     ee_render::gfx::walk::unit_drawn(&facts, &mut host)
+        .then_some(DrawnUnit { tree: facts.is_tree, complex: facts.has_complex })
 }
 
 /// EERenderObject::FillRenderLists: the frame's render lists: the pools reset, the units picked, the visible tiles
@@ -1464,9 +1471,11 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                     }
                 });
                 loop {
-                    if is_unit_drawn(unit, tile, &mut drawn, player, free_camera) && !super::picker::contains(unit) {
-                        if !super::unit_class_of(unit).mIsTree {
-                            if crate::gamecpp::records::un(unit).mComplexUnit.is_some() {
+                    if let Some(visible) = drawn_unit(unit, tile, &mut drawn, player, free_camera)
+                        .filter(|_| !super::picker::contains(unit))
+                    {
+                        if !visible.tree {
+                            if visible.complex {
                                 count += 1.0;
                             }
                             let idx = unit_count();
@@ -1499,18 +1508,26 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         continue;
                     }
                     let unit = crate::gamecpp::records::dop::unit(d);
-                    if crate::gamecpp::gameops_direct::un_tile_node(unit, &[], &[]) as usize != 0
-                        && super::records::with_unit(super::records::complex_of(unit), |u| u.complex.mIsFoundation)
-                        && crate::gamecpp::records::dop::player(d) != player
-                    {
+                    let (foundation, large, tree, obstacle) =
+                        super::records::read_unit(super::records::UnitKey::Handle(unit), |world, u| {
+                            let class = &world.class(u.unit.mUnitClass?)?.fields;
+                            let foundation = u.rts.mTileNode.is_some()
+                                && u.unit
+                                    .mComplexUnit
+                                    .and_then(|id| world.units().get(id))
+                                    .is_some_and(|cx| cx.complex.mIsFoundation);
+                            Some((foundation, class.mTileSize > 1, class.mIsTree, class.mIsObstacle))
+                        })
+                        .expect("live remembered unit");
+                    if foundation && dop::player(d) != player {
                         continue;
                     }
-                    if super::unit_class_of(unit).mTileSize > 1 && !doppelgangers.insert(d) {
+                    if large && !doppelgangers.insert(d) {
                         continue;
                     }
-                    if !super::unit_class_of(unit).mIsTree {
+                    if !tree {
                         let out = unit_at(unit_count() as usize) as P;
-                        let map = i64::from(super::unit_class_of(unit).mIsObstacle);
+                        let map = i64::from(obstacle);
                         fill_doppelganger_unit(d, out, map, x, y, &info);
                     } else {
                         let out = object_at(object_count() as usize) as P;

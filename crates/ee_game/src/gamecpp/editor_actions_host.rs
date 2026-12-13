@@ -378,10 +378,7 @@ pub(crate) fn seax(
             0
         }
         EE_SCREENS_SEAX_T_FROM_LOCATION => {
-            let loc = rec::with_units(|units| {
-                let cid = units.get_by_handle(p as u64).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
-                units.get(cid).expect("live complex unit").physical_model.location
-            });
+            let loc = rec::complex_location(p as usize);
             SEAX.with(|s| s.borrow_mut().t = loc);
             0
         }

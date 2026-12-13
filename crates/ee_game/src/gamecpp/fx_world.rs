@@ -115,11 +115,11 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn unit_damaged(u: u64) {
-    let (cid, cx) = super::records::with_units(|units| {
-        let unit = units.get_by_handle(u).expect("live unit");
-        (unit.unit.mUnitClass, units.handle_of_opt(unit.unit.mComplexUnit))
-    });
-    let cls = crate::gamecpp::records::class_handle(cid) as u64;
+    let (cls, cx) = super::records::read_unit(super::records::UnitKey::Handle(u as P), |world, unit| {
+        let cls = unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |class| class.as_handle());
+        Some((cls, world.units().handle_of_opt(unit.unit.mComplexUnit)))
+    })
+    .expect("live effect unit");
     ee_sim::units::cls_status_host::ee_units_st_unit_damaged(cls, cx);
 }
 fn loading_saved_game() -> bool {
@@ -192,23 +192,15 @@ fn ask_effect_unit(ask: P) -> u64 {
     super::records::ref_of(effect).unit
 }
 
-/// The complex unit of an effect's unit handle within an already-held `Units` borrow.
-fn unit_complex_in(units: &ee_sim::world::unit::Units, unit: u64) -> u64 {
-    let uid = super::records::unit_id_in(units, unit).expect("live effect unit");
-    units.handle_of_opt(units.get(uid).expect("live effect unit").unit.mComplexUnit)
-}
-
 /// The complex unit of an answer's effect's unit.
 fn ask_complex(ask: *mut c_void) -> P {
-    let unit = ask_effect_unit(ask as P);
-    super::records::with_units(|units| unit_complex_in(units, unit) as P)
+    super::records::complex_of(ask_effect_unit(ask as P) as P)
 }
 
 fn farm_set_variant(ask: *mut c_void, variant: i32) {
     let unit = ask_effect_unit(ask as P);
     super::records::with_units_mut(|units| {
-        let cx = unit_complex_in(units, unit);
-        let cx_id = super::records::unit_id_in(units, cx).expect("live complex unit");
+        let cx_id = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
         units.get_mut(cx_id).expect("live complex unit").complex.mCloaked = variant as u32;
     });
 }
@@ -243,11 +235,10 @@ fn area_effect(ask: *mut c_void, kind: i32, x: f32, y: f32, player: u32) -> bool
 }
 fn area_effects(ask: *mut c_void) -> i32 {
     let unit = ask_effect_unit(ask as P);
-    super::records::with_units(|units| {
-        let cx = unit_complex_in(units, unit);
-        let cx_id = super::records::unit_id_in(units, cx).expect("live complex unit");
-        units.get(cx_id).expect("live complex unit").complex.mNumAreaEffects as i32
+    super::records::read_unit(super::records::UnitKey::Handle(unit as P), |world, u| {
+        Some(world.units().get(u.unit.mComplexUnit?)?.complex.mNumAreaEffects as i32)
     })
+    .expect("live complex unit")
 }
 fn glow_rows(_: *mut c_void) -> u32 {
     super::gfxops_direct::glow_rows()

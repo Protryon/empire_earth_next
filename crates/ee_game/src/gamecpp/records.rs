@@ -489,6 +489,12 @@ pub fn unit_tile(u: P) -> P {
     .unwrap_or(0)
 }
 
+/// Snapshot the complex part's transform for placement and aiming.
+pub(crate) fn complex_location(unit: P) -> ee_base::math::types::GeTransformation {
+    read_unit(UnitKey::Handle(unit), |world, u| Some(world.units().get(u.unit.mComplexUnit?)?.physical_model.location))
+        .expect("live complex unit")
+}
+
 /// `unit->mComplexUnit->mUnitClass` resolved via the `Units` arena.
 pub fn unit_complex_class(unit: P) -> P {
     read_unit(UnitKey::Handle(unit), |world, unit| {
