@@ -845,7 +845,7 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_START_FANATICISM => {
             let time = crate::units::cu_view::game_time() as i32 as u32;
             let cloaked = time.wrapping_add(world_long(W::kWorldFanaticism as u32) as u32);
-            with_unit_mut(unit, |u| u.complex.mCloaked = cloaked);
+            UnitEdit::Cloaked(cloaked).apply(unit);
             0
         }
         // gPhysics->GetRandom(b, c) (floats: Generate() * (max - min) + min)
