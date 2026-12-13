@@ -17,6 +17,8 @@ use crate::combat::damage::EeCombatDamageCall;
 /// EEIsSeenBy's footprint tiles.
 #[derive(Clone, Debug, Default)]
 pub struct QueryContext {
+    #[cfg(test)]
+    pub(crate) fixture: Option<Box<crate::combat::world::tests::World>>,
     pub unit: u64,
     pub goal: u64,
     pub class: u64,

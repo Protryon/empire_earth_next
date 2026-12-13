@@ -660,12 +660,31 @@ pub const EE_COMBAT_Q_ID: i32 = 45;
 /// players' tables; the other reads go to the host (and these too when there is no record: no object, or a test's
 /// store without it).
 pub struct Stored<'a, H: QueryHost> {
+    #[cfg(test)]
+    world: Option<&'a crate::World>,
     pub host: &'a mut H,
 }
 
 impl<'a, H: QueryHost> Stored<'a, H> {
     pub fn new(host: &'a mut H) -> Self {
-        Stored { host }
+        Stored {
+            host,
+            #[cfg(test)]
+            world: None,
+        }
+    }
+
+    #[cfg(test)]
+    fn with_world(host: &'a mut H, world: &'a crate::World) -> Self {
+        Self { host, world: Some(world) }
+    }
+
+    fn read_records<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        store::read_records(
+            #[cfg(test)]
+            self.world,
+            f,
+        )
     }
 }
 
@@ -715,7 +734,7 @@ fn stats_field(s: &EeCombatStoredStats, code: i32, arg: i32) -> u32 {
 
 impl<H: QueryHost> QueryHost for Stored<'_, H> {
     fn read(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> u32 {
-        let value = crate::combat::world_views::read_world(|w| match code {
+        let value = self.read_records(|w| match code {
             // a player object's
             EE_COMBAT_Q_PLAYER_ID => store::player_of_in(w, object).map(|p| p.id),
             EE_COMBAT_Q_ENEMY => {
@@ -739,7 +758,7 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         }
     }
     fn handle(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> EeCombatHandle {
-        let resolved = crate::combat::world_views::read_world(|w| match code {
+        let resolved = self.read_records(|w| match code {
             EE_COMBAT_H_PLAYER => store::unit_of_in(w, object).map(|r| r.player),
             // `GetComplexUnit()`: the unit itself or none from the store; another object from the host
             EE_COMBAT_H_COMPLEX => match store::unit_of_in(w, object).map(|r| r.complex) {
@@ -761,7 +780,8 @@ impl<H: QueryHost> QueryHost for Stored<'_, H> {
         self.host.location(object)
     }
     fn position(&mut self, object: EeCombatHandle) -> Ge3DPoint {
-        if let Some(r) = crate::combat::world_views::read_world(|w| store::unit_of_in(w, object))
+        if let Some(r) = self
+            .read_records(|w| store::unit_of_in(w, object))
             .filter(|r| r.object_kind == EE_COMBAT_STORED_COMPLEX_UNIT)
         {
             return Ge3DPoint {

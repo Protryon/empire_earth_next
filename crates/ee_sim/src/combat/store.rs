@@ -7,6 +7,16 @@ use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::combat::walks::EeCombatHandle;
 
+/// Keep related record lookups on one world borrow. Host tests can provide their own
+/// isolated world without installing a simulation or changing another test's reads.
+pub(super) fn read_records<R>(#[cfg(test)] fixture: Option<&crate::World>, read: impl FnOnce(&crate::World) -> R) -> R {
+    #[cfg(test)]
+    if let Some(world) = fixture {
+        return read(world);
+    }
+    crate::combat::world_views::read_world(read)
+}
+
 /// Fields used by combat queries and goal evaluation.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -102,13 +112,13 @@ pub struct EeCombatStoredPlayer {
 const CRUSADER_FIRST: u64 = 0x2e6;
 const CRUSADER_LAST: u64 = 0x2e9;
 
-/// The record of a unit object in `w` (`None` for 0 or unknown; in unit tests checks the test thread's overrides first).
+/// The record of a unit object in `w` (`None` for 0 or unknown; in unit tests checks the fixture's overrides first).
 pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatStoredUnit> {
     if object == 0 {
         return None;
     }
     #[cfg(test)]
-    if let Some(u) = tests::unit(object) {
+    if let Some(u) = w.combat_records.units.get(&object).copied() {
         return Some(u);
     }
     let u = w.units().get_by_handle(object)?;
@@ -179,7 +189,7 @@ pub fn player_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombat
         return None;
     }
     #[cfg(test)]
-    if let Some(p) = tests::player(object) {
+    if let Some(p) = w.combat_records.players.get(&object).copied() {
         return Some(p);
     }
     if let Some(p) = w.unit_players.get(object) {
@@ -195,7 +205,7 @@ pub fn stats_of_in(w: &crate::World, object: u64) -> Option<EeCombatStoredStats>
         return None;
     }
     #[cfg(test)]
-    if let Some(s) = tests::stats(object) {
+    if let Some(s) = w.combat_records.stats.get(&object).copied() {
         return Some(s);
     }
     let s = crate::units::stats::stats_from_fields(&w.upgrade(object)?.fields);

@@ -134,6 +134,9 @@ pub struct World {
     pub(crate) event_table: crate::scenario::event::EvTable,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
     pub(crate) unit_players: crate::units::players::Players,
+    /// Mock combat records belong to the specific fixture passed to a query.
+    #[cfg(test)]
+    pub(crate) combat_records: crate::combat::store::tests::Records,
     /// Unit plain-state store (moved from `units::store::STORE`).
     pub(crate) unit_store: crate::units::store::Store,
     pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
@@ -241,6 +244,8 @@ impl Default for World {
             cp_deferred_restores: Vec::new(),
             event_table: crate::scenario::event::EvTable::default(),
             unit_players: crate::units::players::Players::new(),
+            #[cfg(test)]
+            combat_records: Default::default(),
             unit_store: crate::units::store::Store::new(),
             unit_diagnostics: Default::default(),
             unit_ids: Default::default(),
@@ -290,6 +295,8 @@ impl World {
         self.cp_timers = crate::cp::timers::State::new();
         self.ai_session.clear();
         self.goals.clear();
+        #[cfg(test)]
+        self.combat_records.clear();
         self.groups.clear();
         self.patrol_groups.clear();
         let _ = self.units.drain_all();
