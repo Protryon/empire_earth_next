@@ -14,6 +14,8 @@ struct Table {
     floats: HashMap<(u32, u64), f32>,
     texts: HashMap<(u32, u64, i64), Vec<u8>>,
     reads: Vec<u32>,
+    made: usize,
+    freed: usize,
 }
 
 impl Table {
@@ -34,19 +36,25 @@ impl CaptureWorld for Table {
         f(&mut self.session)
     }
 
-    fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
+    fn new_file(&mut self) -> EeFsMemFileObj {
+        self.made += 1;
+        EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1))
+    }
+
+    fn finish_file(&mut self, file: EeFsMemFileObj) {
+        drop(file);
+        self.freed += 1;
+    }
+
+    fn save_file(&mut self, kind: CaptureSave, object: u64, file: &mut EeFsMemFileObj, _: EeScenarioCapVersion) -> i64 {
+        self.reads.push(kind as u32);
+        file.state_mut().write(&object.to_le_bytes());
+        0
+    }
+
+    fn read(&mut self, op: u32, p: u64, a: i64, _: i64) -> i64 {
         self.reads.push(op);
-        match op {
-            EE_SCENARIO_CAP_FILE_NEW => p as i64,
-            EE_SCENARIO_CAP_SAVE_TRIGGER..=EE_SCENARIO_CAP_SAVE_GROUPS => {
-                // SAFETY: `a` is the record's memory file (FILE_NEW answers its state)
-                let file = unsafe { &mut *(a as usize as *mut EeFsMemFile) };
-                file.write(&p.to_le_bytes());
-                let _ = b;
-                0
-            }
-            _ => *self.answers.get(&(op, p, a)).unwrap_or(&0),
-        }
+        *self.answers.get(&(op, p, a)).unwrap_or(&0)
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
         *self.floats.get(&(op, p)).unwrap_or(&0.0)
@@ -210,9 +218,7 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     // an empty list: no saves, the empty hash
     assert_eq!(u64::from_le_bytes(d[32..40].try_into().unwrap()), FNV_BASIS);
     // every file made was freed
-    let made = w.reads.iter().filter(|&&o| o == EE_SCENARIO_CAP_FILE_NEW).count();
-    let freed = w.reads.iter().filter(|&&o| o == EE_SCENARIO_CAP_FILE_FREE).count();
-    assert_eq!((made, freed), (7, 7));
+    assert_eq!((w.made, w.freed), (7, 7));
 }
 
 #[test]

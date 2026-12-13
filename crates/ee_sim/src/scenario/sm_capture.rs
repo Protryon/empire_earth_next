@@ -18,7 +18,7 @@ use crate::scenario::fields::{
 };
 use crate::scenario::manager::EeScenarioManagerFields;
 use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-use ee_base::fs::EeFsMemFile;
+use ee_base::fs::{spec::EeFsMemFileObj, EeFsMemFile};
 
 // ---- the reads (`ee_scenariocpp_capture(op, p, a, b)`): `p` an object's address, `a` and `b` numbers; a text is
 // its C string's address; the float reads are `ee_scenariocpp_capture_f(op, p)`'s
@@ -50,9 +50,6 @@ pub const EE_SCENARIO_CAP_SAVE_OBJECT: u32 = 33;
 pub const EE_SCENARIO_CAP_SAVE_AREA: u32 = 34;
 pub const EE_SCENARIO_CAP_SAVE_MANAGER: u32 = 35;
 pub const EE_SCENARIO_CAP_SAVE_GROUPS: u32 = 36;
-/// `new FSMemoryFile(p, false)` over a Rust memory file `p` (an `EeFsMemFile*` the record owns), its `delete`.
-pub const EE_SCENARIO_CAP_FILE_NEW: u32 = 40;
-pub const EE_SCENARIO_CAP_FILE_FREE: u32 = 42;
 // (50, 60, 62, 65 and 68, the manager's and an element's record, went: the records read the scenario store by id)
 /// The manager's `mLastChatText`, `mMediaStrings.GetSection(a)`, `mMessages.size()`, `mTimedEffects`; the camera's
 /// `mKeys.size()` and `mPathIndex`.
@@ -182,8 +179,40 @@ pub enum CaptureText {
     MediaSection(u64, i64),
 }
 
+/// File serializers accepted by the scenario capture host.
+#[repr(u32)]
+#[derive(Clone, Copy)]
+pub enum CaptureSave {
+    Trigger = EE_SCENARIO_CAP_SAVE_TRIGGER,
+    Condition = EE_SCENARIO_CAP_SAVE_CONDITION,
+    Effect = EE_SCENARIO_CAP_SAVE_EFFECT,
+    Object = EE_SCENARIO_CAP_SAVE_OBJECT,
+    Area = EE_SCENARIO_CAP_SAVE_AREA,
+    Manager = EE_SCENARIO_CAP_SAVE_MANAGER,
+    Groups = EE_SCENARIO_CAP_SAVE_GROUPS,
+}
+
 /// The world as the records read it.
 pub trait CaptureWorld {
+    /// The default capture file starts with one 1000-byte block and doubles.
+    fn new_file(&mut self) -> EeFsMemFileObj {
+        EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1))
+    }
+
+    fn save_file(
+        &mut self,
+        kind: CaptureSave,
+        object: u64,
+        file: &mut EeFsMemFileObj,
+        version: EeScenarioCapVersion,
+    ) -> i64 {
+        self.read(kind as u32, object, core::ptr::from_mut(file).expose_provenance() as i64, version)
+    }
+
+    fn finish_file(&mut self, file: EeFsMemFileObj) {
+        drop(file);
+    }
+
     /// Deliver the complete record to this world's capture stream.
     fn commit(&mut self, record: Record) {
         record.commit();
@@ -339,23 +368,22 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         -1
     }
     /// The FNV-1a of a memory file's bytes after `save(file)` (its result returned too).
-    fn saved(&mut self, save: impl FnOnce(&mut Self, u64) -> i64) -> (i64, u64) {
-        // `FSMemoryFile()`'s defaults: 1000-byte blocks, growing by doubling, one block
-        let mut state = Box::new(EeFsMemFile::new(1000, true, 1));
-        let file = self.ptr(EE_SCENARIO_CAP_FILE_NEW, core::ptr::from_mut(&mut *state) as usize as u64, 0);
-        let result = save(self, file);
-        self.rd(EE_SCENARIO_CAP_FILE_FREE, file, 0);
-        (result, fnv(FNV_BASIS, state.contents()))
+    fn saved(&mut self, save: impl FnOnce(&mut Self, &mut EeFsMemFileObj) -> i64) -> (i64, u64) {
+        let mut file = self.w.new_file();
+        let result = save(self, &mut file);
+        let hash = fnv(FNV_BASIS, file.state().contents());
+        self.w.finish_file(file);
+        (result, hash)
     }
     /// `SavedList`: a list's count, the first error and the hash of its elements' Saves.
-    fn saved_list(&mut self, m: u64, count_op: u32, at_op: u32, save_op: u32, version: EeScenarioCapVersion) {
+    fn saved_list(&mut self, m: u64, count_op: u32, at_op: u32, save_op: CaptureSave, version: EeScenarioCapVersion) {
         let n = self.rd(count_op, m, 0);
         let (result, hash) = self.saved(|s, file| {
             let mut result = 0i64;
             for i in 0..n {
                 let e = s.ptr(at_op, m, i);
                 if e != 0 && result == 0 {
-                    result = s.w.read(save_op, e, file as i64, version);
+                    result = s.w.save_file(save_op, e, file, version);
                 }
             }
             result
@@ -365,7 +393,7 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         self.u64(hash);
     }
     fn pending_list(&mut self, m: u64, version: EeScenarioCapVersion) {
-        self.saved_list(m, EE_SCENARIO_CAP_PENDING, EE_SCENARIO_CAP_PENDING_AT, EE_SCENARIO_CAP_SAVE_EFFECT, version);
+        self.saved_list(m, EE_SCENARIO_CAP_PENDING, EE_SCENARIO_CAP_PENDING_AT, CaptureSave::Effect, version);
     }
 }
 
@@ -716,7 +744,7 @@ pub fn effect_world<W: CaptureWorld>(w: &mut W, effect: u64, version: EeScenario
     let e = effect_fields(effect);
     let mut r = R::new(w, b"SMEW");
     r.u32(e.mID as u32);
-    let (result, hash) = r.saved(|s, file| s.w.read(EE_SCENARIO_CAP_SAVE_EFFECT, effect, file as i64, version));
+    let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Effect, effect, file, version));
     r.i32(result as i32);
     r.u64(hash);
     // the world's out-of-synch sums as EE-SIM's --checksum-trace reads them (reads only)
@@ -826,13 +854,13 @@ pub fn saved<W: CaptureWorld>(w: &mut W, m: u64, kind: i32, result: i32, version
     let mut r = R::new(w, b"SMSV");
     r.i32(kind);
     r.i32(result);
-    r.saved_list(m, EE_SCENARIO_CAP_TRIGGERS, EE_SCENARIO_CAP_TRIGGER_AT, EE_SCENARIO_CAP_SAVE_TRIGGER, version);
-    r.saved_list(m, EE_SCENARIO_CAP_CONDITIONS, EE_SCENARIO_CAP_CONDITION_AT, EE_SCENARIO_CAP_SAVE_CONDITION, version);
-    r.saved_list(m, EE_SCENARIO_CAP_EFFECTS, EE_SCENARIO_CAP_EFFECT_AT, EE_SCENARIO_CAP_SAVE_EFFECT, version);
-    r.saved_list(m, EE_SCENARIO_CAP_OBJECTS, EE_SCENARIO_CAP_OBJECT_AT, EE_SCENARIO_CAP_SAVE_OBJECT, version);
-    r.saved_list(m, EE_SCENARIO_CAP_AREAS, EE_SCENARIO_CAP_AREA_AT, EE_SCENARIO_CAP_SAVE_AREA, version);
+    r.saved_list(m, EE_SCENARIO_CAP_TRIGGERS, EE_SCENARIO_CAP_TRIGGER_AT, CaptureSave::Trigger, version);
+    r.saved_list(m, EE_SCENARIO_CAP_CONDITIONS, EE_SCENARIO_CAP_CONDITION_AT, CaptureSave::Condition, version);
+    r.saved_list(m, EE_SCENARIO_CAP_EFFECTS, EE_SCENARIO_CAP_EFFECT_AT, CaptureSave::Effect, version);
+    r.saved_list(m, EE_SCENARIO_CAP_OBJECTS, EE_SCENARIO_CAP_OBJECT_AT, CaptureSave::Object, version);
+    r.saved_list(m, EE_SCENARIO_CAP_AREAS, EE_SCENARIO_CAP_AREA_AT, CaptureSave::Area, version);
     r.pending_list(m, version);
-    let (result, hash) = r.saved(|s, file| s.w.read(EE_SCENARIO_CAP_SAVE_MANAGER, m, file as i64, version));
+    let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Manager, m, file, version));
     r.i32(result as i32);
     r.u64(hash);
     r.commit();
@@ -909,7 +937,7 @@ pub fn player_attribute<W: CaptureWorld>(
         }
         let v = r.rd(EE_SCENARIO_CAP_PLAYER_MINING_LIMIT, p, 0);
         r.i32(v as i32);
-        let (result, hash) = r.saved(|s, file| s.w.read(EE_SCENARIO_CAP_SAVE_GROUPS, p, file as i64, version));
+        let (result, hash) = r.saved(|s, file| s.w.save_file(CaptureSave::Groups, p, file, version));
         r.i32(result as i32);
         r.u64(hash);
     }

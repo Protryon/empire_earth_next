@@ -171,7 +171,7 @@ mod tests {
         let data = EeFsMemFile::over(bytes.into_boxed_slice(), 1000, true);
         let mut file = CppFile(path_obj::new_memory_file(data));
         let result = hud_layout(&mut file, 11);
-        let closed = matches!(file.as_file(), FsFileRef::Mem(m) if !m.state().unwrap().is_open());
+        let closed = matches!(file.as_file(), FsFileRef::Mem(m) if !m.state().is_open());
         path_obj::delete_found_file_handle(file.0.expose_provenance());
         assert!(closed);
         result

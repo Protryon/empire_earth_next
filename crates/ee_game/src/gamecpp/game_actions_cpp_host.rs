@@ -590,9 +590,7 @@ pub(crate) fn ga(
             {
                 let mut source = ee_base::fs::CppFile(p as *mut c_void);
                 if let ee_base::fs::spec::FsFileMut::Mem(memory) = source.as_file_mut() {
-                    if let Some(state) = memory.state_mut() {
-                        state.save_prefixed(&mut ee_base::fs::CppFile(i[1] as usize as *mut c_void));
-                    }
+                    memory.state_mut().save_prefixed(&mut ee_base::fs::CppFile(i[1] as usize as *mut c_void));
                 }
             }
             0

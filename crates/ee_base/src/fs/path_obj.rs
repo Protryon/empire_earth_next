@@ -4,7 +4,6 @@
 use std::ffi::{c_void, CStr, CString};
 
 use crate::fs::archive_obj::EeFsArchiveObj;
-use crate::fs::ffi::ee_fs_mem_finish;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{
@@ -17,15 +16,8 @@ fn rust_spec_new(spec: &EeFsSpec) -> *mut EeFsSpec {
     Box::into_raw(Box::new(TempSpec::clone_from(spec).into_inner()))
 }
 
-fn rust_memory_file_new(mut spec: TempSpec, member: EeFsMemFile) -> *mut EeFsSpec {
-    spec.0.kind = EE_FS_KIND_MEMORY;
-    let file = EeFsMemFileObj {
-        spec: spec.into_inner(),
-        temporary_file_name: EeFsString::new(),
-        state: Box::into_raw(Box::new(member)),
-        owns_state: true,
-    };
-    Box::into_raw(Box::new(file)).cast()
+fn rust_memory_file_new(spec: TempSpec, member: EeFsMemFile) -> *mut EeFsSpec {
+    Box::into_raw(Box::new(EeFsMemFileObj::with_spec(spec, member))).cast()
 }
 
 /// Name a member before transferring the spec and contents to the returned file.
@@ -40,19 +32,18 @@ pub(super) fn new_archive_member(archive: &EeFsArchiveObj, name: &EeFsString, me
 struct PathObj {
     vtable: *const c_void,
     count: u32,
-    rust: *mut EeFsPath,
+    rust: Box<EeFsPath>,
 }
 
 /// `new FSPath` made in Rust: reference-counted object (`UReferenceCounter`'s kind word and count, then its Rust
 /// path); one reference. Its last `Dereference` frees it by its kind.
 pub fn path_object_from(path: EeFsPath) -> *mut c_void {
     unsafe fn delete(object: *mut c_void) {
-        let o = Box::from_raw(object.cast::<PathObj>());
-        drop(Box::from_raw(o.rust));
+        drop(Box::from_raw(object.cast::<PathObj>()));
     }
     // SAFETY: the deletion frees exactly this kind's objects
     let kind = unsafe { crate::util::refcount::ee_ref_kind_rust(crate::util::refcount::EeRefKind::FsPathRust, delete) };
-    let rust = Box::into_raw(Box::new(path));
+    let rust = Box::new(path);
     Box::into_raw(Box::new(PathObj { vtable: kind as *const c_void, count: 1, rust })).cast()
 }
 
@@ -71,8 +62,8 @@ pub fn spec_object_new() -> *mut EeFsSpec {
 pub unsafe fn path_find_file_status(path: *mut c_void, name: &CStr, out: &mut *mut EeFsSpec) -> i32 {
     let name = crate::ustring::OwnedUString::from_bytes(name.to_bytes());
     let mut directory = TempSpec::startup();
-    let search = &*(*path.cast::<PathObj>()).rust;
-    search.find_file(&name, out, &mut directory.0)
+    let object = &*path.cast::<PathObj>();
+    object.rust.find_file(&name, out, &mut directory.0)
 }
 
 /// `new FSMemoryFile(member, true)` as its `FSFileSpec`.
@@ -90,11 +81,7 @@ pub unsafe fn delete_found_file(file: *mut c_void) {
         return;
     }
     if (*spec).kind == EE_FS_KIND_MEMORY {
-        let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
-            *Box::from_raw(spec.cast::<EeFsMemFileObj>());
-        ee_fs_mem_finish(state, owns_state, &mut spec.stream, &temporary_file_name);
-        temporary_file_name.free();
-        drop(TempSpec(spec));
+        drop(Box::from_raw(spec.cast::<EeFsMemFileObj>()));
     } else {
         drop(TempSpec(*Box::from_raw(spec)));
     }

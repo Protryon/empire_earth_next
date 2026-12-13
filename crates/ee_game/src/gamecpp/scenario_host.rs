@@ -488,13 +488,6 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
             #[cfg(test)]
             0
         }
-        EE_SCENARIO_CAP_FILE_NEW => crate::gamecpp::persistent::MemFile::borrowed(ptr(p)).into_raw() as i64,
-        EE_SCENARIO_CAP_FILE_FREE => {
-            // SAFETY: capture::saved releases the file from FILE_NEW once,
-            // immediately after the save and before reading the owned state.
-            crate::gamecpp::persistent::MemFile::free_handle(p as P);
-            0
-        }
         EE_SCENARIO_CAP_BEHAVIORS => {
             ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors) as i64
         }
