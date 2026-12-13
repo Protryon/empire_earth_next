@@ -1,9 +1,5 @@
-//! The groups' host in the game (the groups lane, round 1) and the entry points the C++ names of the groups
-//! (`EEGroup`, `EESavedGroup`, `EESelectedGroup`, `EEActiveGroup`; ee/EEPlayer.h) call. The units, classes, stats,
-//! players and the world are read through the world views; what is C++ (the reference counts, the formation, the path
-//! and continent managers, the user interface, the map's outlines, the saved game's path requests) is one switch,
-//! `ee_units_group_host` (EEGroup.cpp). Absent from a test binary.
-
+//! Group operations on live game records. World borrows end before a game callback
+//! can inspect the same player or unit again.
 #![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)] // `c_long` is 32 bits on Windows and 64 elsewhere
 
@@ -22,148 +18,11 @@ use crate::units::player_save::{
 };
 use crate::world::{UnitView, WorldRead, WorldView};
 
-/// One host operation's values.
-#[repr(C)]
-pub struct EeUnitsGroupIo {
-    pub a: i64,
-    pub b: i64,
-    pub c: i64,
-    pub d: i64,
-    pub f: f32,
-    pub p: [f32; 3],
-    pub flags: [u8; 17],
-    /// the items an operation reads (`len` of them)
-    pub list: *const c_void,
-    pub len: usize,
-    /// a second list it reads
-    pub list2: *const c_void,
-}
-
-impl Default for EeUnitsGroupIo {
-    fn default() -> Self {
-        EeUnitsGroupIo {
-            a: 0,
-            b: 0,
-            c: 0,
-            d: 0,
-            f: 0.0,
-            p: [0.0; 3],
-            flags: [0; 17],
-            list: std::ptr::null(),
-            len: 0,
-            list2: std::ptr::null(),
-        }
-    }
-}
-
-// ---- the operations (`ee_units_group_host`'s `op`; `a`, `b` objects, `c`, `d` values)
-// (4-6 were the formations' Create, Reference, Dereference: Rust since units round 21)
-// (13 was terrain_flags: Rust since the paths lane's round 2)
-/// `gContinentManager.GetContinentID(a)`
-pub const EE_UNITS_GROUP_OP_CONTINENT_OF: i32 = 14;
-// (19 was path_request: Rust since the paths lane's round 2)
-// (20 was path_cancel: Rust since the paths lane's round 2)
-// (21 was path_reference: Rust since the paths lane's round 2)
-// (22 was path_dereference: Rust since the paths lane's round 2)
-// (23 was path_done: Rust since the paths lane's round 2)
-// (24 was path_id: Rust since the paths lane's round 2)
-// (25 was path_tiles: Rust since the paths lane's round 2)
-/// `gUserInterface->PostMessage424Once()`
-pub const EE_UNITS_GROUP_OP_POST_SELECTION: i32 = 29;
-/// player `a`'s `mGroups[c]` (0 past them)
-pub const EE_UNITS_GROUP_OP_PLAYER_GROUP: i32 = 31;
-// (34, 35 were the map's area outlines: host_fwd.rs sys, sim round 1)
-/// `gAEManager.mTemplates[c]->mRadius` into `io.f`
-pub const EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS: i32 = 36;
-// (37 was save_path: Rust since the paths lane's round 2)
-// (38 was load_path: Rust since the paths lane's round 2)
-// (39 was await_path: Rust since the paths lane's round 2)
-/// player `a`'s `mActiveGroup` (c 0) or `mSelectedGroup` (1)
-pub const EE_UNITS_GROUP_OP_PLAYER_SELECTION: i32 = 43;
-/// player `a`'s `GetUnit(c)`
-pub const EE_UNITS_GROUP_OP_PLAYER_UNIT: i32 = 44;
-/// unit `b`'s class's `IsSelectable(b)`
-pub const EE_UNITS_GROUP_OP_SELECTABLE: i32 = 45;
-/// `EEPlayForLocalPlayer(a, b->mStats->GetSelectionSound(-1))` (c 0) or `GetAcknowledgeSound(-1)` (1)
-pub const EE_UNITS_GROUP_OP_PLAY_SOUND: i32 = 48;
-/// `EEUnitClassCount()`
-pub const EE_UNITS_GROUP_OP_CLASS_COUNT: i32 = 51;
-/// upgrade `a`'s `Init()`
-pub const EE_UNITS_GROUP_OP_UPGRADE_INIT: i32 = 53;
-/// unit `a`'s `SetHitPoints(c)`
-pub const EE_UNITS_GROUP_OP_SET_HIT_POINTS: i32 = 54;
-/// complex unit `a`'s `SetFlightTime(c)`
-pub const EE_UNITS_GROUP_OP_SET_FLIGHT_TIME: i32 = 55;
-/// player `a`'s `mCivilization.AddUpgrades(mCivilization.GetPurchasedUpgrades(), GetPlayerID(), false)`
-pub const EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES: i32 = 57;
-// the compound statements as one-statement operations (the groups lane, round 2)
-/// `gUserInterface->PostRefreshSavedGroup(c)`
-pub const EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO: i32 = 71;
-
 // the fill's USFL record (TEST ONLY)
 use crate::units::pick_sweep::game::ee_units_fill_capture;
 
 /// The game's world for the groups.
 pub struct GameGroups;
-
-impl GameGroups {
-    fn io(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsGroupIo) -> i64 {
-        if let Some(v) = crate::units::dm_group_view::group_plain(op, a, c) {
-            return v;
-        }
-        if op == EE_UNITS_GROUP_OP_SELECTABLE {
-            // the class's selectable body (units round 15, fork D; b the unit)
-            return i64::from(
-                crate::units::uck_dispatch::game::run_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_SELECTABLE,
-                    (crate::units::rec::unit_class_handle(b), 0),
-                    (b, 0, 0),
-                    None,
-                ) != 0,
-            );
-        }
-        if let Some(v) = crate::units::grp_fwd_view::group_fwd(op, a) {
-            return v;
-        }
-        match op {
-            EE_UNITS_GROUP_OP_POST_SELECTION => {
-                (crate::host::game().ee_screens_ui_post_icon_bar_once)();
-                return 0;
-            }
-            EE_UNITS_GROUP_OP_PLAYER_UNIT => {
-                return (crate::host::game().ee_rts_player_unit)(a as usize as *mut c_void, c as i32 as u32) as usize
-                    as i64;
-            }
-            EE_UNITS_GROUP_OP_PLAY_SOUND => {
-                let sound = crate::world::game_hooks::with_world_mut(|w| {
-                    let slot = w.sound_turns.slot(c == 0, -1);
-                    let unit = w.units().get_by_handle(b)?;
-                    let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
-                    Some(w.upgrade(stats)?.links.media_slot(slot))
-                })
-                .unwrap_or(0);
-                (crate::host::game().ee_gamecpp_play_for_local)(a as usize as *mut c_void, sound as *mut c_void);
-                return 0;
-            }
-            EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES => {
-                // the player placed or not yet (a game state's staged players get their upgrades too, as in the
-                // original, which applied them to `this` whatever its slot)
-                if let Some((pid, purchased)) = crate::units::player_objects::with_player_civ(a, |id, civ| {
-                    (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec())
-                }) {
-                    (crate::host::game().ee_gamecpp_civ_add_upgrades)(a, &purchased, pid, false);
-                }
-                return 0;
-            }
-            _ => {}
-        }
-        (crate::host::game().ee_units_group_host)(op, a, b, c, d, Some(io))
-    }
-    fn op(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
-        let mut io = EeUnitsGroupIo::default();
-        self.io(op, a, b, c, d, &mut io)
-    }
-}
 
 fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     crate::units::host_fwd::with_world_read(f)
@@ -330,7 +189,7 @@ impl GroupHost for GameGroups {
         crate::units::gather_spot::class_terrain_flags(class, unit).map(u8::from)
     }
     fn continent_of(&mut self, unit: u64) -> u16 {
-        self.op(EE_UNITS_GROUP_OP_CONTINENT_OF, unit, 0, 0, 0) as u16
+        crate::astar::world_view::cm().map_or(0, |manager| manager.unit_continent_id(unit))
     }
     fn continent_at(&mut self, x: i64, y: i64) -> u16 {
         // `gContinentManager.GetContinent(EETileCoordinate(x, y), kAIPathNonSpace)` (cm_queries.rs)
@@ -395,11 +254,11 @@ impl GroupHost for GameGroups {
         ee_base::time::ee_time_get() as i32
     }
     fn post_selection(&mut self) {
-        self.op(EE_UNITS_GROUP_OP_POST_SELECTION, 0, 0, 0, 0);
+        (crate::host::game().ee_screens_ui_post_icon_bar_once)();
     }
     fn post_saved_group(&mut self, index: i32) {
         // (the C++ tests `gUserInterface != NULL` first)
-        self.op(EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO, 0, 0, index as i64, 0);
+        (crate::host::game().ui_post_saved_group)(i64::from(index));
     }
     fn current_player(&mut self) -> u64 {
         read(|t| WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |p| p.handle()))
@@ -408,7 +267,11 @@ impl GroupHost for GameGroups {
         with_player(player, |p| p.selected_group_handle()).unwrap_or(0)
     }
     fn player_group(&mut self, player: u64, index: i64) -> u64 {
-        self.op(EE_UNITS_GROUP_OP_PLAYER_GROUP, player, 0, index, 0) as u64
+        let Ok(index) = usize::try_from(index) else { return 0 };
+        crate::units::player::with_player(player, |pl| {
+            pl.objects.mGroups.get(index).map_or(0, |group| group.raw() as u64)
+        })
+        .unwrap_or(0)
     }
     fn player_id(&mut self, player: u64) -> i64 {
         with_player(player, |p| p.id() as i64).unwrap_or(0)
@@ -423,7 +286,10 @@ impl GroupHost for GameGroups {
         with_lists(player, |l| l.erase_first(list, group))
     }
     fn player_selection(&mut self, player: u64, which: u32) -> u64 {
-        self.op(EE_UNITS_GROUP_OP_PLAYER_SELECTION, player, 0, which as i64, 0) as u64
+        crate::units::player::with_player(player, |pl| {
+            (if which == 0 { pl.objects.mActiveGroup } else { pl.objects.mSelectedGroup }).raw() as u64
+        })
+        .unwrap_or(0)
     }
     fn player_groups_push(&mut self, player: u64, list: u32, group: u64) {
         with_lists(player, |l| l.push(list, group))
@@ -464,9 +330,7 @@ impl GroupHost for GameGroups {
         (crate::host::game().ee_gamecpp_map_area_outlines)(&areas, continents);
     }
     fn area_effect_radius(&mut self, template: i64) -> f32 {
-        let mut io = EeUnitsGroupIo::default();
-        self.io(EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS, 0, 0, template, 0, &mut io);
-        io.f
+        (crate::host::game().ee_screens_aem_template_radius)(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
         with_player(player, |p| p.units().map(|u| u.handle()).collect()).unwrap_or_default()
@@ -482,10 +346,15 @@ impl GroupHost for GameGroups {
 
 impl crate::units::selection::SelectionHost for GameGroups {
     fn player_unit(&mut self, player: u64, id: i64) -> u64 {
-        self.op(EE_UNITS_GROUP_OP_PLAYER_UNIT, player, 0, id, 0) as u64
+        (crate::host::game().ee_rts_player_unit)(player as usize as *mut c_void, id as u32) as usize as u64
     }
     fn selectable(&mut self, unit: u64) -> bool {
-        self.op(EE_UNITS_GROUP_OP_SELECTABLE, 0, unit, 0, 0) != 0
+        crate::units::uck_dispatch::game::run_dispatch(
+            crate::units::cls_dispatch::EE_UNITS_BODY_IS_SELECTABLE,
+            (crate::units::rec::unit_class_handle(unit), 0),
+            (unit, 0, 0),
+            None,
+        ) != 0
     }
     fn has_doppelganger(&mut self, player: u64, unit: u64) -> bool {
         // `gDoppelgangerManager.HasDoppelganger(unit's tile, unit, player's id)` (dm_body.rs)
@@ -501,7 +370,14 @@ impl crate::units::selection::SelectionHost for GameGroups {
         read(|t| WorldView::global(t).is_some_and(|w| w.fields().get().mExecutingLocalSelection))
     }
     fn play_sound(&mut self, player: u64, unit: u64, which: u32) {
-        self.op(EE_UNITS_GROUP_OP_PLAY_SOUND, player, unit, which as i64, 0);
+        let sound = crate::world::game_hooks::with_world_mut(|w| {
+            let slot = w.sound_turns.slot(which == 0, -1);
+            let unit = w.units().get_by_handle(unit)?;
+            let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
+            Some(w.upgrade(stats)?.links.media_slot(slot))
+        })
+        .unwrap_or(0);
+        (crate::host::game().ee_gamecpp_play_for_local)(player as usize as *mut c_void, sound as *mut c_void);
     }
     fn acknowledgement_delay(&mut self) -> u32 {
         // `gWorldTable.GetLongValue(kWorldAcknowledgementDelay)`
@@ -542,7 +418,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
 
 impl crate::units::selection::UpgradesHost for GameGroups {
     fn class_count(&mut self) -> u64 {
-        self.op(EE_UNITS_GROUP_OP_CLASS_COUNT, 0, 0, 0, 0) as u64
+        u64::from(crate::world::unit_class::class_table_len() as u32)
     }
     fn upgrade(&mut self, player: u64, class: u64) -> u64 {
         // GetUpgrade(class) (player_upgrades.rs: the vector read in place)
@@ -560,16 +436,25 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         })
     }
     fn init_upgrade(&mut self, upgrade: u64) {
-        self.op(EE_UNITS_GROUP_OP_UPGRADE_INIT, upgrade, 0, 0, 0);
+        crate::units::uc_rest::game::run_rest(
+            crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT,
+            (0, 0),
+            (upgrade, 0, 0),
+            &mut [0.0; 4],
+        );
     }
     fn flight_time(&mut self, complex: u64) -> i32 {
         read_unit(complex, |u| u.complex.mFlightTime).unwrap_or(0)
     }
     fn set_hit_points(&mut self, unit: u64, value: i32) {
-        self.op(EE_UNITS_GROUP_OP_SET_HIT_POINTS, unit, 0, value as i64, 0);
+        crate::units::eu_body::game::run_eu(
+            crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
+            unit,
+            (i64::from(value), 0, 0),
+        );
     }
     fn set_flight_time(&mut self, complex: u64, value: i32) {
-        self.op(EE_UNITS_GROUP_OP_SET_FLIGHT_TIME, complex, 0, value as i64, 0);
+        edit_unit(complex, |u| u.complex.mFlightTime = value);
     }
     fn make_area_effects(&mut self, complex: u64) {
         crate::units::cu_body::game::run_body(
@@ -579,7 +464,12 @@ impl crate::units::selection::UpgradesHost for GameGroups {
         );
     }
     fn add_civilization_upgrades(&mut self, player: u64) {
-        self.op(EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES, player, 0, 0, 0);
+        // Snapshot purchased upgrades before the callback, including for staged players.
+        if let Some((pid, purchased)) = crate::units::player_objects::with_player_civ(player, |id, civ| {
+            (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec())
+        }) {
+            (crate::host::game().ee_gamecpp_civ_add_upgrades)(player, &purchased, pid, false);
+        }
     }
 }
 

@@ -1,9 +1,5 @@
-//! EEGroup.cpp's hosts' statements that were one call of a unit, class, goal queue or continent manager member whose
-//! inline body is one call of a Rust entry point (the units' lane, round 17, fork B): the groups' host
-//! (`ee_units_group_host`), the active group bodies' (`ee_units_ag_host`) and the unit bodies' (`ee_units_uh_host`:
-//! its units are ids, resolved as `UnitOf`/`ComplexOf` did) answered here with the entry point the member called,
-//! before the C++ host is asked; their cases left the switches. As the members: a `long` truncated, a bool 0 or 1,
-//! `CreateUnit`'s tile x and y in one word. A unit id that resolves to none is left to the C++ host.
+//! Forward active group and unit helper operations to the corresponding Rust bodies.
+//! Unit ids are resolved before the call. An unresolved unit falls back to the host.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
@@ -13,7 +9,6 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 
 use crate::units::ag_host::{EE_UNITS_AG_ADD_TIME, EE_UNITS_AG_CAN_GET_TO, EE_UNITS_AG_HAS_ACTION};
-use crate::units::group_host::{EE_UNITS_GROUP_OP_CONTINENT_OF, EE_UNITS_GROUP_OP_UPGRADE_INIT};
 use crate::units::rust_goal;
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::uh_body::*;
@@ -30,28 +25,6 @@ fn complex_of(unit: u64) -> u64 {
 /// `class->FindAction(key) != NULL`
 fn has_action(class: u64, key: i64) -> bool {
     crate::units::goal_fwd_view::find_action(class, key) != 0
-}
-
-/// The answer of the groups' host's statement `op` when its member's body is Rust (None: the C++ host's).
-pub(crate) fn group_fwd(op: i32, a: u64) -> Option<i64> {
-    Some(match op {
-        // `gContinentManager.GetContinentID(theUnit)`
-        EE_UNITS_GROUP_OP_CONTINENT_OF => {
-            let r = crate::astar::world_view::cm()?;
-            i64::from(r.unit_continent_id(a))
-        }
-        // `ee_units_uc_rest(EE_UNITS_UC_DO_R_UPGRADE_INIT, NULL, NULL, a, 0, 0, NULL)` (units round 21)
-        EE_UNITS_GROUP_OP_UPGRADE_INIT => {
-            crate::units::uc_rest::game::run_rest(
-                crate::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT,
-                (0, 0),
-                (a, 0, 0),
-                &mut [0.0; 4],
-            );
-            0
-        }
-        _ => return None,
-    })
 }
 
 /// The answer of the active group bodies' host's statement `op` when its member's body is Rust (None: the C++
