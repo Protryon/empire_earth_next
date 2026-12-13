@@ -165,8 +165,7 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let u = sep_unit(iv(0));
-                let pl = rec::unit_player(u);
-                let Some(ut) = rec::try_with_unit_class(u, |class| class.fields.mUnitType) else { return 0 };
+                let Some((pl, ut)) = rec::owner_and_type(u) else { return 0 };
                 sys::ee_units_ghost_create(ut as i64, std::ptr::with_exposed_provenance_mut(pl), fv(0), 1);
             }
             0

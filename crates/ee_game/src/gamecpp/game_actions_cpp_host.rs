@@ -523,9 +523,9 @@ pub(crate) fn ga(
             #[cfg(not(test))]
             {
                 let u = p;
-                let pl = rec::unit_player(u) as u64;
-                let ut = rec::try_with_unit_class(u, |class| class.fields.mUnitType as i32).expect("live unit class");
-                if let Some(refs) = ee_sim::units::player::refs_of(pl) {
+                let (pl, ut) = rec::owner_and_type(u).expect("live unit class");
+                let ut = ut as i32;
+                if let Some(refs) = ee_sim::units::player::refs_of(pl as u64) {
                     sys::ee_units_player_econ(
                         &refs,
                         ee_sim::units::player_econ::EE_UNITS_ECON_APPLY_IMPROVEMENT,

@@ -69,6 +69,16 @@ pub fn ee_units_world_clearing(on: bool) {
     crate::world::game_hooks::with_world_mut(|w| w.unit_ids.clearing = on);
 }
 
+/// Resolve an active RTS ID in this world, respecting shadowed entries during reload.
+/// The registry may retain a deferred address, so validate membership in the same arena.
+pub fn resolve_unit_in(world: &crate::World, id: u32) -> Option<&crate::world::unit::Unit> {
+    if id == crate::units::host::EE_UNIT_ID_NONE {
+        return None;
+    }
+    let handle = world.unit_ids.resolve(id, false);
+    world.units().get_by_handle(handle as u64)
+}
+
 pub fn ee_units_resolve(id: u32) -> *mut c_void {
     crate::world::game_hooks::with_world(|w| core::ptr::with_exposed_provenance_mut(w.unit_ids.resolve(id, false)))
 }
@@ -482,6 +492,27 @@ mod tests {
         a.clear();
         assert_eq!(a.unit_ids.resolve(1, true), 0);
         assert_eq!(b.unit_ids.resolve(1, false), 456);
+    }
+
+    #[test]
+    fn active_unit_reads_follow_reload_and_reject_dead_and_foreign_handles() {
+        use crate::world::unit::Unit;
+        let mut world = crate::World::new();
+        let (_, old) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (_, new) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        world.unit_ids.register(7, old as usize);
+        world.unit_ids.register(7, new as usize);
+        assert_eq!(resolve_unit_in(&world, 7).unwrap().as_handle(), new);
+        world.unit_ids.clearing = true;
+        assert_eq!(resolve_unit_in(&world, 7).unwrap().as_handle(), old);
+        world.unit_ids.clearing = false;
+        assert!(world.unit_ids.unregister(7, new as usize));
+        assert!(resolve_unit_in(&world, 7).is_none());
+        world.unit_ids.register(u32::MAX, old as usize);
+        assert!(resolve_unit_in(&world, u32::MAX).is_none());
+        let mut other = crate::World::new();
+        other.unit_ids.register(7, old as usize);
+        assert!(resolve_unit_in(&other, 7).is_none());
     }
 
     #[test]

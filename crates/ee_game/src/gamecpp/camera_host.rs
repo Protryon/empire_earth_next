@@ -15,7 +15,7 @@ use ee_sim::app::capture_record::{self, Record};
 
 use crate::app::camera::{self, EeAppCameraFields, EE_APP_CAMERA_UPDATE_DONE, EE_APP_CAMERA_UPDATE_ORTHO};
 
-use super::{ptr, P};
+use super::P;
 
 /// The camera's field of view, 30 degrees in radians (was EECameraControl.cpp's `sCameraFieldOfView`, computed in
 /// float as the C++ did).
@@ -27,39 +27,54 @@ fn fields(_: P) -> *mut EeAppCameraFields {
 
 /// `GetUnitPoint`: a unit's model centre at its camera-focus height (scaled, at its location), else its tile's
 /// centre just above the terrain.
-pub fn ee_gamecpp_camera_unit_point(unit: *mut c_void, out: *mut c_void) {
-    let u = unit as P;
-    let cx = crate::gamecpp::records::complex_of(u);
-    let point = if cx != 0 {
-        let scale = super::physical_scale(cx);
-        let (model, volumes) =
-            super::records::with_unit(cx, |u| (u.physical_model.model, u.physical_model.built_volumes));
-        // the centre and frame 0's box: a built model's bounding volumes (the farm's ground), else the GE model's
-        let (center, height) = match volumes {
-            Some(v) => (v.center, v.bbox.height),
-            None => {
-                let info = ee_render::gfx::effect_reads::model_info(model);
-                (info.center, info.bounding_box(0).unwrap_or_default().height)
-            }
+pub(super) fn unit_point(key: super::records::UnitKey) -> Ge3DPoint {
+    // Neither the render model lookup nor the terrain query may retain the world borrow.
+    enum Focus {
+        Tile(i32, i32),
+        Model {
+            model: Option<ee_sim::geom::model_handle::ModelHandle>,
+            volumes: Option<ee_sim::world::unit::ModelVolumes>,
+            scale: f32,
+            focus: f32,
+            location: ee_base::math::types::GeTransformation,
+        },
+    }
+    let focus = super::records::read_unit(key, |world, unit| {
+        let Some(complex) = unit.unit.mComplexUnit.and_then(|id| world.units().get(id)) else {
+            return Some(Focus::Tile(unit.rts.mTileX, unit.rts.mTileY));
         };
-        let mut offset = center;
-        offset.x = offset.x * scale;
-        offset.y = offset.y * scale;
-        offset.z = height
-            * crate::gamecpp::records::stats(ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats))
-                .mCameraFocus
-            * scale;
-        let mut t = ee_base::math::types::GeTransformation::IDENTITY;
-        crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);
-        t.apply_point(offset)
-    } else {
-        let x = (crate::gamecpp::records::rts(u).mTileX as i64) as i32 as f32 + 0.5;
-        let y = 0.5 + (crate::gamecpp::records::rts(u).mTileY as i64) as i32 as f32;
-        let z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32 + 0.3;
-        Ge3DPoint::new(x, y, z)
-    };
-    // SAFETY: the caller's GE3DPoint
-    *super::records::at_head_mut(out as usize, 0) = point;
+        let pm = &complex.physical_model;
+        let stats = world.upgrade(ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats))?;
+        Some(Focus::Model {
+            model: pm.model,
+            volumes: pm.built_volumes,
+            scale: pm.scale,
+            focus: stats.fields.mCameraFocus,
+            location: pm.location,
+        })
+    });
+    match focus {
+        None => Ge3DPoint::default(),
+        Some(Focus::Tile(tx, ty)) => {
+            let x = tx as f32 + 0.5;
+            let y = 0.5 + ty as f32;
+            let z = super::gameops_direct::mesh_z_f(0, &[], &[x, y]) as f32 + 0.3;
+            Ge3DPoint::new(x, y, z)
+        }
+        Some(Focus::Model { model, volumes, scale, focus, location }) => {
+            let (mut offset, height) = match volumes {
+                Some(v) => (v.center, v.bbox.height),
+                None => {
+                    let info = ee_render::gfx::effect_reads::model_info(model);
+                    (info.center, info.bounding_box(0).unwrap_or_default().height)
+                }
+            };
+            offset.x *= scale;
+            offset.y *= scale;
+            offset.z = height * focus * scale;
+            location.apply_point(offset)
+        }
+    }
 }
 
 /// `EEWorld::SetCameraTransformation`: the world's and the viewport's camera, unless a scenario camera move is

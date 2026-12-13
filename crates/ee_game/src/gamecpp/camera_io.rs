@@ -20,8 +20,8 @@ use crate::app::camera::{
 };
 use crate::app::camera_ffi::{ee_app_camera_unit, set_unit};
 
-use super::camera_host::ee_gamecpp_camera_unit_point;
-use super::{ptr, P};
+use super::records::{read_unit, UnitKey};
+use super::P;
 
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: i32 = -10000;
@@ -367,78 +367,40 @@ impl CameraHost for CameraIoHost {
         crate::gamecpp::unit_dereference(unit);
     }
     fn unit_state(&mut self, id: u32) -> u32 {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        if unit == 0 {
-            0
-        } else {
-            let (hp, tx, ty) = crate::gamecpp::records::with_unit(unit, |u| {
-                (u.unit.mHitPoints as i32, u.rts.mTileX as i32, u.rts.mTileY as i32)
-            });
-            unit_state(true, hp, tx, ty)
-        }
+        read_unit(UnitKey::Active(id), |_, u| Some(unit_state(true, u.unit.mHitPoints, u.rts.mTileX, u.rts.mTileY)))
+            .unwrap_or(0)
     }
     fn container(&mut self, id: u32) -> u32 {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        if unit == 0 {
-            return id;
-        }
-        crate::gamecpp::records::with_units(|units| {
-            let cx_id = units.get_by_handle(unit as u64)?.unit.mComplexUnit?;
-            let cont_id = units.get(cx_id)?.complex.mContainer?;
-            Some(units.get(cont_id)?.rts.mUnitID)
+        read_unit(UnitKey::Active(id), |world, unit| {
+            let complex = world.units().get(unit.unit.mComplexUnit?)?;
+            Some(world.units().get(complex.complex.mContainer?)?.rts.mUnitID)
         })
         .unwrap_or(id)
     }
     fn unit_point(&mut self, id: u32) -> Ge3DPoint {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let mut point = Ge3DPoint::default();
-        ee_gamecpp_camera_unit_point(unit as *mut c_void, ptr(&mut point) as usize as *mut c_void);
-        point
+        super::camera_host::unit_point(UnitKey::Active(id))
     }
     fn unit_location(&mut self, id: u32) -> Option<GeTransformation> {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let (complex, cid) = if unit != 0 {
-            crate::gamecpp::records::with_units(|units| {
-                units
-                    .get_by_handle(unit as u64)
-                    .map_or((0, None), |u| (units.handle_of_opt(u.unit.mComplexUnit) as P, u.unit.mUnitClass))
-            })
-        } else {
-            (0, None)
-        };
-        let cls = crate::gamecpp::records::class_handle(cid);
-        let ok = complex != 0 && (crate::gamecpp::records::uc(cls).mFacesCamera as i64) == 0;
-        if ok {
-            let mut t = GeTransformation::IDENTITY;
-            crate::gamecpp::gameops_direct::cx_location(complex, &[ptr(&mut t)], &[]);
-            Some(t)
-        } else {
-            None
-        }
+        read_unit(UnitKey::Active(id), |world, unit| {
+            let complex = world.units().get(unit.unit.mComplexUnit?)?;
+            let class = world.class(unit.unit.mUnitClass?)?;
+            (!class.fields.mFacesCamera).then_some(complex.physical_model.location)
+        })
     }
     fn follow_rate(&mut self, id: u32) -> Option<f32> {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        let complex = crate::gamecpp::records::complex_of(unit);
-        if complex != 0 && !super::records::g_fields().mInCinematic {
-            let vel = crate::gamecpp::records::with_unit(complex, |u| u.complex.mVelocity);
-            Some(vel * super::records::g_rts().mGameSpeed)
-        } else {
-            None
-        }
+        let velocity = read_unit(UnitKey::Active(id), |world, unit| {
+            Some(world.units().get(unit.unit.mComplexUnit?)?.complex.mVelocity)
+        })?;
+        (!super::records::g_fields().mInCinematic).then(|| velocity * super::records::g_rts().mGameSpeed)
     }
     fn hidden(&mut self, id: u32) -> bool {
-        let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-        unit != 0
-            && crate::gamecpp::gameops_direct::un_player(unit, &[], &[]) as usize
-                != crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize
-            // SAFETY: EECombatIsSeenBy(unit, the current player, true) over the live unit
-            && !{
-                ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(
-                    unit as u64,
-                    crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as u64,
-                    true,
-                )
-            }
+        let Some((unit, owner)) = read_unit(UnitKey::Active(id), |world, unit| {
+            Some((unit.as_handle(), unit.rts.mPlayer.map_or(0, |pid| world.player_handle(pid))))
+        }) else {
+            return false;
+        };
+        let current = super::map::local_player() as u64;
+        owner != current && !ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(unit, current, true)
     }
     fn key_count(&mut self) -> usize {
         keys().len()

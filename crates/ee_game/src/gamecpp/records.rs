@@ -358,16 +358,39 @@ pub fn outer_part_in(units: &ee_sim::world::unit::Units, unit: P) -> P {
     outer_part_with_id_in(units, id, unit).0
 }
 
+/// An active RTS ID uses the reload-aware registry. An existing unit handle can
+/// also identify a dying unit still held by the caller.
+pub(crate) enum UnitKey {
+    Handle(P),
+    Active(u32),
+}
+
+/// Resolve the unit and all associated records under one shared borrow.
+/// Return copied facts before any callback that might update the world.
+pub(crate) fn read_unit<R>(key: UnitKey, read: impl FnOnce(&ee_sim::World, &Unit) -> Option<R>) -> Option<R> {
+    if matches!(key, UnitKey::Handle(0)) {
+        return None;
+    }
+    crate::sim_world::with_world(|world| {
+        let unit = match key {
+            UnitKey::Handle(handle) => world.units().get_by_handle(handle as u64),
+            UnitKey::Active(id) => ee_sim::units::ffi::resolve_unit_in(world, id),
+        }?;
+        read(world, unit)
+    })
+}
+
 /// `u->mPlayer` as a transitional handle (`0` when `None` or absent).
 pub fn unit_player(u: P) -> P {
-    if u == 0 {
-        return 0;
-    }
-    crate::sim_world::with_world(|w| {
-        let pid = w.units().get_by_handle(u as u64)?.rts.mPlayer?;
-        Some(w.player_handle(pid) as P)
+    read_unit(UnitKey::Handle(u), |world, unit| Some(world.player_handle(unit.rts.mPlayer?) as P)).unwrap_or(0)
+}
+
+/// Preserve staged player handles while reading the class of the same unit.
+pub(crate) fn owner_and_type(u: P) -> Option<(P, u32)> {
+    read_unit(UnitKey::Handle(u), |world, unit| {
+        let owner = unit.rts.mPlayer.map_or(0, |id| world.player_handle(id) as P);
+        Some((owner, world.class(unit.unit.mUnitClass?)?.fields.mUnitType))
     })
-    .unwrap_or(0)
 }
 
 /// Resolves an `Option<ClassId>` to its class handle (`0` when `None` or absent) without locking `World`.
@@ -378,13 +401,7 @@ pub fn class_handle(cid: Option<ee_sim::ids::ClassId>) -> P {
 /// Read the class while its unit and class table are borrowed together.
 /// Finish the read before calling back into the game or simulation.
 pub(crate) fn try_with_unit_class<R>(u: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
-    if u == 0 {
-        return None;
-    }
-    crate::sim_world::with_world(|w| {
-        let cid = w.units().get_by_handle(u as u64)?.unit.mUnitClass?;
-        w.class(cid).map(read)
-    })
+    read_unit(UnitKey::Handle(u), |world, unit| world.class(unit.unit.mUnitClass?).map(read))
 }
 
 /// `u->mUnitClass` as a transitional handle (`0` when `None` or absent).
@@ -394,19 +411,19 @@ pub fn unit_class(u: P) -> P {
 
 /// `u->mTile` as a transitional handle (`0` when `None` or absent).
 pub fn unit_tile(u: P) -> P {
-    if u == 0 {
-        return 0;
-    }
-    crate::sim_world::with_world(|w| {
-        let pos = w.units().get_by_handle(u as u64)?.rts.mTile?;
-        w.map()?.tile_at_pos(pos).map(|t| t.as_handle() as P)
+    read_unit(UnitKey::Handle(u), |world, unit| {
+        world.map()?.tile_at_pos(unit.rts.mTile?).map(|tile| tile.as_handle() as P)
     })
     .unwrap_or(0)
 }
 
 /// `unit->mComplexUnit->mUnitClass` resolved via the `Units` arena.
 pub fn unit_complex_class(unit: P) -> P {
-    unit_class(complex_of(unit))
+    read_unit(UnitKey::Handle(unit), |world, unit| {
+        let complex = world.units().get(unit.unit.mComplexUnit?)?;
+        Some(world.class(complex.unit.mUnitClass?)?.as_handle() as P)
+    })
+    .unwrap_or(0)
 }
 
 /// `static_cast<EEUnit*>(unit->mNext)`: the owner's next unit (0 at the end).
@@ -753,8 +770,8 @@ pub mod dop {
 
     /// The owner's upgrade of the unit's class (`GetPlayer()->GetUpgrade(type)`)
     pub fn upgrade(d: DoppelgangerId) -> P {
-        let cls = super::unit_class(unit(d));
-        super::player_upgrade(player(d), super::uc(cls).mUnitType)
+        let (player, kind) = super::owner_and_type(unit(d)).expect("live image class");
+        super::player_upgrade(player, kind)
     }
 
     /// `GetModel()`: a complex one's, else the owner's model of the unit's class
@@ -764,6 +781,9 @@ pub mod dop {
 
     /// `GetScale()`: a complex one's, else the unit class's
     pub fn scale(d: DoppelgangerId) -> f32 {
-        complex(d).map_or_else(|| super::uc(super::unit_class(unit(d))).mScale, |c| c.mScale)
+        complex(d).map_or_else(
+            || super::try_with_unit_class(unit(d), |class| class.fields.mScale).expect("live image class"),
+            |c| c.mScale,
+        )
     }
 }
