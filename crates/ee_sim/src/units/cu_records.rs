@@ -6,6 +6,7 @@ use crate::units::{
     u12a_small::*,
 };
 use crate::world::unit_fields::EeUnitsProductionEntry;
+use crate::world::Player;
 use crate::World;
 
 pub(super) struct Statement {
@@ -224,6 +225,15 @@ impl Statement {
             EE_UNITS_CU_JIT_MANUFACTURING => Read(unit, Query::JitManufacturing),
             EE_UNITS_CU_INSTANT_BUILD => Read(unit, Query::InstantBuild),
             EE_UNITS_CU_PLAYER_ID | EE_UNITS_CU_DUMP_PLAYER_ID | EE_UNITS_CUM_PLAYER_ID => Read(unit, Query::PlayerId),
+            EE_UNITS_CU_ENEMY_STATE => Read(unit, Query::EnemyState(a)),
+            EE_UNITS_CU_HOSTILE => Read(unit, Query::Hostile(a)),
+            EE_UNITS_CU_PLAYER_IS_FRIEND => Read(unit, Query::Friend(a)),
+            EE_UNITS_CU_SET_HEROES_IN_PRODUCTION => Write(unit, Change::HeroesInProduction(b as i32)),
+            EE_UNITS_CU_HAS_COMPUTER_PLAYER => Read(unit, Query::HasComputer),
+            EE_UNITS_CU_UNIT_IS_HUMAN => Read(a, Query::IsHuman),
+            EE_UNITS_CU_PLAYER_IS_HUMAN => Read(unit, Query::IsHuman),
+            EE_UNITS_CU_NUM_TOWNS => Read(unit, Query::TownCount),
+            EE_UNITS_CU_TOWN_AT => Read(unit, Query::TownAt(b as u32 as usize)),
             EE_UNITS_CU_SAME_PLAYER => Read(unit, Query::SamePlayer(a)),
             EE_UNITS_CU_SAME_UNIT_TYPE => Read(unit, Query::SameType(a)),
             EE_UNITS_CU_SAME_TILE_SIZE => Read(unit, Query::SameTileSize(a)),
@@ -233,6 +243,18 @@ impl Statement {
 }
 
 pub(super) enum Query {
+    Stance(u64),
+    EnemyState(u64),
+    StanceToward(u64),
+    Hostile(u64),
+    Friend(u64),
+    HasComputer,
+    HasHuman,
+    ComplexDisabled,
+    ComplexProtected,
+    IsHuman,
+    TownCount,
+    TownAt(usize),
     SamePlayer(u64),
     SameType(u64),
     SameTileSize(u64),
@@ -318,6 +340,15 @@ pub(super) enum Query {
     AreaEffect,
 }
 
+// The enemies table is directional and indexed by the target's saved ID.
+// Only placed players can participate in this lookup.
+fn stance(from: Option<&Player>, to: Option<&Player>) -> i64 {
+    match (from, to) {
+        (Some(a), Some(b)) => i64::from(a.saved.mEnemies[b.raw_id() as usize]),
+        _ => 0,
+    }
+}
+
 impl Query {
     pub(super) fn get(self, world: &World, handle: u64) -> i64 {
         let player =
@@ -326,7 +357,7 @@ impl Query {
         let Some((id, x)) = rec::unit_id_in(world, handle).and_then(|id| units.get(id).map(|x| (id, x))) else {
             return match self {
                 Self::SamePlayer(other) => i64::from(player(other) == 0),
-                Self::ContactMissing(_) => 1,
+                Self::ContactMissing(_) | Self::Friend(_) => 1,
                 Self::FindHeld(_) => -1,
                 _ => 0,
             };
@@ -336,12 +367,43 @@ impl Query {
         let complex = || x.unit.mComplexUnit.and_then(|id| units.get(id));
         let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(x.unit.mStats)).map(|s| &s.fields);
         let owner = || x.rts.mPlayer.and_then(|id| world.player(id));
+        let other_owner = |handle| world.player(rec::unit_in(world, handle)?.rts.mPlayer?);
+        let explicit = |handle: u64| world.player(world.player_id_of_addr(handle as usize)?);
+        // Object/list queries also accept players staged during a load.
+        let registered = || owner().or_else(|| world.player_by_handle(world.player_handle(x.rts.mPlayer?)));
+        let lists = || registered()?.lists.as_deref();
         let classes = |other| {
             let left = world.class(x.unit.mUnitClass?)?;
             let right = world.class(rec::unit_in(world, other)?.unit.mUnitClass?)?;
             Some((left, right))
         };
         match self {
+            Self::Stance(other) => stance(owner(), other_owner(other)),
+            Self::StanceToward(handle) => stance(owner(), explicit(handle)),
+            Self::EnemyState(handle) => stance(explicit(handle), owner()),
+            Self::Hostile(other) => {
+                let (mine, theirs) = (owner(), other_owner(other));
+                i64::from(mine.zip(theirs).is_some_and(|(a, b)| !std::ptr::eq(a, b)) && stance(mine, theirs) != 0)
+            }
+            Self::Friend(handle) => {
+                let mine = owner();
+                i64::from(mine.is_some_and(|p| p.as_handle() == handle) || stance(mine, explicit(handle)) == 0)
+            }
+            Self::ComplexDisabled => i64::from(complex().is_some_and(|u| u.complex.mIsDisabled)),
+            Self::ComplexProtected => i64::from(
+                complex().is_some_and(|u| u.complex.mIsDisabled && matches!(u.complex.mDisabledReason, 0x1a | 0x1c)),
+            ),
+            Self::HasComputer => i64::from(registered().is_some_and(|p| !p.objects.mComputerPlayer.is_null())),
+            Self::HasHuman => i64::from(registered().is_some_and(|p| !p.objects.mHumanPlayer.is_null())),
+            Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
+            Self::TownCount => lists().map_or(0, |l| {
+                use crate::units::player_lists::*;
+                i64::from(ee_units_lists_len(l, EE_UNITS_LISTS_TOWNS) as u32)
+            }),
+            Self::TownAt(index) => lists().map_or(0, |l| {
+                use crate::units::player_lists::*;
+                ee_units_lists_at(l, EE_UNITS_LISTS_TOWNS, index) as i64
+            }),
             Self::SamePlayer(other) => {
                 i64::from(player(other) == x.rts.mPlayer.map_or(0, |id| world.player_handle(id)))
             }
@@ -466,6 +528,7 @@ pub(super) enum Link {
 }
 
 pub(super) enum Change {
+    HeroesInProduction(i32),
     Link(Link, u64),
     PreviousNext(bool),
     Stop,
@@ -543,6 +606,13 @@ impl Change {
         // Resolve links and stats before taking the mutable unit reference.
         // This permits self-links without aliasing and avoids a nested World read.
         match self {
+            Self::HeroesInProduction(value) => {
+                if let Some(pid) = world.units().get(id).and_then(|x| x.rts.mPlayer) {
+                    if let Some(player) = world.player_mut(pid) {
+                        player.fields.mNumHeroesInProduction = value;
+                    }
+                }
+            }
             Self::Link(field, target) => {
                 let link = rec::unit_id_in(world, target);
                 let Some(x) = world.units_mut().get_mut(id) else { return 0 };
@@ -680,6 +750,54 @@ mod tests {
             Access::Read(handle, query) => query.get(world, handle),
             Access::Write(handle, change) => change.apply(world, handle),
         }
+    }
+
+    #[test]
+    fn stance_uses_the_correct_side_and_skips_unplaced_players() {
+        let mut world = World::new();
+        let mut add = |slot: u8| {
+            let id = crate::ids::PlayerId::new(slot).unwrap();
+            let mut p = Box::new(Player::new());
+            p.rts.mPlayerID = u32::from(slot);
+            p.saved.mEnemies[2] = 7;
+            world.set_player(id, p);
+            let mut record = Box::new(Unit::new(true));
+            record.rts.mPlayer = Some(id);
+            let (_, unit) = world.units_mut().insert(record, true);
+            (unit, world.player_handle(id), id)
+        };
+        let (a, pa, _) = add(1);
+        let (b, pb, second) = add(2);
+        let check = |world: &mut World, op, unit, a| run(world, Statement { op, unit, a, b: 0, c: 0 });
+        assert_eq!(Query::Stance(b).get(&world, a), 7);
+        assert_eq!(Query::StanceToward(pb).get(&world, a), 7);
+        assert_eq!(Query::HasHuman.get(&world, a), 0);
+        assert_eq!(check(&mut world, EE_UNITS_CU_ENEMY_STATE, b, pa), 7);
+        assert_eq!(check(&mut world, EE_UNITS_CU_HOSTILE, a, b), 1);
+        assert_eq!(check(&mut world, EE_UNITS_CU_HOSTILE, b, a), 0);
+        assert_eq!(check(&mut world, EE_UNITS_CU_HOSTILE, b, b), 0);
+        assert_eq!(check(&mut world, EE_UNITS_CU_PLAYER_IS_FRIEND, b, pb), 1);
+        assert_eq!(check(&mut world, EE_UNITS_CU_PLAYER_IS_FRIEND, a, pb), 0);
+        world.take_player(second);
+        assert_eq!(Query::Stance(b).get(&world, a), 0);
+        assert_eq!(check(&mut world, EE_UNITS_CU_PLAYER_IS_FRIEND, a, pb), 1);
+        assert_eq!(check(&mut world, EE_UNITS_CU_PLAYER_IS_FRIEND, 0, pa), 1);
+    }
+
+    #[test]
+    fn protection_reads_the_linked_complex_unit() {
+        let mut world = World::new();
+        let mut linked = Box::new(Unit::new(true));
+        linked.complex.mIsDisabled = true;
+        linked.complex.mDisabledReason = 0x1c;
+        let (id, _) = world.units_mut().insert(linked, true);
+        let mut record = Box::new(Unit::new(false));
+        record.unit.mComplexUnit = Some(id);
+        let (_, unit) = world.units_mut().insert(record, false);
+        assert_eq!(Query::ComplexDisabled.get(&world, unit), 1);
+        assert_eq!(Query::ComplexProtected.get(&world, unit), 1);
+        world.units_mut().get_mut(id).unwrap().complex.mDisabledReason = 0;
+        assert_eq!(Query::ComplexProtected.get(&world, unit), 0);
     }
 
     #[test]
