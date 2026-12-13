@@ -124,7 +124,7 @@ impl EeFsMemFileObj {
 
 impl Drop for EeFsMemFileObj {
     fn drop(&mut self) {
-        crate::fs::ffi::mem_close_disk(&mut self.state, &mut self.spec.0.stream, &self.temporary_file_name);
+        crate::fs::ffi::mem_close_disk(&mut self.state, &mut self.spec.0, &self.temporary_file_name);
     }
 }
 
@@ -381,7 +381,7 @@ impl EeFsSpec {
         }
     }
 
-    /// `Close`: the file handle, else the stdio stream; a native error (still open) when that fails, OK when closed.
+    /// `Close`: close the file handle or stdio stream and report native errors.
     pub fn close(&mut self) -> i32 {
         if !self.is_open {
             return status::OK;
@@ -393,10 +393,12 @@ impl EeFsSpec {
                 return status::OK;
             }
         } else {
-            // SAFETY: when open without a handle, `stream` is a live `FILE*`.
-            if unsafe { libc::fclose(self.stream.cast()) } == 0 {
-                self.stream = ptr::null_mut();
-                self.is_open = false;
+            // fclose consumes the stream even on error. Clear it before
+            // reporting the error so Drop cannot attempt a second close.
+            let stream = std::mem::replace(&mut self.stream, ptr::null_mut());
+            self.is_open = false;
+            // SAFETY: when open without a handle, the spec owns this FILE.
+            if !stream.is_null() && unsafe { libc::fclose(stream.cast()) } == 0 {
                 return status::OK;
             }
         }
@@ -445,13 +447,19 @@ impl EeFsSpec {
             return code::BAD_PATH;
         }
         let p = path(&[&self.volume, &self.directory, &self.file]);
-        self.stream = plat_file::fopen(cstr(&p), mode);
-        if self.stream.is_null() {
-            self.is_open = false;
+        if !self.open_stream(cstr(&p), mode) {
             record_native();
             return code::NATIVE_ERROR;
         }
         status::OK
+    }
+
+    /// Open a resolved path. The caller decides whether to report native
+    /// errors (a probe for an existing file must stay silent).
+    pub(super) fn open_stream(&mut self, path: &CStr, mode: &CStr) -> bool {
+        self.stream = plat_file::fopen(path, mode);
+        self.is_open = !self.stream.is_null();
+        self.is_open
     }
 
     /// The CRT stream is owned by this spec until close. Limit reads and
@@ -842,8 +850,7 @@ pub fn read_plat_file(path: &[u8]) -> Option<Vec<u8>> {
     (size != 0).then_some(file)
 }
 
-/// A temporary `FSFileSpec` of the original's (`FSFileSpec theSpec(thePath)`): its strings are freed on drop, it is
-/// never opened.
+/// A temporary `FSFileSpec`. Drop closes an open file or search before freeing the names.
 #[repr(transparent)]
 pub struct TempSpec(pub EeFsSpec);
 
@@ -861,6 +868,12 @@ impl TempSpec {
             handle: ptr::null_mut(),
             stream: ptr::null_mut(),
         }
+    }
+
+    /// A scoped stream for an already-resolved path, with no name allocations.
+    pub(super) fn stream(path: &CStr, mode: &CStr) -> Option<Self> {
+        let mut spec = Self(Self::closed(EeFsString::null));
+        spec.0.open_stream(path, mode).then_some(spec)
     }
 
     /// `FSBasicFile()`: three `UString(256)`, read access, version 0, closed.
@@ -996,29 +1009,13 @@ fn lock_file(s: &EeFsSpec, on: bool) -> i32 {
 /// A file of a directory read whole as `FOpen("r")` and `fread` read it (text mode: CR LF comes back as LF), or
 /// `None` when it does not open (the Error System's `Filter.txt`; its native error is not recorded, as before).
 pub(crate) fn read_text_file(volume: &EeFsString, directory: &EeFsString, file: &[u8]) -> Option<Vec<u8>> {
-    let mut name = EeFsString::with_capacity(0);
-    name.assign_bytes(file);
-    let opened = fits(&[volume, directory, &name]);
-    let p = path(&[volume, directory, &name]);
-    // SAFETY: `name` is local; `p` is NUL-terminated; `stream` is opened and closed locally.
-    unsafe {
-        name.free();
-        let stream = if opened { plat_file::fopen(cstr(&p), c"r") } else { ptr::null_mut() };
-        if stream.is_null() {
-            return None;
-        }
-        let mut out = Vec::new();
-        let mut buffer = [0u8; 4096];
-        loop {
-            let n = libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), stream.cast());
-            if n == 0 {
-                break;
-            }
-            out.extend_from_slice(&buffer[..n]);
-        }
-        libc::fclose(stream.cast());
-        Some(out)
+    let name = OwnedUString::from_bytes(file);
+    let parts = [volume, directory, &*name];
+    if !fits(&parts) {
+        return None;
     }
+    let mut spec = TempSpec::stream(cstr(&path(&parts)), c"r")?;
+    Some(spec.0.read_stream())
 }
 
 // ------------------------------------------------------------------------------------------- File System.cpp

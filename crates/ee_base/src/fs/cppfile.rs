@@ -121,7 +121,7 @@ impl FsFileMut<'_> {
     /// `FSFile::Close()` by kind (a memory file's temporary disk copy closed too).
     pub fn close(&mut self) -> i32 {
         match self {
-            FsFileMut::Mem(o) => mem_close_disk(&mut o.state, &mut o.spec.0.stream, &o.temporary_file_name),
+            FsFileMut::Mem(o) => mem_close_disk(&mut o.state, &mut o.spec.0, &o.temporary_file_name),
             FsFileMut::Spec(s) => s.close(),
         }
     }
@@ -153,7 +153,7 @@ impl FsFileMut<'_> {
     /// `FSFile::FOpen(mode)` by kind (a memory file: a temporary disk copy).
     pub fn fopen(&mut self, mode: &CStr) -> i32 {
         match self {
-            FsFileMut::Mem(o) => mem_fopen_disk(&mut o.state, mode, &mut o.spec.0.stream, &mut o.temporary_file_name),
+            FsFileMut::Mem(o) => mem_fopen_disk(&mut o.state, mode, &mut o.spec.0, &mut o.temporary_file_name),
             FsFileMut::Spec(s) => s.fopen(mode),
         }
     }
