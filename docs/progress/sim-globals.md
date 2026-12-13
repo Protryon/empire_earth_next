@@ -20,6 +20,7 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | 22 at eca2c6970 | 0 | 0 | 0 | 0 | 0 | 1 | 1,494 |
 | 23 at b233f5260 | 0 | 0 | 0 | 0 | 0 | 1 | 1,421 |
 | 24 at 11258bee1 | 0 | 0 | 0 | 0 | 0 | 1 | 1,023 |
+| 25 at 28fa137b5 | 0 | 0 | 0 | 0 | 0 | 1 | 1,012 |
 
 Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
@@ -178,6 +179,87 @@ form 7 to close while the game log advanced beyond 960 game seconds.
 The next run in that slot passed. Neither the crash nor the timeout
 has a confirmed cause. The iced exercise passed all 70 milestones
 across 26 forms and 90 clicks.
+
+## Checkpoint 25
+
+This round targeted repeated World calls in the simulation loop. The
+source count fell from 1,213 to 1,202. In `ee_sim` the 1,012 remaining
+sites comprise 297 direct hooks, 164 token lookups and 551 wrapper calls.
+The game and renderer stayed at 178 and 12. The simulation still has
+zero mutable production globals.
+
+### Changes
+
+- Unit updates copy the live unit identity before calling the host.
+  Three paths previously constructed an empty World that the host ignored.
+- Animation reads the unit, class and stats together, then releases the
+  borrow for the graphics lookup. Foundations keep their ordered host
+  calls. A single edit advances the active orbitals.
+- AI steps read the command, timer, goal and unit identity together.
+  They refresh the state after callbacks. Physics, group and goal
+  processing now combine related reads and skip idle work.
+- Unit geometry resolves both distance operands in one World. Player
+  sweeps keep temporary state in the simulation driver. Formations and
+  map generators use scoped reads or owned data across callbacks.
+
+### Measurement
+
+Repeat the checkpoint 24 experiment on both revisions. For each read
+and write counter, separately sample one call in 997. In the probe
+build only, mark unit-view, unit-record, ID and class lookup helpers
+in `units/rec.rs` and `world/unit_class.rs` with `#[track_caller]`
+to identify their callers. The per-game counters start at process
+startup and end at the final simulation sample. Both builds use the
+same sampling. Counts can vary slightly across runs. These figures
+measure World entries, not elapsed time.
+
+| Seed | Reads before | Reads after | Writes before | Writes after | Fewer calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | 159,765,807 | 104,932,941 | 26,912,142 | 22,038,582 | 59,706,426 |
+| 3 | 151,592,339 | 99,282,829 | 25,568,832 | 20,685,805 | 57,192,537 |
+| 4 | 159,100,096 | 103,925,658 | 26,782,255 | 21,918,402 | 60,038,291 |
+| 5 | 155,914,273 | 102,781,953 | 25,632,183 | 20,754,750 | 58,009,753 |
+
+The original pair of seeds (2 and 3) fell from 363,839,120 to
+246,940,157 calls. The additional pair (4 and 5) fell from 367,428,807
+to 249,380,763. Both pairs showed a 32.13% reduction when rounded to
+two decimal places. The four games together saved 234,947,007 World entries
+(731,267,927 to 496,320,920). Each game reached PT 9,604 at 600,250 game
+milliseconds. All 84 samples and every other non-timing field matched
+the baseline.
+
+### Remaining traffic
+
+A separate pass on seeds 2 and 3 propagated caller locations through
+the goal, class, unit and step helpers. These were the largest individual
+sites in that sample. The shares are estimates of all reads and writes
+combined.
+
+| Caller | Sample hits | Share | Next investigation |
+| --- | ---: | ---: | --- |
+| `goal_obj::goal_base` | 11,885 | 4.8% | Reuse the goal snapshot within each callback-free sequence. |
+| `pm_host` implementation of `with_cx` | 9,451 | 3.8% | Group adjacent physics field reads. |
+| Unit lookup in `uc_view::base` | 9,363 | 3.8% | Identify remaining statements that can consume a shared unit view. |
+| `UnitView::next` | 6,779 | 2.7% | Pass the World to list walks that can use `next_in`. |
+| AI trigger lookup | 6,736 | 2.7% | Check whether subsequent conditions can share the trigger data. |
+
+### Verification
+
+Linux passed both release builds, 7,740 workspace tests with eight
+ignored, strict Clippy and formatting. Windows cross-Clippy passed for
+all eight crates and all targets in both configurations with the existing
+Lua override. The only change after the measured revision `0c94e8764`
+was a test fixture initializer. Its focused test passed again.
+
+The 2,700-second replay matched the 106 available C++ digests.
+Four types have no C++ reference. Compared with checkpoint 24,
+10,714,614 non-TNMT records matched byte for byte in order. The
+34 TNMT records also matched in order, with 13 interleaved at different
+positions among the other records. The effects capture matched all
+three C++ digests and was byte-identical to checkpoint 24. The editor
+output matched all 9,358 lines. The tour, AI game, LAN and editor
+exercises passed. The iced tour passed 70 milestones across 26 forms
+and 90 clicks.
 
 ## Standalone world access
 
