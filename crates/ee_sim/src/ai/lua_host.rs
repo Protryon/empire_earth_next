@@ -27,7 +27,6 @@
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 
 use std::cell::{Ref, RefCell, RefMut};
-use std::collections::BTreeMap;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::mem::MaybeUninit;
 use std::ptr::{self, NonNull};
@@ -96,19 +95,19 @@ pub struct Config {
     pub open_context: *mut c_void,
 }
 
-/// Allocator accounting passed as Lua's `lua_Alloc` userdata (pinned in `Box<AllocState>`).
+/// Stable userdata held by LuaHost from before lua_newstate until lua_close returns.
+/// Allocation can occur while the host is borrowed. Its counters are disjoint from that borrow.
 struct AllocState {
+    host: RefCell<Host>,
     bytes: AtomicUsize,
     peak: AtomicUsize,
     limit: usize,
     failed: AtomicBool,
 }
 
-/// One state, owned by [`LuaHost`] via `Rc<RefCell<Host>>` and indexed by `NonNull<lua_State>`
-/// in the thread-local [`HOSTS`] table for Lua callbacks.
+/// The mutable part of a single Lua state, shared only with that state's callbacks.
 struct Host {
     config: Config,
-    l: *mut lua_State,
     rng: u64,
     used: i64,
     over_budget: bool,
@@ -124,33 +123,16 @@ struct Host {
     sort_scratch: Vec<i64>,
 }
 
-thread_local! {
-    static HOSTS: RefCell<BTreeMap<NonNull<lua_State>, Rc<RefCell<Host>>>> = const { RefCell::new(BTreeMap::new()) };
-}
-
 /// Owning handle to a sandboxed Lua 5.5 state (`EECPLuaState`).
 pub struct LuaHost {
-    host: Rc<RefCell<Host>>,
-    alloc: Box<AllocState>,
+    state: Option<NonNull<lua_State>>,
+    alloc: Rc<AllocState>,
     error: Vec<u8>,
 }
 
 impl Drop for LuaHost {
     fn drop(&mut self) {
-        let l = {
-            let mut h = self.host.borrow_mut();
-            std::mem::replace(&mut h.l, ptr::null_mut())
-        };
-        if let Some(nn) = NonNull::new(l) {
-            HOSTS.with(|m| {
-                m.borrow_mut().remove(&nn);
-            });
-            // SAFETY: `l` was created by `lua_newstate` in `LuaHost::new` and is closed once here,
-            // while `self.alloc` is still alive until after `drop` finishes.
-            unsafe {
-                lua_close(l);
-            }
-        }
+        self.close();
     }
 }
 
@@ -210,12 +192,20 @@ impl JobOwned {
 
 const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value (false while loading)
 
-/// Short-lived access to `l`'s `Host` (never held across a Lua call).
+/// Borrow only for the duration of a callback operation. Never carry the guard across a raise.
 fn with_host<R>(l: LuaCtx<'_>, f: impl FnOnce(&mut Host) -> R) -> R {
-    let nn = NonNull::new(l.raw()).expect("live lua_State");
-    let host = HOSTS.with(|m| m.borrow().get(&nn).cloned()).expect("registered LuaHost");
-    let mut guard = host.borrow_mut();
-    f(&mut guard)
+    let state = NonNull::new(l.raw()).expect("live Lua state");
+    let mut data = ptr::null_mut();
+    // SAFETY: the callback receives a live state. lua_getallocf only reads the allocator
+    // and writes its userdata. Only LuaHost::new installs our private allocator, always
+    // with the address of its Rc<AllocState>. It is never swapped. The Rc stays alive
+    // through lua_close, including setup failure. Reject foreign states before the cast.
+    let alloc = unsafe {
+        let allocator = lua_getallocf(state.as_ptr(), &mut data);
+        assert!(ptr::fn_addr_eq(allocator, lua_allocate as lua_Alloc) && !data.is_null(), "foreign Lua state");
+        &*data.cast::<AllocState>()
+    };
+    f(&mut alloc.host.borrow_mut())
 }
 
 // ---- the tree -> Lua (inside a protected call: may raise a memory error)
@@ -1110,9 +1100,8 @@ impl LuaHost {
     pub fn new(config: Config) -> LuaHost {
         let rng = config.seed;
         let limit = config.memory_limit;
-        let host_rc = Rc::new(RefCell::new(Host {
+        let host = RefCell::new(Host {
             config,
-            l: ptr::null_mut(),
             rng,
             used: 0,
             over_budget: false,
@@ -1125,25 +1114,23 @@ impl LuaHost {
             active_job: None,
             job_found: false,
             sort_scratch: Vec::new(),
-        }));
-        let alloc = Box::new(AllocState {
+        });
+        let alloc = Rc::new(AllocState {
+            host,
             bytes: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
             limit,
             failed: AtomicBool::new(false),
         });
-        let mut host = LuaHost { host: host_rc, alloc, error: Vec::new() };
-        let alloc_ptr = ptr::from_ref(host.alloc.as_ref()).cast_mut().cast();
+        let mut host = LuaHost { state: None, alloc, error: Vec::new() };
+        let alloc_ptr = Rc::as_ptr(&host.alloc).cast_mut().cast();
         // SAFETY: `host.alloc` is heap-allocated and outlives the Lua state; Lua receives it as allocator ud.
         let l = unsafe { lua_newstate(lua_allocate, alloc_ptr, HASH_SEED) };
         let Some(nn) = NonNull::new(l) else {
             host.fail(Status::NoState, b"lua_newstate failed (memory limit too small?)".to_vec());
             return host;
         };
-        host.host.borrow_mut().l = l;
-        HOSTS.with(|m| {
-            m.borrow_mut().insert(nn, Rc::clone(&host.host));
-        });
+        host.state = Some(nn);
         // SAFETY: `l` is a live Lua state created above.
         unsafe {
             lua_atpanic(l, host_cb::<CB_PANIC>);
@@ -1151,33 +1138,34 @@ impl LuaHost {
         let mut j = Job::new(JobKind::Setup);
         if !host.call(&mut j, None, b"setup") {
             let e = std::mem::take(&mut host.error);
-            host.host.borrow_mut().l = ptr::null_mut();
-            HOSTS.with(|m| {
-                m.borrow_mut().remove(&nn);
-            });
-            // SAFETY: `l` is owned by `host`, removed from `HOSTS`, and no Lua call is active.
-            unsafe {
-                lua_close(l);
-            }
+            host.close();
             host.fail(Status::NoState, e);
         }
         host
     }
 
+    fn close(&mut self) {
+        if let Some(state) = self.state.take() {
+            // SAFETY: only lua_newstate supplies this handle. Taking it closes it once,
+            // with no outstanding host borrow and with allocator userdata still live.
+            unsafe { lua_close(state.as_ptr()) }
+        }
+    }
+
     /// Shared access to the inner `Host` while no Lua call is active.
     #[inline(always)]
     fn host(&self) -> Ref<'_, Host> {
-        self.host.borrow()
+        self.alloc.host.borrow()
     }
 
     /// Exclusive access to the inner `Host` while no Lua call is active (never held across a Lua API call).
     #[inline(always)]
     fn host_mut(&mut self) -> RefMut<'_, Host> {
-        self.host.borrow_mut()
+        self.alloc.host.borrow_mut()
     }
 
     fn fail(&mut self, status: Status, error: Vec<u8>) -> bool {
-        self.host.borrow_mut().status = status;
+        self.alloc.host.borrow_mut().status = status;
         self.error = error;
         false
     }
@@ -1189,7 +1177,7 @@ impl LuaHost {
     /// Runs a job in lua_pcall with the budget; with `result`, converts the job's result into it.
     fn call(&mut self, job: &mut Job<'_>, result: Option<&mut Value>, what: &[u8]) -> bool {
         self.error.clear();
-        let ctx = {
+        {
             let mut h = self.host_mut();
             h.status = Status::Ok;
             h.active_job = Some(JobOwned::from_job(job));
@@ -1198,8 +1186,8 @@ impl LuaHost {
             h.over_budget = false;
             h.no_file = false;
             h.syntax = false;
-            LuaCtx::from_raw(h.l)
-        };
+        }
+        let ctx = self.ctx();
         self.alloc.failed.store(false, Ordering::Relaxed);
         let base = ctx.get_top();
         ctx.push_cfunction(host_cb::<CB_MESSAGE>);
@@ -1208,11 +1196,11 @@ impl LuaHost {
         let status = ctx.pcall(0, 1, base + 1);
         ctx.set_hook(None, 0, 0);
         {
-            let mut h = self.host_mut();
+            let mut h = self.alloc.host.borrow_mut();
             job.found = h.job_found;
             h.active_job = None;
         }
-        let mut ok = true;
+        let mut failure = None;
         if status != LUA_OK {
             let msg = ctx.to_cstr(-1).map_or(&b"error"[..], CStr::to_bytes);
             let message = joined(what, msg);
@@ -1233,20 +1221,23 @@ impl LuaHost {
                     Status::Runtime
                 }
             };
-            ok = self.fail(s, message);
+            failure = Some((s, message));
         } else if let Some(out) = result {
             let mut c = Converter::new(ctx, b"result");
             match c.convert(-1) {
                 Some(v) => *out = v,
-                None => ok = self.fail(Status::BadValue, joined(what, &c.error)),
+                None => failure = Some((Status::BadValue, joined(what, &c.error))),
             }
         }
         ctx.set_top(base);
-        ok
+        match failure {
+            Some((status, message)) => self.fail(status, message),
+            None => true,
+        }
     }
 
     pub fn is_open(&self) -> bool {
-        !self.host().l.is_null()
+        self.state.is_some()
     }
     pub fn status(&self) -> Status {
         self.host().status
@@ -1358,8 +1349,7 @@ impl LuaHost {
 
     #[inline(always)]
     fn ctx(&self) -> LuaCtx<'_> {
-        // SAFETY: `self.host().l` is open and owned by `self`.
-        LuaCtx::from_raw(self.host().l)
+        LuaCtx::from_raw(self.state.expect("open Lua state").as_ptr())
     }
 
     /// `GetMemory`: the memory table converted.
@@ -1484,6 +1474,66 @@ mod tests {
         l.set_field(-2, c"cost");
         l.push_cfunction(test_cb::<1>);
         l.set_field(-2, c"used");
+    }
+
+    fn config(seed: u64) -> Config {
+        Config {
+            seed,
+            budget: 100_000,
+            memory_limit: 2_000_000,
+            read: None,
+            write: None,
+            write_context: ptr::null_mut(),
+            check_memory: false,
+            open: Some(open_test),
+            open_context: ptr::null_mut(),
+        }
+    }
+
+    #[test]
+    fn a_reader_can_run_and_close_a_different_state() {
+        let mut nested = Some(LuaHost::new(config(15)));
+        let closed = Rc::clone(&nested.as_ref().unwrap().alloc);
+        let mut settings = config(11);
+        settings.read = Some(Box::new(move |_| {
+            let mut host = nested.take()?;
+            let mut value = Value::Nil;
+            if host.run(b"ai.cost(123); return ai.random(2, 2)", c"nested", &mut value)
+                && value == Value::Int(2)
+                && host.used() == 123
+            {
+                Some(b"ai.cost(61); return ai.random(3, 3)".to_vec())
+            } else {
+                None
+            }
+        }));
+        let mut host = LuaHost::new(settings);
+        let mut value = Value::Nil;
+        assert!(host.run(b"return require('inner')", c"outer", &mut value));
+        assert_eq!(value, Value::Int(3));
+        assert_eq!(host.used(), 61);
+        assert_eq!(closed.bytes.load(Ordering::Relaxed), 0);
+        assert!(host.memory_used() > 0);
+        let mut expected = 11;
+        lua_value::splitmix(&mut expected);
+        assert_eq!(host.rng_state(), expected);
+    }
+
+    #[test]
+    fn failed_setup_releases_the_state_once() {
+        let mut settings = config(5);
+        settings.open = Some(|ctx, _| {
+            ctx.error_msg(c"setup failed");
+        });
+        let host = LuaHost::new(settings);
+        assert!(!host.is_open());
+        assert_eq!(host.status(), Status::NoState);
+        assert!(contains(host.error(), b"setup failed"));
+        assert!(host.memory_peak() > 0);
+        assert_eq!(host.memory_used(), 0);
+        let alloc = Rc::downgrade(&host.alloc);
+        drop(host);
+        assert!(alloc.upgrade().is_none());
     }
 
     fn make_reader(folder: PathBuf) -> ReadFn {
