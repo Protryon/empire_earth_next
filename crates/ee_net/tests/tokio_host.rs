@@ -24,6 +24,23 @@ fn loopback_addr(port_host: u16) -> SockAddr {
     SockAddr::new(net16(port_host), u32::from_ne_bytes(Ipv4Addr::LOCALHOST.octets()))
 }
 
+// Readiness is advisory. A nonblocking peek or recv can still report E_WOULD_BLOCK,
+// which rearms the watcher. Require a fresh event for each retry within the original timeout.
+fn wait_for_tcp_read(host: &TokioHost, event: usize, reason: &str, mut read: impl FnMut() -> i32) -> i32 {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        assert!(!remaining.is_zero(), "timed out waiting for {reason}");
+        assert_eq!(event_wait(event, remaining.as_millis().max(1) as u32), 0, "read_ev should fire on {reason}");
+        event_clear(event);
+        let n = read();
+        if n != -1 {
+            return n;
+        }
+        assert_eq!(host.last_error(), E_WOULD_BLOCK, "unexpected socket error on {reason}");
+    }
+}
+
 #[test]
 fn tcp_listen_accept_connect_send_recv_close_with_events() {
     let rt = NetRuntime::new().expect("NetRuntime::new");
@@ -78,10 +95,8 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
     // 4. Client -> Server send/recv with event notification and peek
     let msg = b"hello tokio lockstep";
     assert_eq!(host.send(client, msg), msg.len() as i32);
-    assert_eq!(event_wait(read_ev, 2_000), 0, "read_ev should fire on incoming TCP data");
-    event_clear(read_ev);
-
-    assert_eq!(host.peek(server_conn, &mut peek_byte), 1);
+    let peeked = wait_for_tcp_read(&host, read_ev, "incoming TCP data", || host.peek(server_conn, &mut peek_byte));
+    assert_eq!(peeked, 1);
     assert_eq!(peek_byte[0], b'h');
 
     let n = host.recv(server_conn, &mut buf);
@@ -97,9 +112,8 @@ fn tcp_listen_accept_connect_send_recv_close_with_events() {
 
     // 6. Client closes -> server observes EOF (0)
     assert!(host.close(client));
-    assert_eq!(event_wait(read_ev, 2_000), 0, "read_ev should fire on peer EOF");
-    event_clear(read_ev);
-    assert_eq!(host.recv(server_conn, &mut buf), 0);
+    let eof = wait_for_tcp_read(&host, read_ev, "peer EOF", || host.recv(server_conn, &mut buf));
+    assert_eq!(eof, 0);
 
     assert!(host.close(server_conn));
     assert!(host.close(listener));
