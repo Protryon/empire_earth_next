@@ -247,10 +247,11 @@ fn te_media() -> EeGfxTerrainMedia {
 pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     super::render_object::ee_gamecpp_ro_fn10c036(ro);
     let (time_of_day, cloud_offset) = super::render_object::time_of_day_and_cloud_offset();
+    let dimensions = crate::gamecpp::records::world_map_rts();
     let frame = EeGfxTerrainFrame {
         time_of_day,
-        size: (crate::gamecpp::records::world_map_rts().mSize as i64) as i32,
-        width: (crate::gamecpp::records::world_map_rts().mL195614 as i64) as i32,
+        size: dimensions.mSize,
+        width: dimensions.mL195614,
         space_map: world_terrain().is_space_map(),
         cloud_offset,
         media: te_media(),

@@ -1504,8 +1504,9 @@ pub fn players_digest(out: &mut Vec<String>) {
             });
         let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
         let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
-        let (upgrades, points) = ee_sim::units::player_objects::with_player_civ(q as u64, |_, civ| {
-            (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints)
+        let (upgrades, points, shared_los) = ee_sim::units::player::with_player(q as u64, |player| {
+            let civ = &player.civilization;
+            (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
         })
         .unwrap_or_default();
         let mut line = format!(
@@ -1517,7 +1518,7 @@ pub fn players_digest(out: &mut Vec<String>) {
             start_epoch,
             end_epoch,
             caps.join(","),
-            (gc::map::shared_los(q) as i64),
+            i64::from(shared_los),
             upgrades,
             format_g(points as f64)
         );

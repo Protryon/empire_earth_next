@@ -256,21 +256,6 @@ pub fn cp_fields_mut<'a>(c: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
     &mut at_head_mut::<Player>(c, 0).computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
 }
 
-/// Player `index`'s computer player (`gWorld.mPlayers[index]->mComputerPlayer`; 0 for none).
-pub fn world_computer(index: usize) -> P {
-    // SAFETY: a read of the world's player and its pointer member (the C++'s read of them)
-    let t = world_read();
-    ee_sim::world::view::WorldView::global(&t).and_then(|w| w.player(index)).map_or(0, |pl| {
-        // SAFETY: the live player's pointer member
-        at_head_mut::<ee_sim::units::player_objects::EeUnitsPlayerObjects>(
-            ee_sim::world::player_fields::objects_of(pl.handle()) as P,
-            0,
-        )
-        .mComputerPlayer
-        .raw()
-    })
-}
-
 /// `gWorld.mGameOptions` (an `EEGameOptions`: the record at its address).
 pub fn world_options() -> *mut crate::app::game_options::EeAppOptionsFields {
     opt_fields(world_options_ptr(g_world()))
@@ -577,9 +562,9 @@ pub fn terrain_type<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainTypeField
     at_head_mut(t, 0)
 }
 
-/// `gWorld.mMap`'s `RTSMap` record (the world has a map).
-pub fn world_map_rts<'a>() -> &'a mut ee_sim::world::map_fields::EeUnitsRtsMapFields {
-    super::map::rts(super::map::world_map())
+/// Snapshot the live map dimensions without lending a mutable record across callbacks.
+pub fn world_map_rts() -> ee_sim::world::map_fields::EeUnitsRtsMapFields {
+    *super::map::rts(super::map::world_map())
 }
 
 /// A terrain's record (`EETerrainTable`'s base: its cast, one case).

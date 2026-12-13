@@ -24,7 +24,7 @@ use ee_sim::units::cu_more::EE_UNITS_CUM_DO_PLACE_ON_GROUND;
 use ee_sim::units::player_save::EeUnitsPlayerSaveIo;
 use ee_sim::units::uu_ffi::tiles_near_point;
 use ee_sim::world::map_fields::{EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
-use ee_sim::world::view::{MapView, PlayerView, UnitView, WorldView};
+use ee_sim::world::view::{MapView, PlayerView, WorldView};
 
 use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope, SlopeAxis};
 use crate::sight_capture::ee_app_sight_record;
@@ -86,18 +86,9 @@ pub(crate) fn local_player() -> P {
     WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.handle() as P)
 }
 
-/// The player `player`'s `mSharedLOS`.
-pub(crate) fn shared_los(player: P) -> bool {
-    // SAFETY: a live player
-    let t = crate::gamecpp::records::world_read();
-    { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.shared_los())
-}
-
-/// The map `m`'s records (`static_cast<EeUnitsRtsMapFields*>`, `<EeUnitsMapFields*>`).
-pub(crate) fn map_rts(m: P) -> *mut EeUnitsRtsMapFields {
-    // SAFETY: a live map
-    let t = crate::gamecpp::records::world_read();
-    { MapView::of(&t, m as u64) }.map_or(std::ptr::null_mut(), |v| v.rts().ptr() as *mut EeUnitsRtsMapFields)
+/// The four diagonal boundaries of the diamond, shared by physics and game operations.
+pub(crate) fn is_edge_tile(map: &EeUnitsRtsMapFields, x: i32, y: i32) -> bool {
+    x + y == map.mL195608 || y - x == map.mL195610 || x + y == map.mL19560C || x - y == map.mL195610
 }
 
 /// The map `m`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
@@ -116,13 +107,6 @@ pub(crate) fn editor_tile_at<T>(x: i32, y: i32, apply: impl FnOnce(&mut ee_sim::
         return None;
     }
     map_mut(map).tile_mut(i64::from(x), i64::from(y)).map(apply)
-}
-
-/// The unit `unit`'s `GetUnitClass()` (0: none).
-pub(crate) fn unit_class(unit: P) -> P {
-    // SAFETY: a live unit
-    let t = crate::gamecpp::records::world_read();
-    { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.handle() as P)
 }
 
 /// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
@@ -369,9 +353,8 @@ pub fn ee_gamecpp_map_place_on_ground(unit: *mut c_void) {
     if crate::gamecpp::gameops_direct::un_tile_node(cx, &[], &[]) as usize == 0 {
         return;
     }
-    // SAFETY: the class's record
-    let kind = crate::gamecpp::records::uc_mut(super::map::unit_class(cx)).mUnitType;
-    if kind != MP_TYPE_CAMERA_OBJECT {
+    let kind = super::records::try_with_unit_class(cx, |class| class.fields.mUnitType);
+    if kind.is_some_and(|kind| kind != MP_TYPE_CAMERA_OBJECT) {
         let mut t = GeTransformation::IDENTITY;
         crate::gamecpp::gameops_direct::cx_location(cx, &[ptr(&mut t)], &[]);
         let at = position(&t);
@@ -837,12 +820,15 @@ impl MapHost for MapIoHost {
         crate::gamecpp::globals::get!(gSightUpdatesEnabled)
     }
     fn local_sees(&mut self, shared: bool) -> bool {
-        let local = super::map::local_player();
-        local == self.player
-            || (shared
-                && ee_sim::world::player_fields::allied_with(local as u64, self.player as u64)
-                && (super::map::shared_los(local) as i64) != 0
-                && (super::map::shared_los(self.player) as i64) != 0)
+        let local = local_player();
+        if local == self.player {
+            return true;
+        }
+        if !shared || !ee_sim::world::player_fields::allied_with(local as u64, self.player as u64) {
+            return false;
+        }
+        let token = super::records::world_read();
+        [local, self.player].into_iter().all(|p| PlayerView::of(&token, p as u64).is_some_and(|pl| pl.shared_los()))
     }
     fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<(i32, i32)>) {
         let point: [f32; 3] = [x, y, 0.0];
@@ -918,6 +904,16 @@ pub fn ee_gamecpp_map_checksum(map: *mut c_void) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_four_diagonals_are_map_edges() {
+        let map = EeUnitsRtsMapFields { mL195608: 4, mL19560C: 12, mL195610: 4, ..Default::default() };
+        for (x, y) in [(2, 2), (6, 6), (2, 6), (6, 2)] {
+            assert!(is_edge_tile(&map, x, y));
+        }
+        assert!(!is_edge_tile(&map, 4, 4));
+        assert!(!is_edge_tile(&map, 0, 0));
+    }
 
     #[test]
     fn two_players_share_a_visibility_word() {

@@ -1756,9 +1756,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn map_is_edge_tile(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
-        let r = rec::ref_of(map::map_rts(map::world_map()));
-        let (x, y) = (l(a[0]), l(a[1]));
-        (x + y == r.mL195608 || y - x == r.mL195610 || x + y == r.mL19560C || x - y == r.mL195610) as i64
+        i64::from(map::is_edge_tile(&rec::world_map_rts(), l(a[0]), l(a[1])))
     }
 
     /// `TileFree`.

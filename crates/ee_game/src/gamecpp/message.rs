@@ -176,12 +176,45 @@ pub(super) fn cu(what: i32, u: P, a: i64) -> i64 {
     ee_sim::units::cu_body::game::ee_units_cu_body(what, u as *mut c_void, a, 0, 0)
 }
 
-/// A complex unit's cargo (`mCargo`: the world view's).
-fn cargo(u: P) -> Vec<u64> {
-    // SAFETY: the world's thread; `u` a live complex unit
-    let token = crate::gamecpp::records::world_read();
-    let v = crate::gamecpp::records::arena_unit_view(&token, u as u64).expect("a unit");
-    (0..v.cargo_len()).map(|i| v.cargo_handle(i)).collect()
+/// Validate both identities and the cargo link in one arena read. Copy just the
+/// two handles needed by the unload action, which can re-enter the simulation.
+fn unload_pair(units: &ee_sim::world::unit::Units, transport: P, cargo: P) -> Option<(P, P)> {
+    let carrier = units.get_by_handle(transport as u64)?;
+    if carrier.unit.mHitPoints <= 0 {
+        return None;
+    }
+    let transport_id = carrier.unit.mComplexUnit?;
+    let hold = &units.get(transport_id)?.complex;
+    if hold.mIsDisabled {
+        return None;
+    }
+    let cargo_id = units.get_by_handle(cargo as u64)?.unit.mComplexUnit?;
+    if !hold.mCargo.contains(&Some(cargo_id)) {
+        return None;
+    }
+    Some((units.handle_of(transport_id)? as P, units.handle_of(cargo_id)? as P))
+}
+
+#[test]
+fn unload_requires_a_live_enabled_carrier_and_matching_complex_cargo() {
+    use ee_sim::world::unit::{Unit, Units};
+    let mut units = Units::new();
+    let (carrier_id, carrier) = units.insert(Box::new(Unit::new(true)), false);
+    let (cargo_id, cargo) = units.insert(Box::new(Unit::new(true)), false);
+    let (carrier, cargo) = (carrier as P, cargo as P);
+    units.get_mut(cargo_id).unwrap().unit.mComplexUnit = Some(cargo_id);
+    let unit = units.get_mut(carrier_id).unwrap();
+    unit.unit.mComplexUnit = Some(carrier_id);
+    unit.unit.mHitPoints = 1;
+    unit.complex.mCargo = vec![None, Some(carrier_id)];
+    assert_eq!(unload_pair(&units, carrier, cargo), None);
+    units.get_mut(carrier_id).unwrap().complex.mCargo.push(Some(cargo_id));
+    assert_eq!(unload_pair(&units, carrier, cargo), Some((carrier, cargo)));
+    units.get_mut(carrier_id).unwrap().complex.mIsDisabled = true;
+    assert_eq!(unload_pair(&units, carrier, cargo), None);
+    units.get_mut(carrier_id).unwrap().complex.mIsDisabled = false;
+    units.get_mut(carrier_id).unwrap().unit.mHitPoints = 0;
+    assert_eq!(unload_pair(&units, carrier, cargo), None);
 }
 
 /// `EEEffect::SetLocalTo(player)` on effect `e` (an `EEEffect*`: its head's record).
@@ -502,20 +535,14 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
 fn immediate_cargo_unload(m: P) {
     let transport = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 1) as i64], &[]) as usize;
     let cargo = crate::gamecpp::gameops_direct::world_unit(0, &[get_i32(m, 2) as i64], &[]) as usize;
-    let mut text: i32 = 0;
-    if transport != 0
-        && cargo != 0
-        && uf(transport).mHitPoints > 0
-        && !cf(complex(transport)).mIsDisabled
-        && !self::cargo(complex(transport)).is_empty()
-        && self::cargo(crate::gamecpp::gameops_direct::un_get_complex(transport, &[], &[]) as usize)
-            .contains(&(crate::gamecpp::gameops_direct::un_get_complex(cargo, &[], &[]) as usize as u64))
-        && cu(
-            EE_UNITS_CU_DO_UNLOAD_CARGO_NOW,
-            crate::gamecpp::gameops_direct::un_get_complex(transport, &[], &[]) as usize,
-            pa(crate::gamecpp::gameops_direct::un_get_complex(cargo, &[], &[]) as usize),
-        ) == 0
-    {
+    if transport == 0 || cargo == 0 {
+        return;
+    }
+    let Some((carrier, passenger)) = super::records::with_units(|units| unload_pair(units, transport, cargo)) else {
+        return;
+    };
+    if cu(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, carrier, pa(passenger)) == 0 {
+        let mut text: i32 = 0;
         if ee_sim::units::uc_is::ee_units_uc_is(
             unit_class(transport) as u64,
             ee_sim::units::uc_is::EE_UNITS_UC_IS_TRANSPORT,
