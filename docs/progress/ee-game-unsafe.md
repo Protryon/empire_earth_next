@@ -1,5 +1,54 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Eighth burndown checkpoint
+
+At `95099ab12`, the compiler reported **256 distinct unsafe locations
+in 117 files** on Linux. Batch 8 removed 105 locations, including 59
+in screens. Another 23 files reached zero. This brings the reduction
+since winit to 1,110 locations (81.3%). See the [per-file inventory](ee-game-unsafe-by-file.csv).
+
+| Measure | Winit | Batch 7 | Batch 8 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 395 | 280 |
+| Distinct compiler locations | 1,366 | 361 | 256 |
+| Locations in `screens/` | 1,055 | 162 | 103 |
+| Compiler reports | 3,154 | 389 | 281 |
+| Global World access sites | 262 | 243 | 241 |
+
+The source census counted 227 blocks, 43 functions, five implementations
+and five other matches. There were 117 `repr(C)` declarations and
+3,415 textual unsafe occurrences across the workspace.
+
+### What changed
+
+- Game and editor queues retain events until delivery or shutdown.
+  Callbacks run after unlocking. Editor simulation commands own their
+  inputs and use individual result channels for cancellation and timeouts.
+- Map capture owns its pixels and transform. Save callbacks borrow the
+  chunk being processed. Server and client allocation, lobby snapshots,
+  player slots, audio records and dialog queues now have typed owners.
+- The civilization screens reached zero. Game options, save headers and
+  render records use typed defaults. Simulation dumps use buffered Rust
+  writers. Raw unit dumps and unchecked memory helpers still need review.
+
+### Verification of the eighth batch
+
+Linux passed 7,422 tests with eight ignored, strict Clippy, formatting,
+both release builds, the safety ratchet and classification of 81 callbacks.
+Neither executable emitted unsafe diagnostics. Windows cross-Clippy
+passed for the seven checked crates in both configurations with the Lua
+override. Windows runtime verification is separate. The Batch 6 Windows
+TCP loopback failure remains under investigation.
+
+The editor replay matched all 9,358 lines. All 106 simulation and three
+effects digests with references matched for seed 2. Four streams lack
+references. Live editor play and return, campaign save and reopen, gameplay,
+AI and LAN checks passed. The intermittent Batch 5 LAN crash remains open.
+The iced tour passed 70 milestones across 26 forms with 90 clicks.
+Against Batch 7, 15 of 26 editor frames and 44 of 70 iced frames matched
+byte for byte. Six more iced frames differed by at most one intensity
+level. The remaining frames have differences and need visual review.
+
 ## Seventh burndown checkpoint
 
 At `fed342dee`, the Linux compiler reports **361 distinct unsafe locations
