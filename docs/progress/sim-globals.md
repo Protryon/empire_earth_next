@@ -22,6 +22,9 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | 24 at 11258bee1 | 0 | 0 | 0 | 0 | 0 | 1 | 1,023 |
 | 25 at 28fa137b5 | 0 | 0 | 0 | 0 | 0 | 1 | 1,012 |
 | 26 at 7ef0a96a5 | 0 | 0 | 0 | 0 | 0 | 1 | 1,001 |
+| 27 at 262022005 | 0 | 0 | 0 | 0 | 0 | 1 | 991 |
+| 28 at bf90af43f | 0 | 0 | 0 | 0 | 0 | 1 | 980 |
+| 29 at d18fc3a01 | 0 | 0 | 0 | 0 | 0 | 1 | 971 |
 
 Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
@@ -342,6 +345,101 @@ digests and was byte-identical to checkpoint 25. The editor output
 matched all 9,358 lines.
 The graphical tour, AI game, LAN and editor exercises passed. The iced
 tour passed 70 milestones across 26 forms and 90 clicks.
+
+## Checkpoints 27–29
+
+The primary measurement is how often the simulation enters the game-owned
+World. A read and a write each count as one entry. A write entry means
+the code requested mutable access, whether or not any value changed.
+
+### Changes
+
+- **27**. Physics reads a contact's motion together and updates both
+  push axes at once. Unit updates receive the initial frame with their
+  identity. AI scans advance to the next matching unit while retaining
+  the original list's one-unit lookahead. Script lookups can also finish
+  a step and record diagnostics. This requires mutable access even when
+  a subsequent trigger exists and explains the shift toward writes.
+- **28**. Movement, combat timers and class decisions reuse linked unit
+  records. Group validation and goal dispatch read the arena until the
+  next callback. Reload, power and placement edits follow the linked
+  complex part and apply the change in one transaction.
+- **29**. After AI callbacks, physics resolves the current unit and its
+  update body together. AI pricing reads the five resources from one
+  technology snapshot. Player, pathfinding and scenario queries reuse
+  the current World for linked records.
+
+### Four-seed comparison
+
+Repeat the checkpoint 26 protocol with additional caller locations on
+physics, store, scenario and game record helpers. Run each checkpoint
+once per seed with the same instrumented release configuration. Re-run
+checkpoint 26 with this instrumentation as the baseline. Sampling every
+997 calls identifies callers. The totals below count every normal entry.
+
+| Checkpoint | Reads | Writes | Total | Reduction from previous |
+| --- | ---: | ---: | ---: | ---: |
+| 26 | 306,200,696 | 72,044,287 | 378,244,983 | — |
+| 27 | 267,076,061 | 76,013,015 | 343,089,076 | 9.29% |
+| 28 | 237,445,429 | 71,478,495 | 308,923,924 | 9.96% |
+| 29 | 216,503,841 | 71,478,493 | 287,982,334 | 6.78% |
+
+| Seed | 26 | 27 | 28 | 29 |
+| --- | ---: | ---: | ---: | ---: |
+| 2 | 96,293,553 | 87,624,943 | 78,965,144 | 73,663,636 |
+| 3 | 91,437,460 | 83,100,716 | 74,857,853 | 69,665,180 |
+| 4 | 95,847,693 | 86,464,842 | 77,662,825 | 72,440,778 |
+| 5 | 94,666,277 | 85,898,575 | 77,438,102 | 72,212,740 |
+
+From checkpoint 26 to 29, the four games used 90,262,649 fewer entries
+(23.86%). Each reached PT 9,604 at 600,250 game milliseconds. All 84
+samples at each checkpoint and all other non-timing report fields matched
+the baseline. These numbers do not measure elapsed time.
+
+### Remaining traffic
+
+The largest sampled caller at checkpoint 29 was class resolution in
+`rec::with_class_ref` (3.47% of all entries). The AI step and the unit
+lookup in `uc_view::base` each accounted for about 3.11%. The record
+lookup in `update::ee_units_update` accounted for 3.01% and subsequent
+AI trigger reads for 2.95%. Trace through those helpers to distinguish
+reads that can share a borrow from those that need a fresh record after
+a callback.
+
+### Source scan
+
+| Checkpoint | Sim hooks | Sim tokens | Sim wrappers | Sim total | Game | Render | Workspace |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 26 | 296 | 159 | 546 | 1,001 | 175 | 12 | 1,188 |
+| 27 | 296 | 159 | 536 | 991 | 175 | 12 | 1,178 |
+| 28 | 295 | 159 | 526 | 980 | 175 | 12 | 1,167 |
+| 29 | 294 | 156 | 521 | 971 | 175 | 12 | 1,158 |
+
+The source census recognizes direct calls and one level of thin wrappers.
+In checkpoint 27, sharing the upgrade lookup put the stats accessor
+one level deeper. Its callers no longer count individually, even though
+each standalone lookup still enters the World. The runtime measurement
+includes those calls.
+
+### Verification
+
+Checkpoint 27 passed 2,893 simulation tests and checkpoint 28 passed
+2,903, each with one ignored. Both passed strict Clippy for `ee_sim` and
+`ee_game`. Checkpoint 29 passed 7,789 workspace tests with eight ignored,
+strict workspace Clippy, formatting and both Linux release builds. All
+three checkpoints passed strict Windows cross-Clippy for all eight crates
+and all targets in both configurations using the existing Lua override.
+
+Every checkpoint matched all 106 available C++ digests in the
+2,700-second replay. Four record types have no C++ reference. Against
+checkpoint 26, the 10,714,614 non-TNMT records were byte-identical
+in order. The 34 TNMT records were also byte-identical in order, with
+13 interleaved at different positions among the other records in each
+run. Every effects capture matched all three reference digests and the
+checkpoint 26 bytes. All 9,358 lines of editor output matched.
+At checkpoint 29 the graphical tour, AI game, LAN session and editor
+exercise passed. The iced tour passed 70 milestones across 26 forms
+and 90 clicks.
 
 ## Standalone world access
 
