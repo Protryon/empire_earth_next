@@ -1726,10 +1726,6 @@ pub(crate) fn cond_host_view(
     }
     let u = U(a);
     let o = U(b);
-    let behavior = || {
-        let id = with_unit(a, |x| x.complex.mBehavior).flatten();
-        crate::world::unit_fields::behavior_fields(id)
-    };
     let traffic = || {
         let kind = rec::with_unit_class(a, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
         player_atc(u.player(), kind)
@@ -1752,7 +1748,6 @@ pub(crate) fn cond_host_view(
             }
             0
         }
-        EE_UNITS_UAI_RETURNS_TO_CONTACT => i64::from(behavior().is_some_and(|bh| bh.mReturnsToInitialContactLocation)),
         // units round 15 (fork D): the class's volcano and sinking bodies (b the class)
         EE_UNITS_UAI_ERUPT_VOLCANO => i64::from(
             crate::units::uc_rest::game::call(crate::units::uc_rest::EE_UNITS_UC_DO_R_ERUPT_VOLCANO, (b, a), (0, 0, 0))
@@ -1766,9 +1761,6 @@ pub(crate) fn cond_host_view(
                 None,
             ) != 0,
         ),
-        EE_UNITS_UAI_CAN_TARGET_ENEMIES => i64::from(behavior().is_some_and(|bh| bh.mCanTargetEnemies)),
-        EE_UNITS_UAI_CAN_FLEE => i64::from(behavior().is_some_and(|bh| bh.mCanFlee)),
-        EE_UNITS_UAI_CAN_PURSUE => i64::from(behavior().is_some_and(|bh| bh.mCanPursuePastInitialContactLOS)),
         EE_UNITS_COND_IN_REACH => {
             let r = crate::units::u12a_small::game::ee_units_cu_tiny(
                 EE_UNITS_CU_T_DO_IS_IN_REACH,

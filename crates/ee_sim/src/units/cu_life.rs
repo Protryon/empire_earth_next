@@ -814,17 +814,32 @@ impl FanaticismColors {
 /// `UpdateFanaticismColor()`: a fanatic unit's colour pulses between the effect's two colours; it ends when the
 /// time runs out.
 pub fn update_fanaticism_color<H: CuHost + ?Sized>(h: &mut H, unit: u64, c: &mut FanaticismColors) {
+    if let Some(colors) = fanaticism_pulse(h, unit, || *c) {
+        *c = colors;
+    }
+}
+
+/// Inactive and expired cloaks never need the shared palette. Take a copy only
+/// after those checks, and only replace it when this tick computed a new color.
+/// None of the host calls may run while the palette's World is borrowed.
+fn fanaticism_pulse<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    load: impl FnOnce() -> FanaticismColors,
+) -> Option<FanaticismColors> {
     let s = &mut S { h, unit };
     if !s.yes(EE_UNITS_CU_IS_CLOAKED) {
-        return;
+        return None;
     }
     let now = s.q(EE_UNITS_CU_GAME_TIME) as u32;
     if now > s.q(EE_UNITS_CU_CLOAKED) as u32 {
         s.q(EE_UNITS_CU_CLEAR_TINT);
         s.q(EE_UNITS_CU_CLEAR_CLOAKED_TIME);
-        return;
+        return None;
     }
-    if now != c.time {
+    let mut c = load();
+    let changed = now != c.time;
+    if changed {
         let period = s.q(EE_UNITS_CU_FANATICISM_PERIOD) as i32;
         let mut p = [0.0f32; 6];
         for (k, v) in p.iter_mut().enumerate() {
@@ -847,6 +862,7 @@ pub fn update_fanaticism_color<H: CuHost + ?Sized>(h: &mut H, unit: u64, c: &mut
     }
     let mut f = [c.color[0], c.color[1], c.color[2], 0.0];
     s.qf(EE_UNITS_CU_SET_COLOR, 0, &mut f);
+    changed.then_some(c)
 }
 
 /// `GetChecksum(flags)`: the unit's out-of-sync checksum of the selected parts (the tile and hit points; the
@@ -924,9 +940,11 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
         }
         EE_UNITS_CU_DO_IS_NEXT_TO_TILE => i64::from(is_next_to_tile(h, unit, a, b)),
         EE_UNITS_CU_DO_UPDATE_FANATICISM_COLOR => {
-            let mut colors = crate::world::game_hooks::with_world(|w| w.fanaticism_colors);
-            update_fanaticism_color(h, unit, &mut colors);
-            crate::world::game_hooks::with_world_mut(|w| w.fanaticism_colors = colors);
+            if let Some(colors) =
+                fanaticism_pulse(h, unit, || crate::world::game_hooks::with_world(|w| w.fanaticism_colors))
+            {
+                crate::world::game_hooks::with_world_mut(|w| w.fanaticism_colors = colors);
+            }
             0
         }
         EE_UNITS_CU_DO_GET_CHECKSUM => get_checksum(h, unit, a as u32),

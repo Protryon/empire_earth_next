@@ -354,6 +354,25 @@ fn is_next_to_tile_searches_the_ring_then_the_corners() {
 }
 
 #[test]
+fn inactive_cloaks_skip_the_palette_and_repeat_ticks_skip_writes() {
+    let mut h = Mock::default();
+    assert_eq!(fanaticism_pulse(&mut h, 1, || panic!("inactive cloak read the palette")), None);
+    assert_eq!(h.log.len(), 1);
+    let mut h = Mock::default().answer(EE_UNITS_CU_IS_CLOAKED, 0, 0, 1).answer(EE_UNITS_CU_GAME_TIME, 0, 0, 99).answer(
+        EE_UNITS_CU_CLOAKED,
+        0,
+        0,
+        98,
+    );
+    assert_eq!(fanaticism_pulse(&mut h, 1, || panic!("expired cloak read the palette")), None);
+    assert_eq!(h.count(EE_UNITS_CU_CLEAR_TINT), 1);
+    assert_eq!(h.count(EE_UNITS_CU_CLEAR_CLOAKED_TIME), 1);
+    let mut h = h.answer(EE_UNITS_CU_CLOAKED, 0, 0, 99);
+    assert_eq!(fanaticism_pulse(&mut h, 1, || FanaticismColors { time: 99, ..FanaticismColors::START }), None);
+    assert_eq!(h.count(EE_UNITS_CU_SET_COLOR), 1);
+}
+
+#[test]
 fn the_fanaticism_colour_pulses_once_a_tick() {
     let mut c = FanaticismColors::START;
     let mut h = Mock::default()

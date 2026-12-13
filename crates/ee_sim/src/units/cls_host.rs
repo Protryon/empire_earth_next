@@ -949,6 +949,10 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
 }
 
 impl crate::units::uai_cond::UaiHost for ClsGame {
+    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
+        let id = crate::units::rec::with_unit(unit, |u| u.complex.mBehavior).flatten();
+        crate::world::unit_fields::behavior_fields(id).unwrap_or_default()
+    }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
         crate::units::ucp_people::game::conversion(priest, target)
     }
