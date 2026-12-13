@@ -1353,8 +1353,19 @@ fn live_validation_resumes_at_removed_member() {
     let (_, a) = world.units_mut().insert(live, true);
     let (_, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
     let id = world.groups_mut().alloc(Group { kind: GroupKind::Active, units: vec![a, b, a], ..Default::default() });
-    let g = id.to_raw() as usize as G;
-    assert_eq!(first_invalid_in(&world, g, 0), Some((1, b)));
+    let idle = world.groups_mut().alloc(Group::default());
+    let empty = world.groups_mut().alloc(Group { kind: GroupKind::Active, ..Default::default() });
+    let batch = [idle.to_raw(), id.to_raw(), empty.to_raw()];
+    assert_eq!(
+        next_validation_in(&world, &batch, 0),
+        Some((1, Validation::Remove { index: 1, unit: b, refresh: None }))
+    );
     world.groups_mut().get_mut(id).unwrap().units.remove(1);
-    assert_eq!(first_invalid_in(&world, g, 1), None);
+    assert_eq!(next_validation_in(&world, &[id.to_raw()], 1), None);
+    assert_eq!(next_validation_in(&world, &batch, 0), Some((2, Validation::Finish)));
+    let group = world.groups_mut().get_mut(id).unwrap();
+    group.kind = GroupKind::Selected;
+    assert_eq!(next_validation_in(&world, &batch, 0), Some((1, Validation::ShowSelection)));
+    world.groups_mut().get_mut(id).unwrap().requests.insert(1, PathRequest::default());
+    assert_eq!(next_validation_in(&world, &batch, 0), Some((1, Validation::Move { selection: true })));
 }
