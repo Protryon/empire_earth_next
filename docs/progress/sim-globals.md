@@ -21,6 +21,7 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | 23 at b233f5260 | 0 | 0 | 0 | 0 | 0 | 1 | 1,421 |
 | 24 at 11258bee1 | 0 | 0 | 0 | 0 | 0 | 1 | 1,023 |
 | 25 at 28fa137b5 | 0 | 0 | 0 | 0 | 0 | 1 | 1,012 |
+| 26 at 7ef0a96a5 | 0 | 0 | 0 | 0 | 0 | 1 | 1,001 |
 
 Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
@@ -260,6 +261,87 @@ three C++ digests and was byte-identical to checkpoint 24. The editor
 output matched all 9,358 lines. The tour, AI game, LAN and editor
 exercises passed. The iced tour passed 70 milestones across 26 forms
 and 90 clicks.
+
+## Checkpoint 26
+
+The source scan counted 1,188 indirect World access sites across the
+workspace, down from 1,202. Of those, 1,001 are in `ee_sim` (296 direct
+hooks, 159 token lookups and 546 wrapper calls), 175 in `ee_game` and 12
+in `ee_render`. Mutable and unclassified production globals in `ee_sim`
+both stayed at zero.
+
+### Changes
+
+- The tick loop resolves the current slot and unit address together. It
+  reads the next slot after the callback so that replacements take effect
+  immediately. Timers, wheel updates and physics decisions use grouped
+  reads and writes.
+- AI steps reconcile live and stored state and read the first eligible
+  trigger together. Gather callbacks still run before any trigger that
+  depends on their result. Goal construction reuses the known kind.
+- Player and tile traversals borrow the arena for a run of links. Group
+  validation releases the borrow for each removal and resumes at the
+  vacated index.
+- Placement, production and technology decisions read related fields from
+  the borrowed World. Editor placement updates the live transform and
+  the unit store's position in the same write.
+
+### Measurement
+
+Repeat the checkpoint 25 four-seed experiment on `2ad278491` and
+`7ef0a96a5`. Count all normal World reads and writes from startup through
+the final simulation sample. Sample each counter every 997 calls. Both
+instrumented builds pass caller locations through additional unit, goal,
+step, script and view helpers. The counts measure entries into the World.
+Elapsed time was excluded from the comparison.
+
+| Seed | Reads before | Reads after | Writes before | Writes after | Fewer calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2 | 104,945,327 | 77,666,066 | 22,038,583 | 18,620,600 | 30,697,244 |
+| 3 | 99,294,701 | 74,010,173 | 20,685,801 | 17,417,863 | 28,552,466 |
+| 4 | 103,932,314 | 77,346,961 | 21,918,400 | 18,486,334 | 30,017,419 |
+| 5 | 102,784,353 | 77,141,690 | 20,754,756 | 17,519,507 | 28,877,912 |
+
+World entries fell by 118,145,041 (23.80%), from 496,354,235 to
+378,209,194. Reads fell from 410,956,695 to 306,164,890 and writes
+from 85,397,540 to 72,044,304. All four games reached PT 9,604 at
+600,250 game milliseconds. All 84 samples and every other non-timing
+field matched the baseline.
+
+### Remaining traffic
+
+The largest sampled sites in the four games were as follows. Shares
+estimate the fraction of all World entries. The two physics helpers
+together accounted for about 6%. Propagating caller locations through
+both helpers would distinguish repeat reads within a decision from
+reads separated by callbacks.
+
+| Caller | Sample hits | Share |
+| --- | ---: | ---: |
+| Physics `pm_host::with_cx` | 14,434 | 3.80% |
+| AI `Game::read_step` | 11,985 | 3.16% |
+| Unit `store::with_store` | 9,859 | 2.60% |
+| Unit lookup in `uc_view::base` | 9,175 | 2.42% |
+| Physics `pm_host::with_unit` | 8,331 | 2.20% |
+
+### Verification
+
+Both Linux release configurations built. The final workspace run passed
+7,759 tests with eight ignored, strict Clippy and formatting. The three
+tests that needed the running executable after a concurrent rebuild
+replaced it in an earlier run all passed on the final build. Windows
+cross-Clippy passed for all eight crates and all targets in both
+configurations using the existing Lua override.
+
+The 2,700-second replay matched all 106 available C++ digests. Four
+record types have no C++ reference. Compared with checkpoint 25, all
+10,714,614 non-TNMT records were byte-identical in order. The 34 TNMT
+records also matched in order, with 13 interleaved at different positions
+among the other records. The effects capture matched all three C++
+digests and was byte-identical to checkpoint 25. The editor output
+matched all 9,358 lines.
+The graphical tour, AI game, LAN and editor exercises passed. The iced
+tour passed 70 milestones across 26 forms and 90 clicks.
 
 ## Standalone world access
 
