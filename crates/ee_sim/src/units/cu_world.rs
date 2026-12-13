@@ -209,19 +209,7 @@ pub const EE_UNITS_CU_HELD_DEREFERENCE: i32 = 796;
 pub const EE_UNITS_CU_HELD_CLEAR: i32 = 797;
 /// `mCitizenBuildQueue.front()->Dereference()`
 pub const EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE: i32 = 798;
-/// `mContacts.mHead`
-pub const EE_UNITS_CU_CONTACTS_HEAD: i32 = 799;
-/// contact node `a`'s `mNext`
-pub const EE_UNITS_CU_CONTACT_NEXT: i32 = 800;
-/// contact node `a`'s `mData->RemoveContactUnit(this)`
-pub const EE_UNITS_CU_CONTACT_REMOVE_THIS: i32 = 801;
-/// contact node `a`'s `mData->Dereference()`
-pub const EE_UNITS_CU_CONTACT_DEREFERENCE: i32 = 802;
-/// `mContacts.Clear()`
-pub const EE_UNITS_CU_CONTACTS_CLEAR: i32 = 803;
-/// `mContacts.Find(unit a)`
-pub const EE_UNITS_CU_CONTACTS_FIND: i32 = 804;
-/// `mContacts.Remove(node a)`
+/// Remove the first occurrence of unit `a`, returning whether a reference was held.
 pub const EE_UNITS_CU_CONTACTS_REMOVE: i32 = 805;
 /// `mAffectingAreaEffects.mItems.size()` is EE_UNITS_CU_AFFECTING_COUNT; its `[b]->RemovedFrom(this)`
 pub const EE_UNITS_CU_AFFECTING_REMOVED_FROM: i32 = 806;
@@ -907,21 +895,20 @@ pub fn clear_build_targets<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
 /// `ClearContacts()`: the contact list emptied, this unit removed from each contact's list too.
 pub fn clear_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
-    let mut node = s.obj(EE_UNITS_CU_CONTACTS_HEAD);
-    while node != 0 {
-        s.qa(EE_UNITS_CU_CONTACT_REMOVE_THIS, node);
-        s.qa(EE_UNITS_CU_CONTACT_DEREFERENCE, node);
-        node = s.qa(EE_UNITS_CU_CONTACT_NEXT, node) as u64;
+    // Each detached entry owns its peer reference until released. A nested clear (including
+    // one triggered by the reciprocal release) cannot consume the same references twice.
+    for other in s.h.take_contacts(unit) {
+        if other != 0 {
+            remove_contact_unit(s.h, other, unit);
+            s.qa(EE_UNITS_CU_DEREFERENCE, other);
+        }
     }
-    s.q(EE_UNITS_CU_CONTACTS_CLEAR);
 }
 
 /// `RemoveContactUnit(other)`: a unit removed from this unit's contact list.
 pub fn remove_contact_unit<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
     let s = &mut S { h, unit };
-    let node = s.qa(EE_UNITS_CU_CONTACTS_FIND, other) as u64;
-    if node != 0 {
-        s.qa(EE_UNITS_CU_CONTACTS_REMOVE, node);
+    if other != 0 && s.qa(EE_UNITS_CU_CONTACTS_REMOVE, other) != 0 {
         s.qa(EE_UNITS_CU_DEREFERENCE, other);
     }
 }

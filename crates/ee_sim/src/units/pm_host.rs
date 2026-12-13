@@ -597,14 +597,8 @@ impl PmHost for Game {
             run_take_hit((other, obj), amount as i64, player, 1);
         }
     }
-    fn contact_first(&mut self, obj: u64) -> u64 {
-        crate::world::unit::contact_cursor::first_of(obj)
-    }
-    fn contact_next(&mut self, node: u64) -> u64 {
-        crate::world::unit::contact_cursor::next(node)
-    }
-    fn contact_unit(&mut self, node: u64) -> u64 {
-        crate::world::unit::contact_cursor::data(node)
+    fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
+        read_unit(obj, |u| u.contacts().to_vec()).unwrap_or_default()
     }
     fn contact_count(&mut self, obj: u64) -> i32 {
         read_unit(obj, |u| u.contacts().len() as i32).unwrap_or(0)
