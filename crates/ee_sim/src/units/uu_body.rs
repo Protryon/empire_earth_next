@@ -1536,7 +1536,7 @@ pub mod game {
     }
 
     pub(crate) fn replace_gate_child(request: Replacement) -> u64 {
-        replace(&mut Game, request, false)
+        replace(&mut Game::default(), request, false)
     }
 
     /// Safe handle-based entry point for Rust callers.
