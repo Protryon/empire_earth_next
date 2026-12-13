@@ -12,8 +12,6 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use std::cell::Cell;
-
 use crate::app::capture_record::{fnv, Record, FNV_BASIS};
 use crate::scenario::fields::{
     EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
@@ -186,6 +184,10 @@ pub enum CaptureText {
 
 /// The world as the records read it.
 pub trait CaptureWorld {
+    /// The capture counters are borrowed only while adjusting them. The
+    /// actual reads and saves can call back into the simulation.
+    fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R;
+
     /// One read (`EE_SCENARIO_CAP_*`).
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64;
     /// One float read (the area's rectangle, the time of day, the game speed, the model's scale).
@@ -214,13 +216,37 @@ pub struct EeScenarioCapTriggerBefore {
     pub mStart: u32,
 }
 
-thread_local! {
-    /// The objects' Evaluate depth: SMCP and SMAR are not recorded inside one.
-    static OBJECT_DEPTH: Cell<i32> = const { Cell::new(0) };
+/// Capture cadence belongs to the world. A nested object evaluation
+/// suppresses player and area records only on the evaluating thread.
+#[derive(Debug, Default)]
+pub struct CaptureSession {
+    rounds: u32,
+    object_depth: std::collections::HashMap<std::thread::ThreadId, usize>,
 }
 
-/// SMUP's rounds (every 120th also records SMSV).
-static ROUNDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+impl CaptureSession {
+    fn begin_object(&mut self) {
+        *self.object_depth.entry(std::thread::current().id()).or_default() += 1;
+    }
+
+    fn end_object(&mut self) {
+        let id = std::thread::current().id();
+        let depth = self.object_depth.get_mut(&id).expect("paired scenario object capture");
+        *depth -= 1;
+        if *depth == 0 {
+            self.object_depth.remove(&id);
+        }
+    }
+
+    fn in_object(&mut self) -> bool {
+        self.object_depth.contains_key(&std::thread::current().id())
+    }
+
+    fn next_round(&mut self) -> u32 {
+        self.rounds = self.rounds.wrapping_add(1);
+        self.rounds
+    }
+}
 
 const fn tag(name: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*name)
@@ -430,7 +456,7 @@ fn object_units<W: CaptureWorld>(w: &mut W, object: u64) -> (u32, u64) {
 pub fn object_begin<W: CaptureWorld>(w: &mut W, object: u64) -> EeScenarioCapObjectBefore {
     let (count, hash) = object_units(w, object);
     let seed = w.read(EE_SCENARIO_CAP_SEED, 0, 0, 0) as u32;
-    OBJECT_DEPTH.with(|d| d.set(d.get() + 1));
+    w.session(CaptureSession::begin_object);
     EeScenarioCapObjectBefore { mCount: count, mHash: hash, mSeed: seed }
 }
 
@@ -442,7 +468,7 @@ pub fn object_end<W: CaptureWorld>(
     result: bool,
     before: &EeScenarioCapObjectBefore,
 ) {
-    OBJECT_DEPTH.with(|d| d.set(d.get() - 1));
+    w.session(CaptureSession::end_object);
     let mut r = R::new(w, b"SMOB");
     let index = r.index_of(EE_SCENARIO_CAP_OBJECTS, EE_SCENARIO_CAP_OBJECT_AT, object);
     r.i32(index);
@@ -489,13 +515,9 @@ pub fn object_end<W: CaptureWorld>(
     r.commit();
 }
 
-fn in_object() -> bool {
-    OBJECT_DEPTH.with(|d| d.get() > 0)
-}
-
 /// SMCP distinguishes no player list from an explicitly empty list.
 pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-    if in_object() {
+    if w.session(CaptureSession::in_object) {
         return;
     }
     let mut r = R::new(w, b"SMCP");
@@ -521,7 +543,7 @@ pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32,
 /// SMAR: an area query outside an object's Evaluate.
 #[allow(clippy::too_many_arguments)]
 pub fn area<W: CaptureWorld>(w: &mut W, area: u64, kind: i32, a: i32, b_: i32, x: i32, y: i32, hash: u64) {
-    if in_object() {
+    if w.session(CaptureSession::in_object) {
         return;
     }
     let mut r = R::new(w, b"SMAR");
@@ -815,7 +837,7 @@ pub fn saved<W: CaptureWorld>(w: &mut W, m: u64, kind: i32, result: i32, version
 
 /// SMUP: a trigger round (every 120th also SMSV, kind 1).
 pub fn update<W: CaptureWorld>(w: &mut W, m: u64, human: bool, version: EeScenarioCapVersion) {
-    let rounds = ROUNDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed).wrapping_add(1);
+    let rounds = w.session(CaptureSession::next_round);
     if rounds.is_multiple_of(120) {
         saved(w, m, 1, 0, version);
     }

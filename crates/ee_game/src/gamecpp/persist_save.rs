@@ -159,7 +159,7 @@ fn game_state() -> P {
 /// `GetIsLoadingScenario()`: set while Load reads a scenario file (was EESaveLoad.cpp's byte 0x531a40; the scenario
 /// manager's loader asks).
 pub fn ee_gamecpp_loading_scenario() -> bool {
-    ee_sim::world::game_hooks::loading_scenario()
+    ee_sim::scenario::store::with(ee_sim::scenario::store::ScenarioStore::loading_scenario)
 }
 
 /// `TrimAutoSaves("AutoSave*" + gSavedGameExtension, "data\\Saved Games\\", gAutoSaveCount)`: the autosaves past
@@ -722,16 +722,17 @@ pub fn ee_gamecpp_ps_write_save(name: &[u8], time: u32, file: *mut c_void, other
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
 fn loader_load(state: P, file: P) -> bool {
     let mut memory = super::persistent::MemFile::new(1000, 1);
-    let mut result = false;
     let source = ee_base::fs::CppFile(file as *mut c_void);
-    ee_sim::world::game_hooks::set_loading_scenario(super::persist_text::is_scenario_file(source.file_name_bytes()));
-    if (Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) && memory.load(file) == PF_OK {
+    let scenario = super::persist_text::is_scenario_file(source.file_name_bytes());
+    ee_sim::scenario::store::during_load(scenario, || {
+        if !(Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) || memory.load(file) != PF_OK {
+            return false;
+        }
         Pf(file).close();
-        result = load_game(state, memory.0, memory.0);
+        let result = load_game(state, memory.0, memory.0);
         Pf(memory.0).close();
-    }
-    ee_sim::world::game_hooks::set_loading_scenario(false);
-    result
+        result
+    })
 }
 
 /// `EEGameStateLoader::Load`'s C++ entry.

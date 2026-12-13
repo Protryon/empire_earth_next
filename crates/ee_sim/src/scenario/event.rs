@@ -1111,11 +1111,17 @@ pub struct EeScenarioEvent {
 /// Every dbeffects record and every dbevents row with its owned effect list.
 #[derive(Debug, Default)]
 pub struct EvTable {
+    /// EETechTree temporarily suppresses events while applying changes.
+    suppressed: bool,
     effects: Vec<EeScenarioEvEffect>,
     events: Vec<EeScenarioEvent>,
 }
 
 impl EvTable {
+    pub fn set_events_enabled(&mut self, enabled: bool) {
+        self.suppressed = !enabled;
+    }
+
     fn event_handle(&self, handle: i64) -> Option<&EeScenarioEvent> {
         let idx = usize::try_from(handle.checked_sub(1)?).ok()?;
         self.events.get(idx)
@@ -1130,6 +1136,7 @@ impl EvTable {
     /// reads the C++ file `a0`'s unsigned long into the place (`FSFile::Read(unsigned long&)`).
     pub fn op(&mut self, op: u32, a: &[i64; 4], read: &mut dyn FnMut(i64, &mut u32) -> i64) -> Option<i64> {
         Some(match op {
+            EE_SCENARIO_EV_EVENTS_ENABLED => i64::from(!self.suppressed),
             EE_SCENARIO_EV_EFFECTS_DATA => self.effects.as_mut_ptr() as usize as i64,
             EE_SCENARIO_EV_EFFECTS_COUNT => self.effects.len() as i64,
             EE_SCENARIO_EV_EFFECTS_ASSIGN => {
@@ -1208,7 +1215,7 @@ fn with_table_read<R>(f: impl FnOnce(&EvTable) -> R) -> R {
 
 /// Run `f` with exclusive access to the world's event table.
 #[cfg(not(test))]
-fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
+pub(super) fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(&mut w.event_table))
 }
 
