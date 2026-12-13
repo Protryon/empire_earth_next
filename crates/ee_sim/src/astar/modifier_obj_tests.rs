@@ -9,13 +9,13 @@ fn ptr_of(m: &Modifier) -> *const c_void {
 fn a_modifier_lives_until_its_last_reference() {
     let m = new(Kind::WallsDoNotBlock);
     assert_eq!(Arc::strong_count(&m), 1);
-    let m2 = clone_from_handle(ptr_of(&m)).unwrap();
+    let m2 = lookup(handle(&m)).unwrap();
     assert_eq!(Arc::strong_count(&m), 2);
     drop(m2);
     assert_eq!(Arc::strong_count(&m), 1);
     // null is no modifier
-    assert!(clone_from_handle(ptr::null()).is_none());
-    assert!(with_handle(ptr::null(), |_| ()).is_none());
+    assert!(lookup(0).is_none());
+    assert!(TileModifier::resolve(&crate::World::new(), ptr::null()).is_none());
     assert_eq!(handle_of(None), 0);
     assert_eq!(handle_of(Some(&m)), handle(&m));
 }
@@ -24,11 +24,11 @@ fn a_modifier_lives_until_its_last_reference() {
 fn the_attackable_modifier_drops_both_units_last() {
     let m = new(Kind::Attackable { unit: 0x10, target: 0x20, range_squared: 25.0 });
     let refs = m.refs.changes.clone();
-    let m2 = clone_from_handle(ptr_of(&m)).unwrap();
+    let m2 = lookup(handle(&m)).unwrap();
     drop(m2);
     assert!(refs.lock().unwrap().is_empty());
     // a goal's reference outlives the maker's
-    let held = clone_from_handle(ptr_of(&m)).unwrap();
+    let held = lookup(handle(&m)).unwrap();
     drop(m);
     assert!(refs.lock().unwrap().is_empty());
     drop(held);
@@ -71,20 +71,21 @@ fn the_machine_types_modifiers_and_their_goals() {
 
 #[test]
 fn the_flat_costs() {
-    let a = new(Kind::Attackable { unit: 0, target: 0, range_squared: 0.0 });
-    let w = new(Kind::WallsDoNotBlock);
-    let p = new(Kind::WallPather);
+    let query = |kind| TileModifier { modifier: new(kind), map: 0 };
+    let a = query(Kind::Attackable { unit: 0, target: 0, range_squared: 0.0 });
+    let w = query(Kind::WallsDoNotBlock);
+    let p = query(Kind::WallPather);
     assert_eq!(a.cost(0, 0, 1, 1, 0, 0), 10);
     assert_eq!(w.cost(0, 0, 1, 0, 0, 0), 10);
     assert_eq!(w.cost(0, 0, 1, 1, 0, 0), 14);
     assert_eq!(p.cost(3, 3, 3, 4, 0, 0), 10);
     assert_eq!(p.cost(3, 3, 4, 4, 0, 0), 14);
     // the storm planners are no tile modifiers: the base's answers
-    let r = new(Kind::StormRain);
+    let r = query(Kind::StormRain);
     assert_eq!(r.cost(0, 0, 1, 1, 0, 0), 1);
     assert!(r.can_enter(7, 0, 0, false));
     assert!(!r.can_enter(0, 0, 0, false));
-    assert!(r.kind.graph_can_enter(&crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
+    assert!(r.modifier.kind.graph_can_enter(&crate::astar::graph_search::EeAStarGraphGoalRec::new(), 5, 0));
 }
 
 #[test]
@@ -157,4 +158,18 @@ fn a_different_world_cannot_resolve_a_live_modifier() {
     let other = crate::World::new();
     assert!(!other.path_modifiers.0.lock().unwrap().contains_key(&key));
     assert!(Arc::ptr_eq(&lookup(key).unwrap(), &m));
+}
+
+#[test]
+fn tile_query_keeps_the_modifier_alive_only_in_its_own_world() {
+    let m = new(Kind::WallsDoNotBlock);
+    let handle = ptr_of(&m);
+    let other = crate::World::new();
+    assert!(TileModifier::resolve(&other, handle).is_none());
+    let query = world_view::read_world(|w| TileModifier::resolve(w, handle)).unwrap();
+    drop(m);
+    assert_eq!(query.cost(0, 0, 1, 1, 0, 0), 14);
+    assert!(lookup(handle as u64).is_some());
+    drop(query);
+    assert!(lookup(handle as u64).is_none());
 }
