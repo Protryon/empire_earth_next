@@ -27,7 +27,7 @@ use ee_render::gfx::ffi_manager::{
     EeGfxEffectManager, EeGfxManagerWorld,
 };
 use ee_render::gfx::goal_markers::EeGfxGoalHost;
-use ee_render::gfx::raster::ModelVolumes;
+use ee_render::gfx::raster::EeGfxModel;
 
 use super::effect_host::{
     ee_gamecpp_fx_animation_sound, ee_gamecpp_fx_capture, ee_gamecpp_fx_confirm_goal, ee_gamecpp_fx_damaged_tick,
@@ -214,10 +214,17 @@ fn farm_doppelganger_any(ask: *mut c_void) -> bool {
         0,
     ) != 0
 }
-/// The farm's ground as its unit's physical model (`SetScaledModel`): the ground is built in Rust, so the unit keeps
-/// its bounding volumes (the GE model it held released, the tile scale set), or no model.
-fn set_scaled_volumes(ask: *mut c_void, volumes: Option<ModelVolumes>) {
-    let complex = ask_complex(ask);
+/// Fetch the collision registry alongside the farm's complex unit. Both the
+/// renderer lookup and SetScaledModel run after releasing the World borrow.
+fn set_farm_model(ask: *mut c_void, ground: EeGfxModel) {
+    use super::records::{read_unit, UnitKey};
+    let unit = ask_effect_unit(ask as P);
+    let Some((complex, store)) = read_unit(UnitKey::Handle(unit as P), |w, u| {
+        Some((w.units().handle_of(u.unit.mComplexUnit?)? as P, w.collision().shared()))
+    }) else {
+        return;
+    };
+    let volumes = ee_render::gfx::raster_direct::farm_volumes(ground, &store);
     crate::gamecpp::sim_calls::cu_set_scaled_model(complex, 0);
     if volumes.is_some() {
         super::records::with_unit_mut(complex, |u| u.physical_model.built_volumes = volumes);
@@ -293,7 +300,7 @@ fn world() -> EeGfxEffectWorld {
             farm_doppelganger_any,
             farm_doppelganger: ee_gamecpp_fx_farm_doppelganger,
             farm_opacity: ee_gamecpp_fx_farm_opacity,
-            set_scaled_volumes,
+            set_farm_model,
             ground_point: ee_gamecpp_fx_ground_point,
             rain_sounds: ee_gamecpp_fx_rain_sounds,
             emitter_sound: ee_gamecpp_fx_emitter_sound,
