@@ -1,5 +1,6 @@
 //! Game-owned lookups required by the path manager.
 
+#[cfg(not(test))]
 pub(crate) fn services() -> ee_sim::astar::pm::PathServices {
     ee_sim::astar::pm::PathServices {
         lookup_unit: |id| crate::rts::world::g_world_unit(id) as u64,
