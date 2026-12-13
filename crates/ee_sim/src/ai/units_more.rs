@@ -20,32 +20,10 @@ use crate::world::{NodeView, TechTreeView};
 // ---------------------------------------------------------------------------------------------------------------
 // The host's further operations (EECPNextUnits.cpp ee_ai_units_host)
 
-/// The class `a`'s `FliesOver()`.
-pub const EE_AI_UNITS_HOST_FLIES_OVER: i32 = 50;
-/// `gDamageTable[a][b] != 0` (0 without a table).
-pub const EE_AI_UNITS_HOST_DAMAGES: i32 = 52;
-/// The player `a`'s `GetTeamIndex()`.
-pub const EE_AI_UNITS_HOST_TEAM_INDEX: i32 = 53;
-/// The player `a`'s `GetNumWonderUnits()`.
-pub const EE_AI_UNITS_HOST_WONDER_COUNT: i32 = 54;
 /// `player->ScaleCost(node a->GetCost(b, c, 1.0f))` (the node's virtual: the capture's record).
 pub const EE_AI_UNITS_HOST_NODE_COST: i32 = 55;
-/// `player->ScaleCost(a)`.
-pub const EE_AI_UNITS_HOST_SCALE_COST: i32 = 56;
-/// The node `a`'s `GetIsAvailable()` (virtual: the walk).
-pub const EE_AI_UNITS_HOST_NODE_AVAILABLE: i32 = 57;
-/// The node `a`'s `GetIsObsolete()` (virtual: the walk).
-pub const EE_AI_UNITS_HOST_NODE_OBSOLETE: i32 = 58;
 /// `EECPNextTechName(a)` into `out` (1024 bytes, NUL-terminated) -> its length.
 pub const EE_AI_UNITS_HOST_TECH_NAME: i32 = 59;
-/// `player->CanProduce(a, b, 1, c != 0, 3, NULL)` (the computer player's).
-pub const EE_AI_UNITS_HOST_CAN_PRODUCE_AS: i32 = 60;
-/// The node `a`'s researched event improves a citizen's gathering (the classic research manager's test).
-pub const EE_AI_UNITS_HOST_CITIZEN_UPGRADE: i32 = 61;
-/// `EEIsEpochID(a)`.
-pub const EE_AI_UNITS_HOST_IS_EPOCH_ID: i32 = 62;
-/// `EEEpochCount()`.
-pub const EE_AI_UNITS_HOST_EPOCH_COUNT: i32 = 63;
 /// The next level's cost of the class `a`'s improvement `b` (`EeAiUnitsImproveCost` into `out`) -> 1, or 0: no
 /// node now or no such improvement.
 pub const EE_AI_UNITS_HOST_IMPROVE_COST: i32 = 64;
@@ -59,8 +37,6 @@ pub const EE_AI_UNITS_HOST_GATE_SIDE: i32 = 68;
 pub const EE_AI_UNITS_HOST_TRIBUTE: i32 = 69;
 /// `gWorld.SetDiplomaticStance(player, a, b)`.
 pub const EE_AI_UNITS_HOST_STANCE: i32 = 70;
-/// The own finished building `a`'s garrison raised by `b` (`AddGarrison`) -> whether done.
-pub const EE_AI_UNITS_HOST_GARRISON_FILL: i32 = 71;
 /// `EECPNextSiteBlocked(player, unit a, NULL)`.
 pub const EE_AI_UNITS_HOST_SITE_BLOCKED: i32 = 72;
 /// `EECPNextBuildUnsafe(player, a, b)`.
@@ -240,7 +216,7 @@ const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"are
 
 fn exec(g: &Game<'_>, mode: i32, id: i32, values: &[V]) {
     let m = message(id, mode, values);
-    case_ops::exec(g.me_ptr.as_ptr(), &m);
+    case_ops::exec(g, &m);
 }
 
 fn class_ok<'t>(g: &Game<'t>, t: i32) -> Option<ClassView<'t>> {
@@ -255,12 +231,8 @@ fn node_cost(g: &Game<'_>, n: &NodeView<'_>, resource: i32, unit_type: i32) -> i
     host(EE_AI_UNITS_HOST_NODE_COST, g.me_ptr, n.handle() as i64, resource as i64, unit_type as i64) as i32
 }
 
-fn scale_cost(g: &Game<'_>, v: i32) -> i32 {
-    host(EE_AI_UNITS_HOST_SCALE_COST, g.me_ptr, v as i64, 0, 0) as i32
-}
-
-fn node_flag(g: &Game<'_>, op: i32, n: &NodeView<'_>) -> bool {
-    host(op, g.me_ptr, n.handle() as i64, 0, 0) != 0
+pub(super) fn scale_cost(g: &Game<'_>, v: i32) -> i32 {
+    g.me.player().computer().map_or(0, |cp| cp.fields.scale_cost(v))
 }
 
 fn node_data(n: &NodeView<'_>) -> Option<crate::tech::nodes::EeTechNodeDataFields> {
@@ -330,7 +302,7 @@ pub(super) fn lua_can_hurt(l: LuaCtx<'_>) -> i32 {
             hurts = ammo >= 0
                 && family >= 0
                 && !flare
-                && host(EE_AI_UNITS_HOST_DAMAGES, me_ptr, family as i64, ammo as i64, 0) != 0;
+                && crate::combat::damage_table::ee_combat_damage_factor(family, ammo) != 0.0;
         }
     }
     l.push_boolean(hurts);
@@ -356,17 +328,33 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>) -> i32 {
     for i in 1..g.world.num_players() as usize {
         let Some(p) = g.world.player(i) else { continue };
         let Some(tree) = p.tech_tree().filter(|_| !p.observer()) else { continue };
-        let team = host(EE_AI_UNITS_HOST_TEAM_INDEX, me_ptr, p.handle() as i64, 0, 0) as i32;
+        let team = crate::units::player_body::game::ee_units_player_body(
+            std::ptr::with_exposed_provenance_mut(p.handle() as usize),
+            crate::units::player_body::EE_UNITS_PLAYER_DO_TEAM_INDEX,
+            0,
+            0,
+            0,
+            0.0,
+        ) as i32;
         l.create_table(0, 3);
         set_int(l, c"player", p.id() as i32);
         set_int(l, c"team", team);
-        set_int(l, c"count", host(EE_AI_UNITS_HOST_WONDER_COUNT, me_ptr, p.handle() as i64, 0, 0) as i32);
+        set_int(
+            l,
+            c"count",
+            p.player().lists.as_deref().map_or(0, |lists| {
+                crate::units::player_lists::ee_units_lists_len(
+                    lists,
+                    crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
+                ) as i32
+            }),
+        );
         count += 1;
         l.raw_seti(-3, count);
         for u in p.units() {
             let Some(c) = u.complex_unit() else { continue };
             let Some(class) = c.class() else { continue };
-            if c.hit_points() <= 0 || host(EE_AI_UNITS_HOST_LAND_BUILDING, me_ptr, class.handle() as i64, 0, 0) == 0 {
+            if c.hit_points() <= 0 || !host_ops::land_building(&class) {
                 continue;
             }
             let Some(node) = tree.node(class.technology()) else { continue };
@@ -457,7 +445,14 @@ pub(super) fn lua_class(l: LuaCtx<'_>) -> i32 {
     set_int(l, c"pop", f.mWeight as i32);
     {
         let d: u8 = f.mDomains;
-        let domain = if (d & MOVE_AIR) != 0 && host(EE_AI_UNITS_HOST_FLIES_OVER, me_ptr, c.handle() as i64, 0, 0) == 0 {
+        let domain = if (d & MOVE_AIR) != 0
+            && crate::units::uck_dispatch::game::run_dispatch(
+                crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER,
+                (c.handle(), 0),
+                (0, 0, 0),
+                None,
+            ) == 0
+        {
             c"air"
         } else if (d & MOVE_SEA) != 0 {
             c"sea"
@@ -468,7 +463,7 @@ pub(super) fn lua_class(l: LuaCtx<'_>) -> i32 {
         };
         set_str(l, c"domain", domain);
     }
-    let upgrade = host(EE_AI_UNITS_HOST_UPGRADE, me_ptr, g.me.handle() as i64, unit_type as i64, 0) as u64;
+    let upgrade = g.me.player().objects.upgrades.get(unit_type as usize).copied().unwrap_or(0);
     if let Some(u) = crate::ai::stats_view(&t, upgrade) {
         let uf = &u.upgrade().fields;
         set_int(l, c"hp", uf.mMaxHitPoints);
@@ -544,8 +539,8 @@ pub(super) fn lua_techs(l: LuaCtx<'_>) -> i32 {
         }
         set_bool(l, c"counts_toward_epoch", d.mCountsTowardEpoch);
         set_bool(l, c"researched", node.researched());
-        set_bool(l, c"available", node_flag(&g, EE_AI_UNITS_HOST_NODE_AVAILABLE, &node));
-        set_bool(l, c"obsolete", node_flag(&g, EE_AI_UNITS_HOST_NODE_OBSOLETE, &node));
+        set_bool(l, c"available", tech_ops::available(node.node_id()));
+        set_bool(l, c"obsolete", crate::tech::tree_objects::is_obsolete(node.node_id()));
         set_int(l, c"obsolete_epoch", node.obsolete_epoch() as i32);
         let producers = node.unit_classes_len();
         l.create_table(producers as c_int, 0);
@@ -560,7 +555,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>) -> i32 {
             l.raw_seti(-2, np);
             if let Some(other) = tr.node(pc.technology()) {
                 if other.data().is_some()
-                    && host(EE_AI_UNITS_HOST_IS_EPOCH_ID, me_ptr, other.id(), 0, 0) == 0
+                    && !crate::tech::tech_ids::is_epoch_id(other.id() as i32)
                     && producer != TYPE_CITIZEN
                     && producer != TYPE_CITIZEN_2
                 {
@@ -572,11 +567,14 @@ pub(super) fn lua_techs(l: LuaCtx<'_>) -> i32 {
         set_bool(l, c"plain_producer", plain);
         let first = if producers > 0 { node.unit_class(0) as i32 } else { TYPE_CITIZEN };
         push_cost(l, &g, &node, if class >= 0 { class } else { TYPE_CITIZEN });
-        let produce =
-            |afford: i64| host(EE_AI_UNITS_HOST_CAN_PRODUCE_AS, me_ptr, did as i64, first as i64, afford) != 0;
-        set_bool(l, c"producible", produce(0));
-        set_bool(l, c"affordable", produce(1));
-        set_bool(l, c"citizen_upgrade", node_flag(&g, EE_AI_UNITS_HOST_CITIZEN_UPGRADE, &node));
+        let produce = |afford| crate::cp::player_game::ee_cp_pl_can_produce(me_ptr.0, did, first, 1, afford, 3, 0);
+        set_bool(l, c"producible", produce(false));
+        set_bool(l, c"affordable", produce(true));
+        set_bool(
+            l,
+            c"citizen_upgrade",
+            crate::ai::ai_world(|world| world_ops::citizen_upgrade(world, d.mResearchedEvent as i32)),
+        );
         n += 1;
         l.raw_seti(-2, n);
     }
@@ -594,7 +592,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>) -> i32 {
     let g = Game::new(&t, me_ptr);
     let found = g.as_ref().and_then(|g| {
         let tr = tree(g)?;
-        if index < 0 || index >= tr.epochs() || index >= host(EE_AI_UNITS_HOST_EPOCH_COUNT, me_ptr, 0, 0, 0) {
+        if index < 0 || index >= tr.epochs() || index >= crate::tech::tech_ids::epoch_count() as i64 {
             return None;
         }
         let e = tr.epoch(index)?;
@@ -613,7 +611,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>) -> i32 {
     set_int(l, c"required_sol", e.required_sol() as i32);
     set_int(l, c"current_sol", e.current_sol() as i32);
     push_cost(l, g, &node, TYPE_TOWN_CENTER_L);
-    set_bool(l, c"available", node_flag(g, EE_AI_UNITS_HOST_NODE_AVAILABLE, &node));
+    set_bool(l, c"available", tech_ops::available(node.node_id()));
     set_bool(l, c"researched", node.researched());
     1
 }
@@ -638,7 +636,12 @@ pub(super) fn lua_improve_cost(l: LuaCtx<'_>) -> i32 {
         };
     }
     let mut c = EeAiUnitsImproveCost::default();
-    if unit_type < 0 || what < 0 || !case_ops::improve_cost(me_ptr.as_ptr(), unit_type, what, &mut c) {
+    if unit_type < 0 || what < 0 {
+        return 0;
+    }
+    let token = read_token();
+    let Some(g) = Game::new(&token, me_ptr) else { return 0 };
+    if !case_ops::improve_cost(&g, unit_type, what, &mut c) {
         return 0;
     }
     l.create_table(0, 7);
@@ -660,7 +663,7 @@ pub(super) fn lua_tuning(l: LuaCtx<'_>) -> i32 {
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
     let Some(cp) = g.me.player().computer().map(|c| &c.fields) else { return 0 };
     let mut tu = EeAiUnitsTuning::default();
-    host_ops::tuning(me_ptr.as_ptr(), &mut tu);
+    host_ops::tuning(&g, &mut tu);
     l.create_table(0, 16);
     set_int(l, c"difficulty", cp.mDifficulty as i32);
     set_bool(l, c"deathmatch", tu.deathmatch);
@@ -1305,7 +1308,15 @@ pub(super) fn lua_garrison_fill(l: LuaCtx<'_>) -> i32 {
     if let Some(c) = c {
         let capacity: i32 = c.class().map_or(0, |k| k.unit_class().fields.mGarrisonCapacity);
         if n > 0 && c.is_built() && c.hit_points() > 0 && capacity > 0 {
-            done = host(EE_AI_UNITS_HOST_GARRISON_FILL, me_ptr, c.handle() as i64, n as i64, 0) != 0;
+            let fields = c.complex_fields();
+            let count = (fields.mGarrisonCount as i32).wrapping_add(n);
+            done = crate::units::cu_body::game::ee_units_cu_body(
+                crate::units::cu_cargo::EE_UNITS_CU_DO_ADD_GARRISON,
+                std::ptr::with_exposed_provenance_mut(c.handle() as usize),
+                count as i64,
+                fields.mGarrisonPopulation as i32 as i64,
+                0,
+            ) != 0;
         }
     }
     trace(me_ptr, c"next.garrison_fill", &format!("id={} n={} done={}", int_at(l, 1), n, done as i32));
@@ -1365,8 +1376,8 @@ pub(super) fn lua_can_place(l: LuaCtx<'_>) -> i32 {
         l.push_boolean(false);
         return 1;
     }
-    let ok = host(EE_AI_UNITS_HOST_CAN_PLACE, me_ptr, unit_type as i64, int_at(l, 2) as i64, int_at(l, 3) as i64);
-    l.push_boolean(ok != 0);
+    let ok = host_ops::can_place(me_ptr, unit_type, int_at(l, 2), int_at(l, 3));
+    l.push_boolean(ok);
     1
 }
 

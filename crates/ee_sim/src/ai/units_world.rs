@@ -12,12 +12,6 @@ use crate::ai::CpHandle;
 use crate::world::{UnitView, WorldView};
 
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
-/// the tech node `a`'s researched event; the event `a`'s effect count (-1: no event), its effect `b`; the effect
-/// `a`'s kind (bits 48..63), unit class (16..47) and attribute (0..15) (-1: none)
-pub const EE_AI_UNITS_HOST_NODE_EVENT: i32 = 134;
-pub const EE_AI_UNITS_HOST_EVENT_EFFECTS: i32 = 135;
-pub const EE_AI_UNITS_HOST_EVENT_EFFECT: i32 = 136;
-pub const EE_AI_UNITS_HOST_EFFECT_FIELDS: i32 = 137;
 /// the player `a`'s `TakeResource(b, c)`, `AddResource(b, c)`, `AddTribute(b >> 32, (int32_t)b, c)`
 pub const EE_AI_UNITS_HOST_TAKE_RESOURCE: i32 = 138;
 pub const EE_AI_UNITS_HOST_ADD_RESOURCE: i32 = 139;
@@ -29,7 +23,6 @@ use super::cpp_call as cpp;
 pub(super) fn op(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
         more::EE_AI_UNITS_HOST_ENEMY_NEAR_ALL => enemy_near_all(me, a as i32, b as i32) as i64,
-        more::EE_AI_UNITS_HOST_CITIZEN_UPGRADE => i64::from(citizen_upgrade(me, a)),
         more::EE_AI_UNITS_HOST_TRIBUTE => {
             let (to, receiver_cp, sender) = crate::ai::ai_world_read(|t| {
                 let receiver = WorldView::global(t).and_then(|w| w.player(a as usize));
@@ -172,22 +165,12 @@ fn enemy_near_all(me: CpHandle, x: i32, y: i32) -> i32 {
 
 /// The classic research manager's citizen test (EECPResearchManager::ChooseResearch): a tech whose researched event
 /// improves a citizen's gathering (effect kind 2 on the citizen classes 0x20, 0x1e0, attributes 0x1a-0x1d, 0x1f-0x21).
-fn citizen_upgrade(me: CpHandle, node: i64) -> bool {
-    let me_ptr = me.as_ptr();
-    let event = cpp(EE_AI_UNITS_HOST_NODE_EVENT, me_ptr, node, 0, 0, std::ptr::null_mut());
-    let n = cpp(EE_AI_UNITS_HOST_EVENT_EFFECTS, me_ptr, event, 0, 0, std::ptr::null_mut());
-    for e in 0..n.max(0) {
-        let effect = cpp(EE_AI_UNITS_HOST_EVENT_EFFECT, me_ptr, event, e, 0, std::ptr::null_mut());
-        let f = cpp(EE_AI_UNITS_HOST_EFFECT_FIELDS, me_ptr, effect, 0, 0, std::ptr::null_mut());
-        if f != -1 && effect_improves_citizen(f) {
-            return true;
-        }
-    }
-    false
-}
-
-/// [`EE_AI_UNITS_HOST_EFFECT_FIELDS`]'s packed fields: a citizen's gathering improved.
-fn effect_improves_citizen(f: i64) -> bool {
-    let (kind, class, attribute) = ((f >> 48) & 0xffff, (f >> 16) as u32, f & 0xffff);
-    kind == 2 && (class == 0x20 || class == 0x1e0) && matches!(attribute, 0x1a..=0x1d | 0x1f..=0x21)
+pub(super) fn citizen_upgrade(world: &crate::World, event_id: i32) -> bool {
+    let table = &world.event_table;
+    let Some(event) = table.event_by_id(event_id) else { return false };
+    event.effects.iter().take(event.mNumEffects as usize).any(|&id| {
+        table.effect_by_index(id as u32).is_some_and(|effect| {
+            crate::ai::units_research::gathering_improvement(effect.mKind, effect.mUnitClass, effect.mAttribute)
+        })
+    })
 }
