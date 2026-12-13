@@ -276,8 +276,8 @@ fn data_costs(n: &NodeView<'_>) -> [i32; 7] {
 }
 
 /// The name of a tech into a buffer (the binding pushes it before the buffer goes)
-fn tech_name(id: i32, buf: &mut [u8; 1024]) -> &CStr {
-    let name = crate::ai::names_db::tech_name(i64::from(id));
+fn tech_name<'a>(l: LuaCtx<'_>, id: i32, buf: &'a mut [u8; 1024]) -> &'a CStr {
+    let name = crate::ai::names_db::tech_name(&crate::ai::lua_host::session(l), i64::from(id));
     let len = name.len().min(1023);
     buf[..len].copy_from_slice(&name[..len]);
     buf[len] = 0;
@@ -504,7 +504,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>) -> i32 {
     opt_int(l, 1, c"id", &mut only);
     let name = units_lua::opt_string(l, 1, c"name");
     if let Some(name) = name {
-        only = crate::ai::names_db::tech_by_name(name.to_bytes()) as i32;
+        only = crate::ai::names_db::tech_by_name(&crate::ai::lua_host::session(l), name.to_bytes()) as i32;
     }
     if name.is_some() && only < 0 {
         l.create_table(0, 0);
@@ -537,7 +537,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>) -> i32 {
         l.create_table(0, 18);
         let did: i32 = d.mID;
         set_int(l, c"id", did);
-        set_str(l, c"name", tech_name(did, &mut buf));
+        set_str(l, c"name", tech_name(l, did, &mut buf));
         set_int(l, c"epoch", node.epoch() as i32);
         set_int(l, c"kind", d.mKind);
         let mut class: i32 = if d.mMakesUnit { d.mUnitClass as i32 } else { -1 };
@@ -558,7 +558,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>) -> i32 {
         for i in 0..producers {
             let producer = node.unit_class(i) as i32;
             let Some(pc) = class_ok(&g, producer) else { continue };
-            let pname = type_name_copy(s, producer);
+            let pname = type_name_copy(l, s, producer);
             l.push_cstr(pname.as_cstr());
             np += 1;
             l.raw_seti(-2, np);
@@ -613,7 +613,7 @@ pub(super) fn lua_epoch(l: LuaCtx<'_>) -> i32 {
     let mut buf = [0u8; 1024];
     l.create_table(0, 8);
     set_int(l, c"id", node.id() as i32);
-    set_str(l, c"name", tech_name(node.id() as i32, &mut buf));
+    set_str(l, c"name", tech_name(l, node.id() as i32, &mut buf));
     set_int(l, c"required_sol", e.required_sol() as i32);
     set_int(l, c"current_sol", e.current_sol() as i32);
     push_cost(l, g, &node, TYPE_TOWN_CENTER_L);
@@ -951,7 +951,8 @@ pub(super) fn lua_chat(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL);
-    match crate::ai::chat::poll() {
+    let line = crate::ai::chat::poll(&crate::ai::lua_host::session(l));
+    match line {
         Some((player, text)) => {
             l.push_bytes(&text);
             l.push_integer(player as i64);
@@ -1027,14 +1028,16 @@ pub(super) fn lua_llm(l: LuaCtx<'_>) -> i32 {
     let kind = l.type_of(1);
     if kind == LUA_TNONE || kind == LUA_TNIL || kind == LUA_TNUMBER {
         let since = if kind == LUA_TNUMBER { l.to_integer(1) as u64 } else { 0 };
-        match crate::ai::llm::poll(player, since) {
+        let reply = crate::ai::llm::poll(&crate::ai::lua_host::session(l), player, since);
+        match reply {
             Some((answer, seq)) => {
                 l.push_bytes(&answer);
                 l.push_integer(seq as i64);
             }
             None => {
                 l.push_nil();
-                l.push_integer(crate::ai::llm::seq(player) as i64);
+                let seq = crate::ai::llm::seq(&crate::ai::lua_host::session(l), player);
+                l.push_integer(seq as i64);
             }
         }
         return 2;
@@ -1059,14 +1062,25 @@ pub(super) fn lua_llm(l: LuaCtx<'_>) -> i32 {
         let temperature = if matches!(l.type_of(-1), LUA_TNUMBER | LUA_TSTRING) { l.to_integer(-1) as i32 } else { 80 };
         l.pop(1);
         let extra = table_text(l, 1, c"extra");
-        crate::ai::llm::configure(&url, &key, &model, enabled, timeout, think, max_tokens, temperature, &extra);
+        crate::ai::llm::configure(
+            &crate::ai::lua_host::session(l),
+            &url,
+            &key,
+            &model,
+            enabled,
+            timeout,
+            think,
+            max_tokens,
+            temperature,
+            &extra,
+        );
         l.push_boolean(true);
         return 1;
     }
     if kind == LUA_TSTRING {
         let prompt = l.to_cstr(1).map_or(&[][..], |s| s.to_bytes());
         let system = l.to_cstr(2).map(|s| s.to_bytes());
-        let seq = crate::ai::llm::request(player, system, prompt);
+        let seq = crate::ai::llm::request(&crate::ai::lua_host::session(l), player, system, prompt);
         if seq == 0 {
             l.push_nil();
         } else {

@@ -102,7 +102,7 @@ pub fn ee_rust_abi_version() -> u32 {
 }
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-pub fn ee_rust_init(log: fn(line: &str)) {
+pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
     ee_base::panic::install(log);
     // the game's functions the simulation calls (sim_host.rs; ee_sim host.rs)
     #[cfg(not(test))]
@@ -117,7 +117,7 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     ee_sim::rmap::object::register_load_progress(screens::ui_objects::ui_set_load_progress);
     // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
     #[cfg(not(test))]
-    ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
+    let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
         effects: ee_sim::world::effects::Provider::new(&ee_render::gfx::sim_effects::RENDER_EFFECTS),
         world_unit: world_unit_hook,
         after_load: physics::after_load_rust,
@@ -212,7 +212,10 @@ pub fn ee_rust_init(log: fn(line: &str)) {
     });
     // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
     #[cfg(not(test))]
-    ee_sim::ai::llm::register_transport(std::sync::Arc::new(dispatch_llm_request));
+    ee_sim::ai::llm::register_transport(&session, std::sync::Arc::new(dispatch_llm_request));
+    #[cfg(test)]
+    let session = Default::default();
+    session
 }
 
 /// Bridges `ee_sim::ai::llm` requests onto `ee_net::llm` (`reqwest` + `rustls`/`ring` on the `ee_net` Tokio runtime).

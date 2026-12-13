@@ -75,7 +75,7 @@ pub struct GameHooks {
 struct Registration {
     game: GameHooks,
     // Temporary bridge for legacy callers without an explicit session argument.
-    // Only World owns the session. Registration must never keep a world alive.
+    // Registration must never keep a session alive.
     ai: Weak<crate::ai::Session>,
     recording: Weak<crate::app::capture::Recording>,
 }
@@ -259,16 +259,26 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
     }
 }
 
-/// Registers the game's bodies (once).
-pub fn register(hooks: GameHooks) {
-    HOOKS.get_or_init(|| {
-        let mut sessions = None;
-        (hooks.world_read)(Location::caller(), &mut |world| {
-            sessions = Some((Arc::downgrade(&world.ai_session), Arc::downgrade(&world.recording)));
+/// Registers the game's bodies once. Hand the world-owned AI session to the
+/// startup code while the world is available. The caller must not hold a
+/// world borrow during database compilation or network initialization.
+pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
+    let sessions = |game: &GameHooks| {
+        let mut owners = None;
+        (game.world_read)(Location::caller(), &mut |world| {
+            owners = Some((Arc::clone(&world.ai_session), Arc::downgrade(&world.recording)));
         });
-        let (ai, recording) = sessions.expect("world_read hook must invoke callback once");
+        owners.expect("world_read hook must invoke callback once")
+    };
+    let mut owner = None;
+    let registered = HOOKS.get_or_init(|| {
+        let (session, recording) = sessions(&hooks);
+        let ai = Arc::downgrade(&session);
+        owner = Some(session);
         Registration { game: hooks, ai, recording }
     });
+    // Repeat registration still uses the original game's hooks.
+    owner.unwrap_or_else(|| sessions(&registered.game).0)
 }
 
 /// Whether the game hooks have been registered (`false` in standalone unit tests).

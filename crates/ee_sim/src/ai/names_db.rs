@@ -1,5 +1,5 @@
-//! Class and technology names follow the world's loaded database. Each successful
-//! table compilation publishes a complete bidirectional index.
+//! Class and technology names follow the world's loaded database. Startup publishes
+//! both indexes after the class and technology tables have compiled.
 
 use std::sync::RwLock;
 
@@ -22,35 +22,34 @@ fn table_index(name: &[u8]) -> Option<usize> {
     TABLES.iter().position(|(t, _)| *t == name)
 }
 
-fn lookup<R>(table: usize, f: impl FnOnce(&Names) -> R) -> R {
-    let session = super::session();
+fn lookup<R>(session: &super::Session, table: usize, f: impl FnOnce(&Names) -> R) -> R {
     let tables = session.names.0.read().unwrap_or_else(|e| e.into_inner());
     f(&tables[table])
 }
 
 /// Resolve IDs before taking the table lock. Database loading may invoke other callbacks.
-pub fn capture(content: &mut ee_data::content::Content, name: &[u8]) {
+pub fn capture(session: &super::Session, content: &mut ee_data::content::Content, name: &[u8]) {
     let Some(k) = table_index(name) else { return };
     let Ok(table_name) = std::str::from_utf8(name) else { return };
     let ids = content.ids(table_name).ok();
     let rows = ids.iter().flat_map(|table| table.ids.iter()).map(|(&key, id)| (i64::from(key as i32), id.to_vec()));
     let index = Names::new(rows, TABLES[k].1);
-    super::session().names.0.write().unwrap_or_else(|e| e.into_inner())[k] = index;
+    session.names.0.write().unwrap_or_else(|e| e.into_inner())[k] = index;
 }
 
 /// `EECPNextClassName`: a class's data id ("dbobjects_<n>" without one).
-pub fn class_name(class: i64) -> Vec<u8> {
-    lookup(0, |table| table.name_of(class).into_owned())
+pub fn class_name(session: &super::Session, class: i64) -> Vec<u8> {
+    lookup(session, 0, |table| table.name_of(class).into_owned())
 }
 
 /// `EECPNextTechName`: a tech's data id ("dbtechtree_<n>" without one).
-pub fn tech_name(tech: i64) -> Vec<u8> {
-    lookup(1, |table| table.name_of(tech).into_owned())
+pub fn tech_name(session: &super::Session, tech: i64) -> Vec<u8> {
+    lookup(session, 1, |table| table.name_of(tech).into_owned())
 }
 
 /// `EECPNextClassByName`: the class of a data id, -1 for none or a class the game does not have.
-pub fn class_by_name(name: &[u8]) -> i64 {
-    let class = lookup(0, |table| table.key_of(name));
+pub fn class_by_name(session: &super::Session, name: &[u8]) -> i64 {
+    let class = lookup(session, 0, |table| table.key_of(name));
     if class < 0 {
         return -1;
     }
@@ -64,14 +63,13 @@ pub fn class_by_name(name: &[u8]) -> i64 {
 }
 
 /// `EECPNextTechByName`: the tech of a data id, -1 for none.
-pub fn tech_by_name(name: &[u8]) -> i64 {
-    lookup(1, |table| table.key_of(name))
+pub fn tech_by_name(session: &super::Session, name: &[u8]) -> i64 {
+    lookup(session, 1, |table| table.key_of(name))
 }
 
-/// A name into `buf` (truncated past its length) -> its length: `op` 0 a class's, else a tech's (the game
-/// log's orders, EEPhysics.cpp `ee_units_order_log_host`).
-pub fn name_copy(op: u8, key: i64, buf: &mut [u8]) -> usize {
-    let name = if op != 0 { tech_name(key) } else { class_name(key) };
+/// Copy a class (op 0) or technology name into the order log's bounded buffer.
+pub fn name_copy(session: &super::Session, op: u8, key: i64, buf: &mut [u8]) -> usize {
+    let name = if op != 0 { tech_name(session, key) } else { class_name(session, key) };
     let n = name.len().min(buf.len());
     buf[..n].copy_from_slice(&name[..n]);
     n
@@ -94,6 +92,11 @@ mod tests {
         let b = crate::World::new();
         a.ai_session.names.0.write().unwrap()[0] = Names::new([(1, b"worker".to_vec())], TABLES[0].1);
         a.clear();
+        assert_eq!(class_name(&a.ai_session, 1), b"worker");
+        assert_eq!(class_name(&b.ai_session, 1), b"dbobjects_1");
+        let mut out = [0; 3];
+        assert_eq!(name_copy(&a.ai_session, 0, 1, &mut out), out.len());
+        assert_eq!(&out, b"wor");
         assert_eq!(a.ai_session.names.0.read().unwrap()[0].key_of(b"worker"), 1);
         assert_eq!(b.ai_session.names.0.read().unwrap()[0].key_of(b"worker"), -1);
     }
