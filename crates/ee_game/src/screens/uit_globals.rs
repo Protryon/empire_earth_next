@@ -77,7 +77,7 @@ pub(crate) fn civ_builder_button_blinking(blinking: bool) {
 
 /// `gMusicManager->Start()`.
 pub(crate) fn ug_music() {
-    crate::gamecpp::music_io::request_start(get!(gMusicManager))
+    crate::gamecpp::music_io::request_start()
 }
 pub(crate) fn ug_is_client() -> bool {
     crate::gamecpp::net::global().is_client()
@@ -96,10 +96,9 @@ pub(crate) fn uim_error_has_callback(data: usize) -> bool {
 pub(crate) fn uim_error_callback(data: usize) {
     // Remove the answer first. A callback can pop a nested dialog or destroy the UI.
     match super::ui_objects::ui().and_then(|ui| ui.take_answer(data)) {
-        // SAFETY: the original caller supplies the opaque argument for its callback.
-        Some(Answer::Call(callback, argument)) => unsafe { callback(argument.into_inner()) },
-        // SAFETY: the owned edit line is live throughout this synchronous callback.
-        Some(Answer::Edit(callback, mut text)) => unsafe { callback(text.as_mut_ptr().cast()) },
+        Some(Answer::Handler(handler, text)) => handler(&text),
+        Some(Answer::Question(question)) => super::question_answers_ffi::dispatch(question),
+        Some(Answer::Boot { player, accepted }) => super::lobby_form_ffi::answer_boot(player, accepted),
         Some(Answer::Localization(job)) => super::editor_selt_ffi::post_localization(job),
         Some(Answer::Screen(action)) => super::scr_direct::screen_answer(action),
         Some(Answer::Save(save)) => super::question_answers_ffi::submit_save(save),

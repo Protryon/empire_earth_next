@@ -599,20 +599,6 @@ pub fn settings_set_last_quick_save(name: EeScreensShimText) {
 
 // ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
 
-/// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)`.
-pub fn lobby_boot() -> usize {
-    slots::LOBBY_BOOT.get()
-}
-
-/// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = copy` (the boot question's answers).
-pub fn lobby_boot_set(copy: usize) {
-    slots::LOBBY_BOOT.set(copy)
-}
-
-pub fn lobby_boot_clear() {
-    slots::LOBBY_BOOT.set(0)
-}
-
 pub fn lobby_file_clear() {
     slots::LOBBY_FILE.set(0)
 }
@@ -1731,12 +1717,13 @@ pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
     o.0.extend_from_slice(text.as_bytes());
 }
 
-/// Read the slot number before network callbacks, then resend the boot question's player copy.
-pub fn server_refuse_boot(server: usize) {
-    let boot = lobby_boot();
-    let slot = records::opt_player_mut(boot).mSlot as u8;
-    crate::gamecpp::session_objs::refuse_slot(server, slot);
-    crate::gamecpp::session_objs::send_full_player_information(server, boot);
+/// Keep the serialized player alive through both server callbacks.
+pub fn server_refuse_boot(server: usize, player: &super::lobby_form::LobbyPlayer) {
+    let boot =
+        crate::gamecpp::OwnedPtr::new(crate::gamecpp::options_player_new(), crate::gamecpp::options_player_delete);
+    super::lobby_calls::write_slot(&mut super::game_cpp::Ffi, boot.0, player);
+    crate::gamecpp::session_objs::refuse_slot(server, player.r.slot as u8);
+    crate::gamecpp::session_objs::send_full_player_information(server, boot.0);
 }
 
 /// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.

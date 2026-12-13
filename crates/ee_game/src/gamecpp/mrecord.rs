@@ -300,9 +300,7 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
     for (i, v) in values.iter().enumerate() {
         let index = i as u32 + 1;
         let f: EeNetMsgRecordField = ee_netmsg_record_member(kind, index);
-        let beside =
-            matches!(f.kind, EE_NETMSG_RECORD_FIELD_STRING | EE_NETMSG_RECORD_FIELD_LIST | EE_NETMSG_RECORD_FIELD_BLOB);
-        let to = if beside { std::ptr::null_mut() } else { field_at(m, index, f.size as usize) };
+        verify(f.kind != EE_NETMSG_RECORD_FIELD_NONE, 143);
         match f.kind {
             EE_NETMSG_RECORD_FIELD_STRING => {
                 verify(!v.string.is_null(), 111);
@@ -323,8 +321,7 @@ pub fn new_record(kind: u8, values: &[EeGamecppMrValue]) -> P {
             }
             _ => {
                 if let Some(b) = member_bytes(f.kind, f.size as usize, v) {
-                    // SAFETY: the member's bytes in the record
-                    super::copy_nonoverlapping(b.as_ptr(), to, b.len());
+                    with_record(m, |r| r.record[f.offset as usize..][..b.len()].copy_from_slice(&b));
                 }
             }
         }

@@ -211,10 +211,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
             EE_SCENARIO_WX_MAIN_FORM => return Some((!crate::screens::ui_objects::main_game_form().is_null()) as i64),
             EE_SCENARIO_WX_REFRESH_GROUP => {
-                if let Some(r) = crate::screens::main_form_fields::record(crate::screens::ui_objects::main_game_form())
-                {
-                    (*r).mRefreshGroup = true;
-                }
+                crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
                 return Some(1);
             }
             EE_SCENARIO_WX_CIV_ADD => {

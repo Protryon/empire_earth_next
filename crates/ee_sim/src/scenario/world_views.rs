@@ -1162,20 +1162,42 @@ pub const EE_SCENARIO_CAMERA_KEYS: u32 = 10;
 /// `mPathIndex`.
 pub const EE_SCENARIO_CAMERA_PATH_INDEX: u32 = 11;
 
-/// `SetOffset(*a, true)`, `SetLocation(*a, true, false)` (a: a `GE3DPoint*`), `SetViewTurn(*a, true)`,
-/// `SetOffsetTurn(*a, true)` (a: a `GETransformation*`); `GetOffset()`, `GetLocation()`, `GetViewTurn()`,
-/// `GetOffsetTurn()` at the camera's `mFraction`, into `*a` (sim round 1: the cinematic's saved camera key).
-pub const EE_SCENARIO_CAMERA_SET_OFFSET: u32 = 12;
-pub const EE_SCENARIO_CAMERA_SET_LOCATION: u32 = 13;
-pub const EE_SCENARIO_CAMERA_SET_VIEW_TURN: u32 = 14;
-pub const EE_SCENARIO_CAMERA_SET_OFFSET_TURN: u32 = 15;
-pub const EE_SCENARIO_CAMERA_GET_OFFSET: u32 = 16;
-pub const EE_SCENARIO_CAMERA_GET_LOCATION: u32 = 17;
-pub const EE_SCENARIO_CAMERA_GET_VIEW_TURN: u32 = 18;
-pub const EE_SCENARIO_CAMERA_GET_OFFSET_TURN: u32 = 19;
+/// Cinematic key operations borrow the actual source or destination field for one call.
+pub enum ScenarioCameraCommand<'a> {
+    Scalar(u32, i64),
+    SetOffset(&'a ee_base::math::types::Ge3DPoint),
+    SetLocation(&'a ee_base::math::types::Ge3DPoint),
+    SetViewTurn(&'a ee_base::math::types::GeTransformation),
+    SetOffsetTurn(&'a ee_base::math::types::GeTransformation),
+    GetOffset(&'a mut ee_base::math::types::Ge3DPoint),
+    GetLocation(&'a mut ee_base::math::types::Ge3DPoint),
+    GetViewTurn(&'a mut ee_base::math::types::GeTransformation),
+    GetOffsetTurn(&'a mut ee_base::math::types::GeTransformation),
+}
 
-/// The world's camera's statement `op` (`EE_SCENARIO_CAMERA_*`) with the argument `a`.
-pub type EeScenarioCameraFn = fn(op: u32, a: i64) -> i64;
+/// Bind each cinematic operation to the matching field of the saved camera key.
+pub(crate) fn key_command(
+    zoom: f32,
+    key: &mut crate::scenario::store::ScenarioCameraKey,
+    op: u32,
+) -> Option<ScenarioCameraCommand<'_>> {
+    use ScenarioCameraCommand as Cmd;
+    let command = match op {
+        EE_SCENARIO_ROUND_CAMERA_SET_ZOOM => Cmd::Scalar(EE_SCENARIO_CAMERA_SET_ZOOM, i64::from(zoom.to_bits())),
+        EE_SCENARIO_ROUND_CAMERA_SET_OFFSET => Cmd::SetOffset(&key.offset),
+        EE_SCENARIO_ROUND_CAMERA_SET_LOCATION => Cmd::SetLocation(&key.focus),
+        EE_SCENARIO_ROUND_CAMERA_SET_VIEW_TURN => Cmd::SetViewTurn(&key.view_turn),
+        EE_SCENARIO_ROUND_CAMERA_SET_OFFSET_TURN => Cmd::SetOffsetTurn(&key.offset_turn),
+        EE_SCENARIO_ROUND_CAMERA_GET_OFFSET => Cmd::GetOffset(&mut key.offset),
+        EE_SCENARIO_ROUND_CAMERA_GET_LOCATION => Cmd::GetLocation(&mut key.focus),
+        EE_SCENARIO_ROUND_CAMERA_GET_VIEW_TURN => Cmd::GetViewTurn(&mut key.view_turn),
+        EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN => Cmd::GetOffsetTurn(&mut key.offset_turn),
+        _ => return None,
+    };
+    Some(command)
+}
+
+pub type EeScenarioCameraFn = fn(ScenarioCameraCommand<'_>) -> i64;
 static CAMERA: std::sync::OnceLock<EeScenarioCameraFn> = std::sync::OnceLock::new();
 
 /// ee_game's camera (its first registration stands: one world, one camera).
@@ -1184,8 +1206,12 @@ pub fn register_camera(f: EeScenarioCameraFn) {
 }
 
 /// The camera's statement `op` (None before ee_game registered the camera).
-pub(crate) fn camera(op: u32, a: i64) -> Option<i64> {
-    CAMERA.get().map(|f| f(op, a))
+fn camera(op: u32, a: i64) -> Option<i64> {
+    camera_command(ScenarioCameraCommand::Scalar(op, a))
+}
+
+pub(crate) fn camera_command(command: ScenarioCameraCommand<'_>) -> Option<i64> {
+    CAMERA.get().map(|f| f(command))
 }
 
 /// Whether the weather manager `manager` is enabled (`static_cast<EeEnvironmentFields*>(manager)->mIsEnabled`).

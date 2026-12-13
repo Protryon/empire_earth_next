@@ -2,8 +2,7 @@
 //! (`netmsg::session`, the server's and client's members) ask of the C++ world, the lobby, the UI and the network
 //! engine. The C++ calls and members were one-statement cases of EEServer.cpp's `EECore9OpD` / `EECore9OpD2`
 //! (game core round 24: now made directly, server_direct.rs; six that `new` C++ objects are Empire Earth.cpp's
-//! EEGameStateOp `Ss` ops); [`ee_gamecpp_session_host`] is the host function
-//! `EESession` hands to `ee_netmsg_session`.
+//! EEGameStateOp `Ss` ops). The session frame implements the simulation host directly.
 //!
 //! Network code: single-player games never run it; only a LAN game (the lead's gates) does.
 
@@ -407,15 +406,6 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_MSG_FOR_SLOT => i64::from(crate::lle::nemsg::for_specific_slot(m as P)),
         // NEMRecord::Value(member)
         EE_NETMSG_SESS_MSG_NE_VALUE => crate::lle::netrecord::value(m as usize, v[2] as u32) as i64,
-        EE_NETMSG_SESS_MSG_RECORD => {
-            // memcpy(out, the game record's mRecord, its size)
-            super::copy_nonoverlapping(
-                super::mrecord::record(m as P),
-                core::ptr::with_exposed_provenance_mut::<u8>(v[2] as usize),
-                super::mrecord::MR_RECORD_BYTES,
-            );
-            0
-        }
         EE_NETMSG_SESS_MSG_INPUT_COUNT => crate::lle::netrecord::input_count(m as usize) as i64,
         EE_NETMSG_SESS_MSG_INPUT => {
             // GetPlayerInput(index, out): out set when it is found
@@ -796,13 +786,14 @@ pub fn ee_gamecpp_client_slot_update(slot: u8, player: &EeAppOptionsPlayerFields
 }
 
 /// EEClient::CreateXferFile: the file a transfer writes (a saved game, scenario or campaign by its extension, under
-/// the data folder); NULL for another extension, a name under five characters, a file already there with the same
+/// the data folder); zero for another extension, a name under five characters, a file already there with the same
 /// checksum, or one that cannot be created and opened for writing.
-pub fn ee_gamecpp_client_xfer_file(name: *const c_void, size: u32) -> *mut c_void {
-    let name = name as P;
+pub(crate) fn create_transfer_file(name: &[u8], size: u32) -> P {
+    let wide = WStr::from_text(name);
+    let name = wide.0;
     let length = wstr::len(name);
     if length < 5 {
-        return std::ptr::null_mut();
+        return 0;
     }
     let extension = sd::last_characters(name, length);
     let file = super::file_spec_new();
@@ -811,7 +802,7 @@ pub fn ee_gamecpp_client_xfer_file(name: *const c_void, size: u32) -> *mut c_voi
         Some(folder) => folder,
         None => {
             sd::file_free(file);
-            return std::ptr::null_mut();
+            return 0;
         }
     };
     sd::file_set_data_directory(file, folder);
@@ -834,9 +825,9 @@ pub fn ee_gamecpp_client_xfer_file(name: *const c_void, size: u32) -> *mut c_voi
     };
     if !ok {
         sd::file_free(file);
-        return std::ptr::null_mut();
+        return 0;
     }
-    file as *mut c_void
+    file
 }
 
 /// EEClient::HandleConnectionTimeoutWarning: the server migration's countdown in the chat log ("host not
@@ -854,35 +845,39 @@ pub fn ee_gamecpp_client_timeout_warning(remaining: u32) {
     wstr::add_chat(text.0);
 }
 
-/// The session host (ee_sim `EeNetSessHostFn`; `call` an `EeNetSessCall`: the frame and the values).
-pub fn ee_gamecpp_session_host(op: u32, call: &EeNetSessCall) -> i64 {
-    let f = call.frame as P;
-    let v = call.v;
-    match op {
-        EE_NETMSG_SESS_OP_LOCK => lock(f, &v),
-        EE_NETMSG_SESS_OP_FACT => fact(f, &v),
-        EE_NETMSG_SESS_OP_SELF_GET => member(f, v[0], v[1], false, 0),
-        EE_NETMSG_SESS_OP_SELF_SET => member(f, v[0], v[1], true, v[2]),
-        EE_NETMSG_SESS_OP_REG => reg(f, &v),
-        EE_NETMSG_SESS_OP_SEND => send(f, &v),
-        EE_NETMSG_SESS_OP_MSG => message(f, &v),
-        EE_NETMSG_SESS_OP_UI => ui(f, &v),
-        EE_NETMSG_SESS_OP_WON => {
-            won(f, v[0], v[1], v[2]);
-            0
-        }
-        EE_NETMSG_SESS_OP_SOUND => {
-            sound(&v);
-            0
-        }
-        EE_NETMSG_SESS_OP_WORLD => world(&v),
-        EE_NETMSG_SESS_OP_COMMS => {
-            comms(f, &v);
-            0
-        }
-        _ => {
-            start(&v);
-            0
+impl SessHost for session_objs::Frame {
+    fn record_bytes(&self, message: u64) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES] {
+        super::mrecord::fixed_fields(message as P)
+    }
+
+    fn op(&mut self, op: u32, v: [i64; 8]) -> i64 {
+        let f = core::ptr::from_mut(self) as P;
+        match op {
+            EE_NETMSG_SESS_OP_LOCK => lock(f, &v),
+            EE_NETMSG_SESS_OP_FACT => fact(f, &v),
+            EE_NETMSG_SESS_OP_SELF_GET => member(f, v[0], v[1], false, 0),
+            EE_NETMSG_SESS_OP_SELF_SET => member(f, v[0], v[1], true, v[2]),
+            EE_NETMSG_SESS_OP_REG => reg(f, &v),
+            EE_NETMSG_SESS_OP_SEND => send(f, &v),
+            EE_NETMSG_SESS_OP_MSG => message(f, &v),
+            EE_NETMSG_SESS_OP_UI => ui(f, &v),
+            EE_NETMSG_SESS_OP_WON => {
+                won(f, v[0], v[1], v[2]);
+                0
+            }
+            EE_NETMSG_SESS_OP_SOUND => {
+                sound(&v);
+                0
+            }
+            EE_NETMSG_SESS_OP_WORLD => world(&v),
+            EE_NETMSG_SESS_OP_COMMS => {
+                comms(f, &v);
+                0
+            }
+            _ => {
+                start(&v);
+                0
+            }
         }
     }
 }

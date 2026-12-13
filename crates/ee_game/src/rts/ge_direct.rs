@@ -8,17 +8,16 @@ use core::ffi::{c_char, c_void};
 
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
-use ee_render::dx7::rastobj::{ee_dx7r_show_scene, EeDx7Rasterizer};
-use ee_render::dx7::scrobj::{ee_dx7sc_create_surface, EeDx7Screen};
+use ee_render::dx7::rastobj::EeDx7Rasterizer;
+use ee_render::dx7::scrobj::EeDx7Screen;
 use ee_render::dx7::surfobj::{ee_dx7sf_copy_to, EeDx7Surface};
-use ee_render::ge::cppobj::{self, CppScreen, CppSurface};
-use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRastScreen, EeGeRasterizer};
+use ee_render::ge::cppobj::{CppScreen, CppSurface};
 
 use crate::gamecpp::rast::{clear_rect, screen_clear_rect};
-use ee_base::math::types::Ge2DPoint;
+use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::gfx::mouse_frame::EeGfxMouseSurfaces;
 
-use super::mouse::EeRtsVideoMode;
+use super::mouse::{EeRtsVideoMode, TextureFile, TextureLookup};
 
 /// A `GESurface*`'s object.
 fn cs<'a>(surface: usize) -> &'a mut CppSurface {
@@ -65,10 +64,10 @@ fn dx7r_ref<'a>(rasterizer: usize) -> &'a EeDx7Rasterizer {
     crate::gamecpp::records::at_head_mut(dx7r(rasterizer) as usize, 0)
 }
 
-/// The rasterizer's screen `screen`'s state (`GetScreen`, `GetViewport`, the surfaces).
-pub(crate) fn rs<'a>(rasterizer: usize, screen: u32) -> &'a mut EeGeRastScreen {
-    // SAFETY: a live rasterizer (`mRust` at offset 0) and one of its screens
-    unsafe { &mut *ee_ge_rast_screen(cppobj::plain::<EeGeRasterizer>(rasterizer), screen) }
+/// Select an existing rasterizer screen without handing out a mutable reference
+/// to its whole state across subsequent graphics calls.
+pub(crate) fn rs(rasterizer: usize, screen: u32) -> crate::gamecpp::rast::Rast {
+    crate::gamecpp::rast::rast_of(rasterizer as *mut c_void, screen)
 }
 
 const BLACK_RGB: [f32; 3] = [0.0, 0.0, 0.0];
@@ -77,7 +76,7 @@ const BLACK_RGB: [f32; 3] = [0.0, 0.0, 0.0];
 
 /// `inRasterizer->GetScreen(inScreen)` restored (`ee_dx7sc_restore_all`).
 pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
-    let screen = screen_dx7_ref(rs(rasterizer, screen).screen as usize);
+    let screen = screen_dx7_ref(rs(rasterizer, screen).screen_object() as usize);
     if screen.store {
         return 0;
     }
@@ -85,17 +84,17 @@ pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
 }
 /// `GetSecondarySurface(inScreen)`.
 pub fn raster_secondary(rasterizer: usize, screen: u32) -> usize {
-    rs(rasterizer, screen).secondary_surface as usize
+    rs(rasterizer, screen).secondary_surface() as usize
 }
 /// `SetWaitForVSync(inOn, inScreen)`.
 pub fn raster_vsync(rasterizer: usize, on: bool, screen: u32) {
-    rs(rasterizer, screen).wait_for_vsync = on;
+    rs(rasterizer, screen).set_wait_for_vsync(on);
 }
 /// `SetDisplayOverdrawMode` and `SetDisplayNoTextureMode`: empty in the renderer.
 pub fn raster_debug_mode(_rasterizer: usize, _on: bool, _screen: u32) {}
 /// `Clear(black, GetViewport(inScreen).GetViewRectangle(), inScreen)`.
 pub fn raster_clear_view(rasterizer: usize, screen: u32) {
-    let r = rs(rasterizer, screen).viewport.view_rectangle;
+    let r = rs(rasterizer, screen).view_rectangle();
     dx7r_ref(rasterizer).clear(clear_rect(&r), BLACK_RGB, screen);
 }
 /// `Clear(black, GERectangle(0, 0, inRight, inBottom), inScreen)` (bottom, left, right, top).
@@ -115,8 +114,7 @@ pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
 }
 /// `ShowScene(inScreen)`.
 pub fn raster_show(rasterizer: usize, screen: u32) -> i32 {
-    // SAFETY: the live DX7 rasterizer
-    unsafe { ee_dx7r_show_scene(dx7r(rasterizer), screen) as i32 }
+    rs(rasterizer, screen).show_scene()
 }
 /// The alpha reference 0 (`ee_dx7r_set_float(mDX7, false, 0, inScreen)`) before the render objects' scenes: the
 /// rasterizer's and the 3D scene's.
@@ -128,10 +126,10 @@ pub fn raster_alpha_ref_zero(rasterizer: usize, screen: u32) {
 pub fn raster_create_surface(
     rasterizer: usize,
     screen: u32,
-    description: *const c_void,
-    slot: *mut *mut c_void,
+    description: &mut SurfaceDescription,
+    slot: &mut *mut c_void,
 ) -> i32 {
-    screen_create_surface(rs(rasterizer, screen).screen as usize, description, slot)
+    screen_create_surface(rs(rasterizer, screen).screen_object() as usize, description, slot)
 }
 /// The text lock released (`ee_dx7sf_text_lock(mDX7, false)`).
 pub fn surf_text_unlock(surface: usize) {
@@ -170,9 +168,11 @@ pub fn surf_bytes_per_row(surface: usize) -> u32 {
     sf_ref(surface).bytes_per_row
 }
 /// `ee_dx7sf_copy_to(inFrom->mDX7, inTo, source, destination, false)` (two GERectangles).
-pub fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> i32 {
-    // SAFETY: live surfaces, the rectangles the caller holds
-    unsafe { ee_dx7sf_copy_to(sf(from), to as *mut c_void, source, destination, false) as i32 }
+pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
+    let source = [source.bottom, source.left, source.right, source.top];
+    let destination = [destination.bottom, destination.left, destination.right, destination.top];
+    // SAFETY: live surfaces, each rectangle has four readable coordinates for the duration of the copy.
+    unsafe { ee_dx7sf_copy_to(sf(from), to as *mut c_void, source.as_ptr(), destination.as_ptr(), false) }
 }
 
 // ---- the mouse's (rts mouse.rs MouseCpp, mouse_pointer.rs PointerCpp)
@@ -193,9 +193,18 @@ pub fn screen_mode(screen: usize) -> EeRtsVideoMode {
     }
 }
 /// `inScreen->CreateSurface(*inDescription, ioSurface)`.
-pub fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> i32 {
-    // SAFETY: a live screen; the description the caller holds (its updates kept, as the C++ reference had them)
-    unsafe { ee_dx7sc_create_surface(screen_dx7(screen), description as *mut SurfaceDescription, slot) as i32 }
+pub fn screen_create_surface(screen: usize, description: &mut SurfaceDescription, slot: &mut *mut c_void) -> i32 {
+    *slot = core::ptr::null_mut();
+    // SAFETY: the screen remains live during creation. Both outputs are exclusively borrowed.
+    unsafe { EeDx7Screen::create_surface(screen_dx7(screen), &mut RawGx, &mut RawHost, description, slot) }
+}
+
+/// Mouse surfaces are always offscreen, with no display preference rewrites.
+pub fn mouse_surface(screen: usize, request: super::mouse::MouseSurface) -> super::mouse::CreatedSurface {
+    let mut desc = request.0;
+    let mut surface = core::ptr::null_mut();
+    let status = screen_create_surface(screen, &mut desc, &mut surface);
+    super::mouse::CreatedSurface::new(status, surface)
 }
 /// `GetLogicalShift()`.
 pub fn surf_logical_shift(surface: usize) -> u32 {
@@ -288,32 +297,31 @@ pub fn mouse_input_leave() {
 // ---- the mouse's pointer files (FSFileSpec's members: its record, ee_base fs cppfile.rs)
 
 /// `inFile->Open(kFileAccessRead)`.
-pub fn file_open_read(file: usize) -> i32 {
-    ee_base::fs::CppFile(file as *mut _).open(1)
+pub fn file_open_read(file: &TextureFile) -> i32 {
+    file.with_file(|f| f.open(1))
 }
 /// `inFile->SetPosition(0, kFileOriginBegin, true)`.
-pub fn file_rewind(file: usize) -> i32 {
-    ee_base::fs::CppFile(file as *mut _).set_position(0, 0, true)
+pub fn file_rewind(file: &TextureFile) -> i32 {
+    file.with_file(|f| f.set_position(0, 0, true))
 }
 /// `inFile->Close()`.
-pub fn file_close(file: usize) -> i32 {
-    ee_base::fs::CppFile(file as *mut _).close()
+pub fn file_close(file: &TextureFile) -> i32 {
+    file.with_file(ee_base::fs::CppFile::close)
 }
 
 /// `inScreen->GetTextureManager()`.
 fn screen_manager(screen: usize) -> usize {
     cpp_screen(screen).texture_manager as usize
 }
-/// `((FSPath*)ee_ge_texman_path(inManager->mRust))->FindFile(UString(inName), *outFile)`.
-pub fn find_in_manager(manager: usize, name: *const c_char, out: *mut usize) -> i32 {
-    // SAFETY: the texture manager and path are live. The caller supplies a
-    // terminated name (or null) and a writable file slot. The path borrows the name.
-    unsafe {
-        let bytes = if name.is_null() { &[][..] } else { std::ffi::CStr::from_ptr(name).to_bytes() };
-        let text = ee_base::ustring::OwnedUString::from_bytes(bytes);
+/// A successful lookup transfers the new spec to exactly one owner.
+pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> TextureLookup {
+    let mut spec = core::ptr::null_mut();
+    // SAFETY: the screen retains its texture manager and search path during lookup.
+    let status = unsafe {
         let manager = *(manager as *const *mut ee_render::ge::texobj::EeGeTextureManager);
-        ee_base::fs::path_obj::path_find_status(ee_render::ge::texobj::ee_ge_texman_path(manager), &*text, out.cast())
-    }
+        ee_base::fs::path_obj::path_find_file_status((*manager).texture_path(), name.as_ptr(), &mut spec)
+    };
+    TextureLookup::from_spec(status, crate::gamecpp::OwnedPtr::new(spec as usize, crate::gamecpp::file_spec_delete))
 }
 /// `ESDebugOut(inFormat, inValue)` (the format's one `%ld`).
 pub fn debug_out_long(format: *const c_char, value: i32) {
@@ -322,28 +330,19 @@ pub fn debug_out_long(format: *const c_char, value: i32) {
     ee_base::error::debug_out_str(&text);
 }
 /// Search the screen's texture path.
-pub fn find_file(screen: usize, name: *const c_char, out: ee_base::shim::ShimOut<usize>) -> i32 {
-    find_in_manager(screen_manager(screen), name, out.0)
+pub fn find_file(screen: usize, name: &core::ffi::CStr) -> TextureLookup {
+    find_in_manager(screen_manager(screen), name)
 }
 /// Read both dimensions of the opened cursor image.
-pub fn file_png_dimensions(file: usize) -> super::mouse::PointerDimensions {
-    let mut file = ee_base::fs::CppFile(file as *mut _);
-    super::mouse::PointerDimensions(ee_render::openformats::surface_file::png_dimensions(&mut file))
-}
-/// `FSDeleteFile(inFile)`.
-pub fn file_delete(file: usize) {
-    if file != 0 {
-        // SAFETY: a file spec a path found
-        unsafe { ee_base::fs::path_obj::delete_found_file(file as *mut c_void) }
-    }
+pub fn file_png_dimensions(file: &TextureFile) -> super::mouse::PointerDimensions {
+    super::mouse::PointerDimensions(file.with_file(ee_render::openformats::surface_file::png_dimensions))
 }
 /// `inSurface->Load(*inFile, kImageFilePNG)`.
-pub fn surf_load_png(surface: usize, file: usize) -> i32 {
-    if surface == 0 || file == 0 {
+pub fn surf_load_png(surface: usize, file: &TextureFile) -> i32 {
+    if surface == 0 {
         return 9;
     }
-    let mut file = ee_base::fs::CppFile(file as *mut _);
-    ee_render::openformats::surface_file::load_surface_png(sf_ref(surface), &mut file)
+    file.with_file(|f| ee_render::openformats::surface_file::load_surface_png(sf_ref(surface), f))
 }
 
 /// The capture retains its surface until completion. Failed render requests
@@ -413,7 +412,7 @@ struct MouseOwner {
 pub(crate) fn mouse_new() {
     use ee_base::plat_winit::exports::PlatWindowGetDisplaySize;
     use ee_base::ts::{EeTsSection, PlatHost};
-    use ee_render::gfx::input_views::{ee_gfx_input_mouse_set, EeGfxMouseView};
+    use ee_render::gfx::input_views::{register_mouse, EeGfxMouseView};
     let desktop = PlatWindowGetDisplaySize(core::ptr::null_mut()).unwrap_or_default();
     let owner = Box::leak(Box::new(MouseOwner {
         fields: super::mouse::initial_fields(desktop),
@@ -433,8 +432,8 @@ pub(crate) fn mouse_new() {
         frozen: &raw mut fields.mIsFrozen,
         sensitivity: &raw mut fields.mSensitivity,
     };
-    // SAFETY: the view is copied and its fields remain live until mouse_delete.
-    unsafe { ee_gfx_input_mouse_set(&view) };
+    // SAFETY: the registered fields remain live until mouse_delete.
+    unsafe { register_mouse(view) };
     crate::gamecpp::globals::set!(gMouse, address.cast());
 }
 
@@ -443,12 +442,10 @@ pub(crate) fn mouse_delete() {
     if address.is_null() {
         return;
     }
-    // SAFETY: mouse_new installed this unique allocation. Detach the last
-    // registered field pointers before reclaiming it and destroying the locks.
-    let owner = unsafe {
-        ee_render::gfx::input_views::ee_gfx_input_mouse_set(core::ptr::null());
-        Box::from_raw(address)
-    };
+    ee_render::gfx::input_views::unregister_mouse();
+    // SAFETY: mouse_new installed this unique allocation and all registered
+    // field accesses have completed before we reclaim it and destroy the locks.
+    let owner = unsafe { Box::from_raw(address) };
     owner.input.destroy(&ee_base::ts::PlatHost);
     owner.render.destroy(&ee_base::ts::PlatHost);
 }

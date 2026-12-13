@@ -212,6 +212,7 @@ pub fn statistics_of(p: u64) -> *mut crate::units::player_stats::EeUnitsPlayerSt
 
 enum PlayerText {
     Name,
+    HumanName,
     Civilization,
     CivilizationFile,
 }
@@ -220,6 +221,7 @@ impl PlayerText {
     fn copy(self, player: u64) -> Vec<u8> {
         crate::units::player::with_player(player, |pl| match self {
             Self::Name => pl.names.mName.bytes_vec(),
+            Self::HumanName => pl.names.mHumanName.bytes_vec(),
             Self::Civilization => pl.civilization.mName.bytes_vec(),
             Self::CivilizationFile => pl.names.mCivilizationFile.bytes_vec(),
         })
@@ -244,6 +246,11 @@ impl PlayerTextUpdate<'_> {
 /// Player `p`'s name (`GetName()`; empty for 0 or a player the world does not hold).
 pub fn player_name(p: u64) -> Vec<u8> {
     PlayerText::Name.copy(p)
+}
+
+/// The human participant name, independent of the scenario player name.
+pub fn human_name(p: u64) -> Vec<u8> {
+    PlayerText::HumanName.copy(p)
 }
 
 /// The civilization's display name is independent of the scenario filename.
@@ -320,6 +327,7 @@ mod tests {
         set_player_name(0, b"absent");
         set_player_civ_file(0, b"absent.civ");
         assert!(player_name(0).is_empty());
+        assert!(human_name(0).is_empty());
         assert!(civilization_name(0).is_empty());
         assert!(player_civ_file(0).is_empty());
     }

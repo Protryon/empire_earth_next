@@ -235,12 +235,9 @@ pub enum EeGameCpp {
     FwGeffRef,
     FwGeffUnload,
     FxFileSpecDelete,
-    FxMemoryData,
-    MemFileDelete,
+    MemFileDelete = Self::FxFileSpecDelete as u32 + 2,
     MemFileNew,
     OptPlayer,
-    OptionsPlayerDelete,
-    OptionsPlayerNew,
     PlAddPendingUnits,
     PlLoadButtons,
     PlUnloadClassButtons,
@@ -708,75 +705,6 @@ pub(crate) fn fflush_stream(file: P) {
     }
 }
 
-/// C++ `std::vector<T>`-compatible three-pointer buffer shared with `ee_sim` tile/unit helpers.
-#[repr(C)]
-pub(crate) struct PtrVec<T> {
-    begin: *mut T,
-    end: *mut T,
-    cap_end: *mut T,
-}
-
-impl<T> PtrVec<T> {
-    pub(crate) fn new() -> Self {
-        Self { begin: core::ptr::null_mut(), end: core::ptr::null_mut(), cap_end: core::ptr::null_mut() }
-    }
-
-    pub(crate) fn with_vec<R>(&mut self, f: impl FnOnce(&mut Vec<T>) -> R) -> R {
-        // SAFETY: `self` owns its backing buffer allocated via `Vec`
-        unsafe {
-            let mut v = if self.begin.is_null() {
-                Vec::new()
-            } else {
-                let len = self.end.offset_from(self.begin) as usize;
-                let cap = self.cap_end.offset_from(self.begin) as usize;
-                Vec::from_raw_parts(self.begin, len, cap)
-            };
-            let r = f(&mut v);
-            let mut v = core::mem::ManuallyDrop::new(v);
-            if v.capacity() == 0 {
-                self.begin = core::ptr::null_mut();
-                self.end = core::ptr::null_mut();
-                self.cap_end = core::ptr::null_mut();
-            } else {
-                self.begin = v.as_mut_ptr();
-                self.end = self.begin.add(v.len());
-                self.cap_end = self.begin.add(v.capacity());
-            }
-            r
-        }
-    }
-
-    pub(crate) fn as_slice(&self) -> &[T] {
-        if self.begin.is_null() || self.end <= self.begin {
-            &[]
-        } else {
-            let len = (self.end as usize - self.begin as usize) / core::mem::size_of::<T>();
-            slice_from_raw(self.begin, len)
-        }
-    }
-}
-
-impl<T: Copy> PtrVec<T> {
-    #[cfg(not(test))]
-    pub(crate) fn assign(&mut self, src: &[T]) {
-        self.with_vec(|v| {
-            v.clear();
-            v.extend_from_slice(src);
-        });
-    }
-}
-
-impl<T> Drop for PtrVec<T> {
-    fn drop(&mut self) {
-        if !self.begin.is_null() {
-            self.with_vec(|v| {
-                v.clear();
-                v.shrink_to_fit();
-            });
-        }
-    }
-}
-
 /// `fputs(text, file)` on a C stream of the dumps (were `C11CgText`).
 pub(crate) fn crt_fputs(file: P, text: *const std::ffi::c_char) {
     fwrite_bytes(file, cstr_bytes(text));
@@ -893,18 +821,12 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             file_spec_delete(p);
             0
         }
-        O::FxMemoryData => mem_file_data(p) as usize as i64,
         O::MemFileNew => persistent::MemFile::new_with(a0 as usize, a1 != 0, a2 as usize).into_raw() as i64,
         O::MemFileDelete => {
             persistent::MemFile::free_handle(p);
             0
         }
         O::OptPlayer => global_objects::opt_slot(p, a0 as u32) as i64,
-        O::OptionsPlayerNew => options_player_new() as i64,
-        O::OptionsPlayerDelete => {
-            options_player_delete(p);
-            0
-        }
         O::PlAddPendingUnits => {
             app_direct_ops::pl_add_pending_units(p, a0 != 0, a1 != 0);
             0
@@ -1067,19 +989,6 @@ pub(crate) fn preload_shutdown() {
     crate::preload::shutdown();
 }
 
-/// Sets music intensity and signals the music thread.
-pub(crate) fn music_set_intensity(level: u32) {
-    #[cfg(not(test))]
-    {
-        let m = globals::get!(gMusicManager);
-        music_io::request_intensity(m, level);
-        let mem = records::at_head_mut::<music_io::EeGamecppMusicMembers>(m as P, 0);
-        ts_event(mem.mEvents[4] as P).set(&ee_base::ts::PlatHost);
-    }
-    #[cfg(test)]
-    let _ = level;
-}
-
 /// Writes a NUL-terminated C string to the debug output.
 pub(crate) fn debug_out_cstr(addr: i64) {
     ee_base::error::debug_out(cstr_bytes(core::ptr::with_exposed_provenance::<std::ffi::c_char>(addr as usize)));
@@ -1231,7 +1140,7 @@ pub(crate) fn screen_flag(flag: u32, use_pref_screen: bool) -> bool {
             *records::at_head_mut::<u32>(global_objects::gScreenIndex.0 as P, 0)
         };
         let rast = globals::get!(gRasterizer) as usize;
-        let scr = crate::rts::ge_direct::screen_dx7(crate::rts::ge_direct::rs(rast, sid).screen as usize);
+        let scr = crate::rts::ge_direct::screen_dx7(crate::rts::ge_direct::rs(rast, sid).screen_object() as usize);
         exec_host(HostCmd::ScreenFlag(scr, flag)) != 0
     }
     #[cfg(test)]
@@ -1297,11 +1206,6 @@ pub(crate) fn ts_section<'a>(sec: P) -> &'a ee_base::ts::EeTsSection {
     records::at_head_mut::<ee_base::ts::EeTsSection>(sec, 0)
 }
 
-/// Returns a shared reference to a live `EeTsEvent` handle.
-pub(crate) fn ts_event<'a>(ev: P) -> &'a ee_base::ts::EeTsEvent {
-    records::at_head_mut::<ee_base::ts::EeTsEvent>(ev, 0)
-}
-
 /// Frees a live `EeTsSection` handle (no-op if 0).
 pub(crate) fn ts_section_free(sec: P) {
     if sec != 0 {
@@ -1332,14 +1236,6 @@ pub(crate) fn slice_from_raw_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] 
     } else {
         // SAFETY: caller guarantees `ptr` points to `len` live uniquely-borrowed `T`s
         unsafe { core::slice::from_raw_parts_mut(ptr, len) }
-    }
-}
-
-/// Copies `count` non-overlapping `T`s from `src` to `dst`.
-pub(crate) fn copy_nonoverlapping<T>(src: *const T, dst: *mut T, count: usize) {
-    if count != 0 {
-        // SAFETY: caller guarantees non-overlapping live buffers
-        unsafe { core::ptr::copy_nonoverlapping(src, dst, count) };
     }
 }
 
@@ -1557,7 +1453,7 @@ pub(crate) fn surface_bytes_per_row(surf: P) -> u32 {
 pub(crate) fn target_pixel_format(screen: u32) -> i64 {
     #[cfg(not(test))]
     {
-        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target as usize;
+        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target() as usize;
         crate::rts::ge_direct::desc(rt).mPixelFormat as i64
     }
     #[cfg(test)]
@@ -1571,7 +1467,7 @@ pub(crate) fn target_pixel_format(screen: u32) -> i64 {
 pub(crate) fn target_pixel_depth(screen: u32) -> i64 {
     #[cfg(not(test))]
     {
-        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target as usize;
+        let rt = crate::rts::ge_direct::rs(globals::get!(gRasterizer) as usize, screen).render_target() as usize;
         crate::rts::ge_direct::desc(rt).mPixelDepth as i64
     }
     #[cfg(test)]

@@ -25,6 +25,47 @@ fn rotation_keys(form: usize) {
     }
 }
 
+/// The Units page holds keys, never untyped pointers. A placement keeps
+/// the actual queue owner alive until its last in-flight callback returns.
+/// A click or lasso gets fresh fields per gesture, so a later input cannot
+/// change a selection still waiting in the action queue.
+pub(super) enum UnitAction {
+    Selection(u32),
+    Placement { _owner: crate::gamecpp::OwnedPtr, payload: super::editor_whole::SewActionRef },
+}
+
+static ACTIONS: std::sync::Mutex<std::collections::BTreeMap<usize, Arc<UnitAction>>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+impl UnitAction {
+    pub(super) fn register(self) -> usize {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        let old = ACTIONS.lock().unwrap().insert(key, Arc::new(self));
+        assert!(old.is_none());
+        key
+    }
+
+    pub(super) fn placement(kind: u32) -> usize {
+        let (action, payload) =
+            crate::gamecpp::editor_actions_host::sea_new_with_payload(kind, core::ptr::null_mut(), [0; 4]);
+        let owner = crate::gamecpp::OwnedPtr::new(action as usize, super::obj_direct::ref_release);
+        Self::Placement { _owner: owner, payload: payload.expect("known placement action") }.register()
+    }
+
+    fn lookup(key: usize) -> Option<Arc<Self>> {
+        ACTIONS.lock().unwrap().get(&key).cloned()
+    }
+
+    fn selection(key: usize) -> Option<crate::gamecpp::game_actions_cpp_host::HudAction> {
+        match Self::lookup(key)?.as_ref() {
+            Self::Selection(kind) => Some(crate::gamecpp::game_actions_cpp_host::HudAction::new(*kind)),
+            _ => None,
+        }
+    }
+}
+
 struct Host;
 
 /// A statement that only reads or writes a member of a Rust record (were `ee_screenscpp_seunx` cases): the class
@@ -148,44 +189,35 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4], f: &mut [f32; 4], out: &mut usiz
 fn sew(call: crate::screens::editor_seunx::SewCall) -> i32 {
     use crate::screens::editor_seunx::SewCall;
     use crate::screens::editor_whole_ffi::*;
-    let get = |a: usize| -> Option<crate::screens::editor_whole::SewActionRef> {
-        if a == 0 {
-            return None;
-        }
-        // SAFETY: live EESEARust action
-        unsafe { (*crate::screens::editor_seax::ga_fields(a)).mAction.clone() }
-    };
+    let action = UnitAction::lookup(match call {
+        SewCall::Wall(a, ..)
+        | SewCall::Gate(a, ..)
+        | SewCall::Moving(a)
+        | SewCall::Cancel(a)
+        | SewCall::PickUp(a, ..)
+        | SewCall::PutDown(a)
+        | SewCall::PlaceUnit(a, ..) => a,
+    });
+    let Some(UnitAction::Placement { payload, .. }) = action.as_deref() else { return 0 };
     match call {
-        SewCall::Wall(a, x0, y0, x1, y1, player, tech) => {
-            if let Some(s) = get(a) {
-                ee_screens_sew_wall(&s, x0, y0, x1, y1, player, tech);
-            }
+        SewCall::Wall(_, x0, y0, x1, y1, player, tech) => {
+            ee_screens_sew_wall(payload, x0, y0, x1, y1, player, tech);
         }
-        SewCall::Gate(a, x, y, player, tech, direction) => {
-            if let Some(s) = get(a) {
-                ee_screens_sew_gate(&s, x, y, player, tech, direction);
-            }
+        SewCall::Gate(_, x, y, player, tech, direction) => {
+            ee_screens_sew_gate(payload, x, y, player, tech, direction);
         }
-        SewCall::Moving(a) => return get(a).map_or(0, |s| ee_screens_sew_moving(&s) as i32),
-        SewCall::Cancel(a) => {
-            if let Some(s) = get(a) {
-                ee_screens_sew_cancel(&s);
-            }
+        SewCall::Moving(_) => return ee_screens_sew_moving(payload) as i32,
+        SewCall::Cancel(_) => {
+            ee_screens_sew_cancel(payload);
         }
-        SewCall::PickUp(a, id) => {
-            if let Some(s) = get(a) {
-                ee_screens_sew_pick_up(&s, id);
-            }
+        SewCall::PickUp(_, id) => {
+            ee_screens_sew_pick_up(payload, id);
         }
-        SewCall::PutDown(a) => {
-            if let Some(s) = get(a) {
-                ee_screens_sew_put_down(&s);
-            }
+        SewCall::PutDown(_) => {
+            ee_screens_sew_put_down(payload);
         }
-        SewCall::PlaceUnit(a, player) => {
-            if let Some(s) = get(a) {
-                ee_screens_sew_place_unit(&s, player);
-            }
+        SewCall::PlaceUnit(_, player) => {
+            ee_screens_sew_place_unit(payload, player);
         }
     }
     0
@@ -200,7 +232,15 @@ impl SeplHost for Host {
         use crate::screens::cu_direct;
         let hit = cu_direct::point_at(at);
         if hit.is_none() {
-            cu_direct::execute(listener, None, ee_base::input::ffi::keyboard_modifiers() as u32, None, false);
+            if let Some(mut click) = UnitAction::selection(listener) {
+                cu_direct::execute_fields(
+                    click.fields(),
+                    None,
+                    ee_base::input::ffi::keyboard_modifiers() as u32,
+                    None,
+                    false,
+                );
+            }
         }
         hit
     }
@@ -212,7 +252,9 @@ impl SeplHost for Host {
         (crate::screens::cu_direct::ground(at, height), crate::screens::obj_direct::window_size(false) as f32)
     }
     fn rotate_units(&mut self, action: usize, angle: f32) {
-        crate::screens::ui15a_direct::rotate_units(action, angle);
+        if let Some(UnitAction::Placement { payload, .. }) = UnitAction::lookup(action).as_deref() {
+            super::editor_whole_ffi::ee_screens_sew_rotate(payload, angle);
+        }
     }
     fn delete_at_mouse(&mut self) {
         let unit = crate::screens::tk_direct::pick_at_mouse(0);
@@ -233,7 +275,9 @@ impl SeplHost for Host {
         }
     }
     fn select_world(&mut self, action: usize, rect: Option<ee_base::math::types::GeRectangle>) {
-        crate::screens::ui14a_direct::select_world(action, rect, ee_base::input::ffi::keyboard_modifiers() as u32);
+        if let Some(mut action) = UnitAction::selection(action) {
+            super::ui14a_direct::select_world(action.fields(), rect, ee_base::input::ffi::keyboard_modifiers() as u32);
+        }
     }
     fn unit_status(&mut self, unit: usize) -> crate::screens::editor_unit::status::UnitStatus {
         let mut panel = Default::default();
@@ -291,6 +335,11 @@ impl SeplHost for Host {
         result
     }
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+        if op == super::editor_unit::EE_SCREENS_SEUN_OP_RELEASE {
+            let removed = ACTIONS.lock().unwrap().remove(&p[0]);
+            drop(removed);
+            return 0;
+        }
         super::editor_world::host(op, i, f, |i, f| {
             if op < 300 {
                 return super::editor_direct::sepl(op, p, i, f);

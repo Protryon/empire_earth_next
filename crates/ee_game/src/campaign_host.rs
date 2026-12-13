@@ -11,7 +11,6 @@ use ee_base::fs::path_obj::EeFsPath;
 use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use ee_base::fs::{status, CppFile};
 use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
-use ee_sim::scenario::elements::EESMMediaStrings;
 
 use crate::campaign::{EeCampaignCpp as O, EeCampaignText};
 use crate::gamecpp::global_objects as gobj;
@@ -454,23 +453,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 let name = temp_ustr(a[0]);
                 path.archive_status(&name.0, &mut *core::ptr::with_exposed_provenance_mut::<bool>(a[1] as usize));
                 0
-            }
-            O::HeaderListMedia => {
-                let mut copy = EESMMediaStrings::new();
-                crate::gamecpp::persist_parts::hdr_media(p, |src| {
-                    for (k, s) in src.iter().enumerate() {
-                        copy.string(k).assign_bytes(s.bytes());
-                    }
-                });
-                let dir = wstr::WStr::from_text(cbytes(a[0]));
-                let ok = ee_sim::scenario::entry::ee_scenario_en_media_files(
-                    &mut copy,
-                    dir.0 as *mut c_void,
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[1] as usize),
-                    core::ptr::with_exposed_provenance_mut::<c_void>(a[2] as usize),
-                    a[3] != 0,
-                );
-                ok as i64
             }
             O::FileChecksum => {
                 let pattern = temp_ustr(a[0]);

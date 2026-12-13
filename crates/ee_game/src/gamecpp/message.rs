@@ -32,7 +32,6 @@ use super::msg_direct as md;
 use super::session_objs::{with_client_tail, with_server_tail};
 use super::wstr::{self, WStr};
 use super::{cptr, pa, ptr, P};
-use crate::screens::main_form_fields::EeScreensMainFormObjects as MfObjects;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
 use ee_sim::netmsg::session::EE_NETMSG_SESS_DO_SLOT_INFO;
@@ -580,10 +579,10 @@ fn load_main_screen(m: P) {
         }
         if crate::gamecpp::records::world(world()).mGameScreenActive {
             md::ui_swap_to_main_game();
-            if let Some(f) = super::records::main_form() {
+            super::records::with_main_form(|f| {
                 f.mInfoBlinking = false;
                 f.mIsButtonBlinking = false;
-            }
+            });
             md::main_form_set_ui_state(0x11);
         } else {
             md::ui_swap_to_scenario_editor();
@@ -736,8 +735,7 @@ fn saved_group_select(m: P) {
     let mut location = Ge3DPoint::default();
     let pl = sender(m);
     let form = crate::screens::ui_objects::main_game_form() as usize;
-    let main_group =
-        crate::screens::uit_direct::with_rec!(form, MAIN_FORM_OBJECTS, MfObjects, |r| r.main_group_ptr()) as P;
+    let main_group = crate::screens::main_form_fields::main_group_key(form);
     let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
     group_with(pobj(pl).mActiveGroup.raw(), 4, md::saved_group(pl, get::<u8>(m, 1) as i64));
@@ -746,9 +744,9 @@ fn saved_group_select(m: P) {
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
         md::main_form_set_ui_state(0);
-        if let Some(f) = super::records::main_form() {
+        super::records::with_main_form(|f| {
             f.mIsCursorLocked = false;
-        }
+        });
         let unit = group_unit(selected_group(pl), 0);
         if unit != 0 {
             if get_bool(m, 2) {

@@ -190,3 +190,11 @@ fn window_events_one_call_ops() {
     assert_eq!(ui_event(&mut f, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, bits), Some(0));
     assert_eq!(f.calls(), "conductor()\nui_has_window()\nui_set_master_volume(0.5)");
 }
+
+#[test]
+fn quick_load_posts_a_distinct_action_and_releases_both_references() {
+    let mut f = Fake::default();
+    f.answer("new_editor_quick_load", &[73]);
+    assert_eq!(ui_message(&mut f, EE_SCREENS_UI_OP_QUICK_LOAD, 91), Some(0));
+    assert_eq!(f.calls(), "new_editor_quick_load()\npost_action(73)\naction_dereference(73)\naction_dereference(91)");
+}

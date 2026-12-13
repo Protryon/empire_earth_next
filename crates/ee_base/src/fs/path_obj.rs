@@ -102,14 +102,6 @@ pub fn new_memory_file(member: *mut EeFsMemFile) -> *mut c_void {
     rust_memory_file_new(member).cast()
 }
 
-/// `path->FindFile(*name, *out)`: the search's status, `out` as the search left it.
-///
-/// # Safety
-/// `path` is a live `FSPath`, `name` a live `UString`, `out` writable.
-pub unsafe fn path_find_status(path: *mut c_void, name: *const EeFsString, out: *mut *mut EeFsSpec) -> i32 {
-    ee_fs_path_find_file((*path.cast::<PathObj>()).rust, name, out, std::ptr::null_mut())
-}
-
 /// `delete static_cast<FSFileSpec*>(file)` of a file found by `FSPath` (a memory file too).
 ///
 /// # Safety
@@ -400,54 +392,41 @@ pub unsafe fn ee_fs_path_find_file(
     (*p).find_file(&*name, &mut *out_file, &mut *out_directory)
 }
 
-/// A list of file names in `std::set<UString>` order, each once. Zeroed, it is the empty list;
-/// [`EeFsNameList::clear`] frees it.
-#[derive(Debug)]
+/// Unique file names kept in the original `std::set<UString>` order.
+#[derive(Debug, Default)]
 pub struct EeFsNameList {
-    /// a `Box<Vec<CString>>`, or NULL while empty
-    pub names: *mut c_void,
+    names: Vec<CString>,
 }
 
 impl EeFsNameList {
-    /// The names.
+    pub const fn new() -> Self {
+        Self { names: Vec::new() }
+    }
+
     pub fn names(&self) -> &[CString] {
-        if self.names.is_null() {
-            &[]
-        } else {
-            // SAFETY: the list's own box
-            unsafe { &*self.names.cast::<Vec<CString>>() }
-        }
+        &self.names
     }
-    /// `clear()` (the list freed).
+
     pub fn clear(&mut self) {
-        if !self.names.is_null() {
-            // SAFETY: the list's own box, freed once
-            drop(unsafe { Box::from_raw(self.names.cast::<Vec<CString>>()) });
-            self.names = std::ptr::null_mut();
-        }
+        self.names.clear();
     }
-    /// `insert(UString(name))`: in order, unless it is there.
+
     pub fn insert(&mut self, name: &CStr) {
-        if self.names.is_null() {
-            self.names = Box::into_raw(Box::<Vec<CString>>::default()).cast();
-        }
-        // SAFETY: the list's own box
-        let v = unsafe { &mut *self.names.cast::<Vec<CString>>() };
-        let at = v.binary_search_by(|n| ustring_compare(n.as_bytes(), name.to_bytes()).cmp(&0));
+        let at = self.names.binary_search_by(|n| ustring_compare(n.as_bytes(), name.to_bytes()).cmp(&0));
         if let Err(i) = at {
-            v.insert(i, name.to_owned());
+            self.names.insert(i, name.to_owned());
         }
     }
 }
 
-/// `path->ListFiles(pattern, out)` on an `FSPath*` into a Rust list (cleared first).
+/// List a counted path's files, replacing the previous result.
 ///
 /// # Safety
-/// `path` is a live `FSPath`, `pattern` a C string.
-pub unsafe fn list_names_of(path: *const c_void, pattern: *const c_char, out: &mut EeFsNameList) -> i32 {
+/// `path` is a live `FSPath` throughout the enumeration.
+pub unsafe fn list_names_of(path: *const c_void, pattern: &CStr, out: &mut EeFsNameList) -> i32 {
     out.clear();
-    let (rust_path, pat) = (&*(*path.cast::<PathObj>()).rust, CStr::from_ptr(pattern));
-    rust_path.list_into(pat, out)
+    let rust_path = &*(*path.cast::<PathObj>()).rust;
+    rust_path.list_into(pattern, out)
 }
 
 /// `GetArchive(inIndex, outArchive)` / `GetDirectory(inIndex, outDirectory)` (`directory`): the item assigned to
@@ -529,7 +508,7 @@ mod tests {
 
     #[test]
     fn a_name_list_keeps_the_sets_order_once_each() {
-        let mut l = EeFsNameList { names: std::ptr::null_mut() };
+        let mut l = EeFsNameList::new();
         assert!(l.names().is_empty());
         for n in [c"b.cpn", c"A.cpn", c"a.cpn", c"b.cpn"] {
             l.insert(n);
@@ -537,6 +516,8 @@ mod tests {
         let got: Vec<&[u8]> = l.names().iter().map(|n| n.as_bytes()).collect();
         assert_eq!(got, [&b"A.cpn"[..], b"a.cpn", b"b.cpn"]);
         l.clear();
-        assert!(l.names.is_null());
+        assert!(l.names().is_empty());
+        l.insert(c"new.cpn");
+        assert_eq!(l.names()[0].as_bytes(), b"new.cpn");
     }
 }

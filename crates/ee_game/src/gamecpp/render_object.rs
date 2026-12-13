@@ -33,7 +33,6 @@ use ee_render::renderer::textures::AnimatedTextureId;
 use ee_render::geval::values::ee_ge_viewport_copy;
 use ee_render::geval::viewport_ffi::ee_ge_viewport_set_camera;
 
-use super::music_io::EeGamecppMusicMembers;
 use super::rast::{game_viewport, rast, rear_clipping, world_render_terrain, world_render_terrain_mut, world_terrain};
 use super::records::dop;
 use super::ro_lists::{object_at, object_count, set_object_count, set_unit_count, unit_at, unit_count, with_pools};
@@ -1557,9 +1556,8 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     };
     if music_due {
         *MUSIC_LAST.lock().unwrap() = time;
-        let manager = super::globals::get!(gMusicManager) as P;
-        let current = super::records::at_head_mut::<EeGamecppMusicMembers>(manager, 0).mIntensity as u32;
-        super::music_set_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count) as u32);
+        let current = super::music_io::current_intensity();
+        super::music_io::request_intensity(ee_render::gfx::walk::music_intensity(current, info.fighting, count));
     }
     if info.ambient {
         super::ambient_io::game_update();

@@ -78,7 +78,7 @@ fn player_media(_player: P, _unit_type: i64, _media_op: i32) {
 }
 
 /// `EEDataPreLoading::LoadGameErrorDone`: tells the user interface that loading the game failed once the error box is closed.
-extern "C" fn load_game_error_done(_form: *mut c_void) {
+fn load_game_error_done(_: &[u8]) {
     crate::screens::ui_objects::ui_post(0x430, null_mut(), null_mut());
 }
 
@@ -270,11 +270,8 @@ fn load_game(thread: &EeTsThread, skip_game_media: bool, clear_world: bool) {
     } else {
         crate::gamecpp::utilities::ee_gamecpp_exit_game();
         crate::gamecpp::server_direct::error_display(
-            0,
             &crate::gamecpp::wstr::bytes(error.0),
-            null_mut(),
             Some(load_game_error_done),
-            None,
             true,
         );
     }

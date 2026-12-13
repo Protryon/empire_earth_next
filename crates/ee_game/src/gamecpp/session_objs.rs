@@ -13,16 +13,14 @@ use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
 
 use ee_base::ts::{ee_ts_section_new, EeTsSection};
-use ee_base::ustring::EeUWideStringObj;
 use ee_sim::netmsg::session::{
-    ee_netmsg_session, EeNetSessCall, EE_NETMSG_SESS_DO_BOOT, EE_NETMSG_SESS_DO_CLIENT_MESSAGE,
-    EE_NETMSG_SESS_DO_CONNECTION_LOST, EE_NETMSG_SESS_DO_CONNECTION_REQUEST, EE_NETMSG_SESS_DO_CONNECTION_STATE,
-    EE_NETMSG_SESS_DO_FILTER, EE_NETMSG_SESS_DO_LAGGERS, EE_NETMSG_SESS_DO_LOCAL_INPUT,
-    EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, EE_NETMSG_SESS_DO_REMOVE, EE_NETMSG_SESS_DO_START_GAME,
-    EE_NETMSG_SESS_DO_SYSTEM_MESSAGE,
+    EE_NETMSG_SESS_DO_BOOT, EE_NETMSG_SESS_DO_CLIENT_MESSAGE, EE_NETMSG_SESS_DO_CONNECTION_LOST,
+    EE_NETMSG_SESS_DO_CONNECTION_REQUEST, EE_NETMSG_SESS_DO_CONNECTION_STATE, EE_NETMSG_SESS_DO_FILTER,
+    EE_NETMSG_SESS_DO_LAGGERS, EE_NETMSG_SESS_DO_LOCAL_INPUT, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT,
+    EE_NETMSG_SESS_DO_REMOVE, EE_NETMSG_SESS_DO_START_GAME, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE,
 };
 
-use super::server::{ee_gamecpp_session_host, SS_SLOT_NONE};
+use super::server::SS_SLOT_NONE;
 use super::server_direct as sd;
 use super::wstr::{self, WStr};
 use super::P;
@@ -212,23 +210,6 @@ fn client_drop(c: P) {
     super::ts_section_free(client_object(c).fast as usize);
 }
 
-enum SessCmd {
-    Server(*mut c_void, ee_net::net::ffi_server::EeNetSvOp, usize, usize, usize, usize),
-    MessageManager(*mut c_void, ee_net::net::ffi::EeNetMmOp, usize, usize, usize, usize),
-    Client(*mut c_void, ee_net::net::ffi_client::EeNetClOp, usize, usize, usize, usize),
-}
-
-fn exec_sess(cmd: SessCmd) -> isize {
-    // SAFETY: live session/net/player handles
-    unsafe {
-        match cmd {
-            SessCmd::Server(s, op, a, b, c, d) => crate::lle::nemsg::ee_lle_ne_server_host(s, op, a, b, c, d),
-            SessCmd::MessageManager(sp, op, a, b, c, d) => crate::lle::nemsg::ee_lle_ne_mm_host(sp, op, a, b, c, d),
-            SessCmd::Client(cp, op, a, b, c, d) => crate::lle::nemsg::ee_lle_ne_client_host(cp, op, a, b, c, d),
-        }
-    }
-}
-
 fn comms_head(comms: usize) -> ee_base::record_head::NESynchronousCommunicationsHead {
     ee_base::record_head::NESynchronousCommunicationsHead {
         comms: core::ptr::without_provenance_mut(comms),
@@ -306,9 +287,8 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
         raw as usize,
         server_game_host,
         server_mm_host,
-        crate::lle::nemsg::queue_host_safe,
-        crate::lle::nemsg::export_msg_bytes,
-        crate::lle::nemsg::copy_xfer_block,
+        crate::lle::nemsg::queue_host,
+        &crate::lle::nemsg::MESSAGE_IO,
         comms,
         16,
         0x15e,
@@ -341,9 +321,8 @@ pub fn client_new() -> *mut c_void {
     let client = ee_net::net::ffi_client::ee_net_cl_new(
         raw as usize,
         client_game_host,
-        crate::lle::nemsg::queue_host_safe,
-        crate::lle::nemsg::export_msg_bytes,
-        crate::lle::nemsg::read_xfer_head,
+        crate::lle::nemsg::queue_host,
+        &crate::lle::nemsg::MESSAGE_IO,
         comms,
         true,
     );
@@ -381,11 +360,6 @@ pub unsafe fn comms_delete(comms: *mut c_void) {
 /// EEClient::ResetFastSelection.
 pub fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
     client_reset_fast(crate::gamecpp::records::client_mut(client as P));
-}
-
-/// The session host as ee_sim's host type.
-fn session_host(op: u32, call: &mut EeNetSessCall) -> i64 {
-    ee_gamecpp_session_host(op, call)
 }
 
 /// The session host's frame (was EEServer.cpp's EESessionFrame), one per EESession call: the communications object
@@ -558,7 +532,7 @@ pub(crate) fn session_call(
 ) -> i64 {
     let registers = [super::options_player_new(), super::options_player_new()];
     let mut frame = Frame { comms: comms as P, server, registers, player: p1 as P, version: p2 as P, protocol: 0 };
-    let r = ee_netmsg_session(session_host, core::ptr::from_mut(&mut frame).cast(), server, what, a, b, c, d);
+    let r = ee_sim::netmsg::session::run(&mut frame, server, what, a, b, c, d);
     for register in registers {
         super::options_player_delete(register);
     }
@@ -602,14 +576,14 @@ pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool
 }
 
 /// The server's calls out to the game (`EeNetSvHostFn`, the context the `EEServer`), then the engine's
-/// (ee_lle_ne_server_host).
+/// (the engine messages).
 fn server_game_host(
     server: P,
     op: ee_net::net::ffi_server::EeNetSvOp,
     a: usize,
     b: usize,
     c: usize,
-    d: usize,
+    _d: usize,
 ) -> isize {
     use ee_net::net::ffi_server::EeNetSvOp as S;
     let s = server as *mut c_void;
@@ -652,13 +626,11 @@ fn server_game_host(
             session(s, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, a as i64, 0, 0, 0);
             0
         }
-        // the messages: ee_game lle nemsg.rs
-        // SAFETY: the caller's arguments
-        _ => exec_sess(SessCmd::Server(s, op, a, b, c, d)),
+        _ => crate::lle::nemsg::server_host(op, a, b),
     }
 }
 
-/// The server's message manager's calls out to the game (`EeNetMmHostFn`), then the engine's (ee_lle_ne_mm_host).
+/// The server's message manager's calls out to the game (`EeNetMmHostFn`), then the engine messages.
 fn server_mm_host(server: P, op: ee_net::net::ffi::EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
     use ee_net::net::ffi::EeNetMmOp as M;
     let sp = server as *mut c_void;
@@ -677,21 +649,18 @@ fn server_mm_host(server: P, op: ee_net::net::ffi::EeNetMmOp, a: usize, b: usize
             sd::file_free(a as P);
             0
         }
-        // the messages, the responses, the file's reads: ee_game lle nemsg.rs
-        // SAFETY: the caller's arguments
-        _ => exec_sess(SessCmd::MessageManager(sp, op, a, b, c, d)),
+        _ => crate::lle::nemsg::manager_host(server, op, a, b),
     }
 }
 
-/// The client's calls out to the game (`EeNetClHostFn`, the context the `EEClient`), then the engine's
-/// (ee_lle_ne_client_host).
+/// The client's calls out to the game, falling back to engine messages.
 fn client_game_host(
     client: P,
     op: ee_net::net::ffi_client::EeNetClOp,
     a: usize,
     b: usize,
-    c: usize,
-    d: usize,
+    _c: usize,
+    _d: usize,
 ) -> isize {
     use ee_net::net::ffi_client::EeNetClOp as C;
     let cp = client as *mut c_void;
@@ -700,13 +669,6 @@ fn client_game_host(
         0
     };
     match op {
-        // the local file of an incoming transfer (NULL: a short name, an unknown extension, the file there)
-        C::CreateXferFile => {
-            let mut wide = EeUWideStringObj::from_bytes(super::cstr_bytes(a as *const std::ffi::c_char));
-            let file = super::server::ee_gamecpp_client_xfer_file(core::ptr::from_ref(&wide).cast(), b as u32);
-            super::wstr::free_wide(&mut wide);
-            file as isize
-        }
         // a server migration in progress
         C::IsPlaybackRecordingSession => with_client_tail(client as P, |t| t.mIsMigrating) as isize,
         // the network adapter preference (gNetworkAdapter)
@@ -733,9 +695,7 @@ fn client_game_host(
             sd::file_free(a as P);
             0
         }
-        // the messages, the file: ee_game lle nemsg.rs
-        // SAFETY: live client host arguments forwarded to `ee_lle_ne_client_host`
-        _ => exec_sess(SessCmd::Client(cp, op, a, b, c, d)),
+        _ => crate::lle::nemsg::client_host(op, a, b),
     }
 }
 

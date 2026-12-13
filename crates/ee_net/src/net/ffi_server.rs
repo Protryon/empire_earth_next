@@ -4,7 +4,7 @@ use ee_base::lle_enums::ESError;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 
-use crate::net::ffi::{EeNetMmHostFn, EeNetMmOp, EeNetQHostFn, QFfiHost};
+use crate::net::ffi::{EeNetMmHostFn, EeNetMmOp, EeNetQHostFn, MessageIo, QFfiHost};
 use crate::net::ffi_comms::{comms_of, EeNetComms};
 use crate::net::ffi_protocol::*;
 use crate::net::native;
@@ -57,10 +57,6 @@ pub enum EeNetSvOp {
     MsgCanSendWhilePaused = 17,
     /// an engine message, a member (NEMRecord's numbering) -> its value (the players' inputs: their count)
     MsgGet = 18,
-    /// a type, its fixed members' values (const uint32_t*), their count -> new NEMRecord(type, values)
-    MsgNew = 19,
-    /// a tick response, an index, an NEMessage** (NULL before the call) -> GetPlayerInput(i, *out)
-    MsgTickResponseInput = 20,
     /// a tick, an input -> AddPlayerInput
     MsgAddInput = 21,
     /// a message, an id: SetSendToAllAndWaitMessageID
@@ -148,8 +144,6 @@ pub enum EeNetSvEvent {
 }
 
 pub type EeNetSvHostFn = fn(ctx: usize, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize;
-pub type EeNetMsgExportFn = fn(msg: usize) -> Vec<u8>;
-pub type EeNetXferCopyFn = fn(msg: usize, data: &[u8]);
 
 /// The constructor's arguments (NESynchronousServer's).
 pub struct EeNetSvArgs {
@@ -196,8 +190,6 @@ pub struct SvFfiHost {
     ctx: usize,
     f: EeNetSvHostFn,
     mm: EeNetMmHostFn,
-    export: EeNetMsgExportFn,
-    xfer_copy: EeNetXferCopyFn,
     q: QFfiHost,
     tcp: Option<SvTcp>,
 }
@@ -361,7 +353,7 @@ impl ServerHost for SvFfiHost {
             let server = t.server.load(SeqCst);
             let x = self.msg_new(MSG_XFER_MESSAGE, &[status as u32, data.len() as u32]);
             if !data.is_empty() {
-                (self.xfer_copy)(x, data);
+                (self.q.io.set_transfer_data)(x, data);
             }
             let mut exported = self.msg_export_bytes(x);
             self.msg_dereference(x);
@@ -370,6 +362,15 @@ impl ServerHost for SvFfiHost {
         }
         (self.mm)(self.ctx, EeNetMmOp::XferSend, slot as usize, status as usize, data.as_ptr() as usize, data.len())
             != 0
+    }
+    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
+        let (status, count) = (self.q.io.file_read)(f, buf);
+        (status == 0).then_some(count)
+    }
+    fn mm_file_name(&self, f: usize) -> Vec<u8> {
+        let mut name = (self.q.io.file_name)(f);
+        name.truncate(512);
+        name
     }
     fn protocol_count(&self) -> u32 {
         if self.tcp.is_some() {
@@ -457,11 +458,10 @@ impl ServerHost for SvFfiHost {
         self.call(EeNetSvOp::MsgGet, m, i as usize, 0, 0) as u32
     }
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
-        let p = if values.is_empty() { 0 } else { values.as_ptr() as usize };
-        self.call(EeNetSvOp::MsgNew, message_type as usize, p, values.len(), 0) as Msg
+        (self.q.io.make_fixed)(message_type, values)
     }
     fn msg_tick_response_input(&self, m: Msg, i: u32, out: &mut Msg) -> i32 {
-        self.call(EeNetSvOp::MsgTickResponseInput, m, i as usize, out as *mut Msg as usize, 0) as i32
+        (self.q.io.player_input)(m, i, out)
     }
     fn msg_add_input(&self, tick: Msg, input: Msg) -> i32 {
         self.call(EeNetSvOp::MsgAddInput, tick, input, 0, 0) as i32
@@ -470,7 +470,7 @@ impl ServerHost for SvFfiHost {
         self.call(EeNetSvOp::MsgSetS2awId, m, id as usize, 0, 0);
     }
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
-        (self.export)(m)
+        (self.q.io.export)(m)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
         self.call(EeNetSvOp::BootPlayer, slot as usize, was_booted as usize, game_is_exiting as usize, 0);
@@ -541,8 +541,7 @@ pub fn ee_net_sv_new_game(
     host: EeNetSvHostFn,
     mmhost: EeNetMmHostFn,
     qhost: EeNetQHostFn,
-    export: EeNetMsgExportFn,
-    xfer_copy: EeNetXferCopyFn,
+    io: &'static MessageIo,
     comms: EeNetComms,
     max_players: u8,
     default_send_interval: u32,
@@ -578,7 +577,7 @@ pub fn ee_net_sv_new_game(
         announce,
         network_adapter,
     };
-    ee_net_sv_new(ctx, host, mmhost, qhost, export, xfer_copy, &args, comms)
+    ee_net_sv_new(ctx, host, mmhost, qhost, io, &args, comms)
 }
 
 /// The constructor (published or not: `ee_net_sv_get(s, GameWasPublished)`).
@@ -588,8 +587,7 @@ pub fn ee_net_sv_new(
     host: EeNetSvHostFn,
     mmhost: EeNetMmHostFn,
     qhost: EeNetQHostFn,
-    export: EeNetMsgExportFn,
-    xfer_copy: EeNetXferCopyFn,
+    io: &'static MessageIo,
     a: &EeNetSvArgs,
     comms: EeNetComms,
 ) -> EeNetServer {
@@ -600,8 +598,8 @@ pub fn ee_net_sv_new(
         protocol: AtomicUsize::new(0),
         server: AtomicUsize::new(0),
     });
-    let q = QFfiHost { ctx, f: qhost, native: a.tcp };
-    let h = SvFfiHost { ctx, f: host, mm: mmhost, export, xfer_copy, q, tcp };
+    let q = QFfiHost { ctx, f: qhost, io, native: a.tcp };
+    let h = SvFfiHost { ctx, f: host, mm: mmhost, q, tcp };
     let sa = ServerArgs {
         max_players: a.max_players,
         default_send_interval: a.default_send_interval,

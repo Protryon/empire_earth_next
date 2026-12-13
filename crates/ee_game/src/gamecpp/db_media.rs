@@ -1000,22 +1000,7 @@ pub fn ee_gamecpp_db_animal_unload() {
 
 // ---- the terrain colours
 
-/// `GESurfaceDescription` (lle/GESurface.h), member for member.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-struct DbSurfaceDescription {
-    kind: u32,
-    pixel_format: u32,
-    volatility: u32,
-    width: u32,
-    height: u32,
-    m14: u32,
-    mip_level_count: i32,
-    pixel_depth: u32,
-    is_3d_renderable: bool,
-    transparency: bool,
-    no_alpha: bool,
-}
+use ee_render::dx7::api::SurfaceDescription;
 
 /// `kSurfaceSystemMemory`, `kPixelFormatA8R8G8B8`.
 const DC_SYSTEM_MEMORY: u32 = 4;
@@ -1033,34 +1018,24 @@ fn verify(ok: bool, line: u32) {
 /// EETerrainColorTable::Load: the terrain colours from the pixels of the colour palette texture (16 per row; each
 /// component / 255); the texture load status.
 pub fn ee_gamecpp_db_colors_load() -> i32 {
-    let description = DbSurfaceDescription {
-        kind: DC_SYSTEM_MEMORY,
-        pixel_format: DC_A8R8G8B8,
-        volatility: 0,
-        width: 16,
-        height: 16,
-        m14: 0,
-        mip_level_count: 0,
-        pixel_depth: 32,
-        is_3d_renderable: false,
-        transparency: false,
-        no_alpha: false,
+    let mut description = SurfaceDescription {
+        mType: DC_SYSTEM_MEMORY,
+        mPixelFormat: DC_A8R8G8B8,
+        mWidth: 16,
+        mHeight: 16,
+        mPixelDepth: 32,
+        ..Default::default()
     };
     let mut surface: *mut c_void = std::ptr::null_mut();
-    let mut result =
-        super::gfxops_direct::create_surface(None, core::ptr::from_ref(&description).cast(), &mut surface) as i64;
+    let created = super::gfxops_direct::create_surface(None, &mut description, &mut surface);
     let surface = surface as P;
-    verify(result == DB_OK, 76);
-    let mut file: P = 0;
+    verify(created == 0, 76);
     // the original's .tga as PNG (RUST_PLAN D9)
-    result = super::gfxops_direct::find_texture(DB_PALETTE.as_ptr().cast(), &mut file) as i64;
-    verify(result == DB_OK, 81);
-    verify(file != 0, 82);
-    result = super::gfxops_direct::surface_load_png(surface, file) as i64;
+    let loaded = super::gfxops_direct::load_texture(surface, DB_PALETTE);
+    verify(loaded.is_ok(), 81);
+    verify(loaded.is_ok(), 82);
+    let result = loaded.unwrap_or_else(|error| error) as i64;
     verify(result == DB_OK, 84);
-    if file != 0 {
-        super::db_text::file_delete(file);
-    }
     super::gfxops_direct::surface_lock(surface, true);
     let pixels = super::surface_memory(surface) as *const u32;
     let row_length = super::surface_bytes_per_row(surface) / 4;
@@ -1105,8 +1080,8 @@ mod tests {
 
     #[test]
     fn the_surface_description_is_the_cpps() {
-        assert_eq!(size_of::<DbSurfaceDescription>(), 9 * size_of::<u32>());
-        assert_eq!(offset_of!(DbSurfaceDescription, is_3d_renderable), size_of::<[u32; 8]>());
+        assert_eq!(size_of::<SurfaceDescription>(), 9 * size_of::<u32>());
+        assert_eq!(offset_of!(SurfaceDescription, mIs3DRenderable), size_of::<[u32; 8]>());
         assert_eq!(DB_PALETTE.to_bytes(), b"textures\\ColorPalette.png");
         assert_eq!(DC_COLOR_SCALE, 1.0f32 / 255.0f32);
     }

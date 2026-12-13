@@ -82,8 +82,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if c.h == 0 {
                     return Some(0);
                 }
-                // SAFETY: c.h is a live NEMessage*
-                i64::from((*(cptr::<crate::lle::netrecord::EeNeRecordObj>(c.h as usize))).message_type)
+                i64::from(crate::lle::nemsg::message_type(c.h as usize))
             }
             Op::FxMessageLocal => {
                 if c.h == 0 {
@@ -91,8 +90,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 }
                 let cur = rec::world_current_player(rec::g_world());
                 if cur != 0 {
-                    // SAFETY: c.h is a live NEMessage*
-                    let slot = { (*(cptr::<crate::lle::netrecord::EeNeRecordObj>(c.h as usize))).originating_slot };
+                    let slot = crate::lle::nemsg::originating_slot(c.h as usize);
                     let by_slot = gc::world::ee_gamecpp_world_player_by_slot(ptr(rec::g_world()), slot) as usize;
                     i64::from(by_slot == cur)
                 } else {
@@ -374,11 +372,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if rast == 0 || i[0] < 0 || (i[0] as usize) >= gc::rast::rast().screen_count() as usize {
                     return Some(0);
                 }
-                // SAFETY: live rasterizer and valid screen index
-                {
-                    let r = ee_render::ge::cppobj::plain(rast);
-                    (*ee_render::ge::rastobj::ee_ge_rast_screen(r, i[0] as u32)).window as usize as i64
-                }
+                gc::rast::rast_on(i[0] as u32).window_handle() as i64
             }
             Op::FxWindowWidth | Op::FxWindowHeight => {
                 if c.h == 0 {
@@ -650,24 +644,9 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 }
             }
             O::DmCxAffectingUnitId => {
-                if p == 0 || a[0] < 0 {
-                    return Some(0);
-                }
-                let list = &rec::cx(p).mAffectingAreaEffects;
-                let Some(&item) = list.items().get(a[0] as usize) else {
-                    return Some(0);
-                };
-                let ae = item as *const ee_sim::world::heads::AreaEffectHead;
-                if ae.is_null() {
-                    return Some(0);
-                }
-                // SAFETY: ae is a live Rust-owned EEAreaEffect
-                let u = { (*ae).fields.mUnit } as usize;
-                if u != 0 {
-                    rec::rts(u).mUnitID as i64
-                } else {
-                    0
-                }
+                let Some(effect) = unit_effect(p, a[0], true) else { return Some(0) };
+                let unit = crate::screens::area_effect_obj::fields(effect).mUnit as usize;
+                rec::try_with_unit(unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(0)
             }
             O::PlayerSetStance => {
                 if p == 0 || a[0] == 0 {
@@ -762,19 +741,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 gc::globals::set!(gScenarioSimDialogs, a[0] != 0);
                 0
             }
-            O::ComplexSetLocation => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live EEComplexUnit*, a[0] is a live GETransformation*
-                {
-                    gc::gameops_direct::pw_cx_set_placement(
-                        p,
-                        &*(a[0] as *const ee_base::math::types::GeTransformation),
-                    );
-                }
-                0
-            }
             O::DialogShowing => {
                 let sm = rec::g_fields().mScenarioManager as usize;
                 i64::from(
@@ -790,15 +756,13 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 if p == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live EEComplexUnit*
-                (*(cptr::<ee_sim::world::unit::Unit>(p))).waypoints.as_deref().map_or(0, |wp| wp.len() as i64)
+                rec::try_with_unit(p, |u| u.waypoints.as_deref().map_or(0, |wp| wp.len() as i64)).unwrap_or(0)
             }
             O::DmCxFrame => {
                 if p == 0 {
                     return Some(0);
                 }
-                // SAFETY: p is a live EEComplexUnit*
-                (*(cptr::<ee_sim::world::unit::Unit>(p))).physical_model.frame as i64
+                rec::try_with_unit(p, |u| u.physical_model.frame as i64).unwrap_or(0)
             }
             O::DmCxQueues => {
                 if p == 0 {
@@ -863,68 +827,48 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
     Some(r)
 }
 
-/// Direct Rust answers for [`EeSimDriverSim`] float cases moved out of `EETestFixture.cpp`'s `ee_simcpp_sim_float`.
-pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f64> {
-    use gc::records as rec;
-    use EeSimDriverSim as O;
+/// Copy just the effect identity under the unit borrow. The effect store and
+/// the owner unit are accessed separately, never with the world still held.
+fn unit_effect(unit: usize, index: i64, affecting: bool) -> Option<usize> {
+    let index = usize::try_from(index).ok()?;
+    if unit == 0 {
+        return None;
+    }
+    gc::records::try_with_unit(unit, |u| {
+        let effects = if affecting { &u.complex.mAffectingAreaEffects } else { &u.complex.mAreaEffects };
+        effects.items().get(index).map(|item| *item as usize)
+    })
+    .flatten()
+    .filter(|&item| item != 0)
+}
 
-    Some(unsafe {
-        match op {
-            O::DmCxAeX => {
-                if p == 0 || a[0] < 0 {
-                    return Some(0.0);
-                }
-                let list = &rec::cx(p).mAreaEffects;
-                let Some(&item) = list.items().get(a[0] as usize) else {
-                    return Some(0.0);
-                };
-                let ae = item as *const ee_sim::world::heads::AreaEffectHead;
-                if ae.is_null() {
-                    0.0
-                } else {
-                    // SAFETY: ae is a live Rust-owned EEAreaEffect
-                    f64::from((*ae).fields.mLocation.x)
-                }
+/// Floating-point simulation probes. Missing units and rows read as zero.
+pub fn sim_direct_float(op: EeSimDriverSim, p: usize, a: &[i64; 6]) -> Option<f64> {
+    use EeSimDriverSim as O;
+    Some(match op {
+        O::DmCxAeX | O::DmCxAeY => {
+            let Some(effect) = unit_effect(p, a[0], false) else { return Some(0.0) };
+            let point = crate::screens::area_effect_obj::fields(effect).mLocation;
+            f64::from(if op == O::DmCxAeX { point.x } else { point.y })
+        }
+        O::DmCxWpX | O::DmCxWpY | O::DmCxWpZ | O::DmCxWpDistance | O::DmCxWpStart => {
+            if p == 0 || a[0] < 0 {
+                return Some(0.0);
             }
-            O::DmCxAeY => {
-                if p == 0 || a[0] < 0 {
-                    return Some(0.0);
-                }
-                let list = &rec::cx(p).mAreaEffects;
-                let Some(&item) = list.items().get(a[0] as usize) else {
-                    return Some(0.0);
-                };
-                let ae = item as *const ee_sim::world::heads::AreaEffectHead;
-                if ae.is_null() {
-                    0.0
-                } else {
-                    // SAFETY: ae is a live Rust-owned EEAreaEffect
-                    f64::from((*ae).fields.mLocation.y)
-                }
-            }
-            O::DmCxWpX | O::DmCxWpY | O::DmCxWpZ | O::DmCxWpDistance | O::DmCxWpStart => {
-                if p == 0 || a[0] < 0 {
-                    return Some(0.0);
-                }
-                // SAFETY: p is a live EEComplexUnit*; list is checked via Option and indexed with `.get`
-                let Some(wp) = ({
-                    (*(cptr::<ee_sim::world::unit::Unit>(p)))
-                        .waypoints
-                        .as_deref()
-                        .and_then(|list| list.get(a[0] as usize))
-                }) else {
-                    return Some(0.0);
-                };
-                f64::from(match op {
+            gc::records::try_with_unit(p, |u| {
+                let wp = u.waypoints.as_deref()?.get(a[0] as usize)?;
+                Some(f64::from(match op {
                     O::DmCxWpX => wp.location[0],
                     O::DmCxWpY => wp.location[1],
                     O::DmCxWpZ => wp.location[2],
                     O::DmCxWpDistance => wp.distance,
                     _ => wp.start_distance,
-                })
-            }
-            _ => return None,
+                }))
+            })
+            .flatten()
+            .unwrap_or(0.0)
         }
+        _ => return None,
     })
 }
 
@@ -966,39 +910,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let mode = std::ffi::CString::new(s.unwrap_or(&[])).unwrap_or_default();
                 ee_base::fs::CppFile(ptr(p)).as_file_mut().fopen(&mode) as i64
             }
-            O::SpecGets => {
-                if p == 0 || a[0] == 0 || a[1] <= 0 {
-                    return Some(0);
-                }
-                extern "C" {
-                    fn fgets(
-                        s: *mut std::ffi::c_char,
-                        n: core::ffi::c_int,
-                        stream: *mut c_void,
-                    ) -> *mut std::ffi::c_char;
-                }
-                // SAFETY: p is a live open FSFileSpec*, a[0] is buffer of size a[1]
-                {
-                    let fp = (*(cptr::<ee_base::fs::spec::EeFsSpec>(p))).stream;
-                    if fp.is_null() {
-                        0
-                    } else {
-                        fgets(a[0] as *mut std::ffi::c_char, a[1] as core::ffi::c_int, fp) as usize as i64
-                    }
-                }
-            }
-            O::SpecPuts => {
-                if p == 0 {
-                    return Some(0);
-                }
-                let mut buf = s.unwrap_or(&[]).to_vec();
-                buf.push(0);
-                let fp = (*(cptr::<ee_base::fs::spec::EeFsSpec>(p))).stream;
-                if !fp.is_null() {
-                    gc::crt_fputs(fp as usize, buf.as_ptr().cast());
-                }
-                0
-            }
             #[cfg(not(test))]
             O::PostAction => {
                 crate::screens::actions_ffi::ee_screens_actions_post(ptr(p));
@@ -1018,28 +929,16 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 });
                 0
             }
-            O::GhostSetTransformation => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                // p is the ghost's id (`to_raw`)
-                // SAFETY: a[0] is a live GETransformation*
-                let t = *(a[0] as *const ee_base::math::types::GeTransformation);
-                ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| g.transformation = t);
-                0
-            }
             O::SpecNew => ee_base::fs::path_obj::spec_object_new() as usize as i64,
             O::SpecSetDirectoryStartup => {
                 if p == 0 {
                     return Some(0);
                 }
-                use ee_base::ustring::ee_ustring_startup_path;
                 let sub = s.unwrap_or(&[]);
-                // SAFETY: p is a live FSFileSpec*
-                {
-                    let dir = &mut (*(ptr::<ee_base::fs::spec::EeFsSpec>(p))).directory;
-                    dir.assign(&*ee_ustring_startup_path(true));
-                    dir.append_bytes(sub);
+                let mut file = ee_base::fs::CppFile(ptr(p));
+                if let ee_base::fs::spec::FsFileMut::Spec(spec) = file.as_file_mut() {
+                    spec.directory.assign(ee_base::ustring::startup_path(true));
+                    spec.directory.append_bytes(sub);
                 }
                 0
             }
@@ -1055,16 +954,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 } else {
                     ee_base::fs::CppFile(ptr(p)).open(2) as i64
                 }
-            }
-            O::SpecWrite => {
-                if p == 0 || a[0] == 0 || a[2] == 0 {
-                    return Some(0);
-                }
-                let len = a[1] as u32 as usize;
-                let data = if len == 0 { &[] } else { core::slice::from_raw_parts(a[0] as *const u8, len) };
-                let (status, written) = ee_base::fs::CppFile(ptr(p)).as_file_mut().write_bytes(data);
-                *(a[2] as *mut u32) = written;
-                status as i64
             }
             O::MouseSetPosition => {
                 if !gc::globals::get!(gMouse).is_null() {
@@ -1120,24 +1009,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     &mut y,
                 );
                 ee_sim::units::obj_fields::with_ghost_mut(p as u64, |g| (g.fields.mTileX, g.fields.mTileY) = (x, y));
-                0
-            }
-            O::PaintSetArea => {
-                #[cfg(not(test))]
-                {
-                    if p == 0 {
-                        0
-                    } else {
-                        crate::screens::ui14a_direct::sh_paint_area(
-                            p,
-                            a[0] as i32,
-                            a[1] as i32,
-                            a[2] as i32,
-                            a[3] as i32,
-                        )
-                    }
-                }
-                #[cfg(test)]
                 0
             }
             // SAFETY: p is a live EEPlayer*
@@ -1217,22 +1088,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
             }
             #[cfg(not(test))]
-            O::PaintNew => {
-                // SAFETY: allocates EEARust(EE_SCREENS_GA_EDITOR_PAINT) and binds EeScreensSeaPaint
-                {
-                    let act = crate::gamecpp::game_actions_cpp_host::ga_new(
-                        crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
-                    );
-                    let paint = crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
-                        a[0] as u32,
-                        a[1] as i32,
-                        a[2] as i32,
-                    );
-                    (*crate::screens::actions::ga_fields(act as usize)).mPaint = Some(paint);
-                    act as usize as i64
-                }
-            }
-            #[cfg(not(test))]
             O::ClickNew => {
                 // SAFETY: allocates EESEAMouseClick
                 {
@@ -1292,29 +1147,10 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 0
             }
             #[cfg(not(test))]
-            O::QuickSaveNew => {
-                #[repr(C)]
-                struct ActionWithName {
-                    _action: crate::screens::actions::RustAction,
-                    _point: Ge2DPoint,
-                    _edges: ee_base::math::types::GeRectangle,
-                    _poll: ee_base::time::EeTimePoll,
-                    _text: ee_base::ustring::EeUWideStringObj,
-                    _player_name: ee_base::ustring::EeUWideStringObj,
-                    _game_name: ee_base::ustring::EeUWideStringObj,
-                    _file_name: ee_base::ustring::EeUStringObj,
-                    _description: ee_base::ustring::EeUStringObj,
-                    name: ee_base::ustring::EeUStringObj,
-                }
-                // SAFETY: allocates EESEAQuickSaveLoad and assigns mName
-                {
-                    let act = crate::gamecpp::game_actions_cpp_host::ga_new(
-                        crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
-                    );
-                    (*(act as *mut ActionWithName)).name.assign_bytes(s.unwrap_or(&[]));
-                    act as usize as i64
-                }
-            }
+            O::QuickSaveNew => crate::gamecpp::game_actions_cpp_host::ga_new_with(
+                crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
+                |action| action.name.assign_bytes(s.unwrap_or_default()),
+            ) as usize as i64,
             O::TerrainColorType => {
                 let t = ee_data::db_tables::terrains().at(a[0] as i32 as u32 as usize)
                     as *const ee_data::tables::EeDataTerrainFields;
@@ -1324,61 +1160,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     // SAFETY: valid terrain index
                     (*t).mColorType as i64
                 }
-            }
-            O::MemNew => gc::persistent::MemFile::new_with(a[0] as u32 as usize, a[1] != 0, a[2] as u32 as usize)
-                .into_raw() as i64,
-            O::MemFree => {
-                gc::persistent::MemFile::free_handle(p);
-                0
-            }
-            O::MemLoad => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                let st = &mut *(*(cptr::<ee_base::fs::spec::EeFsMemFileObj>(p))).state;
-                st.load_prefixed(&mut ee_base::fs::CppFile(ptr(a[0] as usize))) as i64
-            }
-            O::MemLength => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                ee_base::fs::CppFile(ptr(p)).length(&mut *(a[0] as *mut u32)) as i64
-            }
-            O::ChunkNew => Box::into_raw(Box::new(ee_base::fs::EeFsChunk::new())) as usize as i64,
-            O::ChunkFree => {
-                if p != 0 {
-                    // SAFETY: p came from O::ChunkNew
-                    let mut chunk = Box::from_raw(ptr::<ee_base::fs::EeFsChunk>(p));
-                    chunk.free();
-                }
-                0
-            }
-            O::ChunkSavePersistent => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                use gc::global_objects::{kSaveGameMajorVersion, kSaveGameMinorVersion};
-                // SAFETY: p is a live EeFsChunk*, a[0] is a live EEPersistent*
-                {
-                    ee_base::fs::cppobj::ee_fs_chunk_save_persistent(
-                        ptr::<ee_base::fs::EeFsChunk>(p),
-                        kSaveGameMajorVersion,
-                        kSaveGameMinorVersion,
-                        ptr(a[0] as usize),
-                    ) as i64
-                }
-            }
-            O::ChunkSaveToFile => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                (*ptr::<ee_base::fs::EeFsChunk>(p)).save_to_file(&mut ee_base::fs::CppFile(ptr(a[0] as usize))) as i64
-            }
-            O::ChunkLoadFromFile => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                (*ptr::<ee_base::fs::EeFsChunk>(p)).load_from_file(&mut ee_base::fs::CppFile(ptr(a[0] as usize))) as i64
             }
             _ => return None,
         }
@@ -1390,75 +1171,26 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
 pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) -> Option<Vec<u8>> {
     use EeSimDriverSed as O;
 
-    Some(unsafe {
-        match op {
-            O::SaveTextName => {
-                let bytes = s.unwrap_or("").as_bytes();
-                let mut buf = bytes.to_vec();
-                buf.push(0);
-                // SAFETY: buf is NUL-terminated
-                {
-                    let res =
-                        gc::persist_text::ee_gamecpp_save_text_name(buf.as_ptr().cast(), bytes.len() as u32, a != 0);
-                    if res.is_null() {
-                        Vec::new()
-                    } else {
-                        std::ffi::CStr::from_ptr(res).to_bytes().to_vec()
-                    }
-                }
-            }
-            O::EditorSaveName => {
-                // SAFETY: gScenarioExtension is a live static UString
-                {
-                    let ext = (*(core::ptr::addr_of!(gc::global_objects::gScenarioExtension)
-                        as *const ee_base::ustring::EeUStringObj))
-                        .bytes();
-                    let mut full = Vec::with_capacity(11 + ext.len() + 1);
-                    full.extend_from_slice(b"EEQuickSave");
-                    full.extend_from_slice(ext);
-                    let len = full.len();
-                    full.push(0);
-                    let res = gc::persist_text::ee_gamecpp_save_text_name(full.as_ptr().cast(), len as u32, true);
-                    if res.is_null() {
-                        Vec::new()
-                    } else {
-                        std::ffi::CStr::from_ptr(res).to_bytes().to_vec()
-                    }
-                }
-            }
-            // SAFETY: p is a live EEPlayer*
-            O::PlayerName => {
-                if p == 0 {
-                    Vec::new()
-                } else {
-                    (*ee_sim::units::player_objects::names_of(p as u64)).mName.bytes_vec()
-                }
-            }
-            // SAFETY: p is a live EEPlayer*
-            O::PlayerCivilizationFile => {
-                if p == 0 {
-                    Vec::new()
-                } else {
-                    (*ee_sim::units::player_objects::names_of(p as u64)).mCivilizationFile.bytes_vec()
-                }
-            }
-            O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
-                .and_then(|mid| {
-                    ee_sim::scenario::store::with_manager_mut(mid, |mgr| {
-                        mgr.media_strings.section(a as usize).bytes_vec()
-                    })
-                })
-                .unwrap_or_default(),
-            O::StartupPath => {
-                // SAFETY: static startup volume and directory strings
-                {
-                    let vol = (*ee_base::ustring::ee_ustring_startup_path(false)).bytes();
-                    let dir = (*ee_base::ustring::ee_ustring_startup_path(true)).bytes();
-                    [vol, dir].concat()
-                }
-            }
-            _ => return None,
+    Some(match op {
+        O::SaveTextName => {
+            let text = s.unwrap_or("").as_bytes();
+            let bytes = text.split(|&b| b == 0).next().unwrap_or_default();
+            gc::persist_text::save_text_name(bytes, text.len() as u32, a != 0)
         }
+        O::EditorSaveName => gc::persist_text::quick_save_name(crate::sim_driver::sim_host::extension(1).as_bytes()),
+        O::PlayerName => ee_sim::units::player_objects::player_name(p as u64),
+        O::PlayerCivilizationFile => ee_sim::units::player_objects::player_civ_file(p as u64),
+        O::SmMediaSection => ee_sim::ids::ScenarioManagerId::from_raw(p as u64)
+            .and_then(|mid| {
+                ee_sim::scenario::store::with_manager_mut(mid, |mgr| mgr.media_strings.section(a as usize).bytes_vec())
+            })
+            .unwrap_or_default(),
+        O::StartupPath => {
+            let vol = ee_base::ustring::startup_path(false).bytes();
+            let dir = ee_base::ustring::startup_path(true).bytes();
+            [vol, dir].concat()
+        }
+        _ => return None,
     })
 }
 
@@ -1466,6 +1198,16 @@ pub fn sed_direct_text(op: EeSimDriverSed, p: usize, a: i64, s: Option<&str>) ->
 mod tests {
     use super::*;
     use std::ptr::null;
+
+    #[test]
+    fn editor_save_names_keep_the_scenario_extension_and_c_string_boundary() {
+        use EeSimDriverSed::{EditorSaveName, SaveTextName};
+        assert_eq!(sed_direct_text(EditorSaveName, 0, 0, None).unwrap(), b"EEQuickSave.scn");
+        let name = |keep, text| sed_direct_text(SaveTextName, 0, keep, Some(text)).unwrap();
+        assert_eq!(name(0, "a.scn"), b"a.txt");
+        assert_eq!(name(0, "ab\0long"), b"abtxt");
+        assert_eq!(name(1, "ab\0long"), b"ab");
+    }
 
     #[test]
     fn constants_match_cpp_headers() {
@@ -1590,14 +1332,11 @@ mod tests {
         assert_eq!(sim_direct_float(EeSimDriverSim::DmCxWpX, 0, &zeros), Some(0.0));
 
         for op in [
-            EeSimDriverSed::SpecGets,
             EeSimDriverSed::GhostSetPosition,
             EeSimDriverSed::OptionsPlayerColor,
             EeSimDriverSed::PlayerResourceCap,
             EeSimDriverSed::PlayerEnemy,
             EeSimDriverSed::GhostUnitType,
-            EeSimDriverSed::MemLoad,
-            EeSimDriverSed::ChunkSaveToFile,
         ] {
             assert_eq!(sed_direct(op, 0, &zeros, &fzeros, None), Some(0), "sed_direct({op:?})");
         }

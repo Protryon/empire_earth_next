@@ -30,7 +30,6 @@ fn cptr<T>(h: usize) -> *const T {
 }
 
 use crate::gamecpp::globals::get;
-use crate::screens::question_answers_ffi::answer as qa_callback;
 
 /// Resource counts and sorted technology IDs shared by condition and effect screens.
 pub(crate) fn seet(op: u32, i: &[i32; 4]) -> Option<i32> {
@@ -137,6 +136,21 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
     Some(0)
 }
 
+/// Quick loads read the scenario from disk. Keep the save's in-memory file
+/// and the load's mode independent even when both requests are queued.
+fn editor_quick_action(load: bool) -> usize {
+    let mut extension = Vec::new();
+    super::str_direct::scenario_extension(super::game_cpp::EeScreensShimOut::of(&mut extension));
+    crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_EDITOR_QUICK, |owner| {
+        owner.name.assign_bytes(&extension);
+        owner.fields.mIsLoad = load;
+    }) as usize
+}
+
+pub(crate) fn new_editor_quick_load() -> usize {
+    editor_quick_action(true)
+}
+
 /// The form's statements (were `ee_screenscpp_sefmx` cases: p0 the statement's object); None for the C++ host's.
 pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_sefmx::*;
@@ -145,16 +159,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
     // SAFETY: (every arm) live handles per the statement contract
     unsafe {
         match op {
-            EE_SCREENS_SEFMX_NEW_QUICK_ACTION => {
-                let act = crate::screens::editor_seunx_direct::ga_new(
-                    crate::screens::game_actions::EE_SCREENS_GA_EDITOR_QUICK,
-                );
-                let ext = crate::screens::str_direct::g_ustring(
-                    crate::gamecpp::global_objects::gScenarioExtension.as_mut_ptr().cast(),
-                );
-                ee_base::ustring::ee_ustring_assign((*(act as *mut ActionWithText)).name.rec, ext);
-                return Some(out_i(i, act));
-            }
+            EE_SCREENS_SEFMX_NEW_QUICK_ACTION => return Some(out_i(i, editor_quick_action(false))),
             EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
                 let pts = crate::screens::es_direct::civ_builder_points() as u32;
                 // construct_editor passes the newly allocated editor, before the manager registers it.
@@ -173,14 +178,12 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
                     GeRectangle { bottom: h - 1.0, left: 0.0, right: w - 1.0, top: 0.0 };
             }
             x if x == EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT => {
-                let text =
-                    core::ffi::CStr::from_ptr(crate::screens::editor_sefmx_direct::ee_screens_sefx_text()).to_bytes();
-                crate::gamecpp::server_direct::error_display(
-                    crate::screens::dialog::EE_SCREENS_DIALOG_YES_NO_CANCEL,
-                    text,
-                    core::ptr::null_mut(),
-                    qa_callback(crate::screens::question_answers_ffi::EE_SCREENS_QA_SE_EXIT, 0),
-                    qa_callback(crate::screens::question_answers_ffi::EE_SCREENS_QA_SE_EXIT, 1),
+                let text = crate::screens::editor_sefmx_direct::exit_question();
+                use super::dialog::request::{Answer, Request};
+                let choices = super::question_answers_ffi::scenario_exit().map(|q| q.map(Answer::Question));
+                super::dialog_inputs_ffi::show(
+                    super::dialog::EE_SCREENS_DIALOG_YES_NO_CANCEL,
+                    Request::new(text, choices),
                     false,
                 );
             }
@@ -258,14 +261,7 @@ pub(crate) fn seltx(
             }
             EE_SCREENS_SELTX_MESSAGE | EE_SCREENS_SELTX_FORM_MESSAGE => {
                 let Transfer::Text(bytes) = transfer else { return None };
-                crate::gamecpp::server_direct::error_display(
-                    crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE,
-                    bytes,
-                    core::ptr::null_mut(),
-                    None,
-                    None,
-                    true,
-                );
+                crate::gamecpp::server_direct::error_display(bytes, None, true);
                 0
             }
             EE_SCREENS_SELTX_FOPEN_W | EE_SCREENS_SELTX_FOPEN_R => {

@@ -7,8 +7,9 @@
 
 use core::ffi::{c_char, c_void};
 
+use ee_base::fs::{CppFile, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
-use ee_net::net::ffi::{EeNetMmOp, EeNetQOp};
+use ee_net::net::ffi::{EeNetMmOp, EeNetQOp, MessageIo};
 use ee_net::net::ffi_client::EeNetClOp;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvOp;
@@ -213,23 +214,38 @@ fn xfer_export_size() -> u32 {
     ee_netmsg_fixed_size(ee_netmsg_ne_type(NEMessageID::kNetMessageXferMessage as u8).class_id)
 }
 
-// ---- the C++ file calls of the hosts (ee_base fs cppfile.rs: by the file's kind)
+/// The caller owns returned bytes and keeps the handle alive through the callback.
+pub(crate) static MESSAGE_IO: MessageIo = MessageIo {
+    export: export_msg_bytes,
+    import: convert_memory,
+    make_fixed,
+    wait_id: s2aw_id,
+    player_input: super::netrecord::player_input,
+    import_transfer,
+    transfer_data,
+    set_transfer_data: copy_xfer_block,
+    create_transfer_file: crate::gamecpp::server::create_transfer_file,
+    file_name: |file| {
+        let spec = CppFile(file as *mut c_void);
+        let name = spec.file_name_bytes();
+        let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
+        name[..end].to_vec()
+    },
+    file_write: |file, data| CppFile(file as *mut c_void).write_bytes(data),
+    file_read: |file, buf| CppFile(file as *mut c_void).read_bytes(buf),
+    file_read_u32: |file, value| CppFile(file as *mut c_void).read_u32(value),
+};
 
-use ee_base::fs::cppfile as f;
+fn import_transfer(data: &[u8]) -> usize {
+    if data.get(1) == Some(&(NEMessageID::kNetMessageXferMessage as u8)) {
+        super::netrecord::build(data)
+    } else {
+        0
+    }
+}
 
-/// The client's calls out to the engine (`NESynchronousClient::GameHost`'s default): the messages, the transfer's
-/// file; 0 for an op none of these answer.
-///
-/// # Safety
-/// The arguments as each op of `EeNetClOp` says.
-pub unsafe fn ee_lle_ne_client_host(
-    _client: *mut c_void,
-    op: EeNetClOp,
-    a: usize,
-    b: usize,
-    c: usize,
-    d: usize,
-) -> isize {
+/// The client's scalar message and transfer operations.
+pub(crate) fn client_host(op: EeNetClOp, a: usize, b: usize) -> isize {
     use EeNetClOp as O;
     match op {
         O::XferExportSize => xfer_export_size() as isize,
@@ -245,27 +261,14 @@ pub unsafe fn ee_lle_ne_client_host(
             with_header(a, |h| h.for_specific_slot = b as u8);
             0
         }
-        O::MsgS2awId => s2aw_id(a, &mut *(b as *mut u32)) as isize,
         O::MsgGet => value(a, b as u32) as isize,
-        O::MsgNew => {
-            make_fixed(a as u8, if c == 0 { &[] } else { core::slice::from_raw_parts(b as *const u32, c) }) as isize
-        }
-        O::MsgImport if a != 0 => {
-            let data = core::slice::from_raw_parts(a as *const u8, b);
-            if data.get(1) == Some(&(NEMessageID::kNetMessageXferMessage as u8)) {
-                super::netrecord::build(data) as isize
-            } else {
-                0
-            }
-        }
         O::MsgAddInput => add_input(a, b) as isize,
-        O::FsWrite => f::file_write(a as *mut c_void, b as *const u8, c as u32, d as *mut u32) as isize,
         O::FsClose => {
-            f::file_close(a as *mut c_void);
+            CppFile(a as *mut c_void).close();
             0
         }
         O::FsDelete => {
-            f::file_delete(a as *mut c_void);
+            CppFile(a as *mut c_void).delete();
             0
         }
         // (ProcessLocalUserInput: the Rust client's own, ee_net client.rs local_user_input; FsFree and the game's
@@ -274,19 +277,8 @@ pub unsafe fn ee_lle_ne_client_host(
     }
 }
 
-/// The server's calls out to the engine (`NESynchronousServer::GameHost`'s default): the messages; 0 for an op
-/// none of these answer.
-///
-/// # Safety
-/// The arguments as each op of `EeNetSvOp` says.
-pub unsafe fn ee_lle_ne_server_host(
-    _server: *mut c_void,
-    op: EeNetSvOp,
-    a: usize,
-    b: usize,
-    c: usize,
-    _d: usize,
-) -> isize {
+/// The server's scalar message operations.
+pub(crate) fn server_host(op: EeNetSvOp, a: usize, b: usize) -> isize {
     use EeNetSvOp as O;
     match op {
         O::SimMode => ee_base::plat_core::sim::gPlatSimMode.get() as isize,
@@ -303,17 +295,6 @@ pub unsafe fn ee_lle_ne_server_host(
         O::MsgIsAvailableToSend => is_available_to_send(a) as isize,
         O::MsgSlot => originating_slot(a) as isize,
         O::MsgGet => value(a, b as u32) as isize,
-        O::MsgNew => {
-            make_fixed(a as u8, if c == 0 { &[] } else { core::slice::from_raw_parts(b as *const u32, c) }) as isize
-        }
-        O::MsgTickResponseInput => {
-            let mut found = 0usize;
-            let r = super::netrecord::player_input(a, b as u32, &mut found);
-            if r == 0 {
-                *(c as *mut usize) = found;
-            }
-            r as isize
-        }
         O::MsgAddInput => add_input(a, b) as isize,
         O::MsgSetS2awId => {
             set_s2aw_id(a, b as u32);
@@ -323,14 +304,8 @@ pub unsafe fn ee_lle_ne_server_host(
     }
 }
 
-/// The message manager's calls out that reach the engine (`NESynchronousServer::GameMessageManagerHost`'s default):
-/// the messages, the published server's responses, a transfer's file spec (the manager's own copy); 0 for an op
-/// none of these answer (ForceCt, LastCtMessageId, StartSendToAllAndWait and Time are the Rust server's; MsgSendTo,
-/// MsgTick, ResetClientConnection and XferSend its host's, ee_net ffi_server.rs; FileClone and FileFree: GameHost).
-///
-/// # Safety
-/// `server` is the C++ `NESynchronousServer`; the arguments as each op of `EeNetMmOp` says.
-pub unsafe fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a: usize, b: usize, c: usize, _d: usize) -> isize {
+/// Message manager operations for the published server.
+pub(crate) fn manager_host(server: usize, op: EeNetMmOp, a: usize, b: usize) -> isize {
     use EeNetMmOp as O;
     match op {
         O::MsgReference => {
@@ -348,13 +323,11 @@ pub unsafe fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a: usize, b:
             // the sent message's first member: the tick's tick, the pause's or unpause's unique ID
             let sent = value(b, 0) as u32;
             let response = if a == NEMessageID::kNetMessageCommunicationsTick as usize {
-                // NESynchronousCommunications' fields (its mComms, its first member: no vtable)
-                let comms = *(server as *const usize);
-                let get = |field| ee_net::net::ffi_comms::ee_net_comms_get(comms, field);
+                let comms = crate::gamecpp::net::net(server as *const c_void);
                 let values = [
-                    get(EeNetCommsField::CtsProcessed),
+                    comms.get(EeNetCommsField::CtsProcessed),
                     sent,
-                    get(EeNetCommsField::AveragePhysicsUpdateTime) as u16 as u32,
+                    comms.get(EeNetCommsField::AveragePhysicsUpdateTime) as u16 as u32,
                 ];
                 make_fixed(NEMessageID::kNetMessageCommunicationsTickResponse as u8, &values)
             } else {
@@ -368,33 +341,16 @@ pub unsafe fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a: usize, b:
             set_originating_slot(response, NESlot::kSlotServer as u8);
             response as isize
         }
-        O::FileIsOpen => f::file_is_open(a as *mut c_void) as isize,
-        O::FileOpen => (f::file_open(a as *mut c_void, 1) == 0) as isize,
+        O::FileIsOpen => CppFile(a as *mut c_void).is_open() as isize,
+        O::FileOpen => (CppFile(a as *mut c_void).open(1) == 0) as isize,
         O::FileClose => {
-            f::file_close(a as *mut c_void);
+            CppFile(a as *mut c_void).close();
             0
         }
         O::FileLength => {
             let mut length: u32 = 0;
-            f::file_length(a as *mut c_void, &mut length);
+            CppFile(a as *mut c_void).length(&mut length);
             length as u32 as isize
-        }
-        O::FileRead => {
-            let mut read: u32 = 0;
-            if f::file_read(a as *mut c_void, b as *mut u8, 0x400, &mut read) != 0 {
-                return -1;
-            }
-            read as u32 as isize
-        }
-        O::FileName => {
-            let p = f::file_name(a as *mut c_void) as *const c_char;
-            if p.is_null() || b == 0 || c == 0 {
-                return 0;
-            }
-            let bytes = core::ffi::CStr::from_ptr(p).to_bytes();
-            let n = bytes.len().min(c);
-            core::ptr::copy_nonoverlapping(bytes.as_ptr(), b as *mut u8, n);
-            n as isize
         }
         _ => 0,
     }
@@ -424,60 +380,97 @@ pub fn copy_xfer_block(msg: usize, data: &[u8]) {
     }
 }
 
-pub fn read_xfer_head(msg: usize) -> (u32, u32) {
-    with_xfer_block(msg, |head| {
-        (u32::from_le_bytes(head[0..4].try_into().unwrap()), u32::from_le_bytes(head[4..8].try_into().unwrap()))
-    })
+/// The receive loop may release the record as soon as it has copied the block.
+pub(super) fn transfer_data(msg: usize) -> Vec<u8> {
+    with_xfer_block(msg, |block| block.to_vec())
 }
 
-/// The lag simulator's and the recorder's calls out that reach the engine (`QueueHost`, the server's and the
-/// client's): the messages and the recording's file (the clock, the events, the threads, Verify, FpuStart and
-/// FpuCheck are ee_net native.rs'; Deliver the owner's). Matches `ee_net::net::ffi::EeNetQHostFn`.
-pub fn queue_host_safe(_ctx: usize, op: EeNetQOp, a: usize, b: usize, c: usize, _d: usize) -> isize {
+/// The queue delegates its clocks, events and thread operations to the native host.
+pub(crate) fn queue_host(_ctx: usize, op: EeNetQOp, a: usize, b: usize, _c: usize, _d: usize) -> isize {
     use EeNetQOp as O;
-    let file = a as *mut c_void;
-    // SAFETY: the host's contract (each op's pointers)
-    unsafe {
-        match op {
-            O::MsgReference => {
-                reference(a);
-                0
-            }
-            O::MsgDereference => {
-                release(a);
-                0
-            }
-            O::MsgExportSize => export_size(a) as isize,
-            O::MsgExport => {
-                let bytes = export_msg_bytes(a);
-                let n = bytes.len().min(c);
-                if n != 0 {
-                    core::ptr::copy_nonoverlapping(bytes.as_ptr(), b as *mut u8, n);
-                }
-                bytes.len() as isize
-            }
-            O::MsgFromBytes if a != 0 => convert_memory(core::slice::from_raw_parts(a as *const u8, b)) as isize,
-            O::FileCreate => f::file_create(file) as isize,
-            O::FileDelete => f::file_delete(file) as isize,
-            O::FileOpen => f::file_open(file, b as u32) as isize,
-            O::FileClose => {
-                f::file_close(file);
-                0
-            }
-            O::FileWrite => {
-                let mut written: u32 = 0;
-                f::file_write(file, b as *const u8, c as u32, &mut written) as isize
-            }
-            O::FileWriteU32 => {
-                let v = b as u32;
-                f::file_write(file, core::ptr::from_ref(&v).cast(), 4, core::ptr::null_mut()) as isize
-            }
-            O::FileReadU32 => f::file_read(file, b as *mut u8, 4, core::ptr::null_mut()) as isize,
-            O::FileRead => {
-                let mut read: u32 = 0;
-                f::file_read(file, b as *mut u8, c as u32, &mut read) as isize
-            }
-            _ => 0,
+    match op {
+        O::MsgReference => {
+            reference(a);
+            0
         }
+        O::MsgDereference => {
+            release(a);
+            0
+        }
+        O::MsgExportSize => export_size(a) as isize,
+        O::FileCreate => CppFile(a as *mut c_void).create() as isize,
+        O::FileDelete => CppFile(a as *mut c_void).delete() as isize,
+        O::FileOpen => CppFile(a as *mut c_void).open(b as u32) as isize,
+        O::FileClose => {
+            CppFile(a as *mut c_void).close();
+            0
+        }
+        O::FileWriteU32 => CppFile(a as *mut c_void).write_u32(b as u32) as isize,
+        _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ee_net::net::ffi::QFfiHost;
+    use ee_net::net::qhost::QHost;
+
+    fn queue() -> QFfiHost {
+        QFfiHost { ctx: 0, f: queue_host, io: &MESSAGE_IO, native: true }
+    }
+
+    #[test]
+    fn queue_export_returns_the_full_size_even_for_short_destinations() {
+        let q = queue();
+        let original = (q.io.make_fixed)(0x21, &[]);
+        let wire = (q.io.export)(original);
+        assert_eq!(wire, [0, 0x21, 0xff, 0xff]);
+        for capacity in 0..=wire.len() + 1 {
+            let mut bytes = vec![0x55; capacity + 1];
+            assert_eq!(q.msg_export(original, &mut bytes[..capacity]), wire.len() as u32);
+            let n = capacity.min(wire.len());
+            assert_eq!(bytes[..n], wire[..n]);
+            assert!(bytes[n..].iter().all(|&b| b == 0x55));
+        }
+        q.msg_dereference(original);
+        assert_eq!(q.msg_from_bytes(None), 0);
+        assert_eq!(q.msg_from_bytes(Some(&[])), 0);
+        assert_eq!((q.io.import_transfer)(&wire), 0);
+        let copy = q.msg_from_bytes(Some(&wire));
+        assert_ne!(copy, 0);
+        assert_eq!((q.io.export)(copy), wire);
+        q.msg_dereference(copy);
+    }
+
+    #[test]
+    fn transfer_import_and_file_writes_use_only_the_valid_bytes() {
+        let q = queue();
+        let kind = NEMessageID::kNetMessageXferMessage as u8;
+        let msg = (q.io.make_fixed)(kind, &[1, 3]);
+        (q.io.set_transfer_data)(msg, b"abcxxxx");
+        let wire = (q.io.export)(msg);
+        q.msg_dereference(msg);
+        assert_eq!((q.io.import_transfer)(&wire[..wire.len() - 1]), 0);
+        let received = (q.io.import_transfer)(&wire);
+        assert_ne!(received, 0);
+        let n = value(received, 1);
+        assert_eq!(n, 3);
+        let data = (q.io.transfer_data)(received);
+        q.msg_dereference(received);
+        let file = crate::gamecpp::persistent::MemFile::new(32, 1);
+        assert_eq!(q.file_write_u32(file.0, 0x12345678), 0);
+        assert_eq!((q.io.file_write)(file.0, &data[..n]), (0, 3));
+        assert_eq!(crate::gamecpp::mem_file_length(file.0), 7);
+        crate::gamecpp::mem_file_rewind(file.0);
+        let mut number = 0;
+        assert_eq!(q.file_read_u32(file.0, &mut number), 0);
+        assert_eq!(number, 0x12345678);
+        let mut out = [0; 3];
+        assert_eq!(q.file_read(file.0, &mut out), 0);
+        assert_eq!(&out, b"abc");
+        let (status, count) = (q.io.file_read)(file.0, &mut out);
+        assert_ne!(status, 0);
+        assert_eq!(count, 0);
     }
 }

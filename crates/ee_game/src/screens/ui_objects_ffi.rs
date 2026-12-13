@@ -162,10 +162,7 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
             0
         }
         EE_SCREENS_UI_OP_REFRESH_GROUP => {
-            if let Some(r) = crate::screens::main_form_fields::record(ui_objects::main_game_form()) {
-                // SAFETY: the main game form's live record
-                unsafe { (*r).mRefreshGroup = true };
-            }
+            super::main_form_fields::with_fields(ui_objects::main_game_form() as usize, |r| r.mRefreshGroup = true);
             0
         }
         EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {

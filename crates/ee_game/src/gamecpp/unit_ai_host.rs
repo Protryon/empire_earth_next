@@ -169,11 +169,7 @@ pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &m
             }
             EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
             EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => {
-                if let Some(rec) =
-                    crate::screens::main_form_fields::record(crate::screens::ui_objects::main_game_form())
-                {
-                    (*rec).mRefreshGroup = true;
-                }
+                crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
                 0
             }
             EE_UNITS_GOAL_HOST_X_WONDER_CHAT => {
@@ -365,21 +361,6 @@ pub fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: i32, _y: i32, _f: 
             0
         }
         _ => 0,
-    }
-}
-
-/// `ee_units_uu_host_units_len` (was `EEFOFindNewTargetNearOldTarget.cpp`).
-/// cbindgen:ignore
-pub fn uu_host_units_len(units: u64) -> u32 {
-    super::records::at_head_mut::<super::PtrVec<usize>>(units as usize, 0).as_slice().len() as u32
-}
-
-/// `ee_units_uu_host_units_get` (was `EEFOFindNewTargetNearOldTarget.cpp`).
-/// cbindgen:ignore
-pub fn uu_host_units_get(units: u64, out: &mut [u64]) {
-    let slice = super::records::at_head_mut::<super::PtrVec<usize>>(units as usize, 0).as_slice();
-    for (dst, &src) in out.iter_mut().zip(slice.iter()) {
-        *dst = src as u64;
     }
 }
 

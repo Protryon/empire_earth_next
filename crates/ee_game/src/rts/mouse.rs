@@ -14,7 +14,7 @@ use core::ffi::{c_char, c_void};
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
-use ee_base::shim::ShimOut;
+use ee_render::dx7::api::SurfaceDescription;
 use ee_render::gfx::mouse_frame::EeGfxMouseFrame;
 use ee_render::renderer::texture_files::{with_pack, TexturePack};
 
@@ -91,19 +91,88 @@ impl ee_base::shim::ShimFromFake for PointerDimensions {
     }
 }
 
+/// A file returned by a texture path. Both disk and archive members must be
+/// released through the file system, including when image decoding fails.
+pub struct TextureFile {
+    owner: crate::gamecpp::OwnedPtr,
+}
+
+#[cfg(not(test))]
+impl TextureFile {
+    pub(super) fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::CppFile) -> R) -> R {
+        read(&mut ee_base::fs::CppFile(self.owner.0 as *mut _))
+    }
+}
+
+impl core::fmt::Debug for TextureFile {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("TextureFile").field(&self.owner.0).finish()
+    }
+}
+
+#[cfg(test)]
+impl ee_base::shim::ShimArg for &TextureFile {}
+
+pub struct TextureLookup(pub Result<TextureFile, i32>);
+
+impl TextureLookup {
+    pub(super) fn from_spec(status: i32, owner: crate::gamecpp::OwnedPtr) -> Self {
+        Self(if status != OK {
+            Err(status)
+        } else if owner.0 == 0 {
+            Err(NOT_FOUND)
+        } else {
+            Ok(TextureFile { owner })
+        })
+    }
+}
+
+#[cfg(test)]
+impl ee_base::shim::ShimFromFake for TextureLookup {
+    fn from_fake(v: i64) -> Self {
+        let handle = v.max(0) as usize;
+        let status = if v < 0 { v.unsigned_abs() as i32 } else { OK };
+        Self::from_spec(status, crate::gamecpp::OwnedPtr::new(handle, |_| {}))
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct MouseSurface(pub SurfaceDescription);
+
+#[cfg(test)]
+impl ee_base::shim::ShimArg for MouseSurface {}
+
+pub struct CreatedSurface {
+    pub status: i32,
+    pub surface: *mut c_void,
+}
+
+impl CreatedSurface {
+    pub(super) fn new(status: i32, surface: *mut c_void) -> Self {
+        let status = if status == OK && surface.is_null() { FAILED } else { status };
+        Self { status, surface }
+    }
+}
+
+#[cfg(test)]
+impl ee_base::shim::ShimFromFake for CreatedSurface {
+    fn from_fake(v: i64) -> Self {
+        Self::new(v as i32, if v == 0 { core::ptr::dangling_mut() } else { core::ptr::null_mut() })
+    }
+}
+
 ee_base::cpp_shims! {
     trait MouseCpp;
     fn fields(mouse: usize) -> *mut EeRtsMouseFields = crate::rts::ge_direct::mouse_fields;
     fn debug_out_long(format: *const c_char, value: i32) = crate::rts::ge_direct::debug_out_long;
     fn screen_mode(screen: usize) -> EeRtsVideoMode = crate::rts::ge_direct::screen_mode;
-    fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> i32 = crate::rts::ge_direct::screen_create_surface;
-    fn find_file(screen: usize, name: *const c_char, out: ShimOut<usize>) -> i32 = crate::rts::ge_direct::find_file;
-    fn file_open_read(file: usize) -> i32 = crate::rts::ge_direct::file_open_read;
-    fn file_png_dimensions(file: usize) -> PointerDimensions = crate::rts::ge_direct::file_png_dimensions;
-    fn file_rewind(file: usize) -> i32 = crate::rts::ge_direct::file_rewind;
-    fn file_close(file: usize) -> i32 = crate::rts::ge_direct::file_close;
-    fn file_delete(file: usize) = crate::rts::ge_direct::file_delete;
-    fn surf_load_png(surface: usize, file: usize) -> i32 = crate::rts::ge_direct::surf_load_png;
+    fn screen_create_surface(screen: usize, request: MouseSurface) -> CreatedSurface = crate::rts::ge_direct::mouse_surface;
+    fn find_file(screen: usize, name: &core::ffi::CStr) -> TextureLookup = crate::rts::ge_direct::find_file;
+    fn file_open_read(file: &TextureFile) -> i32 = crate::rts::ge_direct::file_open_read;
+    fn file_png_dimensions(file: &TextureFile) -> PointerDimensions = crate::rts::ge_direct::file_png_dimensions;
+    fn file_rewind(file: &TextureFile) -> i32 = crate::rts::ge_direct::file_rewind;
+    fn file_close(file: &TextureFile) -> i32 = crate::rts::ge_direct::file_close;
+    fn surf_load_png(surface: usize, file: &TextureFile) -> i32 = crate::rts::ge_direct::surf_load_png;
     fn surf_logical_shift(surface: usize) -> u32 = crate::rts::ge_direct::surf_logical_shift;
     fn surf_set_logical_shift(surface: usize, shift: u32) = crate::rts::ge_direct::surf_set_logical_shift;
     fn surf_set_transparency(surface: usize) = crate::rts::ge_direct::surf_set_transparency;
@@ -112,7 +181,7 @@ ee_base::cpp_shims! {
     fn surf_pixel_width(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_width;
     fn surf_pixel_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_height;
     fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
-    fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> i32 = crate::rts::ge_direct::surf_copy;
+    fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 = crate::rts::ge_direct::surf_copy;
 }
 
 const OK: i32 = 0;
@@ -185,23 +254,19 @@ static MIN_X: AtomicI32 = AtomicI32::new(100);
 static MIN_Y: AtomicI32 = AtomicI32::new(100);
 
 /// The pointer's description: `kind`, the screen mode's format and depth, 32x32.
-fn description(
-    mode: &EeRtsVideoMode,
-    volatility: u32,
-    transparent: bool,
-) -> ee_render::ge::texobj::EeGeSurfaceDescription {
-    ee_render::ge::texobj::EeGeSurfaceDescription {
-        kind: SURFACE_OFFSCREEN,
-        pixel_format: mode.pixel_format,
-        surface_volatility: volatility,
-        width: 0x20,
-        height: 0x20,
+fn description(mode: &EeRtsVideoMode, volatility: u32, transparent: bool) -> SurfaceDescription {
+    SurfaceDescription {
+        mType: SURFACE_OFFSCREEN,
+        mPixelFormat: mode.pixel_format,
+        mSurfaceVolatility: volatility,
+        mWidth: 0x20,
+        mHeight: 0x20,
         m14: 0,
-        mip_level_count: 0,
-        pixel_depth: mode.bit_count,
-        is_3d_renderable: false,
-        is_transparency_enabled: transparent,
-        no_alpha: false,
+        mMipLevelCount: 0,
+        mPixelDepth: mode.bit_count,
+        mIs3DRenderable: false,
+        mIsTransparencyEnabled: transparent,
+        mNoAlpha: false,
     }
 }
 
@@ -238,7 +303,7 @@ fn pointer_pack(pack: &TexturePack, file: &core::ffi::CStr) -> Option<(std::ffi:
 
 /// Leave the file ready for loading only after the header was decoded.
 /// The caller still closes the file on every path.
-fn read_pointer_size<C: MouseCpp>(c: &mut C, file: usize) -> (i32, [u32; 2]) {
+fn read_pointer_size<C: MouseCpp>(c: &mut C, file: &TextureFile) -> (i32, [u32; 2]) {
     let opened = c.file_open_read(file);
     if opened != OK {
         return (opened, [0; 2]);
@@ -256,44 +321,45 @@ pub fn load_pack_pointer<C: MouseCpp>(
     c: &mut C,
     file: &core::ffi::CStr,
     screen: usize,
-    base: &ee_render::ge::texobj::EeGeSurfaceDescription,
+    base: &SurfaceDescription,
     slot: &mut *mut c_void,
 ) -> i32 {
     let Some((pack, shift, drop)) = with_pack(|p| pointer_pack(p, file)) else {
         return NOT_FOUND;
     };
-    let mut found = 0usize;
-    if c.find_file(screen, pack.as_ptr(), ShimOut::of(&mut found)) != OK || found == 0 {
+    let Ok(found) = c.find_file(screen, &pack).0 else {
         return NOT_FOUND;
-    }
-    let (mut result, [width, height]) = read_pointer_size(c, found);
-    let size = base.width << (shift + drop);
+    };
+    let (mut result, [width, height]) = read_pointer_size(c, &found);
+    let size = base.mWidth << (shift + drop);
     if result == OK && (width != size || height != size) {
         result = FAILED; // not a 32x32 pointer at the pack's scale
     }
     let mut d = *base;
-    d.width = width;
-    d.height = height;
+    d.mWidth = width;
+    d.mHeight = height;
     let mut full: *mut c_void = core::ptr::null_mut();
     if result == OK {
-        result = c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), &mut full);
+        let created = c.screen_create_surface(screen, MouseSurface(d));
+        result = created.status;
+        full = created.surface;
     }
     if result == OK {
-        result = c.surf_load_png(full as usize, found);
+        result = c.surf_load_png(full as usize, &found);
     }
-    c.file_close(found);
-    c.file_delete(found);
+    c.file_close(&found);
+    core::mem::drop(found);
     let mut surface = full;
     if result == OK && drop > 0 {
-        d.width = width >> drop;
-        d.height = height >> drop;
-        surface = core::ptr::null_mut();
-        result = c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), &mut surface);
+        d.mWidth = width >> drop;
+        d.mHeight = height >> drop;
+        let created = c.screen_create_surface(screen, MouseSurface(d));
+        surface = created.surface;
+        result = created.status;
         if result == OK {
-            // GERectangle's storage order: bottom, left, right, top
-            let mut source = [height as f32, 0.0, width as f32, 0.0];
-            let mut destination = [d.height as f32, 0.0, d.width as f32, 0.0];
-            result = c.surf_copy(full as usize, surface as usize, source.as_mut_ptr(), destination.as_mut_ptr());
+            let source = GeRectangle { bottom: height as f32, right: width as f32, ..Default::default() };
+            let destination = GeRectangle { bottom: d.mHeight as f32, right: d.mWidth as f32, ..Default::default() };
+            result = c.surf_copy(full as usize, surface as usize, source, destination);
         }
         c.surf_dereference(full as usize);
     }
@@ -332,7 +398,7 @@ pub fn load_pack_pointer<C: MouseCpp>(
 /// `*slot` (created if needed), blue transparent; the first error of finding, loading and closing the file.
 pub fn load_pointer<C: MouseCpp>(c: &mut C, file: &core::ffi::CStr, screen: usize, slot: &mut *mut c_void) -> i32 {
     let mode = c.screen_mode(screen);
-    let mut d = description(&mode, 1, true);
+    let d = description(&mode, 1, true);
     if load_pack_pointer(c, file, screen, &d, slot) == OK {
         return OK;
     }
@@ -342,21 +408,26 @@ pub fn load_pointer<C: MouseCpp>(c: &mut C, file: &core::ffi::CStr, screen: usiz
         *slot = core::ptr::null_mut();
     }
     if slot.is_null() {
-        c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), slot);
+        let created = c.screen_create_surface(screen, MouseSurface(d));
+        if created.status != OK {
+            if !created.surface.is_null() {
+                c.surf_dereference(created.surface as usize);
+            }
+            return created.status;
+        }
+        *slot = created.surface;
     }
-    let mut found = 0usize;
-    let result = c.find_file(screen, file.as_ptr(), ShimOut::of(&mut found));
-    if found == 0 {
-        // a missing pointer texture fails instead of being loaded through NULL
-        return if result != OK { result } else { NOT_FOUND };
-    }
+    let found = match c.find_file(screen, file).0 {
+        Ok(file) => file,
+        Err(error) => return error,
+    };
     let surface = *slot as usize;
-    let mut result = c.surf_load_png(surface, found);
-    let close = c.file_close(found);
+    let mut result = c.surf_load_png(surface, &found);
+    let close = c.file_close(&found);
     if result == OK {
         result = close;
     }
-    c.file_delete(found);
+    core::mem::drop(found);
     c.surf_set_transparency(surface);
     result
 }
@@ -378,10 +449,12 @@ pub fn load<C: MouseCpp>(
         }
     }
     if result == OK {
-        let mut d = description(&mode, 0, false);
+        let d = description(&mode, 0, false);
         for (save, line) in frame.saves.iter_mut().zip([349, 356]) {
             if save.surface.is_null() {
-                result = c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast(), &mut save.surface);
+                let created = c.screen_create_surface(screen, MouseSurface(d));
+                save.surface = created.surface;
+                result = created.status;
                 verify(result == OK, line, b"theResult == keseOK");
             }
         }
@@ -652,15 +725,60 @@ mod tests {
     #[test]
     fn pointer_image_read_stops_at_the_first_failure() {
         let mut c = ShimFake::default();
+        let file = TextureFile { owner: crate::gamecpp::OwnedPtr::new(7, |_| {}) };
         c.answer("file_open_read", &[37, 0, 0, 0]);
         c.answer("file_png_dimensions", &[0, 64, 128]);
         c.answer("file_rewind", &[11, 0]);
-        assert_eq!(read_pointer_size(&mut c, 7), (37, [0; 2]));
+        assert_eq!(read_pointer_size(&mut c, &file), (37, [0; 2]));
         assert_eq!(c.count("file_png_dimensions"), 0);
-        assert_eq!(read_pointer_size(&mut c, 7), (FAILED, [0; 2]));
+        assert_eq!(read_pointer_size(&mut c, &file), (FAILED, [0; 2]));
         assert_eq!(c.count("file_rewind"), 0);
-        assert_eq!(read_pointer_size(&mut c, 7), (11, [64; 2]));
-        assert_eq!(read_pointer_size(&mut c, 7), (OK, [128; 2]));
+        assert_eq!(read_pointer_size(&mut c, &file), (11, [64; 2]));
+        assert_eq!(read_pointer_size(&mut c, &file), (OK, [128; 2]));
+    }
+
+    #[test]
+    fn a_failed_lookup_releases_an_unexpected_spec_and_a_success_transfers_it_once() {
+        use core::sync::atomic::AtomicUsize;
+        static FREES: AtomicUsize = AtomicUsize::new(0);
+        let spec = || {
+            crate::gamecpp::OwnedPtr::new(7, |handle| {
+                assert_eq!(handle, 7);
+                FREES.fetch_add(1, Ordering::Relaxed);
+            })
+        };
+        assert_eq!(TextureLookup::from_spec(37, spec()).0.unwrap_err(), 37);
+        assert_eq!(FREES.load(Ordering::Relaxed), 1);
+        let file = TextureLookup::from_spec(OK, spec()).0.unwrap();
+        assert_eq!(FREES.load(Ordering::Relaxed), 1);
+        drop(file);
+        assert_eq!(FREES.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn pointer_creation_failure_never_uses_a_null_surface() {
+        assert_eq!(CreatedSurface::new(OK, core::ptr::null_mut()).status, FAILED);
+        let mut c = ShimFake::default();
+        let mut slot = core::ptr::null_mut();
+        c.answer("screen_create_surface", &[17]);
+        assert_eq!(load_pointer(&mut c, c"x", 2, &mut slot), 17);
+        assert!(slot.is_null());
+        assert_eq!(c.count("find_file"), 0);
+        assert_eq!(c.count("surf_set_transparency"), 0);
+    }
+
+    #[test]
+    fn lookup_and_decode_failures_keep_the_first_error() {
+        let mut c = ShimFake::default();
+        let mut slot = core::ptr::null_mut();
+        c.answer("find_file", &[-19, 0x42]);
+        c.answer("surf_load_png", &[23]);
+        c.answer("file_close", &[29]);
+        assert_eq!(load_pointer(&mut c, c"x", 2, &mut slot), 19);
+        assert_eq!(c.count("file_close"), 0);
+        assert_eq!(load_pointer(&mut c, c"x", 2, &mut slot), 23);
+        assert_eq!(c.count("file_close"), 1);
+        assert_eq!(c.count("screen_create_surface"), 1);
     }
 
     #[test]
@@ -668,7 +786,7 @@ mod tests {
         let mut c = ShimFake::default();
         let mut slot: *mut c_void = core::ptr::null_mut();
         c.answer("screen_create_surface", &[0]);
-        c.out("find_file", 0x44);
+        c.answer("find_file", &[0x44]);
         c.answer("surf_load_png", &[0]);
         c.answer("file_close", &[6]);
         let r = load_pointer(&mut c, c"Textures\\Normal Pointer.png", 2, &mut slot);
@@ -682,7 +800,6 @@ mod tests {
                 "find_file",
                 "surf_load_png",
                 "file_close",
-                "file_delete",
                 "surf_set_transparency"
             ]
         );

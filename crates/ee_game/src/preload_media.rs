@@ -17,6 +17,7 @@ use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
 use ee_render::gfx::effect_reads::{Gobj, GraphicEffect};
 use ee_render::gfx::geffect_table as table;
+use ee_render::gfx::gobj_media::{self, GraphicMedia, PartSink};
 use ee_render::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
 
@@ -103,7 +104,7 @@ pub struct EeGameGraphicObject {
     pub mOrbitals: EePtrVec3,
     pub mWheels: EePtrVec3,
     pub mTagPoints: [*mut c_void; 14],
-    pub mTags: *mut c_void,
+    pub mTags: Option<Box<ee_render::gfx::tags::EeGfxGraphicTags>>,
     pub mDefaultPoint: ee_base::math::types::Ge3DPoint,
     pub mTopPoint: ee_base::math::types::Ge3DPoint,
     pub mBar: ee_base::math::types::Ge3DPoint,
@@ -148,7 +149,7 @@ fn graphic_new(mut names: Box<[OwnedUString; GRAPHIC_NAMES]>) -> Box<GraphicAllo
         mOrbitals: EePtrVec3::default(),
         mWheels: EePtrVec3::default(),
         mTagPoints: [std::ptr::null_mut(); 14],
-        mTags: std::ptr::null_mut(),
+        mTags: None,
         mDefaultPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
         mTopPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
         mBar: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
@@ -301,67 +302,85 @@ pub fn clear_songs() {
     *catalog() = MusicCatalog::default();
 }
 
-fn gobj_sound_load(sound: *mut c_void) {
-    sound_load_media(sound as P);
-}
-
-fn gobj_sound_unload(sound: *mut c_void) {
-    sound_unload_media(sound as P);
-}
-
-/// The load/unload step has exclusive access to the parts. The usage counters
-/// are still borrowed by acquire/release, so only project the disjoint fields.
-fn edit_parts(object: *mut c_void, edit: impl FnOnce(&mut GraphicParts)) {
+/// The registered address points at a GraphicAllocation's first field. During
+/// this step the use counter stays shared, and the loader exclusively borrows
+/// the disjoint media fields. Rebuild the part views only after all edits.
+fn edit_graphic<T>(object: *mut c_void, edit: impl FnOnce(&mut GraphicMedia<'_>, &mut GraphicParts) -> T) -> T {
     assert!(media().contains(object as u64), "unregistered graphic object");
     let owner = object.cast::<GraphicAllocation>();
-    // SAFETY: All registered graphics are boxed GraphicAllocations. Only the
-    // loader changes these lists and no reader uses them during a load step.
+    // SAFETY: load_graphic_objects publishes only boxed GraphicAllocations.
+    // The acquire/release transition excludes other edits and readers until
+    // the step returns. Never take a mutable reference to the usage field.
     unsafe {
         let parts = &mut (*owner).parts;
-        (*owner).record.mTurretParts = EePtrVec3::default();
-        (*owner).record.mOrbitals = EePtrVec3::default();
-        (*owner).record.mWheels = EePtrVec3::default();
-        edit(parts);
-        (*owner).record.mTurretParts = EePtrVec3::view(&mut parts.turrets);
-        (*owner).record.mOrbitals = EePtrVec3::view(&mut parts.orbitals);
-        (*owner).record.mWheels = EePtrVec3::view(&mut parts.wheels);
+        let names = &(*owner).names;
+        let record = std::ptr::addr_of_mut!((*owner).record);
+        (*record).mTurretParts = EePtrVec3::default();
+        (*record).mOrbitals = EePtrVec3::default();
+        (*record).mWheels = EePtrVec3::default();
+        let mut view = GraphicMedia {
+            fields: &(*record).fields,
+            tags: &mut (*record).mTags,
+            tag_points: &mut (*record).mTagPoints,
+            default_point: &mut (*record).mDefaultPoint,
+            top_point: &mut (*record).mTopPoint,
+            bar: &mut (*record).mBar,
+            model_name: names[0].bytes(),
+            texture_name: names[1].bytes(),
+            shadow_model_name: names[30].bytes(),
+            shadow_texture_name: names[31].bytes(),
+            model_names: std::array::from_fn(|i| names[3 + 2 * i].bytes()),
+            texture_names: std::array::from_fn(|i| names[2 + 2 * i].bytes()),
+            textures: &mut (*record).mTextures,
+            models: &mut (*record).mModels,
+            model: &mut (*record).mModel,
+            texture: &mut (*record).mTexture,
+            shadow_model: &mut (*record).mShadowModel,
+            shadow_texture: &mut (*record).mShadowTexture,
+            sounds: [&(*record).mSounds1, &(*record).mSounds2],
+        };
+        let result = edit(&mut view, parts);
+        (*record).mTurretParts = EePtrVec3::view(&mut parts.turrets);
+        (*record).mOrbitals = EePtrVec3::view(&mut parts.orbitals);
+        (*record).mWheels = EePtrVec3::view(&mut parts.wheels);
+        result
     }
 }
 
-fn gobj_add_turret(
-    object: *mut c_void,
-    position: &ee_base::math::types::Ge3DPoint,
-    at: &ee_base::math::types::GeTransformation,
-    model: ModelHandle,
-) {
-    let part = EeTurretPart { mPosition: *position, mTransformation: *at, mModel: Some(model) };
-    edit_parts(object, |parts| parts.turrets.push(Box::new(part)));
-}
-
-fn gobj_add_orbital(object: *mut c_void, model: ModelHandle) {
-    let mut orb = Box::new(EeOrbital { mModel: None, mSpeed: 0.0, mAngle: 0.0 });
-    crate::gamecpp::ro_misc::ee_gamecpp_ov_orbital_init(std::ptr::from_mut(orb.as_mut()).cast(), model);
-    edit_parts(object, |parts| parts.orbitals.push(orb));
-}
-
-fn gobj_add_wheel(object: *mut c_void, model: ModelHandle) -> bool {
-    let info = ee_render::gfx::effect_reads::model_info(Some(model));
-    if info.name.len() < 5 || !info.name[..5].eq_ignore_ascii_case(b"wheel") {
-        return false;
+impl PartSink for GraphicParts {
+    fn turret(
+        &mut self,
+        position: ee_base::math::types::Ge3DPoint,
+        at: &ee_base::math::types::GeTransformation,
+        model: ModelHandle,
+    ) {
+        let part = EeTurretPart { mPosition: position, mTransformation: *at, mModel: Some(model) };
+        self.turrets.push(Box::new(part));
     }
-    let radius = info.bounding_box(0).unwrap_or_default().height * 0.5;
-    let wheel = EeWheel { mModel: Some(model), mRadius: radius, mAngle: 0.0 };
-    edit_parts(object, |parts| parts.wheels.push(Box::new(wheel)));
-    true
+
+    fn orbital(&mut self, model: ModelHandle) {
+        let info = ee_render::gfx::effect_reads::model_info(Some(model));
+        let speed = ee_render::gfx::effect_orbit::orbital_speed(&info.name);
+        self.orbitals.push(Box::new(EeOrbital { mModel: Some(model), mSpeed: speed, mAngle: 0.0 }));
+    }
+
+    fn maybe_wheel(&mut self, model: ModelHandle) {
+        let info = ee_render::gfx::effect_reads::model_info(Some(model));
+        if info.name.len() < 5 || !info.name[..5].eq_ignore_ascii_case(b"wheel") {
+            return;
+        }
+        let radius = info.bounding_box(0).unwrap_or_default().height * 0.5;
+        self.wheels.push(Box::new(EeWheel { mModel: Some(model), mRadius: radius, mAngle: 0.0 }));
+    }
 }
 
-const GOBJ_HOST: ee_render::gfx::gobj_media::EeGfxGobjHost = ee_render::gfx::gobj_media::EeGfxGobjHost {
-    sound_load: gobj_sound_load,
-    sound_unload: gobj_sound_unload,
-    add_turret: gobj_add_turret,
-    add_orbital: gobj_add_orbital,
-    add_wheel: gobj_add_wheel,
-    clear_parts,
+const GOBJ_HOST: gobj_media::EeGfxGobjHost = gobj_media::EeGfxGobjHost {
+    sound_load: |sound| {
+        sound_load_media(sound);
+    },
+    sound_unload: |sound| {
+        sound_unload_media(sound);
+    },
     load_texture: crate::gamecpp::ro_models::load_animated,
     release_texture: crate::gamecpp::ro_models::release_loaded,
 };
@@ -370,20 +389,14 @@ fn graphic_load_step(object: *mut c_void) -> i32 {
     #[cfg(not(test))]
     {
         let data_path = crate::gamecpp::globals::get!(gDataPath);
-        // SAFETY: the game's preferences
-        unsafe {
-            let pixel_depth = *(crate::gamecpp::global_objects::gTexturePixelDepth.0 as *const u32);
-            let mip_levels_to_drop = *(crate::gamecpp::global_objects::gTextureMipLevelsToDrop.0 as *const u32);
-            let trilinear = *(crate::gamecpp::global_objects::gTrilinearFilter.0 as *const bool);
-            let load = ee_render::gfx::gobj_media::EeGfxGobjLoad {
-                data_path,
-                pixel_depth,
-                mip_levels_to_drop,
-                trilinear,
-                host: &GOBJ_HOST,
-            };
-            ee_render::gfx::gobj_media::ee_gfx_gobj_load(object, &load)
-        }
+        let load = crate::gamecpp::global_objects::with_pref(|p| gobj_media::EeGfxGobjLoad {
+            data_path,
+            pixel_depth: p.mTextureBitDepth as u32,
+            mip_levels_to_drop: p.mMIPLevelsToDrop as u32,
+            trilinear: p.mTrilinearFilter,
+            host: &GOBJ_HOST,
+        });
+        edit_graphic(object, |view, parts| gobj_media::ee_gfx_gobj_load(view, parts, &load))
     }
     #[cfg(test)]
     {
@@ -393,8 +406,10 @@ fn graphic_load_step(object: *mut c_void) -> i32 {
 }
 
 fn graphic_unload_step(object: *mut c_void) -> bool {
-    // SAFETY: a live `EeGameGraphicObject`
-    unsafe { ee_render::gfx::gobj_media::ee_gfx_gobj_unload(object, &GOBJ_HOST) };
+    edit_graphic(object, |view, parts| {
+        gobj_media::ee_gfx_gobj_unload(view, &GOBJ_HOST);
+        *parts = GraphicParts::default();
+    });
     true
 }
 
@@ -1023,11 +1038,6 @@ fn graphic_name_slot(obj: &mut EeGameGraphicObject, slot: usize) -> &mut *mut c_
         s if s & 1 == 0 => &mut obj.mTextureNames[(s - 2) / 2],
         s => &mut obj.mModelNames[(s - 2) / 2],
     }
-}
-
-/// Release the graphic's part allocations and clear all renderer views.
-pub fn clear_parts(object: *mut c_void) {
-    edit_parts(object, |parts| *parts = GraphicParts::default());
 }
 
 // ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)

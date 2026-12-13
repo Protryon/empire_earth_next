@@ -92,17 +92,17 @@ fn host(_obj: *mut c_void, op: EeWonEeXferOp, a: isize, b: isize, c: isize) -> i
 
 const MUSIC_HOST: isize = 0x5100;
 
-unsafe extern "C" fn sound_host(obj: *mut c_void, op: EeWonEeSoundOp, a: isize) -> isize {
+fn sound_host(obj: isize, op: EeWonEeSoundOp, a: isize, path: &[u8]) -> isize {
     if op == EeWonEeSoundOp::Load {
-        return expect(&format!("sop 8 '{}' = ", cstr(a))).parse().unwrap();
+        return expect(&format!("sop 8 '{}' = ", String::from_utf8_lossy(path))).parse().unwrap();
     }
     // The original trace records the music manager availability check as
     // HasUiManager (1). Today the sound manager owns music as well as effects.
-    let recorded_op = match (obj as isize, op) {
+    let recorded_op = match (obj, op) {
         (MUSIC_HOST, EeWonEeSoundOp::HasSoundManager) => 1,
         _ => op as u32,
     };
-    expect(&format!("sop {recorded_op} {} {a} = ", obj as isize)).parse().unwrap()
+    expect(&format!("sop {recorded_op} {} {a} = ", obj)).parse().unwrap()
 }
 
 fn replay(head: &str, lines: &[String]) {
@@ -120,8 +120,8 @@ fn replay(head: &str, lines: &[String]) {
     let x = register_xfer(transfer);
     R.with(|r| r.borrow_mut().xfer = x as usize);
     let s = EeWonEeXferSend::new(0x7100 as *mut c_void, Some(host), send_path.as_bytes());
-    let music = ee_won_eesound_new(MUSIC_HOST as *mut c_void, EeWonEeSoundKind::Music, Some(sound_host), 0);
-    let effect = ee_won_eesound_new(0x5200 as *mut c_void, EeWonEeSoundKind::Effect, Some(sound_host), sample as u32);
+    let music = EeWonEeSound::new(MUSIC_HOST, EeWonEeSoundKind::Music, Some(sound_host), 0);
+    let effect = EeWonEeSound::new(0x5200, EeWonEeSoundKind::Effect, Some(sound_host), sample as u32);
     loop {
         let line = R.with(|r| {
             let r = r.borrow();
@@ -137,21 +137,45 @@ fn replay(head: &str, lines: &[String]) {
         let v: Vec<isize> = line[5..head_end].split(' ').map(|t| t.parse().unwrap()).collect();
         let text = if head_end < line.len() { line[head_end + 2..line.len() - 1].to_string() } else { String::new() };
         let (what, call, a, b) = (v[0], v[1] as u32, v[2], v[3]);
-        // SAFETY: the sequence's live objects; the enums' discriminants are the recorded ones
-        let r = unsafe {
-            match what {
-                0 if call == EeWonEeXferCall::SetPath as u32 => {
-                    ee_won_eexfer_call(x, EeWonEeXferCall::SetPath, text.as_ptr() as isize, text.len() as isize)
-                }
-                0 => ee_won_eexfer_call(x, std::mem::transmute::<u32, EeWonEeXferCall>(call), a, b),
-                1 => s.call(std::mem::transmute::<u32, EeWonEeXferSendCall>(call)) as isize,
-                2 => ee_won_eesound_call(music, std::mem::transmute::<u32, EeWonEeSoundCall>(call), a),
-                3 => ee_won_eesound_call(effect, std::mem::transmute::<u32, EeWonEeSoundCall>(call), a),
-                _ => {
-                    let p = format!("{text}\0");
-                    ee_won_eesound_load(Some(sound_host), p.as_ptr()) as isize
+        // Reject unknown calls in the trace before dispatching an operation.
+        let r = match what {
+            0 => {
+                use EeWonEeXferCall::*;
+                let op = [
+                    SetPath,
+                    SetFileInfo,
+                    IsFileHere,
+                    Serve,
+                    Stop,
+                    CloseClients,
+                    Download,
+                    OnClientClosed,
+                    OnClientAccepted,
+                    OnProgress,
+                    OnFileReceived,
+                    Field,
+                ]
+                .into_iter()
+                .find(|&op| op as u32 == call)
+                .expect("transfer call");
+                if op == SetPath {
+                    ee_won_eexfer_call(x, op, text.as_ptr() as isize, text.len() as isize)
+                } else {
+                    ee_won_eexfer_call(x, op, a, b)
                 }
             }
+            1 => {
+                use EeWonEeXferSendCall::*;
+                let op = [Start, Continue, Cleanup].into_iter().find(|&op| op as u32 == call).expect("send call");
+                s.call(op) as isize
+            }
+            2 | 3 => {
+                use EeWonEeSoundCall::*;
+                let op = [Play, Stop, Resume, Field].into_iter().find(|&op| op as u32 == call).expect("sound call");
+                let sound = if what == 2 { &music } else { &effect };
+                sound.call(op, a)
+            }
+            _ => ee_won_eesound_load(Some(sound_host), text.as_bytes()) as isize,
         };
         assert_eq!(expect("ret "), "", "ret");
         let want = R.with(|rr| rr.borrow().trace.last().cloned().unwrap());
@@ -159,10 +183,8 @@ fn replay(head: &str, lines: &[String]) {
     }
     ee_won_eexfer_free(x);
     drop(s);
-    unsafe {
-        ee_won_eesound_free(music);
-        ee_won_eesound_free(effect);
-    }
+    drop(music);
+    drop(effect);
     let refs: Vec<String> =
         R.with(|r| r.borrow().refs.iter().filter(|(_, n)| **n != 0).map(|(p, n)| format!("refs {p} {n}")).collect());
     for line in refs {

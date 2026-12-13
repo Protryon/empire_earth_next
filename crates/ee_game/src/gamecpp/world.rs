@@ -1011,9 +1011,9 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     progress(26);
     super::ts_lock(sf(st).mLock as P).read_unlock(&ee_base::ts::PlatHost);
-    super::music_set_intensity(1);
+    super::music_io::request_intensity(1);
     #[cfg(not(test))]
-    super::music_io::request_start(super::globals::get!(gMusicManager));
+    super::music_io::request_start();
     super::ambient_io::game_set_enabled_by_preference();
     super::ambient_io::game_restart();
     super::graphics_release_scene();
@@ -1701,19 +1701,15 @@ pub fn ee_gamecpp_world_player_by_slot(w: *mut c_void, slot: u8) -> *mut c_void 
     std::ptr::null_mut()
 }
 
-/// EEWorld::ScreenToWorld: a screen point on the orthographic view plane (y 0) around the viewport's centre.
-///
-/// # Safety
-/// `point` is two floats, `out` three.
-pub unsafe fn ee_gamecpp_world_screen_to_world(point: *const [f32; 2], out: *mut [f32; 3]) {
-    let vp = super::rast::game_viewport_ref();
+/// Project the screen point onto the orthographic view plane. Both axes
+/// scale with the horizontal half-width, including on non-square displays.
+pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, py]: [f32; 2]) -> [f32; 3] {
     let scale = 1.0f32 / vp.half_width;
-    let ortho = (*super::rast::game_viewport()).orthographic_rectangle;
+    let ortho = vp.orthographic_rectangle;
     let size = (ortho.right - ortho.left) * 0.5;
-    let (px, py) = ((*point)[0], (*point)[1]);
     let x = (px - vp.x_center) * scale;
     let y = (py - vp.y_center) * scale;
-    *out = [x * size, 0.0, -(y * size)];
+    [x * size, 0.0, -(y * size)]
 }
 
 /// EEWorld's resource users (the C++'s `mResourceUsers`, +0x9a4): a resource unit's gatherer count by the unit's
@@ -1774,6 +1770,25 @@ fn ui_post_pause_information(paused: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screen_projection_centers_the_view_and_inverts_vertical_motion() {
+        let vp = ee_render::geval::viewport::GeViewport {
+            x_center: 512.0,
+            y_center: 384.0,
+            half_width: 512.0,
+            orthographic_rectangle: ee_base::math::types::GeRectangle {
+                left: -16.0,
+                right: 48.0,
+                top: -8.0,
+                bottom: 8.0,
+            },
+            ..Default::default()
+        };
+        assert_eq!(screen_to_world(&vp, [512.0, 384.0]), [0.0; 3]);
+        assert_eq!(screen_to_world(&vp, [256.0, 128.0]), [-16.0, 0.0, 16.0]);
+        assert_eq!(screen_to_world(&vp, [1024.0, 768.0]), [32.0, 0.0, -24.0]);
+    }
 
     #[test]
     fn resource_users_count_as_the_cpp_map_did() {

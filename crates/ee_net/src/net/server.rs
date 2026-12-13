@@ -161,21 +161,9 @@ pub trait ServerHost: QHost {
     /// Optional cleanup hook after broadcasting an exported message (used by golden replay tests).
     fn bytes_free(&self) {}
     /// `NEMessageManager` xfer send with raw block slice
-    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        self.mm(EeNetMmOp::XferSend, slot as usize, status as usize, data.as_ptr() as usize, data.len()) != 0
-    }
-    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
-        let r = self.mm(EeNetMmOp::FileRead, f, buf.as_mut_ptr() as usize, 0, 0);
-        (r >= 0).then_some(r as u32)
-    }
-    fn mm_file_name(&self, f: usize) -> Vec<u8> {
-        let mut buf = [0u8; 512];
-        let n = self.mm(EeNetMmOp::FileName, f, buf.as_mut_ptr() as usize, buf.len(), 0);
-        if n <= 0 {
-            return Vec::new();
-        }
-        buf[..(n as usize).min(buf.len())].to_vec()
-    }
+    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool;
+    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32>;
+    fn mm_file_name(&self, f: usize) -> Vec<u8>;
 
     // the C++ class's virtual members (the game's EEServer)
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);

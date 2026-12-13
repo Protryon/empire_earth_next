@@ -1159,7 +1159,7 @@ fn music_volume(v: f32) -> isize {
 /// The lobby's sounds' host (EELobbySound.cpp's ops; EELobbyGlueHost.cpp's until R6 WON lobby and network round 45):
 /// the sound manager's menu music and samples.
 #[cfg(not(test))]
-unsafe extern "C" fn sound_host(_: *mut c_void, op: ee_won_lobby::eesound::EeWonEeSoundOp, a: isize) -> isize {
+fn sound_host(_: isize, op: ee_won_lobby::eesound::EeWonEeSoundOp, a: isize, name: &[u8]) -> isize {
     use crate::gamecpp::globals::{get, have};
     use ee_audio::sound::managerobj as sm;
     use ee_won_lobby::eesound::EeWonEeSoundOp as S;
@@ -1177,10 +1177,7 @@ unsafe extern "C" fn sound_host(_: *mut c_void, op: ee_won_lobby::eesound::EeWon
             sm::ee_sound_manager_stop(m(), a as u32, false);
             0
         }
-        S::Load => {
-            let name = std::ffi::CStr::from_ptr(a as *const std::ffi::c_char).to_bytes();
-            sm::ee_sound_manager_load(m(), name, 0, 1) as isize
-        }
+        S::Load => sm::ee_sound_manager_load(m(), name, 0, 1) as isize,
     }
 }
 

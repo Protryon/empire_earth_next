@@ -256,8 +256,8 @@ pub fn ee_screens_cb_free_civilization() {
 }
 
 /// A question's Yes (`EE_SCREENS_CBW_ANSWER_*`) with its form.
-pub fn ee_screens_cb_answer(which: i64, form: *mut c_void) {
-    civ_whole::answer(&mut Host, which, form as usize)
+pub fn ee_screens_cb_answer(which: i64, form: usize) {
+    civ_whole::answer(&mut Host, which, form)
 }
 
 /// TEST ONLY (the builder's gate, `EESimCivBuilder.cpp`): the edited civilization: 0 its kind (0 none, 1 an edit,

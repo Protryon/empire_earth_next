@@ -417,80 +417,71 @@ pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
 
 // ---- the campaign editor and campaign selector file lists
 
-use ee_base::fs::path_obj::{list_names_of, EeFsNameList};
+use ee_base::fs::path_obj::{EeFsNameList, EeFsPath};
 use std::cell::RefCell;
 
-/// FSPath owns the search directories. Each screen owns its ordered result on the UI thread.
-struct FileNames(EeFsNameList);
-
-impl FileNames {
-    const fn new() -> Self {
-        Self(EeFsNameList { names: core::ptr::null_mut() })
-    }
-
-    fn list_with_extension(&mut self, path: *const c_void, extension: *mut c_void) {
-        let ext = EeUStringObj { rec: g_ustring(extension) };
-        let mut pattern = b"*".to_vec();
-        pattern.extend_from_slice(ext.bytes());
-        pattern.push(0);
-        // SAFETY: the screen keeps its path live until listing finishes. The pattern is NUL-terminated.
-        unsafe { list_names_of(path, pattern.as_ptr().cast::<c_char>(), &mut self.0) };
-    }
-
-    fn out_name(&self, index: u32, out: EeScreensShimOut) {
-        out.0.extend_from_slice(self.0.names()[index as usize].as_bytes());
-    }
-}
-
-impl Drop for FileNames {
-    fn drop(&mut self) {
-        self.0.clear();
-    }
-}
-
 thread_local! {
-    static EDITOR_FILES: RefCell<FileNames> = const { RefCell::new(FileNames::new()) };
-    static CAMPAIGN_FILES: RefCell<FileNames> = const { RefCell::new(FileNames::new()) };
+    static EDITOR_FILES: RefCell<EeFsNameList> = const { RefCell::new(EeFsNameList::new()) };
+    static CAMPAIGN_FILES: RefCell<EeFsNameList> = const { RefCell::new(EeFsNameList::new()) };
+}
+
+/// Each enumeration replaces the previous result, including on an empty path.
+fn list_with_extension(path: &EeFsPath, extension: &[u8], files: &mut EeFsNameList) {
+    let mut pattern = b"*".to_vec();
+    pattern.extend(extension.iter().copied().take_while(|&b| b != 0));
+    let pattern = std::ffi::CString::new(pattern).expect("extension ends before its first NUL");
+    files.clear();
+    path.list_into(&pattern, files);
 }
 
 pub(crate) fn cem_files_clear() {
-    EDITOR_FILES.with_borrow_mut(|files| files.0.clear());
+    EDITOR_FILES.with_borrow_mut(EeFsNameList::clear);
 }
 
 pub(crate) fn cem_list_scenario_files() {
-    let path = values::CAMPAIGN_EDITOR_PATHS[1].get() as *const c_void;
-    EDITOR_FILES.with_borrow_mut(|files| files.list_with_extension(path, gobj::gScenarioExtension.as_mut_ptr().cast()));
+    let mut ext = Vec::new();
+    scenario_extension(EeScreensShimOut::of(&mut ext));
+    values::with_campaign_path(1, |path| EDITOR_FILES.with_borrow_mut(|files| list_with_extension(path, &ext, files)));
 }
 
 pub(crate) fn cem_list_campaign_files() {
-    let path = values::CAMPAIGN_EDITOR_PATHS[0].get() as *const c_void;
-    EDITOR_FILES.with_borrow_mut(|files| files.list_with_extension(path, gobj::gCampaignExtension.as_mut_ptr().cast()));
+    let mut ext = Vec::new();
+    campaign_extension(EeScreensShimOut::of(&mut ext));
+    values::with_campaign_path(0, |path| EDITOR_FILES.with_borrow_mut(|files| list_with_extension(path, &ext, files)));
 }
 
 pub(crate) fn cem_file_count() -> u32 {
-    EDITOR_FILES.with_borrow(|files| files.0.names().len() as u32)
+    EDITOR_FILES.with_borrow(|files| files.names().len() as u32)
 }
 
-pub(crate) fn cem_file_name(index: u32, o: EeScreensShimOut) {
-    EDITOR_FILES.with_borrow(|files| files.out_name(index, o));
+pub(crate) fn cem_file_name(index: u32, out: EeScreensShimOut) {
+    EDITOR_FILES.with_borrow(|files| out.0.extend_from_slice(files.names()[index as usize].as_bytes()));
 }
 
 pub(crate) fn tt_cf_files_clear() {
-    CAMPAIGN_FILES.with_borrow_mut(|files| files.0.clear());
+    CAMPAIGN_FILES.with_borrow_mut(EeFsNameList::clear);
 }
 
 pub(crate) fn tt_cf_list_campaigns() {
-    let path = values::TEXT_PATH.get() as *const c_void;
-    CAMPAIGN_FILES
-        .with_borrow_mut(|files| files.list_with_extension(path, gobj::gCampaignExtension.as_mut_ptr().cast()));
+    let mut ext = Vec::new();
+    campaign_extension(EeScreensShimOut::of(&mut ext));
+    values::with_picker_path(|path| CAMPAIGN_FILES.with_borrow_mut(|files| list_with_extension(path, &ext, files)));
 }
 
 pub(crate) fn tt_lines_count() -> u32 {
-    CAMPAIGN_FILES.with_borrow(|files| files.0.names().len() as u32)
+    CAMPAIGN_FILES.with_borrow(|files| files.names().len() as u32)
 }
 
-pub(crate) fn tt_line(index: u32, o: EeScreensShimOut) {
-    CAMPAIGN_FILES.with_borrow(|files| files.out_name(index, o));
+pub(crate) fn tt_line(index: u32, out: EeScreensShimOut) {
+    CAMPAIGN_FILES.with_borrow(|files| out.0.extend_from_slice(files.names()[index as usize].as_bytes()));
+}
+
+#[test]
+fn listing_an_empty_path_replaces_stale_names() {
+    let mut files = EeFsNameList::new();
+    files.insert(c"previous.ssa");
+    list_with_extension(&EeFsPath::default(), b".ssa", &mut files);
+    assert!(files.names().is_empty());
 }
 
 #[test]
@@ -498,9 +489,9 @@ fn editor_and_campaign_lists_keep_separate_ordered_names_until_cleared() {
     cem_files_clear();
     tt_cf_files_clear();
     for name in [c"b", c"a", c"b"] {
-        EDITOR_FILES.with_borrow_mut(|files| files.0.insert(name));
+        EDITOR_FILES.with_borrow_mut(|files| files.insert(name));
     }
-    CAMPAIGN_FILES.with_borrow_mut(|files| files.0.insert(c"campaign"));
+    CAMPAIGN_FILES.with_borrow_mut(|files| files.insert(c"campaign"));
     assert_eq!(cem_file_count(), 2);
     let mut output = Vec::new();
     cem_file_name(0, EeScreensShimOut::of(&mut output));

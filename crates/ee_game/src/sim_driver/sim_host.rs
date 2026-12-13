@@ -9,7 +9,6 @@
 use crate::gamecpp as gc;
 use std::ffi::c_void;
 
-use ee_base::math::types::GeTransformation;
 use ee_sim::unit_ids::{EEUnitCategory, EEUnitTypeID};
 
 use crate::iced_ui::ScreenId;
@@ -627,7 +626,7 @@ fn missile_sweep() {
                 }
                 let mut start = super::sim_ops::location(a); // the unit's physical model's location
                 start.m[2][3] += 1.5;
-                h(O::ComplexSetLocation, m, &[&start as *const GeTransformation as i64]);
+                crate::gamecpp::gameops_direct::pw_cx_set_placement(m, &start);
                 crate::gamecpp::gameops_direct::cx_set_launcher_class(
                     m,
                     &[if launchers[k] != 0 { launchers[k] } else { crate::gamecpp::records::unit_class(a) } as i64],

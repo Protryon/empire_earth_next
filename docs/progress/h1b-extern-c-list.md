@@ -31,16 +31,12 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_game/src/fixture/poll.rs` | `present_hook` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/gamecpp/server_direct.rs` | `cancel_game_callback` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/preload.rs` | `load_game_error_done` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `glue_host` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `sound_host` | former C++ callback / host seam (only called by Rust) |
 
 #### `ee_base` (9)
 
 | File | Function | Note |
 | --- | --- | --- |
-| `ee_base/src/codec/ffi.rs` | `collect` | former C++ callback / host seam (only called by Rust) |
 | `ee_base/src/plat_core/string.rs` | `PlatMbsNInc` | former C++ `Plat*` seam (only called by Rust) |
 | `ee_base/src/plat_core/string.rs` | `PlatUtf8Decode` | former C++ `Plat*` seam (only called by Rust) |
 | `ee_base/src/plat_core/string.rs` | `PlatCp1252ByteOf` | former C++ `Plat*` seam (only called by Rust) |
@@ -53,15 +49,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 | File | Function | Note |
 | --- | --- | --- |
-| `ee_game/src/screens/dialog/request.rs` | `callback` | Rust dialog request test callback |
-| `ee_game/src/screens/civ_direct2.rs` | `cb_answer_write` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/civ_direct2.rs` | `cb_answer_delete` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/civ_direct2.rs` | `cb_answer_accept` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/editor_selt_direct.rs` | `main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
-| `ee_game/src/screens/question_answers_ffi.rs` | `boot_yes` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/question_answers_ffi.rs` | `boot_no` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/single_player_ffi.rs` | `ee_screens_join_restart_client` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/texts_calls.rs` | `sink` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 
 #### `ee_won_lobby` (19)
 

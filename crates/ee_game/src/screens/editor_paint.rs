@@ -150,8 +150,8 @@ fn level(
 
 #[cfg(not(test))]
 pub(crate) mod live {
+    use super::super::ui14a_direct::PaintActionOwner;
     use super::*;
-    use crate::gamecpp::OwnedPtr;
     use crate::screens::{
         editor_actions::SePaintKind,
         editor_form_ffi as editor,
@@ -162,11 +162,11 @@ pub(crate) mod live {
     };
     use std::sync::Mutex;
 
-    fn area(action: &OwnedPtr, [l, t, r, b]: [i32; 4]) -> bool {
-        Ffi.sh_paint_area(action.0, l, t, r, b) != 0
+    fn area(action: &PaintActionOwner, [l, t, r, b]: [i32; 4]) -> bool {
+        crate::screens::editor_actions_ffi::ee_screens_sea_paint_set_area(&action.paint, l, t, r, b) != 0
     }
-    fn post(action: &OwnedPtr) {
-        crate::screens::actions_ffi::ee_screens_actions_post(action.0 as _)
+    fn post(action: &PaintActionOwner) {
+        crate::screens::actions_ffi::ee_screens_actions_post(action.owner.0 as _)
     }
     fn bound(active: bool) {
         let (l, t, r, b) = if active {
@@ -182,7 +182,7 @@ pub(crate) mod live {
     }
 
     enum Drag {
-        Left(Stroke, OwnedPtr),
+        Left(Stroke, PaintActionOwner),
         Right(Grab),
     }
     #[derive(Default)]

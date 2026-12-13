@@ -7,8 +7,6 @@
 use ee_base::math::types::GeRectangle;
 use ee_render::ge::cppobj;
 
-use crate::screens::uit_direct::with_rec;
-
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
 /// The stored client size, or zero while the game window is absent.
@@ -128,8 +126,6 @@ pub(crate) fn view_bottom() -> f32 {
 
 // ---- the game UI manager's forms (`EEUIManager`'s record: ui_objects.rs)
 
-use crate::screens::main_form_fields::EeScreensMainFormFields as MfF;
-
 /// `gUIManager->GetMainGameForm()` (NULL before the manager).
 fn main_form() -> usize {
     crate::screens::ui_objects::main_game_form() as usize
@@ -148,7 +144,7 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
     if f == 0 {
         return 0;
     }
-    with_rec!(f, MAIN_FORM, MfF, |r| r.mHotKeyMode) as u32
+    super::main_form_fields::with_fields(f, |r| r.mHotKeyMode as u32).unwrap_or_default()
 }
 
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
@@ -192,7 +188,7 @@ pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
 macro_rules! mfb_release {
     ($($name:ident: $field:ident),*) => {$(
         pub(crate) fn $name(form: usize) {
-            drop(with_rec!(form, MAIN_FORM_OBJECTS, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| core::mem::take(&mut r.$field)))
+            drop(super::main_form_fields::with_objects(form, |r| core::mem::take(&mut r.$field)))
         }
     )*};
 }

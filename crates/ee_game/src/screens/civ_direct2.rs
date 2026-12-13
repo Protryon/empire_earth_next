@@ -505,34 +505,25 @@ pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {
     shim_out(out, &ee_data::text::quote_text(raw_bytes(&text)));
 }
 
-extern "C" fn cb_answer_write(form: *mut c_void) {
-    crate::screens::civ_whole_ffi::ee_screens_cb_answer(crate::screens::civ_whole::EE_SCREENS_CBW_ANSWER_WRITE, form);
-}
-extern "C" fn cb_answer_delete(form: *mut c_void) {
-    crate::screens::civ_whole_ffi::ee_screens_cb_answer(crate::screens::civ_whole::EE_SCREENS_CBW_ANSWER_DELETE, form);
-}
-extern "C" fn cb_answer_accept(form: *mut c_void) {
-    crate::screens::civ_whole_ffi::ee_screens_cb_answer(crate::screens::civ_whole::EE_SCREENS_CBW_ANSWER_ACCEPT, form);
-}
-
 pub(crate) fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) {
-    const ANSWERS: [crate::gamecpp::server_direct::Callback; 3] = [cb_answer_write, cb_answer_delete, cb_answer_accept];
+    use super::dialog::request::{Answer, Question, Request};
+    if answer > 2 {
+        return;
+    }
     let b = raw_bytes(&text);
-    let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
-    crate::gamecpp::server_direct::error_display(
-        crate::screens::dialog::EE_SCREENS_DIALOG_QUESTION,
-        &b[..end],
-        form as *mut c_void,
-        Some(ANSWERS[answer as usize]),
-        None,
+    let line = b.split(|&v| v == 0).next().unwrap_or_default();
+    let yes = Question::Civilization { which: i64::from(answer), form };
+    super::dialog_inputs_ffi::show(
+        super::dialog::EE_SCREENS_DIALOG_QUESTION,
+        Request::new(line.to_vec(), [Some(Answer::Question(yes)), None]),
         false,
     );
 }
 
 pub(crate) fn cbh_set_blink_flag(value: bool) {
-    if let Some(f) = crate::gamecpp::records::main_form() {
+    crate::gamecpp::records::with_main_form(|f| {
         f.mIsButtonBlinking = value;
-    }
+    });
 }
 
 pub(crate) fn cbh_players_clear() {

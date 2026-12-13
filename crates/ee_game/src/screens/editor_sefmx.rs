@@ -802,6 +802,12 @@ pub fn cpp(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     0
 }
 
+/// Copy the visible question while holding the resource buffer lock.
+pub(crate) fn question_text(text: &std::sync::Mutex<Vec<u8>>) -> Vec<u8> {
+    let bytes = text.lock().unwrap_or_else(|e| e.into_inner());
+    bytes.split(|&b| b == 0).next().unwrap_or_default().to_vec()
+}
+
 #[cfg(test)]
 #[path = "editor_sefmx_tests.rs"]
 mod tests;

@@ -760,44 +760,6 @@ pub(crate) fn set_tiles_handle(h: u64, tiles: &[Tile]) {
     }
 }
 
-/// Reads a `std::vector<EEUnit*>`'s handles by vector handle.
-pub(crate) fn units_of_handle(h: u64) -> Vec<u64> {
-    let n = (crate::host::game().ee_units_uu_host_units_len)(h) as usize;
-    let mut out = vec![0; n];
-    if n > 0 {
-        (crate::host::game().ee_units_uu_host_units_get)(h, &mut out);
-    }
-    out
-}
-
-/// Replaces a `std::vector<EEUnit*>`'s handles by vector handle.
-pub(crate) fn set_units_handle(h: u64, units: &[u64]) {
-    (crate::host::game().ee_units_uu_host_units_set)(h, units)
-}
-
-/// Reads a `std::vector<EEUnit*>` by handle, runs `f`, and writes the updated handles back.
-pub(crate) fn with_cpp_units<R>(h: u64, f: impl FnOnce(&mut Vec<u64>) -> R) -> R {
-    let mut units = units_of_handle(h);
-    let r = f(&mut units);
-    set_units_handle(h, &units);
-    r
-}
-
-/// A fresh, empty `std::vector<EEUnit*>` (its owner deletes it: [`units_vector_delete`]).
-pub fn units_vector_new() -> u64 {
-    (crate::host::game().ee_units_uu_host_units_new)()
-}
-
-/// Deletes a vector of [`units_vector_new`].
-pub fn units_vector_delete(v: u64) {
-    (crate::host::game().ee_units_uu_host_units_delete)(v)
-}
-
-/// `f` on a fresh `std::vector<EEUnit*>` holding `units` (a body's local list; deleted after).
-pub fn with_units_vector<R>(units: &[u64], f: impl FnOnce(u64) -> R) -> R {
-    let v = units_vector_new();
-    set_units_handle(v, units);
-    let r = f(v);
-    units_vector_delete(v);
-    r
-}
+pub(super) use super::unit_lists::{
+    edit_units, units_of_handle, units_vector_delete, units_vector_new, with_units_vector,
+};

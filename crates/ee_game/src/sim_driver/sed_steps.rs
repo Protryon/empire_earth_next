@@ -50,9 +50,7 @@ const SEA_PLACE_UNIT: u32 = 12;
 const SEA_MOVE_UNIT: u32 = 13;
 const SEA_DELETE_UNIT: u32 = 14;
 // the paints (kSEAPaint*)
-const PAINT_TERRAIN: i64 = 0;
-const PAINT_ELEVATION: i64 = 1;
-const PAINT_BULLDOZER: i64 = 2;
+use crate::screens::editor_actions::SePaintKind;
 // the messages (ee/EEMessageID.h)
 const MESSAGE_SELECT_UNIT: i64 = 0x48;
 const MESSAGE_ADD_UNIT_TO_SELECTED_GROUP: i64 = 0x49;
@@ -426,9 +424,8 @@ fn write_elevation_file(name: &str, width: i32, height: i32) {
         let file = x::spec_in(DIRECTORY);
         hs(O::SpecSetFile, file, &format!("{name}{extension}"));
         gc::spec_create(file);
-        let mut written: u32 = 0;
         if h(O::SpecOpenWrite, file, &[]) == 0 {
-            h(O::SpecWrite, file, &[bytes.as_ptr() as i64, bytes.len() as i64, &mut written as *mut u32 as i64]);
+            ee_base::fs::CppFile(file as *mut _).as_file_mut().write_bytes(bytes);
             crate::gamecpp::gameops_direct::file_close(file, &[], &[]);
         }
         gc::h(gc::O::FxFileSpecDelete, file, &[]);
@@ -436,13 +433,18 @@ fn write_elevation_file(name: &str, width: i32, height: i32) {
 }
 
 /// A paint action over an area, posted when it paints anything.
-fn paint(a: usize, area: [i32; 4]) {
-    if h(O::PaintSetArea, a, &area.map(|v| v as i64)) != 0 {
-        x::post_action(a);
+fn paint(kind: SePaintKind, area: [i32; 4]) {
+    #[cfg(not(test))]
+    {
+        let action = crate::screens::ui14a_direct::editor_paint(kind);
+        let [l, t, r, b] = area;
+        if crate::screens::editor_actions_ffi::ee_screens_sea_paint_set_area(&action.paint, l, t, r, b) != 0 {
+            x::post_action(action.owner.0);
+        }
     }
-    x::deref(a);
+    #[cfg(test)]
+    let _ = (kind, area);
 }
-
 /// The text of a word ('_' a space).
 fn spaced(word: Option<&String>) -> String {
     word.map_or_else(String::new, |w| w.replace('_', " "))
@@ -492,11 +494,11 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
         "random" => Box::new(|_: &mut Vec<String>| x::deref(x::sea_new(SEA_RANDOM_MAP, 0, &[l(1), l(2)]))),
         "terrain" => Box::new(|_: &mut Vec<String>| {
             let color = h(O::TerrainColorType, 0, &[l(1) as i64]);
-            let a = h(O::PaintNew, 0, &[PAINT_TERRAIN, l(1) as i64, color]) as usize;
+            let a = SePaintKind::Terrain { terrain: l(1), texture: color as i32 };
             paint(a, [l(2), l(3), l(4), l(5)]);
         }),
         "bulldoze" => Box::new(|_: &mut Vec<String>| {
-            let a = h(O::PaintNew, 0, &[PAINT_BULLDOZER, 0, 0]) as usize;
+            let a = SePaintKind::Bulldozer;
             paint(a, [l(1), l(2), l(3), l(4)]);
         }),
         "elevation" => Box::new(|_: &mut Vec<String>| {
@@ -507,7 +509,7 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
                 _ => ElevationTool::CliffPaths,
             };
             x::select_elevation_tool(tool);
-            let a = h(O::PaintNew, 0, &[PAINT_ELEVATION, l(2) as i8 as i64, 0]) as usize;
+            let a = SePaintKind::Elevation { level: l(2) as i8 };
             paint(a, [l(3), l(4), l(5), l(6)]);
         }),
         "area" => Box::new(|_: &mut Vec<String>| {
@@ -614,7 +616,7 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
             for k in 0..h(O::GhostCount, 0, &[]) {
                 let ghost = h(O::GhostAt, 0, &[k]) as usize;
                 let t = placed(f(3), l(1) as f32 + 0.5, l(2) as f32 + 0.5, tile_height(l(1), l(2)));
-                h(O::GhostSetTransformation, ghost, &[&t as *const GeTransformation as i64]);
+                ee_sim::units::obj_fields::with_ghost_mut(ghost as u64, |g| g.transformation = t);
                 ghost_set(ghost, |g| {
                     (g.mTileX, g.mTileY) = (l(1) as i32, l(2) as i32);
                     g.mCanPlace = true;
@@ -1875,17 +1877,17 @@ fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
             // terrainpaint L T R B: the paint area's CreatePaintAction over an area, posted
             use crate::screens::editor_terrain::PaintAction;
             let a = match x::terrain_paint() {
-                PaintAction::None => 0,
-                PaintAction::Terrain(t, c) => h(O::PaintNew, 0, &[PAINT_TERRAIN, t as i64, c as i64]) as usize,
-                PaintAction::Bulldozer => h(O::PaintNew, 0, &[PAINT_BULLDOZER, 0, 0]) as usize,
+                PaintAction::None => None,
+                PaintAction::Terrain(t, c) => Some(SePaintKind::Terrain { terrain: t, texture: c }),
+                PaintAction::Bulldozer => Some(SePaintKind::Bulldozer),
             };
             let centered = x::editor_snapshot().terrain_centered;
             out.push(format!(
                 "  paint {} centered={}",
-                if a != 0 { "action" } else { "none" },
+                if a.is_some() { "action" } else { "none" },
                 if centered { "1" } else { "0" }
             ));
-            if a != 0 {
+            if let Some(a) = a {
                 paint(a, [l(1), l(2), l(3), l(4)]);
             }
         }),

@@ -121,23 +121,35 @@ pub(crate) fn path_add_directory(path: usize, s: usize) {
     unsafe { (*path).add_directory(file.as_file().as_spec(), true) }
 }
 
-/// Only the campaign editor stores two paths. Larger indices select the last entry.
-pub(crate) fn campaign_path(index: u32) -> usize {
-    slots::CAMPAIGN_EDITOR_PATHS[index.min(1) as usize].get()
-}
-
 /// `new FSPath` (Rust-made since LLE/UI round 13: ee_base path_obj.rs `path_object_new`; freed by its kind).
 pub(crate) fn path_new() -> usize {
     path_obj::path_object_new() as usize
 }
-/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index] = new FSPath`.
+
 pub(crate) fn cem_path_new(index: u32) {
-    let path = path_new();
-    slots::CAMPAIGN_EDITOR_PATHS[index.min(1) as usize].set(path);
+    slots::with_campaign_path(index, |path| *path = EeFsPath::default());
 }
-/// `EEScratch<FSPath*>(kScratchTextPath) = new FSPath`.
+
 pub(crate) fn tt_cf_path_new() {
-    slots::TEXT_PATH.set(path_new());
+    slots::with_picker_path(|path| *path = EeFsPath::default());
+}
+
+pub(crate) fn cem_path_dereference(index: u32) {
+    cem_path_new(index);
+}
+
+pub(crate) fn tt_cf_path_dereference() {
+    tt_cf_path_new();
+}
+
+pub(crate) fn cem_path_add(index: u32) {
+    let file = CppFile(spec_slot(S::kScratchCampaignEditorDirectory).cast());
+    slots::with_campaign_path(index, |path| path.add_directory(file.as_file().as_spec(), true));
+}
+
+pub(crate) fn tt_cf_path_add() {
+    let file = CppFile(spec_slot(S::kScratchTextDirectory).cast());
+    slots::with_picker_path(|path| path.add_directory(file.as_file().as_spec(), true));
 }
 
 /// `new FSFileSpec` (made by the C++ calls table every path has: ee_base path_obj.rs `spec_object_new`).
@@ -178,14 +190,6 @@ pub(crate) fn lobby_header_delete() {
 pub(crate) fn remove_player_new(slot: u8) -> usize {
     crate::gamecpp::app_direct::remove_player_action(slot, false)
 }
-/// `EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot) = new EEGameOptionsPlayer`.
-pub(crate) fn lobby_boot_new() {
-    slots::LOBBY_BOOT.set(crate::gamecpp::h(crate::gamecpp::O::OptionsPlayerNew, 0, &[]) as usize);
-}
-/// `delete EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot)`.
-pub(crate) fn lobby_boot_delete() {
-    crate::gamecpp::h(crate::gamecpp::O::OptionsPlayerDelete, slots::LOBBY_BOOT.take(), &[]);
-}
 pub(super) static TEXT_PROGRESS: std::sync::Mutex<Option<crate::campaign::EeCampaignProgress>> =
     std::sync::Mutex::new(None);
 
@@ -195,26 +199,6 @@ pub(crate) fn tt_cs_progress_new() {
 
 pub(crate) fn tt_cs_progress_delete() {
     *TEXT_PROGRESS.lock().unwrap() = None;
-}
-
-/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index]->Dereference()`.
-pub(crate) fn cem_path_dereference(index: u32) {
-    crate::screens::obj_direct::ref_release(slots::CAMPAIGN_EDITOR_PATHS[index.min(1) as usize].take());
-}
-/// `EEScratch<FSPath*>(kScratchTextPath)->Dereference()`.
-pub(crate) fn tt_cf_path_dereference() {
-    crate::screens::obj_direct::ref_release(slots::TEXT_PATH.take());
-}
-/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index]->AddDirectory(EEScratch<FSFileSpec>(kScratchCampaignEditorDirectory), true)`.
-pub(crate) fn cem_path_add(index: u32) {
-    let path = campaign_path(index);
-    path_add_directory(path, spec_slot(S::kScratchCampaignEditorDirectory) as usize);
-}
-
-/// `EEScratch<FSPath*>(kScratchTextPath)->AddDirectory(EEScratch<FSFileSpec>(kScratchTextDirectory), true)`.
-pub(crate) fn tt_cf_path_add() {
-    let path = slots::TEXT_PATH.get();
-    path_add_directory(path, spec_slot(S::kScratchTextDirectory) as usize);
 }
 
 /// `gDataPath->FindFile(UString(file), *spec)`.

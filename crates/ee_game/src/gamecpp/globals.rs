@@ -223,7 +223,6 @@ ee_globals! {
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
     ptr gMiniMap = "?gMiniMap@@3PEAVEEMiniMap@@EA";
     ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
-    ptr gMusicManager = "?gMusicManager@@3PEAVEEMusicManager@@EA";
     ptr gMousePointer = "?gMousePointer@@3PEAVRTSMousePointer@@EA";
     ptr gGraphics = "?gGraphics@@3PEAVEEGraphics@@EA";
     ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
@@ -359,7 +358,8 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 95);
+        assert_eq!(NAMES.len(), 94);
+        assert!(!NAMES.iter().any(|(name, _)| *name == "gMusicManager"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gPhysicsAfterTickHook"));
         for (name, msvc) in NAMES {
             assert!(msvc.starts_with(&format!("?{name}@@3")), "{name}: {msvc}");

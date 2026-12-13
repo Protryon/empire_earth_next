@@ -15,8 +15,7 @@
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::gamecpp::{global_objects, records};
 use crate::screens::form_managers::with_sci_fields;
-use crate::screens::main_form_fields::EeScreensMainFormFields as MfF;
-use crate::screens::uit_direct::{with_mouse, with_options, with_rec, with_unit};
+use crate::screens::uit_direct::{with_mouse, with_options, with_unit};
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
 
@@ -275,7 +274,7 @@ pub(crate) fn sc_complex_mark_moved(complex: usize) {
 // ---- the scenario intro manager's flags (`SCI(m)`), the main game form's
 
 pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
-    with_rec!(form, MAIN_FORM, MfF, |r| r.mInfoBlinking = blinking)
+    super::main_form_fields::with_fields(form, |r| r.mInfoBlinking = blinking);
 }
 
 // ---- the scenario intro manager's open files (its record's `FSFileSpec*`s) (LLE/UI round 4, fork D)

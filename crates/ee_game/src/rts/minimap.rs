@@ -70,7 +70,7 @@ pub trait MiniMapGe {
     fn screen_create_surface(
         &mut self,
         screen: usize,
-        description: &mut ee_render::ge::texobj::EeGeSurfaceDescription,
+        description: &mut ee_render::dx7::api::SurfaceDescription,
         slot: &mut *mut c_void,
     ) -> i32;
     /// `inScreen->GetTextureManager()->MakeTexture(inSurface)`
@@ -108,19 +108,19 @@ fn description(
     depth: u32,
     volatility: u32,
     side: u32,
-) -> ee_render::ge::texobj::EeGeSurfaceDescription {
-    ee_render::ge::texobj::EeGeSurfaceDescription {
-        kind,
-        pixel_format: format,
-        surface_volatility: volatility,
-        width: side,
-        height: side,
+) -> ee_render::dx7::api::SurfaceDescription {
+    ee_render::dx7::api::SurfaceDescription {
+        mType: kind,
+        mPixelFormat: format,
+        mSurfaceVolatility: volatility,
+        mWidth: side,
+        mHeight: side,
         m14: 0,
-        mip_level_count: 0,
-        pixel_depth: depth,
-        is_3d_renderable: false,
-        is_transparency_enabled: false,
-        no_alpha: false,
+        mMipLevelCount: 0,
+        mPixelDepth: depth,
+        mIs3DRenderable: false,
+        mIsTransparencyEnabled: false,
+        mNoAlpha: false,
     }
 }
 
@@ -226,10 +226,10 @@ pub(crate) mod ffi {
         fn screen_create_surface(
             &mut self,
             screen: usize,
-            description: &mut ee_render::ge::texobj::EeGeSurfaceDescription,
+            description: &mut ee_render::dx7::api::SurfaceDescription,
             slot: &mut *mut c_void,
         ) -> i32 {
-            crate::rts::ge_direct::screen_create_surface(screen, core::ptr::from_mut(description).cast(), slot)
+            crate::rts::ge_direct::screen_create_surface(screen, description, slot)
         }
         fn make_texture(&mut self, screen: usize, surface: usize) -> usize {
             use ee_render::ge::texobj::{ee_ge_texman_make, EeGeTextureManager};
@@ -314,7 +314,7 @@ mod tests {
         fn screen_create_surface(
             &mut self,
             _: usize,
-            _: &mut ee_render::ge::texobj::EeGeSurfaceDescription,
+            _: &mut ee_render::dx7::api::SurfaceDescription,
             slot: &mut *mut c_void,
         ) -> i32 {
             self.calls.push("create".into());

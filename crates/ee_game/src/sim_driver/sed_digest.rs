@@ -105,17 +105,11 @@ fn chunk_list() -> Vec<usize> {
 /// its tag, length and hash. The header (the date, the time) is not written.
 pub fn save_digest(out: &mut Vec<String>) {
     for persistent in chunk_list() {
-        let chunk = h(O::ChunkNew, 0, &[]) as usize;
-        let file = h(O::MemNew, 0, &[0x400, 1, 1000]) as usize;
-        let mut result = h(O::ChunkSavePersistent, chunk, &[persistent as i64]);
-        if result == 0 {
-            result = h(O::ChunkSaveToFile, chunk, &[file as i64]);
-        }
-        let data = x::mem_bytes(file, 0, x::mem_length(file));
-        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, result, &data)));
-        gc::persistent::delete_handle(persistent as usize);
-        h(O::MemFree, file, &[]);
-        h(O::ChunkFree, chunk, &[]);
+        let mut chunk = gc::persist_save::Chunk::new();
+        let mut file = gc::persistent::MemFile::new(0x400, 1000);
+        let result = chunk.write_persistent(persistent, file.0);
+        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, result, file.contents())));
+        gc::persistent::delete_handle(persistent);
     }
 }
 
@@ -128,35 +122,33 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         gc::h(gc::O::FxFileSpecDelete, spec, &[]);
         return;
     }
-    let memory = h(O::MemNew, 0, &[1000, 1, 1]) as usize;
-    let header = gc::persist_parts::ee_gamecpp_hdr_new() as usize;
-    let result = h(O::MemLoad, memory, &[spec as i64]);
+    let mut file = gc::persistent::MemFile::new(1000, 1);
+    let memory = file.0;
+    let header = gc::persist_parts::Header::new();
+    let result = file.load(spec);
     crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
-        gc::persist_parts::ee_gamecpp_hdr_delete(header as *mut core::ffi::c_void);
-        h(O::MemFree, memory, &[]);
         gc::h(gc::O::FxFileSpecDelete, spec, &[]);
     };
     if result != 0
         || gc::persist_parts::ee_gamecpp_hdr_load(
-            header as *mut c_void,
+            header.0 as *mut c_void,
             core::ptr::with_exposed_provenance_mut::<c_void>(memory as usize),
         ) != 0
     {
         done(out, "  unreadable");
         return;
     }
-    let length = x::mem_length(memory);
+    let length = file.contents().len() as u32;
     for persistent in chunk_list() {
         let start = x::mem_position(memory);
-        let chunk = h(O::ChunkNew, 0, &[]) as usize;
-        let read = if (start as u32) < length { h(O::ChunkLoadFromFile, chunk, &[memory as i64]) } else { 9 };
+        let mut chunk = gc::persist_save::Chunk::new();
+        let read = if (start as u32) < length { chunk.load_from_file(memory) } else { 9 };
         let end = x::mem_position(memory);
-        let data = x::mem_bytes(memory, start as usize, end.wrapping_sub(start) as u32);
-        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, &data)));
+        let data = file.contents().get(start as usize..end as usize).unwrap_or_default();
+        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, data)));
         gc::persistent::delete_handle(persistent as usize);
-        h(O::ChunkFree, chunk, &[]);
     }
     let end = x::mem_position(memory);
     done(out, &format!("  rest {}", length.wrapping_sub(end as u32)));
@@ -489,12 +481,7 @@ pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
         crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         out.push(format!("  export {result}"));
         if x::hs(O::SpecFOpen, spec, "r") == 0 {
-            while let Some(mut line) = x::spec_gets(spec, 0x400) {
-                while matches!(line.last(), Some(b'\n' | b'\r')) {
-                    line.pop();
-                }
-                out.push(format!("  | {}", String::from_utf8_lossy(&line)));
-            }
+            append_export_lines(out, &x::spec_text(spec));
             crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
         }
         gc::h(gc::O::FxFileSpecDelete, spec, &[]);
@@ -1962,9 +1949,41 @@ pub fn head_of(text: &[u8], limit: usize) -> &[u8] {
     &text[..n]
 }
 
+/// Preserve the original 1024-byte fgets buffer. A newline counts toward
+/// the 1023-byte payload, even when it occupies a separate read.
+fn append_export_lines(out: &mut Vec<String>, text: &[u8]) {
+    for line in text.split_inclusive(|&b| b == b'\n') {
+        for chunk in line.chunks(1023) {
+            let chunk = chunk.split(|&b| b == 0).next().unwrap_or_default();
+            let end = chunk.iter().rposition(|&b| !matches!(b, b'\n' | b'\r')).map_or(0, |i| i + 1);
+            out.push(format!("  | {}", String::from_utf8_lossy(&chunk[..end])));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_lines_preserve_fgets_boundaries_and_c_string_termination() {
+        let mut out = Vec::new();
+        append_export_lines(&mut out, b"");
+        assert!(out.is_empty());
+        append_export_lines(&mut out, b"one\r\n\nfoo\0ignored\nlast");
+        assert_eq!(out, ["  | one", "  | ", "  | foo", "  | last"]);
+        for n in [1022, 1023] {
+            out.clear();
+            let text = "x".repeat(n);
+            append_export_lines(&mut out, format!("{text}\n").as_bytes());
+            assert_eq!(out[0], format!("  | {text}"));
+            if n == 1023 {
+                assert_eq!(out[1..], ["  | "]);
+            } else {
+                assert_eq!(out.len(), 1);
+            }
+        }
+    }
 
     #[test]
     fn effect_list_dump_tracks_visible_transfers_and_preserves_unresolved_targets() {

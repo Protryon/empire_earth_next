@@ -233,40 +233,24 @@ pub(crate) fn ui_open_main_game_form() {
     post(0x40d, crate::screens::ui_objects::main_game_form() as usize, 0);
 }
 
-/// The DisplayMessage callback after the host left (was EEClient.cpp's EECancelGameCallback; the form not read).
-extern "C" fn cancel_game_callback(_form: *mut c_void) {
-    ui_cancel_game();
-}
-
-/// `gUIManager->DisplayMessage(text, true, NULL, cancel ? the cancel-game callback : NULL, flag)`.
 pub(crate) fn display_message(text: &[u8], cancel: bool, flag: bool) {
     let text = text.split(|&b| b == 0).next().unwrap_or_default();
-    let callback: Option<Callback> = if cancel { Some(cancel_game_callback) } else { None };
-    error_display(crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE, text, core::ptr::null_mut(), callback, None, flag);
+    let handler: Option<fn(&[u8])> = if cancel { Some(|_| ui_cancel_game()) } else { None };
+    error_display(text, handler, flag);
 }
 
-/// A message box's callback (handed its data).
-pub(crate) type Callback = unsafe extern "C" fn(*mut c_void);
-
-/// A game message box of `kind` (`EE_SCREENS_DIALOG_*`; ee/EEUIManager.h's `EEUIFErrorDisplay` on gUIManager,
-/// centred, no close form) over the text's bytes: `gUIManager->DisplayMessage(text, true, data, first, flag)`,
-/// `DisplayQuestion(text, true, data, first, second)`.
-pub(crate) fn error_display(
-    kind: u32,
-    text: &[u8],
-    data: *mut c_void,
-    first: Option<Callback>,
-    second: Option<Callback>,
-    flag: bool,
-) {
+pub(crate) fn error_display(text: &[u8], handler: Option<fn(&[u8])>, flag: bool) {
     #[cfg(not(test))]
     {
-        use crate::screens::dialog::request::{Answer, Request};
-        let answers = [first, second].map(|cb| cb.map(|f| Answer::Call(f, core::sync::atomic::AtomicPtr::new(data))));
-        crate::screens::dialog_inputs_ffi::show(kind, Request::new(text.to_vec(), answers), flag);
+        use crate::screens::dialog::{
+            request::{Answer, Request},
+            EE_SCREENS_DIALOG_MESSAGE,
+        };
+        let req = Request::new(text.to_vec(), [handler.map(|f| Answer::Handler(f, Vec::new())), None]);
+        crate::screens::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, req, flag);
     }
     #[cfg(test)]
-    let _ = (kind, text, data, first, second, flag);
+    let _ = (text, handler, flag);
 }
 
 /// `gUIManager->GetFormByID(id)`.

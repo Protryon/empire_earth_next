@@ -169,12 +169,15 @@ fn the_lobby_start_and_boot() {
     // a computer slot's boot (4): both counts down (wrapping, as the unsigned chars)
     let mut f = Fake::default();
     f.answer("server_dynamic", &[50]).answer("won_info_humans", &[0]).answer("won_info_players", &[2]);
-    f.answer("lobby_boot", &[60]);
-    run(&mut f, EE_SCREENS_GAME_LE_BOOT_REFUSE, 4, 0, 0);
+    let mut p = crate::screens::lobby_form::LobbyPlayer::default();
+    p.r.kind = 4;
+    super::boot_refuse(&mut f, &p);
     assert_eq!(
         f.calls(),
-        "server_dynamic()\nwon_info_reset()\nwon_net()\nwon_info_humans()\nwon_info_set_humans(255)\n\
-         won_info_players()\nwon_info_set_players(1)\nlobby_boot()\nserver_refuse_boot(50)\nwon_net()"
+        format!(
+            "server_dynamic()\nwon_info_reset()\nwon_net()\nwon_info_humans()\nwon_info_set_humans(255)\n\
+         won_info_players()\nwon_info_set_players(1)\nserver_refuse_boot(50, {p:?})\nwon_net()"
+        )
     );
 }
 

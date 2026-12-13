@@ -38,7 +38,7 @@ impl<C: Cpp + ?Sized> AreaEffectHost for Host<'_, C> {
 }
 
 /// The effect's numbers (a copy).
-pub(super) fn fields(effect: usize) -> EeAreaEffectFields {
+pub(crate) fn fields(effect: usize) -> EeAreaEffectFields {
     EFFECTS.read(effect, |e| e.fields)
 }
 

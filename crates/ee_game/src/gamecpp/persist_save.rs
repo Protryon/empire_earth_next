@@ -129,8 +129,7 @@ fn fill_header(name: P, header: P, list: &[P]) {
             f.mPlayerNames.append_str(" ");
         }
     }
-    let date = super::persist_text::ee_gamecpp_date_text();
-    f.mDate.assign_bytes(super::cstr_bytes(date));
+    f.mDate.assign_bytes(&super::persist_text::date_text());
     let tags = super::persist_parts::hdr_tags(header);
     tags.clear();
     tags.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
@@ -223,14 +222,23 @@ pub(super) fn set_scenario(st: P, manager: P) {
 
 /// An `FSChunk` the save or the load uses (player/tech round 11: its Rust state alone, was a C++ `new FSChunk` and a
 /// `std::vector<FSChunk>`), its data freed when it goes.
-struct Chunk(ee_base::fs::EeFsChunk);
+pub(crate) struct Chunk(ee_base::fs::EeFsChunk);
 
 impl Chunk {
-    fn new() -> Chunk {
+    pub(crate) fn new() -> Chunk {
         Chunk(ee_base::fs::EeFsChunk::new())
     }
+    /// Serialize one persistent from the save list and write its chunk only on success.
+    pub(crate) fn write_persistent(&mut self, item: P, file: P) -> i64 {
+        let result = exec_ps(PsCmd::ChunkSave(&mut self.0, major() as u32, minor() as u32, item));
+        if result != PF_OK {
+            return result;
+        }
+        self.0.save_to_file(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64
+    }
+
     /// `LoadChunkFromFile(file)`.
-    fn load_from_file(&mut self, file: P) -> i64 {
+    pub(crate) fn load_from_file(&mut self, file: P) -> i64 {
         self.0.load_from_file(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64
     }
 }
@@ -239,9 +247,7 @@ enum PsCmd<'a> {
     ChunkFree(&'a mut ee_base::fs::EeFsChunk),
     ChunkSave(&'a mut ee_base::fs::EeFsChunk, u32, u32, P),
     ChunkLoad(&'a mut ee_base::fs::EeFsChunk, &'a mut *mut c_void),
-    FileName(P, &'a mut *const std::ffi::c_char),
     FindFile(*mut c_void, *const std::ffi::c_char, &'a mut *mut c_void),
-    SaveTextName(*const std::ffi::c_char, u32, &'a mut *const std::ffi::c_char),
     #[cfg(not(test))]
     DeleteFile(&'a [u8]),
 }
@@ -258,15 +264,7 @@ fn exec_ps(cmd: PsCmd<'_>) -> i64 {
                 ee_base::fs::cppobj::ee_fs_chunk_save_persistent(c, maj, min, item as *mut c_void) as i64
             }
             PsCmd::ChunkLoad(c, out) => ee_base::fs::cppobj::ee_fs_chunk_load_persistent(c, out) as i64,
-            PsCmd::FileName(file, out) => {
-                *out = ee_base::fs::cppfile::file_name(file as *mut c_void);
-                0
-            }
             PsCmd::FindFile(path, text, spec) => ee_base::fs::path_obj::path_find_file_status(path, text, spec) as i64,
-            PsCmd::SaveTextName(s, len, out) => {
-                *out = super::persist_text::ee_gamecpp_save_text_name(s, len, true);
-                0
-            }
             #[cfg(not(test))]
             PsCmd::DeleteFile(path) => {
                 if plat::PlatDeleteFile(path.as_ptr().cast()) == 0 {
@@ -296,12 +294,7 @@ fn write_chunks(list: &mut Vec<P>, file: P) -> i64 {
     let mut chunks: Vec<Chunk> = list.iter().map(|_| Chunk::new()).collect();
     let mut r = PF_OK;
     for (chunk, &item) in chunks.iter_mut().zip(list.iter()) {
-        // SAFETY: the chunk's own state, a live persistent of the list (the prototypes registered kFSCppCalls)
-        r = exec_ps(PsCmd::ChunkSave(&mut chunk.0, major() as u32, minor() as u32, item));
-        if r != PF_OK {
-            break;
-        }
-        r = chunk.0.save_to_file(&mut ee_base::fs::CppFile(file as *mut c_void)) as i64;
+        r = chunk.write_persistent(item, file);
         if r != PF_OK {
             break;
         }
@@ -538,12 +531,10 @@ fn load_into_game(file: P, reload: bool, state: P) -> i64 {
 fn save_to_file(file: P, time: u32) -> i64 {
     let mut memory = super::persistent::MemFile::new(0x400, 1000);
     let text_name = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
-    // GetSaveTextName(file's name, true)
-    let name = &super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).file;
-    let mut text = core::ptr::null();
-    exec_ps(PsCmd::SaveTextName(name.string(), name.length(), &mut text));
-    let bytes = super::cstr_bytes(text);
-    super::records::at_head_mut::<ee_base::ustring::EeUStringObj>(text_name.0, 0).assign_bytes(bytes);
+    // The header keeps the original filename. Copy it before changing the file spec.
+    let source = ee_base::fs::CppFile(file as *mut c_void);
+    super::records::at_head_mut::<ee_base::ustring::EeUStringObj>(text_name.0, 0)
+        .assign_bytes(source.file_name_bytes());
     delete_text_twin(file);
     let mut r = write_save(text_name.0, time, memory.0, memory.0);
     if r == PF_OK {
@@ -790,10 +781,8 @@ pub fn ee_gamecpp_ps_write_save(name: *const c_void, time: u32, file: *mut c_voi
 fn loader_load(state: P, file: P) -> bool {
     let mut memory = super::persistent::MemFile::new(1000, 1);
     let mut result = false;
-    // SAFETY: `file` is a live `FSFile*`
-    let mut name = core::ptr::null();
-    exec_ps(PsCmd::FileName(file, &mut name));
-    ee_sim::world::game_hooks::set_loading_scenario(super::persist_text::ee_gamecpp_is_scenario_file(name));
+    let source = ee_base::fs::CppFile(file as *mut c_void);
+    ee_sim::world::game_hooks::set_loading_scenario(super::persist_text::is_scenario_file(source.file_name_bytes()));
     if (Pf(file).is_open() || Pf(file).open(PS_READ) == PF_OK) && memory.load(file) == PF_OK {
         Pf(file).close();
         result = load_game(state, memory.0, memory.0);

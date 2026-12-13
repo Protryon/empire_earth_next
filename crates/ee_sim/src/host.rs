@@ -249,12 +249,6 @@ pub struct GameHost {
     pub ee_units_uh_host: fn(i32, u64, u64, i64, i64) -> i64,
     pub ee_units_upgrade_host: fn(i32) -> i32,
     pub ee_screens_aem_template_media: fn(usize, u64, bool),
-    /// a fresh `std::vector<EEUnit*>`, and its end
-    pub ee_units_uu_host_units_new: fn() -> u64,
-    pub ee_units_uu_host_units_delete: fn(u64),
-    pub ee_units_uu_host_units_len: fn(u64) -> u32,
-    pub ee_units_uu_host_units_get: fn(u64, &mut [u64]),
-    pub ee_units_uu_host_units_set: fn(u64, &[u64]),
     pub ee_units_uu_host_world: fn(i32, u64, u64, u64, i32, i32, f32) -> u64,
     pub ee_units_cu_host: fn(i32, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
     /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)

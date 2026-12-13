@@ -91,18 +91,17 @@ pub(crate) fn main_form_set_ui_state(state: i64) {
     let _ = state;
 }
 
-/// `group->Reset()` (the main group's `mReset`: the record at the object's address).
+/// Reset the panel only if the command group is still current.
 pub(crate) fn main_group_reset(group: P) {
-    // SAFETY: a live EEUIFMGMainGroup, whose record is its base at its address
-    super::records::at_head_mut::<crate::screens::main_form_fields::EeScreensMainGroupFields>(group, 0).mReset = true;
+    crate::screens::main_form_fields::with_group(group, |g| g.fields.mReset = true);
 }
 
 /// `gEEGameUI.mShowCommands(group, the group's shown unit)` (now direct to Rust `ee_screens_mg_show_commands`).
 pub(crate) fn game_ui_show_commands(group: P) {
     #[cfg(not(test))]
     {
-        let unit = crate::screens::main_group_ffi::selected_unit(group as *mut c_void);
-        crate::screens::main_group_calls::ffi::ee_screens_mg_show_commands(group, unit as usize);
+        let unit = crate::screens::main_group_ffi::selected_unit(group);
+        crate::screens::main_group_calls::ffi::ee_screens_mg_show_commands(group, unit);
     }
     #[cfg(test)]
     let _ = group;

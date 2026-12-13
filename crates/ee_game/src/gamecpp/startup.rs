@@ -618,8 +618,7 @@ pub(crate) fn set_game_view(input: GeRectangle) {
 /// EEInitializeThreads: the music manager, the mouse pointer, graphics, data preloading and physics threads; their
 /// shutdown registered.
 pub fn ee_gamecpp_startup_threads() {
-    super::app_direct_ops::new_music_manager();
-    verify(crate::gamecpp::globals::have!(gMusicManager), 2006);
+    super::music_io::create();
     crate::rts::mouse_pointer::create();
     verify(crate::gamecpp::globals::have!(gMousePointer), 2010);
     super::app_direct_ops::new_graphics();
@@ -702,10 +701,7 @@ fn video_mode_changed_text(mode: &ee_render::dx7::screen::VideoMode) -> String {
 
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
 pub fn ee_gamecpp_startup_stop_sounds() {
-    if crate::gamecpp::globals::have!(gMusicManager) {
-        // SAFETY: live music manager global
-        super::music_io::request_stop(super::globals::get!(gMusicManager));
-    }
+    super::music_io::request_stop();
     super::ambient_io::game_stop_sounds();
     super::ambient_io::game_set_enabled(false);
     ee_audio::sound::managerobj::ee_sound_manager_stop_all_one_shots(super::globals::get!(gSoundManager) as usize);
@@ -867,7 +863,7 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
     super::gfx_delete();
     crate::rts::mouse_pointer::shutdown();
     crate::rts::mouse_pointer::delete();
-    super::app_direct_ops::music_manager_delete();
+    super::music_io::shutdown();
     super::app_direct_ops::user_interface_delete();
     crate::gamecpp::sim_calls::picker_reset();
     crate::sim_world::set_enforce_guard(false);
@@ -1151,7 +1147,7 @@ fn mouse_load_current_screen() -> i64 {
     #[cfg(not(test))]
     {
         let sid = super::global_objects::with_pref(|p| p.mScreenID as u32);
-        let screen = crate::rts::ge_direct::rs(super::globals::get!(gRasterizer) as usize, sid).screen;
+        let screen = crate::rts::ge_direct::rs(super::globals::get!(gRasterizer) as usize, sid).screen_object();
         super::ro_views::ee_gamecpp_mo_load(super::globals::get!(gMouse), screen) as i64
     }
     #[cfg(test)]
@@ -1606,29 +1602,6 @@ pub fn ee_gamecpp_startup_delete_database(_shutdown: bool) {
     crate::gamecpp::calamity_objects::calamity_manager_forget();
 }
 
-/// EELoadSound (was Empire Earth.cpp's; ee/EmpireEarth.h declares it): a .wav or .mp3 sound loaded and started (a
-/// bare name tries .wav, then .mp3), registered as a one-shot when asked; the sample and the instance, -1 on
-/// failure. Exported under the C++ function's symbol (MSVC's on Windows, Itanium's elsewhere: `const UString&`,
-/// `unsigned long`, `unsigned long&` x 2, `unsigned long`), so the C++ callers call it as before.
-///
-/// # Safety
-/// `name` is a UString, `sample` and `instance` the caller's.
-/// cbindgen:ignore
-#[cfg_attr(windows, export_name = "?EELoadSound@@YAXAEBVUString@@KAEAK1K@Z")]
-#[cfg_attr(not(windows), export_name = "_Z11EELoadSoundRK7UStringmRmS2_m")]
-pub unsafe fn ee_gamecpp_startup_load_sound(
-    name: *const ee_base::ustring::EeUStringObj,
-    kind: u32,
-    sample: *mut u32,
-    instance: *mut u32,
-    flag: u32,
-) {
-    // The two C++ output references may alias. Store the results in order.
-    let (s, i) = play_sound((&*name).bytes(), SoundCategory(kind), flag as u8 == 1);
-    *sample = s;
-    *instance = i;
-}
-
 /// Keep the original path bytes, including non-UTF8 game asset names.
 fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
     let name = name.split(|&b| b == 0).next().unwrap_or_default();
@@ -1647,34 +1620,40 @@ fn try_sound_names(name: &[u8], mut play: impl FnMut(&[u8]) -> Option<(u32, u32)
     None
 }
 
-struct SoundCategory(u32);
+/// Load one candidate. Playback failure must release this exact sample
+/// before the next extension is tried.
+fn start_sample(sample: u32, play: impl FnOnce(u32) -> u32, unload: impl FnOnce(u32)) -> Option<(u32, u32)> {
+    if sample == u32::MAX {
+        return None;
+    }
+    let instance = play(sample);
+    if instance == u32::MAX {
+        unload(sample);
+        return None;
+    }
+    Some((sample, instance))
+}
 
 /// UI, session and scenario effects share sound category 0x31.
 pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> (u32, u32) {
-    play_sound(name, SoundCategory(0x31), one_shot)
-}
-
-fn play_sound(name: &[u8], category: SoundCategory, one_shot: bool) -> (u32, u32) {
     use ee_audio::sound::managerobj::{
-        ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_register_one_shot,
+        ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_register_one_shot, ee_sound_manager_unload,
     };
     let sm = super::globals::get!(gSoundManager) as usize;
-    try_sound_names(name, |path| {
-        let s = ee_sound_manager_load(sm, path, category.0, 1);
-        if s == u32::MAX {
-            return None;
-        }
-        let i = ee_sound_manager_play(sm, s, 1.0, 0.0, 1.0, false);
-        if i == u32::MAX {
-            crate::gamecpp::gameops_direct::sound_unload_sample(0, &[s as i64], &[]);
-            return None;
-        }
-        if one_shot {
-            ee_sound_manager_register_one_shot(sm, s, i);
-        }
-        Some((s, i))
-    })
-    .unwrap_or((u32::MAX, u32::MAX))
+    let played = try_sound_names(name, |path| {
+        start_sample(
+            ee_sound_manager_load(sm, path, 0x31, 1),
+            |sample| ee_sound_manager_play(sm, sample, 1.0, 0.0, 1.0, false),
+            |sample| {
+                ee_sound_manager_unload(sm, sample);
+            },
+        )
+    });
+    let Some((sample, instance)) = played else { return (u32::MAX, u32::MAX) };
+    if one_shot {
+        ee_sound_manager_register_one_shot(sm, sample, instance);
+    }
+    (sample, instance)
 }
 
 #[cfg(test)]
@@ -1704,6 +1683,23 @@ mod tests {
             }),
             Some((2, 3))
         );
+    }
+
+    #[test]
+    fn failed_playback_releases_the_loaded_sample_before_fallback() {
+        let mut unloaded = Vec::new();
+        let played = try_sound_names(b"intro", |path| {
+            let sample = if path == b"intro.wav" {
+                17
+            } else {
+                assert_eq!(unloaded, [17]);
+                23
+            };
+            start_sample(sample, |s| if s == 17 { u32::MAX } else { 42 }, |s| unloaded.push(s))
+        });
+        assert_eq!(played, Some((23, 42)));
+        assert_eq!(unloaded, [17]);
+        assert_eq!(start_sample(u32::MAX, |_| unreachable!(), |_| unreachable!()), None);
     }
 
     #[test]

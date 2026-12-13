@@ -2,7 +2,7 @@
 //! [`answer`] returns None for statements handled by the remaining game host.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -247,9 +247,8 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
             _ if op == sex(EE_SCREENS_SEX_NEW_CENTER) => return Some(out(i, ga(EE_SCREENS_GA_CENTER_CAMERA))),
             _ if op == sex(EE_SCREENS_SEX_CENTER_UNIT) => {
                 let id = super::editor_form_ffi::selected_unit_id(i[0] as u32);
-                let unit = crate::rts::units::ee_rts_unit_resolve(id);
                 // SAFETY: the live EEARust p0's record
-                crate::screens::game_actions_ffi::ee_screens_ga_set_unit(&mut *actions::ga_fields(p[0]), unit);
+                crate::screens::game_actions_ffi::set_camera_unit(&mut *actions::ga_fields(p[0]), id);
             }
             _ if op == sex(EE_SCREENS_SEX_CENTER_LOCATION) => {
                 // SAFETY: the live EEARust p0's record
@@ -427,48 +426,25 @@ pub(crate) fn see_on(kind: u32, object: usize) -> usize {
 }
 
 /// Map table discovery, random seed and whole-map actions.
-pub(crate) fn sempx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+pub(crate) fn sempx(op: u32, i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_map::EE_SCREENS_SEMP_OP_TERRAIN_COUNT;
     use crate::screens::editor_tabsx::*;
     use crate::screens::editor_whole::{EE_SCREENS_SEW_BLANK_MAP, EE_SCREENS_SEW_RANDOM_MAP};
-    use ee_base::random::{ee_urandom_generate_int, EeURandom};
     let t = || super::editor_setnx::terrain(i[0] as u32 as usize);
-    unsafe {
-        match op {
-            EE_SCREENS_SEMP_OP_TERRAIN_COUNT => return Some(ee_data::db_tables::terrains().len() as i32),
-            EE_SCREENS_SEMPX_TERRAIN_EXISTS => return Some(t().is_some() as i32),
-            EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR => {
-                return Some(t().is_some_and(|row| crate::gamecpp::records::terrain(row.table).mIsInEditor) as i32)
-            }
-            EE_SCREENS_SEMPX_TERRAIN_ID => return t().map(|row| row.id),
-            EE_SCREENS_SEMPX_TERRAIN_NAME => {
-                return t().map(|row| crate::gamecpp::records::terrain(row.table).mNameID as i32)
-            }
-            EE_SCREENS_SEMPX_BLANK_MAP => {
-                Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0]))
-            }
-            EE_SCREENS_SEMPX_RANDOM_MAP => {
-                Ffi.action_dereference(sea_new(EE_SCREENS_SEW_RANDOM_MAP, [i[0], i[1], 0, 0]))
-            }
-            EE_SCREENS_SEMPX_RANDOM_NEW => {
-                // `URandomIntegers()`: seed 0 taken as 1, the generator's constants
-                let r = EeURandom { seed: 1, multiplier: 0x343fd, modulus: 0x8000_0000, increment: 0x269ec3 };
-                return Some(out(i, Box::into_raw(Box::new(r)) as usize));
-            }
-            // SAFETY: the generator RANDOM_NEW made
-            EE_SCREENS_SEMPX_RANDOM_SEED => (*(ptr::<EeURandom>(p[0]))).seed = ee_base::time::ee_time_get(),
-            EE_SCREENS_SEMPX_RANDOM_DRAW => {
-                // SAFETY: the generator RANDOM_NEW made
-                return Some({ ee_urandom_generate_int(ptr::<EeURandom>(p[0]), 0, 1_000_000) } as i32);
-            }
-            EE_SCREENS_SEMPX_RANDOM_DELETE => {
-                if p[0] != 0 {
-                    // SAFETY: the generator RANDOM_NEW made, deleted once
-                    drop(Box::from_raw(ptr::<EeURandom>(p[0])));
-                }
-            }
-            _ => return None,
+    match op {
+        EE_SCREENS_SEMP_OP_TERRAIN_COUNT => return Some(ee_data::db_tables::terrains().len() as i32),
+        EE_SCREENS_SEMPX_TERRAIN_EXISTS => return Some(t().is_some() as i32),
+        EE_SCREENS_SEMPX_TERRAIN_IN_EDITOR => {
+            return Some(t().is_some_and(|row| crate::gamecpp::records::terrain(row.table).mIsInEditor) as i32)
         }
+        EE_SCREENS_SEMPX_TERRAIN_ID => return t().map(|row| row.id),
+        EE_SCREENS_SEMPX_TERRAIN_NAME => {
+            return t().map(|row| crate::gamecpp::records::terrain(row.table).mNameID as i32)
+        }
+        EE_SCREENS_SEMPX_BLANK_MAP => Ffi.action_dereference(sea_new(EE_SCREENS_SEW_BLANK_MAP, [i[0], i[1], i[2], 0])),
+        EE_SCREENS_SEMPX_RANDOM_MAP => Ffi.action_dereference(sea_new(EE_SCREENS_SEW_RANDOM_MAP, [i[0], i[1], 0, 0])),
+        EE_SCREENS_SEMPX_RANDOM_DRAW => return Some(map_seed(ee_base::time::ee_time_get())),
+        _ => return None,
     }
     Some(0)
 }
@@ -512,12 +488,7 @@ fn get_string(id: i64, text: &Mutex<Vec<u8>>) {
     }
 }
 
-/// `gSefxText`'s bytes (NUL-terminated; they live until its next string): the editor's exit question
-/// (`EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT`, the C++'s).
-pub fn ee_screens_sefx_text() -> *const c_char {
-    let mut t = SEFX_TEXT.lock().unwrap_or_else(|e| e.into_inner());
-    if t.is_empty() {
-        t.push(0);
-    }
-    t.as_ptr().cast::<c_char>()
+/// Keep an owned copy while the dialog is displayed. The next string can replace the buffer.
+pub(crate) fn exit_question() -> Vec<u8> {
+    question_text(&SEFX_TEXT)
 }

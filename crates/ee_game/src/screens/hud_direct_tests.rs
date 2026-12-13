@@ -183,13 +183,7 @@ fn the_status_box_starts_with_no_assigned_attribute_slots() {
 fn replacing_a_group_preserves_only_in_flight_status_updates() {
     use crate::screens::main_form_fields::EEUIFMGMainGroup;
     use crate::screens::status_box::*;
-    let make_group = || {
-        Box::new(EEUIFMGMainGroup {
-            fields: Default::default(),
-            owner: core::ptr::null_mut(),
-            status: Default::default(),
-        })
-    };
+    let make_group = || Box::new(EEUIFMGMainGroup { fields: Default::default(), owner: 0, status: Default::default() });
     let mut group = make_group();
     let previous = std::sync::Arc::downgrade(&group.status);
     let mut fill = BoxCallHead::default();
@@ -238,22 +232,19 @@ fn the_status_box_fields_and_formats() {
 fn the_main_game_events_ops_on_the_form_record() {
     use crate::screens::main_form_fields::*;
     use crate::screens::main_game::*;
-    // Use the registered offset shared by the form-field tests, with real aligned fields.
-    #[repr(C)]
-    struct Fixture {
-        header: [u8; 0x40],
-        fields: EeScreensMainFormFields,
-    }
-    let mut object =
-        Fixture { header: [0; 0x40], fields: EeScreensMainFormFields { mUIState: 6, ..Default::default() } };
-    let form = core::ptr::from_mut(&mut object).cast();
-    ee_screens_main_form_fields(form, &mut object.fields);
+    let form = crate::screens::world_form::register_hud(crate::screens::world_form::FormSpec {
+        form_id: crate::iced_ui::FORM_MAIN_GAME,
+        ..Default::default()
+    });
+    with_fields(form as usize, |fields| fields.mUIState = 6);
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_UI_STATE, 0), Some(6));
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1), Some(0));
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CURRENT_GROUP, 3), Some(0));
-    assert!(object.fields.mIsCursorLocked);
-    assert_eq!(object.fields.mCurrentGroup, 3);
+    assert_eq!(with_fields(form as usize, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, 3)));
     // no form: the C++'s (never asked so); (the dialog test reads the world's views: a live game only)
     assert_eq!(main_game(core::ptr::null_mut(), EE_SCREENS_GAME_MG_UI_STATE, 0), None);
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0), None);
+    crate::screens::world_form::get(form).unwrap().unregister();
+    remove_objects(form as usize);
+    assert_eq!(main_game(form, EE_SCREENS_GAME_MG_UI_STATE, 0), None);
 }

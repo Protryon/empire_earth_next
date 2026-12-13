@@ -146,9 +146,9 @@ fn show_epoch_name(tree: P, epoch: Option<i64>) {
 
 /// `if (gUIManager->GetMainGameForm()) ...->mRefreshGroup = true`.
 fn refresh_group() {
-    if let Some(m) = crate::gamecpp::records::main_form() {
+    crate::gamecpp::records::with_main_form(|m| {
         m.mRefreshGroup = true;
-    }
+    });
 }
 
 /// `ESVERIFY_AT(false, line)` (EEPlayer.cpp's TkAssert).

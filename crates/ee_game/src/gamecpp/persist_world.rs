@@ -216,17 +216,21 @@ fn chat_log_io(_file: Pf, _save: bool) {}
 fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
     #[cfg(not(test))]
     {
-        let f = crate::gamecpp::records::main_form().expect("the main game form");
+        let (mut info, mut button) =
+            crate::gamecpp::records::with_main_form(|f| (f.mInfoBlinking, f.mIsButtonBlinking))
+                .expect("the main game form");
         if save {
-            crate::screens::hud_more_ffi::ee_screens_mff_save(f.mInfoBlinking, f.mIsButtonBlinking, file.0) as i32
+            crate::screens::hud_more_ffi::ee_screens_mff_save(info, button, file.0) as i32
         } else {
-            crate::screens::hud_more_ffi::ee_screens_mff_load(
-                &mut f.mInfoBlinking,
-                &mut f.mIsButtonBlinking,
+            let result = crate::screens::hud_more_ffi::ee_screens_mff_load(
+                &mut info,
+                &mut button,
                 major as u32,
                 minor as u32,
                 file.0,
-            ) as i32
+            );
+            crate::gamecpp::records::with_main_form(|f| (f.mInfoBlinking, f.mIsButtonBlinking) = (info, button));
+            result as i32
         }
     }
     #[cfg(test)]

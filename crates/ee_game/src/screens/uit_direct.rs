@@ -28,59 +28,7 @@ pub(crate) fn manager_unlock_for_copy() {
     crate::frame::leave();
 }
 
-/// Only these projections construct a record selector. Each selector fixes
-/// its payload type, so a call cannot pair an action offset with a form record.
-pub(crate) struct Rec<T>(fn(usize) -> *mut T);
-
-fn hud(address: usize) -> *mut u8 {
-    let form = ui(address);
-    // Only the HUD constructor registers this kind of form. Destruction
-    // callbacks run before unregistering it, while its records are still live.
-    #[cfg(not(test))]
-    assert!(super::world_form::get(form).is_some_and(|f| f.id() == crate::iced_ui::FORM_MAIN_GAME));
-    form.cast()
-}
-
-impl Rec<MfF> {
-    pub(crate) const MAIN_FORM: Self = Self(|address| {
-        hud(address).wrapping_add(core::mem::offset_of!(super::main_form_fields::RustMainGameForm, fields)).cast()
-    });
-}
-
-impl Rec<MfO> {
-    pub(crate) const MAIN_FORM_OBJECTS: Self = Self(|address| {
-        hud(address).wrapping_add(core::mem::offset_of!(super::main_form_fields::RustMainGameForm, objects)).cast()
-    });
-}
-
-impl Rec<GaF> {
-    pub(crate) const ACTION: Self = Self(super::actions::ga_fields);
-}
-
-impl Rec<ee_sim::units::group_obj::EeUnitsGroup> {
-    pub(crate) const SELECTED_GROUP: Self = Self(core::ptr::with_exposed_provenance_mut);
-}
-
-impl Rec<ee_base::ustring::EeUStringObj> {
-    pub(crate) const CLASS_NAME: Self =
-        Self(|address| ui(address).cast::<u8>().wrapping_add(ee_sim::world::UnitClass::NAME_REC_OFFSET).cast());
-}
-
-pub(crate) fn rec<T>(address: usize, selector: Rec<T>) -> *mut T {
-    (selector.0)(address)
-}
-
-/// `o`'s record of kind `$kind` read or written: `$e` over `r`.
-macro_rules! with_rec {
-    ($o:expr, $kind:ident, $t:ty, |$r:ident| $e:expr) => {{
-        let ptr = $crate::screens::uit_direct::rec::<$t>($o, $crate::screens::uit_direct::Rec::$kind);
-        // SAFETY: the caller owns the live object during the operation.
-        // The selected projection fixes both offset and payload type.
-        let $r: &mut $t = unsafe { &mut *ptr };
-        $e
-    }};
-}
-pub(crate) use with_rec;
+use super::main_form_fields::{with_fields, with_objects};
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
@@ -108,16 +56,13 @@ use crate::screens::hud_direct::FormCallHead;
 // ---- the main game form's (`R(rec)->mForm`, an `EEUIFMainGame*`), its call record's, its actions' (`EEARust`'s
 // record), the mini map's action's, the right-drag command's, the user interface's, the status box call's
 
-use crate::screens::game_actions::EeScreensGaFields as GaF;
-use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreensMainFormObjects as MfO};
-
 /// `R(rec)->mForm`.
 pub(crate) fn call_form(rec: &FormCallHead) -> usize {
     rec.o.mForm as usize
 }
 
 pub(crate) fn mf_current_group(rec: &FormCallHead) -> u32 {
-    with_rec!(call_form(rec), MAIN_FORM, MfF, |r| r.mCurrentGroup as u32)
+    with_fields(call_form(rec), |r| r.mCurrentGroup as u32).unwrap_or_default()
 }
 pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
     rec.o.mPicked = None
@@ -127,10 +72,8 @@ pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
 }
 /// `MF(rec)->mBuild`'s technology (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
-    with_rec!(call_form(rec), MAIN_FORM_OBJECTS, MfO, |r| r.mBuild.fields().mTechnology as i64)
-}
-pub(crate) fn quick_save_set_load(action: usize) {
-    with_rec!(action, ACTION, GaF, |r| r.mIsLoad = true)
+    with_objects(call_form(rec), |r| if r.mBuild.address() == 0 { 0 } else { r.mBuild.fields().mTechnology as i64 })
+        .unwrap_or_default()
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
     if let Some(rec) = super::ui_objects::UI.matching(core::ptr::with_exposed_provenance(ui)) {
@@ -538,9 +481,10 @@ pub(crate) fn cur_t_on_tile(ctx: &CursorRead) -> bool {
 }
 /// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
 pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
-    with_rec!(call_form(rec), MAIN_FORM, MfF, |r| {
+    with_fields(call_form(rec), |r| {
         usize::try_from(r.mUIState).ok().and_then(|s| r.mMouseModes.get(s)).map_or(0, |&m| m as i64)
     })
+    .unwrap_or_default()
 }
 
 // ---- the call records' pointers (`R(rec)`, `CR(ctx)`, `UMCALL(call)`), the main group's mode, the form's, the
@@ -586,17 +530,21 @@ pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
 }
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
-    with_rec!(call_form(rec), MAIN_FORM_OBJECTS, MfO, |r| r.mBuild.fields().mIsQueued = queued as u8)
+    with_objects(call_form(rec), |r| {
+        if r.mBuild.address() != 0 {
+            r.mBuild.fields().mIsQueued = queued as u8;
+        }
+    });
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
     let first = crate::gamecpp::records::unit_handle_opt(rec.o.mFirst);
-    let caster = with_rec!(call_form(rec), MAIN_FORM_OBJECTS, MfO, |r| {
-        if r.mCalamity.address() == 0 {
-            return false;
-        }
-        r.mCalamity.fields().mCasterID
-    });
+    let Some(caster) =
+        with_objects(call_form(rec), |r| (r.mCalamity.address() != 0).then(|| r.mCalamity.fields().mCasterID))
+            .flatten()
+    else {
+        return false;
+    };
     with_unit(first, false, |u| u.id() == caster as u32)
 }
 /// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
@@ -734,11 +682,11 @@ pub(crate) fn md_gate_clear(rec: &FormCallHead) {
 }
 
 fn form_wall(form: usize) -> Placement<WallF> {
-    with_rec!(form, MAIN_FORM_OBJECTS, MfO, |objects| objects.mBuildWall.clone())
+    super::main_form_fields::wall(form).expect("live placement HUD")
 }
 
 fn form_gate(form: usize) -> Placement<GateF> {
-    with_rec!(form, MAIN_FORM_OBJECTS, MfO, |objects| objects.mBuildGate.clone())
+    super::main_form_fields::gate(form).expect("live placement HUD")
 }
 
 pub(crate) fn mf_wall_start_x(rec: &FormCallHead) -> f32 {
@@ -829,14 +777,22 @@ mod button_tests {
 #[cfg(test)]
 mod record_tests {
     use super::*;
+
     #[test]
-    fn hud_projection_matches_both_owned_fields() {
-        let mut form = super::super::main_form_fields::RustMainGameForm {
-            fields: Default::default(),
-            objects: Default::default(),
-        };
-        let address = core::ptr::from_mut(&mut form) as usize;
-        assert_eq!(rec(address, Rec::MAIN_FORM), core::ptr::from_mut(&mut form.fields));
-        assert_eq!(rec(address, Rec::MAIN_FORM_OBJECTS), core::ptr::from_mut(&mut form.objects));
+    fn uninitialized_and_retired_hud_slots_do_not_expose_payloads() {
+        use super::super::main_form_fields::{register_objects, remove_objects};
+        let mut call = FormCallHead::default();
+        let key = 0x7211;
+        call.o.mForm = ui(key);
+        register_objects(key);
+        assert_eq!(mf_build_tech(&call), 0);
+        assert!(!md_is_caster(&call));
+        build_set_queued(&call, true);
+        remove_objects(key);
+        assert_eq!(mf_build_tech(&call), 0);
+        assert!(!md_is_caster(&call));
+        build_set_queued(&call, false);
+        assert_eq!(mf_current_group(&call), 0);
+        assert_eq!(mf_mouse_mode(&call), 0);
     }
 }

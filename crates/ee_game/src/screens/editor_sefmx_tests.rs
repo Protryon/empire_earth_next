@@ -185,3 +185,14 @@ fn editor_load_thread_distinguishes_event_handles_from_loaded_objects() {
         assert_eq!(r.log[1].2[0], message);
     }
 }
+
+#[test]
+fn exit_question_survives_replacing_the_resource_buffer() {
+    let buffer = std::sync::Mutex::new(Vec::new());
+    assert!(question_text(&buffer).is_empty());
+    *buffer.lock().unwrap() = b"Exit?\0trailing".to_vec();
+    let question = question_text(&buffer);
+    *buffer.lock().unwrap() = b"Next\0".to_vec();
+    assert_eq!(question, b"Exit?");
+    assert_eq!(question_text(&buffer), b"Next");
+}

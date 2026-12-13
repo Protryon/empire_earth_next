@@ -338,16 +338,10 @@ pub(crate) fn aes_world_unit(id: u64) -> usize {
 /// The pass's units (`EEForEachPlayersUnit` with the pass's functor): each player's units in order, each one's
 /// complex unit.
 pub(crate) fn aem_for_each(pass: u32, arg: usize, player: u64, elapsed: f32, x: f32, y: f32) {
-    let players = {
-        let t = token();
-        WorldView::global(&t).map_or(0, |w| w.num_players() as usize)
-    };
+    let players = super::civ_direct::aec_num_players();
     let mut i = 1;
     while i < players {
-        let p = {
-            let t = token();
-            WorldView::global(&t).and_then(|w| w.player(i)).map_or(0, |p| p.handle() as usize)
-        };
+        let p = super::civ_direct::aec_player(i);
         if p != 0 {
             let mut unit = {
                 let t = token();

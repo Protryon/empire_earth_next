@@ -315,7 +315,7 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         super::records::at_head_mut::<ee_render::gfx::effect_state::EeGfxEffectRecord>(record as P, 0).volcano.area;
     let sizes = ee_render::gfx::volcano::sizes(area.right - area.left);
     let mut colors = vec![EeGfxColor::default(); sizes.vertices as usize];
-    let description = SurfaceDescription {
+    let mut description = SurfaceDescription {
         mWidth: 19,
         mHeight: 19,
         mIs3DRenderable: false,
@@ -329,19 +329,15 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         mNoAlpha: false,
     };
     let mut surface_ptr: *mut c_void = std::ptr::null_mut();
-    let mut result =
-        super::gfxops_direct::create_surface(None, core::ptr::from_ref(&description).cast(), &mut surface_ptr) as i64;
+    let created = super::gfxops_direct::create_surface(None, &mut description, &mut surface_ptr);
     let surface = surface_ptr as P;
-    crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 233], &[]);
-    let mut file: P = 0;
-    result = super::gfxops_direct::find_texture(c"textures\\Volcano.png".as_ptr(), &mut file) as i64;
-    crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 238], &[]);
-    crate::gamecpp::gameops_direct::verify(0, &[(file != 0) as i64, 239], &[]);
-    super::gfxops_direct::surface_load_png(surface, file);
+    crate::gamecpp::gameops_direct::verify(0, &[(created == 0) as i64, 233], &[]);
+    let loaded = super::gfxops_direct::load_texture(surface, c"textures\\Volcano.png");
+    crate::gamecpp::gameops_direct::verify(0, &[loaded.is_ok() as i64, 238], &[]);
+    crate::gamecpp::gameops_direct::verify(0, &[loaded.is_ok() as i64, 239], &[]);
+    // BuildModel historically returns the lookup status even when decoding fails.
+    let result = loaded.err().unwrap_or(0);
     crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 241], &[]);
-    if file != 0 {
-        super::file_spec_delete(file);
-    }
     super::gfxops_direct::surface_lock(surface, true);
     let pixels = super::surface_memory(surface) as *const u32;
     let row = (super::surface_bytes_per_row(surface) as i32 / 4) as usize;
@@ -408,7 +404,7 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
         x.model_texture(model, EeGfxTexture::loaded(texture));
     }
     x.replay(table);
-    result as i32
+    result
 }
 
 /// The terrain under a farm field (the world's mesh).

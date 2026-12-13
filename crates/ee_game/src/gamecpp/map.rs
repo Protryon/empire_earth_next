@@ -38,7 +38,7 @@ mod sys {
 }
 
 use super::db_media;
-use super::{fwrite_bytes, position, ptr, PtrVec, P};
+use super::{fwrite_bytes, position, ptr, P};
 
 /// `kUnitTypeCameraObject` (static_assert'd in EEEffectHost.cpp).
 const MP_TYPE_CAMERA_OBJECT: u32 = 0x167;
@@ -766,12 +766,12 @@ fn terrain_type_color_set(color_type: i32) -> i64 {
 struct MapIoHost {
     map: P,
     player: P,
-    tiles: PtrVec<[i32; 2]>,
+    tiles: Vec<[i32; 2]>,
 }
 
 impl MapIoHost {
     fn new(map: P, player: P) -> Self {
-        Self { map, player, tiles: PtrVec::new() }
+        Self { map, player, tiles: Vec::new() }
     }
 
     /// The map's terrain.
@@ -859,10 +859,8 @@ impl MapHost for MapIoHost {
     }
     fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<(i32, i32)>) {
         let point: [f32; 3] = [x, y, 0.0];
-        self.tiles.with_vec(|v| {
-            v.clear();
-            tiles_near_point(point, radius, v);
-        });
+        self.tiles.clear();
+        tiles_near_point(point, radius, &mut self.tiles);
         for &[tx, ty] in self.tiles.as_slice() {
             out.push((tx, ty));
         }

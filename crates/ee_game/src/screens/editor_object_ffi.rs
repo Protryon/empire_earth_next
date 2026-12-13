@@ -1,4 +1,4 @@
-//! The object page retains its selection actions until the last tab callback returns.
+//! Trigger object selection dispatches a separate action per gesture.
 use super::editor_form::SharedEditorModel;
 
 use crate::screens::editor_object::selection::{Button, Gesture, Pointer};
@@ -6,15 +6,15 @@ use crate::screens::editor_object::*;
 use crate::screens::editor_players::SeplHost;
 use crate::screens::game_cpp::{Cpp as _, Ffi};
 
-use crate::screens::ui14a_direct::SelectionActions;
+use crate::screens::ui14a_direct;
 
-struct Host<'a>(&'a SelectionActions);
+struct Host;
 
 fn scenario_object(entry: u32) -> Option<ee_sim::ids::ScenarioElementId> {
     crate::screens::editor_trigx_ffi::scenario_element(ee_sim::scenario::lists::EE_SCENARIO_LIST_OBJECTS, entry)
 }
 
-impl ObjectHost for Host<'_> {
+impl ObjectHost for Host {
     fn store_units(&mut self, entry: u32, ids: &[u32]) {
         use ee_sim::world::unit_arrays::VecMember;
         if let Some(id) = scenario_object(entry) {
@@ -62,19 +62,17 @@ impl ObjectHost for Host<'_> {
                 return;
             }
             Gesture::Cancel => {}
-            Gesture::Click(Button::Left, _) => self.0.add_at_mouse(),
+            Gesture::Click(Button::Left, _) | Gesture::Box(..) => ui14a_direct::trigger_selection(gesture),
             Gesture::Click(Button::Right, at) => {
                 Ffi.uh_point_reset();
                 pick::selection_point(at);
-                self.0.remove_at(Ffi.uh_point_x(), Ffi.uh_point_y());
+                ui14a_direct::trigger_remove(Ffi.uh_point_x(), Ffi.uh_point_y());
             }
-            Gesture::Box(Button::Left, rect) => self.0.add_in(rect),
-            Gesture::Box(Button::Right, rect) => self.0.remove_in(rect),
             Gesture::SameType => {
                 let unit = crate::screens::tk_direct::su_pick();
                 if unit != 0 {
                     if Ffi.unit_has_complex(unit) {
-                        self.0.add_visible_type(unit);
+                        ui14a_direct::trigger_add_visible_type(unit);
                     }
                     crate::screens::obj_direct::su_unit_release(unit);
                 }
@@ -121,7 +119,7 @@ impl ObjectHost for Host<'_> {
     }
 }
 
-impl SeplHost for Host<'_> {
+impl SeplHost for Host {
     fn op(&mut self, op: u32, args: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
         self.trigger(op, &mut crate::screens::editor_trigx::Statement { args, ..Default::default() }, i, f)
     }
@@ -149,21 +147,20 @@ impl SeplHost for Host<'_> {
     }
 }
 
-pub(super) struct ObjectPage(Object, SelectionActions);
+pub(super) struct ObjectPage(Object);
 impl ObjectPage {
     pub(super) fn new(index: &mut u32, model: SharedEditorModel) -> Self {
-        let actions = SelectionActions::new();
         let object = Object::new(
-            &mut Host(&actions),
+            &mut Host,
             index,
             model,
             crate::screens::editor_hosts::font_height(crate::gamecpp::globals::get!(gSeplScreenFont) as _) as f32,
         );
-        Self(object, actions)
+        Self(object)
     }
     pub(super) fn call(&self, what: u32, a: u32, b: u32) -> u32 {
-        let Self(o, actions) = self;
-        let h = &mut Host(actions);
+        let Self(o) = self;
+        let h = &mut Host;
         match what {
             EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(),
             EE_SCREENS_SEOB_DEACTIVATE => o.deactivate(h),
@@ -189,11 +186,11 @@ impl ObjectPage {
     }
 
     pub(super) fn mouse_move(&self, x: f32, y: f32) {
-        self.0.mouse_move(&mut Host(&self.1), x, y);
+        self.0.mouse_move(&mut Host, x, y);
     }
 }
 impl Drop for ObjectPage {
     fn drop(&mut self) {
-        self.0.destroy(&mut Host(&self.1));
+        self.0.destroy(&mut Host);
     }
 }

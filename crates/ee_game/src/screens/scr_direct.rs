@@ -3,8 +3,6 @@
 // (`c_ulong` is `u32` on Windows and `u64` on LP64: the casts between it and the calls' `u32` stay)
 #![allow(clippy::unnecessary_cast)]
 
-use core::ffi::c_void;
-
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::ui_objects;
 
@@ -95,17 +93,16 @@ pub(crate) fn header_load(header: usize, file: usize) -> i32 {
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's
 // DisplayMessage and DisplayQuestion, centred, their callbacks Rust's
 
-use super::dialog::request::{Request, ScreenAnswer};
-use crate::gamecpp::server_direct::{error_display, Callback};
+use super::dialog::request::{Answer, Question, Request, ScreenAnswer};
 use crate::screens::dialog::{EE_SCREENS_DIALOG_MESSAGE, EE_SCREENS_DIALOG_QUESTION};
-use crate::screens::question_answers_ffi::{
-    answer, EE_SCREENS_QA_BOOT, EE_SCREENS_QA_CE_NO, EE_SCREENS_QA_CE_YES, EE_SCREENS_QA_GO_YES,
-};
-use crate::screens::scratch::{values as slots, WideSlot as S};
+use crate::screens::scratch::WideSlot as S;
 
-/// `manager->DisplayQuestion(text, true, data, yes, no)`.
-fn question(t: &[u8], data: *mut c_void, yes: Option<Callback>, no: Option<Callback>) {
-    error_display(EE_SCREENS_DIALOG_QUESTION, t, data, yes, no, false);
+fn question(t: &[u8], answers: [Option<Question>; 2]) {
+    super::dialog_inputs_ffi::show(
+        EE_SCREENS_DIALOG_QUESTION,
+        Request::new(t.to_vec(), answers.map(|q| q.map(Answer::Question))),
+        false,
+    );
 }
 
 /// `gUIManager->DisplayMessage(text, true, NULL, callback, flag)`.
@@ -176,23 +173,9 @@ pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
     );
 }
 
-/// The lobby's boot question on the slot copy.
-pub(crate) fn tp_le_boot_question(t: EeScreensShimText) {
-    let copy = slots::LOBBY_BOOT.get() as *mut c_void;
-    question(text(t), copy, answer(EE_SCREENS_QA_BOOT, 0), answer(EE_SCREENS_QA_BOOT, 1))
-}
-
-/// The in-game options' questions (`manager->DisplayQuestion(text, true, NULL, <yes>, 0)`).
 pub(crate) fn tp_go_question(yes: u32, t: EeScreensShimText) {
-    question(text(t), core::ptr::null_mut(), answer(EE_SCREENS_QA_GO_YES, yes), None)
+    question(text(t), [super::question_answers_ffi::options(yes), None])
 }
-
-/// The campaign editor's questions on its form.
-pub(crate) fn tp_ce_question(form: usize, index: u32, t: EeScreensShimText) {
-    question(
-        text(t),
-        core::ptr::with_exposed_provenance_mut(form),
-        answer(EE_SCREENS_QA_CE_YES, index),
-        answer(EE_SCREENS_QA_CE_NO, index),
-    )
+pub(crate) fn tp_ce_question(_form: usize, index: u32, t: EeScreensShimText) {
+    question(text(t), super::question_answers_ffi::campaign(index))
 }

@@ -1,24 +1,28 @@
-//! `extern "C"` for the single player screen and the name check (`single_player.rs`): plain values in and out.
-#![allow(clippy::missing_safety_doc)]
-
+//! Single player name validation and join failure recovery.
 use crate::screens::single_player;
+use ee_base::ustring::EeUWideStringObj;
 
-/// `EEIsValidName`: the UWideString's text and `GetLength()` (its characters); the rule reads each character's first
-/// byte (`operator[]`, ee_base ustring wide.rs `ee_uwstring_at`; the loop was EEARust.cpp's).
-#[cfg_attr(test, allow(dead_code))]
-pub unsafe fn ee_screens_valid_name(text: *const core::ffi::c_char, length: u32) -> bool {
-    let name =
-        ee_base::ustring::EeUWideString { string: text as *mut core::ffi::c_char, byte_length: 0, length, capacity: 0 };
-    let chars: Vec<u8> = (0..length as i32).map(|i| ee_base::ustring::ee_uwstring_at(&name, i) as u8).collect();
+/// The original name rule inspects the first byte of each character.
+pub fn ee_screens_valid_name(name: &EeUWideStringObj) -> bool {
+    let Some(name) = name.as_record() else {
+        return false;
+    };
+    let chars: Vec<u8> = (0..name.length as i32).map(|i| name.at(i) as u8).collect();
     single_player::valid_name(&chars)
 }
 
-/// EEAJoinOrHostAGameRestartClient: the join's message box callback (a `void (*)(UIForm*)`; the form is unused; was
-/// EEARust.cpp's): the communications object replaced with a freshly started client.
+/// Replace the communications object with a fresh client.
 #[cfg(not(test))]
-pub extern "C" fn ee_screens_join_restart_client(_form: *mut core::ffi::c_void) {
+pub fn ee_screens_join_restart_client(_: &[u8]) {
     use crate::gamecpp::{h, O};
     h(O::CommDeleteDetached, 0, &[]);
     h(O::EntryNewClient, 0, &[]);
     h(O::EntryClientStartThreads, 0, &[]);
+}
+
+#[test]
+fn valid_name_reads_characters_through_the_owning_handle() {
+    assert!(!ee_screens_valid_name(&EeUWideStringObj::null()));
+    assert!(ee_screens_valid_name(&EeUWideStringObj::from_str_bytes("Émile")));
+    assert!(!ee_screens_valid_name(&EeUWideStringObj::from_str_bytes("Émile@")));
 }

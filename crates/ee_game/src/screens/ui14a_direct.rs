@@ -13,11 +13,11 @@ use core::ffi::c_void;
 
 use ee_base::time::{EeTimePoll, PlatClock, TIME};
 use ee_sim::message_ids::EEMessageID as M;
-use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::uc_is::{
     ee_units_uc_is, EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_CRUSADER, EE_UNITS_UC_IS_PRIEST, EE_UNITS_UC_IS_TRANSPORT,
 };
 
+use super::main_form_fields::{main_group_key, with_group, with_objects};
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use crate::gamecpp::records as r;
 use crate::screens::es_direct;
@@ -26,7 +26,6 @@ use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
 use crate::screens::main_group::{EE_SCREENS_MGR_DO_OPEN, EE_SCREENS_MGR_DO_REFRESH, EE_SCREENS_MGR_DO_WANTS_REFRESH};
 use crate::screens::main_group_ffi::ee_screens_main_group_member;
-use crate::screens::uit_direct::{rec, Rec};
 
 // ---- the objects the shims' arguments name
 
@@ -34,10 +33,25 @@ use crate::screens::uit_direct::{rec, Rec};
 fn form(rec: &FormCallHead) -> *mut c_void {
     rec.o.mForm
 }
-/// The form's objects record (`EeScreensMainFormObjects`).
-fn objects<'a>(form: *mut c_void) -> &'a mut MfO {
-    // SAFETY: a live main game form's record at its registered offset
-    unsafe { &mut *rec::<MfO>(form as usize, Rec::MAIN_FORM_OBJECTS) }
+/// Extract a slot before invoking any game callbacks. A nested call may tear
+/// down the form or install a replacement action. Neither may be overwritten.
+fn dispatch_action<R>(
+    form: *mut c_void,
+    slot: fn(&mut MfO) -> &mut HudAction,
+    run: impl FnOnce(&mut GaF) -> R,
+) -> Option<R> {
+    let mut action = with_objects(form as usize, |objects| core::mem::take(slot(objects)))?;
+    if action.address() == 0 {
+        return None;
+    }
+    let result = run(action.fields());
+    with_objects(form as usize, |objects| {
+        let target = slot(objects);
+        if target.address() == 0 {
+            core::mem::swap(target, &mut action);
+        }
+    });
+    Some(result)
 }
 
 /// Keep all form-record access scoped to the operation. Firing a shortcut can
@@ -46,11 +60,12 @@ fn objects<'a>(form: *mut c_void) -> &'a mut MfO {
 pub(crate) struct Shortcuts(pub(super) *mut super::ui_make::RustMainGameForm);
 impl Shortcuts {
     pub(super) fn with<R>(&self, f: impl FnOnce(&mut super::hud_shortcuts::Groups) -> R) -> R {
-        f(objects(self.0.cast()).shortcuts.get_or_insert_with(Default::default))
+        super::main_form_fields::with_shortcuts(self.0 as usize, |slot| f(slot.get_or_insert_with(Default::default)))
+            .expect("live shortcut HUD")
     }
 
     pub(super) fn release(self) {
-        if let Some(groups) = objects(self.0.cast()).shortcuts.take() {
+        if let Some(groups) = super::main_form_fields::with_shortcuts(self.0 as usize, Option::take).flatten() {
             super::hud_shortcuts::live::destroy(*groups);
         }
     }
@@ -74,9 +89,7 @@ fn id_of(unit: usize) -> V {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32) -> usize {
-    let group = rec::<EeUnitsGroup>(ctx.group as usize, Rec::SELECTED_GROUP);
-    // SAFETY: the local player's live selected group
-    ee_sim::units::group_host::ee_units_group_unit(group, i as i32) as usize
+    crate::gamecpp::message::group_unit(ctx.group as usize, i as i32)
 }
 /// `ee_units_uc_is(EEUnitClass::H(unit->GetUnitClass()), which)`.
 fn unit_is(unit: usize, which: i32) -> bool {
@@ -143,19 +156,14 @@ pub(crate) fn mf_group_reset(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mReset = true)
 }
 pub(crate) fn mf_group_refresh(rec: &FormCallHead) {
-    ee_screens_main_group_member(
-        objects(form(rec)).main_group_ptr(),
-        EE_SCREENS_MGR_DO_REFRESH,
-        core::ptr::null_mut(),
-        0,
-    );
+    ee_screens_main_group_member(main_group_key(form(rec) as usize), EE_SCREENS_MGR_DO_REFRESH, 0, 0);
 }
 pub(crate) fn mf_group_wants_refresh(rec: &FormCallHead) -> bool {
-    let group = objects(form(rec)).main_group_ptr();
-    ee_screens_main_group_member(group, EE_SCREENS_MGR_DO_WANTS_REFRESH, core::ptr::null_mut(), 0) != 0
+    let group = main_group_key(form(rec) as usize);
+    ee_screens_main_group_member(group, EE_SCREENS_MGR_DO_WANTS_REFRESH, 0, 0) != 0
 }
 pub(crate) fn mf_main_group_open(rec: &FormCallHead) {
-    ee_screens_main_group_member(objects(form(rec)).main_group_ptr(), EE_SCREENS_MGR_DO_OPEN, core::ptr::null_mut(), 0);
+    ee_screens_main_group_member(main_group_key(form(rec) as usize), EE_SCREENS_MGR_DO_OPEN, 0, 0);
 }
 pub(crate) fn mf_main_group_clear_l20(rec: &FormCallHead) {
     update_group(form(rec), |group| group.mL20 = 0)
@@ -163,24 +171,26 @@ pub(crate) fn mf_main_group_clear_l20(rec: &FormCallHead) {
 /// An update may synchronously replace the main group. Mutate only the
 /// selected field, with no retained reference to the old group.
 fn update_group(form: *mut c_void, set: impl FnOnce(&mut crate::screens::main_form_fields::EeScreensMainGroupFields)) {
-    let group = objects(form).mMainGroup.as_mut().expect("the main group");
-    set(&mut group.fields);
+    with_group(main_group_key(form as usize), |group| set(&mut group.fields));
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
     let poll = EeTimePoll::new(&TIME, &PlatClock, milliseconds, 0, false);
-    objects(form(rec)).mPoll = Some(Box::new(poll));
+    with_objects(form(rec) as usize, |o| o.mPoll = Some(Box::new(poll)));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {
-    if let Some(poll) = objects(form(rec)).mPoll.as_mut() {
-        poll.start(&PlatClock);
-    }
+    with_objects(form(rec) as usize, |o| {
+        if let Some(poll) = o.mPoll.as_mut() {
+            poll.start(&PlatClock);
+        }
+    });
 }
 pub(crate) fn mf_poll(rec: &FormCallHead) -> i64 {
-    objects(form(rec)).mPoll.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &PlatClock)))
+    with_objects(form(rec) as usize, |o| o.mPoll.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &PlatClock))))
+        .unwrap_or_default()
 }
 pub(crate) fn mfb_poll_delete(form: usize) {
-    objects(form as *mut c_void).mPoll = None;
+    drop(with_objects(form, |o| o.mPoll.take()));
 }
 pub(crate) fn mf_pause_text(rec: &FormCallHead, value: i64) {
     main_form_ffi::member_of(form(rec), crate::screens::main_form::EE_SCREENS_MF_DO_PAUSE_TEXT, value);
@@ -394,39 +404,53 @@ use crate::screens::game_actions::{
     EE_SCREENS_GA_MOUSE_CLICK, EE_SCREENS_GA_SCROLL,
 };
 
-/// The action's record (`EeScreensGaFields`).
-fn ga<'a>(action: *mut c_void) -> &'a mut GaF {
-    // SAFETY: a live `EEARust`'s record at its registered offset
-    unsafe { &mut *rec::<GaF>(action as usize, Rec::ACTION) }
-}
 pub(crate) fn mf_scroll_new(rec: &FormCallHead) {
-    objects(form(rec)).mScroll = HudAction::new(EE_SCREENS_GA_SCROLL)
+    let action = HudAction::new(EE_SCREENS_GA_SCROLL);
+    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mScroll, action)));
 }
 pub(crate) fn mf_mouse_click_new(rec: &FormCallHead) {
-    objects(form(rec)).mMouseClick = HudAction::new(EE_SCREENS_GA_MOUSE_CLICK)
+    let action = HudAction::new(EE_SCREENS_GA_MOUSE_CLICK);
+    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mMouseClick, action)));
 }
 pub(crate) fn mf_lasso_new(rec: &FormCallHead) {
-    objects(form(rec)).mLasso = HudAction::new(EE_SCREENS_GA_LASSO)
+    let action = HudAction::new(EE_SCREENS_GA_LASSO);
+    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mLasso, action)));
 }
 pub(crate) fn mf_build_new(rec: &FormCallHead) {
-    objects(form(rec)).mBuild = HudAction::new(EE_SCREENS_GA_BUILD)
+    let action = HudAction::new(EE_SCREENS_GA_BUILD);
+    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mBuild, action)));
 }
 pub(crate) fn mf_calamity_new(rec: &FormCallHead) {
-    objects(form(rec)).mCalamity = HudAction::new(EE_SCREENS_GA_CALAMITY)
+    let action = HudAction::new(EE_SCREENS_GA_CALAMITY);
+    drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mCalamity, action)));
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
-    objects(form(rec)).mBuild.fields().mTechnology = value as i32
+    with_objects(form(rec) as usize, |o| {
+        if o.mBuild.address() != 0 {
+            o.mBuild.fields().mTechnology = value as i32;
+        }
+    });
 }
 /// `mCalamity->SetCalamity(calamity, the call's class)`.
 pub(crate) fn mf_calamity_set(rec: &FormCallHead, calamity: i32) {
-    let a = objects(form(rec)).mCalamity.fields();
-    a.mTechnology = calamity;
-    a.mCalamityClass = rec.o.mCalamity;
+    with_objects(form(rec) as usize, |o| {
+        if o.mCalamity.address() == 0 {
+            return;
+        }
+        let a = o.mCalamity.fields();
+        a.mTechnology = calamity;
+        a.mCalamityClass = rec.o.mCalamity;
+    });
 }
 /// `mCalamity->SetCasterID(mCaster->mUnitID)`.
 pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead) {
-    objects(form(rec)).mCalamity.fields().mCasterID = r::rts(r::unit_handle_opt(rec.o.mCaster)).mUnitID as i32 as i32
+    let id = r::rts(r::unit_handle_opt(rec.o.mCaster)).mUnitID as i32;
+    with_objects(form(rec) as usize, |o| {
+        if o.mCalamity.address() != 0 {
+            o.mCalamity.fields().mCasterID = id;
+        }
+    });
 }
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead) -> bool {
@@ -561,18 +585,20 @@ use crate::screens::unit_hack_calls::{FormHost, UnitHackState, UnitLists};
 pub(crate) fn mf_new_unit_hack(rec: &FormCallHead) {
     let mut lists = UnitLists::default();
     let units = UnitHack::new(&mut FormHost { c: &mut Ffi, lists: &mut lists });
-    objects(form(rec)).mUnitHack = Some(Box::new(UnitHackState { units, lists }));
+    with_objects(form(rec) as usize, |o| o.mUnitHack = Some(Box::new(UnitHackState { units, lists })));
 }
 
 pub(crate) fn mfb_unit_hack_delete(form: usize) {
-    objects(form as *mut c_void).mUnitHack = None;
+    drop(with_objects(form, |o| o.mUnitHack.take()));
 }
 
 /// A reentrant call finds no active tool, as with the original form host.
 fn with_hack(form: *mut c_void, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
-    if let Some(mut state) = objects(form).mUnitHack.take() {
+    if let Some(mut state) = with_objects(form as usize, |o| o.mUnitHack.take()).flatten() {
         f(&state.units, &mut FormHost { c: &mut Ffi, lists: &mut state.lists });
-        objects(form).mUnitHack = Some(state);
+        with_objects(form as usize, |o| {
+            o.mUnitHack.get_or_insert(state);
+        });
     }
 }
 pub(crate) fn hack_update(rec: &FormCallHead, x: f32, y: f32) {
@@ -611,9 +637,7 @@ pub(crate) fn player_group(group: u32) -> usize {
 
 /// `gUIManager->GetMainGameForm()->mIsCursorLocked = false`.
 pub(crate) fn pl_unlock_cursor() {
-    if let Some(form) = r::main_form() {
-        form.mIsCursorLocked = false;
-    }
+    super::main_form_fields::with_fields(main_game_form() as usize, |form| form.mIsCursorLocked = false);
 }
 /// `gUIManager->GetMainGameForm()->SetUIState(0)`.
 pub(crate) fn pl_main_cancel() {
@@ -810,7 +834,9 @@ fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
 pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead) {
     let node = rec.o.mNode.expect("the form's tech node");
     let wall_type = tt::unit_class(node, 0);
-    objects(form(rec)).mBuildGate.set(|gate| gate.wall_type = wall_type)
+    if let Some(gate) = super::main_form_fields::gate(form(rec) as usize) {
+        gate.set(|g| g.wall_type = wall_type);
+    }
 }
 pub(crate) fn sh_tree_depends(tree: usize, technology: i64, on: i64) -> i64 {
     let node = tree_node(tree, technology);
@@ -990,65 +1016,58 @@ use crate::screens::game_actions_ffi as gaf;
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
 pub(crate) fn pl_main_build_gate(x: f32, y: f32, direction: i32) {
-    gaf::ee_screens_ga_build_gate(objects(main_game_form()).mBuild.fields(), x, y, direction)
+    dispatch_action(main_game_form(), |o| &mut o.mBuild, |a| gaf::ee_screens_ga_build_gate(a, x, y, direction));
 }
 pub(crate) fn pl_main_build_wall(start_x: f32, start_y: f32, end_x: f32, end_y: f32) {
-    gaf::ee_screens_ga_build_wall(objects(main_game_form()).mBuild.fields(), start_x, start_y, end_x, end_y)
+    dispatch_action(
+        main_game_form(),
+        |o| &mut o.mBuild,
+        |a| gaf::ee_screens_ga_build_wall(a, start_x, start_y, end_x, end_y),
+    );
 }
 pub(crate) fn build_at(rec: &FormCallHead, x: f32, y: f32) {
-    gaf::ee_screens_ga_build(objects(form(rec)).mBuild.fields(), x, y)
+    dispatch_action(form(rec), |o| &mut o.mBuild, |a| gaf::ee_screens_ga_build(a, x, y));
 }
 pub(crate) fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32) -> i64 {
-    gaf::ee_screens_ga_check(objects(form(rec)).mCalamity.fields(), x, y) as i64
+    dispatch_action(form(rec), |o| &mut o.mCalamity, |a| gaf::ee_screens_ga_check(a, x, y)).unwrap_or_default() as i64
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: &FormCallHead) {
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form(rec));
-    gaf::ee_screens_ga_cast(objects(form(rec)).mCalamity.fields(), x, y)
+    dispatch_action(form(rec), |o| &mut o.mCalamity, |a| gaf::ee_screens_ga_cast(a, x, y));
 }
 /// `mScroll->Update(gMouse->mPosition)`.
 pub(crate) fn mf_scroll(rec: &FormCallHead) {
     let mut p = Ge2DPoint { x: 0.0, y: 0.0 };
     crate::rts::ge_direct::mouse_position(crate::gamecpp::globals::get!(gMouse) as usize, &mut p);
-    gaf::ee_screens_ga_scroll_update(objects(form(rec)).mScroll.fields(), p.x, p.y);
+    dispatch_action(form(rec), |o| &mut o.mScroll, |a| gaf::ee_screens_ga_scroll_update(a, p.x, p.y));
 }
-/// The trigger editor owns both actions for the lifetime of its object page.
-pub(super) struct SelectionActions {
-    lasso: crate::gamecpp::OwnedPtr,
-    click: crate::gamecpp::OwnedPtr,
-}
-
-impl SelectionActions {
-    pub(super) fn new() -> Self {
-        use crate::screens::game_actions::{EE_SCREENS_GA_TRIGGER_CLICK, EE_SCREENS_GA_TRIGGER_LASSO};
-        let make = |kind| {
-            crate::gamecpp::OwnedPtr::new(
-                crate::screens::editor_seunx_direct::ga_new(kind),
-                crate::screens::obj_direct::ref_release,
-            )
-        };
-        let click = make(EE_SCREENS_GA_TRIGGER_CLICK);
-        let lasso = make(EE_SCREENS_GA_TRIGGER_LASSO);
-        Self { click, lasso }
-    }
-
-    pub(super) fn add_at_mouse(&self) {
-        select_at_mouse(ga(self.click.0 as _), 1)
-    }
-    pub(super) fn remove_at(&self, x: f32, y: f32) {
-        click_execute(ga(self.click.0 as _), x, y)
-    }
-    pub(super) fn add_in(&self, rect: GeRectangle) {
-        select_in_rect(ga(self.lasso.0 as _), rect, 1)
-    }
-    pub(super) fn remove_in(&self, rect: GeRectangle) {
-        deselect_in_rect(ga(self.lasso.0 as _), rect)
-    }
-    pub(super) fn add_visible_type(&self, unit: usize) {
-        crate::screens::ui15a_direct::select_visible_type(self.lasso.0, unit, 1)
+/// Each trigger selection transfers a separate action to the queue. Reentrant
+/// gestures cannot overwrite the coordinates of a previously posted action.
+pub(super) fn trigger_selection(gesture: super::editor_object::selection::Gesture) {
+    use super::editor_object::selection::{Button, Gesture};
+    use super::game_actions::{EE_SCREENS_GA_TRIGGER_CLICK, EE_SCREENS_GA_TRIGGER_LASSO};
+    match gesture {
+        Gesture::Click(Button::Left, _) => select_at_mouse(HudAction::new(EE_SCREENS_GA_TRIGGER_CLICK).fields(), 1),
+        Gesture::Box(Button::Left, rect) => {
+            select_in_rect(HudAction::new(EE_SCREENS_GA_TRIGGER_LASSO).fields(), rect, 1)
+        }
+        Gesture::Box(Button::Right, rect) => {
+            deselect_in_rect(HudAction::new(EE_SCREENS_GA_TRIGGER_LASSO).fields(), rect)
+        }
+        _ => {}
     }
 }
-
+pub(super) fn trigger_remove(x: f32, y: f32) {
+    click_execute(HudAction::new(super::game_actions::EE_SCREENS_GA_TRIGGER_CLICK).fields(), x, y)
+}
+pub(super) fn trigger_add_visible_type(unit: usize) {
+    super::ui15a_direct::select_visible_type(
+        HudAction::new(super::game_actions::EE_SCREENS_GA_TRIGGER_LASSO).fields(),
+        unit,
+        1,
+    )
+}
 fn click_execute(click: &mut GaF, x: f32, y: f32) {
     gaf::ee_screens_ga_click_execute(click, x, y, true, 1, false, 0.0, false)
 }
@@ -1068,12 +1087,10 @@ pub(crate) fn update_command(form: *mut c_void, begin: bool) {
     let at = crate::gamecpp::msg_direct::mouse_position();
     let mut drag = hud_model::command_drag();
     let execute = |point, angle, dragged| {
-        cu::execute(
-            objects(form).mMouseClick.address(),
-            point,
-            ee_base::input::ffi::keyboard_modifiers(),
-            angle,
-            dragged,
+        dispatch_action(
+            form,
+            |o| &mut o.mMouseClick,
+            |a| cu::execute_fields(a, point, ee_base::input::ffi::keyboard_modifiers(), angle, dragged),
         );
     };
     if begin {
@@ -1149,20 +1166,27 @@ pub(crate) fn update_selection(form: *mut c_void, begin: bool) {
             let unit = tk_direct::su_pick();
             if unit != 0 {
                 if crate::screens::hud_views::own_live(unit) {
-                    super::ui15a_direct::select_visible_type(objects(form).mLasso.address(), unit, mode as i64);
+                    dispatch_action(
+                        form,
+                        |o| &mut o.mLasso,
+                        |a| super::ui15a_direct::select_visible_type(a, unit, mode as i64),
+                    );
                 }
                 obj_direct::su_unit_release(unit);
             }
         }
-        Gesture::Box(_, rect) => select_in_rect(objects(form).mLasso.fields(), rect, mode as i32),
-        Gesture::Click(_, _) => select_at_mouse(objects(form).mMouseClick.fields(), mode),
+        Gesture::Box(_, rect) => {
+            dispatch_action(form, |o| &mut o.mLasso, |a| select_in_rect(a, rect, mode as i32));
+        }
+        Gesture::Click(_, _) => {
+            dispatch_action(form, |o| &mut o.mMouseClick, |a| select_at_mouse(a, mode));
+        }
         Gesture::Cancel => {}
     }
     release_bounds();
 }
 
-pub(crate) fn select_world(action: usize, rect: Option<GeRectangle>, mode: u32) {
-    let action = ga(action as *mut c_void);
+pub(crate) fn select_world(action: &mut GaF, rect: Option<GeRectangle>, mode: u32) {
     if let Some(rect) = rect {
         select_in_rect(action, rect, mode as i32)
     } else {
@@ -1178,11 +1202,6 @@ fn deselect_in_rect(lasso: &mut GaF, rect: GeRectangle) {
 fn select_in_rect(lasso: &mut GaF, rect: GeRectangle, mode: i32) {
     gaf::ee_screens_ga_select_units(lasso, &rect, mode, 0xffff_ffff, 0)
 }
-/// `ee_screens_ga_paint_set_area(paint, left, top, right, bottom)` (an `EESEAPaint*`: an `EEARust`).
-pub(crate) fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 {
-    gaf::ee_screens_ga_paint_set_area(ga(paint as *mut c_void), left, top, right, bottom) as i64
-}
-
 // ---- the gate's ghost, the goal queues, the target's tile
 
 /// `ee_units_ghost_create_gate(0.0f, gate.mUnitClass, gWorld.GetPlayer(gate.mPlayer))`.
@@ -1196,7 +1215,9 @@ pub(crate) fn mf_gate_create_ghost(rec: &FormCallHead) {
     gate_ghost(&rec.o.mGate.as_ref().expect("active gate placement").snapshot())
 }
 pub(crate) fn mf_form_gate_create_ghost(rec: &FormCallHead) {
-    gate_ghost(&objects(form(rec)).mBuildGate.snapshot())
+    if let Some(gate) = super::main_form_fields::gate(form(rec) as usize).map(|p| p.snapshot()) {
+        gate_ghost(&gate);
+    }
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
     let now = ee_sim::units::goals::game_time_now();
@@ -1226,9 +1247,16 @@ pub(crate) fn ui_humans() -> i64 {
     }
 }
 
-/// Own the initial reference for the whole stroke. Each queued action acquires its own reference.
-pub(crate) fn editor_paint(kind: super::editor_actions::SePaintKind) -> crate::gamecpp::OwnedPtr {
-    let p = crate::gamecpp::game_actions_cpp_host::ga_new(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT);
-    ga(p).mPaint = Some(super::editor_actions::PaintRef::new(kind));
-    crate::gamecpp::OwnedPtr::new(p as usize, super::obj_direct::ref_release)
+/// Keep the stroke's payload alongside the initial action reference.
+pub(crate) struct PaintActionOwner {
+    pub(crate) owner: crate::gamecpp::OwnedPtr,
+    pub(crate) paint: super::editor_actions::PaintRef,
+}
+pub(crate) fn editor_paint(kind: super::editor_actions::SePaintKind) -> PaintActionOwner {
+    let paint = super::editor_actions::PaintRef::new(kind);
+    let p = crate::gamecpp::game_actions_cpp_host::ga_new_with(
+        crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
+        |owner| owner.fields.mPaint = Some(paint.clone()),
+    );
+    PaintActionOwner { owner: crate::gamecpp::OwnedPtr::new(p as usize, super::obj_direct::ref_release), paint }
 }

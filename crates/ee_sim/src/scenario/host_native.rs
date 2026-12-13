@@ -1536,22 +1536,6 @@ pub fn capture(op: u32, object: u64) -> Option<i64> {
 
 /// The round's statements between the world's camera and the manager's saved key, None for another operation.
 fn round_camera(zoom: f32, key: &mut crate::scenario::store::ScenarioCameraKey, op: u32) -> Option<i64> {
-    use crate::scenario::cinematic::*;
     use crate::scenario::world_views as v;
-    let point = |x: &mut ee_base::math::types::Ge3DPoint| core::ptr::from_mut(x) as usize as i64;
-    let turn = |x: &mut ee_base::math::types::GeTransformation| core::ptr::from_mut(x) as usize as i64;
-    let (statement, a) = match op {
-        EE_SCENARIO_ROUND_CAMERA_SET_ZOOM => (v::EE_SCENARIO_CAMERA_SET_ZOOM, zoom.to_bits() as i64),
-        EE_SCENARIO_ROUND_CAMERA_SET_OFFSET => (v::EE_SCENARIO_CAMERA_SET_OFFSET, point(&mut key.offset)),
-        EE_SCENARIO_ROUND_CAMERA_SET_LOCATION => (v::EE_SCENARIO_CAMERA_SET_LOCATION, point(&mut key.focus)),
-        EE_SCENARIO_ROUND_CAMERA_SET_VIEW_TURN => (v::EE_SCENARIO_CAMERA_SET_VIEW_TURN, turn(&mut key.view_turn)),
-        EE_SCENARIO_ROUND_CAMERA_SET_OFFSET_TURN => (v::EE_SCENARIO_CAMERA_SET_OFFSET_TURN, turn(&mut key.offset_turn)),
-        EE_SCENARIO_ROUND_CAMERA_GET_OFFSET => (v::EE_SCENARIO_CAMERA_GET_OFFSET, point(&mut key.offset)),
-        EE_SCENARIO_ROUND_CAMERA_GET_LOCATION => (v::EE_SCENARIO_CAMERA_GET_LOCATION, point(&mut key.focus)),
-        EE_SCENARIO_ROUND_CAMERA_GET_VIEW_TURN => (v::EE_SCENARIO_CAMERA_GET_VIEW_TURN, turn(&mut key.view_turn)),
-        EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN => (v::EE_SCENARIO_CAMERA_GET_OFFSET_TURN, turn(&mut key.offset_turn)),
-        _ => return None,
-    };
-    let _ = (key.wait, key.rate, key.changed);
-    v::camera(statement, a).map(|_| 0)
+    v::camera_command(v::key_command(zoom, key, op)?).map(|_| 0)
 }

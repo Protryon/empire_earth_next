@@ -48,8 +48,6 @@ mod stubs {
     pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
         Default::default()
     }
-    pub(crate) fn new_music_manager() {}
-    pub(crate) fn music_manager_delete() {}
     pub(crate) fn new_data_preloading() {}
     pub(crate) fn preload_delete() {}
     pub(crate) fn new_user_interface() {}
@@ -108,7 +106,7 @@ mod imp {
     use super::super::global_objects as gobj;
     use super::super::globals as g;
     use super::super::records as rec;
-    use super::super::{wstr, PtrVec, P};
+    use super::super::{wstr, P};
     use crate::rts::ge_direct as ge;
     use crate::rts::minimap::EeRtsMiniMapFields;
 
@@ -171,7 +169,7 @@ mod imp {
 
     fn screen_dx7_at(id: u32) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
         let rast = g::get!(gRasterizer) as usize;
-        ge::screen_dx7(ge::rs(rast, id).screen as usize)
+        ge::screen_dx7(ge::rs(rast, id).screen_object() as usize)
     }
 
     enum AppCmd<'a> {
@@ -191,8 +189,6 @@ mod imp {
         ScreenMode(u32, Option<u32>, &'a mut ee_render::dx7::screen::VideoMode),
         ScreenDesktopRect(*mut f32),
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
-        NewMusicManager,
-        MusicManagerDelete,
         NewDataPreLoading,
         PreloadDelete,
         NewUserInterface,
@@ -327,23 +323,6 @@ mod imp {
                     let window = game_window_rust();
                     if !window.is_null() {
                         *out = *ee_render::ge::smallobj::ee_ge_win_origin(window);
-                    }
-                    0
-                }
-                AppCmd::NewMusicManager => {
-                    let mut m = Box::new(core::mem::zeroed::<super::super::music_io::EeGamecppMusicMembers>());
-                    m.mConductor = ee_audio::sound::mixerobj::ee_sound_mixer_conductor(g::get!(gConductor) as usize)
-                        as *mut c_void;
-                    let ptr = Box::into_raw(m) as *mut c_void;
-                    super::super::music_io::ee_gamecpp_music_init(ptr, 0);
-                    g::set!(gMusicManager, ptr);
-                    0
-                }
-                AppCmd::MusicManagerDelete => {
-                    let ptr = g::swap!(gMusicManager, core::ptr::null_mut());
-                    if !ptr.is_null() {
-                        super::super::music_io::ee_gamecpp_music_destroy(ptr);
-                        drop(Box::from_raw(ptr as *mut super::super::music_io::EeGamecppMusicMembers));
                     }
                     0
                 }
@@ -506,7 +485,7 @@ mod imp {
                     minimap_delete();
                     let rast = ee_render::ge::rastobj::ee_ge_rast_active() as usize;
                     let screen_idx = *(gobj::gScreenIndex.0 as *const u32);
-                    let screen = ge::rs(rast, screen_idx).screen;
+                    let screen = ge::rs(rast, screen_idx).screen_object();
                     let state = cptr::<ee_sim::records::EeGameStateFields>(st_h);
                     let player = super::super::state::ee_gamecpp_state_player((*state).mLocalPlayer);
                     let mm = Box::into_raw(sys::ee_rts_minimap_construct(player, screen));
@@ -644,12 +623,6 @@ mod imp {
         exec(AppCmd::WindowClientOrigin(&mut origin));
         origin
     }
-    pub(crate) fn new_music_manager() {
-        exec(AppCmd::NewMusicManager);
-    }
-    pub(crate) fn music_manager_delete() {
-        exec(AppCmd::MusicManagerDelete);
-    }
     pub(crate) fn new_data_preloading() {
         exec(AppCmd::NewDataPreLoading);
     }
@@ -746,34 +719,6 @@ mod imp {
         let handle = id.to_raw() as usize as *mut c_void;
         sys::ee_scenario_en_manager(handle, ee_sim::scenario::entry::EE_SCENARIO_MN_RESET);
         handle
-    }
-
-    /// cbindgen:ignore
-    pub fn ee_units_uu_host_tiles_set(out: u64, slice: &[[i32; 2]]) {
-        rec::at_head_mut::<PtrVec<[i32; 2]>>(out as usize, 0).assign(slice);
-    }
-
-    /// cbindgen:ignore
-    pub fn ee_units_uu_host_units_new() -> u64 {
-        Box::into_raw(Box::new(PtrVec::<usize>::new())) as usize as u64
-    }
-
-    /// cbindgen:ignore
-    pub fn ee_units_uu_host_units_delete(units: u64) {
-        if units != 0 {
-            drop(super::super::take_boxed::<PtrVec<usize>>(units as usize));
-        }
-    }
-
-    /// cbindgen:ignore
-    pub fn ee_units_uu_host_units_set(out: u64, units: &[u64]) {
-        rec::at_head_mut::<PtrVec<usize>>(out as usize, 0).with_vec(|buf| {
-            buf.clear();
-            buf.reserve(units.len());
-            for &u in units {
-                buf.push(u as usize);
-            }
-        });
     }
 
     #[repr(C)]

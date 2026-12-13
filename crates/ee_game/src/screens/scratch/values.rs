@@ -1,5 +1,6 @@
 //! Plain screen state. Each static fixes the type at the declaration site.
 //! Handle lifetimes still belong to the UI flow that created the object.
+use ee_base::fs::path_obj::EeFsPath;
 use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -23,13 +24,11 @@ macro_rules! handles {
 }
 handles!(
     MB_FILE,
-    LOBBY_BOOT,
     LOBBY_FILE,
     LOBBY_HEADER,
     LOBBY_COPY,
     CAMPAIGN_EDITOR_SPEC,
     CAMPAIGN_EDITOR_FILE,
-    TEXT_PATH,
     SHIM_PROTOCOL,
     PGS_PROTOCOL,
     ADAPTERS_PROTOCOL,
@@ -37,14 +36,41 @@ handles!(
     DEBUG_SOUND,
     DSU_UNIT
 );
-pub(crate) static CAMPAIGN_EDITOR_PATHS: [Handle; 2] = [Handle::new(), Handle::new()];
 pub(crate) static CEM_BYTE: AtomicU8 = AtomicU8::new(0);
 pub(crate) static LOBBY_START_TIME: AtomicU32 = AtomicU32::new(0);
 pub(crate) static SERVER: Mutex<([u8; 32], [u8; 20])> = Mutex::new(([0; 32], [0; 20]));
 
+// Reset and the picker enumerate synchronously on the UI thread. Keep
+// the paths on that thread with their result lists and drop the copied
+// directory specs at the end of each enumeration.
+thread_local! {
+    static EDITOR_PATHS: std::cell::RefCell<[EeFsPath; 2]> = Default::default();
+    static PICKER_PATH: std::cell::RefCell<EeFsPath> = Default::default();
+}
+
+pub(crate) fn with_campaign_path<R>(index: u32, f: impl FnOnce(&mut EeFsPath) -> R) -> R {
+    EDITOR_PATHS.with_borrow_mut(|paths| f(&mut paths[index.min(1) as usize]))
+}
+
+pub(crate) fn with_picker_path<R>(f: impl FnOnce(&mut EeFsPath) -> R) -> R {
+    PICKER_PATH.with_borrow_mut(f)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn campaign_scenario_and_picker_directories_are_independent() {
+        let directory = ee_base::fs::spec::TempSpec::startup();
+        with_campaign_path(1, |path| path.add_directory(&directory.0, true));
+        assert_eq!(with_campaign_path(0, |path| path.directory_count()), 0);
+        assert_eq!(with_picker_path(|path| path.directory_count()), 0);
+        assert_eq!(with_campaign_path(u32::MAX, |path| path.directory_count()), 1);
+        with_campaign_path(1, |path| *path = EeFsPath::default());
+        assert_eq!(with_campaign_path(1, |path| path.directory_count()), 0);
+    }
+
     #[test]
     fn transferring_a_handle_clears_only_its_own_slot() {
         let a = Handle::new();

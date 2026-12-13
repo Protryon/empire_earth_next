@@ -254,3 +254,24 @@ fn the_capture_answers_no_element_record_by_address() {
     }
     crate::scenario::store::remove_element(oid);
 }
+
+#[test]
+fn cinematic_commands_read_and_write_the_matching_key_fields() {
+    use ScenarioCameraCommand as Cmd;
+    let mut key = crate::scenario::store::ScenarioCameraKey::default();
+    let Cmd::GetLocation(pt) = key_command(0.0, &mut key, EE_SCENARIO_ROUND_CAMERA_GET_LOCATION).unwrap() else {
+        panic!("expected a focus destination")
+    };
+    pt.x = 37.0;
+    let Cmd::GetOffsetTurn(turn) = key_command(0.0, &mut key, EE_SCENARIO_ROUND_CAMERA_GET_OFFSET_TURN).unwrap() else {
+        panic!("expected an offset turn destination")
+    };
+    turn.m[0][1] = 0.75;
+    assert_eq!(key.focus.x, 37.0);
+    assert_eq!(key.offset.x, 0.0);
+    assert_eq!(key.view_turn.m[0][1], 0.0);
+    let Cmd::SetOffsetTurn(turn) = key_command(0.0, &mut key, EE_SCENARIO_ROUND_CAMERA_SET_OFFSET_TURN).unwrap() else {
+        panic!("expected the saved offset turn")
+    };
+    assert_eq!(turn.m[0][1], 0.75);
+}

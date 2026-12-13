@@ -12,9 +12,7 @@ pub enum EeSimDriverSed {
     TriggerStoring = 10,
     // The editor owns the placement records directly. Keep the remaining op numbers stable.
     SeaNew = 100,
-    PaintNew,
-    PaintSetArea,
-    PostAction,
+    PostAction = 103,
     ClickNew,
     TsClickNew,
     ClickSetMessage,
@@ -45,8 +43,7 @@ pub enum EeSimDriverSed {
     GhostTileSize,
     GhostSetFarmSlot,
     GhostSetPosition,
-    GhostSetTransformation,
-    GhostFillSquare,
+    GhostFillSquare = Self::GhostSetPosition as u32 + 2,
     GhostLocationToTile,
     // the scenario manager
     SmTimedCount,
@@ -127,18 +124,6 @@ pub enum EeSimDriverSed {
     SpecOpenWrite,
     /// the spec's FOpen(s): its open mode ("r", "w") -> 0 opened
     SpecFOpen,
-    SpecWrite,
-    SpecGets,
-    SpecPuts,
-    MemNew,
-    MemFree,
-    MemLoad,
-    MemLength,
-    ChunkNew,
-    ChunkFree,
-    ChunkSavePersistent,
-    ChunkSaveToFile,
-    ChunkLoadFromFile,
 }
 
 use EeSimDriverSed as O;
@@ -740,11 +725,6 @@ pub fn hsa(op: O, p: usize, a: &[i64], s: &str) -> i64 {
     call(op, p, a, &[], Some(s.as_bytes()))
 }
 
-/// An operation with a text of bytes.
-pub fn hsb(op: O, p: usize, s: &[u8]) -> i64 {
-    call(op, p, &[], &[], Some(s))
-}
-
 /// A text the object holds (its bytes).
 pub fn htb_s(op: O, p: usize, a: i64, s: Option<&str>) -> Vec<u8> {
     scenario_text(op, p, a).or_else(|| crate::test_fixture::sed_direct_text(op, p, a, s)).unwrap_or_default()
@@ -1085,27 +1065,29 @@ pub fn text_spec(index: i64) -> usize {
     scenario_spec(&format!("smtext{index}.lcl"))
 }
 
-/// `fgets` of an FOpen'ed spec (at most `size` - 1 bytes): the line, or None at the end.
-pub fn spec_gets(spec: usize, size: usize) -> Option<Vec<u8>> {
-    let mut buffer = vec![0u8; size];
-    if h(O::SpecGets, spec, &[buffer.as_mut_ptr() as i64, size as i64]) == 0 {
-        return None;
+/// Read the text-mode stream through the file object that owns it.
+pub fn spec_text(spec: usize) -> Vec<u8> {
+    if spec == 0 {
+        return Vec::new();
     }
-    let n = buffer.iter().position(|&b| b == 0).unwrap_or(size);
-    buffer.truncate(n);
-    Some(buffer)
+    let mut file = ee_base::fs::CppFile(spec as *mut _);
+    match file.as_file_mut() {
+        ee_base::fs::spec::FsFileMut::Spec(s) => s.read_stream(),
+        ee_base::fs::spec::FsFileMut::Mem(_) => Vec::new(),
+    }
 }
 
 /// `fputs` to an FOpen'ed spec.
 pub fn spec_puts(spec: usize, text: &[u8]) {
-    hsb(O::SpecPuts, spec, text);
-}
-
-/// A memory file's written length.
-pub fn mem_length(file: usize) -> u32 {
-    let mut n: u32 = 0;
-    h(O::MemLength, file, &[&mut n as *mut u32 as i64]);
-    n
+    if spec == 0 {
+        return;
+    }
+    let file = ee_base::fs::CppFile(spec as *mut _);
+    let stream = file.as_file().as_spec().stream;
+    if !stream.is_null() {
+        let first = text.split(|&b| b == 0).next().unwrap_or_default();
+        gc::fwrite_bytes(stream as usize, first);
+    }
 }
 
 /// A memory file's position.
@@ -1115,22 +1097,13 @@ pub fn mem_position(file: usize) -> i32 {
     n
 }
 
-/// `length` bytes of a memory file's data from `start`.
-pub fn mem_bytes(file: usize, start: usize, length: u32) -> Vec<u8> {
-    let data = gc::h(gc::O::FxMemoryData, file, &[]) as usize;
-    if data == 0 || length == 0 {
-        return Vec::new();
-    }
-    // SAFETY: the memory file's buffer holds the written bytes
-    unsafe { std::slice::from_raw_parts((data + start) as *const u8, length as usize) }.to_vec()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn layouts() {
+        assert!(spec_text(0).is_empty());
         let r = ee_base::math::types::GeRectangle { bottom: 4.0, left: 1.0, right: 3.0, top: 2.0 };
         assert_eq!(rect(r), [1.0, 2.0, 3.0, 4.0]);
         assert_eq!(num(u32::MAX), "-1");

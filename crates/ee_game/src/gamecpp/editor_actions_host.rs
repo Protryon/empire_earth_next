@@ -51,30 +51,40 @@ pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> us
 pub(crate) fn sea_new(kind: u32, obj: *mut c_void, args: [i32; 4]) -> *mut c_void {
     #[cfg(not(test))]
     {
-        let mut sew = None;
-        let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
-            crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE,
-            |owner| {
-                let [a, b, c, d] = args;
-                sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(
-                    core::ptr::from_mut(owner).cast(),
-                    kind,
-                    obj,
-                    a,
-                    b,
-                    c,
-                    d,
-                );
-                owner.fields.mAction = sew.clone();
-            },
-        );
-        if let Some(s) = sew {
-            crate::screens::editor_whole_ffi::ee_screens_sew_begin(&s);
-        }
-        action
+        sea_new_with_payload(kind, obj, args).0
     }
     #[cfg(test)]
     null_mut()
+}
+
+/// The Units page also retains the typed payload while dispatching a gesture.
+#[cfg(not(test))]
+pub(crate) fn sea_new_with_payload(
+    kind: u32,
+    obj: *mut c_void,
+    args: [i32; 4],
+) -> (*mut c_void, Option<crate::screens::editor_whole::SewActionRef>) {
+    let mut sew = None;
+    let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
+        crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE,
+        |owner| {
+            let [a, b, c, d] = args;
+            sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(
+                core::ptr::from_mut(owner).cast(),
+                kind,
+                obj,
+                a,
+                b,
+                c,
+                d,
+            );
+            owner.fields.mAction = sew.clone();
+        },
+    );
+    if let Some(s) = &sew {
+        crate::screens::editor_whole_ffi::ee_screens_sew_begin(s);
+    }
+    (action, sew)
 }
 
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).

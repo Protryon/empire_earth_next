@@ -9,11 +9,10 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::GeRectangle;
-use ee_render::dx7::rastobj::{ee_dx7r_deactivate, ee_dx7r_show_scene, ee_dx7r_video_memory, EeDx7Rasterizer};
+use ee_render::dx7::rastobj::{ee_dx7r_deactivate, ee_dx7r_video_memory, EeDx7Rasterizer};
 use ee_render::ge::cppobj;
 use ee_render::ge::rastobj::{
-    ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, ee_ge_rast_set, EeGeRastColor, EeGeRastScreen,
-    EeGeRastState, EeGeRastVal, EeGeRasterizer,
+    ee_ge_rast_get, ee_ge_rast_set, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRastVal, EeGeRasterizer,
 };
 pub(crate) use ee_render::ge::texobj_tex::EeGeTexStageField as TexStage;
 use ee_render::ge::texobj_tex::{ee_ge_tex_set_stage, ee_ge_tex_set_stage_bias, EeGeTexture};
@@ -93,8 +92,8 @@ pub(crate) fn rast_on(screen: u32) -> Rast {
 }
 
 enum RastCmd<'a> {
-    Screen(Rast, &'a mut *mut EeGeRastScreen),
-    ScreenSet(Rast, EeGeRastState, isize),
+    ReadScreen(Rast, &'a mut dyn FnMut(&EeGeRastScreen)),
+    SetScreenState(Rast, EeGeRastState, isize),
     GetVal(Rast, EeGeRastVal),
     ShowScene(Rast),
     Activate(Rast),
@@ -109,16 +108,16 @@ fn exec(cmd: RastCmd<'_>) -> isize {
     // SAFETY: live rasterizer/texture/terrain-mesh objects owned by the game globals
     unsafe {
         match cmd {
-            RastCmd::Screen(r, out) => {
-                *out = ee_ge_rast_screen(r.ge, r.screen);
+            RastCmd::ReadScreen(r, read) => {
+                read((*r.ge).screen(r.screen));
                 0
             }
-            RastCmd::ScreenSet(r, state, val) => {
-                ee_ge_rast_screen_set(r.ge, r.screen, state, val);
+            RastCmd::SetScreenState(r, state, value) => {
+                (*r.ge).screen_mut(r.screen).set_state(state, value);
                 0
             }
             RastCmd::GetVal(r, val) => ee_ge_rast_get(r.ge, val),
-            RastCmd::ShowScene(r) => ee_dx7r_show_scene(r.dx7, r.screen) as isize,
+            RastCmd::ShowScene(r) => EeDx7Rasterizer::show_scene(r.dx7, r.screen) as isize,
             RastCmd::Activate(r) => ee_render::ge::rastobj::EeGeRasterizer::activate(r.ge) as isize,
             RastCmd::Deactivate(r) => ee_dx7r_deactivate(r.dx7) as isize,
             RastCmd::VideoMemory(r, out) => ee_dx7r_video_memory(r.dx7, r.screen, true, out) as isize,
@@ -142,28 +141,34 @@ impl Rast {
     fn dx7_mut<'a>(self) -> &'a mut EeDx7Rasterizer {
         super::records::at_head_mut(self.dx7 as usize, 0)
     }
-    fn screen_state_mut<'a>(self) -> &'a mut EeGeRastScreen {
-        let mut p = std::ptr::null_mut();
-        exec(RastCmd::Screen(self, &mut p));
-        super::records::at_head_mut(p as usize, 0)
-    }
-    fn screen_state<'a>(self) -> &'a EeGeRastScreen {
-        self.screen_state_mut()
+    /// Copy just the requested field. A screen borrow cannot outlive the
+    /// command or be retained across a callback that deactivates the rasterizer.
+    fn read_screen<T: Copy>(self, field: fn(&EeGeRastScreen) -> T) -> T {
+        let mut value = None;
+        exec(RastCmd::ReadScreen(self, &mut |screen| value = Some(field(screen))));
+        value.expect("ReadScreen always runs its reader")
     }
     fn set_screen_state(self, state: EeGeRastState, value: isize) {
-        exec(RastCmd::ScreenSet(self, state, value));
+        exec(RastCmd::SetScreenState(self, state, value));
     }
     fn get_val(self, val: EeGeRastVal) -> isize {
         exec(RastCmd::GetVal(self, val))
     }
+    #[cfg(not(test))]
+    pub(crate) fn frames_per_second(self) -> f32 {
+        self.read_screen(|state| state.frames_per_second)
+    }
+    pub(crate) fn window_handle(self) -> usize {
+        self.read_screen(|state| state.window as usize)
+    }
     /// `GetPrimarySurface(screen)`: the screen's primary `GESurface*`.
     pub(crate) fn primary_surface(self) -> *mut c_void {
-        self.screen_state().primary_surface
+        self.read_screen(|state| state.primary_surface)
     }
     /// `GetSecondarySurface(screen)`: the screen's secondary `GESurface*`.
     #[cfg_attr(test, allow(dead_code))] // (won_glue.rs's game host, not built for the tests)
     pub(crate) fn secondary_surface(self) -> *mut c_void {
-        self.screen_state().secondary_surface
+        self.read_screen(|state| state.secondary_surface)
     }
     /// `SetFog`.
     pub(crate) fn set_fog(self, state: u32) {
@@ -257,11 +262,11 @@ impl Rast {
     }
     /// `GetScreen(screen)`: the screen's `GEScreen*`.
     pub(crate) fn screen_object(self) -> *mut c_void {
-        self.screen_state().screen
+        self.read_screen(|state| state.screen)
     }
     /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
     pub(crate) fn render_target(self) -> *mut c_void {
-        self.screen_state().render_target
+        self.read_screen(|state| state.render_target)
     }
     /// `GetTotalVideoMemory(screen, out)` -> (the result, the bytes).
     pub(crate) fn total_video_memory(self) -> (i32, u32) {
@@ -323,7 +328,7 @@ impl Rast {
     /// Copy the active screen bounds for pointer hit testing.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) fn view_rectangle(self) -> GeRectangle {
-        self.screen_state().viewport.view_rectangle
+        self.read_screen(|state| state.viewport.view_rectangle)
     }
 }
 

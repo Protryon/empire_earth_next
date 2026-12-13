@@ -262,7 +262,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         }
 
         let capture_width = capture.width;
-        let description = SurfaceDescription {
+        let mut description = SurfaceDescription {
             mType: RT_SURFACE_SYSTEM_MEMORY,
             mPixelFormat: super::target_pixel_format(screen as u32) as u32,
             mSurfaceVolatility: 0,
@@ -276,11 +276,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
             mNoAlpha: false,
         };
         let mut surface = std::ptr::null_mut();
-        let result = super::gfxops_direct::create_surface(
-            Some(screen as u32),
-            core::ptr::from_ref(&description).cast(),
-            &mut surface,
-        ) as i64;
+        let result = super::gfxops_direct::create_surface(Some(screen as u32), &mut description, &mut surface) as i64;
         capture.surface = surface as usize;
         crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
 
@@ -338,8 +334,8 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
                 crate::rts::ge_direct::surf_copy(
                     super::rast::rast_on(screen as u32).render_target() as usize,
                     capture.surface,
-                    &mut source as *mut GeRectangle as *mut f32,
-                    &mut destination as *mut GeRectangle as *mut f32,
+                    source,
+                    destination,
                 );
                 column += 1;
                 destination.left = (column as f64 * tile_width) as f32;

@@ -170,6 +170,9 @@ impl ShimArg for &mut f32 {
 }
 
 #[cfg(test)]
+impl ShimArg for &crate::screens::lobby_form::LobbyPlayer {}
+
+#[cfg(test)]
 impl ShimArg for &mut bool {
     fn fake(self, name: &'static str, fake: &mut Fake) {
         if let Some(queue) = fake.outs.get_mut(name).filter(|q| !q.is_empty()) {
@@ -427,6 +430,8 @@ use crate::screens::cpp_direct;
 #[cfg(not(test))]
 use crate::screens::cu_direct;
 #[cfg(not(test))]
+use crate::screens::editor_more_direct;
+#[cfg(not(test))]
 use crate::screens::es_direct;
 #[cfg(not(test))]
 use crate::screens::form_managers;
@@ -589,8 +594,7 @@ shims! {
     fn server_reset_xfer() = ui15a_direct::server_reset_xfer;
     fn send_full_player(index: u32) = es_direct::send_full_player;
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
-    fn lobby_boot() -> usize = es_direct::lobby_boot;
-    fn server_refuse_boot(server: usize) = es_direct::server_refuse_boot;
+    fn server_refuse_boot(server: usize, player: &crate::screens::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
     fn lobby_has_file() -> bool = es_direct::lobby_has_file;
     fn server_abort_xfer(id: u32) = es_direct::server_abort_xfer;
     fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) = ui15a_direct::server_xfer_lobby_file;
@@ -811,7 +815,7 @@ shims! {
     fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn player_civilization_chosen() = uit_direct::player_civilization_chosen;
     fn player_civilization_locked() = uit_direct::player_civilization_locked;
-    fn quick_save_set_load(action: usize) = uit_direct::quick_save_set_load;
+    fn new_editor_quick_load() -> usize = editor_more_direct::new_editor_quick_load;
     fn chat_entry_new() -> usize = crate::screens::chat_log_ffi::ee_screens_chat_entry_blank;
     fn chat_entry_text_from_dialog(entry: usize, dialog: usize) = tk_direct::chat_entry_text_from_dialog;
     fn chat_entry_set_type(entry: usize, kind: u32) = crate::screens::chat_log_ffi::ee_screens_chat_entry_set_kind;
@@ -1301,7 +1305,6 @@ shims! {
     fn lobby_copy() -> usize = es_direct::lobby_copy;
     fn game_options_ptr() -> usize = es_direct::game_options_ptr;
     fn options_player(options: usize, index: u32) -> usize = es_direct::options_player;
-    fn lobby_boot_new() = fs_direct::lobby_boot_new;
     fn lp_kind(p: usize) -> u64 = scr_rec::lp_kind;
     fn lp_loaded_type(p: usize) -> i64 = scr_rec::lp_loaded_type;
     fn lp_ping(p: usize) -> f32 = scr_rec::lp_ping;
@@ -1348,8 +1351,6 @@ shims! {
     fn lo_victory(o: usize) -> bool = scr_rec::lo_victory;
     fn lobby_set_option(option: u32, value: i64) = crate::screens::lobby_form_ffi::ee_screens_lobby_set_option;
     fn send_full_options() = es_direct::send_full_options;
-    fn lobby_boot_delete() = fs_direct::lobby_boot_delete;
-    fn lobby_boot_clear() = es_direct::lobby_boot_clear;
     fn world_lobby_single() = scr_rec::world_lobby_single;
     fn lobby_player_set_name(slot: u32, name: EeScreensShimText) = es_direct::lobby_player_set_name;
     fn ll_open_lobby(file: EeScreensShimText, directory: EeScreensShimText) -> i64 = ui15a_direct::ll_open_lobby;
@@ -1478,7 +1479,6 @@ shims! {
     fn tp_save_question(post: u32, text: EeScreensShimText) = scr_direct::tp_save_question;
     fn tp_le_map_type(text: EeScreensShimText) = es_direct::tp_le_map_type;
     fn tp_le_send_map_type(value: u32, text: EeScreensShimText) = es_direct::tp_le_send_map_type;
-    fn tp_le_boot_question(text: EeScreensShimText) = scr_direct::tp_le_boot_question;
     fn tp_ui_manager() -> usize = es_direct::tp_ui_manager;
     fn tp_go_question(yes: u32, text: EeScreensShimText) = scr_direct::tp_go_question;
     fn tp_pgs_file_name(text: EeScreensShimText) = str_direct::tp_pgs_file_name;
@@ -1677,7 +1677,6 @@ shims! {
     fn sh_line_direction_x() -> f32 = obj_direct::sh_line_direction_x;
     fn sh_line_direction_y() -> f32 = obj_direct::sh_line_direction_y;
     fn sh_line_direction_z() -> f32 = obj_direct::sh_line_direction_z;
-    fn sh_paint_area(paint: usize, left: i32, top: i32, right: i32, bottom: i32) -> i64 = ui14a_direct::sh_paint_area;
     // EEUIEScenarioIntroEvents.cpp's (sci_calls.rs)
     fn sci_map(m: usize) -> usize = scr_rec::sci_map;
     fn sci_file(m: usize) -> usize = scr_rec::sci_file;

@@ -276,14 +276,6 @@ pub unsafe fn file_length(file: *mut c_void, out: *mut u32) -> i32 {
     FsFileRef::from_raw(file as *const EeFsSpec).length(&mut *out)
 }
 
-/// `GetFile()`'s text (the file name).
-///
-/// # Safety
-/// `file` is a live `FSFile`.
-pub unsafe fn file_name(file: *mut c_void) -> *const c_char {
-    (*(file as *const EeFsSpec)).file.string()
-}
-
 /// `FSFile::Delete()` by kind.
 ///
 /// # Safety

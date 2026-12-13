@@ -357,24 +357,6 @@ impl TagModels for CacheModels<'_> {
 
 // ---- the C interface (EEGraphicObject.cpp; the readers through ee/EEGraphicObject.h)
 
-/// A new, empty store (the first load).
-pub fn ee_gfx_tags_new() -> *mut EeGfxGraphicTags {
-    Box::into_raw(Box::default())
-}
-
-/// The store freed after its lists' release (the last unload; NULL: nothing).
-///
-/// # Safety
-/// `p` is NULL or a store of [`ee_gfx_tags_new`], not used again; its models are live.
-pub unsafe fn ee_gfx_tags_free(p: *mut EeGfxGraphicTags) {
-    if p.is_null() {
-        return;
-    }
-    // SAFETY: the caller's contract
-    let mut tags = unsafe { Box::from_raw(p) };
-    tags.clear(&CacheModels(cache()));
-}
-
 /// `GetTagPoints`' lookup: the list of `kind` for `model` (NULL without one, without a model or without a store).
 ///
 /// # Safety

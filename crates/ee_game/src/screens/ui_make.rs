@@ -68,25 +68,19 @@ pub(crate) fn drop_form(form: *mut c_void) {
     state.dispatch(Slot::Destroy);
     super::world_stack::forget(form);
     state.unregister();
-    // SAFETY: only these constructors register a world form, each with its own ID.
-    unsafe {
-        match state.id() {
-            crate::iced_ui::FORM_MAIN_GAME => drop(Box::from_raw(form as *mut RustMainGameForm)),
-            crate::iced_ui::FORM_SCENARIO_EDITOR => {
-                let mut boxed = Box::from_raw(form as *mut RustScenarioEditorForm);
-                ee_sim::units::player_civ::ee_civ_free(&mut boxed.civ);
-            }
-            _ => unreachable!("unknown world form"),
+    match state.id() {
+        crate::iced_ui::FORM_MAIN_GAME => super::main_form_fields::remove_objects(state.address()),
+        crate::iced_ui::FORM_SCENARIO_EDITOR => {
+            // SAFETY: only the editor constructor registers an editor form.
+            let mut boxed = unsafe { Box::from_raw(form as *mut RustScenarioEditorForm) };
+            ee_sim::units::player_civ::ee_civ_free(&mut boxed.civ);
         }
+        _ => unreachable!("unknown world form"),
     }
 }
 
-/// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
 pub(crate) fn new_hud(data: FormSpec) -> usize {
-    let mut hud = Box::new(RustMainGameForm { fields: Default::default(), objects: Default::default() });
-    let fields = ptr::from_mut(&mut hud.fields);
-    let form = world_form::register_hud(hud, data);
-    super::main_form_fields::ee_screens_main_form_fields(form, fields);
+    let form = world_form::register_hud(data);
     super::main_form_ffi::construct(form);
     form as usize
 }

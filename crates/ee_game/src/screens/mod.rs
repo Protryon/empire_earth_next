@@ -369,7 +369,6 @@ pub(crate) mod portrait_ffi;
 pub mod post_game;
 #[cfg(not(test))]
 pub(crate) mod post_game_ffi;
-#[cfg(not(test))]
 pub(crate) mod question_answers_ffi;
 pub mod save_load;
 #[cfg(not(test))]
@@ -488,13 +487,6 @@ pub(crate) mod tk_direct;
 mod toolkit;
 #[cfg(not(test))]
 pub(crate) mod ui14a_direct;
-#[cfg(test)]
-pub(crate) mod ui14a_direct {
-    #[allow(dead_code)]
-    pub(crate) fn sh_paint_area(_paint: usize, _left: i32, _top: i32, _right: i32, _bottom: i32) -> i64 {
-        0
-    }
-}
 #[cfg(not(test))]
 pub(crate) mod ui15a_direct;
 mod ui15a_values;

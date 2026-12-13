@@ -202,14 +202,13 @@ pub(crate) fn integer(record: usize, index: u32, size: usize) -> u64 {
     })
 }
 
+/// Scalar fields and input counts only. Transfer blocks are copied while the record is live.
 pub fn value(record: usize, index: u32) -> usize {
     let f = field(nemsg::message_type(record), index);
     if f.kind == EE_NETMSG_NE_FIELD_INPUTS {
         return input_count(record);
     }
-    if f.size > 8 {
-        return with_field(record, (index, f.size as usize), |b| b.as_mut_ptr() as usize);
-    }
+    assert!(f.size <= 8, "block requested as a scalar message field");
     integer(record, index, f.size as usize) as usize
 }
 
@@ -367,10 +366,16 @@ mod tests {
         let size = field(t, 2).size as usize;
         nemsg::copy_xfer_block(m, &vec![0x55; size]);
         nemsg::copy_xfer_block(m, &[1, 2, 3, 4]);
-        assert_eq!(nemsg::read_xfer_head(m), (0x04030201, 0x55555555));
+        assert!(std::panic::catch_unwind(|| value(m, 2)).is_err());
+        let snapshot = nemsg::transfer_data(m);
+        assert_eq!(u32::from_le_bytes(snapshot[..4].try_into().unwrap()), 0x04030201);
+        assert_eq!(u32::from_le_bytes(snapshot[4..8].try_into().unwrap()), 0x55555555);
         assert!(std::panic::catch_unwind(|| nemsg::copy_xfer_block(m, &vec![1; size + 1])).is_err());
-        assert_eq!(nemsg::read_xfer_head(m), (0x04030201, 0x55555555));
+        assert_eq!(nemsg::transfer_data(m), snapshot);
+        nemsg::copy_xfer_block(m, &[9]);
         nemsg::release(m);
+        assert_eq!(&snapshot[..4], &[1, 2, 3, 4]);
+        assert!(snapshot[4..].iter().all(|&b| b == 0x55));
     }
 
     #[test]

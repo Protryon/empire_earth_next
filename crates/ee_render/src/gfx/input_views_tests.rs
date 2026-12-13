@@ -16,7 +16,7 @@ struct FakeMouse {
 fn the_registered_mouse_and_viewport_are_read_and_written_in_place() {
     // SAFETY: none registered
     unsafe {
-        ee_gfx_input_mouse_set(std::ptr::null());
+        unregister_mouse();
         ee_gfx_main_viewport_set(std::ptr::null_mut());
     }
     assert_eq!(mouse_position(), None);
@@ -39,7 +39,8 @@ fn the_registered_mouse_and_viewport_are_read_and_written_in_place() {
         sensitivity: &mut m.sensitivity,
     };
     // SAFETY: the fake lives through the test
-    unsafe { ee_gfx_input_mouse_set(&view) };
+    unsafe { register_mouse(view) };
+    assert_eq!(with_mouse(|_| MOUSE.try_lock().is_err()), Some(true));
     assert_eq!(mouse_position(), Some(Ge2DPoint { x: 5.0, y: 6.0 }));
     assert_eq!(
         (mouse_pointer(), mouse_overlay(), mouse_frozen(), mouse_sensitivity()),
@@ -47,9 +48,7 @@ fn the_registered_mouse_and_viewport_are_read_and_written_in_place() {
     );
     set_mouse_pointer(4);
     set_mouse_position(Ge2DPoint { x: 250.0, y: -3.0 });
-    // SAFETY: the reads after the writes (no other user)
-    let (pointer, position) =
-        unsafe { (std::ptr::read_volatile(view.pointer), std::ptr::read_volatile(view.position)) };
+    let (pointer, position) = (m.pointer, m.position);
     assert_eq!(pointer, 4);
     assert_eq!(position, mouse::clamp_position(Ge2DPoint { x: 250.0, y: -3.0 }, &m.bounds));
     let mut viewport = Box::new(crate::ge::viewport::GeViewport::default());
@@ -59,8 +58,9 @@ fn the_registered_mouse_and_viewport_are_read_and_written_in_place() {
     assert_eq!(main_viewport().map(|v| v.view_rectangle.right), Some(1024.0));
     // SAFETY: unregistered before the fakes go
     unsafe {
-        ee_gfx_input_mouse_set(std::ptr::null());
+        unregister_mouse();
         ee_gfx_main_viewport_set(std::ptr::null_mut());
     }
+    drop(m);
     assert_eq!(mouse_wheel(), None);
 }

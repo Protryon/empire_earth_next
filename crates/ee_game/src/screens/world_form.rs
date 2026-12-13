@@ -46,6 +46,7 @@ struct View {
 }
 
 pub(crate) struct WorldForm {
+    pub(super) hud: Option<Box<super::main_form_fields::RustMainGameForm>>,
     address: usize,
     id: u32,
     layout: Layout,
@@ -68,26 +69,46 @@ pub(crate) fn get(form: *mut c_void) -> Option<Arc<WorldForm>> {
 /// Tests can use a token to exercise layout and stack operations without the game.
 #[cfg(test)]
 pub(crate) fn register<T>(record: core::ptr::NonNull<T>, spec: FormSpec) {
-    register_address(record.as_ptr() as usize, spec);
+    register_address(record.as_ptr() as usize, spec, None);
 }
 
-#[cfg(not(test))]
-pub(super) fn register_hud(hud: Box<super::ui_make::RustMainGameForm>, spec: FormSpec) -> *mut c_void {
+pub(super) fn register_hud(spec: FormSpec) -> *mut c_void {
     assert_eq!(spec.form_id, crate::iced_ui::FORM_MAIN_GAME);
-    let form = Box::into_raw(hud).cast();
-    register_address(form as usize, spec);
+    let mut hud = Box::<super::main_form_fields::RustMainGameForm>::default();
+    let form = core::ptr::from_mut(&mut *hud).cast::<c_void>();
+    super::main_form_fields::register_objects(form as usize);
+    register_address(form as usize, spec, Some(hud));
     form
+}
+
+pub(super) fn group_owner(key: usize) -> Option<Arc<WorldForm>> {
+    if key == 0 {
+        return None;
+    }
+    FORMS
+        .lock()
+        .unwrap()
+        .values()
+        .find(|state| {
+            state.hud.as_ref().is_some_and(|hud| hud.group_key.load(std::sync::atomic::Ordering::Acquire) == key)
+        })
+        .cloned()
 }
 
 #[cfg(not(test))]
 pub(super) fn register_editor(editor: Box<super::ui_make::RustScenarioEditorForm>) -> *mut c_void {
     let form = Box::into_raw(editor).cast();
-    register_address(form as usize, FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() });
+    register_address(
+        form as usize,
+        FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() },
+        None,
+    );
     form
 }
 
-fn register_address(address: usize, spec: FormSpec) {
+fn register_address(address: usize, spec: FormSpec, hud: Option<Box<super::main_form_fields::RustMainGameForm>>) {
     let state = WorldForm {
+        hud,
         address,
         id: spec.form_id,
         layout: spec.layout,

@@ -71,6 +71,7 @@ pub(crate) fn cargo_row(carrier: i32, index: i32) -> Option<(u32, Vec<u8>)> {
 /// The unit tab's statements answered here (p1 the object, p2 a second one); None for
 /// the C++ host's.
 pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], out: &mut usize) -> Option<i32> {
+    use super::editor_unit_ffi::UnitAction;
     use crate::screens::editor_more_direct::{unit_gate, unit_wall};
     use crate::screens::editor_seunx::*;
     use crate::screens::editor_unit::*;
@@ -115,7 +116,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
             h(O::PlUnloadClassMedia, p[1] as _, &[class as i64]);
         }
         // ---- the statements
-        EE_SCREENS_SEUNX_ACTION_CLICK => slot(ga_new(EE_SCREENS_GA_EDITOR_CLICK)),
+        EE_SCREENS_SEUNX_ACTION_CLICK => slot(UnitAction::Selection(EE_SCREENS_GA_EDITOR_CLICK).register()),
         EE_SCREENS_SEUNX_TILES_CLEAR => {
             SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
@@ -127,12 +128,12 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
             let tiles = SEUNX_TILES.lock().unwrap_or_else(|e| e.into_inner());
             crate::screens::ui15a_direct::preview_wall_rust(&tiles, wall.technology as i32, wall.player as i32);
         }
-        EE_SCREENS_SEUNX_ACTION_LASSO => slot(ga_new(EE_SCREENS_GA_EDITOR_LASSO)),
-        EE_SCREENS_SEUNX_ACTION_PLACE_UNIT => slot(sea_new(EE_SCREENS_SEW_PLACE_UNIT, [0; 4])),
-        EE_SCREENS_SEUNX_ACTION_PLACE_GATE => slot(sea_new(EE_SCREENS_SEW_PLACE_GATE, [0; 4])),
-        EE_SCREENS_SEUNX_ACTION_PLACE_WALL => slot(sea_new(EE_SCREENS_SEW_PLACE_WALL, [0; 4])),
-        EE_SCREENS_SEUNX_ACTION_ROTATE => slot(sea_new(EE_SCREENS_SEW_ROTATE, [0; 4])),
-        EE_SCREENS_SEUNX_ACTION_MOVE_UNIT => slot(sea_new(EE_SCREENS_SEW_MOVE_UNIT, [0; 4])),
+        EE_SCREENS_SEUNX_ACTION_LASSO => slot(UnitAction::Selection(EE_SCREENS_GA_EDITOR_LASSO).register()),
+        EE_SCREENS_SEUNX_ACTION_PLACE_UNIT => slot(UnitAction::placement(EE_SCREENS_SEW_PLACE_UNIT)),
+        EE_SCREENS_SEUNX_ACTION_PLACE_GATE => slot(UnitAction::placement(EE_SCREENS_SEW_PLACE_GATE)),
+        EE_SCREENS_SEUNX_ACTION_PLACE_WALL => slot(UnitAction::placement(EE_SCREENS_SEW_PLACE_WALL)),
+        EE_SCREENS_SEUNX_ACTION_ROTATE => slot(UnitAction::placement(EE_SCREENS_SEW_ROTATE)),
+        EE_SCREENS_SEUNX_ACTION_MOVE_UNIT => slot(UnitAction::placement(EE_SCREENS_SEW_MOVE_UNIT)),
         // i: the shift flag, the player
         EE_SCREENS_SEUNX_DELETE_ACTION => {
             slot(sea_new(EE_SCREENS_SEW_DELETE_UNIT, [-1, i[1], (i[0] != 0) as i32, 0]));
@@ -205,7 +206,7 @@ pub(crate) fn seobx(op: u32, _p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]
 thread_local! {
     /// The custom civilization files (`sSepxFiles`: `gCivilizationDataPath->ListFiles("*.civ")`'s, in order).
     static FILES: core::cell::RefCell<ee_base::fs::path_obj::EeFsNameList> =
-        const { core::cell::RefCell::new(ee_base::fs::path_obj::EeFsNameList { names: core::ptr::null_mut() }) };
+        const { core::cell::RefCell::new(ee_base::fs::path_obj::EeFsNameList::new()) };
 }
 
 /// `EESEOut`: the made object into i0 (low 32 bits) and i1 (high).
@@ -291,7 +292,7 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
             EE_SCREENS_SEPX_FILES_CLEAR => FILES.with(|l| l.borrow_mut().clear()),
             EE_SCREENS_SEPX_FILES_LIST => {
                 let path = civ_path();
-                FILES.with(|l| ee_base::fs::path_obj::list_names_of(path, c"*.civ".as_ptr(), &mut l.borrow_mut()));
+                FILES.with(|l| ee_base::fs::path_obj::list_names_of(path, c"*.civ", &mut l.borrow_mut()));
             }
             EE_SCREENS_SEPX_FILES_COUNT => return Some(FILES.with(|l| l.borrow().names().len()) as i32),
             _ => return None,

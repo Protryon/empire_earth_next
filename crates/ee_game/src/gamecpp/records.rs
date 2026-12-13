@@ -573,10 +573,11 @@ pub fn g_mouse_rts<'a>() -> &'a mut crate::rts::mouse::EeRtsMouseFields {
     at_head_mut(super::globals::get!(gMouse) as P, 0)
 }
 
-/// The main game form's record (`gUIManager->GetMainGameForm()`; None without the form or its registered offset).
-pub fn main_form<'a>() -> Option<&'a mut crate::screens::main_form_fields::EeScreensMainFormFields> {
-    let form = crate::screens::ui_objects::main_game_form();
-    crate::screens::main_form_fields::record(form).map(|r| at_head_mut(r as P, 0))
+/// Access the current HUD only for the duration of the field operation.
+pub fn with_main_form<R>(
+    f: impl FnOnce(&mut crate::screens::main_form_fields::EeScreensMainFormFields) -> R,
+) -> Option<R> {
+    crate::screens::main_form_fields::with_fields(crate::screens::ui_objects::main_game_form() as usize, f)
 }
 
 /// `gWorld.mLobbyOptions`' record (`gGameOptions`: the world's cast, one case).

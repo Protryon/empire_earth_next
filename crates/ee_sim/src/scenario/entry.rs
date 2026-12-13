@@ -41,8 +41,6 @@ pub enum EeScenarioStreamIo<'a> {
 pub enum EeScenarioEntryIo<'a> {
     None,
     Bytes(&'a [u8]),
-    Verify { file: &'a [u8], line: u32, expr: &'a [u8] },
-    Tiles(&'a [[i32; 2]]),
     OutBytes(&'a mut Vec<u8>),
 }
 
@@ -136,24 +134,11 @@ pub const EE_SCENARIO_EN_STRING_ASSIGN: u32 = 31;
 // (32 .. 35, an id list's size, element, set and assignment, went with the object's list)
 /// `gPhysics->mCurrentTick`.
 pub const EE_SCENARIO_EN_PHYSICS_TICK: u32 = 36;
-/// A tile list (`std::vector<U2DPoint<long>>`) assigned the `b` tiles at `a` (x and y of each, as longs).
-pub const EE_SCENARIO_EN_TILES_ASSIGN: u32 = 37;
 
 /// `manager->mPendingEffects.clear()`.
 pub const EE_SCENARIO_EN_PENDING_CLEAR: u32 = 41;
 /// The physics random stream's seed (the capture's `EE_SCENARIO_CAP_SEED` read).
 pub const EE_SCENARIO_EN_CAPTURE_SEED: u32 = 42;
-/// `gDataPath->FindFile(UWideString((const char*)a))` (0 when found).
-pub const EE_SCENARIO_EN_DATA_FIND: u32 = 43;
-/// The campaign's file prefix (`gU52A280`), its text.
-pub const EE_SCENARIO_EN_CAMPAIGN_PREFIX: u32 = 44;
-/// A string list (`std::vector<UWideString>`) appended `(const char*)a`.
-pub const EE_SCENARIO_EN_STRINGS_PUSH_TEXT: u32 = 45;
-/// `*string += (const char*)a`.
-pub const EE_SCENARIO_EN_STRING_APPEND_TEXT: u32 = 46;
-/// `ESVerify((const char*)p, a, (const char*)b)`: a failed check's report.
-pub const EE_SCENARIO_EN_VERIFY: u32 = 47;
-
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
 
@@ -1965,61 +1950,6 @@ pub mod game {
         }
     }
 
-    /// `EESMMediaStrings::ListMediaFiles`: the sound and the map picture (not the movie) of the media strings `m`
-    /// appended to `files` in lower case (`PlatMbsLwr`), each missing one's first name and a line feed appended to
-    /// `error`; false when one is missing. `scenario` the scenario file's name (checked for its three parts).
-    pub fn ee_scenario_en_media_files(
-        m: &mut crate::scenario::elements::EESMMediaStrings,
-        scenario: *mut c_void,
-        files: *mut c_void,
-        error: *mut c_void,
-        prefix: bool,
-    ) -> bool {
-        let text = |s: *mut c_void| String::from_utf8_lossy(&en_cstr(EE_SCENARIO_EN_STRING_TEXT, s)).into_owned();
-        let none = ee_base::util::strings::resource_string(EE_SCENARIO_IDS_SE_MAP_NONE).unwrap_or("");
-        let mut result = true;
-        for kind in 1..3usize {
-            // the sound file (string 4), the map file (string 6)
-            let name = String::from_utf8_lossy(&m.string(if kind == 1 { 4 } else { 6 }).bytes_vec()).into_owned();
-            let campaign = if prefix {
-                Some(String::from_utf8_lossy(&en_cstr(EE_SCENARIO_EN_CAMPAIGN_PREFIX, null())).into_owned())
-            } else {
-                None
-            };
-            let mut find = |path: &str| {
-                let c = std::ffi::CString::new(path).unwrap_or_default();
-                en_call(EE_SCENARIO_EN_DATA_FIND, null(), 0, EeScenarioEntryIo::Bytes(c.as_bytes())) == 0
-            };
-            match media_file(&name, none, kind, campaign.as_deref(), &mut find) {
-                Ok(Some(file)) => {
-                    let mut bytes = std::ffi::CString::new(file).unwrap_or_default().into_bytes_with_nul();
-                    bytes.make_ascii_lowercase();
-                    en_call(EE_SCENARIO_EN_STRINGS_PUSH_TEXT, files, 0, EeScenarioEntryIo::Bytes(&bytes));
-                }
-                Ok(None) => {}
-                Err(first) => {
-                    let parts = ee_base::ustring::tokenize(text(scenario).as_bytes(), b"/.\\").len();
-                    if parts != 3 {
-                        en_call(
-                            EE_SCENARIO_EN_VERIFY,
-                            null(),
-                            0,
-                            EeScenarioEntryIo::Verify {
-                                file: b"C:\\EEX\\Empire Earth\\Scenario Manager\\EESMMediaStrings.cpp",
-                                line: 182,
-                                expr: b"theTokens.size() == 3",
-                            },
-                        );
-                    }
-                    let line = std::ffi::CString::new(first + "\n").unwrap_or_default();
-                    en_call(EE_SCENARIO_EN_STRING_APPEND_TEXT, error, 0, EeScenarioEntryIo::Bytes(line.as_bytes()));
-                    result = false;
-                }
-            }
-        }
-        result
-    }
-
     /// `EEScenarioManager::ExportText` (`export`) or `ImportTriggerText` (`kind`, `validate`) of the open `file`.
     pub fn ee_scenario_en_text(m: *mut c_void, file: *mut c_void, export: bool, kind: u32, validate: bool) -> i32 {
         let mut ctx = EeScenarioTextContext { manager: m, file };
@@ -2155,8 +2085,8 @@ pub mod game {
     }
 
     /// `EESMArea::GetTiles` (with the SMAR record kind 3): the cache rebuilt when empty or unread for 3000 ticks,
-    /// every read restarting the timer, copied out to `out` (a `std::vector<U2DPoint<long>>`).
-    pub fn ee_scenario_en_area_tiles(a: *mut c_void, out: *mut c_void) {
+    /// every read restarting the timer and returning a snapshot.
+    pub fn ee_scenario_en_area_tiles(a: *mut c_void) -> Vec<[i32; 2]> {
         use crate::scenario::area_fields::EeScenarioAreaPoint;
         let tick = en(EE_SCENARIO_EN_PHYSICS_TICK, null(), 0) as u32;
         let stale = with_area(a, |area| {
@@ -2187,10 +2117,10 @@ pub mod game {
             };
             (tiles_xy, area.mFields.mTilesTime as i32, hash)
         });
-        en_call(EE_SCENARIO_EN_TILES_ASSIGN, out, 0, EeScenarioEntryIo::Tiles(&tiles_xy));
         if active() {
             cap::ee_scenario_cap_area(a, 3, time, 0, tiles_xy.len() as i32, 0, hash);
         }
+        tiles_xy
     }
 
     /// `EESMArea::Load` / `Save` (the name, the text, the numbers through the save's copy).

@@ -111,10 +111,6 @@ pub enum EeCampaignCpp {
     LineSave,
     /// `gDataPath->GetFileArchiveStatus(a0, *(bool*)a1)`
     ArchiveStatus,
-    /// `new EEPSaveGameHeader`
-    /// `LoadFromFile(*(FSFileSpec*)a0)`
-    /// a copy of the header's media strings' `ListMediaFiles(a0, list a1, error a2, prefixed a3)`
-    HeaderListMedia,
     /// `EEGetFileChecksum(*(FSFileSpec*)p, UString(a0), 0)`
     FileChecksum,
     /// built-in campaign a1's name (gCampaignAOCRoman .. gCampaignEELearning) into the sink a0
@@ -846,8 +842,8 @@ fn list_effect_sound(
 }
 
 /// `ListEffectSounds`: the sounds of every effect of the scenario's saved scenario manager; the missing ones'
-/// names appended to `error` (a `UWideString`).
-fn list_effect_sounds(file: &[u8], files: &mut Vec<Vec<u8>>, error: P, prefixed: bool) -> bool {
+/// names appended to `error`.
+fn list_effect_sounds(file: &[u8], files: &mut Vec<Vec<u8>>, error: &mut Vec<u8>, prefixed: bool) -> bool {
     let Ok(effects) = crate::gamecpp::persist_save::load_scenario_effects(file) else {
         return false;
     };
@@ -856,16 +852,54 @@ fn list_effect_sounds(file: &[u8], files: &mut Vec<Vec<u8>>, error: P, prefixed:
     for (ty, action, sound) in &effects {
         if !list_effect_sound((*ty, *action, sound.as_slice()), files, &mut missing, prefixed) {
             result = false;
-            wide_append(error, &missing);
+            error.extend_from_slice(&missing);
         }
     }
     result
 }
 
+/// Resolve a scenario header's sound and map together. Only a complete list
+/// is used, but both missing names must be reported in order.
+fn header_media(
+    scenario: &[u8],
+    names: [Vec<u8>; 2],
+    prefix: Option<&[u8]>,
+    find: &mut dyn FnMut(&str) -> bool,
+) -> Result<Vec<Vec<u8>>, Vec<u8>> {
+    use ee_sim::scenario::entry::{media_file, EE_SCENARIO_IDS_SE_MAP_NONE};
+    let none = ee_base::util::strings::resource_string(EE_SCENARIO_IDS_SE_MAP_NONE).unwrap_or("");
+    let prefix = prefix.map(String::from_utf8_lossy);
+    let mut files = Vec::new();
+    let mut missing = Vec::new();
+    for (index, name) in names.iter().enumerate() {
+        let name = String::from_utf8_lossy(name);
+        match media_file(&name, none, index + 1, prefix.as_deref(), find) {
+            Ok(Some(file)) => files.push(file.to_ascii_lowercase().into_bytes()),
+            Ok(None) => {}
+            Err(first) => {
+                if ee_base::ustring::tokenize(list_name(scenario), b"/.\\").len() != 3 {
+                    ee_base::error::verify_bytes(
+                        b"C:\\EEX\\Empire Earth\\Scenario Manager\\EESMMediaStrings.cpp",
+                        182,
+                        b"theTokens.size() == 3",
+                    );
+                }
+                missing.extend_from_slice(first.as_bytes());
+                missing.push(b'\n');
+            }
+        }
+    }
+    if missing.is_empty() {
+        Ok(files)
+    } else {
+        Err(missing)
+    }
+}
+
 /// `ListScenarioMedia`: a scenario's media files (lower case) and effect sounds that are not archived into the list
 /// (no duplicates); false with an error naming the missing ones (or the differing scenario).
 fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error: P, prefixed: bool) -> bool {
-    let media_error = h(O::WideNew, 0, &[]) as P;
+    let mut media_error = Vec::new();
     let mut result = false;
     let mut media_failed = false;
     if let Some(spec) = find_data(file) {
@@ -873,25 +907,27 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
         let loaded =
             crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
         if loaded == ERROR_OK {
-            let mut media = Vec::<Vec<u8>>::new();
-            let name = C::new(file);
-            if h(
-                O::HeaderListMedia,
-                header,
-                &[name.a(), core::ptr::from_mut(&mut media) as usize as i64, media_error as i64, prefixed as i64],
-            ) != 0
-            {
-                for item in media {
-                    if !not_archived(&item) {
-                        continue;
+            // Copy just the sound and map names, releasing the header before looking up files.
+            let names = crate::gamecpp::persist_parts::hdr_media(header, |src| {
+                [src[4].bytes().to_vec(), src[6].bytes().to_vec()]
+            });
+            let prefix = prefixed.then(|| text(O::ScenarioPrefix, 0, &[]));
+            match header_media(file, names, prefix.as_deref(), &mut |path| data_exists(path.as_bytes())) {
+                Ok(media) => {
+                    for item in media {
+                        if !not_archived(&item) {
+                            continue;
+                        }
+                        add_media(files, &lower(&item));
                     }
-                    add_media(files, &lower(&item));
+                    result = true;
                 }
-                result = true;
-            } else {
-                media_failed = true;
+                Err(missing) => {
+                    media_error = missing;
+                    media_failed = true;
+                }
             }
-            if !list_effect_sounds(file, files, media_error, prefixed) {
+            if !list_effect_sounds(file, files, &mut media_error, prefixed) {
                 result = false;
                 media_failed = true;
             }
@@ -902,13 +938,12 @@ fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error
     if !result {
         if media_failed {
             format_error(error, IDS_FILES_BELOW_ARE_USED_IN_SCENARIO, &[file]);
-            wide_append(error, &cat(&[b"\n\n", &wide_text(media_error)]));
+            wide_append(error, &cat(&[b"\n\n", &media_error]));
         } else {
             let name = member_text(O::MemberCampaignName, campaign);
             format_error(error, IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, &[&name, file]);
         }
     }
-    h(O::WideDelete, media_error, &[]);
     result
 }
 
@@ -1115,6 +1150,17 @@ mod tests {
             list_push(&mut scenarios, scenario_stem(line.as_bytes()));
         }
         assert_eq!(scenarios, ["灯台", "Été", "灯台", ".scn", "x"].map(|s| s.as_bytes().to_vec()));
+    }
+
+    #[test]
+    fn scenario_header_keeps_sound_before_map_and_reports_all_missing_files() {
+        let names = [b"Voice".to_vec(), b"Island".to_vec()];
+        let scenario = b"Scenarios\\test.scn";
+        let files = header_media(scenario, names.clone(), Some(b"Pre_"), &mut |path| {
+            matches!(path, "Sounds\\Voice.mp3" | "Scenarios\\Island.jpg")
+        });
+        assert_eq!(files, Ok(vec![b"sounds\\pre_voice.mp3".to_vec(), b"scenarios\\pre_island.jpg".to_vec()]));
+        assert_eq!(header_media(scenario, names, None, &mut |_| false), Err(b"Voice.wav\nIsland.jpg\n".to_vec()));
     }
 
     #[test]

@@ -76,7 +76,7 @@ pub fn ee_gamecpp_gu_frame_starting() {
 pub fn ee_gamecpp_gu_scene_starting() {
     let zero = view_rectangle(frame_viewport());
     if crate::gamecpp::globals::get!(gFreeCamera)
-        || super::records::main_form().map_or(0, |m| m.mUIState as i64) == GU_STATE_NO_PANELS
+        || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS
     {
         return;
     }

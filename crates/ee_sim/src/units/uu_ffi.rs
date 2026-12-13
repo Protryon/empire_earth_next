@@ -12,7 +12,7 @@ use ee_base::math::types::Ge2DPoint;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::uu;
-use crate::units::uu_host::{set_tiles_handle, tiles_of_handle, units_of_handle, with_cpp_units, Game};
+use crate::units::uu_host::{edit_units, set_tiles_handle, tiles_of_handle, units_of_handle, Game};
 use crate::units::uu_note::Note;
 use crate::units::uu_place;
 use crate::units::uu_reads;
@@ -291,7 +291,7 @@ pub fn farm_drop_sites(unit: u64) -> (bool, Vec<u64>) {
 
 /// `EEGetFarmDropSites` (16) (appended to unit vector handle `io`).
 pub(crate) fn farm_drop_sites_handle(unit: u64, io: u64) -> bool {
-    with_cpp_units(io, |units| {
+    edit_units(io, |units| {
         let n = Note::begin(16);
         n.u(unit).us(units);
         let found = uu::farm_drop_sites(&mut Game, unit, units);
@@ -794,7 +794,7 @@ pub(crate) fn plan_wall_handle(
     skip_player_checks: bool,
 ) {
     let [class, player, out] = objs;
-    with_cpp_units(out, |pieces| {
+    edit_units(out, |pieces| {
         plan_wall(start[0], start[1], end[0], end[1], class, player, foundation, skip_player_checks, pieces);
     });
 }

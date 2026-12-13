@@ -12,10 +12,8 @@
 use core::ffi::{c_char, c_void};
 
 use crate::ge::rastobj::{
-    ee_ge_rast_add_screen, ee_ge_rast_color, ee_ge_rast_get, ee_ge_rast_screen, ee_ge_rast_screen_set, ee_ge_rast_set,
-    ee_ge_rast_set_active, ee_ge_rast_set_ambient_color, ee_ge_rast_set_ambient_intensity, ee_ge_rast_set_blending,
-    ee_ge_rast_set_fog_color, ee_ge_rast_set_fog_range, ee_ge_rast_set_viewport, EeGeRastColor, EeGeRastScreen,
-    EeGeRastState, EeGeRastVal, EeGeRasterizer,
+    ee_ge_rast_get, ee_ge_rast_set, ee_ge_rast_set_active, EeGeRastColor, EeGeRastScreen, EeGeRastState, EeGeRastVal,
+    EeGeRasterizer,
 };
 use crate::ge::viewport::GeViewport;
 
@@ -128,7 +126,7 @@ unsafe fn rs<'a>(p: *mut EeDx7Rasterizer) -> &'a mut EeDx7Rasterizer {
 /// # Safety
 /// `p` is live.
 unsafe fn ge<'a>(p: *mut EeDx7Rasterizer, screen: u32) -> &'a mut EeGeRastScreen {
-    &mut *ee_ge_rast_screen(rs(p).base, screen)
+    (*rs(p).base).screen_mut(screen)
 }
 
 /// The DX7 record of screen `screen`.
@@ -296,17 +294,17 @@ impl EeDx7Rasterizer {
 
     fn ge_screen(&self, screen: u32) -> &EeGeRastScreen {
         // SAFETY: `self.base` is live and `screen` is one of its screens
-        unsafe { &*ee_ge_rast_screen(self.base, screen) }
+        unsafe { (*self.base).screen(screen) }
     }
 
     fn ge_screen_mut(&mut self, screen: u32) -> &mut EeGeRastScreen {
         // SAFETY: `self.base` is live and `screen` is one of its screens
-        unsafe { &mut *ee_ge_rast_screen(self.base, screen) }
+        unsafe { (*self.base).screen_mut(screen) }
     }
 
     fn set_ge_state(&self, screen: u32, state: EeGeRastState, value: isize) {
         // SAFETY: `self.base` is live
-        unsafe { ee_ge_rast_screen_set(self.base, screen, state, value) };
+        unsafe { (*self.base).screen_mut(screen).set_state(state, value) };
     }
 
     pub(crate) fn device_of(&self, screen: u32) -> H {
@@ -350,7 +348,7 @@ impl EeDx7Rasterizer {
         let state = ScreenState { mScreen: screen, mViewportChanged: true, ..Default::default() };
         self.screens.push(Box::new(state));
         // SAFETY: `self.base` is live
-        unsafe { ee_ge_rast_add_screen(self.base, screen) };
+        unsafe { (*self.base).add_screen(screen) };
     }
 
     /// `ActivateScreen`/`ActivateRenderingSurface`'s context.
@@ -574,8 +572,7 @@ impl EeDx7Rasterizer {
 
     /// `SetViewport`: the base's, then the device viewport and depth range.
     pub fn set_viewport(&mut self, viewport: &GeViewport, screen: u32) {
-        // SAFETY: `self.base` is live
-        unsafe { ee_ge_rast_set_viewport(self.base, screen, viewport) };
+        self.ge_screen_mut(screen).viewport = *viewport;
         let r = viewport.view_rectangle;
         raster::set_viewport(
             &mut RawGx,
@@ -616,13 +613,7 @@ impl EeDx7Rasterizer {
     /// computed ambient colour sent.
     pub fn set_ambient(&self, color: Option<&EeGeRastColor>, intensity: f32, screen: u32) {
         // SAFETY: `self.base` is live
-        let c = unsafe {
-            match color {
-                None => ee_ge_rast_set_ambient_intensity(self.base, intensity),
-                Some(c) => ee_ge_rast_set_ambient_color(self.base, c),
-            }
-            *ee_ge_rast_color(self.base, true)
-        };
+        let c = unsafe { (*self.base).set_ambient(color.copied(), intensity) };
         state::set_ambient(&mut RawDevice(self.device_of(screen)), [c.red, c.green, c.blue]);
     }
 
@@ -640,8 +631,7 @@ impl EeDx7Rasterizer {
         let state = &mut self.screens[screen as usize];
         let mut device = RawDevice(state.mDevice);
         if state::set_blending(state, &mut device, source, destination, cs, cd) {
-            // SAFETY: `self.base` is live
-            unsafe { ee_ge_rast_set_blending(self.base, screen, source, destination) };
+            self.ge_screen_mut(screen).set_blending(source, destination);
         }
     }
 
@@ -690,21 +680,19 @@ impl EeDx7Rasterizer {
     }
 
     /// `SetFogColor` (`color` is a `GEColor`).
-    pub fn set_fog_color(&self, color: &EeGeRastColor, screen: u32) {
+    pub fn set_fog_color(&mut self, color: &EeGeRastColor, screen: u32) {
         let f = self.ge_screen(screen).fog.color;
         let equal = f.red == color.red && f.green == color.green && f.blue == color.blue;
         if state::set_fog_color(&mut RawDevice(self.device_of(screen)), [color.red, color.green, color.blue], equal) {
-            // SAFETY: `self.base` is live
-            unsafe { ee_ge_rast_set_fog_color(self.base, screen, color) };
+            self.ge_screen_mut(screen).fog.color = *color;
         }
     }
 
     /// `SetFogRange`.
-    pub fn set_fog_range(&self, start: f32, end: f32, screen: u32) {
+    pub fn set_fog_range(&mut self, start: f32, end: f32, screen: u32) {
         let f = self.ge_screen(screen).fog;
         state::set_fog_range(&mut RawDevice(self.device_of(screen)), start, end, f.start, f.end);
-        // SAFETY: `self.base` is live
-        unsafe { ee_ge_rast_set_fog_range(self.base, screen, start, end) };
+        self.ge_screen_mut(screen).set_fog_range(start, end);
     }
 
     /// `SetLighting`.
@@ -1040,8 +1028,4 @@ pub unsafe fn ee_dx7r_card_flag(p: *mut EeDx7Rasterizer, screen: u32, dirty: boo
 
 pub unsafe fn ee_dx7r_set_blending(p: *mut EeDx7Rasterizer, source: u32, destination: u32, screen: u32) {
     (&mut *p).set_blending(source, destination, screen)
-}
-
-pub unsafe fn ee_dx7r_show_scene(p: *mut EeDx7Rasterizer, screen: u32) -> i32 {
-    EeDx7Rasterizer::show_scene(p, screen)
 }

@@ -312,9 +312,7 @@ pub(crate) fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64, c: i64
 pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
     use crate::screens::main_game::*;
     let field = |f: &mut dyn FnMut(&mut crate::screens::main_form_fields::EeScreensMainFormFields) -> u32| {
-        let rec = crate::screens::main_form_fields::record(form)?;
-        // SAFETY: the live form's record; no call out while the reference lives
-        Some(f(unsafe { &mut *rec }))
+        super::main_form_fields::with_fields(form as usize, f)
     };
     match op {
         EE_SCREENS_GAME_MG_UI_STATE => field(&mut |r| r.mUIState as u32),

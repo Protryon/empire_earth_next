@@ -363,6 +363,7 @@ fn hud_reads_over_the_views() {
 
     // no current player, no group
     world.fields.mCurrentPlayer = 3;
+    let _missing_player = with_test_world(&world.rts, &world.fields);
     assert_eq!(main_form(EE_SCREENS_MF_OP_HAS_PLAYER, 0), Some(0));
     assert_eq!(icon_bar(EE_SCREENS_IB_OP_GROUP_COUNT, 0, 0), Some(-1));
     assert_eq!(upgrade(EE_SCREENS_UP_OP_HAS_GROUP), Some(0));

@@ -9,17 +9,7 @@
 //! `EE_NETMSG_SESS_R_IN`: a join request's player). Messages are the host's pointers (`u64`). The golden: `tests/net/
 //! ee_session_test.cpp` (the original units over a stand-in world, 6,000 random calls; the same driver over these).
 
-use std::ffi::c_void;
-
-/// One host call: the forwarder's frame (the communications object, the registers) and the values.
-#[derive(Clone, Copy, Debug)]
-pub struct EeNetSessCall {
-    pub frame: *mut c_void,
-    pub v: [i64; 8],
-}
-
-/// The host callback (was EEServer.cpp's `EESessionHost`).
-pub type EeNetSessHostFn = fn(op: u32, call: &mut EeNetSessCall) -> i64;
+use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 
 // ---- the host's operations (v0: the kind, then the values) ----
 /// a lock entered (v1 1) or left (v1 0): `EE_NETMSG_SESS_LOCK_*`
@@ -217,9 +207,8 @@ pub const EE_NETMSG_SESS_MSG_ORIGIN: i64 = 1;
 pub const EE_NETMSG_SESS_MSG_FOR_SLOT: i64 = 2;
 /// an engine message's member v2 (`NEMRecord::Value`)
 pub const EE_NETMSG_SESS_MSG_NE_VALUE: i64 = 3;
-/// a game message's record copied to v2 (64 bytes)
-pub const EE_NETMSG_SESS_MSG_RECORD: i64 = 4;
 pub const EE_NETMSG_SESS_MSG_INPUT_COUNT: i64 = 5;
+
 /// the communications tick's input v2
 pub const EE_NETMSG_SESS_MSG_INPUT: i64 = 6;
 pub const EE_NETMSG_SESS_MSG_REFERENCE: i64 = 7;
@@ -430,21 +419,11 @@ const MSG_PLAYER_INFORMATION: u8 = 0xaa;
 /// The selection messages: they take a new selection id and run at once (`PrepareLocalInput`, `HandleUserInput`).
 const SELECTION_TYPES: [u8; 11] = [0x48, 0x49, 0x4a, 0x4b, 0x4e, 0x4f, 0x50, 0x76, 0x82, 0x84, 0x96];
 
-/// The host as the bodies see it (the game's: `GameHost`; the tests': a script).
+/// The host as the bodies see it (the game's session frame; the tests': a script).
 pub trait SessHost {
+    /// Snapshot the fixed payload before any further dispatch into the game.
+    fn record_bytes(&self, message: u64) -> [u8; EE_NETMSG_RECORD_BYTES];
     fn op(&mut self, op: u32, v: [i64; 8]) -> i64;
-}
-
-struct GameHost {
-    host: EeNetSessHostFn,
-    frame: *mut c_void,
-}
-
-impl SessHost for GameHost {
-    fn op(&mut self, op: u32, v: [i64; 8]) -> i64 {
-        let mut call = EeNetSessCall { frame: self.frame, v };
-        (self.host)(op, &mut call)
-    }
 }
 
 fn args(values: &[i64]) -> [i64; 8] {
@@ -510,9 +489,8 @@ impl<H: SessHost + ?Sized> S<'_, H> {
         self.msg2(EE_NETMSG_SESS_MSG_NE_VALUE, m, index)
     }
     fn record(&mut self, m: u64) -> Record {
-        let mut bytes = [0u8; crate::netmsg::records::EE_NETMSG_RECORD_BYTES];
         let message_type = self.msg(EE_NETMSG_SESS_MSG_TYPE, m) as u8;
-        self.msg2(EE_NETMSG_SESS_MSG_RECORD, m, bytes.as_mut_ptr() as i64);
+        let bytes = self.h.record_bytes(m);
         Record { message_type, bytes }
     }
     fn ui(&mut self, values: &[i64]) {
@@ -1658,26 +1636,6 @@ pub fn run<H: SessHost + ?Sized>(h: &mut H, server: bool, what: u32, a: i64, b: 
     0
 }
 
-/// The C ABI: a server's (`server`) or client's member `what` over the C++ host, with the forwarder's frame.
-///
-/// # Safety
-/// `host` is the C++ host and `frame` its frame; a message argument is a live message; the laggers' slots are
-/// `b` bytes at `a`.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_netmsg_session(
-    host: EeNetSessHostFn,
-    frame: *mut c_void,
-    server: bool,
-    what: u32,
-    a: i64,
-    b: i64,
-    c: i64,
-    d: i64,
-) -> i64 {
-    let mut h = GameHost { host, frame };
-    run(&mut h, server, what, a, b, c, d)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1689,6 +1647,9 @@ mod tests {
     }
 
     impl<F: FnMut(u32, &[i64; 8]) -> i64> SessHost for Script<F> {
+        fn record_bytes(&self, _: u64) -> [u8; EE_NETMSG_RECORD_BYTES] {
+            [0; EE_NETMSG_RECORD_BYTES]
+        }
         fn op(&mut self, op: u32, v: [i64; 8]) -> i64 {
             self.calls.push((op, v));
             (self.answer)(op, &v)

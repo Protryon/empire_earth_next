@@ -304,14 +304,11 @@ ee_refs! {
         "mSettings.mComputerPlayerDifficultyLevel";
     gGameWindowHeight = gGamePreferences + pref!(base.mGameWindowHeight), "mSettings.mGameWindowHeight";
     gGameWindowWidth = gGamePreferences + pref!(base.mGameWindowWidth), "mSettings.mGameWindowWidth";
-    gTextureMipLevelsToDrop = gGamePreferences + pref!(base.mMIPLevelsToDrop), "mSettings.mMIPLevelsToDrop";
     gEffectDetail = gGamePreferences + pref!(base.mEffectDetail), "mSettings.mEffectDetail";
     gNetworkAdapter = gGamePreferences + pref!(base.mNetworkAdapter), "mSettings.mNetworkAdapter";
     gScreenIndex = gGamePreferences + pref!(base.mScreenID), "mSettings.mScreenID";
-    gTexturePixelDepth = gGamePreferences + pref!(base.mTextureBitDepth), "mSettings.mTextureBitDepth";
     gHiddenUnitsMode = gGamePreferences + pref!(base.mL5BC), "mSettings.mL5BC";
     gZoomEnabled = gGamePreferences + pref!(base.mZoomEnabled), "mSettings.mZoomEnabled";
-    gTrilinearFilter = gGamePreferences + pref!(base.mTrilinearFilter), "mSettings.mTrilinearFilter";
     gAmbientSoundEnabled = gGamePreferences + pref!(base.mAmbientSounds), "mSettings.mAmbientSounds";
     gMusicFollowsBattle = gGamePreferences + pref!(base.mMusicEnabled), "mSettings.mMusicEnabled";
     gOrthographicView = gGamePreferences + pref!(base.mB5D6), "mSettings.mB5D6";
@@ -553,7 +550,7 @@ mod tests {
     fn symbols_and_counts() {
         assert_eq!(OBJECTS.len(), 24);
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 26);
+        assert_eq!(REFS.len(), 23);
         let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
         names.sort_unstable();
         names.dedup();

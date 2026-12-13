@@ -360,8 +360,11 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<
             0
         }
         EE_SCREENS_UI_OP_QUICK_LOAD => {
-            c.quick_save_set_load(a as usize);
-            c.post_action(a as usize);
+            // The editor owns the shared quick-save file. Loading reads from
+            // disk and must not change the flags of an already queued save.
+            let load = c.new_editor_quick_load();
+            c.post_action(load);
+            c.action_dereference(load);
             c.action_dereference(a as usize);
             0
         }

@@ -27,11 +27,10 @@ impl FormHost for Host<'_> {
                 _ => {}
             }
         }
-        if let Some(rec) = crate::screens::main_form_fields::record(self.form()) {
-            // SAFETY: the call's live form's record; no call out while the reference lives
-            if let Some(r) = crate::screens::main_form_fields::op(unsafe { &mut *rec }, op, a, b) {
-                return r;
-            }
+        if let Some(Some(value)) = super::main_form_fields::with_fields(self.form() as usize, |fields| {
+            super::main_form_fields::op(fields, op, a, b)
+        }) {
+            return value;
         }
         if let Some(r) = crate::screens::hud_views::main_form(op, a) {
             return r;
@@ -165,11 +164,10 @@ pub(crate) fn update_input(world: &super::world_form::WorldForm, pass: super::ui
     let form = core::ptr::with_exposed_provenance_mut(world.address());
     with_form_call(form, |call| match pass {
         WorldInput::Keyboard => {
-            let mode = super::main_form_fields::record(form).map_or(0, |r| {
-                // SAFETY: the current main form remains registered under the frame guard.
-                let record = unsafe { &*r };
+            let mode = super::main_form_fields::with_fields(form as usize, |record| {
                 record.mKeyboardModes.get(record.mUIState as usize).copied().unwrap_or(0)
-            });
+            })
+            .unwrap_or(0);
             super::mouse_modes::update_keyboard(&mut Host(call), i64::from(mode))
         }
         WorldInput::Mouse => super::mouse_modes::update_mouse(&mut Host(call)),

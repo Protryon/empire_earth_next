@@ -473,6 +473,12 @@ impl MemFile {
         super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state_mut().expect("memory file state")
     }
 
+    /// Written bytes, excluding spare capacity. Borrowing the owner prevents
+    /// resizing or deleting the file while a digest reads its contents.
+    pub(crate) fn contents(&mut self) -> &[u8] {
+        self.state().contents()
+    }
+
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
     pub fn load(&mut self, file: P) -> i64 {
         self.state().load_prefixed(&mut CppFile(file as *mut c_void)) as i64
@@ -555,6 +561,7 @@ mod tests {
         assert_eq!(dest.load(packed.0), PF_OK);
         assert_eq!(dest.state().set_position(0, 0), 0);
         let mut bytes = [0; 3];
+        assert_eq!(dest.contents(), b"abc");
         assert_eq!(dest.state().read(&mut bytes), (0, Some(3)));
         assert_eq!(bytes, *b"abc");
     }

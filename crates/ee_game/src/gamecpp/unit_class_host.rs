@@ -417,12 +417,9 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
             EE_UNITS_UC_RESET_GROUP_PANEL => {
                 #[cfg(not(test))]
                 {
-                    use crate::screens::main_form_fields::EeScreensMainFormObjects as MfObjects;
                     let form = crate::screens::ui_objects::main_game_form();
                     if !form.is_null() {
-                        let main_group =
-                            crate::screens::uit_direct::with_rec!(form as P, MAIN_FORM_OBJECTS, MfObjects, |r| r
-                                .main_group_ptr()) as P;
+                        let main_group = crate::screens::main_form_fields::main_group_key(form as usize);
                         crate::gamecpp::msg_direct::main_group_reset(main_group);
                     }
                 }

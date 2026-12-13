@@ -13,7 +13,7 @@ pub(crate) use stubs::*;
 
 #[cfg(test)]
 mod stubs {
-    use core::ffi::{c_char, c_void};
+    use core::ffi::{c_void, CStr};
 
     use super::super::P;
     use ee_base::math::types::{Ge3DPoint, GeColor, GeRectangle, GeVector};
@@ -55,14 +55,15 @@ mod stubs {
         GeRectangle { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }
     }
     pub(crate) fn set_viewport_ortho_rect(_: &GeRectangle) {}
-    pub(crate) fn create_surface(_: Option<u32>, _: *const c_void, _: *mut *mut c_void) -> i32 {
+    pub(crate) fn create_surface(
+        _: Option<u32>,
+        _: &mut ee_render::dx7::api::SurfaceDescription,
+        _: &mut *mut c_void,
+    ) -> i32 {
         0
     }
-    pub(crate) fn find_texture(_: *const c_char, _: &mut usize) -> i32 {
-        0
-    }
-    pub(crate) fn surface_load_png(_: P, _: P) -> i32 {
-        0
+    pub(crate) fn load_texture(_: P, _: &CStr) -> Result<i32, i32> {
+        Ok(0)
     }
     pub(crate) fn area_effect(_: P, _: i32, _: u32, _: f32, _: f32) -> bool {
         false
@@ -104,7 +105,7 @@ mod stubs {
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod imp {
-    use std::ffi::{c_char, c_void};
+    use std::ffi::{c_void, CStr};
 
     use super::super::global_objects as gobj;
     use super::super::globals;
@@ -273,12 +274,18 @@ mod imp {
         ee_ge_viewport_set_orthographic_rectangle(vp, rect);
     }
 
-    pub(crate) fn create_surface(screen: Option<u32>, desc: *const c_void, out: *mut *mut c_void) -> i32 {
+    pub(crate) fn create_surface(
+        screen: Option<u32>,
+        desc: &mut ee_render::dx7::api::SurfaceDescription,
+        out: &mut *mut c_void,
+    ) -> i32 {
         ge::raster_create_surface(rasterizer(), screen.unwrap_or_else(screen_index), desc, out)
     }
 
-    pub(crate) fn find_texture(name: *const c_char, out: &mut usize) -> i32 {
-        ge::find_in_manager(texture_manager(), name, out)
+    /// Keep lookup failures distinct from PNG decode status for the callers' verification sites.
+    pub(crate) fn load_texture(surface: P, name: &CStr) -> Result<i32, i32> {
+        let file = ge::find_in_manager(texture_manager(), name).0?;
+        Ok(ge::surf_load_png(surface, &file))
     }
 
     pub(crate) fn area_effect(cx: P, kind: i32, player: u32, x: f32, y: f32) -> bool {
@@ -420,9 +427,6 @@ mod imp {
     }
     pub(crate) fn surface_lock(p: P, lock: bool) {
         exec(GfxCmd::SurfaceLock(p, lock));
-    }
-    pub(crate) fn surface_load_png(surface: P, file: P) -> i32 {
-        ge::surf_load_png(surface, file)
     }
     /// The visible window's tile dimensions (`dims`) or its bottom-left point.
     pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {
