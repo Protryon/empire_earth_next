@@ -17,12 +17,10 @@ pub const EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE: i32 = 807;
 pub const EE_UNITS_GOAL_HOST_X_RESOURCE_OF_KIND: i32 = 808;
 /// Append this unit's surrounding tiles to the caller's tile list.
 pub const EE_UNITS_GOAL_HOST_X_SURROUNDING_FILL: i32 = 810;
-/// `gWorld.GetEffectManager()->CreateEffect(a, GE3DPoint(f[0..3]), ` the mining beam `, &` the shared effect `, 0)`
+/// Create the mining beam from `a` to `f[0..3]` and return its handle (zero if none).
 pub const EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT: i32 = 814;
-/// `a->mFireEffect = ` the shared effect
+/// Assign the caller's handle `b` to `a->mFireEffect`.
 pub const EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT: i32 = 815;
-/// the shared effect `= EEEffectHandle()`
-pub const EE_UNITS_GOAL_HOST_X_RESET_EFFECT: i32 = 816;
 
 fn op0<H: GoalSplitHost + ?Sized>(h: &mut H, op: i32, a: u64, b: u64) -> i64 {
     h.raw(op, a, b, &mut EeUnitsGoalIo::default())
@@ -51,11 +49,10 @@ pub fn split_more<H: GoalSplitHost + ?Sized>(
         EE_UNITS_GOAL_HOST_MINING_BEAM => {
             // the beam from the unit to the resource's position, kept as the unit's fire effect
             let at = h.position(b);
-            op0(h, EE_UNITS_GOAL_HOST_X_RESET_EFFECT, 0, 0);
             let mut q = EeUnitsGoalIo::default();
             q.f[..3].copy_from_slice(&at);
-            h.raw(EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT, a, 0, &mut q);
-            op0(h, EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT, a, 0);
+            let handle = h.raw(EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT, a, 0, &mut q) as u32;
+            op0(h, EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT, a, u64::from(handle));
             0
         }
         _ => return None,

@@ -96,13 +96,7 @@ fn resource_searches_take_the_handed_units() {
 fn the_mining_beam_starts_at_the_resource() {
     let mut h = Mock::default();
     split_more(&mut h, EE_UNITS_GOAL_HOST_MINING_BEAM, 1, 6, &mut EeUnitsGoalIo::default());
-    assert_eq!(h.log[1], (EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT, 1, 0, 0, [6.0, 2.0, 3.0]));
-    assert_eq!(
-        h.ops(),
-        &[
-            EE_UNITS_GOAL_HOST_X_RESET_EFFECT,
-            EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT,
-            EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT
-        ]
-    );
+    assert_eq!(h.log[1].2, 0);
+    assert_eq!(h.log[0], (EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT, 1, 0, 0, [6.0, 2.0, 3.0]));
+    assert_eq!(h.ops(), &[EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT, EE_UNITS_GOAL_HOST_X_SET_FIRE_EFFECT]);
 }

@@ -567,51 +567,13 @@ fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
 pub(crate) fn world_map(f: impl FnOnce(crate::world::MapView<'_>) -> i64) -> i64 {
     crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, f))
 }
-thread_local! {
-    /// The tree gathering's locals (EEUnitAI.cpp's statics until units round 21): the free spot asked, the units in
-    /// the radius, the tile line and its target.
-    static GT_SPOT: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
-    static GT_UNITS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
-    static GT_TILES: std::cell::RefCell<Vec<[i32; 2]>> = const { std::cell::RefCell::new(Vec::new()) };
-    static GT_TARGET: std::cell::Cell<[i32; 2]> = const { std::cell::Cell::new([0; 2]) };
-}
 
 /// The answer of the tree gathering's host's statement `op` when its member's body is Rust (None: the C++ host's).
-pub(crate) fn gt_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, f: &[f32; 4]) -> Option<i64> {
+pub(crate) fn gt_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::uu_gather_tree::*;
     Some(match op {
-        // units round 21 (fork B): the free spot, the units in the radius and the tile line (EEUnitAI.cpp's
-        // sGtSpot, sGtUnits, sGtTiles and sGtTarget)
         EE_UNITS_GT_FREE_SPOT => {
-            let mut spot = GT_SPOT.get();
-            let r = crate::units::uu_ffi::spot(1, a, b, &mut spot);
-            GT_SPOT.set(spot);
-            i64::from(r)
-        }
-        EE_UNITS_GT_UNITS_IN_RADIUS => {
-            let units = crate::units::uu_ffi::units_in_radius(f[0], f[1], f[2]);
-            let n = units.len() as i32 as i64;
-            GT_UNITS.set(units);
-            n
-        }
-        EE_UNITS_GT_LIST_UNIT => GT_UNITS.with_borrow(|u| u[c as usize]) as i64,
-        EE_UNITS_GT_LINE_CLEAR => {
-            GT_TILES.with_borrow_mut(Vec::clear);
-            0
-        }
-        EE_UNITS_GT_LINE_TARGET => {
-            GT_TARGET.set([c as i32, d as i32]);
-            0
-        }
-        EE_UNITS_GT_LINE_TILES => {
-            let tiles = ee_base::math::u2d::line_tiles([c as i32, d as i32], GT_TARGET.get(), 1.0);
-            let n = tiles.len() as i64;
-            GT_TILES.set(tiles);
-            n
-        }
-        EE_UNITS_GT_LINE_TILE => {
-            let [x, y] = GT_TILES.with_borrow(|t| t[c as usize]);
-            ((u64::from(y as u32) << 32) | u64::from(x as u32)) as i64
+            i64::from(crate::units::uu_note::gather_spot(|spot| crate::units::uu_ffi::spot(1, a, b, spot)))
         }
         EE_UNITS_GT_CAN_GATHER => i64::from(crate::units::eu_body::game::run_can_gather(
             (a, b),

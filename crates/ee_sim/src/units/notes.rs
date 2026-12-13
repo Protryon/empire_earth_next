@@ -131,6 +131,8 @@ pub(crate) struct Diagnostics {
     pub(crate) notes: Notes,
     most_unrecorded: u32,
     pub(super) last_selection: Vec<String>,
+    /// The last tree spot contributes to UUTL even on an unsuccessful search.
+    pub(super) gather_spot: Option<std::sync::Arc<std::sync::Mutex<[f32; 3]>>>,
     pub(super) utilities: Option<NoteStream<128>>,
     pub(super) class_bodies: Option<NoteStream<64>>,
     #[cfg(test)]
