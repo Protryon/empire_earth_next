@@ -260,43 +260,50 @@ pub fn contains_handle(handle: u64, unit_type: u32) -> bool {
     handle_index(handle).is_some_and(|index| ee_unit_sets_contains(index, unit_type))
 }
 
-/// [`next_in_handle`] operating directly on `w`.
+/// The next member of a live set in this world, or zero at the end.
 pub fn next_in_handle_in(w: &crate::World, handle: u64, after: u32) -> u32 {
     handle_index(handle).map_or(0, |index| next_type_in(w, index, after))
 }
 
-/// `ForEach`'s walk over a set [`set_handle`]: the first unit type above `after` the set holds, 0 when none.
-pub fn next_in_handle(handle: u64, after: u32) -> u32 {
-    handle_index(handle).map_or(0, |index| next_type(index, after))
+/// Collect the members once so scenario callbacks can enter the world freely.
+pub(crate) fn members(handle: u64) -> impl Iterator<Item = u32> {
+    handle_index(handle).into_iter().flat_map(unit_types)
 }
 
-/// [`set_shown`] operating directly on `w`.
+/// Whether the slot is visible in the editor.
 pub fn set_shown_in(w: &crate::World, index: usize) -> bool {
     set_in(w, index).is_some_and(|s| s.show_in_editor)
 }
 
-/// `GetSet(index) != NULL && GetSet(index)->ShowInEditor()`.
-pub fn set_shown(index: usize) -> bool {
-    with_set(index, |s| s.show_in_editor).unwrap_or(false)
-}
-
-/// [`set_name`] operating directly on `w`.
+/// Name bytes including the terminating zero.
 pub fn set_name_in(w: &crate::World, index: usize) -> Option<Vec<u8>> {
     set_in(w, index).map(|s| s.name.clone())
 }
 
-/// `GetSet(index)->GetName()`: its bytes and a NUL (None for no set at `index`).
-pub fn set_name(index: usize) -> Option<Vec<u8>> {
-    with_set(index, |s| s.name.clone())
+/// Display names and the original database slot numbers. Keep holes and
+/// hidden rows out of the editor without renumbering subsequent sets.
+pub fn editor_sets_in(w: &crate::World) -> Vec<(u32, Vec<u8>)> {
+    w.unit_sets
+        .sets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let set = row.as_ref()?;
+            if !set.show_in_editor {
+                return None;
+            }
+            let name = set.name.strip_suffix(&[0]).unwrap_or(&set.name);
+            Some((index as u32, name.to_vec()))
+        })
+        .collect()
+}
+
+pub fn editor_sets() -> Vec<(u32, Vec<u8>)> {
+    crate::world::game_hooks::with_world(editor_sets_in)
 }
 
 fn set_in(w: &crate::World, index: usize) -> Option<&EeUnitSet> {
     w.unit_sets.sets.get(index).and_then(|s| s.as_deref())
-}
-
-/// `f` on set `index` (None for no set there).
-fn with_set<R>(index: usize, f: impl FnOnce(&EeUnitSet) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| set_in(w, index).map(f))
 }
 
 /// [`ee_unit_sets_contains`] operating directly on `w`.
@@ -309,27 +316,15 @@ pub fn ee_unit_sets_contains(index: usize, unit_type: u32) -> bool {
     crate::world::game_hooks::with_world(|w| contains_in(w, index, unit_type))
 }
 
-/// [`is_empty`] operating directly on `w`.
+/// Whether the set has no families or types (also true for an unused slot).
 pub fn is_empty_in(w: &crate::World, index: usize) -> bool {
     set_in(w, index).is_none_or(EeUnitSet::is_empty)
 }
 
-/// `EEUnitSetManager::GetSet(index)->IsEmpty()` (true when absent).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn is_empty(index: usize) -> bool {
-    with_set(index, EeUnitSet::is_empty).unwrap_or(true)
-}
-
-/// [`next_type`] operating directly on `w`.
+/// Next member in ascending order, excluding unit type zero.
 pub fn next_type_in(w: &crate::World, index: usize, after: u32) -> u32 {
     let count = class_count_in(w);
     (after + 1..count).find(|&u| contains_in(w, index, u)).unwrap_or(0)
-}
-
-/// `ForEach`'s walk over set `index`: the first unit type above `after` (1 .. `EEUnitClassCount()` - 1) the set
-/// holds, 0 when none.
-fn next_type(index: usize, after: u32) -> u32 {
-    crate::world::game_hooks::with_world(|w| next_type_in(w, index, after))
 }
 
 /// Collects all unit types held by set `index` in `w` in ascending order (empty when no set is at `index`).
@@ -395,11 +390,22 @@ mod tests {
         let s = set_handle(0);
         assert_eq!(s, 1, "an id, not an address");
         assert!(contains_handle(s, 12) && !contains_handle(s, 13) && !contains_handle(0, 12));
-        assert_eq!(next_in_handle(s, 0), 12);
-        assert_eq!(next_in_handle(s, 12), 14);
-        assert_eq!(next_in_handle(s, 14), 0);
-        assert_eq!(set_name(0).as_deref(), Some(&b"set\0"[..]));
-        assert_eq!(set_name(1), None);
+        let snapshot: Vec<_> = members(s).collect();
+        assert_eq!(snapshot, [12, 14]);
+        assert_eq!(members(0).next(), None);
+        let mut w = crate::World::new();
+        load_db_record_in(&mut w, &record(1, &[], &[12, 14], 0, 0));
+        load_db_record_in(&mut w, &record(0, &[], &[], 0, 0));
+        let mut row = record(3, &[], &[13], 0, 0);
+        row.mShowInEditor = 1;
+        load_db_record_in(&mut w, &row);
+        link_in(&mut w);
+        assert_eq!(next_in_handle_in(&w, s, 0), 12);
+        assert_eq!(next_in_handle_in(&w, s, 12), 14);
+        assert_eq!(next_in_handle_in(&w, s, 14), 0);
+        assert_eq!(set_name_in(&w, 0).as_deref(), Some(&b"set\0"[..]));
+        assert_eq!(set_name_in(&w, 1), None);
+        assert_eq!(editor_sets_in(&w), vec![(2, b"set".to_vec())]);
         // the walks: every type in order; an unused slot or no set has none
         assert_eq!(unit_types(0).collect::<Vec<_>>(), [12, 14]);
         assert_eq!(unit_types(0).take(1).collect::<Vec<_>>(), [12]);

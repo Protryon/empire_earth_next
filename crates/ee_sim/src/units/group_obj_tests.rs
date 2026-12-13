@@ -115,17 +115,25 @@ impl GroupHost for World {
     fn is_complex(&mut self, unit: u64) -> bool {
         self.units.contains_key(&unit)
     }
-    fn formation_new(&mut self, kind: i64) -> u64 {
+    fn formation_new(&mut self, old: u64, kind: i64) -> u64 {
         if !(0..8).contains(&kind) {
-            return 0;
+            return old;
+        }
+        if old != 0 {
+            self.formation_dereference(old);
         }
         self.next_formation += 1;
         let f = 0x9000 + self.next_formation;
         self.formations.insert(f, (kind, 1, [0.0; 3]));
         f
     }
-    fn formation_reference(&mut self, formation: u64) {
-        self.formations.get_mut(&formation).unwrap().1 += 1;
+    fn formation_transfer(&mut self, old: u64, formation: u64) {
+        if old != 0 {
+            self.formation_dereference(old);
+        }
+        if formation != 0 {
+            self.formations.get_mut(&formation).unwrap().1 += 1;
+        }
     }
     fn formation_dereference(&mut self, formation: u64) {
         self.formations.get_mut(&formation).unwrap().1 -= 1;
@@ -139,7 +147,8 @@ impl GroupHost for World {
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
         self.formations.get_mut(&formation).unwrap().2 = center;
     }
-    fn formation_place(&mut self, formation: u64, units: &[u64]) -> Vec<[f32; 3]> {
+    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
+        self.set_formation_center(formation, center);
         let c = self.formations[&formation].2;
         (0..units.len()).map(|i| [c[0] + i as f32, c[1], 0.0]).collect()
     }

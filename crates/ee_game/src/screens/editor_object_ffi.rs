@@ -87,17 +87,7 @@ impl ObjectHost for Host {
     }
 
     fn unit_sets(&mut self) -> Vec<(u32, Vec<u8>)> {
-        use ee_sim::app::unit_sets;
-        (0..unit_sets::ee_unit_sets_count())
-            .filter(|&id| unit_sets::set_shown(id))
-            .map(|id| {
-                let mut name = unit_sets::set_name(id).unwrap_or_default();
-                if name.last() == Some(&0) {
-                    name.pop();
-                }
-                (id as u32, name)
-            })
-            .collect()
+        ee_sim::app::unit_sets::editor_sets()
     }
 
     fn class_name(&mut self, id: u32) -> Vec<u8> {

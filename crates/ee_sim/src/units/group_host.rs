@@ -7,7 +7,9 @@ use std::ffi::c_void;
 
 use crate::astar::pm::{FileIn, FileOut, Item, RequestRecord};
 use crate::astar::request;
-use crate::formations::units::{formation_place, with_formation_fields, with_formation_fields_ref};
+use crate::formations::units::{
+    place_at, replace_formation, with_formation_fields, with_formation_fields_ref, FormationSource, Placement,
+};
 use crate::units::group_obj::{
     self as go, EeUnitsGroup, EeUnitsPlayerGroups, FormationState, GroupHost, GroupUnit, PathWaits, SavedPaths, G,
 };
@@ -133,11 +135,11 @@ impl GroupHost for GameGroups {
     fn is_complex(&mut self, unit: u64) -> bool {
         read_unit(unit, |u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
     }
-    fn formation_new(&mut self, kind: i64) -> u64 {
-        crate::formations::units::formation_new(kind as i32)
+    fn formation_new(&mut self, old: u64, kind: i64) -> u64 {
+        replace_formation(old, FormationSource::New(kind as i32))
     }
-    fn formation_reference(&mut self, formation: u64) {
-        crate::formations::units::formation_reference(formation);
+    fn formation_transfer(&mut self, old: u64, formation: u64) {
+        replace_formation(old, FormationSource::Shared(formation));
     }
     fn formation_dereference(&mut self, formation: u64) {
         crate::formations::units::formation_dereference(formation);
@@ -152,8 +154,8 @@ impl GroupHost for GameGroups {
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]) {
         with_formation(formation, |f| f.mCenter = center)
     }
-    fn formation_place(&mut self, formation: u64, units: &[u64]) -> Vec<[f32; 3]> {
-        formation_place(formation, units).into_iter().map(|s| s.position).collect()
+    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]> {
+        place_at(center, Placement::Path { formation, units }).into_iter().map(|s| s.position).collect()
     }
     fn formation_state(&mut self, formation: u64) -> FormationState {
         with_formation_ref(formation, |f| {

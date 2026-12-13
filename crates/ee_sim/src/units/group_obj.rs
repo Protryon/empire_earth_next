@@ -241,14 +241,15 @@ pub trait GroupHost {
     fn world_unit(&mut self, id: i64) -> u64;
     /// whether `unit` is an `EEComplexUnit` (`EEUnitCast`, `dynamic_cast`)
     fn is_complex(&mut self, unit: u64) -> bool;
-    fn formation_new(&mut self, kind: i64) -> u64;
-    fn formation_reference(&mut self, formation: u64);
+    /// Create the replacement before releasing the old handle. Invalid kinds leave it intact.
+    fn formation_new(&mut self, old: u64, kind: i64) -> u64;
+    fn formation_transfer(&mut self, old: u64, formation: u64);
     fn formation_dereference(&mut self, formation: u64);
     fn formation_kind(&mut self, formation: u64) -> i64;
     fn formation_center(&mut self, formation: u64) -> [f32; 3];
     fn set_formation_center(&mut self, formation: u64, center: [f32; 3]);
     /// `Place(units, slots)`: the slots' positions in order
-    fn formation_place(&mut self, formation: u64, units: &[u64]) -> Vec<[f32; 3]>;
+    fn formation_place(&mut self, formation: u64, center: [f32; 3], units: &[u64]) -> Vec<[f32; 3]>;
     fn formation_state(&mut self, formation: u64) -> FormationState;
     fn set_formation_state(&mut self, formation: u64, state: &FormationState);
     /// `mUnitClass->GetTerrainFlags(unit, flags)`
@@ -354,7 +355,7 @@ pub fn new<H: GroupHost>(h: &mut H, kind: u8, player: u64, index: i32) -> G {
         group.fields.mIsSpecialAttack = false;
     }
     let g = with_groups_mut(|groups| groups.alloc(group).to_raw()) as usize as G;
-    let formation = h.formation_new(0);
+    let formation = h.formation_new(0, 0);
     with_group(g, |gr| gr.formation = formation);
     if kind == EE_UNITS_GROUP_KIND_ACTIVE {
         h.compute_values(g as u64);
@@ -680,13 +681,8 @@ pub fn set_formation<H: GroupHost>(h: &mut H, g: G, formation: u64) {
     if formation == old {
         return;
     }
-    if old != 0 {
-        h.formation_dereference(old);
-    }
+    h.formation_transfer(old, formation);
     with_group(g, |gr| gr.formation = formation);
-    if formation != 0 {
-        h.formation_reference(formation);
-    }
 }
 
 /// `GetBounds(out)`: `out` (bottom, left, right, top) set to the first unit on the map's point and extended by the
@@ -809,8 +805,7 @@ fn move_along<H: GroupHost>(h: &mut H, g: G, r: &PathRequest) {
             for &point in &steps {
                 let mut slots = Vec::new();
                 if formation != 0 {
-                    h.set_formation_center(formation, point);
-                    slots = h.formation_place(formation, &units);
+                    slots = h.formation_place(formation, point, &units);
                 }
                 if slots.is_empty() {
                     slots.push(point);
@@ -998,14 +993,9 @@ pub fn load<H: GroupHost, F: PlayerSaveHost + ?Sized>(h: &mut H, g: G, file: &mu
     let mut kind: u32 = KEEP_FORMATION;
     file.read_ulong(&mut kind);
     if kind != KEEP_FORMATION {
-        let formation = h.formation_new(kind as i32 as i64);
-        if formation != 0 {
-            let old = with_group(g, |gr| gr.formation);
-            if old != 0 {
-                h.formation_dereference(old);
-            }
-            with_group(g, |gr| gr.formation = formation);
-        }
+        let old = with_group_ref(g, |gr| gr.formation);
+        let formation = h.formation_new(old, kind as i32 as i64);
+        with_group(g, |gr| gr.formation = formation);
     }
     let mut count: u32 = 0;
     let mut result = file.read_ulong(&mut count);
@@ -1839,7 +1829,7 @@ pub fn restore_active<H: GroupHost + PathWaits>(h: &mut H, player: u64, s: &mut 
             unit_set_active_group(h, unit, g);
         }
     }
-    let formation = if s.formation_kind != KEEP_FORMATION { h.formation_new(s.formation_kind as i64) } else { 0 };
+    let formation = if s.formation_kind != KEEP_FORMATION { h.formation_new(0, s.formation_kind as i64) } else { 0 };
     if formation != 0 {
         h.set_formation_state(formation, &s.formation);
     }
