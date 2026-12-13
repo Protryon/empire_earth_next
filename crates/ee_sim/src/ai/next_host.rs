@@ -59,6 +59,7 @@ fn player_op(me: CpHandle, op: i32, a: u64, v: &[i64]) -> i64 {
     // the reflexes' orders have no player (`me` null): their unit operations read none
     let ctx = if me.is_null() {
         crate::cp::place_game::EeCpPlaceCtx {
+            session: None,
             player: 0,
             player_id: 0,
             fields: std::ptr::null_mut(),

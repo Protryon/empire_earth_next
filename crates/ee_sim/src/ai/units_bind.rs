@@ -187,14 +187,8 @@ fn unit_handle(id: i32) -> u64 {
 }
 
 fn trace(me: CpHandle, event: &CStr, text: &str) {
-    if !crate::ai::personality::trace_on() {
-        return;
-    }
     let text = CString::new(text).unwrap_or_default();
-    // under the "next" scope (EECPTraceOut's manager)
-    let saved = super::trace_line::scope("next");
-    super::trace_line::trace_out(me, event.to_bytes(), text.as_bytes());
-    super::trace_line::scope_end(saved);
+    super::trace_line::trace_out(me, Some("next"), event.to_bytes(), text.as_bytes());
 }
 
 /// The player's state id (`EECPUnitsGet`).
@@ -2083,7 +2077,7 @@ fn own_units(g: &Game<'_>, s: StateRef, inside: bool, test: Test) -> i32 {
 
 /// `EECPUnitsTraceCmd`: the `next.cmd` line (the FNV-1a of the units' ids)
 fn trace_cmd(g: &Game<'_>, s: StateRef, verb: &str, reason: i32, count: i32, a: i32, b: i32) {
-    if !crate::ai::personality::trace_on() {
+    if !crate::ai::personality::trace_on(g.me.player().ai_session()) {
         return;
     }
     let (hash, first) = s.with(|st| {
@@ -3235,9 +3229,11 @@ unsafe extern "C-unwind" fn untraced<const K: usize>(l: *mut lua_State) -> c_int
 unsafe extern "C-unwind" fn traced<const K: usize>(l: *mut lua_State) -> c_int {
     let ctx = LuaCtx::from_raw(l);
     let (name, f) = UNITS_FUNCTIONS[K];
-    crate::ai::binding_trace::trace_enter(ctx, name);
+    let session = crate::ai::lua_host::session(ctx);
+    crate::ai::binding_trace::trace_enter(&session, ctx, name);
+    drop(session);
     let n = f(ctx) as c_int;
-    crate::ai::binding_trace::trace_leave(ctx, name, n);
+    crate::ai::binding_trace::trace_leave(&crate::ai::lua_host::session(ctx), ctx, name, n);
     n
 }
 
@@ -3261,10 +3257,12 @@ static UNITS_TRACED: [lua_CFunction; UNITS_FUNCTION_COUNT] = dispatch_table!(
 /// EEComputerPlayer). Makes the player's per-unit state.
 pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: *mut c_void) {
     state_of(CpHandle::from_ptr(player));
-    let trace = crate::ai::binding_trace::ee_ai_binding_trace_on();
+    let session = crate::ai::lua_host::session(l);
+    let trace = crate::ai::binding_trace::ee_ai_binding_trace_on(&session);
     if trace {
-        crate::ai::binding_trace::ee_ai_binding_trace_set_out(crate::ai::next_game::debug_out);
+        crate::ai::binding_trace::ee_ai_binding_trace_set_out(&session, crate::ai::next_game::debug_out);
     }
+    drop(session);
     for (k, &(name, _)) in UNITS_FUNCTIONS.iter().enumerate() {
         l.push_lightuserdata(player);
         let f = if trace { UNITS_TRACED[k] } else { UNITS_UNTRACED[k] };

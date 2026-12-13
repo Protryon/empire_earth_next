@@ -236,8 +236,11 @@ impl Cp {
     fn units_state(&self) -> Option<crate::ai::units_state::UnitsStateId> {
         self.cp_objects().mUnitsState
     }
+    fn session(&self) -> &std::sync::Arc<crate::ai::Session> {
+        self.ctx.session.as_ref().expect("computer player context")
+    }
     fn trace_on(&self) -> bool {
-        crate::ai::personality::trace_on()
+        crate::ai::personality::trace_on(self.session())
     }
     /// `EECPUnitsReflexOn(player, name)`
     fn reflex_on(&self, name: &CStr) -> bool {
@@ -269,13 +272,21 @@ impl Cp {
 
 /// The context `EECPPlaceContext` builds, from the player's layout.
 pub fn ctx_of(player: u64) -> EeCpPlaceCtx {
-    let (player_id, fields, placement) = crate::units::player::with_player_mut(player, |p| {
+    let (session, player_id, fields, placement) = crate::units::player::with_player_mut(player, |p| {
+        let session = p.ai_session().clone();
         let player_id = p.raw_id();
         let cp_state = p.computer_mut().expect("ee_sim::cp: player is not a computer player");
-        (player_id, std::ptr::from_mut(&mut cp_state.fields), cp_state.objects.placement.clone())
+        (session, player_id, std::ptr::from_mut(&mut cp_state.fields), cp_state.objects.placement.clone())
     })
     .expect("ee_sim::cp: null player handle");
-    EeCpPlaceCtx { player, player_id, fields, placement, capture: u8::from(capture_record::active()) }
+    EeCpPlaceCtx {
+        session: Some(session),
+        player,
+        player_id,
+        fields,
+        placement,
+        capture: u8::from(capture_record::active()),
+    }
 }
 
 /// A CPEV or PLCE scope (TEST ONLY), closed when dropped.
@@ -498,7 +509,7 @@ pub fn ee_cp_pl_add_resource(player: u64, index: i32, amount: i32) {
     let cp = Cp::of(player);
     pk::own_add_resource(player, index, amount);
     if cp.trace_on() {
-        crate::ai::next_game::trace::ee_ai_trace_income(cp.ctx.player_id as u32, index, amount);
+        crate::ai::next_game::trace::ee_ai_trace_income(cp.session(), cp.ctx.player_id as u32, index, amount);
     }
     crate::ai::next_game::next_income(cp.cp_handle(), index - ops::RESOURCE_FOOD, amount);
 }
@@ -951,7 +962,7 @@ pub fn ee_cp_pl_pay(player: u64, tech: u64, unit_type: i32, fraction: f32) {
     let kind = ops::pay_kind(epoch, facts);
     let id = cp.ctx.player_id as u32;
     if id < 64 && (0..=7).contains(&kind) && cp.experiment("spending") {
-        crate::ai::next_game::trace::trace_spend(id, kind, &cost);
+        crate::ai::next_game::trace::trace_spend(cp.session(), id, kind, &cost);
     }
 }
 
@@ -1197,8 +1208,8 @@ fn choose_civilization(cp: &Cp) {
 // ---------------------------------------------------------------------------------------------------------------
 // The tick
 
-fn trace_manager(name: &'static str) -> &'static str {
-    crate::ai::trace_line::scope(name)
+fn trace_manager(cp: &Cp, name: &'static str) -> &'static str {
+    crate::ai::trace_line::scope(cp.session(), name)
 }
 
 /// The start's trace line (the trace on): the difficulty, the personality, the cheats, the engine.
@@ -1230,7 +1241,7 @@ fn trace_start(cp: &Cp) {
     text.extend_from_slice(&engine);
     text.extend_from_slice(sees_all.as_bytes());
     text.extend_from_slice(fills.as_bytes());
-    crate::ai::trace_line::trace_out(crate::ai::CpHandle(cp.me()), b"start", &text);
+    crate::ai::trace_line::trace_out(crate::ai::CpHandle(cp.me()), None, b"start", &text);
 }
 
 /// `EECPNextUpdate`: the bookkeeping the classic tick did first (a pending regroup, the combat state's decay, the
@@ -1254,7 +1265,7 @@ fn next_update(cp: &Cp, time: u32) {
         work_out_population(cp);
         cp.fields().mNextPopulationTime = time.wrapping_add(60000) as _;
     }
-    crate::ai::next_game::ee_ai_next_update(cp.cp_handle(), time);
+    crate::ai::next_game::ee_ai_next_update(cp.session(), cp.cp_handle(), time);
 }
 
 /// `Update`: the start at the first call (the script, the reveal cheat, the trace line, the island timer, the
@@ -1264,11 +1275,11 @@ fn next_update(cp: &Cp, time: u32) {
 /// As [`ee_cp_pl_set_combat_state`].
 pub fn ee_cp_pl_update(player: u64, time: u32) {
     let cp = Cp::of(player);
-    let saved = trace_manager("cp");
+    let saved = trace_manager(&cp, "cp");
     pc::ee_cp_capture_thread();
     if !cp.fields().mIsStarted {
         if !cp.observer() {
-            crate::ai::next_game::ee_ai_next_prepare(cp.cp_handle());
+            crate::ai::next_game::ee_ai_next_prepare(cp.session(), cp.cp_handle());
         }
         if cp.cheat_on(ops::CHEAT_REVEAL) {
             cp.q(EE_CP_PLAYER_EXPLORE_UNSEEN, 0, 0, &[]);
@@ -1290,9 +1301,9 @@ pub fn ee_cp_pl_update(player: u64, time: u32) {
         cp.fields().mIsStarted = true;
     }
     if !cp.observer() && cp.first_unit() != 0 {
-        let outer = trace_manager("next");
+        let outer = trace_manager(&cp, "next");
         next_update(&cp, time);
-        trace_manager(outer);
+        trace_manager(&cp, outer);
     }
     // the list read again at every step: the host's kill reaches the player
     let kills = cp.fields().lists().kill.len();
@@ -1303,7 +1314,7 @@ pub fn ee_cp_pl_update(player: u64, time: u32) {
         cp.q(pg::EE_CP_CENTER_UNIT_DEREFERENCE, unit, 0, &[]);
     }
     cp.fields().lists_mut().kill.clear();
-    trace_manager(saved);
+    trace_manager(&cp, saved);
 }
 
 /// `RTSResolveUnitID`: 0 for none (0xffffffff) or a freed unit.

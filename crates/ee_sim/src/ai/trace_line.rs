@@ -16,9 +16,7 @@ use crate::ai::CpHandle;
 #[cfg(not(test))]
 use crate::world::view::WorldView;
 
-/// The World owns this state through its AI session. Until callback callers
-/// pass a session directly, they obtain a temporary strong reference through
-/// the registration in [`crate::ai::session`] without reentering the World.
+/// The owning world shares the trace session with registered players and Lua hosts.
 /// A new game clears statistics while keeping the binding logger and switches.
 #[derive(Debug, Default)]
 pub(crate) struct Traces {
@@ -39,18 +37,11 @@ impl Traces {
     }
 }
 
-/// Sets the manager running now -> the previous one (for [`scope_end`]).
-pub fn scope(name: &'static str) -> &'static str {
-    crate::ai::session().traces.enter(name)
-}
-
-/// Puts back the manager [`scope`] returned.
-pub fn scope_end(saved: &'static str) {
-    scope(saved);
-}
-
-fn manager() -> &'static str {
-    crate::ai::session().traces.manager()
+/// Set the current manager for a nested call. Restore the returned value
+/// when the call finishes.
+#[cfg(not(test))]
+pub(crate) fn scope(session: &super::Session, name: &'static str) -> &'static str {
+    session.traces.enter(name)
 }
 
 /// The line (the C++'s `vsnprintf` into 640 bytes, then `snprintf` into 800).
@@ -69,27 +60,29 @@ pub fn line(time: u32, player: u32, manager: &[u8], event: &[u8], text: &[u8], c
 
 /// `EECPTraceOut(player, event, "%s", text)`: the line of the computer player `player` (its `EEPlayer*`).
 #[cfg(not(test))]
-pub(crate) fn trace_out(player: CpHandle, event: &[u8], text: &[u8]) {
-    let Some((time, id, caps)) = crate::ai::ai_world_read(|t| {
+pub(crate) fn trace_out(player: CpHandle, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {
+    let Some((time, id, caps, current)) = crate::ai::ai_world_read(|t| {
         let time = WorldView::global(t).map_or(0, |w| w.game_time()) as u32;
-        crate::ai::player_view(t, player).map(|p| {
+        crate::ai::player_view(t, player).and_then(|p| {
+            let session = p.player().ai_session();
+            if !super::personality::trace_on(session) {
+                return None;
+            }
             let all: [i32; 7] = p.player().saved.mResourceCaps;
             let caps = [all[2] as i32, all[3] as i32, all[4] as i32, all[5] as i32, all[6] as i32];
-            (time, p.id(), caps)
+            Some((time, p.id(), caps, session.traces.manager()))
         })
     }) else {
-        return;
+        return false;
     };
-    let mut l = line(time, id, manager().as_bytes(), event, text, caps);
+    let mut l = line(time, id, manager.unwrap_or(current).as_bytes(), event, text, caps);
     // the C++'s "%s" of the line stops at a NUL (the callers' texts have none)
     if let Some(end) = l.iter().position(|&c| c == 0) {
         l.truncate(end);
     }
     let c = std::ffi::CString::new(l).unwrap_or_default();
-    #[cfg(not(test))]
     super::next_game::debug_and_log(player, &c);
-    #[cfg(test)]
-    let _ = c;
+    true
 }
 
 #[cfg(test)]
@@ -126,9 +119,10 @@ mod tests {
 
     #[test]
     fn a_scope_puts_the_manager_back() {
-        let saved = scope("econ");
-        assert_eq!(manager(), "econ");
-        scope_end(saved);
-        assert_eq!(manager(), "-");
+        let traces = Traces::default();
+        let saved = traces.enter("econ");
+        assert_eq!(traces.manager(), "econ");
+        traces.enter(saved);
+        assert_eq!(traces.manager(), "-");
     }
 }

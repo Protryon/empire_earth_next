@@ -23,7 +23,9 @@ pub(super) struct TraceFlags {
 
 impl TraceFlags {
     fn hashes(&self) -> bool {
-        self.environment.get().copied().unwrap_or(false)
+        *self
+            .environment
+            .get_or_init(|| cfg!(not(test)) && std::env::var("EE_AI_TRACE").is_ok_and(|v| !v.is_empty() && v != "0"))
     }
 
     fn decisions(&self) -> bool {
@@ -43,37 +45,19 @@ fn ee_ai_host_difficulty() -> u32 {
     1
 }
 
-/// `EECPTraceInit`: the environment read once.
-fn init() {
-    let session = crate::ai::session();
-    let flags = &session.traces.flags;
-    if flags.environment.get().is_some() {
-        return;
-    }
-    let trace = cfg!(not(test)) && std::env::var("EE_AI_TRACE").is_ok_and(|t| !t.is_empty() && t != "0");
-    if flags.environment.set(trace).is_ok() {
-        trace_init();
-    }
+#[cfg(not(test))]
+pub(crate) fn trace_on(session: &super::Session) -> bool {
+    session.traces.flags.decisions()
 }
 
-/// `gCPTraceOn` (the trace's lines are written).
-pub fn trace_on() -> bool {
-    crate::ai::session().traces.flags.decisions()
+#[cfg(not(test))]
+pub(super) fn trace_hash_on(session: &super::Session) -> bool {
+    session.traces.flags.hashes()
 }
 
-/// `gCPTraceHashOn` (the sim hash lines too).
-pub fn trace_hash_on() -> bool {
-    crate::ai::session().traces.flags.hashes()
-}
-
-/// `gCPTraceOn = true` (the game log's decision trace).
-pub fn set_trace_on() {
-    crate::ai::session().traces.flags.game_log.store(true, Ordering::Relaxed);
-}
-
-/// `gCPTraceOn` for the C++ (`EE_CP_TRACE`, ee/EECPTrace.h).
-pub fn ee_ai_trace_on() -> bool {
-    trace_on()
+#[cfg(not(test))]
+pub(super) fn set_trace_on(session: &super::Session) {
+    session.traces.flags.game_log.store(true, Ordering::Relaxed);
 }
 
 /// A personality's position in the rules (-1: none): EE_AI_PERSONALITY's names.
@@ -81,8 +65,8 @@ fn find(rules: &AIPersonalityRules, name: &str) -> i32 {
     rules.personalities.iter().position(|p| p.id == name.as_bytes()).map_or(-1, |k| k as i32)
 }
 
-/// Initialize the experiment switches after publishing the trace flags.
-fn trace_init() {
+/// Initialize experiment switches once, independently of per-world logging.
+fn init() {
     switches::init(
         |name| find(&crate::tech::civ::rules().ai_personalities, name),
         |line| {
@@ -293,13 +277,14 @@ mod tests {
 
     #[test]
     fn logging_enables_decisions_without_sim_hashes() {
-        let flags = TraceFlags::default();
+        let session = crate::ai::Session::default();
+        let flags = &session.traces.flags;
         flags.game_log.store(true, Ordering::Relaxed);
         flags.environment.set(false).unwrap();
         assert!(flags.decisions());
         assert!(!flags.hashes());
         let second = TraceFlags::default();
-        assert!(!second.decisions());
+        assert!(!second.game_log.load(Ordering::Relaxed));
         second.environment.set(true).unwrap();
         assert!(second.hashes() && second.decisions());
     }
