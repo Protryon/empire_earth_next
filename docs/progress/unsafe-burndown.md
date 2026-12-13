@@ -2,6 +2,54 @@
 
 See the [ee_game unsafe inventory after iced Phase 3](ee-game-unsafe.md) for the Linux compiler counts and file breakdown.
 
+## Checkpoint 23
+
+At `b233f5260`, the three Linux libraries have 172 distinct unsafe source
+locations, down from 175. Reports include repeated macro expansions.
+Textual counts cover all platforms.
+
+| Crate | Locations at eca2c6970 | Locations now | Files now | Compiler reports | Textual occurrences |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ee_base | 80 | 78 | 22 | 78 | 167 |
+| ee_sim | 44 | 44 | 28 | 89 | 55 |
+| ee_game | 51 | 50 | 34 | 50 | 64 |
+
+- [File lookups](ee-base-sim-unsafe-by-file.csv) now return an owned
+  disk or archive file to audio, asset decoding and script readers. A
+  pending sound lookup retains the original search path after replacement.
+- [Shared cursor state](ee-game-unsafe.md) removed one unsafe location in
+  the game and three textual unsafe occurrences in the renderer.
+- Raw pointer signatures across the three libraries fell from 1,148 to
+  1,129. The [simulation inventory](sim-globals.md) records 73 fewer
+  indirect World accesses and zero mutable production globals.
+
+### Checkpoint 23 verification
+
+Linux passed 7,700 tests with eight ignored, strict Clippy, formatting,
+both release builds and the unsafe, globals and foreign callback checks.
+Both binary targets had zero unsafe diagnostics. Windows cross-Clippy
+passed all targets in eight crates in both configurations with the Lua
+override.
+
+Two live failures led to fixes and regression tests. Capturing only the
+numeric path dropped its owner during startup and reacquired the same
+lock. The closure now retains the entire owner. When the pathfinding
+grid was absent, sector lookup tried to borrow the World a second time.
+Graph endpoints now finish clamping before sector lookup. Continent
+queries also run outside the World borrow.
+
+The corrected live build at `391a4f15b` passed the tour, AI match, LAN,
+editor and campaign reopen. The editor matched all 9,358 reference lines.
+The UI tour passed 70 milestones across 26 forms with 90 clicks.
+The only later code change used fixed-size pairs for the same four
+coordinates in the clamping loop.
+
+Seed 2 matched all 106 simulation and three effects references. All four
+simulation streams without references matched checkpoint 22. The effects
+file was byte-identical. The simulation file differed only in where 28
+technology queries appeared. The 34 `TNMT` records and the other 10,714,614
+records each matched byte for byte in their respective sequences.
+
 ## Checkpoint 22
 
 Linux compiler diagnostics at `eca2c6970` show 175 distinct unsafe

@@ -1,5 +1,14 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Checkpoint 23
+
+At `b233f5260`, the Linux library has 50 unsafe locations across 34 files.
+The remaining three in `rts/ge_direct.rs` are listed in the
+[per-file inventory](ee-game-unsafe-by-file.csv). The renderer and input
+owner now share an `Arc<MouseSignals>`. Motion updates hold a short lock
+over position, bounds and sensitivity. Callbacks run outside that lock.
+No renderer pointer into the mouse owner's fields is needed.
+
 ## Checkpoint 22
 
 At `eca2c6970`, the Linux library still has 51 unsafe locations in 34

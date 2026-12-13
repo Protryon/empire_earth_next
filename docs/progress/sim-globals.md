@@ -18,6 +18,7 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | 20 at e48b1b92e | 0 | 0 | 0 | 0 | 0 | 1 | 1,610 |
 | 21 at 34c71a95e | 0 | 0 | 0 | 0 | 0 | 1 | 1,532 |
 | 22 at eca2c6970 | 0 | 0 | 0 | 0 | 0 | 1 | 1,494 |
+| 23 at b233f5260 | 0 | 0 | 0 | 0 | 0 | 1 | 1,421 |
 
 Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
@@ -81,6 +82,22 @@ test supplies a separate arena to catch accidental global lookups. The
 computer player reads or edits fields within a limited scope and takes a
 snapshot before callbacks. Camera, minimap and editor queries reuse the
 World supplied by the caller.
+
+## Checkpoint 23
+
+The simulation has 307 direct hooks, 238 token lookups and 876 wrapper
+calls. The game and renderer remain at 214 and 12. The total fell by 73
+to 1,647 across the three crates.
+
+AI, pathfinding, player upgrades and placement now reuse the caller's
+views or take scoped snapshots before callbacks. The unit class host
+applies typed edits to a supplied World. Group validation reads all 22
+slots together. Saving still preserves duplicate slots and the last
+matching hot key.
+
+Goal construction, scenario state and queries pass the generational key
+directly. The goal arena reads kind and ID together and restores the
+counter and provisional ID in one borrow when loading an empty goal.
 
 ## Standalone world access
 
