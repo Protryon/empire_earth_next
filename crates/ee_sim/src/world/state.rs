@@ -82,6 +82,8 @@ pub struct World {
     atcs: Arena<AtcId, EeUnitsAtc>,
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
+    /// A recording can span multiple games, so World::clear preserves this handle.
+    pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
     /// The AI database follows the world. Chat and pending responses reset per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
@@ -202,6 +204,7 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
+            recording: Default::default(),
             ai_session: Default::default(),
             towns: TownTable::default(),
             scenario: ScenarioStore::new(),
