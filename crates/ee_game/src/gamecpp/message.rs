@@ -297,10 +297,6 @@ pub(super) fn num_players() -> u32 {
     crate::gamecpp::records::world_rts(world()).mNumPlayers
 }
 
-fn complex(u: P) -> P {
-    crate::gamecpp::records::complex_of(u)
-}
-
 /// `EEReplaceUnit(unit, player, class)`: the unit replaced by one of `class` for the player.
 fn replace_unit(unit: P, player: i64, class: P) -> P {
     // SAFETY: the live unit and class, on the simulation thread
