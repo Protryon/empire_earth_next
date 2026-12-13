@@ -183,10 +183,10 @@ pub fn formation_new(kind: i32) -> u64 {
     if !(0..8).contains(&kind) {
         return 0;
     }
-    crate::world::game_hooks::with_world_mut(|w| formation_new_in(w, kind))
+    replace_formation(0, FormationSource::New(kind))
 }
 
-/// [`formation_reference`] operating directly on `world`.
+/// Retain a live formation in its owning world.
 pub fn formation_reference_in(world: &mut crate::World, formation: u64) {
     if formation == 0 {
         return;
@@ -194,14 +194,6 @@ pub fn formation_reference_in(world: &mut crate::World, formation: u64) {
     if let Some(f) = world.formations.entries.get_mut(&formation) {
         f.references += 1;
     }
-}
-
-/// `formation->Reference()`.
-pub fn formation_reference(formation: u64) {
-    if formation == 0 {
-        return;
-    }
-    crate::world::game_hooks::with_world_mut(|w| formation_reference_in(w, formation));
 }
 
 /// [`formation_dereference`] operating directly on `world`.
@@ -221,12 +213,43 @@ pub fn formation_dereference_in(world: &mut crate::World, formation: u64) {
     }
 }
 
-/// `formation->Dereference()`: the formation deleted with its last reference.
+/// A replacement either owns its initial reference or borrows an existing formation.
+/// A shared zero handle releases the old reference without acquiring another.
+pub(crate) enum FormationSource {
+    New(i32),
+    Shared(u64),
+}
+
+fn replace_in(w: &mut crate::World, old: u64, source: FormationSource) -> u64 {
+    let next = match source {
+        FormationSource::New(kind) => {
+            let f = formation_new_in(w, kind);
+            if f == 0 {
+                return old;
+            }
+            f
+        }
+        FormationSource::Shared(handle) => {
+            if old == handle {
+                return old;
+            }
+            formation_reference_in(w, handle);
+            handle
+        }
+    };
+    formation_dereference_in(w, old);
+    next
+}
+
+/// Balance both references while holding one borrow of the formation store.
+pub(crate) fn replace_formation(old: u64, source: FormationSource) -> u64 {
+    crate::world::game_hooks::with_world_mut(|w| replace_in(w, old, source))
+}
+
 pub fn formation_dereference(formation: u64) {
-    if formation == 0 {
-        return;
+    if formation != 0 {
+        replace_formation(formation, FormationSource::Shared(0));
     }
-    crate::world::game_hooks::with_world_mut(|w| formation_dereference_in(w, formation));
 }
 
 /// Shared reference to the fields of live formation `formation` in `world`.
@@ -260,22 +283,41 @@ pub fn formation_place_in(world: &crate::World, formation: u64, units: &[u64]) -
     out
 }
 
-/// `EEFormation::Place(units, slots)` into a fresh slot list (one slot per unit; a circle's appending is the
-/// same into an empty list), and the capture's record of the call. An empty circle places and records nothing.
-pub fn formation_place(formation: u64, units: &[u64]) -> Vec<EeFormationUnitSlot> {
-    crate::world::game_hooks::with_world(|w| formation_place_in(w, formation, units))
-}
-
-/// [`formation_arrange`] operating directly on `world`.
+/// Arrange the group's members in group order.
 pub fn formation_arrange_in(world: &crate::World, formation: u64, group: u64) -> Vec<EeFormationUnitSlot> {
     let units: &[u64] =
         if group != 0 { world.groups().get_raw(group).map_or(&[], |gr| gr.units.as_slice()) } else { &[] };
     formation_place_in(world, formation, units)
 }
 
-/// `EEFormation::Arrange(group, slots)`: `Place` over the group's units, in the group's order.
-pub fn formation_arrange(formation: u64, group: u64) -> Vec<EeFormationUnitSlot> {
-    crate::world::game_hooks::with_world(|w| formation_arrange_in(w, formation, group))
+pub(crate) enum Placement<'a> {
+    Group { group: u64, yaw: Option<f32> },
+    Path { formation: u64, units: &'a [u64] },
+}
+
+/// Resolve the same formation and member list for both the update and placement.
+fn place_at_in(w: &mut crate::World, center: Vec3, placement: Placement<'_>) -> Vec<EeFormationUnitSlot> {
+    let (formation, yaw) = match placement {
+        Placement::Group { group, yaw } => (crate::units::group_obj::formation_of_in(w, group), yaw),
+        Placement::Path { formation, .. } => (formation, None),
+    };
+    let fields = formation_fields_mut_in(w, formation);
+    fields.mCenter = center;
+    if let Some(yaw) = yaw {
+        fields.mHeading = yaw;
+        let mut t = GeTransformation { m: fields.mOrientation };
+        t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
+        fields.mOrientation = t.m;
+    }
+    match placement {
+        Placement::Group { group, .. } => formation_arrange_in(w, formation, group),
+        Placement::Path { units, .. } => formation_place_in(w, formation, units),
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn place_at(center: Vec3, placement: Placement<'_>) -> Vec<EeFormationUnitSlot> {
+    crate::world::game_hooks::with_world_mut(|w| place_at_in(w, center, placement))
 }
 
 /// `EEGetHeadingBetween` as the C++ sweep called it: the export, which keeps the leaf's note.
@@ -355,6 +397,42 @@ pub fn capture_sweep() {
 mod tests {
     use super::*;
     use crate::formations::capture::{TAG_CIRCLE, TAG_LINE};
+
+    #[test]
+    fn transferring_a_formation_preserves_the_shared_owner() {
+        let mut w = crate::World::new();
+        let first = replace_in(&mut w, 0, FormationSource::New(3));
+        let shared = formation_new_in(&mut w, 6);
+        assert_eq!(replace_in(&mut w, first, FormationSource::Shared(shared)), shared);
+        assert!(!w.formations.entries.contains_key(&first));
+        replace_in(&mut w, shared, FormationSource::Shared(shared));
+        assert_eq!(w.formations.entries[&shared].references, 2);
+        formation_dereference_in(&mut w, shared);
+        let center = [8.0, 9.0, 3.0];
+        assert!(place_at_in(&mut w, center, Placement::Path { formation: shared, units: &[] }).is_empty());
+        assert_eq!(formation_fields_in(&w, shared).mCenter, center);
+        replace_in(&mut w, shared, FormationSource::Shared(0));
+        assert!(w.formations.entries.is_empty());
+    }
+
+    #[test]
+    fn active_group_uses_its_own_formation_and_preserves_unset_yaw() {
+        let mut w = crate::World::new();
+        let f = formation_new_in(&mut w, 6);
+        let g = w.groups_mut().alloc(crate::world::Group { formation: f, ..Default::default() }).to_raw();
+        let first = Placement::Group { group: g, yaw: Some(0.25) };
+        place_at_in(&mut w, [0.0; 3], first);
+        let orientation = formation_fields_in(&w, f).mOrientation;
+        place_at_in(&mut w, [1.0; 3], Placement::Group { group: g, yaw: None });
+        let fields = formation_fields_in(&w, f);
+        assert_eq!(fields.mCenter, [1.0; 3]);
+        assert_eq!(fields.mHeading, 0.25);
+        assert_eq!(fields.mOrientation, orientation);
+        assert_eq!(replace_in(&mut w, f, FormationSource::New(-1)), f);
+        let new = replace_in(&mut w, f, FormationSource::New(4));
+        assert!(!w.formations.entries.contains_key(&f));
+        assert_eq!(formation_fields_in(&w, new).mType, 4);
+    }
 
     fn frame() -> EeFormationFrame {
         frame_of(&GeTransformation::IDENTITY, [10.0, 20.0, 1.0], 0.25)

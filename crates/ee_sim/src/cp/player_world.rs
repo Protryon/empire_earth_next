@@ -339,9 +339,6 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             v1 as i64,
             0,
         ) as usize as i64,
-        EE_CP_PLAYER_SET_EMPTY => b(crate::app::unit_sets::is_empty(v0 as usize)),
-        EE_CP_PLAYER_SET_HAS => b(crate::app::unit_sets::ee_unit_sets_contains(v0 as usize, v1 as u32)),
-
         // ---- the placement's (EE_CP_PLACE_*)
         EE_CP_PLACE_PASSABILITY => crate::units::player_body::game::ee_units_player_body(
             p(me),
@@ -352,12 +349,20 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             0.0,
         ) as i32 as i64,
         EE_CP_PLACE_WORLD_UNIT => crate::world::game_hooks::world_unit(v[0] as u32) as i64,
-        EE_CP_PLACE_CLASS_COUNT
+        EE_CP_PLAYER_SET_EMPTY
+        | EE_CP_PLAYER_SET_HAS
+        | EE_CP_PLACE_CLASS_COUNT
         | EE_CP_PLACE_CLASS_EXISTS
         | EE_CP_PLACE_CLASS_TILE_SIZE
         | EE_CP_PLACE_CLASS_TERRAIN
         | EE_CP_PLACE_CLASS_TECHNOLOGY
         | EE_CP_PLACE_HAS_MAP => crate::cp::cp_world(|w| {
+            if op == EE_CP_PLAYER_SET_EMPTY {
+                return b(crate::app::unit_sets::is_empty_in(w, v0 as usize));
+            }
+            if op == EE_CP_PLAYER_SET_HAS {
+                return b(crate::app::unit_sets::contains_in(w, v0 as usize, v1 as u32));
+            }
             if op == EE_CP_PLACE_CLASS_COUNT {
                 return w.class_count() as i64;
             }
