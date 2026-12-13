@@ -1179,6 +1179,7 @@ pub mod game {
     #[derive(Default)]
     pub(crate) struct Game {
         swap: crate::units::cu_life::GraphicSwap,
+        geometry: crate::units::cu_more::Geometry,
     }
 
     impl crate::units::cu_cargo::CuCargoHost for Game {
@@ -1259,7 +1260,7 @@ pub mod game {
                 }
                 _ => {}
             }
-            if let Some(v) = crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) {
+            if let Some(v) = crate::units::cu_fwd_view::cu_fwd(&mut self.geometry, op, unit, a, b, c, f) {
                 return v;
             }
             // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
