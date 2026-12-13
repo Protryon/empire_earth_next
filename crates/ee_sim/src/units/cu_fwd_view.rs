@@ -162,11 +162,18 @@ pub(crate) fn owner(unit: u64) -> u64 {
     crate::units::rec::unit_player_handle(unit)
 }
 
-/// `GetUnitClass()->GetUnitType()`
+/// Resolve the owner and producing type together. Player callbacks must
+/// run after the unit and class borrows end.
+fn owner_and_type(unit: u64) -> (u64, i32) {
+    crate::units::host_fwd::with_unit_and_class(unit, |w, u, cls| {
+        let player = u.rts.mPlayer.map_or(0, |id| w.player_handle(id));
+        (player, cls.map_or(0, |c| c.fields.mUnitType as i32))
+    })
+    .unwrap_or_default()
+}
+
 fn unit_type(unit: u64) -> i32 {
-    crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| cls.map(|c| c.fields.mUnitType as i32))
-        .flatten()
-        .unwrap_or(0)
+    owner_and_type(unit).1
 }
 
 /// `IsHuman()` (the player's kind tag; false for none)
@@ -525,23 +532,19 @@ pub(in crate::units) fn cu_fwd(
                 }
                 0
             }
-            EE_UNITS_CU_CAN_PRODUCE => i64::from(pk::ee_units_player_can_produce(
-                p(owner(unit)),
-                b as i32,
-                unit_type(unit),
-                1,
-                false,
-                2,
-                null_mut(),
-            )),
-            EE_UNITS_CU_REFUND_TECHNOLOGY | EE_UNITS_CU_PLAYER_REFUND_TECHNOLOGY => {
-                let fraction = f32::from_bits(b as u32);
-                if let Some(refs) = crate::units::player::refs_of(owner(unit)) {
+            EE_UNITS_CU_CAN_PRODUCE => {
+                let (player, kind) = owner_and_type(unit);
+                i64::from(pk::ee_units_player_can_produce(p(player), b as i32, kind, 1, false, 2, null_mut()))
+            }
+            EE_UNITS_CU_REFUND_TECHNOLOGY | EE_UNITS_CU_PLAYER_REFUND_TECHNOLOGY | EE_UNITS_CU_REFUND_ONE => {
+                let fraction = if op == EE_UNITS_CU_REFUND_ONE { 1.0 } else { f32::from_bits(b as u32) };
+                let (player, kind) = owner_and_type(unit);
+                if let Some(refs) = crate::units::player::refs_of(player) {
                     crate::units::player_econ::game::ee_units_player_econ(
                         &refs,
                         EE_UNITS_ECON_REFUND_TECHNOLOGY,
                         p(a),
-                        unit_type(unit) as i64,
+                        i64::from(kind),
                         0,
                         0,
                         0,
@@ -552,38 +555,23 @@ pub(in crate::units) fn cu_fwd(
                 }
                 0
             }
-            EE_UNITS_CU_REFUND_ONE => {
-                if let Some(refs) = crate::units::player::refs_of(owner(unit)) {
-                    crate::units::player_econ::game::ee_units_player_econ(
-                        &refs,
-                        EE_UNITS_ECON_REFUND_TECHNOLOGY,
-                        p(a),
-                        unit_type(unit) as i64,
-                        0,
-                        0,
-                        0,
-                        0,
-                        1.0,
-                        null_mut(),
-                    );
-                }
-                0
-            }
             EE_UNITS_CU_PART_UNIT_COMPLETED => {
                 pk::unit_completed(b as u64, a);
                 0
             }
             EE_UNITS_CU_PAY => {
-                pk::ee_units_player_pay(p(owner(unit)), p(a), unit_type(unit), 1.0);
+                let (player, kind) = owner_and_type(unit);
+                pk::ee_units_player_pay(p(player), p(a), kind, 1.0);
                 0
             }
             EE_UNITS_CU_CAN_AFFORD => {
-                let v = crate::units::player::refs_of(owner(unit)).map_or(0, |refs| {
+                let (player, kind) = owner_and_type(unit);
+                let v = crate::units::player::refs_of(player).map_or(0, |refs| {
                     crate::units::player_econ::ee_units_player_virtual(
                         &refs,
                         EE_UNITS_PLAYER_CAN_AFFORD,
                         p(a),
-                        unit_type(unit) as i64,
+                        i64::from(kind),
                         1,
                         false,
                     )
