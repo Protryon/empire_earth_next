@@ -15,7 +15,6 @@ use crate::gamecpp::P;
 mod sys {
 
     pub(crate) use ee_sim::units::eu_body::game::ee_units_eu_body;
-    pub(crate) use ee_sim::units::ffi::ee_units_store_set_location;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
 }
 
@@ -173,21 +172,7 @@ pub(crate) fn seax(
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_SET_LOCATION => {
             let u = sep_unit(iv(0));
             let val = *t.expect("placement transformation");
-            let cx = rec::complex_of(u);
-            let (in_store, unit_id) = rec::with_unit_mut(cx, |unit| {
-                unit.physical_model.location = val;
-                (unit.rts.mInUnitStore, unit.rts.mUnitID as u32)
-            });
-            #[cfg(not(test))]
-            if in_store {
-                sys::ee_units_store_set_location(
-                    unit_id,
-                    cx as u64,
-                    val.m[0][3].to_bits(),
-                    val.m[1][3].to_bits(),
-                    val.m[2][3].to_bits(),
-                );
-            }
+            ee_sim::units::ffi::place_complex_unit(u as u64, val.m).expect("live editor unit");
             0
         }
         x if x == EE_SCREENS_SEAX_SEP + EE_SCREENS_SEP_DELETE => {

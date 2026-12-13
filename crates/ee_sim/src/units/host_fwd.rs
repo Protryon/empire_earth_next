@@ -111,13 +111,6 @@ pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnit
     })
 }
 
-/// `gPhysics->GetTickSeconds()`.
-pub(crate) fn tick_seconds() -> f32 {
-    with_world_read(|t| {
-        crate::world::WorldView::global(t).and_then(|w| w.physics()).map_or(0.0, |p| p.get().mTickSeconds)
-    })
-}
-
 /// `&gWorld` address via `WorldView::global`.
 fn world_address() -> u64 {
     with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.handle()))

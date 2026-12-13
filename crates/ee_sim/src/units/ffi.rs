@@ -121,10 +121,14 @@ pub fn ee_units_store_set(id: u32, object: u64, field: u32, value: i64) -> bool 
     crate::world::game_hooks::with_world_mut(|w| w.unit_store.set(id, object, field, value))
 }
 
-/// The location's write (`EEUnitStoreModel`'s setters): x, y and z as float bits, in one call; ignored unless the
-/// record under `id` is `object`'s.
-pub fn ee_units_store_set_location(id: u32, object: u64, x: u32, y: u32, z: u32) -> bool {
-    crate::world::game_hooks::with_world_mut(|w| w.unit_store.set_location(id, object, [x, y, z]))
+/// Place a unit in the editor. Resolve its complex part, write the transform and
+/// update the matching store record while the same World owns both.
+pub fn place_complex_unit(handle: u64, matrix: [[f32; 4]; 4]) -> Option<()> {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let complex = world.units().get_by_handle(handle)?.unit.mComplexUnit?;
+        let target = world.units().handle_of(complex)?;
+        crate::units::uc_body::UnitEdit::Transform(matrix).apply_in(world, target)
+    })
 }
 
 /// The out-of-sync checksum's flag 2 over the store's units on the map (`Store::checksum_flag2`).
@@ -553,6 +557,27 @@ mod tests {
         ee_units_world_clearing(false);
         assert!(ee_units_unregister(id, new));
         assert!(ee_units_resolve(id).is_null());
+    }
+
+    #[test]
+    fn editor_placement_follows_the_complex_link_and_rejects_retired_parts() {
+        use crate::world::{game_hooks::with_world_mut, Unit};
+        let (parent, handle, part) = with_world_mut(|w| {
+            let (part, _) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+            let mut unit = Box::new(Unit::new(false));
+            unit.unit.mComplexUnit = Some(part);
+            let (parent, handle) = w.units_mut().insert(unit, false);
+            (parent, handle, part)
+        });
+        let matrix = [[42.; 4]; 4];
+        place_complex_unit(handle, matrix).unwrap();
+        with_world_mut(|w| {
+            assert_eq!(w.units().get(part).unwrap().physical_model.location.m, matrix);
+            assert_ne!(w.units().get(parent).unwrap().physical_model.location.m, matrix);
+            w.units_mut().remove(part);
+        });
+        assert_eq!(place_complex_unit(handle, matrix), None);
+        with_world_mut(|w| w.units_mut().remove(parent));
     }
 
     #[test]
