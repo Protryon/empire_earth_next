@@ -1147,7 +1147,7 @@ pub(crate) fn goal_location(goal: P) -> ee_base::records::Ge3DPoint {
     let mut pt = [0.0f32; 3];
     ee_sim::units::goal_calls::ee_units_goal_point(
         ee_sim::units::rust_goal::EE_UNITS_GOAL_LOCATION,
-        goal as *const _,
+        goal as u64,
         0,
         &mut pt,
         true,

@@ -11,7 +11,6 @@ use std::ffi::c_void;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
 use crate::tech::calamity_record::EeCxxCalamityClass;
-use crate::units::goal_obj::EeUnitsGoalBase;
 use crate::units::group_obj::EeUnitsGroup;
 
 use crate::scenario::effect::EE_SCENARIO_WORLD_CAMERA_POINT;
@@ -46,9 +45,9 @@ pub struct EeScenarioRunState {
     /// the load goal (a cast of a unit's goal, or a new one), the group's and a unit's new goal, the town patrol's
     /// town (an `EEAIArea*`), group and target (an `EEComplexUnit*`) (sim round 1: were EESMEffectRun's own members;
     /// their statements are host_native.rs's)
-    pub mGoal: *mut EeUnitsGoalBase,
-    pub mGroupGoal: *mut EeUnitsGoalBase,
-    pub mUnitGoal: *mut EeUnitsGoalBase,
+    pub mGoal: u64,
+    pub mGroupGoal: u64,
+    pub mUnitGoal: u64,
     pub mTown: *mut c_void,
     pub mPatrol: Option<crate::ids::PatrolGroupId>,
     pub mPatrolTarget: *mut c_void,
@@ -99,9 +98,9 @@ impl Default for EeScenarioRunState {
             mFound: [std::ptr::null_mut(); 2],
             mHeld: std::ptr::null_mut(),
             mCalamity: std::ptr::null_mut(),
-            mGoal: std::ptr::null_mut(),
-            mGroupGoal: std::ptr::null_mut(),
-            mUnitGoal: std::ptr::null_mut(),
+            mGoal: 0,
+            mGroupGoal: 0,
+            mUnitGoal: 0,
             mTown: std::ptr::null_mut(),
             mPatrol: None,
             mPatrolTarget: std::ptr::null_mut(),

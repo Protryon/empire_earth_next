@@ -204,10 +204,6 @@ pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn pc<T>(h: u64) -> *const T {
-    std::ptr::with_exposed_provenance(h as usize)
-}
-
 fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
@@ -995,7 +991,7 @@ pub(in crate::units) fn cu(
         // a location goal ahead: NewLocation(GE2DPoint(f[0], f[1]), true, true, false, 0, false, false)
         EE_UNITS_CU_FLEE_GOAL => {
             let goal = goal_calls::ee_units_goal_new_location(true, f[0], f[1], 0.0, true, false, 0.0, false, 0);
-            crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, false, 0);
+            crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
             0
         }
         EE_UNITS_CU_NEW_LOCATION_GOAL => {
@@ -1064,13 +1060,13 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_DUMP_GOAL_LOCATION => {
             let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
             let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, pc(g), 0, &mut pt, true);
+            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, g, 0, &mut pt, true);
             f[..3].copy_from_slice(&pt);
             0
         }
         EE_UNITS_CU_DUMP_STATE_LOCATION => {
             let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, pc(state(unit)), 0, &mut pt, true);
+            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, state(unit), 0, &mut pt, true);
             f[..3].copy_from_slice(&pt);
             0
         }
@@ -1145,7 +1141,7 @@ pub(in crate::units) fn cu(
             0
         }
         crate::units::waypoints::EE_UNITS_WP_GOAL_POINT => {
-            let point = goal_calls::ee_units_goal_location_point_any(pc(a));
+            let point = goal_calls::ee_units_goal_location_point_any(a);
             f[..3].copy_from_slice(&[point.x, point.y, point.z]);
             0
         }
@@ -2153,12 +2149,12 @@ pub(in crate::units) fn ub(
         EE_UNITS_UB_SET_GATHER_GOAL => {
             let goal =
                 goal_calls::ee_units_goal_new_io(K::kGoalGather as u8, false, rg::EE_UNITS_GOAL_NEW_GATHER, b, 0, None);
-            crate::units::goals::ee_units_unit_set_goal(a, goal as usize as u64, false, 0);
+            crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
             0
         }
         EE_UNITS_UB_SET_REPAIR_GOAL => {
             let goal = goal_calls::ee_units_goal_new_io(4, false, rg::EE_UNITS_GOAL_NEW_BUILD, player_of(b), b, None);
-            crate::units::goals::ee_units_unit_set_goal(a, goal as usize as u64, false, 0);
+            crate::units::goals::ee_units_unit_set_goal(a, goal, false, 0);
             0
         }
         EE_UNITS_UB_GOAL_REPLACE_UNIT => {
@@ -2179,7 +2175,7 @@ pub(in crate::units) fn ub(
         }
         EE_UNITS_UB_GOAL_LOCATION => {
             let mut pt = [f[0], f[1], f[2]];
-            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, pc(a), 0, &mut pt, true);
+            goal_calls::ee_units_goal_point(rg::EE_UNITS_GOAL_LOCATION, a, 0, &mut pt, true);
             f[..3].copy_from_slice(&pt);
             0
         }

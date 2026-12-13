@@ -346,7 +346,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
             let goal = crate::units::goal_calls::ee_units_goal_new_location(
                 false, io.f[0], io.f[1], io.f[2], true, false, 0.0, false, 0,
             );
-            queue_goal(a, goal as usize as u64);
+            queue_goal(a, goal);
             0
         }
         EE_CP_PLAYER_QUEUE_GOAL => {

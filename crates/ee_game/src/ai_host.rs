@@ -108,14 +108,14 @@ pub fn ee_ai_next_host(op: i32, me: u64, args: [i64; 3], _out: u64) -> i64 {
                 0,
                 0,
             );
-            ee_sim::units::goals::ee_units_unit_set_goal(a as u64, goal as u64, false, 0);
+            ee_sim::units::goals::ee_units_unit_set_goal(a as u64, goal, false, 0);
             0
         }
         EE_AI_NEXT_HOST_SET_LOCATION => {
             let goal = ee_sim::units::goal_calls::ee_units_goal_new_location(
                 true, b as f32, c as f32, 0.0, true, false, 0.0, false, 0,
             );
-            ee_sim::units::goals::ee_units_unit_set_goal(a as u64, goal as u64, false, 0);
+            ee_sim::units::goals::ee_units_unit_set_goal(a as u64, goal, false, 0);
             0
         }
         EE_AI_NEXT_HOST_GAME_LOG_ON => i64::from(crate::game_log::ee_game_log_on()),

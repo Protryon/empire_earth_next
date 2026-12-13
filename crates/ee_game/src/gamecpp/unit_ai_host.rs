@@ -9,7 +9,7 @@ use ee_base::fs::spec::{EeFsSpec, TempSpec};
 use ee_base::fs::CppFile;
 use ee_base::ustring::EeUWideStringObj;
 use ee_sim::combat::goal_attack::EE_COMBAT_G_VERIFY_TARGET;
-use ee_sim::units::goal_obj::{ee_units_goal_register_host, EeUnitsGoalBase};
+use ee_sim::units::goal_obj::ee_units_goal_register_host;
 use ee_sim::units::goal_split::*;
 use ee_sim::units::rust_goal::{
     run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
@@ -156,11 +156,11 @@ pub(crate) fn register_goal_host() {
     ee_units_goal_register_host(goal_host_op);
 }
 
-fn run_goal_cmd(cmd: i32, goal: *const EeUnitsGoalBase, ctx: EeUnitsGoalContext) -> String {
+fn run_goal_cmd(cmd: i32, goal: u64, ctx: EeUnitsGoalContext) -> String {
     let host = EeUnitsGoalHost { context: ctx, op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
-    run_goal((cmd, k), goal as usize as u64, (0, 0), &mut io, &host);
+    run_goal((cmd, k), goal, (0, 0), &mut io, &host);
     host.context.dump.into_inner()
 }
 
@@ -168,18 +168,18 @@ pub(crate) fn goal_dump(goal: usize) -> String {
     if goal == 0 {
         return String::new();
     }
-    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal as *const EeUnitsGoalBase, EeUnitsGoalContext::default())
+    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal as u64, EeUnitsGoalContext::default())
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
-pub fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
+pub fn ee_gamecpp_goal_debug_line(goal: u64, text: *mut c_void) {
     let ctx = EeUnitsGoalContext { text, ..Default::default() };
     run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
 }
 
 /// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
-pub fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_void {
-    ee_sim::combat::goal_attack::ee_combat_attack_of(goal as usize as u64).target as usize as *mut c_void
+pub fn ee_gamecpp_goal_attack_target(goal: u64) -> *mut c_void {
+    ee_sim::combat::goal_attack::ee_combat_attack_of(goal).target as usize as *mut c_void
 }
 
 /// `ee_units_uh_host` (was `EEUnitAI.cpp`).

@@ -1,10 +1,6 @@
-//! The goal objects whole in Rust (units behaviour lane, round 3): a goal is a Rust allocation whose head is the
-//! base goal's fields ([`EeUnitsGoalBase`], `EEUnitGoal`'s members in their order: ee/EEUnitGoal.h asserts the
-//! offsets), its kind's state the kinds' tables by the goal's address (rust_goal.rs and the combat kinds). Rust makes
-//! them ([`goal_new`]: `EEUnitGoal::EEUnitGoal` 0x23c375, the C++ `Make`), copies them (the kinds' Clone through
-//! [`goal_new`]), runs their bodies with the C++ world host registered once ([`invoke`]) and deletes them
-//! ([`goal_delete`]: the kind's destroy, then the allocation; the C++ `delete` is the same two steps). The goals'
-//! counter (`sGoalCounter`, 0x564480: the next goal's id, saved by the player) is Rust's.
+//! Goal keys encode generational IDs in the world's goal arena. The arena owns both
+//! the base fields and the kind-specific state. Release each arena borrow before
+//! invoking a host callback, including destruction and cloning.
 //!
 //! The base fields' host operations (`BASE_FIELDS`, `GOAL_ARG`, `SET_ACTIVE`, `RESET_PATH_ATTEMPTS`, `NEW_GOAL`)
 //! are answered here: [`ee_units_rust_goal`](crate::units::rust_goal::ee_units_rust_goal) wraps every host table in
@@ -39,14 +35,6 @@ pub(crate) fn with_goals_mut<R>(f: impl FnOnce(&mut Goals) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(w.goals_mut()))
 }
 
-/// Opaque handle marker for unit goals stored in [`crate::world::goal::Goals`].
-///
-/// Goal handles carry packed generational [`crate::ids::GoalId`] keys (`GoalId::to_raw()`);
-/// they are never dereferenced as memory addresses.
-pub struct EeUnitsGoalBase {
-    _private: (),
-}
-
 /// A goal object's `mKind` in `w` (0 for none/stale).
 pub fn goal_kind_at_in(w: &World, goal: usize) -> u8 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.kind)
@@ -62,9 +50,9 @@ pub fn goal_id_at_in(w: &World, goal: usize) -> u32 {
     w.goals().get_raw(goal as u64).map_or(0, |x| x.id)
 }
 
-/// A goal object's `mID` (0 for none/stale).
-pub fn goal_id_at(goal: usize) -> u32 {
-    with_goals(|g| g.get_raw(goal as u64).map_or(0, |x| x.id))
+/// Read both fields from the same arena entry. Stale handles give zeros.
+pub(crate) fn kind_id(goal: u64) -> (u8, u32) {
+    with_goals(|g| g.kind_id(goal))
 }
 
 /// A goal object's `mB1C` flag in `w` (false for none/stale).
@@ -196,6 +184,7 @@ pub fn goal_set_id_in(w: &mut World, goal: u64, value: u32) {
 }
 
 /// Sets a goal object's `mID`.
+#[cfg(test)]
 pub fn goal_set_id(goal: u64, value: u32) {
     with_goals_mut(|g| {
         if let Some(x) = g.get_raw_mut(goal) {
@@ -543,16 +532,6 @@ pub fn dealloc(goal: u64) {
     }
 }
 
-/// `new EEUnitGoal(inKind, inArg)` (`EEUnitGoal::Make`): see [`goal_new`].
-pub fn ee_units_goal_new(kind: u8, arg: bool) -> *mut EeUnitsGoalBase {
-    goal_new(kind, arg) as usize as *mut EeUnitsGoalBase
-}
-
-/// `EEUnitGoal::CreateGoal`'s id hand-back: the counter one lower (a loaded goal's id is its record's).
-pub fn ee_units_goal_counter_back() -> u32 {
-    with_goals_mut(Goals::counter_back)
-}
-
 /// `sGoalCounter` (the player's save).
 pub fn ee_units_goal_counter() -> u32 {
     with_goals(Goals::counter)
@@ -610,7 +589,7 @@ mod tests {
         assert_eq!(s.id, f.id.wrapping_add(1));
         assert!(!s.b1c && s.kind == 1);
         assert_eq!(ee_units_goal_counter(), s.id);
-        assert_eq!(ee_units_goal_counter_back(), f.id);
+        assert_eq!(with_goals_mut(Goals::counter_back), f.id);
         ee_units_goal_counter_set(s.id);
         dealloc(first);
         dealloc(second);

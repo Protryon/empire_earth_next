@@ -512,7 +512,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             let op = crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_HEAL;
             let healee = ctx.mHealee as usize as u64;
             let goal = crate::units::goal_calls::ee_units_goal_new_io(15, false, op, healee, 0, None);
-            crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, a != 0, 0);
+            crate::units::goals::ee_units_unit_set_goal(unit, goal, a != 0, 0);
             0
         }
         // `NewLocation(&mInitialContactLocation, false, false, true, mInitialContactHeading, false, 0)`
@@ -522,14 +522,14 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             let goal = crate::units::goal_calls::ee_units_goal_new_location(
                 false, at.x, at.y, at.z, false, true, heading, false, 0,
             );
-            crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, a != 0, 0);
+            crate::units::goals::ee_units_unit_set_goal(unit, goal, a != 0, 0);
             0
         }
         // `NewGather(NULL, a, false)`
         EE_UNITS_UPD_X_GATHER_AT => {
             let op = crate::units::rust_goal::EE_UNITS_GOAL_NEW_GATHER;
             let goal = crate::units::goal_calls::ee_units_goal_new_io(6, false, op, 0, a as u64, None);
-            crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, false, 0);
+            crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
             0
         }
         EE_UNITS_UPD_X_ATTACK_GOAL => {

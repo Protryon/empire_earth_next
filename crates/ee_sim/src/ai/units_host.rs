@@ -114,7 +114,7 @@ pub(super) fn facts(u: &UnitView<'_>, f: &mut EeAiUnitsFacts) {
         let mut place = [0.0f32; 3];
         crate::units::goal_calls::ee_units_goal_point(
             crate::units::rust_goal::EE_UNITS_GOAL_LOCATION,
-            std::ptr::with_exposed_provenance(g as usize),
+            g,
             0,
             &mut place,
             true,

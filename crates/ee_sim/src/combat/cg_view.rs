@@ -22,10 +22,6 @@ fn p(h: u64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn ptr_mut<T>(h: u64) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 /// `ee_units_cg_host`'s statement `op` (`unit` the goal's unit, `a` an object, `b`, `c` values, `f` floats out).
 pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let class_of = |h: u64| read_world(|w| UnitView::from_world_handle(w, h)?.class_in(w).map(|k| k.handle()));
@@ -46,7 +42,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             use crate::combat::goal_dispatch::EE_COMBAT_GOAL_NEW_ATTACK;
             use crate::units::goal_calls::ee_units_goal_new_call;
             let goal = ee_units_goal_new_call(2, false, EE_COMBAT_GOAL_NEW_ATTACK, unit, a, 0, 0, 0);
-            crate::units::goals::ee_units_unit_set_goal(unit, goal as usize as u64, false, 0);
+            crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
             0
         }
         EE_UNITS_CG_IN_RANGE_TO_HIT => {
@@ -183,7 +179,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         EE_UNITS_CG_PATH_ATTEMPTS => {
             use crate::units::goal_calls::ee_units_goal_set_path_attempts;
             use crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS;
-            ee_units_goal_set_path_attempts(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, ptr_mut(a), b as i32);
+            ee_units_goal_set_path_attempts(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, a, b as i32);
             0
         }
         EE_UNITS_CG_RELOAD_TIMER => {

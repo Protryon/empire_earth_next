@@ -376,17 +376,14 @@ fn refresh_pointers(
     }
     if r.complex_fields != 0 {
         let p = r.complex_fields as usize as *const EeUnitsComplexUnitFields;
-        let goal = member!(p, mGoalState).map_or(0, crate::ids::GoalId::to_raw) as usize;
+        let goal = member!(p, mGoalState).map_or(0, crate::ids::GoalId::to_raw);
         if goal == 0 {
             r.goal_kind = -1;
             r.goal_id = 0;
-        } else if let Some(goals) = goals {
-            let entry = goals.get_raw(goal as u64);
-            r.goal_kind = i32::from(entry.map_or(0, |x| x.kind));
-            r.goal_id = entry.map_or(0, |x| x.id);
         } else {
-            r.goal_kind = i32::from(crate::units::goal_obj::goal_kind_at(goal));
-            r.goal_id = crate::units::goal_obj::goal_id_at(goal);
+            let (kind, id) = goals.map_or_else(|| crate::units::goal_obj::kind_id(goal), |g| g.kind_id(goal));
+            r.goal_kind = i32::from(kind);
+            r.goal_id = id;
         }
         let command = crate::ids::ActionHandle::opt_raw(member!(p, mCommand));
         r.command = if command == 0 || action_type_offset.is_none() {

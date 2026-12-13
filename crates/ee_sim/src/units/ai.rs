@@ -389,7 +389,7 @@ pub mod game {
                     let goal = crate::units::rec::with_unit(unit, |u| {
                         u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)
                     })
-                    .unwrap_or(0) as usize as *const _;
+                    .unwrap_or(0);
                     return i64::from(crate::units::goal_calls::ee_units_goal_is_active(goal, &mut self.1));
                 }
                 // `(long)theUnit->mUnitClass->EvaluateCondition(theUnit, (unsigned long)trigger)`

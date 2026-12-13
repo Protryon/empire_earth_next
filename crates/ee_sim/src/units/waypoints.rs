@@ -240,7 +240,7 @@ mod game {
                 0
             }
             EE_UNITS_WP_GOAL_POINT => {
-                let pt = crate::units::goal_calls::ee_units_goal_location_point_any(arg as usize as *const _);
+                let pt = crate::units::goal_calls::ee_units_goal_location_point_any(arg);
                 if let Some(p) = point {
                     *p = [pt.x, pt.y, pt.z];
                 }

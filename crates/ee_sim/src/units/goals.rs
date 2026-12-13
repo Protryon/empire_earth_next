@@ -425,7 +425,7 @@ impl FileRecords {
 
 impl GoalRecords for FileRecords {
     fn create(&mut self, kind: u8) -> u64 {
-        crate::units::goal_calls::ee_units_goal_create(kind) as usize as u64
+        crate::units::goal_calls::ee_units_goal_create(kind)
     }
     fn load(&mut self, goal: u64) -> i32 {
         self.body(crate::units::rust_goal::EE_UNITS_GOAL_LOAD, goal)

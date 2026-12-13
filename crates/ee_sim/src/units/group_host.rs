@@ -747,8 +747,8 @@ pub fn ee_units_group_file(g: *mut EeUnitsGroup, save: bool, file: *mut c_void, 
 }
 
 /// `SetGoal(goal, queued)`.
-pub fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: *mut c_void, queued: bool) {
-    go::set_goal(&mut GameGroups, g, goal as u64, queued)
+pub fn ee_units_group_set_goal(g: *mut EeUnitsGroup, goal: u64, queued: bool) {
+    go::set_goal(&mut GameGroups, g, goal, queued)
 }
 
 /// `TellGroup(unit, location)`.

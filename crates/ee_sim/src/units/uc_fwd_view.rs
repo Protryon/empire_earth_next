@@ -59,10 +59,6 @@ fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn ptr_ref<T>(h: u64) -> *const T {
-    std::ptr::with_exposed_provenance(h as usize)
-}
-
 /// A statement's answer: 0 (the member returned nothing, or its answer was dropped).
 fn done(_: i64) -> i64 {
     0
@@ -521,7 +517,7 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UCA_EXPLORE_CENTER) => {
                 let w = crate::units::rust_goal::EE_UNITS_GOAL_EXPLORE_TILE;
                 let mut pt = [0.0f32; 3];
-                crate::units::goal_calls::ee_units_goal_explore_center(w, ptr_ref(a), &mut pt);
+                crate::units::goal_calls::ee_units_goal_explore_center(w, a, &mut pt);
                 f[0] = pt[0];
                 f[1] = pt[1];
                 0

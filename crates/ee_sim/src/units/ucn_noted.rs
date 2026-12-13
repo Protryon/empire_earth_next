@@ -43,9 +43,7 @@ impl NoteWorld for W {
         // EEGoalHasLocation: a location goal or a heal goal
         let point = (kind == crate::units::location::GOAL_LOCATION || kind == crate::combat::goal_heal::GOAL_HEAL_UNIT)
             .then(|| {
-                let p = crate::units::goal_calls::ee_units_goal_location_point_any(
-                    goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase,
-                );
+                let p = crate::units::goal_calls::ee_units_goal_location_point_any(goal);
                 [p.x, p.y, p.z]
             });
         Some((kind, point))

@@ -841,9 +841,7 @@ fn goal_kind_id(goal: usize) -> Option<(u8, u32)> {
     if goal == 0 {
         return None;
     }
-    use crate::units::goal_obj::{goal_id_at, goal_kind_at};
-    // SAFETY: a live unit's goal is live while it points to it
-    Some((goal_kind_at(goal), goal_id_at(goal) as u32))
+    Some(crate::units::goal_obj::kind_id(goal as u64))
 }
 
 /// A goal's `mKind` and `mID` resolved against `world` (None for 0).
@@ -851,8 +849,7 @@ fn goal_kind_id_in(world: &crate::World, goal: usize) -> Option<(u8, u32)> {
     if goal == 0 {
         return None;
     }
-    use crate::units::goal_obj::{goal_id_at_in, goal_kind_at_in};
-    Some((goal_kind_at_in(world, goal), goal_id_at_in(world, goal)))
+    Some(world.goals().kind_id(goal as u64))
 }
 
 // ============================================================================

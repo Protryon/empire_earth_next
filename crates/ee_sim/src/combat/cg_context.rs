@@ -22,10 +22,6 @@ fn p(h: u64) -> *mut c_void {
     core::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn ptr_of<T>(h: u64) -> *const T {
-    core::ptr::with_exposed_provenance(h as usize)
-}
-
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> Option<R> {
     read_world(|w| f(w, &UnitView::from_world_handle(w, object)?))
@@ -138,7 +134,7 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             let [x, y, _] = unit(other, |w, u| Some(u.location_in(w))).unwrap_or_default();
             let goal =
                 crate::units::goal_calls::ee_units_goal_new_location(false, x, y, 0.0, false, false, 0.0, false, 0);
-            ctx.borrow_mut().attacked_goal = goal as usize as u64;
+            ctx.borrow_mut().attacked_goal = goal;
             0
         }
         EE_COMBAT_W_AG_NEW_ATTACK => {
@@ -153,7 +149,7 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
                 0,
                 0,
             );
-            ctx.borrow_mut().attacked_goal = goal as usize as u64;
+            ctx.borrow_mut().attacked_goal = goal;
             0
         }
         EE_COMBAT_W_NEAR_LIST => 0,
@@ -229,7 +225,7 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
             use crate::units::rust_goal::EE_UNITS_GOAL_LOCATION;
             let goal = unit(object, |_, u| Some(u.active_goal_handle())).unwrap_or(0);
             let mut p = [0.0f32; 3];
-            crate::units::goal_calls::ee_units_goal_point(EE_UNITS_GOAL_LOCATION, ptr_of(goal), 0, &mut p, true);
+            crate::units::goal_calls::ee_units_goal_point(EE_UNITS_GOAL_LOCATION, goal, 0, &mut p, true);
             a[0] = i64::from(p[0].to_bits());
             a[1] = i64::from(p[1].to_bits());
             a[2] = i64::from(p[2].to_bits());

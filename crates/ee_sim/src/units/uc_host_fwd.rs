@@ -19,7 +19,6 @@ use crate::units::goal_calls::{
     ee_units_goal_location_point_any, ee_units_goal_new_call, ee_units_goal_new_io, ee_units_goal_new_location,
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
-use crate::units::goal_obj::EeUnitsGoalBase;
 use crate::units::host_fwd::{destroy_effect, world_float};
 use crate::units::rec::{with_stats, with_tile_mut, with_unit, with_unit_mut};
 use crate::units::rust_goal::*;
@@ -50,16 +49,8 @@ fn ptr_mut<T>(addr: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(addr as usize)
 }
 
-fn g(h: u64) -> *const EeUnitsGoalBase {
-    ptr_ref(h)
-}
-
 fn p(h: u64) -> *mut c_void {
     ptr_mut(h)
-}
-
-fn h<T>(ptr: *mut T) -> u64 {
-    ptr as usize as u64
 }
 
 /// `goal->mKind` (0 for none)
@@ -97,13 +88,13 @@ fn point(op: i32, goal: u64, unit: u64, f: &mut [f32; 4]) -> i64 {
 }
 
 /// `ee_units_unit_set_goal(unit, goal, 0, 0)` (the units' `SetGoal(goal)`)
-fn set_goal(unit: u64, goal: *mut EeUnitsGoalBase) -> i64 {
-    crate::units::goals::ee_units_unit_set_goal(unit, h(goal), false, 0);
+fn set_goal(unit: u64, goal: u64) -> i64 {
+    crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
     0
 }
 
 /// `EEUGRust::NewAttackGround(point, arg)`
-fn new_ground(f: &[f32; 4], arg: bool) -> *mut EeUnitsGoalBase {
+fn new_ground(f: &[f32; 4], arg: bool) -> u64 {
     ee_units_goal_new_point(K::kGoalAttackGround as u8, arg, EE_COMBAT_GOAL_NEW_GROUND, f[0], f[1], f[2])
 }
 
@@ -687,7 +678,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
         }
         EE_UNITS_UCA_LOCATION_POINT => {
-            let at = ee_units_goal_location_point_any(g(a));
+            let at = ee_units_goal_location_point_any(a);
             f[..3].copy_from_slice(&[at.x, at.y, at.z]);
             0
         }
@@ -701,32 +692,26 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // the new goals (EEUGRust::New*)
         EE_UNITS_UC_NEW_LOCATION => {
-            h(ee_units_goal_new_location(false, f[0], f[1], f[2], true, false, 0.0, false, 0)) as i64
+            ee_units_goal_new_location(false, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
         }
         EE_UNITS_UC_NEW_LOCATION_2D => {
-            h(ee_units_goal_new_location(false, f[0], f[1], 0.0, true, false, 0.0, false, 0)) as i64
+            ee_units_goal_new_location(false, f[0], f[1], 0.0, true, false, 0.0, false, 0) as i64
         }
         EE_UNITS_UCA_NEW_LOCATION => {
-            h(ee_units_goal_new_location(b != 0, f[0], f[1], f[2], true, false, 0.0, false, 0)) as i64
+            ee_units_goal_new_location(b != 0, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
         }
         EE_UNITS_UC_NEW_GATHER => {
-            h(ee_units_goal_new_io(K::kGoalGather as u8, true, EE_UNITS_GOAL_NEW_GATHER, a, 0, None)) as i64
+            ee_units_goal_new_io(K::kGoalGather as u8, true, EE_UNITS_GOAL_NEW_GATHER, a, 0, None) as i64
         }
-        EE_UNITS_UC_NEW_ATTACK_GROUND => h(new_ground(f, false)) as i64,
-        EE_UNITS_UC_NEW_ATTACK_UNIT => h(ee_units_goal_new_call(
-            K::kGoalAttackUnit as u8,
-            false,
-            EE_COMBAT_GOAL_NEW_ATTACK,
-            other,
-            b as u64,
-            0,
-            0,
-            0,
-        )) as i64,
+        EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
+        EE_UNITS_UC_NEW_ATTACK_UNIT => {
+            ee_units_goal_new_call(K::kGoalAttackUnit as u8, false, EE_COMBAT_GOAL_NEW_ATTACK, other, b as u64, 0, 0, 0)
+                as i64
+        }
         EE_UNITS_UCG_NEW_UNLOAD_TRANSPORT | EE_UNITS_UCB_NEW_UNLOAD_TRANSPORT => new_unload(other, b, c),
         EE_UNITS_UCS_ATTACK_GROUND | EE_UNITS_UCB_R_ATTACK_GROUND => set_goal(unit, new_ground(f, false)),
         EE_UNITS_UCA_ATTACK_GROUND_GOAL => set_goal(unit, new_ground(f, crate::units::goal_obj::goal_b1c(a))),
-        EE_UNITS_UCA_SET_GOAL => set_goal(unit, ptr_mut::<EeUnitsGoalBase>(a)),
+        EE_UNITS_UCA_SET_GOAL => set_goal(unit, a),
         // the unit's Rust bodies on a goal's answer
         EE_UNITS_UC_ADD_BUILD_TARGET => {
             use crate::units::{cu_body::game::ee_units_cu_body, cu_cargo::EE_UNITS_CU_DO_ADD_BUILD_TARGET};
@@ -1405,11 +1390,11 @@ pub(crate) fn cls(
         EE_UNITS_CLS_GOAL_HAS_LOCATION => has_location(state()),
         EE_UNITS_CLS_QUEUE_GOALS => crate::units::goals::queue_len(a, c as u32 as usize).unwrap_or(0) as i64,
         EE_UNITS_CLS_MV_GOAL_LOCATION => {
-            ee_units_goal_point(EE_UNITS_GOAL_LOCATION, g(b), 0, &mut io.p, true);
+            ee_units_goal_point(EE_UNITS_GOAL_LOCATION, b, 0, &mut io.p, true);
             0
         }
         EE_UNITS_CLS_MV_GOAL_DESTINATION => {
-            ee_units_goal_point(EE_UNITS_GOAL_DESTINATION, g(b), a, &mut io.p, true);
+            ee_units_goal_point(EE_UNITS_GOAL_DESTINATION, b, a, &mut io.p, true);
             0
         }
         EE_UNITS_CLS_MV_AUTO_WAYPOINT => {
@@ -1424,19 +1409,19 @@ pub(crate) fn cls(
         }
         EE_UNITS_CLS_MV_FLEE_GOAL => {
             let goal = ee_units_goal_new_location(true, io.p[0], io.p[1], 0.0, true, false, 0.0, false, 0);
-            crate::units::goals::ee_units_unit_set_goal(a, h(goal), c != 0, 0);
+            crate::units::goals::ee_units_unit_set_goal(a, goal, c != 0, 0);
             0
         }
         EE_UNITS_CLS_CR_HAS_LOCATION => has_location(b),
         EE_UNITS_CLS_CR_DECK_GOAL => {
-            h(ee_units_goal_new_location(false, io.p[0], io.p[1], io.p[2], true, false, 0.0, false, 0)) as i64
+            ee_units_goal_new_location(false, io.p[0], io.p[1], io.p[2], true, false, 0.0, false, 0) as i64
         }
         EE_UNITS_CLS_CR_SET_LOCATION_POINT => {
-            crate::units::goal_calls::ee_units_goal_set_location_point_any(g(b), io.p[0], io.p[1], io.p[2]);
+            crate::units::goal_calls::ee_units_goal_set_location_point_any(b, io.p[0], io.p[1], io.p[2]);
             0
         }
         EE_UNITS_CLS_CR_LOCATION_GOAL_POINT => {
-            let at = ee_units_goal_location_point_any(g(state()));
+            let at = ee_units_goal_location_point_any(state());
             io.p = [at.x, at.y, at.z];
             0
         }
@@ -1643,7 +1628,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
         }
         EE_COMBAT_SHOT_X_GOAL_LOCATION => {
             let mut pt = [f[0], f[1], f[2]];
-            ee_units_goal_point(EE_UNITS_GOAL_LOCATION, g(a), 0, &mut pt, true);
+            ee_units_goal_point(EE_UNITS_GOAL_LOCATION, a, 0, &mut pt, true);
             f[..3].copy_from_slice(&pt);
             0
         }

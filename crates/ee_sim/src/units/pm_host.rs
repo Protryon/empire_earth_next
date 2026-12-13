@@ -85,7 +85,6 @@ fn goal_kind_of(goal: u64) -> u8 {
 fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
     use crate::unit_ids::EEUnitGoalKind as K;
     let cast = |kind: K| if goal != 0 && goal_kind_of(goal) == kind as u8 { goal } else { 0 };
-    let g = goal as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
     let fields = |op: i32| crate::units::goal_obj::invoke(goal, op, (0, 0)) as u64;
     let point = |op: i32, seed: bool, out: &mut [f32; 3]| {
         let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
@@ -111,7 +110,7 @@ fn goal_ask(which: i32, goal: u64, out: &mut [f32; 3]) -> u64 {
             u64::from(goal != 0 && (k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8))
         }
         _ => {
-            out[0] = crate::units::goal_calls::ee_units_goal_location_yaw_any(g);
+            out[0] = crate::units::goal_calls::ee_units_goal_location_yaw_any(goal);
             0
         }
     }

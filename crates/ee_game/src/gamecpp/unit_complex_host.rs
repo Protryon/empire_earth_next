@@ -150,8 +150,7 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
             0
         }
         EE_UNITS_CU_DESCRIBE_GOAL => {
-            let goal = rec::cx(u).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw) as usize
-                as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
+            let goal = rec::cx(u).mGoalState.map_or(0, ee_sim::ids::GoalId::to_raw);
             crate::gamecpp::unit_ai_host::ee_gamecpp_goal_debug_line(
                 goal,
                 core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),

@@ -694,7 +694,7 @@ fn queue_add_time(cx: P, i: i64, ms: i32) {
 fn unload_transport(goal: P) -> P {
     ee_sim::units::goal_calls::ee_units_goal_unload_transport(
         ee_sim::units::rust_goal::EE_UNITS_GOAL_UNLOAD_FIELDS,
-        goal as *const _,
+        goal as u64,
         None,
         None,
     ) as P
@@ -1290,7 +1290,7 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
                 0.0,
                 false,
                 0,
-            ) as P;
+            );
             // SAFETY: the live unit (EEComplexUnit::ClearAllGoalQueues)
             ee_sim::units::cu_small::game::ee_units_cu_small(
                 EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES,
@@ -1298,12 +1298,8 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
                 std::ptr::null_mut(),
                 0,
             );
-            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal as u64, 0);
-            ee_sim::units::goals::ee_units_unit_queue_goal(
-                u as u64,
-                ee_sim::units::goal_obj::clone_goal(goal as u64),
-                1,
-            );
+            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal, 0);
+            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, ee_sim::units::goal_obj::clone_goal(goal), 1);
             queue_add_time(u, 1, 1000);
         }
         EE_NETMSG_ACT_PACK => {

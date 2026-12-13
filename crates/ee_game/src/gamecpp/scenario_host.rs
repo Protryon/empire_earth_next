@@ -762,7 +762,7 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                 a[3] as i32 as i64,
                 cal as i64,
             );
-            head.state.mUnitGoal = g as *mut _;
+            head.state.mUnitGoal = g;
             g as i64
         }
         EE_SCENARIO_WX_UGOAL_FACE => {
@@ -778,7 +778,7 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
                 false,
                 0,
             );
-            head.state.mUnitGoal = g as *mut _;
+            head.state.mUnitGoal = g;
             g as i64
         }
         EE_SCENARIO_WX_ACKNOWLEDGE => {
