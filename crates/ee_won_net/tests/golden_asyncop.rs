@@ -1014,8 +1014,7 @@ struct Game {
 }
 impl Game {
     fn new() -> Box<Game> {
-        // SAFETY: the library's static table
-        let hooks = unsafe { &*ee_won_api_socket_hooks() };
+        let hooks = ee_won_api_socket_hooks();
         let thread = hooks.host.new_socket();
         Box::new(Game { hooks, thread })
     }

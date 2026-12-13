@@ -1078,7 +1078,24 @@ impl Drop for ScopedEvent {
 pub mod safe {
     use super::*;
 
-    struct OwnedSection(Option<EeTsSection>);
+    /// A recursive platform section whose last owner releases the native mutex.
+    pub struct OwnedSection(Option<EeTsSection>);
+
+    impl Default for OwnedSection {
+        fn default() -> Self {
+            Self(Some(EeTsSection::new(&PlatHost)))
+        }
+    }
+
+    impl OwnedSection {
+        pub fn enter(&self) {
+            self.0.as_ref().unwrap().enter(&PlatHost);
+        }
+        pub fn leave(&self) {
+            self.0.as_ref().unwrap().leave(&PlatHost);
+        }
+    }
+
     impl Drop for OwnedSection {
         fn drop(&mut self) {
             if let Some(s) = self.0.take() {
@@ -1118,7 +1135,7 @@ pub mod safe {
 
     /// Create a new recursive critical section.
     pub fn section_new() -> usize {
-        insert_slot(&SAFE_SECTIONS, OwnedSection(Some(EeTsSection::new(&PlatHost))))
+        insert_slot(&SAFE_SECTIONS, OwnedSection::default())
     }
 
     /// Destroy a critical section created by `section_new`.
@@ -1129,18 +1146,14 @@ pub mod safe {
     /// Enter a critical section.
     pub fn section_enter(section: usize) {
         if let Some(s) = get_slot(&SAFE_SECTIONS, section) {
-            if let Some(sec) = s.0.as_ref() {
-                sec.enter(&PlatHost);
-            }
+            s.enter();
         }
     }
 
     /// Leave a critical section.
     pub fn section_leave(section: usize) {
         if let Some(s) = get_slot(&SAFE_SECTIONS, section) {
-            if let Some(sec) = s.0.as_ref() {
-                sec.leave(&PlatHost);
-            }
+            s.leave();
         }
     }
 

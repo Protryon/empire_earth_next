@@ -20,8 +20,7 @@ impl SeaHost for Host {
         if let Some(r) = editor_seax::sea(&mut Seax, op, i, f) {
             return r;
         }
-        let (null, op) = (core::ptr::null_mut(), editor_seax::EE_SCREENS_SEAX_SEA + op);
-        unsafe { editor_seax_ffi::host(op, null, null, None, i, f) as i32 }
+        editor_seax_ffi::host(editor_seax::EE_SCREENS_SEAX_SEA + op, 0, 0, None, i, f) as i32
     }
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<(usize, bool)> {
         editor_seax::tile_units(&mut Seax, x, y)
@@ -63,9 +62,8 @@ impl SeuHost for Selection {
             return r;
         }
         let (i, mut f) = ([0i32; 8], [f, 0.0, 0.0, 0.0]);
-        let (p, q) = (unit as *mut c_void, a as *mut c_void);
         let op = editor_seax::EE_SCREENS_SEAX_SEU + op;
-        unsafe { editor_seax_ffi::host(op, p, q, None, &i, &mut f) as usize }
+        editor_seax_ffi::host(op, unit, a as usize, None, &i, &mut f) as usize
     }
     fn pick(&mut self, rectangle: GeRectangle, unit_type: i32) -> Vec<u32> {
         crate::gamecpp::picker::pick_ids(&rectangle, true, core::ptr::null_mut(), unit_type)

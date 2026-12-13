@@ -10,6 +10,7 @@
 #![allow(clippy::missing_safety_doc, clippy::not_unsafe_ptr_arg_deref, clippy::unnecessary_cast)] // c_ulong differs per target
 
 use core::ffi::c_void;
+use ee_base::math::types::GeRectangle;
 
 use crate::ge::pixel;
 
@@ -150,13 +151,10 @@ impl PixelOps for FormatOps {
     }
 }
 
-/// A `GERectangle` in memory (bottom, left, right, top) as the left, top, right, bottom the algorithms take.
-///
-/// # Safety
-/// `r` points at a `GERectangle`.
-pub unsafe fn ge_rect(r: *const f32) -> Rect {
-    // SAFETY: the caller's contract
-    unsafe { Rect { left: *r.add(1), top: *r.add(3), right: *r.add(2), bottom: *r } }
+impl From<GeRectangle> for Rect {
+    fn from(rect: GeRectangle) -> Self {
+        Self { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+    }
 }
 
 /// The surface.
@@ -304,6 +302,12 @@ impl EeDx7Surface {
         result
     }
 
+    /// The first attached surface, or null for an empty chain.
+    #[cfg(not(test))]
+    pub(crate) fn first_attached(&self) -> H {
+        self.attached.first().copied().unwrap_or(NULL)
+    }
+
     /// Clearing the whole surface needs no logical rectangle or host metrics.
     pub fn clear_full<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, color: [f32; 3], alpha: f32) -> i32 {
         if self.is_store() {
@@ -313,41 +317,41 @@ impl EeDx7Surface {
         surface::clear(gx, host, self.gx, None, fill)
     }
 
-    /// `Clear` (both forms; `rect` a `GERectangle` in logical units, NULL: the whole surface).
+    /// Clear a logical rectangle or the entire surface when no bounds are supplied.
     ///
     /// # Safety
-    /// `p` is live; `rect` is NULL or a `GERectangle`.
+    /// `p` is live.
     pub unsafe fn clear<G: Gx, O: Host>(
         p: *mut Self,
         gx: &mut G,
         host: &mut O,
-        rect: *const f32,
+        rect: Option<GeRectangle>,
         color: [f32; 3],
         alpha: f32,
     ) -> i32 {
-        if rect.is_null() {
+        let Some(rect) = rect else {
             return sf(p).clear_full(gx, host, color, alpha);
-        }
+        };
         if sf(p).is_store() {
             return K_OK;
         }
         let fill = pixel::pack_float(sf(p).desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
         let m = Self::metrics(p, sf(p).owner);
-        let pixels = Some(surface::to_irect(surface::pixel_rect(ge_rect(rect), Some(&m))));
+        let pixels = Some(surface::to_irect(surface::pixel_rect(rect.into(), Some(&m))));
         surface::clear(gx, host, sf(p).gx, pixels, fill)
     }
 
     /// `CopyTo`: blits a logical source rectangle onto `target`'s logical rectangle, optionally colour-keyed.
     ///
     /// # Safety
-    /// `p` is live; `target` is a live `DX7Surface`; the rectangles are `GERectangle`s.
+    /// `p` is live; `target` is a live `DX7Surface`.
     pub unsafe fn copy_to<G: Gx, O: Host>(
         p: *mut Self,
         gx: &mut G,
         host: &mut O,
         target: H,
-        source: *const f32,
-        destination: *const f32,
+        source: GeRectangle,
+        destination: GeRectangle,
         transparent: bool,
     ) -> i32 {
         if sf(p).is_store() {
@@ -355,8 +359,8 @@ impl EeDx7Surface {
         }
         let source_metrics = Self::metrics(p, sf(p).owner);
         let target_metrics = Self::metrics(p, target);
-        let s = surface::to_irect(surface::pixel_rect(ge_rect(source), Some(&source_metrics)));
-        let d = surface::to_irect(surface::pixel_rect(ge_rect(destination), Some(&target_metrics)));
+        let s = surface::to_irect(surface::pixel_rect(source.into(), Some(&source_metrics)));
+        let d = surface::to_irect(surface::pixel_rect(destination.into(), Some(&target_metrics)));
         let target_gx = sf(Self::object_of(p, target)).gx;
         surface::copy_to(gx, host, sf(p).gx, target_gx, s, d, transparent)
     }
@@ -365,22 +369,22 @@ impl EeDx7Surface {
     /// surface's depth.
     ///
     /// # Safety
-    /// `p` is live; `target` is a live `DX7Surface`; the rectangles are `GERectangle`s.
+    /// `p` is live; `target` is a live `DX7Surface`.
     pub unsafe fn copy_with_filter<G: Gx, O: Host>(
         p: *mut Self,
         gx: &mut G,
         host: &mut O,
         target: H,
-        source: *const f32,
-        destination: *const f32,
+        source: GeRectangle,
+        destination: GeRectangle,
     ) -> i32 {
         if sf(p).is_store() {
             return crate::dx7::surfstore::copy(p, target, source, destination, true);
         }
         let source_metrics = Self::metrics(p, sf(p).owner);
-        let s = surface::pixel_rect(ge_rect(source), Some(&source_metrics));
+        let s = surface::pixel_rect(source.into(), Some(&source_metrics));
         let target_metrics = Self::metrics(p, target);
-        let d = surface::pixel_rect(ge_rect(destination), Some(&target_metrics));
+        let d = surface::pixel_rect(destination.into(), Some(&target_metrics));
         let t = Self::object_of(p, target);
         Self::copy_filtered(p, gx, host, t, s, d, sf(p).desc.mPixelDepth == 32)
     }
@@ -577,7 +581,7 @@ pub use ffi::*;
 #[cfg(not(test))]
 mod ffi {
     use super::*;
-    use crate::dx7::gx::{RawGx, RawHost};
+    use crate::dx7::gx::RawGx;
 
     pub unsafe fn ee_dx7sf_new(
         host: EeDx7ObjHostFn,
@@ -595,101 +599,5 @@ mod ffi {
 
     pub unsafe fn ee_dx7sf_destroy(p: *mut EeDx7Surface) {
         EeDx7Surface::destroy(p, &mut RawGx)
-    }
-
-    pub unsafe fn ee_dx7sf_attach(p: *mut EeDx7Surface, surface: *mut c_void) -> i32 {
-        EeDx7Surface::attach(p, &mut RawGx, &mut RawHost, surface)
-    }
-
-    /// `rect`: a `GERectangle` or NULL (the whole surface); `color`: a `GEColor`.
-    pub unsafe fn ee_dx7sf_clear(p: *mut EeDx7Surface, rect: *const f32, color: *const f32, alpha: f32) -> i32 {
-        let color = [*color, *color.add(1), *color.add(2)];
-        EeDx7Surface::clear(p, &mut RawGx, &mut RawHost, rect, color, alpha)
-    }
-
-    pub unsafe fn ee_dx7sf_copy_to(
-        p: *mut EeDx7Surface,
-        target: *mut c_void,
-        source: *const f32,
-        destination: *const f32,
-        transparent: bool,
-    ) -> i32 {
-        EeDx7Surface::copy_to(p, &mut RawGx, &mut RawHost, target, source, destination, transparent)
-    }
-
-    pub unsafe fn ee_dx7sf_copy_with_filter(
-        p: *mut EeDx7Surface,
-        target: *mut c_void,
-        source: *const f32,
-        destination: *const f32,
-    ) -> i32 {
-        EeDx7Surface::copy_with_filter(p, &mut RawGx, &mut RawHost, target, source, destination)
-    }
-
-    pub unsafe fn ee_dx7sf_flip(p: *mut EeDx7Surface, wait: bool) -> i32 {
-        (&*p).flip(&mut RawGx, &mut RawHost, wait)
-    }
-
-    pub unsafe fn ee_dx7sf_lock(p: *mut EeDx7Surface) -> i32 {
-        (&mut *p).lock(&mut RawGx, &mut RawHost)
-    }
-
-    pub unsafe fn ee_dx7sf_unlock(p: *mut EeDx7Surface) -> i32 {
-        (&mut *p).unlock(&mut RawGx, &mut RawHost)
-    }
-
-    pub unsafe fn ee_dx7sf_set_transparency_color(p: *mut EeDx7Surface, color: *const f32) {
-        let color = [*color, *color.add(1), *color.add(2)];
-        (&mut *p).set_transparency_color(&mut RawGx, color);
-    }
-
-    pub unsafe fn ee_dx7sf_text_lock(p: *mut EeDx7Surface, lock: bool) -> i32 {
-        let s = &mut *p;
-        if lock {
-            s.text_lock()
-        } else {
-            s.text_unlock()
-        }
-    }
-
-    /// `GetRenderScale`: the GX surface's (1 without one).
-    pub unsafe fn ee_dx7sf_render_scale(p: *mut EeDx7Surface) -> f32 {
-        let s = sf(p).gx;
-        if s.is_null() {
-            1.0
-        } else {
-            crate::dx7::gx::surface_render_scale(s)
-        }
-    }
-
-    /// `mDescription` (`GetSurfaceDescription` and the getters of its fields).
-    pub unsafe fn ee_dx7sf_description(p: *mut EeDx7Surface) -> *const SurfaceDescription {
-        &sf(p).desc
-    }
-
-    /// `mAttachedSurfaces[index]` (NULL past the list).
-    pub unsafe fn ee_dx7sf_attached(p: *mut EeDx7Surface, index: u32) -> *mut c_void {
-        sf(p).attached.get(index as usize).copied().unwrap_or(NULL)
-    }
-
-    pub unsafe fn ee_dx7sf_attached_count(p: *mut EeDx7Surface) -> u32 {
-        sf(p).attached.len() as u32
-    }
-
-    /// `mSurface` (the `GXSurface*`).
-    pub unsafe fn ee_dx7sf_gx(p: *mut EeDx7Surface) -> *mut c_void {
-        sf(p).gx
-    }
-
-    pub unsafe fn ee_dx7sf_parent(p: *mut EeDx7Surface) -> *mut c_void {
-        sf(p).parent
-    }
-
-    pub unsafe fn ee_dx7sf_memory(p: *mut EeDx7Surface) -> *mut u8 {
-        sf(p).memory.cast()
-    }
-
-    pub unsafe fn ee_dx7sf_bytes_per_row(p: *mut EeDx7Surface) -> u32 {
-        sf(p).bytes_per_row
     }
 }

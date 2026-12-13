@@ -207,7 +207,8 @@ pub fn player_field(r: &mut EeAppOptionsPlayerFields, field: i64, set: bool, v: 
 
 fn lock(f: P, v: &[i64; 8]) -> i64 {
     let on = v[1] != 0;
-    let section = match v[0] {
+    use session_objs::SessionLock;
+    let kind = match v[0] {
         EE_NETMSG_SESS_LOCK_CT => {
             let server = n(f).server;
             if on {
@@ -230,25 +231,20 @@ fn lock(f: P, v: &[i64; 8]) -> i64 {
             n(f).sv_set(EeNetSvSet::Ping, !on as u32);
             return 0;
         }
-        EE_NETMSG_SESS_LOCK_SEARCH => session_objs::server_search_lock(comms_of(f)),
-        EE_NETMSG_SESS_LOCK_ATTEMPT => session_objs::server_attempt_lock(comms_of(f)),
-        EE_NETMSG_SESS_LOCK_FAST => {
-            if session_objs::with_frame(f, |fr| fr.server) {
-                session_objs::server_fast_lock(comms_of(f))
+        EE_NETMSG_SESS_LOCK_SEARCH => SessionLock::Search,
+        EE_NETMSG_SESS_LOCK_ATTEMPT => SessionLock::Attempt,
+        EE_NETMSG_SESS_LOCK_FAST => SessionLock::Fast,
+        _ => {
+            let sec = super::ts_section(super::records::g_physics_rts().mServerMessageQueueLock as P);
+            if on {
+                sec.enter(&ee_base::ts::PlatHost);
             } else {
-                session_objs::client_fast_lock(comms_of(f))
+                sec.leave(&ee_base::ts::PlatHost);
             }
+            return 0;
         }
-        // the physics' server message queue
-        _ => super::records::g_physics_rts().mServerMessageQueueLock.cast(),
     };
-    // SAFETY: the communications object's live lock
-    let sec = super::ts_section(section as P);
-    if on {
-        sec.enter(&ee_base::ts::PlatHost);
-    } else {
-        sec.leave(&ee_base::ts::PlatHost);
-    }
+    session_objs::session_lock(comms_of(f), kind, on);
     0
 }
 

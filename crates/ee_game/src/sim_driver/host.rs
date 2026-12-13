@@ -99,8 +99,7 @@ pub trait Game: Send + Sync {
     fn engine_choice(&self, name: &str) -> i32;
     fn engine_ids(&self) -> Vec<String>;
     fn set_env(&self, name: &str, value: &str);
-    fn dup_stderr(&self) -> i32;
-    fn set_stderr(&self, file: Option<&str>, fd: i32);
+    fn dup_stderr(&self) -> Option<super::stdio::SavedStderr>;
     fn write(&self, stream: i32, bytes: &[u8], flush: bool);
     fn rng_trace(&self, ms: i32, path: &str);
     fn tick_hook(&self);
@@ -226,11 +225,15 @@ impl Game for CppGame {
     fn set_env(&self, name: &str, value: &str) {
         super::stdio::set_env(name, value)
     }
-    fn dup_stderr(&self) -> i32 {
-        super::stdio::dup_stderr()
-    }
-    fn set_stderr(&self, file: Option<&str>, fd: i32) {
-        super::stdio::set_stderr(file, fd)
+    fn dup_stderr(&self) -> Option<super::stdio::SavedStderr> {
+        #[cfg(not(test))]
+        {
+            super::stdio::SavedStderr::capture()
+        }
+        #[cfg(test)]
+        {
+            None
+        }
     }
     fn write(&self, stream: i32, bytes: &[u8], flush: bool) {
         super::stdio::write(stream, bytes, flush)

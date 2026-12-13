@@ -5,7 +5,6 @@
 
 use core::ffi::c_void;
 
-use crate::gamecpp::db_media::EeGameTerrain;
 use crate::screens::editor_actions as a;
 use crate::screens::editor_calls as calls;
 use crate::screens::editor_form::*;
@@ -22,10 +21,7 @@ fn unit_tab() -> usize {
 }
 
 /// The statements answered here; None for the C++ host's.
-///
-/// # Safety
-/// The operands are what the statement reads and writes.
-pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
+pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
     use crate::screens::editor_unit_ffi::{
         EE_SCREENS_SEUN_GET_UNDER_MOUSE, EE_SCREENS_SEUN_SELECT, EE_SCREENS_SEUN_UPDATE_SELECTION,
     };
@@ -72,16 +68,13 @@ pub(crate) unsafe fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isiz
         | EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY
         | EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES
         | EE_SCREENS_SEAX_TERRAIN_CHANCE => {
-            let entry = ee_data::db_tables::terrains().at(n(0) as u32 as usize).cast::<EeGameTerrain>();
-            // SAFETY: while the editor is active the loaded terrain table owns
-            // each non-null entry. Nothing borrows the row beyond this read.
-            let Some(terrain) = (unsafe { entry.as_ref() }) else { return Some(0) };
+            let Some(terrain) = crate::gamecpp::db_media::editor_terrain(n(0)) else { return Some(0) };
             match op {
-                TERRAIN_CLASS => terrain.members.mUnitClasses[n(1) as u32 as usize] as isize,
-                TERRAIN_AMBIENT => (terrain.fields.mAmbientUnitChance > 0) as isize,
-                EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY => terrain.fields.mIsAmbientsOnly as isize,
-                EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES => terrain.members.mUnitClasses.len() as isize,
-                _ => terrain.fields.mAmbientUnitChance as isize,
+                TERRAIN_CLASS => terrain.class(n(1)).unwrap_or(0) as isize,
+                TERRAIN_AMBIENT => (terrain.chance > 0) as isize,
+                EE_SCREENS_SEAX_TERRAIN_AMBIENTS_ONLY => terrain.ambients_only as isize,
+                EE_SCREENS_SEAX_TERRAIN_NUM_CLASSES => terrain.classes.len() as isize,
+                _ => terrain.chance as isize,
             }
         }
         // ---- the editor form and its unit tab

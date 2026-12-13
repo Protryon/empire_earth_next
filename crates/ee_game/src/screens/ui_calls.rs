@@ -329,8 +329,8 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
         }
         EE_SCREENS_UG_OP_CIV_CHOOSE => {
             c.civ_builder_button_blinking(false);
-            c.player_civilization_chosen();
-            c.player_civilization_locked();
+            c.cbh_set_civ_chosen(true);
+            c.cbh_set_civ_locked(true);
             // the form is model-backed (civ_choice.rs): its screen pushed, its open event run
             c.civ_choice_push();
             0

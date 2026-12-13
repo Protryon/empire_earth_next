@@ -236,7 +236,7 @@ mod screens_sys {
             return None;
         }
         let f: &crate::screens::game_actions::EeScreensGaFields =
-            crate::gamecpp::records::at_head_mut(crate::screens::editor_seax::ga_fields(action) as usize, 0);
+            crate::gamecpp::records::at_head_mut(crate::screens::actions::ga_fields(action) as usize, 0);
         f.mAction.clone()
     }
     pub fn ee_screens_sew_area_corner(action: usize, x: i32, y: i32) {

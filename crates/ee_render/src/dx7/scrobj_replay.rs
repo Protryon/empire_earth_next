@@ -776,7 +776,7 @@ fn held_surface() -> H {
 }
 
 /// A `GERectangle` (bottom, left, right, top) inside the surface's logical size.
-fn rect(h: H) -> [f32; 4] {
+fn rect(h: H) -> ee_base::math::types::GeRectangle {
     let (wd, ht) = (width_of(h, false) as f32, width_of(h, true) as f32);
     let l = (r() as u32 % (if wd > 1.0 { wd } else { 1.0 }) as u32) as f32;
     let t = (r() as u32 % (if ht > 1.0 { ht } else { 1.0 }) as u32) as f32;
@@ -788,7 +788,7 @@ fn rect(h: H) -> [f32; 4] {
     if bottom > ht {
         bottom = ht;
     }
-    [bottom, l, right, t]
+    ee_base::math::types::GeRectangle { bottom, left: l, right, top: t }
 }
 
 fn colorable(h: H) -> bool {
@@ -887,7 +887,7 @@ fn surface_op(s: H) {
         2 => {
             if colorable(s) {
                 let alpha = range(0, 1);
-                let res = unsafe { EeDx7Surface::clear(obj(s), gx, host, core::ptr::null(), c, alpha) };
+                let res = unsafe { EeDx7Surface::clear(obj(s), gx, host, None, c, alpha) };
                 trace(format!("clear {} -> {res}", surface_serial(s)));
             }
         }
@@ -895,7 +895,7 @@ fn surface_op(s: H) {
             if colorable(s) {
                 let a = rect(s);
                 let alpha = range(0, 1);
-                let res = unsafe { EeDx7Surface::clear(obj(s), gx, host, a.as_ptr(), c, alpha) };
+                let res = unsafe { EeDx7Surface::clear(obj(s), gx, host, Some(a), c, alpha) };
                 trace(format!("clear rect {} -> {res}", surface_serial(s)));
             }
         }
@@ -904,7 +904,7 @@ fn surface_op(s: H) {
             let a = rect(s);
             let b = rect(t);
             let transparent = r() % 2 != 0;
-            let res = unsafe { EeDx7Surface::copy_to(obj(s), gx, host, t, a.as_ptr(), b.as_ptr(), transparent) };
+            let res = unsafe { EeDx7Surface::copy_to(obj(s), gx, host, t, a, b, transparent) };
             trace(format!("copy {} {} -> {res}", surface_serial(s), surface_serial(t)));
         }
         5 => {
@@ -913,7 +913,7 @@ fn surface_op(s: H) {
             if colorable(s) && colorable(t) && sized(s) && sized(t) && (ds == 16 || ds == 32) && ds == dt {
                 let a = rect(s);
                 let b = rect(t);
-                let res = unsafe { EeDx7Surface::copy_with_filter(obj(s), gx, host, t, a.as_ptr(), b.as_ptr()) };
+                let res = unsafe { EeDx7Surface::copy_with_filter(obj(s), gx, host, t, a, b) };
                 trace(format!(
                     "filter {} {} -> {res} pixels {:016x}",
                     surface_serial(s),

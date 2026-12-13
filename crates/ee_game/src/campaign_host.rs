@@ -8,22 +8,15 @@ use core::ptr::addr_of;
 use crate::screens::file_archive;
 use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::path_obj::EeFsPath;
-use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
+use ee_base::fs::spec::{EeFsSpec, TempSpec};
 use ee_base::fs::{status, CppFile};
-use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
+use ee_base::ustring::{startup_path, EeUWideStringObj, OwnedUString};
 
 use crate::campaign::{EeCampaignCpp as O, EeCampaignText};
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::wstr;
 use crate::screens::fs_direct;
-
-/// cbindgen:ignore
-mod sys {
-
-    pub(crate) use ee_base::ustring::fileio::ee_ustring_load_file;
-    pub(crate) use ee_base::ustring::fileio::ee_ustring_save_file;
-}
 
 /// `EECampaign` layout (`sizeof == 88`, `author_email` at 24, `required_civ` at 80).
 #[repr(C)]
@@ -136,19 +129,6 @@ const CAMPAIGN_REQUIRED_CIV: usize = 80;
 const IDS_FILE_COULDNT_BE_OPENED: i64 = 7152;
 const IDS_THERE_WAS_ERROR_READING_TAG: i64 = 7164;
 
-fn startup(directory: bool) -> *const EeFsString {
-    ee_ustring_startup_path(directory) as *const EeFsString
-}
-
-/// Temporary `EeFsString` (`UString`) freed on drop.
-struct TempUStr(EeFsString);
-
-impl Drop for TempUStr {
-    fn drop(&mut self) {
-        crate::gamecpp::wstr::free_fs_str(&mut self.0);
-    }
-}
-
 /// `sprintf(out, format, first, second)` where `format` has at most two `%s` specifiers.
 fn format_two_s(format: &[u8], first: &[u8], second: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(format.len() + first.len() + second.len());
@@ -196,15 +176,15 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 CStr::from_ptr(ptr).to_bytes()
             }
         };
-        let temp_ustr = |addr: i64| -> TempUStr { TempUStr(EeFsString::from_bytes(cbytes(addr))) };
+        let temp_ustr = |addr: i64| OwnedUString::from_bytes(cbytes(addr));
         let path_of = |path: usize| -> *mut EeFsPath { ee_render::ge::cppobj::counted::<EeFsPath>(path) };
         match op {
             O::StartupVolume => {
-                push_bytes(a[0], (*startup(false)).bytes());
+                push_bytes(a[0], startup_path(false).bytes());
                 0
             }
             O::StartupDirectory => {
-                push_bytes(a[0], (*startup(true)).bytes());
+                push_bytes(a[0], startup_path(true).bytes());
                 0
             }
             O::ArchiveExtension => {
@@ -252,26 +232,11 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 *out = file as usize;
                 i64::from(result)
             }
-            O::ArchiveCreate => {
-                let list = &*(a[1] as usize as *const Vec<TempUStr>);
-                let raw: Vec<EeFsString> = list.iter().map(|s| EeFsString { rec: s.0.rec }).collect();
-                let root = CppFile(a[0] as usize as *mut c_void);
-                file_archive::with(p, |archive| i64::from(archive.create_list(root.as_file().as_spec(), &raw, 0x1000)))
-            }
             O::MemoryCopy => CppFile(p as *mut _).as_file_mut().copy(
                 CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)),
                 false,
                 true,
             ) as i64,
-            O::NamesNew => Box::into_raw(Box::new(Vec::<TempUStr>::new())) as usize as i64,
-            O::NamesPush => {
-                (*(p as *mut Vec<TempUStr>)).push(temp_ustr(a[0]));
-                0
-            }
-            O::NamesDelete => {
-                drop(Box::from_raw(p as *mut Vec<TempUStr>));
-                0
-            }
             O::AvailablePoints => {
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
                 (*ee_sim::units::player_objects::civilization_of(pl as u64)).mAvailablePoints as i64
@@ -295,9 +260,9 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::ApplyCivilization => {
-                let text = wstr::narrow::bytes(p);
+                let text = cbytes(a[0]);
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-                crate::screens::civ_whole_ffi::apply_civilization_file(&text, pl) as i64
+                crate::screens::civ_whole_ffi::apply_civilization_file(text, pl) as i64
             }
             O::MemberRequiredCiv => (p + CAMPAIGN_REQUIRED_CIV) as i64,
             O::MemberBackgroundImage => (p + CAMPAIGN_BACKGROUND) as i64,
@@ -328,23 +293,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 }
                 None => status::NOT_FOUND as i64,
             }),
-            O::LineNew => {
-                let obj = Box::new(EeUStringObj::from_bytes(cbytes(a[0])));
-                Box::into_raw(obj) as usize as i64
-            }
-            O::LineLoad => sys::ee_ustring_load_file(
-                wstr::narrow::state(p).cast(),
-                core::ptr::with_exposed_provenance_mut::<c_void>(a[0] as usize),
-            ) as i64,
-            O::LineText => {
-                push_bytes(a[0], wstr::narrow::obj(p).bytes());
-                0
-            }
-            O::LineDelete => {
-                let mut obj = Box::from_raw(p as *mut EeUStringObj);
-                obj.free();
-                0
-            }
             O::MemoryDelete => {
                 fs_direct::spec_delete(p);
                 0
@@ -414,18 +362,15 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             }
             O::SpecNew => fs_direct::spec_new() as i64,
             O::SpecSetStartupVolume => {
-                let s = p as *mut EeFsSpec;
-                (*s).volume.assign(&*startup(false));
+                fs_direct::set_volume_startup(p as *mut EeFsSpec);
                 0
             }
             O::SpecSetDirectory => {
-                let s = p as *mut EeFsSpec;
-                (*s).directory.assign_bytes(cbytes(a[0]));
+                CppFile(p as *mut _).as_file_mut().as_spec_mut().directory.assign_bytes(cbytes(a[0]));
                 0
             }
             O::SpecSetFile => {
-                let s = p as *mut EeFsSpec;
-                (*s).file.assign_bytes(cbytes(a[0]));
+                CppFile(p as *mut _).as_file_mut().as_spec_mut().file.assign_bytes(cbytes(a[0]));
                 0
             }
             O::SpecCreate => CppFile(p as *mut _).create() as i64,
@@ -437,16 +382,13 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 false,
             ) as i64,
             O::SpecPathText => {
-                let s = &*(p as *const EeFsSpec);
+                let file = CppFile(p as *mut _);
+                let s = file.as_file().as_spec();
                 let mut full = s.volume.bytes().to_vec();
                 full.extend_from_slice(s.directory.bytes());
                 full.extend_from_slice(s.file.bytes());
                 push_bytes(a[0], &full);
                 0
-            }
-            O::LineSave => {
-                let line = temp_ustr(a[0]);
-                sys::ee_ustring_save_file(line.0.usc().cast(), p as *mut c_void) as i64
             }
             O::ArchiveStatus => {
                 let path = &*path_of(g::get!(gDataPath) as usize);

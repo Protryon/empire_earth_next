@@ -34,14 +34,10 @@ use ee_base::math::um;
 
 /// `EEGameLogOn()`
 pub const EE_AI_NEXT_HOST_GAME_LOG_ON: i32 = 4;
-/// `EEGameLogLine(a)`
-pub const EE_AI_NEXT_HOST_GAME_LOG: i32 = 5;
 /// `gPlatSimMode`
 pub const EE_AI_NEXT_HOST_SIM_MODE: i32 = 6;
 /// `fprintf(stderr, "%s", a)`, flushed
 pub const EE_AI_NEXT_HOST_STDERR: i32 = 7;
-/// `EECPEngineLog("%s", a)`
-pub const EE_AI_NEXT_HOST_ENGINE_LOG: i32 = 8;
 /// `gUserInterface->mRandomSeed`
 pub const EE_AI_NEXT_HOST_GAME_SEED: i32 = 9;
 /// the file `a` (a game path, PlatFOpen "rb") appended to `out` (a `Vec<u8>`) -> 1, 0: none
@@ -95,8 +91,6 @@ pub const EE_AI_NEXT_HOST_EPOCH_COUNT: i32 = 37;
 pub const EE_AI_NEXT_HOST_STATE: i32 = 43;
 /// the player slot `a`'s computer player when it is active with a per-unit and a next state (0: none)
 pub const EE_AI_NEXT_HOST_MICRO_PLAYER: i32 = 44;
-/// `ESDebugOut("%s", a)`
-pub const EE_AI_NEXT_HOST_DEBUG_OUT: i32 = 47;
 /// the player's `mPlayerID`
 /// `mDangerZones.size()`
 pub const EE_AI_NEXT_HOST_DANGER_COUNT: i32 = 25;
@@ -213,15 +207,15 @@ fn trace_line(me: CpHandle, manager: Option<&'static str>, event: &str, text: &[
 
 /// A trace line to the debug output and, when a game log is open, the log (EECPTraceOut's end).
 pub(crate) fn debug_and_log(me: CpHandle, line: &CStr) {
-    host(EE_AI_NEXT_HOST_DEBUG_OUT, CpHandle::NULL, line.as_ptr() as i64, 0, 0);
+    debug_out(line);
     if host(EE_AI_NEXT_HOST_GAME_LOG_ON, me, 0, 0, 0) != 0 {
-        host(EE_AI_NEXT_HOST_GAME_LOG, me, line.as_ptr() as i64, 0, 0);
+        (crate::host::game().ee_game_log_line)(line.to_bytes());
     }
 }
 
 /// The binding trace's output (`ESDebugOut("%s", text)`).
 pub(crate) fn debug_out(text: &CStr) {
-    host(EE_AI_NEXT_HOST_DEBUG_OUT, CpHandle::NULL, text.as_ptr() as i64, 0, 0);
+    ee_base::error::debug_out(text.to_bytes());
 }
 
 fn trace(me: CpHandle, manager: Option<&'static str>, event: &str, text: &str) {
@@ -1898,7 +1892,7 @@ fn error(me: CpHandle, s: Option<&mut NextState>, what: &str, status: u32, messa
         let mut line = format!("EE-AI {t} p{id} next next.error in={what} status={status} msg={message}\n");
         truncate(&mut line, 699);
         let c = cstr(line.as_bytes());
-        host(EE_AI_NEXT_HOST_GAME_LOG, me, c.as_ptr() as i64, 0, 0);
+        (crate::host::game().ee_game_log_line)(c.to_bytes());
     }
     if host(EE_AI_NEXT_HOST_SIM_MODE, me, 0, 0, 0) != 0 {
         next_host::stderr_write(&format!("SIM next.error p{id} t={t} in={what} status={status} msg={message}\n"));
@@ -1916,7 +1910,7 @@ fn truncate(s: &mut String, n: usize) {
 
 fn engine_log(text: &str) {
     let c = cstr(text.as_bytes());
-    host(EE_AI_NEXT_HOST_ENGINE_LOG, CpHandle::NULL, c.as_ptr() as i64, 0, 0);
+    (crate::host::game().ee_ai_engine_log)(c.to_bytes());
 }
 
 /// TEST ONLY: EE_AI_NEXT_SCRIPT, the script per player (a comma or / list by player id from player 1)

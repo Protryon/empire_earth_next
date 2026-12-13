@@ -22,37 +22,25 @@ mod sys {
 
 /// An op of the C++'s merged hosts in `ee_screenscpp_seax` (`EE_SCREENS_SEAX_SEA` + an `EE_SCREENS_SEA_*` op, `_SEW` +
 /// `EE_SCREENS_SEW_OP_*`, `_SEP` + `EE_SCREENS_SEP_*`, `_SEU` + `EE_SCREENS_SEU_*`).
-///
-/// # Safety
-/// The operands are what the op reads and writes.
-pub(crate) unsafe fn host(
+pub(crate) fn host(
     op: u32,
-    p: *mut c_void,
-    q: *mut c_void,
+    p: usize,
+    q: usize,
     mut t: Option<&mut GeTransformation>,
     i: &[i32],
     f: &mut [f32],
 ) -> isize {
-    if op == EE_SCREENS_SEAX_QUICK_SAVE_WRITE {
-        // SAFETY: SewKind::QuickSave retains this action through posting. Mutate its
-        // record only before handing it to the action queue.
-        prepare_quick_save(unsafe { &mut *ga_fields(p as usize) });
-        return 0;
-    }
-    if let Some(r) = record(op, p as usize, i[0]) {
+    if let Some(r) = record(op, p, i[0]) {
         return r;
     }
     #[cfg(not(test))]
-    // SAFETY: the op's operands
-    if let Some(r) =
-        unsafe { crate::screens::editor_seax_native::native(op, p as usize, q as usize, t.as_deref_mut(), i, f) }
-    {
+    if let Some(r) = crate::screens::editor_seax_native::native(op, p, q, t.as_deref_mut(), i, f) {
         return r;
     }
-    if let Some(r) = crate::screens::editor_tech::seax(op, p as usize) {
+    if let Some(r) = crate::screens::editor_tech::seax(op, p) {
         return r;
     }
-    sys::ee_screenscpp_seax(op, p, q, t, i, f)
+    sys::ee_screenscpp_seax(op, p as *mut c_void, q as *mut c_void, t, i, f)
 }
 
 /// Resolve class handles through the registered class table. An expired ghost
@@ -112,11 +100,22 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
         #[cfg(not(test))]
         EE_SCREENS_SEAX_GRAPHICS_PAUSED => crate::rts::graphics::is_paused() as isize,
         EE_SCREENS_SEAX_PLAYER_OBSERVER => crate::screens::uit_direct::mg_player_observer(p) as isize,
-        EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID => {
-            let t = WorldRead::begin();
-            crate::gamecpp::records::arena_unit_view(&t, p as u64)
-                .and_then(|u| u.player())
-                .map_or(0, |pl| pl.id() as i32 as isize)
+        EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID | EE_SCREENS_SEAX_ATC_REMOVE => {
+            let atc = {
+                let t = WorldRead::begin();
+                let Some(unit) = crate::gamecpp::records::arena_unit_view(&t, p as u64) else { return Some(0) };
+                let Some(player) = unit.player() else { return Some(0) };
+                if op == EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID {
+                    return Some(player.id() as i32 as isize);
+                }
+                let Some(class) = unit.class() else { return Some(0) };
+                let kind = class.unit_class().fields.mAirTrafficType as usize;
+                kind.checked_sub(1).and_then(|i| player.objects().get().mAirTraffic.get(i).copied().flatten())
+            };
+            if let Some(atc) = atc {
+                ee_sim::units::atc::ee_units_atc_remove_airport(atc, p as *mut c_void);
+            }
+            0
         }
         EE_SCREENS_SEAX_GHOST_TYPE | EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE => {
             class_value(op, ghost().class_handle() as u64)
@@ -161,7 +160,6 @@ impl SeaxHost for Seax {
     }
 
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize {
-        // SAFETY: the statement's operands are live for this dispatch.
-        unsafe { host(op, a.p as *mut c_void, a.q as *mut c_void, Some(&mut a.t), &a.i, &mut a.f) }
+        host(op, a.p, a.q, Some(&mut a.t), &a.i, &mut a.f)
     }
 }

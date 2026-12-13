@@ -188,7 +188,7 @@ fn player_color(index: usize) -> [f32; 3] {
     rgb
 }
 
-extern "C" fn replay_host(op: EeWonEeGlueOp, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
+fn replay_host(op: EeWonEeGlueOp, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
     use EeWonEeGlueOp as O;
     match op {
         O::GameRust => return with(|r| r.game.id()),
@@ -398,7 +398,7 @@ fn replay(lines: &[&'static str]) -> Result<usize, String> {
                 player_type: 3,
             })
         });
-        GLUE.install_host(GlueHost { op: Some(replay_host), window: None, player_color, name_units });
+        GLUE.install_host(GlueHost { save: None, op: Some(replay_host), window: None, player_color, name_units });
         GLUE.game.store(false, Ordering::Relaxed);
         while let Some(line) = next_line() {
             let t: Vec<&str> = line.split(' ').collect();
@@ -417,7 +417,8 @@ fn replay(lines: &[&'static str]) -> Result<usize, String> {
                     let r = match n(1) {
                         21 => {
                             let (mut length, mut checksum) = (7u32, 9u32);
-                            let r = GLUE.saved_game_info(n(2), &mut length, &mut checksum) as isize;
+                            let r = GLUE.read_save_header(&mut ReplaySave::new(&GLUE, n(2)), &mut length, &mut checksum)
+                                as isize;
                             let out = next_line().unwrap_or("-");
                             if out != format!("out {length} {checksum}") {
                                 fail(format!("{line}: expected '{out}', the Rust wrote {length} {checksum}"));
@@ -519,7 +520,7 @@ thread_local! {
     static LOG: RefCell<Vec<(EeWonEeGlueOp, isize, isize)>> = const { RefCell::new(Vec::new()) };
 }
 
-extern "C" fn log_host(op: EeWonEeGlueOp, a: isize, b: isize, _c: isize, _d: isize, _e: isize, _f: isize) -> isize {
+fn log_host(op: EeWonEeGlueOp, a: isize, b: isize, _c: isize, _d: isize, _e: isize, _f: isize) -> isize {
     LOG.with(|l| l.borrow_mut().push((op, a, b)));
     match op {
         EeWonEeGlueOp::LobbyRun => 0,
@@ -557,7 +558,7 @@ fn the_timeouts_are_the_originals_defaults() {
 
 #[test]
 fn a_bad_header_preserves_the_file_length_and_releases_the_save() {
-    extern "C" fn host(op: Op, a: isize, _: isize, _: isize, _: isize, _: isize, _: isize) -> isize {
+    fn host(op: Op, a: isize, _: isize, _: isize, _: isize, _: isize, _: isize) -> isize {
         LOG.with_borrow_mut(|log| log.push((op, a, 0)));
         match op {
             Op::SaveNew => 9,
@@ -571,7 +572,7 @@ fn a_bad_header_preserves_the_file_length_and_releases_the_save() {
     glue.set_host(Some(host), None);
     LOG.with_borrow_mut(Vec::clear);
     let (mut length, mut checksum) = (3, 5);
-    assert!(!glue.saved_game_info(77, &mut length, &mut checksum));
+    assert!(!glue.read_save_header(&mut ReplaySave::new(&glue, 77), &mut length, &mut checksum));
     assert_eq!((length, checksum), (4096, 5));
     assert_eq!(
         LOG.take(),
@@ -584,4 +585,94 @@ fn a_bad_header_preserves_the_file_length_and_releases_the_save() {
             (Op::SaveFree, 9, 0),
         ]
     );
+}
+
+/// Replay the historical file operations without turning fixture ids into pointers.
+pub(super) struct ReplaySave<'a> {
+    glue: &'a EeWonEeGlue,
+    file: isize,
+    id: isize,
+}
+
+impl<'a> ReplaySave<'a> {
+    pub(super) fn new(glue: &'a EeWonEeGlue, file: isize) -> Self {
+        Self { glue, file, id: glue.op1(Op::SaveNew, file) }
+    }
+}
+
+impl LobbySave for ReplaySave<'_> {
+    fn open(&mut self) -> bool {
+        self.glue.op1(Op::SaveOpen, self.id) != 0
+    }
+    fn close(&mut self) {
+        self.glue.op1(Op::SaveClose, self.id);
+    }
+    fn length(&mut self) -> u32 {
+        self.glue.op1(Op::SaveLength, self.id) as u32
+    }
+    fn load_header(&mut self) -> bool {
+        self.glue.op1(Op::SaveLoadHeader, self.id) != 0
+    }
+    fn checksum(&self) -> u32 {
+        self.glue.op1(Op::SaveChecksum, self.id) as u32
+    }
+    fn options(&self) -> isize {
+        self.glue.op1(Op::SaveOptions, self.id)
+    }
+    fn file_info(&mut self) -> (isize, isize) {
+        (self.glue.op1(Op::FileName, self.file), self.glue.op1(Op::FileSize, self.file))
+    }
+}
+impl Drop for ReplaySave<'_> {
+    fn drop(&mut self) {
+        self.glue.op1(Op::SaveFree, self.id);
+    }
+}
+
+#[test]
+fn saved_game_metadata_keeps_length_and_checksum_local_to_each_read() {
+    struct Save {
+        size: Option<u32>,
+        sum: Option<u32>,
+        open: bool,
+    }
+    impl LobbySave for Save {
+        fn open(&mut self) -> bool {
+            self.open = self.size.is_some();
+            self.open
+        }
+        fn close(&mut self) {
+            assert!(self.open);
+            self.open = false;
+        }
+        fn length(&mut self) -> u32 {
+            assert!(self.open);
+            self.size.unwrap()
+        }
+        fn load_header(&mut self) -> bool {
+            assert!(!self.open);
+            self.sum.is_some()
+        }
+        fn checksum(&self) -> u32 {
+            self.sum.unwrap()
+        }
+        fn options(&self) -> isize {
+            unreachable!()
+        }
+        fn file_info(&mut self) -> (isize, isize) {
+            unreachable!()
+        }
+    }
+    let glue = EeWonEeGlue::new();
+    for (size, sum, want) in [
+        (Some(640), Some(0xff00_0011), (true, 640, 0xff00_0011)),
+        (Some(88), None, (false, 88, 0)),
+        (None, None, (false, 0, 0)),
+    ] {
+        let mut save = Save { size, sum, open: false };
+        let (mut len, mut checksum) = (0, 0);
+        let ok = glue.read_save_header(&mut save, &mut len, &mut checksum);
+        assert_eq!((ok, len, checksum), want);
+        assert!(!save.open);
+    }
 }

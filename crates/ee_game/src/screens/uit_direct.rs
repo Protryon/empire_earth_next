@@ -87,14 +87,9 @@ pub(crate) fn status_box_unit(call: &BoxCallHead) -> i64 {
 // ---- the engine's subsystems' records (gGraphics', gMouse', gPhysics': each class's plain members, a base the
 // RTS class's shim `ee_rts*cpp_fields` upcasts to; the globals are Rust's, gamecpp globals.rs)
 
+use crate::app::game_options::EeAppOptionsFields;
 use crate::rts::graphics::is_paused as graphics_paused;
-use crate::rts::mouse::EeRtsMouseFields;
-
-/// `gMouse`'s record `f` over `e`.
-pub(crate) fn with_mouse<R>(e: impl FnOnce(&mut EeRtsMouseFields) -> R) -> R {
-    // SAFETY: the game's mouse (alive while the UI runs): its record alone
-    unsafe { e(&mut *crate::gamecpp::globals::get!(gMouse).cast::<EeRtsMouseFields>()) }
-}
+use ee_render::gfx::input_views;
 
 pub(crate) fn ug_graphics_paused() -> bool {
     graphics_paused()
@@ -111,19 +106,19 @@ pub(crate) fn ui_graphics_paused() -> bool {
 }
 /// `gMouse->mPointer = kind` (the cursor's, cursor_ffi.rs).
 pub(crate) fn cur_set_pointer(kind: i32) {
-    with_mouse(|m| m.mPointer = kind as i32)
+    input_views::set_mouse_pointer(kind)
 }
 pub(crate) fn mouse_shift_off() {
-    with_mouse(|m| m.mShiftMode.store(false, core::sync::atomic::Ordering::Relaxed))
+    input_views::set_mouse_shift_mode(false)
 }
 pub(crate) fn mouse_set_pointer(pointer: i32) {
-    with_mouse(|m| m.mPointer = pointer as i32)
+    input_views::set_mouse_pointer(pointer)
 }
 pub(crate) fn mm_pointer_clear() {
-    with_mouse(|m| m.mPointer = 0)
+    input_views::set_mouse_pointer(0)
 }
 pub(crate) fn mm_pointer() -> i64 {
-    with_mouse(|m| m.mPointer as i64)
+    i64::from(input_views::mouse_pointer().unwrap_or_default())
 }
 /// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running() -> bool {
@@ -308,71 +303,29 @@ pub(crate) fn mg_player_jit_on(player: usize) -> bool {
     { PlayerView::of(&t, player as u64) }.is_some_and(|p| p.player().fields.mJITManufacturing)
 }
 
-/// `gWorld.mPlayers[gWorld.mCurrentPlayer]`'s saved numbers (NULL for none).
-fn current_player_saved() -> *mut ee_sim::world::player_fields::EeUnitsPlayerSaved {
-    let t = token();
-    WorldView::global(&t).and_then(|w| w.current_player()).map_or(core::ptr::null_mut(), |p| p.saved().ptr().cast_mut())
-}
-pub(crate) fn player_civilization_chosen() {
-    let s = current_player_saved();
-    if !s.is_null() {
-        // SAFETY: the current player's record
-        unsafe { (*s).mCivilizationChosen = true }
-    }
-}
-pub(crate) fn player_civilization_locked() {
-    let s = current_player_saved();
-    if !s.is_null() {
-        // SAFETY: as above
-        unsafe { (*s).mCivilizationLocked = true }
-    }
-}
-
-use crate::app::game_options::EeAppOptionsFields;
-
-/// `gWorld.mGameOptions`' record (its base, at the object's start) over `f` (`default` without a world).
-pub(crate) fn with_options<R>(default: R, f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
-    let t = token();
-    match WorldView::global(&t) {
-        // SAFETY: the world's options object, whose plain members are its first base
-        Some(w) => f(unsafe { &mut *ui(w.game_options_handle() as usize).cast::<EeAppOptionsFields>() }),
-        None => default,
-    }
-}
-/// `(int64_t)mResources` (an `unsigned long`).
-pub(crate) fn sbt_game_resources() -> i64 {
-    with_options(0, |o| o.mResources as i64)
-}
-pub(crate) fn ug_custom_civs() -> bool {
-    with_options(false, |o| o.mAllowCustomCivs)
-}
 pub(crate) fn world_options_set_load_type(load_type: i32) {
-    with_options((), |o| o.mLoadType = load_type as u32)
+    let t = token();
+    if let Some(w) = WorldView::global(&t) {
+        // SAFETY: the editor is initializing the world options under the
+        // UI write lock. Only this scalar is written before opening the map.
+        unsafe {
+            (*ui(w.game_options_handle() as usize).cast::<EeAppOptionsFields>()).mLoadType = load_type as u32;
+        }
+    }
 }
-/// `gGameState.mGameOptions.mIsMultiplayer = false` (gGameStateIsMultiplayer is its address).
+/// Clear multiplayer in the game state, separate from the lobby options.
 pub(crate) fn um_clear_multiplayer() {
-    // SAFETY: the reference global's constant address of gGameState's bool member
-    unsafe { *crate::gamecpp::global_objects::gGameStateIsMultiplayer.0 = 0 }
+    super::scr_rec::sc_game_state_multiplayer(false)
 }
 pub(crate) fn ui_mute_in_background() -> bool {
-    // SAFETY: gGamePreferences.mSettings' plain members, a static object's
-    unsafe { (*crate::gamecpp::global_objects::settings()).mMuteInBackground }
+    crate::gamecpp::preferences::mute_in_background()
 }
 
 // ---- the button objects', the dialog messages', the selected groups' and the ghosts' records (`EE_REC` rows)
 
-use crate::gamecpp::db_media::EeGameButton;
+pub(crate) use crate::gamecpp::db_media::button_fields;
 use ee_sim::units::obj_fields::EeUnitsGhostFields as GhostF;
 
-/// Snapshot only a registered button's database fields. Tech nodes can
-/// outlive a table entry and must not retain a borrowed `EeGameButton`.
-pub(crate) fn button_fields(object: usize) -> Option<ee_data::tables::EeDataButtonFields> {
-    if !ee_data::db_tables::buttons().contains(object as u64) {
-        return None;
-    }
-    // SAFETY: button entries are live EeGameButton records on the HUD thread.
-    Some(unsafe { (*(object as *const EeGameButton)).fields })
-}
 pub(crate) fn mg_object_position(object: usize) -> i64 {
     button_fields(object).map_or(0, |r| r.mPosition as i64)
 }
@@ -455,6 +408,8 @@ pub(crate) fn uim_screen_active() {
 }
 
 world_query! {
+    pub(crate) fn sbt_game_resources() -> i64 = 0, |w| i64::from(w.game_options().get().mResources);
+    pub(crate) fn ug_custom_civs() -> bool = false, |w| w.game_options().get().mAllowCustomCivs;
     pub(crate) fn loading_saved_game() -> bool = false, |w| w.loading_saved_game();
     pub(crate) fn game_screen_active() -> bool = false, |w| w.game_screen_active();
     pub(crate) fn mf_user_paused() -> bool = false, |w| w.user_paused();
@@ -549,12 +504,7 @@ pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
 }
 /// `gWorld.mCameraControl.mZoom` (0 before the camera exists).
 pub(crate) fn cu_camera_zoom() -> f32 {
-    let f = crate::gamecpp::camera_io::fields();
-    if f.is_null() {
-        return 0.0;
-    }
-    // SAFETY: the world's camera's record
-    unsafe { (*f).mZoom }
+    crate::gamecpp::camera_io::zoom()
 }
 
 // ---- the unit classes' members (`gUnitClassTable[i]`, a unit's or the call's unit's class: ee_sim's class views),
@@ -622,12 +572,8 @@ pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
 fn up_factor(attribute: i64, unit: usize) -> Option<ee_data::tables::EeDataUpgradeFactor> {
     let attribute = usize::try_from(attribute).ok()?;
     with_unit_class(unit, None, |c| {
-        let improvements = c.links().mImprovements;
-        if improvements.is_null() {
-            return None;
-        }
-        // SAFETY: the class's improvements record, live with the class
-        unsafe { (*improvements.as_ptr()).mFactors.get(attribute).copied() }
+        let improvements = ee_data::tables::upgrade_by_addr(c.links().mImprovements.raw() as usize)?;
+        improvements.mFactors.get(attribute).copied()
     })
 }
 pub(crate) fn improvement_step(unit: usize, attribute: i64) -> f32 {

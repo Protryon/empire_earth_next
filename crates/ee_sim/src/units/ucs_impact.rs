@@ -116,9 +116,9 @@ impl<H: UcHost + ?Sized> ImpactHost for Lazy<'_, '_, H> {
 
 /// `EECombatImpact(class, unit, in)`: the test of `input.kind` over the shot's lazy reads, captured as CBGI or CBWI.
 fn test<H: UcHost + ?Sized>(s: &mut S<'_, H>, input: &mut EeCombatImpactIn) -> EeCombatImpactOut {
-    let mut out = impact(input, &mut Lazy(s));
+    let out = impact(input, &mut Lazy(s));
     let water = input.kind == EE_COMBAT_IMPACT_PROJECTILE_WATER || input.kind == EE_COMBAT_IMPACT_MISSILE_WATER;
-    s.abc(EE_UNITS_UCS_CAPTURE_IMPACT, addr(input), i64::from(water), addr(&mut out) as i64);
+    s.h.capture_formula(crate::combat::captured::UnitCapture::Impact { water, input, output: &out });
     out
 }
 

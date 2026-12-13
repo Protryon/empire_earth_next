@@ -31,7 +31,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_game/src/fixture/poll.rs` | `present_hook` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `glue_host` | former C++ callback / host seam (only called by Rust) |
 
 #### `ee_base` (9)
 
@@ -57,9 +56,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | --- | --- | --- |
 | `ee_won_lobby/src/text_handle.rs` | `free` | Final reference callback for lobby texts and network objects |
 | `ee_won_lobby/src/dlgsplit.rs` | `sink` | former C++ WON lobby callback / host seam |
-| `ee_won_lobby/src/eegamefn.rs` | `host` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/eeresource.rs` | `ee_won_eeresource_destroy` | former C++ WON lobby callback / host seam |
-| `ee_won_lobby/src/eewindow.rs` | `host` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gamelogic.rs` | `vec_u8_sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gameprv.rs` | `vec_sink` | former C++ WON lobby callback / host seam |
 | `ee_won_lobby/src/gameprv.rs` | `wide_u32_sink` | former C++ WON lobby callback / host seam |

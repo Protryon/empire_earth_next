@@ -58,10 +58,8 @@ pub(crate) fn file_length(file: P, length: &mut u32) -> i64 {
     CppFile(file as *mut _).length(length) as i64
 }
 
-/// `file->Read(bytes, length, read)` into the buffer's first `length` bytes.
-pub(crate) fn file_read(file: P, bytes: *mut u8, length: u32, read: &mut u32) -> i64 {
-    // SAFETY: the buffer holds `length` bytes (the callers' contract)
-    let buf = super::slice_from_raw_mut(bytes, length as usize);
+/// Read at most the supplied buffer's length.
+pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
     let (status, got) = CppFile(file as *mut _).as_file_mut().read_bytes(buf);
     if let Some(n) = got {
         *read = n;
@@ -96,7 +94,7 @@ fn read_whole_file(spec: P) -> Option<Vec<u8>> {
     if ok {
         data.resize(length as usize, 0u8);
         let mut read: u32 = 0;
-        ok = length == 0 || (file_read(spec, data.as_mut_ptr(), length, &mut read) == DX_OK && read == length);
+        ok = length == 0 || (file_read(spec, &mut data, &mut read) == DX_OK && read == length);
     }
     file_close(spec);
     ok.then_some(data)

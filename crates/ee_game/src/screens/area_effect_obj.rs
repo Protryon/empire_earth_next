@@ -42,6 +42,11 @@ pub(crate) fn fields(effect: usize) -> EeAreaEffectFields {
     EFFECTS.read(effect, |e| e.fields)
 }
 
+pub(crate) fn affecting_template(effect: usize) -> (i32, usize) {
+    let id = fields(effect).mTemplate.expect("affecting effect has a template").raw();
+    TEMPLATES.read(id, |t| (t.fields.mKind, ee_sim::ids::AreaGraphicHandle::opt_raw(t.links.mGraphicEffect)))
+}
+
 pub(crate) fn tfields(t: usize) -> EeAreaEffectTemplateFields {
     TEMPLATES.read(t, |t| t.fields)
 }
@@ -434,7 +439,7 @@ mod tests {
         let source = fixture::template(template(EE_AREA_EFFECT_MORALE_FROM_BUILDINGS));
         let fields_before = EeAreaEffectFields {
             mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS,
-            mTemplate: source.id as *mut _,
+            mTemplate: ee_sim::ids::AreaTemplateHandle::from_raw(source.id),
             mCount: 3,
             ..Default::default()
         };

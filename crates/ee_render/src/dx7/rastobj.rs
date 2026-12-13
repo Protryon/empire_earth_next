@@ -146,11 +146,8 @@ unsafe fn dx<'a>(p: *mut EeDx7Rasterizer, screen: u32) -> &'a mut ScreenState {
 /// The operation's objects and arguments are as [`EeDx7RastOp`] describes.
 #[cfg(not(test))]
 unsafe fn object_op(op: EeDx7RastOp, obj: H, a: isize, b: isize) -> Option<isize> {
-    use crate::dx7::scrobj::{
-        ee_dx7sc_create_surface, ee_dx7sc_current_mode, ee_dx7sc_direct_draw, ee_dx7sc_flag, ee_dx7sc_mode,
-        ee_dx7sc_mode_count, EeDx7Screen,
-    };
-    use crate::dx7::surfobj::{ee_dx7sf_attach, ee_dx7sf_attached, ee_dx7sf_flip, ee_dx7sf_gx, EeDx7Surface};
+    use crate::dx7::scrobj::{ee_dx7sc_create_surface, EeDx7Screen};
+    use crate::dx7::surfobj::EeDx7Surface;
     use crate::ge::cppobj::{self, CppScreen};
     let cpp_screen = || &mut *obj.cast::<CppScreen>();
     let screen = || cpp_screen().dx7.cast::<EeDx7Screen>();
@@ -158,15 +155,15 @@ unsafe fn object_op(op: EeDx7RastOp, obj: H, a: isize, b: isize) -> Option<isize
     Some(match op {
         EeDx7RastOp::SurfaceWidth => cppobj::surface_logical_size(obj as usize, false) as isize,
         EeDx7RastOp::SurfaceHeight => cppobj::surface_logical_size(obj as usize, true) as isize,
-        EeDx7RastOp::ScreenDirectDraw => ee_dx7sc_direct_draw(screen()) as isize,
-        EeDx7RastOp::ScreenIsFullScreen => ee_dx7sc_flag(screen(), 1) as isize,
+        EeDx7RastOp::ScreenDirectDraw => (*screen()).dd as isize,
+        EeDx7RastOp::ScreenIsFullScreen => (*screen()).full_screen as isize,
         EeDx7RastOp::ScreenCurrentMode => {
-            *(a as *mut VideoMode) = *ee_dx7sc_current_mode(screen());
+            *(a as *mut VideoMode) = (*screen()).current_video_mode();
             0
         }
-        EeDx7RastOp::ScreenModeCount => ee_dx7sc_mode_count(screen()) as isize,
+        EeDx7RastOp::ScreenModeCount => (*screen()).mode_count() as isize,
         EeDx7RastOp::ScreenMode => {
-            *(b as *mut VideoMode) = *ee_dx7sc_mode(screen(), a as u32);
+            *(b as *mut VideoMode) = (*screen()).video_mode(a as u32);
             0
         }
         EeDx7RastOp::ScreenCreateSurface => {
@@ -180,16 +177,18 @@ unsafe fn object_op(op: EeDx7RastOp, obj: H, a: isize, b: isize) -> Option<isize
             crate::ge::texobj::ee_ge_texman_set_screen(cppobj::plain(obj as usize), a as *mut c_void);
             0
         }
-        EeDx7RastOp::SurfaceAttached => ee_dx7sf_attached(surface(), 0) as isize,
-        EeDx7RastOp::SurfaceAttach => ee_dx7sf_attach(surface(), a as *mut c_void) as isize,
-        EeDx7RastOp::SurfaceGx | EeDx7RastOp::SurfaceGxChecked => ee_dx7sf_gx(surface()) as isize,
-        EeDx7RastOp::SurfaceFlip => ee_dx7sf_flip(surface(), a != 0) as isize,
+        EeDx7RastOp::SurfaceAttached => (*surface()).first_attached() as isize,
+        EeDx7RastOp::SurfaceAttach => {
+            EeDx7Surface::attach(surface(), &mut RawGx, &mut RawHost, a as *mut c_void) as isize
+        }
+        EeDx7RastOp::SurfaceGx | EeDx7RastOp::SurfaceGxChecked => (*surface()).gx as isize,
+        EeDx7RastOp::SurfaceFlip => (*surface()).flip(&mut RawGx, &mut RawHost, a != 0) as isize,
         // (GXSurface*)*obj->GetStageTexture(0)->GetFrameSurface()
         EeDx7RastOp::TextureStageSurface => {
             use crate::ge::texobj_tex::{ee_ge_tex_get, ee_ge_tex_stage, EeGeTexVal, EeGeTexture};
             let stage = &*ee_ge_tex_stage(cppobj::counted::<EeGeTexture>(obj as usize));
             let frame = ee_ge_tex_get(cppobj::counted::<EeGeTexture>(stage.texture as usize), EeGeTexVal::FrameSurface);
-            ee_dx7sf_gx(cppobj::counted::<EeDx7Surface>(frame as usize)) as isize
+            (*cppobj::counted::<EeDx7Surface>(frame as usize)).gx as isize
         }
         EeDx7RastOp::WindowOrigin => {
             use crate::ge::smallobj::{ee_ge_win_origin, EeGeWin};

@@ -7,6 +7,8 @@ use ee_sim::host::GameHost;
 /// The table (crates/ee_sim/src/host.rs).
 pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_ai_next_host: crate::ai_host::ee_ai_next_host,
+    ee_game_log_line: crate::game_log::log_line_bytes,
+    ee_ai_engine_log: crate::cp_engine::log,
     ee_ai_next_catalog: crate::ai_host::next_catalog,
     ee_ai_units_host_cpp: crate::ai_host::ee_ai_units_host_cpp,
     ee_astar_cm_unit_host: crate::continent_host::ee_astar_cm_unit_host,
@@ -57,7 +59,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenario_cap_unit_name: crate::gamecpp::scenario_host::cap_unit_name,
     ee_scenariocpp_capture_f: crate::gamecpp::scenario_host::capture_f,
     ee_contagion_world: crate::gamecpp::calamity_io::world::ee_contagion_world,
-    ee_units_cls_cond_host: crate::gamecpp::unit_ai_host::cls_cond_host,
+    load_unit_script: crate::gamecpp::unit_ai_host::load_unit_script,
     ee_units_dm_host: crate::gamecpp::unit_complex_host::dm_host,
     ee_units_dop_host: crate::gamecpp::unit_ai_host::dop_host,
     ee_units_eu_host: crate::gamecpp::unit_complex_host::eu_host,
@@ -152,8 +154,8 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_tag_chain: crate::gamecpp::unit_gfx::tag_chain,
     ee_units_gobj_vec_len: crate::gamecpp::unit_gfx::ee_units_gobj_vec_len,
     ee_units_gemod_frame_count: crate::gamecpp::unit_gfx::ee_units_gemod_frame_count,
-    ee_gfx_tag_point: tag_point,
-    ee_gfx_tag_offset: tag_offset,
+    ee_units_tag_at: crate::gamecpp::unit_gfx::tag_at,
+    ee_gfx_tag_offset: ee_render::gfx::tags::cached_offset,
     ee_gfx_tags_scale: ee_render::gfx::tags::ee_gfx_tags_scale,
     ee_preload_find_turret_part: crate::preload_media::ee_preload_find_turret_part,
     ee_units_order_log_host: crate::game_log::ee_units_order_log_host,
@@ -249,12 +251,4 @@ fn world_unit(id: u32) -> *mut c_void {
 
 fn world_add_unit_entry(unit: u64, after: u64) {
     crate::rts::world::add_unit_entry(&mut ee_base::shim::ShimFfi, 0, unit as usize, after as usize)
-}
-
-unsafe fn tag_point(tag: *const c_void, frame: u32, t: *const [[f32; 4]; 4], part: *const f32, out: *mut [f32; 3]) {
-    ee_render::gfx::tags::ee_gfx_tag_point(tag.cast(), frame, t.cast(), part.cast(), out.cast())
-}
-
-unsafe fn tag_offset(tag: *const c_void, frame: u32, part: *const f32, out: *mut [f32; 3]) {
-    ee_render::gfx::tags::ee_gfx_tag_offset(tag.cast(), frame, part.cast(), out.cast())
 }

@@ -38,14 +38,26 @@ pub fn ee_units_gobj_sound(gobj: u64, second: bool, anim: usize) -> u64 {
 
 /// `EEGraphicObject::mTagPoints[anim]`.
 pub fn ee_units_gobj_tag_points(gobj: u64, anim: usize) -> u64 {
-    let base = gobj as usize + gfx().gobj_tag_points as usize + anim * core::mem::size_of::<usize>();
-    *at_head_mut::<usize>(base as P, 0) as u64
+    if gobj == 0 {
+        return 0;
+    }
+    let object = at_head_mut::<crate::preload_media::EeGameGraphicObject>(gobj as P, 0);
+    object.mTagPoints.get(anim).copied().unwrap_or_default() as usize as u64
 }
 
 /// `EEGraphicObject::GetTagPoints(part, kind)`: `ee_gfx_tags_find(mTags, mModels[part], kind)`.
 pub fn ee_units_gobj_find_tags(gobj: u64, part: u8, tag_type: i32) -> u64 {
     let tags = *at_head_mut::<*const ee_render::gfx::tags::EeGfxGraphicTags>(gobj as P, gfx().gobj_tags as usize);
     super::tags_find(tags, ee_units_gobj_model(gobj, part as usize), tag_type)
+}
+
+/// Copy the model and tag index before any model cache lookup. The list owns its points.
+pub fn tag_at(handle: u64, index: usize) -> Option<(ModelHandle, u32)> {
+    if handle == 0 {
+        return None;
+    }
+    let list = at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(handle as P, 0);
+    list.points().get(index).map(|point| (point.model, point.index))
 }
 
 /// Reads an opaque `EeGfxTagList*` (op 0: len, op 1: point ptr at `index`).

@@ -115,8 +115,8 @@ struct Out {
     preamble_log: Vec<u8>,
     /// the game's load failure message ("" none)
     load_failure: String,
-    /// --games: the process's stderr while a game's own is in place (-1 none)
-    process_stderr: i32,
+    /// --games: the process's stderr while a game's own is in place
+    process_stderr: Option<super::stdio::SavedStderr>,
 }
 
 #[derive(Default)]
@@ -219,7 +219,7 @@ pub fn install(
         preamble_trace: Vec::new(),
         preamble_log: Vec::new(),
         load_failure: String::new(),
-        process_stderr: -1,
+        process_stderr: None,
     };
     if !batch && !options.trace.is_empty() {
         out.trace = Some(open(&options.trace).map_err(|_| format!("cannot write {}", options.trace))?);
@@ -300,8 +300,8 @@ impl Driver {
     pub fn marker(&self, text: &str) {
         let line = format!("{text}\n");
         let out = lock(&self.out);
-        if out.process_stderr >= 0 {
-            self.game.write(3 + out.process_stderr, line.as_bytes(), false);
+        if let Some(saved) = &out.process_stderr {
+            saved.marker(line.as_bytes());
             return;
         }
         self.game.write(2, line.as_bytes(), true);
@@ -1154,9 +1154,11 @@ impl Driver {
             t.phases.clear();
         }
         self.marker(&format!("EE-SIM GAME {index} BEGIN {}", game.id));
-        let _out = lock(&self.out);
+        let out = lock(&self.out);
         if !game.err.is_empty() {
-            self.game.set_stderr(Some(&game.err), -1);
+            if let Some(saved) = &out.process_stderr {
+                saved.redirect(Some(&game.err));
+            }
         }
     }
 
@@ -1196,8 +1198,10 @@ impl Driver {
             for mut f in [out.trace.take(), out.log.take()].into_iter().flatten() {
                 let _ = f.flush();
             }
-            if !self.opt().err.is_empty() && out.process_stderr >= 0 {
-                self.game.set_stderr(None, out.process_stderr);
+            if !self.opt().err.is_empty() {
+                if let Some(saved) = &out.process_stderr {
+                    saved.redirect(None);
+                }
             }
         }
         let outcome = lock(&self.run).outcome.clone();

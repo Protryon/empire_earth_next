@@ -1,20 +1,18 @@
 //! Stable ownership for area effects and templates. The simulation keeps each object's
 //! address in lists and save records. Only the two tables below allocate these addresses.
-//! The links inside a record are opaque pointers, never followed by the store.
+//! The links inside a record are typed handles, never followed by the store.
 
 use ee_sim::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
 use std::collections::BTreeMap;
-use std::sync::atomic::AtomicPtr;
 use std::sync::Mutex;
 
 pub(super) static EFFECTS: Store<AreaEffectHead> = Store::new(|e| &mut e.count.mReferenceCount);
 pub(super) static TEMPLATES: Store<AreaEffectTemplateHead> = Store::new(|t| &mut t.count.mReferenceCount);
 
-/// Each entry owns one Box. AtomicPtr carries its provenance across threads while
-/// the mutex protects table membership and scoped access. Legacy record addresses
-/// handed to the simulation remain subject to its world-thread ownership rules.
+/// Each allocation stays at one address until its final owner releases it.
+/// No reference escapes the operation holding the table lock.
 pub(super) struct Store<T> {
-    objects: Mutex<BTreeMap<usize, AtomicPtr<T>>>,
+    objects: Mutex<BTreeMap<usize, Box<T>>>,
     count: fn(&mut T) -> &mut u32,
 }
 
@@ -24,28 +22,23 @@ impl<T> Store<T> {
     }
 
     pub(super) fn insert(&self, object: T) -> usize {
-        let ptr = Box::into_raw(Box::new(object));
-        let id = ptr as usize;
-        let previous = self.objects.lock().unwrap().insert(id, AtomicPtr::new(ptr));
+        let object = Box::new(object);
+        let id = core::ptr::from_ref(&*object).expose_provenance();
+        let previous = self.objects.lock().unwrap().insert(id, object);
         assert!(previous.is_none());
         id
     }
 
     /// Only copy values in this scope. Host calls must run after the guard drops.
     pub(super) fn read<R>(&self, id: usize, read: impl FnOnce(&T) -> R) -> R {
-        let mut objects = self.objects.lock().unwrap();
-        let ptr = *objects.get_mut(&id).expect("live area record").get_mut();
-        // SAFETY: the matching type's table owns this allocation throughout the read.
-        read(unsafe { &*ptr })
+        let objects = self.objects.lock().unwrap();
+        read(objects.get(&id).expect("live area record"))
     }
 
     /// Do not call a host or enter either table during an update.
     pub(super) fn update<R>(&self, id: usize, update: impl FnOnce(&mut T) -> R) -> R {
         let mut objects = self.objects.lock().unwrap();
-        let ptr = *objects.get_mut(&id).expect("live area record").get_mut();
-        // SAFETY: the table owns the matching allocation and excludes other accesses
-        // for this operation. No reference can escape through the result.
-        update(unsafe { &mut *ptr })
+        update(objects.get_mut(&id).expect("live area record"))
     }
 
     pub(super) fn retain(&self, id: usize) {
@@ -66,9 +59,8 @@ impl<T> Store<T> {
             // Destructors need to read the dying record and release related records.
             // Keep it registered until they finish and hold no table lock during calls.
             destroy();
-            let ptr = self.objects.lock().unwrap().remove(&id).expect("last area reference").into_inner();
-            // SAFETY: insert transferred this Box and the final release removed its only table entry.
-            drop(unsafe { Box::from_raw(ptr) });
+            let record = self.objects.lock().unwrap().remove(&id).expect("last area reference");
+            drop(record);
         }
     }
 }
@@ -112,6 +104,18 @@ mod tests {
     };
 
     #[test]
+    fn affecting_template_resolves_the_live_graphic_and_kind() {
+        let template = fixture::template(EeAreaEffectTemplateFields { mKind: 17, ..Default::default() });
+        let effect = fixture::effect(EeAreaEffectFields {
+            mTemplate: ee_sim::ids::AreaTemplateHandle::from_raw(template.id),
+            ..Default::default()
+        });
+        assert_eq!(super::super::area_effect_obj::affecting_template(effect.id), (17, 0));
+        TEMPLATES.update(template.id, |t| t.links.mGraphicEffect = ee_sim::ids::AreaGraphicHandle::from_raw(0x402));
+        assert_eq!(super::super::area_effect_obj::affecting_template(effect.id), (17, 0x402));
+    }
+
+    #[test]
     fn last_reference_keeps_records_live_during_nested_destruction() {
         // Keep address-reuse assertions isolated from other tests' allocations.
         let templates = Store::new(|t: &mut AreaEffectTemplateHead| &mut t.count.mReferenceCount);
@@ -123,7 +127,10 @@ mod tests {
         });
         let effect = effects.insert(AreaEffectHead {
             count: EeAreaEffectCount { mReferenceCount: 1 },
-            fields: EeAreaEffectFields { mTemplate: template as *mut _, ..Default::default() },
+            fields: EeAreaEffectFields {
+                mTemplate: ee_sim::ids::AreaTemplateHandle::from_raw(template),
+                ..Default::default()
+            },
         });
         effects.retain(effect);
         effects.update(effect, |e| e.fields.mLocation.x = 12.5);
@@ -132,7 +139,7 @@ mod tests {
         effects.release(effect, || {
             let fields = effects.read(effect, |e| e.fields);
             assert_eq!(fields.mLocation.x, 12.5);
-            templates.release(fields.mTemplate as usize, || {
+            templates.release(fields.mTemplate.unwrap().raw(), || {
                 assert_eq!(templates.read(template, |t| t.count.mReferenceCount), 0);
             });
         });

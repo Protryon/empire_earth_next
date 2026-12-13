@@ -119,6 +119,7 @@ fn ripples_appear_only_under_water() {
         .float(EE_UNITS_UC_TILE_HEIGHT_OF, [-1.0, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UC_TAG_POINT_AT, [1.0, 2.0, -0.5, 0.0]);
     create_ripples(&mut h, 1, 2);
+    assert_eq!(h.args(EE_UNITS_UC_TAG_POINT_AT), [(3, 0, 0), (3, 1, 0)]);
     assert_eq!(h.count(EE_UNITS_UC_RIPPLE_EFFECT_AT), 2);
     let mut h = Mock::default().answer(EE_UNITS_UC_RIPPLE_TAGS, 3).answer(EE_UNITS_UC_TAGS_SIZE, 2);
     create_ripples(&mut h, 1, 2);

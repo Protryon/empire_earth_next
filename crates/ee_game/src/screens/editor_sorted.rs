@@ -105,21 +105,17 @@ mod order {
         pub first: bool,
     }
 
-    fn z(t: &[u8]) -> Vec<u8> {
-        let mut v: Vec<u8> = t.iter().copied().take_while(|&b| b != 0).collect();
-        v.push(0);
-        v
+    fn before_nul(t: &[u8]) -> &[u8] {
+        t.split(|&b| b == 0).next().unwrap_or_default()
     }
 
     pub fn less(list: &str, a: &Item, b: &Item) -> bool {
-        let (x, y) = (z(&a.name), z(&b.name));
-        // SAFETY: two NUL-terminated strings
-        unsafe {
-            match list {
-                "types" => a.first || ee_base::plat_core::string::PlatMbsCmp(x.as_ptr(), y.as_ptr()) < 0,
-                "techs" | "techs2" => ee_base::plat_core::string::PlatMbsCmp(x.as_ptr(), y.as_ptr()) < 0,
-                _ => ee_base::plat_core::string::PlatMbsICmp(x.as_ptr(), y.as_ptr()) < 0,
-            }
+        use ee_base::plat_core::utf8;
+        let (x, y) = (before_nul(&a.name), before_nul(&b.name));
+        match list {
+            "types" => a.first || utf8::compare(x, y) < 0,
+            "techs" | "techs2" => utf8::compare(x, y) < 0,
+            _ => utf8::compare_folded(x, y) < 0,
         }
     }
 }

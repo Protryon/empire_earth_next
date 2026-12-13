@@ -126,11 +126,10 @@ fn sea_elevation_mode_and_raise_through_the_longs() {
 
 #[test]
 fn tile_units_climb_to_the_first_part_and_reference_each() {
-    // tile 100: nodes 1 -> 2; node 1's unit 11 (on a tile, parts 11 <- 12 <- 13 means 11's previous is 12, 12's 13),
+    // tile (3, 4): nodes 1 -> 2; node 1's unit 11 (on a tile, parts 11 <- 12 <- 13 means 11's previous is 12, 12's 13),
     // node 2's unit 21 (no tile node: not climbed)
     let mut h = Rec::new(|op, a| match (op, a.p) {
-        (EE_SCREENS_SEAX_TILE, _) => 100,
-        (EE_SCREENS_SEAX_TILE_FIRST_NODE, 100) => 1,
+        (EE_SCREENS_SEAX_TILE_FIRST_NODE, 0) if a.i[..2] == [3, 4] => 1,
         (EE_SCREENS_SEAX_NODE_NEXT, 1) => 2,
         (EE_SCREENS_SEAX_NODE_UNIT, 1) => 11,
         (EE_SCREENS_SEAX_NODE_UNIT, 2) => 21,
@@ -146,7 +145,7 @@ fn tile_units_climb_to_the_first_part_and_reference_each() {
     // off the map: nothing
     let mut none = Rec::new(|_, _| 0);
     assert!(tile_units(&mut none, 3, 4).is_empty());
-    assert_eq!(none.ops(), [EE_SCREENS_SEAX_TILE]);
+    assert_eq!(none.ops(), [EE_SCREENS_SEAX_TILE_FIRST_NODE]);
 }
 
 #[test]
@@ -216,7 +215,7 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
     );
     h.calls.clear();
     sew(&mut h, EE_SCREENS_SEW_OP_QUICK_SAVE, 77, &mut i, &mut f);
-    assert_eq!(h.ops(), [EE_SCREENS_SEAX_QUICK_SAVE_WRITE, EE_SCREENS_SEAX_POST_ACTION]);
+    assert_eq!(h.ops(), [EE_SCREENS_SEAX_POST_ACTION]);
     assert!(h.calls.iter().all(|c| c.1 == 77));
     h.calls.clear();
     let mut i = [0, 4, 9, 0, 0, 0, 0, 0];
@@ -685,4 +684,20 @@ fn elevation_rejects_truncated_and_overflowing_sizes_and_decodes_across_reads() 
     let heights = read_heights(&mut host, 1, 4097, 1).unwrap();
     assert_eq!(heights.len(), 4097);
     assert_eq!(heights.last(), Some(&-234));
+}
+
+#[test]
+fn tile_height_uses_coordinates_and_keeps_the_output_on_miss() {
+    let mut h = Rec::new(|op, a| {
+        assert_eq!((op, a.p), (EE_SCREENS_SEAX_TILE_HEIGHT, 0));
+        a.f[0] = 6.25;
+        isize::from(a.i[..2] == [4, 7])
+    });
+    let mut i = [4, -1, 0, 0, 0, 0, 0, 0];
+    let mut f = [2.0; 4];
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_TILE_HEIGHT, &mut identity(), &mut i, &mut f), Some(0));
+    assert_eq!(f[0], 2.0);
+    i[1] = 7;
+    assert_eq!(sep(&mut h, EE_SCREENS_SEP_TILE_HEIGHT, &mut identity(), &mut i, &mut f), Some(1));
+    assert_eq!(f[0], 6.25);
 }

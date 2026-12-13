@@ -139,7 +139,7 @@ fn the_builder_music_and_choice() {
     ui_game(&mut f, 1, EE_SCREENS_UG_OP_CIV_CHOOSE, 0, 0);
     assert_eq!(
         f.calls(),
-        "civ_builder_button_blinking(false)\nplayer_civilization_chosen()\nplayer_civilization_locked()\nciv_choice_push()"
+        "civ_builder_button_blinking(false)\ncbh_set_civ_chosen(true)\ncbh_set_civ_locked(true)\nciv_choice_push()"
     );
 }
 

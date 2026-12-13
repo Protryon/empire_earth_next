@@ -274,9 +274,7 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     let out = ee_gfx_ro_terrain_frame(raster(), &frame);
     let current = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
     let (runs, mesh) = {
-        let fog = super::gfxops_direct::fog_color_mut();
-        (fog.red, fog.green, fog.blue) = (out.fog.red, out.fog.green, out.fog.blue);
-        super::render_object::set_cloud_offset(out.cloud_offset);
+        super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
         super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
         let all_seen =
             super::records::ref_of(crate::gamecpp::records::pl_rts(current)).mSeesAll || globals::get!(gFreeCamera);

@@ -847,8 +847,7 @@ use crate::units::cls_condition::{self as cond, Answer, CombatKind, CondHost, Ee
 /// The trigger host (`ee_units_cls_cond_host`, EEUnitAI.cpp) after the statements that are one Rust call
 /// (uai_fwd_view.rs).
 pub(crate) fn cond_host(op: i32, a: u64, b: u64, c: i64, d: i64, io: Option<&mut EeUnitsCondIo>) -> i64 {
-    crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io)
-        .unwrap_or_else(|| (crate::host::game().ee_units_cls_cond_host)(op, a, b, c, d))
+    crate::units::uai_fwd_view::cond_fwd(op, a, b, c, d, io).unwrap_or(0)
 }
 
 /// The trigger host's plain reads of the unit `a` over the world views (the units' behaviour lane, round 2; they

@@ -137,8 +137,7 @@ pub(crate) mod hosts {
     use sys::*;
 
     /// `ee_units_upgrade_call`'s operations (EEUnitClass.cpp).
-    const UPGRADE_LOAD: i32 = 3;
-    const UPGRADE_SAVE: i32 = 4;
+    use crate::gamecpp::unit_class_host::{load_upgrade, save_upgrade};
     const UPGRADE_NEW: i32 = 5;
     const UPGRADE_DELETE: i32 = 6;
     const UPGRADE_CHANGE_LEVEL: i32 = 7;
@@ -161,12 +160,6 @@ pub(crate) mod hosts {
     /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
     fn upgrade(p: P, k: usize) -> P {
         player_mut(p).objects.upgrades.get(k).copied().unwrap_or(0) as P
-    }
-
-    /// An upgrade's Load or Save over `file`.
-    fn file_call(op: i32, up: P, major: u32, minor: u32, file: P) -> i32 {
-        let mut v: [u64; 3] = [file as u64, major as u64, minor as u64];
-        ee_units_upgrade_call(op, [up as u64, v.as_mut_ptr() as usize as u64], 0) as i32
     }
 
     /// `gWorld.mMap->mTerrainMesh`'s terrain.
@@ -584,9 +577,7 @@ pub(crate) mod hosts {
                 }
                 0
             }
-            EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE => {
-                file_call(UPGRADE_SAVE, upgrade(c.player, index as usize), major, minor, c.file) as i32
-            }
+            EE_UNITS_PLAYER_SAVE_UPGRADE_SAVE => save_upgrade(upgrade(c.player, index as usize), c.file),
             EE_UNITS_PLAYER_SAVE_X_DUMMY_CLEAR => {
                 c.dummy = 0;
                 0
@@ -602,10 +593,8 @@ pub(crate) mod hosts {
                 }
                 0
             }
-            EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD => {
-                file_call(UPGRADE_LOAD, upgrade(c.player, i as usize), major, minor, c.file) as i32
-            }
-            EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD => file_call(UPGRADE_LOAD, c.dummy, major, minor, c.file) as i32,
+            EE_UNITS_PLAYER_SAVE_X_UPGRADE_LOAD => load_upgrade(upgrade(c.player, i as usize), c.file, major, minor),
+            EE_UNITS_PLAYER_SAVE_X_DUMMY_LOAD => load_upgrade(c.dummy, c.file, major, minor),
             _ => {
                 verify(op as i64);
                 0

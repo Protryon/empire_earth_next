@@ -558,9 +558,9 @@ pub fn calamity_load_classes(m: P, file: P) -> i32 {
         mgr(m).mCalamityClasses.resize(count as usize, std::ptr::null_mut());
         for i in 0..count {
             let mut read: u32 = 0;
-            let mut data = EeCalamityData::default();
-            let size = std::mem::size_of::<EeCalamityData>() as i64;
-            result = super::db_text::file_read(file, ptr(&mut data) as usize as *mut u8, size as u32, &mut read) as i32;
+            let mut bytes = [0; std::mem::size_of::<EeCalamityData>()];
+            result = super::db_text::file_read(file, &mut bytes, &mut read) as i32;
+            let data = EeCalamityData::from_db_bytes(&bytes);
             // the class of the record's kind (none for kinds 1, 2, 5, 6, 11, 12, unknown ones or a negative id)
             let kl =
                 if data.mID >= 0 && cc::ee_calamity_class_target_kind(data.mClassEnum) != cc::EE_CALAMITY_TARGET_NONE {

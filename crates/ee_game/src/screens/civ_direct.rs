@@ -12,12 +12,11 @@ use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, 
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::app::unit_sets::{ee_unit_sets_contains, unit_types};
-use ee_sim::tech::area_effect::EeCxxAreaEffectTemplate;
+use ee_sim::ids::{AreaOwnerHandle, AreaTemplateHandle};
 use ee_sim::tech::civ::ee_tech_civ_power_record;
 use ee_sim::tech_consts::EECivPowerID;
 use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
-use ee_sim::world::unit_fields::EeCxxComplexUnit;
 use ee_sim::world::{ClassView, NodeView, PlayerView, UnitView, WorldRead, WorldView};
 
 use crate::civilization::EeGameCivFields;
@@ -308,22 +307,22 @@ pub(crate) fn ae_unit_player_id(unit: usize) -> i32 {
 
 /// `effect->mUnit`.
 pub(crate) fn aeh_owner(effect: usize) -> usize {
-    EFFECTS.read(effect, |e| e.fields.mUnit as usize)
+    EFFECTS.read(effect, |e| AreaOwnerHandle::opt_raw(e.fields.mUnit))
 }
 
 /// `effect->mTemplate`.
 pub(crate) fn ae_template(effect: usize) -> usize {
-    EFFECTS.read(effect, |e| e.fields.mTemplate as usize)
+    EFFECTS.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
 /// `effect->mTemplate = t`.
 pub(crate) fn ae_set_template(effect: usize, t: usize) {
-    EFFECTS.update(effect, |e| e.fields.mTemplate = t as *mut EeCxxAreaEffectTemplate);
+    EFFECTS.update(effect, |e| e.fields.mTemplate = AreaTemplateHandle::from_raw(t));
 }
 
 /// `effect->mUnit = unit`.
 pub(crate) fn ae_set_unit(effect: usize, unit: usize) {
-    EFFECTS.update(effect, |e| e.fields.mUnit = unit as *mut EeCxxComplexUnit);
+    EFFECTS.update(effect, |e| e.fields.mUnit = AreaOwnerHandle::from_raw(unit));
 }
 
 /// `effect->mTemplate->mRadius`.
@@ -375,7 +374,7 @@ pub(crate) fn ael_set_location(effect: usize, x: f32, y: f32) {
 /// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
 pub(crate) fn aec_checksum(effect: usize) -> i64 {
     let e = EFFECTS.read(effect, |e| e.fields);
-    let unit_id = if e.mUnit.is_null() { 0 } else { aes_unit_id(e.mUnit as usize) as u32 as i32 };
+    let unit_id = e.mUnit.map_or(0, |unit| aes_unit_id(unit.raw()) as u32 as i32);
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
 }
 

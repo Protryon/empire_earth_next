@@ -171,6 +171,28 @@ fn i(v: i32) -> i32 {
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(op: UcTypedOp<'_>) -> i64 {
     match op {
+        UcTypedOp::ScaleTags { unit, from_stats, matrix, .. } => {
+            let scale = if from_stats {
+                let scale = crate::units::rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats))
+                    .and_then(|stats| crate::units::rec::with_stats(stats, |s| s.scale()));
+                let Some(scale) = scale else { return 0 };
+                scale
+            } else {
+                crate::units::host_fwd::unit_scale(unit)
+            };
+            (crate::host::game().ee_gfx_tags_scale)(matrix, scale);
+            0
+        }
+        UcTypedOp::ProjectedTag { unit, list, index, cargo, matrix, out, .. } => {
+            let point = (crate::host::game().ee_units_tag_at)(list, index)
+                .map(|tag| {
+                    let frame = crate::units::host_fwd::unit_frame(cargo.unwrap_or(unit));
+                    matrix.apply_point((crate::host::game().ee_gfx_tag_offset)(tag, frame))
+                })
+                .unwrap_or_default();
+            *out = [point.x, point.y, point.z];
+            0
+        }
         UcTypedOp::ClassFill { class, record, input } => {
             if let Some(bytes) = ee_data::tables::object_bytes_by_addr(record as usize) {
                 let filled = crate::units::unit_class_fields::fill_from_bytes(&bytes, input);

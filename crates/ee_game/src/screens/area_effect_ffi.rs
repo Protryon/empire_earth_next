@@ -51,10 +51,10 @@ pub unsafe fn ee_screens_ae_dump(effect: *mut EeCxxAreaEffect, file: *mut core::
     }
     let e = effect as usize;
     let f = obj::fields(e);
-    let owner = if f.mUnit.is_null() {
+    let owner = if f.mUnit.is_none() {
         -1i64 as i32 as u32
     } else {
-        crate::screens::civ_direct::aes_unit_id(f.mUnit as usize) as u32
+        crate::screens::civ_direct::aes_unit_id(ee_sim::ids::AreaOwnerHandle::opt_raw(f.mUnit)) as u32
     };
     for line in [
         format!(

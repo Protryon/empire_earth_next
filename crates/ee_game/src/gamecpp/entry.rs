@@ -123,7 +123,7 @@ pub unsafe fn ee_gamecpp_entry_file_checksum(
         while length > 0 {
             let amount = length.min(ENTRY_CHUNK as u32);
             let mut read: u32 = 0;
-            super::db_text::file_read(file.0, buffer.as_mut_ptr(), amount, &mut read);
+            super::db_text::file_read(file.0, &mut buffer[..amount as usize], &mut read);
             if read == 0 || read > amount {
                 break;
             }
@@ -169,7 +169,6 @@ fn PlatFileClose(_: *mut std::ffi::c_void) -> i32 {
 enum EntryCmd<'a> {
     TimeAndSize(&'a CString),
     FolderChecksum(P, &'a mut EeUStringObj),
-    LogLine(&'a CString),
     #[cfg(all(windows, not(test)))]
     ComInit,
     #[cfg(all(windows, not(test)))]
@@ -200,10 +199,6 @@ fn exec_entry(cmd: EntryCmd<'_>) -> i64 {
                 let sum = ee_gamecpp_entry_file_checksum(file as *mut _, core::ptr::from_ref(text).cast(), 0);
                 text.free();
                 sum as i64
-            }
-            EntryCmd::LogLine(text) => {
-                crate::game_log::ee_game_log_line(text.as_ptr());
-                0
             }
             #[cfg(all(windows, not(test)))]
             EntryCmd::ComInit => i64::from(windows_sys::Win32::System::Com::CoInitialize(std::ptr::null())),
@@ -606,7 +601,7 @@ fn panic_line(line: &str) {
     let _ = stderr.write_all(text.as_bytes());
     let _ = stderr.flush();
     if crate::game_log::ee_game_log_on() {
-        exec_entry(EntryCmd::LogLine(&text));
+        crate::game_log::log_line_bytes(text.as_bytes());
     }
 }
 

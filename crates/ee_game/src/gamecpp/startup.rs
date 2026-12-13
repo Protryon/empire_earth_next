@@ -989,11 +989,15 @@ pub fn ee_gamecpp_startup_display() -> bool {
     const OTHER_DEPTH: i32 = if cfg!(feature = "test_profile") { 32 } else { 16 };
     let valid = |bits: i32| bits == 32 || bits == OTHER_DEPTH;
     let s = crate::gamecpp::records::settings();
-    if !valid(s.mGameBitDepth) || (s.mGameBitDepth == 32 && !super::screen_flag(5, true)) {
+    if !valid(s.mGameBitDepth)
+        || (s.mGameBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Display, true))
+    {
         s.mGameBitDepth = OTHER_DEPTH;
     }
     let s = crate::gamecpp::records::settings();
-    if !valid(s.mTextureBitDepth) || (s.mTextureBitDepth == 32 && !super::screen_flag(6, true)) {
+    if !valid(s.mTextureBitDepth)
+        || (s.mTextureBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Texture, true))
+    {
         s.mTextureBitDepth = OTHER_DEPTH;
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
@@ -1029,8 +1033,7 @@ pub fn ee_gamecpp_startup_display() -> bool {
         s.mGameBitDepth = if cfg!(feature = "test_profile") { 32 } else { 16 };
     }
     super::preferences::save_g_prefs();
-    let mut desktop = GeRectangle::default();
-    super::app_direct_ops::screen_desktop_rect(core::ptr::from_mut(&mut desktop).cast());
+    let desktop = super::app_direct_ops::screen_desktop_rect();
     let origin = [desktop.left, desktop.top];
     let r = if !super::global_objects::with_pref(|p| p.mFullScreen) {
         // windowed: either the pinned client size (display.window_width/height) or 80% of the display
@@ -1500,7 +1503,7 @@ pub fn ee_gamecpp_startup_game_objects() {
     super::mouse_set_position_xy(512.0, 384.0);
     super::records::at_head_mut::<crate::rts::mouse::EeRtsMouseFields>(super::globals::get!(gMouse) as P, 0)
         .mSensitivity = super::global_objects::with_pref(|p| p.mMouseSensitivity);
-    super::records::g_mouse_rts().mPointer = 0;
+    ee_render::gfx::input_views::set_mouse_pointer(0);
     crate::gamecpp::sim_calls::create_unit_classes();
     crate::tech_tree::objects::tree_walk(
         crate::tech_tree::objects::global_tree(),

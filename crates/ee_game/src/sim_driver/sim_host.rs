@@ -168,11 +168,13 @@ pub fn editor_up() -> bool {
 /// once).
 pub fn prepare_human(human_out: bool) {
     let human = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
-    let saved = ee_sim::world::player_fields::saved_of(human as u64);
-    // SAFETY: the world's live current player, before the game runs
-    unsafe {
-        (*saved).mCivilizationChosen = true;
-        (*saved).mCivilizationLocked = true;
+    if ee_sim::world::player_fields::with_player_fields_mut(human as u64, |saved, _| {
+        saved.mCivilizationChosen = true;
+        saved.mCivilizationLocked = true;
+    })
+    .is_none()
+    {
+        return;
     }
     if !human_out {
         return;
@@ -781,8 +783,7 @@ fn end_sweep(arg: i32) {
     if arg & 2 != 0 {
         // the 3D effects' sweep alone (the game's own records held since its start)
         cap::ee_app_capture_hold(false);
-        // SAFETY: the game's effect manager (null: none)
-        unsafe { ee_render::gfx::effect_sweep::ee_gfx_effects_sweep(crate::gamecpp::fx_world::current()) };
+        ee_render::gfx::effect_sweep::ee_gfx_effects_sweep();
         combat_flush();
         cap::ee_app_capture_close();
         return;

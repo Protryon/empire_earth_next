@@ -10,7 +10,7 @@ use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::dx7::scrobj::EeDx7Screen;
-use ee_render::dx7::surfobj::{ee_dx7sf_copy_to, EeDx7Surface};
+use ee_render::dx7::surfobj::EeDx7Surface;
 use ee_render::ge::cppobj::{CppScreen, CppSurface};
 
 use crate::gamecpp::rast::{clear_rect, screen_clear_rect};
@@ -74,7 +74,7 @@ const BLACK_RGB: [f32; 3] = [0.0, 0.0, 0.0];
 
 // ---- the graphics thread's (rts graphics.rs GraphicsCpp)
 
-/// `inRasterizer->GetScreen(inScreen)` restored (`ee_dx7sc_restore_all`).
+/// `inRasterizer->GetScreen(inScreen)` restored.
 pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
     let screen = screen_dx7_ref(rs(rasterizer, screen).screen_object() as usize);
     if screen.store {
@@ -131,7 +131,7 @@ pub fn raster_create_surface(
 ) -> i32 {
     screen_create_surface(rs(rasterizer, screen).screen_object() as usize, description, slot)
 }
-/// The text lock released (`ee_dx7sf_text_lock(mDX7, false)`).
+/// Release the text lock.
 pub fn surf_text_unlock(surface: usize) {
     sf_ref(surface).text_unlock();
 }
@@ -167,30 +167,17 @@ pub fn surf_memory(surface: usize) -> *mut u8 {
 pub fn surf_bytes_per_row(surface: usize) -> u32 {
     sf_ref(surface).bytes_per_row
 }
-/// `ee_dx7sf_copy_to(inFrom->mDX7, inTo, source, destination, false)` (two GERectangles).
+/// Copy the requested logical region between two live GE surfaces.
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
-    let source = [source.bottom, source.left, source.right, source.top];
-    let destination = [destination.bottom, destination.left, destination.right, destination.top];
-    // SAFETY: live surfaces, each rectangle has four readable coordinates for the duration of the copy.
-    unsafe { ee_dx7sf_copy_to(sf(from), to as *mut c_void, source.as_ptr(), destination.as_ptr(), false) }
+    // SAFETY: both surfaces remain live until the synchronous blit completes.
+    unsafe { EeDx7Surface::copy_to(sf(from), &mut RawGx, &mut RawHost, to as *mut c_void, source, destination, false) }
 }
 
 // ---- the mouse's (rts mouse.rs MouseCpp, mouse_pointer.rs PointerCpp)
 
 /// `inScreen->GetCurrentMode()`.
 pub fn screen_mode(screen: usize) -> EeRtsVideoMode {
-    let sc = screen_dx7_ref(screen);
-    if sc.store {
-        EeRtsVideoMode::default()
-    } else {
-        sc.modes.get(sc.current_mode as usize).map_or_else(EeRtsVideoMode::default, |m| EeRtsVideoMode {
-            width: m.mWidth,
-            height: m.mHeight,
-            refresh_rate: m.mRefreshRate,
-            bit_count: m.mBitCount,
-            pixel_format: m.mPixelFormat,
-        })
-    }
+    screen_dx7_ref(screen).current_video_mode().into()
 }
 /// `inScreen->CreateSurface(*inDescription, ioSurface)`.
 pub fn screen_create_surface(screen: usize, description: &mut SurfaceDescription, slot: &mut *mut c_void) -> i32 {
@@ -216,11 +203,11 @@ pub fn surf_set_logical_shift(surface: usize, shift: u32) {
 }
 /// The pointer textures' transparent colour, blue (0x5297a8).
 const TRANSPARENCY: [f32; 3] = [0.0, 0.0, 1.0];
-/// `ee_dx7sf_set_transparency_color(mDX7, blue)`.
+/// Enable blue as the colour key.
 pub fn surf_set_transparency(surface: usize) {
     sf_ref(surface).set_transparency_color(&mut RawGx, TRANSPARENCY);
 }
-/// The parent screen of `inSurface` is full screen (`ee_dx7sc_flag(..., 1)`).
+/// The parent screen of `inSurface` is full screen.
 pub fn full_screen(surface: usize) -> bool {
     screen_dx7_ref(sf_ref(surface).parent as usize).full_screen
 }
@@ -427,9 +414,8 @@ pub(crate) fn mouse_new() {
         position: &raw mut fields.mPosition,
         bounds: &raw mut fields.mBounds,
         wheel: &raw mut fields.mWheel,
-        pointer: &raw mut fields.mPointer,
+        signals: fields.signals.clone(),
         overlay: &raw mut fields.mOverlay,
-        frozen: &raw mut fields.mIsFrozen,
         sensitivity: &raw mut fields.mSensitivity,
     };
     // SAFETY: the registered fields remain live until mouse_delete.

@@ -156,9 +156,6 @@ enum EePhysCpp {
     SwapNew,
     SwapPush,
     SwapClear,
-    // ---- a message (p: an NEMessage*)
-    // ---- the captures
-    TestHookCall,
     // ---- the communications
     /// `gCommunications != NULL && gCommunications->IsServer()`
     ProcessLocalInput,
@@ -171,7 +168,6 @@ enum EePhysCpp {
     // ---- a player (p: an EEPlayer*)
     /// `UnitsSwapped(((EEPhysics*)a0)->mUnitSwaps)`
     PlayerUnitsSwapped,
-    PlayerAvailablePoints,
     PlayerSavedGroupLast,
     // ---- the groups (p: an EESelectedGroup*, an EEGroup* for the Group ones)
     // ---- a unit (p: an EEComplexUnit*)
@@ -197,7 +193,6 @@ mod sys {
     pub use crate::screens::civ_manager_ffi::ee_screens_civm_has_power;
     pub use crate::screens::civ_whole_ffi::ee_screens_cb_set_blinking;
     // ee_sim's bodies the C++ cases called (their modules are the crate's own), the C runtime's generator
-    pub(crate) use ee_base::plat_sys::file::imp::PlatFOpen;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
     pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
@@ -295,12 +290,6 @@ mod answers {
                     lists(p).swaps.clear();
                     0
                 }
-                // gEEMessageExecutedTestHook(message, phase) (TEST ONLY)
-                O::TestHookCall => {
-                    let hook = gc::globals::get!(gEEMessageExecutedTestHook);
-                    std::mem::transmute::<*mut c_void, fn(*mut c_void, i32)>(hook)(p as *mut c_void, a[0] as i32);
-                    0
-                }
                 // gCommunications->ProcessLocalUserInput(message, slot)
                 O::ProcessLocalInput => i64::from(gc::net::global().local_input(p as *mut c_void, a[0] as u8)),
                 // SERVER->LogResponse(message)
@@ -339,15 +328,7 @@ mod answers {
                     );
                     0
                 }
-                // player->mCivilization.GetAvailablePoints()
-                O::PlayerAvailablePoints => {
-                    (*ee_sim::units::player_objects::civilization_of(p as u64)).mAvailablePoints as u32 as i64
-                }
-                // ee_units_stats_value(player->mSavedGroups.mStats, series, 1)
-                O::PlayerSavedGroupLast => {
-                    let stats = &*(*ee_sim::units::player_objects::statistics_of(p as u64)).mStats.as_ptr();
-                    ee_sim::units::player_stats::ee_units_stats_value(stats, a[0] as u32, 1) as i64
-                }
+                O::PlayerSavedGroupLast => i64::from(gc::world_stats::player_last(p, a[0] as u32 as usize)),
                 // gUIManager->GetCurrentForm() != NULL && its kind is the main game form's
                 O::IsMainGameForm => i64::from(crate::screens::civ_direct::current_form_is_main_game()),
                 // ((UIBlinkingButton*)gUIManager->GetMainGameForm()->GetControl(kMainGameIngameOptions))->SetIsBlinking(true)
@@ -416,10 +397,6 @@ mod sys {
     }
     pub fn ee_screens_cb_set_blinking(_: bool) -> i32 {
         panic!("no UI in the tests")
-    }
-    #[allow(non_snake_case)]
-    pub unsafe fn PlatFOpen(_: *const core::ffi::c_char, _: *const core::ffi::c_char) -> *mut core::ffi::c_void {
-        panic!("no files in the tests")
     }
 }
 
@@ -861,30 +838,27 @@ pub fn ee_physics_construct(p: *mut c_void) {
     h(O::StartMainLoop, this(p), &[]);
 }
 
-/// A save's or load's physics and file for [`save_operation`].
+/// The physics base and primitive stream share one file for the whole save or load.
 struct SaveFile {
     physics: P,
-    file: *mut c_void,
+    file: ee_sim::units::player_save::SaveCtx,
 }
 
-/// ee_units physics_save.rs' calls: the base's part (RTSPhysics' Load or Save), else the file's primitives.
-fn save_operation(
-    context: ee_sim::units::player_save::SaveCtx,
-    op: i32,
-    _: u32,
-    io: &mut ee_sim::units::player_save::EeUnitsPlayerSaveIo,
-) -> i32 {
-    // SAFETY: `load`'s or `save`'s local
-    let c = crate::gamecpp::records::at_head_mut::<SaveFile>(context.as_ptr::<SaveFile>() as usize, 0);
-    match op {
-        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => sys::physics_load(c.physics, c.file as usize),
-        ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => sys::physics_save(c.physics, c.file as usize),
-        _ => ee_sim::units::save_prim::game::ee_units_save_primitive(
-            ee_sim::units::player_save::SaveCtx::from_ptr(c.file),
-            op,
-            io,
-        ),
+impl ee_sim::units::player_save::PlayerSaveHost for SaveFile {
+    fn call(&mut self, op: i32, _: u32, io: &mut ee_sim::units::player_save::EeUnitsPlayerSaveIo) -> i32 {
+        match op {
+            ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_LOAD => sys::physics_load(self.physics, self.file.0),
+            ee_sim::units::physics_save::EE_UNITS_PHYSICS_SAVE_RTS_SAVE => sys::physics_save(self.physics, self.file.0),
+            _ => ee_sim::units::save_prim::game::ee_units_save_primitive(self.file, op, io),
+        }
     }
+}
+
+/// Fixture instrumentation runs synchronously before and after executing each input.
+static MESSAGE_HOOK: std::sync::OnceLock<fn(usize, i32)> = std::sync::OnceLock::new();
+
+pub(crate) fn install_message_hook(hook: fn(usize, i32)) {
+    let _ = MESSAGE_HOOK.set(hook);
 }
 
 /// The HUD reads only the clock. The physics thread publishes the exact
@@ -904,17 +878,11 @@ fn set_clock(saved: &mut EeUnitsPhysicsSaved, value: f32, display: &gc::globals:
 /// `EEPhysics::Load`: the record's two era bodies (ee_units physics_save.rs); the loaded seed comes back at the first
 /// tick.
 pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
-    let c = SaveFile { physics: p, file: file as *mut c_void };
+    let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx(file) };
     // the record loaded into a copy: no `&mut` into the physics object is held across the RTS part's host call
     // (it loads RTSPhysics' record, never these members)
     let mut saved = object(p).saved;
-    let result = ee_sim::units::physics_save::ee_units_physics_load(
-        &c as *const SaveFile as *mut c_void,
-        save_operation,
-        &mut saved,
-        version.0,
-        version.1,
-    );
+    let result = ee_sim::units::physics_save::load(&mut c, &mut saved, version.0, version.1);
     object(p).saved = saved;
     HUD_CLOCK.store(saved.mGameClock);
     if result == 0 {
@@ -925,10 +893,9 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
 
 /// `EEPhysics::Save`: as [`physics_load`].
 pub fn physics_save(p: usize, file: usize) -> i32 {
-    let c = SaveFile { physics: p, file: file as *mut c_void };
+    let mut c = SaveFile { physics: p, file: ee_sim::units::player_save::SaveCtx(file) };
     let saved = object(p).saved;
-    ee_sim::units::physics_save::ee_units_physics_save(&c as *const SaveFile as *mut c_void, save_operation, &saved)
-        as i32
+    ee_sim::units::physics_save::save(&mut c, &saved)
 }
 
 static LOADED_SEED: AtomicU32 = AtomicU32::new(0);
@@ -1103,138 +1070,123 @@ fn dump_out_of_synch(p: P, flags: u32) {
         t.mMinute as i32,
         t.mSecond as i32
     );
-    let name = cstr(&name);
-    extern "C" {
-        fn fclose(file: *mut c_void) -> i32;
+    // TempSpec starts with an empty directory, preserving the working-directory path.
+    // Its destructor also closes the shared dump stream on early return.
+    let mut dump = ee_base::fs::spec::TempSpec::new();
+    dump.0.file.assign_str(&name);
+    let opened = dump.0.fopen(c"w") == 0;
+    crate::gamecpp::gameops_direct::verify(0, &[i64::from(opened), 544], &[]);
+    if !opened {
+        return;
     }
-    // SAFETY: NUL-terminated name, live player group lists, live path manager, and C runtime FILE*
-    unsafe {
-        let file = sys::PlatFOpen(name.as_ptr().cast(), c"w".as_ptr()) as P;
-        crate::gamecpp::gameops_direct::verify(0, &[(file != 0) as i64, 544], &[]);
-        for i in 0..num_players() {
-            let player = player_at(i);
+    let file = dump.0.stream as P;
+    for i in 0..num_players() {
+        let player = player_at(i);
+        put(file, "\n");
+        put(
+            file,
+            &format!(
+                "OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n",
+                player_id(player) as i32
+            ),
+        );
+        let group = active_group(player);
+        if group != 0 {
             put(file, "\n");
+            let count = group_len(group);
             put(
                 file,
-                &format!(
-                    "OUT OF SYNCH DUMP:  **************  Player Number: {}  *************\n",
-                    player_id(player) as i32
-                ),
+                &format!("OUT OF SYNCH DUMP:  **************  Selected Group Count: {}  *************\n", count as i32),
             );
-            let group = active_group(player);
-            if group != 0 {
-                put(file, "\n");
-                let count = group_len(group);
-                put(
-                    file,
-                    &format!(
-                        "OUT OF SYNCH DUMP:  **************  Selected Group Count: {}  *************\n",
-                        count as i32
-                    ),
-                );
-                for j in 0..count {
-                    let id = unit_id(group_unit(group, j as i32)) as u32;
-                    put(
-                        file,
-                        &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", j as i32, id as i32, id),
-                    );
-                }
+            for j in 0..count {
+                let id = unit_id(group_unit(group, j as i32)) as u32;
+                put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", j as i32, id as i32, id));
             }
+        }
+        put(file, "\n");
+        let running_groups: Vec<P> = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| {
+            groups.get(RUNNING_GROUPS).iter().map(|&g| g as usize).collect()
+        })
+        .unwrap_or_default();
+        let running = running_groups.len() as u32;
+        put(
+            file,
+            &format!("OUT OF SYNCH DUMP:  **************  Active Group Count: {}  *************\n", running as i32),
+        );
+        for (j, group) in running_groups.into_iter().enumerate() {
             put(file, "\n");
-            let running_groups: Vec<P> = ee_sim::units::group_obj::with_player_groups(player as u64, |groups| {
-                groups.get(RUNNING_GROUPS).iter().map(|&g| g as usize).collect()
-            })
-            .unwrap_or_default();
-            let running = running_groups.len() as u32;
+            let count = group_len(group);
             put(
                 file,
-                &format!("OUT OF SYNCH DUMP:  **************  Active Group Count: {}  *************\n", running as i32),
+                &format!("OUT OF SYNCH DUMP:  Active Group #{} has a unit count of {}\n", j as i32, count as i32),
             );
-            for (j, group) in running_groups.into_iter().enumerate() {
-                put(file, "\n");
-                let count = group_len(group);
-                put(
-                    file,
-                    &format!("OUT OF SYNCH DUMP:  Active Group #{} has a unit count of {}\n", j as i32, count as i32),
-                );
-                for m in 0..count {
-                    let id = unit_id(group_unit(group, m as i32)) as u32;
-                    put(
-                        file,
-                        &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id),
-                    );
-                }
-            }
-            for atc in objects(player).mAirTraffic.into_iter().flatten() {
-                ee_sim::units::atc::ee_units_atc_dump(atc, file as *mut c_void);
+            for m in 0..count {
+                let id = unit_id(group_unit(group, m as i32)) as u32;
+                put(file, &format!("OUT OF SYNCH DUMP: Unit #{} has an id of {}({:08x})\n", m as i32, id as i32, id));
             }
         }
-        let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);
-        if !pm_dump.is_empty() {
-            put(file, &pm_dump);
+        for atc in objects(player).mAirTraffic.into_iter().flatten() {
+            ee_sim::units::atc::ee_units_atc_dump(atc, file as *mut c_void);
         }
-        if flags & 4 != 0 {
-            crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
-        }
-        if flags & 0x10 != 0 {
-            crate::gamecpp::calamity_objects::calamity_dump_all(
-                crate::gamecpp::calamity_objects::calamity_manager(),
-                file,
-            );
-            crate::gamecpp::calamity_objects::contagion_rust()
-                .dump(&mut ee_sim::tech::contagion_store_ffi::CppWorld, file as u64);
-        }
-        let mut unit = crate::gamecpp::records::world_units_first();
-        while unit != 0 {
-            unit_call(
-                ee_sim::units::unit_calls::EE_UNITS_VC_OUT_OF_SYNCH_DUMP,
-                unit,
-                file as i64,
-                flags as i64 as u32 as i64,
-            );
-            unit = hp(O::UnitNext, unit, &[]);
-        }
-        let r = p;
-        put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", get!(r, mNumTicksDone) as i32));
-        put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", get!(r, mCurrentTick) as i32));
-        put(
-            file,
-            &format!(
-                "OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n",
-                continent_checksum() as i32
-            ),
-        );
-        put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
-        put(
-            file,
-            &format!(
-                "OUT OF SYNCH DUMP: ******* this->mRandomNumberGenerator.GetSeed(): {} *******\n",
-                random_seed(p) as i32
-            ),
-        );
-        put(
-            file,
-            &format!(
-                "OUT OF SYNCH DUMP: ******* Number of user-input messages processed: {} *******\n",
-                h(O::InputMessages, p, &[]) as i32
-            ),
-        );
-        put(
-            file,
-            &format!(
-                "OUT OF SYNCH DUMP: ******* Number of Messages in Server Queue: {} *******\n",
-                crate::rts::physics::server_queue_len(p)
-            ),
-        );
-        put(
-            file,
-            &format!(
-                "OUT OF SYNCH DUMP: ******* Number of CT Physics Ticks To Process: {} *******\n",
-                get!(r, mTicksToProcess) as i32
-            ),
-        );
-        fclose(file as *mut c_void);
     }
+    let pm_dump = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::OutOfSynch);
+    if !pm_dump.is_empty() {
+        put(file, &pm_dump);
+    }
+    if flags & 4 != 0 {
+        crate::gamecpp::map::map_dump(crate::gamecpp::records::g_rts().mMap as P, file);
+    }
+    if flags & 0x10 != 0 {
+        crate::gamecpp::calamity_objects::calamity_dump_all(crate::gamecpp::calamity_objects::calamity_manager(), file);
+        crate::gamecpp::calamity_objects::contagion_rust()
+            .dump(&mut ee_sim::tech::contagion_store_ffi::CppWorld, file as u64);
+    }
+    let mut unit = crate::gamecpp::records::world_units_first();
+    while unit != 0 {
+        unit_call(
+            ee_sim::units::unit_calls::EE_UNITS_VC_OUT_OF_SYNCH_DUMP,
+            unit,
+            file as i64,
+            flags as i64 as u32 as i64,
+        );
+        unit = hp(O::UnitNext, unit, &[]);
+    }
+    let r = p;
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Dumped on PT {} *******\n", get!(r, mNumTicksDone) as i32));
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Current PT {} *******\n", get!(r, mCurrentTick) as i32));
+    put(
+        file,
+        &format!("OUT OF SYNCH DUMP: ******* Continent Manager Checksum: {} *******\n", continent_checksum() as i32),
+    );
+    put(file, &format!("OUT OF SYNCH DUMP: ******* Overall Checksum: {} *******\n", 0));
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* this->mRandomNumberGenerator.GetSeed(): {} *******\n",
+            random_seed(p) as i32
+        ),
+    );
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Number of user-input messages processed: {} *******\n",
+            h(O::InputMessages, p, &[]) as i32
+        ),
+    );
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Number of Messages in Server Queue: {} *******\n",
+            crate::rts::physics::server_queue_len(p)
+        ),
+    );
+    put(
+        file,
+        &format!(
+            "OUT OF SYNCH DUMP: ******* Number of CT Physics Ticks To Process: {} *******\n",
+            get!(r, mTicksToProcess) as i32
+        ),
+    );
 }
 
 /// `GetOutOfSynchChecksum`: the world's out-of-synch checksum (`flags` picks the parts: map, calamities, air traffic,
@@ -1565,7 +1517,7 @@ fn tick(p: P) {
     if get!(r, mGameStarted) {
         set!(r, mGameStarted, false);
         if (campaign_name_length() > 0 && options().mCampaignChecksum > 0) || options().mIsScenarioGame {
-            if h(O::PlayerAvailablePoints, current_player(), &[]) as u32 > 0 {
+            if view(|w| w.current_player().is_some_and(|pl| pl.player().civilization.mAvailablePoints > 0)) {
                 sys::ee_screens_cb_set_blinking(true);
             }
         }
@@ -1677,8 +1629,8 @@ fn drain_input(p: P) {
             if ee_sim::app::capture::ee_app_capture_active() {
                 unit_store_check(u64::from(crate::lle::nemsg::message_type(input)));
             }
-            if crate::gamecpp::globals::have!(gEEMessageExecutedTestHook) {
-                h(O::TestHookCall, input, &[0]);
+            if let Some(hook) = MESSAGE_HOOK.get() {
+                hook(input, 0);
             }
             let ty = i64::from(crate::lle::nemsg::message_type(input));
             let game_time = get!(p, mGameTime);
@@ -1702,8 +1654,8 @@ fn drain_input(p: P) {
                     crate::lle::nemsg::execute(input);
                 }
             }
-            if crate::gamecpp::globals::have!(gEEMessageExecutedTestHook) {
-                h(O::TestHookCall, input, &[1]);
+            if let Some(hook) = MESSAGE_HOOK.get() {
+                hook(input, 1);
             }
             crate::lle::nemsg::release(input);
             count -= 1;

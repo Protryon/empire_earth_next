@@ -89,11 +89,6 @@ fn music_follows_battle() -> bool {
     *super::records::at_head_mut::<bool>(super::global_objects::gMusicFollowsBattle.0 as P, 0)
 }
 
-fn scene_fade<'a>() -> &'a mut EeGfxSceneFade {
-    // SAFETY: the fade state singleton
-    super::gfxops_direct::scene_fade_mut()
-}
-
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
 const RO_TYPE_ROBOTIC_FARM: u32 = 0x33a;
 const RO_TYPE_SPACE_TURRET: i64 = 0x302;
@@ -146,7 +141,17 @@ pub(crate) static CLIFF_TEXTURES: Mutex<Vec<Option<AnimatedTextureId>>> = Mutex:
 static SCENE_INITIALISED: AtomicBool = AtomicBool::new(false);
 static SCENE_BITMAP: AtomicUsize = AtomicUsize::new(0);
 
-/// `gRenderEnvironment` (ee/EERenderLists.h `EERenderEnvironment`), member for member.
+/// Render environment and its scene state. Fade, fog and sunlight are copied
+/// together for each lighting pass, before calling the renderer.
+struct SceneEnvironment {
+    env: RenderEnv,
+    fade: EeGfxSceneFade,
+    ambient: [f32; 3],
+    fog: [f32; 3],
+    sun: GeVector,
+}
+
+/// Original EERenderEnvironment fields in layout order.
 struct RenderEnv {
     direction: [f32; 3],
     terrain_ambient_color: [f32; 3],
@@ -191,47 +196,70 @@ fn world() -> P {
 /// `gRenderEnvironment` (0x528ce0; its ctor 0x111722): the graphics thread's lighting and sky state, Rust's since
 /// round 10 (no C++ reads it).
 const RO_WHITE: [f32; 3] = [1.0, 1.0, 1.0];
-static RENDER_ENV: Mutex<RenderEnv> = Mutex::new(RenderEnv {
-    direction: [0.0; 3],
-    terrain_ambient_color: RO_WHITE,
-    terrain_light_color: RO_WHITE,
-    unit_ambient_color: RO_WHITE,
-    unit_light_color: RO_WHITE,
-    prelit_color: RO_WHITE,
-    dim_prelit_color: RO_WHITE,
-    color54: RO_WHITE,
-    unit_ambient_intensity: 0.0,
-    unit_light_intensity: 0.0,
-    terrain_ambient_intensity: 0.0,
-    terrain_light_intensity: 0.0,
-    sea_level: 0.0,
-    time_of_day: 0.0,
-    water_phase: 0.0,
-    cloud_offset: 0.0,
-    wind_speed: 1.25e-6,
-    camera_yaw: 0.0,
-    show_hidden_units: 1,
-    b8c: false,
-    time_of_day_changed: true,
-});
+impl Default for SceneEnvironment {
+    fn default() -> Self {
+        Self {
+            fade: EeGfxSceneFade::default(),
+            ambient: RO_WHITE,
+            fog: RO_WHITE,
+            sun: GeVector::default(),
+            env: RenderEnv {
+                direction: [0.0; 3],
+                terrain_ambient_color: RO_WHITE,
+                terrain_light_color: RO_WHITE,
+                unit_ambient_color: RO_WHITE,
+                unit_light_color: RO_WHITE,
+                prelit_color: RO_WHITE,
+                dim_prelit_color: RO_WHITE,
+                color54: RO_WHITE,
+                unit_ambient_intensity: 0.0,
+                unit_light_intensity: 0.0,
+                terrain_ambient_intensity: 0.0,
+                terrain_light_intensity: 0.0,
+                sea_level: 0.0,
+                time_of_day: 0.0,
+                water_phase: 0.0,
+                cloud_offset: 0.0,
+                wind_speed: 1.25e-6,
+                camera_yaw: 0.0,
+                show_hidden_units: 1,
+                b8c: false,
+                time_of_day_changed: true,
+            },
+        }
+    }
+}
 
-fn with_env<R>(f: impl FnOnce(&mut RenderEnv) -> R) -> R {
+impl SceneEnvironment {
+    fn reset_scene(&mut self) {
+        self.env.time_of_day = -100.0;
+        self.ambient = [0.663, 0.784, 1.0];
+        scene::reset(&mut self.fade);
+    }
+}
+
+static RENDER_ENV: std::sync::LazyLock<Mutex<SceneEnvironment>> = std::sync::LazyLock::new(Mutex::default);
+
+fn with_env<R>(f: impl FnOnce(&mut SceneEnvironment) -> R) -> R {
     f(&mut RENDER_ENV.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
 /// `gRenderEnvironment.mCameraYaw` (the units' scene).
 pub fn camera_yaw() -> f32 {
-    with_env(|e| e.camera_yaw)
+    with_env(|e| e.env.camera_yaw)
 }
 
 /// `gRenderEnvironment.mTimeOfDay` and `mCloudOffset` (the terrain's frame).
 pub fn time_of_day_and_cloud_offset() -> (f32, f32) {
-    with_env(|e| (e.time_of_day, e.cloud_offset))
+    with_env(|e| (e.env.time_of_day, e.env.cloud_offset))
 }
 
-/// `gRenderEnvironment.mCloudOffset = offset` (the terrain's frame).
-pub fn set_cloud_offset(offset: f32) {
-    with_env(|e| e.cloud_offset = offset);
+/// Publish the terrain frame's fog and cloud state before its lighting pass.
+pub(super) fn set_terrain_atmosphere(fog: EeGfxColor, offset: f32) {
+    with_env(|e| {
+        e.fog = rgb(fog);
+        e.env.cloud_offset = offset;
+    });
 }
 
 /// A C++ bool global by its address op.
@@ -347,12 +375,9 @@ pub fn ee_gamecpp_ro_initialise_scene() {
     }
     super::gfxops_direct::light_set_attenuation(0, 1.0);
     super::gfxops_direct::light_set_attenuation(1, 0.0);
-    with_env(|e| e.time_of_day = -100.0);
+    with_env(SceneEnvironment::reset_scene);
     super::gfxops_direct::light_set_style(1);
     super::gfxops_direct::light_set_attenuation(2, 0.0);
-    let amb = super::gfxops_direct::ambient_color_mut();
-    (amb.red, amb.green, amb.blue) = (0.663, 0.784, 1.0);
-    scene::reset(super::gfxops_direct::scene_fade_mut());
     effect_queues_clear(false);
     super::globals::set!(gB529066, false);
     super::globals::set!(gCameraFollowing, false);
@@ -441,7 +466,7 @@ fn unload_ghost_records() {
 /// EEStartLetterboxOut / EEStartLetterboxIn over a number of frames (at once for 0).
 pub fn ee_gamecpp_ro_letterbox(out: bool, frames: u32) {
     let zoom = super::globals::get!(gF4BE374);
-    scene::start_letterbox(scene_fade(), out, frames as u32, zoom)
+    with_env(|e| scene::start_letterbox(&mut e.fade, out, frames, zoom))
 }
 
 /// TEST ONLY (the renderer's reference scenes, fixture/scene.rs): the frame clocks restarted at time `now` (the
@@ -451,8 +476,8 @@ pub fn restart_frame_clocks(now: u32) {
     *SCENE_LAST.lock().unwrap() = Some(now);
     *TERRAIN_LAST.lock().unwrap() = Some(now);
     with_env(|e| {
-        e.water_phase = 0.0;
-        e.cloud_offset = 0.0;
+        e.env.water_phase = 0.0;
+        e.env.cloud_offset = 0.0;
     });
     super::globals::set!(gU4E9330, 0.0);
     ee_render::renderer::terrain_state::TerrainRender::restart_water_animation();
@@ -481,16 +506,15 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let wind = super::weather::ef(super::records::g_fields().mEnvironmentManager as P).mWind;
     let grid = super::globals::get!(gU4E9330);
     let zoom = super::globals::get!(gF4BE374);
-    let grid_next = with_env(|e| {
-        e.wind_speed = wind;
+    let (grid_next, step) = with_env(|e| {
+        e.env.wind_speed = wind;
         let mut clocks =
-            EeGfxSceneClocks { grid_phase: grid, water_phase: e.water_phase, cloud_offset: e.cloud_offset };
-        scene::step_clocks(&mut clocks, elapsed, e.wind_speed);
-        e.water_phase = clocks.water_phase;
-        e.cloud_offset = clocks.cloud_offset;
-        clocks.grid_phase
+            EeGfxSceneClocks { grid_phase: grid, water_phase: e.env.water_phase, cloud_offset: e.env.cloud_offset };
+        scene::step_clocks(&mut clocks, elapsed, e.env.wind_speed);
+        e.env.water_phase = clocks.water_phase;
+        e.env.cloud_offset = clocks.cloud_offset;
+        (clocks.grid_phase, scene::step(&mut e.fade, elapsed, zoom))
     });
-    let step = scene::step(super::gfxops_direct::scene_fade_mut(), elapsed, zoom);
     super::globals::set!(gU4E9330, grid_next);
     let height = (super::records::settings().mGameWindowHeight as i64) as i32 as f32;
     let width = (super::records::settings().mGameWindowWidth as i64) as i32 as f32;
@@ -528,16 +552,15 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
     let wind = super::records::g_fields().mWindDirection;
     let wind_direction = [wind.x, wind.y, wind.z];
     let changed = with_env(|e| {
-        e.camera_yaw = um::um_arctan2(-direction.x, direction.y);
-        e.direction = wind_direction;
-        e.sea_level = 0.0;
-        e.b8c = false;
-        e.time_of_day != time_of_day
+        e.env.camera_yaw = um::um_arctan2(-direction.x, direction.y);
+        e.env.direction = wind_direction;
+        e.env.sea_level = 0.0;
+        e.env.b8c = false;
+        e.env.time_of_day != time_of_day
     });
     if changed {
-        let amb = *super::gfxops_direct::ambient_color_mut();
         let (ambient, sun, moon) = (
-            [amb.red, amb.green, amb.blue],
+            with_env(|e| e.ambient),
             super::records::world(world()).mSunDirection,
             super::records::world(world()).mMoonDirection,
         );
@@ -547,26 +570,26 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         tables.sun = sun;
         tables.moon = moon;
         let light = scene::daylight(&tables, time_of_day);
-        *super::gfxops_direct::sun_direction_mut() = light.direction;
         with_env(|e| {
-            e.time_of_day = time_of_day;
-            e.time_of_day_changed = true;
+            e.sun = light.direction;
+            e.env.time_of_day = time_of_day;
+            e.env.time_of_day_changed = true;
             let blend = rgb(light.light);
             let prelit = rgb(light.prelit);
-            e.terrain_light_color = blend;
-            e.unit_light_color = blend;
-            e.terrain_ambient_color = ambient;
-            e.unit_ambient_color = ambient;
-            e.terrain_light_intensity = light.light_intensity;
-            e.unit_light_intensity = light.light_intensity;
-            e.terrain_ambient_intensity = light.ambient_intensity;
-            e.unit_ambient_intensity = light.unit_ambient_intensity;
-            e.prelit_color = prelit;
-            e.dim_prelit_color = rgb(light.dim_prelit);
-            e.color54 = prelit;
+            e.env.terrain_light_color = blend;
+            e.env.unit_light_color = blend;
+            e.env.terrain_ambient_color = ambient;
+            e.env.unit_ambient_color = ambient;
+            e.env.terrain_light_intensity = light.light_intensity;
+            e.env.unit_light_intensity = light.light_intensity;
+            e.env.terrain_ambient_intensity = light.ambient_intensity;
+            e.env.unit_ambient_intensity = light.unit_ambient_intensity;
+            e.env.prelit_color = prelit;
+            e.env.dim_prelit_color = rgb(light.dim_prelit);
+            e.env.color54 = prelit;
         });
     } else {
-        with_env(|e| e.time_of_day_changed = false);
+        with_env(|e| e.env.time_of_day_changed = false);
     }
     if (changed || step.fade_changed) && super::globals::get!(gCameraFollowing) {
         apply_lighting(EeGfxLighting::Terrain);
@@ -574,7 +597,7 @@ pub fn ee_gamecpp_ro_fn10c036(_ro: *mut c_void) {
         super::ro_views::te_terrain_lights(lights);
     }
     let hidden = *super::records::at_head_mut::<i32>(super::global_objects::gHiddenUnitsMode.0 as P, 0);
-    with_env(|e| e.show_hidden_units = hidden);
+    with_env(|e| e.env.show_hidden_units = hidden);
     super::globals::set!(gB529066, true);
 }
 
@@ -653,21 +676,10 @@ pub fn ee_gamecpp_ro_queue_effects(_ro: *mut c_void) {
 
 // ---------------------------------------------------------------------------------------------- the lighting
 
-/// The lighting's reads: the fog colour (gU4E9220), the sun's direction (gU4E9210) and the fade's light level.
-fn light_reads() -> ([f32; 3], GeVector, f32) {
-    let fog = *super::gfxops_direct::fog_color_mut();
-    (
-        [fog.red, fog.green, fog.blue],
-        *super::gfxops_direct::sun_direction_mut(),
-        super::gfxops_direct::scene_fade_mut().light_fade,
-    )
-}
-
 /// The sky's lights for the wgpu sky pass: the light fade and the clouds' colour.
 #[cfg(not(test))]
 pub(crate) fn sky_lights() -> (f32, EeGfxColor) {
-    let fade = light_reads().2;
-    (fade, with_env(|e| color(e.color54)))
+    with_env(|e| (e.fade.light_fade, color(e.env.color54)))
 }
 
 /// The scene's fog (`SceneFog`'s ops): (start, end, colour), None when it is off (the orthographic view).
@@ -688,26 +700,25 @@ pub(crate) fn scene_fog() -> Option<(f32, f32, [f32; 3])> {
 
 /// The lighting's inputs as the frame has them.
 pub(super) fn lighting_inputs() -> EeGfxLightingInputs {
-    let (fog, sun, fade) = light_reads();
     with_env(|e| EeGfxLightingInputs {
-        light_fade: fade,
-        fog_color: color(fog),
+        light_fade: e.fade.light_fade,
+        fog_color: color(e.fog),
         orthographic: super::orthographic(),
         unit_lighting: *super::records::at_head_mut::<bool>(super::global_objects::gUnitLighting.0 as P, 0),
         rear_clipping: rear_clipping(game_viewport()),
         zoom_lock: *super::records::at_head_mut::<f32>(super::global_objects::gZoomLock.0 as P, 0),
-        prelit: color(e.prelit_color),
-        dim_prelit: color(e.dim_prelit_color),
-        cloud: color(e.color54),
-        terrain_ambient: color(e.terrain_ambient_color),
-        terrain_light: color(e.terrain_light_color),
-        unit_ambient: color(e.unit_ambient_color),
-        unit_light: color(e.unit_light_color),
-        terrain_ambient_intensity: e.terrain_ambient_intensity,
-        terrain_light_intensity: e.terrain_light_intensity,
-        unit_ambient_intensity: e.unit_ambient_intensity,
-        unit_light_intensity: e.unit_light_intensity,
-        sun,
+        prelit: color(e.env.prelit_color),
+        dim_prelit: color(e.env.dim_prelit_color),
+        cloud: color(e.env.color54),
+        terrain_ambient: color(e.env.terrain_ambient_color),
+        terrain_light: color(e.env.terrain_light_color),
+        unit_ambient: color(e.env.unit_ambient_color),
+        unit_light: color(e.env.unit_light_color),
+        terrain_ambient_intensity: e.env.terrain_ambient_intensity,
+        terrain_light_intensity: e.env.terrain_light_intensity,
+        unit_ambient_intensity: e.env.unit_ambient_intensity,
+        unit_light_intensity: e.env.unit_light_intensity,
+        sun: e.sun,
     })
 }
 
@@ -964,7 +975,7 @@ fn ground_z(point: [f32; 3]) -> f32 {
 /// The fill's frame (EEFillFrame): the frame state and the render globals.
 fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
     let (picked, picked_count) = with_pools(|p| (p.picked.as_ptr(), p.picked.len()));
-    let sea_level = with_env(|e| e.sea_level);
+    let sea_level = with_env(|e| e.env.sea_level);
     EeGfxFillFrame {
         yaw: info.yaw,
         free_camera: crate::gamecpp::globals::get!(gFreeCamera),
@@ -984,8 +995,8 @@ fn fill_frame(info: &FrameInfo) -> EeGfxFillFrame {
 }
 
 /// A unit's opacity this frame (EERenderObject::GetUnitOpacity, the C++'s); whether it is drawn translucent.
-fn unit_opacity(unit: P, opacity: *mut f32) -> bool {
-    let show_hidden = with_env(|e| e.show_hidden_units);
+fn unit_opacity(unit: P, opacity: &mut f32) -> bool {
+    let show_hidden = with_env(|e| e.env.show_hidden_units);
     super::ro_units::unit_opacity(unit, show_hidden, opacity)
 }
 
@@ -1663,13 +1674,29 @@ impl Fnv {
 
 /// EERenderObject::FillUnit et al. are FillRenderLists' own; the scene's pieces the C++ still names.
 pub fn ee_gamecpp_ro_light_fade(down: bool, frames: u32) {
-    scene::start_fade(scene_fade(), down, frames as u32)
+    with_env(|e| scene::start_fade(&mut e.fade, down, frames))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::mem::{offset_of, size_of};
+
+    #[test]
+    fn resetting_scene_restarts_lighting_but_preserves_the_bar_clear_flag() {
+        let mut state = SceneEnvironment::default();
+        assert_eq!(state.ambient, RO_WHITE);
+        assert_eq!(state.fog, RO_WHITE);
+        scene::start_fade(&mut state.fade, true, 4);
+        scene::step(&mut state.fade, 2.0, 1.0);
+        assert_eq!(state.fade.light_fade, 0.5);
+        state.fade.bars_cleared = true;
+        state.reset_scene();
+        assert!(state.fade.bars_cleared);
+        assert_eq!(state.fade.light_fade, 1.0);
+        assert_eq!(state.ambient, [0.663, 0.784, 1.0]);
+        assert_eq!(state.env.time_of_day, -100.0);
+    }
 
     #[test]
     fn the_environment_mirrors_the_render_environment() {

@@ -474,12 +474,13 @@ pub(crate) fn media_load(media: P, load: bool) {
 
 /// `fprintf` of one line the Rust side formatted.
 pub(crate) fn print(file: P, line: &[u8]) {
-    extern "C" {
-        fn fwrite(buffer: *const c_void, size: usize, count: usize, stream: *mut c_void) -> usize;
+    if file == 0 {
+        return;
     }
-    let line = &line[..line.iter().position(|&b| b == 0).unwrap_or(line.len())];
-    // SAFETY: the caller's live, `FOpen`ed spec (its stdio stream); the bytes are live
-    unsafe { fwrite(line.as_ptr().cast(), 1, line.len(), (*(file as *const ee_base::fs::spec::EeFsSpec)).stream) };
+    let file = CppFile(file as *mut c_void);
+    let stream = file.as_file().as_spec().stream;
+    let text = line.split(|&byte| byte == 0).next().unwrap_or_default();
+    crate::gamecpp::fwrite_bytes(stream as P, text);
 }
 
 /// `UIsNone32`: the sound manager's "none".

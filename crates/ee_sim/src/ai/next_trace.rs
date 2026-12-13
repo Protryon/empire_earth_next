@@ -625,7 +625,7 @@ pub fn ee_ai_trace_profile(player: u32, time: u32, microseconds: i64) {
     });
     if let Some(line) = line {
         let c = cstr(line.as_bytes());
-        host(EE_AI_NEXT_HOST_DEBUG_OUT, CpHandle::NULL, c.as_ptr() as i64, 0, 0);
+        debug_out(&c);
     }
 }
 
@@ -742,7 +742,7 @@ pub fn ee_ai_trace_hash(time: u32) {
         ee_ai_out_of_synch_checksum()
     );
     let c = cstr(line.as_bytes());
-    host(EE_AI_NEXT_HOST_DEBUG_OUT, CpHandle::NULL, c.as_ptr() as i64, 0, 0);
+    debug_out(&c);
 }
 
 #[cfg(test)]

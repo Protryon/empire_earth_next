@@ -487,11 +487,19 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut model.m);
-    s.ab(EE_UNITS_UC_TAGS_SCALE, tags, addr(&mut model.m) as i64);
+    s.h.uc_typed(UcTypedOp::ScaleTags { class, unit, list: tags, from_stats: false, matrix: &mut model });
     let mut i = 0i64;
     while (i as u64) < s.a(EE_UNITS_UC_TAGS_SIZE, tags) as u64 {
         let mut location = [0.0f32; 3];
-        s.point(EE_UNITS_UC_TAG_POINT_AT, tags, i, addr(&mut model.m) as i64, &mut location);
+        s.h.uc_typed(UcTypedOp::ProjectedTag {
+            class,
+            unit,
+            list: tags,
+            index: i as usize,
+            cargo: None,
+            matrix: &model,
+            out: &mut location,
+        });
         let y = floor(location[1]);
         let x = floor(location[0]);
         let tile = s.abc(EE_UNITS_UC_GET_TILE, 0, i64::from(x), i64::from(y)) as u64;

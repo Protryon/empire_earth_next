@@ -760,8 +760,13 @@ fn chained_launch<H: UcCreateRust + ?Sized>(
         h.uc(EE_UNITS_UC_TAG_CHAIN, class, unit, 0, addr(input) as i64, i64::from(index), &mut [0.0; 4]);
     }
     let chain = h.chain(class, unit, input.chain);
-    let mut out = launch(input, &chain);
-    h.uc(EE_UNITS_UC_CHAIN_CAPTURE, class, unit, tag, addr(input) as i64, addr(&mut out) as i64, &mut [0.0; 4]);
+    let out = launch(input, &chain);
+    h.capture_formula(crate::combat::captured::UnitCapture::Launch {
+        tag: tag as u32,
+        input,
+        chain: &chain,
+        output: &out,
+    });
     out
 }
 

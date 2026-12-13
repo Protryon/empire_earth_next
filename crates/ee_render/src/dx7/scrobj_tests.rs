@@ -261,11 +261,11 @@ fn clear_and_copy_scale_the_logical_rectangles() {
     let (a, b) = (new_surface(60, 1), new_surface(61, 1));
     test_surface(a).logical = (0, 0, 1); // 2x pixels
     test_surface(b).logical = (4, 2, 0); // an explicit 4 x 2 logical size over 8 x 4 pixels
-    let r = [3.0f32, 1.0, 2.0, 0.5]; // GERectangle: bottom, left, right, top
+    let r = ee_base::math::types::GeRectangle { bottom: 3.0, left: 1.0, right: 2.0, top: 0.5 };
     unsafe {
-        EeDx7Surface::clear(obj(a), &mut gx, &mut h, r.as_ptr(), [1.0, 0.0, 0.0], 1.0);
-        EeDx7Surface::clear(obj(a), &mut gx, &mut h, core::ptr::null(), [0.0, 0.0, 1.0], 1.0);
-        EeDx7Surface::copy_to(obj(a), &mut gx, &mut h, b, r.as_ptr(), r.as_ptr(), true);
+        EeDx7Surface::clear(obj(a), &mut gx, &mut h, Some(r), [1.0, 0.0, 0.0], 1.0);
+        EeDx7Surface::clear(obj(a), &mut gx, &mut h, None, [0.0, 0.0, 1.0], 1.0);
+        EeDx7Surface::copy_to(obj(a), &mut gx, &mut h, b, r, r, true);
         (&mut *obj(a)).set_transparency_color(&mut gx, [0.0, 1.0, 0.0]);
     }
     assert_eq!(unsafe { (*obj(a)).transparency }, [0.0, 1.0, 0.0]);
@@ -313,21 +313,29 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
     let before = scrobj::screen_count();
     unsafe { EeDx7Screen::start(p, &mut gx, &mut h) };
     let s = unsafe { &*p };
-    assert_eq!(s.modes.len(), 3);
+    assert_eq!(s.mode_count(), 3);
     assert_eq!(s.current_mode, 2);
+    assert_eq!(s.current_video_mode(), s.video_mode(2));
+    assert_eq!(s.video_mode(1).mWidth, 800);
+    assert_eq!(s.video_mode(u32::MAX), VideoMode::default());
     assert_eq!(unsafe { &*(s.name as *const String) }, "primary");
     // the probe window failed: no 32-bit support, nothing else asked
     assert!(!s.device32 && !s.texture32 && s.attached_to_desktop && !s.shares_primary);
     assert!(scrobj::screen_count() > before);
-    assert_eq!(unsafe { (&mut *p).desktop_rectangle()[0] }, 768.0);
-    assert_eq!(unsafe { (&mut *p).desktop_rectangle()[2] }, 1024.0);
+    // SAFETY: the test owns this live screen through destroy below.
+    let screen = unsafe { &mut *p };
+    assert_eq!(screen.desktop_rectangle()[0], 768.0);
+    assert_eq!(screen.desktop_rectangle()[2], 1024.0);
+    // A stale index cannot mutate the selected mode or index beyond the device list.
+    assert_eq!(screen.set_mode(&mut gx, &mut h, 3), K_FAILED);
+    assert_eq!(screen.current_mode, 2);
     // SetMode does nothing windowed; full screen it records the index even when the mode change fails
-    assert_eq!(unsafe { (&mut *p).set_mode(&mut gx, &mut h, 0) }, K_OK);
-    assert_eq!(unsafe { (*p).current_mode }, 2);
-    unsafe { (*p).full_screen = true };
+    assert_eq!(screen.set_mode(&mut gx, &mut h, 0), K_OK);
+    assert_eq!(screen.current_mode, 2);
+    screen.full_screen = true;
     gx.queue("set_mode", &[GXERR_SURFACELOST]);
-    assert_eq!(unsafe { (&mut *p).set_mode(&mut gx, &mut h, 1) }, K_NATIVE);
-    assert_eq!(unsafe { (*p).current_mode }, 1);
+    assert_eq!(screen.set_mode(&mut gx, &mut h, 1), K_NATIVE);
+    assert_eq!(screen.current_mode, 1);
     unsafe { EeDx7Screen::destroy(p, &mut gx) };
     assert!(!(0..scrobj::screen_count()).any(|i| scrobj::screen_at(i) == owner));
     assert_eq!(gx.log.borrow().last().map(String::as_str), Some("dd_release 3"));

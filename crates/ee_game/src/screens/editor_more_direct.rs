@@ -143,7 +143,11 @@ fn editor_quick_action(load: bool) -> usize {
     super::str_direct::scenario_extension(super::game_cpp::EeScreensShimOut::of(&mut extension));
     crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_EDITOR_QUICK, |owner| {
         owner.name.assign_bytes(&extension);
-        owner.fields.mIsLoad = load;
+        if load {
+            owner.fields.mIsLoad = true;
+        } else {
+            super::editor_seax::prepare_quick_save(&mut owner.fields);
+        }
     }) as usize
 }
 

@@ -58,6 +58,19 @@ fn no_exiting_unit_releases_nothing() {
 }
 
 #[test]
+fn a_release_uses_the_passenger_frame_and_the_projected_height() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UCB_EXITING_ID, 12)
+        .answer(EE_UNITS_UC_TAG_LIST, 42)
+        .answer(EE_UNITS_UCB_FIND_PASSENGER, 70)
+        .float(EE_UNITS_UCB_TAG0_POINT, [4.0, 5.0, 2.75, 0.0]);
+    release_unit(&mut h, 1, 2);
+    assert!(h.at(EE_UNITS_UCB_TAGS_SCALE_STATS) < h.at(EE_UNITS_UCB_TAG0_POINT));
+    assert_eq!(h.args(EE_UNITS_UCB_TAG0_POINT), [(42, 70, 0)]);
+    assert_eq!(h.floats_of(EE_UNITS_UCB_SET_CARGO_SCALE)[0][0], 2.75);
+}
+
+#[test]
 fn a_released_unit_without_goals_goes_back_in() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UCB_EXITING_ID, 12)

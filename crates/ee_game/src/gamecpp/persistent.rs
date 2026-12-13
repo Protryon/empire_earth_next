@@ -74,9 +74,8 @@ impl Pf {
         self.f().read_bool(Self::mut_ref(v)) as i64
     }
     /// `Read(char*, length, read)`: the result and the count read
-    pub fn read_chars(self, out: *mut u8, len: u32) -> (i64, u32) {
-        // SAFETY: `out` is valid for `len` bytes (the callers' contract)
-        let (r, n) = self.f().read_text(super::slice_from_raw_mut(out, len as usize));
+    pub fn read_chars(self, out: &mut [u8]) -> (i64, u32) {
+        let (r, n) = self.f().read_text(out);
         (r as i64, n)
     }
     /// `Write(const unsigned long&)` (4 bytes)
@@ -348,7 +347,7 @@ fn seed_io(p: *mut c_void, file: *mut c_void, save: bool) -> i32 {
     let (r, n) = if save {
         f.write_chars_count(&bytes)
     } else {
-        let (r, read) = f.read_chars(bytes.as_mut_ptr(), 4);
+        let (r, read) = f.read_chars(&mut bytes);
         chunk.value = u32::from_le_bytes(bytes);
         (r, read)
     };

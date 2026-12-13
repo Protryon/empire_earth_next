@@ -35,6 +35,18 @@ pub struct EeGamecppVideoMode {
     pub pixel_format: u32,
 }
 
+impl From<ee_render::dx7::screen::VideoMode> for EeGamecppVideoMode {
+    fn from(mode: ee_render::dx7::screen::VideoMode) -> Self {
+        Self {
+            width: mode.mWidth,
+            height: mode.mHeight,
+            refresh_rate: mode.mRefreshRate,
+            bit_count: mode.mBitCount,
+            pixel_format: mode.mPixelFormat,
+        }
+    }
+}
+
 fn c_text(t: P) -> Vec<u8> {
     if t == 0 {
         return Vec::new();

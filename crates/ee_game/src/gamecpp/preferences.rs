@@ -11,6 +11,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::{c_void, CStr};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::app::game_options::EeAppOptionsFields;
 use crate::app::settings::{
@@ -253,6 +254,18 @@ pub fn ee_gamecpp_prefs_apply_port(settings: *mut c_void) {
     sys::output_device(s.mAudioDevice.as_ptr());
 }
 
+/// Focus callbacks may run while the settings form is being edited. Only
+/// apply the persisted value or the value committed by the settings host.
+static MUTE_IN_BACKGROUND: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn publish_background_audio(settings: &EeAppSettingsFields) {
+    MUTE_IN_BACKGROUND.store(settings.mMuteInBackground, Ordering::Relaxed);
+}
+
+pub(crate) fn mute_in_background() -> bool {
+    MUTE_IN_BACKGROUND.load(Ordering::Relaxed)
+}
+
 /// `EEGamePreferences::Load` but its full-screen line: every setting read from config.yaml (the default written
 /// for each missing value; no blood in Korean), the settings that are not stored, the port's switches, then the
 /// game options -> their result.
@@ -262,8 +275,11 @@ pub fn ee_gamecpp_prefs_load(prefs: *mut c_void) -> i32 {
     read_settings(s, false);
     let korean = !ee_gamecpp_prefs_is_not_korean();
     let d = *fields(defaults);
-    if settings::after_load(fields(s), &d, korean) {
-        let resolution = fields(s).mTextureResolution;
+    let loaded = fields(s);
+    let changed = settings::after_load(loaded, &d, korean);
+    publish_background_audio(loaded);
+    if changed {
+        let resolution = loaded.mTextureResolution;
         super::plat_config_set_int(c"graphics".as_ptr(), c"texture_resolution".as_ptr(), resolution as i32);
     }
     let kept = [

@@ -39,7 +39,9 @@ pub(crate) fn ref_mut<'a, T>(ptr: *mut T) -> &'a mut T {
 
 /// Borrows a live typed raw pointer as `&T` (type inferred from `ptr`).
 pub(crate) fn ref_of<'a, T>(ptr: *const T) -> &'a T {
-    at_head_mut(ptr as P, 0)
+    // SAFETY: the caller supplies a live, aligned record for the read.
+    // Other readers may hold shared borrows of the same record.
+    unsafe { &*ptr }
 }
 
 /// Acquires a `WorldRead` token on a thread that already holds the world lock (or on the simulation thread).
@@ -620,19 +622,14 @@ pub fn settings<'a>() -> &'a mut crate::app::settings::EeAppSettingsFields {
     at_head_mut(super::global_objects::settings() as P, 0)
 }
 
-/// `EEGamePreferences::sDefaultSettings` (read only).
-pub fn default_settings() -> *mut crate::app::settings::EeAppSettingsFields {
-    super::preferences::default_settings_object() as *mut crate::app::settings::EeAppSettingsFields
-}
-
 /// The world's `RTSWorld` record (`w`: `&gWorld`; ee_sim records.rs).
 pub fn world_rts<'a>(w: P) -> &'a mut ee_sim::records::EeRtsWorldFields {
-    &mut at_head_mut::<super::global_objects::WorldM>(w, 0).rts
+    at_head_mut(w, std::mem::offset_of!(super::global_objects::WorldM, rts))
 }
 
 /// The world's `EEWorld` record.
 pub fn world<'a>(w: P) -> &'a mut ee_sim::records::EeWorldFields {
-    &mut at_head_mut::<super::global_objects::WorldM>(w, 0).fields
+    at_head_mut(w, std::mem::offset_of!(super::global_objects::WorldM, fields))
 }
 
 /// `w->mPlayers[i]` (0 for an empty slot).
@@ -700,11 +697,10 @@ mod tests {
     #[test]
     fn g_world_is_the_global_world_storage() {
         assert_eq!(g_world(), super::super::global_objects::gWorld.as_mut_ptr() as P);
-        // SAFETY: a plain WorldM (pointers, numbers): all zeroes is valid
-        let mut fake: super::super::global_objects::WorldM = unsafe { core::mem::zeroed() };
-        let base = &mut fake as *mut _ as P;
-        world_rts(base).mNumPlayers = 5;
-        assert_eq!(fake.rts.mNumPlayers, 5);
+        assert_eq!(std::mem::offset_of!(super::super::global_objects::WorldM, rts), 0);
+        let mut rts = ee_sim::records::EeRtsWorldFields::default();
+        world_rts(std::ptr::from_mut(&mut rts) as P).mNumPlayers = 5;
+        assert_eq!(rts.mNumPlayers, 5);
     }
 }
 

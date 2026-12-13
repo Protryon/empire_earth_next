@@ -496,7 +496,7 @@ pub mod game {
     }
 
     /// Safe handle-based entry point for [`dispatch`].
-    pub(crate) fn call(row: usize, objs: [u64; 3], args: [i64; 2], f: Option<&mut [f32; 3]>) -> i64 {
+    pub fn call(row: usize, objs: [u64; 3], args: [i64; 2], f: Option<&mut [f32; 3]>) -> i64 {
         dispatch(&mut GameD, row, objs[0], objs[1], objs[2], args[0], args[1], f)
     }
 

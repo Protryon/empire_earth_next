@@ -325,6 +325,50 @@ fn record<I: CaptureBytes, O: CaptureBytes>(name: &[u8; 4], input: &I, output: &
     capture::commit(u32::from_le_bytes(*name), &payload(&i, &[], &o));
 }
 
+/// The unit formulas keep their native inputs alive until capture completes.
+/// Recording is optional, so no byte buffers are built in normal gameplay.
+pub enum UnitCapture<'a> {
+    Launch {
+        tag: u32,
+        input: &'a launch::EeCombatLaunchIn,
+        chain: &'a [[f32; 16]],
+        output: &'a launch::EeCombatLaunchOut,
+    },
+    Impact {
+        water: bool,
+        input: &'a impact::EeCombatImpactIn,
+        output: &'a impact::EeCombatImpactOut,
+    },
+    CanConvert {
+        input: &'a decide::EeCombatCanConvertIn,
+        output: &'a decide::EeCombatCanConvertOut,
+    },
+}
+
+impl UnitCapture<'_> {
+    fn encode(self) -> (u32, Vec<u8>) {
+        match self {
+            Self::Launch { tag, input, chain, output } => {
+                (tag, payload(&bytes_of(input), &slice_bytes(chain), &bytes_of(output)))
+            }
+            Self::Impact { water, input, output } => {
+                let tag = if water { *b"CBWI" } else { *b"CBGI" };
+                (u32::from_le_bytes(tag), payload(&bytes_of(input), &[], &bytes_of(output)))
+            }
+            Self::CanConvert { input, output } => {
+                (u32::from_le_bytes(*b"CBCN"), payload(&bytes_of(input), &[], &bytes_of(output)))
+            }
+        }
+    }
+
+    pub(crate) fn commit(self) {
+        if capture::ee_app_capture_active() {
+            let (tag, bytes) = self.encode();
+            capture::commit(tag, &bytes);
+        }
+    }
+}
+
 /// `EECombatCapture(tag, input, output)`: one record of two plain values, when the capture is on.
 pub fn ee_combat_capture(tag: u32, input: &[u8], output: &[u8]) {
     if !capture::ee_app_capture_active() {
@@ -461,6 +505,33 @@ pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unit_records_preserve_tag_and_inline_chain_position() {
+        let input = launch::EeCombatLaunchIn { chain: 1, ..Default::default() };
+        let output = launch::EeCombatLaunchOut { index: -1, ..Default::default() };
+        let chain = [[-1.25; 16]];
+        let (tag, bytes) =
+            UnitCapture::Launch { tag: u32::from_le_bytes(*b"CBLS"), input: &input, chain: &chain, output: &output }
+                .encode();
+        assert_eq!(tag.to_le_bytes(), *b"CBLS");
+        let offset = std::mem::size_of_val(&input);
+        assert_eq!(&bytes[offset - 4..offset], &1_i32.to_le_bytes());
+        assert_eq!(&bytes[offset..offset + 64], (-1.25_f32).to_le_bytes().repeat(16));
+        assert_eq!(&bytes[offset + 64..offset + 68], &(-1_i32).to_le_bytes());
+        for (water, name) in [(true, b"CBWI"), (false, b"CBGI")] {
+            let i = impact::EeCombatImpactIn::default();
+            let o = impact::EeCombatImpactOut::default();
+            let (tag, bytes) = UnitCapture::Impact { water, input: &i, output: &o }.encode();
+            assert_eq!(tag.to_le_bytes(), *name);
+            assert_eq!(bytes, crate::combat::capture::encode(name, &i, &o)[8..]);
+        }
+        let i = decide::EeCombatCanConvertIn::default();
+        let o = decide::EeCombatCanConvertOut::default();
+        let (tag, bytes) = UnitCapture::CanConvert { input: &i, output: &o }.encode();
+        assert_eq!(tag.to_le_bytes(), *b"CBCN");
+        assert_eq!(bytes, crate::combat::capture::encode(b"CBCN", &i, &o)[8..]);
+    }
 
     #[test]
     fn the_payload_is_input_chain_output() {

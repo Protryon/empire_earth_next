@@ -20,10 +20,7 @@ use ee_sim::units::rust_goal::{
     run_goal, EeUnitsGoalContext, EeUnitsGoalHost, EeUnitsGoalIo, EE_UNITS_GOAL_DEBUG_LINE, EE_UNITS_GOAL_DUMP,
     EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME,
 };
-use ee_sim::units::script::{
-    EE_UNITS_SCRIPT_H_CLOSE, EE_UNITS_SCRIPT_H_DELETE, EE_UNITS_SCRIPT_H_FIND, EE_UNITS_SCRIPT_H_GET_LENGTH,
-    EE_UNITS_SCRIPT_H_NAME, EE_UNITS_SCRIPT_H_OPEN, EE_UNITS_SCRIPT_H_READ,
-};
+use ee_sim::units::script::{read_script, ScriptFile};
 use ee_sim::units::uh_body::{EE_UNITS_UH_TILE_DOPPELGANGERS, EE_UNITS_UH_TILE_DOPPELGANGER_UNIT};
 
 use crate::gamecpp::global_objects as gobj;
@@ -58,64 +55,43 @@ fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
     }
 }
 
-thread_local! {
-    static SCRIPT_NAME: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+struct UnitScript(*mut EeFsSpec);
+impl ScriptFile for UnitScript {
+    fn find(&mut self, name: &[u8]) -> bool {
+        let mut fs_name = EeFsString::from_bytes(name);
+        let path = rec::at_head_mut::<EeFsPath>(super::cppobj_counted::<EeFsPath>(g::get!(gDataPath) as usize) as P, 0);
+        let mut dir = TempSpec::startup();
+        let result = path.find_file(&fs_name, &mut self.0, &mut dir.0);
+        wstr::free_fs_str(&mut fs_name);
+        result == 0 && !self.0.is_null()
+    }
+    fn open(&mut self) -> bool {
+        CppFile(self.0.cast()).open(FILE_ACCESS_READ) == 0
+    }
+    fn length(&self) -> u32 {
+        let mut len = 0;
+        CppFile(self.0.cast()).length(&mut len);
+        len
+    }
+    fn read_bytes(&mut self, bytes: &mut [u8]) {
+        CppFile(self.0.cast()).as_file_mut().read_bytes(bytes);
+    }
+    fn close(&mut self) {
+        let file = std::mem::replace(&mut self.0, std::ptr::null_mut());
+        if !file.is_null() {
+            CppFile(file.cast()).close();
+            ee_base::fs::path_obj::delete_found_file_handle(file as usize);
+        }
+    }
+}
+impl Drop for UnitScript {
+    fn drop(&mut self) {
+        self.close();
+    }
 }
 
-/// `ee_units_cls_cond_host`: the unit AI script file's read (was `EEUnitAI.cpp`).
-/// cbindgen:ignore
-pub fn cls_cond_host(op: i32, a: u64, b: u64, c: i64, d: i64) -> i64 {
-    match op {
-        EE_UNITS_SCRIPT_H_NAME => {
-            let bytes = super::slice_from_raw(core::ptr::with_exposed_provenance::<u8>(a as usize), b as usize);
-            SCRIPT_NAME.with(|s| {
-                let mut v = s.borrow_mut();
-                v.clear();
-                v.extend_from_slice(bytes);
-            });
-            0
-        }
-        EE_UNITS_SCRIPT_H_FIND => SCRIPT_NAME.with(|s| {
-            let name = s.borrow();
-            let mut full = Vec::with_capacity(16 + name.len() + 4);
-            full.extend_from_slice(b"Unit AI Scripts\\");
-            full.extend_from_slice(&name);
-            full.extend_from_slice(b".tai");
-            let mut fs_name = EeFsString::from_bytes(&full);
-            let path =
-                rec::at_head_mut::<EeFsPath>(super::cppobj_counted::<EeFsPath>(g::get!(gDataPath) as usize) as P, 0);
-            let mut dir = TempSpec::startup();
-            let r = path.find_file(&fs_name, rec::at_head_mut::<*mut EeFsSpec>(a as usize, 0), &mut dir.0) as i64;
-            wstr::free_fs_str(&mut fs_name);
-            r
-        }),
-        EE_UNITS_SCRIPT_H_OPEN => {
-            CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).open(FILE_ACCESS_READ) as i64
-        }
-        EE_UNITS_SCRIPT_H_GET_LENGTH => {
-            CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).length(rec::at_head_mut::<u32>(b as usize, 0));
-            0
-        }
-        EE_UNITS_SCRIPT_H_READ => {
-            let buf =
-                super::slice_from_raw_mut(core::ptr::with_exposed_provenance_mut::<u8>(b as usize), c as u32 as usize);
-            let (_, got) = CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).as_file_mut().read_bytes(buf);
-            if let Some(n) = got {
-                *rec::at_head_mut::<u32>(d as usize, 0) = n;
-            }
-            0
-        }
-        EE_UNITS_SCRIPT_H_CLOSE => {
-            CppFile(core::ptr::with_exposed_provenance_mut(a as usize)).close();
-            0
-        }
-        EE_UNITS_SCRIPT_H_DELETE => {
-            #[cfg(not(test))]
-            crate::screens::fs_direct::spec_delete(a as usize);
-            0
-        }
-        _ => 0,
-    }
+pub fn load_unit_script(name: &[u8]) -> Option<Vec<u8>> {
+    read_script(&mut UnitScript(std::ptr::null_mut()), name)
 }
 
 /// `WonderStartedChat`: notice of another player's wonder in the chat log.
@@ -334,7 +310,7 @@ pub fn uu_host_sound_view(which: i32, location: Option<&[f32; 3]>, out_values: O
             0.0
         }
         EE_UNITS_UU_SOUND_Y_CLIP => rec::ref_of(crate::gamecpp::rast::game_viewport()).y_clipping_plane,
-        EE_UNITS_UU_SOUND_ZOOM => rec::ref_of(crate::gamecpp::camera_io::fields()).mZoom,
+        EE_UNITS_UU_SOUND_ZOOM => crate::gamecpp::camera_io::zoom(),
         _ => 0.0,
     }
 }
@@ -369,20 +345,19 @@ pub fn uu_host_world(which: i32, a: u64, b: u64, _c: u64, _x: i32, _y: i32, _f: 
 /// `ee_units_upgrade_host` (was `EEUnitClass.cpp`).
 /// cbindgen:ignore
 pub fn upgrade_host(op: i32) -> i32 {
+    use ee_base::ts::safe::OwnedSection;
     use ee_sim::units::upgrade_media::{
         EE_UNITS_UPGRADE_OP_DATABASE_ENTER, EE_UNITS_UPGRADE_OP_DATABASE_LEAVE, EE_UNITS_UPGRADE_OP_UPGRADE_ENTER,
         EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE,
     };
-    static DB_LOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    static UPG_LOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let lock = |cell: &std::sync::OnceLock<usize>| {
-        crate::gamecpp::ts_section(*cell.get_or_init(|| ee_base::ts::ee_ts_section_new() as usize))
-    };
+    use std::sync::LazyLock;
+    static DB_LOCK: LazyLock<OwnedSection> = LazyLock::new(OwnedSection::default);
+    static UPG_LOCK: LazyLock<OwnedSection> = LazyLock::new(OwnedSection::default);
     match op {
-        EE_UNITS_UPGRADE_OP_DATABASE_ENTER => lock(&DB_LOCK).enter(&ee_base::ts::PlatHost),
-        EE_UNITS_UPGRADE_OP_DATABASE_LEAVE => lock(&DB_LOCK).leave(&ee_base::ts::PlatHost),
-        EE_UNITS_UPGRADE_OP_UPGRADE_ENTER => lock(&UPG_LOCK).enter(&ee_base::ts::PlatHost),
-        EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE => lock(&UPG_LOCK).leave(&ee_base::ts::PlatHost),
+        EE_UNITS_UPGRADE_OP_DATABASE_ENTER => DB_LOCK.enter(),
+        EE_UNITS_UPGRADE_OP_DATABASE_LEAVE => DB_LOCK.leave(),
+        EE_UNITS_UPGRADE_OP_UPGRADE_ENTER => UPG_LOCK.enter(),
+        EE_UNITS_UPGRADE_OP_UPGRADE_LEAVE => UPG_LOCK.leave(),
         _ => {}
     }
     0

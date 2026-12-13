@@ -205,8 +205,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if kl == 0 {
                     return Some(0);
                 }
-                // SAFETY: kl is a live EECalamityClass*
-                (*rec::kl_fields(kl)).mClassEnum as u32 as i64
+                gc::calamity_objects::calamity_class_fields(kl as u64).map_or(0, |class| class.mClassEnum as u32 as i64)
             }
             Op::FxCalamityTimeAlive => {
                 let m = gc::calamity_objects::calamity_manager();
@@ -352,13 +351,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if c.h == 0 {
                     return Some(0);
                 }
-                let queues = ee_sim::units::goals::unit_queues(c.h);
-                if queues.is_empty() {
-                    0
-                } else {
-                    // SAFETY: live goal queue of c.h
-                    (*queues[0]).goals.last().map_or(0, |&goal| goal as i64)
-                }
+                rec::try_with_unit(c.h as usize, |u| {
+                    u.owned_goal_queue(0).and_then(|q| q.goals.last()).copied().unwrap_or(0) as i64
+                })
+                .unwrap_or(0)
             }
             Op::FxScreenCount => {
                 if gc::globals::get!(gRasterizer).is_null() {
@@ -528,22 +524,13 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                     .flatten()
                     .map_or(0, |id| rec::unit_handle_opt(Some(id)) as i64)
             }
-            Op::FxCalamityClassEnum => {
-                if c.h == 0 {
-                    return Some(0);
+            Op::FxCalamityClassEnum | Op::FxCalamityClassTarget => {
+                let Some(class) = gc::calamity_objects::calamity_class_fields(c.h) else { return Some(0) };
+                if matches!(c.op, Op::FxCalamityClassEnum) {
+                    class.mClassEnum as u32 as i64
+                } else {
+                    ee_sim::tech::calamity_class::ee_calamity_class_target_kind(class.mClassEnum) as i32 as i64
                 }
-                // SAFETY: c.h is a live EECalamityClass*
-                (*rec::kl_fields(c.h as usize)).mClassEnum as u32 as i64
-            }
-            Op::FxCalamityClassTarget => {
-                if c.h == 0 {
-                    return Some(0);
-                }
-                // SAFETY: c.h is a live EECalamityClass*
-                let kind = { (*rec::kl_fields(c.h as usize)).mClassEnum };
-                #[allow(clippy::unnecessary_cast)]
-                let target = ee_sim::tech::calamity_class::ee_calamity_class_target_kind(kind as i32);
-                target as i32 as i64
             }
             Op::FxLobbyOpen => i64::from(crate::won_glue::ee_app_won_lobby_state(0)),
             _ => return None,
@@ -645,7 +632,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
             O::DmCxAffectingUnitId => {
                 let Some(effect) = unit_effect(p, a[0], true) else { return Some(0) };
-                let unit = crate::screens::area_effect_obj::fields(effect).mUnit as usize;
+                let unit = ee_sim::ids::AreaOwnerHandle::opt_raw(crate::screens::area_effect_obj::fields(effect).mUnit);
                 rec::try_with_unit(unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(0)
             }
             O::PlayerSetStance => {
@@ -701,12 +688,7 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     return Some(-1);
                 }
                 let cl = rec::cal_links(p).mClass as usize;
-                if cl != 0 {
-                    // SAFETY: cl is a live EECalamityClass*
-                    (*rec::kl_fields(cl)).mClassEnum as i64
-                } else {
-                    -1
-                }
+                gc::calamity_objects::calamity_class_fields(cl as u64).map_or(-1, |class| class.mClassEnum as i64)
             }
             O::DmCalTileX => {
                 if p == 0 {
@@ -764,34 +746,11 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 }
                 rec::try_with_unit(p, |u| u.physical_model.frame as i64).unwrap_or(0)
             }
-            O::DmCxQueues => {
+            O::DmCxQueues | O::DmCxQueueSize | O::DmCxGoal => {
                 if p == 0 {
-                    0
-                } else {
-                    ee_sim::units::goals::unit_queues(p as u64).len() as i32 as i64
-                }
-            }
-            O::DmCxQueueSize => {
-                if p == 0 || a[0] < 0 {
                     return Some(0);
                 }
-                let queues = ee_sim::units::goals::unit_queues(p as u64);
-                let Some(&q) = queues.get(a[0] as usize) else {
-                    return Some(0);
-                };
-                // SAFETY: live goal queue
-                (*q).len() as i64
-            }
-            O::DmCxGoal => {
-                if p == 0 || a[0] < 0 || a[1] < 0 {
-                    return Some(0);
-                }
-                let queues = ee_sim::units::goals::unit_queues(p as u64);
-                let Some(&q) = queues.get(a[0] as usize) else {
-                    return Some(0);
-                };
-                // SAFETY: live goal queue and valid index
-                (*q).goal(a[1] as usize).unwrap_or(0) as i64
+                rec::try_with_unit(p, |u| goal_probe(u, op, a[0], a[1])).unwrap_or(0)
             }
             O::DmCxContactHead => {
                 if p == 0 {
@@ -816,15 +775,24 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                     0
                 }
             }
-            O::DmUnitSize => core::mem::offset_of!(ee_sim::world::unit::Unit, complex) as i64,
-            O::DmCxSize => {
-                (core::mem::offset_of!(ee_sim::world::unit::Unit, physical_model)
-                    + core::mem::size_of::<ee_sim::world::unit::UnitPhysicalModel>()) as i64
-            }
             _ => return None,
         }
     };
     Some(r)
+}
+
+/// A dump reads owned queues in place. No pointer into a unit outlives its arena borrow.
+fn goal_probe(u: &ee_sim::world::unit::Unit, op: EeSimDriverSim, queue: i64, goal: i64) -> i64 {
+    use EeSimDriverSim as O;
+    if op == O::DmCxQueues {
+        return u.goal_queues().len() as i64;
+    }
+    let Some(q) = usize::try_from(queue).ok().and_then(|index| u.owned_goal_queue(index)) else { return 0 };
+    match op {
+        O::DmCxQueueSize => q.len() as i64,
+        O::DmCxGoal => usize::try_from(goal).ok().and_then(|index| q.goal(index)).unwrap_or(0) as i64,
+        _ => 0,
+    }
 }
 
 /// Copy just the effect identity under the unit borrow. The effect store and
@@ -1152,14 +1120,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 |action| action.name.assign_bytes(s.unwrap_or_default()),
             ) as usize as i64,
             O::TerrainColorType => {
-                let t = ee_data::db_tables::terrains().at(a[0] as i32 as u32 as usize)
-                    as *const ee_data::tables::EeDataTerrainFields;
-                if t.is_null() {
-                    0
-                } else {
-                    // SAFETY: valid terrain index
-                    (*t).mColorType as i64
-                }
+                gc::db_media::editor_terrain(a[0] as i32).map_or(0, |terrain| i64::from(terrain.color_type))
             }
             _ => return None,
         }
@@ -1207,6 +1168,24 @@ mod tests {
         assert_eq!(name(0, "a.scn"), b"a.txt");
         assert_eq!(name(0, "ab\0long"), b"abtxt");
         assert_eq!(name(1, "ab\0long"), b"ab");
+    }
+
+    #[test]
+    fn goal_probes_read_only_the_owned_queue_and_valid_index() {
+        use EeSimDriverSim::{DmCxGoal, DmCxQueueSize, DmCxQueues};
+        let mut u = ee_sim::world::unit::Unit::new(true);
+        u.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
+            goals: vec![22, 0, 44],
+            ..Default::default()
+        }));
+        assert_eq!(goal_probe(&u, DmCxQueues, 0, 0), 1);
+        assert_eq!(goal_probe(&u, DmCxQueueSize, 0, 0), 3);
+        assert_eq!(goal_probe(&u, DmCxGoal, 0, 2), 44);
+        for (queue, goal) in [(0, 1), (1, 0), (-1, 0), (0, -1), (0, 3)] {
+            assert_eq!(goal_probe(&u, DmCxGoal, queue, goal), 0);
+        }
+        u.drain_owned_goal_queues();
+        assert_eq!(goal_probe(&u, DmCxQueueSize, 0, 0), 0);
     }
 
     #[test]

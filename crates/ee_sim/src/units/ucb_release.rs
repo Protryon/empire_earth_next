@@ -435,8 +435,22 @@ pub fn release_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         let cargo = s.b(EE_UNITS_UCB_FIND_PASSENGER, i64::from(cargo_id)) as u64;
         if cargo != 0 {
             if points != 0 && s.a(EE_UNITS_UCB_TAGS_EMPTY, points) == 0 {
-                s.ab(EE_UNITS_UCB_TAGS_SCALE_STATS, points, addr(&mut t.m) as i64);
-                s.point(EE_UNITS_UCB_TAG0_POINT, points, cargo as i64, addr(&mut t.m) as i64, &mut position);
+                s.h.uc_typed(UcTypedOp::ScaleTags {
+                    class: s.class,
+                    unit: s.unit,
+                    list: points,
+                    from_stats: true,
+                    matrix: &mut t,
+                });
+                s.h.uc_typed(UcTypedOp::ProjectedTag {
+                    class: s.class,
+                    unit: s.unit,
+                    list: points,
+                    index: 0,
+                    cargo: Some(cargo),
+                    matrix: &t,
+                    out: &mut position,
+                });
             }
             s.with_float(EE_UNITS_UCB_SET_CARGO_SCALE, cargo, position[2]);
         }

@@ -63,6 +63,18 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
+        use crate::combat::captured::UnitCapture;
+        let (op, a, b) = match record {
+            UnitCapture::Launch { tag, .. } => (crate::units::uc_create::EE_UNITS_UC_CHAIN_CAPTURE, u64::from(tag), 0),
+            UnitCapture::Impact { water, .. } => {
+                (crate::units::ucs_impact::EE_UNITS_UCS_CAPTURE_IMPACT, 0, i64::from(water))
+            }
+            UnitCapture::CanConvert { .. } => (crate::units::ucp_people::EE_UNITS_UCP_CAN_CONVERT_CAPTURE, 0, 0),
+        };
+        self.uc(op, 0, 0, a, b, 0, &mut [0.0; 4]);
+    }
+
     fn uc(&mut self, op: i32, _class: u64, _unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         self.log.push((op, a, b, c));
         self.floats_in.push((op, *f));

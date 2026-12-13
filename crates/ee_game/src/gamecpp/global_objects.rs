@@ -317,8 +317,6 @@ ee_refs! {
     gContinentManagerChecksum = gContinentManager + offset_of!(ContinentManagerM, mRecord.checksum),
         "mRecord.checksum";
     gGameStateLoadType = gGameState + offset_of!(GameStateM, mGameOptions.base.mLoadType), "mGameOptions.mLoadType";
-    gGameStateIsMultiplayer = gGameState + offset_of!(GameStateM, mGameOptions.base.mIsMultiplayer),
-        "mGameOptions.mIsMultiplayer";
 }
 
 // ---- the members' addresses, for Rust's direct use (the settings' and options' plain members, strings, lock)
@@ -441,6 +439,10 @@ fn init_game_options(o: &mut GameOptionsM) {
     crate::gamecpp::options::ee_gamecpp_options_init((o as *mut GameOptionsM).cast());
 }
 
+/// The initial rasterizer name shared by startup and Reset to Defaults.
+#[cfg(not(test))]
+pub(crate) const DEFAULT_RASTERIZER_NAME: &str = "Direct3D";
+
 /// Initializes an `EEGameSettings` in place (was `EEGameSettings::EEGameSettings`).
 #[cfg(not(test))]
 fn init_game_settings(s: &mut GameSettingsM) {
@@ -459,7 +461,7 @@ fn init_game_settings(s: &mut GameSettingsM) {
     s.mLastScenarioFile = UStringM::new();
     s.mWonNetPassword = UStringM::new();
     s.base = Default::default();
-    s.mRasterizerName.assign_str("Direct3D");
+    s.mRasterizerName.assign_str(DEFAULT_RASTERIZER_NAME);
 }
 
 /// Constructs all Rust-owned global objects in original link order (was `EE_CONSTRUCT_GLOBAL` in Empire Earth.cpp).
@@ -507,11 +509,8 @@ pub(crate) unsafe fn init_globals() {
     (*st).mChecksum = Box::into_raw(Box::new(ee_base::error::checksum::EeErrorChecksum::new(true)));
     crate::gamecpp::state::ee_gamecpp_state_init(st.cast());
 
-    // gUnitSetManager: empty; gAEManager: Rust Vecs initialized in place.
-    gAEManager
-        .as_mut_ptr()
-        .cast::<ee_sim::tech::area_effect::EeAreaEffectManagerFields>()
-        .write(ee_sim::tech::area_effect::EeAreaEffectManagerFields::default());
+    // The global symbol supplies the legacy manager identity only.
+    crate::screens::ae_direct::reset_manager();
     crate::gamecpp::ambient_io::init_game();
 
     init_uws(gCampaignAOCRoman.as_mut_ptr().cast(), Some(c"AOCRoman"));

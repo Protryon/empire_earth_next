@@ -15,7 +15,7 @@
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use crate::gamecpp::{global_objects, records};
 use crate::screens::form_managers::with_sci_fields;
-use crate::screens::uit_direct::{with_mouse, with_options, with_unit};
+use crate::screens::uit_direct::{sbt_game_resources, with_unit};
 
 // ---- the game options (`GOPT(o)`: the lobby's or the game's; `gWorld.mLobbyOptions`; gGameState's)
 
@@ -45,7 +45,7 @@ pub(crate) fn options_set_difficulty(level: i32) {
 pub(crate) fn world_lobby_single() {
     with_lobby(|o| o.mIsMultiplayer = false)
 }
-/// `gGameState.mGameOptions.mIsMultiplayer = multiplayer` (gGameStateIsMultiplayer is its address).
+/// `gGameState.mGameOptions.mIsMultiplayer = multiplayer`.
 pub(crate) fn sc_game_state_multiplayer(multiplayer: bool) {
     records::g_state_options().mIsMultiplayer = multiplayer;
 }
@@ -109,7 +109,7 @@ pub(crate) fn lo_victory(o: usize) -> bool {
 /// `(uint32_t)EEGetResourceLevel(gWorld.mGameOptions.mResources)->mAmounts[index]` (0 for no level or an index
 /// past the five).
 pub(crate) fn pgs_level(index: u32) -> u32 {
-    let level = with_options(0, |o| o.mResources as i32 as isize as usize);
+    let level = sbt_game_resources() as i32 as isize as usize;
     crate::gamecpp::app_direct::resource_level_amount(level, index as usize) as u32
 }
 
@@ -201,12 +201,7 @@ pub(crate) fn lp_set_b36(p: usize, v: bool) {
 
 /// `gWorld.mCameraControl.mMode` (0 before the camera exists).
 fn camera_mode() -> i32 {
-    let f = crate::gamecpp::camera_io::fields();
-    if f.is_null() {
-        return 0;
-    }
-    // SAFETY: the world's camera's record
-    unsafe { (*f).mMode }
+    crate::gamecpp::camera_io::mode()
 }
 
 pub(crate) fn gv_settings_zoom() -> bool {
@@ -225,7 +220,7 @@ pub(crate) fn gv_camera_mode() -> i32 {
     camera_mode() as i32
 }
 pub(crate) fn sc_cam_freeze(frozen: bool) {
-    with_mouse(|m| m.mIsFrozen = frozen)
+    ee_render::gfx::input_views::set_mouse_frozen(frozen)
 }
 // the world's camera (were EEScreens.cpp's `gWorld.mCameraControl.X()` shims)
 pub(crate) fn sc_mg_set_camera_mode(mode: u32) {
@@ -280,22 +275,22 @@ pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
 // ---- the scenario intro manager's open files (its record's `FSFileSpec*`s) (LLE/UI round 4, fork D)
 
 pub(crate) fn sci_map(m: usize) -> usize {
-    with_sci_fields(m, |f| f.mMap as usize)
+    with_sci_fields(m, |f| f.mMap)
 }
 pub(crate) fn sci_file(m: usize) -> usize {
-    with_sci_fields(m, |f| f.mFile as usize)
+    with_sci_fields(m, |f| f.mFile)
 }
 pub(crate) fn sci_sound(m: usize) -> usize {
-    with_sci_fields(m, |f| f.mSound as usize)
+    with_sci_fields(m, |f| f.mSound)
 }
 pub(crate) fn sci_map_null(m: usize) {
-    with_sci_fields(m, |f| f.mMap = core::ptr::null_mut())
+    with_sci_fields(m, |f| f.mMap = 0)
 }
 pub(crate) fn sci_file_null(m: usize) {
-    with_sci_fields(m, |f| f.mFile = core::ptr::null_mut())
+    with_sci_fields(m, |f| f.mFile = 0)
 }
 pub(crate) fn sci_sound_null(m: usize) {
-    with_sci_fields(m, |f| f.mSound = core::ptr::null_mut())
+    with_sci_fields(m, |f| f.mSound = 0)
 }
 
 // ---- the lead unit's (ee_sim's), called directly (LLE/UI round 4, fork D)
@@ -345,7 +340,7 @@ pub(crate) fn sci_spec_from_sound(m: usize, spec: usize) {
 pub(crate) fn sci_find_file(m: usize, name: crate::screens::game_cpp::EeScreensShimText) -> i64 {
     let mut file = sci_file(m);
     let r = crate::screens::fs_direct::data_find_file(name, crate::screens::game_cpp::EeScreensShimPtrOut(&mut file));
-    with_sci_fields(m, |f| f.mFile = file as *mut _);
+    with_sci_fields(m, |f| f.mFile = file);
     r as i64
 }
 

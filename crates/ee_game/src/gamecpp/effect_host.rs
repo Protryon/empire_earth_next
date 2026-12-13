@@ -306,7 +306,7 @@ pub fn ee_gamecpp_fx_wall_piece(ask: *mut c_void, x: i32, y: i32, z: *mut f32) -
 /// 3x3, following the terrain, coloured by terrain and lighting and blended into textures\Volcano.png near the centre,
 /// and the cone heights from the image's alpha (ee_gfx volcano.rs); the model made and referenced, placed at its
 /// centre, the bounding radius to the cone's top, the texture. The model is built in Rust (the renderer's table).
-pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, heights: *mut f32, count: u32) -> i32 {
+pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points_slice: &mut [Ge3DPoint], heights_slice: &mut [f32]) -> i32 {
     let e = eff(ask);
     let record = head(e).record;
     let height_scale = ee_render::gfx::effect_reads::GraphicEffect(head(e).graphic_effect as P).fields().mSize;
@@ -344,8 +344,6 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points: *mut Ge3DPoint, hei
     let img_side = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
     let image_slice =
         if row < img_side { &[][..] } else { super::slice_from_raw(pixels, row * (img_side - 1) + img_side) };
-    let heights_slice = super::slice_from_raw_mut(heights, count as usize);
-    let points_slice = super::slice_from_raw_mut(points, count as usize);
     ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
     super::gfxops_direct::surface_lock(surface, false);
     super::release_counted(surface);

@@ -3,12 +3,44 @@
 //! an accessor is using it. The owning input and render threads remain responsible
 //! for synchronizing direct writes to the underlying fields.
 
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Arc, Mutex};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
 use crate::ge::viewport::GeViewport;
 use crate::gfx::mouse;
+
+/// Cursor controls shared by the simulation, UI and render threads. Each
+/// value is independent and never publishes access to another record.
+#[derive(Debug, Default)]
+pub struct MouseSignals {
+    pointer: AtomicI32,
+    frozen: AtomicBool,
+    shift: AtomicBool,
+}
+
+impl MouseSignals {
+    pub fn pointer(&self) -> i32 {
+        self.pointer.load(Ordering::Relaxed)
+    }
+    pub fn frozen(&self) -> bool {
+        self.frozen.load(Ordering::Relaxed)
+    }
+    pub fn shift_mode(&self) -> bool {
+        self.shift.load(Ordering::Relaxed)
+    }
+
+    pub fn set_pointer(&self, shape: i32) {
+        self.pointer.store(shape, Ordering::Relaxed);
+    }
+    pub fn set_frozen(&self, frozen: bool) {
+        self.frozen.store(frozen, Ordering::Relaxed);
+    }
+    pub fn set_shift_mode(&self, shift: bool) {
+        self.shift.store(shift, Ordering::Relaxed);
+    }
+}
 
 /// Where the mouse's members are (`&gMouse->mPosition`, ...).
 #[derive(Debug)]
@@ -16,9 +48,8 @@ pub struct EeGfxMouseView {
     pub position: *mut Ge2DPoint,
     pub bounds: *mut GeRectangle,
     pub wheel: *mut i32,
-    pub pointer: *mut i32,
+    pub signals: Arc<MouseSignals>,
     pub overlay: *mut i32,
-    pub frozen: *mut bool,
     pub sensitivity: *mut f32,
 }
 
@@ -85,15 +116,20 @@ pub fn mouse_wheel() -> Option<i32> {
 
 /// `gMouse->mPointer` (the pointer picture: RTSMouse.cpp's and EEMouse.cpp's tables).
 pub fn mouse_pointer() -> Option<i32> {
-    with_mouse(|m| read(m.pointer))
+    with_mouse(|m| m.signals.pointer())
 }
 
 /// `gMouse->mPointer = pointer`.
 pub fn set_mouse_pointer(pointer: i32) {
-    with_mouse(|m| {
-        // SAFETY: the registered (volatile) member
-        unsafe { std::ptr::write_volatile(m.pointer, pointer) };
-    });
+    with_mouse(|m| m.signals.set_pointer(pointer));
+}
+
+pub fn set_mouse_shift_mode(enabled: bool) {
+    with_mouse(|m| m.signals.set_shift_mode(enabled));
+}
+
+pub fn set_mouse_frozen(frozen: bool) {
+    with_mouse(|m| m.signals.set_frozen(frozen));
 }
 
 /// `gMouse->mOverlay`.
@@ -103,7 +139,7 @@ pub fn mouse_overlay() -> Option<i32> {
 
 /// `gMouse->mIsFrozen`.
 pub fn mouse_frozen() -> Option<bool> {
-    with_mouse(|m| read(m.frozen))
+    with_mouse(|m| m.signals.frozen())
 }
 
 /// `gMouse->mSensitivity`.

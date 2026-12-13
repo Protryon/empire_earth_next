@@ -6,7 +6,7 @@
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge2DPoint;
-use ee_base::ts::{EeTsSection, EeTsThread};
+use ee_base::ts::EeTsThread;
 
 use super::globals::get;
 use super::records;
@@ -164,20 +164,8 @@ pub(crate) fn lobby_read_unlock() {
 }
 
 /// The communications' `mFastSelectionLock` (the server's or the client's) entered or left.
-pub(crate) fn fast_selection_lock(server: bool, enter: bool) {
-    let comms = get!(gCommunications) as P;
-    let lock: *mut EeTsSection = if server {
-        super::session_objs::server_fast_lock(comms)
-    } else {
-        super::session_objs::client_fast_lock(comms)
-    };
-    // SAFETY: the live communications' lock
-    let sec = super::ts_section(lock as P);
-    if enter {
-        sec.enter(&ee_base::ts::PlatHost);
-    } else {
-        sec.leave(&ee_base::ts::PlatHost);
-    }
+pub(crate) fn fast_selection_lock(enter: bool) {
+    super::session_objs::session_lock(get!(gCommunications) as P, super::session_objs::SessionLock::Fast, enter);
 }
 
 // ---- the threads (the physics', the graphics', the data preloading's)

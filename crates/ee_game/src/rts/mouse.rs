@@ -11,7 +11,9 @@
 //! (graphics.rs).
 
 use core::ffi::{c_char, c_void};
-use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use core::sync::atomic::{AtomicI32, Ordering};
+use ee_render::gfx::input_views::MouseSignals;
+use std::sync::Arc;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_render::dx7::api::SurfaceDescription;
@@ -20,7 +22,7 @@ use ee_render::renderer::texture_files::{with_pack, TexturePack};
 
 use crate::rts::EeCxxTsSection;
 
-/// `RTSMouse`' plain members (`ee/EEMouse.h`), in the class's order: the base of `EEMouse`.
+/// Mouse state owned by the game. Only cursor signals cross threads independently.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeRtsMouseFields {
@@ -29,14 +31,10 @@ pub struct EeRtsMouseFields {
     pub mDesktopHeight: u32,
     pub mDesktopWidth: u32,
     pub mWheel: i32,
-    /// the pointer picture (volatile)
-    pub mPointer: i32,
+    pub signals: Arc<MouseSignals>,
     /// the overlay picture (= 8; volatile)
     pub mOverlay: i32,
-    /// The simulation and UI can change shift mode between graphics frames.
-    pub mShiftMode: AtomicBool,
     pub mBA2: bool,
-    pub mIsFrozen: bool,
     /// the unit calamities pick the unit under it
     pub mPosition: Ge2DPoint,
     /// the bounds the position is clamped to (SetBounds)
@@ -56,11 +54,9 @@ impl Default for EeRtsMouseFields {
             mDesktopHeight: 0,
             mDesktopWidth: 0,
             mWheel: 0,
-            mPointer: 0,
+            signals: Default::default(),
             mOverlay: 0,
-            mShiftMode: false.into(),
             mBA2: false,
-            mIsFrozen: false,
             mPosition: Ge2DPoint::default(),
             mBounds: GeRectangle::default(),
             mFrame: Box::default(),
@@ -244,9 +240,9 @@ pub fn pointer_state(mouse: usize) -> Option<([f32; 2], u32, u32, bool)> {
     }
     let f = mf(&mut ee_base::shim::ShimFfi, mouse);
     // Slot 6 is Blank Pointer; still valid (draws transparent).
-    let pointer = f.mPointer.max(0) as u32;
+    let pointer = f.signals.pointer().max(0) as u32;
     let overlay = f.mOverlay.max(0) as u32;
-    Some(([f.mPosition.x, f.mPosition.y], pointer, overlay, f.mShiftMode.load(Ordering::Relaxed)))
+    Some(([f.mPosition.x, f.mPosition.y], pointer, overlay, f.signals.shift_mode()))
 }
 
 /// The smallest moves seen (`sMinXValue`, `sMinYValue`: 100 at the start).
@@ -478,7 +474,7 @@ pub fn update<C: MouseCpp, I: MouseInput>(c: &mut C, i: &mut I, mouse: usize) {
     let x = i.entity(AXIS_X);
     let y = i.entity(AXIS_Y);
     let wheel = i.entity(AXIS_Z);
-    if !f.mIsFrozen {
+    if !f.signals.frozen() {
         let input = ee_render::gfx::mouse::EeGfxMouseInput {
             position: f.mPosition,
             bounds: f.mBounds,
@@ -521,9 +517,9 @@ pub(crate) fn begin_frame_direct(mouse: usize) {
     let lock = mf(&mut host, mouse).mRenderLock;
     section_ref(lock.cast()).enter(&ee_base::ts::PlatHost);
     let f = mf(&mut host, mouse);
-    let shift = f.mShiftMode.load(Ordering::Relaxed);
+    let shift = f.signals.shift_mode();
     let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
-    f.mFrame.begin(&mut surfaces, f.mPosition, f.mPointer as u32, f.mOverlay as u32, shift);
+    f.mFrame.begin(&mut surfaces, f.mPosition, f.signals.pointer() as u32, f.mOverlay as u32, shift);
 }
 
 #[cfg(not(test))]
@@ -586,11 +582,15 @@ mod tests {
             mDesktopHeight: 0,
             mDesktopWidth: 0,
             mWheel: 5,
-            mPointer: 3,
+            signals: {
+                let signals = MouseSignals::default();
+                signals.set_pointer(3);
+                signals.set_frozen(true);
+                signals.set_shift_mode(true);
+                Arc::new(signals)
+            },
             mOverlay: 0,
-            mShiftMode: true.into(),
             mBA2: true,
-            mIsFrozen: true,
             mPosition: Ge2DPoint::default(),
             mBounds: GeRectangle::default(),
             mFrame: Box::default(),
@@ -608,8 +608,8 @@ mod tests {
             size_of::<usize>()
         );
         assert!(f.mFrame.just_loaded && !f.mFrame.in_frame);
-        assert_eq!((f.mDesktopWidth, f.mDesktopHeight, f.mOverlay, f.mPointer), (1920, 1080, 8, 0));
-        assert!(!f.mIsFrozen && !f.mShiftMode.load(Ordering::Relaxed) && !f.mBA2);
+        assert_eq!((f.mDesktopWidth, f.mDesktopHeight, f.mOverlay, f.signals.pointer()), (1920, 1080, 8, 0));
+        assert!(!f.signals.frozen() && !f.signals.shift_mode() && !f.mBA2);
         assert_eq!(f.mSensitivity, 1.0);
     }
 
@@ -649,7 +649,7 @@ mod tests {
     #[test]
     fn a_free_mouse_reads_its_axes() {
         let mut f = record();
-        f.mIsFrozen = false;
+        f.signals.set_frozen(false);
         f.mDesktopWidth = 100;
         f.mDesktopHeight = 100;
         f.mSensitivity = 1.0;

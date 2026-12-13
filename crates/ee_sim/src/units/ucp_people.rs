@@ -533,9 +533,9 @@ pub fn can_convert<H: UcHost + ?Sized>(h: &mut H, priest: u64, target: u64) -> (
     i.priest_cyber = r(&mut s, EE_UNITS_UCP_CC_PRIEST_CYBER) as i32;
     i.target_cyber = r(&mut s, EE_UNITS_UCP_CC_TARGET_CYBER) as i32;
     i.shielded = r(&mut s, EE_UNITS_UCP_CC_SHIELDED) as i32;
-    let mut o: EeCombatCanConvertOut = decide_can_convert(&i);
+    let o: EeCombatCanConvertOut = decide_can_convert(&i);
     let flag = (o.flag_written != 0).then_some(o.flag != 0);
-    s.ab(EE_UNITS_UCP_CAN_CONVERT_CAPTURE, addr(&mut i), addr(&mut o) as i64);
+    s.h.capture_formula(crate::combat::captured::UnitCapture::CanConvert { input: &i, output: &o });
     (o.result != 0, flag)
 }
 

@@ -124,6 +124,17 @@ pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
     { MapView::of(&t, m as u64) }.and_then(|v| v.tile(x as u32 as i64, y as u32 as i64)).map_or(0, |k| k.handle() as P)
 }
 
+/// Look the tile up by coordinates on each editor operation. Neither a raw
+/// address nor a borrow can survive a map replacement between statements.
+#[cfg(not(test))]
+pub(crate) fn editor_tile_at<T>(x: i32, y: i32, apply: impl FnOnce(&mut ee_sim::world::Tile) -> T) -> Option<T> {
+    let map = world_map();
+    if map == 0 {
+        return None;
+    }
+    map_mut(map).tile_mut(i64::from(x), i64::from(y)).map(apply)
+}
+
 /// The unit `unit`'s `GetUnitClass()` (0: none).
 pub(crate) fn unit_class(unit: P) -> P {
     // SAFETY: a live unit

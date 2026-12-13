@@ -320,6 +320,14 @@ impl World {
         self.upgrades.get_mut(&handle).map(Box::as_mut)
     }
 
+    /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
+    pub(super) fn upgrade_and_class_table_mut(
+        &mut self,
+        handle: u64,
+    ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
+        self.upgrades.get_mut(&handle).map(|u| (u.as_mut(), &self.unit_classes))
+    }
+
     /// Removes a live [`UnitClassUpgrade`] from this world and returns ownership to the caller.
     pub fn remove_upgrade(&mut self, handle: u64) -> Option<Box<UnitClassUpgrade>> {
         if handle == 0 {

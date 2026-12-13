@@ -67,9 +67,10 @@ fn unit_classes(node: TechNodeId) -> Vec<u32> {
 /// The record and the unit classes of a node or an epoch, after `mData` is made: the record read, the unit class
 /// count (its status the result) and each class read, the record's fields filled in.
 fn read_record(node: TechNodeId, file: P, epoch: bool) -> (EeTechTreeRecord, i64) {
-    let mut record = EeTechTreeRecord::default();
+    let mut bytes = [0; std::mem::size_of::<EeTechTreeRecord>()];
     let f = Pf(file);
-    f.read_chars(&mut record as *mut EeTechTreeRecord as *mut u8, std::mem::size_of::<EeTechTreeRecord>() as u32);
+    f.read_chars(&mut bytes);
+    let record = EeTechTreeRecord::from_db_bytes(&bytes);
     let mut count: u32 = 0;
     let result = f.read_ulong(&mut count);
     // each class read in place (its read's result ignored, as the original's)

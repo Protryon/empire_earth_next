@@ -168,19 +168,17 @@ pub fn with_upgrade_mut<R>(handle: u64, f: impl FnOnce(&mut UnitClassUpgrade) ->
     crate::world::game_hooks::with_world_mut(|w| w.upgrade_mut(handle).map(f))
 }
 
-/// Mutable checked access to a live [`UnitClassUpgrade`] by handle, with the handles of its class and of that
-/// class's projectile class (0: none) read first in the same borrow: a level change needs both, and must not take
-/// the World again inside the upgrade's borrow.
+/// Read the base and projectile classes under the same world borrow as the mutable
+/// upgrade. A dummy upgrade used when loading an old save may have no base class.
 pub fn with_upgrade_and_classes_mut<R>(
     handle: u64,
-    f: impl FnOnce(&mut UnitClassUpgrade, (u64, u64)) -> R,
+    f: impl FnOnce(&mut UnitClassUpgrade, (Option<&UnitClass>, Option<&UnitClass>)) -> R,
 ) -> Option<R> {
     crate::world::game_hooks::with_world_mut(|w| {
-        let class = w.upgrade(handle)?.links.mUnitClass.and_then(|id| w.class(id));
-        let classes = class.map_or((0, 0), |c| {
-            (c.as_handle(), c.links.mProjectileClass.and_then(|id| w.class(id)).map_or(0, |p| p.as_handle()))
-        });
-        w.upgrade_mut(handle).map(|u| f(u, classes))
+        let (upgrade, classes) = w.upgrade_and_class_table_mut(handle)?;
+        let class = upgrade.class_id().and_then(|id| classes.get(id));
+        let projectile = class.and_then(|c| c.links.mProjectileClass).and_then(|id| classes.get(id));
+        Some(f(upgrade, (class, projectile)))
     })
 }
 

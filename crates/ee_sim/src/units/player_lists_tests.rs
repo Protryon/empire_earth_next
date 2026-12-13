@@ -146,3 +146,29 @@ fn an_off_map_record_saves_and_loads_its_words() {
     assert_eq!(off_map_load(&mut part, &mut bad), 3);
     assert_eq!((part.mUnit.raw() as u64, part.mLocation), (7, [0, 0]));
 }
+
+#[test]
+fn scenario_towns_require_a_live_player_list_entry_and_town() {
+    use crate::world::game_hooks::with_world_mut;
+    let (player, town) = with_world_mut(|world| {
+        let mut p = Box::new(crate::world::Player::new());
+        let town = world.towns_mut().alloc_town(p.as_handle()).1;
+        world.towns_mut().get_mut(town).unwrap().area.area.hull_center.x = 19;
+        p.lists = Some(Box::default());
+        p.lists.as_mut().unwrap().lists[EE_UNITS_LISTS_TOWNS as usize].extend([0, town]);
+        (world.register_unplaced_player(p), town)
+    });
+    let center_x = |index| with_player_town(player, index, |area| area.hull_center.x);
+    assert_eq!(center_x(0), None);
+    assert_eq!(center_x(1), Some(19));
+    assert_eq!(center_x(2), None);
+    with_world_mut(|world| {
+        world.towns_mut().remove_town(town).unwrap();
+    });
+    assert_eq!(center_x(1), None);
+    with_world_mut(|world| {
+        world.take_player_by_addr(player as usize).unwrap();
+    });
+    assert_eq!(center_x(1), None);
+    assert_eq!(active_group(player).raw(), 0);
+}

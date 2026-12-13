@@ -184,7 +184,7 @@ pub(super) fn read_records(
         for i in 0..count {
             lead(i);
             let mut read: u32 = 0;
-            result = file_read(file, record.as_mut_ptr(), size as u32, &mut read);
+            result = file_read(file, &mut record, &mut read);
             each(i, &record);
             if stop_on_error && result != DB_OK {
                 break;
@@ -311,13 +311,42 @@ fn screen_width() -> u32 {
 
 // ---- the terrains
 
-/// Owned `mAmbientUnitChance` per terrain index, mirroring `terrains()`.
-static TERRAIN_AMBIENT: std::sync::LazyLock<std::sync::RwLock<Vec<i32>>> =
-    std::sync::LazyLock::new(|| std::sync::RwLock::new(Vec::new()));
+/// Read-only editor data captured as each terrain loads. No terrain pointers
+/// escape or need to stay live while the editor inspects its ambient classes.
+pub(crate) struct TerrainAmbient {
+    pub(crate) color_type: i32,
+    pub(crate) chance: i32,
+    pub(crate) ambients_only: bool,
+    pub(crate) classes: Box<[i32]>,
+    name_id: i32,
+}
+
+impl TerrainAmbient {
+    fn capture(terrain: &EeGameTerrain) -> Self {
+        Self {
+            color_type: terrain.fields.mColorType,
+            chance: terrain.fields.mAmbientUnitChance,
+            ambients_only: terrain.fields.mIsAmbientsOnly,
+            classes: terrain.members.mUnitClasses.clone(),
+            name_id: terrain.fields.mNameID,
+        }
+    }
+
+    pub(crate) fn class(&self, index: i32) -> Option<i32> {
+        self.classes.get(index as usize).copied()
+    }
+}
+
+type TerrainTable = Vec<Option<std::sync::Arc<TerrainAmbient>>>;
+static TERRAIN_AMBIENT: std::sync::RwLock<TerrainTable> = std::sync::RwLock::new(Vec::new());
+
+pub(crate) fn editor_terrain(index: i32) -> Option<std::sync::Arc<TerrainAmbient>> {
+    TERRAIN_AMBIENT.read().unwrap().get(index as usize)?.clone()
+}
 
 /// `EETerrainTable::Get(i)->mAmbientUnitChance` (0 if out of range).
 pub(super) fn terrain_ambient_chance(i: i32) -> i32 {
-    TERRAIN_AMBIENT.read().unwrap().get(i as u32 as usize).copied().unwrap_or(0)
+    editor_terrain(i).map_or(0, |terrain| terrain.chance)
 }
 
 fn terrain_obj<'a>(t: P) -> &'a mut EeGameTerrain {
@@ -342,8 +371,8 @@ pub(crate) fn editor_terrain_media(index: i32) -> Option<(usize, i32, Box<[i32]>
     if handle == 0 {
         return None;
     }
-    let terrain = terrain_obj(handle);
-    Some((handle, terrain.fields.mNameID, terrain.members.mUnitClasses.clone()))
+    let terrain = editor_terrain(index)?;
+    Some((handle, terrain.name_id, terrain.classes.clone()))
 }
 
 pub(super) fn terrain_texture_set_id(t: P) -> i32 {
@@ -475,7 +504,7 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
         ee_data_terrain_record_size(),
         &mut |count| {
             terrains().resize(count as usize);
-            TERRAIN_AMBIENT.write().unwrap().resize(count as usize, 0);
+            *TERRAIN_AMBIENT.write().unwrap() = vec![None; count as usize];
             true
         },
         &mut |_| {
@@ -490,17 +519,18 @@ pub fn ee_gamecpp_db_terrain_load(file: *mut c_void) -> i32 {
             let t = terrain.get();
             let mut extra = EeDataTerrainExtra::default();
             ee_data_terrain_from_record(record, terrain_fields(t), &mut extra);
-            let m = &mut terrain_obj(t).members;
+            let terrain = terrain_obj(t);
+            let m = &mut terrain.members;
             copy_name(&mut m.mName, &extra.name);
             m.mUnitClasses = ambient_classes(&extra);
             m.mColor = GeColor { red: extra.color[0], green: extra.color[1], blue: extra.color[2] };
-            let fields = *terrain_fields(t);
+            let fields = terrain.fields;
             if super::globals::get!(gDefaultTerrain) == -1 && m.mName.length() > 0 && fields.mID != -1 {
                 super::globals::set!(gDefaultTerrain, fields.mID);
             }
             terrains().set(i as usize, t as *mut c_void);
             if let Some(slot) = TERRAIN_AMBIENT.write().unwrap().get_mut(i as usize) {
-                *slot = fields.mAmbientUnitChance;
+                *slot = Some(std::sync::Arc::new(TerrainAmbient::capture(terrain)));
             }
             base.set(base.get().wrapping_add(fields.mNumTextures));
         },
@@ -730,6 +760,30 @@ pub fn ee_gamecpp_db_cliff_unload() -> i32 {
 
 // ---- the button images
 
+/// Texture acquisition can mutate the media record independently of the
+/// command palette. Publish only immutable row values to UI readers.
+static BUTTON_FIELDS: std::sync::RwLock<std::collections::BTreeMap<P, EeDataButtonFields>> =
+    std::sync::RwLock::new(std::collections::BTreeMap::new());
+
+pub(crate) fn button_fields(button: P) -> Option<EeDataButtonFields> {
+    BUTTON_FIELDS.read().unwrap().get(&button).copied()
+}
+
+/// Parse the complete record before exposing its identity to a tech node.
+fn new_button(record: &[u8]) -> P {
+    let mut button = Box::new(EeGameButton {
+        fields: EeDataButtonFields::default(),
+        usage: EeDataMediaUse::default(),
+        members: EeGameButtonMembers { mName: new_string(), mTexture: std::ptr::null_mut() },
+    });
+    let name = ee_data_button_from_record(record, &mut button.fields);
+    copy_name(&mut button.members.mName, &name);
+    let fields = button.fields;
+    let address = Box::into_raw(button) as P;
+    BUTTON_FIELDS.write().unwrap().insert(address, fields);
+    address
+}
+
 fn button_obj<'a>(b: P) -> &'a mut EeGameButton {
     super::records::at_head_mut(b, 0)
 }
@@ -752,6 +806,7 @@ fn button_delete(b: P) {
     if b == 0 {
         return;
     }
+    BUTTON_FIELDS.write().unwrap().remove(&b);
     let mut o = super::take_boxed::<EeGameButton>(b);
     if !o.members.mTexture.is_null() {
         tex_dereference(o.members.mTexture as P);
@@ -765,20 +820,14 @@ pub fn ee_gamecpp_db_button_load(file: *mut c_void) -> i32 {
         file as P,
         ee_data_button_record_size(),
         &mut |count| {
+            BUTTON_FIELDS.write().unwrap().clear();
             buttons().resize(count as usize);
             true
         },
         &mut |_| {},
         &mut |i, record| {
-            let b = Box::into_raw(Box::new(EeGameButton {
-                fields: EeDataButtonFields::default(),
-                usage: EeDataMediaUse::default(),
-                members: EeGameButtonMembers { mName: new_string(), mTexture: std::ptr::null_mut() },
-            }));
-            buttons().set(i as usize, b as *mut c_void);
-            let o = button_obj(b as P);
-            let name = ee_data_button_from_record(record, &mut o.fields);
-            copy_name(&mut o.members.mName, &name);
+            let button = new_button(record);
+            buttons().set(i as usize, button as *mut c_void);
         },
         true,
     ) as i32
@@ -1087,6 +1136,19 @@ mod tests {
     }
 
     #[test]
+    fn command_metadata_is_copied_before_its_texture_owner_retires() {
+        use ee_data::tables::DbButton;
+        let mut row = vec![0; ee_data_button_record_size()];
+        let id = offset_of!(DbButton, mID);
+        row[id..id + 4].copy_from_slice(&417i32.to_le_bytes());
+        let handle = new_button(&row);
+        let copy = button_fields(handle).unwrap();
+        button_delete(handle);
+        assert!(button_fields(handle).is_none());
+        assert_eq!(copy.mID, 417);
+    }
+
+    #[test]
     fn a_failed_button_load_reports_its_status_and_releases_its_use() {
         let mut runs = 0;
         let usage = EeDataMediaUse::default();
@@ -1105,6 +1167,24 @@ mod tests {
         let mut long = terrain_texture_file(&[b'x'; 300], 1);
         long.truncate(DB_TEXTURE_NAME_ROOM - 1);
         assert_eq!(long.len(), 255);
+    }
+
+    #[test]
+    fn terrain_snapshot_preserves_class_order_and_bounds_after_teardown() {
+        let t = terrain_new();
+        let terrain = terrain_obj(t);
+        terrain.fields.mNameID = 57;
+        terrain.fields.mAmbientUnitChance = 12;
+        terrain.fields.mIsAmbientsOnly = true;
+        terrain.members.mUnitClasses = vec![9, 3, 9].into_boxed_slice();
+        let snapshot = TerrainAmbient::capture(terrain);
+        terrain_delete(t);
+        assert_eq!((snapshot.name_id, snapshot.chance, snapshot.ambients_only), (57, 12, true));
+        assert_eq!(snapshot.class(-1), None);
+        assert_eq!(snapshot.class(0), Some(9));
+        assert_eq!(snapshot.class(1), Some(3));
+        assert_eq!(snapshot.class(2), Some(9));
+        assert_eq!(snapshot.class(3), None);
     }
 
     #[test]

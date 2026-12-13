@@ -338,6 +338,14 @@ define_opaque_handle! {
     StatsHandle;
     /// Non-zero handle to a unit's active script action (`EEUnitAction`).
     ActionHandle;
+    /// An area effect's retained source template.
+    AreaTemplateHandle;
+    /// An area effect's retained complex unit.
+    AreaOwnerHandle;
+    /// A template's graphic effect.
+    AreaGraphicHandle;
+    /// A template's sound media.
+    AreaMediaHandle;
     /// Non-zero handle to a computer-player herd (`EEHerd`).
     HerdHandle;
     /// Non-zero handle to a sound-manager node (`SoundInstance`).

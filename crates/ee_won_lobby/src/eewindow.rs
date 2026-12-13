@@ -49,10 +49,9 @@ impl EeWonEeGlue {
             }
             self.op1(Op::MouseSetPointer, 6);
         }
-        let secondary = self.op1(Op::SecondarySurface, 0);
-        if secondary != 0 {
-            WIDTH.store(self.op1(Op::SurfaceWidth, secondary), Ordering::Relaxed);
-            HEIGHT.store(self.op1(Op::SurfaceHeight, secondary), Ordering::Relaxed);
+        if let Some([width, height]) = input.and_then(|input| (input.back_buffer_size)()) {
+            WIDTH.store(width as isize, Ordering::Relaxed);
+            HEIGHT.store(height as isize, Ordering::Relaxed);
         }
         self.op1(Op::LobbyLock, 0);
         self.op1(Op::SetShown, 1);
@@ -147,7 +146,7 @@ mod tests {
 
     // a game with a window, a mouse at (100, 50), an 800 x 600 back buffer and a 1600 x 1200 client, the pointer at
     // (300, 150)
-    unsafe extern "C" fn host(op: Op, a: isize, b: isize, c: isize, _: isize, _: isize, _: isize) -> isize {
+    fn host(op: Op, a: isize, b: isize, c: isize, _: isize, _: isize, _: isize) -> isize {
         LOG.with(|l| l.borrow_mut().push(format!("{op:?} {a} {b} {c}")));
         match op {
             Op::IsShown => SHOWN.with(|s| *s.borrow()) as isize,
@@ -157,9 +156,6 @@ mod tests {
             }
             Op::MouseExists | Op::KeyboardExists | Op::MouseInputExists => 1,
             Op::GameOsWindow => 0x77,
-            Op::SecondarySurface => 0x55,
-            Op::SurfaceWidth => 800,
-            Op::SurfaceHeight => 600,
             _ => 0,
         }
     }
@@ -171,10 +167,11 @@ mod tests {
         let _l = crate::eegame::testgame::lock();
         super::reset();
         let g = EeWonEeGlue::new();
-        let f: unsafe extern "C" fn(Op, isize, isize, isize, isize, isize, isize) -> isize = host;
+        let f = host;
         g.set_host(
             Some(f),
             Some(super::super::WindowInput {
+                back_buffer_size: || Some([800, 600]),
                 position: || [100.0, 50.0],
                 client_size: |window| {
                     assert_eq!(window, 0x77);

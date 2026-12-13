@@ -192,6 +192,11 @@ impl EeAppMiniMap {
 
     /// `RedrawCell`: the first shown unit's colour, else the first building's, else black, dark or grey by the count.
     pub fn redraw_cell(&mut self, h: &mut impl MiniMapHost, x: i32, y: i32) {
+        // A flattened index alone cannot reject a coordinate that wraps
+        // into another column of the shadow or beyond the last surface row.
+        if !(0..SIDE).contains(&x) || !(0..SIDE).contains(&y) {
+            return;
+        }
         let i = index(x, y);
         let mut pixel = None;
         for d in &self.units[i] {
@@ -211,7 +216,12 @@ impl EeAppMiniMap {
         if i < self.cell_shadow.len() {
             self.cell_shadow[i] = pixel;
         }
-        let dst = self.pixels.wrapping_offset((self.pitch * y + x) as isize);
+        // A lost surface leaves the CPU shadow available to the HUD. Only
+        // write through a live lock with enough space for every cell.
+        if self.pixels.is_null() || self.pitch < SIDE {
+            return;
+        }
+        let dst = self.pixels.wrapping_offset(self.pitch as isize * y as isize + x as isize);
         *crate::gamecpp::records::at_head_mut(dst as usize, 0) = pixel;
     }
 

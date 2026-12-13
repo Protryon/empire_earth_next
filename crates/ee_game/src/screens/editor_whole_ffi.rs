@@ -25,8 +25,7 @@ impl SepHost for Host {
         if let Some(r) = editor_seax::sep(&mut Seax, op, t, i, f) {
             return r;
         }
-        let (op, null) = (editor_seax::EE_SCREENS_SEAX_SEP + op, core::ptr::null_mut());
-        unsafe { crate::screens::editor_seax_ffi::host(op, p as *mut c_void, null, Some(t), i, f) as i32 }
+        crate::screens::editor_seax_ffi::host(editor_seax::EE_SCREENS_SEAX_SEP + op, p, 0, Some(t), i, f) as i32
     }
 }
 
@@ -41,8 +40,7 @@ impl SewHost for Host {
         if let Some(r) = editor_seax::sew(&mut Seax, op, p, i, f) {
             return r;
         }
-        let (op, null) = (editor_seax::EE_SCREENS_SEAX_SEW + op, core::ptr::null_mut());
-        unsafe { crate::screens::editor_seax_ffi::host(op, p as *mut c_void, null, None, i, f) as i32 }
+        crate::screens::editor_seax_ffi::host(editor_seax::EE_SCREENS_SEAX_SEW + op, p, 0, None, i, f) as i32
     }
     fn delete(&mut self, what: crate::screens::editor_actions::SeuDelete) {
         crate::screens::editor_actions::delete_units(&mut crate::screens::editor_actions_ffi::Selection, what);

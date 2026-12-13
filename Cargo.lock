@@ -1143,6 +1143,7 @@ dependencies = [
  "httpdate",
  "md-5",
  "num-bigint",
+ "parking_lot",
  "reqwest",
  "socket2",
  "tokio",

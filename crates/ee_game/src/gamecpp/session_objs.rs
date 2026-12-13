@@ -12,13 +12,15 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::{Mutex, MutexGuard};
 
-use ee_base::ts::{ee_ts_section_new, EeTsSection};
+use ee_base::ts::safe::OwnedSection;
 use ee_sim::netmsg::session::{
     EE_NETMSG_SESS_DO_BOOT, EE_NETMSG_SESS_DO_CLIENT_MESSAGE, EE_NETMSG_SESS_DO_CONNECTION_LOST,
     EE_NETMSG_SESS_DO_CONNECTION_REQUEST, EE_NETMSG_SESS_DO_CONNECTION_STATE, EE_NETMSG_SESS_DO_FILTER,
     EE_NETMSG_SESS_DO_LAGGERS, EE_NETMSG_SESS_DO_LOCAL_INPUT, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT,
     EE_NETMSG_SESS_DO_REMOVE, EE_NETMSG_SESS_DO_START_GAME, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE,
 };
+use ee_sim::world::heads::{ClientHead, ServerHead};
+use std::sync::Arc;
 
 use super::server::SS_SLOT_NONE;
 use super::server_direct as sd;
@@ -126,49 +128,37 @@ pub fn free_player_slot(max: u8, mut present: impl FnMut(u8) -> bool) -> u8 {
     (0..max).find(|&i| !present(i)).unwrap_or(0xff)
 }
 
-/// `EEServer`'s locks after its record (ee/EEServer.h: mAttemptToRemovePlayerLock, mSearchForSlotLock,
-/// mFastSelectionLock; the C++ asserts their offset).
-#[repr(C)]
-struct ServerObject {
-    head: ee_sim::world::heads::ServerHead,
-    attempt: *mut EeTsSection,
-    search: *mut EeTsSection,
-    fast: *mut EeTsSection,
+// Never borrow the mutable communications record to acquire a lock. The
+// network threads share these sections and stop before their removal.
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum SessionLock {
+    Fast,
+    Search,
+    Attempt,
 }
 
-/// `EEClient`'s lock after its record (ee/EEClient.h: mFastSelectionLock).
-#[repr(C)]
-struct ClientObject {
-    head: ee_sim::world::heads::ClientHead,
-    fast: *mut EeTsSection,
+static LOCKS: Mutex<BTreeMap<(P, SessionLock), Arc<OwnedSection>>> = Mutex::new(BTreeMap::new());
+
+fn install_locks(key: P, kinds: &[SessionLock]) {
+    for &kind in kinds {
+        let section = Arc::new(OwnedSection::default());
+        let previous = LOCKS.lock().unwrap().insert((key, kind), section);
+        assert!(previous.is_none());
+    }
 }
 
-fn server_object<'a>(server: P) -> &'a mut ServerObject {
-    super::records::at_head_mut(server, 0)
+fn remove_locks(key: P) {
+    LOCKS.lock().unwrap().retain(|&(id, _), _| id != key);
 }
 
-fn client_object<'a>(client: P) -> &'a mut ClientObject {
-    super::records::at_head_mut(client, 0)
-}
-
-/// The server's `mSearchForSlotLock`.
-pub fn server_search_lock(server: P) -> *mut EeTsSection {
-    server_object(server).search
-}
-
-/// The server's `mAttemptToRemovePlayerLock`.
-pub fn server_attempt_lock(server: P) -> *mut EeTsSection {
-    server_object(server).attempt
-}
-
-/// The server's `mFastSelectionLock` (the selection executes hold it).
-pub fn server_fast_lock(server: P) -> *mut EeTsSection {
-    server_object(server).fast
-}
-
-/// The client's `mFastSelectionLock`.
-pub fn client_fast_lock(client: P) -> *mut EeTsSection {
-    client_object(client).fast
+pub(super) fn session_lock(key: P, kind: SessionLock, enter: bool) {
+    // Drop the table lock before blocking so the owner can leave.
+    let section = LOCKS.lock().unwrap().get(&(key, kind)).cloned().expect("session lock is live");
+    if enter {
+        section.enter();
+    } else {
+        section.leave();
+    }
 }
 
 /// EEServer's constructor body: the members, the fast selection, the three locks (search, fast selection, attempt).
@@ -178,19 +168,13 @@ fn server_init(s: P) {
     server_reset_fast(t);
     send_to_clear();
     sd::firewall_clear();
-    let o = server_object(s);
-    o.search = ee_ts_section_new();
-    o.fast = ee_ts_section_new();
-    o.attempt = ee_ts_section_new();
+    install_locks(s, &[SessionLock::Search, SessionLock::Fast, SessionLock::Attempt]);
 }
 
 /// EEServer's destructor body: the threads stopped, the three locks released.
 fn server_drop(s: P) {
     ee_net::net::ffi_server::ee_net_sv_stop_threads(super::net::net(s as *mut c_void).server);
-    let o = server_object(s);
-    super::ts_section_free(o.search as P);
-    super::ts_section_free(o.fast as P);
-    super::ts_section_free(o.attempt as P);
+    remove_locks(s);
     send_to_clear();
     sd::firewall_clear();
 }
@@ -200,14 +184,13 @@ fn client_init(c: P) {
     let t = crate::gamecpp::records::client_mut(c);
     client_members(t);
     client_reset_fast(t);
-    client_object(c).fast = ee_ts_section_new();
+    install_locks(c, &[SessionLock::Fast]);
 }
 
 /// EEClient's destructor body.
 fn client_drop(c: P) {
     ee_net::net::ffi_client::ee_net_cl_stop_threads(super::net::net(c as *mut c_void).client);
-    // SAFETY: the lock the constructor made, not used again
-    super::ts_section_free(client_object(c).fast as usize);
+    remove_locks(c);
 }
 
 fn comms_head(comms: usize) -> ee_base::record_head::NESynchronousCommunicationsHead {
@@ -220,7 +203,7 @@ fn comms_head(comms: usize) -> ee_base::record_head::NESynchronousCommunications
 
 // Network construction receives the stable object address. Until it returns,
 // callbacks see the original zero values, including the not-yet-created locks.
-fn server_record(comms: usize) -> ServerObject {
+fn server_record(comms: usize) -> ServerHead {
     let fields = EeGamecppServerTail {
         mVoted: [false; 256],
         mVoteEdict: 0,
@@ -238,15 +221,10 @@ fn server_record(comms: usize) -> ServerObject {
         mIsMigrating: false,
         mHasLeftGame: false,
     };
-    ServerObject {
-        head: ee_sim::world::heads::ServerHead { comms: comms_head(comms), fields },
-        search: core::ptr::null_mut(),
-        fast: core::ptr::null_mut(),
-        attempt: core::ptr::null_mut(),
-    }
+    ServerHead { comms: comms_head(comms), fields }
 }
 
-fn client_record(comms: usize) -> ClientObject {
+fn client_record(comms: usize) -> ClientHead {
     let fields = EeGamecppClientTail {
         mHasLeftGame: false,
         mUISlotNumber: 0,
@@ -262,10 +240,7 @@ fn client_record(comms: usize) -> ClientObject {
         mServerLostAfterLoading: false,
         mWasBooted: false,
     };
-    ClientObject {
-        head: ee_sim::world::heads::ClientHead { comms: comms_head(comms), fields },
-        fast: core::ptr::null_mut(),
-    }
+    ClientHead { comms: comms_head(comms), fields }
 }
 
 /// Allocate the server before installing its network callbacks.
@@ -306,7 +281,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
         announce,
         network_adapter as u32,
     );
-    server_object(raw as P).head.comms.server = core::ptr::without_provenance_mut(server);
+    super::records::at_head_mut::<ServerHead>(raw as P, 0).comms.server = core::ptr::without_provenance_mut(server);
     server_init(raw as P);
     raw.cast()
 }
@@ -326,7 +301,7 @@ pub fn client_new() -> *mut c_void {
         comms,
         true,
     );
-    client_object(raw as P).head.comms.client = core::ptr::without_provenance_mut(client);
+    super::records::at_head_mut::<ClientHead>(raw as P, 0).comms.client = core::ptr::without_provenance_mut(client);
     client_init(raw as P);
     raw.cast()
 }
@@ -348,12 +323,12 @@ pub unsafe fn comms_delete(comms: *mut c_void) {
         ee_net::net::ffi_client::ee_net_cl_free(net.client);
     }
     ee_net::net::ffi_comms::ee_net_comms_free(net.comms);
-    // The engine issues nonzero server handles only for ServerObject. The
+    // The engine issues nonzero server handles only for ServerHead. The
     // callbacks have stopped, so the corresponding allocation can now drop.
     if net.server != 0 {
-        drop(Box::from_raw(comms.cast::<ServerObject>()));
+        drop(Box::from_raw(comms.cast::<ServerHead>()));
     } else {
-        drop(Box::from_raw(comms.cast::<ClientObject>()));
+        drop(Box::from_raw(comms.cast::<ClientHead>()));
     }
 }
 
@@ -710,6 +685,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn selection_locks_are_recursive_and_scoped_to_one_session() {
+        let first = usize::MAX;
+        let second = first - 1;
+        for key in [first, second] {
+            install_locks(key, &[SessionLock::Fast]);
+        }
+        let weak = {
+            let locks = LOCKS.lock().unwrap();
+            Arc::downgrade(&locks[&(first, SessionLock::Fast)])
+        };
+        for enter in [true, true, false, false] {
+            session_lock(first, SessionLock::Fast, enter);
+        }
+        remove_locks(first);
+        assert!(weak.upgrade().is_none());
+        session_lock(second, SessionLock::Fast, true);
+        session_lock(second, SessionLock::Fast, false);
+        remove_locks(second);
+    }
+
+    #[test]
     fn the_send_to_slots_keep_the_maps_order_and_first_insert() {
         send_to_clear();
         assert_eq!(ee_gamecpp_server_send_to_slot(3), 0xff);
@@ -744,20 +740,18 @@ mod tests {
     fn communications_callbacks_start_with_only_the_comms_handle() {
         let server = server_record(41);
         let client = client_record(43);
-        for (head, id) in [(server.head.comms, 41), (client.head.comms, 43)] {
+        for (head, id) in [(server.comms, 41), (client.comms, 43)] {
             assert_eq!(head.comms as usize, id);
             assert!(head.server.is_null() && head.client.is_null());
         }
-        assert!(server.search.is_null() && server.fast.is_null() && server.attempt.is_null());
-        assert!(client.fast.is_null());
-        assert_eq!(client.head.fields.mUISlotNumber, 0);
-        assert!(!client.head.fields.mAllowServerMigration);
-        assert_eq!(server.head.fields.mVoted, [false; 256]);
+        assert_eq!(client.fields.mUISlotNumber, 0);
+        assert!(!client.fields.mAllowServerMigration);
+        assert_eq!(server.fields.mVoted, [false; 256]);
     }
 
     #[test]
     fn the_constructors_set_what_the_cpp_set() {
-        let mut t = server_record(0).head.fields;
+        let mut t = server_record(0).fields;
         t.mVoted[7] = true;
         t.mVoteEdict = 3;
         t.mHasLeftGame = true;
@@ -770,7 +764,7 @@ mod tests {
             (t.mVoteEdict, t.mHasLeftGame, t.mFastSelection, t.mIsExecutingSelection),
             (0, false, [0; 16], false)
         );
-        let mut c = client_record(0).head.fields;
+        let mut c = client_record(0).fields;
         c.mWasBooted = true;
         c.mFastSelectionID = 4;
         client_members(&mut c);

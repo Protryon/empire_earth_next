@@ -11,12 +11,12 @@
 use core::ffi::c_void;
 use std::sync::Mutex;
 
+use ee_sim::ids::{AreaGraphicHandle, AreaMediaHandle};
 use ee_sim::tech::area_effect::{
     EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields,
-    EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks, EeCxxAreaEffect, EeCxxAreaEffectTemplate, EeCxxMedia,
+    EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks, EeCxxAreaEffect, EeCxxAreaEffectTemplate,
 };
 use ee_sim::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
-use ee_sim::world::unit_class_fields::EeCxxGraphicEffect;
 use ee_sim::world::{UnitView, WorldRead, WorldView};
 
 use crate::gamecpp::{h, O};
@@ -63,27 +63,27 @@ pub(crate) fn ae_template_dereference(t: usize) {
 }
 
 pub(crate) fn aet_set_effect(t: usize, effect: usize) {
-    TEMPLATES.update(t, |template| template.links.mGraphicEffect = effect as *mut EeCxxGraphicEffect);
+    TEMPLATES.update(t, |template| template.links.mGraphicEffect = AreaGraphicHandle::from_raw(effect));
 }
 
 pub(crate) fn aet_set_effect18(t: usize, effect: usize) {
-    TEMPLATES.update(t, |template| template.links.mGraphicEffect18 = effect as *mut EeCxxGraphicEffect);
+    TEMPLATES.update(t, |template| template.links.mGraphicEffect18 = AreaGraphicHandle::from_raw(effect));
 }
 
 pub(crate) fn aet_set_media(t: usize, media: usize) {
-    TEMPLATES.update(t, |template| template.links.mMedia = media as *mut EeCxxMedia);
+    TEMPLATES.update(t, |template| template.links.mMedia = AreaMediaHandle::from_raw(media));
 }
 
 pub(crate) fn ael_t_effect(t: usize) -> usize {
-    TEMPLATES.read(t, |template| template.links.mGraphicEffect as usize)
+    TEMPLATES.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect))
 }
 
 pub(crate) fn ael_t_effect18(t: usize) -> usize {
-    TEMPLATES.read(t, |template| template.links.mGraphicEffect18 as usize)
+    TEMPLATES.read(t, |template| AreaGraphicHandle::opt_raw(template.links.mGraphicEffect18))
 }
 
 pub(crate) fn ael_t_media(t: usize) -> usize {
-    TEMPLATES.read(t, |template| template.links.mMedia as usize)
+    TEMPLATES.read(t, |template| AreaMediaHandle::opt_raw(template.links.mMedia))
 }
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
@@ -154,40 +154,47 @@ pub(crate) fn ael_list_free(l: usize) {
 
 // ---- the units' lists and the manager
 
-fn own(unit: usize) -> usize {
-    crate::gamecpp::records::with_unit_mut(unit, |u| core::ptr::addr_of_mut!(u.complex.mAreaEffects) as usize)
+// Keep the world's unit borrow local. In particular, effect release may call
+// back into the unit and must run between list operations.
+fn with_own<R>(unit: usize, f: impl FnOnce(&mut EeAreaEffectList) -> R) -> R {
+    crate::gamecpp::records::with_unit_mut(unit, |u| f(&mut u.complex.mAreaEffects))
 }
 
-fn affecting(unit: usize) -> usize {
-    crate::gamecpp::records::with_unit_mut(unit, |u| core::ptr::addr_of_mut!(u.complex.mAffectingAreaEffects) as usize)
+fn with_affecting<R>(unit: usize, f: impl FnOnce(&mut EeAreaEffectList) -> R) -> R {
+    crate::gamecpp::records::with_unit_mut(unit, |u| f(&mut u.complex.mAffectingAreaEffects))
 }
 
 pub(crate) fn aes_own_count(unit: usize) -> usize {
-    ael_count(own(unit))
+    with_own(unit, |list| list.len())
 }
 
 pub(crate) fn aes_own_at(unit: usize, index: usize) -> usize {
-    ael_at(own(unit), index)
+    with_own(unit, |list| list.items()[index] as usize)
 }
 
 pub(crate) fn aes_affecting_count(unit: usize) -> usize {
-    ael_count(affecting(unit))
+    with_affecting(unit, |list| list.len())
 }
 
 pub(crate) fn aes_affecting_at(unit: usize, index: usize) -> usize {
-    ael_at(affecting(unit), index)
+    with_affecting(unit, |list| list.items()[index] as usize)
 }
 
 pub(crate) fn aes_affecting_clear(unit: usize) {
-    clear(affecting(unit));
+    let items = with_affecting(unit, |list| snapshot(list));
+    for effect in items {
+        effect_dereference(effect);
+    }
+    with_affecting(unit, EeAreaEffectList::clear);
 }
 
 pub(crate) fn aem_affecting_add(unit: usize, effect: usize) {
-    ael_add(affecting(unit), effect);
+    EFFECTS.retain(effect);
+    with_affecting(unit, |list| list.push(effect as *mut EeCxxAreaEffect));
 }
 
 pub(crate) fn aem_affecting_list(unit: usize) -> usize {
-    affecting(unit)
+    with_affecting(unit, |list| core::ptr::from_mut(list) as usize)
 }
 
 pub(crate) fn aem_list_count(l: usize) -> usize {
@@ -203,12 +210,15 @@ pub(crate) fn aem_manager() -> usize {
     crate::gamecpp::global_objects::gAEManager.as_mut_ptr() as usize
 }
 
+static MANAGER: std::sync::LazyLock<Mutex<EeAreaEffectManagerFields>> = std::sync::LazyLock::new(Default::default);
+
+pub(crate) fn reset_manager() {
+    *MANAGER.lock().unwrap() = Default::default();
+}
+
 fn with_manager<R>(m: usize, f: impl FnOnce(&mut EeAreaEffectManagerFields) -> R) -> R {
-    let manager = crate::gamecpp::global_objects::gAEManager.as_mut_ptr().cast::<EeAreaEffectManagerFields>();
-    assert_eq!(m, manager as usize);
-    // SAFETY: global_objects initializes this single manager before the world
-    // thread uses it. No borrow escapes or spans a callback.
-    f(unsafe { &mut *manager })
+    assert_eq!(m, aem_manager());
+    f(&mut MANAGER.lock().unwrap())
 }
 
 pub(crate) fn aem_effects_count(m: usize) -> usize {
@@ -378,7 +388,13 @@ pub(crate) fn aem_remove_affecting(unit: usize) {
 pub(crate) fn aem_update_area_effects(unit: usize, elapsed: f32) {
     let at = with_unit(unit, [0.0f32; 3], |u| u.location());
     let value = (elapsed as u32) as f32;
-    crate::screens::area_effect_lists::move_and_update(&mut Ffi, own(unit), at[0], at[1], value);
+    crate::screens::area_effect_lists::move_and_update(
+        &mut Ffi,
+        with_own(unit, |list| core::ptr::from_mut(list) as usize),
+        at[0],
+        at[1],
+        value,
+    );
 }
 
 // ---- the collector's scratch (the manager's living units, the morale buildings around an effect)
@@ -592,10 +608,10 @@ pub(crate) fn aes_data_clear() {
 
 /// The next record's bytes from the file -> the read's result.
 pub(crate) fn aes_data_read(file: usize) -> i32 {
-    data(|d| {
-        let size = core::mem::size_of::<EeAreaEffectData>() as u32;
-        crate::gamecpp::persistent::Pf(file).read_chars(d as *mut EeAreaEffectData as *mut u8, size).0 as i32
-    })
+    let mut bytes = [0; core::mem::size_of::<EeAreaEffectData>()];
+    let (result, _) = crate::gamecpp::persistent::Pf(file).read_chars(&mut bytes);
+    data(|d| *d = EeAreaEffectData::from_db_bytes(&bytes));
+    result as i32
 }
 
 pub(crate) fn aes_data_id() -> i64 {

@@ -34,7 +34,6 @@ pub fn set_events_enabled(enabled: bool) {
 /// The upgrade calls of `ee_units_upgrade_call` (EEUnitClass.cpp).
 const UPGRADE_MEDIA_SET: i32 = 0;
 const UPGRADE_COPY_LEVELS: i32 = 1;
-const UPGRADE_SET_NAME: i32 = 2;
 
 fn f(bits: i64) -> f32 {
     f32::from_bits(bits as u32)
@@ -311,14 +310,12 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
                 0
             }
             EE_SCENARIO_EV_SET_NAME_TEXT => {
-                let kept = crate::world::game_hooks::with_world(|w| w.scenario_ev_text.clone());
-                let mut name = ee_base::ustring::EeUWideStringObj::from_bytes(&kept);
-                (crate::host::game().ee_units_upgrade_call)(
-                    UPGRADE_SET_NAME,
-                    [a[0] as u64, core::ptr::from_mut(&mut name) as usize as u64],
-                    0,
-                );
-                name.free();
+                crate::world::game_hooks::with_world_mut(|w| {
+                    let name = w.scenario_ev_text.clone();
+                    if let Some(upgrade) = w.upgrade_mut(a[0] as u64) {
+                        upgrade.name_mut().assign_bytes(&name);
+                    }
+                });
                 0
             }
             // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)

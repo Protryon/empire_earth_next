@@ -72,7 +72,7 @@ fn label_clips(rects: &[GeRectangle; 2], y: f32, height: f32, bottom: f32, free_
 }
 
 fn texture_32bit() -> bool {
-    super::screen_flag(6, false)
+    super::screen_supports_32(super::ColorTarget::Texture, false)
 }
 fn camera_inverse() -> GeTransformation {
     rast::frame_viewport_mut().camera_inverse

@@ -50,7 +50,7 @@ pub struct EeRtsMiniMapFields {
     pub mBattleFlagsHeight: i32,
     // EEMiniMap's own members (scenario/RTS round 5: RTSMiniMap folded in, no vtable; the original's +0x1215c ..)
     /// the cells, their dots and pixels (ee_app minimap.rs)
-    pub mRust: *mut EeAppMiniMap,
+    pub mRust: Option<Box<EeAppMiniMap>>,
     pub mU1215C: Ge2DPoint,
     pub mU12164: Ge2DPoint,
     pub mU1216C: Ge2DPoint,

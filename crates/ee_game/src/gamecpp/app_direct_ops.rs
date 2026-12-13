@@ -44,7 +44,9 @@ mod stubs {
     pub(crate) fn screen_mode(_: u32, _: Option<u32>) -> ee_render::dx7::screen::VideoMode {
         Default::default()
     }
-    pub(crate) fn screen_desktop_rect(_: *mut f32) {}
+    pub(crate) fn screen_desktop_rect() -> ee_base::math::types::GeRectangle {
+        Default::default()
+    }
     pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
         Default::default()
     }
@@ -99,7 +101,7 @@ mod imp {
     use ee_base::fs::path_obj::EeFsPath;
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
     use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
-    use ee_render::dx7::scrobj::{ee_dx7sc_current_mode_index, ee_dx7sc_mode_count, ee_dx7sc_set_mode};
+    use ee_render::dx7::gx::{RawGx, RawHost};
     use ee_render::ge::cppobj;
     use ee_render::ge::smallobj::{ee_ge_win_resize, ee_ge_win_size};
 
@@ -187,7 +189,7 @@ mod imp {
         MousePointerPostSurface,
         MouseSetWindowBounds,
         ScreenMode(u32, Option<u32>, &'a mut ee_render::dx7::screen::VideoMode),
-        ScreenDesktopRect(*mut f32),
+        ScreenDesktopRect(&'a mut ee_base::math::types::GeRectangle),
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         NewDataPreLoading,
         PreloadDelete,
@@ -263,13 +265,13 @@ mod imp {
                     );
                     0
                 }
-                AppCmd::ScreenModeCount(sid) => ee_dx7sc_mode_count(screen_dx7_at(sid)) as i64,
+                AppCmd::ScreenModeCount(sid) => (*screen_dx7_at(sid)).mode_count() as i64,
                 AppCmd::ScreenSetMode(sid, idx) => {
-                    ee_dx7sc_set_mode(screen_dx7_at(sid), idx);
+                    (*screen_dx7_at(sid)).set_mode(&mut RawGx, &mut RawHost, idx);
                     0
                 }
                 AppCmd::ScreenCurrentModeIndex => {
-                    ee_dx7sc_current_mode_index(screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32))) as i64
+                    (*screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32))).current_mode as i64
                 }
                 AppCmd::FsPathAddArchive(p, arch) => {
                     crate::screens::file_archive::with(arch, |archive| (*path_of(p)).add_archive(archive, true));
@@ -302,21 +304,15 @@ mod imp {
                     0
                 }
                 AppCmd::ScreenMode(sid, index, out) => {
-                    use ee_render::dx7::scrobj::{ee_dx7sc_current_mode_index, ee_dx7sc_mode, ee_dx7sc_mode_count};
-                    let scr = super::super::rast::screen_dx7(super::super::rast::rast_on(sid).screen_object());
-                    if !scr.is_null() {
-                        let index = index.unwrap_or_else(|| ee_dx7sc_current_mode_index(scr));
-                        if index < ee_dx7sc_mode_count(scr) {
-                            *out = *ee_dx7sc_mode(scr, index);
-                        }
+                    if let Some(scr) = screen_dx7_at(sid).as_ref() {
+                        *out = scr.video_mode(index.unwrap_or(scr.current_mode));
                     }
                     0
                 }
                 AppCmd::ScreenDesktopRect(out) => {
                     let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                    let scr = super::super::rast::screen_dx7(super::super::rast::rast_on(sid).screen_object());
-                    let rect = ee_render::dx7::scrobj::ee_dx7sc_desktop_rectangle(scr);
-                    core::ptr::copy_nonoverlapping(rect, out, 4);
+                    let [bottom, left, right, top] = *(*screen_dx7_at(sid)).desktop_rectangle();
+                    *out = ee_base::math::types::GeRectangle { bottom, left, right, top };
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
@@ -405,7 +401,7 @@ mod imp {
                     let ptr = g::swap!(gMiniMap, core::ptr::null_mut()).cast::<EeRtsMiniMapFields>();
                     if !ptr.is_null() {
                         let mut map = Box::from_raw(ptr);
-                        super::super::minimap::free_rust(map.mRust);
+                        drop(map.mRust.take());
                         sys::ee_rts_minimap_destruct(&mut map);
                     }
                     0
@@ -615,8 +611,10 @@ mod imp {
         exec(AppCmd::ScreenMode(sid, index, &mut mode));
         mode
     }
-    pub(crate) fn screen_desktop_rect(out: *mut f32) {
-        exec(AppCmd::ScreenDesktopRect(out));
+    pub(crate) fn screen_desktop_rect() -> ee_base::math::types::GeRectangle {
+        let mut rect = Default::default();
+        exec(AppCmd::ScreenDesktopRect(&mut rect));
+        rect
     }
     pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
         let mut origin = ee_base::math::types::Ge2DPoint::default();

@@ -1296,6 +1296,65 @@ pub struct EeTechTreeRecord {
 
 const _: () = assert!(std::mem::size_of::<EeTechTreeRecord>() == 268);
 
+impl EeTechTreeRecord {
+    /// Decode a little-endian database record without copying padding or
+    /// constructing an invalid Rust boolean from a noncanonical flag.
+    pub fn from_db_bytes(bytes: &[u8; std::mem::size_of::<Self>()]) -> Self {
+        use std::mem::offset_of;
+        let word = |at: usize| bytes[at..at + 4].try_into().unwrap();
+        Self {
+            mLabel: std::array::from_fn(|i| bytes[offset_of!(Self, mLabel) + i]),
+            mID: i32::from_le_bytes(word(offset_of!(Self, mID))),
+            mEpoch: i32::from_le_bytes(word(offset_of!(Self, mEpoch))),
+            mObsoleteEpoch: i32::from_le_bytes(word(offset_of!(Self, mObsoleteEpoch))),
+            mResearchedEvent: i32::from_le_bytes(word(offset_of!(Self, mResearchedEvent))),
+            mObsoleteEvent: i32::from_le_bytes(word(offset_of!(Self, mObsoleteEvent))),
+            mCost3: i32::from_le_bytes(word(offset_of!(Self, mCost3))),
+            mCost4: i32::from_le_bytes(word(offset_of!(Self, mCost4))),
+            mUnused1: i32::from_le_bytes(word(offset_of!(Self, mUnused1))),
+            mCost5: i32::from_le_bytes(word(offset_of!(Self, mCost5))),
+            mUnused2: i32::from_le_bytes(word(offset_of!(Self, mUnused2))),
+            mCost6: i32::from_le_bytes(word(offset_of!(Self, mCost6))),
+            mCost2: i32::from_le_bytes(word(offset_of!(Self, mCost2))),
+            mBuildTime: i32::from_le_bytes(word(offset_of!(Self, mBuildTime))),
+            mPrerequisite1: i32::from_le_bytes(word(offset_of!(Self, mPrerequisite1))),
+            mPrerequisite2: i32::from_le_bytes(word(offset_of!(Self, mPrerequisite2))),
+            mPrerequisite3: i32::from_le_bytes(word(offset_of!(Self, mPrerequisite3))),
+            mPrerequisite4: i32::from_le_bytes(word(offset_of!(Self, mPrerequisite4))),
+            mUnitClass: i32::from_le_bytes(word(offset_of!(Self, mUnitClass))),
+            mButton: i32::from_le_bytes(word(offset_of!(Self, mButton))),
+            mMakesUnit: bytes[offset_of!(Self, mMakesUnit)],
+            mCountsTowardEpoch: bytes[offset_of!(Self, mCountsTowardEpoch)],
+            mUnused3: bytes[offset_of!(Self, mUnused3)],
+            mUnused4: bytes[offset_of!(Self, mUnused4)],
+            mNameID: i32::from_le_bytes(word(offset_of!(Self, mNameID))),
+            mKind: i32::from_le_bytes(word(offset_of!(Self, mKind))),
+            mCostResource: i32::from_le_bytes(word(offset_of!(Self, mCostResource))),
+            mRequiredStatistic: i32::from_le_bytes(word(offset_of!(Self, mRequiredStatistic))),
+            mRequiredStatisticValue: i32::from_le_bytes(word(offset_of!(Self, mRequiredStatisticValue))),
+            mCalamity: i32::from_le_bytes(word(offset_of!(Self, mCalamity))),
+            mHotKey: i32::from_le_bytes(word(offset_of!(Self, mHotKey))),
+            mTitleID: i32::from_le_bytes(word(offset_of!(Self, mTitleID))),
+            mUnused6: i32::from_le_bytes(word(offset_of!(Self, mUnused6))),
+            mUnused7: i32::from_le_bytes(word(offset_of!(Self, mUnused7))),
+            mUnused8: i32::from_le_bytes(word(offset_of!(Self, mUnused8))),
+            mFactor1: f32::from_le_bytes(word(offset_of!(Self, mFactor1))),
+            mFactor2: f32::from_le_bytes(word(offset_of!(Self, mFactor2))),
+            mFactor3: f32::from_le_bytes(word(offset_of!(Self, mFactor3))),
+            mFactor4: f32::from_le_bytes(word(offset_of!(Self, mFactor4))),
+            mShowInEditor: bytes[offset_of!(Self, mShowInEditor)],
+            mObsoletedByDefault: bytes[offset_of!(Self, mObsoletedByDefault)],
+            mAvailableWithEpoch: bytes[offset_of!(Self, mAvailableWithEpoch)],
+            mResearchedWithEpoch: bytes[offset_of!(Self, mResearchedWithEpoch)],
+            mUnused9: i32::from_le_bytes(word(offset_of!(Self, mUnused9))),
+            mNextEpoch: i32::from_le_bytes(word(offset_of!(Self, mNextEpoch))),
+            mRequiredSOL: i32::from_le_bytes(word(offset_of!(Self, mRequiredSOL))),
+            mFirstNodeID: i32::from_le_bytes(word(offset_of!(Self, mFirstNodeID))),
+            mDefaultUnitClass: i32::from_le_bytes(word(offset_of!(Self, mDefaultUnitClass))),
+        }
+    }
+}
+
 impl Default for EeTechTreeRecord {
     fn default() -> Self {
         Self {

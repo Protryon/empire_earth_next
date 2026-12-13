@@ -377,24 +377,8 @@ pub enum EeWonEeGlueOp {
     /// `&sEELocalAddress`.
     GameAddressRef,
     // ---- the statements of the multi-statement cases gluesplit.rs answers in the game (R6 WON round 32)
-    /// `new EELobbySavedGame`.
-    SaveAlloc = 517,
-    /// `((EELobbySavedGame*)a)->mSpec.SetFile((const char*)b)`.
-    SaveSetFile,
-    /// `sEELobbySaveLength = 0`.
-    SaveLengthClear,
-    /// `a->mSpec.GetLength(sEELobbySaveLength)`.
-    SaveGetLength,
-    /// `sEELobbySaveLength`.
-    SaveLengthValue,
-    /// `a->mHeader.SetMajorVersion(kSaveGameMajorVersion)`.
-    SaveSetMajor,
-    /// `a->mHeader.SetMinorVersion(kSaveGameMinorVersion)`.
-    SaveSetMinor,
-    /// `a->mHeader.LoadFromFile(a->mSpec) == keseOK`.
-    SaveLoadFile,
     /// `gGameOptions.mLock->WriteLock()`.
-    OptionsWriteLock,
+    OptionsWriteLock = 525,
     /// `gGameOptions = gLobbyGameOptions`.
     OptionsCopyLobby,
     /// `gGameOptions.mIsMultiplayer = true`.
@@ -590,14 +574,26 @@ enum EeWonEeGlueCall {
     Reset = 32,
 }
 
-/// The host: `(op, a, b, c, d, e, f) -> result`.
-pub type EeWonEeGlueHostFn = Option<
-    unsafe extern "C" fn(op: EeWonEeGlueOp, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize,
->;
+/// One save operation owns its file and header. The options are consumed
+/// synchronously while this object keeps the header alive.
+pub trait LobbySave {
+    fn open(&mut self) -> bool;
+    fn length(&mut self) -> u32;
+    fn close(&mut self);
+    fn load_header(&mut self) -> bool;
+    fn checksum(&self) -> u32;
+    fn options(&self) -> isize;
+    /// Return the held GUI name and file size for the staging room.
+    fn file_info(&mut self) -> (isize, isize);
+}
+
+pub type SaveFactory = fn(&[u8]) -> Box<dyn LobbySave>;
+pub type EeWonEeGlueHostFn = Option<fn(EeWonEeGlueOp, isize, isize, isize, isize, isize, isize) -> isize>;
 
 /// Values shared between the game cursor and the platform window during lobby transitions.
 #[derive(Clone, Copy)]
 pub struct WindowInput {
+    pub back_buffer_size: fn() -> Option<[i32; 2]>,
     pub position: fn() -> [f32; 2],
     pub set_position: fn([f32; 2]),
     pub client_size: fn(isize) -> [i32; 2],
@@ -606,6 +602,7 @@ pub struct WindowInput {
 
 #[derive(Clone, Copy)]
 struct GlueHost {
+    save: Option<SaveFactory>,
     op: EeWonEeGlueHostFn,
     window: Option<WindowInput>,
     player_color: fn(usize) -> [f32; 3],
@@ -613,7 +610,8 @@ struct GlueHost {
 }
 
 impl GlueHost {
-    const EMPTY: Self = Self { op: None, window: None, player_color: |_| [0.; 3], name_units: |_| Vec::new() };
+    const EMPTY: Self =
+        Self { save: None, op: None, window: None, player_color: |_| [0.; 3], name_units: |_| Vec::new() };
 }
 
 /// The glue's state (the original's globals; the lobby runs on one thread, re-entered by its calls out).
@@ -710,10 +708,7 @@ impl EeWonEeGlue {
 
     #[allow(clippy::too_many_arguments)]
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
-        let Some(h) = self.host().op else { return 0 };
-        // SAFETY: the C++ host's ops
-        let out =
-            |op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize| unsafe { h(op, a, b, c, d, e, f) };
+        let Some(out) = self.host().op else { return 0 };
         if self.game.load(Ordering::Relaxed) {
             match op {
                 // the references (ee_won_net rc.rs, R6 WON lobby and network round 44)
@@ -854,24 +849,17 @@ impl EeWonEeGlue {
 
     /// EELobbyLoadSavedGame: the room set up from the saved game, refused (with a box) when the file cannot be read
     /// or a seated player was not in it.
-    fn load_saved_game(&self, file: isize) -> bool {
-        let s = self.op1(Op::SaveNew, file);
-        let ok = self.load_saved_game_of(s, file);
-        self.op1(Op::SaveFree, s);
-        ok
-    }
-
-    fn load_saved_game_of(&self, s: isize, file: isize) -> bool {
-        if self.op1(Op::SaveOpen, s) == 0 {
+    fn load_saved_game(&self, save: &mut dyn LobbySave) -> bool {
+        if !save.open() {
             self.op1(Op::BoxReadError, 0);
             return false;
         }
-        self.op1(Op::SaveClose, s);
-        if self.op1(Op::SaveLoadHeader, s) == 0 {
+        save.close();
+        if !save.load_header() {
             self.op1(Op::BoxReadError, 0);
             return false;
         }
-        let options = self.op1(Op::SaveOptions, s);
+        let options = save.options();
         let game = self.op1(Op::MyGame, 0);
         if game == 0 {
             return false;
@@ -899,21 +887,20 @@ impl EeWonEeGlue {
                 }
             }
         }
-        let checksum = self.op1(Op::SaveChecksum, s);
-        self.setup_saved_game(options, file, checksum);
+        let checksum = save.checksum() as isize;
+        self.setup_saved_game(options, save, checksum);
         true
     }
 
     /// EELobbySetupSavedGame: the file, the options, the seated players matched to their saved entries by name, the
     /// other saved players spread over the free slots.
-    fn setup_saved_game(&self, options: isize, file: isize, checksum: isize) {
+    fn setup_saved_game(&self, options: isize, save: &mut dyn LobbySave, checksum: isize) {
         let game = self.op1(Op::MyGame, 0);
         if game == 0 {
             return;
         }
         self.game(game, GC::SetOption, 0, 1);
-        let name = self.op1(Op::FileName, file);
-        let size = self.op1(Op::FileSize, file);
+        let (name, size) = save.file_info();
         game_call4(self.op1(Op::GameRust, game), GC::SetGameFile, name, size, checksum, 1);
         self.op1(Op::Release, name);
         self.set_game_options(options, game);
@@ -1281,7 +1268,7 @@ impl EeWonEeGlue {
             C::Shutdown => self.shutdown(),
             C::FileTransferPort => return self.file_transfer_port(),
             C::SendConnectStatus => self.send_connect_status(a != 0),
-            C::LoadSavedGame => return self.load_saved_game(a) as isize,
+            C::LoadSavedGame => return self.load_saved_game(&mut tests::ReplaySave::new(self, a)) as isize,
             C::SetDefaultGameOptions => self.set_default_options(a),
             C::FillGameOptions => self.fill_game_options(a),
             C::SyncNetworkAdapter => self.sync_network_adapter(),
@@ -1304,25 +1291,18 @@ impl EeWonEeGlue {
         0
     }
 
-    fn saved_game_info(&self, path: isize, length: &mut u32, checksum: &mut u32) -> bool {
-        let save = self.op1(Op::SaveNew, path);
-        let ok = self.read_save_header(save, length, checksum);
-        self.op1(Op::SaveFree, save);
-        ok
-    }
-
     /// EELobbyGetSavedGameInfo: the file's length and its header's checksum, each written where the original
     /// wrote it; false when the file or its header cannot be read.
-    fn read_save_header(&self, s: isize, length: &mut u32, checksum: &mut u32) -> bool {
-        if self.op1(Op::SaveOpen, s) == 0 {
+    fn read_save_header(&self, save: &mut dyn LobbySave, length: &mut u32, checksum: &mut u32) -> bool {
+        if !save.open() {
             return false;
         }
-        *length = self.op1(Op::SaveLength, s) as u32;
-        self.op1(Op::SaveClose, s);
-        if self.op1(Op::SaveLoadHeader, s) == 0 {
+        *length = save.length();
+        save.close();
+        if !save.load_header() {
             return false;
         }
-        *checksum = self.op1(Op::SaveChecksum, s) as u32;
+        *checksum = save.checksum();
         true
     }
 }
@@ -1357,7 +1337,10 @@ pub(crate) const TIMEOUTS: EeLobbyTimeouts =
 
 /// The LAN picker passes a native path directly to the existing saved game checks.
 pub(crate) fn load_saved_game(path: &std::ffi::CStr) -> bool {
-    GLUE.load_saved_game(path.as_ptr() as isize)
+    let Some(make) = GLUE.host().save else {
+        return false;
+    };
+    GLUE.load_saved_game(make(path.to_bytes()).as_mut())
 }
 
 /// Sets the glue's host (tests).
@@ -1369,15 +1352,28 @@ pub(crate) fn ee_won_eeglue_set_host(host: EeWonEeGlueHostFn) {
 
 /// Sets the game's host (EELobbyGlueHost.cpp): its multi-statement ops are
 /// answered by gluesplit.rs over the host's one-statement ops.
-pub fn ee_won_eeglue_set_game_host(host: EeWonEeGlueHostFn, window: WindowInput, player_color: fn(usize) -> [f32; 3]) {
-    GLUE.install_host(GlueHost { op: host, window: Some(window), player_color, name_units: crate::lobbytext::units });
+pub fn ee_won_eeglue_set_game_host(
+    host: EeWonEeGlueHostFn,
+    save: SaveFactory,
+    window: WindowInput,
+    player_color: fn(usize) -> [f32; 3],
+) {
+    GLUE.install_host(GlueHost {
+        save: Some(save),
+        op: host,
+        window: Some(window),
+        player_color,
+        name_units: crate::lobbytext::units,
+    });
     GLUE.game.store(true, Ordering::Relaxed);
 }
 
 /// A readable file still reports its length when the save header is invalid.
 pub(crate) fn saved_game_info(path: &std::ffi::CStr) -> (u32, u32) {
     let (mut length, mut checksum) = (0, 0);
-    GLUE.saved_game_info(path.as_ptr() as isize, &mut length, &mut checksum);
+    if let Some(make) = GLUE.host().save {
+        GLUE.read_save_header(make(path.to_bytes()).as_mut(), &mut length, &mut checksum);
+    }
     (length, checksum)
 }
 

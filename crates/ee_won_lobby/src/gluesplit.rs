@@ -110,21 +110,6 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             crate::gameprv::add_loader();
             0
         }
-        Op::SaveNew => {
-            let s = o(Op::SaveAlloc, 0, 0);
-            o(Op::SaveSetFile, s, a);
-            s
-        }
-        Op::SaveLength => {
-            o(Op::SaveLengthClear, 0, 0);
-            o(Op::SaveGetLength, a, 0);
-            o(Op::SaveLengthValue, 0, 0)
-        }
-        Op::SaveLoadHeader => {
-            o(Op::SaveSetMajor, a, 0);
-            o(Op::SaveSetMinor, a, 0);
-            o(Op::SaveLoadFile, a, 0)
-        }
         Op::OptionsBegin => {
             o(Op::OptionsWriteLock, 0, 0);
             o(Op::OptionsCopyLobby, 0, 0);
@@ -327,15 +312,6 @@ mod tests {
 
     #[test]
     fn the_statements_run_in_the_original_order() {
-        let (r, log) = run(Op::SaveNew, [5, 0, 0, 0, 0, 0], &|op| if op == Op::SaveAlloc { 80 } else { 0 });
-        assert_eq!((r, log), (Some(80), vec!["SaveAlloc 0 0".into(), "SaveSetFile 80 5".into()]));
-        let (r, log) = run(Op::SaveLength, [80, 0, 0, 0, 0, 0], &|op| if op == Op::SaveLengthValue { 1234 } else { 0 });
-        assert_eq!(
-            (r, log),
-            (Some(1234), vec!["SaveLengthClear 0 0".into(), "SaveGetLength 80 0".into(), "SaveLengthValue 0 0".into()])
-        );
-        let (r, log) = run(Op::SaveLoadHeader, [80, 0, 0, 0, 0, 0], &|op| (op == Op::SaveLoadFile) as isize);
-        assert_eq!((r, log.len(), log[0].as_str()), (Some(1), 3, "SaveSetMajor 80 0"));
         let (_, log) = run(Op::LocksRelease, [0; 6], &|_| 0);
         assert_eq!(log, vec!["WorldWriteUnlock 0 0", "UiUnlockCopy 0 0"]);
         let (_, log) = run(Op::LocksRetake, [0; 6], &|_| 0);

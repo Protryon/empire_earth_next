@@ -14,9 +14,8 @@
 // the records keep the C++ member names; c_long is 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use crate::ids::{AreaGraphicHandle, AreaMediaHandle, AreaOwnerHandle, AreaTemplateHandle};
 use crate::tech::ftol;
-use crate::world::unit_class_fields::EeCxxGraphicEffect;
-use crate::world::unit_fields::EeCxxComplexUnit;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 use std::os::raw::c_char;
@@ -83,6 +82,43 @@ pub struct EeAreaEffectData {
 }
 
 const _: () = assert!(std::mem::size_of::<EeAreaEffectData>() == 188);
+
+impl EeAreaEffectData {
+    /// Decode a little-endian database record without copying padding or
+    /// constructing an invalid Rust boolean from a noncanonical flag.
+    pub fn from_db_bytes(bytes: &[u8; std::mem::size_of::<Self>()]) -> Self {
+        use std::mem::offset_of;
+        let word = |at: usize| bytes[at..at + 4].try_into().unwrap();
+        Self {
+            mName: std::array::from_fn(|i| bytes[offset_of!(Self, mName) + i] as c_char),
+            mID: i32::from_le_bytes(word(offset_of!(Self, mID))),
+            mKind: i32::from_le_bytes(word(offset_of!(Self, mKind))),
+            mShape: i32::from_le_bytes(word(offset_of!(Self, mShape))),
+            mGraphicEffect: i32::from_le_bytes(word(offset_of!(Self, mGraphicEffect))),
+            mUnitSet: i32::from_le_bytes(word(offset_of!(Self, mUnitSet))),
+            mMode: i32::from_le_bytes(word(offset_of!(Self, mMode))),
+            mGraphicEffect18: i32::from_le_bytes(word(offset_of!(Self, mGraphicEffect18))),
+            mMedia: i32::from_le_bytes(word(offset_of!(Self, mMedia))),
+            mMaxLevel: i32::from_le_bytes(word(offset_of!(Self, mMaxLevel))),
+            mLevel: i32::from_le_bytes(word(offset_of!(Self, mLevel))),
+            mUnusedValue1: i32::from_le_bytes(word(offset_of!(Self, mUnusedValue1))),
+            mUnusedValue2: i32::from_le_bytes(word(offset_of!(Self, mUnusedValue2))),
+            mUnusedValue3: i32::from_le_bytes(word(offset_of!(Self, mUnusedValue3))),
+            mRadius: f32::from_le_bytes(word(offset_of!(Self, mRadius))),
+            mRed: f32::from_le_bytes(word(offset_of!(Self, mRed))),
+            mGreen: f32::from_le_bytes(word(offset_of!(Self, mGreen))),
+            mBlue: f32::from_le_bytes(word(offset_of!(Self, mBlue))),
+            mAlpha: f32::from_le_bytes(word(offset_of!(Self, mAlpha))),
+            mUnusedFloat: f32::from_le_bytes(word(offset_of!(Self, mUnusedFloat))),
+            mUnusedFlag1: bytes[offset_of!(Self, mUnusedFlag1)] != 0,
+            mUnusedFlag2: bytes[offset_of!(Self, mUnusedFlag2)] != 0,
+            mUnusedFlag3: bytes[offset_of!(Self, mUnusedFlag3)] != 0,
+            mUnusedFlag4: bytes[offset_of!(Self, mUnusedFlag4)] != 0,
+            mUnusedFlag5: bytes[offset_of!(Self, mUnusedFlag5)] != 0,
+            mPad: std::array::from_fn(|i| bytes[offset_of!(Self, mPad) + i]),
+        }
+    }
+}
 
 impl Default for EeAreaEffectData {
     fn default() -> Self {
@@ -156,7 +192,7 @@ pub struct EeAreaEffectTemplateFields {
 }
 
 /// An area effect's members (`EEAreaEffect` and its kinds' members, by their C++ names).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAreaEffectFields {
     /// The template's kind when the effect was made: the original's class.
     pub mKind: i32,
@@ -171,24 +207,9 @@ pub struct EeAreaEffectFields {
     /// The location (= 0, 0; `EEUnitAreaEffectList::MoveAndUpdate` assigns it).
     pub mLocation: Ge2DPoint,
     /// The template (referenced; `EEE2DMarchingIcons` reads its kind and icon count).
-    pub mTemplate: *mut EeCxxAreaEffectTemplate,
+    pub mTemplate: Option<AreaTemplateHandle>,
     /// The owner unit (referenced; NULL until `SetUnit`).
-    pub mUnit: *mut EeCxxComplexUnit,
-}
-
-impl Default for EeAreaEffectFields {
-    fn default() -> Self {
-        EeAreaEffectFields {
-            mKind: 0,
-            mPlayer: 0,
-            mMax: 0,
-            mCount: 0,
-            mDirty: false,
-            mLocation: Ge2DPoint::default(),
-            mTemplate: core::ptr::null_mut(),
-            mUnit: core::ptr::null_mut(),
-        }
-    }
+    pub mUnit: Option<AreaOwnerHandle>,
 }
 
 /// `EEAreaEffectTemplate`, the C++ class the record's template points to: opaque to Rust, written `class
@@ -271,24 +292,14 @@ pointer_array!(EeAreaEffectList, EeCxxAreaEffect);
 pointer_array!(EeAreaEffectTemplateList, EeCxxAreaEffectTemplate);
 
 /// A template's graphic effects (referenced) and sound media (`EEMedia::Get`; not referenced): were C++ members.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeAreaEffectTemplateLinks {
     /// +0x14 (`EEComplexUnit::GetEffect` hands it out, `ShowOn` plays it on a unit)
-    pub mGraphicEffect: *mut EeCxxGraphicEffect,
+    pub mGraphicEffect: Option<AreaGraphicHandle>,
     /// +0x18
-    pub mGraphicEffect18: *mut EeCxxGraphicEffect,
+    pub mGraphicEffect18: Option<AreaGraphicHandle>,
     /// +0x1c
-    pub mMedia: *mut EeCxxMedia,
-}
-
-impl Default for EeAreaEffectTemplateLinks {
-    fn default() -> Self {
-        EeAreaEffectTemplateLinks {
-            mGraphicEffect: core::ptr::null_mut(),
-            mGraphicEffect18: core::ptr::null_mut(),
-            mMedia: core::ptr::null_mut(),
-        }
-    }
+    pub mMedia: Option<AreaMediaHandle>,
 }
 
 /// `EEAEManager`'s members (the game's `gAEManager`): the templates by index and the active effects.

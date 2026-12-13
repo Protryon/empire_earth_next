@@ -123,15 +123,224 @@ impl<W: std::io::Write> Out<W> {
     }
 }
 
-/// The bytes of the object at `p`, as hex.
-fn raw(p: usize, size: usize) -> String {
-    // SAFETY: TEST ONLY: `p` is a live C++ object of `size` bytes (sizeof its class), read under the world's lock
-    let bytes = unsafe { std::slice::from_raw_parts(p as *const u8, size) };
-    let mut s = String::with_capacity(size * 2);
-    for b in bytes {
-        s.push_str(&format!("{b:02x}"));
+/// Hex in the diagnostic `rawu` and `raw` lines. A unit is a Rust arena object, so its
+/// memory image includes padding, inactive enum payloads and private allocator state.
+/// Write little-endian fields in declaration order, with zero for absent handles and
+/// collection lengths in place of allocator metadata. Preserve floating-point bits.
+fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
+    let mut bytes = Vec::with_capacity(if complex { 1024 } else { 128 });
+    macro_rules! put {
+        ($($value:expr),+ $(,)?) => { $(bytes.extend_from_slice(&$value.to_le_bytes());)+ };
     }
-    s
+    let r = &u.rts;
+    let tile = r.mTile.unwrap_or_default();
+    let link = u.tile_node.unwrap_or_default();
+    put!(
+        u.reference_count,
+        r.mTileNode.map_or(0, |h| h.raw()),
+        r.mNext.map_or(0, |id| id.to_raw()),
+        r.mPrevious.map_or(0, |id| id.to_raw()),
+        u8::from(r.mTile.is_some()),
+        tile.x,
+        tile.y,
+        r.mPlayer.map_or(u8::MAX, |id| id.raw()),
+        r.mTileX,
+        r.mTileY,
+        r.mUnitID,
+        u8::from(r.mIsQueuedForDelete),
+        u8::from(r.mIsEditorSelected),
+        u8::from(r.mIsNodeFreed),
+        u8::from(r.mIsValid),
+        r.mObjectKind.mValue,
+        u8::from(r.mInUnitStore),
+        u8::from(u.tile_node.is_some()),
+        link.next,
+        link.prev
+    );
+    let unit = &u.unit;
+    put!(
+        unit.mResourceType,
+        unit.mHitPoints,
+        unit.mResourceAmount,
+        unit.mUnitClass.map_or(0, |id| u32::from(id.raw()) + 1),
+        unit.mComplexUnit.map_or(0, |id| id.to_raw()),
+        unit.mStats.map_or(0, |h| h.raw()),
+        u.hidden_flags.load(std::sync::atomic::Ordering::Relaxed)
+    );
+    if complex {
+        let c = &u.complex;
+        put!(c.mHeight, c.mInitialContactHeading, c.mOpacity, c.mF21C, c.mF220, c.mLaunchYaw);
+        put!(
+            c.mOpenFraction,
+            c.mHealSearchTimer,
+            c.mPushVelocityX,
+            c.mPushVelocityY,
+            c.mVelocity,
+            c.mAnimationFraction
+        );
+        put!(c.mGrowth, c.mCollisionRadius, c.mCollisionResolutionCount, c.mF24C, c.mSight, c.mCalamityFlags);
+        put!(
+            c.mNextTriggerTime,
+            c.mCurrentResearch,
+            c.mAnimation,
+            c.mCurrentPhysicsAction,
+            c.mCurrentPhysicsOrder,
+            c.mFacing
+        );
+        put!(
+            c.mGateDirection,
+            c.mNumBuilders,
+            c.mCrewHitPoints,
+            c.mProductionTime,
+            c.mTrailEffectTimer,
+            c.mGarrisonCount
+        );
+        put!(
+            c.mGarrisonPopulation,
+            c.mFlightTime,
+            c.mRegenerationTimer,
+            c.mExitingUnitID,
+            c.mFormationSlot,
+            c.mLastHitPoints
+        );
+        put!(c.mReloadTimer, c.mCargoRoom, c.mRottingAwayTime, c.mTargetSearchTimer, c.mNumAreaEffects, c.mWakeTimer);
+        put!(c.mWorkTimer, c.mPositiveMorale, c.mNegativeMorale, c.mPowerRegenTimer, c.mPower, c.mNumPathRequests);
+        put!(c.mIsCollidable, c.mFormationRank, c.mWaterState, c.mAmmunition, c.mWeaponTagPoint, c.mNumOrbitals);
+        put!(c.mNumWheels, c.mNumTurretAngles, c.mU2FC, c.mAnimationTime, c.mConversionStartTime, c.mTimesUpdated);
+        put!(c.mNextFrame, c.mGrazeTime, c.mGrowTime, c.mNumAttackers, c.mCloaked, c.mPushImmuneUntil);
+        put!(c.mCamouflageTimer, c.mU32C, c.mAIState, c.mL334, c.mL338, c.mCollisionState);
+        put!(
+            c.mExperience,
+            u8::from(c.mIsDeletable),
+            u8::from(c.mIsCommandable),
+            u8::from(c.mIsClearanceGranted),
+            u8::from(c.mIsAnimationPaused),
+            u8::from(c.mIsPaidFor)
+        );
+        put!(
+            u8::from(c.mIsCloakable),
+            u8::from(c.mIsCloaked),
+            u8::from(c.mIsDisabled),
+            u8::from(c.mIsLocked),
+            u8::from(c.mIsTinted),
+            u8::from(c.mIsPathDone)
+        );
+        put!(
+            u8::from(c.mHasArrived),
+            u8::from(c.mIsBuilt),
+            u8::from(c.mIsDetachedFromAI),
+            u8::from(c.mIsFiringHigh),
+            u8::from(c.mB34F),
+            u8::from(c.mIsRegrowing)
+        );
+        put!(
+            u8::from(c.mIsFoundation),
+            u8::from(c.mCanBeHidden),
+            u8::from(c.mIsCitizen),
+            u8::from(c.mIsPacked),
+            u8::from(c.mIsSpecialAttack),
+            c.mU356
+        );
+        put!(c.mDisabledReason, c.mPlanetID, c.mU35E, c.mRoll, u8::from(c.mHasShiftQueuedBuild), c.mOrbitals.len());
+        put!(
+            c.mWheels.len(),
+            c.mLauncherClass.map_or(0, |id| u32::from(id.raw()) + 1),
+            c.mActiveGroup.map_or(0, |id| id.to_raw()),
+            c.mPreviousPart.map_or(0, |id| id.to_raw()),
+            c.mNextPart.map_or(0, |id| id.to_raw()),
+            c.mHomeBase.map_or(0, |id| id.to_raw())
+        );
+        put!(
+            c.mContainer.map_or(0, |id| id.to_raw()),
+            c.mLastAttacker.map_or(0, |id| id.to_raw()),
+            c.mOwner.map_or(0, |id| id.to_raw()),
+            c.mHolder.map_or(0, |id| id.to_raw()),
+            c.mCommand.map_or(0, |h| h.raw()),
+            c.mActiveGoal.map_or(0, |id| id.to_raw())
+        );
+        put!(
+            c.mGoalState.map_or(0, |id| id.to_raw()),
+            c.mLastResource.map_or(0, |id| id.to_raw()),
+            c.mGatheredResource.map_or(0, |id| id.to_raw()),
+            c.mMine.map_or(0, |id| id.to_raw()),
+            c.mHerd.map_or(0, |h| h.raw()),
+            c.mTurretAngles.len()
+        );
+        put!(
+            c.mBehavior.map_or(0, |id| u32::from(id.raw()) + 1),
+            c.mBlockingUnit.map_or(0, |id| id.to_raw()),
+            c.mSound.map_or(0, |h| h.raw()),
+            c.mCollisionTile.mX,
+            c.mCollisionTile.mY,
+            c.mConversionEffect.mValue,
+            c.mHealEffect.mValue
+        );
+        put!(
+            c.mFireEffect.mValue,
+            c.mU0DC.x,
+            c.mU0DC.y,
+            c.mProjectileStart.x,
+            c.mProjectileStart.y,
+            c.mProjectileStart.z,
+            c.mInitialContactLocation.x,
+            c.mInitialContactLocation.y,
+            c.mInitialContactLocation.z,
+            c.mLastMapPosition.x,
+            c.mLastMapPosition.y,
+            c.mLastMapPosition.z,
+            c.mAngularVelocity.yaw,
+            c.mAngularVelocity.pitch,
+            c.mAngularVelocity.roll
+        );
+        put!(
+            c.mOrientation.yaw,
+            c.mOrientation.pitch,
+            c.mOrientation.roll,
+            c.mColor.red,
+            c.mColor.green,
+            c.mColor.blue,
+            c.mPatrolGroup.map_or(0, |id| id.to_raw()),
+            c.mCargo.len(),
+            c.mBuildQueue.len(),
+            c.mHeldUnits.len()
+        );
+        put!(
+            c.mUnitVariables.len(),
+            c.mBoundedPathTiles.len(),
+            c.mCitizenBuildQueue.len(),
+            c.mIgnoredTargets.len(),
+            c.mAreaEffects.items.len(),
+            c.mAffectingAreaEffects.items.len()
+        );
+        let model = &u.physical_model;
+        put!(u8::from(u.waypoints.is_some()), u.waypoints.as_ref().map_or(0, |wp| wp.len()));
+        for row in model.location.m {
+            for component in row {
+                put!(component);
+            }
+        }
+        put!(
+            model.model.map_or(0, |h| h.to_raw()),
+            model.collision_model.index,
+            model.collision_model.generation,
+            model.scale,
+            model.frame,
+            u8::from(model.built_volumes.is_some())
+        );
+        if let Some(v) = model.built_volumes {
+            for point in [v.center, v.bbox.bottom_left_front, v.bbox.top_right_back] {
+                put!(point.x, point.y, point.z);
+            }
+            put!(v.radius, v.bbox.width, v.bbox.height, v.bbox.depth);
+        }
+    }
+    const HEX: &[u8] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        text.push(char::from(HEX[usize::from(byte >> 4)]));
+        text.push(char::from(HEX[usize::from(byte & 15)]));
+    }
+    text
 }
 
 fn f(op: O, p: usize, a: &[i64]) -> String {
@@ -308,11 +517,10 @@ fn dump_unit(o: &mut Out, u: usize) {
         ld(crate::gamecpp::records::rts(u).mTileY as i64)
     );
     let c = gc::complex_cast(u);
-    // SAFETY (the unit records here): the live unit's (complex unit's) Rust record, read under the world lock
     let x = crate::gamecpp::records::complex_of(c);
     if x == 0 {
-        s.push_str("\n  rawu "); // a simple unit's bytes (layout.json "EEUnit")
-        s.push_str(&raw(u, h(O::DmUnitSize, 0, &[]) as usize));
+        s.push_str("\n  rawu ");
+        s.push_str(&gc::records::with_unit(u, |unit| unit_hex(unit, false)));
         s.push('\n');
         o.push(&s);
         return;
@@ -394,8 +602,8 @@ fn dump_unit(o: &mut Out, u: usize) {
     for a in 0..ae {
         s.push_str(&format!(" own@{},{}", f(O::DmCxAeX, x, &[a]), f(O::DmCxAeY, x, &[a])));
     }
-    s.push_str("\n  raw "); // the unit's bytes (pointers differ by run; build/clang/layout.json names offsets)
-    s.push_str(&raw(c, h(O::DmCxSize, 0, &[]) as usize));
+    s.push_str("\n  raw ");
+    s.push_str(&gc::records::with_unit(c, |unit| unit_hex(unit, true)));
     s.push('\n');
     let id = lu(gc::unit_id(u));
     o.push(&s);
@@ -515,8 +723,21 @@ mod tests {
     }
 
     #[test]
-    fn raw_is_hex_bytes() {
-        let b = [0u8, 0x1f, 0xa0];
-        assert_eq!(raw(b.as_ptr() as usize, 3), "001fa0");
+    fn unit_hex_reads_fields_without_layout_or_capacity_dependencies() {
+        use ee_sim::world::unit::Unit;
+        let mut unit = Unit::new(true);
+        let simple = unit_hex(&unit, false);
+        let full = unit_hex(&unit, true);
+        assert!(simple.starts_with("01000000"));
+        assert!(full.starts_with(&simple));
+        assert!(full.len() > simple.len());
+        assert!(full.bytes().all(|b| b.is_ascii_hexdigit()));
+        unit.complex.mCargo.reserve(10);
+        assert_eq!(unit_hex(&unit, true), full);
+        unit.complex.mHeight = -0.0;
+        assert_eq!(&unit_hex(&unit, true)[simple.len()..simple.len() + 8], "00000080");
+        assert_eq!(unit_hex(&unit, false), simple);
+        unit.unit.mHitPoints = -27;
+        assert_ne!(unit_hex(&unit, false), simple);
     }
 }

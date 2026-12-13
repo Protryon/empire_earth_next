@@ -813,8 +813,6 @@ shims! {
     fn ambient_pause() = crate::gamecpp::ambient_io::game_pause;
     fn chat_log_clear() = uit_direct::chat_log_clear;
     fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
-    fn player_civilization_chosen() = uit_direct::player_civilization_chosen;
-    fn player_civilization_locked() = uit_direct::player_civilization_locked;
     fn new_editor_quick_load() -> usize = editor_more_direct::new_editor_quick_load;
     fn chat_entry_new() -> usize = crate::screens::chat_log_ffi::ee_screens_chat_entry_blank;
     fn chat_entry_text_from_dialog(entry: usize, dialog: usize) = tk_direct::chat_entry_text_from_dialog;

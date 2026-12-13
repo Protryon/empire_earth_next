@@ -1609,8 +1609,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                     with_unit(unit, |u| (u.complex.mAnimation as usize, u.complex.mWeaponTagPoint as usize))
                         .unwrap_or((0, 0));
                 let list = (crate::host::game().ee_units_gobj_tag_points)(m, anim);
-                let tag = (crate::host::game().ee_units_tag_op)(1, list, weapon_tag).0;
-                let tag_model = (crate::host::game().ee_units_tag_point_model)(tag).map(|(model, _)| model);
+                let tag_model = (crate::host::game().ee_units_tag_at)(list, weapon_tag).map(|(model, _)| model);
                 i64::from((crate::host::game().ee_preload_find_turret_part)(m, tag_model, &mut *ptr_mut::<u32>(a)))
             }
             EE_UNITS_UC_MODEL_TAGS => {
@@ -1645,53 +1644,7 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
                 );
                 0
             }
-            EE_UNITS_UC_TAGS_SCALE => {
-                (crate::host::game().ee_gfx_tags_scale)(
-                    &mut *ptr_mut::<ee_base::math::types::GeTransformation>(b as u64),
-                    crate::units::host_fwd::unit_scale(unit),
-                );
-                0
-            }
-            EE_UNITS_UC_TAG_POINT_AT => {
-                let tag = (crate::host::game().ee_units_tag_op)(1, a, b as u32 as usize).0;
-                let mut pt = [0.0f32; 3];
-                (crate::host::game().ee_gfx_tag_point)(
-                    p(tag),
-                    crate::units::host_fwd::unit_frame(unit),
-                    ptr_ref::<[[f32; 4]; 4]>(c as u64),
-                    std::ptr::null(),
-                    &mut pt,
-                );
-                f[0] = pt[0];
-                f[1] = pt[1];
-                f[2] = pt[2];
-                0
-            }
             EE_UNITS_UCB_TAGS_EMPTY => i64::from((crate::host::game().ee_units_tag_op)(0, a, 0).1 == 0),
-            EE_UNITS_UCB_TAGS_SCALE_STATS => {
-                let stats_h = with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-                let scale = with_stats(stats_h, |s| s.scale())?;
-                (crate::host::game().ee_gfx_tags_scale)(
-                    &mut *ptr_mut::<ee_base::math::types::GeTransformation>(b as u64),
-                    scale,
-                );
-                0
-            }
-            EE_UNITS_UCB_TAG0_POINT => {
-                let tag = (crate::host::game().ee_units_tag_op)(1, a, 0).0;
-                let mut pt = [0.0f32; 3];
-                (crate::host::game().ee_gfx_tag_point)(
-                    p(tag),
-                    crate::units::host_fwd::unit_frame(b as u64),
-                    ptr_ref::<[[f32; 4]; 4]>(c as u64),
-                    std::ptr::null(),
-                    &mut pt,
-                );
-                f[0] = pt[0];
-                f[1] = pt[1];
-                f[2] = pt[2];
-                0
-            }
             EE_UNITS_UCB_UPDATE_TURRETS => {
                 let m = crate::units::host_fwd::unit_model(unit);
                 if (crate::host::game().ee_units_gobj_vec_len)(m, 0) != 0 {
@@ -1707,17 +1660,10 @@ pub(crate) unsafe fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, 
             }
             EE_UNITS_UCA_TAG_OFFSET => {
                 let weapon_tag = with_unit(unit, |u| u.complex.mWeaponTagPoint as usize).unwrap_or(0);
-                let tag = (crate::host::game().ee_units_tag_op)(1, a, weapon_tag).0;
-                let mut pt = [0.0f32; 3];
-                (crate::host::game().ee_gfx_tag_offset)(
-                    p(tag),
-                    crate::units::host_fwd::unit_frame(unit),
-                    std::ptr::null(),
-                    &mut pt,
-                );
-                f[0] = pt[0];
-                f[1] = pt[1];
-                f[2] = pt[2];
+                let offset = (crate::host::game().ee_units_tag_at)(a, weapon_tag)
+                    .map(|tag| (crate::host::game().ee_gfx_tag_offset)(tag, crate::units::host_fwd::unit_frame(unit)));
+                let pt = offset.unwrap_or_default();
+                f[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
                 0
             }
             _ => return None,
@@ -1872,17 +1818,6 @@ pub(crate) unsafe fn cls(
             }
             crate::units::cls_carrier_host::EE_UNITS_CLS_CR_TAG_COUNT => {
                 (crate::host::game().ee_units_tag_op)(0, b, 0).1 as i64
-            }
-            crate::units::cls_carrier_host::EE_UNITS_CLS_CR_TAG => {
-                let tag = (crate::host::game().ee_units_tag_op)(1, d as u64, c as usize).0;
-                (crate::host::game().ee_gfx_tag_point)(
-                    p(tag),
-                    crate::units::host_fwd::unit_frame(b),
-                    io.list.cast::<[[f32; 4]; 4]>(),
-                    std::ptr::null(),
-                    &mut io.p,
-                );
-                0
             }
             crate::units::cls_host::EE_UNITS_CLS_R_HULL_CENTER => {
                 let hc = crate::astar::objects::with_area(b, |ar, _| ar.hull_center).unwrap_or_default();

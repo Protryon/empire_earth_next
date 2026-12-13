@@ -6,7 +6,7 @@ use core::ffi::{c_char, c_void, CStr};
 use core::ptr::{addr_of, null_mut};
 
 use ee_audio::sound::managerobj::{ee_sound_manager_set_latency, ee_sound_manager_stop_all_one_shots};
-use ee_base::fs::spec::EeFsSpec;
+use ee_base::fs::CppFile;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::ustring::EeUWideStringObj;
 use ee_render::ge::smallobj::ee_ge_win_size;
@@ -227,9 +227,8 @@ pub(crate) fn round_op(
             locked as i64
         }
         EE_SCENARIO_ROUND_MOUSE_POINTER => {
-            let mouse = crate::gamecpp::records::at_head_mut::<EeRtsMouseFields>(g::get!(gMouse) as P, 0);
-            mouse.mPointer = a as i32;
-            mouse.mPointer as i64
+            ee_render::gfx::input_views::set_mouse_pointer(a as i32);
+            a as i32 as i64
         }
         EE_SCENARIO_ROUND_MOUSE_CENTER => {
             let win = g::get!(gGameWindow) as usize;
@@ -284,11 +283,8 @@ thread_local! {
 
 /// cbindgen:ignore
 pub(crate) fn text_op(file_handle: u64, op: u32, value: i32, text: &CStr, text2: &CStr, out: &mut Vec<u8>) -> bool {
-    let file = if file_handle == 0 {
-        null_mut()
-    } else {
-        crate::gamecpp::records::at_head_mut::<EeFsSpec>(file_handle as P, 0).stream
-    };
+    let file =
+        if file_handle == 0 { null_mut() } else { CppFile(file_handle as *mut c_void).as_file().as_spec().stream };
     match op {
         EE_SCENARIO_TEXT_OP_PLAYER_NAME => {
             let pl = g_player(value as u32 as usize);
@@ -582,13 +578,12 @@ pub(crate) fn world_cu(unit: u64, op: u32, a: &[i64; 6]) -> i64 {
         }
         EE_SCENARIO_CU_SCALE => {
             let scale = ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]);
-            crate::gamecpp::records::at_head_mut::<ee_sim::world::unit::Unit>(complex, 0).physical_model.scale = scale;
+            crate::gamecpp::records::with_unit_mut(complex, |unit| unit.physical_model.scale = scale);
         }
         EE_SCENARIO_CU_PAUSED => {
-            let anim = crate::gamecpp::records::cx(complex).mAnimation as i64;
-            let frame = crate::gamecpp::records::at_head_mut::<ee_sim::world::unit::Unit>(complex, 0)
-                .physical_model
-                .frame as i64;
+            let (anim, frame) = crate::gamecpp::records::with_unit(complex, |unit| {
+                (unit.complex.mAnimation as i64, unit.physical_model.frame as i64)
+            });
             ee_sim::units::cu_body::game::ee_units_cu_body(
                 ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_ANIMATION,
                 complex as *mut c_void,
@@ -624,78 +619,64 @@ pub(crate) fn host_read(op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
             0
         }
     };
-    unsafe {
-        match op {
-            EE_SCENARIO_READ_RANDOM => {
-                crate::rts::physics::physics_random_range(g::get!(gPhysics) as usize, (a as i32, b as i32)) as i64
-            }
-            EE_SCENARIO_READ_POPULATION => {
+    match op {
+        EE_SCENARIO_READ_RANDOM => {
+            crate::rts::physics::physics_random_range(g::get!(gPhysics) as usize, (a as i32, b as i32)) as i64
+        }
+        EE_SCENARIO_READ_POPULATION => {
+            let pl = player_or_null(a);
+            crate::gamecpp::msg_direct::player_econ(
+                pl,
+                ee_sim::units::player_econ::EE_UNITS_ECON_TOTAL_POPULATION,
+                0,
+                0,
+                0,
+                0,
+                0.0,
+                0,
+            ) as i32 as i64
+        }
+        EE_SCENARIO_READ_POPULATION_LIMIT => {
+            #[cfg(not(test))]
+            {
                 let pl = player_or_null(a);
-                crate::gamecpp::msg_direct::player_econ(
-                    pl,
-                    ee_sim::units::player_econ::EE_UNITS_ECON_TOTAL_POPULATION,
+                let Some(refs) = ee_sim::units::player::refs_of(pl as u64) else { return 0 };
+                ee_sim::units::player_econ::ee_units_player_virtual(
+                    &refs,
+                    ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
+                    null_mut(),
                     0,
                     0,
-                    0,
-                    0,
-                    0.0,
-                    0,
+                    false,
                 ) as i32 as i64
             }
-            EE_SCENARIO_READ_POPULATION_LIMIT => {
-                #[cfg(not(test))]
-                {
-                    let pl = player_or_null(a);
-                    let Some(refs) = ee_sim::units::player::refs_of(pl as u64) else { return 0 };
-                    ee_sim::units::player_econ::ee_units_player_virtual(
-                        &refs,
-                        ee_sim::units::player::EE_UNITS_PLAYER_POPULATION_LIMIT,
-                        null_mut(),
-                        0,
-                        0,
-                        false,
-                    ) as i32 as i64
-                }
-                #[cfg(test)]
-                0
-            }
-            EE_SCENARIO_READ_STATISTIC => {
-                let pl = player_or_null(a);
-                super::world_stats::player_last(pl as usize, b as u32 as usize) as i64
-            }
-            EE_SCENARIO_READ_TIME_OF_DAY => ee_scenario_f32_bits(g_fields().mTimeOfDay),
-            EE_SCENARIO_READ_DIFFICULTY => gobj::with_pref(|p| p.mComputerPlayerDifficultyLevel) as i64,
-            EE_SCENARIO_READ_CONTINENT => {
-                let cm = addr_of!(gobj::gContinentManager).cast::<ee_sim::astar::cm::EeAStarCmRecord>();
-                (*cm).continent_id_at(a as i32, b as i32) as i64
-            }
-            EE_SCENARIO_READ_TOWN_CONTAINS => {
-                let pl = g_player(a as usize);
-                let area = ee_sim::units::player_lists::with_player_lists(pl as u64, |l| {
-                    ee_sim::units::player_lists::ee_units_lists_at(
-                        l,
-                        ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                        b as u32 as usize,
-                    )
-                })
-                .unwrap_or(0) as usize;
-                let pt = ee_sim::astar::hull::EeHullPoint { x: c as i32, y: d as i32 };
-                ee_sim::astar::area_ops::ee_astar_area_hull_contains(
-                    &*(area as *const ee_sim::astar::area::EeAStarAreaRecord),
-                    pt,
-                ) as i64
-            }
-            EE_SCENARIO_READ_CATEGORY_IN_SET => {
-                ee_sim::app::unit_sets::ee_unit_sets_contains(b as u32 as usize, a as i32 as u32) as i64
-            }
-            EE_SCENARIO_READ_UNIT_SET_COUNT => ee_sim::app::unit_sets::ee_unit_sets_count() as i64,
-            ee_sim::scenario::objeval::EE_SCENARIO_READ_UNIT_SEEN_BY => {
-                let u = ee_sim::world::game_hooks::world_unit(a as u32) as usize;
-                let pl = g_player(b as usize);
-                ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(u as u64, pl as u64, false) as i64
-            }
-            _ => 0,
+            #[cfg(test)]
+            0
         }
+        EE_SCENARIO_READ_STATISTIC => {
+            let pl = player_or_null(a);
+            super::world_stats::player_last(pl as usize, b as u32 as usize) as i64
+        }
+        EE_SCENARIO_READ_TIME_OF_DAY => ee_scenario_f32_bits(g_fields().mTimeOfDay),
+        EE_SCENARIO_READ_DIFFICULTY => gobj::with_pref(|p| p.mComputerPlayerDifficultyLevel) as i64,
+        EE_SCENARIO_READ_CONTINENT => ee_sim::astar::world_view::registered().continent_id_at(a, b) as i64,
+        EE_SCENARIO_READ_TOWN_CONTAINS => {
+            let pt = ee_sim::astar::hull::EeHullPoint { x: c, y: d };
+            let inside = ee_sim::units::player_lists::with_player_town(player_or_null(a) as u64, b as usize, |area| {
+                ee_sim::astar::area_ops::ee_astar_area_hull_contains(area, pt)
+            });
+            i64::from(inside.unwrap_or(false))
+        }
+        EE_SCENARIO_READ_CATEGORY_IN_SET => {
+            ee_sim::app::unit_sets::ee_unit_sets_contains(b as u32 as usize, a as i32 as u32) as i64
+        }
+        EE_SCENARIO_READ_UNIT_SET_COUNT => ee_sim::app::unit_sets::ee_unit_sets_count() as i64,
+        ee_sim::scenario::objeval::EE_SCENARIO_READ_UNIT_SEEN_BY => {
+            let u = ee_sim::world::game_hooks::world_unit(a as u32) as usize;
+            let pl = g_player(b as usize);
+            ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(u as u64, pl as u64, false) as i64
+        }
+        _ => 0,
     }
 }
 
@@ -745,268 +726,268 @@ fn effect_technology(effect: Option<ee_sim::ids::ScenarioElementId>) -> Option<i
 /// cbindgen:ignore
 pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::world_compose::*;
-    unsafe {
-        let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32) as usize;
-        let unit_or_null = |id: i64| if id < 0 { 0 } else { unit(id) };
-        let cx_of = |id: i64| crate::gamecpp::records::complex_of(unit(id));
-        let player = |idx: i64| g_player(idx as usize);
-        let tech_of = |idx: i64| crate::tech_tree::objects::player_tree(player(idx));
-        let effect_tech = || {
-            effect_technology(ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64))
-                .expect("the running effect")
-        };
-        match op {
-            EE_SCENARIO_WX_FOUND_CAN_GATHER => {
-                #[cfg(not(test))]
-                {
-                    let u = unit(a[1]);
-                    let r = rts(u);
-                    ee_sim::units::eu_body::game::ee_units_eu_can_gather(
-                        head.state.mFound[a[0] as usize],
-                        u as *mut c_void,
-                        r.mTileX as i64,
-                        r.mTileY as i64,
-                        1,
-                        0,
-                    ) as i64
-                }
-                #[cfg(test)]
-                0
-            }
-            EE_SCENARIO_WX_UGOAL_CAST => {
-                let cal = head.state.lists().calamities[a[4] as usize];
-                let g = ee_sim::units::goal_calls::ee_units_goal_new_call(
-                    11,
-                    true,
-                    ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY,
-                    cx_of(a[0]) as u64,
-                    unit_or_null(a[1]) as u64,
-                    a[2] as i32 as i64,
-                    a[3] as i32 as i64,
-                    cal as i64,
-                );
-                head.state.mUnitGoal = g as *mut _;
-                g as i64
-            }
-            EE_SCENARIO_WX_UGOAL_FACE => {
-                let loc = crate::gamecpp::records::with_unit(cx_of(a[0]), |unit| unit.physical_model.location);
-                let g = ee_sim::units::goal_calls::ee_units_goal_new_location(
-                    true,
-                    loc.m[0][3],
-                    loc.m[1][3],
-                    loc.m[2][3],
-                    true,
-                    true,
-                    ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]),
-                    false,
+    let unit = |id: i64| ee_sim::world::game_hooks::world_unit(id as u32) as usize;
+    let unit_or_null = |id: i64| if id < 0 { 0 } else { unit(id) };
+    let cx_of = |id: i64| crate::gamecpp::records::complex_of(unit(id));
+    let player = |idx: i64| g_player(idx as usize);
+    let tech_of = |idx: i64| crate::tech_tree::objects::player_tree(player(idx));
+    let effect_tech = || {
+        effect_technology(ee_sim::ids::ScenarioElementId::from_raw(head.ctx.effect as usize as u64))
+            .expect("the running effect")
+    };
+    match op {
+        EE_SCENARIO_WX_FOUND_CAN_GATHER => {
+            #[cfg(not(test))]
+            {
+                let u = unit(a[1]);
+                let r = rts(u);
+                ee_sim::units::eu_body::game::ee_units_eu_can_gather(
+                    head.state.mFound[a[0] as usize],
+                    u as *mut c_void,
+                    r.mTileX as i64,
+                    r.mTileY as i64,
+                    1,
                     0,
-                );
-                head.state.mUnitGoal = g as *mut _;
-                g as i64
+                ) as i64
             }
-            EE_SCENARIO_WX_ACKNOWLEDGE => {
-                #[cfg(not(test))]
-                {
-                    let u = ee_sim::units::group_host::ee_units_group_unit(head.state.mGroup, 0) as usize;
-                    let st = ee_sim::ids::StatsHandle::opt_raw(crate::gamecpp::records::un(u).mStats)
-                        as *mut ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks;
-                    let snd = sys::ee_units_upgrade_acknowledge_sound(&*st, -1) as usize as *mut c_void;
-                    crate::gamecpp::utilities::ee_gamecpp_play_for_local(player(a[0]) as *mut c_void, snd);
-                }
-                0
-            }
-            EE_SCENARIO_WX_QUEUE_ADD_TIME => {
-                let cx = cx_of(a[0]);
-                // Resolve the clock before borrowing the queue. add_time_now would
-                // re-enter the world while the unit arena is mutably borrowed.
-                let now =
-                    if g::have!(gPhysics) { crate::gamecpp::records::g_physics_saved().mGameTime as u32 } else { 0 };
-                ee_sim::units::goals::with_queue(cx as u64, a[1] as usize, |queue| queue.add_time(a[2] as i32, now));
-                0
-            }
-            EE_SCENARIO_WX_CAL_CLEAR => {
-                head.state.lists().calamities.clear();
-                0
-            }
-            EE_SCENARIO_WX_NODE_IDS => {
-                let tree = tech_of(a[0]);
-                let add = crate::tech_tree::host::ee_gamecpp_tech_node_ids(tree, true, 0);
-                head.state.lists().node_ids.extend(add);
-                0
-            }
-            EE_SCENARIO_WX_NODE_COUNT => head.state.lists().node_ids.len() as i64,
-            EE_SCENARIO_WX_NODE_CALAMITY => {
-                let id = head.state.lists().node_ids[a[1] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[0]), id).expect("the tree's tech node");
-                crate::tech_tree::objects::nd(node).mCalamity as i64
-            }
-            EE_SCENARIO_WX_NODE_AVAILABLE => {
-                let id = head.state.lists().node_ids[a[1] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[0]), id).expect("the tree's tech node");
-                i64::from(crate::tech_tree::objects::is_available(node))
-            }
-            EE_SCENARIO_WX_CAL_PUSH => {
-                let lists = head.state.lists();
-                let id = lists.node_ids[a[0] as usize];
-                lists.calamities.push(id);
-                0
-            }
-            EE_SCENARIO_WX_CAL_COUNT => head.state.lists().calamities.len() as i64,
-            EE_SCENARIO_WX_CAL_CONTAINS => {
-                let id = head.state.lists().calamities[a[2] as usize];
-                let node = crate::tech_tree::objects::get(tech_of(a[1]), id).expect("the tree's tech node");
-                let Some(ut) =
-                    crate::gamecpp::records::try_with_unit_class(cx_of(a[0]), |class| class.fields.mUnitType as i32)
-                else {
+            #[cfg(test)]
+            0
+        }
+        EE_SCENARIO_WX_UGOAL_CAST => {
+            let cal = head.state.lists().calamities[a[4] as usize];
+            let g = ee_sim::units::goal_calls::ee_units_goal_new_call(
+                11,
+                true,
+                ee_sim::units::rust_goal::EE_UNITS_GOAL_NEW_CALAMITY,
+                cx_of(a[0]) as u64,
+                unit_or_null(a[1]) as u64,
+                a[2] as i32 as i64,
+                a[3] as i32 as i64,
+                cal as i64,
+            );
+            head.state.mUnitGoal = g as *mut _;
+            g as i64
+        }
+        EE_SCENARIO_WX_UGOAL_FACE => {
+            let loc = crate::gamecpp::records::with_unit(cx_of(a[0]), |unit| unit.physical_model.location);
+            let g = ee_sim::units::goal_calls::ee_units_goal_new_location(
+                true,
+                loc.m[0][3],
+                loc.m[1][3],
+                loc.m[2][3],
+                true,
+                true,
+                ee_sim::scenario::world_route::ee_scenario_bits_f32(a[1]),
+                false,
+                0,
+            );
+            head.state.mUnitGoal = g as *mut _;
+            g as i64
+        }
+        EE_SCENARIO_WX_ACKNOWLEDGE => {
+            #[cfg(not(test))]
+            {
+                let u = ee_sim::units::group_host::ee_units_group_unit(head.state.mGroup, 0) as usize;
+                let Some(stats) = crate::gamecpp::records::try_with_unit(u, |unit| {
+                    ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats)
+                }) else {
                     return 0;
                 };
-                let contains = ee_sim::tech::tree_objects::with_node_data(node, |d| d.contains_class(ut));
-                i64::from(contains.expect("a loaded tech node's data"))
+                let snd = ee_sim::world::unit_class_upgrade::with_upgrade(stats, |upgrade| {
+                    sys::ee_units_upgrade_acknowledge_sound(&upgrade.links, -1)
+                })
+                .unwrap_or(0) as usize as *mut c_void;
+                crate::gamecpp::utilities::ee_gamecpp_play_for_local(player(a[0]) as *mut c_void, snd);
             }
-            EE_SCENARIO_WX_BEHAVIOR_IS => {
-                let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
-                i64::from(
-                    ee_sim::world::unit_fields::behavior_ptr(crate::gamecpp::records::cx(cx_of(a[0])).mBehavior)
-                        .cast::<c_void>()
-                        == b.cast_const(),
-                )
-            }
-            EE_SCENARIO_WX_SET_BEHAVIOR => {
-                let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
-                crate::gamecpp::records::cx(cx_of(a[0])).mBehavior =
-                    ee_sim::world::unit_fields::behavior_id_from_index(a[1] as usize);
-                b as usize as i64
-            }
-            EE_SCENARIO_WX_SET_GAME_RESULT => {
-                #[cfg(not(test))]
-                sys::ee_units_player_rest(
-                    player(a[0]) as *mut c_void,
-                    ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
-                    0,
-                    a[1],
-                    0,
-                );
-                0
-            }
-            EE_SCENARIO_WX_TECH_REPLACE_QUEUED => {
-                #[cfg(not(test))]
-                {
-                    let node =
-                        crate::tech_tree::objects::get(tech_of(a[0]), effect_tech()).expect("the tree's tech node");
-                    let cls = crate::gamecpp::records::uc_at(crate::tech_tree::objects::nd(node).mUnitClass as usize);
-                    sys::ee_units_ub_body(
-                        ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY,
-                        player(a[0]) as u64,
-                        cls as u64,
-                        100000,
-                        0,
-                        0,
-                    );
-                }
-                0
-            }
-            EE_SCENARIO_WX_GFX_GET => {
-                let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as u32) as usize;
-                head.state.lists().graphic = eff;
-                eff as i64
-            }
-            EE_SCENARIO_WX_GFX_LOAD => {
-                crate::preload_media::effect_load(head.state.lists().graphic, false);
-                0
-            }
-            EE_SCENARIO_WX_TILES_CLEAR => {
-                head.state.lists().tiles.clear();
-                0
-            }
-            EE_SCENARIO_WX_TILES_PUSH => {
-                head.state.lists().tiles.push([a[0] as i32, a[1] as i32]);
-                0
-            }
-            EE_SCENARIO_WX_WEATHER_CREATE => {
-                let lists = head.state.lists();
-                let ptr = if lists.tiles.is_empty() { null_mut() } else { lists.tiles.as_ptr().cast::<i32>() };
-                crate::gamecpp::fx_world::ee_gamecpp_fw_weather(
-                    crate::gamecpp::fx_world::current(),
-                    ptr,
-                    lists.tiles.len(),
-                    lists.graphic as *mut c_void,
-                    null_mut(),
-                );
-                0
-            }
-            EE_SCENARIO_WX_PLACED_CREATE => {
-                let gfx = head.state.lists().graphic;
-                crate::gamecpp::fx_world::ee_gamecpp_fw_placed(
-                    crate::gamecpp::fx_world::current(),
-                    &head.state.mPoint,
-                    gfx as *mut c_void,
-                    null_mut(),
-                );
-                0
-            }
-            EE_SCENARIO_WX_SET_2D_FROM_T => {
-                let cx = crate::gamecpp::records::cx(cx_of(a[0]));
-                let nx = head.state.mTransformation.m[0][3];
-                let ny = head.state.mTransformation.m[1][3];
-                if cx.mU0DC.x != nx || cx.mU0DC.y != ny {
-                    cx.mU0DC.x = nx;
-                    cx.mU0DC.y = ny;
-                }
-                0
-            }
-            EE_SCENARIO_WX_SELECTED_LOCALLY => {
-                let cx = cx_of(a[0]);
-                let pl = crate::gamecpp::records::unit_player(cx);
-                let cur = g_player(g_fields().mCurrentPlayer as usize);
-                if pl != cur {
-                    0
-                } else {
-                    let grp = (*ee_sim::units::player_objects::objects_of(pl as u64)).mActiveGroup;
-                    i64::from(ee_sim::units::group_host::ee_units_group_contains(grp.cast(), cx as *mut c_void))
-                }
-            }
-            EE_SCENARIO_WX_T_ORIENT_HEADING => {
-                let loc = crate::gamecpp::records::with_unit(cx_of(a[0]), |unit| unit.physical_model.location);
-                let yaw = ee_base::math::ffi::ee_ge_um_arctan2(loc.m[1][0], loc.m[0][0]);
-                ee_base::math::ffi::ee_ge_t_set_orientation(
-                    &mut head.state.mTransformation,
-                    4,
-                    yaw,
-                    head.state.mPitch,
-                    head.state.mRoll,
-                );
-                0
-            }
-            EE_SCENARIO_WX_T_SET_LOCATION => {
-                crate::gamecpp::records::with_unit_mut(cx_of(a[0]), |unit| {
-                    unit.physical_model.location = head.state.mTransformation;
-                });
-                0
-            }
-            EE_SCENARIO_WX_TECH_NEEDS_MEDIA => {
-                let node = crate::tech_tree::objects::get(tech_of(a[0]), effect_tech()).expect("the tree's tech node");
-                i64::from(
-                    crate::tech_tree::load::ee_gamecpp_tech_needs_unit_media(node, true)
-                        && !crate::tech_tree::objects::nf(node).mIsUnitMediaLoaded,
-                )
-            }
-            EE_SCENARIO_WX_TECH_LOAD_MEDIA => {
-                #[cfg(not(test))]
-                {
-                    let pl = player(a[0]);
-                    let node =
-                        crate::tech_tree::objects::get(tech_of(a[0]), effect_tech()).expect("the tree's tech node");
-                    let cls_id = crate::tech_tree::objects::nd(node).mUnitClass;
-                    ee_sim::units::host_fwd::player_class_media(
-                        pl as u64,
-                        cls_id,
-                        ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-                    );
-                }
-                0
-            }
-            _ => 0,
+            0
         }
+        EE_SCENARIO_WX_QUEUE_ADD_TIME => {
+            let cx = cx_of(a[0]);
+            // Resolve the clock before borrowing the queue. add_time_now would
+            // re-enter the world while the unit arena is mutably borrowed.
+            let now = if g::have!(gPhysics) { crate::gamecpp::records::g_physics_saved().mGameTime as u32 } else { 0 };
+            ee_sim::units::goals::with_queue(cx as u64, a[1] as usize, |queue| queue.add_time(a[2] as i32, now));
+            0
+        }
+        EE_SCENARIO_WX_CAL_CLEAR => {
+            head.state.lists().calamities.clear();
+            0
+        }
+        EE_SCENARIO_WX_NODE_IDS => {
+            let tree = tech_of(a[0]);
+            let add = crate::tech_tree::host::ee_gamecpp_tech_node_ids(tree, true, 0);
+            head.state.lists().node_ids.extend(add);
+            0
+        }
+        EE_SCENARIO_WX_NODE_COUNT => head.state.lists().node_ids.len() as i64,
+        EE_SCENARIO_WX_NODE_CALAMITY => {
+            let id = head.state.lists().node_ids[a[1] as usize];
+            let node = crate::tech_tree::objects::get(tech_of(a[0]), id).expect("the tree's tech node");
+            crate::tech_tree::objects::nd(node).mCalamity as i64
+        }
+        EE_SCENARIO_WX_NODE_AVAILABLE => {
+            let id = head.state.lists().node_ids[a[1] as usize];
+            let node = crate::tech_tree::objects::get(tech_of(a[0]), id).expect("the tree's tech node");
+            i64::from(crate::tech_tree::objects::is_available(node))
+        }
+        EE_SCENARIO_WX_CAL_PUSH => {
+            let lists = head.state.lists();
+            let id = lists.node_ids[a[0] as usize];
+            lists.calamities.push(id);
+            0
+        }
+        EE_SCENARIO_WX_CAL_COUNT => head.state.lists().calamities.len() as i64,
+        EE_SCENARIO_WX_CAL_CONTAINS => {
+            let id = head.state.lists().calamities[a[2] as usize];
+            let node = crate::tech_tree::objects::get(tech_of(a[1]), id).expect("the tree's tech node");
+            let Some(ut) =
+                crate::gamecpp::records::try_with_unit_class(cx_of(a[0]), |class| class.fields.mUnitType as i32)
+            else {
+                return 0;
+            };
+            let contains = ee_sim::tech::tree_objects::with_node_data(node, |d| d.contains_class(ut));
+            i64::from(contains.expect("a loaded tech node's data"))
+        }
+        EE_SCENARIO_WX_BEHAVIOR_IS => {
+            let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
+            i64::from(
+                ee_sim::world::unit_fields::behavior_ptr(crate::gamecpp::records::cx(cx_of(a[0])).mBehavior)
+                    .cast::<c_void>()
+                    == b.cast_const(),
+            )
+        }
+        EE_SCENARIO_WX_SET_BEHAVIOR => {
+            let b = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a[1] as usize);
+            crate::gamecpp::records::cx(cx_of(a[0])).mBehavior =
+                ee_sim::world::unit_fields::behavior_id_from_index(a[1] as usize);
+            b as usize as i64
+        }
+        EE_SCENARIO_WX_SET_GAME_RESULT => {
+            #[cfg(not(test))]
+            sys::ee_units_player_rest(
+                player(a[0]) as *mut c_void,
+                ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_SET_GAME_RESULT,
+                0,
+                a[1],
+                0,
+            );
+            0
+        }
+        EE_SCENARIO_WX_TECH_REPLACE_QUEUED => {
+            #[cfg(not(test))]
+            {
+                let node = crate::tech_tree::objects::get(tech_of(a[0]), effect_tech()).expect("the tree's tech node");
+                let cls = crate::gamecpp::records::uc_at(crate::tech_tree::objects::nd(node).mUnitClass as usize);
+                sys::ee_units_ub_body(
+                    ee_sim::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY,
+                    player(a[0]) as u64,
+                    cls as u64,
+                    100000,
+                    0,
+                    0,
+                );
+            }
+            0
+        }
+        EE_SCENARIO_WX_GFX_GET => {
+            let eff = ee_render::gfx::geffect_table::ee_gfx_geffect_get(a[0] as u32) as usize;
+            head.state.lists().graphic = eff;
+            eff as i64
+        }
+        EE_SCENARIO_WX_GFX_LOAD => {
+            crate::preload_media::effect_load(head.state.lists().graphic, false);
+            0
+        }
+        EE_SCENARIO_WX_TILES_CLEAR => {
+            head.state.lists().tiles.clear();
+            0
+        }
+        EE_SCENARIO_WX_TILES_PUSH => {
+            head.state.lists().tiles.push([a[0] as i32, a[1] as i32]);
+            0
+        }
+        EE_SCENARIO_WX_WEATHER_CREATE => {
+            let lists = head.state.lists();
+            let ptr = if lists.tiles.is_empty() { null_mut() } else { lists.tiles.as_ptr().cast::<i32>() };
+            crate::gamecpp::fx_world::ee_gamecpp_fw_weather(
+                crate::gamecpp::fx_world::current(),
+                ptr,
+                lists.tiles.len(),
+                lists.graphic as *mut c_void,
+                null_mut(),
+            );
+            0
+        }
+        EE_SCENARIO_WX_PLACED_CREATE => {
+            let gfx = head.state.lists().graphic;
+            crate::gamecpp::fx_world::ee_gamecpp_fw_placed(
+                crate::gamecpp::fx_world::current(),
+                &head.state.mPoint,
+                gfx as *mut c_void,
+                null_mut(),
+            );
+            0
+        }
+        EE_SCENARIO_WX_SET_2D_FROM_T => {
+            let cx = crate::gamecpp::records::cx(cx_of(a[0]));
+            let nx = head.state.mTransformation.m[0][3];
+            let ny = head.state.mTransformation.m[1][3];
+            if cx.mU0DC.x != nx || cx.mU0DC.y != ny {
+                cx.mU0DC.x = nx;
+                cx.mU0DC.y = ny;
+            }
+            0
+        }
+        EE_SCENARIO_WX_SELECTED_LOCALLY => {
+            let cx = cx_of(a[0]);
+            let pl = crate::gamecpp::records::unit_player(cx);
+            let cur = g_player(g_fields().mCurrentPlayer as usize);
+            if pl != cur {
+                0
+            } else {
+                let grp = ee_sim::units::player_lists::active_group(pl as u64);
+                i64::from(ee_sim::units::group_host::ee_units_group_contains(grp.cast(), cx as *mut c_void))
+            }
+        }
+        EE_SCENARIO_WX_T_ORIENT_HEADING => {
+            let loc = crate::gamecpp::records::with_unit(cx_of(a[0]), |unit| unit.physical_model.location);
+            let yaw = ee_base::math::ffi::ee_ge_um_arctan2(loc.m[1][0], loc.m[0][0]);
+            head.state.mTransformation.set_orientation(
+                ee_base::math::transform::RotationOrder::Ypr,
+                yaw,
+                head.state.mPitch,
+                head.state.mRoll,
+            );
+            0
+        }
+        EE_SCENARIO_WX_T_SET_LOCATION => {
+            crate::gamecpp::records::with_unit_mut(cx_of(a[0]), |unit| {
+                unit.physical_model.location = head.state.mTransformation;
+            });
+            0
+        }
+        EE_SCENARIO_WX_TECH_NEEDS_MEDIA => {
+            let node = crate::tech_tree::objects::get(tech_of(a[0]), effect_tech()).expect("the tree's tech node");
+            i64::from(
+                crate::tech_tree::load::ee_gamecpp_tech_needs_unit_media(node, true)
+                    && !crate::tech_tree::objects::nf(node).mIsUnitMediaLoaded,
+            )
+        }
+        EE_SCENARIO_WX_TECH_LOAD_MEDIA => {
+            #[cfg(not(test))]
+            {
+                let pl = player(a[0]);
+                let node = crate::tech_tree::objects::get(tech_of(a[0]), effect_tech()).expect("the tree's tech node");
+                let cls_id = crate::tech_tree::objects::nd(node).mUnitClass;
+                ee_sim::units::host_fwd::player_class_media(
+                    pl as u64,
+                    cls_id,
+                    ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                );
+            }
+            0
+        }
+        _ => 0,
     }
 }
 
@@ -1303,168 +1284,150 @@ pub(crate) fn world_y(ctx: ee_sim::scenario::entry::EeScenarioYCtx<'_>, op: u32,
     }
 }
 
+fn scenario_town<R>(a: &[i64; 6], f: impl FnOnce(&ee_sim::astar::area::EeAStarAreaRecord) -> R) -> Option<R> {
+    let player = usize::try_from(a[0]).ok()?;
+    let handle = *g_rts().mPlayers.get(player)?;
+    ee_sim::units::player_lists::with_player_town(handle as u64, a[1] as u32 as usize, f)
+}
+
 /// `ee_scenariocpp_world_object` (was `EEScenarioManager.cpp`).
 /// cbindgen:ignore
 pub(crate) fn world_object(cond: Option<&ee_sim::scenario::elements::EESMCondition>, op: u32, a: &[i64; 6]) -> i64 {
     use ee_sim::scenario::object_reads::*;
-    unsafe {
-        match op {
-            EE_SCENARIO_WZ_GROUP_CONTAINS => {
-                #[cfg(not(test))]
-                {
-                    let grp = (*ee_sim::units::player_objects::objects_of(a[0] as usize as u64)).mActiveGroup;
-                    let cx = crate::gamecpp::records::complex_ptr(a[1] as usize);
-                    i64::from(sys::ee_units_group_contains(grp.cast(), cx))
-                }
-                #[cfg(test)]
-                0
+    match op {
+        EE_SCENARIO_WZ_GROUP_CONTAINS => {
+            #[cfg(not(test))]
+            {
+                let grp = ee_sim::units::player_lists::active_group(a[0] as u64);
+                let cx = crate::gamecpp::records::complex_ptr(a[1] as usize);
+                i64::from(sys::ee_units_group_contains(grp.cast(), cx))
             }
-            EE_SCENARIO_WZ_FOOTPRINT_DISTANCE => {
-                let (mut tx, mut ty) = (0i32, 0i32);
-                let d = ee_sim::units::uu_adapt::ee_units_uu_footprint_distance(
-                    a[0] as u64,
-                    a[1] as i32,
-                    a[2] as i32,
-                    &mut tx,
-                    &mut ty,
-                );
-                ee_scenario_f32_bits(d)
+            #[cfg(test)]
+            0
+        }
+        EE_SCENARIO_WZ_FOOTPRINT_DISTANCE => {
+            let (mut tx, mut ty) = (0i32, 0i32);
+            let d = ee_sim::units::uu_adapt::ee_units_uu_footprint_distance(
+                a[0] as u64,
+                a[1] as i32,
+                a[2] as i32,
+                &mut tx,
+                &mut ty,
+            );
+            ee_scenario_f32_bits(d)
+        }
+        EE_SCENARIO_WZ_CHAT_TEXT => {
+            if let Some(cond) = cond {
+                let bytes = cond.mChatText.bytes_vec();
+                WZ_TEXT.with(|t| t.borrow_mut()[0] = bytes);
             }
-            EE_SCENARIO_WZ_CHAT_TEXT => {
-                if let Some(cond) = cond {
-                    let bytes = cond.mChatText.bytes_vec();
-                    WZ_TEXT.with(|t| t.borrow_mut()[0] = bytes);
-                }
-                0
-            }
-            EE_SCENARIO_WZ_CHAT_LAST => {
-                let bytes = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
+            0
+        }
+        EE_SCENARIO_WZ_CHAT_LAST => {
+            let bytes = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
+                .and_then(|mid| ee_sim::scenario::store::with_manager(mid, |mgr| mgr.data.mLastChatText.bytes_vec()))
+                .unwrap_or_default();
+            WZ_TEXT.with(|t| t.borrow_mut()[1] = bytes);
+            0
+        }
+        EE_SCENARIO_WZ_TEXT_LOWER => {
+            WZ_TEXT.with(|t| {
+                let mut arr = t.borrow_mut();
+                let s = &mut arr[a[0] as usize];
+                let end = s.iter().position(|&byte| byte == 0).unwrap_or(s.len());
+                ee_base::plat_core::utf8::map_in_place(&mut s[..end], ee_base::plat_core::utf8::fold);
+            });
+            0
+        }
+        EE_SCENARIO_WZ_TEXT_FOUND => WZ_TEXT.with(|t| {
+            let arr = t.borrow();
+            let needle = &arr[0];
+            let hay = &arr[1];
+            let found = if needle.is_empty() {
+                !hay.is_empty()
+            } else {
+                hay.windows(needle.len()).any(|w| w == needle.as_slice())
+            };
+            i64::from(found)
+        }),
+        EE_SCENARIO_WZ_POINT_X => WZ_POINT.with(|p| p.borrow()[0] as i64),
+        EE_SCENARIO_WZ_POINT_Y => WZ_POINT.with(|p| p.borrow()[1] as i64),
+        EE_SCENARIO_WZ_TILES_CLEAR => {
+            WZ_TILES.with(|t| t.borrow_mut().clear());
+            0
+        }
+        EE_SCENARIO_WZ_TILES_AREA => {
+            #[cfg(not(test))]
+            {
+                let area = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
                     .and_then(|mid| {
-                        ee_sim::scenario::store::with_manager(mid, |mgr| mgr.data.mLastChatText.bytes_vec())
-                    })
-                    .unwrap_or_default();
-                WZ_TEXT.with(|t| t.borrow_mut()[1] = bytes);
-                0
-            }
-            EE_SCENARIO_WZ_TEXT_LOWER => {
-                WZ_TEXT.with(|t| {
-                    let mut arr = t.borrow_mut();
-                    let s = &mut arr[a[0] as usize];
-                    s.push(0);
-                    ee_base::plat_core::string::PlatMbsLwr(s.as_mut_ptr());
-                    s.pop();
-                });
-                0
-            }
-            EE_SCENARIO_WZ_TEXT_FOUND => WZ_TEXT.with(|t| {
-                let arr = t.borrow();
-                let needle = &arr[0];
-                let hay = &arr[1];
-                let found = if needle.is_empty() {
-                    !hay.is_empty()
-                } else {
-                    hay.windows(needle.len()).any(|w| w == needle.as_slice())
-                };
-                i64::from(found)
-            }),
-            EE_SCENARIO_WZ_POINT_X => WZ_POINT.with(|p| p.borrow()[0] as i64),
-            EE_SCENARIO_WZ_POINT_Y => WZ_POINT.with(|p| p.borrow()[1] as i64),
-            EE_SCENARIO_WZ_TILES_CLEAR => {
-                WZ_TILES.with(|t| t.borrow_mut().clear());
-                0
-            }
-            EE_SCENARIO_WZ_TILES_AREA => {
-                #[cfg(not(test))]
-                {
-                    let area = ee_sim::ids::ScenarioManagerId::from_raw(g_fields().mScenarioManager as usize as u64)
-                        .and_then(|mid| {
-                            ee_sim::scenario::store::with_manager(mid, |mgr| {
-                                mgr.lists
-                                    .list(ee_sim::scenario::lists::EE_SCENARIO_LIST_AREAS)
-                                    .get(a[0] as u32 as usize)
-                                    .map_or(0, |id| id.to_raw() as usize)
-                            })
+                        ee_sim::scenario::store::with_manager(mid, |mgr| {
+                            mgr.lists
+                                .list(ee_sim::scenario::lists::EE_SCENARIO_LIST_AREAS)
+                                .get(a[0] as u32 as usize)
+                                .map_or(0, |id| id.to_raw() as usize)
                         })
-                        .unwrap_or(0) as *mut c_void;
-                    let tiles = sys::ee_scenario_en_area_tiles(area);
-                    WZ_TILES.with(|slot| {
-                        *slot.borrow_mut() = tiles;
-                    });
-                }
-                0
+                    })
+                    .unwrap_or(0) as *mut c_void;
+                let tiles = sys::ee_scenario_en_area_tiles(area);
+                WZ_TILES.with(|slot| {
+                    *slot.borrow_mut() = tiles;
+                });
             }
-            EE_SCENARIO_WZ_TILES_NEAR_POINT => {
-                #[cfg(not(test))]
-                {
-                    let pt = [a[0] as f32, a[1] as f32, 0.0f32];
-                    let dist = ee_sim::scenario::world_route::ee_scenario_bits_f32(a[2]);
-                    let mut tiles: Vec<[i32; 2]> = WZ_TILES.with(|t| t.borrow().iter().map(|p| [p[0], p[1]]).collect());
-                    ee_sim::units::uu_ffi::tiles_near_point(pt, dist, &mut tiles);
-                    WZ_TILES.with(|t| {
-                        let mut v = t.borrow_mut();
-                        v.clear();
-                        v.extend(tiles);
-                    });
-                }
-                0
+            0
+        }
+        EE_SCENARIO_WZ_TILES_NEAR_POINT => {
+            #[cfg(not(test))]
+            {
+                let pt = [a[0] as f32, a[1] as f32, 0.0f32];
+                let dist = ee_sim::scenario::world_route::ee_scenario_bits_f32(a[2]);
+                let mut tiles: Vec<[i32; 2]> = WZ_TILES.with(|t| t.borrow().iter().map(|p| [p[0], p[1]]).collect());
+                ee_sim::units::uu_ffi::tiles_near_point(pt, dist, &mut tiles);
+                WZ_TILES.with(|t| {
+                    let mut v = t.borrow_mut();
+                    v.clear();
+                    v.extend(tiles);
+                });
             }
-            EE_SCENARIO_WZ_TILES_COUNT => WZ_TILES.with(|t| t.borrow().len() as i64),
-            EE_SCENARIO_WZ_TILE_X => WZ_TILES.with(|t| t.borrow()[a[0] as usize][0] as i64),
-            EE_SCENARIO_WZ_TILE_Y => WZ_TILES.with(|t| t.borrow()[a[0] as usize][1] as i64),
-            EE_SCENARIO_WZ_CONTINENT_CENTER => {
-                let cm = addr_of!(gobj::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord;
-                let pt = (*cm).continent_center(a[0] as u16);
-                WZ_POINT.with(|p| *p.borrow_mut() = [pt.x, pt.y]);
-                0
+            0
+        }
+        EE_SCENARIO_WZ_TILES_COUNT => WZ_TILES.with(|t| t.borrow().len() as i64),
+        EE_SCENARIO_WZ_TILE_X => WZ_TILES.with(|t| t.borrow()[a[0] as usize][0] as i64),
+        EE_SCENARIO_WZ_TILE_Y => WZ_TILES.with(|t| t.borrow()[a[0] as usize][1] as i64),
+        EE_SCENARIO_WZ_CONTINENT_CENTER => {
+            let cm = ee_sim::astar::world_view::registered();
+            let pt = cm.continent_center(a[0] as u16);
+            WZ_POINT.with(|p| *p.borrow_mut() = [pt.x, pt.y]);
+            0
+        }
+        EE_SCENARIO_WZ_TOWN_CENTER => {
+            let pt = scenario_town(a, |town| town.hull_center).unwrap_or_default();
+            WZ_POINT.with(|p| *p.borrow_mut() = [pt.x, pt.y]);
+            0
+        }
+        EE_SCENARIO_WZ_TILES_CONTINENT => {
+            let cm = ee_sim::astar::world_view::registered();
+            let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
+            let before: Vec<ee_sim::astar::hull::EeHullPoint> =
+                tiles.iter().map(|p| ee_sim::astar::hull::EeHullPoint { x: p[0], y: p[1] }).collect();
+            if let Some(points) = cm.continent_tiles(a[0] as u16, &before) {
+                tiles = points.iter().map(|p| [p.x, p.y]).collect();
             }
-            EE_SCENARIO_WZ_TOWN_CENTER => {
-                let pl = g_player(a[0] as usize);
-                let town = ee_sim::units::player_lists::with_player_lists(pl as u64, |l| {
-                    ee_sim::units::player_lists::ee_units_lists_at(
-                        l,
-                        ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                        a[1] as u32 as usize,
-                    )
-                })
-                .unwrap_or(0) as *const ee_sim::astar::area::EeAStarAreaRecord;
-                let pt = (*town).hull_center;
-                WZ_POINT.with(|p| *p.borrow_mut() = [pt.x, pt.y]);
-                0
-            }
-            EE_SCENARIO_WZ_TILES_CONTINENT => {
-                let cm = addr_of!(gobj::gContinentManager) as *const ee_sim::astar::cm::EeAStarCmRecord;
+            WZ_TILES.with(|t| *t.borrow_mut() = tiles);
+            0
+        }
+        EE_SCENARIO_WZ_TILES_TOWN => {
+            #[cfg(not(test))]
+            {
                 let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
-                let before: Vec<ee_sim::astar::hull::EeHullPoint> =
-                    tiles.iter().map(|p| ee_sim::astar::hull::EeHullPoint { x: p[0], y: p[1] }).collect();
-                if let Some(points) = (*cm).continent_tiles(a[0] as u16, &before) {
-                    tiles = points.iter().map(|p| [p.x, p.y]).collect();
+                if let Some(points) = scenario_town(a, |town| sys::area_get_tiles(town, tiles.len())) {
+                    tiles.extend(points.into_iter().map(|t| [t.x, t.y]));
                 }
                 WZ_TILES.with(|t| *t.borrow_mut() = tiles);
-                0
             }
-            EE_SCENARIO_WZ_TILES_TOWN => {
-                #[cfg(not(test))]
-                {
-                    let pl = g_player(a[0] as usize);
-                    let town = ee_sim::units::player_lists::with_player_lists(pl as u64, |l| {
-                        ee_sim::units::player_lists::ee_units_lists_at(
-                            l,
-                            ee_sim::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                            a[1] as u32 as usize,
-                        )
-                    })
-                    .unwrap_or(0) as *const ee_sim::astar::area::EeAStarAreaRecord;
-                    let mut tiles = WZ_TILES.with(|t| core::mem::take(&mut *t.borrow_mut()));
-                    let n = tiles.len();
-                    for t in sys::area_get_tiles(&*town, n) {
-                        tiles.push([t.x, t.y]);
-                    }
-                    WZ_TILES.with(|t| *t.borrow_mut() = tiles);
-                }
-                0
-            }
-            _ => 0,
+            0
         }
+        _ => 0,
     }
 }
 

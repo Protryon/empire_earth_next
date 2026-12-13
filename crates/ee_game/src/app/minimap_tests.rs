@@ -81,6 +81,28 @@ fn building(player: u16, color: u16, flag: i32) -> EeAppMiniMapItem {
 }
 
 #[test]
+fn invalid_cell_coordinates_cannot_wrap_into_another_row() {
+    let mut f = Fixture::new();
+    let mut h = Mock::default();
+    for (x, y) in [(0, 64), (1, -1), (64, 0), (-1, 0)] {
+        f.map.redraw_cell(&mut h, x, y);
+    }
+    assert!(f.pixels.iter().all(|&pixel| pixel == 0x1234));
+    assert!(f.map.cell_shadow.iter().all(|&pixel| pixel == 0xf000));
+}
+
+#[test]
+fn a_lost_surface_keeps_the_cell_shadow_current() {
+    let mut f = Fixture::new();
+    let mut h = Mock::default();
+    f.map.pixels = std::ptr::null_mut();
+    f.map.pitch = 0;
+    f.map.count_cell(&mut h, 2, 3, true);
+    assert_eq!(f.map.cell_shadow[2 * 64 + 4], 0x777);
+    assert_eq!(f.pixel(2, 4), 0x1234);
+}
+
+#[test]
 fn counts_start_at_two_and_pick_the_cell_pixel() {
     let mut f = Fixture::new();
     let mut h = Mock::default();

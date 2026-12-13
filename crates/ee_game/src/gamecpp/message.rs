@@ -740,7 +740,7 @@ fn saved_group_select(m: P) {
     let local_slot = prts(current()).mSlot as i64;
     group_with(pobj(pl).mActiveGroup.raw(), 4, md::saved_group(pl, get::<u8>(m, 1) as i64));
     if slot == local_slot && crate::gamecpp::records::world(world()).mExecutingLocalSelection {
-        super::records::g_mouse_rts().mPointer = 0;
+        ee_render::gfx::input_views::set_mouse_pointer(0);
         md::game_ui_show_commands(main_group);
         md::main_group_reset(main_group);
         md::main_form_set_ui_state(0);
@@ -1070,9 +1070,8 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             super::net::global().local_input(message as *mut c_void, MSG_SLOT_NONE);
         }
         EE_NETMSG_WACT_CHAT_LOG => {
-            let text = std::ffi::CString::new(wstr::bytes(super::mrecord::string(m))).unwrap_or_default();
-            // SAFETY: a C string for the call
-            super::game_log_chat(prts(a).mPlayerID as u32, text.as_ptr());
+            let text = wstr::bytes(super::mrecord::string(m));
+            crate::game_log::ee_game_log_chat(prts(a).mPlayerID as u32, &text);
         }
         EE_NETMSG_WACT_SHOW_CHAT => {
             // the sender a's chat target's text (an observer's: the observers'), the line
@@ -1381,7 +1380,7 @@ pub fn msg_player_act(i: &[i64], pl: P) {
         EE_NETMSG_PACT_SHIFT_MODE => {
             pfields(pl).mShiftMode = i[1] != 0;
             if pl == current() {
-                super::records::g_mouse_rts().mShiftMode.store(i[1] != 0, core::sync::atomic::Ordering::Relaxed);
+                ee_render::gfx::input_views::set_mouse_shift_mode(i[1] != 0);
             }
         }
         EE_NETMSG_PACT_SEES_ALL => {
@@ -1489,11 +1488,7 @@ pub fn msg_selection(i: &[i64], pl: P) -> i64 {
     let server = crate::gamecpp::net::global().is_server();
     match i[0] {
         EE_NETMSG_SEL_LOCK => {
-            if i[1] != 0 {
-                md::fast_selection_lock(server, true);
-            } else {
-                md::fast_selection_lock(server, false);
-            }
+            md::fast_selection_lock(i[1] != 0);
         }
         EE_NETMSG_SEL_MARK_LOCAL => {
             crate::gamecpp::records::world(world()).mExecutingLocalSelection = i[1] != 0;

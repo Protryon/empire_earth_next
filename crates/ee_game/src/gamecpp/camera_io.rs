@@ -8,7 +8,7 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicUsize, Ordering};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::gfx::camera::EeGfxEdgePlanes;
@@ -26,6 +26,24 @@ use super::{ptr, P};
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: i32 = -10000;
 
+/// HUD and sound callbacks read these scalars independently. They must not
+/// borrow the writable camera record across a physics or UI update.
+struct CameraReadings {
+    zoom: super::globals::AtomicF32,
+    mode: AtomicI32,
+}
+impl CameraReadings {
+    const fn empty() -> Self {
+        Self { zoom: super::globals::AtomicF32::new(0.0), mode: AtomicI32::new(0) }
+    }
+
+    fn publish(&self, fields: &EeAppCameraFields) {
+        self.zoom.store(fields.mZoom);
+        self.mode.store(fields.mMode, Ordering::Relaxed);
+    }
+}
+static READINGS: CameraReadings = CameraReadings::empty();
+
 /// The world's camera (the one `EECameraControl`, gWorld's): the object (the host's context) and its record.
 static CAMERA: AtomicUsize = AtomicUsize::new(0);
 static FIELDS: AtomicUsize = AtomicUsize::new(0);
@@ -34,7 +52,9 @@ static FIELDS: AtomicUsize = AtomicUsize::new(0);
 /// # Safety
 /// `camera` is the EECameraControl being constructed and `rec` its record.
 pub fn ee_gamecpp_camera_new(camera: *mut c_void, rec: *mut EeAppCameraFields) {
-    *super::records::ref_mut(rec) = EeAppCameraFields::default();
+    let initial = EeAppCameraFields::default();
+    *super::records::ref_mut(rec) = initial;
+    READINGS.publish(&initial);
     CAMERA.store(camera as usize, Ordering::Relaxed);
     FIELDS.store(rec as usize, Ordering::Relaxed);
     set_unit(EE_APP_CAMERA_UNIT_A, EE_APP_CAMERA_NO_UNIT);
@@ -47,6 +67,7 @@ pub(crate) fn with_camera<R>(body: impl FnOnce(&mut EeAppCameraFields, &mut Came
     let mut c = *fields_mut();
     let r = body(&mut c, &mut CameraIoHost);
     *fields_mut() = c;
+    READINGS.publish(&c);
     r
 }
 
@@ -172,7 +193,12 @@ pub fn set_changed() {
 
 /// `GetZoom`.
 pub fn zoom() -> f32 {
-    fields_mut().mZoom
+    READINGS.zoom.load()
+}
+
+/// Last committed camera mode.
+pub(crate) fn mode() -> i32 {
+    READINGS.mode.load(Ordering::Relaxed)
 }
 
 /// `SetZoom` (`ResetZoom` is `set_zoom(1.0)`).
@@ -510,5 +536,25 @@ mod tests {
             EE_APP_CAMERA_FREE | EE_APP_CAMERA_CINEMATIC | EE_APP_CAMERA_HAS_MAP
         );
         assert_eq!(switches(false, true, false, true, false), EE_APP_CAMERA_FAR_REAR | EE_APP_CAMERA_ORTHOGRAPHIC);
+    }
+}
+
+#[cfg(test)]
+mod reading_tests {
+    use super::*;
+
+    #[test]
+    fn camera_readings_change_only_after_publication() {
+        let readings = CameraReadings::empty();
+        assert_eq!(readings.zoom.load(), 0.0);
+        let mut camera = EeAppCameraFields::default();
+        readings.publish(&camera);
+        let before = (camera.mZoom, camera.mMode);
+        camera.mZoom = 0.8125;
+        camera.mMode = 3;
+        assert_eq!((readings.zoom.load(), readings.mode.load(Ordering::Relaxed)), before);
+        readings.publish(&camera);
+        assert_eq!(readings.zoom.load(), 0.8125);
+        assert_eq!(readings.mode.load(Ordering::Relaxed), 3);
     }
 }

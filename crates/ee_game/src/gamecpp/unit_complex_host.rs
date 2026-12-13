@@ -283,29 +283,15 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                 }
                 0
             }
-            EE_UNITS_CU_AFFECTING_KIND => {
-                let ae = rec::cx(u).mAffectingAreaEffects.items()[b as usize] as usize;
-                let ae_fields =
-                    (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
-                let tmpl = (*ae_fields).mTemplate as usize;
-                let tmpl_fields = (tmpl + core::mem::size_of::<i32>())
-                    as *const ee_sim::tech::area_effect::EeAreaEffectTemplateFields;
-                (*tmpl_fields).mKind as i64
-            }
-            EE_UNITS_CU_SET_OUT_EFFECT => {
-                let ae = rec::cx(u).mAffectingAreaEffects.items()[b as usize] as usize;
-                let ae_fields =
-                    (ae + core::mem::size_of::<usize>()) as *const ee_sim::tech::area_effect::EeAreaEffectFields;
-                let tmpl = (*ae_fields).mTemplate as usize;
-                let links_off = (core::mem::size_of::<i32>()
-                    + core::mem::size_of::<ee_sim::tech::area_effect::EeAreaEffectTemplateFields>()
-                    + core::mem::align_of::<usize>()
-                    - 1)
-                    & !(core::mem::align_of::<usize>() - 1);
-                // EeAreaEffectTemplateLinks starts with mGraphicEffect: *mut c_void
-                let geff = *((tmpl + links_off) as *const *mut c_void);
-                *(a as usize as *mut *mut c_void) = geff;
-                0
+            EE_UNITS_CU_AFFECTING_KIND | EE_UNITS_CU_SET_OUT_EFFECT => {
+                let effect = rec::cx(u).mAffectingAreaEffects.items()[b as usize] as usize;
+                let (kind, graphic) = crate::screens::area_effect_obj::affecting_template(effect);
+                if op == EE_UNITS_CU_AFFECTING_KIND {
+                    i64::from(kind)
+                } else {
+                    *(a as usize as *mut *mut c_void) = graphic as *mut c_void;
+                    0
+                }
             }
             EE_UNITS_CU_SCRATCH_ORBITAL_NEW => {
                 let begin = (*gobj_of(a)).mOrbitals.first.cast::<*const EeSubPart>();

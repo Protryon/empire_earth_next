@@ -310,12 +310,29 @@ impl EeDx7Screen {
         screen::create_surface(gx, host, &mut ScreenRef(p), dd, description, out)
     }
 
+    /// The memory-backed screen has no physical video mode. A stale
+    /// index after display reconfiguration also yields an empty mode.
+    pub fn video_mode(&self, index: u32) -> VideoMode {
+        if self.store {
+            return VideoMode::default();
+        }
+        self.modes.get(index as usize).copied().unwrap_or_default()
+    }
+
+    pub fn mode_count(&self) -> u32 {
+        self.modes.len() as u32
+    }
+
+    pub fn current_video_mode(&self) -> VideoMode {
+        self.video_mode(self.current_mode)
+    }
+
     /// `GetDesktopRectangle`: 0, 0 to the current mode's size.
     pub fn desktop_rectangle(&mut self) -> &[f32; 4] {
         if self.store {
             return &self.desktop;
         }
-        let mode = self.modes[self.current_mode as usize];
+        let mode = self.current_video_mode();
         self.desktop = [mode.mHeight as f32, 0.0, mode.mWidth as f32, 0.0];
         &self.desktop
     }
@@ -325,8 +342,10 @@ impl EeDx7Screen {
         if self.store {
             return K_OK;
         }
-        let (dd, full, mode) = (self.dd, self.full_screen, self.modes[index as usize]);
-        let (result, update) = screen::set_mode(gx, host, dd, full, &mode);
+        let Some(mode) = self.modes.get(index as usize) else {
+            return K_FAILED;
+        };
+        let (result, update) = screen::set_mode(gx, host, self.dd, self.full_screen, mode);
         if update {
             self.current_mode = index;
         }
@@ -428,74 +447,6 @@ mod ffi {
         *description = local;
         *out = surface;
         result
-    }
-
-    /// `GetDesktopRectangle`: a `GERectangle`.
-    pub unsafe fn ee_dx7sc_desktop_rectangle(p: *mut EeDx7Screen) -> *const f32 {
-        (&mut *p).desktop_rectangle().as_ptr()
-    }
-
-    pub unsafe fn ee_dx7sc_restore_all(p: *mut EeDx7Screen) -> i32 {
-        if sc(p).store {
-            return K_OK;
-        }
-        screen::restore_all(&mut RawGx, &mut RawHost, sc(p).dd)
-    }
-
-    /// The store gate's screen has no modes: a zero mode.
-    static NO_MODE: VideoMode = VideoMode { mWidth: 0, mHeight: 0, mRefreshRate: 0, mBitCount: 0, mPixelFormat: 0 };
-
-    pub unsafe fn ee_dx7sc_set_mode(p: *mut EeDx7Screen, index: u32) -> i32 {
-        (&mut *p).set_mode(&mut RawGx, &mut RawHost, index)
-    }
-
-    /// `&mModes[index]` (unchecked, as the vector's index).
-    pub unsafe fn ee_dx7sc_mode(p: *mut EeDx7Screen, index: u32) -> *const VideoMode {
-        if sc(p).store {
-            return &NO_MODE;
-        }
-        sc(p).modes.as_ptr().wrapping_add(index as usize)
-    }
-
-    /// `GetCurrentMode`: `&mModes[mCurrentModeIndex]`.
-    pub unsafe fn ee_dx7sc_current_mode(p: *mut EeDx7Screen) -> *const VideoMode {
-        if sc(p).store {
-            return &NO_MODE;
-        }
-        sc(p).modes.as_ptr().wrapping_add(sc(p).current_mode as usize)
-    }
-
-    pub unsafe fn ee_dx7sc_current_mode_index(p: *mut EeDx7Screen) -> u32 {
-        sc(p).current_mode
-    }
-
-    pub unsafe fn ee_dx7sc_mode_count(p: *mut EeDx7Screen) -> u32 {
-        sc(p).modes.len() as u32
-    }
-
-    /// `*mName` (a `UString*`).
-    pub unsafe fn ee_dx7sc_name(p: *mut EeDx7Screen) -> *const c_void {
-        sc(p).name
-    }
-
-    /// `mDirectDraw`.
-    pub unsafe fn ee_dx7sc_direct_draw(p: *mut EeDx7Screen) -> *mut c_void {
-        sc(p).dd
-    }
-
-    /// The flags by number: 0 attached to the desktop, 1 full screen, 2 shares the primary, 3 mag filter, 4 min filter,
-    /// 5 32-bit device, 6 32-bit textures.
-    pub unsafe fn ee_dx7sc_flag(p: *mut EeDx7Screen, which: u32) -> bool {
-        let s = sc(p);
-        [
-            s.attached_to_desktop,
-            s.full_screen,
-            s.shares_primary,
-            s.can_mag_filter,
-            s.can_min_filter,
-            s.device32,
-            s.texture32,
-        ][which as usize]
     }
 
     /// The C++ side of `CreateAWindow`: the window's constructor and the failure's debug line (one statement each).

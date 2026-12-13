@@ -300,10 +300,11 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     CampaignDelete(P),
     #[cfg(not(test))]
-    ScreenFlag(*mut ee_render::dx7::scrobj::EeDx7Screen, u32),
+    ScreenDepth(*mut ee_render::dx7::scrobj::EeDx7Screen, ColorTarget),
     #[cfg(not(test))]
-    RastClear(usize, [f32; 4]),
+    RastClear(usize, ee_base::math::types::GeRectangle),
     PlUpgradeMedia(*mut ee_sim::world::UnitClassUpgrade, i32, i32, P),
+    #[cfg(not(test))]
     TsSectionFree(P),
     EffectQueuesDraw(u32),
     UstringLoadFile(*mut ee_base::ustring::EeUString, P),
@@ -311,7 +312,6 @@ enum HostCmd<'a> {
     DeleteUiManager(*mut std::ffi::c_void),
     #[cfg(not(test))]
     UiEditorClearSelection,
-    GameLogChat(u32, *const std::ffi::c_char),
     TsThreadPost(*mut std::ffi::c_void, u32, P, P),
     PathFindFile(P, *const std::ffi::c_char, &'a mut *mut std::ffi::c_void),
     PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
@@ -326,13 +326,6 @@ enum HostCmd<'a> {
     CurrentThreadId,
     #[cfg(not(test))]
     CapturePlayerState(u64, u32, *const std::ffi::c_void, u32, *const std::ffi::c_void),
-    TagsScale(*mut ee_base::math::types::GeTransformation, f32),
-    TagPoint(
-        *const ee_render::gfx::tags::EeGfxTagPoint,
-        u32,
-        *const ee_base::math::types::GeTransformation,
-        *mut ee_base::math::types::Ge3DPoint,
-    ),
     CppObjCounted(usize),
     CppObjPlain(usize),
 }
@@ -393,14 +386,20 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             #[cfg(not(test))]
-            HostCmd::ScreenFlag(scr, flag) => ee_render::dx7::scrobj::ee_dx7sc_flag(scr, flag) as isize,
+            HostCmd::ScreenDepth(scr, target) => match target {
+                ColorTarget::Display => (*scr).device32 as isize,
+                ColorTarget::Texture => (*scr).texture32 as isize,
+            },
             #[cfg(not(test))]
-            HostCmd::RastClear(surf, rect_arr) => {
-                let black = [0.0f32; 4];
-                ee_render::dx7::surfobj::ee_dx7sf_clear(
-                    ee_render::ge::cppobj::counted::<ee_render::dx7::surfobj::EeDx7Surface>(surf),
-                    rect_arr.as_ptr(),
-                    black.as_ptr(),
+            HostCmd::RastClear(surf, rect) => {
+                use ee_render::dx7::gx::{RawGx, RawHost};
+                use ee_render::dx7::surfobj::EeDx7Surface;
+                EeDx7Surface::clear(
+                    ee_render::ge::cppobj::counted::<EeDx7Surface>(surf),
+                    &mut RawGx,
+                    &mut RawHost,
+                    Some(rect),
+                    [0.0; 3],
                     1.0,
                 );
                 0
@@ -415,6 +414,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 );
                 0
             }
+            #[cfg(not(test))]
             HostCmd::TsSectionFree(sec) => {
                 ee_base::ts::ee_ts_section_free(core::ptr::with_exposed_provenance_mut(sec));
                 0
@@ -439,10 +439,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                     0,
                     None,
                 );
-                0
-            }
-            HostCmd::GameLogChat(pid, text) => {
-                crate::game_log::ee_game_log_chat(pid, text);
                 0
             }
             HostCmd::TsThreadPost(thread, msg, p1, p2) => {
@@ -502,23 +498,12 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_sim::app::player_capture::ee_app_capture_player_state(p, gt, stats.cast(), end, events.cast());
                 0
             }
-            HostCmd::TagsScale(t, scale) => {
-                ee_render::gfx::tags::ee_gfx_tags_scale(&mut *t, scale);
-                0
-            }
-            HostCmd::TagPoint(pt, frame, m, out) => {
-                ee_render::gfx::tags::ee_gfx_tag_point(pt, frame, m, core::ptr::null(), out);
-                0
-            }
             HostCmd::CppObjCounted(p) => ee_render::ge::cppobj::counted::<std::ffi::c_void>(p) as isize,
             HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
         }
     }
 }
 
-pub(crate) fn game_log_chat(pid: u32, text: *const std::ffi::c_char) {
-    exec_host(HostCmd::GameLogChat(pid, text));
-}
 pub(crate) fn ts_thread_post(thread: *mut std::ffi::c_void, msg: u32, p1: P, p2: P) {
     exec_host(HostCmd::TsThreadPost(thread, msg, p1, p2));
 }
@@ -575,17 +560,6 @@ pub(crate) fn capture_player_state(
     events: *const std::ffi::c_void,
 ) {
     exec_host(HostCmd::CapturePlayerState(p, gt, stats, end, events));
-}
-pub(crate) fn tags_scale(t: *mut ee_base::math::types::GeTransformation, scale: f32) {
-    exec_host(HostCmd::TagsScale(t, scale));
-}
-pub(crate) fn tag_point(
-    pt: *const ee_render::gfx::tags::EeGfxTagPoint,
-    frame: u32,
-    m: *const ee_base::math::types::GeTransformation,
-    out: *mut ee_base::math::types::Ge3DPoint,
-) {
-    exec_host(HostCmd::TagPoint(pt, frame, m, out));
 }
 
 /// Releases a `UReferenceCounter`-backed object (`Dereference()`).
@@ -1130,8 +1104,13 @@ pub(crate) fn viewport_set_view_rect(rect: &ee_base::math::types::GeRectangle) {
     ee_render::geval::viewport_ffi::ee_ge_viewport_set_view_rectangle(vp, rect);
 }
 
-/// Queries a DX7 screen capability flag (`use_pref_screen`: `gGamePreferences.mScreenID`, else `gScreenIndex`).
-pub(crate) fn screen_flag(flag: u32, use_pref_screen: bool) -> bool {
+pub(crate) enum ColorTarget {
+    Display,
+    Texture,
+}
+
+/// Queries 32-bit support on the preferred screen or the current screen.
+pub(crate) fn screen_supports_32(target: ColorTarget, use_pref_screen: bool) -> bool {
     #[cfg(not(test))]
     {
         let sid = if use_pref_screen {
@@ -1141,11 +1120,11 @@ pub(crate) fn screen_flag(flag: u32, use_pref_screen: bool) -> bool {
         };
         let rast = globals::get!(gRasterizer) as usize;
         let scr = crate::rts::ge_direct::screen_dx7(crate::rts::ge_direct::rs(rast, sid).screen_object() as usize);
-        exec_host(HostCmd::ScreenFlag(scr, flag)) != 0
+        exec_host(HostCmd::ScreenDepth(scr, target)) != 0
     }
     #[cfg(test)]
     {
-        let _ = (flag, use_pref_screen);
+        let _ = (target, use_pref_screen);
         false
     }
 }
@@ -1156,7 +1135,7 @@ pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::typ
     {
         let r = rast::rast_on(screen);
         let surf = if secondary { r.secondary_surface() } else { r.primary_surface() } as usize;
-        exec_host(HostCmd::RastClear(surf, [rect.bottom, rect.left, rect.right, rect.top]));
+        exec_host(HostCmd::RastClear(surf, *rect));
     }
     #[cfg(test)]
     let _ = (secondary, screen, rect);
@@ -1207,6 +1186,7 @@ pub(crate) fn ts_section<'a>(sec: P) -> &'a ee_base::ts::EeTsSection {
 }
 
 /// Frees a live `EeTsSection` handle (no-op if 0).
+#[cfg(not(test))]
 pub(crate) fn ts_section_free(sec: P) {
     if sec != 0 {
         exec_host(HostCmd::TsSectionFree(sec));
@@ -1226,16 +1206,6 @@ pub(crate) fn slice_from_raw<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
     } else {
         // SAFETY: caller guarantees `ptr` points to `len` live `T`s
         unsafe { core::slice::from_raw_parts(ptr, len) }
-    }
-}
-
-/// Forms a mutable slice over `len` initialized `T`s at `ptr` (empty when `len == 0` or null).
-pub(crate) fn slice_from_raw_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
-    if len == 0 || ptr.is_null() {
-        &mut []
-    } else {
-        // SAFETY: caller guarantees `ptr` points to `len` live uniquely-borrowed `T`s
-        unsafe { core::slice::from_raw_parts_mut(ptr, len) }
     }
 }
 

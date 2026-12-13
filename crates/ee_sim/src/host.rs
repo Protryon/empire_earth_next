@@ -24,6 +24,8 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
     pub ee_ai_next_host: fn(i32, u64, [i64; 3], u64) -> i64,
+    pub ee_game_log_line: fn(&[u8]),
+    pub ee_ai_engine_log: fn(&[u8]),
     /// Looks up the AI catalog: `None` -> classic AI id, `Some(id)` -> script path for `id`.
     pub ee_ai_next_catalog: fn(Option<&[u8]>) -> Option<Vec<u8>>,
     /// The operations on the game's objects (EECPNextUnits.cpp).
@@ -87,7 +89,7 @@ pub struct GameHost {
     /// One float read.
     pub ee_scenariocpp_capture_f: fn(u32) -> f64,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
-    pub ee_units_cls_cond_host: fn(i32, u64, u64, i64, i64) -> i64,
+    pub load_unit_script: fn(&[u8]) -> Option<Vec<u8>>,
     pub ee_units_dm_host: fn(i32, u64, i64, i64) -> i64,
     pub ee_units_dop_host: fn(i32, u64, u64, i64, i64) -> i64,
     /// (eu_more.rs's statements too: units round 14 merged `ee_units_eum_host` into it)
@@ -205,8 +207,8 @@ pub struct GameHost {
     pub ee_units_tag_chain: fn(u64, u32) -> Vec<[[f32; 4]; 4]>,
     pub ee_units_gobj_vec_len: fn(u64, i32) -> usize,
     pub ee_units_gemod_frame_count: fn(Option<crate::geom::model_handle::ModelHandle>) -> u32,
-    pub ee_gfx_tag_point: unsafe fn(*const c_void, u32, *const [[f32; 4]; 4], *const f32, *mut [f32; 3]),
-    pub ee_gfx_tag_offset: unsafe fn(*const c_void, u32, *const f32, *mut [f32; 3]),
+    pub ee_units_tag_at: fn(u64, usize) -> Option<(crate::geom::model_handle::ModelHandle, u32)>,
+    pub ee_gfx_tag_offset: fn((crate::geom::model_handle::ModelHandle, u32), u32) -> Ge3DPoint,
     pub ee_gfx_tags_scale: fn(&mut GeTransformation, f32),
     pub ee_preload_find_turret_part: fn(u64, Option<crate::geom::model_handle::ModelHandle>, &mut u32) -> i32,
     /// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`

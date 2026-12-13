@@ -337,7 +337,7 @@ fn copy_intro_media(media: [Vec<u8>; 7]) {
     let intro = crate::screens::sci_calls::ffi::ee_screens_sci_get() as usize;
     with_sci(intro, |form| {
         for (dst, src) in form.mMediaStrings.iter_mut().zip(media) {
-            dst.assign_bytes(&src);
+            *dst = crate::screens::form_managers::CampaignManager::text(&src);
         }
     });
 }

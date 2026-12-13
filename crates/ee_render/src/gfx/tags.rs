@@ -369,33 +369,9 @@ pub unsafe fn ee_gfx_tags_find(p: *const EeGfxGraphicTags, model: Option<ModelHa
     unsafe { (*p).find_ptr(model, kind) }
 }
 
-/// `EETagPoint::GetOffset(frame[, part])` (`part` NULL: none).
-///
-/// # Safety
-/// `point` is a live point of a list; `part` NULL or valid; `out` valid.
-pub unsafe fn ee_gfx_tag_offset(
-    point: *const EeGfxTagPoint,
-    frame: u32,
-    part: *const GeTransformation,
-    out: *mut Ge3DPoint,
-) {
-    // SAFETY: the caller's contract
-    unsafe { *out = offset(&CacheModels(cache()), &*point, frame as usize, part.as_ref()) }
-}
-
-/// `EETagPoint::GetPoint(frame, transformation[, part])` (`part` NULL: none).
-///
-/// # Safety
-/// As [`ee_gfx_tag_offset`]; `transformation` valid.
-pub unsafe fn ee_gfx_tag_point(
-    point: *const EeGfxTagPoint,
-    frame: u32,
-    transformation: *const GeTransformation,
-    part: *const GeTransformation,
-    out: *mut Ge3DPoint,
-) {
-    // SAFETY: the caller's contract
-    unsafe { *out = point_at(&CacheModels(cache()), &*point, frame as usize, &*transformation, part.as_ref()) }
+/// Offset at one frame, using the model and index copied from a live tag list.
+pub fn cached_offset((model, index): (ModelHandle, u32), frame: u32) -> Ge3DPoint {
+    offset(&CacheModels(cache()), &EeGfxTagPoint { model, index }, frame as usize, None)
 }
 
 /// `EETagPointList::Scale(transformation, scale)`.

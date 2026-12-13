@@ -1414,21 +1414,15 @@ pub fn gv_blue(player: u32) -> f32 {
     player_colour_channel(player, 2)
 }
 
-/// `EEGamePreferences::sDefaultSettings`.
-fn default_settings() -> *mut crate::app::settings::EeAppSettingsFields {
-    crate::gamecpp::records::default_settings()
-}
-
-/// `EEShimOut(out, EEGamePreferences::sDefaultSettings.mRasterizerName)` (a UString).
+/// Use the same defaults as `init_game_settings`. Preferences initialization
+/// only localizes the account and player names.
 pub fn gt_default_rasterizer_name(out: EeScreensShimOut) {
-    let s = str_direct::ustring_at((default_settings() as usize + gobj::SET_RASTERIZER_NAME) as *const c_void);
-    str_direct::out_ustring(out, s);
+    out.0.extend_from_slice(gobj::DEFAULT_RASTERIZER_NAME.as_bytes());
 }
 
-/// `EEShimOut(out, UWideString(EEGamePreferences::sDefaultSettings.mAudioDevice))`.
 pub fn gt_default_audio_device(out: EeScreensShimOut) {
-    // SAFETY: the defaults' live record
-    str_direct::out_audio_device(out, unsafe { &(*default_settings()).mAudioDevice });
+    let defaults = crate::app::settings::EeAppSettingsFields::default();
+    str_direct::out_audio_device(out, &defaults.mAudioDevice);
 }
 
 // ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)

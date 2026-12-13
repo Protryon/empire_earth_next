@@ -56,8 +56,7 @@ pub const EE_SCREENS_SEAX_PLANT_CREATE: u32 = 3011;
 pub const EE_SCREENS_SEAX_LONG_SET: u32 = 3013;
 pub const EE_SCREENS_SEAX_LONG_GET: u32 = 3014;
 pub const EE_SCREENS_SEAX_RAISE: u32 = 3015;
-/// -> the map's tile (i0, i1) (`EEMapTile*`), its first unit node, a node's next and unit.
-pub const EE_SCREENS_SEAX_TILE: u32 = 3016;
+/// -> the first unit node at (i0, i1), a node's next and unit.
 pub const EE_SCREENS_SEAX_TILE_FIRST_NODE: u32 = 3017;
 pub const EE_SCREENS_SEAX_NODE_NEXT: u32 = 3018;
 pub const EE_SCREENS_SEAX_NODE_UNIT: u32 = 3019;
@@ -76,8 +75,6 @@ pub const EE_SCREENS_SEAX_UNIT_DEREFERENCE: u32 = 3028;
 pub const EE_SCREENS_SEAX_SCREEN_EVENT_NEW: u32 = 3030;
 pub const EE_SCREENS_SEAX_EVENT_POST: u32 = 3031;
 pub const EE_SCREENS_SEAX_EVENT_DEREFERENCE: u32 = 3032;
-/// Prepare the quick save p (`EEAQuickSaveLoad`) to write its file.
-pub const EE_SCREENS_SEAX_QUICK_SAVE_WRITE: u32 = 3034;
 /// The tech list of id i0 filled with the lines i1..i2.
 pub const EE_SCREENS_SEAX_TECH_FILL: u32 = 3035;
 /// The editor's paint area `GERectangle(left i0, top i1, right i2, bottom i3)`.
@@ -171,7 +168,7 @@ pub const EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE: u32 = 3118;
 pub const EE_SCREENS_SEAX_GHOST_ANIMATION: u32 = 3119;
 pub const EE_SCREENS_SEAX_GHOST_TRANSFORMATION: u32 = 3120;
 pub const EE_SCREENS_SEAX_GHOST_CAN_PLACE: u32 = 3121;
-/// The tile p's height -> f0.
+/// Read the height at (i0, i1) into f0. Returns 0 off the map.
 pub const EE_SCREENS_SEAX_TILE_HEIGHT: u32 = 3122;
 /// -> the unit of id i0 (the placements' handles: `EEUnit*`, `EEComplexUnit*`).
 pub const EE_SCREENS_SEAX_SEP_UNIT: u32 = 3123;
@@ -278,16 +275,10 @@ pub(crate) fn set_unit_member(op: u32, unit: &mut ee_sim::world::unit::Unit, val
     }
 }
 
-/// The queued editor action retains an existing quick-save/load action until posting.
+/// Configure the save once, before the editor or the action queue can reference it.
 pub(crate) fn prepare_quick_save(fields: &mut crate::screens::game_actions::EeScreensGaFields) {
     fields.mIsLoad = false;
     fields.mWriteToFile = true;
-}
-
-/// The action `action`'s record (an `EEARust`'s `EeScreensGaFields`: `action` a live `EEAction*`).
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ga_fields(action: usize) -> *mut crate::screens::game_actions::EeScreensGaFields {
-    crate::screens::actions::ga_fields(action)
 }
 
 /// The unit types the placements test (`kUnitTypeAirport`, `kUnitTypeGranary`, `kUnitTypeGranaryImproved`,
@@ -420,11 +411,7 @@ pub fn sea<H: SeaxHost + ?Sized>(h: &mut H, op: u32, i: &mut [i32; 6], f: &mut [
 /// in the tile's list order (the original `ee_screenscpp_sea_units`).
 pub fn tile_units<H: SeaxHost + ?Sized>(h: &mut H, x: i32, y: i32) -> Vec<(usize, bool)> {
     let mut out = Vec::new();
-    let tile = c(h, EE_SCREENS_SEAX_TILE, 0, 0, &[x, y]) as usize;
-    if tile == 0 {
-        return out;
-    }
-    let mut node = c(h, EE_SCREENS_SEAX_TILE_FIRST_NODE, tile, 0, &[]) as usize;
+    let mut node = c(h, EE_SCREENS_SEAX_TILE_FIRST_NODE, 0, 0, &[x, y]) as usize;
     while node != 0 {
         let mut unit = c(h, EE_SCREENS_SEAX_NODE_UNIT, node, 0, &[]) as usize;
         if c(h, EE_SCREENS_SEAX_UNIT_ON_TILE, unit, 0, &[]) != 0 {
@@ -462,7 +449,6 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
             c(h, EE_SCREENS_SEAX_EVENT_DEREFERENCE, event, 0, &[]);
         }
         EE_SCREENS_SEW_OP_QUICK_SAVE => {
-            c(h, EE_SCREENS_SEAX_QUICK_SAVE_WRITE, p, 0, &[]);
             c(h, EE_SCREENS_SEAX_POST_ACTION, p, 0, &[]);
         }
         EE_SCREENS_SEW_OP_TECH_FILL => {
@@ -722,11 +708,11 @@ pub fn sep<H: SeaxHost + ?Sized>(
         EE_SCREENS_SEP_GHOST_LOCK => ghost_lock(h, i[0]),
         EE_SCREENS_SEP_GHOST => return Some(ghost(h, t, i, f)),
         EE_SCREENS_SEP_TILE_HEIGHT => {
-            let tile = c(h, EE_SCREENS_SEAX_TILE, 0, 0, &[i[0], i[1]]) as usize;
-            if tile == 0 {
+            let (found, tile) = cf(h, EE_SCREENS_SEAX_TILE_HEIGHT, 0, &[i[0], i[1]], &[]);
+            if found == 0 {
                 return Some(0);
             }
-            f[0] = cf(h, EE_SCREENS_SEAX_TILE_HEIGHT, tile, &[], &[]).1.f[0];
+            f[0] = tile.f[0];
             return Some(1);
         }
         EE_SCREENS_SEP_BOARD => return Some(board(h, i)),

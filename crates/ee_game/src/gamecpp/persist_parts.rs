@@ -144,7 +144,7 @@ fn read_block(file: Pf, limit: u32, zero_fails: bool, fill: u8) -> (i64, Vec<u8>
         return (PF_FAILED, Vec::new());
     }
     let mut bytes = vec![fill; len as usize];
-    let (rr, read) = file.read_chars(bytes.as_mut_ptr(), len);
+    let (rr, read) = file.read_chars(&mut bytes);
     r = rr;
     if r == PF_OK && read != len {
         r = PF_FAILED;
@@ -231,8 +231,7 @@ fn load_player(helper: P, file: Pf, major: u32, minor: u32) -> i64 {
                     ai = bytes;
                 }
             }
-            // SAFETY: the id's bytes
-            if r == PF_OK && ai != b"none" && exec_pp(PpCmd::CpEngine(ai.as_ptr(), ai.len())) == 0 {
+            if r == PF_OK && ai != b"none" && crate::cp_engine::entry_by_id(&ai).is_none() {
                 // SAFETY: the loaded player's record
                 let id = super::records::pl_rts_mut(pl).mPlayerID;
                 crate::ai_host::engine_log(&format!(
@@ -511,33 +510,18 @@ fn hdr_init(header: P) {
 }
 
 /// A header's string `s` loaded from (`save` false) or saved to `file` (`UString::Load` / `Save`).
-fn hdr_string(s: &ee_base::ustring::EeUStringObj, file: Pf, save: bool) -> i64 {
-    ustring_file_io(s.rec, file, save)
+fn load_header_text(s: &mut EeUStringObj, file: Pf) -> i64 {
+    let Some(rec) = s.as_record_mut() else { return PF_FAILED };
+    ee_base::ustring::ustring_load(rec, &mut ee_base::fs::CppFile(file.0 as *mut c_void)) as i64
 }
 
-enum PpCmd {
-    CpEngine(*const u8, usize),
-    UStringIo(*const ee_base::ustring::EeUString, Pf, bool),
+fn save_header_text(s: &EeUStringObj, file: Pf) -> i64 {
+    let Some(rec) = s.as_record() else { return PF_FAILED };
+    save_text(rec, file)
 }
 
-fn exec_pp(cmd: PpCmd) -> i64 {
-    // SAFETY: live AI name slice or UString/FSFile handles
-    unsafe {
-        match cmd {
-            PpCmd::CpEngine(p, len) => crate::cp_engine::ee_cp_engine_by_id(p, len) as usize as i64,
-            PpCmd::UStringIo(rec, file, save) => {
-                if save {
-                    ee_base::ustring::ee_ustring_save_file(rec, file.0 as *mut c_void) as i64
-                } else {
-                    ee_base::ustring::ee_ustring_load_file(rec.cast_mut(), file.0 as *mut c_void) as i64
-                }
-            }
-        }
-    }
-}
-
-fn ustring_file_io(rec: *const ee_base::ustring::EeUString, file: Pf, save: bool) -> i64 {
-    exec_pp(PpCmd::UStringIo(rec, file, save))
+fn save_text(rec: &EeUString, file: Pf) -> i64 {
+    ee_base::ustring::ustring_save(rec, &mut ee_base::fs::CppFile(file.0 as *mut c_void)) as i64
 }
 
 /// `EEPSaveGameHeader::Load`: the name and version part, then the body (a save older than 0.255 holds Windows-1252
@@ -558,11 +542,11 @@ pub fn ee_gamecpp_hdr_load(header: *mut c_void, file: *mut c_void) -> i32 {
 /// LoadHeader: the name, description and version; fails for saves older than 0.197.
 fn load_header(header: P, file: Pf) -> i64 {
     let f = hdr_mut(header);
-    let mut r = hdr_string(&f.mName, file, false);
+    let mut r = load_header_text(&mut f.mName, file);
     if r != PF_OK {
         return r;
     }
-    r = hdr_string(&f.mDescription, file, false);
+    r = load_header_text(&mut f.mDescription, file);
     if r != PF_OK {
         return r;
     }
@@ -608,9 +592,9 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
 
 /// LoadBody: the player names, date, game options, player count, chunk tags, media strings and checksum.
 fn load_body(header: P, file: Pf) -> i64 {
-    let mut r = hdr_string(&hdr_mut(header).mPlayerNames, file, false);
+    let mut r = load_header_text(&mut hdr_mut(header).mPlayerNames, file);
     if r == PF_OK {
-        r = hdr_string(&hdr_mut(header).mDate, file, false);
+        r = load_header_text(&mut hdr_mut(header).mDate, file);
     }
     if r == PF_OK {
         r = file.read_ulong(&mut hdr_mut(header).mL4E4);
@@ -672,11 +656,11 @@ pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> 
 pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> i32 {
     let (header, file) = (header as P, Pf(file as P));
     // the header part
-    let mut r = hdr_string(&hdr_mut(header).mName, file, true);
+    let mut r = save_header_text(&hdr_mut(header).mName, file);
     if r != PF_OK {
         return r as i32;
     }
-    r = hdr_string(&hdr_mut(header).mDescription, file, true);
+    r = save_header_text(&hdr_mut(header).mDescription, file);
     if r != PF_OK {
         return r as i32;
     }
@@ -688,11 +672,11 @@ pub fn ee_gamecpp_hdr_save(header: *mut c_void, file: *mut c_void) -> i32 {
         return r as i32;
     }
     // the body
-    r = hdr_string(&hdr_mut(header).mPlayerNames, file, true);
+    r = save_header_text(&hdr_mut(header).mPlayerNames, file);
     if r != PF_OK {
         return r as i32;
     }
-    r = hdr_string(&hdr_mut(header).mDate, file, true);
+    r = save_header_text(&hdr_mut(header).mDate, file);
     if r != PF_OK {
         return r as i32;
     }
@@ -1032,7 +1016,7 @@ pub fn pc_save(chunk: P, file: Pf) -> i32 {
     while i < count && r == PF_OK {
         let entry = &set.entries[i];
         let mut us = EeUString::from_bytes(&entry.description);
-        r = ustring_file_io(&us, file, true);
+        r = save_text(&us, file);
         us.free_buffer();
         if r == PF_OK {
             r = file.write_ulong(entry.checksum);
