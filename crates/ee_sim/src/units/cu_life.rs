@@ -1,8 +1,8 @@
 //! `EEComplexUnit`'s life-cycle bodies over its C++ members (the units' lane, round 7; were EEComplexUnit.cpp):
 //! `CopyFrom`, `ResetEEComplexUnit`, `Init`, `FreeNode`, `SwapGraphic`, `ClearGoals`, `StepAside`, `IsNextToTile`,
-//! `UpdateFanaticismColor`, `GetChecksum`. Every C++ statement of the originals is one operation of
-//! [`CuHost::cu`] (the game's: `ee_units_cu_host`, EEComplexUnit.cpp, one statement a case), asked in the
-//! original's order; the choices, loops and arithmetic are here. `unit` is the `EEComplexUnit*`, `a` an object,
+//! `UpdateFanaticismColor`, `GetChecksum`. The host operations keep the original callback order.
+//! Consecutive record writes share a borrow between callbacks. The choices, loops and arithmetic
+//! are here. `unit` is the `EEComplexUnit*`, `a` an object,
 //! `b`, `c` values, `f` floats in and out.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
@@ -12,6 +12,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
 use crate::units::cu_misc::*;
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
+use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 // ---- the statements (`op`; `a` the other unit unless noted)
 /// `mProjectileStart = a->mProjectileStart`
@@ -24,18 +25,8 @@ pub const EE_UNITS_CU_COPY_ANIMATION: i32 = 502;
 pub const EE_UNITS_CU_SAME_TILE_SIZE: i32 = 503;
 /// `mPhysicalModel.SetLocation(a->mPhysicalModel.GetLocation())`
 pub const EE_UNITS_CU_COPY_LOCATION: i32 = 504;
-/// `mAngularVelocity = a->mAngularVelocity`
-pub const EE_UNITS_CU_COPY_ANGULAR_VELOCITY: i32 = 505;
-/// `mOrientation = a->mOrientation`
-pub const EE_UNITS_CU_COPY_ORIENTATION: i32 = 506;
-/// `mInitialContactLocation = a->mInitialContactLocation`
-pub const EE_UNITS_CU_COPY_CONTACT_LOCATION: i32 = 507;
-/// `mInitialContactHeading = a->mInitialContactHeading`
-pub const EE_UNITS_CU_COPY_CONTACT_HEADING: i32 = 508;
-/// `mUnitVariables = a->mUnitVariables`
-pub const EE_UNITS_CU_COPY_UNIT_VARIABLES: i32 = 509;
-/// `mBehavior = a->mBehavior`
-pub const EE_UNITS_CU_COPY_BEHAVIOR: i32 = 510;
+/// Copy the contact, variables and behaviour, plus orientation for equal tile sizes.
+pub const EE_UNITS_CU_COPY_STATE: i32 = 505;
 /// `GetPlayer()->IsHuman()`
 pub const EE_UNITS_CU_PLAYER_IS_HUMAN: i32 = 511;
 /// `mBehavior == EEUnitBehavior::sTable[b]`
@@ -134,29 +125,15 @@ pub const EE_UNITS_CU_COPY_CONTAINER: i32 = 557;
 pub const EE_UNITS_CU_REPLACE_CARGO_WITH_THIS: i32 = 558;
 /// `EEUnit::CopyFrom(a)` (`a` the `RTSUnit*`)
 pub const EE_UNITS_CU_UNIT_COPY_FROM: i32 = 559;
-// ResetEEComplexUnit's
-/// `mBuildQueue.clear()`
-pub const EE_UNITS_CU_RESET_BUILD_QUEUE: i32 = 560;
-/// `mCitizenBuildQueue.clear()`
-pub const EE_UNITS_CU_RESET_CITIZEN_QUEUE: i32 = 561;
-/// `mBoundedPathTiles.clear()`
-pub const EE_UNITS_CU_RESET_BOUNDED_PATH_TILES: i32 = 562;
-/// `mCargo.clear()`
-pub const EE_UNITS_CU_RESET_CARGO: i32 = 563;
+// ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
+/// Clear build orders, path tiles and cargo before clearing waypoints and goals.
+pub const EE_UNITS_CU_RESET_COLLECTIONS: i32 = 560;
 /// `mWaypoints.clear()`
 pub const EE_UNITS_CU_RESET_WAYPOINTS: i32 = 564;
 /// `mGoalQueues.clear()`
 pub const EE_UNITS_CU_RESET_GOAL_QUEUES: i32 = 565;
-/// `mUnitVariables.clear()`
-pub const EE_UNITS_CU_RESET_UNIT_VARIABLES: i32 = 566;
-/// `mUnitVariables.resize(3, 0)`
-pub const EE_UNITS_CU_RESIZE_UNIT_VARIABLES: i32 = 567;
-/// `mLastMapPosition = GE3DPoint(0.0f, 0.0f, 0.0f)`
-pub const EE_UNITS_CU_RESET_LAST_MAP_POSITION: i32 = 568;
-/// `mU0DC.SetX(-10000.0f)`
-pub const EE_UNITS_CU_RESET_U0DC_X: i32 = 569;
-/// `mU0DC.SetY(-10000.0f)`
-pub const EE_UNITS_CU_RESET_U0DC_Y: i32 = 570;
+/// Restore variables and the previous position after area effect cleanup.
+pub const EE_UNITS_CU_RESET_MAP_STATE: i32 = 566;
 /// `mPlayer != NULL`
 pub const EE_UNITS_CU_HAS_PLAYER: i32 = 571;
 /// `GetStats()->mReloadTime`
@@ -169,18 +146,10 @@ pub const EE_UNITS_CU_CLASS_INITIAL_GARRISON: i32 = 574;
 pub const EE_UNITS_CU_CLASS_CLOAKABLE: i32 = 575;
 /// `ee_units_complex_reset(this, the input at a)`
 pub const EE_UNITS_CU_COMPLEX_RESET: i32 = 576;
-/// one of the pointer members ResetEEComplexUnit clears (`b`: `EE_UNITS_CU_FIELD_*`) `= NULL`
-pub const EE_UNITS_CU_CLEAR_FIELD: i32 = 577;
-/// `mCollisionTile.mX = -10000`
-pub const EE_UNITS_CU_RESET_COLLISION_TILE_X: i32 = 578;
-/// `mCollisionTile.mY = -10000`
-pub const EE_UNITS_CU_RESET_COLLISION_TILE_Y: i32 = 579;
-/// `mProjectileStart = GE3DPoint(0.0f, 0.0f, 0.0f)`
-pub const EE_UNITS_CU_RESET_PROJECTILE_START: i32 = 580;
+/// Clear unit links, collision state and effects before resetting the physical model.
+pub const EE_UNITS_CU_RESET_LINKS: i32 = 577;
 /// `mConversionEffect.mValue = -1`
 pub const EE_UNITS_CU_RESET_CONVERSION_EFFECT: i32 = 581;
-/// `mHealEffect.mValue = -1`
-pub const EE_UNITS_CU_RESET_HEAL_EFFECT: i32 = 582;
 /// `mPhysicalModel.SetModel(NULL)`
 pub const EE_UNITS_CU_PM_CLEAR_MODEL: i32 = 583;
 /// `mPhysicalModel.SetScale(the float of the bits b)`
@@ -189,24 +158,12 @@ pub const EE_UNITS_CU_PM_SET_SCALE: i32 = 584;
 pub const EE_UNITS_CU_PM_RESET_LOCATION: i32 = 585;
 /// `mPhysicalModel.SetFrame(0)`
 pub const EE_UNITS_CU_PM_RESET_FRAME: i32 = 586;
-/// `mAngularVelocity.SetPitch(0.0f)`
-pub const EE_UNITS_CU_RESET_PITCH: i32 = 587;
-/// `mAngularVelocity.SetYaw(0.0f)`
-pub const EE_UNITS_CU_RESET_YAW: i32 = 588;
-/// `mAngularVelocity.SetRoll(0.0f)`
-pub const EE_UNITS_CU_RESET_ROLL: i32 = 589;
-/// `mOrientation = mAngularVelocity`
-pub const EE_UNITS_CU_RESET_ORIENTATION: i32 = 590;
-/// `mColor.SetBlue(1.0f)`
-pub const EE_UNITS_CU_RESET_BLUE: i32 = 591;
-/// `mColor.SetGreen(1.0f)`
-pub const EE_UNITS_CU_RESET_GREEN: i32 = 592;
-/// `mColor.SetRed(1.0f)`
-pub const EE_UNITS_CU_RESET_RED: i32 = 593;
+/// Reset angular velocity, orientation, colour and mine after the model reset.
+pub const EE_UNITS_CU_RESET_APPEARANCE: i32 = 587;
 /// `mGoalQueues.resize(b, EEUnitVectorItem(this))`
 pub const EE_UNITS_CU_RESIZE_GOAL_QUEUES: i32 = 594;
-/// `mFireEffect.mValue = 0`
-pub const EE_UNITS_CU_RESET_FIRE_EFFECT: i32 = 595;
+/// Final links and fire effect after all held units have been released.
+pub const EE_UNITS_CU_RESET_AFTER_RELEASE: i32 = 595;
 // FreeNode's
 /// `delete[] mTurretAngles`
 pub const EE_UNITS_CU_DELETE_TURRET_ANGLES: i32 = 596;
@@ -394,29 +351,73 @@ pub const EE_UNITS_CU_EFFECT_DEREFERENCE: i32 = 690;
 /// class `a`'s `mCategory`
 pub const EE_UNITS_CU_CLASS_CATEGORY_OF: i32 = 691;
 
-/// the pointer members ResetEEComplexUnit clears, in its order (`EE_UNITS_CU_CLEAR_FIELD`'s `b`)
-pub const EE_UNITS_CU_FIELD_LAUNCHER_CLASS: i64 = 0;
-pub const EE_UNITS_CU_FIELD_OWNER: i64 = 1;
-pub const EE_UNITS_CU_FIELD_ACTIVE_GROUP: i64 = 2;
-pub const EE_UNITS_CU_FIELD_PREVIOUS_PART: i64 = 3;
-pub const EE_UNITS_CU_FIELD_NEXT_PART: i64 = 4;
-pub const EE_UNITS_CU_FIELD_HOME_BASE: i64 = 5;
-pub const EE_UNITS_CU_FIELD_CONTAINER: i64 = 6;
-pub const EE_UNITS_CU_FIELD_SOUND: i64 = 7;
-pub const EE_UNITS_CU_FIELD_ACTIVE_GOAL: i64 = 8;
-pub const EE_UNITS_CU_FIELD_GOAL_STATE: i64 = 9;
-pub const EE_UNITS_CU_FIELD_BLOCKING_UNIT: i64 = 10;
-pub const EE_UNITS_CU_FIELD_PATROL_GROUP: i64 = 11;
-pub const EE_UNITS_CU_FIELD_TURRET_ANGLES: i64 = 12;
-pub const EE_UNITS_CU_FIELD_ORBITALS: i64 = 13;
-pub const EE_UNITS_CU_FIELD_WHEELS: i64 = 14;
-pub const EE_UNITS_CU_FIELD_GATHERED_RESOURCE: i64 = 15;
-pub const EE_UNITS_CU_FIELD_LAST_RESOURCE: i64 = 16;
-pub const EE_UNITS_CU_FIELD_COMMAND: i64 = 17;
-pub const EE_UNITS_CU_FIELD_LAST_ATTACKER: i64 = 18;
-pub const EE_UNITS_CU_FIELD_MINE: i64 = 19;
-pub const EE_UNITS_CU_FIELD_HERD: i64 = 20;
-pub const EE_UNITS_CU_FIELD_HOLDER: i64 = 21;
+pub(crate) fn copy_state(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, same_size: bool) {
+    if same_size {
+        dst.mAngularVelocity = src.mAngularVelocity;
+        dst.mOrientation = src.mOrientation;
+    }
+    dst.mInitialContactLocation = src.mInitialContactLocation;
+    dst.mInitialContactHeading = src.mInitialContactHeading;
+    dst.mUnitVariables.clone_from(&src.mUnitVariables);
+    dst.mBehavior = src.mBehavior;
+}
+
+/// Plain writes in the gaps between calls that can re-enter the unit host.
+/// Each phase gets one borrow of the record and leaves later phases untouched.
+pub(crate) fn reset_collections(cx: &mut EeUnitsComplexUnitFields) {
+    cx.mBuildQueue.clear();
+    cx.mCitizenBuildQueue.clear();
+    cx.mBoundedPathTiles.clear();
+    cx.mCargo.clear();
+}
+
+pub(crate) fn reset_map_state(cx: &mut EeUnitsComplexUnitFields) {
+    cx.mUnitVariables.clear();
+    cx.mUnitVariables.resize(3, 0);
+    cx.mLastMapPosition = Default::default();
+    cx.mU0DC.x = -10000.0;
+    cx.mU0DC.y = -10000.0;
+}
+
+pub(crate) fn reset_links(cx: &mut EeUnitsComplexUnitFields) {
+    cx.mLauncherClass = None;
+    cx.mOwner = None;
+    cx.mActiveGroup = None;
+    cx.mPreviousPart = None;
+    cx.mNextPart = None;
+    cx.mHomeBase = None;
+    cx.mContainer = None;
+    cx.mSound = None;
+    cx.mCollisionTile.mX = -10000;
+    cx.mCollisionTile.mY = -10000;
+    cx.mProjectileStart = Default::default();
+    cx.mActiveGoal = None;
+    cx.mGoalState = None;
+    cx.mConversionEffect.mValue = u32::MAX;
+    cx.mHealEffect.mValue = u32::MAX;
+    cx.mBlockingUnit = None;
+    cx.mPatrolGroup = None;
+    cx.mTurretAngles.clear();
+    cx.mOrbitals.clear();
+    cx.mWheels.clear();
+    cx.mGatheredResource = None;
+    cx.mLastResource = None;
+    cx.mCommand = None;
+    cx.mLastAttacker = None;
+}
+
+pub(crate) fn reset_appearance(cx: &mut EeUnitsComplexUnitFields) {
+    cx.mAngularVelocity = Default::default();
+    cx.mOrientation = cx.mAngularVelocity;
+    cx.mColor = ee_base::math::types::GeColor { red: 1.0, green: 1.0, blue: 1.0 };
+    cx.mMine = None;
+}
+
+pub(crate) fn reset_after_release(cx: &mut EeUnitsComplexUnitFields) {
+    cx.mHerd = None;
+    cx.mHolder = None;
+    cx.mFireEffect.mValue = 0;
+}
 
 // ---- the bodies (`ee_units_cu_body`'s `what`)
 pub const EE_UNITS_CU_DO_COPY_FROM: i32 = 60;
@@ -498,15 +499,11 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
     s.qa(EE_UNITS_CU_COPY_PROJECTILE_START, other);
     s.qa(EE_UNITS_CU_COPY_ANIMATION_FRAME, other);
     s.qa(EE_UNITS_CU_COPY_ANIMATION, other);
-    if s.qa(EE_UNITS_CU_SAME_TILE_SIZE, other) != 0 {
+    let same_size = s.qa(EE_UNITS_CU_SAME_TILE_SIZE, other) != 0;
+    if same_size {
         s.qa(EE_UNITS_CU_COPY_LOCATION, other);
-        s.qa(EE_UNITS_CU_COPY_ANGULAR_VELOCITY, other);
-        s.qa(EE_UNITS_CU_COPY_ORIENTATION, other);
     }
-    s.qa(EE_UNITS_CU_COPY_CONTACT_LOCATION, other);
-    s.qa(EE_UNITS_CU_COPY_CONTACT_HEADING, other);
-    s.qa(EE_UNITS_CU_COPY_UNIT_VARIABLES, other);
-    s.qa(EE_UNITS_CU_COPY_BEHAVIOR, other);
+    s.qab(EE_UNITS_CU_COPY_STATE, other, i64::from(same_size));
     if s.yes(EE_UNITS_CU_PLAYER_IS_HUMAN)
         && (s.qb(EE_UNITS_CU_BEHAVIOR_IS, BEHAVIOR_HARASS) != 0
             || s.qb(EE_UNITS_CU_BEHAVIOR_IS, BEHAVIOR_CAUTIOUS) != 0)
@@ -631,21 +628,14 @@ fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
     let s = &mut S { h, unit };
     for op in [
-        EE_UNITS_CU_RESET_BUILD_QUEUE,
-        EE_UNITS_CU_RESET_CITIZEN_QUEUE,
-        EE_UNITS_CU_RESET_BOUNDED_PATH_TILES,
-        EE_UNITS_CU_RESET_CARGO,
+        EE_UNITS_CU_RESET_COLLECTIONS,
         EE_UNITS_CU_RESET_WAYPOINTS,
         EE_UNITS_CU_RESET_GOAL_QUEUES,
         EE_UNITS_CU_AREA_EFFECTS_CLEAR,
         EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR,
         EE_UNITS_CU_AFFECTING_CLEAR,
         EE_UNITS_CU_AFFECTING_ITEMS_CLEAR,
-        EE_UNITS_CU_RESET_UNIT_VARIABLES,
-        EE_UNITS_CU_RESIZE_UNIT_VARIABLES,
-        EE_UNITS_CU_RESET_LAST_MAP_POSITION,
-        EE_UNITS_CU_RESET_U0DC_X,
-        EE_UNITS_CU_RESET_U0DC_Y,
+        EE_UNITS_CU_RESET_MAP_STATE,
     ] {
         s.q(op);
     }
@@ -668,40 +658,15 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
         s.qb(EE_UNITS_CU_BEHAVIOR_TABLE, BEHAVIOR_DEFAULT) as u64
     };
     s.qa(EE_UNITS_CU_SET_BEHAVIOR, behavior);
-    for field in EE_UNITS_CU_FIELD_LAUNCHER_CLASS..=EE_UNITS_CU_FIELD_SOUND {
-        s.qb(EE_UNITS_CU_CLEAR_FIELD, field);
-    }
-    s.q(EE_UNITS_CU_RESET_COLLISION_TILE_X);
-    s.q(EE_UNITS_CU_RESET_COLLISION_TILE_Y);
-    s.q(EE_UNITS_CU_RESET_PROJECTILE_START);
-    s.qb(EE_UNITS_CU_CLEAR_FIELD, EE_UNITS_CU_FIELD_ACTIVE_GOAL);
-    s.qb(EE_UNITS_CU_CLEAR_FIELD, EE_UNITS_CU_FIELD_GOAL_STATE);
-    s.q(EE_UNITS_CU_RESET_CONVERSION_EFFECT);
-    s.q(EE_UNITS_CU_RESET_HEAL_EFFECT);
-    for field in EE_UNITS_CU_FIELD_BLOCKING_UNIT..=EE_UNITS_CU_FIELD_LAST_ATTACKER {
-        s.qb(EE_UNITS_CU_CLEAR_FIELD, field);
-    }
+    s.q(EE_UNITS_CU_RESET_LINKS);
     s.q(EE_UNITS_CU_PM_CLEAR_MODEL);
     s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(1.0));
     s.q(EE_UNITS_CU_PM_RESET_LOCATION);
     s.q(EE_UNITS_CU_PM_RESET_FRAME);
-    for op in [
-        EE_UNITS_CU_RESET_PITCH,
-        EE_UNITS_CU_RESET_YAW,
-        EE_UNITS_CU_RESET_ROLL,
-        EE_UNITS_CU_RESET_ORIENTATION,
-        EE_UNITS_CU_RESET_BLUE,
-        EE_UNITS_CU_RESET_GREEN,
-        EE_UNITS_CU_RESET_RED,
-    ] {
-        s.q(op);
-    }
-    s.qb(EE_UNITS_CU_CLEAR_FIELD, EE_UNITS_CU_FIELD_MINE);
+    s.q(EE_UNITS_CU_RESET_APPEARANCE);
     s.qb(EE_UNITS_CU_RESIZE_GOAL_QUEUES, goal_queues);
     crate::units::cu_world::release_held_units(s.h, unit);
-    s.qb(EE_UNITS_CU_CLEAR_FIELD, EE_UNITS_CU_FIELD_HERD);
-    s.qb(EE_UNITS_CU_CLEAR_FIELD, EE_UNITS_CU_FIELD_HOLDER);
-    s.q(EE_UNITS_CU_RESET_FIRE_EFFECT);
+    s.q(EE_UNITS_CU_RESET_AFTER_RELEASE);
 }
 
 /// `Init(class, placement, player, goal_queues)`: a new unit from its class (collision, hiding, tile, scale, area
@@ -751,14 +716,12 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
 pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
     s.q(EE_UNITS_CU_DELETE_TURRET_ANGLES);
-    s.qb(EE_UNITS_CU_CLEAR_FIELD, EE_UNITS_CU_FIELD_TURRET_ANGLES);
     let mut i = 0;
     while i < s.q(EE_UNITS_CU_NUM_ORBITALS) {
         s.qb(EE_UNITS_CU_DELETE_ORBITAL, i);
         i += 1;
     }
     s.q(EE_UNITS_CU_DELETE_ORBITALS);
-    s.qb(EE_UNITS_CU_CLEAR_FIELD, EE_UNITS_CU_FIELD_ORBITALS);
     s.q(EE_UNITS_CU_ZERO_NUM_ORBITALS);
     let mut j = 0;
     while j < s.q(EE_UNITS_CU_NUM_WHEELS) {
@@ -766,7 +729,6 @@ pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
         j += 1;
     }
     s.q(EE_UNITS_CU_DELETE_WHEELS);
-    s.qb(EE_UNITS_CU_CLEAR_FIELD, EE_UNITS_CU_FIELD_WHEELS);
     s.q(EE_UNITS_CU_ZERO_NUM_WHEELS);
     s.q(EE_UNITS_CU_PM_CLEAR_MODEL);
     s.q(EE_UNITS_CU_UNIT_FREE_NODE);
@@ -1111,15 +1073,15 @@ pub(crate) struct GraphicSwap {
 }
 
 impl GraphicSwap {
-    pub(crate) fn assign_turrets(&mut self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+    pub(crate) fn assign_turrets(&mut self, unit: &mut EeUnitsComplexUnitFields) {
         unit.mTurretAngles = std::mem::take(&mut self.turrets);
     }
 
-    pub(crate) fn assign_orbitals(&mut self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+    pub(crate) fn assign_orbitals(&mut self, unit: &mut EeUnitsComplexUnitFields) {
         unit.mOrbitals = std::mem::take(&mut self.orbitals);
     }
 
-    pub(crate) fn assign_wheels(&mut self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+    pub(crate) fn assign_wheels(&mut self, unit: &mut EeUnitsComplexUnitFields) {
         unit.mWheels = std::mem::take(&mut self.wheels);
     }
 }

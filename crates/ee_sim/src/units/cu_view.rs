@@ -248,8 +248,10 @@ impl U {
     }
     /// `mGoalState` (0: none) and its `mKind`
     fn goal_kind(self) -> Option<u8> {
-        let goal = with_unit(self.0, |u| u.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0);
-        (goal != 0).then(|| crate::units::goal_obj::goal_kind_at(goal as usize))
+        crate::world::game_hooks::with_world(|w| {
+            let goal = rec::unit_in(w, self.0)?.complex.mGoalState?.to_raw();
+            (goal != 0).then(|| crate::units::goal_obj::goal_kind_at_in(w, goal as usize))
+        })
     }
     /// `mPhysicalModel.GetLocation()`'s x, y, z (the transformation's last column)
     fn location(self, i: usize) -> f32 {
@@ -262,9 +264,6 @@ impl U {
 struct P(u64);
 
 impl P {
-    fn with_fields<R: Default>(self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
-        crate::units::rec::with_player_ref(self.0, |p| f(&p.fields)).unwrap_or_default()
-    }
     fn with_fields_mut<R: Default>(self, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
         crate::units::rec::with_player_mut(self.0, |p| f(&mut p.fields)).unwrap_or_default()
     }
@@ -384,58 +383,27 @@ pub(crate) unsafe fn cu_view(
             0
         }
         EE_UNITS_CU_COPY_PROJECTILE_START => u.copy_from(o, |dst, src| dst.mProjectileStart = src.mProjectileStart),
-        EE_UNITS_CU_COPY_ANGULAR_VELOCITY => u.copy_from(o, |dst, src| dst.mAngularVelocity = src.mAngularVelocity),
-        EE_UNITS_CU_COPY_ORIENTATION => u.copy_from(o, |dst, src| dst.mOrientation = src.mOrientation),
-        EE_UNITS_CU_COPY_CONTACT_LOCATION => {
-            if let Some(val) = with_unit(a, |x| x.complex.mInitialContactLocation) {
-                with_unit_mut(unit, |x| x.complex.mInitialContactLocation = val);
-            }
-            0
-        }
+        EE_UNITS_CU_COPY_STATE => u.copy_from(o, |dst, src| copy_state(dst, src, b != 0)),
         EE_UNITS_CU_COPY_LAST_MAP_POSITION => u.copy_from(o, |dst, src| dst.mLastMapPosition = src.mLastMapPosition),
         EE_UNITS_CU_COPY_U0DC => u.copy_from(o, |dst, src| dst.mU0DC = src.mU0DC),
-        EE_UNITS_CU_RESET_LAST_MAP_POSITION => {
-            with_unit_mut(unit, |x| x.complex.mLastMapPosition = ee_base::math::types::Ge3DPoint::default());
+        EE_UNITS_CU_RESET_COLLECTIONS => {
+            with_unit_mut(unit, |x| reset_collections(&mut x.complex));
             0
         }
-        EE_UNITS_CU_RESET_U0DC_X => {
-            with_unit_mut(unit, |x| x.complex.mU0DC.x = -10000.0);
+        EE_UNITS_CU_RESET_MAP_STATE => {
+            with_unit_mut(unit, |x| reset_map_state(&mut x.complex));
             0
         }
-        EE_UNITS_CU_RESET_U0DC_Y => {
-            with_unit_mut(unit, |x| x.complex.mU0DC.y = -10000.0);
+        EE_UNITS_CU_RESET_LINKS => {
+            with_unit_mut(unit, |x| reset_links(&mut x.complex));
             0
         }
-        EE_UNITS_CU_RESET_PROJECTILE_START => {
-            with_unit_mut(unit, |x| x.complex.mProjectileStart = ee_base::math::types::Ge3DPoint::default());
+        EE_UNITS_CU_RESET_APPEARANCE => {
+            with_unit_mut(unit, |x| reset_appearance(&mut x.complex));
             0
         }
-        EE_UNITS_CU_RESET_PITCH => {
-            with_unit_mut(unit, |x| x.complex.mAngularVelocity.pitch = 0.0);
-            0
-        }
-        EE_UNITS_CU_RESET_YAW => {
-            with_unit_mut(unit, |x| x.complex.mAngularVelocity.yaw = 0.0);
-            0
-        }
-        EE_UNITS_CU_RESET_ROLL => {
-            with_unit_mut(unit, |x| x.complex.mAngularVelocity.roll = 0.0);
-            0
-        }
-        EE_UNITS_CU_RESET_ORIENTATION => {
-            with_unit_mut(unit, |x| x.complex.mOrientation = x.complex.mAngularVelocity);
-            0
-        }
-        EE_UNITS_CU_RESET_BLUE => {
-            with_unit_mut(unit, |x| x.complex.mColor.blue = 1.0);
-            0
-        }
-        EE_UNITS_CU_RESET_GREEN => {
-            with_unit_mut(unit, |x| x.complex.mColor.green = 1.0);
-            0
-        }
-        EE_UNITS_CU_RESET_RED => {
-            with_unit_mut(unit, |x| x.complex.mColor.red = 1.0);
+        EE_UNITS_CU_RESET_AFTER_RELEASE => {
+            with_unit_mut(unit, |x| reset_after_release(&mut x.complex));
             0
         }
         // units round 16 (fork C): the air traffic calls on the unit's player's controller
@@ -497,7 +465,7 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_S_HEAL_EFFECT_NONE => {
             with_unit(unit, |x| i64::from(x.complex.mHealEffect.mValue == u32::MAX)).unwrap_or(0)
         }
-        EE_UNITS_CU_S_CLEAR_HEAL_EFFECT | EE_UNITS_CU_RESET_HEAL_EFFECT => {
+        EE_UNITS_CU_S_CLEAR_HEAL_EFFECT => {
             with_unit_mut(unit, |x| x.complex.mHealEffect.mValue = u32::MAX);
             0
         }
@@ -509,7 +477,7 @@ pub(crate) unsafe fn cu_view(
             0
         }
         EE_UNITS_CU_FIRE_EFFECT => with_unit(unit, |x| i64::from(x.complex.mFireEffect.mValue)).unwrap_or(0),
-        EE_UNITS_CU_CLEAR_FIRE_EFFECT | EE_UNITS_CU_RESET_FIRE_EFFECT => {
+        EE_UNITS_CU_CLEAR_FIRE_EFFECT => {
             with_unit_mut(unit, |x| x.complex.mFireEffect.mValue = 0);
             0
         }
@@ -686,14 +654,6 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_DUMP_COLLISION_TILE => {
             with_unit(unit, |x| long(if b == 0 { x.complex.mCollisionTile.mX } else { x.complex.mCollisionTile.mY }))
                 .unwrap_or(0)
-        }
-        EE_UNITS_CU_RESET_COLLISION_TILE_X => {
-            with_unit_mut(unit, |x| x.complex.mCollisionTile.mX = -10000);
-            0
-        }
-        EE_UNITS_CU_RESET_COLLISION_TILE_Y => {
-            with_unit_mut(unit, |x| x.complex.mCollisionTile.mY = -10000);
-            0
         }
         EE_UNITS_CU_COLLISION_STATE => with_unit(unit, |x| i64::from(x.complex.mCollisionState)).unwrap_or(0),
         EE_UNITS_CU_TILE | EE_UNITS_CU_TILE_POINTER => u.tile() as i64,
@@ -959,37 +919,6 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_SET_BEHAVIOR => {
             let beh = crate::world::unit_fields::behavior_id_from_handle(a);
             with_unit_mut(unit, |x| x.complex.mBehavior = beh);
-            0
-        }
-        EE_UNITS_CU_CLEAR_FIELD => {
-            with_unit_mut(unit, |x| {
-                let cx = &mut x.complex;
-                match b {
-                    EE_UNITS_CU_FIELD_LAUNCHER_CLASS => cx.mLauncherClass = None,
-                    EE_UNITS_CU_FIELD_OWNER => cx.mOwner = None,
-                    EE_UNITS_CU_FIELD_ACTIVE_GROUP => cx.mActiveGroup = None,
-                    EE_UNITS_CU_FIELD_PREVIOUS_PART => cx.mPreviousPart = None,
-                    EE_UNITS_CU_FIELD_NEXT_PART => cx.mNextPart = None,
-                    EE_UNITS_CU_FIELD_HOME_BASE => cx.mHomeBase = None,
-                    EE_UNITS_CU_FIELD_CONTAINER => cx.mContainer = None,
-                    EE_UNITS_CU_FIELD_SOUND => cx.mSound = None,
-                    EE_UNITS_CU_FIELD_ACTIVE_GOAL => cx.mActiveGoal = None,
-                    EE_UNITS_CU_FIELD_GOAL_STATE => cx.mGoalState = None,
-                    EE_UNITS_CU_FIELD_BLOCKING_UNIT => cx.mBlockingUnit = None,
-                    EE_UNITS_CU_FIELD_PATROL_GROUP => cx.mPatrolGroup = None,
-                    EE_UNITS_CU_FIELD_TURRET_ANGLES => cx.mTurretAngles.clear(),
-                    EE_UNITS_CU_FIELD_ORBITALS => cx.mOrbitals.clear(),
-                    EE_UNITS_CU_FIELD_WHEELS => cx.mWheels.clear(),
-                    EE_UNITS_CU_FIELD_GATHERED_RESOURCE => cx.mGatheredResource = None,
-                    EE_UNITS_CU_FIELD_LAST_RESOURCE => cx.mLastResource = None,
-                    EE_UNITS_CU_FIELD_COMMAND => cx.mCommand = None,
-                    EE_UNITS_CU_FIELD_LAST_ATTACKER => cx.mLastAttacker = None,
-                    EE_UNITS_CU_FIELD_MINE => cx.mMine = None,
-                    EE_UNITS_CU_FIELD_HERD => cx.mHerd = None,
-                    EE_UNITS_CU_FIELD_HOLDER => cx.mHolder = None,
-                    _ => {}
-                }
-            });
             0
         }
         // the Rust calls the C++ statements forwarded to
@@ -1266,17 +1195,6 @@ pub(crate) unsafe fn cu_view(
             with_unit_mut(unit, |x| x.complex.mHeldUnits.clear());
             0
         }
-        EE_UNITS_CU_COPY_UNIT_VARIABLES => {
-            u.copy_from(o, |dst, src| dst.mUnitVariables.clone_from(&src.mUnitVariables))
-        }
-        EE_UNITS_CU_RESET_UNIT_VARIABLES => {
-            with_unit_mut(unit, |x| x.complex.mUnitVariables.clear());
-            0
-        }
-        EE_UNITS_CU_RESIZE_UNIT_VARIABLES => {
-            with_unit_mut(unit, |x| x.complex.mUnitVariables.resize(3, 0));
-            0
-        }
         // the citizen's build targets (a Rust-owned array; was a deque)
         EE_UNITS_CU_BUILD_TARGET_COUNT => with_unit(unit, |x| x.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0),
         EE_UNITS_CU_CITIZEN_AT => rec::with_units(|units| {
@@ -1299,7 +1217,7 @@ pub(crate) unsafe fn cu_view(
             crate::units::cu_fwd_view::unit_dereference(target);
             0
         }
-        EE_UNITS_CU_BUILD_TARGETS_CLEAR | EE_UNITS_CU_RESET_CITIZEN_QUEUE => {
+        EE_UNITS_CU_BUILD_TARGETS_CLEAR => {
             with_unit_mut(unit, |x| x.complex.mCitizenBuildQueue.clear());
             0
         }
@@ -1339,10 +1257,6 @@ pub(crate) unsafe fn cu_view(
         .unwrap_or(0),
         EE_UNITS_CU_IGNORED_CLEAR => {
             with_unit_mut(unit, |x| x.complex.mIgnoredTargets.clear());
-            0
-        }
-        EE_UNITS_CU_RESET_BOUNDED_PATH_TILES => {
-            with_unit_mut(unit, |x| x.complex.mBoundedPathTiles.clear());
             0
         }
         EE_UNITS_CU_HELD_HOLDER_IS_THIS => i64::from(rec::with_units(|units| {
@@ -1395,7 +1309,7 @@ pub(crate) unsafe fn cu_view(
             });
             0
         }
-        EE_UNITS_CU_QUEUE_CLEAR | EE_UNITS_CU_RESET_BUILD_QUEUE => {
+        EE_UNITS_CU_QUEUE_CLEAR => {
             with_unit_mut(unit, |x| x.complex.mBuildQueue.clear());
             0
         }
@@ -1414,10 +1328,6 @@ pub(crate) unsafe fn cu_view(
             0
         }
         EE_UNITS_CU_COPY_BUILD_QUEUE => u.copy_from(o, |dst, src| dst.mBuildQueue.clone_from(&src.mBuildQueue)),
-        EE_UNITS_CU_RESET_CARGO => {
-            with_unit_mut(unit, |x| x.complex.mCargo.clear());
-            0
-        }
         EE_UNITS_CU_CONTACT_MISSING => i64::from(!with_unit(unit, |u| u.has_contact(a)).unwrap_or(false)),
         EE_UNITS_CU_CONTACT_ADD_HEAD | EE_UNITS_CU_CONTACTS_REMOVE => with_unit_mut(unit, |u| {
             if op == EE_UNITS_CU_CONTACT_ADD_HEAD {
@@ -1644,26 +1554,17 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_UNIT_NUM_ORBITALS => with_unit(a, |x| ulong(x.complex.mNumOrbitals)).unwrap_or(0),
         EE_UNITS_CU_UNIT_NUM_WHEELS => with_unit(a, |x| ulong(x.complex.mNumWheels)).unwrap_or(0),
         EE_UNITS_CU_UNIT_CURRENT_RESEARCH => with_unit(a, |x| long(x.complex.mCurrentResearch)).unwrap_or(0),
-        EE_UNITS_CU_SAME_UNIT_TYPE => crate::world::game_hooks::with_world(|w| {
+        EE_UNITS_CU_SAME_UNIT_TYPE | EE_UNITS_CU_SAME_TILE_SIZE => crate::world::game_hooks::with_world(|w| {
             let cu = w.class(rec::unit_in(w, unit)?.unit.mUnitClass?)?;
             let co = w.class(rec::unit_in(w, a)?.unit.mUnitClass?)?;
-            Some(i64::from(cu.fields.mUnitType == co.fields.mUnitType))
-        })
-        .unwrap_or(0),
-        EE_UNITS_CU_SAME_TILE_SIZE => crate::world::game_hooks::with_world(|w| {
-            let cu = w.class(rec::unit_in(w, unit)?.unit.mUnitClass?)?;
-            let co = w.class(rec::unit_in(w, a)?.unit.mUnitClass?)?;
-            Some(i64::from(co.fields.mTileSize == cu.fields.mTileSize))
+            Some(i64::from(if op == EE_UNITS_CU_SAME_UNIT_TYPE {
+                cu.fields.mUnitType == co.fields.mUnitType
+            } else {
+                cu.fields.mTileSize == co.fields.mTileSize
+            }))
         })
         .unwrap_or(0),
         EE_UNITS_CU_SAME_PLAYER => i64::from(o.player() == u.player()),
-        EE_UNITS_CU_COPY_CONTACT_HEADING => {
-            if let Some(val) = with_unit(a, |x| x.complex.mInitialContactHeading) {
-                with_unit_mut(unit, |x| x.complex.mInitialContactHeading = val);
-            }
-            0
-        }
-        EE_UNITS_CU_COPY_BEHAVIOR => u.copy_from(o, |dst, src| dst.mBehavior = src.mBehavior),
         EE_UNITS_CU_COPY_HEIGHT => u.copy_from(o, |dst, src| dst.mHeight = src.mHeight),
         EE_UNITS_CU_COPY_HOME_BASE => u.copy_from(o, |dst, src| dst.mHomeBase = src.mHomeBase),
         EE_UNITS_CU_COPY_CONTAINER => u.copy_from(o, |dst, src| dst.mContainer = src.mContainer),
@@ -1725,32 +1626,32 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_RESOURCE => {
             rec::with_player_ref(a, |p| p.saved.mResourceCaps.get(b as usize).copied()).flatten().map(long)?
         }
-        EE_UNITS_CU_VITAL_BUILDINGS => crate::world::game_hooks::with_world(|w| {
-            let pid = rec::unit_in(w, unit)?.rts.mPlayer?;
-            Some(long(w.player(pid)?.saved.mNumVitalBuildings))
-        })
-        .unwrap_or(0),
-        EE_UNITS_CU_NUM_CAPITOLS => crate::world::game_hooks::with_world(|w| {
-            let pid = rec::unit_in(w, unit)?.rts.mPlayer?;
-            Some(long(w.player(pid)?.saved.mNumCapitols))
+        EE_UNITS_CU_VITAL_BUILDINGS
+        | EE_UNITS_CU_NUM_CAPITOLS
+        | EE_UNITS_CU_PLAYER_ID
+        | EE_UNITS_CU_DUMP_PLAYER_ID
+        | EE_UNITS_CUM_PLAYER_ID
+        | EE_UNITS_CU_HEROES_IN_PRODUCTION
+        | EE_UNITS_CU_HERO_LIMIT
+        | EE_UNITS_CU_JIT_MANUFACTURING
+        | EE_UNITS_CU_INSTANT_BUILD => crate::world::game_hooks::with_world(|w| {
+            let owner = w.player(rec::unit_in(w, unit)?.rts.mPlayer?)?;
+            Some(match op {
+                EE_UNITS_CU_VITAL_BUILDINGS => long(owner.saved.mNumVitalBuildings),
+                EE_UNITS_CU_NUM_CAPITOLS => long(owner.saved.mNumCapitols),
+                EE_UNITS_CU_HEROES_IN_PRODUCTION => long(owner.fields.mNumHeroesInProduction),
+                EE_UNITS_CU_HERO_LIMIT => long(owner.fields.mHeroLimit),
+                EE_UNITS_CU_JIT_MANUFACTURING => i64::from(owner.fields.mJITManufacturing),
+                EE_UNITS_CU_INSTANT_BUILD => i64::from(owner.fields.mInstantBuild),
+                _ => ulong(owner.rts.mPlayerID),
+            })
         })
         .unwrap_or(0),
         EE_UNITS_CU_HAS_COMPUTER_PLAYER => i64::from(P(u.player()).has_computer()),
-        EE_UNITS_CU_PLAYER_ID | EE_UNITS_CU_DUMP_PLAYER_ID | EE_UNITS_CUM_PLAYER_ID => {
-            crate::world::game_hooks::with_world(|w| {
-                let pid = rec::unit_in(w, unit)?.rts.mPlayer?;
-                Some(ulong(w.player(pid)?.rts.mPlayerID))
-            })
-            .unwrap_or(0)
-        }
-        EE_UNITS_CU_HEROES_IN_PRODUCTION => long(P(u.player()).with_fields(|f| f.mNumHeroesInProduction)),
         EE_UNITS_CU_SET_HEROES_IN_PRODUCTION => {
             P(u.player()).with_fields_mut(|f| f.mNumHeroesInProduction = b as i32);
             0
         }
-        EE_UNITS_CU_HERO_LIMIT => long(P(u.player()).with_fields(|f| f.mHeroLimit)),
-        EE_UNITS_CU_JIT_MANUFACTURING => i64::from(P(u.player()).with_fields(|f| f.mJITManufacturing)),
-        EE_UNITS_CU_INSTANT_BUILD => i64::from(P(u.player()).with_fields(|f| f.mInstantBuild)),
         // UnitClassUpgrade (mStats) reads via World::upgrades.
         EE_UNITS_CU_STATS_RANGE => bits(rec::with_unit_stats(unit, |s| s.mRange).unwrap_or(0.0)),
         EE_UNITS_CU_STATS_SCALE => bits(rec::with_unit_stats(unit, |s| s.mScale).unwrap_or(0.0)),

@@ -249,14 +249,17 @@ fn graphic_effect(index: u32) -> u64 {
 
 /// `EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>(GetUnitClass())`: the unit's class when it is a transport, else 0
 pub(crate) fn transport_class(unit: u64) -> u64 {
-    crate::units::host_fwd::with_unit_and_class(unit, |_, _, cls| {
-        let cls = cls?;
-        let category = cls.fields.mCategory;
-        let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
-        (kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0).then(|| cls.as_handle())
-    })
-    .flatten()
-    .unwrap_or(0)
+    crate::units::rec::with_unit_class(unit, |_, cls| transport_handle(cls)).unwrap_or(0)
+}
+
+fn transport_handle(cls: &crate::world::UnitClass) -> u64 {
+    let category = cls.fields.mCategory;
+    let kinds = if category < 256 { crate::units::kinds::EE_UNIT_CLASS_KINDS[category as usize] } else { 0 };
+    if kinds & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0 {
+        cls.as_handle()
+    } else {
+        0
+    }
 }
 
 /// `gWorld.mGameOptions.mIsScenarioGame`
@@ -339,26 +342,35 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 unit_effect(unit, graphic_effect(207), false);
                 0
             }
-            EE_UNITS_EU_HAS_UNDER_ATTACK => {
-                let complex = crate::units::rec::with_units(|units| {
-                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
-                });
-                i64::from(find_action(complex, ACTION_UNDER_ATTACK) != 0)
-            }
-            EE_UNITS_EU_ACTION_CHANGED => {
-                let complex = crate::units::rec::with_units(|units| {
-                    units.get_by_handle(unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
-                });
-                crate::units::uck_kinds::game::ee_units_uck_call(
-                    EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    p(class(complex)),
-                    p(complex),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
-                0
+            EE_UNITS_EU_HAS_UNDER_ATTACK | EE_UNITS_EU_ACTION_CHANGED => {
+                // Resolve the linked unit and class together. Both the script lookup
+                // and the class callback must run after this world borrow ends.
+                let (complex, class_handle, script) = crate::world::game_hooks::with_world(|w| {
+                    let units = w.units();
+                    let id = units.get_by_handle(unit)?.unit.mComplexUnit?;
+                    let linked = units.get(id)?;
+                    let class = linked.unit.mUnitClass.and_then(|id| w.class(id));
+                    Some((
+                        linked.as_handle(),
+                        class.map_or(0, |c| c.as_handle()),
+                        class.map_or(0, |c| c.links.mAIScript.raw() as u64),
+                    ))
+                })
+                .unwrap_or_default();
+                if op == EE_UNITS_EU_HAS_UNDER_ATTACK {
+                    i64::from(crate::units::script::ee_units_script_find(script, ACTION_UNDER_ATTACK) != 0)
+                } else {
+                    crate::units::uck_kinds::game::ee_units_uck_call(
+                        EE_UNITS_UCK_DO_ACTION_CHANGED,
+                        p(class_handle),
+                        p(complex),
+                        0,
+                        0,
+                        0,
+                        0.0,
+                    );
+                    0
+                }
             }
             EE_UNITS_EU_KILL => {
                 if mark_dying_is_complex(unit) {
@@ -690,10 +702,17 @@ pub(in crate::units) fn cu_fwd(
                 crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnloadRange.to_bits())).unwrap_or(0)
             }
             EE_UNITS_CU_TRANSPORT_HAS_ROOM => {
-                let complex_a = crate::units::rec::with_units(|units| {
-                    units.get_by_handle(a).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit))
+                let (transport, complex_a) = crate::world::game_hooks::with_world(|w| {
+                    let units = w.units();
+                    let transport = units
+                        .get_by_handle(unit)
+                        .and_then(|u| u.unit.mUnitClass)
+                        .and_then(|id| w.class(id))
+                        .map_or(0, transport_handle);
+                    let complex = units.get_by_handle(a).and_then(|u| u.unit.mComplexUnit);
+                    (transport, units.handle_of_opt(complex))
                 });
-                i64::from(crate::units::ucn_noted::ee_units_ucn_has_room(transport_class(unit), unit, complex_a))
+                i64::from(crate::units::ucn_noted::ee_units_ucn_has_room(transport, unit, complex_a))
             }
             // the effects (world effects.rs)
             EE_UNITS_CU_DISBAND_EFFECT => {
