@@ -29,19 +29,19 @@ fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 }
 
 /// A unit's fields the bodies read, over the views (zeros for 0).
-fn unit_of(v: &UnitView) -> GroupUnit {
+fn unit_of(world: &crate::World, v: &UnitView) -> GroupUnit {
     let (x, y) = v.tile_xy();
     let mut u = GroupUnit {
         id: v.id(),
         hit_points: v.hit_points(),
         valid: v.valid(),
-        has_tile: v.tile().is_some(),
+        has_tile: v.tile_in(world).is_some(),
         has_tile_node: v.has_tile_node(),
         resource_amount: if v.is_unit() { v.resource_amount() } else { 0 },
         tile_x: x,
         tile_y: y,
-        player: v.player().map_or(0, |p| p.handle()),
-        complex: if v.is_unit() { v.complex_unit_handle() } else { 0 },
+        player: v.player_in(world).map_or(0, |p| p.handle()),
+        complex: if v.is_unit() { v.complex_unit_handle_in(world) } else { 0 },
         ..GroupUnit::default()
     };
     if v.is_complex() {
@@ -49,10 +49,10 @@ fn unit_of(v: &UnitView) -> GroupUnit {
         u.location = v.location();
         u.disabled = c.mIsDisabled;
         u.built = v.is_built();
-        u.container = v.container_handle();
+        u.container = world.units().handle_of_opt(v.container_id());
         u.active_group = v.active_group_handle();
     }
-    if let Some(c) = v.class() {
+    if let Some(c) = v.class_in(world) {
         let f = &c.unit_class().fields;
         u.class = c.handle();
         u.unit_type = c.unit_type() as u32 as i32 as i64;
@@ -102,19 +102,6 @@ fn with_request<R>(path: u64, f: impl FnOnce(&request::PathRequest) -> R) -> R {
     request::with_request(path, |q| f(q)).expect("live path request")
 }
 
-/// Runs `f` on a live [`crate::world::Player`] mutably.
-fn with_player_mut<R: Default>(player: u64, f: impl FnOnce(&mut crate::world::Player) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(player).map(f)).unwrap_or_default()
-}
-
-/// Runs `f` on a live player's `EeUnitsPlayerFields`.
-fn with_player_fields<R: Default>(
-    player: u64,
-    f: impl FnOnce(&mut crate::world::player_fields::EeUnitsPlayerFields) -> R,
-) -> R {
-    with_player_mut(player, |p| f(&mut p.fields))
-}
-
 fn read_unit<R>(unit: u64, f: impl FnOnce(&crate::world::unit::Unit) -> R) -> Option<R> {
     crate::units::rec::with_unit(unit, f)
 }
@@ -125,7 +112,11 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 
 impl GroupHost for GameGroups {
     fn unit(&mut self, unit: u64) -> GroupUnit {
-        read(|t| crate::units::rec::unit_view(t, unit).map_or_else(GroupUnit::default, |v| unit_of(&v)))
+        read(|t| {
+            crate::world::game_hooks::with_world(|w| {
+                crate::units::rec::unit_view_in(t, w, unit).map_or_else(GroupUnit::default, |v| unit_of(w, &v))
+            })
+        })
     }
     fn reference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::add_unit_ref(unit);
@@ -260,11 +251,19 @@ impl GroupHost for GameGroups {
         // (the C++ tests `gUserInterface != NULL` first)
         (crate::host::game().ui_post_saved_group)(i64::from(index));
     }
-    fn current_player(&mut self) -> u64 {
-        read(|t| WorldView::global(t).and_then(|w| w.current_player()).map_or(0, |p| p.handle()))
+    fn current_selection(&mut self) -> Option<(u64, u64)> {
+        read(|t| {
+            let p = WorldView::global(t)?.current_player()?;
+            Some((p.handle(), p.selected_group_handle()))
+        })
     }
-    fn selected_group_of(&mut self, player: u64) -> u64 {
-        with_player(player, |p| p.selected_group_handle()).unwrap_or(0)
+    fn player_group_slots(&mut self, player: u64) -> go::PlayerGroupSlots {
+        crate::units::player::with_player(player, |pl| go::PlayerGroupSlots {
+            active: pl.objects.mActiveGroup.raw() as u64,
+            selected: pl.objects.mSelectedGroup.raw() as u64,
+            hot_keys: pl.objects.mGroups.map(|g| g.raw() as u64),
+        })
+        .unwrap_or_default()
     }
     fn player_group(&mut self, player: u64, index: i64) -> u64 {
         let Ok(index) = usize::try_from(index) else { return 0 };
@@ -390,7 +389,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
         with_player(player, |p| p.viewed_unit_handle()).unwrap_or(0)
     }
     fn set_viewed_unit(&mut self, player: u64, unit: u64) {
-        with_player_mut(player, |p| {
+        crate::units::player::with_player_mut(player, |p| {
             p.objects.mViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(unit as usize);
         });
     }
@@ -404,10 +403,10 @@ impl crate::units::selection::SelectionHost for GameGroups {
         .unwrap_or_default()
     }
     fn set_acknowledged(&mut self, player: u64, group: i32, time: i32) {
-        with_player_fields(player, |f| {
-            f.mLastAcknowledgedGroup = group;
-            f.mLastAcknowledgementTime = time;
-        })
+        crate::units::player::with_player_mut(player, |p| {
+            p.fields.mLastAcknowledgedGroup = group;
+            p.fields.mLastAcknowledgementTime = time;
+        });
     }
     fn select_pick(&mut self, player: u64, ids: &[u32]) -> Vec<u32> {
         let picked = crate::units::ffi::select_pick(player, ids);

@@ -41,6 +41,7 @@ struct World {
     current: u64,
     selected: u64,
     hot_keys: Vec<u64>,
+    slot_reads: usize,
     lists: BTreeMap<(u64, u32), Vec<u64>>,
     computed: u32,
     keeps: BTreeMap<u32, bool>,
@@ -211,11 +212,16 @@ impl GroupHost for World {
     fn post_saved_group(&mut self, index: i32) {
         self.log.push(format!("post saved {index}"));
     }
-    fn current_player(&mut self) -> u64 {
-        self.current
+    fn current_selection(&mut self) -> Option<(u64, u64)> {
+        (self.current != 0).then_some((self.current, self.selected))
     }
-    fn selected_group_of(&mut self, _player: u64) -> u64 {
-        self.selected
+    fn player_group_slots(&mut self, player: u64) -> PlayerGroupSlots {
+        self.slot_reads += 1;
+        PlayerGroupSlots {
+            active: self.selections[0],
+            selected: self.selections[1],
+            hot_keys: std::array::from_fn(|i| self.player_group(player, i as i64)),
+        }
     }
     fn player_group(&mut self, _player: u64, index: i64) -> u64 {
         self.hot_keys.get(index as usize).copied().unwrap_or(0xdead)
@@ -681,12 +687,14 @@ fn the_players_groups_finish_release_and_validate() {
         w.hot_keys = (0..20).map(|i| new(&mut w, EE_UNITS_GROUP_KIND_SAVED, PLAYER, i + 1) as u64).collect();
         w.u(a).hit_points = 0;
         validate_player(&mut w, PLAYER);
+        assert_eq!(w.slot_reads, 1);
         assert_eq!(len(busy), 0);
         assert_eq!(w.lists[&(PLAYER, 2)], vec![busy as u64]);
         clear_selections(&mut w, PLAYER);
         release_running(&mut w, PLAYER);
         assert!(!w.lists.contains_key(&(PLAYER, 0)));
         release_others(&mut w, PLAYER);
+        assert_eq!(w.slot_reads, 2);
     }
     assert_eq!(w.refs(a), 0);
     assert!(w.formations.values().all(|f| f.1 == 0), "every group released its formation");
@@ -1321,4 +1329,17 @@ fn clearing_a_group_observes_members_appended_by_a_release_callback() {
     assert!(type_counts(g).is_empty());
     assert_eq!(kind_flags_of(g as u64), 0);
     dereference(&mut w, g);
+}
+
+#[test]
+fn fixed_group_slots_keep_duplicates_and_save_the_last_matching_hot_key() {
+    let mut slots = PlayerGroupSlots { active: 5, selected: 7, ..Default::default() };
+    slots.hot_keys[2] = 30;
+    slots.hot_keys[19] = 30;
+    assert_eq!(slots.saved_index(30), 19);
+    assert_eq!(slots.saved_index(7), u32::MAX);
+    let order: Vec<_> = slots.in_order().collect();
+    assert_eq!(order.len(), 22);
+    assert_eq!(&order[..2], &[5, 7]);
+    assert_eq!((order[4], order[21]), (30, 30));
 }
