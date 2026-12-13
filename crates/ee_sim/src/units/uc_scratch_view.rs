@@ -189,8 +189,7 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
         }
         UcTypedOp::ScaleTags { unit, from_stats, matrix, .. } => {
             let scale = if from_stats {
-                let scale = crate::units::rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats))
-                    .and_then(|stats| crate::units::rec::with_stats(stats, |s| s.scale()));
+                let scale = crate::units::rec::with_unit_stats(unit, |s| s.mScale);
                 let Some(scale) = scale else { return 0 };
                 scale
             } else {
@@ -315,12 +314,16 @@ pub(crate) fn scratch_view(
         EE_UNITS_UC_TIMER_VALUE => i64::from(scratch.timer.timer),
         // a garrisoned unit a's heal: EECombatHeal({a->GetHitPoints(), mStats->mHealingPoints, a's max hit points})
         EE_UNITS_UC_COMBAT_HEAL => {
-            let (u, o) = (x.u()?, x.o()?);
-            let input = EeCombatHealIn {
-                hit_points: o.hit_points() as i32,
-                healing: i(u.stats()?.upgrade().fields.mHealingPoints),
-                max_hit_points: o.stats()?.max_hit_points() as i32,
-            };
+            let input = crate::units::host_fwd::with_world_unit(x.unit, |w, u| {
+                let target = crate::units::rec::unit_in(w, x.a)?;
+                let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
+                let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
+                Some(EeCombatHealIn {
+                    hit_points: target.unit.mHitPoints,
+                    healing: healer_stats.fields.mHealingPoints,
+                    max_hit_points: target_stats.fields.mMaxHitPoints,
+                })
+            })??;
             let out = ee_combat_heal_captured(&input);
             scratch.heal = out;
             i64::from(out.set)
@@ -551,7 +554,9 @@ pub(crate) fn scratch_view(
             ub_body(what, [a, bb], [cc, dd, ee])
         }
         // `theUnit->GetCargo(b)` (its Rust array)
-        EE_UNITS_UC_CARGO_AT => x.u()?.cargo_handle(b as usize) as i64,
+        EE_UNITS_UC_CARGO_AT => crate::units::host_fwd::with_world_unit(x.unit, |w, u| {
+            w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
+        })?,
         // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
         crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
             unit_epoch_media(x)?.removal_effects.len() as i64
