@@ -25,3 +25,11 @@ Linux ran 7,587 tests with eight ignored. Both release configurations built and 
 Lua allocator state owns the AI host. Each operation owns temporary unit lists, class buffers, geometry records, load cursors and preview data. A recording now owns its file, per-thread filters, placement scopes and economy tick ownership. It survives game resets. AI and recording callbacks still reach these owners through the weak registration.
 
 Linux ran 7,601 tests with eight ignored. Both release builds, Windows cross-Clippy, live gameplay, LAN, editor, campaign reopen and all 70 UI milestones passed. The editor matched 9,358 reference lines and seed 2 matched 106 simulation digests with four lacking a reference. Effects replay exposed an early hold applied to the fallback recording. Applying the hold after world registration restored all three effects digests and byte-for-byte equality with checkpoint 15. The startup fix was checked with a release simulator rebuild and strict Linux Clippy.
+
+## Standalone world access
+
+Standalone drivers own a `World` and pass references to simulation functions. When callbacks need checked access, construct `ee_sim::world::game_hooks::WorldAccess::new(World::new())` once per simulation. Use `owner.update(World::note_tick)` to advance that world and `owner.inspect(World::tick_count)` to read it. Multiple owners can coexist on one thread. Reentering a borrowed owner still fails at the nested call.
+
+The implicit `with_world*` functions and game AI services require game registration in production. Use `try_with_world` for an optional probe before startup. It returns `None` without invoking the callback if no game is registered. It propagates borrow errors. Capture is inactive until a recording is available. The game and simulation binaries register their host in `ee_rust_init`. The three capture replay examples use pure replay functions.
+
+Unit tests share a per-thread fixture. The `ee_game` and `ee_render` dev-dependencies enable `ee_sim/test-world` because dependencies compile without the caller's unit-test configuration. The census reports this fixture under tests and verifies its feature wiring in the workspace manifests. Run `cargo test -p ee_sim --test standalone_world` to exercise the production dependency configuration and add `--features test-world` to check the downstream fixture.
