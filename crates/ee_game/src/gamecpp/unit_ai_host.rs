@@ -168,11 +168,6 @@ pub fn ee_gamecpp_goal_debug_line(goal: u64, text: *mut c_void) {
     run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
 }
 
-/// `EEUnitGoal::GetAttackTarget()` (was `EEUnitAI.cpp`).
-pub fn ee_gamecpp_goal_attack_target(goal: u64) -> *mut c_void {
-    ee_sim::combat::goal_attack::ee_combat_attack_of(goal).target as usize as *mut c_void
-}
-
 /// `ee_units_uh_host` (was `EEUnitAI.cpp`).
 /// cbindgen:ignore
 pub fn uh_host(op: i32, _a: u64, b: u64, c: i64, _d: i64) -> i64 {

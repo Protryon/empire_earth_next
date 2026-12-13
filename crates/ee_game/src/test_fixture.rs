@@ -293,7 +293,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             if c.h == 0 {
                 return Some(0);
             }
-            gc::unit_ai_host::ee_gamecpp_goal_attack_target(c.h as u64) as usize as i64
+            ee_sim::combat::goal_attack::ee_combat_attack_of(c.h).target as i64
         }
         Op::Chat => {
             gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");
