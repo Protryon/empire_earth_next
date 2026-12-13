@@ -163,11 +163,6 @@ fn is_human(player: u64) -> i64 {
     i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
 }
 
-/// `stats->mMaxHitPoints` of a live stats record
-fn max_hit_points(stats: u64) -> Option<i32> {
-    crate::world::unit_class_upgrade::with_upgrade(stats, |u| u.fields.mMaxHitPoints)
-}
-
 /// The class's `mHealDelay`, `mAmmunition` and `mBehavior`
 fn class_members(class: u64) -> Option<(f32, i32, Option<crate::ids::BehaviorId>)> {
     read_class(class, |k| (k.unit_class().fields.mHealDelay, k.unit_class().fields.mAmmunition, k.links().mBehavior))
@@ -208,22 +203,6 @@ fn graphic_effect(index: u32) -> u64 {
 /// The class's effect links (`mAttachedEffect` .. : `GetEffects`' array)
 pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassLinks> {
     read_class(class, |k| *k.links())
-}
-
-/// Reads a live class's `EeUnitsUnitClassFields` through `World::unit_classes()`.
-fn with_class_fields<R>(
-    class: u64,
-    f: impl FnOnce(&crate::world::unit_class_fields::EeUnitsUnitClassFields) -> R,
-) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| Some(f(&w.unit_classes().by_handle(class)?.fields)))
-}
-
-/// Mutates a live class's `EeUnitsUnitClassFields` through `World::unit_classes_mut()`.
-fn with_class_fields_mut<R>(
-    class: u64,
-    f: impl FnOnce(&mut crate::world::unit_class_fields::EeUnitsUnitClassFields) -> R,
-) -> Option<R> {
-    crate::world::game_hooks::with_world_mut(|w| Some(f(&mut w.unit_classes_mut().by_handle_mut(class)?.fields)))
 }
 
 /// Mutates a live class's `EeUnitsUnitClassLinks` through `World::unit_classes_mut()`.
@@ -314,25 +293,23 @@ pub(super) fn air_sound(class: u64, unit: u64, sound: u64, outs: &mut crate::uni
         Some(&mut cam_out),
     );
     let cam = [cam_out[0], cam_out[1], cam_out[2]];
-    let cxu = crate::units::rec::complex_handle(unit);
-    let loc = crate::units::host_fwd::unit_transform(cxu);
-    let vel = with_unit(cxu, |u| u.complex.mVelocity).unwrap_or(0.0);
+    let (loc, vel) =
+        crate::units::host_fwd::with_complex_unit(unit, |u| (u.physical_model.location.m, u.complex.mVelocity))
+            .unwrap_or_default();
     crate::units::uu_ffi::doppler_pitch_unnoted(*outs.volume, vel, &loc, cam, outs.pitch);
 }
 
 pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32) -> Option<i64> {
-    let (launcher_cls, owner) = with_unit(unit, |u| (u.complex.mLauncherClass, u.complex.mOwner))?;
-    let launcher_type = with_class_fields(crate::units::rec::class_handle(launcher_cls), |cf| cf.mUnitType as usize)?;
-    let stats = crate::units::player_upgrades::at(crate::units::rec::unit_player_handle(unit), launcher_type);
-    Some(i64::from(
-        crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(
-            crate::units::rec::unit_handle(owner),
-            stats,
-            from,
-            to,
-            pitch,
-        ) != 0,
-    ))
+    let (launcher_type, player, owner) = crate::units::host_fwd::with_unit_and_class(unit, |world, u, _| {
+        let launcher = world.class(u.complex.mLauncherClass?)?;
+        Some((
+            launcher.fields.mUnitType as usize,
+            crate::units::rec::player_handle_in(world, u.rts.mPlayer),
+            world.units().handle_of_opt(u.complex.mOwner),
+        ))
+    })??;
+    let stats = crate::units::player_upgrades::at(player, launcher_type);
+    Some(i64::from(crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(owner, stats, from, to, pitch) != 0))
 }
 
 pub(super) fn animal_id(record: u64) -> Option<i32> {
@@ -352,45 +329,31 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[..3].copy_from_slice(&out);
             0
         }
-        EE_UNITS_UC_SET_CREATION_SOUND => {
-            let id = db_i32(unit, core::mem::offset_of!(ee_data::tables::DbUnitClass, mCreationSound))? as u32;
-            let snd = (crate::host::game().ee_units_snd_get)(id).cast();
-            with_class_links_mut(class, |l| {
-                l.mCreationSound = crate::world::unit_class_fields::SoundObjectHandle::from_ptr(snd);
-            });
-            0
-        }
-        EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND => {
-            let off = if b == 0 {
-                core::mem::offset_of!(ee_data::tables::DbUnitClass, mAcknowledgeSound1)
-            } else {
-                core::mem::offset_of!(ee_data::tables::DbUnitClass, mAcknowledgeSound2)
+        EE_UNITS_UC_SET_CREATION_SOUND
+        | EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND
+        | EE_UNITS_UC_SET_SELECTION_SOUND
+        | EE_UNITS_UC_SET_DEATH_SOUND => {
+            use core::mem::offset_of;
+            use ee_data::tables::DbUnitClass as D;
+            let off = match op {
+                EE_UNITS_UC_SET_CREATION_SOUND => offset_of!(D, mCreationSound),
+                EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND if b == 0 => offset_of!(D, mAcknowledgeSound1),
+                EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND => offset_of!(D, mAcknowledgeSound2),
+                EE_UNITS_UC_SET_SELECTION_SOUND if b == 0 => offset_of!(D, mSelectionSound1),
+                EE_UNITS_UC_SET_SELECTION_SOUND => offset_of!(D, mSelectionSound2),
+                _ => offset_of!(D, mDeathSound),
             };
             let id = db_i32(unit, off)? as u32;
+            // The sound host can reenter the simulation. Resolve it before borrowing the class.
             let snd = (crate::host::game().ee_units_snd_get)(id).cast();
-            with_class_links_mut(class, |l| {
-                l.mAcknowledgeSounds[b as usize] = crate::world::unit_class_fields::SoundObjectHandle::from_ptr(snd);
-            });
-            0
-        }
-        EE_UNITS_UC_SET_SELECTION_SOUND => {
-            let off = if b == 0 {
-                core::mem::offset_of!(ee_data::tables::DbUnitClass, mSelectionSound1)
-            } else {
-                core::mem::offset_of!(ee_data::tables::DbUnitClass, mSelectionSound2)
-            };
-            let id = db_i32(unit, off)? as u32;
-            let snd = (crate::host::game().ee_units_snd_get)(id).cast();
-            with_class_links_mut(class, |l| {
-                l.mSelectionSounds[b as usize] = crate::world::unit_class_fields::SoundObjectHandle::from_ptr(snd);
-            });
-            0
-        }
-        EE_UNITS_UC_SET_DEATH_SOUND => {
-            let id = db_i32(unit, core::mem::offset_of!(ee_data::tables::DbUnitClass, mDeathSound))? as u32;
-            let snd = (crate::host::game().ee_units_snd_get)(id).cast();
-            with_class_links_mut(class, |l| {
-                l.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_ptr(snd);
+            with_class_links_mut(class, |links| {
+                let slot = match op {
+                    EE_UNITS_UC_SET_CREATION_SOUND => &mut links.mCreationSound,
+                    EE_UNITS_UC_SET_ACKNOWLEDGE_SOUND => &mut links.mAcknowledgeSounds[b as usize],
+                    EE_UNITS_UC_SET_SELECTION_SOUND => &mut links.mSelectionSounds[b as usize],
+                    _ => &mut links.mDeathSound,
+                };
+                *slot = crate::world::unit_class_fields::SoundObjectHandle::from_ptr(snd);
             });
             0
         }
@@ -510,11 +473,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
         ),
         EE_UNITS_UC_AREA_EFFECT_AT => {
-            let (tx, ty, ph) = crate::world::game_hooks::with_world(|w| {
-                let u = crate::units::rec::unit_in(w, other)?;
-                Some((u.rts.mTileX, u.rts.mTileY, crate::units::rec::player_handle_in(w, u.rts.mPlayer)))
+            let (tx, ty, pid) = crate::units::host_fwd::with_unit_and_class(other, |w, u, _| {
+                let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+                (u.rts.mTileX, u.rts.mTileY, w.player_by_handle(player).map_or(0, |p| p.raw_id()))
             })?;
-            let pid = crate::units::host_fwd::player_id_of(ph);
             crate::ids::AreaEffectHandle::opt_raw((crate::host::game().ee_screens_aem_find)(
                 8, tx as f32, ty as f32, pid, false, None,
             )) as i64
@@ -635,12 +597,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UCB_SET_CARGO_SCALE => {
-            let (stats_h, cruise) = crate::world::game_hooks::with_world(|w| {
-                let u = crate::units::rec::unit_in(w, other)?;
-                let c = w.class(u.unit.mUnitClass?)?;
-                Some((crate::ids::StatsHandle::opt_u64(u.unit.mStats), c.fields.mCruiseAltitude))
-            })?;
-            let scale = with_stats(stats_h, |sv| sv.scale())?;
+            let (scale, cruise) = crate::units::host_fwd::with_unit_and_class(other, |w, u, class| {
+                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+                Some((w.upgrade(stats)?.fields.mScale, class?.fields.mCruiseAltitude))
+            })??;
             let s = scale * ((f[0] * 0.5) / cruise + 0.5);
             crate::units::host_fwd::set_unit_scale(other, s);
             0
@@ -927,21 +887,28 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_SET_LAUNCHER => {
-            let cid = crate::world::unit_class::class_id_of_handle(class);
-            with_unit_mut(other, |u| u.complex.mLauncherClass = cid);
-            0
-        }
-        // SetHeight: written only when it compares unequal (a -0.0 keeps a 0.0's bits, as the C++ setter did)
-        EE_UNITS_UC_SET_HEIGHT_OF => {
-            with_unit_mut(other, |u| {
-                if u.complex.mHeight != f[0] {
-                    u.complex.mHeight = f[0];
+            crate::world::game_hooks::with_world_mut(|world| {
+                let cid = world.unit_classes().id_of_handle(class);
+                if let Some(u) = crate::units::rec::unit_mut_in(world, other) {
+                    u.complex.mLauncherClass = cid;
                 }
             });
             0
         }
-        EE_UNITS_UC_R_SET_HEIGHT => {
-            with_unit_mut(unit, |u| {
+        EE_UNITS_UC_SET_FULL_LAST_HIT_POINTS => {
+            crate::world::game_hooks::with_world_mut(|world| {
+                let id = crate::units::rec::unit_id_in(world, unit)?;
+                let stats = crate::ids::StatsHandle::opt_u64(world.units().get(id)?.unit.mStats);
+                let hp = world.upgrade(stats)?.fields.mMaxHitPoints;
+                world.units_mut().get_mut(id)?.complex.mLastHitPoints = hp;
+                Some(())
+            })?;
+            0
+        }
+        // SetHeight: written only when it compares unequal (a -0.0 keeps a 0.0's bits, as the C++ setter did)
+        EE_UNITS_UC_SET_HEIGHT_OF | EE_UNITS_UC_R_SET_HEIGHT => {
+            let target = if op == EE_UNITS_UC_SET_HEIGHT_OF { other } else { unit };
+            with_unit_mut(target, |u| {
                 if u.complex.mHeight != f[0] {
                     u.complex.mHeight = f[0];
                 }
@@ -968,25 +935,13 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             with_unit_mut(unit, |u| u.complex.mPower = b as i32);
             0
         }
-        EE_UNITS_UC_SET_FULL_LAST_HIT_POINTS => {
-            let stats_h = with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
-            let hp = max_hit_points(stats_h)?;
-            with_unit_mut(unit, |u| u.complex.mLastHitPoints = hp);
-            0
-        }
-        EE_UNITS_UC_SET_HEAL_SEARCH_TIMER => {
-            let delay = class_members(class)?.0;
-            with_unit_mut(unit, |u| u.complex.mHealSearchTimer = delay);
-            0
-        }
-        EE_UNITS_UC_SET_AMMUNITION => {
-            let ammo = class_members(class)?.1 as u32;
-            with_unit_mut(unit, |u| u.complex.mAmmunition = ammo);
-            0
-        }
-        EE_UNITS_UC_SET_BEHAVIOR => {
-            let beh = class_members(class)?.2;
-            with_unit_mut(unit, |u| u.complex.mBehavior = beh);
+        EE_UNITS_UC_SET_HEAL_SEARCH_TIMER | EE_UNITS_UC_SET_AMMUNITION | EE_UNITS_UC_SET_BEHAVIOR => {
+            let (delay, ammo, behavior) = class_members(class)?;
+            with_unit_mut(unit, |u| match op {
+                EE_UNITS_UC_SET_HEAL_SEARCH_TIMER => u.complex.mHealSearchTimer = delay,
+                EE_UNITS_UC_SET_AMMUNITION => u.complex.mAmmunition = ammo as u32,
+                _ => u.complex.mBehavior = behavior,
+            });
             0
         }
         // the effects (world effects.rs: the game's registered ones)
@@ -1051,35 +1006,44 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         | EE_UNITS_UC_SET_IS_BOOBY_TRAP
         | EE_UNITS_UC_SET_IS_PARATROOPER_BOMBER
         | EE_UNITS_UC_SET_SKIPS_LINE_OF_FIRE => {
-            let unit_type = with_class_fields(a, |k| k.mUnitType as u32)?;
-            let val = match op {
-                EE_UNITS_UC_SET_IS_WALL => crate::app::unit_sets::ee_unit_sets_contains(9, unit_type),
-                EE_UNITS_UC_SET_IS_CYBER => crate::app::unit_sets::ee_unit_sets_contains(0x38, unit_type),
-                EE_UNITS_UC_SET_IS_HORSE => crate::app::unit_sets::ee_unit_sets_contains(0x6e, unit_type),
-                EE_UNITS_UC_SET_IS_HUMAN => crate::app::unit_sets::ee_unit_sets_contains(0x71, unit_type),
-                EE_UNITS_UC_SET_IS_MEDIC => crate::app::unit_sets::ee_unit_sets_contains(0x81, unit_type),
-                EE_UNITS_UC_SET_IS_FLARE => crate::app::unit_sets::ee_unit_sets_contains(0x8a, unit_type),
-                EE_UNITS_UC_SET_IS_BOOBY_TRAP => crate::app::unit_sets::ee_unit_sets_contains(0x97, unit_type),
-                EE_UNITS_UC_SET_IS_PARATROOPER_BOMBER => crate::app::unit_sets::ee_unit_sets_contains(0x96, unit_type),
-                _ => crate::app::unit_sets::ee_unit_sets_contains(0x86, unit_type),
-            };
-            with_class_fields_mut(a, |k| match op {
-                EE_UNITS_UC_SET_IS_WALL => k.mIsWall = val,
-                EE_UNITS_UC_SET_IS_CYBER => k.mIsCyber = val,
-                EE_UNITS_UC_SET_IS_HORSE => k.mIsHorse = val,
-                EE_UNITS_UC_SET_IS_HUMAN => k.mIsHuman = val,
-                EE_UNITS_UC_SET_IS_MEDIC => k.mIsMedic = val,
-                EE_UNITS_UC_SET_IS_FLARE => k.mIsFlare = val,
-                EE_UNITS_UC_SET_IS_BOOBY_TRAP => k.mIsBoobyTrap = val,
-                EE_UNITS_UC_SET_IS_PARATROOPER_BOMBER => k.mIsParatrooperBomber = val,
-                _ => k.mSkipsLineOfFireCheck = val,
+            crate::world::game_hooks::with_world_mut(|world| {
+                let id = world.unit_classes().id_of_handle(a)?;
+                let ty = world.class(id)?.fields.mUnitType;
+                let set = match op {
+                    EE_UNITS_UC_SET_IS_WALL => 9,
+                    EE_UNITS_UC_SET_IS_CYBER => 0x38,
+                    EE_UNITS_UC_SET_IS_HORSE => 0x6e,
+                    EE_UNITS_UC_SET_IS_HUMAN => 0x71,
+                    EE_UNITS_UC_SET_IS_MEDIC => 0x81,
+                    EE_UNITS_UC_SET_IS_FLARE => 0x8a,
+                    EE_UNITS_UC_SET_IS_BOOBY_TRAP => 0x97,
+                    EE_UNITS_UC_SET_IS_PARATROOPER_BOMBER => 0x96,
+                    _ => 0x86,
+                };
+                let val = crate::app::unit_sets::contains_in(world, set, ty);
+                let k = &mut world.unit_classes_mut().get_mut(id)?.fields;
+                match op {
+                    EE_UNITS_UC_SET_IS_WALL => k.mIsWall = val,
+                    EE_UNITS_UC_SET_IS_CYBER => k.mIsCyber = val,
+                    EE_UNITS_UC_SET_IS_HORSE => k.mIsHorse = val,
+                    EE_UNITS_UC_SET_IS_HUMAN => k.mIsHuman = val,
+                    EE_UNITS_UC_SET_IS_MEDIC => k.mIsMedic = val,
+                    EE_UNITS_UC_SET_IS_FLARE => k.mIsFlare = val,
+                    EE_UNITS_UC_SET_IS_BOOBY_TRAP => k.mIsBoobyTrap = val,
+                    EE_UNITS_UC_SET_IS_PARATROOPER_BOMBER => k.mIsParatrooperBomber = val,
+                    _ => k.mSkipsLineOfFireCheck = val,
+                }
+                Some(())
             })?;
             0
         }
         EE_UNITS_UC_SET_LAND_BUILDING_CLASS => {
             use crate::units::{cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, uck_dispatch::game::run_dispatch};
             let land = run_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, (a, 0), (0, 0, 0), None) != 0;
-            with_class_fields_mut(a, |k| k.mIsLandBuildingClass = land)?;
+            crate::world::game_hooks::with_world_mut(|world| {
+                world.unit_classes_mut().by_handle_mut(a)?.fields.mIsLandBuildingClass = land;
+                Some(())
+            })?;
             0
         }
         // more Rust bodies (round 21, fork D's second pass)
@@ -1127,7 +1091,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_CAN_PRODUCE => {
-            let tech = with_class_fields(b as u64, |k| k.mTechnology)?;
+            let tech = crate::units::host_fwd::with_class(b as u64, |k| k.fields.mTechnology)?;
             i64::from(crate::units::player_kind::ee_units_player_can_produce(
                 p(a),
                 tech as i32,
@@ -1151,7 +1115,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_CHECK_BUTTONS | EE_UNITS_UC_LOAD_CLASS_MEDIA_OF => {
             use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_MEDIA_CHECK};
-            let unit_type = with_class_fields(class, |k| k.mUnitType)?;
+            let unit_type = crate::units::host_fwd::with_class(class, |k| k.fields.mUnitType)?;
             ee_units_player_rest(
                 p(a),
                 EE_UNITS_PLAYER_REST_MEDIA_CHECK,
@@ -1256,17 +1220,16 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_CLASS_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
         EE_UNITS_UC_ATTACK_FRAME_SET => {
-            let (special, firing_high, stats_h, unit_type) = crate::world::game_hooks::with_world(|w| {
-                let u = crate::units::rec::unit_in(w, unit)?;
-                let c = w.class(u.unit.mUnitClass?)?;
-                Some((
-                    u.complex.mIsSpecialAttack,
-                    u.complex.mIsFiringHigh,
-                    crate::ids::StatsHandle::opt_u64(u.unit.mStats),
-                    c.fields.mUnitType as u32,
-                ))
-            })?;
-            let over_walls = with_stats(stats_h, |s| s.upgrade().fields.mCanFireOverWalls)?;
+            let (special, firing_high, over_walls, unit_type) =
+                crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
+                    let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+                    Some((
+                        u.complex.mIsSpecialAttack,
+                        u.complex.mIsFiringHigh,
+                        w.upgrade(stats)?.fields.mCanFireOverWalls,
+                        class?.fields.mUnitType,
+                    ))
+                })??;
             i64::from(crate::units::cu_wheel::ee_units_cu_attack_frame_set(special, unit_type, over_walls, firing_high))
                 as i32 as i64
         }
@@ -1296,23 +1259,20 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // the upgrade's button and range from its class (Init's)
         EE_UNITS_UC_R_UPGRADE_BUTTON | EE_UNITS_UC_R_UPGRADE_RANGE => {
-            let own = crate::world::unit_class_upgrade::upgrade_class_handle(a)?;
-            let own_links = class_links(own)?;
-            if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
-                crate::world::unit_class_upgrade::with_upgrade_mut(a, |u| u.links.mButton = own_links.mButton)?;
-            } else {
-                let projectile = crate::world::unit_class::class_id_to_handle(own_links.mProjectileClass);
-                let own_fields = with_class_fields(own, |k| *k)?;
-                let proj_fields = if projectile == 0 { None } else { with_class_fields(projectile, |k| *k) };
-                crate::world::unit_class_upgrade::with_upgrade_mut(a, |u| {
+            crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(a, |upgrade, (base, projectile)| {
+                let base = base?;
+                if op == EE_UNITS_UC_R_UPGRADE_BUTTON {
+                    upgrade.links.mButton = base.links.mButton;
+                } else {
                     crate::units::improve::ee_units_upgrade_set_range(
-                        &mut u.fields,
-                        &own_fields,
-                        proj_fields.as_ref(),
-                        own_fields.mRange,
+                        &mut upgrade.fields,
+                        &base.fields,
+                        projectile.map(|p| &p.fields),
+                        base.fields.mRange,
                     );
-                })?;
-            }
+                }
+                Some(())
+            })??;
             0
         }
         // the empty UpdateDone, the queue's front, the target tests, the stats' scale
@@ -1324,7 +1284,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let k = crate::units::rec::unit_class_handle(a);
             let land =
                 crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, k);
-            i64::from(land != 0 || with_class_fields(k, |cf| cf.mIsWall)?)
+            i64::from(land != 0 || crate::units::host_fwd::with_class(k, |cf| cf.fields.mIsWall)?)
         }
         EE_UNITS_UCB_TARGET_BUILDING => {
             let k = crate::units::rec::unit_class_handle(a);
