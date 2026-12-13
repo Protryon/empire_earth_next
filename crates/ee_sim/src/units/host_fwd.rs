@@ -77,10 +77,7 @@ pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&crate::world::Unit
     })
 }
 
-/// Runs `f` on the [`crate::world::UnitClass`] identified by `class`, if present.
-pub(crate) fn with_class<R>(class: u64, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(f))
-}
+pub(crate) use crate::units::rec::with_class_ref as with_class;
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
 pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {

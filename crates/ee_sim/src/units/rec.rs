@@ -407,10 +407,7 @@ pub(crate) fn tick_random() -> i64 {
 /// Runs `f` on `handle`'s `mStats` (`EeUnitsUnitClassUpgradeFields`), returning `None` if absent.
 #[inline]
 pub fn with_unit_stats<R>(handle: u64, f: impl FnOnce(&EeUnitsUnitClassUpgradeFields) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| {
-        let st = crate::ids::StatsHandle::opt_u64(unit_in(w, handle)?.unit.mStats);
-        Some(f(&w.upgrade(st)?.fields))
-    })
+    with_unit_upgrade(handle, |upgrade| f(&upgrade.fields))
 }
 
 /// Runs `f` on `handle`'s `mStats` (`UnitClassUpgrade`), returning `None` if absent.
@@ -425,7 +422,7 @@ pub(crate) fn with_unit_upgrade<R>(handle: u64, f: impl FnOnce(&crate::world::Un
 /// Runs `f` on the [`UnitClass`](crate::world::UnitClass) for `class_handle`, returning `None` if absent.
 #[inline]
 pub(crate) fn with_class_ref<R>(class_handle: u64, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.class(w.unit_classes().id_of_handle(class_handle)?).map(f))
+    crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class_handle).map(f))
 }
 
 /// Changes the record of the tech node a host call names by its handle (`TechNodeId::to_raw`; panics for none:
