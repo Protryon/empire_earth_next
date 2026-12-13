@@ -21,8 +21,6 @@ pub const EE_UNITS_UAI_GOAL_B1C: i32 = 102;
 pub const EE_UNITS_UAI_SEARCH_TIMER: i32 = 103;
 /// `io.f = mInitialContactHeading`
 pub const EE_UNITS_UAI_CONTACT_HEADING: i32 = 104;
-/// `mBehavior->mReturnsToInitialContactLocation`
-pub const EE_UNITS_UAI_RETURNS_TO_CONTACT: i32 = 105;
 /// `io.p = mInitialContactLocation`
 pub const EE_UNITS_UAI_CONTACT_LOCATION: i32 = 106;
 /// `EEFindTargetNear(unit, c, d, io.f)`
@@ -47,12 +45,6 @@ pub const EE_UNITS_UAI_SET_GOAL: i32 = 117;
 pub const EE_UNITS_UAI_NOTICE_FOREIGN: i32 = 118;
 /// `SetTargetSearchTimer(mUnitClass->mTargetSearchInterval)`
 pub const EE_UNITS_UAI_RESTART_SEARCH: i32 = 119;
-/// `mBehavior->mCanTargetEnemies`
-pub const EE_UNITS_UAI_CAN_TARGET_ENEMIES: i32 = 120;
-/// `mBehavior->mCanFlee`
-pub const EE_UNITS_UAI_CAN_FLEE: i32 = 121;
-/// `mBehavior->mCanPursuePastInitialContactLOS`
-pub const EE_UNITS_UAI_CAN_PURSUE: i32 = 122;
 /// `EECombatFindDropLocation(unit, NULL, io.p)`
 pub const EE_UNITS_UAI_FIND_DROP: i32 = 123;
 /// `mPlayer->mComputerPlayer != NULL`
@@ -165,6 +157,8 @@ const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 
 /// The C++ statements and the unit's location.
 pub trait UaiHost {
+    /// Read the current behavior once per decision. No attached behavior means no permissions.
+    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields;
     /// Conversion result and shield status, if checked, for this target only.
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>);
     /// one statement (`EE_UNITS_UAI_*`) of unit `a`
@@ -221,7 +215,7 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
     }
     if s.q(EE_UNITS_UAI_SEARCH_TIMER) <= 0 || idle {
         let target = if s.f(EE_UNITS_UAI_CONTACT_HEADING) != NO_HEADING
-            && s.yes(EE_UNITS_UAI_RETURNS_TO_CONTACT)
+            && s.h.behavior(unit).mReturnsToInitialContactLocation
             && (goal == 0 || !s.yes_b(EE_UNITS_UAI_GOAL_B1C, goal))
         {
             s.q(EE_UNITS_UAI_CONTACT_LOCATION);
@@ -330,10 +324,11 @@ pub fn compound<H: UaiHost + ?Sized>(
     let s = &mut S { h, unit: a, io: *io };
     let v = match op {
         EE_UNITS_COND_BEHAVIOR => {
-            i64::from(s.yes(EE_UNITS_UAI_CAN_TARGET_ENEMIES))
-                | i64::from(s.yes(EE_UNITS_UAI_CAN_FLEE)) << 1
-                | i64::from(s.yes(EE_UNITS_UAI_CAN_PURSUE)) << 2
-                | i64::from(s.yes(EE_UNITS_UAI_RETURNS_TO_CONTACT)) << 3
+            let behavior = s.h.behavior(a);
+            i64::from(behavior.mCanTargetEnemies)
+                | i64::from(behavior.mCanFlee) << 1
+                | i64::from(behavior.mCanPursuePastInitialContactLOS) << 2
+                | i64::from(behavior.mReturnsToInitialContactLocation) << 3
         }
         EE_UNITS_COND_DROP_LOCATION => {
             s.io.p = [0.0; 3];

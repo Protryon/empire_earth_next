@@ -20,6 +20,7 @@ use crate::units::cu_small::*;
 use crate::units::cu_world::*;
 use crate::units::eu_body::*;
 use crate::units::eu_more::*;
+use crate::units::goal_obj::invoke;
 use crate::units::rec::{with_unit, with_unit_mut};
 use crate::units::uc_body::UnitEdit;
 
@@ -77,10 +78,7 @@ pub(crate) fn with_complex_unit<R>(unit: u64, f: impl FnOnce(&crate::world::Unit
     })
 }
 
-/// Runs `f` on the [`crate::world::UnitClass`] identified by `class`, if present.
-pub(crate) fn with_class<R>(class: u64, f: impl FnOnce(&crate::world::UnitClass) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.unit_classes().by_handle(class).map(f))
-}
+pub(crate) use crate::units::rec::with_class_ref as with_class;
 
 /// Copies the [`crate::world::unit_class_fields::EeUnitsUnitClassFields`] of `class`, if present.
 pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fields::EeUnitsUnitClassFields> {
@@ -217,11 +215,6 @@ pub(crate) fn free_camera() -> i64 {
 fn sight_updates() -> i64 {
     i64::from((crate::host::game().g_sight_updates_enabled)())
 }
-/// A goal's `Call(op, a, b)` (goal_obj.rs)
-fn goal_call(op: i32, goal: u64, a: u64, b: u64) -> i64 {
-    crate::units::goal_obj::invoke(goal, op, (a, b))
-}
-
 /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
 fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
     if goal != 0 && crate::units::goal_obj::goal_kind_at(goal as usize) == kind as u8 {
@@ -1035,7 +1028,7 @@ pub(in crate::units) fn cu(
             i64::from(if b == 0 { t.x } else { t.y }.to_bits())
         }
         EE_UNITS_CU_BUILD_GOAL_TARGET => {
-            goal_call(rg::EE_UNITS_GOAL_BUILD_FIELDS, goal_cast(state(unit), K::kGoalBuildRepair), 0, 0)
+            invoke(goal_cast(state(unit), K::kGoalBuildRepair), rg::EE_UNITS_GOAL_BUILD_FIELDS, (0, 0))
         }
         EE_UNITS_CU_CAST_CALAMITY_TYPE => goal_calls::ee_units_goal_calamity_type(
             rg::EE_UNITS_GOAL_CALAMITY_FIELDS,
@@ -1045,35 +1038,35 @@ pub(in crate::units) fn cu(
             None,
         ) as i64,
         EE_UNITS_CU_GATHER_GOAL => goal_cast(state(unit), K::kGoalGather) as i64,
-        EE_UNITS_CU_FIND_GATHER_SPOT => i64::from(goal_call(rg::EE_UNITS_GOAL_GATHER_FIND_SPOT, a, unit, 0) != 0),
+        EE_UNITS_CU_FIND_GATHER_SPOT => i64::from(invoke(a, rg::EE_UNITS_GOAL_GATHER_FIND_SPOT, (unit, 0)) != 0),
         EE_UNITS_CU_SET_UNLOAD_TRANSPORT => {
-            goal_call(rg::EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, goal_cast(a, K::kGoalUnloadTransport), unit, 0);
+            invoke(goal_cast(a, K::kGoalUnloadTransport), rg::EE_UNITS_GOAL_UNLOAD_SET_TRANSPORT, (unit, 0));
             0
         }
         EE_UNITS_CU_GOAL_CLONE => {
             let b1c = crate::units::goal_obj::goal_b1c(a);
-            goal_call(rg::EE_UNITS_GOAL_CLONE, a, 0, u64::from(b1c))
+            invoke(a, rg::EE_UNITS_GOAL_CLONE, (0, u64::from(b1c)))
         }
         EE_UNITS_CU_GOAL_SET_QUEUE_OWNER => {
             let owner = crate::units::goals::with_queue(unit, b as usize, |q| q.unit).unwrap_or(0);
-            goal_call(rg::EE_UNITS_GOAL_SET_OWNER, a, owner, 0);
+            invoke(a, rg::EE_UNITS_GOAL_SET_OWNER, (owner, 0));
             0
         }
-        EE_UNITS_CU_GOAL_SUITS => i64::from(goal_call(rg::EE_UNITS_GOAL_SUITS, a, unit, 0) != 0),
+        EE_UNITS_CU_GOAL_SUITS => i64::from(invoke(a, rg::EE_UNITS_GOAL_SUITS, (unit, 0)) != 0),
         EE_UNITS_CU_GOAL_START => {
-            goal_call(rg::EE_UNITS_GOAL_START, a, unit, 0);
+            invoke(a, rg::EE_UNITS_GOAL_START, (unit, 0));
             0
         }
         // mGoalQueues[0].GetGoalAt(b)->Abandon(this)
         EE_UNITS_CU_ABANDON_GOAL => {
             let g = crate::units::goals::with_queue(unit, 0, |q| q.goal(b as usize)).flatten().unwrap_or(0);
-            goal_call(rg::EE_UNITS_GOAL_ABANDON, g, unit, 0);
+            invoke(g, rg::EE_UNITS_GOAL_ABANDON, (unit, 0));
             0
         }
         // mGoalQueues[b].GetFront()->Abandon(this)
         EE_UNITS_CU_QUEUE_ABANDON_FRONT => {
             let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(0)).flatten().unwrap_or(0);
-            goal_call(rg::EE_UNITS_GOAL_ABANDON, g, unit, 0);
+            invoke(g, rg::EE_UNITS_GOAL_ABANDON, (unit, 0));
             0
         }
         EE_UNITS_CU_GOAL_REPLACE => {
@@ -1104,7 +1097,7 @@ pub(in crate::units) fn cu(
         }
         EE_UNITS_CU_GOAL_CHECKSUM => {
             let g = crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-            goal_call(rg::EE_UNITS_GOAL_CHECKSUM, g, 0, 0) as i32 as i64
+            invoke(g, rg::EE_UNITS_GOAL_CHECKSUM, (0, 0)) as i32 as i64
         }
         // the sight can move: mPlayer != NULL && mPlayer->mSaveVisMap && GetLineOfSight() > 0 && gSightUpdatesEnabled
         EE_UNITS_CU_SIGHT_READY => {
@@ -1685,7 +1678,7 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         }
         // goal a's RepairPointers(b, c), its location goal's auto-waypoint flag (cast: 0 when not a location goal)
         crate::units::dop_repair::EE_UNITS_DOP_GOAL_REPAIR => {
-            goal_call(rg::EE_UNITS_GOAL_REPAIR, a, b as u32 as u64, c as u32 as u64) as i32 as i64
+            invoke(a, rg::EE_UNITS_GOAL_REPAIR, (b as u32 as u64, c as u32 as u64)) as i32 as i64
         }
         crate::units::dop_repair::EE_UNITS_DOP_LOCATION_AUTO => {
             i64::from(goal_calls::ee_units_location_goal_of(a).auto_waypoint)
@@ -2362,7 +2355,7 @@ pub(in crate::units) fn ub(
             let active = with_unit(a, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
             goal_cast(active, K::kGoalAttackUnit) as i64
         }
-        EE_UNITS_UB_GATHER_RESOURCE => goal_call(rg::EE_UNITS_GOAL_GATHER_FIELDS, a, 0, 0),
+        EE_UNITS_UB_GATHER_RESOURCE => invoke(a, rg::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0)),
         EE_UNITS_UB_ATTACK_TARGET => complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64,
         EE_UNITS_UB_CALAMITY_TYPE => {
             goal_calls::ee_units_goal_calamity_type(rg::EE_UNITS_GOAL_CALAMITY_FIELDS, a, None, None, None) as i64
@@ -2463,7 +2456,7 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
             complex_of(crate::combat::goal_attack::ee_combat_attack_of(a).target) as i64
         }
         EE_UNITS_SR_GATHER_CAST => goal_cast(a, K::kGoalGather) as i64,
-        EE_UNITS_SR_GATHER_RESOURCE => goal_call(rg::EE_UNITS_GOAL_GATHER_FIELDS, a, 0, 0),
+        EE_UNITS_SR_GATHER_RESOURCE => invoke(a, rg::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0)),
         // a tech tree node's (a technology's) mData->mKind
         EE_UNITS_SR_NODE_KIND | EE_UNITS_SR_TECHNOLOGY_KIND => {
             crate::units::rec::with_node_data(a, |d| d.fields.mKind as i64).unwrap_or(0)

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 /// set `io.f` for (op, b).
 #[derive(Default)]
 struct Mock {
+    behavior: ee_data::tables::EeDataUnitBehaviorFields,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
     floats: BTreeMap<(i32, u64), f32>,
@@ -33,6 +34,12 @@ impl Mock {
 }
 
 impl UaiHost for Mock {
+    fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
+        assert_eq!(unit, 7);
+        self.log.push((EE_UNITS_COND_BEHAVIOR, 0, 0, 0));
+        self.seen_f.push(0.0);
+        self.behavior
+    }
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
         assert_eq!((priest, target), (7, 56));
         self.conversion
@@ -84,10 +91,10 @@ fn attack_nearby_near_the_initial_contact_keeps_a_move_goal() {
         .answer(EE_UNITS_UAI_GOAL_KIND, 40, 1)
         .answer(EE_UNITS_UAI_SEARCH_TIMER, 0, 9)
         .float(EE_UNITS_UAI_CONTACT_HEADING, 0, 0.5)
-        .answer(EE_UNITS_UAI_RETURNS_TO_CONTACT, 0, 1)
         .answer(EE_UNITS_UAI_FIND_TARGET_NEAR, 0, 55)
         .answer(EE_UNITS_UAI_IS_LAND_BUILDING, 55, 0)
         .answer(EE_UNITS_UAI_NEW_ATTACK, 55, 66);
+    h.behavior.mReturnsToInitialContactLocation = true;
     h.point = [3.7, -0.5, 0.0];
     assert!(attack_nearby(&mut h, 7, 40));
     let near = *h.asked(EE_UNITS_UAI_FIND_TARGET_NEAR).unwrap();
@@ -101,7 +108,7 @@ fn attack_nearby_near_the_initial_contact_keeps_a_move_goal() {
             EE_UNITS_UAI_GOAL_FORCED_MOVE,
             EE_UNITS_UAI_SEARCH_TIMER,
             EE_UNITS_UAI_CONTACT_HEADING,
-            EE_UNITS_UAI_RETURNS_TO_CONTACT,
+            EE_UNITS_COND_BEHAVIOR,
             EE_UNITS_UAI_GOAL_B1C,
             EE_UNITS_UAI_CONTACT_LOCATION,
             EE_UNITS_UAI_FIND_TARGET_NEAR,
@@ -186,8 +193,16 @@ fn the_obstacle_wait_rounds_as_the_original() {
 
 #[test]
 fn flags_and_ranges() {
-    let mut h = Mock::default().answer(EE_UNITS_UAI_CAN_FLEE, 0, 1).answer(EE_UNITS_UAI_RETURNS_TO_CONTACT, 0, 1);
-    assert_eq!(run(&mut h, EE_UNITS_COND_BEHAVIOR, 0, 0).0, Some(10));
+    let mut h = Mock::default();
+    for mask in 0..16 {
+        h.behavior.mCanTargetEnemies = mask & 1 != 0;
+        h.behavior.mCanFlee = mask & 2 != 0;
+        h.behavior.mCanPursuePastInitialContactLOS = mask & 4 != 0;
+        h.behavior.mReturnsToInitialContactLocation = mask & 8 != 0;
+        assert_eq!(run(&mut h, EE_UNITS_COND_BEHAVIOR, 0, 0).0, Some(mask));
+        assert_eq!(h.ops(), vec![EE_UNITS_COND_BEHAVIOR]);
+        h.log.clear();
+    }
     let mut h = Mock::default().answer(EE_UNITS_UAI_HAS_HUMAN, 0, 1);
     assert_eq!(run(&mut h, EE_UNITS_COND_OWNER, 0, 0).0, Some(2));
     let mut h = Mock::default().float(EE_UNITS_UAI_DEFAULT_RESPONSE_RANGE, 0, 12.0);
