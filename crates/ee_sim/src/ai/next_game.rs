@@ -124,11 +124,6 @@ pub const EE_AI_NEXT_HOST_AREAS: i32 = 60;
 /// shared random seed, the inputs processed
 pub const EE_AI_NEXT_HOST_SIM_HASH: i32 = 62;
 
-/// Computer player `me`'s per-unit state (`mUnitsState`; None: none).
-pub(crate) fn units_state_of(me: CpHandle) -> Option<crate::ai::units_state::UnitsStateId> {
-    crate::cp::objects::with_objects(me.0, |o| o.mUnitsState)
-}
-
 /// `EECPNextGetState`: computer player `me`'s next state, made when missing.
 pub fn next_state_get(me: *mut c_void) -> *mut c_void {
     crate::cp::objects::with_objects(me as u64, |o| {
@@ -422,12 +417,8 @@ impl<'t> G<'t> {
         let me = crate::ai::player_view(t, me_ptr)?;
         Some(G { session: me.player().ai_session().clone(), t, world, me, me_ptr })
     }
-    fn unit_by_id(&self, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        UnitView::of_id(self.t, id)
-    }
     fn unit(&self, handle: u64) -> Option<UnitView<'t>> {
-        let id = crate::ai::unit_id_of(handle)?;
-        self.unit_by_id(id)
+        UnitView::of(self.t, handle)
     }
     fn by_id(&self, id: i32) -> Option<UnitView<'t>> {
         self.unit(host(EE_AI_NEXT_HOST_UNIT, CpHandle::NULL, id as i64, 0, 0) as u64)

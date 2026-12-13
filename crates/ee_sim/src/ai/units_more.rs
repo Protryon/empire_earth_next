@@ -22,8 +22,6 @@ use crate::world::{NodeView, TechTreeView};
 
 /// The class `a`'s `FliesOver()`.
 pub const EE_AI_UNITS_HOST_FLIES_OVER: i32 = 50;
-/// The class `a`'s `GetPopulationCost()`.
-pub const EE_AI_UNITS_HOST_POP_COST: i32 = 51;
 /// `gDamageTable[a][b] != 0` (0 without a table).
 pub const EE_AI_UNITS_HOST_DAMAGES: i32 = 52;
 /// The player `a`'s `GetTeamIndex()`.
@@ -55,8 +53,6 @@ pub const EE_AI_UNITS_HOST_IMPROVE_COST: i32 = 64;
 pub const EE_AI_UNITS_HOST_CAN_BUY: i32 = 65;
 /// `EECPGateClass(player)`.
 pub const EE_AI_UNITS_HOST_GATE_CLASS: i32 = 66;
-/// The class `a` is a gate class (`EEUnitClassOfKind<EE_CLASS_KIND_GATE>`).
-pub const EE_AI_UNITS_HOST_IS_GATE_CLASS: i32 = 67;
 /// The side (1..4) a gate fits on over the player's finished wall at the tile (a, b); 0: none.
 pub const EE_AI_UNITS_HOST_GATE_SIDE: i32 = 68;
 /// The tribute of `c` of the resource `b` to the player `a` (the moves and both ledgers).
@@ -453,12 +449,12 @@ pub(super) fn lua_class(l: LuaCtx<'_>) -> i32 {
     set_bool(l, c"medic", f.mIsMedic);
     let rate: f32 = f.mConversionRate;
     set_bool(l, c"converts", f.mHasCalamityPowers || rate != 0.0);
-    set_bool(l, c"is_transport", host(EE_AI_UNITS_HOST_IS_TRANSPORT, me_ptr, c.handle() as i64, 0, 0) != 0);
+    set_bool(l, c"is_transport", is_transport(&c));
     set_bool(l, c"planet_spaceship", c.category() == CAT_PLANET_SPACESHIP);
     set_bool(l, c"mine", c.family() == FAMILY_MINES);
     set_int(l, c"influence", f.mInfluence as i32);
     set_int(l, c"epoch", f.mEpoch as i32);
-    set_int(l, c"pop", host(EE_AI_UNITS_HOST_POP_COST, me_ptr, c.handle() as i64, 0, 0) as i32);
+    set_int(l, c"pop", f.mWeight as i32);
     {
         let d: u8 = f.mDomains;
         let domain = if (d & MOVE_AIR) != 0 && host(EE_AI_UNITS_HOST_FLIES_OVER, me_ptr, c.handle() as i64, 0, 0) == 0 {
@@ -1130,8 +1126,10 @@ pub(super) fn lua_gate(l: LuaCtx<'_>) -> i32 {
     } else {
         class_arg(l, 1)
     };
-    let class =
-        class_ok(&g, unit_type).filter(|c| host(EE_AI_UNITS_HOST_IS_GATE_CLASS, me_ptr, c.handle() as i64, 0, 0) != 0);
+    let class = class_ok(&g, unit_type).filter(|c| {
+        use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
+        c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0
+    });
     let Some(class) = class.filter(|_| is_int(l, 2) && is_int(l, 3)) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let (x, y) = (int_at(l, 2), int_at(l, 3));
     if !g.world.map().is_some_and(|m| m.tile(x as i64, y as i64).is_some()) {

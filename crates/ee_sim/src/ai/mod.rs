@@ -151,12 +151,6 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     w.units().id_of_handle(handle)
 }
 
-/// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] through the `ai` boundary.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn unit_id_of(handle: u64) -> Option<crate::ids::UnitId> {
-    ai_world(|w| unit_id_in(w, handle))
-}
-
 /// Resets a computer player's AI engine to next (`1`) and frees any prior next/units states.
 #[cfg(not(test))]
 pub fn reset_cp_states(cp: u64) {

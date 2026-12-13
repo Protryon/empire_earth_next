@@ -38,18 +38,6 @@ fn cp_op(me: *mut c_void, op: i32, a: u64, v: &[i64]) -> i64 {
 /// The operation `op` when its body is Rust's (None: ee_game ai_host.rs's).
 pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
-        EE_AI_UNITS_HOST_STATE => {
-            // the state's id crosses the host's integer answer (`units_bind::state_of` decodes it)
-            let state = match crate::cp::objects::with_objects(me as u64, |o| o.mUnitsState) {
-                Some(id) => id,
-                None => {
-                    let id = ee_ai_units_state_new();
-                    crate::cp::objects::with_objects(me as u64, |o| o.mUnitsState = Some(id));
-                    id
-                }
-            };
-            state.to_raw() as i64
-        }
         // the computer player's DetachUnitFromAI (EEComputerPlayer's)
         EE_AI_UNITS_HOST_DETACH => {
             crate::cp::player_game::ee_cp_pl_detach_unit(a as u64);
@@ -63,39 +51,16 @@ pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
                     .is_some_and(|p| !p.objects.mHumanPlayer.is_null()),
             )
         }),
-        EE_AI_UNITS_HOST_GATHER_GOAL | EE_AI_UNITS_HOST_MOVES | EE_AI_UNITS_HOST_GATE_WALL => {
-            let (uid, goal) = crate::ai::ai_world(|w| {
-                let uid = crate::ai::unit_id_in(w, a as u64);
-                let goal = uid
-                    .and_then(|id| w.units().get(id))
+        EE_AI_UNITS_HOST_GATHER_GOAL => {
+            let goal = crate::ai::ai_world(|world| {
+                crate::units::rec::unit_in(world, a as u64)
                     .and_then(|u| u.complex.mGoalState)
-                    .map_or(0usize, |g| g.to_raw() as usize);
-                (uid, goal)
+                    .map_or(0usize, |g| g.to_raw() as usize)
             });
-            match op {
-                EE_AI_UNITS_HOST_GATHER_GOAL => {
-                    if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == GOAL_GATHER {
-                        goal as i64
-                    } else {
-                        0
-                    }
-                }
-                EE_AI_UNITS_HOST_MOVES => {
-                    let Some(uid) = uid else { return Some(0) };
-                    let t = WorldRead::begin();
-                    let class = UnitView::of_id(&t, uid).and_then(|u| u.class());
-                    i64::from(class.is_some_and(|k| !is_building(&k) && k.unit_class().fields.mMaxVelocity > 0.0))
-                }
-                EE_AI_UNITS_HOST_GATE_WALL => {
-                    let Some(uid) = uid else { return Some(0) };
-                    let t = WorldRead::begin();
-                    let Some(u) = UnitView::of_id(&t, uid) else { return Some(0) };
-                    let wall = u.class().is_some_and(|k| k.wall());
-                    let mine = u.player().is_some_and(|p| p.handle() == me as u64);
-                    let built = u.complex_unit().is_some_and(|x| x.is_built());
-                    i64::from(wall && u.hit_points() > 0 && mine && built)
-                }
-                _ => unreachable!(),
+            if goal != 0 && crate::units::goal_obj::goal_kind_at(goal) == GOAL_GATHER {
+                goal as i64
+            } else {
+                0
             }
         }
         EE_AI_UNITS_HOST_GATHER_RESOURCE => crate::units::goal_obj::ee_units_goal_call(
@@ -153,10 +118,6 @@ pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
         EE_AI_UNITS_HOST_CAN_AFFORD => {
             i64::from(crate::cp::player_game::ee_cp_pl_can_afford(me as u64, a as u64, 0x20, 1))
         }
-        EE_AI_UNITS_HOST_POP_COST => {
-            let t = WorldRead::begin();
-            ClassView::of(&t, a as u64).map_or(0, |k| k.unit_class().fields.mWeight as i64)
-        }
         EE_AI_UNITS_HOST_DAMAGES => {
             i64::from(crate::combat::damage_table::ee_combat_damage_factor(a as i32 as i32, b as i32 as i32) != 0.0)
         }
@@ -189,11 +150,6 @@ pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
         EE_AI_UNITS_HOST_CAN_PRODUCE_AS => {
             i64::from(crate::cp::player_game::ee_cp_pl_can_produce(me as u64, a as i32, b as i32, 1, c != 0, 3, 0))
         }
-        // gUnitClassTable[a]->mImprovements
-        EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS => {
-            let t = WorldRead::begin();
-            ClassView::by_index(&t, a as i32 as usize).map_or(0, |k| k.links().mImprovements.raw() as i64)
-        }
         // GetImprovementLevel(a, b) (the player's econ over its refs)
         EE_AI_UNITS_HOST_IMPROVE_LEVEL => {
             let Some(refs) = crate::units::player::refs_of(me as u64) else { return Some(0) };
@@ -209,13 +165,6 @@ pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
                 0.0,
                 std::ptr::null_mut(),
             ) as i32 as i64
-        }
-        EE_AI_UNITS_HOST_IS_GATE_CLASS => {
-            use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
-            let t = WorldRead::begin();
-            i64::from(ClassView::of(&t, a as u64).is_some_and(|k| {
-                k.category() < 256 && EE_UNIT_CLASS_KINDS[k.category() as usize] & EE_CLASS_KIND_GATE != 0
-            }))
         }
         EE_AI_UNITS_HOST_ADD_GARRISON => i64::from(
             crate::units::cu_body::game::ee_units_cu_body(
@@ -239,16 +188,14 @@ pub fn op(op: i32, me: *mut c_void, a: i64, b: i64, c: i64) -> Option<i64> {
             }
         }
         // EEPlayer::GetPopulationLimit's base: mPopulationLimitBonus + mShareBonus + gWorld.mPlayerPopulationLimit
-        EE_AI_UNITS_HOST_T_POP_LIMIT => {
-            let (bonus, share) = crate::ai::ai_world(|w| {
-                w.player_id_of_addr(me as usize)
-                    .and_then(|pid| w.player(pid))
-                    .map_or((0, 0), |p| (p.fields.mPopulationLimitBonus, p.fields.mShareBonus))
-            });
-            let t = WorldRead::begin();
-            let world = WorldView::global(&t).map_or(0, |w| w.player_population_limit());
-            bonus.wrapping_add(share).wrapping_add(world as i32) as i64
-        }
+        EE_AI_UNITS_HOST_T_POP_LIMIT => crate::ai::ai_world(|w| {
+            let (bonus, share) = w
+                .player_id_of_addr(me as usize)
+                .and_then(|pid| w.player(pid))
+                .map_or((0, 0), |p| (p.fields.mPopulationLimitBonus, p.fields.mShareBonus));
+            let limit = WorldView::from_world(w).map_or(0, |view| view.player_population_limit());
+            bonus.wrapping_add(share).wrapping_add(limit as i32) as i64
+        }),
         EE_AI_UNITS_HOST_T_BEHAVIORS => 0,
         EE_AI_UNITS_HOST_EVENT_EFFECTS => crate::scenario::event::event_effect_count(a as i32).map_or(-1, |n| n as i64),
         EE_AI_UNITS_HOST_EVENT_EFFECT => {
