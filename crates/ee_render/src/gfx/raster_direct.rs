@@ -217,6 +217,17 @@ pub(crate) fn bounding_radius(m: EeGfxModel) -> f32 {
     }
 }
 
+/// Register farm geometry before passing the model to the simulation.
+pub(crate) fn farm_volumes(m: EeGfxModel) -> Option<ModelVolumes> {
+    let EeGfxModel::Built(id) = m else { return None };
+    #[cfg(not(test))]
+    let store = crate::model_cache::collision_store();
+    // Renderer unit tests have no simulation World.
+    #[cfg(test)]
+    let store = ee_sim::geom::collision::CollisionStore::new();
+    with_built(|b| b.farm_volumes(id, &store))
+}
+
 /// A built model's centre, radius and box (None for a loaded model or a stale one).
 pub(crate) fn bounding_volumes(m: EeGfxModel) -> Option<ModelVolumes> {
     match m {

@@ -25,6 +25,8 @@ use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, 
 /// place of a GE model: its centre, its radius and its box (one frame; its internal transform is the identity).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ModelVolumes {
+    /// The generated ground and crops used by physical intersection tests.
+    pub collision_model: CollisionModelId,
     pub center: Ge3DPoint,
     pub radius: f32,
     pub bbox: GeBoundingBox,

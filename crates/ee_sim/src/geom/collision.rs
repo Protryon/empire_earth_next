@@ -9,11 +9,9 @@
 //! - **Decoded models only:** `CollisionStore` is populated exclusively from decoded `.cem`/glTF
 //!   models in the model cache's store (ee_render `model_cache.rs`) and freed individually when its node goes. Persistent
 //!   models outlive a single game, so `World::clear` does not clear `CollisionStore`.
-//! - **Procedural models:** Models built in Rust (ee_render `built_models.rs`)
-//!   (volcano, farm ground/stalks, earthquake, weather rain/snow, sky/cloud/star layers, selection and
-//!   area-effect rings, static shadow quad, horizontal effect plane, editor `"Unit Direction Model"`)
-//!   are visual-only renderer meshes and are never attached to a unit's `UnitPhysicalModel` or to an
-//!   `EEUnitPicker` entry (enforced via `debug_assert!` in `units_scaled_walk` and `pick_walk`).
+//! - **Procedural models:** The farm attaches its ground with a crop sub-model for shot
+//!   intersections. The renderer refreshes these entries when the geometry changes and
+//!   removes them when it releases the generated models. Other generated meshes are visual only.
 //! - **No runtime mutation propagation:** Runtime mutations to a renderer `GEModel` (such as
 //!   `set_transform(Internal)` or direct vertex writes) do **not** propagate to `CollisionStore`.
 
@@ -112,6 +110,11 @@ impl Clone for CollisionStore {
 impl CollisionStore {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Collision IDs are local to a registry, even when their index and generation match.
+    pub fn shares_storage(&self, other: &Self) -> bool {
+        std::sync::Arc::ptr_eq(&self.inner, &other.inner)
     }
 
     /// Returns an `O(1)` shared handle to this store so callers (such as unit picking) can release
@@ -355,8 +358,8 @@ pub fn units_scaled_walk(
         store,
         &this,
         &b.location,
-        b.collision_model,
-        b.frame,
+        b.built_volumes.map_or(b.collision_model, |v| v.collision_model),
+        if b.built_volumes.is_some() { 0 } else { b.frame },
         &l,
         line.is_some(),
         lod,
@@ -408,6 +411,28 @@ mod tests {
             ],
             sub_models,
         }
+    }
+
+    #[test]
+    fn projectile_can_hit_generated_farm_before_the_gatherer() {
+        let store = CollisionStore::new();
+        let mut projectile = Unit::new(true);
+        projectile.physical_model.collision_model = store.insert(unit_cube_model(false, vec![]));
+        projectile.physical_model.location.m[2][3] = 3.0;
+        let mut farm = Unit::new(true);
+        farm.physical_model.scale = 2.0;
+        let shot = [0.25, 0.125, 3.0, 0.0, 0.0, -4.0];
+        assert!(!units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
+        let mesh = unit_cube_model(false, vec![]);
+        farm.physical_model.built_volumes = Some(crate::world::unit::ModelVolumes {
+            center: mesh.center,
+            radius: mesh.frames[0].radius,
+            bbox: mesh.frames[0].bbox,
+            collision_model: store.insert(mesh),
+        });
+        assert!(units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
+        farm.physical_model.location.m[0][3] = 10.0;
+        assert!(!units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
     }
 
     #[test]
