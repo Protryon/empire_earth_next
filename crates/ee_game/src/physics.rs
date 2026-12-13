@@ -1382,8 +1382,7 @@ fn tick(p: P) {
         // TEST ONLY: the unit store equals the objects; the world views' check
         unit_store_check(0);
         let ticks = get!(p, mNumTicksDone) as u32;
-        // SAFETY: the live world, on the physics thread
-        ee_sim::world::check::ee_world_view_check(world() as u64, ticks);
+        ee_sim::world::check::ee_world_view_check(ticks);
     }
     if LOADED_SEED_PENDING.swap(false, Ordering::Relaxed) {
         // a loaded game goes on from the saved seed

@@ -1,6 +1,17 @@
 //! Binary simulation capture. The recording belongs to the world and can span games.
 //! One stream lock protects the writer and the filters for each thread. No caller may
 //! perform a simulation callback or emit another record while holding that lock.
+//!
+//! Prefer `world.recording` while a World is borrowed (player state, decision
+//! sweeps, formations and path scopes). Across host callbacks carry an active
+//! recording or a bound `capture_record::Record`, never a World or stream guard.
+//!
+//! Remaining migration boundaries are the driver controls below and callers
+//! without a World argument. These include the legacy Record constructor,
+//! technology and economy hosts, placement callbacks, geometry, combat,
+//! scenario and unit probes. They still acquire a session from game_hooks.
+//! Pass the caller's recording through those interfaces as owners become
+//! available. Re-borrowing World here would break callbacks inside world reads.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -80,6 +91,7 @@ struct CaptureStream<W> {
     placement: crate::cp::place_capture::Scopes,
     decision_tables_done: bool,
     economy: crate::units::player_econ::EconCapture,
+    combat: [crate::combat::capture_fold::Folder; 6],
 }
 
 impl<W> CaptureStream<W> {
@@ -90,6 +102,7 @@ impl<W> CaptureStream<W> {
             placement: Default::default(),
             decision_tables_done: false,
             economy: Default::default(),
+            combat: crate::combat::capture_fold::folders(),
         }
     }
 
@@ -115,6 +128,21 @@ impl Recording {
 
     pub(crate) fn with_placement<R>(&self, f: impl FnOnce(&mut crate::cp::place_capture::Scopes) -> R) -> Option<R> {
         self.with_stream(|s| f(&mut s.placement))
+    }
+
+    pub(crate) fn fold_combat(&self, which: crate::combat::capture_fold::Batch, data: &[u8]) {
+        self.with_stream(|s| {
+            let folder = &mut s.combat[which as usize];
+            folder.add(data, s.filters.keeps(folder.tag, current().id()), &mut s.writer);
+        });
+    }
+
+    pub(crate) fn flush_combat(&self) {
+        self.with_stream(|s| {
+            for folder in &mut s.combat {
+                folder.flush(s.filters.keeps(folder.tag, current().id()), &mut s.writer);
+            }
+        });
     }
 
     pub(crate) fn claim_decision_tables(&self) -> bool {
@@ -197,6 +225,84 @@ pub fn ee_app_capture_flush() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Use the real writer without changing EE_SIM_CAPTURE for other threads.
+    fn recorded(run: impl FnOnce(&Arc<Recording>)) -> Vec<u8> {
+        let name = format!("ee-sim-capture-{}-{:?}", std::process::id(), current().id());
+        let path = std::env::temp_dir().join(name);
+        let writer = BufWriter::new(File::create_new(&path).unwrap());
+        let stream = OnceLock::from(Some(Mutex::new(CaptureStream::new(writer))));
+        let owner = Arc::new(Recording { stream });
+        run(&owner);
+        owner.flush();
+        drop(owner);
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(path).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn records_keep_their_session_and_apply_filters_at_commit() {
+        use crate::app::capture_record::Record;
+        let bytes = recorded(move |owner| {
+            let mut outer = Record::for_recording(1, owner.clone());
+            outer.u32(7);
+            // A nested callback writes first. Holding a record cannot lock the stream.
+            owner.commit(2, b"inner");
+            outer.commit();
+            owner.with_stream(|s| s.filters.set_only(current().id(), &[2]));
+            outer.commit();
+            std::thread::scope(|scope| {
+                scope.spawn(|| outer.commit());
+            });
+        });
+        let outer = record_bytes(1, &7u32.to_le_bytes());
+        assert_eq!(bytes, [record_bytes(2, b"inner"), outer.clone(), outer].concat());
+    }
+
+    #[test]
+    fn held_combat_records_never_reach_the_writer() {
+        let bytes = recorded(|owner| {
+            owner.with_stream(|s| s.filters.held = true);
+            owner.fold_combat(crate::combat::capture_fold::Batch::Condition, b"ignored");
+            owner.with_stream(|s| s.filters.held = false);
+            owner.flush_combat();
+        });
+        assert!(bytes.is_empty());
+    }
+
+    #[test]
+    fn player_tick_uses_only_the_borrowed_world() {
+        use crate::app::player_capture::{capture_player_state_in, statistics_digest};
+        use crate::ids::PlayerId;
+        use crate::world::player::Player;
+
+        let id = PlayerId::new(2).unwrap();
+        let mut player = Box::new(Player::new());
+        player.rts.mPlayerID = 2;
+        player.statistics.mEndTime = 31;
+        player.events.events = Some(Box::default());
+        player.saved.mResourceCaps[2] = 73;
+        let stats = statistics_digest(&player.stats_store, 31);
+        let events = player.events.events.as_ref().unwrap().digest();
+        let mut world = crate::World::new();
+        world.set_player(id, player);
+        let handle = world.player_handle(id);
+        let bytes = recorded(move |owner| {
+            world.recording = owner.clone();
+            capture_player_state_in(&world, handle, 19);
+            world.clear();
+            capture_player_state_in(&world, handle, 20);
+        });
+        assert_eq!(bytes.len(), 88);
+        assert_eq!(&bytes[..4], b"PLST");
+        assert_eq!(&bytes[4..8], &80u32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &2u32.to_le_bytes());
+        assert_eq!(&bytes[12..16], &19u32.to_le_bytes());
+        assert_eq!(&bytes[16..24], &stats.to_le_bytes());
+        assert_eq!(&bytes[24..32], &events.to_le_bytes());
+        assert_eq!(&bytes[48..52], &73u32.to_le_bytes());
+    }
 
     #[test]
     fn decision_tables_are_emitted_once_per_recording_across_games() {

@@ -272,7 +272,7 @@ fn capture_op(code: i32, unit: u64, a: &mut EeCombatGoalArgs) -> Option<i64> {
     if !matches!(code, EE_COMBAT_G_PROJECTILE_CLASS | EE_COMBAT_G_CAPTURE | EE_COMBAT_G_CAPTURE_HEAL_WORK) {
         return None;
     }
-    let fold = |which: u32, words: &[u32]| {
+    let fold = |which: crate::combat::capture_fold::Batch, words: &[u32]| {
         let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
         fold_bytes(which, &bytes);
     };

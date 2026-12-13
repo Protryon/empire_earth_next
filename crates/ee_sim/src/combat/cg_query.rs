@@ -165,7 +165,7 @@ pub trait Queries {
     /// a unit's `mUnitID` (0 for none)
     fn unit_id(&mut self, unit: u64) -> u32;
     /// `ee_combat_capture_fold(which, bytes)`
-    fn fold(&mut self, which: u32, bytes: &[u8]);
+    fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]);
     /// the unit's `mGoalState` and its `mKind` (0, 0 for none)
     fn goal_state(&mut self, unit: u64) -> (u64, u8);
 }
@@ -636,7 +636,7 @@ mod game {
         fn unit_id(&mut self, unit: u64) -> u32 {
             crate::units::unit_geom::with_unit(unit, |u| u.id()).unwrap_or(0)
         }
-        fn fold(&mut self, which: u32, bytes: &[u8]) {
+        fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]) {
             crate::combat::capture_fold::fold(which, bytes)
         }
         fn goal_state(&mut self, unit: u64) -> (u64, u8) {
@@ -817,6 +817,7 @@ mod tests {
         damage: Option<i32>,
         hp: i32,
         captured: Vec<(u32, Vec<u8>)>,
+        folded: Vec<(crate::combat::capture_fold::Batch, Vec<u8>)>,
     }
 
     impl Queries for Mock {
@@ -899,8 +900,8 @@ mod tests {
         fn unit_id(&mut self, unit: u64) -> u32 {
             unit as u32 + 1000
         }
-        fn fold(&mut self, which: u32, bytes: &[u8]) {
-            self.captured.push((which, bytes.to_vec()));
+        fn fold(&mut self, which: crate::combat::capture_fold::Batch, bytes: &[u8]) {
+            self.folded.push((which, bytes.to_vec()));
         }
         fn goal_state(&mut self, unit: u64) -> (u64, u8) {
             (unit + 50, if unit == 1 { 2 } else { 4 })
@@ -1026,7 +1027,7 @@ mod tests {
     fn the_ignored_capture_hashes_the_entries() {
         let mut m = Mock::default();
         capture_ignored(&mut m, 2, 7, 0, 1, 0);
-        let (which, b) = &m.captured[0];
+        let (which, b) = &m.folded[0];
         assert_eq!(*which, crate::combat::capture_fold::EE_COMBAT_FOLD_X_READS);
         let mut hash = 0x811c_9dc5u32;
         for f in [1u32, 2, 3, 4, 5, 6] {

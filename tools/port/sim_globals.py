@@ -158,6 +158,7 @@ INDIRECT = {
     ('world/game_hooks.rs', 'Registration'): 'mutex',
     ('world/game_hooks.rs', 'FallbackWorld'): 'cell',
     ('units/ffi.rs', 'Registry'): 'atomic',
+    ('combat/capture_fold.rs', 'Folder'): 'mutex',
     ('app/capture.rs', 'Filters'): 'atomic',
     ('world/effects.rs', 'Fake'): 'mutex',
 }
@@ -171,7 +172,6 @@ TABLES = {
     'src/ai/switches.rs': {'Switches'},
     'src/ai/units_bind.rs': {'Binding', 'lua_CFunction'},
     'src/host.rs': {'GameHost'},
-    'src/combat/capture_fold.rs': {'Folder'},
     'src/combat/store.rs': {'StoreHost'},
     'examples/combat_replay.rs': {'StoreHost'},
     'src/netmsg/classes.rs': {'MsgClass'},
