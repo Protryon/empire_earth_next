@@ -6,6 +6,10 @@ use std::collections::BTreeMap;
 #[derive(Default)]
 struct Mock {
     record: EeUnitsComplexUnitFields,
+    source: EeUnitsComplexUnitFields,
+    reset_reads: Vec<(usize, bool)>,
+    copies: Vec<(usize, CopyStep)>,
+    upgrades: BTreeMap<u64, UpgradeLimits>,
     edits: Vec<(usize, LifeUpdate)>,
 
     log: Vec<(i32, u64, i64, i64, [f32; 4])>,
@@ -38,6 +42,32 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn copy_step(&mut self, handles: [u64; 2], step: CopyStep) {
+        assert_eq!(handles, [1, 7]);
+        self.copies.push((self.log.len(), step));
+        step.apply(&mut self.record, &self.source);
+    }
+
+    fn upgrade_limits(&mut self, handle: u64) -> UpgradeLimits {
+        self.upgrades.get(&handle).copied().unwrap_or_default()
+    }
+
+    fn reset_defaults(&mut self, unit: u64, has_stats: bool) -> EeUnitsComplexResetIn {
+        assert_eq!(unit, 1);
+        self.reset_reads.push((self.log.len(), has_stats));
+        EeUnitsComplexResetIn { reload_time: if has_stats { 1500 } else { 0 }, garrison_count: 4, ..Default::default() }
+    }
+
+    fn initial_properties(&mut self, unit: u64, class: u64) -> InitialProperties {
+        assert_eq!((unit, class), (1, 50));
+        InitialProperties {
+            cargo_room: 6,
+            collision_radius: 2.25,
+            category: CATEGORY_LAND_CITIZEN as u32,
+            deletable: false,
+        }
+    }
+
     fn update_life(&mut self, unit: u64, change: LifeUpdate) {
         assert_eq!(unit, 1);
         self.edits.push((self.log.len(), change.clone()));
@@ -85,15 +115,14 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         .answer(EE_UNITS_CU_BEHAVIOR, 0, 0, 5);
     copy_from(&mut h, 1, other, 8);
     assert_eq!(h.count(EE_UNITS_CU_COPY_LOCATION), 1);
-    assert!(h.asked(EE_UNITS_CU_COPY_STATE, other, 1));
-    assert!(h.at(EE_UNITS_CU_COPY_LOCATION) < h.at(EE_UNITS_CU_COPY_STATE));
+    assert_eq!(h.copies[1], (h.at(EE_UNITS_CU_COPY_LOCATION) + 1, CopyStep::State { same_size: true }));
     assert!(h.asked(EE_UNITS_CU_SET_UNLOAD_TRANSPORT, 40, 0));
     assert!(h.asked(EE_UNITS_CU_QUEUE_PUSH_GOAL, 41, 0));
     assert!(h.asked(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER, 41, 0));
     assert!(h.asked(EE_UNITS_CU_REPLACE_CARGO_WITH_THIS, 90, other as i64));
-    // the three record copies in order, the first with its input
-    let copies: Vec<i64> = h.log.iter().filter(|e| e.0 == EE_UNITS_CU_COMPLEX_COPY).map(|e| e.2).collect();
-    assert_eq!(copies, [0, 1, 2]);
+    assert_eq!(h.copies[3], (h.at(EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND), CopyStep::Scaled(Default::default())));
+    assert_eq!(h.copies[4], (h.at(EE_UNITS_CU_MOVE_PASSENGERS), CopyStep::Movement));
+    assert_eq!(h.copies[6], (h.at(EE_UNITS_CU_HOME_BASE), CopyStep::Production));
     assert!(h.at(EE_UNITS_CU_MOVE_PASSENGERS) < h.at(EE_UNITS_CU_GOAL_CLONE));
     assert_eq!(h.log.last().map(|e| (e.0, e.1)), Some((EE_UNITS_CU_UNIT_COPY_FROM, 8)));
     // no human: the behaviour is not tested against the table
@@ -101,10 +130,30 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
 }
 
 #[test]
+fn replacement_scales_using_each_upgrade_and_retains_movement_and_home_links() {
+    let mut h = Mock::default().answer(EE_UNITS_CU_UNIT_UPGRADE, 1, 0, 40).answer(EE_UNITS_CU_UNIT_UPGRADE, 7, 0, 41);
+    h.upgrades.insert(40, UpgradeLimits { hit_points: 300, power: 80, flight_time: 30, reload_time: 100 });
+    h.upgrades.insert(41, UpgradeLimits { hit_points: 100, power: 40, flight_time: 90, reload_time: 200 });
+    h.source.mLastHitPoints = 25;
+    h.source.mPower = 10;
+    h.source.mFlightTime = 60;
+    h.source.mReloadTimer = 50;
+    h.source.mHomeBase = Some(crate::ids::UnitId::from_parts(7, 1));
+    h.source.mU0DC.x = 123.5;
+    h.source.mIsDisabled = true;
+    copy_from(&mut h, 1, 7, 8);
+    let dst = &h.record;
+    assert_eq!((dst.mLastHitPoints, dst.mPower, dst.mFlightTime, dst.mReloadTimer), (75, 20, 20, 25));
+    assert_eq!(dst.mHomeBase, h.source.mHomeBase);
+    assert_eq!(dst.mU0DC.x, 123.5);
+    assert!(dst.mIsDisabled);
+}
+
+#[test]
 fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
     let mut h = Mock::default();
     copy_from(&mut h, 1, 7, 8);
-    assert!(h.asked(EE_UNITS_CU_COPY_STATE, 7, 0));
+    assert_eq!(h.copies[1].1, CopyStep::State { same_size: false });
     let ops: Vec<_> = h
         .log
         .iter()
@@ -130,11 +179,12 @@ fn a_humans_copy_drops_harass() {
 
 #[test]
 fn reset_draws_the_heading_and_clears_every_field() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_CU_HAS_CLASS, 0, 0, 1)
-        .answer(EE_UNITS_CU_HAS_PLAYER, 0, 0, 1)
-        .answer(EE_UNITS_CU_RANDOM, 0, 0, bits(0.5))
-        .answer(EE_UNITS_CU_STATS_RELOAD_TIME, 0, 0, 1500);
+    let mut h = Mock::default().answer(EE_UNITS_CU_HAS_CLASS, 0, 0, 1).answer(EE_UNITS_CU_HAS_PLAYER, 0, 0, 1).answer(
+        EE_UNITS_CU_RANDOM,
+        0,
+        0,
+        bits(0.5),
+    );
     reset(&mut h, 1, 4, true);
     assert_eq!(h.count(EE_UNITS_CU_RANDOM), 1);
     assert_eq!(
@@ -147,6 +197,7 @@ fn reset_draws_the_heading_and_clears_every_field() {
                 LifeUpdate::ResetRecord(EeUnitsComplexResetIn {
                     heading: TWO_PI * 0.5,
                     reload_time: 1500,
+                    garrison_count: 4,
                     paid_for: true,
                     ..Default::default()
                 })
@@ -157,14 +208,23 @@ fn reset_draws_the_heading_and_clears_every_field() {
         ]
     );
     assert!(h.asked(EE_UNITS_CU_RESIZE_GOAL_QUEUES, 0, 4));
-    assert!(h.at(EE_UNITS_CU_RANDOM) < h.edits[2].0);
+    assert_eq!(h.reset_reads, [(h.at(EE_UNITS_CU_RANDOM) + 1, true)]);
+    assert_eq!(h.reset_reads[0].0, h.at(EE_UNITS_CU_IS_LAND_BUILDING));
     assert!(h.at(crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR) > h.at(EE_UNITS_CU_RESIZE_GOAL_QUEUES));
     // no random heading: no draw, no class: the default behaviour
     let mut h = Mock::default().answer(EE_UNITS_CU_BEHAVIOR_TABLE, 0, BEHAVIOR_DEFAULT, 9);
     reset(&mut h, 1, 1, false);
     assert_eq!(h.count(EE_UNITS_CU_RANDOM), 0);
-    assert_eq!(h.count(EE_UNITS_CU_STATS_RELOAD_TIME), 0);
+    assert!(h.reset_reads.is_empty());
     assert!(h.asked(EE_UNITS_CU_SET_BEHAVIOR, 9, 0));
+}
+
+#[test]
+fn reset_without_a_player_reads_only_class_defaults() {
+    let mut h = Mock::default().answer(EE_UNITS_CU_HAS_CLASS, 0, 0, 1);
+    reset(&mut h, 1, 1, false);
+    assert_eq!(h.reset_reads, [(h.at(EE_UNITS_CU_HAS_PLAYER) + 1, false)]);
+    assert_eq!((h.record.mGarrisonCount, h.record.mReloadTimer), (4, 0));
 }
 
 #[test]
@@ -172,7 +232,6 @@ fn init_offsets_a_large_units_placement() {
     let mut h = Mock::default()
         .answer(EE_UNITS_CU_TILE_SIZE, 0, 0, 3)
         .answer(EE_UNITS_CU_CLASS_TILE_SIZE_OF, 50, 0, 3)
-        .answer(EE_UNITS_CU_CLASS_CATEGORY_OF, 50, 0, CATEGORY_LAND_CITIZEN)
         .answer(EE_UNITS_CU_UPGRADE_AREA_TEMPLATE, 60, 2, 12)
         .answer(EE_UNITS_CU_CREATE_AREA_EFFECT, 0, 12, 70);
     init(&mut h, 1, 50, 55, 60, 4);
@@ -181,7 +240,10 @@ fn init_offsets_a_large_units_placement() {
     assert!(h.at(EE_UNITS_CU_TRANSFORMATION_COPY) < h.at(EE_UNITS_CU_UNIT_INIT));
     let set = h.log.iter().find(|e| e.0 == crate::units::u12a_small::EE_UNITS_CU_T_PM_SET_LOCATION).unwrap();
     assert_ne!(set.1, 0);
-    assert!(h.asked(EE_UNITS_CU_SET_IS_CITIZEN, 0, 1));
+    assert!(h.record.mIsCitizen);
+    assert!(!h.record.mIsDeletable);
+    assert_eq!((h.record.mCargoRoom, h.record.mCollisionRadius), (6, 2.25));
+    assert_eq!(h.edits.last().unwrap().0, h.at(EE_UNITS_CU_UPGRADE_AREA_TEMPLATE));
     assert!(h.asked(EE_UNITS_CU_AREA_EFFECTS_ADD, 70, 0));
     assert!(h.asked(EE_UNITS_CU_EFFECT_DEREFERENCE, 70, 0));
     let (reset_at, _) = h.edits.iter().find(|(_, edit)| matches!(edit, LifeUpdate::ResetRecord(_))).unwrap();

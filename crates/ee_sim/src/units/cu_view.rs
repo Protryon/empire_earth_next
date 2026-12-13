@@ -119,23 +119,6 @@ impl U {
         0
     }
 
-    /// Copy a field under one arena borrow. Aliased handles already have
-    /// the same value. The assignment must only access the two records.
-    fn copy_from(
-        self,
-        source: U,
-        assign: impl FnOnce(&mut EeUnitsComplexUnitFields, &EeUnitsComplexUnitFields),
-    ) -> i64 {
-        if self.0 != 0 && source.0 != 0 && self.0 != source.0 {
-            rec::with_units_mut(|units| {
-                if let Some((dst, src)) = units.get2_by_handle_mut([self.0, source.0]) {
-                    assign(&mut dst.complex, &src.complex);
-                }
-            });
-        }
-        0
-    }
-
     fn rts(self) -> *mut EeUnitsRtsUnitFields {
         with_unit_mut(self.0, |u| std::ptr::addr_of_mut!(u.rts)).unwrap_or(std::ptr::null_mut())
     }
@@ -374,10 +357,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             });
             0
         }
-        EE_UNITS_CU_COPY_PROJECTILE_START => u.copy_from(o, |dst, src| dst.mProjectileStart = src.mProjectileStart),
-        EE_UNITS_CU_COPY_STATE => u.copy_from(o, |dst, src| copy_state(dst, src, b != 0)),
-        EE_UNITS_CU_COPY_LAST_MAP_POSITION => u.copy_from(o, |dst, src| dst.mLastMapPosition = src.mLastMapPosition),
-        EE_UNITS_CU_COPY_U0DC => u.copy_from(o, |dst, src| dst.mU0DC = src.mU0DC),
         // units round 16 (fork C): the air traffic calls on the unit's player's controller
         EE_UNITS_CU_ATC_REMOVE_AIRPORT => {
             if let Some(c) = player_atc(u.player(), b) {
@@ -1251,7 +1230,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             });
             0
         }
-        EE_UNITS_CU_COPY_BUILD_QUEUE => u.copy_from(o, |dst, src| dst.mBuildQueue.clone_from(&src.mBuildQueue)),
         EE_UNITS_CU_CONTACT_MISSING => i64::from(!with_unit(unit, |u| u.has_contact(a)).unwrap_or(false)),
         EE_UNITS_CU_CONTACT_ADD_HEAD | EE_UNITS_CU_CONTACTS_REMOVE => with_unit_mut(unit, |u| {
             if op == EE_UNITS_CU_CONTACT_ADD_HEAD {
@@ -1294,10 +1272,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_CU_REFRESH_ACTIVE_GOAL => {
             goals::refresh_active_goal(unit);
-            0
-        }
-        EE_UNITS_CU_SET_IS_CITIZEN => {
-            with_unit_mut(unit, |x| x.complex.mIsCitizen = b != 0);
             0
         }
         EE_UNITS_CUM_UNIT_ID => with_unit(unit, |x| long(x.rts.mUnitID as i32)).unwrap_or(0),
@@ -1377,12 +1351,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_INNER_SPHERE => {
             rec::with_unit_class(unit, |_, cls| bits(cls.fields.mInnerCollisionSphere)).unwrap_or(0)
         }
-        EE_UNITS_CU_CLASS_INITIAL_GARRISON => {
-            rec::with_unit_class(unit, |_, cls| long(cls.fields.mInitialGarrisonCount)).unwrap_or(0)
-        }
-        EE_UNITS_CU_CLASS_CLOAKABLE => {
-            rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mIsCloakable)).unwrap_or(0)
-        }
         EE_UNITS_CU_CLASS_FAMILY => rec::with_unit_class(unit, |_, cls| ulong(cls.fields.mFamily)).unwrap_or(0),
         EE_UNITS_CUM_PITCHES => {
             rec::with_unit_class(unit, |_, cls| i64::from(cls.fields.mPitchesWithTerrain)).unwrap_or(0)
@@ -1397,21 +1365,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_CLASS_AI_KIND => with_the_class(|cls| ulong(cls.fields.mAIKind)),
         EE_UNITS_CU_CLASS_TILE_SIZE_OF => with_the_class(|cls| long(cls.fields.mTileSize)),
         EE_UNITS_CU_CLASS_SCALE => with_the_class(|cls| bits(cls.fields.mScale)),
-        EE_UNITS_CU_INIT_CARGO_ROOM => {
-            let cap = with_the_class(|cls| i64::from(cls.fields.mTransportCapacity)) as i32;
-            with_unit_mut(unit, |x| x.complex.mCargoRoom = cap);
-            0
-        }
-        EE_UNITS_CU_INIT_COLLISION_RADIUS => {
-            let r = f32::from_bits(with_the_class(|cls| bits(cls.fields.mInnerCollisionSphere)) as u32);
-            with_unit_mut(unit, |x| x.complex.mCollisionRadius = r);
-            0
-        }
-        EE_UNITS_CU_INIT_DELETABLE => {
-            let del = with_the_class(|cls| i64::from(cls.fields.mIsDeletable)) != 0;
-            with_unit_mut(unit, |x| x.complex.mIsDeletable = del);
-            0
-        }
         // the other unit `a`'s
         EE_UNITS_CU_PART_IS_BUILT => with_unit(a, |x| i64::from(x.complex.mIsBuilt)).unwrap_or(0),
         EE_UNITS_CU_PART_SET_BUILT => {
@@ -1487,10 +1440,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         })
         .unwrap_or(0),
         EE_UNITS_CU_SAME_PLAYER => i64::from(o.player() == u.player()),
-        EE_UNITS_CU_COPY_HEIGHT => u.copy_from(o, |dst, src| dst.mHeight = src.mHeight),
-        EE_UNITS_CU_COPY_HOME_BASE => u.copy_from(o, |dst, src| dst.mHomeBase = src.mHomeBase),
-        EE_UNITS_CU_COPY_CONTAINER => u.copy_from(o, |dst, src| dst.mContainer = src.mContainer),
-        EE_UNITS_CU_COPY_COMMAND => u.copy_from(o, |dst, src| dst.mCommand = src.mCommand),
         // units round 22 (were the C++ host's): the orbitals' and wheels' angles
         EE_UNITS_CU_WHEEL_ANGLE_ZERO => {
             with_unit_mut(unit, |x| x.complex.mWheels[b as usize].angle = 0.0);
@@ -1554,25 +1503,10 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_STATS_AREA_TEMPLATE => {
             long(rec::with_unit_stats(unit, |s| s.mAreaEffectTemplates.get(b as usize).copied()).flatten()?)
         }
-        EE_UNITS_CU_STATS_RELOAD_TIME => long(rec::with_unit_stats(unit, |s| s.mReloadTime).unwrap_or(0)),
-        EE_UNITS_CU_STATS_POWER_REGENERATION => long(rec::with_unit_stats(unit, |s| s.mPowerRegeneration).unwrap_or(0)),
         EE_UNITS_CU_STATS_ATTACK => bits(rec::with_unit_stats(unit, |s| s.mAttack).unwrap_or(0.0)),
         EE_UNITS_CU_STATS_MAX_VELOCITY => bits(rec::with_unit_stats(unit, |s| s.mMaxVelocity).unwrap_or(0.0)),
         EE_UNITS_CUM_MAX_HIT_POINTS => long(rec::with_unit_stats(unit, |s| s.mMaxHitPoints).unwrap_or(0)),
         EE_UNITS_CU_AREA_EFFECT_OF => bits(rec::with_unit_stats(a, |s| s.mAreaEffect).unwrap_or(0.0)),
-        // the class upgrade `a`'s
-        EE_UNITS_CU_UPGRADE_MAX_HIT_POINTS => {
-            long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mMaxHitPoints).unwrap_or(0))
-        }
-        EE_UNITS_CU_UPGRADE_POWER => {
-            long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mPower).unwrap_or(0))
-        }
-        EE_UNITS_CU_UPGRADE_FLIGHT_TIME => {
-            long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mFlightTime).unwrap_or(0))
-        }
-        EE_UNITS_CU_UPGRADE_RELOAD_TIME => {
-            long(crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mReloadTime).unwrap_or(0))
-        }
         EE_UNITS_CU_MODEL_START_FRAME => {
             rec::with_graphic_fields(a, |g| long(g.mStartFrames[b as usize] as i32)).unwrap_or(0)
         }
