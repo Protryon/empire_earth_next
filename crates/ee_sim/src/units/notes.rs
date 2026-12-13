@@ -198,7 +198,9 @@ pub fn host_op(code: i32, first_action: i32, a: i64, b: i64) {
 
 /// `EEUnitUpdateCommit(id)`: after a unit's step
 pub fn ee_units_note_update_commit(id: u32) {
-    with(|d| d.notes.update_commit(id));
+    if noting() {
+        with(|d| d.notes.update_commit(id));
+    }
 }
 
 /// `EEUnitActionScope(id)`: an `ActionChanged` begins
