@@ -116,6 +116,11 @@ pub fn set_forest_next_renewal(h: u64, time: u32) {
     crate::astar::objects::with_forest(h, |f| f.next_renewal = time);
 }
 
+/// The empty-set result is the input point, also used for a retired town.
+pub(crate) fn closest_town_tile(town: u64, point: EePoint) -> EePoint {
+    crate::astar::objects::with_area(town, |_, tiles| tiles.set.closest_point(point)).unwrap_or(point)
+}
+
 /// The area `h`'s tile count (`GetNumTiles`).
 pub fn area_tile_count(h: u64) -> i32 {
     crate::astar::objects::with_area(h, |_, t| t.set.size() as i32).unwrap_or(0)
@@ -1486,6 +1491,40 @@ pub fn read_area_bytes(h: u64, block: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_area_queries_follow_the_town_and_herd_lifetimes() {
+        use crate::astar::{cm_host, cm_io, hull::EeHullPoint, objects};
+
+        let town = objects::new_town_storage(0);
+        let herd = objects::new_herd(9);
+        let query = EePoint { x: 2, y: 1 };
+        assert_eq!(closest_town_tile(town, query), query);
+        objects::with_area(town, |area, tiles| {
+            area.set_hull(&[
+                EeHullPoint::new(0, 0),
+                EeHullPoint::new(4, 0),
+                EeHullPoint::new(4, 4),
+                EeHullPoint::new(0, 4),
+            ]);
+            tiles.set.insert_all(&[EePoint { x: 1, y: 1 }, EePoint { x: 3, y: 1 }, EePoint { x: 8, y: 8 }]);
+        })
+        .unwrap();
+        objects::with_area(herd, |_, tiles| tiles.set.insert(query)).unwrap();
+
+        assert_eq!(cm_io::area_tile_count(town), 3);
+        assert_eq!(cm_io::area_tile_count(herd), 1);
+        assert!(cm_host::contains(town, 1, 1));
+        assert!(!cm_host::contains(town, 2, 1)); // inside the hull, absent from the set
+        assert!(!cm_host::contains(town, 8, 8)); // present in the set, outside the hull
+        assert_eq!(closest_town_tile(town, query), EePoint { x: 3, y: 1 });
+
+        objects::delete_town_storage(town);
+        objects::delete_herd_storage(herd);
+        assert!(!cm_host::contains(town, 1, 1));
+        assert_eq!(cm_io::area_tile_count(herd), 0);
+        assert_eq!(closest_town_tile(town, query), query);
+    }
 
     fn set() -> EeSparseArray {
         EeSparseArray::default()
