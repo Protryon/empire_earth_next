@@ -123,16 +123,15 @@ fn alloc_record(kind: u8, can_send_when_out: bool) -> P {
     })) as P
 }
 
-/// `new EEMRecord(data)`, the factory's: the type at `data[1]`, no send flag, then the import.
-///
-/// # Safety
-/// `data` holds a received game message.
-pub unsafe fn new_record_from(data: *mut u8) -> P {
-    verify(!data.is_null(), 205);
-    let m = alloc_record(*data.add(1), false);
-    let class = ee_netmsg_record_class(message_type(m));
-    let received = crate::lle::nemsg::Received(data);
-    let imported = ee_sim::netmsg::ffi::import(class, &received);
+/// Import from the actual received bytes. Allocate only after all spans check out.
+pub(super) fn new_record_from(data: &[u8]) -> P {
+    let Some(&kind) = data.get(1) else { return 0 };
+    let class = ee_netmsg_record_class(kind);
+    if class == u32::MAX {
+        return 0;
+    }
+    let Ok(imported) = ee_sim::netmsg::ffi::try_import(class, data) else { return 0 };
+    let m = alloc_record(kind, false);
     ee_sim::netmsg::ne_records::set_wire_header(
         super::records::at_head_mut(m, crate::lle::nemsg::TYPE_AT),
         imported.header,
@@ -146,11 +145,11 @@ pub unsafe fn new_record_from(data: *mut u8) -> P {
                 with_record(m, |r| r.record[f.offset as usize..][..wire.len()].copy_from_slice(wire));
             }
             Incoming::Str { offset, len } => {
-                let wire = received.bytes(offset, 4 + len, "string").expect("received string");
+                let wire = data.bytes(offset, 4 + len, "string").expect("received string");
                 with_record(m, |r| r.string.as_record_mut().unwrap().import_bytes(wire));
             }
             Incoming::Records { offset, count } => {
-                let bytes = received.bytes(offset, count * f.size as usize, "list").expect("received list");
+                let bytes = data.bytes(offset, count * f.size as usize, "list").expect("received list");
                 list_assign_slice(m, bytes);
             }
             Incoming::Blob { bytes, .. } => list_assign_slice(m, bytes),
@@ -473,8 +472,11 @@ mod tests {
         let mut wire = nemsg::export_msg_bytes(m);
         assert_eq!(wire.len(), export_size(m) as usize);
         nemsg::release(m);
-        // SAFETY: the complete selection message was encoded above.
-        let copy = unsafe { new_record_from(wire.as_mut_ptr()) };
+        for n in 0..wire.len() {
+            assert_eq!(new_record_from(&wire[..n]), 0);
+        }
+        let copy = new_record_from(&wire);
+        assert_ne!(copy, 0);
         wire.fill(0);
         with_list(copy, |list| assert_eq!(list, [2, 3, 5, 7]));
         nemsg::release(copy);

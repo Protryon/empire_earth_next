@@ -1092,7 +1092,7 @@ impl<H: ServerHost> Server<H> {
         if self.host.server_receive_from(self.server(), &mut buf, &mut size, &mut index) != ERROR_OK {
             return;
         }
-        let m = self.host.msg_from_bytes(Some(&buf));
+        let m = buf.get(..size as usize).map_or(0, |data| self.host.msg_from_bytes(Some(data)));
         if m != 0 {
             self.host.msg_set_slot(m, true, index as u8);
             self.record(m);

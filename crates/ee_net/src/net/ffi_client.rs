@@ -37,8 +37,6 @@ pub enum EeNetClOp {
     MsgGet = 20,
     MsgNew = 21,
     MsgAddInput = 22,
-    MsgExportNew = 23,
-    BytesFree = 24,
     FsWrite = 25,
     FsClose = 26,
     FsDelete = 27,
@@ -300,7 +298,7 @@ impl ClientHost for ClFfiHost {
         self.call(EeNetClOp::MsgNew, message_type as usize, p, values.len(), 0) as Msg
     }
     fn msg_import(&self, data: &[u8]) -> Msg {
-        self.call(EeNetClOp::MsgImport, data.as_ptr() as usize, 0, 0, 0) as Msg
+        self.call(EeNetClOp::MsgImport, data.as_ptr() as usize, data.len(), 0, 0) as Msg
     }
     fn msg_add_input(&self, response: Msg, input: Msg) -> i32 {
         self.call(EeNetClOp::MsgAddInput, response, input, 0, 0) as i32

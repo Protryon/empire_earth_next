@@ -65,10 +65,6 @@ pub enum EeNetSvOp {
     MsgAddInput = 21,
     /// a message, an id: SetSendToAllAndWaitMessageID
     MsgSetS2awId = 22,
-    /// a message, an unsigned char** data, an unsigned long* size: ExportMessage (the buffer new[])
-    MsgExportNew = 23,
-    /// a buffer: delete[]
-    BytesFree = 24,
     /// slot, booted, exiting: BootPlayer
     BootPlayer = 25,
     /// -> ServerSlot28()

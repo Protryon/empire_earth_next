@@ -723,7 +723,9 @@ impl<H: ClientHost> Client<H> {
                         loop {
                             let r = self.host.conn_receive(c, &mut buffer, &mut length);
                             if r == ERROR_OK {
-                                let m = self.host.msg_from_bytes(Some(&buffer));
+                                let m = buffer
+                                    .get(..length as usize)
+                                    .map_or(0, |data| self.host.msg_from_bytes(Some(data)));
                                 if m != 0 {
                                     let _g = self.incoming_lock.lock();
                                     self.with_incoming(|q| q.push_back(m));
@@ -775,6 +777,9 @@ impl<H: ClientHost> Client<H> {
                         let x = self.host.msg_import(&xfer_buffer);
                         xfer_buffer = Vec::new();
                         xfer_received = 0;
+                        if x == 0 {
+                            continue;
+                        }
                         match self.host.msg_get(x, XFER_ID) as u8 {
                             0 => {
                                 let data = self.host.msg_get(x, XFER_DATA);

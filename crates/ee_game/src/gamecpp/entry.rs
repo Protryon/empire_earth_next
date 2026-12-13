@@ -9,7 +9,7 @@
 
 #![allow(clippy::unnecessary_cast, non_snake_case)]
 
-use std::ffi::{c_void, CStr, CString};
+use std::ffi::{CStr, CString};
 
 use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use ee_base::fs::CppFile;
@@ -268,10 +268,6 @@ pub fn entry_scan_long(text: &[u8], previous: i32) -> i32 {
 /// The game version's suffix: the checksum's low 13 bits (`".%04ld"`).
 pub fn entry_version_suffix(checksum: u32) -> String {
     format!(".{:04}", checksum & 0x1fff)
-}
-
-pub(crate) unsafe fn build_ee_msg(memory: *mut u8) -> *mut c_void {
-    super::msg_objs::ee_gamecpp_msg_build(memory.cast())
 }
 
 /// The checksum of the start-up directory's files of a pattern (one EEGetFileChecksum).

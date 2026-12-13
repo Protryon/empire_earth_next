@@ -3,7 +3,7 @@
 //! of the in-memory representation.
 
 use super::nemsg;
-use ee_sim::netmsg::ffi::{Incoming, Input, Member, Outgoing, Source};
+use ee_sim::netmsg::ffi::{Incoming, Input, Member, Outgoing};
 use ee_sim::netmsg::ne_records::{
     ee_netmsg_ne_field, ee_netmsg_ne_type, EeNetMsgNeField, EE_NETMSG_NE_FIELD_BOOL, EE_NETMSG_NE_FIELD_INPUTS,
     EE_NETMSG_NE_FIELD_INTEGER, EE_NETMSG_NE_FIELD_NONE, EE_NETMSG_NE_FIELD_STRING, EE_NETMSG_NE_NONE,
@@ -74,14 +74,16 @@ pub(super) unsafe fn free(m: usize) {
     drop(Box::from_raw(m as *mut EeNeRecordObj));
 }
 
-/// # Safety
-/// The caller supplies a complete received message of an engine type.
-pub unsafe fn new_from(data: *mut u8) -> usize {
-    verify(!data.is_null(), c"inPayloadPointer != NULL");
-    let t = *data.add(1);
+/// Build an engine record from a received packet or the remaining part of a tick.
+pub fn build(data: &[u8]) -> usize {
+    let Some(&t) = data.get(1) else { return 0 };
+    let class = ee_netmsg_ne_type(t).class_id;
+    if class == u32::MAX {
+        verify_at(false, 227, c"\"Undefined message type\" == NULL");
+        return 0;
+    }
+    let Ok(imported) = ee_sim::netmsg::ffi::try_import(class, data) else { return 0 };
     let mut r = Box::new(EeNeRecordObj::new(t));
-    let received = nemsg::Received(data);
-    let imported = ee_sim::netmsg::ffi::import(ee_netmsg_ne_type(t).class_id, &received);
     [r.reserved, r.message_type, r.for_specific_slot, r.originating_slot] = imported.header;
     for (i, member) in imported.members.iter().enumerate() {
         let f = field(t, i as u32);
@@ -90,20 +92,28 @@ pub unsafe fn new_from(data: *mut u8) -> usize {
                 r.record[f.offset as usize..][..wire.len()].copy_from_slice(wire);
             }
             Incoming::Str { offset, len } if f.kind == EE_NETMSG_NE_FIELD_STRING => {
-                let wire = received.bytes(offset, 4 + len, "string").expect("received string");
+                let wire = &data[offset..][..4 + len];
                 r.strings[f.offset as usize].as_record_mut().unwrap().import_bytes(wire);
             }
             Incoming::Inputs { offset, count } => {
-                let at = data.wrapping_add(offset);
-                let mut each = |from: usize| -> u32 {
-                    let input = nemsg::convert_memory(at.wrapping_add(from)) as usize;
+                let mut rest = &data[offset + 1..];
+                for _ in 0..count {
+                    // The original walk never advances past an unknown input.
+                    // Keep the inputs before it, but reject a truncated header.
+                    if rest.len() < 4 {
+                        return 0;
+                    }
+                    if !matches!(rest[1],0x20..=0x3c|0x41..=0xfd) {
+                        break;
+                    }
+                    let input = nemsg::convert_memory(rest);
                     if input == 0 {
                         return 0;
                     }
                     r.player_inputs.push(input);
-                    nemsg::export_size(input)
-                };
-                ee_sim::netmsg::ffi::inputs_import(count as u8, &mut each);
+                    let Some(tail) = rest.get(nemsg::export_size(input) as usize..) else { return 0 };
+                    rest = tail;
+                }
             }
             _ => {}
         }
@@ -295,18 +305,6 @@ pub fn export_size(record: usize) -> u32 {
     with_outgoing(record, false, ee_sim::netmsg::ffi::export_size)
 }
 
-/// `BuildNEMessage`: a record for an engine type, else the verify (NULL).
-///
-/// # Safety
-/// `data` holds a received message.
-pub unsafe fn build(data: *mut u8) -> usize {
-    if ee_netmsg_ne_type(*data.add(1)).class_id != u32::MAX {
-        return new_from(data);
-    }
-    verify_at(false, 227, c"\"Undefined message type\" == NULL");
-    0
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,17 +327,37 @@ mod tests {
             if (0..ty.wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS) {
                 assert_eq!(add_player_input(m, new_filled(0x22, &[1, 42], &[b"one", b"two"])), OK);
             }
-            let mut wire = nemsg::export_msg_bytes(m);
+            let wire = nemsg::export_msg_bytes(m);
             assert_eq!(wire.len(), export_size(m) as usize);
             assert_eq!(&wire[..4], &[0, t, 3, 4]);
             nemsg::release(m);
-            // SAFETY: wire is the complete output of the matching codec, including nested inputs.
-            let copy = unsafe { build(wire.as_mut_ptr()) };
+            for len in 0..wire.len() {
+                assert_eq!(build(&wire[..len]), 0, "type {t:#x} length {len}");
+            }
+            let copy = build(&wire);
+            assert_ne!(copy, 0);
             assert_eq!(nemsg::export_msg_bytes(copy), wire, "type {t:#x}");
             nemsg::release(copy);
             checked += 1;
         }
         assert_eq!(checked, 28);
+    }
+
+    #[test]
+    fn unknown_input_preserves_the_preceding_inputs_only() {
+        let tick = new_filled(0x26, &[], &[]);
+        let mut wire = nemsg::export_msg_bytes(tick);
+        nemsg::release(tick);
+        *wire.last_mut().unwrap() = 3;
+        let known = [0, 0x21, 0xff, 0xff];
+        wire.extend_from_slice(&known);
+        wire.extend_from_slice(&[0, 0xfe, 0, 0]);
+        wire.extend_from_slice(&known);
+        let rebuilt = build(&wire);
+        assert_ne!(rebuilt, 0);
+        assert_eq!(input_count(rebuilt), 1);
+        assert_eq!(nemsg::export_msg_bytes(input_at(rebuilt, 0)), known);
+        nemsg::release(rebuilt);
     }
 
     #[test]

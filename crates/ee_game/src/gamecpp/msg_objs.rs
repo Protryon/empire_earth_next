@@ -34,26 +34,17 @@ fn verify(line: u32, expression: &std::ffi::CStr) {
     ee_base::error::verify_bytes(b"C:\\EEX\\Empire Earth\\Communications\\EEMessage.cpp", line, expression.to_bytes());
 }
 
-/// EEMessage::BuildEEMessage: the game message object of a received buffer from its type byte (a record; NULL and
-/// an assert for an unknown type), then the capture's NMIM record (TEST ONLY).
-///
-/// # Safety
-/// `memory` is a received message buffer (its type at byte 1).
-pub unsafe fn ee_gamecpp_msg_build(memory: *mut c_void) -> *mut c_void {
-    let m = memory as P;
-    let kind = *(memory as *const u8).add(1);
-    if m == 0 {
-        verify(841, c"p != 0");
-    }
+/// Build a game message and capture the original bytes during replay tracing.
+pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
+    let Some(&kind) = memory.get(1) else { return 0 };
     let message = if builds_record(ee_netmsg_record_class(kind), ee_netmsg_class_of_type(kind)) {
-        super::mrecord::new_record_from(memory as *mut u8)
+        super::mrecord::new_record_from(memory)
     } else {
         verify(1275, c"\"Undefined message type\" == NULL");
         0
     };
-    // TEST ONLY: NMIM
-    super::msg_capture::ee_gamecpp_msgcap_import(message as *mut c_void, memory as *const u8);
-    message as *mut c_void
+    super::msg_capture::ee_gamecpp_msgcap_import(message, memory);
+    message
 }
 
 /// EENewSelectUnits: the local player's units of a type in the rectangle picked and stored compressed (the count,
