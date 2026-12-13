@@ -1,5 +1,51 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Thirteenth burndown checkpoint
+
+At `af014630e`, Linux reported **53 distinct unsafe locations in 36 files**.
+Batch 13 removed 13 locations, including two in screens. Nine files reached
+zero. See the [per-file inventory](ee-game-unsafe-by-file.csv).
+
+| Measure | Winit | Batch 12 | Batch 13 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 80 | 67 |
+| Distinct compiler locations | 1,366 | 66 | 53 |
+| Locations in `screens/` | 1,055 | 5 | 3 |
+| Compiler reports | 3,154 | 66 | 53 |
+| Global World access sites | 262 | 231 | 231 |
+
+The source census counted 58 blocks, three functions, one implementation
+and five other matches. There were 85 `repr(C)` declarations and 2,975
+textual unsafe occurrences across the workspace.
+
+### What changed
+
+Campaign objects and queued messages have owned storage. The texture
+manager and minimap no longer depend on raw global pointers. The generic
+C string helper is gone. Typed window events retain their native layout.
+Random trace callbacks run after releasing the callback lock, so a trace
+can disable itself. The options menu releases its pause action after
+posting it.
+
+### Verification of the thirteenth batch
+
+Linux passed 7,559 tests with eight ignored, strict Clippy, rustfmt,
+both release builds, the safety ratchet and classification of 63 callbacks.
+Neither binary emitted unsafe diagnostics. Windows cross-Clippy passed
+eight crates in both configurations with the Lua override.
+
+The first iced tour timed out waiting for the initial box selection press
+in the HUD. The same executable passed all four dedicated selection
+checks, including Shift and deletion before release. On the full retry
+the press registered in 5 ms and all 70 milestones across 26 forms and
+90 clicks passed. The original timeout remains unexplained. Relative to
+Batch 12, 34 of 70 iced and 14 of 26 editor frames matched byte for byte.
+Nineteen changed iced frames differed by at most one channel value.
+
+The gameplay tour, AI match, LAN game, editor and campaign reopen passed.
+The editor replay matched 9,358 lines. Seed 2 matched all 106 simulation
+and three effects references. Four streams lacked references.
+
 ## Twelfth burndown checkpoint
 
 At `cf1d66929`, the Linux compiler reported **66 distinct unsafe locations
