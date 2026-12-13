@@ -746,9 +746,9 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             {
                 let a = ga_obj(r);
                 let vals = [i64::from(iv(1) != 0), crate::gamecpp::globals::get!(gBinaryChecksum) as i64];
-                let strs: [*const c_char; 2] = [
-                    (*(addr_of!(crate::gamecpp::global_objects::gGameVersion) as *const EeUWideStringObj)).string(),
-                    (*a).player_name.string(),
+                let strs = [
+                    (*(addr_of!(crate::gamecpp::global_objects::gGameVersion) as *const EeUWideStringObj)).bytes(),
+                    (*a).player_name.bytes(),
                 ];
                 crate::lle::netrecord::new_filled(
                     ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,

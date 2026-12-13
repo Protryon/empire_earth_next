@@ -146,7 +146,7 @@ pub(crate) fn version_matches(version: P) -> bool {
 
 /// `&request->GetString(index)` (an engine record's string member).
 pub(crate) fn record_string(record: P, index: u32) -> P {
-    crate::lle::netrecord::string(&mut crate::lle::netrecord::Native, record, index)
+    crate::lle::netrecord::string(record, index)
 }
 
 /// `new NEMRecord(kNetMessageClientConnectionRequestResponse, {error, second, first, the current CT},
@@ -156,8 +156,7 @@ pub(crate) fn new_connection_response(server: P, error: i64, first: i64, second:
     let values = [error as i32 as u32, second as u8 as u32, first as u8 as u32, ct];
     let m = crate::lle::nemsg::make_fixed(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
-        values.as_ptr(),
-        values.len(),
+        &values,
     );
     wstr::assign(record_string(m, 4), &game_version());
     m

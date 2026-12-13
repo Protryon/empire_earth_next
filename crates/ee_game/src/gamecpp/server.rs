@@ -386,14 +386,13 @@ fn send(f: P, v: &[i64; 8]) -> i64 {
         // new NEMRecord(kNetMessagePhysicsTick, {the five members})
         EE_NETMSG_SESS_SEND_PHYSICS_TICK => {
             let values = [v[1] as u32, v[2] as u32, v[3] as u32, v[4] as u32, v[5] as u32];
-            crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, values.as_ptr(), values.len())
-                as i64
+            crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePhysicsTick as u8, &values) as i64
         }
         // ProcessLocalUserInput(new NEMRecord(kNetMessagePlayerConnectionCheckResponse, {id}), kSlotNone)
         _ => {
             let id = v[1] as u32;
             let response =
-                crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &id, 1);
+                crate::lle::nemsg::make_fixed(NEMessageID::kNetMessagePlayerConnectionCheckResponse as u8, &[id]);
             net::net(comms_of(f) as *const c_void).local_input(response as *mut c_void, 0xff);
             0
         }
@@ -407,9 +406,7 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_MSG_ORIGIN => i64::from(crate::lle::nemsg::originating_slot(m as P)),
         EE_NETMSG_SESS_MSG_FOR_SLOT => i64::from(crate::lle::nemsg::for_specific_slot(m as P)),
         // NEMRecord::Value(member)
-        EE_NETMSG_SESS_MSG_NE_VALUE => {
-            crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, m as usize, v[2] as u32) as i64
-        }
+        EE_NETMSG_SESS_MSG_NE_VALUE => crate::lle::netrecord::value(m as usize, v[2] as u32) as i64,
         EE_NETMSG_SESS_MSG_RECORD => {
             // memcpy(out, the game record's mRecord, its size)
             super::copy_nonoverlapping(
@@ -424,9 +421,7 @@ fn message(f: P, v: &[i64; 8]) -> i64 {
             // GetPlayerInput(index, out): out set when it is found
             let mut input = 0usize;
             let index = v[2] as u32;
-            if crate::lle::netrecord::player_input(&mut crate::lle::netrecord::Native, m as usize, index, &mut input)
-                != 0
-            {
+            if crate::lle::netrecord::player_input(m as usize, index, &mut input) != 0 {
                 input = 0;
             }
             input as i64
@@ -765,7 +760,7 @@ fn start(v: &[i64; 8]) {
         // the offset start time, the physics' draw, the protocol's status
         let mut protocol: P = 0;
         // gWorld.mStartTime = the start message's first member
-        let start = crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, v[1] as usize, 0) as u32;
+        let start = crate::lle::netrecord::value(v[1] as usize, 0) as u32;
         crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mStartTime = start as i32;
         // gPhysics->GetRandom(0L, 0x7fffffffL) (a draw)
         #[cfg(not(test))]

@@ -425,12 +425,12 @@ pub fn take_connection_request(server: P, request: P) {
         r.mIsReady = false;
     }
     let origin = i64::from(crate::lle::nemsg::originating_slot(request));
-    let behind_firewall = crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, request, 0) != 0;
+    let behind_firewall = crate::lle::netrecord::value(request, 0) != 0;
     sd::firewall_insert(origin as u8, behind_firewall);
     let version = WStr::new();
     wstr::assign_from(version.0, sd::record_string(request, 1));
     // the request's fourth member, the binary checksum
-    let checksum = crate::lle::netrecord::value(&mut crate::lle::netrecord::Native, request as usize, 3) as u32 as i64;
+    let checksum = crate::lle::netrecord::value(request as usize, 3) as u32 as i64;
     session_call(
         server as *mut c_void,
         true,
@@ -530,11 +530,7 @@ fn server_xfer_status(server: P, slot: u8, percent: u8, xfer_id: u32, status: u8
     let player = lobby_slot(slot) as i64;
     // ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {player, percent, id, status}), kSlotNone)
     let values = [player as u8 as u32, percent as u32, xfer_id, status as u32];
-    let message = crate::lle::nemsg::make_fixed(
-        ee_net::msgid::NEMessageID::kNetMessageXferStatus as u8,
-        values.as_ptr(),
-        values.len(),
-    );
+    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageXferStatus as u8, &values);
     super::net::net(s as *const c_void).local_input(message as *mut c_void, 0xff);
 }
 

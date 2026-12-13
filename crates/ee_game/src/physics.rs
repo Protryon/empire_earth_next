@@ -696,11 +696,7 @@ fn set_game_result(player: P, result: i32) {
 /// `static_cast<NEMRecord*>(m)->Get<T>(index)` of a `size`-byte member, zero-extended (netrecord.rs, the size
 /// verified)
 fn ne_get(m: P, index: u32, size: usize) -> u64 {
-    let at = crate::lle::netrecord::field_at(&mut crate::lle::netrecord::Native, m, index, size);
-    let mut v = [0u8; 8];
-    // SAFETY: the member's `size` bytes
-    unsafe { core::ptr::copy_nonoverlapping(at, v.as_mut_ptr(), size) };
-    u64::from_le_bytes(v)
+    crate::lle::netrecord::integer(m, index, size)
 }
 
 /// A C string the C++ reads for the call.
@@ -1634,8 +1630,7 @@ fn drain_input(p: P) {
                 let values = [tick as u32, checksum as u32];
                 let response = crate::lle::nemsg::make_fixed(
                     ee_net::msgid::NEMessageID::kNetMessageWorldDatabaseChecksumResponse as u8,
-                    values.as_ptr(),
-                    values.len(),
+                    &values,
                 );
                 crate::lle::nemsg::set_originating_slot(response, player_slot(current_player()) as u8);
                 if gc::net::global().is_client() {

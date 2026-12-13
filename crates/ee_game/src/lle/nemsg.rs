@@ -2,17 +2,9 @@
 //! `Network Engine.cpp`, both gone): the calls the engine's server, client, message manager and queues make on a
 //! message (`NEMessage`'s virtuals and members) answered by the message's kind, the type byte's
 //! (`ee_netmsg_message_kind`): an engine message is an `NEMRecord` (netrecord.rs), a game message an `EEMRecord`
-//! (gamecpp mrecord.rs). Game core round 23: the classes have no vtable; every call the C++ made on a message
-//! (`NEMessage`'s members, inline in lle/NEMessage.h) is an export here, answered by the kind, and the last
-//! `Dereference` deletes it by its kind. Only what needs the C++ class stays C++: the objects' construction and
-//! deletion and the byte blocks' `new[]`/`delete[]`, the calls `NEMessage::RegisterKnownMessages` registers
-//! (lle/NEMessage.h `kNECppCalls`), and the game's deletion (`EEMessage::RegisterKnownMessages`). The hosts' cases
-//! are each the statement the C++ host made.
-//!
-//! The objects' layout (lle/NEMessage.h, ee/EEMessage.h): the reference count (a C `unsigned long`, at 0: no
-//! vtable), then `NEMessage`'s four header bytes (type, for-specific slot, originating slot, reserved);
-//! `NEMRecord`'s members at the next pointer boundary (a C++ static_assert pins them); `EEMessage`'s
-//! `mFastSelectionID` and `mCanSendWhenOut` where the ABI puts them after the header (the C++ hands their address).
+//! (gamecpp mrecord.rs). Both share a reference count followed by four header bytes.
+//! The last release destroys the record matching its type. Only the legacy queues
+//! still require a separately allocated export buffer.
 
 use core::ffi::{c_char, c_void};
 
@@ -29,24 +21,13 @@ use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
 pub(crate) const COUNT_AT: usize = 0;
 /// `NEMessage::mType`'s offset, after the count (then `mForSpecificSlot`, `mOriginatingSlot`, `mReserved`).
 pub(crate) const TYPE_AT: usize = COUNT_AT + core::mem::size_of::<u32>();
-/// `NEMRecord::mRecord`'s offset (then `mStrings[2]`, `mPlayerInputs`).
+/// Start of the Rust-owned engine fields after the common header.
 pub(crate) const RECORD_FIELDS_AT: usize = (TYPE_AT + 4 + 7) & !7;
 
-/// `new NEMRecord(data)` (a Rust record, netrecord.rs).
-pub fn make_from(data: *mut u8) -> usize {
-    // SAFETY: received bytes of an engine type
-    unsafe { super::netrecord::new_from(data) }
-}
-
-/// `new NEMRecord(type, values, count)`.
-pub fn make_fixed(message_type: u8, values: *const u32, count: usize) -> usize {
-    // SAFETY: the caller's `count` values
-    let v: Vec<i64> = if count == 0 {
-        Vec::new()
-    } else {
-        unsafe { core::slice::from_raw_parts(values, count) }.iter().map(|&x| i64::from(x)).collect()
-    };
-    super::netrecord::alloc_and_fill(message_type, &v)
+/// Construct an engine message from the caller's fixed fields.
+pub fn make_fixed(message_type: u8, values: &[u32]) -> usize {
+    let v: Vec<_> = values.iter().copied().map(i64::from).collect();
+    super::netrecord::new_filled(message_type, &v, &[])
 }
 
 /// A received message's bytes, trusted as the original's imports trusted them (they take no length).
@@ -86,8 +67,8 @@ struct MessageHeader {
     reserved: u8,
 }
 
-fn header_mut<'a>(m: usize) -> &'a mut MessageHeader {
-    crate::gamecpp::records::at_head_mut(m, 0)
+fn with_header<R>(m: usize, f: impl FnOnce(&mut MessageHeader) -> R) -> R {
+    f(crate::gamecpp::records::at_head_mut(m, 0))
 }
 
 fn byte(m: usize, at: usize) -> u8 {
@@ -96,22 +77,17 @@ fn byte(m: usize, at: usize) -> u8 {
 
 /// `GetType()`.
 pub fn message_type(m: usize) -> u8 {
-    header_mut(m).message_type
-}
-
-/// `SetType(type)`.
-pub fn set_message_type(m: usize, t: u8) {
-    header_mut(m).message_type = t;
+    with_header(m, |h| h.message_type)
 }
 
 /// `GetForSpecificSlot()`.
 pub fn for_specific_slot(m: usize) -> u8 {
-    header_mut(m).for_specific_slot
+    with_header(m, |h| h.for_specific_slot)
 }
 
 /// `GetOriginatingSlot()`.
 pub fn originating_slot(m: usize) -> u8 {
-    header_mut(m).originating_slot
+    with_header(m, |h| h.originating_slot)
 }
 
 fn kind(m: usize) -> u8 {
@@ -120,7 +96,7 @@ fn kind(m: usize) -> u8 {
 
 /// `SetOriginatingSlot(slot)`.
 pub fn set_originating_slot(m: usize, slot: u8) {
-    header_mut(m).originating_slot = slot;
+    with_header(m, |h| h.originating_slot = slot);
 }
 
 /// `EEGameMessageCast(m) != NULL`: a game type's message (an `EEMRecord`).
@@ -130,15 +106,17 @@ pub fn is_game(m: usize) -> bool {
 
 /// `Reference()`.
 pub fn reference(m: usize) {
-    header_mut(m).reference_count += 1;
+    with_header(m, |h| h.reference_count = h.reference_count.checked_add(1).expect("message reference overflow"));
 }
 
 /// `Dereference()`: the last reference deletes it, by its kind (the engine record and the game record are Rust's,
 /// a driver's stand-in game message its registered deletion).
 pub fn release(m: usize) {
-    let h = header_mut(m);
-    h.reference_count -= 1;
-    if h.reference_count != 0 {
+    let remaining = with_header(m, |h| {
+        h.reference_count = h.reference_count.checked_sub(1).expect("message reference underflow");
+        h.reference_count
+    });
+    if remaining != 0 {
         return;
     }
     // SAFETY: the registered deletions, on the message whose last reference this was
@@ -181,7 +159,7 @@ pub fn counts_towards_throttle(m: usize) -> bool {
 /// `GetSendToAllAndWaitMessageID(out)`.
 pub fn s2aw_id(m: usize, out: &mut u32) -> bool {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(&mut super::netrecord::Native, m, out),
+        EE_NETMSG_KIND_ENGINE => super::netrecord::s2aw_id(m, out),
         EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::wait_id(m, out),
         _ => false,
     }
@@ -190,7 +168,7 @@ pub fn s2aw_id(m: usize, out: &mut u32) -> bool {
 /// `SetSendToAllAndWaitMessageID(id)`.
 pub fn set_s2aw_id(m: usize, id: u32) {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::set_s2aw_id(&mut super::netrecord::Native, m, id),
+        EE_NETMSG_KIND_ENGINE => super::netrecord::set_s2aw_id(m, id),
         EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::set_wait_id(m, id),
         _ => {}
     }
@@ -199,7 +177,7 @@ pub fn set_s2aw_id(m: usize, id: u32) {
 /// `IsResponse(other)`.
 pub fn is_response(m: usize, other: usize) -> bool {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::is_response(&mut super::netrecord::Native, m, other),
+        EE_NETMSG_KIND_ENGINE => super::netrecord::is_response(m, other),
         EE_NETMSG_KIND_GAME => crate::gamecpp::mrecord::is_response(m, other),
         _ => false,
     }
@@ -208,17 +186,33 @@ pub fn is_response(m: usize, other: usize) -> bool {
 /// `ExportSize()`.
 pub fn export_size(m: usize) -> u32 {
     match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::export_size(&mut super::netrecord::Native, m),
+        EE_NETMSG_KIND_ENGINE => super::netrecord::export_size(m),
         _ => crate::gamecpp::mrecord::export_size(m),
     }
 }
 
-/// `ExportMessage(out, size)`: a new `new[]` block.
-pub fn export(m: usize, out: &mut *mut u8, size: &mut u32) {
-    match kind(m) {
-        EE_NETMSG_KIND_ENGINE => super::netrecord::export(&mut super::netrecord::Native, m, out, size),
-        _ => crate::gamecpp::mrecord::export(m, out, size),
+fn with_outgoing<R>(m: usize, run: impl FnOnce(u32, &ee_sim::netmsg::ffi::Outgoing<'_>) -> R) -> R {
+    if kind(m) == EE_NETMSG_KIND_ENGINE {
+        super::netrecord::with_outgoing(m, true, run)
+    } else {
+        crate::gamecpp::mrecord::with_outgoing(m, run)
     }
+}
+
+/// The legacy send queue takes ownership of a malloc buffer.
+pub fn export(m: usize, out: &mut *mut u8, size: &mut u32) {
+    with_outgoing(m, |class, msg| {
+        let len = ee_sim::netmsg::ffi::export_size(class, msg) as usize;
+        let data = bytes_new(len);
+        assert!(!data.is_null());
+        // SAFETY: initialize the fresh allocation before lending it to the codec.
+        let bytes = unsafe {
+            data.write_bytes(0, len);
+            core::slice::from_raw_parts_mut(data, len)
+        };
+        *size = ee_sim::netmsg::ffi::export(class, msg, bytes);
+        *out = data;
+    })
 }
 
 /// `GetMessageLabel()`: the type's label (an engine record's or a game record's).
@@ -247,8 +241,7 @@ pub fn execute(m: usize) {
 pub(crate) unsafe fn convert_memory(data: *mut u8) -> *mut c_void {
     super::netrecord::verify_at(!data.is_null(), 31, c"inMemory != NULL");
     match *data.add(1) {
-        #[cfg(not(test))]
-        0x20..=0x3c => super::netrecord::ee_ne_record_build(data),
+        0x20..=0x3c => super::netrecord::build(data) as *mut c_void,
         0x41..=0xfd => crate::gamecpp::entry::build_ee_msg(data),
         _ => std::ptr::null_mut(),
     }
@@ -256,12 +249,12 @@ pub(crate) unsafe fn convert_memory(data: *mut u8) -> *mut c_void {
 
 /// `NEMRecord::Value(i)` of an engine message.
 fn value(m: usize, i: u32) -> usize {
-    super::netrecord::value(&mut super::netrecord::Native, m, i)
+    super::netrecord::value(m, i)
 }
 
 /// `AddPlayerInput(input)`.
 fn add_input(m: usize, input: usize) -> i32 {
-    super::netrecord::add_player_input(&mut super::netrecord::Native, m, input)
+    super::netrecord::add_player_input(m, input)
 }
 
 /// The transfer message's (fixed) size (`NEMRecord::XferExportSize`).
@@ -294,17 +287,19 @@ pub unsafe fn ee_lle_ne_client_host(
         O::MsgCanSendWhilePaused => can_send_while_paused(a) as isize,
         O::MsgIsAvailableToSend => is_available_to_send(a) as isize,
         O::MsgSetOriginatingSlot => {
-            header_mut(a).originating_slot = b as u8;
+            set_originating_slot(a, b as u8);
             0
         }
         O::MsgSetForSpecificSlot => {
-            header_mut(a).for_specific_slot = b as u8;
+            with_header(a, |h| h.for_specific_slot = b as u8);
             0
         }
         O::MsgS2awId => s2aw_id(a, &mut *(b as *mut u32)) as isize,
         O::MsgGet => value(a, b as u32) as isize,
-        O::MsgNew => make_fixed(a as u8, b as *const u32, c) as isize,
-        O::MsgImport => make_from(a as *mut u8) as isize,
+        O::MsgNew => {
+            make_fixed(a as u8, if c == 0 { &[] } else { core::slice::from_raw_parts(b as *const u32, c) }) as isize
+        }
+        O::MsgImport => super::netrecord::new_from(a as *mut u8) as isize,
         O::MsgAddInput => add_input(a, b) as isize,
         O::MsgExportNew => {
             export(a, &mut *(b as *mut *mut u8), &mut *(c as *mut u32));
@@ -347,21 +342,23 @@ pub unsafe fn ee_lle_ne_server_host(
         O::SimMode => ee_base::plat_core::sim::gPlatSimMode.get() as isize,
         O::MsgType => message_type(a) as isize,
         O::MsgSetOriginatingSlot => {
-            header_mut(a).originating_slot = b as u8;
+            set_originating_slot(a, b as u8);
             0
         }
         O::MsgSetForSpecificSlot => {
-            header_mut(a).for_specific_slot = b as u8;
+            with_header(a, |h| h.for_specific_slot = b as u8);
             0
         }
         O::MsgCanSendWhilePaused => can_send_while_paused(a) as isize,
         O::MsgIsAvailableToSend => is_available_to_send(a) as isize,
         O::MsgSlot => originating_slot(a) as isize,
         O::MsgGet => value(a, b as u32) as isize,
-        O::MsgNew => make_fixed(a as u8, b as *const u32, c) as isize,
+        O::MsgNew => {
+            make_fixed(a as u8, if c == 0 { &[] } else { core::slice::from_raw_parts(b as *const u32, c) }) as isize
+        }
         O::MsgTickResponseInput => {
             let mut found = 0usize;
-            let r = super::netrecord::player_input(&mut super::netrecord::Native, a, b as u32, &mut found);
+            let r = super::netrecord::player_input(a, b as u32, &mut found);
             if r == 0 {
                 *(c as *mut usize) = found;
             }
@@ -417,16 +414,16 @@ pub unsafe fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a: usize, b:
                     sent,
                     get(EeNetCommsField::AveragePhysicsUpdateTime) as u16 as u32,
                 ];
-                make_fixed(NEMessageID::kNetMessageCommunicationsTickResponse as u8, values.as_ptr(), values.len())
+                make_fixed(NEMessageID::kNetMessageCommunicationsTickResponse as u8, &values)
             } else {
                 let t = if a == NEMessageID::kNetMessageUnPauseGame as usize {
                     NEMessageID::kNetMessageUnPauseGameResponse
                 } else {
                     NEMessageID::kNetMessagePauseGameResponse
                 };
-                make_fixed(t as u8, &sent, 1)
+                make_fixed(t as u8, &[sent])
             };
-            header_mut(response).originating_slot = NESlot::kSlotServer as u8;
+            set_originating_slot(response, NESlot::kSlotServer as u8);
             response as isize
         }
         O::FileIsOpen => f::file_is_open(a as *mut c_void) as isize,
@@ -461,43 +458,34 @@ pub unsafe fn ee_lle_ne_mm_host(server: *mut c_void, op: EeNetMmOp, a: usize, b:
     }
 }
 
-/// Safe helper: exports `msg` to a `Vec<u8>` and frees the C++ buffer.
+/// Rust callers keep the encoded vector and never transfer it to the send queue.
 pub fn export_msg_bytes(msg: usize) -> Vec<u8> {
-    let mut ptr: *mut u8 = core::ptr::null_mut();
-    let mut size: u32 = 0;
-    // SAFETY: `msg` is a live `NEMessage`.
-    unsafe {
-        export(msg, &mut ptr, &mut size);
-        if ptr.is_null() || size == 0 {
-            if !ptr.is_null() {
-                bytes_delete(ptr);
-            }
-            return Vec::new();
-        }
-        let out = core::slice::from_raw_parts(ptr, size as usize).to_vec();
-        bytes_delete(ptr);
-        out
-    }
+    with_outgoing(msg, |class, m| {
+        let mut bytes = vec![0; ee_sim::netmsg::ffi::export_size(class, m) as usize];
+        let used = ee_sim::netmsg::ffi::export(class, m, &mut bytes);
+        bytes.truncate(used as usize);
+        bytes
+    })
 }
 
-/// Safe helper: copies `data` into `NEMXferMessage`'s data buffer (member 2).
+fn with_xfer_block<R>(msg: usize, f: impl FnOnce(&mut [u8]) -> R) -> R {
+    let t = message_type(msg);
+    assert_eq!(t, NEMessageID::kNetMessageXferMessage as u8);
+    let size = ee_sim::netmsg::ne_records::ee_netmsg_ne_field(t, 2).size;
+    super::netrecord::with_field(msg, (2, size as usize), f)
+}
+
+/// Copy into the transfer block, retaining the padding after a short final chunk.
 pub fn copy_xfer_block(msg: usize, data: &[u8]) {
-    if data.is_empty() {
-        return;
-    }
-    // SAFETY: `msg` is a freshly allocated `NEMXferMessage` with space for `data.len()` bytes.
-    unsafe {
-        let dst = value(msg, 2) as *mut u8;
-        if !dst.is_null() {
-            core::ptr::copy_nonoverlapping(data.as_ptr(), dst, data.len());
-        }
+    if !data.is_empty() {
+        with_xfer_block(msg, |block| block[..data.len()].copy_from_slice(data));
     }
 }
 
-/// Safe helper: reads `(xfer_id, file_size)` from the first 8 bytes of `NEMXferMessage`'s data buffer (member 2).
 pub fn read_xfer_head(msg: usize) -> (u32, u32) {
-    let head: &[u8; 8] = crate::gamecpp::records::at_head_mut(value(msg, 2), 0);
-    (u32::from_le_bytes(head[0..4].try_into().unwrap()), u32::from_le_bytes(head[4..8].try_into().unwrap()))
+    with_xfer_block(msg, |head| {
+        (u32::from_le_bytes(head[0..4].try_into().unwrap()), u32::from_le_bytes(head[4..8].try_into().unwrap()))
+    })
 }
 
 /// The lag simulator's and the recorder's calls out that reach the engine (`QueueHost`, the server's and the
@@ -519,14 +507,12 @@ pub fn queue_host_safe(_ctx: usize, op: EeNetQOp, a: usize, b: usize, c: usize, 
             }
             O::MsgExportSize => export_size(a) as isize,
             O::MsgExport => {
-                let mut data: *mut u8 = core::ptr::null_mut();
-                let mut size: u32 = 0;
-                export(a, &mut data, &mut size);
-                if !data.is_null() {
-                    core::ptr::copy_nonoverlapping(data, b as *mut u8, (size as usize).min(c));
+                let bytes = export_msg_bytes(a);
+                let n = bytes.len().min(c);
+                if n != 0 {
+                    core::ptr::copy_nonoverlapping(bytes.as_ptr(), b as *mut u8, n);
                 }
-                bytes_delete(data);
-                size as isize
+                bytes.len() as isize
             }
             O::MsgFromBytes => convert_memory(a as *mut u8) as isize,
             O::FileCreate => f::file_create(file) as isize,

@@ -63,18 +63,9 @@ fn wide(r: &mut Record, string: P) {
 
 /// The message's ExportMessage bytes as their length and the bytes (an empty export: the length only).
 fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
-    let mut data: *mut u8 = std::ptr::null_mut();
-    let mut size: u32 = 0;
-    // SAFETY: the outs above
-    crate::lle::nemsg::export(m, &mut data, &mut size);
-    r.u32(size as u32);
-    let mut copy = Vec::new();
-    if !data.is_null() {
-        // SAFETY: the export's new[] bytes, freed after the copy
-        copy = super::slice_from_raw(data, size as usize).to_vec();
-        r.bytes(&copy);
-        crate::lle::nemsg::bytes_delete(data);
-    }
+    let copy = crate::lle::nemsg::export_msg_bytes(m);
+    r.u32(copy.len() as u32);
+    r.bytes(&copy);
     copy
 }
 
@@ -89,22 +80,24 @@ fn members(r: &mut Record, m: P) {
         r.u32(u32::MAX);
         return;
     }
-    let (class, msg) = super::mrecord::outgoing(m);
-    for member in msg.members.iter().take(ee_netmsg_import_fields(class) as usize) {
-        match member {
-            Member::Str(text) => {
-                r.u32(text.len() as u32);
-                r.bytes(text);
-                r.u32(exec_mc(McCmd::MbsLen(text.as_ptr())) as u32);
+    let class = super::mrecord::with_outgoing(m, |class, msg| {
+        for member in msg.members.iter().take(ee_netmsg_import_fields(class) as usize) {
+            match member {
+                Member::Str(text) => {
+                    r.u32(text.len() as u32);
+                    r.bytes(text);
+                    r.u32(exec_mc(McCmd::MbsLen(text.as_ptr())) as u32);
+                }
+                Member::Records { size, bytes } => {
+                    r.u32(bytes.len() as u32 / size);
+                    r.bytes(bytes);
+                }
+                Member::Fixed(b) | Member::Blob(b) => r.bytes(b),
+                Member::Inputs(_) => {}
             }
-            Member::Records { size, bytes } => {
-                r.u32(bytes.len() as u32 / size);
-                r.bytes(bytes);
-            }
-            Member::Fixed(b) | Member::Blob(b) => r.bytes(b),
-            Member::Inputs(_) => {}
         }
-    }
+        class
+    });
     if class == EE_NETMSG_SELECT_UNITS {
         // (the record is the game message the type names: EEGameMessageCast's, at the message's address)
         let ids = super::msg_objs::selection_ids(m);
@@ -143,7 +136,7 @@ fn exec_mc(cmd: McCmd) -> usize {
         match cmd {
             McCmd::MbsLen(s) => PlatMbsLen(s) as usize,
             McCmd::MsgBuild(p) => super::msg_objs::ee_gamecpp_msg_build(p.cast()) as usize,
-            McCmd::NetBuild(p) => crate::lle::netrecord::build(&mut crate::lle::netrecord::Native, p),
+            McCmd::NetBuild(p) => crate::lle::netrecord::build(p),
         }
     }
 }
@@ -226,13 +219,11 @@ fn engine_message(r: &mut Record, m: P) {
     for i in 0..ee_netmsg_ne_type(message_type).wire_fields {
         let field = ee_netmsg_ne_field(message_type, i);
         if field.kind == EE_NETMSG_NE_FIELD_STRING {
-            wide(r, crate::lle::netrecord::string(&mut crate::lle::netrecord::Native, m, i));
+            wide(r, crate::lle::netrecord::string(m, i));
         } else if field.kind == EE_NETMSG_NE_FIELD_INPUTS {
             inputs(r, m);
         } else {
-            let record = crate::lle::netrecord::record_block(m) as *const u8;
-            // SAFETY: the record's member, inside its new[] block
-            bytes(r, record.wrapping_add(field.offset as usize), field.size as usize);
+            crate::lle::netrecord::with_field(m, (i, field.size as usize), |b| r.bytes(b));
         }
     }
 }

@@ -91,9 +91,7 @@ pub unsafe fn ee_gamecpp_msg_select_units(rectangle: *const c_void, unit_type: i
 
 /// EESelectUnitsIDs: a box selection's compact buffer (the live record `m`'s list) decoded into unit ids.
 pub(super) fn selection_ids(m: P) -> Vec<i32> {
-    let (data, size) = super::mrecord::list_bytes(m);
-    let size = size as u8 as usize;
-    select_ids(super::slice_from_raw(data, size))
+    super::mrecord::with_list(m, |bytes| select_ids(&bytes[..bytes.len() as u8 as usize]))
 }
 
 // (the farms' sort key and order: ee_sim units uh_body.rs, units round 22)

@@ -418,11 +418,8 @@ pub(crate) fn campaign_load(file: EeScreensShimText) -> bool {
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
     let values = [0u32, get!(gBinaryChecksum)];
-    let m = crate::lle::nemsg::make_fixed(
-        ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
-        values.as_ptr(),
-        values.len(),
-    );
+    let m =
+        crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8, &values);
     wstr::assign(server_direct::record_string(m, 1), &server_direct::game_version());
     let bytes = shim_bytes(name);
     let cut = &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())];

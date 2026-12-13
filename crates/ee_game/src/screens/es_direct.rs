@@ -1704,11 +1704,7 @@ pub fn gv_client_playback() -> bool {
 
 /// `gCommunications->ProcessLocalUserInput(new NEMRecord(kNetMessageClientRequestPause), kSlotNone)`.
 pub fn rc_go_request_pause() {
-    let message = crate::lle::nemsg::make_fixed(
-        ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8,
-        core::ptr::null(),
-        0,
-    );
+    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientRequestPause as u8, &[]);
     net::global().local_input(message as *mut c_void, SLOT_NONE);
 }
 
@@ -1717,8 +1713,7 @@ pub fn rc_le_disconnect() {
     let values = [0u32];
     let message = crate::lle::nemsg::make_fixed(
         ee_net::msgid::NEMessageID::kNetMessageClientDisconnectionNotification as u8,
-        values.as_ptr(),
-        values.len(),
+        &values,
     );
     guaranteed_local(message as *mut c_void);
 }

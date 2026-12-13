@@ -447,7 +447,7 @@ pub fn ee_gamecpp_exit_game() {
                 super::session_objs::remove_player(me as u8, false, false, true);
             } else {
                 let val: u32 = 1;
-                let msg = crate::lle::nemsg::make_fixed(36, &val, 1) as *mut c_void;
+                let msg = crate::lle::nemsg::make_fixed(36, &[val]) as *mut c_void;
                 super::net::global().local_input(msg, 0xff);
             }
         }

@@ -411,13 +411,7 @@ fn civ_upgrades_purchased(m: P) {
 
 /// A message's list as civilization upgrades (`GetList<EECivUpgrade>()`).
 fn civ_upgrades(m: P) -> Vec<u32> {
-    let (bytes, size) = super::mrecord::list_bytes(m);
-    let mut v = vec![0u32; size / std::mem::size_of::<u32>()];
-    if !v.is_empty() {
-        // SAFETY: the record's list bytes, at least v's
-        super::copy_nonoverlapping(bytes, v.as_mut_ptr().cast::<u8>(), v.len() * 4);
-    }
-    v
+    super::mrecord::with_list(m, |bytes| bytes.as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes).collect())
 }
 
 /// The server validates a player's requested civilization upgrades (`EECBRequestUpgrades`: ee_sim tech civ_file.rs
@@ -1045,11 +1039,8 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
             // every human has shown the main screen: the start at the offset time
             let time = ee_base::time::ee_time_get() as i64;
             // new NEMRecord(kNetMessageStartGame, {(unsigned long)time})
-            let message = crate::lle::nemsg::make_fixed(
-                ee_net::msgid::NEMessageID::kNetMessageStartGame as u8,
-                &(time as u32),
-                1,
-            );
+            let message =
+                crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageStartGame as u8, &[(time as u32)]);
             with_host_tail(|t| t.mLoadState = 0);
             super::net::global().local_input(message as *mut c_void, MSG_SLOT_NONE);
             super::net::global().sv_set(EeNetSvSet::GameState, 2);
