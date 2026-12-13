@@ -1088,7 +1088,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
                     let id = c.build_queue_technology(q).unwrap_or(0);
                     let made =
                         if id >= 0 && id < epochs as i64 { None } else { tree.as_ref().and_then(|tr| tr.node(id)) };
-                    if let Some(d) = made.as_ref().and_then(node_data) {
+                    if let Some(d) = made.as_ref().and_then(NodeView::data) {
                         if d.mMakesUnit {
                             *in_production.entry(d.mUnitClass).or_default() += 1;
                         }
