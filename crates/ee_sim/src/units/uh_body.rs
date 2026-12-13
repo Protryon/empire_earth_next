@@ -697,14 +697,7 @@ pub(crate) mod game {
         }
         fn new_load(&mut self, kind: u8, container: u64, units: &mut Vec<u64>, arg: bool) -> u64 {
             crate::units::goal_calls::sort_load_units(units);
-            let goal = crate::units::goal_obj::goal_new(kind, arg);
-            crate::units::goal_obj::invoke_list(
-                goal,
-                crate::units::rust_goal::EE_UNITS_GOAL_NEW_LOAD,
-                (container, 0),
-                units,
-            );
-            goal
+            crate::units::goal_calls::new_load(kind, arg, container, units)
         }
         fn add_load_units(&mut self, goal: u64, units: &[u64]) {
             for &unit in units {

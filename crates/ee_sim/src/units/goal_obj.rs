@@ -507,12 +507,6 @@ pub(crate) fn invoke_io(goal: u64, action: i32, targets: (u64, u64), io: &mut Ee
     dispatch_goal(action, goal, targets, io, EeUnitsGoalContext::default())
 }
 
-/// Runs one body of `goal` with the registered host and a slice-backed `EeUnitsGoalIo::list`.
-pub(crate) fn invoke_list(goal: u64, action: i32, targets: (u64, u64), list: &[u64]) -> i64 {
-    let mut io = EeUnitsGoalIo { list: list.to_vec(), ..Default::default() };
-    dispatch_goal(action, goal, targets, &mut io, EeUnitsGoalContext::default())
-}
-
 /// Deletes `goal` safely: runs its kind's destroy, then removes it from the `Goals` arena.
 pub(crate) fn delete_goal(goal: u64) {
     if goal == 0 {
