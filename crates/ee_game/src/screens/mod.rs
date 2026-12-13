@@ -497,6 +497,7 @@ pub(crate) mod ui14a_direct {
 }
 #[cfg(not(test))]
 pub(crate) mod ui15a_direct;
+mod ui15a_values;
 pub(crate) mod ui_calls;
 #[cfg(not(test))]
 mod ui_calls_ffi;

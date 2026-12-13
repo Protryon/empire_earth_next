@@ -461,14 +461,14 @@ pub fn server_abort_xfer(id: u32) {
 
 // ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)
 
-use crate::screens::form_managers::sci_fields;
+use crate::screens::form_managers::with_sci_fields;
 use crate::screens::hud_fields::EeScreensSciFormFields as SciF;
 use crate::screens::sci_calls::ffi as sci;
 
 /// `EEUISCIFormManager::Get()`'s record over `f`.
 fn with_intro<R>(f: impl FnOnce(&mut SciF) -> R) -> R {
     let m = sci::ee_screens_sci_get();
-    f(sci_fields(m))
+    with_sci_fields(m, f)
 }
 
 /// `->mIsInGame`.
@@ -1321,6 +1321,15 @@ fn campaign_of(m: &CampaignManagerCxx) -> &CampaignCxx {
 fn with_pgs_cfm<R>(f: impl FnOnce(&mut CampaignManagerCxx) -> R) -> R {
     // SAFETY: the slot holds the live manager (tp_pgs_campaign_get set it)
     f(unsafe { &mut *(slots::PGS_CAMPAIGN.get() as *mut CampaignManagerCxx) })
+}
+
+/// Fetch the handle before invoking a campaign operation that may reenter the UI.
+pub(super) fn active_campaign() -> usize {
+    with_cfm(|m| m.mCampaign as usize)
+}
+
+pub(super) fn summary_campaign() -> usize {
+    with_pgs_cfm(|m| m.mCampaign as usize)
 }
 
 /// `*to = *from` (two live `UWideString`s).

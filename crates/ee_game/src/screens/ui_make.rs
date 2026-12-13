@@ -76,8 +76,9 @@ pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
 }
 
 pub(crate) fn uim_delete_wstring(text: usize) {
-    // SAFETY: `text` is NULL or a `UWideString*` allocated by `owned::wstr_new` / `new UWideString`
-    unsafe { ee_render::ge::cppobj::owned::wstr_delete(text) };
+    if text != 0 {
+        crate::gamecpp::str_free(text);
+    }
 }
 
 pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
@@ -130,36 +131,42 @@ pub(crate) unsafe fn drop_form(form: *mut c_void) {
 /// Allocates an `EEUIFMainGame` (`new EEUIFMainGame(manager, *data)`).
 pub(crate) fn new_hud(data: FormSpec) -> usize {
     debug_assert_eq!(data.form_id, crate::iced_ui::FORM_MAIN_GAME);
-    // SAFETY: zeroed fields/objects match C++ value-initialization
-    let form = Box::into_raw(Box::new(unsafe {
-        RustMainGameForm { fields: core::mem::zeroed(), objects: core::mem::zeroed() }
-    }));
+    let mut hud = Box::new(RustMainGameForm {
+        fields: Default::default(),
+        objects: super::main_form_fields::EeScreensMainFormObjects {
+            shortcuts: None,
+            mUnitHack: None,
+            mPoll: None,
+            mScroll: ptr::null_mut(),
+            mMouseClick: ptr::null_mut(),
+            mLasso: ptr::null_mut(),
+            mBuild: ptr::null_mut(),
+            mCalamity: ptr::null_mut(),
+            mBuildWall: super::placement_ffi::ee_screens_wall_new(false),
+            mBuildGate: super::placement_ffi::ee_screens_gate_new(false),
+            mMainGroup: ptr::null_mut(),
+        },
+    });
+    let fields = ptr::from_mut(&mut hud.fields);
+    let form = Box::into_raw(hud);
     world_form::register(ptr::NonNull::new(form).unwrap(), data);
-    // SAFETY: the newly allocated form is live and registered for event binding.
-    unsafe {
-        (*form).objects.mBuildWall = crate::screens::placement_ffi::ee_screens_wall_new(false);
-        (*form).objects.mBuildGate = crate::screens::placement_ffi::ee_screens_gate_new(false);
-        super::main_form_fields::ee_screens_main_form_fields(form.cast(), addr_of_mut!((*form).fields));
-    }
+    super::main_form_fields::ee_screens_main_form_fields(form.cast(), fields);
     super::main_form_ffi::construct(form.cast());
     form as usize
 }
 
 /// Allocates an `EEUIFScenarioEditor` and stores it in `manager->mScenarioEditorForm`.
 pub(crate) fn um_new_editor(manager: usize) {
-    let form =
-        Box::into_raw(Box::new(RustScenarioEditorForm { civ: ee_sim::units::player_civ::EeGameCivFields::default() }));
+    let mut editor = Box::new(RustScenarioEditorForm { civ: Default::default() });
+    crate::civilization::ee_gamecpp_civ_init(ptr::from_mut(&mut editor.civ).cast());
+    let form = Box::into_raw(editor);
     world_form::register(
         ptr::NonNull::new(form).unwrap(),
         FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() },
     );
-    // SAFETY: the new editor record and its owning manager are live.
-    unsafe {
-        (*form).civ.mName = ee_sim::wide_text::WideText::new();
-        crate::civilization::ee_gamecpp_civ_init(addr_of_mut!((*form).civ).cast());
-        crate::screens::editor_form_ffi::construct_editor(form.cast());
-        (*(manager as *mut RustUiManager)).fields.mScenarioEditorForm = form.cast();
-    }
+    super::editor_form_ffi::construct_editor(form.cast());
+    // SAFETY: manager owns this editor and is live through construction.
+    unsafe { (*(manager as *mut RustUiManager)).fields.mScenarioEditorForm = form.cast() };
 }
 
 /// Deletes `manager->GetScenarioEditorForm()`.
@@ -172,8 +179,7 @@ pub(crate) fn um_delete_editor(manager: usize) {
 
 /// Allocate the UI manager and register it before the first form opens.
 pub(crate) fn ui_manager_new() -> *mut c_void {
-    // SAFETY: zeroed fields are initialized by `ee_screens_ui_manager_new`
-    let mgr = Box::into_raw(Box::new(unsafe { RustUiManager { fields: core::mem::zeroed() } }));
+    let mgr = Box::into_raw(Box::new(RustUiManager { fields: Default::default() }));
     // SAFETY: the newly allocated manager is live until ui_manager_delete.
     unsafe {
         super::world_stack::reset();

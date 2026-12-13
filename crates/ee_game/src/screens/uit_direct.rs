@@ -103,16 +103,9 @@ pub(crate) fn um_clear_editor(manager: usize) {
 // ---- the improvement button's members, through its call record (`UPB(call)`), its pointer (`UPBB(button)`) or
 // the status box's control (`SBX(call, ctl)`)
 
-use crate::screens::hud_fields::EeScreensStatusBoxCallObjects as BoxCall;
+use super::hud_direct::BoxCallHead;
 
-// ---- the status button's members (through the form call record's button, `SBRB(rec)`, or its pointer)
-
-use crate::screens::hud_direct::EeScreensFormCallObjects as FormCall;
-
-/// The main game form call record's pointers (`R(rec)`: an `EEUIFMGFormCall`, whose first base they are).
-fn form_call(rec: usize) -> *mut FormCall {
-    ui(rec).cast::<FormCall>()
-}
+use crate::screens::hud_direct::FormCallHead;
 
 // ---- the main game form's (`R(rec)->mForm`, an `EEUIFMainGame*`), its call record's, its actions' (`EEARust`'s
 // record), the mini map's action's, the right-drag command's, the user interface's, the status box call's
@@ -121,21 +114,21 @@ use crate::screens::game_actions::EeScreensGaFields as GaF;
 use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreensMainFormObjects as MfO};
 
 /// `R(rec)->mForm`.
-pub(crate) fn call_form(rec: usize) -> usize {
-    with_call(rec, |c| c.mForm as usize)
+pub(crate) fn call_form(rec: &FormCallHead) -> usize {
+    rec.o.mForm as usize
 }
 
-pub(crate) fn mf_current_group(rec: usize) -> u32 {
+pub(crate) fn mf_current_group(rec: &FormCallHead) -> u32 {
     with_rec!(call_form(rec), MainForm, MfF, |r| r.mCurrentGroup as u32)
 }
-pub(crate) fn mf_picked_clear(rec: usize) {
-    with_call(rec, |c| c.mPicked = core::ptr::null_mut())
+pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
+    rec.o.mPicked = core::ptr::null_mut()
 }
-pub(crate) fn mf_caster_clear(rec: usize) {
-    with_call(rec, |c| c.mCaster = core::ptr::null_mut())
+pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
+    rec.o.mCaster = core::ptr::null_mut()
 }
 /// `MF(rec)->mBuild`'s technology (an `EEABuild`: its `EEARust` record's).
-pub(crate) fn mf_build_tech(rec: usize) -> i64 {
+pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
     let build = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild);
     with_rec_ptr!(build, Action, GaF, |r| r.mTechnology as i64)
 }
@@ -253,13 +246,13 @@ macro_rules! node_data {
 }
 
 /// The call record's picked unit (`R(rec)->mPicked`).
-fn call_picked(rec: usize) -> usize {
-    with_call(rec, |c| c.mPicked as usize)
+fn call_picked(rec: &FormCallHead) -> usize {
+    rec.o.mPicked as usize
 }
 
 /// The status box call's unit (`SBC(call).mUnit`).
-fn box_unit(call: usize) -> usize {
-    status_box_unit(ui(call)) as usize
+fn box_unit(call: &BoxCallHead) -> usize {
+    status_box_unit(call) as usize
 }
 
 pub(crate) fn mg_unit_complex(unit: usize) -> usize {
@@ -286,13 +279,13 @@ pub(crate) fn mg_class_command(unit: usize, index: u32) -> u64 {
 pub(crate) fn sh_unit_name_id(unit: usize) -> i64 {
     with_unit(unit, 0, |u| u.class().map_or(0, |c| c.unit_class().fields.mNameStringID as i64))
 }
-pub(crate) fn mf_picked_is_wall(rec: usize) -> bool {
+pub(crate) fn mf_picked_is_wall(rec: &FormCallHead) -> bool {
     with_unit(call_picked(rec), false, |u| u.class().is_some_and(|c| c.wall()))
 }
-pub(crate) fn mf_picked_tile_x(rec: usize) -> i64 {
+pub(crate) fn mf_picked_tile_x(rec: &FormCallHead) -> i64 {
     with_unit(call_picked(rec), 0, |u| u.tile_xy().0)
 }
-pub(crate) fn mf_picked_tile_y(rec: usize) -> i64 {
+pub(crate) fn mf_picked_tile_y(rec: &FormCallHead) -> i64 {
     with_unit(call_picked(rec), 0, |u| u.tile_xy().1)
 }
 pub(crate) fn mg_complex_built(complex: usize) -> bool {
@@ -305,11 +298,11 @@ pub(crate) fn mg_complex_commandable(complex: usize) -> bool {
 pub(crate) fn sbt_unit_power(unit: usize) -> i64 {
     with_unit(unit, 0, |u| u.power())
 }
-pub(crate) fn sb_gate_locked(call: usize) -> bool {
+pub(crate) fn sb_gate_locked(call: &BoxCallHead) -> bool {
     with_complex(box_unit(call), false, |c| c.complex_fields().mIsLocked)
 }
 /// `mStats->mUnitClass->mArmor[index]` of the status box call's unit (0 past the six).
-pub(crate) fn sb_stats_class_armor(call: usize, index: i64) -> i64 {
+pub(crate) fn sb_stats_class_armor(call: &BoxCallHead, index: i64) -> i64 {
     with_unit(box_unit(call), 0, |u| {
         u.stats().and_then(|s| s.class()).map_or(0, |c| {
             let armor = c.unit_class().fields.mArmor;
@@ -318,7 +311,7 @@ pub(crate) fn sb_stats_class_armor(call: usize, index: i64) -> i64 {
     })
 }
 /// `mStats->mArmor[index]` of the status box call's unit (0 past the six).
-pub(crate) fn sb_stats_armor(call: usize, index: i64) -> f32 {
+pub(crate) fn sb_stats_armor(call: &BoxCallHead, index: i64) -> f32 {
     with_unit(box_unit(call), 0.0, |u| {
         u.stats().map_or(0.0, |s| {
             let armor = s.upgrade().fields.mArmor;
@@ -338,8 +331,8 @@ pub(crate) fn pt_node_makes_unit(node: usize) -> bool {
     node_data!(node, false, mMakesUnit)
 }
 /// `(int64_t)R(rec)->mNode->mData->mCalamity` (an `unsigned long`).
-pub(crate) fn mf_node_calamity(rec: usize) -> i64 {
-    let node = with_call(rec, |c| crate::tech_tree::objects::handle_of(c.mNode));
+pub(crate) fn mf_node_calamity(rec: &FormCallHead) -> i64 {
+    let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
     node_data!(node, 0, mCalamity) as i64
 }
 pub(crate) fn sbt_node_kind(node: usize) -> i64 {
@@ -439,16 +432,16 @@ pub(crate) fn mg_object_id(object: usize) -> i64 {
 }
 
 /// `R(rec)->mMessage` (an `EESMDialogMessage*`).
-fn call_message(rec: usize) -> usize {
-    with_call(rec, |c| c.mMessage as usize)
+fn call_message(rec: &FormCallHead) -> usize {
+    rec.o.mMessage as usize
 }
-pub(crate) fn mf_info_unit_type(rec: usize) -> u32 {
+pub(crate) fn mf_info_unit_type(rec: &FormCallHead) -> u32 {
     ee_sim::ids::ScenarioMessageId::from_raw(call_message(rec) as u64)
         .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mUnitType as u32))
         .unwrap_or(0)
 }
 /// `(int64_t)mDuration` (an `unsigned long`).
-pub(crate) fn mf_info_duration(rec: usize) -> i64 {
+pub(crate) fn mf_info_duration(rec: &FormCallHead) -> i64 {
     ee_sim::ids::ScenarioMessageId::from_raw(call_message(rec) as u64)
         .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mFields.mDuration as i64))
         .unwrap_or(0)
@@ -456,20 +449,14 @@ pub(crate) fn mf_info_duration(rec: usize) -> i64 {
 
 use crate::screens::hud_direct::EeScreensCursorRead as CursorRead;
 
-/// The cursor read state `CR(ctx)` over `f`.
-fn with_cursor<R>(ctx: usize, f: impl FnOnce(&CursorRead) -> R) -> R {
-    // SAFETY: the shim's contract: a live cursor read state
-    f(unsafe { &*ui(ctx).cast::<CursorRead>() })
-}
-
 /// `(int32_t)CR(ctx)->mGroup->mKindFlags` (the selected group's).
-pub(crate) fn cur_flags(ctx: usize) -> i32 {
-    let group = with_cursor(ctx, |c| c.group as u64);
+pub(crate) fn cur_flags(ctx: &CursorRead) -> i32 {
+    let group = ctx.group as u64;
     ee_sim::units::group_obj::kind_flags_of(group)
 }
 /// `CR(ctx)->mTarget->mComplexUnit->mIsDisabled`.
-pub(crate) fn cur_t_disabled(ctx: usize) -> bool {
-    let target = with_cursor(ctx, |c| c.target as usize);
+pub(crate) fn cur_t_disabled(ctx: &CursorRead) -> bool {
+    let target = ctx.target as usize;
     with_complex(target, false, |c| c.complex_fields().mIsDisabled)
 }
 
@@ -547,12 +534,12 @@ pub(crate) fn mg_unit_player(unit: usize) -> usize {
     with_unit(unit, 0, |u| u.player().map_or(0, |p| p.handle() as usize))
 }
 /// `CR(ctx)->mTarget->mTileNode != NULL`.
-pub(crate) fn cur_t_on_tile(ctx: usize) -> bool {
-    let target = with_cursor(ctx, |c| c.target as usize);
+pub(crate) fn cur_t_on_tile(ctx: &CursorRead) -> bool {
+    let target = ctx.target as usize;
     with_unit(target, false, |u| u.has_tile_node())
 }
 /// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
-pub(crate) fn mf_mouse_mode(rec: usize) -> i64 {
+pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
     with_rec!(call_form(rec), MainForm, MfF, |r| {
         usize::try_from(r.mUIState).ok().and_then(|s| r.mMouseModes.get(s)).map_or(0, |&m| m as i64)
     })
@@ -561,57 +548,45 @@ pub(crate) fn mf_mouse_mode(rec: usize) -> i64 {
 // ---- the call records' pointers (`R(rec)`, `CR(ctx)`, `UMCALL(call)`), the main group's mode, the form's, the
 // improvement button's, the status button's and the mini map's records, the camera's zoom (LLE/UI round 4, fork D)
 
-use crate::screens::hud_fields::EeScreensManagerCallObjects as ManagerCall;
 use crate::screens::main_form_fields::EeScreensMainGroupFields as GroupFields;
 
-/// The call record `R(rec)`'s pointers over `f`.
-fn with_call<R>(rec: usize, f: impl FnOnce(&mut FormCall) -> R) -> R {
-    // SAFETY: the shim's contract: a live call record (`EEUIFMGFormCall`, whose first base the pointers are)
-    f(unsafe { &mut *form_call(rec) })
+pub(crate) fn mf_has_wall(rec: &FormCallHead) -> bool {
+    !rec.o.mWall.is_null()
 }
-
-pub(crate) fn mf_has_wall(rec: usize) -> bool {
-    with_call(rec, |c| !c.mWall.is_null())
+pub(crate) fn mf_first_clear(rec: &mut FormCallHead) {
+    rec.o.mFirst = core::ptr::null_mut()
 }
-pub(crate) fn mf_first_clear(rec: usize) {
-    with_call(rec, |c| c.mFirst = core::ptr::null_mut())
+pub(crate) fn mf_has_first(rec: &FormCallHead) -> bool {
+    !rec.o.mFirst.is_null()
 }
-pub(crate) fn mf_has_first(rec: usize) -> bool {
-    with_call(rec, |c| !c.mFirst.is_null())
+pub(crate) fn mf_unit(rec: &FormCallHead) -> usize {
+    rec.o.mUnit as usize
 }
-pub(crate) fn mf_unit(rec: usize) -> usize {
-    with_call(rec, |c| c.mUnit as usize)
+pub(crate) fn mf_has_caster(rec: &FormCallHead) -> bool {
+    !rec.o.mCaster.is_null()
 }
-pub(crate) fn mf_has_caster(rec: usize) -> bool {
-    with_call(rec, |c| !c.mCaster.is_null())
+pub(crate) fn mf_has_node(rec: &FormCallHead) -> bool {
+    rec.o.mNode.is_some()
 }
-pub(crate) fn mf_has_node(rec: usize) -> bool {
-    with_call(rec, |c| c.mNode.is_some())
+pub(crate) fn mf_has_calamity(rec: &FormCallHead) -> bool {
+    !rec.o.mCalamity.is_null()
 }
-pub(crate) fn mf_has_calamity(rec: usize) -> bool {
-    with_call(rec, |c| !c.mCalamity.is_null())
+pub(crate) fn mf_has_media_old(rec: &FormCallHead) -> bool {
+    !rec.o.mOldMedia.is_null()
 }
-pub(crate) fn mf_has_media_old(rec: usize) -> bool {
-    with_call(rec, |c| !c.mOldMedia.is_null())
-}
-pub(crate) fn mf_has_media(rec: usize) -> bool {
-    with_call(rec, |c| !c.mMedia.is_null())
+pub(crate) fn mf_has_media(rec: &FormCallHead) -> bool {
+    !rec.o.mMedia.is_null()
 }
 /// `EEDamageFactor(a, b)`: the damage table's checked read (was EEUserInterface.cpp's ee_screenscpp_md_damage).
 pub(crate) fn md_damage(a: i64, b: i64) -> f32 {
     ee_sim::combat::damage_table::ee_combat_damage_factor(a as i32, b as i32)
 }
-pub(crate) fn md_has_picked(rec: usize) -> bool {
-    with_call(rec, |c| !c.mPicked.is_null())
+pub(crate) fn md_has_picked(rec: &FormCallHead) -> bool {
+    !rec.o.mPicked.is_null()
 }
 /// `CR(ctx)->mTarget != NULL`.
-pub(crate) fn cur_has_target(ctx: usize) -> bool {
-    with_cursor(ctx, |c| !c.target.is_null())
-}
-/// `UMCALL(call).mManager` (the pointers are the call record's first base).
-pub(crate) fn um_call_manager(call: usize) -> usize {
-    // SAFETY: the shim's contract: a live EEUIManagerCall
-    unsafe { (*ui(call).cast::<ManagerCall>()).mManager as usize }
+pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
+    !ctx.target.is_null()
 }
 /// `MG(group)->mMode` (the record is EEUIFMGMainGroup's only base, at its start: the class has no vtable).
 pub(crate) fn mg_mode(group: usize) -> i64 {
@@ -619,13 +594,13 @@ pub(crate) fn mg_mode(group: usize) -> i64 {
     unsafe { (*ui(group).cast::<GroupFields>()).mMode as i64 }
 }
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
-pub(crate) fn build_set_queued(rec: usize, queued: bool) {
+pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
     let build = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild);
     with_rec_ptr!(build, Action, GaF, |r| r.mIsQueued = queued as u8)
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
-pub(crate) fn md_is_caster(rec: usize) -> bool {
-    let first = with_call(rec, |c| c.mFirst as usize);
+pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
+    let first = rec.o.mFirst as usize;
     let calamity = with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mCalamity);
     if calamity.is_null() {
         return false;
@@ -695,7 +670,7 @@ pub(crate) fn mg_complex_airport(complex: usize) -> bool {
     with_unit_class(complex, false, |c| c.unit_type() == EEUnitTypeID::kUnitTypeAirport as u64)
 }
 /// The status box call's unit is a gate.
-pub(crate) fn sb_is_gate_fill(call: usize) -> bool {
+pub(crate) fn sb_is_gate_fill(call: &BoxCallHead) -> bool {
     with_unit_class(box_unit(call), false, |c| c.category() == EEUnitCategory::kUnitCategoryGate as u64)
 }
 pub(crate) fn sbt_class_naval_building(class: usize) -> bool {
@@ -723,8 +698,8 @@ pub(crate) fn improvement_cost_factor(unit: usize, attribute: i64) -> f32 {
     up_factor(attribute, unit).map_or(0.0, |f| f.mScale)
 }
 /// `gUnitClassTable[R(rec)->mNode->mData->mUnitClass] != NULL`.
-pub(crate) fn mf_node_class_exists(rec: usize) -> bool {
-    let node = with_call(rec, |c| crate::tech_tree::objects::handle_of(c.mNode));
+pub(crate) fn mf_node_class_exists(rec: &FormCallHead) -> bool {
+    let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
     let class = node_data!(node, -1, mUnitClass) as i64;
     with_class_at(class, false, |_| true)
 }
@@ -737,37 +712,37 @@ use crate::screens::mouse_modes::{EeScreensBuildGateFields as GateF, EeScreensBu
 use crate::screens::placement_ffi as placement;
 
 #[cfg(not(test))]
-fn call_wall(rec: usize) -> Placement<WallF> {
-    let wall = with_call(rec, |c| c.mWall);
+fn call_wall(rec: &FormCallHead) -> Placement<WallF> {
+    let wall = rec.o.mWall;
     // SAFETY: the active wall placement lives throughout the form call.
     unsafe { Placement::new(wall.cast()) }
 }
 
 #[cfg(not(test))]
-fn call_gate(rec: usize) -> Placement<GateF> {
-    let gate = with_call(rec, |c| c.mGate);
+fn call_gate(rec: &FormCallHead) -> Placement<GateF> {
+    let gate = rec.o.mGate;
     // SAFETY: the active gate placement lives throughout the form call.
     unsafe { Placement::new(gate.cast()) }
 }
 
 #[cfg(not(test))]
-pub(crate) fn mf_wall_cancel(rec: usize) {
+pub(crate) fn mf_wall_cancel(rec: &FormCallHead) {
     placement::ee_screens_wall_cancel(&call_wall(rec))
 }
 #[cfg(not(test))]
-pub(crate) fn mf_gate_cancel(rec: usize) {
+pub(crate) fn mf_gate_cancel(rec: &FormCallHead) {
     placement::ee_screens_gate_cancel(&call_gate(rec))
 }
 #[cfg(not(test))]
-pub(crate) fn mf_wall_build(rec: usize) {
+pub(crate) fn mf_wall_build(rec: &FormCallHead) {
     placement::ee_screens_wall_build(&call_wall(rec))
 }
 #[cfg(not(test))]
-pub(crate) fn mf_gate_build(rec: usize, x: f32, y: f32, direction: i32) {
+pub(crate) fn mf_gate_build(rec: &FormCallHead, x: f32, y: f32, direction: i32) {
     placement::ee_screens_gate_build(&call_gate(rec), x, y, direction)
 }
 #[cfg(not(test))]
-pub(crate) fn md_gate_clear(rec: usize) {
+pub(crate) fn md_gate_clear(rec: &FormCallHead) {
     placement::ee_screens_gate_clear_ghosts(&call_gate(rec))
 }
 
@@ -783,54 +758,54 @@ fn form_gate(form: usize) -> Placement<GateF> {
     unsafe { Placement::new(&raw mut (*objects).mBuildGate) }
 }
 
-pub(crate) fn mf_wall_start_x(rec: usize) -> f32 {
+pub(crate) fn mf_wall_start_x(rec: &FormCallHead) -> f32 {
     form_wall(call_form(rec)).get(|w| w.start.x)
 }
-pub(crate) fn mf_wall_start_y(rec: usize) -> f32 {
+pub(crate) fn mf_wall_start_y(rec: &FormCallHead) -> f32 {
     form_wall(call_form(rec)).get(|w| w.start.y)
 }
-pub(crate) fn mf_wall_set_technology(rec: usize, technology: i32) {
+pub(crate) fn mf_wall_set_technology(rec: &FormCallHead, technology: i32) {
     form_wall(call_form(rec)).set(|w| w.technology = technology)
 }
-pub(crate) fn mf_gate_set_technology(rec: usize, technology: i32) {
+pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
     form_gate(call_form(rec)).set(|g| g.technology = technology)
 }
 /// `mBuildGate.mUnitClass = gUnitClassTable[R(rec)->mNode->mData->mUnitClass]` (NULL without a node or a class).
-pub(crate) fn mf_gate_class_from_node(rec: usize) {
-    let node = with_call(rec, |c| crate::tech_tree::objects::handle_of(c.mNode));
+pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead) {
+    let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
     let class = with_class_at(node_data!(node, -1, mUnitClass) as i64, 0, |c| c.handle() as usize);
     form_gate(call_form(rec)).set(|g| g.unit_class = ui(class))
 }
 #[cfg(not(test))]
-pub(crate) fn mf_wall_initialize(rec: usize) {
+pub(crate) fn mf_wall_initialize(rec: &FormCallHead) {
     let player = current_player_id();
     placement::ee_screens_wall_initialize(&form_wall(call_form(rec)), player)
 }
 #[cfg(not(test))]
-pub(crate) fn mf_gate_initialize(rec: usize) {
+pub(crate) fn mf_gate_initialize(rec: &FormCallHead) {
     let player = current_player_id();
     placement::ee_screens_gate_initialize(&form_gate(call_form(rec)), player)
 }
 #[cfg(not(test))]
-pub(crate) fn mf_wall_terminate(rec: usize) {
+pub(crate) fn mf_wall_terminate(rec: &FormCallHead) {
     placement::ee_screens_wall_terminate(&form_wall(call_form(rec)))
 }
 #[cfg(not(test))]
-pub(crate) fn mf_gate_terminate(rec: usize) {
+pub(crate) fn mf_gate_terminate(rec: &FormCallHead) {
     placement::ee_screens_gate_terminate(&form_gate(call_form(rec)))
 }
 /// `(int64_t)mBuildGate.mDirection`.
-pub(crate) fn mf_gate_direction(rec: usize) -> i64 {
+pub(crate) fn mf_gate_direction(rec: &FormCallHead) -> i64 {
     form_gate(call_form(rec)).get(|g| g.direction as i64)
 }
-pub(crate) fn mf_set_gate_direction(rec: usize, value: i64) {
+pub(crate) fn mf_set_gate_direction(rec: &FormCallHead, value: i64) {
     form_gate(call_form(rec)).set(|g| g.direction = value as i32)
 }
 /// `(int64_t)mBuildWall.mState` (an unsigned 32-bit state).
-pub(crate) fn mf_wall_state(rec: usize) -> i64 {
+pub(crate) fn mf_wall_state(rec: &FormCallHead) -> i64 {
     form_wall(call_form(rec)).get(|w| w.state as i64)
 }
-pub(crate) fn mf_set_wall_state(rec: usize, value: i64) {
+pub(crate) fn mf_set_wall_state(rec: &FormCallHead, value: i64) {
     form_wall(call_form(rec)).set(|w| w.state = value as u32)
 }
 /// The form's gate ghosts cleared (`MGF(form)`: the form, its UIForm base first).
@@ -840,8 +815,8 @@ pub(crate) fn sc_mg_clear_gate_ghosts(form: usize) {
 }
 
 /// `ee_units_uu_targetable(0, CR(ctx)->mTarget->mUnitClass, 0)` (false without a target).
-pub(crate) fn cur_t_targetable(ctx: usize) -> bool {
-    let target = with_cursor(ctx, |c| c.target as usize);
+pub(crate) fn cur_t_targetable(ctx: &CursorRead) -> bool {
+    let target = ctx.target as usize;
     let class = with_unit(target, 0, |u| u.class().map_or(0, |c| c.handle()));
     ee_sim::units::uu_ffi::ee_units_uu_targetable(0, class, 0) != 0
 }

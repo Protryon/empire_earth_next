@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 
 use crate::screens::game_cpp::EeScreensShimText;
-use crate::screens::hud_direct::{with_box_call, with_cursor, with_head, CppWide};
+use crate::screens::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead as CursorRead, FormCallHead};
 use crate::screens::scratch::WideSlot as S;
 
 /// A shim's text (its bytes as handed over).
@@ -17,11 +17,6 @@ fn text(t: EeScreensShimText<'_>) -> &[u8] {
     t.bytes()
 }
 
-// ---- the status box's value labels (the call record's held text)
-
-pub(crate) fn box_text(call: usize) -> Vec<u8> {
-    with_box_call(call, |head| head.text.bytes().to_vec())
-}
 // ---- gMouse, gUnitPicker, the sound manager
 
 /// `gMouse->SetBounds(GERectangle(left, top, right, bottom))`: the bounds kept, the position clamped to them.
@@ -44,20 +39,20 @@ pub(crate) fn su_pick() -> usize {
     pick_at_mouse(0)
 }
 /// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
-pub(crate) fn mf_pick(rec: usize) -> usize {
+pub(crate) fn mf_pick(rec: &mut FormCallHead) -> usize {
     let u = pick_at_mouse(0);
-    with_head(rec, |head| head.o.mPicked = u as *mut c_void);
+    rec.o.mPicked = u as *mut c_void;
     u
 }
-pub(crate) fn md_pick(rec: usize, x: f32, y: f32) -> bool {
+pub(crate) fn md_pick(rec: &mut FormCallHead, x: f32, y: f32) -> bool {
     let u = pick_at(x, y, 0);
-    with_head(rec, |head| head.o.mPicked = u as *mut c_void);
+    rec.o.mPicked = u as *mut c_void;
     u != 0
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
-pub(crate) fn cur_pick(ctx: usize, flags: u32) {
+pub(crate) fn cur_pick(ctx: &mut CursorRead, flags: u32) {
     let u = pick_at_mouse(flags);
-    with_cursor(ctx, |read| read.target = u as *mut c_void);
+    ctx.target = u as *mut c_void;
 }
 
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
@@ -215,8 +210,8 @@ pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
     }
 }
 
-fn rec_form(rec: usize) -> *mut c_void {
-    with_head(rec, |head| head.o.mForm)
+fn rec_form(rec: &FormCallHead) -> *mut c_void {
+    rec.o.mForm
 }
 /// A `GEFont*`'s Rust font.
 fn font(f: usize) -> *const ee_render::ge::smallobj::EeGeFont {
@@ -229,22 +224,22 @@ pub(crate) fn dlg_font16_height() -> f32 {
     // SAFETY: the live font
     unsafe { ee_render::ge::smallobj::ee_ge_font_value(f, ee_render::ge::smallobj::EeGeFontValue::Height) as f32 }
 }
-pub(crate) fn mf_tooltip_shadow(rec: usize) -> bool {
+pub(crate) fn mf_tooltip_shadow(rec: &FormCallHead) -> bool {
     super::world_form::get(rec_form(rec)).is_some_and(|form| form.tooltip_shadow())
 }
-pub(crate) fn mf_set_tooltip_shadow(rec: usize, value: bool) {
+pub(crate) fn mf_set_tooltip_shadow(rec: &FormCallHead, value: bool) {
     if let Some(form) = super::world_form::get(rec_form(rec)) {
         form.set_tooltip_shadow(value);
     }
 }
 /// Mouse modes inspect the same panel visibility as the HUD renderer.
-pub(crate) fn md_entity_enabled(_rec: usize, group: i64) -> bool {
+pub(crate) fn md_entity_enabled(_rec: &FormCallHead, group: i64) -> bool {
     crate::iced_ui::hud_model::group_enabled(group as u32)
 }
 /// `AddHotKey(key, modifiers, the four events, group, always fire)`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn mf_add_hot_key(
-    rec: usize,
+    rec: &FormCallHead,
     key: u32,
     m1: u32,
     m2: u32,
@@ -272,8 +267,8 @@ pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
 // ---- the scenario's dialog message (owned in `ee_sim::scenario::store`): the information panel's text, a chat entry's
 
 /// Copy the posted text while the scenario message still owns it.
-pub(crate) fn mf_info_set_text(rec: usize) {
-    let m = with_head(rec, |head| head.o.mMessage as usize as u64);
+pub(crate) fn mf_info_set_text(rec: &FormCallHead) {
+    let m = rec.o.mMessage as usize as u64;
     let text = ee_sim::ids::ScenarioMessageId::from_raw(m)
         .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
         .unwrap_or_default();
@@ -305,18 +300,18 @@ pub(crate) fn sbt_chat_add_string() {
     let bytes = value.bytes().to_vec();
     chat_line(&bytes);
 }
-pub(crate) fn mf_chat_log_error(rec: usize) {
-    let bytes = with_head(rec, |head| head.text.bytes().to_vec());
+pub(crate) fn mf_chat_log_error(rec: &FormCallHead) {
+    let bytes = rec.text.bytes().to_vec();
     chat_line(&bytes);
 }
 /// `strlen(R(rec)->mText)`.
-pub(crate) fn sbt_text_length(rec: usize) -> i64 {
-    with_head(rec, |head| head.text.bytes().len() as i64)
+pub(crate) fn sbt_text_length(rec: &FormCallHead) -> i64 {
+    rec.text.bytes().len() as i64
 }
 /// `SBC(call).mText += EEScratch<UWideString>(kScratchSBSuffix)`.
-pub(crate) fn sb_text_append_suffix(call: usize) {
-    let mut text = box_text(call);
+pub(crate) fn sb_text_append_suffix(call: &mut BoxCallHead) {
+    let mut text = call.text.bytes().to_vec();
     let suffix = CppWide { rec: crate::screens::str_direct::scratch(S::kScratchSBSuffix) };
     text.extend_from_slice(suffix.bytes());
-    with_box_call(call, |head| head.text.assign_bytes(&text));
+    call.text.assign_bytes(&text);
 }

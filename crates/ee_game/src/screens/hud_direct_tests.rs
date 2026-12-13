@@ -65,51 +65,44 @@ fn wide_strings_read_and_assign_in_place() {
 }
 
 fn head(text: &str) -> FormCallHead {
-    FormCallHead { o: EeScreensFormCallObjects::default(), text: wide(text) }
+    let mut call = FormCallHead::default();
+    call.text.assign_bytes(text.as_bytes());
+    call
 }
 
 #[test]
 fn call_text_is_copied_before_the_next_operation() {
     let mut h = head("first");
-    let rec = core::ptr::from_mut(&mut h).expose_provenance();
-    let line = with_head(rec, |call| call.text.bytes().to_vec());
-    with_head(rec, |call| call.text.assign_bytes(b"second\0ignored"));
+    let line = h.text.bytes().to_vec();
+    h.text.assign_bytes(b"second\0ignored");
     assert_eq!(line, b"first");
     assert_eq!(h.text.bytes(), b"second");
-    free(&mut h.text);
 }
 
 #[test]
 fn cursor_snapshot_preserves_the_previous_target() {
     let null = core::ptr::null_mut();
     let mut read = EeScreensCursorRead::new(null, null, null);
-    let ctx = core::ptr::from_mut(&mut read).expose_provenance();
-    let previous = cursor_snapshot(ctx);
+    let previous = read;
     let mut item = 0u8;
     let target = core::ptr::from_mut(&mut item).cast::<c_void>();
-    with_cursor(ctx, |cursor| cursor.target = target);
+    read.target = target;
     assert!(previous.target.is_null());
-    assert_eq!(cursor_snapshot(ctx).target, target);
+    assert_eq!(read.target, target);
 }
 
 #[test]
-#[should_panic(expected = "invalid HUD form call")]
-fn null_form_call_is_rejected_before_access() {
-    with_head(0, |_| ());
-}
-
-#[test]
-fn the_held_text_goes_both_ways() {
-    let mut h = head("old");
-    let mut io = EeScreensMainFormIo::default();
-    let t = b"new text";
-    let r = unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_SET, t.len() as i64, t.as_ptr() as i64, &mut io) };
-    assert_eq!(r, Some(0));
-    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_GET, 0, 0, &mut io) }, Some(8));
-    let mut out = [0u8; 3];
-    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_GET, 3, out.as_mut_ptr() as i64, &mut io) }, Some(8));
-    assert_eq!(&out, b"new");
-    free(&mut h.text);
+fn nested_form_actions_own_independent_buffers() {
+    let mut outer = head("first");
+    {
+        let mut inner = head("second");
+        let replacement = "abc".repeat(512);
+        inner.text.with_wide(|text| text.assign_bytes(replacement.as_bytes()));
+        assert_eq!(outer.text.bytes(), b"first");
+        assert_eq!(inner.text.bytes(), replacement.as_bytes());
+    }
+    outer.text.assign_bytes(b"new text");
+    assert_eq!(outer.text.bytes(), b"new text");
 }
 
 #[test]
@@ -117,12 +110,11 @@ fn a_string_op_falls_through_for_a_missing_string() {
     let mut h = head("kept");
     let mut io = EeScreensMainFormIo::default();
     let missing = (0..=u16::MAX).find(|&i| ee_base::util::strings::resource_string(i).is_none()).unwrap();
-    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, missing as i64, 0, &mut io) }, None);
-    assert_eq!(unsafe { wide_bytes(&h.text) }, b"kept");
+    assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, missing as i64, 0, &mut io), None);
+    assert_eq!(h.text.bytes(), b"kept");
     let (id, text) = present(1);
-    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, id as i64, 0, &mut io) }, Some(0));
-    assert_eq!(unsafe { wide_bytes(&h.text) }, text.as_bytes());
-    free(&mut h.text);
+    assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_TEXT_STRING, id as i64, 0, &mut io), Some(0));
+    assert_eq!(h.text.bytes(), text.as_bytes());
 }
 
 #[test]
@@ -140,11 +132,10 @@ fn the_toolkit_ops_answer_zero_without_a_form() {
         EE_SCREENS_MF_OP_BASE_COPY_DATA,
         EE_SCREENS_MF_OP_ALL_DIRTY,
     ] {
-        assert_eq!(unsafe { main_form(&mut h, op, 1, 1, &mut io) }, Some(0), "op {op}");
+        assert_eq!(main_form(&mut h, op, 1, 1, &mut io), Some(0), "op {op}");
     }
     // an op the C++ answers
-    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_POPULATION, 0, 0, &mut io) }, None);
-    free(&mut h.text);
+    assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_POPULATION, 0, 0, &mut io), None);
 }
 
 #[test]
@@ -153,9 +144,8 @@ fn the_view_rectangle_is_zero_before_the_viewport_is_registered() {
     let mut io = EeScreensMainFormIo::default();
     io.f[..4].fill(9.0);
     // SAFETY: h holds a live text record and no form is required for the viewport.
-    assert_eq!(unsafe { main_form(&mut h, EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, &mut io) }, Some(0));
+    assert_eq!(main_form(&mut h, EE_SCREENS_MF_OP_VIEW_RECT, 0, 0, &mut io), Some(0));
     assert_eq!(io.f[..4], [0.0; 4]);
-    free(&mut h.text);
 }
 
 #[test]
@@ -176,14 +166,14 @@ fn the_cursor_reads_answer_zero_without_units() {
         EE_SCREENS_CURSOR_OP_SEL_COUNT,
         EE_SCREENS_CURSOR_OP_SEL_CARGO,
     ] {
-        assert_eq!(unsafe { cursor(&read, op, 0, 0, &mut f) }, Some(0), "op {op}");
+        assert_eq!(cursor(&read, op, 0, 0, &mut f), Some(0), "op {op}");
     }
     // the owner of no target is no player: "not ours", and no war with nobody
-    assert_eq!(unsafe { cursor(&read, EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0, &mut f) }, Some(0));
-    assert_eq!(unsafe { cursor(&read, EE_SCREENS_CURSOR_OP_SEL_POSITION, 0, 0, &mut f) }, Some(0));
+    assert_eq!(cursor(&read, EE_SCREENS_CURSOR_OP_T_OWNER, 0, 0, &mut f), Some(0));
+    assert_eq!(cursor(&read, EE_SCREENS_CURSOR_OP_SEL_POSITION, 0, 0, &mut f), Some(0));
     assert_eq!(f, [0.0; 3]);
     // the method tests stay the C++'s
-    assert_eq!(unsafe { cursor(&read, EE_SCREENS_CURSOR_OP_CAN_HEAL, 0, 0, &mut f) }, None);
+    assert_eq!(cursor(&read, EE_SCREENS_CURSOR_OP_CAN_HEAL, 0, 0, &mut f), None);
 }
 
 #[test]
@@ -212,10 +202,10 @@ fn the_status_box_fields_and_formats() {
             mUnit: core::ptr::null_mut(),
             mComplex: core::ptr::null_mut(),
         },
-        text: wide("x"),
+        text: Default::default(),
     };
-    let key = core::ptr::from_mut(&mut call).expose_provenance();
-    assert_eq!(with_box_call(key, |head| head.text.bytes().to_vec()), b"x");
+    call.text.assign_bytes(b"x\0ignored");
+    assert_eq!(call.text.bytes(), b"x");
     let op = |call: &mut BoxCallHead, op, a, b, c| unsafe { status_box(call, op, a, b, c) };
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_COUNT, 5, 0), Some(0));
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_ATTRIBUTES + 3, 9, 0), Some(0));
@@ -231,12 +221,11 @@ fn the_status_box_fields_and_formats() {
         (EE_SCREENS_BOX_FMT_EMPTY, 1, 1, ""),
     ] {
         assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_FORMAT, fmt, b, c), Some(0));
-        assert_eq!(unsafe { wide_bytes(&call.text) }, want.as_bytes());
+        assert_eq!(call.text.bytes(), want.as_bytes());
     }
     // the C++'s ops (the unit's, the bars', the bitmaps')
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_NAME, 0, 0, 0), None);
     assert_eq!(r.mAttributeCount, 5);
-    free(&mut call.text);
 }
 
 #[test]

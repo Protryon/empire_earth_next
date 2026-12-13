@@ -66,9 +66,8 @@ pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {
 
 /// `static_cast<EEUnit*>(rec->mPicked)->mPlayer->mEnemies[gWorld.GetCurrentPlayer()->mPlayerID] != 0` (`rec` the
 /// main game form's call record, EEUIFMainGame.cpp).
-pub(crate) fn picked_owner_hostile(rec: usize) -> bool {
-    // SAFETY: the host's live call record
-    let (picked, _) = unsafe { crate::screens::hud_direct::picked_and_first(rec as *const _) };
+pub(crate) fn picked_owner_hostile(rec: &crate::screens::hud_direct::FormCallHead) -> bool {
+    let picked = rec.o.mPicked as u64;
     // Resolve both players using the same world read held by the UI host.
     let token = crate::gamecpp::records::world_read();
     let me = ee_sim::world::WorldView::global(&token)

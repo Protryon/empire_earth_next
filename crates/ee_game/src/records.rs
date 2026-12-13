@@ -21,9 +21,7 @@ pub use crate::rts::physics::EeRtsPhysicsFields;
 pub use crate::screens::form_managers::{EeScreensCampaignForm, EeScreensSciForm};
 pub use crate::screens::game_actions::EeScreensGaFields;
 pub use crate::screens::hud_direct::EeScreensFormCallObjects;
-pub use crate::screens::hud_fields::{
-    EeScreensManagerCallObjects, EeScreensSciFormFields, EeScreensStatusBoxCallObjects,
-};
+pub use crate::screens::hud_fields::{EeScreensSciFormFields, EeScreensStatusBoxCallObjects};
 pub use crate::screens::main_form_fields::{
     EeScreensMainFormFields, EeScreensMainFormObjects, EeScreensMainGroupFields, EeScreensStatusBoxFields,
 };

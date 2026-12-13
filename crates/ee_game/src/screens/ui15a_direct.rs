@@ -15,21 +15,15 @@ use super::world_stack::Handle as Cpp;
 use ee_base::fs::archive_obj::EeFsArchiveObj;
 use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::cppobj::ee_fs_arch_find_file;
-use ee_base::fs::path_obj::path_find_status;
-use ee_base::fs::spec::{ee_fs_spec_assign, EeFsSpec};
+use ee_base::fs::spec::{EeFsSpec, TempSpec};
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKey, HotKeyEvent, ScanCode};
 use ee_base::lle_enums::ISMouseEntity;
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
-use ee_base::ustring::{
-    ee_uwstring_assign, ee_uwstring_delete, ee_uwstring_new, ee_uwstring_text, EeUStringObj, EeUWideStringObj,
-    OwnedUString,
-};
+use ee_base::ustring::{EeUStringObj, EeUWideStringObj, OwnedUString};
 use ee_net::net::ffi_protocol::{ee_net_pr_get, ee_net_pr_reset, ee_net_pr_send_single};
 use ee_net::net::ffi_server::{ee_net_sv_protocol, ee_net_sv_server, ee_net_sv_xfer_file_to_client};
-use ee_render::ge::rastobj::{ee_ge_rast_screen, EeGeRasterizer};
-use ee_render::ge::texobj::EeGeTextureManager;
-use ee_render::geval::viewport::GeViewport;
+use ee_render::ge::rastobj::ee_ge_rast_screen;
 use ee_sim::units::group_obj::EeUnitsGroup;
 use ee_sim::units::player_civ::EeGameCivFields;
 
@@ -39,11 +33,10 @@ use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, net, options, persist_parts, persist_save, records as r, server_direct, startup, wstr};
 use crate::preload_media;
 use crate::screens::es_direct;
-use crate::screens::form_managers::{EeScreensCampaignForm, EeScreensSciForm};
+use crate::screens::form_managers::with_sci;
 use crate::screens::fs_direct;
 use crate::screens::game_actions::{EE_SCREENS_GA_PAUSE, EE_SCREENS_GA_PLAYER_EVENT};
 use crate::screens::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimText, EeScreensShimULongOut};
-use crate::screens::hud_fields::EeScreensManagerCallObjects;
 use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
 use crate::screens::main_group::EE_SCREENS_MGR_DO_SELECTED_UNIT;
@@ -57,7 +50,6 @@ mod sys {
 
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::rts::units::ffi::ee_rts_player_unit;
-    pub(crate) use ee_render::gx::ffi::gx_game_size;
     pub(crate) use ee_sim::units::ghost_body::game::ee_units_ghost_body;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_build_walls;
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
@@ -93,15 +85,8 @@ fn shim_bytes(t: EeScreensShimText<'_>) -> &[u8] {
 
 /// `gViewport` (`gU4E8F08`): the main 3D viewport's center.
 fn viewport_center() -> Ge2DPoint {
-    let vp = core::ptr::addr_of!(gobj::gViewport) as *const GeViewport;
-    // SAFETY: `gViewport` is static process storage holding a `GeViewport`
-    unsafe { Ge2DPoint { x: (*vp).x_center, y: (*vp).y_center } }
-}
-
-/// `gRasterizer->mRust` from a C++ `GERasterizer*`.
-fn rast_rust(r: usize) -> *mut EeGeRasterizer {
-    // SAFETY: `GERasterizer` begins with `mRust` (`GERasterizer.h` static_assert)
-    unsafe { *(r as *const *mut EeGeRasterizer) }
+    let vp = crate::gamecpp::rast::game_viewport_ref();
+    Ge2DPoint { x: vp.x_center, y: vp.y_center }
 }
 
 use crate::campaign_host::editor_campaign;
@@ -146,9 +131,8 @@ pub(crate) fn cem_find_campaign() -> i64 {
     es_direct::cem_name(EeScreensShimOut::of(&mut joined));
     str_direct::campaign_extension(EeScreensShimOut::of(&mut joined));
     let name = OwnedUString::from_bytes(&joined);
-    let mut out = slots::CAMPAIGN_EDITOR_SPEC.get() as *mut EeFsSpec;
-    // SAFETY: live path, temporary string, scratch spec pointer slot
-    let status = unsafe { path_find_status(path as *mut c_void, &name.0, &mut out) as i64 };
+    let mut out = slots::CAMPAIGN_EDITOR_SPEC.get() as *mut c_void;
+    let status = crate::gamecpp::path_find_file_status(path, name.as_cstr().as_ptr(), &mut out);
     slots::CAMPAIGN_EDITOR_SPEC.set(out as usize);
     status
 }
@@ -355,35 +339,36 @@ pub(crate) fn mf_tiles_add() {
     MF_TILES.lock().unwrap_or_else(|e| e.into_inner()).push(tile);
 }
 
-pub(crate) fn mf_preview_wall_call(rec: usize) {
-    let wall = super::hud_direct::with_head(rec, |h| h.o.mWall);
+pub(crate) fn mf_preview_wall_call(rec: &FormCallHead) {
+    let wall = rec.o.mWall;
     // SAFETY: the form call owns a live wall placement for the duration of the preview.
     let wall = unsafe { *wall.cast::<crate::screens::mouse_modes::EeScreensBuildWallFields>() };
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
     preview_wall_rust(&tiles, wall.technology as i32, wall.player as i32);
 }
 
-pub(crate) fn mf_preview_wall_form(rec: usize) {
-    let form = super::hud_direct::with_head(rec, |h| h.o.mForm);
+pub(crate) fn mf_preview_wall_form(rec: &FormCallHead) {
+    let form = rec.o.mForm;
     let wall = with_rec!(form as usize, MainFormObjects, MfO, |o| o.mBuildWall);
     let tiles = MF_TILES.lock().unwrap_or_else(|e| e.into_inner());
     preview_wall_rust(&tiles, wall.technology as i32, wall.player as i32);
 }
 
-/// Copies the seven `UWideString`s of `EESMMediaStrings` from `src` into the scenario intro manager's `mMediaStrings`.
-pub(crate) fn copy_intro_media(src: *const [EeUWideStringObj; 7]) {
-    let dst = crate::screens::sci_calls::ffi::ee_screens_sci_get() as *mut EeScreensSciForm;
-    // SAFETY: live scenario intro manager and live source media strings
-    unsafe {
-        for i in 0..7 {
-            ee_uwstring_assign((*dst).mMediaStrings[i].rec, (*src)[i].rec);
+fn copy_intro_media(media: [Vec<u8>; 7]) {
+    let intro = crate::screens::sci_calls::ffi::ee_screens_sci_get() as usize;
+    with_sci(intro, |form| {
+        for (dst, src) in form.mMediaStrings.iter_mut().zip(media) {
+            dst.assign_bytes(&src);
         }
-    }
+    });
 }
 
 /// `sci->mMediaStrings = header->mMediaStrings`.
 pub(crate) fn intro_media_from_header(header: usize) {
-    copy_intro_media(persist_parts::hdr_media(header) as *const [EeUWideStringObj; 7]);
+    let media = persist_parts::hdr_media(header) as *const [EeUWideStringObj; 7];
+    // SAFETY: the live header owns these seven wide strings. Snapshot them before resolving the manager.
+    let strings = unsafe { (&*media).each_ref().map(|s| s.bytes().to_vec()) };
+    copy_intro_media(strings);
 }
 
 /// `gCheatCodes->ParseCheatCode(EEShimText(text), *code, *parameter)`.
@@ -395,10 +380,9 @@ pub(crate) fn parse_cheat(text: EeScreensShimText, code: EeScreensShimLongOut, p
 
 /// `gUserInterface->PostLoadSavedGame(*spec)`.
 pub(crate) fn post_load_saved_game(spec: usize) {
-    let copy = ee_base::fs::path_obj::spec_object_new();
-    // SAFETY: fresh C++ `FSFileSpec` and caller's live spec
-    unsafe { ee_fs_spec_assign(copy, spec as *const EeFsSpec) };
-    ui_post(0x408, copy as usize, 0);
+    let source = CppFile(spec as *mut c_void);
+    let copy = TempSpec::clone_from(source.as_file().as_spec());
+    ui_post(0x408, Box::into_raw(Box::new(copy.into_inner())) as usize, 0);
 }
 
 /// `gUserInterface->PostLoadSavedGame(EEScreensScenario())`.
@@ -408,11 +392,9 @@ pub(crate) fn rc_si_post_load() {
 
 /// `EECampaignOf(EECampaignForm()).Load(EEShimText(file), kScratchCampaignError, false)`.
 pub(crate) fn campaign_load(file: EeScreensShimText) -> bool {
-    let m = crate::campaign::ee_campaign_form_manager() as *const EeScreensCampaignForm;
-    let c = str_direct::shim_c_text(file);
-    let err = str_direct::scratch_handle(S::kScratchCampaignError).cast();
-    // SAFETY: live campaign manager, C string, live scratch error handle
-    unsafe { crate::campaign::ee_campaign_load((*m).mCampaign, c.as_ptr().cast::<c_char>(), err, false) }
+    let file = file.bytes().split(|&b| b == 0).next().unwrap_or_default();
+    let err = str_direct::scratch_handle(S::kScratchCampaignError);
+    crate::campaign::campaign_load(es_direct::active_campaign(), file, err as usize, false)
 }
 
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
@@ -457,9 +439,7 @@ pub(crate) fn tt_adapters_protocol() {
 
 /// `ee_gamecpp_world_move_to_slot(0xfe, gWorld.GetCurrentPlayer()->GetSlot(), 1, &protocol->GetLocalAddress(gNetworkAdapter))`.
 pub(crate) fn world_move_player_to_editor() {
-    let p = es_direct::current_player() as u64;
-    // SAFETY: live current player
-    let slot = unsafe { (*ee_sim::world::player_fields::rts_of(p)).mSlot };
+    let slot = r::pl_rts_mut(es_direct::current_player()).mSlot;
     let addr = server_direct::local_address(slots::SHIM_PROTOCOL.get());
     crate::gamecpp::world::ee_gamecpp_world_move_to_slot(0xfe, slot, 1, ptr::<c_void>(addr as usize));
 }
@@ -564,11 +544,7 @@ pub(crate) fn ll_current_from_game() {
 }
 
 pub(crate) fn ll_current_load_type(load_type: u32) {
-    // SAFETY: live scratch options (`EeAppOptionsFields` is its base)
-    unsafe {
-        (*(options_slot(&CURRENT_OPTIONS) as *mut crate::app::game_options::EeAppOptionsFields)).mLoadType =
-            load_type as u32;
-    }
+    r::opt_mut(options_slot(&CURRENT_OPTIONS) as usize).mLoadType = load_type;
 }
 
 pub(crate) fn ll_check_load(header: usize) -> bool {
@@ -589,8 +565,8 @@ pub(crate) fn disp_game_size(
     width: EeScreensShimULongOut,
     height: EeScreensShimULongOut,
 ) {
-    // SAFETY: caller's out pointers
-    unsafe { sys::gx_game_size(percent as u32, windowed, width.0, height.0) };
+    use ee_render::gx::{gx::Platform, modes, plat::RealPlatform};
+    (*width.0, *height.0) = modes::game_size(&RealPlatform.display_info(), percent, windowed);
 }
 
 /// `gWorld.GetCurrentPlayer()->mSavedGroups.Reset(0x14, true)`.
@@ -663,11 +639,10 @@ pub(crate) fn sc_dsu_volume(volume: f32) {
 
 /// `EECampaignOf(kScratchPgsCampaign).Load(kScratchPgsFileName, kScratchPgsError, false)`.
 pub(crate) fn tp_pgs_campaign_load() -> u32 {
-    let m = slots::PGS_CAMPAIGN.get() as *const EeScreensCampaignForm;
-    let file_w = str_direct::scratch(S::kScratchPgsFileName);
-    let err = str_direct::scratch_handle(S::kScratchPgsError).cast();
-    // SAFETY: live campaign manager, live filename string, live error handle
-    unsafe { crate::campaign::ee_campaign_load((*m).mCampaign, ee_uwstring_text(file_w), err, false) as u32 }
+    let file = EeUWideStringObj { rec: str_direct::scratch(S::kScratchPgsFileName) };
+    let name = file.as_cstr().to_bytes().to_vec();
+    let err = str_direct::scratch_handle(S::kScratchPgsError);
+    crate::campaign::campaign_load(es_direct::summary_campaign(), &name, err as usize, false) as u32
 }
 
 pub(crate) fn tt_cs_progress_load() -> i64 {
@@ -681,37 +656,14 @@ pub(crate) fn tt_cs_progress_load() -> i64 {
     result as i64
 }
 
-/// `EEShimOut(out, UWideString(EECPAIText(ai->name, ai->name_len).c_str()))`.
+pub(crate) fn tt_engine_ai(choice: u64) -> usize {
+    super::ui15a_values::ai_handle(crate::cp_engine::by_choice(choice))
+}
+
+/// The lobby uses the manifest name through its first NUL.
 pub(crate) fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) {
-    // SAFETY: caller's live `EeCpAiEntry`
-    let e = unsafe { &*(ai as *const crate::cp_engine::EeCpAiEntry) };
-    let bytes = if e.name.is_null() || e.name_len == 0 {
-        &[][..]
-    } else {
-        // SAFETY: `name` holds `name_len` bytes
-        unsafe { core::slice::from_raw_parts(e.name, e.name_len) }
-    };
-    out.0.extend(bytes.iter().copied().take_while(|&b| b != 0));
-}
-
-#[repr(C)]
-struct ManagerCallHead {
-    o: EeScreensManagerCallObjects,
-    names: [EeUWideStringObj; 2],
-}
-
-/// `manager->StartScenarioEditor()`.
-pub(crate) fn rc_start_editor(manager: usize) {
-    let wide = || EeUWideStringObj { rec: ee_uwstring_new() };
-    let mut call = ManagerCallHead {
-        o: EeScreensManagerCallObjects { mManager: ptr::<c_void>(manager as usize) },
-        names: [wide(), wide()],
-    };
-    crate::screens::ui_manager_ffi::ee_screens_ui_manager_start_editor(core::ptr::from_mut(&mut call).cast());
-    // SAFETY: temporary strings made above
-    unsafe {
-        ee_uwstring_delete(call.names[0].rec);
-        ee_uwstring_delete(call.names[1].rec);
+    if let Some(entry) = super::ui15a_values::ai_index(ai).and_then(crate::cp_engine::entry_at) {
+        out.0.extend(entry.name.iter().copied().take_while(|&b| b != 0));
     }
 }
 
@@ -1083,7 +1035,7 @@ pub(crate) fn uh_point(x: f32, y: f32) -> bool {
     found
 }
 
-use super::hud_direct::{cursor_snapshot, with_head};
+use super::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, FormCallHead};
 
 fn can_attack_class(cx: usize, target_class: usize) -> bool {
     let target = r::uc(target_class);
@@ -1096,8 +1048,8 @@ fn can_attack_class(cx: usize, target_class: usize) -> bool {
 
 /// Copy the two cursor properties while the target's graphic object is live.
 /// A missing model has no aim point.
-fn cursor_model(ctx: usize) -> Option<Ge3DPoint> {
-    let target = cursor_snapshot(ctx).target as usize;
+fn cursor_model(ctx: &CursorRead) -> Option<Ge3DPoint> {
+    let target = ctx.target as usize;
     let object = crate::gamecpp::gameops_direct::un_get_model(target, &[], &[]) as usize
         as *const crate::preload_media::EeGameGraphicObject;
     // SAFETY: the target owns the resolved graphic object for this cursor read.
@@ -1105,17 +1057,23 @@ fn cursor_model(ctx: usize) -> Option<Ge3DPoint> {
     graphic.mModel.map(|_| graphic.mDefaultPoint)
 }
 
-pub(crate) fn cur_t_has_model(ctx: usize) -> bool {
+pub(crate) fn cur_t_has_model(ctx: &CursorRead) -> bool {
     cursor_model(ctx).is_some()
 }
 
-pub(crate) fn cur_t_default_point(ctx: usize, point: crate::screens::game_cpp::EeScreensShimF32Out) {
+pub(crate) fn cur_t_default_point(ctx: &CursorRead, point: crate::screens::game_cpp::EeScreensShimF32Out) {
     let p = cursor_model(ctx).unwrap_or_default();
     *point.0 = [p.x, p.y, p.z];
 }
 
-pub(crate) fn cur_t_place(ctx: usize, x: f32, y: f32, z: f32, aim: crate::screens::game_cpp::EeScreensShimF32Out) {
-    let target = cursor_snapshot(ctx).target as u64;
+pub(crate) fn cur_t_place(
+    ctx: &CursorRead,
+    x: f32,
+    y: f32,
+    z: f32,
+    aim: crate::screens::game_cpp::EeScreensShimF32Out,
+) {
+    let target = ctx.target as u64;
     let loc = r::with_units(|units| {
         let cid = units.get_by_handle(target).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
         units.get(cid).expect("live complex unit").physical_model.location
@@ -1124,8 +1082,8 @@ pub(crate) fn cur_t_place(ctx: usize, x: f32, y: f32, z: f32, aim: crate::screen
     *aim.0 = [p.x, p.y, p.z];
 }
 
-pub(crate) fn cur_can_gather(ctx: usize, flags: u32) -> bool {
-    let cr = cursor_snapshot(ctx);
+pub(crate) fn cur_can_gather(ctx: &CursorRead, flags: u32) -> bool {
+    let cr = *ctx;
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
     let target = cr.target as usize;
     let rts = r::rts(target);
@@ -1143,8 +1101,8 @@ pub(crate) fn cur_can_gather(ctx: usize, flags: u32) -> bool {
     }
 }
 
-pub(crate) fn cur_convert(ctx: usize, index: u32) -> bool {
-    let cr = cursor_snapshot(ctx);
+pub(crate) fn cur_convert(ctx: &CursorRead, index: u32) -> bool {
+    let cr = *ctx;
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
     let target_cx = r::complex_ptr(cr.target as usize);
     let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32);
@@ -1154,22 +1112,22 @@ pub(crate) fn cur_convert(ctx: usize, index: u32) -> bool {
     result
 }
 
-pub(crate) fn cur_seen(ctx: usize) -> bool {
-    let cr = cursor_snapshot(ctx);
+pub(crate) fn cur_seen(ctx: &CursorRead) -> bool {
+    let cr = *ctx;
     // SAFETY: live target unit and player
     {
         ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(cr.target as usize as u64, cr.player as usize as u64, true)
     }
 }
 
-pub(crate) fn cur_can_heal(ctx: usize) -> bool {
-    let cr = cursor_snapshot(ctx);
+pub(crate) fn cur_can_heal(ctx: &CursorRead) -> bool {
+    let cr = *ctx;
     let target_cx = r::complex_of(cr.target as usize) as u64;
     sys::ee_units_lf_can_heal(cr.first as usize as u64, target_cx) != 0
 }
 
-pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {
-    let cr = cursor_snapshot(ctx);
+pub(crate) fn cur_sel_can_attack(ctx: &CursorRead, index: u32) -> bool {
+    let cr = *ctx;
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
     // SAFETY: live selected group and target unit
     let u = { ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize };
@@ -1178,8 +1136,8 @@ pub(crate) fn cur_sel_can_attack(ctx: usize, index: u32) -> bool {
     can_attack_class(cx, tc)
 }
 
-pub(crate) fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool {
-    let cr = cursor_snapshot(ctx);
+pub(crate) fn cur_cargo_can_attack(ctx: &CursorRead, index: u32, cargo: u32) -> bool {
+    let cr = *ctx;
     let grp = rec::<EeUnitsGroup>(cr.group as usize, Rec::SelectedGroup);
     let u = ee_sim::units::group_host::ee_units_group_unit(grp, index as i32) as usize;
     let cx = r::complex_of(u);
@@ -1190,24 +1148,24 @@ pub(crate) fn cur_cargo_can_attack(ctx: usize, index: u32, cargo: u32) -> bool {
 
 // ---- Batch 2: MainGame shims (mf_*, mff_*, md_*, mfb_*, gate/mouse/bitmap)
 
-pub(crate) fn picked_seen_by_current(call: usize) -> bool {
-    let picked = with_head(call, |h| h.o.mPicked) as usize as u64;
+pub(crate) fn picked_seen_by_current(call: &FormCallHead) -> bool {
+    let picked = call.o.mPicked as usize as u64;
     let player = es_direct::current_player() as u64;
     // SAFETY: live picked unit and current player
     ee_sim::combat::cg_query::ee_units_cgq_is_seen_by(picked, player, true)
 }
 
-pub(crate) fn mf_first_selected(call: usize) -> bool {
+pub(crate) fn mf_first_selected(call: &mut FormCallHead) -> bool {
     let mut first = core::ptr::null_mut();
     let found = crate::gamecpp::utilities::ee_gamecpp_first_selected_unit(&mut first);
     if found {
-        with_head(call, |h| h.o.mFirst = first);
+        call.o.mFirst = first;
     }
     found
 }
 
-pub(crate) fn first_distance_squared(call: usize, x: f32, y: f32, z: f32) -> f32 {
-    let cx = r::complex_ptr(with_head(call, |h| h.o.mFirst) as usize);
+pub(crate) fn first_distance_squared(call: &FormCallHead, x: f32, y: f32, z: f32) -> f32 {
+    let cx = r::complex_ptr(call.o.mFirst as usize);
     // SAFETY: live complex unit
     {
         sys::ee_units_uc_rest_f(
@@ -1247,12 +1205,12 @@ pub(crate) fn cinematic_ending() -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn mf_start_selection(call: usize) {
-    crate::screens::ui14a_direct::update_selection(with_head(call, |h| h.o.mForm), true);
+pub(crate) fn mf_start_selection(call: &FormCallHead) {
+    crate::screens::ui14a_direct::update_selection(call.o.mForm, true);
 }
 
-pub(crate) fn mf_start_command(call: usize) {
-    crate::screens::ui14a_direct::update_command(with_head(call, |h| h.o.mForm), true);
+pub(crate) fn mf_start_command(call: &FormCallHead) {
+    crate::screens::ui14a_direct::update_command(call.o.mForm, true);
 }
 
 pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {
@@ -1265,8 +1223,8 @@ pub(crate) fn gate_preview(x: f32, y: f32, direction: EeScreensShimLongOut) {
     );
 }
 
-pub(crate) fn mf_wall_update(call: usize) {
-    let form = with_head(call, |h| h.o.mForm);
+pub(crate) fn mf_wall_update(call: &FormCallHead) {
+    let form = call.o.mForm;
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let wall = with_rec!(form as usize, MainFormObjects, MfO, |o| core::ptr::addr_of_mut!(o.mBuildWall));
     super::ui14a_direct::with_form_args(
@@ -1279,8 +1237,8 @@ pub(crate) fn mf_wall_update(call: usize) {
     );
 }
 
-pub(crate) fn mf_gate_update(call: usize) {
-    let form = with_head(call, |h| h.o.mForm);
+pub(crate) fn mf_gate_update(call: &FormCallHead) {
+    let form = call.o.mForm;
     let (x, y) = crate::screens::uit_direct::sh_form_mouse(form);
     let gate = with_rec!(form as usize, MainFormObjects, MfO, |o| core::ptr::addr_of_mut!(o.mBuildGate));
     super::ui14a_direct::with_form_args(
@@ -1308,7 +1266,7 @@ pub(crate) fn gate_preview_at_mouse(direction: EeScreensShimLongOut) {
 }
 
 /// Use the player's current upgrade, just like the selection portrait.
-pub(crate) fn mf_info_portrait_id(call: usize) -> i64 {
+pub(crate) fn mf_info_portrait_id(call: &FormCallHead) -> i64 {
     let unit_type = crate::screens::uit_direct::mf_info_unit_type(call);
     let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
     let button = r::stats_links(upgrade).mButton;
@@ -1318,9 +1276,9 @@ pub(crate) fn mf_info_portrait_id(call: usize) -> i64 {
     crate::screens::uit_direct::mg_object_id(button.raw())
 }
 
-pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
+pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULongOut, length: EeScreensShimULongOut) {
     let mut joined = Vec::from(&b"Sounds\\"[..]);
-    if let Some(sound) = ee_sim::ids::ScenarioMessageId::from_raw(with_head(call, |h| h.o.mMessage) as usize as u64)
+    if let Some(sound) = ee_sim::ids::ScenarioMessageId::from_raw(call.o.mMessage as usize as u64)
         .and_then(|id| ee_sim::scenario::store::with_message(id, |m| m.mSound.bytes_vec()))
     {
         joined.extend_from_slice(&sound);
@@ -1332,37 +1290,37 @@ pub(crate) fn mf_info_load_sound(call: usize, sample: EeScreensShimULongOut, len
     }
 }
 
-pub(crate) fn mf_scroll_set_edges(call: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    let form = with_head(call, |h| h.o.mForm);
+pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
+    let form = call.o.mForm;
     let scroll = with_rec!(form as usize, MainFormObjects, MfO, |o| o.mScroll as usize);
     ga_set_edges(scroll, left, top, right, bottom);
 }
 
-pub(crate) fn mf_unit_load(call: usize, unit: u32) {
+pub(crate) fn mf_unit_load(call: &mut FormCallHead, unit: u32) {
     let pl = es_direct::current_player() as *mut c_void;
     let unit = sys::ee_rts_player_unit(pl, unit as u32);
-    with_head(call, |h| h.o.mUnit = unit);
+    call.o.mUnit = unit;
 }
 
-pub(crate) fn mf_ghost_of_node(call: usize) {
-    let node = with_head(call, |h| h.o.mNode).expect("the form's tech node");
+pub(crate) fn mf_ghost_of_node(call: &FormCallHead) {
+    let node = call.o.mNode.expect("the form's tech node");
     let unit_class = crate::tech_tree::objects::nd(node).mUnitClass as i64;
     let pl = es_direct::current_player() as *mut c_void;
     // SAFETY: live tech node and current player
     sys::ee_units_ghost_create(unit_class, pl, 0.0, 0);
 }
 
-pub(crate) fn mf_ghost_of_calamity(call: usize) {
-    let kl = with_head(call, |h| h.o.mCalamity) as usize;
+pub(crate) fn mf_ghost_of_calamity(call: &FormCallHead) {
+    let kl = call.o.mCalamity as usize;
     let unit_class = r::kl_mut(kl).mUnitClassIndex as i64;
     let pl = es_direct::current_player() as *mut c_void;
     // SAFETY: live current player
     sys::ee_units_ghost_create(unit_class, pl, 0.0, 0);
 }
 
-pub(crate) fn mf_fps(_call: usize) -> f32 {
+pub(crate) fn mf_fps(_call: &FormCallHead) -> f32 {
     let scr = super::obj_direct::screen_index();
-    let rast = rast_rust(get!(gRasterizer) as usize);
+    let (rast, _) = crate::gamecpp::rast::rasterizer_objects();
     // SAFETY: live rasterizer and screen index
     unsafe { (*ee_ge_rast_screen(rast, scr)).frames_per_second }
 }
@@ -1413,7 +1371,7 @@ pub(crate) fn mf_population_limit() -> i64 {
     ) as i32 as i64
 }
 
-pub(crate) fn mf_label_player_color(_call: usize, control: i64, player: i64) {
+pub(crate) fn mf_label_player_color(_call: &FormCallHead, control: i64, player: i64) {
     crate::iced_ui::hud_model::record_player_color(control as u32, crate::gamecpp::pcolor(player as usize));
 }
 
@@ -1449,24 +1407,24 @@ fn format_str_ulong(fmt: &[u8], name: &[u8], time: u32) -> Vec<u8> {
     out
 }
 
-pub(crate) fn mf_wonder_print(call: usize, player: i64, time: i64) {
+pub(crate) fn mf_wonder_print(call: &mut FormCallHead, player: i64, time: i64) {
     let name = crate::gamecpp::player_name(player as usize);
     let fmt = EeUWideStringObj { rec: str_direct::scratch(S::kScratchMFFormat) };
     let text = format_str_ulong(fmt.bytes(), &name, time as u32);
-    with_head(call, |h| h.text.assign_bytes(&text));
+    call.text.assign_bytes(&text);
 }
 
-pub(crate) fn mf_text_time(call: usize) {
+pub(crate) fn mf_text_time(call: &mut FormCallHead) {
     let mut buf = [0u8; 64];
     let phys = get!(gPhysics) as *mut c_void;
     // SAFETY: live `gPhysics` and stack buffer
     unsafe {
         crate::physics::ee_physics_time_string(phys, buf.as_mut_ptr().cast::<c_char>(), buf.len());
     }
-    with_head(call, |h| h.text.assign_bytes(&buf));
+    call.text.assign_bytes(&buf);
 }
 
-pub(crate) fn mf_lag_color(_call: usize, control: i64, player: i64) {
+pub(crate) fn mf_lag_color(_call: &FormCallHead, control: i64, player: i64) {
     let pl = r::world_player(r::g_world(), player as usize);
     let rgb = if pl == 0 { [1.0; 3] } else { crate::gamecpp::pcolor(pl) };
     crate::iced_ui::hud_model::record_player_color(control as u32, rgb);
@@ -1480,74 +1438,68 @@ pub(crate) fn mf_has_instructions() -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn mf_calamity_load(call: usize, calamity: i64) {
+pub(crate) fn mf_calamity_load(call: &mut FormCallHead, calamity: i64) {
     let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
     let class = crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, calamity as u32);
-    with_head(call, |h| h.o.mCalamity = class);
+    call.o.mCalamity = class;
 }
 
-pub(crate) fn md_point(call: usize, x: f32, y: f32) -> bool {
+pub(crate) fn md_point(call: &mut FormCallHead, x: f32, y: f32) -> bool {
     let (found, tile, point) = super::uit_pick::ground_point(Ge2DPoint { x, y }, true);
-    with_head(call, |h| h.o.mTile = tile);
+    call.o.mTile = tile;
     geometry::MOUSE_POINT.set(point);
     found
 }
 
 pub(crate) fn md_point_xy(
-    call: usize,
+    call: &mut FormCallHead,
     x: f32,
     y: f32,
     tile_x: EeScreensShimLongOut,
     tile_y: EeScreensShimLongOut,
 ) -> bool {
     let (found, tile) = super::uit_pick::ground_tile(Ge2DPoint { x, y }, tile_x, tile_y, true);
-    with_head(call, |h| h.o.mTile = tile);
+    call.o.mTile = tile;
     found
 }
 
-pub(crate) fn md_tile_seen(call: usize) -> bool {
-    let tile = with_head(call, |h| h.o.mTile) as usize;
+pub(crate) fn md_tile_seen(call: &FormCallHead) -> bool {
+    let tile = call.o.mTile as usize;
     let pl = es_direct::current_player();
     let player = r::pl_rts_mut(pl);
     player.mSeesAll || crate::gamecpp::map::tile_visibility(tile, player.mPlayerID as usize) > 1
 }
 
-pub(crate) fn md_can_convert(call: usize, unit: i64) -> bool {
+pub(crate) fn md_can_convert(call: &FormCallHead, unit: i64) -> bool {
     let pl = es_direct::current_player();
     let sg = crate::gamecpp::message::selected_group(pl);
     let grp = rec::<EeUnitsGroup>(sg, Rec::SelectedGroup);
     let u = ee_sim::units::group_host::ee_units_group_unit(grp, unit as u32 as i32);
-    let picked_cx = r::complex_ptr(with_head(call, |h| h.o.mPicked) as usize);
+    let picked_cx = r::complex_ptr(call.o.mPicked as usize);
     let mut in_range = super::obj_direct::md_in_range();
     let result = sys::ee_units_ucp_can_convert(u, picked_cx, &mut in_range);
     super::obj_direct::md_in_range_set(in_range);
     result
 }
 
-pub(crate) fn md_order_at_picked(call: usize, x: f32, y: f32) {
+pub(crate) fn md_order_at_picked(call: &FormCallHead, x: f32, y: f32) {
     let p = Ge2DPoint { x, y };
-    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(
-        core::ptr::from_ref(&p).cast(),
-        with_head(call, |h| h.o.mPicked),
-    );
+    crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(core::ptr::from_ref(&p).cast(), call.o.mPicked);
 }
 
-pub(crate) fn md_order_at_complex(call: usize, x: f32, y: f32) {
+pub(crate) fn md_order_at_complex(call: &FormCallHead, x: f32, y: f32) {
     let p = Ge2DPoint { x, y };
-    let cx = r::complex_ptr(with_head(call, |h| h.o.mPicked) as usize);
+    let cx = r::complex_ptr(call.o.mPicked as usize);
     crate::gamecpp::utilities::ee_gamecpp_order_at_cursor(core::ptr::from_ref(&p).cast(), cx);
 }
 
-pub(crate) fn md_calamity_effect(call: usize, x: f32, y: f32, z: f32) {
+pub(crate) fn md_calamity_effect(call: &FormCallHead, x: f32, y: f32, z: f32) {
     let p = Ge3DPoint { x, y, z };
-    crate::gamecpp::utilities::ee_gamecpp_make_click_effect(
-        core::ptr::from_ref(&p).cast(),
-        with_head(call, |h| h.o.mPicked),
-    );
+    crate::gamecpp::utilities::ee_gamecpp_make_click_effect(core::ptr::from_ref(&p).cast(), call.o.mPicked);
 }
 
-pub(crate) fn md_preview(call: usize) {
-    let (x, y) = crate::screens::uit_direct::sh_form_mouse(with_head(call, |h| h.o.mForm));
+pub(crate) fn md_preview(call: &FormCallHead) {
+    let (x, y) = crate::screens::uit_direct::sh_form_mouse(call.o.mForm);
     let p = Ge2DPoint { x, y };
     sys::ee_units_ghost_body(
         ee_sim::units::ghost_body::EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT,
@@ -1618,14 +1570,11 @@ pub(crate) fn mg_saved_groups_reset() {
     sc_hk_reset_saved();
 }
 
-fn with_box_call(box_: *mut c_void, unit: *mut c_void, complex: *mut c_void, f: impl FnOnce(*mut c_void)) {
-    let mut text = ee_base::ustring::EeUWideString::new();
-    let mut call = crate::screens::hud_direct::BoxCallHead {
+fn with_box_call(box_: *mut c_void, unit: *mut c_void, complex: *mut c_void, f: impl FnOnce(&mut BoxCallHead)) {
+    f(&mut BoxCallHead {
         o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects { mBox: box_, mUnit: unit, mComplex: complex },
-        text: EeUWideStringObj { rec: &mut text },
-    };
-    f(core::ptr::from_mut(&mut call).cast());
-    text.free_buffer();
+        text: Default::default(),
+    });
 }
 
 pub(crate) fn mg_box_fill(group: usize, unit: usize) {
@@ -1705,8 +1654,8 @@ pub(crate) fn mg_verify(line: i64) {
     ee_base::error::verify("EEUserInterface.cpp", line as i32 as u32, "false");
 }
 
-fn box_unit(call: usize) -> usize {
-    super::hud_direct::with_box_call(call, |b| b.o.mUnit as usize)
+fn box_unit(call: &BoxCallHead) -> usize {
+    call.o.mUnit as usize
 }
 
 /// `EEUnitClassUpgrade::mName` (empty for an upgrade that is gone).
@@ -1714,26 +1663,26 @@ fn upgrade_name(upgrade: usize) -> Vec<u8> {
     ee_sim::world::unit_class_upgrade::with_upgrade(upgrade as u64, |u| u.name().bytes_vec()).unwrap_or_default()
 }
 
-pub(crate) fn sb_name_empty_fill(call: usize) -> bool {
+pub(crate) fn sb_name_empty_fill(call: &BoxCallHead) -> bool {
     let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(box_unit(call)).mStats);
     upgrade_name(stats).is_empty()
 }
 
-pub(crate) fn sb_name_empty(call: usize) -> bool {
+pub(crate) fn sb_name_empty(call: &BoxCallHead) -> bool {
     sb_name_empty_fill(call)
 }
 
-pub(crate) fn sb_text_stats_name(call: usize) {
+pub(crate) fn sb_text_stats_name(call: &mut BoxCallHead) {
     let stats = ee_sim::ids::StatsHandle::opt_raw(r::un(box_unit(call)).mStats);
     let name = upgrade_name(stats);
-    super::hud_direct::with_box_call(call, |b| b.text.assign_bytes(&name));
+    call.text.assign_bytes(&name);
 }
 
-pub(crate) fn sb_text_civ(call: usize) {
+pub(crate) fn sb_text_civ(call: &mut BoxCallHead) {
     let pl = r::unit_player(box_unit(call));
     let mut name = Vec::new();
     es_direct::gt_player_civilization(pl, EeScreensShimOut(&mut name));
-    super::hud_direct::with_box_call(call, |b| b.text.assign_bytes(&name));
+    call.text.assign_bytes(&name);
 }
 
 pub(crate) fn sb_verify_armor_count() {
@@ -1771,20 +1720,12 @@ pub(crate) fn sbt_class_upgrade_named(class: usize) -> bool {
     !upgrade_name(upgrade).is_empty()
 }
 
-pub(crate) fn sbt_text_upgrade_name(call: usize, class: i64) {
+pub(crate) fn sbt_text_upgrade_name(call: &mut FormCallHead, class: i64) {
     let uc = r::uc_at(class as usize);
     let unit_type = r::uc(uc).mUnitType as u32;
     let upgrade = r::player_upgrade(es_direct::current_player(), unit_type);
     let name = upgrade_name(upgrade);
-    with_head(call, |h| h.text.assign_bytes(&name));
-}
-
-/// `GEScreen` (lle/GEScreen.h): no vtable; `mTextureManager`, `mRasterizerIndex`, `mDX7`.
-#[repr(C)]
-struct CppGeScreen {
-    m_texture_manager: *mut *mut EeGeTextureManager,
-    m_rasterizer_index: u32,
-    m_dx7: *mut ee_render::dx7::scrobj::EeDx7Screen,
+    call.text.assign_bytes(&name);
 }
 
 // ================================================================================================
@@ -1793,13 +1734,13 @@ struct CppGeScreen {
 // ================================================================================================
 
 /// `reinterpret_cast<UIHotKey*>(hk)->GetHotKeyName(reinterpret_cast<EEUIFMGFormCall*>(rec)->mText)`.
-pub(crate) fn sbt_hot_key_name(rec: usize, hk: usize) {
+pub(crate) fn sbt_hot_key_name(rec: &mut FormCallHead, hk: usize) {
     let name = crate::screens::hotkeyobj::display_name(HotKey(hk));
-    with_head(rec, |h| h.text.assign_bytes(&name));
+    rec.text.assign_bytes(&name);
 }
 
 /// `EEUIManager::SetMusicVolume(!mMusicEnabled ? 0.0f : mMusicVolume)`.
-pub(crate) fn um_music(_call: *mut c_void) {
+pub(crate) fn um_music() {
     let s = r::settings();
     super::scr_direct::rc_ui_music_volume(if s.mMusicEnabled { s.mMusicVolume } else { 0.0 });
 }
@@ -1832,27 +1773,9 @@ pub(crate) fn um_load_database(_manager: usize) {
     );
 }
 
-/// The synchronous manager call owns two local name strings. Limit access
-/// to one valid entry and copy its contents before updating lobby options.
-fn with_manager_name<R>(call: usize, name: usize, access: impl FnOnce(&mut EeUWideStringObj) -> R) -> R {
-    let head = core::ptr::with_exposed_provenance_mut::<ManagerCallHead>(call);
-    assert!(!head.is_null() && head.is_aligned(), "invalid manager call");
-    // SAFETY: rc_start_editor keeps the exclusive call record alive during dispatch.
-    let names = unsafe { &mut (*head).names };
-    access(&mut names[name])
-}
-
-/// `gResource->GetString(IDS_SE_HUMAN, UMCALL(call).mNames[0])`.
-pub(crate) fn um_name_human(call: usize) {
-    if let Some(s) = crate::screens::hud_direct::resource_string(20552) {
-        with_manager_name(call, 0, |dst| dst.assign_bytes(s));
-    }
-}
-
-/// `gResource->GetString(IDS_COMPUTER, UMCALL(call).mNames[1])`.
-pub(crate) fn um_name_computer(call: usize) {
-    if let Some(s) = crate::screens::hud_direct::resource_string(30241) {
-        with_manager_name(call, 1, |dst| dst.assign_bytes(s));
+pub(crate) fn um_player_name(id: u32, out: EeScreensShimOut) {
+    if let Some(name) = crate::screens::hud_direct::resource_string(i64::from(id)) {
+        out.0.extend_from_slice(name);
     }
 }
 
@@ -1861,12 +1784,6 @@ pub(crate) fn lobby_player_reset(slot: u32) {
     let player = crate::gamecpp::global_objects::opt_slot(r::lobby_options_ptr(), slot);
     *r::opt_player_mut(player) = crate::app::game_options::player_default();
     es_direct::lp_set_name(player, EeScreensShimText::of(&[]));
-}
-
-/// `gWorld.GetLobbyOptions().mPlayers[slot].mName = UMCALL(call).mNames[name]`.
-pub(crate) fn um_lobby_player_set_name(call: usize, slot: u32, name: u32) {
-    let bytes = with_manager_name(call, name as usize, |src| src.bytes().to_vec());
-    es_direct::lobby_player_set_name(slot, EeScreensShimText::of(&bytes));
 }
 
 /// Only the HUD and editor have world records.
@@ -1979,23 +1896,25 @@ pub(crate) fn uim_post_load_game() {
 
 /// `TSScheduler::CreateEvent(UIM_CAP(capture)->mCaptureComplete) == keseOK`.
 pub(crate) fn uim_capture_event(capture: usize) -> bool {
-    let cap = crate::gamecpp::render_to::capture_of(capture);
-    // SAFETY: live EEScreenCapture::mCaptureComplete out-slot
-    unsafe { ee_base::ts::ee_ts_event_new(core::ptr::from_mut(&mut cap.done).cast(), true) == 0 }
+    let Ok(event) = ee_base::ts::EeTsEvent::create(&ee_base::ts::PlatHost, true) else {
+        return false;
+    };
+    crate::gamecpp::render_to::capture_of(capture).done = Box::into_raw(event).cast();
+    true
 }
 
 /// `UIM_CAP(capture)->mCaptureComplete->Wait(kTSWaitInfinite)`.
 pub(crate) fn uim_capture_wait(capture: usize) {
-    let cap = crate::gamecpp::render_to::capture_of(capture);
-    // SAFETY: live capture event
-    unsafe { ee_base::ts::ee_ts_event_wait(cap.done.cast(), 0xffff_ffff) };
+    let event = crate::gamecpp::render_to::capture_of(capture).done;
+    // SAFETY: the capture owns the event until the render thread signals completion.
+    unsafe { ee_base::ts::ee_ts_event_wait(event.cast(), u32::MAX) };
 }
 
 /// `TSScheduler::DestroyEvent(UIM_CAP(capture)->mCaptureComplete)`.
 pub(crate) fn uim_capture_event_free(capture: usize) {
-    let cap = crate::gamecpp::render_to::capture_of(capture);
-    // SAFETY: live capture event
-    unsafe { ee_base::ts::ee_ts_event_free(cap.done.cast()) };
+    let event = core::mem::take(&mut crate::gamecpp::render_to::capture_of(capture).done);
+    // SAFETY: the capture created this event and has detached it after waiting.
+    unsafe { ee_base::ts::ee_ts_event_free(event.cast()) };
 }
 
 /// `UIM_CAP(capture)->mWidth`.
@@ -2074,10 +1993,11 @@ pub(crate) fn pointer_post_surface(message: u32) {
 
 /// `gRasterizer->GetScreen(index)->Release(gGameWindow)`.
 pub(crate) fn rasterizer_release_screen(index: u32) {
-    let scr = crate::gamecpp::rast::rast_on(index as u32).screen_object() as *const CppGeScreen;
+    let screen = crate::gamecpp::rast::rast_on(index).screen_object();
+    let dx7 = crate::gamecpp::rast::screen_dx7(screen);
     let win = get!(gGameWindow);
     // SAFETY: live GEScreen and gGameWindow
-    unsafe { ee_render::dx7::scrobj::ee_dx7sc_release((*scr).m_dx7, win) };
+    unsafe { ee_render::dx7::scrobj::ee_dx7sc_release(dx7, win) };
 }
 
 /// `ESVERIFY_AT(result == keseOK, 252)`.
@@ -2131,16 +2051,11 @@ pub(crate) fn uh_intro_media_copy() {
     let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(r::g_fields().mScenarioManager as usize as u64) else {
         return;
     };
-    let sci =
-        crate::screens::sci_calls::ffi::ee_screens_sci_get() as *mut crate::screens::form_managers::EeScreensSciForm;
-    ee_sim::scenario::store::with_manager(mid, |mgr| {
-        // SAFETY: live scenario intro form manager (7 UWideStrings)
-        unsafe {
-            for (dst, src) in (*sci).mMediaStrings.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                dst.assign_bytes(src.bytes());
-            }
-        }
-    });
+    let media =
+        ee_sim::scenario::store::with_manager(mid, |mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()));
+    if let Some(media) = media {
+        copy_intro_media(media);
+    }
 }
 
 /// `new UIHotKey(group->mOwner, *key)` (Rust-allocated `UIHotKey`).
@@ -2156,11 +2071,8 @@ pub(crate) fn ee_screenscpp_open_save_game_file(
     directory: EeScreensShimText,
     spec: &mut usize,
 ) -> i32 {
-    let data_path = get!(gDataPath) as *mut c_void;
     let buf = [directory.bytes(), name.bytes()].concat();
-    let fs_name = OwnedUString::from_bytes(&buf);
-    // SAFETY: gDataPath is live, the temporary name lasts through the call, and spec is writable.
-    unsafe { path_find_status(data_path, &fs_name.0, core::ptr::from_mut(spec).cast()) }
+    fs_direct::data_find_file(EeScreensShimText::of(&buf), crate::screens::game_cpp::EeScreensShimPtrOut::of(spec))
 }
 
 pub(crate) fn open_save_game_file(
@@ -2235,41 +2147,21 @@ pub(crate) fn tt_pdcs_civ_file(index: u32, out: EeScreensShimOut) {
     out.0.extend(list[index as usize].mFileName.iter().copied().take_while(|&c| c != 0).map(|c| c as u8));
 }
 
-fn scan_token(stream: *mut libc::FILE, dst: &mut [u8]) {
-    if dst.is_empty() || stream.is_null() {
+pub(crate) fn tt_spec_scan_server(spec: usize) {
+    let mut file = CppFile(spec as *mut c_void);
+    let mut file = file.as_file_mut();
+    let stream = file.as_spec_mut().stream.cast::<libc::FILE>();
+    if stream.is_null() {
         return;
     }
-    let mut ch;
-    // SAFETY: valid FILE* from FSFileSpec
-    unsafe {
-        loop {
-            ch = libc::fgetc(stream);
-            if ch == libc::EOF || !(ch as u8).is_ascii_whitespace() {
-                break;
-            }
-        }
-        let mut i = 0;
-        while ch != libc::EOF && !(ch as u8).is_ascii_whitespace() {
-            if i + 1 < dst.len() {
-                dst[i] = ch as u8;
-                i += 1;
-            }
-            ch = libc::fgetc(stream);
-        }
-        if ch != libc::EOF {
-            libc::ungetc(ch, stream);
-        }
-        dst[i] = 0;
-    }
-}
-
-pub(crate) fn tt_spec_scan_server(spec: usize) {
-    let file = CppFile(spec as *mut c_void);
-    let stream = file.as_file().as_spec().stream as *mut libc::FILE;
-    let (mut host, mut port) = *slots::SERVER.lock().unwrap();
-    scan_token(stream, &mut host);
-    scan_token(stream, &mut port);
-    *slots::SERVER.lock().unwrap() = (host, port);
+    // The caller closes the text stream immediately after the two fields.
+    let bytes = core::iter::from_fn(|| {
+        // SAFETY: the caller opened this file, exclusively borrowed for the scan.
+        let ch = unsafe { libc::fgetc(stream) };
+        (ch != libc::EOF).then_some(ch as u8)
+    });
+    let fields = super::ui15a_values::server_fields(bytes);
+    *slots::SERVER.lock().unwrap() = fields;
 }
 
 pub(crate) fn tt_list_clear() {
@@ -2290,9 +2182,7 @@ pub(crate) fn tt_list_item(index: u32, out: EeScreensShimOut) {
     out.0.extend_from_slice(&TEXT_LIST.lock().unwrap()[index as usize]);
 }
 pub(crate) fn tt_cs_scenarios() {
-    // SAFETY: live campaign form manager and its EECampaign
-    let camp = unsafe { (*(crate::campaign::ee_campaign_form_manager() as *const EeScreensCampaignForm)).mCampaign };
-    let names = crate::campaign::scenarios(camp as usize);
+    let names = crate::campaign::scenarios(es_direct::active_campaign());
     *TEXT_LIST.lock().unwrap() = names;
 }
 pub(crate) fn tt_cs_progress_completed() {

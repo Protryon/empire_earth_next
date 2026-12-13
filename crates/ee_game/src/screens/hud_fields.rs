@@ -27,14 +27,6 @@ pub struct EeScreensSciFormFields {
     pub mSound: *mut c_void,
 }
 
-/// The UI manager's call record's pointers (the C++ `EEUIManagerCall` derives from it; StartScenarioEditor's two
-/// names follow).
-#[repr(transparent)]
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct EeScreensManagerCallObjects {
-    pub mManager: *mut c_void,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeScreensStatusBoxCallObjects {
     pub mBox: *mut c_void,

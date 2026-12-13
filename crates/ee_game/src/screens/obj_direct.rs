@@ -69,10 +69,10 @@ pub(crate) fn game_window_os(w: usize) -> usize {
 
 // ---- the main game form's (`R(rec)->mForm`)
 
-pub(crate) fn mf_mouse_x(rec: usize) -> f32 {
+pub(crate) fn mf_mouse_x(rec: &crate::screens::hud_direct::FormCallHead) -> f32 {
     super::uit_direct::sh_form_mouse(core::ptr::with_exposed_provenance_mut(super::uit_direct::call_form(rec))).0
 }
-pub(crate) fn mf_mouse_y(rec: usize) -> f32 {
+pub(crate) fn mf_mouse_y(rec: &crate::screens::hud_direct::FormCallHead) -> f32 {
     super::uit_direct::sh_form_mouse(core::ptr::with_exposed_provenance_mut(super::uit_direct::call_form(rec))).1
 }
 
@@ -347,15 +347,13 @@ mod round13 {
         crate::gamecpp::unit_dereference(unit as _);
     }
     /// The cursor's target.
-    pub(crate) fn cur_release(ctx: usize) {
-        // SAFETY: the cursor's live read record
-        let target = unsafe { (*(ctx as *const crate::screens::hud_direct::EeScreensCursorRead)).target };
+    pub(crate) fn cur_release(ctx: &crate::screens::hud_direct::EeScreensCursorRead) {
+        let target = ctx.target;
         crate::gamecpp::unit_dereference(target as _);
     }
     /// The form call's picked unit (`EEUIFMGFormCall`'s first base is its record).
-    pub(crate) fn mf_picked_dereference(rec: usize) {
-        // SAFETY: the live form call
-        let picked = unsafe { (*(rec as *const crate::screens::hud_direct::EeScreensFormCallObjects)).mPicked };
+    pub(crate) fn mf_picked_dereference(rec: &crate::screens::hud_direct::FormCallHead) {
+        let picked = rec.o.mPicked;
         crate::gamecpp::unit_dereference(picked as _);
     }
 }

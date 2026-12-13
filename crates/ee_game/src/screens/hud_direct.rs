@@ -82,46 +82,15 @@ pub struct EeScreensFormCallObjects {
     pub mGate: *mut c_void,
 }
 
-/// The whole call record (`EEUIFMGFormCall`): the objects and the held text.
-#[repr(C)]
+/// The caller owns the action and its text through all synchronous HUD dispatches.
+#[derive(Default)]
 pub(crate) struct FormCallHead {
     pub(crate) o: EeScreensFormCallObjects,
-    pub(crate) text: CppWide,
+    pub(crate) text: CallText,
 }
 
-/// Borrow the stack record only for one field read or edit. Finish the borrow
-/// before invoking a command that might synchronously enter the HUD again.
-pub(super) fn with_head<R>(rec: usize, access: impl FnOnce(&mut FormCallHead) -> R) -> R {
-    let call = core::ptr::with_exposed_provenance_mut::<FormCallHead>(rec);
-    assert!(!call.is_null() && call.is_aligned(), "invalid HUD form call");
-    // SAFETY: the synchronous form dispatcher supplies its live, exclusive record.
-    access(unsafe { &mut *call })
-}
-
-/// The call's picked unit and first selected unit (`mPicked`, `mFirst`).
-///
-/// # Safety
-/// `call` is the host's live call record.
-pub(crate) unsafe fn picked_and_first(call: *const FormCallHead) -> (u64, u64) {
-    // SAFETY: the contract
-    unsafe { ((*call).o.mPicked as u64, (*call).o.mFirst as u64) }
-}
-
-/// The main game form's host ops on the toolkit, its call's strings and the language strings (`call` the host's
-/// call record), each its C++ case's call.
-///
-/// # Safety
-/// `call` is the host's live call record.
-pub(crate) unsafe fn main_form(
-    call: *mut FormCallHead,
-    op: u32,
-    a: i64,
-    b: i64,
-    io: &mut EeScreensMainFormIo,
-) -> Option<i64> {
-    // SAFETY: the host provides this call's record. Borrow its text only for a
-    // string operation, never across a command that may re-enter the HUD.
-    let call = unsafe { &mut *call };
+/// Form actions on the call's text, HUD model and language strings.
+pub(crate) fn main_form(call: &mut FormCallHead, op: u32, a: i64, b: i64, io: &mut EeScreensMainFormIo) -> Option<i64> {
     let form = call.o.mForm;
     Some(match op {
         // ---- the viewport's view rectangle (ee_gfx input_views.rs: gViewport; zeros before the graphics made it)
@@ -134,27 +103,6 @@ pub(crate) unsafe fn main_form(
         // ---- the chat log's entries (EEUIECLEFormManager::GetEntryCount: chat_log_ffi.rs; absent from a test build)
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_LOG_ENTRIES => crate::screens::chat_log_ffi::ee_screens_chat_log_count() as i64,
-        EE_SCREENS_MF_OP_TEXT_SET => {
-            let len = a.max(0) as usize;
-            let bytes = if len == 0 {
-                &[]
-            } else {
-                // SAFETY: the host passes its source slice for this operation.
-                unsafe { core::slice::from_raw_parts(b as *const u8, len) }
-            };
-            call.text.assign_bytes(bytes);
-            0
-        }
-        EE_SCREENS_MF_OP_TEXT_GET => {
-            let bytes = call.text.bytes();
-            let count = bytes.len().min(a.max(0) as usize);
-            if b != 0 && count != 0 {
-                // SAFETY: the caller supplies a separate output buffer of at least count bytes.
-                let output = unsafe { core::slice::from_raw_parts_mut(b as *mut u8, count) };
-                output.copy_from_slice(&bytes[..count]);
-            }
-            bytes.len() as i64
-        }
         EE_SCREENS_MF_OP_TEXT_STRING => {
             call.text.assign_bytes(resource_string(a)?);
             0
@@ -292,31 +240,42 @@ pub(crate) fn main_group(op: u32, a: i64, b: i64) -> Option<i64> {
 
 // --------------------------------------------------------------------------------------------- the status box
 
-/// The head of the status box's call record (`EEUIFMGStatusBoxCall`, EEUIFMGStatusBox.cpp, which asserts it): the
-/// record's pointers (the box first: its record), the held text.
-#[repr(C)]
+/// The action owns the string buffer. Native operations borrow it for the length of one call.
+#[derive(Default)]
+pub(crate) struct CallText(ee_base::ustring::EeUWideString);
+
+impl CallText {
+    pub(crate) fn bytes(&self) -> &[u8] {
+        self.0.as_bytes()
+    }
+    pub(crate) fn assign_bytes(&mut self, source: &[u8]) {
+        self.0.assign_bytes(source);
+    }
+
+    pub(crate) fn with_wide<T>(&mut self, f: impl FnOnce(&mut CppWide) -> T) -> T {
+        f(&mut CppWide { rec: &mut self.0 })
+    }
+}
+
+impl Drop for CallText {
+    fn drop(&mut self) {
+        self.0.free_buffer();
+    }
+}
+
+/// A status update owns its text. The group retains the box between updates.
 pub(crate) struct BoxCallHead {
     pub(crate) o: crate::screens::hud_fields::EeScreensStatusBoxCallObjects,
-    pub(crate) text: CppWide,
+    pub(crate) text: CallText,
 }
 
-/// A status update owns its text and unit references until the update returns.
-pub(super) fn with_box_call<R>(rec: usize, access: impl FnOnce(&mut BoxCallHead) -> R) -> R {
-    let call = core::ptr::with_exposed_provenance_mut::<BoxCallHead>(rec);
-    assert!(!call.is_null() && call.is_aligned(), "invalid HUD status call");
-    // SAFETY: both HUD and editor supply a live, exclusive status record.
-    access(unsafe { &mut *call })
-}
-
-/// The status box's host ops (`ee_screenscpp_status_box`, `EE_SCREENS_BOX_OP_*`) on its record, its controls'
-/// toolkit objects, the held text and the world's views.
+/// Status fields are borrowed only for a single GET or SET operation.
 ///
 /// # Safety
-/// `call` is the host's live call record.
-pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
+/// A non-null `mBox` must point to the owning group's or editor's live status
+/// fields, exclusively accessible during a field operation.
+pub(crate) unsafe fn status_box(call: &mut BoxCallHead, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
     use crate::screens::status_box::*;
-    // SAFETY: the status update owns this transient call record.
-    let call = unsafe { &mut *call };
     if op == EE_SCREENS_BOX_OP_FORMAT {
         let (b, c) = (b as i32, c as i32);
         call.text.assign_bytes(
@@ -412,39 +371,16 @@ impl EeScreensCursorRead {
     }
 }
 
-/// Cursor host calls operate on one stack record for the duration of a pick.
-pub(super) fn with_cursor<R>(ctx: usize, access: impl FnOnce(&mut EeScreensCursorRead) -> R) -> R {
-    let read = core::ptr::with_exposed_provenance_mut::<EeScreensCursorRead>(ctx);
-    assert!(!read.is_null() && read.is_aligned(), "invalid HUD cursor call");
-    // SAFETY: the cursor host passes its live, exclusive update record.
-    access(unsafe { &mut *read })
-}
-
-/// Never hold a cursor reference during a world query or a selection change.
-pub(super) fn cursor_snapshot(ctx: usize) -> EeScreensCursorRead {
-    with_cursor(ctx, |read| *read)
-}
-
 /// The cursor's world reads (`ee_screenscpp_cursor`, `EE_SCREENS_CURSOR_OP_*`) on the world's views: the first
 /// selected unit's, the target's (the picked `mTarget`), the selection's unit `a` and its cargo `b`; positions and
 /// ranges into `f`. The tests that are a unit's or class's method (gathering, healing, converting, attacking a
 /// class, the protection, the aim) stay the C++'s.
-///
-/// # Safety
-/// `read` is the host's live read state; its units are live (the UI thread holds the world).
-pub(crate) unsafe fn cursor(
-    read: *const EeScreensCursorRead,
-    op: u32,
-    a: u32,
-    b: u32,
-    f: &mut [f32; 3],
-) -> Option<i32> {
+pub(crate) fn cursor(read: &EeScreensCursorRead, op: u32, a: u32, b: u32, f: &mut [f32; 3]) -> Option<i32> {
     use crate::screens::cursor::*;
     use ee_sim::world::{GroupView, PlayerView, UnitView};
     // SAFETY: the UI thread holds the world's read or write lock over the cursor's update
     let t = crate::gamecpp::records::world_read();
-    // SAFETY: the contract
-    let (player, group, first, target) = unsafe { ((*read).player, (*read).group, (*read).first, (*read).target) };
+    let EeScreensCursorRead { player, group, first, target } = *read;
     let unit = |h: *mut c_void| crate::gamecpp::records::arena_unit_view(&t, h as u64);
     let selected = || {
         let g = GroupView::of(&t, group as u64)?;
