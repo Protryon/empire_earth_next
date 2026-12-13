@@ -376,10 +376,26 @@ fn strength(u: &UnitView<'_>) -> i32 {
 /// `EECPNextIsSoldier` / `EECPNextArmySoldier`: a living land soldier
 fn is_soldier(u: &UnitView<'_>) -> bool {
     let Some(c) = u.class() else { return false };
-    if u.complex_unit_handle() == 0 || hp(u) <= 0 || !armed(u) || is_building(&c) {
-        return false;
-    }
-    matches!(c.category(), CAT_LAND | CAT_HERO)
+    u.complex_unit_handle() != 0 && hp(u) > 0 && soldier_class(u, &c)
+}
+
+/// Called after resolving the complex unit and checking its hit points.
+fn soldier_class(u: &UnitView<'_>, c: &ClassView<'_>) -> bool {
+    armed(u) && !is_building(c) && matches!(c.category(), CAT_LAND | CAT_HERO)
+}
+
+/// Visit living complex units in list order. The visitor must only read the
+/// supplied world and local data. Walks that invoke the host run separately.
+fn visit_living(player: &PlayerView<'_>, mut visit: impl FnMut(&crate::World, UnitView<'_>, UnitView<'_>)) {
+    crate::ai::ai_world(|world| {
+        for u in player.units_in(world) {
+            if hp(&u) > 0 {
+                if let Some(c) = u.complex_unit_in(world) {
+                    visit(world, u, c);
+                }
+            }
+        }
+    });
 }
 
 /// `EECPNextResourceLeft`: some left, on the map
@@ -650,15 +666,17 @@ fn site_blocked(g: &G<'_>, s: &NextState, u: &UnitView<'_>) -> (i32, i32) {
 /// `EECPNextAssigned`: the player's living land citizens whose gather goal is the resource
 fn assigned(g: &G<'_>, resource: u64) -> i32 {
     let mut n = 0;
-    for u in g.me.units() {
-        let Some(c) = u.complex_unit() else { continue };
-        if u.class().map(|k| k.category()) != Some(CAT_LAND_CITIZEN) || hp(&u) <= 0 {
-            continue;
+    visit_living(&g.me, |world, u, c| {
+        if u.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN) {
+            return;
         }
-        if g.goal_target(&c, GOAL_GATHER, next_host::GoalTargetKind::Gather).is_some_and(|r| r.handle() == resource) {
+        if c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_GATHER)
+            && crate::units::gather::resource_of_in(world, c.active_goal_handle()) == resource
+            && world.units().get_by_handle(resource).is_some()
+        {
             n += 1;
         }
-    }
+    });
     n
 }
 
@@ -696,19 +714,19 @@ fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
 /// the size
 fn ready_drops(g: &G<'_>, food: bool) -> Vec<i32> {
     let mut out = Vec::new();
-    for u in g.me.units() {
-        let Some(c) = u.class() else { continue };
+    visit_living(&g.me, |world, u, complex| {
+        let Some(c) = u.class_in(world) else { return };
         let t = c.unit_type();
         if t != TYPE_TOWN_CENTER && t != TYPE_CAPITOL && t != TYPE_SETTLEMENT && !(food && t == TYPE_GRANARY) {
-            continue;
+            return;
         }
-        if !u.complex_unit().is_some_and(|k| k.is_built()) || hp(&u) <= 0 || u.tile().is_none() {
-            continue;
+        if !complex.is_built() || u.tile_in(world).is_none() {
+            return;
         }
         let half = tile_size(&c) / 2;
         let (x, y) = xy(&u);
         out.extend_from_slice(&[x.wrapping_add(half), y.wrapping_add(half), half]);
-    }
+    });
     out
 }
 
@@ -946,12 +964,12 @@ fn army_view(g: &G<'_>, s: &NextState, v: &mut View) {
     let held: BTreeSet<i32> = held_ids(g.me_ptr).into_iter().collect();
     v.free_soldiers = 0;
     v.free_strength = 0;
-    for u in g.me.units() {
-        if is_soldier(&u) && !held.contains(&(u.id() as i32)) {
+    visit_living(&g.me, |world, u, _| {
+        if u.class_in(world).is_some_and(|k| soldier_class(&u, &k)) && !held.contains(&(u.id() as i32)) {
             v.free_soldiers += 1;
             v.free_strength = v.free_strength.wrapping_add(strength(&u));
         }
-    }
+    });
     for e in v.enemies.iter_mut() {
         let p = e.player;
         e.towers = s.towers_of(p);
@@ -1115,30 +1133,31 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
         let Some(o) = g.enemy(p) else { continue };
         let (mut seen, mut seen_strength) = (0 as i32, 0 as i32);
         let mut any = false;
-        for u in o.units() {
-            if u.complex_unit_handle() == 0 || hp(&u) <= 0 || u.tile().is_none() || !g.unit_seen(&u) {
-                continue;
+        visit_living(&o, |world, u, _| {
+            if !u.tile_in(world).is_some_and(|tile| g.seen(&tile)) {
+                return;
             }
             any = true;
-            let t = u.class().map_or(u64::MAX, |c| c.unit_type());
+            let class = u.class_in(world);
+            let t = class.map_or(u64::MAX, |c| c.unit_type());
             let (x, y) = xy(&u);
             if t == TYPE_TOWN_CENTER || t == TYPE_CAPITOL {
                 s.seen_town_x[p as usize] = x;
                 s.seen_town_y[p as usize] = y;
             }
-            if !is_soldier(&u) {
-                continue;
+            if !class.is_some_and(|k| soldier_class(&u, &k)) {
+                return;
             }
             let st = strength(&u);
             seen += 1;
             seen_strength = seen_strength.wrapping_add(st);
             enemy_soldiers.push(Place { x, y, reach: 0, strength: st });
             if town.is_none() {
-                continue;
+                return;
             }
             let dd = d2(x, y, town_x, town_y);
             if dd > (range as i64) * (range as i64) {
-                continue;
+                return;
             }
             let th = threats.entry(p as i32).or_default();
             let distance = isqrt(dd);
@@ -1150,7 +1169,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             th.player = p as i32;
             th.count += 1;
             th.strength = th.strength.wrapping_add(st);
-        }
+        });
         if any {
             s.last_seen[p as usize] = now;
         }
@@ -1552,14 +1571,16 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
         if !is_own && p > 0 && g.is_ally(&o) {
             continue;
         }
-        for u in o.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            if hp(&u) <= 0 || u.stats().is_none() || c.container_handle() != 0 || xy(&u).0 == NO_TILE {
-                continue;
+        visit_living(&o, |world, u, c| {
+            if u.stats().is_none()
+                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
+                || xy(&u).0 == NO_TILE
+            {
+                return;
             }
             let (ux, uy) = xy(&u);
             let dd = d2(ux, uy, x, y);
-            let Some(k) = u.class() else { continue };
+            let Some(k) = u.class_in(world) else { return };
             if is_own {
                 if is_building(&k) && c.is_built() {
                     let distance = isqrt(dd);
@@ -1569,21 +1590,21 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
                     if is_drop_site(&k) && (drop < 0 || distance < drop) {
                         drop = distance;
                     }
-                } else if is_soldier(&u) && dd <= r2 {
+                } else if soldier_class(&u, &k) && dd <= r2 {
                     own += 1;
                 }
-                continue;
+                return;
             }
             if p == 0 {
                 if armed(&u) && k.family() == FAMILY_ANIMAL && dd <= 16 {
                     animals += 1;
                 }
-                continue;
+                return;
             }
             if dd > r2 {
-                continue;
+                return;
             }
-            if is_soldier(&u)
+            if soldier_class(&u, &k)
                 || (is_building(&k) && is_tower(&k) && armed(&u))
                 || (domains(&k) & MOVEMENT_SEA != 0
                     && armed(&u)
@@ -1593,7 +1614,7 @@ fn around(g: &G<'_>, x: i32, y: i32, range: i32) -> (i32, i32, i32, i32, i32, i3
                 foes += 1;
                 st = st.wrapping_add(strength(&u));
             }
-        }
+        });
     }
     (foes, st, animals, own, tower, drop)
 }
@@ -2157,11 +2178,7 @@ pub(crate) fn ee_ai_next_update(session: &Arc<Session>, me: CpHandle, time: u32)
         let g = G::new(t, me)?;
         let id = g.id();
         with_next_mut(me, |s| s.note_epoch(g.tree().map_or(0, |t| t.current_epoch() as i32), time));
-        let can_gather = crate::ai::ai_world(|w| {
-            w.player_id_of_addr(me.0 as usize)
-                .and_then(|pid| w.computer_player(pid))
-                .is_some_and(|cp| cp.fields.mCanGather)
-        });
+        let can_gather = g.me.player().computer().is_some_and(|cp| cp.fields.mCanGather);
         if can_gather {
             reflex::flee_raids(me);
         }
