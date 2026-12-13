@@ -552,6 +552,7 @@ pub(super) fn object_cost(node: TechNodeId, resource: i32, unit_class: i32, scal
 
 /// The AI always requests food through iron in order. Apply its player's
 /// difficulty modifier at the caller, after these base costs.
+#[cfg(not(test))]
 pub(crate) fn resource_costs(node: TechNodeId, unit_class: i32) -> [i32; 5] {
     let price = PreparedCost::for_node(node, unit_class);
     std::array::from_fn(|i| price.resource(i as i32 + 2, 1.0))
