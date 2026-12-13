@@ -409,7 +409,7 @@ pub(crate) mod hosts {
                 }
                 EE_UNITS_PLAYER_BODY_CLASS_NAME => {
                     let cls = records::uc_at(b as usize);
-                    return (*records::class_ptr(cls)).name_ustring().as_ref().map_or(core::ptr::null(), |r| r.string)
+                    return (*records::class_ptr(cls)).name_ustring().as_ref().map_or(core::ptr::null(), |r| r.as_ptr())
                         as usize as i64;
                 }
                 EE_UNITS_PLAYER_BODY_DUMP_HEADER => {

@@ -69,7 +69,7 @@ fn push_bytes(sink: i64, bytes: &[u8]) {
 
 fn push_ustring_obj(sink: i64, s: &EeUStringObj) {
     if let Some(r) = s.as_record() {
-        if !r.string.is_null() {
+        if !r.as_ptr().is_null() {
             push_bytes(sink, r.text_bytes());
         }
     }

@@ -14,7 +14,7 @@ use crate::ustring::record::EeUString;
 use crate::ustring::wide::EeUWideString;
 
 fn blank() -> EeUString {
-    EeUString { string: ptr::null_mut(), length: 0, capacity: 0 }
+    EeUString { string: Box::default(), length: 0, capacity: 0 }
 }
 
 /// A C++ `UString` (lle/UString.h): its record's pointer.
@@ -68,7 +68,7 @@ impl EeUStringObj {
     }
     /// `operator const char*` (NULL for a NULL handle).
     pub fn string(&self) -> *mut c_char {
-        self.as_record().map_or(ptr::null_mut(), |r| r.string)
+        self.as_record().map_or(ptr::null_mut(), |r| r.as_ptr().cast_mut())
     }
     /// `GetLength()`.
     pub fn length(&self) -> u32 {
@@ -220,7 +220,6 @@ pub unsafe fn ee_ustring_delete(s: *mut EeUString) {
     if s.is_null() {
         return;
     }
-    (*s).free_buffer();
     drop(Box::from_raw(s));
 }
 
@@ -291,7 +290,7 @@ impl EeUWideStringObj {
     }
     /// `operator const char*` (NULL for a NULL handle).
     pub fn string(&self) -> *mut c_char {
-        self.as_record().map_or(ptr::null_mut(), |r| r.string)
+        self.as_record().map_or(ptr::null_mut(), |r| r.as_ptr().cast_mut())
     }
     /// `GetLength()` (characters).
     pub fn length(&self) -> u32 {
@@ -393,7 +392,6 @@ unsafe fn ee_uwstring_delete(s: *mut EeUWideString) {
     if s.is_null() {
         return;
     }
-    (*s).free_buffer();
     drop(Box::from_raw(s));
 }
 

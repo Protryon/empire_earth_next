@@ -13,14 +13,14 @@ use std::ptr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::plat_core::utf8;
-use crate::ustring::record::{allocate, allocate_bytes, c_len, convert_loaded, release};
+use crate::ustring::record::{allocate, allocate_bytes, c_len, convert_loaded};
 
 /// A `UWideString`'s state, Rust-owned behind the C++ class's pointer ([`crate::ustring::EeUWideStringObj`]);
 /// opaque to C++.
 #[derive(Debug)]
 pub struct EeUWideString {
     /// The buffer (`mString`): `capacity` bytes, at least 1.
-    pub string: *mut c_char,
+    pub(super) string: Box<[u8]>,
     /// The bytes of the characters (`mByteLength`, `GetTCHARLength`).
     pub byte_length: u32,
     /// The characters (`mLength`, `GetLength`).
@@ -108,38 +108,31 @@ impl EeUWideString {
         s
     }
 
-    /// The full allocated buffer (`capacity.max(1)` bytes, or empty if null).
+    /// Borrow the NUL-terminated text until the next mutation. Blank records have no buffer.
+    pub fn as_ptr(&self) -> *const c_char {
+        if self.string.is_empty() {
+            ptr::null()
+        } else {
+            self.string.as_ptr().cast()
+        }
+    }
+
     pub(crate) fn buf(&self) -> &[u8] {
-        if self.string.is_null() {
-            &[]
-        } else {
-            // SAFETY: a live EeUWideString's buffer has `capacity.max(1)` bytes.
-            unsafe { std::slice::from_raw_parts(self.string.cast::<u8>(), (self.capacity as usize).max(1)) }
-        }
+        &self.string
     }
 
-    /// Mutable view of the full allocated buffer (`capacity.max(1)` bytes, or empty if null).
     pub(crate) fn buf_mut(&mut self) -> &mut [u8] {
-        if self.string.is_null() {
-            &mut []
-        } else {
-            // SAFETY: a live EeUWideString's buffer has `capacity.max(1)` exclusively owned bytes.
-            unsafe { std::slice::from_raw_parts_mut(self.string.cast::<u8>(), (self.capacity as usize).max(1)) }
-        }
+        &mut self.string
     }
 
-    /// Replaces the buffer with `(fresh, new_capacity)` and frees the previous buffer.
-    fn replace_buf(&mut self, fresh: *mut c_char, new_capacity: u32) {
-        let (old_ptr, old_cap) = (self.string, self.capacity);
+    fn replace_buf(&mut self, fresh: Box<[u8]>, new_capacity: u32) {
         self.string = fresh;
         self.capacity = new_capacity;
-        // SAFETY: `old_ptr` was allocated by `allocate`/`allocate_bytes` with `old_cap`.
-        unsafe { release(old_ptr, old_cap) };
     }
 
-    /// Frees the buffer and nulls `self.string`.
+    /// Release the buffer early, retaining the legacy length and capacity.
     pub fn free_buffer(&mut self) {
-        self.replace_buf(ptr::null_mut(), self.capacity);
+        self.string = Box::default();
     }
 
     /// The bytes up to the first NUL terminator.
@@ -169,7 +162,7 @@ impl EeUWideString {
 
     /// `Clear`: empty, the buffer kept.
     pub fn clear(&mut self) {
-        if !self.string.is_null() {
+        if !self.string.is_empty() {
             self.buf_mut()[0] = 0;
         }
         self.length = 0;
@@ -209,7 +202,7 @@ impl EeUWideString {
             return;
         }
         self.fit(source.capacity);
-        if !source.string.is_null() {
+        if !source.string.is_empty() {
             let src = source.as_bytes();
             let buf = self.buf_mut();
             buf[..src.len()].copy_from_slice(src);
@@ -275,7 +268,7 @@ impl EeUWideString {
             v[..cur_len].copy_from_slice(cur_bytes);
             v[cur_len..cur_len + src.len()].copy_from_slice(src);
             v[cur_len + src.len()] = 0;
-            let fresh = Box::into_raw(v.into_boxed_slice()).cast();
+            let fresh = v.into_boxed_slice();
             self.replace_buf(fresh, size);
         }
         self.measure();
@@ -307,8 +300,7 @@ impl EeUWideString {
             fresh[after_src..after_src + tail.len()].copy_from_slice(tail);
             fresh[after_src + tail.len()] = 0;
         }
-        let fresh_ptr = Box::into_raw(fresh.into_boxed_slice()).cast();
-        self.replace_buf(fresh_ptr, new_cap);
+        self.replace_buf(fresh.into_boxed_slice(), new_cap);
         self.measure();
     }
 
@@ -488,10 +480,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_is_the_originals() {
-        // the original's four members: 8 + 3 x 4 bytes, padded to 24 on Windows (the C++ class is its pointer)
-        assert_eq!(std::mem::size_of::<EeUWideString>(), (8 + 3 * std::mem::size_of::<u32>()).next_multiple_of(8));
-        assert_eq!(std::mem::align_of::<EeUWideString>(), 8);
+    fn clone_owns_its_buffer_and_preserves_wire_size() {
+        let mut s = EeUWideString::from_str_bytes("a€");
+        let copy = s.clone_record();
+        assert_ne!(s.as_ptr(), copy.as_ptr());
+        s.free_buffer();
+        assert!(s.as_ptr().is_null());
+        assert_eq!(copy.as_bytes(), "a€".as_bytes());
+        assert_eq!(copy.bytes_to_save(), 9);
     }
 
     #[test]
