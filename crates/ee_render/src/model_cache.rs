@@ -288,6 +288,12 @@ struct Slot {
     node: Option<Node>,
 }
 
+/// Acquire a shared collision registry before entering renderer code. A generated
+/// mesh may retain the registry to release its geometry without a World callback.
+pub(crate) fn collision_store() -> ee_sim::geom::collision::CollisionStore {
+    ee_sim::world::game_hooks::with_world(|w| w.collision().shared())
+}
+
 /// What a node's removal leaves to release outside the table's lock: the collision geometry and renderer entries.
 #[derive(Debug, Default)]
 #[must_use]
@@ -300,11 +306,10 @@ impl Released {
     /// The collision geometry removed from the world's store and the renderer entries unregistered.
     pub fn finish(self) {
         if !self.collisions.is_empty() {
-            ee_sim::world::game_hooks::with_world(|w| {
-                for id in &self.collisions {
-                    w.collision().remove(*id);
-                }
-            });
+            let store = collision_store();
+            for id in &self.collisions {
+                store.remove(*id);
+            }
         }
         #[cfg(not(test))]
         if !self.render.is_empty() {
@@ -722,14 +727,10 @@ fn store_collision(
     for (i, sub) in model.sub_models.iter().enumerate().take(c.sub_model as usize) {
         sub_ids[i] = store_collision(sub, shared, true, built);
     }
-    let id = crate::openformats::find::cem_to_collision_model(model, shared, has_parent, sub_ids).map_or(
-        CollisionModelId::NULL,
-        |collision| {
-            ee_sim::world::game_hooks::with_world(|w| {
-                w.collision().insert_or_replace(CollisionModelId::NULL, collision)
-            })
-        },
-    );
+    let id = crate::openformats::find::cem_to_collision_model(model, shared, has_parent, sub_ids)
+        .map_or(CollisionModelId::NULL, |collision| {
+            collision_store().insert_or_replace(CollisionModelId::NULL, collision)
+        });
     built[at].collision = id;
     id
 }
