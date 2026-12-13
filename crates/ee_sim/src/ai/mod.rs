@@ -37,6 +37,7 @@ pub mod names;
 pub mod names_db;
 pub mod next_game;
 pub mod next_save;
+mod next_scan;
 pub mod next_state;
 pub mod next_value;
 pub mod personality;

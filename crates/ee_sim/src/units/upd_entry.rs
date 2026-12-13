@@ -40,19 +40,21 @@ impl EeUnitsUpdateContext {
 pub struct UpdateTarget {
     pub unit: u64,
     pub id: u32,
+    /// The physical model frame before the first update operation.
+    pub frame: u32,
 }
 
 #[cfg(not(test))]
 impl UpdateTarget {
     pub(crate) fn of(unit: u64) -> Self {
-        let id = crate::units::rec::with_unit(unit, |u| u.rts.mUnitID).expect("a live unit");
-        Self { unit, id }
+        crate::units::rec::with_unit(unit, |u| Self { unit, id: u.rts.mUnitID, frame: u.physical_model.frame })
+            .expect("a live unit")
     }
 }
 
 /// The update sequences and their notes.
 pub trait UpdEntry {
-    fn update(&mut self, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost<'_>);
+    fn update(&mut self, kind: i32, target: UpdateTarget, host: &EeUnitsUpdateHost<'_>);
     fn action_changed(&mut self, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost<'_>);
     fn note_action_begin(&mut self, id: u32);
     fn note_action_end(&mut self);
@@ -75,10 +77,10 @@ pub fn class_update<E: UpdEntry + ?Sized>(
     target: UpdateTarget,
     host: for<'a> fn(&'a std::cell::Cell<EeUnitsUpdateContext>) -> EeUnitsUpdateHost<'a>,
 ) {
-    let UpdateTarget { unit, id } = target;
+    let unit = target.unit;
     let context = std::cell::Cell::new(EeUnitsUpdateContext::new(class, unit));
     let h = host(&context);
-    e.update(kind, id, unit, &h);
+    e.update(kind, target, &h);
 }
 
 /// `EEUnitClassActionChanged(kind, class, unit)`: its USST notes around the sequence.
@@ -89,7 +91,7 @@ pub fn class_action_changed<E: UpdEntry + ?Sized>(
     target: UpdateTarget,
     host: for<'a> fn(&'a std::cell::Cell<EeUnitsUpdateContext>) -> EeUnitsUpdateHost<'a>,
 ) {
-    let UpdateTarget { unit, id } = target;
+    let UpdateTarget { unit, id, .. } = target;
     e.note_action_begin(id);
     let context = std::cell::Cell::new(EeUnitsUpdateContext::new(class, unit));
     let h = host(&context);
@@ -119,8 +121,8 @@ mod game {
     pub struct Game;
 
     impl UpdEntry for Game {
-        fn update(&mut self, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost<'_>) {
-            crate::units::update::ee_units_update(kind, id, unit, host);
+        fn update(&mut self, kind: i32, target: UpdateTarget, host: &EeUnitsUpdateHost<'_>) {
+            crate::units::update::ee_units_update(kind, target, host);
         }
         fn action_changed(&mut self, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost<'_>) {
             crate::units::actions::ee_units_action_changed(kind, id, unit, host);
@@ -156,9 +158,10 @@ mod tests {
     }
 
     impl UpdEntry for Mock {
-        fn update(&mut self, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost<'_>) {
+        fn update(&mut self, kind: i32, target: UpdateTarget, host: &EeUnitsUpdateHost<'_>) {
+            let UpdateTarget { unit, id, frame } = target;
             let c = host.ctx.get();
-            self.log.push(format!("update {kind} {id} {unit} {} {:?}", host.class, c));
+            self.log.push(format!("update {kind} {id} {unit} {frame} {} {:?}", host.class, c));
         }
         fn action_changed(&mut self, kind: i32, id: u32, unit: u64, host: &EeUnitsUpdateHost<'_>) {
             self.log.push(format!("action {kind} {id} {unit} {}", host.class));
@@ -184,14 +187,14 @@ mod tests {
     #[test]
     fn the_update_runs_over_a_fresh_context_of_the_class_and_unit() {
         let mut m = Mock::default();
-        class_update(&mut m, 3, 0x10, UpdateTarget { unit: 0x20, id: 33 }, test_host);
-        assert_eq!(m.log, [format!("update 3 33 32 16 {:?}", EeUnitsUpdateContext::new(0x10, 0x20))]);
+        class_update(&mut m, 3, 0x10, UpdateTarget { unit: 0x20, id: 33, frame: 17 }, test_host);
+        assert_eq!(m.log, [format!("update 3 33 32 17 16 {:?}", EeUnitsUpdateContext::new(0x10, 0x20))]);
     }
 
     #[test]
     fn action_changed_is_bracketed_by_its_notes() {
         let mut m = Mock::default();
-        class_action_changed(&mut m, 4, 0x10, UpdateTarget { unit: 0x20, id: 33 }, test_host);
+        class_action_changed(&mut m, 4, 0x10, UpdateTarget { unit: 0x20, id: 33, frame: 17 }, test_host);
         assert_eq!(m.log, ["begin 33", "action 4 33 32 16", "end"]);
     }
 }

@@ -37,8 +37,7 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
     // These reads belong to the fallback host. Do not fetch a unit or class just to delegate.
     if matches!(
         code,
-        EE_UNITS_UPD_R_FRAME
-            | EE_UNITS_UPD_R_PHYSICS_MODEL
+        EE_UNITS_UPD_R_PHYSICS_MODEL
             | EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE
             | EE_UNITS_UPD_R_IS_PRIEST
             | EE_UNITS_UPD_R_WORK_TIME_FACTOR
