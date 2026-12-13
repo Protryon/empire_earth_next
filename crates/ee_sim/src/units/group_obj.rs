@@ -88,11 +88,13 @@ fn with_group<R>(g: G, f: impl FnOnce(&mut Group) -> R) -> R {
 }
 
 fn try_group<R>(g: u64, f: impl FnOnce(&Group) -> R) -> Option<R> {
-    with_groups(|groups| groups.get_raw(g).map(f))
+    let id = crate::ids::GroupId::from_raw(g)?;
+    with_groups(|groups| groups.get(id).map(f))
 }
 
 fn try_group_mut<R>(g: u64, f: impl FnOnce(&mut Group) -> R) -> Option<R> {
-    with_groups_mut(|groups| groups.get_raw_mut(g).map(f))
+    let id = crate::ids::GroupId::from_raw(g)?;
+    with_groups_mut(|groups| groups.get_mut(id).map(f))
 }
 
 /// Returns the owning player handle of group `g` in `w` (0 if none/stale).
@@ -665,9 +667,11 @@ pub fn find_path_request(g: G, id: u32) -> Option<i64> {
 
 /// The path of the request carrying `id` (`FindPathRequest(unit)->mPath`, 0 for none).
 pub fn path_of_unit(g: G, id: u32) -> u64 {
-    with_group_ref(g, |gr| {
-        gr.requests.iter().find(|(_, r)| r.unit_ids.contains(&(id as i32))).map_or(0, |(_, r)| r.path)
-    })
+    with_group_ref(g, |gr| path_for_member(gr, id))
+}
+
+pub(super) fn path_for_member(group: &Group, id: u32) -> u64 {
+    group.requests.values().find(|r| r.unit_ids.contains(&(id as i32))).map_or(0, |r| r.path)
 }
 
 /// The path requests (tests, the save).
@@ -2004,7 +2008,21 @@ pub fn removals_done<H: GroupHost>(h: &mut H, player: u64) {
 pub fn validate_player<H: GroupHost>(h: &mut H, player: u64) {
     let slots = h.player_group_slots(player);
     let running = h.player_groups(player, 0);
-    for g in slots.in_order().chain(running) {
+    let mut pending = slots.in_order().chain(running);
+    // Empty saved groups and idle selections need no host calls. Scan
+    // these together, stopping at the next group that can reenter. An
+    // empty active group still has to finish.
+    while let Some(g) = with_groups(|groups| {
+        pending.find(|&handle| {
+            let group = groups.get_raw(handle).expect("live group handle");
+            !group.units.is_empty()
+                || match group.kind {
+                    GroupKind::Saved => false,
+                    GroupKind::Selected => !group.requests.is_empty(),
+                    GroupKind::Active => true,
+                }
+        })
+    }) {
         validate(h, g as G);
     }
 }
@@ -2035,12 +2053,12 @@ pub(crate) fn free_player_groups_for_in(pl: &mut crate::world::Player) -> Option
 
 /// Runs `f` on player `p`'s owned group lists (`None` if `p` has no live group lists).
 pub fn with_player_groups<R>(p: u64, f: impl FnOnce(&EeUnitsPlayerGroups) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.player_by_handle(p)?.group_lists.as_deref().map(f))
+    crate::units::player::with_player(p, |player| player.group_lists.as_deref().map(f)).flatten()
 }
 
 /// Runs `f` mutably on player `p`'s owned group lists (`None` if `p` has no live group lists).
 pub fn with_player_groups_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world_mut(|w| w.player_by_handle_mut(p)?.group_lists.as_deref_mut().map(f))
+    crate::units::player::with_player_mut(p, |player| player.group_lists.as_deref_mut().map(f)).flatten()
 }
 
 /// A player's three group lists (EEPlayer's `mGroupLists`): the groups by address, in the vectors' order; the lists
