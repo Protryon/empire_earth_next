@@ -65,16 +65,8 @@ pub const EE_UNITS_UH_NODE_BLOCKS: i32 = 24;
 pub const EE_UNITS_UH_NEAREST_FOOTPRINT: i32 = 25;
 /// `f[0] = ` tile `b`'s `mHeight`
 pub const EE_UNITS_UH_TILE_HEIGHT: i32 = 26;
-/// `new std::vector<EEUnit*>()`
-pub const EE_UNITS_UH_NEW_PIECES: i32 = 27;
 /// `gUnitClassTable[` player `a`'s `mTechnologies->Get(c)->mData->mUnitClass]`
 pub const EE_UNITS_UH_TECH_CLASS: i32 = 28;
-/// list `b`'s `size()`
-pub const EE_UNITS_UH_PIECES_SIZE: i32 = 29;
-/// list `b`'s `[c]->mUnitID`
-pub const EE_UNITS_UH_PIECE_ID: i32 = 30;
-/// `delete` list `b`
-pub const EE_UNITS_UH_DELETE_PIECES: i32 = 31;
 /// `EEMakeBuilding(` player `a, b, c, d)`
 pub const EE_UNITS_UH_MAKE_BUILDING: i32 = 32;
 /// `ComplexOf(a)`
@@ -202,9 +194,9 @@ pub trait UhHost {
     /// `ee_units_pg_dereference(group)`
     fn pg_dereference(&mut self, group: u64);
     /// `ee_units_uu_plan_wall(start, end, class, player, 1, 0, pieces)`
-    fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64, pieces: u64);
+    fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64>;
     /// `ee_units_uu_farm_drop_sites(farm, sites)`
-    fn farm_drop_sites(&mut self, farm: u64, sites: u64) -> bool;
+    fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>);
     /// complex unit `unit`'s farm sort key
     fn farm_key(&mut self, unit: u64) -> FarmKey;
     /// `EEUGRust::NewLoad(kind, container, units, arg)` (the units sorted by id, none twice)
@@ -380,19 +372,16 @@ pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) 
     (px, py, if height >= 0.0 { height } else { 0.0 })
 }
 
-/// `ee_units_host_wall_plan`: the wall of the technology's class from start to end as paid foundations, in a new
-/// list (the caller releases it); (the list, its length).
+/// Plan paid wall foundations in build order. The caller owns this list across callbacks.
 pub fn wall_plan<H: UhHost + ?Sized>(
     h: &mut H,
     player: u64,
     technology: i32,
     start: (f32, f32),
     end: (f32, f32),
-) -> (u64, usize) {
-    let pieces = q(h, EE_UNITS_UH_NEW_PIECES, 0, 0, 0, 0) as u64;
+) -> Vec<u64> {
     let class = q(h, EE_UNITS_UH_TECH_CLASS, player, 0, i64::from(technology), 0) as u64;
-    h.plan_wall(start, end, class, player, pieces);
-    (pieces, qb(h, EE_UNITS_UH_PIECES_SIZE, pieces) as usize)
+    h.plan_wall(start, end, class, player)
 }
 
 /// `ee_units_host_make_building`: the building's id (none: no building).
@@ -471,14 +460,9 @@ pub fn unit_load_farm<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> u32 {
 /// `ee_units_host_farm_drop_sites`: `EEGetFarmDropSites`' sites (ids) and whether it found one.
 pub fn farm_drop_sites<H: UhHost + ?Sized>(h: &mut H, farm: u32, out: &mut Vec<u32>) -> bool {
     out.clear();
-    let sites = q(h, EE_UNITS_UH_NEW_PIECES, 0, 0, 0, 0) as u64;
     let complex = qa(h, EE_UNITS_UH_COMPLEX, id(farm)) as u64;
-    let found = h.farm_drop_sites(complex, sites);
-    let n = qb(h, EE_UNITS_UH_PIECES_SIZE, sites);
-    for k in 0..n {
-        out.push(q(h, EE_UNITS_UH_PIECE_ID, 0, sites, k, 0) as u32);
-    }
-    qb(h, EE_UNITS_UH_DELETE_PIECES, sites);
+    let (found, sites) = h.farm_drop_sites(complex);
+    out.extend(sites.into_iter().map(|site| qb(h, EE_UNITS_UH_OBJECT_ID, site) as u32));
     found
 }
 
@@ -691,17 +675,13 @@ pub(crate) mod game {
         fn pg_dereference(&mut self, group: u64) {
             crate::units::patrol_group::game_dereference(group)
         }
-        fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64, pieces: u64) {
-            crate::units::uu_ffi::plan_wall_handle(
-                [start.0, start.1],
-                [end.0, end.1],
-                [class, player, pieces],
-                true,
-                false,
-            );
+        fn plan_wall(&mut self, start: (f32, f32), end: (f32, f32), class: u64, player: u64) -> Vec<u64> {
+            let mut pieces = Vec::new();
+            crate::units::uu_ffi::plan_wall(start.0, start.1, end.0, end.1, class, player, true, false, &mut pieces);
+            pieces
         }
-        fn farm_drop_sites(&mut self, farm: u64, sites: u64) -> bool {
-            crate::units::uu_ffi::farm_drop_sites_handle(farm, sites)
+        fn farm_drop_sites(&mut self, farm: u64) -> (bool, Vec<u64>) {
+            crate::units::uu_ffi::farm_drop_sites(farm)
         }
         fn farm_key(&mut self, unit: u64) -> FarmKey {
             crate::units::rec::with_unit(unit, |u| FarmKey {

@@ -212,13 +212,10 @@ pub trait Host {
     fn group_reset_paths(&mut self, group: HostRef);
     /// `EEActiveGroup::KeepCitizens` (its test is `group::keeps_citizen` over the store)
     fn group_keep_citizens(&mut self, group: HostRef);
-    /// `EEPlanWall(start, end, gUnitClassTable[the technology's unit class], player, true, false, pieces)`: the new
-    /// pieces (a list the host owns until `wall_release`) and their count
-    fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> (HostRef, usize);
+    /// Plan the foundations in build order. The resulting list belongs to the calling order.
+    fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64>;
     /// `EEBuildWall(group, pieces)`
-    fn wall_build(&mut self, group: HostRef, pieces: HostRef);
-    /// the pieces' list goes
-    fn wall_release(&mut self, pieces: HostRef);
+    fn wall_build(&mut self, group: HostRef, pieces: &[u64]);
     /// `EEActiveGroup::SpreadForUnload(x, y)`
     fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64);
     /// the unit carries cargo it can unload: `(mUnitClass->IsTransport() || mUnitClass->mIsParatrooperBomber) &&
@@ -644,22 +641,11 @@ pub mod game {
         fn group_keep_citizens(&mut self, group: HostRef) {
             go::keep(&mut GameGroups, grp(group), 2)
         }
-        fn wall_plan(
-            &mut self,
-            player: HostRef,
-            technology: i32,
-            start: (f32, f32),
-            end: (f32, f32),
-        ) -> (HostRef, usize) {
-            let (pieces, count) = uh::wall_plan(&mut UhGame, player.0 as usize as u64, technology, start, end);
-            (href(pieces), count)
+        fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
+            uh::wall_plan(&mut UhGame, player.0 as usize as u64, technology, start, end)
         }
-        fn wall_build(&mut self, group: HostRef, pieces: HostRef) {
-            // SAFETY: the group's live list of pieces (uu_world.rs build_wall)
-            crate::units::uu_ffi::ee_units_uu_build_wall(group.0 as u64, pieces.0)
-        }
-        fn wall_release(&mut self, pieces: HostRef) {
-            uh::UhHost::uh(&mut UhGame, uh::EE_UNITS_UH_DELETE_PIECES, 0, pieces.0 as u64, 0, 0, &mut [0.0; 4]);
+        fn wall_build(&mut self, group: HostRef, pieces: &[u64]) {
+            crate::units::uu_ffi::build_wall(group.0 as u64, pieces)
         }
         fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {
             crate::units::ag::spread_around_tile(&mut AgGame, group.0 as u64, x as i32, y as i32, true)
@@ -1150,8 +1136,7 @@ pub(crate) mod tests {
         KeepCitizens(HostRef),
         /// player, technology, the points' bits
         WallPlan(HostRef, i32, [u32; 4]),
-        WallBuild(HostRef, HostRef),
-        WallRelease(HostRef),
+        WallBuild(HostRef, Vec<u64>),
         SpreadUnload(HostRef, i64, i64),
         CanUnload(u32),
         SetTransport(u8, u32),
@@ -1258,7 +1243,7 @@ pub(crate) mod tests {
         pub path_point: Option<(f32, f32, f32)>,
         /// KeepCitizens keeps these; the wall's pieces (EEPlanWall's count)
         pub citizens: Vec<u32>,
-        pub wall_pieces: usize,
+        pub wall_pieces: Vec<u64>,
         /// the units that carry cargo; whether an unload goal can unload at its destination
         pub cargo: Vec<u32>,
         pub unload_there: bool,
@@ -1525,22 +1510,13 @@ pub(crate) mod tests {
             }
             self.calls.push(Call::KeepCitizens(group));
         }
-        fn wall_plan(
-            &mut self,
-            player: HostRef,
-            technology: i32,
-            start: (f32, f32),
-            end: (f32, f32),
-        ) -> (HostRef, usize) {
+        fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
             let bits = [start.0.to_bits(), start.1.to_bits(), end.0.to_bits(), end.1.to_bits()];
             self.calls.push(Call::WallPlan(player, technology, bits));
-            (HostRef(0x7700 as *mut c_void), self.wall_pieces)
+            std::mem::take(&mut self.wall_pieces)
         }
-        fn wall_build(&mut self, group: HostRef, pieces: HostRef) {
-            self.calls.push(Call::WallBuild(group, pieces));
-        }
-        fn wall_release(&mut self, pieces: HostRef) {
-            self.calls.push(Call::WallRelease(pieces));
+        fn wall_build(&mut self, group: HostRef, pieces: &[u64]) {
+            self.calls.push(Call::WallBuild(group, pieces.to_vec()));
         }
         fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {
             self.calls.push(Call::SpreadUnload(group, x, y));

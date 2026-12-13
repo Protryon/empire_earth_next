@@ -124,11 +124,6 @@ pub(crate) fn complex_of(unit: i64) -> i64 {
     crate::units::rec::complex_handle(unit as u64) as i64
 }
 
-/// The class's `mCategory` (as `FindResourceOfKind` passes it: 32 bits).
-fn category(x: &Ctx<'_>) -> Option<u32> {
-    Some(x.cls()?.unit_class().fields.mCategory as u32)
-}
-
 /// The class's `mPhysicsModel`.
 fn physics_model(x: &Ctx<'_>) -> Option<crate::world::unit_class_fields::PhysicsModelHandle> {
     Some(x.cls()?.links().mPhysicsModel)
@@ -501,13 +496,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
             (_, EE_UNITS_UC_HEAL_IN_RANGE) => {
                 let target = crate::combat::goal_heal::ee_combat_heal_target(a);
                 i64::from(crate::combat::cg_query::cgq_heal_in_range(unit, target))
-            }
-            (_, EE_UNITS_UC_R_FIND_RESOURCE_OF_KIND) => {
-                let category = category(x)?;
-                let (range, of_kind) = (f[0].to_bits() as i32, f[1].to_bits());
-                crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
-                    class, category, unit, a, b as u64, range, of_kind, c as u64, true,
-                ) as i64
             }
             (_, EE_UNITS_UC_R_HEIGHT_AT) | (_, EE_UNITS_UCX_HEIGHT_AT) | (_, EE_UNITS_UCA_HEIGHT_AT) => {
                 f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);

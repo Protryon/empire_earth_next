@@ -585,15 +585,14 @@ impl<G: Host> Host for DryHost<G> {
             reads::live_commandable(u) && (c == CATEGORY_LAND_CITIZEN || c == CATEGORY_NAVAL_CITIZEN)
         });
     }
-    fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> (HostRef, usize) {
+    fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
         log(&[WALL_PLAN, pid(player), technology as u32, bits(start.0), bits(start.1), bits(end.0), bits(end.1)]);
         // the dry plan's pieces (never read: the dry build only logs)
-        (HostRef(std::ptr::dangling_mut::<c_void>()), 2)
+        vec![0; 2]
     }
-    fn wall_build(&mut self, group: HostRef, _pieces: HostRef) {
+    fn wall_build(&mut self, group: HostRef, _pieces: &[u64]) {
         log(&[WALL_BUILD, tag(group) as u32]);
-    }
-    fn wall_release(&mut self, _pieces: HostRef) {
+        // The dry plan always yields two pieces. Preserve the historical end-of-plan trace.
         log(&[WALL_RELEASE]);
     }
     fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {

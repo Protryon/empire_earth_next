@@ -52,12 +52,13 @@ impl UhHost for Mock {
     fn pg_dereference(&mut self, _group: u64) {
         self.rust.push("deref");
     }
-    fn plan_wall(&mut self, _start: (f32, f32), _end: (f32, f32), _class: u64, _player: u64, _pieces: u64) {
+    fn plan_wall(&mut self, _start: (f32, f32), _end: (f32, f32), class: u64, player: u64) -> Vec<u64> {
         self.rust.push("plan");
+        vec![class, player, class]
     }
-    fn farm_drop_sites(&mut self, _farm: u64, _sites: u64) -> bool {
+    fn farm_drop_sites(&mut self, _farm: u64) -> (bool, Vec<u64>) {
         self.rust.push("sites");
-        true
+        (true, vec![12, 8, 12])
     }
     fn farm_key(&mut self, unit: u64) -> FarmKey {
         self.keys.get(&unit).copied().unwrap_or_default()
@@ -167,11 +168,11 @@ fn farms_lists_and_sorting() {
         fn pg_dereference(&mut self, g: u64) {
             self.0.pg_dereference(g)
         }
-        fn plan_wall(&mut self, s: (f32, f32), e: (f32, f32), c: u64, p: u64, l: u64) {
-            self.0.plan_wall(s, e, c, p, l)
+        fn plan_wall(&mut self, s: (f32, f32), e: (f32, f32), c: u64, p: u64) -> Vec<u64> {
+            self.0.plan_wall(s, e, c, p)
         }
-        fn farm_drop_sites(&mut self, f: u64, s: u64) -> bool {
-            self.0.farm_drop_sites(f, s)
+        fn farm_drop_sites(&mut self, f: u64) -> (bool, Vec<u64>) {
+            self.0.farm_drop_sites(f)
         }
         fn farm_key(&mut self, u: u64) -> FarmKey {
             self.0.farm_key(u)
@@ -281,13 +282,15 @@ fn the_farm_orders_are_the_comparators() {
 #[test]
 fn drop_sites_use_a_list_of_their_own() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UH_NEW_PIECES, 0, 0, 0, 90)
-        .answer(EE_UNITS_UH_PIECES_SIZE, 0, 90, 0, 1)
-        .answer(EE_UNITS_UH_PIECE_ID, 0, 90, 0, 33);
+        .answer(EE_UNITS_UH_OBJECT_ID, 0, 12, 0, 33)
+        .answer(EE_UNITS_UH_OBJECT_ID, 0, 8, 0, 99)
+        .answer(EE_UNITS_UH_TECH_CLASS, 72, 0, 9, 51);
+    let pieces = wall_plan(&mut h, 72, 9, (0., 0.), (1., 1.));
     let mut out = vec![5];
     assert!(farm_drop_sites(&mut h, 4, &mut out));
-    assert_eq!(out, vec![33]);
-    assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UH_DELETE_PIECES);
+    assert_eq!(out, [33, 99, 33]);
+    assert_eq!(pieces, [51, 72, 51]);
+    assert_eq!(h.rust, ["plan", "sites"]);
 }
 
 #[test]

@@ -58,13 +58,20 @@ fn the_next_resource_is_searched_around_the_storage_first() {
         .answer(EE_UNITS_UC_GOAL_KIND, GOAL_GATHER)
         .answer(EE_UNITS_UC_R_GATHER_RESOURCE, 30)
         .answer(EE_UNITS_UC_R_CAN_GET_TO_UNIT, 1)
-        .float(EE_UNITS_UC_R_LINE_OF_SIGHT, [2.5, 0.0, 0.0, 0.0])
-        .sequence(EE_UNITS_UC_R_FIND_RESOURCE_OF_KIND, &[0, 44]);
-    assert_eq!(find_next_resource(&mut h, 1, 2, 5, 3, 77), 44);
-    let args = h.args(EE_UNITS_UC_R_FIND_RESOURCE_OF_KIND);
-    assert_eq!(args, [(30, 5, 77), (2, 5, 77)]);
-    let f = h.floats_of(EE_UNITS_UC_R_FIND_RESOURCE_OF_KIND)[0];
-    assert_eq!((f[0].to_bits(), f[1].to_bits()), (12, 3));
+        .float(EE_UNITS_UC_R_LINE_OF_SIGHT, [2.5, 0.0, 0.0, 0.0]);
+    let mut calls = Vec::new();
+    let found = find_next_resource(&mut h, 1, 2, |center, range| {
+        calls.push((center, range));
+        if center == 30 {
+            let mut nested = Mock::default();
+            assert_eq!(find_next_resource(&mut nested, 1, 9, |u, _| u), 9);
+            0
+        } else {
+            44
+        }
+    });
+    assert_eq!(found, 44);
+    assert_eq!(calls, [(30, 12), (2, 12)]);
 }
 
 #[test]

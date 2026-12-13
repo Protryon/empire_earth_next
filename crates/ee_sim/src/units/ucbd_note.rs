@@ -91,8 +91,6 @@ pub trait NoteWorld {
     fn goal(&mut self, unit: u64) -> Option<(u8, Option<[f32; 3]>)>;
     /// a `std::vector<U2DPoint<long> >`'s tiles
     fn tiles(&mut self, v: u64) -> Vec<[i32; 2]>;
-    /// a `std::vector<EEUnit*>`'s (or `<EEComplexUnit*>`'s) units
-    fn units(&mut self, v: u64) -> Vec<u64>;
     /// the unit's `mHomeBase` (0: none)
     fn home_base(&mut self, unit: u64) -> u64;
     /// the unit's `mResourceAmount` and `mResourceType`
@@ -165,14 +163,6 @@ impl Note {
             self.t(t);
         }
         self
-    }
-    /// `Us`: a unit vector's length and ids
-    pub fn us<N: NoteWorld + ?Sized>(&mut self, n: &mut N, v: u64) -> &mut Self {
-        if !self.on {
-            return self;
-        }
-        let units = n.units(v);
-        self.ul(n, &units)
     }
     /// `Us` of a Rust list
     pub fn ul<N: NoteWorld + ?Sized>(&mut self, n: &mut N, units: &[u64]) -> &mut Self {

@@ -431,55 +431,48 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             crate::combat::goal_heal::EE_COMBAT_G_CAN_HEAL => {
                 i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(a, io.i[0] as u64) != 0)
             }
-            // units round 21 (fork E): the shared lists (EEUnitAI.cpp's sGoalUnits, sGoalComplexes, sGoalTiles until
-            // then) and the members handed them
-            gm::EE_UNITS_GOAL_HOST_X_UNITS_CLEAR => {
-                GOAL_UNITS.with_borrow_mut(Vec::clear);
-                0
-            }
-            gm::EE_UNITS_GOAL_HOST_X_UNITS_PUSH => {
-                GOAL_UNITS.with_borrow_mut(|u| u.push(b));
-                0
-            }
-            gm::EE_UNITS_GOAL_HOST_X_COMPLEXES_CLEAR => {
-                GOAL_COMPLEXES.with_borrow_mut(Vec::clear);
-                0
-            }
-            gm::EE_UNITS_GOAL_HOST_X_COMPLEXES_PUSH => {
-                GOAL_COMPLEXES.with_borrow_mut(|u| u.push(b));
-                0
-            }
-            gm::EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE => {
-                let w = crate::units::uc_rest::EE_UNITS_UC_DO_R_FIND_NEXT_RESOURCE;
-                let units = GOAL_UNITS.with_borrow(Vec::clone);
-                let (class, i0) = (class_of(a), io.i[0] as i32 as i64);
-                with_units_vector(&units, |v| crate::units::uc_rest::game::call(w, (class, a), (b, i0, v as i64)))
-            }
-            gm::EE_UNITS_GOAL_HOST_X_RESOURCE_OF_KIND => {
-                let units = GOAL_UNITS.with_borrow(Vec::clone);
+            gm::EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE | gm::EE_UNITS_GOAL_HOST_X_RESOURCE_OF_KIND => {
                 let class = class_of(a);
                 let category = crate::units::host_fwd::with_class(class, |c| c.fields.mCategory as u32).unwrap_or(0);
-                let (wanted, range, kind, farms) =
-                    (io.i[3] as u64, io.i[0] as i32 as i32, io.i[1] as u32, io.i[2] != 0);
-                with_units_vector(&units, |v| {
+                if op == gm::EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE {
+                    crate::units::uc_rest::find_next_resource(
+                        &mut crate::units::uc_body::game::Game,
+                        class,
+                        a,
+                        |center, range| {
+                            crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
+                                class,
+                                category,
+                                a,
+                                center,
+                                b,
+                                range,
+                                io.i[0] as u32,
+                                &io.list,
+                                true,
+                            )
+                        },
+                    ) as i64
+                } else {
                     crate::units::ucn_noted::ee_units_ucn_resource_of_kind(
-                        class, category, a, b, wanted, range, kind, v, farms,
-                    )
-                }) as i64
-            }
-            gm::EE_UNITS_GOAL_HOST_X_TILES_CLEAR => {
-                GOAL_TILES.with_borrow_mut(Vec::clear);
-                0
+                        class,
+                        category,
+                        a,
+                        b,
+                        io.i[3] as u64,
+                        io.i[0] as i32,
+                        io.i[1] as u32,
+                        &io.list,
+                        io.i[2] != 0,
+                    ) as i64
+                }
             }
             gm::EE_UNITS_GOAL_HOST_X_SURROUNDING_FILL => {
-                GOAL_TILES.set(crate::units::uu_host::surrounding_tiles_of(class_of(a), a, 1));
+                let tiles = crate::units::uu_host::surrounding_tiles_of(class_of(a), a, 1);
+                io.tiles.extend(tiles.into_iter().map(|[x, y]| (x, y)));
                 0
             }
-            gm::EE_UNITS_GOAL_HOST_X_TILES_COUNT => GOAL_TILES.with_borrow(Vec::len) as i64,
-            gm::EE_UNITS_GOAL_HOST_X_TILE_X => GOAL_TILES.with_borrow(|t| t[io.i[0] as usize][0]) as i64,
-            gm::EE_UNITS_GOAL_HOST_X_TILE_Y => GOAL_TILES.with_borrow(|t| t[io.i[0] as usize][1]) as i64,
             goal_split::EE_UNITS_GOAL_HOST_X_FIND_RENDEZVOUS => {
-                let units = GOAL_COMPLEXES.with_borrow(Vec::clone);
                 let mut out_transport = [io.i[0] as i32, io.i[1] as i32];
                 let mut out_unit = [io.i[2] as i32, io.i[3] as i32];
                 let class = class_of(a);
@@ -487,7 +480,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 let class = if kinds::class_kinds_of(cat) & kinds::EE_CLASS_KIND_TRANSPORT != 0 { class } else { 0 };
                 crate::units::ucn_noted::ee_units_ucn_rendezvous_tiles(
                     class,
-                    &units,
+                    &io.list,
                     a,
                     &mut out_transport,
                     &mut out_unit,
@@ -574,15 +567,6 @@ fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
 pub(crate) fn world_map(f: impl FnOnce(crate::world::MapView<'_>) -> i64) -> i64 {
     crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).and_then(|w| w.map()).map_or(0, f))
 }
-use crate::units::uu_host::with_units_vector;
-
-thread_local! {
-    /// The goals' shared lists (EEUnitAI.cpp's statics until units round 21): the units, the complex units, the tiles.
-    static GOAL_UNITS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
-    static GOAL_COMPLEXES: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
-    static GOAL_TILES: std::cell::RefCell<Vec<crate::units::uu_tiles::Tile>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
 thread_local! {
     /// The tree gathering's locals (EEUnitAI.cpp's statics until units round 21): the free spot asked, the units in
     /// the radius, the tile line and its target.

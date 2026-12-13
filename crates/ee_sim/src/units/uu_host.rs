@@ -759,7 +759,3 @@ pub(crate) fn set_tiles_handle(h: u64, tiles: &[Tile]) {
         });
     }
 }
-
-pub(super) use super::unit_lists::{
-    edit_units, units_of_handle, units_vector_delete, units_vector_new, with_units_vector,
-};
