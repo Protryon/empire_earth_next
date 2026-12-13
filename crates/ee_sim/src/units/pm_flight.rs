@@ -219,16 +219,22 @@ pub fn rate(group: Option<&EeUnitsActiveGroupFields>, stats: &EeUnitsUnitClassUp
     }
 }
 
-/// The live unit's rate `which` (`EEComplexUnit::GetMaxAngularVelocity` ..: `mActiveGroup`'s record, `mStats`'s).
+/// A single snapshot for all rates used by one decision. Group membership
+/// can change between decisions, so keep the borrow local to this call.
+fn rates_in<const N: usize>(w: &crate::World, u: &crate::world::Unit, which: [i32; N]) -> [f32; N] {
+    let Some(stats) = u.unit.mStats.and_then(|id| w.upgrade(id.raw_u64())) else { return [0.; N] };
+    let group = u.complex.mActiveGroup.and_then(|id| w.groups().get(id)).map(|g| &g.fields);
+    which.map(|key| rate(group, &stats.fields, key))
+}
+
+#[cfg(not(test))]
+pub(super) fn unit_rates<const N: usize>(unit: u64, which: [i32; N]) -> [f32; N] {
+    crate::units::host_fwd::with_world_unit(unit, |w, u| rates_in(w, u, which)).unwrap_or([0.; N])
+}
+
 #[cfg(not(test))]
 pub fn unit_rate(unit: u64, which: i32) -> f32 {
-    crate::units::rec::with_read(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return 0.0 };
-        let Some(stats) = u.stats() else { return 0.0 };
-        let group = u.active_group_handle();
-        let group_fields = (group != 0).then(|| crate::units::group_obj::active_group_fields(group));
-        rate(group_fields.as_ref(), &stats.upgrade().fields, which)
-    })
+    unit_rates(unit, [which])[0]
 }
 
 #[cfg(test)]
@@ -421,6 +427,35 @@ mod tests {
     #[test]
     fn the_trample_minimum_starts_at_a_half() {
         assert_eq!(trample_min(), 0.5);
+    }
+
+    #[test]
+    fn rate_snapshot_follows_group_membership_and_missing_stats() {
+        let mut world = crate::World::new();
+        let mut unit = crate::world::Unit::new(true);
+        let mut stats = crate::world::UnitClassUpgrade::new(None);
+        stats.fields.mAngularAcceleration = 1.;
+        stats.fields.mMaxAngularVelocity = 2.;
+        stats.fields.mInverseAngularAcceleration = 3.;
+        let h = world.register_upgrade(stats);
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(h);
+        let mut group = crate::world::Group::default();
+        group.fields.mMovesTogether = true;
+        group.fields.mTurnAcceleration = 4.;
+        group.fields.mTurnSpeed = 5.;
+        group.fields.mInverseTurnAcceleration = 6.;
+        let gid = world.groups_mut().alloc(group);
+        unit.complex.mActiveGroup = Some(gid);
+        let turn = [
+            EE_UNITS_PM_RATE_ANGULAR_ACCELERATION,
+            EE_UNITS_PM_RATE_MAX_ANGULAR_VELOCITY,
+            EE_UNITS_PM_RATE_INVERSE_ANGULAR_ACCELERATION,
+        ];
+        assert_eq!(rates_in(&world, &unit, turn), [4., 5., 6.]);
+        world.groups_mut().remove(gid).unwrap();
+        assert_eq!(rates_in(&world, &unit, turn), [1., 2., 3.]);
+        world.remove_upgrade(h).unwrap();
+        assert_eq!(rates_in(&world, &unit, turn), [0.; 3]);
     }
 
     #[test]
