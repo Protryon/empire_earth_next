@@ -13,7 +13,7 @@ use crate::combat::cg_query::*;
 use crate::combat::cg_world::*;
 use crate::combat::reads::*;
 use crate::combat::world::*;
-use crate::combat::world_views::{read_unit, read_world, unit_view, write_unit};
+use crate::combat::world_views::{read_unit, read_world, stats_in, write_unit};
 use crate::world::view::{ClassView, StatsView, UnitView};
 use std::cell::RefCell;
 use std::os::raw::c_void;
@@ -65,7 +65,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         EE_UNITS_CG_REPAIRABLE => read_world(|w| {
             let o = UnitView::from_world_handle(w, a)?;
             let hp = o.hit_points();
-            Some(i64::from(hp > 0 && hp < o.stats()?.max_hit_points() && o.is_built()))
+            Some(i64::from(hp > 0 && hp < stats_in(w, &o)?.max_hit_points() && o.is_built()))
         })?,
         EE_UNITS_CG_RETARGET_GATE => {
             use crate::combat::goal_dispatch::EE_COMBAT_GOAL_RETARGET_GATE;
@@ -115,13 +115,13 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             read_world(|w| Some(UnitView::from_world_handle(w, a)?.complex_unit_handle_in(w) as i64))?
         }
         EE_UNITS_CG_STATS_SCALE => {
-            f[0] = read_world(|w| UnitView::from_world_handle(w, unit)?.stats().map(|s| s.scale()))?;
+            f[0] = read_world(|w| stats_in(w, &UnitView::from_world_handle(w, unit)?).map(|s| s.scale()))?;
             0
         }
         EE_UNITS_CG_LINE_OF_SIGHT => {
             f[0] = read_world(|w| {
                 let u = UnitView::from_world_handle(w, unit)?;
-                let sight: f32 = u.stats()?.upgrade().fields.mLineOfSight;
+                let sight: f32 = stats_in(w, &u)?.upgrade().fields.mLineOfSight;
                 Some(sight + u.sight())
             })?;
             0
@@ -216,7 +216,7 @@ pub(crate) fn query_plain_read(w: &crate::World, code: i32, object: u64) -> Opti
         EE_COMBAT_Q_IGNORED_COUNT => w.units().get_by_handle(object)?.complex.mIgnoredTargets.len() as u32,
         EE_COMBAT_Q_LINE_OF_SIGHT => {
             let o = o()?;
-            let sight: f32 = o.stats()?.upgrade().fields.mLineOfSight;
+            let sight: f32 = stats_in(w, &o)?.upgrade().fields.mLineOfSight;
             (sight + o.sight()).to_bits()
         }
         EE_COMBAT_Q_CONTACT_X => o()?.contact_location()[0].to_bits(),
@@ -243,8 +243,6 @@ pub(crate) fn query_plain_read(w: &crate::World, code: i32, object: u64) -> Opti
 fn player_of(unit: u64) -> u64 {
     crate::units::rec::unit_player_handle(unit)
 }
-
-use crate::combat::world_views::with_read;
 
 /// `EEQueryRead`'s statements on the call's context (units round 16): its goal's reads and the cases that were one
 /// call of a Rust entry point with the context's unit or class.
@@ -497,30 +495,26 @@ pub(crate) fn world_class_plain(code: i32, class: u64) -> Option<u64> {
 
 /// `EEQueryHandle`'s plain reads of `object`.
 pub(crate) fn query_plain_handle(code: i32, object: u64) -> Option<u64> {
-    with_read(|t| {
-        let o = || unit_view(t, object);
-        Some(match code {
-            EE_COMBAT_H_COMPLEX => o().map_or(0, |u| u.complex_unit_handle()),
-            EE_COMBAT_H_PREVIOUS_PART => o()?.previous_part_handle(),
-            EE_COMBAT_H_OWNER => o()?.owner_handle(),
-            EE_COMBAT_H_GOAL_TARGET => crate::combat::cg_query::cgq_shot_target(object),
-            // the unit's `mTileNode->mPrev` (a unit or the chain's head) and `->mNext`; its active (attack) goal's
-            // target (units round 14)
-            EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => {
-                let (next, prev) =
-                    read_unit(object, |u| u.tile_node.map_or((0, 0), |l| (l.next as u64, l.prev as u64)))?;
-                if code == EE_COMBAT_H_TILE_NEXT {
-                    next
-                } else {
-                    prev
-                }
+    match code {
+        EE_COMBAT_H_GOAL_TARGET => Some(crate::combat::cg_query::cgq_shot_target(object)),
+        crate::combat::leaves::EE_COMBAT_H_ACTIVE_GOAL_TARGET => {
+            let goal = read_world(|w| UnitView::from_world_handle(w, object).map(|u| u.active_goal_handle()))?;
+            Some(crate::combat::goal_attack::ee_combat_attack_of(goal).target)
+        }
+        EE_COMBAT_H_TILE_PREV | EE_COMBAT_H_TILE_NEXT => read_unit(object, |u| {
+            u.tile_node.map_or(0, |l| if code == EE_COMBAT_H_TILE_NEXT { l.next as u64 } else { l.prev as u64 })
+        }),
+        EE_COMBAT_H_COMPLEX | EE_COMBAT_H_PREVIOUS_PART | EE_COMBAT_H_OWNER => read_world(|w| {
+            let o = UnitView::from_world_handle(w, object);
+            if code == EE_COMBAT_H_COMPLEX {
+                return Some(o.map_or(0, |u| u.complex_unit_handle_in(w)));
             }
-            crate::combat::leaves::EE_COMBAT_H_ACTIVE_GOAL_TARGET => {
-                crate::combat::goal_attack::ee_combat_attack_of(o()?.active_goal_handle()).target
-            }
-            _ => return None,
-        })
-    })
+            let u = o?;
+            let id = if code == EE_COMBAT_H_OWNER { u.owner_id() } else { u.previous_part_id() };
+            Some(id.and_then(|id| w.units().handle_of(id)).unwrap_or(0))
+        }),
+        _ => None,
+    }
 }
 
 /// `EEQueryAct`'s one-member stores on `object`.
@@ -538,13 +532,9 @@ pub(crate) fn query_plain_act(code: i32, object: u64, arg: i32) -> Option<()> {
 
 /// `EEWorldOp`'s plain statements (`object`, `other` the handles, `args` the block).
 pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWorldArgs) -> Option<u64> {
-    let t = crate::combat::world_views::token();
-    let u = || unit_view(&t, object);
-    let o = || unit_view(&t, other);
     let bits = |v: f32| u64::from(v.to_bits());
     let long = |v: i32| v as i64 as u64;
     {
-        let k = || ClassView::of(&t, args[0] as u64);
         Some(match code {
             // units round 18: the ignored targets are a Rust-owned array of the unit's record (was a deque)
             EE_COMBAT_W_IGN_TILE_X
@@ -611,31 +601,54 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
                     }
                 })?
             }
-            EE_COMBAT_W_HAS_LAST_ATTACKER => u64::from(u()?.last_attacker_id().is_some()),
+            EE_COMBAT_W_HAS_LAST_ATTACKER => read_unit(object, |u| u64::from(u.complex.mLastAttacker.is_some()))?,
             EE_COMBAT_W_CLEAR_LAST_ATTACKER => {
                 write_unit(object, |u| {
                     u.complex.mLastAttacker = None;
                 })?;
                 0
             }
-            EE_COMBAT_W_HC_CATEGORY => u()?.class()?.category(),
-            EE_COMBAT_W_HC_SPECIAL_ATTACK => u64::from(u()?.complex_fields().mIsSpecialAttack),
-            EE_COMBAT_W_HC_LAUNCHER => u()?.launcher_class_handle(),
-            EE_COMBAT_W_HC_UPGRADE_AREA => bits(StatsView::of(&t, args[0] as u64)?.upgrade().fields.mAreaEffect),
-            EE_COMBAT_W_HC_CLASS_ATTACK => bits(k()?.unit_class().fields.mAttack as f32),
-            EE_COMBAT_W_HC_CLASS_AREA => bits(k()?.unit_class().fields.mAreaEffect),
-            EE_COMBAT_W_HC_CLASS_AMMO => long(k()?.unit_class().fields.mAmmoType),
-            EE_COMBAT_W_HC_CLASS_WEAPON => long(k()?.unit_class().fields.mWeapon),
-            EE_COMBAT_W_HC_CLASS_CATEGORY => k()?.category(),
-            EE_COMBAT_W_HC_CLASS_FRIENDLY => bits(k()?.unit_class().fields.mFriendlyDamageFactor),
-            EE_COMBAT_W_RING_TILE_X => o()?.tile_xy().0 as u64,
-            EE_COMBAT_W_RING_TILE_Y => o()?.tile_xy().1 as u64,
-            EE_COMBAT_W_RING_TILE_SIZE => o()?.class()?.tile_size() as u64,
+            EE_COMBAT_W_HC_CATEGORY
+            | EE_COMBAT_W_HC_SPECIAL_ATTACK
+            | EE_COMBAT_W_HC_LAUNCHER
+            | EE_COMBAT_W_HC_UPGRADE_AREA
+            | EE_COMBAT_W_HC_CLASS_ATTACK
+            | EE_COMBAT_W_HC_CLASS_AREA
+            | EE_COMBAT_W_HC_CLASS_AMMO
+            | EE_COMBAT_W_HC_CLASS_WEAPON
+            | EE_COMBAT_W_HC_CLASS_CATEGORY
+            | EE_COMBAT_W_HC_CLASS_FRIENDLY
+            | EE_COMBAT_W_RING_TILE_X
+            | EE_COMBAT_W_RING_TILE_Y
+            | EE_COMBAT_W_RING_TILE_SIZE => read_world(|w| {
+                let u = || UnitView::from_world_handle(w, object);
+                let o = || UnitView::from_world_handle(w, other);
+                let k = || ClassView::from_world_handle(w, args[0] as u64);
+                Some(match code {
+                    EE_COMBAT_W_HC_CATEGORY => u()?.class_in(w)?.category(),
+                    EE_COMBAT_W_HC_SPECIAL_ATTACK => u64::from(u()?.complex_fields().mIsSpecialAttack),
+                    EE_COMBAT_W_HC_LAUNCHER => {
+                        u()?.launcher_class_id().and_then(|id| w.unit_classes().handle_at(id.index())).unwrap_or(0)
+                    }
+                    EE_COMBAT_W_HC_UPGRADE_AREA => {
+                        bits(StatsView::from_world_handle(w, args[0] as u64)?.upgrade().fields.mAreaEffect)
+                    }
+                    EE_COMBAT_W_HC_CLASS_ATTACK => bits(k()?.unit_class().fields.mAttack as f32),
+                    EE_COMBAT_W_HC_CLASS_AREA => bits(k()?.unit_class().fields.mAreaEffect),
+                    EE_COMBAT_W_HC_CLASS_AMMO => long(k()?.unit_class().fields.mAmmoType),
+                    EE_COMBAT_W_HC_CLASS_WEAPON => long(k()?.unit_class().fields.mWeapon),
+                    EE_COMBAT_W_HC_CLASS_CATEGORY => k()?.category(),
+                    EE_COMBAT_W_HC_CLASS_FRIENDLY => bits(k()?.unit_class().fields.mFriendlyDamageFactor),
+                    EE_COMBAT_W_RING_TILE_X => o()?.tile_xy().0 as u64,
+                    EE_COMBAT_W_RING_TILE_Y => o()?.tile_xy().1 as u64,
+                    EE_COMBAT_W_RING_TILE_SIZE => o()?.class_in(w)?.tile_size() as u64,
+                    _ => return None,
+                })
+            })?,
             EE_COMBAT_W_ACTION_CHANGED => {
-                let unit = u()?;
-                let class = unit.class()?.handle();
+                let class = read_world(|w| Some(UnitView::from_world_handle(w, object)?.class_in(w)?.handle()))?;
                 let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(unit.handle()), 0, 0, 0, 0.0);
+                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(object), 0, 0, 0, 0.0);
                 0
             }
             EE_COMBAT_W_START_ACTION => {

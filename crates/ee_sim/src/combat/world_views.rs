@@ -40,10 +40,10 @@ pub(crate) fn token() -> WorldRead {
     crate::scenario::world_views::token()
 }
 
-/// Runs `f` with a read token for the simulation thread's world views.
-pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-    let t = token();
-    f(&t)
+/// Resolve a unit's current upgrade in the same world, including after a class change.
+pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crate::world::view::StatsView<'w>> {
+    let h = crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats);
+    crate::world::view::StatsView::from_world_handle(w, h)
 }
 
 /// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
@@ -418,11 +418,9 @@ mod tests {
     }
 
     #[test]
-    fn no_object_goes_to_the_cpp() {
-        {
-            let mut a = [0i64; 12];
-            assert_eq!(world_op(EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a), None);
-            assert_eq!(world_op(9999, 0, 0, 0, &mut a), None);
-        }
+    fn missing_unit_and_unhandled_operations_return_none() {
+        let mut a = [0i64; 12];
+        assert_eq!(world_op(EE_COMBAT_W_LAST_ATTACKER, 0, 0, 0, &mut a), None);
+        assert_eq!(world_op(9999, 0, 0, 0, &mut a), None);
     }
 }
