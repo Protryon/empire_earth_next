@@ -19,6 +19,16 @@ def rows(text, **extra):
 
 
 class CensusTests(unittest.TestCase):
+    def test_workspace_global_storage(self):
+        # Keep the absolute limit even when the PR base predates the cleanup.
+        # Remove the exception once the remaining test callers pass an owner.
+        sites = sim['census'](sim['sources'](sim['ROOT']))
+        for site in sites:
+            if site['category'] in ('mutable', 'ambiguous'):
+                self.assertEqual((site['scope'], site['path'], site['name'], site['type'], site['category']),
+                                 ('test', SRC + 'world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable'),
+                                 site)
+
     def test_legacy_combat_folders_hold_mutable_batches(self):
         sites = rows('', **{'combat/capture_fold.rs': 'static FOLDERS: [Folder; 6] = init();'})
         prod = sim['summarize'](sites)['production']
