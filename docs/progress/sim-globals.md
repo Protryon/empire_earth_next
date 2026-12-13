@@ -12,9 +12,16 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Baseline at e9dfe114d | 142 | 95 | 19 | 28 | 1 | 31 | 1,683 |
 | 15 at bd27b0bd7 | 107 | 88 | 7 | 12 | 1 | 29 | 1,651 |
+| 16 at 9426f6bd0 | 46 | 35 | 2 | 9 | 1 | 27 | 1,651 |
 
 ## Checkpoint 15
 
 World ownership now covers patrol IDs, sound alternation, AI session data, scenario controls, technology epochs, path waiters, terrain fallback and unit diagnostics. Combat and network messages read simulation facts without the previous StoreHost and UnitOrders dispatch tables. The AI registration still exposes a weak session reference for reentrant callers. It counts as mutable until those paths receive the session explicitly. The effects trait registration remains unclassified.
 
 Linux ran 7,587 tests with eight ignored. Both release configurations built and Windows cross-Clippy passed in both configurations. The live tour, AI game, LAN, editor and campaign reopen passed. The iced tour covered 26 forms and 70 milestones. Editor output matched all 9,358 lines. Seed 2 matched 106 simulation and three effects digests, with four additional simulation digests lacking a reference.
+
+## Checkpoint 16
+
+Lua allocator state owns the AI host. Each operation owns temporary unit lists, class buffers, geometry records, load cursors and preview data. A recording now owns its file, per-thread filters, placement scopes and economy tick ownership. It survives game resets. AI and recording callbacks still reach these owners through the weak registration.
+
+Linux ran 7,601 tests with eight ignored. Both release builds, Windows cross-Clippy, live gameplay, LAN, editor, campaign reopen and all 70 UI milestones passed. The editor matched 9,358 reference lines and seed 2 matched 106 simulation digests with four lacking a reference. Effects replay exposed an early hold applied to the fallback recording. Applying the hold after world registration restored all three effects digests and byte-for-byte equality with checkpoint 15. The startup fix was checked with a release simulator rebuild and strict Linux Clippy.
