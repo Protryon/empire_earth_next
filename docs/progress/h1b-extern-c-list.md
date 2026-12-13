@@ -37,7 +37,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/won_glue.rs` | `glue_host` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `return_from_game` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `start_hosted_game` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `sink` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `sound_host` | former C++ callback / host seam (only called by Rust) |
 
 #### `ee_base` (9)

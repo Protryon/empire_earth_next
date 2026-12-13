@@ -1,5 +1,75 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Sixth burndown checkpoint
+
+At `42147571e`, the Linux compiler reports **479 distinct unsafe locations
+in 148 files**. That is 137 fewer locations than Batch 5 and 887 fewer
+(64.9%) than the winit baseline. Of those 137 reductions, 117 were in
+screens. Another 23 files reached zero. The [per-file inventory](ee-game-unsafe-by-file.csv)
+tracks repeated macro diagnostics separately.
+
+| Measure | Winit | Batch 5 | Batch 6 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 661 | 512 |
+| Distinct compiler locations | 1,366 | 616 | 479 |
+| Locations in `screens/` | 1,055 | 369 | 252 |
+| Compiler reports | 3,154 | 651 | 508 |
+| Global World access sites | 262 | 245 | 245 |
+
+The source census counted 393 blocks, 109 functions, five implementations
+and five other matches. The number of `repr(C)` declarations fell from
+142 to 132. The workspace has 3,685 textual occurrences.
+
+### What changed
+
+- Client and server input paths carry the received byte count into
+  record decoding, including nested engine inputs. Truncated messages
+  stop at the available data. An unknown input still ends the input list
+  after the valid prefix, as required by the captured games.
+- The main form owns its group. The status field uses shared storage,
+  and five HUD actions own their initial references until replacement or
+  teardown. Chat posts own their text while crossing threads.
+- Graphics captures use request IDs and completion events. Physics and
+  minimap event slots own their events. Temporary WON values have
+  explicit lifetimes.
+- The editor passes typed trigger text, unit IDs and terrain results.
+  Mouse picking now reserves a full three-dimensional point where it
+  previously supplied space for only two integers.
+
+### Remaining work
+
+The largest screen files are `ui15a_direct.rs` (17 sites) and
+`uit_direct.rs` (14 sites, 40 diagnostics). The render picker still
+shares raw entry storage with callbacks. Generic record accessors and
+manual reference counts also require callers to uphold lifetime and
+layout invariants that the compiler cannot check.
+
+### Verification of the sixth batch
+
+Linux passed 7,369 workspace tests with eight ignored, strict Clippy,
+formatting, the source ratchet and classification of 90 callbacks.
+Both release configurations built. Neither executable reported unsafe
+locations. The 87 focused network and codec tests included truncated
+inputs across all 28 engine layouts. Windows cross-Clippy passed both
+configurations for `ee_game`, `ee_net`, `ee_base` and `ee_sim` with the
+Lua override. The previous Windows CI run failed the GPU resource test
+with one frame of bind groups outstanding. Windows runtime verification
+is pending.
+
+The editor replay matched 9,358 lines. The live editor returned from a
+test game and saved and reopened a two-scenario campaign. The tour, AI
+match and LAN match passed. The earlier intermittent LAN joiner crash
+remains unexplained.
+
+The final library rerun passed 2,093 tests with three ignored, one more
+test than the earlier workspace run. Seed 2 matched 106 simulation and
+three effects digests. Four streams have no reference. The iced tour
+covered 70 milestones across 26 forms with 90 clicks. Compared with
+Batch 5, 15 of 26 editor frames and 33 of 70 iced frames matched byte
+for byte. Another 15 iced frames differed by at most one per channel.
+Larger differences included game views, chat and map content. These live
+comparisons do not establish pixel parity.
+
 ## Fifth burndown checkpoint
 
 At `14dcc1590`, Linux reports **616 distinct unsafe locations in 171 files**.
