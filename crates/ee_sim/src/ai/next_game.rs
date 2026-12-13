@@ -255,8 +255,8 @@ fn player_id(me: CpHandle) -> u32 {
     world_read(|t| crate::ai::player_view(t, me).map_or(0, |p| p.id()))
 }
 
-fn class_name(t: i32) -> Vec<u8> {
-    crate::ai::names_db::class_name(i64::from(t))
+fn class_name(session: &crate::ai::Session, t: i32) -> Vec<u8> {
+    crate::ai::names_db::class_name(session, i64::from(t))
 }
 
 fn experiment(me: CpHandle, name: &CStr) -> bool {
@@ -1445,7 +1445,7 @@ fn trace_sites(g: &G<'_>, v: &View) {
             "next.sitecheck",
             &format!(
                 "{head} cause={} owner=p{} cat={} cd={} seen={}",
-                String::from_utf8_lossy(&class_name(k.unit_type() as i32)),
+                String::from_utf8_lossy(&class_name(&g.session, k.unit_type() as i32)),
                 owner.id(),
                 k.category() as i32,
                 isqrt(d2(site.x, site.y, cx, cy)),
@@ -1761,7 +1761,8 @@ pub(crate) fn ee_ai_next_trace_death(me: CpHandle, unit: u64) {
             }
             (what, hit_ms, inc_id, inc_ms)
         });
-        let kname = if kc >= 0 { String::from_utf8_lossy(&class_name(kc)).into_owned() } else { "-".to_string() };
+        let kname =
+            if kc >= 0 { String::from_utf8_lossy(&class_name(&g.session, kc)).into_owned() } else { "-".to_string() };
         trace(
             me,
             NEXT,
@@ -2101,16 +2102,18 @@ fn strategy_step(me: CpHandle, id: u32, view: &View) {
         with_next_mut(me, |s| s.failed = true);
         return;
     }
-    let (value, lua, started) = with_next_mut(me, |s| {
-        let value = next_value::to_value(view, &s.results, &mut class_name);
+    let Some((value, mut lua, started)) = with_next_mut(me, |s| {
+        let session = s.lua.as_ref()?.session();
+        let value = next_value::to_value(view, &s.results, &mut |t| class_name(&session, t));
         s.results.clear();
         let started = s.started;
         if !started {
             s.started = true;
         }
-        (value, s.lua.take(), started)
-    });
-    let Some(mut lua) = lua else { return };
+        Some((value, s.lua.take()?, started))
+    }) else {
+        return;
+    };
     let mut orders = Value::Nil;
     let mut found = false;
     if !started {

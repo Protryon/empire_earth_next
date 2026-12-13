@@ -84,6 +84,8 @@ pub type ReadFn = Box<dyn FnMut(&str) -> Option<Vec<u8>>>;
 
 /// What the state is made with (`EECPLuaConfig`).
 pub struct Config {
+    /// The services associated with this script, shared with its simulation world.
+    pub session: std::sync::Arc<crate::ai::Session>,
     pub seed: u64,
     pub memory_limit: usize,
     pub budget: i64,
@@ -191,6 +193,12 @@ impl JobOwned {
 }
 
 const LOADED_KEY: &CStr = c"ee.ai.loaded"; // registry: module name -> its value (false while loading)
+
+/// Release the host borrow before invoking any service (which can call back
+/// into the host). Callers must drop the clone before any Lua operation that can raise.
+pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
+    with_host(l, |h| h.config.session.clone())
+}
 
 /// Borrow only for the duration of a callback operation. Never carry the guard across a raise.
 fn with_host<R>(l: LuaCtx<'_>, f: impl FnOnce(&mut Host) -> R) -> R {
@@ -1096,6 +1104,10 @@ const MEMORY_VERSION: u8 = 1;
 // ---- the state's entry points (`EECPLuaState`'s methods)
 
 impl LuaHost {
+    pub(crate) fn session(&self) -> std::sync::Arc<crate::ai::Session> {
+        self.host().config.session.clone()
+    }
+
     /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
     pub fn new(config: Config) -> LuaHost {
         let rng = config.seed;
@@ -1478,6 +1490,7 @@ mod tests {
 
     fn config(seed: u64) -> Config {
         Config {
+            session: Default::default(),
             seed,
             budget: 100_000,
             memory_limit: 2_000_000,
@@ -1488,6 +1501,18 @@ mod tests {
             open: Some(open_test),
             open_context: ptr::null_mut(),
         }
+    }
+
+    #[test]
+    fn state_and_callbacks_share_only_the_configured_session() {
+        let host = LuaHost::new(config(10));
+        let other = LuaHost::new(config(11));
+        let owner = host.session();
+        assert!(std::sync::Arc::ptr_eq(&owner, &session(host.ctx())));
+        assert!(!std::sync::Arc::ptr_eq(&owner, &session(other.ctx())));
+        super::super::chat::push(&owner, 3, b"hello");
+        assert_eq!(super::super::chat::poll(&other.session()), None);
+        assert_eq!(super::super::chat::poll(&session(host.ctx())), Some((3, b"hello".to_vec())));
     }
 
     #[test]
@@ -1639,6 +1664,7 @@ mod tests {
                 "new" => {
                     let flags = num(5);
                     let config = Config {
+                        session: Default::default(),
                         seed: num(1) as u64,
                         budget: num(2),
                         memory_limit: num(3) as usize,

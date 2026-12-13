@@ -513,19 +513,6 @@ pub fn log_line_bytes(text: &[u8]) {
     write(&String::from_utf8_lossy(text));
 }
 
-/// The game log's human orders and selections' host (TEST ONLY; ee_sim units order_log.rs; was EEPhysics.cpp's): a
-/// class's (`op` 0) or a technology's (1) name copied into `text` -> its length (ee_sim names_db.rs), or the line
-/// written (2).
-pub fn ee_units_order_log_host(op: u8, key: i64, text: &mut [u8]) -> usize {
-    if op == 2 {
-        if let Some(end) = text.iter().position(|&b| b == 0) {
-            log_line_bytes(&text[..end]);
-        }
-        return 0;
-    }
-    ee_sim::ai::names_db::name_copy(op, key, text)
-}
-
 /// `EEGameLogIncome`: EEPlayer::AddResource's amount for `player` (NULL: none).
 pub fn ee_game_log_income(player: u64, resource: i32, amount: i32) {
     if !OPEN.load(Ordering::SeqCst) || player == 0 || amount <= 0 || !(0..=6).contains(&resource) {

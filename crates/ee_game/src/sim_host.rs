@@ -159,7 +159,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gfx_tag_offset: ee_render::gfx::tags::cached_offset,
     ee_gfx_tags_scale: ee_render::gfx::tags::ee_gfx_tags_scale,
     ee_preload_find_turret_part: crate::preload_media::ee_preload_find_turret_part,
-    ee_units_order_log_host: crate::game_log::ee_units_order_log_host,
     player_chat_result: crate::gamecpp::player_hosts::hosts::player_chat_result,
     player_dump_text: |file, text| crate::preload_media::print(file as usize, text),
     ee_units_player_body_host: crate::gamecpp::player_hosts::hosts::ee_units_player_body_host,

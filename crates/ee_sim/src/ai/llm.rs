@@ -160,26 +160,25 @@ impl Client {
 }
 
 /// Retain the transport across map changes. Drop replaced hooks after unlocking.
-pub fn register_transport(transport: Arc<dyn LlmTransport>) {
-    let session = super::session();
+pub fn register_transport(session: &super::Session, transport: Arc<dyn LlmTransport>) {
     let old = session.llm.transport.lock().unwrap_or_else(|e| e.into_inner()).replace(transport);
     drop(old);
 }
 
-pub fn clear_transport() {
-    let session = super::session();
+pub fn clear_transport(session: &super::Session) {
     let old = session.llm.transport.lock().unwrap_or_else(|e| e.into_inner()).take();
     drop(old);
 }
 
-pub fn drain_responses() -> usize {
-    super::session().llm.state.lock().map_or(0, |mut s| s.drain_pending())
+pub fn drain_responses(session: &super::Session) -> usize {
+    session.llm.state.lock().map_or(0, |mut s| s.drain_pending())
 }
 
 /// `EECPNextLLMConfigure`: the transport's settings (the Lua side calls it from its settings).
 // (the C++ call's argument list, one setting per argument)
 #[allow(clippy::too_many_arguments)]
 pub fn configure(
+    session: &super::Session,
     url: &str,
     key: &str,
     model: &str,
@@ -190,7 +189,6 @@ pub fn configure(
     temperature: i32,
     extra: &str,
 ) {
-    let session = super::session();
     let Ok(mut s) = session.llm.state.lock() else { return };
     s.url.clear();
     s.url.push_str(url);
@@ -209,8 +207,7 @@ pub fn configure(
 
 /// `EECPNextLLMRequest`: start one request for `player` (0: disabled, no URL, no registered transport, or busy).
 /// The result is the sequence to poll with; the answer's own sequence is greater.
-pub fn request(player: i32, system: Option<&[u8]>, prompt: &[u8]) -> u64 {
-    let session = super::session();
+pub fn request(session: &Arc<super::Session>, player: i32, system: Option<&[u8]>, prompt: &[u8]) -> u64 {
     let Some(transport) = session.llm.transport.lock().ok().and_then(|t| t.clone()) else { return 0 };
     let (generation, before, req) = {
         let Ok(mut state) = session.llm.state.lock() else { return 0 };
@@ -234,7 +231,7 @@ pub fn request(player: i32, system: Option<&[u8]>, prompt: &[u8]) -> u64 {
     };
     // Dispatch may complete inline or from another thread. Never hold a world
     // or client lock across that call, or resolve a different session there.
-    let origin = Arc::downgrade(&session);
+    let origin = Arc::downgrade(session);
     let done = Box::new(move |reply| {
         if let Some(session) = origin.upgrade() {
             session.llm.complete(generation, Some(reply));
@@ -249,8 +246,7 @@ pub fn request(player: i32, system: Option<&[u8]>, prompt: &[u8]) -> u64 {
 
 /// `EECPNextLLMPoll`: the player's answer to a request after `since` (0: the latest): the answer and its sequence, or
 /// `None`. Drains any pending transport responses before reading.
-pub fn poll(player: i32, since: u64) -> Option<(Vec<u8>, u64)> {
-    let session = super::session();
+pub fn poll(session: &super::Session, player: i32, since: u64) -> Option<(Vec<u8>, u64)> {
     let mut s = session.llm.state.lock().ok()?;
     s.drain_pending();
     let p = slot(player);
@@ -262,8 +258,8 @@ pub fn poll(player: i32, since: u64) -> Option<(Vec<u8>, u64)> {
 }
 
 /// `EECPNextLLMSeq`: the player's last answered request (0: none yet). Drains any pending transport responses first.
-pub fn seq(player: i32) -> u64 {
-    super::session().llm.state.lock().map_or(0, |mut s| {
+pub fn seq(session: &super::Session, player: i32) -> u64 {
+    session.llm.state.lock().map_or(0, |mut s| {
         s.drain_pending();
         s.answer_seq[slot(player)]
     })
@@ -330,13 +326,7 @@ fn json_escape(out: &mut Vec<u8>, text: &[u8]) {
 mod tests {
     use super::*;
 
-    fn reset_state() {
-        clear_transport();
-        crate::ai::session().llm.clear();
-    }
-
-    fn deliver_response(response: LlmResponse) {
-        let session = crate::ai::session();
+    fn deliver_response(session: &crate::ai::Session, response: LlmResponse) {
         let generation = session.llm.state.lock().unwrap().generation;
         session.llm.complete(generation, Some(response));
     }
@@ -367,29 +357,32 @@ mod tests {
 
     #[test]
     fn request_without_registered_transport_returns_zero() {
-        reset_state();
-        configure("http://localhost:1234/v1/chat/completions", "", "m", true, 10, false, 100, 80, "");
-        assert_eq!(request(1, None, b"hello"), 0);
-        assert!(!crate::ai::session().llm.state.lock().unwrap().busy);
+        let session = Arc::new(crate::ai::Session::default());
+        configure(&session, "http://localhost:1234/v1/chat/completions", "", "m", true, 10, false, 100, 80, "");
+        assert_eq!(request(&session, 1, None, b"hello"), 0);
+        assert!(!session.llm.state.lock().unwrap().busy);
     }
 
     #[test]
     fn pluggable_transport_dispatches_and_drains_deterministically() {
-        reset_state();
-        configure("http://localhost:1234/v1/chat/completions", "k", "m", true, 15, false, 100, 80, "");
+        let session = Arc::new(crate::ai::Session::default());
+        configure(&session, "http://localhost:1234/v1/chat/completions", "k", "m", true, 15, false, 100, 80, "");
 
         let captured: Arc<Mutex<Option<(LlmRequest, CompleteFn)>>> = Arc::new(Mutex::new(None));
         let cap_clone = Arc::clone(&captured);
-        register_transport(Arc::new(move |req: LlmRequest, done: CompleteFn| {
-            *cap_clone.lock().unwrap() = Some((req, done));
-            true
-        }));
+        register_transport(
+            &session,
+            Arc::new(move |req: LlmRequest, done: CompleteFn| {
+                *cap_clone.lock().unwrap() = Some((req, done));
+                true
+            }),
+        );
 
-        let before = request(2, Some(b"sys"), b"prompt");
+        let before = request(&session, 2, Some(b"sys"), b"prompt");
         assert_eq!(before, 1);
         // Second request while busy must be rejected.
-        assert_eq!(request(2, None, b"prompt2"), 0);
-        assert_eq!(poll(2, before), None);
+        assert_eq!(request(&session, 2, None, b"prompt2"), 0);
+        assert_eq!(poll(&session, 2, before), None);
 
         let (req, done) = captured.lock().unwrap().take().expect("request dispatched");
         assert_eq!(req.player, 2);
@@ -399,45 +392,57 @@ mod tests {
         assert_eq!(req.timeout_s, 15);
 
         done(LlmResponse { player: req.player, seq: req.seq, answer: b"March east!".to_vec() });
-        assert!(!crate::ai::session().llm.state.lock().unwrap().busy);
-        assert_eq!(drain_responses(), 1);
-        assert_eq!(poll(2, before), Some((b"March east!".to_vec(), 2)));
-        assert_eq!(poll(2, 2), None);
-        assert_eq!(seq(2), 2);
+        assert!(!session.llm.state.lock().unwrap().busy);
+        assert_eq!(drain_responses(&session), 1);
+        assert_eq!(poll(&session, 2, before), Some((b"March east!".to_vec(), 2)));
+        assert_eq!(poll(&session, 2, 2), None);
+        assert_eq!(seq(&session, 2), 2);
         // Different player's slot is unaffected.
-        assert_eq!(poll(3, 0), None);
-
-        reset_state();
+        assert_eq!(poll(&session, 3, 0), None);
     }
 
     #[test]
     fn drain_responses_applies_highest_seq_deterministically() {
-        reset_state();
-        deliver_response(LlmResponse { player: 1, seq: 5, answer: b"newer".to_vec() });
-        deliver_response(LlmResponse { player: 1, seq: 3, answer: b"older".to_vec() });
-        assert_eq!(drain_responses(), 2);
-        assert_eq!(poll(1, 0), Some((b"newer".to_vec(), 5)));
-        reset_state();
+        let session = Arc::new(crate::ai::Session::default());
+        deliver_response(&session, LlmResponse { player: 1, seq: 5, answer: b"newer".to_vec() });
+        deliver_response(&session, LlmResponse { player: 1, seq: 3, answer: b"older".to_vec() });
+        assert_eq!(drain_responses(&session), 2);
+        assert_eq!(poll(&session, 1, 0), Some((b"newer".to_vec(), 5)));
+    }
+
+    #[test]
+    fn a_pending_reply_does_not_own_or_retarget_a_session() {
+        let session = Arc::new(crate::ai::Session::default());
+        let (tx, rx) = std::sync::mpsc::channel::<CompleteFn>();
+        register_transport(&session, Arc::new(move |_: LlmRequest, done: CompleteFn| tx.send(done).is_ok()));
+        configure(&session, "http://localhost", "", "m", true, 10, false, 100, 80, "");
+        assert_eq!(request(&session, 1, None, b"prompt"), 1);
+        let done = rx.try_recv().unwrap();
+        let origin = Arc::downgrade(&session);
+        drop(session);
+        assert!(origin.upgrade().is_none());
+        let other = crate::ai::Session::default();
+        done(LlmResponse { player: 1, seq: 2, answer: b"old".to_vec() });
+        assert_eq!(poll(&other, 1, 0), None);
     }
 
     #[test]
     fn a_late_response_cannot_unblock_or_answer_a_new_game() {
-        reset_state();
+        let session = Arc::new(crate::ai::Session::default());
         let (tx, rx) = std::sync::mpsc::channel::<CompleteFn>();
-        register_transport(Arc::new(move |_: LlmRequest, done: CompleteFn| tx.send(done).is_ok()));
-        let enable = || configure("http://localhost", "", "m", true, 10, false, 100, 80, "");
+        register_transport(&session, Arc::new(move |_: LlmRequest, done: CompleteFn| tx.send(done).is_ok()));
+        let enable = || configure(&session, "http://localhost", "", "m", true, 10, false, 100, 80, "");
         enable();
-        assert_eq!(request(1, None, b"first"), 1);
+        assert_eq!(request(&session, 1, None, b"first"), 1);
         let old = rx.try_recv().unwrap();
-        crate::ai::session().clear();
+        session.clear();
         enable();
-        assert_eq!(request(1, None, b"second"), 1);
+        assert_eq!(request(&session, 1, None, b"second"), 1);
         let fresh = rx.try_recv().unwrap();
         std::thread::spawn(move || old(LlmResponse { player: 1, seq: 2, answer: b"old".to_vec() })).join().unwrap();
-        assert_eq!(poll(1, 0), None);
-        assert_eq!(request(1, None, b"third"), 0);
+        assert_eq!(poll(&session, 1, 0), None);
+        assert_eq!(request(&session, 1, None, b"third"), 0);
         std::thread::spawn(move || fresh(LlmResponse { player: 1, seq: 2, answer: b"fresh".to_vec() })).join().unwrap();
-        assert_eq!(poll(1, 0), Some((b"fresh".to_vec(), 2)));
-        reset_state();
+        assert_eq!(poll(&session, 1, 0), Some((b"fresh".to_vec(), 2)));
     }
 }

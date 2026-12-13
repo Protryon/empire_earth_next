@@ -212,9 +212,6 @@ pub struct GameHost {
     pub ee_gfx_tag_offset: fn((crate::geom::model_handle::ModelHandle, u32), u32) -> Ge3DPoint,
     pub ee_gfx_tags_scale: fn(&mut GeTransformation, f32),
     pub ee_preload_find_turret_part: fn(u64, Option<crate::geom::model_handle::ModelHandle>, &mut u32) -> i32,
-    /// `EECPNextClassName(key)` (`op` 0) or `EECPNextTechName(key)` (1) into `text` -> its length; `EEGameLogLine`
-    /// of the NUL-ended `text` (2) (ee_game game_log.rs)
-    pub ee_units_order_log_host: fn(u8, i64, &mut [u8]) -> usize,
     pub player_chat_result: fn(&[u8], &[u8]),
     pub player_dump_text: fn(u64, &[u8]),
     pub ee_units_player_body_host: fn(i32, u64, u64, i64, i64, u64) -> i64,

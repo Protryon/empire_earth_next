@@ -541,7 +541,7 @@ pub(crate) fn delete_resource() {
 pub fn run(command_line: &str) -> i32 {
     let command_line = CString::new(command_line).unwrap_or_default();
 
-    crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
+    let session = crate::ee_rust_init(panic_line); // first: a panic anywhere after this reaches a log
     let net_rt = ee_net::runtime::NetRuntime::new().expect("tokio network runtime");
 
     // SAFETY: The instance is the current module handle on Windows or null on POSIX.
@@ -606,7 +606,7 @@ pub fn run(command_line: &str) -> i32 {
             if !sim {
                 splash.start(); // the simulation shows no splash window
             }
-            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle());
+            let mut initialized = super::startup::ee_gamecpp_startup_part1(net_rt.net_handle(), &session);
             if !sim {
                 splash.stop();
             }

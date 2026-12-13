@@ -178,8 +178,8 @@ fn continent(x: i32, y: i32, sea: bool) -> u16 {
     host(EE_AI_UNITS_HOST_CONTINENT, CpHandle::NULL, x as i64, y as i64, sea as i64) as u16
 }
 
-fn class_by_name(name: &CStr) -> i32 {
-    crate::ai::names_db::class_by_name(name.to_bytes()) as i32
+fn class_by_name(l: LuaCtx<'_>, name: &CStr) -> i32 {
+    crate::ai::names_db::class_by_name(&crate::ai::lua_host::session(l), name.to_bytes()) as i32
 }
 
 fn unit_handle(id: i32) -> u64 {
@@ -262,12 +262,12 @@ impl StackCStr {
     }
 }
 
-fn type_name_copy(s: StateRef, unit_type: i32) -> StackCStr {
-    s.with_mut(|st| StackCStr::from_cstr(name_of(st, unit_type)))
+fn type_name_copy(l: LuaCtx<'_>, s: StateRef, unit_type: i32) -> StackCStr {
+    s.with_mut(|st| StackCStr::from_cstr(name_of(l, st, unit_type)))
 }
 
 fn set_type_str(l: LuaCtx<'_>, s: StateRef, key: &CStr, unit_type: i32) {
-    let name = type_name_copy(s, unit_type);
+    let name = type_name_copy(l, s, unit_type);
     set_str(l, key, name.as_cstr());
 }
 
@@ -532,11 +532,11 @@ fn centi(v: f32) -> i32 {
 }
 
 /// `EECPUnitsName`: a class's data id, kept in the state (the pointer lives while the state does)
-fn name_of(s: &mut UnitsState, unit_type: i32) -> &CStr {
+fn name_of<'s>(l: LuaCtx<'_>, s: &'s mut UnitsState, unit_type: i32) -> &'s CStr {
     s.names
         .entry(unit_type)
         .or_insert_with(|| {
-            let name = crate::ai::names_db::class_name(i64::from(unit_type));
+            let name = crate::ai::names_db::class_name(&crate::ai::lua_host::session(l), i64::from(unit_type));
             CString::new(&name[..name.len().min(1023)]).unwrap_or_default()
         })
         .as_c_str()
@@ -999,7 +999,7 @@ fn push_sorted(l: LuaCtx<'_>, s: StateRef, limit: i32) {
 
 fn read_filter<'a>(l: LuaCtx<'a>, table: i32) -> EeAiUnitsFilter<'a> {
     let mut f = EeAiUnitsFilter::default();
-    units_lua::read_filter(l, table, &mut f, class_by_name);
+    units_lua::read_filter(l, table, &mut f, |name| class_by_name(l, name));
     f
 }
 
@@ -2300,7 +2300,7 @@ fn new_building(g: &Game<'_>, unit_type: i32, x: i32, y: i32, above: i32) -> i32
 }
 
 fn class_arg(l: LuaCtx<'_>, i: i32) -> i32 {
-    units_lua::class_arg(l, i, class_by_name)
+    units_lua::class_arg(l, i, |name| class_by_name(l, name))
 }
 
 fn class_at<'t>(g: &Game<'t>, t: i32) -> Option<ClassView<'t>> {
@@ -2420,7 +2420,8 @@ fn queued_at(g: &Game<'_>, s: StateRef) -> i32 {
 }
 
 fn tech_by_name(l: LuaCtx<'_>, i: i32) -> i32 {
-    l.to_cstr(i).map_or(-1, |s| crate::ai::names_db::tech_by_name(s.to_bytes()) as i32)
+    l.to_cstr(i)
+        .map_or(-1, |s| crate::ai::names_db::tech_by_name(&crate::ai::lua_host::session(l), s.to_bytes()) as i32)
 }
 
 /// `ai.train(buildings, type, n)` / `ai.research(buildings, tech)`: the queue of the least busy of the buildings
@@ -2945,7 +2946,7 @@ fn lua_player_file(l: LuaCtx<'_>) -> i32 {
     l.create_table(0, n_types as c_int);
     for k in 0..n_types {
         let e = s.with(|st| st.sorted[k]);
-        let name = type_name_copy(s, e.id);
+        let name = type_name_copy(l, s, e.id);
         l.push_integer(e.key as i64);
         l.set_field(-2, name.as_cstr());
     }
