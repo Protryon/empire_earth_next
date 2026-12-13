@@ -2401,15 +2401,16 @@ use crate::ai::units_state::{micro_step, MICRO_BUDGET, MICRO_NONE};
 
 /// Every physics tick (EEArtificialIntelligence::Update): the enemy memory once a game second and the scripts'
 /// `micro` every 250 game ms.
-pub(crate) fn ee_ai_next_micro_tick(session: &Session, time: u32) {
+pub(crate) fn ee_ai_next_micro_tick(session: &Arc<Session>, time: u32) {
     let players = world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players()));
     for p in 1..players.min(64) {
         let Some((cp, micro)) = crate::ai::units_bind::player_tick(p as u8, time as i32) else { continue };
-        let ready = with_next_mut(cp, |s| s.lua.is_some() && s.started && !s.failed);
-        if !ready {
-            continue;
-        }
         let Some((deadline, due)) = micro_step(micro, time as i32) else { continue };
+        match with_next_mut(cp, |s| micro_vm(s, due)) {
+            MicroVm::Wait => continue,
+            MicroVm::Restore if !ee_ai_next_prepare(session, cp) => continue,
+            MicroVm::Ready | MicroVm::Restore => {}
+        }
         crate::ai::units_bind::set_micro_next(cp, deadline);
         if !due {
             continue;
