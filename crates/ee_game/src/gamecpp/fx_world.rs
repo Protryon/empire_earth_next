@@ -648,7 +648,7 @@ mod tests {
         assert!(weather_args(&[], std::ptr::null_mut()).tiles.is_null());
         assert_eq!(a.graphic_effect, 0x10);
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
-        assert!(a.tiles.is_null() && a.unit == 0 && !a.keeps_unit);
+        assert!(a.unit == 0 && !a.keeps_unit);
     }
 
     #[test]

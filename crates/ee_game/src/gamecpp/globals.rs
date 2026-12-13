@@ -319,7 +319,8 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 53);
+        assert_eq!(NAMES.len(), 52);
+        assert!(!NAMES.iter().any(|(name, _)| *name == "gCivilizationDataPath"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gEEMessageExecutedTestHook"));
         assert!(!NAMES.iter().any(|(name, _)| *name == "gMusicManager"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gPhysicsAfterTickHook"));
