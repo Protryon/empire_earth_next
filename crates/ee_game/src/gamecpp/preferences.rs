@@ -272,7 +272,7 @@ pub fn load_g_prefs() -> i32 {
         rewrite.then_some(loaded.mTextureResolution)
     });
     if let Some(resolution) = changed {
-        super::plat_config_set_int(c"graphics".as_ptr(), c"texture_resolution".as_ptr(), resolution as i32);
+        ee_base::plat_core::config::set_int(b"graphics", b"texture_resolution", resolution as i32);
     }
     let kept = [
         (gobj::SET_RASTERIZER_NAME, false),
