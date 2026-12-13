@@ -429,6 +429,7 @@ pub(crate) mod area_effect_lists;
 pub(crate) mod area_effect_manager;
 pub(crate) mod area_effect_obj;
 pub(crate) mod area_effect_running;
+mod area_effect_store;
 pub(crate) mod civ_capture;
 #[cfg(not(test))]
 pub(crate) mod civ_direct;

@@ -21,100 +21,69 @@ use ee_sim::world::{UnitView, WorldRead, WorldView};
 
 use crate::gamecpp::{h, O};
 use crate::screens::area_effect_obj;
+use crate::screens::area_effect_store::{EFFECTS, TEMPLATES};
 use crate::screens::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimULongOut, Ffi};
 
 // ---- the objects
 
-/// The reference count of an effect or a template (both heads start with it).
-fn count<'a>(object: usize) -> &'a mut u32 {
-    // SAFETY: a live Rust-made effect or template (its head's first record)
-    unsafe { &mut (*(object as *mut EeAreaEffectCount)).mReferenceCount }
-}
-
-/// `Reference()` of an effect or a template.
-pub(crate) fn reference(object: usize) {
-    let c = count(object);
-    *c = c.wrapping_add(1);
-}
-
 /// `new EEAreaEffect(template)`: the object (one reference), then its constructor's body.
 pub(crate) fn aem_effect_new(t: usize) -> usize {
-    let head = Box::new(AreaEffectHead {
+    let effect = EFFECTS.insert(AreaEffectHead {
         count: EeAreaEffectCount { mReferenceCount: 1 },
         fields: EeAreaEffectFields::default(),
     });
-    let effect = Box::into_raw(head) as usize;
     area_effect_obj::construct(&mut Ffi, effect, t);
     effect
 }
 
 /// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn effect_dereference(effect: usize) {
-    let c = count(effect);
-    *c = c.wrapping_sub(1);
-    if *c == 0 {
-        area_effect_obj::destroy(&mut Ffi, effect);
-        // SAFETY: made by `aem_effect_new`; the last reference is gone
-        drop(unsafe { Box::from_raw(effect as *mut AreaEffectHead) });
-    }
+    EFFECTS.release(effect, || area_effect_obj::destroy(&mut Ffi, effect));
 }
 
 /// `new EEAreaEffectTemplate`: the object (one reference), then its constructor's body.
 pub(crate) fn aes_template_new() -> usize {
-    let head = Box::new(AreaEffectTemplateHead {
+    let t = TEMPLATES.insert(AreaEffectTemplateHead {
         count: EeAreaEffectCount { mReferenceCount: 1 },
         fields: EeAreaEffectTemplateFields::default(),
         links: EeAreaEffectTemplateLinks::default(),
     });
-    let t = Box::into_raw(head) as usize;
     area_effect_obj::template_construct(&mut Ffi, t);
     t
 }
 
 /// `t->Reference()`.
 pub(crate) fn ae_template_reference(t: usize) {
-    reference(t);
+    TEMPLATES.retain(t);
 }
 
 /// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn ae_template_dereference(t: usize) {
-    let c = count(t);
-    *c = c.wrapping_sub(1);
-    if *c == 0 {
-        area_effect_obj::template_destroy(&mut Ffi, t);
-        // SAFETY: made by `aes_template_new`; the last reference is gone
-        drop(unsafe { Box::from_raw(t as *mut AreaEffectTemplateHead) });
-    }
-}
-
-/// A template's links (graphic effects, media).
-fn links<'a>(t: usize) -> &'a mut EeAreaEffectTemplateLinks {
-    // SAFETY: a live template
-    unsafe { &mut (*(t as *mut AreaEffectTemplateHead)).links }
+    TEMPLATES.release(t, || area_effect_obj::template_destroy(&mut Ffi, t));
 }
 
 pub(crate) fn aet_set_effect(t: usize, effect: usize) {
-    links(t).mGraphicEffect = effect as *mut EeCxxGraphicEffect;
+    TEMPLATES.update(t, |template| template.links.mGraphicEffect = effect as *mut EeCxxGraphicEffect);
 }
 
 pub(crate) fn aet_set_effect18(t: usize, effect: usize) {
-    links(t).mGraphicEffect18 = effect as *mut EeCxxGraphicEffect;
+    TEMPLATES.update(t, |template| template.links.mGraphicEffect18 = effect as *mut EeCxxGraphicEffect);
 }
 
 pub(crate) fn aet_set_media(t: usize, media: usize) {
-    links(t).mMedia = media as *mut EeCxxMedia;
+    TEMPLATES.update(t, |template| template.links.mMedia = media as *mut EeCxxMedia);
 }
 
 pub(crate) fn ael_t_effect(t: usize) -> usize {
-    links(t).mGraphicEffect as usize
+    TEMPLATES.read(t, |template| template.links.mGraphicEffect as usize)
 }
 
 pub(crate) fn ael_t_effect18(t: usize) -> usize {
-    links(t).mGraphicEffect18 as usize
+    TEMPLATES.read(t, |template| template.links.mGraphicEffect18 as usize)
 }
 
 pub(crate) fn ael_t_media(t: usize) -> usize {
-    links(t).mMedia as usize
+    TEMPLATES.read(t, |template| template.links.mMedia as usize)
 }
 
 // ---- the lists (`UReferenceContainer<EEAreaEffect*>`'s members)
@@ -134,7 +103,7 @@ pub(crate) fn ael_at(l: usize, index: usize) -> usize {
 
 /// `Add(effect)`: referenced, then appended.
 pub(crate) fn ael_add(l: usize, effect: usize) {
-    reference(effect);
+    EFFECTS.retain(effect);
     list(l).push(effect as *mut EeCxxAreaEffect);
 }
 
@@ -505,8 +474,7 @@ pub(crate) fn aeh_continent() -> i32 {
 
 /// The effect's owner's player (`gWorld.mPlayers[effect->mPlayer]`).
 fn effect_player(effect: usize) -> u64 {
-    // SAFETY: a live effect
-    let id = unsafe { (*(effect as *const AreaEffectHead)).fields.mPlayer };
+    let id = EFFECTS.read(effect, |e| e.fields.mPlayer);
     let t = token();
     usize::try_from(id).ok().and_then(|i| WorldView::global(&t).and_then(|w| w.player(i))).map_or(0, |p| p.handle())
 }
@@ -616,8 +584,7 @@ pub(crate) fn aes_file_read_count(file: usize, count: EeScreensShimULongOut) -> 
 
 /// The record zeroed.
 pub(crate) fn aes_data_clear() {
-    // SAFETY: the record is plain bytes (all zero is valid)
-    data(|d| *d = unsafe { core::mem::zeroed() });
+    data(|d| *d = EeAreaEffectData::default());
 }
 
 /// The next record's bytes from the file -> the read's result.

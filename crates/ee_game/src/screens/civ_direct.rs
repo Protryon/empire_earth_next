@@ -5,13 +5,14 @@
 
 use core::ffi::c_void;
 
+use crate::screens::area_effect_store::{EFFECTS, TEMPLATES};
 use crate::screens::uit_globals::sound_manager;
 
 use ee_audio::sound::managerobj::{ee_sound_manager_load, ee_sound_manager_play, ee_sound_manager_unload};
 use ee_base::math::types::Ge2DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_sim::app::unit_sets::{ee_unit_sets_contains, unit_types};
-use ee_sim::tech::area_effect::{EeAreaEffectFields, EeAreaEffectTemplateFields, EeCxxAreaEffectTemplate};
+use ee_sim::tech::area_effect::EeCxxAreaEffectTemplate;
 use ee_sim::tech::civ::ee_tech_civ_power_record;
 use ee_sim::tech_consts::EECivPowerID;
 use ee_sim::units::player_lists;
@@ -19,7 +20,6 @@ use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::EeCxxComplexUnit;
 use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
 
-use crate::app::game_options::EeAppOptionsFields;
 use crate::civilization::EeGameCivFields;
 use crate::screens::game_cpp::{Cpp as _, EeScreensShimText, Ffi};
 
@@ -86,13 +86,11 @@ fn current_player_saved() -> *mut EeUnitsPlayerSaved {
     }
 }
 
-/// A C++ `bool`'s byte (never a Rust `bool` of an unchecked byte).
-///
-/// # Safety
-/// `p` is a readable `bool` member.
-unsafe fn bool_byte(p: *const bool) -> bool {
-    // SAFETY: the contract
-    unsafe { *(p as *const u8) != 0 }
+/// The save reader normalizes each flag to a Rust bool. Copy the requested value
+/// before the player view expires, using the original fallback for an empty slot.
+fn read_current_saved<R: Default>(read: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
+    let t = token();
+    current_player(&t).map(|p| read(&p.player().saved)).unwrap_or_default()
 }
 
 /// `gWorld.GetCurrentPlayer()`.
@@ -114,16 +112,12 @@ pub(crate) fn cbh_num_players() -> u32 {
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen`.
 pub(crate) fn cbh_civ_chosen() -> bool {
-    let f = current_player_saved();
-    // SAFETY: the live player's member
-    !f.is_null() && unsafe { bool_byte(core::ptr::addr_of!((*f).mCivilizationChosen)) }
+    read_current_saved(|saved| saved.mCivilizationChosen)
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked`.
 pub(crate) fn cbh_civ_locked() -> bool {
-    let f = current_player_saved();
-    // SAFETY: the live player's member
-    !f.is_null() && unsafe { bool_byte(core::ptr::addr_of!((*f).mCivilizationLocked)) }
+    read_current_saved(|saved| saved.mCivilizationLocked)
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen = value`.
@@ -344,12 +338,6 @@ pub(crate) fn ae_unit_player_id(unit: usize) -> i32 {
 
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
 
-/// The effect's record (`static_cast<EeAreaEffectFields*>`, the C++ base pointer: at its head's offset, world
-/// heads.rs).
-fn effect_record(effect: usize) -> *mut EeAreaEffectFields {
-    ae_fields(effect) as *mut EeAreaEffectFields
-}
-
 /// `static_cast<EeAreaEffectFields*>(effect)` (0 for 0).
 pub(crate) fn ae_fields(effect: usize) -> usize {
     if effect == 0 {
@@ -370,92 +358,73 @@ pub(crate) fn ae_template_fields(t: usize) -> usize {
 
 /// `effect->mUnit`.
 pub(crate) fn aeh_owner(effect: usize) -> usize {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mUnit as usize }
+    EFFECTS.read(effect, |e| e.fields.mUnit as usize)
 }
 
 /// `effect->mTemplate`.
 pub(crate) fn ae_template(effect: usize) -> usize {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mTemplate as usize }
+    EFFECTS.read(effect, |e| e.fields.mTemplate as usize)
 }
 
 /// `effect->mTemplate = t`.
 pub(crate) fn ae_set_template(effect: usize, t: usize) {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mTemplate = t as *mut EeCxxAreaEffectTemplate };
+    EFFECTS.update(effect, |e| e.fields.mTemplate = t as *mut EeCxxAreaEffectTemplate);
 }
 
 /// `effect->mUnit = unit`.
 pub(crate) fn ae_set_unit(effect: usize, unit: usize) {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mUnit = unit as *mut EeCxxComplexUnit };
-}
-
-/// `effect->mTemplate`'s numbers.
-fn effect_template(effect: usize) -> *const EeAreaEffectTemplateFields {
-    Ffi.ae_template_fields(ae_template(effect)) as *const EeAreaEffectTemplateFields
+    EFFECTS.update(effect, |e| e.fields.mUnit = unit as *mut EeCxxComplexUnit);
 }
 
 /// `effect->mTemplate->mRadius`.
 pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
-    // SAFETY: a live effect's template
-    unsafe { (*effect_template(effect)).mRadius }
+    TEMPLATES.read(ae_template(effect), |template| template.fields.mRadius)
 }
 
 /// `gAEManager.mTemplates.mItems[index]->mRadius`.
 pub(crate) fn aem_template_radius(index: usize) -> f32 {
-    // SAFETY: a live template of the manager
-    unsafe { (*(Ffi.ae_template_fields(aec_template_at(index)) as *const EeAreaEffectTemplateFields)).mRadius }
+    TEMPLATES.read(aec_template_at(index), |template| template.fields.mRadius)
 }
 
 /// `effect->mTemplate->mKind`.
 pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
-    // SAFETY: a live effect's template
-    unsafe { (*effect_template(effect)).mKind as i64 }
+    TEMPLATES.read(ae_template(effect), |template| template.fields.mKind as i64)
 }
 
 /// `effect->mPlayer = unit->mPlayer->mPlayerID`.
 pub(crate) fn aem_set_effect_player(effect: usize, unit: usize) {
     let id = ae_unit_player_id(unit) as i32;
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mPlayer = id };
+    EFFECTS.update(effect, |e| e.fields.mPlayer = id);
 }
 
 /// `effect->mLocation.mX`.
 pub(crate) fn aes_effect_x(effect: usize) -> f32 {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mLocation.x }
+    EFFECTS.read(effect, |e| e.fields.mLocation.x)
 }
 
 /// `effect->mLocation.mY`.
 pub(crate) fn aes_effect_y(effect: usize) -> f32 {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mLocation.y }
+    EFFECTS.read(effect, |e| e.fields.mLocation.y)
 }
 
 /// `effect->mLocation.mX = v`.
 pub(crate) fn aes_set_x(effect: usize, v: f32) {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mLocation.x = v };
+    EFFECTS.update(effect, |e| e.fields.mLocation.x = v);
 }
 
 /// `effect->mLocation.mY = v`.
 pub(crate) fn aes_set_y(effect: usize, v: f32) {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mLocation.y = v };
+    EFFECTS.update(effect, |e| e.fields.mLocation.y = v);
 }
 
 /// `effect->mLocation = GE2DPoint(x, y)`.
 pub(crate) fn ael_set_location(effect: usize, x: f32, y: f32) {
-    // SAFETY: the hosts hand live effects
-    unsafe { (*effect_record(effect)).mLocation = Ge2DPoint { x, y } };
+    EFFECTS.update(effect, |e| e.fields.mLocation = Ge2DPoint { x, y });
 }
 
 /// `effect->Checksum()`: the location's bits, the player and the owner's id (0 without one).
 pub(crate) fn aec_checksum(effect: usize) -> i64 {
-    // SAFETY: the hosts hand live effects
-    let e = unsafe { *effect_record(effect) };
+    let e = EFFECTS.read(effect, |e| e.fields);
     let unit_id = if e.mUnit.is_null() { 0 } else { aes_unit_id(e.mUnit as usize) as u32 as i32 };
     ee_sim::tech::area_effect::checksum(&e, e.mLocation, unit_id) as i64
 }
@@ -482,34 +451,37 @@ pub(crate) fn aec_template_at(index: usize) -> usize {
 
 // ---- the game options, the unit sets, the powers, the classes and the tech nodes (Rust's records and tables)
 
-/// `&gWorld.mGameOptions` for a callee that takes the `EEGameOptions*`.
-pub(crate) fn game_options() -> *mut core::ffi::c_void {
-    options().cast()
+/// Resolve the live options record while the world view is borrowed.
+fn read_options<R>(
+    read: impl FnOnce(ee_sim::world::view::Record<'_, ee_sim::app::options_fields::EeAppOptionsFields>) -> R,
+) -> Option<R> {
+    let t = token();
+    let options = WorldView::global(&t)?.game_options();
+    if options.ptr().is_null() {
+        return None;
+    }
+    Some(read(options))
 }
 
-/// `gWorld.mGameOptions` (NULL without a world).
-fn options() -> *mut EeAppOptionsFields {
-    let t = token();
-    // the options' plain members are their base, at the object's start (gamecpp options.rs)
-    WorldView::global(&t).map_or(core::ptr::null_mut(), |w| w.game_options_handle() as *mut EeAppOptionsFields)
+/// `&gWorld.mGameOptions` for a callee that takes the `EEGameOptions*`.
+pub(crate) fn game_options() -> *mut c_void {
+    read_options(|o| o.ptr().cast_mut().cast()).unwrap_or(core::ptr::null_mut())
 }
 
 /// `gWorld.mGameOptions.CanBuyCivilization()`.
 pub(crate) fn cbh_can_buy() -> bool {
-    let o = options();
-    !o.is_null() && crate::gamecpp::options::ee_gamecpp_options_can_buy_civilization(o as *mut c_void)
+    let o = game_options();
+    !o.is_null() && crate::gamecpp::options::ee_gamecpp_options_can_buy_civilization(o)
 }
 
 /// `gAllowCustomCivs` (`gWorld.mGameOptions.mAllowCustomCivs`).
 pub(crate) fn cbh_custom_civs() -> bool {
-    let o = options();
-    // SAFETY: the world's options
-    !o.is_null() && unsafe { bool_byte(core::ptr::addr_of!((*o).mAllowCustomCivs)) }
+    read_options(|o| o.get().mAllowCustomCivs).unwrap_or(false)
 }
 
 /// `gWorld.GetCurrentPlayer()->GetGameResult()`.
 pub(crate) fn cbh_game_result() -> i32 {
-    current_player(&token()).map_or(0, |p| p.player().saved.mGameResult as i32)
+    read_current_saved(|saved| saved.mGameResult as i32)
 }
 
 /// `gWorld.mGameOptions.CanBuyCivilization()` (the civilization files' host).
@@ -524,9 +496,7 @@ pub(crate) fn civf_custom_civs() -> bool {
 
 /// `gIsScenarioGame` (`gWorld.mGameOptions.mIsScenarioGame`).
 pub(crate) fn civf_scenario_game() -> bool {
-    let o = options();
-    // SAFETY: the world's options
-    !o.is_null() && unsafe { bool_byte(core::ptr::addr_of!((*o).mIsScenarioGame)) }
+    read_options(|o| o.get().mIsScenarioGame).unwrap_or(false)
 }
 
 /// `gUnitSetManager.GetSet(set) != NULL`.
