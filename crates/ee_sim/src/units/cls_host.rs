@@ -970,6 +970,24 @@ impl crate::units::uai_cond::UaiHost for ClsGame {
     }
 }
 
+/// Resolve the unit link, flags and optional condition body in the same
+/// arena read. Evaluation can re-enter the game and must run after the read.
+fn condition_goal(unit: u64, state: bool, event: Option<u32>) -> Option<(cond::Goal, bool)> {
+    use crate::units::{goal_obj::GoalCall, rust_goal::EE_UNITS_GOAL_EVALUATE};
+    let (info, check) = crate::units::host_fwd::with_world_unit(unit, |world, u| {
+        if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        let id = if state { u.complex.mGoalState } else { u.complex.mActiveGoal }?;
+        let record = world.goals().get(id);
+        let info = cond::Goal::from_record(id.to_raw(), record);
+        let check = event.map(|event| (GoalCall::from_record(id.to_raw(), EE_UNITS_GOAL_EVALUATE, record), event));
+        Some((info, check))
+    })??;
+    let matched = check.is_some_and(|(call, event)| call.invoke((unit, u64::from(event))) != 0);
+    Some((info, matched))
+}
+
 impl CondHost for ClsGame {
     fn unit_snap(&mut self, obj: u64) -> cond::CondUnit {
         crate::units::host_fwd::with_unit_and_class(obj, |world, u, cls| cond::CondUnit {
@@ -981,14 +999,14 @@ impl CondHost for ClsGame {
         .unwrap_or_default()
     }
     fn goal_info(&mut self, unit: u64, state: bool) -> Option<cond::Goal> {
-        crate::units::host_fwd::with_world_unit(unit, |world, u| {
-            if u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                return None;
-            }
-            let id = if state { u.complex.mGoalState } else { u.complex.mActiveGoal }?;
-            Some(cond::Goal::from_world(world, id.to_raw()))
-        })
-        .flatten()
+        condition_goal(unit, state, None).map(|(info, _)| info)
+    }
+    fn evaluate_active(&mut self, unit: u64, event: u32, flags: bool) -> cond::GoalAnswer {
+        match condition_goal(unit, false, Some(event)) {
+            Some((info, true)) => cond::GoalAnswer::Matched(info.obj),
+            Some((info, false)) if flags => cond::GoalAnswer::Fallback(Some(info)),
+            _ => cond::GoalAnswer::Fallback(None),
+        }
     }
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
         class_fields(class)

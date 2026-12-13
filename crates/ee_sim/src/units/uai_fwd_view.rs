@@ -290,8 +290,13 @@ fn herd_animal_fields(herd: u64) -> ee_data::tables::EeDataAnimalFields {
 
 /// `unit->mGoalState->Call(op, unit)` (`Work`, `Step`, the face-yaw call)
 fn goal_state_call(unit: u64, op: i32) -> i64 {
-    let goal = with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or(0);
-    crate::units::goal_obj::invoke(goal, op, (unit, 0))
+    use crate::units::goal_obj::GoalCall;
+    let call = crate::units::host_fwd::with_world_unit(unit, |world, u| {
+        let goal = u.complex.mGoalState;
+        GoalCall::from_record(goal.map_or(0, crate::ids::GoalId::to_raw), op, goal.and_then(|id| world.goals().get(id)))
+    })
+    .unwrap_or_else(|| GoalCall::from_record(0, op, None));
+    call.invoke((unit, 0))
 }
 
 /// The update host's read `code` of the context's class and unit when it is one Rust call (None: the C++ host's).

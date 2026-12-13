@@ -127,6 +127,19 @@ fn answer(m: &mut Mock, event: u32) -> i32 {
 }
 
 #[test]
+fn active_goal_replay_checks_the_current_goal_only_after_a_match() {
+    let mut m = Mock::default();
+    m.set(EE_UNITS_COND_GOAL, UNIT, 0, 0, ACTIVE_OBJ as i64);
+    m.set(EE_UNITS_COND_GOAL, UNIT, 0, 1, STATE_OBJ as i64);
+    assert!(matches!(m.evaluate_active(UNIT, 4009, true), GoalAnswer::Fallback(Some(g)) if g.obj == ACTIVE_OBJ));
+    assert_eq!(m.log, [(EE_UNITS_COND_GOAL, 0), (EE_UNITS_COND_GOAL_INFO, 0), (EE_UNITS_COND_GOAL_CONDITION, 4009)]);
+    m.log.clear();
+    m.set(EE_UNITS_COND_GOAL_CONDITION, UNIT, ACTIVE_OBJ, 4009, 1);
+    assert_eq!(active_goal_answer(&mut m, UNIT, 4009), Some(2));
+    assert_eq!(m.log, [(EE_UNITS_COND_GOAL, 0), (EE_UNITS_COND_GOAL_CONDITION, 4009), (EE_UNITS_COND_GOAL, 1)]);
+}
+
+#[test]
 fn the_active_goal_answers_first_and_two_when_it_is_not_the_current_goal() {
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     m.set(EE_UNITS_COND_GOAL, UNIT, 0, 0, ACTIVE_OBJ as i64);

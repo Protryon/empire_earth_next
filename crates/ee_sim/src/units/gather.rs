@@ -128,18 +128,33 @@ fn get(goal: u64) -> Gather {
 }
 
 fn put(goal: u64, state: Gather) {
-    with_goals_mut(|goals| goals.set_kind_state(goal, GoalKind::Gather(state)));
+    change(goal, |g| *g = state);
 }
 
-/// One field changed in the record (the record read and written at once).
+/// Constructors and individual field edits both update a single arena slot.
+/// The closure only assigns fields; it never invokes the host.
 fn change(goal: u64, f: impl FnOnce(&mut Gather)) {
     with_goals_mut(|goals| {
-        let mut g = match goals.kind_state(goal) {
-            Some(GoalKind::Gather(g)) => *g,
-            _ => Gather::empty(),
+        let Some(record) = goals.get_raw_mut(goal) else {
+            // Synthetic goal handles in the host replay have no arena record.
+            #[cfg(test)]
+            {
+                let mut g = match goals.kind_state(goal) {
+                    Some(GoalKind::Gather(g)) => *g,
+                    _ => Gather::empty(),
+                };
+                f(&mut g);
+                goals.set_kind_state(goal, GoalKind::Gather(g));
+            }
+            return;
         };
-        f(&mut g);
-        goals.set_kind_state(goal, GoalKind::Gather(g));
+        if let GoalKind::Gather(g) = &mut record.state {
+            f(g);
+        } else {
+            let mut g = Gather::empty();
+            f(&mut g);
+            record.state = GoalKind::Gather(g);
+        }
     });
 }
 
@@ -1139,6 +1154,17 @@ mod tests {
         destroy(copy, &mut w);
         destroy(g, &mut w);
         assert_eq!((w.refs[&R], w.refs[&B]), (0, 0));
+    }
+
+    #[test]
+    fn live_gather_field_edits_preserve_previous_updates() {
+        let goal = crate::units::goal_obj::goal_new(GOAL_GATHER, false);
+        change(goal, |g| g.resource = Held::Object(R));
+        change(goal, |g| g.storage = Held::Object(B));
+        assert_eq!(gather_units(goal), (R, B));
+        put(goal, Gather::empty());
+        assert_eq!(gather_units(goal), (0, 0));
+        crate::units::goal_obj::dealloc(goal);
     }
 
     #[test]

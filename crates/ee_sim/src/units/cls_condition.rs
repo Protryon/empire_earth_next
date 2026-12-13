@@ -163,6 +163,13 @@ pub struct CondUnit {
     pub class: EeUnitsUnitClassFields,
 }
 
+/// Active goals can answer a trigger directly. Otherwise the base trigger
+/// uses the flags captured before the goal ran, if it requested those flags.
+pub enum GoalAnswer {
+    Matched(u64),
+    Fallback(Option<Goal>),
+}
+
 /// The world the trigger answers ask.
 pub trait CondHost {
     /// a unit's snapshot
@@ -176,6 +183,20 @@ pub trait CondHost {
         }
         let info = ask(self, EE_UNITS_COND_GOAL_INFO, unit, obj, 0);
         Some(Goal { obj, kind: (info & 0xff) as u32, b1c: info & 0x100 != 0, forced: info & 0x200 != 0 })
+    }
+    /// Citizens ask only for a match. The base path needs goal flags as well.
+    fn evaluate_active(&mut self, unit: u64, event: u32, flags: bool) -> GoalAnswer {
+        let (active, info) = if flags {
+            let info = self.goal_info(unit, false);
+            (info.map_or(0, |g| g.obj), info)
+        } else {
+            (ask(self, EE_UNITS_COND_GOAL, unit, 0, 0) as u64, None)
+        };
+        if active != 0 && ask(self, EE_UNITS_COND_GOAL_CONDITION, unit, active, i64::from(event)) != 0 {
+            GoalAnswer::Matched(active)
+        } else {
+            GoalAnswer::Fallback(info)
+        }
     }
     /// a class object's record
     fn class(&mut self, class: u64) -> EeUnitsUnitClassFields;
@@ -344,7 +365,7 @@ const MEMBER_PASSER_NEAR: i64 = 4;
 /// A goal's kind and flags (`EE_UNITS_COND_GOAL_INFO`).
 #[derive(Clone, Copy, Debug)]
 pub struct Goal {
-    obj: u64,
+    pub(super) obj: u64,
     kind: u32,
     b1c: bool,
     forced: bool,
@@ -362,7 +383,11 @@ impl Goal {
     }
 
     pub(crate) fn from_world(world: &crate::World, obj: u64) -> Self {
-        let Some(goal) = world.goals().get_raw(obj) else {
+        Self::from_record(obj, world.goals().get_raw(obj))
+    }
+
+    pub(super) fn from_record(obj: u64, record: Option<&crate::world::Goal>) -> Self {
+        let Some(goal) = record else {
             return Self { obj, kind: 0, b1c: false, forced: false };
         };
         let kind = u32::from(goal.kind);
@@ -614,10 +639,7 @@ fn citizen<H: CondHost + ?Sized>(h: &mut H, x: &Ctx) -> i32 {
 
 /// The active goal's answer: 1, or 2 when it is not the current goal; None when it has none or answers false.
 fn active_goal_answer<H: CondHost + ?Sized>(h: &mut H, unit: u64, event: u32) -> Option<i32> {
-    let active = ask(h, EE_UNITS_COND_GOAL, unit, 0, 0) as u64;
-    if active == 0 || ask(h, EE_UNITS_COND_GOAL_CONDITION, unit, active, i64::from(event)) == 0 {
-        return None;
-    }
+    let GoalAnswer::Matched(active) = h.evaluate_active(unit, event, false) else { return None };
     let state = ask(h, EE_UNITS_COND_GOAL, unit, 0, 1) as u64;
     Some(if active != state { 2 } else { 1 })
 }
@@ -772,13 +794,14 @@ const RETURNS: i64 = 8;
 /// when it is not the current goal), then the unit's triggers.
 pub fn base<H: CondHost + ?Sized>(h: &mut H, class: u64, this: &EeUnitsUnitClassFields, unit: u64, event: u32) -> i32 {
     let u = unit;
-    let g = goal(h, u, false);
-    if let Some(g) = g {
-        if ask(h, EE_UNITS_COND_GOAL_CONDITION, u, g.obj, i64::from(event)) != 0 {
+    let g = match h.evaluate_active(u, event, true) {
+        GoalAnswer::Matched(active) => {
+            // The goal callback may have replaced the current goal.
             let state = ask(h, EE_UNITS_COND_GOAL, u, 0, 1) as u64;
-            return if g.obj != state { 2 } else { 1 };
+            return if active != state { 2 } else { 1 };
         }
-    }
+        GoalAnswer::Fallback(info) => info,
+    };
     let kind = g.map_or(0, |g| g.kind);
     let b1c = g.is_some_and(|g| g.b1c);
     let elapsed = |h: &mut H, ms: i64| g.is_some_and(|g| ask(h, EE_UNITS_COND_GOAL_ELAPSED, u, g.obj, ms) != 0);
