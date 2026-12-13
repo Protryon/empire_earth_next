@@ -255,9 +255,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SET_ORIENTATION => {
-            crate::units::rec::with_unit_mut(a, |u| {
-                u.complex.mOrientation = crate::units::uc_kind_view::orientation(f)
-            })?;
+            UnitEdit::Orientation(crate::units::uc_kind_view::orientation(f)).apply(a)?;
             0
         }
         EE_UNITS_UC_SET_PHYSICS_MODEL => {
@@ -306,7 +304,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_HEAL_EFFECT => u()?.class()?.links().mHealEffect.raw() as i64,
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         EE_UNITS_UC_SET_HEAL_HANDLE => {
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mHealEffect.mValue = b as u32)?;
+            UnitEdit::HealEffect(b as u32).apply(unit)?;
             0
         }
         // ProduceUnit's (a a class or a unit)
@@ -378,7 +376,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(u()?.complex_fields().mCamouflageTimer),
         EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER => {
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mCamouflageTimer = b as u32)?;
+            UnitEdit::CamouflageTimer(b as u32).apply(unit)?;
             0
         }
         EE_UNITS_UC_R_NEXT_PART => o()?.next_part_handle() as i64,
@@ -449,7 +447,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_CLEAR_SPECIAL => {
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mIsSpecialAttack = false)?;
+            UnitEdit::ClearSpecial.apply(unit)?;
             0
         }
         EE_UNITS_UC_CLASS_OF => o()?.class().map_or(0, |k| k.handle() as i64),
@@ -484,14 +482,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_SOUND_INSTANCE => crate::ids::SoundInstanceHandle::opt_raw(u()?.complex_fields().mSound) as i64,
         EE_UNITS_UC_IS_HORSE => i64::from(cls()?.unit_class().fields.mIsHorse),
-        EE_UNITS_UC_FRACTION => {
-            f[0] = u()?.complex_fields().mAnimationFraction;
-            0
-        }
-        EE_UNITS_UC_SET_FRACTION => {
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mAnimationFraction = f[0])?;
-            0
-        }
         EE_UNITS_UC_TURRET_RATE => {
             f[0] = u()?.stats()?.upgrade().fields.mTurretMaxAngularVelocity;
             0
@@ -503,7 +493,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_TRAIL_TIMER => long(u()?.complex_fields().mTrailEffectTimer),
         EE_UNITS_UC_WAKE_TIMER => long(u()?.complex_fields().mWakeTimer),
         EE_UNITS_UC_SET_WAKE_TIMER => {
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mWakeTimer = b as i32)?;
+            UnitEdit::WakeTimer(b as i32).apply(unit)?;
             0
         }
         EE_UNITS_UC_HEALING_POINTS => long(u()?.stats()?.upgrade().fields.mHealingPoints),
@@ -559,7 +549,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_SET_TURRET_ANGLE => {
-            crate::units::rec::with_unit_mut(unit, |u| u.complex.mTurretAngles[b as usize] = f[0])?;
+            UnitEdit::TurretAngle(b as usize, f[0]).apply(unit)?;
             0
         }
         EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {

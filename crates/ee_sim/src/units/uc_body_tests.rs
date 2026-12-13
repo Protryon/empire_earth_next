@@ -232,3 +232,47 @@ fn a_gate_edit_sets_both_fields_and_height_preserves_negative_zero() {
     assert_eq!(fields.mGateDirection, 3);
     assert_eq!(fields.mHeight.to_bits(), (-0.0f32).to_bits());
 }
+
+#[test]
+fn class_edits_use_the_supplied_world_and_leave_unassigned_amounts_alone() {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut base = crate::world::UnitClass::new();
+    base.fields.mResourceAmount = 47;
+    base.fields.mCruiseAltitude = 4.0;
+    base.fields.mMissileDelayTime = 123;
+    let source = world.unit_classes_mut().insert(class, base);
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.unit.mResourceAmount = 18;
+    unit.complex.mLauncherClass = Some(class);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    UnitEdit::ResourceFrom(source).apply_in(&mut world, handle).unwrap();
+    assert_eq!(world.units().get(id).unwrap().unit.mResourceAmount, 18);
+    world.unit_classes_mut().get_mut(class).unwrap().fields.mResourceType = 2;
+    for edit in [UnitEdit::ResourceFrom(source), UnitEdit::RaiseToCruise(source), UnitEdit::LaunchTimers] {
+        edit.apply_in(&mut world, handle).unwrap();
+    }
+    let u = world.units().get(id).unwrap();
+    assert_eq!((u.unit.mResourceType, u.unit.mResourceAmount), (2, 47));
+    assert_eq!((u.complex.mHeight, u.complex.mFlightTime, u.complex.mCloaked), (4.0, 123, 300_000));
+    world.units_mut().get_mut(id).unwrap().complex.mHeight = 7.0;
+    UnitEdit::RaiseToCruise(source).apply_in(&mut world, handle).unwrap();
+    assert_eq!(world.units().get(id).unwrap().complex.mHeight, 7.0);
+}
+
+#[test]
+fn frame_and_contact_edits_keep_equal_signed_zeros() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mAnimationFraction = -0.0;
+    unit.complex.mInitialContactLocation.x = -0.0;
+    unit.complex.mInitialContactHeading = 1.25;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    UnitEdit::AnimationFrame { next: 4, fraction: 0.0 }.apply_in(&mut world, handle).unwrap();
+    UnitEdit::StartContact([0.0; 3]).apply_in(&mut world, handle).unwrap();
+    let c = &world.units().get(id).unwrap().complex;
+    assert_eq!(c.mNextFrame, 4);
+    assert_eq!(c.mAnimationFraction.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(c.mInitialContactLocation.x.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(c.mInitialContactHeading, 0.0);
+}

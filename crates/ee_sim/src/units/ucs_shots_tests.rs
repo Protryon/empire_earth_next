@@ -53,10 +53,9 @@ fn a_bomb_drops_pitched_down_by_its_tilt() {
 fn a_missile_waits_its_launch_delay() {
     let mut h = Mock::default();
     assert!(missile_launch(&mut h, 1, 2));
-    assert_eq!(
-        h.ops()[h.at(EE_UNITS_UC_UPDATE_UNIT_TILE)..],
-        [EE_UNITS_UC_UPDATE_UNIT_TILE, EE_UNITS_UCS_SET_LAUNCH_DELAY, EE_UNITS_UCS_SET_LIFETIME, EE_UNITS_UC_STOP]
-    );
+    assert!(h.edited(2, UnitEdit::LaunchTimers));
+    assert_eq!(h.edit_at(UnitEdit::LaunchTimers), h.at(EE_UNITS_UC_STOP));
+    assert_eq!(h.ops()[h.at(EE_UNITS_UC_UPDATE_UNIT_TILE)..], [EE_UNITS_UC_UPDATE_UNIT_TILE, EE_UNITS_UC_STOP]);
 }
 
 #[test]

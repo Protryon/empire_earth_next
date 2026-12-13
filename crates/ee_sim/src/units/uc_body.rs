@@ -291,7 +291,7 @@ pub enum UnitEdit {
     DisableCommands,
     AnimationPaused(bool),
     AnimationTime(u32),
-    NextFrame(i32),
+    AnimationFrame { next: i32, fraction: f32 },
     TrailTimer(i32),
     RememberHitPoints,
     RememberMaxHitPoints,
@@ -307,6 +307,30 @@ pub enum UnitEdit {
     HealDelayFrom(u64),
     LoadoutFrom(u64),
     RestoreBehavior,
+    ResourceFrom(u64),
+    PowerFromClass,
+    LaunchTimers,
+    Velocity(f32),
+    FullSpeed,
+    FlightTime(i32),
+    WorkTimer(i32),
+    ClearResourceAmount,
+    ConversionEffect(u32),
+    ClearConversionStart,
+    Cloaked(u32),
+    GrowTime(u32),
+    Contact(ee_base::math::types::Ge3DPoint),
+    StartContact([f32; 3]),
+    RaiseToCruise(u64),
+    Opacity(f32),
+    Orientation(ee_base::math::types::GeOrientation),
+    AngularVelocity(ee_base::math::types::GeOrientation),
+    Roll(f32),
+    HealEffect(u32),
+    CamouflageTimer(u32),
+    ClearSpecial,
+    WakeTimer(i32),
+    TurretAngle(usize, f32),
 }
 
 impl UnitEdit {
@@ -315,6 +339,71 @@ impl UnitEdit {
         let u = world.units_mut().get_mut(id)?;
         let c = &mut u.complex;
         match self {
+            Self::ResourceFrom(class) => {
+                let fields = &world.unit_classes().by_handle(class)?.fields;
+                let (kind, amount) = (fields.mResourceType as u32, fields.mResourceAmount);
+                let dest = &mut world.units_mut().get_mut(id)?.unit;
+                dest.mResourceType = kind;
+                if kind != 0 {
+                    dest.mResourceAmount = amount;
+                }
+            }
+            Self::PowerFromClass => {
+                let class = u.unit.mUnitClass?;
+                let power = world.class(class)?.fields.mPower;
+                world.units_mut().get_mut(id)?.complex.mPower = power;
+            }
+            Self::LaunchTimers => {
+                let class = c.mLauncherClass?;
+                let delay = world.class(class)?.fields.mMissileDelayTime;
+                let fields = &mut world.units_mut().get_mut(id)?.complex;
+                fields.mFlightTime = delay;
+                fields.mCloaked = 300_000;
+            }
+            Self::Velocity(_) | Self::FullSpeed => {
+                let stats = u.unit.mStats?;
+                let fields = &world.upgrade(stats.raw_u64())?.fields;
+                let speed = if let Self::Velocity(v) = self { v } else { fields.mMaxVelocity };
+                let bc = fields.mBC;
+                crate::units::cu_inline::set_velocity(&mut world.units_mut().get_mut(id)?.complex, bc, speed);
+            }
+            Self::FlightTime(t) => c.mFlightTime = t,
+            Self::WorkTimer(t) => c.mWorkTimer = t,
+            Self::ClearResourceAmount => u.unit.mResourceAmount = 0,
+            Self::ConversionEffect(v) => c.mConversionEffect.mValue = v,
+            Self::ClearConversionStart => c.mConversionStartTime = 0,
+            Self::Cloaked(v) => c.mCloaked = v,
+            Self::GrowTime(v) => c.mGrowTime = v,
+            Self::Contact(p) => c.mInitialContactLocation = p,
+            Self::StartContact([x, y, z]) => {
+                let p = ee_base::math::types::Ge3DPoint { x, y, z };
+                if c.mInitialContactLocation != p {
+                    c.mInitialContactLocation = p;
+                }
+                if c.mInitialContactHeading != 0.0 {
+                    c.mInitialContactHeading = 0.0;
+                }
+            }
+            Self::RaiseToCruise(class) => {
+                let cruise = world.unit_classes().by_handle(class)?.fields.mCruiseAltitude;
+                let height = &mut world.units_mut().get_mut(id)?.complex.mHeight;
+                if *height < cruise {
+                    *height = cruise;
+                }
+            }
+            Self::Opacity(v) => c.mOpacity = v,
+            Self::Orientation(v) => c.mOrientation = v,
+            Self::AngularVelocity(v) => c.mAngularVelocity = v,
+            Self::Roll(v) => {
+                if c.mF220 != v {
+                    c.mF220 = v;
+                }
+            }
+            Self::HealEffect(v) => c.mHealEffect.mValue = v,
+            Self::CamouflageTimer(v) => c.mCamouflageTimer = v,
+            Self::ClearSpecial => c.mIsSpecialAttack = false,
+            Self::WakeTimer(v) => c.mWakeTimer = v,
+            Self::TurretAngle(i, v) => c.mTurretAngles[i] = v,
             Self::Launcher(class) => {
                 let launcher = world.unit_classes().id_of_handle(class);
                 world.units_mut().get_mut(id)?.complex.mLauncherClass = launcher;
@@ -347,7 +436,12 @@ impl UnitEdit {
             Self::DisableCommands => c.mIsCommandable = false,
             Self::AnimationPaused(paused) => c.mIsAnimationPaused = paused,
             Self::AnimationTime(time) => c.mAnimationTime = time,
-            Self::NextFrame(frame) => c.mNextFrame = frame,
+            Self::AnimationFrame { next, fraction } => {
+                if c.mAnimationFraction != fraction {
+                    c.mAnimationFraction = fraction;
+                }
+                c.mNextFrame = next;
+            }
             Self::TrailTimer(time) => c.mTrailEffectTimer = time,
             Self::RememberHitPoints => c.mLastHitPoints = u.unit.mHitPoints,
             Self::OwnLauncher => c.mLauncherClass = u.unit.mUnitClass,
@@ -367,10 +461,11 @@ impl UnitEdit {
         Some(())
     }
 
-    pub(crate) fn apply(self, unit: u64) {
-        if unit != 0 {
-            crate::world::game_hooks::with_world_mut(|world| self.apply_in(world, unit));
+    pub(crate) fn apply(self, unit: u64) -> Option<()> {
+        if unit == 0 {
+            return None;
         }
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world, unit))
     }
 }
 

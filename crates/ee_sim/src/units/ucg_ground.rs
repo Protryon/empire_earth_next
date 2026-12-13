@@ -28,16 +28,8 @@ pub const EE_UNITS_UCG_TILE_REMOVE: i32 = 1603;
 pub const EE_UNITS_UCG_QUEUED_FOR_DELETE: i32 = 1604;
 /// `class->BaseSimpleUnitCreated(unit a)`
 pub const EE_UNITS_UCG_BASE_SIMPLE_CREATED: i32 = 1605;
-/// unit `a`'s `SetResourceType(class->mResourceType)`
-pub const EE_UNITS_UCG_SET_RESOURCE_TYPE: i32 = 1606;
-/// unit `a`'s `mResourceType`
-pub const EE_UNITS_UCG_RESOURCE_TYPE: i32 = 1607;
-/// unit `a`'s `SetResourceAmount(class->mResourceAmount)`
-pub const EE_UNITS_UCG_SET_RESOURCE_AMOUNT: i32 = 1608;
 /// `unit->mUnitClass->mUnitType`
 pub const EE_UNITS_UCG_UNIT_TYPE: i32 = 1609;
-/// `unit->SetPower(unit->mUnitClass->mPower)`
-pub const EE_UNITS_UCG_SET_CLASS_POWER: i32 = 1610;
 /// `::gWorld.GetMap()->GetTile(b, c)`
 pub const EE_UNITS_UCG_MAP_TILE: i32 = 1611;
 /// `f[0] = ` class `a`'s `mCruiseAltitude`
@@ -74,7 +66,6 @@ pub const EE_UNITS_UCG_DO_NAVAL_CREATED: i32 = 7;
 pub const EE_UNITS_UCG_DO_NAVAL_ARRIVED: i32 = 8;
 pub const EE_UNITS_UCG_DO_UPDATE_RESOURCE_UNIT: i32 = 9;
 
-const RESOURCE_NONE: i64 = 0;
 const UNIT_TYPE_RADIO_MAN: i64 = 0x2ef;
 const UNIT_TYPE_PARATROOPER_PLANE: i64 = 0x2e1;
 const ACTION_FLY: i64 = 1006;
@@ -141,10 +132,7 @@ pub fn resource_add<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// The class's resource on a new unit (its amount when it has one)
 fn resource<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64) {
-    s.a(EE_UNITS_UCG_SET_RESOURCE_TYPE, unit);
-    if s.a(EE_UNITS_UCG_RESOURCE_TYPE, unit) != RESOURCE_NONE {
-        s.a(EE_UNITS_UCG_SET_RESOURCE_AMOUNT, unit);
-    }
+    s.h.edit_unit(unit, UnitEdit::ResourceFrom(s.class));
 }
 
 /// `ResourceSimpleUnitCreated(unit)`: a new resource unit with the class's resource type and amount.
@@ -160,7 +148,7 @@ pub fn land_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     resource(&mut s, unit);
     if s.s(EE_UNITS_UCG_UNIT_TYPE) == UNIT_TYPE_RADIO_MAN {
-        s.s(EE_UNITS_UCG_SET_CLASS_POWER);
+        s.h.edit_unit(unit, UnitEdit::PowerFromClass);
     }
 }
 

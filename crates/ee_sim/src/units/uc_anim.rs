@@ -82,10 +82,6 @@ pub const EE_UNITS_UC_HORSE_BREATH: i32 = 451;
 pub const EE_UNITS_UC_MODEL_SOUNDS1_AT: i32 = 452;
 /// `unit->GetModel()->mSounds2[b]`
 pub const EE_UNITS_UC_MODEL_SOUNDS2_AT: i32 = 453;
-/// `f[0] = unit->mAnimationFraction`
-pub const EE_UNITS_UC_FRACTION: i32 = 454;
-/// `unit->mAnimationFraction = f[0]`
-pub const EE_UNITS_UC_SET_FRACTION: i32 = 455;
 /// `gSoundManager->GetIsLooping(instance a)`
 pub const EE_UNITS_UC_IS_LOOPING: i32 = 457;
 /// `gSoundManager->PlayAndReturnReferencedNode(sound a->GetSampleID(), f[0], f[1], f[2], sound a->GetLooping(),
@@ -294,10 +290,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         _ => 0,
     };
     if !i.paused {
-        if s.float(EE_UNITS_UC_FRACTION, 0, 0) != o.fraction {
-            s.with_float(EE_UNITS_UC_SET_FRACTION, 0, o.fraction);
-        }
-        s.h.edit_unit(s.unit, UnitEdit::NextFrame(o.next_frame as i32));
+        s.h.edit_unit(s.unit, UnitEdit::AnimationFrame { next: o.next_frame as i32, fraction: o.fraction });
     }
     let steps = i64::from(o.steps);
     if sound == 0 {

@@ -140,20 +140,6 @@ pub const EE_UNITS_UCA_HEIGHT_AT: i32 = 2058;
 pub const EE_UNITS_UCA_ATC_QUEUE_LANDING: i32 = 2059;
 /// `unit->SetGoal(EEUGRust::NewAttackGround(f[0..3], goal a->GetB1C()), 0, 0)`
 pub const EE_UNITS_UCA_ATTACK_GROUND_GOAL: i32 = 2060;
-/// `f[0] = unit->mHeight`
-pub const EE_UNITS_UCA_HEIGHT: i32 = 2061;
-/// `unit->mHeight = f[0]`
-pub const EE_UNITS_UCA_SET_HEIGHT_FIELD: i32 = 2062;
-/// `unit->SetInitialContactLocation(f[0..3])`
-pub const EE_UNITS_UCA_SET_CONTACT: i32 = 2063;
-/// `unit->mInitialContactLocation != f[0..3]`
-pub const EE_UNITS_UCA_CONTACT_DIFFERS: i32 = 2064;
-/// `unit->mInitialContactLocation = f[0..3]`
-pub const EE_UNITS_UCA_SET_CONTACT_FIELD: i32 = 2065;
-/// `f[0] = unit->mInitialContactHeading`
-pub const EE_UNITS_UCA_CONTACT_HEADING: i32 = 2066;
-/// `unit->mInitialContactHeading = f[0]`
-pub const EE_UNITS_UCA_SET_CONTACT_HEADING: i32 = 2067;
 /// goal `a`'s `mKind`
 pub const EE_UNITS_UCA_GOAL_KIND: i32 = 2068;
 /// `f[0] = ` complex unit `a`'s `mVelocity`
@@ -377,8 +363,6 @@ pub fn landable_op<H: UcHost + UcaRust + ?Sized>(
     airport: &mut u64,
 ) -> i64 {
     let mut s = S { h: &mut *h, class, unit };
-    let position = point(&mut s, EE_UNITS_UCA_LOCATION, 0);
-    let goal = s.s(EE_UNITS_UCA_GOAL_STATE) as u64;
     let runway = |s: &mut S<'_, H>| {
         let kind = s.s(EE_UNITS_UCA_AIR_TRAFFIC_TYPE);
         kind == 1 || kind == 3
@@ -413,8 +397,12 @@ pub fn landable_op<H: UcHost + UcaRust + ?Sized>(
                 s.b(EE_UNITS_UCA_APPROACH_CARRIER, i64::from(a != 0));
             }
         }
-        EE_UNITS_ACT_SECONDARY_TARGET => secondary_target(&mut s, goal),
+        EE_UNITS_ACT_SECONDARY_TARGET => {
+            let goal = s.s(EE_UNITS_UCA_GOAL_STATE) as u64;
+            secondary_target(&mut s, goal);
+        }
         EE_UNITS_ACT_TAKEOFF => {
+            let position = point(&mut s, EE_UNITS_UCA_LOCATION, 0);
             let atc = s.s(EE_UNITS_UCA_ATC) as u64;
             if s.s(EE_UNITS_UCA_HOME_BASE) == 0 {
                 if s.a(EE_UNITS_UCA_ATC_SLOT_COUNT, atc) as u32 == 0 {
@@ -463,29 +451,19 @@ pub fn landable_op<H: UcHost + UcaRust + ?Sized>(
             return s.a(EE_UNITS_UCA_ATC_QUEUE_LANDING, atc);
         }
         EE_UNITS_ACT_BOMBER_GROUND_GOAL => {
+            let goal = s.s(EE_UNITS_UCA_GOAL_STATE) as u64;
             let mut target = [0.0f32; 3];
             s.point(EE_UNITS_UCA_FIND_DROP, 0, 0, 0, &mut target);
             s.point(EE_UNITS_UCA_ATTACK_GROUND_GOAL, goal, 0, 0, &mut target);
         }
-        EE_UNITS_ACT_INITIAL_ATTACK_HEIGHT => {
-            let height = s.float(EE_UNITS_UCA_HEIGHT, 0, 0);
-            if height < s.float(EE_UNITS_UCA_CRUISE, 0, 0) && s.float(EE_UNITS_UCA_CRUISE, 0, 0) != height {
-                let cruise = s.float(EE_UNITS_UCA_CRUISE, 0, 0);
-                s.with_float(EE_UNITS_UCA_SET_HEIGHT_FIELD, 0, cruise);
-            }
-        }
+        EE_UNITS_ACT_INITIAL_ATTACK_HEIGHT => s.h.edit_unit(unit, UnitEdit::RaiseToCruise(class)),
         EE_UNITS_ACT_CONTACT_HERE => {
-            let mut p = position;
-            if a != 0 {
-                s.point(EE_UNITS_UCA_SET_CONTACT, 0, 0, 0, &mut p);
-            } else if s.point(EE_UNITS_UCA_CONTACT_DIFFERS, 0, 0, 0, &mut p) != 0 {
-                s.point(EE_UNITS_UCA_SET_CONTACT_FIELD, 0, 0, 0, &mut p);
-            }
-            if s.float(EE_UNITS_UCA_CONTACT_HEADING, 0, 0) != 0.0 {
-                s.with_float(EE_UNITS_UCA_SET_CONTACT_HEADING, 0, 0.0);
-            }
+            let position = point(&mut s, EE_UNITS_UCA_LOCATION, 0);
+            s.h.edit_unit(unit, UnitEdit::StartContact(position));
         }
         EE_UNITS_ACT_LANDABLE_PATH => {
+            let position = point(&mut s, EE_UNITS_UCA_LOCATION, 0);
+            let goal = s.s(EE_UNITS_UCA_GOAL_STATE) as u64;
             let mut target = [0.0f32; 3];
             if s.a(EE_UNITS_UCA_GOAL_KIND, goal) == GOAL_ATTACK_UNIT {
                 let enemy = s.point(EE_UNITS_UCA_FIND_DROP, 0, 0, 0, &mut target) as u64;

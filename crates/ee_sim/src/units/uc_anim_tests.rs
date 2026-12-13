@@ -9,7 +9,7 @@ fn a_paused_unit_only_counts_its_hold() {
     assert_eq!(steps, 0);
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
     assert!(!h.has(EE_UNITS_UC_GET_VELOCITY));
-    assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::NextFrame(_))));
+    assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
 }
 
 #[test]
@@ -21,7 +21,7 @@ fn a_running_unit_steps_its_frames_and_sets_the_next() {
         .answer(EE_UNITS_UC_MODEL_LAST_FRAME, 9)
         .answer(EE_UNITS_UC_MODEL_LOOPS, 1);
     animate(&mut h, 1, 2);
-    assert!(h.edits.iter().any(|e| matches!(e.2, UnitEdit::NextFrame(_))));
+    assert!(h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
     assert!(!h.has(EE_UNITS_UC_IS_FOUNDATION));
 }
 

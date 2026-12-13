@@ -6,6 +6,7 @@
 
 use crate::units::rec::with_unit_mut;
 use crate::units::uc_body::game::uc_host;
+use crate::units::uc_body::UnitEdit;
 use crate::units::uc_view::Ctx;
 use crate::units::ucp_people::*;
 use crate::world::unit_fields::EeUnitsEffectHandle;
@@ -54,11 +55,11 @@ pub(crate) fn people_view(
             }
         }
         EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT => {
-            with_unit_mut(x.unit, |u| u.unit.mResourceAmount = 0)?;
+            UnitEdit::ClearResourceAmount.apply(x.unit)?;
             0
         }
         EE_UNITS_UCP_SET_WORK_TIMER => {
-            with_unit_mut(x.unit, |u| u.complex.mWorkTimer = b as i32)?;
+            UnitEdit::WorkTimer(b as i32).apply(x.unit)?;
             0
         }
         EE_UNITS_UCP_WORK_TIMER_INT => i64::from(u()?.complex_fields().mWorkTimer as i32),
@@ -107,15 +108,15 @@ pub(crate) fn people_view(
         }
         EE_UNITS_UCP_HANDLE_DIFFERS => i64::from(u()?.conversion_effect() != scratch.conversion.mValue),
         EE_UNITS_UCP_KEEP_HANDLE => {
-            with_unit_mut(x.unit, |u| u.complex.mConversionEffect = scratch.conversion)?;
+            UnitEdit::ConversionEffect(scratch.conversion.mValue).apply(x.unit)?;
             0
         }
         EE_UNITS_UCP_CLOAKED_HANDLE => {
-            with_unit_mut(x.unit, |u| u.complex.mCloaked = scratch.conversion.mValue as u32)?;
+            UnitEdit::Cloaked(scratch.conversion.mValue).apply(x.unit)?;
             0
         }
         EE_UNITS_UCP_GROW_HANDLE => {
-            with_unit_mut(x.unit, |u| u.complex.mGrowTime = scratch.conversion.mValue as u32)?;
+            UnitEdit::GrowTime(scratch.conversion.mValue).apply(x.unit)?;
             0
         }
         EE_UNITS_UCP_NO_CONVERSION_EFFECT => i64::from(u()?.conversion_effect() == 0xffff_ffff),
@@ -150,7 +151,7 @@ pub(crate) fn people_view(
         EE_UNITS_UCP_HAS_CLOAKED_EFFECT => i64::from(u()?.complex_fields().mCloaked as i32 > 0),
         EE_UNITS_UCP_HAS_GROW_EFFECT => i64::from(u()?.complex_fields().mGrowTime > 0),
         EE_UNITS_UCP_CLEAR_GROW_TIME => {
-            with_unit_mut(x.unit, |u| u.complex.mGrowTime = 0)?;
+            UnitEdit::GrowTime(0).apply(x.unit)?;
             0
         }
         EE_UNITS_UCP_CAPTURE_ACTIVE => i64::from(crate::app::capture::ee_app_capture_active()),

@@ -71,10 +71,6 @@ pub const EE_UNITS_UCS_TILE_SIZE_OF: i32 = 1225;
 pub const EE_UNITS_UCS_TILE_X_OF: i32 = 1226;
 /// complex unit `a`'s `mTileY`
 pub const EE_UNITS_UCS_TILE_Y_OF: i32 = 1227;
-/// `unit->mCloaked = 300000`
-pub const EE_UNITS_UCS_SET_LIFETIME: i32 = 1228;
-/// `unit->SetFlightTime(unit->mLauncherClass->mMissileDelayTime)`
-pub const EE_UNITS_UCS_SET_LAUNCH_DELAY: i32 = 1229;
 
 // ---- the bodies (`ee_units_ucs_call`'s `what`)
 pub const EE_UNITS_UCS_DO_PROJECTILE_CREATED: i32 = 1;
@@ -200,8 +196,7 @@ pub fn missile_launch<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> b
     s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut here.m);
     let t = here.compose(&rotation);
     s.update_tile(&t.m);
-    s.s(EE_UNITS_UCS_SET_LAUNCH_DELAY);
-    s.s(EE_UNITS_UCS_SET_LIFETIME);
+    s.h.edit_unit(unit, UnitEdit::LaunchTimers);
     s.a(EE_UNITS_UC_STOP, unit);
     true
 }
