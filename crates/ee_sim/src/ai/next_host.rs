@@ -58,14 +58,7 @@ fn cpp(op: i32, me: CpHandle, args: [i64; 3]) -> i64 {
 fn player_op(me: CpHandle, op: i32, a: u64, v: &[i64]) -> i64 {
     // the reflexes' orders have no player (`me` null): their unit operations read none
     let ctx = if me.is_null() {
-        crate::cp::place_game::EeCpPlaceCtx {
-            session: None,
-            player: 0,
-            player_id: 0,
-            fields: std::ptr::null_mut(),
-            placement: None,
-            capture: 0,
-        }
+        crate::cp::place_game::EeCpPlaceCtx { session: None, player: 0, player_id: 0, placement: None, capture: 0 }
     } else {
         ctx_of(me.0)
     };
@@ -161,8 +154,8 @@ pub(super) fn population(me: CpHandle, query: PopQuery) -> i64 {
         PopQuery::Limit => pl::ee_cp_pl_population_limit(me.0, 0) as i64,
         PopQuery::TotalWithPending => player_op(me, pl::EE_CP_PLAYER_TOTAL_POPULATION, 0, &[1, 1]),
         PopQuery::BaseLimit => player_op(me, pg::EE_CP_PLAYER_BASE_POP_LIMIT, 0, &[]),
-        PopQuery::Cap => ctx.record().mPopulationCap as i64,
-        PopQuery::DropOffDistance => ctx.record().mDropOffDistance as i64,
+        PopQuery::Cap => ctx.read_fields(|f| f.mPopulationCap as i64),
+        PopQuery::DropOffDistance => ctx.read_fields(|f| f.mDropOffDistance as i64),
     }
 }
 
