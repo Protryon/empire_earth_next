@@ -105,6 +105,15 @@ pub fn resource_of(goal: u64) -> u64 {
     get(goal).resource.object()
 }
 
+/// Live resource of a gather goal in the caller's world. Saved ids do not
+/// refer to live units until pointer repair has completed.
+pub(crate) fn resource_of_in(world: &crate::World, goal: u64) -> u64 {
+    match world.goals().kind_state(goal) {
+        Some(GoalKind::Gather(g)) => g.resource.object(),
+        _ => 0,
+    }
+}
+
 /// Resource and storage handles from one goal snapshot.
 pub fn gather_units(goal: u64) -> (u64, u64) {
     let state = get(goal);
@@ -895,6 +904,22 @@ mod tests {
     const R: u64 = 0x300;
     const R2: u64 = 0x400;
     const S2: u64 = 0x500;
+
+    #[test]
+    fn resource_lookup_is_scoped_to_the_goal_arena() {
+        let mut world = crate::World::new();
+        let id = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        let goal = id.to_raw();
+        assert_eq!(resource_of_in(&world, goal), 0);
+        for (resource, expected) in [(Held::Saved(42), 0), (Held::Object(R), R), (Held::None, 0)] {
+            let gather = Gather { resource, ..Gather::empty() };
+            world.goals_mut().set_kind_state(goal, GoalKind::Gather(gather));
+            assert_eq!(resource_of_in(&world, goal), expected);
+            assert_eq!(resource_of_in(&crate::World::new(), goal), 0);
+        }
+        world.goals_mut().remove(id);
+        assert_eq!(resource_of_in(&world, goal), 0);
+    }
 
     fn knob(w: &World, name: &str) -> i64 {
         w.knobs.get(name).copied().unwrap_or(0)
