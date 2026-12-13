@@ -38,7 +38,6 @@ pub struct EeSimDriverSwitches {
 pub const EE_SIM_DRIVER_SWEEP_FIVE_MINUTES: i32 = 1;
 pub const EE_SIM_DRIVER_SWEEP_MESSAGES: i32 = 2;
 pub const EE_SIM_DRIVER_SWEEP_CALAMITIES: i32 = 3;
-pub const EE_SIM_DRIVER_SWEEP_UNITS: i32 = 4;
 pub const EE_SIM_DRIVER_SWEEP_MINUTE: i32 = 5;
 pub const EE_SIM_DRIVER_SWEEP_CHEATS: i32 = 6;
 pub const EE_SIM_DRIVER_SWEEP_STORMS: i32 = 7;
@@ -94,6 +93,7 @@ pub trait Game: Send + Sync {
     fn volcano_boulders(&self) -> Vec<u32>;
     fn capture_active(&self) -> bool;
     fn sweep(&self, kind: i32, arg: i32);
+    fn unit_sweep(&self, sweep: &mut ee_sim::units::unit_sweep::UnitSweep);
     fn rules_add(&self, text: &str) -> Result<(), String>;
     fn rules_problems(&self) -> Vec<String>;
     fn engine_choice(&self, name: &str) -> i32;
@@ -206,6 +206,9 @@ impl Game for CppGame {
     }
     fn capture_active(&self) -> bool {
         ee_sim::app::capture::ee_app_capture_active()
+    }
+    fn unit_sweep(&self, sweep: &mut ee_sim::units::unit_sweep::UnitSweep) {
+        sweep.run();
     }
     fn sweep(&self, kind: i32, arg: i32) {
         super::sim_host::sweep(kind, arg)

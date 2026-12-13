@@ -418,3 +418,19 @@ fn priest_destination_preserves_the_callers_point_until_a_technology_is_availabl
     helicopter_priest_destination(&mut h, UNIT, &mut out);
     assert_eq!(out, [3.0, 2.0, 7.25]);
 }
+
+#[test]
+fn complex_link_follows_changes_to_the_list_between_callbacks() {
+    use crate::world::unit::{Unit, Units};
+    let mut units = Units::new();
+    let (first, start) = units.insert(Box::new(Unit::new(false)), false);
+    let (next, linked) = units.insert(Box::new(Unit::new(false)), false);
+    let (target, complex) = units.insert(Box::new(Unit::new(true)), true);
+    units.get_mut(first).unwrap().rts.mNext = Some(next);
+    units.get_mut(next).unwrap().unit.mComplexUnit = Some(target);
+    assert_eq!(next_complex_link_in(&units, start), Some((linked, complex)));
+    units.remove(target);
+    assert_eq!(next_complex_link_in(&units, start), Some((linked, 0)));
+    units.get_mut(first).unwrap().rts.mNext = None;
+    assert_eq!(next_complex_link_in(&units, start), None);
+}

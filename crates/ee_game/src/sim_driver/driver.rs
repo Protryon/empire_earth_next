@@ -146,7 +146,7 @@ struct Ticks {
     casts: i32,
     casts_aligned: bool,
     next_unit_sweep_ms: i32,
-    unit_sweeps: i32,
+    unit_sweep: ee_sim::units::unit_sweep::UnitSweep,
     next_minimap_ms: i32,
     app_sweeps: i32,
     swept: bool,
@@ -252,7 +252,7 @@ pub fn install(
             casts: 0,
             casts_aligned: false,
             next_unit_sweep_ms: 300000,
-            unit_sweeps: 0,
+            unit_sweep: Default::default(),
             next_minimap_ms: 60000,
             app_sweeps: 0,
             swept: false,
@@ -650,9 +650,7 @@ impl Driver {
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;
-                let n = ticks.unit_sweeps;
-                ticks.unit_sweeps += 1;
-                self.game.sweep(EE_SIM_DRIVER_SWEEP_UNITS, n);
+                self.game.unit_sweep(&mut ticks.unit_sweep);
             }
             // the mini map's cells and the tile sight every game minute; --app-sweep's cheat lines at five game
             // minutes and storms at ten

@@ -9,10 +9,10 @@ use crate::units::uu_world_ops;
 use ee_base::math::types::GeTransformation;
 
 use crate::units::rec::{unit_view, with_unit, with_unit_mut};
-use crate::units::uu::{EeUnitsUuClass, EeUnitsUuUnit, UuComplexFields, UuHost};
+use crate::units::uu::{class_flags, unit_record, EeUnitsUuClass, EeUnitsUuUnit, UuHost};
 use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::UuWorld;
-use crate::world::{ClassView, GroupView, PlayerView, TileView, UnitView, WorldRead, WorldView};
+use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead, WorldView};
 
 /// `ee_units_uu_host_world`'s questions and writes (one C++ switch).
 const WORLD_CAN_PRODUCE: i32 = 4;
@@ -90,65 +90,10 @@ fn group_read<R: Default>(group: u64, f: impl FnOnce(GroupView<'_>) -> R) -> R {
     crate::units::rec::with_group(group, f).unwrap_or_default()
 }
 
-/// A class's `IsLandBuilding()` and `FliesOver()` (the dispatch table's bodies, EEUnitClassKinds.cpp).
-fn class_flags(c: &ClassView<'_>) -> (u8, u8) {
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_FLIES_OVER, EE_UNITS_BODY_IS_LAND_BUILDING, EE_UNIT_CLASS_BODIES};
-    let category = c.category();
-    if category >= 256 {
-        return (0, 0);
-    }
-    let land = matches!(EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING][category as usize], 1 | 3);
-    let domains: u8 = c.unit_class().fields.mDomains;
-    let flies = match EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_FLIES_OVER][category as usize] {
-        1 => true,
-        2 => domains & MOVEMENT_AIR != 0,
-        _ => false,
-    };
-    (u8::from(land), u8::from(flies))
-}
-
-/// `kMovementAir`
-const MOVEMENT_AIR: u8 = 1;
-
 /// A class's record (`ee_units_uu_host_class` was).
 fn class_record(c: &ClassView<'_>) -> EeUnitsUuClass {
     let (land_building, flies_over) = class_flags(c);
     EeUnitsUuClass { obj: c.handle(), fields: c.unit_class().fields, land_building, flies_over }
-}
-
-/// A unit's record (`ee_units_uu_host_unit` was): its records, pointers and the class's two virtuals' answers.
-fn unit_record(u: &UnitView<'_>) -> EeUnitsUuUnit {
-    let complex = u.complex_unit();
-    let class = u.class();
-    let player = u.player();
-    let (land_building, flies_over) = class.as_ref().map_or((0, 0), class_flags);
-    let mut out = EeUnitsUuUnit {
-        obj: u.handle(),
-        rts: *u.rts().get(),
-        unit: *u.fields().get(),
-        cx: complex.as_ref().map(|c| UuComplexFields::from_fields(c.complex().get())),
-        class_fields: class.as_ref().map(|c| c.unit_class().fields),
-        class_obj: class.as_ref().map_or(0, |c| c.handle()),
-        complex: u.complex_unit_handle(),
-        player: player.as_ref().map_or(0, |p| p.handle()),
-        tile: u.tile().map_or(0, |t| t.handle()),
-        player_id: player.as_ref().map_or(-1, |p| p.id() as i32),
-        on_map: u8::from(u.has_tile_node()),
-        land_building,
-        flies_over,
-        ..EeUnitsUuUnit::default()
-    };
-    let Some(c) = complex else { return out };
-    out.active_group = c.active_group_handle();
-    out.location = c.location();
-    if let Some(s) = c.stats() {
-        let sf = &s.upgrade().fields;
-        out.stats_max_velocity = sf.mMaxVelocity;
-        out.stats_attack = sf.mAttack;
-        out.has_stats = 1;
-    }
-    out.command = c.command_type() as i32;
-    out
 }
 
 /// The game's world.
@@ -184,7 +129,7 @@ impl UuHost for Game {
         (crate::host::game().ee_units_map_mesh_z)(0, x, y)
     }
     fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
-        read(|t| unit_view(t, obj).map(|u| unit_record(&u)).unwrap_or_default())
+        crate::world::game_hooks::with_world(|world| unit_record(world, obj))
     }
     fn class_of_type(&mut self, unit_type: i32) -> EeUnitsUuClass {
         read(|t| ClassView::by_index(t, unit_type as usize).map(|c| class_record(&c)).unwrap_or_default())

@@ -494,6 +494,11 @@ pub trait UbHost {
     /// one statement (`EE_UNITS_UB_*`)
     #[allow(clippy::too_many_arguments)]
     fn ub(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, f: &mut [f32; 4]) -> i64;
+    /// Read the next list link and its complex unit together. Only handles leave the read.
+    fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
+        let unit = obj(self, EE_UNITS_UB_NEXT_UNIT, previous);
+        (unit != 0).then(|| (unit, obj(self, EE_UNITS_UB_COMPLEX_OF, unit)))
+    }
     fn location_matrix(&mut self, unit: u64) -> [[f32; 4]; 4];
     /// `EEFindDropLocation(unit, target, out)` (default forwards to `ub` for test mocks).
     fn find_drop_location(&mut self, unit: u64, target: u64, out: &mut [f32; 3]) -> i64 {
@@ -1195,10 +1200,8 @@ pub fn upgrade_hit_points<H: UbHost + ?Sized>(h: &mut H, upgrade: u64, unit_type
     sac(h, EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS, upgrade, i64::from(hit_points.max(1)));
     if !yes(s(h, EE_UNITS_UB_LOADING_SAVED_GAME)) {
         // EEForEachUnitOf with the EEHitPointUpgrader functor (its ApplyToUnit does nothing)
-        each_unit_of(h, player, true, &mut |h, unit, complex| {
-            if complex {
-                hit_point_apply(h, unit_type as u32, ratio, unit);
-            }
+        each_complex_of(h, player, true, &mut |h, unit| {
+            hit_point_apply(h, unit_type as u32, ratio, unit);
         });
     }
 }
@@ -1222,39 +1225,42 @@ pub fn hit_point_apply<H: UbHost + ?Sized>(h: &mut H, unit_type: u32, ratio: f32
 /// `EEPlayer::SuggestRecomputeAllAreaEffects()`'s walk (was `EEForEachUnitOf(player, EEPSuggestRecomputeAllAreaEffects,
 /// false)`; units round 19): every complex unit of the player has its area effects marked for recomputation.
 pub fn recompute_area_effects<H: UbHost + ?Sized>(h: &mut H, player: u64) {
-    each_unit_of(h, player, false, &mut |h, unit, complex| {
-        if complex {
-            sa(h, EE_UNITS_UB_MARK_AREA_EFFECTS, unit);
-        }
+    each_complex_of(h, player, false, &mut |h, unit| {
+        sa(h, EE_UNITS_UB_MARK_AREA_EFFECTS, unit);
     });
 }
 
-/// `EEForEachUnitOf`'s walk: `apply(h, unit, false)` for each of the player's units (the functor's `ApplyToUnit`),
-/// then `apply(h, its complex unit, true)` when it has one (`Apply`); the pending units likewise when asked.
-fn each_unit_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, apply: &mut dyn FnMut(&mut H, u64, bool)) {
+fn next_complex_link_in(units: &crate::world::unit::Units, previous: u64) -> Option<(u64, u64)> {
+    let id = units.get_by_handle(previous)?.rts.mNext?;
+    let unit = units.get(id)?;
+    Some((unit.as_handle(), units.handle_of_opt(unit.unit.mComplexUnit)))
+}
+
+/// Both functors' plain-unit operation is empty. Resolve the *following* link only
+/// after the current complex-unit callback, which may have changed the list.
+fn each_complex_of<H: UbHost + ?Sized>(h: &mut H, player: u64, pending: bool, apply: &mut dyn FnMut(&mut H, u64)) {
     if player == 0 {
         return;
     }
-    let mut unit = obj(h, EE_UNITS_UB_FIRST_UNIT, player);
-    while unit != 0 {
-        apply(h, unit, false);
-        let complex = obj(h, EE_UNITS_UB_COMPLEX_OF, unit);
+    let head = obj(h, EE_UNITS_UB_FIRST_UNIT, player);
+    let mut link = (head != 0).then(|| (head, obj(h, EE_UNITS_UB_COMPLEX_OF, head)));
+    while let Some((unit, complex)) = link {
         if complex != 0 {
-            apply(h, complex, true);
+            apply(h, complex);
         }
-        unit = obj(h, EE_UNITS_UB_NEXT_UNIT, unit);
+        link = h.next_complex_link(unit);
     }
     if !pending {
         return;
     }
     let mut i = 0u32;
     while i < sa(h, EE_UNITS_UB_NUM_PENDING, player) as u32 {
-        let u = obj_ac(h, EE_UNITS_UB_PENDING_UNIT, player, i64::from(i));
-        apply(h, u, false);
+        // The original pending walk fetched the entry for each functor method.
+        obj_ac(h, EE_UNITS_UB_PENDING_UNIT, player, i64::from(i));
         let u = obj_ac(h, EE_UNITS_UB_PENDING_UNIT, player, i64::from(i));
         let complex = obj(h, EE_UNITS_UB_COMPLEX_OF, u);
         if complex != 0 {
-            apply(h, complex, true);
+            apply(h, complex);
         }
         i += 1;
     }
@@ -1450,6 +1456,10 @@ pub mod game {
     }
 
     impl UbHost for Game {
+        fn next_complex_link(&mut self, previous: u64) -> Option<(u64, u64)> {
+            crate::units::rec::with_units(|units| next_complex_link_in(units, previous))
+        }
+
         fn closest_tile(&mut self, point: [f32; 3]) -> [i32; 2] {
             let (_, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, point);
             [x, y]
