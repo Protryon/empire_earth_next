@@ -180,7 +180,7 @@ mod sys {
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
     pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
-    pub(crate) use ee_sim::units::uck_kinds::game::ee_units_uck_call;
+    pub(crate) use ee_sim::units::uck_kinds::game::update_after_ai;
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
     pub(crate) use ee_sim::units::us_check::game::ee_units_us_check;
 }
@@ -327,15 +327,7 @@ mod sys {
     pub fn ee_units_cu_ai_step(_: *mut core::ffi::c_void) {
         panic!("no world in the tests")
     }
-    pub fn ee_units_uck_call(
-        _: i32,
-        _: *mut core::ffi::c_void,
-        _: *mut core::ffi::c_void,
-        _: u64,
-        _: i64,
-        _: i64,
-        _: f32,
-    ) -> i64 {
+    pub fn update_after_ai(_: u64) {
         panic!("no world in the tests")
     }
     pub fn ee_rts_eeplayer_add_pending_units(_: *mut core::ffi::c_void, _: bool, _: bool) {
@@ -404,9 +396,7 @@ fn unit_step(unit: P) {
         // SAFETY: the live unit
         sys::ee_units_cu_ai_step(unit as *mut c_void);
     }
-    let class = std::ptr::with_exposed_provenance_mut::<c_void>(crate::gamecpp::records::unit_class(unit));
-    // SAFETY: the live unit and its class
-    sys::ee_units_uck_call(ee_sim::units::uck_kinds::EE_UNITS_UCK_DO_UPDATE, class, unit as *mut c_void, 0, 0, 0, 0.0);
+    sys::update_after_ai(unit as u64);
 }
 
 /// TEST ONLY: the unit store's check at message `at` (0: the tick's)

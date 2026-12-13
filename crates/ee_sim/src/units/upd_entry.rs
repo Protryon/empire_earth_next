@@ -44,11 +44,14 @@ pub struct UpdateTarget {
     pub frame: u32,
 }
 
-#[cfg(not(test))]
 impl UpdateTarget {
+    pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
+        Self { unit: unit.as_handle(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
+    }
+
+    #[cfg(not(test))]
     pub(crate) fn of(unit: u64) -> Self {
-        crate::units::rec::with_unit(unit, |u| Self { unit, id: u.rts.mUnitID, frame: u.physical_model.frame })
-            .expect("a live unit")
+        crate::units::rec::with_unit(unit, Self::from_unit).expect("a live unit")
     }
 }
 
