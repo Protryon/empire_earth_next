@@ -80,14 +80,13 @@ impl UhHost for Mock {
 #[test]
 fn the_town_patrol_point_is_the_routes_nearest() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UH_NEAREST_TOWN, 5, 0, 0, 40)
         .answer(EE_UNITS_UH_TOWN_PATROL_GROUP, 0, 40, 0, 41)
         .answer(EE_UNITS_UH_TILE_X, 5, 0, 0, 3)
         .answer(EE_UNITS_UH_TILE_Y, 5, 0, 0, 4)
         .answer(EE_UNITS_UH_OBJECT_ID, 0, 304, 0, 77);
-    assert_eq!(town_patrol_point(&mut h, 5), Some(77));
+    assert_eq!(town_patrol_point(&mut h, 5, 40), Some(77));
     let mut h = Mock::default();
-    assert_eq!(town_patrol_point(&mut h, 5), None);
+    assert_eq!(town_patrol_point(&mut h, 5, 0), None);
 }
 
 #[test]

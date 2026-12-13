@@ -2,6 +2,8 @@
 //! One process-wide registry; the C++ keeps the "no id" value (0xffffffff) out of it.
 //! And the unit store's (`include/ee/EEUnitStore.h`; see `store`).
 
+#[cfg(not(test))]
+use crate::units::host::{GameHost, HostRef};
 use crate::units::order::with_order;
 use crate::units::store::{with_store, EeUnitRecord, EeUnitStoreCheck};
 use crate::units::Registry;
@@ -214,31 +216,11 @@ pub fn fill_members(ids: &[u32], slot: i64) -> Vec<u32> {
     taken
 }
 
-/// The bodies' host: the game's, or the dry host over it while this thread runs a dry sweep (`dry`, TEST ONLY).
-#[cfg(not(test))]
-macro_rules! with_host {
-    ($host:ident => $body:block) => {
-        if crate::units::dry::active() {
-            let mut $host = crate::units::dry::DryHost { game: crate::units::host::game::GameHost };
-            $body
-        } else {
-            let mut $host = crate::units::host::game::GameHost;
-            $body
-        }
-    };
-}
-
 /// `EEMExplore::Execute`'s body (`group::explore`) for the sender `player` (an `EEPlayer*`) and its selection
 /// (`EEGroup*`), through the game's host calls.
 #[cfg(not(test))]
 pub fn ee_units_explore(player: *mut c_void, selection: *mut c_void) {
-    with_host!(host => {
-        crate::units::group::explore(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-        );
-    })
+    crate::units::group::explore(&mut GameHost::live(), HostRef(player), HostRef(selection));
 }
 
 /// `EEActiveGroup::KeepGroundAttackers`' test over the store (`group::keeps_ground_attacker`): whether the group keeps
@@ -256,38 +238,21 @@ pub fn ee_units_keeps_non_citizen(id: u32) -> bool {
 /// `EEMAddPatrolPoint::Execute`'s body (`group::add_patrol_point`) for the sender, its selection and the point.
 #[cfg(not(test))]
 pub fn ee_units_add_patrol_point(player: *mut c_void, selection: *mut c_void, x: f32, y: f32) {
-    with_host!(host => {
-        crate::units::group::add_patrol_point(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            x,
-            y,
-        );
-    })
+    crate::units::group::add_patrol_point(&mut GameHost::live(), HostRef(player), HostRef(selection), x, y);
 }
 
 /// `EEMAttackUnit::Execute`'s body (`group::attack_unit`) for the sender, its selection, the target id and the
 /// queued and convert flags.
 #[cfg(not(test))]
 pub fn ee_units_attack_unit(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool, convert: bool) {
-    with_host!(host => {
-        let (player, selection) = (crate::units::host::HostRef(player), crate::units::host::HostRef(selection));
-        crate::units::group::attack_unit(&mut host, player, selection, target, queued, convert);
-    })
+    let (player, selection) = (HostRef(player), HostRef(selection));
+    crate::units::group::attack_unit(&mut GameHost::live(), player, selection, target, queued, convert);
 }
 
 /// `EEMHealUnit::Execute`'s body (`group::heal_unit`) for the sender, its selection and the target id.
 #[cfg(not(test))]
 pub fn ee_units_heal_unit(player: *mut c_void, selection: *mut c_void, target: u32) {
-    with_host!(host => {
-        crate::units::group::heal_unit(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            target,
-        );
-    })
+    crate::units::group::heal_unit(&mut GameHost::live(), HostRef(player), HostRef(selection), target);
 }
 
 /// `EEMPathTo::Execute`'s body (`group::path_to`) for the sender, its selection, the message's point (read, and
@@ -305,71 +270,38 @@ pub fn ee_units_path_to(
     queued: bool,
     group_movement: bool,
 ) {
-    with_host!(host => {
-        let (player, selection) = (crate::units::host::HostRef(player), crate::units::host::HostRef(selection));
-        let o = crate::units::group::PathToOptions { facing, forced, rotating, queued, group_movement };
-        if let Some((nx, ny)) = crate::units::group::path_to(&mut host, player, selection, *x, *y, o) {
-            *x = nx;
-            *y = ny;
-        }
-    })
+    let (player, selection) = (HostRef(player), HostRef(selection));
+    let o = crate::units::group::PathToOptions { facing, forced, rotating, queued, group_movement };
+    if let Some((nx, ny)) = crate::units::group::path_to(&mut GameHost::live(), player, selection, *x, *y, o) {
+        *x = nx;
+        *y = ny;
+    }
 }
 
 /// `EEMAttackGround::Execute`'s body (`group::attack_ground`) for the sender `player` (an `EEPlayer*`), its selection
 /// (`EEGroup*`) and the message's point, through the game's host calls.
 #[cfg(not(test))]
 pub fn ee_units_attack_ground(player: *mut c_void, selection: *mut c_void, x: f32, y: f32) {
-    with_host!(host => {
-        crate::units::group::attack_ground(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            x,
-            y,
-        );
-    })
+    crate::units::group::attack_ground(&mut GameHost::live(), HostRef(player), HostRef(selection), x, y);
 }
 
 /// `EEMPatrol::Execute`'s body (`group::patrol`) for the sender, its selection and the message's target id.
 #[cfg(not(test))]
 pub fn ee_units_patrol(player: *mut c_void, selection: *mut c_void, target: i32) {
-    with_host!(host => {
-        crate::units::group::patrol(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            target,
-        );
-    })
+    crate::units::group::patrol(&mut GameHost::live(), HostRef(player), HostRef(selection), target);
 }
 
 /// `EEMGatherResource::Execute`'s body (`group::gather`) for the sender, its selection, the target id and the
 /// queued flag.
 #[cfg(not(test))]
 pub fn ee_units_gather(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool) {
-    with_host!(host => {
-        crate::units::group::gather(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            target,
-            queued,
-        );
-    })
+    crate::units::group::gather(&mut GameHost::live(), HostRef(player), HostRef(selection), target, queued);
 }
 
 /// `EEMRepairUnit::Execute`'s body (`group::repair`) for the sender, its selection, the target id and the queued flag.
 #[cfg(not(test))]
 pub fn ee_units_repair(player: *mut c_void, selection: *mut c_void, target: u32, queued: bool) {
-    with_host!(host => {
-        crate::units::group::repair(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            target,
-            queued,
-        );
-    })
+    crate::units::group::repair(&mut GameHost::live(), HostRef(player), HostRef(selection), target, queued);
 }
 
 /// `EEActiveGroup::KeepCitizens`' test over the store (`group::keeps_citizen`): whether the group keeps the unit.
@@ -389,73 +321,47 @@ pub fn ee_units_build_wall(
     end_x: f32,
     end_y: f32,
 ) {
-    with_host!(host => {
-        crate::units::group::build_wall(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            technology,
-            (start_x, start_y),
-            (end_x, end_y),
-        );
-    })
+    crate::units::group::build_wall(
+        &mut GameHost::live(),
+        HostRef(player),
+        HostRef(selection),
+        technology,
+        (start_x, start_y),
+        (end_x, end_y),
+    );
 }
 
 /// `EEMUnloadTransport::Execute`'s body (`group::unload_transport`) for the sender, its selection and the tile.
 #[cfg(not(test))]
 pub fn ee_units_unload_transport(player: *mut c_void, selection: *mut c_void, x: i64, y: i64) {
-    with_host!(host => {
-        crate::units::group::unload_transport(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            x,
-            y,
-        );
-    })
+    crate::units::group::unload_transport(&mut GameHost::live(), HostRef(player), HostRef(selection), x, y);
 }
 
 /// `EEMDropoffResource::Execute`'s body (`group::dropoff_resource`) for the sender, its selection and the drop-off id.
 #[cfg(not(test))]
 pub fn ee_units_dropoff_resource(player: *mut c_void, selection: *mut c_void, dropoff: u32) {
-    with_host!(host => {
-        crate::units::group::dropoff_resource(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            dropoff,
-        );
-    })
+    crate::units::group::dropoff_resource(&mut GameHost::live(), HostRef(player), HostRef(selection), dropoff);
 }
 
 /// `EEMBuildUnit::Execute`'s body (`commands::build_unit`) for the sender, its selection, the technology, the tile
 /// (the message's point through the original's `(long)` casts) and the queued flag.
 #[cfg(not(test))]
 pub fn ee_units_build_unit(player: *mut c_void, selection: *mut c_void, technology: i32, x: i64, y: i64, queued: bool) {
-    with_host!(host => {
-        crate::units::commands::build_unit(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            technology,
-            x,
-            y,
-            queued,
-        );
-    })
+    crate::units::commands::build_unit(
+        &mut GameHost::live(),
+        HostRef(player),
+        HostRef(selection),
+        technology,
+        x,
+        y,
+        queued,
+    );
 }
 
 /// `EEMSmartFarmers::Execute`'s body (`commands::smart_farmers`) for the sender, its selection and the target id.
 #[cfg(not(test))]
 pub fn ee_units_smart_farmers(player: *mut c_void, selection: *mut c_void, target: u32) {
-    with_host!(host => {
-        crate::units::commands::smart_farmers(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            target,
-        );
-    })
+    crate::units::commands::smart_farmers(&mut GameHost::live(), HostRef(player), HostRef(selection), target);
 }
 
 /// `EEMSetAirportCommand::Execute`'s body (`rally::set_airport_command`) for the sender, its selection (null: none),
@@ -471,80 +377,55 @@ pub fn ee_units_set_airport_command(
     target: i32,
     queued: u8,
 ) {
-    with_host!(host => {
-        crate::units::rally::set_airport_command(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            x,
-            y,
-            command,
-            target,
-            queued != 0,
-        );
-    })
+    crate::units::rally::set_airport_command(
+        &mut GameHost::live(),
+        HostRef(player),
+        HostRef(selection),
+        x,
+        y,
+        command,
+        target,
+        queued != 0,
+    );
 }
 
 /// `EEMSetRallyGoal::Execute`'s body (`rally::set_rally_goal`) for the sender, the building's id, the point, the
 /// target id (-1: none) and the queued flag.
 #[cfg(not(test))]
 pub fn ee_units_set_rally_goal(player: *mut c_void, building: u32, x: f32, y: f32, target: i32, queued: u8) {
-    with_host!(host => {
-        crate::units::rally::set_rally_goal(
-            &mut host,
-            crate::units::host::HostRef(player),
-            building,
-            x,
-            y,
-            target,
-            queued != 0,
-        );
-    })
+    crate::units::rally::set_rally_goal(&mut GameHost::live(), HostRef(player), building, x, y, target, queued != 0);
 }
 
 /// `EEMClearAirportCommands::Execute`'s body (`rally::clear_airport_commands`) for the sender's selection (null: none).
 #[cfg(not(test))]
 pub fn ee_units_clear_airport_commands(selection: *mut c_void) {
-    with_host!(host => {
-        crate::units::rally::clear_airport_commands(&mut host, crate::units::host::HostRef(selection));
-    })
+    crate::units::rally::clear_airport_commands(&mut GameHost::live(), HostRef(selection));
 }
 
 /// `EEMStopActiveGroup::Execute`'s body (`rally::stop_active_group`) for the sender's selection (null: none).
 #[cfg(not(test))]
 pub fn ee_units_stop_active_group(selection: *mut c_void) {
-    with_host!(host => {
-        crate::units::rally::stop_active_group(&mut host, crate::units::host::HostRef(selection));
-    })
+    crate::units::rally::stop_active_group(&mut GameHost::live(), HostRef(selection));
 }
 
 /// `EEMLoadGarrison::Execute`'s body (`boarding::load_garrison`) for the sender, its selection (null: none) and the
 /// garrison's id.
 #[cfg(not(test))]
 pub fn ee_units_load_garrison(player: *mut c_void, selection: *mut c_void, garrison: u32) {
-    with_host!(host => {
-        crate::units::boarding::load_garrison(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            garrison,
-        );
-    })
+    crate::units::boarding::load_garrison(&mut GameHost::live(), HostRef(player), HostRef(selection), garrison);
 }
 
 /// `EEMLoadTransport::Execute`'s body (`boarding::load_transport`) for the sender, its selection (null: none), the
 /// transport's id and the passenger's (-1: the selection).
 #[cfg(not(test))]
 pub fn ee_units_load_transport(player: *mut c_void, selection: *mut c_void, transport: u32, passenger: i32) {
-    with_host!(host => {
-        crate::units::boarding::load_transport(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            transport,
-            passenger,
-        );
-    })
+    crate::units::boarding::load_transport(
+        &mut GameHost::live(),
+        HostRef(player),
+        HostRef(selection),
+        transport,
+        passenger,
+    );
 }
 
 /// `EEMResearchTechnology::Execute`'s body (`research::research_technology`) for the sender, its selection (null:
@@ -557,25 +438,21 @@ pub fn ee_units_research_technology(
     technology: i32,
     five: u8,
 ) {
-    with_host!(host => {
-        crate::units::research::research_technology(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            building,
-            technology,
-            five != 0,
-        );
-    })
+    crate::units::research::research_technology(
+        &mut GameHost::live(),
+        HostRef(player),
+        HostRef(selection),
+        building,
+        technology,
+        five != 0,
+    );
 }
 
 /// `EEMHackANewUnit::Execute`'s body (`hack::hack_new_unit`) for the sender, the message's class (-1: the sender's
 /// cheat class), point and player id; returns the class the message keeps.
 #[cfg(not(test))]
 pub fn ee_units_hack_new_unit(sender: *mut c_void, unit_type: i32, x: f32, y: f32, player_id: i64) -> i32 {
-    with_host!(host => {
-        crate::units::hack::hack_new_unit(&mut host, crate::units::host::HostRef(sender), unit_type, x, y, player_id)
-    })
+    crate::units::hack::hack_new_unit(&mut GameHost::live(), HostRef(sender), unit_type, x, y, player_id)
 }
 
 /// `EEMCastCalamity::Execute`'s body (`commands::cast_calamity`) for the sender, its selection, the caster id, the
@@ -590,18 +467,16 @@ pub fn ee_units_cast_calamity(
     y: i32,
     technology: i32,
 ) {
-    with_host!(host => {
-        crate::units::commands::cast_calamity(
-            &mut host,
-            crate::units::host::HostRef(player),
-            crate::units::host::HostRef(selection),
-            caster,
-            target,
-            x,
-            y,
-            technology,
-        );
-    })
+    crate::units::commands::cast_calamity(
+        &mut GameHost::live(),
+        HostRef(player),
+        HostRef(selection),
+        caster,
+        target,
+        x,
+        y,
+        technology,
+    );
 }
 
 #[cfg(test)]

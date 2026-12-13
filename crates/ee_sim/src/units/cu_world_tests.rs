@@ -205,22 +205,30 @@ fn a_large_unit_looks_for_a_tile_of_its_kind() {
 
 #[test]
 fn the_nearest_town_is_the_containing_one_or_the_closest() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_CU_NUM_TOWNS, 0, 0, 3)
-        .answer(EE_UNITS_CU_TOWN_AT, 0, 0, 100)
-        .answer(EE_UNITS_CU_TOWN_AT, 0, 1, 101)
-        .answer(EE_UNITS_CU_TOWN_AT, 0, 2, 102)
-        .answer(EE_UNITS_CU_TOWN_DISTANCE, 100, 0, 50)
-        .answer(EE_UNITS_CU_TOWN_DISTANCE, 101, 0, 20)
-        .answer(EE_UNITS_CU_TOWN_DISTANCE, 102, 0, 30);
-    assert_eq!(find_nearest_town(&mut h, U), 101);
-    let mut h = Mock::default().answer(EE_UNITS_CU_NUM_TOWNS, 0, 0, 2).answer(EE_UNITS_CU_TOWN_AT, 0, 1, 101).answer(
-        EE_UNITS_CU_TOWN_CONTAINS,
-        101,
-        0,
-        1,
-    );
-    assert_eq!(find_nearest_town(&mut h, U), 101);
+    use crate::astar::cm::EeAStarCmTable;
+    use crate::astar::hull::EeHullPoint;
+    use crate::astar::objects::{free_object, new_object, with_area};
+    use crate::units::host::GameHost;
+
+    let town = |x| {
+        let t = new_object(EeAStarCmTable::RectangleAreas);
+        let p = EeHullPoint::new;
+        with_area(t, |area, _| area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)])).unwrap();
+        t
+    };
+    let towns = [town(1), town(9), town(15)];
+    let mut h = Mock::default().answer(EE_UNITS_CU_NUM_TOWNS, 0, 0, 3).answer(EE_UNITS_CU_TILE_Y, 0, 0, 2);
+    for (i, t) in towns.iter().enumerate() {
+        h = h.answer(EE_UNITS_CU_TOWN_AT, 0, i as i64, *t as i64);
+    }
+    for (x, expected) in [(8, 1), (11, 1), (7, 0), (17, 2)] {
+        h = h.answer(EE_UNITS_CU_GET_TILE_X, 0, 0, x);
+        assert_eq!(find_nearest_town(&mut h, U), towns[expected]);
+        assert_eq!(find_nearest_town_with_capture(&mut h, U, GameHost::for_sweep().town_capture), towns[expected]);
+    }
+    for t in towns {
+        free_object(t);
+    }
 }
 
 #[test]

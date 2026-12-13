@@ -87,9 +87,6 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         u => Some(u),
     };
     Some(match op {
-        EE_UNITS_UH_NEAREST_TOWN => {
-            ee_units_cu_body(crate::units::cu_world::EE_UNITS_CU_DO_FIND_NEAREST_TOWN, p(id()?), 0, 0, 0)
-        }
         EE_UNITS_UH_START_ACTION => start_action(complex_of(id()?), c),
         EE_UNITS_UH_ACTION_CHANGED => {
             let complex = complex_of(id()?);

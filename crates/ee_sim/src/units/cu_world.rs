@@ -119,10 +119,6 @@ pub const EE_UNITS_CU_UNIT_TILE: i32 = 751;
 pub const EE_UNITS_CU_NUM_TOWNS: i32 = 752;
 /// `mPlayer->mTowns[b]`
 pub const EE_UNITS_CU_TOWN_AT: i32 = 753;
-/// town `a`'s `Contains(U2DPoint<long>(b, c))`
-pub const EE_UNITS_CU_TOWN_CONTAINS: i32 = 754;
-/// town `a`'s hull outline point's squared distance from (b, c)
-pub const EE_UNITS_CU_TOWN_DISTANCE: i32 = 755;
 /// `mTile`
 pub const EE_UNITS_CU_TILE_POINTER: i32 = 756;
 /// `mIsCollidable`
@@ -654,18 +650,33 @@ pub fn find_area_tile<H: CuHost + ?Sized>(h: &mut H, unit: u64, land: bool, rang
 
 /// `FindNearestTown()`: the player's town containing the unit's tile, else the town whose outline is nearest.
 pub fn find_nearest_town<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> u64 {
+    find_nearest_town_with_capture(h, unit, crate::astar::area_ops::GeometryCapture::TopLevel)
+}
+
+pub(super) fn find_nearest_town_with_capture<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    capture: crate::astar::area_ops::GeometryCapture,
+) -> u64 {
+    use crate::astar::area_ops::{hull_closest_outline_point_with_capture, hull_contains_with_capture};
+    use crate::astar::hull::EeHullPoint;
+
     let s = &mut S { h, unit };
-    let (x, y) = (s.q(EE_UNITS_CU_GET_TILE_X), s.q(EE_UNITS_CU_TILE_Y));
-    let mut result = 0u64;
-    let mut best: i32 = 0x7fff_ffff;
+    let pt = EeHullPoint::new(s.q(EE_UNITS_CU_GET_TILE_X) as i32, s.q(EE_UNITS_CU_TILE_Y) as i32);
+    let mut result = 0;
+    let mut best = i32::MAX;
     let count = s.q(EE_UNITS_CU_NUM_TOWNS);
     for i in 0..count {
         let town = s.qb(EE_UNITS_CU_TOWN_AT, i) as u64;
-        if s.qabc(EE_UNITS_CU_TOWN_CONTAINS, town, x, y) != 0 {
-            result = town;
-            break;
-        }
-        let distance = s.qabc(EE_UNITS_CU_TOWN_DISTANCE, town, x, y) as i32;
+        // A containing town wins immediately. Missing areas kept the original
+        // zero outline point, so they participate in the same distance comparison.
+        let outline = crate::astar::objects::with_area(town, |area, _| {
+            (!hull_contains_with_capture(area, pt, capture))
+                .then(|| hull_closest_outline_point_with_capture(area, pt, capture))
+        })
+        .unwrap_or_else(|| Some(EeHullPoint::default()));
+        let Some(closest) = outline else { return town };
+        let distance = crate::astar::hull::distance_squared(pt, closest);
         if distance < best {
             result = town;
             best = distance;
