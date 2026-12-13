@@ -61,11 +61,13 @@ pub fn allied_with(p: u64, q: u64) -> bool {
     if p == q {
         return true;
     }
+    // Loading rebuilds shared sight before the saved players occupy their slots.
+    // During a reload the previous game can still own those same player IDs.
     crate::world::game_hooks::with_world(|w| {
-        let Some(p1) = w.player_id_of_addr(p as usize).and_then(|id| w.player(id)) else {
+        let Some(p1) = w.player_by_handle(p) else {
             return false;
         };
-        let Some(p2) = w.player_id_of_addr(q as usize).and_then(|id| w.player(id)) else {
+        let Some(p2) = w.player_by_handle(q) else {
             return false;
         };
         p1.is_allied_with(p2)
@@ -218,4 +220,43 @@ impl Default for EeUnitsPlayerFields {
 pub struct EeUnitsPlayerWonders {
     pub counts: BTreeMap<i32, i32>,
     pub powers: Vec<i32>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allied_with;
+    use crate::ids::PlayerId;
+    use crate::world::game_hooks::with_world_mut;
+    use crate::world::player::Player;
+
+    #[test]
+    fn saved_allies_are_resolved_before_install_even_when_slots_are_occupied() {
+        let one = PlayerId::new(1).unwrap();
+        let two = PlayerId::new(2).unwrap();
+        let (a, b) = with_world_mut(|w| {
+            let mut a = Box::new(Player::new());
+            a.rts.mPlayerID = 1;
+            let mut b = Box::new(Player::new_computer());
+            b.rts.mPlayerID = 2;
+            (w.register_unplaced_player(a), w.register_unplaced_player(b))
+        });
+        assert!(allied_with(a, b));
+        with_world_mut(|w| {
+            let mut old = Box::new(Player::new());
+            old.rts.mPlayerID = 1;
+            old.saved.mEnemies[2] = 1;
+            w.set_player(one, old);
+            w.stage_player(one, a as usize);
+            w.stage_player(two, b as usize);
+        });
+        assert!(allied_with(b, a));
+        with_world_mut(|w| {
+            w.install_player_from_handle(one, a);
+            w.install_player_from_handle(two, b);
+        });
+        assert!(allied_with(a, b));
+        with_world_mut(|w| w.player_mut(two).unwrap().saved.mEnemies[1] = 1);
+        assert!(!allied_with(a, b));
+        with_world_mut(|w| w.clear());
+    }
 }
