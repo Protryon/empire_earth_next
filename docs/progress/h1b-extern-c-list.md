@@ -3,11 +3,11 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 91
-- **(a) Foreign callbacks (keep):** 5
-- **(b) Rust-only seams (burn down):** 86
-  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 15
-  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 71
+- **Total `extern "C" fn` definitions:** 62
+- **(a) Foreign callbacks (keep):** 4
+- **(b) Rust-only seams (burn down):** 58
+  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 6
+  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 52
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
 > C Lua `extern "C-unwind" fn` callbacks are real foreign ABI callbacks not counted under `extern "C" fn`.
@@ -20,7 +20,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/sim_driver/fault.rs` | `fault` | POSIX `sigaction` signal handler (`libc::siginfo_t`) |
 | `ee_sim/src/ai/lua_host.rs` | `lua_allocate` | C Lua `lua_newstate` custom allocator (`lua_Alloc`) |
 | `ee_sim/src/ai/lua_sort.rs` | `alloc` | C Lua `lua_newstate` allocator in `#[cfg(test)]` (`lua_Alloc`) |
-| `ee_sim/src/ai/units_lua.rs` | `alloc` | C Lua `lua_newstate` allocator in `#[cfg(test)]` (`lua_Alloc`) |
 
 ## (b) Rust-only seams (burn down)
 
