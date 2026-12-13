@@ -3,8 +3,7 @@
 use std::ffi::c_void;
 
 use super::*;
-use crate::world::view::{with_test_world_offsets, TestWorldOffsetsGuard};
-use crate::world::view_tests::{addr, fake_world_offsets, fixture, Fixture};
+use crate::world::view_tests::{addr, fixture, Fixture};
 
 /// The fixture's units by id; one effect record.
 struct Look<'f> {
@@ -38,19 +37,13 @@ impl Lookups for Look<'_> {
     fn change_unit(&self, _: u32, _: bool, _: u64, _: i32, _: u32, _: bool, _: i32) {}
 }
 
-/// Registers the fixture's world offsets for the duration of the guard.
-fn with_fixture_world(f: &Fixture) -> TestWorldOffsetsGuard {
-    with_test_world_offsets(fake_world_offsets(addr(&*f.world) as u64))
-}
-
-/// `answer(op, a)` over the fixture (the world registered), on a context whose unit is `unit`.
+/// `answer(op, a)` over the fixture, on a context whose unit is `unit`.
 fn ask(f: &Fixture, unit: usize, op: u32, a: [i64; 6]) -> Option<i64> {
-    let _guard = with_fixture_world(f);
     let look =
         Look { f, effect: EeScenarioEffectFields { mTechnology: -3, mTaskArea: 0xffff_fff0, ..Default::default() } };
     let mut ctx = crate::scenario::entry::EeScenarioHostContext { unit: unit as *mut c_void, ..Default::default() };
     let mut target = crate::scenario::host::ScenarioHostTarget::Host(&mut ctx);
-    answer(&mut target, op, &a, &look)
+    answer_from(Some(WorldView::fixture(&f.world)), (op, &a), &mut target, &look)
 }
 
 const SOLDIER: i64 = 0x0100_0002;
@@ -175,11 +168,7 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
     let mut f = fixture();
     let p = f.player_addr as u64;
     f.world.rts.mPlayers[0] = p as *mut _;
-    let _guard = with_test_world_offsets(fake_world_offsets(0));
-    // SAFETY: the fixture lives
-    let t = { WorldRead::begin() };
-    // SAFETY: as above
-    let w = { WorldView::of(&t, addr(&*f.world) as u64) }.unwrap();
+    let w = WorldView::fixture(&f.world);
     assert_eq!(player_index(&w, p), 1);
     assert_eq!(player_index(&w, 0x10), -1);
 }
@@ -187,9 +176,10 @@ fn a_player_s_index_is_the_last_slot_holding_it() {
 #[test]
 fn the_events_rounds_and_host_reads_from_the_views() {
     let f = fixture();
-    let _guard = with_fixture_world(&f);
+    let world = Some(WorldView::fixture(&f.world));
     let (player, tree, soldier) = (f.player_addr as i64, f.tree_addr as i64, f.soldier_addr as i64);
-    let ev = |op, a0, a1| event(op, &[a0, a1, 0, 0]);
+    let ev = |op, a0, a1| event_from(world, (op, &[a0, a1, 0, 0]));
+    let round = |op, a| round_from(world, (op, a));
     assert_eq!(ev(EE_SCENARIO_EV_PLAYER, 1, 0), Some(player));
     assert_eq!(ev(EE_SCENARIO_EV_PLAYER_ID, player, 0), Some(1));
     assert_eq!(ev(EE_SCENARIO_EV_FIRST_UNIT, player, 0), Some(tree));
@@ -206,7 +196,7 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     assert_eq!(round(EE_SCENARIO_ROUND_GAME_SPEED, 0), Some(bits(1.5)));
     let mut unit = |id: i64| if id == SOLDIER { soldier as u64 } else { 0 };
     let none = |_: i32| None;
-    let mut rd = |op, a, b| read(op, a, b, &mut unit, &none);
+    let mut rd = |op, a, b| read_from(world, (op, a, b), &mut unit, &none);
     assert_eq!(rd(EE_SCENARIO_READ_MAP_SIZE, 0, 0), Some(7 | (8 << 32)));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_TILE_OF, SOLDIER as i32, 0), Some(1 | (1 << 32)));
     assert_eq!(rd(EE_SCENARIO_READ_UNIT_CLASS_TYPE, SOLDIER as i32, 0), Some(0x2e7));
@@ -235,9 +225,9 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
 #[test]
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let f = fixture();
-    let _guard = with_fixture_world(&f);
+    let world = Some(WorldView::fixture(&f.world));
     let goal = crate::units::goal_obj::goal_new(0x2a, false);
-    let kind = capture(crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, 0);
+    let kind = capture_from(world, (crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, 0));
     crate::units::goal_obj::dealloc(goal);
     assert_eq!(kind, Some(0x2a));
 }
@@ -247,10 +237,10 @@ fn the_capture_answers_no_element_record_by_address() {
     // the retired record reads (manager 50, condition 60, trigger 62, object 65, effect 68) handed the element's id
     // back as if it were its record's address; sm_capture.rs reads the records in the scenario store by id now
     let f = fixture();
-    let _guard = with_fixture_world(&f);
+    let world = Some(WorldView::fixture(&f.world));
     let oid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS).unwrap();
     for op in [50, 60, 62, 65, 68] {
-        assert_eq!(capture(op, oid.to_raw(), 0), None, "op {op}");
+        assert_eq!(capture_from(world, (op, oid.to_raw(), 0)), None, "op {op}");
     }
     crate::scenario::store::remove_element(oid);
 }
