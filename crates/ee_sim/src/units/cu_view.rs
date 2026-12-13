@@ -335,15 +335,7 @@ pub(crate) fn game_time() -> i64 {
 /// # Safety
 /// As the host's: `unit` is the live complex unit of the body (0 for the pool's statements), `a` the statement's
 /// object, on the simulation thread inside the C++ member that handed over the unit.
-pub(crate) unsafe fn cu_view(
-    swap: &mut GraphicSwap,
-    op: i32,
-    unit: u64,
-    a: u64,
-    b: i64,
-    c: i64,
-    f: &mut [f32; 4],
-) -> Option<i64> {
+pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let u = U(unit);
     let o = U(a);
     // the host's `theClass`: the class `a`, else the unit's
@@ -386,26 +378,6 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_COPY_STATE => u.copy_from(o, |dst, src| copy_state(dst, src, b != 0)),
         EE_UNITS_CU_COPY_LAST_MAP_POSITION => u.copy_from(o, |dst, src| dst.mLastMapPosition = src.mLastMapPosition),
         EE_UNITS_CU_COPY_U0DC => u.copy_from(o, |dst, src| dst.mU0DC = src.mU0DC),
-        EE_UNITS_CU_RESET_COLLECTIONS => {
-            with_unit_mut(unit, |x| reset_collections(&mut x.complex));
-            0
-        }
-        EE_UNITS_CU_RESET_MAP_STATE => {
-            with_unit_mut(unit, |x| reset_map_state(&mut x.complex));
-            0
-        }
-        EE_UNITS_CU_RESET_LINKS => {
-            with_unit_mut(unit, |x| reset_links(&mut x.complex));
-            0
-        }
-        EE_UNITS_CU_RESET_APPEARANCE => {
-            with_unit_mut(unit, |x| reset_appearance(&mut x.complex));
-            0
-        }
-        EE_UNITS_CU_RESET_AFTER_RELEASE => {
-            with_unit_mut(unit, |x| reset_after_release(&mut x.complex));
-            0
-        }
         // units round 16 (fork C): the air traffic calls on the unit's player's controller
         EE_UNITS_CU_ATC_REMOVE_AIRPORT => {
             if let Some(c) = player_atc(u.player(), b) {
@@ -705,18 +677,6 @@ pub(crate) unsafe fn cu_view(
             );
             0
         }
-        EE_UNITS_CU_TURRET_ANGLES_ASSIGN => {
-            with_unit_mut(unit, |x| swap.assign_turrets(&mut x.complex));
-            0
-        }
-        EE_UNITS_CU_ORBITALS_ASSIGN => {
-            with_unit_mut(unit, |x| swap.assign_orbitals(&mut x.complex));
-            0
-        }
-        EE_UNITS_CU_WHEELS_ASSIGN => {
-            with_unit_mut(unit, |x| swap.assign_wheels(&mut x.complex));
-            0
-        }
         EE_UNITS_CU_GOAL_IS_BUILD => i64::from(u.goal_kind() == Some(CU_VIEW_GOAL_BUILD_REPAIR)),
         EE_UNITS_CU_HAS_GOAL_STATE => with_unit(unit, |x| i64::from(x.complex.mGoalState.is_some())).unwrap_or(0),
         EE_UNITS_CU_GOAL_KIND => i64::from(u.goal_kind()?),
@@ -728,10 +688,7 @@ pub(crate) unsafe fn cu_view(
             with_unit_mut(unit, |x| x.complex.mWaterState = b as i32);
             0
         }
-        EE_UNITS_CU_CLEAR_TURRET_ANGLES
-        | EE_UNITS_CUM_TURRETS_NULL
-        | EE_UNITS_CUM_TURRETS_DELETE
-        | EE_UNITS_CU_DELETE_TURRET_ANGLES => {
+        EE_UNITS_CU_CLEAR_TURRET_ANGLES | EE_UNITS_CUM_TURRETS_NULL | EE_UNITS_CUM_TURRETS_DELETE => {
             with_unit_mut(unit, |x| x.complex.mTurretAngles.clear());
             0
         }
@@ -739,38 +696,18 @@ pub(crate) unsafe fn cu_view(
             with_unit_mut(unit, |x| x.complex.mTurretAngles = vec![0.0; b as u32 as usize]);
             0
         }
-        EE_UNITS_CU_SCRATCH_ANGLES_NEW => {
-            swap.turrets = vec![0.0; b as usize];
-            0
-        }
-        EE_UNITS_CU_SCRATCH_ANGLE_COPY => {
-            let keep = (b as u32) < (c as u32);
-            let val = if keep {
-                with_unit(unit, |x| x.complex.mTurretAngles.get(b as usize).copied().unwrap_or(0.0)).unwrap_or(0.0)
-            } else {
-                0.0
-            };
-            swap.turrets[b as usize] = val;
-            0
-        }
         EE_UNITS_CUM_TURRET_ZERO => {
             with_unit_mut(unit, |x| x.complex.mTurretAngles[b as u32 as usize] = 0.0);
             0
         }
-        EE_UNITS_CU_SET_ORBITAL_COUNT | EE_UNITS_CU_SET_NUM_ORBITALS => {
+        EE_UNITS_CU_SET_ORBITAL_COUNT => {
             with_unit_mut(unit, |x| x.complex.mNumOrbitals = b as u32);
             0
         }
-        EE_UNITS_CU_ZERO_NUM_ORBITALS => {
-            with_unit_mut(unit, |x| x.complex.mNumOrbitals = 0);
-            0
-        }
-        EE_UNITS_CU_NUM_ORBITALS => with_unit(unit, |x| ulong(x.complex.mNumOrbitals)).unwrap_or(0),
-        EE_UNITS_CU_CLEAR_ORBITALS | EE_UNITS_CU_DELETE_ORBITALS => {
+        EE_UNITS_CU_CLEAR_ORBITALS => {
             with_unit_mut(unit, |x| x.complex.mOrbitals.clear());
             0
         }
-        EE_UNITS_CU_DELETE_ORBITAL | EE_UNITS_CU_DELETE_WHEEL => 0,
         EE_UNITS_CU_NEW_ORBITALS => {
             with_unit_mut(unit, |x| {
                 let n = x.complex.mNumOrbitals as usize;
@@ -778,20 +715,11 @@ pub(crate) unsafe fn cu_view(
             });
             0
         }
-        EE_UNITS_CU_SCRATCH_ORBITALS_NEW => {
-            swap.orbitals = vec![EeUnitsOrbital::default(); b as usize];
-            0
-        }
-        EE_UNITS_CU_SET_WHEEL_COUNT | EE_UNITS_CU_SET_NUM_WHEELS => {
+        EE_UNITS_CU_SET_WHEEL_COUNT => {
             with_unit_mut(unit, |x| x.complex.mNumWheels = b as u32);
             0
         }
-        EE_UNITS_CU_ZERO_NUM_WHEELS => {
-            with_unit_mut(unit, |x| x.complex.mNumWheels = 0);
-            0
-        }
-        EE_UNITS_CU_NUM_WHEELS => with_unit(unit, |x| ulong(x.complex.mNumWheels)).unwrap_or(0),
-        EE_UNITS_CU_CLEAR_WHEELS | EE_UNITS_CU_DELETE_WHEELS => {
+        EE_UNITS_CU_CLEAR_WHEELS => {
             with_unit_mut(unit, |x| x.complex.mWheels.clear());
             0
         }
@@ -800,10 +728,6 @@ pub(crate) unsafe fn cu_view(
                 let n = x.complex.mNumWheels as usize;
                 x.complex.mWheels = vec![EeUnitsWheel::default(); n];
             });
-            0
-        }
-        EE_UNITS_CU_SCRATCH_WHEELS_NEW => {
-            swap.wheels = vec![EeUnitsWheel::default(); b as usize];
             0
         }
         EE_UNITS_CU_DISABLED => with_unit(unit, |x| i64::from(x.complex.mIsDisabled)).unwrap_or(0),
@@ -1551,8 +1475,6 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_OTHER_OWNER => {
             rec::with_units(|units| units.get_by_handle(a).map_or(0, |x| units.handle_of_opt(x.complex.mOwner))) as i64
         }
-        EE_UNITS_CU_UNIT_NUM_ORBITALS => with_unit(a, |x| ulong(x.complex.mNumOrbitals)).unwrap_or(0),
-        EE_UNITS_CU_UNIT_NUM_WHEELS => with_unit(a, |x| ulong(x.complex.mNumWheels)).unwrap_or(0),
         EE_UNITS_CU_UNIT_CURRENT_RESEARCH => with_unit(a, |x| long(x.complex.mCurrentResearch)).unwrap_or(0),
         EE_UNITS_CU_SAME_UNIT_TYPE | EE_UNITS_CU_SAME_TILE_SIZE => crate::world::game_hooks::with_world(|w| {
             let cu = w.class(rec::unit_in(w, unit)?.unit.mUnitClass?)?;
@@ -1573,37 +1495,6 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_WHEEL_ANGLE_ZERO => {
             with_unit_mut(unit, |x| x.complex.mWheels[b as usize].angle = 0.0);
             0
-        }
-        EE_UNITS_CU_COPY_ORBITAL_ANGLE => {
-            u.copy_from(o, |dst, src| dst.mOrbitals[b as usize].angle = src.mOrbitals[b as usize].angle)
-        }
-        EE_UNITS_CU_COPY_WHEEL_ANGLE => {
-            u.copy_from(o, |dst, src| dst.mWheels[b as usize].angle = src.mWheels[b as usize].angle)
-        }
-        EE_UNITS_CU_SCRATCH_ORBITAL_NEW => {
-            if let Some(part) = (crate::host::game().graphic_orbital)(a as usize, b as usize) {
-                swap.orbitals[b as usize] = part;
-            }
-            0
-        }
-        EE_UNITS_CU_SCRATCH_ORBITAL_KEEP_ANGLE => {
-            let angle = with_unit(unit, |x| x.complex.mOrbitals[b as usize].angle).unwrap_or(0.0);
-            swap.orbitals[b as usize].angle = angle;
-            0
-        }
-        EE_UNITS_CU_SCRATCH_WHEEL_NEW => {
-            if let Some(part) = (crate::host::game().graphic_wheel)(a as usize, b as usize) {
-                swap.wheels[b as usize] = part;
-            }
-            0
-        }
-        EE_UNITS_CU_SCRATCH_WHEEL_KEEP_ANGLE => {
-            let angle = with_unit(unit, |x| x.complex.mWheels[b as usize].angle).unwrap_or(0.0);
-            swap.wheels[b as usize].angle = angle;
-            0
-        }
-        EE_UNITS_CU_COPY_TURRET_ANGLE => {
-            u.copy_from(o, |dst, src| dst.mTurretAngles[b as usize] = src.mTurretAngles[b as usize])
         }
         // the players'
         EE_UNITS_CU_ENEMY_STATE => ulong(P(a).enemy_of(P(u.player()))),

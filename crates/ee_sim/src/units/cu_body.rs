@@ -406,6 +406,51 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 
 /// The C++ statements of the bodies.
 pub trait CuHost {
+    /// Complete a single lifecycle phase before any callback can reenter the host.
+    #[cfg(not(test))]
+    fn update_life(&mut self, unit: u64, change: crate::units::cu_life::LifeUpdate) {
+        crate::units::rec::with_unit_mut(unit, |u| change.apply(&mut u.complex));
+    }
+
+    #[cfg(test)]
+    fn update_life(&mut self, _unit: u64, _change: crate::units::cu_life::LifeUpdate) {}
+
+    /// The two models are resolved before borrowing the arena for this copy.
+    #[cfg(not(test))]
+    fn copy_part_angles(&mut self, handles: [u64; 2], turrets: usize) {
+        if handles[0] == handles[1] || handles.contains(&0) {
+            return;
+        }
+        crate::units::rec::with_units_mut(|units| {
+            if let Some((dst, src)) = units.get2_by_handle_mut(handles) {
+                crate::units::cu_life::copy_part_angles(&mut dst.complex, &src.complex, turrets);
+            }
+        });
+    }
+
+    #[cfg(test)]
+    fn copy_part_angles(&mut self, _handles: [u64; 2], _turrets: usize) {}
+
+    #[cfg(not(test))]
+    fn graphic_orbital(&mut self, graphic: u64, index: usize) -> crate::world::unit_fields::EeUnitsOrbital {
+        (crate::host::game().graphic_orbital)(graphic as usize, index).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn graphic_orbital(&mut self, _graphic: u64, _index: usize) -> crate::world::unit_fields::EeUnitsOrbital {
+        Default::default()
+    }
+
+    #[cfg(not(test))]
+    fn graphic_wheel(&mut self, graphic: u64, index: usize) -> crate::world::unit_fields::EeUnitsWheel {
+        (crate::host::game().graphic_wheel)(graphic as usize, index).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn graphic_wheel(&mut self, _graphic: u64, _index: usize) -> crate::world::unit_fields::EeUnitsWheel {
+        Default::default()
+    }
+
     /// The tile list in traversal order, detached before the first unit callback.
     fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
         Vec::new()
@@ -539,18 +584,6 @@ pub trait CuHost {
     /// `gCivPowersManager.GetPower(kCivPowerInsurance, *out)` (default forwards to `cu` for test mocks).
     fn get_insurance(&mut self, unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool {
         self.cu(EE_UNITS_CU_GET_INSURANCE, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4]) != 0
-    }
-
-    /// `ee_units_complex_reset(&mut unit.complex, input)` (default forwards to `cu` for test mocks).
-    fn complex_reset(&mut self, unit: u64, input: &crate::units::unit_bulk::EeUnitsComplexResetIn) {
-        self.cu(
-            crate::units::cu_life::EE_UNITS_CU_COMPLEX_RESET,
-            unit,
-            std::ptr::from_ref(input) as usize as u64,
-            0,
-            0,
-            &mut [0.0; 4],
-        );
     }
 
     /// `ee_units_complex_copy(phase, &mut units[0].complex, &units[1].complex, input)` (default forwards to `cu` for test mocks).
@@ -1184,7 +1217,6 @@ pub mod game {
     /// the game's host (the other cu_* modules' extern functions use it too)
     #[derive(Default)]
     pub(crate) struct Game {
-        swap: crate::units::cu_life::GraphicSwap,
         geometry: crate::units::cu_more::Geometry,
     }
 
@@ -1278,7 +1310,7 @@ pub mod game {
                 return v;
             }
             // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-            if let Some(v) = unsafe { crate::units::cu_view::cu_view(&mut self.swap, op, unit, a, b, c, f) } {
+            if let Some(v) = unsafe { crate::units::cu_view::cu_view(op, unit, a, b, c, f) } {
                 return v;
             }
             (crate::host::game().ee_units_cu_host)(op, unit, a, b, c, Some(f))
@@ -1335,12 +1367,6 @@ pub mod game {
             let found = crate::tech::civ::with_tables(|t| t.power(KCIV_POWER_INSURANCE).copied());
             *out = found.unwrap_or_default();
             found.is_some()
-        }
-
-        fn complex_reset(&mut self, unit: u64, input: &crate::units::unit_bulk::EeUnitsComplexResetIn) {
-            crate::units::rec::with_unit_mut(unit, |u| {
-                crate::units::unit_bulk::ee_units_complex_reset(&mut u.complex, input);
-            });
         }
 
         fn complex_copy(

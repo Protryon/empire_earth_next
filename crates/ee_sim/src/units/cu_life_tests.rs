@@ -5,6 +5,9 @@ use std::collections::BTreeMap;
 /// `sequences` answer each ask of (op, a, b) in turn; `floats` fill f for an op.
 #[derive(Default)]
 struct Mock {
+    record: EeUnitsComplexUnitFields,
+    edits: Vec<(usize, LifeUpdate)>,
+
     log: Vec<(i32, u64, i64, i64, [f32; 4])>,
     answers: BTreeMap<(i32, u64, i64), i64>,
     sequences: BTreeMap<(i32, u64, i64), Vec<i64>>,
@@ -35,6 +38,22 @@ impl Mock {
 }
 
 impl CuHost for Mock {
+    fn update_life(&mut self, unit: u64, change: LifeUpdate) {
+        assert_eq!(unit, 1);
+        self.edits.push((self.log.len(), change.clone()));
+        change.apply(&mut self.record);
+    }
+
+    fn graphic_orbital(&mut self, graphic: u64, index: usize) -> EeUnitsOrbital {
+        assert_eq!((graphic, index), (30, 0));
+        EeUnitsOrbital { speed: 8.0, ..Default::default() }
+    }
+
+    fn graphic_wheel(&mut self, graphic: u64, index: usize) -> EeUnitsWheel {
+        assert_eq!((graphic, index), (30, 0));
+        EeUnitsWheel { radius: 4.0, ..Default::default() }
+    }
+
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         assert_eq!(unit, 1);
         self.log.push((op, a, b, c, *f));
@@ -118,25 +137,27 @@ fn reset_draws_the_heading_and_clears_every_field() {
         .answer(EE_UNITS_CU_STATS_RELOAD_TIME, 0, 0, 1500);
     reset(&mut h, 1, 4, true);
     assert_eq!(h.count(EE_UNITS_CU_RANDOM), 1);
-    let phases = [
-        EE_UNITS_CU_RESET_COLLECTIONS,
-        EE_UNITS_CU_RESET_WAYPOINTS,
-        EE_UNITS_CU_RESET_GOAL_QUEUES,
-        EE_UNITS_CU_AFFECTING_ITEMS_CLEAR,
-        EE_UNITS_CU_RESET_MAP_STATE,
-        EE_UNITS_CU_COMPLEX_RESET,
-        EE_UNITS_CU_SET_BEHAVIOR,
-        EE_UNITS_CU_RESET_LINKS,
-        EE_UNITS_CU_PM_CLEAR_MODEL,
-        EE_UNITS_CU_PM_RESET_FRAME,
-        EE_UNITS_CU_RESET_APPEARANCE,
-        EE_UNITS_CU_RESIZE_GOAL_QUEUES,
-        crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR,
-        EE_UNITS_CU_RESET_AFTER_RELEASE,
-    ];
-    assert!(phases.windows(2).all(|pair| h.at(pair[0]) < h.at(pair[1])));
+    assert_eq!(
+        h.edits,
+        [
+            (h.at(EE_UNITS_CU_RESET_WAYPOINTS), LifeUpdate::ResetCollections),
+            (h.at(EE_UNITS_CU_AFFECTING_ITEMS_CLEAR) + 1, LifeUpdate::ResetMapState),
+            (
+                h.at(EE_UNITS_CU_CLASS_BEHAVIOR),
+                LifeUpdate::ResetRecord(EeUnitsComplexResetIn {
+                    heading: TWO_PI * 0.5,
+                    reload_time: 1500,
+                    paid_for: true,
+                    ..Default::default()
+                })
+            ),
+            (h.at(EE_UNITS_CU_PM_CLEAR_MODEL), LifeUpdate::ResetLinks),
+            (h.at(EE_UNITS_CU_PM_RESET_FRAME) + 1, LifeUpdate::ResetAppearance),
+            (h.at(crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR) + 1, LifeUpdate::ResetAfterRelease),
+        ]
+    );
     assert!(h.asked(EE_UNITS_CU_RESIZE_GOAL_QUEUES, 0, 4));
-    assert!(h.at(EE_UNITS_CU_RANDOM) < h.at(EE_UNITS_CU_COMPLEX_RESET));
+    assert!(h.at(EE_UNITS_CU_RANDOM) < h.edits[2].0);
     assert!(h.at(crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR) > h.at(EE_UNITS_CU_RESIZE_GOAL_QUEUES));
     // no random heading: no draw, no class: the default behaviour
     let mut h = Mock::default().answer(EE_UNITS_CU_BEHAVIOR_TABLE, 0, BEHAVIOR_DEFAULT, 9);
@@ -163,22 +184,24 @@ fn init_offsets_a_large_units_placement() {
     assert!(h.asked(EE_UNITS_CU_SET_IS_CITIZEN, 0, 1));
     assert!(h.asked(EE_UNITS_CU_AREA_EFFECTS_ADD, 70, 0));
     assert!(h.asked(EE_UNITS_CU_EFFECT_DEREFERENCE, 70, 0));
-    assert!(h.at(EE_UNITS_CU_UNIT_INIT) < h.at(EE_UNITS_CU_COMPLEX_RESET));
-    assert!(h.at(EE_UNITS_CU_COMPLEX_RESET) < h.at(EE_UNITS_CU_INIT_COLLIDABLE));
+    let (reset_at, _) = h.edits.iter().find(|(_, edit)| matches!(edit, LifeUpdate::ResetRecord(_))).unwrap();
+    assert!(h.at(EE_UNITS_CU_UNIT_INIT) < *reset_at);
+    assert!(*reset_at < h.at(EE_UNITS_CU_INIT_COLLIDABLE));
 }
 
 #[test]
-fn free_node_deletes_each_orbital_and_wheel() {
-    let mut h = Mock::default().sequence(EE_UNITS_CU_NUM_ORBITALS, 0, 0, &[2, 2, 2]).sequence(
-        EE_UNITS_CU_NUM_WHEELS,
-        0,
-        0,
-        &[1, 1],
-    );
+fn free_node_drops_parts_before_clearing_the_model() {
+    let mut h = Mock::default();
+    h.record.mNumOrbitals = 2;
+    h.record.mNumWheels = 1;
+    h.record.mOrbitals = vec![EeUnitsOrbital::default(); 2];
+    h.record.mWheels.push(EeUnitsWheel::default());
+    h.record.mTurretAngles.push(0.3);
     free_node(&mut h, 1);
-    assert_eq!(h.count(EE_UNITS_CU_DELETE_ORBITAL), 2);
-    assert_eq!(h.count(EE_UNITS_CU_DELETE_WHEEL), 1);
-    assert_eq!(h.ops().last(), Some(&EE_UNITS_CU_UNIT_FREE_NODE));
+    assert_eq!(h.edits, [(0, LifeUpdate::FreeParts)]);
+    assert_eq!(h.ops(), [EE_UNITS_CU_PM_CLEAR_MODEL, EE_UNITS_CU_UNIT_FREE_NODE]);
+    assert!(h.record.mTurretAngles.is_empty() && h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty());
+    assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
 }
 
 #[test]
@@ -194,13 +217,20 @@ fn swap_graphic_keeps_the_animation_progress() {
         .answer(EE_UNITS_CU_GRAPHIC_LAST_FRAME, new, 1, 119)
         .answer(EE_UNITS_CU_FLOAT_TO_LONG, 0, bits(10.0), 10)
         .answer(EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT, new, 0, 1)
-        .answer(EE_UNITS_CU_NUM_ORBITALS, 0, 0, 1);
+        .answer(EE_UNITS_CU_GRAPHIC_WHEEL_COUNT, new, 0, 1)
+        .answer(EE_UNITS_CU_GRAPHIC_NUM_PARTS, new, 0, 3)
+        .answer(EE_UNITS_CU_GRAPHIC_NUM_PARTS, old, 0, 1);
+    h.record.mTurretAngles = vec![0.25, 0.75];
+    h.record.mNumOrbitals = 1;
+    h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
+
     swap_graphic(&mut h, 1, old, new);
     assert!(h.asked(EE_UNITS_CU_SET_ANIMATION_FRAME, 0, 110));
     assert!(h.asked(EE_UNITS_CU_SET_NEXT_FRAME, 0, 111));
-    assert!(h.asked(EE_UNITS_CU_SCRATCH_ORBITAL_KEEP_ANGLE, 0, 0));
-    assert!(h.asked(EE_UNITS_CU_SET_NUM_ORBITALS, 0, 1));
-    assert_eq!(h.count(EE_UNITS_CU_DELETE_ORBITAL), 1);
+    assert_eq!(h.record.mTurretAngles, [0.25, 0.0, 0.0]);
+    assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (1, 1));
+    assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[0].speed), (1.5, 8.0));
+    assert_eq!(h.record.mWheels[0].radius, 4.0);
 }
 
 #[test]
@@ -314,31 +344,37 @@ fn the_checksum_sums_the_selected_parts_as_longs() {
 
 #[test]
 fn nested_graphic_swaps_keep_their_pending_parts() {
-    use crate::world::unit_fields::{EeUnitsOrbital, EeUnitsWheel};
-    let mut outer = GraphicSwap::default();
-    outer.turrets.push(0.25);
-    outer.orbitals.push(EeUnitsOrbital { speed: 8.0, ..Default::default() });
-    outer.wheels.push(EeUnitsWheel { radius: 4.0, ..Default::default() });
+    let outer = LifeUpdate::Wheels(vec![EeUnitsWheel { radius: 4.0, ..Default::default() }]);
+    let mut unit = EeUnitsComplexUnitFields::default();
+    LifeUpdate::Wheels(vec![EeUnitsWheel { angle: 0.75, ..Default::default() }]).apply(&mut unit);
+    outer.apply(&mut unit);
+    assert_eq!(unit.mNumWheels, 1);
+    assert_eq!((unit.mWheels[0].angle, unit.mWheels[0].radius), (0.75, 4.0));
+}
 
-    let mut inner = GraphicSwap::default();
-    inner.turrets.push(0.75);
-    inner.orbitals.push(EeUnitsOrbital::default());
-    inner.wheels.push(EeUnitsWheel::default());
-    let mut unit = crate::world::unit_fields::EeUnitsComplexUnitFields::default();
-    inner.assign_turrets(&mut unit);
-    inner.assign_orbitals(&mut unit);
-    inner.assign_wheels(&mut unit);
-    assert_eq!(unit.mTurretAngles, [0.75]);
-    assert_eq!(unit.mOrbitals, [EeUnitsOrbital::default()]);
-    assert_eq!(unit.mWheels, [EeUnitsWheel::default()]);
-
-    outer.assign_turrets(&mut unit);
-    outer.assign_orbitals(&mut unit);
-    outer.assign_wheels(&mut unit);
-    assert_eq!(unit.mTurretAngles, [0.25]);
-    assert_eq!(unit.mOrbitals[0].speed, 8.0);
-    assert_eq!(unit.mWheels[0].radius, 4.0);
-    assert!(outer.turrets.is_empty() && outer.orbitals.is_empty() && outer.wheels.is_empty());
+#[test]
+fn copy_angles_keeps_destination_media_and_unshared_angles() {
+    let src = EeUnitsComplexUnitFields {
+        mTurretAngles: vec![1.0, 2.0],
+        mNumOrbitals: 1,
+        mOrbitals: vec![EeUnitsOrbital { angle: 3.0, ..Default::default() }],
+        mNumWheels: 1,
+        mWheels: vec![EeUnitsWheel { angle: 4.0, ..Default::default() }],
+        ..Default::default()
+    };
+    let mut dst = EeUnitsComplexUnitFields {
+        mTurretAngles: vec![5.0, 6.0],
+        mNumOrbitals: 2,
+        mOrbitals: vec![EeUnitsOrbital { angle: 7.0, speed: 8.0, ..Default::default() }; 2],
+        mNumWheels: 1,
+        mWheels: vec![EeUnitsWheel { radius: 9.0, ..Default::default() }],
+        ..Default::default()
+    };
+    copy_part_angles(&mut dst, &src, 1);
+    assert_eq!(dst.mTurretAngles, [1.0, 6.0]);
+    assert_eq!((dst.mOrbitals[0].angle, dst.mOrbitals[0].speed), (3.0, 8.0));
+    assert_eq!(dst.mOrbitals[1].angle, 7.0);
+    assert_eq!((dst.mWheels[0].angle, dst.mWheels[0].radius), (4.0, 9.0));
 }
 
 #[test]

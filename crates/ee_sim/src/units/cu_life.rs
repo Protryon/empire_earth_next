@@ -12,7 +12,7 @@ use crate::units::cu_body::*;
 use crate::units::cu_cargo::*;
 use crate::units::cu_misc::*;
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
-use crate::world::unit_fields::EeUnitsComplexUnitFields;
+use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
 // ---- the statements (`op`; `a` the other unit unless noted)
 /// `mProjectileStart = a->mProjectileStart`
@@ -49,16 +49,6 @@ pub const EE_UNITS_CU_SET_OWNER: i32 = 519;
 pub const EE_UNITS_CU_SAME_UNIT_TYPE: i32 = 520;
 /// unit `a`'s `GetModel()->GetNumParts()`
 pub const EE_UNITS_CU_UNIT_MODEL_PARTS: i32 = 521;
-/// `mTurretAngles[b] = a->mTurretAngles[b]`
-pub const EE_UNITS_CU_COPY_TURRET_ANGLE: i32 = 522;
-/// unit `a`'s `mNumOrbitals`
-pub const EE_UNITS_CU_UNIT_NUM_ORBITALS: i32 = 523;
-/// `mOrbitals[b]->mAngle = a->mOrbitals[b]->mAngle`
-pub const EE_UNITS_CU_COPY_ORBITAL_ANGLE: i32 = 524;
-/// unit `a`'s `mNumWheels`
-pub const EE_UNITS_CU_UNIT_NUM_WHEELS: i32 = 525;
-/// `mWheels[b]->mAngle = a->mWheels[b]->mAngle`
-pub const EE_UNITS_CU_COPY_WHEEL_ANGLE: i32 = 526;
 /// `SetSound(a->mSound)`
 pub const EE_UNITS_CU_COPY_SOUND: i32 = 527;
 /// unit `a`'s `GetPlayer()->GetUpgrade(GetUnitClass()->GetUnitType())`
@@ -126,14 +116,10 @@ pub const EE_UNITS_CU_REPLACE_CARGO_WITH_THIS: i32 = 558;
 /// `EEUnit::CopyFrom(a)` (`a` the `RTSUnit*`)
 pub const EE_UNITS_CU_UNIT_COPY_FROM: i32 = 559;
 // ResetEEComplexUnit's consecutive field writes, separated by host callbacks.
-/// Clear build orders, path tiles and cargo before clearing waypoints and goals.
-pub const EE_UNITS_CU_RESET_COLLECTIONS: i32 = 560;
 /// `mWaypoints.clear()`
 pub const EE_UNITS_CU_RESET_WAYPOINTS: i32 = 564;
 /// `mGoalQueues.clear()`
 pub const EE_UNITS_CU_RESET_GOAL_QUEUES: i32 = 565;
-/// Restore variables and the previous position after area effect cleanup.
-pub const EE_UNITS_CU_RESET_MAP_STATE: i32 = 566;
 /// `mPlayer != NULL`
 pub const EE_UNITS_CU_HAS_PLAYER: i32 = 571;
 /// `GetStats()->mReloadTime`
@@ -144,10 +130,6 @@ pub const EE_UNITS_CU_STATS_POWER_REGENERATION: i32 = 573;
 pub const EE_UNITS_CU_CLASS_INITIAL_GARRISON: i32 = 574;
 /// `GetUnitClass()->mIsCloakable`
 pub const EE_UNITS_CU_CLASS_CLOAKABLE: i32 = 575;
-/// `ee_units_complex_reset(this, the input at a)`
-pub const EE_UNITS_CU_COMPLEX_RESET: i32 = 576;
-/// Clear unit links, collision state and effects before resetting the physical model.
-pub const EE_UNITS_CU_RESET_LINKS: i32 = 577;
 /// `mConversionEffect.mValue = -1`
 pub const EE_UNITS_CU_RESET_CONVERSION_EFFECT: i32 = 581;
 /// `mPhysicalModel.SetModel(NULL)`
@@ -158,27 +140,9 @@ pub const EE_UNITS_CU_PM_SET_SCALE: i32 = 584;
 pub const EE_UNITS_CU_PM_RESET_LOCATION: i32 = 585;
 /// `mPhysicalModel.SetFrame(0)`
 pub const EE_UNITS_CU_PM_RESET_FRAME: i32 = 586;
-/// Reset angular velocity, orientation, colour and mine after the model reset.
-pub const EE_UNITS_CU_RESET_APPEARANCE: i32 = 587;
 /// `mGoalQueues.resize(b, EEUnitVectorItem(this))`
 pub const EE_UNITS_CU_RESIZE_GOAL_QUEUES: i32 = 594;
-/// Final links and fire effect after all held units have been released.
-pub const EE_UNITS_CU_RESET_AFTER_RELEASE: i32 = 595;
 // FreeNode's
-/// `delete[] mTurretAngles`
-pub const EE_UNITS_CU_DELETE_TURRET_ANGLES: i32 = 596;
-/// `delete mOrbitals[b]`
-pub const EE_UNITS_CU_DELETE_ORBITAL: i32 = 597;
-/// `delete[] mOrbitals`
-pub const EE_UNITS_CU_DELETE_ORBITALS: i32 = 598;
-/// `mNumOrbitals = 0`
-pub const EE_UNITS_CU_ZERO_NUM_ORBITALS: i32 = 599;
-/// `delete mWheels[b]`
-pub const EE_UNITS_CU_DELETE_WHEEL: i32 = 600;
-/// `delete[] mWheels`
-pub const EE_UNITS_CU_DELETE_WHEELS: i32 = 601;
-/// `mNumWheels = 0`
-pub const EE_UNITS_CU_ZERO_NUM_WHEELS: i32 = 602;
 /// `EEUnit::FreeNode()`
 pub const EE_UNITS_CU_UNIT_FREE_NODE: i32 = 603;
 // ClearGoals'
@@ -209,40 +173,10 @@ pub const EE_UNITS_CU_FLOAT_TO_LONG: i32 = 614;
 pub const EE_UNITS_CU_SET_ANIMATION_FRAME: i32 = 615;
 /// graphic `a`'s `GetNumParts()`
 pub const EE_UNITS_CU_GRAPHIC_NUM_PARTS: i32 = 616;
-/// `new float[b]` (the new turret angles)
-pub const EE_UNITS_CU_SCRATCH_ANGLES_NEW: i32 = 617;
-/// the new angles a's `[b] = (unsigned long)b < (unsigned long)c ? mTurretAngles[b] : 0.0f`
-pub const EE_UNITS_CU_SCRATCH_ANGLE_COPY: i32 = 618;
-/// `mTurretAngles = the new angles a`
-pub const EE_UNITS_CU_TURRET_ANGLES_ASSIGN: i32 = 619;
 /// graphic `a`'s `GetOrbitalCount()`
 pub const EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT: i32 = 620;
-/// `b != 0 ? new EEOrbital*[b] : NULL` (the new orbitals)
-pub const EE_UNITS_CU_SCRATCH_ORBITALS_NEW: i32 = 621;
-/// the new orbitals c's `[b] = new EEOrbital(*graphic a->mOrbitals[b])`
-pub const EE_UNITS_CU_SCRATCH_ORBITAL_NEW: i32 = 622;
-/// the new orbitals a's `[b]->mAngle = mOrbitals[b]->mAngle`
-pub const EE_UNITS_CU_SCRATCH_ORBITAL_KEEP_ANGLE: i32 = 623;
-/// `mNumOrbitals`
-pub const EE_UNITS_CU_NUM_ORBITALS: i32 = 624;
-/// `mOrbitals = the new orbitals a`
-pub const EE_UNITS_CU_ORBITALS_ASSIGN: i32 = 625;
-/// `mNumOrbitals = b`
-pub const EE_UNITS_CU_SET_NUM_ORBITALS: i32 = 626;
 /// graphic `a`'s `GetWheelCount()`
 pub const EE_UNITS_CU_GRAPHIC_WHEEL_COUNT: i32 = 627;
-/// `b != 0 ? new EEWheel*[b] : NULL` (the new wheels)
-pub const EE_UNITS_CU_SCRATCH_WHEELS_NEW: i32 = 628;
-/// the new wheels c's `[b] = new EEWheel(*graphic a->mWheels[b])`
-pub const EE_UNITS_CU_SCRATCH_WHEEL_NEW: i32 = 629;
-/// the new wheels a's `[b]->mAngle = mWheels[b]->mAngle`
-pub const EE_UNITS_CU_SCRATCH_WHEEL_KEEP_ANGLE: i32 = 630;
-/// `mNumWheels`
-pub const EE_UNITS_CU_NUM_WHEELS: i32 = 631;
-/// `mWheels = the new wheels a`
-pub const EE_UNITS_CU_WHEELS_ASSIGN: i32 = 632;
-/// `mNumWheels = b`
-pub const EE_UNITS_CU_SET_NUM_WHEELS: i32 = 633;
 // StepAside's
 /// `GetUnitClass()->mFamily`
 pub const EE_UNITS_CU_CLASS_FAMILY: i32 = 634;
@@ -517,23 +451,10 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
         s.qa(EE_UNITS_CU_SET_OWNER, owner);
     }
     if s.qa(EE_UNITS_CU_SAME_UNIT_TYPE, other) != 0 {
-        let mut i = 0;
-        while (i as i64) < s.qa(EE_UNITS_CU_UNIT_MODEL_PARTS, other)
-            && (i as i64) < s.qa(EE_UNITS_CU_UNIT_MODEL_PARTS, unit)
-        {
-            s.qab(EE_UNITS_CU_COPY_TURRET_ANGLE, other, i);
-            i += 1;
-        }
-        let mut i = 0;
-        while i < s.qa(EE_UNITS_CU_UNIT_NUM_ORBITALS, other) && i < s.qa(EE_UNITS_CU_UNIT_NUM_ORBITALS, unit) {
-            s.qab(EE_UNITS_CU_COPY_ORBITAL_ANGLE, other, i);
-            i += 1;
-        }
-        let mut i = 0;
-        while i < s.qa(EE_UNITS_CU_UNIT_NUM_WHEELS, other) && i < s.qa(EE_UNITS_CU_UNIT_NUM_WHEELS, unit) {
-            s.qab(EE_UNITS_CU_COPY_WHEEL_ANGLE, other, i);
-            i += 1;
-        }
+        let src_parts = s.qa(EE_UNITS_CU_UNIT_MODEL_PARTS, other);
+        let common_parts =
+            if src_parts > 0 { src_parts.min(s.qa(EE_UNITS_CU_UNIT_MODEL_PARTS, unit)).max(0) } else { 0 };
+        s.h.copy_part_angles([unit, other], common_parts as usize);
     }
     if s.obj(EE_UNITS_CU_SOUND) != 0 {
         s.q(EE_UNITS_CU_SOUND_STOP);
@@ -627,18 +548,18 @@ fn default_behavior<H: CuHost + ?Sized>(s: &mut S<'_, H>) {
 /// unit_bulk.rs, the heading drawn when asked), `goal_queues` empty goal queues.
 pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_heading: bool) {
     let s = &mut S { h, unit };
+    s.h.update_life(unit, LifeUpdate::ResetCollections);
     for op in [
-        EE_UNITS_CU_RESET_COLLECTIONS,
         EE_UNITS_CU_RESET_WAYPOINTS,
         EE_UNITS_CU_RESET_GOAL_QUEUES,
         EE_UNITS_CU_AREA_EFFECTS_CLEAR,
         EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR,
         EE_UNITS_CU_AFFECTING_CLEAR,
         EE_UNITS_CU_AFFECTING_ITEMS_CLEAR,
-        EE_UNITS_CU_RESET_MAP_STATE,
     ] {
         s.q(op);
     }
+    s.h.update_life(unit, LifeUpdate::ResetMapState);
     // the record's members, from the class and stats as the original read them (the heading's draw first)
     let has_class = s.yes(EE_UNITS_CU_HAS_CLASS);
     let has_stats = has_class && s.yes(EE_UNITS_CU_HAS_PLAYER);
@@ -651,22 +572,22 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
         cloakable: has_class && s.yes(EE_UNITS_CU_CLASS_CLOAKABLE),
         paid_for: has_class && !s.yes(EE_UNITS_CU_IS_LAND_BUILDING),
     };
-    s.h.complex_reset(unit, &input);
+    s.h.update_life(unit, LifeUpdate::ResetRecord(input));
     let behavior = if has_class {
         s.obj(EE_UNITS_CU_CLASS_BEHAVIOR)
     } else {
         s.qb(EE_UNITS_CU_BEHAVIOR_TABLE, BEHAVIOR_DEFAULT) as u64
     };
     s.qa(EE_UNITS_CU_SET_BEHAVIOR, behavior);
-    s.q(EE_UNITS_CU_RESET_LINKS);
+    s.h.update_life(unit, LifeUpdate::ResetLinks);
     s.q(EE_UNITS_CU_PM_CLEAR_MODEL);
     s.qb(EE_UNITS_CU_PM_SET_SCALE, bits(1.0));
     s.q(EE_UNITS_CU_PM_RESET_LOCATION);
     s.q(EE_UNITS_CU_PM_RESET_FRAME);
-    s.q(EE_UNITS_CU_RESET_APPEARANCE);
+    s.h.update_life(unit, LifeUpdate::ResetAppearance);
     s.qb(EE_UNITS_CU_RESIZE_GOAL_QUEUES, goal_queues);
     crate::units::cu_world::release_held_units(s.h, unit);
-    s.q(EE_UNITS_CU_RESET_AFTER_RELEASE);
+    s.h.update_life(unit, LifeUpdate::ResetAfterRelease);
 }
 
 /// `Init(class, placement, player, goal_queues)`: a new unit from its class (collision, hiding, tile, scale, area
@@ -715,21 +636,7 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
 /// `FreeNode()`: the turret angles, orbitals, wheels and model freed, then the base unit's data.
 pub fn free_node<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     let s = &mut S { h, unit };
-    s.q(EE_UNITS_CU_DELETE_TURRET_ANGLES);
-    let mut i = 0;
-    while i < s.q(EE_UNITS_CU_NUM_ORBITALS) {
-        s.qb(EE_UNITS_CU_DELETE_ORBITAL, i);
-        i += 1;
-    }
-    s.q(EE_UNITS_CU_DELETE_ORBITALS);
-    s.q(EE_UNITS_CU_ZERO_NUM_ORBITALS);
-    let mut j = 0;
-    while j < s.q(EE_UNITS_CU_NUM_WHEELS) {
-        s.qb(EE_UNITS_CU_DELETE_WHEEL, j);
-        j += 1;
-    }
-    s.q(EE_UNITS_CU_DELETE_WHEELS);
-    s.q(EE_UNITS_CU_ZERO_NUM_WHEELS);
+    s.h.update_life(unit, LifeUpdate::FreeParts);
     s.q(EE_UNITS_CU_PM_CLEAR_MODEL);
     s.q(EE_UNITS_CU_UNIT_FREE_NODE);
 }
@@ -763,46 +670,17 @@ pub fn swap_graphic<H: CuHost + ?Sized>(h: &mut H, unit: u64, old: u64, new: u64
         frame = s.qab(EE_UNITS_CU_GRAPHIC_START_FRAME, new, state) as u32;
     }
     s.qb(EE_UNITS_CU_SET_NEXT_FRAME, i64::from(frame));
-    let parts = s.qa(EE_UNITS_CU_GRAPHIC_NUM_PARTS, new);
-    let angles = s.qb(EE_UNITS_CU_SCRATCH_ANGLES_NEW, parts) as u64;
-    for i in 0..parts {
-        let old_parts = s.qa(EE_UNITS_CU_GRAPHIC_NUM_PARTS, old);
-        s.qabc(EE_UNITS_CU_SCRATCH_ANGLE_COPY, angles, i, old_parts);
-    }
-    s.q(EE_UNITS_CU_DELETE_TURRET_ANGLES);
-    s.qa(EE_UNITS_CU_TURRET_ANGLES_ASSIGN, angles);
-    let orbitals = s.qa(EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT, new);
-    let new_orbitals = s.qb(EE_UNITS_CU_SCRATCH_ORBITALS_NEW, orbitals);
-    for i in 0..orbitals {
-        s.qabc(EE_UNITS_CU_SCRATCH_ORBITAL_NEW, new, i, new_orbitals);
-        if i < s.q(EE_UNITS_CU_NUM_ORBITALS) {
-            s.qab(EE_UNITS_CU_SCRATCH_ORBITAL_KEEP_ANGLE, new_orbitals as u64, i);
-        }
-    }
-    let mut i = 0;
-    while i < s.q(EE_UNITS_CU_NUM_ORBITALS) {
-        s.qb(EE_UNITS_CU_DELETE_ORBITAL, i);
-        i += 1;
-    }
-    s.q(EE_UNITS_CU_DELETE_ORBITALS);
-    s.qa(EE_UNITS_CU_ORBITALS_ASSIGN, new_orbitals as u64);
-    s.qb(EE_UNITS_CU_SET_NUM_ORBITALS, orbitals);
-    let wheels = s.qa(EE_UNITS_CU_GRAPHIC_WHEEL_COUNT, new);
-    let new_wheels = s.qb(EE_UNITS_CU_SCRATCH_WHEELS_NEW, wheels);
-    for i in 0..wheels {
-        s.qabc(EE_UNITS_CU_SCRATCH_WHEEL_NEW, new, i, new_wheels);
-        if i < s.q(EE_UNITS_CU_NUM_WHEELS) {
-            s.qab(EE_UNITS_CU_SCRATCH_WHEEL_KEEP_ANGLE, new_wheels as u64, i);
-        }
-    }
-    let mut i = 0;
-    while i < s.q(EE_UNITS_CU_NUM_WHEELS) {
-        s.qb(EE_UNITS_CU_DELETE_WHEEL, i);
-        i += 1;
-    }
-    s.q(EE_UNITS_CU_DELETE_WHEELS);
-    s.qa(EE_UNITS_CU_WHEELS_ASSIGN, new_wheels as u64);
-    s.qb(EE_UNITS_CU_SET_NUM_WHEELS, wheels);
+    // Each media query completes outside the arena borrow. A nested swap owns
+    // its own vectors and can observe previously completed groups of parts.
+    let count = s.qa(EE_UNITS_CU_GRAPHIC_NUM_PARTS, new) as usize;
+    let old_count = if count == 0 { 0 } else { s.qa(EE_UNITS_CU_GRAPHIC_NUM_PARTS, old) as u32 as usize };
+    s.h.update_life(unit, LifeUpdate::Turrets { count, old_count });
+    let count = s.qa(EE_UNITS_CU_GRAPHIC_ORBITAL_COUNT, new) as usize;
+    let orbitals = (0..count).map(|i| s.h.graphic_orbital(new, i)).collect();
+    s.h.update_life(unit, LifeUpdate::Orbitals(orbitals));
+    let count = s.qa(EE_UNITS_CU_GRAPHIC_WHEEL_COUNT, new) as usize;
+    let wheels = (0..count).map(|i| s.h.graphic_wheel(new, i)).collect();
+    s.h.update_life(unit, LifeUpdate::Wheels(wheels));
 }
 
 /// `ClearGoals(index)`: the queue's goals abandoned from the front until one that suits the unit starts.
@@ -1063,26 +941,72 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
     })
 }
 
-/// Parts being built for one graphic swap. Media callbacks may run another
-/// swap before the current unit receives its new parts.
-#[derive(Default)]
-pub(crate) struct GraphicSwap {
-    pub(crate) turrets: Vec<f32>,
-    pub(crate) orbitals: Vec<crate::world::unit_fields::EeUnitsOrbital>,
-    pub(crate) wheels: Vec<crate::world::unit_fields::EeUnitsWheel>,
+/// One uninterrupted local edit. No media or host callback is needed while
+/// applying a change to the borrowed unit.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LifeUpdate {
+    ResetCollections,
+    ResetMapState,
+    ResetRecord(EeUnitsComplexResetIn),
+    ResetLinks,
+    ResetAppearance,
+    ResetAfterRelease,
+    FreeParts,
+    Turrets { count: usize, old_count: usize },
+    Orbitals(Vec<EeUnitsOrbital>),
+    Wheels(Vec<EeUnitsWheel>),
 }
 
-impl GraphicSwap {
-    pub(crate) fn assign_turrets(&mut self, unit: &mut EeUnitsComplexUnitFields) {
-        unit.mTurretAngles = std::mem::take(&mut self.turrets);
+impl LifeUpdate {
+    pub fn apply(self, cx: &mut EeUnitsComplexUnitFields) {
+        match self {
+            Self::ResetCollections => reset_collections(cx),
+            Self::ResetMapState => reset_map_state(cx),
+            Self::ResetRecord(input) => crate::units::unit_bulk::ee_units_complex_reset(cx, &input),
+            Self::ResetLinks => reset_links(cx),
+            Self::ResetAppearance => reset_appearance(cx),
+            Self::ResetAfterRelease => reset_after_release(cx),
+            Self::FreeParts => {
+                cx.mTurretAngles.clear();
+                cx.mOrbitals.clear();
+                cx.mNumOrbitals = 0;
+                cx.mWheels.clear();
+                cx.mNumWheels = 0;
+            }
+            Self::Turrets { count, old_count } => {
+                cx.mTurretAngles.truncate(old_count);
+                cx.mTurretAngles.resize(count, 0.0);
+            }
+            Self::Orbitals(mut parts) => {
+                for (part, old) in parts.iter_mut().zip(&cx.mOrbitals).take(cx.mNumOrbitals as usize) {
+                    part.angle = old.angle;
+                }
+                cx.mNumOrbitals = parts.len() as u32;
+                cx.mOrbitals = parts;
+            }
+            Self::Wheels(mut parts) => {
+                for (part, old) in parts.iter_mut().zip(&cx.mWheels).take(cx.mNumWheels as usize) {
+                    part.angle = old.angle;
+                }
+                cx.mNumWheels = parts.len() as u32;
+                cx.mWheels = parts;
+            }
+        }
     }
+}
 
-    pub(crate) fn assign_orbitals(&mut self, unit: &mut EeUnitsComplexUnitFields) {
-        unit.mOrbitals = std::mem::take(&mut self.orbitals);
+/// Copy only angles shared by the two models. Keep the destination model's
+/// radii, speeds and any additional parts.
+pub(crate) fn copy_part_angles(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, turrets: usize) {
+    let n = turrets.min(src.mTurretAngles.len()).min(dst.mTurretAngles.len());
+    dst.mTurretAngles[..n].copy_from_slice(&src.mTurretAngles[..n]);
+    let n = dst.mNumOrbitals.min(src.mNumOrbitals) as usize;
+    for (part, old) in dst.mOrbitals.iter_mut().zip(&src.mOrbitals).take(n) {
+        part.angle = old.angle;
     }
-
-    pub(crate) fn assign_wheels(&mut self, unit: &mut EeUnitsComplexUnitFields) {
-        unit.mWheels = std::mem::take(&mut self.wheels);
+    let n = dst.mNumWheels.min(src.mNumWheels) as usize;
+    for (part, old) in dst.mWheels.iter_mut().zip(&src.mWheels).take(n) {
+        part.angle = old.angle;
     }
 }
 
