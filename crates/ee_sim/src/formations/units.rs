@@ -150,6 +150,26 @@ impl FormationStore {
     }
 }
 
+/// [`formation_new`] operating directly on `world`.
+pub fn formation_new_in(world: &mut crate::World, formation_type: i32) -> u64 {
+    if !(0..8).contains(&formation_type) {
+        return 0;
+    }
+    let fields = EeFormationFields {
+        mOrientation: GeTransformation::IDENTITY.m,
+        mCenter: [0.0; 3],
+        mHeading: 0.0,
+        mType: formation_type,
+        mB5C: true,
+        mMinRadius: 0.5,
+    };
+    let store = &mut world.formations;
+    let id = store.next_id;
+    store.next_id += 1;
+    store.entries.insert(id, Formation { fields, references: 1 });
+    id
+}
+
 /// `EEFormation::Create(kind)`: types 0-3 short, long, loose, staggered line; 4-5 deep, shallow wedge; 6-7 inward,
 /// outward circle (one reference; the identity orientation, centre 0, heading 0, `mB5C` set, a circle's minimum
 /// radius 0.5); 0 for another type.
@@ -157,21 +177,17 @@ pub fn formation_new(kind: i32) -> u64 {
     if !(0..8).contains(&kind) {
         return 0;
     }
-    let fields = EeFormationFields {
-        mOrientation: GeTransformation::IDENTITY.m,
-        mCenter: [0.0; 3],
-        mHeading: 0.0,
-        mType: kind,
-        mB5C: true,
-        mMinRadius: 0.5,
-    };
-    crate::world::game_hooks::with_world_mut(|w| {
-        let store = &mut w.formations;
-        let id = store.next_id;
-        store.next_id += 1;
-        store.entries.insert(id, Formation { fields, references: 1 });
-        id
-    })
+    crate::world::game_hooks::with_world_mut(|w| formation_new_in(w, kind))
+}
+
+/// [`formation_reference`] operating directly on `world`.
+pub fn formation_reference_in(world: &mut crate::World, formation: u64) {
+    if formation == 0 {
+        return;
+    }
+    if let Some(f) = world.formations.entries.get_mut(&formation) {
+        f.references += 1;
+    }
 }
 
 /// `formation->Reference()`.
@@ -179,11 +195,24 @@ pub fn formation_reference(formation: u64) {
     if formation == 0 {
         return;
     }
-    crate::world::game_hooks::with_world_mut(|w| {
-        if let Some(f) = w.formations.entries.get_mut(&formation) {
-            f.references += 1;
-        }
-    });
+    crate::world::game_hooks::with_world_mut(|w| formation_reference_in(w, formation));
+}
+
+/// [`formation_dereference`] operating directly on `world`.
+pub fn formation_dereference_in(world: &mut crate::World, formation: u64) {
+    if formation == 0 {
+        return;
+    }
+    let store = &mut world.formations;
+    let remove = if let Some(f) = store.entries.get_mut(&formation) {
+        f.references -= 1;
+        f.references == 0
+    } else {
+        false
+    };
+    if remove {
+        store.entries.remove(&formation);
+    }
 }
 
 /// `formation->Dereference()`: the formation deleted with its last reference.
@@ -191,40 +220,33 @@ pub fn formation_dereference(formation: u64) {
     if formation == 0 {
         return;
     }
-    crate::world::game_hooks::with_world_mut(|w| {
-        let store = &mut w.formations;
-        let remove = if let Some(f) = store.entries.get_mut(&formation) {
-            f.references -= 1;
-            f.references == 0
-        } else {
-            false
-        };
-        if remove {
-            store.entries.remove(&formation);
-        }
-    });
+    crate::world::game_hooks::with_world_mut(|w| formation_dereference_in(w, formation));
+}
+
+/// Shared reference to the fields of live formation `formation` in `world`.
+pub fn formation_fields_in(world: &crate::World, formation: u64) -> &EeFormationFields {
+    &world.formations.entries.get(&formation).expect("live formation handle").fields
+}
+
+/// Mutable reference to the fields of live formation `formation` in `world`.
+pub fn formation_fields_mut_in(world: &mut crate::World, formation: u64) -> &mut EeFormationFields {
+    &mut world.formations.entries.get_mut(&formation).expect("live formation handle").fields
 }
 
 /// Runs `f` on the fields of the live formation `formation` (a [`formation_new`] handle).
 pub fn with_formation_fields_ref<R>(formation: u64, f: impl FnOnce(&EeFormationFields) -> R) -> R {
-    crate::world::game_hooks::with_world(|w| {
-        let entry = w.formations.entries.get(&formation).expect("live formation handle");
-        f(&entry.fields)
-    })
+    crate::world::game_hooks::with_world(|w| f(formation_fields_in(w, formation)))
 }
 
 /// Runs `f` mutably on the fields of the live formation `formation` (a [`formation_new`] handle).
 pub fn with_formation_fields<R>(formation: u64, f: impl FnOnce(&mut EeFormationFields) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| {
-        let entry = w.formations.entries.get_mut(&formation).expect("live formation handle");
-        f(&mut entry.fields)
-    })
+    crate::world::game_hooks::with_world_mut(|w| f(formation_fields_mut_in(w, formation)))
 }
 
 /// `EEFormation::Place(units, slots)` in `world` into a fresh slot list (one slot per unit; a circle's appending
 /// is the same into an empty list), and the capture's record of the call. An empty circle places and records nothing.
 pub fn formation_place_in(world: &crate::World, formation: u64, units: &[u64]) -> Vec<EeFormationUnitSlot> {
-    let f = &world.formations.entries.get(&formation).expect("live formation handle").fields;
+    let f = formation_fields_in(world, formation);
     let frame = frame_of(&GeTransformation { m: f.mOrientation }, f.mCenter, f.mHeading);
     let mut out =
         vec![EeFormationUnitSlot { position: [0.0; 3], unit: std::ptr::null_mut(), heading: 0.0 }; units.len()];
@@ -238,13 +260,16 @@ pub fn formation_place(formation: u64, units: &[u64]) -> Vec<EeFormationUnitSlot
     crate::world::game_hooks::with_world(|w| formation_place_in(w, formation, units))
 }
 
+/// [`formation_arrange`] operating directly on `world`.
+pub fn formation_arrange_in(world: &crate::World, formation: u64, group: u64) -> Vec<EeFormationUnitSlot> {
+    let units: &[u64] =
+        if group != 0 { world.groups().get_raw(group).map_or(&[], |gr| gr.units.as_slice()) } else { &[] };
+    formation_place_in(world, formation, units)
+}
+
 /// `EEFormation::Arrange(group, slots)`: `Place` over the group's units, in the group's order.
 pub fn formation_arrange(formation: u64, group: u64) -> Vec<EeFormationUnitSlot> {
-    crate::world::game_hooks::with_world(|w| {
-        let units: &[u64] =
-            if group != 0 { w.groups().get_raw(group).map_or(&[], |gr| gr.units.as_slice()) } else { &[] };
-        formation_place_in(w, formation, units)
-    })
+    crate::world::game_hooks::with_world(|w| formation_arrange_in(w, formation, group))
 }
 
 /// `EEGetHeadingBetween` as the C++ sweep called it: the export, which keeps the leaf's note.
@@ -272,33 +297,36 @@ fn sweep_formation(kind: i32, size: usize, first: Vec3, yaw: f32) -> (EeFormatio
     (frame_of(&orientation, first, yaw), min_radius)
 }
 
+/// Collects living complex units `(handle, location, outer_radius)` per non-nature player from `w`.
+pub fn capture_sweep_units_in(w: &crate::World) -> Vec<Vec<(u64, Vec3, f32)>> {
+    let mut out = Vec::new();
+    for (pid, player) in w.players() {
+        if pid.index() == 0 {
+            continue;
+        }
+        let first = player.objects.mFirstUnit.raw() as u64;
+        let all: Vec<(u64, Vec3, f32)> =
+            std::iter::successors(w.units().get_by_handle(first), |u| u.rts.mNext.and_then(|id| w.units().get(id)))
+                .filter(|u| u.unit.mHitPoints > 0)
+                .filter_map(|u| u.unit.mComplexUnit.and_then(|cid| w.units().get(cid)))
+                .map(|cu| {
+                    let h = cu.as_handle();
+                    let m = cu.physical_model.location.m;
+                    let loc = [m[0][3], m[1][3], m[2][3]];
+                    let r = outer_radius_in(w, h);
+                    (h, loc, r)
+                })
+                .collect();
+        out.push(all);
+    }
+    out
+}
+
 /// TEST ONLY: `EEFormationCaptureSweep`. With the capture on, EE-SIM calls this every few game minutes: every
 /// formation type places groups of each player's newest living units (their real radii and positions), so that
 /// lines and wedges, which the computer players never form, are captured too. Reads the world; changes nothing.
 pub fn capture_sweep() {
-    let per_player: Vec<Vec<(u64, Vec3, f32)>> = crate::world::game_hooks::with_world(|w| {
-        let mut out = Vec::new();
-        for (pid, player) in w.players() {
-            if pid.index() == 0 {
-                continue;
-            }
-            let first = player.objects.mFirstUnit.raw() as u64;
-            let all: Vec<(u64, Vec3, f32)> =
-                std::iter::successors(w.units().get_by_handle(first), |u| u.rts.mNext.and_then(|id| w.units().get(id)))
-                    .filter(|u| u.unit.mHitPoints > 0)
-                    .filter_map(|u| u.unit.mComplexUnit.and_then(|cid| w.units().get(cid)))
-                    .map(|cu| {
-                        let h = cu.as_handle();
-                        let m = cu.physical_model.location.m;
-                        let loc = [m[0][3], m[1][3], m[2][3]];
-                        let r = outer_radius_in(w, h);
-                        (h, loc, r)
-                    })
-                    .collect();
-            out.push(all);
-        }
-        out
-    });
+    let per_player = crate::world::game_hooks::with_world(capture_sweep_units_in);
     for all in &per_player {
         for &size in SWEEP_SIZES.iter().take_while(|&&s| s <= all.len()) {
             let units = &all[all.len() - size..];
