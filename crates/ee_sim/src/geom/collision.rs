@@ -414,14 +414,15 @@ mod tests {
     }
 
     #[test]
-    fn projectile_can_hit_generated_farm_before_the_gatherer() {
+    fn projectile_tests_the_generated_farm_mesh_at_its_tile_scale() {
         let store = CollisionStore::new();
         let mut projectile = Unit::new(true);
         projectile.physical_model.collision_model = store.insert(unit_cube_model(false, vec![]));
-        projectile.physical_model.location.m[2][3] = 3.0;
+        projectile.physical_model.location.m[2][3] = 4.0;
         let mut farm = Unit::new(true);
         farm.physical_model.scale = 2.0;
-        let shot = [0.25, 0.125, 3.0, 0.0, 0.0, -4.0];
+        // Start outside the scaled sphere and cross the triangle plane.
+        let shot = [0.0, 0.0, 4.0, 0.0, 0.0, -8.0];
         assert!(!units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
         let mesh = unit_cube_model(false, vec![]);
         farm.physical_model.built_volumes = Some(crate::world::unit::ModelVolumes {
