@@ -37,6 +37,12 @@ enum Field {
     Built,
     MaxHp,
     LaunchSpeed,
+    TurretAngle(usize),
+    ProjectileAcceleration,
+    HealThreshold,
+    Purchased(Option<usize>),
+    SetCount,
+    SetContains(usize),
     UpgradeOverWalls,
     FiringHigh,
     Animation,
@@ -115,6 +121,30 @@ impl Field {
             Weapon => unit().map_or(0, |u| u.complex.mWeaponTagPoint as i64),
             Built => i64::from(unit().is_some_and(|u| u.complex.mIsBuilt)),
             MaxHp => stats(a).map_or(0, |s| s.fields.mMaxHitPoints as i64),
+            TurretAngle(index) => unit().map_or(0, |u| u.complex.mTurretAngles[index].to_bits() as i64),
+            ProjectileAcceleration => w
+                .upgrade(a)
+                .and_then(|s| w.class(s.class_id()?))
+                .and_then(|c| w.class(c.links.mProjectileClass?))
+                .map_or(0, |projectile| projectile.fields.mAcceleration.to_bits() as i64),
+            Purchased(index) => {
+                let Some((_, player)) =
+                    w.players().find(|(_, pl)| std::ptr::from_ref(&pl.civilization) as usize as u64 == a)
+                else {
+                    return 0;
+                };
+                let bought = &player.civilization.mPurchasedUpgrades;
+                match index {
+                    None => bought.mCount as i64,
+                    Some(i) => bought.as_slice().get(i).copied().map_or(0, i64::from),
+                }
+            }
+            HealThreshold => class().map_or(0, |c| c.fields.mHealThreshold.to_bits() as i64),
+            SetCount => crate::app::unit_sets::count_in(w) as i64,
+            SetContains(index) => {
+                let ty = class().map_or(0, |c| c.fields.mUnitType);
+                i64::from(crate::app::unit_sets::contains_in(w, index, ty))
+            }
             LaunchSpeed => w.upgrade(a).map_or(0, |s| s.fields.mLaunchSpeed.to_bits() as i64),
             UpgradeOverWalls => w.upgrade(a).map_or(0, |s| i64::from(s.fields.mCanFireOverWalls)),
             FiringHigh => i64::from(unit().is_some_and(|u| u.complex.mIsFiringHigh)),
@@ -247,16 +277,24 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, f: &mut [f32; 4]) -> Option<i64> {
 }
 
 /// `ee_units_lf_host`'s record cases.
-pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn lf(op: i32, a: u64, index: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::uu_fill::{
-        EE_UNITS_LF_ANIMATION, EE_UNITS_LF_FIRING_HIGH, EE_UNITS_LF_LAUNCH_SPEED, EE_UNITS_LF_PLAYER,
+        EE_UNITS_LF_ANIMATION, EE_UNITS_LF_FIRING_HIGH, EE_UNITS_LF_HEAL_THRESHOLD, EE_UNITS_LF_LAUNCH_SPEED,
+        EE_UNITS_LF_PLAYER, EE_UNITS_LF_PROJECTILE_ACCELERATION, EE_UNITS_LF_SET_CONTAINS, EE_UNITS_LF_SET_COUNT,
         EE_UNITS_LF_SHOOTS_HIGH, EE_UNITS_LF_STATS_OVER_WALLS, EE_UNITS_LF_WONDER_SET,
     };
     use crate::units::uu_line::{
         EE_UNITS_LF_BUILT, EE_UNITS_LF_COMPLEX, EE_UNITS_LF_HIT_POINTS, EE_UNITS_LF_MAX_HIT_POINTS, EE_UNITS_LF_MELEE,
-        EE_UNITS_LF_SKIPS_CHECK, EE_UNITS_LF_TILE_X, EE_UNITS_LF_TILE_Y, EE_UNITS_LF_UNIT_ID, EE_UNITS_LF_WEAPON_INDEX,
+        EE_UNITS_LF_SKIPS_CHECK, EE_UNITS_LF_STATS_SCALE, EE_UNITS_LF_TILE_X, EE_UNITS_LF_TILE_Y,
+        EE_UNITS_LF_TURRET_ANGLE, EE_UNITS_LF_UNIT_ID, EE_UNITS_LF_WEAPON_INDEX,
     };
     let field = match op {
+        EE_UNITS_LF_PROJECTILE_ACCELERATION => Field::ProjectileAcceleration,
+        EE_UNITS_LF_HEAL_THRESHOLD => Field::HealThreshold,
+        EE_UNITS_LF_SET_COUNT => Field::SetCount,
+        EE_UNITS_LF_SET_CONTAINS => Field::SetContains(index as u32 as usize),
+        EE_UNITS_LF_STATS_SCALE => Field::Scale,
+        EE_UNITS_LF_TURRET_ANGLE => Field::TurretAngle(index as usize),
         EE_UNITS_LF_TILE_X => Field::X,
         EE_UNITS_LF_TILE_Y => Field::Y,
         EE_UNITS_LF_SKIPS_CHECK => Field::SkipsCheck,
@@ -277,7 +315,14 @@ pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
         _ => return None,
     };
     let value = read_field(field, a);
-    if matches!(field, Field::LaunchSpeed) {
+    if matches!(
+        field,
+        Field::LaunchSpeed
+            | Field::Scale
+            | Field::TurretAngle(_)
+            | Field::ProjectileAcceleration
+            | Field::HealThreshold
+    ) {
         f[0] = f32::from_bits(value as u32);
         return Some(0);
     }
@@ -292,13 +337,16 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         EE_UNITS_UB_FIRES_OVER_WALLS, EE_UNITS_UB_GOAL_STATE, EE_UNITS_UB_HEIGHT, EE_UNITS_UB_HIT_FRACTION,
         EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT, EE_UNITS_UB_IS_PAID_FOR, EE_UNITS_UB_IS_TOWER,
         EE_UNITS_UB_IS_WALL, EE_UNITS_UB_MAX_HIT_POINTS, EE_UNITS_UB_NEXT_PART, EE_UNITS_UB_PLAYER_OF,
-        EE_UNITS_UB_PREVIOUS_PART, EE_UNITS_UB_PRODUCTION_TIME, EE_UNITS_UB_SHOOTS_HIGH, EE_UNITS_UB_SHUTDOWN,
-        EE_UNITS_UB_TILE_SIZE, EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y, EE_UNITS_UB_UNIT_CLASS,
+        EE_UNITS_UB_PREVIOUS_PART, EE_UNITS_UB_PRODUCTION_TIME, EE_UNITS_UB_PURCHASED_AT, EE_UNITS_UB_PURCHASED_COUNT,
+        EE_UNITS_UB_SHOOTS_HIGH, EE_UNITS_UB_SHUTDOWN, EE_UNITS_UB_TILE_SIZE, EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y,
+        EE_UNITS_UB_UNIT_CLASS,
     };
     if let Some(edit) = Edit::body(op, c) {
         return Some(edit_field(edit, a));
     }
     let field = match op {
+        EE_UNITS_UB_PURCHASED_COUNT => Field::Purchased(None),
+        EE_UNITS_UB_PURCHASED_AT => Field::Purchased(Some(c as usize)),
         EE_UNITS_UB_UNIT_CLASS => Field::Class,
         EE_UNITS_UB_CLASS_TYPE => Field::ClassType,
         EE_UNITS_UB_IS_BUILT => Field::ComplexBuilt,
@@ -538,11 +586,6 @@ pub(crate) mod views {
             }
             _ => return None,
         })
-    }
-
-    /// `ee_units_lf_host`'s.
-    pub(crate) fn lf(op: i32, a: u64, b: u64) -> Option<i64> {
-        (op == crate::units::uu_fill::EE_UNITS_LF_ALLIED).then(|| i64::from(read_field(Field::EnemyOf(b), a) == 0))
     }
 
     /// `ee_units_ub_host`'s.

@@ -140,7 +140,7 @@ impl CzHost for Game {
     fn player_units(&mut self, player: u64) -> Vec<u64> {
         crate::units::host_fwd::with_world_read(|t| {
             crate::units::host_fwd::player_view(t, player)
-                .map_or_else(Vec::new, |p| p.units().map(|u| u.handle()).collect())
+                .map_or_else(Vec::new, |p| crate::units::player_units::player_unit_handles(p, false))
         })
     }
 }

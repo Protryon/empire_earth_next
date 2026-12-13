@@ -114,11 +114,18 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
 
 impl GroupHost for GameGroups {
     fn unit(&mut self, unit: u64) -> GroupUnit {
-        read(|t| {
-            crate::world::game_hooks::with_world(|w| {
-                crate::units::rec::unit_view_in(t, w, unit).map_or_else(GroupUnit::default, |v| unit_of(w, &v))
-            })
+        crate::world::game_hooks::with_world(|w| {
+            UnitView::from_world_handle(w, unit).map_or_else(GroupUnit::default, |v| unit_of(w, &v))
         })
+    }
+    fn first_invalid(
+        &mut self,
+        g: G,
+        start: usize,
+        _kind: crate::world::group::GroupKind,
+        _player: u64,
+    ) -> Option<(usize, u64)> {
+        crate::world::game_hooks::with_world(|world| go::first_invalid_in(world, g, start))
     }
     fn reference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::add_unit_ref(unit);
@@ -334,7 +341,7 @@ impl GroupHost for GameGroups {
         (crate::host::game().ee_screens_aem_template_radius)(template as u32)
     }
     fn player_units(&mut self, player: u64) -> Vec<u64> {
-        with_player(player, |p| p.units().map(|u| u.handle()).collect()).unwrap_or_default()
+        with_player(player, |p| crate::units::player_units::player_unit_handles(p, false)).unwrap_or_default()
     }
     fn world_players(&mut self) -> Vec<u64> {
         read(|t| {

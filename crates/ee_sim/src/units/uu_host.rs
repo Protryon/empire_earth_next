@@ -276,7 +276,7 @@ impl UuHost for Game {
         read(|t| {
             let w = WorldView::global(t);
             w.and_then(|w| w.player(index as usize))
-                .map(|p| p.units().map(|u| u.handle()).collect())
+                .map(|p| crate::units::player_units::player_unit_handles(p, false))
                 .unwrap_or_default()
         })
     }

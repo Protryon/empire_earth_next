@@ -171,6 +171,12 @@ pub trait PlayerHost {
     fn unit_info(&mut self, _unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
         crate::units::player_units::EeUnitsPlayerUnit::default()
     }
+    /// Resolve one link and its bookkeeping record. The next link must be read
+    /// after any intervening callback that could change the owner's unit list.
+    fn next_unit_info(&mut self, previous: i64) -> Option<(i64, crate::units::player_units::EeUnitsPlayerUnit)> {
+        let unit = self.ask(crate::units::player_units::EE_UNITS_PLAYER_NEXT_UNIT, &[previous]);
+        (unit != 0).then(|| (unit, self.unit_info(unit as u64)))
+    }
     /// Moves patrol goals referencing any group in `old` onto `town`'s patrol group and dereferences `old` (through
     /// the host's own operations; the default was an empty body that dropped the move for any host not overriding it).
     fn town_repatrol(&mut self, town: i64, old: &[i64]) {
@@ -927,6 +933,15 @@ impl PlayerHost for FnHost {
             return crate::units::player_units::EeUnitsPlayerUnit::default();
         }
         crate::world::game_hooks::with_world(|world| crate::units::player_views::unit_info(world, unit))
+    }
+
+    fn next_unit_info(&mut self, previous: i64) -> Option<(i64, crate::units::player_units::EeUnitsPlayerUnit)> {
+        if !crate::world::game_hooks::is_installed() {
+            return None;
+        }
+        crate::world::game_hooks::with_world(|world| {
+            crate::units::player_units::next_unit_info_in(world, self.player as u64, previous as u64)
+        })
     }
 
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
