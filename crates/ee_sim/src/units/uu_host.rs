@@ -499,20 +499,10 @@ impl uu_world_ops::UuOps for Ops {
     fn world_f(&mut self, which: i32, a: u64, b: u64, f: f32) -> f32 {
         world_f(which, a, b, f)
     }
-    // `c_long` is 64 bits off Windows: the cast is needed there
-    #[allow(clippy::unnecessary_cast)]
     fn spot(&mut self, which: i32, unit: u64, _x: i32, _y: i32, out: &mut [f32; 6]) -> i32 {
-        match which {
-            4 => with_unit(unit, |u| u.unit.mHitPoints).unwrap_or(0),
-            5 => with_unit(unit, |u| i32::from(u.unit.mComplexUnit.is_some())).unwrap_or(0),
-            _ => {
-                if let Some(v) = crate::units::uu_cases::spot(which, unit) {
-                    return v;
-                }
-                // SAFETY: the objects are live ones the C++ gave; six floats
-                crate::units::host_fwd::uu_spot(which, unit, out).unwrap_or(0)
-            }
-        }
+        crate::units::uu_cases::spot(which, unit)
+            .or_else(|| crate::units::host_fwd::uu_spot(which, unit, out))
+            .unwrap_or(0)
     }
     fn note_event(&mut self, a: i32, b: i32, c: i32) {
         crate::units::uu_note::ee_units_uu_note_event(a, b, c);
@@ -526,56 +516,13 @@ fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
     if let Some(v) = crate::units::tech_cases::world(which, b) {
         return v;
     }
-    match which {
-        WORLD_LOADING => u64::from(crate::units::rec::loading_saved_game()),
-        28 => read(|t| unit_view(t, a).and_then(|u| u.class()).map_or(0, |c| c.unit_type())),
-        29 => read(|t| {
-            u64::from(unit_view(t, a).and_then(|u| u.class()).is_some_and(|c| c.unit_class().fields.mIsDeletable))
-        }),
-        30 => with_unit(a, |u| u.unit.mResourceAmount as i64 as u64).unwrap_or(0),
-        31 => {
-            with_unit_mut(a, |u| u.unit.mResourceAmount = 0);
-            0
-        }
-        39 => read(|t| {
-            unit_view(t, a)
-                .and_then(|u| u.class())
-                .map_or(0, |c| c.unit_class().fields.mTransportCapacity as i64 as u64)
-        }),
-        40 => with_unit(a, |u| u.complex.mCargoRoom as i64 as u64).unwrap_or(0),
-        49 => read(|t| {
-            u64::from(unit_view(t, a).and_then(|u| u.class()).is_some_and(|c| {
-                let cf = &c.unit_class().fields;
-                cf.mIsWall && !cf.mIsTower
-            }))
-        }),
-        51 => read(|t| unit_view(t, a).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u64)),
-        55 => with_unit(a, |u| u64::from(u.complex.mIsPaidFor)).unwrap_or(0),
-        56 => {
-            with_unit_mut(a, |u| u.complex.mIsPaidFor = true);
-            0
-        }
-        57 => read(|t| unit_view(t, a).and_then(|u| u.class()).map_or(0, |c| c.category())),
-        58 => read(|t| u64::from(unit_view(t, a).and_then(|u| u.complex_unit()).is_some_and(|c| c.is_built()))),
-        _ => {
-            if let Some(v) = crate::units::uu_cases::world(which, a, x) {
-                return v;
-            }
-            if let Some(v) = crate::units::uu_cases::calls::world(which, a, b) {
-                return v;
-            }
-            if let Some(v) = crate::units::uu_cases::views::world(which) {
-                return v;
-            }
-            // SAFETY: the objects are live ones the C++ gave (each question's own contract in the C++ switch)
-            {
-                if let Some(v) = crate::units::host_fwd::uu_world(which, a, b, c, x, y, f) {
-                    return v;
-                }
-                (crate::host::game().ee_units_uu_host_world)(which, a, b, c, x, y, f)
-            }
-        }
+    if which == WORLD_LOADING {
+        return u64::from(crate::units::rec::loading_saved_game());
     }
+    crate::units::uu_cases::world(which, a, x)
+        .or_else(|| crate::units::uu_cases::calls::world(which, a, b))
+        .or_else(|| crate::units::host_fwd::uu_world(which, a, b, c, x, y, f))
+        .unwrap_or_else(|| (crate::host::game().ee_units_uu_host_world)(which, a, b, c, x, y, f))
 }
 
 fn world_f(which: i32, a: u64, b: u64, f: f32) -> f32 {
@@ -587,14 +534,6 @@ fn world_f(which: i32, a: u64, b: u64, f: f32) -> f32 {
     }
     match which {
         WORLD_F_DEPOSIT_FACTOR => crate::units::host_fwd::game_variant_fields().mDepositFactor,
-        6 => read(|t| unit_view(t, a).and_then(|u| u.stats()).map_or(0.0, |s| s.scale())),
-        7 => read(|t| unit_view(t, a).and_then(|u| u.complex_unit()).map_or(0.0, |c| c.hit_points() as i32 as f32)),
-        8 => read(|t| {
-            unit_view(t, a)
-                .and_then(|u| u.complex_unit())
-                .and_then(|c| c.stats())
-                .map_or(0.0, |s| s.max_hit_points() as i32 as f32)
-        }),
         _ => 0.0,
     }
 }
