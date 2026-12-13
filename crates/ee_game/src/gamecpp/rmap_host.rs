@@ -14,7 +14,6 @@ use ee_sim::units::cu_body::EE_UNITS_CU_DO_SET_BUILT;
 use super::db_media::{self, EeGameCliff, EeGameTerrain};
 use super::map_more as mx;
 use super::records as rec;
-use super::P;
 
 /// `ee_sim`'s exports that are absent from its test build
 /// cbindgen:ignore
@@ -191,7 +190,7 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64>
         O::MapTileUnit => rts().mF1955F4.to_bits() as i64,
         O::MeshZ => terrain().z(x, y).to_bits() as i64,
         O::ClassName => {
-            let name = super::records::at_head_mut::<ee_sim::world::UnitClass>(p, 0).name_ustring();
+            let name = super::records::ref_of(super::records::class_ptr(p)).name_ustring();
             if !name.as_ptr().is_null() {
                 push_bytes(a[0], name.text_bytes());
             }
