@@ -131,17 +131,12 @@ impl U {
         rec::unit_player_handle(self.0)
     }
     fn set_player(self, player: u64) {
-        let fallback_pid = if player != 0 {
-            crate::units::player::with_player(player, crate::world::Player::player_id).flatten()
-        } else {
-            None
-        };
         crate::world::game_hooks::with_world_mut(|w| {
             let pid = if player == 0 {
                 None
             } else if let Some(id) = w.player_id_of_addr(player as usize) {
                 Some(id)
-            } else if let Some(id) = fallback_pid {
+            } else if let Some(id) = w.player_by_handle(player).and_then(crate::world::Player::player_id) {
                 w.stage_player(id, player as usize);
                 Some(id)
             } else {
@@ -452,7 +447,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_CU_NUM_PLAYERS => crate::units::goal_obj::with_world_read(|t| {
             crate::world::WorldView::global(t).map_or(0, |w| ulong(w.rts().get().mNumPlayers))
         }),
-        EE_UNITS_CU_PLAYER_AT => world_player(Some(u64::from(b as u16)).filter(|&i| i < 17)?) as i64,
+        EE_UNITS_CU_PLAYER_AT => player_handles(Some(usize::from(b as u16)).filter(|&i| i < 17)?).0 as i64,
         EE_UNITS_CUM_SCALE_OF => {
             f[0] = o.complex().scale();
             0
@@ -848,12 +843,12 @@ const CU_VIEW_HIDDEN_FLAG_MOVED: u8 = 16;
 const CU_VIEW_MOVEMENT_AIR: u8 = 1;
 const CU_VIEW_RESOURCE_NONE: u32 = 0;
 
-/// `gWorld.mPlayers[index]`
-fn world_player(index: u64) -> u64 {
+/// Resolve a player slot before invoking any game or computer-player callback.
+fn player_handles(index: usize) -> (u64, u64) {
     crate::world::game_hooks::with_world(|w| {
-        crate::ids::PlayerId::from_index(index as usize)
+        crate::ids::PlayerId::from_index(index)
             .and_then(|id| w.player(id))
-            .map_or(0, |p| std::ptr::from_ref(p) as usize as u64)
+            .map_or((0, 0), |p| (p.as_handle(), p.objects.mComputerPlayer.raw() as u64))
     })
 }
 
@@ -879,11 +874,7 @@ pub(crate) fn eu_view(
         // EECPUnitsOnDealt(gWorld.mPlayers[b]->mComputerPlayer, c, unit): the per-unit interface's hit event
         // (player/tech round 8; was EECPNextUnits.cpp's)
         EE_UNITS_EU_ON_DEALT => {
-            let cp = crate::world::game_hooks::with_world(|w| {
-                crate::ids::PlayerId::from_index(b as usize)
-                    .and_then(|id| w.player(id))
-                    .map_or(0, |p| p.objects.mComputerPlayer.raw() as u64)
-            });
+            let (_, cp) = player_handles(b as usize);
             if cp != 0 && unit != 0 {
                 crate::ai::units_bind::ee_ai_units_on_dealt(cp, c as i32, unit);
             }
@@ -1364,12 +1355,14 @@ pub(crate) fn ai_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
         }
         EE_UNITS_AI_H_HAS_GOAL => i64::from(with_unit(unit, |x| x.complex.mGoalState.is_some()).unwrap_or(false)),
         EE_UNITS_AI_H_ACTION_TYPE => i64::from(crate::units::script::action_kind(a).unwrap_or(0)),
-        EE_UNITS_AI_H_SET_COMMAND => {
-            with_unit_mut(unit, |x| x.complex.mCommand = crate::ids::ActionHandle::from_u64(a));
-            0
-        }
-        EE_UNITS_AI_H_SET_NEXT_TRIGGER_TIME => {
-            with_unit_mut(unit, |x| x.complex.mNextTriggerTime = b as u32);
+        EE_UNITS_AI_H_SET_COMMAND | EE_UNITS_AI_H_SET_NEXT_TRIGGER_TIME => {
+            with_unit_mut(unit, |x| {
+                if op == EE_UNITS_AI_H_SET_COMMAND {
+                    x.complex.mCommand = crate::ids::ActionHandle::from_u64(a);
+                } else {
+                    x.complex.mNextTriggerTime = b as u32;
+                }
+            });
             0
         }
         EE_UNITS_AI_H_UNIT_ID => ulong(with_unit(unit, |x| x.rts.mUnitID).unwrap_or(0)),
@@ -1423,12 +1416,12 @@ pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
         EE_UNITS_CK_OPACITY => with_unit(a, |u| bits(u.complex.mOpacity)).unwrap_or(0),
         EE_UNITS_CK_PLAYER => o.player() as i64,
         EE_UNITS_CK_CLOAKED => with_unit(a, |u| long(u.complex.mCloaked as i32)).unwrap_or(0),
-        EE_UNITS_CK_CLEAR_CLOAKED => {
-            with_unit_mut(a, |u| u.complex.mCloaked = 0);
-            0
-        }
-        EE_UNITS_CK_KEEP_CLOAK => {
-            with_unit_mut(a, |u| u.complex.mCloaked = c as u32);
+        EE_UNITS_CK_CLEAR_CLOAKED | EE_UNITS_CK_KEEP_CLOAK | EE_UNITS_CK_SET_PLANET => {
+            with_unit_mut(a, |u| match op {
+                EE_UNITS_CK_CLEAR_CLOAKED => u.complex.mCloaked = 0,
+                EE_UNITS_CK_KEEP_CLOAK => u.complex.mCloaked = c as u32,
+                _ => u.complex.mPlanetID = c as u16,
+            });
             0
         }
         EE_UNITS_CK_TERRAIN => match map_tile(c, d) {
@@ -1455,10 +1448,6 @@ pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
         EE_UNITS_CK_COMPLEX_OF => o.complex().0 as i64,
         EE_UNITS_CK_DOMAINS => rec::with_unit_class(a, |_, cls| i64::from(cls.fields.mDomains)).unwrap_or(0),
         EE_UNITS_CK_UNIT_TYPE => rec::with_unit_class(a, |_, cls| ulong(cls.fields.mUnitType)).unwrap_or(0),
-        EE_UNITS_CK_SET_PLANET => {
-            with_unit_mut(a, |u| u.complex.mPlanetID = c as u16);
-            0
-        }
         _ => return None,
     };
     Some(v)
@@ -1514,7 +1503,7 @@ pub(crate) fn us_view(
             o.set_in_store(b != 0);
             0
         }
-        EE_UNITS_US_PLAYER => world_player(u64::try_from(b).ok().filter(|&i| i < 17)?) as i64,
+        EE_UNITS_US_PLAYER => player_handles(usize::try_from(b).ok().filter(|&i| i < 17)?).0 as i64,
         EE_UNITS_US_PLAYER_ID => crate::units::player::with_player(a, |pl| ulong(pl.rts.mPlayerID)).unwrap_or(0),
         EE_UNITS_US_PLAYER_RTS => a as i64,
         EE_UNITS_US_FIRST_UNIT => {
