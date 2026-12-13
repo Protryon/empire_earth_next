@@ -1,5 +1,52 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Twelfth burndown checkpoint
+
+At `cf1d66929`, the Linux compiler reported **66 distinct unsafe locations
+in 44 files**. Batch 12 removed 48 locations, including 15 in screens.
+Twenty-six files reached zero. The total is down 550 (89.3%) since
+Batch 5. See the [per-file inventory](ee-game-unsafe-by-file.csv).
+
+| Measure | Winit | Batch 11 | Batch 12 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 128 | 80 |
+| Distinct compiler locations | 1,366 | 114 | 66 |
+| Locations in `screens/` | 1,055 | 20 | 5 |
+| Compiler reports | 3,154 | 114 | 66 |
+| Global World access sites | 262 | 231 | 231 |
+
+The source census counted 69 blocks, four functions, two implementations
+and five other matches. There were 88 `repr(C)` declarations and 2,995
+textual unsafe occurrences across the workspace.
+
+### What changed
+
+Game actions and session messages have owned storage. Rendering and
+capture use borrowed slices and retained texture maps. The minimap
+shares one pixel buffer with replay capture. Civilization purchases
+snapshot the budget before reading World tables and check the budget
+again before committing. A regression test exercises the lookup.
+
+### Verification of the twelfth batch
+
+Three tests needed corrections. The populated weather fixture expected
+a null pointer, the symbol count included a retired global, and the
+filename test expected a raw Windows-1252 byte after conversion to UTF-8.
+Only tests changed after the live runs.
+
+Linux passed 7,528 tests with eight ignored, strict Clippy, rustfmt,
+both release builds, the safety ratchet and classification of 63 callbacks.
+Neither binary emitted unsafe diagnostics. Windows cross-Clippy passed
+eight crates in both configurations with the Lua override.
+
+Gameplay, AI, LAN, editor and campaign reopen passed. The Batch 11 AI
+abort did not recur. Its cause and the Batch 5 LAN failure remain open.
+The editor replay matched all 9,358 lines. Seed 2 matched 106 simulation
+and three effects digests with references. Four lack references.
+Iced passed 70 milestones across 26 forms with 90 clicks. Compared with
+Batch 11, 34 of 70 iced and 14 of 26 editor frames were byte identical.
+Fifteen of the changed iced frames differed by at most one channel value.
+
 ## Eleventh burndown checkpoint
 
 At `5c85d3209`, Linux reported **114 distinct unsafe locations in 70 files**.
