@@ -51,6 +51,13 @@ impl Fake {
 }
 
 impl PathHost for Fake {
+    fn clock(&self) -> PathClock {
+        PathClock { time: self.time as u32, ..Default::default() }
+    }
+    fn world_unit(&self, id: u32) -> u64 {
+        unit(u64::from(id))
+    }
+    fn unit_stranded(&mut self, _unit: u64) {}
     fn call(&mut self, op: i32, io: &mut EePathIo) -> i64 {
         self.log.push((op, io.h[0], io.i[0]));
         if self.cancel_on.is_some_and(|(trigger, _)| trigger == op) {
@@ -60,7 +67,7 @@ impl PathHost for Fake {
         let h = io.h[0];
         match op {
             EE_PATH_UNIT_ID => (h - UNIT) as i64,
-            EE_PATH_UNIT_RESOLVE | EE_PATH_WORLD_UNIT => io.i[0] + UNIT as i64,
+            EE_PATH_UNIT_RESOLVE => io.i[0] + UNIT as i64,
             EE_PATH_UNIT_REFERENCE | EE_PATH_REQUEST_REFERENCE => {
                 *self.refs.entry(h).or_default() += 1;
                 0
@@ -69,7 +76,6 @@ impl PathHost for Fake {
                 *self.refs.entry(h).or_default() -= 1;
                 0
             }
-            EE_PATH_GAME_TIME => self.time,
             EE_PATH_SUB_SECTORS => 9,
             EE_PATH_MAP => 0x77,
             EE_PATH_CLAMP => 0,
@@ -139,7 +145,7 @@ impl PathHost for Fake {
                 }
             }
             EE_PATH_REQUEST_NEW => 0x5000 + io.i[0],
-            EE_PATH_HAS_MAP | EE_PATH_PM_LOAD => 1,
+            EE_PATH_PM_LOAD => 1,
             _ => 0,
         }
     }
@@ -388,7 +394,7 @@ fn loaded_searches_go_first() {
 
 #[test]
 fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
-    install(|op, _| panic!("unexpected game host operation {op}"));
+    install(test_services());
     call(PathCall::AddPending { unit: 3, tile: (1, 2) });
     crate::astar::request::await_request(
         27,
@@ -406,7 +412,7 @@ fn loaded_owner_can_enqueue_while_the_graph_queue_resolves() {
 
 #[test]
 fn nested_manager_calls_restore_the_queues_on_unwind() {
-    install(|_, _| 0);
+    install(test_services());
     let result = std::panic::catch_unwind(|| {
         with_manager(|m, _| {
             m.lcc = 7;
@@ -425,7 +431,7 @@ fn nested_manager_calls_restore_the_queues_on_unwind() {
 
 #[test]
 fn cancelling_the_running_search_leaves_the_next_unit_queued() {
-    install(|_, _| 0);
+    install(test_services());
     for graph in [false, true] {
         with_manager(|m, _| {
             let mut host = Fake::new(3, 32);
@@ -451,7 +457,7 @@ fn cancelling_the_running_search_leaves_the_next_unit_queued() {
 
 #[test]
 fn cancellation_during_release_does_not_free_a_machine_twice() {
-    install(|_, _| 0);
+    install(test_services());
     with_manager(|m, _| {
         let mut host = Fake::new(3, 32);
         for id in [7, 8] {
@@ -466,4 +472,26 @@ fn cancellation_during_release_does_not_free_a_machine_twice() {
         assert_eq!(m.free.len(), 1);
     })
     .unwrap();
+}
+
+fn test_services() -> PathServices {
+    PathServices {
+        lookup_unit: |id| panic!("unexpected unit lookup {id}"),
+        closest_tile: |_, _| panic!("unexpected tile lookup"),
+    }
+}
+
+#[test]
+fn alternate_map_clamp_calls_back_outside_the_world_borrow() {
+    let services = PathServices {
+        closest_tile: |map, point| {
+            assert_eq!(map, 0x7000);
+            assert_eq!((point.x, point.y, point.z), (-1.5, 4.5, 0.0));
+            write_world(|world| world.reported_missing_path_unit = true);
+            (-7, 9)
+        },
+        ..test_services()
+    };
+    assert_eq!(crate::astar::pm_apply::clamp(&services, 0x7000, -2, 4), (-7, 9));
+    assert!(read_world(|world| world.reported_missing_path_unit));
 }

@@ -570,6 +570,15 @@ mod tests {
     }
 
     impl PathHost for Fake {
+        fn clock(&self) -> crate::astar::pm::PathClock {
+            unreachable!()
+        }
+        fn world_unit(&self, _id: u32) -> u64 {
+            unreachable!()
+        }
+        fn unit_stranded(&mut self, _unit: u64) {
+            unreachable!()
+        }
         fn call(&mut self, code: i32, io: &mut EePathIo) -> i64 {
             if matches!(code, EE_PATH_UNIT_PATH_DONE | EE_PATH_UNIT_TAKE_PATH | EE_PATH_UNIT_SNAP) {
                 self.unit_ops += 1;

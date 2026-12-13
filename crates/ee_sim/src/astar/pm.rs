@@ -81,8 +81,6 @@ pub const EE_PATH_UNIT_DEREFERENCE: i32 = 4;
 pub const EE_PATH_REQUEST_REFERENCE: i32 = 5;
 /// `h0` request `Dereference()`
 pub const EE_PATH_REQUEST_DEREFERENCE: i32 = 6;
-/// the game time (`gPhysics ? GetGameTime() : 0`)
-pub const EE_PATH_GAME_TIME: i32 = 7;
 /// `gContinentManager.mPathSubSectors.size()`
 pub const EE_PATH_SUB_SECTORS: i32 = 8;
 /// `gWorld.mMap`
@@ -160,12 +158,8 @@ pub const EE_PATH_UNIT_PATH_TYPE: i32 = 43;
 pub const EE_PATH_UNIT_COUNT_REQUEST: i32 = 44;
 /// `RequestPendingPath`'s unit part: unit `h0`'s path dropped -> its tile in `i0`, `i1`, whether a graph search
 pub const EE_PATH_PENDING_UNIT: i32 = 45;
-/// unit `h0` stranded (`mPlayer->UnitStranded`)
-pub const EE_PATH_UNIT_STRANDED: i32 = 46;
 /// `gContinentManager.Rebuild()`
 pub const EE_PATH_REBUILD: i32 = 47;
-/// `UMFloatToLong(gWorld.mGameSpeed * 10000.0f)`
-pub const EE_PATH_REGION_DELAY: i32 = 48;
 /// the bounded machine deleted (`Reset` and `Clear`)
 pub const EE_PATH_BOUNDED_FREE: i32 = 49;
 /// the storages' node pools freed (`Clear`)
@@ -190,12 +184,6 @@ pub const EE_PATH_SUB_SECTOR: i32 = 59;
 pub const EE_PATH_AWAIT: i32 = 60;
 /// the graph searches' resolve queued for the loaded game's first tick
 pub const EE_PATH_QUEUE_RESOLVE: i32 = 61;
-/// the map is there (`gWorld.mMap != NULL`)
-pub const EE_PATH_HAS_MAP: i32 = 62;
-/// `gLoadingSavedGame`
-pub const EE_PATH_LOADING: i32 = 63;
-/// `i0` id -> `dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(id))` (0 none)
-pub const EE_PATH_WORLD_UNIT: i32 = 64;
 /// tile machine `h0` `mFound`
 pub const EE_PATH_TM_FOUND: i32 = 65;
 /// graph machine `h0` `mFound`
@@ -203,8 +191,19 @@ pub const EE_PATH_GM_FOUND: i32 = 66;
 /// a loaded request from the request record `h0` (a `RequestRecord`) -> it (one reference, the caller's)
 pub const EE_PATH_REQUEST_LOAD: i32 = 67;
 
-/// The manager's C++ side: one call per operation.
+/// Time-related values sampled at one boundary. Refresh after callbacks
+/// that can advance or change the simulation.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PathClock {
+    pub time: u32,
+    pub loading: bool,
+    pub speed: f32,
+}
+
 pub trait PathHost {
+    fn clock(&self) -> PathClock;
+    fn world_unit(&self, id: u32) -> u64;
+    fn unit_stranded(&mut self, unit: u64);
     fn call(&mut self, op: i32, io: &mut EePathIo) -> i64;
 }
 
@@ -665,7 +664,7 @@ impl PathManager {
     fn set_graph_revs(&mut self, host: &mut dyn PathHost, machine: u64, from: (i32, i32), to: (i32, i32)) {
         let (_, io) =
             ask(host, EE_PATH_GRAPH_REVS, &[machine], &[from.0 as i64, from.1 as i64, to.0 as i64, to.1 as i64]);
-        let mut time = op(host, EE_PATH_GAME_TIME, &[], &[]) as u32;
+        let mut time = host.clock().time;
         if time > 4000 {
             time -= 4000;
         }
@@ -789,7 +788,7 @@ impl PathManager {
         }
         let kind = op(host, EE_PATH_UNIT_PATH_TYPE, &[unit], &[]);
         if op(host, EE_PATH_UNIT_COUNT_REQUEST, &[unit], &[]) != 0 {
-            let time = op(host, EE_PATH_GAME_TIME, &[], &[]) as u32;
+            let time = host.clock().time;
             let id = Self::unit_id(host, unit);
             self.record.add_history(id as i32, raw_to.0, raw_to.1, time);
         }
@@ -869,7 +868,7 @@ impl PathManager {
     pub fn request_pending_paths(&mut self, host: &mut dyn PathHost) {
         for i in (0..self.pending.len()).rev() {
             let p = self.pending[i];
-            let unit = op(host, EE_PATH_WORLD_UNIT, &[], &[p.unit as i64]) as u64;
+            let unit = host.world_unit(p.unit);
             if unit != 0 {
                 self.request_pending_path(host, unit, (p.x, p.y));
             }
@@ -977,21 +976,22 @@ impl PathManager {
 
     /// `UpdatePaths`: the tile searches in turn until 32 steps are spent, then the record's prunes.
     fn update_paths(&mut self, host: &mut dyn PathHost) {
-        let time = op(host, EE_PATH_GAME_TIME, &[], &[]) as u32;
+        let time = host.clock().time;
         self.update_queue(host, Queue::Tile);
         let (history, regions) = self.record.due(time);
+        if !history && !regions {
+            return;
+        }
+        let clock = host.clock();
         if history {
-            let now = op(host, EE_PATH_GAME_TIME, &[], &[]) as u32;
-            let loading = op(host, EE_PATH_LOADING, &[], &[]) != 0;
-            self.record.prune_history(now, loading);
+            self.record.prune_history(clock.time, clock.loading);
         }
         if regions {
-            let loading = op(host, EE_PATH_LOADING, &[], &[]) != 0;
-            for id in self.record.prune_regions(loading) {
-                let unit = op(host, EE_PATH_WORLD_UNIT, &[], &[id as i64]) as u64;
+            for id in self.record.prune_regions(clock.loading) {
+                let unit = host.world_unit(id as u32);
                 if unit != 0 {
                     self.cancel_paths(host, unit, true);
-                    self.during_callback(|| op(host, EE_PATH_UNIT_STRANDED, &[unit], &[]));
+                    self.during_callback(|| host.unit_stranded(unit));
                 }
             }
         }
@@ -999,7 +999,7 @@ impl PathManager {
 
     /// `UpdateRegions`: when due and no graph search is queued, the regions rebuilt (again in 0.1 s until done).
     fn update_regions(&mut self, host: &mut dyn PathHost) {
-        let time = op(host, EE_PATH_GAME_TIME, &[], &[]) as u32;
+        let time = host.clock().time;
         if self.next_region_time > time || !self.auto_paths.is_empty() {
             return;
         }
@@ -1016,12 +1016,9 @@ impl PathManager {
             return;
         }
         if on {
-            let time = op(host, EE_PATH_GAME_TIME, &[], &[]) as u32;
-            self.next_region_time = if now {
-                time.wrapping_add(1)
-            } else {
-                (op(host, EE_PATH_REGION_DELAY, &[], &[]) as u32).wrapping_add(time)
-            };
+            let clock = host.clock();
+            let delay = if now { 1 } else { ee_base::math::um::lrintf(clock.speed * 10000.0) as u32 };
+            self.next_region_time = clock.time.wrapping_add(delay);
         }
         self.updating_regions = on;
     }
@@ -1698,11 +1695,14 @@ impl PathManager {
         let searches = std::mem::take(&mut self.loaded_searches);
         let mut restored = Vec::new();
         for s in &searches {
-            let unit = op(host, EE_PATH_WORLD_UNIT, &[], &[s.unit as i64]) as u64;
-            if unit == 0 || op(host, EE_PATH_HAS_MAP, &[], &[]) == 0 {
+            let unit = host.world_unit(s.unit);
+            if unit == 0 {
                 continue;
             }
             let map = op(host, EE_PATH_MAP, &[], &[]) as u64;
+            if map == 0 {
+                continue;
+            }
             let machine = self.new_path_machine(host, s.m.fields[0] as i64, map);
             let mut io = EePathIo::default();
             io.h[0] = machine;
@@ -1825,7 +1825,7 @@ impl PathManager {
                 if id == -1 {
                     0
                 } else {
-                    op(host, EE_PATH_WORLD_UNIT, &[], &[id as u32 as i64]) as u64
+                    host.world_unit(id as u32)
                 }
             };
             let unit = resolve(host, s.unit);
@@ -1901,21 +1901,46 @@ fn new_request(host: &mut dyn PathHost, r: &RequestRecord) -> u64 {
 
 // ---- the game's manager
 
-/// The host callback: `(op, io) -> the answer`.
-pub type EePathHostFn = fn(i32, &mut EePathIo) -> i64;
-
-struct FnHost {
-    f: EePathHostFn,
+/// Only the game's unit registry and alternate terrain maps need game callbacks.
+#[derive(Clone, Copy, Debug)]
+pub struct PathServices {
+    pub lookup_unit: fn(u32) -> u64,
+    pub closest_tile: fn(u64, ee_base::math::types::Ge3DPoint) -> (i32, i32),
 }
 
-impl PathHost for FnHost {
+impl PathHost for PathServices {
+    fn clock(&self) -> PathClock {
+        let token = crate::astar::world_view::token();
+        crate::world::WorldView::global(&token).map_or_else(PathClock::default, |w| PathClock {
+            time: w.game_time() as u32,
+            speed: w.game_speed(),
+            loading: w.loading_saved_game(),
+        })
+    }
+
+    fn world_unit(&self, id: u32) -> u64 {
+        let handle = (self.lookup_unit)(id);
+        read_world(|w| {
+            crate::world::UnitView::from_world_handle(w, handle).filter(|u| u.is_complex()).map_or(0, |u| u.handle())
+        })
+    }
+
+    fn unit_stranded(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let player = read_world(|w| {
+                crate::world::UnitView::from_world_handle(w, unit)
+                    .and_then(|u| u.player_in(w))
+                    .map_or(0, |p| p.handle())
+            });
+            crate::units::player_kind::unit_stranded(player, unit);
+        }
+        #[cfg(test)]
+        let _ = unit;
+    }
+
     fn call(&mut self, op: i32, io: &mut EePathIo) -> i64 {
-        let f = self.f;
-        // the world's reads are Rust's (pm_host.rs), the rest the host's
-        let mut raw = |op: i32, io: &mut EePathIo| {
-            let mut cpp = |op: i32, io: &mut EePathIo| f(op, io);
-            crate::astar::pm_host::answer(op, io, &mut cpp).unwrap_or_else(|| cpp(op, io))
-        };
+        let mut raw = |op: i32, io: &mut EePathIo| crate::astar::pm_host::answer(op, io, self).unwrap_or(0);
         // the searches' operations are the Rust searches'; the rest is the host's
         if let Some(r) = crate::astar::path_search::intercept(op, io, &mut raw) {
             return r;
@@ -1934,14 +1959,14 @@ type ManagerSlot = Mutex<Option<PathManager>>;
 #[derive(Clone, Debug)]
 pub(crate) struct Installed {
     slot: Arc<ManagerSlot>,
-    f: EePathHostFn,
+    services: PathServices,
 }
 
 /// Keep the first host registered for this world.
-pub fn install(f: EePathHostFn) {
+pub fn install(services: PathServices) {
     write_world(|world| {
         world.path_manager.get_or_insert_with(|| Installed {
-            f,
+            services,
             slot: Arc::new_cyclic(|owner| {
                 Mutex::new(Some(PathManager { owner: owner.clone(), ..PathManager::default() }))
             }),
@@ -1985,17 +2010,17 @@ impl PathManager {
 
 /// Run a manager operation without holding a world borrow across host calls.
 pub(crate) fn with_manager<R>(body: impl FnOnce(&mut PathManager, &mut dyn PathHost) -> R) -> Option<R> {
-    let installed = read_world(|world| world.path_manager.clone())?;
+    let mut installed = read_world(|world| world.path_manager.clone())?;
     let manager = installed.slot.lock().unwrap().take()?;
     let mut running = Running { slot: &installed.slot, manager };
-    Some(body(&mut running.manager, &mut FnHost { f: installed.f }))
+    Some(body(&mut running.manager, &mut installed.services))
 }
 
 /// Bounded queries only need the host. Leave the manager available to callbacks.
 #[cfg(not(test))]
 pub(crate) fn with_path_host<R>(body: impl FnOnce(&mut dyn PathHost) -> R) -> Option<R> {
-    let f = read_world(|world| world.path_manager.as_ref().map(|owner| owner.f))?;
-    Some(body(&mut FnHost { f }))
+    let mut services = read_world(|world| world.path_manager.as_ref().map(|owner| owner.services))?;
+    Some(body(&mut services))
 }
 
 /// The game's manager's bounded machine handle (0 for none).

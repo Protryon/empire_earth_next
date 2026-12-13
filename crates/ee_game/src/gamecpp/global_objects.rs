@@ -586,7 +586,7 @@ pub(crate) unsafe fn init_globals() {
     crate::rts::world::ffi::construct_direct(w as usize);
     crate::gamecpp::world::ee_gamecpp_world_init(w.cast());
 
-    ee_sim::astar::pm::install(crate::path_host::ee_game_path_host);
+    ee_sim::astar::pm::install(crate::path_host::services());
 
     let cm = gContinentManager.as_mut_ptr().cast::<ContinentManagerM>();
     addr_of_mut!((*cm).mRecord).write(EeAStarCmRecord::new());

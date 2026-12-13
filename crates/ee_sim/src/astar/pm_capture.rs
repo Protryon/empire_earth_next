@@ -371,6 +371,15 @@ mod tests {
 
     struct NoHost;
     impl PathHost for NoHost {
+        fn clock(&self) -> crate::astar::pm::PathClock {
+            unreachable!()
+        }
+        fn world_unit(&self, _id: u32) -> u64 {
+            unreachable!()
+        }
+        fn unit_stranded(&mut self, _unit: u64) {
+            unreachable!()
+        }
         fn call(&mut self, _op: i32, _io: &mut EePathIo) -> i64 {
             0
         }
