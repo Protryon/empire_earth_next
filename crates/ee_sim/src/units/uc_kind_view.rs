@@ -135,11 +135,11 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_SET_ANGULAR_VELOCITY => {
-            UnitEdit::AngularVelocity(orientation(f)).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::AngularVelocity(orientation(f)))?;
             0
         }
         EE_UNITS_UCA_SET_ORIENTATION => {
-            UnitEdit::Orientation(orientation(f)).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::Orientation(orientation(f)))?;
             0
         }
         EE_UNITS_UCA_GOAL_KIND => goal_kind(x.a)?,
@@ -165,7 +165,7 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_SET_OPACITY_OF => {
-            UnitEdit::Opacity(f[0]).apply(x.a)?;
+            crate::units::uc_body::apply_unit_edit(x.a, UnitEdit::Opacity(f[0]))?;
             0
         }
         EE_UNITS_UCA_NEXT_PART_OF => o()?.next_part_handle() as i64,
@@ -246,7 +246,7 @@ fn buildings(x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCB_REGENERATION => long(u()?.stats()?.upgrade().fields.mRegeneration),
         EE_UNITS_UCB_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
         EE_UNITS_UCB_CLEAR_CONVERSION_START => {
-            UnitEdit::ClearConversionStart.apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::ClearConversionStart)?;
             0
         }
         EE_UNITS_UCB_CRUISE_ALTITUDE => {
@@ -286,7 +286,7 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
         EE_UNITS_UCG_WHEEL_COUNT => ulong(u()?.complex_fields().mNumWheels),
         // `theOther->SetFlightTime((unsigned long)inB)` (a long member)
         EE_UNITS_UCG_SET_FLIGHT_TIME_OF => {
-            UnitEdit::FlightTime(b as i32).apply(x.a)?;
+            crate::units::uc_body::apply_unit_edit(x.a, UnitEdit::FlightTime(b as i32))?;
             0
         }
         // `gWorld.GetMap()->GetTile(inB, inC)`
@@ -372,7 +372,7 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_STATS_OF => o()?.stats().map_or(0, |s| s.handle() as i64),
         EE_UNITS_UCP_CONVERSION_START => ulong(u()?.complex_fields().mConversionStartTime),
         EE_UNITS_UCP_CLEAR_CONVERSION_START => {
-            UnitEdit::ClearConversionStart.apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::ClearConversionStart)?;
             0
         }
         EE_UNITS_UCP_STATS_CREATION_SOUND => {
@@ -382,7 +382,7 @@ fn people(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCP_CLASS_CATEGORY => x.cls()?.category() as i64,
         EE_UNITS_UCP_CLOAKED => ulong(u()?.complex_fields().mCloaked),
         EE_UNITS_UCP_CLEAR_CLOAKED => {
-            UnitEdit::Cloaked(0).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::Cloaked(0))?;
             0
         }
         EE_UNITS_UCP_TICK_TIME => {
@@ -411,7 +411,7 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             0
         }
         EE_UNITS_UCS_SET_CONTACT_LOCATION => {
-            UnitEdit::Contact(point(f)).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::Contact(point(f)))?;
             0
         }
         EE_UNITS_UCS_UNIT_TYPE => u()?.class()?.unit_type() as i64,
@@ -441,7 +441,7 @@ fn shots(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> 
             i64::from(l.unit_type() == ty)
         }
         EE_UNITS_UCS_SET_FLIGHT_TIME => {
-            UnitEdit::FlightTime(b as i32).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::FlightTime(b as i32))?;
             0
         }
         EE_UNITS_UCS_TILE_HEIGHT => {

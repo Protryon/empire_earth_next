@@ -253,15 +253,15 @@ pub(crate) fn unit_transform(unit: u64) -> [[f32; 4]; 4] {
 
 /// Set the physical model and mirror its translation before releasing the world.
 pub(crate) fn set_unit_transform(unit: u64, m: [[f32; 4]; 4]) {
-    UnitEdit::Transform(m).apply(unit);
+    crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Transform(m));
 }
 
 pub(crate) fn set_unit_location_xy(unit: u64, x: f32, y: f32) {
-    UnitEdit::Position(x, y, None).apply(unit);
+    crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Position(x, y, None));
 }
 
 pub(crate) fn set_unit_location_xyz(unit: u64, x: f32, y: f32, z: f32) {
-    UnitEdit::Position(x, y, Some(z)).apply(unit);
+    crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Position(x, y, Some(z)));
 }
 
 /// `unit->mPhysicalModel.GetModel()`.
@@ -279,7 +279,7 @@ pub(crate) fn unit_scale(unit: u64) -> f32 {
     with_unit(unit, |u| u.physical_model.scale).unwrap_or(1.0)
 }
 pub(crate) fn set_unit_scale(unit: u64, s: f32) {
-    UnitEdit::ModelScale(s).apply(unit);
+    crate::units::uc_body::apply_unit_edit(unit, UnitEdit::ModelScale(s));
 }
 
 /// `unit->mPhysicalModel.GetFrame()` / `SetFrame(frame)`.
@@ -287,7 +287,7 @@ pub(crate) fn unit_frame(unit: u64) -> u32 {
     with_unit(unit, |u| u.physical_model.frame).unwrap_or(0)
 }
 pub(crate) fn set_unit_frame(unit: u64, frame: u32) {
-    UnitEdit::ModelFrame(frame).apply(unit);
+    crate::units::uc_body::apply_unit_edit(unit, UnitEdit::ModelFrame(frame));
 }
 
 /// `EEUnit::GetModel()`: foundation uses `EEGetPlayerClassGraphic(player, class)`, else `mStats->mModel`.
@@ -668,11 +668,11 @@ pub(in crate::units) fn cu(
                 f[1],
                 f[2],
             );
-            UnitEdit::Height(h).apply(unit);
+            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Height(h));
             0
         }
         EE_UNITS_CU_COPY_LOCATION => {
-            UnitEdit::CopyTransform(a).apply(unit);
+            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::CopyTransform(a));
             0
         }
         EE_UNITS_CU_PM_CLEAR_MODEL => {
@@ -696,7 +696,7 @@ pub(in crate::units) fn cu(
         }
         EE_UNITS_CU_SET_COLOR => {
             let col = ee_base::math::types::GeColor { red: f[0], green: f[1], blue: f[2] };
-            UnitEdit::Color(col).apply(unit);
+            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Color(col));
             0
         }
         EE_UNITS_CU_AFFECTING_CLEAR => {
@@ -845,7 +845,7 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_START_FANATICISM => {
             let time = crate::units::cu_view::game_time() as i32 as u32;
             let cloaked = time.wrapping_add(world_long(W::kWorldFanaticism as u32) as u32);
-            UnitEdit::Cloaked(cloaked).apply(unit);
+            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Cloaked(cloaked));
             0
         }
         // gPhysics->GetRandom(b, c) (floats: Generate() * (max - min) + min)
@@ -1093,11 +1093,11 @@ pub(in crate::units) fn cu(
                     && (!air || flies_over())
                     && !k.mIsProjectile
                     && k.mUnitType != EEUnitTypeID::kUnitTypeWaypoint as u32;
-                UnitEdit::Collidable(v).apply(unit);
+                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Collidable(v));
             } else {
                 let hideable = (!air && !k.mIsObstacle && !k.mIsProjectile && k.mMaxVelocity > 0.0)
                     || k.mFamily == EEUnitFamily::kUnitFamilyAABuilding as u32;
-                UnitEdit::Hideable(hideable).apply(unit);
+                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Hideable(hideable));
             }
             0
         }
@@ -2095,7 +2095,7 @@ pub(in crate::units) fn ub(
             let mut handle = 0u32;
             create_unit_effect(a, graphic_effect(id), Some(&mut handle), false);
             if handle != 0 {
-                UnitEdit::FireEffect(handle).apply(a);
+                crate::units::uc_body::apply_unit_edit(a, UnitEdit::FireEffect(handle));
             }
             0
         }

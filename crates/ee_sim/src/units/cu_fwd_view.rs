@@ -825,7 +825,7 @@ pub(in crate::units) fn cu_fwd(
             }
             EE_UNITS_CU_SET_COMMAND => {
                 let cmd = crate::ids::ActionHandle::from_u64(find_action(unit, b as i32));
-                UnitEdit::Command(cmd).apply(unit);
+                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Command(cmd));
                 0
             }
             EE_UNITS_CU_UNIT_REMOVE => {
@@ -859,7 +859,7 @@ pub(in crate::units) fn cu_fwd(
             }
             EE_UNITS_CU_UNIT_SET_PLANET => {
                 let id = crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, a, 0, 0, 0);
-                UnitEdit::Planet(id as u16).apply(a);
+                crate::units::uc_body::apply_unit_edit(a, UnitEdit::Planet(id as u16));
                 0
             }
             EE_UNITS_CU_RANDOM_POINT_AHEAD => {
@@ -951,13 +951,13 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_UNIT_CHECKSUM | EE_UNITS_CU_AFFECTING_ITEMS_CLEAR | EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR => 0,
             // `SetNextFrame(b)`
             EE_UNITS_CU_SET_NEXT_FRAME => {
-                UnitEdit::NextFrame(b as i32).apply(unit);
+                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::NextFrame(b as i32));
                 0
             }
             // `GetPosition(mLastMapPosition)` of the unit or of its part `a`
             EE_UNITS_CU_KEEP_MAP_POSITION | EE_UNITS_CU_PART_KEEP_MAP_POSITION => {
                 let u_handle = if op == EE_UNITS_CU_KEEP_MAP_POSITION { unit } else { a };
-                UnitEdit::KeepMapPosition.apply(u_handle);
+                crate::units::uc_body::apply_unit_edit(u_handle, UnitEdit::KeepMapPosition);
                 0
             }
             EE_UNITS_CU_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),

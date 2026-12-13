@@ -55,11 +55,11 @@ pub(crate) fn people_view(
             }
         }
         EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT => {
-            UnitEdit::ClearResourceAmount.apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::ClearResourceAmount)?;
             0
         }
         EE_UNITS_UCP_SET_WORK_TIMER => {
-            UnitEdit::WorkTimer(b as i32).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::WorkTimer(b as i32))?;
             0
         }
         EE_UNITS_UCP_WORK_TIMER_INT => i64::from(u()?.complex_fields().mWorkTimer as i32),
@@ -108,15 +108,15 @@ pub(crate) fn people_view(
         }
         EE_UNITS_UCP_HANDLE_DIFFERS => i64::from(u()?.conversion_effect() != scratch.conversion.mValue),
         EE_UNITS_UCP_KEEP_HANDLE => {
-            UnitEdit::ConversionEffect(scratch.conversion.mValue).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::ConversionEffect(scratch.conversion.mValue))?;
             0
         }
         EE_UNITS_UCP_CLOAKED_HANDLE => {
-            UnitEdit::Cloaked(scratch.conversion.mValue).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::Cloaked(scratch.conversion.mValue))?;
             0
         }
         EE_UNITS_UCP_GROW_HANDLE => {
-            UnitEdit::GrowTime(scratch.conversion.mValue).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::GrowTime(scratch.conversion.mValue))?;
             0
         }
         EE_UNITS_UCP_NO_CONVERSION_EFFECT => i64::from(u()?.conversion_effect() == 0xffff_ffff),
@@ -151,7 +151,7 @@ pub(crate) fn people_view(
         EE_UNITS_UCP_HAS_CLOAKED_EFFECT => i64::from(u()?.complex_fields().mCloaked as i32 > 0),
         EE_UNITS_UCP_HAS_GROW_EFFECT => i64::from(u()?.complex_fields().mGrowTime > 0),
         EE_UNITS_UCP_CLEAR_GROW_TIME => {
-            UnitEdit::GrowTime(0).apply(x.unit)?;
+            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::GrowTime(0))?;
             0
         }
         EE_UNITS_UCP_CAPTURE_ACTIVE => i64::from(crate::app::capture::ee_app_capture_active()),

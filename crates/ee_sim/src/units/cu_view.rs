@@ -922,7 +922,10 @@ pub(crate) fn eu_view(
     use crate::units::eu_hit::*;
     let u = U(unit);
     let o_handle = if a != 0 { a } else { unit };
-    let edit = |change: UnitEdit| change.apply(unit);
+    let edit = |change: UnitEdit| {
+        crate::world::game_hooks::with_world_mut(|w| change.apply_in(w, unit));
+        0
+    };
     let v = match op {
         // EECPUnitsOnDealt(gWorld.mPlayers[b]->mComputerPlayer, c, unit): the per-unit interface's hit event
         // (player/tech round 8; was EECPNextUnits.cpp's)
@@ -1144,48 +1147,54 @@ pub(crate) fn eu_view(
 pub(crate) fn eum_view(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     use crate::units::eu_more::*;
 
-    match op {
-        EE_UNITS_EUM_GAME_TIME => Some(game_time()),
+    let edit = match op {
+        EE_UNITS_EUM_GAME_TIME => return Some(game_time()),
         EE_UNITS_EUM_SET_PLAYER => {
             U(unit).set_player(a);
-            Some(0)
+            return Some(0);
         }
         EE_UNITS_EUM_AS_UNIT
         | EE_UNITS_EUM_HIT_POINTS_OF
         | EE_UNITS_EUM_HAS_COMPLEX
         | EE_UNITS_EUM_CATEGORY_OF
-        | EE_UNITS_EUM_LAST_ATTACKER => Some(crate::world::game_hooks::with_world(|w| match op {
-            EE_UNITS_EUM_AS_UNIT => rec::unit_in(w, a)
-                .filter(|x| x.rts.mObjectKind.mValue >= crate::units::kinds::EE_OBJECT_UNIT)
-                .map_or(0, |_| a as i64),
-            EE_UNITS_EUM_HIT_POINTS_OF => rec::unit_in(w, a).map_or(0, |x| long(x.unit.mHitPoints)),
-            EE_UNITS_EUM_HAS_COMPLEX => i64::from(rec::unit_in(w, unit).is_some_and(|x| x.unit.mComplexUnit.is_some())),
-            EE_UNITS_EUM_CATEGORY_OF => {
-                rec::unit_in(w, a).and_then(|x| w.class(x.unit.mUnitClass?)).map_or(0, |k| ulong(k.fields.mCategory))
-            }
-            EE_UNITS_EUM_LAST_ATTACKER => {
-                w.units().handle_of_opt(rec::unit_in(w, unit).and_then(|x| x.complex.mLastAttacker)) as i64
-            }
-            _ => unreachable!(),
-        })),
-        EE_UNITS_EUM_ZERO_HIT_POINTS => Some(UnitEdit::HitPoints(0).apply(unit)),
-        EE_UNITS_EUM_SET_HIT_POINTS_FIELD => Some(UnitEdit::HitPoints(b as i32).apply(unit)),
-        EE_UNITS_EUM_COPY_RESOURCE_TYPE => Some(UnitEdit::CopyResourceType(a).apply(unit)),
-        EE_UNITS_EUM_COPY_RESOURCE_AMOUNT => Some(UnitEdit::CopyResourceAmount(a).apply(unit)),
-        EE_UNITS_EUM_ZERO_RESOURCE_AMOUNT => Some(UnitEdit::ResourceAmount(0).apply(unit)),
-        EE_UNITS_EUM_RESOURCE_TYPE_NONE => Some(UnitEdit::ClearResourceType.apply(unit)),
-        EE_UNITS_EUM_SET_CLASS => Some(UnitEdit::Class(a).apply(unit)),
-        EE_UNITS_EUM_CLEAR_CLASS => Some(UnitEdit::Class(0).apply(unit)),
-        EE_UNITS_EUM_SET_COMPLEX_SELF => Some(UnitEdit::ComplexSelf.apply(unit)),
-        EE_UNITS_EUM_CLEAR_COMPLEX => Some(UnitEdit::ClearComplex.apply(unit)),
-        EE_UNITS_EUM_CLEAR_HIDDEN => Some(UnitEdit::ClearHidden.apply(unit)),
-        EE_UNITS_EUM_CLEAR_STATS => Some(UnitEdit::ClearStats.apply(unit)),
-        EE_UNITS_EUM_SET_LAST_ATTACKER => Some(UnitEdit::LastAttacker(a).apply(unit)),
-        EE_UNITS_EUM_CX_ZERO_DISABLED_REASON => Some(UnitEdit::ClearDisabledReason.apply(unit)),
-        EE_UNITS_EUM_SET_OBJECT_KIND => Some(UnitEdit::ObjectKind(b as u8).apply(unit)),
-        EE_UNITS_EUM_SET_INVALID => Some(UnitEdit::Invalidate.apply(unit)),
-        _ => None,
-    }
+        | EE_UNITS_EUM_LAST_ATTACKER => {
+            return Some(crate::world::game_hooks::with_world(|w| match op {
+                EE_UNITS_EUM_AS_UNIT => rec::unit_in(w, a)
+                    .filter(|x| x.rts.mObjectKind.mValue >= crate::units::kinds::EE_OBJECT_UNIT)
+                    .map_or(0, |_| a as i64),
+                EE_UNITS_EUM_HIT_POINTS_OF => rec::unit_in(w, a).map_or(0, |x| long(x.unit.mHitPoints)),
+                EE_UNITS_EUM_HAS_COMPLEX => {
+                    i64::from(rec::unit_in(w, unit).is_some_and(|x| x.unit.mComplexUnit.is_some()))
+                }
+                EE_UNITS_EUM_CATEGORY_OF => rec::unit_in(w, a)
+                    .and_then(|x| w.class(x.unit.mUnitClass?))
+                    .map_or(0, |k| ulong(k.fields.mCategory)),
+                EE_UNITS_EUM_LAST_ATTACKER => {
+                    w.units().handle_of_opt(rec::unit_in(w, unit).and_then(|x| x.complex.mLastAttacker)) as i64
+                }
+                _ => unreachable!(),
+            }))
+        }
+        EE_UNITS_EUM_ZERO_HIT_POINTS => UnitEdit::HitPoints(0),
+        EE_UNITS_EUM_SET_HIT_POINTS_FIELD => UnitEdit::HitPoints(b as i32),
+        EE_UNITS_EUM_COPY_RESOURCE_TYPE => UnitEdit::CopyResourceType(a),
+        EE_UNITS_EUM_COPY_RESOURCE_AMOUNT => UnitEdit::CopyResourceAmount(a),
+        EE_UNITS_EUM_ZERO_RESOURCE_AMOUNT => UnitEdit::ResourceAmount(0),
+        EE_UNITS_EUM_RESOURCE_TYPE_NONE => UnitEdit::ClearResourceType,
+        EE_UNITS_EUM_SET_CLASS => UnitEdit::Class(a),
+        EE_UNITS_EUM_CLEAR_CLASS => UnitEdit::Class(0),
+        EE_UNITS_EUM_SET_COMPLEX_SELF => UnitEdit::ComplexSelf,
+        EE_UNITS_EUM_CLEAR_COMPLEX => UnitEdit::ClearComplex,
+        EE_UNITS_EUM_CLEAR_HIDDEN => UnitEdit::ClearHidden,
+        EE_UNITS_EUM_CLEAR_STATS => UnitEdit::ClearStats,
+        EE_UNITS_EUM_SET_LAST_ATTACKER => UnitEdit::LastAttacker(a),
+        EE_UNITS_EUM_CX_ZERO_DISABLED_REASON => UnitEdit::ClearDisabledReason,
+        EE_UNITS_EUM_SET_OBJECT_KIND => UnitEdit::ObjectKind(b as u8),
+        EE_UNITS_EUM_SET_INVALID => UnitEdit::Invalidate,
+        _ => return None,
+    };
+    crate::world::game_hooks::with_world_mut(|w| edit.apply_in(w, unit));
+    Some(0)
 }
 
 // Only arena operations run under the exclusive borrow. Combat, capture and AI
@@ -1218,11 +1227,6 @@ enum UnitEdit {
 }
 
 impl UnitEdit {
-    fn apply(self, unit: u64) -> i64 {
-        crate::world::game_hooks::with_world_mut(|w| self.apply_in(w, unit));
-        0
-    }
-
     fn apply_in(self, w: &mut crate::World, unit: u64) {
         let Some(id) = rec::unit_id_in(w, unit) else { return };
         // Resolve sources before borrowing the destination, including a self-copy.

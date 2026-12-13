@@ -303,6 +303,7 @@ pub enum UnitEdit {
     DisableCommands,
     AnimationPaused(bool),
     AnimationTime(u32),
+    NextFrame(i32),
     AnimationFrame { next: i32, fraction: f32 },
     TrailTimer(i32),
     RememberHitPoints,
@@ -474,6 +475,7 @@ impl UnitEdit {
             Self::DisableCommands => c.mIsCommandable = false,
             Self::AnimationPaused(paused) => c.mIsAnimationPaused = paused,
             Self::AnimationTime(time) => c.mAnimationTime = time,
+            Self::NextFrame(frame) => c.mNextFrame = frame,
             Self::AnimationFrame { next, fraction } => {
                 if c.mAnimationFraction != fraction {
                     c.mAnimationFraction = fraction;
@@ -500,26 +502,27 @@ impl UnitEdit {
             let target = world.units().get(id)?;
             if target.rts.mInUnitStore {
                 let m = &target.physical_model.location.m;
-                let saved = target.rts.mUnitID as u32;
+                let saved = target.rts.mUnitID;
                 let bits = [m[0][3], m[1][3], m[2][3]].map(f32::to_bits);
                 world.unit_store.set_location(saved, handle, bits);
             }
         }
         Some(())
     }
+}
 
-    pub(crate) fn apply(self, unit: u64) -> Option<()> {
-        if unit == 0 {
-            return None;
-        }
-        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world, unit))
+/// Use this boundary only when the caller does not already own a World borrow.
+pub(crate) fn apply_unit_edit(unit: u64, edit: UnitEdit) -> Option<()> {
+    if unit == 0 {
+        return None;
     }
+    crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, unit))
 }
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
-        edit.apply(unit);
+        apply_unit_edit(unit, edit);
     }
 
     /// Replace only this child, even if a broken link makes it look like the head.

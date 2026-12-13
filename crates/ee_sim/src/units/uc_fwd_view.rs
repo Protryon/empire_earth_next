@@ -180,7 +180,7 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_UPDATE_RESOURCES_ROTTING) | (Kind::Ground, EE_UNITS_UCG_RESOURCES_ROTTING) => {
                 done(ee_units_ucp_call(EE_UNITS_UCP_DO_RESOURCES_ROTTING, n, u, 0, 0))
             }
-            (_, EE_UNITS_UC_STOP) => UnitEdit::Velocity(0.0).apply(a).map(|()| 0)?,
+            (_, EE_UNITS_UC_STOP) => crate::units::uc_body::apply_unit_edit(a, UnitEdit::Velocity(0.0)).map(|()| 0)?,
             (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
             (_, EE_UNITS_UC_START_ACTION) => done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, o, long(b), 0, 0)),
             (_, EE_UNITS_UC_SET_GOAL) => {
@@ -221,7 +221,9 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_SET_ANIMATION_OF) | (Kind::Buildings, EE_UNITS_UCB_SET_ANIMATION_OF) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, o, long(b), -1, 0))
             }
-            (_, EE_UNITS_UC_SET_VELOCITY_OF) => UnitEdit::Velocity(f[0]).apply(a).map(|()| 0)?,
+            (_, EE_UNITS_UC_SET_VELOCITY_OF) => {
+                crate::units::uc_body::apply_unit_edit(a, UnitEdit::Velocity(f[0])).map(|()| 0)?
+            }
             (_, EE_UNITS_UC_START_ACTION_SELF)
             | (Kind::Air, EE_UNITS_UCA_START_ACTION)
             | (Kind::Buildings, EE_UNITS_UCB_START_ACTION) => {
@@ -386,7 +388,9 @@ pub(crate) fn fwd_view(
                     ) != 0,
                 )
             }
-            (Kind::Shots, EE_UNITS_UCS_FULL_SPEED) => UnitEdit::FullSpeed.apply(unit).map(|()| 0)?,
+            (Kind::Shots, EE_UNITS_UCS_FULL_SPEED) => {
+                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::FullSpeed).map(|()| 0)?
+            }
             (Kind::Shots, EE_UNITS_UCS_UNLOAD_NOW) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_UNLOAD_CARGO_NOW, u, a as i64, 0, 0))
             }
@@ -517,7 +521,7 @@ pub(crate) fn fwd_view(
                 let model = physics_model(x)?;
                 let kind = crate::units::uc_view::physics_model_kind(model.raw())?;
                 let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
-                UnitEdit::Roll(roll).apply(unit)?;
+                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Roll(roll))?;
                 0
             }
             _ => return None,
