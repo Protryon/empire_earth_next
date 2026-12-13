@@ -66,6 +66,8 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
         .answer(EE_UNITS_CU_BEHAVIOR, 0, 0, 5);
     copy_from(&mut h, 1, other, 8);
     assert_eq!(h.count(EE_UNITS_CU_COPY_LOCATION), 1);
+    assert!(h.asked(EE_UNITS_CU_COPY_STATE, other, 1));
+    assert!(h.at(EE_UNITS_CU_COPY_LOCATION) < h.at(EE_UNITS_CU_COPY_STATE));
     assert!(h.asked(EE_UNITS_CU_SET_UNLOAD_TRANSPORT, 40, 0));
     assert!(h.asked(EE_UNITS_CU_QUEUE_PUSH_GOAL, 41, 0));
     assert!(h.asked(EE_UNITS_CU_GOAL_SET_QUEUE_OWNER, 41, 0));
@@ -83,6 +85,7 @@ fn copy_from_clones_the_goals_and_ends_with_the_base_copy() {
 fn copy_self_assigns_both_effect_lists_on_the_source_unit() {
     let mut h = Mock::default();
     copy_from(&mut h, 1, 7, 8);
+    assert!(h.asked(EE_UNITS_CU_COPY_STATE, 7, 0));
     let ops: Vec<_> = h
         .log
         .iter()
@@ -115,7 +118,23 @@ fn reset_draws_the_heading_and_clears_every_field() {
         .answer(EE_UNITS_CU_STATS_RELOAD_TIME, 0, 0, 1500);
     reset(&mut h, 1, 4, true);
     assert_eq!(h.count(EE_UNITS_CU_RANDOM), 1);
-    assert_eq!(h.count(EE_UNITS_CU_CLEAR_FIELD), 22);
+    let phases = [
+        EE_UNITS_CU_RESET_COLLECTIONS,
+        EE_UNITS_CU_RESET_WAYPOINTS,
+        EE_UNITS_CU_RESET_GOAL_QUEUES,
+        EE_UNITS_CU_AFFECTING_ITEMS_CLEAR,
+        EE_UNITS_CU_RESET_MAP_STATE,
+        EE_UNITS_CU_COMPLEX_RESET,
+        EE_UNITS_CU_SET_BEHAVIOR,
+        EE_UNITS_CU_RESET_LINKS,
+        EE_UNITS_CU_PM_CLEAR_MODEL,
+        EE_UNITS_CU_PM_RESET_FRAME,
+        EE_UNITS_CU_RESET_APPEARANCE,
+        EE_UNITS_CU_RESIZE_GOAL_QUEUES,
+        crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR,
+        EE_UNITS_CU_RESET_AFTER_RELEASE,
+    ];
+    assert!(phases.windows(2).all(|pair| h.at(pair[0]) < h.at(pair[1])));
     assert!(h.asked(EE_UNITS_CU_RESIZE_GOAL_QUEUES, 0, 4));
     assert!(h.at(EE_UNITS_CU_RANDOM) < h.at(EE_UNITS_CU_COMPLEX_RESET));
     assert!(h.at(crate::units::cu_world::EE_UNITS_CU_HELD_CLEAR) > h.at(EE_UNITS_CU_RESIZE_GOAL_QUEUES));
@@ -320,4 +339,66 @@ fn nested_graphic_swaps_keep_their_pending_parts() {
     assert_eq!(unit.mOrbitals[0].speed, 8.0);
     assert_eq!(unit.mWheels[0].radius, 4.0);
     assert!(outer.turrets.is_empty() && outer.orbitals.is_empty() && outer.wheels.is_empty());
+}
+
+#[test]
+fn a_different_tile_size_retains_orientation_but_copies_contact_and_variables() {
+    let mut src =
+        EeUnitsComplexUnitFields { mInitialContactHeading: 1.5, mUnitVariables: vec![4, 5], ..Default::default() };
+    src.mInitialContactLocation.y = 7.0;
+    src.mAngularVelocity.yaw = 8.0;
+    src.mOrientation.pitch = 9.0;
+    let mut dst = EeUnitsComplexUnitFields::default();
+    copy_state(&mut dst, &src, false);
+    assert_eq!(dst.mInitialContactLocation.y, 7.0);
+    assert_eq!(dst.mInitialContactHeading, 1.5);
+    assert_eq!(dst.mUnitVariables, [4, 5]);
+    assert_eq!(dst.mAngularVelocity.yaw, 0.0);
+    assert_eq!(dst.mOrientation.pitch, 0.0);
+    copy_state(&mut dst, &src, true);
+    src.mUnitVariables.clear();
+    assert_eq!(dst.mUnitVariables, [4, 5]);
+    assert_eq!(dst.mAngularVelocity.yaw, 8.0);
+    assert_eq!(dst.mOrientation.pitch, 9.0);
+}
+
+#[test]
+fn reset_keeps_the_holder_and_fire_effect_until_release() {
+    let id = Some(crate::ids::UnitId::from_parts(4, 1));
+    let mut cx = EeUnitsComplexUnitFields {
+        mUnitVariables: vec![7, 8, 9, 10],
+        mCargo: vec![id],
+        mHeldUnits: vec![id],
+        mHolder: id,
+        mMine: id,
+        mOwner: id,
+        ..Default::default()
+    };
+    cx.mFireEffect.mValue = 44;
+    cx.mAngularVelocity.yaw = 2.0;
+    cx.mOrientation.pitch = 4.0;
+    reset_collections(&mut cx);
+    assert!(cx.mCargo.is_empty());
+    assert_eq!(cx.mUnitVariables.len(), 4);
+    reset_map_state(&mut cx);
+    assert_eq!(cx.mUnitVariables, [0; 3]);
+    assert_eq!((cx.mU0DC.x, cx.mU0DC.y), (-10000.0, -10000.0));
+    assert_eq!(cx.mOwner, id);
+    reset_links(&mut cx);
+    assert_eq!(cx.mOwner, None);
+    assert_eq!((cx.mCollisionTile.mX, cx.mCollisionTile.mY), (-10000, -10000));
+    assert_eq!(cx.mConversionEffect.mValue, u32::MAX);
+    assert_eq!(cx.mHealEffect.mValue, u32::MAX);
+    assert_eq!(cx.mMine, id);
+    reset_appearance(&mut cx);
+    assert_eq!(cx.mMine, None);
+    assert_eq!(cx.mOrientation, Default::default());
+    assert_eq!(cx.mAngularVelocity, Default::default());
+    assert_eq!((cx.mColor.red, cx.mColor.green, cx.mColor.blue), (1.0, 1.0, 1.0));
+    assert_eq!(cx.mHeldUnits, [id]);
+    assert_eq!(cx.mHolder, id);
+    assert_eq!(cx.mFireEffect.mValue, 44);
+    reset_after_release(&mut cx);
+    assert_eq!(cx.mHolder, None);
+    assert_eq!(cx.mFireEffect.mValue, 0);
 }
