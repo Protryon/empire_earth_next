@@ -1019,11 +1019,6 @@ pub(crate) unsafe fn cu_view(
         }
         // the Rust calls the C++ statements forwarded to
         EE_UNITS_CU_T_IN_REACH => i64::from(crate::combat::cg_query::cgq_in_reach(unit, a)),
-        EE_UNITS_CU_T_READ_ENTER => i64::from(crate::combat::cg_query::ee_combat_host_read_enter(0)),
-        EE_UNITS_CU_T_READ_LEAVE => {
-            crate::combat::cg_query::ee_combat_host_read_leave(0);
-            0
-        }
         EE_UNITS_CU_PATROL_REMOVE => {
             let pg = with_unit(unit, |x| x.complex.mPatrolGroup.map_or(0, PatrolGroupId::to_raw)).unwrap_or(0);
             crate::units::patrol_group::game_remove(pg, unit);
