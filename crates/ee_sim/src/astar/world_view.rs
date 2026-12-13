@@ -60,12 +60,22 @@ use cpp::*;
 pub struct EeAStarWorldView {
     pub map: u64,
     pub quiet: bool,
+    pub(crate) notes: search_note::Notes,
+    #[cfg(test)]
+    pub(crate) terrain_rows: Vec<Vec<u8>>,
     pub(crate) choke: Option<Box<crate::astar::choke::Grids>>,
 }
 
 impl Default for EeAStarWorldView {
     fn default() -> Self {
-        Self { map: 0, quiet: true, choke: None }
+        Self {
+            map: 0,
+            quiet: true,
+            choke: None,
+            notes: Default::default(),
+            #[cfg(test)]
+            terrain_rows: Vec::new(),
+        }
     }
 }
 
@@ -264,7 +274,7 @@ fn note(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: i32, arg: i32, arg
     if v.quiet {
         return answer;
     }
-    search_note::note(EV_VIEW, q, x, y, arg, arg2, answer)
+    v.notes.answer(EV_VIEW, [q, x, y, arg, arg2], answer)
 }
 
 fn note_bool(v: &EeAStarWorldView, q: i32, x: i32, y: i32, answer: bool, arg: i32, arg2: i32) -> bool {

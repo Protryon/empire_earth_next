@@ -73,24 +73,34 @@ pub fn ee_astar_capture_note(kind: u8, a: i32, b: i32, c: i32, d: i32, e: i32, a
     record_event(kind, [a, b, c, d, e, answer]);
 }
 
-#[cfg(test)]
-thread_local! {
-    /// The unit tests' capture: the notes made (kind, the five arguments, the answer).
-    pub(crate) static TEST_NOTES: std::cell::RefCell<Vec<(u8, [i32; 5], i32)>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// `EEAIAStarNote(kind, a .. e, answer)`; returns the answer.
-pub(crate) fn note(kind: u8, a: i32, b: i32, c: i32, d: i32, e: i32, answer: i32) -> i32 {
-    record_event(kind, [a, b, c, d, e, answer]);
+/// A goal's note sink. Replay still uses the innermost World capture run.
+/// Tests can inspect the events sent by one view or graph independently.
+#[derive(Default, Debug)]
+pub(crate) struct Notes {
     #[cfg(test)]
-    TEST_NOTES.with(|n| n.borrow_mut().push((kind, [a, b, c, d, e], answer)));
-    answer
+    entries: std::cell::RefCell<Vec<TestNote>>,
 }
 
-/// A bool's note: the answer as 0 / 1.
-pub(crate) fn note_bool(kind: u8, a: i32, b: i32, c: i32, d: i32, e: i32, answer: bool) -> bool {
-    note(kind, a, b, c, d, e, i32::from(answer)) != 0
+#[cfg(test)]
+pub(crate) type TestNote = (u8, [i32; 5], i32);
+
+impl Notes {
+    pub(crate) fn answer(&self, kind: u8, args: [i32; 5], answer: i32) -> i32 {
+        let [a, b, c, d, e] = args;
+        record_event(kind, [a, b, c, d, e, answer]);
+        #[cfg(test)]
+        self.entries.borrow_mut().push((kind, args, answer));
+        answer
+    }
+
+    pub(crate) fn flag(&self, kind: u8, args: [i32; 5], answer: bool) -> bool {
+        self.answer(kind, args, i32::from(answer)) != 0
+    }
+
+    #[cfg(test)]
+    pub(crate) fn take(&self) -> Vec<TestNote> {
+        self.entries.take()
+    }
 }
 
 /// One run's record (`EEAIAStarCaptureRun`): off while the capture is off.
