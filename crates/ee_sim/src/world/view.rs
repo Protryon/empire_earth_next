@@ -4,7 +4,7 @@
 //! The rules (docs/progress/world-views.md):
 //! - A view borrows a [`WorldRead`] token and cannot outlive it. A token says that no other thread writes the
 //!   objects while it lives: the simulation thread inside a call from C++, or a holder of the world's lock. The
-//!   tokens are counted per thread in debug builds (`ee_world_read_begin`/`end` count the C++ side's).
+//!   token stays on its originating thread, with one end point at drop.
 //! - A view is made only from a handle passed in by C++ (`of`, requiring that the handle be a live object of the
 //!   view's class) or from a store lookup ([`UnitView::by_id`]), and from other views' pointer members.
 //! - A view never touches a reference count, holds no Rust reference into the object (each read is a copy of
@@ -38,33 +38,33 @@ use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT as OBJECT_COMPLEX_UNIT, EE_OBJE
 /// The world's player slots (`RTSWorld::mPlayers`).
 pub const EE_WORLD_PLAYER_SLOTS: usize = 17;
 
-#[cfg(debug_assertions)]
-thread_local! {
-    static READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-fn count_read(delta: i32) {
-    #[cfg(debug_assertions)]
-    READS.with(|c| {
-        let n = c.get();
-        assert!(delta > 0 || n > 0, "ee_sim::world: a read token ended twice");
-        c.set(n.wrapping_add_signed(delta));
-    });
-    #[cfg(not(debug_assertions))]
-    let _ = delta;
-}
-
-/// The open read tokens of this thread (debug builds; 0 in release builds).
-pub fn read_depth() -> u32 {
-    #[cfg(debug_assertions)]
-    return READS.with(|c| c.get());
-    #[cfg(not(debug_assertions))]
-    0
-}
-
-/// The world read lock token every view borrows (not `Send`: a token is its thread's).
+/// A thread-bound read token borrowed by every view. No separate end operation
+/// exists, so a caller cannot accidentally end another live token.
+///
+/// ```compile_fail,E0277
+/// fn move_read(token: ee_sim::world::WorldRead) {
+///     std::thread::spawn(move || drop(token));
+/// }
+/// ```
+///
+/// ```compile_fail,E0382
+/// fn end_twice(token: ee_sim::world::WorldRead) {
+///     drop(token);
+///     drop(token);
+/// }
+/// ```
+///
+/// ```compile_fail,E0515
+/// use ee_sim::world::{UnitView, WorldRead};
+/// fn escape<'a>(token: WorldRead, unit: u64) -> Option<UnitView<'a>> {
+///     UnitView::of(&token, unit)
+/// }
+/// ```
+#[must_use = "hold this token while reading world views"]
 pub struct WorldRead {
-    _thread: PhantomData<*const ()>,
+    _thread: PhantomData<std::rc::Rc<()>>,
+    #[cfg(debug_assertions)]
+    owner: std::thread::ThreadId,
 }
 
 impl WorldRead {
@@ -80,21 +80,18 @@ impl WorldRead {
     /// live is allowed (views hold no references), but a view must not be used to read an object such a call
     /// freed.
     pub fn begin() -> WorldRead {
-        count_read(1);
-        WorldRead { _thread: PhantomData }
-    }
-}
-
-impl WorldRead {
-    /// The end of a read whose token the C++ side's `ee_world_read_begin` forgot (`ee_world_read_end`).
-    pub(crate) fn end_forgotten() {
-        count_read(-1);
+        WorldRead {
+            _thread: PhantomData,
+            #[cfg(debug_assertions)]
+            owner: std::thread::current().id(),
+        }
     }
 }
 
 impl Drop for WorldRead {
     fn drop(&mut self) {
-        count_read(-1);
+        #[cfg(debug_assertions)]
+        debug_assert_eq!(self.owner, std::thread::current().id(), "read token ended on another thread");
     }
 }
 
