@@ -41,7 +41,7 @@ impl UnitIds {
         }
     }
 
-    fn resolve(&self, id: u32, referenced: bool) -> usize {
+    pub(super) fn resolve(&self, id: u32, referenced: bool) -> usize {
         if self.clearing {
             if let Some(&(_, unit)) = self.shadowed.iter().find(|&&(key, _)| key == id) {
                 return unit;
