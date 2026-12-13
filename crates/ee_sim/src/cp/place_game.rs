@@ -38,7 +38,7 @@ impl EeCpPlaceCtx {
             .expect("registered player")
     }
 
-    pub(super) fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeCpFields) -> R) -> R {
+    pub(crate) fn edit_fields<R>(&self, edit: impl FnOnce(&mut EeCpFields) -> R) -> R {
         crate::units::player::with_player_mut(self.player, |p| {
             edit(&mut p.computer_mut().expect("computer player").fields)
         })

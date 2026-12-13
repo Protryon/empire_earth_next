@@ -71,7 +71,7 @@ pub fn ee_ai_update() {
     if !ready {
         return;
     }
-    let active = player != 0 && crate::cp::player_game::ctx_of(player).record().mActive;
+    let active = player != 0 && crate::cp::player_game::ctx_of(player).read_fields(|fields| fields.mActive);
     if active {
         let me = CpHandle(player);
         if trace_on(&session) {

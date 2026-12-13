@@ -184,7 +184,7 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         EE_UNITS_UH_GOAL_CLONE => crate::units::goal_obj::clone_goal(b) as i64,
         // goal `b`'s `GetLoadUnitTile()` into the current call's tile, read by TILE_POINT_X and _Y
         EE_UNITS_UH_LOAD_UNIT_TILE => {
-            host.load_tile = crate::units::goal_obj::load_unit_tile(b);
+            host.load_tile = crate::units::load::load_unit_tile(b);
             0
         }
         EE_UNITS_UH_TILE_POINT_X => host.load_tile[0] as i64,

@@ -606,7 +606,7 @@ fn danger_build(g: &Game<'_>, s: &mut UnitsState) {
 }
 
 /// `EECPUnitsTake`: the unit becomes the script's (out of the engine's attack and gatherer bookkeeping)
-fn take(g: &Game<'_>, s: StateRef, c: &UnitView<'_>) {
+fn take(s: StateRef, c: &UnitView<'_>) {
     let id = c.id() as i32;
     let inserted = s.with_mut(|st| st.held.insert(id));
     if !inserted {
@@ -1554,7 +1554,7 @@ fn hold(l: LuaCtx<'_>, take_it: bool) -> i32 {
         let id = s.with(|st| st.ids[k]);
         let Some(c) = g.own(s, id) else { continue };
         if take_it {
-            take(&g, s, &c);
+            take(s, &c);
         } else {
             release(&g, s, &c);
         }
@@ -2058,7 +2058,7 @@ fn run(g: &Game<'_>, s: StateRef, m: &EeAiUnitsMessage, take_them: bool) {
                 std::ptr::with_exposed_provenance_mut(c.handle() as usize),
             );
             if take_them {
-                take(g, s, &c);
+                take(s, &c);
             }
         }
     }
@@ -2275,7 +2275,7 @@ fn lua_build(l: LuaCtx<'_>) -> i32 {
     let new = new_building(&g, unit_type, x, y, before);
     if new != 0 {
         if let Some(c) = g.own(s, new) {
-            take(&g, s, &c);
+            take(s, &c);
         }
     }
     let n = ids_len(s);
@@ -2327,7 +2327,7 @@ fn load_into(l: LuaCtx<'_>, garrison: bool) -> i32 {
     let before = into.cargo_len() as i32;
     let kind = if garrison { EE_AI_UNITS_MSG_LOAD_GARRISON } else { EE_AI_UNITS_MSG_LOAD_TRANSPORT };
     run(&g, s, &message(kind, 0, &[V::I(id as i64), V::I(-1), V::I(0)]), true);
-    take(&g, s, &into);
+    take(s, &into);
     done(l, &g, s, verb, id, before)
 }
 

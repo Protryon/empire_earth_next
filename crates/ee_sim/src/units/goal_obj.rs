@@ -513,7 +513,6 @@ pub fn clone_goal(goal: u64) -> u64 {
 }
 
 pub use crate::units::gather::gather_units;
-pub(crate) use crate::units::load::load_unit_tile;
 
 /// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host over `context` (a file body's context: the
 /// goal queue's record loads and saves, goals.rs): its result.

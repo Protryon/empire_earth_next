@@ -160,7 +160,7 @@ pub(super) fn population(me: CpHandle, query: PopQuery) -> i64 {
 }
 
 pub(super) fn rc_count(me: CpHandle) -> usize {
-    ctx_of(me.0).record().lists().centers.len()
+    ctx_of(me.0).read_fields(|fields| fields.lists().centers.len())
 }
 
 pub(super) fn rc_info(me: CpHandle, k: usize) -> [i64; 3] {
@@ -191,19 +191,19 @@ pub(super) fn goal_unit(goal: u64, target: GoalTargetKind) -> u64 {
 }
 
 pub(super) fn danger_count(me: CpHandle) -> usize {
-    ctx_of(me.0).record().lists().zones.len()
+    ctx_of(me.0).read_fields(|fields| fields.lists().zones.len())
 }
 
 pub(super) fn danger_at(me: CpHandle, i: usize) -> EeCpDangerZone {
-    ctx_of(me.0).record().lists().zones[i]
+    ctx_of(me.0).read_fields(|fields| fields.lists().zones[i])
 }
 
 pub(super) fn danger_add(me: CpHandle, zone: EeCpDangerZone) {
-    ctx_of(me.0).record().lists_mut().zones.push(zone);
+    ctx_of(me.0).edit_fields(|fields| fields.lists_mut().zones.push(zone));
 }
 
 pub(super) fn danger_erase(me: CpHandle, i: usize) {
-    ctx_of(me.0).record().lists_mut().zones.remove(i);
+    ctx_of(me.0).edit_fields(|fields| fields.lists_mut().zones.remove(i));
 }
 
 fn order_common(unit: u64, reference: bool, set_goal: impl FnOnce()) {

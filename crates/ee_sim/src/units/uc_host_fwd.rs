@@ -1451,7 +1451,7 @@ pub(crate) fn cls(
         }
         EE_UNITS_CLS_R_LOAD_GOAL => cast(state(), K::kGoalLoadTransport) as i64,
         EE_UNITS_CLS_R_LOAD_GOAL_TILE => {
-            let [x, y] = crate::units::goal_obj::load_unit_tile(b);
+            let [x, y] = crate::units::load::load_unit_tile(b);
             i64::from(x as u32) | (i64::from(y as u32) << 32)
         }
         EE_UNITS_CLS_R_ATTACK_GOAL => cast(state(), K::kGoalAttackUnit) as i64,

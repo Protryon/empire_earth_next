@@ -981,7 +981,7 @@ pub fn world(
                 }
                 EE_SCENARIO_WORLD_GOAL_LOAD_TILE => {
                     let goal = ctx_run.as_deref().expect("effect run").mGoal;
-                    let [x, y] = crate::units::goal_obj::load_unit_tile(goal as u64);
+                    let [x, y] = crate::units::load::load_unit_tile(goal as u64);
                     crate::scenario::world_route::ee_scenario_pack_xy(x, y)
                 }
                 // the patrol goal's group: its points, the first unit's player's patrol list
