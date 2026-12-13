@@ -14,7 +14,13 @@ use crate::world::view::{ClassView, TileView, UnitView, WorldView};
 use std::os::raw::c_void;
 
 /// A read or an operation of `EEShotOp` on the shot `unit` of `class` (None for the C++ host's).
-pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
+pub(crate) fn shot_op(
+    capture: crate::combat::cg_query::CaptureScope,
+    unit: u64,
+    class: u64,
+    op: i32,
+    arg: i32,
+) -> Option<i32> {
     use crate::units::cu_body::game::ee_units_cu_body;
     use crate::units::cu_body::*;
     use crate::units::cu_cargo::*;
@@ -105,8 +111,9 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
             0
         }
         EE_COMBAT_SHOT_ACTION_CHANGED => {
-            let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-            crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(unit), 0, 0, 0, 0.0);
+            let mut host = crate::units::uck_kinds::game::GameK::default();
+            host.scratch.capture = capture;
+            crate::units::uck_kinds::action_changed(&mut host, class, unit);
             0
         }
         EE_COMBAT_SHOT_POPULATION => {

@@ -26,7 +26,7 @@
 use crate::units::kinds::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::uu::EeUnitsUuUnit;
-use ee_base::math::types::Ge3DPoint;
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// What `EvaluateCondition` answers for a class.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,22 +133,7 @@ pub const EE_UNITS_COND_CONVERSION_COST: i32 = 39;
 pub const EE_UNITS_COND_ATTACK_GOAL: i32 = 40;
 /// unit `a`'s class's `IsCrusader()`
 pub const EE_UNITS_COND_CRUSADER: i32 = 41;
-// the sunk test of the ships (`DyingAnimationFinished`: [`sunk`]), one statement each (the box and the
-// transformation are the host's locals)
-/// `unit a->GetPosition(thePosition = GE3DPoint(0, 0, 0))`
-pub const EE_UNITS_COND_SUNK_POSITION: i32 = 4000;
-/// `theTransformation = GETransformation(false)`, then unit `a`'s location `Apply`'d to its model's internal
-/// transform at its frame
-pub const EE_UNITS_COND_SUNK_LOCATE: i32 = 4001;
-/// `theTransformation.Scale(s, s, s)` with unit `a`'s model scale
-pub const EE_UNITS_COND_SUNK_SCALE: i32 = 4002;
-/// `theTransformation.SetX(thePosition.GetX())` (and Y, Z below)
-pub const EE_UNITS_COND_SUNK_SET_X: i32 = 4003;
-pub const EE_UNITS_COND_SUNK_SET_Y: i32 = 4004;
-pub const EE_UNITS_COND_SUNK_SET_Z: i32 = 4005;
-/// unit `a`'s model's bounding box at its frame `Transform`ed by `theTransformation` into `theTransformedBox`
-pub const EE_UNITS_COND_SUNK_BOX: i32 = 4006;
-/// `theTransformedBox.GetTopRightBack().GetZ()` into `f`
+/// Unit `a`'s transformed model box, top right back corner's Z into `f`.
 pub const EE_UNITS_COND_SUNK_TOP_Z: i32 = 4007;
 /// class `b`'s `SelectUnitToRelease(a)` (`c` 0), `EruptVolcano(a)` (1), `HasSunk(a)` (2), `AreEnemiesNear(a)` (3),
 /// `IsPasserNear(a)` (4)
@@ -551,22 +536,24 @@ fn ship<H: CondHost + ?Sized>(h: &mut H, x: &Ctx, other: fn(&mut H, &Ctx) -> i32
     i32::from(sunk(h, x.unit))
 }
 
-/// Whether the dying ship's bounding box, placed at its position with its model's internal transform and scale, is
-/// below the water (its top right back corner's z under 0).
-/// Whether the unit's transformed bounding box lies wholly below the water line (`EE_UNITS_COND_SUNK_*`, in
-/// the C++'s order): the trigger's sunk test and the naval building's `HasSunk` (uck_dispatch.rs), one body.
-pub(crate) fn sunk<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    for op in [
-        EE_UNITS_COND_SUNK_POSITION,
-        EE_UNITS_COND_SUNK_LOCATE,
-        EE_UNITS_COND_SUNK_SCALE,
-        EE_UNITS_COND_SUNK_SET_X,
-        EE_UNITS_COND_SUNK_SET_Y,
-        EE_UNITS_COND_SUNK_SET_Z,
-        EE_UNITS_COND_SUNK_BOX,
-    ] {
-        ask(h, op, unit, 0, 0);
+/// Apply the model's internal transform in world orientation, then scale. The
+/// original ship test replaces the entire translation with GetPosition *last*.
+pub(crate) fn sunk_transform(
+    position: [f32; 3],
+    location: GeTransformation,
+    internal: GeTransformation,
+    scale: f32,
+) -> GeTransformation {
+    let mut transform = location.compose(&internal);
+    transform.scale(scale, scale, scale);
+    for (row, value) in transform.m.iter_mut().zip(position) {
+        row[3] = value;
     }
+    transform
+}
+
+/// The ship and naval building are sunk only when their whole box lies below water.
+pub(crate) fn sunk<H: CondHost + ?Sized>(h: &mut H, unit: u64) -> bool {
     ask_f(h, EE_UNITS_COND_SUNK_TOP_Z, unit, 0, 0, 0) < 0.0
 }
 

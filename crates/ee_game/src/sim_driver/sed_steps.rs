@@ -311,16 +311,13 @@ pub fn unit_ref(word: &str) -> u32 {
     }
     let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx as i64, ty as i64], &[]) as usize;
     let mut id: u32 = 0xffff_ffff;
-    let mut n = if tile != 0 { crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) as usize } else { 0 };
-    while n != 0 {
-        let u = (gc::map::node_unit(n) as i64) as usize;
+    for u in gc::map::tile_units(tile) {
         if u != 0 {
             let p = h(O::NodeUnitPlayer, u, &[]) as usize;
             if p != 0 && gc::player_id(p) != 0 {
                 id = gc::unit_id(u) as u32;
             }
         }
-        n = (gc::map::node_next(n) as i64) as usize;
     }
     id
 }

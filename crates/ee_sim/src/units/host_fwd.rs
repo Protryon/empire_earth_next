@@ -30,14 +30,6 @@ pub(crate) const MAP_Q_REFERENCE_TILE: u32 = 3;
 pub(crate) const MAP_Q_DEREFERENCE_TILE: u32 = 4;
 pub(crate) const MAP_Q_Z_BITS: u32 = 5;
 
-thread_local! {
-    /// `cu_more.rs`'s shared locals (EEComplexUnit.cpp's `sCuMoreTransformation`, `sCuMorePoint`, `sCuMoreVector`).
-    static CUM_XFORM: std::cell::Cell<ee_base::math::types::GeTransformation> =
-        const { std::cell::Cell::new(ee_base::math::types::GeTransformation::IDENTITY) };
-    static CUM_POINT: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
-    static CUM_VECTOR: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
-}
-
 /// `unit->mStats->mModel` (`EEModel*`).
 pub(crate) fn unit_stats_model(unit: u64) -> *mut c_void {
     with_world_read(|t| {
@@ -486,21 +478,6 @@ pub(crate) fn last_linked(class: u64, unit: u64) -> u64 {
     ) as u64
 }
 
-thread_local! {
-    /// `ee_units_ub_host`'s `sUbDirection` (EEGetHelicopterPriestDestination).
-    static UB_DIRECTION: std::cell::Cell<ee_base::math::types::GeVector> =
-        const { std::cell::Cell::new(ee_base::math::types::GeVector::new(0.0, 0.0, 0.0)) };
-    /// `ee_units_ub_host`'s `sUbPoint` (EEUpdateUnitTile).
-    static UB_POINT: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
-    /// `ee_units_uh_host`'s `sUhGround` and `sUhTransformation`.
-    static UH_GROUND: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
-    static UH_TRANSFORMATION: std::cell::Cell<ee_base::math::types::GeTransformation> = const {
-        std::cell::Cell::new(ee_base::math::types::GeTransformation {
-            m: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
-        })
-    };
-}
-
 /// `kCivPowerInsurance`, `kCivPowerCamouflage`, `kCivPowerParatroopers` (rust/sim/tech_consts.h)
 const POWER_INSURANCE: i32 = 45;
 const POWER_CAMOUFLAGE: i32 = 49;
@@ -615,7 +592,15 @@ pub(crate) fn map_size(b: i64) -> i64 {
 
 /// The answer of `ee_units_cu_host`'s statement `op` (None: the C++ host answers it).
 /// Unit and model handles are resolved by their owning subsystems.
-pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(in crate::units) fn cu(
+    geometry: &mut crate::units::cu_more::Geometry,
+    op: i32,
+    unit: u64,
+    a: u64,
+    b: i64,
+    c: i64,
+    f: &mut [f32; 4],
+) -> Option<i64> {
     use crate::combat::cg_query::{cgq_capture_ignored, cgq_world, EE_COMBAT_XR_IGNORE, EE_COMBAT_XR_IS_IGNORED};
     use crate::combat::world as cw;
     use crate::units::cu_more::*;
@@ -714,13 +699,6 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
                     u.complex.mHeight = h;
                 }
             });
-            0
-        }
-        EE_UNITS_CU_CONTACT_DEREFERENCE => {
-            let data = crate::world::unit::contact_cursor::data(a);
-            if data != 0 {
-                crate::units::cu_fwd_view::unit_dereference(data);
-            }
             0
         }
         EE_UNITS_CU_COPY_LOCATION => {
@@ -1221,27 +1199,6 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
             );
             0
         }
-        EE_UNITS_CU_TOWN_CONTAINS => {
-            let capture = crate::units::group_sweep::town_geometry_capture();
-            let pt = crate::astar::hull::EeHullPoint { x: b as i32, y: c as i32 };
-            i64::from(
-                crate::astar::objects::with_area(a, |ar, _| {
-                    crate::astar::area_ops::hull_contains_with_capture(ar, pt, capture)
-                })
-                .unwrap_or(false),
-            )
-        }
-        EE_UNITS_CU_TOWN_DISTANCE => {
-            let capture = crate::units::group_sweep::town_geometry_capture();
-            let pt = crate::astar::hull::EeHullPoint { x: b as i32, y: c as i32 };
-            let closest = crate::astar::objects::with_area(a, |ar, _| {
-                crate::astar::area_ops::hull_closest_outline_point_with_capture(ar, pt, capture)
-            })
-            .unwrap_or_default();
-            let dx = pt.x.wrapping_sub(closest.x);
-            let dy = pt.y.wrapping_sub(closest.y);
-            i64::from(dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)))
-        }
         EE_UNITS_CU_S_ANIMATION_MODEL => {
             let anim = with_unit(unit, |u| u.complex.mAnimation as usize).unwrap_or(0);
             let m = (crate::host::game().ee_units_gobj_model)(unit_model(unit), anim);
@@ -1299,100 +1256,77 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
             let top = (crate::host::game().ee_units_gemod_box_top)(gm, frame);
             let loc = ee_base::math::types::GeTransformation { m: unit_transform(unit) };
             let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(top[0], top[1], top[2]));
-            CUM_POINT.with(|cell| cell.set([pt.x, pt.y, pt.z]));
+            geometry.point = [pt.x, pt.y, pt.z];
             0
         }
         EE_UNITS_CUM_POINT_OUT => {
-            let pt = CUM_POINT.with(|cell| cell.get());
-            f[0] = pt[0];
-            f[1] = pt[1];
-            f[2] = pt[2];
+            f[..3].copy_from_slice(&geometry.point);
             0
         }
         EE_UNITS_CUM_LOAD_LOCATION => {
-            CUM_XFORM.with(|cell| cell.set(ee_base::math::types::GeTransformation { m: unit_transform(unit) }));
+            geometry.transform = ee_base::math::types::GeTransformation { m: unit_transform(unit) };
             0
         }
         EE_UNITS_CUM_LOCATION_OUT => {
-            let t = CUM_XFORM.with(|cell| cell.get());
+            let t = geometry.transform;
             f[0] = t.m[0][3];
             f[1] = t.m[1][3];
             f[2] = t.m[2][3];
             0
         }
         EE_UNITS_CUM_SET_YPR => {
-            CUM_XFORM.with(|cell| {
-                let mut t = cell.get();
-                t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
-                cell.set(t);
-            });
+            geometry.transform.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
             0
         }
         EE_UNITS_CUM_APPLY_TRANSFORMATION => {
-            let t = CUM_XFORM.with(|cell| cell.get());
+            let t = geometry.transform;
             crate::units::u12a_small::game::ee_units_cu_set_transformation(unit, &t.m, true);
             0
         }
         EE_UNITS_CUM_GROUND_POINT => {
             let pt = (crate::host::game().ee_units_map_ground_point)(0, [f[0], f[1], f[2]]);
-            CUM_POINT.with(|cell| cell.set(pt));
+            geometry.point = pt;
             0
         }
         EE_UNITS_CUM_CLASS_GROUND => {
-            let mut pt = CUM_POINT.with(|cell| cell.get());
+            let mut pt = geometry.point;
             crate::units::uck_dispatch::game::run_dispatch(
                 crate::units::cls_dispatch::EE_UNITS_BODY_GROUND_LOCATION,
                 (crate::units::rec::unit_class_handle(unit), 0),
                 (0, 0, 0),
                 Some(&mut pt),
             );
-            CUM_POINT.with(|cell| cell.set(pt));
+            geometry.point = pt;
             0
         }
         EE_UNITS_CUM_POSITION_AT_POINT => {
-            let pt = CUM_POINT.with(|cell| cell.get());
-            CUM_XFORM.with(|cell| {
-                let mut t = cell.get();
-                t.m[0][3] = pt[0];
-                t.m[1][3] = pt[1];
-                t.m[2][3] = pt[2];
-                cell.set(t);
-            });
+            geometry.position_at_point();
             0
         }
         EE_UNITS_CUM_APPLY_UP => {
-            let t = CUM_XFORM.with(|cell| cell.get());
-            let v = t.apply_vector(ee_base::math::types::GeVector::new(0.0, 1.0, 0.0));
-            CUM_VECTOR.with(|cell| cell.set([v.x, v.y, v.z]));
+            geometry.apply_up();
             0
         }
         EE_UNITS_CUM_VECTOR_OUT => {
-            let v = CUM_VECTOR.with(|cell| cell.get());
-            f[0] = v[0];
-            f[1] = v[1];
-            f[2] = v[2];
+            f[..3].copy_from_slice(&geometry.vector);
             0
         }
-        EE_UNITS_CUM_TERRAIN_PITCH => {
-            let t = CUM_XFORM.with(|cell| cell.get());
+        EE_UNITS_CUM_TERRAIN_PITCH | EE_UNITS_CUM_TERRAIN_ROLL => {
+            let t = geometry.transform;
             let m = {
                 let r = crate::world::WorldRead::begin();
                 crate::world::WorldView::global(&r).and_then(|w| w.map()).map_or(0, |m| m.handle())
             };
-            f[0] = (crate::host::game().ee_gamecpp_map_terrain_pitch)(p(m), std::ptr::from_ref(&t.m).cast());
-            0
-        }
-        EE_UNITS_CUM_TERRAIN_ROLL => {
-            let t = CUM_XFORM.with(|cell| cell.get());
-            let m = {
-                let r = crate::world::WorldRead::begin();
-                crate::world::WorldView::global(&r).and_then(|w| w.map()).map_or(0, |m| m.handle())
+            let terrain = if op == EE_UNITS_CUM_TERRAIN_PITCH {
+                crate::host::game().ee_gamecpp_map_terrain_pitch
+            } else {
+                crate::host::game().ee_gamecpp_map_terrain_roll
             };
-            f[0] = (crate::host::game().ee_gamecpp_map_terrain_roll)(p(m), std::ptr::from_ref(&t.m).cast());
+            f[0] = terrain(p(m), &t);
             0
         }
         EE_UNITS_CUM_SET_LOCATION => {
-            let t = CUM_XFORM.with(|cell| cell.get());
+            let t = geometry.transform;
             set_unit_transform(unit, t.m);
             0
         }
@@ -1411,11 +1345,11 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -
             let loc =
                 ee_base::math::types::GeTransformation { m: unit_transform(crate::units::rec::complex_handle(a)) };
             let pt = loc.apply_point(ee_base::math::types::Ge3DPoint::new(f[0], f[1], f[2]));
-            CUM_POINT.with(|cell| cell.set([pt.x, pt.y, pt.z]));
+            geometry.point = [pt.x, pt.y, pt.z];
             0
         }
         EE_UNITS_CUM_POSITION_OF => {
-            CUM_POINT.with(|cell| cell.set(unit_position(a)));
+            geometry.point = unit_position(a);
             0
         }
         _ => return None,
@@ -1955,16 +1889,17 @@ pub(crate) fn is_edge_tile(x: i32, y: i32) -> bool {
         || x.wrapping_sub(y) == m.mL195610
 }
 
-thread_local! {
-    /// The unit bodies' shared point and tile (EEUnitAI.cpp's sUhPoint and sUhXY until sim round 1): each set or
-    /// cleared where the bodies' locals were declared.
-    static UH_POINT: std::cell::Cell<[f32; 3]> = const { std::cell::Cell::new([0.0; 3]) };
-    static UH_XY: std::cell::Cell<[i32; 2]> = const { std::cell::Cell::new([0; 2]) };
-}
-
 /// The answer of `ee_units_uh_host`'s map statements and of the ones that share their point and tile (None: the C++
 /// host answers `op`).
-pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn uh_map(
+    host: &mut crate::units::uh_body::game::UhGame,
+    op: i32,
+    a: u64,
+    b: u64,
+    c: i64,
+    d: i64,
+    f: &mut [f32; 4],
+) -> Option<i64> {
     use crate::units::goal_spec::resolve;
     use crate::units::uh_body::*;
     Some(match op {
@@ -1975,20 +1910,19 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
         }
         EE_UNITS_UH_CLOSEST_TILE => {
             let point = [f[0], f[1], 0.0];
-            UH_POINT.set(point);
             let (tile, x, y) = (crate::host::game().ee_units_map_closest_tile)(0, point);
-            UH_XY.set([x, y]);
+            host.xy = [x, y];
             tile as i64
         }
-        EE_UNITS_UH_X => UH_XY.get()[0] as i64,
-        EE_UNITS_UH_Y => UH_XY.get()[1] as i64,
+        EE_UNITS_UH_X => host.xy[0] as i64,
+        EE_UNITS_UH_Y => host.xy[1] as i64,
         // `ComplexOf(a)->GetNearestFootprintTile(` node b's unit `, &x, &y)`
         EE_UNITS_UH_NEAREST_FOOTPRINT => {
             let mut xy = [c as i32, d as i32];
             let [x, y] = &mut xy;
-            let other = crate::world::map::tile_cursor::unit(b);
+            let other = b;
             crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(resolve(a as u32), other, x, y);
-            UH_XY.set(xy);
+            host.xy = xy;
             0
         }
         EE_UNITS_UH_NODE_CALAMITY_CLASS => {
@@ -2010,34 +1944,28 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
         EE_UNITS_UH_GROUND_POINT => {
             let input = [f[0], f[1], 0.0];
             let pt = (crate::host::game().ee_units_map_ground_point)(0, input);
-            UH_GROUND.set(pt);
+            host.ground = pt;
             0
         }
         EE_UNITS_UH_RESET_TRANSFORMATION => {
-            UH_TRANSFORMATION.set(ee_base::math::types::GeTransformation::default());
+            host.transform = ee_base::math::types::GeTransformation::default();
             0
         }
         EE_UNITS_UH_FACE_PI => {
-            UH_TRANSFORMATION.with(|t| {
-                let mut m = t.get();
-                m.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0.0, 0.0);
-                t.set(m);
-            });
+            let m = &mut host.transform;
+            m.set_orientation(ee_base::math::transform::RotationOrder::Ypr, std::f32::consts::PI, 0.0, 0.0);
             0
         }
         EE_UNITS_UH_POSITION_AT_GROUND => {
-            let pt = UH_GROUND.get();
-            UH_TRANSFORMATION.with(|t| {
-                let mut m = t.get();
-                m.m[0][3] = pt[0];
-                m.m[1][3] = pt[1];
-                m.m[2][3] = pt[2];
-                t.set(m);
-            });
+            let pt = host.ground;
+            let m = &mut host.transform;
+            m.m[0][3] = pt[0];
+            m.m[1][3] = pt[1];
+            m.m[2][3] = pt[2];
             0
         }
         EE_UNITS_UH_CREATE_AT => {
-            let m = UH_TRANSFORMATION.get();
+            let m = host.transform;
             crate::units::uck_dispatch::game::create_unit_at(class_at(c as usize), 0, Some(m.m), d as i32 as i64, 0)
         }
         EE_UNITS_UH_UPGRADE_CREATION_SOUND => {
@@ -2052,15 +1980,11 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
             (crate::host::game().ee_units_snd_play_sample)(b as u64, 0.0, 0.0, 1.0, true, false);
             0
         }
-        EE_UNITS_UH_RESET_POINT => {
-            UH_POINT.set([0.0; 3]);
-            0
-        }
         // player b's event at (c, d), text a
         EE_UNITS_UH_PLAYER_EVENT => add_event(b, c as i32, d as i32, NO_SOURCE, 2, a as i32 as i32),
         // calamity class b's `CanCastAt(ComplexOf(a), the point, c's low and high words, true, unit d or NULL)`
         EE_UNITS_UH_CAN_CAST_AT => {
-            let at = UH_POINT.get();
+            let at = [0.0; 3];
             let target = if d as u32 != 0xffff_ffff { resolve(d as u32) } else { 0 };
             i64::from((crate::host::game().ee_gamecpp_calamity_class_can_cast)(
                 [b, resolve(a as u32), target],
@@ -2121,9 +2045,9 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             crate::units::cu_fwd_view::release_unit_ref(a);
             Some(0)
         }
-        // the tile node a's mUnit != NULL && gUnitSetManager.Contains(its class's type, the ghost's mUnitSet)
-        crate::units::ghost_body::EE_UNITS_GHOST_NODE_IN_SET => {
-            let u = crate::world::map::tile_cursor::unit(a);
+        // the unit a != NULL && gUnitSetManager.Contains(its class's type, the ghost's mUnitSet)
+        crate::units::ghost_body::EE_UNITS_GHOST_UNIT_IN_SET => {
+            let u = a;
             let set = crate::units::obj_fields::with_ghost(ghost, |g| g.fields.mUnitSet).unwrap_or(0);
             let unit_type = with_unit_and_class(u, |_, _, cls| cls.map(|c| c.fields.mUnitType)).flatten();
             Some(i64::from(
@@ -2167,7 +2091,15 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
 
 /// The answer of `ee_units_ub_host`'s statement `op` (None: the C++ host answers it; EEFOFindNewTargetNearOldTarget.cpp):
 /// the unit utilities' statements whose callee is Rust (units round 21), each the original statement.
-pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(in crate::units) fn ub(
+    host: &mut crate::units::uu_body::game::Game,
+    op: i32,
+    a: u64,
+    b: u64,
+    c: i64,
+    d: i64,
+    f: &mut [f32; 4],
+) -> Option<i64> {
     use crate::units::uu_body::*;
     let player_of = |u: u64| crate::units::rec::unit_player_handle(u);
     let complex_of = |u: u64| crate::units::rec::complex_handle(u);
@@ -2271,35 +2203,29 @@ pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64, _e: i64, f: &mut [f32;
             0
         }
         EE_UNITS_UB_DIRECTION_SET => {
-            UB_DIRECTION.with(|d| d.set(ee_base::math::types::GeVector::new(f[0], f[1], f[2])));
+            host.direction = ee_base::math::types::GeVector::new(f[0], f[1], f[2]);
             0
         }
         EE_UNITS_UB_DIRECTION_NORMALIZE => {
-            UB_DIRECTION.with(|d| {
-                let mut v = d.get();
-                v.normalize();
-                d.set(v);
-            });
+            host.direction.normalize();
             0
         }
         EE_UNITS_UB_DIRECTION_SCALE => {
             let s = f[0];
-            let v = UB_DIRECTION.with(|d| d.get());
+            let v = host.direction;
             f[0] = v.x * s;
             f[1] = v.y * s;
             f[2] = v.z * s;
             0
         }
         EE_UNITS_UB_NEXT_WAYPOINT_POINT => {
-            let mut pt = UB_POINT.with(|p| p.get());
             if let Some((point, _)) = crate::units::waypoints::with_list(a, |w| w.path_start()).flatten() {
-                pt = point;
+                host.waypoint = point;
             }
-            UB_POINT.with(|p| p.set(pt));
             0
         }
         EE_UNITS_UB_HEIGHT_AT => {
-            let pt = UB_POINT.with(|p| p.get());
+            let pt = host.waypoint;
             i64::from(
                 crate::units::ucn_noted::ee_units_ucn_height_at(
                     crate::units::rec::unit_class_handle(a),

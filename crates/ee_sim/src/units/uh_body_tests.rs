@@ -31,6 +31,13 @@ impl Mock {
 }
 
 impl UhHost for Mock {
+    fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+        if tile == 60 {
+            vec![61, 63]
+        } else {
+            Vec::new()
+        }
+    }
     fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
         self.log.push((op, a, b, c, d));
         if let Some(v) = self.floats.get(&op) {
@@ -80,14 +87,13 @@ impl UhHost for Mock {
 #[test]
 fn the_town_patrol_point_is_the_routes_nearest() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UH_NEAREST_TOWN, 5, 0, 0, 40)
         .answer(EE_UNITS_UH_TOWN_PATROL_GROUP, 0, 40, 0, 41)
         .answer(EE_UNITS_UH_TILE_X, 5, 0, 0, 3)
         .answer(EE_UNITS_UH_TILE_Y, 5, 0, 0, 4)
         .answer(EE_UNITS_UH_OBJECT_ID, 0, 304, 0, 77);
-    assert_eq!(town_patrol_point(&mut h, 5), Some(77));
+    assert_eq!(town_patrol_point(&mut h, 5, 40), Some(77));
     let mut h = Mock::default();
-    assert_eq!(town_patrol_point(&mut h, 5), None);
+    assert_eq!(town_patrol_point(&mut h, 5, 0), None);
 }
 
 #[test]
@@ -122,14 +128,13 @@ fn a_point_off_the_map_goes_to_the_closest_tile() {
 fn a_blocking_building_moves_the_point_to_its_footprint() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UH_MAP_TILE, 0, 0, 4, 60)
-        .answer(EE_UNITS_UH_TILE_UNITS, 0, 60, 0, 61)
-        .answer(EE_UNITS_UH_NODE_BLOCKS, 3, 61, 0, 1)
+        .answer(EE_UNITS_UH_UNIT_BLOCKS, 3, 61, 0, 1)
         .answer(EE_UNITS_UH_X, 0, 0, 0, 6)
         .answer(EE_UNITS_UH_Y, 0, 0, 0, 7)
         .answer(EE_UNITS_UH_MAP_TILE, 0, 0, 6, 62)
         .float(EE_UNITS_UH_TILE_HEIGHT, 2.0);
     assert_eq!(path_to_point(&mut h, 3, 4.2, 5.9), (6.5, 7.5, 2.0));
-    assert!(h.asked(EE_UNITS_UH_NODE_NEXT).is_empty());
+    assert_eq!(h.asked(EE_UNITS_UH_UNIT_BLOCKS).len(), 1);
     let footprint = h.asked(EE_UNITS_UH_NEAREST_FOOTPRINT)[0];
     assert_eq!((footprint.3, footprint.4), (4, 5));
 }

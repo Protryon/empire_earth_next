@@ -45,6 +45,7 @@ pub(crate) fn view(s: &Storage, node: i32) -> EeAStarNodeView {
 }
 
 /// A goal's view (`EEAIAStarView`), as Rust function pointers over [`EeAStarWorldView`].
+#[derive(Debug)]
 pub struct EeAStarViewCallbacks {
     pub view: EeAStarWorldView,
     pub has_tile: fn(v: &EeAStarWorldView, x: i32, y: i32) -> bool,

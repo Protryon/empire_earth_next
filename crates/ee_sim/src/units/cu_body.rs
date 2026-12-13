@@ -354,12 +354,8 @@ pub const EE_UNITS_CU_LOCATION_X: i32 = 177;
 pub const EE_UNITS_CU_LOCATION_Y: i32 = 178;
 /// `gWorld.mMap->GetTile(b, c)`
 pub const EE_UNITS_CU_MAP_TILE: i32 = 179;
-/// tile `a`'s `mUnits`
-pub const EE_UNITS_CU_TILE_FIRST_NODE: i32 = 180;
-/// tile node `a`'s `mNext`
-pub const EE_UNITS_CU_NODE_NEXT: i32 = 181;
-/// tile node `a`'s `mUnit->GetComplexUnit()`
-pub const EE_UNITS_CU_NODE_COMPLEX: i32 = 182;
+/// unit `a`'s `GetComplexUnit()`
+pub const EE_UNITS_CU_UNIT_COMPLEX: i32 = 182;
 /// complex unit `a`'s `mIsCollidable`
 pub const EE_UNITS_CU_OTHER_COLLIDABLE: i32 = 183;
 /// complex unit `a`'s `mHitPoints`
@@ -410,8 +406,22 @@ const MINIMUM_FOOTPRINT: f32 = 1.0;
 
 /// The C++ statements of the bodies.
 pub trait CuHost {
+    /// The tile list in traversal order, detached before the first unit callback.
+    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
+        Vec::new()
+    }
+
     /// one statement (`EE_UNITS_CU_*`) on the complex unit `unit`
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
+
+    /// Detach the entire list before calling into a peer or releasing a reference.
+    #[cfg(not(test))]
+    fn take_contacts(&mut self, unit: u64) -> Vec<u64>;
+
+    #[cfg(test)]
+    fn take_contacts(&mut self, _unit: u64) -> Vec<u64> {
+        Vec::new()
+    }
 
     /// Test recorders only need the length. The game shuffles the borrowed slice directly.
     fn shuffle_tiles(&mut self, unit: u64, tiles: &mut [[i32; 2]]) {
@@ -1104,17 +1114,14 @@ pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
             if tile == 0 {
                 continue;
             }
-            let mut node = sa(h, EE_UNITS_CU_TILE_FIRST_NODE, unit, tile) as u64;
-            while node != 0 {
-                let other = sa(h, EE_UNITS_CU_NODE_COMPLEX, unit, node) as u64;
-                let next = |h: &mut H| sa(h, EE_UNITS_CU_NODE_NEXT, unit, node) as u64;
+            for handle in h.snapshot_units(tile) {
+                let other = sa(h, EE_UNITS_CU_UNIT_COMPLEX, unit, handle) as u64;
                 if other == 0
                     || other == unit
                     || sa(h, EE_UNITS_CU_OTHER_COLLIDABLE, unit, other) == 0
                     || sa(h, EE_UNITS_CU_OTHER_HIT_POINTS, unit, other) <= 0
                     || sa(h, EE_UNITS_CU_OTHER_IS_FOUNDATION, unit, other) != 0
                 {
-                    node = next(h);
                     continue;
                 }
                 let class = sa(h, EE_UNITS_CU_OTHER_CLASS, unit, other) as u64;
@@ -1128,7 +1135,6 @@ pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
                     sab(h, EE_UNITS_CU_ADD_CONTACT, unit, unit, other as i64);
                     sab(h, EE_UNITS_CU_ADD_CONTACT, unit, other, unit as i64);
                 }
-                node = next(h);
             }
         }
     }
@@ -1179,6 +1185,7 @@ pub mod game {
     #[derive(Default)]
     pub(crate) struct Game {
         swap: crate::units::cu_life::GraphicSwap,
+        geometry: crate::units::cu_more::Geometry,
     }
 
     impl crate::units::cu_cargo::CuCargoHost for Game {
@@ -1206,6 +1213,14 @@ pub mod game {
     use crate::units::cu_life::{EE_UNITS_CU_FANATICISM_PARAM, EE_UNITS_CU_FANATICISM_PERIOD};
 
     impl CuHost for Game {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        }
+
+        fn take_contacts(&mut self, unit: u64) -> Vec<u64> {
+            crate::units::rec::with_unit_mut(unit, crate::world::unit::Unit::take_contacts).unwrap_or_default()
+        }
+
         fn shuffle_tiles(&mut self, _unit: u64, tiles: &mut [[i32; 2]]) {
             crate::units::uu_direct::ai_random_shuffle(tiles, crate::units::uc_view::physics_random_range);
         }
@@ -1259,7 +1274,7 @@ pub mod game {
                 }
                 _ => {}
             }
-            if let Some(v) = crate::units::cu_fwd_view::cu_fwd(op, unit, a, b, c, f) {
+            if let Some(v) = crate::units::cu_fwd_view::cu_fwd(&mut self.geometry, op, unit, a, b, c, f) {
                 return v;
             }
             // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)

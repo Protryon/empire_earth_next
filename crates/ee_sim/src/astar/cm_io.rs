@@ -1079,25 +1079,33 @@ fn new_object(t: EeAStarCmTable) -> u64 {
     crate::astar::objects::new_object(t)
 }
 
-fn delete_object(_t: EeAStarCmTable, h: u64) {
-    crate::astar::objects::free_object(h);
+fn delete_objects(handles: &[u64]) {
+    if handles.iter().all(|&h| h == 0) {
+        return;
+    }
+    crate::astar::world_view::write_world(|world| {
+        let store = world.areas_mut();
+        for &h in handles {
+            if h != 0 {
+                store.free_by_handle(h);
+            }
+        }
+    });
 }
 
 /// Deletes table `t`'s objects and empties it (`DeleteVectorContents`).
 pub fn delete_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable) {
     let objects = std::mem::take(&mut r.tables_mut().tables[t as usize]);
-    for h in objects {
-        delete_object(t, h);
-    }
+    delete_objects(&objects);
 }
 
 /// A table resized to `n`, the objects past it deleted (`KeepTable`).
 fn keep_table(r: &mut EeAStarCmRecord, t: EeAStarCmTable, n: usize) {
-    let extra: Vec<u64> = r.tables().tables[t as usize].iter().skip(n).copied().collect();
-    for h in extra {
-        delete_object(t, h);
+    let table = &mut r.tables_mut().tables[t as usize];
+    if let Some(extra) = table.get(n..) {
+        delete_objects(extra);
     }
-    r.tables_mut().tables[t as usize].resize(n, 0);
+    table.resize(n, 0);
 }
 
 /// `ReadTable`: entries present or not; new objects, or with `keep` the table's own where it has one.
@@ -1112,7 +1120,7 @@ fn read_table(i: &mut In, r: &mut EeAStarCmRecord, t: EeAStarCmTable, keep: bool
         let present = i.flag()?;
         if !present {
             let old = std::mem::take(&mut r.tables_mut().tables[t as usize][k]);
-            delete_object(t, old);
+            delete_objects(&[old]);
             continue;
         }
         if r.tables().tables[t as usize][k] == 0 {
@@ -1250,7 +1258,7 @@ pub fn read_regions(r: &mut EeAStarCmRecord, bytes: &[u8]) -> Option<Loaded> {
     for k in 0..n {
         if !i.flag()? {
             let old = std::mem::take(&mut r.tables_mut().tables[EeAStarCmTable::Continents as usize][k]);
-            delete_object(EeAStarCmTable::Continents, old);
+            delete_objects(&[old]);
             continue;
         }
         if r.tables().tables[EeAStarCmTable::Continents as usize][k] == 0 {

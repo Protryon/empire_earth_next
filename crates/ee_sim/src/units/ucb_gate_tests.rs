@@ -135,9 +135,7 @@ fn the_middle_wall_of_the_one_fitting_direction_is_highlighted() {
 fn the_gate_wall_is_the_first_tinted_wall_on_the_tile() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UCB_MAP_TILE, 5)
-        .answer(EE_UNITS_UCB_TILE_NODES, 6)
-        .sequence(EE_UNITS_UCB_GATE_NODE_UNIT, &[0, 8])
-        .sequence(EE_UNITS_UCB_GATE_NODE_NEXT, &[7, 0])
+        .units_at(5, &[0, 8])
         .answer(EE_UNITS_UCB_TINTED_WALL, 1)
         .answer(EE_UNITS_UCB_GATE_DIRECTION_OF, 3);
     assert_eq!(find_gate_wall(&mut h, [1, 2]), Some(3));
@@ -150,8 +148,7 @@ fn the_nearest_target_building_is_found_ring_by_ring() {
         .answer(EE_UNITS_UCB_TILES_VEC, 90)
         .sequence(EE_UNITS_UCB_TILES_SIZE, &[0, 1])
         .answer(EE_UNITS_UCB_MAP_TILE, 5)
-        .answer(EE_UNITS_UCB_TILE_NODES, 6)
-        .answer(EE_UNITS_UCB_GATE_NODE_UNIT, 8)
+        .units_at(5, &[8])
         .answer(EE_UNITS_UCB_TARGET_BUILDING, 1);
     assert_eq!(nearest_target_building(&mut h, 1, 2), 8);
     assert_eq!(h.args(EE_UNITS_UCB_RING).iter().map(|e| e.2).collect::<Vec<_>>(), [1, 2]);

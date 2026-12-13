@@ -496,6 +496,15 @@ fn unit_id(u: usize) -> u32 {
     }
 }
 
+/// Resolve contacts in prepend order under the same arena borrow as the other unit references.
+fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee_sim::world::unit::Unit) {
+    use std::fmt::Write;
+    for &handle in unit.contacts() {
+        let id = units.get_by_handle(handle).map_or(0, |other| other.rts.mUnitID);
+        write!(s, "{id},").unwrap();
+    }
+}
+
 fn dump_unit(o: &mut Out, u: usize) {
     let player = h(O::DmUnitPlayerId, u, &[]);
     let mut s = format!(
@@ -563,15 +572,11 @@ fn dump_unit(o: &mut Out, u: usize) {
     }
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
     s.push_str("\n  refs contacts=");
-    let mut n = h(O::DmCxContactHead, x, &[]) as usize;
-    while n != 0 {
-        s.push_str(&format!("{},", lu(h(O::DmNodeUnitId, n, &[]))));
-        n = h(O::DmNodeNext, n, &[]) as usize;
-    }
     let ae = h(O::DmCxAeCount, x, &[]);
     let affecting = h(O::DmCxAffectingCount, x, &[]);
     let (attacker_h, owner_h, holder_h) = crate::gamecpp::records::with_units(|units| {
         units.get_by_handle(x as u64).map_or((0, 0, 0), |u| {
+            append_contacts(&mut s, units, u);
             (
                 units.handle_of_opt(u.complex.mLastAttacker) as usize,
                 units.handle_of_opt(u.complex.mOwner) as usize,
@@ -681,6 +686,24 @@ fn dump_regions(o: &mut Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn contact_dump_keeps_order_unsigned_ids_and_missing_references() {
+        use ee_sim::world::unit::{Unit, Units};
+        let mut units = Units::new();
+        let mut target = Box::new(Unit::new(true));
+        target.rts.mUnitID = u32::MAX;
+        let (_, handle) = units.insert(target, false);
+        let mut source = Unit::new(true);
+        let mut line = String::new();
+        append_contacts(&mut line, &units, &source);
+        assert!(line.is_empty());
+        for other in [0, handle, 1, handle] {
+            source.add_contact_head(other);
+        }
+        append_contacts(&mut line, &units, &source);
+        assert_eq!(line, "4294967295,0,4294967295,0,");
+    }
 
     #[test]
     fn hexf_is_the_ucrt_form() {

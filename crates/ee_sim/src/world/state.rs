@@ -113,8 +113,13 @@ pub struct World {
     pub(crate) path_waits: crate::astar::request::Waits,
     /// Graph machines keyed by path manager request handles.
     pub(crate) graph_searches: crate::astar::graph_search::Searches,
-    /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
-    pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
+    /// Tile searches, their shared bounded machine, and active modifier handles.
+    pub(crate) tile_searches: crate::astar::path_search::Searches,
+    pub(crate) path_modifiers: crate::astar::modifier_obj::Registry,
+    pub(crate) reported_missing_path_unit: bool,
+    pub(crate) path_manager: Option<crate::astar::pm::Installed>,
+    /// Non-owning registration. The engine owns the record for its entire lifetime.
+    pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
     /// Capture only the outermost continent query. Its record is owned by the query.
@@ -132,10 +137,8 @@ pub struct World {
     /// Unit plain-state store (moved from `units::store::STORE`).
     pub(crate) unit_store: crate::units::store::Store,
     pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
-    /// Shadowed live units during world reload/clear (moved from `units::ffi::SHADOWED`).
-    pub(crate) unit_shadowed: Vec<(u32, usize)>,
-    /// Invalidated but still-referenced units (moved from `units::ffi::DYING`).
-    pub(crate) unit_dying: Vec<(u32, usize)>,
+    /// Live and deferred unit IDs, including overlapping generations during reload.
+    pub(crate) unit_ids: crate::units::ffi::UnitIds,
     /// Test-only unit sweep scratch point (moved from `units::unit_sweep::POINT`).
     pub(crate) sweep_point: [f32; 4],
     /// Test-only unit sweep producer unit ids per player (moved from `units::unit_sweep::PRODUCERS`).
@@ -226,7 +229,11 @@ impl Default for World {
             path_requests: Arena::new(),
             path_waits: Default::default(),
             graph_searches: Default::default(),
-            choke_grids: None,
+            tile_searches: Default::default(),
+            path_modifiers: Default::default(),
+            reported_missing_path_unit: false,
+            path_manager: None,
+            continent_record: Default::default(),
             cm_loaded_regions: Vec::new(),
             cm_capturing: false,
             search_runs: Vec::new(),
@@ -236,8 +243,7 @@ impl Default for World {
             unit_players: crate::units::players::Players::new(),
             unit_store: crate::units::store::Store::new(),
             unit_diagnostics: Default::default(),
-            unit_shadowed: Vec::new(),
-            unit_dying: Vec::new(),
+            unit_ids: Default::default(),
             sweep_point: [0.0; 4],
             sweep_producers: Vec::new(),
             pending_towns: None,
@@ -287,6 +293,7 @@ impl World {
         self.groups.clear();
         self.patrol_groups.clear();
         let _ = self.units.drain_all();
+        self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();

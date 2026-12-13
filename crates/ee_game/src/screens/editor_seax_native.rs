@@ -321,11 +321,6 @@ pub(crate) fn native(
         }
         // the map's tiles and their unit lists
         SEA_TILE => (tile(i(0), i(1)) != 0) as isize,
-        EE_SCREENS_SEAX_TILE_FIRST_NODE => {
-            editor_tile_at(i(0), i(1), |tile| ee_sim::world::map::tile_cursor::first(tile) as isize).unwrap_or(0)
-        }
-        EE_SCREENS_SEAX_NODE_NEXT => ee_sim::world::map::tile_cursor::next(p as u64) as isize,
-        EE_SCREENS_SEAX_NODE_UNIT => ee_sim::world::map::tile_cursor::unit(p as u64) as isize,
         EE_SCREENS_SEAX_TILE_HEIGHT => {
             let Some(z) = editor_tile_at(i(0), i(1), |tile| tile.height()) else { return Some(0) };
             f[0] = z;

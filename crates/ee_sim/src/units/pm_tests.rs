@@ -48,6 +48,7 @@ struct World {
     draws: u32,
     notes: Vec<(u32, u32, usize)>,
     trampled: Vec<(u64, u64)>,
+    gate_walk: Option<(u64, Vec<u64>)>,
     routed: Vec<u64>,
     tick: EeUnitsPmTick,
 }
@@ -340,30 +341,19 @@ impl PmHost for World {
     fn trample(&mut self, obj: u64, other: u64) {
         self.trampled.push((obj, other));
     }
-    fn contact_first(&mut self, obj: u64) -> u64 {
-        // a node is (unit << 8) + index + 1
-        if self.u(obj).contacts.is_empty() {
-            0
-        } else {
-            (obj << 8) + 1
-        }
-    }
-    fn contact_next(&mut self, node: u64) -> u64 {
-        let (obj, i) = (node >> 8, (node & 0xff) as usize);
-        if i < self.u(obj).contacts.len() {
-            node + 1
-        } else {
-            0
-        }
-    }
-    fn contact_unit(&mut self, node: u64) -> u64 {
-        let (obj, i) = (node >> 8, (node & 0xff) as usize);
-        self.u(obj).contacts[i - 1]
+    fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
+        self.u(obj).contacts.clone()
     }
     fn contact_count(&mut self, obj: u64) -> i32 {
         self.u(obj).contacts.len() as i32
     }
-    fn contact_gate(&mut self, _obj: u64) -> i32 {
+    fn contact_gate(&mut self, obj: u64) -> i32 {
+        if let Some((source, visited)) = &mut self.gate_walk {
+            visited.push(obj);
+            let source = *source;
+            self.u(source).contacts.clear();
+            return 2;
+        }
         0
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
@@ -377,25 +367,8 @@ impl PmHost for World {
         let (x, y) = key_tile(tile);
         EeUnitsPmTile { terrain_type: self.tiles.get(&(x, y)).map(|t| t.0).unwrap_or(0), ai_value: 0, height: 0.0 }
     }
-    fn tile_unit_first(&mut self, tile: u64) -> u64 {
-        let (x, y) = key_tile(tile);
-        if self.tiles[&(x, y)].1.is_empty() {
-            0
-        } else {
-            (tile << 8) + 1
-        }
-    }
-    fn tile_unit_next(&mut self, node: u64) -> u64 {
-        let (x, y) = key_tile(node >> 8);
-        if ((node & 0xff) as usize) < self.tiles[&(x, y)].1.len() {
-            node + 1
-        } else {
-            0
-        }
-    }
-    fn tile_unit(&mut self, node: u64) -> u64 {
-        let (x, y) = key_tile(node >> 8);
-        self.tiles[&(x, y)].1[(node & 0xff) as usize - 1]
+    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
+        self.tiles[&key_tile(tile)].1.clone()
     }
     fn is_edge_tile(&mut self, _x: i32, _y: i32) -> bool {
         false
@@ -785,4 +758,18 @@ fn follow_carrier_places_the_plane_along_the_deck() {
     w.u(carrier).tags = None;
     crate::units::pm_air::follow_carrier(&mut w.ctx(), u);
     assert_eq!(w.routed.len(), 1);
+}
+
+#[test]
+fn collision_walk_keeps_its_snapshot_when_a_gate_clears_the_list() {
+    let mut w = World::new();
+    let source = w.add(ident(), 1.0);
+    let a = w.add(ident(), 1.0);
+    let b = w.add(ident(), 1.0);
+    w.u(source).contacts = vec![b, a, b];
+    w.gate_walk = Some((source, Vec::new()));
+    let view = w.view_of(source);
+    collide_base(&mut w.ctx(), Kind::Land, view);
+    assert!(w.u(source).contacts.is_empty());
+    assert_eq!(w.gate_walk.unwrap().1, [b, a, b]);
 }

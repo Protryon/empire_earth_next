@@ -125,15 +125,6 @@ pub(crate) fn unit_class(unit: P) -> P {
     { UnitView::of(&t, unit as u64) }.and_then(|u| u.class()).map_or(0, |k| k.handle() as P)
 }
 
-/// A tile's unit cursor's current unit and next cursor (snapshot cursor over `Tile::units`).
-pub(crate) fn node_unit(node: P) -> P {
-    ee_sim::world::map::tile_cursor::unit(node as u64) as P
-}
-
-pub(crate) fn node_next(node: P) -> P {
-    ee_sim::world::map::tile_cursor::next(node as u64) as P
-}
-
 /// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
 pub(crate) fn rts_create(m: P, width: i32, height: i32, players: u32, create_tiles: bool) {
     crate::rts::map::create(map_mut(m), width, height, players, create_tiles);
@@ -171,12 +162,14 @@ pub(crate) fn tile_visibility(t: P, player: usize) -> u32 {
     { ee_sim::world::view::TileView::of(&r, t as u64) }.map_or(0, |k| k.visibility(player) as u32)
 }
 
-/// `tile->mUnits`: snapshot cursor over the tile's unit list (0: empty).
-pub(crate) fn tile_first_node(t: P) -> P {
-    if t == 0 {
-        return 0;
-    }
-    ee_sim::world::map::tile_cursor::first(tile_ref(t)) as P
+/// Snapshot before processing a unit, which can itself update the tile list.
+pub(crate) fn tile_units(tile: P) -> impl Iterator<Item = P> {
+    let handles = if tile == 0 { Vec::new() } else { tile_ref(tile).unit_snapshot() };
+    handles.into_iter().map(|unit| unit as P)
+}
+
+pub(crate) fn tile_has_units(tile: P) -> bool {
+    tile != 0 && !tile_ref(tile).is_units_empty()
 }
 
 /// `tile->mTerrainType`.

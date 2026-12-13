@@ -4,7 +4,7 @@
 //! the ghost test, the garrison's rally load, the load goals, the transport filter, the research node and the cheat's
 //! units. Every C++ statement of the originals is one `EE_UNITS_UH_*` case of `ee_units_uh_host` (EEUnitHost.cpp),
 //! asked in the original's order; units are ids (resolved through the registry by the statement), other objects
-//! handles. The lists the originals made as locals are the host's file statics, cleared where they were declared.
+//! handles. Each invocation owns its working tile, placement and farm search state.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -17,8 +17,6 @@ use crate::units::host::{
 // ---- the statements (`ee_units_uh_host`'s `op`; `a` an id or object, `b` an object, `c`, `d` values, `f` floats)
 /// `f[0] = gWorld.GetMap()->GetHeight(GE3DPoint(f[0], f[1], 0))`
 pub const EE_UNITS_UH_MAP_HEIGHT: i32 = 1;
-/// unit `a`'s `FindNearestTown()`
-pub const EE_UNITS_UH_NEAREST_TOWN: i32 = 2;
 /// town `b`'s `mPatrolGroup`
 pub const EE_UNITS_UH_TOWN_PATROL_GROUP: i32 = 3;
 /// unit `a`'s `GetTileX()`, `GetTileY()`
@@ -55,12 +53,8 @@ pub const EE_UNITS_UH_CLOSEST_TILE: i32 = 19;
 /// the shared x, y
 pub const EE_UNITS_UH_X: i32 = 20;
 pub const EE_UNITS_UH_Y: i32 = 21;
-/// tile `b`'s `mUnits`
-pub const EE_UNITS_UH_TILE_UNITS: i32 = 22;
-/// tile node `b`'s `mNext`
-pub const EE_UNITS_UH_NODE_NEXT: i32 = 23;
-/// tile node `b`'s unit is a building unit `a` cannot pass
-pub const EE_UNITS_UH_NODE_BLOCKS: i32 = 24;
+/// unit `b` is a building unit `a` cannot pass
+pub const EE_UNITS_UH_UNIT_BLOCKS: i32 = 24;
 /// `ComplexOf(a)->GetNearestFootprintTile(` node `b`'s unit`, &(` x `= c), &(` y `= d))`
 pub const EE_UNITS_UH_NEAREST_FOOTPRINT: i32 = 25;
 /// `f[0] = ` tile `b`'s `mHeight`
@@ -95,8 +89,6 @@ pub const EE_UNITS_UH_CLASS_ENUM: i32 = 49;
 pub const EE_UNITS_UH_CAST_BY_ALL: i32 = 50;
 /// calamity class `b`'s `CanCastAt(ComplexOf(a), ` the point`, ` c's low and high words`, true, ` unit d or NULL`)`
 pub const EE_UNITS_UH_CAN_CAST_AT: i32 = 51;
-/// the point `= GE3DPoint()`
-pub const EE_UNITS_UH_RESET_POINT: i32 = 52;
 /// active group `a`'s `SplitCalamityCasters(` class `b, ` node `c, ` unit d or NULL`)`
 pub const EE_UNITS_UH_SPLIT_CASTERS: i32 = 53;
 /// `UnitOf(a) != NULL ? UnitOf(a)->mTile : NULL`
@@ -183,6 +175,11 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
 /// The C++ statements and the Rust the bodies call.
 pub trait UhHost {
+    /// The tile list in traversal order, detached before the first unit callback.
+    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
+        Vec::new()
+    }
+
     /// one statement (`EE_UNITS_UH_*`)
     fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64;
     /// `ee_units_pg_nearest(group, x, y)`
@@ -273,10 +270,8 @@ pub fn map_height<H: UhHost + ?Sized>(h: &mut H, x: f32, y: f32) -> f32 {
     qf(h, EE_UNITS_UH_MAP_HEIGHT, 0, 0, [x, y, 0.0, 0.0])
 }
 
-/// `ee_units_host_town_patrol_point`: the unit's nearest town; when it has a patrol group, that group's point
-/// nearest to the unit's tile (its id, or none).
-pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32) -> Option<u32> {
-    let site = qa(h, EE_UNITS_UH_NEAREST_TOWN, id(unit)) as u64;
+/// The nearest town's patrol point nearest to the unit's tile, if it has a patrol group.
+pub fn town_patrol_point<H: UhHost + ?Sized>(h: &mut H, unit: u32, site: u64) -> Option<u32> {
     if site == 0 || qb(h, EE_UNITS_UH_TOWN_PATROL_GROUP, site) == 0 {
         return None;
     }
@@ -350,10 +345,9 @@ pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) 
         px = tx as f32 + 0.5;
         py = ty as f32 + 0.5;
     }
-    let mut node = qb(h, EE_UNITS_UH_TILE_UNITS, tile) as u64;
-    while node != 0 {
-        if q(h, EE_UNITS_UH_NODE_BLOCKS, id(first), node, 0, 0) != 0 {
-            q(h, EE_UNITS_UH_NEAREST_FOOTPRINT, id(first), node, i64::from(tx), i64::from(ty));
+    for unit in h.snapshot_units(tile) {
+        if q(h, EE_UNITS_UH_UNIT_BLOCKS, id(first), unit, 0, 0) != 0 {
+            q(h, EE_UNITS_UH_NEAREST_FOOTPRINT, id(first), unit, i64::from(tx), i64::from(ty));
             tx = q(h, EE_UNITS_UH_X, 0, 0, 0, 0) as i32;
             ty = q(h, EE_UNITS_UH_Y, 0, 0, 0, 0) as i32;
             tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
@@ -366,7 +360,6 @@ pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) 
             ty = py as i32;
             tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
         }
-        node = qb(h, EE_UNITS_UH_NODE_NEXT, node) as u64;
     }
     let height = qf(h, EE_UNITS_UH_TILE_HEIGHT, 0, tile, [0.0; 4]);
     (px, py, if height >= 0.0 { height } else { 0.0 })
@@ -480,7 +473,6 @@ pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) 
 
 /// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
 pub fn calamity_can_cast_at<H: UhHost + ?Sized>(h: &mut H, class: u64, unit: u32, x: i32, y: i32, target: u32) -> i64 {
-    q(h, EE_UNITS_UH_RESET_POINT, 0, 0, 0, 0);
     let xy = i64::from(x as u32) | i64::from(y as u32) << 32;
     q(h, EE_UNITS_UH_CAN_CAST_AT, id(unit), class, xy, i64::from(target))
 }
@@ -641,9 +633,20 @@ pub(crate) mod game {
     use super::*;
 
     /// The game's: `ee_units_uh_host` and the Rust patrol groups and unit utilities.
-    pub(crate) struct UhGame;
+    #[derive(Default)]
+    pub(crate) struct UhGame {
+        pub(in crate::units) ground: [f32; 3],
+        pub(in crate::units) transform: ee_base::math::types::GeTransformation,
+        pub(in crate::units) xy: [i32; 2],
+        pub(in crate::units) load_tile: [i32; 2],
+        pub(in crate::units) ring: i32,
+    }
 
     impl UhHost for UhGame {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        }
+
         fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::uh(op, a, b, c) {
                 return v;
@@ -654,10 +657,10 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::cu_view::uh_view(op, a, b, c, d, f) {
                     return v;
                 }
-                if let Some(v) = crate::units::grp_fwd_view::uh_fwd(op, a, b, c, d) {
+                if let Some(v) = crate::units::grp_fwd_view::uh_fwd(self, op, a, b, c, d) {
                     return v;
                 }
-                if let Some(v) = crate::units::host_fwd::uh_map(op, a, b, c, d, f) {
+                if let Some(v) = crate::units::host_fwd::uh_map(self, op, a, b, c, d, f) {
                     return v;
                 }
                 (crate::host::game().ee_units_uh_host)(op, a, b, c, d)

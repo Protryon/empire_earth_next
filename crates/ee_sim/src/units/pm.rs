@@ -276,10 +276,8 @@ pub trait PmHost {
     fn friendly(&mut self, obj: u64, other: u64) -> bool;
     /// the trample's damage: `EECombatComputeDamage(kDamageTrample, ...)` and `TakeHit`
     fn trample(&mut self, obj: u64, other: u64);
-    /// `mContacts`: its head node, a node's next and unit, its count
-    fn contact_first(&mut self, obj: u64) -> u64;
-    fn contact_next(&mut self, node: u64) -> u64;
-    fn contact_unit(&mut self, node: u64) -> u64;
+    /// Contact handles in prepend order, detached from the world before collision callbacks.
+    fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
     fn contact_count(&mut self, obj: u64) -> i32;
     /// 0: not a gate, 1: a gate the unit collides with, 2: a closed gate (`EEUCGate` and command not 0x3a99)
     fn contact_gate(&mut self, obj: u64) -> i32;
@@ -287,9 +285,7 @@ pub trait PmHost {
     fn tile(&mut self, x: i32, y: i32) -> u64;
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile;
     /// a tile's `mUnits`: its head node, a node's next and `EEUnit*`
-    fn tile_unit_first(&mut self, tile: u64) -> u64;
-    fn tile_unit_next(&mut self, node: u64) -> u64;
-    fn tile_unit(&mut self, node: u64) -> u64;
+    fn tile_units(&mut self, tile: u64) -> Vec<u64>;
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
     /// the class's `CanMoveOnTerrain(unit, terrain)`
     fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool;
@@ -1205,9 +1201,7 @@ pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// else `Push`) until one is handled; closed gates and citizens working elsewhere skipped.
 pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let speed = rd!(c, u, mCollisionRadius);
-    let mut node = c.h.contact_first(u.obj);
-    while node != 0 {
-        let other = c.h.contact_unit(node);
+    for other in c.h.contact_snapshot(u.obj) {
         let o = c.h.view(other);
         // each contact is judged on its own
         let mut collides = true;
@@ -1229,10 +1223,7 @@ pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
             }
         }
         match c.h.contact_gate(other) {
-            2 => {
-                node = c.h.contact_next(node);
-                continue;
-            }
+            2 => continue,
             1 => collides = true,
             _ => {}
         }
@@ -1245,7 +1236,6 @@ pub(crate) fn collide_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
                 return;
             }
         }
-        node = c.h.contact_next(node);
     }
 }
 

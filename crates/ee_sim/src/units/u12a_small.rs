@@ -5,6 +5,7 @@
 //! `EE_UNITS_CU_T_*` below) asked in the original's order; and the bodies that only read or write the unit's
 //! records or its location: `ClearGarrison`, `ClearCollisionState`, the squared distances.
 
+use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::{
     CuHost, EE_UNITS_CU_CLEAR_HOLDER_FIELD, EE_UNITS_CU_DEREFERENCE, EE_UNITS_CU_HOLDER, EE_UNITS_CU_OWNER,
 };
@@ -50,12 +51,8 @@ pub const EE_UNITS_CU_T_WEAPON_TAG: i32 = 12013;
 pub const EE_UNITS_CU_T_IN_REACH: i32 = 12014;
 /// `EECombatCaptureHostRead(EE_COMBAT_HR_IN_REACH, this, a, b != 0, c, mWeaponTagPoint)` (TEST ONLY: CBQR)
 pub const EE_UNITS_CU_T_CAPTURE_IN_REACH: i32 = 12015;
-/// `ee_combat_host_read_enter(0)`: whether this is the outermost host read
-pub const EE_UNITS_CU_T_READ_ENTER: i32 = 12016;
 /// `UList<EEComplexUnit*>::sNodePool.DumpStats(false)`; no unit
 pub const EE_UNITS_CU_T_NODE_POOL_DUMP_STATS: i32 = 12017;
-/// `ee_combat_host_read_leave(0)`
-pub const EE_UNITS_CU_T_READ_LEAVE: i32 = 12017;
 /// `mOwner = (EEComplexUnit*)a`
 pub const EE_UNITS_CU_T_SET_OWNER_FIELD: i32 = 12018;
 
@@ -141,14 +138,12 @@ pub fn report_leaking<H: CuHost + ?Sized>(h: &mut H) {
 
 /// `IsInReach(target)`: the combat reach inside a host-read scope; the outermost read is recorded with the weapon
 /// tag point before and after.
-pub fn is_in_reach<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let outer = q(h, EE_UNITS_CU_T_READ_ENTER, unit, 0, 0, 0) != 0;
+pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, unit: u64, target: u64) -> bool {
     let tag_before = q(h, EE_UNITS_CU_T_WEAPON_TAG, unit, 0, 0, 0);
     let reach = q(h, EE_UNITS_CU_T_IN_REACH, unit, target, 0, 0) != 0;
-    if outer {
+    if !scope.query {
         q(h, EE_UNITS_CU_T_CAPTURE_IN_REACH, unit, target, i64::from(reach), tag_before);
     }
-    q(h, EE_UNITS_CU_T_READ_LEAVE, unit, 0, 0, 0);
     reach
 }
 
@@ -250,7 +245,7 @@ pub fn run<H: CuHost + ?Sized>(
         EE_UNITS_CU_T_DO_SET_POOL_SIZE => return i64::from(set_pool_size(h, b as u32, c as u32)),
         EE_UNITS_CU_T_DO_RELEASE_POOL => release_pool(h),
         EE_UNITS_CU_T_DO_REPORT_LEAKING => report_leaking(h),
-        EE_UNITS_CU_T_DO_IS_IN_REACH => return i64::from(is_in_reach(h, unit, a)),
+        EE_UNITS_CU_T_DO_IS_IN_REACH => return i64::from(is_in_reach(CaptureScope::default(), h, unit, a)),
         EE_UNITS_CU_T_DO_SET_OWNER => set_owner(h, unit, a),
         EE_UNITS_CU_T_DO_CLEAR_HOLDER => clear_holder(h, unit),
         EE_UNITS_CU_T_DO_HAS_EFFECT => return i64::from(has_effect(h, unit, b)),
@@ -444,28 +439,14 @@ mod tests {
 
     #[test]
     fn the_reach_is_recorded_only_by_the_outermost_read() {
-        let mut r = Rec {
-            answers: vec![(EE_UNITS_CU_T_READ_ENTER, 1), (EE_UNITS_CU_T_WEAPON_TAG, 3), (EE_UNITS_CU_T_IN_REACH, 1)],
-            ..Default::default()
-        };
-        assert!(is_in_reach(&mut r, 1, 9));
-        assert_eq!(
-            ops(&r),
-            [
-                EE_UNITS_CU_T_READ_ENTER,
-                EE_UNITS_CU_T_WEAPON_TAG,
-                EE_UNITS_CU_T_IN_REACH,
-                EE_UNITS_CU_T_CAPTURE_IN_REACH,
-                EE_UNITS_CU_T_READ_LEAVE
-            ]
-        );
-        assert_eq!(r.log[3], (EE_UNITS_CU_T_CAPTURE_IN_REACH, 1, 9, 1, 3, [0.0; 3]));
+        let mut r =
+            Rec { answers: vec![(EE_UNITS_CU_T_WEAPON_TAG, 3), (EE_UNITS_CU_T_IN_REACH, 1)], ..Default::default() };
+        assert!(is_in_reach(CaptureScope::default(), &mut r, 1, 9));
+        assert_eq!(ops(&r), [EE_UNITS_CU_T_WEAPON_TAG, EE_UNITS_CU_T_IN_REACH, EE_UNITS_CU_T_CAPTURE_IN_REACH,]);
+        assert_eq!(r.log[2], (EE_UNITS_CU_T_CAPTURE_IN_REACH, 1, 9, 1, 3, [0.0; 3]));
         let mut r = Rec::default();
-        assert!(!is_in_reach(&mut r, 1, 9));
-        assert_eq!(
-            ops(&r),
-            [EE_UNITS_CU_T_READ_ENTER, EE_UNITS_CU_T_WEAPON_TAG, EE_UNITS_CU_T_IN_REACH, EE_UNITS_CU_T_READ_LEAVE]
-        );
+        assert!(!is_in_reach(CaptureScope::default().in_query(), &mut r, 1, 9));
+        assert_eq!(ops(&r), [EE_UNITS_CU_T_WEAPON_TAG, EE_UNITS_CU_T_IN_REACH]);
     }
 
     #[test]

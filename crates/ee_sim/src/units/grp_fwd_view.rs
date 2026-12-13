@@ -71,14 +71,8 @@ pub(crate) fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
     })
 }
 
-thread_local! {
-    /// The unit bodies' shared locals (EEUnitAI.cpp's `sUhTile`, `sUhRing` until units round 21).
-    static UH_TILE: std::cell::Cell<[i32; 2]> = const { std::cell::Cell::new([0; 2]) };
-    static UH_RING: std::cell::Cell<i32> = const { std::cell::Cell::new(0) };
-}
-
 /// The answer of the unit bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
-pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
+pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
     use crate::units::cu_body::game::ee_units_cu_body;
     let p = |h: u64| h as usize as *mut c_void;
     // `UnitOf(a)` / `ComplexOf(a)` (the registry's unit of the id a; None for none)
@@ -87,9 +81,6 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
         u => Some(u),
     };
     Some(match op {
-        EE_UNITS_UH_NEAREST_TOWN => {
-            ee_units_cu_body(crate::units::cu_world::EE_UNITS_CU_DO_FIND_NEAREST_TOWN, p(id()?), 0, 0, 0)
-        }
         EE_UNITS_UH_START_ACTION => start_action(complex_of(id()?), c),
         EE_UNITS_UH_ACTION_CHANGED => {
             let complex = complex_of(id()?);
@@ -234,7 +225,7 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             let arg = u64::from(crate::units::goal_obj::goal_b1c(b));
             crate::units::goal_obj::ee_units_goal_call(rust_goal::EE_UNITS_GOAL_CLONE, g, 0, arg, null_mut())
         }
-        // goal `b`'s `GetLoadUnitTile()` into the shared tile, read by TILE_POINT_X and _Y
+        // goal `b`'s `GetLoadUnitTile()` into the current call's tile, read by TILE_POINT_X and _Y
         EE_UNITS_UH_LOAD_UNIT_TILE => {
             let field = |i| {
                 crate::units::goal_calls::ee_units_goal_field(
@@ -243,21 +234,18 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
                     i,
                 )
             };
-            UH_TILE.set([field(2) as i32, field(3) as i32]);
+            host.load_tile = [field(2) as i32, field(3) as i32];
             0
         }
-        EE_UNITS_UH_TILE_POINT_X => UH_TILE.get()[0] as i64,
-        EE_UNITS_UH_TILE_POINT_Y => UH_TILE.get()[1] as i64,
+        EE_UNITS_UH_TILE_POINT_X => host.load_tile[0] as i64,
+        EE_UNITS_UH_TILE_POINT_Y => host.load_tile[1] as i64,
         // `EEFindFreeFarm(b, 1, &ring)` from ring 1
         EE_UNITS_UH_RESET_RING => {
-            UH_RING.set(1);
+            host.ring = 1;
             0
         }
         EE_UNITS_UH_FIND_FREE_FARM => {
-            let mut ring = UH_RING.get();
-            let farm = crate::units::uu_adapt::ee_units_uu_find_free_farm_at(b, true, &mut ring);
-            UH_RING.set(ring);
-            farm as i64
+            crate::units::uu_adapt::ee_units_uu_find_free_farm_at(b, true, &mut host.ring) as i64
         }
         // `EEMakeBuilding(player a, type b, c, d)`
         EE_UNITS_UH_MAKE_BUILDING => {
@@ -284,9 +272,9 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             };
             crate::units::goal_obj::ee_units_goal_call(what, b as usize as *const _, 0, 0, std::ptr::null_mut())
         }
-        // units round 21 (fork E): node `b`'s unit blocks unit `a`: wider than a tile and not passable by it
-        EE_UNITS_UH_NODE_BLOCKS => {
-            let unit = crate::world::map::tile_cursor::unit(b);
+        // units round 21 (fork E): unit `b` blocks unit `a`: wider than a tile and not passable by it
+        EE_UNITS_UH_UNIT_BLOCKS => {
+            let unit = b;
             if crate::units::rec::with_unit_class(unit, |_, cls| cls.fields.mTileSize).unwrap_or(0) <= 1 {
                 0
             } else {

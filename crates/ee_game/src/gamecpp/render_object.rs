@@ -1084,15 +1084,7 @@ fn fill_object(unit: P, out: P, map: i64, info: &mut FrameInfo) {
 
 /// GetTileHasTree: whether any unit on a tile is a map object (its class has mIsTree).
 fn tile_has_tree(tile: P) -> bool {
-    let mut result = false;
-    if tile != 0 {
-        let mut node = super::map::tile_first_node(tile);
-        while node != 0 && !result {
-            result = super::unit_class_of(super::map::node_unit(node)).mIsTree;
-            node = super::map::node_next(node);
-        }
-    }
-    result
+    super::map::tile_units(tile).any(|unit| super::unit_class_of(unit).mIsTree)
 }
 
 /// EERenderObject::FillDoppelgangerObject: a render object for a remembered map object on a tile the current player
@@ -1464,9 +1456,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
             if !super::map::tile_visible_to(tile, player) && !free_camera {
                 continue;
             }
-            let mut node = super::map::tile_first_node(tile);
-            while node != 0 {
-                let mut unit = super::map::node_unit(node);
+            for mut unit in super::map::tile_units(tile) {
                 unit = crate::gamecpp::records::with_units(|units| {
                     let has_cx = units.get_by_handle(unit as u64).is_some_and(|u| u.unit.mComplexUnit.is_some());
                     if has_cx {
@@ -1504,7 +1494,6 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                         break;
                     }
                 }
-                node = super::map::node_next(node);
             }
             if !super::map::tile_seen_by(tile, player) && !free_camera {
                 for d in super::map::tile_doppelgangers(tile) {
@@ -1616,9 +1605,7 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
             let seen = super::map::tile_seen_by(tile, player);
             key.add(visible as u32 | (seen as u32) << 1);
             key.add(super::map::tile_doppelgangers(tile).len() as u32);
-            let mut node = super::map::tile_first_node(tile);
-            while node != 0 {
-                let unit = super::map::node_unit(node);
+            for unit in super::map::tile_units(tile) {
                 key.add(super::unit_id(unit) as u32);
                 key.add((crate::gamecpp::records::un(unit).mHitPoints as i64) as u32);
                 key.add((crate::gamecpp::records::un(unit).mResourceAmount as i64) as u32);
@@ -1645,7 +1632,6 @@ pub fn ee_gamecpp_ro_world_key() -> u64 {
                     let selected = crate::gamecpp::sim_calls::selected_contains(player, complex as P);
                     key.add(built as u32 | (selected as u32) << 1);
                 }
-                node = super::map::node_next(node);
             }
         }
     }

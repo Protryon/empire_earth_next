@@ -41,6 +41,7 @@ use ee_base::math::types::GeTransformation;
 
 #[derive(Default)]
 pub(crate) struct Scratch {
+    pub(crate) capture: crate::combat::cg_query::CaptureScope,
     timer: EeCombatTimerOut,
     heal: EeCombatHealOut,
     regenerate: EeCombatRegenerateOut,

@@ -653,29 +653,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
             rec::try_with_unit(p, |u| goal_probe(u, op, a[0], a[1])).unwrap_or(0)
         }
-        O::DmCxContactHead => {
-            if p == 0 {
-                return Some(0);
-            }
-            ee_sim::world::unit::contact_cursor::first_of(p as u64) as i64
-        }
-        O::DmNodeNext => {
-            if p == 0 {
-                return Some(0);
-            }
-            ee_sim::world::unit::contact_cursor::next(p as u64) as i64
-        }
-        O::DmNodeUnitId => {
-            if p == 0 {
-                return Some(0);
-            }
-            let u = ee_sim::world::unit::contact_cursor::data(p as u64) as usize;
-            if u != 0 {
-                rec::rts(u).mUnitID as u32 as i64
-            } else {
-                0
-            }
-        }
         _ => return None,
     };
     Some(r)
@@ -1121,7 +1098,6 @@ mod tests {
             EeSimDriverSim::DmCxQueueSize,
             EeSimDriverSim::DmCxGoal,
             EeSimDriverSim::DialogShowing,
-            EeSimDriverSim::DmNodeUnitId,
         ] {
             assert_eq!(sim_direct(op, 0, &zeros, &fzeros), Some(0), "sim_direct({op:?})");
         }

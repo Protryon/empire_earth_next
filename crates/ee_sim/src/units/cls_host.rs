@@ -945,6 +945,9 @@ fn cond_goal(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
 }
 
 impl crate::units::uai_cond::UaiHost for ClsGame {
+    fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>) {
+        crate::units::ucp_people::game::conversion(priest, target)
+    }
     fn uai(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, io: &mut EeUnitsCondIo) -> i64 {
         if op == crate::units::uai_cond::EE_UNITS_UAI_WAIT_SCALE {
             return crate::units::uai_cond::UNIT_AI_WAIT_SCALE;

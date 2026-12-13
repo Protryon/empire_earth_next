@@ -842,9 +842,21 @@ pub fn make_unit_copy<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, cla
     new
 }
 
+/// Parameters used to build the successor before releasing the original unit.
+pub struct Replacement {
+    pub unit: u64,
+    pub player: i64,
+    pub class: u64,
+}
+
 /// `EEReplaceUnit(unit, player, class)` (pack/unpack): a new unit of `class` with the hit point share, the groups and
 /// the effects; the new complex unit.
 pub fn replace_unit<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
+    replace(h, Replacement { unit, player, class }, true)
+}
+
+fn replace<H: UbHost + ?Sized>(h: &mut H, request: Replacement, replace_children: bool) -> u64 {
+    let Replacement { unit, player, class } = request;
     let note = Note::begin(85);
     note.u(unit).i(player).c(class);
     let new_unit = make_unit_copy(h, unit, player, class);
@@ -856,7 +868,7 @@ pub fn replace_unit<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class
     sac(h, EE_UNITS_UB_SET_HIT_POINTS, new, i64::from(hit_points));
     let old = obj(h, EE_UNITS_UB_COMPLEX_OF, unit);
     sab(h, EE_UNITS_UB_QUEUE_SWAP, old, new);
-    if obj(h, EE_UNITS_UB_PREVIOUS_PART, old) == 0 {
+    if replace_children && obj(h, EE_UNITS_UB_PREVIOUS_PART, old) == 0 {
         sab(h, EE_UNITS_UB_GATE_REPLACED, unit, new);
     }
     let new_player = obj(h, EE_UNITS_UB_PLAYER_OF, new);
@@ -1423,14 +1435,18 @@ fn c_bool(v: i64) -> bool {
 pub mod game {
     use super::*;
 
-    struct Game;
+    #[derive(Default)]
+    pub(in crate::units) struct Game {
+        pub(in crate::units) direction: ee_base::math::types::GeVector,
+        pub(in crate::units) waypoint: [f32; 3],
+    }
 
     pub(crate) fn priest_destination(unit: u64, out: &mut [f32; 3]) {
-        helicopter_priest_destination(&mut Game, unit, out);
+        helicopter_priest_destination(&mut Game::default(), unit, out);
     }
 
     pub fn update_tile(unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
-        update_unit_tile(&mut Game, matrix, unit)
+        update_unit_tile(&mut Game::default(), matrix, unit)
     }
 
     impl UbHost for Game {
@@ -1478,7 +1494,7 @@ pub mod game {
                     if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
                         return v;
                     }
-                    if let Some(v) = crate::units::host_fwd::ub(op, a, b, c, d, e, f) {
+                    if let Some(v) = crate::units::host_fwd::ub(self, op, a, b, c, d, f) {
                         return v;
                     }
                     crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
@@ -1519,9 +1535,13 @@ pub mod game {
         }
     }
 
+    pub(crate) fn replace_gate_child(request: Replacement) -> u64 {
+        replace(&mut Game::default(), request, false)
+    }
+
     /// Safe handle-based entry point for Rust callers.
     pub(crate) fn call(stmt: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
-        run(&mut Game, stmt, objs[0], objs[1], args[0], args[1], args[2])
+        run(&mut Game::default(), stmt, objs[0], objs[1], args[0], args[1], args[2])
     }
 
     /// The unit utility `what` (`EE_UNITS_UB_DO_*`) over its arguments as the C++ function takes them.

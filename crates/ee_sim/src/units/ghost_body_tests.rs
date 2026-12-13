@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 /// for the tile reads, (op, b, c) through `tiles`; the footprint and heights written are kept.
 #[derive(Default)]
 struct Mock {
+    units: Vec<u64>,
     log: Vec<(i32, u64, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
     /// (x, y) -> terrain of the tiles that exist
@@ -35,6 +36,9 @@ impl Mock {
 }
 
 impl GhostHost for Mock {
+    fn snapshot_units(&mut self, _x: i32, _y: i32) -> Vec<u64> {
+        self.units.clone()
+    }
     fn ghost(&mut self, op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
         self.log.push((op, ghost, a, b, c));
         match op {
@@ -142,15 +146,17 @@ fn a_space_dock_turns_to_its_yaw() {
 
 #[test]
 fn a_mining_building_needs_its_overlap_unit() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_GHOST_CATEGORY, G, CATEGORY_MINING_BUILDING)
-        .answer(EE_UNITS_GHOST_TILE_SIZE, G, 3)
-        .answer(EE_UNITS_GHOST_TILE_FIRST_NODE, G, 40);
-    h.answers.insert((EE_UNITS_GHOST_NODE_IN_SET, G), 1);
+    let mut h = Mock::default().answer(EE_UNITS_GHOST_CATEGORY, G, CATEGORY_MINING_BUILDING).answer(
+        EE_UNITS_GHOST_TILE_SIZE,
+        G,
+        3,
+    );
+    h.units = vec![40, 41];
+    h.answers.insert((EE_UNITS_GHOST_UNIT_IN_SET, G), 1);
     fill_square(&mut h, G);
     assert!(h.can_place[&G]);
     assert_eq!(h.footprint.len(), 9);
-    assert_eq!(h.count(EE_UNITS_GHOST_NODE_NEXT), 1);
+    assert_eq!(h.count(EE_UNITS_GHOST_UNIT_IN_SET), 1);
 }
 
 #[test]
@@ -182,12 +188,11 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
     let mut h = Mock::default()
         .answer(EE_UNITS_GHOST_VIEW_CONTAINS, 0, 1)
         .answer(EE_UNITS_GHOST_POINT_TILE_XY, 0, 0)
-        .answer(EE_UNITS_GHOST_TILE_FIRST_NODE, 0, 30)
-        .answer(EE_UNITS_GHOST_NODE_UNIT, 0, 31)
         .answer(EE_UNITS_GHOST_UNIT_IS_WALL, 0, 1)
         .answer(EE_UNITS_GHOST_UNIT_TINTED, 0, 1)
         .answer(EE_UNITS_GHOST_UNIT_GATE_DIRECTION, 0, 3)
         .land(0, 3, 0, 3, 0);
+    h.units = vec![31];
     let mut d = 1;
     preview_gate(&mut h, &mut d);
     assert_eq!(d, 3);
