@@ -855,21 +855,23 @@ fn cond_view(op: i32, a: u64, b: u64, c: i64, io: &mut EeUnitsCondIo) -> Option<
     ) {
         return None;
     }
-    crate::units::unit_geom::with_unit(a, |u| {
+    crate::world::game_hooks::with_world(|world| {
+        let u = crate::world::UnitView::from_world_handle(world, a)?;
         if !u.is_complex() {
             return None;
         }
         Some(match op {
             EE_UNITS_COND_GOAL => (if c != 0 { u.goal_handle() } else { u.active_goal_handle() }) as i64,
-            EE_UNITS_COND_LAST_ATTACKER => u.last_attacker_handle() as i64,
+            EE_UNITS_COND_LAST_ATTACKER => world.units().handle_of_opt(u.complex_fields().mLastAttacker) as i64,
             EE_UNITS_COND_LINE_OF_SIGHT => {
-                io.f = crate::units::unit_geom::line_of_sight(u);
+                io.f = crate::units::unit_geom::line_of_sight(&u);
                 0
             }
             EE_UNITS_COND_CARGO => u.cargo_len() as i64,
             EE_UNITS_COND_DISTANCE_TO => {
                 // DistanceSquaredTo(other complex unit)
-                io.f = crate::units::unit_geom::with_unit(b, |o| crate::units::unit_geom::distance_squared_to(u, o))?;
+                let other = crate::world::UnitView::from_world_handle(world, b)?;
+                io.f = crate::units::unit_geom::distance_squared_to(&u, &other);
                 0
             }
             EE_UNITS_COND_INITIAL_CONTACT => {
@@ -878,22 +880,22 @@ fn cond_view(op: i32, a: u64, b: u64, c: i64, io: &mut EeUnitsCondIo) -> Option<
             }
             EE_UNITS_COND_TILE => {
                 // mTile->GetHeight() out, mTile->mTerrainType
-                let tile = u.tile()?;
+                let tile = u.tile_in(world)?;
                 io.f = tile.height();
                 tile.terrain_type()
             }
-            EE_UNITS_COND_CRUSADER => i64::from(CRUSADER_TYPES.contains(&u.class()?.unit_type())),
+            EE_UNITS_COND_CRUSADER => i64::from(CRUSADER_TYPES.contains(&u.class_in(world)?.unit_type())),
             EE_UNITS_COND_MINE_DEPLETED => {
                 // mMine == NULL || !mMine->mIsValid || mMine->mResourceAmount <= 0
-                let mine = u.mine_handle();
-                i64::from(mine == 0 || u.unit_at(mine).is_none_or(|m| !m.valid() || m.resource_amount() <= 0))
+                let mine = u.complex_fields().mMine.and_then(|id| world.units().get(id));
+                i64::from(mine.is_none_or(|m| !m.rts.mIsValid || m.unit.mResourceAmount <= 0))
             }
             _ => {
-                io.p = crate::units::unit_geom::position(u);
+                io.p = u.location();
                 0
             }
         })
-    })?
+    })
 }
 
 /// The trigger host's goal answers (the units' behaviour lane, round 3: the goals and their queues are Rust objects,
