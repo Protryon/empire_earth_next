@@ -1423,14 +1423,18 @@ fn c_bool(v: i64) -> bool {
 pub mod game {
     use super::*;
 
-    struct Game;
+    #[derive(Default)]
+    pub(in crate::units) struct Game {
+        pub(in crate::units) direction: ee_base::math::types::GeVector,
+        pub(in crate::units) waypoint: [f32; 3],
+    }
 
     pub(crate) fn priest_destination(unit: u64, out: &mut [f32; 3]) {
-        helicopter_priest_destination(&mut Game, unit, out);
+        helicopter_priest_destination(&mut Game::default(), unit, out);
     }
 
     pub fn update_tile(unit: u64, matrix: &[[f32; 4]; 4]) -> [i32; 2] {
-        update_unit_tile(&mut Game, matrix, unit)
+        update_unit_tile(&mut Game::default(), matrix, unit)
     }
 
     impl UbHost for Game {
@@ -1478,7 +1482,7 @@ pub mod game {
                     if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
                         return v;
                     }
-                    if let Some(v) = crate::units::host_fwd::ub(op, a, b, c, d, e, f) {
+                    if let Some(v) = crate::units::host_fwd::ub(self, op, a, b, c, d, f) {
                         return v;
                     }
                     crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
@@ -1521,7 +1525,7 @@ pub mod game {
 
     /// Safe handle-based entry point for Rust callers.
     pub(crate) fn call(stmt: i32, objs: [u64; 2], args: [i64; 3]) -> i64 {
-        run(&mut Game, stmt, objs[0], objs[1], args[0], args[1], args[2])
+        run(&mut Game::default(), stmt, objs[0], objs[1], args[0], args[1], args[2])
     }
 
     /// The unit utility `what` (`EE_UNITS_UB_DO_*`) over its arguments as the C++ function takes them.

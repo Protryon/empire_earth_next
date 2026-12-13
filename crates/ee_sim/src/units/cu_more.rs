@@ -1,8 +1,8 @@
 //! More of `EEComplexUnit`'s bodies over its C++ statements (the units' lane, round 8; were EEComplexUnit.cpp):
 //! `QueueResearch` with its TQRS record, `ResizeTurretAngles`, `AddCenterOffset`, `GetEffectHeight`,
 //! `PlaceOnGround`, `FaceToward`, `FaceTowardSquare` and `FaceTarget`. Every C++ statement is one `EE_UNITS_CUM_*`
-//! case of `ee_units_cu_host` (EEComplexUnit.cpp; from 1000), asked in the original's order; the transformations,
-//! points and vectors the originals kept as locals are the host's file statics, set where they were declared.
+//! case of `ee_units_cu_host` (EEComplexUnit.cpp; from 1000), asked in the original's order. Each invocation owns
+//! the transformation, point and vector used across its statements.
 //!
 //! Determinism: the yaws are `UMArcTan2` (ee_base `um_arctan2`) of the original's `float` differences, the floors
 //! `UMFloor`, the heights the original's `float` products in order.
@@ -269,6 +269,33 @@ pub fn run<H: CuMoreHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i
         _ => {}
     }
     0
+}
+
+/// Complex-unit bodies retain geometry across statements. A nested
+/// body gets its own host even when it executes on the same thread.
+pub(in crate::units) struct Geometry {
+    pub(in crate::units) transform: ee_base::math::types::GeTransformation,
+    pub(in crate::units) point: [f32; 3],
+    pub(in crate::units) vector: [f32; 3],
+}
+
+impl Default for Geometry {
+    fn default() -> Self {
+        Self { transform: ee_base::math::types::GeTransformation::IDENTITY, point: [0.0; 3], vector: [0.0; 3] }
+    }
+}
+
+impl Geometry {
+    pub(in crate::units) fn position_at_point(&mut self) {
+        for (row, coord) in self.transform.m.iter_mut().zip(self.point) {
+            row[3] = coord;
+        }
+    }
+
+    pub(in crate::units) fn apply_up(&mut self) {
+        let v = self.transform.apply_vector(ee_base::math::types::GeVector::new(0.0, 1.0, 0.0));
+        self.vector = [v.x, v.y, v.z];
+    }
 }
 
 #[cfg(not(test))]

@@ -4,7 +4,7 @@
 //! the ghost test, the garrison's rally load, the load goals, the transport filter, the research node and the cheat's
 //! units. Every C++ statement of the originals is one `EE_UNITS_UH_*` case of `ee_units_uh_host` (EEUnitHost.cpp),
 //! asked in the original's order; units are ids (resolved through the registry by the statement), other objects
-//! handles. The lists the originals made as locals are the host's file statics, cleared where they were declared.
+//! handles. Each invocation owns its working tile, placement and farm search state.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -95,8 +95,6 @@ pub const EE_UNITS_UH_CLASS_ENUM: i32 = 49;
 pub const EE_UNITS_UH_CAST_BY_ALL: i32 = 50;
 /// calamity class `b`'s `CanCastAt(ComplexOf(a), ` the point`, ` c's low and high words`, true, ` unit d or NULL`)`
 pub const EE_UNITS_UH_CAN_CAST_AT: i32 = 51;
-/// the point `= GE3DPoint()`
-pub const EE_UNITS_UH_RESET_POINT: i32 = 52;
 /// active group `a`'s `SplitCalamityCasters(` class `b, ` node `c, ` unit d or NULL`)`
 pub const EE_UNITS_UH_SPLIT_CASTERS: i32 = 53;
 /// `UnitOf(a) != NULL ? UnitOf(a)->mTile : NULL`
@@ -480,7 +478,6 @@ pub fn calamity_of<H: UhHost + ?Sized>(h: &mut H, player: u64, technology: i32) 
 
 /// `ee_units_host_calamity_can_cast_at`: `CanCastAt` with the check (the location its unused out-value).
 pub fn calamity_can_cast_at<H: UhHost + ?Sized>(h: &mut H, class: u64, unit: u32, x: i32, y: i32, target: u32) -> i64 {
-    q(h, EE_UNITS_UH_RESET_POINT, 0, 0, 0, 0);
     let xy = i64::from(x as u32) | i64::from(y as u32) << 32;
     q(h, EE_UNITS_UH_CAN_CAST_AT, id(unit), class, xy, i64::from(target))
 }
@@ -641,7 +638,14 @@ pub(crate) mod game {
     use super::*;
 
     /// The game's: `ee_units_uh_host` and the Rust patrol groups and unit utilities.
-    pub(crate) struct UhGame;
+    #[derive(Default)]
+    pub(crate) struct UhGame {
+        pub(in crate::units) ground: [f32; 3],
+        pub(in crate::units) transform: ee_base::math::types::GeTransformation,
+        pub(in crate::units) xy: [i32; 2],
+        pub(in crate::units) load_tile: [i32; 2],
+        pub(in crate::units) ring: i32,
+    }
 
     impl UhHost for UhGame {
         fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
@@ -654,10 +658,10 @@ pub(crate) mod game {
                 if let Some(v) = crate::units::cu_view::uh_view(op, a, b, c, d, f) {
                     return v;
                 }
-                if let Some(v) = crate::units::grp_fwd_view::uh_fwd(op, a, b, c, d) {
+                if let Some(v) = crate::units::grp_fwd_view::uh_fwd(self, op, a, b, c, d) {
                     return v;
                 }
-                if let Some(v) = crate::units::host_fwd::uh_map(op, a, b, c, d, f) {
+                if let Some(v) = crate::units::host_fwd::uh_map(self, op, a, b, c, d, f) {
                     return v;
                 }
                 (crate::host::game().ee_units_uh_host)(op, a, b, c, d)
