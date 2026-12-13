@@ -69,15 +69,13 @@ pub(crate) fn complex_handle(handle: u64) -> u64 {
 /// Safe [`UnitView`] lookup for a live or dying unit handle via `w`'s [`Units`](crate::world::unit::Units) arena.
 #[inline]
 pub fn unit_view_in<'t>(t: &'t WorldRead, w: &crate::World, handle: u64) -> Option<UnitView<'t>> {
-    let id = unit_id_in(w, handle)?;
-    UnitView::of_id(t, id)
+    UnitView::of_handle_in(t, w, handle)
 }
 
 /// Safe [`UnitView`] lookup for a live or dying unit handle via the [`Units`](crate::world::unit::Units) arena.
 #[inline]
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
-    let id = crate::world::game_hooks::with_world(|w| unit_id_in(w, handle))?;
-    UnitView::of_id(t, id)
+    crate::world::game_hooks::with_world(|w| unit_view_in(t, w, handle))
 }
 
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.

@@ -226,6 +226,19 @@ const NODE_KIND_WONDER: i32 = 4;
 /// a tile x off the map
 const OFF_MAP: i32 = -10000;
 
+/// Resolve just one link of the player's unit list in the caller's arena.
+/// Do not retain a cursor across host calls that can remove the next unit.
+pub(crate) fn next_unit_in(world: &crate::World, player: u64, previous: u64) -> Option<i64> {
+    let units = world.units();
+    let next = if previous == 0 {
+        let head = world.player_by_handle(player)?.objects.mFirstUnit.raw() as u64;
+        units.id_of_handle(head)
+    } else {
+        units.get_by_handle(previous)?.rts.mNext
+    };
+    Some(units.handle_of_opt(next) as i64)
+}
+
 impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// unit `unit`'s record now
     fn unit(&mut self, unit: i64) -> EeUnitsPlayerUnit {
@@ -239,10 +252,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn saved_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => crate::world::game_hooks::with_world(|w| {
-                let pl = w.player_by_handle(*handle).expect("player_units: player handle not in World");
-                f(&pl.saved)
-            }),
+            crate::units::player::PlayerBacking::World(handle) => {
+                crate::units::player::with_player(*handle, |pl| f(&pl.saved))
+                    .expect("player_units: player handle not in World")
+            }
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { saved, .. } => f(&saved.borrow()),
             #[cfg(not(test))]
@@ -251,10 +264,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn saved_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => crate::world::game_hooks::with_world_mut(|w| {
-                let pl = w.player_by_handle_mut(*handle).expect("player_units: player handle not in World");
-                f(&mut pl.saved)
-            }),
+            crate::units::player::PlayerBacking::World(handle) => {
+                crate::units::player::with_player_mut(*handle, |pl| f(&mut pl.saved))
+                    .expect("player_units: player handle not in World")
+            }
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { saved, .. } => f(&mut saved.borrow_mut()),
             #[cfg(not(test))]
@@ -263,10 +276,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn fields_mut<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
         match &self.backing {
-            crate::units::player::PlayerBacking::World(handle) => crate::world::game_hooks::with_world_mut(|w| {
-                let pl = w.player_by_handle_mut(*handle).expect("player_units: player handle not in World");
-                f(&mut pl.fields)
-            }),
+            crate::units::player::PlayerBacking::World(handle) => {
+                crate::units::player::with_player_mut(*handle, |pl| f(&mut pl.fields))
+                    .expect("player_units: player handle not in World")
+            }
             #[cfg(test)]
             crate::units::player::PlayerBacking::Test { fields, .. } => f(&mut fields.borrow_mut()),
             #[cfg(not(test))]
