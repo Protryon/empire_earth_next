@@ -34,12 +34,33 @@ fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
 /// `EEUnitClass*`, the one the C++ host read as `theClass`) runs the sequence; None for a read the C++ host answers
 /// (or one whose object the unit lacks: the C++ expression's own outcome).
 pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Option<i64> {
-    let u = unit_view(t, unit)?;
-    if !u.is_complex() {
+    // These reads belong to the fallback host. Do not fetch a unit or class just to delegate.
+    if matches!(
+        code,
+        EE_UNITS_UPD_R_FRAME
+            | EE_UNITS_UPD_R_PHYSICS_MODEL
+            | EE_UNITS_UPD_R_CALAMITY_CAMOUFLAGE
+            | EE_UNITS_UPD_R_IS_PRIEST
+            | EE_UNITS_UPD_R_WORK_TIME_FACTOR
+            | EE_UNITS_UPD_R_MINE
+            | EE_UNITS_UPD_R_MINE_RESOURCE_TYPE
+            | EE_UNITS_ACT_R_RANDOM
+            | EE_UNITS_ACT_R_QUEUED_GOALS
+            | EE_UNITS_ACT_R_DEATH_EFFECT
+            | EE_UNITS_ACT_R_DEATH_SOUND
+            | EE_UNITS_ACT_R_BLOOD_STAIN
+            | EE_UNITS_ACT_R_HOME_BASE
+            | EE_UNITS_ACT_R_BOMBER
+    ) {
         return None;
     }
-    // the unit's own class (`theUnit->mUnitClass`) and the host's (`theClass`)
-    let class = u.class()?;
+    // Resolve the unit's own class with it. The host class can differ.
+    let (u, class) = crate::units::rec::with_unit_view(t, unit, |w, u| {
+        if !u.is_complex() {
+            return None;
+        }
+        Some((u, u.class_in(w)?))
+    })??;
     let host_class = class_view(t, class_handle);
     let hf = || host_class.map(|h| &h.unit_class().fields);
     let cf = &class.unit_class().fields;
@@ -351,7 +372,8 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
     let class = class_view(t, class_handle);
     // what the stores read, before any store
     let hit_points = u.hit_points();
-    let game_time = WorldView::global(t).map_or(0, |w| w.game_time());
+    let game_time =
+        if code == EE_UNITS_ACT_SET_CONVERSION_START { WorldView::global(t).map_or(0, |w| w.game_time()) } else { 0 };
     let stats_flight = u.stats().map(|s| s.upgrade().fields.mFlightTime);
     let heal_delay = class.map(|c| c.unit_class().fields.mHealDelay);
     let ammunition = class.map(|c| c.unit_class().fields.mAmmunition);
@@ -372,7 +394,7 @@ pub fn view_act(t: &WorldRead, unit: u64, class_handle: u64, code: i32, a: i64, 
             next = part.next_part_handle();
         }
     }
-    let death_effect = class.map_or(0, |c| c.effect_handle(1));
+    let death_effect = if code == EE_UNITS_ACT_DEATH_EFFECT { class.map_or(0, |c| c.effect_handle(1)) } else { 0 };
     crate::units::notes::host_op(code, EE_UNITS_ACT_RELEASE_HEAL_EFFECT, a, b);
     match code {
         EE_UNITS_UPD_SET_PARTS_ROTTING => {

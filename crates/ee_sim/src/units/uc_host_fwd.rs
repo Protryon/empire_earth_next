@@ -952,15 +952,13 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as i32 as i32, c as i32 as i32)),
         crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
-            // TODO(WP-A/WP-E): thread &mut World through uc_host_fwd
-            let mut world = crate::World::new();
-            crate::units::upd_entry::ee_units_class_action_changed(&mut world, b as i32, class, unit);
+            let target = crate::units::upd_entry::UpdateTarget::of(unit);
+            crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
             0
         }
         crate::units::uck_kinds::EE_UNITS_UCK_UPDATE => {
-            // TODO(WP-A/WP-E): thread &mut World through uc_host_fwd
-            let mut world = crate::World::new();
-            crate::units::upd_entry::ee_units_class_update(&mut world, b as i32, class, unit);
+            let target = crate::units::upd_entry::UpdateTarget::of(unit);
+            crate::units::upd_entry::ee_units_class_update(b as i32, class, target);
             0
         }
         crate::units::uck_dispatch::EE_UNITS_UCK_D_IS_SIDE_PART => {
@@ -1443,9 +1441,8 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
         }
         EE_COMBAT_SHOT_HANDLE_ACTION_CHANGED => {
             use crate::units::{actions::EE_UNITS_ACTION_BASE, upd_entry::ee_units_class_action_changed};
-            // TODO(WP-A/WP-E): thread &mut World through uc_host_fwd
-            let mut world = crate::World::new();
-            ee_units_class_action_changed(&mut world, EE_UNITS_ACTION_BASE, class, unit);
+            let target = crate::units::upd_entry::UpdateTarget::of(unit);
+            ee_units_class_action_changed(EE_UNITS_ACTION_BASE, class, target);
             0
         }
         EE_COMBAT_SHOT_REFRESH_SOUND => {

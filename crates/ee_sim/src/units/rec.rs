@@ -78,6 +78,16 @@ pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t
     crate::world::game_hooks::with_world(|w| unit_view_in(t, w, handle))
 }
 
+/// Resolve links from the same World as the unit. Release the borrow before host callbacks.
+#[inline]
+pub(crate) fn with_unit_view<'t, R>(
+    t: &'t WorldRead,
+    handle: u64,
+    f: impl FnOnce(&crate::World, UnitView<'t>) -> R,
+) -> Option<R> {
+    crate::world::game_hooks::with_world(|w| unit_view_in(t, w, handle).map(|u| f(w, u)))
+}
+
 /// Looks up the arena [`Unit`] for `handle` in `w`, returning `None` if `handle == 0` or not in `Units`.
 #[inline]
 pub fn unit_in(w: &crate::World, handle: u64) -> Option<&Unit> {
@@ -169,7 +179,7 @@ pub(crate) fn unit_player_handle(handle: u64) -> u64 {
     .unwrap_or(0)
 }
 
-/// Resolves an `Option<ClassId>` to its transitional `u64` handle (`0` when `None` or absent) without locking `World`.
+/// Resolves an `Option<ClassId>` to its transitional `u64` handle (`0` when `None` or absent) using the active table.
 #[inline]
 pub(crate) fn class_handle(id: Option<crate::ids::ClassId>) -> u64 {
     id.and_then(|cid| crate::world::unit_class::class_handle_at(cid.index())).unwrap_or(0)
@@ -178,14 +188,7 @@ pub(crate) fn class_handle(id: Option<crate::ids::ClassId>) -> u64 {
 /// Resolves `handle`'s `mUnitClass` to its transitional `u64` handle (`0` when `None` or absent) in one lock.
 #[inline]
 pub(crate) fn unit_class_handle(handle: u64) -> u64 {
-    if handle == 0 {
-        return 0;
-    }
-    crate::world::game_hooks::with_world(|w| {
-        let cid = unit_in(w, handle)?.unit.mUnitClass?;
-        w.class(cid).map(crate::world::UnitClass::as_handle)
-    })
-    .unwrap_or(0)
+    with_unit_class(handle, |_, class| class.as_handle()).unwrap_or(0)
 }
 
 /// Resolves an `Option<TilePos>` to its transitional `u64` handle (`0` when `None` or absent) in `w`.
