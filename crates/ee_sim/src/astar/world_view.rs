@@ -56,15 +56,16 @@ pub(crate) mod cpp {
 use cpp::*;
 
 /// A view of the world: `map` the search's map (an `EEMap*`), `quiet` a modifier's view whose answers are not noted.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct EeAStarWorldView {
     pub map: u64,
     pub quiet: bool,
+    pub(crate) choke: Option<Box<crate::astar::choke::Grids>>,
 }
 
 impl Default for EeAStarWorldView {
     fn default() -> Self {
-        Self { map: 0, quiet: true }
+        Self { map: 0, quiet: true, choke: None }
     }
 }
 
@@ -535,7 +536,7 @@ fn stored_path_area_id(
 }
 
 fn choke_tile(v: &EeAStarWorldView, index: i32) -> Option<u32> {
-    let s = crate::astar::choke::grid_choke_tile(index);
+    let s = v.choke.as_ref().and_then(|grids| grids.choke_tile(index));
     match s {
         Some(s) => note_bool(v, Q_CHOKE_TILE, index, 0, true, s as i32, 0).then_some(s),
         None => {

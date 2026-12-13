@@ -261,14 +261,10 @@ pub(crate) fn new_for_machine(machine_type: i64, bounded: bool, goal: &GoalRef) 
     Some(m)
 }
 
-/// A quiet view of the world map (the modifiers' `EEAIAStarView(gWorld.GetMap(), true)`).
-fn quiet_view() -> EeAStarWorldView {
-    let map = with_read(|t| WorldView::global(t).and_then(|w| w.map()).map_or(0, |m| m.handle()));
-    EeAStarWorldView { map, quiet: true }
-}
-
+/// Snapshot only the map handle. Modifier callbacks can borrow the world independently.
 fn with_view<R>(f: impl FnOnce(&mut CView<'_>) -> R) -> R {
-    let cb = world_view::world_view_callbacks(quiet_view());
+    let map = world_view::read_world(|world| world.map().map_or(0, |map| map.as_handle()));
+    let cb = world_view::world_view_callbacks(EeAStarWorldView { map, ..Default::default() });
     f(&mut CView(&cb))
 }
 
