@@ -1,5 +1,60 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Tenth burndown checkpoint
+
+At `eddaf7326`, Linux reported **141 distinct unsafe locations in 84 files**.
+Batch 10 removed 55 locations, including 30 in screens. Fifteen files reached
+zero. The total is down 1,225 (89.7%) since winit and 475 (77.1%) since
+Batch 5. See the [per-file inventory](ee-game-unsafe-by-file.csv).
+
+| Measure | Winit | Batch 9 | Batch 10 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 212 | 159 |
+| Distinct compiler locations | 1,366 | 196 | 141 |
+| Locations in `screens/` | 1,055 | 68 | 38 |
+| Compiler reports | 3,154 | 196 | 141 |
+| Global World access sites | 262 | 240 | 235 |
+
+The source census counted 137 blocks, 15 functions, two implementations
+and five other matches. There were 106 `repr(C)` declarations and 3,168
+textual unsafe occurrences across the workspace.
+
+### What changed
+
+- Server and client locks have shared owners. The registry releases its
+  mutex before waiting for a session lock. WON workers retain the core
+  during callbacks and shutdown. Mouse state is published atomically.
+- Technology, area effect and calamity records decode from fixed buffers.
+  Nonzero flag bytes become true. Script files and volcano mesh buffers
+  use typed reads and slices. The generic mutable slice helper is gone.
+- The diagnostic `raw` and `rawu` lines encode initialized fields. Their
+  offsets changed. This avoids reading padding from live Rust objects.
+  POSIX fault reporting still allocates while resolving stack frames.
+
+### Verification of the tenth batch
+
+The first editor replay missed the scripted quick save. The script set
+the filename but skipped the write flag. Both paths now use the same
+constructor. The replay matched all 9,358 lines after the fix. Live editor
+play, return, campaign save and reopen passed again. Seed 2 matched all
+106 simulation and three effects digests with references. Four streams
+lack references.
+
+Linux passed 7,482 tests with eight ignored, strict Clippy, rustfmt, both
+release builds, the safety ratchet and classification of 66 callbacks.
+Two symbol tests now check that the retired globals are absent. The
+stderr and backtrace tests passed when run with a stable test executable.
+Neither binary emitted unsafe diagnostics. Windows cross-Clippy passed
+all targets for eight crates in both configurations with the Lua override.
+Native Windows CI remains separate.
+
+The gameplay tour, AI and LAN matches and iced tour ran before the
+scripted-save fix. The intermittent Batch 5 LAN crash remains open.
+Iced passed 70 milestones across 26 forms with 90 clicks. Against Batch 9,
+43 of 70 iced frames and 15 of 26 final editor frames matched byte for
+byte. Ten more iced frames differed by at most one intensity level.
+Other differences still need visual review.
+
 ## Ninth burndown checkpoint
 
 At `5447f21cb`, Linux reported **196 distinct unsafe locations in 99 files**.
