@@ -262,10 +262,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
         // the constructor's (the unit is the class's db row)
         // units round 17 (fork A): the math members are the record's
-        EE_UNITS_UC_YAW_VELOCITY => {
-            f[0] = crate::units::rec::with_unit(unit, |u| u.complex.mAngularVelocity.yaw)?;
-            0
-        }
         EE_UNITS_UC_SET_ORIENTATION => {
             crate::units::uc_body::apply_unit_edit(
                 a,
@@ -318,6 +314,16 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         // Resolve the source and its linked records together. NEXT_PART alone
         // treats a null argument as a request for the receiver's successor.
         EE_UNITS_UC_HEAL_EFFECT
+        | EE_UNITS_UC_YAW_VELOCITY
+        | EE_UNITS_UC_CARGO_AT
+        | EE_UNITS_UC_R_HIGH_GROUND_BONUS
+        | EE_UNITS_UC_INSTANT_BUILD
+        | EE_UNITS_UC_UNIT_PLAYER_ID
+        | EE_UNITS_UC_COMPUTER_PLAYER
+        | EE_UNITS_UC_IS_CURRENT_PLAYER
+        | EE_UNITS_UC_PLAYER_IS_CURRENT
+        | EE_UNITS_UC_PRODUCER_IS_CURRENT
+        | EE_UNITS_UC_TILE_NODE
         | EE_UNITS_UC_PRODUCER_TYPE
         | EE_UNITS_UC_TRANSPORT_CAPACITY
         | EE_UNITS_UC_PARATROOPER_BOMBER
@@ -343,6 +349,15 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         | EE_UNITS_UC_IS_PATH_MARKER => {
             let source = match op {
                 EE_UNITS_UC_HEAL_EFFECT
+                | EE_UNITS_UC_YAW_VELOCITY
+                | EE_UNITS_UC_CARGO_AT
+                | EE_UNITS_UC_R_HIGH_GROUND_BONUS
+                | EE_UNITS_UC_INSTANT_BUILD
+                | EE_UNITS_UC_UNIT_PLAYER_ID
+                | EE_UNITS_UC_COMPUTER_PLAYER
+                | EE_UNITS_UC_IS_CURRENT_PLAYER
+                | EE_UNITS_UC_PLAYER_IS_CURRENT
+                | EE_UNITS_UC_PRODUCER_IS_CURRENT
                 | EE_UNITS_UC_PRODUCER_TYPE
                 | EE_UNITS_UC_TRANSPORT_CAPACITY
                 | EE_UNITS_UC_R_LAUNCHER_CATEGORY
@@ -354,10 +369,36 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
                 EE_UNITS_UC_NEXT_PART if a == 0 => unit,
                 _ => a,
             };
+            let current = match op {
+                EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
+                    Some(x.current_player()?)
+                }
+                _ => None,
+            };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
+                // Preserve ownership while a player is staged during loading.
+                let player = || PlayerView::of(t, w.player_handle(u.rts.mPlayer?));
                 let class = || w.class(u.unit.mUnitClass?);
                 let tile = || w.map()?.tile_at_pos(u.rts.mTile?);
                 Some(match op {
+                    EE_UNITS_UC_R_HIGH_GROUND_BONUS => {
+                        f[0] = player()?.player().saved.mHighGroundBonus;
+                        0
+                    }
+                    EE_UNITS_UC_YAW_VELOCITY => {
+                        f[0] = u.complex.mAngularVelocity.yaw;
+                        0
+                    }
+                    EE_UNITS_UC_TILE_NODE => crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64,
+                    EE_UNITS_UC_CARGO_AT => {
+                        w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
+                    }
+                    EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
+                    EE_UNITS_UC_UNIT_PLAYER_ID => i64::from(player()?.id()),
+                    EE_UNITS_UC_INSTANT_BUILD => i64::from(player()?.player().fields.mInstantBuild),
+                    EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
+                        i64::from(player().map_or(0, |p| p.handle()) == current?)
+                    }
                     EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
                     EE_UNITS_UC_PRODUCER_TYPE => long(class()?.fields.mUnitType as i32),
                     EE_UNITS_UC_TRANSPORT_CAPACITY => long(class()?.fields.mTransportCapacity),
@@ -414,10 +455,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = u()?.height();
             0
         }
-        EE_UNITS_UC_R_HIGH_GROUND_BONUS => {
-            f[0] = u()?.player()?.player().saved.mHighGroundBonus;
-            0
-        }
         EE_UNITS_UC_R_TILE_X_OF | EE_UNITS_UC_UNIT_TILE_X => o()?.tile_xy().0,
         EE_UNITS_UC_R_TILE_Y_OF | EE_UNITS_UC_UNIT_TILE_Y => o()?.tile_xy().1,
         EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
@@ -459,7 +496,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_HIT_POINTS | EE_UNITS_UC_GET_HIT_POINTS => u()?.hit_points(),
         EE_UNITS_UC_PRODUCTION_TIME => long(u()?.complex_fields().mProductionTime),
         EE_UNITS_UC_TICK_MS => world()?.tick_ms(),
-        EE_UNITS_UC_INSTANT_BUILD => i64::from(u()?.player()?.player().fields.mInstantBuild),
         EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),
         // UpdateAnimal's
         EE_UNITS_UC_FRAME => u()?.model_frame() as i64,
@@ -487,7 +523,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_CLASS_TILE_SIZE => oc()?.tile_size(),
         EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
         EE_UNITS_UC_REMAINS_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mRemainsClass) as i64,
-        EE_UNITS_UC_UNIT_PLAYER_ID => i64::from(u()?.player()?.id()),
         EE_UNITS_UC_PROJECTILE_CLASS => cls()?.projectile_class_handle() as i64,
         EE_UNITS_UC_CREATION_EFFECT => cls()?.links().mCreationEffect.raw() as i64,
         EE_UNITS_UC_VELOCITY_FIELD | EE_UNITS_UC_GET_VELOCITY => {
@@ -508,7 +543,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_DEATH_CLASS => crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathClass) as i64,
         EE_UNITS_UC_DEATH_EFFECT => cls()?.links().mDeathEffect.raw() as i64,
         EE_UNITS_UC_DEATH_SOUND => u()?.stats()?.links().mDeathSound.raw() as i64,
-        EE_UNITS_UC_COMPUTER_PLAYER => u()?.player()?.computer_player_handle() as i64,
         EE_UNITS_UC_GOAL_STATE_SELF => u()?.goal_handle() as i64,
         // the per-tick bodies'
         EE_UNITS_UC_ANIMATION => ulong(u()?.complex_fields().mAnimation),
@@ -538,13 +572,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UC_HEALING_POINTS => long(u()?.stats()?.upgrade().fields.mHealingPoints),
         EE_UNITS_UC_CARGO_COUNT => u()?.cargo_len() as u32 as i64,
         EE_UNITS_UC_WORLD_IN_CINEMATIC => i64::from(world()?.in_cinematic()),
-        EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
-            let current = x.current_player()?;
-            i64::from(u()?.player().map_or(0, |p| p.handle()) == current)
-        }
-        EE_UNITS_UC_TILE_NODE => {
-            crate::units::rec::with_unit(a, |u| crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64)?
-        }
         EE_UNITS_UC_UNIT_REGIONS => world()?.map()?.unit_regions() as usize as i64,
         EE_UNITS_UC_TILE_HEIGHT_OF => {
             f[0] = x.ot()?.height();

@@ -633,9 +633,7 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// power), its fire on the attack frame or its conversion; the conversion's effects hidden otherwise.
 pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = st(h, class, unit);
-    let start = UnitTick::snapshot(s.h, unit);
-    let frame = start.map_or_else(|| s.s(EE_UNITS_UC_FRAME), |t| t.frame);
-    s.h.edit_unit(s.unit, UnitEdit::RememberHitPoints);
+    let (frame, start) = UnitTick::remember(s.h, class, unit);
     if s.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0
         && start.map_or_else(|| s.s(EE_UNITS_UCB_TILE_X_FIELD) as i32 != -10000, |t| t.on_map)
     {
