@@ -154,19 +154,19 @@ fn enemy_near_all(me: CpHandle, x: i32, y: i32) -> i32 {
             return 0;
         };
         let units = units_table.collect(left, top, right, bottom);
-        let unit_ids: Vec<crate::ids::UnitId> =
-            crate::ai::ai_world(|world| units.iter().filter_map(|&u| crate::ai::unit_id_in(world, u as u64)).collect());
-        let mut n: i32 = 0;
-        for uid in unit_ids {
-            let Some(v) = UnitView::of_id(t, uid) else { continue };
-            let theirs = v.player().is_none_or(|q| q.handle() != me.0);
-            let attack: f32 = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
-            let timer: i32 = v.complex_fields().mTargetSearchTimer;
-            if theirs && attack != 0.0 && timer <= 60000 {
-                n += 1;
-            }
-        }
-        n
+        // Region collection may call into the engine. Once complete, all
+        // unit and owner reads below can share a single world borrow.
+        crate::ai::ai_world(|world| {
+            units
+                .into_iter()
+                .filter_map(|handle| UnitView::from_world_handle(world, handle as u64))
+                .filter(|v| {
+                    let theirs = v.player_in(world).is_none_or(|q| q.handle() != me.0);
+                    let attack = v.stats().map_or(0.0, |s| s.upgrade().fields.mAttack);
+                    theirs && attack != 0.0 && v.complex_fields().mTargetSearchTimer <= 60000
+                })
+                .count() as i32
+        })
     })
 }
 

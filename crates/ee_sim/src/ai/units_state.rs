@@ -1,7 +1,7 @@
 //! The per-unit Lua interface's state (`EECPUnitsState`, EECPNextUnits.cpp before; docs/AI_LUA_UNITS.md): the
 //! held set, the events, the swap forwarding, the enemy memory, the reflex switches, the per-step limits, the danger
-//! layers (threat, lost, influence) and the route over their cells, and the save block's state. Rust owns it; the C++
-//! holds it as `EEComputerPlayer::mUnitsState` (a `*mut UnitsState`) and calls `units_ffi`.
+//! layers (threat, lost, influence) and the route over their cells, and the save block's state. The world owns
+//! each state. The computer player holds a generational key in `EEComputerPlayer::mUnitsState`.
 //!
 //! Everything here is plain data and arithmetic: the game's reads come in as arguments (`units_game.rs` reads them
 //! through the world views). Values keep the C++'s `long` (`c_long`: 32 bits on Windows), and the containers keep the
@@ -97,6 +97,42 @@ pub struct DangerMark {
 pub struct UnitsStateId {
     index: u32,
     gen: u32,
+}
+
+impl super::CpHandle {
+    /// State lookup, including players under construction before slot assignment.
+    pub(super) fn units_key(self, world: &crate::World) -> Option<UnitsStateId> {
+        world
+            .player_by_handle(self.0)
+            .expect("ee_sim::cp: null player handle")
+            .computer()
+            .expect("ee_sim::cp: player is not a computer player")
+            .objects
+            .mUnitsState
+    }
+
+    /// Install the arena entry and its key in the same exclusive world borrow.
+    pub(super) fn ensure_units(self, world: &mut crate::World) -> UnitsStateId {
+        if let Some(key) = self.units_key(world) {
+            return key;
+        }
+        let key = world.ai_units_states_mut().insert(UnitsState::default());
+        world.player_by_handle_mut(self.0).unwrap().computer_mut().unwrap().objects.mUnitsState = Some(key);
+        key
+    }
+
+    /// The caller releases any route references after leaving the world borrow.
+    pub(super) fn remove_units(self, world: &mut crate::World) -> Option<UnitsState> {
+        let key = world
+            .player_by_handle_mut(self.0)
+            .expect("ee_sim::cp: null player handle")
+            .computer_mut()
+            .expect("ee_sim::cp: player is not a computer player")
+            .objects
+            .mUnitsState
+            .take()?;
+        world.ai_units_states_mut().remove(key)
+    }
 }
 
 impl UnitsStateId {
@@ -838,6 +874,22 @@ impl UnitsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn units_state_follows_player_placement_and_rejects_freed_keys() {
+        let mut world = crate::World::new();
+        let cp = crate::ai::CpHandle(world.register_unplaced_player(Box::new(crate::world::Player::new_computer())));
+        assert!(cp.units_key(&world).is_none());
+        let key = cp.ensure_units(&mut world);
+        world.ai_units_states_mut().get_mut(key).unwrap().held.insert(42);
+        world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), cp.0);
+        assert_eq!(cp.ensure_units(&mut world), key);
+        assert!(cp.remove_units(&mut world).unwrap().held.contains(&42));
+        assert!(cp.units_key(&world).is_none());
+        assert!(cp.remove_units(&mut world).is_none());
+        assert_ne!(cp.ensure_units(&mut world), key);
+        assert!(world.ai_units_states().get(key).is_none());
+    }
 
     #[test]
     fn forward_follows_eight_steps() {

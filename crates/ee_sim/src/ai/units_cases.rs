@@ -33,9 +33,7 @@ pub const EE_AI_UNITS_HOST_ADD_GARRISON: i32 = 153;
 /// the tech node `a`'s `mData != NULL`; its `mData->mCosts[kResourceFood + b]`
 pub const EE_AI_UNITS_HOST_NODE_HAS_DATA: i32 = 154;
 pub const EE_AI_UNITS_HOST_NODE_COST_AT: i32 = 155;
-/// `gUnitClassTable[a]->mImprovements`; the table `a`'s `GetMaxLevel()`, its `mEntries[b].mCostFactor` (a float into
-/// `out`); the player's `GetImprovementLevel(a, b)`; the upgrade `a`'s `mCostScale` (a float into `out`)
-pub const EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS: i32 = 156;
+/// The improvement table's cost factor, player level and scaling.
 pub const EE_AI_UNITS_HOST_IMPROVE_FACTOR: i32 = 158;
 pub const EE_AI_UNITS_HOST_IMPROVE_LEVEL: i32 = 159;
 pub const EE_AI_UNITS_HOST_COST_SCALE: i32 = 160;
@@ -168,11 +166,11 @@ pub(super) fn op(op: i32, player: crate::ai::CpHandle, args: [i64; 3], _out: usi
 /// no class, no tech tree, no available node now or no such improvement.
 pub(super) fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::EeAiUnitsImproveCost) -> bool {
     let null = std::ptr::null_mut();
-    let Some(technology) = crate::ai::ai_world_read(|t| {
+    let Some((technology, table)) = crate::ai::ai_world_read(|t| {
         if ty < 0 {
             None
         } else {
-            crate::world::ClassView::by_index(t, ty as usize).map(|c| c.technology())
+            crate::world::ClassView::by_index(t, ty as usize).map(|c| (c.technology(), c.links().mImprovements.raw()))
         }
     }) else {
         return false;
@@ -188,7 +186,6 @@ pub(super) fn improve_cost(me: *mut c_void, ty: i32, imp: i32, out: &mut more::E
     {
         return false;
     }
-    let table = cpp(EE_AI_UNITS_HOST_CLASS_IMPROVEMENTS, me, ty as i64, 0, 0, null);
     if !(0..16).contains(&imp) || table == 0 {
         return false;
     }

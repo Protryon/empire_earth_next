@@ -18,15 +18,11 @@ use crate::world::UnitView;
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
 /// `((EEUnitGoal*)a)->GetGoalLocation(*(GE3DPoint*)out)`
 pub const EE_AI_UNITS_HOST_GOAL_LOCATION: i32 = 95;
-/// the complex unit `a`'s class is no building and moves (`GetMaxVelocity() > 0`)
-pub const EE_AI_UNITS_HOST_MOVES: i32 = 96;
 /// `EEUnitBehavior::sTable.size()`, `sTable[a]`
 pub const EE_AI_UNITS_HOST_BEHAVIORS: i32 = 98;
 pub const EE_AI_UNITS_HOST_BEHAVIOR_AT: i32 = 99;
 /// `EEDoesWallGateFitOnUnit(a, b, c, units)`
 pub const EE_AI_UNITS_HOST_GATE_FITS: i32 = 100;
-/// unit `a` is a living piece of the player's finished wall (`GetIsWall()`, `GetHitPoints() > 0`, its player, built)
-pub const EE_AI_UNITS_HOST_GATE_WALL: i32 = 124;
 /// ai.tuning's C++ value: the space map (`IsDeathmatch()` and the game options' resources and epochs: Rust's,
 /// `world_options`)
 pub const EE_AI_UNITS_HOST_T_SPACE: i32 = 105;
@@ -93,9 +89,8 @@ pub(super) fn tiles_out(t: &mut EeAiUnitsTiles, tiles: Vec<(i32, i32)>) -> i64 {
 /// base, the terrain it crosses, the garrison, the stance.
 pub(super) fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
     f.reset();
-    let Some(uid) = crate::ai::unit_id_of(unit) else { return };
     crate::ai::ai_world_read(|t| {
-        let Some(u) = UnitView::of_id(t, uid) else { return };
+        let Some(u) = UnitView::of(t, unit) else { return };
         let g = u.goal_handle();
         let call = |op: i32| {
             let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
@@ -142,8 +137,7 @@ pub(super) fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
                 _ => 0,
             };
         }
-        let home_base = u.home_base_handle();
-        let (unbuilt, target_id, home_base_id) = crate::ai::ai_world(|w| {
+        let (unbuilt, target_id, home_base_id, moving_class) = crate::ai::ai_world(|w| {
             let units = w.units();
             let target_u =
                 (target != 0).then(|| crate::ai::unit_id_in(w, target).and_then(|id| units.get(id))).flatten();
@@ -153,11 +147,13 @@ pub(super) fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
                     .and_then(|cid| units.get(cid))
                     .is_some_and(|cu| !cu.complex.mIsBuilt);
             let target_id = target_u.filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
-            let home_base_id = crate::ai::unit_id_in(w, home_base)
-                .and_then(|id| units.get(id))
-                .filter(|v| v.rts.mIsValid)
-                .map(|v| v.rts.mUnitID as i32);
-            (unbuilt, target_id, home_base_id)
+            let home_base_id =
+                u.home_base_id().and_then(|id| units.get(id)).filter(|v| v.rts.mIsValid).map(|v| v.rts.mUnitID as i32);
+            let moving_class = u
+                .class_in(w)
+                .filter(|k| !is_building(k) && k.unit_class().fields.mMaxVelocity > 0.0)
+                .map(|k| k.handle());
+            (unbuilt, target_id, home_base_id, moving_class)
         });
         if unbuilt {
             f.stalled = call(crate::units::rust_goal::EE_UNITS_GOAL_BUILD_SITE_TAKEN).0 != 0;
@@ -168,10 +164,9 @@ pub(super) fn facts(me: *mut c_void, unit: u64, f: &mut EeAiUnitsFacts) {
         if let Some(id) = home_base_id {
             f.home_base = id;
         }
-        if cpp(EE_AI_UNITS_HOST_MOVES, me, unit as i64, 0, 0, std::ptr::null_mut()) != 0 {
+        if let Some(class) = moving_class {
             f.moves = true;
             // the terrain it crosses (EEUnitClass::GetTerrainFlags, the classic's sub-group common move flags)
-            let class = u.class().map_or(0, |c| c.handle());
             let crosses = crate::units::gather_spot::class_terrain_flags(class, unit);
             f.crosses_forest = crosses[k::TILE_FOREST];
             f.crosses_cliff = crosses[k::TILE_CLIFF];
@@ -411,17 +406,15 @@ pub(super) fn wall_blocked(me: *mut c_void, t: &EeAiUnitsTiles) -> bool {
     all.dedup();
     let mut units = Vec::new();
     crate::units::uu_ffi::units_on(&all, &mut units);
-    let unit_ids: Vec<crate::ids::UnitId> =
-        crate::ai::ai_world(|world| units.iter().filter_map(|&u| crate::ai::unit_id_in(world, u)).collect());
-    crate::ai::ai_world_read(|w| {
-        for uid in unit_ids {
-            let Some(v) = UnitView::of_id(w, uid) else { continue };
-            let Some(class) = v.class() else { continue };
+    crate::ai::ai_world(|world| {
+        for handle in units {
+            let Some(v) = UnitView::from_world_handle(world, handle) else { continue };
+            let Some(class) = v.class_in(world) else { continue };
             if !class.land_building() {
                 continue;
             }
             let (x, y) = v.tile_xy();
-            let own_wall = v.player().is_some_and(|p| p.handle() == me as u64)
+            let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me as u64)
                 && class.wall()
                 && class.category() != k::CATEGORY_GATE
                 && line.contains(&[x as i32, y as i32]);
@@ -443,13 +436,21 @@ fn gate_side(me: *mut c_void, x: i32, y: i32) -> i64 {
     // the note closes here, as EEGetUnitsOnTile returned: the gate fits' own notes are outermost
     drop(n);
     // GetHitPoints() and the rest are the unit's own (a wall piece answers for its whole wall)
-    let wall =
-        units.iter().copied().find(|&u| cpp(EE_AI_UNITS_HOST_GATE_WALL, me, u as i64, 0, 0, std::ptr::null_mut()) != 0);
-    let Some(wall) = wall else { return 0 };
-    let Some(uid) = crate::ai::unit_id_of(wall) else { return 0 };
-    let wall_type = crate::ai::ai_world_read(|w| {
-        UnitView::of_id(w, uid).and_then(|v| v.class()).map_or(0, |c| c.unit_type()) as i64
-    });
+    // Resolve each candidate against one world snapshot. The fit checks
+    // below call the engine and must run after this borrow ends.
+    let Some((wall, wall_type)) = crate::ai::ai_world(|world| {
+        units.into_iter().find_map(|handle| {
+            let u = UnitView::from_world_handle(world, handle)?;
+            let class = u.class_in(world)?;
+            (class.wall()
+                && u.hit_points() > 0
+                && u.player_in(world)?.handle() == me as u64
+                && u.complex_unit_in(world)?.is_built())
+            .then_some((handle, class.unit_type() as i64))
+        })
+    }) else {
+        return 0;
+    };
     for side in 1..=4 {
         if cpp(EE_AI_UNITS_HOST_GATE_FITS, me, wall as i64, side, wall_type, std::ptr::null_mut()) != 0 {
             return side;
