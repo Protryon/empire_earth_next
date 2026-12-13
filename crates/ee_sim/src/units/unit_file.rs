@@ -261,97 +261,6 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
             crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor)
         }
-        EE_UNITS_DOPS_READ_CONVERSION_EFFECT => {
-            let mut v = with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0);
-            let r = f.read_u32(&mut v) as i32;
-            with_unit_mut(unit, |u| u.complex.mConversionEffect.mValue = v);
-            r
-        }
-        EE_UNITS_DOPS_READ_HEAL_EFFECT => {
-            let mut v = with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
-            let r = f.read_u32(&mut v) as i32;
-            with_unit_mut(unit, |u| u.complex.mHealEffect.mValue = v);
-            r
-        }
-        // ---- the loads (unit_load.rs)
-        EE_UNITS_UNIT_LOAD_TURRET_ANGLE => {
-            let mut v = with_unit(unit, |u| u.complex.mTurretAngles[index as usize]).unwrap_or(0.0);
-            let r = f.read_f32(&mut v) as i32;
-            with_unit_mut(unit, |u| u.complex.mTurretAngles[index as usize] = v);
-            r
-        }
-        EE_UNITS_UNIT_LOAD_PART => match index {
-            EE_UNITS_UNIT_LOAD_PART_PROJECTILE_START => {
-                let mut pt = with_unit(unit, |u| u.complex.mProjectileStart).unwrap_or_default();
-                let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(file));
-                with_unit_mut(unit, |u| u.complex.mProjectileStart = pt);
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_ANGULAR_VELOCITY => {
-                let mut v = with_unit(unit, |u| u.complex.mAngularVelocity).unwrap_or_default();
-                let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(file));
-                with_unit_mut(unit, |u| u.complex.mAngularVelocity = v);
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_ORIENTATION => {
-                let mut v = with_unit(unit, |u| u.complex.mOrientation).unwrap_or_default();
-                let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(file));
-                with_unit_mut(unit, |u| u.complex.mOrientation = v);
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_U0DC => {
-                let p = with_unit(unit, |u| u.complex.mU0DC).unwrap_or_default();
-                let mut pair = [p.x, p.y];
-                let r = ee_base::math::u2d::point_io_float(&mut f, &mut pair, false);
-                with_unit_mut(unit, |u| {
-                    u.complex.mU0DC.x = pair[0];
-                    u.complex.mU0DC.y = pair[1];
-                });
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_COLOR => {
-                let c = with_unit(unit, |u| u.complex.mColor).unwrap_or_default();
-                let mut rgb = [c.red, c.green, c.blue];
-                let r = ee_data::value_codecs::color_load(&mut rgb, CppFile(file));
-                with_unit_mut(unit, |u| {
-                    u.complex.mColor.red = rgb[0];
-                    u.complex.mColor.green = rgb[1];
-                    u.complex.mColor.blue = rgb[2];
-                });
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_FIRE_EFFECT => {
-                let mut v = with_unit(unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
-                let r = f.read_u32(&mut v) as i32;
-                with_unit_mut(unit, |u| u.complex.mFireEffect.mValue = v);
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_LAST_MAP_POSITION => {
-                let mut pt = with_unit(unit, |u| u.complex.mLastMapPosition).unwrap_or_default();
-                let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(file));
-                with_unit_mut(unit, |u| u.complex.mLastMapPosition = pt);
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_CONTACT_X => {
-                let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.x).unwrap_or(0.0);
-                let r = f.read_f32(&mut v) as i32;
-                with_unit_mut(unit, |u| u.complex.mInitialContactLocation.x = v);
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_CONTACT_Y => {
-                let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.y).unwrap_or(0.0);
-                let r = f.read_f32(&mut v) as i32;
-                with_unit_mut(unit, |u| u.complex.mInitialContactLocation.y = v);
-                r
-            }
-            EE_UNITS_UNIT_LOAD_PART_CONTACT_Z => {
-                let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.z).unwrap_or(0.0);
-                let r = f.read_f32(&mut v) as i32;
-                with_unit_mut(unit, |u| u.complex.mInitialContactLocation.z = v);
-                r
-            }
-            _ => 0,
-        },
         EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_TURRETS => {
             crate::units::cu_more::game::ee_units_cu_more(
                 crate::units::cu_more::EE_UNITS_CUM_DO_RESIZE_TURRETS,
@@ -367,7 +276,87 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             );
             0
         }
-        _ => 0,
+        _ => {
+            use crate::units::dop_records::UnitEdit;
+            // Seed each codec with the existing field. The file can re-enter
+            // the game, so only commit the decoded field after it returns.
+            let (status, edit) = match op {
+                EE_UNITS_DOPS_READ_CONVERSION_EFFECT => {
+                    let mut v = with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0);
+                    let r = f.read_u32(&mut v) as i32;
+                    (r, UnitEdit::ConversionEffect(v))
+                }
+                EE_UNITS_DOPS_READ_HEAL_EFFECT => {
+                    let mut v = with_unit(unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
+                    let r = f.read_u32(&mut v) as i32;
+                    (r, UnitEdit::HealEffect(v))
+                }
+                // ---- the loads (unit_load.rs)
+                EE_UNITS_UNIT_LOAD_TURRET_ANGLE => {
+                    let mut v = with_unit(unit, |u| u.complex.mTurretAngles[index as usize]).unwrap_or(0.0);
+                    let r = f.read_f32(&mut v) as i32;
+                    (r, UnitEdit::TurretAngle(index as usize, v))
+                }
+                EE_UNITS_UNIT_LOAD_PART => match index {
+                    EE_UNITS_UNIT_LOAD_PART_PROJECTILE_START => {
+                        let mut pt = with_unit(unit, |u| u.complex.mProjectileStart).unwrap_or_default();
+                        let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(file));
+                        (r, UnitEdit::ProjectileStart(pt))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_ANGULAR_VELOCITY => {
+                        let mut v = with_unit(unit, |u| u.complex.mAngularVelocity).unwrap_or_default();
+                        let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(file));
+                        (r, UnitEdit::AngularVelocity(v))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_ORIENTATION => {
+                        let mut v = with_unit(unit, |u| u.complex.mOrientation).unwrap_or_default();
+                        let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(file));
+                        (r, UnitEdit::Orientation(v))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_U0DC => {
+                        let p = with_unit(unit, |u| u.complex.mU0DC).unwrap_or_default();
+                        let mut pair = [p.x, p.y];
+                        let r = ee_base::math::u2d::point_io_float(&mut f, &mut pair, false);
+                        (r, UnitEdit::Pair(pair))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_COLOR => {
+                        let c = with_unit(unit, |u| u.complex.mColor).unwrap_or_default();
+                        let mut rgb = [c.red, c.green, c.blue];
+                        let r = ee_data::value_codecs::color_load(&mut rgb, CppFile(file));
+                        (r, UnitEdit::Color(rgb))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_FIRE_EFFECT => {
+                        let mut v = with_unit(unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
+                        let r = f.read_u32(&mut v) as i32;
+                        (r, UnitEdit::FireEffect(v))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_LAST_MAP_POSITION => {
+                        let mut pt = with_unit(unit, |u| u.complex.mLastMapPosition).unwrap_or_default();
+                        let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(file));
+                        (r, UnitEdit::LastMapPosition(pt))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_CONTACT_X => {
+                        let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.x).unwrap_or(0.0);
+                        let r = f.read_f32(&mut v) as i32;
+                        (r, UnitEdit::ContactX(v))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_CONTACT_Y => {
+                        let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.y).unwrap_or(0.0);
+                        let r = f.read_f32(&mut v) as i32;
+                        (r, UnitEdit::ContactY(v))
+                    }
+                    EE_UNITS_UNIT_LOAD_PART_CONTACT_Z => {
+                        let mut v = with_unit(unit, |u| u.complex.mInitialContactLocation.z).unwrap_or(0.0);
+                        let r = f.read_f32(&mut v) as i32;
+                        (r, UnitEdit::ContactZ(v))
+                    }
+                    _ => return 0,
+                },
+                _ => return 0,
+            };
+            with_unit_mut(unit, |u| edit.apply(u));
+            status
+        }
     };
     r as i32
 }
