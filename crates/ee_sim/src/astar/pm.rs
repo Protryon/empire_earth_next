@@ -268,6 +268,9 @@ pub struct PathManager {
     /// Standalone managers (including replay hosts) have no registered owner.
     owner: Weak<ManagerSlot>,
     nodes: Vec<Node>,
+    /// Nested cancellation unlinks these nodes immediately. Their callers
+    /// still own the machines until the host finishes using them.
+    active: Vec<u32>,
     free: Vec<u32>,
     pub paths: VecDeque<u32>,
     pub auto_paths: VecDeque<u32>,
@@ -282,6 +285,29 @@ pub struct PathManager {
     loaded_running: Option<RunningState>,
     loaded_searches: Vec<SavedSearch>,
     loaded_graphs: Vec<SavedGraph>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Queue {
+    Tile,
+    Graph,
+}
+
+impl Queue {
+    fn entries(self, manager: &mut PathManager) -> &mut VecDeque<u32> {
+        match self {
+            Self::Tile => &mut manager.paths,
+            Self::Graph => &mut manager.auto_paths,
+        }
+    }
+}
+
+/// Pop the active node even if the callback unwinds through Published.
+struct ActiveSearch<'a>(&'a mut PathManager);
+impl Drop for ActiveSearch<'_> {
+    fn drop(&mut self) {
+        self.0.active.pop();
+    }
 }
 
 impl PathManager {
@@ -468,19 +494,29 @@ impl PathManager {
         }
     }
 
+    /// Detach before invoking release callbacks: a nested cancellation
+    /// must never find this node again, or remove its successor.
+    fn dequeue(&mut self, host: &mut dyn PathHost, queue: Queue, index: usize) {
+        let n = queue.entries(self).remove(index).unwrap();
+        if !self.active.contains(&n) {
+            self.recycle(host, queue, n);
+        }
+    }
+
+    fn recycle(&mut self, host: &mut dyn PathHost, queue: Queue, n: u32) {
+        match queue {
+            Queue::Tile => self.release_path_machine(host, self.node(n).path_machine),
+            Queue::Graph => self.release_graph_machine(host, self.node(n).graph_machine),
+        }
+        self.release_node(host, n);
+    }
+
     /// `FreePaths`
     pub fn free_paths(&mut self, host: &mut dyn PathHost) {
-        while let Some(&n) = self.paths.front() {
-            let m = self.node(n).path_machine;
-            self.release_path_machine(host, m);
-            self.release_node(host, n);
-            self.paths.pop_front();
-        }
-        while let Some(&n) = self.auto_paths.front() {
-            let m = self.node(n).graph_machine;
-            self.release_graph_machine(host, m);
-            self.release_node(host, n);
-            self.auto_paths.pop_front();
+        for queue in [Queue::Tile, Queue::Graph] {
+            while !queue.entries(self).is_empty() {
+                self.dequeue(host, queue, 0);
+            }
         }
     }
 
@@ -556,11 +592,7 @@ impl PathManager {
         }
         let id = Self::unit_id(host, unit);
         if let Some(i) = self.find_in(&self.auto_paths, unit, id) {
-            let n = self.auto_paths[i];
-            let m = self.node(n).graph_machine;
-            self.release_graph_machine(host, m);
-            self.release_node(host, n);
-            self.auto_paths.remove(i);
+            self.dequeue(host, Queue::Graph, i);
         }
     }
 
@@ -570,11 +602,7 @@ impl PathManager {
             return;
         }
         if let Some(i) = self.auto_paths.iter().position(|&n| self.node(n).request == request) {
-            let n = self.auto_paths[i];
-            let m = self.node(n).graph_machine;
-            self.release_graph_machine(host, m);
-            self.release_node(host, n);
-            self.auto_paths.remove(i);
+            self.dequeue(host, Queue::Graph, i);
         }
     }
 
@@ -588,11 +616,7 @@ impl PathManager {
         }
         let id = Self::unit_id(host, unit);
         if let Some(i) = self.find_in(&self.paths, unit, id) {
-            let n = self.paths[i];
-            let m = self.node(n).path_machine;
-            self.release_path_machine(host, m);
-            self.release_node(host, n);
-            self.paths.remove(i);
+            self.dequeue(host, Queue::Tile, i);
         }
     }
 
@@ -603,12 +627,7 @@ impl PathManager {
         }
         let id = Self::unit_id(host, unit);
         if let Some(i) = self.find_in(&self.auto_paths, unit, id) {
-            let n = self.auto_paths[i];
-            let m = self.node(n).graph_machine;
-            op(host, EE_PATH_GM_SET_REV_LIMIT, &[m], &[-1]);
-            self.during_callback(|| op(host, EE_PATH_GM_RUN, &[m], &[]));
-            self.finish_graph_path(host, n);
-            self.cancel_auto_paths(host, unit);
+            self.advance(host, Queue::Graph, self.auto_paths[i], true);
         }
     }
 
@@ -618,12 +637,7 @@ impl PathManager {
             return;
         }
         if let Some(i) = self.auto_paths.iter().position(|&n| self.node(n).request == request) {
-            let n = self.auto_paths[i];
-            let m = self.node(n).graph_machine;
-            op(host, EE_PATH_GM_SET_REV_LIMIT, &[m], &[-1]);
-            self.during_callback(|| op(host, EE_PATH_GM_RUN, &[m], &[]));
-            self.finish_graph_path(host, n);
-            self.cancel_auto_path_request(host, request);
+            self.advance(host, Queue::Graph, self.auto_paths[i], true);
         }
     }
 
@@ -635,11 +649,7 @@ impl PathManager {
         let Some(n) = self.find_path(host, unit) else {
             return;
         };
-        let m = self.node(n).path_machine;
-        op(host, EE_PATH_TM_SET_REV_LIMIT, &[m], &[-1]);
-        self.during_callback(|| op(host, EE_PATH_TM_RUN, &[m], &[]));
-        self.finish_path(host, n);
-        self.cancel_paths(host, unit, true);
+        self.advance(host, Queue::Tile, n, true);
     }
 
     // ---- the requests
@@ -838,7 +848,7 @@ impl PathManager {
         let result = self
             .during_callback(|| op(host, EE_PATH_REQUEST_UNIT_PATHS, &[node.graph_machine, unit, node.request], &[]))
             != 0;
-        if unit != 0 {
+        if unit != 0 && self.auto_paths.contains(&n) {
             let (has, io) = ask(host, EE_PATH_AUTO_WAYPOINT, &[unit], &[]);
             if has != 0 {
                 let (from, to) = ((io.i[0] as i32, io.i[1] as i32), (io.i[2] as i32, io.i[3] as i32));
@@ -882,59 +892,93 @@ impl PathManager {
         }
     }
 
-    /// `UpdateAutoPaths`: the graph searches in turn until 32 steps are spent.
-    fn update_auto_paths(&mut self, host: &mut dyn PathHost) {
+    /// Run a queued node without losing its identity during callbacks.
+    /// A cancelled node cannot be reused by a replacement search until
+    /// both the run and any application of its result have returned.
+    fn advance(&mut self, host: &mut dyn PathHost, queue: Queue, n: u32, complete: bool) -> i64 {
+        if self.active.contains(&n) {
+            return 0;
+        }
+        self.active.push(n);
+        let guard = ActiveSearch(self);
+        let manager = &mut *guard.0;
+        let (machine, run, steps, limit, set_limit) = match queue {
+            Queue::Tile => (
+                manager.node(n).path_machine,
+                EE_PATH_TM_RUN,
+                EE_PATH_TM_STEPS,
+                EE_PATH_TM_REV_LIMIT,
+                EE_PATH_TM_SET_REV_LIMIT,
+            ),
+            Queue::Graph => (
+                manager.node(n).graph_machine,
+                EE_PATH_GM_RUN,
+                EE_PATH_GM_STEPS,
+                EE_PATH_GM_REV_LIMIT,
+                EE_PATH_GM_SET_REV_LIMIT,
+            ),
+        };
+        if complete {
+            op(host, set_limit, &[machine], &[-1]);
+        }
+        let running = manager.during_callback(|| op(host, run, &[machine], &[])) != 0;
+        let spent = if complete {
+            0
+        } else {
+            let node = manager.node_mut(n);
+            node.passes = node.passes.wrapping_add(1);
+            op(host, steps, &[machine], &[])
+        };
+        let resume = running && !complete;
+        if queue.entries(manager).contains(&n) {
+            if resume {
+                let current = op(host, limit, &[machine], &[]);
+                if (current as u32) < STEP_BUDGET as u32 {
+                    op(host, set_limit, &[machine], &[current + 1]);
+                }
+            } else if queue == Queue::Graph {
+                manager.finish_graph_path(host, n);
+            } else {
+                manager.finish_path(host, n);
+                if complete && manager.paths.contains(&n) {
+                    let unit = manager.unit_of(host, n);
+                    manager.cancel_auto_paths(host, unit);
+                }
+            }
+        }
+        drop(guard);
+        // Another callback may have removed this node, or earlier nodes.
+        let entries = queue.entries(self);
+        if let Some(i) = entries.iter().position(|&id| id == n) {
+            entries.remove(i);
+            if resume {
+                entries.push_back(n);
+                return spent;
+            }
+        }
+        self.recycle(host, queue, n);
+        spent
+    }
+
+    fn update_queue(&mut self, host: &mut dyn PathHost, queue: Queue) {
         let mut revs: i64 = 0;
-        while let Some(&n) = self.auto_paths.front() {
-            if revs >= STEP_BUDGET {
+        while let Some(&n) = queue.entries(self).front() {
+            if revs >= STEP_BUDGET || self.active.contains(&n) {
                 break;
             }
-            let m = self.node(n).graph_machine;
-            let running = self.during_callback(|| op(host, EE_PATH_GM_RUN, &[m], &[])) != 0;
-            let node = self.node_mut(n);
-            node.passes = node.passes.wrapping_add(1);
-            revs = revs.wrapping_add(op(host, EE_PATH_GM_STEPS, &[m], &[]));
-            if !running {
-                self.finish_graph_path(host, n);
-                self.release_graph_machine(host, m);
-                self.release_node(host, n);
-            } else {
-                let limit = op(host, EE_PATH_GM_REV_LIMIT, &[m], &[]);
-                if (limit as u32) < STEP_BUDGET as u32 {
-                    op(host, EE_PATH_GM_SET_REV_LIMIT, &[m], &[limit + 1]);
-                }
-                self.auto_paths.push_back(n);
-            }
-            self.auto_paths.pop_front();
+            revs = revs.wrapping_add(self.advance(host, queue, n, false));
         }
+    }
+
+    /// `UpdateAutoPaths`: the graph searches in turn until 32 steps are spent.
+    fn update_auto_paths(&mut self, host: &mut dyn PathHost) {
+        self.update_queue(host, Queue::Graph);
     }
 
     /// `UpdatePaths`: the tile searches in turn until 32 steps are spent, then the record's prunes.
     fn update_paths(&mut self, host: &mut dyn PathHost) {
         let time = op(host, EE_PATH_GAME_TIME, &[], &[]) as u32;
-        let mut revs: i64 = 0;
-        while let Some(&n) = self.paths.front() {
-            if revs >= STEP_BUDGET {
-                break;
-            }
-            let m = self.node(n).path_machine;
-            let running = self.during_callback(|| op(host, EE_PATH_TM_RUN, &[m], &[])) != 0;
-            let node = self.node_mut(n);
-            node.passes = node.passes.wrapping_add(1);
-            revs = revs.wrapping_add(op(host, EE_PATH_TM_STEPS, &[m], &[]));
-            if !running {
-                self.finish_path(host, n);
-                self.release_path_machine(host, m);
-                self.release_node(host, n);
-            } else {
-                let limit = op(host, EE_PATH_TM_REV_LIMIT, &[m], &[]);
-                if (limit as u32) < STEP_BUDGET as u32 {
-                    op(host, EE_PATH_TM_SET_REV_LIMIT, &[m], &[limit + 1]);
-                }
-                self.paths.push_back(n);
-            }
-            self.paths.pop_front();
-        }
+        self.update_queue(host, Queue::Tile);
         let (history, regions) = self.record.due(time);
         if history {
             let now = op(host, EE_PATH_GAME_TIME, &[], &[]) as u32;

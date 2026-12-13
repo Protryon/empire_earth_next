@@ -29,6 +29,7 @@ struct Fake {
     time: i64,
     waypoints: i64,
     short_done: bool,
+    cancel_on: Option<(i32, u64)>,
 }
 
 const UNIT: u64 = 0x1000;
@@ -52,6 +53,10 @@ impl Fake {
 impl PathHost for Fake {
     fn call(&mut self, op: i32, io: &mut EePathIo) -> i64 {
         self.log.push((op, io.h[0], io.i[0]));
+        if self.cancel_on.is_some_and(|(trigger, _)| trigger == op) {
+            let (_, unit) = self.cancel_on.take().unwrap();
+            with_manager(|manager, _| manager.cancel_paths(self, unit, true)).unwrap();
+        }
         let h = io.h[0];
         match op {
             EE_PATH_UNIT_ID => (h - UNIT) as i64,
@@ -416,4 +421,49 @@ fn nested_manager_calls_restore_the_queues_on_unwind() {
     });
     assert!(result.is_err());
     assert_eq!(with_manager(|m, _| m.lcc), Some(13));
+}
+
+#[test]
+fn cancelling_the_running_search_leaves_the_next_unit_queued() {
+    install(|_, _| 0);
+    for graph in [false, true] {
+        with_manager(|m, _| {
+            let mut host = Fake::new(3, 32);
+            for id in [7, 8] {
+                m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, graph, 0, false);
+            }
+            let before = m.queued();
+            assert_eq!(before.len(), 2);
+            let (run, release) =
+                if graph { (EE_PATH_GM_RUN, EE_PATH_GM_RELEASE) } else { (EE_PATH_TM_RUN, EE_PATH_PM_RELEASE) };
+            host.cancel_on = Some((run, unit(7)));
+            m.update(&mut host);
+            assert!(host.cancel_on.is_none());
+            assert_eq!(m.queued(), [before[1]]);
+            assert_eq!(host.count(release), 1);
+            assert_eq!(host.refs[&unit(7)], 0);
+            assert_eq!(host.refs[&unit(8)], 1);
+            m.reset(&mut host);
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn cancellation_during_release_does_not_free_a_machine_twice() {
+    install(|_, _| 0);
+    with_manager(|m, _| {
+        let mut host = Fake::new(3, 32);
+        for id in [7, 8] {
+            m.request_unit_path(&mut host, unit(id), (0, 0), (3, 4), true, -1, false, 0, false);
+        }
+        let before = m.queued();
+        host.cancel_on = Some((EE_PATH_PM_RELEASE, unit(7)));
+        m.cancel_paths(&mut host, unit(7), false);
+        assert_eq!(host.count(EE_PATH_PM_RELEASE), 1);
+        assert_eq!(m.queued(), [before[1]]);
+        assert_eq!(m.spare_paths.len(), 1);
+        assert_eq!(m.free.len(), 1);
+    })
+    .unwrap();
 }
