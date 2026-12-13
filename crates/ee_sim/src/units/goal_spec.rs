@@ -200,11 +200,10 @@ pub fn can_unload(goal: u64) -> bool {
 
 /// Carries out a plan: the goal made, its body called, the group movement set. The goal's handle.
 pub fn make(p: &GoalPlan) -> u64 {
-    let goal = crate::units::goal_obj::goal_new(p.kind, p.arg);
     let mut io = EeUnitsGoalIo::default();
     io.i[..4].copy_from_slice(&p.i);
     io.f[..4].copy_from_slice(&p.f);
-    crate::units::goal_obj::invoke_io(goal, p.op, (p.a, p.b), &mut io);
+    let goal = crate::units::goal_obj::construct_goal((p.kind, p.arg), p.op, (p.a, p.b), &mut io);
     if let Some(g) = p.group_movement {
         let mut record = crate::units::location::get(goal);
         record.group_movement = g;

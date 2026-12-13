@@ -55,12 +55,18 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         return None;
     }
     // Resolve the unit's own class with it. The host class can differ.
-    let (u, class) = crate::units::rec::with_unit_view(t, unit, |w, u| {
+    // Only fetch a goal for the read that needs it, in the same world.
+    let (u, class, goal_kind) = crate::units::rec::with_unit_view(t, unit, |w, u| {
         if !u.is_complex() {
             return None;
         }
-        Some((u, u.class_in(w)?))
+        let class = u.class_in(w)?;
+        let goal_kind = (code == EE_UNITS_UPD_R_GOAL_KIND).then(|| u.goal_in(w).map_or(-1, |g| i64::from(g.0)));
+        Some((u, class, goal_kind))
     })??;
+    if let Some(kind) = goal_kind {
+        return Some(kind);
+    }
     let host_class = class_view(t, class_handle);
     let hf = || host_class.map(|h| &h.unit_class().fields);
     let cf = &class.unit_class().fields;
@@ -90,7 +96,6 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_UPD_R_OWNER => i64::from(u.player()?.id()),
         EE_UNITS_UPD_R_TILE_X => u.tile_xy().0,
         EE_UNITS_UPD_R_COMMAND => i64::from(u.command_type()),
-        EE_UNITS_UPD_R_GOAL_KIND => u.goal().map_or(-1, |g| i64::from(g.0)),
         EE_UNITS_UPD_R_UNIT_TYPE => class.unit_type() as i64,
         EE_UNITS_UPD_R_HIT_POINTS => u.hit_points(),
         EE_UNITS_UPD_R_FAMILY => class.family() as i64,

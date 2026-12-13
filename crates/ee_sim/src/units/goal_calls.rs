@@ -1,5 +1,5 @@
 //! Operations on generational goal keys. Zero represents an absent goal.
-use crate::units::goal_obj::goal_new;
+use crate::units::goal_obj::construct_goal;
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_NEW_LOCATION};
 use ee_base::math::types::Ge3DPoint;
@@ -13,19 +13,17 @@ fn io3(values: [i64; 3]) -> EeUnitsGoalIo {
 
 /// `EEUnitGoal::New(kind, arg, operation, a, b, ioArgs)`: `Make(kind, arg)`, then the operation.
 pub fn ee_units_goal_new_io(kind: u8, arg: bool, op: i32, a: u64, b: u64, io: Option<&mut EeUnitsGoalIo>) -> u64 {
-    let goal = goal_new(kind, arg);
     let mut local = EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io(goal, op, (a, b), io.unwrap_or(&mut local));
-    goal
+    let io = io.unwrap_or(&mut local);
+    io.list.clear();
+    construct_goal((kind, arg), op, (a, b), io)
 }
 
 /// [`ee_units_goal_new_io`] with an answer block of `i[0..3]` (the New functions' `{{x, y, z}}` blocks).
 #[allow(clippy::too_many_arguments)]
 pub fn ee_units_goal_new_call(kind: u8, arg: bool, op: i32, a: u64, b: u64, i0: i64, i1: i64, i2: i64) -> u64 {
     let mut io = io3([i0, i1, i2]);
-    let goal = goal_new(kind, arg);
-    crate::units::goal_obj::invoke_io(goal, op, (a, b), &mut io);
-    goal
+    construct_goal((kind, arg), op, (a, b), &mut io)
 }
 
 /// A new goal of a kind made by its operation over a point (`f[0..3]`; the attack-ground goal's
@@ -33,9 +31,7 @@ pub fn ee_units_goal_new_call(kind: u8, arg: bool, op: i32, a: u64, b: u64, i0: 
 pub fn ee_units_goal_new_point(kind: u8, arg: bool, op: i32, x: f32, y: f32, z: f32) -> u64 {
     let mut io = EeUnitsGoalIo::default();
     io.f[..3].copy_from_slice(&[x, y, z]);
-    let goal = goal_new(kind, arg);
-    crate::units::goal_obj::invoke_io(goal, op, (0, 0), &mut io);
-    goal
+    construct_goal((kind, arg), op, (0, 0), &mut io)
 }
 
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
@@ -53,9 +49,8 @@ fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>)
 
 /// A new load goal of the sorted `handles`.
 pub fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> u64 {
-    let goal = goal_new(kind, arg);
-    crate::units::goal_obj::invoke_list(goal, crate::units::rust_goal::EE_UNITS_GOAL_NEW_LOAD, (container, 0), handles);
-    goal
+    let mut io = EeUnitsGoalIo { list: handles.to_vec(), ..Default::default() };
+    construct_goal((kind, arg), crate::units::rust_goal::EE_UNITS_GOAL_NEW_LOAD, (container, 0), &mut io)
 }
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
@@ -66,9 +61,7 @@ pub fn ee_units_goal_call3(op: i32, goal: u64, targets: (u64, u64), vals: [i64; 
 
 /// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
 pub fn ee_units_goal_set_path_attempts(goal: u64, value: i32) {
-    use crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS;
-    crate::units::goal_obj::goal_set_path_attempts(goal, value);
-    crate::units::goal_obj::invoke(goal, EE_UNITS_GOAL_SET_PATH_ATTEMPTS, (value as i64 as u64, 0));
+    crate::units::goal_obj::set_path_attempts(goal, value, None, None);
 }
 
 /// `GetCalamityType(outTileX, outTileY, outTarget)`: the operation's answer (the target its result, the type and
@@ -158,9 +151,7 @@ pub fn ee_units_goal_new_location(
         i64::from(group_path_state),
     ]);
     io.f[..4].copy_from_slice(&[x, y, z, yaw]);
-    let goal = goal_new(crate::units::location::GOAL_LOCATION, arg);
-    crate::units::goal_obj::invoke_io(goal, EE_UNITS_GOAL_NEW_LOCATION, (0, 0), &mut io);
-    goal
+    construct_goal((crate::units::location::GOAL_LOCATION, arg), EE_UNITS_GOAL_NEW_LOCATION, (0, 0), &mut io)
 }
 
 /// A point operation (`GetDestination`, `GetGoalLocation` seed the block with `point`, `GetCalamityTargetLocation`
@@ -261,17 +252,8 @@ fn empty_goal(kind: u8) -> Option<EmptyGoal> {
 pub fn ee_units_goal_create(kind: u8) -> u64 {
     let goal = match empty_goal(kind) {
         None => return 0,
-        Some(EmptyGoal::Io(op)) => {
-            let goal = goal_new(kind, false);
-            crate::units::goal_obj::invoke(goal, op, (0, 0));
-            goal
-        }
-        Some(EmptyGoal::Call(op, i0)) => {
-            let goal = goal_new(kind, false);
-            let mut io = io3([i0, 0, 0]);
-            crate::units::goal_obj::invoke_io(goal, op, (0, 0), &mut io);
-            goal
-        }
+        Some(EmptyGoal::Io(op)) => construct_goal((kind, false), op, (0, 0), &mut EeUnitsGoalIo::default()),
+        Some(EmptyGoal::Call(op, i0)) => construct_goal((kind, false), op, (0, 0), &mut io3([i0, 0, 0])),
         Some(EmptyGoal::Point(op)) => ee_units_goal_new_point(kind, false, op, 0.0, 0.0, 0.0),
         Some(EmptyGoal::Location) => ee_units_goal_new_location(false, 0.0, 0.0, 0.0, false, false, 0.0, false, 0),
     };

@@ -593,9 +593,7 @@ pub fn set_goal(unit: u64, goal: u64, keep: bool, index: usize, w: &mut dyn Goal
         if keep {
             let action =
                 goal_obj::with_world_read(|t| crate::units::rec::unit_view(t, unit).map_or(0, |u| u.command_type()));
-            goal_obj::goal_set_action(front, action);
-            goal_obj::goal_set_path_attempts(front, 0);
-            goal_obj::invoke(front, crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS, (0, 0));
+            goal_obj::set_path_attempts(front, 0, Some(action), None);
         } else {
             if index < 1 {
                 crate::units::rec::with_unit_mut(unit, |u| u.complex.mActiveGoal = None);
