@@ -15,8 +15,6 @@ use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
 // ---- the statements (`op`; `a` the other unit unless noted)
-/// `mProjectileStart = a->mProjectileStart`
-pub const EE_UNITS_CU_COPY_PROJECTILE_START: i32 = 500;
 /// `SetAnimationFrame(a->mPhysicalModel.GetFrame())`
 pub const EE_UNITS_CU_COPY_ANIMATION_FRAME: i32 = 501;
 /// `SetAnimation(a->mAnimation, -1, 0)`
@@ -25,8 +23,6 @@ pub const EE_UNITS_CU_COPY_ANIMATION: i32 = 502;
 pub const EE_UNITS_CU_SAME_TILE_SIZE: i32 = 503;
 /// `mPhysicalModel.SetLocation(a->mPhysicalModel.GetLocation())`
 pub const EE_UNITS_CU_COPY_LOCATION: i32 = 504;
-/// Copy the contact, variables and behaviour, plus orientation for equal tile sizes.
-pub const EE_UNITS_CU_COPY_STATE: i32 = 505;
 /// `GetPlayer()->IsHuman()`
 pub const EE_UNITS_CU_PLAYER_IS_HUMAN: i32 = 511;
 /// `mBehavior == EEUnitBehavior::sTable[b]`
@@ -39,8 +35,6 @@ pub const EE_UNITS_CU_BEHAVIOR: i32 = 514;
 pub const EE_UNITS_CU_CLASS_BEHAVIOR: i32 = 515;
 /// `EEUnitBehavior::sTable[b]`
 pub const EE_UNITS_CU_BEHAVIOR_TABLE: i32 = 516;
-/// `mHeight = a->mHeight`
-pub const EE_UNITS_CU_COPY_HEIGHT: i32 = 517;
 /// `a->mOwner`
 pub const EE_UNITS_CU_OTHER_OWNER: i32 = 518;
 /// `SetOwner(a)`
@@ -53,30 +47,14 @@ pub const EE_UNITS_CU_UNIT_MODEL_PARTS: i32 = 521;
 pub const EE_UNITS_CU_COPY_SOUND: i32 = 527;
 /// unit `a`'s `GetPlayer()->GetUpgrade(GetUnitClass()->GetUnitType())`
 pub const EE_UNITS_CU_UNIT_UPGRADE: i32 = 528;
-/// upgrade `a`'s `mMaxHitPoints`
-pub const EE_UNITS_CU_UPGRADE_MAX_HIT_POINTS: i32 = 529;
-/// upgrade `a`'s `mPower`
-pub const EE_UNITS_CU_UPGRADE_POWER: i32 = 530;
-/// upgrade `a`'s `mFlightTime`
-pub const EE_UNITS_CU_UPGRADE_FLIGHT_TIME: i32 = 531;
-/// upgrade `a`'s `mReloadTime`
-pub const EE_UNITS_CU_UPGRADE_RELOAD_TIME: i32 = 532;
 /// `gCivPowersManager.HasPower(GetPlayer(), kCivPowerCamouflage)`
 pub const EE_UNITS_CU_HAS_CAMOUFLAGE_POWER: i32 = 533;
 /// `gUnitSetManager.GetSet(gCivPowersManager.GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
 pub const EE_UNITS_CU_CAMOUFLAGE_POWER_SET: i32 = 534;
 /// set `a`'s `Contains(unit b's GetUnitClass()->GetUnitType())`
 pub const EE_UNITS_CU_SET_CONTAINS_UNIT: i32 = 535;
-/// `ee_units_complex_copy(b, this, unit c, the input at a or NULL)`
-pub const EE_UNITS_CU_COMPLEX_COPY: i32 = 536;
 /// `UpdateCamouflage(mCommand != NULL ? mCommand->mType : 0)`
 pub const EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND: i32 = 537;
-/// `mLastMapPosition = a->mLastMapPosition`
-pub const EE_UNITS_CU_COPY_LAST_MAP_POSITION: i32 = 538;
-/// `mU0DC = a->mU0DC`
-pub const EE_UNITS_CU_COPY_U0DC: i32 = 539;
-/// `mCommand = a->mCommand`
-pub const EE_UNITS_CU_COPY_COMMAND: i32 = 540;
 /// `EEMovePassengers(this, a, a->GetPlayer() != GetPlayer())`
 pub const EE_UNITS_CU_MOVE_PASSENGERS: i32 = 541;
 /// `EETakeOverLoad(this, a)`
@@ -101,16 +79,10 @@ pub const EE_UNITS_CU_QUEUE_PUSH_GOAL: i32 = 550;
 pub const EE_UNITS_CU_GOAL_SET_QUEUE_OWNER: i32 = 551;
 /// `mWaypoints = a->mWaypoints`
 pub const EE_UNITS_CU_COPY_WAYPOINTS: i32 = 552;
-/// `mBuildQueue = a->mBuildQueue`
-pub const EE_UNITS_CU_COPY_BUILD_QUEUE: i32 = 553;
 /// `a->mAreaEffects = a->mAreaEffects` (the original's self-assignment, which clears them)
 pub const EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS: i32 = 554;
 /// `a->mAffectingAreaEffects = a->mAffectingAreaEffects`
 pub const EE_UNITS_CU_SELF_ASSIGN_AFFECTING: i32 = 555;
-/// `mHomeBase = a->mHomeBase`
-pub const EE_UNITS_CU_COPY_HOME_BASE: i32 = 556;
-/// `mContainer = a->mContainer`
-pub const EE_UNITS_CU_COPY_CONTAINER: i32 = 557;
 /// unit `a`'s `ReplaceCargo((EEComplexUnit*)b, this)`
 pub const EE_UNITS_CU_REPLACE_CARGO_WITH_THIS: i32 = 558;
 /// `EEUnit::CopyFrom(a)` (`a` the `RTSUnit*`)
@@ -122,14 +94,6 @@ pub const EE_UNITS_CU_RESET_WAYPOINTS: i32 = 564;
 pub const EE_UNITS_CU_RESET_GOAL_QUEUES: i32 = 565;
 /// `mPlayer != NULL`
 pub const EE_UNITS_CU_HAS_PLAYER: i32 = 571;
-/// `GetStats()->mReloadTime`
-pub const EE_UNITS_CU_STATS_RELOAD_TIME: i32 = 572;
-/// `GetStats()->mPowerRegeneration`
-pub const EE_UNITS_CU_STATS_POWER_REGENERATION: i32 = 573;
-/// `GetUnitClass()->mInitialGarrisonCount`
-pub const EE_UNITS_CU_CLASS_INITIAL_GARRISON: i32 = 574;
-/// `GetUnitClass()->mIsCloakable`
-pub const EE_UNITS_CU_CLASS_CLOAKABLE: i32 = 575;
 /// `mConversionEffect.mValue = -1`
 pub const EE_UNITS_CU_RESET_CONVERSION_EFFECT: i32 = 581;
 /// `mPhysicalModel.SetModel(NULL)`
@@ -266,14 +230,6 @@ pub const EE_UNITS_CU_UPDATE_WATER_STATE_OFF: i32 = 679;
 pub const EE_UNITS_CU_TRANSFORMATION_COPY: i32 = 681;
 /// class `a`'s `mScale` (its bits)
 pub const EE_UNITS_CU_CLASS_SCALE: i32 = 682;
-/// `mCargoRoom = class a's mTransportCapacity`
-pub const EE_UNITS_CU_INIT_CARGO_ROOM: i32 = 683;
-/// `mCollisionRadius = class a's GetInnerCollisionSphere()`
-pub const EE_UNITS_CU_INIT_COLLISION_RADIUS: i32 = 684;
-/// `mIsCitizen = b != 0`
-pub const EE_UNITS_CU_SET_IS_CITIZEN: i32 = 685;
-/// `mIsDeletable = class a's mIsDeletable`
-pub const EE_UNITS_CU_INIT_DELETABLE: i32 = 686;
 /// player `a`'s `GetUpgrade(GetUnitClass()->GetUnitType())->mAreaEffectTemplates[b]`
 pub const EE_UNITS_CU_UPGRADE_AREA_TEMPLATE: i32 = 687;
 /// `gAEManager.CreateAreaEffect(b, this)`
@@ -285,7 +241,56 @@ pub const EE_UNITS_CU_EFFECT_DEREFERENCE: i32 = 690;
 /// class `a`'s `mCategory`
 pub const EE_UNITS_CU_CLASS_CATEGORY_OF: i32 = 691;
 
-pub(crate) fn copy_state(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, same_size: bool) {
+/// The four maxima used to scale the replacement unit. Snapshot one
+/// upgrade at a time, before invoking the camouflage checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UpgradeLimits {
+    pub hit_points: i32,
+    pub power: i32,
+    pub flight_time: i32,
+    pub reload_time: i32,
+}
+
+/// Each step copies consecutive fields between two callbacks. A callback
+/// may replace either unit, so the host resolves both handles afresh.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CopyStep {
+    ProjectileStart,
+    State { same_size: bool },
+    Height,
+    Angles { turrets: usize },
+    Scaled(EeUnitsComplexCopyIn),
+    Movement,
+    BuildQueue,
+    Production,
+    Container,
+}
+
+impl CopyStep {
+    pub fn apply(self, dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields) {
+        match self {
+            Self::ProjectileStart => dst.mProjectileStart = src.mProjectileStart,
+            Self::State { same_size } => copy_state(dst, src, same_size),
+            Self::Height => dst.mHeight = src.mHeight,
+            Self::Angles { turrets } => copy_part_angles(dst, src, turrets),
+            Self::Scaled(input) => crate::units::unit_bulk::copy_first(dst, src, &input),
+            Self::Movement => {
+                dst.mLastMapPosition = src.mLastMapPosition;
+                dst.mU0DC = src.mU0DC;
+                dst.mCommand = src.mCommand;
+                crate::units::unit_bulk::copy_second(dst, src);
+            }
+            Self::BuildQueue => dst.mBuildQueue.clone_from(&src.mBuildQueue),
+            Self::Production => {
+                crate::units::unit_bulk::copy_third(dst, src);
+                dst.mHomeBase = src.mHomeBase;
+            }
+            Self::Container => dst.mContainer = src.mContainer,
+        }
+    }
+}
+
+fn copy_state(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, same_size: bool) {
     if same_size {
         dst.mAngularVelocity = src.mAngularVelocity;
         dst.mOrientation = src.mOrientation;
@@ -430,14 +435,15 @@ fn bits(v: f32) -> i64 {
 /// cargo, links); `rts` is `other` as the `RTSUnit*` the base class's copy takes.
 pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64) {
     let s = &mut S { h, unit };
-    s.qa(EE_UNITS_CU_COPY_PROJECTILE_START, other);
+    let pair = [unit, other];
+    s.h.copy_step(pair, CopyStep::ProjectileStart);
     s.qa(EE_UNITS_CU_COPY_ANIMATION_FRAME, other);
     s.qa(EE_UNITS_CU_COPY_ANIMATION, other);
     let same_size = s.qa(EE_UNITS_CU_SAME_TILE_SIZE, other) != 0;
     if same_size {
         s.qa(EE_UNITS_CU_COPY_LOCATION, other);
     }
-    s.qab(EE_UNITS_CU_COPY_STATE, other, i64::from(same_size));
+    s.h.copy_step(pair, CopyStep::State { same_size });
     if s.yes(EE_UNITS_CU_PLAYER_IS_HUMAN)
         && (s.qb(EE_UNITS_CU_BEHAVIOR_IS, BEHAVIOR_HARASS) != 0
             || s.qb(EE_UNITS_CU_BEHAVIOR_IS, BEHAVIOR_CAUTIOUS) != 0)
@@ -445,7 +451,7 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
         s.qa(EE_UNITS_CU_SET_BEHAVIOR, 0);
     }
     default_behavior(s);
-    s.qa(EE_UNITS_CU_COPY_HEIGHT, other);
+    s.h.copy_step(pair, CopyStep::Height);
     let owner = s.qa(EE_UNITS_CU_OTHER_OWNER, other) as u64;
     if owner != 0 {
         s.qa(EE_UNITS_CU_SET_OWNER, owner);
@@ -454,7 +460,7 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
         let src_parts = s.qa(EE_UNITS_CU_UNIT_MODEL_PARTS, other);
         let common_parts =
             if src_parts > 0 { src_parts.min(s.qa(EE_UNITS_CU_UNIT_MODEL_PARTS, unit)).max(0) } else { 0 };
-        s.h.copy_part_angles([unit, other], common_parts as usize);
+        s.h.copy_step(pair, CopyStep::Angles { turrets: common_parts as usize });
     }
     if s.obj(EE_UNITS_CU_SOUND) != 0 {
         s.q(EE_UNITS_CU_SOUND_STOP);
@@ -464,25 +470,24 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
     let stats = s.qa(EE_UNITS_CU_UNIT_UPGRADE, unit) as u64;
     let other_stats = s.qa(EE_UNITS_CU_UNIT_UPGRADE, other) as u64;
     let camouflage = if s.yes(EE_UNITS_CU_HAS_CAMOUFLAGE_POWER) { s.obj(EE_UNITS_CU_CAMOUFLAGE_POWER_SET) } else { 0 };
+    let src = s.h.upgrade_limits(other_stats);
+    let dst = s.h.upgrade_limits(stats);
     let input = EeUnitsComplexCopyIn {
-        other_max_hit_points: s.qa(EE_UNITS_CU_UPGRADE_MAX_HIT_POINTS, other_stats) as i32,
-        max_hit_points: s.qa(EE_UNITS_CU_UPGRADE_MAX_HIT_POINTS, stats) as i32,
-        other_power: s.qa(EE_UNITS_CU_UPGRADE_POWER, other_stats) as i32,
-        power: s.qa(EE_UNITS_CU_UPGRADE_POWER, stats) as i32,
-        other_flight_time: s.qa(EE_UNITS_CU_UPGRADE_FLIGHT_TIME, other_stats) as i32,
-        flight_time: s.qa(EE_UNITS_CU_UPGRADE_FLIGHT_TIME, stats) as i32,
-        other_reload_time: s.qa(EE_UNITS_CU_UPGRADE_RELOAD_TIME, other_stats) as i32,
-        reload_time: s.qa(EE_UNITS_CU_UPGRADE_RELOAD_TIME, stats) as i32,
+        other_max_hit_points: src.hit_points,
+        max_hit_points: dst.hit_points,
+        other_power: src.power,
+        power: dst.power,
+        other_flight_time: src.flight_time,
+        flight_time: dst.flight_time,
+        other_reload_time: src.reload_time,
+        reload_time: dst.reload_time,
         copy_cloakable: camouflage != 0
             && s.qab(EE_UNITS_CU_SET_CONTAINS_UNIT, camouflage, other as i64) != 0
             && s.qab(EE_UNITS_CU_SET_CONTAINS_UNIT, camouflage, unit as i64) != 0,
     };
-    s.h.complex_copy([unit, other], 0, Some(&input));
+    s.h.copy_step(pair, CopyStep::Scaled(input));
     s.q(EE_UNITS_CU_UPDATE_CAMOUFLAGE_COMMAND);
-    s.qa(EE_UNITS_CU_COPY_LAST_MAP_POSITION, other);
-    s.qa(EE_UNITS_CU_COPY_U0DC, other);
-    s.qa(EE_UNITS_CU_COPY_COMMAND, other);
-    s.h.complex_copy([unit, other], 1, None);
+    s.h.copy_step(pair, CopyStep::Movement);
     s.qa(EE_UNITS_CU_MOVE_PASSENGERS, other);
     s.qa(EE_UNITS_CU_TAKE_OVER_LOAD, other);
     let mut i = 0;
@@ -504,19 +509,18 @@ pub fn copy_from<H: CuHost + ?Sized>(h: &mut H, unit: u64, other: u64, rts: u64)
         i += 1;
     }
     s.qa(EE_UNITS_CU_COPY_WAYPOINTS, other);
-    s.qa(EE_UNITS_CU_COPY_BUILD_QUEUE, other);
+    s.h.copy_step(pair, CopyStep::BuildQueue);
     let research = s.qa(EE_UNITS_CU_UNIT_CURRENT_RESEARCH, other);
     s.qb(EE_UNITS_CU_PLAY_EFFECT, research);
     // the original assigns each of the other unit's containers to itself, which clears them
     s.qa(EE_UNITS_CU_SELF_ASSIGN_AREA_EFFECTS, other);
     s.qa(EE_UNITS_CU_SELF_ASSIGN_AFFECTING, other);
-    s.h.complex_copy([unit, other], 2, None);
-    s.qa(EE_UNITS_CU_COPY_HOME_BASE, other);
+    s.h.copy_step(pair, CopyStep::Production);
     let base = s.obj(EE_UNITS_CU_HOME_BASE);
     if base != 0 {
         s.qa(EE_UNITS_CU_REFERENCE, base);
     }
-    s.qa(EE_UNITS_CU_COPY_CONTAINER, other);
+    s.h.copy_step(pair, CopyStep::Container);
     let container = s.obj(EE_UNITS_CU_CONTAINER);
     if container != 0 {
         s.qa(EE_UNITS_CU_REFERENCE, container);
@@ -564,14 +568,9 @@ pub fn reset<H: CuHost + ?Sized>(h: &mut H, unit: u64, goal_queues: i64, random_
     let has_class = s.yes(EE_UNITS_CU_HAS_CLASS);
     let has_stats = has_class && s.yes(EE_UNITS_CU_HAS_PLAYER);
     let heading = if random_heading { s.float(EE_UNITS_CU_RANDOM) * TWO_PI } else { TWO_PI };
-    let input = EeUnitsComplexResetIn {
-        heading,
-        reload_time: if has_stats { s.q(EE_UNITS_CU_STATS_RELOAD_TIME) as i32 } else { 0 },
-        power_regeneration: if has_stats { s.q(EE_UNITS_CU_STATS_POWER_REGENERATION) as i32 } else { 0 },
-        garrison_count: if has_class { s.q(EE_UNITS_CU_CLASS_INITIAL_GARRISON) as i32 } else { 0 },
-        cloakable: has_class && s.yes(EE_UNITS_CU_CLASS_CLOAKABLE),
-        paid_for: has_class && !s.yes(EE_UNITS_CU_IS_LAND_BUILDING),
-    };
+    let mut input = if has_class { s.h.reset_defaults(unit, has_stats) } else { EeUnitsComplexResetIn::default() };
+    input.heading = heading;
+    input.paid_for = has_class && !s.yes(EE_UNITS_CU_IS_LAND_BUILDING);
     s.h.update_life(unit, LifeUpdate::ResetRecord(input));
     let behavior = if has_class {
         s.obj(EE_UNITS_CU_CLASS_BEHAVIOR)
@@ -614,14 +613,8 @@ pub fn init<H: CuHost + ?Sized>(h: &mut H, unit: u64, class: u64, placement: u64
     s.h.pm_set_location(unit, &t);
     let scale = s.qa(EE_UNITS_CU_CLASS_SCALE, class);
     s.qb(EE_UNITS_CU_PM_SET_SCALE, scale);
-    s.qa(EE_UNITS_CU_INIT_CARGO_ROOM, class);
-    s.qa(EE_UNITS_CU_INIT_COLLISION_RADIUS, class);
-    let category = s.qa(EE_UNITS_CU_CLASS_CATEGORY_OF, class);
-    s.qb(
-        EE_UNITS_CU_SET_IS_CITIZEN,
-        i64::from(category == CATEGORY_LAND_CITIZEN || category == CATEGORY_NAVAL_CITIZEN),
-    );
-    s.qa(EE_UNITS_CU_INIT_DELETABLE, class);
+    let properties = s.h.initial_properties(unit, class);
+    s.h.update_life(unit, LifeUpdate::Initialize(properties));
     for i in 0..4 {
         let template = s.qab(EE_UNITS_CU_UPGRADE_AREA_TEMPLATE, player, i);
         if template <= 0 {
@@ -941,6 +934,16 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
     })
 }
 
+/// Class fields sampled after setting the model scale. No callbacks occur
+/// between these assignments and the first area-effect lookup.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct InitialProperties {
+    pub cargo_room: i32,
+    pub collision_radius: f32,
+    pub category: u32,
+    pub deletable: bool,
+}
+
 /// One uninterrupted local edit. No media or host callback is needed while
 /// applying a change to the borrowed unit.
 #[derive(Clone, Debug, PartialEq)]
@@ -951,6 +954,7 @@ pub enum LifeUpdate {
     ResetLinks,
     ResetAppearance,
     ResetAfterRelease,
+    Initialize(InitialProperties),
     FreeParts,
     Turrets { count: usize, old_count: usize },
     Orbitals(Vec<EeUnitsOrbital>),
@@ -966,6 +970,12 @@ impl LifeUpdate {
             Self::ResetLinks => reset_links(cx),
             Self::ResetAppearance => reset_appearance(cx),
             Self::ResetAfterRelease => reset_after_release(cx),
+            Self::Initialize(props) => {
+                cx.mCargoRoom = props.cargo_room;
+                cx.mCollisionRadius = props.collision_radius;
+                cx.mIsCitizen = matches!(i64::from(props.category), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN);
+                cx.mIsDeletable = props.deletable;
+            }
             Self::FreeParts => {
                 cx.mTurretAngles.clear();
                 cx.mOrbitals.clear();
@@ -997,7 +1007,7 @@ impl LifeUpdate {
 
 /// Copy only angles shared by the two models. Keep the destination model's
 /// radii, speeds and any additional parts.
-pub(crate) fn copy_part_angles(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, turrets: usize) {
+fn copy_part_angles(dst: &mut EeUnitsComplexUnitFields, src: &EeUnitsComplexUnitFields, turrets: usize) {
     let n = turrets.min(src.mTurretAngles.len()).min(dst.mTurretAngles.len());
     dst.mTurretAngles[..n].copy_from_slice(&src.mTurretAngles[..n]);
     let n = dst.mNumOrbitals.min(src.mNumOrbitals) as usize;

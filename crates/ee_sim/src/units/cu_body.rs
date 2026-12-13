@@ -415,21 +415,80 @@ pub trait CuHost {
     #[cfg(test)]
     fn update_life(&mut self, _unit: u64, _change: crate::units::cu_life::LifeUpdate) {}
 
-    /// The two models are resolved before borrowing the arena for this copy.
     #[cfg(not(test))]
-    fn copy_part_angles(&mut self, handles: [u64; 2], turrets: usize) {
+    fn copy_step(&mut self, handles: [u64; 2], step: crate::units::cu_life::CopyStep) {
         if handles[0] == handles[1] || handles.contains(&0) {
             return;
         }
         crate::units::rec::with_units_mut(|units| {
             if let Some((dst, src)) = units.get2_by_handle_mut(handles) {
-                crate::units::cu_life::copy_part_angles(&mut dst.complex, &src.complex, turrets);
+                step.apply(&mut dst.complex, &src.complex);
             }
         });
     }
 
     #[cfg(test)]
-    fn copy_part_angles(&mut self, _handles: [u64; 2], _turrets: usize) {}
+    fn copy_step(&mut self, _handles: [u64; 2], _step: crate::units::cu_life::CopyStep) {}
+
+    #[cfg(not(test))]
+    fn upgrade_limits(&mut self, handle: u64) -> crate::units::cu_life::UpgradeLimits {
+        crate::world::unit_class_upgrade::with_upgrade(handle, |u| crate::units::cu_life::UpgradeLimits {
+            hit_points: u.fields.mMaxHitPoints,
+            power: u.fields.mPower,
+            flight_time: u.fields.mFlightTime,
+            reload_time: u.fields.mReloadTime,
+        })
+        .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn upgrade_limits(&mut self, _handle: u64) -> crate::units::cu_life::UpgradeLimits {
+        Default::default()
+    }
+
+    /// The random draw has completed. Borrow the class and upgrade together,
+    /// then release the world before calling the land-building predicate.
+    #[cfg(not(test))]
+    fn reset_defaults(&mut self, unit: u64, has_stats: bool) -> crate::units::unit_bulk::EeUnitsComplexResetIn {
+        crate::units::host_fwd::with_unit_and_class(unit, |world, record, class| {
+            let stats =
+                if has_stats { world.upgrade(crate::ids::StatsHandle::opt_u64(record.unit.mStats)) } else { None };
+            crate::units::unit_bulk::EeUnitsComplexResetIn {
+                reload_time: stats.map_or(0, |s| s.fields.mReloadTime),
+                power_regeneration: stats.map_or(0, |s| s.fields.mPowerRegeneration),
+                garrison_count: class.map_or(0, |c| c.fields.mInitialGarrisonCount),
+                cloakable: class.is_some_and(|c| c.fields.mIsCloakable),
+                ..Default::default()
+            }
+        })
+        .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn reset_defaults(&mut self, _unit: u64, _has_stats: bool) -> crate::units::unit_bulk::EeUnitsComplexResetIn {
+        Default::default()
+    }
+
+    #[cfg(not(test))]
+    fn initial_properties(&mut self, unit: u64, class: u64) -> crate::units::cu_life::InitialProperties {
+        let read = |class: &crate::world::UnitClass| crate::units::cu_life::InitialProperties {
+            cargo_room: class.fields.mTransportCapacity,
+            collision_radius: class.fields.mInnerCollisionSphere,
+            category: class.fields.mCategory,
+            deletable: class.fields.mIsDeletable,
+        };
+        if class == 0 {
+            crate::units::rec::with_unit_class(unit, |_, cls| read(cls))
+        } else {
+            crate::units::rec::with_class_ref(class, read)
+        }
+        .unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    fn initial_properties(&mut self, _unit: u64, _class: u64) -> crate::units::cu_life::InitialProperties {
+        Default::default()
+    }
 
     #[cfg(not(test))]
     fn graphic_orbital(&mut self, graphic: u64, index: usize) -> crate::world::unit_fields::EeUnitsOrbital {
@@ -584,24 +643,6 @@ pub trait CuHost {
     /// `gCivPowersManager.GetPower(kCivPowerInsurance, *out)` (default forwards to `cu` for test mocks).
     fn get_insurance(&mut self, unit: u64, out: &mut crate::tech::civ::EeTechCivPower) -> bool {
         self.cu(EE_UNITS_CU_GET_INSURANCE, unit, 0, std::ptr::from_mut(out) as usize as i64, 0, &mut [0.0; 4]) != 0
-    }
-
-    /// `ee_units_complex_copy(phase, &mut units[0].complex, &units[1].complex, input)` (default forwards to `cu` for test mocks).
-    fn complex_copy(
-        &mut self,
-        units: [u64; 2],
-        phase: u32,
-        input: Option<&crate::units::unit_bulk::EeUnitsComplexCopyIn>,
-    ) {
-        let inp = input.map_or(0, |r| std::ptr::from_ref(r) as usize as u64);
-        self.cu(
-            crate::units::cu_life::EE_UNITS_CU_COMPLEX_COPY,
-            units[0],
-            inp,
-            i64::from(phase),
-            units[1] as i64,
-            &mut [0.0; 4],
-        );
     }
 }
 
@@ -1367,19 +1408,6 @@ pub mod game {
             let found = crate::tech::civ::with_tables(|t| t.power(KCIV_POWER_INSURANCE).copied());
             *out = found.unwrap_or_default();
             found.is_some()
-        }
-
-        fn complex_copy(
-            &mut self,
-            units: [u64; 2],
-            phase: u32,
-            input: Option<&crate::units::unit_bulk::EeUnitsComplexCopyIn>,
-        ) {
-            crate::units::rec::with_units_mut(|arena| {
-                if let Some((dst, src)) = arena.get2_by_handle_mut(units) {
-                    crate::units::unit_bulk::ee_units_complex_copy(phase, &mut dst.complex, &src.complex, input);
-                }
-            });
         }
     }
 
