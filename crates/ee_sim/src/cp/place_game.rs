@@ -18,6 +18,8 @@ use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 /// What the C++ hands every call: the computer player and its placement.
 #[derive(Clone)]
 pub struct EeCpPlaceCtx {
+    /// None for placement operations that have no player.
+    pub(crate) session: Option<std::sync::Arc<crate::ai::Session>>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
     /// `mPlayerID`

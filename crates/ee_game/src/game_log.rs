@@ -289,7 +289,6 @@ fn open(l: &mut Log) {
             l.civ[i] = narrow(&civ);
         }
     }
-    ee_sim::ai::personality::set_trace_on();
 }
 
 /// A player's sample's counts (the units in its list).

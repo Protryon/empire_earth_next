@@ -154,7 +154,7 @@ pub fn ee_ai_next_host(op: i32, me: u64, args: [i64; 3], _out: u64) -> i64 {
         EE_AI_NEXT_HOST_IS_HUMAN => i64::from(!crate::gamecpp::pobj(a as usize).mHumanPlayer.is_null()),
         EE_AI_NEXT_HOST_GAME_LOG_TICK => {
             crate::game_log::ee_game_log_tick(a as u32);
-            0
+            i64::from(crate::game_log::ee_game_log_on())
         }
         // the sim hash: the world's unit chain (`mUnits.mFirst`, a unit's `mTileNode->mNext`), a unit's
         // `GetChecksum(3)` (EEUnit's 0, EEComplexUnit's the cu body's), the shared random's seed, the inputs

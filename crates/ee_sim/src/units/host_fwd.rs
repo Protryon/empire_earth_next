@@ -2739,31 +2739,32 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             let player = crate::units::rec::unit_player_handle(a);
             let res_type = with_unit(b, |u| u.unit.mResourceType).unwrap_or(0);
             crate::units::player_kind::ee_units_player_add_resource(p(player), res_type as i32, x as i32);
-            if crate::ai::personality::ee_ai_trace_on() {
-                let is_comp = player != 0 && crate::units::player_kind::is_computer(player);
-                if is_comp {
-                    let pid = player_id_of(player);
-                    if crate::ai::personality::experiment(u64::from(pid), "deposits") {
-                        let b_id = with_unit(b, |u| u.rts.mUnitID).unwrap_or(0);
-                        let b_cls = crate::units::rec::with_unit_class(b, |_, cls| cls.fields.mUnitType).unwrap_or(0);
-                        let a_id = with_unit(a, |u| u.rts.mUnitID).unwrap_or(0);
-                        let msg = format!(
-                            "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
-                            b_id,
-                            b_cls,
-                            res_type,
-                            y,
-                            x,
-                            f64::from(f),
-                            a_id,
-                            crate::units::cu_view::game_time(),
-                        );
-                        crate::ai::trace_line::trace_out(
-                            crate::ai::CpHandle::from_ptr(p(player)),
-                            b"deposit",
-                            msg.as_bytes(),
-                        );
-                    }
+            let traced = crate::units::player::with_player(player, |pl| {
+                (pl.is_computer() && crate::ai::personality::trace_on(pl.ai_session())).then(|| pl.raw_id())
+            })
+            .flatten();
+            if let Some(pid) = traced {
+                if crate::ai::personality::experiment(u64::from(pid), "deposits") {
+                    let b_id = with_unit(b, |u| u.rts.mUnitID).unwrap_or(0);
+                    let b_cls = crate::units::rec::with_unit_class(b, |_, cls| cls.fields.mUnitType).unwrap_or(0);
+                    let a_id = with_unit(a, |u| u.rts.mUnitID).unwrap_or(0);
+                    let msg = format!(
+                        "unit={} cls={} res={} carried={} amount={} bonus={:.3} store={} t={}",
+                        b_id,
+                        b_cls,
+                        res_type,
+                        y,
+                        x,
+                        f64::from(f),
+                        a_id,
+                        crate::units::cu_view::game_time(),
+                    );
+                    crate::ai::trace_line::trace_out(
+                        crate::ai::CpHandle::from_ptr(p(player)),
+                        None,
+                        b"deposit",
+                        msg.as_bytes(),
+                    );
                 }
             }
             0

@@ -395,14 +395,16 @@ impl World {
     }
 
     /// Installs an owned [`Player`] into slot `id`, returning any previously stored player in that slot.
-    pub fn set_player(&mut self, id: PlayerId, player: Box<Player>) -> Option<Box<Player>> {
+    pub fn set_player(&mut self, id: PlayerId, mut player: Box<Player>) -> Option<Box<Player>> {
+        player.ai_session = Some(self.ai_session.clone());
         self.staging_players[id.index()] = 0;
         self.players[id.index()].replace(player)
     }
 
     /// Registers a newly constructed [`Player`] in `World` before it is assigned to a player slot, returning its
     /// stable transitional handle address.
-    pub fn register_unplaced_player(&mut self, player: Box<Player>) -> u64 {
+    pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> u64 {
+        player.ai_session = Some(self.ai_session.clone());
         let handle = player.as_handle();
         self.unplaced_players.push(player);
         handle
@@ -843,6 +845,21 @@ mod tests {
         assert_eq!(w.tick_count(), 2);
         w.clear();
         assert_eq!(w.tick_count(), 0);
+    }
+
+    #[test]
+    fn registered_players_follow_their_world_session() {
+        let mut first = World::new();
+        let mut second = World::new();
+        let slot = PlayerId::new(1).unwrap();
+        let handle = first.register_unplaced_player(Box::new(Player::new_computer()));
+        assert!(std::sync::Arc::ptr_eq(first.player_by_handle(handle).unwrap().ai_session(), &first.ai_session));
+        first.install_player_from_handle(slot, handle);
+        let player = first.take_player(slot).unwrap();
+        second.set_player(slot, player);
+        let session = second.player(slot).unwrap().ai_session();
+        assert!(std::sync::Arc::ptr_eq(session, &second.ai_session));
+        assert!(!std::sync::Arc::ptr_eq(session, &first.ai_session));
     }
 
     #[test]

@@ -45,18 +45,18 @@ impl Bindings {
 }
 
 /// 0 off, 1 hashes, 2 hashes and text (`EE_AI_BINDING_TRACE`, read once per session).
-pub fn mode() -> i32 {
-    crate::ai::session().traces.bindings.mode(|| std::env::var("EE_AI_BINDING_TRACE").ok())
+fn mode(session: &super::Session) -> i32 {
+    session.traces.bindings.mode(|| std::env::var("EE_AI_BINDING_TRACE").ok())
 }
 
 /// Whether the binding trace is on.
-pub fn ee_ai_binding_trace_on() -> bool {
-    mode() > 0
+pub(crate) fn ee_ai_binding_trace_on(session: &super::Session) -> bool {
+    mode(session) > 0
 }
 
 /// Registers the trace's output.
-pub fn ee_ai_binding_trace_set_out(out: EeAiBindingTraceOut) {
-    *crate::ai::session().traces.bindings.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
+pub(crate) fn ee_ai_binding_trace_set_out(session: &super::Session, out: EeAiBindingTraceOut) {
+    *session.traces.bindings.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(out);
 }
 
 /// FNV-1a 64.
@@ -69,8 +69,8 @@ pub fn fnv64(bytes: &[u8]) -> u64 {
     h
 }
 
-fn emit(line: &str) {
-    let out = *crate::ai::session().traces.bindings.out.lock().unwrap_or_else(|e| e.into_inner());
+fn emit(session: &super::Session, line: &str) {
+    let out = *session.traces.bindings.out.lock().unwrap_or_else(|e| e.into_inner());
     let Some(f) = out else {
         eprintln!("{line}");
         return;
@@ -160,9 +160,9 @@ fn slots_text(l: LuaCtx<'_>, first: i32, last: i32) -> String {
 }
 
 #[cfg_attr(test, allow(dead_code))]
-fn line(head: &str, text: &str) -> String {
+fn line(session: &super::Session, head: &str, text: &str) -> String {
     let mut s = format!("{head}{:016x}", fnv64(text.as_bytes()));
-    if mode() >= 2 {
+    if mode(session) >= 2 {
         s.push(' ');
         s.push_str(text);
     }
@@ -171,45 +171,63 @@ fn line(head: &str, text: &str) -> String {
 
 /// A binding's call begins: its arguments are the stack.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn trace_enter(l: LuaCtx<'_>, name: &CStr) {
-    if mode() == 0 {
+pub(crate) fn trace_enter(session: &super::Session, l: LuaCtx<'_>, name: &CStr) {
+    if mode(session) == 0 {
         return;
     }
     let text = slots_text(l, 1, l.get_top());
     let name = name.to_string_lossy();
-    emit(&line(&format!("EE-AIB > {name} a="), &text));
+    emit(session, &line(session, &format!("EE-AIB > {name} a="), &text));
 }
 
 /// A binding returned `results` values (the stack's top ones).
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn trace_leave(l: LuaCtx<'_>, name: &CStr, results: i32) {
-    if mode() == 0 {
+pub(crate) fn trace_leave(session: &super::Session, l: LuaCtx<'_>, name: &CStr, results: i32) {
+    if mode(session) == 0 {
         return;
     }
     let top = l.get_top();
     let text = slots_text(l, top - results + 1, top);
     let name = name.to_string_lossy();
-    emit(&line(&format!("EE-AIB < {name} n={results} r="), &text));
+    emit(session, &line(session, &format!("EE-AIB < {name} n={results} r="), &text));
 }
 
 /// A strategy step's view and orders (their `EECPLuaValue` texts).
-pub fn trace_step(player: i64, what: &str, view: &[u8], orders: &[u8]) {
-    if mode() == 0 {
+pub(crate) fn trace_step(session: &super::Session, player: i64, what: &str, view: &[u8], orders: &[u8]) {
+    if mode(session) == 0 {
         return;
     }
     let mut s = format!("EE-AIB {what} p{player} v={:016x} o={:016x}", fnv64(view), fnv64(orders));
-    if mode() >= 2 {
+    if mode(session) >= 2 {
         s.push(' ');
         s.push_str(&String::from_utf8_lossy(view));
         s.push_str(" -> ");
         s.push_str(&String::from_utf8_lossy(orders));
     }
-    emit(&s);
+    emit(session, &s);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn binding_trace_output_and_verbosity_are_session_local() {
+        fn receive(text: &CStr) {
+            let line = text.to_str().unwrap();
+            assert!(line.starts_with("EE-AIB step p2 "));
+            assert!(line.ends_with(" view -> orders\n"));
+        }
+        let first = super::super::Session::default();
+        let second = super::super::Session::default();
+        first.traces.bindings.mode.set(2).unwrap();
+        second.traces.bindings.mode.set(0).unwrap();
+        ee_ai_binding_trace_set_out(&first, receive);
+        assert!(ee_ai_binding_trace_on(&first));
+        assert!(!ee_ai_binding_trace_on(&second));
+        assert!(second.traces.bindings.out.lock().unwrap().is_none());
+        trace_step(&first, 2, "step", b"view", b"orders");
+    }
 
     #[test]
     fn binding_mode_is_cached_for_just_one_session() {
