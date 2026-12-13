@@ -60,16 +60,24 @@ static FILTERS: Filters =
 struct CaptureStream<W> {
     writer: W,
     decision_tables_done: bool,
+    economy: crate::units::player_econ::EconCapture,
 }
 
 impl<W> CaptureStream<W> {
     fn new(writer: W) -> Self {
-        Self { writer, decision_tables_done: false }
+        Self { writer, decision_tables_done: false, economy: Default::default() }
     }
 
     fn claim_decision_tables(&mut self) -> bool {
         !std::mem::replace(&mut self.decision_tables_done, true)
     }
+}
+
+/// Access only the scope metadata while locked. Player callbacks can emit
+/// records themselves, so they must run after the lock has been released.
+pub(crate) fn with_economy<R>(f: impl FnOnce(&mut crate::units::player_econ::EconCapture) -> R) -> Option<R> {
+    let mut recording = stream()?.lock().unwrap_or_else(|e| e.into_inner());
+    Some(f(&mut recording.economy))
 }
 
 /// Claim the tables before emitting records so their writes can lock the stream.

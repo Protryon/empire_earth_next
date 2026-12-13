@@ -116,7 +116,7 @@ pub fn capture_player_state_in(w: &crate::World, refs: PlayerCaptureRefs<'_>) {
         return;
     }
     // the economy's records (PLEC) come from this thread (player_econ.rs)
-    crate::units::player_econ::note_capture_thread();
+    let _ = capture::with_economy(crate::units::player_econ::EconCapture::note_tick);
     let Some(p) = PlayerView::from_world_handle(w, refs.player) else { return };
     let pl = p.player();
     let mut r = Vec::new();
