@@ -925,8 +925,10 @@ mod tests {
 
     #[test]
     fn sorted_ids_keep_ties_and_limits_across_lua_batches() {
-        let mut state = UnitsState::default();
-        state.sorted = (1..=140).rev().map(|id| EeAiUnitsSortEntry { key: i64::from(id % 2), id }).collect();
+        let mut state = UnitsState {
+            sorted: (1..=140).rev().map(|id| EeAiUnitsSortEntry { key: i64::from(id % 2), id }).collect(),
+            ..Default::default()
+        };
         let expected: Vec<i32> = (2..=140).step_by(2).chain((1..=140).step_by(2)).collect();
         for (limit, count) in [(-1, 140), (0, 0), (63, 63), (64, 64), (65, 65), (131, 131), (200, 140)] {
             assert_eq!(state.sort_results(limit), count);
