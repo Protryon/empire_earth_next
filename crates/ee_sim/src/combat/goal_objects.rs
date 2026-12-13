@@ -37,6 +37,10 @@ pub type EeCombatGoalArgs = [i64; 8];
 
 /// The C++ objects' operations behind the goals' bodies (a mock in the tests).
 pub trait GoalHost {
+    #[cfg(test)]
+    fn records_world(&self) -> Option<&crate::World> {
+        None
+    }
     fn op(&mut self, code: i32, unit: u64, args: &mut EeCombatGoalArgs) -> i64;
     /// an operation with a second handle (ee_units' host's `b`)
     fn op_ab(&mut self, code: i32, a: u64, b: u64, args: &mut EeCombatGoalArgs) -> i64 {

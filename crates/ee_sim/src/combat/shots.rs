@@ -335,6 +335,8 @@ pub fn compose<H: ShotStatements + ?Sized>(h: &mut H, op: i32) -> Option<i32> {
 /// tile x, rotting, flight and cloak times) come from the unit store's record of it ([`crate::store`]); the other
 /// reads and the operations, and these without a record (a test's store), go to the host.
 pub struct StoredShot<'a, H: ShotHost> {
+    #[cfg(test)]
+    world: Option<&'a crate::World>,
     pub host: &'a mut H,
     /// the shot (an `EEUnit*`)
     pub unit: EeCombatHandle,
@@ -374,7 +376,11 @@ impl<H: ShotHost> ShotHost for StoredShot<'_, H> {
                 | EE_COMBAT_SHOT_R_FLIGHT_TIME
                 | EE_COMBAT_SHOT_R_CLOAKED
         ) {
-            if let Some(r) = crate::combat::world_views::read_world(|w| store::unit_of_in(w, self.unit)) {
+            if let Some(r) = store::read_records(
+                #[cfg(test)]
+                self.world,
+                |w| store::unit_of_in(w, self.unit),
+            ) {
                 return shot_field(&r, op);
             }
         }
@@ -731,7 +737,12 @@ pub(crate) fn shot_step_of(
         })
     });
     let mut host = ShotHostImpl { unit, class, capture };
-    let mut stored = StoredShot { host: &mut host, unit };
+    let mut stored = StoredShot {
+        host: &mut host,
+        unit,
+        #[cfg(test)]
+        world: None,
+    };
     if do_update {
         update(kind, &mut stored);
     } else {

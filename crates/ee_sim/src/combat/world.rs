@@ -873,4 +873,4 @@ pub fn combat_world(function: i32, unit: u64, target: u64, host: &EeCombatWorldH
 
 #[cfg(test)]
 #[path = "world_tests.rs"]
-mod tests;
+pub(crate) mod tests;
