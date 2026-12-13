@@ -1540,9 +1540,7 @@ pub mod game {
         if unit.is_null() {
             return 0;
         }
-        let mut ctx = EeScenarioHostContext { unit, ..Default::default() };
-        let mut h = host(&mut ctx);
-        crate::scenario::attribute::unit_attribute(&mut h, attribute as u32, percent) as i32
+        crate::scenario::unit_views::read_attribute(unit as u64, attribute, percent)
     }
 
     /// `EESMObject::FindPlacement` (with the SMFP record; a retry is the whole call again without the random try).
