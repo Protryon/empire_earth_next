@@ -166,7 +166,7 @@ pub(crate) fn fwd_view(
             }
             (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
             (_, EE_UNITS_UC_R_FACES_POINT) => {
-                i64::from(crate::units::ucn_noted::ee_units_ucn_faces_point(class, unit, f[0], f[1], b != 0))
+                i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
             (_, EE_UNITS_UC_CLASS_FLIES_OVER) => {
                 i64::from(run_dispatch(EE_UNITS_BODY_FLIES_OVER as usize, (a, 0), (0, 0, 0), None) != 0)

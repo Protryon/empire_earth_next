@@ -3,6 +3,7 @@
 //! them (ee/EEUnitClassKinds.h `EEUCNote` until this round): the inputs, the body's call, the outputs. The note
 //! builder is ucbd_note.rs's [`Note`]; the world it reads is the views ([`W`]).
 
+use crate::combat::cg_query::CaptureScope;
 use crate::units::rec::unit_view;
 use crate::units::ucbd_note::{Note, NoteWorld, UcbdGame};
 use crate::world::WorldRead;
@@ -449,38 +450,33 @@ pub(crate) fn tiles_level(tiles: &[[i32; 2]]) -> bool {
 
 // ---- EEUnitClass.cpp: the facing test's host-read record
 
-/// `FacesTarget` within its host-read scope (slot 0); its CBQR record (`EECombatCaptureHostRead`) when outermost.
+/// FacesTarget owns the query record, including its nested FacesPoint.
 pub fn ee_units_ucn_faces_target(class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
-    let outer = crate::combat::cg_query::ee_combat_host_read_enter(0);
-    let faces = crate::units::uc_rest::game::call(
-        crate::units::uc_rest::EE_UNITS_UC_DO_R_FACES_TARGET,
-        (class, unit),
-        (target, i64::from(tolerance), 0),
-    ) != 0;
-    if outer {
-        crate::combat::cg_query::ee_combat_capture_read_of(
-            0,
-            crate::combat::cg_query::EE_COMBAT_HR_FACES_TARGET,
-            unit,
-            target,
-            i32::from(faces),
-            0,
-            0,
-            u32::from(tolerance),
-        );
-    }
-    crate::combat::cg_query::ee_combat_host_read_leave(0);
+    let mut host = crate::units::uc_body::game::Game::default();
+    host.scratch.capture = CaptureScope::default().in_query();
+    let faces = crate::units::uc_rest::faces_target(&mut host, class, unit, target, tolerance);
+    crate::combat::cg_query::ee_combat_capture_read_of(
+        0,
+        crate::combat::cg_query::EE_COMBAT_HR_FACES_TARGET,
+        unit,
+        target,
+        i32::from(faces),
+        0,
+        0,
+        u32::from(tolerance),
+    );
     faces
 }
 
-/// `FacesPoint` within its host-read scope (slot 0); its CBQR record (the point's x and y bits, the tolerance) when
-/// outermost (units round 11; was EEUnitClass.cpp's).
+/// Standalone point queries record the point and tolerance.
 pub fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32, tolerance: bool) -> bool {
+    faces_point(CaptureScope::default(), class, unit, x, y, tolerance)
+}
+
+pub(crate) fn faces_point(scope: CaptureScope, class: u64, unit: u64, x: f32, y: f32, tolerance: bool) -> bool {
     use crate::combat::cg_query as q;
-    let outer = q::ee_combat_host_read_enter(0);
-    // SAFETY: the member's live class and unit
-    let faces = { q::ee_units_cgq_faces_point(class, unit, x, y, tolerance) };
-    if outer {
+    let faces = q::ee_units_cgq_faces_point(class, unit, x, y, tolerance);
+    if !scope.query {
         let (e0, e1) = (x.to_bits(), y.to_bits());
         q::ee_combat_capture_read_of(
             0,
@@ -493,39 +489,13 @@ pub fn ee_units_ucn_faces_point(class: u64, unit: u64, x: f32, y: f32, tolerance
             u32::from(tolerance),
         );
     }
-    q::ee_combat_host_read_leave(0);
     faces
 }
 
-/// `FindImpactUnit` within its host-read scope (slot 0); its CBQR record (the attack goal's target, the unit found's
-/// id, the owner's firing-high flag or all ones without an owner) when outermost (units round 11).
+/// FindImpactUnit records the result after the query has completed.
 pub fn ee_units_ucn_impact_unit(unit: u64) -> u64 {
-    use crate::combat::cg_query as q;
-    let outer = q::ee_combat_host_read_enter(0);
-    let found = q::cgq_impact_unit(unit);
-    if outer {
-        let (goal, firing) = read(|t| {
-            unit_view(t, unit).map_or((0, u32::MAX), |u| {
-                let attack = u.goal().is_some_and(|g| g.0 == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT);
-                let firing =
-                    unit_view(t, u.owner_handle()).map_or(u32::MAX, |o| u32::from(o.complex_fields().mIsFiringHigh));
-                (if attack { u.goal_handle() } else { 0 }, firing)
-            })
-        });
-        let target = if goal != 0 { crate::combat::goal_attack::ee_combat_attack_of(goal).target } else { 0 };
-        let id = if found != 0 { W.unit_id(found) } else { 0 };
-        q::ee_combat_capture_read_of(
-            0,
-            q::EE_COMBAT_HR_IMPACT_UNIT,
-            unit,
-            target,
-            i32::from(found != 0),
-            id,
-            firing,
-            0,
-        );
-    }
-    q::ee_combat_host_read_leave(0);
+    let found = crate::combat::cg_query::cgq_impact_unit(unit);
+    crate::combat::capture_units::game::capture_impact(unit, found);
     found
 }
 

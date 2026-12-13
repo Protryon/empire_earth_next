@@ -175,7 +175,7 @@ pub(crate) fn uc_view(
     c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
-    if let Some(v) = shots(op, class, unit, b) {
+    if let Some(v) = shots(scratch.capture, op, class, unit, b) {
         return Some(v);
     }
     crate::units::uu_host::read(|t| {
@@ -197,7 +197,7 @@ pub(crate) fn uc_view(
 
 /// The shots' ActionChanged, Update and trigger tests of `class` on `unit` (`b` the event): their Rust bodies (units
 /// round 21: were the class host's cases, EECombatShotStep and EECombatCondition).
-fn shots(op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
+fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
     use crate::combat::cg_query::*;
     use crate::combat::goals::{EE_COMBAT_GOAL_MISSILE, EE_COMBAT_GOAL_PROJECTILE, EE_COMBAT_GOAL_TORPEDO};
     use crate::combat::shots::{
@@ -205,7 +205,7 @@ fn shots(op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
     };
     use crate::units::uck_kinds::*;
     let step = |kind: i32, update: bool, func: u32| {
-        shot_step_of(kind, update, func, class, unit);
+        shot_step_of(scope, kind, update, func, class, unit);
         Some(0)
     };
     let condition = |kind: i32| {
