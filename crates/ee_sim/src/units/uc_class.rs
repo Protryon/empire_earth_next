@@ -295,7 +295,10 @@ pub mod game {
     use crate::units::uc_body::game::uc_host;
     use std::os::raw::c_void;
 
-    struct GameK;
+    #[derive(Default)]
+    struct GameK {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
 
     impl UcHost for GameK {
         #[allow(clippy::too_many_arguments)]
@@ -303,16 +306,24 @@ pub mod game {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Class, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Class,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             // SAFETY: the body runs inside the C++ member that handed over its live class (and record)
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
     }
 
@@ -324,8 +335,10 @@ pub mod game {
     pub fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void) {
         let (class, record) = (class as usize as u64, record as usize as u64);
         match what {
-            EE_UNITS_UC_DO_CONSTRUCT => construct(&mut GameK, class, record, b as i32, model as usize as u64),
-            EE_UNITS_UC_DO_CREATE_UNIT_CLASSES => create_unit_classes(&mut GameK),
+            EE_UNITS_UC_DO_CONSTRUCT => {
+                construct(&mut GameK::default(), class, record, b as i32, model as usize as u64)
+            }
+            EE_UNITS_UC_DO_CREATE_UNIT_CLASSES => create_unit_classes(&mut GameK::default()),
             _ => {}
         }
     }

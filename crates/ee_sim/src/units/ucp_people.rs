@@ -699,7 +699,10 @@ pub mod game {
     use crate::units::uc_body::game::uc_host;
 
     /// The people's host (`ee_units_uc_host`, EEUnitClass.cpp's since units round 14; the plain statements are the views').
-    struct GameP;
+    #[derive(Default)]
+    struct GameP {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
 
     impl UcHost for GameP {
         #[allow(clippy::too_many_arguments)]
@@ -707,9 +710,17 @@ pub mod game {
             if let Some(v) = crate::units::tech_cases::ucp(op, unit, a, b) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::People, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::People,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             // SAFETY: the body runs inside the C++ member that handed over its live class and unit
@@ -748,13 +759,13 @@ pub mod game {
     /// # Safety
     /// `class` NULL or a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
     pub fn ee_units_ucp_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64) -> i64 {
-        run(&mut GameP, what, class as usize as u64, unit as usize as u64, a, b)
+        run(&mut GameP::default(), what, class as usize as u64, unit as usize as u64, a, b)
     }
 
     /// `EECanConvert(priest, target, flag)`: whether the priest can convert the target now; `flag` written when the
     /// decision writes it.
     pub fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, flag: &mut bool) -> bool {
-        let (result, written) = can_convert(&mut GameP, priest as usize as u64, target as usize as u64);
+        let (result, written) = can_convert(&mut GameP::default(), priest as usize as u64, target as usize as u64);
         if let Some(value) = written {
             *flag = value;
         }

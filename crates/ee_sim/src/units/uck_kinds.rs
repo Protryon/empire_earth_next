@@ -357,7 +357,18 @@ pub mod game {
 
     use crate::units::uc_body::game::uc_host;
 
-    pub(crate) struct GameK;
+    #[derive(Default)]
+    pub(crate) struct GameK {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
+
+    /// Give the body the caller's tile buffer, preserving append order across nested calls.
+    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
+        let mut host = GameK::default();
+        host.scratch.surrounding = std::mem::take(tiles);
+        surrounding_tiles(&mut host, objects.0, objects.1, 1, corners, i64::from(append));
+        *tiles = host.scratch.surrounding;
+    }
 
     impl UcHost for GameK {
         #[allow(clippy::too_many_arguments)]
@@ -365,9 +376,17 @@ pub mod game {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Kinds, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Kinds,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             // SAFETY: the dispatcher runs inside the C++ member that handed over its live class and unit
@@ -377,13 +396,13 @@ pub mod game {
 
     /// Safe handle-based entry point for Rust callers.
     pub(crate) fn call(stmt: i32, objs: [u64; 3], args: [i64; 2], f: f32) -> i64 {
-        run(&mut GameK, stmt, objs[0], objs[1], objs[2], args[0], args[1], f)
+        run(&mut GameK::default(), stmt, objs[0], objs[1], objs[2], args[0], args[1], f)
     }
 
     /// `FindBoardingLocation` with typed `at` and `out` points (`objs = [class, unit, transport]`).
     pub(crate) fn boarding_location_at(objs: [u64; 3], at: [f32; 3], out: &mut [f32; 3]) -> bool {
         let [class, unit, transport] = objs;
-        let mut s = S { h: &mut GameK, class, unit };
+        let mut s = S { h: &mut GameK::default(), class, unit };
         if kinds(&mut s) & EE_CLASS_KIND_TRANSPORT != 0 {
             return crate::units::ucx_transports::game::ee_units_ucx_boarding([class, unit, transport], at, out);
         }

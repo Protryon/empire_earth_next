@@ -135,7 +135,15 @@ fn unit_of<'t>(x: &Ctx<'t>, h: u64) -> Option<crate::world::view::UnitView<'t>> 
 }
 
 /// The statement `op` of the host `kind` when it is such a call.
-pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn fwd_view(
+    scratch: &mut super::uc_scratch_view::Scratch,
+    kind: Kind,
+    x: &Ctx<'_>,
+    op: i32,
+    b: i64,
+    c: i64,
+    f: &mut [f32; 4],
+) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
     let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
     // an air traffic control crosses `a` as its id (`EE_UNITS_UCA_ATC`'s `to_raw`)
@@ -315,10 +323,12 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 i64::from(run_dispatch(EE_UNITS_BODY_IS_PART_LEFT_OUT as usize, (class, a), (0, 0, 0), None) != 0)
             }
             (Kind::Buildings, EE_UNITS_UCB_GATE_BASE_SURROUNDING) => {
-                done(uc_rest_call(EE_UNITS_UC_DO_R_BASE_SURROUNDING, (class, a), (b as u64, long(c), 1)))
+                super::uc_rest::game::collect_surrounding((class, a), long(c), true, &mut scratch.surrounding);
+                0
             }
             (Kind::Buildings, EE_UNITS_UCB_BASE_SURROUNDING) => {
-                done(uc_rest_call(EE_UNITS_UC_DO_R_BASE_SURROUNDING, (class, unit), (a, long(b), i64::from(c != 0))))
+                super::uc_rest::game::collect_surrounding((class, unit), long(b), c != 0, &mut scratch.surrounding);
+                0
             }
             (Kind::Buildings, EE_UNITS_UCB_BUILDING_UNIT_CREATED) => {
                 done(ee_units_ucb_call(EE_UNITS_UCB_DO_UNIT_CREATED, [class, unit, 0], [0, 0], None))
@@ -441,13 +451,6 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 })?;
                 0
             }
-            (_, EE_UNITS_UCB_WALL_GATE_FIT) => i64::from(crate::units::ucn_noted::ee_units_ucn_wall_gate_fit(
-                b as i32,
-                (b >> 32) as i32,
-                c as i32,
-                (c >> 32) as u32,
-                a,
-            )),
             (_, EE_UNITS_UCB_LINK_PART) => {
                 let (from, to) = (x.o()?.complex_unit_handle(), unit_of(x, b as u64)?.complex_unit_handle());
                 done(ee_units_cu_body(EE_UNITS_CU_DO_LINK_PART, p(from), to as i64, 0, 0))

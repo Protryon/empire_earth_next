@@ -454,15 +454,16 @@ pub(crate) mod game {
 
     /// The ground classes' host (`ee_units_ucg_host`, through ucg_ground.rs's; the class host's statements pass
     /// through it).
-    struct GameSea;
+    #[derive(Default)]
+    struct GameSea(crate::units::ucg_ground::GameG);
 
     impl UcHost for GameSea {
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            crate::units::ucg_ground::GameG.uc(op, class, unit, a, b, c, f)
+            self.0.uc(op, class, unit, a, b, c, f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.0.scratch, op)
         }
     }
 
@@ -474,12 +475,12 @@ pub(crate) mod game {
 
     /// The sea classes' body `what` (`EE_UNITS_UCG_DO_*` from 3020) of `objs[0]` on `objs[1]` (see [`run`]).
     pub fn call(what: i32, objs: [u64; 3], args: [i64; 2], arg: SeaArg<'_>) -> i64 {
-        run(&mut GameSea, what, objs, args, arg)
+        run(&mut GameSea::default(), what, objs, args, arg)
     }
 
     /// `SeaAnimalAdjustPath(unit, path)` of `class` (the waypoints' class `AdjustPath` body 4).
     pub fn sea_animal_path(class: u64, unit: u64, path: &mut [[f32; 3]]) {
-        sea_animal_adjust_path(&mut GameSea, class, unit, path);
+        sea_animal_adjust_path(&mut GameSea::default(), class, unit, path);
     }
 }
 

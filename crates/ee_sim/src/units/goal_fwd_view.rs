@@ -436,7 +436,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 let category = crate::units::host_fwd::with_class(class, |c| c.fields.mCategory as u32).unwrap_or(0);
                 if op == gm::EE_UNITS_GOAL_HOST_X_NEXT_RESOURCE {
                     crate::units::uc_rest::find_next_resource(
-                        &mut crate::units::uc_body::game::Game,
+                        &mut crate::units::uc_body::game::Game::default(),
                         class,
                         a,
                         |center, range| {

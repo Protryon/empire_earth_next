@@ -789,7 +789,16 @@ pub mod game {
     /// The class host (EEUnitClass.cpp), or the buildings' for `EruptVolcano` (its statements pass on to the class
     /// host's)
     struct GameR {
+        base: crate::units::uc_body::game::Game,
         buildings: bool,
+    }
+
+    /// Give the body the caller's tile buffer, preserving append order across nested calls.
+    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
+        let mut host = GameR { base: Default::default(), buildings: false };
+        host.base.scratch.surrounding = std::mem::take(tiles);
+        base_surrounding(&mut host, objects.0, objects.1, 1, corners as i32, append);
+        *tiles = host.base.scratch.surrounding;
     }
 
     impl UcHost for GameR {
@@ -804,18 +813,26 @@ pub mod game {
                 return v;
             }
             if self.buildings {
-                if let Some(v) =
-                    crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Buildings, op, class, unit, a, b, c, f)
-                {
+                if let Some(v) = crate::units::uc_view::uc_view(
+                    &mut self.base.scratch,
+                    crate::units::uc_view::Kind::Buildings,
+                    op,
+                    class,
+                    unit,
+                    a,
+                    b,
+                    c,
+                    f,
+                ) {
                     return v;
                 }
                 crate::units::uc_body::game::uc_host(op, [class, unit, a], [b, c], f)
             } else {
-                crate::units::uc_body::game::Game.uc(op, class, unit, a, b, c, f)
+                self.base.uc(op, class, unit, a, b, c, f)
             }
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.base.scratch, op)
         }
     }
 
@@ -841,22 +858,31 @@ pub mod game {
         fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
             crate::units::uu_host::surrounding_tiles_of(class, unit, 1)
         }
-        fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool) {
-            crate::units::uu_ffi::block_ring_handle(corners, ring, tiles, append, true);
+        fn block_ring(&mut self, corners: i32, ring: [i32; 4], _tiles: u64, append: bool) {
+            crate::units::uu_ffi::block_ring(
+                corners,
+                ring[0],
+                ring[1],
+                ring[2],
+                ring[3],
+                &mut self.base.scratch.surrounding,
+                append,
+                true,
+            );
         }
     }
 
     /// Safe handle-based float entry point for Rust callers.
     pub(crate) fn call_f(stmt: i32, objs: [u64; 3], pt: [f32; 3]) -> f32 {
         let mut f = [pt[0], pt[1], pt[2], 0.0];
-        let mut h = GameR { buildings: stmt == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
+        let mut h = GameR { base: Default::default(), buildings: stmt == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
         run(&mut h, stmt, objs[0], objs[1], objs[2], 0, 0, &mut f, None);
         f[0]
     }
 
     /// Safe entry for `EE_UNITS_UC_DO_R_*` bodies that do not write an out-target pointer.
     pub fn run_rest(action: i32, objs: (u64, u64), args: (u64, i64, i64), f: &mut [f32; 4]) -> i64 {
-        let mut h = GameR { buildings: action == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
+        let mut h = GameR { base: Default::default(), buildings: action == EE_UNITS_UC_DO_R_ERUPT_VOLCANO };
         run(&mut h, action, objs.0, objs.1, args.0, args.1, args.2, f, None)
     }
 
@@ -869,7 +895,7 @@ pub mod game {
     /// Safe entry for `EE_UNITS_UC_DO_R_FIND_TARGET_NEAR`.
     pub(crate) fn find_target_near(objs: (u64, u64), sight_bits: i64, out_target: &mut u64) -> bool {
         let mut local = [0.0f32; 4];
-        let mut h = GameR { buildings: false };
+        let mut h = GameR { base: Default::default(), buildings: false };
         run(&mut h, EE_UNITS_UC_DO_R_FIND_TARGET_NEAR, objs.0, objs.1, 0, sight_bits, 0, &mut local, Some(out_target))
             != 0
     }
@@ -882,7 +908,7 @@ pub mod game {
 
     /// The sound body `stmt` (`EE_UNITS_UC_SOUND_*`) of `objs[0]` for `objs[1]` (an `EEUnit`) and `objs[2]`.
     pub fn ee_units_uc_rest_sound(stmt: i32, objs: [u64; 3], outs: &mut SoundOuts<'_>) {
-        super::sound(&mut GameR { buildings: false }, stmt, objs[0], objs[1], objs[2], outs);
+        super::sound(&mut GameR { base: Default::default(), buildings: false }, stmt, objs[0], objs[1], objs[2], outs);
     }
 }
 

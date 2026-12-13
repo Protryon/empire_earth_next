@@ -1,15 +1,8 @@
-//! The people's host's statements answered over the world views (the units' lane, round 14): EEUnitClassPeople.cpp's
-//! reads and stores of plain members (the goal queue, the timers, the conversion's handles, the can-convert reads),
-//! its scratch values (the effect handle, the area conversion's units) kept here as this thread's cells, and the
-//! statements whose callee is Rust. A statement that still calls C++ and fills the handle is passed on to
-//! `ee_units_uc_host` with the cell's address in `c` (an operand the original left unused). Asked by
-//! [`kind_view`](super::uc_kind_view::kind_view) for the people's kind after its plain reads.
+//! The people host's statements, using the current unit-class call's scratch buffers.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-
-use std::cell::{Cell, RefCell};
 
 use crate::units::rec::with_unit_mut;
 use crate::units::uc_body::game::uc_host;
@@ -17,13 +10,6 @@ use crate::units::uc_view::Ctx;
 use crate::units::ucp_people::*;
 use crate::world::unit_fields::EeUnitsEffectHandle;
 use crate::world::view::{ClassView, UnitView};
-
-thread_local! {
-    /// the people's effect handle (the effect manager fills it; 0 when it makes none)
-    static HANDLE: Cell<EeUnitsEffectHandle> = const { Cell::new(EeUnitsEffectHandle { mValue: 0 }) };
-    /// the area conversion's units (`EEGetUnitsNear`'s)
-    static UNITS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
-}
 
 /// `kWorldAreaConversionRadius` (rust/data/world_constants.h)
 const WORLD_AREA_CONVERSION_RADIUS: u32 = 35;
@@ -46,7 +32,14 @@ fn class_of<'t>(u: &UnitView<'t>) -> Option<ClassView<'t>> {
 }
 
 /// The people's statement `op` when it is one of these.
-pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn people_view(
+    scratch: &mut super::uc_scratch_view::Scratch,
+    x: &Ctx<'_>,
+    op: i32,
+    b: i64,
+    c: i64,
+    f: &mut [f32; 4],
+) -> Option<i64> {
     let _ = c;
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
@@ -80,7 +73,7 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
         }
         // Keep only the handle produced by a successful creation.
         EE_UNITS_UCP_RESET_HANDLE => {
-            HANDLE.set(EeUnitsEffectHandle { mValue: 0 });
+            scratch.conversion = EeUnitsEffectHandle { mValue: 0 };
             0
         }
         EE_UNITS_UCP_REMOVAL_EFFECT => {
@@ -93,7 +86,7 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
                 place: EffectPlace::Placed { at },
             });
             if !created.handle.is_none() {
-                HANDLE.set(EeUnitsEffectHandle { mValue: created.handle.0 });
+                scratch.conversion = EeUnitsEffectHandle { mValue: created.handle.0 };
             }
             0
         }
@@ -108,21 +101,21 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
             let place = EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 };
             let created = effects().create(&EffectRequest { graphic_effect: fx, place });
             if !created.handle.is_none() {
-                HANDLE.set(EeUnitsEffectHandle { mValue: created.handle.0 });
+                scratch.conversion = EeUnitsEffectHandle { mValue: created.handle.0 };
             }
             i64::from(created.result)
         }
-        EE_UNITS_UCP_HANDLE_DIFFERS => i64::from(u()?.conversion_effect() != HANDLE.get().mValue),
+        EE_UNITS_UCP_HANDLE_DIFFERS => i64::from(u()?.conversion_effect() != scratch.conversion.mValue),
         EE_UNITS_UCP_KEEP_HANDLE => {
-            with_unit_mut(x.unit, |u| u.complex.mConversionEffect = HANDLE.get())?;
+            with_unit_mut(x.unit, |u| u.complex.mConversionEffect = scratch.conversion)?;
             0
         }
         EE_UNITS_UCP_CLOAKED_HANDLE => {
-            with_unit_mut(x.unit, |u| u.complex.mCloaked = HANDLE.get().mValue as u32)?;
+            with_unit_mut(x.unit, |u| u.complex.mCloaked = scratch.conversion.mValue as u32)?;
             0
         }
         EE_UNITS_UCP_GROW_HANDLE => {
-            with_unit_mut(x.unit, |u| u.complex.mGrowTime = HANDLE.get().mValue as u32)?;
+            with_unit_mut(x.unit, |u| u.complex.mGrowTime = scratch.conversion.mValue as u32)?;
             0
         }
         EE_UNITS_UCP_NO_CONVERSION_EFFECT => i64::from(u()?.conversion_effect() == 0xffff_ffff),
@@ -143,17 +136,17 @@ pub(crate) fn people_view(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]
         EE_UNITS_UCP_AREA_CONVERSION => i64::from(u()?.player()?.player().fields.mAreaConversion),
         // the area conversion's units around f (`ee_units_uu_units_near` with the world table's radius)
         EE_UNITS_UCP_UNITS_CLEAR => {
-            UNITS.with(|v| v.borrow_mut().clear());
+            scratch.nearby.clear();
             0
         }
         EE_UNITS_UCP_UNITS_NEAR => {
             let radius = ee_data::tables::ee_data_world_entry(WORLD_AREA_CONVERSION_RADIUS).mFloatValue;
             let near = crate::units::uu_ffi::units_near([f[0], f[1], f[2]], radius);
-            UNITS.with(|v| *v.borrow_mut() = near);
+            scratch.nearby = near;
             0
         }
-        EE_UNITS_UCP_UNITS_LEN => UNITS.with(|v| v.borrow().len()) as i64,
-        EE_UNITS_UCP_UNITS_AT => UNITS.with(|v| v.borrow()[b as usize]) as i64,
+        EE_UNITS_UCP_UNITS_LEN => scratch.nearby.len() as i64,
+        EE_UNITS_UCP_UNITS_AT => scratch.nearby[b as usize] as i64,
         EE_UNITS_UCP_HAS_CLOAKED_EFFECT => i64::from(u()?.complex_fields().mCloaked as i32 > 0),
         EE_UNITS_UCP_HAS_GROW_EFFECT => i64::from(u()?.complex_fields().mGrowTime > 0),
         EE_UNITS_UCP_CLEAR_GROW_TIME => {
@@ -207,7 +200,7 @@ fn can_convert_read(x: &Ctx<'_>, which: i64, f: &mut [f32; 4]) -> Option<i64> {
         0
     };
     Some(match which {
-        EE_UNITS_UCP_CC_CRUSADER => people_view(x, EE_UNITS_UCP_IS_CRUSADER, 0, 0, f)?,
+        EE_UNITS_UCP_CC_CRUSADER => people_view(scratch, x, EE_UNITS_UCP_IS_CRUSADER, 0, 0, f)?,
         EE_UNITS_UCP_CC_ADAPTATION => host(x, EE_UNITS_UCP_HAS_ADAPTATION, x.a, 0, 0, f),
         EE_UNITS_UCP_CC_SAME_PLAYER => i64::from(player_of(&target) == player_of(&priest)),
         EE_UNITS_UCP_CC_ENEMY => i64::from(priest.player()?.enemy(target.player()?.id() as usize) != 0),

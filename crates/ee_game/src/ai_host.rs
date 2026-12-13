@@ -282,13 +282,12 @@ pub fn ee_ai_units_host_cpp(op: i32, me: u64, args: [i64; 3], out: u64) -> i64 {
                     let t = ee_sim::world::WorldRead::begin();
                     ee_sim::world::UnitView::of(&t, a as u64).map_or((0, 0), |u| u.tile_xy())
                 };
-                let units = ee_sim::units::ucb_gate::game::ai_gate_units();
                 let fits = ee_sim::units::ucn_noted::ee_units_ucn_wall_gate_fit(
                     x as i32,
                     y as i32,
                     b as i32 as i32,
                     c as i32 as u32,
-                    units as u64,
+                    &mut Vec::new(),
                 );
                 i64::from(fits)
             }

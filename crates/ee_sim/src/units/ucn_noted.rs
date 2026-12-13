@@ -49,9 +49,6 @@ impl NoteWorld for W {
             });
         Some((kind, point))
     }
-    fn tiles(&mut self, v: u64) -> Vec<[i32; 2]> {
-        crate::units::uu_host::tiles_of_handle(v)
-    }
     fn home_base(&mut self, unit: u64) -> u64 {
         read(|t| unit_view(t, unit).map_or(0, |u| u.home_base_handle()))
     }
@@ -153,12 +150,12 @@ pub fn ee_units_ucn_height_at(class: u64, unit: u64, x: f32, y: f32, z: f32) -> 
     r
 }
 
-/// `GetSurroundingTiles` (note 31): `tiles` a live `std::vector<EETileCoordinate>`.
-pub fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: u64, corners: i32, append: bool) {
+/// `GetSurroundingTiles` (note 31) records the caller’s tiles before and after the body.
+pub fn ee_units_ucn_surrounding_tiles(class: u64, unit: u64, tiles: &mut Vec<[i32; 2]>, corners: i32, append: bool) {
     let mut n = note(31);
-    n.c(&mut W, class).u(&mut W, unit).i(i64::from(corners)).i(i64::from(append)).ts(&mut W, tiles);
-    uck(k::EE_UNITS_UCK_DO_SURROUNDING_TILES, class, unit, tiles, i64::from(corners), i64::from(append), 0.0);
-    n.ts(&mut W, tiles);
+    n.c(&mut W, class).u(&mut W, unit).i(i64::from(corners)).i(i64::from(append)).ts(tiles);
+    k::game::collect_surrounding((class, unit), i64::from(corners), append, tiles);
+    n.ts(tiles);
     done(n);
 }
 
@@ -397,20 +394,13 @@ pub fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
 }
 
 /// `EEDoesWallGateFit` (note 25): `units` a gate body's unit list (uc_scratch_view.rs: the units in the way, out).
-pub fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32, units: u64) -> bool {
+pub fn ee_units_ucn_wall_gate_fit(x: i32, y: i32, direction: i32, unit_type: u32, units: &mut Vec<u64>) -> bool {
     let mut n = note(25);
     n.t([x, y]).i(i64::from(direction)).i(i64::from(unit_type));
-    let r = gate(
-        crate::units::ucb_gate::EE_UNITS_UCB_DO_WALL_GATE_FIT,
-        0,
-        units,
-        i64::from(x as u32) | (i64::from(y as u32) << 32),
-        i64::from(direction as u32) | (i64::from(unit_type) << 32),
-    ) != 0;
+    let r = crate::units::ucb_gate::game::fit([x, y], direction, unit_type, units);
     n.i(i64::from(r));
-    let list = crate::units::uc_scratch_view::with_unit_list(units, |list| list.clone());
-    n.i(list.len() as i64);
-    for u in list {
+    n.i(units.len() as i64);
+    for &u in units.iter() {
         n.u(&mut W, u);
     }
     done(n);

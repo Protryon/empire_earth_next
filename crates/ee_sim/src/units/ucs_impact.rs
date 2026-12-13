@@ -268,7 +268,10 @@ pub(crate) mod game {
     use crate::units::uc_body::game::uc_host;
     use std::os::raw::c_void;
 
-    struct GameI;
+    #[derive(Default)]
+    struct GameI {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
 
     impl UcHost for GameI {
         #[allow(clippy::too_many_arguments)]
@@ -279,16 +282,24 @@ pub(crate) mod game {
             if let Some(v) = crate::units::player_upgrades::ucs(op, unit, f) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Shots, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Shots,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             // SAFETY: the test runs inside the C++ member that handed over its live class and unit
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
     }
 
@@ -297,7 +308,7 @@ pub(crate) mod game {
     /// # Safety
     /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
     pub fn ee_units_ucs_impact(what: i32, class: *mut c_void, unit: *mut c_void) -> bool {
-        run(&mut GameI, what, class as usize as u64, unit as usize as u64)
+        run(&mut GameI::default(), what, class as usize as u64, unit as usize as u64)
     }
 }
 

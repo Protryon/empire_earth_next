@@ -1095,7 +1095,7 @@ pub mod game {
     /// Safe handle-based entry point for [`dispatch`].
     pub fn call(what: i32, objs: [u64; 3], args: [i64; 2], f: Option<[f32; 3]>, m: Option<[[f32; 4]; 4]>) -> i64 {
         let floats = f.map_or([0.0; 4], |[x, y, z]| [x, y, z, 0.0]);
-        dispatch(&mut Game, what, objs[0], objs[1], objs[2], args[0], args[1], floats, m)
+        dispatch(&mut Game::default(), what, objs[0], objs[1], objs[2], args[0], args[1], floats, m)
     }
 
     /// `CreateUnitAtTile`/`CreateUnitAtPoint` of `class`: a unit for `player` at (`x`, `y`) (its tile `tile_x`,
@@ -1116,7 +1116,7 @@ pub mod game {
         heading: f32,
     ) -> *mut c_void {
         let made = create_at_point(
-            &mut Game,
+            &mut Game::default(),
             class as usize as u64,
             player as usize as u64,
             [x, y, 0.0],

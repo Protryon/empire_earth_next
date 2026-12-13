@@ -330,7 +330,10 @@ pub(crate) mod game {
     pub(crate) use crate::units::uc_body::game::uc_host;
 
     /// The shots' host (`ee_units_uc_host`; the class host's statements pass through it).
-    struct GameS;
+    #[derive(Default)]
+    struct GameS {
+        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+    }
 
     impl UcHost for GameS {
         #[allow(clippy::too_many_arguments)]
@@ -341,15 +344,23 @@ pub(crate) mod game {
             if let Some(v) = crate::units::player_upgrades::ucs(op, unit, f) {
                 return v;
             }
-            if let Some(v) =
-                crate::units::uc_view::uc_view(crate::units::uc_view::Kind::Shots, op, class, unit, a, b, c, f)
-            {
+            if let Some(v) = crate::units::uc_view::uc_view(
+                &mut self.scratch,
+                crate::units::uc_view::Kind::Shots,
+                op,
+                class,
+                unit,
+                a,
+                b,
+                c,
+                f,
+            ) {
                 return v;
             }
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(op)
+            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
     }
 
@@ -357,7 +368,7 @@ pub(crate) mod game {
     /// the choice, or 0.
     pub fn ee_units_ucs_call(what: i32, objs: (u64, u64), a: u64, f: Option<&[f32; 3]>) -> i64 {
         let point = f.copied().unwrap_or([0.0; 3]);
-        run(&mut GameS, what, objs.0, objs.1, a, point)
+        run(&mut GameS::default(), what, objs.0, objs.1, a, point)
     }
 }
 
