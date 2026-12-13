@@ -200,7 +200,10 @@ fn can_convert_read(x: &Ctx<'_>, which: i64, f: &mut [f32; 4]) -> Option<i64> {
         0
     };
     Some(match which {
-        EE_UNITS_UCP_CC_CRUSADER => people_view(scratch, x, EE_UNITS_UCP_IS_CRUSADER, 0, 0, f)?,
+        EE_UNITS_UCP_CC_CRUSADER => i64::from(crate::units::uc_is::ee_units_uc_is(
+            priest.class()?.handle(),
+            crate::units::uc_is::EE_UNITS_UC_IS_CRUSADER,
+        )),
         EE_UNITS_UCP_CC_ADAPTATION => host(x, EE_UNITS_UCP_HAS_ADAPTATION, x.a, 0, 0, f),
         EE_UNITS_UCP_CC_SAME_PLAYER => i64::from(player_of(&target) == player_of(&priest)),
         EE_UNITS_UCP_CC_ENEMY => i64::from(priest.player()?.enemy(target.player()?.id() as usize) != 0),

@@ -6,7 +6,6 @@
 //! nothing. The C++ keeps one host call: a class's or a technology's name (`EECPNextClassName`, `EECPNextTechName`).
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
 
 use crate::netmsg::records::record_member;
 use crate::world::{GroupView, PlayerView, UnitView, WorldRead};
@@ -298,18 +297,18 @@ pub fn order_line(ty: u8, m: &dyn OrderRecord, w: &mut dyn OrderWorld, time: u64
 }
 
 /// `EEPhysicsLogSelection`'s line, when player `id`'s selection changed since its last one.
-pub fn select_line(last: &mut Vec<String>, id: u64, w: &mut dyn OrderWorld, time: u64) -> Option<String> {
+/// Read the unit list before borrowing history, since class lookups may access the world.
+fn select_line(last: &mut Vec<String>, id: u64, units: &str, time: u64) -> Option<String> {
     if id >= 64 {
         return None;
     }
-    let units = units(w);
     if last.len() < 64 {
         last.resize(64, String::new());
     }
     if last[id as usize] == units {
         return None;
     }
-    last[id as usize].clone_from(&units);
+    units.clone_into(&mut last[id as usize]);
     Some(format!("EE-GAME {time} p{id} select{units}\n"))
 }
 
@@ -357,8 +356,6 @@ impl OrderWorld for Game<'_> {
     }
 }
 
-static LAST: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
 /// `EEPhysicsLogOrder` (`select` 0) and `EEPhysicsLogSelection` (1), while a game log is open (the C++ asks): the line
 /// for a human `player`'s message of type
 /// `ty` (its `EEMRecord::mRecord` bytes, or empty for a message that is not a record) at game time `time`;
@@ -377,12 +374,8 @@ pub fn ee_units_order_log(player: u64, group: u64, ty: u8, bytes: &[u8], time: u
         let mut w = Game { t, player: p, group };
         let id = u64::from(p.id());
         if select != 0 {
-            select_line(
-                &mut LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
-                id,
-                &mut w,
-                u64::from(time),
-            )
+            let selected = units(&mut w);
+            super::notes::with(|d| select_line(&mut d.last_selection, id, &selected, u64::from(time)))
         } else {
             order_line(ty, &Wire { ty, record: bytes }, &mut w, u64::from(time), id)
         }
