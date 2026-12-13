@@ -43,7 +43,6 @@ pub fn cu_leaked_push(unit: usize) {
 #[allow(unused_variables)]
 pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f32; 4]>) -> i64 {
     use ee_sim::units::cu_body::*;
-    use ee_sim::units::cu_cargo::EE_UNITS_CU_CONTACT_ADD_HEAD;
     use ee_sim::units::cu_dump::EE_UNITS_CU_DESCRIBE_GOAL;
     use ee_sim::units::cu_life::*;
     use ee_sim::units::cu_misc::*;
@@ -60,14 +59,11 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
         | EE_UNITS_CU_T_POOL_RELEASE
         | EE_UNITS_CU_S_LEAKED_GET
         | EE_UNITS_CU_S_POOL_DELETE
-        | EE_UNITS_CU_CONTACT_ADD_HEAD
-        | EE_UNITS_CU_CONTACTS_CLEAR
-        | EE_UNITS_CU_CONTACTS_REMOVE
         | EE_UNITS_CU_RESET_GOAL_QUEUES
         | EE_UNITS_CU_RESIZE_GOAL_QUEUES => {
             #[cfg(not(test))]
             {
-                super::unit_objs::complex_pool_op(op, unit, a, b, c)
+                super::unit_objs::complex_pool_op(op, unit, b, c)
             }
             #[cfg(test)]
             0

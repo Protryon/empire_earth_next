@@ -718,9 +718,6 @@ pub(crate) unsafe fn cu_view(
             });
             body(EE_UNITS_CU_DO_RELEASE_CARGO, cont, unit as i64, 0, 0)
         }
-        EE_UNITS_CU_CONTACT_REMOVE_THIS => {
-            body(EE_UNITS_CU_DO_REMOVE_CONTACT_UNIT, crate::world::unit::contact_cursor::data(a), unit as i64, 0, 0)
-        }
         EE_UNITS_CU_REPLACE_CARGO_WITH_THIS => body(EE_UNITS_CU_DO_REPLACE_CARGO, a, b as u64 as i64, unit as i64, 0),
         EE_UNITS_CUM_QUEUE_UNCAPTURED => {
             body(EE_UNITS_CU_DO_QUEUE_RESEARCH, unit, b as i32 as i64, i64::from(c != 0), 0)
@@ -1421,18 +1418,16 @@ pub(crate) unsafe fn cu_view(
             with_unit_mut(unit, |x| x.complex.mCargo.clear());
             0
         }
-        EE_UNITS_CU_CONTACTS_HEAD => crate::world::unit::contact_cursor::first_of(unit) as i64,
-        EE_UNITS_CU_CONTACT_NEXT => crate::world::unit::contact_cursor::next(a) as i64,
-        EE_UNITS_CU_CONTACTS_FIND | EE_UNITS_CU_CONTACT_MISSING => {
-            let found = with_unit(unit, |u| u.has_contact(a)).unwrap_or(false);
-            if op == EE_UNITS_CU_CONTACT_MISSING {
-                i64::from(!found)
-            } else if found {
-                a as i64
-            } else {
+        EE_UNITS_CU_CONTACT_MISSING => i64::from(!with_unit(unit, |u| u.has_contact(a)).unwrap_or(false)),
+        EE_UNITS_CU_CONTACT_ADD_HEAD | EE_UNITS_CU_CONTACTS_REMOVE => with_unit_mut(unit, |u| {
+            if op == EE_UNITS_CU_CONTACT_ADD_HEAD {
+                u.add_contact_head(a);
                 0
+            } else {
+                i64::from(u.remove_contact(a))
             }
-        }
+        })
+        .unwrap_or(0),
         EE_UNITS_CU_CLASS_TABLE => crate::world::game_hooks::with_world(|w| {
             u16::try_from(b as i32)
                 .ok()

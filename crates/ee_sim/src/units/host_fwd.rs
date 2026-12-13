@@ -701,13 +701,6 @@ pub(in crate::units) fn cu(
             });
             0
         }
-        EE_UNITS_CU_CONTACT_DEREFERENCE => {
-            let data = crate::world::unit::contact_cursor::data(a);
-            if data != 0 {
-                crate::units::cu_fwd_view::unit_dereference(data);
-            }
-            0
-        }
         EE_UNITS_CU_COPY_LOCATION => {
             set_unit_transform(unit, unit_transform(a));
             0

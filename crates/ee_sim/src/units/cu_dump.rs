@@ -252,6 +252,10 @@ pub mod game {
     }
 
     impl CuHost for Report {
+        fn take_contacts(&mut self, unit: u64) -> Vec<u64> {
+            Game::default().take_contacts(unit)
+        }
+
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut [f32; 4]) -> i64 {
             let mut put = |text: &str| {
                 self.text.push_str(text);

@@ -135,11 +135,9 @@ mod runtime {
         }
     }
 
-    pub(crate) fn complex_pool_op(op: i32, unit: *mut c_void, a: u64, b: i64, c: i64) -> i64 {
-        use ee_sim::units::cu_cargo::EE_UNITS_CU_CONTACT_ADD_HEAD;
+    pub(crate) fn complex_pool_op(op: i32, unit: *mut c_void, b: i64, c: i64) -> i64 {
         use ee_sim::units::cu_life::*;
         use ee_sim::units::cu_small::*;
-        use ee_sim::units::cu_world::*;
         use ee_sim::units::u12a_small::*;
         let handle = unit as usize as u64;
         match op {
@@ -152,22 +150,6 @@ mod runtime {
             EE_UNITS_CU_T_POOL_SET_SIZE => crate::gamecpp::records::with_units_mut(|units| {
                 i64::from(units.set_pool_size(b.max(0) as u32, c.max(0) as u32))
             }),
-            EE_UNITS_CU_CONTACT_ADD_HEAD | EE_UNITS_CU_CONTACTS_CLEAR | EE_UNITS_CU_CONTACTS_REMOVE => {
-                crate::gamecpp::records::with_units_mut(|units| {
-                    if let Some(u) = crate::gamecpp::records::unit_id_in(units, handle).and_then(|id| units.get_mut(id))
-                    {
-                        match op {
-                            EE_UNITS_CU_CONTACT_ADD_HEAD => u.add_contact_head(a),
-                            EE_UNITS_CU_CONTACTS_CLEAR => u.clear_contacts(),
-                            EE_UNITS_CU_CONTACTS_REMOVE => {
-                                u.remove_contact(a);
-                            }
-                            _ => {}
-                        }
-                    }
-                    0
-                })
-            }
             EE_UNITS_CU_T_POOL_RELEASE => {
                 let mut entries = crate::gamecpp::records::with_units_mut(|u| u.drain_all());
                 for entry in entries.iter_mut().rev() {
