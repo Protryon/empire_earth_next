@@ -22,17 +22,30 @@ fn a_modifier_lives_until_its_last_reference() {
 
 #[test]
 fn the_attackable_modifier_drops_both_units_last() {
-    cpp::UNIT_REFS.with(|r| r.borrow_mut().clear());
     let m = new(Kind::Attackable { unit: 0x10, target: 0x20, range_squared: 25.0 });
+    let refs = m.refs.changes.clone();
     let m2 = clone_from_handle(ptr_of(&m)).unwrap();
     drop(m2);
-    assert!(cpp::UNIT_REFS.with(|r| r.borrow().is_empty()));
+    assert!(refs.lock().unwrap().is_empty());
     // a goal's reference outlives the maker's
     let held = clone_from_handle(ptr_of(&m)).unwrap();
     drop(m);
-    assert!(cpp::UNIT_REFS.with(|r| r.borrow().is_empty()));
+    assert!(refs.lock().unwrap().is_empty());
     drop(held);
-    assert_eq!(cpp::UNIT_REFS.with(|r| r.borrow().clone()), vec![(0x10, -1), (0x20, -1)]);
+    assert_eq!(*refs.lock().unwrap(), vec![(0x10, -1), (0x20, -1)]);
+}
+
+#[test]
+fn attackable_modifiers_track_balanced_references_independently() {
+    let a = new_attackable(0x10, 0x20);
+    let b = new_attackable(0x10, 0x30);
+    let first = a.refs.changes.clone();
+    let second = b.refs.changes.clone();
+    drop(a);
+    assert_eq!(*first.lock().unwrap(), [(0x10, 1), (0x20, 1), (0x10, -1), (0x20, -1)]);
+    assert_eq!(*second.lock().unwrap(), [(0x10, 1), (0x30, 1)]);
+    drop(b);
+    assert_eq!(*second.lock().unwrap(), [(0x10, 1), (0x30, 1), (0x10, -1), (0x30, -1)]);
 }
 
 #[test]

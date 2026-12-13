@@ -64,21 +64,26 @@ pub(crate) fn influence_region_size() -> i32 {
 }
 
 #[cfg(test)]
-mod cpp {
-    use std::cell::RefCell;
-    thread_local! {
-        /// the unit references the tests' modifiers took (+1) and dropped (-1)
-        pub(crate) static UNIT_REFS: RefCell<Vec<(u64, i32)>> = const { RefCell::new(Vec::new()) };
-    }
-    pub(crate) fn mod_host_unit_reference(unit: u64, add: bool) {
-        UNIT_REFS.with(|r| r.borrow_mut().push((unit, if add { 1 } else { -1 })));
-    }
-    pub(crate) fn mod_host_influence() -> (*const std::ffi::c_void, i32) {
-        (std::ptr::null(), 0)
+fn mod_host_influence() -> (*const std::ffi::c_void, i32) {
+    (std::ptr::null(), 0)
+}
+
+/// Reference accounting for one modifier. Tests retain the log after
+/// the last modifier handle is released, without keeping the modifier alive.
+#[derive(Default, Debug)]
+struct UnitReferences {
+    #[cfg(test)]
+    changes: Arc<Mutex<Vec<(u64, i32)>>>,
+}
+
+impl UnitReferences {
+    fn change(&self, unit: u64, add: bool) {
+        #[cfg(not(test))]
+        mod_host_unit_reference(unit, add);
+        #[cfg(test)]
+        self.changes.lock().unwrap().push((unit, if add { 1 } else { -1 }));
     }
 }
-#[cfg(test)]
-use cpp::*;
 
 /// `EECPASGWeights` and the player and enemy of an influence-cost route planner
 /// (`EEAIGPGModiferUseInfluenceCostsBase`).
@@ -158,6 +163,7 @@ pub struct EeAStarModifier {
     goal: GoalLink,
     bounded_goal: GoalLink,
     registry: Weak<Handles>,
+    refs: UnitReferences,
     pub(crate) kind: Kind,
 }
 
@@ -171,8 +177,8 @@ impl Drop for EeAStarModifier {
             registry.lock().unwrap().remove(&key);
         }
         if let Kind::Attackable { unit, target, .. } = self.kind {
-            mod_host_unit_reference(unit, false);
-            mod_host_unit_reference(target, false);
+            self.refs.change(unit, false);
+            self.refs.change(target, false);
         }
     }
 }
@@ -194,11 +200,16 @@ const TILE_WALL: i32 = 0xd;
 const TILE_GATE: i32 = 0xe;
 
 pub(crate) fn new(kind: Kind) -> Modifier {
+    new_with_references(kind, UnitReferences::default())
+}
+
+fn new_with_references(kind: Kind, refs: UnitReferences) -> Modifier {
     let registry = world_view::read_world(|world| world.path_modifiers.0.clone());
     let m = Arc::new(EeAStarModifier {
         goal: Mutex::new(None),
         bounded_goal: Mutex::new(None),
         registry: Arc::downgrade(&registry),
+        refs,
         kind,
     });
     registry.lock().unwrap().insert(handle(&m), Arc::downgrade(&m));
@@ -676,11 +687,12 @@ pub(crate) fn sub_sector_links_blocked(this: u64, other: u64, flags: &[bool; 17]
 /// `new EEAIBPGModifierEnemyIsAttackableByUnit(unit, target)`: both units referenced, the range the walker's
 /// stats' squared.
 pub fn new_attackable(unit: u64, target: u64) -> Modifier {
-    mod_host_unit_reference(unit, true);
-    mod_host_unit_reference(target, true);
+    let refs = UnitReferences::default();
+    refs.change(unit, true);
+    refs.change(target, true);
     let range =
         with_read(|t| crate::astar::world_view::unit_view(t, unit).and_then(|u| u.stats()).map_or(0.0, |s| s.range()));
-    new(Kind::Attackable { unit, target, range_squared: range * range })
+    new_with_references(Kind::Attackable { unit, target, range_squared: range * range }, refs)
 }
 
 /// `new EEAIBPGModifierWallsDoNotBlock`.

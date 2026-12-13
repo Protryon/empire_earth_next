@@ -108,6 +108,12 @@ pub struct EeAStarViewCallbacks {
 
 pub(crate) struct CView<'a>(pub(crate) &'a EeAStarViewCallbacks);
 
+impl CView<'_> {
+    pub(crate) fn notes(&self) -> &crate::astar::search_note::Notes {
+        &self.0.view.notes
+    }
+}
+
 impl View for CView<'_> {
     fn has_tile(&mut self, x: i32, y: i32) -> bool {
         (self.0.has_tile)(&self.0.view, x, y)
