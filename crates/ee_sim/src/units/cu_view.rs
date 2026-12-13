@@ -1577,9 +1577,7 @@ const CU_VIEW_CATEGORY_BOMB: u32 = 11;
 pub(crate) fn upd_read_view((unit, class): (u64, u64), code: i32) -> Option<i64> {
     use crate::units::actions::*;
     use crate::units::update::*;
-    let u = U(unit);
     Some(match code {
-        EE_UNITS_UPD_R_FRAME => ulong(u.frame()),
         EE_UNITS_UPD_R_PHYSICS_MODEL => {
             i64::from(rec::with_class(class, |c| !c.links().mPhysicsModel.is_null()).unwrap_or(false))
         }
