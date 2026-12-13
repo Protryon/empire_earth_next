@@ -215,10 +215,9 @@ impl PickHost for Walk {
     fn box_unit(&mut self, unit: *mut c_void) -> EeGfxPickBoxUnit {
         let unit = unit as P;
         let (complex, cls, category, unit_type, alive, player, outer_id, outer_cls) =
-            crate::sim_world::with_world(|w| {
+            super::records::read_unit(super::records::UnitKey::Handle(unit), |w, u| {
                 let units = w.units();
                 let uid = crate::gamecpp::records::unit_id_in(units, unit as u64).expect("live picked unit");
-                let u = units.get(uid).expect("live picked unit");
                 let (_, oid) = crate::gamecpp::records::outer_part_with_id_in(units, uid, unit);
                 let ou = units.get(oid).expect("live outer unit");
                 let class = w.class(u.unit.mUnitClass.expect("picked unit class")).expect("live class");
@@ -226,7 +225,7 @@ impl PickHost for Walk {
                     u.rts.mPlayer.and_then(|pid| w.player(pid)).map_or(std::ptr::null(), |p| {
                         std::ptr::with_exposed_provenance::<c_void>(p.as_handle() as usize)
                     });
-                (
+                Some((
                     u.unit.mComplexUnit.is_some(),
                     class.as_handle() as P,
                     class.fields.mCategory,
@@ -235,8 +234,9 @@ impl PickHost for Walk {
                     player_ptr,
                     ou.rts.mUnitID,
                     ou.unit.mUnitClass.and_then(|c| w.class(c)).map_or(0, |c| c.as_handle() as P),
-                )
-            });
+                ))
+            })
+            .expect("live picked unit");
         EeGfxPickBoxUnit {
             complex,
             pickable: crate::gamecpp::sim_calls::class_ask(ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_PICKABLE, cls)

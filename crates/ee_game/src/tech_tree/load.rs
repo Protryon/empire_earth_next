@@ -286,12 +286,12 @@ pub fn ee_gamecpp_tech_node_set_button(n: TechNodeId, button: u32) {
 /// node makes a building or mine whose media this game needs (ee_tech tree.rs needs_unit_media).
 pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
     // the node's class (none for an id 0 or less or an empty table entry) and its family
-    let class_family = || {
-        let unit_class = data_of(n).mUnitClass;
-        let class = if unit_class > 0 { ob::class_at(unit_class as i64) } else { 0 };
-        (unit_class, if class != 0 { Some(ob::class_family(class) as i32) } else { None })
+    let unit_class = data_of(n).mUnitClass;
+    let family = if unit_class > 0 {
+        crate::gamecpp::records::with_class_at(unit_class as usize, |class| class.family() as i32)
+    } else {
+        None
     };
-    let (_, family) = class_family();
     let f = node_record(n);
     let tree = ob::tree_of(n);
     let start = ob::with_tree(tree, |t| t.mStartEpoch);
@@ -303,7 +303,6 @@ pub fn ee_gamecpp_tech_needs_unit_media(n: TechNodeId, captured: bool) -> bool {
         start as i32,
     );
     if captured {
-        let (unit_class, family) = class_family();
         let nf = ob::nf(n);
         let nd = store::data_fields(n);
         ee_tech_capture_node_walk(

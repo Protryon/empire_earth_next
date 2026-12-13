@@ -74,16 +74,12 @@ pub(crate) fn world_map() -> P {
 
 /// `gWorld.mNumPlayers`.
 pub(crate) fn num_players() -> i64 {
-    // SAFETY: as above
-    let t = crate::gamecpp::records::world_read();
-    WorldView::global(&t).map_or(0, |w| w.num_players() as i64)
+    i64::from(super::records::PlayerRoster::capture().count)
 }
 
 /// `gWorld.mPlayers[gWorld.mCurrentPlayer]` (0: none).
 pub(crate) fn local_player() -> P {
-    // SAFETY: as above
-    let t = crate::gamecpp::records::world_read();
-    WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.handle() as P)
+    super::records::PlayerRoster::capture().current()
 }
 
 /// The four diagonal boundaries of the diamond, shared by physics and game operations.
