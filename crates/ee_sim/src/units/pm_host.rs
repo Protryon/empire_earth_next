@@ -130,7 +130,7 @@ fn goal_point(which: i32, goal: u64) -> Ge3DPoint {
 /// A complex unit's statement through its C++ host (`EE_UNITS_CU_*`: cu_body.rs' game host).
 fn cu_host(op: i32, obj: u64, a: u64) -> i64 {
     use crate::units::cu_body::CuHost;
-    crate::units::cu_body::game::Game.cu(op, obj, a, 0, 0, &mut [0.0; 4])
+    crate::units::cu_body::game::Game::default().cu(op, obj, a, 0, 0, &mut [0.0; 4])
 }
 
 /// The unit's `GetModel()->GetNumParts()` (the update host's turret test reads it too: uai_fwd_view.rs).

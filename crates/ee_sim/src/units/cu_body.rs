@@ -1176,7 +1176,10 @@ pub mod game {
     }
 
     /// the game's host (the other cu_* modules' extern functions use it too)
-    pub(crate) struct Game;
+    #[derive(Default)]
+    pub(crate) struct Game {
+        swap: crate::units::cu_life::GraphicSwap,
+    }
 
     impl crate::units::cu_cargo::CuCargoHost for Game {
         fn find_placement(&mut self, p: &crate::units::cu_cargo::Placement, m: &mut [[f32; 4]; 4]) -> bool {
@@ -1260,7 +1263,7 @@ pub mod game {
                 return v;
             }
             // SAFETY: the statement on the objects its body passed (unverified: census-laundering.md)
-            if let Some(v) = unsafe { crate::units::cu_view::cu_view(op, unit, a, b, c, f) } {
+            if let Some(v) = unsafe { crate::units::cu_view::cu_view(&mut self.swap, op, unit, a, b, c, f) } {
                 return v;
             }
             (crate::host::game().ee_units_cu_host)(op, unit, a, b, c, Some(f))
@@ -1341,17 +1344,17 @@ pub mod game {
 
     /// Safe typed `UnloadCargoAt(index, location)` entry point.
     pub fn unload_cargo_at_matrix(unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
-        crate::units::cu_cargo::unload_cargo_at(&mut Game, unit, index as u32 as i64, location)
+        crate::units::cu_cargo::unload_cargo_at(&mut Game::default(), unit, index as u32 as i64, location)
     }
 
     /// Safe typed `UnloadCargoByID(id, location)` entry point.
     pub fn unload_cargo_by_id_matrix(unit: u64, id: i64, location: &[[f32; 4]; 4]) -> u64 {
-        crate::units::cu_world::unload_cargo_by_id(&mut Game, unit, id, location)
+        crate::units::cu_world::unload_cargo_by_id(&mut Game::default(), unit, id, location)
     }
 
     /// Safe internal entry for `EE_UNITS_CU_DO_*` bodies on `unit`.
     pub(crate) fn run_body(action: i32, unit: u64, args: (i64, i64, i64)) -> i64 {
-        run(&mut Game, action, unit, args.0, args.1, args.2)
+        run(&mut Game::default(), action, unit, args.0, args.1, args.2)
     }
 
     /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_DO_*`) on `unit`.
@@ -1359,7 +1362,7 @@ pub mod game {
     /// # Safety
     /// `unit` is a live `EEComplexUnit`, on the simulation thread.
     pub fn ee_units_cu_body(what: i32, unit: *mut c_void, a: i64, b: i64, c: i64) -> i64 {
-        run(&mut Game, what, unit as usize as u64, a, b, c)
+        run(&mut Game::default(), what, unit as usize as u64, a, b, c)
     }
 }
 

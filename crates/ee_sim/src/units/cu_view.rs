@@ -93,27 +93,6 @@ pub(crate) fn tile_seen(tile: u64, player: u64, above: u32) -> bool {
     })
 }
 
-thread_local! {
-    /// RepairPointers' new turret angles (the C++'s `sRepairTurrets`)
-    static REPAIR_TURRETS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
-    /// `SetGraphic`'s scratch turret angles while resizing `mTurretAngles`
-    static SCRATCH_TURRETS: std::cell::RefCell<Vec<f32>> = const { std::cell::RefCell::new(Vec::new()) };
-    /// `SwapGraphic`'s scratch orbitals while replacing `mOrbitals`
-    static SCRATCH_ORBITALS: std::cell::RefCell<Vec<EeUnitsOrbital>> = const { std::cell::RefCell::new(Vec::new()) };
-    /// `SwapGraphic`'s scratch wheels while replacing `mWheels`
-    static SCRATCH_WHEELS: std::cell::RefCell<Vec<EeUnitsWheel>> = const { std::cell::RefCell::new(Vec::new()) };
-}
-
-/// Writes one scratch orbital during `SwapGraphic` (called by `ee_game::gamecpp::unit_complex_host`).
-pub fn set_scratch_orbital(index: usize, part: EeUnitsOrbital) {
-    SCRATCH_ORBITALS.with_borrow_mut(|v| v[index] = part);
-}
-
-/// Writes one scratch wheel during `SwapGraphic` (called by `ee_game::gamecpp::unit_complex_host`).
-pub fn set_scratch_wheel(index: usize, part: EeUnitsWheel) {
-    SCRATCH_WHEELS.with_borrow_mut(|v| v[index] = part);
-}
-
 use crate::ids::{GoalId, PatrolGroupId};
 use crate::units::rec::{with_unit, with_unit_mut};
 
@@ -316,19 +295,21 @@ pub(crate) fn game_time() -> i64 {
     crate::units::goal_obj::with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()))
 }
 
-std::thread_local! {
-    /// TakeHit's hit formula answer (the C++ `sHitOut`)
-    static CU_VIEW_HIT_OUT: std::cell::Cell<crate::combat::EeCombatHitPointsOut> =
-        const { std::cell::Cell::new(crate::combat::EeCombatHitPointsOut { hit_points: 0, badly_hurt: 0 }) };
-}
-
 /// The answer of `ee_units_cu_host`'s statement `op` when it is a plain record read or store (None: the game's
 /// host answers it).
 ///
 /// # Safety
 /// As the host's: `unit` is the live complex unit of the body (0 for the pool's statements), `a` the statement's
 /// object, on the simulation thread inside the C++ member that handed over the unit.
-pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) unsafe fn cu_view(
+    swap: &mut GraphicSwap,
+    op: i32,
+    unit: u64,
+    a: u64,
+    b: i64,
+    c: i64,
+    f: &mut [f32; 4],
+) -> Option<i64> {
     let u = U(unit);
     let o = U(a);
     // the host's `theClass`: the class `a`, else the unit's
@@ -762,18 +743,15 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_CU_TURRET_ANGLES_ASSIGN => {
-            let angles = SCRATCH_TURRETS.with_borrow_mut(std::mem::take);
-            with_unit_mut(unit, |x| x.complex.mTurretAngles = angles);
+            with_unit_mut(unit, |x| swap.assign_turrets(&mut x.complex));
             0
         }
         EE_UNITS_CU_ORBITALS_ASSIGN => {
-            let orbs = SCRATCH_ORBITALS.with_borrow_mut(std::mem::take);
-            with_unit_mut(unit, |x| x.complex.mOrbitals = orbs);
+            with_unit_mut(unit, |x| swap.assign_orbitals(&mut x.complex));
             0
         }
         EE_UNITS_CU_WHEELS_ASSIGN => {
-            let wheels = SCRATCH_WHEELS.with_borrow_mut(std::mem::take);
-            with_unit_mut(unit, |x| x.complex.mWheels = wheels);
+            with_unit_mut(unit, |x| swap.assign_wheels(&mut x.complex));
             0
         }
         EE_UNITS_CU_GOAL_IS_BUILD => i64::from(u.goal_kind() == Some(CU_VIEW_GOAL_BUILD_REPAIR)),
@@ -799,10 +777,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_CU_SCRATCH_ANGLES_NEW => {
-            SCRATCH_TURRETS.with_borrow_mut(|v| {
-                v.clear();
-                v.resize(b as usize, 0.0);
-            });
+            swap.turrets = vec![0.0; b as usize];
             0
         }
         EE_UNITS_CU_SCRATCH_ANGLE_COPY => {
@@ -812,7 +787,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             } else {
                 0.0
             };
-            SCRATCH_TURRETS.with_borrow_mut(|v| v[b as usize] = val);
+            swap.turrets[b as usize] = val;
             0
         }
         EE_UNITS_CUM_TURRET_ZERO => {
@@ -841,10 +816,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_CU_SCRATCH_ORBITALS_NEW => {
-            SCRATCH_ORBITALS.with_borrow_mut(|v| {
-                v.clear();
-                v.resize(b as usize, EeUnitsOrbital::default());
-            });
+            swap.orbitals = vec![EeUnitsOrbital::default(); b as usize];
             0
         }
         EE_UNITS_CU_SET_WHEEL_COUNT | EE_UNITS_CU_SET_NUM_WHEELS => {
@@ -868,10 +840,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_CU_SCRATCH_WHEELS_NEW => {
-            SCRATCH_WHEELS.with_borrow_mut(|v| {
-                v.clear();
-                v.resize(b as usize, EeUnitsWheel::default());
-            });
+            swap.wheels = vec![EeUnitsWheel::default(); b as usize];
             0
         }
         EE_UNITS_CU_DISABLED => with_unit(unit, |x| i64::from(x.complex.mIsDisabled)).unwrap_or(0),
@@ -1793,14 +1762,26 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             0
         }
+        EE_UNITS_CU_SCRATCH_ORBITAL_NEW => {
+            if let Some(part) = (crate::host::game().graphic_orbital)(a as usize, b as usize) {
+                swap.orbitals[b as usize] = part;
+            }
+            0
+        }
         EE_UNITS_CU_SCRATCH_ORBITAL_KEEP_ANGLE => {
             let angle = with_unit(unit, |x| x.complex.mOrbitals[b as usize].angle).unwrap_or(0.0);
-            SCRATCH_ORBITALS.with_borrow_mut(|v| v[b as usize].angle = angle);
+            swap.orbitals[b as usize].angle = angle;
+            0
+        }
+        EE_UNITS_CU_SCRATCH_WHEEL_NEW => {
+            if let Some(part) = (crate::host::game().graphic_wheel)(a as usize, b as usize) {
+                swap.wheels[b as usize] = part;
+            }
             0
         }
         EE_UNITS_CU_SCRATCH_WHEEL_KEEP_ANGLE => {
             let angle = with_unit(unit, |x| x.complex.mWheels[b as usize].angle).unwrap_or(0.0);
-            SCRATCH_WHEELS.with_borrow_mut(|v| v[b as usize].angle = angle);
+            swap.wheels[b as usize].angle = angle;
             0
         }
         EE_UNITS_CU_COPY_TURRET_ANGLE => {
@@ -1950,7 +1931,14 @@ fn world_player(index: u64) -> u64 {
 
 /// The answer of `ee_units_eu_host`'s statement `op` (EEUnit.cpp; the statements of eu_hit.rs and eu_body.rs) when
 /// it is a plain record read or store (None: the game's host answers it).
-pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn eu_view(
+    hit: &mut crate::combat::EeCombatHitPointsOut,
+    op: i32,
+    unit: u64,
+    a: u64,
+    b: i64,
+    c: i64,
+) -> Option<i64> {
     use crate::units::eu_body::*;
     use crate::units::eu_hit::*;
     let u = U(unit);
@@ -2014,8 +2002,8 @@ pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
             };
             i64::from(crate::combat::captured::ee_combat_morale_captured(&input))
         }
-        EE_UNITS_EU_HIT_BADLY_HURT => i64::from(CU_VIEW_HIT_OUT.with(|h| h.get()).badly_hurt),
-        EE_UNITS_EU_HIT_NEW_POINTS => i64::from(CU_VIEW_HIT_OUT.with(|h| h.get()).hit_points),
+        EE_UNITS_EU_HIT_BADLY_HURT => i64::from(hit.badly_hurt),
+        EE_UNITS_EU_HIT_NEW_POINTS => i64::from(hit.hit_points),
         EE_UNITS_EU_DISABLED_UNPROTECTED => i64::from(disabled_unprotected(u.complex())),
         EE_UNITS_EU_START_UNDER_ATTACK => {
             body(EE_UNITS_CU_DO_START_ACTION, u.complex().0, CU_VIEW_ACTION_UNDER_ATTACK, 0, 0)
@@ -2250,8 +2238,7 @@ pub(crate) fn eu_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64>
                 damage: c as i32,
                 max_hit_points: rec::with_unit_stats(unit, |s| s.mMaxHitPoints).unwrap_or(0),
             };
-            let out = crate::combat::captured::ee_combat_hit_points_captured(&input);
-            CU_VIEW_HIT_OUT.with(|h| h.set(out));
+            *hit = crate::combat::captured::ee_combat_hit_points_captured(&input);
             0
         }
         EE_UNITS_EU_REGIONS_SIZE => rec::with_read(|t| {
@@ -2964,19 +2951,6 @@ pub(crate) fn cond_host_view(
 /// `kUnitCategoryResource`
 const CU_VIEW_CATEGORY_RESOURCE: u32 = 1;
 
-thread_local! {
-    /// `RepairPointers`' kept cargo (its local vector)
-    /// `RepairPointers`' kept research (its local vector)
-    static REPAIR_RESEARCH: std::cell::RefCell<Vec<crate::world::unit_fields::EeUnitsProductionEntry>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-    /// the load's build queue entry's second (its scratch value)
-    static LOAD_SECOND: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    /// the load's slot of the next held unit or unit variable (its scratch value)
-    static LOAD_SLOT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static REPAIR_CARGO: std::cell::RefCell<Vec<Option<crate::ids::UnitId>>> =
-        const { std::cell::RefCell::new(Vec::new()) };
-}
-
 /// `EEProductionEntry{technology, flag != 0}` (the host's EECuEntry)
 fn production_entry(technology: i64, flag: i64) -> crate::world::unit_fields::EeUnitsProductionEntry {
     crate::world::unit_fields::EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
@@ -2995,7 +2969,14 @@ fn saved_id<T>(p: *mut T) -> i64 {
 /// dop_more.rs's statements on the complex unit or doppelganger `unit`) when it is a plain record read or store or one
 /// Rust call (None: the game's host answers it).
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
-pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
+pub(crate) fn dop_view(
+    repair: &mut crate::units::dop_repair::RepairBuffers,
+    op: i32,
+    unit: u64,
+    a: u64,
+    b: i64,
+    c: i64,
+) -> Option<i64> {
     use crate::units::dop_file::*;
     use crate::units::dop_load::*;
     use crate::units::dop_more::*;
@@ -3023,22 +3004,17 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
             0
         }
         EE_UNITS_DOP_SCRATCH_RESEARCH_CLEAR => {
-            REPAIR_RESEARCH.with_borrow_mut(|v| v.clear());
+            repair.research.clear();
             0
         }
         EE_UNITS_DOP_SCRATCH_RESEARCH_PUSH => {
             if let Some(entry) = with_unit(unit, |x| x.complex.mBuildQueue[b as usize]) {
-                REPAIR_RESEARCH.with_borrow_mut(|v| v.push(entry));
+                repair.research.push(entry);
             }
             0
         }
         EE_UNITS_DOP_BUILD_QUEUE_ASSIGN => {
-            REPAIR_RESEARCH.with_borrow(|v| {
-                with_unit_mut(unit, |x| {
-                    x.complex.mBuildQueue.clear();
-                    x.complex.mBuildQueue.extend_from_slice(v);
-                });
-            });
+            with_unit_mut(unit, |x| repair.assign_research(&mut x.complex));
             0
         }
         // units round 18: the repair's statements that were one Rust call
@@ -3202,20 +3178,15 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
             0
         }
         EE_UNITS_DOP_SCRATCH_CARGO_CLEAR => {
-            REPAIR_CARGO.with_borrow_mut(|v| v.clear());
+            repair.cargo.clear();
             0
         }
         EE_UNITS_DOP_SCRATCH_CARGO_PUSH => {
-            REPAIR_CARGO.with_borrow_mut(|v| v.push(rec::unit_id(a)));
+            repair.cargo.push(rec::unit_id(a));
             0
         }
         EE_UNITS_DOP_CARGO_ASSIGN => {
-            REPAIR_CARGO.with_borrow(|v| {
-                with_unit_mut(unit, |x| {
-                    x.complex.mCargo.clear();
-                    x.complex.mCargo.extend_from_slice(v);
-                });
-            });
+            with_unit_mut(unit, |x| repair.assign_cargo(&mut x.complex));
             0
         }
         EE_UNITS_DOP_HAS_CARGO_SELF => i64::from(rec::with_units(|units| {
@@ -3393,14 +3364,11 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
             ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, 5) as usize as i64
         }
         EE_UNITS_DOP_SCRATCH_TURRETS_NEW => {
-            REPAIR_TURRETS.with_borrow_mut(|v| {
-                v.clear();
-                v.resize(b as usize, 0.0);
-            });
+            repair.turrets = vec![0.0; b as usize];
             0
         }
         EE_UNITS_DOP_SCRATCH_TURRET_SET => {
-            REPAIR_TURRETS.with_borrow_mut(|v| v[b as usize] = f32::from_bits(c as u32));
+            repair.turrets[b as usize] = f32::from_bits(c as u32);
             0
         }
         EE_UNITS_DOP_TURRETS_DELETE => {
@@ -3408,7 +3376,7 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
             0
         }
         EE_UNITS_DOP_TURRETS_ASSIGN => {
-            let angles = REPAIR_TURRETS.with_borrow_mut(std::mem::take);
+            let angles = std::mem::take(&mut repair.turrets);
             with_unit_mut(unit, |x| x.complex.mTurretAngles = angles);
             0
         }
@@ -3708,6 +3676,7 @@ pub(crate) fn dop_view(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64
 /// statements on the complex unit `unit`) when it is a plain record read or store or one Rust call (None: the game's
 /// callback answers it).
 pub(crate) fn save_view(
+    cursor: &mut crate::units::unit_save::LoadCursor,
     unit: u64,
     op: i32,
     index: u32,
@@ -3784,13 +3753,10 @@ pub(crate) fn save_view(
         EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR => {
             rec::with_unit_mut(unit, |u| u.complex.mBuildQueue.clear());
         }
-        EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND => LOAD_SECOND.set(io.i as u32),
+        EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND => cursor.build_flag = io.i as u32,
         EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH => {
             rec::with_unit_mut(unit, |u| {
-                u.complex.mBuildQueue.push(crate::world::unit_fields::EeUnitsProductionEntry {
-                    mTechnology: io.i as i32,
-                    mFlag: LOAD_SECOND.get() as i32,
-                });
+                u.complex.mBuildQueue.push(cursor.entry(io.i as i32));
             });
         }
         EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE => {
@@ -3800,12 +3766,12 @@ pub(crate) fn save_view(
                 u.pending_load_refs_mut().held_units.resize(len, 0);
             });
         }
-        EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_SLOT => LOAD_SLOT.set(io.i as usize),
+        EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_SLOT => cursor.slot = io.i as usize,
         EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_HELD_UNIT => {
-            rec::with_unit_mut(unit, |u| u.pending_load_refs_mut().held_units[LOAD_SLOT.get()] = io.i as u32);
+            rec::with_unit_mut(unit, |u| u.pending_load_refs_mut().held_units[cursor.slot] = io.i as u32);
         }
         EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE => {
-            rec::with_unit_mut(unit, |u| u.complex.mUnitVariables[LOAD_SLOT.get()] = io.i as i32);
+            rec::with_unit_mut(unit, |u| u.complex.mUnitVariables[cursor.slot] = io.i as i32);
         }
         EE_UNITS_UNIT_LOAD_SET if index == EE_UNITS_UNIT_LOAD_SET_CARGO_CLEAR => {
             rec::with_unit_mut(unit, |u| {

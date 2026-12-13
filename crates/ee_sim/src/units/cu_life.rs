@@ -1101,6 +1101,29 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
     })
 }
 
+/// Parts being built for one graphic swap. Media callbacks may run another
+/// swap before the current unit receives its new parts.
+#[derive(Default)]
+pub(crate) struct GraphicSwap {
+    pub(crate) turrets: Vec<f32>,
+    pub(crate) orbitals: Vec<crate::world::unit_fields::EeUnitsOrbital>,
+    pub(crate) wheels: Vec<crate::world::unit_fields::EeUnitsWheel>,
+}
+
+impl GraphicSwap {
+    pub(crate) fn assign_turrets(&mut self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+        unit.mTurretAngles = std::mem::take(&mut self.turrets);
+    }
+
+    pub(crate) fn assign_orbitals(&mut self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+        unit.mOrbitals = std::mem::take(&mut self.orbitals);
+    }
+
+    pub(crate) fn assign_wheels(&mut self, unit: &mut crate::world::unit_fields::EeUnitsComplexUnitFields) {
+        unit.mWheels = std::mem::take(&mut self.wheels);
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
@@ -1109,12 +1132,12 @@ pub(crate) mod game {
     /// `EEComplexUnit::Init(class, placement, player, goal_queues)` on `unit` (more arguments than
     /// `ee_units_cu_body` carries).
     pub fn ee_units_cu_init(unit: u64, args: (u64, u64, u64, u32)) {
-        init(&mut Game, unit, args.0, args.1, args.2, i64::from(args.3));
+        init(&mut Game::default(), unit, args.0, args.1, args.2, i64::from(args.3));
     }
 
     /// `EEComplexUnit::StepAside(player, class, x, y, force)` on `unit`.
     pub fn ee_units_cu_step_aside(unit: u64, actors: (u64, u64), tile: (i64, i64), force: bool) -> bool {
-        step_aside(&mut Game, unit, actors.0, actors.1, tile.0, tile.1, force)
+        step_aside(&mut Game::default(), unit, actors.0, actors.1, tile.0, tile.1, force)
     }
 }
 

@@ -279,7 +279,7 @@ pub mod game {
 
     /// Safe handle-based entry point for Rust callers.
     pub(crate) fn call(stmt: i32, objs: [u64; 2], args: [i64; 2], pt: [f32; 3]) -> i64 {
-        run(&mut Game, stmt, objs[0], objs[1], args[0], args[1], pt, heap())
+        run(&mut Game::default(), stmt, objs[0], objs[1], args[0], args[1], pt, heap())
     }
 
     /// `EEComplexUnit`'s body `what` (`EE_UNITS_CU_T_DO_*`) on `unit` (NULL for the pool's).
@@ -302,7 +302,7 @@ pub mod game {
 
     /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
     pub(crate) fn set_transformation_of(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        move_to(&mut Game, unit, m[0][3], m[1][3], update_tiles);
+        move_to(&mut Game::default(), unit, m[0][3], m[1][3], update_tiles);
         crate::units::host_fwd::set_unit_transform(unit, *m);
     }
 
@@ -321,13 +321,13 @@ pub mod game {
 
     /// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
     pub fn cu_set_location(unit: u64, x: f32, y: f32, z: f32, update_tiles: bool) {
-        set_location(&mut Game, unit, [x, y, z], update_tiles);
+        set_location(&mut Game::default(), unit, [x, y, z], update_tiles);
     }
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
     pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: u32) -> u64 {
         let unit = crate::units::cu_body::CuHost::cu(
-            &mut Game,
+            &mut Game::default(),
             EE_UNITS_CU_T_POOL_NEW,
             0,
             0,
