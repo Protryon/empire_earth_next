@@ -57,6 +57,7 @@ mod golden_lua;
 /// is already borrowed, so these short operations use their own locks.
 #[derive(Debug, Default)]
 pub(crate) struct Session {
+    traces: trace_line::Traces,
     inbox: chat::Inbox,
     names: names_db::Tables,
     llm: llm::Client,

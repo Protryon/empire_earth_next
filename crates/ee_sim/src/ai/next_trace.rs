@@ -24,8 +24,8 @@ const ACTION_MOVE_TO_STORAGE: u32 = 8009;
 const ACTION_MOVE_TO_REPAIR_SITE: u32 = 8017;
 const CAT_PROJECTILE: u64 = 9;
 
-/// The per-player counters (the C++'s statics)
-#[derive(Clone, Copy)]
+/// Measurements accumulated between successive trace lines for a single player.
+#[derive(Clone, Copy, Debug, Default)]
 struct Counters {
     next_stats: u32,
     next_profile: u32,
@@ -42,36 +42,56 @@ struct Counters {
     spend: [[i32; 5]; 8],
 }
 
-const ZERO: Counters = Counters {
-    next_stats: 0,
-    next_profile: 0,
-    profile_sum: 0,
-    profile_max: 0,
-    profile_count: 0,
-    lost: [0; 3],
-    lost_near: [0; 3],
-    lost_by: [0; 3],
-    income: [0; RESOURCE_IRON + 1],
-    spend: [[0; 5]; 8],
-};
+#[derive(Debug)]
+pub(crate) struct Stats {
+    players: Box<[Counters]>,
+    next_hash: u32,
+}
 
-static COUNTERS: Mutex<[Counters; MAX_TRACED]> = Mutex::new([ZERO; MAX_TRACED]);
-static NEXT_HASH: Mutex<u32> = Mutex::new(0);
+impl Default for Stats {
+    fn default() -> Self {
+        Self { players: vec![Counters::default(); MAX_TRACED].into_boxed_slice(), next_hash: 0 }
+    }
+}
+
+impl Stats {
+    fn reset(&mut self) {
+        self.players.fill(Counters::default());
+        self.next_hash = 0;
+    }
+
+    fn hash_due(&mut self, time: u32) -> bool {
+        if self.next_hash > time.wrapping_add(10000) {
+            self.next_hash = 0;
+        }
+        if time < self.next_hash {
+            return false;
+        }
+        self.next_hash = time.wrapping_add(10000);
+        true
+    }
+}
+
+/// Borrow the current game's counters for local arithmetic only. Release the
+/// lock before calling any host, world or trace-output function.
+fn with_stats<R>(f: impl FnOnce(&mut Stats) -> R) -> R {
+    let session = crate::ai::session();
+    let mut stats = session.traces.stats.lock().unwrap_or_else(|e| e.into_inner());
+    f(&mut stats)
+}
 
 /// `EECPNewGame` (EEWorld::StartGame, before its players are made): the computer players' per-game statics cleared as
 /// at the process's start, so a game plays and traces the same after another game in the process (EE-SIM --games) as
 /// alone: the trace's counters and next sim hash time, the loss incidents (`EECPNextArmyNewGame`) and the reflexes'
 /// cool-downs (`EECPReflexesNewGame`)
 pub fn ee_ai_new_game() {
-    *COUNTERS.lock().unwrap_or_else(|e| e.into_inner()) = [ZERO; MAX_TRACED];
-    *NEXT_HASH.lock().unwrap_or_else(|e| e.into_inner()) = 0;
+    with_stats(Stats::reset);
     new_game_losses();
     super::reflex::new_game();
 }
 
 fn counters<R>(id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {
-    let mut all = COUNTERS.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut all[id as usize])
+    with_stats(|stats| f(&mut stats.players[id as usize]))
 }
 
 /// `EECPIsBuildingCategory`
@@ -719,15 +739,8 @@ pub fn ee_ai_trace_hash(time: u32) {
     if !trace_on() {
         return;
     }
-    {
-        let mut next = NEXT_HASH.lock().unwrap_or_else(|e| e.into_inner());
-        if *next > time.wrapping_add(10000) {
-            *next = 0; // a new game in the same process
-        }
-        if time < *next {
-            return;
-        }
-        *next = time.wrapping_add(10000);
+    if !with_stats(|stats| stats.hash_due(time)) {
+        return;
     }
     // the units' checksum (GetChecksum(3): hit points, tiles, positions, commands), the tick, the shared seed, the
     // inputs
@@ -757,7 +770,7 @@ mod tests {
             c.next_stats = 30000;
             c.profile_sum = 99;
         });
-        *NEXT_HASH.lock().unwrap() = 20000;
+        with_stats(|s| s.next_hash = 20000);
         with_losses(5, 1000, |l| {
             l.next_id = 4;
             l.incidents.push(Incident::default());
@@ -767,7 +780,7 @@ mod tests {
         counters(5, |c| {
             assert_eq!((c.lost, c.income[2], c.next_stats, c.profile_sum), ([0; 3], 0, 0, 0));
         });
-        assert_eq!(*NEXT_HASH.lock().unwrap(), 0);
+        assert_eq!(with_stats(|s| s.next_hash), 0);
         // a later time than before: the "new game" heuristic does not fire, the reset alone cleared them
         with_losses(5, 2000, |l| {
             assert_eq!((l.next_id, l.incidents.len(), l.hits.len()), (0, 0, 0));

@@ -16,22 +16,41 @@ use crate::ai::CpHandle;
 #[cfg(not(test))]
 use crate::world::view::WorldView;
 
-/// The manager running now (`gCPTraceManager`; "-" outside every scope).
-static MANAGER: Mutex<&'static str> = Mutex::new("-");
+/// The World owns this state through its AI session. Until callback callers
+/// pass a session directly, they obtain a temporary strong reference through
+/// the registration in [`crate::ai::session`] without reentering the World.
+/// A new game clears statistics while keeping the binding logger and switches.
+#[derive(Debug, Default)]
+pub(crate) struct Traces {
+    manager: Mutex<Option<&'static str>>,
+    pub(super) bindings: super::binding_trace::Bindings,
+    pub(super) flags: super::personality::TraceFlags,
+    #[cfg(not(test))]
+    pub(super) stats: Mutex<super::next_game::trace::Stats>,
+}
+
+impl Traces {
+    fn enter(&self, name: &'static str) -> &'static str {
+        self.manager.lock().unwrap_or_else(|e| e.into_inner()).replace(name).unwrap_or("-")
+    }
+
+    fn manager(&self) -> &'static str {
+        self.manager.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or("-")
+    }
+}
 
 /// Sets the manager running now -> the previous one (for [`scope_end`]).
 pub fn scope(name: &'static str) -> &'static str {
-    let mut g = MANAGER.lock().unwrap_or_else(|e| e.into_inner());
-    std::mem::replace(&mut *g, name)
+    crate::ai::session().traces.enter(name)
 }
 
 /// Puts back the manager [`scope`] returned.
 pub fn scope_end(saved: &'static str) {
-    *MANAGER.lock().unwrap_or_else(|e| e.into_inner()) = saved;
+    scope(saved);
 }
 
 fn manager() -> &'static str {
-    *MANAGER.lock().unwrap_or_else(|e| e.into_inner())
+    crate::ai::session().traces.manager()
 }
 
 /// The line (the C++'s `vsnprintf` into 640 bytes, then `snprintf` into 800).
@@ -91,6 +110,18 @@ mod tests {
         assert_eq!(l.len(), 15 + 639 + 23);
         let long = line(1, 1, &[b'm'; 300], b"e", &text, [0; 5]);
         assert_eq!(long.len(), 799);
+    }
+
+    #[test]
+    fn sessions_do_not_share_nested_manager_scopes() {
+        let a = Traces::default();
+        let b = Traces::default();
+        assert_eq!(a.enter("next"), "-");
+        let outer = a.enter("army");
+        assert_eq!(a.manager(), "army");
+        assert_eq!(b.manager(), "-");
+        assert_eq!(a.enter(outer), "army");
+        assert_eq!(a.manager(), "next");
     }
 
     #[test]
