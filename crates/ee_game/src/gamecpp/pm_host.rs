@@ -49,9 +49,7 @@ pub fn ee_units_pm_host_collision(flags: u8) -> u32 {
 
 /// `gWorld.mMap->IsEdgeTile(x, y)`.
 pub fn ee_units_pm_host_is_edge_tile(x: i32, y: i32) -> u8 {
-    let m = rec::world_map_rts();
-    let (x, y) = (x as i32, y as i32);
-    u8::from(x + y == m.mL195608 || y - x == m.mL195610 || x + y == m.mL19560C || x - y == m.mL195610)
+    u8::from(map::is_edge_tile(&rec::world_map_rts(), x, y))
 }
 
 /// `gWorld.mMap->GetGroundPoint(GE3DPoint(x, y, z), out)`.

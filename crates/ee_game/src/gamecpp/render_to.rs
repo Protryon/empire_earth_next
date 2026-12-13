@@ -275,16 +275,15 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         let mut transformation = world_transformation();
         let orientation = transformation.orientation();
         let cos = um_cos(1.570_796_4_f32 - orientation.pitch * -1.0f32) as f64;
-        let map_width = (crate::gamecpp::records::world_map_rts().mL195610 as i64) as i32;
-        let map_height = (crate::gamecpp::records::world_map_rts().mL195614 as i64) as i32;
-        let aspect = map_width as f64 / map_height as f64;
+        let map = crate::gamecpp::records::world_map_rts();
+        let aspect = map.mL195610 as f64 / map.mL195614 as f64;
         if aspect > RT_ONE {
             capture.width = (capture.width as f64 / (aspect * cos)) as i32;
         }
         let view = ortho_rectangle();
         let mut view_width = width_of(&view) as f64;
         let mut view_height = height_of(&view) as f64;
-        let the_map_height = map_height as f64;
+        let the_map_height = map.mL195614 as f64;
         let mut ratio = capture.width as f64 / the_map_height;
         let mut tile_width = ratio * view_width * RT_TILE_FACTOR;
         let mut tile_height = tile_width * cos;

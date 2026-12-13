@@ -236,27 +236,15 @@ pub fn uu_host_sound_view(which: i32, location: Option<&[f32; 3]>, out_values: O
             let loc = *location.unwrap_or(&[0.0; 3]);
             let x = loc[0].floor() as i32 as u32;
             let y = loc[1].floor() as i32 as u32;
-            let map = rec::g_rts().mMap as P;
-            let tile = if map == 0 {
-                0
-            } else {
-                let sz = rec::ref_of(crate::gamecpp::map::map_rts(map)).mSize as u32;
-                if x < sz && y < sz {
-                    crate::gamecpp::map::map_rts_tile(map, (y * sz + x) as i64)
-                } else {
-                    0
-                }
-            };
-            if tile == 0 {
+            let token = rec::world_read();
+            let Some(world) = ee_sim::world::view::WorldView::global(&token) else { return 0.0 };
+            let Some(tile) = world.map().and_then(|map| map.tile(i64::from(x), i64::from(y))) else {
                 return 0.0;
-            }
-            let pl = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as P;
-            let pl_rts = rec::ref_of(rec::pl_rts(pl));
-            let pl_id = pl_rts.mPlayerID;
-            let sees_all = pl_rts.mSeesAll;
-            let vis =
-                if sees_all { 2 } else { rec::at_head_mut::<ee_sim::world::Tile>(tile, 0).visibility(pl_id as usize) };
-            if vis > 1 {
+            };
+            if world
+                .current_player()
+                .is_some_and(|player| player.sees_all() || tile.visibility(player.id() as usize) > 1)
+            {
                 1.0
             } else {
                 0.0
