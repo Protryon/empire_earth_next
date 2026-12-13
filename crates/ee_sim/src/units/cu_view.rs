@@ -12,6 +12,7 @@ use crate::units::cu_dump::*;
 use crate::units::cu_life::*;
 use crate::units::cu_misc::*;
 use crate::units::cu_more::*;
+use crate::units::cu_records::Query;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
 use crate::units::eu_body::{EE_UNITS_EU_DO_MOVE_TO, EE_UNITS_EU_DO_SET_HIT_POINTS};
@@ -19,7 +20,6 @@ use crate::units::goals;
 use crate::units::rec;
 use crate::units::u12a_small::*;
 use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
-use crate::world::player_fields::EeUnitsPlayerFields;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
 use crate::world::WorldRead;
 
@@ -217,36 +217,9 @@ impl U {
     }
 }
 
-/// A player's records, by its handle.
-#[derive(Clone, Copy)]
-struct P(u64);
-
-impl P {
-    fn with_fields_mut<R: Default>(self, f: impl FnOnce(&mut EeUnitsPlayerFields) -> R) -> R {
-        crate::units::rec::with_player_mut(self.0, |p| f(&mut p.fields)).unwrap_or_default()
-    }
-    /// `mComputerPlayer != NULL`
-    fn has_computer(self) -> bool {
-        crate::units::host_fwd::with_player(self.0, |p| !p.objects.mComputerPlayer.is_null()).unwrap_or(false)
-    }
-    /// `mHumanPlayer != NULL`
-    fn has_human(self) -> bool {
-        crate::units::host_fwd::with_player(self.0, |p| !p.objects.mHumanPlayer.is_null()).unwrap_or(false)
-    }
-    /// `mEnemies[other's mPlayerID]`
-    fn enemy_of(self, other: P) -> u32 {
-        crate::world::game_hooks::with_world(|w| {
-            let a = w.player_id_of_addr(self.0 as usize).and_then(|id| w.player(id))?;
-            let b = w.player_id_of_addr(other.0 as usize).and_then(|id| w.player(id))?;
-            Some(a.saved.mEnemies[b.raw_id() as usize])
-        })
-        .unwrap_or(0)
-    }
-}
-
 /// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
 pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
-    P(U(a).player()).enemy_of(P(U(b).player()))
+    crate::world::game_hooks::with_world(|w| Query::Stance(b).get(w, a) as u32)
 }
 
 /// `kUnitCategorySubmergedNaval`, `kUnitCategorySeaAnimal`, `kActionUnderAttack`
@@ -308,8 +281,13 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     // the host's `theClass`: the class `a`, else the unit's
     let with_the_class = |f: fn(&crate::world::UnitClass) -> i64| -> i64 {
         crate::world::game_hooks::with_world(|w| {
-            let cls =
-                if a != 0 { w.unit_classes().by_handle(a)? } else { w.class(rec::unit_in(w, unit)?.unit.mUnitClass?)? };
+            let cls = if op == EE_UNITS_CU_CLASS_TABLE {
+                w.class(crate::ids::ClassId::new(u16::try_from(b as i32).ok()?))?
+            } else if a != 0 {
+                w.unit_classes().by_handle(a)?
+            } else {
+                w.class(rec::unit_in(w, unit)?.unit.mUnitClass?)?
+            };
             Some(f(cls))
         })
         .unwrap_or(0)
@@ -661,41 +639,26 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             });
             0
         }
-        EE_UNITS_CU_HELD_DEREFERENCE => {
-            let held = rec::with_units(|units| {
-                units.get_by_handle(unit).map_or(0, |x| units.handle_of_opt(x.complex.mHeldUnits[b as usize]))
-            });
-            crate::units::cu_fwd_view::unit_dereference(held);
-            0
-        }
-        // the citizen's build targets (a Rust-owned array; was a deque)
-        EE_UNITS_CU_BUILD_TARGET_DEREFERENCE => {
+        EE_UNITS_CU_HELD_DEREFERENCE
+        | EE_UNITS_CU_BUILD_TARGET_DEREFERENCE
+        | EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE
+        | EE_UNITS_CU_CARGO_DEREFERENCE_AT => {
+            // Resolve the link before releasing it: the last reference can invoke game code.
             let target = rec::with_units(|units| {
-                units.get_by_handle(unit).map_or(0, |x| units.handle_of_opt(x.complex.mCitizenBuildQueue[b as usize]))
+                let Some(x) = units.get_by_handle(unit) else { return 0 };
+                let cx = &x.complex;
+                let link = match op {
+                    EE_UNITS_CU_HELD_DEREFERENCE => cx.mHeldUnits[b as usize],
+                    EE_UNITS_CU_BUILD_TARGET_DEREFERENCE => cx.mCitizenBuildQueue[b as usize],
+                    EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE => cx.mCitizenBuildQueue[0],
+                    _ => cx.mCargo[b as usize],
+                };
+                units.handle_of_opt(link)
             });
             crate::units::cu_fwd_view::unit_dereference(target);
             0
         }
-        EE_UNITS_CU_CITIZEN_FRONT_DEREFERENCE => {
-            let target = rec::with_units(|units| {
-                units.get_by_handle(unit).map_or(0, |x| units.handle_of_opt(x.complex.mCitizenBuildQueue[0]))
-            });
-            crate::units::cu_fwd_view::unit_dereference(target);
-            0
-        }
-        EE_UNITS_CU_CARGO_DEREFERENCE_AT => {
-            let cargo = rec::with_units(|units| {
-                units.get_by_handle(unit).map_or(0, |x| units.handle_of_opt(x.complex.mCargo[b as usize]))
-            });
-            crate::units::cu_fwd_view::unit_dereference(cargo);
-            0
-        }
-        EE_UNITS_CU_CLASS_TABLE => crate::world::game_hooks::with_world(|w| {
-            u16::try_from(b as i32)
-                .ok()
-                .and_then(|i| w.class(crate::ids::ClassId::new(i)))
-                .map_or(0, |k| k.as_handle() as i64)
-        }),
+        EE_UNITS_CU_CLASS_TABLE => with_the_class(|cls| cls.as_handle() as i64),
         // the map's tiles (the units on one: snapshot cursor over `Tile::units`)
         EE_UNITS_CU_MAP_TILE => map_tile(b, c),
         EE_UNITS_CU_TILE_TERRAIN => rec::with_tile_mut(a, |t| i64::from(t.terrain_type())).unwrap_or(0),
@@ -813,15 +776,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
             rec::with_unit_class(a, |_, cls| long(cls.fields.mTileSize)).unwrap_or(0)
         }
         // the players'
-        EE_UNITS_CU_ENEMY_STATE => ulong(P(a).enemy_of(P(u.player()))),
-        EE_UNITS_CU_HOSTILE => {
-            let (mine, theirs) = (P(u.player()), P(o.player()));
-            i64::from(theirs.0 != mine.0 && mine.enemy_of(theirs) != 0)
-        }
-        EE_UNITS_CU_PLAYER_IS_FRIEND => {
-            let (mine, them) = (P(u.player()), P(a));
-            i64::from(them.0 == mine.0 || mine.enemy_of(them) == 0)
-        }
         EE_UNITS_CU_REFUND_TOTAL => {
             rec::with_player_ref(a, |p| p.saved.mInsuranceRefunds.get(b as usize).copied()).flatten().map(long)?
         }
@@ -832,11 +786,6 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_CU_RESOURCE => {
             rec::with_player_ref(a, |p| p.saved.mResourceCaps.get(b as usize).copied()).flatten().map(long)?
-        }
-        EE_UNITS_CU_HAS_COMPUTER_PLAYER => i64::from(P(u.player()).has_computer()),
-        EE_UNITS_CU_SET_HEROES_IN_PRODUCTION => {
-            P(u.player()).with_fields_mut(|f| f.mNumHeroesInProduction = b as i32);
-            0
         }
         // UnitClassUpgrade (mStats) reads via World::upgrades.
         EE_UNITS_CUM_STATS_SCALE => {
@@ -1438,26 +1387,41 @@ pub(crate) fn ck_view(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
     let o = U(a);
     let v = match op {
         EE_UNITS_CK_COMMAND_TYPE => o.command_type(),
-        EE_UNITS_CK_ROT_FRACTION => crate::world::game_hooks::with_world(|w| {
-            let u = rec::unit_in(w, a)?;
-            let cx_u = u.unit.mComplexUnit.and_then(|id| w.units().get(id))?;
-            let cls = w.class(u.unit.mUnitClass?)?;
-            Some(bits(cx_u.complex.mRottingAwayTime as f32 / cls.fields.mRottingTime as f32))
-        })
-        .unwrap_or(0),
-        EE_UNITS_CK_HAS_ROTTING_TIME => {
-            rec::with_unit_class(a, |_, cls| i64::from(cls.fields.mRottingTime != 0)).unwrap_or(0)
+        EE_UNITS_CK_ROT_FRACTION
+        | EE_UNITS_CK_HAS_ROTTING_TIME
+        | EE_UNITS_CK_CURRENT_PLAYER
+        | EE_UNITS_CK_ENEMY_OF_VIEWER
+        | EE_UNITS_CK_OBSERVER => {
+            return crate::world::game_hooks::with_world(|w| {
+                if matches!(op, EE_UNITS_CK_ROT_FRACTION | EE_UNITS_CK_HAS_ROTTING_TIME) {
+                    let Some(u) = rec::unit_in(w, a) else { return Some(0) };
+                    let Some(cls) = u.unit.mUnitClass.and_then(|id| w.class(id)) else { return Some(0) };
+                    let time = cls.fields.mRottingTime;
+                    if op == EE_UNITS_CK_HAS_ROTTING_TIME {
+                        return Some(i64::from(time != 0));
+                    }
+                    return Some(
+                        u.unit
+                            .mComplexUnit
+                            .and_then(|id| w.units().get(id))
+                            .map_or(0, |cx| bits(cx.complex.mRottingAwayTime as f32 / time as f32)),
+                    );
+                }
+                let viewer = crate::world::WorldView::from_world(w)?.current_player()?.handle();
+                Some(match op {
+                    EE_UNITS_CK_CURRENT_PLAYER => viewer as i64,
+                    EE_UNITS_CK_ENEMY_OF_VIEWER => Query::StanceToward(viewer).get(w, a),
+                    _ => w
+                        .player_id_of_addr(viewer as usize)
+                        .and_then(|id| w.player(id))
+                        .map_or(0, |p| i64::from(p.rts.mObserverMode)),
+                })
+            });
         }
         EE_UNITS_CK_IS_CLOAKABLE => with_unit(a, |u| i64::from(u.complex.mIsCloakable)).unwrap_or(0),
         EE_UNITS_CK_IS_CLOAKED => with_unit(a, |u| i64::from(u.complex.mIsCloaked)).unwrap_or(0),
         EE_UNITS_CK_OPACITY => with_unit(a, |u| bits(u.complex.mOpacity)).unwrap_or(0),
-        EE_UNITS_CK_CURRENT_PLAYER => current_player()? as i64,
         EE_UNITS_CK_PLAYER => o.player() as i64,
-        EE_UNITS_CK_ENEMY_OF_VIEWER => ulong(P(o.player()).enemy_of(P(current_player()?))),
-        EE_UNITS_CK_OBSERVER => {
-            let cp = current_player()?;
-            rec::with_player_ref(cp, |p| i64::from(p.rts.mObserverMode)).unwrap_or(0)
-        }
         EE_UNITS_CK_CLOAKED => with_unit(a, |u| long(u.complex.mCloaked as i32)).unwrap_or(0),
         EE_UNITS_CK_CLEAR_CLOAKED => {
             with_unit_mut(a, |u| u.complex.mCloaked = 0);
@@ -1761,6 +1725,18 @@ pub(crate) fn cond_host_view(
 ) -> Option<i64> {
     use crate::units::cls_condition::*;
     use crate::units::uai_cond::*;
+    let read = match op {
+        EE_UNITS_UAI_HAS_COMPUTER => Some((a, Query::HasComputer)),
+        EE_UNITS_UAI_HAS_HUMAN => Some((a, Query::HasHuman)),
+        EE_UNITS_UAI_DISABLED => Some((b, Query::ComplexDisabled)),
+        EE_UNITS_UAI_PROTECTED => Some((b, Query::ComplexProtected)),
+        EE_UNITS_UAI_SAME_PLAYER => Some((a, Query::SamePlayer(b))),
+        EE_UNITS_UAI_STANCE => Some((a, Query::Stance(b))),
+        _ => None,
+    };
+    if let Some((handle, query)) = read {
+        return Some(crate::world::game_hooks::with_world(|w| query.get(w, handle)));
+    }
     let u = U(a);
     let o = U(b);
     let behavior = || {
@@ -1856,8 +1832,6 @@ pub(crate) fn cond_host_view(
                 0
             }
         }
-        EE_UNITS_UAI_HAS_COMPUTER => i64::from(P(u.player()).has_computer()),
-        EE_UNITS_UAI_HAS_HUMAN => i64::from(P(u.player()).has_human()),
         EE_UNITS_UAI_HAS_BLOCKING => i64::from(with_unit(a, |x| x.complex.mBlockingUnit.is_some()).unwrap_or(false)),
         EE_UNITS_UAI_IS_MELEE => i64::from(rec::with_unit_class(a, |_, cls| cls.fields.mIsMelee).unwrap_or(false)),
         EE_UNITS_UAI_VELOCITY => {
@@ -1875,14 +1849,6 @@ pub(crate) fn cond_host_view(
         EE_UNITS_UAI_HERD => with_unit(a, |x| crate::ids::HerdHandle::opt_raw(x.complex.mHerd) as i64).unwrap_or(0),
         EE_UNITS_UAI_START_ACTION => body(EE_UNITS_CU_DO_START_ACTION, a, c as i32 as i64, 0, 0),
         EE_UNITS_UAI_ON_MAP => i64::from(o.tile_node() != 0),
-        EE_UNITS_UAI_DISABLED => i64::from(with_unit(o.complex().0, |x| x.complex.mIsDisabled).unwrap_or(false)),
-        EE_UNITS_UAI_PROTECTED => {
-            let (dis, reason) =
-                with_unit(o.complex().0, |x| (x.complex.mIsDisabled, x.complex.mDisabledReason)).unwrap_or((false, 0));
-            i64::from(dis && (reason == 0x1a || reason == 0x1c))
-        }
-        EE_UNITS_UAI_SAME_PLAYER => i64::from(o.player() == u.player()),
-        EE_UNITS_UAI_STANCE => ulong(P(u.player()).enemy_of(P(o.player()))),
         EE_UNITS_UAI_EXITING_ID => long(with_unit(a, |x| x.complex.mExitingUnitID).unwrap_or(0)),
         EE_UNITS_UAI_CLEARANCE => i64::from(with_unit(b, |x| x.complex.mIsClearanceGranted).unwrap_or(false)),
         EE_UNITS_UAI_SET_EXITING => {

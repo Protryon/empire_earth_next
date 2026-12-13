@@ -589,8 +589,6 @@ pub(in crate::units) fn cu_fwd(
                     false,
                 )
             }) as i32 as i64,
-            EE_UNITS_CU_UNIT_IS_HUMAN => human(owner(a)),
-            EE_UNITS_CU_PLAYER_IS_HUMAN => human(owner(unit)),
             EE_UNITS_CU_EE_PLAYER => owner(a) as i64,
             // the player's objects record
             EE_UNITS_CU_OFF_MAP_INFO => {
@@ -642,18 +640,6 @@ pub(in crate::units) fn cu_fwd(
                 );
                 0
             }
-            EE_UNITS_CU_NUM_TOWNS => crate::units::player_lists::with_player_lists(owner(unit), |l| {
-                crate::units::player_lists::ee_units_lists_len(l, crate::units::player_lists::EE_UNITS_LISTS_TOWNS)
-            })
-            .unwrap_or(0) as u32 as i64,
-            EE_UNITS_CU_TOWN_AT => crate::units::player_lists::with_player_lists(owner(unit), |l| {
-                crate::units::player_lists::ee_units_lists_at(
-                    l,
-                    crate::units::player_lists::EE_UNITS_LISTS_TOWNS,
-                    b as u32 as usize,
-                )
-            })
-            .unwrap_or(0) as i64,
             // the class's members (uck_dispatch.rs)
             EE_UNITS_CU_IS_LAND_BUILDING => class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(unit)),
             EE_UNITS_CU_PART_IS_LAND_BUILDING => class_test(EE_UNITS_BODY_IS_LAND_BUILDING, class(a)),
