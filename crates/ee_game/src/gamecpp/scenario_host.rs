@@ -792,13 +792,12 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
             #[cfg(not(test))]
             {
                 let u = ee_sim::units::group_host::ee_units_group_unit(head.state.mGroup, 0) as usize;
-                let Some(snd) = crate::sim_world::with_world_mut(|w| {
-                    let unit = w.units().get_by_handle(u as u64)?;
-                    let stats = ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats);
-                    Some(w.upgrade_sound(stats, false, -1) as usize as *mut c_void)
+                let Some(stats) = crate::gamecpp::records::try_with_unit(u, |unit| {
+                    ee_sim::ids::StatsHandle::opt_u64(unit.unit.mStats)
                 }) else {
                     return 0;
                 };
+                let snd = ee_sim::units::upgrade_media::game::sound(stats, false, -1) as *mut c_void;
                 crate::gamecpp::utilities::ee_gamecpp_play_for_local(player(a[0]) as *mut c_void, snd);
             }
             0

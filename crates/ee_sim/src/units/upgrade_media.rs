@@ -449,6 +449,11 @@ pub mod game {
         }
     }
 
+    /// Choose a sound for a live upgrade, releasing the world before audio playback.
+    pub fn sound(upgrade: u64, selection: bool, index: i32) -> u64 {
+        crate::world::game_hooks::with_world_mut(|w| w.upgrade_sound(upgrade, selection, index))
+    }
+
     /// `EEUnitClassUpgrade`'s media members (`op` an `EE_UNITS_UPGRADE_MEDIA_*`; `arg` the slot, the flags or the
     /// sound's index; `value` the setter's object): the sounds' getters answer the sound.
     pub fn ee_units_upgrade_media(upgrade: u64, op: i32, arg: i32, player: u64, value: u64) -> u64 {
@@ -456,9 +461,7 @@ pub mod game {
             return 0;
         };
         if matches!(op, EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND | EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND) {
-            return crate::world::game_hooks::with_world_mut(|w| {
-                w.upgrade_sound(upgrade.raw_u64(), op == EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, arg)
-            });
+            return sound(upgrade.raw_u64(), op == EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, arg);
         }
         let mut h = Game { upgrade, player };
         if h.snapshot().is_none() {

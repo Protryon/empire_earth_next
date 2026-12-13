@@ -17,7 +17,9 @@ use crate::combat::world::{
     EE_COMBAT_W_SPARKS_ON, EE_COMBAT_W_SPECIAL_EFFECT, EE_COMBAT_W_SPECIAL_OFF,
 };
 use crate::world::effects::{effects, EffectPlace, EffectRequest};
-use crate::world::view::{UnitView, WorldRead};
+use crate::world::view::UnitView;
+#[cfg(not(test))]
+use crate::world::view::WorldRead;
 use ee_base::math::types::Ge3DPoint;
 
 /// Shared read access to the simulation [`crate::World`] at a `combat` boundary.
@@ -36,6 +38,7 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
 }
 
 /// Begins a read token for the simulation thread's world views.
+#[cfg(not(test))]
 pub(crate) fn token() -> WorldRead {
     crate::scenario::world_views::token()
 }
@@ -48,12 +51,14 @@ pub(crate) fn stats_in<'w>(w: &'w crate::World, u: &UnitView<'_>) -> Option<crat
 
 /// Resolves a unit handle through [`crate::World`] and returns its [`UnitView`] (releasing the world lock before
 /// constructing the view).
+#[cfg(not(test))]
 pub(crate) fn unit_view<'t>(t: &'t WorldRead, handle: u64) -> Option<UnitView<'t>> {
     let id = read_world(|w| unit_id_in(w, handle))?;
     UnitView::of_id(t, id)
 }
 
 /// Reads plain fields of the unit at `handle` under a single [`crate::World`] read lock.
+#[cfg(not(test))]
 pub(crate) fn read_unit<R>(handle: u64, f: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
     crate::scenario::world_views::read_unit(handle, f)
 }
@@ -69,6 +74,7 @@ pub(crate) fn read_class<R>(handle: u64, f: impl FnOnce(&crate::world::UnitClass
 }
 
 /// Reads a player by its stable handle under a single [`crate::World`] read lock.
+#[cfg(not(test))]
 pub(crate) fn read_player<R>(handle: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
     if handle == 0 {
         return None;
