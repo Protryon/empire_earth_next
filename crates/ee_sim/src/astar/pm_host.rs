@@ -355,7 +355,7 @@ fn reference(_unit: u64, _add: bool) {}
 /// makes the continent manager search the world's sector lists instead.
 fn graph_ends(io: &mut EePathIo, lookup: impl Fn(i64, i64) -> u64) -> Query {
     read_world(|w| {
-        for tile in io.i[..4].chunks_exact_mut(2) {
+        for tile in io.i[..4].as_chunks_mut::<2>().0 {
             let xy = (tile[0] as i32, tile[1] as i32);
             let (x, y) = w.map().map_or(xy, |m| crate::astar::pm_apply::clamp(m, xy));
             tile.copy_from_slice(&[i64::from(x), i64::from(y)]);
