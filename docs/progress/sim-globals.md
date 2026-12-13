@@ -17,6 +17,7 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | 19 at d92823f75 | 0 | 0 | 0 | 0 | 0 | 27 | 1,610 |
 | 20 at e48b1b92e | 0 | 0 | 0 | 0 | 0 | 1 | 1,610 |
 | 21 at 34c71a95e | 0 | 0 | 0 | 0 | 0 | 1 | 1,532 |
+| 22 at eca2c6970 | 0 | 0 | 0 | 0 | 0 | 1 | 1,494 |
 
 Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
@@ -68,6 +69,18 @@ The path manager detaches cancelled searches before calling the release
 handler. It defers recycling an active machine until its callback finishes.
 Regression tests cover the next queued unit surviving same-unit cancellation
 and the machine being released only once.
+
+## Checkpoint 22
+
+The simulation has 312 direct hooks, 278 token lookups and 904 wrapper
+calls. Game code has 214 indirect accesses and rendering has 12. Across
+the three crates, the count fell by 46 to 1,720.
+
+Load ordering now borrows the unit arena once for the sort. A regression
+test supplies a separate arena to catch accidental global lookups. The
+computer player reads or edits fields within a limited scope and takes a
+snapshot before callbacks. Camera, minimap and editor queries reuse the
+World supplied by the caller.
 
 ## Standalone world access
 

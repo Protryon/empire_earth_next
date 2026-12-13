@@ -2,6 +2,50 @@
 
 See the [ee_game unsafe inventory after iced Phase 3](ee-game-unsafe.md) for the Linux compiler counts and file breakdown.
 
+## Checkpoint 22
+
+Linux compiler diagnostics at `eca2c6970` show 175 distinct unsafe
+locations across the three libraries, down from 187. The textual column
+counts source occurrences across platforms. Macro expansions can produce
+multiple compiler reports for one location.
+
+| Crate | Locations at 34c71a95e | Locations now | Files now | Compiler reports | Textual occurrences |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ee_base | 90 | 80 | 22 | 80 | 169 |
+| ee_sim | 46 | 44 | 28 | 89 | 55 |
+| ee_game | 51 | 51 | 34 | 51 | 65 |
+
+- Bounded configuration values removed six unsafe locations in
+  `plat_core/config.rs`. Scoped file ownership removed three in `fs/ffi.rs`
+  and one in `fs/spec.rs`.
+- Computer player placement uses scoped field access. Goal dispatch takes
+  a borrowed output record. These removed one location each in the
+  [simulation inventory](ee-base-sim-unsafe-by-file.csv).
+- The [game inventory](ee-game-unsafe.md) is unchanged. Across all three
+  libraries, functions with raw pointer signatures fell from 1,170 to
+  1,148. The [World inventory](sim-globals.md) tracks indirect lookups.
+
+### Checkpoint 22 verification
+
+Linux passed 7,687 tests with eight ignored, strict Clippy, formatting,
+both release builds and the unsafe, globals and foreign callback checks.
+Windows cross-Clippy passed all targets in eight crates in both configurations
+with the existing Lua override. The live runs used `0904fcba0`. The only
+subsequent code change excluded the path service constructor from unit tests.
+
+The UI tour passed 70 milestones across 26 forms with 90 clicks. The live
+tour, AI match, LAN game, editor and campaign reopen passed. The
+editor matched all 9,358 reference lines. The seed 2 effects recording
+matched checkpoint 21 byte for byte and passed all three reference digests.
+
+All 106 reference simulation digests matched. The four streams without
+references also matched checkpoint 21. The combined recording differed in
+the placement of 14 technology query records (`TNMT`). Comparing the two
+recordings as separate sequences of `TNMT` and all remaining tags gave
+byte-identical results in order for all 34 queries and all 10,714,614
+remaining records. See `ee_tech_capture_walk_tag` for the query kinds
+that other threads can request.
+
 ## Checkpoint 21
 
 The Linux compiler inventory for `34c71a95e` counts distinct primary

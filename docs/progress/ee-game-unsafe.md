@@ -1,5 +1,13 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Checkpoint 22
+
+At `eca2c6970`, the Linux library still has 51 unsafe locations in 34
+files. Both binaries have zero. The game now calls typed path services
+and reuses World borrows for camera, minimap and editor queries. Indirect
+World accesses fell from 222 to 214, functions with raw pointer signatures
+from 547 to 545 and pointer casts from 896 to 891.
+
 ## Checkpoint 21
 
 At `34c71a95e`, the default Linux library had 51 distinct unsafe locations
