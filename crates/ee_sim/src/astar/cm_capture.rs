@@ -9,7 +9,7 @@
 use crate::astar::world_view::write_world;
 use std::cell::RefCell;
 
-use crate::app::capture_record::{self, Record};
+use crate::app::capture_record::Record;
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io;
 
@@ -48,16 +48,13 @@ pub struct Query {
 
 impl Query {
     pub fn new(kind: u32) -> Query {
-        if !capture_record::active() {
-            return Query { record: None };
-        }
-        Self::begin(kind)
+        let Some(record) = Record::begin(CNTQ) else { return Query { record: None } };
+        Self::begin(kind, record)
     }
 
-    fn begin(kind: u32) -> Query {
+    fn begin(kind: u32, mut r: Record) -> Query {
         let nested = write_world(|world| std::mem::replace(&mut world.cm_capturing, true));
         let record = (!nested).then(|| {
-            let mut r = Record::new(CNTQ);
             r.u32(kind);
             RefCell::new(r)
         });
@@ -128,10 +125,7 @@ impl Drop for Query {
 
 /// CNTN: a `GetTilesNextTo` call's inputs and outputs.
 pub fn next_to(x: i32, y: i32, id: u16, result: bool, tiles: &[(i32, i32)]) {
-    if !capture_record::active() {
-        return;
-    }
-    let mut r = Record::new(CNTN);
+    let Some(mut r) = Record::begin(CNTN) else { return };
     r.i32(x as i32);
     r.i32(y as i32);
     r.u32(id as u32);
@@ -151,14 +145,14 @@ mod tests {
     #[test]
     fn only_the_outermost_query_owns_a_record() {
         {
-            let q = Query::begin(Q_CONTINENT);
+            let q = Query::begin(Q_CONTINENT, Record::new(CNTQ));
             q.tile(1, 2);
             {
-                let inner = Query::begin(Q_PATH_AREA_AT);
+                let inner = Query::begin(Q_PATH_AREA_AT, Record::new(CNTQ));
                 assert!(!inner.on());
                 inner.i(7);
             }
-            assert!(!Query::begin(Q_PATH_AREA_AT).on());
+            assert!(!Query::begin(Q_PATH_AREA_AT, Record::new(CNTQ)).on());
             q.i(-1);
             let mut expected = Record::new(CNTQ);
             expected.u32(Q_CONTINENT);

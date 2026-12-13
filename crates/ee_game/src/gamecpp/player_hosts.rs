@@ -180,15 +180,7 @@ pub(crate) mod hosts {
     /// `EEPlayer::UpdatePlayer` (the physics tick's; `game_time` the physics' game time): the PLST capture (TEST
     /// ONLY), then the Rust body (ee_units player_tick.rs).
     pub fn player_update(p: P, game_time: u32) {
-        let (stats, end_time, events) = with_player(p as u64, |pl| {
-            (
-                pl.statistics.mStats.as_ptr().cast(),
-                pl.statistics.mEndTime,
-                pl.events.events.as_deref().map_or(std::ptr::null(), std::ptr::from_ref).cast(),
-            )
-        })
-        .expect("live player");
-        crate::gamecpp::capture_player_state(p as u64, game_time, stats, end_time, events);
+        ee_sim::app::player_capture::capture_player_state(p as u64, game_time);
         ee_sim::units::player_tick::ee_units_player_update(p as u64);
     }
 

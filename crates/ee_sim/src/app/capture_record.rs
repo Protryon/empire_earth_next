@@ -2,7 +2,8 @@
 //! capture.rs): a record's little-endian fields, the FNV-1a digests the records hold, and the hulls' and areas'
 //! geometry records (HULL, AREA; lle/U2DPolygon.h), moved from EEAIContinentCapture.cpp in the game's leaves round 1.
 
-use super::capture;
+use super::capture::{self, Recording};
+use std::sync::Arc;
 
 /// The FNV-1a 64 basis the captures' digests use.
 /// cbindgen:ignore
@@ -44,12 +45,25 @@ pub fn flush() {
 pub struct Record {
     pub tag: u32,
     pub data: Vec<u8>,
+    // Capture scopes can span reentrant calls. Keep the emitting session,
+    // never a World borrow or a writer lock, until the record is committed.
+    owner: Option<Arc<Recording>>,
 }
 
 impl Record {
     pub fn new(tag: u32) -> Record {
-        Record { tag, data: Vec::new() }
+        Self { tag, data: Vec::new(), owner: capture::active_recording() }
     }
+
+    /// Skip field construction entirely when the legacy caller has no capture.
+    pub(crate) fn begin(tag: u32) -> Option<Self> {
+        Some(Self::for_recording(tag, capture::active_recording()?))
+    }
+
+    pub(crate) fn for_recording(tag: u32, owner: Arc<Recording>) -> Self {
+        Self { tag, data: Vec::new(), owner: Some(owner) }
+    }
+
     pub fn u32(&mut self, v: u32) {
         self.data.extend_from_slice(&v.to_le_bytes());
     }
@@ -66,7 +80,9 @@ impl Record {
         self.data.extend_from_slice(b);
     }
     pub fn commit(&self) {
-        commit(self.tag, &self.data);
+        if let Some(owner) = &self.owner {
+            owner.commit(self.tag, &self.data);
+        }
     }
 }
 
@@ -98,7 +114,7 @@ pub(crate) enum Geometry {
 
 impl Record {
     /// A HULL or AREA record starts with the operation number.
-    pub(crate) fn geometry(kind: Geometry) -> Self {
+    pub(crate) fn geometry(kind: Geometry, owner: Arc<Recording>) -> Self {
         const HULL: u32 = u32::from_le_bytes(*b"HULL");
         const AREA: u32 = u32::from_le_bytes(*b"AREA");
         let (tag, number) = match kind {
@@ -112,7 +128,7 @@ impl Record {
             Geometry::Tiles => (AREA, 5),
             Geometry::ShoreInRegions => (AREA, 6),
         };
-        let mut record = Self::new(tag);
+        let mut record = Self::for_recording(tag, owner);
         record.u32(number);
         record
     }
@@ -164,10 +180,10 @@ mod tests {
     #[test]
     fn geometry_records_hash_or_list_points() {
         let pts = [(1, 2), (-3, 4)];
-        let mut rec = Record::geometry(Geometry::HullContains);
+        let mut rec = Record::geometry(Geometry::HullContains, Arc::default());
         rec.i32(-1);
         rec.geom_points(pts, false);
-        let mut other = Record::geometry(Geometry::HullDistance);
+        let mut other = Record::geometry(Geometry::HullDistance, Arc::default());
         other.f32(1.5);
         rec.geom_points(pts, true);
         rec.geom_point(5, 6);

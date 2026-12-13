@@ -1,13 +1,20 @@
 //! The game's Rust bodies ee_sim calls (ee_sim cannot depend on ee_game): ee_game registers them at start
-//! (`ee_rust_init`), as it does the loading progress (rmap object.rs). Unregistered (the unit tests): the defaults
-//! below.
+//! (`ee_rust_init`). Standalone simulations own a [`WorldAccess`] and pass its borrowed world
+//! to the explicit APIs. Optional queries can use [`try_with_world`] before registration.
 
+use crate::app::capture::Recording;
 use std::cell::{Cell, RefCell, RefMut};
 use std::panic::Location;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
-/// Shared read hook into the game's single owned [`crate::World`].
-pub type WorldReadHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&crate::World));
+/// A recorder is independent of the current state borrow. Reentrant callbacks
+/// may obtain the recorder, but cannot take a second borrow of the world.
+pub enum ReadRequest<'a> {
+    State(&'a mut dyn FnMut(&crate::World)),
+    Recording(&'a mut Option<Arc<Recording>>),
+}
+
+pub type WorldReadHook = fn(&'static Location<'static>, ReadRequest<'_>);
 /// Exclusive write hook into the game's single owned [`crate::World`].
 pub type WorldWriteHook = fn(&'static std::panic::Location<'static>, &mut dyn FnMut(&mut crate::World));
 /// Callback queued for the loaded game's first tick with exclusive `&mut World` access.
@@ -72,56 +79,39 @@ pub struct GameHooks {
     pub sound_sample_id: fn(u64) -> u32,
 }
 
-struct Registration {
-    game: GameHooks,
-    // Temporary bridge for legacy callers without an explicit session argument.
-    // Only World owns the session. Registration must never keep a world alive.
-    ai: Weak<crate::ai::Session>,
-    recording: Weak<crate::app::capture::Recording>,
-}
-
-static HOOKS: OnceLock<Registration> = OnceLock::new();
+// The registration stores only immutable dispatch and whether capture is enabled.
+// Neither game state nor a handle into a particular recording belongs here.
+static HOOKS: OnceLock<(GameHooks, bool)> = OnceLock::new();
 
 pub(super) fn hooks() -> Option<&'static GameHooks> {
-    HOOKS.get().map(|registration| &registration.game)
+    HOOKS.get().map(|(game, _)| game)
 }
 
-/// Acquire the AI handle without re-entering the world from Lua or logging.
-/// The registered world keeps its identity across World::clear.
-pub(crate) fn ai_session() -> Arc<crate::ai::Session> {
-    if let Some(game) = HOOKS.get() {
-        return game.ai.upgrade().expect("registered world dropped");
-    }
-    FALLBACK_WORLD.with(|world| world.ai.upgrade().expect("fallback world dropped"))
-}
-
-/// Legacy capture callbacks may run while World is already borrowed.
-/// Like AI, they temporarily resolve a non-owning handle to this world's session.
-pub(crate) fn recording() -> Arc<crate::app::capture::Recording> {
-    if let Some(game) = HOOKS.get() {
-        return game.recording.upgrade().expect("registered world dropped");
-    }
-    FALLBACK_WORLD.with(|w| w.recording.upgrade().expect("fallback world dropped"))
-}
-
-struct FallbackWorld {
-    world: WorldAccess,
-    ai: Weak<crate::ai::Session>,
-    recording: Weak<crate::app::capture::Recording>,
-}
-
-thread_local! {
-    /// Unregistered callers, including tests in dependent crates, still share a
-    /// world per thread. Standalone drivers can own a WorldAccess explicitly
-    /// once their callbacks take an owner instead of consulting the hooks.
-    static FALLBACK_WORLD: FallbackWorld = {
-        let world = crate::World::new();
-        FallbackWorld {
-            ai: Arc::downgrade(&world.ai_session),
-            recording: Arc::downgrade(&world.recording),
-            world: WorldAccess::new(world),
+/// Legacy producers that do not yet receive a recording explicitly use the
+/// same host read boundary as other simulation queries. Skip the lock entirely
+/// when capture is disabled. Never hold the world lock across a stream write.
+#[track_caller]
+pub(crate) fn recording() -> Option<Arc<Recording>> {
+    if let Some((game, enabled)) = HOOKS.get() {
+        let mut owner = None;
+        if *enabled {
+            (game.world_read)(Location::caller(), ReadRequest::Recording(&mut owner));
         }
-    };
+        return owner;
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    {
+        TEST_WORLD.with(|access| Some(access.recording()))
+    }
+    #[cfg(not(any(test, feature = "test-world")))]
+    {
+        None
+    }
+}
+
+#[cfg(any(test, feature = "test-world"))]
+thread_local! {
+    static TEST_WORLD: WorldAccess = WorldAccess::new(crate::World::new());
 }
 
 /// Owns the simulation world and checks each leaf borrow, independently of any
@@ -129,13 +119,35 @@ thread_local! {
 /// Even a read requires an exclusive borrow because callbacks may mutate the
 /// world. A nested call must fail before it can observe the borrowed state.
 pub struct WorldAccess {
+    recording: Arc<Recording>,
     world: RefCell<crate::World>,
     caller: Cell<&'static Location<'static>>,
 }
 
 impl WorldAccess {
     pub fn new(world: crate::World) -> Self {
-        Self { world: RefCell::new(world), caller: Cell::new(Location::caller()) }
+        Self {
+            recording: Arc::clone(&world.recording),
+            world: RefCell::new(world),
+            caller: Cell::new(Location::caller()),
+        }
+    }
+
+    /// Clone the session handle, leaving the game-state borrow untouched.
+    pub fn recording(&self) -> Arc<Recording> {
+        Arc::clone(&self.recording)
+    }
+
+    /// Read this owner directly, without consulting registered hooks.
+    #[track_caller]
+    pub fn inspect<R>(&self, f: impl FnOnce(&crate::World) -> R) -> R {
+        self.read(Location::caller(), f)
+    }
+
+    /// Mutate this owner directly, without consulting registered hooks.
+    #[track_caller]
+    pub fn update<R>(&self, f: impl FnOnce(&mut crate::World) -> R) -> R {
+        self.write(Location::caller(), f)
     }
 
     fn borrow(&self, caller: &'static Location<'static>) -> RefMut<'_, crate::World> {
@@ -157,21 +169,30 @@ impl WorldAccess {
     }
 }
 
-/// Runs `f` with shared read access to the simulation's single owned [`crate::World`].
+/// Probe the game world. Before registration, return `None` without constructing
+/// a world or invoking the callback. Unit tests supply their own fixture.
 #[track_caller]
-pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+pub fn try_with_world<R>(f: impl FnOnce(&crate::World) -> R) -> Option<R> {
     read(Location::caller(), f)
 }
 
-/// Runs `f` with exclusive mutable access to the simulation's single owned [`crate::World`].
+/// Runs `f` with shared read access to the registered game world.
+/// Standalone simulations use [`WorldAccess::inspect`].
+#[track_caller]
+pub fn with_world<R>(f: impl FnOnce(&crate::World) -> R) -> R {
+    read(Location::caller(), f).expect("game world unavailable, use WorldAccess::inspect for standalone simulations")
+}
+
+/// Runs `f` with exclusive mutable access to the registered game world.
+/// Standalone simulations use [`WorldAccess::update`].
 #[track_caller]
 pub fn with_world_mut<R>(f: impl FnOnce(&mut crate::World) -> R) -> R {
     write(Location::caller(), f)
 }
 
-/// [`with_world`] for `caller` (ee_game's unit tests reach the same fallback World through it).
+/// [`with_world`] for `caller` (ee_game unit tests share the same fixture).
 pub fn with_world_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
-    read(caller, f)
+    read(caller, f).expect("game world unavailable, use WorldAccess::inspect for standalone simulations")
 }
 
 /// [`with_world_mut`] for `caller`.
@@ -179,19 +200,28 @@ pub fn with_world_mut_at<R>(caller: &'static Location<'static>, f: impl FnOnce(&
     write(caller, f)
 }
 
-/// The read access of [`with_world`] and [`with_world_at`]: the registered game's World, else the tests' fallback.
-fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> R {
+/// The read access of [`with_world`] and [`with_world_at`]: the registered game world or a test fixture.
+fn read<R>(caller: &'static Location<'static>, f: impl FnOnce(&crate::World) -> R) -> Option<R> {
     if let Some(h) = hooks() {
         let mut f = Some(f);
         let mut out = None;
-        (h.world_read)(caller, &mut |w| {
-            if let Some(cb) = f.take() {
-                out = Some(cb(w));
-            }
-        });
-        out.expect("world_read hook must invoke callback once")
-    } else {
-        FALLBACK_WORLD.with(|cell| cell.world.read(caller, f))
+        (h.world_read)(
+            caller,
+            ReadRequest::State(&mut |w| {
+                if let Some(cb) = f.take() {
+                    out = Some(cb(w));
+                }
+            }),
+        );
+        return Some(out.expect("world_read hook must invoke callback once"));
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    {
+        Some(TEST_WORLD.with(|cell| cell.read(caller, f)))
+    }
+    #[cfg(not(any(test, feature = "test-world")))]
+    {
+        None
     }
 }
 
@@ -205,22 +235,44 @@ fn write<R>(caller: &'static Location<'static>, f: impl FnOnce(&mut crate::World
                 out = Some(cb(w));
             }
         });
-        out.expect("world_write hook must invoke callback once")
-    } else {
-        FALLBACK_WORLD.with(|cell| cell.world.write(caller, f))
+        return out.expect("world_write hook must invoke callback once");
+    }
+    #[cfg(any(test, feature = "test-world"))]
+    {
+        TEST_WORLD.with(|cell| cell.write(caller, f))
+    }
+    #[cfg(not(any(test, feature = "test-world")))]
+    {
+        panic!("game world unavailable, use WorldAccess::update for standalone simulations")
     }
 }
 
-/// Registers the game's bodies (once).
-pub fn register(hooks: GameHooks) {
-    HOOKS.get_or_init(|| {
-        let mut sessions = None;
-        (hooks.world_read)(Location::caller(), &mut |world| {
-            sessions = Some((Arc::downgrade(&world.ai_session), Arc::downgrade(&world.recording)));
-        });
-        let (ai, recording) = sessions.expect("world_read hook must invoke callback once");
-        Registration { game: hooks, ai, recording }
+/// Registers the game's bodies once. Hand the world-owned AI session to the
+/// startup code while the world is available. The caller must not hold a
+/// world borrow during database compilation or network initialization.
+pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
+    let mut session = None;
+    let (registered, _) = HOOKS.get_or_init(|| {
+        let mut enabled = false;
+        (hooks.world_read)(
+            Location::caller(),
+            ReadRequest::State(&mut |world| {
+                session = Some(Arc::clone(&world.ai_session));
+                enabled = world.recording.active();
+            }),
+        );
+        assert!(session.is_some(), "world_read hook must invoke callback once");
+        (hooks, enabled)
     });
+    if session.is_none() {
+        (registered.world_read)(
+            Location::caller(),
+            ReadRequest::State(&mut |world| {
+                session = Some(Arc::clone(&world.ai_session));
+            }),
+        );
+    }
+    session.expect("world_read hook must invoke callback once")
 }
 
 /// Whether the game hooks have been registered (`false` in standalone unit tests).

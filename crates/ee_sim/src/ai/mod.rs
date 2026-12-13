@@ -56,7 +56,7 @@ mod golden_lua;
 /// AI services owned by one simulation world. Some callers run while the world
 /// is already borrowed, so these short operations use their own locks.
 #[derive(Debug, Default)]
-pub(crate) struct Session {
+pub struct Session {
     traces: trace_line::Traces,
     inbox: chat::Inbox,
     names: names_db::Tables,
@@ -69,8 +69,6 @@ impl Session {
         self.llm.clear();
     }
 }
-
-pub(crate) use crate::world::game_hooks::ai_session as session;
 
 /// Single shared-read boundary into the simulation's owned [`crate::World`] for `ai`.
 #[cfg_attr(test, allow(dead_code))]

@@ -6,6 +6,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import tempfile
+import tomllib
 import unittest
 
 sim = runpy.run_path(str(Path(__file__).with_name('sim_globals.py')))
@@ -18,6 +19,22 @@ def rows(text, **extra):
 
 
 class CensusTests(unittest.TestCase):
+    def test_legacy_combat_folders_hold_mutable_batches(self):
+        sites = rows('', **{'combat/capture_fold.rs': 'static FOLDERS: [Folder; 6] = init();'})
+        prod = sim['summarize'](sites)['production']
+        self.assertEqual(prod['mutable'], 1)
+        self.assertEqual(prod['mutex'], 1)
+
+    def test_reviewed_tables_do_not_hide_added_storage(self):
+        sites = rows('', **{'world/game_hooks.rs': """
+            use std::sync::Mutex as Guard;
+            struct Nested { values: Guard<Vec<u32>> }
+            struct GameHooks { callback: fn(&AtomicBool), data: [Nested; 6] }
+            static HOOKS: OnceLock<(GameHooks, bool)> = x;
+        """})
+        self.assertEqual(sites[0]['category'], 'mutable')
+        self.assertEqual(sites[0]['tags'], ['mutex', 'wrapped'])
+
     def test_single_count_per_declaration(self):
         sites = rows("""
             pub(crate) static ONE
@@ -68,6 +85,33 @@ class CensusTests(unittest.TestCase):
         self.assertEqual([s['name'] for s in sites if s['scope'] == 'test'], list('ACEGH'))
         self.assertEqual([s['name'] for s in sites if 'thread_local' in s['tags']], list('ABC'))
         self.assertEqual(sites[-1]['category'], 'immutable')
+
+    def test_world_fixture_is_only_a_dev_dependency(self):
+        fixture = rows("""
+            #[cfg(any(test, feature = "test-world"))]
+            thread_local! { static FIXTURE: Fixture = build(); }
+            #[cfg(any(test, feature = "test_profile"))]
+            thread_local! { static PROFILE: Cell<u32> = init(); }
+            #[cfg(any(test, feature = "test-world", windows))]
+            static MIXED: AtomicBool = init();
+        """)
+        self.assertEqual([s['scope'] for s in fixture], ['test', 'production', 'production'])
+        self.assertEqual(sim['summarize'](fixture)['test']['mutable'], 1)
+
+        # Check every workspace manifest for accidental activation by normal
+        # dependencies, feature forwarding, platform overrides or defaults.
+        owners = set()
+        root = sim['ROOT']
+        for path in [root / 'Cargo.toml', *root.glob('crates/*/Cargo.toml')]:
+            manifest = tomllib.loads(path.read_text(encoding='utf-8'))
+            if path.parent.name == 'ee_sim':
+                self.assertEqual(manifest['features'].pop('test-world'), [])
+            support = manifest.get('dev-dependencies', {}).get('ee_sim', {})
+            if isinstance(support, dict) and 'test-world' in support.get('features', []):
+                owners.add(path.parent.name)
+                support['features'].remove('test-world')
+            self.assertNotIn('test-world', json.dumps(manifest), str(path))
+        self.assertEqual(owners, {'ee_game', 'ee_render'})
 
     def test_tests_and_out_of_line_modules(self):
         decl = "static SLOT: AtomicU32 = 0;"

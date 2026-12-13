@@ -375,7 +375,7 @@ pub fn ee_gamecpp_startup_network_settings() {
 
 /// EEInitializePart1: the engine (input, threads, timers) started, the display opened and the graphics, sound,
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
-pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool {
+pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle, session: &ee_sim::ai::Session) -> bool {
     let r = register_shutdown(super::entry::release_instance_mutex);
     verify(r == KESE_OK, 796);
     let r = i64::from(ee_base::ts::ee_ts_system_initialize());
@@ -412,7 +412,7 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool 
         ee_gamecpp_startup_thread_fp();
         ee_gamecpp_startup_database();
         ee_gamecpp_startup_thread_fp();
-        ee_gamecpp_startup_game_objects();
+        ee_gamecpp_startup_game_objects(session);
         ee_gamecpp_startup_thread_fp();
         super::app_direct_ops::new_user_interface();
         verify(crate::gamecpp::globals::have!(gUserInterface), 853);
@@ -1416,7 +1416,7 @@ pub fn ee_gamecpp_startup_game_pools() {
 
 /// EEInitializeGameObjects: the random maps, the game options, the physics models and sight rings, the mouse, the
 /// unit classes, the UI manager, the AI, the cheat codes and the game timer; their shutdown registered.
-pub fn ee_gamecpp_startup_game_objects() {
+pub fn ee_gamecpp_startup_game_objects(session: &ee_sim::ai::Session) {
     ee_sim::rmap::object::ee_rmap_initialize_generators();
     super::options::ee_gamecpp_options_set_defaults(super::records::lobby_options_ptr() as *mut c_void);
     let world = super::records::world_options_ptr(super::records::g_world());
@@ -1431,6 +1431,9 @@ pub fn ee_gamecpp_startup_game_objects() {
         .mSensitivity = super::global_objects::with_pref(|p| p.mMouseSensitivity);
     ee_render::gfx::input_views::set_mouse_pointer(0);
     crate::gamecpp::sim_calls::create_unit_classes();
+    // dbtechtree was compiled in startup_database and dbobjects in
+    // create_unit_classes. Publish their cached IDs before starting AI.
+    super::db_text::capture_ai_names(session);
     crate::tech_tree::objects::tree_walk(
         crate::tech_tree::objects::global_tree(),
         ee_sim::tech::nodes::EeTechTreeOp::BuildUnitClassInfo,

@@ -3,7 +3,7 @@
 //! round 5). One "order" line per order message a human player's units run, as it executes in the lockstep (the
 //! same in multiplayer and replays), and one "select" line when a human's selection changes. It reads the message's
 //! record (its members by wire index, ee_netmsg records.rs) and the units through the world views; it changes
-//! nothing. The C++ keeps one host call: a class's or a technology's name (`EECPNextClassName`, `EECPNextTechName`).
+//! nothing. Names come from the player's own database. Only the completed line goes to the game.
 
 use std::collections::BTreeMap;
 
@@ -320,18 +320,18 @@ struct Game<'t> {
     group: Option<GroupView<'t>>,
 }
 
-fn name(tech: u8, key: i64) -> String {
+fn name(player: PlayerView<'_>, tech: u8, key: i64) -> String {
     let mut b = [0u8; 256];
-    let n = (crate::host::game().ee_units_order_log_host)(tech, key, &mut b).min(b.len());
+    let n = crate::ai::names_db::name_copy(player.player().ai_session(), tech, key, &mut b);
     String::from_utf8_lossy(&b[..n]).into_owned()
 }
 
 impl OrderWorld for Game<'_> {
     fn class_name(&mut self, t: i64) -> String {
-        name(0, t)
+        name(self.player, 0, t)
     }
     fn tech_name(&mut self, tech: i64) -> String {
-        name(1, tech)
+        name(self.player, 1, tech)
     }
     fn target(&mut self, id: i64) -> Option<(i64, u64, i64, i64)> {
         let u = UnitView::by_id(self.t, id as u32)?;
@@ -381,9 +381,7 @@ pub fn ee_units_order_log(player: u64, group: u64, ty: u8, bytes: &[u8], time: u
         }
     });
     if let Some(line) = line {
-        let mut text = line.into_bytes();
-        text.push(0);
-        (crate::host::game().ee_units_order_log_host)(2, 0, &mut text);
+        (crate::host::game().ee_game_log_line)(line.split('\0').next().unwrap_or_default().as_bytes());
     }
 }
 

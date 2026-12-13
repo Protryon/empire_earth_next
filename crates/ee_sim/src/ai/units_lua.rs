@@ -88,7 +88,7 @@ impl Default for EeAiUnitsFilter<'_> {
 }
 
 /// `EECPUnitsClassArg`: an integer (a class id) or a class name at `index` -> the class (negative: none).
-pub(crate) fn class_arg(l: LuaCtx<'_>, index: i32, by_name: fn(&CStr) -> i32) -> i32 {
+pub(crate) fn class_arg(l: LuaCtx<'_>, index: i32, by_name: impl Fn(&CStr) -> i32 + Copy) -> i32 {
     if l.type_of(index) == LUA_TNUMBER && l.is_integer(index) {
         return l.to_integer(index) as i32;
     }
@@ -278,7 +278,12 @@ fn opt_flag(l: LuaCtx<'_>, table: i32, key: &CStr, out: &mut i32) {
 }
 
 /// `EECPUnitsReadFilter`: the filter table at `table` into `f` (the fields it names; the rest as they were).
-pub(crate) fn read_filter<'a>(l: LuaCtx<'a>, table: i32, f: &mut EeAiUnitsFilter<'a>, by_name: fn(&CStr) -> i32) {
+pub(crate) fn read_filter<'a>(
+    l: LuaCtx<'a>,
+    table: i32,
+    f: &mut EeAiUnitsFilter<'a>,
+    by_name: impl Fn(&CStr) -> i32 + Copy,
+) {
     if l.type_of(table) != LUA_TTABLE {
         return;
     }

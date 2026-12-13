@@ -214,12 +214,12 @@ impl<'t> UnitView<'t> {
         if handle == 0 {
             return None;
         }
-        crate::world::game_hooks::with_world(|w| Self::lookup_handle_in(w, handle as u64))
+        crate::world::game_hooks::try_with_world(|w| Self::lookup_handle_in(w, handle as u64)).flatten()
     }
 
     /// Safe view of a live or dying unit in the `Units` arena by its generational [`crate::ids::UnitId`].
     pub fn of_id(token: &'t WorldRead, id: crate::ids::UnitId) -> Option<UnitView<'t>> {
-        crate::world::game_hooks::with_world(|w| Self::of_id_in(token, w, id))
+        crate::world::game_hooks::try_with_world(|w| Self::of_id_in(token, w, id)).flatten()
     }
 
     /// The view of the unit `handle` (None for 0 or an address the `Units` arena does not hold).
@@ -236,7 +236,7 @@ impl<'t> UnitView<'t> {
 
     /// The unit of serialized id `id` (`SavedUnitId`) in `Units::by_saved_id`.
     pub fn by_id(token: &'t WorldRead, id: u32) -> Option<UnitView<'t>> {
-        if let Some(view) = crate::world::game_hooks::with_world(|w| Self::by_id_in(token, w, id)) {
+        if let Some(view) = crate::world::game_hooks::try_with_world(|w| Self::by_id_in(token, w, id))? {
             return Some(view);
         }
         let object = crate::units::store::with_store(|s| s.object_of(id))?;
@@ -270,7 +270,7 @@ impl<'t> UnitView<'t> {
 
     /// Returns the H6 lifecycle state (`Live` or `Dying`) of this unit.
     pub fn life(&self) -> Option<crate::world::unit::UnitLife> {
-        crate::world::game_hooks::with_world(|w| w.units().life(self.unit_id))
+        crate::world::game_hooks::try_with_world(|w| w.units().life(self.unit_id)).flatten()
     }
 
     #[inline]
@@ -379,7 +379,8 @@ impl<'t> UnitView<'t> {
     /// `mTile` (None off the map)
     pub fn tile(&self) -> Option<TileView<'t>> {
         let pos = self.rts_fields().mTile?;
-        crate::world::game_hooks::with_world(|w| TileView::at(w.map()?.tile_at_pos(pos)?.as_handle() as usize))
+        crate::world::game_hooks::try_with_world(|w| TileView::at(w.map()?.tile_at_pos(pos)?.as_handle() as usize))
+            .flatten()
     }
     /// `mPlayer`'s [`crate::ids::PlayerId`]
     pub fn player_id(&self) -> Option<crate::ids::PlayerId> {
@@ -393,7 +394,7 @@ impl<'t> UnitView<'t> {
     /// `mPlayer` (its owner)
     pub fn player(&self) -> Option<PlayerView<'t>> {
         let pid = self.rts_fields().mPlayer?;
-        crate::world::game_hooks::with_world(|w| PlayerView::at(w.player_handle(pid) as usize))
+        crate::world::game_hooks::try_with_world(|w| PlayerView::at(w.player_handle(pid) as usize)).flatten()
     }
     /// `mTileNode != NULL` (0: not a valid target)
     pub fn has_tile_node(&self) -> bool {
@@ -601,17 +602,18 @@ impl<'t> UnitView<'t> {
         let Some(id) = id else {
             return 0;
         };
-        crate::world::game_hooks::with_world(|w| w.units().handle_of(id).unwrap_or(0))
+        crate::world::game_hooks::try_with_world(|w| w.units().handle_of(id)).flatten().unwrap_or(0)
     }
 
     fn view_of_id(&self, id: Option<crate::ids::UnitId>) -> Option<UnitView<'t>> {
         let id = id?;
-        crate::world::game_hooks::with_world(|w| {
+        crate::world::game_hooks::try_with_world(|w| {
             let u = w.units().get(id)?;
             let kind = u.rts.mObjectKind.mValue;
             debug_assert!(kind <= OBJECT_COMPLEX_UNIT, "ee_sim::world: {id:?} is not a unit (kind byte {kind})");
             Some(UnitView { object: u.as_handle() as usize, unit_id: id, kind, _t: PhantomData })
         })
+        .flatten()
     }
 
     /// `mContainer`'s [`crate::ids::UnitId`]

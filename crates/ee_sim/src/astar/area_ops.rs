@@ -3,7 +3,7 @@
 //! geometry record (HULL 1, 2, 6; AREA 1, 3, 4, 5). Only the outer operation writes a record.
 //! HullContains begins its record after the bounds test.
 
-use crate::app::capture_record::{active, Geometry, Record};
+use crate::app::capture_record::{Geometry, Record};
 use crate::astar::area::EeAStarAreaRecord;
 use crate::astar::area_geom::{self, EeHullRect};
 use crate::astar::continent_grid::EePoint;
@@ -21,7 +21,10 @@ pub(crate) enum GeometryCapture {
 
 impl GeometryCapture {
     pub(super) fn begin(self, kind: Geometry) -> Option<Record> {
-        (self == Self::TopLevel && active()).then(|| Record::geometry(kind))
+        if self == Self::Suppressed {
+            return None;
+        }
+        Some(Record::geometry(kind, crate::app::capture::active_recording()?))
     }
 }
 
@@ -40,8 +43,7 @@ fn tile_points(set: &SparseArray, list: PointList) -> Vec<EeHullPoint> {
 }
 
 /// HULL 1: `U2DConvexHull<long>::SetPoints`' record (unsorted input), the input and the whole hull after it.
-fn capture_set_points(r: &EeAStarAreaRecord, input: &[EeHullPoint]) {
-    let mut record = Record::geometry(Geometry::SetHullPoints);
+fn capture_set_points(mut record: Record, r: &EeAStarAreaRecord, input: &[EeHullPoint]) {
     record.i32(0);
     points(&mut record, input, true);
     points(&mut record, r.hull_points(), true);
@@ -100,8 +102,8 @@ pub(crate) fn hull_closest_outline_point_with_capture(
 /// `SetHullPoints(points)`: `SetPoints(points, false)` (HULL 1).
 pub fn set_hull_points(r: &mut EeAStarAreaRecord, input: &[EeHullPoint]) {
     r.set_hull(input);
-    if active() {
-        capture_set_points(r, input);
+    if let Some(record) = GeometryCapture::TopLevel.begin(Geometry::SetHullPoints) {
+        capture_set_points(record, r, input);
     }
 }
 
@@ -109,8 +111,8 @@ pub fn set_hull_points(r: &mut EeAStarAreaRecord, input: &[EeHullPoint]) {
 pub fn update_hull_captured(r: &mut EeAStarAreaRecord, tiles: &EeSparseArray, region_size: i32) {
     let set = &tiles.set;
     r.update_hull(set, region_size);
-    if active() {
-        capture_set_points(r, &tile_points(set, PointList::Extremes));
+    if let Some(record) = GeometryCapture::TopLevel.begin(Geometry::SetHullPoints) {
+        capture_set_points(record, r, &tile_points(set, PointList::Extremes));
     }
 }
 
@@ -118,10 +120,13 @@ pub fn update_hull_captured(r: &mut EeAStarAreaRecord, tiles: &EeSparseArray, re
 pub fn remove_tile_captured(r: &mut EeAStarAreaRecord, tiles: &mut EeSparseArray, p: EeHullPoint) -> bool {
     let set = &mut tiles.set;
     let removed = r.remove_tile(set, EePoint { x: p.x, y: p.y });
-    if removed && active() {
-        capture_set_points(r, &tile_points(set, PointList::Extremes));
+    if !removed {
+        return false;
     }
-    removed
+    if let Some(record) = GeometryCapture::TopLevel.begin(Geometry::SetHullPoints) {
+        capture_set_points(record, r, &tile_points(set, PointList::Extremes));
+    }
+    true
 }
 
 /// `GetHullDistanceSquared(other)`: between the hulls' closest points (AREA 4).

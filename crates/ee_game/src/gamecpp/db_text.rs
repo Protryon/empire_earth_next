@@ -229,6 +229,15 @@ pub(crate) fn find_in_data_path(name: &CStr, file: &mut P) -> i64 {
     DX_OK
 }
 
+/// Both tables have now been compiled on this thread. Use the same Content
+/// indexes that resolved their cross-references, without a world borrow.
+pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {
+    with_content(br"db\", |content| {
+        ee_sim::ai::names_db::capture(session, content, b"dbobjects");
+        ee_sim::ai::names_db::capture(session, content, b"dbtechtree");
+    });
+}
+
 /// Compile a table into owned bytes. Only legacy file consumers need a memory-file handle.
 pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
     let (directory, stem) = split_name(name);
@@ -254,14 +263,7 @@ pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
         m.extend_from_slice(b": not a db table with a text form");
         return failed(&m);
     };
-    let compiled = with_content(&directory, |c| {
-        let res = c.compile(t);
-        if res.is_ok() {
-            // the ids the computer players' scripts name (dbobjects, dbtechtree; the other tables: nothing)
-            ee_sim::ai::names_db::capture(c, &stem);
-        }
-        res
-    });
+    let compiled = with_content(&directory, |c| c.compile(t));
     let data = match compiled {
         Ok(bytes) => bytes,
         Err(err) => {

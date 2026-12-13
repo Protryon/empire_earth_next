@@ -177,9 +177,12 @@ fn write_request(rec: &mut Record, host: &mut dyn PathHost, request: u64) {
 }
 
 fn open(m: &PathManager, host: &mut dyn PathHost, kind: u32) -> bool {
-    let outer = read_world(|world| world.path_scopes.is_empty());
-    let on = outer && crate::app::capture_record::active();
-    let mut scope = Scope { on, kind, rec: Record::new(TAG), before: Vec::new() };
+    let record = read_world(|world| {
+        (world.path_scopes.is_empty() && world.recording.active())
+            .then(|| Record::for_recording(TAG, world.recording.clone()))
+    });
+    let on = record.is_some();
+    let mut scope = Scope { on, kind, rec: record.unwrap_or_default(), before: Vec::new() };
     if on {
         scope.rec.u32(kind);
         scope.before = entries(m, host);

@@ -10,7 +10,8 @@ count as state, even if a thread only initializes its slot once. Other Once
 registrations and immutable tables are reported apart. Unknown wrappers need
 review. Production includes capture and tracing code compiled outside cfg(test),
 even if comments describe its purpose as testing. Examples and benches are
-grouped with tests. This is a source inventory across features and platforms, with no
+grouped with tests, as is the test-world fixture enabled only by dev-dependencies
+in the workspace. This is a source inventory across features and platforms, with no
 macro expansion or Rust type resolution. A macro template counts once.
 Reviewed wrappers in INDIRECT expose state hidden behind a named type.
 'wrapped' counts mutable sites inside Once or Lazy containers.
@@ -105,12 +106,16 @@ def production_possible(expr):
     return None if None in values else not decisive
 
 
-def test_ranges(code):
+def test_ranges(code, source):
     for m in ATTR.finditer(code):
         end = end_of(code, code.index('[', m.start()), '')
         attr = ''.join(code[m.start():end].split())
         if 'cfg(' in attr and production_possible(attr.split('cfg(', 1)[1][:-2]) is not False:
-            continue
+            # The lexer masks strings in code. Match the exact fixture gate in
+            # source. The manifest test guards its dev-dependency-only use.
+            original = ''.join(source[m.start():end].split())
+            if original != '#[cfg(any(test,feature="test-world"))]':
+                continue
         if m[1]:
             # Inner attribute on a file or an inline module.
             opening = code.rfind('{', 0, m.start())
@@ -154,10 +159,11 @@ def module_edges(path, text, code, spans):
 # Reviewed opaque types. Registry roots lead through Branch to atomic Leaf
 # slots in units/registry.rs. The remaining tables store callbacks or data.
 INDIRECT = {
-    # Count indirect access until the weak AI session bridge is retired.
+    # Historical layouts must also count when comparing against earlier commits.
     ('world/game_hooks.rs', 'Registration'): 'mutex',
     ('world/game_hooks.rs', 'FallbackWorld'): 'cell',
     ('units/ffi.rs', 'Registry'): 'atomic',
+    ('combat/capture_fold.rs', 'Folder'): 'mutex',
     ('app/capture.rs', 'Filters'): 'atomic',
     ('world/effects.rs', 'Fake'): 'mutex',
 }
@@ -171,7 +177,6 @@ TABLES = {
     'src/ai/switches.rs': {'Switches'},
     'src/ai/units_bind.rs': {'Binding', 'lua_CFunction'},
     'src/host.rs': {'GameHost'},
-    'src/combat/capture_fold.rs': {'Folder'},
     'src/combat/store.rs': {'StoreHost'},
     'examples/combat_replay.rs': {'StoreHost'},
     'src/netmsg/classes.rs': {'MsgClass'},
@@ -221,6 +226,26 @@ def aliases_in(code):
             aliases[alias].add(name)
     for m in re.finditer(r'\btype\s+(\w+)\s*(?:<[^;{}=]*>)?\s*=', code):
         aliases[m[1]].update(storage_words(code[m.end():end_of(code, m.end())]))
+    # Follow local fields even for previously reviewed tables. A newly added
+    # lock in a nested payload must not inherit an immutable classification.
+    fields = defaultdict(set)
+    for m in re.finditer(r'\bstruct\s+(\w+)\s*(?:<[^;{}]*?>\s*)?[{(]', code):
+        start = m.end() - 1
+        body = code[start + 1:end_of(code, start, '') - 1]
+        fields[m[1]].update(storage_words(re.sub(r'\b\w+\s*:(?!:)', '', body)))
+    for name in fields:
+        seen = set()
+        pending = fields[name].copy()
+        while pending:
+            word = pending.pop()
+            if word in seen:
+                continue
+            seen.add(word)
+            pending.update(fields.get(word, ()))
+            pending.update(aliases.get(word, ()))
+        for word in seen:
+            if any(re.fullmatch(pattern, word) for pattern in MUTABLE.values()):
+                aliases[name].add(word)
     return aliases
 
 
@@ -231,6 +256,7 @@ def classify(path, ty, mutable, local, aliases):
     if local:
         tags.append('thread_local')
     words = storage_words(ty)
+    original = words.copy()
     seen = set()
     while more := (words & aliases.keys()) - seen:
         seen.update(more)
@@ -241,7 +267,7 @@ def classify(path, ty, mutable, local, aliases):
         if any(re.fullmatch(pattern, word) for word in words):
             tags.append(kind)
     for (file, name), kind in INDIRECT.items():
-        if path.endswith('/' + file) and name in words:
+        if path.endswith('/' + file) and name in (original | words):
             tags.extend([kind, 'reviewed'])
     if tags:
         if words & {'Once', 'OnceLock', 'OnceCell', 'LazyLock'}:
@@ -265,7 +291,7 @@ def census(files):
         if 'static' not in text and 'mod' not in text:
             continue
         code = clean(text)
-        spans = list(test_ranges(code))
+        spans = list(test_ranges(code, text))
         for child, guarded in module_edges(path, text, code, spans):
             # A shared module remains production if any normal build can reach it.
             parents[child].add(None if guarded else path)
