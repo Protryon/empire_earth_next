@@ -39,7 +39,7 @@ impl ShoreHost for Manager {
     }
     fn map_size(&self) -> (u32, u32) {
         let r = record();
-        (r.width as u32, r.height as u32)
+        (r.width, r.height)
     }
 }
 
