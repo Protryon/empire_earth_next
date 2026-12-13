@@ -46,8 +46,8 @@ pub(crate) fn civf_civ_max_points(ctx: &mut CivFileContext) -> u64 {
 }
 
 pub(crate) fn civf_civ_cost(ctx: &mut CivFileContext, upgrade: u32) -> u32 {
-    let allow = crate::civilization::allow_custom();
-    ctx.edit_civ(|civ| crate::civilization::price(civ, upgrade, allow).1)
+    let rates = crate::civilization::pricing(upgrade);
+    ctx.edit_civ(|civ| crate::civilization::price(civ, upgrade, rates))
 }
 
 pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {

@@ -21,12 +21,17 @@ pub fn upgrade_cost(base: i32, step: i32, list: &[EeTechCivUpgrade], upgrade: Ee
     base.wrapping_add(step.wrapping_mul(count)) as u32
 }
 
-/// The cost of `upgrade` against `list` with the loaded tables.
-fn cost_now(list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
+/// Resolve the table data before editing a player in the same World.
+pub fn upgrade_rates(upgrade: EeTechCivUpgrade) -> (i32, i32) {
     with_tables(|t| {
         let base = base_cost(t.category_level(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK));
-        upgrade_cost(base, t.extra_cost(upgrade), list, upgrade)
+        (base, t.extra_cost(upgrade))
     })
+}
+
+fn cost_now(list: &[EeTechCivUpgrade], upgrade: EeTechCivUpgrade) -> u32 {
+    let (base, step) = upgrade_rates(upgrade);
+    upgrade_cost(base, step, list, upgrade)
 }
 
 /// `CanAffordAll`: each of `upgrades` affordable in turn (each one bought adds to the list the next is counted

@@ -210,27 +210,20 @@ pub fn ee_gamecpp_civ_can_afford_all(civilization: *mut c_void, items: *const u3
     ee_sim::tech::civilization::ee_tech_civ_can_afford_all(&bought, &list, *available(cv), allow_custom())
 }
 
-/// Evaluate the price and affordability against the same purchased list.
-/// Cost is returned even when the player cannot pay it.
-pub(crate) fn price(civ: &EeGameCivFields, upgrade: u32, allow: bool) -> (bool, u32) {
-    let mut cost = 0;
-    let affordable = ee_sim::tech::civilization::ee_tech_civ_can_afford(
-        upgrade,
-        civ.mPurchasedUpgrades.as_slice(),
-        civ.mAvailablePoints,
-        allow,
-        Some(&mut cost),
-    );
-    (affordable, cost)
+pub(crate) use ee_sim::tech::civilization::upgrade_rates as pricing;
+
+pub(crate) fn price(civ: &EeGameCivFields, upgrade: u32, (base, step): (i32, i32)) -> u32 {
+    ee_sim::tech::civilization::upgrade_cost(base, step, civ.mPurchasedUpgrades.as_slice(), upgrade)
 }
 
-fn purchase(civ: &mut EeGameCivFields, upgrade: u32, allow: bool) -> bool {
-    let (affordable, cost) = price(civ, upgrade, allow);
-    if affordable {
-        civ.mAvailablePoints = civ.mAvailablePoints.wrapping_sub(cost);
-        civ.mPurchasedUpgrades.push(upgrade);
+fn purchase(civ: &mut EeGameCivFields, upgrade: u32, allow: bool, rates: (i32, i32)) -> bool {
+    let cost = price(civ, upgrade, rates);
+    if allow && cost > civ.mAvailablePoints {
+        return false;
     }
-    affordable
+    civ.mAvailablePoints = civ.mAvailablePoints.wrapping_sub(cost);
+    civ.mPurchasedUpgrades.push(upgrade);
+    true
 }
 
 /// Applying an upgrade can re-enter world code. Release the player before
@@ -239,7 +232,9 @@ fn purchase(civ: &mut EeGameCivFields, upgrade: u32, allow: bool) -> bool {
 pub(crate) fn buy_for_player(player: u64, upgrade: u32) {
     use ee_sim::units::player_objects::with_player_civ_mut;
     let allow = allow_custom();
-    let Some(id) = with_player_civ_mut(player, |id, civ| purchase(civ, upgrade, allow).then_some(id)).flatten() else {
+    let rates = pricing(upgrade);
+    let Some(id) = with_player_civ_mut(player, |id, civ| purchase(civ, upgrade, allow, rates).then_some(id)).flatten()
+    else {
         return;
     };
     apply(upgrade, id as i32);
@@ -251,7 +246,7 @@ pub fn ee_gamecpp_civ_buy(civilization: *mut c_void, upgrade: u32, player: i32, 
     let cv = civilization as P;
     if buy {
         let allow = allow_custom();
-        if !purchase(fields(cv), upgrade, allow) {
+        if !purchase(fields(cv), upgrade, allow, pricing(upgrade)) {
             return false;
         }
     }
@@ -424,6 +419,19 @@ pub fn wonder_load(major: u32, minor: u32, f: Pf) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_edit_prices_against_existing_purchases_with_preloaded_rates() {
+        let mut civ = EeGameCivFields::default();
+        civ.mAvailablePoints = 20;
+        assert!(purchase(&mut civ, 1, true, (10, 3)));
+        assert_eq!(price(&civ, 2, (10, 3)), 13);
+        assert!(!purchase(&mut civ, 2, true, (10, 3)));
+        assert_eq!(civ.mAvailablePoints, 10);
+        assert_eq!(civ.mPurchasedUpgrades.as_slice(), &[1]);
+        assert!(purchase(&mut civ, 2, false, (10, 3)));
+        assert_eq!(civ.mAvailablePoints, 10u32.wrapping_sub(13));
+    }
 
     #[test]
     fn player_and_editor_start_with_an_allocated_empty_civilization() {
