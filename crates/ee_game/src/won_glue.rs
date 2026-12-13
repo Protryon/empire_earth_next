@@ -388,14 +388,6 @@ fn glue(command: GL) -> isize {
     0
 }
 
-/// cbindgen:ignore
-#[cfg(not(test))]
-mod crt {
-    extern "C" {
-        pub fn rand() -> core::ffi::c_int;
-    }
-}
-
 /// Queue the return after HUD close so the summary swap can finish before the lobby resumes.
 #[cfg(not(test))]
 pub(crate) fn post_return_from_game() {
@@ -1041,8 +1033,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         }
         // `ProcessGuaranteedLocalUserInput(new EEMRecord(kMessageStartLoading, {(unsigned char)a, rand()}), 0xff)`
         Op::StartLoading => {
-            // SAFETY: the CRT's generator, as the C++ called it
-            let values = [i64::from(a as u8), i64::from(unsafe { crt::rand() })]
+            let values = [i64::from(a as u8), i64::from(crate::native_runtime::ui_random())]
                 .map(crate::gamecpp::mrecord::EeGamecppMrValue::integer);
             let id = ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8;
             crate::screens::es_direct::guaranteed_local(crate::gamecpp::mrecord::new_record(id, &values));
@@ -1056,9 +1047,7 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         // `sEELobbyStartTime = TMGetTime()`: the time had no reader
         Op::StartTimeSet => 0,
         Op::SeedRandom => {
-            // SAFETY: the C library's generator (the start's rand() reads it)
-            let seed = ee_base::time::ee_time_get();
-            unsafe { libc::srand(seed) };
+            crate::native_runtime::seed_ui_random_from_clock();
             0
         }
         // Menu music and frame synchronization.

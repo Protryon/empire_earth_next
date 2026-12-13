@@ -1522,8 +1522,8 @@ shims! {
     fn tt_engine_ai_name(ai: usize, out: EeScreensShimOut) = ui15a_direct::tt_engine_ai_name;
     // EEScreens.cpp's root calls (screens_calls.rs)
     fn rc_resize_menu() = es_direct::rc_resize_menu;
-    fn rc_srand_time() = es_direct::rc_srand_time;
-    fn rc_rand() -> u32 = es_direct::rc_rand;
+    fn rc_srand_time() = crate::native_runtime::seed_ui_random_from_clock;
+    fn rc_rand() -> u32 = crate::native_runtime::ui_random;
     fn rc_ui_music_volume(volume: f32) = scr_direct::rc_ui_music_volume;
     fn rc_music_start() = cpp_direct::rc_music_start;
     fn rc_music_stop() = cpp_direct::rc_music_stop;

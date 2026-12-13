@@ -91,18 +91,8 @@ pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackd
 
 use ee_base::plat_winit::exports::PlatWindowMinimize;
 
-/// The UI's ordered startup locale changes. Keep the C runtime's first-NUL
-/// behavior for translated names and use the platform's own category values.
 pub(crate) fn set_locale_all(name: EeScreensShimText) {
-    let name = ee_base::plat_ui::font::c_terminated(name.bytes());
-    let name = core::ffi::CStr::from_bytes_until_nul(&name).expect("terminated locale name");
-    // SAFETY: each name is a live C string. No borrowed pointer to the
-    // runtime's mutable locale buffer is retained between calls.
-    unsafe {
-        libc::setlocale(libc::LC_ALL, name.as_ptr());
-        libc::setlocale(libc::LC_NUMERIC, c"English".as_ptr());
-        libc::setlocale(libc::LC_CTYPE, c"C".as_ptr());
-    }
+    crate::native_runtime::set_startup_locale(name.bytes());
 }
 
 /// `kFPPrecision53`.
