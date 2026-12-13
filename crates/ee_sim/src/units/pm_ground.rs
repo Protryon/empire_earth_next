@@ -94,13 +94,9 @@ fn land_place(
 /// `EEPMLand::Step0`: toward the next waypoint: turned, accelerated, the step clipped against blocked tiles and set
 /// on the ground (tilted with the terrain when the class does); arrived when close.
 pub(crate) fn land_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let t = c.h.location(u.obj);
+    let Some((t, mut target)) = c.h.waypoint_leg(u.obj) else { return };
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
     let step = c.t.tick_seconds;
-    let mut target = Ge3DPoint::default();
-    if c.h.next_waypoint(u.obj, &mut target) != 0 {
-        return;
-    }
     target.z = 0.0;
     let distance = flat_distance(target, l);
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
@@ -153,7 +149,7 @@ pub(crate) fn land_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let t = c.h.location(u.obj);
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
     let step = c.t.tick_seconds;
-    let (yaw_rate, yaw) = spin_down(c, u);
+    let (yaw_rate, yaw) = spin_down_at(c, u, &t);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     let new = rotation(yaw, 0.0, 0.0);
     let speed = brake_speed(c, u, step);
@@ -171,8 +167,8 @@ pub(crate) fn land_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 /// `Step4`'s braked speed (`GetAcceleration() * kPMLandBrakeFactor * theStep`: the factor 1 changes no bit), capped
 /// at the top speed; 0 when not moving forward.
 fn brake_speed(c: &mut Ctx, u: EeUnitsPmUnit, step: f32) -> f32 {
-    if rd!(c, u, mVelocity) > 0.0 {
-        let mut speed = rd!(c, u, mVelocity);
+    let mut speed = rd!(c, u, mVelocity);
+    if speed > 0. {
         speed = speed - c.h.acceleration(u.obj) * step;
         if speed < 0.0 {
             speed = 0.0;
@@ -440,13 +436,9 @@ pub(crate) fn spaceship_clip_step(c: &mut Ctx, u: EeUnitsPmUnit, mv: GeVector, i
 
 /// `EEPMNaval::Step0`: toward the next waypoint: turned, accelerated, clipped, arrived when close, bobbed.
 pub(crate) fn naval_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
+    let Some((mut t, mut target)) = c.h.waypoint_leg(u.obj) else { return };
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
     let step = c.t.tick_seconds;
-    let mut target = Ge3DPoint::default();
-    if c.h.next_waypoint(u.obj, &mut target) != 0 {
-        return;
-    }
     target.z = 0.0;
     let distance = flat_distance(target, l);
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
@@ -470,11 +462,12 @@ pub(crate) fn naval_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 pub(crate) fn naval_apply_bob(c: &mut Ctx, u: EeUnitsPmUnit) {
     let mut t = c.h.location(u.obj);
     let yaw = heading(&t);
-    let mut phase = c.t.tick_time * 0.001_570_796_5 + rd!(c, u, mF220);
+    let original = rd!(c, u, mF220);
+    let mut phase = c.t.tick_time * 0.001_570_796_5 + original;
     while phase > PI {
         phase -= TWO_PI;
     }
-    if phase != rd!(c, u, mF220) {
+    if phase != original {
         wr!(c, u, mF220, phase);
     }
     let bob = (um_cos(HALF_PI - phase) + 1.0) * 0.5;
@@ -715,7 +708,7 @@ fn ship_step4(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     let t = c.h.location(u.obj);
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: if k == Kind::Spaceship { t.z() } else { 0.0 } };
     let step = c.t.tick_seconds;
-    let (yaw_rate, yaw) = spin_down(c, u);
+    let (yaw_rate, yaw) = spin_down_at(c, u, &t);
     c.set_angular(u, yaw_rate, 0.0, 0.0);
     let spaceship = k == Kind::Spaceship;
     let mut new = rotation(yaw, 0.0, if spaceship { rd!(c, u, mRoll) } else { 0.0 });
@@ -799,13 +792,9 @@ pub(crate) fn spaceship_step5(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
 
 /// `EEPMSubmergedNaval::Step0`: as the ship's without the bob.
 pub(crate) fn sub_step0(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let mut t = c.h.location(u.obj);
+    let Some((mut t, mut target)) = c.h.waypoint_leg(u.obj) else { return };
     let mut l = Ge3DPoint { x: t.x(), y: t.y(), z: 0.0 };
     let step = c.t.tick_seconds;
-    let mut target = Ge3DPoint::default();
-    if c.h.next_waypoint(u.obj, &mut target) != 0 {
-        return;
-    }
     target.z = 0.0;
     let distance = flat_distance(target, l);
     let (turn, yaw_rate, yaw) = turn_toward(c, k, u, l, target, false);
