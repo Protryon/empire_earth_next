@@ -42,7 +42,7 @@ pub fn goal_kind_at_in(w: &World, goal: usize) -> u8 {
 
 /// A goal object's `mKind` (0 for none/stale).
 pub fn goal_kind_at(goal: usize) -> u8 {
-    with_goals(|g| g.get_raw(goal as u64).map_or(0, |x| x.kind))
+    goal_base(goal as u64).map_or(0, |base| base.kind)
 }
 
 /// A goal object's `mID` in `w` (0 for none/stale).
@@ -52,7 +52,7 @@ pub fn goal_id_at_in(w: &World, goal: usize) -> u32 {
 
 /// Read both fields from the same arena entry. Stale handles give zeros.
 pub(crate) fn kind_id(goal: u64) -> (u8, u32) {
-    with_goals(|g| g.kind_id(goal))
+    goal_base(goal).map_or((0, 0), |base| (base.kind, base.id))
 }
 
 /// A goal object's `mB1C` flag in `w` (false for none/stale).
@@ -62,7 +62,7 @@ pub fn goal_b1c_in(w: &World, goal: u64) -> bool {
 
 /// A goal object's `mB1C` flag (false for none/stale).
 pub fn goal_b1c(goal: u64) -> bool {
-    with_goals(|g| g.get_raw(goal).is_some_and(|x| x.b1c))
+    goal_base(goal).is_some_and(|base| base.b1c)
 }
 
 /// A goal object's `mB1D` flag in `w` (false for none/stale).
@@ -93,7 +93,7 @@ pub fn goal_path_attempts_in(w: &World, goal: u64) -> i32 {
 
 /// A goal object's `mPathAttempts` (0 for none/stale).
 pub fn goal_path_attempts(goal: u64) -> i32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.path_attempts))
+    goal_base(goal).map_or(0, |base| base.path_attempts)
 }
 
 /// Sets a goal object's `mPathAttempts` in `w`.
@@ -131,7 +131,7 @@ pub fn goal_start_time_in(w: &World, goal: u64) -> u32 {
 
 /// A goal object's `mStartTime` (0 for none/stale).
 pub fn goal_start_time(goal: u64) -> u32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.start_time))
+    goal_base(goal).map_or(0, |base| base.start_time)
 }
 
 /// A goal object's `mCreationTime` in `w` (0 for none/stale).
@@ -141,7 +141,7 @@ pub fn goal_creation_time_in(w: &World, goal: u64) -> u32 {
 
 /// A goal object's `mCreationTime` (0 for none/stale).
 pub fn goal_creation_time(goal: u64) -> u32 {
-    with_goals(|g| g.get_raw(goal).map_or(0, |x| x.creation_time))
+    goal_base(goal).map_or(0, |base| base.creation_time)
 }
 
 /// Sets a goal object's `mAction` in `w`.
@@ -229,8 +229,10 @@ fn snapshot(x: &crate::world::goal::Goal) -> GoalBaseSnapshot {
 }
 
 /// Returns a copy of a live goal's base fields, if present.
+#[inline]
 pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
-    with_goals(|g| g.get_raw(goal).map(snapshot))
+    let id = crate::ids::GoalId::from_raw(goal)?;
+    with_goals(|g| g.get(id).map(snapshot))
 }
 
 /// `kActionIdle`
@@ -285,8 +287,7 @@ pub fn base_host_op(inner: &EeUnitsGoalHost, op: i32, targets: [u64; 2], io: &mu
         }
         EE_UNITS_GOAL_HOST_BASE_FIELDS => {
             if b == 0 {
-                with_goals(|goals| {
-                    let Some(g) = goals.get_raw(a) else { return };
+                if let Some(g) = goal_base(a) {
                     io.i[..6].copy_from_slice(&[
                         g.action as i64,
                         i64::from(g.b1c),
@@ -295,7 +296,7 @@ pub fn base_host_op(inner: &EeUnitsGoalHost, op: i32, targets: [u64; 2], io: &mu
                         g.start_time as i64,
                         g.creation_time as i64,
                     ]);
-                });
+                }
             } else {
                 with_goals_mut(|goals| {
                     let Some(g) = goals.get_raw_mut(a) else { return };

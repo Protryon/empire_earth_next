@@ -532,31 +532,52 @@ pub(crate) fn class_drop_site(c: &crate::world::view::ClassView) -> bool {
 
 /// The build/repair and gather goals' reads of a unit (`EE_UNITS_GOAL_HOST_BUILD_UNIT`, once a C++ record fill) over
 /// the views; `basic`: RepairPointers' (the unit's other pointers are still saved ids: the class, player and tile
-/// only). The second value: the unit has a player, whose `IsHuman()` the caller asks the host.
-fn build_unit_fields(u: &crate::world::UnitView, basic: bool) -> (EeUnitsBuildUnit, bool) {
+/// only). The host is queried after collecting all unit fields.
+fn build_unit_fields(unit: u64, basic: bool) -> EeUnitsBuildUnit {
+    let mut fields = with_read(|token| {
+        crate::world::game_hooks::with_world(|world| {
+            let u = crate::units::rec::unit_view_in(token, world, unit).expect("a unit handle");
+            build_unit_in(world, token, &u, basic)
+        })
+    });
+    // IsHuman may call into the game and must see an unborrowed world.
+    if !basic && fields.player != 0 {
+        fields.human = crate::units::uu_direct::with_game(|game| game.is_human(fields.player));
+    }
+    fields
+}
+
+fn build_unit_in(
+    world: &crate::World,
+    token: &crate::world::WorldRead,
+    u: &crate::world::UnitView,
+    basic: bool,
+) -> EeUnitsBuildUnit {
     let mut f = EeUnitsBuildUnit::default();
-    let class = u.class();
-    let player = u.player();
-    f.complex = u.complex_unit_handle();
+    let class = u.class_in(world);
+    let player = u.player_in(world);
+    f.complex = u.complex_unit_handle_in(world);
     f.unit_class = class.map_or(0, |c| c.handle());
     f.player = player.map_or(0, |p| p.handle());
     if let Some(c) = class {
         f.unit_type = c.unit_type() as i32;
         f.tile_size = c.tile_size() as i32;
         f.category = c.category() as i32;
-        f.table_technology = with_read(|token| {
-            crate::world::view::ClassView::by_index(token, c.unit_type() as usize)
-                .map_or(TECH_NONE, |t| t.technology() as i32)
-        });
+        f.table_technology = world
+            .unit_classes()
+            .handle_at(c.unit_type() as usize)
+            .and_then(|handle| crate::world::ClassView::of(token, handle))
+            .map_or(TECH_NONE, |t| t.technology() as i32);
     }
     let (x, y) = u.tile_xy();
     f.tile_x = x as i32;
     f.tile_y = y as i32;
     if basic {
-        return (f, false);
+        return f;
     }
-    let mut first = u.complex_unit();
-    while let Some(p) = first.and_then(|v| v.previous_part()) {
+    let complex = u.complex_unit_in(world);
+    let mut first = complex;
+    while let Some(p) = first.and_then(|v| crate::world::UnitView::of_id_in(token, world, v.previous_part_id()?)) {
         first = Some(p);
     }
     f.first = first.map_or(0, |v| v.handle());
@@ -570,7 +591,7 @@ fn build_unit_fields(u: &crate::world::UnitView, basic: bool) -> (EeUnitsBuildUn
         f.carry_amount = sf.mCarryAmount as i32;
     }
     f.tile_node = u.has_tile_node();
-    f.tile = u.tile().is_some();
+    f.tile = u.tile_in(world).is_some();
     f.valid = u.valid();
     if let Some(c) = class {
         f.wall = c.wall();
@@ -588,7 +609,7 @@ fn build_unit_fields(u: &crate::world::UnitView, basic: bool) -> (EeUnitsBuildUn
         let c = u.complex_fields();
         f.foundation = c.mIsFoundation;
         f.animation = c.mAnimation as i32;
-        f.next = u.next_part_handle();
+        f.next = world.units().handle_of_opt(u.next_part_id());
         f.builders = c.mNumBuilders as i32;
         f.command = u.command_type() as i32;
         // `GetLineOfSight()`: the stats' line of sight and the unit's own
@@ -601,8 +622,8 @@ fn build_unit_fields(u: &crate::world::UnitView, basic: bool) -> (EeUnitsBuildUn
     }
     f.resource_type = u.resource_type() as i32;
     f.resource_amount = u.resource_amount() as i32;
-    f.moving = u.complex_unit().and_then(|c| c.stats()).is_some_and(|s| s.upgrade().fields.mMaxVelocity > 0.0);
-    (f, player.is_some())
+    f.moving = complex.and_then(|c| c.stats()).is_some_and(|s| s.upgrade().fields.mMaxVelocity > 0.0);
+    f
 }
 
 /// `EEComplexUnit::GetLineOfSight()`: the stats' line of sight and the unit's own.
@@ -1319,18 +1340,13 @@ impl BuildHost for OpHost<'_> {
         if unit == 0 {
             return EeUnitsBuildUnit::default();
         }
-        let (mut fields, human) = read_unit(unit, |u| build_unit_fields(u, false));
-        // `IsHuman()` (a virtual) is the host's
-        if human {
-            fields.human = player_human(unit);
-        }
-        fields
+        build_unit_fields(unit, false)
     }
     fn build_unit_basic(&mut self, unit: u64) -> EeUnitsBuildUnit {
         if unit == 0 {
             return EeUnitsBuildUnit::default();
         }
-        read_unit(unit, |u| build_unit_fields(u, true)).0
+        build_unit_fields(unit, true)
     }
     fn tech_node(&mut self, player: u64, technology: i32) -> u64 {
         // GetTechTree()->Get(technology) (the tree's view)

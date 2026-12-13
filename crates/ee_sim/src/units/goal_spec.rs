@@ -180,8 +180,7 @@ pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
 
 /// `goal->Clone()`: the kind's clone with the goal's own argument. The copy's handle.
 pub fn clone(goal: u64) -> u64 {
-    let arg = crate::units::goal_obj::goal_b1c(goal);
-    crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_CLONE, (0, u64::from(arg))) as u64
+    crate::units::goal_obj::clone_goal(goal)
 }
 
 /// The unload goal's `SetUnloadTransport(unit's mComplexUnit)` (`unit` by id).
