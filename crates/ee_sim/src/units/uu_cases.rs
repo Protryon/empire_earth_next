@@ -549,8 +549,8 @@ pub(crate) mod views {
     pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         use crate::units::uu_body::{
             EE_UNITS_UB_COMMAND, EE_UNITS_UB_CURRENT_PLAYER, EE_UNITS_UB_FIRST_UNIT, EE_UNITS_UB_GOAL_KIND,
-            EE_UNITS_UB_LOADING_SAVED_GAME, EE_UNITS_UB_NEXT_UNIT, EE_UNITS_UB_NUM_PLAYERS, EE_UNITS_UB_PLAYER_AT,
-            EE_UNITS_UB_PLAYER_ID, EE_UNITS_UB_TILE_NODE,
+            EE_UNITS_UB_LOADING_SAVED_GAME, EE_UNITS_UB_NUM_PLAYERS, EE_UNITS_UB_PLAYER_AT, EE_UNITS_UB_PLAYER_ID,
+            EE_UNITS_UB_TILE_NODE,
         };
         let a = a as usize;
         read(|t| {
@@ -561,9 +561,6 @@ pub(crate) mod views {
                 EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(WorldView::global(t)?.loading_saved_game()),
                 EE_UNITS_UB_PLAYER_ID => player_read(a as u64, |p| Some(i64::from(p.id())))?,
                 EE_UNITS_UB_FIRST_UNIT => player_read(a as u64, |p| Some(p.player().objects.mFirstUnit.raw() as i64))?,
-                EE_UNITS_UB_NEXT_UNIT => crate::units::rec::with_units(|units| {
-                    units.get_by_handle(a as u64).map(|u| units.handle_of_opt(u.rts.mNext) as i64)
-                })?,
                 EE_UNITS_UB_TILE_NODE => crate::units::rec::with_unit(a as u64, |u| {
                     crate::ids::TileNodeHandle::opt_raw(u.rts.mTileNode) as i64
                 })?,

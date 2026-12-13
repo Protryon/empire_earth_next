@@ -749,7 +749,6 @@ pub fn sweep(kind: i32, arg: i32) {
         EE_SIM_DRIVER_SWEEP_CALAMITIES => {
             calamity_capture::ee_gamecpp_capture_cast_calamities(arg); // --calamities
         }
-        EE_SIM_DRIVER_SWEEP_UNITS => ee_sim::units::unit_sweep::ee_units_unit_sweep(arg as i64), // --unit-sweep
         EE_SIM_DRIVER_SWEEP_MINUTE => {
             // every game minute: the mini map's cells (MMSN; ee_game app world_capture.rs), the tile sight (TSGT)
             if crate::rts::minimap::installed() {

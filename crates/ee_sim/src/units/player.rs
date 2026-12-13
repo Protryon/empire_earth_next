@@ -926,9 +926,7 @@ impl PlayerHost for FnHost {
         if !crate::world::game_hooks::is_installed() {
             return crate::units::player_units::EeUnitsPlayerUnit::default();
         }
-        crate::units::rec::with_read(|t| {
-            crate::units::rec::unit_view(t, unit).map(|u| crate::units::player_views::unit_info(&u)).unwrap_or_default()
-        })
+        crate::world::game_hooks::with_world(|world| crate::units::player_views::unit_info(world, unit))
     }
 
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {

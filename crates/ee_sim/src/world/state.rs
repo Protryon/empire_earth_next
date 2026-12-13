@@ -142,10 +142,6 @@ pub struct World {
     pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
     /// Live and deferred unit IDs, including overlapping generations during reload.
     pub(crate) unit_ids: crate::units::ffi::UnitIds,
-    /// Test-only unit sweep scratch point (moved from `units::unit_sweep::POINT`).
-    pub(crate) sweep_point: [f32; 4],
-    /// Test-only unit sweep producer unit ids per player (moved from `units::unit_sweep::PRODUCERS`).
-    pub(crate) sweep_producers: Vec<[u32; 5]>,
     /// Pending saved towns awaiting player `RepairPointers` (moved from `units::town_save::PENDING`).
     pub(crate) pending_towns: Option<crate::units::town_save::PendingTowns>,
     /// Loaded unit contact lists awaiting first-tick restore (moved from `units::dop_contacts::LOADED`).
@@ -249,8 +245,6 @@ impl Default for World {
             unit_store: crate::units::store::Store::new(),
             unit_diagnostics: Default::default(),
             unit_ids: Default::default(),
-            sweep_point: [0.0; 4],
-            sweep_producers: Vec::new(),
             pending_towns: None,
             dop_contacts_loaded: Vec::new(),
             dop_contacts_taken: Vec::new(),
