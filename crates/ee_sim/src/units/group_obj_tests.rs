@@ -1339,3 +1339,22 @@ fn clearing_a_group_observes_members_appended_by_a_release_callback() {
     assert_eq!(kind_flags_of(g as u64), 0);
     dereference(&mut w, g);
 }
+
+#[test]
+fn live_validation_resumes_at_removed_member() {
+    use crate::world::{
+        group::{Group, GroupKind},
+        unit::Unit,
+    };
+    let mut world = crate::World::new();
+    let mut live = Box::new(Unit::new(true));
+    live.rts.mIsValid = true;
+    live.unit.mHitPoints = 40;
+    let (_, a) = world.units_mut().insert(live, true);
+    let (_, b) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let id = world.groups_mut().alloc(Group { kind: GroupKind::Active, units: vec![a, b, a], ..Default::default() });
+    let g = id.to_raw() as usize as G;
+    assert_eq!(first_invalid_in(&world, g, 0), Some((1, b)));
+    world.groups_mut().get_mut(id).unwrap().units.remove(1);
+    assert_eq!(first_invalid_in(&world, g, 1), None);
+}

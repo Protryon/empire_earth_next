@@ -235,6 +235,18 @@ impl PlayerGroupSlots {
 /// Host operations used by the group bodies.
 pub trait GroupHost {
     fn unit(&mut self, unit: u64) -> GroupUnit;
+    /// Scan the live list only until the first member requiring a removal callback.
+    fn first_invalid(&mut self, g: G, start: usize, kind: GroupKind, player: u64) -> Option<(usize, u64)> {
+        let mut index = start;
+        while let Some(unit) = member_at(g, index) {
+            if !keep_member(kind, player, &self.unit(unit)) {
+                return Some((index, unit));
+            }
+            index += 1;
+        }
+        None
+    }
+
     fn reference_unit(&mut self, unit: u64);
     fn dereference_unit(&mut self, unit: u64);
     /// the unit's `mActiveGroup` pointer, stored (no reference counted)
@@ -1075,6 +1087,42 @@ pub fn repair_pointers<H: GroupHost>(h: &mut H, g: G) -> i32 {
     OK
 }
 
+fn keep_member(kind: GroupKind, player: u64, u: &GroupUnit) -> bool {
+    match kind {
+        GroupKind::Saved => u.valid && u.hit_points > 0 && u.player == player,
+        GroupKind::Selected => {
+            u.valid
+                || u.has_tile
+                || ((u.category == CATEGORY_AIRPLANE || u.category == CATEGORY_PLANET_SPACESHIP) && u.container != 0)
+        }
+        GroupKind::Active => u.valid && u.hit_points > 0,
+    }
+}
+
+/// Only read the facts needed to validate the member. Neither a unit reference nor
+/// a borrowed group crosses a removal, path or UI callback.
+pub(super) fn first_invalid_in(world: &World, g: G, start: usize) -> Option<(usize, u64)> {
+    let group = world.groups().get_raw(raw_of(g))?;
+    group.units.iter().copied().enumerate().skip(start).find(|&(_, handle)| {
+        let Some(unit) = world.units().get_by_handle(handle) else { return true };
+        let mut facts =
+            GroupUnit { valid: unit.rts.mIsValid, hit_points: i64::from(unit.unit.mHitPoints), ..Default::default() };
+        match group.kind {
+            GroupKind::Saved => facts.player = crate::units::rec::player_handle_in(world, unit.rts.mPlayer),
+            GroupKind::Selected if !facts.valid => {
+                facts.has_tile = unit.rts.mTile.and_then(|pos| world.map()?.tile_at_pos(pos)).is_some();
+                facts.category =
+                    unit.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mCategory as i32 as i64);
+                if unit.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+                    facts.container = world.units().handle_of_opt(unit.complex.mContainer);
+                }
+            }
+            _ => {}
+        }
+        !keep_member(group.kind, group.player, &facts)
+    })
+}
+
 /// `Validate()` (virtual): a hot-key group drops dead, invalid and given-away units (refreshing its button when the
 /// first went); a selection drops units that are neither valid nor on a tile (but for aircraft and spaceships in a
 /// carrier), follows its found paths and refreshes its outlines; an active group drops invalid and dead units, then
@@ -1083,38 +1131,21 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
     // Kind, owner and slot are fixed at construction. Recheck membership
     // after each removal, since it can reenter via the UI refresh.
     let (kind, player, index) = with_group_ref(g, |gr| (gr.kind, gr.player, gr.index));
+    let mut start = 0;
+    let mut first_removed = false;
+    while let Some((index, unit)) = h.first_invalid(g, start, kind, player) {
+        remove_unit(h, g, unit);
+        first_removed |= index == 0;
+        start = index;
+    }
     match kind {
         GroupKind::Saved => {
-            let mut first_removed = false;
-            let mut i = 0;
-            while let Some(unit) = member_at(g, i) {
-                let u = h.unit(unit);
-                if u.valid && u.hit_points > 0 && u.player == player {
-                    i += 1;
-                } else {
-                    remove_unit(h, g, unit);
-                    if i == 0 {
-                        first_removed = true;
-                    }
-                }
-            }
             if first_removed {
                 h.post_saved_group(index);
             }
         }
         GroupKind::Selected => {
-            let mut i = 0;
-            while let Some(unit) = member_at(g, i) {
-                let u = h.unit(unit);
-                let carried =
-                    (u.category == CATEGORY_AIRPLANE || u.category == CATEGORY_PLANET_SPACESHIP) && u.container != 0;
-                if u.valid || u.has_tile || carried {
-                    i += 1;
-                } else {
-                    remove_unit(h, g, unit);
-                }
-            }
-            if !with_group(g, |gr| gr.requests.is_empty()) {
+            if !with_group_ref(g, |gr| gr.requests.is_empty()) {
                 move_along_found_paths(h, g);
             }
             if len(g) > 0 {
@@ -1122,15 +1153,6 @@ pub fn validate<H: GroupHost>(h: &mut H, g: G) {
             }
         }
         GroupKind::Active => {
-            let mut i = 0;
-            while let Some(unit) = member_at(g, i) {
-                let u = h.unit(unit);
-                if u.valid && u.hit_points > 0 {
-                    i += 1;
-                } else {
-                    remove_unit(h, g, unit);
-                }
-            }
             let (waiting, empty) = with_group_ref(g, |gr| (!gr.requests.is_empty(), gr.units.is_empty()));
             if waiting {
                 move_along_found_paths(h, g);

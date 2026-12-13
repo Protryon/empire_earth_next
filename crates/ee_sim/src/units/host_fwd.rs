@@ -87,10 +87,7 @@ pub(crate) fn class_fields_opt(class: u64) -> Option<crate::world::unit_class_fi
     with_class(class, |c| c.fields)
 }
 
-/// Runs `f` on the [`crate::world::Player`] identified by `player`, if present.
-pub(crate) fn with_player<R>(player: u64, f: impl FnOnce(&crate::world::Player) -> R) -> Option<R> {
-    crate::world::game_hooks::with_world(|w| w.player_by_handle(player).map(f))
-}
+pub(crate) use crate::units::player::with_player;
 
 /// Runs `f` on the active [`crate::world::map::Map`], if present.
 pub(crate) fn with_map<R>(f: impl FnOnce(&crate::world::map::Map) -> R) -> Option<R> {
@@ -2392,17 +2389,6 @@ pub(in crate::units) fn ub(
         .unwrap_or(0),
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
         EE_UNITS_UB_NUM_CARGO => with_unit(a, |u| u.complex.mCargo.len() as u32 as i64).unwrap_or(0),
-        // an EECivilization is owned by its Player: the bought upgrades
-        EE_UNITS_UB_PURCHASED_COUNT | EE_UNITS_UB_PURCHASED_AT => crate::world::game_hooks::with_world(|w| {
-            let (_, player) = w.players().find(|(_, pl)| std::ptr::from_ref(&pl.civilization) as usize as u64 == a)?;
-            let bought = &player.civilization.mPurchasedUpgrades;
-            if op == EE_UNITS_UB_PURCHASED_COUNT {
-                Some(bought.mCount as i64)
-            } else {
-                bought.as_slice().get(c as usize).copied().map(i64::from)
-            }
-        })
-        .unwrap_or(0),
         // gWorld.mMap->GetTile(c, d) != NULL
         EE_UNITS_UB_TILE_EXISTS => i64::from(with_map(|m| m.tile(c, d).is_some()).unwrap_or(false)),
         EE_UNITS_UB_FLUSH_PLACEMENTS => {
@@ -2846,43 +2832,11 @@ pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, _d: i64, f: &mut [f32; 4]) -> 
             f[0] = unit_scale(a);
             0
         }
-        EE_UNITS_LF_TURRET_ANGLE => {
-            f[0] = crate::units::rec::with_unit(a, |u| u.complex.mTurretAngles[c as usize]).unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_LF_STATS_SCALE => {
-            f[0] = crate::units::rec::with_unit_stats(a, |s| s.mScale).unwrap_or(0.0);
-            0
-        }
         EE_UNITS_LF_Z => {
             f[0] = unit_location(a)[2];
             0
         }
-        EE_UNITS_LF_PROJECTILE_ACCELERATION => {
-            f[0] = crate::world::game_hooks::with_world(|w| {
-                let cid = w.upgrade(a)?.class_id()?;
-                let proj_id = w.class(cid)?.links.mProjectileClass?;
-                Some(w.class(proj_id)?.fields.mAcceleration)
-            })
-            .unwrap_or(0.0);
-            0
-        }
         EE_UNITS_LF_REPAIRABLE => i64::from(is_repairable(a)),
-        EE_UNITS_LF_HEAL_THRESHOLD => {
-            f[0] = crate::units::rec::with_unit_class(a, |_, cls| cls.fields.mHealThreshold).unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_LF_SET_COUNT | EE_UNITS_LF_SET_CONTAINS => crate::world::game_hooks::with_world(|w| {
-            if op == EE_UNITS_LF_SET_COUNT {
-                return crate::app::unit_sets::count_in(w) as i64;
-            }
-            let unit_type = w
-                .units()
-                .get_by_handle(a)
-                .and_then(|u| w.class(u.unit.mUnitClass?))
-                .map_or(0, |cls| cls.fields.mUnitType);
-            i64::from(crate::app::unit_sets::contains_in(w, c as u32 as usize, unit_type))
-        }),
         EE_UNITS_LF_SOUND_FRAME0 => {
             let model = unit_model(a);
             crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0] as i64).unwrap_or(0)

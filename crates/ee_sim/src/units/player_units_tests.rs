@@ -571,3 +571,31 @@ fn staged_player_list_reads_one_link_at_a_time_in_its_own_world() {
     assert_eq!(next_unit_in(&w, player, head), Some(0));
     assert_eq!(next_unit_in(&w, player, tail), None);
 }
+
+#[test]
+fn next_bookkeeping_record_rereads_the_list_after_a_callback() {
+    use crate::units::player_objects::UnitPtrHandle;
+    use crate::world::unit::Unit;
+    let mut w = crate::World::new();
+    let mut insert = |hp| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.unit.mHitPoints = hp;
+        w.units_mut().insert(u, true)
+    };
+    let (first, head) = insert(2);
+    let (second, _) = insert(11);
+    let (replacement, next) = insert(23);
+    w.units_mut().get_mut(first).unwrap().rts.mNext = Some(second);
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+    let player = w.register_unplaced_player(player);
+    let (taken, unit) = next_unit_info_in(&w, player, 0).unwrap();
+    assert_eq!((taken, unit.hit_points), (head as i64, 2));
+    w.units_mut().get_mut(first).unwrap().rts.mNext = Some(replacement);
+    let (taken, unit) = next_unit_info_in(&w, player, head).unwrap();
+    assert_eq!((taken, unit.hit_points), (next as i64, 23));
+    assert_eq!(next_unit_info_in(&w, player, next), None);
+    w.units_mut().remove(replacement);
+    assert_eq!(next_unit_info_in(&w, player, head), None);
+}

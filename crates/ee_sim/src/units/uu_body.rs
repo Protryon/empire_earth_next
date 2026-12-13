@@ -1478,8 +1478,6 @@ pub mod game {
             }
             use crate::units::rec;
             match op {
-                EE_UNITS_UB_MAX_HIT_POINTS => rec::with_unit_stats(a, |s| s.mMaxHitPoints as i64).unwrap_or(0),
-                EE_UNITS_UB_HIT_POINTS => rec::with_unit(a, |u| u.unit.mHitPoints as i64).unwrap_or(0),
                 EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(rec::loading_saved_game()),
                 // units round 19 (was the C++ case over EEFOFindNewTargetNearOldTarget)
                 EE_UNITS_UB_FIND_NEW_TARGET => i64::from(
