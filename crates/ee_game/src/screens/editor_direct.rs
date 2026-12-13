@@ -55,7 +55,7 @@ pub(crate) fn sepl(op: u32, q: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -
             return r;
         }
         if let Some(r) = crate::screens::editor_sefmx_direct::sepx(op, p)
-            .or_else(|| crate::screens::editor_seunx_direct::sepx(op, p, i, f))
+            .or_else(|| crate::screens::editor_seunx_direct::sepx(op, i))
         {
             return r;
         }

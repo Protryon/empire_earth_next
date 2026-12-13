@@ -28,14 +28,11 @@ impl ui_manager::EditorHost for ManagerCall {
     }
 }
 
-/// Register the manager and initialize its members.
-///
-/// # Safety
-/// `rec` is the live manager's record base.
-pub unsafe fn ee_screens_ui_manager_new(rec: *mut EeScreensUiManagerFields) {
-    // SAFETY: the contract
-    unsafe { ui_objects::ee_screens_ui_manager_fields(rec) };
+/// Publish the record before constructor callbacks can look it up.
+pub(super) fn new_manager() -> *mut EeScreensUiManagerFields {
+    let rec = ui_objects::new_manager();
     ui_manager::construct(&mut ManagerCall::new(rec as usize));
+    rec
 }
 
 pub(crate) fn start_editor(manager: usize) {

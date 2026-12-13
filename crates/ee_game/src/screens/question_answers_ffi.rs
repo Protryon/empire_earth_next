@@ -29,9 +29,6 @@ pub const EE_SCREENS_QA_GO_YES: u32 = 1;
 pub const EE_SCREENS_QA_CE_YES: u32 = 2;
 pub const EE_SCREENS_QA_CE_NO: u32 = 3;
 pub const EE_SCREENS_QA_BOOT: u32 = 4;
-/// The scenario editor's: the text export's and import's answers (`EESEExportTextAnswer`, `EESEImportTextAnswer`), the
-/// exit question's save and exit without saving.
-pub const EE_SCREENS_QA_SEIA: u32 = 5;
 pub const EE_SCREENS_QA_SE_EXIT: u32 = 6;
 
 macro_rules! answers {
@@ -74,14 +71,6 @@ answers! {
     se_exit_without_saving => crate::screens::scenario_editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING, scenario;
 }
 
-unsafe extern "C" fn seia_export(spec: *mut c_void) {
-    crate::screens::editor_selt_ffi::ee_screens_seia_answer(spec, false);
-}
-
-unsafe extern "C" fn seia_import(info: *mut c_void) {
-    crate::screens::editor_selt_ffi::ee_screens_seia_answer(info, true);
-}
-
 unsafe extern "C" fn boot_yes(copy: *mut c_void) {
     super::es_direct::lobby_boot_set(copy as usize);
     super::lobby_form_ffi::dispatch(EE_SCREENS_LE_BOOT_YES);
@@ -107,7 +96,6 @@ pub(crate) fn answer(table: u32, index: u32) -> Option<Answer> {
             &[Some(ce_discard_before_open), Some(ce_discard_before_new), Some(ce_show_main), Some(ce_show_editor), None]
         }
         EE_SCREENS_QA_BOOT => &[Some(boot_yes), Some(boot_no)],
-        EE_SCREENS_QA_SEIA => &[Some(seia_export), Some(seia_import)],
         EE_SCREENS_QA_SE_EXIT => &[Some(se_save_before_exit), Some(se_exit_without_saving)],
         _ => &[],
     };
@@ -122,8 +110,6 @@ mod tests {
     fn editor_questions_keep_their_typed_answers() {
         let exit = answer(EE_SCREENS_QA_SE_EXIT, 1).unwrap();
         assert!(std::ptr::fn_addr_eq(exit, se_exit_without_saving as Answer));
-        let import = answer(EE_SCREENS_QA_SEIA, 1).unwrap();
-        assert!(std::ptr::fn_addr_eq(import, seia_import as Answer));
         assert!(answer(EE_SCREENS_QA_CE_NO, 4).is_none());
         assert!(answer(EE_SCREENS_QA_SE_EXIT, 2).is_none());
         assert!(answer(u32::MAX, 0).is_none());

@@ -38,6 +38,7 @@ pub(crate) struct FormSpec {
 
 #[derive(Default)]
 struct View {
+    destroying: bool,
     mouse: UiPoint,
     rect: UiRect,
     music: Vec<u8>,
@@ -63,8 +64,29 @@ pub(crate) fn get(form: *mut c_void) -> Option<Arc<WorldForm>> {
     FORMS.lock().unwrap().get(&(form as usize)).cloned()
 }
 
+/// In production the registry only accepts allocations of the matching form type.
+/// Tests can use a token to exercise layout and stack operations without the game.
+#[cfg(test)]
 pub(crate) fn register<T>(record: core::ptr::NonNull<T>, spec: FormSpec) {
-    let address = record.as_ptr() as usize;
+    register_address(record.as_ptr() as usize, spec);
+}
+
+#[cfg(not(test))]
+pub(super) fn register_hud(hud: Box<super::ui_make::RustMainGameForm>, spec: FormSpec) -> *mut c_void {
+    assert_eq!(spec.form_id, crate::iced_ui::FORM_MAIN_GAME);
+    let form = Box::into_raw(hud).cast();
+    register_address(form as usize, spec);
+    form
+}
+
+#[cfg(not(test))]
+pub(super) fn register_editor(editor: Box<super::ui_make::RustScenarioEditorForm>) -> *mut c_void {
+    let form = Box::into_raw(editor).cast();
+    register_address(form as usize, FormSpec { form_id: crate::iced_ui::FORM_SCENARIO_EDITOR, ..FormSpec::default() });
+    form
+}
+
+fn register_address(address: usize, spec: FormSpec) {
     let state = WorldForm {
         address,
         id: spec.form_id,
@@ -78,6 +100,11 @@ pub(crate) fn register<T>(record: core::ptr::NonNull<T>, spec: FormSpec) {
 impl WorldForm {
     pub(crate) fn address(&self) -> usize {
         self.address
+    }
+
+    /// A destroy callback may attempt to release its own form again.
+    pub(super) fn begin_destroy(&self) -> bool {
+        !core::mem::replace(&mut self.view.lock().unwrap().destroying, true)
     }
 
     pub(crate) fn unregister(&self) {
@@ -165,6 +192,18 @@ pub(crate) fn window_size() -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn destroy_keeps_the_record_visible_but_claims_it_only_once() {
+        let mut token = 0u8;
+        let key = core::ptr::from_mut(&mut token).cast();
+        register(core::ptr::NonNull::from(&mut token), FormSpec { form_id: 303, ..Default::default() });
+        let form = get(key).unwrap();
+        assert!(form.begin_destroy());
+        assert!(!get(key).unwrap().begin_destroy());
+        form.unregister();
+        assert!(get(key).is_none());
+    }
 
     #[test]
     fn resizing_a_form_recomputes_its_bounds_and_preserves_its_view_state() {

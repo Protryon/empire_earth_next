@@ -516,7 +516,7 @@ world_query! {
     /// `gWorld.mMap`'s RTS record's size (0 without a map).
     pub(crate) fn mm_map_size() -> i32 = 0, |w| w.map().map_or(0, |m| m.as_map().rts.mSize);
     /// `(int32_t)gWorld.GetCurrentPlayer()->mPlayerID` (0 without a world or a current player).
-    fn current_player_id() -> i32 = 0, |w| w.current_player().map_or(0, |p| p.id() as i32);
+    pub(crate) fn current_player_id() -> i32 = 0, |w| w.current_player().map_or(0, |p| p.id() as i32);
 }
 /// The unit's `mPlayer`.
 pub(crate) fn mg_unit_player(unit: usize) -> usize {
@@ -538,7 +538,7 @@ pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
 // improvement button's, the status button's and the mini map's records, the camera's zoom (LLE/UI round 4, fork D)
 
 pub(crate) fn mf_has_wall(rec: &FormCallHead) -> bool {
-    !rec.o.mWall.is_null()
+    rec.o.mWall.is_some()
 }
 pub(crate) fn mf_first_clear(rec: &mut FormCallHead) {
     rec.o.mFirst = None
@@ -688,23 +688,19 @@ pub(crate) fn mf_node_class_exists(rec: &FormCallHead) -> bool {
 
 // A call may point at the editor's tools instead of the main form's own
 // placements. Keep both sources distinct and end each borrow before callbacks.
-use crate::screens::hud_ctl::Rec as Placement;
+use crate::screens::mouse_modes::Placement;
 use crate::screens::mouse_modes::{EeScreensBuildGateFields as GateF, EeScreensBuildWallFields as WallF};
 #[cfg(not(test))]
 use crate::screens::placement_ffi as placement;
 
 #[cfg(not(test))]
 fn call_wall(rec: &FormCallHead) -> Placement<WallF> {
-    let wall = rec.o.mWall;
-    // SAFETY: the active wall placement lives throughout the form call.
-    unsafe { Placement::new(wall.cast()) }
+    rec.o.mWall.clone().expect("active wall placement")
 }
 
 #[cfg(not(test))]
 fn call_gate(rec: &FormCallHead) -> Placement<GateF> {
-    let gate = rec.o.mGate;
-    // SAFETY: the active gate placement lives throughout the form call.
-    unsafe { Placement::new(gate.cast()) }
+    rec.o.mGate.clone().expect("active gate placement")
 }
 
 #[cfg(not(test))]
@@ -729,15 +725,11 @@ pub(crate) fn md_gate_clear(rec: &FormCallHead) {
 }
 
 fn form_wall(form: usize) -> Placement<WallF> {
-    let objects = rec::<MfO>(form, Rec::MainFormObjects);
-    // SAFETY: the form owns the inline tool throughout the current operation.
-    unsafe { Placement::new(&raw mut (*objects).mBuildWall) }
+    with_rec!(form, MainFormObjects, MfO, |objects| objects.mBuildWall.clone())
 }
 
 fn form_gate(form: usize) -> Placement<GateF> {
-    let objects = rec::<MfO>(form, Rec::MainFormObjects);
-    // SAFETY: the form owns the inline tool throughout the current operation.
-    unsafe { Placement::new(&raw mut (*objects).mBuildGate) }
+    with_rec!(form, MainFormObjects, MfO, |objects| objects.mBuildGate.clone())
 }
 
 pub(crate) fn mf_wall_start_x(rec: &FormCallHead) -> f32 {
@@ -756,7 +748,7 @@ pub(crate) fn mf_gate_set_technology(rec: &FormCallHead, technology: i32) {
 pub(crate) fn mf_gate_class_from_node(rec: &FormCallHead) {
     let node = crate::tech_tree::objects::handle_of(rec.o.mNode);
     let class = with_class_at(node_data!(node, -1, mUnitClass) as i64, 0, |c| c.handle() as usize);
-    form_gate(call_form(rec)).set(|g| g.unit_class = ui(class))
+    form_gate(call_form(rec)).set(|g| g.unit_class = class)
 }
 #[cfg(not(test))]
 pub(crate) fn mf_wall_initialize(rec: &FormCallHead) {

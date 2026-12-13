@@ -190,7 +190,11 @@ pub fn ee_screens_aes_save(file: *mut c_void) {
 /// `EEAELoadRunningState`: read from the `FSFile` `file` -> the read's result.
 pub fn ee_screens_aes_load(file: *mut c_void) -> i32 {
     let mut io = AesFileIo(crate::gamecpp::persistent::Pf(file as usize));
-    crate::screens::area_effect_running::load(&mut crate::screens::game_cpp::Ffi, &mut io)
+    crate::screens::area_effect_running::load(&mut io, |state| {
+        crate::physics::after_load_rust(Box::new(move || {
+            crate::screens::area_effect_running::restore(&mut crate::screens::game_cpp::Ffi, &state);
+        }));
+    })
 }
 
 /// Apply each matching effect to the supplied value and return the last result.

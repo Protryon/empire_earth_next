@@ -392,9 +392,7 @@ fn manager_world() -> EeGfxManagerWorld {
 /// Registers the effects' layout, world and manager world (was EEGraphics.cpp's `EEGfxObjectLayoutRegister`).
 /// Called once from `ee_gamecpp_world_init` right after `EEWorldLayoutRegister`.
 pub(crate) fn register_gfx_layout() {
-    use crate::preload_media::{
-        EeGameGraphicEffect as Ge, EeGameGraphicObject as Go, EeOrbital as Or, EeTurretPart as Tp,
-    };
+    use crate::preload_media::{EeGameGraphicObject as Go, EeOrbital as Or, EeTurretPart as Tp};
     use ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks as UpLinks;
     use ee_sim::world::unit::Unit;
     use ee_sim::world::unit_fields::EeUnitsComplexUnitFields as CuF;
@@ -417,11 +415,8 @@ pub(crate) fn register_gfx_layout() {
         orbital_model: offset_of!(Or, mModel) as u64,
         orbital_speed: offset_of!(Or, mSpeed) as u64,
         orbital_angle: offset_of!(Or, mAngle) as u64,
-        geffect_fields: offset_of!(Ge, fields) as u64,
-        geffect_object: offset_of!(Ge, mGraphicObject) as u64,
         complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
-        geffect_linked: offset_of!(Ge, mLinkedEffect1) as u64,
         gobj_file_name: offset_of!(Go, mFileName) as u64,
         gobj_texture_name: offset_of!(Go, mTextureName) as u64,
         gobj_shadow_model_name: offset_of!(Go, mShadowModelName) as u64,
@@ -434,8 +429,6 @@ pub(crate) fn register_gfx_layout() {
         gobj_sounds1: offset_of!(Go, mSounds1) as u64,
         gobj_sounds2: offset_of!(Go, mSounds2) as u64,
         gobj_bar: offset_of!(Go, mBar) as u64,
-        gobj_media_use: offset_of!(Go, usage) as u64,
-        geffect_num_loads: offset_of!(Ge, mNumLoads) as u64,
     };
     exec_fw(FwCmd::Init(&layout));
 }

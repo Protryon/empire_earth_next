@@ -290,7 +290,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
         }
         // the post-game summary's (post_game.rs)
         EE_SCREENS_TEXT_PGS_CAMPAIGN_LOAD => {
-            c.tp_pgs_campaign_get();
             c.tp_pgs_file_name(t);
             c.tp_pgs_error_clear();
             c.tp_pgs_campaign_load()

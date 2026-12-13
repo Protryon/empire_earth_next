@@ -12,7 +12,7 @@
 
 use crate::gamecpp::pobj;
 use std::ffi::{c_void, CStr};
-use std::sync::atomic::{AtomicI64, AtomicPtr, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicI64, AtomicPtr, AtomicUsize, Ordering};
 
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
@@ -98,6 +98,19 @@ pub(crate) const FONT_ARIAL18: usize = 6;
 pub(crate) fn global_font(k: usize) -> (u8, bool, i64) {
     let (family, bold, size, _) = FONTS[k];
     (family, bold, size)
+}
+
+/// Dialog wrapping uses the measured Tahoma 16 cell height, which can differ
+/// from the requested point size. Keep only the scalar after publishing the font.
+static DIALOG_FONT_HEIGHT: AtomicI32 = AtomicI32::new(0);
+
+#[cfg(not(test))]
+pub(crate) fn dialog_font_height() -> f32 {
+    DIALOG_FONT_HEIGHT.load(Ordering::Acquire) as f32
+}
+
+fn is_dialog_font(k: usize) -> bool {
+    core::ptr::eq(font_slot(k), &super::globals::gFontTahoma16)
 }
 
 /// The font globals in [`FONTS`] order (were Empire Earth.cpp's `kFonts`).
@@ -425,7 +438,7 @@ pub fn ee_gamecpp_startup_part1(net_handle: ee_net::runtime::NetHandle) -> bool 
 /// objects and every UI font; the graphics shutdown registered.
 pub fn ee_gamecpp_startup_graphics() {
     let resource_name = super::OwnedPtr::new(super::str_new(), super::str_free);
-    let font_name = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
+    let mut font_name = ee_base::ustring::OwnedUString::from_bytes(b"");
     super::app_direct_ops::new_texture_manager();
     verify(crate::gamecpp::globals::have!(gTextureManager), 1332);
     ee_gamecpp_startup_video_mode(640, 480, (crate::gamecpp::records::settings().mGameBitDepth as i64) as u32, true);
@@ -442,10 +455,12 @@ pub fn ee_gamecpp_startup_graphics() {
         if f as usize != family {
             family = f as usize;
             super::wstr::resource(resource_name.0, FONT_FAMILY_NAMES[family] as i32 as i64);
-            super::records::at_head_mut::<ee_base::ustring::EeUStringObj>(font_name.0, 0)
-                .assign_bytes(super::wstr::obj(resource_name.0).bytes());
+            font_name.assign_bytes(super::wstr::obj(resource_name.0).bytes());
         }
-        let font = super::app_direct_ops::font_create(font_name.0, bold, size) as *mut c_void;
+        let (font, height) = super::app_direct_ops::font_create(&font_name, bold, size);
+        if is_dialog_font(k) {
+            DIALOG_FONT_HEIGHT.store(height, Ordering::Release);
+        }
         font_slot(k).store(font, Ordering::Relaxed);
         verify(!font.is_null(), line);
     }
@@ -611,11 +626,11 @@ pub fn ee_gamecpp_startup_threads() {
     verify(crate::gamecpp::globals::have!(gGraphics), 2018);
     super::app_direct_ops::new_data_preloading();
     verify(crate::gamecpp::globals::have!(gDataPreLoading), 2022);
-    let physics = crate::physics::ee_physics_new(
-        crate::gamecpp::globals::get!(gGraphics),
-        GAME_TIMER.load(Ordering::Relaxed) as P as *mut c_void,
+    let physics = crate::physics::new_physics(
+        crate::gamecpp::globals::get!(gGraphics) as usize,
+        GAME_TIMER.load(Ordering::Relaxed) as usize,
     );
-    crate::gamecpp::globals::set!(gPhysics, physics);
+    crate::gamecpp::globals::set!(gPhysics, physics.cast());
     verify(crate::gamecpp::globals::have!(gPhysics), 2026);
     let r = register_shutdown(shutdown_threads);
     verify(r == KESE_OK, 2030);
@@ -662,8 +677,8 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
     verify(index < count, 2477);
     super::app_direct_ops::screen_set_mode(screen as u32, index as u32);
     super::app_direct_ops::window_resize(width as u32, height as u32);
-    let mut origin = [0f32; 2];
-    super::app_direct_ops::window_client_origin(core::ptr::from_mut(&mut origin).cast());
+    let point = super::app_direct_ops::window_client_origin();
+    let origin = [point.x, point.y];
     let end = [
         origin[0] + super::gfxops_direct::window_size(false) as f32,
         origin[1] + super::gfxops_direct::window_size(true) as f32,
@@ -780,6 +795,7 @@ pub fn ee_gamecpp_startup_graphics_shutdown() {
     exec_startup(StartupCmd::GraphicsShutdown);
     super::app_direct_ops::screen_set_mode(screen() as u32, ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32);
     super::app_direct_ops::screen_release_window();
+    DIALOG_FONT_HEIGHT.store(0, Ordering::Release);
     for k in font_release_order() {
         if let Some(font) = take_font(font_slot(k)) {
             super::release_counted(font);
@@ -836,8 +852,12 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
             done.wait(&ee_base::ts::PlatHost, ee_base::plat_sys::constants::PLAT_WAIT_INFINITE);
         },
         || crate::gamecpp::globals::set!(gPhysics, core::ptr::null_mut()),
-        // SAFETY: gPhysics' object, no longer reachable
-        || unsafe { crate::physics::ee_physics_delete(physics) },
+        || {
+            // SAFETY: new_physics published a boxed object. Its worker is now
+            // stopped and the global cleared, so the box is uniquely owned.
+            let owner = unsafe { Box::from_raw(physics.cast::<crate::physics::EePhysicsObject>()) };
+            owner.destroy();
+        },
     );
     super::preload_shutdown();
     super::app_direct_ops::preload_delete();
@@ -856,8 +876,8 @@ pub fn ee_gamecpp_startup_shutdown_threads() {
 /// the render states and the camera reset, the mouse, textures, buttons and icons reloaded and the mouse pointer
 /// thread restarted.
 pub fn ee_gamecpp_startup_change_screen(width: u32, height: u32, full_screen: bool) {
-    let mut origin = [0f32; 2];
-    super::app_direct_ops::window_client_origin(core::ptr::from_mut(&mut origin).cast());
+    let point = super::app_direct_ops::window_client_origin();
+    let origin = [point.x, point.y];
     let screen = screen();
     let window_end = |o: &[f32; 2]| {
         [o[0] + super::gfxops_direct::window_size(false) as f32, o[1] + super::gfxops_direct::window_size(true) as f32]
@@ -1742,6 +1762,12 @@ mod tests {
             assert!(slot.load(Ordering::Relaxed).is_null());
             assert_eq!(take_font(&slot), None);
         }
+    }
+
+    #[test]
+    fn dialog_metric_uses_only_regular_tahoma_16() {
+        let fonts: Vec<_> = (0..FONTS.len()).filter(|&k| is_dialog_font(k)).map(global_font).collect();
+        assert_eq!(fonts, [(3, false, 16)]);
     }
 
     #[test]

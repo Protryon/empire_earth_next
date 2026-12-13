@@ -115,9 +115,9 @@ pub fn ee_scenario_cap_object_end(
     sm_capture::object_end(&mut Game, h(object), include_dead, result, before);
 }
 
-/// SMCP (`players` null or a `std::vector<long>*`).
-pub fn ee_scenario_cap_players(kind: i32, single: bool, result: i32, players: *const c_void, seed: u32) {
-    sm_capture::players(&mut Game, kind as i32, single, result as i32, h(players), seed);
+/// SMCP. The caller owns the optional list throughout capture.
+pub fn ee_scenario_cap_players(kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
+    sm_capture::players(&mut Game, kind, single, result, players, seed);
 }
 
 /// SMAR (`area` an `EESMArea*`).

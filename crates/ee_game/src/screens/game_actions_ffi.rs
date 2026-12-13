@@ -468,7 +468,7 @@ impl GaHost for Host {
             }
             GaEditorCall::Lasso(message) => sea::ee_screens_seu_lasso_message(message as *mut c_void),
             GaEditorCall::LassoInRectangle { action, rectangle } => {
-                sea::ee_screens_seu_lasso_in_rectangle(action as *mut c_void, rectangle as *const c_void)
+                sea::ee_screens_seu_lasso_in_rectangle(action as *mut c_void, rectangle)
             }
             GaEditorCall::PaintRun(paint) => sea::ee_screens_sea_paint_run(&paint),
             GaEditorCall::PaintSetArea(paint, [l, t, r, b]) => {
@@ -585,7 +585,7 @@ pub fn ee_screens_ga_scroll_update(r: &mut EeScreensGaFields, x: f32, y: f32) ->
 
 /// Apply the editor selection tool to the borrowed rectangle.
 pub fn ee_screens_ga_select_in_rectangle(r: &mut EeScreensGaFields, rect: &ee_base::math::types::GeRectangle) {
-    Ga::new(r, &mut Host).select_in_rectangle(core::ptr::from_ref(rect) as usize)
+    Ga::new(r, &mut Host).select_in_rectangle(*rect)
 }
 
 /// The editor paint's `SetArea` (left, top, right, bottom, in tiles): whether it queued the area.

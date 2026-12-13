@@ -8,7 +8,7 @@ use crate::fs::archive_obj::EeFsArchiveObj;
 use crate::fs::chunk::EeFsChunk;
 use crate::fs::memfile::EeFsMemFile;
 use crate::fs::persistent_list::{ee_fs_persistent_find, ee_fs_persistent_register};
-use crate::fs::spec::{EeFsSpec, EeFsString};
+use crate::fs::spec::EeFsString;
 use crate::fs::status;
 
 /// The persistent object callback table. `p` is an `FSPersistent*`.
@@ -103,18 +103,14 @@ pub unsafe fn ee_fs_chunk_save_persistent(chunk: *mut EeFsChunk, major: u32, min
 
 /// `FSArchive::FindFile`: the member of the lower-cased name, decompressed into a new `FSMemoryFile` named after
 /// the archive (always made on a hit, even when the decompression failed); a miss returns kErrorNotFound.
-///
-/// # Safety
-/// `a` is a live record, `name` a live `UString`, `out` writable.
-pub unsafe fn ee_fs_arch_find_file(a: *const EeFsArchiveObj, name: *const EeFsString, out: *mut *mut c_void) -> i32 {
-    let a = &*a;
-    let mut lower = crate::ustring::OwnedUString::from_bytes((*name).bytes());
+pub fn archive_find_file(a: &EeFsArchiveObj, name: &EeFsString, out: &mut *mut c_void) -> i32 {
+    let mut lower = crate::ustring::OwnedUString::from_bytes(name.bytes());
     lower.change_case(false);
     let (result, member) = a.find_member(lower.bytes());
     if let Some(member) = member {
         let data = Box::into_raw(Box::new(member));
         *out = (calls().new_mem_file)(data);
-        a.name_member(&mut *(*out).cast::<EeFsSpec>(), &lower);
+        a.name_member(crate::fs::CppFile(*out).as_file_mut().as_spec_mut(), &lower);
     }
     result
 }

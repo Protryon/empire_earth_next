@@ -199,28 +199,14 @@ pub fn ee_screens_main_form_start(call: &mut FormCallHead, kind: u32, tech: i64)
     }
 }
 
-/// `EEUIBuildWall::Update(x, y)` over the host's call record (its placement held) and the wall's members.
-///
-/// # Safety
-/// `call` is the host's call record; `wall` the placement's live members.
-pub unsafe fn ee_screens_wall_update(
-    call: &mut FormCallHead,
-    wall: *mut crate::screens::mouse_modes::EeScreensBuildWallFields,
-    x: f32,
-    y: f32,
-) {
-    crate::screens::mouse_modes::wall_update(&mut Host(call), &crate::screens::hud_ctl::Rec::new(wall), x, y)
+/// Keep the active wall placement alive through nested form callbacks.
+pub(crate) fn ee_screens_wall_update(call: &mut FormCallHead, x: f32, y: f32) {
+    let wall = call.o.mWall.clone().expect("active wall placement");
+    crate::screens::mouse_modes::wall_update(&mut Host(call), &wall, x, y)
 }
 
-/// `EEUIBuildGate::Update(x, y)` over the host's call record (its placement held) and the gate's members.
-///
-/// # Safety
-/// `call` is the host's call record; `gate` the placement's live members.
-pub unsafe fn ee_screens_gate_update(
-    call: &mut FormCallHead,
-    gate: *mut crate::screens::mouse_modes::EeScreensBuildGateFields,
-    x: f32,
-    y: f32,
-) {
-    crate::screens::mouse_modes::gate_update(&mut Host(call), &crate::screens::hud_ctl::Rec::new(gate), x, y)
+/// Keep the active gate placement alive through nested form callbacks.
+pub(crate) fn ee_screens_gate_update(call: &mut FormCallHead, x: f32, y: f32) {
+    let gate = call.o.mGate.clone().expect("active gate placement");
+    crate::screens::mouse_modes::gate_update(&mut Host(call), &gate, x, y)
 }

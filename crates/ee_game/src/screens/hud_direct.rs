@@ -17,18 +17,6 @@ use crate::screens::main_form::*;
 /// `sizeof(UWideString) == sizeof(void*)`).
 pub(crate) type CppWide = ee_base::ustring::EeUWideStringObj;
 
-/// The bytes of the string at `w` (its characters' bytes, no NUL; none for NULL).
-///
-/// # Safety
-/// `w` is NULL or a live `UWideString`.
-pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
-    if w.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: the contract: the buffer holds a NUL-terminated string
-    unsafe { (&*w).bytes().to_vec() }
-}
-
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
 /// when the table has none (the C++'s error path, which records a native error and leaves `out` alone).
 pub(crate) fn resource_string(id: i64) -> Option<&'static [u8]> {
@@ -77,8 +65,8 @@ pub struct EeScreensFormCallObjects {
     pub mMedia: *mut c_void,
     pub mFirst: Option<ee_sim::ids::UnitId>,
     pub mTile: *mut c_void,
-    pub mWall: *mut c_void,
-    pub mGate: *mut c_void,
+    pub mWall: Option<super::mouse_modes::Placement<super::mouse_modes::EeScreensBuildWallFields>>,
+    pub mGate: Option<super::mouse_modes::Placement<super::mouse_modes::EeScreensBuildGateFields>>,
 }
 
 /// The caller owns the action and its text through all synchronous HUD dispatches.

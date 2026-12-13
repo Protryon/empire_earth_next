@@ -161,6 +161,15 @@ impl ShimArg for &mut u32 {
 }
 
 #[cfg(test)]
+impl ShimArg for &mut f32 {
+    fn fake(self, name: &'static str, fake: &mut Fake) {
+        if let Some(queue) = fake.outs.get_mut(name).filter(|q| !q.is_empty()) {
+            *self = queue.remove(0) as f32;
+        }
+    }
+}
+
+#[cfg(test)]
 impl ShimArg for &mut bool {
     fn fake(self, name: &'static str, fake: &mut Fake) {
         if let Some(queue) = fake.outs.get_mut(name).filter(|q| !q.is_empty()) {
@@ -971,9 +980,7 @@ shims! {
     fn pick_unit_or_tile(x: f32, y: f32) = uit_pick::pick_unit_or_tile;
     fn shim_point_x() -> f32 = uit_pick::shim_point_x;
     fn shim_point_y() -> f32 = uit_pick::shim_point_y;
-    fn map_tile_load(x: u32, y: u32) = ui15a_direct::map_tile_load;
-    fn shim_map_tile_exists() -> bool = ui15a_direct::shim_map_tile_exists;
-    fn shim_map_tile_height() -> f32 = ui15a_direct::shim_map_tile_height;
+    fn map_tile_height(x: u32, y: u32, height: &mut f32) -> bool = ui15a_direct::map_tile_height;
     fn mouse_x() -> f32 = input_direct::mouse_x;
     fn mouse_y() -> f32 = input_direct::mouse_y;
     fn view_left() -> f32 = obj_direct::view_left;
@@ -1140,7 +1147,7 @@ shims! {
     fn mm_map_size() -> i32 = uit_direct::mm_map_size;
     fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 = mm_direct::mm_update_map_to_pixel;
     fn mm_set_bounds(left: f32, top: f32, right: f32, bottom: f32) = mm_direct::mm_set_bounds;
-    fn mm_set_transformation(minimap: usize) = ui15a_direct::mm_set_transformation;
+    fn mm_set_transformation(minimap: usize) = mm_direct::mm_set_transformation;
     // EEScreens.cpp's campaign editor model (campaign_model_calls.rs)
     fn cem_kept_clear() = str_direct::cem_kept_clear;
     fn cem_string(id: u32) -> u32 = str_direct::cem_string;
@@ -1475,7 +1482,6 @@ shims! {
     fn tp_le_boot_question(text: EeScreensShimText) = scr_direct::tp_le_boot_question;
     fn tp_ui_manager() -> usize = es_direct::tp_ui_manager;
     fn tp_go_question(yes: u32, text: EeScreensShimText) = scr_direct::tp_go_question;
-    fn tp_pgs_campaign_get() = es_direct::tp_pgs_campaign_get;
     fn tp_pgs_file_name(text: EeScreensShimText) = str_direct::tp_pgs_file_name;
     fn tp_pgs_error_clear() = str_direct::tp_pgs_error_clear;
     fn tp_pgs_campaign_load() -> u32 = ui15a_direct::tp_pgs_campaign_load;
@@ -2109,7 +2115,6 @@ shims! {
     fn aes_clear_effects() = civ_direct::aes_clear_effects;
     fn aes_add_active(effect: usize) = civ_direct::aes_add_active;
     fn aes_debug_lost(count: u64) = ae_direct::aes_debug_lost;
-    fn aes_after_load(state: usize) = ae_direct::aes_after_load;
     fn aes_file_open(file: usize) = ae_direct::aes_file_open;
     fn aes_file_read_count(file: usize, count: EeScreensShimULongOut) -> i32 = ae_direct::aes_file_read_count;
     fn aes_data_clear() = ae_direct::aes_data_clear;
@@ -2186,11 +2191,6 @@ shims! {
     fn aec_effect_index(effect: usize) -> i32 = ae_direct::aec_effect_index;
     fn aec_media_count() -> u64 = ae_direct::aec_media_count;
     fn aec_media_at(index: u64) -> usize = ae_direct::aec_media_at;
-    fn aec_mem_new() -> usize = ae_direct::aec_mem_new;
-    fn aec_mem_save(file: usize) = ae_direct::aec_mem_save;
-    fn aec_mem_position(file: usize, out: EeScreensShimLongOut) = ae_direct::aec_mem_position;
-    fn aec_mem_bytes(file: usize, out: EeScreensShimOut, length: usize) = ae_direct::aec_mem_bytes;
-    fn aec_mem_free(file: usize) = ae_direct::aec_mem_free;
     fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;
     // the civilization capture (civ_capture.rs)
     fn civc_player(index: i64) -> usize = civ_direct::civc_player;

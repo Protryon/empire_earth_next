@@ -439,13 +439,21 @@ impl EeFsSpec {
         status::OK
     }
 
+    /// Read at most one buffer from an open text or binary stream.
+    pub fn read_stream_chunk(&mut self, buffer: &mut [u8]) -> usize {
+        if !self.is_open || self.stream.is_null() || buffer.is_empty() {
+            return 0;
+        }
+        // SAFETY: the spec owns this open FILE and the slice bounds every write.
+        unsafe { libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), self.stream.cast()) }
+    }
+
     /// The rest of an `FOpen`ed file's stream, as `fread` reads it (text mode: CR LF comes back as LF).
     pub fn read_stream(&mut self) -> Vec<u8> {
         let mut out = Vec::new();
         let mut buffer = [0u8; 4096];
         loop {
-            // SAFETY: `self.stream` is an open `FILE*` and `buffer` is valid for writes.
-            let n = unsafe { libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), self.stream.cast()) };
+            let n = self.read_stream_chunk(&mut buffer);
             if n == 0 {
                 break;
             }
@@ -1292,6 +1300,14 @@ pub(crate) mod tests {
         assert_eq!(b, v32);
         assert_eq!(s.0.read_value_bytes(&mut b), status::END_OF_FILE);
         assert_eq!(s.0.close(), status::OK);
+        assert_eq!(s.0.fopen(c"rb"), status::OK);
+        let mut first = [0; 2];
+        assert_eq!(s.0.read_stream_chunk(&mut first), first.len());
+        assert_eq!(first, v32[..2]);
+        assert_eq!(s.0.read_stream(), v32[2..]);
+        assert_eq!(s.0.read_stream_chunk(&mut first), 0);
+        assert_eq!(s.0.close(), status::OK);
+        assert_eq!(s.0.read_stream_chunk(&mut first), 0);
         // the directory search finds it
         let mut out = spec(&v, &d);
         let mut dirspec = spec(&v, &d);

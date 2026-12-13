@@ -263,7 +263,20 @@ pub fn ee_app_won_glue_init() {
         ee_won_lobby::gluesplit::set_field_layer(field);
         ee_won_lobby::eesound::ee_won_eesound_register(Some(sound_host));
         ee_won_lobby::eegame::set_game_layer(eegame_layer);
-        ee_won_lobby::eeglue::ee_won_eeglue_set_game_host(Some(glue_host));
+        let window = ee_won_lobby::eeglue::WindowInput {
+            position: || {
+                let point = crate::gamecpp::records::g_mouse_rts().mPosition;
+                [point.x, point.y]
+            },
+            set_position: |[x, y]| {
+                let mouse = crate::gamecpp::records::g_mouse_rts();
+                mouse.mPosition = ee_base::math::types::Ge2DPoint { x, y };
+                ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut mouse.mPosition, &mouse.mBounds);
+            },
+            client_size: |window| ee_base::plat_winit::exports::PlatWindowGetClientSize(window as *mut _).into(),
+            pointer: |window| ee_base::plat_winit::exports::PlatMouseGetState(window as *mut _).0,
+        };
+        ee_won_lobby::eeglue::ee_won_eeglue_set_game_host(Some(glue_host), window);
     }
 }
 
@@ -940,19 +953,14 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
         if let Some(r) = lobby_host(op, a, b) {
             return Some(r);
         }
-        use crate::gamecpp::globals::{get, have, set};
-        use crate::rts::mouse::MouseCpp;
+        use crate::gamecpp::globals::{have, set};
         use ee_base::input::system as input;
         use ee_base::plat_winit::exports::PlatCursorSet;
         use ee_base::plat_winit::exports::PlatCursorShow;
-        use ee_base::plat_winit::exports::PlatMouseGetState;
         use ee_base::plat_winit::exports::PlatMouseWarp;
         use ee_base::plat_winit::exports::PlatTextInputStart;
-        use ee_base::plat_winit::exports::PlatWindowGetClientSize;
-        use ee_base::shim::ShimFfi;
         use ee_won_lobby::eeglue::EeWonEeGlueCall as GL;
         use ee_won_lobby::gluesplit::game as lobby_game;
-        let mouse = || get!(gMouse) as usize;
         let map_name = |i: isize| {
             let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(i as u32, true));
             lobby_game::held_utf8(text.as_bytes())
@@ -1179,23 +1187,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             // the game's mouse (its record)
             Op::MouseExists => have!(gMouse) as isize,
-            Op::MousePosition => {
-                // SAFETY: the live mouse's position into the caller's GE2DPoint
-                *(a as *mut ee_base::math::types::Ge2DPoint) = *ShimFfi.position(mouse());
-                0
-            }
-            Op::MouseSetPosition => {
-                let m = mouse();
-                // SAFETY: the live mouse's position and bounds; `a` two floats (SetPosition's statements)
-                {
-                    let at = ShimFfi.position(m);
-                    let xy = a as *const f32;
-                    (*at).x = *xy;
-                    (*at).y = *xy.add(1);
-                    ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut *at, &*ShimFfi.bounds(m));
-                }
-                0
-            }
             // the platform's window, pointer and text input (each the caller's window and outputs, as the C++ passed them)
             Op::TextInputStart => {
                 // SAFETY: as above
@@ -1208,17 +1199,6 @@ fn host(op: Op, a: isize, b: isize, c: isize) -> Option<isize> {
             }
             Op::CursorSetDefault => {
                 PlatCursorSet(core::ptr::null_mut());
-                0
-            }
-            Op::ClientSize | Op::MouseGetState => {
-                let pair = if matches!(op, Op::ClientSize) {
-                    let (width, height) = PlatWindowGetClientSize(w(a).cast());
-                    [width, height]
-                } else {
-                    PlatMouseGetState(w(a).cast()).0
-                };
-                // SAFETY: both lobby operations supply a writable [i32; 2].
-                (b as *mut [i32; 2]).write(pair);
                 0
             }
             Op::MouseWarp => {

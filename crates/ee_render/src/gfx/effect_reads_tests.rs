@@ -24,7 +24,6 @@ fn h(n: u32) -> Option<ee_sim::geom::model_handle::ModelHandle> {
 }
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::golden_fill_replay::{FClass, FCommand, FPlayer, FStats};
-use ee_data::media::EeDataMediaUse;
 use ee_sim::world::unit::Unit;
 use ee_sim::world::unit_fields::EeUnitsComplexUnitFields;
 
@@ -39,7 +38,6 @@ pub(crate) struct FGobj {
     pub(crate) top_point: Ge3DPoint,
     pub(crate) turrets: [usize; 3],
     pub(crate) orbitals: [usize; 3],
-    pub(crate) media_use: EeDataMediaUse,
 }
 
 impl Default for FGobj {
@@ -55,7 +53,6 @@ impl Default for FGobj {
             top_point: Ge3DPoint::default(),
             turrets: [0; 3],
             orbitals: [0; 3],
-            media_use: EeDataMediaUse::default(),
         }
     }
 }
@@ -76,15 +73,7 @@ struct FOrbital {
     angle: f32,
 }
 
-#[derive(Default)]
-#[repr(C)]
-pub(crate) struct FGeffect {
-    pub(crate) count: usize,
-    pub(crate) fields: EeDataGraphicEffectFields,
-    pub(crate) object: usize,
-    pub(crate) linked: [usize; 3],
-    pub(crate) num_loads: i32,
-}
+use crate::gfx::geffect_table::TestEffect;
 
 pub(crate) fn register() {
     static ONCE: Once = Once::new();
@@ -105,16 +94,11 @@ pub(crate) fn register() {
             orbital_model: offset_of!(FOrbital, model) as u64,
             orbital_speed: offset_of!(FOrbital, speed) as u64,
             orbital_angle: offset_of!(FOrbital, angle) as u64,
-            geffect_fields: offset_of!(FGeffect, fields) as u64,
-            geffect_object: offset_of!(FGeffect, object) as u64,
             complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(EeUnitsComplexUnitFields, mTurretAngles))
                 as u64,
             stats_model: (offset_of!(FStats, links)
                 + offset_of!(ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks, mModel))
                 as u64,
-            geffect_linked: offset_of!(FGeffect, linked) as u64,
-            gobj_media_use: offset_of!(FGobj, media_use) as u64,
-            geffect_num_loads: offset_of!(FGeffect, num_loads) as u64,
             ..Default::default()
         });
     });
@@ -148,7 +132,7 @@ struct World {
     _command: Box<FCommand>,
     graphic: Box<FGobj>,
     _effect_object: Box<FGobj>,
-    effect: Box<FGeffect>,
+    effect: TestEffect,
     _turrets: Vec<Box<FTurret>>,
     _orbitals: Vec<Box<FOrbital>>,
     _lists: Vec<Vec<usize>>,
@@ -215,11 +199,10 @@ fn world(kind: i32) -> World {
     graphic.turrets = vector(&lists[0]);
     graphic.orbitals = vector(&lists[1]);
     let effect_object = Box::new(FGobj { model: h(0x7400), ..Default::default() });
-    let mut effect = Box::new(FGeffect::default());
-    effect.fields.mSize = 3.0;
-    effect.fields.mFlag1 = true;
-    effect.fields.mDuration = 1500;
-    effect.object = addr(&*effect_object);
+    let effect = TestEffect::new(
+        EeDataGraphicEffectFields { mSize: 3.0, mFlag1: true, mDuration: 1500, ..Default::default() },
+        addr(&*effect_object),
+    );
     let class_id = ee_sim::ids::ClassId::new(500);
     let player_id = ee_sim::ids::PlayerId::new(3).unwrap();
     let mut sim_player = Box::new(ee_sim::world::Player::new());
@@ -282,7 +265,7 @@ fn world(kind: i32) -> World {
 fn refs(w: &World) -> EeGfxEffectRefs {
     EeGfxEffectRefs {
         record: w.record,
-        graphic_effect: addr(&*w.effect) as u64,
+        graphic_effect: w.effect.0 as u64,
         graphic_object: &w.kept,
         unit_model: &w.unit_model,
         target: &w.target,

@@ -122,13 +122,74 @@ pub(crate) fn save<C: Cpp + ?Sized, H: CalamityIo>(c: &mut C, io: &mut H) {
     state.save_to(io);
 }
 
-#[cfg_attr(test, allow(dead_code))]
-/// `EEAELoadRunningState`: the record read through `io`; when read, its fix-up registered for the loaded game's
-/// first tick (the record, boxed, owned by it). The read's result.
-pub(crate) fn load<C: Cpp + ?Sized, H: CalamityIo>(c: &mut C, io: &mut H) -> i32 {
+/// A byte buffer implementing [`CalamityIo`] (each value as 4 bytes; a bool as 1).
+#[derive(Default)]
+struct SaveBuffer {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+impl SaveBuffer {
+    fn take(&mut self, n: usize) -> Option<&[u8]> {
+        let v = self.bytes.get(self.at..self.at + n)?;
+        self.at += n;
+        Some(v)
+    }
+}
+
+impl CalamityIo for SaveBuffer {
+    fn read_ulong(&mut self, out: &mut u32) -> i32 {
+        let Some(v) = self.take(4) else { return 1 };
+        *out = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+        0
+    }
+    fn read_long(&mut self, out: &mut i32) -> i32 {
+        let Some(v) = self.take(4) else { return 1 };
+        *out = i32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+        0
+    }
+    fn read_f32(&mut self, out: &mut f32) -> i32 {
+        let Some(v) = self.take(4) else { return 1 };
+        *out = f32::from_le_bytes([v[0], v[1], v[2], v[3]]);
+        0
+    }
+    fn read_bool(&mut self, out: &mut bool) -> i32 {
+        let Some(v) = self.take(1) else { return 1 };
+        *out = v[0] != 0;
+        0
+    }
+    fn write_ulong(&mut self, value: u32) -> i32 {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+        0
+    }
+    fn write_long(&mut self, value: i32) -> i32 {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+        0
+    }
+    fn write_f32(&mut self, value: f32) -> i32 {
+        self.bytes.extend_from_slice(&value.to_le_bytes());
+        0
+    }
+    fn write_bool(&mut self, value: bool) -> i32 {
+        self.bytes.push(value as u8);
+        0
+    }
+}
+
+/// Capture the same little-endian record as the file writer, including each
+/// single-byte bool, without retaining a memory-file pointer.
+pub(super) fn save_bytes<C: Cpp + ?Sized>(c: &mut C) -> Vec<u8> {
+    let mut buf = SaveBuffer::default();
+    save(c, &mut buf);
+    buf.bytes
+}
+
+/// Register a fixup only after reading the entire record. Ownership passes to
+/// the queue so dropping a queued fixup also drops its saved state.
+pub(crate) fn load<H: CalamityIo>(io: &mut H, register: impl FnOnce(EeAreaEffectRunning)) -> i32 {
     match EeAreaEffectRunning::load_from(io) {
         Ok(state) => {
-            c.aes_after_load(Box::into_raw(Box::new(state)) as usize);
+            register(state);
             0
         }
         Err(result) => result,
@@ -227,57 +288,10 @@ mod tests {
         assert_eq!(effect_of(&mut fake, EeAreaEffectSavedRef { mOwner: 1, mIndex: 1 }), 0);
     }
 
-    /// A byte buffer implementing [`CalamityIo`] (each value as 4 bytes; a bool as 1).
-    struct Buf {
-        bytes: Vec<u8>,
-        at: usize,
-    }
-
-    impl Buf {
-        fn take(&mut self, n: usize) -> Option<&[u8]> {
-            let v = self.bytes.get(self.at..self.at + n)?;
-            self.at += n;
-            Some(v)
-        }
-    }
-
-    impl CalamityIo for Buf {
-        fn read_ulong(&mut self, out: &mut u32) -> i32 {
-            let Some(v) = self.take(4) else { return 1 };
-            *out = u32::from_le_bytes([v[0], v[1], v[2], v[3]]);
-            0
-        }
-        fn read_long(&mut self, out: &mut i32) -> i32 {
-            let Some(v) = self.take(4) else { return 1 };
-            *out = i32::from_le_bytes([v[0], v[1], v[2], v[3]]);
-            0
-        }
-        fn read_f32(&mut self, out: &mut f32) -> i32 {
-            let Some(v) = self.take(4) else { return 1 };
-            *out = f32::from_le_bytes([v[0], v[1], v[2], v[3]]);
-            0
-        }
-        fn read_bool(&mut self, out: &mut bool) -> i32 {
-            let Some(v) = self.take(1) else { return 1 };
-            *out = v[0] != 0;
-            0
-        }
-        fn write_ulong(&mut self, value: u32) -> i32 {
-            self.bytes.extend_from_slice(&value.to_le_bytes());
-            0
-        }
-        fn write_long(&mut self, value: i32) -> i32 {
-            self.bytes.extend_from_slice(&value.to_le_bytes());
-            0
-        }
-        fn write_f32(&mut self, value: f32) -> i32 {
-            self.bytes.extend_from_slice(&value.to_le_bytes());
-            0
-        }
-        fn write_bool(&mut self, value: bool) -> i32 {
-            self.bytes.push(value as u8);
-            0
-        }
+    #[test]
+    fn a_truncated_save_does_not_queue_a_partial_fixup() {
+        let mut buf = SaveBuffer { bytes: vec![0; 7], at: 0 };
+        assert_ne!(load(&mut buf, |_| panic!("partial state registered")), 0);
     }
 
     #[test]
@@ -299,13 +313,14 @@ mod tests {
         fake.answer("aes_affecting_count", &[1, 1]).answer("aes_affecting_at", &[e]);
         fake.answer("aeh_owner", &[11, 11]).answer("aes_unit_id", &[77; 3]).answer("aem_manager", &[9]);
         fake.answer("aem_effects_count", &[1]).answer("aem_effects_at", &[e]);
-        let mut buf = Buf { bytes: Vec::new(), at: 0 };
-        save(&mut fake, &mut buf);
-        assert!(!buf.bytes.is_empty());
-        // the load registers the fix-up; the fix-up puts the effect back
+        let bytes = save_bytes(&mut fake);
+        assert!(!bytes.is_empty());
+        let mut buf = SaveBuffer { bytes, at: 0 };
+        let mut queued = None;
+        assert_eq!(load(&mut buf, |state| queued = Some(state)), 0);
+        assert_eq!(buf.at, buf.bytes.len());
+        let state = queued.expect("the saved state");
         let mut fake = Fake::default();
-        fake.answer("aes_after_load", &[0]);
-        let state = EeAreaEffectRunning::load_from(&mut buf).expect("the saved state");
         fake.answer("aes_world_unit", &[10; 4]).answer("aes_unit_complex", &[11; 4]).answer("aes_own_count", &[1; 3]);
         let restored =
             fixture::effect(EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() });

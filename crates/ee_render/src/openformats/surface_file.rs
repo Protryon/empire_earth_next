@@ -859,16 +859,14 @@ pub unsafe fn surf_save(surface: *mut c_void, file: *mut c_void, kind: u8) -> i3
     save_surface(&Dx7SurfTarget(surface), &mut ee_base::fs::CppFile(file), kind)
 }
 
-/// `GESurface::GetImageFileAttributes(*file, kind, width, height, depth)`.
-///
-/// # Safety
-/// `file` is a live `FSFileSpec`; the outputs are writable.
+/// Read a PNG cursor's dimensions without exposing partially initialized outputs.
 #[cfg(not(test))]
-pub unsafe fn surf_attributes(file: *mut c_void, kind: u8, width: *mut u32, height: *mut u32, depth: *mut u32) -> i32 {
-    let mut values = [*width, *height, *depth];
-    let result = image_file_attributes(&mut ee_base::fs::CppFile(file), kind, &mut values);
-    (*width, *height, *depth) = (values[0], values[1], values[2]);
-    result
+pub fn png_dimensions(file: &mut ee_base::fs::CppFile) -> Result<[u32; 2], i32> {
+    let mut values = [0; 3];
+    match image_file_attributes(file, K_IMAGE_FILE_PNG, &mut values) {
+        K_ERROR_OK => Ok([values[0], values[1]]),
+        error => Err(error),
+    }
 }
 
 #[cfg(test)]

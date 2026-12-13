@@ -28,8 +28,6 @@ enum SdCmd<'a> {
     MbsCmp(&'a [u8], &'a [u8], bool),
     EeGlue(ee_won_lobby::eeglue::EeWonEeGlueCall, isize, isize),
     #[cfg(not(test))]
-    DialogShow(u32, *const c_void, *mut c_void, Option<Callback>, Option<Callback>, bool),
-    #[cfg(not(test))]
     OpenSaveGame(
         crate::screens::game_cpp::EeScreensShimText<'a>,
         crate::screens::game_cpp::EeScreensShimText<'a>,
@@ -38,7 +36,7 @@ enum SdCmd<'a> {
 }
 
 fn exec_sd(cmd: SdCmd<'_>) -> isize {
-    // SAFETY: live platform string, WON glue, UI dialog, sound, and save-file handles
+    // SAFETY: live platform strings, WON glue and save-file handles
     unsafe {
         match cmd {
             SdCmd::MbsCmp(a, b, ignore_case) => {
@@ -50,12 +48,6 @@ fn exec_sd(cmd: SdCmd<'_>) -> isize {
                 eq as isize
             }
             SdCmd::EeGlue(call, a, b) => ee_won_lobby::eeglue::ee_won_eeglue_call(call, a, b, 0),
-            #[cfg(not(test))]
-            SdCmd::DialogShow(kind, text, data, first, second, flag) => {
-                let bytes = crate::screens::hud_direct::wide_bytes(text.cast());
-                error_display(kind, &bytes, data, first, second, flag);
-                0
-            }
             #[cfg(not(test))]
             SdCmd::OpenSaveGame(name, dir, out) => {
                 (crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(name, dir, out) == 0) as isize
@@ -253,16 +245,10 @@ extern "C" fn cancel_game_callback(_form: *mut c_void) {
 }
 
 /// `gUIManager->DisplayMessage(text, true, NULL, cancel ? the cancel-game callback : NULL, flag)`.
-pub(crate) fn display_message(text: P, cancel: bool, flag: bool) {
+pub(crate) fn display_message(text: &[u8], cancel: bool, flag: bool) {
+    let text = text.split(|&b| b == 0).next().unwrap_or_default();
     let callback: Option<Callback> = if cancel { Some(cancel_game_callback) } else { None };
-    error_display_at(
-        crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE,
-        text as *const c_void,
-        core::ptr::null_mut(),
-        callback,
-        None,
-        flag,
-    );
+    error_display(crate::screens::dialog::EE_SCREENS_DIALOG_MESSAGE, text, core::ptr::null_mut(), callback, None, flag);
 }
 
 /// A message box's callback (handed its data).
@@ -285,21 +271,6 @@ pub(crate) fn error_display(
         let answers = [first, second].map(|cb| cb.map(|f| Answer::Call(f, core::sync::atomic::AtomicPtr::new(data))));
         crate::screens::dialog_inputs_ffi::show(kind, Request::new(text.to_vec(), answers), flag);
     }
-    #[cfg(test)]
-    let _ = (kind, text, data, first, second, flag);
-}
-
-/// As [`error_display`], over a `UWideString*`.
-pub(crate) fn error_display_at(
-    kind: u32,
-    text: *const c_void,
-    data: *mut c_void,
-    first: Option<Callback>,
-    second: Option<Callback>,
-    flag: bool,
-) {
-    #[cfg(not(test))]
-    exec_sd(SdCmd::DialogShow(kind, text, data, first, second, flag));
     #[cfg(test)]
     let _ = (kind, text, data, first, second, flag);
 }

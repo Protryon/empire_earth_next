@@ -241,14 +241,9 @@ pub(crate) fn orthographic() -> bool {
     super::orthographic()
 }
 
-/// `gUnitPicker`.
-fn picker() -> *mut c_void {
-    super::picker::unit_picker() as *mut c_void
-}
-
 /// `gUnitPicker.AddUnit(unit, transformation, pixel size)`.
 fn picker_add(unit: P, t: &GeTransformation, size: f32) {
-    super::picker::ee_gamecpp_picker_add_unit(picker(), unit as *mut c_void, t, size);
+    super::picker::add_unit(unit, t, size);
 }
 
 fn color(c: [f32; 3]) -> EeGfxColor {
@@ -289,8 +284,6 @@ enum RoCmd<'a> {
     ),
     EffectQueuesClear(bool),
     EffectQueuesFill(*const i64, usize),
-    PickIds(P, *const c_void, bool, *mut c_void, &'a mut Vec<u32>),
-    PickerPick(*mut c_void, *const f32),
     CaptureGroundCircle(
         &'a ee_render::gfx::ffi_effect::EeGfxParticleGround,
         f32,
@@ -323,11 +316,6 @@ fn exec_ro(cmd: RoCmd<'_>) -> usize {
                 ee_render::gfx::effect_obj::ee_gfx_effect_queues_fill(p, count);
                 0
             }
-            RoCmd::PickIds(pk, rect, all, player, out) => {
-                *out = super::picker::pick_ids(pk, rect, all, player, 0);
-                0
-            }
-            RoCmd::PickerPick(pk, at) => super::picker::ee_gamecpp_picker_pick(pk, at, 1, false) as usize,
             RoCmd::CaptureGroundCircle(ground, x, y, r, pts, out_w) => {
                 *out_w = ee_render::gfx::ffi_scene::ee_gfx_capture_ground_circle(ground, x, y, r, pts);
                 0
@@ -1409,11 +1397,9 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     with_pools(|p| p.label_unit = 0);
     let free_camera = crate::gamecpp::globals::get!(gFreeCamera);
     // the units in a drawn selection box (the main game's, else the editor's or its trigger tab's)
-    let pick = |rectangle: *const ee_base::math::types::GeRectangle, player: P| {
-        // SAFETY: the game's picker, the box's rectangle, a live player or none
-        let mut ids = Vec::new();
-        exec_ro(RoCmd::PickIds(picker() as P, rectangle.cast(), player == 0, player as *mut c_void, &mut ids));
-        with_pools(|p| p.picked = ids.into_iter().map(|id| id as u32).collect());
+    let pick = |rectangle: &ee_base::math::types::GeRectangle, player: P| {
+        let ids = super::picker::pick_ids(rectangle, player == 0, player as *mut c_void, 0);
+        with_pools(|p| p.picked = ids);
     };
     if !free_camera {
         if let Some(rect) = crate::iced_ui::hud_model::world_selection().outline() {
@@ -1453,8 +1439,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
     // port (R5a.3): no reference: the unit is only compared and read while the world's lock is held
     info.picked_unit = if !free_camera {
         let at = pointer_position();
-        // SAFETY: the game's picker, the pointer's position
-        exec_ro(RoCmd::PickerPick(picker(), &at.x)) as P
+        super::picker::pick_default_at([at.x, at.y], 1, false)
     } else {
         0
     };
@@ -1481,9 +1466,7 @@ pub fn ee_gamecpp_ro_fill_render_lists(ro: *mut c_void) {
                     }
                 });
                 loop {
-                    if is_unit_drawn(unit, tile, &mut drawn, player, free_camera)
-                        && !super::picker::ee_gamecpp_picker_contains(picker(), unit as *mut c_void)
-                    {
+                    if is_unit_drawn(unit, tile, &mut drawn, player, free_camera) && !super::picker::contains(unit) {
                         if !super::unit_class_of(unit).mIsTree {
                             if crate::gamecpp::records::un(unit).mComplexUnit.is_some() {
                                 count += 1.0;

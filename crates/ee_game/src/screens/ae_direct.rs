@@ -22,7 +22,7 @@ use ee_sim::world::{UnitView, WorldRead, WorldView};
 use crate::gamecpp::{h, O};
 use crate::screens::area_effect_obj;
 use crate::screens::area_effect_store::{EFFECTS, TEMPLATES};
-use crate::screens::game_cpp::{EeScreensShimLongOut, EeScreensShimOut, EeScreensShimULongOut, Ffi};
+use crate::screens::game_cpp::{EeScreensShimULongOut, Ffi};
 
 // ---- the objects
 
@@ -323,8 +323,7 @@ pub(crate) fn ae_unit_dereference(unit: usize) {
 
 /// `gWorld.GetGameVariant()->mMoraleBonus`.
 pub(crate) fn ae_morale_bonus() -> i64 {
-    // SAFETY: the world's game variant record (the tech host's)
-    unsafe { (*crate::tech_tree::host::world_variant()).mMoraleBonus as i64 }
+    i64::from(crate::tech_tree::host::world_variant().mMoraleBonus)
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, false, 0, 0)`.
@@ -636,16 +635,6 @@ pub(crate) fn aes_debug_lost(count: u64) {
     debug_out(&format!("EEAEManager: {} saved area effects are not the loaded ones\n", count as u32));
 }
 
-/// The loaded game's fix-up at its first tick (`EEAfterLoad`): the state put back, then freed.
-pub(crate) fn aes_after_load(state: usize) {
-    extern "C" fn run(state: usize) {
-        // SAFETY: the record `ee_screens_aes_load` read and boxed, owned by this call (put back, then freed)
-        let state = unsafe { Box::from_raw(state as *mut ee_sim::tech::area_effect_save::EeAreaEffectRunning) };
-        crate::screens::area_effect_running::restore(&mut crate::screens::game_cpp::Ffi, &state);
-    }
-    crate::gamecpp::persistent::after_load(run, state);
-}
-
 // ---- the capture's (TEST ONLY)
 
 pub(crate) fn aec_effect_index(effect: usize) -> i32 {
@@ -665,28 +654,4 @@ pub(crate) fn aec_media_at(index: u64) -> usize {
 #[cfg(not(test))]
 pub fn ee_screenscpp_aec_media_at(index: u64) -> usize {
     aec_media_at(index)
-}
-
-pub(crate) fn aec_mem_new() -> usize {
-    h(O::MemFileNew, 0, &[1000, 1, 1]) as usize
-}
-
-pub(crate) fn aec_mem_save(file: usize) {
-    crate::screens::civ_whole_ffi::ee_screens_aes_save(file as *mut c_void);
-}
-
-pub(crate) fn aec_mem_position(file: usize, out: EeScreensShimLongOut) {
-    ee_base::fs::cppfile::CppFile(file as *mut _).position(out.0);
-}
-
-pub(crate) fn aec_mem_bytes(file: usize, out: EeScreensShimOut, length: usize) {
-    let data = h(O::FxMemoryData, file, &[]) as usize as *const u8;
-    if !data.is_null() && length != 0 {
-        // SAFETY: the live memory file holds at least `length` bytes.
-        out.0.extend_from_slice(unsafe { core::slice::from_raw_parts(data, length) });
-    }
-}
-
-pub(crate) fn aec_mem_free(file: usize) {
-    h(O::MemFileDelete, file, &[]);
 }

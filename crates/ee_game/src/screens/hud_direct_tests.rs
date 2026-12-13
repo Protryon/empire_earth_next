@@ -1,14 +1,5 @@
 use super::*;
 
-/// A `UWideString` in place.
-fn wide(text: &str) -> CppWide {
-    CppWide::from_bytes(text.as_bytes())
-}
-
-fn free(w: &mut CppWide) {
-    unsafe { w.free() };
-}
-
 /// The `n`th string of the language table: its id and text.
 fn present(n: usize) -> (u16, &'static str) {
     (0..=u16::MAX).filter_map(|i| ee_base::util::strings::resource_string(i).map(|t| (i, t))).nth(n).unwrap()
@@ -28,11 +19,7 @@ fn atoi_is_the_crt_s() {
 
 #[test]
 fn strings_differ_as_platmbscmp() {
-    let differs = |a: &[u8], b: &[u8]| {
-        let (a, b) = (ee_base::plat_ui::font::c_terminated(a), ee_base::plat_ui::font::c_terminated(b));
-        // SAFETY: two NUL-terminated strings.
-        unsafe { ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) != 0 }
-    };
+    let differs = |a: &[u8], b: &[u8]| ee_base::ustring::compare(a, b) != 0;
     assert!(!differs(b"abc", b"abc"));
     assert!(differs(b"abc", b"abd"));
     assert!(differs(b"", b"a"));
@@ -52,16 +39,16 @@ fn resource_strings_are_the_table_s() {
 
 #[test]
 fn wide_strings_read_and_assign_in_place() {
-    let mut w = wide("hello");
-    assert_eq!(unsafe { wide_bytes(&w) }, b"hello");
-    w.assign_bytes(b"bye\0rest");
-    assert_eq!(unsafe { wide_bytes(&w) }, b"bye");
-    assert_eq!(w.length(), 3);
-    free(&mut w);
-    for handle in [core::ptr::null(), &CppWide::null()] {
-        // SAFETY: both the null pointer and the live empty handle are valid inputs.
-        assert!(unsafe { wide_bytes(handle) }.is_empty());
-    }
+    let mut text = CallText::default();
+    assert!(text.bytes().is_empty());
+    text.assign_bytes(b"hello");
+    assert_eq!(text.bytes(), b"hello");
+    text.with_wide(|wide| {
+        wide.assign_bytes(b"bye\0rest");
+        assert_eq!(wide.length(), 3);
+    });
+    assert_eq!(text.bytes(), b"bye");
+    assert!(CppWide::null().bytes().is_empty());
 }
 
 fn head(text: &str) -> FormCallHead {
@@ -251,19 +238,21 @@ fn the_status_box_fields_and_formats() {
 fn the_main_game_events_ops_on_the_form_record() {
     use crate::screens::main_form_fields::*;
     use crate::screens::main_game::*;
-    let mut object = [0u64; 64];
-    let form = object.as_mut_ptr() as *mut c_void;
-    // (the offset main_form_fields.rs' own test registers: the tests may run at once)
-    let fields = unsafe { (form as *mut u8).add(0x40) } as *mut EeScreensMainFormFields;
-    ee_screens_main_form_fields(form, fields);
-    unsafe { (*fields).mUIState = 6 };
+    // Use the registered offset shared by the form-field tests, with real aligned fields.
+    #[repr(C)]
+    struct Fixture {
+        header: [u8; 0x40],
+        fields: EeScreensMainFormFields,
+    }
+    let mut object =
+        Fixture { header: [0; 0x40], fields: EeScreensMainFormFields { mUIState: 6, ..Default::default() } };
+    let form = core::ptr::from_mut(&mut object).cast();
+    ee_screens_main_form_fields(form, &mut object.fields);
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_UI_STATE, 0), Some(6));
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CURSOR_LOCK, 1), Some(0));
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CURRENT_GROUP, 3), Some(0));
-    unsafe {
-        assert!((*fields).mIsCursorLocked);
-        assert_eq!((*fields).mCurrentGroup, 3);
-    }
+    assert!(object.fields.mIsCursorLocked);
+    assert_eq!(object.fields.mCurrentGroup, 3);
     // no form: the C++'s (never asked so); (the dialog test reads the world's views: a live game only)
     assert_eq!(main_game(core::ptr::null_mut(), EE_SCREENS_GAME_MG_UI_STATE, 0), None);
     assert_eq!(main_game(form, EE_SCREENS_GAME_MG_CLEAR_GHOSTS, 0), None);

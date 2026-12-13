@@ -7,7 +7,7 @@ use core::ffi::c_void;
 use core::ptr::null_mut;
 
 use ee_base::fs::CppFile;
-use ee_base::math::types::{Ge3DPoint, GeRectangle, GeTransformation};
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{self as rec};
@@ -46,11 +46,14 @@ struct SeaxScratch {
     walls: Vec<u64>,
     read_count: u32,
     t: GeTransformation,
-    rect: GeRectangle,
 }
 
 thread_local! {
     static SEAX: RefCell<SeaxScratch> = RefCell::new(SeaxScratch::default());
+}
+
+pub(crate) fn kept_long(index: usize) -> i32 {
+    SEAX.with(|s| s.borrow().longs[index])
 }
 
 fn sep_unit(id: i32) -> usize {
@@ -262,12 +265,7 @@ pub unsafe fn seax(
             {
                 let mouse = g::get!(gMouse) as *const EeRtsMouseFields;
                 let pt = [(*mouse).mPosition.x, (*mouse).mPosition.y];
-                crate::gamecpp::picker::ee_gamecpp_picker_pick(
-                    crate::gamecpp::picker::unit_picker() as *mut c_void,
-                    pt.as_ptr(),
-                    0,
-                    false,
-                ) as usize as isize
+                crate::gamecpp::picker::pick_default_at(pt, 0, false) as usize as isize
             }
             #[cfg(test)]
             0
@@ -295,21 +293,11 @@ pub unsafe fn seax(
             crate::gamecpp::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUnselectAllUnits as u8, &[])
                 as isize
         }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_RECTANGLE => {
-            let at = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(p, 3, core::mem::size_of::<GeRectangle>())
-                as *const GeRectangle;
-            let r = at.read_unaligned();
-            SEAX.with(|s| {
-                let mut b = s.borrow_mut();
-                b.rect = r;
-                (&b.rect as *const GeRectangle) as usize as isize
-            })
-        }
         EE_SCREENS_SEAX_LONG_SET => {
             SEAX.with(|s| s.borrow_mut().longs[iv(0) as usize] = iv(1) as i32);
             0
         }
-        EE_SCREENS_SEAX_LONG_GET => SEAX.with(|s| s.borrow().longs[iv(0) as usize] as i32 as isize),
+        EE_SCREENS_SEAX_LONG_GET => kept_long(iv(0) as usize) as isize,
         EE_SCREENS_SEAX_RAISE => {
             let mut l = SEAX.with(|s| s.borrow().longs);
             crate::gamecpp::map_more::ee_gamecpp_map_raise(
@@ -488,7 +476,7 @@ pub unsafe fn seax(
             crate::screens::mini_map_calls::ffi::ee_screens_mm_update(g::get!(gMiniMap) as usize);
             0
         }
-        EE_SCREENS_SEAX_OPTIONS_NEW => {
+        EE_SCREENS_SEAX_OPTIONS_NEW | EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW => {
             let mut opts = Box::new(core::mem::zeroed::<EeGameOptionsObj>());
             for pl in &mut opts.players {
                 pl.name = ee_base::ustring::EeUWideStringObj::new();
@@ -498,9 +486,12 @@ pub unsafe fn seax(
             opts.scenario_name = ee_base::ustring::EeUWideStringObj::new();
             opts.map_type = ee_base::ustring::EeUWideStringObj::new();
             opts.map_name = ee_base::ustring::EeUWideStringObj::new();
-            let ptr = Box::into_raw(opts);
-            crate::gamecpp::options::ee_gamecpp_options_init(ptr.cast());
-            ptr as usize as isize
+            crate::gamecpp::options::ee_gamecpp_options_init(core::ptr::from_mut(opts.as_mut()).cast());
+            opts.fields.mMapSize = iv(0) as u32;
+            if op == EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW {
+                opts.fields.mEpochStart = iv(1);
+            }
+            Box::into_raw(opts) as usize as isize
         }
         EE_SCREENS_SEAX_OPTIONS_DELETE => {
             if !p.is_null() {

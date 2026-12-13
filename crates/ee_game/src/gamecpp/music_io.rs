@@ -37,6 +37,7 @@ const CREATED: usize = 0;
 const DONE: usize = 1;
 /// the thread's five wake-ups, in WaitAny's order: exit, pause, intensity, start, stop
 const EXIT: usize = 2;
+const PAUSE: usize = 3;
 const STOP: usize = 6;
 const WAKE_UPS: usize = 5;
 
@@ -340,6 +341,12 @@ pub unsafe fn ee_gamecpp_music_main(manager: *mut c_void) -> u32 {
     0
 }
 
+/// Wake the music thread for its pause transition.
+#[cfg(not(test))]
+pub(crate) fn request_pause(manager: *mut c_void) {
+    super::ts_event(members_mut(manager).mEvents[PAUSE] as usize).set(&ee_base::ts::PlatHost);
+}
+
 /// `Start()`: `mStart->Set()`.
 #[cfg(not(test))]
 pub(crate) fn request_start(manager: *mut c_void) {
@@ -355,11 +362,6 @@ pub(crate) fn request_stop(manager: *mut c_void) {
     super::ts_event(members_mut(manager).mEvents[STOP] as usize).set(&ee_base::ts::PlatHost);
 }
 
-/// `Stop()`: `mStop->Set()`.
-pub unsafe fn ee_musiccpp_request_stop(manager: *mut c_void) {
-    request_stop(manager);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -373,6 +375,7 @@ mod tests {
         assert_eq!(offset_of!(EeGamecppMusicMembers, mMusic), 16 + 9 * pointer);
         assert_eq!(offset_of!(EeGamecppMusicMembers, mScoreID), 16 + 10 * pointer);
         assert_eq!(EVENT_EXPRESSIONS[EXIT], b"TSScheduler::CreateEvent(this->mExit, false) == keseOK");
+        assert_eq!(PAUSE, EXIT + 1);
         assert_eq!(EXIT + WAKE_UPS, 7);
     }
 }

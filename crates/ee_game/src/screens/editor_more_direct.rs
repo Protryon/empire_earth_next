@@ -9,13 +9,14 @@ use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::time::EeTimePoll;
 use ee_base::ustring::EeUWideStringObj;
 
-use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts};
+use crate::screens::mouse_modes::{
+    EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts, Placement,
+};
 
 /// cbindgen:ignore
 mod sys {
 
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
-    pub(crate) use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
 }
 
 #[inline]
@@ -28,17 +29,6 @@ fn cptr<T>(h: usize) -> *const T {
     core::ptr::with_exposed_provenance(h)
 }
 
-/// `EEUnitClass::IsLandBuilding()` (its class body).
-fn is_land_building(class: usize) -> bool {
-    use ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING;
-    let n = core::ptr::null_mut();
-    // SAFETY: a live unit class
-    unsafe {
-        sys::ee_units_uck_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, class as *mut c_void, n, 0, 0, 0, n.cast()) != 0
-    }
-}
-
-use crate::gamecpp::db_media::EeGameTerrain;
 use crate::gamecpp::globals::get;
 use crate::screens::question_answers_ffi::answer as qa_callback;
 
@@ -62,29 +52,12 @@ fn out_i(i: &mut [i32; 4], v: usize) -> i32 {
     0
 }
 
-fn unit_parts_new() -> usize {
-    Box::into_raw(Box::new(EeScreensSeUnitParts {
-        mBuildWall: crate::screens::placement_ffi::ee_screens_wall_new(true),
-        mBuildGate: crate::screens::placement_ffi::ee_screens_gate_new(true),
-    })) as usize
+pub(crate) fn unit_gate(tab: usize) -> Placement<EeScreensBuildGateFields> {
+    EeScreensSeUnitParts::lookup(tab).expect("live unit tab").gate
 }
 
-/// The unit tab's gate placement (`&SeunTab(tab)->mBuildGate`).
-///
-/// # Safety
-/// `tab` is a live `EeScreensSeUnitParts`.
-pub(crate) unsafe fn unit_gate<'a>(tab: usize) -> &'a mut EeScreensBuildGateFields {
-    // SAFETY: the caller's contract
-    unsafe { &mut (*(tab as *mut EeScreensSeUnitParts)).mBuildGate }
-}
-
-/// The unit tab's wall placement (`&SeunTab(tab)->mBuildWall`).
-///
-/// # Safety
-/// `tab` is a live `EeScreensSeUnitParts`.
-pub(crate) unsafe fn unit_wall<'a>(tab: usize) -> &'a mut EeScreensBuildWallFields {
-    // SAFETY: the caller's contract
-    unsafe { &mut (*(tab as *mut EeScreensSeUnitParts)).mBuildWall }
+pub(crate) fn unit_wall(tab: usize) -> Placement<EeScreensBuildWallFields> {
+    EeScreensSeUnitParts::lookup(tab).expect("live unit tab").wall
 }
 
 /// An `EEARust` prefix up to `mName` (ee/EEARust.h: `RustAction`, `mPoint`, `mEdges`, `mPoll`, strings).
@@ -152,7 +125,12 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
                 crate::screens::editor_selt_direct::post_editor(0x403, i[0] as isize as usize, (i[1] != 0) as usize)
             }
             EE_SCREENS_SEPX_TT_LAND_BUILDING => {
-                return Some(is_land_building(crate::gamecpp::records::uc_at(i[0] as usize) as usize) as i32)
+                return Some(
+                    crate::gamecpp::records::with_class_at(i[0] as usize, |class| {
+                        i32::from(super::editor_selt::is_land_building(class.category() as u32))
+                    })
+                    .unwrap_or(0),
+                )
             }
             _ => return None,
         }
@@ -185,12 +163,9 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
                 civ.mMaxPoints = pts;
                 civ.mAvailablePoints = pts;
             }
-            EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, unit_parts_new())),
+            EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, EeScreensSeUnitParts::register())),
             EE_SCREENS_SEFMX_DELETE_TAB_GROUP => {
-                let parts = crate::screens::editor_groups_ffi::remove(p[0] as usize);
-                if parts != 0 {
-                    drop(Box::from_raw(parts as *mut EeScreensSeUnitParts));
-                }
+                crate::screens::editor_groups_ffi::remove(p[0] as usize);
             }
             EE_SCREENS_SEFMX_SCROLL_EDGES => {
                 let w = crate::screens::obj_direct::gb_window_width();
@@ -228,8 +203,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
     Some(0)
 }
 
-/// The load thread's and the text actions' statements (were `ee_screenscpp_seltx` cases: p1 the terrain or the file
-/// spec, p2 a text of a2 bytes); None for the C++ host's.
+/// The load thread and localization file operations.
 pub(crate) fn seltx(
     op: u32,
     p: [usize; 2],
@@ -238,18 +212,8 @@ pub(crate) fn seltx(
 ) -> Option<i64> {
     use crate::screens::editor_selt::*;
     use ee_base::fs::spec::EeFsSpec;
-    // `EETerrainTable::Get(a0)`: the loaded entry, 0 past the table's end or for a negative id
-    let terrain = |index: i64| {
-        let t = ee_data::db_tables::terrains().at(index as u32 as usize) as *const EeGameTerrain;
-        // SAFETY: a loaded terrain
-        if t.is_null() || unsafe { (*t).fields.mID } < 0 {
-            core::ptr::null()
-        } else {
-            t
-        }
-    };
     let spec = ptr::<EeFsSpec>(p[1] as usize);
-    // SAFETY: (every arm) the statement's contract: p1 a live terrain or file spec
+    // SAFETY: POST_TEXT uses the load thread's live action. Stream operations run on a successfully opened file.
     unsafe {
         Some(match op {
             EE_SCREENS_SELTX_POST_TEXT => {
@@ -305,43 +269,13 @@ pub(crate) fn seltx(
                 );
                 0
             }
-            EE_SCREENS_SELTX_QUESTION | EE_SCREENS_SELTX_FORM_QUESTION => {
-                let Transfer::Text(bytes) = transfer else { return None };
-                let cb = qa_callback(crate::screens::question_answers_ffi::EE_SCREENS_QA_SEIA, u32::from(a[0] != 0));
-                crate::gamecpp::server_direct::error_display(
-                    crate::screens::dialog::EE_SCREENS_DIALOG_QUESTION,
-                    bytes,
-                    ptr::<c_void>(p[1] as usize),
-                    cb,
-                    None,
-                    false,
-                );
-                0
+            EE_SCREENS_SELTX_FOPEN_W | EE_SCREENS_SELTX_FOPEN_R => {
+                let mode = if op == EE_SCREENS_SELTX_FOPEN_W { c"w" } else { c"r" };
+                ee_base::fs::CppFile(spec.cast()).as_file_mut().fopen(mode) as i64
             }
-            EE_SCREENS_SELTX_SPEC_COPY => {
-                let dst = crate::screens::fs_direct::spec_new();
-                ee_base::fs::spec::ee_fs_spec_assign(dst as *mut EeFsSpec, spec);
-                dst as i64
-            }
-            EE_SCREENS_SELTX_TERRAIN => terrain(a[0]) as usize as i64,
-            EE_SCREENS_SELTX_TERRAIN_NAME_ID => (*terrain(a[0])).fields.mNameID as i64,
-            EE_SCREENS_SELTX_TERRAIN_CLASSES => {
-                let terrain = &*cptr::<EeGameTerrain>(p[1] as usize);
-                terrain.members.mUnitClasses.len() as i64
-            }
-            EE_SCREENS_SELTX_TERRAIN_CLASS => {
-                let terrain = &*cptr::<EeGameTerrain>(p[1] as usize);
-                terrain.members.mUnitClasses[a[0] as u32 as usize] as i64
-            }
-            EE_SCREENS_SELTX_FOPEN_W => ee_base::fs::cppfile::ee_fs_file_fopen(spec, c"w".as_ptr()) as i64,
-            EE_SCREENS_SELTX_FOPEN_R => ee_base::fs::cppfile::ee_fs_file_fopen(spec, c"r".as_ptr()) as i64,
             EE_SCREENS_SELTX_CLOSE => {
-                ee_base::fs::cppfile::ee_fs_file_close(spec);
+                ee_base::fs::CppFile(spec.cast()).close();
                 0
-            }
-            EE_SCREENS_SELTX_CLASS_LAND_BUILDING => {
-                let _world = crate::gamecpp::WorldReadGuard::acquire();
-                is_land_building(p[1]) as i64
             }
             EE_SCREENS_SELTX_SPEC_FILE => {
                 let Transfer::Text(bytes) = transfer else { return None };
@@ -384,18 +318,17 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let tech = (*crate::gamecpp::records::uc_fields(cls)).mTechnology;
                 let node = crate::tech_tree::objects::get(crate::tech_tree::objects::player_tree(pl), tech);
                 let wt = crate::tech_tree::objects::unit_class(node.expect("the tree's tech node"), 0);
-                (*(ptr::<EeScreensSeUnitParts>(p[1] as usize))).mBuildGate.wall_type = wt as i32;
+                unit_gate(p[1]).set(|g| g.wall_type = wt as i32);
             }
             EE_SCREENS_SEUNX_GATE_UPDATE | EE_SCREENS_SEUNX_WALL_UPDATE => {
-                let tab = &mut *(ptr::<EeScreensSeUnitParts>(p[1] as usize));
                 let mut call = crate::screens::hud_direct::FormCallHead::default();
                 call.o.mForm = super::ui_objects::main_game_form();
                 if op == EE_SCREENS_SEUNX_GATE_UPDATE {
-                    call.o.mGate = core::ptr::from_mut(&mut tab.mBuildGate).cast();
-                    crate::screens::main_form_ffi::ee_screens_gate_update(&mut call, &mut tab.mBuildGate, f[0], f[1]);
+                    call.o.mGate = Some(unit_gate(p[1]));
+                    crate::screens::main_form_ffi::ee_screens_gate_update(&mut call, f[0], f[1]);
                 } else {
-                    call.o.mWall = core::ptr::from_mut(&mut tab.mBuildWall).cast();
-                    crate::screens::main_form_ffi::ee_screens_wall_update(&mut call, &mut tab.mBuildWall, f[0], f[1]);
+                    call.o.mWall = Some(unit_wall(p[1]));
+                    crate::screens::main_form_ffi::ee_screens_wall_update(&mut call, f[0], f[1]);
                 }
             }
             _ => return None,

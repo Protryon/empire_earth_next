@@ -87,7 +87,7 @@ pub fn selected_contains(player: P, complex: P) -> bool {
 
 /// `ee_gamecpp_picker_reset(&gUnitPicker)`
 pub fn picker_reset() {
-    super::picker::ee_gamecpp_picker_reset(super::picker::unit_picker() as *mut c_void);
+    super::picker::reset();
 }
 
 /// `ee_won_wonnet_call(gWonNet, call, 0, 0, 0)` (gWonNet is the Rust object)

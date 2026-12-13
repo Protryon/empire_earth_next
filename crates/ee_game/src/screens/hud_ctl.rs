@@ -1,4 +1,4 @@
-//! The placement actions still access their wall and gate records through `Rec`.
+//! The raw control records are only used by legacy replay tests.
 //! The former HUD control operations are confined to the replay tests.
 
 #[cfg(test)]
@@ -15,8 +15,10 @@ pub struct EeScreensPoint {
 
 /// A record in a C++ control, reached by address: each access a fresh read or write (no reference is held across
 /// an op).
+#[cfg(test)]
 pub struct Rec<T>(*mut T);
 
+#[cfg(test)]
 impl<T> Rec<T> {
     /// # Safety
     /// `p` is a live record for as long as the value is used.

@@ -27,7 +27,6 @@ mod game {
     use ee_sim::units::player_events::{EeUnitsPlayerEvent, EeUnitsPlayerEventList};
     use ee_sim::units::player_events::{EE_UNITS_EVENTS_PLAYING, EE_UNITS_EVENTS_STOP_PING, EE_UNITS_EVENTS_TEXT};
     use ee_sim::units::player_events_split::*;
-    use std::ffi::c_void;
 
     use ee_audio::sound::managerobj::{ee_sound_manager_node_is_playing, ee_sound_manager_play_node};
     use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference};
@@ -98,36 +97,6 @@ mod game {
             }
         }
         0
-    }
-
-    /// `EEPPlayerEventList::AddPlayerEvent(tile, from, type, player, text, force new)` (`AddEvent`: from -10000, -10000).
-    ///
-    /// # Safety
-    /// `list` is the live event list of the live player `player`.
-    pub unsafe fn ee_gamecpp_player_add_event(
-        list: *mut c_void,
-        player: *mut c_void,
-        x: i32,
-        y: i32,
-        from_x: i32,
-        from_y: i32,
-        kind: i32,
-        text: i32,
-        force_new: bool,
-    ) {
-        let list = &mut *list.cast::<EeUnitsPlayerEventList>();
-        ee_sim::units::player_events::ee_units_events_add(
-            list,
-            player as u64,
-            ee_plcpp_events_host,
-            x,
-            y,
-            from_x,
-            from_y,
-            kind,
-            text,
-            force_new,
-        );
     }
 }
 
@@ -364,10 +333,10 @@ pub(crate) mod hosts {
                     };
                 }
                 EE_UNITS_PLAYER_BODY_MEDIA_LOAD => {
-                    crate::preload_media::ee_media_load(ptr(ua), true);
+                    crate::preload_media::media_load_inner(ua, true);
                 }
                 EE_UNITS_PLAYER_BODY_MEDIA_UNLOAD => {
-                    crate::preload_media::ee_media_load(ptr(ua), false);
+                    crate::preload_media::media_load_inner(ua, false);
                 }
                 EE_UNITS_PLAYER_BODY_NEW_PATROL_GOAL => {
                     return ee_sim::units::goal_calls::ee_units_goal_new_io(

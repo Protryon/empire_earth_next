@@ -248,14 +248,12 @@ pub fn ee_screens_ui_in_scenario_editor() -> bool {
     in_scenario_editor()
 }
 
-/// `EEUIManager`'s constructor: its members zeroed (the constructor's own stores come in `EE_SCREENS_UM_OP_FORMS`)
-/// and the record registered.
-///
-/// # Safety
-/// `rec` is the new manager's record; it lives until `ee_screens_ui_manager_fields_drop`.
-pub unsafe fn ee_screens_ui_manager_fields(rec: *mut EeScreensUiManagerFields) {
-    *rec = EeScreensUiManagerFields::default();
+/// Allocate and publish a fully initialized record before constructing the forms.
+#[cfg(not(test))]
+pub(super) fn new_manager() -> *mut EeScreensUiManagerFields {
+    let rec = Box::into_raw(Box::<EeScreensUiManagerFields>::default());
     MANAGER.store(rec, Ordering::Release);
+    rec
 }
 
 /// `EEUIManager`'s destructor: the record forgotten (the main game form's pointer cleared, as the original's), and the

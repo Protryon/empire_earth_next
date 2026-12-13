@@ -452,6 +452,7 @@ pub(crate) mod cursor_calls;
 pub(crate) mod dialog_calls;
 #[cfg(not(test))]
 pub(crate) mod es_direct;
+pub(crate) mod file_archive;
 #[cfg(not(test))]
 pub(crate) mod fs_direct;
 #[cfg(not(test))]

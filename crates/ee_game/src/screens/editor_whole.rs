@@ -164,10 +164,7 @@ pub const EE_SCREENS_SEW_OP_SELECT_UNIT_TYPE: u32 = 50;
 pub const EE_SCREENS_SEW_OP_UNIT_PLAYER: u32 = 51;
 /// `gMaxPlayers = i0` (`EESEAChangeWorldPlayerCount::Virtual4`).
 pub const EE_SCREENS_SEW_OP_SET_MAX_PLAYERS: u32 = 4000;
-/// A text action's run (p its info, i0 1 for the import) and its info freed (`editor_selt.rs`; the adapter answers
-/// them).
-pub const EE_SCREENS_SEW_OP_TEXT_RUN: u32 = 5000;
-pub const EE_SCREENS_SEW_OP_TEXT_FREE: u32 = 5001;
+use super::editor_selt::Localization;
 
 /// The elevation file picked on the map tab, read whole.
 #[derive(Clone, Debug, PartialEq)]
@@ -184,6 +181,7 @@ pub struct SewElevation {
 
 /// The world, the screens and the files (the placements' world calls: [`SepHost`]).
 pub trait SewHost: SepHost {
+    fn localize(&mut self, job: &Localization);
     /// Build the map for the active slots and return the camera location.
     fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3];
     /// One op of the `EE_SCREENS_SEW_OP_*` list.
@@ -275,11 +273,7 @@ pub enum SewKind {
     PlayerCount {
         count: u32,
     },
-    /// the trigger text export or import (`editor_selt.rs`): `info` its `EeScreensSeltInfo`, owned
-    Text {
-        info: usize,
-        import: bool,
-    },
+    Text(Localization),
 }
 
 /// An `EESEARust`'s action (opaque to C++; the action's record holds it: `game_actions.rs`).
@@ -372,8 +366,6 @@ impl SewAction {
             EE_SCREENS_SEW_MOVE_UNIT => SewKind::MoveUnit(SepMove::default()),
             EE_SCREENS_SEW_DELETE_UNIT => SewKind::DeleteUnit { id: a as u32, player: b, group: c != 0 },
             EE_SCREENS_SEW_PLAYER_COUNT => SewKind::PlayerCount { count: a as u32 },
-            crate::screens::editor_selt::EE_SCREENS_SEW_TEXT_EXPORT => SewKind::Text { info: object, import: false },
-            crate::screens::editor_selt::EE_SCREENS_SEW_TEXT_IMPORT => SewKind::Text { info: object, import: true },
             _ => return None,
         };
         Some(SewAction { owner, kind })
@@ -405,13 +397,10 @@ impl SewAction {
         }
     }
 
-    /// The action freed: the quick save's object released, a text action's info freed.
+    /// Quick save retains an additional reference until the action is freed.
     pub fn free<H: SewHost + ?Sized>(&self, h: &mut H) {
         if let SewKind::QuickSave { quick_save } = self.kind {
             h.op(EE_SCREENS_SEW_OP_DEREFERENCE, quick_save, &mut [0; 8], &mut [0.0; 4]);
-        }
-        if let SewKind::Text { info, .. } = self.kind {
-            h.op(EE_SCREENS_SEW_OP_TEXT_FREE, info, &mut [0; 8], &mut [0.0; 4]);
         }
     }
 
@@ -538,9 +527,7 @@ impl SewAction {
             SewKind::PlayerCount { count } => {
                 op(h, EE_SCREENS_SEW_OP_SET_MAX_PLAYERS, &[*count as i32]);
             }
-            SewKind::Text { info, import } => {
-                h.op(EE_SCREENS_SEW_OP_TEXT_RUN, *info, &mut [i32::from(*import), 0, 0, 0, 0, 0, 0, 0], &mut [0.0; 4]);
-            }
+            SewKind::Text(job) => h.localize(job),
         }
     }
 
@@ -836,6 +823,9 @@ mod tests {
     }
 
     impl SewHost for Rec {
+        fn localize(&mut self, job: &Localization) {
+            self.log.push(format!("{job:?}"));
+        }
         fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3] {
             self.log.push(format!("random {players:?} local {local} style {style} epoch {epoch} size {size}"));
             [5.0, 6.0, 0.0]
@@ -912,6 +902,9 @@ mod tests {
             }
         }
         impl SewHost for Units {
+            fn localize(&mut self, job: &Localization) {
+                self.0.localize(job);
+            }
             fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3] {
                 self.0.random_map(players, local, style, epoch, size)
             }
@@ -1005,18 +998,18 @@ mod tests {
     }
 
     #[test]
-    fn text_actions_run_and_free_their_info() {
-        use crate::screens::editor_selt::{EE_SCREENS_SEW_TEXT_EXPORT, EE_SCREENS_SEW_TEXT_IMPORT};
-        for (kind, import) in [(EE_SCREENS_SEW_TEXT_EXPORT, 0), (EE_SCREENS_SEW_TEXT_IMPORT, 1)] {
+    fn text_actions_own_the_filename_and_run_only_when_dispatched() {
+        for job in
+            [Localization::Export(b"a.lcl".to_vec()), Localization::Import { file: b"b.lcl".to_vec(), validate: true }]
+        {
             let mut h = Rec::new();
-            let mut a = make(&mut h, kind, 0x66, 1, 0, 0, 0);
-            assert_eq!(a.kind, SewKind::Text { info: 0x66, import: import != 0 });
-            a.run(&mut h);
-            a.free(&mut h);
-            // not posted when made; the run on the info, then the info freed
-            assert_eq!(h.log.len(), 2);
-            assert_eq!(h.log[0], format!("5000 p102 [{import}, 0, 0, 0, 0] [0.0, 0.0, 0.0]"));
-            assert!(h.log[1].starts_with("5001 p102"));
+            let expected = format!("{job:?}");
+            let mut action = SewAction { owner: 0x100, kind: SewKind::Text(job) };
+            action.begin(&mut h);
+            assert!(h.log.is_empty());
+            action.run(&mut h);
+            action.free(&mut h);
+            assert_eq!(h.log, [expected]);
         }
     }
 

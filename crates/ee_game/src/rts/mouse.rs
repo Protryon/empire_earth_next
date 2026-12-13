@@ -82,17 +82,26 @@ impl ee_base::shim::ShimFromFake for EeRtsVideoMode {
     }
 }
 
+/// A single decoded PNG size or the original file error.
+pub struct PointerDimensions(pub Result<[u32; 2], i32>);
+
+#[cfg(test)]
+impl ee_base::shim::ShimFromFake for PointerDimensions {
+    fn from_fake(v: i64) -> Self {
+        // Fake pointer images are square. A nonpositive answer indicates a read failure.
+        Self(if v > 0 { Ok([v as u32; 2]) } else { Err(FAILED) })
+    }
+}
+
 ee_base::cpp_shims! {
     trait MouseCpp;
     fn fields(mouse: usize) -> *mut EeRtsMouseFields = crate::rts::ge_direct::mouse_fields;
-    fn position(mouse: usize) -> *mut Ge2DPoint = rust::position;
-    fn bounds(mouse: usize) -> *mut GeRectangle = rust::bounds;
     fn debug_out_long(format: *const c_char, value: i32) = crate::rts::ge_direct::debug_out_long;
     fn screen_mode(screen: usize) -> EeRtsVideoMode = crate::rts::ge_direct::screen_mode;
     fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> i32 = crate::rts::ge_direct::screen_create_surface;
     fn find_file(screen: usize, name: *const c_char, out: ShimOut<usize>) -> i32 = crate::rts::ge_direct::find_file;
     fn file_open_read(file: usize) -> i32 = crate::rts::ge_direct::file_open_read;
-    fn file_png_attributes(file: usize, width: ShimOut<u32>, height: ShimOut<u32>, depth: ShimOut<u32>) -> i32 = crate::rts::ge_direct::file_png_attributes;
+    fn file_png_dimensions(file: usize) -> PointerDimensions = crate::rts::ge_direct::file_png_dimensions;
     fn file_rewind(file: usize) -> i32 = crate::rts::ge_direct::file_rewind;
     fn file_close(file: usize) -> i32 = crate::rts::ge_direct::file_close;
     fn file_delete(file: usize) = crate::rts::ge_direct::file_delete;
@@ -106,19 +115,6 @@ ee_base::cpp_shims! {
     fn surf_pixel_height(surface: usize) -> u32 = crate::rts::ge_direct::surf_pixel_height;
     fn surf_dereference(surface: usize) = crate::screens::obj_direct::ref_release;
     fn surf_copy(from: usize, to: usize, source: *mut f32, destination: *mut f32) -> i32 = crate::rts::ge_direct::surf_copy;
-}
-
-/// Accessors for the shared position and bounds records.
-#[cfg(not(test))]
-mod rust {
-    use super::*;
-
-    pub fn position(mouse: usize) -> *mut Ge2DPoint {
-        core::ptr::from_mut(&mut mf(&mut ee_base::shim::ShimFfi, mouse).mPosition)
-    }
-    pub fn bounds(mouse: usize) -> *mut GeRectangle {
-        core::ptr::from_mut(&mut mf(&mut ee_base::shim::ShimFfi, mouse).mBounds)
-    }
 }
 
 const OK: i32 = 0;
@@ -242,6 +238,19 @@ fn pointer_pack(pack: &TexturePack, file: &core::ffi::CStr) -> Option<(std::ffi:
     Some((std::ffi::CString::new(path).ok()?, shift, pack.mip_levels_to_drop))
 }
 
+/// Leave the file ready for loading only after the header was decoded.
+/// The caller still closes the file on every path.
+fn read_pointer_size<C: MouseCpp>(c: &mut C, file: usize) -> (i32, [u32; 2]) {
+    let opened = c.file_open_read(file);
+    if opened != OK {
+        return (opened, [0; 2]);
+    }
+    match c.file_png_dimensions(file).0 {
+        Ok(size) => (c.file_rewind(file), size),
+        Err(error) => (error, [0; 2]),
+    }
+}
+
 /// `LoadPackPointer` (port): the texture pack's picture for `file` when the pack has one (its file is 32x32 << the
 /// pack's scale; held at its pixel size, halved for the pack's extra MIP drop, with 32x32 as its logical size), in
 /// `*slot` (the old one dereferenced); an error, and the slot untouched, otherwise.
@@ -259,15 +268,7 @@ pub fn load_pack_pointer<C: MouseCpp>(
     if c.find_file(screen, pack.as_ptr(), ShimOut::of(&mut found)) != OK || found == 0 {
         return NOT_FOUND;
     }
-    let (mut width, mut height, mut depth) = (0 as u32, 0 as u32, 0 as u32);
-    let mut result = c.file_open_read(found);
-    if result == OK {
-        result =
-            c.file_png_attributes(found, ShimOut::of(&mut width), ShimOut::of(&mut height), ShimOut::of(&mut depth));
-    }
-    if result == OK {
-        result = c.file_rewind(found);
-    }
+    let (mut result, [width, height]) = read_pointer_size(c, found);
     let size = base.width << (shift + drop);
     if result == OK && (width != size || height != size) {
         result = FAILED; // not a 32x32 pointer at the pack's scale
@@ -649,6 +650,20 @@ mod tests {
         pack.set(b"high", 2, 0);
         let long = std::ffi::CString::new(format!("Textures\\{}", "x".repeat(1024))).unwrap();
         assert_eq!(pointer_pack(&pack, &long).unwrap().0.as_bytes_with_nul().len(), 1024);
+    }
+
+    #[test]
+    fn pointer_image_read_stops_at_the_first_failure() {
+        let mut c = ShimFake::default();
+        c.answer("file_open_read", &[37, 0, 0, 0]);
+        c.answer("file_png_dimensions", &[0, 64, 128]);
+        c.answer("file_rewind", &[11, 0]);
+        assert_eq!(read_pointer_size(&mut c, 7), (37, [0; 2]));
+        assert_eq!(c.count("file_png_dimensions"), 0);
+        assert_eq!(read_pointer_size(&mut c, 7), (FAILED, [0; 2]));
+        assert_eq!(c.count("file_rewind"), 0);
+        assert_eq!(read_pointer_size(&mut c, 7), (11, [64; 2]));
+        assert_eq!(read_pointer_size(&mut c, 7), (OK, [128; 2]));
     }
 
     #[test]

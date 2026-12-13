@@ -3,7 +3,6 @@
 //! (`EEGraphicEffect`), the sound table's dump and unload and a one-shot play (`EESoundObject`), the music table's
 //! "New Music.txt" override and shared per-epoch songs.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -25,13 +24,7 @@ type P = usize;
 
 // ---- Rust-allocated EEGraphicObject, EEGraphicEffect, EEMusicObject
 
-/// `UReferenceCounter` (lle/UReferenceCounter.h): kind word + reference count.
-#[repr(C)]
-#[allow(non_snake_case)]
-pub struct EeRefCounter {
-    pub mRefKind: usize,
-    pub mReferenceCount: u32,
-}
+pub use ee_render::gfx::geffect_table::GraphicEffectRecord as EeGameGraphicEffect;
 
 /// Non-owning three-word view for the renderer and complex unit readers.
 #[repr(C)]
@@ -131,20 +124,6 @@ pub struct EeGameGraphicObject {
     pub mSounds2: [*mut c_void; 14],
 }
 
-/// `EEGraphicEffect` (ee/EEGraphicEffect.h): exact C++ layout, Rust-allocated.
-#[repr(C)]
-#[allow(non_snake_case)]
-pub struct EeGameGraphicEffect {
-    pub ref_count: EeRefCounter,
-    pub media_kind: usize,
-    pub fields: EeDataGraphicEffectFields,
-    pub mGraphicObject: *mut c_void,
-    pub mLinkedEffect1: *mut c_void,
-    pub mLinkedEffect2: *mut c_void,
-    pub mLinkedEffect3: *mut c_void,
-    pub mNumLoads: i32,
-}
-
 /// A song shared by the epoch catalog and the music thread. The media kind
 /// stays first so an EEMedia handle also identifies this song.
 #[repr(C)]
@@ -198,7 +177,7 @@ fn graphic_delete(object: P) {
     if object == 0 {
         return;
     }
-    if table::media_count(object) != 0 {
+    if graphic_obj(object).usage.count() != 0 {
         graphic_obj(object).usage.set_count(1);
         graphic_unload_media(object);
     }
@@ -207,28 +186,10 @@ fn graphic_delete(object: P) {
     unsafe { drop(Box::from_raw(object as *mut GraphicAllocation)) };
 }
 
+/// The last reference may belong to a unit or a rendered effect after the
+/// database has already detached its table.
 fn effect_free(p: *mut c_void) {
-    if !p.is_null() {
-        // SAFETY: allocated by `effect_new`
-        drop(crate::gamecpp::take_boxed::<EeGameGraphicEffect>(p as usize));
-    }
-}
-
-fn effect_new(fields: EeDataGraphicEffectFields, media_index: u64) -> P {
-    // SAFETY: `effect_free` matches `EeGameGraphicEffect`
-    let kind = unsafe {
-        ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::GraphicEffect, effect_free)
-    };
-    Box::into_raw(Box::new(EeGameGraphicEffect {
-        ref_count: EeRefCounter { mRefKind: kind, mReferenceCount: 1 },
-        media_kind: EE_MEDIA_KIND_EFFECT,
-        fields,
-        mGraphicObject: media_get(media_index) as *mut c_void,
-        mLinkedEffect1: std::ptr::null_mut(),
-        mLinkedEffect2: std::ptr::null_mut(),
-        mLinkedEffect3: std::ptr::null_mut(),
-        mNumLoads: 0,
-    })) as P
+    table::release_effect(p as usize);
 }
 
 impl EeGameMusicObject {
@@ -639,7 +600,7 @@ pub fn dump_graphic_objects(file: P) {
     for i in 0..media().len() {
         let object = media().at(i) as P;
         if object != 0 {
-            let count = table::media_count(object) as i32;
+            let count = graphic_obj(object).usage.count() as i32;
             if count > 0 {
                 let name_ptr = graphic_obj(object).mFileName as usize;
                 let name = if name_ptr == 0 {
@@ -679,27 +640,13 @@ pub fn find_turret_part(object: P, model: Option<ModelHandle>, index: &mut u32) 
 
 // ---- EEGraphicEffect
 
-/// The follow-on effects of each effect by the table's indices (an index past the table links none).
-pub fn link_effects(effects: &[P], links: &[EeDataGraphicEffectLinks]) {
-    for (&effect, link) in effects.iter().zip(links) {
-        if effect == 0 {
-            continue;
-        }
-        let eff: &mut EeGameGraphicEffect = crate::gamecpp::records::at_head_mut(effect, 0);
-        let at = |idx: u32| effects.get(idx as usize).copied().unwrap_or(0) as *mut c_void;
-        eff.mLinkedEffect1 = at(link.linked[0]);
-        eff.mLinkedEffect2 = at(link.linked[1]);
-        eff.mLinkedEffect3 = at(link.linked[2]);
-    }
-}
-
 /// `DumpIDs`: each effect used without being preloaded (its recorded id read as a table index, as the original).
 pub fn dump_effect_ids(file: P) {
     let ids = table::ee_gfx_geffect_ids();
     print(file, b"\n\nMEDIA DUMP OF ALL GRAPHIC EFFECTS THAT WERE NOT LOADED CORRECTLY\n\n");
     for id in ids {
-        let effect = table::ee_gfx_geffect_get(id) as P;
-        let id = GraphicEffect(effect).fields().mID as i32;
+        let Some(fields) = table::geffect_fields(id) else { continue };
+        let id = fields.mID as i32;
         print(
             file,
             format!(
@@ -711,15 +658,16 @@ pub fn dump_effect_ids(file: P) {
     }
 }
 
-/// `EEGraphicEffect::UnloadTable`: every effect in the table dereferenced, the table emptied.
-pub fn unload_effects() {
-    for i in 0..table::ee_gfx_geffect_count() {
-        let effect = table::ee_gfx_geffect_get(i) as P;
+fn release_effect_rows(rows: Vec<usize>) {
+    for effect in rows {
         if effect != 0 {
             crate::screens::obj_direct::ref_release(effect);
         }
     }
-    table::ee_gfx_geffect_table_set(&[]);
+}
+
+pub fn unload_effects() {
+    release_effect_rows(table::take_effects());
 }
 
 /// `GetMedia`: the effect's graphic, else a random one of its kind (`kind_count`, `kind_at`: the kind's table).
@@ -963,29 +911,29 @@ pub fn load_graphic_objects(file: P) -> i32 {
 
 /// `EEGraphicEffect::LoadTable`: the effects (rows that are not effects stay NULL), their follow-on links, the table.
 pub fn load_effects(file: P) -> i32 {
-    let effects: RefCell<Vec<P>> = RefCell::new(Vec::new());
-    let links: RefCell<Vec<EeDataGraphicEffectLinks>> = RefCell::new(Vec::new());
+    let mut rows = Vec::new();
     let result = read_table(
         file,
         ee_data::tables::ee_data_graphic_effect_record_size(),
-        |count| {
-            effects.borrow_mut().resize(count as usize, 0);
-            links.borrow_mut().resize(count as usize, EeDataGraphicEffectLinks::default());
-            true
-        },
+        |_| true,
         |_, _| {},
-        |index, record, ()| {
+        |_, record, ()| {
             let mut fields = EeDataGraphicEffectFields::default();
-            let mut links = links.borrow_mut();
-            let link = &mut links[index as usize];
-            let is_effect = ee_data::tables::ee_data_graphic_effect_from_record(record, &mut fields, link);
-            let effect = if is_effect { effect_new(fields, link.media as u64) } else { 0 };
-            effects.borrow_mut()[index as usize] = effect;
+            let mut link = EeDataGraphicEffectLinks::default();
+            let is_effect = ee_data::tables::ee_data_graphic_effect_from_record(record, &mut fields, &mut link);
+            rows.push(is_effect.then(|| table::EffectRow {
+                fields,
+                object: media_get(link.media as u64),
+                linked: link.linked,
+            }));
         },
     );
-    let effects = effects.into_inner();
-    link_effects(&effects, &links.into_inner());
-    table::ee_gfx_geffect_table_set(&effects);
+    // SAFETY: the renderer owns the registered graphic effect records, with
+    // the UReferenceCounter prefix. Only its last release removes a record.
+    let kind = unsafe {
+        ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::GraphicEffect, effect_free)
+    };
+    release_effect_rows(table::replace_effects(rows, kind, EE_MEDIA_KIND_EFFECT));
     result
 }
 
@@ -1175,6 +1123,15 @@ pub(crate) fn sound_set_volume(sound: usize, volume: f32) {
     }
 }
 
+/// Copy the aim point while the graphic is registered and its model is loaded.
+pub(crate) fn graphic_default_point(object: usize) -> Option<ee_base::math::types::Ge3DPoint> {
+    if !media().contains(object as u64) {
+        return None;
+    }
+    let graphic = graphic_obj(object);
+    graphic.mModel.map(|_| graphic.mDefaultPoint)
+}
+
 /// Look up the sound of one animation without exposing the graphic's storage.
 pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> usize {
     if !media().contains(model as u64) {
@@ -1190,66 +1147,52 @@ pub(crate) fn sound_sample_id(sound: usize) -> u32 {
     sound_obj(sound).members.mSampleID
 }
 
-pub(crate) fn media_load_inner(media: P, load: bool) -> i32 {
-    use core::mem::offset_of;
-    let media_ptr = media as *mut c_void;
-    let kind = *crate::gamecpp::records::ref_of(media as *const usize);
-    match kind {
-        EE_MEDIA_KIND_SOUND if load => sound_load_media(media),
-        EE_MEDIA_KIND_SOUND => sound_unload_media(media),
-        EE_MEDIA_KIND_GRAPHIC if load => graphic_load_media(media),
-        EE_MEDIA_KIND_GRAPHIC => graphic_unload_media(media),
-        EE_MEDIA_KIND_MUSIC => {
-            let song = catalog().songs.get(&media).cloned();
-            song.map_or(0, |song| if load { song.load() } else { song.unload() })
-        }
-        EE_MEDIA_KIND_EFFECT if load => {
-            effect_load(record_owner(media_ptr, offset_of!(EeGameGraphicEffect, fields) as u64), false);
-            0
-        }
-        EE_MEDIA_KIND_EFFECT => {
-            effect_unload(record_owner(media_ptr, offset_of!(EeGameGraphicEffect, fields) as u64));
-            0
-        }
-        _ => 0,
+/// Identify legacy handles by their owners. Never dereference the kind word
+/// of a stale media pointer. The effect's media base follows its refcount.
+pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
+    if handle == 0 {
+        return 0;
     }
+    if media().contains(handle as u64) {
+        return if load { graphic_load_media(handle) } else { graphic_unload_media(handle) };
+    }
+    if sounds().contains(handle as u64) {
+        return if load { sound_load_media(handle) } else { sound_unload_media(handle) };
+    }
+    let song = catalog().songs.get(&handle).cloned();
+    if let Some(song) = song {
+        return if load { song.load() } else { song.unload() };
+    }
+    if let Some(effect) = handle.checked_sub(core::mem::offset_of!(EeGameGraphicEffect, media_kind)) {
+        if load {
+            effect_load(effect, false);
+        } else {
+            effect_unload(effect);
+        }
+    }
+    0
 }
 
-/// # Safety
-/// `media` is a live `EEMedia` of a registered kind.
-pub unsafe fn ee_media_load(media: *mut c_void, load: bool) -> i32 {
-    media_load_inner(media as P, load)
-}
+const GEFFECT_HOST: table::EeGfxGeffectHost = table::EeGfxGeffectHost {
+    media_count: |object| media().contains(object as u64).then(|| graphic_obj(object).usage.count()),
+    media_load: |object| {
+        if media().contains(object as u64) {
+            graphic_load_media(object);
+        }
+    },
+    media_unload: |object| {
+        if media().contains(object as u64) {
+            graphic_unload_media(object);
+        }
+    },
+};
 
-/// The object whose `EEMedia` base is `media`, that base being just before its record at `record` (`EEMedia` is
-/// one pointer-sized word).
-fn record_owner(media: *mut c_void, record: u64) -> P {
-    media as P + std::mem::size_of::<usize>() - record as usize
-}
-
-fn geffect_media_load(media: *mut c_void) {
-    media_load_inner(media as P, true);
-}
-
-fn geffect_media_unload(media: *mut c_void) {
-    media_load_inner(media as P, false);
-}
-
-/// The graphics' loads for geffect_table.rs (by the media kind, as `EEGraphicObject::LoadMedia`/`UnloadMedia`).
-const GEFFECT_HOST: table::EeGfxGeffectHost =
-    table::EeGfxGeffectHost { media_load: geffect_media_load, media_unload: geffect_media_unload };
-
-/// `EEGraphicEffect::Load(on_demand)`: the effect's graphic (or every graphic of its kind) and its linked effects
-/// loaded; on demand, the effect recorded as not preloaded.
 pub fn effect_load(effect: P, on_demand: bool) {
-    // SAFETY: a live effect; the host lives as long as the program
-    unsafe { table::ee_gfx_geffect_load(effect as *mut c_void, on_demand, &GEFFECT_HOST) };
+    table::ee_gfx_geffect_load(effect, on_demand, &GEFFECT_HOST);
 }
 
-/// `EEGraphicEffect::Unload()`: the effect's graphic (or every graphic of its kind) and its linked effects unloaded.
 pub fn effect_unload(effect: P) {
-    // SAFETY: as effect_load
-    unsafe { table::ee_gfx_geffect_unload(effect as *mut c_void, &GEFFECT_HOST) };
+    table::ee_gfx_geffect_unload(effect, &GEFFECT_HOST);
 }
 
 #[cfg(test)]
@@ -1330,14 +1273,11 @@ mod tests {
     }
 
     #[test]
-    fn effects_without_entries_link_nothing() {
-        // no effect in the table: no C++ call
-        let links = [
-            EeDataGraphicEffectLinks { media: 0, linked: [0, 1, 2] },
-            EeDataGraphicEffectLinks { media: 0, linked: [5, 5, 5] },
-        ];
-        link_effects(&[0, 0], &links);
-        link_effects(&[], &[]);
+    fn stale_media_handles_do_not_read_unallocated_kind_words() {
+        for handle in [0, 1, usize::MAX] {
+            assert_eq!(media_load_inner(handle, true), 0);
+            assert_eq!(media_load_inner(handle, false), 0);
+        }
     }
 
     /// A table file in memory: count followed by optional lead strings and records.
@@ -1419,6 +1359,7 @@ mod tests {
     #[test]
     fn empty_debug_selections_do_not_touch_records() {
         assert_eq!(graphic_sound(0, true, 13), 0);
+        assert!(graphic_default_point(0).is_none());
         sound_set_volume(0, 0.5);
     }
 

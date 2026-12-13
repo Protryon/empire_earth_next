@@ -5,8 +5,8 @@
 use core::ffi::{c_char, c_void, CStr};
 use core::ptr::addr_of;
 
-use ee_base::fs::archive_obj::EeFsArchiveObj;
-use ee_base::fs::cppobj::ee_fs_arch_find_file;
+use crate::screens::file_archive;
+use ee_base::fs::cppobj::archive_find_file;
 use ee_base::fs::path_obj::EeFsPath;
 use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
 use ee_base::fs::{status, CppFile};
@@ -231,20 +231,10 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::SpecRemove => CppFile(p as *mut _).delete() as i64,
-            O::ArchiveNew => {
-                let mut arch = Box::new(EeFsArchiveObj {
-                    archive_file: TempSpec::startup().into_inner(),
-                    table: core::ptr::null_mut(),
-                    mapping: core::ptr::null_mut(),
-                    view: core::ptr::null(),
-                    view_length: 0,
-                });
-                arch.init_file(&*(p as *const EeFsSpec));
-                Box::into_raw(arch) as usize as i64
-            }
-            O::ArchiveOpen => (*(p as *mut EeFsArchiveObj)).open() as i64,
+            O::ArchiveNew => file_archive::create(Some(CppFile(p as *mut _).as_file().as_spec())) as i64,
+            O::ArchiveOpen => fs_direct::cem_archive_open(p),
             O::ArchiveClose => {
-                (*(p as *mut EeFsArchiveObj)).close();
+                fs_direct::cem_archive_close(p);
                 0
             }
             O::ArchiveDelete => {
@@ -252,21 +242,22 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::ArchiveSetTag => {
-                (*(p as *mut EeFsArchiveObj)).set_tag(cbytes(a[0]), cbytes(a[1]));
+                file_archive::with(p, |archive| archive.set_tag(cbytes(a[0]), cbytes(a[1])));
                 status::OK as i64
             }
             O::ArchiveFindFile => {
                 let name = temp_ustr(a[0]);
-                ee_fs_arch_find_file(p as *mut EeFsArchiveObj, &name.0, a[1] as usize as *mut *mut c_void) as i64
+                let out = &mut *(a[1] as usize as *mut usize);
+                let mut file = *out as *mut c_void;
+                let result = file_archive::with(p, |archive| archive_find_file(archive, &name.0, &mut file));
+                *out = file as usize;
+                i64::from(result)
             }
             O::ArchiveCreate => {
                 let list = &*(a[1] as usize as *const Vec<TempUStr>);
                 let raw: Vec<EeFsString> = list.iter().map(|s| EeFsString { rec: s.0.rec }).collect();
-                (*(p as *mut EeFsArchiveObj)).create_list(
-                    &*core::ptr::with_exposed_provenance::<EeFsSpec>(a[0] as usize),
-                    &raw,
-                    0x1000,
-                ) as i64
+                let root = CppFile(a[0] as usize as *mut c_void);
+                file_archive::with(p, |archive| i64::from(archive.create_list(root.as_file().as_spec(), &raw, 0x1000)))
             }
             O::MemoryCopy => CppFile(p as *mut _).as_file_mut().copy(
                 CStr::from_ptr(core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)),
@@ -331,13 +322,13 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 let path = &*path_of(g::get!(gDataPath) as usize);
                 (path.has_file_bytes(cbytes(a[0])) == 0) as i64
             }
-            O::ArchiveGetTagInto => match (*(p as *const EeFsArchiveObj)).get_tag(cbytes(a[0])) {
+            O::ArchiveGetTagInto => file_archive::with(p, |archive| match archive.get_tag(cbytes(a[0])) {
                 Some(value) => {
                     wstr::obj_mut(a[1] as usize).assign_bytes(value);
                     status::OK as i64
                 }
                 None => status::NOT_FOUND as i64,
-            },
+            }),
             O::LineNew => {
                 let obj = Box::new(EeUStringObj::from_bytes(cbytes(a[0])));
                 Box::into_raw(obj) as usize as i64
@@ -465,11 +456,12 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 0
             }
             O::HeaderListMedia => {
-                let src = crate::gamecpp::persist_parts::hdr_media(p) as *const [EeUWideStringObj; 7];
                 let mut copy = EESMMediaStrings::new();
-                for (k, s) in (*src).iter().enumerate() {
-                    copy.string(k).assign_bytes(s.bytes());
-                }
+                crate::gamecpp::persist_parts::hdr_media(p, |src| {
+                    for (k, s) in src.iter().enumerate() {
+                        copy.string(k).assign_bytes(s.bytes());
+                    }
+                });
                 let dir = wstr::WStr::from_text(cbytes(a[0]));
                 let ok = ee_sim::scenario::entry::ee_scenario_en_media_files(
                     &mut copy,

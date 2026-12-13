@@ -508,12 +508,9 @@ impl EeDx7Rasterizer {
         raster::begin_scene(&mut RawGx, &mut RawHost, rs(p).device_of(screen))
     }
 
-    /// `EndScene`.
-    ///
-    /// # Safety
-    /// As `begin_scene`.
-    pub unsafe fn end_scene(p: *mut Self, screen: u32) -> i32 {
-        raster::end_scene(&mut RawGx, &mut RawHost, rs(p).device_of(screen))
+    /// Finish the active scene on this screen's device.
+    pub fn end_scene(&self, screen: u32) -> i32 {
+        raster::end_scene(&mut RawGx, &mut RawHost, self.device_of(screen))
     }
 
     /// `Clear`.

@@ -56,6 +56,11 @@ pub(crate) const RECORD_AT: usize = (FAST_ID_AT + 2 + 7) & !7;
 /// `EEMRecord::mString`'s offset.
 pub(crate) const STRING_AT: usize = RECORD_AT + MR_RECORD_BYTES;
 
+/// Snapshot the message's fixed payload before order logging enters world callbacks.
+pub(crate) fn fixed_fields(m: P) -> [u8; ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES] {
+    with_record(m, |r| r.record)
+}
+
 pub(crate) fn record(m: P) -> *mut u8 {
     (m + RECORD_AT) as *mut u8
 }

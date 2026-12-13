@@ -72,8 +72,7 @@ pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
 /// type, else 0.
 pub(crate) fn civh_variant_factor(kind: i64) -> f32 {
-    // SAFETY: the world's game variant record
-    let v = unsafe { &*crate::tech_tree::host::world_variant() };
+    let v = crate::tech_tree::host::world_variant();
     for i in 0..10 {
         if v.mSets[i] > 0 && ee_unit_sets_contains(v.mSets[i] as usize, kind as i32 as u32) {
             return v.mFactors[i];

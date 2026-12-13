@@ -149,19 +149,15 @@ pub(crate) fn fpu_set_rounding_mode(mode: u32) {
     ee_base::util::fp::ee_util_fp_set_rounding(mode);
 }
 
-fn game_window() -> *mut ee_render::ge::smallobj::EeGeWin {
-    // SAFETY: the global is the game window or NULL
-    unsafe { ee_render::ge::cppobj::plain(crate::gamecpp::globals::get!(gGameWindow) as usize) }
-}
-/// `gGameWindow->GetClientOrigin()` (the origin stored in the window).
+/// Refresh the stored client origin before a pointer update.
 pub(crate) fn game_window_client_origin() {
-    // SAFETY: the live game window
-    unsafe { ee_render::ge::smallobj::ee_ge_win_origin(game_window()) };
+    crate::gamecpp::app_direct_ops::window_client_origin();
 }
-/// `PlatWindowMinimize(gGameWindow->GetOSRepresentation())`.
 pub(crate) fn ui_minimize() {
-    // SAFETY: the live game window's platform window
-    unsafe { PlatWindowMinimize(ee_render::ge::smallobj::ee_ge_win_os(game_window()).cast()) };
+    let window = super::obj_direct::game_window_os(super::obj_direct::game_window());
+    if window != 0 {
+        PlatWindowMinimize(core::ptr::with_exposed_provenance_mut(window));
+    }
 }
 pub(crate) fn ui_mute(muted: bool) {
     ee_audio::mixer::ffi::SPIMSetMuted(muted);
@@ -212,17 +208,6 @@ pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
 
 fn rec_form(rec: &FormCallHead) -> *mut c_void {
     rec.o.mForm
-}
-/// A `GEFont*`'s Rust font.
-fn font(f: usize) -> *const ee_render::ge::smallobj::EeGeFont {
-    // SAFETY: a live GEFont (the reference count's head, then its Rust font)
-    unsafe { ee_render::ge::cppobj::counted::<ee_render::ge::smallobj::EeGeFont>(f) }
-}
-/// `gFontTahoma16->GetHeight()`.
-pub(crate) fn dlg_font16_height() -> f32 {
-    let f = font(crate::gamecpp::globals::get!(gFontTahoma16) as usize);
-    // SAFETY: the live font
-    unsafe { ee_render::ge::smallobj::ee_ge_font_value(f, ee_render::ge::smallobj::EeGeFontValue::Height) as f32 }
 }
 pub(crate) fn mf_tooltip_shadow(rec: &FormCallHead) -> bool {
     super::world_form::get(rec_form(rec)).is_some_and(|form| form.tooltip_shadow())

@@ -44,7 +44,9 @@ mod stubs {
     pub(crate) fn screen_current_mode(_: u32, _: *mut c_void) {}
     pub(crate) fn screen_mode(_: u32, _: u32, _: *mut c_void) {}
     pub(crate) fn screen_desktop_rect(_: *mut f32) {}
-    pub(crate) fn window_client_origin(_: *mut c_void) {}
+    pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
+        Default::default()
+    }
     pub(crate) fn new_music_manager() {}
     pub(crate) fn music_manager_delete() {}
     pub(crate) fn new_data_preloading() {}
@@ -55,8 +57,6 @@ mod stubs {
     pub(crate) fn w_create_influence_table(_: P, _: P) {}
     pub(crate) fn st_delete_effects(_: P) {}
     pub(crate) fn w_set_effect_manager(_: P, _: P) {}
-    pub(crate) fn campaign_progress_delete(_: P) {}
-    pub(crate) fn campaign_restore_civilization(_: P, _: P) {}
     pub(crate) fn tech_apply_saved(_: P) {}
     pub(crate) fn minimap_delete() {}
     pub(crate) fn pref_set_rasterizer_name() {}
@@ -85,8 +85,8 @@ mod stubs {
         0
     }
     pub(crate) fn delete_game_window() {}
-    pub(crate) fn font_create(_: P, _: bool, _: i64) -> P {
-        0
+    pub(crate) fn font_create(_: &ee_base::ustring::EeUStringObj, _: bool, _: i64) -> (*mut c_void, i32) {
+        (core::ptr::null_mut(), 0)
     }
     pub(crate) fn st_delete_map(_: P) {}
     pub(crate) fn new_graphics() {}
@@ -97,7 +97,6 @@ mod imp {
     use core::ffi::c_void;
     use core::ptr::addr_of;
 
-    use ee_base::fs::archive_obj::EeFsArchiveObj;
     use ee_base::fs::path_obj::EeFsPath;
     use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
     use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj, EeUWideStringObj};
@@ -188,11 +187,10 @@ mod imp {
         PlAddPendingUnits(P, bool, bool),
         MousePointerPostSurface,
         MouseSetWindowBounds,
-        GfxEffectsSortMedia,
         ScreenCurrentMode(u32, *mut c_void),
         ScreenMode(u32, u32, *mut c_void),
         ScreenDesktopRect(*mut f32),
-        WindowClientOrigin(*mut c_void),
+        WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         NewMusicManager,
         MusicManagerDelete,
         NewDataPreLoading,
@@ -203,8 +201,6 @@ mod imp {
         WCreateInfluenceTable(P, P),
         StDeleteEffects(P),
         WSetEffectManager(P, P),
-        CampaignProgressDelete(P),
-        CampaignRestoreCivilization(P, P),
         TechApplySaved(P),
         MiniMapDelete,
         PrefSetRasterizerName,
@@ -221,7 +217,6 @@ mod imp {
         DeleteTextureManager,
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
-        FontCreate(P, bool, i64),
         StDeleteMap(P),
         NewGraphics,
     }
@@ -281,7 +276,7 @@ mod imp {
                     ee_dx7sc_current_mode_index(screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32))) as i64
                 }
                 AppCmd::FsPathAddArchive(p, arch) => {
-                    (*path_of(p)).add_archive(&*cptr::<EeFsArchiveObj>(arch), true);
+                    crate::screens::file_archive::with(arch, |archive| (*path_of(p)).add_archive(archive, true));
                     0
                 }
                 AppCmd::DataArchivePresent => {
@@ -310,11 +305,6 @@ mod imp {
                     (*mouse).mBounds = ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h };
                     0
                 }
-                AppCmd::GfxEffectsSortMedia => {
-                    let media = ee_data::db_tables::media().snapshot();
-                    sys::ee_gfx_geffect_sort_media(&media);
-                    0
-                }
                 AppCmd::ScreenCurrentMode(sid, out) => {
                     let scr = super::super::rast::screen_dx7(super::super::rast::rast_on(sid).screen_object());
                     let mode = ee_render::dx7::scrobj::ee_dx7sc_current_mode(scr);
@@ -335,8 +325,10 @@ mod imp {
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
-                    let origin = *ee_render::ge::smallobj::ee_ge_win_origin(game_window_rust());
-                    *(out as *mut ee_base::math::types::Ge2DPoint) = origin;
+                    let window = game_window_rust();
+                    if !window.is_null() {
+                        *out = *ee_render::ge::smallobj::ee_ge_win_origin(window);
+                    }
                     0
                 }
                 AppCmd::NewMusicManager => {
@@ -417,22 +409,6 @@ mod imp {
                         ee_render::gfx::ffi_manager::ee_gfx_manager_free(*b);
                     }
                     rec::world(w).mEffectManager = ptr(mgr);
-                    0
-                }
-                AppCmd::CampaignProgressDelete(p) => {
-                    if p != 0 {
-                        let b = Box::from_raw(p as *mut *mut crate::campaign::EeCampaignProgress);
-                        crate::campaign::ee_campaign_progress_free(*b);
-                    }
-                    0
-                }
-                AppCmd::CampaignRestoreCivilization(prog_h, st_h) => {
-                    let prog = *(prog_h as *const *mut crate::campaign::EeCampaignProgress);
-                    let opts = rec::state_options_ptr(st_h);
-                    let camp = wstr::obj(opts.wrapping_add(gobj::OPT_CAMPAIGN_NAME)).string();
-                    let scen = wstr::obj(opts.wrapping_add(gobj::OPT_SCENARIO_NAME)).string();
-                    let csum = rec::state_options(st_h).mCampaignChecksum;
-                    crate::campaign::ee_campaign_progress_restore(prog, c"default".as_ptr(), camp, scen, csum);
                     0
                 }
                 AppCmd::TechApplySaved(p) => {
@@ -578,11 +554,6 @@ mod imp {
                     ee_render::ge::game_hosts::ge_win_delete(win);
                     0
                 }
-                AppCmd::FontCreate(name_h, bold, size) => {
-                    // GEFont copies this UString. Its initial reference belongs to the game
-                    // global until graphics shutdown, independent of the UI table's cache.
-                    ee_render::ge::cppobj::made::font_make(cptr(name_h), size as u32, u32::from(bold), 2) as i64
-                }
                 AppCmd::StDeleteMap(p) => {
                     super::super::map_more::map_delete(ptr(p));
                     0
@@ -649,7 +620,15 @@ mod imp {
         exec(AppCmd::MouseSetWindowBounds);
     }
     pub(crate) fn gfx_effects_sort_media() {
-        exec(AppCmd::GfxEffectsSortMedia);
+        let rows: Vec<_> = ee_data::db_tables::media()
+            .snapshot()
+            .into_iter()
+            .map(|p| {
+                let kind = crate::preload_media::graphic_object_fields_by_handle(p as u64).map(|fields| fields.mKind);
+                (p as usize, kind)
+            })
+            .collect();
+        sys::ee_gfx_geffect_sort_media(&rows);
     }
     pub(crate) fn screen_current_mode(sid: u32, out: *mut c_void) {
         exec(AppCmd::ScreenCurrentMode(sid, out));
@@ -660,8 +639,10 @@ mod imp {
     pub(crate) fn screen_desktop_rect(out: *mut f32) {
         exec(AppCmd::ScreenDesktopRect(out));
     }
-    pub(crate) fn window_client_origin(out: *mut c_void) {
-        exec(AppCmd::WindowClientOrigin(out));
+    pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
+        let mut origin = ee_base::math::types::Ge2DPoint::default();
+        exec(AppCmd::WindowClientOrigin(&mut origin));
+        origin
     }
     pub(crate) fn new_music_manager() {
         exec(AppCmd::NewMusicManager);
@@ -692,12 +673,6 @@ mod imp {
     }
     pub(crate) fn w_set_effect_manager(w: P, mgr: P) {
         exec(AppCmd::WSetEffectManager(w, mgr));
-    }
-    pub(crate) fn campaign_progress_delete(p: P) {
-        exec(AppCmd::CampaignProgressDelete(p));
-    }
-    pub(crate) fn campaign_restore_civilization(prog: P, st: P) {
-        exec(AppCmd::CampaignRestoreCivilization(prog, st));
     }
     pub(crate) fn tech_apply_saved(p: P) {
         exec(AppCmd::TechApplySaved(p));
@@ -747,8 +722,17 @@ mod imp {
     pub(crate) fn delete_game_window() {
         exec(AppCmd::DeleteGameWindow);
     }
-    pub(crate) fn font_create(name: P, bold: bool, size: i64) -> P {
-        exec(AppCmd::FontCreate(name, bold, size)) as P
+    /// Measure before the initial reference transfers to a global font slot.
+    pub(crate) fn font_create(name: &EeUStringObj, bold: bool, size: i64) -> (*mut c_void, i32) {
+        use ee_render::ge::smallobj::{ee_ge_font_value, EeGeFont, EeGeFontValue};
+        // SAFETY: GEFont copies the borrowed UString during construction. The
+        // newly allocated counted object owns this Rust font throughout measurement.
+        unsafe {
+            let font = cppobj::made::font_make(core::ptr::from_ref(name).cast(), size as u32, u32::from(bold), 2);
+            let record = cppobj::counted::<EeGeFont>(font as usize);
+            let height = if record.is_null() { 0 } else { ee_ge_font_value(record, EeGeFontValue::Height) };
+            (font, height)
+        }
     }
     pub(crate) fn st_delete_map(p: P) {
         exec(AppCmd::StDeleteMap(p));

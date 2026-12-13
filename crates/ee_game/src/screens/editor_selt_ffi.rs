@@ -1,5 +1,4 @@
-//! `extern "C"` for the load thread and the text actions (`editor_selt.rs`): the C++ members forward here; the
-//! statements go to `ee_screenscpp_seltx` (`Scenario Editor/EESELoadThread.cpp`), the `_R_` ones are answered here.
+//! Connect the editor load thread to the game world and dispatch owned localization jobs.
 
 use core::ffi::c_void;
 
@@ -32,26 +31,32 @@ impl Drop for WorldWriteIfUnlocked {
     }
 }
 
-/// One statement: the `_R_` ones here, the others the C++'s.
+/// Dispatch one synchronous operation while its borrowed inputs and outputs are live.
 fn statement(op: u32, p: [usize; 2], a: [i64; 2], mut transfer: Transfer<'_>) -> i64 {
     use ee_base::util::fp;
     match op {
-        EE_SCREENS_SELTX_CLASS_NAME_ID | EE_SCREENS_SELTX_CLASS_TYPE => {
-            let _world = crate::gamecpp::WorldReadGuard::acquire();
-            if p[1] == 0 {
+        EE_SCREENS_SELTX_TERRAIN => {
+            let Transfer::Terrain(media) = transfer else { return 0 };
+            let Some((terrain, name_id, classes)) = crate::gamecpp::db_media::editor_terrain_media(a[0] as i32) else {
                 return 0;
-            }
-            let class = crate::gamecpp::records::uc_mut(p[1]);
-            if op == EE_SCREENS_SELTX_CLASS_NAME_ID {
-                class.mNameStringID as i64
-            } else {
-                class.mUnitType as i64
-            }
+            };
+            *media = TerrainMedia { name_id, classes };
+            terrain as i64
         }
-        // `gUnitClassTable[a0]`
         EE_SCREENS_SELTX_CLASS => {
             let _world = crate::gamecpp::WorldReadGuard::acquire();
-            crate::gamecpp::records::uc_at(a[0] as usize) as i64
+            i64::from(
+                crate::gamecpp::records::with_class_at(a[0] as usize, |class| {
+                    if let Transfer::Class(out) = transfer {
+                        *out = PlacementClass {
+                            name_id: class.fields().get().mNameStringID as i64,
+                            unit_type: class.unit_type() as i64,
+                            land_building: is_land_building(class.category() as u32),
+                        };
+                    }
+                })
+                .is_some(),
+            )
         }
         EE_SCREENS_SELTX_R_FP_IS53 => (fp::ee_util_fp_precision() == FP_PRECISION53) as i64,
         EE_SCREENS_SELTX_R_FP_SET53 => {
@@ -81,18 +86,16 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], mut transfer: Transfer<'_>) ->
             *out = super::editor_instructions_ffi::draft(p[0]).localization.clone();
             out.len() as i64
         }
-        // the text actions' payload (EeScreensSeltInfo, once the actions' members and EESEImportInfo)
-        EE_SCREENS_SELTX_EXPORT_FILE | EE_SCREENS_SELTX_IMPORT_FILE => unsafe { info_at(p[0]) }.spec as i64,
-        EE_SCREENS_SELTX_IMPORT_VALIDATE => unsafe { info_at(p[0]) }.validate as i64,
-        EE_SCREENS_SELTX_INFO_NEW => info_new(p[1], a[0] != 0) as i64,
-        EE_SCREENS_SELTX_INFO_DELETE => {
-            seia_info_free(p[1] as *mut c_void);
+        EE_SCREENS_SELTX_LOCALIZATION => {
+            use super::dialog::request::{Answer, Request};
+            let Transfer::Localization(job, prompt) = transfer else { return 0 };
+            if let Some(text) = prompt {
+                let request = Request::new(text.to_vec(), [Some(Answer::Localization(job)), None]);
+                super::dialog_inputs_ffi::show(super::dialog::EE_SCREENS_DIALOG_QUESTION, request, false);
+            } else {
+                post_localization(job);
+            }
             0
-        }
-        EE_SCREENS_SELTX_POST_EXPORT => post_text(EE_SCREENS_SEW_TEXT_EXPORT, info_new(p[1], false)),
-        EE_SCREENS_SELTX_POST_IMPORT => {
-            let info = unsafe { info_at(p[1]) };
-            post_text(EE_SCREENS_SEW_TEXT_IMPORT, info_new(info.spec, info.validate))
         }
         EE_SCREENS_SELTX_TEXT_VERSION => EE_SCREENS_SELT_TEXT_VERSION,
         // player p1's mTechnologies->Get(a0)->LoadMedia(p1) / UnloadMedia(p1) (the tree is Rust's: tech_tree objects.rs)
@@ -159,7 +162,6 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     /// cbindgen:ignore
     mod sys {
 
-        pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
         pub(crate) use crate::rts::units::ffi::ee_rts_eeplayer_release_pending_units;
         pub(crate) use crate::rts::units::ffi::ee_rts_player_remove_killed_units;
         pub(crate) use crate::rts::world::ffi::ee_rts_world_flush_queued_placements;
@@ -269,42 +271,20 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         EE_SCREENS_SELTX_SPEC_DIRECTORY => {
             h(O::FileSpecSetStartupData, p[1] as _, &[0]);
         }
-        EE_SCREENS_SELTX_POST_TEXT_ACTION => {
-            let action = sys::ee_screenscpp_sea_new(a[0] as u32, player, [0i32; 4]);
-            crate::screens::actions_ffi::ee_screens_actions_post(action);
-        }
         _ => return None,
     }
     Some(0)
 }
 
-/// The payload behind a text action's or an import question's handle.
-///
-/// # Safety
-/// `info` comes from `info_new` and is live.
-unsafe fn info_at(info: usize) -> EeScreensSeltInfo {
-    unsafe { *(info as *const EeScreensSeltInfo) }
-}
-
-/// A payload with its own copy of the spec `spec` (the original's `FSFileSpec` copy into the action or the info).
-fn info_new(spec: usize, validate: bool) -> usize {
-    let spec = crate::screens::editor_more_direct::seltx(EE_SCREENS_SELTX_SPEC_COPY, [0, spec], [0; 2], Transfer::None)
-        .unwrap_or(0) as usize;
-    Box::into_raw(Box::new(EeScreensSeltInfo { spec, validate })) as usize
-}
-
-/// The text action of `kind` on `info` posted to the user interface.
-fn post_text(kind: u32, info: usize) -> i64 {
-    // (Rust's own statement: the C++ host has had no case for it since scenario/RTS round 6, when a direct call here
-    // left the action unposted)
-    world(EE_SCREENS_SELTX_POST_TEXT_ACTION, [0, info], [kind as i64, 0]).unwrap_or(0)
-}
-
-/// A payload freed with its spec (the action's destructor, the import question's answer).
-pub fn seia_info_free(info: *mut c_void) {
-    // SAFETY: `info` comes from `info_new` and is not used after
-    let info = unsafe { Box::from_raw(info as *mut EeScreensSeltInfo) };
-    crate::screens::fs_direct::spec_delete(info.spec);
+/// Post exactly once, either directly for a new file or on confirmation.
+pub(crate) fn post_localization(job: Localization) {
+    use super::editor_whole::{SewAction, SewActionRef, SewKind};
+    let action =
+        crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_EDITOR_WHOLE, |owner| {
+            let sew = SewAction { owner: core::ptr::from_mut(owner) as usize, kind: SewKind::Text(job) };
+            owner.fields.mAction = Some(SewActionRef::from_action(sew));
+        });
+    super::actions_ffi::ee_screens_actions_post(action);
 }
 
 /// `EESELoadThread::EESELoadThread(editor, priority)`.
@@ -322,22 +302,8 @@ pub fn ee_screens_selt_main(thread: *mut c_void) -> u32 {
     main(&mut statement, thread as usize)
 }
 
-/// The text actions' `Virtual4` (`action` its [`EeScreensSeltInfo`]): the export (`import` false) or the import.
-pub fn ee_screens_seia_run(action: *mut c_void, import_text: bool) {
-    if import_text {
-        import(&mut statement, action as usize);
-    } else {
-        export(&mut statement, action as usize);
-    }
-}
-
-/// The questions' answers: `EESEExportTextAnswer(spec)` (`import` false) or `EESEImportTextAnswer(info)`.
-pub fn ee_screens_seia_answer(p: *mut c_void, import_text: bool) {
-    if import_text {
-        import_answer(&mut statement, p as usize);
-    } else {
-        export_answer(&mut statement, p as usize);
-    }
+pub(crate) fn run_localization(job: &Localization) {
+    job.run(&mut statement);
 }
 
 pub(crate) fn import_localization(form: usize) {

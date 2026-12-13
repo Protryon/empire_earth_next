@@ -212,11 +212,15 @@ pub fn cx_fields(cx: P) -> *mut EeUnitsComplexUnitFields {
     at_head(cx, core::mem::offset_of!(Unit, complex))
 }
 
+/// Read a class only while its world guard is alive.
+pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::ClassView<'_>) -> R) -> Option<R> {
+    let t = world_read();
+    ee_sim::world::view::ClassView::by_index(&t, k).map(read)
+}
+
 /// `gUnitClassTable[k]` (0 for an empty slot or past the table).
 pub fn uc_at(k: usize) -> P {
-    // SAFETY: a read of the table (a listed class is live while the world is)
-    let t = world_read();
-    ee_sim::world::view::ClassView::by_index(&t, k).map_or(0, |c| c.handle() as P)
+    with_class_at(k, |c| c.handle() as P).unwrap_or(0)
 }
 
 /// An `EEUnitClass`'s record.

@@ -271,9 +271,9 @@ fn load_game(thread: &EeTsThread, skip_game_media: bool, clear_world: bool) {
         }
     } else {
         crate::gamecpp::utilities::ee_gamecpp_exit_game();
-        crate::gamecpp::server_direct::error_display_at(
+        crate::gamecpp::server_direct::error_display(
             0,
-            error.0 as *const c_void,
+            &crate::gamecpp::wstr::bytes(error.0),
             null_mut(),
             Some(load_game_error_done),
             None,

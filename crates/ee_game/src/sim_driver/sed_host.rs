@@ -10,11 +10,8 @@ use std::ffi::{c_void, CStr, CString};
 pub enum EeSimDriverSed {
     // Preserve fixture operation numbers after retiring form, selection and load thread queries.
     TriggerStoring = 10,
-    /// `&mBuildWall`, `&mBuildGate` (an EESEUnit)
-    UnitBuildWall = 98,
-    UnitBuildGate,
-    // the actions and messages
-    SeaNew,
+    // The editor owns the placement records directly. Keep the remaining op numbers stable.
+    SeaNew = 100,
     PaintNew,
     PaintSetArea,
     PostAction,
@@ -162,8 +159,7 @@ pub use screens_sys::*;
 /// Direct Rust wrappers into `crate::screens::*` and `crate::rts::world` (replaces the old `extern "C"` block).
 #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 mod screens_sys {
-    #[cfg(not(test))]
-    use crate::screens::hud_ctl::Rec;
+    use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
     #[cfg(not(test))]
     use core::ffi::c_void;
 
@@ -178,12 +174,6 @@ mod screens_sys {
                 unreachable!("screens_sys is not called in unit tests")
             }
         }};
-    }
-
-    macro_rules! fwd_unsafe {
-        ($body:expr) => {
-            fwd!(unsafe { $body })
-        };
     }
 
     pub fn ee_screens_segr_tab(g: usize) -> usize {
@@ -471,21 +461,21 @@ mod screens_sys {
         let _ = (what, a, p, r);
         fwd!(crate::screens::editor_form_ffi::sefm_call(what, a, p, r))
     }
-    pub fn ee_screens_wall_build(wall: usize) {
+    pub fn ee_screens_wall_build(wall: &Placement<EeScreensBuildWallFields>) {
         let _ = wall;
-        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_wall_build(&Rec::new(wall as *mut _)))
+        fwd!(crate::screens::placement_ffi::ee_screens_wall_build(wall))
     }
-    pub fn ee_screens_wall_cancel(wall: usize) {
+    pub fn ee_screens_wall_cancel(wall: &Placement<EeScreensBuildWallFields>) {
         let _ = wall;
-        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_wall_cancel(&Rec::new(wall as *mut _)))
+        fwd!(crate::screens::placement_ffi::ee_screens_wall_cancel(wall))
     }
-    pub fn ee_screens_gate_build(gate: usize, x: f32, y: f32, direction: i32) {
+    pub fn ee_screens_gate_build(gate: &Placement<EeScreensBuildGateFields>, x: f32, y: f32, direction: i32) {
         let _ = (gate, x, y, direction);
-        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_gate_build(&Rec::new(gate as *mut _), x, y, direction))
+        fwd!(crate::screens::placement_ffi::ee_screens_gate_build(gate, x, y, direction))
     }
-    pub fn ee_screens_gate_cancel(gate: usize) {
+    pub fn ee_screens_gate_cancel(gate: &Placement<EeScreensBuildGateFields>) {
         let _ = gate;
-        fwd_unsafe!(crate::screens::placement_ffi::ee_screens_gate_cancel(&Rec::new(gate as *mut _)))
+        fwd!(crate::screens::placement_ffi::ee_screens_gate_cancel(gate))
     }
     pub fn ee_rts_world_flush_queued_placements(world: usize) {
         let _ = world;

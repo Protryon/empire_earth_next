@@ -31,6 +31,7 @@ pub mod editor_actions_host;
 pub mod game_actions_cpp_host;
 pub(crate) mod gameops_direct;
 mod gfxops_direct;
+pub(crate) use gfxops_direct::window_size as game_window_size;
 pub mod graphics;
 pub mod message;
 pub mod startup;
@@ -215,9 +216,7 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeGameCpp {
     // External-caller variants retained only for screens/ (and shared screens/ call sites).
-    CampaignDelete = 1,
-    CampaignNew,
-    CommDelete,
+    CommDelete = 3,
     CommDeleteDetached,
     DuDebugOut,
     EntryClientStartThreads,
@@ -291,7 +290,6 @@ pub(crate) fn unit_dereference(u: P) {
 enum HostCmd<'a> {
     ReleaseCounted(P),
     ReferenceCounted(P),
-    MediaLoad(P, bool),
     FwriteBytes(P, &'a [u8]),
     Fflush(P),
     UrandomGenerate(&'a mut ee_base::random::EeURandom, &'a mut f32),
@@ -324,7 +322,6 @@ enum HostCmd<'a> {
     PlatMessageShow(*const std::ffi::c_char, *const std::ffi::c_char, u32),
     TexpackSet(*const std::ffi::c_char, u32, u32),
     PlatConfigSetInt(*const std::ffi::c_char, *const std::ffi::c_char, i32),
-    CampaignLoad(P, P, P),
     UrandomInt(&'a mut ee_base::random::EeURandom, i32, i32),
     TechSumCosts(P, i32, i32, *mut i32),
     NewFullOptions(*const ee_sim::app::options_fields::EeAppOptionsFields, P),
@@ -357,9 +354,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             HostCmd::ReferenceCounted(p) => {
                 ee_base::util::refcount::reference(core::ptr::with_exposed_provenance_mut(p));
                 0
-            }
-            HostCmd::MediaLoad(p, load) => {
-                crate::preload_media::ee_media_load(core::ptr::with_exposed_provenance_mut(p), load) as isize
             }
             HostCmd::FwriteBytes(file, bytes) => {
                 libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), file as *mut libc::FILE);
@@ -494,15 +488,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 ee_base::plat_core::config::PlatConfigSetInt(sec, key, val);
                 0
             }
-            HostCmd::CampaignLoad(campaign, file_str, err) => {
-                let name = wstr::obj(file_str).string();
-                crate::campaign::ee_campaign_load(
-                    campaign as *mut std::ffi::c_void,
-                    name,
-                    err as *mut std::ffi::c_void,
-                    false,
-                ) as isize
-            }
             HostCmd::UrandomInt(rng, lo, hi) => ee_base::random::ee_urandom_generate_int(rng, lo, hi) as isize,
             HostCmd::TechSumCosts(tree, id, class, costs) => {
                 crate::tech_tree::load::ee_gamecpp_tech_sum_costs_captured(
@@ -578,7 +563,7 @@ pub(crate) fn plat_config_set_int(sec: *const std::ffi::c_char, key: *const std:
     exec_host(HostCmd::PlatConfigSetInt(sec, key, val));
 }
 pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
-    exec_host(HostCmd::CampaignLoad(campaign, file_str, err)) != 0
+    crate::campaign::campaign_load(campaign, &wstr::bytes(file_str), err, false)
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32) -> i32 {
     exec_host(HostCmd::UrandomInt(rng, lo, hi)) as i32
@@ -640,10 +625,7 @@ pub(crate) fn reference_counted(p: P) {
 
 /// Loads or unloads an `EEMedia` handle (`EEGraphicObject` / `EESoundObject` / etc.).
 pub(crate) fn media_load(p: P, load: bool) -> i32 {
-    if p == 0 {
-        return 0;
-    }
-    exec_host(HostCmd::MediaLoad(p, load)) as i32
+    crate::preload_media::media_load_inner(p, load)
 }
 
 /// Loads or unloads a sound object by sound-table index.
@@ -871,11 +853,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
     let a1 = a.get(1).copied().unwrap_or(0);
     let a2 = a.get(2).copied().unwrap_or(0);
     match op {
-        O::CampaignNew => campaign_new() as i64,
-        O::CampaignDelete => {
-            campaign_delete(p);
-            0
-        }
         O::CommDelete | O::EntryDeleteCommunicationsKeep => {
             comm_delete(false);
             0
@@ -1147,11 +1124,6 @@ pub(crate) fn delete_cheat_codes() {
             drop(take_boxed::<ee_sim::app::cheats::EeAppCheats>(*outer as P));
         }
     }
-}
-
-/// Allocates a new `EECampaignProgress` handle box.
-pub(crate) fn campaign_progress_new() -> P {
-    Box::into_raw(Box::new(crate::campaign::ee_campaign_progress_new())) as P
 }
 
 #[repr(C)]

@@ -203,10 +203,7 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
     );
     h.calls.clear();
     sew(&mut h, EE_SCREENS_SEW_OP_QUICK_SAVE, 77, &mut i, &mut f);
-    assert_eq!(
-        h.ops(),
-        [EE_SCREENS_SEAX_QUICK_SAVE_NOT_LOAD, EE_SCREENS_SEAX_QUICK_SAVE_WRITE, EE_SCREENS_SEAX_POST_ACTION]
-    );
+    assert_eq!(h.ops(), [EE_SCREENS_SEAX_QUICK_SAVE_WRITE, EE_SCREENS_SEAX_POST_ACTION]);
     assert!(h.calls.iter().all(|c| c.1 == 77));
     h.calls.clear();
     let mut i = [0, 4, 9, 0, 0, 0, 0, 0];
@@ -215,6 +212,7 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
     h.calls.clear();
     let mut i = [2, 0, 0, 0, 0, 0, 0, 0];
     sew(&mut h, EE_SCREENS_SEW_OP_MAP_DIMENSIONS, 0, &mut i, &mut f);
+    assert_eq!(h.calls[1], (EE_SCREENS_SEAX_OPTIONS_NEW, 0, 0, [2, 0, 0, 0, 0]));
     assert_eq!(&i[..2], &[160, 160]);
     assert_eq!(*h.ops().last().unwrap(), EE_SCREENS_SEAX_OPTIONS_DELETE);
     assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_POST, 0, &mut i, &mut f), None);
@@ -263,7 +261,7 @@ fn sew_players_pending_units_and_ghosts() {
 fn random_map_builds_the_players_and_reads_the_location() {
     let mut h = Rec::new(|op, a| {
         match op {
-            EE_SCREENS_SEAX_OPTIONS_NEW => return 5,
+            EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW => return 5,
             EE_SCREENS_SEAX_POINT_X => a.f[0] = 1.0,
             EE_SCREENS_SEAX_POINT_Y => a.f[0] = 2.0,
             EE_SCREENS_SEAX_POINT_Z => a.f[0] = 3.0,
@@ -275,9 +273,7 @@ fn random_map_builds_the_players_and_reads_the_location() {
     assert_eq!(
         h.calls,
         [
-            (EE_SCREENS_SEAX_OPTIONS_NEW, 0, 0, [0; 5]),
-            (EE_SCREENS_SEAX_OPTIONS_MAP_SIZE, 5, 0, [2, 0, 0, 0, 0]),
-            (EE_SCREENS_SEAX_OPTIONS_EPOCH, 5, 0, [3, 0, 0, 0, 0]),
+            (EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW, 0, 0, [2, 3, 0, 0, 0]),
             (EE_SCREENS_SEAX_PLAYERS_CLEAR, 0, 0, [0; 5]),
             (EE_SCREENS_SEAX_PLAYERS_PUSH, 0, 0, [2, 0, 0, 0, 0]),
             (EE_SCREENS_SEAX_PLAYERS_PUSH, 0, 0, [4, 0, 0, 0, 0]),
@@ -562,14 +558,12 @@ fn sep_unit_flags_airport_facing_and_move() {
 }
 
 #[test]
-fn seu_rotation_kill_unload_and_pick() {
+fn seu_rotation_kill_and_unload() {
     let mut h = Rec::new(|op, a| match op {
         EE_SCREENS_SEAX_T_YPR => {
             assert_eq!(a.f[0], 1.5);
             0
         }
-        EE_SCREENS_SEAX_IDS_COUNT => 2,
-        EE_SCREENS_SEAX_ID => 50 + a.i[0] as isize,
         _ => 0,
     });
     seu(&mut h, EE_SCREENS_SEU_ROTATE, 8, 0, 1.5);
@@ -586,7 +580,6 @@ fn seu_rotation_kill_unload_and_pick() {
     h.calls.clear();
     seu(&mut h, EE_SCREENS_SEU_LEAVE_AIR_TRAFFIC, 8, 0, 0.0);
     assert_eq!(h.ops(), [EE_SCREENS_SEAX_COMPLEX_ATC_AIRPORT]);
-    assert_eq!(pick(&mut h, 99, 4), [50, 51]);
     assert_eq!(seu(&mut h, EE_SCREENS_SEU_SELECT, 8, 0, 0.0), None);
 }
 
@@ -640,4 +633,37 @@ fn transform_statement_round_trips_each_row() {
     let mut expected = original;
     expected.m[3][2] = 82.0;
     assert_eq!(transform, expected);
+}
+
+#[test]
+fn preparing_a_quick_save_overrides_load_flags_but_keeps_the_payload() {
+    let mut fields = crate::screens::game_actions::EeScreensGaFields::zeroed(42);
+    fields.mIsLoad = true;
+    fields.mWriteToFile = false;
+    fields.mX = 23;
+    prepare_quick_save(&mut fields);
+    assert!(!fields.mIsLoad);
+    assert!(fields.mWriteToFile);
+    assert_eq!((fields.mKind, fields.mX), (42, 23));
+}
+
+#[test]
+fn record_statements_read_and_store_the_objects_records() {
+    let mut unit = ee_sim::world::unit::Unit::new(true);
+    let mut class = ee_sim::world::UnitClass::new();
+    class.fields.mUnitType = 77;
+    class.fields.mPitchesWithTerrain = true;
+    class.fields.mTileSize = 3;
+    unit.rts.mUnitID = 0xffff_fffe;
+    assert_eq!(class_member(EE_SCREENS_SEAX_CLASS_TYPE, &class), Some(77));
+    assert_eq!(class_member(EE_SCREENS_SEAX_GHOST_TYPE, &class), Some(77));
+    assert_eq!(class_member(EE_SCREENS_SEAX_GHOST_CLASS_TILE_SIZE, &class), Some(3));
+    assert_eq!(class_member(EE_SCREENS_SEAX_CLASS_PITCHES, &class), Some(1));
+    assert_eq!(unit_member(EE_SCREENS_SEAX_UNIT_ID, &unit), Some(-2));
+    set_unit_member(EE_SCREENS_SEAX_SET_FACING, &mut unit, 5);
+    set_unit_member(EE_SCREENS_SEAX_UNIT_SET_TILE_X, &mut unit, -3);
+    set_unit_member(EE_SCREENS_SEAX_UNIT_SET_TILE_Y, &mut unit, 8);
+    assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (-3, 8));
+    assert_eq!(unit_member(EE_SCREENS_SEAX_FACING, &unit), Some(5));
+    assert_eq!(unit_member(EE_SCREENS_SEAX_POST_ACTION, &unit), None);
 }

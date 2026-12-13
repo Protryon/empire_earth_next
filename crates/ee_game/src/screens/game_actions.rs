@@ -619,10 +619,10 @@ pub enum GaEditorCall {
     },
     /// `apply_lasso` of the message (an `EEMSelectUnits*`) over its rectangle.
     Lasso(usize),
-    /// `lasso_in_rectangle` for the action (an `EEAction*`) over the rectangle (a `GERectangle*`).
+    /// `lasso_in_rectangle` for the action (an `EEAction*`) over the screen rectangle.
     LassoInRectangle {
         action: usize,
-        rectangle: usize,
+        rectangle: ee_base::math::types::GeRectangle,
     },
     /// The paint's run, its area (left, top, right, bottom: 1 when queued) and its release.
     PaintRun(crate::screens::editor_actions::PaintRef),
@@ -922,7 +922,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
 
     /// The lasso's `SelectInRectangle` (a `GERectangle*`): the editor's deselects the selected units in it and posts
     /// itself; the game's does nothing.
-    pub fn select_in_rectangle(&mut self, rectangle: usize) {
+    pub fn select_in_rectangle(&mut self, rectangle: ee_base::math::types::GeRectangle) {
         if is_editor_lasso(self.get().mKind) {
             let action = self.op(EE_SCREENS_GA_OP_ACTION, 0, &[]) as usize;
             self.h.editor_call(GaEditorCall::LassoInRectangle { action, rectangle });

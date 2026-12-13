@@ -691,11 +691,6 @@ pub fn sc_dsu_has_sound() -> bool {
     slots::DEBUG_SOUND.get() != 0
 }
 
-/// `EEScratch<EECampaignFormManager*>(kScratchPgsCampaign) = EECampaignFormManager::Get()`.
-pub fn tp_pgs_campaign_get() {
-    slots::PGS_CAMPAIGN.set(crate::campaign::ee_campaign_form_manager() as usize)
-}
-
 /// `EEScratch<unsigned char>(kScratchCEMByte)`.
 pub fn cem_file_byte() -> u32 {
     u32::from(slots::CEM_BYTE.load(Ordering::Relaxed))
@@ -781,9 +776,9 @@ pub fn civ_builder_points() -> i32 {
 
 /// Release the manager borrow before the file lookup.
 pub fn campaign_update_checksum() {
-    let name = with_cfm(|m| m.mCampaignName.bytes().to_vec());
+    let name = with_cfm(|m| m.campaign_name.clone());
     let checksum = crate::campaign::campaign_checksum(&name);
-    with_cfm(|m| m.mChecksum = checksum);
+    with_cfm(|m| m.checksum = checksum);
 }
 
 pub fn rc_campaign_update_checksum() {
@@ -1275,58 +1270,37 @@ pub fn won_info_humans() -> u8 {
 
 // ---- the campaign form manager (LLE/UI round 11: its members read and written here, in place)
 
-/// `EECampaignFormManager` (Rust-made: form_managers.rs).
-use crate::screens::form_managers::EeScreensCampaignForm as CampaignManagerCxx;
-
-/// `EECampaignFormManager::Get()`.
-fn with_cfm<R>(f: impl FnOnce(&mut CampaignManagerCxx) -> R) -> R {
-    // SAFETY: the live manager (made and attached on first use; the form owns it)
-    f(unsafe { &mut *crate::iced_ui::campaign_form_manager() })
-}
-
-/// The post-game summary's campaign manager (`EEScratch<EECampaignFormManager*>(kScratchPgsCampaign)`).
-fn with_pgs_cfm<R>(f: impl FnOnce(&mut CampaignManagerCxx) -> R) -> R {
-    // SAFETY: the slot holds the live manager (tp_pgs_campaign_get set it)
-    f(unsafe { &mut *(slots::PGS_CAMPAIGN.get() as *mut CampaignManagerCxx) })
-}
+use crate::iced_ui::with_campaign_manager as with_cfm;
+use crate::screens::form_managers::CampaignManager;
 
 /// Fetch the handle before invoking a campaign operation that may reenter the UI.
 pub(super) fn active_campaign() -> usize {
-    with_cfm(|m| m.mCampaign as usize)
+    with_cfm(|m| m.campaign.0)
 }
 
-pub(super) fn summary_campaign() -> usize {
-    with_pgs_cfm(|m| m.mCampaign as usize)
-}
-
-/// `*to = *from` (two live `UWideString`s).
-fn wide_copy(to: *mut EeUWideString, from: *mut EeUWideString) {
-    EeUWideStringObj { rec: to }.assign(&EeUWideStringObj { rec: from });
-}
-
-/// The lobby options' `UWideString` member at `offset`.
-fn lobby_wide(offset: usize) -> *mut EeUWideString {
-    str_direct::wide_at((records::lobby_options_ptr() + offset) as *const c_void)
+/// Assign only after releasing the mailbox.
+fn set_lobby_text(offset: usize, text: &[u8]) {
+    crate::gamecpp::wstr::assign(records::lobby_options_ptr() + offset, text);
 }
 
 pub fn options_campaign_difficulty() {
-    records::lobby_options().mDifficulty = with_cfm(|m| m.mDifficultyLevel as u32);
+    records::lobby_options().mDifficulty = with_cfm(|m| m.difficulty as u32);
 }
 
 pub fn options_campaign_name() {
-    with_cfm(|m| wide_copy(lobby_wide(gobj::OPT_CAMPAIGN_NAME), m.mCampaignName.rec));
+    set_lobby_text(gobj::OPT_CAMPAIGN_NAME, &with_cfm(|m| m.campaign_name.clone()));
 }
 
 pub fn options_campaign_checksum() {
-    records::lobby_options().mCampaignChecksum = with_cfm(|m| m.mChecksum);
+    records::lobby_options().mCampaignChecksum = with_cfm(|m| m.checksum);
 }
 
 pub fn options_campaign_scenario() {
-    with_cfm(|m| wide_copy(lobby_wide(gobj::OPT_SCENARIO_NAME), m.mScenarioName.rec));
+    set_lobby_text(gobj::OPT_SCENARIO_NAME, &with_cfm(|m| m.scenario_name.clone()));
 }
 
 pub fn options_campaign_first_map() {
-    with_cfm(|m| wide_copy(lobby_wide(gobj::OPT_MAP_NAME), m.mFirstScenario.rec));
+    set_lobby_text(gobj::OPT_MAP_NAME, &with_cfm(|m| m.first_scenario.clone()));
 }
 
 pub fn campaign_background_image(out: EeScreensShimOut) {
@@ -1334,19 +1308,19 @@ pub fn campaign_background_image(out: EeScreensShimOut) {
 }
 
 pub fn campaign_set_difficulty(level: i32) {
-    with_cfm(|m| m.mDifficultyLevel = level);
+    with_cfm(|m| m.difficulty = level);
 }
 
 pub fn gv_campaign_checksum() -> u32 {
-    with_cfm(|m| m.mChecksum)
+    with_cfm(|m| m.checksum)
 }
 
 pub fn gv_all_scenarios_open() -> bool {
-    with_cfm(|m| m.mAllScenariosOpen)
+    with_cfm(|m| m.all_scenarios_open)
 }
 
 pub fn rc_campaign_all_open(open: bool) {
-    with_cfm(|m| m.mAllScenariosOpen = open);
+    with_cfm(|m| m.all_scenarios_open = open);
 }
 
 pub fn gt_campaign_description(out: EeScreensShimOut) {
@@ -1358,57 +1332,57 @@ pub fn gt_campaign_civilization(out: EeScreensShimOut) {
 }
 
 pub fn gt_campaign_name(out: EeScreensShimOut) {
-    with_cfm(|m| str_direct::out_wide(out, m.mCampaignName.rec));
+    with_cfm(|m| out.0.extend_from_slice(&m.campaign_name));
 }
 
 pub fn gt_campaign_form_description(out: EeScreensShimOut) {
-    with_cfm(|m| str_direct::out_wide(out, m.mDescription.rec));
+    with_cfm(|m| out.0.extend_from_slice(&m.description));
 }
 
 pub fn tp_cs_scenario_name(text: EeScreensShimText) {
-    with_cfm(|m| str_direct::assign_shim_text(m.mScenarioName.rec, text));
+    with_cfm(|m| m.scenario_name = CampaignManager::text(text.bytes()));
 }
 
 pub fn tp_campaign_name(text: EeScreensShimText) {
-    with_cfm(|m| str_direct::assign_shim_text(m.mCampaignName.rec, text));
+    with_cfm(|m| m.campaign_name = CampaignManager::text(text.bytes()));
 }
 
 pub fn tp_campaign_description(text: EeScreensShimText) {
-    with_cfm(|m| str_direct::assign_shim_text(m.mDescription.rec, text));
+    with_cfm(|m| m.description = CampaignManager::text(text.bytes()));
 }
 
 pub fn tp_campaign_first(text: EeScreensShimText) {
-    with_cfm(|m| str_direct::assign_shim_text(m.mFirstScenario.rec, text));
+    with_cfm(|m| m.first_scenario = CampaignManager::text(text.bytes()));
 }
 
 pub fn pgs_campaign_first_from_civ() {
-    let text = crate::campaign::required_civ(summary_campaign());
-    with_pgs_cfm(|m| m.mFirstScenario.assign_bytes(&text));
+    let text = crate::campaign::required_civ(active_campaign());
+    with_cfm(|m| m.first_scenario = text);
 }
 
 pub fn pgs_campaign_description() {
-    let text = crate::campaign::description(summary_campaign());
-    with_pgs_cfm(|m| m.mDescription.assign_bytes(&text));
+    let text = crate::campaign::description(active_campaign());
+    with_cfm(|m| m.description = text);
 }
 
 pub fn pgs_campaign_set_all_open(open: bool) {
-    with_pgs_cfm(|m| m.mAllScenariosOpen = open);
+    with_cfm(|m| m.all_scenarios_open = open);
 }
 
 pub fn pgs_campaign_set_name(name: EeScreensShimText) {
-    with_pgs_cfm(|m| str_direct::assign_shim_text(m.mCampaignName.rec, name));
+    with_cfm(|m| m.campaign_name = CampaignManager::text(name.bytes()));
 }
 
 pub fn tp_pgs_campaign_name(name: EeScreensShimText) {
-    with_pgs_cfm(|m| str_direct::assign_shim_text(m.mCampaignName.rec, name));
+    with_cfm(|m| m.campaign_name = CampaignManager::text(name.bytes()));
 }
 
 pub fn pgs_campaign_set_first(name: EeScreensShimText) {
-    with_pgs_cfm(|m| str_direct::assign_shim_text(m.mFirstScenario.rec, name));
+    with_cfm(|m| m.first_scenario = CampaignManager::text(name.bytes()));
 }
 
 pub fn pgs_campaign_set_description(text: EeScreensShimText) {
-    with_pgs_cfm(|m| str_direct::assign_shim_text(m.mDescription.rec, text));
+    with_cfm(|m| m.description = CampaignManager::text(text.bytes()));
 }
 
 // ---- the read views' players, colours and default settings (LLE/UI round 11: the records read in place)
@@ -1428,16 +1402,12 @@ pub fn gt_player(index: u32) -> usize {
 
 /// `EEShimOut(out, UWideString(player->GetName()))`.
 pub fn gt_player_name_of(player: usize, out: EeScreensShimOut) {
-    // SAFETY: the view holds this player live for the call. Copy the owned text before returning.
-    let record = unsafe { &*ee_sim::units::player_objects::names_of(player as u64) };
-    out.0.extend_from_slice(record.mName.bytes());
+    out.0.extend_from_slice(&ee_sim::units::player_objects::player_name(player as u64));
 }
 
 /// `EEShimOut(out, UWideString(player->mCivilization.mName))`.
 pub fn gt_player_civilization(player: usize, out: EeScreensShimOut) {
-    // SAFETY: the view holds this player live for the call. Copy the owned text before returning.
-    let record = unsafe { &*ee_sim::units::player_objects::civilization_of(player as u64) };
-    out.0.extend_from_slice(record.mName.bytes());
+    out.0.extend_from_slice(&ee_sim::units::player_objects::civilization_name(player as u64));
 }
 
 /// `gWorld.GetPlayer(index)->IsHuman()`.
@@ -1641,7 +1611,7 @@ pub fn tp_ui_manager() -> usize {
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
 fn pgs_campaign_is(name: *mut c_void) -> bool {
     let global = EeUWideStringObj { rec: str_direct::g_wide(name) };
-    with_pgs_cfm(|m| ee_base::plat_core::utf8::compare_folded(m.mCampaignName.bytes(), global.bytes()) == 0)
+    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global.bytes()) == 0
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.
@@ -1820,13 +1790,8 @@ pub fn load_scenario_name_from_intro() {
 
 /// `gWorld.mLobbyOptions.SetMapType((const char*)spec->GetFile())`.
 pub fn lobby_options_map_type_from_spec(spec: usize) {
-    let rec = lobby_wide(gobj::OPT_MAP_TYPE);
     let file = CppFile(spec as *mut _);
-    let mut temp = EeUWideString::from_bytes(file.file_name_bytes());
-    if let Some(dst) = (EeUWideStringObj { rec }).as_record_mut() {
-        dst.assign_from(&temp);
-    }
-    temp.free_buffer();
+    set_lobby_text(gobj::OPT_MAP_TYPE, file.file_name_bytes());
 }
 
 /// The same of the scenario intro's file.

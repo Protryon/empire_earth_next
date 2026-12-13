@@ -426,18 +426,7 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
             }
             #[cfg(test)]
             Op::FxCenterCameraAt => 0,
-            Op::FxPickUnit => {
-                let picker = gc::picker::unit_picker();
-                if picker == 0 {
-                    return Some(0);
-                }
-                let pt = [c.f[0], c.f[1]];
-                // SAFETY: Rust-owned unit picker
-                {
-                    gc::picker::ee_gamecpp_picker_pick(picker as *mut c_void, pt.as_ptr(), i[0] as i32, false) as usize
-                        as i64
-                }
-            }
+            Op::FxPickUnit => gc::picker::pick_default_at([c.f[0], c.f[1]], i[0] as i32, false) as i64,
             Op::FxPointUnitOrTile => {
                 let screen = Ge2DPoint { x: c.f[0], y: c.f[1] };
                 let mut tile: *mut c_void = null_mut();
@@ -1213,17 +1202,6 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 }
                 0
             }
-            O::UnitBuildWall | O::UnitBuildGate => {
-                if p == 0 {
-                    return Some(0);
-                }
-                let parts = cptr::<crate::screens::mouse_modes::EeScreensSeUnitParts>(p);
-                // SAFETY: the editor tab owns these placement records for its lifetime.
-                match op {
-                    O::UnitBuildWall => core::ptr::addr_of!((*parts).mBuildWall) as usize as i64,
-                    _ => core::ptr::addr_of!((*parts).mBuildGate) as usize as i64,
-                }
-            }
             #[cfg(not(test))]
             O::SeaNew => {
                 // SAFETY: allocates EEARust(EE_SCREENS_GA_EDITOR_WHOLE), binds and begins EeScreensSewAction
@@ -1317,11 +1295,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 let rect = ee_base::math::types::GeRectangle { bottom: f[3], left: f[0], right: f[2], top: f[1] };
                 // SAFETY: p is a live EEARust*; rect is live
                 {
-                    (*crate::screens::actions::ga_fields(p)).mMessage = gc::msg_objs::ee_gamecpp_msg_select_units(
-                        core::ptr::from_ref(&rect).cast::<c_void>(),
-                        a[0] as i32,
-                        a[1] as u8,
-                    );
+                    (*crate::screens::actions::ga_fields(p)).mMessage =
+                        gc::msg_objs::ee_gamecpp_msg_select_units(rect, a[0] as i32, a[1] as u8);
                 }
                 0
             }
@@ -1539,19 +1514,30 @@ mod tests {
     }
 
     #[test]
-    fn editor_placement_handles_point_to_the_owned_wall_and_gate() {
-        use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, EeScreensSeUnitParts};
-        let parts = EeScreensSeUnitParts {
-            mBuildWall: EeScreensBuildWallFields::new(true),
-            mBuildGate: EeScreensBuildGateFields::new(true),
-        };
-        let tab = core::ptr::from_ref(&parts) as usize;
-        for (op, field) in [
-            (EeSimDriverSed::UnitBuildWall, core::ptr::from_ref(&parts.mBuildWall) as usize),
-            (EeSimDriverSed::UnitBuildGate, core::ptr::from_ref(&parts.mBuildGate) as usize),
-        ] {
-            assert_eq!(sed_direct(op, tab, &[0; 6], &[0.0; 4], None), Some(field as i64));
-        }
+    fn scripted_placements_share_the_live_tools_and_reject_retired_tabs() {
+        use crate::screens::mouse_modes::{EeScreensSeUnitParts as Parts, UnitPartsOwner};
+        use std::sync::Arc;
+        assert!(Parts::lookup(0).is_none());
+        let mut active = Arc::new(UnitPartsOwner::take(Parts::register()));
+        let retained = Arc::clone(&active);
+        let id = active.id();
+        let tools = Parts::lookup(id).unwrap();
+        assert_eq!(tools.wall.editor_tab(), Some(id));
+        assert_eq!(tools.gate.editor_tab(), Some(id));
+        tools.wall.set(|w| w.start.x = 17.5);
+        tools.gate.set(|g| g.direction = 3);
+        let call = Parts::lookup(id).unwrap();
+        active = Arc::new(UnitPartsOwner::take(Parts::register()));
+        assert!(Parts::lookup(id).is_some());
+        drop(retained);
+        assert!(Parts::lookup(id).is_none());
+        assert_eq!(call.wall.snapshot().start.x, 17.5);
+        assert_eq!(call.gate.snapshot().direction, 3);
+        let next = active.id();
+        assert_ne!(next, id);
+        assert_eq!(Parts::lookup(next).unwrap().wall.snapshot().start.x, -99.0);
+        drop(active);
+        assert!(Parts::lookup(next).is_none());
     }
 
     #[test]
@@ -1634,8 +1620,6 @@ mod tests {
             EeSimDriverSed::PlayerResourceCap,
             EeSimDriverSed::PlayerEnemy,
             EeSimDriverSed::GhostUnitType,
-            EeSimDriverSed::UnitBuildWall,
-            EeSimDriverSed::UnitBuildGate,
             EeSimDriverSed::MemLoad,
             EeSimDriverSed::ChunkSaveToFile,
         ] {

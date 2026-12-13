@@ -146,9 +146,7 @@ pub fn rc_music_start() {
 
 /// `gMusicManager->Stop()`.
 pub fn rc_music_stop() {
-    let manager = get!(gMusicManager);
-    // SAFETY: the live music manager
-    unsafe { crate::gamecpp::music_io::ee_musiccpp_request_stop(manager) };
+    crate::gamecpp::music_io::request_stop(get!(gMusicManager));
 }
 
 /// `gMouse->SetSensitivity(value)` (its RTSMouse record's member).

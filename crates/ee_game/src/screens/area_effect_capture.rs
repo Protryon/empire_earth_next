@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ee_sim::tech::area_effect::EE_AREA_EFFECT_MORALE_FROM_BUILDINGS;
 
 use crate::screens::area_effect_obj as obj;
-use crate::screens::game_cpp::{Cpp, EeScreensShimLongOut, EeScreensShimOut};
+use crate::screens::game_cpp::Cpp;
 
 fn tag(name: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*name)
@@ -207,17 +207,9 @@ pub(crate) fn tick<C: Cpp + ?Sized>(
         let effect = c.aem_effects_at(manager, i);
         reference(c, &mut r, effect);
     }
-    let file = c.aec_mem_new();
-    c.aec_mem_save(file);
-    let mut length: i32 = 0;
-    c.aec_mem_position(file, EeScreensShimLongOut::of(&mut length));
-    r.u32(length as u32);
-    if length > 0 {
-        let mut bytes = Vec::new();
-        c.aec_mem_bytes(file, EeScreensShimOut::of(&mut bytes), length as usize);
-        r.0.extend_from_slice(&bytes);
-    }
-    c.aec_mem_free(file);
+    let bytes = super::area_effect_running::save_bytes(c);
+    r.u32(bytes.len() as u32);
+    r.0.extend_from_slice(&bytes);
     commit(tag(b"AEFX"), &r.0);
 }
 
@@ -252,16 +244,18 @@ mod tests {
         let mut fake = Fake::default();
         let done = AtomicBool::new(true);
         fake.answer("aec_active", &[1]).answer("aec_num_players", &[2]).answer("aec_player", &[0]);
-        fake.answer("aem_manager", &[9]).answer("aec_mem_new", &[70]).out("aec_mem_position", 0);
+        fake.answer("aem_manager", &[9, 9]);
         let mut records = Vec::new();
         tick(&mut fake, 2000.0, &done, &mut |t, p: &[u8]| records.push((t, p.to_vec())));
         assert_eq!(
             fake.calls(),
-            "aec_active()\naec_num_players()\naec_player(1)\naem_manager()\naem_effects_count(9)\naec_mem_new()\n\
-             aec_mem_save(70)\naec_mem_position(70, out)\naec_mem_free(70)"
+            "aec_active()\naec_num_players()\naec_player(1)\naem_manager()\naem_effects_count(9)\n\
+             cbh_num_players()\naem_manager()\naem_effects_count(9)"
         );
         let mut want = 2000.0f32.to_le_bytes().to_vec();
-        want.extend_from_slice(&[0; 12]);
+        want.extend_from_slice(&[0; 8]);
+        want.extend_from_slice(&8u32.to_le_bytes());
+        want.extend_from_slice(&[0; 8]);
         assert_eq!(records, [(tag(b"AEFX"), want)]);
     }
 

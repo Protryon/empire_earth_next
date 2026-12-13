@@ -24,6 +24,7 @@ use ee_base::ts::{EeTsEvent, EeTsThread};
 /// `RTSPhysics`' plain members (`ee/EEPhysics.h`), in the class's order: a base of the class.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[derive(Default)]
 pub struct EeRtsPhysicsFields {
     /// saved, otherwise unused (= 0)
     pub mL28: u32,
@@ -1014,26 +1015,7 @@ mod tests {
     }
 
     fn record() -> Box<EeRtsPhysicsFields> {
-        Box::new(EeRtsPhysicsFields {
-            mL28: 0,
-            mTimerRunning: false.into(),
-            mSpeed: 1.0,
-            mTimerInterval: 1000,
-            mTicksPerSecond: 1,
-            mTicksRun: 0,
-            mTicksOwed: 0.into(),
-            mDefaultTicksPerSecond: 0,
-            mStopThread: false.into(),
-            mSlowPlayback: false,
-            mGraphics: core::ptr::null_mut(),
-            mThread: core::ptr::null_mut(),
-            mThreadCreated: None,
-            mStartThreadMainLoop: None,
-            mThreadDone: None,
-            mTimerTick: None,
-            mTimer: core::ptr::null_mut(),
-            mServerMessageQueueLock: core::ptr::null_mut(),
-        })
+        Box::new(EeRtsPhysicsFields { mSpeed: 1.0, mTimerInterval: 1000, mTicksPerSecond: 1, ..Default::default() })
     }
 
     /// A fake whose `fields` is the record and whose slots are cells.

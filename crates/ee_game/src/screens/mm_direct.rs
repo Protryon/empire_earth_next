@@ -36,6 +36,9 @@ mod round13 {
     pub(crate) fn mm_pixel_to_map(row: u32, column: u32) -> f32 {
         game_minimap().mPixelToMap.m[row as usize][column as usize]
     }
+    pub(crate) fn mm_set_transformation(minimap: usize) {
+        crate::gamecpp::global_objects::set_minimap_transformation(record(minimap).mPixelToMap);
+    }
     pub(crate) fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 {
         record(minimap).mMapToPixel.m[row as usize][column as usize]
     }

@@ -170,9 +170,6 @@ pub const EE_SCENARIO_CAP_PAUSED: u32 = 165;
 pub const EE_SCENARIO_CAP_VARIABLES: u32 = 166;
 pub const EE_SCENARIO_CAP_VARIABLE_AT: u32 = 167;
 pub const EE_SCENARIO_CAP_UPGRADE_FIELDS: u32 = 168;
-/// A `std::vector<long>`'s size and element `a` (SMCP's players).
-pub const EE_SCENARIO_CAP_LONGS: u32 = 170;
-pub const EE_SCENARIO_CAP_LONGS_AT: u32 = 171;
 
 /// The save version the records' Saves use (`kSaveGameMajorVersion`, `kSaveGameMinorVersion`), packed as the
 /// `_SAVE_*` reads take it: the C++ forwards pass it in.
@@ -496,8 +493,8 @@ fn in_object() -> bool {
     OBJECT_DEPTH.with(|d| d.get() > 0)
 }
 
-/// SMCP: a player choice outside an object's Evaluate (`players` 0: no list, else a `std::vector<long>*`).
-pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32, players: u64, seed: u32) {
+/// SMCP distinguishes no player list from an explicitly empty list.
+pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
     if in_object() {
         return;
     }
@@ -505,12 +502,10 @@ pub fn players<W: CaptureWorld>(w: &mut W, kind: i32, single: bool, result: i32,
     r.i32(kind);
     r.u32(b(single));
     r.i32(result);
-    if players != 0 {
-        let n = r.rd(EE_SCENARIO_CAP_LONGS, players, 0);
-        r.u32(n as u32);
-        for i in 0..n {
-            let p = r.rd(EE_SCENARIO_CAP_LONGS_AT, players, i);
-            r.i32(p as i32);
+    if let Some(players) = players {
+        r.u32(players.len() as u32);
+        for &player in players {
+            r.i32(player);
         }
     } else {
         r.u32(0xffff_ffff);

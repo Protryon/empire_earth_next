@@ -192,8 +192,7 @@ pub(crate) fn mf_hide_messages(rec: &FormCallHead) {
     main_form_ffi::member_of(form(rec), crate::screens::main_form::EE_SCREENS_MF_DO_HIDE_MESSAGES, 0);
 }
 pub(crate) fn mf_update_cursor(_rec: &FormCallHead) {
-    // SAFETY: the call's live form
-    unsafe { crate::screens::cursor_ffi::ee_screens_update_cursor_kind() }
+    crate::screens::cursor_ffi::ee_screens_update_cursor_kind()
 }
 pub(crate) fn mf_create_group(rec: &FormCallHead, index: i64) {
     crate::screens::hud_bodies_ffi::ee_screens_mfb_create_group(form(rec) as usize, index as u32 as u32)
@@ -245,8 +244,7 @@ pub(crate) fn uh_class_count() -> i32 {
 }
 /// `gWorld.GetCurrentPlayer()->mPlayerID`.
 pub(crate) fn uh_local_player() -> i32 {
-    // SAFETY: the world's live current player
-    unsafe { (*ee_sim::world::player_fields::rts_of(es_direct::current_player() as u64)).mPlayerID as i32 }
+    super::hud_views::local_player_id()
 }
 pub(crate) fn unit_class_count() -> u32 {
     // SAFETY: a read of the class table
@@ -321,11 +319,7 @@ pub(crate) fn sbt_class(index: i64) -> usize {
 }
 /// `class->IsLandBuilding()` (the class kinds' dispatch).
 pub(crate) fn sbt_class_is_land_building(class: usize) -> bool {
-    // cbindgen:ignore
-    use ee_sim::units::uck_dispatch::game::ee_units_uck_dispatch;
-    let (row, none) = (ee_sim::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, core::ptr::null_mut());
-    // SAFETY: the live class
-    unsafe { ee_units_uck_dispatch(row, class as *mut c_void, none, 0, 0, 0, core::ptr::null_mut()) != 0 }
+    crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0
 }
 /// `class->GetPopulationCost()` (`mWeight`).
 pub(crate) fn sbt_class_population(class: usize) -> i64 {
@@ -533,11 +527,8 @@ pub(crate) fn player_assign_towns(player: u32) {
     player_areas(player, 4)
 }
 pub(crate) fn player_refresh_resource_centres(player: u32) {
-    let p = r::g_player(player as usize) as u64;
-    // SAFETY: the world's live player and its computer player
-    unsafe {
-        let cp = (*ee_sim::units::player_objects::objects_of(p)).mComputerPlayer;
-        ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp.raw() as u64)
+    if let Some(cp) = super::hud_views::computer_player(player) {
+        ee_sim::cp::player_game::ee_cp_pl_refresh_resource_centers(cp);
     }
 }
 /// `gResource->GetString(id, text)`: the text left alone without the string.
@@ -613,10 +604,7 @@ pub(crate) fn ug_server_lost_after_loading() -> bool {
 }
 /// `gWorld.GetCurrentPlayer()->mGroups[group]`.
 pub(crate) fn player_group(group: u32) -> usize {
-    // SAFETY: the world's live current player
-    unsafe {
-        (*ee_sim::units::player_objects::objects_of(es_direct::current_player() as u64)).mGroups[group as usize].raw()
-    }
+    super::hud_views::hot_key_group(group)
 }
 
 // ---- the placements' world calls (placement_ffi.rs; were EEUIBuildGate.cpp's and EEUIBuildWall.cpp's shims)
@@ -822,7 +810,8 @@ fn tree_node(tree: usize, technology: i64) -> ee_sim::ids::TechNodeId {
 /// `mBuildGate.mWallType = the node's first unit class`.
 pub(crate) fn mf_gate_wall_type_from_node(rec: &FormCallHead) {
     let node = rec.o.mNode.expect("the form's tech node");
-    objects(form(rec)).mBuildGate.wall_type = tt::unit_class(node, 0)
+    let wall_type = tt::unit_class(node, 0);
+    objects(form(rec)).mBuildGate.set(|gate| gate.wall_type = wall_type)
 }
 pub(crate) fn sh_tree_depends(tree: usize, technology: i64, on: i64) -> i64 {
     let node = tree_node(tree, technology);
@@ -880,9 +869,8 @@ pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
 }
 /// `mOldMedia = EEMedia::Get(mForm->mMediaID)`.
 pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
-    // SAFETY: the call's live form's record
-    let id =
-        unsafe { (*crate::screens::main_form_fields::record(form(rec)).expect("the main form's record")).mMediaID };
+    use super::main_form::{EE_SCREENS_MF_FIELD_MEDIA_ID, EE_SCREENS_MF_OP_FIELD};
+    let id = main_form_ffi::op(rec, EE_SCREENS_MF_OP_FIELD, EE_SCREENS_MF_FIELD_MEDIA_ID, 0, &mut Default::default());
     let media = row(ee_data::db_tables::media(), id as u32);
     rec.o.mOldMedia = media
 }
@@ -964,23 +952,11 @@ pub(crate) fn mg_remove_cloak(unit: usize) {
 pub(crate) fn mg_add_cloak(unit: usize) {
     cloak(ee_sim::units::uu_cloak::EE_UNITS_CK_DO_ADD_CLOAK_EFFECT, unit)
 }
-/// The portrait reads a queue's timer even when no improvement is pending.
-/// Copy just the current improvement and progress without borrowing the queue mutably.
-fn portrait_queue(unit: usize) -> (Option<u32>, f32) {
-    let unit_type = r::uc(class_of(unit)).mUnitType;
-    let player = r::unit_player(unit);
-    if player == 0 {
-        return (None, 0.0);
-    }
-    // SAFETY: the unit's player is live during this read. No reference escapes the update.
-    let queue = unsafe { &(*r::pl_fields(player)).mQueued };
-    queue.map.get(&unit_type).map_or((None, 0.0), |(timer, items)| (items.first().copied(), *timer))
-}
 pub(crate) fn pt_researched(unit: usize) -> i64 {
-    portrait_queue(unit).0.unwrap_or(0x10) as i32 as i64
+    super::hud_views::portrait_queue(unit).0.unwrap_or(0x10) as i32 as i64
 }
 pub(crate) fn pt_progress(unit: usize) -> f32 {
-    portrait_queue(unit).1
+    super::hud_views::portrait_queue(unit).1
 }
 
 pub(crate) fn portrait_upgrade(unit: usize, node: usize) -> usize {
@@ -1217,14 +1193,13 @@ fn gate_ghost(gate: &crate::screens::mouse_modes::EeScreensBuildGateFields) {
     // cbindgen:ignore
     use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
     // SAFETY: the placement's live class; the world's live player
-    ee_units_ghost_create_gate(0.0, gate.unit_class, r::g_player(gate.player as usize) as *mut c_void)
+    ee_units_ghost_create_gate(0.0, gate.unit_class as *mut c_void, r::g_player(gate.player as usize) as *mut c_void)
 }
 pub(crate) fn mf_gate_create_ghost(rec: &FormCallHead) {
-    // SAFETY: the call's live gate placement
-    gate_ghost(unsafe { &*(rec.o.mGate as *const crate::screens::mouse_modes::EeScreensBuildGateFields) })
+    gate_ghost(&rec.o.mGate.as_ref().expect("active gate placement").snapshot())
 }
 pub(crate) fn mf_form_gate_create_ghost(rec: &FormCallHead) {
-    gate_ghost(&objects(form(rec)).mBuildGate)
+    gate_ghost(&objects(form(rec)).mBuildGate.snapshot())
 }
 pub(crate) fn mg_time_left(unit: usize, queue: i64) -> i64 {
     let now = ee_sim::units::goals::game_time_now();

@@ -34,8 +34,8 @@ fn square([x, y]: Tile, r: i32) -> [i32; 4] {
 }
 
 fn tile_height(c: &mut impl Cpp, [x, y]: Tile) -> Option<f32> {
-    c.map_tile_load(x as u32, y as u32);
-    c.shim_map_tile_exists().then(|| c.shim_map_tile_height())
+    let mut height = 0.;
+    c.map_tile_height(x as u32, y as u32, &mut height).then_some(height)
 }
 
 fn sample(c: &mut impl Cpp, [x, y]: [f32; 2]) -> (Option<Tile>, f32) {

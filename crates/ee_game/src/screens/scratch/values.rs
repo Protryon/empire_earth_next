@@ -35,8 +35,7 @@ handles!(
     ADAPTERS_PROTOCOL,
     LL_CHECK,
     DEBUG_SOUND,
-    DSU_UNIT,
-    PGS_CAMPAIGN
+    DSU_UNIT
 );
 pub(crate) static CAMPAIGN_EDITOR_PATHS: [Handle; 2] = [Handle::new(), Handle::new()];
 pub(crate) static CEM_BYTE: AtomicU8 = AtomicU8::new(0);

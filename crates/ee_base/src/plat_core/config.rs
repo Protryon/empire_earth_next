@@ -593,11 +593,35 @@ fn as_c_text(value: &[u8]) -> &[u8] {
     value.split(|&c| c == 0).next().unwrap_or(&[])
 }
 
+/// Look up the bytes copied into a settings string buffer. Capacity includes the terminator.
+pub fn get_string(block: &[u8], key: &[u8], capacity: usize) -> Option<Vec<u8>> {
+    with_store(|store| store.get(block, key)).filter(|value| value.len() < capacity)
+}
+
+/// Integer preferences historically went through a 64-byte string buffer.
+pub fn get_int(block: &[u8], key: &[u8]) -> Option<i32> {
+    let value = get_string(block, key, 64)?;
+    parse_int(as_c_text(&value))
+}
+
+pub fn set_string(block: &[u8], key: &[u8], value: &[u8]) -> bool {
+    with_store(|store| store.set(block, key, as_c_text(value).to_vec(), false))
+}
+
+pub fn set_int(block: &[u8], key: &[u8], value: i32) -> bool {
+    with_store(|store| store.set(block, key, value.to_string().into_bytes(), true))
+}
+
+pub fn set_bool(block: &[u8], key: &[u8], value: bool) -> bool {
+    let text = if value { &b"true"[..] } else { &b"false"[..] };
+    with_store(|store| store.set(block, key, text.to_vec(), true))
+}
+
 pub unsafe fn PlatConfigGetString(block: *const c_char, key: *const c_char, out: *mut c_char, size: u32) -> c_int {
     if key.is_null() || out.is_null() || size == 0 {
         return 0;
     }
-    match with_store(|store| store.get(bytes(block), bytes(key))) {
+    match get_string(bytes(block), bytes(key), size as usize) {
         Some(value) => {
             let buf = std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize);
             copy_value(&value, buf)
@@ -610,14 +634,7 @@ pub unsafe fn PlatConfigGetInt(block: *const c_char, key: *const c_char, out: *m
     if out.is_null() || key.is_null() {
         return 0;
     }
-    let Some(value) = with_store(|store| store.get(bytes(block), bytes(key))) else {
-        return 0;
-    };
-    // the C++ read it through a 64-byte buffer: a longer value is no integer
-    if value.len() + 1 > 64 {
-        return 0;
-    }
-    match parse_int(as_c_text(&value)) {
+    match get_int(bytes(block), bytes(key)) {
         Some(number) => {
             *out = number;
             1
@@ -627,16 +644,15 @@ pub unsafe fn PlatConfigGetInt(block: *const c_char, key: *const c_char, out: *m
 }
 
 pub unsafe fn PlatConfigSetString(block: *const c_char, key: *const c_char, value: *const c_char) -> c_int {
-    with_store(|store| store.set(bytes(block), bytes(key), bytes(value).to_vec(), false)) as c_int
+    set_string(bytes(block), bytes(key), bytes(value)) as c_int
 }
 
 pub unsafe fn PlatConfigSetInt(block: *const c_char, key: *const c_char, value: i32) -> c_int {
-    with_store(|store| store.set(bytes(block), bytes(key), value.to_string().into_bytes(), true)) as c_int
+    set_int(bytes(block), bytes(key), value) as c_int
 }
 
 pub unsafe fn PlatConfigSetBool(block: *const c_char, key: *const c_char, value: c_int) -> c_int {
-    let text = if value != 0 { &b"true"[..] } else { &b"false"[..] };
-    with_store(|store| store.set(bytes(block), bytes(key), text.to_vec(), true)) as c_int
+    set_bool(bytes(block), bytes(key), value != 0) as c_int
 }
 
 pub unsafe fn PlatConfigDelete(block: *const c_char, key: *const c_char) -> c_int {

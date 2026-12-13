@@ -23,7 +23,7 @@ use crate::screens::editor_form::{
 };
 use crate::screens::editor_tscreen::EE_SCREENS_SETS_SCREEN_REFRESH;
 use crate::screens::hud_ctl::EeScreensPoint;
-use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields};
+use crate::screens::mouse_modes::EeScreensSeUnitParts;
 
 // the editor's long-lived actions (the tabs keep one of each and post it again)
 static ROTATE: AtomicUsize = AtomicUsize::new(0);
@@ -1431,31 +1431,33 @@ pub fn step(w: &[String]) -> Step {
         "unitbuild" => Box::new(|_: &mut Vec<String>| {
             // unitbuild wall X0 Y0 X1 Y1 | gate X Y DIRECTION | cancel: the tab's build tools
             let s = x::ee_screens_segr_parts(x::tab_group(3));
+            let Some(tools) = EeScreensSeUnitParts::lookup(s) else { return };
             let flags = x::ee_screens_seun_get(x::unit_tab(), SEUN_GET_FLAGS);
             match w1 {
                 "wall" => {
-                    let wall = h(O::UnitBuildWall, s, &[]) as usize;
-                    let w: &mut EeScreensBuildWallFields = crate::gamecpp::records::at_head_mut(wall, 0);
-                    w.start = EeScreensPoint { x: f(2), y: f(3) };
-                    w.end = EeScreensPoint { x: f(4), y: f(5) };
-                    x::ee_screens_wall_build(wall); // PlaceWall
+                    let start = EeScreensPoint { x: f(2), y: f(3) };
+                    let end = EeScreensPoint { x: f(4), y: f(5) };
+                    tools.wall.set(|w| {
+                        w.start = start;
+                        w.end = end;
+                    });
+                    x::ee_screens_wall_build(&tools.wall);
                 }
                 "gate" => {
-                    let gate = h(O::UnitBuildGate, s, &[]) as usize;
-                    let g: &mut EeScreensBuildGateFields = crate::gamecpp::records::at_head_mut(gate, 0);
-                    g.tile_x = l(2) as i32;
-                    g.tile_y = l(3) as i32;
-                    g.direction = l(4) as i32;
-                    x::ee_screens_gate_build(gate, f(2), f(3), l(4) as i32); // PlaceGate
+                    let (x, y, direction) = (l(2) as i32, l(3) as i32, l(4) as i32);
+                    tools.gate.set(|g| {
+                        g.tile_x = x;
+                        g.tile_y = y;
+                        g.direction = direction;
+                    });
+                    x::ee_screens_gate_build(&tools.gate, f(2), f(3), direction);
                 }
                 _ => {
                     if flags & 2 != 0 {
-                        x::ee_screens_wall_cancel(h(O::UnitBuildWall, s, &[]) as usize);
-                        // EndWall
+                        x::ee_screens_wall_cancel(&tools.wall);
                     }
                     if x::ee_screens_seun_get(x::unit_tab(), SEUN_GET_FLAGS) & 4 != 0 {
-                        x::ee_screens_gate_cancel(h(O::UnitBuildGate, s, &[]) as usize);
-                        // EndGate
+                        x::ee_screens_gate_cancel(&tools.gate);
                     }
                 }
             }

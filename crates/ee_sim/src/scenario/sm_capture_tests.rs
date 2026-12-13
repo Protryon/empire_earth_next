@@ -132,6 +132,22 @@ fn a_condition_without_a_manager_has_empty_texts_and_clock() {
 }
 
 #[test]
+fn player_capture_preserves_missing_empty_and_ordered_lists() {
+    let mut w = Table::default();
+    w.set(EE_SCENARIO_CAP_NUM_PLAYERS, 0, 0, 8);
+    w.set(EE_SCENARIO_CAP_SEED, 0, 0, 23);
+    take();
+    players(&mut w, 1, false, 2, None, 17);
+    players(&mut w, 1, false, 2, Some(&[]), 17);
+    players(&mut w, 1, false, 2, Some(&[3, -1, 2]), 17);
+    let records = take();
+    assert_eq!(records.len(), 3);
+    assert_eq!(words(&records[0]), [1, 0, 2, u32::MAX, 8, 17, 23]);
+    assert_eq!(words(&records[1]), [1, 0, 2, 0, 8, 17, 23]);
+    assert_eq!(words(&records[2]), [1, 0, 2, 3, 3, u32::MAX, 2, 8, 17, 23]);
+}
+
+#[test]
 fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     let mut w = Table::default();
     let oid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS).unwrap();
@@ -152,10 +168,10 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
         hash = fnv(hash, &id.to_le_bytes());
     }
     assert_eq!(before, EeScenarioCapObjectBefore { mCount: 2, mHash: hash, mSeed: 0 });
-    players(&mut w, 1, true, 2, 0, 0);
+    players(&mut w, 1, true, 2, None, 0);
     area(&mut w, 0x30, 0, 0, 0, 0, 0, 0);
     object_end(&mut w, o, true, true, &before);
-    players(&mut w, 1, true, 2, 0, 0);
+    players(&mut w, 1, true, 2, None, 0);
     let r = take();
     assert_eq!(r.len(), 2);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMOB"));

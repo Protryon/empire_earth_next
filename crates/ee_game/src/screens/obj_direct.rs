@@ -6,25 +6,15 @@
 
 use ee_base::math::types::GeRectangle;
 use ee_render::ge::cppobj;
-use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_size, EeGeWin};
+use ee_render::ge::smallobj::{ee_ge_win_os, EeGeWin};
 
 use crate::screens::uit_direct::with_rec;
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
 
-fn window() -> *mut EeGeWin {
-    // SAFETY: the global is the game window or NULL
-    unsafe { cppobj::plain::<EeGeWin>(crate::gamecpp::globals::get!(gGameWindow) as usize) }
-}
-
-/// `gGameWindow->GetWidth()` (`height` false) / `GetHeight()`, 0 before the window.
+/// The stored client size, or zero while the game window is absent.
 pub(crate) fn window_size(height: bool) -> u32 {
-    let w = window();
-    if w.is_null() {
-        return 0;
-    }
-    // SAFETY: the live window
-    unsafe { ee_ge_win_size(w, height) }
+    crate::gamecpp::game_window_size(height)
 }
 
 pub(crate) fn gb_window_width() -> f32 {
@@ -58,7 +48,10 @@ pub(crate) fn ui_has_window() -> bool {
 }
 /// `window->GetOSRepresentation()`.
 pub(crate) fn game_window_os(w: usize) -> usize {
-    // SAFETY: a GEWindow* or NULL
+    if w == 0 || w != game_window() {
+        return 0;
+    }
+    // SAFETY: only the current GE window can supply a platform handle here.
     let p = unsafe { cppobj::plain::<EeGeWin>(w) };
     if p.is_null() {
         return 0;
@@ -110,12 +103,7 @@ pub(crate) fn cu_load_texture() -> u64 {
 
 /// `gViewport.GetViewRectangle()`.
 pub(crate) fn view_rect() -> GeRectangle {
-    // SAFETY: the global's storage holds the live GEViewport (its record is `GeViewport`)
-    unsafe {
-        let v = core::ptr::addr_of!(crate::gamecpp::global_objects::gViewport)
-            as *const ee_render::geval::viewport::GeViewport;
-        (*v).view_rectangle
-    }
+    crate::gamecpp::rast::game_viewport_ref().view_rectangle
 }
 
 /// `gViewport.GetViewRectangle().Contains(GE2DPoint(x, y))`.
@@ -268,9 +256,7 @@ mod round13 {
     }
     /// `gRasterizer->GetViewport(gScreenIndex).GetViewRectangle().Contains(GE2DPoint(x, y))`.
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
-        let v = crate::gamecpp::rast::rast_on(screen_index()).viewport();
-        // SAFETY: the live rasterizer's screen viewport
-        let r = unsafe { (*v).view_rectangle };
+        let r = crate::gamecpp::rast::rast_on(screen_index()).view_rectangle();
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
     /// The same for `gMouse->mPosition`.
@@ -281,12 +267,10 @@ mod round13 {
     }
     /// `gGameWindowWidth` / `gGameWindowHeight` (the preferences' members).
     pub(crate) fn game_size_width() -> u32 {
-        // SAFETY: the reference global's settings member
-        unsafe { *(crate::gamecpp::global_objects::gGameWindowWidth.0 as *const u32) as u32 }
+        crate::gamecpp::records::settings().mGameWindowWidth
     }
     pub(crate) fn game_size_height() -> u32 {
-        // SAFETY: as game_size_width
-        unsafe { *(crate::gamecpp::global_objects::gGameWindowHeight.0 as *const u32) as u32 }
+        crate::gamecpp::records::settings().mGameWindowHeight
     }
 
     pub(crate) fn mb_file_clear() {

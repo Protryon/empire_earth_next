@@ -4,7 +4,7 @@
 //! a handle and one-statement forwards; each C++ call is one operation ([`EeCampaignCpp`]) answered by
 //! `ee_campaigncpp` (`src/Empire Earth/Campaign/EECampaignProgress.cpp`).
 
-use std::ffi::{c_char, c_void, CStr};
+use std::ffi::c_void;
 
 /// The progress' calls into the file system and the game (p: the object a call names).
 #[repr(u32)]
@@ -613,15 +613,6 @@ pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
     result
 }
 
-/// `EECampaign::Load` (`campaign` the C++ object, `error` its `UWideString&`).
-///
-/// # Safety
-/// `file` is a C string; the objects are live.
-pub unsafe fn ee_campaign_load(campaign: *mut c_void, file: *const c_char, error: *mut c_void, check: bool) -> bool {
-    let file_bytes = if file.is_null() { &[][..] } else { CStr::from_ptr(file).to_bytes() };
-    campaign_load(campaign as P, file_bytes, error as P, check)
-}
-
 // ---- EECampaign's editor side (the campaign editor's Save and file list)
 
 /// The string ids the editor side reads (ee/EEStringIDs.h).
@@ -1115,52 +1106,6 @@ pub fn built_in_campaign(name: &[u8]) -> u32 {
     result
 }
 
-/// `EECampaignFormManager::Get`: the campaign scenario selection screen's manager (a `UIFormManager*`), made on
-/// first use; the screens' runtime owns it (the screen is model-backed: no form holds it).
-#[cfg(not(test))]
-pub fn ee_campaign_form_manager() -> *mut c_void {
-    crate::iced_ui::campaign_form_manager().cast()
-}
-
-/// `EECampaign::Save` (`campaign` the C++ object, `error` its `UWideString&`).
-///
-/// # Safety
-/// The objects are live.
-pub unsafe fn ee_campaign_save(campaign: *mut c_void, error: *mut c_void) -> bool {
-    campaign_save(campaign as P, error as P)
-}
-
-// ---- the C++ class's forwards (EECampaignProgress.cpp)
-
-pub fn ee_campaign_progress_new() -> *mut EeCampaignProgress {
-    Box::into_raw(Box::default())
-}
-
-/// # Safety
-/// `p` came from `ee_campaign_progress_new` and is freed once.
-pub unsafe fn ee_campaign_progress_free(p: *mut EeCampaignProgress) {
-    if !p.is_null() {
-        drop(Box::from_raw(p));
-    }
-}
-
-/// `RestoreCivilization` (C strings).
-///
-/// # Safety
-/// `p` is a live progress and all non-null texts are C strings.
-pub unsafe fn ee_campaign_progress_restore(
-    p: *mut EeCampaignProgress,
-    user: *const c_char,
-    campaign: *const c_char,
-    scenario: *const c_char,
-    checksum: u32,
-) -> i32 {
-    let u = if user.is_null() { &[][..] } else { CStr::from_ptr(user).to_bytes() };
-    let c = if campaign.is_null() { &[][..] } else { CStr::from_ptr(campaign).to_bytes() };
-    let s = if scenario.is_null() { &[][..] } else { CStr::from_ptr(scenario).to_bytes() };
-    (*p).restore_civilization(u, c, s, checksum)
-}
-
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1237,11 +1182,7 @@ mod tests {
 
     #[test]
     fn a_new_progress_is_empty() {
-        let p = ee_campaign_progress_new();
-        // SAFETY: just made
-        unsafe {
-            assert!((*p).completed.is_empty() && (*p).count == 0);
-            ee_campaign_progress_free(p);
-        }
+        let p = EeCampaignProgress::default();
+        assert!(p.completed.is_empty() && p.points.is_empty() && p.count == 0);
     }
 }

@@ -818,7 +818,6 @@ fn start_teams(w: P) {
 /// minimap, calamities, music, media), the load progress reported; in multiplayer the local player found by name.
 pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool) {
     let (w, st) = (w as P, st as P);
-    let progress_obj = super::campaign_progress_new();
     let mut local: u32 = 0;
     let loaded = sf(st).mIsLoadedGame;
     let mut moved = false;
@@ -1060,7 +1059,16 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     ) > 0
         && lobby_options().mCampaignChecksum > 0
     {
-        super::app_direct_ops::campaign_restore_civilization(progress_obj, st);
+        // Snapshot the state's names before restoration can reenter the world.
+        #[cfg(not(test))]
+        {
+            let opts = super::records::state_options_ptr(st);
+            let campaign = super::wstr::bytes(opts + super::global_objects::OPT_CAMPAIGN_NAME);
+            let scenario = super::wstr::bytes(opts + super::global_objects::OPT_SCENARIO_NAME);
+            let checksum = state_options(st).mCampaignChecksum;
+            crate::campaign::EeCampaignProgress::default()
+                .restore_civilization(b"default", &campaign, &scenario, checksum);
+        }
     }
     let civ_name = super::str_new();
     let lobby = super::records::lobby_options_ptr() as *mut std::ffi::c_void;
@@ -1107,7 +1115,6 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         crate::gamecpp::app_direct::world_write_lock(w, false);
     }
     super::str_free(civ_name);
-    super::app_direct_ops::campaign_progress_delete(progress_obj);
 }
 
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map

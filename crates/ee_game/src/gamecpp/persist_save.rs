@@ -137,11 +137,12 @@ fn fill_header(name: P, header: P, list: &[P]) {
     #[cfg(not(test))]
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(scenario as u64) {
         // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
-        let to = super::slice_from_raw_mut(super::persist_parts::hdr_media(header) as *mut us::EeUWideStringObj, 7);
         ee_sim::scenario::store::with_manager(mid, |mgr| {
-            for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {
-                dst.assign_bytes(src.bytes());
-            }
+            super::persist_parts::hdr_media(header, |to| {
+                for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {
+                    dst.assign_bytes(src.bytes());
+                }
+            });
         });
     }
     super::options::ee_gamecpp_options_assign(

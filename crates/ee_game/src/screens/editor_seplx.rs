@@ -5,11 +5,8 @@
 
 use crate::screens::editor_players::civs::Catalog;
 use crate::screens::editor_players::*;
-use crate::screens::editor_sepl::Sepx;
 use crate::screens::hud_direct::resource_string;
 
-// ---- the statements (p0 the op's control; a text in: p1 its bytes, i2 their count; a text out: p1 a buffer of i3
-// bytes, the answer its whole length)
 /// Number of premade civilizations.
 pub const EE_SCREENS_SEPX_CIV_COUNT: u32 = 200;
 /// The custom civilization files (`gCivilizationDataPath->ListFiles("*" + gSECivilizationExtension)` into the host's
@@ -17,13 +14,7 @@ pub const EE_SCREENS_SEPX_CIV_COUNT: u32 = 200;
 pub const EE_SCREENS_SEPX_FILES_CLEAR: u32 = 203;
 pub const EE_SCREENS_SEPX_FILES_LIST: u32 = 204;
 pub const EE_SCREENS_SEPX_FILES_COUNT: u32 = 205;
-pub const EE_SCREENS_SEPX_FILE_STEM: u32 = 206;
-/// Player i0's `mCivilizationFile` (out); its `mCivilization.mPurchasedUpgrades.clear()`, `mAvailablePoints =
-/// mMaxPoints`; `mCivilizationFile = the text`; `EEApplyCivilizationFile(mCivilizationFile, it)`.
-pub const EE_SCREENS_SEPX_PLAYER_CIV: u32 = 207;
-pub const EE_SCREENS_SEPX_PLAYER_CIV_CLEAR: u32 = 208;
-pub const EE_SCREENS_SEPX_PLAYER_CIV_POINTS: u32 = 209;
-pub const EE_SCREENS_SEPX_PLAYER_SET_CIV: u32 = 210;
+/// Apply the player's saved civilization file to their technology tree.
 pub const EE_SCREENS_SEPX_PLAYER_APPLY_CIV: u32 = 211;
 /// The strings (ee/EEStringIDs.h; EESERBUnitTypes.cpp asserts them).
 pub const EE_SCREENS_SEPX_IDS_NONE: i64 = 13001;
@@ -33,28 +24,12 @@ pub const EE_SCREENS_SEPX_IDS_PLAYERS_CURRENTLY_ENEMIES: i32 = 8601;
 pub const EE_SCREENS_SEPX_IDS_SET: i64 = 30481;
 pub const EE_SCREENS_SEPX_IDS_UNIT_FAMILY_FIRST: i64 = 31951;
 
-fn st(x: &mut Sepx, op: u32, p0: usize, a: [i32; 4]) -> i32 {
-    let mut a = a;
-    x(op, [p0, 0, 0], &mut a, &mut [0.0; 4])
-}
-
-/// A statement taking a text (p1 its bytes, i2 their count).
-fn st_text(x: &mut Sepx, op: u32, p0: usize, a0: i32, text: &[u8]) -> i32 {
-    x(op, [p0, text.as_ptr() as usize, 0], &mut [a0, 0, text.len() as i32, 0], &mut [0.0; 4])
-}
-
-/// A statement answering a text into a buffer (p1, i3 its size; the answer the whole length).
-fn read_text(x: &mut Sepx, op: u32, p0: usize, a0: i32) -> Vec<u8> {
-    let mut buffer = vec![0u8; 256];
-    loop {
-        let n = x(op, [p0, buffer.as_mut_ptr() as usize, 0], &mut [a0, 0, 0, buffer.len() as i32], &mut [0.0; 4]).max(0)
-            as usize;
-        if n <= buffer.len() {
-            buffer.truncate(n);
-            return buffer;
-        }
-        buffer = vec![0u8; n];
-    }
+/// Filename bytes can be non-UTF-8. Keep them separate from the localized display names.
+pub(crate) trait CivHost {
+    fn step(&mut self, op: u32, player: i32) -> i32;
+    fn stem(&self, index: usize) -> Vec<u8>;
+    fn file(&self, player: i32) -> Vec<u8>;
+    fn set_file(&mut self, player: i32, file: &[u8]);
 }
 
 /// `gResource->GetString(id, out)`: the string, or `out` left as it was when there is none.
@@ -65,20 +40,23 @@ fn get_string(id: i64, out: &mut Vec<u8>) {
 }
 
 /// Resolve each civilization's label and stable file name once per tab load.
-pub(crate) fn civ_catalog(x: &mut Sepx, premade: impl Fn(u32) -> Option<ee_sim::tech::civ::EeTechCivEntry>) -> Catalog {
+pub(crate) fn civ_catalog(
+    x: &mut impl CivHost,
+    premade: impl Fn(u32) -> Option<ee_sim::tech::civ::EeTechCivEntry>,
+) -> Catalog {
     let mut text = Vec::new();
     get_string(EE_SCREENS_SEPX_IDS_NONE, &mut text);
     let mut entries = vec![(String::from_utf8_lossy(&text).into_owned(), Vec::new())];
-    for i in 0..st(x, EE_SCREENS_SEPX_CIV_COUNT, 0, [0; 4]) {
+    for i in 0..x.step(EE_SCREENS_SEPX_CIV_COUNT, 0) {
         let civ = premade(i as u32).expect("a premade civilization");
         get_string(i64::from(civ.mNameID), &mut text);
         let file = civ.mFileName.into_iter().take_while(|&c| c != 0).map(|c| c as u8).collect();
         entries.push((String::from_utf8_lossy(&text).into_owned(), file));
     }
-    st(x, EE_SCREENS_SEPX_FILES_CLEAR, 0, [0; 4]);
-    st(x, EE_SCREENS_SEPX_FILES_LIST, 0, [0; 4]);
-    for k in 0..st(x, EE_SCREENS_SEPX_FILES_COUNT, 0, [0; 4]) {
-        let name = read_text(x, EE_SCREENS_SEPX_FILE_STEM, 0, k);
+    x.step(EE_SCREENS_SEPX_FILES_CLEAR, 0);
+    x.step(EE_SCREENS_SEPX_FILES_LIST, 0);
+    for k in 0..x.step(EE_SCREENS_SEPX_FILES_COUNT, 0) {
+        let name = x.stem(k as usize);
         entries.push((String::from_utf8_lossy(&name).into_owned(), name));
     }
     text.clear();
@@ -86,25 +64,17 @@ pub(crate) fn civ_catalog(x: &mut Sepx, premade: impl Fn(u32) -> Option<ee_sim::
     Catalog { entries: entries.into(), unknown: String::from_utf8_lossy(&text).as_ref().into() }
 }
 
-pub(crate) fn civ_file(x: &mut Sepx, player: i32) -> Vec<u8> {
-    read_text(x, EE_SCREENS_SEPX_PLAYER_CIV, 0, player)
-}
-
 /// Apply only explicit changes. An unresolved scenario file has no replacement.
-pub(crate) fn civ_apply(x: &mut Sepx, player: i32, selected: Option<&[u8]>) -> bool {
+pub(crate) fn civ_apply(x: &mut impl CivHost, player: i32, selected: Option<&[u8]>) -> bool {
     let Some(file) = selected else {
         return false;
     };
-    if file == civ_file(x, player) {
+    if file == x.file(player) {
         return false;
     }
-    if file.is_empty() {
-        st(x, EE_SCREENS_SEPX_PLAYER_CIV_CLEAR, 0, [player, 0, 0, 0]);
-        st(x, EE_SCREENS_SEPX_PLAYER_CIV_POINTS, 0, [player, 0, 0, 0]);
-    }
-    st_text(x, EE_SCREENS_SEPX_PLAYER_SET_CIV, 0, player, file);
+    x.set_file(player, file);
     if !file.is_empty() {
-        st(x, EE_SCREENS_SEPX_PLAYER_APPLY_CIV, 0, [player, 0, 0, 0]);
+        x.step(EE_SCREENS_SEPX_PLAYER_APPLY_CIV, player);
     }
     true
 }

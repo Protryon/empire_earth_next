@@ -1,7 +1,7 @@
 //! Empire Earth lobby session setup, game options, saved games and network adapter selection.
 //! The game driver owns the platform window and pumps the launch and return flows.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::eegame::{game_call, game_call4, EeWonEeGameCall as GC};
 use crate::eeresource::EE_RESOURCES;
@@ -216,10 +216,8 @@ pub enum EeWonEeGlueOp {
     GameOsWindow = 324,
     /// `gMouse != NULL`.
     MouseExists,
-    /// `((float*)a)[0], [1] = gMouse->mPosition.mX, mY`.
-    MousePosition,
     /// `gMouse->mPointer = a`.
-    MouseSetPointer,
+    MouseSetPointer = 327,
     /// `(long)((GESurface*)a)->GetWidth()`.
     SurfaceWidth,
     /// `(long)((GESurface*)a)->GetHeight()`.
@@ -248,16 +246,10 @@ pub enum EeWonEeGlueOp {
     CursorShow,
     /// `PlatCursorSet(NULL)`.
     CursorSetDefault,
-    /// `PlatWindowGetClientSize((PlatWindow*)a, &((int32_t*)b)[0], &((int32_t*)b)[1])`.
-    ClientSize,
     /// `PlatMouseWarp((PlatWindow*)a, b, c)`.
-    MouseWarp,
-    /// `PlatMouseGetState((PlatWindow*)a, &((int32_t*)b)[0], &((int32_t*)b)[1])`.
-    MouseGetState,
+    MouseWarp = 344,
     /// `gUIManager->RedrawAll()`.
     RedrawAll = 347,
-    /// `gMouse->SetPosition(GE2DPoint(((const float*)a)[0], ((const float*)a)[1]))`.
-    MouseSetPosition,
     /// `LobbyShutdown()`.
     GlueLobbyShutdown = 350,
     /// `gEELobbyWindowManager->Shutdown()`.
@@ -619,9 +611,24 @@ pub type EeWonEeGlueHostFn = Option<
     unsafe extern "C" fn(op: EeWonEeGlueOp, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize,
 >;
 
+/// Values shared between the game cursor and the platform window during lobby transitions.
+#[derive(Clone, Copy)]
+pub struct WindowInput {
+    pub position: fn() -> [f32; 2],
+    pub set_position: fn([f32; 2]),
+    pub client_size: fn(isize) -> [i32; 2],
+    pub pointer: fn(isize) -> [i32; 2],
+}
+
+#[derive(Clone, Copy)]
+struct GlueHost {
+    op: EeWonEeGlueHostFn,
+    window: Option<WindowInput>,
+}
+
 /// The glue's state (the original's globals; the lobby runs on one thread, re-entered by its calls out).
 pub struct EeWonEeGlue {
-    host: AtomicUsize,
+    host: std::sync::Mutex<GlueHost>,
     /// The host is the game's (`ee_won_eeglue_set_game_host`): gluesplit.rs answers the multi-statement ops.
     game: AtomicBool,
     /// `gEELobbyClosing` (the run loop is running), `gEELobbyGameDone` (the lobby game dissolved while a game ran)
@@ -636,7 +643,7 @@ pub struct EeWonEeGlue {
 impl EeWonEeGlue {
     pub const fn new() -> Self {
         Self {
-            host: AtomicUsize::new(0),
+            host: std::sync::Mutex::new(GlueHost { op: None, window: None }),
             game: AtomicBool::new(false),
             closing: AtomicBool::new(false),
             game_done: AtomicBool::new(false),
@@ -697,15 +704,18 @@ pub(crate) fn pack_color(rgb: [f32; 3]) -> u32 {
 }
 
 impl EeWonEeGlue {
+    // Calls into the game can re-enter the glue. Copy the callbacks before invoking any of them.
+    fn host(&self) -> GlueHost {
+        *self.host.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set_host(&self, op: EeWonEeGlueHostFn, window: Option<WindowInput>) {
+        *self.host.lock().unwrap_or_else(|e| e.into_inner()) = GlueHost { op, window };
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn op(&self, op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
-        let h = self.host.load(Ordering::Relaxed);
-        if h == 0 {
-            return 0;
-        }
-        // SAFETY: the host set by `ee_won_eeglue_set_host` (a function of that type)
-        let h: unsafe extern "C" fn(Op, isize, isize, isize, isize, isize, isize) -> isize =
-            unsafe { std::mem::transmute(h) };
+        let Some(h) = self.host().op else { return 0 };
         // SAFETY: the C++ host's ops
         let out =
             |op: Op, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize| unsafe { h(op, a, b, c, d, e, f) };
@@ -1388,14 +1398,14 @@ pub(crate) fn load_saved_game(path: &std::ffi::CStr) -> bool {
 /// Sets the glue's host (tests).
 #[cfg(test)]
 pub(crate) fn ee_won_eeglue_set_host(host: EeWonEeGlueHostFn) {
-    GLUE.host.store(host.map_or(0, |f| f as usize), Ordering::Relaxed);
+    GLUE.set_host(host, None);
     GLUE.game.store(false, Ordering::Relaxed);
 }
 
 /// Sets the game's host (EELobbyGlueHost.cpp): its multi-statement ops are
 /// answered by gluesplit.rs over the host's one-statement ops.
-pub fn ee_won_eeglue_set_game_host(host: EeWonEeGlueHostFn) {
-    GLUE.host.store(host.map_or(0, |f| f as usize), Ordering::Relaxed);
+pub fn ee_won_eeglue_set_game_host(host: EeWonEeGlueHostFn, window: WindowInput) {
+    GLUE.set_host(host, Some(window));
     GLUE.game.store(true, Ordering::Relaxed);
 }
 

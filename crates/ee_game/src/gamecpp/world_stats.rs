@@ -14,6 +14,20 @@ use super::preferences::get_text;
 use super::stats_history::{self, StatsRecord};
 use super::{global_objects as gobj, P};
 
+/// A HUD or trigger read before the player has a statistics record yields zero.
+pub(crate) fn player_last(player: P, series: usize) -> u32 {
+    if player == 0 {
+        return 0;
+    }
+    let record = super::records::ref_of(ee_sim::units::player_objects::statistics_of(player as u64));
+    let stats = record.mStats.as_ptr();
+    if stats.is_null() {
+        0
+    } else {
+        super::records::ref_of(stats).last(series)
+    }
+}
+
 /// The record's name suffix (the C++'s `sprintf(" #%ld")`; none for 0).
 pub fn world_stats_suffix(suffix: i32) -> String {
     if suffix != 0 {
@@ -200,6 +214,11 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn absent_players_have_no_statistics() {
+        assert_eq!(super::player_last(0, 5), 0);
+    }
 
     #[test]
     fn the_suffix_is_a_number_after_a_hash_or_nothing() {

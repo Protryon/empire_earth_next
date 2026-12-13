@@ -1,6 +1,7 @@
 //! Campaign and scenario introduction managers owned by the screens runtime.
 #![cfg_attr(test, allow(dead_code))]
 
+#[cfg(not(test))]
 use core::ffi::c_void;
 
 use ee_base::ustring::EeUWideStringObj;
@@ -9,9 +10,6 @@ use crate::screens::hud_fields::EeScreensSciFormFields;
 
 /// `kUIFormManagerScenarioIntro`.
 const FORM_MANAGER_SCENARIO_INTRO: usize = 2;
-/// `kUIFormManagerCampaign`.
-const FORM_MANAGER_CAMPAIGN: usize = 3;
-
 /// `EESMMediaStrings`' strings in its order (ee/EESMMediaStrings.h).
 const MEDIA_HINTS: usize = 1;
 const MEDIA_HISTORY: usize = 2;
@@ -32,70 +30,45 @@ pub struct EeScreensSciForm {
     pub mMediaStrings: [EeUWideStringObj; 7],
 }
 
-/// `EECampaignFormManager`, the campaign scenario selection form's manager, whole (LLE/UI round 13: Rust-made, the
-/// C++ class gone): its kind word, its campaign (a C++ `EECampaign`, ee/EECampaignFormManager.h, made and deleted by
-/// the game's host; it was the class's member), its four texts and three values.
-#[repr(C)]
-#[allow(non_snake_case)]
-pub struct EeScreensCampaignForm {
-    /// `kUIFormManagerCampaign` (the original's vtable slot)
-    pub mKind: usize,
-    /// the campaign chosen (`EECampaign*`)
-    pub mCampaign: *mut c_void,
-    pub mDescription: EeUWideStringObj,
-    pub mCampaignName: EeUWideStringObj,
-    pub mScenarioName: EeUWideStringObj,
-    pub mFirstScenario: EeUWideStringObj,
-    /// (`gDifficultyLevel` as made; the CSSE's SelectDifficultyLevel)
-    pub mDifficultyLevel: i32,
-    /// (0 as made; UpdateChecksum; GetBuiltInCampaign's value must match)
-    pub mChecksum: u32,
-    /// (cleared when a custom campaign is picked; the learning campaign sets it: the CSSE then lists every scenario)
-    pub mAllScenariosOpen: bool,
+/// The campaign picker and the post-game summary share this mailbox-owned
+/// selection. The game holds the campaign itself by handle for archive I/O.
+pub(crate) struct CampaignManager {
+    pub(crate) campaign: crate::gamecpp::OwnedPtr,
+    pub(crate) description: Vec<u8>,
+    pub(crate) campaign_name: Vec<u8>,
+    pub(crate) scenario_name: Vec<u8>,
+    pub(crate) first_scenario: Vec<u8>,
+    pub(crate) difficulty: i32,
+    pub(crate) checksum: u32,
+    pub(crate) all_scenarios_open: bool,
 }
 
-/// `EECampaignFormManager`, owned: no form holds it (the campaign scenario selection screen is model-backed), so the
-/// screens' runtime does, from its first use until the UI manager goes (`iced_ui::campaign_form_manager`), as the
-/// form that held it did. It is the crate's owner of a game object ([`crate::gamecpp::OwnedPtr`]): dropping it is
-/// `~EECampaignFormManager` (its campaign and texts).
-#[cfg(not(test))]
-pub(crate) struct CampaignManager(crate::gamecpp::OwnedPtr);
-
-#[cfg(not(test))]
 impl CampaignManager {
-    /// `new EECampaignFormManager`: an empty campaign, empty texts, the current difficulty, no checksum.
+    #[cfg(not(test))]
     pub(crate) fn new() -> Self {
-        let text = EeUWideStringObj::new;
-        let m = Box::new(EeScreensCampaignForm {
-            mKind: FORM_MANAGER_CAMPAIGN,
-            mCampaign: crate::gamecpp::h(crate::gamecpp::O::CampaignNew, 0, &[]) as usize as *mut c_void,
-            mDescription: text(),
-            mCampaignName: text(),
-            mScenarioName: text(),
-            mFirstScenario: text(),
-            mDifficultyLevel: crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel),
-            mChecksum: 0,
-            mAllScenariosOpen: false,
-        });
-        CampaignManager(crate::gamecpp::OwnedPtr::new(Box::into_raw(m) as usize, campaign_delete))
+        Self {
+            campaign: crate::gamecpp::OwnedPtr::new(crate::gamecpp::campaign_new(), crate::gamecpp::campaign_delete),
+            description: Vec::new(),
+            campaign_name: Vec::new(),
+            scenario_name: Vec::new(),
+            first_scenario: Vec::new(),
+            difficulty: crate::gamecpp::global_objects::with_pref(|p| p.mComputerPlayerDifficultyLevel),
+            checksum: 0,
+            all_scenarios_open: false,
+        }
     }
 
-    /// The manager as the game's calls take it (`EECampaignFormManager*`; it stays where it is while it lives).
-    pub(crate) fn as_ptr(&self) -> *mut EeScreensCampaignForm {
-        self.0 .0 as *mut EeScreensCampaignForm
+    /// Match the wide-string assignment boundary of the campaign file format.
+    pub(super) fn text(bytes: &[u8]) -> Vec<u8> {
+        bytes.split(|&b| b == 0).next().unwrap_or_default().to_vec()
     }
 }
 
-/// `delete m` (`~EECampaignFormManager`: its campaign and texts): [`CampaignManager`]'s drop, of the manager its
-/// `new` made.
-#[cfg(not(test))]
-fn campaign_delete(m: usize) {
-    // SAFETY: `m` is the box `CampaignManager::new` made, dropped once with its owner
-    let mut m = unsafe { Box::from_raw(m as *mut EeScreensCampaignForm) };
-    crate::gamecpp::h(crate::gamecpp::O::CampaignDelete, m.mCampaign as usize, &[]);
-    for s in [&mut m.mDescription, &mut m.mCampaignName, &mut m.mScenarioName, &mut m.mFirstScenario] {
-        crate::gamecpp::wstr::free_wide(s);
-    }
+#[test]
+fn campaign_text_copies_the_first_string_without_reencoding() {
+    assert_eq!(CampaignManager::text("Île 灯台\0discard".as_bytes()), "Île 灯台".as_bytes());
+    assert_eq!(CampaignManager::text(b"\0discard"), b"");
+    assert_eq!(CampaignManager::text(b"abc"), b"abc");
 }
 
 /// Borrow the live intro manager only for a local record operation. File and host

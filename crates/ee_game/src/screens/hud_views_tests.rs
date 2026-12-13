@@ -35,6 +35,7 @@ fn hud_reads_over_the_views() {
     enemy.saved.mEnemies[1] = 1;
     me.saved.mResourceCaps = [0, 0, 10, 20, 30, 40, 50];
     me.saved.mGameResult = 3;
+    me.fields.mQueued.map.insert(7, (0.25, vec![17, 19]));
     let me_addr = me.as_handle() as usize;
     let enemy_addr = enemy.as_handle() as usize;
     world.rts.mPlayers[1] = me_addr as *mut _;
@@ -150,6 +151,21 @@ fn hud_reads_over_the_views() {
     });
     let c = citizen_h as i64;
     let p = airport_h as i64;
+
+    let selection_read = cursor_selection().expect("the local player has a selected group");
+    assert_eq!(selection_read.player as usize, me_addr);
+    assert_eq!(selection_read.group as usize, group as usize);
+    assert_eq!(selection_read.first as u64, citizen_h);
+    assert_eq!(local_player_id(), 1);
+    assert_eq!(hot_key_group(u32::MAX), 0);
+    assert_eq!(computer_player(1), None);
+    assert_eq!(computer_player(u32::MAX), None);
+    assert_eq!(portrait_queue(citizen_h as usize), (Some(17), 0.25));
+    assert_eq!(portrait_queue(airport_h as usize), (None, 0.0));
+    ee_sim::world::game_hooks::with_world_mut(|w| {
+        w.player_mut(me_id).unwrap().fields.mQueued.map.get_mut(&7).unwrap().1.clear();
+    });
+    assert_eq!(portrait_queue(citizen_h as usize), (None, 0.25));
 
     // the main panel group
     assert_eq!(main_group(EE_SCREENS_MGR_OP_IN_CINEMATIC, 0, 0, 0), Some(1));

@@ -33,6 +33,7 @@ impl SaveSlot {
 
 pub(crate) enum Answer {
     Save(PendingSave),
+    Localization(crate::screens::editor_selt::Localization),
     // The request may cross from the game thread to the UI thread. Keep the opaque argument
     // intact until the receiving UI thread consumes it. Only that callback may dereference it.
     Call(Callback, AtomicPtr<c_void>),
@@ -207,5 +208,21 @@ mod tests {
             }
         }
         assert_eq!(nav.model_mut().unwrap().list_count(4), 0);
+    }
+
+    #[test]
+    fn only_confirmation_returns_the_pending_localization() {
+        use crate::screens::editor_selt::Localization;
+        let job = Localization::Import { file: b"camp.lcl".to_vec(), validate: false };
+        for pressed in [None, Some(2), Some(1)] {
+            let mut request = Request::new(Vec::new(), [Some(Answer::Localization(job.clone())), None]);
+            show(&mut request, EE_SCREENS_DIALOG_QUESTION, 1, false);
+            let answer = request.finish(pressed, || unreachable!());
+            if pressed == Some(1) {
+                assert!(matches!(answer,Some(Answer::Localization(result)) if result == job));
+            } else {
+                assert!(answer.is_none());
+            }
+        }
     }
 }

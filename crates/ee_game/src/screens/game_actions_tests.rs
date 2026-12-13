@@ -217,16 +217,23 @@ fn the_editor_clicks_and_lassos_apply_their_message_and_the_trigger_tabs_refresh
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind}");
         // the game's click and lasso never reach the editor
         let mut h = editor_script();
-        Ga::new(&mut r, &mut h).select_in_rectangle(0x99);
+        Ga::new(&mut r, &mut h)
+            .select_in_rectangle(ee_base::math::types::GeRectangle { top: 99.0, ..Default::default() });
         if click {
             assert!(h.calls.is_empty());
         } else {
-            assert_eq!(h.calls, vec![GaEditorCall::LassoInRectangle { action: 0xac7, rectangle: 0x99 }]);
+            assert_eq!(
+                h.calls,
+                vec![GaEditorCall::LassoInRectangle {
+                    action: 0xac7,
+                    rectangle: ee_base::math::types::GeRectangle { top: 99.0, ..Default::default() }
+                }]
+            );
         }
     }
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_LASSO);
     let mut h = editor_script();
-    Ga::new(&mut r, &mut h).select_in_rectangle(0x99);
+    Ga::new(&mut r, &mut h).select_in_rectangle(ee_base::math::types::GeRectangle { top: 99.0, ..Default::default() });
     assert!(h.calls.is_empty() && h.log.is_empty());
 }
 

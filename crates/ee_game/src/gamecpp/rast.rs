@@ -320,10 +320,10 @@ impl Rast {
     pub(crate) fn set_viewport(self, viewport: *const GeViewport) {
         self.dx7_mut().set_viewport(viewport_ref(viewport), self.screen);
     }
-    /// `&GetViewport()`: the screen's viewport (the old UI's: the minimap, the pointer's view test).
+    /// Copy the active screen bounds for pointer hit testing.
     #[cfg_attr(test, allow(dead_code))]
-    pub(crate) fn viewport(self) -> *mut GeViewport {
-        &mut self.screen_state_mut().viewport
+    pub(crate) fn view_rectangle(self) -> GeRectangle {
+        self.screen_state().viewport.view_rectangle
     }
 }
 

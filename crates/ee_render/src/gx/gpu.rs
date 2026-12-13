@@ -1194,12 +1194,18 @@ mod tests {
         assert!(peak_in_flight <= MAX_SUBMISSIONS_IN_FLIGHT, "{peak_in_flight} submissions in flight");
         let bound = base.bind_groups + (PER_FRAME * (MAX_SUBMISSIONS_IN_FLIGHT + 1)) as isize;
         assert!(peak <= bound, "{peak} live bind groups (bound {bound})");
-        // all of them go once the GPU is idle
-        let flag = gx.backend.in_flight.back().cloned();
-        if let Some(flag) = flag {
-            gx.backend.wait_for(&flag);
+        // A full queue on WARP can take longer than GPU_WAIT_MS to drain even with steady progress.
+        // Wait for the oldest submission each time, just as submit does when it hits the bound.
+        while let Some(oldest) = gx.backend.in_flight.front().cloned() {
+            let pending = gx.backend.in_flight.len();
+            gx.backend.wait_for(&oldest);
+            assert!(
+                gx.backend.in_flight.len() < pending,
+                "GPU made no progress in {GPU_WAIT_MS} ms with {pending} submissions pending"
+            );
         }
-        let _ = gx.backend.core().device.poll(PollType::Poll);
+        let status = gx.backend.core().device.poll(PollType::Poll).expect("final GPU poll");
+        assert!(status.is_queue_empty(), "GPU still busy after the last submission");
         assert_eq!(gx.backend.live().bind_groups, base.bind_groups);
         assert_eq!(gx.backend.live().textures, base.textures);
     }

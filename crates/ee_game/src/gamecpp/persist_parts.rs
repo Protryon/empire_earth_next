@@ -412,8 +412,8 @@ pub(crate) fn hdr_options(header: P) -> P {
 
 /// `&header->mMediaStrings`.
 #[cfg_attr(test, allow(dead_code))]
-pub(crate) fn hdr_media(header: P) -> P {
-    header + std::mem::offset_of!(HeaderM, media)
+pub(crate) fn hdr_media<T>(header: P, f: impl FnOnce(&mut [EeUWideStringObj; 7]) -> T) -> T {
+    f(&mut super::records::at_head_mut::<HeaderM>(header, 0).media)
 }
 
 /// The header's four strings (name, description, player names, date).
@@ -587,16 +587,19 @@ fn media_io(header: P, file: Pf, save: bool) -> i64 {
     #[cfg(not(test))]
     {
         use ee_sim::wide_text::WideText;
-        let strings = super::slice_from_raw_mut(hdr_media(header) as *mut EeUWideStringObj, 7);
         let mut media = ee_sim::scenario::elements::EESMMediaStrings::new();
-        for (k, src) in strings.iter().enumerate() {
-            *media.string(k) = if src.rec.is_null() { WideText::null() } else { WideText::from_bytes(src.bytes()) };
-        }
+        hdr_media(header, |strings| {
+            for (k, src) in strings.iter().enumerate() {
+                *media.string(k) = if src.rec.is_null() { WideText::null() } else { WideText::from_bytes(src.bytes()) };
+            }
+        });
         let r = ee_sim::scenario::entry::ee_scenario_en_media_io(&mut media, file.0 as *mut c_void, save);
         if !save {
-            for (src, dst) in media.as_array().into_iter().zip(strings.iter_mut()) {
-                dst.assign_bytes(src.bytes());
-            }
+            hdr_media(header, |strings| {
+                for (src, dst) in media.as_array().into_iter().zip(strings.iter_mut()) {
+                    dst.assign_bytes(src.bytes());
+                }
+            });
         }
         r as i64
     }

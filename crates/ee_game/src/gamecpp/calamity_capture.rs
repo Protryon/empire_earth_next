@@ -992,8 +992,8 @@ pub fn ee_gamecpp_capture_cast_calamities(call: i32) {
     }
 }
 
-/// A graphic effect's record (`EEGraphicEffect`: ee_render effect_reads.rs, the layout registered before `main`).
-pub(super) fn gfx_effect(e: P) -> &'static ee_data::tables::EeDataGraphicEffectFields {
+/// Snapshot of the graphic effect retained by this calamity.
+pub(super) fn gfx_effect(e: P) -> ee_data::tables::EeDataGraphicEffectFields {
     ee_render::gfx::effect_reads::GraphicEffect(e).fields()
 }
 

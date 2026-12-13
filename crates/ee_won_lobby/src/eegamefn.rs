@@ -130,7 +130,6 @@ impl EeWonEeGlue {
 mod tests {
     use super::super::{EeWonEeGlue, EeWonEeGlueOp as Op};
     use std::cell::RefCell;
-    use std::sync::atomic::Ordering;
 
     thread_local! {
         static LOG: RefCell<Vec<Op>> = const { RefCell::new(Vec::new()) };
@@ -166,7 +165,7 @@ mod tests {
     fn glue() -> EeWonEeGlue {
         let g = EeWonEeGlue::new();
         let f: unsafe extern "C" fn(Op, isize, isize, isize, isize, isize, isize) -> isize = host;
-        g.host.store(f as usize, Ordering::Relaxed);
+        g.set_host(Some(f), None);
         g
     }
 

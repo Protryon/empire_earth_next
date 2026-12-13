@@ -210,14 +210,69 @@ pub fn statistics_of(p: u64) -> *mut crate::units::player_stats::EeUnitsPlayerSt
     (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, statistics)) as *mut _
 }
 
+enum PlayerText {
+    Name,
+    Civilization,
+    CivilizationFile,
+}
+
+impl PlayerText {
+    fn copy(self, player: u64) -> Vec<u8> {
+        crate::units::player::with_player(player, |pl| match self {
+            Self::Name => pl.names.mName.bytes_vec(),
+            Self::Civilization => pl.civilization.mName.bytes_vec(),
+            Self::CivilizationFile => pl.names.mCivilizationFile.bytes_vec(),
+        })
+        .unwrap_or_default()
+    }
+}
+
+enum PlayerTextUpdate<'a> {
+    Name(&'a [u8]),
+    CivilizationFile(&'a [u8]),
+}
+
+impl PlayerTextUpdate<'_> {
+    fn apply(self, player: u64) {
+        crate::units::player::with_player_mut(player, |pl| match self {
+            Self::Name(name) => pl.names.mName.assign_bytes(name),
+            Self::CivilizationFile(file) => assign_civ_file(pl, file),
+        });
+    }
+}
+
 /// Player `p`'s name (`GetName()`; empty for 0 or a player the world does not hold).
 pub fn player_name(p: u64) -> Vec<u8> {
-    crate::units::player::with_player(p, |pl| pl.names.mName.bytes_vec()).unwrap_or_default()
+    PlayerText::Name.copy(p)
+}
+
+/// The civilization's display name is independent of the scenario filename.
+pub fn civilization_name(p: u64) -> Vec<u8> {
+    PlayerText::Civilization.copy(p)
 }
 
 /// Change the saved scenario name of a world-owned player.
 pub fn set_player_name(p: u64, name: &[u8]) {
-    crate::units::player::with_player_mut(p, |pl| pl.names.mName.assign_bytes(name));
+    PlayerTextUpdate::Name(name).apply(p);
+}
+
+/// Copy the scenario civilization filename while the player is borrowed.
+pub fn player_civ_file(p: u64) -> Vec<u8> {
+    PlayerText::CivilizationFile.copy(p)
+}
+
+/// Store the editor's choice. Clearing a civilization also refunds its purchased upgrades.
+pub fn set_player_civ_file(p: u64, file: &[u8]) {
+    PlayerTextUpdate::CivilizationFile(file).apply(p);
+}
+
+fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
+    if file.is_empty() {
+        let civ = &mut pl.civilization;
+        crate::units::player_civ::ee_civ_upgrades_clear(&mut civ.mPurchasedUpgrades);
+        civ.mAvailablePoints = civ.mMaxPoints;
+    }
+    pl.names.mCivilizationFile.with_record_mut(|name| name.assign_bytes(file));
 }
 
 /// Player `p`'s strings in place.
@@ -242,6 +297,32 @@ pub fn objects_of(p: u64) -> *mut EeUnitsPlayerObjects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_the_civilization_refunds_purchased_upgrades_only() {
+        let mut player = crate::world::player::Player::default();
+        player.civilization.mMaxPoints = 100;
+        player.civilization.mAvailablePoints = 40;
+        player.civilization.mPurchasedUpgrades.push(10);
+        player.civilization.mDeferredUpgrades.push(11);
+        assign_civ_file(&mut player, b"new.civ");
+        assert_eq!(player.civilization.mAvailablePoints, 40);
+        assert_eq!(player.civilization.mPurchasedUpgrades.as_slice(), &[10]);
+        assign_civ_file(&mut player, b"");
+        assert_eq!(player.civilization.mAvailablePoints, 100);
+        assert_eq!(player.civilization.mPurchasedUpgrades.mCount, 0);
+        assert!(player.civilization.mPurchasedUpgrades.as_slice().is_empty());
+        assert_eq!(player.civilization.mDeferredUpgrades.as_slice(), &[11]);
+    }
+
+    #[test]
+    fn missing_player_text_is_empty_and_ignores_assignments() {
+        set_player_name(0, b"absent");
+        set_player_civ_file(0, b"absent.civ");
+        assert!(player_name(0).is_empty());
+        assert!(civilization_name(0).is_empty());
+        assert!(player_civ_file(0).is_empty());
+    }
 
     #[test]
     fn default_player_objects_have_white_colors() {

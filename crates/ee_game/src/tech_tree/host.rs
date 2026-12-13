@@ -163,15 +163,9 @@ fn world_options_ref() -> &'static ee_sim::app::options_fields::EeAppOptionsFiel
 }
 
 /// `EEGameVariant::GetGameVariant(gWorld.mGameOptions.mVariant)`'s record.
-pub(crate) fn world_variant() -> *const EeDataGameVariantFields {
+pub(crate) fn world_variant() -> EeDataGameVariantFields {
     let variant = world_options_ref().mVariant;
-    ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::GameVariants, variant as usize)
-        as *const EeDataGameVariantFields
-}
-
-fn world_variant_ref() -> &'static EeDataGameVariantFields {
-    // SAFETY: the game variant's live record
-    crate::gamecpp::records::at_head_mut(world_variant() as usize, 0)
+    ee_data::tables::game_variant(variant as usize).expect("active world game variant")
 }
 
 /// `gUnitClassTable[class]->HasRallyPoint()` (false without the class).
@@ -410,7 +404,7 @@ pub fn ee_gamecpp_tech_node_cost(node: TechNodeId, resource: i32, unit_class: i3
             // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
             input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
         }
-        let variant = world_variant_ref();
+        let variant = world_variant();
         // gUnitSetManager.GetSet(cost set) != NULL && ...->Contains(class)
         input.in_cost_set =
             ee_sim::app::unit_sets::ee_unit_sets_contains(variant.mCostSet as usize, d.mUnitClass as u32);
@@ -469,7 +463,7 @@ pub fn ee_gamecpp_tech_node_get_cost(node: TechNodeId, resource: i32, unit_class
 /// EETechTreeEpoch::GetCost: the node's cost (recorded) at the scale of the epochs advanced in this game (the game
 /// variant's first, second or later epoch cost factor: ee_sim's `ee_tech_epoch_cost_scale`), recorded (TCST kind 1).
 pub fn ee_gamecpp_tech_epoch_get_cost(epoch: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
-    let v = world_variant_ref();
+    let v = world_variant();
     let epochs = ob::with_tree(ob::tree_of(epoch), |t| t.mCurrentEpoch.wrapping_sub(t.mStartEpoch) as u32);
     let s = ee_tech_epoch_cost_scale(
         epochs,

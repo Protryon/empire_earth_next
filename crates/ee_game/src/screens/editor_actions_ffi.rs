@@ -4,10 +4,11 @@
 //! tile's units and the removal composed in `editor_seax.rs`.
 
 use core::ffi::c_void;
+use ee_base::math::types::GeRectangle;
 
 use crate::screens::editor_actions::{
     apply_click, apply_lasso, click_execute, lasso_in_rectangle, rotate_selection, PaintRef, SePaintKind, SeaHost,
-    SeuHost, EE_SCREENS_SEU_MESSAGE_RECTANGLE,
+    SeuHost,
 };
 use crate::screens::editor_seax;
 use crate::screens::editor_seax_ffi::{self, Seax};
@@ -66,8 +67,8 @@ impl SeuHost for Selection {
         let op = editor_seax::EE_SCREENS_SEAX_SEU + op;
         unsafe { editor_seax_ffi::host(op, p, q, None, &i, &mut f) as usize }
     }
-    fn pick(&mut self, rectangle: usize, unit_type: i32) -> Vec<u32> {
-        editor_seax::pick(&mut Seax, rectangle, unit_type)
+    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32) -> Vec<u32> {
+        crate::gamecpp::picker::pick_ids(&rectangle, true, core::ptr::null_mut(), unit_type)
     }
 }
 
@@ -87,14 +88,15 @@ pub fn ee_screens_seu_lasso_message(message: *mut c_void) {
     if message.is_null() {
         return;
     }
-    let rectangle = Selection.op(EE_SCREENS_SEU_MESSAGE_RECTANGLE, message as usize, 0, 0.0);
+    let field = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(message, 3, core::mem::size_of::<GeRectangle>());
+    let rectangle = crate::gamecpp::read_unaligned::<GeRectangle>(field.cast());
     apply_lasso(&mut Selection, message as usize, rectangle);
 }
 
-/// `EESEALasso::SelectInRectangle`: the selected units in the rectangle (a `GERectangle*`) deselected, the action
+/// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action
 /// (`action`, an `EEAction*`) posted.
-pub fn ee_screens_seu_lasso_in_rectangle(action: *mut c_void, rectangle: *const c_void) {
-    lasso_in_rectangle(&mut Selection, action as usize, rectangle as usize);
+pub fn ee_screens_seu_lasso_in_rectangle(action: *mut c_void, rectangle: GeRectangle) {
+    lasso_in_rectangle(&mut Selection, action as usize, rectangle);
 }
 
 /// `EESEARotateUnits::Virtual4`.

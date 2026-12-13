@@ -344,7 +344,14 @@ mod imp {
                     ee_ge_prim_destroy(prim);
                     r as i64
                 }
-                GfxCmd::WindowSize(height) => ee_ge_win_size(plain(game_window()), height) as i64,
+                GfxCmd::WindowSize(height) => {
+                    let window: *mut ee_render::ge::smallobj::EeGeWin = plain(game_window());
+                    if window.is_null() {
+                        0
+                    } else {
+                        i64::from(ee_ge_win_size(window, height))
+                    }
+                }
                 GfxCmd::SurfaceLock(p, lock) => {
                     if lock {
                         ee_dx7sf_lock(ge::sf(p));

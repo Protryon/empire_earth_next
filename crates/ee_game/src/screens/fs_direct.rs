@@ -8,7 +8,7 @@
 
 use core::ffi::c_void;
 
-use ee_base::fs::archive_obj::{self, EeFsArchiveObj};
+use super::file_archive;
 use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::path_obj::{self, EeFsPath};
 use ee_base::fs::spec::{EeFsSpec, TempSpec};
@@ -113,16 +113,12 @@ pub(crate) fn tt_spec_fopen_read(s: usize) -> i32 {
 
 // ---- the search paths (an `FSPath`: the reference-counted object over its Rust path)
 
-/// The Rust path of a C++ `FSPath*`.
-fn path_of(path: usize) -> *mut EeFsPath {
-    // SAFETY: a live FSPath: the reference count's head, then its Rust path (the layout the GE objects share)
-    unsafe { ee_render::ge::cppobj::counted::<EeFsPath>(path) }
-}
-
 /// `path->AddDirectory(*spec, true)`.
 pub(crate) fn path_add_directory(path: usize, s: usize) {
-    // SAFETY: a live path and spec
-    unsafe { path_obj::ee_fs_path_add_directory(path_of(path), spec_of(s), true) }
+    let file = CppFile(s as *mut c_void);
+    let path = crate::gamecpp::cppobj_counted::<EeFsPath>(path);
+    // SAFETY: the caller owns the counted path through this synchronous copy.
+    unsafe { (*path).add_directory(file.as_file().as_spec(), true) }
 }
 
 /// Only the campaign editor stores two paths. Larger indices select the last entry.
@@ -237,71 +233,37 @@ pub(crate) fn data_add_archive(archive: usize) {
 
 // ---- the archives (Rust-made: `new FSArchive`, `new FSArchive(spec)`, `delete archive`)
 
-/// `new FSArchive` (`spec` NULL) or `new FSArchive(*spec)`.
-fn archive_make(spec: Option<&EeFsSpec>) -> usize {
-    let mut a = Box::new(EeFsArchiveObj {
-        archive_file: TempSpec::startup().into_inner(),
-        table: core::ptr::null_mut(),
-        mapping: core::ptr::null_mut(),
-        view: core::ptr::null(),
-        view_length: 0,
-    });
-    if let Some(spec) = spec {
-        a.init_file(spec);
-    } else {
-        a.init();
-    }
-    Box::into_raw(a) as usize
-}
-
-/// `delete archive` of one [`archive_make`] made: closed, its tables and its file spec freed.
-fn archive_free(archive: usize) {
-    if archive == 0 {
-        return;
-    }
-    // SAFETY: archive_make transferred ownership of this Box to the caller.
-    let mut a = unsafe { Box::from_raw(archive as *mut EeFsArchiveObj) };
-    a.finish();
-    drop(TempSpec(a.archive_file));
-}
-
 pub(crate) fn archive_new() -> usize {
-    archive_make(None)
+    file_archive::create(None)
 }
 
 pub(crate) fn archive_delete(archive: usize) {
-    archive_free(archive)
+    file_archive::delete(archive);
 }
 
-/// `archive->SetArchive(*spec)`.
 pub(crate) fn archive_set(archive: usize, s: usize) {
-    // SAFETY: a live archive and spec
-    unsafe { archive_obj::ee_fs_arch_set_archive(archive as *mut EeFsArchiveObj, spec_of(s)) };
+    let file = CppFile(s as *mut c_void);
+    file_archive::with(archive, |a| a.set_archive(file.as_file().as_spec()));
 }
 
-/// `new FSArchive(*EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec))`.
 pub(crate) fn cem_archive_new() -> usize {
     let spec = slots::CAMPAIGN_EDITOR_SPEC.get();
     if spec == 0 {
-        return archive_make(None);
+        return archive_new();
     }
     let file = CppFile(spec as *mut c_void);
-    archive_make(Some(file.as_file().as_spec()))
+    file_archive::create(Some(file.as_file().as_spec()))
 }
 
 pub(crate) fn cem_archive_open(archive: usize) -> i64 {
-    // SAFETY: a live archive
-    unsafe { archive_obj::ee_fs_arch_open(archive as *mut EeFsArchiveObj) as i64 }
+    file_archive::with(archive, |a| i64::from(a.open()))
 }
 
 pub(crate) fn cem_archive_close(archive: usize) {
-    // SAFETY: a live archive
-    unsafe { archive_obj::ee_fs_arch_close(archive as *mut EeFsArchiveObj) };
+    file_archive::with(archive, |a| a.close());
 }
 
-pub(crate) fn cem_archive_delete(archive: usize) {
-    archive_free(archive)
-}
+pub(crate) use archive_delete as cem_archive_delete;
 
 // ---- the campaign editor's and the custom campaigns' directories (scratch specs)
 

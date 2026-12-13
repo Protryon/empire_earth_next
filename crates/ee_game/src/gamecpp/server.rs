@@ -488,7 +488,7 @@ fn post(action: P) {
 fn display(text: i64, cancel: bool, flag: bool) {
     let s = WStr::new();
     wstr::resource(s.0, text);
-    sd::display_message(s.0, cancel, flag);
+    sd::display_message(&wstr::bytes(s.0), cancel, flag);
 }
 
 /// Back to the game list (the lobby service's leave).
@@ -533,13 +533,12 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_UI_CONNECT_STATUS => sd::lobby_connect_status(v[1] != 0),
         EE_NETMSG_SESS_UI_RETRY => {
             // the connecting box with the retries ("%s Retry: %ld times")
-            let (text, format) = (WStr::new(), WStr::new());
+            let format = WStr::new();
             wstr::resource(format.0, v[1]);
             let tries = ee_net::net::ffi_client::ee_net_cl_num_connection_trys(n(f).client);
             let mut line = wstr::bytes(format.0);
             line.extend_from_slice(format!(" Retry: {} times", tries as i32).as_bytes());
-            wstr::assign(text.0, &line);
-            sd::display_message(text.0, false, false);
+            sd::display_message(&line, false, false);
         }
         EE_NETMSG_SESS_UI_LEAVE => {
             // back to the game list, the reason shown (with the host's version and ours) or the boot posted, then
@@ -560,7 +559,7 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
                     sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&host), Arg::Text(&ours)]);
                 }
                 let shown = if versions { text.0 } else { format.0 };
-                sd::display_message(shown, false, true);
+                sd::display_message(&wstr::bytes(shown), false, true);
             }
             ee_net::net::ffi_client::ee_net_cl_disconnect(n(f).client);
         }

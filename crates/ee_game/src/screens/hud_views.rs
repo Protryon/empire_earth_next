@@ -135,6 +135,41 @@ fn current_handle(t: &WorldRead) -> u64 {
     current(t).map_or(0, |p| p.handle())
 }
 
+/// Snapshot the local selection before picking can re-enter the HUD.
+pub(crate) fn cursor_selection() -> Option<super::hud_direct::EeScreensCursorRead> {
+    let t = token();
+    let player = current(&t)?;
+    let selected = player.selected_group()?;
+    Some(super::hud_direct::EeScreensCursorRead::new(
+        player.handle() as *mut _,
+        player.selected_group_handle() as *mut _,
+        selected.first_unit_handle() as *mut _,
+    ))
+}
+
+pub(crate) fn local_player_id() -> i32 {
+    current(&token()).map_or(0, |player| player.id() as i32)
+}
+
+pub(crate) fn hot_key_group(index: u32) -> usize {
+    current(&token()).map_or(0, |player| player.hot_key_group_handle(index as usize) as usize)
+}
+
+pub(crate) fn computer_player(index: u32) -> Option<u64> {
+    let t = token();
+    let player = world(&t)?.player(index as usize)?;
+    player.has_computer_player().then(|| player.computer_player_handle())
+}
+
+/// The timer can still be nonzero after the final improvement leaves the queue.
+pub(crate) fn portrait_queue(handle: usize) -> (Option<u32>, f32) {
+    let t = token();
+    let Some(unit) = unit(&t, handle as i64) else { return (None, 0.0) };
+    let Some(owner) = unit.player() else { return (None, 0.0) };
+    let key = unit_type(&unit) as u32;
+    owner.player().fields.mQueued.map.get(&key).map_or((None, 0.0), |(timer, items)| (items.first().copied(), *timer))
+}
+
 /// The current player's `mSelectedGroup`.
 fn group(t: &WorldRead) -> Option<GroupView<'_>> {
     current(t)?.selected_group()

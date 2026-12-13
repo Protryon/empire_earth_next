@@ -109,10 +109,9 @@ pub fn raster_begin(rasterizer: usize, surface: usize, screen: u32) -> i32 {
         ee_render::dx7::rastobj::EeDx7Rasterizer::begin_scene(dx7r(rasterizer), surface as *mut c_void, screen) as i32
     }
 }
-/// `ee_render::dx7::rastobj::EeDx7Rasterizer::end_scene(mDX7, inScreen)`.
+/// Finish the scene on the selected screen.
 pub fn raster_end(rasterizer: usize, screen: u32) -> i32 {
-    // SAFETY: the live DX7 rasterizer
-    unsafe { ee_render::dx7::rastobj::EeDx7Rasterizer::end_scene(dx7r(rasterizer), screen) as i32 }
+    dx7r_ref(rasterizer).end_scene(screen)
 }
 /// `ShowScene(inScreen)`.
 pub fn raster_show(rasterizer: usize, screen: u32) -> i32 {
@@ -326,15 +325,10 @@ pub fn debug_out_long(format: *const c_char, value: i32) {
 pub fn find_file(screen: usize, name: *const c_char, out: ee_base::shim::ShimOut<usize>) -> i32 {
     find_in_manager(screen_manager(screen), name, out.0)
 }
-/// `GESurface::GetImageFileAttributes(*inFile, kImageFilePNG, ...)`.
-pub fn file_png_attributes(
-    file: usize,
-    width: ee_base::shim::ShimOut<u32>,
-    height: ee_base::shim::ShimOut<u32>,
-    depth: ee_base::shim::ShimOut<u32>,
-) -> i32 {
-    // SAFETY: a live file spec; the caller's outs
-    unsafe { ee_render::openformats::surface_file::surf_attributes(file as *mut c_void, 4, width.0, height.0, depth.0) }
+/// Read both dimensions of the opened cursor image.
+pub fn file_png_dimensions(file: usize) -> super::mouse::PointerDimensions {
+    let mut file = ee_base::fs::CppFile(file as *mut _);
+    super::mouse::PointerDimensions(ee_render::openformats::surface_file::png_dimensions(&mut file))
 }
 /// `FSDeleteFile(inFile)`.
 pub fn file_delete(file: usize) {

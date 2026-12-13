@@ -276,12 +276,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
             #[cfg(not(test))]
             {
                 let pt = [fv(0), fv(1)];
-                crate::gamecpp::picker::ee_gamecpp_picker_pick(
-                    crate::gamecpp::picker::unit_picker() as *mut c_void,
-                    pt.as_ptr(),
-                    0,
-                    iv(0) != 0,
-                ) as usize as i64
+                crate::gamecpp::picker::pick_default_at(pt, 0, iv(0) != 0) as usize as i64
             }
             #[cfg(test)]
             0
@@ -635,7 +630,11 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         EE_SCREENS_GA_OP_SELECT_UNITS => {
             #[cfg(not(test))]
             {
-                crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(p, iv(1) as i32, iv(0) as u8) as usize as i64
+                crate::gamecpp::msg_objs::ee_gamecpp_msg_select_units(
+                    p.cast::<GeRectangle>().read_unaligned(),
+                    iv(1) as i32,
+                    iv(0) as u8,
+                ) as usize as i64
             }
             #[cfg(test)]
             0

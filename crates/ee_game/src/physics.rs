@@ -17,7 +17,7 @@
     clippy::neg_cmp_op_on_partial_ord
 )]
 
-use std::ffi::{c_char, c_void};
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -42,15 +42,16 @@ use ee_sim::world::view::{PlayerView, UnitView, WorldView};
 /// [`EePhysicsObject`]; EEPhysics.cpp is gone). `mRandom` follows them in the object.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[derive(Default)]
 pub struct EePhysicsMembers {
     /// the save and load requests' lock (an ee_base `EeTsSection`)
-    pub mSaveGameLock: *mut crate::rts::EeCxxTsSection,
+    mSaveGameLock: Option<Box<ee_base::ts::EeTsSection>>,
     /// the user-input messages executed (Init clears it; part of the out-of-synch checksum)
     pub mInputMessagesProcessed: i32,
     /// GetOutOfSynchChecksum's last result (written, never read)
     pub mLastOutOfSynchChecksum: u32,
     /// the queued save and load requests and unit swaps (Rust's: [`Lists`]; were two `std::vector`s)
-    pub mLists: *mut c_void,
+    mLists: Box<Lists>,
 }
 
 /// An `EEPhysics` (ee/EEPhysics.h is its view: the two records, the members, then the `URandom`).
@@ -87,47 +88,44 @@ fn object<'a>(p: P) -> &'a mut EePhysicsObject {
 
 #[cfg_attr(test, allow(dead_code))] // (the tests run no physics)
 fn lists<'a>(p: P) -> &'a mut Lists {
-    crate::gamecpp::records::at_head_mut(object(p).members.mLists as usize, 0)
+    &mut object(p).members.mLists
 }
 
-/// `new EEPhysics(graphics, timer)`: the engine's part first (the thread, its events, the timer: 1 tick a second,
-/// priority 0xf), then the save-game lock, the clocks reset and the thread's main loop started.
-pub fn ee_physics_new(graphics: *mut c_void, timer: *mut c_void) -> *mut c_void {
-    // SAFETY: every member is an integer, a float, a bool or a pointer: zero is a valid value of each
-    let mut o: Box<EePhysicsObject> = Box::new(unsafe { std::mem::zeroed() });
-    o.random = [1, 0x343fd, 0x8000_0000, 0x269ec3];
-    o.members.mLists = Box::into_raw(Box::<Lists>::default()) as *mut c_void;
-    let p = Box::into_raw(o) as *mut c_void;
+impl Default for EePhysicsObject {
+    fn default() -> Self {
+        Self {
+            rts: Default::default(),
+            saved: Default::default(),
+            members: Default::default(),
+            random: [1, 0x343fd, 0x8000_0000, 0x269ec3],
+        }
+    }
+}
+
+impl EePhysicsObject {
+    /// The worker has finished and the global has been cleared. Release the save
+    /// lock before the engine's thread and events, then drop the owned queues.
+    pub(crate) fn destroy(mut self: Box<Self>) {
+        if let Some(lock) = self.members.mSaveGameLock.take() {
+            lock.destroy(&ee_base::ts::PlatHost);
+        }
+        #[cfg(not(test))]
+        crate::rts::physics::physics_destruct(core::ptr::from_mut(&mut *self) as usize);
+    }
+}
+
+/// Construct the thread and events first, then initialize save state and start the loop.
+pub(crate) fn new_physics(graphics: usize, timer: usize) -> *mut EePhysicsObject {
+    let p = Box::into_raw(Box::<EePhysicsObject>::default());
     #[cfg(not(test))]
     crate::rts::physics::physics_construct(
         p as usize,
-        crate::rts::physics::PhysicsConfig {
-            graphics: graphics as usize,
-            timer: timer as usize,
-            default_ticks_per_second: 1,
-            priority: 0xf,
-        },
+        crate::rts::physics::PhysicsConfig { graphics, timer, default_ticks_per_second: 1, priority: 0xf },
     );
     #[cfg(test)]
     let _ = (graphics, timer);
-    ee_physics_construct(p);
+    ee_physics_construct(p.cast());
     p
-}
-
-/// `delete gPhysics`: the save-game lock, then the engine's part (the thread stopped, its events and lock freed).
-///
-/// # Safety
-/// `p` is from [`ee_physics_new`], not used again.
-pub unsafe fn ee_physics_delete(p: *mut c_void) {
-    if p.is_null() {
-        return;
-    }
-    let o = p as *mut EePhysicsObject;
-    ee_base::ts::ee_ts_section_free((*o).members.mSaveGameLock.cast());
-    #[cfg(not(test))]
-    crate::rts::physics::physics_destruct(p as usize);
-    drop(Box::from_raw((*o).members.mLists as *mut Lists));
-    drop(Box::from_raw(o));
 }
 
 /// The physics' calls on other objects (p: the `EEPhysics`, or the object a call names), answered in Rust by
@@ -224,7 +222,7 @@ mod answers {
             match op {
                 // TSScheduler::CreateCriticalSection(mSaveGameLock) == keseOK
                 O::CreateSaveLock => {
-                    object(p).members.mSaveGameLock = ts::ee_ts_section_new().cast();
+                    object(p).members.mSaveGameLock = Some(Box::new(ts::EeTsSection::new(&ts::PlatHost)));
                     1
                 }
                 // mStartThreadMainLoop->Set()
@@ -265,11 +263,11 @@ mod answers {
                     0
                 }
                 O::SaveLockEnter => {
-                    ts::ee_ts_section_enter(object(p).members.mSaveGameLock.cast());
+                    object(p).members.mSaveGameLock.as_deref().expect("live save lock").enter(&ts::PlatHost);
                     0
                 }
                 O::SaveLockLeave => {
-                    ts::ee_ts_section_leave(object(p).members.mSaveGameLock.cast());
+                    object(p).members.mSaveGameLock.as_deref().expect("live save lock").leave(&ts::PlatHost);
                     0
                 }
                 O::LoadSaveCount => lists(p).load_save.len() as i64,
@@ -1298,8 +1296,12 @@ fn out_of_synch_checksum(p: P, dump: bool, flags: u32) -> u32 {
 }
 
 /// `GetTimeString`: the game speed and the elapsed game time ("<speed> hh:mm:ss"; three digits of hours past 99).
-fn time_string(p: P) -> String {
-    let time = get!(p, mGameClock);
+#[cfg(not(test))]
+pub(crate) fn physics_time_string(p: P) -> String {
+    format_game_clock(get!(p, mGameClock), view(|w| w.game_speed()))
+}
+
+fn format_game_clock(time: f32, speed: f32) -> String {
     let hours: u32 = if time >= 3600000.0 { ee_base::math::um::floor_unsigned(time * 2.7777778e-07) as u32 } else { 0 };
     let mut minutes: u32 = 0;
     if time >= 60000.0 {
@@ -1307,7 +1309,6 @@ fn time_string(p: P) -> String {
     }
     let seconds =
         ((time as u32).wrapping_sub(hours.wrapping_mul(3600000)).wrapping_sub(minutes.wrapping_mul(60000))) / 1000;
-    let speed = view(|w| w.game_speed());
     if hours < 100 {
         format!("{:03.2} {:02}:{:02}:{:02}", speed, hours as i32, minutes as i32, seconds as i32)
     } else {
@@ -1581,24 +1582,12 @@ fn physics_log(message: P, time: i32, select: u8) {
     } else {
         0
     };
-    let record = if player != 0 && crate::lle::nemsg::is_game(message) { message } else { 0 };
     if player != 0 {
-        let bytes = if record != 0 { crate::gamecpp::mrecord::record(record) } else { core::ptr::null_mut() };
-        let (group, kind) = (active_group(player) as i64, i64::from(crate::lle::nemsg::message_type(message)));
-        let slice = if bytes.is_null() {
-            &[]
-        } else {
-            // SAFETY: the message's record holds `EE_NETMSG_RECORD_BYTES` readable bytes
-            unsafe { std::slice::from_raw_parts(bytes, ee_sim::netmsg::records::EE_NETMSG_RECORD_BYTES) }
-        };
-        ee_sim::units::order_log::ee_units_order_log(
-            player as u64,
-            group as u64,
-            kind as u8,
-            slice,
-            time as u32,
-            select,
-        );
+        let group = active_group(player);
+        let kind = crate::lle::nemsg::message_type(message);
+        let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
+        let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
+        ee_sim::units::order_log::ee_units_order_log(player as u64, group as u64, kind, bytes, time as u32, select);
     }
 }
 
@@ -2018,15 +2007,24 @@ pub fn ee_physics_out_of_synch_checksum(p: *mut c_void, dump: bool, flags: u32) 
     out_of_synch_checksum(this(p), dump, flags)
 }
 
-/// `GetTimeString` into `out` (room for `capacity` bytes, NUL-terminated).
-///
-/// # Safety
-/// `out` has room for `capacity` bytes.
-pub unsafe fn ee_physics_time_string(p: *mut c_void, out: *mut c_char, capacity: usize) {
-    let text = time_string(this(p));
-    let n = text.len().min(capacity.saturating_sub(1));
-    std::ptr::copy_nonoverlapping(text.as_ptr(), out as *mut u8, n);
-    *out.add(n) = 0;
+#[test]
+fn game_clock_keeps_hours_past_two_digits() {
+    assert_eq!(format_game_clock(0.0, 1.0), "1.00 00:00:00");
+    assert_eq!(format_game_clock(3_661_000.0, 0.75), "0.75 01:01:01");
+    assert_eq!(format_game_clock(360_000_000.0, 1.5), "1.50 100:00:00");
+}
+
+#[test]
+fn physics_owns_independent_queues_and_has_the_original_random_seed() {
+    let mut a = Box::<EePhysicsObject>::default();
+    let b = Box::<EePhysicsObject>::default();
+    a.members.mLists.load_save.push(17);
+    assert!(b.members.mLists.load_save.is_empty());
+    assert_eq!(a.random, [1, 0x343fd, 0x8000_0000, 0x269ec3]);
+    assert_eq!(core::mem::offset_of!(EePhysicsObject, rts), 0);
+    assert_eq!(core::mem::offset_of!(EePhysicsMembers, mLists), core::mem::size_of::<usize>() + 8);
+    a.destroy();
+    b.destroy();
 }
 
 /// `GetMinutesAndSeconds`: a game time in ms (0: the current one) as whole minutes and the seconds past them.

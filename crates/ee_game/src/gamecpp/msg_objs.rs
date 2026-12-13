@@ -49,14 +49,14 @@ pub fn ee_gamecpp_msg_build(memory: &[u8]) -> P {
 
 /// EENewSelectUnits: the local player's units of a type in the rectangle picked and stored compressed (the count,
 /// the blob), the rectangle and the type beside (members 3 and 4, off the wire); the UI fixture's hook sees the ids.
-///
-/// # Safety
-/// `rectangle` is a live GERectangle.
-pub unsafe fn ee_gamecpp_msg_select_units(rectangle: *const c_void, unit_type: i32, kind: u8) -> *mut c_void {
+pub fn ee_gamecpp_msg_select_units(
+    rectangle: ee_base::math::types::GeRectangle,
+    unit_type: i32,
+    kind: u8,
+) -> *mut c_void {
     let current = super::records::world_current_player(super::records::g_world());
     // the local player's units of the type (only the low 32 (24) bits of an id count)
-    let ids =
-        super::picker::pick_ids(super::picker::unit_picker(), rectangle, false, current as *mut c_void, unit_type);
+    let ids = super::picker::pick_ids(&rectangle, false, current as *mut c_void, unit_type);
     let owner = super::message::prts(crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize)
         .mPlayerID as u32;
     let mut buffer = [0u8; 0x100];
@@ -67,11 +67,9 @@ pub unsafe fn ee_gamecpp_msg_select_units(rectangle: *const c_void, unit_type: i
     // SAFETY: the new record; the buffer's `size` bytes
     super::mrecord::list_assign_slice(message, &buffer[..usize::from(size)]);
     // MSG->Set<GERectangle>(3, rectangle): the type's off-the-wire member 3 (four floats)
-    std::ptr::copy_nonoverlapping(
-        rectangle as *const u8,
-        super::mrecord::ee_gamecpp_mrecord_field(message as *const c_void, 3, 16),
-        16,
-    );
+    let field =
+        super::mrecord::ee_gamecpp_mrecord_field(message as *const c_void, 3, core::mem::size_of_val(&rectangle));
+    super::write_unaligned(field.cast(), rectangle);
     if crate::fixture::boxsel::LASSO_ON.load(std::sync::atomic::Ordering::SeqCst) {
         // TEST ONLY: the UI fixture's box selection (the message's list, as EESelectUnitsIDs decodes it)
         let ids: Vec<i64> = select_ids(&buffer[..usize::from(size)]).into_iter().map(i64::from).collect();

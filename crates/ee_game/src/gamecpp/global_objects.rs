@@ -470,8 +470,7 @@ fn init_game_settings(s: &mut GameSettingsM) {
     s.mLastGameFile = UStringM::new();
     s.mLastScenarioFile = UStringM::new();
     s.mWonNetPassword = UStringM::new();
-    // SAFETY: `s.base` is valid for initialization.
-    unsafe { crate::app::settings_ffi::ee_app_settings_default(&mut s.base) };
+    s.base = Default::default();
     s.mRasterizerName.assign_str("Direct3D");
 }
 

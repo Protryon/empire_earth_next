@@ -53,8 +53,8 @@ pub struct EeScreensMainFormObjects {
     pub(crate) mBuild: crate::gamecpp::game_actions_cpp_host::HudAction,
     pub(crate) mCalamity: crate::gamecpp::game_actions_cpp_host::HudAction,
     /// The wall and gate start with no placement in progress.
-    pub mBuildWall: crate::screens::mouse_modes::EeScreensBuildWallFields,
-    pub mBuildGate: crate::screens::mouse_modes::EeScreensBuildGateFields,
+    pub mBuildWall: super::mouse_modes::Placement<super::mouse_modes::EeScreensBuildWallFields>,
+    pub mBuildGate: super::mouse_modes::Placement<super::mouse_modes::EeScreensBuildGateFields>,
     /// The form owns its command group until replacement or teardown.
     pub(crate) mMainGroup: Option<Box<EEUIFMGMainGroup>>,
 }
@@ -70,8 +70,8 @@ impl Default for EeScreensMainFormObjects {
             mLasso: Default::default(),
             mBuild: Default::default(),
             mCalamity: Default::default(),
-            mBuildWall: super::mouse_modes::EeScreensBuildWallFields::new(false),
-            mBuildGate: super::mouse_modes::EeScreensBuildGateFields::new(false),
+            mBuildWall: super::mouse_modes::Placement::new(super::mouse_modes::EeScreensBuildWallFields::new(false)),
+            mBuildGate: super::mouse_modes::Placement::new(super::mouse_modes::EeScreensBuildGateFields::new(false)),
             mMainGroup: None,
         }
     }
@@ -303,8 +303,8 @@ mod tests {
         for action in [&hud.mScroll, &hud.mMouseClick, &hud.mLasso, &hud.mBuild, &hud.mCalamity] {
             assert_eq!(action.address(), 0);
         }
-        assert_eq!(hud.mBuildWall.start.x, -99.0);
-        assert_eq!(hud.mBuildGate.tile_x, -99);
+        assert_eq!(hud.mBuildWall.snapshot().start.x, -99.0);
+        assert_eq!(hud.mBuildGate.snapshot().tile_x, -99);
         assert!(hud.main_group_ptr().is_null());
         hud.mMainGroup = Some(Box::new(EEUIFMGMainGroup {
             fields: Default::default(),

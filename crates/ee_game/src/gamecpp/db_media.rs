@@ -335,6 +335,17 @@ pub(super) fn terrain_get(i: i32) -> P {
     }
 }
 
+/// Capture the ambient classes in table order before the editor starts loading or unloading media.
+#[cfg(not(test))]
+pub(crate) fn editor_terrain_media(index: i32) -> Option<(usize, i32, Box<[i32]>)> {
+    let handle = terrain_get(index);
+    if handle == 0 {
+        return None;
+    }
+    let terrain = terrain_obj(handle);
+    Some((handle, terrain.fields.mNameID, terrain.members.mUnitClasses.clone()))
+}
+
 pub(super) fn terrain_texture_set_id(t: P) -> i32 {
     terrain_obj(t).members.mTextureSetID
 }

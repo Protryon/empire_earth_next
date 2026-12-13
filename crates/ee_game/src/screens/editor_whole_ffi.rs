@@ -13,10 +13,7 @@ use crate::screens::editor_events::{SeeHost, SeeKind};
 use crate::screens::editor_place::SepHost;
 use crate::screens::editor_seax;
 use crate::screens::editor_seax_ffi::Seax;
-use crate::screens::editor_whole::{
-    SewAction, SewActionRef, SewElevation, SewGate, SewHost, SewWall, EE_SCREENS_SEW_OP_TEXT_FREE,
-    EE_SCREENS_SEW_OP_TEXT_RUN,
-};
+use crate::screens::editor_whole::{SewAction, SewActionRef, SewElevation, SewGate, SewHost, SewWall};
 
 struct Host;
 
@@ -34,18 +31,13 @@ impl SepHost for Host {
 }
 
 impl SewHost for Host {
+    fn localize(&mut self, job: &super::editor_selt::Localization) {
+        super::editor_selt_ffi::run_localization(job);
+    }
     fn random_map(&mut self, players: &[i32], local: i32, style: i32, epoch: i32, size: i32) -> [f32; 3] {
         editor_seax::random_map(&mut Seax, players, local, style, epoch, size)
     }
     fn op(&mut self, op: u32, p: usize, i: &mut [i32; 8], f: &mut [f32; 4]) -> i32 {
-        if op == EE_SCREENS_SEW_OP_TEXT_RUN {
-            crate::screens::editor_selt_ffi::ee_screens_seia_run(p as *mut c_void, i[0] != 0);
-            return 0;
-        }
-        if op == EE_SCREENS_SEW_OP_TEXT_FREE {
-            crate::screens::editor_selt_ffi::seia_info_free(p as *mut c_void);
-            return 0;
-        }
         if let Some(r) = editor_seax::sew(&mut Seax, op, p, i, f) {
             return r;
         }

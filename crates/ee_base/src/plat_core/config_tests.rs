@@ -589,6 +589,15 @@ fn c_api_uses_ee_config_and_get_path() {
     // SAFETY: valid NUL-terminated strings and buffers below.
     unsafe {
         *STORE.lock().unwrap() = None;
+        assert!(set_string(b"prefs", b"label", b"abc\0ignored"));
+        assert_eq!(get_string(b"PREFS", b"Label", 4).as_deref(), Some(&b"abc"[..]));
+        assert_eq!(get_string(b"prefs", b"label", 3), None);
+        assert!(set_string(b"prefs", b"long", &[b'0'; 64]));
+        assert_eq!(get_int(b"prefs", b"long"), None);
+        assert!(set_int(b"prefs", b"count", -42));
+        assert_eq!(get_int(b"prefs", b"count"), Some(-42));
+        assert!(set_bool(b"prefs", b"flag", true));
+        assert_eq!(get_int(b"prefs", b"flag"), Some(1));
         let mut out = [0 as c_char; 260];
 
         let mut number = 0;

@@ -20,6 +20,7 @@
 
 use std::collections::VecDeque;
 
+use ee_base::math::types::GeRectangle;
 use ee_base::random::URandom;
 
 // ---- the host's ops (`ee_screenscpp_sea`: `i` up to 6 integers, `f` up to 5 floats, in and out)
@@ -424,8 +425,6 @@ pub const EE_SCREENS_SEU_NEW_UNSELECT_ALL: u32 = 35;
 pub const EE_SCREENS_SEU_SET_MESSAGE: u32 = 36;
 /// The action (`unit`: an `EEAction*`) posted (`gUserInterface->PostAction`).
 pub const EE_SCREENS_SEU_POST: u32 = 37;
-/// -> the lasso message's rectangle (`&EEMSelectUnits::mRectangle`, a `GERectangle*`).
-pub const EE_SCREENS_SEU_MESSAGE_RECTANGLE: u32 = 38;
 
 /// The message types the click and the lasso apply (`EEMessageID.h`).
 pub const EE_SCREENS_SEU_MSG_SELECT_UNIT: usize = 0x48;
@@ -440,8 +439,8 @@ pub const EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS: usize = 0x50;
 pub trait SeuHost {
     fn op(&mut self, op: u32, unit: usize, a: isize, f: f32) -> usize;
     /// The ids of the units of `unit_type` picked in the screen rectangle (`gUnitPicker.PickUnitsInRectangle`; the
-    /// rectangle a `GERectangle*`).
-    fn pick(&mut self, rectangle: usize, unit_type: i32) -> Vec<u32>;
+    /// rectangle is in screen coordinates).
+    fn pick(&mut self, rectangle: GeRectangle, unit_type: i32) -> Vec<u32>;
 }
 
 fn seu<H: SeuHost + ?Sized>(h: &mut H, op: u32, unit: usize) -> usize {
@@ -514,7 +513,7 @@ pub fn click_execute<H: SeuHost + ?Sized>(h: &mut H, action: usize, rotating: bo
 
 /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action (`action`: its
 /// `EEAction*`) posted (the original's second argument is unused).
-pub fn lasso_in_rectangle<H: SeuHost + ?Sized>(h: &mut H, action: usize, rectangle: usize) {
+pub fn lasso_in_rectangle<H: SeuHost + ?Sized>(h: &mut H, action: usize, rectangle: GeRectangle) {
     lasso_select(h, rectangle, 0, true, true);
     seu(h, EE_SCREENS_SEU_POST, action);
 }
@@ -523,7 +522,7 @@ pub fn lasso_in_rectangle<H: SeuHost + ?Sized>(h: &mut H, action: usize, rectang
 /// deselecting), else deselected when asked.
 pub fn lasso_select<H: SeuHost + ?Sized>(
     h: &mut H,
-    rectangle: usize,
+    rectangle: GeRectangle,
     unit_type: i32,
     deselect: bool,
     deselect_only: bool,
@@ -543,7 +542,7 @@ pub fn lasso_select<H: SeuHost + ?Sized>(
 
 /// `EESEALasso::Virtual4`: the lasso's message applied (replace the selection, add, or toggle the units in its
 /// rectangle; `rectangle` is the message's), the unit tab refreshed, the message released.
-pub fn apply_lasso<H: SeuHost + ?Sized>(h: &mut H, message: usize, rectangle: usize) {
+pub fn apply_lasso<H: SeuHost + ?Sized>(h: &mut H, message: usize, rectangle: GeRectangle) {
     if message == 0 {
         return;
     }
@@ -932,7 +931,6 @@ mod tests {
                     self.log.push("unselect-all message".into());
                     3000
                 }
-                EE_SCREENS_SEU_MESSAGE_RECTANGLE => unit + 5000,
                 EE_SCREENS_SEU_SELECT => {
                     self.units[unit].selected = true;
                     self.selection.push(unit);
@@ -977,8 +975,8 @@ mod tests {
                 }
             }
         }
-        fn pick(&mut self, rectangle: usize, unit_type: i32) -> Vec<u32> {
-            self.log.push(format!("pick {rectangle} {unit_type}"));
+        fn pick(&mut self, rectangle: GeRectangle, unit_type: i32) -> Vec<u32> {
+            self.log.push(format!("pick {} {unit_type}", rectangle.left));
             self.picked.clone()
         }
     }
@@ -1010,16 +1008,24 @@ mod tests {
     fn lasso_messages() {
         let mut h = Sel::with(4);
         h.picked = vec![1, 2, 9];
-        apply_lasso(&mut h, 1000 + EE_SCREENS_SEU_MSG_SELECT_UNITS, 55);
+        apply_lasso(
+            &mut h,
+            1000 + EE_SCREENS_SEU_MSG_SELECT_UNITS,
+            GeRectangle { left: 55.0, ..GeRectangle::default() },
+        );
         assert_eq!(h.selection, [1, 2]);
         assert_eq!(h.log[0], "clear");
         assert_eq!(h.log[1], "pick 55 7");
         h.picked = vec![2, 3];
-        apply_lasso(&mut h, 1000 + EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS, 55);
+        apply_lasso(
+            &mut h,
+            1000 + EE_SCREENS_SEU_MSG_ADD_REMOVE_UNITS,
+            GeRectangle { left: 55.0, ..GeRectangle::default() },
+        );
         assert_eq!(h.selection, [1, 3]);
         // SelectInRectangle: only the selected ones in the rectangle deselected
         h.picked = vec![1, 4];
-        lasso_select(&mut h, 55, 0, true, true);
+        lasso_select(&mut h, GeRectangle { left: 55.0, ..GeRectangle::default() }, 0, true, true);
         assert_eq!(h.selection, [3]);
     }
 
@@ -1067,7 +1073,7 @@ mod tests {
         h.units[2].selected = true;
         h.selection = vec![1, 2];
         h.picked = vec![2, 3];
-        lasso_in_rectangle(&mut h, 88, 55);
+        lasso_in_rectangle(&mut h, 88, GeRectangle { left: 55.0, ..GeRectangle::default() });
         assert_eq!(h.selection, [1]);
         let post = EE_SCREENS_SEU_POST;
         // (the original deselects an unselected unit too: DeselectUnit on it does nothing)
