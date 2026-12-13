@@ -101,6 +101,41 @@ use crate::units::rec::{with_unit, with_unit_mut};
 struct U(u64);
 
 impl U {
+    /// Resolve and assign a unit link against the same arena. A null or
+    /// missing target clears the link. Self-links are valid.
+    fn set_link(
+        self,
+        target: u64,
+        field: impl FnOnce(&mut EeUnitsComplexUnitFields) -> &mut Option<crate::ids::UnitId>,
+    ) -> i64 {
+        if self.0 != 0 {
+            rec::with_units_mut(|units| {
+                let id = if target == 0 { None } else { units.id_of_handle(target) };
+                if let Some(dst) = units.get_by_handle_mut(self.0) {
+                    *field(&mut dst.complex) = id;
+                }
+            });
+        }
+        0
+    }
+
+    /// Copy a field under one arena borrow. Aliased handles already have
+    /// the same value. The assignment must only access the two records.
+    fn copy_from(
+        self,
+        source: U,
+        assign: impl FnOnce(&mut EeUnitsComplexUnitFields, &EeUnitsComplexUnitFields),
+    ) -> i64 {
+        if self.0 != 0 && source.0 != 0 && self.0 != source.0 {
+            rec::with_units_mut(|units| {
+                if let Some((dst, src)) = units.get2_by_handle_mut([self.0, source.0]) {
+                    assign(&mut dst.complex, &src.complex);
+                }
+            });
+        }
+        0
+    }
+
     fn rts(self) -> *mut EeUnitsRtsUnitFields {
         with_unit_mut(self.0, |u| std::ptr::addr_of_mut!(u.rts)).unwrap_or(std::ptr::null_mut())
     }
@@ -348,42 +383,17 @@ pub(crate) unsafe fn cu_view(
             });
             0
         }
-        EE_UNITS_CU_COPY_PROJECTILE_START => {
-            if let Some(val) = with_unit(a, |x| x.complex.mProjectileStart) {
-                with_unit_mut(unit, |x| x.complex.mProjectileStart = val);
-            }
-            0
-        }
-        EE_UNITS_CU_COPY_ANGULAR_VELOCITY => {
-            if let Some(val) = with_unit(a, |x| x.complex.mAngularVelocity) {
-                with_unit_mut(unit, |x| x.complex.mAngularVelocity = val);
-            }
-            0
-        }
-        EE_UNITS_CU_COPY_ORIENTATION => {
-            if let Some(val) = with_unit(a, |x| x.complex.mOrientation) {
-                with_unit_mut(unit, |x| x.complex.mOrientation = val);
-            }
-            0
-        }
+        EE_UNITS_CU_COPY_PROJECTILE_START => u.copy_from(o, |dst, src| dst.mProjectileStart = src.mProjectileStart),
+        EE_UNITS_CU_COPY_ANGULAR_VELOCITY => u.copy_from(o, |dst, src| dst.mAngularVelocity = src.mAngularVelocity),
+        EE_UNITS_CU_COPY_ORIENTATION => u.copy_from(o, |dst, src| dst.mOrientation = src.mOrientation),
         EE_UNITS_CU_COPY_CONTACT_LOCATION => {
             if let Some(val) = with_unit(a, |x| x.complex.mInitialContactLocation) {
                 with_unit_mut(unit, |x| x.complex.mInitialContactLocation = val);
             }
             0
         }
-        EE_UNITS_CU_COPY_LAST_MAP_POSITION => {
-            if let Some(val) = with_unit(a, |x| x.complex.mLastMapPosition) {
-                with_unit_mut(unit, |x| x.complex.mLastMapPosition = val);
-            }
-            0
-        }
-        EE_UNITS_CU_COPY_U0DC => {
-            if let Some(val) = with_unit(a, |x| x.complex.mU0DC) {
-                with_unit_mut(unit, |x| x.complex.mU0DC = val);
-            }
-            0
-        }
+        EE_UNITS_CU_COPY_LAST_MAP_POSITION => u.copy_from(o, |dst, src| dst.mLastMapPosition = src.mLastMapPosition),
+        EE_UNITS_CU_COPY_U0DC => u.copy_from(o, |dst, src| dst.mU0DC = src.mU0DC),
         EE_UNITS_CU_RESET_LAST_MAP_POSITION => {
             with_unit_mut(unit, |x| x.complex.mLastMapPosition = ee_base::math::types::Ge3DPoint::default());
             0
@@ -478,11 +488,7 @@ pub(crate) unsafe fn cu_view(
         }
         // the unit's own members
         EE_UNITS_CU_T_WEAPON_TAG => with_unit(unit, |x| i64::from(low32(x.complex.mWeaponTagPoint))).unwrap_or(0),
-        EE_UNITS_CU_T_SET_OWNER_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mOwner = id);
-            0
-        }
+        EE_UNITS_CU_T_SET_OWNER_FIELD => u.set_link(a, |x| &mut x.mOwner),
         EE_UNITS_CU_S_HAS_SOUND => with_unit(unit, |x| i64::from(x.complex.mSound.is_some())).unwrap_or(0),
         EE_UNITS_CU_S_SET_SOUND => {
             with_unit_mut(unit, |x| x.complex.mSound = crate::ids::SoundInstanceHandle::from_u64(a));
@@ -886,11 +892,7 @@ pub(crate) unsafe fn cu_view(
                 .and_then(|id| units.get(id))
                 .is_some_and(|g| g.rts.mIsValid)
         })),
-        EE_UNITS_CU_SET_GATHERED_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mGatheredResource = id);
-            0
-        }
+        EE_UNITS_CU_SET_GATHERED_FIELD => u.set_link(a, |x| &mut x.mGatheredResource),
         EE_UNITS_CU_PREVIOUS_NEXT => rec::with_units(|units| {
             let next = units
                 .get_by_handle(unit)
@@ -909,11 +911,7 @@ pub(crate) unsafe fn cu_view(
             });
             0
         }
-        EE_UNITS_CU_SET_PREVIOUS_PART => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mPreviousPart = id);
-            0
-        }
+        EE_UNITS_CU_SET_PREVIOUS_PART => u.set_link(a, |x| &mut x.mPreviousPart),
         EE_UNITS_CU_SET_PREVIOUS_NEXT_THIS => {
             rec::with_units_mut(|units| {
                 let self_id = units.id_of_handle(unit);
@@ -950,34 +948,14 @@ pub(crate) unsafe fn cu_view(
         EE_UNITS_CU_BLOCKING_UNIT => rec::with_units(|units| {
             units.get_by_handle(unit).map_or(0, |x| units.handle_of_opt(x.complex.mBlockingUnit))
         }) as i64,
-        EE_UNITS_CU_SET_BLOCKING_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mBlockingUnit = id);
-            0
-        }
+        EE_UNITS_CU_SET_BLOCKING_FIELD => u.set_link(a, |x| &mut x.mBlockingUnit),
         EE_UNITS_CU_LAST_RESOURCE => rec::with_units(|units| {
             units.get_by_handle(unit).map_or(0, |x| units.handle_of_opt(x.complex.mLastResource))
         }) as i64,
-        EE_UNITS_CU_SET_LAST_RESOURCE_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mLastResource = id);
-            0
-        }
-        EE_UNITS_CU_SET_HOLDER_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mHolder = id);
-            0
-        }
-        EE_UNITS_CU_SET_MINE_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mMine = id);
-            0
-        }
-        EE_UNITS_CU_SET_HOME_BASE_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mHomeBase = id);
-            0
-        }
+        EE_UNITS_CU_SET_LAST_RESOURCE_FIELD => u.set_link(a, |x| &mut x.mLastResource),
+        EE_UNITS_CU_SET_HOLDER_FIELD => u.set_link(a, |x| &mut x.mHolder),
+        EE_UNITS_CU_SET_MINE_FIELD => u.set_link(a, |x| &mut x.mMine),
+        EE_UNITS_CU_SET_HOME_BASE_FIELD => u.set_link(a, |x| &mut x.mHomeBase),
         EE_UNITS_CU_BEHAVIOR => {
             with_unit(unit, |x| crate::world::unit_fields::behavior_handle(x.complex.mBehavior) as i64).unwrap_or(0)
         }
@@ -1292,10 +1270,7 @@ pub(crate) unsafe fn cu_view(
             0
         }
         EE_UNITS_CU_COPY_UNIT_VARIABLES => {
-            if let Some(src) = with_unit(a, |x| x.complex.mUnitVariables.clone()) {
-                with_unit_mut(unit, |x| x.complex.mUnitVariables = src);
-            }
-            0
+            u.copy_from(o, |dst, src| dst.mUnitVariables.clone_from(&src.mUnitVariables))
         }
         EE_UNITS_CU_RESET_UNIT_VARIABLES => {
             with_unit_mut(unit, |x| x.complex.mUnitVariables.clear());
@@ -1441,12 +1416,7 @@ pub(crate) unsafe fn cu_view(
             });
             0
         }
-        EE_UNITS_CU_COPY_BUILD_QUEUE => {
-            if let Some(src) = with_unit(a, |x| x.complex.mBuildQueue.clone()) {
-                with_unit_mut(unit, |x| x.complex.mBuildQueue = src);
-            }
-            0
-        }
+        EE_UNITS_CU_COPY_BUILD_QUEUE => u.copy_from(o, |dst, src| dst.mBuildQueue.clone_from(&src.mBuildQueue)),
         EE_UNITS_CU_RESET_CARGO => {
             with_unit_mut(unit, |x| x.complex.mCargo.clear());
             0
@@ -1649,15 +1619,7 @@ pub(crate) unsafe fn cu_view(
             rec::with_units(|units| units.get_by_handle(a).map_or(0, |x| units.handle_of_opt(x.complex.mContainer)))
                 as i64
         }
-        EE_UNITS_CU_SET_CONTAINER_THIS => {
-            rec::with_units_mut(|units| {
-                let self_id = units.id_of_handle(unit);
-                if let Some(x) = units.get_by_handle_mut(a) {
-                    x.complex.mContainer = self_id;
-                }
-            });
-            0
-        }
+        EE_UNITS_CU_SET_CONTAINER_THIS => o.set_link(unit, |x| &mut x.mContainer),
         EE_UNITS_CU_UNIT_CLEAR_CONTAINER => {
             with_unit_mut(a, |x| x.complex.mContainer = None);
             0
@@ -1710,52 +1672,21 @@ pub(crate) unsafe fn cu_view(
             }
             0
         }
-        EE_UNITS_CU_COPY_BEHAVIOR => {
-            if let Some(val) = with_unit(a, |x| x.complex.mBehavior) {
-                with_unit_mut(unit, |x| x.complex.mBehavior = val);
-            }
-            0
-        }
-        EE_UNITS_CU_COPY_HEIGHT => {
-            if let Some(val) = with_unit(a, |x| x.complex.mHeight) {
-                with_unit_mut(unit, |x| x.complex.mHeight = val);
-            }
-            0
-        }
-        EE_UNITS_CU_COPY_HOME_BASE => {
-            if let Some(val) = with_unit(a, |x| x.complex.mHomeBase) {
-                with_unit_mut(unit, |x| x.complex.mHomeBase = val);
-            }
-            0
-        }
-        EE_UNITS_CU_COPY_CONTAINER => {
-            if let Some(val) = with_unit(a, |x| x.complex.mContainer) {
-                with_unit_mut(unit, |x| x.complex.mContainer = val);
-            }
-            0
-        }
-        EE_UNITS_CU_COPY_COMMAND => {
-            if let Some(val) = with_unit(a, |x| x.complex.mCommand) {
-                with_unit_mut(unit, |x| x.complex.mCommand = val);
-            }
-            0
-        }
+        EE_UNITS_CU_COPY_BEHAVIOR => u.copy_from(o, |dst, src| dst.mBehavior = src.mBehavior),
+        EE_UNITS_CU_COPY_HEIGHT => u.copy_from(o, |dst, src| dst.mHeight = src.mHeight),
+        EE_UNITS_CU_COPY_HOME_BASE => u.copy_from(o, |dst, src| dst.mHomeBase = src.mHomeBase),
+        EE_UNITS_CU_COPY_CONTAINER => u.copy_from(o, |dst, src| dst.mContainer = src.mContainer),
+        EE_UNITS_CU_COPY_COMMAND => u.copy_from(o, |dst, src| dst.mCommand = src.mCommand),
         // units round 22 (were the C++ host's): the orbitals' and wheels' angles
         EE_UNITS_CU_WHEEL_ANGLE_ZERO => {
             with_unit_mut(unit, |x| x.complex.mWheels[b as usize].angle = 0.0);
             0
         }
         EE_UNITS_CU_COPY_ORBITAL_ANGLE => {
-            if let Some(angle) = with_unit(a, |x| x.complex.mOrbitals[b as usize].angle) {
-                with_unit_mut(unit, |x| x.complex.mOrbitals[b as usize].angle = angle);
-            }
-            0
+            u.copy_from(o, |dst, src| dst.mOrbitals[b as usize].angle = src.mOrbitals[b as usize].angle)
         }
         EE_UNITS_CU_COPY_WHEEL_ANGLE => {
-            if let Some(angle) = with_unit(a, |x| x.complex.mWheels[b as usize].angle) {
-                with_unit_mut(unit, |x| x.complex.mWheels[b as usize].angle = angle);
-            }
-            0
+            u.copy_from(o, |dst, src| dst.mWheels[b as usize].angle = src.mWheels[b as usize].angle)
         }
         EE_UNITS_CU_SCRATCH_ORBITAL_NEW => {
             if let Some(part) = (crate::host::game().graphic_orbital)(a as usize, b as usize) {
@@ -1780,10 +1711,7 @@ pub(crate) unsafe fn cu_view(
             0
         }
         EE_UNITS_CU_COPY_TURRET_ANGLE => {
-            if let Some(angle) = with_unit(a, |x| x.complex.mTurretAngles[b as usize]) {
-                with_unit_mut(unit, |x| x.complex.mTurretAngles[b as usize] = angle);
-            }
-            0
+            u.copy_from(o, |dst, src| dst.mTurretAngles[b as usize] = src.mTurretAngles[b as usize])
         }
         // the players'
         EE_UNITS_CU_ENEMY_STATE => ulong(P(a).enemy_of(P(u.player()))),
@@ -3115,16 +3043,12 @@ pub(crate) fn dop_view(
         EE_UNITS_DOP_CITIZEN_RESOLVE => {
             let saved = pending_ref(unit, |r| r.citizen_build_queue.get(b as usize).copied().unwrap_or(0));
             let resolved = crate::world::game_hooks::world_unit(saved);
-            let id = rec::unit_id(resolved);
-            with_unit_mut(unit, |x| x.complex.mCitizenBuildQueue[b as usize] = id);
-            0
+            u.set_link(resolved, |x| &mut x.mCitizenBuildQueue[b as usize])
         }
         EE_UNITS_DOP_HELD_RESOLVE => {
             let saved = pending_ref(unit, |r| r.held_units.get(b as usize).copied().unwrap_or(0));
             let resolved = crate::world::game_hooks::world_complex(saved);
-            let id = rec::unit_id(resolved);
-            with_unit_mut(unit, |x| x.complex.mHeldUnits[b as usize] = id);
-            0
+            u.set_link(resolved, |x| &mut x.mHeldUnits[b as usize])
         }
         EE_UNITS_DOP_WORLD_COMPLEX => crate::world::game_hooks::world_complex(b as u32 as u32) as i64,
         EE_UNITS_DOP_IS_WORLD_UNIT => i64::from(crate::world::game_hooks::world_unit(b as u32 as u32) == unit),
@@ -3201,56 +3125,16 @@ pub(crate) fn dop_view(
             with_unit_mut(unit, |x| x.complex.mCurrentResearch = b as i32);
             0
         }
-        EE_UNITS_DOP_SET_PREVIOUS_PART => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mPreviousPart = id);
-            0
-        }
-        EE_UNITS_DOP_SET_NEXT_PART => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mNextPart = id);
-            0
-        }
-        EE_UNITS_DOP_SET_HOME_BASE => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mHomeBase = id);
-            0
-        }
-        EE_UNITS_DOP_SET_CONTAINER => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mContainer = id);
-            0
-        }
-        EE_UNITS_DOP_SET_GATHERED_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mGatheredResource = id);
-            0
-        }
-        EE_UNITS_DOP_SET_LAST_RESOURCE_FIELD => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mLastResource = id);
-            0
-        }
-        EE_UNITS_DOP_SET_LAST_ATTACKER => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mLastAttacker = id);
-            0
-        }
-        EE_UNITS_DOP_SET_OWNER => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mOwner = id);
-            0
-        }
-        EE_UNITS_DOP_SET_MINE => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mMine = id);
-            0
-        }
-        EE_UNITS_DOP_SET_HOLDER => {
-            let id = rec::unit_id(a);
-            with_unit_mut(unit, |x| x.complex.mHolder = id);
-            0
-        }
+        EE_UNITS_DOP_SET_PREVIOUS_PART => u.set_link(a, |x| &mut x.mPreviousPart),
+        EE_UNITS_DOP_SET_NEXT_PART => u.set_link(a, |x| &mut x.mNextPart),
+        EE_UNITS_DOP_SET_HOME_BASE => u.set_link(a, |x| &mut x.mHomeBase),
+        EE_UNITS_DOP_SET_CONTAINER => u.set_link(a, |x| &mut x.mContainer),
+        EE_UNITS_DOP_SET_GATHERED_FIELD => u.set_link(a, |x| &mut x.mGatheredResource),
+        EE_UNITS_DOP_SET_LAST_RESOURCE_FIELD => u.set_link(a, |x| &mut x.mLastResource),
+        EE_UNITS_DOP_SET_LAST_ATTACKER => u.set_link(a, |x| &mut x.mLastAttacker),
+        EE_UNITS_DOP_SET_OWNER => u.set_link(a, |x| &mut x.mOwner),
+        EE_UNITS_DOP_SET_MINE => u.set_link(a, |x| &mut x.mMine),
+        EE_UNITS_DOP_SET_HOLDER => u.set_link(a, |x| &mut x.mHolder),
         EE_UNITS_DOP_SET_BEHAVIOR => {
             let beh = crate::world::unit_fields::behavior_id_from_handle(a);
             with_unit_mut(unit, |x| x.complex.mBehavior = beh);
@@ -3279,15 +3163,7 @@ pub(crate) fn dop_view(
             });
             0
         }
-        EE_UNITS_DOP_SET_HELD => {
-            rec::with_units_mut(|units| {
-                let id = if a == 0 { None } else { units.id_of_handle(a) };
-                if let Some(x) = units.get_by_handle_mut(unit) {
-                    x.complex.mHeldUnits[b as usize] = id;
-                }
-            });
-            0
-        }
+        EE_UNITS_DOP_SET_HELD => u.set_link(a, |x| &mut x.mHeldUnits[b as usize]),
         EE_UNITS_DOP_HELD_AT => rec::with_units(|units| {
             units.get_by_handle(unit).map_or(0, |x| units.handle_of_opt(x.complex.mHeldUnits[b as usize]))
         }) as i64,
