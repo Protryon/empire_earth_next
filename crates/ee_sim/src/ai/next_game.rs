@@ -2399,17 +2399,39 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 
 use crate::ai::units_state::{micro_step, MICRO_BUDGET, MICRO_NONE};
 
+#[derive(Debug, Eq, PartialEq)]
+enum MicroVm {
+    Wait,
+    Restore,
+    Ready,
+}
+
+fn micro_vm(state: &NextState, due: bool) -> MicroVm {
+    if !state.started || state.failed {
+        MicroVm::Wait
+    } else if state.lua.is_some() {
+        MicroVm::Ready
+    } else if due && state.restore {
+        // A saved deadline can precede this player's next strategy turn. Skipping it
+        // permanently shifts periodic scans scheduled from the last micro callback.
+        MicroVm::Restore
+    } else {
+        MicroVm::Wait
+    }
+}
+
 /// Every physics tick (EEArtificialIntelligence::Update): the enemy memory once a game second and the scripts'
 /// `micro` every 250 game ms.
-pub(crate) fn ee_ai_next_micro_tick(session: &Session, time: u32) {
+pub(crate) fn ee_ai_next_micro_tick(session: &Arc<Session>, time: u32) {
     let players = world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players()));
     for p in 1..players.min(64) {
         let Some((cp, micro)) = crate::ai::units_bind::player_tick(p as u8, time as i32) else { continue };
-        let ready = with_next_mut(cp, |s| s.lua.is_some() && s.started && !s.failed);
-        if !ready {
-            continue;
-        }
         let Some((deadline, due)) = micro_step(micro, time as i32) else { continue };
+        match with_next_mut(cp, |s| micro_vm(s, due)) {
+            MicroVm::Wait => continue,
+            MicroVm::Restore if !ee_ai_next_prepare(session, cp) => continue,
+            MicroVm::Ready | MicroVm::Restore => {}
+        }
         crate::ai::units_bind::set_micro_next(cp, deadline);
         if !due {
             continue;
@@ -2487,3 +2509,25 @@ pub mod trace;
 // before)
 #[path = "next_schedule.rs"]
 pub mod schedule;
+
+#[cfg(test)]
+mod micro_restore_tests {
+    use super::*;
+
+    #[test]
+    fn saved_micro_can_resume_before_the_next_strategy_turn() {
+        let mut state = NextState::default();
+        assert_eq!(micro_vm(&state, true), MicroVm::Wait);
+        let live = NextState { started: true, ..NextState::default() };
+        state.from_save(live.to_save(b"memory"));
+        assert_eq!(micro_vm(&state, false), MicroVm::Wait);
+        assert_eq!(micro_step(1_000_375, 1_000_125), None);
+        let (deadline, due) = micro_step(1_000_375, 1_000_375).unwrap();
+        assert_eq!(deadline, 1_000_625);
+        assert_eq!(micro_vm(&state, due), MicroVm::Restore);
+        state.failed = true;
+        assert_eq!(micro_vm(&state, due), MicroVm::Wait);
+        state.from_save(live.to_save(&[]));
+        assert_eq!(micro_vm(&state, due), MicroVm::Wait);
+    }
+}
