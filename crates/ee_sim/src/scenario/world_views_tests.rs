@@ -65,6 +65,10 @@ impl ArenaContainerGuard {
 #[test]
 fn a_unit_s_values_by_id() {
     let mut f = fixture();
+    write_world(|world| world.units_mut().get_mut(f.soldier_id).unwrap().complex.mContainer = None);
+    // A complex unit without a container reports -1. A plain unit has no
+    // complex record and follows the missing-field fallback instead.
+    assert_eq!(ask(&f, 0, EE_SCENARIO_WORLD_UNIT, [SOLDIER, EE_SCENARIO_UV_CONTAINER, 0, 0, 0, 0]), Some(-1));
     let _container = ArenaContainerGuard::install(&mut f);
     let v = |field| ask(&f, 0, EE_SCENARIO_WORLD_UNIT, [SOLDIER, field, 0, 0, 0, 0]);
     assert_eq!(v(EE_SCENARIO_UV_EXISTS), Some(1));
@@ -84,6 +88,7 @@ fn a_unit_s_values_by_id() {
     assert_eq!(v(EE_SCENARIO_UV_TRANSPORT), Some(1));
     // the tree is an EEUnit without a class: the class's values are 0, as no read reached them
     let tree = |field| ask(&f, 0, EE_SCENARIO_WORLD_UNIT, [TREE, field, 0, 0, 0, 0]);
+    assert_eq!(tree(EE_SCENARIO_UV_CONTAINER), Some(0));
     assert_eq!(
         (tree(EE_SCENARIO_UV_COMPLEX), tree(EE_SCENARIO_UV_TYPE), tree(EE_SCENARIO_UV_HIT_POINTS)),
         (Some(0), Some(0), Some(40))
@@ -264,4 +269,38 @@ fn cinematic_commands_read_and_write_the_matching_key_fields() {
         panic!("expected the saved offset turn")
     };
     assert_eq!(turn.m[0][1], 0.75);
+}
+
+#[test]
+fn change_unit_keeps_resource_writes_on_the_part_and_complex_writes_on_its_owner() {
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Unit::new(true));
+    owner.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    owner.complex.mUnitVariables = vec![8, 7];
+    let (cid, _) = world.units_mut().insert(owner, false);
+    let mut part = Box::new(crate::world::Unit::new(false));
+    part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    part.unit.mComplexUnit = Some(cid);
+    let (uid, handle) = world.units_mut().insert(part, false);
+    for (field, value, expected) in [
+        (EE_SCENARIO_CU_RESOURCE_AMOUNT, -5, -5),
+        (EE_SCENARIO_CU_FLIGHT_TIME, 4000, 4000),
+        (EE_SCENARIO_CU_VARIABLE + 1, -12, -12),
+        (EE_SCENARIO_CU_VARIABLE + 2, 17, 0),
+        (EE_SCENARIO_CU_AMMUNITION, -1, i64::from(u32::MAX)),
+        (EE_SCENARIO_CU_POWER, 8, 8),
+        (EE_SCENARIO_CU_ROTTING, 91, 91),
+        (EE_SCENARIO_CU_RELOAD_TIMER, 7, 7),
+    ] {
+        assert_eq!(UnitEdit::from_field(field, value).unwrap().apply(&mut world, handle), Some(0));
+        assert_eq!(change_unit_value(&world, handle, field), expected);
+    }
+    UnitEdit::from_field(EE_SCENARIO_CU_RESOURCE_TYPE, 5).unwrap().apply(&mut world, handle).unwrap();
+    assert_eq!(world.units().get(uid).unwrap().unit.mResourceType, 5);
+    assert_eq!(world.units().get(cid).unwrap().complex.mUnitVariables, [8, -12]);
+    assert_eq!(UnitEdit::Power(0).apply(&mut world, 0), None);
+    assert_eq!(UnitEdit::FlightTime(0).apply(&mut world, 0), Some(0));
+    for field in [EE_SCENARIO_CU_GARRISON, EE_SCENARIO_CU_BUILT, EE_SCENARIO_CU_HIT_POINTS, EE_SCENARIO_CU_KILL] {
+        assert!(UnitEdit::from_field(field, 0).is_none());
+    }
 }
