@@ -334,20 +334,6 @@ pub fn ee_units_complex_reset(cx: &mut EeUnitsComplexUnitFields, input: &EeUnits
     reset(cx, input);
 }
 
-/// `CopyFrom`'s record copies: `block` 0 [`copy_first`] (with `input`), 1 [`copy_second`], 2 [`copy_third`].
-pub fn ee_units_complex_copy(
-    block: u32,
-    cx: &mut EeUnitsComplexUnitFields,
-    other: &EeUnitsComplexUnitFields,
-    input: Option<&EeUnitsComplexCopyIn>,
-) {
-    match block {
-        0 => copy_first(cx, other, input.expect("ee_units_complex_copy block 0 requires input")),
-        1 => copy_second(cx, other),
-        _ => copy_third(cx, other),
-    }
-}
-
 #[cfg(test)]
 #[path = "unit_bulk_tests.rs"]
 mod tests;
