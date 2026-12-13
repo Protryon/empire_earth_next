@@ -357,7 +357,8 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 94);
+        assert_eq!(NAMES.len(), 93);
+        assert!(NAMES.iter().all(|(name, _)| *name != "gEEMessageExecutedTestHook"));
         assert!(!NAMES.iter().any(|(name, _)| *name == "gMusicManager"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gPhysicsAfterTickHook"));
         for (name, msvc) in NAMES {

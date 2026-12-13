@@ -549,7 +549,8 @@ mod tests {
     fn symbols_and_counts() {
         assert_eq!(OBJECTS.len(), 24);
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 23);
+        assert_eq!(REFS.len(), 22);
+        assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
         let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
         names.sort_unstable();
         names.dedup();
