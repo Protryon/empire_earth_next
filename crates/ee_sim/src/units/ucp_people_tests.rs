@@ -250,3 +250,21 @@ fn combat_timers_count_down_independent_recorded_values_and_capture_in_order() {
     expected.step(2, 21, &[0, 50, 1, 130]);
     assert_eq!(w.unit_diagnostics.notes.commit(7), expected.commit(7));
 }
+
+#[test]
+fn queued_goal_kinds_follow_the_first_queue_without_mutating_it() {
+    let mut world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    assert_eq!(queued_kind(&world, &unit, 0), 0);
+    let a = crate::units::goal_obj::goal_new_in(&mut world, 1, false, 0);
+    let b = crate::units::goal_obj::goal_new_in(&mut world, 4, false, 0);
+    unit.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
+        goals: vec![a, 0, b],
+        ..Default::default()
+    }));
+    assert_eq!(queued_kind(&world, &unit, 2), 4);
+    assert_eq!(queued_kind(&world, &unit, 1), 0);
+    assert_eq!(queued_kind(&world, &unit, 0), 1);
+    assert_eq!(queued_kind(&world, &unit, 3), 0);
+    assert_eq!(unit.owned_goal_queue(0).unwrap().goals, [a, 0, b]);
+}

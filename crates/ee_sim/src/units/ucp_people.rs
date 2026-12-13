@@ -238,6 +238,15 @@ const STEP_KIND_TARGET_SEARCH: u32 = 2;
 const STEP_KIND_HEAL_SEARCH: u32 = 3;
 const STEP_KIND_ROTTING: u32 = 5;
 const STEP_KIND_RESOURCES_ROTTING: u32 = 6;
+/// The caller holds the unit and its goals in the same read. A stale goal
+/// has kind zero, so the caller stops the unit as it would for a null goal.
+pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index: usize) -> u8 {
+    let Some(&goal) = unit.owned_goal_queue(0).and_then(|q| q.goals.get(index)) else {
+        return 0;
+    };
+    crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
+}
+
 /// `EEPlayUnitEffect(unit, technology)`: the technology researched on the unit (idling it unless only attack, load
 /// or explore goals are queued); if that kills it, the epoch's removal effects and thunder where it stood.
 pub fn play_unit_effect<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, technology: i64) {
