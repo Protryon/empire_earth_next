@@ -118,14 +118,8 @@ impl GroupHost for GameGroups {
             UnitView::from_world_handle(w, unit).map_or_else(GroupUnit::default, |v| unit_of(w, &v))
         })
     }
-    fn first_invalid(
-        &mut self,
-        g: G,
-        start: usize,
-        _kind: crate::world::group::GroupKind,
-        _player: u64,
-    ) -> Option<(usize, u64)> {
-        crate::world::game_hooks::with_world(|world| go::first_invalid_in(world, g, start))
+    fn next_validation(&mut self, pending: &[u64], start: usize) -> Option<(usize, go::Validation)> {
+        crate::world::game_hooks::with_world(|world| go::next_validation_in(world, pending, start))
     }
     fn reference_unit(&mut self, unit: u64) {
         crate::units::cu_fwd_view::add_unit_ref(unit);

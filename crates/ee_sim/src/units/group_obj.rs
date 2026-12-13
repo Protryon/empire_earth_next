@@ -235,14 +235,22 @@ impl PlayerGroupSlots {
 /// Host operations used by the group bodies.
 pub trait GroupHost {
     fn unit(&mut self, unit: u64) -> GroupUnit;
-    /// Scan the live list only until the first member requiring a removal callback.
-    fn first_invalid(&mut self, g: G, start: usize, kind: GroupKind, player: u64) -> Option<(usize, u64)> {
-        let mut index = start;
-        while let Some(unit) = member_at(g, index) {
-            if !keep_member(kind, player, &self.unit(unit)) {
-                return Some((index, unit));
+    /// Stop at the next callback. When resuming a removal only the first
+    /// group's prefix has already been checked.
+    fn next_validation(&mut self, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
+        for (offset, &handle) in pending.iter().enumerate() {
+            let g = handle as G;
+            let (kind, player, slot) = with_group_ref(g, |gr| (gr.kind, gr.player, gr.index));
+            let mut index = if offset == 0 { start } else { 0 };
+            while let Some(unit) = member_at(g, index) {
+                if !keep_member(kind, player, &self.unit(unit)) {
+                    return Some((offset, Validation::removal(kind, slot, (index, unit))));
+                }
+                index += 1;
             }
-            index += 1;
+            if let Some(action) = with_group_ref(g, Validation::after_members) {
+                return Some((offset, action));
+            }
         }
         None
     }
@@ -1099,10 +1107,48 @@ fn keep_member(kind: GroupKind, player: u64, u: &GroupUnit) -> bool {
     }
 }
 
+/// Next action after inspecting the current membership. Never carry a
+/// borrowed group or unit across one of these callbacks.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Validation {
+    Remove { index: usize, unit: u64, refresh: Option<i32> },
+    Move { selection: bool },
+    ShowSelection,
+    Finish,
+}
+
+impl Validation {
+    fn removal(kind: GroupKind, slot: i32, (index, unit): (usize, u64)) -> Self {
+        Self::Remove { index, unit, refresh: (kind == GroupKind::Saved && index == 0).then_some(slot) }
+    }
+
+    fn after_members(group: &Group) -> Option<Self> {
+        match group.kind {
+            GroupKind::Saved => None,
+            _ if !group.requests.is_empty() => Some(Self::Move { selection: group.kind == GroupKind::Selected }),
+            GroupKind::Selected if !group.units.is_empty() => Some(Self::ShowSelection),
+            GroupKind::Active if group.units.is_empty() => Some(Self::Finish),
+            _ => None,
+        }
+    }
+}
+
+/// Search the world's groups and units together until a host action is needed.
+pub(super) fn next_validation_in(world: &World, pending: &[u64], start: usize) -> Option<(usize, Validation)> {
+    pending.iter().enumerate().find_map(|(offset, &handle)| {
+        let group = world.groups().get_raw(handle).expect("live group handle");
+        let first = if offset == 0 { start } else { 0 };
+        let action = match first_invalid_in(world, group, first) {
+            Some(member) => Validation::removal(group.kind, group.index, member),
+            None => Validation::after_members(group)?,
+        };
+        Some((offset, action))
+    })
+}
+
 /// Only read the facts needed to validate the member. Neither a unit reference nor
 /// a borrowed group crosses a removal, path or UI callback.
-pub(super) fn first_invalid_in(world: &World, g: G, start: usize) -> Option<(usize, u64)> {
-    let group = world.groups().get_raw(raw_of(g))?;
+fn first_invalid_in(world: &World, group: &Group, start: usize) -> Option<(usize, u64)> {
     group.units.iter().copied().enumerate().skip(start).find(|&(_, handle)| {
         let Some(unit) = world.units().get_by_handle(handle) else { return true };
         let mut facts =
@@ -1128,37 +1174,45 @@ pub(super) fn first_invalid_in(world: &World, g: G, start: usize) -> Option<(usi
 /// carrier), follows its found paths and refreshes its outlines; an active group drops invalid and dead units, then
 /// follows its found paths or finishes when left empty.
 pub fn validate<H: GroupHost>(h: &mut H, g: G) {
-    // Kind, owner and slot are fixed at construction. Recheck membership
-    // after each removal, since it can reenter via the UI refresh.
-    let (kind, player, index) = with_group_ref(g, |gr| (gr.kind, gr.player, gr.index));
-    let mut start = 0;
-    let mut first_removed = false;
-    while let Some((index, unit)) = h.first_invalid(g, start, kind, player) {
-        remove_unit(h, g, unit);
-        first_removed |= index == 0;
-        start = index;
-    }
-    match kind {
-        GroupKind::Saved => {
-            if first_removed {
-                h.post_saved_group(index);
+    validate_groups(h, &[raw_of(g)]);
+}
+
+fn validate_groups<H: GroupHost>(h: &mut H, mut pending: &[u64]) {
+    while !pending.is_empty() {
+        let Some((offset, mut action)) = h.next_validation(pending, 0) else { break };
+        let group = pending[offset];
+        let g = group as G;
+        pending = &pending[offset + 1..];
+        let mut button = None;
+        loop {
+            match action {
+                Validation::Remove { index, unit, refresh } => {
+                    remove_unit(h, g, unit);
+                    button = button.or(refresh);
+                    // Removal can re-enter and shift a new unit into this slot.
+                    // Complete the saved-group refresh before touching another group.
+                    let Some((_, next)) = h.next_validation(&[group], index) else { break };
+                    action = next;
+                }
+                Validation::Move { selection } => {
+                    move_along_found_paths(h, g);
+                    if selection && len(g) > 0 {
+                        show_selection_areas(h, g);
+                    }
+                    break;
+                }
+                Validation::ShowSelection => {
+                    show_selection_areas(h, g);
+                    break;
+                }
+                Validation::Finish => {
+                    finish(h, g);
+                    break;
+                }
             }
         }
-        GroupKind::Selected => {
-            if !with_group_ref(g, |gr| gr.requests.is_empty()) {
-                move_along_found_paths(h, g);
-            }
-            if len(g) > 0 {
-                show_selection_areas(h, g);
-            }
-        }
-        GroupKind::Active => {
-            let (waiting, empty) = with_group_ref(g, |gr| (!gr.requests.is_empty(), gr.units.is_empty()));
-            if waiting {
-                move_along_found_paths(h, g);
-            } else if empty {
-                finish(h, g);
-            }
+        if let Some(index) = button {
+            h.post_saved_group(index);
         }
     }
 }
@@ -2030,23 +2084,11 @@ pub fn removals_done<H: GroupHost>(h: &mut H, player: u64) {
 pub fn validate_player<H: GroupHost>(h: &mut H, player: u64) {
     let slots = h.player_group_slots(player);
     let running = h.player_groups(player, 0);
-    let mut pending = slots.in_order().chain(running);
-    // Empty saved groups and idle selections need no host calls. Scan
-    // these together, stopping at the next group that can reenter. An
-    // empty active group still has to finish.
-    while let Some(g) = with_groups(|groups| {
-        pending.find(|&handle| {
-            let group = groups.get_raw(handle).expect("live group handle");
-            !group.units.is_empty()
-                || match group.kind {
-                    GroupKind::Saved => false,
-                    GroupKind::Selected => !group.requests.is_empty(),
-                    GroupKind::Active => true,
-                }
-        })
-    }) {
-        validate(h, g as G);
-    }
+    let mut fixed = [0; 2 + crate::units::player_objects::EE_UNITS_PLAYER_HOT_KEY_GROUPS];
+    fixed[..2].copy_from_slice(&[slots.active, slots.selected]);
+    fixed[2..].copy_from_slice(&slots.hot_keys);
+    validate_groups(h, &fixed);
+    validate_groups(h, &running);
 }
 
 // ---- the player's group lists (the groups lane, round 2: were EEPlayer's mRunningGroups, mPendingGroups and
