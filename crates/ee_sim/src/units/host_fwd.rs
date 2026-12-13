@@ -1484,20 +1484,13 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         crate::units::eu_hit::EE_UNITS_EU_POST_424 => post_424(),
-        EE_UNITS_EU_INFLUENCE_REMOVE => {
+        EE_UNITS_EU_INFLUENCE_REMOVE | EE_UNITS_EU_INFLUENCE_ADD => {
             let (table, _) = crate::astar::modifier_obj::mod_host_influence();
             if !table.is_null() {
-                let (tx, ty) = tile_xy(unit);
+                let add = op == EE_UNITS_EU_INFLUENCE_ADD;
+                let (x, y) = if add { (b as i32, c as i32) } else { tile_xy(unit) };
                 // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table as usize) }, false, unit, tx, ty);
-            }
-            0
-        }
-        EE_UNITS_EU_INFLUENCE_ADD => {
-            let (table, _) = crate::astar::modifier_obj::mod_host_influence();
-            if !table.is_null() {
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table as usize) }, true, unit, b as i32, c as i32);
+                crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table as usize) }, add, unit, x, y);
             }
             0
         }
@@ -1513,10 +1506,15 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
         crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
             let effect = crate::world::effects::effects().graphic_effect_fields_by_handle(a).unwrap_or_default();
+            let (old_hit_points, max_hit_points) = with_unit_and_class(unit, |world, u, _| {
+                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+                (u.unit.mHitPoints as i32, world.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints))
+            })
+            .unwrap_or_default();
             let input = crate::combat::EeCombatDamageEffectIn {
-                old_hit_points: with_unit(unit, |u| u.unit.mHitPoints as i32).unwrap_or(0),
+                old_hit_points,
                 hit_points: b as i32,
-                max_hit_points: crate::units::rec::with_unit_stats(unit, |s| s.mMaxHitPoints as i32).unwrap_or(0),
+                max_hit_points,
                 threshold: effect.mParam2,
             };
             crate::combat::captured::ee_combat_damage_effect_captured(&input) as i64
@@ -1748,16 +1746,10 @@ pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 &mut io,
             ))
         }
-        crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA => {
+        crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA | crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_MODEL => {
             let model =
                 crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
-            (crate::host::game().ee_units_media_load)(model, true);
-            0
-        }
-        crate::units::dop_more::EE_UNITS_DOPX_UNLOAD_MODEL => {
-            let model =
-                crate::units::obj_fields::with_doppelganger(unit, |d| d.complex.mModel.raw() as u64).unwrap_or(0);
-            (crate::host::game().ee_units_media_load)(model, false);
+            (crate::host::game().ee_units_media_load)(model, op == crate::units::dop_file::EE_UNITS_DOP_LOAD_MEDIA);
             0
         }
         crate::units::dop_more::EE_UNITS_DOPX_MEDIA => (crate::host::game().ee_units_media_get)(b as u32) as u64 as i64,
@@ -2237,11 +2229,16 @@ pub(in crate::units) fn ub(
                 .to_bits(),
             )
         }
-        EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS => crate::world::game_hooks::with_world(|w| {
-            let cid = w.upgrade(a)?.links.mUnitClass?;
-            Some(w.class(cid)?.fields.mHitPoints as i64)
-        })
-        .unwrap_or(0),
+        EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS | EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS => {
+            crate::world::unit_class_upgrade::with_upgrade_class(a, |upgrade, base| {
+                if op == EE_UNITS_UB_UPGRADE_BASE_HIT_POINTS {
+                    base.map_or(0, |class| class.fields.mHitPoints as i64)
+                } else {
+                    upgrade.fields.mMaxHitPoints as i64
+                }
+            })
+            .unwrap_or(0)
+        }
         EE_UNITS_UB_UNLOAD_CARGO_AT => {
             const OFF_MAP: [[f32; 4]; 4] =
                 [[1.0, 0.0, 0.0, -10000.0], [0.0, 1.0, 0.0, -10000.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
@@ -2378,33 +2375,29 @@ pub(in crate::units) fn ub(
             goal_calls::ee_units_goal_calamity_type(rg::EE_UNITS_GOAL_CALAMITY_FIELDS, a, None, None, None) as i64
         }
         // the stats' and the unit's floats (as bits), the containers' counts
-        EE_UNITS_UB_RANGE => crate::units::rec::with_unit_stats(a, |s| i64::from(s.mRange.to_bits())).unwrap_or(0),
-        EE_UNITS_UB_ATTACK => crate::units::rec::with_unit_stats(a, |s| i64::from(s.mAttack.to_bits())).unwrap_or(0),
-        // GetLineOfSight(): mStats->mLineOfSight + mSight
-        EE_UNITS_UB_LINE_OF_SIGHT => crate::world::game_hooks::with_world(|w| {
-            let u = crate::units::rec::unit_in(w, a)?;
-            let st = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-            let los = w.upgrade(st)?.fields.mLineOfSight;
-            Some(i64::from((los + u.complex.mSight).to_bits()))
+        EE_UNITS_UB_RANGE | EE_UNITS_UB_ATTACK | EE_UNITS_UB_LINE_OF_SIGHT => with_unit_and_class(a, |world, u, _| {
+            let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+            world.upgrade(stats).map_or(0, |s| {
+                let value = match op {
+                    EE_UNITS_UB_RANGE => s.fields.mRange,
+                    EE_UNITS_UB_ATTACK => s.fields.mAttack,
+                    _ => s.fields.mLineOfSight + u.complex.mSight,
+                };
+                i64::from(value.to_bits())
+            })
         })
         .unwrap_or(0),
-        EE_UNITS_UB_UPGRADE_MAX_HIT_POINTS => {
-            crate::world::unit_class_upgrade::with_upgrade(a, |upg| upg.fields.mMaxHitPoints as i64).unwrap_or(0)
-        }
         EE_UNITS_UB_BUILD_QUEUE_SIZE => with_unit(a, |u| u.complex.mBuildQueue.len() as u32 as i64).unwrap_or(0),
         EE_UNITS_UB_NUM_CARGO => with_unit(a, |u| u.complex.mCargo.len() as u32 as i64).unwrap_or(0),
         // an EECivilization is owned by its Player: the bought upgrades
-        EE_UNITS_UB_PURCHASED_COUNT => crate::world::game_hooks::with_world(|w| {
-            w.players()
-                .find(|(_, pl)| std::ptr::from_ref(&pl.civilization) as usize as u64 == a)
-                .map(|(_, pl)| pl.civilization.mPurchasedUpgrades.mCount as i64)
-        })
-        .unwrap_or(0),
-        EE_UNITS_UB_PURCHASED_AT => crate::world::game_hooks::with_world(|w| {
-            w.players()
-                .find(|(_, pl)| std::ptr::from_ref(&pl.civilization) as usize as u64 == a)
-                .and_then(|(_, pl)| pl.civilization.mPurchasedUpgrades.as_slice().get(c as usize).copied())
-                .map(i64::from)
+        EE_UNITS_UB_PURCHASED_COUNT | EE_UNITS_UB_PURCHASED_AT => crate::world::game_hooks::with_world(|w| {
+            let (_, player) = w.players().find(|(_, pl)| std::ptr::from_ref(&pl.civilization) as usize as u64 == a)?;
+            let bought = &player.civilization.mPurchasedUpgrades;
+            if op == EE_UNITS_UB_PURCHASED_COUNT {
+                Some(bought.mCount as i64)
+            } else {
+                bought.as_slice().get(c as usize).copied().map(i64::from)
+            }
         })
         .unwrap_or(0),
         // gWorld.mMap->GetTile(c, d) != NULL
@@ -2422,14 +2415,14 @@ pub(in crate::units) fn ub(
         EE_UNITS_UB_HAS_DAMAGE_EFFECT => {
             crate::units::rec::with_class_ref(a, |cls| i64::from(!cls.links.mDamageEffect.is_null())).unwrap_or(0)
         }
-        EE_UNITS_UB_SET_CLASS_MEDIA => {
+        EE_UNITS_UB_SET_CLASS_MEDIA | EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
             let ut = crate::units::rec::with_class_ref(b, |cls| cls.fields.mUnitType as i32).unwrap_or(0);
-            player_class_media(a, ut, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
-            0
-        }
-        EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
-            let ut = crate::units::rec::with_class_ref(b, |cls| cls.fields.mUnitType as i32).unwrap_or(0);
-            player_class_media(a, ut, crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD);
+            let action = if op == EE_UNITS_UB_SET_CLASS_MEDIA {
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
+            } else {
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD
+            };
+            player_class_media(a, ut, action);
             0
         }
         _ => return None,
@@ -2517,42 +2510,49 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64, c: i64, f: &mut [f32; 4]) -> Option
             f[0] = crate::combat::cg_query::cgq_hit_distance_squared(unit, a, f[0], f[1]);
             0
         }
-        EE_UNITS_SR_ATTACK => {
-            f[0] = crate::units::rec::with_unit_stats(unit, |s| s.mAttack).unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_SR_MAX_VELOCITY => {
-            f[0] = crate::units::rec::with_unit_stats(unit, |s| s.mMaxVelocity).unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_SR_RANGE => {
-            f[0] = crate::units::rec::with_unit_stats(unit, |s| s.mRange).unwrap_or(0.0);
+        EE_UNITS_SR_ATTACK | EE_UNITS_SR_MAX_VELOCITY | EE_UNITS_SR_RANGE | EE_UNITS_SR_LINE_OF_SIGHT => {
+            f[0] = with_unit_and_class(unit, |world, u, _| {
+                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+                let base = world.upgrade(stats).map_or(0.0, |s| match op {
+                    EE_UNITS_SR_ATTACK => s.fields.mAttack,
+                    EE_UNITS_SR_MAX_VELOCITY => s.fields.mMaxVelocity,
+                    EE_UNITS_SR_RANGE => s.fields.mRange,
+                    _ => s.fields.mLineOfSight,
+                });
+                // The search includes the unit's own bonus even when its stats are missing.
+                if op == EE_UNITS_SR_LINE_OF_SIGHT {
+                    base + u.complex.mSight
+                } else {
+                    base
+                }
+            })
+            .unwrap_or(0.0);
             0
         }
         EE_UNITS_SR_PROTECTED => i64::from(is_protected(a)),
         EE_UNITS_SR_CAN_ATTACK_CLASS => i64::from(can_attack_class(unit, a)),
-        EE_UNITS_SR_LIST_NEXT => {
-            let node = with_unit(a, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0);
-            crate::units::rec::tile_node_links(node).0 as i64
-        }
-        EE_UNITS_SR_LIST_PREV => {
-            let node = with_unit(a, |u| crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)).unwrap_or(0);
-            crate::units::rec::tile_node_links(node).1 as i64
-        }
+        EE_UNITS_SR_LIST_NEXT | EE_UNITS_SR_LIST_PREV => crate::units::rec::with_units(|units| {
+            let unit = units.get_by_handle(a)?;
+            let node = crate::ids::TileNodeHandle::opt_u64(unit.rts.mTileNode);
+            let links = units.get(crate::ids::UnitId::from_raw(node)?)?.tile_node?;
+            Some(if op == EE_UNITS_SR_LIST_NEXT { links.next as u64 as i64 } else { links.prev as u64 as i64 })
+        })
+        .unwrap_or(0),
         EE_UNITS_SR_DUMMY_HEAD => i64::from(is_dummy_head(a)),
         EE_UNITS_SR_ATTACK_FACTOR => {
-            f[0] = crate::combat::captured::ee_combat_attack_factor_of(
-                crate::units::rec::with_unit_class(unit, |_, cls| cls.fields.mAmmoType).unwrap_or(0),
-                crate::units::rec::unit_class_handle(a),
-                player_id_of(crate::units::rec::unit_player_handle(unit)),
-                player_id_of(crate::units::rec::unit_player_handle(a)),
-            );
-            0
-        }
-        EE_UNITS_SR_LINE_OF_SIGHT => {
-            let base = crate::units::rec::with_unit_stats(unit, |s| s.mLineOfSight).unwrap_or(0.0);
-            let bonus = with_unit(unit, |u| u.complex.mSight).unwrap_or(0.0);
-            f[0] = base + bonus;
+            let (ammo, target_class, source_player, target_player) = crate::world::game_hooks::with_world(|w| {
+                let source = w.units().get_by_handle(unit);
+                let target = w.units().get_by_handle(a);
+                let player = |u: &crate::world::Unit| {
+                    let h = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+                    w.player_by_handle(h).map_or(0, |p| p.raw_id())
+                };
+                let ammo = source.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.fields.mAmmoType);
+                let class = target.and_then(|u| w.class(u.unit.mUnitClass?)).map_or(0, |k| k.as_handle());
+                (ammo, class, source.map_or(0, player), target.map_or(0, player))
+            });
+            f[0] =
+                crate::combat::captured::ee_combat_attack_factor_of(ammo, target_class, source_player, target_player);
             0
         }
         EE_UNITS_SR_POSITION_X => {
@@ -2878,15 +2878,12 @@ pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, _d: i64, f: &mut [f32; 4]) -> 
             0
         }
         EE_UNITS_LF_PROJECTILE_ACCELERATION => {
-            let cls_id = with_world_read(|t| crate::units::rec::stats_view(t, a).and_then(|s| s.links().mUnitClass));
-            f[0] = cls_id
-                .and_then(|cid| {
-                    crate::world::game_hooks::with_world(|w| {
-                        let proj_id = w.class(cid)?.links.mProjectileClass?;
-                        Some(w.class(proj_id)?.fields.mAcceleration)
-                    })
-                })
-                .unwrap_or(0.0);
+            f[0] = crate::world::game_hooks::with_world(|w| {
+                let cid = w.upgrade(a)?.class_id()?;
+                let proj_id = w.class(cid)?.links.mProjectileClass?;
+                Some(w.class(proj_id)?.fields.mAcceleration)
+            })
+            .unwrap_or(0.0);
             0
         }
         EE_UNITS_LF_REPAIRABLE => i64::from(is_repairable(a)),
@@ -2894,11 +2891,17 @@ pub(crate) fn lf(op: i32, a: u64, b: u64, c: i64, _d: i64, f: &mut [f32; 4]) -> 
             f[0] = crate::units::rec::with_unit_class(a, |_, cls| cls.fields.mHealThreshold).unwrap_or(0.0);
             0
         }
-        EE_UNITS_LF_SET_COUNT => crate::app::unit_sets::ee_unit_sets_count() as i64,
-        EE_UNITS_LF_SET_CONTAINS => {
-            let unit_type = crate::units::rec::with_unit_class(a, |_, cls| cls.fields.mUnitType).unwrap_or(0);
-            i64::from(crate::app::unit_sets::ee_unit_sets_contains(c as u32 as usize, unit_type))
-        }
+        EE_UNITS_LF_SET_COUNT | EE_UNITS_LF_SET_CONTAINS => crate::world::game_hooks::with_world(|w| {
+            if op == EE_UNITS_LF_SET_COUNT {
+                return crate::app::unit_sets::count_in(w) as i64;
+            }
+            let unit_type = w
+                .units()
+                .get_by_handle(a)
+                .and_then(|u| w.class(u.unit.mUnitClass?))
+                .map_or(0, |cls| cls.fields.mUnitType);
+            i64::from(crate::app::unit_sets::contains_in(w, c as u32 as usize, unit_type))
+        }),
         EE_UNITS_LF_SOUND_FRAME0 => {
             let model = unit_model(a);
             crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0] as i64).unwrap_or(0)
