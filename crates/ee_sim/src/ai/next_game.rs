@@ -13,6 +13,7 @@
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 #![allow(clippy::too_many_arguments)]
 
+use super::next_scan::next_matching;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{c_void, CStr, CString};
 
@@ -898,13 +899,18 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
     let mut army = [(0i64, 0i64, 0 as i32); 64];
     for p in 1..g.players().min(64) {
         let Some(o) = g.enemy(p) else { continue };
-        for u in o.units() {
-            let Some(c) = u.complex_unit() else { continue };
-            if hp(&u) <= 0 || u.tile().is_none() || u.stats().is_none() || c.container_handle() != 0 || !g.unit_seen(&u)
+        let mut cursor = o.first_unit();
+        while let Some((u, k)) = next_matching(&mut cursor, |world, u| {
+            let c = u.complex_unit_in(world)?;
+            if hp(&u) <= 0
+                || !g.seen(&u.tile_in(world)?)
+                || u.stats().is_none()
+                || world.units().handle_of_opt(c.complex_fields().mContainer) != 0
             {
-                continue;
+                return None;
             }
-            let Some(k) = u.class() else { continue };
+            Some((u, u.class_in(world)?))
+        }) {
             let kind = if is_building(&k) {
                 if is_tower(&k) {
                     SEEN_TOWER
@@ -917,7 +923,7 @@ fn scan(g: &G<'_>, s: &mut NextState, now: i32) {
                 SEEN_CITIZEN
             } else if k.category() == CAT_NAVAL_CITIZEN {
                 SEEN_BOAT
-            } else if is_soldier(&u) {
+            } else if soldier_class(&u, &k) {
                 SEEN_SOLDIER
             } else if domains(&k) & MOVEMENT_SEA != 0 && armed(&u) {
                 SEEN_SHIP
@@ -1045,12 +1051,13 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     let mut in_production: BTreeMap<i32, i32> = BTreeMap::new();
     let mut built: BTreeMap<i32, i32> = BTreeMap::new();
     let (mut drops, mut food_drops, mut towers) = (Vec::new(), Vec::new(), Vec::new());
-    for u in g.me.units() {
-        let Some(c) = u.complex_unit() else { continue };
+    let mut cursor = g.me.first_unit();
+    while let Some((u, c, k)) = next_matching(&mut cursor, |world, u| {
         if hp(&u) <= 0 {
-            continue;
+            return None;
         }
-        let Some(k) = u.class() else { continue };
+        Some((u, u.complex_unit_in(world)?, u.class_in(world)?))
+    }) {
         let t = k.unit_type() as i32;
         let category = k.category();
         if category == CAT_LAND_CITIZEN {
@@ -1113,7 +1120,7 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             if is_tower(&k) {
                 towers.push(place());
             }
-        } else if is_soldier(&u) {
+        } else if soldier_class(&u, &k) {
             let e = soldiers.entry(t).or_default();
             e.unit_type = t;
             e.count += 1;
@@ -1364,28 +1371,26 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
     if town.is_some() {
         let reach = next_value::CLAIM_RANGE.max(HUNT_RANGE);
         if let Some(gaia) = g.world.player(0) {
-            for a in gaia.units() {
-                if v.hunt >= HUNT_MAX {
+            let mut cursor = gaia.first_unit();
+            while v.hunt < HUNT_MAX {
+                let Some(a) = next_matching(&mut cursor, |world, a| {
+                    if a.class_in(world)?.family() != FAMILY_ANIMAL
+                        || a.resource_type() as i32 != RESOURCE_FOOD
+                        || a.resource_amount() <= 0
+                        || hp(&a) <= 0
+                        || attack(&a).unwrap_or(0.0) != 0.0
+                        || !g.visible(&a.tile_in(world)?)
+                    {
+                        return None;
+                    }
+                    let (x, y) = xy(&a);
+                    (d2(x, y, town_x, town_y) <= (reach as i64) * (reach as i64)).then_some(a)
+                }) else {
                     break;
+                };
+                if site_blocked(g, s, &a).0 <= BLOCKED_UNEXPLORED {
+                    v.hunt += 1;
                 }
-                let Some(k) = a.class() else { continue };
-                if k.family() != FAMILY_ANIMAL
-                    || a.resource_type() as i32 != RESOURCE_FOOD
-                    || a.resource_amount() <= 0
-                    || hp(&a) <= 0
-                    || a.tile().is_none()
-                    || attack(&a).unwrap_or(0.0) != 0.0
-                {
-                    continue;
-                }
-                let (x, y) = xy(&a);
-                if d2(x, y, town_x, town_y) > (reach as i64) * (reach as i64) {
-                    continue;
-                }
-                if !g.unit_visible(&a) || site_blocked(g, s, &a).0 > BLOCKED_UNEXPLORED {
-                    continue;
-                }
-                v.hunt += 1;
             }
         }
         v.wood_ready = wood_target(g, s).is_some() as i32;
