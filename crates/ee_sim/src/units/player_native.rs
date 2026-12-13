@@ -294,27 +294,15 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     _ => town.mPatrolGroup = crate::ids::PatrolGroupId::from_raw(b as u64),
                 })?;
             }
-            crate::units::player_rest::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE
-            | EE_UNITS_PLAYER_BODY_DETACHED
-            | EE_UNITS_PLAYER_BODY_DISABLED
-            | EE_UNITS_PLAYER_BODY_CLOAKED => {
-                return Some(
-                    crate::units::rec::with_unit(a, |u| match op {
-                        crate::units::player_rest::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE => {
-                            u.complex.mCitizenBuildQueue.len() as i64
-                        }
-                        EE_UNITS_PLAYER_BODY_DETACHED => i64::from(u.complex.mIsDetachedFromAI),
-                        EE_UNITS_PLAYER_BODY_DISABLED => i64::from(u.complex.mIsDisabled),
-                        _ => u.complex.mCloaked as i64,
-                    })
-                    .unwrap_or(0),
-                );
-            }
             EE_UNITS_PLAYER_BODY_SET_DETACHED => edit_unit(a, |u| u.complex.mIsDetachedFromAI = b != 0),
             EE_UNITS_PLAYER_BODY_SET_CLOAKED => edit_unit(a, |u| u.complex.mCloaked = b as _),
             EE_UNITS_PLAYER_BODY_SET_CAMOUFLAGE_TIMER => edit_unit(a, |u| u.complex.mCamouflageTimer = b as _),
             EE_UNITS_PLAYER_BODY_CLEAR_U32C => edit_unit(a, |u| u.complex.mU32C = 0),
-            EE_UNITS_PLAYER_BODY_SET_HAS
+            crate::units::player_rest::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE
+            | EE_UNITS_PLAYER_BODY_DETACHED
+            | EE_UNITS_PLAYER_BODY_DISABLED
+            | EE_UNITS_PLAYER_BODY_CLOAKED
+            | EE_UNITS_PLAYER_BODY_SET_HAS
             | crate::units::player_rest::EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS
             | EE_UNITS_PLAYER_BODY_TERRAIN_MASK
             | EE_UNITS_PLAYER_BODY_BUTTON_LOADS
@@ -333,6 +321,17 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 return crate::world::game_hooks::with_world(|world| {
                     use crate::units::player_rest as pr;
                     match op {
+                        pr::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE
+                        | EE_UNITS_PLAYER_BODY_DETACHED
+                        | EE_UNITS_PLAYER_BODY_DISABLED
+                        | EE_UNITS_PLAYER_BODY_CLOAKED => {
+                            return Some(crate::units::rec::unit_in(world, a).map_or(0, |u| match op {
+                                pr::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE => u.complex.mCitizenBuildQueue.len() as i64,
+                                EE_UNITS_PLAYER_BODY_DETACHED => i64::from(u.complex.mIsDetachedFromAI),
+                                EE_UNITS_PLAYER_BODY_DISABLED => i64::from(u.complex.mIsDisabled),
+                                _ => u.complex.mCloaked as i64,
+                            }));
+                        }
                         EE_UNITS_PLAYER_BODY_SET_HAS => {
                             return Some(i64::from(crate::app::unit_sets::contains_handle_in(world, a, b as u32)))
                         }
@@ -357,8 +356,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         }
                         _ => {}
                     }
-                    let t = crate::world::WorldRead::begin();
-                    let u = crate::units::rec::unit_view_in(&t, world, a)?;
+                    let u = crate::world::UnitView::from_world_handle(world, a)?;
                     Some(match op {
                         EE_UNITS_PLAYER_BODY_COMPLEX_OF => u.complex_unit_handle_in(world) as i64,
                         EE_UNITS_PLAYER_BODY_TILE_X => u.tile_xy().0,
@@ -749,6 +747,49 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
     crate::units::rec::with_unit_mut(unit, f);
 }
 
+/// Arena-only player questions. No production call, payment, or tech-tree walk may run
+/// while these player and unit references are live.
+enum PlayerRead {
+    Upgrade(crate::units::player_upgrades::Query),
+    Contains,
+    TownPatrol,
+    First,
+    Next,
+    TileX,
+    TileY,
+    Resource,
+    LandBuilding,
+    Holder,
+    Complex,
+}
+
+impl PlayerRead {
+    fn read(
+        self,
+        world: &crate::World,
+        p: u64,
+        io: &mut crate::units::player::EeUnitsPlayerIo,
+    ) -> Option<crate::units::player_upgrades::Reply> {
+        let a = io.i[0] as u64;
+        let unit = || crate::world::UnitView::from_world_handle(world, a);
+        Some(crate::units::player_upgrades::Reply::Answer(match self {
+            Self::Upgrade(query) => return query.read(world, p, io),
+            Self::Contains => i64::from(crate::app::unit_sets::contains_in(world, a as u32 as usize, io.i[1] as u32)),
+            Self::TownPatrol => {
+                world.towns().get(a)?.town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
+            }
+            Self::First => crate::units::player_units::next_unit_in(world, if a != 0 { a } else { p }, 0)?,
+            Self::Next => unit()?.next_in(world).map_or(0, |next| next.handle() as i64),
+            Self::TileX => unit()?.tile_xy().0,
+            Self::TileY => unit()?.tile_xy().1,
+            Self::Resource => unit()?.resource_amount(),
+            Self::LandBuilding => i64::from(unit()?.class_in(world)?.land_building()),
+            Self::Holder => world.units().handle_of_opt(unit()?.holder_id()) as i64,
+            Self::Complex => unit()?.complex_unit_handle_in(world) as i64,
+        }))
+    }
+}
+
 /// The answer of player host operation `op` (`EEPlayerHost`'s) of player `p` that is a call of another of the
 /// player's Rust bodies, or a read of a unit or a unit class (None: the C++ does it).
 #[cfg_attr(test, allow(unused_variables))]
@@ -769,8 +810,21 @@ pub fn player(
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
-    use crate::units::player_upgrades::{factors, Query, Reply};
-    if let Some(query) = Query::decode(op) {
+    use crate::units::player_upgrades::{factors, Reply};
+    let query = match op {
+        crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => Some(PlayerRead::Contains),
+        EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
+        EE_UNITS_PLAYER_X_FIRST_UNIT => Some(PlayerRead::First),
+        EE_UNITS_PLAYER_X_NEXT_UNIT => Some(PlayerRead::Next),
+        EE_UNITS_PLAYER_X_TILE_X => Some(PlayerRead::TileX),
+        EE_UNITS_PLAYER_X_TILE_Y => Some(PlayerRead::TileY),
+        EE_UNITS_PLAYER_X_RESOURCE => Some(PlayerRead::Resource),
+        EE_UNITS_PLAYER_X_LAND_BUILDING => Some(PlayerRead::LandBuilding),
+        crate::units::player_areas::EE_UNITS_PLAYER_HOLDER => Some(PlayerRead::Holder),
+        EE_UNITS_PLAYER_X_COMPLEX => Some(PlayerRead::Complex),
+        _ => crate::units::player_upgrades::Query::decode(op).map(PlayerRead::Upgrade),
+    };
+    if let Some(query) = query {
         let reply = crate::world::game_hooks::with_world(|world| query.read(world, p, io))?;
         return Some(match reply {
             Reply::Answer(value) => value,
@@ -1278,56 +1332,6 @@ pub fn player(
         }
         let t = WorldRead::begin();
         Some(match op {
-            crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS
-            | EE_UNITS_PLAYER_X_TOWN_PATROL_OF
-            | EE_UNITS_PLAYER_X_FIRST_UNIT
-            | EE_UNITS_PLAYER_X_NEXT_UNIT
-            | EE_UNITS_PLAYER_X_TILE_X
-            | EE_UNITS_PLAYER_X_TILE_Y
-            | EE_UNITS_PLAYER_X_RESOURCE
-            | EE_UNITS_PLAYER_X_LAND_BUILDING
-            | crate::units::player_areas::EE_UNITS_PLAYER_HOLDER
-            | EE_UNITS_PLAYER_X_COMPLEX => {
-                return crate::world::game_hooks::with_world(|world| {
-                    match op {
-                        EE_UNITS_PLAYER_X_FIRST_UNIT => {
-                            let other = if a0 != 0 { a0 as u64 } else { p };
-                            return crate::units::player_units::next_unit_in(world, other, 0);
-                        }
-                        crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS => {
-                            return Some(i64::from(crate::app::unit_sets::contains_in(
-                                world,
-                                a0 as u32 as usize,
-                                io.i[1] as u32,
-                            )))
-                        }
-                        EE_UNITS_PLAYER_X_TOWN_PATROL_OF => {
-                            return Some(
-                                world
-                                    .towns()
-                                    .get(a0 as u64)?
-                                    .town
-                                    .mPatrolGroup
-                                    .map_or(0, crate::ids::PatrolGroupId::to_raw)
-                                    as i64,
-                            )
-                        }
-                        _ => {}
-                    }
-                    let u = crate::units::rec::unit_view_in(&t, world, a0 as u64)?;
-                    Some(match op {
-                        EE_UNITS_PLAYER_X_NEXT_UNIT => u.next_in(world).map_or(0, |next| next.handle() as i64),
-                        EE_UNITS_PLAYER_X_TILE_X => u.tile_xy().0,
-                        EE_UNITS_PLAYER_X_TILE_Y => u.tile_xy().1,
-                        EE_UNITS_PLAYER_X_RESOURCE => u.resource_amount(),
-                        EE_UNITS_PLAYER_X_LAND_BUILDING => i64::from(u.class_in(world)?.land_building()),
-                        crate::units::player_areas::EE_UNITS_PLAYER_HOLDER => {
-                            world.units().handle_of_opt(u.holder_id()) as i64
-                        }
-                        _ => u.complex_unit_handle_in(world) as i64,
-                    })
-                });
-            }
             EE_UNITS_PLAYER_X_IS_SELF
             | EE_UNITS_PLAYER_X_CLOAKED_NOW
             | crate::units::player_diplomacy::EE_UNITS_PLAYER_REFRESH_TERRAIN => {
