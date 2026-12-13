@@ -938,9 +938,6 @@ impl PlayerHost for FnHost {
             if let Some(v) = crate::units::player_views::answer(player as u64, op, io) {
                 return Some(v);
             }
-            if let Some(v) = crate::units::player_upgrades::player(op, player as u64, io) {
-                return Some(v);
-            }
             #[cfg(not(test))]
             if let Some(v) = crate::units::player_native::player(op, player as u64, io, (f, stats as usize)) {
                 return Some(v);

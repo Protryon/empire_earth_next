@@ -769,6 +769,29 @@ pub fn player(
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
+    use crate::units::player_upgrades::{factors, Query, Reply};
+    if let Some(query) = Query::decode(op) {
+        let reply = crate::world::game_hooks::with_world(|world| query.read(world, p, io))?;
+        return Some(match reply {
+            Reply::Answer(value) => value,
+            Reply::Node { tree, technology } => {
+                use crate::tech::tree_objects as to;
+                to::handle(to::tree_get(to::tree_raw(tree), technology))
+            }
+            Reply::Factors { table, index, found } => {
+                let row = ee_data::tables::upgrade_by_addr(table);
+                let points = found.then(|| world_long(W::kWorldUnitImprovementPointsMax as i64));
+                factors(io, index, row.as_ref(), points)
+            }
+            Reply::Payment { class, improvement } => {
+                crate::units::player_kind::pay_improvement(p, class, improvement);
+                0
+            }
+            Reply::Production { class, complex, made } => i64::from(
+                crate::units::uc_produce::game::ee_units_uc_produce(ptr(class), ptr(complex), ptr(made), false),
+            ),
+        });
+    }
     let a0 = io.i[0];
     let pv = p as *mut c_void;
     // SAFETY (every block below): the caller's contract; the C++ host read `a[0]` as the same unit, class or player
@@ -820,15 +843,6 @@ pub fn player(
                 pu::EE_UNITS_PLAYER_OWNER_ADD_WONDER => {
                     let refs = crate::units::player::refs_of(owner_of(u0))?;
                     crate::units::player_units::ee_units_player_units(&refs, 7, uv, false, false);
-                    return Some(0);
-                }
-                crate::units::player_diplomacy::EE_UNITS_PLAYER_REFRESH_TERRAIN => {
-                    let current = {
-                        let t = crate::world::WorldRead::begin();
-                        crate::world::WorldView::global(&t)?.current_player().map_or(0, |c| c.handle())
-                    };
-                    let what = EE_UNITS_PLAYER_DO_REFRESH_TERRAIN;
-                    game::run_body(current, what, (0, 0, 0), 0.0);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SHARER_ADD | EE_UNITS_PLAYER_X_SHARER_REMOVE => {
@@ -896,10 +910,6 @@ pub fn player(
                 }
                 crate::units::player_areas::EE_UNITS_PLAYER_TOWN_UNIT => {
                     return Some(i64::from(g_cp_town_is_town_unit(u0)))
-                }
-                EE_UNITS_PLAYER_X_PAY_IMPROVEMENT => {
-                    crate::units::player_kind::pay_improvement(p, u0, a1 as i32);
-                    return Some(0);
                 }
                 EE_UNITS_PLAYER_X_PULSE_SIGHT => {
                     let id = crate::units::rec::with_unit(u0, |u| u.rts.mUnitID as i32 as i64 as u64).unwrap_or(0);
@@ -985,23 +995,6 @@ pub fn player(
             EE_UNITS_PLAYER_X_RESOURCE_CLEAR => {
                 edit_unit(a0 as u64, |u| u.unit.mResourceAmount = 0);
                 return Some(0);
-            }
-            EE_UNITS_PLAYER_X_CLOAKED_NOW => {
-                let t = WorldRead::begin();
-                let gt = WorldView::global(&t)?.game_time() as _;
-                edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_X_TABLE_STEP | EE_UNITS_PLAYER_X_TABLE_COST_FACTOR | EE_UNITS_PLAYER_X_TABLE_MAX_LEVEL => {
-                let table = &*(a0 as usize as *const ee_data::tables::EeDataUpgradeFields);
-                return Some(match op {
-                    EE_UNITS_PLAYER_X_TABLE_MAX_LEVEL => table.mMaxLevel as i64,
-                    _ => {
-                        let f = table.mFactors[io.i[1] as usize];
-                        io.f[0] = if op == EE_UNITS_PLAYER_X_TABLE_STEP { f.mOffset } else { f.mScale };
-                        0
-                    }
-                });
             }
             // was EEPlayer::SuggestRecomputeAllAreaEffects
             crate::units::player_units::EE_UNITS_PLAYER_RECOMPUTE_AREAS => {
@@ -1228,7 +1221,6 @@ pub fn player(
                 crate::cp::town_game::ee_cp_town_refresh_patrol_group(t, ar, f);
                 return Some(0);
             }
-            EE_UNITS_PLAYER_X_POINTS_MAX => return Some(world_long(W::kWorldUnitImprovementPointsMax as i64)),
             EE_UNITS_PLAYER_X_WONDER_HIT_POINT_BONUS => {
                 io.f[0] = world_float(W::kWorldWonderHitPointBonus as i64);
                 return Some(0);
@@ -1250,7 +1242,7 @@ pub fn player(
             };
             use crate::units::player_units::{
                 EE_UNITS_PLAYER_CITIZEN_CONTAINS, EE_UNITS_PLAYER_RESEARCH, EE_UNITS_PLAYER_SET_NODE_AVAILABLE,
-                EE_UNITS_PLAYER_TECH_OBSOLETE, EE_UNITS_PLAYER_UNIT_NODE,
+                EE_UNITS_PLAYER_TECH_OBSOLETE,
             };
             let a = io.i;
             // Most statements here only need their node, or fall through to unit operations.
@@ -1281,16 +1273,6 @@ pub fn player(
                 EE_UNITS_PLAYER_TECH_OBSOLETE => {
                     return Some(i64::from(get(a[0]).is_some_and(to::is_obsolete)));
                 }
-                EE_UNITS_PLAYER_UNIT_NODE => {
-                    let (tree, tech) = crate::world::game_hooks::with_world(|world| {
-                        let unit = crate::units::rec::unit_in(world, a[0] as u64)?;
-                        let owner = world.player_handle(unit.rts.mPlayer?);
-                        let tree = world.player_by_handle(owner)?.objects.mTechnologies;
-                        let tech = world.class(unit.unit.mUnitClass?)?.fields.mTechnology;
-                        Some((tree, tech))
-                    })?;
-                    return Some(to::handle(to::tree_get(to::tree_raw(tree), tech as i32)));
-                }
                 _ => {}
             }
         }
@@ -1298,20 +1280,6 @@ pub fn player(
         Some(match op {
             crate::units::player_units::EE_UNITS_PLAYER_SET_CONTAINS
             | EE_UNITS_PLAYER_X_TOWN_PATROL_OF
-            | EE_UNITS_PLAYER_X_UPGRADE_UNIT_TYPE
-            | EE_UNITS_PLAYER_X_UP_MAX_HIT_POINTS
-            | EE_UNITS_PLAYER_X_UP_FLIGHT_TIME
-            | EE_UNITS_PLAYER_X_UP_POWER
-            | EE_UNITS_PLAYER_X_UP_CAN_UPGRADE
-            | EE_UNITS_PLAYER_X_CLASS_COUNT
-            | EE_UNITS_PLAYER_X_CLASS_AT
-            | EE_UNITS_PLAYER_X_CLASS_TECH
-            | EE_UNITS_PLAYER_X_CLASS_TYPE
-            | EE_UNITS_PLAYER_X_CLASS_AI_KIND
-            | EE_UNITS_PLAYER_X_CLASS_WEIGHT
-            | EE_UNITS_PLAYER_X_CLASS_POPULATION
-            | EE_UNITS_PLAYER_X_CLASS_FLIGHT_TIME
-            | EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS
             | EE_UNITS_PLAYER_X_FIRST_UNIT
             | EE_UNITS_PLAYER_X_NEXT_UNIT
             | EE_UNITS_PLAYER_X_TILE_X
@@ -1321,9 +1289,6 @@ pub fn player(
             | crate::units::player_areas::EE_UNITS_PLAYER_HOLDER
             | EE_UNITS_PLAYER_X_COMPLEX => {
                 return crate::world::game_hooks::with_world(|world| {
-                    let class = || world.class(world.unit_classes().id_of_handle(a0 as u64)?);
-                    let upgrade = || world.upgrade(a0 as u64);
-                    let upgraded = || world.class(upgrade()?.class_id()?);
                     match op {
                         EE_UNITS_PLAYER_X_FIRST_UNIT => {
                             let other = if a0 != 0 { a0 as u64 } else { p };
@@ -1347,28 +1312,6 @@ pub fn player(
                                     as i64,
                             )
                         }
-                        EE_UNITS_PLAYER_X_UPGRADE_UNIT_TYPE => return Some(upgraded()?.fields.mUnitType as i64),
-                        EE_UNITS_PLAYER_X_UP_MAX_HIT_POINTS => return Some(upgrade()?.fields.mMaxHitPoints as i64),
-                        EE_UNITS_PLAYER_X_UP_FLIGHT_TIME => return Some(upgrade()?.fields.mFlightTime as i64),
-                        EE_UNITS_PLAYER_X_UP_POWER => return Some(upgrade()?.fields.mPower as i64),
-                        EE_UNITS_PLAYER_X_UP_CAN_UPGRADE => {
-                            return Some(i64::from(crate::units::improve::ee_units_improve_can_upgrade_class(
-                                &upgraded()?.fields,
-                                io.i[1] as i32,
-                            )))
-                        }
-                        EE_UNITS_PLAYER_X_CLASS_COUNT => return Some(world.unit_classes().len() as i64),
-                        EE_UNITS_PLAYER_X_CLASS_AT => {
-                            return Some(world.unit_classes().handle_at(a0 as usize).unwrap_or(0) as i64)
-                        }
-                        EE_UNITS_PLAYER_X_CLASS_TECH => return Some(class()?.fields.mTechnology as i64),
-                        EE_UNITS_PLAYER_X_CLASS_TYPE => return Some(class()?.fields.mUnitType as i64),
-                        EE_UNITS_PLAYER_X_CLASS_AI_KIND => return Some(class()?.fields.mAIKind as i64),
-                        EE_UNITS_PLAYER_X_CLASS_POPULATION | EE_UNITS_PLAYER_X_CLASS_WEIGHT => {
-                            return Some(class()?.fields.mWeight as i64)
-                        }
-                        EE_UNITS_PLAYER_X_CLASS_FLIGHT_TIME => return Some(class()?.fields.mFlightTime as i64),
-                        EE_UNITS_PLAYER_X_CLASS_IMPROVEMENTS => return Some(class()?.links.mImprovements.raw() as i64),
                         _ => {}
                     }
                     let u = crate::units::rec::unit_view_in(&t, world, a0 as u64)?;
@@ -1385,23 +1328,25 @@ pub fn player(
                     })
                 });
             }
-            EE_UNITS_PLAYER_X_IS_SELF => {
-                i64::from(WorldView::global(&t)?.player(a0 as usize).is_some_and(|o| o.handle() == p))
-            }
-            EE_UNITS_PLAYER_X_UP_COST => crate::units::improve::ee_units_improve_cost(io.i[1] as i32 as i32) as i64,
-            crate::units::player_units::EE_UNITS_PLAYER_PRODUCE => {
-                let (class, complex, made) = crate::world::game_hooks::with_world(|world| {
-                    let u = crate::units::rec::unit_view_in(&t, world, a0 as u64)?;
-                    let class = u.class_in(world)?.handle();
-                    let made = world.unit_classes().handle_at(io.i[1] as usize).unwrap_or(0);
-                    Some((class, u.complex_unit_handle_in(world), made))
-                })?;
-                i64::from(crate::units::uc_produce::game::ee_units_uc_produce(
-                    ptr(class),
-                    ptr(complex),
-                    ptr(made),
-                    false,
-                ))
+            EE_UNITS_PLAYER_X_IS_SELF
+            | EE_UNITS_PLAYER_X_CLOAKED_NOW
+            | crate::units::player_diplomacy::EE_UNITS_PLAYER_REFRESH_TERRAIN => {
+                let world = WorldView::global(&t)?;
+                match op {
+                    EE_UNITS_PLAYER_X_IS_SELF => i64::from(world.player(a0 as usize).is_some_and(|o| o.handle() == p)),
+                    EE_UNITS_PLAYER_X_CLOAKED_NOW => {
+                        let gt = world.game_time() as _;
+                        drop(t);
+                        edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
+                        0
+                    }
+                    _ => {
+                        let current = world.current_player().map_or(0, |c| c.handle());
+                        drop(t);
+                        game::run_body(current, EE_UNITS_PLAYER_DO_REFRESH_TERRAIN, (0, 0, 0), 0.0);
+                        0
+                    }
+                }
             }
             _ => return None,
         })
