@@ -1612,7 +1612,7 @@ fn physics_log(message: P, time: i32, select: u8) {
 fn drain_input(p: P) {
     h(O::ServerLockEnter, p, &[]);
     while crate::rts::physics::server_queue_len(p) > 0 {
-        if get!(p, mTicksToProcess) != 0 && (crate::gamecpp::records::physics_rts(p).mTimerRunning as i64) != 0 {
+        if get!(p, mTicksToProcess) != 0 && crate::gamecpp::records::physics_rts(p).timer_running() {
             break;
         }
         let message = crate::rts::physics::server_queue_front(p);

@@ -202,11 +202,9 @@ pub(crate) fn mm_pointer_clear() {
 pub(crate) fn mm_pointer() -> i64 {
     with_mouse(|m| m.mPointer as i64)
 }
-/// `gPhysics->mTimerRunning` (volatile: the simulation thread writes it).
+/// The simulation thread acknowledges stop requests through this flag.
 pub(crate) fn ug_timer_running() -> bool {
-    let f = crate::gamecpp::records::g_physics_rts();
-    // SAFETY: the game's physics object; its record's member
-    unsafe { core::ptr::read_volatile(core::ptr::addr_of!(f.mTimerRunning).cast::<u8>()) != 0 }
+    crate::gamecpp::records::g_physics_rts().timer_running()
 }
 
 // ---- the world's objects: the units, their classes and upgrades, the tech nodes, the players, the options (the

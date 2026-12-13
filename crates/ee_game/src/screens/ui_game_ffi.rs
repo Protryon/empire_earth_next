@@ -60,7 +60,12 @@ pub fn ee_screens_ui_run(ui: *mut c_void) -> i64 {
 /// `EnterScenarioEditor`, `StartLoadingFromEditor`, `RestartGame`, `ShowCivilizationBuilder`) with its arguments on
 /// the UI object `ui`.
 pub fn ee_screens_ui_member(ui: *mut c_void, which: u32, a: i64, b: i64, c: i64) {
-    ui_game::member(&mut GameHost(ui), which, a, b, c);
+    let host = &mut GameHost(ui);
+    if which == ui_game::EE_SCREENS_UG_DO_ENTER_EDITOR {
+        ui_game::enter_editor_request(host, a != 0);
+    } else {
+        ui_game::member(host, which, a, b, c);
+    }
 }
 
 /// Refresh the active game's waiting status under the UI frame lock.

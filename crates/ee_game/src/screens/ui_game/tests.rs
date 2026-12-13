@@ -263,3 +263,50 @@ fn only_active_game_lag_posts_the_localized_waiting_message() {
     publish_lag_status(&mut chat, lag_status(true, false, 2, true));
     assert_eq!(chat.0, [b"localized waiting text".to_vec()]);
 }
+
+#[test]
+fn returning_from_play_waits_for_the_outstanding_tick_before_locking_the_world() {
+    let mut timer = [1, 1, 0].into_iter();
+    let mut h = Log {
+        ops: Vec::new(),
+        queue: Default::default(),
+        answer: |op, _, _, _| {
+            if op == EE_SCREENS_UG_OP_TIMER_RUNNING {
+                timer.next().unwrap()
+            } else {
+                0
+            }
+        },
+    };
+    enter_editor_request(&mut h, true);
+    let events: Vec<_> = h
+        .ops
+        .iter()
+        .filter_map(|&(op, a, _)| match op {
+            EE_SCREENS_UG_OP_TIMER_RUNNING
+            | EE_SCREENS_UG_OP_SLEEP
+            | EE_SCREENS_UG_OP_PHYSICS_POST
+            | EE_SCREENS_UG_OP_WORLD_LOCK
+            | EE_SCREENS_UG_OP_LOAD_SCENDEFAULT => Some((op, a)),
+            _ => None,
+        })
+        .collect();
+    let poll = (EE_SCREENS_UG_OP_TIMER_RUNNING, 0);
+    let wait = (EE_SCREENS_UG_OP_SLEEP, 1);
+    assert_eq!(
+        events,
+        [
+            poll,
+            wait,
+            poll,
+            wait,
+            poll,
+            (EE_SCREENS_UG_OP_WORLD_LOCK, 1),
+            (EE_SCREENS_UG_OP_LOAD_SCENDEFAULT, 0),
+            (EE_SCREENS_UG_OP_WORLD_LOCK, 0)
+        ]
+    );
+    h.ops.clear();
+    enter_editor_request(&mut h, false);
+    assert!(!h.ops.iter().any(|o| o.0 == EE_SCREENS_UG_OP_LOAD_SCENDEFAULT));
+}

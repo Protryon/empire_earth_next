@@ -243,10 +243,7 @@ pub fn save_and_test_scenario(h: &mut impl UiHost) {
 pub fn load_saved_game(h: &mut impl UiHost, file: i64) {
     if op(h, EE_SCREENS_UG_OP_LOAD_HEADER, file) != 0 {
         op(h, EE_SCREENS_UG_OP_GRAPHICS, 1);
-        op(h, EE_SCREENS_UG_OP_PHYSICS_POST, PHYSICS_STOP);
-        while op(h, EE_SCREENS_UG_OP_TIMER_RUNNING, 0) != 0 {
-            op(h, EE_SCREENS_UG_OP_SLEEP, 1);
-        }
+        stop_physics(h);
         op(h, EE_SCREENS_UG_OP_NEW_SERVER, 0);
         op(h, EE_SCREENS_UG_OP_B13D_OFF, 0);
         op(h, EE_SCREENS_UG_OP_STATE_CLEAR, 0);
@@ -428,6 +425,17 @@ pub const EE_SCREENS_UG_DO_LOAD_FROM_EDITOR: u32 = 5;
 pub const EE_SCREENS_UG_DO_RESTART: u32 = 6;
 pub const EE_SCREENS_UG_DO_CIV_BUILDER: u32 = 7;
 
+/// Synchronize queued UI requests before running the corresponding member.
+/// Both Return to Editor commands already posted PHYSICS_STOP. The timer may
+/// still be finishing a tick. Wait outside the world lock so the tick can
+/// finish before loading queues fixups for the replacement world.
+pub(crate) fn enter_editor_request(h: &mut impl UiHost, load: bool) {
+    if load {
+        wait_for_physics_stop(h);
+    }
+    enter_scenario_editor(h, load);
+}
+
 /// Runs the member `which` (`EE_SCREENS_UG_DO_*`) with its arguments.
 pub fn member(h: &mut impl UiHost, which: u32, a: i64, b: i64, c: i64) {
     match which {
@@ -445,6 +453,10 @@ pub fn member(h: &mut impl UiHost, which: u32, a: i64, b: i64, c: i64) {
 /// The physics' timer stopped (message 0x402) and waited for.
 fn stop_physics(h: &mut impl UiHost) {
     op(h, EE_SCREENS_UG_OP_PHYSICS_POST, PHYSICS_STOP);
+    wait_for_physics_stop(h);
+}
+
+fn wait_for_physics_stop(h: &mut impl UiHost) {
     while op(h, EE_SCREENS_UG_OP_TIMER_RUNNING, 0) != 0 {
         op(h, EE_SCREENS_UG_OP_SLEEP, 1);
     }

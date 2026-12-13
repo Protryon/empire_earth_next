@@ -10,7 +10,7 @@
 //! `EEPhysics::Tick`, the debug output) is a one-statement shim of `EEPhysics.cpp` ([`PhysicsCpp`]). The server
 //! messages' queue is Rust's ([`server_queue_push`]; was the C++ member `std::deque<NEMessage*> mServerMessages`).
 //!
-//! Volatile: the original's `mTimerRunning`, `mTicksOwed` and `mStopThread` are volatile (other threads write
+//! Volatile: the original's `mTicksOwed` and `mStopThread` are volatile (other threads write
 //! them); the loop here reads and writes them with volatile accesses.
 
 use core::ffi::{c_char, c_void};
@@ -27,7 +27,7 @@ pub struct EeRtsPhysicsFields {
     /// saved, otherwise unused (= 0)
     pub mL28: u32,
     /// the timer runs (= false)
-    pub mTimerRunning: bool,
+    pub mTimerRunning: std::sync::atomic::AtomicBool,
     /// seconds per tick (= 1)
     pub mSpeed: f32,
     /// the timer's interval in milliseconds (= 1000)
@@ -55,6 +55,18 @@ pub struct EeRtsPhysicsFields {
     /// the ctor's timer
     pub mTimer: *mut EeCxxTimeTimer,
     pub mServerMessageQueueLock: *mut EeCxxTsSection,
+}
+
+impl EeRtsPhysicsFields {
+    /// A stop request is asynchronous. Observe the simulation thread's
+    /// acknowledgement before replacing the world it was ticking.
+    pub(crate) fn timer_running(&self) -> bool {
+        self.mTimerRunning.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn set_timer_running(&self, running: bool) {
+        self.mTimerRunning.store(running, std::sync::atomic::Ordering::Release);
+    }
 }
 
 ee_base::cpp_shims! {
@@ -399,7 +411,7 @@ pub fn construct<C: PhysicsCpp, P: PhysicsPlat>(
         f.mTicksRun = 0;
         f.mTicksOwed = 0;
         f.mL28 = 0;
-        f.mTimerRunning = false;
+        f.set_timer_running(false);
         f.mStopThread = false;
     }
     c.set_graphics(physics, graphics);
@@ -512,7 +524,7 @@ pub fn load<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize,
     p.timer_stop(t);
     let interval = pf(c, physics).mTimerInterval;
     p.timer_set_interval(t, interval);
-    if read_vol(&pf(c, physics).mTimerRunning) {
+    if pf(c, physics).timer_running() {
         r = p.timer_start(t);
     }
     r
@@ -521,7 +533,7 @@ pub fn load<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: usize,
 /// `RTSPhysics::Save`: the seed, the counters and flags; the first write error.
 pub fn save<C: PhysicsCpp>(c: &mut C, physics: usize, file: usize) -> i32 {
     let f = pf(c, physics);
-    let running = read_vol(&f.mTimerRunning);
+    let running = f.timer_running();
     let stop = read_vol(&f.mStopThread);
     let (l28, speed, interval, tps, ticks_run, default_tps, slow) =
         (f.mL28, f.mSpeed, f.mTimerInterval, f.mTicksPerSecond, f.mTicksRun, f.mDefaultTicksPerSecond, f.mSlowPlayback);
@@ -556,7 +568,7 @@ pub fn set_speed<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
             f.mSpeed = speed;
             f.mTimerInterval = ee_base::math::um::floor_unsigned(speed * 1000.0);
             f.mTicksPerSecond = ee_base::math::um::floor_unsigned(1.0 / speed);
-            (f.mTimerInterval, read_vol(&f.mTimerRunning))
+            (f.mTimerInterval, f.timer_running())
         };
         let t = c.timer(physics);
         p.timer_stop(t);
@@ -573,7 +585,7 @@ pub fn handle_message<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physi
     match message {
         MESSAGE_QUIT => write_vol(&mut pf(c, physics).mStopThread, true),
         0x402 | 0x403 => {
-            write_vol(&mut pf(c, physics).mTimerRunning, false);
+            pf(c, physics).set_timer_running(false);
             p.timer_stop(c.timer(physics));
             p.event_clear(*slot_ref(c.tick_slot(physics)));
             if message == 0x403 {
@@ -592,7 +604,7 @@ pub fn handle_message<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physi
             }
             p.event_clear(*slot_ref(c.tick_slot(physics)));
             p.timer_start(c.timer(physics));
-            write_vol(&mut pf(c, physics).mTimerRunning, true);
+            pf(c, physics).set_timer_running(true);
         }
         _ => {}
     }
@@ -612,7 +624,7 @@ pub fn main_loop<C: PhysicsCpp, P: PhysicsPlat>(c: &mut C, p: &mut P, physics: u
     let mut last_time: u32 = 0;
     let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
     let stop = |c: &mut C| read_vol(&pf(c, physics).mStopThread);
-    let running = |c: &mut C| read_vol(&pf(c, physics).mTimerRunning);
+    let running = |c: &mut C| pf(c, physics).timer_running();
     let owed = |c: &mut C| read_vol(&pf(c, physics).mTicksOwed);
     let set_owed = |c: &mut C, v: u32| write_vol(&mut pf(c, physics).mTicksOwed, v);
     p.event_set(*slot_ref(c.created_slot(physics)));
@@ -1036,7 +1048,7 @@ mod tests {
     fn record() -> Box<EeRtsPhysicsFields> {
         Box::new(EeRtsPhysicsFields {
             mL28: 0,
-            mTimerRunning: false,
+            mTimerRunning: false.into(),
             mSpeed: 1.0,
             mTimerInterval: 1000,
             mTicksPerSecond: 1,
@@ -1150,9 +1162,9 @@ mod tests {
         f.mDefaultTicksPerSecond = 10;
         f.mTicksRun = 5;
         handle_message(&mut c, &mut p, 1, 0x403);
-        assert_eq!((f.mSpeed, f.mTicksRun, f.mTimerRunning), (0.1, 0, false));
+        assert_eq!((f.mSpeed, f.mTicksRun, f.timer_running()), (0.1, 0, false));
         handle_message(&mut c, &mut p, 1, 0x404);
-        assert!(f.mTimerRunning);
+        assert!(f.timer_running());
         handle_message(&mut c, &mut p, 1, 0x401);
         assert!(f.mStopThread);
     }
@@ -1167,7 +1179,7 @@ mod tests {
     #[test]
     fn the_loop_ticks_twice_at_most_and_stops_on_quit() {
         let mut f = record();
-        f.mTimerRunning = true;
+        f.set_timer_running(true);
         f.mTimerInterval = 10;
         let mut slots = [core::ptr::null_mut(); 6];
         let mut c = fake(&mut f, &mut slots);

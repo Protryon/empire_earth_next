@@ -147,7 +147,7 @@ pub fn physics() -> EeSimDriverPhysics {
     if !p.present {
         return p;
     }
-    p.timer_running = (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) != 0;
+    p.timer_running = crate::gamecpp::records::g_physics_rts().timer_running();
     p.game_over = (crate::gamecpp::records::g_physics_saved().mGameOver as i64) != 0;
     p.game_ms = (crate::gamecpp::records::g_physics_saved().mGameTime as i64) as i32;
     p.pt = physics_record().mNumTicksDone;

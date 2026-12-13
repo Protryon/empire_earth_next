@@ -783,7 +783,7 @@ fn start(v: &[i64; 8]) {
         }
     } else {
         super::msg_direct::physics_post(0x404);
-        while (crate::gamecpp::records::g_physics_rts().mTimerRunning as i64) == 0 {
+        while !crate::gamecpp::records::g_physics_rts().timer_running() {
             ee_base::plat_core::time::PlatSleep(1);
         }
         super::msg_direct::main_form_set_ui_state(0);
