@@ -78,6 +78,7 @@ pub mod dop_file;
 mod dop_fwd_view;
 pub mod dop_load;
 pub mod dop_more;
+mod dop_records;
 pub mod dop_repair;
 pub mod dop_save;
 pub mod dry;
