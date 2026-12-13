@@ -306,30 +306,56 @@ pub(crate) fn set_unit_frame(unit: u64, frame: u32) {
     crate::units::uc_body::apply_unit_edit(unit, UnitEdit::ModelFrame(frame));
 }
 
-/// `EEUnit::GetModel()`: foundation uses `EEGetPlayerClassGraphic(player, class)`, else `mStats->mModel`.
-pub(crate) fn unit_model(unit: u64) -> u64 {
-    let foundation = with_world_unit(unit, |w, u| {
-        let linked = w.units().get(u.unit.mComplexUnit?)?;
-        if !linked.complex.mIsFoundation {
-            return None;
-        }
-        let owner = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
-        let class = u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, |c| c.as_handle());
-        Some((owner, class))
-    })
-    .flatten();
-    if let Some((owner, class)) = foundation {
-        crate::units::uu_body::game::ee_units_ub_body(
-            crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-            owner,
-            class,
-            0,
-            0,
-            0,
-        ) as u64
-    } else {
-        unit_stats_model(unit) as u64
+/// The model and its current animation are consumed together by sound and tag queries.
+#[derive(Default)]
+pub(super) struct UnitModel {
+    pub handle: u64,
+    pub animation: usize,
+    pub weapon_tag: usize,
+}
+
+impl UnitModel {
+    fn from_unit(u: &crate::world::Unit, handle: u64) -> Self {
+        Self { handle, animation: u.complex.mAnimation as usize, weapon_tag: u.complex.mWeaponTagPoint as usize }
     }
+}
+
+pub(super) fn unit_model_state(unit: u64) -> UnitModel {
+    enum Source {
+        Model(UnitModel),
+        Foundation { owner: u64, class: u64 },
+    }
+    let source = with_world_unit(unit, |w, u| {
+        if u.unit.mComplexUnit.and_then(|id| w.units().get(id)).is_some_and(|cx| cx.complex.mIsFoundation) {
+            let owner = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
+            let class = u.unit.mUnitClass.and_then(|cid| w.class(cid)).map_or(0, |c| c.as_handle());
+            return Source::Foundation { owner, class };
+        }
+        let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+        let model = w.upgrade(stats).map_or(0, |s| s.links.mModel.raw() as u64);
+        Source::Model(UnitModel::from_unit(u, model))
+    });
+    match source {
+        None => UnitModel::default(),
+        Some(Source::Model(m)) => m,
+        Some(Source::Foundation { owner, class }) => {
+            // A foundation's player-specific graphic is a host call. It may
+            // re-enter simulation, so fetch the animation only after it returns.
+            let handle = crate::units::uu_body::game::ee_units_ub_body(
+                crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
+                owner,
+                class,
+                0,
+                0,
+                0,
+            ) as u64;
+            with_unit(unit, |u| UnitModel::from_unit(u, handle)).unwrap_or(UnitModel { handle, ..Default::default() })
+        }
+    }
+}
+
+pub(crate) fn unit_model(unit: u64) -> u64 {
+    unit_model_state(unit).handle
 }
 
 /// `EEComplexUnit::mPhysicalModel.GetLocation()` position `[x, y, z]`.
