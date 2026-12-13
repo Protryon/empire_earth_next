@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 /// everything else answered from `answers` keyed by (op, a, b) (0 else); every statement recorded.
 #[derive(Default)]
 struct World {
+    units: BTreeMap<u64, Vec<u64>>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64, i64), i64>,
     /// tile handle -> its doppelgangers
@@ -21,6 +22,9 @@ fn tile(x: i64, y: i64) -> u64 {
 }
 
 impl DmHost for World {
+    fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+        self.units.get(&tile).cloned().unwrap_or_default()
+    }
     fn dm(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
         self.log.push((op, a, b, c));
         match op {
@@ -133,26 +137,24 @@ fn a_hidden_tile_remembers_a_resource_out_of_sight() {
     let t = tile(1, 1);
     let mut w = World::with_tiles(3)
         .answer(EE_UNITS_DM_PLAYER_ID, PLAYER, 0, 2)
-        .answer(EE_UNITS_DM_TILE_FIRST_NODE, t, 0, 90)
-        .answer(EE_UNITS_DM_NODE_UNIT, 90, 0, unit as i64)
         .answer(EE_UNITS_DM_CATEGORY, unit, 0, CATEGORY_RESOURCE)
         .answer(EE_UNITS_DM_UNIT_TILE, unit, 0, t as i64)
         .answer(EE_UNITS_DM_HAS_SCALE, unit, 0, 1)
         .answer(EE_UNITS_DM_UNIT_TILE_XY, unit, 0, 1)
         .answer(EE_UNITS_DM_UNIT_TILE_XY, unit, 1, 1)
         .answer(EE_UNITS_DM_IS_CURRENT, PLAYER, 0, 1);
+    w.units.insert(t, vec![unit]);
     tile_hidden(&mut w, t, PLAYER);
     assert_eq!(w.tiles[&t].len(), 1);
     let d = w.tiles[&t][0];
     assert_eq!(w.dops[&d].0, PLAYER);
     assert!(w.log.iter().any(|e| e.0 == EE_UNITS_DM_MINIMAP_ADD && e.1 == d));
     // seen (visibility 2): nothing
-    let mut w2 = World::with_tiles(3)
-        .answer(EE_UNITS_DM_PLAYER_ID, PLAYER, 0, 2)
-        .answer(EE_UNITS_DM_TILE_FIRST_NODE, t, 0, 90)
-        .answer(EE_UNITS_DM_TILE_VISIBILITY, t, 2, 2);
+    let mut w2 =
+        World::with_tiles(3).answer(EE_UNITS_DM_PLAYER_ID, PLAYER, 0, 2).answer(EE_UNITS_DM_TILE_VISIBILITY, t, 2, 2);
+    w2.units.insert(t, vec![unit]);
     tile_hidden(&mut w2, t, PLAYER);
-    assert!(!w2.log.iter().any(|e| e.0 == EE_UNITS_DM_NODE_UNIT));
+    assert!(!w2.log.iter().any(|e| e.0 == EE_UNITS_DM_CATEGORY));
 }
 
 #[test]

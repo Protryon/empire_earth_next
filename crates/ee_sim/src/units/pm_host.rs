@@ -641,22 +641,8 @@ impl PmHost for Game {
         })
         .unwrap_or_default()
     }
-    fn tile_unit_first(&mut self, tile: u64) -> u64 {
-        if tile == 0 {
-            return 0;
-        }
-        crate::units::rec::with_map(0, |m| {
-            m.array_index_of_handle(tile)
-                .and_then(|idx| m.tile_by_array_index(idx as usize))
-                .map_or(0, crate::world::map::tile_cursor::first)
-        })
-        .unwrap_or(0)
-    }
-    fn tile_unit_next(&mut self, node: u64) -> u64 {
-        crate::world::map::tile_cursor::next(node)
-    }
-    fn tile_unit(&mut self, node: u64) -> u64 {
-        crate::world::map::tile_cursor::unit(node)
+    fn tile_units(&mut self, tile: u64) -> Vec<u64> {
+        crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
     }
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool {
         (crate::host::game().ee_units_pm_host_is_edge_tile)(x, y) != 0

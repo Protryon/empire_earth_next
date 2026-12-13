@@ -284,9 +284,9 @@ pub(crate) fn uh_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
             };
             crate::units::goal_obj::ee_units_goal_call(what, b as usize as *const _, 0, 0, std::ptr::null_mut())
         }
-        // units round 21 (fork E): node `b`'s unit blocks unit `a`: wider than a tile and not passable by it
-        EE_UNITS_UH_NODE_BLOCKS => {
-            let unit = crate::world::map::tile_cursor::unit(b);
+        // units round 21 (fork E): unit `b` blocks unit `a`: wider than a tile and not passable by it
+        EE_UNITS_UH_UNIT_BLOCKS => {
+            let unit = b;
             if crate::units::rec::with_unit_class(unit, |_, cls| cls.fields.mTileSize).unwrap_or(0) <= 1 {
                 0
             } else {

@@ -193,15 +193,12 @@ impl MiniMapHost for MiniMapIoHost {
                 out.push(building_item(d, airport));
             }
         }
-        let mut node = crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) as usize;
-        while node != 0 {
-            let unit = super::map::node_unit(node);
+        for unit in super::map::tile_units(tile) {
             let (hit_points, tx, ty) =
                 crate::gamecpp::records::with_unit(unit, |u| (u.unit.mHitPoints, u.rts.mTileX, u.rts.mTileY));
             if hit_points != 0 && tx == x && ty == y && ee_units_uu_cloaked_enemy(unit as u64, player as u64) == 0 {
                 out.push(unit_item(unit));
             }
-            node = super::map::node_next(node);
         }
     }
     fn terrain_color(&mut self, id: u32) -> [f32; 3] {

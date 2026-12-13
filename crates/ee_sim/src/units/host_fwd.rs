@@ -1986,7 +1986,7 @@ pub(crate) fn uh_map(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) 
         EE_UNITS_UH_NEAREST_FOOTPRINT => {
             let mut xy = [c as i32, d as i32];
             let [x, y] = &mut xy;
-            let other = crate::world::map::tile_cursor::unit(b);
+            let other = b;
             crate::units::eu_body::game::ee_units_eu_nearest_footprint_tile(resolve(a as u32), other, x, y);
             UH_XY.set(xy);
             0
@@ -2121,9 +2121,9 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
             crate::units::cu_fwd_view::release_unit_ref(a);
             Some(0)
         }
-        // the tile node a's mUnit != NULL && gUnitSetManager.Contains(its class's type, the ghost's mUnitSet)
-        crate::units::ghost_body::EE_UNITS_GHOST_NODE_IN_SET => {
-            let u = crate::world::map::tile_cursor::unit(a);
+        // the unit a != NULL && gUnitSetManager.Contains(its class's type, the ghost's mUnitSet)
+        crate::units::ghost_body::EE_UNITS_GHOST_UNIT_IN_SET => {
+            let u = a;
             let set = crate::units::obj_fields::with_ghost(ghost, |g| g.fields.mUnitSet).unwrap_or(0);
             let unit_type = with_unit_and_class(u, |_, _, cls| cls.map(|c| c.fields.mUnitType)).flatten();
             Some(i64::from(

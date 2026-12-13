@@ -146,6 +146,17 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
 pub(crate) struct Seax;
 
 impl SeaxHost for Seax {
+    fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
+        #[cfg(not(test))]
+        {
+            crate::gamecpp::map::editor_tile_at(x, y, |tile| tile.unit_snapshot()).unwrap_or_default()
+        }
+        #[cfg(test)]
+        {
+            unreachable!("no live editor map in tests at ({x}, {y})")
+        }
+    }
+
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool {
         crate::screens::editor_form_ffi::editor_snapshot().elevation.tool
     }

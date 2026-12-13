@@ -593,7 +593,7 @@ fn volcano_clear_area(host: P, uc: P, x: i32, y: i32) {
             let (tx, ty) = (t[0] as i64, t[1] as i64);
             let tile = crate::gamecpp::gameops_direct::map_tile(0, &[tx, ty], &[]) as usize;
             if tile == 0
-                || crate::gamecpp::gameops_direct::tile_units(tile, &[], &[]) != 0
+                || super::map::tile_has_units(tile)
                 || ee_sim::units::uu_ffi::ee_units_uu_can_stand_on(t[0], t[1], cx as u64) == 0
             {
                 continue;

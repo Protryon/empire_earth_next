@@ -167,12 +167,6 @@ pub const EE_UNITS_UCB_HIDE_CONVERSION: i32 = 1073;
 pub const EE_UNITS_UCB_CRUISE_ALTITUDE: i32 = 1075;
 /// unit `a`'s `CanGather(unit b, b->GetTileX(), b->GetTileY(), 0, 0)`
 pub const EE_UNITS_UCB_CAN_GATHER: i32 = 1076;
-/// tile `a`'s `mUnits` (the first node)
-pub const EE_UNITS_UCB_TILE_UNITS: i32 = 1077;
-/// node `a`'s `mUnit`
-pub const EE_UNITS_UCB_NODE_UNIT: i32 = 1078;
-/// node `a`'s `mNext`
-pub const EE_UNITS_UCB_NODE_NEXT: i32 = 1079;
 /// unit `a`'s `mComplexUnit->SetMine(unit b)`
 pub const EE_UNITS_UCB_SET_MINE: i32 = 1080;
 /// complex unit `a`'s `mPreviousPart`
@@ -765,14 +759,12 @@ pub fn mining_create_unit_at<H: UcHost + ?Sized>(
             if tile == 0 {
                 continue;
             }
-            let mut node = s.a(EE_UNITS_UCB_TILE_UNITS, tile) as u64;
-            while node != 0 && !found {
-                let other = s.a(EE_UNITS_UCB_NODE_UNIT, node) as u64;
+            for other in s.h.snapshot_units(tile) {
                 if other != 0 && s.ab(EE_UNITS_UCB_CAN_GATHER, mine, other as i64) != 0 {
                     s.ab(EE_UNITS_UCB_SET_MINE, mine, other as i64);
                     found = true;
+                    break;
                 }
-                node = s.a(EE_UNITS_UCB_NODE_NEXT, node) as u64;
             }
         }
         i += 1;
@@ -991,6 +983,10 @@ pub(crate) mod game {
     }
 
     impl UcHost for GameB {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        }
+
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::ucb(op, unit, a, b) {

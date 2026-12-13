@@ -13,7 +13,7 @@ use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 use crate::tech::calamity_record::EeCxxCalamityClass;
 use crate::units::goal_obj::EeUnitsGoalBase;
 use crate::units::group_obj::EeUnitsGroup;
-use crate::world::unit_fields::{EeCxxRtsTile, EeCxxTileUnitNode};
+use crate::world::unit_fields::EeCxxRtsTile;
 
 use crate::scenario::effect::EE_SCENARIO_WORLD_CAMERA_POINT;
 use crate::scenario::world_compose::*;
@@ -42,11 +42,11 @@ pub struct EeScenarioRunState {
     pub mGroup: *mut EeUnitsGroup,
     pub mFound: [*mut c_void; 2],
     pub mHeld: *mut c_void,
-    /// the calamity's class (`EECalamityClass*`), the tile and the tile's unit node its walk is at (scenario/RTS round
+    /// the calamity's class (`EECalamityClass*`), the tile and the remaining units in this tile walk (scenario/RTS round
     /// 5, fork G: were EESMEffectRun's own members; their statements are host_native.rs's)
     pub mCalamity: *mut EeCxxCalamityClass,
     pub mMapTile: *mut EeCxxRtsTile,
-    pub mNode: *mut EeCxxTileUnitNode,
+    pub tile_units: std::collections::VecDeque<u64>,
     /// the load goal (a cast of a unit's goal, or a new one), the group's and a unit's new goal, the town patrol's
     /// town (an `EEAIArea*`), group and target (an `EEComplexUnit*`) (sim round 1: were EESMEffectRun's own members;
     /// their statements are host_native.rs's)
@@ -105,7 +105,7 @@ impl Default for EeScenarioRunState {
             mHeld: std::ptr::null_mut(),
             mCalamity: std::ptr::null_mut(),
             mMapTile: std::ptr::null_mut(),
-            mNode: std::ptr::null_mut(),
+            tile_units: Default::default(),
             mGoal: std::ptr::null_mut(),
             mGroupGoal: std::ptr::null_mut(),
             mUnitGoal: std::ptr::null_mut(),

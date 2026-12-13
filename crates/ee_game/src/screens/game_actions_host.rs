@@ -37,10 +37,6 @@ pub const EE_SCREENS_GAH_P_EVENT: u32 = EE_SCREENS_GA_OP_PLAYER << 8 | 100;
 pub const EE_SCREENS_GAH_FS_CALL: u32 = EE_SCREENS_GA_OP_FIRST_SELECTED << 8 | 101;
 // EEPointUnitOrTileXY at f0, f1, i0 over the tile, x and y in i1, i2, i3 (in and out)
 pub const EE_SCREENS_GAH_PT_CALL: u32 = EE_SCREENS_GA_OP_POINT_TILE << 8 | 103;
-// the tile's unit list: its first node, a node's next, a node's unit
-pub const EE_SCREENS_GAH_T_FIRST: u32 = EE_SCREENS_GA_OP_TILE << 8 | 100;
-pub const EE_SCREENS_GAH_T_NEXT: u32 = EE_SCREENS_GA_OP_TILE << 8 | 101;
-pub const EE_SCREENS_GAH_T_NODE_UNIT: u32 = EE_SCREENS_GA_OP_TILE << 8 | 102;
 // the farm's drop sites into the kept list (cleared, filled, its size, its first unit's id)
 pub const EE_SCREENS_GAH_FD_CLEAR: u32 = EE_SCREENS_GA_OP_FARM_DROP_SITES << 8 | 100;
 pub const EE_SCREENS_GAH_FD_FILL: u32 = EE_SCREENS_GA_OP_FARM_DROP_SITES << 8 | 101;
@@ -309,19 +305,6 @@ pub fn ee_screens_gah_run<C: GaCpp>(
             i[2] = i64::from(o[2] as i32);
             i[3] = i64::from(o[3] as i32);
             found
-        }
-        (EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_UNIT_AT) => {
-            let mut node = h.net_on(EE_SCREENS_GAH_T_FIRST, p);
-            let mut k = 0;
-            while node != 0 && k < i[1] {
-                node = h.net_on(EE_SCREENS_GAH_T_NEXT, node as usize);
-                k += 1;
-            }
-            if node != 0 {
-                h.net_on(EE_SCREENS_GAH_T_NODE_UNIT, node as usize)
-            } else {
-                0
-            }
         }
         (EE_SCREENS_GA_OP_FARM_DROP_SITES, _) => {
             h.net(EE_SCREENS_GAH_FD_CLEAR);
@@ -718,21 +701,13 @@ mod tests {
     }
 
     #[test]
-    fn tile_unit_at_walks_the_nodes() {
-        let mut fake = Fake {
-            answers: vec![(EE_SCREENS_GAH_T_FIRST, 100), (EE_SCREENS_GAH_T_NEXT, 200), (EE_SCREENS_GAH_T_NODE_UNIT, 9)],
-            ..Fake::default()
-        };
+    fn tile_unit_at_forwards_the_index_in_one_call() {
+        let key = EE_SCREENS_GA_OP_TILE << 8 | EE_SCREENS_GA_T_UNIT_AT as u32;
+        let mut fake = Fake { answers: vec![(key, 9)], ..Fake::default() };
         assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[]).0, 9);
-        assert_eq!(
-            keys(&fake),
-            [EE_SCREENS_GAH_T_FIRST, EE_SCREENS_GAH_T_NEXT, EE_SCREENS_GAH_T_NEXT, EE_SCREENS_GAH_T_NODE_UNIT]
-        );
-        assert_eq!(fake.log[3].1, 200);
-        // no list: 0
-        let mut fake = Fake::default();
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[]).0, 0);
-        assert_eq!(keys(&fake), [EE_SCREENS_GAH_T_FIRST]);
+        assert_eq!(fake.log, [(key, 1, 2, 0)]);
+        let mut empty = Fake::default();
+        assert_eq!(run(&mut empty, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[]).0, 0);
     }
 
     #[test]

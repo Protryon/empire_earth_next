@@ -122,12 +122,6 @@ pub const EE_UNITS_UCB_FIT_ON_UNIT: i32 = 1151;
 pub const EE_UNITS_UCB_PLAYER_ID_FIELD: i32 = 1152;
 /// `::gWorld.GetMap()->GetTile(b, c)`
 pub const EE_UNITS_UCB_MAP_TILE: i32 = 1153;
-/// tile `a`'s `mUnits`
-pub const EE_UNITS_UCB_TILE_NODES: i32 = 1154;
-/// node `a`'s `mUnit`
-pub const EE_UNITS_UCB_GATE_NODE_UNIT: i32 = 1155;
-/// node `a`'s `mNext`
-pub const EE_UNITS_UCB_GATE_NODE_NEXT: i32 = 1156;
 /// unit `a`'s `mUnitClass->mIsWall && mHitPoints > 0 && mTileNode != NULL && GetComplexUnit()->mIsTinted`
 pub const EE_UNITS_UCB_TINTED_WALL: i32 = 1157;
 /// `ee_units_uu_square_ring_tiles(b's low, high 32 bits, c, tile vector a)`
@@ -458,13 +452,10 @@ pub fn find_gate_wall<H: UcHost + ?Sized>(h: &mut H, tile: [i32; 2]) -> Option<i
     if t == 0 {
         return None;
     }
-    let mut node = s.a(EE_UNITS_UCB_TILE_NODES, t) as u64;
-    while node != 0 {
-        let u = s.a(EE_UNITS_UCB_GATE_NODE_UNIT, node) as u64;
+    for u in s.h.snapshot_units(t) {
         if u != 0 && s.a(EE_UNITS_UCB_TINTED_WALL, u) != 0 {
             return Some(s.a(EE_UNITS_UCB_GATE_DIRECTION_OF, u));
         }
-        node = s.a(EE_UNITS_UCB_GATE_NODE_NEXT, node) as u64;
     }
     None
 }
@@ -487,13 +478,10 @@ pub fn nearest_target_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: 
             if t == 0 {
                 continue;
             }
-            let mut node = s.a(EE_UNITS_UCB_TILE_NODES, t) as u64;
-            while node != 0 {
-                let u = s.a(EE_UNITS_UCB_GATE_NODE_UNIT, node) as u64;
+            for u in s.h.snapshot_units(t) {
                 if u != 0 && s.a(EE_UNITS_UCB_TARGET_BUILDING, u) != 0 {
                     return u;
                 }
-                node = s.a(EE_UNITS_UCB_GATE_NODE_NEXT, node) as u64;
             }
         }
     }
@@ -604,6 +592,10 @@ pub mod game {
     }
 
     impl UcHost for GameG {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        }
+
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::ucb(op, unit, a, b) {

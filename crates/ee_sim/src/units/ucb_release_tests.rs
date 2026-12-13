@@ -191,8 +191,7 @@ fn a_mine_ties_to_the_first_resource_it_can_gather() {
         .answer(EE_UNITS_UCB_TILE_SIZE_FIELD, 2)
         .answer(EE_UNITS_UC_SIMPLE_CREATE, 50)
         .answer(EE_UNITS_UC_GET_TILE, 9)
-        .sequence(EE_UNITS_UCB_TILE_UNITS, &[100])
-        .answer(EE_UNITS_UCB_NODE_UNIT, 77)
+        .units_at(9, &[77, 78])
         .answer(EE_UNITS_UCB_CAN_GATHER, 1);
     let mine = mining_create_unit_at(&mut h, 1, GeTransformation::IDENTITY.m, 2, false, 0);
     assert_eq!(mine, 50);

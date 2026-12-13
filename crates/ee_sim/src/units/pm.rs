@@ -287,9 +287,7 @@ pub trait PmHost {
     fn tile(&mut self, x: i32, y: i32) -> u64;
     fn tile_info(&mut self, tile: u64) -> EeUnitsPmTile;
     /// a tile's `mUnits`: its head node, a node's next and `EEUnit*`
-    fn tile_unit_first(&mut self, tile: u64) -> u64;
-    fn tile_unit_next(&mut self, node: u64) -> u64;
-    fn tile_unit(&mut self, node: u64) -> u64;
+    fn tile_units(&mut self, tile: u64) -> Vec<u64>;
     fn is_edge_tile(&mut self, x: i32, y: i32) -> bool;
     /// the class's `CanMoveOnTerrain(unit, terrain)`
     fn can_move_on_terrain(&mut self, obj: u64, terrain: i32) -> bool;

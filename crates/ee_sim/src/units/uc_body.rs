@@ -290,6 +290,11 @@ pub enum UcTypedOp<'a> {
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    /// Owned unit list for building and gate queries.
+    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
+        Vec::new()
+    }
+
     /// Record a formula while inputs and outputs are borrowed from the caller.
     fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
         record.commit();

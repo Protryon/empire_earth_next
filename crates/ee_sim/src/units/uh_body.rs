@@ -55,12 +55,8 @@ pub const EE_UNITS_UH_CLOSEST_TILE: i32 = 19;
 /// the shared x, y
 pub const EE_UNITS_UH_X: i32 = 20;
 pub const EE_UNITS_UH_Y: i32 = 21;
-/// tile `b`'s `mUnits`
-pub const EE_UNITS_UH_TILE_UNITS: i32 = 22;
-/// tile node `b`'s `mNext`
-pub const EE_UNITS_UH_NODE_NEXT: i32 = 23;
-/// tile node `b`'s unit is a building unit `a` cannot pass
-pub const EE_UNITS_UH_NODE_BLOCKS: i32 = 24;
+/// unit `b` is a building unit `a` cannot pass
+pub const EE_UNITS_UH_UNIT_BLOCKS: i32 = 24;
 /// `ComplexOf(a)->GetNearestFootprintTile(` node `b`'s unit`, &(` x `= c), &(` y `= d))`
 pub const EE_UNITS_UH_NEAREST_FOOTPRINT: i32 = 25;
 /// `f[0] = ` tile `b`'s `mHeight`
@@ -183,6 +179,11 @@ const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
 
 /// The C++ statements and the Rust the bodies call.
 pub trait UhHost {
+    /// The tile list in traversal order, detached before the first unit callback.
+    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
+        Vec::new()
+    }
+
     /// one statement (`EE_UNITS_UH_*`)
     fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64;
     /// `ee_units_pg_nearest(group, x, y)`
@@ -350,10 +351,9 @@ pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) 
         px = tx as f32 + 0.5;
         py = ty as f32 + 0.5;
     }
-    let mut node = qb(h, EE_UNITS_UH_TILE_UNITS, tile) as u64;
-    while node != 0 {
-        if q(h, EE_UNITS_UH_NODE_BLOCKS, id(first), node, 0, 0) != 0 {
-            q(h, EE_UNITS_UH_NEAREST_FOOTPRINT, id(first), node, i64::from(tx), i64::from(ty));
+    for unit in h.snapshot_units(tile) {
+        if q(h, EE_UNITS_UH_UNIT_BLOCKS, id(first), unit, 0, 0) != 0 {
+            q(h, EE_UNITS_UH_NEAREST_FOOTPRINT, id(first), unit, i64::from(tx), i64::from(ty));
             tx = q(h, EE_UNITS_UH_X, 0, 0, 0, 0) as i32;
             ty = q(h, EE_UNITS_UH_Y, 0, 0, 0, 0) as i32;
             tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
@@ -366,7 +366,6 @@ pub fn path_to_point<H: UhHost + ?Sized>(h: &mut H, first: u32, x: f32, y: f32) 
             ty = py as i32;
             tile = q(h, EE_UNITS_UH_MAP_TILE, 0, 0, i64::from(tx), i64::from(ty)) as u64;
         }
-        node = qb(h, EE_UNITS_UH_NODE_NEXT, node) as u64;
     }
     let height = qf(h, EE_UNITS_UH_TILE_HEIGHT, 0, tile, [0.0; 4]);
     (px, py, if height >= 0.0 { height } else { 0.0 })
@@ -644,6 +643,10 @@ pub(crate) mod game {
     pub(crate) struct UhGame;
 
     impl UhHost for UhGame {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        }
+
         fn uh(&mut self, op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::uh(op, a, b, c) {
                 return v;

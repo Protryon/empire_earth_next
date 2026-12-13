@@ -631,24 +631,20 @@ pub fn world(
                     .unwrap_or(0.0),
                 ),
                 EE_SCENARIO_WX_NODE_FIRST | EE_SCENARIO_WX_NODE_NEXT => {
-                    let node = if op == EE_SCENARIO_WX_NODE_FIRST {
-                        crate::units::rec::with_tile_mut(
-                            ctx_run.as_deref_mut().expect("effect run").mMapTile as usize as u64,
-                            |t| crate::world::map::tile_cursor::first(t) as usize,
-                        )
-                        .unwrap_or(0)
+                    let run = ctx_run.as_deref_mut().expect("effect run");
+                    if op == EE_SCENARIO_WX_NODE_FIRST {
+                        run.tile_units = crate::units::host_fwd::with_tile(run.mMapTile as usize as u64, |tile| {
+                            tile.unit_snapshot().into()
+                        })
+                        .unwrap_or_default();
                     } else {
-                        crate::world::map::tile_cursor::next(
-                            ctx_run.as_deref_mut().expect("effect run").mNode as usize as u64,
-                        ) as usize
-                    };
-                    ctx_run.as_deref_mut().expect("effect run").mNode = core::ptr::with_exposed_provenance_mut(node);
-                    node as i64
+                        run.tile_units.pop_front();
+                    }
+                    i64::from(!run.tile_units.is_empty())
                 }
                 EE_SCENARIO_WX_NODE_NO_UNIT => {
-                    (crate::world::map::tile_cursor::unit(
-                        ctx_run.as_deref_mut().expect("effect run").mNode as usize as u64,
-                    ) == 0) as i64
+                    let run = ctx_run.as_deref_mut().expect("effect run");
+                    i64::from(run.tile_units.front().copied().unwrap_or(0) == 0)
                 }
                 // `unit->GetPlayer()->KillUnit(unit, false)` (ee_game's RTSPlayer, through the game hooks)
                 EE_SCENARIO_WX_HELD_PLAYER_KILL | EE_SCENARIO_WY_CU_KILL_UNIT => {
@@ -831,9 +827,8 @@ pub fn world(
                 }
                 // the calamity's tile walk: the units it has seen
                 EE_SCENARIO_WX_NODE_SEEN | EE_SCENARIO_WX_NODE_MARK => {
-                    let u = crate::world::map::tile_cursor::unit(
-                        ctx_run.as_deref_mut().expect("effect run").mNode as usize as u64,
-                    ) as usize;
+                    let u =
+                        ctx_run.as_deref_mut().expect("effect run").tile_units.front().copied().unwrap_or(0) as usize;
                     if op == EE_SCENARIO_WX_NODE_MARK {
                         ctx_run.as_deref_mut().expect("effect run").lists().seen.push(u);
                         0

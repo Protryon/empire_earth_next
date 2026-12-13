@@ -20,8 +20,6 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         EE_UNITS_GHOST_FACING_QUARTER => {
             return Some(i64::from(crate::units::ucn_noted::ee_units_ucn_facing(2, b as i32 as i32, c as i32 as i32)));
         }
-        EE_UNITS_GHOST_NODE_UNIT => return Some(crate::world::map::tile_cursor::unit(a) as i64),
-        EE_UNITS_GHOST_NODE_NEXT => return Some(crate::world::map::tile_cursor::next(a) as i64),
         EE_UNITS_GHOST_CLASS_AT => {
             return Some(crate::world::unit_class::class_handle_at(b as usize).unwrap_or(0) as i64);
         }
@@ -31,7 +29,6 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
         | EE_UNITS_GHOST_CLASS_CATEGORY
         | EE_UNITS_GHOST_AIRPORT_TILE_SIZE
         | EE_UNITS_GHOST_TILE_EXISTS
-        | EE_UNITS_GHOST_TILE_FIRST_NODE
         | EE_UNITS_GHOST_TILE_TERRAIN => {
             return crate::world::game_hooks::with_world(|w| {
                 Some(match op {
@@ -45,10 +42,6 @@ pub(crate) fn ghost_view(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<
                         .class(crate::ids::ClassId::new(crate::unit_ids::EEUnitTypeID::kUnitTypeAirport as u16))
                         .map_or(0, |c| c.fields.mTileSize as i64),
                     EE_UNITS_GHOST_TILE_EXISTS => i64::from(w.map()?.tile(b as i32 as i64, c as i32 as i64).is_some()),
-                    EE_UNITS_GHOST_TILE_FIRST_NODE => w
-                        .map()?
-                        .tile(b as i32 as i64, c as i32 as i64)
-                        .map_or(0, |k| crate::world::map::tile_cursor::first(k) as i64),
                     _ => w.map().and_then(|m| m.tile(b, c)).map_or(0, |tile| tile.terrain_type() as i64),
                 })
             });

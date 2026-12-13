@@ -7,8 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::damage::{
-    EE_COMBAT_W_EXPERIENCE, EE_COMBAT_W_HIT_CAPTURE, EE_COMBAT_W_NODE_NEXT, EE_COMBAT_W_NODE_UNIT,
-    EE_COMBAT_W_SET_RESOURCE, EE_COMBAT_W_TILE_UNITS,
+    EE_COMBAT_W_EXPERIENCE, EE_COMBAT_W_HIT_CAPTURE, EE_COMBAT_W_SET_RESOURCE, EE_COMBAT_W_UNIT_COMPLEX,
 };
 use crate::combat::leaves::{EE_COMBAT_W_POSITION, EE_COMBAT_W_SEES_MAP, EE_COMBAT_W_TILE_AT, EE_COMBAT_W_TILE_HEIGHT};
 use crate::combat::world::{
@@ -104,9 +103,7 @@ pub fn answers(code: i32) -> bool {
             | EE_COMBAT_W_SPECIAL_OFF
             | EE_COMBAT_W_SET_AMMUNITION
             | EE_COMBAT_W_SET_FLIGHT_TIME
-            | EE_COMBAT_W_TILE_UNITS
-            | EE_COMBAT_W_NODE_NEXT
-            | EE_COMBAT_W_NODE_UNIT
+            | EE_COMBAT_W_UNIT_COMPLEX
             | EE_COMBAT_W_LAST_ATTACKER
             | EE_COMBAT_W_SEES_MAP
             | EE_COMBAT_W_TILE_HEIGHT
@@ -335,19 +332,8 @@ pub fn world_op(code: i32, object: u64, other: u64, class: u64, a: &mut EeCombat
                 _ => u.complex.mFlightTime = a[0] as i32,
             })?;
         }
-        EE_COMBAT_W_TILE_UNITS => {
-            let (x, y) = (a[0] as i32 as i64, a[1] as i32 as i64);
-            return read_world(|w| {
-                Some(match w.map()?.tile(x, y) {
-                    Some(tile) => crate::world::map::tile_cursor::first(tile),
-                    None => 0,
-                })
-            });
-        }
-        EE_COMBAT_W_NODE_NEXT => return Some(crate::world::map::tile_cursor::next(object)),
-        EE_COMBAT_W_NODE_UNIT => {
-            let node_unit = crate::world::map::tile_cursor::unit(object);
-            return read_world(|w| Some(UnitView::from_world_handle(w, node_unit)?.complex_unit_handle_in(w)));
+        EE_COMBAT_W_UNIT_COMPLEX => {
+            return read_world(|w| Some(UnitView::from_world_handle(w, object)?.complex_unit_handle_in(w)));
         }
         EE_COMBAT_W_LAST_ATTACKER => {
             return read_world(|w| {
@@ -412,7 +398,9 @@ mod tests {
 
     #[test]
     fn the_answered_operations() {
-        assert!(answers(EE_COMBAT_W_MUZZLE_FLASH) && answers(EE_COMBAT_W_POSITION) && answers(EE_COMBAT_W_NODE_UNIT));
+        assert!(
+            answers(EE_COMBAT_W_MUZZLE_FLASH) && answers(EE_COMBAT_W_POSITION) && answers(EE_COMBAT_W_UNIT_COMPLEX)
+        );
         assert!(!answers(crate::combat::world::EE_COMBAT_W_LAUNCH_SHOT));
     }
 

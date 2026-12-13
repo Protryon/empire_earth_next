@@ -59,14 +59,8 @@ pub const EE_UNITS_DM_DOPPELGANGER_FACING: i32 = 23;
 pub const EE_UNITS_DM_IS_CURRENT: i32 = 24;
 /// player `a`'s `mPlayerID`
 pub const EE_UNITS_DM_PLAYER_ID: i32 = 25;
-/// tile `a`'s `mUnits`
-pub const EE_UNITS_DM_TILE_FIRST_NODE: i32 = 26;
 /// tile `a`'s `GetVisibility(b)`
 pub const EE_UNITS_DM_TILE_VISIBILITY: i32 = 27;
-/// node `a`'s `mUnit`
-pub const EE_UNITS_DM_NODE_UNIT: i32 = 28;
-/// node `a`'s `mNext`
-pub const EE_UNITS_DM_NODE_NEXT: i32 = 29;
 /// unit `a`'s `mUnitClass->mUnitType`
 pub const EE_UNITS_DM_UNIT_TYPE: i32 = 30;
 /// unit `a`'s class is a flare or a booby trap (`mIsFlare`, `mIsBoobyTrap`: b 0, 1)
@@ -146,6 +140,11 @@ const OUT_OF_SIGHT: i64 = 1;
 
 /// The C++ statements of the bodies.
 pub trait DmHost {
+    /// The tile list in traversal order, detached before the first unit callback.
+    fn snapshot_units(&mut self, _tile: u64) -> Vec<u64> {
+        Vec::new()
+    }
+
     /// one statement (`EE_UNITS_DM_*`) of the manager
     fn dm(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64;
 }
@@ -292,12 +291,11 @@ pub fn tile_hidden<H: DmHost + ?Sized>(h: &mut H, tile: u64, player: u64) {
     if tile == 0 {
         return;
     }
-    let mut node = q(h, EE_UNITS_DM_TILE_FIRST_NODE, tile) as u64;
-    if node == 0 || qb(h, EE_UNITS_DM_TILE_VISIBILITY, tile, id) > OUT_OF_SIGHT {
+    let units = h.snapshot_units(tile);
+    if units.is_empty() || qb(h, EE_UNITS_DM_TILE_VISIBILITY, tile, id) > OUT_OF_SIGHT {
         return;
     }
-    loop {
-        let mut unit = q(h, EE_UNITS_DM_NODE_UNIT, node) as u64;
+    for mut unit in units {
         if unit != 0 && remembered(h, unit, player, id) {
             let complex = q(h, EE_UNITS_DM_UNIT_COMPLEX, unit) as u64;
             if complex != 0 {
@@ -320,10 +318,6 @@ pub fn tile_hidden<H: DmHost + ?Sized>(h: &mut H, tile: u64, player: u64) {
                 let complex = q(h, EE_UNITS_DM_UNIT_COMPLEX, unit) as u64;
                 unit = if complex != 0 && !wall { q(h, EE_UNITS_DM_NEXT_PART, complex) as u64 } else { 0 };
             }
-        }
-        node = q(h, EE_UNITS_DM_NODE_NEXT, node) as u64;
-        if node == 0 {
-            break;
         }
     }
 }
@@ -564,6 +558,10 @@ pub mod game {
     }
 
     impl DmHost for Game {
+        fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
+            crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
+        }
+
         fn dm(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
             if let Some(v) = crate::units::dm_group_view::dm_plain(op, a, b, c) {
                 return v;

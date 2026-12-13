@@ -78,7 +78,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
             EE_SCENARIO_WX_NODE_REFUSED | EE_SCENARIO_WX_NODE_CREATE => {
                 let s = run();
-                let u = ee_sim::world::map::tile_cursor::unit(s.mNode as usize as u64) as usize;
+                let u = s.tile_units.front().copied().unwrap_or(0) as usize;
                 let r = ee_sim::units::rec::rts(u as u64);
                 if op == EE_SCENARIO_WX_NODE_CREATE {
                     cal::ee_gamecpp_calamity_create(manager, 2, a[0] as u32, -1i32 as u32, (*r).mUnitID, 0, 0, 0);
