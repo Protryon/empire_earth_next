@@ -845,6 +845,10 @@ pub fn make_unit_copy<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, cla
 /// `EEReplaceUnit(unit, player, class)` (pack/unpack): a new unit of `class` with the hit point share, the groups and
 /// the effects; the new complex unit.
 pub fn replace_unit<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64) -> u64 {
+    replace(h, unit, player, class, true)
+}
+
+fn replace<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class: u64, replace_children: bool) -> u64 {
     let note = Note::begin(85);
     note.u(unit).i(player).c(class);
     let new_unit = make_unit_copy(h, unit, player, class);
@@ -856,7 +860,7 @@ pub fn replace_unit<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: i64, class
     sac(h, EE_UNITS_UB_SET_HIT_POINTS, new, i64::from(hit_points));
     let old = obj(h, EE_UNITS_UB_COMPLEX_OF, unit);
     sab(h, EE_UNITS_UB_QUEUE_SWAP, old, new);
-    if obj(h, EE_UNITS_UB_PREVIOUS_PART, old) == 0 {
+    if replace_children && obj(h, EE_UNITS_UB_PREVIOUS_PART, old) == 0 {
         sab(h, EE_UNITS_UB_GATE_REPLACED, unit, new);
     }
     let new_player = obj(h, EE_UNITS_UB_PLAYER_OF, new);
@@ -1517,6 +1521,10 @@ pub mod game {
                 flag,
             )
         }
+    }
+
+    pub(crate) fn replace_gate_child(old: u64, player: i64, class: u64) -> u64 {
+        replace(&mut Game, old, i64::from(player as u32), class, false)
     }
 
     /// Safe handle-based entry point for Rust callers.
