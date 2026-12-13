@@ -295,18 +295,6 @@ pub fn rc_mip_filter(mode: u32) {
     crate::gamecpp::texture_manager::update_mip_filter(mode);
 }
 
-/// `srand(TMGetTime())`.
-pub fn rc_srand_time() {
-    // SAFETY: the C library's generator
-    unsafe { libc::srand(ee_base::time::ee_time_get()) }
-}
-
-/// `rand()`.
-pub fn rc_rand() -> u32 {
-    // SAFETY: as rc_srand_time
-    unsafe { libc::rand() as u32 }
-}
-
 // ---- the communications (`gCommunications`: its members are ee_net's, NESynchronousCommunications.h)
 
 use crate::gamecpp::net;
