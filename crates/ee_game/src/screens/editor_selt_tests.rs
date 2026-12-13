@@ -187,11 +187,12 @@ fn handle_406_posts_the_epochs() {
     assert_eq!(r.ops[1].2[0], 2);
     assert_eq!(r.ops[6].1[1], 77);
     assert_eq!((r.ops[6].2[0], r.ops[8].2[0]), (0, 1));
-    // the format "Loading %s Epoch , for Player (%d)" with the epochs' titles, then the empty text (not counted)
+    // the format "Loading %s Epoch , for Player (%d)" with the epochs' titles, then an explicit clear
     let format = resource_string(EE_SCREENS_SELTX_IDS_LOADING_EPOCH_FOR_PLAYER).unwrap();
     assert!(format.windows(2).any(|w| w == b"%s"));
-    assert_eq!(r.texts.len(), 3);
-    assert!(r.texts.iter().all(|t| t.0 == EE_SCREENS_SELTX_POST_TEXT && t.1.ends_with(b"(2)")));
+    assert_eq!(r.texts.len(), 4);
+    assert!(r.texts[..3].iter().all(|t| t.0 == EE_SCREENS_SELTX_POST_TEXT && t.1.ends_with(b"(2)")));
+    assert_eq!(r.texts[3], (EE_SCREENS_SELTX_POST_TEXT, Vec::new()));
 }
 
 #[test]
