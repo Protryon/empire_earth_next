@@ -302,8 +302,6 @@ enum HostCmd<'a> {
     PlatConfigSetInt(*const std::ffi::c_char, *const std::ffi::c_char, i32),
     #[cfg(not(test))]
     CurrentThreadId,
-    #[cfg(not(test))]
-    CapturePlayerState(u64, u32, *const std::ffi::c_void, u32, *const std::ffi::c_void),
     CppObjCounted(usize),
     CppObjPlain(usize),
 }
@@ -383,11 +381,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             }
             #[cfg(not(test))]
             HostCmd::CurrentThreadId => ee_base::plat_sys::thread::imp::current_thread_id() as isize,
-            #[cfg(not(test))]
-            HostCmd::CapturePlayerState(p, gt, stats, end, events) => {
-                ee_sim::app::player_capture::ee_app_capture_player_state(p, gt, stats.cast(), end, events.cast());
-                0
-            }
             HostCmd::CppObjCounted(p) => ee_render::ge::cppobj::counted::<std::ffi::c_void>(p) as isize,
             HostCmd::CppObjPlain(p) => ee_render::ge::cppobj::plain::<std::ffi::c_void>(p) as isize,
         }
@@ -419,17 +412,6 @@ pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32
 pub(crate) fn current_thread_id() -> u32 {
     exec_host(HostCmd::CurrentThreadId) as u32
 }
-#[cfg(not(test))]
-pub(crate) fn capture_player_state(
-    p: u64,
-    gt: u32,
-    stats: *const std::ffi::c_void,
-    end: u32,
-    events: *const std::ffi::c_void,
-) {
-    exec_host(HostCmd::CapturePlayerState(p, gt, stats, end, events));
-}
-
 /// Releases a `UReferenceCounter`-backed object (`Dereference()`).
 pub(crate) fn release_counted(p: P) {
     exec_host(HostCmd::ReleaseCounted(p));

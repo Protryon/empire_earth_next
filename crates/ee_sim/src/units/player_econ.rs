@@ -236,20 +236,24 @@ pub mod game {
 
     struct GameEcon {
         refs: EeUnitsPlayerRefs,
+        owner: Option<std::sync::Arc<capture::Recording>>,
     }
 
     impl EconHost for GameEcon {
         fn enter_decision(&mut self) -> bool {
-            capture::with_economy(EconCapture::enter).unwrap_or(false)
+            self.owner.as_ref().and_then(|o| o.with_economy(EconCapture::enter)).unwrap_or(false)
         }
         fn leave_decision(&mut self) {
-            let _ = capture::with_economy(EconCapture::leave);
+            if let Some(owner) = &self.owner {
+                owner.with_economy(EconCapture::leave);
+            }
         }
         fn capturing(&mut self) -> bool {
-            capture::with_economy(|c| c.on_tick_thread()).unwrap_or(false)
+            self.owner.as_ref().and_then(|o| o.with_economy(|c| c.on_tick_thread())).unwrap_or(false)
         }
         fn commit(&mut self, record: &[i32]) {
-            let mut r = capture_record::Record::new(u32::from_le_bytes(*b"PLEC"));
+            let Some(owner) = self.owner.as_ref() else { return };
+            let mut r = capture_record::Record::for_recording(u32::from_le_bytes(*b"PLEC"), owner.clone());
             for &v in record {
                 r.i32(v);
             }
@@ -298,7 +302,7 @@ pub mod game {
 
     /// Safe internal entry for `ee_units_player_econ`.
     pub(crate) fn run_econ(r: &EeUnitsPlayerRefs, action: u32, x: &EconArgs) -> i64 {
-        let mut host = GameEcon { refs: *r };
+        let mut host = GameEcon { refs: *r, owner: capture::active_recording() };
         with_ref(r, |p| run(p, &mut host, action, x))
     }
 

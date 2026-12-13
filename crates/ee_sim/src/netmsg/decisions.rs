@@ -195,22 +195,24 @@ impl Decisions<'_> {
     }
 }
 
-fn record(kind: u32, values: &[i64]) {
-    capture::commit(NMDC, &payload(kind, values));
-}
-
 /// One decision's record (the Rust bodies' `EE_NETMSG_OP_DECISION`).
 pub fn ee_netmsg_capture_decision(kind: u32, values: &[i64]) {
-    if !capture::ee_app_capture_active() {
-        return;
+    if let Some(owner) = capture::active_recording() {
+        owner.commit(NMDC, &payload(kind, values));
     }
-    record(kind, values);
 }
 
 /// Capture all player facts from the same world snapshot.
 fn capture_players_in(w: &crate::World, rates: &[f32; 7]) {
-    let mut out = record;
+    let owner = &w.recording;
+    if !owner.active() {
+        return;
+    }
+    let mut out = |kind, values: &[i64]| owner.commit(NMDC, &payload(kind, values));
     let mut d = Decisions { out: &mut out };
+    if owner.claim_decision_tables() {
+        d.tables();
+    }
     let Some(world) = WorldView::from_world(w) else { return };
     for p in 1..world.num_players() as usize {
         let Some(player) = world.player_in(w, p) else { continue };
@@ -234,13 +236,6 @@ fn capture_players_in(w: &crate::World, rates: &[f32; 7]) {
 /// The decisions' sweep (EE-SIM's capture, under the world): the tables once per recording, then every player's.
 /// `rates` holds the world table's trade rates by resource (7 of them; `EEGetTradePrice`'s, 1 for gold).
 pub fn ee_netmsg_capture_decision_sweep(rates: &[f32; 7]) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    if capture::claim_decision_tables() {
-        let mut out = record;
-        Decisions { out: &mut out }.tables();
-    }
     crate::world::game_hooks::with_world(|w| capture_players_in(w, rates));
 }
 

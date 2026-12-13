@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::{current, ThreadId};
 
 use crate::world::game_hooks::recording;
@@ -98,62 +98,100 @@ impl<W> CaptureStream<W> {
     }
 }
 
-/// Access only the scope metadata while locked. Player callbacks can emit
-/// records themselves, so they must run after the lock has been released.
-pub(crate) fn with_economy<R>(f: impl FnOnce(&mut crate::units::player_econ::EconCapture) -> R) -> Option<R> {
-    with_stream(|s| f(&mut s.economy))
+impl Recording {
+    fn with_stream<R>(&self, f: impl FnOnce(&mut CaptureStream<BufWriter<File>>) -> R) -> Option<R> {
+        let mut stream = self.stream()?.lock().unwrap_or_else(|e| e.into_inner());
+        Some(f(&mut stream))
+    }
+
+    /// Only access the scope metadata while locked. Player callbacks may
+    /// emit records themselves, so run them after releasing the lock.
+    pub(crate) fn with_economy<R>(
+        &self,
+        f: impl FnOnce(&mut crate::units::player_econ::EconCapture) -> R,
+    ) -> Option<R> {
+        self.with_stream(|s| f(&mut s.economy))
+    }
+
+    pub(crate) fn with_placement<R>(&self, f: impl FnOnce(&mut crate::cp::place_capture::Scopes) -> R) -> Option<R> {
+        self.with_stream(|s| f(&mut s.placement))
+    }
+
+    pub(crate) fn claim_decision_tables(&self) -> bool {
+        self.with_stream(CaptureStream::claim_decision_tables).unwrap_or(false)
+    }
+
+    pub(crate) fn active(&self) -> bool {
+        self.stream().is_some()
+    }
+
+    pub(crate) fn keeps(&self, tag: u32) -> bool {
+        self.with_stream(|s| s.filters.keeps(tag, current().id())).unwrap_or(false)
+    }
+
+    pub(crate) fn commit(&self, tag: u32, payload: &[u8]) {
+        self.with_stream(|s| {
+            if s.filters.keeps(tag, current().id()) {
+                let _ = s.writer.write_all(&record_bytes(tag, payload));
+            }
+        });
+    }
+
+    pub(crate) fn flush(&self) {
+        self.with_stream(|s| {
+            let _ = s.writer.flush();
+        });
+    }
 }
 
-pub(crate) fn with_placement<R>(f: impl FnOnce(&mut crate::cp::place_capture::Scopes) -> R) -> Option<R> {
-    with_stream(|s| f(&mut s.placement))
-}
-
-fn with_stream<R>(f: impl FnOnce(&mut CaptureStream<BufWriter<File>>) -> R) -> Option<R> {
-    let owner = recording();
-    let mut stream = owner.stream()?.lock().unwrap_or_else(|e| e.into_inner());
-    Some(f(&mut stream))
-}
-
-pub(crate) fn claim_decision_tables() -> bool {
-    with_stream(CaptureStream::claim_decision_tables).unwrap_or(false)
+/// Compatibility boundary for entry points without a World parameter. Acquire
+/// once before callbacks. Inactive probes never lock the stream or retain an Arc.
+pub(crate) fn active_recording() -> Option<Arc<Recording>> {
+    recording().filter(|owner| owner.active())
 }
 
 pub fn ee_app_capture_active() -> bool {
-    recording().stream().is_some()
+    active_recording().is_some()
 }
 
 pub fn ee_app_capture_only(tags: &[u32]) {
-    with_stream(|s| s.filters.set_only(current().id(), tags));
+    if let Some(owner) = recording() {
+        owner.with_stream(|s| s.filters.set_only(current().id(), tags));
+    }
 }
 
 pub fn ee_app_capture_exclusive(on: bool) {
-    with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
+    if let Some(owner) = recording() {
+        owner.with_stream(|s| s.filters.exclusive = on.then(|| current().id()));
+    }
 }
 
 pub fn ee_app_capture_close() {
-    with_stream(|s| s.filters.closed = true);
+    if let Some(owner) = recording() {
+        owner.with_stream(|s| s.filters.closed = true);
+    }
 }
 
 pub fn ee_app_capture_hold(on: bool) {
-    with_stream(|s| s.filters.held = on);
+    if let Some(owner) = recording() {
+        owner.with_stream(|s| s.filters.held = on);
+    }
 }
 
 pub fn ee_app_capture_keeps(tag: u32) -> bool {
-    with_stream(|s| s.filters.keeps(tag, current().id())).unwrap_or(false)
+    recording().is_some_and(|owner| owner.keeps(tag))
 }
 
 pub fn commit(tag: u32, payload: &[u8]) {
-    with_stream(|s| {
-        if s.filters.keeps(tag, current().id()) {
-            let _ = s.writer.write_all(&record_bytes(tag, payload));
-        }
-    });
+    if let Some(owner) = recording() {
+        owner.commit(tag, payload);
+    }
 }
 
 pub fn ee_app_capture_flush() {
-    with_stream(|s| {
-        let _ = s.writer.flush();
-    });
+    if let Some(owner) = recording() {
+        owner.flush();
+    }
 }
 
 #[cfg(test)]

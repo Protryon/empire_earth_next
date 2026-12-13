@@ -4,11 +4,10 @@
 //! the player holds (the statistics, the events, the queue).
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::app::capture;
 use crate::units::player::ee_units_queued_digest;
-use crate::units::player_events::{ee_units_events_digest, EeUnitsPlayerEvents};
+use crate::units::player_events::ee_units_events_digest;
 use crate::units::player_stats::EeUnitsPlayerStats;
-use crate::world::view::PlayerView;
+use crate::world::player::Player;
 
 /// The FNV-1a of the C++ digest (`EEPlayerDigest`).
 pub struct Digest(pub u64);
@@ -60,8 +59,8 @@ fn put_hash(out: &mut Vec<u8>, h: u64) {
 }
 
 /// The plain members' digest (the C++'s order).
-fn fields_digest(p: &PlayerView) -> u64 {
-    let f = &p.player().fields;
+fn fields_digest(p: &Player) -> u64 {
+    let f = &p.fields;
     let mut d = Digest::default();
     d.u32(f.mHackUnitClass as u32);
     d.f32(f.mConversionFactor);
@@ -101,31 +100,23 @@ fn fields_digest(p: &PlayerView) -> u64 {
     d.0
 }
 
-/// Borrowed inputs for [`capture_player_state_in`].
-pub struct PlayerCaptureRefs<'a> {
-    pub player: u64,
-    pub game_time: u32,
-    pub stats: &'a EeUnitsPlayerStats,
-    pub end_time: u32,
-    pub events: &'a EeUnitsPlayerEvents,
-}
-
-/// Safe `PLST` capture for `refs.player` borrowing `w` directly.
-pub fn capture_player_state_in(w: &crate::World, refs: PlayerCaptureRefs<'_>) {
-    if !capture::ee_app_capture_active() {
+/// Record the player, statistics and events from a single world snapshot.
+/// The economy records (PLEC) come from this same tick thread.
+pub fn capture_player_state_in(w: &crate::World, player: u64, game_time: u32) {
+    let owner = &w.recording;
+    if !owner.active() {
         return;
     }
-    // the economy's records (PLEC) come from this thread (player_econ.rs)
-    let _ = capture::with_economy(crate::units::player_econ::EconCapture::note_tick);
-    let Some(p) = PlayerView::from_world_handle(w, refs.player) else { return };
-    let pl = p.player();
+    owner.with_economy(crate::units::player_econ::EconCapture::note_tick);
+    let Some(pl) = w.player_by_handle(player) else { return };
+    let Some(events) = pl.events.events.as_deref() else { return };
     let mut r = Vec::new();
     put(&mut r, pl.rts.mPlayerID as u32);
-    put(&mut r, refs.game_time);
-    put_hash(&mut r, statistics_digest(refs.stats, refs.end_time));
-    put_hash(&mut r, ee_units_events_digest(refs.events));
+    put(&mut r, game_time);
+    put_hash(&mut r, statistics_digest(&pl.stats_store, pl.statistics.mEndTime));
+    put_hash(&mut r, ee_units_events_digest(events));
     put_hash(&mut r, ee_units_queued_digest(&pl.fields.mQueued));
-    put_hash(&mut r, fields_digest(&p));
+    put_hash(&mut r, fields_digest(pl));
     let s = &pl.saved;
     for v in &s.mResourceCaps[2..7] {
         put(&mut r, *v as u32);
@@ -134,28 +125,13 @@ pub fn capture_player_state_in(w: &crate::World, refs: PlayerCaptureRefs<'_>) {
     for v in counts {
         put(&mut r, v as u32);
     }
-    capture::commit(u32::from_le_bytes(*b"PLST"), &r);
+    owner.commit(u32::from_le_bytes(*b"PLST"), &r);
 }
 
-/// PLST for the player `player` (an `EEPlayer*`): `game_time` the physics' game time (0 without physics), `stats`
-/// and `end_time` its statistics (`mSavedGroups`), `events` its event list's Rust object.
-///
-/// # Safety
-/// The caller holds the player (its physics tick); the pointers are its live members.
-pub unsafe fn ee_app_capture_player_state(
-    player: u64,
-    game_time: u32,
-    stats: *const EeUnitsPlayerStats,
-    end_time: u32,
-    events: *const EeUnitsPlayerEvents,
-) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    let (stats, events) = (&*stats, &*events);
-    crate::world::game_hooks::with_world(|w| {
-        capture_player_state_in(w, PlayerCaptureRefs { player, game_time, stats, end_time, events });
-    });
+/// Physics calls this before updating the player. All input data stays
+/// borrowed from its owning world until the record is complete.
+pub fn capture_player_state(player: u64, game_time: u32) {
+    crate::world::game_hooks::with_world(|w| capture_player_state_in(w, player, game_time));
 }
 
 #[cfg(test)]

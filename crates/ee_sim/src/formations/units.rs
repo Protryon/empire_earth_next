@@ -9,9 +9,11 @@ use std::ffi::c_void;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 
-use crate::app::capture_record::{self, Record};
+use crate::app::capture::Recording;
+use crate::app::capture_record::Record;
 use crate::formations::capture::{replay_shape, shape_of, shape_words};
 use crate::formations::{EeFormationFrame, EeFormationSlot, Vec3};
+use std::sync::Arc;
 
 /// `EEFormationSlot` (ee/EEFormation.h): the position, the unit (an `EEComplexUnit*`) and the heading.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,6 +40,7 @@ fn frame_of(orientation: &GeTransformation, center: Vec3, heading: f32) -> EeFor
 /// `CapturePlace`'s record of one `Place`: the type, the frame, the shape's words, the radii and the slots (each
 /// with the index of its unit in the input: the first equal one, as the C++'s search).
 fn place_record(
+    owner: Arc<Recording>,
     kind: i32,
     min_radius: f32,
     frame: &EeFormationFrame,
@@ -46,7 +49,7 @@ fn place_record(
     same: &dyn Fn(usize, usize) -> bool,
 ) -> Record {
     let (tag, words) = shape_of(kind, min_radius).map_or((0, Vec::new()), |s| shape_words(&s));
-    let mut record = Record::new(tag);
+    let mut record = Record::for_recording(tag, owner);
     record.i32(kind);
     for row in &frame.orientation {
         row.iter().for_each(|&v| record.f32(v));
@@ -69,6 +72,7 @@ fn place_record(
 /// The slots of a `Place` of `kind` over `radii` and, while the capture runs, its record. None for an empty circle
 /// (the C++ returned before placing).
 fn place(
+    owner: &Arc<Recording>,
     kind: i32,
     min_radius: f32,
     frame: &EeFormationFrame,
@@ -79,8 +83,8 @@ fn place(
         return None;
     }
     let slots = shape_of(kind, min_radius).map_or(Vec::new(), |shape| replay_shape(&shape, frame, radii));
-    if capture_record::active() {
-        place_record(kind, min_radius, frame, radii, &slots, same).commit();
+    if owner.active() {
+        place_record(owner.clone(), kind, min_radius, frame, radii, &slots, same).commit();
     }
     Some(slots)
 }
@@ -102,7 +106,9 @@ fn place_into_in(
     out: &mut [EeFormationUnitSlot],
 ) {
     let radii: Vec<f32> = units.iter().map(|&u| outer_radius_in(world, u)).collect();
-    let Some(slots) = place(kind, min_radius, frame, &radii, &|j, k| units[j] == units[k]) else { return };
+    let Some(slots) = place(&world.recording, kind, min_radius, frame, &radii, &|j, k| units[j] == units[k]) else {
+        return;
+    };
     debug_assert!(slots.len() == units.len(), "a Place fills one slot per unit");
     for (dst, slot) in out.iter_mut().zip(slots.iter()) {
         *dst = EeFormationUnitSlot {
@@ -326,7 +332,11 @@ pub fn capture_sweep_units_in(w: &crate::World) -> Vec<Vec<(u64, Vec3, f32)>> {
 /// formation type places groups of each player's newest living units (their real radii and positions), so that
 /// lines and wedges, which the computer players never form, are captured too. Reads the world; changes nothing.
 pub fn capture_sweep() {
-    let per_player = crate::world::game_hooks::with_world(capture_sweep_units_in);
+    let Some((owner, per_player)) = crate::world::game_hooks::with_world(|w| {
+        w.recording.active().then(|| (w.recording.clone(), capture_sweep_units_in(w)))
+    }) else {
+        return;
+    };
     for all in &per_player {
         for &size in SWEEP_SIZES.iter().take_while(|&&s| s <= all.len()) {
             let units = &all[all.len() - size..];
@@ -335,7 +345,7 @@ pub fn capture_sweep() {
             let radii: Vec<f32> = units.iter().map(|u| u.2).collect();
             for kind in 0..8 {
                 let (frame, min_radius) = sweep_formation(kind, size, first, yaw);
-                place(kind, min_radius, &frame, &radii, &|j, k| units[j].0 == units[k].0);
+                place(&owner, kind, min_radius, &frame, &radii, &|j, k| units[j].0 == units[k].0);
             }
         }
     }
@@ -362,16 +372,16 @@ mod tests {
 
     #[test]
     fn an_empty_circle_places_nothing_and_an_empty_line_places_no_slot() {
-        assert_eq!(place(6, 0.5, &frame(), &[], &|_, _| false), None);
-        assert_eq!(place(7, 0.5, &frame(), &[], &|_, _| false), None);
-        assert_eq!(place(0, 0.5, &frame(), &[], &|_, _| false), Some(Vec::new()));
+        assert_eq!(place(&Arc::default(), 6, 0.5, &frame(), &[], &|_, _| false), None);
+        assert_eq!(place(&Arc::default(), 7, 0.5, &frame(), &[], &|_, _| false), None);
+        assert_eq!(place(&Arc::default(), 0, 0.5, &frame(), &[], &|_, _| false), Some(Vec::new()));
     }
 
     #[test]
     fn a_place_fills_one_slot_per_unit() {
         let radii = [0.7f32, 1.2, 0.4, 1.0, 0.9];
         for kind in 0..8 {
-            let slots = place(kind, 0.5, &frame(), &radii, &|j, k| j == k).unwrap();
+            let slots = place(&Arc::default(), kind, 0.5, &frame(), &radii, &|j, k| j == k).unwrap();
             assert_eq!(slots.len(), radii.len(), "type {kind}");
             let mut seen: Vec<u32> = slots.iter().map(|s| s.unit).collect();
             seen.sort();
@@ -382,8 +392,8 @@ mod tests {
     #[test]
     fn the_record_is_the_cpp_layout() {
         let radii = [0.5f32, 0.75];
-        let slots = place(1, 0.5, &frame(), &radii, &|j, k| j == k).unwrap();
-        let r = place_record(1, 0.5, &frame(), &radii, &slots, &|j, k| j == k);
+        let slots = place(&Arc::default(), 1, 0.5, &frame(), &radii, &|j, k| j == k).unwrap();
+        let r = place_record(Arc::default(), 1, 0.5, &frame(), &radii, &slots, &|j, k| j == k);
         assert_eq!(r.tag, TAG_LINE);
         // the type, 9 rotation floats, the center, the heading, a long line's 14 words, the radii, the slots
         assert_eq!(r.data.len(), 4 + 36 + 12 + 4 + 14 * 4 + 4 + 2 * 4 + 4 + 2 * 20);
@@ -392,9 +402,9 @@ mod tests {
         let slot0 = 4 + 36 + 12 + 4 + 56 + 4 + 8 + 4;
         assert_eq!(&r.data[slot0 + 16..slot0 + 20], &slots[0].unit.to_le_bytes());
         // a unit listed twice is found at its first place
-        let twice = place_record(1, 0.5, &frame(), &radii, &slots, &|_, _| true);
+        let twice = place_record(Arc::default(), 1, 0.5, &frame(), &radii, &slots, &|_, _| true);
         assert_eq!(&twice.data[slot0 + 16..slot0 + 20], &0u32.to_le_bytes());
-        let none = place_record(6, 2.0, &frame(), &radii, &[], &|_, _| false);
+        let none = place_record(Arc::default(), 6, 2.0, &frame(), &radii, &[], &|_, _| false);
         assert_eq!(none.tag, TAG_CIRCLE);
     }
 
