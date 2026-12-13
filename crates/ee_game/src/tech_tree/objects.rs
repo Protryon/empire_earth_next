@@ -221,11 +221,7 @@ pub fn ee_gamecpp_tech_obj_obsolete(node: TechNodeId) -> bool {
 
 /// The virtual `GetCost`: an epoch's or a node's.
 pub fn ee_gamecpp_tech_obj_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
-    if is_epoch(node) {
-        super::host::ee_gamecpp_tech_epoch_get_cost(node, resource, unit_class, scale)
-    } else {
-        super::host::ee_gamecpp_tech_node_get_cost(node, resource, unit_class, scale)
-    }
+    super::host::object_cost(node, resource, unit_class, scale)
 }
 
 /// The virtual `GetBuildTime`: an epoch's (half for a computer player), a node's data's.

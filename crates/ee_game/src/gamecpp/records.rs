@@ -315,14 +315,6 @@ pub fn pl_fields(pl: P) -> *mut EeUnitsPlayerFields {
     at_head(pl, core::mem::offset_of!(Player, fields))
 }
 
-/// A computer player's record (`EeCpFields`).
-///
-/// # Safety
-/// `c` is a live computer `Player`.
-pub fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
-    cp_fields_mut(c)
-}
-
 /// Computer player `c`'s record (`EeCpFields`), mutable.
 pub fn cp_fields_mut<'a>(c: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
     &mut at_head_mut::<Player>(c, 0).computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
@@ -744,7 +736,7 @@ mod tests {
         let mut cp_player = Player::new_computer();
         let cp_addr = &mut cp_player as *mut Player as P;
         let expected_cp = &mut cp_player.computer_mut().unwrap().fields as *mut _ as P;
-        assert_eq!(cp_fields(cp_addr) as P, expected_cp);
+        assert_eq!(core::ptr::from_mut(cp_fields_mut(cp_addr)) as P, expected_cp);
     }
 
     #[test]

@@ -110,6 +110,8 @@ pub struct GameHost {
     pub ee_gamecpp_calamity_class_place: fn(*mut c_void, *mut c_void, u32, u32),
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
     pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
+    /// Food through iron in resource order, before the computer player's scaling.
+    pub ee_gamecpp_tech_resource_costs: fn(crate::ids::TechNodeId, i32) -> [i32; 5],
     pub ee_gamecpp_tech_obj_cost: fn(crate::ids::TechNodeId, i32, i32, f32) -> i32,
     pub ee_rts_player_unit: fn(*mut c_void, u32) -> *mut c_void,
     pub ee_units_g_in_storm: fn(i32, i32) -> bool,
