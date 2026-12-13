@@ -2370,36 +2370,23 @@ pub fn next_load(me: CpHandle, bytes: &[u8]) -> bool {
 // ---------------------------------------------------------------------------------------------------------------
 // The micro step (EECPUnitsMicroTick)
 
-const MICRO_MS: i32 = 250;
-const MICRO_BUDGET: i64 = 300000;
-const MICRO_NONE: i32 = 0x7fffffff;
+use crate::ai::units_state::{micro_step, MICRO_BUDGET, MICRO_NONE};
 
 /// Every physics tick (EEArtificialIntelligence::Update): the enemy memory once a game second and the scripts'
 /// `micro` every 250 game ms.
 pub(crate) fn ee_ai_next_micro_tick(session: &Session, time: u32) {
     let players = world_read(|t| WorldView::global(t).map_or(0, |w| w.num_players()));
     for p in 1..players.min(64) {
-        let cp = next_host::micro_player(p as u8);
-        if cp.is_null() {
-            continue;
-        }
-        crate::ai::units_bind::second(cp, time as i32);
-        let mut micro = crate::ai::units_bind::micro_next(cp);
+        let Some((cp, micro)) = crate::ai::units_bind::player_tick(p as u8, time as i32) else { continue };
         let ready = with_next_mut(cp, |s| s.lua.is_some() && s.started && !s.failed);
-        if !ready || micro == MICRO_NONE {
+        if !ready {
             continue;
         }
-        if micro < 0 {
-            micro = (time as i32).wrapping_add(MICRO_MS);
-        }
-        if (time as i32) < micro {
-            crate::ai::units_bind::set_micro_next(cp, micro);
+        let Some((deadline, due)) = micro_step(micro, time as i32) else { continue };
+        crate::ai::units_bind::set_micro_next(cp, deadline);
+        if !due {
             continue;
         }
-        while micro <= time as i32 {
-            micro += MICRO_MS;
-        }
-        crate::ai::units_bind::set_micro_next(cp, micro);
         let arg = Value::Map(vec![(OwnedKey::Str(b"time".to_vec()), Value::Int(time as i64))]);
         let mut result = Value::Nil;
         let mut found = false;
