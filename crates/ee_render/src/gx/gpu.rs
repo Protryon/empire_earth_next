@@ -944,6 +944,16 @@ fn surface_target(native: &NativeWindow) -> Option<SurfaceTargetUnsafe> {
     }
 }
 
+/// One device at a time, as in the game (one per process): WARP (d3d10warp.dll, DX12 without a GPU) faulted in
+/// its own worker thread (an access violation reading freed memory) when the device tests created, used and
+/// dropped devices in parallel; 3 of 45 runs of these tests under load, none of 45 one at a time. The guard is
+/// declared before the Gx and kept last in TestGpu so both suites hold it through device drop.
+#[cfg(test)]
+pub(crate) fn device_lock() -> std::sync::MutexGuard<'static, ()> {
+    static DEVICE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    DEVICE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -953,15 +963,6 @@ mod tests {
     use crate::gx::gx::{Backend as _, Gx};
     use crate::gx::keys::BlitMode;
     use crate::gx::modes::DisplayInfo;
-
-    /// One device at a time, as in the game (one per process): WARP (d3d10warp.dll, DX12 without a GPU) faulted in
-    /// its own worker thread (an access violation reading freed memory) when the device tests created, used and
-    /// dropped devices in parallel; 3 of 45 runs of these tests under load, none of 45 one at a time. The guard is
-    /// declared before the Gx, so the device is dropped while it is held.
-    fn device_lock() -> std::sync::MutexGuard<'static, ()> {
-        static DEVICE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        DEVICE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
 
     fn try_start() -> Option<Gx<WgpuBackend, PlatformBase>> {
         let mut gx = Gx::new(WgpuBackend::default(), PlatformBase::default());
