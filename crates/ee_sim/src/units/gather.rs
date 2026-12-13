@@ -883,7 +883,7 @@ pub fn body(op: i32, goal: u64, a: u64, b: u64, io: &mut EeUnitsGoalIo, host: &m
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::build::tests::{fresh, world, World, B, P, W};
+    use crate::units::build::tests::{world, World, B, P, W};
     use crate::units::rust_goal::*;
 
     const R: u64 = 0x300;
@@ -1032,7 +1032,7 @@ mod tests {
     }
 
     fn goal(w: &mut World) -> u64 {
-        let g = fresh();
+        let g = w.fresh_goal();
         create(g, R, B, w);
         g
     }
@@ -1220,7 +1220,7 @@ mod tests {
         assert_eq!(w.file, ["u1000003", "u1000001", "b0", "f5", "f6", "f0", "b0", "f5", "f6", "f0"]);
         destroy(g, &mut w);
         // the resource gone from the world: its loaded ghost; the storage found
-        let l = fresh();
+        let l = w.fresh_goal();
         put(l, Gather::empty());
         let f = |v: f32| i64::from(v.to_bits());
         w.reads = vec![0x0100_0004, 0x0100_0001, 1, f(1.0), f(2.0), f(3.0), 0, f(4.0), f(5.0), f(6.0)];
@@ -1231,7 +1231,7 @@ mod tests {
         assert_eq!((s.waiting_area, s.destination), ([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]));
         destroy(l, &mut w);
         // no resource saved: the flags cleared, the storage kept
-        let l = fresh();
+        let l = w.fresh_goal();
         put(l, Gather::empty());
         w.reads = vec![i64::from(u32::MAX), 0x0100_0001, 1, 0, 0, 0, 1, 0, 0, 0];
         assert_eq!(load(l, &mut w), 0);

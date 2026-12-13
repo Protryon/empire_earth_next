@@ -150,6 +150,11 @@ const REASON_IMPROVEMENTS: i64 = 6;
 
 /// The player's C++ side: one call per operation.
 pub trait PlayerHost {
+    /// Scenario games ignore the normal hero cap.
+    fn is_scenario_game(&self) -> bool {
+        crate::world::view::world_options(false).mIsScenarioGame
+    }
+
     fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64;
 
     fn ask(&mut self, op: i32, args: &[i64]) -> i64 {
@@ -471,11 +476,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             self.reason(reason, REASON_MAXIMUM_BUILT);
                         }
                     }
-                    if allowed
-                        && class.hero
-                        && !crate::world::view::world_options(false).mIsScenarioGame
-                        && wonder_mode != 0
-                    {
+                    if allowed && class.hero && !self.h.is_scenario_game() && wonder_mode != 0 {
                         let heroes = |me: &mut Self, a: bool, b: bool| {
                             me.h.ask(EE_UNITS_PLAYER_HERO_COUNT, &[i64::from(a), i64::from(b)]) as i32
                         };

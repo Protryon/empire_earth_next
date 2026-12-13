@@ -3,11 +3,11 @@
 Verified by `python3 -I tools/port/extern_c_classify.py --check` (uses the same non-test file filter and
 regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
-- **Total `extern "C" fn` definitions:** 91
-- **(a) Foreign callbacks (keep):** 5
-- **(b) Rust-only seams (burn down):** 86
-  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 15
-  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 71
+- **Total `extern "C" fn` definitions:** 62
+- **(a) Foreign callbacks (keep):** 4
+- **(b) Rust-only seams (burn down):** 58
+  - Active core crates (`ee_game` non-screens, `ee_base`, `ee_data`, `ee_sim`, `ee_net`): 6
+  - Legacy UI / WON / render (`ee_game/src/screens/`, `ee_won_lobby`, `ee_won_net`, `ee_render`): 52
 
 > Note: Win32 `extern "system" fn` callbacks (e.g. `WndProc`, VEH, `timeSetEvent`, `CreateThread` thunk) and
 > C Lua `extern "C-unwind" fn` callbacks are real foreign ABI callbacks not counted under `extern "C" fn`.
@@ -20,19 +20,18 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/sim_driver/fault.rs` | `fault` | POSIX `sigaction` signal handler (`libc::siginfo_t`) |
 | `ee_sim/src/ai/lua_host.rs` | `lua_allocate` | C Lua `lua_newstate` custom allocator (`lua_Alloc`) |
 | `ee_sim/src/ai/lua_sort.rs` | `alloc` | C Lua `lua_newstate` allocator in `#[cfg(test)]` (`lua_Alloc`) |
-| `ee_sim/src/ai/units_lua.rs` | `alloc` | C Lua `lua_newstate` allocator in `#[cfg(test)]` (`lua_Alloc`) |
 
 ## (b) Rust-only seams (burn down)
 
 ### Active core crates
 
-#### `ee_game` (9)
+#### `ee_game` (1)
 
 | File | Function | Note |
 | --- | --- | --- |
 | `ee_game/src/fixture/poll.rs` | `present_hook` | former C++ callback / host seam (only called by Rust) |
 
-#### `ee_base` (9)
+#### `ee_base` (5)
 
 | File | Function | Note |
 | --- | --- | --- |
@@ -44,12 +43,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 
 ### Legacy UI / WON / render crates
 
-#### `ee_game/screens` (15)
-
-| File | Function | Note |
-| --- | --- | --- |
-
-#### `ee_won_lobby` (19)
+#### `ee_won_lobby` (16)
 
 | File | Function | Note |
 | --- | --- | --- |
@@ -104,7 +98,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_won_net/src/virt.rs` | `ee_won_virt_socket_hook` | former C++ WON net callback / factory / virtual seam |
 | `ee_won_net/src/virt.rs` | `ee_won_virt_route` | former C++ WON net callback / factory / virtual seam |
 
-#### `ee_render` (8)
+#### `ee_render` (7)
 
 | File | Function | Note |
 | --- | --- | --- |

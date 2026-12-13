@@ -189,12 +189,12 @@ impl Host for PathHost<'_> {
     fn accept_tile(&mut self, x: i32, y: i32, flag: bool) -> bool {
         let s = self.goal_state();
         let result = path_goals::accept_tile(&s, &mut self.view, x, y, flag);
-        note_bool(EV_ACCEPT, x, y, i32::from(flag), 0, 0, result)
+        self.view.notes().flag(EV_ACCEPT, [x, y, i32::from(flag), 0, 0], result)
     }
     fn get_cost(&mut self, from_x: i32, from_y: i32, x: i32, y: i32, parent: Option<(i32, i32)>) -> i32 {
         let s = self.goal_state();
         let cost = path_goals::get_cost(&s, &mut self.view, from_x, from_y, x, y, parent);
-        note(EV_COST, from_x, from_y, x, y, 0, cost)
+        self.view.notes().answer(EV_COST, [from_x, from_y, x, y, 0], cost)
     }
     fn estimate(&mut self, from_x: i32, from_y: i32, to_x: i32, to_y: i32) -> i32 {
         // EEAIAStarPathfindingGoalBase::Estimate: the Manhattan distance times 10
@@ -203,7 +203,7 @@ impl Host for PathHost<'_> {
             .wrapping_abs()
             .wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs())
             .wrapping_mul(10);
-        note(EV_ESTIMATE, from_x, from_y, to_x, to_y, 0, e)
+        self.view.notes().answer(EV_ESTIMATE, [from_x, from_y, to_x, to_y, 0], e)
     }
     fn is_goal_node(&mut self, node: Option<(i32, i32)>) -> bool {
         let s = self.goal_state();
@@ -216,7 +216,7 @@ impl Host for PathHost<'_> {
             }
         }
         let (x, y) = node.unwrap_or((0, 0));
-        note_bool(EV_GOAL_NODE, i32::from(node.is_some()), x, y, 0, 0, result)
+        self.view.notes().flag(EV_GOAL_NODE, [i32::from(node.is_some()), x, y, 0, 0], result)
     }
     fn search_done(&mut self, current: Option<(i32, i32)>, has_open: bool) {
         let mut s = self.goal_state();
@@ -226,7 +226,7 @@ impl Host for PathHost<'_> {
             g.flags[FAILED] = s.search_failed;
             g.flags[TOOK_NEAREST] = s.took_nearest;
         }
-        note(EV_SEARCH_DONE, i32::from(s.search_failed), i32::from(s.took_nearest), 0, 0, 0, 0);
+        self.view.notes().answer(EV_SEARCH_DONE, [i32::from(s.search_failed), i32::from(s.took_nearest), 0, 0, 0], 0);
     }
     fn search_failed(&mut self) -> bool {
         self.g().flags[FAILED]
@@ -439,8 +439,9 @@ impl PathSearch {
                 self.blocked.extend(tiles);
             }
         }
+        let notes = &self.view_cb.as_ref().expect("the goal's view").view.notes;
         for p in self.blocked.iter().rev() {
-            note(EV_MARK_TILE, p.x, p.y, 0, 0, 0, 0);
+            notes.answer(EV_MARK_TILE, [p.x, p.y, 0, 0, 0], 0);
             self.st.mark_tile(p.x as u32, p.y as u32, false);
         }
         let bounded = self.bounded;
@@ -945,7 +946,6 @@ mod tests {
     use super::*;
     use crate::astar::flood::test_view;
     use crate::astar::world_view::EeAStarWorldView;
-    use std::cell::RefCell;
     use std::ffi::c_void;
 
     /// The fake host: the unit's facts, the references and modifier calls it saw.
@@ -953,23 +953,11 @@ mod tests {
     struct Fake {
         refs: Vec<(i32, u64)>,
         blocked: Vec<EePoint>,
+        walls: Vec<(usize, usize)>,
         map_size: i64,
         views: i64,
     }
 
-    thread_local! {
-        static WALLS: RefCell<Vec<(i32, i32)>> = const { RefCell::new(Vec::new()) };
-    }
-
-    fn has_tile(_: &EeAStarWorldView, x: i32, y: i32) -> bool {
-        (0..8).contains(&x) && (0..8).contains(&y)
-    }
-    fn terrain(_: &EeAStarWorldView, x: i32, y: i32) -> i32 {
-        WALLS.with(|w| i32::from(w.borrow().contains(&(x, y))))
-    }
-    fn is_edge(_: &EeAStarWorldView, _x: i32, _y: i32) -> bool {
-        false
-    }
     fn can_move_on(_: &EeAStarWorldView, _: *mut c_void, terrain: i32) -> bool {
         terrain == 0
     }
@@ -987,10 +975,11 @@ mod tests {
         move |op, io| match op {
             EE_PATH_MAP_SIZE => fake.map_size,
             EE_PATH_VIEW_NEW => {
-                let mut cb = test_view::callbacks();
-                cb.has_tile = has_tile;
-                cb.terrain = terrain;
-                cb.is_edge = is_edge;
+                let mut rows = vec![vec![0; fake.map_size as usize]; fake.map_size as usize];
+                for &(x, y) in &fake.walls {
+                    rows[y][x] = 1;
+                }
+                let mut cb = test_view::callbacks(rows);
                 cb.can_move_on = can_move_on;
                 cb.are_passable = are_passable;
                 cb.crowd_cost = crowd_cost;
@@ -1048,8 +1037,7 @@ mod tests {
 
     #[test]
     fn a_path_search_goes_around_a_wall() {
-        WALLS.with(|w| *w.borrow_mut() = vec![(3, 1), (3, 2), (3, 3), (3, 4), (3, 5)]);
-        let mut fake = Fake { map_size: 8, ..Default::default() };
+        let mut fake = Fake { map_size: 8, walls: (1..=5).map(|y| (3, y)).collect(), ..Default::default() };
         let mut raw = host(&mut fake);
         let mut io = EePathIo::default();
         io.h[1] = 0x5000;
@@ -1079,16 +1067,14 @@ mod tests {
 
     #[test]
     fn blocked_tiles_are_marked_before_the_search() {
-        WALLS.with(|w| w.borrow_mut().clear());
         let mut fake = Fake { map_size: 8, blocked: vec![EePoint { x: 2, y: 2 }], ..Default::default() };
         let mut raw = host(&mut fake);
         let mut s = PathSearch::new(false, 1, 0x5000);
         s.set_unit(&mut raw, 0x900);
         s.goal_mut().start = EePoint { x: 0, y: 2 };
         s.goal_mut().goal = EePoint { x: 4, y: 2 };
-        TEST_NOTES.with(|n| n.borrow_mut().clear());
         s.run(&mut raw);
-        let notes = TEST_NOTES.with(|n| n.borrow().clone());
+        let notes = s.view_cb.as_ref().unwrap().view.notes.take();
         assert_eq!(notes[0], (EV_MARK_TILE, [2, 2, 0, 0, 0], 0));
         assert!(!s.path().contains(&EePoint { x: 2, y: 2 }));
         // the goal's offsets on the points
@@ -1098,7 +1084,6 @@ mod tests {
 
     #[test]
     fn the_saved_search_comes_back() {
-        WALLS.with(|w| w.borrow_mut().clear());
         let mut fake = Fake { map_size: 8, ..Default::default() };
         let mut raw = host(&mut fake);
         let mut s = PathSearch::new(false, 1, 0x5000);

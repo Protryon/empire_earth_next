@@ -1292,14 +1292,29 @@ impl<'t> PlayerView<'t> {
 #[derive(Clone, Copy)]
 pub struct WorldView<'t> {
     object: usize,
+    #[cfg(test)]
+    fixture: Option<&'t super::view_tests::FakeWorld>,
     _t: PhantomData<&'t WorldRead>,
 }
 
 impl<'t> WorldView<'t> {
+    fn at(handle: u64) -> Option<Self> {
+        (handle != 0).then_some(Self {
+            object: handle as usize,
+            #[cfg(test)]
+            fixture: None,
+            _t: PhantomData,
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture(world: &'t super::view_tests::FakeWorld) -> Self {
+        Self { object: super::view_tests::addr(world), fixture: Some(world), _t: PhantomData }
+    }
+
     /// The view of the world `handle` (`&gWorld`; None for 0).
-    pub fn of(token: &'t WorldRead, handle: u64) -> Option<Self> {
-        let _ = token;
-        (handle != 0).then_some(WorldView { object: handle as usize, _t: PhantomData })
+    pub fn of(_token: &'t WorldRead, handle: u64) -> Option<Self> {
+        Self::at(handle)
     }
     pub fn handle(&self) -> u64 {
         self.object as u64
@@ -1307,16 +1322,16 @@ impl<'t> WorldView<'t> {
     /// `RTSWorld`'s record (`EeRtsWorldFields`)
     pub fn rts(&self) -> Record<'t, EeRtsWorldFields> {
         #[cfg(test)]
-        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
-            return Record::at(self.object, o.rts_world_fields);
+        if let Some(world) = self.fixture {
+            return Record::from_ref(&world.rts);
         }
         Record::at(crate::world::game_hooks::world_rts_fields(self.object as u64) as usize, 0)
     }
     /// `EEWorld`'s record (`EeWorldFields`)
     pub fn fields(&self) -> Record<'t, EeWorldFields> {
         #[cfg(test)]
-        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
-            return Record::at(self.object, o.world_fields);
+        if let Some(world) = self.fixture {
+            return Record::from_ref(&world.fields);
         }
         Record::at(crate::world::game_hooks::world_fields(self.object as u64) as usize, 0)
     }
@@ -1385,13 +1400,17 @@ impl<'t> WorldView<'t> {
     /// `&mGameOptions` (an `EEGameOptions*`)
     pub fn game_options_handle(&self) -> u64 {
         #[cfg(test)]
-        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
-            return (self.object + o.world_game_options as usize) as u64;
+        if let Some(world) = self.fixture {
+            return super::view_tests::addr(&world.options) as u64;
         }
         crate::world::game_hooks::world_game_options(self.object as u64)
     }
     /// `mGameOptions`' plain members (`EeAppOptionsFields`, at the `EEGameOptions` head's offset: heads.rs)
     pub fn game_options(&self) -> Record<'t, EeAppOptionsFields> {
+        #[cfg(test)]
+        if let Some(world) = self.fixture {
+            return Record::from_ref(&world.options);
+        }
         Record::at(
             self.game_options_handle() as usize,
             core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64,
@@ -1400,12 +1419,9 @@ impl<'t> WorldView<'t> {
     /// `mLobbyOptions`' plain members (`gGameOptions`, the lobby's: as [`WorldView::game_options`])
     pub fn lobby_options(&self) -> Record<'t, EeAppOptionsFields> {
         #[cfg(test)]
-        let base = if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
-            self.object + o.world_lobby_options as usize
-        } else {
-            crate::world::game_hooks::world_lobby_options(self.object as u64) as usize
-        };
-        #[cfg(not(test))]
+        if let Some(world) = self.fixture {
+            return Record::from_ref(&world.lobby);
+        }
         let base = crate::world::game_hooks::world_lobby_options(self.object as u64) as usize;
         Record::at(base, core::mem::offset_of!(crate::world::heads::GameOptionsHead, fields) as u64)
     }
@@ -1457,22 +1473,11 @@ impl<'t> WorldView<'t> {
     }
     /// The world (`&gWorld`), borrowing `world` directly without a [`WorldRead`] token.
     pub fn from_world(_world: &'t crate::World) -> Option<Self> {
-        #[cfg(test)]
-        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
-            return (o.world_address != 0).then_some(WorldView { object: o.world_address as usize, _t: PhantomData });
-        }
-        let handle = crate::world::game_hooks::world_address();
-        (handle != 0).then_some(WorldView { object: handle as usize, _t: PhantomData })
+        Self::at(crate::world::game_hooks::world_address())
     }
     /// The world (`&gWorld`, registered with the layout).
     pub fn global(token: &'t WorldRead) -> Option<Self> {
-        let _ = token;
-        #[cfg(test)]
-        if let Some(o) = TEST_WORLD_OFFSETS.with(|t| t.get()) {
-            return (o.world_address != 0).then_some(WorldView { object: o.world_address as usize, _t: PhantomData });
-        }
-        let handle = crate::world::game_hooks::world_address();
-        (handle != 0).then_some(WorldView { object: handle as usize, _t: PhantomData })
+        Self::of(token, crate::world::game_hooks::world_address())
     }
     /// `mMap`
     pub fn map(&self) -> Option<MapView<'t>> {
@@ -1483,10 +1488,6 @@ impl<'t> WorldView<'t> {
 /// `gWorld.mGameOptions`' plain members (`lobby`: `gWorld.mLobbyOptions`'), copied: the AI's and the player's
 /// reads (player/tech round 8; were host cases). All zeroes without a registered layout or world (the test fakes').
 pub fn world_options(lobby: bool) -> EeAppOptionsFields {
-    #[cfg(test)]
-    if let Some(o) = TEST_OPTIONS.with(|t| t.get()) {
-        return o;
-    }
     if !crate::world::game_hooks::is_installed() {
         return EeAppOptionsFields::default();
     }
@@ -1495,49 +1496,6 @@ pub fn world_options(lobby: bool) -> EeAppOptionsFields {
         let r = if lobby { w.lobby_options() } else { w.game_options() };
         *r.get()
     })
-}
-
-#[cfg(test)]
-thread_local! {
-    static TEST_OPTIONS: std::cell::Cell<Option<EeAppOptionsFields>> = const { std::cell::Cell::new(None) };
-}
-
-/// The options [`world_options`] answers on this test thread (`None`: the world's again).
-#[cfg(test)]
-pub fn set_test_options(options: Option<EeAppOptionsFields>) {
-    TEST_OPTIONS.with(|t| t.set(options));
-}
-
-/// Test-only overrides for `WorldView` offsets so unit tests can use `FakeWorld` without `game_hooks`.
-#[cfg(test)]
-#[derive(Clone, Copy, Default)]
-pub(crate) struct TestWorldOffsets {
-    pub(crate) rts_world_fields: u64,
-    pub(crate) world_fields: u64,
-    pub(crate) world_game_options: u64,
-    pub(crate) world_lobby_options: u64,
-    pub(crate) world_address: u64,
-}
-
-#[cfg(test)]
-thread_local! {
-    static TEST_WORLD_OFFSETS: std::cell::Cell<Option<TestWorldOffsets>> = const { std::cell::Cell::new(None) };
-}
-
-#[cfg(test)]
-pub(crate) struct TestWorldOffsetsGuard(Option<TestWorldOffsets>);
-
-#[cfg(test)]
-impl Drop for TestWorldOffsetsGuard {
-    fn drop(&mut self) {
-        TEST_WORLD_OFFSETS.with(|t| t.set(self.0));
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn with_test_world_offsets(offsets: TestWorldOffsets) -> TestWorldOffsetsGuard {
-    let prev = TEST_WORLD_OFFSETS.with(|t| t.replace(Some(offsets)));
-    TestWorldOffsetsGuard(prev)
 }
 
 // ============================================================================

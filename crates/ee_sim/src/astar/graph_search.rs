@@ -138,6 +138,7 @@ fn sub_sector(raw: &mut Raw, s: Obj) -> SubSector {
 /// One graph search.
 #[derive(Debug)]
 pub struct GraphSearch {
+    notes: Notes,
     pub machine_type: i32,
     /// `mNodeCount`
     node_count: i32,
@@ -148,6 +149,7 @@ pub struct GraphSearch {
 }
 
 struct Hooks<'a, 'r> {
+    notes: &'a Notes,
     m: &'a mut GraphMachineState,
     goal: &'a mut EeAStarGraphGoalRec,
     modifier: Option<&'a Kind>,
@@ -167,7 +169,7 @@ impl GraphHost for Hooks<'_, '_> {
     fn start_object(&mut self) -> Obj {
         let from = self.g().from;
         let id = if from != 0 { self.id(from) } else { -1 };
-        note(EV_GRAPH_START, 0, 0, 0, 0, 0, id);
+        self.notes.answer(EV_GRAPH_START, [0, 0, 0, 0, 0], id);
         from
     }
     fn goal_id(&mut self) -> i32 {
@@ -181,7 +183,7 @@ impl GraphHost for Hooks<'_, '_> {
             .wrapping_abs()
             .wrapping_add(from_y.wrapping_sub(to_y).wrapping_abs())
             .wrapping_mul(10);
-        note(EV_GRAPH_ESTIMATE, from_x, from_y, to_x, to_y, 0, e)
+        self.notes.answer(EV_GRAPH_ESTIMATE, [from_x, from_y, to_x, to_y, 0], e)
     }
     fn is_goal_node(&mut self, node: Option<&GraphNodeView>) -> bool {
         let g = self.g();
@@ -205,7 +207,7 @@ impl GraphHost for Hooks<'_, '_> {
                 }
             }
         };
-        note_bool(EV_GRAPH_GOAL_NODE, node.map_or(-1, |n| n.index), 0, 0, 0, 0, result)
+        self.notes.flag(EV_GRAPH_GOAL_NODE, [node.map_or(-1, |n| n.index), 0, 0, 0, 0], result)
     }
     fn object_id(&mut self, object: Obj) -> i32 {
         self.id(object)
@@ -236,7 +238,7 @@ impl GraphHost for Hooks<'_, '_> {
             r
         };
         let (n, f) = (self.id(neighbor), self.id(from));
-        note_bool(EV_GRAPH_ENTER, n, f, 0, 0, 0, result)
+        self.notes.flag(EV_GRAPH_ENTER, [n, f, 0, 0, 0], result)
     }
     fn step_cost(&mut self, parent: &GraphNodeView, object: Obj) -> i32 {
         let cost = if let Some(m) = self.modifier {
@@ -255,7 +257,7 @@ impl GraphHost for Hooks<'_, '_> {
             }
         };
         let id = self.id(object);
-        note(EV_GRAPH_COST, parent.index, id, 0, 0, 0, cost)
+        self.notes.answer(EV_GRAPH_COST, [parent.index, id, 0, 0, 0], cost)
     }
     fn search_done(&mut self, current: Option<&GraphNodeView>, has_open: bool) {
         let mut g = self.g();
@@ -280,7 +282,11 @@ impl GraphHost for Hooks<'_, '_> {
         }
         self.goal.flags[FAILED] = g.flags[FAILED];
         self.goal.flags[TOOK_NEAREST] = g.flags[TOOK_NEAREST];
-        note(EV_GRAPH_SEARCH_DONE, i32::from(g.flags[FAILED]), i32::from(g.flags[TOOK_NEAREST]), 0, 0, 0, 0);
+        self.notes.answer(
+            EV_GRAPH_SEARCH_DONE,
+            [i32::from(g.flags[FAILED]), i32::from(g.flags[TOOK_NEAREST]), 0, 0, 0],
+            0,
+        );
     }
     fn search_failed(&mut self) -> bool {
         self.g().flags[FAILED]
@@ -311,6 +317,7 @@ impl GraphSearch {
     /// `new EEGraphPathMachine(type, node count)`
     pub fn new(machine_type: i32, node_count: i32) -> GraphSearch {
         GraphSearch {
+            notes: Default::default(),
             machine_type,
             node_count,
             st: GraphStorage::new(GraphKind::Hashed),
@@ -422,8 +429,13 @@ impl GraphSearch {
             self.goal.point40 = EePoint { x: center.0, y: center.1 };
         }
         {
-            let mut hooks =
-                Hooks { m: &mut self.m, goal: &mut self.goal, modifier: self.modifier.as_ref(), raw: &mut *raw };
+            let mut hooks = Hooks {
+                notes: &self.notes,
+                m: &mut self.m,
+                goal: &mut self.goal,
+                modifier: self.modifier.as_ref(),
+                raw: &mut *raw,
+            };
             if fresh {
                 graph::start(&mut self.st, &mut hooks);
             }
@@ -879,13 +891,12 @@ mod tests {
         }
         s.m.tile_x = 50;
         s.m.sector = 5;
-        TEST_NOTES.with(|n| n.borrow_mut().clear());
         s.run(&mut raw);
         assert_eq!(s.goal().point40, EePoint { x: 50, y: 0 });
         assert!(s.goal().path_flags[1]);
         let path = s.path();
         assert_eq!(path, vec![5, 4, 3, 2, 1]);
-        let notes = TEST_NOTES.with(|n| n.borrow().clone());
+        let notes = s.notes.take();
         assert_eq!(notes[0], (EV_GRAPH_START, [0, 0, 0, 0, 0], 1));
         assert!(notes.iter().any(|n| n.0 == EV_GRAPH_COST && n.2 == 10));
         s.destroy(&mut raw);
