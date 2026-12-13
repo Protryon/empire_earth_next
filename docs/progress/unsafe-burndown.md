@@ -2,6 +2,71 @@
 
 See the [ee_game unsafe inventory after iced Phase 3](ee-game-unsafe.md) for the Linux compiler counts and file breakdown.
 
+## Base and simulation cleanup after Batch 12
+
+From Batch 12 (`cf1d66929`) to Batch 14 (`ff711b156`), the default Linux
+library builds went from 271
+distinct unsafe locations to 167. No file in either crate gained a site.
+The [file inventory](ee-base-sim-unsafe-by-file.csv) includes files that
+reached zero. Counts use the first primary span in each Rust
+`unsafe_code` diagnostic, grouped by source path, line and column.
+
+| Crate | Batch 12 sites | Batch 14 sites | Files remaining | Batch 14 reports |
+|---|---:|---:|---:|---:|
+| `ee_base` | 200 | 115 | 26 | 115 |
+| `ee_sim` | 71 | 52 | 32 | 97 |
+
+The separate cross-platform source census counts textual occurrences,
+including code excluded from Linux builds. From Batch 12 to Batch 13
+to Batch 14, `ee_base` went from 292 to 285 to 205. The corresponding
+`ee_sim` counts were 84, 84 and 65. Global World access sites in
+`ee_sim` fell from 1,687 to 1,683.
+
+- String handling, archive tables and thread management account for much
+  of the reduction in base. Archive objects own their tables and close
+  mappings before their file specs drop. Weather serialization uses typed
+  arrays and preserves the stream order and partial reads.
+- Unit callbacks receive matrices and output coordinates by reference.
+  Town tile queries borrow the live geometry. Scenario events use a
+  snapshot of the unit set, and lag reports use bounded player slices.
+- The influence table still uses raw pointers. Changing its owner requires
+  checking World reentry and the cost of updating it on each unit move.
+  Native clock, file and threading calls and the Lua runtime still have
+  unsafe boundaries. These counts do not measure the soundness of safe
+  functions that accept unvalidated addresses.
+
+To reproduce the Linux diagnostics at either revision, run each command
+from the repository root, then count the primary spans for that crate
+as described above. Use the source census for other targets and World
+access counts.
+
+```sh
+cargo rustc --locked -p ee_base --lib --message-format=json -- -Wunsafe-code > /tmp/ee_base.jsonl
+cargo rustc --locked -p ee_sim --lib --message-format=json -- -Wunsafe-code > /tmp/ee_sim.jsonl
+python3 -I tools/port/unsafe_census.py
+```
+
+### Batch 14 verification
+
+Linux passed 7,566 workspace tests with eight ignored. The 519 base
+and 2,718 simulation tests include the archive ownership and area
+lifetime regressions. The area test was originally in a module excluded
+from test builds. Moving it beside the shared area queries made it run.
+The workspace passed strict Clippy and formatting. Both release builds,
+the safety ratchet and all 63 callback classifications passed. Windows
+cross-Clippy passed in both configurations before the area test move.
+Native Windows execution remains a separate CI check.
+
+Live gameplay, AI, LAN, editor, campaign reopen and iced passed. The
+iced run covered 70 milestones on 26 forms with 90 clicks, including
+the selection that timed out on the first Batch 13 attempt. Compared
+with the successful Batch 13 run, 44 of 70 iced and 14 of 26 editor
+frames were byte identical. The editor replay matched 9,358 lines.
+All 106 simulation and three effect digests with references matched
+for seed 2. Four streams lacked references.
+
+## Earlier interface migration
+
 The leftover C interface of the all-Rust game (main e0ed109bb): `#[no_mangle]` exports no C++ calls any more, extern
 blocks importing our own crates' symbols, `repr(C)` records and objects reached by address. Shared rules: the round's
 brief (phases 1 and 2 this round; the object model is phase 3). One section per lane.
