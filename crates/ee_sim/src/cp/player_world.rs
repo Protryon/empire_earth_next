@@ -73,7 +73,7 @@ enum UnitRead {
     NotFound,
     Class(u64),
     Group(u64),
-    Obsolete(Option<crate::ids::TechTreeId>, i32),
+    Obsolete(Option<crate::ids::TechNodeId>),
 }
 
 /// The operation `op` in Rust (`None`: EEPlayer.cpp's `ee_cp_player_host`).
@@ -91,23 +91,19 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
     };
     Some(match op {
         EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
-        EE_CP_PLAYER_NODE_OBSOLETE => {
-            // the original called through a null node when the tree has none (never in play)
-            let node = crate::tech::tree_objects::tree_get(tree() as usize, v[0] as i32).expect("the tree's node");
-            b(crate::tech::tree_objects::is_obsolete(node))
-        }
         EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
             me as usize,
             crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,
         )),
-        EE_CP_PLAYER_RESET_SOL => {
-            let t = tree() as usize;
-            let epoch = crate::tech::tree_objects::with_tree_mut(t, |tf| tf.mCurrentEpoch);
-            if let Some(node) = crate::tech::tree_objects::tree_get(t, epoch) {
-                crate::tech::tree_objects::with_node_mut(node, |n| n.mCurrentSOL = 0);
+        EE_CP_PLAYER_RESET_SOL => crate::cp::cp_world_mut(|w| {
+            let tree = w.player_by_handle(me).and_then(|p| p.objects.mTechnologies).expect("the player's tree");
+            let tech = w.tech_mut();
+            let epoch = tech.tree_fields(tree).mCurrentEpoch;
+            if let Some(node) = tech.tree_get(tree, epoch) {
+                tech.fields_mut(node).mCurrentSOL = 0;
             }
             0
-        }
+        }),
         super::place_world::EE_CP_CENTER_EFFECT_RADIUS => {
             io.f[0] = (crate::host::game().ee_screens_ae_radius)(b_ as usize);
             0
@@ -165,9 +161,18 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
         | EE_CP_PLAYER_GROUP_REMOVE
         | EE_CP_CENTER_EFFECT_COUNT
         | EE_CP_CENTER_EFFECT_AT
+        | EE_CP_PLAYER_NODE_OBSOLETE
         | EE_CP_PLAYER_UNIT_OBSOLETE => {
             // Single World read for all unit-handle ops; released before any follow-up call.
             let snap = crate::cp::cp_world(|w| {
+                if op == EE_CP_PLAYER_NODE_OBSOLETE {
+                    let node = w
+                        .player_by_handle(me)
+                        .and_then(|p| p.objects.mTechnologies)
+                        .and_then(|t| w.tech().tree_get(t, v0))
+                        .expect("the tree's node");
+                    return UnitRead::Obsolete(Some(node));
+                }
                 let u = w.units().get_by_handle(a);
                 let class = || u.and_then(|u| u.unit.mUnitClass).and_then(|id| w.class(id));
                 let stats = || u.and_then(|u| w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
@@ -204,7 +209,9 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                     EE_CP_PLAYER_UNIT_OBSOLETE => {
                         let owner = u.and_then(|u| u.rts.mPlayer).and_then(|id| w.player(id));
                         match (owner, class()) {
-                            (Some(p), Some(c)) => UnitRead::Obsolete(p.objects.mTechnologies, c.fields.mTechnology),
+                            (Some(p), Some(c)) => UnitRead::Obsolete(
+                                p.objects.mTechnologies.and_then(|tree| w.tech().tree_get(tree, c.fields.mTechnology)),
+                            ),
                             _ => UnitRead::NotFound,
                         }
                     }
@@ -230,8 +237,7 @@ pub(crate) fn cpp_op(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCp
                     crate::units::group_host::ee_units_group_do(ptr_mut(group), 1, p(a));
                     0
                 }
-                (EE_CP_PLAYER_UNIT_OBSOLETE, UnitRead::Obsolete(tree, technology)) => {
-                    let node = tree.and_then(|id| crate::tech::store::tree_get(id, technology));
+                (EE_CP_PLAYER_NODE_OBSOLETE | EE_CP_PLAYER_UNIT_OBSOLETE, UnitRead::Obsolete(node)) => {
                     b(node.is_some_and(crate::tech::tree_objects::is_obsolete))
                 }
                 _ => unreachable!(),
