@@ -466,16 +466,54 @@ pub(super) fn construct_goal(spec: (u8, bool), action: i32, targets: (u64, u64),
 enum Dispatch {
     Kind(u8),
     Gather(crate::units::gather::GatherRead, crate::units::gather::Gather),
+    Location(crate::units::location::LocationRead, crate::units::location::EeUnitsLocationGoal),
 }
 
-fn resolve_dispatch(goals: &Goals, goal: crate::ids::GoalId, action: i32) -> Dispatch {
-    let Some(record) = goals.get(goal) else { return Dispatch::Kind(0) };
-    if let (GOAL_GATHER, crate::world::goal::GoalKind::Gather(g)) = (record.kind, &record.state) {
-        if let Some(read) = crate::units::gather::GatherRead::for_action(action) {
-            return Dispatch::Gather(read, *g);
+fn resolve_dispatch(record: Option<&crate::world::Goal>, action: i32) -> Dispatch {
+    let Some(record) = record else { return Dispatch::Kind(0) };
+    match (record.kind, &record.state) {
+        (GOAL_GATHER, crate::world::GoalKind::Gather(g)) => {
+            if let Some(read) = crate::units::gather::GatherRead::for_action(action) {
+                return Dispatch::Gather(read, *g);
+            }
         }
+        (GOAL_LOCATION, crate::world::GoalKind::Location(l)) => {
+            if let Some(read) = crate::units::location::LocationRead::for_action(action) {
+                return Dispatch::Location(read, *l);
+            }
+        }
+        _ => {}
     }
     Dispatch::Kind(record.kind)
+}
+
+/// A single operation resolved alongside its owner's goal link. Consume it
+/// immediately after releasing the world, before any intervening host call.
+pub(super) struct GoalCall {
+    goal: u64,
+    action: i32,
+    dispatch: Dispatch,
+}
+
+impl GoalCall {
+    pub(super) fn from_record(goal: u64, action: i32, record: Option<&crate::world::Goal>) -> Self {
+        Self { goal, action, dispatch: resolve_dispatch(record, action) }
+    }
+
+    pub(super) fn invoke(self, targets: (u64, u64)) -> i64 {
+        let Some(op) = registered() else { return 0 };
+        let host = EeUnitsGoalHost { context: EeUnitsGoalContext::default(), op };
+        self.run(targets, &mut EeUnitsGoalIo::default(), &host)
+    }
+
+    fn run(self, targets: (u64, u64), io: &mut EeUnitsGoalIo, host: &EeUnitsGoalHost) -> i64 {
+        use crate::units::rust_goal::{run_goal, OpHost};
+        match self.dispatch {
+            Dispatch::Kind(kind) => run_goal((self.action, kind), self.goal, targets, io, host),
+            Dispatch::Gather(read, g) => read.run(g, targets, io, &mut OpHost(host)),
+            Dispatch::Location(read, l) => read.run(l, targets, io, &mut OpHost(host)),
+        }
+    }
 }
 
 fn dispatch_goal(
@@ -485,14 +523,11 @@ fn dispatch_goal(
     io: &mut EeUnitsGoalIo,
     context: EeUnitsGoalContext,
 ) -> i64 {
-    let Some(f) = registered() else { return 0 };
-    let host = EeUnitsGoalHost { context, op: f };
+    let Some(op) = registered() else { return 0 };
+    let host = EeUnitsGoalHost { context, op };
     let dispatch = crate::ids::GoalId::from_raw(goal)
-        .map_or(Dispatch::Kind(0), |id| with_goals(|goals| resolve_dispatch(goals, id, action)));
-    match dispatch {
-        Dispatch::Kind(kind) => crate::units::rust_goal::run_goal((action, kind), goal, targets, io, &host),
-        Dispatch::Gather(read, g) => read.run(g, targets, io, &mut crate::units::rust_goal::OpHost(&host)),
-    }
+        .map_or(Dispatch::Kind(0), |id| with_goals(|goals| resolve_dispatch(goals.get(id), action)));
+    GoalCall { goal, action, dispatch }.run(targets, io, &host)
 }
 
 /// Runs one body of `goal` with the registered host and a default `EeUnitsGoalIo`.
@@ -627,12 +662,29 @@ mod tests {
         use crate::units::rust_goal::{EE_UNITS_GOAL_STEP, EE_UNITS_GOAL_WORK};
         let mut goals = Goals::new();
         let id = goals.alloc(GOAL_GATHER, false, 0);
-        assert!(matches!(resolve_dispatch(&goals, id, EE_UNITS_GOAL_WORK), Dispatch::Kind(GOAL_GATHER)));
+        assert!(matches!(resolve_dispatch(goals.get(id), EE_UNITS_GOAL_WORK), Dispatch::Kind(GOAL_GATHER)));
         goals.set_kind_state(id.to_raw(), crate::world::goal::GoalKind::Gather(Gather::empty()));
-        assert!(matches!(resolve_dispatch(&goals, id, EE_UNITS_GOAL_WORK), Dispatch::Gather(GatherRead::Work, _)));
-        assert!(matches!(resolve_dispatch(&goals, id, EE_UNITS_GOAL_STEP), Dispatch::Kind(GOAL_GATHER)));
+        assert!(matches!(resolve_dispatch(goals.get(id), EE_UNITS_GOAL_WORK), Dispatch::Gather(GatherRead::Work, _)));
+        assert!(matches!(resolve_dispatch(goals.get(id), EE_UNITS_GOAL_STEP), Dispatch::Kind(GOAL_GATHER)));
         goals.remove(id).unwrap();
-        assert!(matches!(resolve_dispatch(&goals, id, EE_UNITS_GOAL_WORK), Dispatch::Kind(0)));
+        assert!(matches!(resolve_dispatch(goals.get(id), EE_UNITS_GOAL_WORK), Dispatch::Kind(0)));
+    }
+
+    #[test]
+    fn location_dispatch_reads_the_point_but_leaves_codec_lookups_live() {
+        use crate::units::location::{EeUnitsLocationGoal, LocationRead};
+        use crate::units::rust_goal::{EE_UNITS_GOAL_DESTINATION, EE_UNITS_GOAL_LOAD, EE_UNITS_GOAL_SAVE};
+        let mut goals = Goals::new();
+        let id = goals.alloc(GOAL_LOCATION, true, 0);
+        let location = EeUnitsLocationGoal { location: [2.0, 3.0, 4.0], ..Default::default() };
+        goals.set_kind_state(id.to_raw(), crate::world::GoalKind::Location(location));
+        assert!(matches!(
+            resolve_dispatch(goals.get(id), EE_UNITS_GOAL_DESTINATION),
+            Dispatch::Location(LocationRead::Destination, point) if point == location
+        ));
+        for action in [EE_UNITS_GOAL_SAVE, EE_UNITS_GOAL_LOAD] {
+            assert!(matches!(resolve_dispatch(goals.get(id), action), Dispatch::Kind(GOAL_LOCATION)));
+        }
     }
 
     #[test]

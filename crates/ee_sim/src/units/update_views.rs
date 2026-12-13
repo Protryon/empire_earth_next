@@ -56,16 +56,38 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
     }
     // Resolve the unit's own class with it. The host class can differ.
     // Only fetch a goal for the read that needs it, in the same world.
-    let (u, class, goal_kind) = crate::units::rec::with_unit_view(t, unit, |w, u| {
+    enum Read {
+        Kind(i64),
+        PathAttempts(i32, crate::units::goal_obj::GoalCall),
+    }
+    let (u, class, goal_read) = crate::units::rec::with_unit_view(t, unit, |w, u| {
         if !u.is_complex() {
             return None;
         }
         let class = u.class_in(w)?;
-        let goal_kind = (code == EE_UNITS_UPD_R_GOAL_KIND).then(|| u.goal_in(w).map_or(-1, |g| i64::from(g.0)));
-        Some((u, class, goal_kind))
+        let read = match code {
+            EE_UNITS_UPD_R_GOAL_KIND => Some(Read::Kind(u.goal_in(w).map_or(-1, |g| i64::from(g.0)))),
+            EE_UNITS_ACT_R_PATH_ATTEMPTS_EXCEEDED => {
+                let goal = u.goal_handle();
+                let record = w.goals().get_raw(goal);
+                let call = crate::units::goal_obj::GoalCall::from_record(
+                    goal,
+                    crate::units::rust_goal::EE_UNITS_GOAL_MAX_PATH_ATTEMPTS,
+                    record,
+                );
+                Some(Read::PathAttempts(record.map_or(0, |g| g.path_attempts), call))
+            }
+            _ => None,
+        };
+        Some((u, class, read))
     })??;
-    if let Some(kind) = goal_kind {
-        return Some(kind);
+    match goal_read {
+        Some(Read::Kind(kind)) => return Some(kind),
+        Some(Read::PathAttempts(attempts, call)) => {
+            let max = call.invoke((0, 0));
+            return Some(b(attempts as u32 > max as i32 as u32));
+        }
+        None => {}
     }
     let host_class = class_view(t, class_handle);
     let hf = || host_class.map(|h| &h.unit_class().fields);
@@ -80,14 +102,6 @@ pub fn view_read(t: &WorldRead, unit: u64, class_handle: u64, code: i32) -> Opti
         EE_UNITS_UPD_R_ANIMAL_ON_MAP => b(crate::cp::herd_world::game::ee_cp_is_animal_on_map(unit)),
         // theUnit->GetPosition(): the complex unit's location's z
         EE_UNITS_UPD_R_POSITION_Z => bits(crate::units::unit_geom::position(&u)[2]),
-        // (unsigned long)mGoalState->mPathAttempts > (unsigned long)mGoalState->GetMaxPathAttempts()
-        EE_UNITS_ACT_R_PATH_ATTEMPTS_EXCEEDED => {
-            let goal = u.goal_handle();
-            let attempts = crate::units::goal_obj::goal_path_attempts(goal);
-            let max =
-                crate::units::goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_MAX_PATH_ATTEMPTS, (0, 0));
-            b(attempts as u32 > max as i32 as u32)
-        }
         EE_UNITS_UPD_R_REGENERATES => match stats() {
             Some(s) => b(s.mRegeneration > 0),
             None => 0,
