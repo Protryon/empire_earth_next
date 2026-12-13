@@ -1,5 +1,52 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Ninth burndown checkpoint
+
+At `5447f21cb`, Linux reported **196 distinct unsafe locations in 99 files**.
+This batch removed 60 locations, including 35 in screens. Another 18 files
+reached zero. The reduction since winit is 1,170 locations (85.7%).
+See the [per-file inventory](ee-game-unsafe-by-file.csv).
+
+| Measure | Winit | Batch 8 | Batch 9 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 280 | 212 |
+| Distinct compiler locations | 1,366 | 256 | 196 |
+| Locations in `screens/` | 1,055 | 103 | 68 |
+| Compiler reports | 3,154 | 281 | 196 |
+| Global World access sites | 262 | 241 | 240 |
+
+The source census counted 177 blocks, 25 functions, five implementations
+and five other matches. There were 110 `repr(C)` declarations and
+3,292 textual unsafe occurrences across the workspace.
+
+### What changed
+
+- HUD controls and command groups reject stale keys after replacement.
+  The music worker owns playback state and releases failed samples before
+  retrying. Camera commands and lobby answers carry typed values.
+- Network transfers own their bytes and borrow file buffers. Session
+  messages copy checked fields. Simulation scratch lists use generation
+  checks so late writes cannot alter a replacement list.
+- The loopback test retries occupied or restricted port pairs and reports
+  the native error. Batch 6 reported a generic failure, so port contention
+  remains a hypothesis. Batches 7 and 8 passed CI before this test change.
+
+### Verification of the ninth batch
+
+Linux passed 7,455 tests with eight ignored, strict Clippy, formatting,
+the source ratchet, and classification of 69 callbacks. Neither binary
+reported unsafe locations. Windows cross-Clippy passed for seven crates
+in both configurations with the Lua override. Native Windows CI is pending.
+
+The editor replay matched 9,358 lines. Seed 2 matched all 106 simulation
+and three effects digests with references. Four streams lack references.
+The live editor, campaign reopen, gameplay, AI and LAN checks passed.
+The intermittent Batch 5 LAN crash remains unresolved. The iced tour
+passed 70 milestones across 26 forms with 90 clicks. Compared with Batch 8,
+13 of 26 editor frames and 44 of 70 iced frames matched byte for byte.
+Nine more iced frames differed by at most one intensity level. Other
+frame differences still need visual review.
+
 ## Eighth burndown checkpoint
 
 At `95099ab12`, the compiler reported **256 distinct unsafe locations
