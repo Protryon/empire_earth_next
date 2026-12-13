@@ -195,9 +195,7 @@ pub(crate) fn area_capture(
     radius: f32,
     friendly: bool,
 ) {
-    if !crate::app::capture_record::active() {
-        return;
-    }
+    let Some(mut r) = crate::app::capture_record::Record::begin(u32::from_le_bytes(*b"CBAD")) else { return };
     let (victims, attacker_id, target_id) = read_world(|w| {
         let victims: Vec<_> = victim_handles
             .iter()
@@ -210,7 +208,6 @@ pub(crate) fn area_capture(
         let target = UnitView::from_world_handle(w, other).filter(|u| u.complex_unit_handle_in(w) != 0);
         (victims, attacker.id(), target.map_or(-1, |u| u.id() as i32))
     });
-    let mut r = crate::app::capture_record::Record::new(u32::from_le_bytes(*b"CBAD"));
     r.i32(attacker_id as i32);
     r.i32(tile[0]);
     r.i32(tile[1]);
@@ -243,10 +240,7 @@ fn x_action(func: u32, unit: u64, target: u64, before: u32) {
 
 /// TEST ONLY: a record of `tag` from two byte slices (`EECombatCapture`'s and the formulas' records).
 pub(crate) fn capture_bytes(tag: u32, first: &[u8], second: &[u8]) {
-    if !crate::app::capture_record::active() {
-        return;
-    }
-    let mut r = crate::app::capture_record::Record::new(tag);
+    let Some(mut r) = crate::app::capture_record::Record::begin(tag) else { return };
     r.bytes(first);
     r.bytes(second);
     r.commit();

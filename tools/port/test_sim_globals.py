@@ -19,6 +19,12 @@ def rows(text, **extra):
 
 
 class CensusTests(unittest.TestCase):
+    def test_legacy_combat_folders_hold_mutable_batches(self):
+        sites = rows('', **{'combat/capture_fold.rs': 'static FOLDERS: [Folder; 6] = init();'})
+        prod = sim['summarize'](sites)['production']
+        self.assertEqual(prod['mutable'], 1)
+        self.assertEqual(prod['mutex'], 1)
+
     def test_single_count_per_declaration(self):
         sites = rows("""
             pub(crate) static ONE
