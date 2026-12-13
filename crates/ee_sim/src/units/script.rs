@@ -372,17 +372,10 @@ pub fn action_kind(action: u64) -> Option<u32> {
     crate::world::game_hooks::with_world(|w| action_kind_in(&w.scripts, action))
 }
 
-/// The trigger `index` of an action as the AI step reads it.
-pub fn trigger_view(action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>)> {
-    if action == 0 {
-        return None;
-    }
-    crate::world::game_hooks::with_world(|w| trigger_in(&w.scripts, action, index))
-}
-
 /// Copy just one trigger. Evaluating its conditions can run arbitrary game code,
 /// so the next trigger must be looked up again after those callbacks.
-pub(super) fn trigger_in(scripts: &Scripts, action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>)> {
+pub fn trigger_view(world: &crate::World, action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>)> {
+    let scripts = &world.scripts;
     let (name, id) = scripts.by_action.get(&action)?;
     let a = scripts.by_name.get(name)?.actions.get(id)?;
     let t = a.triggers.get(index as usize)?;
@@ -569,9 +562,11 @@ mod tests {
         assert_eq!(get_script(b"cached test script", &mut Files(vec![])), h);
         let idle = find_action(h, 5000);
         assert_eq!(action_kind(idle), Some(5000));
-        let (view, ids) = trigger_view(idle, 0).unwrap();
-        assert_eq!((view.true_action, view.any_of, ids.len()), (idle, 1, 1));
-        assert!(trigger_view(idle, 1).is_none());
+        crate::world::game_hooks::with_world(|world| {
+            let (view, ids) = trigger_view(world, idle, 0).unwrap();
+            assert_eq!((view.true_action, view.any_of, ids.len()), (idle, 1, 1));
+            assert!(trigger_view(world, idle, 1).is_none());
+        });
         assert_eq!(find_action(h, 1), 0);
         // a missing file: only the idle action
         let empty = get_script(b"no such script", &mut Files(vec![]));
