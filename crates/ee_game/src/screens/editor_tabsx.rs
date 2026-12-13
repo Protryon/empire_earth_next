@@ -637,13 +637,10 @@ mod sys {
 #[cfg(not(test))]
 fn sempx_record(op: u32, i: &[i32; 4]) -> Option<i32> {
     let ui = || crate::screens::ui_objects::ui().expect("gUserInterface");
-    // SAFETY: the live UI object's record.
-    unsafe {
-        match op {
-            EE_SCREENS_SEMPX_SEED_SET => (*ui()).mRandomSeed = i[0] as u32,
-            EE_SCREENS_SEMPX_SEED => return Some((*ui()).mRandomSeed as i32),
-            _ => return None,
-        }
+    match op {
+        EE_SCREENS_SEMPX_SEED_SET => ui().set_seed(i[0] as u32),
+        EE_SCREENS_SEMPX_SEED => return Some(ui().seed() as i32),
+        _ => return None,
     }
     Some(0)
 }
@@ -771,14 +768,7 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 
             }
             // pass the UIEvent* itself through so `see_viewport` extracts its typed payload
             EE_SCREENS_SEEX_EVENT_RUST => out(i, p[0]),
-            EE_SCREENS_SEEX_POST_EVENT => match crate::screens::ui_objects::ui() {
-                Some(ui) => crate::screens::ui_objects_ffi::ee_screens_ui_post_event(
-                    ui,
-                    p[0] as *mut c_void,
-                    core::ptr::null_mut(),
-                ) as i32,
-                None => 0,
-            },
+            EE_SCREENS_SEEX_POST_EVENT => crate::screens::ui_objects::ui_post_event(p[0] as *mut c_void),
             EE_SCREENS_SEEX_NEW_QUICK_SAVE => {
                 use crate::screens::editor_whole::EE_SCREENS_SEW_QUICK_SAVE;
                 let args = [0i32; 4];

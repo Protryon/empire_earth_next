@@ -156,8 +156,7 @@ fn map(w: P) -> P {
 /// `gUserInterface->mRandomSeed = seed` (no interface: nothing to seed).
 pub(super) fn set_ui_seed(seed: i32) {
     if let Some(ui) = crate::screens::ui_objects::ui() {
-        super::records::at_head_mut::<crate::screens::ui_objects::EeScreensUserInterfaceFields>(ui as P, 0)
-            .mRandomSeed = seed as u32;
+        ui.set_seed(seed as u32);
     }
 }
 
@@ -776,7 +775,7 @@ pub(crate) fn apply_engines(w: P) {
     if load_type != 1 && load_type != 3 && load_type != 4 {
         return;
     }
-    let seed = super::records::user_interface().mRandomSeed as u64;
+    let seed = super::records::user_interface().seed() as u64;
     let opt = crate::gamecpp::records::world_options_ptr(w);
     for i in 1..num_players(w) {
         let pl = player(w, i);

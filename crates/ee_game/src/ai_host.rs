@@ -133,7 +133,7 @@ pub fn ee_ai_next_host(op: i32, me: u64, args: [i64; 3], _out: u64) -> i64 {
                 );
                 0
             }
-            EE_AI_NEXT_HOST_GAME_SEED => crate::gamecpp::records::user_interface().mRandomSeed as i64,
+            EE_AI_NEXT_HOST_GAME_SEED => crate::gamecpp::records::user_interface().seed() as i64,
             EE_AI_NEXT_HOST_PENDING_EPOCH => ee_sim::cp::player_game::ee_cp_pl_pending_epoch(me as u64) as i64,
             EE_AI_NEXT_HOST_RC_COUNT => (*crate::gamecpp::records::cp_fields(me as usize)).lists().centers.len() as i64,
             EE_AI_NEXT_HOST_RESOURCE_USERS => crate::gamecpp::world::ee_gamecpp_world_resource_users(

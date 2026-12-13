@@ -10,7 +10,7 @@ use core::ffi::c_void;
 
 use crate::screens::game_cpp::EeScreensShimText;
 use crate::screens::hud_direct::{wide_bytes, BoxCallHead, FormCallHead};
-use crate::screens::scratch::EeScreensScratch as S;
+use crate::screens::scratch::WideSlot as S;
 
 /// A shim's text (its bytes as handed over).
 fn text(t: EeScreensShimText<'_>) -> &[u8] {
@@ -76,27 +76,14 @@ pub(crate) fn cur_pick(ctx: usize, flags: u32) {
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
 
 // Find campaign and scenario maps in the save resources or on the data path.
-/// A plain scratch slot (`&EEScratch<T>(slot)`, zeros until written).
-fn scratch<'a, T>(s: S) -> &'a mut T {
-    // SAFETY: the slot's storage, sized and aligned for `T`, a plain type; the UI thread's
-    unsafe {
-        &mut *(crate::screens::scratch::ee_screens_scratch(
-            s,
-            core::mem::size_of::<T>(),
-            core::mem::align_of::<T>(),
-            None,
-        ) as *mut T)
-    }
-}
+use crate::screens::scratch::values::MB_FILE;
 fn mb_directory() -> *mut ee_base::fs::spec::EeFsSpec {
-    crate::screens::fs_direct::spec_slot(S::kScratchMBDirectory)
+    crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchMBDirectory)
 }
 /// `EEOpenSaveGameFile(name, "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
 fn open_save_game_file(name: &[u8]) -> i64 {
-    use crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file;
     let t = EeScreensShimText::of;
-    // SAFETY: the texts for the call; the slot holds the found spec
-    unsafe { ee_screenscpp_open_save_game_file(t(name), t(b""), scratch::<usize>(S::kScratchMBFile)) as i64 }
+    crate::screens::ui15a_direct::open_into(t(name), t(b""), &MB_FILE)
 }
 /// The directory spec reset to `FSFileSpec()`, its volume and directory the startup path's.
 pub(crate) fn mb_directory_reset() {
@@ -117,15 +104,17 @@ fn path_find(path: usize, name: &[u8]) -> i64 {
     use ee_base::fs::spec::EeFsString;
     let name = ee_base::plat_ui::font::c_terminated(name);
     let mut n = EeFsString::blank();
+    let mut file = MB_FILE.get() as *mut ee_base::fs::spec::EeFsSpec;
     // SAFETY: a live FSPath (the counted head, then its Rust path); a record to initialise, a C string; the slot
     unsafe {
         ee_base::ustring::ee_ustring_init_text(n.us(), name.as_ptr().cast::<core::ffi::c_char>());
         let r = ee_base::fs::path_obj::ee_fs_path_find_file(
             ee_render::ge::cppobj::counted::<ee_base::fs::path_obj::EeFsPath>(path),
             &n,
-            scratch::<*mut ee_base::fs::spec::EeFsSpec>(S::kScratchMBFile),
+            &mut file,
             core::ptr::null_mut(),
         );
+        MB_FILE.set(file as usize);
         n.free();
         r as i64
     }
@@ -144,7 +133,7 @@ pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackd
         found = path_find(path, name) == 0;
         obj_direct::ref_release(path);
     }
-    let file = *scratch::<*mut ee_base::fs::spec::EeFsSpec>(S::kScratchMBFile) as usize;
+    let file = MB_FILE.get();
     let picture = if found {
         ee_base::fs::spec::read_spec_bytes(file)
             .and_then(|(_, bytes)| crate::iced_ui::scenario_intro::decode_backdrop_bytes(&bytes))
@@ -158,7 +147,7 @@ pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackd
 }
 /// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchMBFile))`.
 pub(crate) fn mb_file_delete() {
-    crate::screens::fs_direct::spec_delete(*scratch::<usize>(S::kScratchMBFile));
+    crate::screens::fs_direct::spec_delete(MB_FILE.take());
 }
 
 // ---- the platform: the C runtime's locale, the FPU, the game window, the mixer's mute, the mouse's lock

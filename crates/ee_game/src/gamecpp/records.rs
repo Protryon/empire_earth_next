@@ -610,8 +610,8 @@ pub fn ui_manager<'a>() -> &'a mut crate::screens::ui_objects::EeScreensUiManage
 }
 
 /// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).
-pub fn user_interface<'a>() -> &'a mut crate::screens::ui_objects::EeScreensUserInterfaceFields {
-    at_head_mut(crate::screens::ui_objects::ui().expect("gUserInterface") as P, 0)
+pub fn user_interface() -> std::sync::Arc<crate::screens::ui_objects::EeScreensUserInterfaceFields> {
+    crate::screens::ui_objects::ui().expect("gUserInterface")
 }
 
 /// `gGamePreferences`' settings (`GetSettings()`).

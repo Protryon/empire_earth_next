@@ -54,7 +54,7 @@ fn resource_strings_are_the_table_s() {
 fn wide_strings_read_and_assign_in_place() {
     let mut w = wide("hello");
     assert_eq!(unsafe { wide_bytes(&w) }, b"hello");
-    unsafe { wide_assign(&mut w, b"bye\0rest") };
+    wide_assign(&mut w, b"bye\0rest");
     assert_eq!(unsafe { wide_bytes(&w) }, b"bye");
     assert_eq!(unsafe { (*w.rec).length }, 3);
     free(&mut w);

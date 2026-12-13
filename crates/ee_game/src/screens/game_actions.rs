@@ -13,8 +13,8 @@
 //!
 //! The C++ objects (the strings, the poll, the mini map's point and the scroll's edges) stay members of the C++
 //! class, read by the host. Every world read and call is a host op, in the original's order; the decisions are here.
-//! A host op never calls back into an action, so the record is read afresh around each op and never borrowed across
-//! one.
+//! An action owns an exclusive borrow of its record for one dispatch. Each host op receives a reborrow
+//! for that call, and the next operation sees any changes the host made.
 #![allow(non_snake_case)]
 
 use core::ffi::c_void;
@@ -596,7 +596,7 @@ const CONTROL: u32 = 2;
 /// The host (`ee_screenscpp_ga`, `action_record`).
 pub trait GaHost {
     /// One op on the action `r` (`EE_SCREENS_GA_OP_*`): `p` an object, `i` and `f` its arguments and answers.
-    fn op(&mut self, op: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
+    fn op(&mut self, op: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
     /// A record message (`new EEMRecord(kind, {values})`).
     fn record(&mut self, kind: u32, values: &[EeScreensGaValue]) -> usize;
     /// The editor kinds' calls into the editor's actions (`editor_actions.rs`, `editor_whole.rs`, over their own
@@ -647,23 +647,19 @@ fn is_editor_lasso(kind: u32) -> bool {
 
 /// An action's record and the host.
 pub struct Ga<'a, H: GaHost> {
-    r: *mut EeScreensGaFields,
+    r: &'a mut EeScreensGaFields,
     h: &'a mut H,
 }
 
 impl<'a, H: GaHost> Ga<'a, H> {
-    /// # Safety
-    /// `r` is a live record (the C++ action's base) while the value is used.
-    pub unsafe fn new(r: *mut EeScreensGaFields, h: &'a mut H) -> Self {
+    pub fn new(r: &'a mut EeScreensGaFields, h: &'a mut H) -> Self {
         Ga { r, h }
     }
     fn get(&self) -> EeScreensGaFields {
-        // SAFETY: live (the constructor's contract); cloned out, no borrow kept
-        unsafe { (*self.r).clone() }
+        self.r.clone()
     }
-    fn set(&self, f: impl FnOnce(&mut EeScreensGaFields)) {
-        // SAFETY: as get; the borrow ends here, before any op
-        f(unsafe { &mut *self.r })
+    fn set(&mut self, f: impl FnOnce(&mut EeScreensGaFields)) {
+        f(self.r)
     }
     fn call(&mut self, op: u32, p: usize, args: &[i64], fl: &[f32]) -> (i64, [i64; 8], [f32; 8]) {
         let mut i = [0i64; 8];
@@ -830,10 +826,10 @@ impl<'a, H: GaHost> Ga<'a, H> {
             self.editor(EE_SCREENS_GA_E_DELETE_FILE, r.mFile as usize, 0);
             self.set(|r| r.mFile = core::ptr::null_mut());
         }
-        if let Some(paint) = unsafe { (*self.r).mPaint.take() } {
+        if let Some(paint) = self.r.mPaint.take() {
             self.h.editor_call(GaEditorCall::PaintFree(paint));
         }
-        if let Some(action) = unsafe { (*self.r).mAction.take() } {
+        if let Some(action) = self.r.mAction.take() {
             self.h.editor_call(GaEditorCall::WholeFree(action));
         }
     }
@@ -1666,7 +1662,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
 
     /// Execute a HUD click under the same locks as other queued game actions. The point comes
     /// from the event itself, so these paths never query an EEAMiniMap object's point.
-    pub(crate) fn hud_minimap(h: &'a mut H, action: crate::screens::actions::MinimapAction, matrix: [f32; 6]) {
+    pub(crate) fn hud_minimap(h: &mut H, action: crate::screens::actions::MinimapAction, matrix: [f32; 6]) {
         use crate::screens::actions::MinimapAction;
         let mut fields = EeScreensGaFields::zeroed(EE_SCREENS_GA_MINI_MAP);
         let (point, order) = match action {
@@ -1678,7 +1674,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
             }
         };
         let [x, y] = crate::screens::mini_map::apply(&matrix, [point.x, point.y]);
-        let mut ga = Ga { r: &mut fields, h };
+        let mut ga = Ga::new(&mut fields, h);
         if order {
             ga.mini_map_send(Some((x, y)));
         } else {

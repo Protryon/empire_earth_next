@@ -72,7 +72,7 @@ pub(crate) fn world_checksum(checksum_handle: P) {
     #[cfg(not(test))]
     {
         crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum_handle);
-        let seed = super::records::user_interface().mRandomSeed;
+        let seed = super::records::user_interface().seed();
         let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(checksum_handle, 0);
         super::records::ref_mut(c).add(b"EEWorld", seed);
     }
@@ -381,15 +381,14 @@ fn world_map() -> *mut c_void {
 }
 
 /// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
-pub fn ee_gamecpp_first_selected_unit(out: *mut *mut c_void) -> bool {
+pub fn ee_gamecpp_first_selected_unit(out: &mut *mut c_void) -> bool {
     let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
         .mSelectedGroup
         .raw();
     if crate::gamecpp::sim_calls::group_len(group) == 0 {
         return false;
     }
-    // SAFETY: the caller's out pointer
-    *super::records::at_head_mut(out as usize, 0) = super::group_unit(group, 0) as *mut c_void;
+    *out = super::group_unit(group, 0) as *mut c_void;
     true
 }
 

@@ -1876,17 +1876,16 @@ shims! {
     fn ib_select_these(ids: usize, count: u64) -> usize = ui15a_direct::ib_select_these;
     fn ib_send(message: usize) = ui14a_direct::ib_send;
     // EECBCivilizationFiles.cpp's (civ_file_calls.rs)
-    fn civf_load(ctx: usize, user: bool) -> i64 = civ_direct2::civf_load;
-    fn civf_name_string(ctx: usize, id: i64) = str_direct::civf_name_string;
-    fn civf_civ_clear(ctx: usize) = player_direct::civf_civ_clear;
-    fn civf_civ_points_to_max(ctx: usize) = player_direct::civf_civ_points_to_max;
-    fn civf_civ_set_points_and_max(ctx: usize, points: u64) = player_direct::civf_civ_set_points_and_max;
-    fn civf_civ_set_name(ctx: usize) = player_direct::civf_civ_set_name;
-    fn civf_civ_can_afford(ctx: usize, upgrade: u32) = player_direct::civf_civ_can_afford;
-    fn civf_cost() -> u64 = player_direct::civf_cost;
-    fn civf_civ_max_points(ctx: usize) -> u64 = player_direct::civf_civ_max_points;
-    fn civf_civ_buy(ctx: usize, upgrade: u32) = player_direct::civf_civ_buy;
-    fn civf_civ_set_points(ctx: usize) = player_direct::civf_civ_set_points;
+    fn civf_load(ctx: &mut crate::screens::civ_file_calls::CivFileContext, user: bool) -> i64 = civ_direct2::civf_load;
+    fn civf_name_string(ctx: &mut crate::screens::civ_file_calls::CivFileContext, id: i64) = str_direct::civf_name_string;
+    fn civf_civ_clear(ctx: &mut crate::screens::civ_file_calls::CivFileContext) = player_direct::civf_civ_clear;
+    fn civf_civ_points_to_max(ctx: &mut crate::screens::civ_file_calls::CivFileContext) = player_direct::civf_civ_points_to_max;
+    fn civf_civ_set_points_and_max(ctx: &mut crate::screens::civ_file_calls::CivFileContext, points: u64) = player_direct::civf_civ_set_points_and_max;
+    fn civf_civ_set_name(ctx: &mut crate::screens::civ_file_calls::CivFileContext) = player_direct::civf_civ_set_name;
+    fn civf_civ_cost(ctx: &mut crate::screens::civ_file_calls::CivFileContext, upgrade: u32) -> u32 = player_direct::civf_civ_cost;
+    fn civf_civ_max_points(ctx: &mut crate::screens::civ_file_calls::CivFileContext) -> u64 = player_direct::civf_civ_max_points;
+    fn civf_civ_buy(ctx: &mut crate::screens::civ_file_calls::CivFileContext, upgrade: u32) = player_direct::civf_civ_buy;
+    fn civf_civ_set_points(ctx: &mut crate::screens::civ_file_calls::CivFileContext) = player_direct::civf_civ_set_points;
     fn civf_can_buy() -> bool = civ_direct::civf_can_buy;
     fn civf_custom_civs() -> bool = civ_direct::civf_custom_civs;
     fn civf_scenario_game() -> bool = civ_direct::civf_scenario_game;

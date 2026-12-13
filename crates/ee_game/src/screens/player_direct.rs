@@ -3,85 +3,63 @@
 //! shim (EEUIFMGMainGroup.cpp, EEUserInterface.cpp, EECivilizationBuilder.cpp) reading or writing a plain member of
 //! a player, whose records are Rust's (ee_sim world player_fields.rs): read and written here in place.
 
-/// `ctx->mPlayer->mCivilization.SetName(ctx->mName)`: `mName = the name`, `mUnchanged = false` (`ctx` the
-/// civilization file host's context, civ_file_calls.rs).
-pub(crate) fn civf_civ_set_name(ctx: usize) {
-    let (_, civ) = civf_player(ctx);
-    // SAFETY: the context player's live civilization; the context's live name
-    unsafe {
-        let name = crate::screens::civ_file_calls::context(ctx).name.bytes().to_vec();
-        (*civ).mName.assign_bytes(&name);
-        (*civ).mUnchanged = false;
+use super::civ_file_calls::CivFileContext;
+use ee_sim::units::player_civ::EeGameCivFields;
+
+impl CivFileContext {
+    /// The host applies the file to a live player. Only borrow the civilization
+    /// for one operation, releasing it before calls that can re-enter game code.
+    fn civilization(&mut self) -> &mut EeGameCivFields {
+        assert_ne!(self.player, 0, "civilization file requires a player");
+        let civ = ee_sim::units::player_objects::civilization_of(self.player as u64);
+        // SAFETY: the application owns the player's civilization for this host
+        // operation. The borrow cannot outlive the exclusive context borrow.
+        unsafe { &mut *civ }
     }
 }
 
-/// `ctx->mPlayer` (`ctx` the `CivFileContext*`: its second word) and its civilization (`&mPlayer->mCivilization`).
-fn civf_player(ctx: usize) -> (u64, *mut ee_sim::units::player_civ::EeGameCivFields) {
-    // SAFETY: the civilization file host's live context, its second word the player pointer
-    let player = unsafe { *(ctx as *const usize).add(1) } as u64;
-    (player, ee_sim::units::player_objects::civilization_of(player))
+pub(crate) fn civf_civ_set_name(ctx: &mut CivFileContext) {
+    let name = crate::gamecpp::wstr::bytes(ctx.name.0);
+    let civ = ctx.civilization();
+    civ.mName.assign_bytes(&name);
+    civ.mUnchanged = false;
 }
 
-// The civilization file host's civilization calls (player/tech round 12: were EECivilizationBuilder.cpp's shims
-// over the context player's `mCivilization`, whose record is Rust's)
-
-/// `ee_civ_upgrades_clear(&mPurchasedUpgrades)`
-pub(crate) fn civf_civ_clear(ctx: usize) {
-    let (_, civ) = civf_player(ctx);
-    // SAFETY: the context player's live civilization
-    unsafe { ee_sim::units::player_civ::ee_civ_upgrades_clear(&mut (*civ).mPurchasedUpgrades) };
+pub(crate) fn civf_civ_clear(ctx: &mut CivFileContext) {
+    ctx.civilization().mPurchasedUpgrades.clear();
 }
 
-/// `mAvailablePoints = mMaxPoints`
-pub(crate) fn civf_civ_points_to_max(ctx: usize) {
-    let (_, civ) = civf_player(ctx);
-    // SAFETY: as above
-    unsafe { (*civ).mAvailablePoints = (*civ).mMaxPoints };
+pub(crate) fn civf_civ_points_to_max(ctx: &mut CivFileContext) {
+    let civ = ctx.civilization();
+    civ.mAvailablePoints = civ.mMaxPoints;
 }
 
-/// `SetPointsAndMax(points)`
-pub(crate) fn civf_civ_set_points_and_max(ctx: usize, points: u64) {
-    let (_, civ) = civf_player(ctx);
-    // SAFETY: as above
-    unsafe {
-        (*civ).mMaxPoints = points as _;
-        (*civ).mAvailablePoints = points as _;
-    }
+pub(crate) fn civf_civ_set_points_and_max(ctx: &mut CivFileContext, points: u64) {
+    let civ = ctx.civilization();
+    civ.mMaxPoints = points as u32;
+    civ.mAvailablePoints = points as u32;
 }
 
-/// `SetPoints(0)`
-pub(crate) fn civf_civ_set_points(ctx: usize) {
-    let (_, civ) = civf_player(ctx);
-    // SAFETY: as above
-    unsafe { (*civ).mAvailablePoints = 0 };
+pub(crate) fn civf_civ_set_points(ctx: &mut CivFileContext) {
+    ctx.civilization().mAvailablePoints = 0;
 }
 
-/// `GetMaxPoints()`
-pub(crate) fn civf_civ_max_points(ctx: usize) -> u64 {
-    let (_, civ) = civf_player(ctx);
-    // SAFETY: as above
-    unsafe { (*civ).mMaxPoints as u64 }
+pub(crate) fn civf_civ_max_points(ctx: &mut CivFileContext) -> u64 {
+    u64::from(ctx.civilization().mMaxPoints)
 }
 
-/// the last `civf_civ_can_afford`'s cost (`civf_cost`)
-static CIVF_COST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// `ee_gamecpp_civ_can_afford(civilization, upgrade, &cost)`, the cost kept for [`civf_cost`]
-pub(crate) fn civf_civ_can_afford(ctx: usize, upgrade: u32) {
-    let (_, civ) = civf_player(ctx);
-    let mut cost: u32 = CIVF_COST.load(std::sync::atomic::Ordering::Relaxed) as _;
+/// CanAfford always writes the cost, even for a free buy that exceeds the budget.
+pub(crate) fn civf_civ_cost(ctx: &mut CivFileContext, upgrade: u32) -> u32 {
+    let mut cost = 0;
+    let civ = core::ptr::from_mut(ctx.civilization());
     crate::civilization::ee_gamecpp_civ_can_afford(civ.cast(), upgrade, &mut cost);
-    CIVF_COST.store(cost as u64, std::sync::atomic::Ordering::Relaxed);
+    cost
 }
 
-pub(crate) fn civf_cost() -> u64 {
-    CIVF_COST.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// `ee_gamecpp_civ_buy(civilization, upgrade, mPlayerID, true)`
-pub(crate) fn civf_civ_buy(ctx: usize, upgrade: u32) {
-    let (player, civ) = civf_player(ctx);
-    // SAFETY: the context's live player
+pub(crate) fn civf_civ_buy(ctx: &mut CivFileContext, upgrade: u32) {
+    let player = ctx.player as u64;
+    let civ = core::ptr::from_mut(ctx.civilization());
+    // SAFETY: the same live player's distinct RTS record. Copy the ID before buying.
     let id = unsafe { (*ee_sim::world::player_fields::rts_of(player)).mPlayerID };
     crate::civilization::ee_gamecpp_civ_buy(civ.cast(), upgrade, id as i32, true);
 }

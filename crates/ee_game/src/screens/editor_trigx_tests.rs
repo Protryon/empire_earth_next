@@ -37,7 +37,6 @@ const FINDS: &[u32] = &[
 const TEXTS: &[u32] = &[
     EE_SCREENS_TRGX_R_TRIGGER_NAME,
     EE_SCREENS_TRGX_R_TRIGGER_DESCRIPTION,
-    EE_SCREENS_SEETX_KEPT_TEXT,
     EE_SCREENS_SEETX_EFFECT_TEXT + 3,
     EE_SCREENS_SEETX_OBJECT_NAME,
     EE_SCREENS_SEETX_TRIGGER_NAME,
@@ -50,7 +49,6 @@ const TEXTS: &[u32] = &[
 /// The statements that take a text (p1's i0 bytes; p0's for those on no object).
 const PUTS: &[u32] = &[
     EE_SCREENS_TRGX_R_SET_TRIGGER_TEXT,
-    EE_SCREENS_SEETX_FORMAT_NUMBER,
     EE_SCREENS_SEOBX_SET_NAME,
     EE_SCREENS_SETRX_SET_NAME,
     EE_SCREENS_SETRX_SET_TEXT,
@@ -58,6 +56,8 @@ const PUTS: &[u32] = &[
     EE_SCREENS_SEARX_SET_TEXT,
     EE_SCREENS_SEETX_SET_CONDITION_TEXT + 2,
 ];
+
+const PLAYER_LABEL: i32 = 20000;
 
 struct Fake {
     answers: HashMap<u32, i32>,
@@ -105,7 +105,11 @@ impl Fake {
             if op == EE_SCREENS_TRGX_R_STRING && answer == Some(-1) {
                 return -1;
             }
-            let t = if op == EE_SCREENS_TRGX_R_STRING { format!("s{}", i[0]) } else { format!("t{op}") };
+            let t = match (op, i[0]) {
+                (EE_SCREENS_TRGX_R_STRING, PLAYER_LABEL) => "Player %02lu %%\0ignored".to_owned(),
+                (EE_SCREENS_TRGX_R_STRING, id) => format!("s{id}"),
+                _ => format!("t{op}"),
+            };
             let n = t.len().min(i[3].max(0) as usize);
             // SAFETY: the buffer of i3 bytes
             unsafe { core::ptr::copy_nonoverlapping(t.as_ptr(), p[2] as *mut u8, n) };
@@ -393,22 +397,21 @@ fn calamity_and_graphic_reads() {
 }
 
 #[test]
-fn a_format_goes_through_the_kept_text() {
-    let mut buf = [0u8; 32];
+fn player_label_formats_the_localized_number_and_reports_its_full_length() {
+    let mut buf = [0u8; 10];
     let (r, fake) = with(&[], |x| {
         seet(
             x,
             false,
             EE_SCREENS_SEET_OP_FORMAT_NUMBER,
             [0, 0, buf.as_mut_ptr() as usize],
-            &mut [0, 32, 20000, 7],
+            &mut [0, buf.len() as i32, PLAYER_LABEL, 7],
             &mut [0.0; 4],
         )
     });
-    assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_STRING, EE_SCREENS_SEETX_FORMAT_NUMBER, EE_SCREENS_SEETX_KEPT_TEXT]);
-    assert_eq!(fake.seen[1].text, b"s20000");
-    assert_eq!(fake.seen[1].i[1], 7);
-    assert_eq!(r, Some(3));
+    assert_eq!(fake.ops(), [EE_SCREENS_TRGX_R_STRING]);
+    assert_eq!(r, Some(11));
+    assert_eq!(&buf, b"Player 07 ");
 }
 
 // ---- the object screen

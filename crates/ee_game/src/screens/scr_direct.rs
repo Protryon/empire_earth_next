@@ -106,7 +106,7 @@ use crate::screens::dialog::{EE_SCREENS_DIALOG_MESSAGE, EE_SCREENS_DIALOG_QUESTI
 use crate::screens::question_answers_ffi::{
     answer, EE_SCREENS_QA_BOOT, EE_SCREENS_QA_CE_NO, EE_SCREENS_QA_CE_YES, EE_SCREENS_QA_GO_YES, EE_SCREENS_QA_SAVE_YES,
 };
-use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch as S};
+use crate::screens::scratch::{values as slots, WideSlot as S};
 
 /// `manager->DisplayQuestion(text, true, data, yes, no)`.
 fn question(t: &[u8], data: *mut c_void, yes: Option<Callback>, no: Option<Callback>) {
@@ -123,15 +123,6 @@ fn scratch_text(slot: S) -> Vec<u8> {
     let mut v = Vec::new();
     crate::screens::str_direct::out_wide(EeScreensShimOut::of(&mut v), crate::screens::str_direct::scratch(slot));
     v
-}
-
-/// The plain pointer of the scratch slot `slot`.
-fn scratch_ptr(slot: S) -> *mut c_void {
-    // SAFETY: a plain slot, sized and aligned for a pointer (zeros until written)
-    unsafe {
-        *(ee_screens_scratch(slot, core::mem::size_of::<usize>(), core::mem::align_of::<usize>(), None)
-            as *const *mut c_void)
-    }
 }
 
 /// The custom campaign form's no-campaigns message, closed.
@@ -208,13 +199,13 @@ pub(crate) fn cem_differs_show() {
 
 /// The save's overwrite question: its yes the answer `post`, its no the save dropped.
 pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
-    let save = scratch_ptr(S::kScratchSaveObject);
+    let save = slots::SAVE_OBJECT.get() as *mut c_void;
     question(text(t), save, answer(EE_SCREENS_QA_SAVE_YES, post), Some(drop_save))
 }
 
 /// The lobby's boot question on the slot copy.
 pub(crate) fn tp_le_boot_question(t: EeScreensShimText) {
-    let copy = scratch_ptr(S::kScratchLobbyBoot);
+    let copy = slots::LOBBY_BOOT.get() as *mut c_void;
     question(text(t), copy, answer(EE_SCREENS_QA_BOOT, 0), answer(EE_SCREENS_QA_BOOT, 1))
 }
 

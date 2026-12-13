@@ -1,18 +1,12 @@
-//! `extern "C"` for the game's actions whole in Rust (`game_actions.rs`): the calls of `EEARust` (`ee/EEARust.h`),
-//! its constructor, destructor and run, and its users' (the click's execute and selection, the lasso's selection, the
-//! build placements, the calamity's cast and check, the camera's targets, the edge scroll's update, the improvement's
-//! begin). The host is `ee_screenscpp_ga` (`Actions/EEARust.cpp`); records are gamecpp mrecord.rs's.
+//! Game and editor entry points for the actions in `game_actions.rs`. Each call borrows the action
+//! record through dispatch. The remaining native host cases use the original object and argument layout.
 
 use core::ffi::c_void;
 
 use crate::screens::game_actions::{EeScreensGaFields, EeScreensGaValue, Ga, GaEditorCall, GaHost};
 use crate::screens::game_actions_host::{ee_screens_gah_run, GaCpp};
 
-// (the record's editor parts are pointers to Rust boxes C++ never looks into)
-/// cbindgen:ignore
-#[allow(improper_ctypes)]
 mod sys {
-
     pub(crate) use crate::gamecpp::game_actions_cpp_host::ga as ee_screenscpp_ga;
     pub(crate) use crate::gamecpp::persist_save::ee_gamecpp_ps_load_saved_game_file;
     pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_client_reset_fast;
@@ -34,7 +28,7 @@ struct Host;
 struct Cpp;
 
 impl GaCpp for Cpp {
-    fn cpp(&mut self, key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+    fn cpp(&mut self, key: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         if let Some(answer) = record_case(key, p, i, f) {
             return answer;
         }
@@ -45,7 +39,11 @@ impl GaCpp for Cpp {
         if let Some(v) = direct_case(key, r, p, i, f) {
             return v;
         }
-        unsafe { sys::ee_screenscpp_ga(key, r.cast(), p as *mut c_void, i.as_mut_ptr(), f.as_mut_ptr()) }
+        // SAFETY: both argument arrays live through the call. Cases that access the enclosing
+        // action receive its embedded fields. The standalone minimap path supplies its own point.
+        unsafe {
+            sys::ee_screenscpp_ga(key, core::ptr::from_mut(r).cast(), p as *mut c_void, i.as_mut_ptr(), f.as_mut_ptr())
+        }
     }
 }
 
@@ -465,7 +463,7 @@ fn tech(key: u32, i: &[i64; 8]) -> Option<i64> {
 }
 
 impl GaHost for Host {
-    fn op(&mut self, op: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+    fn op(&mut self, op: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         ee_screens_gah_run(&mut Cpp, op, r, p, i, f)
     }
     fn record(&mut self, kind: u32, values: &[EeScreensGaValue]) -> usize {
@@ -500,22 +498,6 @@ impl GaHost for Host {
     }
 }
 
-/// Keep both borrows live for the full action, including calls back into the host.
-fn action<'a>(record: &'a mut EeScreensGaFields, host: &'a mut Host) -> Ga<'a, Host> {
-    // SAFETY: the returned action cannot outlive the exclusive record borrow.
-    unsafe { Ga::new(record, host) }
-}
-
-/// Callers with an opaque action address retain responsibility for its lifetime.
-///
-/// # Safety
-/// `r` is a live `EEARust`'s record.
-unsafe fn with<R>(r: *mut EeScreensGaFields, code: impl FnOnce(&mut Ga<'_, Host>) -> R) -> R {
-    let mut host = Host;
-    let mut ga = unsafe { Ga::new(r, &mut host) };
-    code(&mut ga)
-}
-
 /// The minimap matrix belongs to the current world. Sample it when processing the queue.
 pub(crate) fn run_minimap(action: crate::screens::actions::MinimapAction) {
     let m = crate::gamecpp::global_objects::minimap_transformation().m;
@@ -525,29 +507,23 @@ pub(crate) fn run_minimap(action: crate::screens::actions::MinimapAction) {
 /// The constructor's members (the record value-initialised): its kind set, then the kind's defaults.
 pub fn ee_screens_ga_init(r: &mut EeScreensGaFields, kind: u32) {
     r.mKind = kind;
-    action(r, &mut Host).init()
+    Ga::new(r, &mut Host).init()
 }
 
 /// The destructor's releases.
 pub fn ee_screens_ga_free(r: &mut EeScreensGaFields) {
-    action(r, &mut Host).free()
+    Ga::new(r, &mut Host).free()
 }
 
 /// `Virtual4`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_run(r: *mut EeScreensGaFields) {
-    unsafe { with(r, |g| g.run()) }
+pub fn ee_screens_ga_run(r: &mut EeScreensGaFields) {
+    Ga::new(r, &mut Host).run()
 }
 
 /// The mouse click's `Execute`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
 #[allow(clippy::too_many_arguments)]
-pub unsafe fn ee_screens_ga_click_execute(
-    r: *mut EeScreensGaFields,
+pub fn ee_screens_ga_click_execute(
+    r: &mut EeScreensGaFields,
     x: f32,
     y: f32,
     mv: bool,
@@ -556,123 +532,100 @@ pub unsafe fn ee_screens_ga_click_execute(
     facing: f32,
     force: bool,
 ) {
-    unsafe { with(r, |g| g.click_execute(x, y, mv, modifiers, rotating, facing, force)) }
+    Ga::new(r, &mut Host).click_execute(x, y, mv, modifiers, rotating, facing, force)
 }
 
 /// The mouse click's `SelectAtMouse`.
 pub fn ee_screens_ga_select_at_mouse(r: &mut EeScreensGaFields, modifiers: u32) {
-    action(r, &mut Host).select_at_mouse(modifiers)
+    Ga::new(r, &mut Host).select_at_mouse(modifiers)
 }
 
-/// The lasso's `SelectUnits` over the rectangle `rect` (a `GERectangle*`, handed to the message).
-///
-/// # Safety
-/// As `ee_screens_ga_init`; `rect` lives for the call.
-pub unsafe fn ee_screens_ga_select_units(
-    r: *mut EeScreensGaFields,
-    rect: *const c_void,
+/// Select units in a rectangle. The selection message copies the bounds during this call.
+pub fn ee_screens_ga_select_units(
+    r: &mut EeScreensGaFields,
+    rect: &ee_base::math::types::GeRectangle,
     flags: i32,
     unit_type: u32,
     patrol_group: i32,
 ) {
-    unsafe { with(r, |g| g.lasso_select(rect as usize, flags, unit_type, patrol_group)) }
+    Ga::new(r, &mut Host).lasso_select(core::ptr::from_ref(rect) as usize, flags, unit_type, patrol_group)
 }
 
 /// The build's `Build`.
 pub fn ee_screens_ga_build(r: &mut EeScreensGaFields, x: f32, y: f32) {
-    action(r, &mut Host).build(x, y)
+    Ga::new(r, &mut Host).build(x, y)
 }
 
 /// The build's `BuildGate`.
 pub fn ee_screens_ga_build_gate(r: &mut EeScreensGaFields, x: f32, y: f32, side: i32) {
-    action(r, &mut Host).build_gate(x, y, side)
+    Ga::new(r, &mut Host).build_gate(x, y, side)
 }
 
 /// The build's `BuildWall`.
 pub fn ee_screens_ga_build_wall(r: &mut EeScreensGaFields, x0: f32, y0: f32, x1: f32, y1: f32) {
-    action(r, &mut Host).build_wall(x0, y0, x1, y1)
+    Ga::new(r, &mut Host).build_wall(x0, y0, x1, y1)
 }
 
 /// The calamity's `Cast`.
 pub fn ee_screens_ga_cast(r: &mut EeScreensGaFields, x: f32, y: f32) {
-    action(r, &mut Host).cast((x, y))
+    Ga::new(r, &mut Host).cast((x, y))
 }
 
 /// The calamity's `Check`.
 pub fn ee_screens_ga_check(r: &mut EeScreensGaFields, x: f32, y: f32) -> i32 {
-    action(r, &mut Host).check((x, y))
+    Ga::new(r, &mut Host).check((x, y))
 }
 
 /// The camera's `SetLocation`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_set_location(r: *mut EeScreensGaFields, x: i32, y: i32) {
-    unsafe { with(r, |g| g.set_location(x, y)) }
+pub fn ee_screens_ga_set_location(r: &mut EeScreensGaFields, x: i32, y: i32) {
+    Ga::new(r, &mut Host).set_location(x, y)
 }
 
 /// The camera's `SetUnit` (an `EEUnit*`).
 ///
 /// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_set_unit(r: *mut EeScreensGaFields, unit: *mut c_void) {
-    unsafe { with(r, |g| g.set_unit(unit as usize)) }
+/// `unit` must be null or a live unit for the duration of this call.
+pub unsafe fn ee_screens_ga_set_unit(r: &mut EeScreensGaFields, unit: *mut c_void) {
+    Ga::new(r, &mut Host).set_unit(unit as usize)
 }
 
 /// The edge scroll's `Update`.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_scroll_update(r: *mut EeScreensGaFields, x: f32, y: f32) -> bool {
-    unsafe { with(r, |g| g.scroll_update((x, y))) }
+pub fn ee_screens_ga_scroll_update(r: &mut EeScreensGaFields, x: f32, y: f32) -> bool {
+    Ga::new(r, &mut Host).scroll_update((x, y))
 }
 
-/// The lasso's `SelectInRectangle` (`rect` a `GERectangle*`; the editor's lassos).
-///
-/// # Safety
-/// As `ee_screens_ga_init`; `rect` lives for the call.
-pub unsafe fn ee_screens_ga_select_in_rectangle(r: *mut EeScreensGaFields, rect: *const c_void) {
-    unsafe { with(r, |g| g.select_in_rectangle(rect as usize)) }
+/// Apply the editor selection tool to the borrowed rectangle.
+pub fn ee_screens_ga_select_in_rectangle(r: &mut EeScreensGaFields, rect: &ee_base::math::types::GeRectangle) {
+    Ga::new(r, &mut Host).select_in_rectangle(core::ptr::from_ref(rect) as usize)
 }
 
 /// The editor paint's `SetArea` (left, top, right, bottom, in tiles): whether it queued the area.
-///
-/// # Safety
-/// As `ee_screens_ga_init`.
-pub unsafe fn ee_screens_ga_paint_set_area(
-    r: *mut EeScreensGaFields,
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-) -> bool {
-    unsafe { with(r, |g| g.paint_set_area([left, top, right, bottom])) }
+pub fn ee_screens_ga_paint_set_area(r: &mut EeScreensGaFields, left: i32, top: i32, right: i32, bottom: i32) -> bool {
+    Ga::new(r, &mut Host).paint_set_area([left, top, right, bottom])
 }
 
 /// The improvement's constructor: the improvement, raise (else lower) and in-game (else the scenario editor's)
 /// flags set, the unit (an `EEUnit*`) referenced and held, the action posted.
 ///
 /// # Safety
-/// As `ee_screens_ga_init`.
+/// `unit` must be live while the action takes its own reference.
 pub unsafe fn ee_screens_ga_upgrade_begin(
-    r: *mut EeScreensGaFields,
+    r: &mut EeScreensGaFields,
     unit: *mut c_void,
     improvement: i32,
     raise: bool,
     in_game: bool,
 ) {
-    unsafe {
-        (*r).mImprovement = improvement;
-        (*r).mRaise = raise;
-        (*r).mIsInGame = in_game;
-    }
-    unsafe { with(r, |g| g.upgrade_begin(unit as usize)) }
+    r.mImprovement = improvement;
+    r.mRaise = raise;
+    r.mIsInGame = in_game;
+    Ga::new(r, &mut Host).upgrade_begin(unit as usize)
 }
 
 /// Additional `ee_screenscpp_ga` cases answered directly in Rust (sim round 2).
 #[cfg(not(test))]
 #[allow(clippy::unnecessary_cast)]
-fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> Option<i64> {
+fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> Option<i64> {
     use core::ptr::null_mut;
 
     use crate::gamecpp::calamity_objects as cal;
@@ -842,9 +795,9 @@ fn direct_case(key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], 
                         get!(gCommunications),
                         true,
                         ee_sim::netmsg::session::EE_NETMSG_SESS_DO_BOOT,
-                        (*r).mPlayer as i64,
-                        (*r).mB0D as i64,
-                        (*r).mIsExiting as i64,
+                        r.mPlayer as i64,
+                        r.mB0D as i64,
+                        r.mIsExiting as i64,
                         0,
                         null_mut(),
                         null_mut(),

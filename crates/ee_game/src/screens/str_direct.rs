@@ -35,15 +35,9 @@ use ee_base::util::strings::resource_string_for_get;
 use crate::gamecpp::global_objects as gobj;
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::hud_direct::CppWide;
-use crate::screens::scratch::{ee_screens_scratch, plain_slot, slot_get, EeScreensScratch as S};
+use crate::screens::scratch::{values, Object, WideSlot as S};
 
 // ---- the helpers
-
-/// `EEScratchMake<UWideString>`: a default string's handle in the slot's fresh memory.
-unsafe fn make_wide(at: *mut c_void) {
-    // SAFETY: the slot's memory, sized and aligned for a handle
-    unsafe { at.cast::<CppWide>().write(CppWide::new()) };
-}
 
 /// `EEScratch<UWideString>(slot)`'s record.
 pub(crate) fn scratch(slot: S) -> *mut EeUWideString {
@@ -53,11 +47,8 @@ pub(crate) fn scratch(slot: S) -> *mut EeUWideString {
 
 /// `&EEScratch<UWideString>(slot)`: the slot's handle (a `UWideString*` for a C++ or Rust callee).
 pub(crate) fn scratch_handle(slot: S) -> *mut CppWide {
-    // SAFETY: the slot holds a UWideString (a handle), made by `make_wide` or C++'s EEScratchMake<UWideString>
-    unsafe {
-        ee_screens_scratch(slot, core::mem::size_of::<CppWide>(), core::mem::align_of::<CppWide>(), Some(make_wide))
-            as *mut CppWide
-    }
+    static STRINGS: [Object<CppWide>; S::COUNT] = [const { Object::new() }; S::COUNT];
+    STRINGS[slot as usize].get(|| Box::new(CppWide::new()))
 }
 
 /// The record of the C++ `UWideString` at `p` (NULL for NULL).
@@ -408,90 +399,114 @@ pub(crate) fn pdcs_name_at() -> usize {
     scratch_handle(S::kScratchPdcsName) as usize
 }
 
-// The civilization file host's context's name and upgrades (player/tech round 13: were EECivilizationBuilder.cpp's
-// shims over the C++ EECivFileContext; the context is civ_file_calls.rs')
-use crate::screens::civ_file_calls::context as civf_context;
-
 /// `gResource->GetString((long)id, ctx->mName)`.
-pub(crate) fn civf_name_string(ctx: usize, id: i64) {
-    // SAFETY: the host's live context
-    get_string(id as i32, unsafe { civf_context(ctx) }.name.rec);
+pub(crate) fn civf_name_string(ctx: &mut crate::screens::civ_file_calls::CivFileContext, id: i64) {
+    get_string(id as i32, crate::gamecpp::wstr::state(ctx.name.0));
 }
 /// `*(UWideString*)name = EEShimText(text)`.
 pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
     assign_shim_text(wide_at(name as *const c_void), t);
 }
 
-// ---- the file lists (LLE/UI round 7): `FSPath::ListFiles` into a `std::set<UString>` scratch slot, copied to a
-// `std::vector<UString>` and read by index, was fifteen C++ shims; the slot is a Rust name list (ee_base fs
-// path_obj.rs `EeFsNameList`, in the set's order) the path lists into, read in place
+// ---- the campaign editor and campaign selector file lists
 
 use ee_base::fs::path_obj::{list_names_of, EeFsNameList};
+use std::cell::RefCell;
 
-/// `EEScratch<...>(slot)` as a name list (the zeros: empty).
-fn with_names<R>(slot: S, f: impl FnOnce(&mut EeFsNameList) -> R) -> R {
-    // SAFETY: the slot holds a name list (zeroed until listed into); the screens' thread owns it
-    let list = unsafe { &mut *plain_slot::<EeFsNameList>(slot) };
-    f(list)
+/// FSPath owns the search directories. Each screen owns its ordered result on the UI thread.
+struct FileNames(EeFsNameList);
+
+impl FileNames {
+    const fn new() -> Self {
+        Self(EeFsNameList { names: core::ptr::null_mut() })
+    }
+
+    fn list_with_extension(&mut self, path: *const c_void, extension: *mut c_void) {
+        let ext = EeUStringObj { rec: g_ustring(extension) };
+        let mut pattern = b"*".to_vec();
+        pattern.extend_from_slice(ext.bytes());
+        pattern.push(0);
+        // SAFETY: the screen keeps its path live until listing finishes. The pattern is NUL-terminated.
+        unsafe { list_names_of(path, pattern.as_ptr().cast::<c_char>(), &mut self.0) };
+    }
+
+    fn out_name(&self, index: u32, out: EeScreensShimOut) {
+        out.0.extend_from_slice(self.0.names()[index as usize].as_bytes());
+    }
 }
 
-/// `path->ListFiles(UString("*") + extension, list)`.
-fn list_with_extension(path: *const c_void, extension: *mut c_void, list: S) {
-    let ext = EeUStringObj { rec: g_ustring(extension) };
-    let mut pattern = b"*".to_vec();
-    pattern.extend_from_slice(ext.bytes());
-    pattern.push(0);
-    // SAFETY: the slot's live C++ path, a C string
-    with_names(list, |n| unsafe { list_names_of(path, pattern.as_ptr().cast::<c_char>(), n) });
+impl Drop for FileNames {
+    fn drop(&mut self) {
+        self.0.clear();
+    }
 }
 
-/// `EEShimOut(out, list[index])`: the name up to its terminator.
-fn out_name(o: EeScreensShimOut, list: S, index: u32) {
-    with_names(list, |n| {
-        let s = &n.names()[index as usize];
-        o.0.extend_from_slice(s.as_bytes());
-    });
+thread_local! {
+    static EDITOR_FILES: RefCell<FileNames> = const { RefCell::new(FileNames::new()) };
+    static CAMPAIGN_FILES: RefCell<FileNames> = const { RefCell::new(FileNames::new()) };
 }
 
-/// `EEScratch<std::set<UString>>(kScratchCampaignEditorFiles).clear()`.
 pub(crate) fn cem_files_clear() {
-    with_names(S::kScratchCampaignEditorFiles, |n| n.clear());
-}
-/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[1]->ListFiles(UString("*") + gScenarioExtension, files)`.
-pub(crate) fn cem_list_scenario_files() {
-    let path = slot_get::<[*const c_void; 2]>(S::kScratchCampaignEditorPaths)[1];
-    list_with_extension(path, gobj::gScenarioExtension.as_mut_ptr().cast(), S::kScratchCampaignEditorFiles);
-}
-/// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[0]->ListFiles(UString("*") + gCampaignExtension, files)`.
-pub(crate) fn cem_list_campaign_files() {
-    let path = slot_get::<[*const c_void; 2]>(S::kScratchCampaignEditorPaths)[0];
-    list_with_extension(path, gobj::gCampaignExtension.as_mut_ptr().cast(), S::kScratchCampaignEditorFiles);
-}
-/// The files listed: their count.
-pub(crate) fn cem_file_count() -> u32 {
-    with_names(S::kScratchCampaignEditorFiles, |n| n.names().len() as u32)
-}
-/// `EEShimOut(out, files[index])`.
-pub(crate) fn cem_file_name(index: u32, o: EeScreensShimOut) {
-    out_name(o, S::kScratchCampaignEditorFiles, index);
+    EDITOR_FILES.with_borrow_mut(|files| files.0.clear());
 }
 
-/// `EEScratch<std::set<UString>>(kScratchTextFiles).clear()`.
+pub(crate) fn cem_list_scenario_files() {
+    let path = values::CAMPAIGN_EDITOR_PATHS[1].get() as *const c_void;
+    EDITOR_FILES.with_borrow_mut(|files| files.list_with_extension(path, gobj::gScenarioExtension.as_mut_ptr().cast()));
+}
+
+pub(crate) fn cem_list_campaign_files() {
+    let path = values::CAMPAIGN_EDITOR_PATHS[0].get() as *const c_void;
+    EDITOR_FILES.with_borrow_mut(|files| files.list_with_extension(path, gobj::gCampaignExtension.as_mut_ptr().cast()));
+}
+
+pub(crate) fn cem_file_count() -> u32 {
+    EDITOR_FILES.with_borrow(|files| files.0.names().len() as u32)
+}
+
+pub(crate) fn cem_file_name(index: u32, o: EeScreensShimOut) {
+    EDITOR_FILES.with_borrow(|files| files.out_name(index, o));
+}
+
 pub(crate) fn tt_cf_files_clear() {
-    with_names(S::kScratchTextFiles, |n| n.clear());
+    CAMPAIGN_FILES.with_borrow_mut(|files| files.0.clear());
 }
-/// `EEScratch<FSPath*>(kScratchTextPath)->ListFiles(UString("*") + gCampaignExtension, files)`.
+
 pub(crate) fn tt_cf_list_campaigns() {
-    let path = slot_get::<*const c_void>(S::kScratchTextPath);
-    list_with_extension(path, gobj::gCampaignExtension.as_mut_ptr().cast(), S::kScratchTextFiles);
+    let path = values::TEXT_PATH.get() as *const c_void;
+    CAMPAIGN_FILES
+        .with_borrow_mut(|files| files.list_with_extension(path, gobj::gCampaignExtension.as_mut_ptr().cast()));
 }
-/// The files listed: their count.
+
 pub(crate) fn tt_lines_count() -> u32 {
-    with_names(S::kScratchTextFiles, |n| n.names().len() as u32)
+    CAMPAIGN_FILES.with_borrow(|files| files.0.names().len() as u32)
 }
-/// `EEShimOut(out, files[index])`.
+
 pub(crate) fn tt_line(index: u32, o: EeScreensShimOut) {
-    out_name(o, S::kScratchTextFiles, index);
+    CAMPAIGN_FILES.with_borrow(|files| files.out_name(index, o));
+}
+
+#[test]
+fn editor_and_campaign_lists_keep_separate_ordered_names_until_cleared() {
+    cem_files_clear();
+    tt_cf_files_clear();
+    for name in [c"b", c"a", c"b"] {
+        EDITOR_FILES.with_borrow_mut(|files| files.0.insert(name));
+    }
+    CAMPAIGN_FILES.with_borrow_mut(|files| files.0.insert(c"campaign"));
+    assert_eq!(cem_file_count(), 2);
+    let mut output = Vec::new();
+    cem_file_name(0, EeScreensShimOut::of(&mut output));
+    cem_file_name(1, EeScreensShimOut::of(&mut output));
+    assert_eq!(output, b"ab");
+    cem_files_clear();
+    assert_eq!(cem_file_count(), 0);
+    assert_eq!(tt_lines_count(), 1);
+    output.clear();
+    tt_line(0, EeScreensShimOut::of(&mut output));
+    assert_eq!(output, b"campaign");
+    tt_cf_files_clear();
+    assert_eq!(tt_lines_count(), 0);
 }
 
 // ---- the prints (LLE/UI round 7): `sprintf(wide, format, ...)` of a language string, formatted here as the CRT

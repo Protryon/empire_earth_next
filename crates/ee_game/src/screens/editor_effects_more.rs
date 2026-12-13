@@ -359,7 +359,7 @@ fn hour_slider<H: SeplHost + ?Sized>(c: &mut Fx<H>, speed: bool, slot: u32) {
         EE_SCREENS_SEET_LOAD => {
             let hour = c.e().mDaylightHour;
             if speed {
-                let text = c.format_float(b"%#2.1f\0", (hour as f32 + 1.0) * 0.1);
+                let text = crate::screens::editor_tabsx::c_float_text(b"%#2.1f", ((hour as f32 + 1.0) * 0.1) as f64);
                 c.text(3, &text);
             }
             c.set_slider(0, hour as i32);
@@ -744,7 +744,7 @@ impl AiTypes {
                 }
                 let v = (e.mFloatValue * scale as f32 + 0.0001f32) as i32;
                 c.set_slider(2, v);
-                let text = c.format_float(b"%g\0", e.mFloatValue);
+                let text = ee_render::gx::cformat::format_g(e.mFloatValue as f64).into_bytes();
                 c.text(12, &text);
             }
             EE_SCREENS_SEET_SHOW => {
@@ -825,7 +825,7 @@ impl AiTypes {
                 c.set_role(k, SliderRole::Attribute { label: value, scale });
                 let scale = scale as f32;
                 let v = c.slider(k);
-                let text = c.format_float(b"%g\0", v as f32 / scale);
+                let text = ee_render::gx::cformat::format_g((v as f32 / scale) as f64).into_bytes();
                 c.text(value, &text);
             }
             for (a, i) in controls {

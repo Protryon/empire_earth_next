@@ -84,7 +84,7 @@ pub fn build_chunks() -> Vec<P> {
     let checksum = super::persistent::new_checksum(false);
     super::utilities::world_checksum(super::persistent::checksum_object(checksum));
     list.push(checksum);
-    list.push(super::persistent::new_seed(super::records::user_interface().mRandomSeed as u32));
+    list.push(super::persistent::new_seed(super::records::user_interface().seed()));
     let map = super::persistent::new_object_chunk(PS_TAG_MAP, super::map::world_map());
     super::persistent::chunk_unown(map);
     list.push(map);
@@ -616,7 +616,7 @@ pub(crate) fn ll_missing_count() -> u32 {
 pub(crate) fn lobby_missing_add(index: u32) {
     let mut line = missing()[index as usize].clone();
     line.push(b'\n');
-    let target = crate::screens::str_direct::scratch(crate::screens::scratch::EeScreensScratch::kScratchLobbyMissing);
+    let target = crate::screens::str_direct::scratch(crate::screens::scratch::WideSlot::kScratchLobbyMissing);
     // SAFETY: the slot's live record
     super::records::at_head_mut::<ee_base::ustring::EeUWideStringObj>(target as P, 0).append_bytes(&line);
 }

@@ -635,9 +635,7 @@ fn game_host(op: Op, a: isize, b: isize, _out: Out) -> Option<isize> {
             }
             // the user interface thread: the quit post, the action queue
             Op::PostQuit => {
-                let thread = crate::gamecpp::records::user_interface().mThread;
-                // SAFETY: the UI object's live thread
-                ee_base::ts::ee_ts_thread_post(thread.cast(), 0x12, std::ptr::null_mut(), std::ptr::null_mut(), false);
+                crate::gamecpp::records::user_interface().post(0x12, std::ptr::null_mut(), std::ptr::null_mut(), false);
                 0
             }
             Op::UiPostAction => {

@@ -372,11 +372,7 @@ mod imp {
                     0
                 }
                 AppCmd::NewUserInterface => {
-                    let ptr = Box::into_raw(Box::new(core::mem::zeroed::<
-                        crate::screens::ui_objects::EeScreensUserInterfaceFields,
-                    >()))
-                    .cast();
-                    sys::ee_screens_ui_construct(ptr);
+                    let ptr = sys::ee_screens_ui_construct();
                     g::set!(gUserInterface, ptr.cast());
                     0
                 }
@@ -384,7 +380,6 @@ mod imp {
                     let ptr = g::swap!(gUserInterface, core::ptr::null_mut());
                     if !ptr.is_null() {
                         sys::ee_screens_ui_destroy(ptr.cast());
-                        drop(Box::from_raw(ptr as *mut crate::screens::ui_objects::EeScreensUserInterfaceFields));
                     }
                     0
                 }

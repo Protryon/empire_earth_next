@@ -9,13 +9,13 @@ fn civ_step(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
     use crate::screens::{editor_more_direct, editor_sefmx_direct, editor_seunx_direct};
     editor_sefmx_direct::sepx(op, p)
         .or_else(|| editor_seunx_direct::sepx(op, p, i, f))
-        .or_else(|| editor_more_direct::sepx(op, p, i))
+        .or_else(|| editor_more_direct::sepx(op, i))
         .unwrap_or_default()
 }
 
 impl SeplHost for Host {
     fn civilizations(&mut self) -> crate::screens::editor_players::civs::Catalog {
-        crate::screens::editor_seplx::civ_catalog(&mut civ_step)
+        crate::screens::editor_seplx::civ_catalog(&mut civ_step, ee_sim::tech::civ::ee_tech_civ_civilization)
     }
 
     fn civilization(&mut self, player: u32) -> Vec<u8> {

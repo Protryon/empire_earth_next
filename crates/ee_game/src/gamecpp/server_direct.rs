@@ -34,7 +34,7 @@ enum SdCmd<'a> {
     OpenSaveGame(
         crate::screens::game_cpp::EeScreensShimText<'a>,
         crate::screens::game_cpp::EeScreensShimText<'a>,
-        *mut P,
+        &'a mut P,
     ),
 }
 
@@ -558,8 +558,7 @@ pub(crate) fn open_lobby_game_file(saved: bool, out: &mut P) -> bool {
         let name = wstr::bytes(records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE);
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
         let text = EeScreensShimText::of;
-        // SAFETY: the texts for the call; `out` the caller's
-        exec_sd(SdCmd::OpenSaveGame(text(&name), text(directory), out as *mut P)) != 0
+        exec_sd(SdCmd::OpenSaveGame(text(&name), text(directory), out)) != 0
     }
     #[cfg(test)]
     {

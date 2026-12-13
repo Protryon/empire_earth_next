@@ -39,7 +39,6 @@ pub(crate) enum Rec {
     MainForm = 9,
     MainFormObjects = 10,
     Action = 11,
-    UserInterface = 13,
     ButtonObject = 14,
     SelectedGroup = 16,
     // 17: a ghost unit's record (ghosts are the world's, read by id since the simids lane)
@@ -120,7 +119,6 @@ fn form_call(rec: usize) -> *mut FormCall {
 
 use crate::screens::game_actions::EeScreensGaFields as GaF;
 use crate::screens::main_form_fields::{EeScreensMainFormFields as MfF, EeScreensMainFormObjects as MfO};
-use crate::screens::ui_objects::EeScreensUserInterfaceFields as UiF;
 
 /// `R(rec)->mForm`.
 pub(crate) fn call_form(rec: usize) -> usize {
@@ -145,7 +143,9 @@ pub(crate) fn quick_save_set_load(action: usize) {
     with_rec!(action, Action, GaF, |r| r.mIsLoad = true)
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
-    with_rec!(ui, UserInterface, UiF, |r| r.mIconBarUpdatePosted = false)
+    if let Some(rec) = super::ui_objects::ui().filter(|owner| std::sync::Arc::as_ptr(owner) as usize == ui) {
+        rec.mIconBarUpdatePosted.store(false, std::sync::atomic::Ordering::Release);
+    }
 }
 /// The status box call's unit (`(int64_t)mUnit`).
 pub(crate) fn status_box_unit(call: Cpp) -> i64 {

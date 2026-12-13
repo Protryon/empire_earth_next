@@ -31,11 +31,6 @@ pub type Trgx<'a> = dyn FnMut(u32, [usize; 3], &mut [i32; 4], &mut [f32; 4]) -> 
 // ---------------------------------------------------------------- the statements: ee_screenscpp_seetx (0..199)
 /// Names used by the selected effect type.
 pub const EE_SCREENS_SEETX_NAMES_GET: u32 = 13;
-/// `sprintf(the kept text, the format p0 (i0 bytes), (unsigned long)i1)`; `sprintf(the kept text, the C format p0,
-/// (double)f0)`; the kept text.
-pub const EE_SCREENS_SEETX_FORMAT_NUMBER: u32 = 26;
-pub const EE_SCREENS_SEETX_FORMAT_FLOAT: u32 = 27;
-pub const EE_SCREENS_SEETX_KEPT_TEXT: u32 = 28;
 /// The scenario's object i0 (found), its `mName`; trigger i0, its `mName`.
 pub const EE_SCREENS_SEETX_OBJECT: u32 = 29;
 pub const EE_SCREENS_SEETX_OBJECT_NAME: u32 = 30;
@@ -386,22 +381,18 @@ pub fn unit_type_less(x: &mut Trgx, a: u32, b: u32) -> bool {
 /// The generic host's op composed (`condition`: the condition screen's host, `ee_screenscpp_sect`), or `None` for
 /// the C++ host's. p0 the controls, p1 the entry or a handle, p2 a buffer or an out word; i0 the control array, i1
 /// its index, i2 and i3 the arguments.
-pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+pub fn seet(x: &mut Trgx, condition: bool, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> Option<i32> {
     let k = i[1];
     // a text op's answer into its buffer (p2, capacity i1)
     // SAFETY: p2 holds i1 bytes (the op's contract)
     let out = |t: &[u8]| unsafe { write(p[2], k, t) };
     Some(match op {
         EE_SCREENS_SEET_OP_FORMAT_NUMBER => {
+            use crate::screens::panel_groups::{c_printf, PrintArg};
             let format = string_new(x, i[2]);
-            put(x, EE_SCREENS_SEETX_FORMAT_NUMBER, 0, &format, [i[3], 0, 0]);
-            let t = text(x, EE_SCREENS_SEETX_KEPT_TEXT, 0, 0, [0; 3]);
-            out(&t)
-        }
-        EE_SCREENS_SEET_OP_FORMAT_FLOAT => {
-            stf(x, EE_SCREENS_SEETX_FORMAT_FLOAT, [p[1], 0, 0], [0; 4], *f);
-            let t = text(x, EE_SCREENS_SEETX_KEPT_TEXT, 0, 0, [0; 3]);
-            out(&t)
+            let mut text = c_printf(c_str(&format), &[PrintArg::Number(i64::from(i[3]))]);
+            text.truncate(511); // The editor's 512-byte label buffer included its terminator.
+            out(&text)
         }
         EE_SCREENS_SEET_OP_NAMES => st(x, EE_SCREENS_SEETX_NAMES_GET, [0; 3], [i[2], 0, 0, 0]),
         EE_SCREENS_SEET_OP_OBJECT_NAME | EE_SCREENS_SEET_OP_TRIGGER_NAME => {

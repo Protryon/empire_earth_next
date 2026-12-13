@@ -35,9 +35,7 @@ unsafe fn run(a: *mut c_void) {
     // SAFETY (each arm): the class's members after the head
     unsafe {
         match (*a.cast::<ActionHead>()).mClass {
-            CLASS_RUST => crate::screens::game_actions_ffi::ee_screens_ga_run(core::ptr::addr_of_mut!(
-                (*a.cast::<RustAction>()).ga
-            )),
+            CLASS_RUST => crate::screens::game_actions_ffi::ee_screens_ga_run(&mut (*a.cast::<RustAction>()).ga),
             CLASS_LOBBY_CALL => ((*a.cast::<LobbyAction>()).mFunc)(),
             CLASS_SIM_STEP => crate::sim_driver::sed_run::ee_sim_driver_sed_action(a, (*a.cast::<StepAction>()).mState),
             c => panic!("an action of no class ({c})"),

@@ -530,7 +530,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             super::wstr::resource(l.computer_name.0, IDS_COMPUTER as i32 as i64);
             let computer =
                 super::player_alloc::new(super::player_alloc::NewKind::Computer, l.computer_name.0, player_id as u32);
-            let seed = super::records::user_interface().mRandomSeed as i64;
+            let seed = super::records::user_interface().seed() as i64;
             // (the C++'s `unsigned long` arguments and result)
             let [engine, seed, slot, id] =
                 [slot_fields(l.slot.0).mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as u32 as u64);
@@ -672,7 +672,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
             }
             i += 1;
         }
-        tail(st).mRandomSeed = super::records::user_interface().mRandomSeed as i64 as i32;
+        tail(st).mRandomSeed = super::records::user_interface().seed() as i64 as i32;
         let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
         let gen = super::wstr::obj(opt + super::global_objects::OPT_MAP_TYPE).string();
@@ -702,7 +702,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         // random
         // a URandomIntegers (its constructor's constants) seeded with the interface's seed (its low 32 bits)
         let mut random = ee_base::random::EeURandom {
-            seed: super::records::user_interface().mRandomSeed as i64 as u32,
+            seed: super::records::user_interface().seed() as i64 as u32,
             multiplier: 0x343fd,
             modulus: 0x8000_0000,
             increment: 0x269ec3,

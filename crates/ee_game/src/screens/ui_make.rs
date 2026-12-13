@@ -53,7 +53,7 @@ pub(crate) fn rec_offset(kind: Rec) -> isize {
         Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
         Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
         Rec::Action => offset_of!(RustEeActionHead, fields) as isize,
-        Rec::UserInterface | Rec::ButtonObject | Rec::SelectedGroup => 0,
+        Rec::ButtonObject | Rec::SelectedGroup => 0,
         Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
     }
 }
@@ -81,15 +81,15 @@ pub(crate) fn uim_delete_wstring(text: usize) {
 }
 
 pub(crate) fn uh_post_screen_shot(size: i32, plain: bool) {
-    let cap = Box::into_raw(Box::new(crate::gamecpp::render_to::ScreenCapture {
-        width: size as i32,
-        surface: ptr::null_mut(),
-        done: ptr::null_mut(),
-        post_game: false,
-    })) as usize;
-    // SAFETY: `gUserInterface` is the live UI thread
-    let ui = crate::gamecpp::globals::get!(gUserInterface) as usize;
-    crate::screens::editor_selt_direct::post(ui, 0x41b, cap, usize::from(plain));
+    if let Some(ui) = super::ui_objects::ui() {
+        let cap = Box::new(crate::gamecpp::render_to::ScreenCapture {
+            width: size,
+            surface: ptr::null_mut(),
+            done: ptr::null_mut(),
+            post_game: false,
+        });
+        ui.post(0x41b, Box::into_raw(cap).cast(), usize::from(plain) as *mut c_void, true);
+    }
 }
 
 pub(crate) fn post_cinematic_screen_shot() {

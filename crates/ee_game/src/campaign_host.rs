@@ -1,5 +1,5 @@
 //! The campaign host (sim round 2; was `Campaign/EECampaignProgress.cpp`, now deleted): answers every
-//! [`EeCampaignCpp`] operation in pure Rust, plus `EECampaign` creation/deletion and `ee_campaign_vec_op`.
+//! [`EeCampaignCpp`] operation in pure Rust, plus `EECampaign` creation/deletion.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::{c_char, c_void, CStr};
@@ -26,22 +26,11 @@ mod sys {
     pub(crate) use ee_base::ustring::fileio::ee_ustring_save_file;
 }
 
-/// `EECampaign`'s member offsets (`mScenarios` a `std::vector<UWideString>`, then the 8 `UWideString` handles).
-const CAMPAIGN_SCENARIOS: usize = 0;
-
-/// 3-pointer `std::vector<UWideString>` layout (`begin`, `end`, `cap`), compatible with `CppWideVec` and
-/// zero-initialized scratch slots.
-#[repr(C)]
-struct WideVec {
-    first: *mut EeUWideStringObj,
-    last: *mut EeUWideStringObj,
-    end: *mut EeUWideStringObj,
-}
-
 /// `EECampaign` layout (`sizeof == 88`, `author_email` at 24, `required_civ` at 80).
 #[repr(C)]
 struct EeCampaignObj {
-    scenarios: WideVec,
+    // Rust owns the list. Other readers only use the following string offsets.
+    scenarios: Vec<Vec<u8>>,
     author_email: EeUWideStringObj,
     author_name: EeUWideStringObj,
     background_image: EeUWideStringObj,
@@ -58,80 +47,6 @@ const _: () = {
     assert!(core::mem::offset_of!(EeCampaignObj, required_civ) == 80);
 };
 
-/// `std::vector<UWideString>` ops (pure Rust; was `Empire Earth.cpp`):
-/// 0 = new, 1 = delete, 2 = clear, 3 = push_back(UWideString(text)).
-///
-/// # Safety
-/// `p` is a live `WideVec*` for ops 1..=3; `text` is a C string (or null) for op 3.
-pub unsafe fn ee_campaign_vec_op(op: u32, p: usize, text: *const c_char) -> i64 {
-    match op {
-        0 => Box::into_raw(Box::new(WideVec {
-            first: core::ptr::null_mut(),
-            last: core::ptr::null_mut(),
-            end: core::ptr::null_mut(),
-        })) as usize as i64,
-        1 => {
-            if p != 0 {
-                let mut boxed = Box::from_raw(p as *mut WideVec);
-                if !boxed.first.is_null() {
-                    if boxed.last > boxed.first {
-                        let len = boxed.last.offset_from(boxed.first) as usize;
-                        for i in 0..len {
-                            (*boxed.first.add(i)).free();
-                        }
-                    }
-                    let cap = boxed.end.offset_from(boxed.first) as usize;
-                    if cap > 0 {
-                        let layout = std::alloc::Layout::array::<EeUWideStringObj>(cap).unwrap();
-                        std::alloc::dealloc(boxed.first.cast(), layout);
-                    }
-                    boxed.first = core::ptr::null_mut();
-                    boxed.last = core::ptr::null_mut();
-                    boxed.end = core::ptr::null_mut();
-                }
-            }
-            0
-        }
-        2 => {
-            let v = &mut *(p as *mut WideVec);
-            if !v.first.is_null() && v.last > v.first {
-                let len = v.last.offset_from(v.first) as usize;
-                for i in 0..len {
-                    (*v.first.add(i)).free();
-                }
-                v.last = v.first;
-            }
-            0
-        }
-        _ => {
-            let v = &mut *(p as *mut WideVec);
-            let len = if v.first.is_null() { 0 } else { v.last.offset_from(v.first) as usize };
-            let cap = if v.first.is_null() { 0 } else { v.end.offset_from(v.first) as usize };
-            if len == cap {
-                let new_cap = if cap == 0 { 4 } else { cap * 2 };
-                let new_layout = std::alloc::Layout::array::<EeUWideStringObj>(new_cap).unwrap();
-                let new_ptr = if cap == 0 {
-                    std::alloc::alloc(new_layout) as *mut EeUWideStringObj
-                } else {
-                    let old_layout = std::alloc::Layout::array::<EeUWideStringObj>(cap).unwrap();
-                    std::alloc::realloc(v.first.cast(), old_layout, new_layout.size()) as *mut EeUWideStringObj
-                };
-                assert!(!new_ptr.is_null(), "wide_vec_push allocation failed");
-                v.first = new_ptr;
-                v.last = new_ptr.add(len);
-                v.end = new_ptr.add(new_cap);
-            }
-            let mut obj = EeUWideStringObj::new();
-            if !text.is_null() {
-                obj.assign_bytes(CStr::from_ptr(text).to_bytes());
-            }
-            v.last.write(obj);
-            v.last = v.last.add(1);
-            0
-        }
-    }
-}
-
 /// `new EECampaign` in pure Rust (`mDirectory = gStartupDirectory + "data\\"`, `mRequiredCiv = ""`,
 /// `mBackgroundImage = ""`).
 pub(crate) fn campaign_new() -> usize {
@@ -144,7 +59,7 @@ pub(crate) fn campaign_new() -> usize {
     let mut civ = EeUWideStringObj::new();
     civ.assign_str("");
     let obj = EeCampaignObj {
-        scenarios: WideVec { first: core::ptr::null_mut(), last: core::ptr::null_mut(), end: core::ptr::null_mut() },
+        scenarios: Vec::new(),
         author_email: EeUWideStringObj::new(),
         author_name: EeUWideStringObj::new(),
         background_image: bg,
@@ -197,19 +112,6 @@ pub(crate) unsafe fn campaign_delete(p: usize) {
         return;
     }
     let obj = Box::from_raw(p as *mut EeCampaignObj);
-    if !obj.scenarios.first.is_null() {
-        if obj.scenarios.last > obj.scenarios.first {
-            let len = obj.scenarios.last.offset_from(obj.scenarios.first) as usize;
-            for i in 0..len {
-                (*obj.scenarios.first.add(i)).free();
-            }
-        }
-        let cap = obj.scenarios.end.offset_from(obj.scenarios.first) as usize;
-        if cap > 0 {
-            let layout = std::alloc::Layout::array::<EeUWideStringObj>(cap).unwrap();
-            std::alloc::dealloc(obj.scenarios.first.cast(), layout);
-        }
-    }
     for mut s in [
         obj.author_email,
         obj.author_name,
@@ -297,15 +199,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
         };
         let temp_ustr = |addr: i64| -> TempUStr { TempUStr(EeFsString::from_bytes(cbytes(addr))) };
         let path_of = |path: usize| -> *mut EeFsPath { ee_render::ge::cppobj::counted::<EeFsPath>(path) };
-        let wide_vec_slice = |vec: usize| -> &'static [EeUWideStringObj] {
-            let ptrs = vec as *const *const EeUWideStringObj;
-            let (begin, end) = (*ptrs, *ptrs.add(1));
-            if begin.is_null() || end <= begin {
-                &[]
-            } else {
-                core::slice::from_raw_parts(begin, end.offset_from(begin) as usize)
-            }
-        };
         match op {
             O::StartupVolume => {
                 push_bytes(a[0], (*startup(false)).bytes());
@@ -389,8 +282,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 drop(Box::from_raw(p as *mut Vec<TempUStr>));
                 0
             }
-            O::WidePush => ee_campaign_vec_op(3, p, core::ptr::with_exposed_provenance::<c_char>(a[0] as usize)),
-            O::WideClear => ee_campaign_vec_op(2, p, core::ptr::null()),
             O::AvailablePoints => {
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
                 (*ee_sim::units::player_objects::civilization_of(pl as u64)).mAvailablePoints as i64
@@ -426,7 +317,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             O::MemberAuthorEmail => (p + CAMPAIGN_AUTHOR_EMAIL) as i64,
             O::MemberPassword => (p + CAMPAIGN_PASSWORD) as i64,
             O::MemberDirectory => (p + CAMPAIGN_DIRECTORY) as i64,
-            O::MemberScenarios => (p + CAMPAIGN_SCENARIOS) as i64,
             O::WideAssign => {
                 wstr::assign(p, cbytes(a[0]));
                 0
@@ -469,15 +359,24 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 fs_direct::spec_delete(p);
                 0
             }
-            O::ScenariosClear => ee_campaign_vec_op(2, p + CAMPAIGN_SCENARIOS, core::ptr::null()),
-            O::ScenariosPushStripped => {
-                let w = wstr::WStr::from_text(cbytes(a[0]));
-                let obj = wstr::obj_mut(w.0);
-                let len = obj.length();
-                if len > 4 {
-                    obj.insert_str("", len - 4, true);
-                }
-                ee_campaign_vec_op(3, p + CAMPAIGN_SCENARIOS, obj.string())
+            O::ScenariosClear => {
+                let campaign = &mut *(p as *mut EeCampaignObj);
+                campaign.scenarios.clear();
+                0
+            }
+            O::ScenariosPush => {
+                let campaign = &mut *(p as *mut EeCampaignObj);
+                campaign.scenarios.push(cbytes(a[0]).to_vec());
+                0
+            }
+            O::ScenarioCount => {
+                let campaign = &*(p as *const EeCampaignObj);
+                campaign.scenarios.len() as i64
+            }
+            O::ScenarioAt => {
+                let campaign = &*(p as *const EeCampaignObj);
+                push_bytes(a[0], &campaign.scenarios[a[1] as usize]);
+                0
             }
             O::ErrorReadingTag => {
                 wstr::resource(p, IDS_THERE_WAS_ERROR_READING_TAG);
@@ -500,19 +399,6 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
                 let mut obj = Box::from_raw(p as *mut EeUWideStringObj);
                 obj.free();
                 0
-            }
-            O::WideListNew => ee_campaign_vec_op(0, 0, core::ptr::null()),
-            O::WideListDelete => ee_campaign_vec_op(1, p, core::ptr::null()),
-            O::WideListLen => wide_vec_slice(p).len() as i64,
-            O::WideListAt => {
-                let slice = wide_vec_slice(p);
-                push_bytes(a[0], slice[a[1] as usize].bytes());
-                0
-            }
-            O::WideListContains => {
-                let needle = cbytes(a[0]);
-                let found = wide_vec_slice(p).iter().any(|s| !s.string().is_null() && s.bytes() == needle);
-                found as i64
             }
             O::ScenarioExtension => {
                 push_bytes(a[0], wstr::narrow::obj(addr_of!(gobj::gScenarioExtension) as usize).bytes());

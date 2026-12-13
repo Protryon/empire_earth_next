@@ -121,7 +121,7 @@ enum ScCmd<'a> {
     #[cfg(not(test))]
     PostDialog(&'a ee_sim::scenario::elements::EESMDialogMessage),
     #[cfg(not(test))]
-    CampaignVecPush(usize, *const c_void),
+    CampaignVecPush(usize, &'a [u8]),
     #[cfg(not(test))]
     CapPlayers(i32, bool, i32, Option<&'a [i32]>, u32),
     FileWrite(*mut c_void, *const c_char),
@@ -162,7 +162,8 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
             }
             #[cfg(not(test))]
             ScCmd::CampaignVecPush(p, text) => {
-                crate::campaign_host::ee_campaign_vec_op(3, p, text.cast());
+                // HeaderListMedia passes the exclusive output list for this synchronous callback.
+                crate::campaign::list_push(&mut *(p as *mut Vec<Vec<u8>>), text);
                 0
             }
             #[cfg(not(test))]
@@ -550,14 +551,7 @@ pub(crate) fn entry(op: u32, p: u64, a: i64, io: ee_sim::scenario::entry::EeScen
         ee_sim::scenario::entry::EE_SCENARIO_EN_STRINGS_PUSH_TEXT => {
             #[cfg(not(test))]
             if let Io::Bytes(bytes) = io {
-                let c = std::ffi::CStr::from_bytes_until_nul(bytes)
-                    .map(|s| s.to_bytes_with_nul().to_vec())
-                    .unwrap_or_else(|_| {
-                        let mut v = bytes.to_vec();
-                        v.push(0);
-                        v
-                    });
-                exec_sc(ScCmd::CampaignVecPush(p, c.as_ptr().cast()));
+                exec_sc(ScCmd::CampaignVecPush(p, bytes));
             }
             0
         }

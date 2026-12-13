@@ -47,8 +47,8 @@ pub struct EeScreensMainFormObjects {
     pub(crate) shortcuts: Option<Box<crate::screens::hud_shortcuts::Groups>>,
     /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
     pub(crate) mUnitHack: Option<Box<crate::screens::unit_hack_calls::UnitHackState>>,
-    /// a `TMPoll*` (200 ms)
-    pub mPoll: *mut c_void,
+    /// The HUD owns the 200 ms timer between construction and teardown.
+    pub(crate) mPoll: Option<Box<ee_base::time::EeTimePoll>>,
     /// the actions: `EEAScroll*`, `EEAMouseClick*`, `EEALasso*`, `EEABuild*`, `EEACalamity*`
     pub mScroll: *mut c_void,
     pub mMouseClick: *mut c_void,

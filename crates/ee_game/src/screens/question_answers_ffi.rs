@@ -1,7 +1,7 @@
 //! The screens' question answers (the `EEUIFErrorCallback`s `EEUIManager::DisplayQuestion` calls with the
 //! question's object; once EEScreens.cpp's static functions and their tables): each hands its event to
 //! `ee_screens_event`, the save's after sending or posting the pending save, the boot question's after storing its
-//! slot copy. `ee_screens_question_answer` gives the C++ question shims the answer of a table's index.
+//! slot copy.
 #![allow(clippy::missing_safety_doc)]
 
 use core::ffi::c_void;
@@ -116,9 +116,8 @@ unsafe extern "C" fn boot_no(copy: *mut c_void) {
     }
 }
 
-/// The answer `index` of the table `table` (`EE_SCREENS_QA_*`; the boot table's 0 yes, 1 no), NULL for none (the
-/// campaign editor's delete has no "no").
-pub fn ee_screens_question_answer(table: u32, index: u32) -> *const c_void {
+/// The answer at a dialog table index. Some questions have no negative callback.
+pub(crate) fn answer(table: u32, index: u32) -> Option<Answer> {
     let t: &[Option<Answer>] = match table {
         EE_SCREENS_QA_SAVE_YES => &[Some(ee_screens_save_send), Some(ee_screens_save_post)],
         EE_SCREENS_QA_GO_YES => &[Some(go_resign), Some(go_restart), Some(go_to_editor), Some(go_exit)],
@@ -137,12 +136,21 @@ pub fn ee_screens_question_answer(table: u32, index: u32) -> *const c_void {
         EE_SCREENS_QA_SE_EXIT => &[Some(se_save_before_exit), Some(se_exit_without_saving)],
         _ => &[],
     };
-    t.get(index as usize).copied().flatten().map_or(core::ptr::null(), |f| f as *const c_void)
+    t.get(index as usize).copied().flatten()
 }
 
-/// The answer `index` of the table `table` as a callback (None for none).
-pub(crate) fn answer(table: u32, index: u32) -> Option<Answer> {
-    let f = ee_screens_question_answer(table, index);
-    // SAFETY: the tables hold `Answer`s
-    (!f.is_null()).then(|| unsafe { core::mem::transmute::<*const c_void, Answer>(f) })
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_questions_keep_their_typed_answers() {
+        let exit = answer(EE_SCREENS_QA_SE_EXIT, 1).unwrap();
+        assert!(std::ptr::fn_addr_eq(exit, se_exit_without_saving as Answer));
+        let import = answer(EE_SCREENS_QA_SEIA, 1).unwrap();
+        assert!(std::ptr::fn_addr_eq(import, seia_import as Answer));
+        assert!(answer(EE_SCREENS_QA_CE_NO, 4).is_none());
+        assert!(answer(EE_SCREENS_QA_SE_EXIT, 2).is_none());
+        assert!(answer(u32::MAX, 0).is_none());
+    }
 }

@@ -13,7 +13,7 @@ struct Script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> {
 }
 
 impl<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64> GaHost for Script<F> {
-    fn op(&mut self, op: u32, _r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+    fn op(&mut self, op: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         let args = format!("{op} {p:#x} {:?}", &i[..4]);
         let ret = (self.answer)(op, p, i, f);
         self.log.push(format!("{args} -> {ret}"));
@@ -42,10 +42,10 @@ fn script<F: FnMut(u32, usize, &mut [i64; 8], &mut [f32; 8]) -> i64>(answer: F) 
 fn the_constructors_defaults() {
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_CALAMITY);
     let mut h = script(|_, _, _, _| 0);
-    unsafe { Ga::new(&mut r, &mut h) }.init();
+    Ga::new(&mut r, &mut h).init();
     assert_eq!((r.mTechnology, r.mValid), (EE_SCREENS_GA_TECH_NONE, 1));
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_SCROLL);
-    unsafe { Ga::new(&mut r, &mut h) }.init();
+    Ga::new(&mut r, &mut h).init();
     assert!(r.mAccelerate);
     assert!(h.log.is_empty());
 }
@@ -54,9 +54,9 @@ fn the_constructors_defaults() {
 fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_MOUSE_CLICK);
     let mut h = script(|_, _, _, _| 0);
-    unsafe { Ga::new(&mut r, &mut h) }.select_at_mouse(1);
+    Ga::new(&mut r, &mut h).select_at_mouse(1);
     assert!(r.mMessage.is_null());
-    unsafe { Ga::new(&mut r, &mut h) }.select_at_mouse(0);
+    Ga::new(&mut r, &mut h).select_at_mouse(0);
     assert_eq!(r.mMessage as usize, 0x1010);
     assert!(h.log.iter().any(|l| l.starts_with("record 0x4b []")));
     assert!(h.log.last().unwrap().starts_with(&format!("{EE_SCREENS_GA_OP_POST} ")));
@@ -75,7 +75,7 @@ fn the_lasso_picks_its_message_by_type_and_flags() {
         _ => 0,
     });
     for (flags, ty) in [(0, 5u32), (2, 5), (1, 5), (4, 5), (1, 0xffff_ffff), (0, 0xdf)] {
-        unsafe { Ga::new(&mut r, &mut h) }.lasso_select(0x55, flags, ty, 9);
+        Ga::new(&mut r, &mut h).lasso_select(0x55, flags, ty, 9);
     }
     drop(h);
     assert_eq!(seen, vec![(0x4e, 5), (0x50, 5), (0x4f, 5), (0x4e, 5), (0x4f, 0)]);
@@ -92,7 +92,7 @@ fn the_build_centres_its_footprint() {
             (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_TILE_SIZE) => size,
             _ => 0,
         });
-        unsafe { Ga::new(&mut r, &mut h) }.build(10.0, 20.0);
+        Ga::new(&mut r, &mut h).build(10.0, 20.0);
         let record = h.log.iter().find(|l| l.starts_with("record")).unwrap();
         assert_eq!(record, &format!("record 0x56 [{expect} 12 1] = 0x1010"));
     }
@@ -134,13 +134,13 @@ fn the_scroll_accelerates_toward_the_edge_and_stops_off_it() {
         }
         _ => 0,
     });
-    assert!(unsafe { Ga::new(&mut r, &mut h) }.scroll_update((1.0, 50.0)));
+    assert!(Ga::new(&mut r, &mut h).scroll_update((1.0, 50.0)));
     assert!(r.mScrollLeft && !r.mScrollRight && !r.mScrollUp && !r.mScrollDown);
     assert_eq!(r.mElapsed, 1);
-    unsafe { Ga::new(&mut r, &mut h) }.run();
-    assert!(unsafe { Ga::new(&mut r, &mut h) }.scroll_update((1.0, 50.0)));
+    Ga::new(&mut r, &mut h).run();
+    assert!(Ga::new(&mut r, &mut h).scroll_update((1.0, 50.0)));
     assert_eq!(r.mElapsed, 3);
-    assert!(!unsafe { Ga::new(&mut r, &mut h) }.scroll_update((50.0, 50.0)));
+    assert!(!Ga::new(&mut r, &mut h).scroll_update((50.0, 50.0)));
     let stops = h
         .log
         .iter()
@@ -165,7 +165,7 @@ struct EditorScript {
 }
 
 impl GaHost for EditorScript {
-    fn op(&mut self, op: u32, _r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], _f: &mut [f32; 8]) -> i64 {
+    fn op(&mut self, op: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], _f: &mut [f32; 8]) -> i64 {
         self.log.push(format!("{op} {p:#x} {:?}", &i[..2]));
         if op == EE_SCREENS_GA_OP_ACTION {
             0xac7
@@ -204,20 +204,20 @@ fn the_editor_clicks_and_lassos_apply_their_message_and_the_trigger_tabs_refresh
         // no message: nothing applied (the trigger tab's still refresh)
         let mut r = EeScreensGaFields::zeroed(kind);
         let mut h = editor_script();
-        unsafe { Ga::new(&mut r, &mut h) }.run();
+        Ga::new(&mut r, &mut h).run();
         assert!(h.calls.is_empty(), "kind {kind}");
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind}");
         // a message: applied once, dropped, then the refresh
         r.mMessage = 0x4400 as *mut core::ffi::c_void;
         let mut h = editor_script();
-        unsafe { Ga::new(&mut r, &mut h) }.run();
+        Ga::new(&mut r, &mut h).run();
         let want = if click { GaEditorCall::Click(0x4400) } else { GaEditorCall::Lasso(0x4400) };
         assert_eq!(h.calls, vec![want], "kind {kind}");
         assert!(r.mMessage.is_null());
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind}");
         // the game's click and lasso never reach the editor
         let mut h = editor_script();
-        unsafe { Ga::new(&mut r, &mut h) }.select_in_rectangle(0x99);
+        Ga::new(&mut r, &mut h).select_in_rectangle(0x99);
         if click {
             assert!(h.calls.is_empty());
         } else {
@@ -226,7 +226,7 @@ fn the_editor_clicks_and_lassos_apply_their_message_and_the_trigger_tabs_refresh
     }
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_LASSO);
     let mut h = editor_script();
-    unsafe { Ga::new(&mut r, &mut h) }.select_in_rectangle(0x99);
+    Ga::new(&mut r, &mut h).select_in_rectangle(0x99);
     assert!(h.calls.is_empty() && h.log.is_empty());
 }
 
@@ -235,7 +235,7 @@ fn the_editor_clicks_execute_is_the_editors_deselection() {
     for (kind, rotating) in [(EE_SCREENS_GA_EDITOR_CLICK, false), (EE_SCREENS_GA_TRIGGER_CLICK, true)] {
         let mut r = EeScreensGaFields::zeroed(kind);
         let mut h = editor_script();
-        unsafe { Ga::new(&mut r, &mut h) }.click_execute(1.0, 2.0, true, 1, rotating, 0.5, false);
+        Ga::new(&mut r, &mut h).click_execute(1.0, 2.0, true, 1, rotating, 0.5, false);
         assert_eq!(h.calls, vec![GaEditorCall::ClickExecute { action: 0xac7, rotating }]);
         assert_eq!(h.log, vec![format!("{EE_SCREENS_GA_OP_ACTION} 0x0 [0, 0]")]);
     }
@@ -245,23 +245,23 @@ fn the_editor_clicks_execute_is_the_editors_deselection() {
 fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_LOAD_TEXT);
     let mut h = editor_script();
-    unsafe { Ga::new(&mut r, &mut h) }.run();
+    Ga::new(&mut r, &mut h).run();
     assert_eq!(h.log, vec![format!("{EE_SCREENS_GA_OP_EDITOR} 0x0 [{EE_SCREENS_GA_E_LOAD_TEXT}, 0]")]);
     // the paint: its record run, its area asked, freed once
     let paint = crate::screens::editor_actions::PaintRef::new(crate::screens::editor_actions::SePaintKind::Bulldozer);
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_PAINT);
     let mut h = editor_script();
-    assert!(!unsafe { Ga::new(&mut r, &mut h) }.paint_set_area([1, 2, 3, 4]), "no record, no area");
-    unsafe { Ga::new(&mut r, &mut h) }.run();
+    assert!(!Ga::new(&mut r, &mut h).paint_set_area([1, 2, 3, 4]), "no record, no area");
+    Ga::new(&mut r, &mut h).run();
     assert!(h.calls.is_empty());
     r.mPaint = Some(paint.clone());
     h.queued = 1;
-    assert!(unsafe { Ga::new(&mut r, &mut h) }.paint_set_area([1, 2, 3, 4]));
+    assert!(Ga::new(&mut r, &mut h).paint_set_area([1, 2, 3, 4]));
     h.queued = 0;
-    assert!(!unsafe { Ga::new(&mut r, &mut h) }.paint_set_area([0, 0, 0, 0]));
-    unsafe { Ga::new(&mut r, &mut h) }.run();
-    unsafe { Ga::new(&mut r, &mut h) }.free();
-    unsafe { Ga::new(&mut r, &mut h) }.free();
+    assert!(!Ga::new(&mut r, &mut h).paint_set_area([0, 0, 0, 0]));
+    Ga::new(&mut r, &mut h).run();
+    Ga::new(&mut r, &mut h).free();
+    Ga::new(&mut r, &mut h).free();
     assert_eq!(
         h.calls,
         vec![
@@ -276,10 +276,10 @@ fn the_load_text_the_paint_and_the_whole_action_run_their_parts() {
     let action = crate::screens::editor_whole::SewActionRef::empty_for_test();
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_WHOLE);
     let mut h = editor_script();
-    unsafe { Ga::new(&mut r, &mut h) }.run();
+    Ga::new(&mut r, &mut h).run();
     r.mAction = Some(action.clone());
-    unsafe { Ga::new(&mut r, &mut h) }.run();
-    unsafe { Ga::new(&mut r, &mut h) }.free();
+    Ga::new(&mut r, &mut h).run();
+    Ga::new(&mut r, &mut h).free();
     assert_eq!(h.calls, vec![GaEditorCall::WholeRun(action.clone()), GaEditorCall::WholeFree(action)]);
     assert!(r.mAction.is_none() && h.log.is_empty());
 }
@@ -289,8 +289,8 @@ fn the_editor_undo_and_redo_run_the_lists_and_free_nothing() {
     for (kind, undo) in [(EE_SCREENS_GA_EDITOR_UNDO, true), (EE_SCREENS_GA_EDITOR_REDO, false)] {
         let mut r = EeScreensGaFields::zeroed(kind);
         let mut h = editor_script();
-        unsafe { Ga::new(&mut r, &mut h) }.run();
-        unsafe { Ga::new(&mut r, &mut h) }.free();
+        Ga::new(&mut r, &mut h).run();
+        Ga::new(&mut r, &mut h).free();
         assert_eq!(h.calls, vec![GaEditorCall::UndoRedo(undo)]);
         assert!(h.log.is_empty());
     }

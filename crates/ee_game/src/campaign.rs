@@ -39,9 +39,6 @@ pub enum EeCampaignCpp {
     NamesNew,
     NamesPush,
     NamesDelete,
-    /// `((std::vector<UWideString>*)p)->push_back(a0)`
-    WidePush,
-    WideClear,
     AvailablePoints,
     AddPoints,
     CivBuilderEdit,
@@ -73,8 +70,7 @@ pub enum EeCampaignCpp {
     LineDelete,
     MemoryDelete,
     ScenariosClear,
-    /// the scenario without its extension (the last four characters) pushed
-    ScenariosPushStripped,
+    ScenariosPush,
     ErrorReadingTag,
     ErrorCouldntOpen,
     // ---- EECampaign's editor side (Save, the file lists; p: the object named)
@@ -86,15 +82,9 @@ pub enum EeCampaignCpp {
     WideNew,
     WideDelete,
     MemberDirectory,
-    MemberScenarios,
-    /// `new std::vector<UWideString>`
-    WideListNew,
-    WideListDelete,
-    WideListLen,
-    /// element a1 into the sink a0
-    WideListAt,
-    /// `std::find` of a0 (`operator==`) in the list
-    WideListContains,
+    ScenarioCount,
+    /// Scenario a1 into the sink a0.
+    ScenarioAt,
     /// `gScenarioExtension` into the sink a0
     ScenarioExtension,
     /// `gCampaignExtension` into the sink a0
@@ -534,6 +524,18 @@ fn set_wide(member: P, value: &[u8]) {
     h(O::WideAssign, member, &[value.a()]);
 }
 
+/// The original removes four characters only from names longer than the extension.
+fn scenario_stem(line: &[u8]) -> &[u8] {
+    use ee_base::plat_core::utf8::{bytes_of_chars, char_len};
+    let name = list_name(line);
+    let len = char_len(name);
+    if len > 4 {
+        &name[..bytes_of_chars(name, len - 4)]
+    } else {
+        name
+    }
+}
+
 /// `EECampaign::Load`: the campaign archive's tags (the required civilization, " " for none), its decrypted password
 /// and scenario list (each scenario checked on disk when asked, its extension dropped); false with an error text.
 pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
@@ -578,11 +580,11 @@ pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
                         if loaded != ERROR_OK {
                             break;
                         }
-                        let scenario = C::new(&sink.0);
+                        let scenario = C::new(scenario_stem(&sink.0));
                         if check {
                             let path = C::new(&cat(&[b"Scenarios\\", &sink.0]));
                             if h(O::DataPathExists, 0, &[path.a()]) != 0 {
-                                h(O::ScenariosPushStripped, campaign, &[scenario.a()]);
+                                h(O::ScenariosPush, campaign, &[scenario.a()]);
                             } else {
                                 format_error(error, IDS_SCENARIO_DIDNT_EXIST_ON_DISK, &[&sink.0]);
                                 h(O::ScenariosClear, campaign, &[]);
@@ -590,7 +592,7 @@ pub fn campaign_load(campaign: P, file: &[u8], error: P, check: bool) -> bool {
                                 break;
                             }
                         } else {
-                            h(O::ScenariosPushStripped, campaign, &[scenario.a()]);
+                            h(O::ScenariosPush, campaign, &[scenario.a()]);
                         }
                     }
                     h(O::MemoryDelete, list, &[]);
@@ -654,18 +656,42 @@ fn wide_append(wide: P, value: &[u8]) {
     h(O::WideAppend, wide, &[value.a()]);
 }
 
-fn list_items(list: P) -> Vec<Vec<u8>> {
-    (0..h(O::WideListLen, list, &[])).map(|i| text(O::WideListAt, list, &[i])).collect()
+pub(crate) fn scenario_count(campaign: P) -> usize {
+    h(O::ScenarioCount, campaign, &[]) as usize
 }
 
-fn list_push(list: P, value: &[u8]) {
-    let value = C::new(value);
-    h(O::WidePush, list, &[value.a()]);
+pub(crate) fn scenario_at(campaign: P, index: usize) -> Vec<u8> {
+    text(O::ScenarioAt, campaign, &[index as i64])
 }
 
-fn list_contains(list: P, value: &[u8]) -> bool {
-    let value = C::new(value);
-    h(O::WideListContains, list, &[value.a()]) != 0
+pub(crate) fn scenarios(campaign: P) -> Vec<Vec<u8>> {
+    (0..scenario_count(campaign)).map(|i| scenario_at(campaign, i)).collect()
+}
+
+#[cfg(not(test))]
+pub(crate) fn replace_editor_scenarios(names: &[Vec<u8>]) {
+    let campaign = crate::campaign_host::editor_campaign();
+    h(O::ScenariosClear, campaign, &[]);
+    for name in names {
+        let name = C::new(name);
+        h(O::ScenariosPush, campaign, &[name.a()]);
+    }
+}
+
+/// Names are byte strings. Keep the original UWideString boundary at the first NUL.
+fn list_name(value: &[u8]) -> &[u8] {
+    value.split(|&b| b == 0).next().unwrap_or_default()
+}
+
+pub(crate) fn list_push(list: &mut Vec<Vec<u8>>, value: &[u8]) {
+    list.push(list_name(value).to_vec());
+}
+
+fn add_media(files: &mut Vec<Vec<u8>>, file: &[u8]) {
+    let name = list_name(file);
+    if !files.iter().any(|item| item == name) {
+        files.push(name.to_vec());
+    }
 }
 
 /// `gDataPath->FindFile(UString(file), spec)`: the found spec (the caller deletes it).
@@ -781,7 +807,12 @@ pub fn prefixed_at(file: &[u8], name: &[u8], prefix: &[u8]) -> Vec<u8> {
 
 /// `ListEffectSound`: a play-sound or dialogue effect's sound (.wav or .mp3, optionally prefixed) into the list
 /// unless archived or listed; false with its name as the error when the sound is missing.
-fn list_effect_sound((ty, action, sound): (i32, i32, &[u8]), files: P, error: &mut Vec<u8>, prefixed: bool) -> bool {
+fn list_effect_sound(
+    (ty, action, sound): (i32, i32, &[u8]),
+    files: &mut Vec<Vec<u8>>,
+    error: &mut Vec<u8>,
+    prefixed: bool,
+) -> bool {
     use ee_sim::scenario::ids::{
         EE_SCENARIO_SM_EFFECT_MEDIA, EE_SCENARIO_SM_MEDIA_ACTION_PLAY_SOUND, EE_SCENARIO_SM_MEDIA_ACTION_SEND_DIALOGUE,
     };
@@ -803,16 +834,14 @@ fn list_effect_sound((ty, action, sound): (i32, i32, &[u8]), files: P, error: &m
         if prefixed {
             file = prefixed_at(&file, sound, &text(O::ScenarioPrefix, 0, &[]));
         }
-        if !list_contains(files, &file) {
-            list_push(files, &file);
-        }
+        add_media(files, &file);
     }
     true
 }
 
 /// `ListEffectSounds`: the sounds of every effect of the scenario's saved scenario manager; the missing ones'
 /// names appended to `error` (a `UWideString`).
-fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
+fn list_effect_sounds(file: &[u8], files: &mut Vec<Vec<u8>>, error: P, prefixed: bool) -> bool {
     let Ok(effects) = crate::gamecpp::persist_save::load_scenario_effects(file) else {
         return false;
     };
@@ -829,7 +858,7 @@ fn list_effect_sounds(file: &[u8], files: P, error: P, prefixed: bool) -> bool {
 
 /// `ListScenarioMedia`: a scenario's media files (lower case) and effect sounds that are not archived into the list
 /// (no duplicates); false with an error naming the missing ones (or the differing scenario).
-fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: bool) -> bool {
+fn list_scenario_media(campaign: P, file: &[u8], files: &mut Vec<Vec<u8>>, error: P, prefixed: bool) -> bool {
     let media_error = h(O::WideNew, 0, &[]) as P;
     let mut result = false;
     let mut media_failed = false;
@@ -838,23 +867,24 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
         let loaded =
             crate::gamecpp::persist_parts::ee_gamecpp_hdr_load_from_file(header as *mut c_void, spec as *mut c_void);
         if loaded == ERROR_OK {
-            let media = h(O::WideListNew, 0, &[]) as P;
+            let mut media = Vec::<Vec<u8>>::new();
             let name = C::new(file);
-            if h(O::HeaderListMedia, header, &[name.a(), media as i64, media_error as i64, prefixed as i64]) != 0 {
-                for item in list_items(media) {
+            if h(
+                O::HeaderListMedia,
+                header,
+                &[name.a(), core::ptr::from_mut(&mut media) as usize as i64, media_error as i64, prefixed as i64],
+            ) != 0
+            {
+                for item in media {
                     if !not_archived(&item) {
                         continue;
                     }
-                    let item = lower(&item);
-                    if !list_contains(files, &item) {
-                        list_push(files, &item);
-                    }
+                    add_media(files, &lower(&item));
                 }
                 result = true;
             } else {
                 media_failed = true;
             }
-            h(O::WideListDelete, media, &[]);
             if !list_effect_sounds(file, files, media_error, prefixed) {
                 result = false;
                 media_failed = true;
@@ -878,11 +908,11 @@ fn list_scenario_media(campaign: P, file: &[u8], files: P, error: P, prefixed: b
 
 /// `ListScenarioFiles`: every scenario file (when `add`; optionally prefixed) with its media and sounds, then the
 /// background image; false at the first scenario whose files are missing.
-pub fn list_scenario_files(campaign: P, files: P, error: P, add: bool, prefixed: bool) -> bool {
+pub fn list_scenario_files(campaign: P, files: &mut Vec<Vec<u8>>, error: P, add: bool, prefixed: bool) -> bool {
     let extension = text(O::ScenarioExtension, 0, &[]);
     let prefix = text(O::ScenarioPrefix, 0, &[]);
     let mut result = true;
-    for scenario in list_items(h(O::MemberScenarios, campaign, &[]) as P) {
+    for scenario in scenarios(campaign) {
         let file = cat(&[b"Scenarios\\", &scenario, &extension]);
         if add {
             list_push(
@@ -905,12 +935,10 @@ pub fn list_scenario_files(campaign: P, files: P, error: P, add: bool, prefixed:
 
 /// `CopyScenarioFiles`: each file of `sources` copied beside itself under the prefixed name `copies` gets (the
 /// prefixed list, filled here); whether every one was copied.
-fn copy_scenario_files(campaign: P, sources: P, copies: P) -> bool {
+fn copy_scenario_files(campaign: P, sources: &[Vec<u8>], copies: &mut Vec<Vec<u8>>) -> bool {
     let error = h(O::WideNew, 0, &[]) as P;
     let mut result = false;
     if list_scenario_files(campaign, copies, error, true, true) {
-        let sources = list_items(sources);
-        let copies = list_items(copies);
         let mut copied = 0;
         for (k, copy) in copies.iter().enumerate() {
             let Some(source) = sources.get(k) else { break };
@@ -942,7 +970,7 @@ fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
     }
     if result == ERROR_OK {
         let extension = text(O::ScenarioExtension, 0, &[]);
-        for scenario in list_items(h(O::MemberScenarios, campaign, &[]) as P) {
+        for scenario in scenarios(campaign) {
             if result != ERROR_OK {
                 break;
             }
@@ -963,15 +991,15 @@ fn create_scenario_list(campaign: P, file: &[u8], error: P) -> bool {
 /// `SaveArchive`: the archive made of the scenario list file and the copies of every scenario file, the copies
 /// deleted afterwards.
 fn save_archive(campaign: P, archive: P, error: P) -> bool {
-    let files = h(O::WideListNew, 0, &[]) as P;
-    let copied = h(O::WideListNew, 0, &[]) as P;
+    let mut files = Vec::new();
+    let mut copied = Vec::new();
     let mut result = false;
-    if list_scenario_files(campaign, files, error, true, false) {
+    if list_scenario_files(campaign, &mut files, error, true, false) {
         let list_file = scenario_list_file();
         if create_scenario_list(campaign, &list_file, error) {
-            if copy_scenario_files(campaign, files, copied) {
+            if copy_scenario_files(campaign, &files, &mut copied) {
                 let names = h(O::NamesNew, 0, &[]) as P;
-                for name in list_items(copied).iter().chain(std::iter::once(&list_file)) {
+                for name in copied.iter().chain(std::iter::once(&list_file)) {
                     let name = C::new(name);
                     h(O::NamesPush, names, &[name.a()]);
                 }
@@ -987,9 +1015,9 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
                 h(O::NamesDelete, names, &[]);
             }
             if !list_file.is_empty() {
-                list_push(copied, &list_file);
+                copied.push(list_file);
             }
-            for name in list_items(copied) {
+            for name in copied {
                 if let Some(spec) = find_data(&name) {
                     h(O::SpecRemove, spec, &[]);
                     h(O::SpecDelete, spec, &[]);
@@ -997,8 +1025,6 @@ fn save_archive(campaign: P, archive: P, error: P) -> bool {
             }
         }
     }
-    h(O::WideListDelete, files, &[]);
-    h(O::WideListDelete, copied, &[]);
     result
 }
 
@@ -1103,20 +1129,6 @@ pub unsafe fn ee_campaign_save(campaign: *mut c_void, error: *mut c_void) -> boo
     campaign_save(campaign as P, error as P)
 }
 
-/// `EECampaign::ListScenarioFiles` (`files` a `std::vector<UWideString>*`, `error` a `UWideString*`).
-///
-/// # Safety
-/// The objects are live.
-pub unsafe fn ee_campaign_list_scenario_files(
-    campaign: *mut c_void,
-    files: *mut c_void,
-    error: *mut c_void,
-    add: bool,
-    prefixed: bool,
-) -> bool {
-    list_scenario_files(campaign as P, files as P, error as P, add, prefixed)
-}
-
 // ---- the C++ class's forwards (EECampaignProgress.cpp)
 
 pub fn ee_campaign_progress_new() -> *mut EeCampaignProgress {
@@ -1128,19 +1140,6 @@ pub fn ee_campaign_progress_new() -> *mut EeCampaignProgress {
 pub unsafe fn ee_campaign_progress_free(p: *mut EeCampaignProgress) {
     if !p.is_null() {
         drop(Box::from_raw(p));
-    }
-}
-
-/// `GetCompletedScenarios` into `out` (a C++ `std::vector<UWideString>*`).
-///
-/// # Safety
-/// `p` is a live progress; `out` a live vector.
-pub unsafe fn ee_campaign_progress_completed(p: *const EeCampaignProgress, out: *mut c_void) {
-    let completed = (*p).completed.clone();
-    h(O::WideClear, out as P, &[]);
-    for scenario in &completed {
-        let c = C::new(scenario);
-        h(O::WidePush, out as P, &[c.a()]);
     }
 }
 
@@ -1179,6 +1178,25 @@ pub unsafe fn ee_campaign_progress_restore(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn campaign_names_preserve_order_duplicates_and_character_boundaries() {
+        let mut scenarios = Vec::new();
+        for line in ["灯台.scn", "Été.scn", "灯台.scn", ".scn", "x.scn\0ignored"] {
+            list_push(&mut scenarios, scenario_stem(line.as_bytes()));
+        }
+        assert_eq!(scenarios, ["灯台", "Été", "灯台", ".scn", "x"].map(|s| s.as_bytes().to_vec()));
+    }
+
+    #[test]
+    fn media_is_unique_by_exact_name_up_to_the_terminator() {
+        let mut files = vec![b"voice.wav".to_vec()];
+        add_media(&mut files, b"voice.wav\0suffix");
+        add_media(&mut files, b"Voice.wav");
+        add_media(&mut files, b"\xff.mp3");
+        add_media(&mut files, b"\xff.mp3");
+        assert_eq!(files, [b"voice.wav".to_vec(), b"Voice.wav".to_vec(), b"\xff.mp3".to_vec()]);
+    }
+
     #[test]
     fn a_sound_is_found_as_named_or_with_an_extension() {
         let have = |names: &'static [&'static [u8]]| move |file: &[u8]| names.contains(&file);

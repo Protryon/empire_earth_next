@@ -12,8 +12,7 @@ use ee_base::fs::cppfile::{self, CppFile};
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::ustring::startup_path;
 use ee_sim::app::unit_sets::ee_unit_sets_contains;
-use ee_sim::units::player_objects::objects_of;
-use ee_sim::world::{WorldRead, WorldView};
+use ee_sim::world::{ClassView, PlayerView, StatsView, WorldRead, WorldView};
 
 use crate::screens::game_cpp::{
     Cpp as _, EeScreensShimOut, EeScreensShimPtrOut, EeScreensShimText, EeScreensShimULongOut, Ffi,
@@ -24,54 +23,50 @@ fn token() -> WorldRead {
     crate::gamecpp::records::world_read()
 }
 
-/// `gWorld.mPlayers[index]` (0: none).
+fn player_view(t: &WorldRead, index: i64) -> Option<PlayerView<'_>> {
+    WorldView::global(t)?.player(usize::try_from(index).ok()?)
+}
+
 fn player_handle(index: i64) -> u64 {
+    player_view(&token(), index).map_or(0, |p| p.handle())
+}
+
+/// Resolve the immutable class records before taking the exclusive borrow of
+/// the upgrade fields. Never derive a mutable pointer from a shared reference.
+fn update_upgrade(
+    up: usize,
+    update: impl FnOnce(
+        &mut ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields,
+        ClassView<'_>,
+        Option<ClassView<'_>>,
+    ),
+) {
     let t = token();
-    usize::try_from(index).ok().and_then(|i| WorldView::global(&t).and_then(|w| w.player(i))).map_or(0, |p| p.handle())
+    let Some(class) = StatsView::of(&t, up as u64).and_then(|stats| stats.class()) else {
+        return;
+    };
+    let projectile = ClassView::of(&t, class.projectile_class_handle());
+    // SAFETY: the simulation host owns this live upgrade for this operation.
+    // Its fields are disjoint from the unit class and projectile class.
+    let fields = unsafe { &mut (*(up as *mut ee_sim::world::UnitClassUpgrade)).fields };
+    update(fields, class, projectile);
 }
 
-/// An upgrade's record, its class's, and the class's projectile class's (0: none).
-fn upgrade_records(up: usize) -> (usize, usize, usize) {
-    // SAFETY: a live class upgrade
-    let Some(upgrade) = (unsafe { crate::gamecpp::records::upgrade_ptr(up).as_ref() }) else {
-        return (0, 0, 0);
-    };
-    let fields = std::ptr::addr_of!(upgrade.fields) as usize;
-    // SAFETY: a live unit class owned by the world
-    let Some(class) = (unsafe { crate::gamecpp::records::class_ptr(upgrade.class_handle() as usize).as_ref() }) else {
-        return (fields, 0, 0);
-    };
-    let class_fields = std::ptr::addr_of!(class.fields) as usize;
-    // SAFETY: a live projectile unit class (or 0)
-    let projectile_fields =
-        unsafe { crate::gamecpp::records::class_ptr(class.projectile_class_handle() as usize).as_ref() }
-            .map_or(0, |p| std::ptr::addr_of!(p.fields) as usize);
-    (fields, class_fields, projectile_fields)
-}
-
-// ---- the simulation's host (civ_manager_calls.rs)
-
-/// `upgrade->SetRange(v)` (EEUnitClass.cpp's: ee_units_upgrade_set_range on its records).
 pub(crate) fn civh_put_range(up: usize, v: f32) {
-    let (fields, class, projectile) = upgrade_records(up);
-    // SAFETY: the live upgrade's, its class's and its projectile class's records
-    unsafe {
+    update_upgrade(up, |fields, class, projectile| {
         ee_sim::units::improve::ee_units_upgrade_set_range(
-            &mut *(fields as *mut _),
-            &*(class as *const _),
-            if projectile == 0 { None } else { Some(&*(projectile as *const _)) },
+            fields,
+            &class.unit_class().fields,
+            projectile.map(|p| &p.unit_class().fields),
             v,
-        )
-    }
+        );
+    });
 }
 
-/// `upgrade->SetMaxVelocity(v)` (EEUnitClass.cpp's: ee_units_upgrade_set_max_velocity on its records).
 pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
-    let (fields, class, _) = upgrade_records(up);
-    // SAFETY: the live upgrade's and its class's records
-    unsafe {
-        ee_sim::units::stats::ee_units_upgrade_set_max_velocity(&mut *(fields as *mut _), &*(class as *const _), v)
-    }
+    update_upgrade(up, |fields, class, _| {
+        ee_sim::units::stats::ee_units_upgrade_set_max_velocity(fields, &class.unit_class().fields, v);
+    });
 }
 
 /// `gWorld.GetGameVariant()->GetFactor(kind)`: the factor of the first (set, factor) pair whose unit set holds the
@@ -105,15 +100,10 @@ pub(crate) fn civh_sight_off(unit: usize) {
 
 /// `gWorld.mPlayers[player]->mSelectedGroup->ShowSelectionAreas()` (the group's op 7).
 pub(crate) fn civh_show_selection_areas(player: i32) {
-    let p = player_handle(player as i64);
-    if p == 0 {
+    let Some(group) = player_view(&token(), player as i64).map(|p| p.selected_group_handle()) else {
         return;
-    }
-    // SAFETY: the live player's objects record and its selected group
-    unsafe {
-        let group = (*objects_of(p)).mSelectedGroup;
-        ee_sim::units::group_host::ee_units_group_do(group.cast(), 7, core::ptr::null_mut());
-    }
+    };
+    ee_sim::units::group_host::ee_units_group_do(group as *mut _, 7, core::ptr::null_mut());
 }
 
 // ---- the civilization manager's db file (civ_manager_obj.rs)
@@ -360,11 +350,7 @@ fn text_bytes(t: EeScreensShimText) -> Vec<u8> {
 
 /// The civilization record's name (`EECivilization::mName`, a UWideString handle).
 fn civ_name(civ: usize) -> Vec<u8> {
-    if civ == 0 {
-        return Vec::new();
-    }
-    // SAFETY: a live civilization's record
-    unsafe { (*(civ as *const ee_sim::units::player_civ::EeGameCivFields)).mName.bytes_vec() }
+    super::civ_direct::civ(civ, |c| c.mName.bytes_vec())
 }
 
 /// `EEShimOut(out, civ->mName)`.
@@ -379,12 +365,11 @@ pub(crate) fn civc_civ_name(civ: usize, o: EeScreensShimOut) {
 
 /// `gWorld.mPlayers[player]->mCivilizationFile + ".civ" == file`.
 pub(crate) fn cbh_player_civ_file_is(player: u32, file: EeScreensShimText) -> bool {
-    let p = player_handle(player as i64);
-    if p == 0 {
+    let t = token();
+    let Some(p) = player_view(&t, player as i64) else {
         return false;
-    }
-    // SAFETY: the live player's names record
-    let mut name = unsafe { (*ee_sim::units::player_objects::names_of(p)).mCivilizationFile.bytes_vec() };
+    };
+    let mut name = p.player().names.mCivilizationFile.bytes_vec();
     name.extend_from_slice(b".civ");
     name == text_bytes(file)
 }
@@ -413,21 +398,13 @@ pub(crate) fn civl_capture(
     out_name: usize,
     upgrades: EeScreensShimText,
 ) {
-    // SAFETY: the load's live out name
-    let civ_name =
-        unsafe { ee_base::ustring::ee_uwstring_text(crate::screens::str_direct::wide_at(out_name as *const c_void)) };
-    let civ_name = if civ_name.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: a NUL-terminated buffer
-        unsafe { core::ffi::CStr::from_ptr(civ_name) }.to_bytes()
-    };
+    let civ_name = if out_name == 0 { Vec::new() } else { crate::gamecpp::wstr::bytes(out_name) };
     crate::screens::civ_capture::load(
         &mut Ffi,
         raw_bytes(&name),
         user,
         result as i32,
-        civ_name,
+        &civ_name,
         &upgrades_of(raw_bytes(&upgrades)),
         &mut ee_sim::app::capture::commit,
     )
@@ -453,15 +430,10 @@ pub(crate) fn civ_upgrades_message(kind: u8, player: u8, points: i32, upgrades: 
 
 /// `new EEMRecord(kMessageCivUpgradesRequested, {player, 0, the upgrades, UWideString(name)})`.
 pub(crate) fn cbh_request_new(player: u8, name: EeScreensShimText, upgrades: EeScreensShimText) -> usize {
-    use ee_base::ustring::{ee_uwstring_new, EeUWideStringObj};
-    let mut text = EeUWideStringObj { rec: ee_uwstring_new() };
-    crate::screens::str_direct::assign_shim_text(text.rec, name);
+    let text = crate::gamecpp::wstr::WStr::from_text(name.bytes());
     let kind = ee_sim::message_ids::EEMessageID::kMessageCivUpgradesRequested as u8;
     let list = upgrades_of(raw_bytes(&upgrades));
-    let message = civ_upgrades_message(kind, player, 0, &list, &text as *const EeUWideStringObj as usize);
-    // SAFETY: this call's own string, copied by the record
-    unsafe { text.free() };
-    message
+    civ_upgrades_message(kind, player, 0, &list, text.0)
 }
 
 /// The predefined civilizations' form's loaded upgrades (was EEScreens.cpp's sPdcsUpgrades).
@@ -498,11 +470,8 @@ pub(crate) fn pdcs_loaded_upgrades() -> Vec<u32> {
 }
 
 /// `EELoadCivilization(*ctx->mFile, EEGetCivilizationDirectory(user), ctx->mName, ctx->mUpgrades)`.
-pub(crate) fn civf_load(ctx: usize, user: bool) -> i64 {
-    // SAFETY: the civilization file host's live context
-    let x = unsafe { crate::screens::civ_file_calls::context(ctx) };
-    let name = &x.name as *const ee_base::ustring::EeUWideStringObj as usize;
-    load_civilization(&mut Ffi, &x.file, user, name, &mut x.upgrades) as i64
+pub(crate) fn civf_load(ctx: &mut crate::screens::civ_file_calls::CivFileContext, user: bool) -> i64 {
+    load_civilization(&mut Ffi, &ctx.file, user, ctx.name.0, &mut ctx.upgrades) as i64
 }
 
 // ---- the list's line rectangle (`EEScratch<GERectangle>(kScratchCBRect)`: the record is Rust's) and the campaign's
@@ -530,7 +499,7 @@ pub(crate) fn cbh_close_form() -> i32 {
 }
 
 pub(crate) fn cbh_print_float(value: f32) {
-    use crate::screens::scratch::EeScreensScratch as S;
+    use crate::screens::scratch::WideSlot as S;
     let fmt_rec = crate::screens::str_direct::scratch(S::kScratchCBFormat);
     let out_rec = crate::screens::str_direct::scratch(S::kScratchCBString);
     let mut buf = [0u8; 1024];
@@ -545,7 +514,7 @@ pub(crate) fn cbh_print_float(value: f32) {
 }
 
 pub(crate) fn cbh_print_text(text: EeScreensShimText) {
-    use crate::screens::scratch::EeScreensScratch as S;
+    use crate::screens::scratch::WideSlot as S;
     let fmt_rec = crate::screens::str_direct::scratch(S::kScratchCBFormat);
     let out_rec = crate::screens::str_direct::scratch(S::kScratchCBString);
     let c = c_text(text);
@@ -621,21 +590,10 @@ pub(crate) fn civf_chat_type() {
 
 pub(crate) fn civf_chat() {
     use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
-    use crate::screens::scratch::EeScreensScratch as S;
+    use crate::screens::scratch::WideSlot as S;
     use ee_sim::message_ids::EEMessageID as M;
-    let rec = crate::screens::str_direct::scratch(S::kScratchCFText);
-    // SAFETY: live scratch UWideString
-    let text = unsafe { ee_base::ustring::ee_uwstring_text(rec) };
-    let bytes = if text.is_null() {
-        &[][..]
-    } else {
-        // SAFETY: NUL-terminated string
-        unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes()
-    };
-    let mut w = crate::screens::hud_direct::CppWide::from_bytes(bytes);
-    let m = new_record(M::kMessageInGameChat as u8, &[V::string(&w as *const _ as crate::gamecpp::P)]);
-    // SAFETY: temporary wide string freed after record copied it
-    unsafe { w.free() };
+    let text = crate::screens::str_direct::scratch_handle(S::kScratchCFText);
+    let m = new_record(M::kMessageInGameChat as u8, &[V::string(text as crate::gamecpp::P)]);
     crate::screens::es_direct::send_local(m as *mut c_void);
 }
 

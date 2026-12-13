@@ -239,17 +239,25 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
                 let id = super::editor_form_ffi::selected_unit_id(i[0] as u32);
                 let unit = crate::rts::units::ee_rts_unit_resolve(id);
                 // SAFETY: the live EEARust p0's record
-                crate::screens::game_actions_ffi::ee_screens_ga_set_unit(actions::ga_fields(p[0]), unit);
+                crate::screens::game_actions_ffi::ee_screens_ga_set_unit(&mut *actions::ga_fields(p[0]), unit);
             }
             _ if op == sex(EE_SCREENS_SEX_CENTER_LOCATION) => {
                 // SAFETY: the live EEARust p0's record
-                crate::screens::game_actions_ffi::ee_screens_ga_set_location(actions::ga_fields(p[0]), i[0], i[1]);
+                crate::screens::game_actions_ffi::ee_screens_ga_set_location(
+                    &mut *actions::ga_fields(p[0]),
+                    i[0],
+                    i[1],
+                );
             }
             EE_SCREENS_SEFMX_PREVIEW_PLACEMENT => Ffi.mf_preview_placement_mouse(),
             EE_SCREENS_SEFMX_SCROLL_UPDATE => {
                 let at = crate::gamecpp::msg_direct::mouse_position();
                 // SAFETY: the live edge scroll's record
-                crate::screens::game_actions_ffi::ee_screens_ga_scroll_update(actions::ga_fields(p[0]), at.x, at.y);
+                crate::screens::game_actions_ffi::ee_screens_ga_scroll_update(
+                    &mut *actions::ga_fields(p[0]),
+                    at.x,
+                    at.y,
+                );
             }
             EE_SCREENS_SEFMX_MUSIC_PAUSE => Ffi.music_pause(),
             // ---- the text (`gSefxText`)

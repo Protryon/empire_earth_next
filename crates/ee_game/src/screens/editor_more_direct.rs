@@ -1,10 +1,9 @@
 //! More of the scenario editor's single statements answered in Rust (UI round 14; were cases of
-//! `ee_screenscpp_seet`/`_sect`, `_seetx`, `_sepl`, `_sepx`, `_sefmx`, `_seltx` and `_setnx` in Scenario
+//! `ee_screenscpp_seet`/`_sect`, `_sepl`, `_sepx`, `_sefmx`, `_seltx` and `_setnx` in Scenario
 //! Editor/EEUIFScenarioEditor.cpp): the toolkit's calls on its Rust objects, the tables' reads, the file specs.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use core::ffi::{c_char, c_int, c_void};
-use std::sync::Mutex;
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::time::EeTimePoll;
@@ -41,15 +40,7 @@ fn is_land_building(class: usize) -> bool {
 
 use crate::gamecpp::db_media::EeGameTerrain;
 use crate::gamecpp::globals::get;
-
-/// The text of `length` bytes at `bytes` as the C++ made a `UWideString` of it (up to its first NUL).
-///
-/// # Safety
-/// `bytes` holds `length` bytes.
-unsafe fn wide(bytes: usize, length: i32) -> EeUWideStringObj {
-    // SAFETY: the contract
-    EeUWideStringObj::from_bytes(unsafe { core::slice::from_raw_parts(bytes as *const u8, length.max(0) as usize) })
-}
+use crate::screens::question_answers_ffi::answer as qa_callback;
 
 /// Resource counts and sorted technology IDs shared by condition and effect screens.
 pub(crate) fn seet(op: u32, i: &[i32; 4]) -> Option<i32> {
@@ -61,20 +52,6 @@ pub(crate) fn seet(op: u32, i: &[i32; 4]) -> Option<i32> {
         EE_SCREENS_SEET_OP_TECH => crate::screens::editor_sorted::tech_at(i[2]),
         _ => return None,
     })
-}
-
-/// Kept formatted text of `EE_SCREENS_SEETX_FORMAT_*` (was `sSeetText`).
-static SEET_TEXT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
-
-/// `EESEWrite`: copies `bytes` into `buf` (cap `cap`) and answers the whole length.
-///
-/// # Safety
-/// `buf` holds `cap.max(0)` writable bytes.
-unsafe fn write_bytes(buf: usize, cap: i32, bytes: &[u8]) -> i32 {
-    let n = bytes.len().min(cap.max(0) as usize);
-    // SAFETY: the caller's contract
-    unsafe { core::ptr::copy_nonoverlapping(bytes.as_ptr(), buf as *mut u8, n) };
-    bytes.len() as i32
 }
 
 /// `EESEOut`: stores a handle in `i[0]` (low 32 bits) and `i[1]` (high 32 bits).
@@ -125,85 +102,9 @@ struct ActionWithText {
     name: ee_base::ustring::EeUStringObj,
 }
 
-/// The question answer callback `ee_screens_question_answer(group, which)` as a dialog callback.
-fn qa_callback(group: u32, which: u32) -> Option<crate::gamecpp::server_direct::Callback> {
-    let f = crate::screens::question_answers_ffi::ee_screens_question_answer(group, which);
-    if f.is_null() {
-        None
-    } else {
-        // SAFETY: `ee_screens_question_answer` returns a `void (*)(UIForm*)` callback
-        Some(unsafe { core::mem::transmute::<*const c_void, crate::gamecpp::server_direct::Callback>(f) })
-    }
-}
-
 /// `gUserInterface`.
 fn user_interface() -> *mut c_void {
     get!(gUserInterface)
-}
-
-/// The trigger tab family's statements (were `ee_screenscpp_seetx` cases: p0 and p1 the objects, p2 the out word);
-/// None for the C++ host's.
-pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
-    use crate::screens::editor_effects::*;
-    use crate::screens::editor_trigx::*;
-    // SAFETY: p2 the statement's out word where named
-    let out = |v: usize| unsafe { *(ptr::<usize>(p[2] as usize)) = v };
-    let behavior = |k: i32| ee_data::tables::cp_behavior(k as usize);
-    match op {
-        EE_SCREENS_SEETX_FORMAT_NUMBER => {
-            // SAFETY: p1 holds i0 bytes of format string
-            let mut fmt = unsafe { wide(p[1], i[0]) };
-            let mut buf = [0u8; 512];
-            // SAFETY: NUL-terminated format string and stack buffer
-            let n = unsafe {
-                libc::snprintf(
-                    buf.as_mut_ptr().cast::<c_char>(),
-                    buf.len(),
-                    fmt.bytes().as_ptr().cast::<c_char>(),
-                    i[1] as u32 as u32,
-                )
-            };
-            // SAFETY: temporary wide string
-            unsafe { fmt.free() };
-            let len = if n < 0 { 0 } else { (n as usize).min(buf.len() - 1) };
-            *SEET_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = buf[..len].to_vec();
-        }
-        EE_SCREENS_SEETX_FORMAT_FLOAT => {
-            let mut buf = [0u8; 512];
-            // SAFETY: p0 is a NUL-terminated C format string
-            let n = unsafe {
-                libc::snprintf(buf.as_mut_ptr().cast::<c_char>(), buf.len(), cptr::<c_char>(p[0] as usize), f[0] as f64)
-            };
-            let len = if n < 0 { 0 } else { (n as usize).min(buf.len() - 1) };
-            *SEET_TEXT.lock().unwrap_or_else(|e| e.into_inner()) = buf[..len].to_vec();
-        }
-        EE_SCREENS_SEETX_KEPT_TEXT => {
-            let text = SEET_TEXT.lock().unwrap_or_else(|e| e.into_inner());
-            // SAFETY: p2 holds i3 bytes
-            return Some(unsafe { write_bytes(p[2], i[3], &text) });
-        }
-        EE_SCREENS_SEETX_GRAPHIC => out(ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32 as u32) as usize),
-        EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
-            out(crate::gamecpp::records::uc_at(ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32) as usize)
-                as usize)
-        }
-        _ if (EE_SCREENS_SEETX_BEHAVIOR..EE_SCREENS_SEETX_BEHAVIOR + 16).contains(&op) => {
-            let b = behavior(i[0]);
-            return Some(match (op - EE_SCREENS_SEETX_BEHAVIOR) as i32 {
-                EE_SCREENS_SEET_B_SETTABLE => b.mIsSettable as i32,
-                EE_SCREENS_SEET_B_INT1_MIN => b.mIntValue1Min,
-                EE_SCREENS_SEET_B_INT1_MAX => b.mIntValue1Max,
-                EE_SCREENS_SEET_B_INT2_MIN => b.mIntValue2Min,
-                EE_SCREENS_SEET_B_INT2_MAX => b.mIntValue2Max,
-                EE_SCREENS_SEET_B_FLOAT_MIN => b.mFloatSliderMin,
-                EE_SCREENS_SEET_B_FLOAT_MAX => b.mFloatSliderMax,
-                EE_SCREENS_SEET_B_FLOAT_SCALE => b.mFloatSliderScale,
-                _ => return None,
-            });
-        }
-        _ => return None,
-    }
-    Some(0)
 }
 
 /// Direct world updates from the Players page.
@@ -222,11 +123,11 @@ pub(crate) fn sepl(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     Some(0)
 }
 
-/// The shared maker's statements (were `ee_screenscpp_sepx` cases: p2 the made control); None for the C++ host's.
-pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
+/// Player color, civilization and technology updates.
+pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
-    // SAFETY: (every arm) live controls, players, and buffers per the statement contract
+    // SAFETY: (every arm) live players per the statement contract
     unsafe {
         match op {
             EE_SCREENS_SEPX_SET_PLAYER_COLOR => {
@@ -246,15 +147,6 @@ pub(crate) fn sepx(op: u32, p: [usize; 3], i: &mut [i32; 4]) -> Option<i32> {
                 });
                 let msg = if op == EE_SCREENS_SEPX_POST_406 { 0x406 } else { 0x407 };
                 crate::screens::editor_selt_direct::post_editor(msg, i[0] as isize as usize, epoch);
-            }
-            EE_SCREENS_SEPX_CIV_NAME_ID => {
-                let c = ee_sim::tech::civ::ee_tech_civ_civilization(i[0] as u32).expect("a premade civilization");
-                return Some(c.mNameID as i32);
-            }
-            EE_SCREENS_SEPX_CIV_FILE => {
-                let c = ee_sim::tech::civ::ee_tech_civ_civilization(i[0] as u32).expect("a premade civilization");
-                let bytes = core::ffi::CStr::from_ptr(c.mFileName.as_ptr()).to_bytes();
-                return Some(write_bytes(p[1], i[3], bytes));
             }
             EE_SCREENS_SEPX_PLAYER_APPLY_CIV => {
                 let pl = crate::gamecpp::records::g_player(i[0] as usize);
@@ -369,9 +261,8 @@ pub(crate) fn seltx(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
             EE_SCREENS_SELTX_POST_TEXT => {
                 let lt = &*(cptr::<crate::screens::editor_selt_direct::EeScreensSeLoadThread>(p[0] as usize));
                 let act = lt.mChangeLoadText as *mut ActionWithText;
-                let mut text = wide(p[2], a[2] as i32);
-                ee_base::ustring::ee_uwstring_assign((*act).text.rec, text.rec);
-                text.free();
+                let text = core::slice::from_raw_parts(cptr::<u8>(p[2]), a[2].max(0) as usize);
+                (*act).text.assign_bytes(text);
                 crate::screens::es_direct::post_action(lt.mChangeLoadText);
                 0
             }

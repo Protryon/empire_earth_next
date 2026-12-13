@@ -58,10 +58,13 @@ fn player_handle(index: i64) -> usize {
         .map_or(0, |p| p.handle() as usize)
 }
 
+fn current_player(t: &WorldRead) -> Option<PlayerView<'_>> {
+    WorldView::global(t)?.current_player()
+}
+
 /// `gWorld.GetCurrentPlayer()` (0: none).
 fn current_player_handle() -> usize {
-    let t = token();
-    WorldView::global(&t).and_then(|w| w.current_player()).map_or(0, |p| p.handle() as usize)
+    current_player(&token()).map_or(0, |p| p.handle() as usize)
 }
 
 /// The unit `handle`'s view handed to `f` (`default` for 0).
@@ -506,12 +509,7 @@ pub(crate) fn cbh_custom_civs() -> bool {
 
 /// `gWorld.GetCurrentPlayer()->GetGameResult()`.
 pub(crate) fn cbh_game_result() -> i32 {
-    let s = current_player_saved();
-    if s.is_null() {
-        return 0;
-    }
-    // SAFETY: the live player's member
-    unsafe { (*s).mGameResult as i32 }
+    current_player(&token()).map_or(0, |p| p.player().saved.mGameResult as i32)
 }
 
 /// `gWorld.mGameOptions.CanBuyCivilization()` (the civilization files' host).
@@ -702,7 +700,7 @@ pub(crate) fn aeh_node_kind(node: usize) -> i64 {
 
 // ---- a civilization's plain members (its Rust base: ee_game civilization.rs)
 
-fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -> R {
+pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -> R {
     if c == 0 {
         return R::default();
     }
@@ -855,22 +853,21 @@ pub(crate) fn civc_civ(player: usize) -> usize {
     cbh_player_civ(player)
 }
 
-/// The civilization's upgrade list `which` (0 `mPurchasedUpgrades`, 1 `mDeferredUpgrades`: Rust-owned arrays).
-fn civ_list<'a>(c: usize, which: usize) -> &'a [u32] {
-    let v = crate::civilization::fields(c as crate::gamecpp::P);
+/// Keep the list borrow scoped to the civilization that owns its backing store.
+fn civ_list(c: &EeGameCivFields, which: usize) -> &[u32] {
     if which == 0 {
-        v.mPurchasedUpgrades.as_slice()
+        c.mPurchasedUpgrades.as_slice()
     } else {
-        v.mDeferredUpgrades.as_slice()
+        c.mDeferredUpgrades.as_slice()
     }
 }
 
 fn civ_list_len(c: usize, which: usize) -> usize {
-    civ_list(c, which).len()
+    civ(c, |v| civ_list(v, which).len())
 }
 
 fn civ_list_at(c: usize, which: usize, i: usize) -> u32 {
-    civ_list(c, which)[i]
+    civ(c, |v| civ_list(v, which)[i])
 }
 
 /// `civ->GetPurchasedUpgrades().size()`.
@@ -910,5 +907,5 @@ pub(crate) fn civm_purchased_count(player: usize) -> usize {
 
 /// `player->mCivilization.GetPurchasedUpgrades().data()`.
 pub(crate) fn civm_purchased_data(player: usize) -> usize {
-    civ_list(cbh_player_civ(player), 0).as_ptr() as usize
+    civ(cbh_player_civ(player), |v| v.mPurchasedUpgrades.as_slice().as_ptr() as usize)
 }

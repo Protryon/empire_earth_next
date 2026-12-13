@@ -47,10 +47,15 @@ fn civ_catalog_keeps_built_in_and_custom_file_ids_separate_from_labels() {
     let mut r = Rec::default();
     r.answer(EE_SCREENS_SEPX_CIV_COUNT, &[2]);
     r.answer(EE_SCREENS_SEPX_FILES_COUNT, &[1]);
-    r.texts_out.insert((EE_SCREENS_SEPX_CIV_FILE, 0), b"a.civ".to_vec());
-    r.texts_out.insert((EE_SCREENS_SEPX_CIV_FILE, 1), b"b.civ".to_vec());
     r.texts_out.insert((EE_SCREENS_SEPX_FILE_STEM, 0), b"My Civilization".to_vec());
-    let catalog = r.run(|x| civ_catalog(x));
+    let premade = |index: u32| {
+        let mut entry = ee_sim::tech::civ::EeTechCivEntry::default();
+        let name = [b"a.civ", b"b.civ"][index as usize];
+        entry.mFileName[..5].copy_from_slice(&name.map(|c| c as core::ffi::c_char));
+        entry.mFileName[6] = 1; // Bytes after the terminator are outside the filename.
+        Some(entry)
+    };
+    let catalog = r.run(|x| civ_catalog(x, premade));
     assert_eq!(catalog.entries.len(), 4);
     assert_eq!(catalog.entries[3].0, "My Civilization");
     let mut row = civs::Civilization::default();

@@ -25,11 +25,9 @@ pub(crate) use crate::screens::editor_tscreen::EffectText;
 // ---- the host's ops (`ee_screenscpp_seet`: p0 reserved, p1 the effect or a handle, p2 a byte buffer or an
 // out handle; i0 the array, i1 the index, i2 and i3 the arguments; f the floats)
 
-/// The string i2 / the string i2 as a `sprintf` format of the number i3 / the NUL-terminated format p1 of the
-/// float f0 (passed as a double) into p2 (capacity i1) -> the length.
+/// The string i2 / the string i2 as a `sprintf` format of the number i3 into p2 (capacity i1) -> the length.
 pub const EE_SCREENS_SEET_OP_STRING: u32 = 53;
 pub const EE_SCREENS_SEET_OP_FORMAT_NUMBER: u32 = 54;
-pub const EE_SCREENS_SEET_OP_FORMAT_FLOAT: u32 = 55;
 /// The trigger tab's name box set to the i2 bytes at p2 / its name (`GetName`) into p2 (capacity i1).
 pub const EE_SCREENS_SEET_OP_SET_NAME_BOX: u32 = 56;
 pub const EE_SCREENS_SEET_OP_NAME_BOX: u32 = 57;
@@ -502,24 +500,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
     /// `sprintf` of the string `id` as a format of the number `n`.
     pub(crate) fn format_number(&mut self, id: u32, n: i32) -> Vec<u8> {
         self.read(EE_SCREENS_SEET_OP_FORMAT_NUMBER, 0, [0, 0, id as i32, n], 1).unwrap_or_default()
-    }
-    /// `sprintf` of the NUL-terminated `format` of the float `v` (passed as a double).
-    pub(crate) fn format_float(&mut self, format: &'static [u8], v: f32) -> Vec<u8> {
-        let mut buf = vec![0u8; 64];
-        loop {
-            let (n, _, _) = self.call(
-                EE_SCREENS_SEET_OP_FORMAT_FLOAT,
-                [format.as_ptr() as usize, buf.as_mut_ptr() as usize],
-                [0, buf.len() as i32, 0, 0],
-                [v, 0.0, 0.0, 0.0],
-            );
-            let n = n.max(0) as usize;
-            if n <= buf.len() {
-                buf.truncate(n);
-                return buf;
-            }
-            buf = vec![0u8; n];
-        }
     }
     pub(crate) fn set_name_box(&mut self, text: &[u8]) {
         self.call(EE_SCREENS_SEET_OP_SET_NAME_BOX, [0, text.as_ptr() as usize], [0, 0, text.len() as i32, 0], [0.0; 4]);

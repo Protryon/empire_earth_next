@@ -30,12 +30,11 @@ fn bytes(p: usize, n: i32) -> Vec<u8> {
 }
 
 impl SeplHost for Mock {
-    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+    fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
         let mut text = Vec::new();
         let r = match op {
             EE_SCREENS_SEET_OP_STRING => write(p[2], i[1], format!("S{}", i[2]).as_bytes()),
             EE_SCREENS_SEET_OP_FORMAT_NUMBER => write(p[2], i[1], format!("F{}:{}", i[2], i[3]).as_bytes()),
-            EE_SCREENS_SEET_OP_FORMAT_FLOAT => write(p[2], i[1], format!("{}", f[0]).as_bytes()),
             EE_SCREENS_SEET_OP_EFFECT_TEXT => {
                 let t = self.effect_texts.get(&i[2]).cloned().unwrap_or_default();
                 write(p[2], i[1], &t)

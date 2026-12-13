@@ -201,12 +201,12 @@ pub const EE_SCREENS_GA_IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST: i64 = 30611;
 
 /// The C++ cases (`ee_screenscpp_ga`): one statement each.
 pub trait GaCpp {
-    fn cpp(&mut self, key: u32, r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
+    fn cpp(&mut self, key: u32, r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64;
 }
 
 struct Run<'a, C: GaCpp> {
     c: &'a mut C,
-    r: *mut EeScreensGaFields,
+    r: &'a mut EeScreensGaFields,
 }
 
 impl<C: GaCpp> Run<'_, C> {
@@ -265,7 +265,7 @@ impl<C: GaCpp> Run<'_, C> {
 pub fn ee_screens_gah_run<C: GaCpp>(
     c: &mut C,
     op: u32,
-    r: *mut EeScreensGaFields,
+    r: &mut EeScreensGaFields,
     p: usize,
     i: &mut [i64; 8],
     f: &mut [f32; 8],
@@ -373,8 +373,8 @@ pub fn ee_screens_gah_run<C: GaCpp>(
         }
         (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_WORLD_POINT) => {
             let mut fl = [f[0], f[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-            h.c.cpp(EE_SCREENS_GAH_A_SCREEN_TO_WORLD, r, 0, &mut [0; 8], &mut fl);
-            h.c.cpp(EE_SCREENS_GAH_A_TRANSFORM, r, 0, &mut [0; 8], &mut fl);
+            h.c.cpp(EE_SCREENS_GAH_A_SCREEN_TO_WORLD, h.r, 0, &mut [0; 8], &mut fl);
+            h.c.cpp(EE_SCREENS_GAH_A_TRANSFORM, h.r, 0, &mut [0; 8], &mut fl);
             f[..3].copy_from_slice(&fl[..3]);
             0
         }
@@ -395,7 +395,7 @@ pub fn ee_screens_gah_run<C: GaCpp>(
         }
         (EE_SCREENS_GA_OP_NET, _) => net(&mut h, key, field, i, f),
         (EE_SCREENS_GA_OP_EDITOR, _) => editor(&mut h, key, field, p, i, f),
-        _ => h.c.cpp(key, r, p, i, f),
+        _ => h.c.cpp(key, h.r, p, i, f),
     }
 }
 
@@ -637,7 +637,7 @@ mod tests {
     }
 
     impl GaCpp for Fake {
-        fn cpp(&mut self, key: u32, _r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+        fn cpp(&mut self, key: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
             self.log.push((key, p, i[1], i[2]));
             if let Some((_, v)) = self.floats.iter().find(|(k, _)| *k == key) {
                 *f = *v;
@@ -651,7 +651,8 @@ mod tests {
         let mut ff = [0f32; 8];
         ii[..i.len()].copy_from_slice(i);
         ff[..f.len()].copy_from_slice(f);
-        let ret = ee_screens_gah_run(fake, op, core::ptr::null_mut(), p, &mut ii, &mut ff);
+        let mut fields = EeScreensGaFields::zeroed(0);
+        let ret = ee_screens_gah_run(fake, op, &mut fields, p, &mut ii, &mut ff);
         (ret, ii, ff)
     }
 

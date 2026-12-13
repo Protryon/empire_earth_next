@@ -448,7 +448,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
             }
             EE_SCREENS_SEAX_RANDOM_MAP => {
                 let players = SEAX_RMAP.lock().unwrap().0.clone();
-                let seed = crate::gamecpp::records::user_interface().mRandomSeed as u32;
+                let seed = crate::gamecpp::records::user_interface().seed();
                 let gen =
                     crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(i(1) as u32, false));
                 let mut point = SEAX_RMAP.lock().unwrap().1;
@@ -499,7 +499,9 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_PAINT_SET_AREA => {
-                sys::ee_screens_ga_paint_set_area(pv.cast(), i(0), i(1), i(2), i(3));
+                // PAINT_NEW returns the owning action, whose fields follow the reference-counted head.
+                let fields = &mut *crate::screens::actions::ga_fields(p);
+                sys::ee_screens_ga_paint_set_area(fields, i(0), i(1), i(2), i(3));
                 0
             }
             EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE => {

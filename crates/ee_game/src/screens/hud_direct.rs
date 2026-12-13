@@ -5,10 +5,9 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::{c_char, c_void};
+use core::ffi::c_void;
 
 use super::world_form;
-use ee_base::ustring::ee_uwstring_assign_text;
 
 use crate::screens::main_form::*;
 
@@ -30,14 +29,9 @@ pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
     unsafe { (&*w).bytes().to_vec() }
 }
 
-/// `*w = text` (`UWideString::operator=(const char*)`, the text cut at its first NUL).
-///
-/// # Safety
-/// `w` is a live `UWideString`.
-pub(crate) unsafe fn wide_assign(w: *mut CppWide, text: &[u8]) {
-    let t = ee_base::plat_ui::font::c_terminated(text);
-    // SAFETY: the contract; the text is NUL-terminated
-    unsafe { ee_uwstring_assign_text((*w).rec, t.as_ptr().cast::<c_char>()) }
+/// Assign the bytes before the first NUL to an existing text field.
+pub(crate) fn wide_assign(w: &mut CppWide, text: &[u8]) {
+    w.assign_bytes(text);
 }
 
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
@@ -121,10 +115,10 @@ pub(crate) unsafe fn main_form(
     b: i64,
     io: &mut EeScreensMainFormIo,
 ) -> Option<i64> {
-    // SAFETY: the contract (the record's members are reached through the pointer, never held across a call)
-    let form = unsafe { (*call).o.mForm };
-    let text = || unsafe { wide_bytes(&(*call).text) };
-    let set_text = |t: &[u8]| unsafe { wide_assign(&mut (*call).text, t) };
+    // SAFETY: the host provides this call's record. Borrow its text only for a
+    // string operation, never across a command that may re-enter the HUD.
+    let call = unsafe { &mut *call };
+    let form = call.o.mForm;
     Some(match op {
         // ---- the viewport's view rectangle (ee_gfx input_views.rs: gViewport; zeros before the graphics made it)
         #[cfg(test)]
@@ -137,22 +131,28 @@ pub(crate) unsafe fn main_form(
         #[cfg(not(test))]
         EE_SCREENS_MF_OP_LOG_ENTRIES => crate::screens::chat_log_ffi::ee_screens_chat_log_count() as i64,
         EE_SCREENS_MF_OP_TEXT_SET => {
-            // SAFETY: the Rust caller's `a` bytes at `b`
-            let bytes = unsafe { core::slice::from_raw_parts(b as *const u8, a.max(0) as usize) };
-            set_text(bytes);
+            let len = a.max(0) as usize;
+            let bytes = if len == 0 {
+                &[]
+            } else {
+                // SAFETY: the host passes its source slice for this operation.
+                unsafe { core::slice::from_raw_parts(b as *const u8, len) }
+            };
+            call.text.assign_bytes(bytes);
             0
         }
         EE_SCREENS_MF_OP_TEXT_GET => {
-            let t = text();
-            if b != 0 {
-                let n = t.len().min(a.max(0) as usize);
-                // SAFETY: the Rust caller's buffer of `a` bytes at `b`
-                unsafe { core::ptr::copy_nonoverlapping(t.as_ptr(), b as *mut u8, n) };
+            let bytes = call.text.bytes();
+            let count = bytes.len().min(a.max(0) as usize);
+            if b != 0 && count != 0 {
+                // SAFETY: the caller supplies a separate output buffer of at least count bytes.
+                let output = unsafe { core::slice::from_raw_parts_mut(b as *mut u8, count) };
+                output.copy_from_slice(&bytes[..count]);
             }
-            t.len() as i64
+            bytes.len() as i64
         }
         EE_SCREENS_MF_OP_TEXT_STRING => {
-            set_text(resource_string(a)?);
+            call.text.assign_bytes(resource_string(a)?);
             0
         }
         #[cfg(not(test))]
@@ -166,13 +166,13 @@ pub(crate) unsafe fn main_form(
             crate::iced_ui::hud_model::record_label(a as u32, (b as i32).to_string().as_bytes());
             0
         }
-        EE_SCREENS_MF_OP_LABEL_DIFFERS => crate::iced_ui::hud_model::label_changed(a as u32, &text()) as i64,
+        EE_SCREENS_MF_OP_LABEL_DIFFERS => crate::iced_ui::hud_model::label_changed(a as u32, call.text.bytes()) as i64,
         EE_SCREENS_MF_OP_LABEL_SET_TEXT => {
-            crate::iced_ui::hud_model::record_label(a as u32, &text());
+            crate::iced_ui::hud_model::record_label(a as u32, call.text.bytes());
             0
         }
         EE_SCREENS_MF_OP_STATUS_TEXT => {
-            crate::iced_ui::hud_model::record_label(EE_SCREENS_MF_CTL_TITLE as u32, &text());
+            crate::iced_ui::hud_model::record_label(EE_SCREENS_MF_CTL_TITLE as u32, call.text.bytes());
             0
         }
         // ---- the dialog message's scrolling text and portrait
@@ -303,12 +303,11 @@ pub(crate) struct BoxCallHead {
 /// `call` is the host's live call record.
 pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
     use crate::screens::status_box::*;
-    // SAFETY: the contract
-    let rec = unsafe { (*call).o.mBox as *mut crate::screens::main_form_fields::EeScreensStatusBoxFields };
-    let set_text = |t: &[u8]| unsafe { wide_assign(&mut (*call).text, t) };
+    // SAFETY: the status update owns this transient call record.
+    let call = unsafe { &mut *call };
     if op == EE_SCREENS_BOX_OP_FORMAT {
         let (b, c) = (b as i32, c as i32);
-        set_text(
+        call.text.assign_bytes(
             match a {
                 EE_SCREENS_BOX_FMT_PAIR => format!("{b}/{c}"),
                 EE_SCREENS_BOX_FMT_BONUS => format!("+ {b}"),
@@ -325,28 +324,27 @@ pub(crate) unsafe fn status_box(call: *mut BoxCallHead, op: u32, a: i64, b: i64,
         let t = crate::gamecpp::records::world_read();
         return Some(ee_sim::world::WorldView::global(&t).is_some_and(|w| w.in_cinematic()) as i64);
     }
-    if rec.is_null() {
+    if !matches!(op, EE_SCREENS_BOX_OP_GET | EE_SCREENS_BOX_OP_SET) {
         return None;
     }
-    // SAFETY: the live box's record, read afresh for each op (no reference across a call out)
+    // SAFETY: field operations target the live status record, when present.
+    let rec = unsafe { call.o.mBox.cast::<crate::screens::main_form_fields::EeScreensStatusBoxFields>().as_mut()? };
     Some(match op {
-        EE_SCREENS_BOX_OP_GET => unsafe {
-            match a {
-                EE_SCREENS_BOX_FIELD_COUNT => (*rec).mAttributeCount as i64,
-                EE_SCREENS_BOX_FIELD_ARMOR_COUNT => (*rec).mArmorAttributeCount as i64,
-                EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => (*rec).mIsResourceShown as i64,
-                _ => *(*rec).mAttributes.get((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? as i64,
-            }
+        EE_SCREENS_BOX_OP_GET => match a {
+            EE_SCREENS_BOX_FIELD_COUNT => rec.mAttributeCount as i64,
+            EE_SCREENS_BOX_FIELD_ARMOR_COUNT => rec.mArmorAttributeCount as i64,
+            EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => rec.mIsResourceShown as i64,
+            _ => *rec.mAttributes.get((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? as i64,
         },
-        EE_SCREENS_BOX_OP_SET => unsafe {
+        EE_SCREENS_BOX_OP_SET => {
             match a {
-                EE_SCREENS_BOX_FIELD_COUNT => (*rec).mAttributeCount = b as i32,
-                EE_SCREENS_BOX_FIELD_ARMOR_COUNT => (*rec).mArmorAttributeCount = b as i32,
-                EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => (*rec).mIsResourceShown = b != 0,
-                _ => *(*rec).mAttributes.get_mut((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? = b as i32,
+                EE_SCREENS_BOX_FIELD_COUNT => rec.mAttributeCount = b as i32,
+                EE_SCREENS_BOX_FIELD_ARMOR_COUNT => rec.mArmorAttributeCount = b as i32,
+                EE_SCREENS_BOX_FIELD_RESOURCE_SHOWN => rec.mIsResourceShown = b != 0,
+                _ => *rec.mAttributes.get_mut((a - EE_SCREENS_BOX_FIELD_ATTRIBUTES) as usize)? = b as i32,
             }
             0
-        },
+        }
         _ => return None,
     })
 }
@@ -386,6 +384,7 @@ pub(crate) fn main_game(form: *mut c_void, op: u32, a: u32) -> Option<u32> {
 // ------------------------------------------------------------------------------------------------ the cursor
 
 /// Local player, selection and target for one cursor update.
+#[derive(Clone, Copy)]
 pub struct EeScreensCursorRead {
     pub(crate) player: *mut c_void,
     pub(crate) group: *mut c_void,

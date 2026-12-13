@@ -503,7 +503,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
             // the chat line naming the refused civilization (`sprintf(text, format, player's name, the request's,
             // the local player's)`), then the original's random draw
             EE_TECH_CIVF_OP_REFUSE => {
-                use crate::screens::scratch::EeScreensScratch as S;
+                use crate::screens::scratch::WideSlot as S;
                 use crate::screens::str_direct::scratch;
                 Ffi.civf_strings_clear();
                 Ffi.civf_text_clear();

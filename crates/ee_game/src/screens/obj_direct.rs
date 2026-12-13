@@ -8,7 +8,6 @@ use ee_base::math::types::GeRectangle;
 use ee_render::ge::cppobj;
 use ee_render::ge::smallobj::{ee_ge_win_os, ee_ge_win_size, EeGeWin};
 
-use crate::screens::scratch::{ee_screens_scratch, EeScreensScratch};
 use crate::screens::uit_direct::with_rec;
 
 // ---- the game window (`gGameWindow`, a GEWindow: its only member is its Rust object)
@@ -177,12 +176,6 @@ const STAGE_OP_TEXTURE: u32 = 1;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 
-/// A plain scratch value `EEScratch<T>(slot)` (zeros until a shim writes it).
-fn scratch<T: Copy>(slot: EeScreensScratch) -> T {
-    // SAFETY: the slot's storage, sized and aligned for `T`, a plain type (no constructor: zeros are its value)
-    unsafe { *(ee_screens_scratch(slot, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None) as *const T) }
-}
-
 // ---- the counted objects (LLE/UI round 12): `UReferenceCounter`'s `Reference()` and `Dereference()` are Rust's
 // (ee_base util refcount.rs: the count, then the delete by the object's kind), so the shims that called them on a
 // bitmap, font, surface, path, event or action are these, over the object or the record field that holds it
@@ -238,52 +231,40 @@ pub(crate) use round13::*;
 mod round13 {
     use super::*;
 
-    // ---- the scratch values the C++ shims kept between calls, read and written here (LLE/UI round 13)
+    use crate::screens::scratch::{geometry, values::MB_FILE};
 
-    /// A plain scratch slot's storage (`&EEScratch<T>(slot)`; zeros until written).
-    fn scratch_mut<'a, T: Copy>(slot: EeScreensScratch) -> &'a mut T {
-        // SAFETY: the slot's storage, sized and aligned for `T`, a plain type; the UI thread's
-        unsafe {
-            &mut *(ee_screens_scratch(slot, core::mem::size_of::<T>(), core::mem::align_of::<T>(), None) as *mut T)
-        }
-    }
-    /// The unit hack's point (a `GE3DPoint`).
     pub(crate) fn uh_point_x() -> f32 {
-        scratch::<[f32; 3]>(EeScreensScratch::kScratchUHPoint)[0]
+        geometry::UNIT_POINT.get().x
     }
     pub(crate) fn uh_point_y() -> f32 {
-        scratch::<[f32; 3]>(EeScreensScratch::kScratchUHPoint)[1]
+        geometry::UNIT_POINT.get().y
     }
     pub(crate) fn uh_point_reset() {
-        *scratch_mut::<[f32; 3]>(EeScreensScratch::kScratchUHPoint) = [0.0; 3];
-    }
-    /// The shells' screen line (a `GE3DLine`: the start, the direction).
-    fn sh_line() -> [f32; 6] {
-        scratch::<[f32; 6]>(EeScreensScratch::kScratchShLine)
+        geometry::UNIT_POINT.set(Default::default());
     }
     pub(crate) fn sh_line_start_x() -> f32 {
-        sh_line()[0]
+        geometry::SCREEN_LINE.get().start.x
     }
     pub(crate) fn sh_line_start_y() -> f32 {
-        sh_line()[1]
+        geometry::SCREEN_LINE.get().start.y
     }
     pub(crate) fn sh_line_start_z() -> f32 {
-        sh_line()[2]
+        geometry::SCREEN_LINE.get().start.z
     }
     pub(crate) fn sh_line_direction_x() -> f32 {
-        sh_line()[3]
+        geometry::SCREEN_LINE.get().direction.x
     }
     pub(crate) fn sh_line_direction_y() -> f32 {
-        sh_line()[4]
+        geometry::SCREEN_LINE.get().direction.y
     }
     pub(crate) fn sh_line_direction_z() -> f32 {
-        sh_line()[5]
+        geometry::SCREEN_LINE.get().direction.z
     }
     pub(crate) fn cur_set_shielded(shielded: bool) {
-        *scratch_mut::<bool>(EeScreensScratch::kScratchCurShielded) = shielded;
+        geometry::CURSOR_SHIELDED.set(shielded);
     }
     pub(crate) fn cur_shielded() -> bool {
-        scratch::<bool>(EeScreensScratch::kScratchCurShielded)
+        geometry::CURSOR_SHIELDED.get()
     }
     /// `gRasterizer->GetViewport(gScreenIndex).GetViewRectangle().Contains(GE2DPoint(x, y))`.
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
@@ -309,42 +290,36 @@ mod round13 {
     }
 
     pub(crate) fn mb_file_clear() {
-        *scratch_mut::<usize>(EeScreensScratch::kScratchMBFile) = 0;
+        MB_FILE.set(0);
     }
     pub(crate) fn mb_file() -> bool {
-        scratch::<usize>(EeScreensScratch::kScratchMBFile) != 0
-    }
-    // ---- more scratch values: the mouse modes' point, tile and range flag, the layout's parent rectangle, the texture
-    // descriptions the command units' arrow and the mini map load with (LLE/UI round 13)
-
-    /// The mouse modes' point (a `GE3DPoint`).
-    fn with_md_point<R>(f: impl FnOnce(&mut [f32; 3]) -> R) -> R {
-        f(scratch_mut::<[f32; 3]>(EeScreensScratch::kScratchMFPoint))
+        MB_FILE.get() != 0
     }
     pub(crate) fn md_point_reset() {
-        with_md_point(|p| *p = [0.0; 3]);
+        geometry::MOUSE_POINT.set(Default::default());
     }
     pub(crate) fn md_point_x() -> f32 {
-        with_md_point(|p| p[0])
+        geometry::MOUSE_POINT.get().x
     }
     pub(crate) fn md_point_y() -> f32 {
-        with_md_point(|p| p[1])
+        geometry::MOUSE_POINT.get().y
     }
     pub(crate) fn md_point_z() -> f32 {
-        with_md_point(|p| p[2])
+        geometry::MOUSE_POINT.get().z
     }
     pub(crate) fn md_in_range_set(value: bool) {
-        *scratch_mut::<bool>(EeScreensScratch::kScratchMFInRange) = value;
+        geometry::MOUSE_IN_RANGE.set(value);
     }
     pub(crate) fn md_in_range() -> bool {
-        scratch::<bool>(EeScreensScratch::kScratchMFInRange)
+        geometry::MOUSE_IN_RANGE.get()
     }
-    /// The wall placement's tile (an `EETileCoordinate`, two `long`s).
     pub(crate) fn mf_tile_x(x: i64) {
-        scratch_mut::<[i32; 2]>(EeScreensScratch::kScratchMFTile)[0] = x as i32;
+        let [_, y] = geometry::WALL_TILE.get();
+        geometry::WALL_TILE.set([x as i32, y]);
     }
     pub(crate) fn mf_tile_y(y: i64) {
-        scratch_mut::<[i32; 2]>(EeScreensScratch::kScratchMFTile)[1] = y as i32;
+        let [x, _] = geometry::WALL_TILE.get();
+        geometry::WALL_TILE.set([x, y as i32]);
     }
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)

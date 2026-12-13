@@ -72,7 +72,7 @@ impl Replay<'_> {
 }
 
 impl GaHost for Replay<'_> {
-    fn op(&mut self, op: u32, _r: *mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
+    fn op(&mut self, op: u32, _r: &mut EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &mut [f32; 8]) -> i64 {
         let got = format!("o {op} {} {}|{}", self.handles.name(p as i64), ints(self.handles, i), floats(f));
         let case = self.case.clone();
         let line = self.take().to_string();
@@ -190,12 +190,10 @@ fn show(h: &Handles, r: &EeScreensGaFields) -> String {
 }
 
 /// One call of the log on the record: the members it sets, then the call over the host.
-fn call(r: *mut EeScreensGaFields, host: &mut Replay<'_>, lookup: impl Fn(&str) -> usize, line: &str) {
+fn call(rec: &mut EeScreensGaFields, host: &mut Replay<'_>, lookup: impl Fn(&str) -> usize, line: &str) {
     let a: Vec<&str> = line.split_whitespace().skip(1).collect();
     let n = |k: usize| a[k].parse::<i64>().unwrap();
     let x = |k: usize| hex(a[k]);
-    // SAFETY: r is the test's record, no Ga over it yet
-    let rec = unsafe { &mut *r };
     let kind = rec.mKind;
     match (kind, a[0]) {
         (EE_SCREENS_GA_MINI_MAP, "V") => {
@@ -223,7 +221,7 @@ fn call(r: *mut EeScreensGaFields, host: &mut Replay<'_>, lookup: impl Fn(&str) 
         }
         _ => {}
     }
-    let mut g = unsafe { Ga::new(r, host) };
+    let mut g = Ga::new(rec, host);
     match (kind, a[0]) {
         (_, "V") => g.run(),
         (EE_SCREENS_GA_MOUSE_CLICK, "X") => {
@@ -306,7 +304,7 @@ pub(crate) fn replay(golden: &str) -> usize {
             let mut r = load(&mut handles, &after);
             let mut host =
                 Replay { lines: lines[start..k].to_vec(), next: 0, handles: &mut handles, case: head.to_string() };
-            unsafe { Ga::new(&mut r, &mut host) }.free();
+            Ga::new(&mut r, &mut host).free();
             assert_eq!(host.next, host.lines.len(), "{head}: the destructor's ops");
         }
         k += 1;

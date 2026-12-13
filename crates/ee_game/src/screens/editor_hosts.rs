@@ -272,7 +272,7 @@ fn minimap() -> *mut c_void {
 // ---------------------------------------------------------------------------------------- the effect screens
 
 /// The trigger tab family's statements (`EE_SCREENS_SEETX_*`, 0..199).
-pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> i32 {
+pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 {
     // SAFETY: (every arm) the statement's contract: live controls and objects, p2 an out word or a buffer of i3
     // bytes where named
     unsafe {
@@ -285,19 +285,40 @@ pub(crate) fn seetx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) 
                 let mgr = crate::gamecpp::calamity_objects::calamity_manager() as *mut c_void;
                 found(p[2], crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_of(mgr, i[0] as u32) as usize);
             }
-            _ => return seetx_set(op, p, i, f).unwrap_or(0),
+            EE_SCREENS_SEETX_GRAPHIC => {
+                found(p[2], ee_render::gfx::geffect_table::ee_gfx_geffect_get(i[0] as u32) as usize);
+            }
+            EE_SCREENS_SEETX_UNIT_TYPE_CLASS => {
+                let id = ee_sim::units::uc_rest::ee_units_unit_type_at(i[0] as u32);
+                found(p[2], crate::gamecpp::records::uc_at(id as usize) as usize);
+            }
+            _ => return seetx_set(op, i).unwrap_or(0),
         }
     }
     0
 }
 
 /// Object type counts and shared effect resources.
-fn seetx_set(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4]) -> Option<i32> {
+fn seetx_set(op: u32, i: &[i32; 4]) -> Option<i32> {
     if op == EE_SCREENS_SEETX_CLASS_COUNT {
         let t = ee_sim::world::view::WorldRead::begin();
         return Some(ee_sim::world::view::ClassView::count(&t) as u32 as i32);
     }
-    crate::screens::editor_sorted::seetx(op, i).or_else(|| crate::screens::editor_more_direct::seetx(op, p, i, f))
+    if (EE_SCREENS_SEETX_BEHAVIOR..=EE_SCREENS_SEETX_BEHAVIOR + EE_SCREENS_SEET_B_FLOAT_SCALE as u32).contains(&op) {
+        let b = ee_data::tables::cp_behavior(i[0] as usize);
+        return Some(match (op - EE_SCREENS_SEETX_BEHAVIOR) as i32 {
+            EE_SCREENS_SEET_B_SETTABLE => b.mIsSettable as i32,
+            EE_SCREENS_SEET_B_INT1_MIN => b.mIntValue1Min,
+            EE_SCREENS_SEET_B_INT1_MAX => b.mIntValue1Max,
+            EE_SCREENS_SEET_B_INT2_MIN => b.mIntValue2Min,
+            EE_SCREENS_SEET_B_INT2_MAX => b.mIntValue2Max,
+            EE_SCREENS_SEET_B_FLOAT_MIN => b.mFloatSliderMin,
+            EE_SCREENS_SEET_B_FLOAT_MAX => b.mFloatSliderMax,
+            EE_SCREENS_SEET_B_FLOAT_SCALE => b.mFloatSliderScale,
+            _ => return None,
+        });
+    }
+    crate::screens::editor_sorted::seetx(op, i)
 }
 
 /// Remaining shared effect and condition operations.

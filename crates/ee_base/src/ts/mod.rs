@@ -679,7 +679,9 @@ impl Scheduler {
     pub(crate) fn list_arcs(&self) -> Vec<Arc<EeTsThread>> {
         self.threads().clone()
     }
-    fn lookup(&self, thread: *const EeTsThread) -> Option<Arc<EeTsThread>> {
+    /// Clone the registered thread object without dereferencing the caller's
+    /// pointer. Its platform handles still belong to the scheduler.
+    pub fn lookup(&self, thread: *const EeTsThread) -> Option<Arc<EeTsThread>> {
         if thread.is_null() {
             return None;
         }

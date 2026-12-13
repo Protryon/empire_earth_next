@@ -86,16 +86,8 @@ struct CivFileHost(crate::screens::civ_file_calls::CivFileContext);
 impl ee_sim::tech::civ_file::CivFileHost for CivFileHost {
     fn call(&mut self, op: u32, a: i64) -> ee_sim::tech::civ_file::EeTechCivFileReply {
         let mut reply = ee_sim::tech::civ_file::EeTechCivFileReply::default();
-        if op == ee_sim::tech::civ_file::EE_TECH_CIVF_OP_STATE {
-            let name_ptr = &self.0.name as *const _ as usize;
-            reply.text = crate::gamecpp::wstr::bytes(name_ptr);
-            reply.characters = crate::gamecpp::wstr::len(name_ptr) as u32;
-            reply.upgrades = self.0.upgrades.clone();
-            return reply;
-        }
-        let ctx = &mut self.0 as *mut crate::screens::civ_file_calls::CivFileContext as usize;
         let call = ee_sim::tech::civ_file::EeTechCivFileCall { op, a };
-        crate::screens::civ_file_calls::host(&mut crate::screens::game_cpp::Ffi, ctx, &call, &mut reply);
+        crate::screens::civ_file_calls::host(&mut crate::screens::game_cpp::Ffi, &mut self.0, &call, &mut reply);
         reply
     }
 }
@@ -104,16 +96,9 @@ impl ee_sim::tech::civ_file::CivFileHost for CivFileHost {
 /// game's, else the user's), buying its upgrades at no cost; a game file's premade civilization keeps its localized
 /// name (ee_sim tech civ_file.rs `apply_file`); then the capture's CVAF record (TEST ONLY). The load's result.
 pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> i32 {
-    let mut host = CivFileHost(crate::screens::civ_file_calls::CivFileContext {
-        unused: 0,
-        player,
-        name: ee_base::ustring::EeUWideStringObj { rec: ee_base::ustring::ee_uwstring_new() },
-        upgrades: Vec::new(),
-        file: name.to_vec(),
-    });
+    let mut host = CivFileHost(crate::screens::civ_file_calls::CivFileContext::new(player, name));
     let result = ee_sim::tech::civ_file::apply_file(&mut host, name) as i32;
-    // SAFETY: the context's own string, not used again
-    unsafe { host.0.name.free() };
+    drop(host);
     let ffi = &mut crate::screens::game_cpp::Ffi;
     crate::screens::civ_capture::apply_file(ffi, name, player, result, &mut ee_sim::app::capture::commit);
     result
@@ -325,26 +310,4 @@ pub unsafe fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
         unsafe { core::ptr::copy_nonoverlapping(name.as_ptr(), out, n) };
     }
     name.len()
-}
-
-#[cfg(test)]
-mod civ_file_reply_tests {
-    use super::*;
-    use ee_sim::tech::civ_file::CivFileHost as _;
-
-    /// The file's state as the application reads it (EE_TECH_CIVF_OP_STATE): the context's name (its bytes and
-    /// characters) and its upgrades, owned in the reply.
-    #[test]
-    fn the_state_hands_the_contexts_name_and_upgrades() {
-        let mut host = CivFileHost(crate::screens::civ_file_calls::CivFileContext {
-            unused: 0,
-            player: 0,
-            name: ee_base::ustring::EeUWideStringObj::from_bytes(b"Rome"),
-            upgrades: vec![0x20003, 0x30001],
-            file: b"Rome.civ".to_vec(),
-        });
-        let r = host.call(ee_sim::tech::civ_file::EE_TECH_CIVF_OP_STATE, 0);
-        assert_eq!((r.text.as_slice(), r.characters), (&b"Rome"[..], 4));
-        assert_eq!(r.upgrades, [0x20003, 0x30001]);
-    }
 }

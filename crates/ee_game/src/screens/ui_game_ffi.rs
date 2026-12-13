@@ -8,6 +8,17 @@ use crate::screens::ui_thread::UiHost;
 
 struct GameHost(*mut c_void);
 
+impl ui_game::UiQueue for GameHost {
+    fn receive(&mut self) -> Option<[i64; 3]> {
+        let ui = crate::screens::ui_objects::ui()?;
+        let (result, message) = ui.mThread.as_ref()?.receive(&ee_base::ts::PlatHost, &ee_base::ts::SCHEDULER);
+        if result != ee_base::ts::EE_TS_OK {
+            return None;
+        }
+        message.map(|m| [i64::from(m.message), m.parameter1 as i64, m.parameter2 as i64])
+    }
+}
+
 impl UiHost for GameHost {
     fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
         if let Some(r) = crate::screens::ui_objects_ffi::ui_game(self.0, op, a, b, c) {

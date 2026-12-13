@@ -260,9 +260,8 @@ pub(crate) fn execute(listener: usize, point: Option<Ge2DPoint>, modifiers: u32,
     let angle = angle.unwrap_or_default();
     let r = crate::screens::uit_direct::rec::<crate::screens::game_actions::EeScreensGaFields>(listener, Rec::Action);
     // SAFETY: the form owns this click action throughout dispatch.
-    unsafe {
-        crate::screens::game_actions_ffi::ee_screens_ga_click_execute(r, x, y, hit, modifiers, facing, angle, dragged)
-    }
+    let fields = unsafe { &mut *r };
+    crate::screens::game_actions_ffi::ee_screens_ga_click_execute(fields, x, y, hit, modifiers, facing, angle, dragged)
 }
 
 /// The form owns one reference to the arrow resources. A render snapshot

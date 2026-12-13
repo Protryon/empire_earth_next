@@ -416,9 +416,9 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 if c.h == 0 {
                     return Some(0);
                 }
-                // SAFETY: c.h is a live EEACenterCamera* (EEARust); ee_screens_ga_set_location takes EeScreensGaFields*
+                // SAFETY: the fixture owns the live camera action.
                 crate::screens::game_actions_ffi::ee_screens_ga_set_location(
-                    crate::screens::actions::ga_fields(c.h as usize).cast(),
+                    &mut *crate::screens::actions::ga_fields(c.h as usize),
                     i[0] as i32,
                     i[1] as i32,
                 );
@@ -973,8 +973,8 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 // SAFETY: p is a live EESEALasso*
                 {
                     crate::screens::game_actions_ffi::ee_screens_ga_select_in_rectangle(
-                        crate::screens::actions::ga_fields(p).cast(),
-                        core::ptr::from_ref(&r).cast::<c_void>(),
+                        &mut *crate::screens::actions::ga_fields(p),
+                        &r,
                     );
                 }
                 0
@@ -1298,7 +1298,7 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                 // SAFETY: p is a live EEARust*
                 {
                     crate::screens::game_actions_ffi::ee_screens_ga_click_execute(
-                        crate::screens::actions::ga_fields(p).cast(),
+                        &mut *crate::screens::actions::ga_fields(p),
                         f[0],
                         f[1],
                         false,
