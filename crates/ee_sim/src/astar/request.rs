@@ -120,6 +120,16 @@ pub(crate) struct Waits {
     queued: bool,
 }
 
+impl std::fmt::Debug for Waits {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Waits")
+            .field("awaited", &self.awaited.keys())
+            .field("resolving", &self.resolving.keys())
+            .field("queued", &self.queued)
+            .finish()
+    }
+}
+
 /// Whether the resolve was queued already; queues it (`EEQueueGraphResolve`'s flag).
 fn take_queue() -> bool {
     write_world(|w| std::mem::replace(&mut w.path_waits.queued, true))

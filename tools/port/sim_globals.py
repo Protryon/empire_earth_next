@@ -154,6 +154,9 @@ def module_edges(path, text, code, spans):
 # Reviewed opaque types. Registry roots lead through Branch to atomic Leaf
 # slots in units/registry.rs. The remaining tables store callbacks or data.
 INDIRECT = {
+    # Count indirect access until the weak AI session bridge is retired.
+    ('world/game_hooks.rs', 'Registration'): 'mutex',
+    ('world/game_hooks.rs', 'FallbackWorld'): 'cell',
     ('units/ffi.rs', 'Registry'): 'atomic',
     ('app/capture.rs', 'Filters'): 'atomic',
     ('world/effects.rs', 'Fake'): 'mutex',
