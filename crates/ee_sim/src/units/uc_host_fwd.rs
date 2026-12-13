@@ -1092,15 +1092,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             );
             0
         }
-        EE_UNITS_UC_R_ORBITAL_UPDATE => {
-            let (mut angle, speed) = with_unit(unit, |u| {
-                let orb = &u.complex.mOrbitals[b as usize];
-                (orb.angle, orb.speed)
-            })?;
-            (crate::host::game().ee_gfx_orbital_update)(&mut angle, speed, crate::units::host_fwd::tick_seconds());
-            with_unit_mut(unit, |u| u.complex.mOrbitals[b as usize].angle = angle);
-            0
-        }
         crate::units::ucg_sea::EE_UNITS_UCG_WHEEL_UPDATE => {
             let (mode, speed, yaw, angle, radius, stats_h) = with_unit(unit, |u| {
                 let w = &u.complex.mWheels[b as usize];

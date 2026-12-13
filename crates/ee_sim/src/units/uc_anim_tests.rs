@@ -181,3 +181,71 @@ fn a_placed_unit_joins_the_region_of_its_tile() {
     region(&mut h, 1, 2, true);
     assert!(h.regions.is_empty());
 }
+
+#[test]
+fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
+    use crate::ids::{ClassId, StatsHandle};
+    use crate::world::unit_class_fields::GraphicObjectHandle;
+    use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let id = ClassId::new(2);
+    let mut base = UnitClass::new();
+    base.fields.mMaxVelocity = 6.0;
+    base.fields.mMaxAngularVelocity = 3.0;
+    let class = world.unit_classes_mut().insert(id, base);
+    let mut stats = UnitClassUpgrade::new(Some(id));
+    stats.fields.mCanFireOverWalls = true;
+    stats.links.mModel = GraphicObjectHandle::from_raw(47);
+    let stats = world.register_upgrade(stats);
+    let mut u = Unit::new(true);
+    u.unit.mStats = StatsHandle::from_u64(stats);
+    u.complex.mAnimation = 8;
+    u.complex.mAnimationTime = 17;
+    u.complex.mVelocity = 4.5;
+    u.complex.mAngularVelocity.yaw = -2.0;
+    u.physical_model.frame = 7;
+    let mut g = ee_data::tables::graphic_object_default();
+    g.mIsSpeedScaled[8] = true;
+    g.mLoops[8] = true;
+    g.mSharesFrames[8] = true;
+    g.mHoldTimes[8] = 150;
+    g.mStartFrames[8] = 6;
+    g.mLastFrames[8] = 11;
+    g.mFrameCounts[8] = 6;
+    g.mFrameTimes[8] = 50;
+    g.mSound1Frames[8] = 8;
+    g.mSound2Frames[8] = 10;
+    for paused in [false, true] {
+        u.complex.mIsAnimationPaused = paused;
+        let snapshot = AnimationSnapshot::read(&world, &u, class, 100).unwrap();
+        assert_eq!(snapshot.model, 47);
+        u.complex.mIsAnimationPaused = !paused;
+        let mut h = Mock::default()
+            .answer(EE_UNITS_UC_ANIMATION, 8)
+            .answer(EE_UNITS_UC_ANIMATION_TIME, 17)
+            .answer(EE_UNITS_UC_TICK_MS, 100)
+            .answer(EE_UNITS_UC_FRAME, 7)
+            .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
+            .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)
+            .answer(EE_UNITS_UC_MODEL_LOOPS, 1)
+            .answer(EE_UNITS_UC_MODEL_SPEED_SCALED, 1)
+            .answer(EE_UNITS_UC_MODEL_SHARES_FRAMES, 1)
+            .answer(EE_UNITS_UC_MODEL_HOLD_TIME, 150)
+            .answer(EE_UNITS_UC_MODEL_START_FRAME, 6)
+            .answer(EE_UNITS_UC_MODEL_LAST_FRAME, 11)
+            .answer(EE_UNITS_UC_MODEL_FRAME_COUNT, 6)
+            .answer(EE_UNITS_UC_MODEL_FRAME_TIME, 50)
+            .answer(EE_UNITS_UC_MODEL_SOUND1_FRAME, 8)
+            .answer(EE_UNITS_UC_MODEL_SOUND2_FRAME, 10)
+            .float(EE_UNITS_UC_GET_VELOCITY, [4.5; 4])
+            .float(EE_UNITS_UC_MAX_VELOCITY, [6.0; 4])
+            .float(EE_UNITS_UC_YAW_VELOCITY, [-2.0; 4])
+            .float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, [3.0; 4]);
+        assert_eq!(snapshot.input(&g), animation_fields(&mut S { h: &mut h, class, unit: 1 }));
+    }
+    u.complex.mIsFoundation = true;
+    assert!(AnimationSnapshot::read(&world, &u, class, 100).is_none());
+    u.complex.mIsFoundation = false;
+    world.remove_upgrade(stats);
+    assert!(AnimationSnapshot::read(&world, &u, class, 100).is_none());
+}

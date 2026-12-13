@@ -189,7 +189,6 @@ pub struct GameHost {
     pub ee_units_media_load: fn(u64, bool) -> i32,
     pub ee_units_btn_get: fn(i32) -> *mut c_void,
     pub ee_units_btn_acquire: fn(i32, bool),
-    pub ee_gfx_orbital_update: fn(&mut f32, f32, f32),
     pub ee_units_gobj_model: fn(u64, usize) -> Option<crate::geom::model_handle::ModelHandle>,
     pub ee_units_gobj_fields: fn(u64) -> Option<ee_data::tables::EeDataGraphicObjectFields>,
     pub ee_units_gobj_main_model: fn(u64) -> Option<crate::geom::model_handle::ModelHandle>,

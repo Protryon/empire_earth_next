@@ -145,9 +145,6 @@ fn small_unit_bodies() {
     let mut h = Mock::default().answer(EE_UNITS_UC_R_ACTIVE_GROUP, 3);
     inverse_max_velocity(&mut h, 2);
     assert!(!h.has(EE_UNITS_UC_R_STATS_INVERSE_VELOCITY));
-    let mut h = Mock::default().answer(EE_UNITS_UC_R_ORBITAL_COUNT, 2);
-    update_orbitals(&mut h, 2);
-    assert_eq!(h.count(EE_UNITS_UC_R_ORBITAL_UPDATE), 2);
     let mut h = Mock::default().answer(EE_UNITS_UC_R_RTS_TILE_OF, 4);
     base_tile(&mut h, 1, 2, false);
     assert_eq!(h.args(EE_UNITS_UC_R_RTS_TILE_REMOVE), [(4, 2, 0)]);
@@ -272,4 +269,27 @@ fn volcano_location_uses_the_returned_class() {
     assert!(erupt_volcano(&mut h, 1, 2));
     assert!(!h.has(EE_UNITS_UCB_R_VOLCANO_VERIFY));
     assert_eq!(h.args(EE_UNITS_UCB_R_RANDOM_LOCATION), [(18, 0, 0)]);
+}
+
+#[test]
+fn orbital_tick_updates_only_the_active_prefix_in_one_edit() {
+    use crate::world::unit_fields::EeUnitsOrbital;
+    use ee_base::math::um::{PI, TWO_PI};
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mNumOrbitals = 3;
+    unit.complex.mOrbitals = vec![
+        EeUnitsOrbital { angle: 3.0, speed: 2.0, ..Default::default() },
+        EeUnitsOrbital { angle: -3.0, speed: -2.0, ..Default::default() },
+        EeUnitsOrbital { angle: PI, speed: 0.0, ..Default::default() },
+        EeUnitsOrbital { angle: 1.0, speed: 1.0, ..Default::default() },
+    ];
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut h = Mock::default().float(crate::units::uc_anim::EE_UNITS_UC_TICK_SECONDS, [0.5; 4]);
+    update_orbitals(&mut h, handle);
+    assert_eq!(h.edits.len(), 1);
+    let (_, target, edit) = h.edits[0];
+    edit.apply_in(&mut world, target).unwrap();
+    let angles: Vec<_> = world.units().get(id).unwrap().complex.mOrbitals.iter().map(|o| o.angle).collect();
+    assert_eq!(angles, [4.0 - TWO_PI, -4.0 + TWO_PI, PI, 1.0]);
 }
