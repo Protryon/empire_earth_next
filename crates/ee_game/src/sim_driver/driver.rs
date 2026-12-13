@@ -1494,6 +1494,18 @@ impl Driver {
         self.quit(0)
     }
 
+    /// The driver starts before the game installs its World. Apply the hold to
+    /// the registered recording before any startup activity can emit a record.
+    pub(crate) fn prepare_recording(&self) {
+        let hold = {
+            let o = self.opt();
+            o.effect_sweep || o.group_sweep
+        };
+        if hold {
+            self.game.sweep(EE_SIM_DRIVER_SWEEP_HOLD, 1);
+        }
+    }
+
     /// The process's start: the platform switches, the environment and the start line (after [`install`]).
     pub fn start_process(&self, data: &str, config: &str, ai_trace: bool, games: &str) {
         let o = self.opt().clone();
@@ -1512,9 +1524,6 @@ impl Driver {
         }
         if !o.personality.is_empty() {
             self.game.set_env("EE_AI_PERSONALITY", &o.personality);
-        }
-        if o.effect_sweep || o.group_sweep {
-            self.game.sweep(EE_SIM_DRIVER_SWEEP_HOLD, 1); // only the end sweep records (FinishGame)
         }
         if !self.process.tick_dumps.is_empty() || self.assert_finite() {
             self.game.tick_hook();

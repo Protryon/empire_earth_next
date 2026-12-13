@@ -189,6 +189,10 @@ pub fn ee_rust_init(log: fn(line: &str)) {
         },
         sound_sample_id: |sound| preload_media::sound_sample_id(sound as usize),
     });
+    #[cfg(not(test))]
+    if let Some(driver) = sim_driver::driver::driver() {
+        driver.prepare_recording();
+    }
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
     #[cfg(not(test))]
     // SAFETY: called once at startup before any game thread reads global objects
