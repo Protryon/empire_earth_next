@@ -5,11 +5,9 @@ use crate::units::rust_goal::{EeUnitsGoalIo, EE_UNITS_GOAL_NEW_LOCATION};
 use ee_base::math::types::Ge3DPoint;
 
 /// An answer block with `i[0..3]` set.
-fn io3(i0: i64, i1: i64, i2: i64) -> EeUnitsGoalIo {
+fn io3(values: [i64; 3]) -> EeUnitsGoalIo {
     let mut io = EeUnitsGoalIo::default();
-    io.i[0] = i0;
-    io.i[1] = i1;
-    io.i[2] = i2;
+    io.i[..3].copy_from_slice(&values);
     io
 }
 
@@ -24,7 +22,7 @@ pub fn ee_units_goal_new_io(kind: u8, arg: bool, op: i32, a: u64, b: u64, io: Op
 /// [`ee_units_goal_new_io`] with an answer block of `i[0..3]` (the New functions' `{{x, y, z}}` blocks).
 #[allow(clippy::too_many_arguments)]
 pub fn ee_units_goal_new_call(kind: u8, arg: bool, op: i32, a: u64, b: u64, i0: i64, i1: i64, i2: i64) -> u64 {
-    let mut io = io3(i0, i1, i2);
+    let mut io = io3([i0, i1, i2]);
     let goal = goal_new(kind, arg);
     crate::units::goal_obj::invoke_io(goal, op, (a, b), &mut io);
     goal
@@ -62,14 +60,15 @@ pub fn new_load(kind: u8, arg: bool, container: u64, handles: &[u64]) -> u64 {
 
 /// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
 pub fn ee_units_goal_call3(op: i32, goal: u64, targets: (u64, u64), vals: [i64; 3]) -> i64 {
-    let mut io = io3(vals[0], vals[1], vals[2]);
+    let mut io = io3(vals);
     crate::units::goal_obj::invoke_io(goal, op, targets, &mut io)
 }
 
 /// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
-pub fn ee_units_goal_set_path_attempts(op: i32, goal: u64, value: i32) {
+pub fn ee_units_goal_set_path_attempts(goal: u64, value: i32) {
+    use crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS;
     crate::units::goal_obj::goal_set_path_attempts(goal, value);
-    crate::units::goal_obj::invoke(goal, op, (value as i64 as u64, 0));
+    crate::units::goal_obj::invoke(goal, EE_UNITS_GOAL_SET_PATH_ATTEMPTS, (value as i64 as u64, 0));
 }
 
 /// `GetCalamityType(outTileX, outTileY, outTarget)`: the operation's answer (the target its result, the type and
@@ -269,7 +268,7 @@ pub fn ee_units_goal_create(kind: u8) -> u64 {
         }
         Some(EmptyGoal::Call(op, i0)) => {
             let goal = goal_new(kind, false);
-            let mut io = io3(i0, 0, 0);
+            let mut io = io3([i0, 0, 0]);
             crate::units::goal_obj::invoke_io(goal, op, (0, 0), &mut io);
             goal
         }
@@ -394,7 +393,7 @@ mod tests {
 
     #[test]
     fn the_blocks_carry_three_integers() {
-        let io = io3(4, -5, 6);
+        let io = io3([4, -5, 6]);
         assert_eq!(&io.i[..4], &[4, -5, 6, 0]);
         assert_eq!(io.f, [0.0; 8]);
     }

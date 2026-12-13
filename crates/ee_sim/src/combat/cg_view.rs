@@ -178,8 +178,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         EE_UNITS_CG_HEAL_TARGET => crate::combat::goal_heal::ee_combat_heal_target(a) as i64,
         EE_UNITS_CG_PATH_ATTEMPTS => {
             use crate::units::goal_calls::ee_units_goal_set_path_attempts;
-            use crate::units::rust_goal::EE_UNITS_GOAL_SET_PATH_ATTEMPTS;
-            ee_units_goal_set_path_attempts(EE_UNITS_GOAL_SET_PATH_ATTEMPTS, a, b as i32);
+            ee_units_goal_set_path_attempts(a, b as i32);
             0
         }
         EE_UNITS_CG_RELOAD_TIMER => {

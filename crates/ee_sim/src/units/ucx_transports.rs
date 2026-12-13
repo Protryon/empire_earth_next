@@ -9,7 +9,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
@@ -268,7 +267,7 @@ pub fn fortress_has_room<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, c
 pub fn fortress_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     h.uc(EE_UNITS_UCX_SET_BUILT, class, unit, 0, 0, 0, &mut [0.0; 4]);
     base_unit_created(&mut *h, class, unit);
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(1000));
 }
 
