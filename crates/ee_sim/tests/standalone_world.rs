@@ -31,6 +31,9 @@ fn reentrant_access_still_fails_and_releases_the_borrow() {
 fn optional_probes_do_not_create_an_implicit_world() {
     assert_eq!(game_hooks::try_with_world(|_| unreachable!()), None::<()>);
     assert!(!ee_sim::app::capture::ee_app_capture_active());
+    let read = ee_sim::world::WorldRead::begin();
+    assert!(ee_sim::world::UnitView::of(&read, 1).is_none());
+    assert!(ee_sim::world::UnitView::by_id(&read, 7).is_none());
     assert_eq!(game_hooks::world_address(), 0);
     assert!(!game_hooks::is_installed());
 }
@@ -43,4 +46,13 @@ fn dependent_test_fixture_is_shared_only_on_its_thread() {
     let other = std::thread::spawn(|| game_hooks::with_world(World::tick_count));
     assert_eq!(other.join().unwrap(), 0);
     assert_eq!(game_hooks::with_world(World::tick_count), 1);
+}
+
+#[cfg(feature = "test-world")]
+#[test]
+fn optional_probe_propagates_nested_access_errors() {
+    let result =
+        std::panic::catch_unwind(|| game_hooks::with_world_mut(|_| game_hooks::try_with_world(World::tick_count)));
+    assert!(result.is_err());
+    assert_eq!(game_hooks::try_with_world(World::tick_count), Some(0));
 }
