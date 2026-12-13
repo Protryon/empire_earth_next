@@ -146,20 +146,14 @@ fn group_set_formation(g: P, formation: P) {
     gh::ee_units_group_set_formation(group(g), formation as *mut c_void)
 }
 
-/// A player's `mSelectedGroup` (an `EESelectedGroup*`), read through the world view.
-pub(crate) fn selected_group(pl: P) -> P {
-    // SAFETY: the world's thread; `pl` a live player
+/// Selection and viewed unit are read together before copying the group.
+fn selected_group_and_viewed(pl: P) -> (P, u64) {
     let token = crate::gamecpp::records::world_read();
-    // SAFETY: as above
-    { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.selected_group_handle() as P)
+    PlayerView::of(&token, pl as u64).map_or((0, 0), |v| (v.selected_group_handle() as P, v.viewed_unit_handle()))
 }
 
-/// A player's `mViewedUnit` (an `RTSUnit*`), read through the world view.
-fn viewed_unit(pl: P) -> u64 {
-    // SAFETY: the world's thread; `pl` a live player
-    let token = crate::gamecpp::records::world_read();
-    // SAFETY: as above
-    { PlayerView::of(&token, pl as u64) }.map_or(0, |v| v.viewed_unit_handle())
+pub(crate) fn selected_group(pl: P) -> P {
+    selected_group_and_viewed(pl).0
 }
 
 /// A complex unit's patrol group (`mPatrolGroup`), read from the `Units` arena.
@@ -1464,9 +1458,9 @@ pub fn msg_selection(i: &[i64], pl: P) -> i64 {
             };
         }
         EE_NETMSG_SEL_COPY => {
-            group_with(selected_group(pl), 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());
-            // SAFETY: the live player (EEPlayer::SetSelectedViewedUnit(mViewedUnit))
-            player_body(pl, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, viewed_unit(pl));
+            let (selection, viewed) = selected_group_and_viewed(pl);
+            group_with(selection, 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());
+            player_body(pl, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, viewed);
         }
         EE_NETMSG_SEL_RESET => {
             unselect_all(pl);

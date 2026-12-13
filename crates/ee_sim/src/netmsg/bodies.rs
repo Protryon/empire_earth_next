@@ -1,9 +1,6 @@
-//! The game messages' `Execute` bodies (RUST_PLAN R5b.4, game messages round 5): `EEMRecord::Execute` hands its
-//! record here (`ee_netmsg_execute`); each type's body reads its members, makes the decisions and asks the C++ for
-//! each world call, one host operation per call (`EE_NETMSG_OP_*`: EEMessage.cpp's `EENetMsgHost`, one switch). The
-//! unit orders go to the units lane's bodies (ee_units, over EEUnitHost.cpp). The capture's NMDC record sees every
-//! decision as before (`EE_NETMSG_OP_DECISION`). A few bodies stay C++ whole (`EE_NETMSG_BODY_*`: the lobby's,
-//! the files', the strings' and the screens' work, with nothing to decide).
+//! The message bodies make their decisions in execution order. GameHost
+//! reads simulation records through the borrowed World and dispatches unit
+//! orders directly. Network state and side effects use the game callback.
 //!
 //! Simulation code (RUST_PLAN 2.1): the original's world calls in its order, its reads where it read them; the
 //! conversions the C++ made (`(long)` of a float, a member's type) are made as it made them.
@@ -11,7 +8,6 @@
 use crate::netmsg::execute::ffi as decide;
 use crate::netmsg::records::{record_member, EE_NETMSG_RECORD_FIELD_NONE};
 use crate::netmsg::units;
-use std::sync::OnceLock;
 
 /// One world call: the message (`EEMRecord*`), two objects (a player, a group, a unit: their addresses), integers
 /// and floats; the operation's answer is the host's return value (an object's address, a fact).
@@ -1601,12 +1597,14 @@ fn players<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8) {
             }
             let n = b.world(EE_NETMSG_WORLD_LOAD_RESPONSES);
             if n == 0 {
-                crate::world::game_hooks::with_world_mut(|w| w.netmsg_start_loading.clear());
                 b.wact(EE_NETMSG_WACT_CLEAR_SEND_TO_SLOTS, &[], &[]);
             }
             let slot = b.m.u8(1);
             let dup = crate::world::game_hooks::with_world_mut(|w| {
                 let s = &mut w.netmsg_start_loading;
+                if n == 0 {
+                    s.clear();
+                }
                 if s.contains(&slot) {
                     return true;
                 }
@@ -1696,26 +1694,172 @@ fn tribute_order<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, amounts: &[u32; 7
     order
 }
 
-/// The units lane's bodies for the orders: `ee_rust` registers them at start (`ee_rust_init`; ee_netmsg cannot depend
-/// on ee_units, whose host imports C++).
-pub type UnitOrders = fn(player: u64, group: u64, order: Order) -> OrderResult;
-static UNIT_ORDERS: OnceLock<UnitOrders> = OnceLock::new();
-
-/// Registers the units lane's bodies for the orders (once).
-pub fn register_unit_orders(orders: UnitOrders) {
-    let _ = UNIT_ORDERS.set(orders);
+/// A game message's unit order dispatched directly to `crate::units::ffi`: the sender (or the message's player) and
+/// its selection (0 for the orders that take none); a path's point as the body moved it, a hacked unit's class (its
+/// bits in `.0`).
+#[cfg(not(test))]
+fn unit_order(player: u64, group: u64, order: Order) -> OrderResult {
+    use crate::units::ffi::*;
+    use Order::*;
+    let p = core::ptr::with_exposed_provenance_mut(player as usize);
+    let g = core::ptr::with_exposed_provenance_mut(group as usize);
+    match order {
+        AddPatrolPoint { x, y } => ee_units_add_patrol_point(p, g, x, y),
+        AttackGround { x, y } => ee_units_attack_ground(p, g, x, y),
+        AttackUnit { target, queued, convert } => ee_units_attack_unit(p, g, target, queued, convert),
+        BuildUnit { technology, x, y, queued } => ee_units_build_unit(p, g, technology, x, y, queued),
+        BuildWall { technology, start, end } => ee_units_build_wall(p, g, technology, start.0, start.1, end.0, end.1),
+        CastCalamity { caster, target, x, y, technology } => {
+            ee_units_cast_calamity(p, g, caster, target, x, y, technology)
+        }
+        ClearAirportCommands => ee_units_clear_airport_commands(g),
+        DropoffResource { target } => ee_units_dropoff_resource(p, g, target),
+        Explore => ee_units_explore(p, g),
+        Gather { target, queued } => ee_units_gather(p, g, target, queued),
+        HackNewUnit { unit_type, x, y, player_id } => {
+            return (f32::from_bits(ee_units_hack_new_unit(p, unit_type, x, y, player_id) as u32), 0.0)
+        }
+        HealUnit { target } => ee_units_heal_unit(p, g, target),
+        LoadGarrison { target } => ee_units_load_garrison(p, g, target),
+        LoadTransport { transport, passenger } => ee_units_load_transport(p, g, transport, passenger),
+        PathTo { mut x, mut y, facing, forced, rotating, queued, group_movement } => {
+            ee_units_path_to(p, g, &mut x, &mut y, facing, forced, rotating, queued, group_movement);
+            return (x, y);
+        }
+        Patrol { target } => ee_units_patrol(p, g, target),
+        Repair { target, queued } => ee_units_repair(p, g, target, queued),
+        Research { building, technology, five } => ee_units_research_technology(p, g, building, technology, five),
+        SetAirportCommand { x, y, command, target, queued } => {
+            ee_units_set_airport_command(p, g, x, y, command, target, queued)
+        }
+        SetRallyGoal { building, x, y, target, queued } => ee_units_set_rally_goal(p, building, x, y, target, queued),
+        SmartFarmers { target } => ee_units_smart_farmers(p, g, target),
+        StopActiveGroup => ee_units_stop_active_group(g),
+        UnloadTransport { x, y } => ee_units_unload_transport(p, g, x, y),
+    }
+    (0.0, 0.0)
 }
 
-/// The C++ host and the units lane's orders.
+#[cfg(test)]
+fn unit_order(_player: u64, _group: u64, _order: Order) -> OrderResult {
+    (0.0, 0.0)
+}
+
+/// Resolve read-only message queries against a single world. Calls which
+/// can invoke the engine are dispatched separately, after the borrow ends.
+enum Fact {
+    Unit { handle: u64, field: i64 },
+    Player { handle: u64, field: i64, index: usize },
+    Class { handle: u64, field: i64 },
+    Price { player: usize, resource: i32, buy: bool },
+    PlayerCount,
+    CurrentIndex,
+}
+
+impl Fact {
+    fn read(self) -> i64 {
+        crate::world::game_hooks::with_world(|world| self.read_in(world).unwrap_or(0))
+    }
+
+    fn read_in(self, world: &crate::World) -> Option<i64> {
+        Some(match self {
+            Self::Price { player, resource, buy } => decide::player_trade_price_in(world, player, resource, buy) as i64,
+            Self::PlayerCount => crate::world::WorldView::from_world(world)?.num_players() as i64,
+            Self::CurrentIndex => crate::world::WorldView::from_world(world)?.current_player_index(),
+            Self::Player { handle, field, index } => {
+                let p = world.player_by_handle(handle)?;
+                match field {
+                    EE_NETMSG_PLAYER_OBSERVER => p.rts.mObserverMode as i64,
+                    EE_NETMSG_PLAYER_CIV_CHOSEN => p.saved.mCivilizationChosen as i64,
+                    EE_NETMSG_PLAYER_SLOT => p.rts.mSlot as i64,
+                    EE_NETMSG_PLAYER_CHAT_TYPE => p.saved.mChatType as i64,
+                    EE_NETMSG_PLAYER_ENEMY => p.saved.mEnemies.get(index).copied()? as i64,
+                    EE_NETMSG_PLAYER_FIRST_UNIT => p.objects.mFirstUnit.raw() as i64,
+                    EE_NETMSG_PLAYER_SENDS_CHAT => p.saved.mSendChatMessage.get(index).copied()? as i64,
+                    EE_NETMSG_PLAYER_ID => p.rts.mPlayerID as i64,
+                    EE_NETMSG_PLAYER_RESOURCE => p.saved.mResourceCaps.get(index).copied()? as i64,
+                    _ => return None,
+                }
+            }
+            Self::Class { handle, field } => {
+                let class = world.unit_classes().by_handle(handle)?;
+                if field == EE_NETMSG_CLASS_TYPE {
+                    class.fields.mUnitType as i64
+                } else {
+                    class.fields.mTileSize as i64
+                }
+            }
+            Self::Unit { handle, field } => {
+                let units = world.units();
+                let u = units.get_by_handle(handle)?;
+                let class = || world.class(u.unit.mUnitClass?);
+                match field {
+                    EE_NETMSG_UNIT_HIT_POINTS => u.unit.mHitPoints as i64,
+                    EE_NETMSG_UNIT_TYPE => class()?.fields.mUnitType as i64,
+                    EE_NETMSG_UNIT_CATEGORY => class()?.fields.mCategory as i64,
+                    EE_NETMSG_UNIT_MAX_HIT_POINTS => {
+                        // the unit's upgrade's record (mStats)
+                        let stats = world.upgrade(crate::ids::StatsHandle::opt_raw(u.unit.mStats) as u64)?;
+                        stats.fields.mMaxHitPoints as i64
+                    }
+                    EE_NETMSG_UNIT_CAN_DISBAND => class()?.fields.mCanDisband as i64,
+                    EE_NETMSG_UNIT_IS_PACKED => u.complex.mIsPacked as i64,
+                    EE_NETMSG_UNIT_FLIGHT_TIME => u.complex.mFlightTime as i64,
+                    EE_NETMSG_UNIT_CAN_CHANGE_BEHAVIOR => class()?.fields.mCanChangeBehavior as i64,
+                    EE_NETMSG_UNIT_COMPLEX => units.handle_of_opt(u.unit.mComplexUnit) as i64,
+                    EE_NETMSG_UNIT_PAID_FOR => u.complex.mIsPaidFor as i64,
+                    EE_NETMSG_UNIT_BUILT => u.complex.mIsBuilt as i64,
+                    EE_NETMSG_UNIT_DOMAINS => class()?.fields.mDomains as i64,
+                    EE_NETMSG_UNIT_PACKED_CLASS => world.class(class()?.links.mPackedClass?)?.as_handle() as i64,
+                    EE_NETMSG_UNIT_DEATH_SPAWN => class()?.links.mDeathSpawnClass.is_some() as i64,
+                    EE_NETMSG_UNIT_TILE_X => u.rts.mTileX as i64,
+                    EE_NETMSG_UNIT_TILE_Y => u.rts.mTileY as i64,
+                    EE_NETMSG_UNIT_TILE_NODE => u.rts.mTileNode.is_some() as i64,
+                    EE_NETMSG_UNIT_OWNER => world.player_handle(u.rts.mPlayer?) as i64,
+                    EE_NETMSG_UNIT_NEXT => units.handle_of_opt(u.rts.mNext) as i64,
+                    _ => return None,
+                }
+            }
+        })
+    }
+}
+
+/// The HUD and incoming resource exchange messages use the same market price.
+pub fn player_trade_price(player: usize, resource: i32, buy: bool) -> i64 {
+    Fact::Price { player, resource, buy }.read()
+}
+
+/// The host callback and the units module's orders.
 struct GameHost(EeNetMsgHostFn);
 
 impl MsgHost for GameHost {
     fn call(&mut self, op: u32, call: &mut EeNetMsgCall, ids: &[i32]) -> i64 {
-        (self.0)(op, call, ids)
+        let field = call.i[0];
+        match op {
+            EE_NETMSG_OP_PLAYER_FACT if field == EE_NETMSG_PLAYER_TRADE_PRICE => {
+                player_trade_price(call.a as usize, call.i[1] as i32, call.i[2] != 0)
+            }
+            EE_NETMSG_OP_PLAYER_FACT => Fact::Player { handle: call.a, field, index: call.i[1] as usize }.read(),
+            EE_NETMSG_OP_CLASS_FACT => Fact::Class { handle: call.a, field }.read(),
+            EE_NETMSG_OP_UNIT_FACT
+                if !matches!(
+                    field,
+                    EE_NETMSG_UNIT_CAN_DELETE
+                        | EE_NETMSG_UNIT_LAND_BUILDING
+                        | EE_NETMSG_UNIT_AS_COMPLEX
+                        | EE_NETMSG_UNIT_IN_SET
+                ) =>
+            {
+                Fact::Unit { handle: call.b, field }.read()
+            }
+            EE_NETMSG_OP_WORLD_FACT if field == EE_NETMSG_WORLD_NUM_PLAYERS => Fact::PlayerCount.read(),
+            EE_NETMSG_OP_WORLD_FACT if field == EE_NETMSG_WORLD_CURRENT_INDEX => Fact::CurrentIndex.read(),
+            _ => (self.0)(op, call, ids),
+        }
     }
 
     fn order(&mut self, player: u64, group: u64, order: Order) -> OrderResult {
-        UNIT_ORDERS.get().map_or((0.0, 0.0), |orders| orders(player, group, order))
+        unit_order(player, group, order)
     }
 }
 
@@ -1990,6 +2134,44 @@ mod tests {
         let tiles: Vec<(i64, i64)> = h.of(EE_NETMSG_OP_CAN_PLACE).iter().map(|c| (c.i[3], c.i[4])).collect();
         assert_eq!(tiles.len(), 16);
         assert_eq!((tiles[0], tiles[15]), ((9, 9), (12, 12)));
+    }
+
+    #[test]
+    fn message_facts_use_the_supplied_world_and_check_indices() {
+        let mut world = crate::World::new();
+        let player_id = crate::ids::PlayerId::new(2).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.saved.mResourceCaps[4] = 750;
+        let handle = player.as_handle();
+        assert!(world.set_player(player_id, player).is_none());
+        let resource = |index| Fact::Player { handle, field: EE_NETMSG_PLAYER_RESOURCE, index };
+        assert_eq!(resource(4).read_in(&world), Some(750));
+        assert_eq!(resource(usize::MAX).read_in(&world), None);
+        assert_eq!(resource(4).read_in(&crate::World::new()), None);
+
+        let mut unit = Box::new(crate::world::unit::Unit::new(true));
+        unit.rts.mPlayer = Some(player_id);
+        let (_, handle) = world.units_mut().insert(unit, false);
+        let owner = || Fact::Unit { handle, field: EE_NETMSG_UNIT_OWNER };
+        assert_eq!(owner().read_in(&world), Some(world.player_handle(player_id) as i64));
+        assert_eq!(owner().read_in(&crate::World::new()), None);
+    }
+
+    #[test]
+    fn duplicate_loading_slots_are_ignored_until_the_next_round() {
+        let respond = |count| {
+            let mut host = Script::default()
+                .on(EE_NETMSG_OP_WORLD_FACT, EE_NETMSG_WORLD_IS_SERVER, 1)
+                .on(EE_NETMSG_OP_WORLD_FACT, EE_NETMSG_WORLD_LOAD_RESPONSES, count)
+                .on(EE_NETMSG_OP_WORLD_FACT, EE_NETMSG_WORLD_HUMANS, 2);
+            let mut r = record(t::START_LOADING_RESPONSE, &[(1, &[5]), (2, &[1]), (3, &[2])]);
+            run(&mut host, t::START_LOADING_RESPONSE, &mut r, &[]);
+            host.of(EE_NETMSG_OP_WORLD_ACT).iter().map(|c| c.i[0]).collect::<Vec<_>>()
+        };
+        let first = [EE_NETMSG_WACT_CLEAR_SEND_TO_SLOTS, EE_NETMSG_WACT_LOAD_RESPONSES, EE_NETMSG_WACT_SEND_TO_SLOT];
+        assert_eq!(respond(0), first);
+        assert!(respond(1).is_empty());
+        assert_eq!(respond(0), first);
     }
 
     #[test]
