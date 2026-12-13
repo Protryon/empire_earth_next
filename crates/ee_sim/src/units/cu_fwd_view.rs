@@ -94,7 +94,7 @@ fn set_arena_holders(unit: u64, value: u32) -> bool {
     with_unit_id_mut(unit, |units, id| units.set_holders(id, value)).unwrap_or(false)
 }
 
-fn is_complex(unit: u64) -> bool {
+pub(crate) fn is_complex(unit: u64) -> bool {
     with_unit(unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
 }
 
@@ -152,16 +152,6 @@ fn location(unit: u64) -> [f32; 3] {
         [m[0][3], m[1][3], m[2][3]]
     })
     .unwrap_or([0.0; 3])
-}
-
-/// `fputs(text, file)`
-///
-/// # Safety
-/// `file` a live `FILE*` open for writing.
-pub(crate) unsafe fn put(file: u64, text: &str) -> i64 {
-    // SAFETY: the caller's contract
-    unsafe { libc::fwrite(text.as_ptr().cast(), 1, text.len(), file as usize as *mut libc::FILE) };
-    0
 }
 
 // ---- units round 20 (fork C): the owner's and the class's members whose bodies are Rust (player_kind.rs,
@@ -279,11 +269,6 @@ fn world_clearing() -> i64 {
     crate::units::host_fwd::with_world_read(|t| {
         crate::world::view::WorldView::global(t).map_or(0, |w| i64::from(w.clearing()))
     })
-}
-
-/// `%6.6f` of a float as the C formats a finite one (None: the C's own text for a NaN or an infinity)
-fn f6(v: f32) -> Option<String> {
-    v.is_finite().then(|| format!("{:6.6}", v as f64))
 }
 
 /// The answer of `ee_units_eu_host`'s (EEUnit.cpp) statement `op` when its member's body is Rust (None: the game's
@@ -970,87 +955,6 @@ pub(crate) unsafe fn cu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64, fl: &mut
             // `UMFloor(b's float)`, `UMFloatToLong(b's float)` (ee_base um.rs: the same rounding)
             EE_UNITS_CU_UM_FLOOR => i64::from(ee_base::math::um::floor(f32::from_bits(b as u32))),
             EE_UNITS_CU_FLOAT_TO_LONG => i64::from(ee_base::math::um::lrintf(f32::from_bits(b as u32))),
-            // cu_dump.rs's lines (`a` the dump's file)
-            EE_UNITS_CU_DUMP_ACTION => {
-                let t = crate::world::WorldRead::begin();
-                let kind = crate::units::rec::unit_view(&t, unit).map_or(0, |u| u.command_type());
-                let raw_name = crate::units::script::action_name(kind);
-                let name_bytes = raw_name.strip_suffix(b"\0").unwrap_or(raw_name);
-                let line = format!(
-                    "OUT OF SYNCH DUMP:  Action:             {}({})\n",
-                    String::from_utf8_lossy(name_bytes),
-                    kind as u32 as i32
-                );
-                put(a, &line)
-            }
-            EE_UNITS_CU_DUMP_NO_GROUP => put(a, "OUT OF SYNCH DUMP:  This unit has no active group\n"),
-            EE_UNITS_CU_DUMP_GOALS => put(a, "OUT OF SYNCH DUMP:  **************    GOALS        *************\n"),
-            EE_UNITS_CU_DUMP_LOCATION => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (x): {}\n", f6(fl[0])?)),
-            EE_UNITS_CU_DUMP_LOCATION_Y => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (y): {}\n", f6(fl[1])?)),
-            EE_UNITS_CU_DUMP_LOCATION_Z => put(a, &format!("OUT OF SYNCH DUMP:  Goal Location (z): {}\n", f6(fl[2])?)),
-            EE_UNITS_CU_DUMP_AUTO_WAYPOINT => put(a, "OUT OF SYNCH DUMP:  Location Goal Is An AutoWaypoint\n"),
-            EE_UNITS_CU_DUMP_NOT_AUTO_WAYPOINT => put(a, "OUT OF SYNCH DUMP:  Location Goal Is Not An AutoWaypoint\n"),
-            EE_UNITS_CU_DUMP_GOAL_STATE => {
-                let goal = with_unit(unit, |u| u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw) as usize)
-                    .unwrap_or(0);
-                let kind = crate::units::goal_obj::goal_kind_at(goal);
-                put(a, &format!("OUT OF SYNCH DUMP:  Current Goal:\t{:6}\n", kind as i32))
-            }
-            EE_UNITS_CU_DUMP_AREA_HEADER => {
-                put(a, "OUT OF SYNCH DUMP:  **************************** Unit Area Effects ********************\n\n")
-            }
-            EE_UNITS_CU_DUMP_AFFECTING_HEADER => put(
-                a,
-                "OUT OF SYNCH DUMP:  **************************** Unit Area Effects Affected By ********************\n",
-            ),
-            EE_UNITS_CU_DUMP_GENERATED_HEADER => put(
-                a,
-                "\nOUT OF SYNCH DUMP:  **************************** Unit Area Effects Generated ********************\n",
-            ),
-            EE_UNITS_CU_DUMP_QUEUE => {
-                let len = crate::units::goals::with_queue(unit, b as usize, |q| q.len()).unwrap_or(0);
-                put(
-                    a,
-                    &format!(
-                        "OUT OF SYNCH DUMP:  ************** GOAL Queue({:6}) Number Of Goals({:6}) *************\n",
-                        b as i32, len
-                    ),
-                )
-            }
-            EE_UNITS_CU_DUMP_WAYPOINT_SIZE => {
-                let len = crate::units::waypoints::with_list(unit, |w| w.len()).unwrap_or(0);
-                put(a, &format!("OUT OF SYNCH DUMP:  Waypoint Size:{}\n", len))
-            }
-            EE_UNITS_CU_DUMP_GOAL_KIND => {
-                let g =
-                    crate::units::goals::with_queue(unit, b as usize, |q| q.goal(c as usize)).flatten().unwrap_or(0);
-                put(
-                    a,
-                    &format!(
-                        "OUT OF SYNCH DUMP:  Goal Number({:6}) Has a type of:\t{:6}\n",
-                        c as i32,
-                        i32::from(crate::units::goal_obj::goal_kind_at(g as usize))
-                    ),
-                )
-            }
-            EE_UNITS_CU_DUMP_GROUP => {
-                let group =
-                    with_unit(unit, |u| u.complex.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)).unwrap_or(0);
-                let action = crate::units::group_obj::active_group_fields(group).mAction;
-                let text = format!("OUT OF SYNCH DUMP:  This unit has an active group with an action of {action}\n");
-                put(a, &text)
-            }
-            EE_UNITS_CU_DUMP_AFFECTING => {
-                let item = with_unit(unit, |u| u.complex.mAffectingAreaEffects.items()[b as usize])
-                    .expect("live effect owner");
-                (crate::host::game().ee_screens_ae_dump)(item, p(a));
-                0
-            }
-            EE_UNITS_CU_DUMP_AREA_EFFECT => {
-                let item = with_unit(unit, |u| u.complex.mAreaEffects.items()[b as usize]).expect("live effect owner");
-                (crate::host::game().ee_screens_ae_dump)(item, p(a));
-                0
-            }
             // units round 21 (fork C): the statements whose callee is Rust (host_fwd.rs)
             _ => return crate::units::host_fwd::cu(op, unit, a, b, c, fl),
         })

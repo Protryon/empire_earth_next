@@ -113,14 +113,6 @@ pub(crate) fn tt_spec_fopen_read(s: usize) -> i32 {
 
 // ---- the search paths (an `FSPath`: the reference-counted object over its Rust path)
 
-/// `path->AddDirectory(*spec, true)`.
-pub(crate) fn path_add_directory(path: usize, s: usize) {
-    let file = CppFile(s as *mut c_void);
-    let path = crate::gamecpp::cppobj_counted::<EeFsPath>(path);
-    // SAFETY: the caller owns the counted path through this synchronous copy.
-    unsafe { (*path).add_directory(file.as_file().as_spec(), true) }
-}
-
 pub(crate) fn cem_path_new(index: u32) {
     slots::with_campaign_path(index, |path| *path = EeFsPath::default());
 }
@@ -207,7 +199,7 @@ pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimPtrOut) 
 
 /// `gDataPath->AddArchive(*archive, true)`.
 pub(crate) fn data_add_archive(archive: usize) {
-    crate::gamecpp::app_direct_ops::fs_path_add_archive(get!(gDataPath) as usize, archive);
+    crate::gamecpp::app_direct_ops::data_add_archive(archive);
 }
 
 // ---- the archives (Rust-made: `new FSArchive`, `new FSArchive(spec)`, `delete archive`)

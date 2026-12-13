@@ -1,10 +1,8 @@
-//! `extern "C"` for the UI thread's action queues (`actions.rs`): `EEUserInterface`'s `PostAction`,
-//! `ProcessActions`, `Undo`, `Redo` and the queues' clears call these; the host is `ee_screenscpp_action`
-//! (`User Interface Thread/EEUserInterface.cpp`).
+//! UI-thread dispatch for game action IDs and owned lobby, minimap and simulation commands.
 
-use core::ffi::c_void;
+use crate::gamecpp::game_actions_cpp_host as game;
 
-use crate::screens::actions::{Action, ActionHost, Actions, LobbyTransition, MinimapAction, Queue, RustAction};
+use crate::screens::actions::{Action, ActionHost, Actions, LobbyTransition, MinimapAction, Queue};
 
 /// The UI thread's queues (one user interface).
 static ACTIONS: Actions = Actions::new();
@@ -28,33 +26,28 @@ impl ActionHost for Host {
             EE_SCREENS_ACTION_DEREFERENCE, EE_SCREENS_ACTION_REFERENCE, EE_SCREENS_ACTION_RUN, EE_SCREENS_ACTION_UNDO,
             EE_SCREENS_ACTION_UNDOABLE,
         };
-        let a = action as *mut RustAction;
-        // SAFETY: the queue retains a live Rust action across each call. Lobby,
-        // minimap and editor driver commands are distinct, owned queue entries.
-        unsafe {
-            match op {
-                EE_SCREENS_ACTION_REFERENCE => crate::screens::obj_direct::ref_reference(a as usize),
-                EE_SCREENS_ACTION_DEREFERENCE => crate::screens::obj_direct::ref_release(a as usize),
-                EE_SCREENS_ACTION_RUN => {
-                    assert_eq!((*a).action.class, 0, "unexpected action class");
-                    crate::screens::game_actions_ffi::ee_screens_ga_run(&mut (*a).fields);
-                }
-                // (+0x08, the undo: empty in every action)
-                EE_SCREENS_ACTION_UNDO => {}
-                EE_SCREENS_ACTION_UNDOABLE => return u32::from((*a).action.is_undoable),
-                _ => {}
+        match op {
+            EE_SCREENS_ACTION_REFERENCE => game::retain(action),
+            EE_SCREENS_ACTION_DEREFERENCE => game::release(action),
+            EE_SCREENS_ACTION_RUN => {
+                game::with_fields(action, crate::screens::game_actions_ffi::ee_screens_ga_run)
+                    .expect("running an unavailable game action");
             }
+            // Game actions are constructed non-undoable. Editor undo and redo
+            // commands are separate queued actions, never history entries.
+            EE_SCREENS_ACTION_UNDO | EE_SCREENS_ACTION_UNDOABLE => {}
+            _ => {}
         }
         0
     }
 }
 
-/// `EEUserInterface::PostAction`: queues the action (`EEAction*`) with a reference of its own.
-pub fn ee_screens_actions_post(action: *mut c_void) {
-    ACTIONS.post(&mut Host, action as Action);
+/// Queue an action with a reference independent of the posting thread.
+pub fn ee_screens_actions_post(action: usize) {
+    ACTIONS.post(&mut Host, action);
 }
 
-pub(crate) fn post_owned(action: crate::gamecpp::OwnedPtr) {
+pub(crate) fn post_owned(action: crate::gamecpp::game_actions_cpp_host::GameAction) {
     ACTIONS.post_owned(action);
 }
 

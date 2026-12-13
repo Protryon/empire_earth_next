@@ -319,8 +319,7 @@ fn storm_begin(s: P) {
         super::records::g_fields().mEffectManager as P,
         0,
     );
-    let tile_ptr = if visited.is_empty() { core::ptr::null() } else { visited.as_ptr() as *const i32 };
-    super::fx_world::ee_gamecpp_fw_weather(eff_mgr, tile_ptr, visited.len(), graphic as *mut c_void, &mut eff_handle);
+    super::fx_world::ee_gamecpp_fw_weather(eff_mgr, &visited, graphic as *mut c_void, &mut eff_handle);
     *effect(s) = crate::gamecpp::gameops_direct::eff_get(0, &[eff_handle as i64], &[]) as usize;
     effect_reference(*effect(s));
     effect_bounds(s);

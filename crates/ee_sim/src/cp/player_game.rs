@@ -367,17 +367,9 @@ fn land_building(unit: u64) -> bool {
 // The construction and destruction
 
 /// `Init` (both constructors): the record's tuning values, the lists, the placement, `mComputerPlayer`.
-fn ee_cp_pl_init(pl: &mut crate::world::player::Player) {
-    let player = pl.as_handle();
-    let player_id = pl.raw_id();
-    let fields_ptr = std::ptr::from_mut(&mut pl.computer_mut().expect("ee_sim::cp: computer player").fields);
-    let ctx = EeCpPlaceCtx {
-        player,
-        player_id,
-        fields: fields_ptr,
-        placement: None,
-        capture: u8::from(capture_record::active()),
-    };
+fn ee_cp_pl_init(player: u64) {
+    let ctx = ctx_of(player);
+    let player_id = ctx.player_id;
     let behaviors_guard = ee_data::tables::cp_behaviors();
     let behaviors: [super::init::EeCpBehavior; super::init::EE_CP_BEHAVIORS] = std::array::from_fn(|i| {
         let b = behaviors_guard[i];
@@ -402,43 +394,41 @@ fn ee_cp_pl_init(pl: &mut crate::world::player::Player) {
     let mut io_lvl = io();
     let level = call(&ctx, EE_CP_PLAYER_AI_LEVEL, 0, 0, &mut io_lvl) as i32;
     let cheat = crate::ai::personality::cheat_on(player_id as u64, ops::CHEAT_COST as i32);
-    let cp_state = pl.computer_mut().expect("ee_sim::cp: computer player");
-    super::init::init(&mut cp_state.fields, &behaviors, level, player_id as u32, cheat);
-    cp_state.fields.mLists = Some(Box::default());
-    cp_state.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
-    // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
-    pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
+    // The settings and cheat lookups above may access the World.
+    crate::units::player::with_player_mut(player, |pl| {
+        let cp_state = pl.computer_mut().expect("ee_sim::cp: computer player");
+        super::init::init(&mut cp_state.fields, &behaviors, level, player_id as u32, cheat);
+        cp_state.fields.mLists = Some(Box::default());
+        cp_state.objects.placement = Some(std::sync::Arc::new(super::placement::EeCpPlacementObj::new(player)));
+        // `mComputerPlayer = this` (the `EEPlayer` base is at offset 0: EEWorldLayout.cpp checks it)
+        pl.objects.mComputerPlayer = crate::units::player_objects::ComputerPlayerHandle::from_ptr(ptr_mut(player));
+    })
+    .expect("registered computer player");
 }
 
 /// The destructor: the units to kill dereferenced, the centres deleted, the lists dropped; the placement and the
 /// engines' states deleted.
-pub fn ee_cp_pl_destroy(pl: &mut crate::world::player::Player) {
-    let player = pl.as_handle();
-    let player_id = pl.raw_id();
-    if let Some(cp_state) = pl.computer_mut() {
-        let ctx = EeCpPlaceCtx {
-            player,
-            player_id,
-            fields: std::ptr::from_mut(&mut cp_state.fields),
-            placement: cp_state.objects.placement.clone(),
-            capture: u8::from(capture_record::active()),
-        };
-        pg::lists_free(&ctx);
+pub fn ee_cp_pl_destroy(player: u64) {
+    if crate::units::player::with_player(player, |pl| pl.computer().is_some()).unwrap_or(false) {
+        pg::lists_free(&ctx_of(player));
     }
     let handle = crate::ai::CpHandle(player);
     // the next engine's state and the per-unit state (EECPNextDeleteState, EECPUnitsDelete)
     crate::ai::units_bind::free_state(handle);
     crate::ai::next_game::free_next_state(handle);
-    // Drop the owned ComputerPlayer state (including its Arc<EeCpPlacementObj>) on this Player
-    pl.computer = None;
+    // Drop owned state outside the World borrow, after the release callbacks.
+    let _ = crate::units::player::with_player_mut(player, |pl| pl.computer.take());
 }
 
-/// The computer player's own part of its construction: attaches `ComputerPlayer` state, sets the kind to Computer,
-/// then runs `Init`.
-pub fn ee_cp_pl_construct(pl: &mut crate::world::player::Player) {
-    pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
-    pl.computer = Some(Box::new(crate::world::player::ComputerPlayer::new()));
-    ee_cp_pl_init(pl);
+/// Attach computer state to the registered player before invoking its initialization callbacks.
+pub fn ee_cp_pl_construct(player: u64) {
+    let computer = Box::new(crate::world::player::ComputerPlayer::new());
+    crate::units::player::with_player_mut(player, |pl| {
+        pl.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+        pl.computer = Some(computer);
+    })
+    .expect("registered player");
+    ee_cp_pl_init(player);
 }
 
 /// A computer player's `EeCpFields` (the C++ reads its members in place).
@@ -1190,7 +1180,7 @@ pub fn ee_cp_pl_epoch_media(player: u64, epoch: i32, loaded: bool) {
 }
 
 fn civ_name(cp: &Cp) -> Vec<u8> {
-    cp.with_player(|p| p.names.mCivilizationFile.as_obj().bytes().to_vec())
+    cp.with_player(|p| p.names.mCivilizationFile.bytes_vec())
 }
 
 fn choose_civilization(cp: &Cp) {

@@ -8,7 +8,6 @@ use core::ffi::c_void;
 
 use ee_base::input::{bindings::EntityHandle, hotkey::HotKeyEvent};
 
-use crate::gamecpp::globals::get;
 use crate::gamecpp::records::{g_player, g_world, try_with_unit};
 use crate::gamecpp::{h, O};
 
@@ -25,7 +24,7 @@ static SEUNX_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec:
 
 /// `static_cast<EEAction*>(new EESEARust(kind, NULL, a...))`.
 fn sea_new(kind: u32, a: [i32; 4]) -> usize {
-    sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), a) as usize
+    sys::ee_screenscpp_sea_new(kind, 0, a)
 }
 
 /// `gUnitPicker.PickUnit(point, 0)` (referenced).
@@ -226,7 +225,6 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
     let player = || g_player(i[0] as usize);
-    let civ_path = || get!(gCivilizationDataPath) as *const c_void;
     match op {
         x if x == EE_SCREENS_SEPX_WORLD_SET + EE_SCREENS_SEPL_WORLD_POPULATION as u32 => {
             crate::gamecpp::world::ee_gamecpp_world_set_count(g_world() as *mut c_void, true, i[0] as u32);
@@ -276,9 +274,12 @@ pub(crate) fn sepx(op: u32, i: &mut [i32; 4]) -> Option<i32> {
         // the civilization files
         EE_SCREENS_SEPX_FILES_CLEAR => FILES.with(|l| l.borrow_mut().clear()),
         EE_SCREENS_SEPX_FILES_LIST => {
-            let path = civ_path();
-            // SAFETY: the global civilization path stays live throughout the enumeration.
-            FILES.with(|l| unsafe { ee_base::fs::path_obj::list_names_of(path, c"*.civ", &mut l.borrow_mut()) });
+            let path = ee_base::fs::path_obj::EeFsPath::startup_directory_path(br"Users\default\Civilizations\");
+            FILES.with(|l| {
+                let mut names = l.borrow_mut();
+                names.clear();
+                path.list_into(c"*.civ", &mut names);
+            });
         }
         EE_SCREENS_SEPX_FILES_COUNT => return Some(FILES.with(|l| l.borrow().names().len()) as i32),
         _ => return None,

@@ -60,23 +60,6 @@ pub(crate) fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
     &mut map_mut(m).fields
 }
 
-enum MapCmd<'a> {
-    FreeEffectRegions(*mut ee_render::gfx::effect_obj::EeGfxEffectRegions),
-    SightRecord(u32, u32, u64, u64, i32, i32, i32, u32, *const f32, u64, &'a ee_sim::terrain::TerrainField),
-}
-
-fn exec_map(cmd: MapCmd<'_>) {
-    // SAFETY: live map, terrain mesh, and region objects owned by the world or caller
-    unsafe {
-        match cmd {
-            MapCmd::FreeEffectRegions(ptr) => ee_gfx_effect_regions_free(ptr),
-            MapCmd::SightRecord(shape, kind, player, tile, index, tx, ty, value, args, m, terrain) => {
-                ee_app_sight_record(shape, kind, player, tile, index, tx, ty, value, args, m, terrain);
-            }
-        }
-    }
-}
-
 /// The map's unit regions cleared.
 fn free_unit_regions(m: P) {
     map_mut(m).clear_unit_regions();
@@ -282,7 +265,8 @@ pub(crate) fn world_ground_point(at: &Ge3DPoint) -> Ge3DPoint {
 /// The map's effect regions freed (`ee_gfx_effect_regions_free(mEffectRegions)`; the pointer is set again after).
 fn free_effect_regions(m: P) {
     let ptr = map_mut(m).effect_regions_handle() as *mut ee_render::gfx::effect_obj::EeGfxEffectRegions;
-    exec_map(MapCmd::FreeEffectRegions(ptr));
+    // SAFETY: the map owns these effect regions and replaces the handle after release.
+    unsafe { ee_gfx_effect_regions_free(ptr) };
 }
 
 /// `mTerrainMesh->GetTextureSetID(x, y)`.
@@ -753,7 +737,7 @@ pub fn ee_gamecpp_map_sight_record(
     tile_x: i32,
     tile_y: i32,
     value: u32,
-    args: *const f32,
+    args: [f32; 5],
 ) {
     let m = super::map::world_map();
     if m == 0 {
@@ -761,8 +745,7 @@ pub fn ee_gamecpp_map_sight_record(
     }
     let index = map_mut(m).array_index_of_handle(tile).map_or(-1, |i| i as i32);
     let terrain = super::rast::terrain_of(m);
-    // SAFETY: the caller's arguments, the world's map
-    exec_map(MapCmd::SightRecord(shape, kind, player, tile, index, tile_x, tile_y, value, args, m as u64, terrain));
+    ee_app_sight_record(shape, kind, player, tile, index, tile_x, tile_y, value, args, m as u64, terrain);
 }
 
 // ---- the map's host for ee_app map.rs (was EEMapHostOp, EEMapHost, EEMapEdit)

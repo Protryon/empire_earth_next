@@ -267,7 +267,6 @@ pub struct EeGeTexture {
 unsafe fn surface_op(op: EeGeTexOp, obj: usize, a: isize, b: isize) -> Option<isize> {
     use crate::dx7::api::SurfaceDescription;
     use crate::dx7::gx::{RawGx, RawHost};
-    use crate::dx7::scrobj::{ee_dx7sc_create_surface, EeDx7Screen};
     use crate::dx7::surfobj::EeDx7Surface;
     use crate::ge::cppobj::{self, CppScreen};
     let s = || cppobj::counted::<EeDx7Surface>(obj);
@@ -312,8 +311,13 @@ unsafe fn surface_op(op: EeGeTexOp, obj: usize, a: isize, b: isize) -> Option<is
             }
         }
         EeGeTexOp::ScreenCreateSurface => {
-            let screen = (*(obj as *const CppScreen)).dx7 as *mut EeDx7Screen;
-            ee_dx7sc_create_surface(screen, a as *mut SurfaceDescription, b as *mut *mut c_void) as isize
+            let screen = (*(obj as *const CppScreen)).dx7.as_deref().expect("screen initialized");
+            screen.create_surface(
+                &mut RawGx,
+                &mut RawHost,
+                &mut *(a as *mut SurfaceDescription),
+                &mut *(b as *mut *mut c_void),
+            ) as isize
         }
         EeGeTexOp::SurfPixelFormat => desc().mPixelFormat as isize,
         EeGeTexOp::SurfPixelDepth => desc().mPixelDepth as isize,

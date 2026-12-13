@@ -10,19 +10,16 @@ use ee_net::net::ffi_comms::{EeNetComms, EeNetCommsField};
 use ee_net::net::ffi_server::{EeNetServer, EeNetSvGet, EeNetSvSet};
 
 /// The handles of a communications object: its fields, and its server or client (the other one 0).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Net {
     pub comms: EeNetComms,
     pub server: EeNetServer,
     pub client: EeNetClient,
 }
 
-/// The handles of a live communications object (an `NESynchronousCommunications*`). Its members are `mComms`,
-/// `mServer`, `mClient`, from its address (NESynchronousCommunications.h: no vtable; the subclasses add no member
-/// before them: single inheritance, the base first); the fixture's EETestCommsRefresh reads `mComms` the same way.
+/// Copy the engine handles without retaining a session guard across callbacks.
 pub fn net(communications: *const c_void) -> Net {
-    let head = super::records::ref_of(communications.cast::<ee_base::record_head::NESynchronousCommunicationsHead>());
-    Net { comms: head.comms as usize, server: head.server as usize, client: head.client as usize }
+    super::session_objs::handles(communications as usize)
 }
 
 /// Whether `gCommunications` is set.

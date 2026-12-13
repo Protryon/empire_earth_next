@@ -68,7 +68,7 @@ pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
 }
 /// `MF(rec)->mBuild`'s technology (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
-    with_objects(call_form(rec), |r| if r.mBuild.address() == 0 { 0 } else { r.mBuild.fields().mTechnology as i64 })
+    with_objects(call_form(rec), |r| if r.mBuild.handle() == 0 { 0 } else { r.mBuild.fields().mTechnology as i64 })
         .unwrap_or_default()
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
@@ -476,7 +476,7 @@ pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
     with_objects(call_form(rec), |r| {
-        if r.mBuild.address() != 0 {
+        if r.mBuild.handle() != 0 {
             r.mBuild.fields().mIsQueued = queued as u8;
         }
     });
@@ -485,8 +485,7 @@ pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
 pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
     let first = crate::gamecpp::records::unit_handle_opt(rec.o.mFirst);
     let Some(caster) =
-        with_objects(call_form(rec), |r| (r.mCalamity.address() != 0).then(|| r.mCalamity.fields().mCasterID))
-            .flatten()
+        with_objects(call_form(rec), |r| (r.mCalamity.handle() != 0).then(|| r.mCalamity.fields().mCasterID)).flatten()
     else {
         return false;
     };

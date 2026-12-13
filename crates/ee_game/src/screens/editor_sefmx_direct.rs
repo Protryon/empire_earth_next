@@ -9,14 +9,13 @@ use std::sync::Mutex;
 use ee_base::input::bindings::CachedBinding;
 use ee_base::input::hotkey::{HotKeyEvent, ScanCode};
 use ee_base::math::types::GeTransformation;
-use ee_base::time::EeTimePoll;
 
 use crate::gamecpp::globals::{get, set};
 use crate::screens::editor_form::*;
 use crate::screens::editor_sefmx::*;
 use crate::screens::editor_tabsx::{EE_SCREENS_SEELX_MOUSE_X, EE_SCREENS_SEELX_MOUSE_Y};
 use crate::screens::game_cpp::{Cpp as _, Ffi};
-use crate::screens::{actions, world_form};
+use crate::screens::world_form;
 
 #[inline]
 fn ptr<T>(h: usize) -> *mut T {
@@ -25,17 +24,10 @@ fn ptr<T>(h: usize) -> *mut T {
 
 /// Preserve platform text-mode output for the trigger report.
 pub(crate) fn write_trigger_report(text: &[u8]) {
-    let mut path = ee_base::ustring::startup_path(false).bytes().to_vec();
-    path.extend_from_slice(ee_base::ustring::startup_path(true).bytes());
-    path.extend_from_slice(b"ScenarioTriggers.txt\0");
-    let path = core::ffi::CStr::from_bytes_with_nul(&path).expect("startup paths exclude NUL");
-    let stream = ee_base::plat_sys::file::imp::fopen(path, c"w").cast::<libc::FILE>();
-    if !stream.is_null() {
-        // SAFETY: this function owns the open stream and the slice is valid for the write.
-        unsafe {
-            libc::fwrite(text.as_ptr().cast(), 1, text.len(), stream);
-            libc::fclose(stream);
-        }
+    let mut report = ee_base::fs::spec::TempSpec::startup();
+    report.0.file.assign_bytes(b"ScenarioTriggers.txt");
+    if report.0.fopen(c"w") == 0 {
+        report.0.write_stream(text);
     }
 }
 
@@ -44,14 +36,6 @@ fn out(i: &mut [i32; 4], v: usize) -> i32 {
     i[0] = v as u64 as u32 as i32;
     i[1] = (v as u64 >> 32) as u32 as i32;
     0
-}
-
-/// Refresh the minimap texture before Iced draws the next editor frame.
-pub(crate) fn update_minimap() {
-    let map = get!(gMiniMap);
-    if !map.is_null() {
-        crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(map);
-    }
 }
 
 /// The form's statements answered in Rust: p0 the statement's object, p1 the form, p2 a second object (as
@@ -67,7 +51,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         // ---- the events and actions
         EE_SCREENS_SEFMX_SEE_EVENT => return Some(out(i, see_on(i[0] as u32, p[2]))),
         EE_SCREENS_SEFMX_DEREF_ACTION => Ffi.action_dereference(p[0]),
-        EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr(p[0])),
+        EE_SCREENS_SEFMX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0]),
         EE_SCREENS_SEFMX_SCREEN_EVENT => return Some(out(i, Ffi.screen_event_new(i[0] as u32))),
         EE_SCREENS_SEFMX_EVENT_RELEASE => Ffi.event_dereference(p[0]),
         // ---- the form
@@ -189,7 +173,7 @@ fn camera_turn(offset: bool, immediate: bool) {
 
 /// `new EESEARust(kind, NULL, a...)` (an `EEAction*`).
 fn sea_new(kind: u32, a: [i32; 4]) -> usize {
-    sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), a) as usize
+    sys::ee_screenscpp_sea_new(kind, 0, a)
 }
 
 /// The trigger-only save's file `FSFileSpec*` p0 (`SefxFile`).
@@ -197,9 +181,7 @@ fn file(p: [usize; 3]) -> usize {
     p[0]
 }
 
-/// The form's statements on its objects answered in Rust: the makers and deletes of the objects Rust owns (the
-/// poll) or makes through an existing maker (bitmaps, actions, events, file specs), the reference counts, the keys,
-/// the camera turns, the units' handles and the trigger-only save's files; None for the C++ host's.
+/// Dispatch the editor form's object, input and camera operations.
 fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32> {
     use crate::screens::editor_tabsx::{
         EE_SCREENS_SEX_CENTER_LOCATION, EE_SCREENS_SEX_CENTER_UNIT, EE_SCREENS_SEX_NEW_CENTER,
@@ -210,147 +192,119 @@ fn objects(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &[f32; 4]) -> Option<i32
     use crate::screens::game_actions::{EE_SCREENS_GA_CENTER_CAMERA, EE_SCREENS_GA_SCROLL};
     use crate::screens::game_cpp::EeScreensShimText as T;
     let sex = |k: u32| EE_SCREENS_SEFMX_SEX + k;
-    let ga = |kind: u32| crate::gamecpp::game_actions_cpp_host::ga_new(kind) as usize;
-    unsafe {
-        match op {
-            // ---- the poll (a `TMPoll` is its Rust record: Rust's own)
-            EE_SCREENS_SEFMX_NEW_POLL => {
-                let poll = Box::into_raw(Box::new(EeTimePoll::default()));
-                // SAFETY: the new poll
-                ee_base::time::ee_time_poll_init(poll, 500, 0, false);
-                return Some(out(i, poll as usize));
-            }
-            // SAFETY: the form's poll
-            EE_SCREENS_SEFMX_POLL_START => ee_base::time::ee_time_poll_start(ptr::<EeTimePoll>(p[0])),
-            EE_SCREENS_SEFMX_DELETE_POLL => {
-                if p[0] != 0 {
-                    // SAFETY: the poll NEW_POLL made, deleted once
-                    drop(Box::from_raw(ptr::<EeTimePoll>(p[0])));
-                }
-            }
-            // ---- the actions and events
-            EE_SCREENS_SEFMX_NEW_SCROLL => return Some(out(i, ga(EE_SCREENS_GA_SCROLL))),
-            EE_SCREENS_SEFMX_DEREF_SCROLL => Ffi.action_dereference(p[0]),
-            EE_SCREENS_SEFMX_NEW_EXIT_ACTION => return Some(out(i, sea_new(EE_SCREENS_SEW_EXIT, [0; 4]))),
-            _ if op == sex(EE_SCREENS_SEX_NEW_SAVE_ACTION) => {
-                return Some(out(i, sea_new(EE_SCREENS_SEW_SAVE, [0; 4])))
-            }
-            _ if op == sex(EE_SCREENS_SEX_NEW_TEST_ACTION) => {
-                return Some(out(i, sea_new(EE_SCREENS_SEW_TEST, [0; 4])))
-            }
-            _ if op == sex(EE_SCREENS_SEX_NEW_CENTER) => return Some(out(i, ga(EE_SCREENS_GA_CENTER_CAMERA))),
-            _ if op == sex(EE_SCREENS_SEX_CENTER_UNIT) => {
-                let id = super::editor_form_ffi::selected_unit_id(i[0] as u32);
-                // SAFETY: the live EEARust p0's record
-                crate::screens::game_actions_ffi::set_camera_unit(&mut *actions::ga_fields(p[0]), id);
-            }
-            _ if op == sex(EE_SCREENS_SEX_CENTER_LOCATION) => {
-                // SAFETY: the live EEARust p0's record
-                crate::screens::game_actions_ffi::ee_screens_ga_set_location(
-                    &mut *actions::ga_fields(p[0]),
-                    i[0],
-                    i[1],
-                );
-            }
-            EE_SCREENS_SEFMX_PREVIEW_PLACEMENT => Ffi.mf_preview_placement_mouse(),
-            EE_SCREENS_SEFMX_SCROLL_UPDATE => {
-                let at = crate::gamecpp::msg_direct::mouse_position();
-                // SAFETY: the live edge scroll's record
-                crate::screens::game_actions_ffi::ee_screens_ga_scroll_update(
-                    &mut *actions::ga_fields(p[0]),
-                    at.x,
-                    at.y,
-                );
-            }
-            EE_SCREENS_SEFMX_MUSIC_PAUSE => Ffi.music_pause(),
-            // ---- the text (`gSefxText`)
-            EE_SCREENS_SEFMX_STRING => get_string(i[0] as i64, &SEFX_TEXT),
-            EE_SCREENS_SEFMX_MUSIC_TEXT => {
-                if let Some(form) = world_form::get(ptr(p[1])) {
-                    form.set_music(&text_of(&SEFX_TEXT));
-                }
-            }
-            // ---- the keyboard's keys
-            EE_SCREENS_SEFMX_KEY_FETCH => {
-                SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
-            }
-            EE_SCREENS_SEFMX_KEY_JUST_PRESSED => {
-                return Some(SEFX_KEY.test(HotKeyEvent::JustPressed) as i32);
-            }
-            EE_SCREENS_SEFMX_KEY_DOWN => return Some((SEFX_KEY.value() != 0) as i32),
-            // ---- the units
-            EE_SCREENS_SEFMX_RESOLVE => {
-                SEFX_UNIT.store(crate::rts::units::ee_rts_unit_resolve(i[0] as u32) as usize, Ordering::Relaxed)
-            }
-            EE_SCREENS_SEFMX_RESOLVED => return Some(out(i, SEFX_UNIT.load(Ordering::Relaxed))),
-            EE_SCREENS_SEFMX_UNIT_ID => {
-                if p[0] == 0 {
-                    return Some(-1);
-                }
-                return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mUnitID as i32));
-            }
-            EE_SCREENS_SEFMX_UNIT_CARGO_ROOM | EE_SCREENS_SEFMX_UNIT_CARGO_COUNT => {
-                let cx = crate::gamecpp::records::complex_of(p[0] as usize);
-                let n = crate::gamecpp::records::with_unit(cx, |c| {
-                    if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
-                        c.complex.mCargoRoom as i64
-                    } else {
-                        c.complex.mCargo.len() as i64
-                    }
-                });
-                return Some((n > 0) as i32);
-            }
-            EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),
-            EE_SCREENS_SEFMX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[0] as _),
-            // ---- the tab groups
-            EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
-                let mut index = i[2] as u32;
-                let g = crate::screens::editor_groups_ffi::create(
-                    i[0] as u32,
-                    ptr::<c_void>(p[1]),
-                    ptr::<c_void>(p[0]),
-                    &mut index,
-                );
-                i[2] = index as i32;
-                return Some(out(i, g));
-            }
-            EE_SCREENS_SEFMX_SET_RECTANGLE => {
-                if let Some(form) = world_form::get(ptr(p[1])) {
-                    form.set_rectangle(ge_rect(f));
-                }
-            }
-            EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
-                let (w, h) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
-                let m = crate::gamecpp::records::g_mouse_rts();
-                m.mBounds = ge_rect(&[0.0, 0.0, w, h]);
-                // SAFETY: the mouse's own members
-                ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
-            }
-            // ---- the camera turns
-            EE_SCREENS_SEFMX_TURN_RESET => {
-                *SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner()) = GeTransformation::IDENTITY
-            }
-            EE_SCREENS_SEFMX_TURN_YPR => {
-                let mut t = SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner());
-                t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
-            }
-            EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN => camera_turn(true, i[0] != 0),
-            EE_SCREENS_SEFMX_TURN_VIEW => camera_turn(false, false),
-            // ---- the trigger-only save's files
-            EE_SCREENS_SEFMX_FILE_NEW => return Some(out(i, Ffi.spec_new())),
-            EE_SCREENS_SEFMX_FILE_VOLUME => fs_direct::spec_set_volume_startup(file(p)),
-            EE_SCREENS_SEFMX_FILE_DIRECTORY => fs_direct::spec_set_directory_startup(file(p), T::of(b"")),
-            EE_SCREENS_SEFMX_FILE_TRIGGERS => fs_direct::spec_set_file(file(p), T::of(b"ScenarioTriggers.scn")),
-            EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
-            EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
-                let write = ee_base::lle_enums::FSFileAccess::kFileAccessWrite as u32;
-                return Some(ee_base::fs::CppFile(file(p) as *mut c_void).open(write));
-            }
-            EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),
-            EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(file(p)),
-            EE_SCREENS_SEFMX_FILE_DELETE => Ffi.spec_delete(file(p)),
-            _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f),
+    use crate::gamecpp::game_actions_cpp_host::{ga_new as ga, with_fields};
+    match op {
+        // ---- the actions and events
+        EE_SCREENS_SEFMX_NEW_SCROLL => return Some(out(i, ga(EE_SCREENS_GA_SCROLL))),
+        EE_SCREENS_SEFMX_DEREF_SCROLL => Ffi.action_dereference(p[0]),
+        EE_SCREENS_SEFMX_NEW_EXIT_ACTION => return Some(out(i, sea_new(EE_SCREENS_SEW_EXIT, [0; 4]))),
+        _ if op == sex(EE_SCREENS_SEX_NEW_SAVE_ACTION) => return Some(out(i, sea_new(EE_SCREENS_SEW_SAVE, [0; 4]))),
+        _ if op == sex(EE_SCREENS_SEX_NEW_TEST_ACTION) => return Some(out(i, sea_new(EE_SCREENS_SEW_TEST, [0; 4]))),
+        _ if op == sex(EE_SCREENS_SEX_NEW_CENTER) => return Some(out(i, ga(EE_SCREENS_GA_CENTER_CAMERA))),
+        _ if op == sex(EE_SCREENS_SEX_CENTER_UNIT) => {
+            let id = super::editor_form_ffi::selected_unit_id(i[0] as u32);
+            with_fields(p[0], |fields| crate::screens::game_actions_ffi::set_camera_unit(fields, id));
         }
+        _ if op == sex(EE_SCREENS_SEX_CENTER_LOCATION) => {
+            with_fields(p[0], |fields| {
+                crate::screens::game_actions_ffi::ee_screens_ga_set_location(fields, i[0], i[1])
+            });
+        }
+        EE_SCREENS_SEFMX_PREVIEW_PLACEMENT => Ffi.mf_preview_placement_mouse(),
+        EE_SCREENS_SEFMX_SCROLL_UPDATE => {
+            let at = crate::gamecpp::msg_direct::mouse_position();
+            with_fields(p[0], |fields| {
+                crate::screens::game_actions_ffi::ee_screens_ga_scroll_update(fields, at.x, at.y)
+            });
+        }
+        EE_SCREENS_SEFMX_MUSIC_PAUSE => Ffi.music_pause(),
+        // ---- the text (`gSefxText`)
+        EE_SCREENS_SEFMX_STRING => get_string(i[0] as i64, &SEFX_TEXT),
+        EE_SCREENS_SEFMX_MUSIC_TEXT => {
+            if let Some(form) = world_form::get(ptr(p[1])) {
+                form.set_music(&text_of(&SEFX_TEXT));
+            }
+        }
+        // ---- the keyboard's keys
+        EE_SCREENS_SEFMX_KEY_FETCH => {
+            SEFX_KEY.bind_key(ScanCode(sefm_key(i[0])));
+        }
+        EE_SCREENS_SEFMX_KEY_JUST_PRESSED => {
+            return Some(SEFX_KEY.test(HotKeyEvent::JustPressed) as i32);
+        }
+        EE_SCREENS_SEFMX_KEY_DOWN => return Some((SEFX_KEY.value() != 0) as i32),
+        // ---- the units
+        EE_SCREENS_SEFMX_RESOLVE => {
+            SEFX_UNIT.store(crate::rts::units::ee_rts_unit_resolve(i[0] as u32) as usize, Ordering::Relaxed)
+        }
+        EE_SCREENS_SEFMX_RESOLVED => return Some(out(i, SEFX_UNIT.load(Ordering::Relaxed))),
+        EE_SCREENS_SEFMX_UNIT_ID => {
+            if p[0] == 0 {
+                return Some(-1);
+            }
+            return Some(crate::gamecpp::records::with_unit(p[0] as _, |u| u.rts.mUnitID as i32));
+        }
+        EE_SCREENS_SEFMX_UNIT_CARGO_ROOM | EE_SCREENS_SEFMX_UNIT_CARGO_COUNT => {
+            let cx = crate::gamecpp::records::complex_of(p[0] as usize);
+            let n = crate::gamecpp::records::with_unit(cx, |c| {
+                if op == EE_SCREENS_SEFMX_UNIT_CARGO_ROOM {
+                    c.complex.mCargoRoom as i64
+                } else {
+                    c.complex.mCargo.len() as i64
+                }
+            });
+            return Some((n > 0) as i32);
+        }
+        EE_SCREENS_SEFMX_UNIT_REFERENCE => crate::gamecpp::unit_reference(p[0] as _),
+        EE_SCREENS_SEFMX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[0] as _),
+        // ---- the tab groups
+        EE_SCREENS_SEFMX_NEW_TAB_GROUP => {
+            let mut index = i[2] as u32;
+            let g = crate::screens::editor_groups_ffi::create(
+                i[0] as u32,
+                ptr::<c_void>(p[1]),
+                ptr::<c_void>(p[0]),
+                &mut index,
+            );
+            i[2] = index as i32;
+            return Some(out(i, g));
+        }
+        EE_SCREENS_SEFMX_SET_RECTANGLE => {
+            if let Some(form) = world_form::get(ptr(p[1])) {
+                form.set_rectangle(ge_rect(f));
+            }
+        }
+        EE_SCREENS_SEFMX_MOUSE_BOUNDS_WINDOW => {
+            let (w, h) = (Ffi.game_window_width() as f32, Ffi.game_window_height() as f32);
+            let m = crate::gamecpp::records::g_mouse_rts();
+            m.mBounds = ge_rect(&[0.0, 0.0, w, h]);
+            // SAFETY: the mouse's own members
+            ee_render::gfx::ffi::ee_gfx_mouse_clamp(&mut m.mPosition, &m.mBounds);
+        }
+        // ---- the camera turns
+        EE_SCREENS_SEFMX_TURN_RESET => {
+            *SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner()) = GeTransformation::IDENTITY
+        }
+        EE_SCREENS_SEFMX_TURN_YPR => {
+            let mut t = SEFX_TURN.lock().unwrap_or_else(|e| e.into_inner());
+            t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, f[0], f[1], f[2]);
+        }
+        EE_SCREENS_SEFMX_CAMERA_OFFSET_TURN => camera_turn(true, i[0] != 0),
+        EE_SCREENS_SEFMX_TURN_VIEW => camera_turn(false, false),
+        // ---- the trigger-only save's files
+        EE_SCREENS_SEFMX_FILE_NEW => return Some(out(i, Ffi.spec_new())),
+        EE_SCREENS_SEFMX_FILE_VOLUME => fs_direct::spec_set_volume_startup(file(p)),
+        EE_SCREENS_SEFMX_FILE_DIRECTORY => fs_direct::spec_set_directory_startup(file(p), T::of(b"")),
+        EE_SCREENS_SEFMX_FILE_TRIGGERS => fs_direct::spec_set_file(file(p), T::of(b"ScenarioTriggers.scn")),
+        EE_SCREENS_SEFMX_FILE_CREATE => fs_direct::spec_create(file(p)),
+        EE_SCREENS_SEFMX_FILE_OPEN_WRITE => {
+            let write = ee_base::lle_enums::FSFileAccess::kFileAccessWrite as u32;
+            return Some(ee_base::fs::CppFile(file(p) as *mut c_void).open(write));
+        }
+        EE_SCREENS_SEFMX_FILE_OPEN_READ => return Some(fs_direct::spec_open_read(file(p))),
+        EE_SCREENS_SEFMX_FILE_CLOSE => fs_direct::spec_close(file(p)),
+        EE_SCREENS_SEFMX_FILE_DELETE => Ffi.spec_delete(file(p)),
+        _ => return crate::screens::editor_more_direct::sefmx(op, p, i, f),
     }
     Some(0)
 }
@@ -448,7 +402,7 @@ pub(crate) fn sepx(op: u32, p: [usize; 3]) -> Option<i32> {
     use crate::screens::editor_sepl::*;
     use crate::screens::editor_seplx::*;
     match op {
-        EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(ptr(p[0])),
+        EE_SCREENS_SEPX_POST_ACTION => crate::screens::actions_ffi::ee_screens_actions_post(p[0]),
         EE_SCREENS_SEPX_ACTION_RELEASE => Ffi.action_dereference(p[0]),
         EE_SCREENS_SEPX_MINIMAP => return Some(!get!(gMiniMap).is_null() as i32),
         EE_SCREENS_SEPX_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(get!(gMiniMap)),

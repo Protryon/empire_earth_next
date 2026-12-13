@@ -32,7 +32,6 @@ mod stubs {
     pub(crate) fn screen_current_mode_index() -> i64 {
         0
     }
-    pub(crate) fn fs_path_add_archive(_: P, _: P) {}
     pub(crate) fn data_archive_present() -> bool {
         false
     }
@@ -103,15 +102,13 @@ mod imp {
 
     use super::super::global_objects as gobj;
     use super::super::globals as g;
+    use super::super::rast::rast_on;
     use super::super::records as rec;
     use super::super::{wstr, P};
-    use crate::rts::ge_direct as ge;
     use crate::rts::minimap::EeRtsMiniMapFields;
 
     /// cbindgen:ignore
     mod sys {
-        pub(crate) use crate::rts::minimap::ffi::ee_rts_minimap_construct;
-        pub(crate) use crate::rts::minimap::ffi::ee_rts_minimap_destruct;
         pub(crate) use crate::rts::mouse_pointer::ee_rts_mouse_pointer_post;
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_construct;
         pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
@@ -157,17 +154,12 @@ mod imp {
         super::super::cppobj_counted::<EeFsPath>(path)
     }
 
-    fn ustring_global_bytes(g: *const c_void) -> &'static [u8] {
-        wstr::narrow::obj(g as usize).bytes()
+    fn ustring_global_bytes(g: *const c_void) -> Vec<u8> {
+        wstr::narrow::bytes(g as usize)
     }
 
     fn game_window_rust() -> *mut ee_render::ge::smallobj::EeGeWin {
         super::super::cppobj_plain(g::get!(gGameWindow) as usize)
-    }
-
-    fn screen_dx7_at(id: u32) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
-        let rast = g::get!(gRasterizer) as usize;
-        ge::screen_dx7(ge::rs(rast, id).screen_object() as usize)
     }
 
     enum AppCmd<'a> {
@@ -176,16 +168,11 @@ mod imp {
         MessageShowError(P, P),
         WindowResize(u32, u32),
         GameSizeFromPreferences,
-        ScreenModeCount(u32),
-        ScreenSetMode(u32, u32),
-        ScreenCurrentModeIndex,
-        FsPathAddArchive(P, P),
+        DataAddArchive(P),
         DataArchivePresent,
         PlAddPendingUnits(P, bool, bool),
         MousePointerPostSurface,
         MouseSetWindowBounds,
-        ScreenMode(u32, Option<u32>, &'a mut ee_render::dx7::screen::VideoMode),
-        ScreenDesktopRect(&'a mut ee_base::math::types::GeRectangle),
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         NewDataPreLoading,
         PreloadDelete,
@@ -232,7 +219,8 @@ mod imp {
                     let owned = std::ffi::CString::new(ee_sim::units::player_objects::player_name(pl as u64))
                         .unwrap_or_default();
                     let pl_name = owned.as_ptr();
-                    let other = wstr::obj(gobj::gPlayerName.0 as usize).string();
+                    let other = wstr::c_string(gobj::gPlayerName.0 as usize);
+                    let other = other.as_ref().map_or(core::ptr::null(), |s| s.as_ptr());
                     (ee_base::plat_core::string::PlatMbsICmp(pl_name.cast(), other.cast()) == 0) as i64
                 }
                 AppCmd::MessageShowError(text_h, title_h) => {
@@ -256,23 +244,18 @@ mod imp {
                     );
                     0
                 }
-                AppCmd::ScreenModeCount(sid) => (*screen_dx7_at(sid)).mode_count() as i64,
-                AppCmd::ScreenSetMode(sid, idx) => {
-                    (*screen_dx7_at(sid)).set_mode(&mut RawGx, &mut RawHost, idx);
-                    0
-                }
-                AppCmd::ScreenCurrentModeIndex => {
-                    (*screen_dx7_at(gobj::with_pref(|p| p.mScreenID as u32))).current_mode as i64
-                }
-                AppCmd::FsPathAddArchive(p, arch) => {
-                    crate::screens::file_archive::with(arch, |archive| (*path_of(p)).add_archive(archive, true));
+                AppCmd::DataAddArchive(archive) => {
+                    let data = g::get!(gDataPath);
+                    if !data.is_null() {
+                        crate::screens::file_archive::with(archive, |a| (*path_of(data as usize)).add_archive(a, true));
+                    }
                     0
                 }
                 AppCmd::DataArchivePresent => {
                     let mut path = (*startup(false)).bytes().to_vec();
                     path.extend_from_slice((*startup(true)).bytes());
                     path.extend_from_slice(b"data\\data");
-                    path.extend_from_slice(ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
+                    path.extend_from_slice(&ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
                     path.push(0);
                     (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
                 }
@@ -292,18 +275,6 @@ mod imp {
                     let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
                     let mouse = g::get!(gMouse) as *mut crate::rts::mouse::EeRtsMouseFields;
                     (*mouse).mBounds = ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h };
-                    0
-                }
-                AppCmd::ScreenMode(sid, index, out) => {
-                    if let Some(scr) = screen_dx7_at(sid).as_ref() {
-                        *out = scr.video_mode(index.unwrap_or(scr.current_mode));
-                    }
-                    0
-                }
-                AppCmd::ScreenDesktopRect(out) => {
-                    let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                    let [bottom, left, right, top] = *(*screen_dx7_at(sid)).desktop_rectangle();
-                    *out = ee_base::math::types::GeRectangle { bottom, left, right, top };
                     0
                 }
                 AppCmd::WindowClientOrigin(out) => {
@@ -391,9 +362,7 @@ mod imp {
                 AppCmd::MiniMapDelete => {
                     let ptr = g::swap!(gMiniMap, core::ptr::null_mut()).cast::<EeRtsMiniMapFields>();
                     if !ptr.is_null() {
-                        let mut map = Box::from_raw(ptr);
-                        drop(map.mRust.take());
-                        sys::ee_rts_minimap_destruct(&mut map);
+                        drop(Box::from_raw(ptr));
                     }
                     0
                 }
@@ -441,21 +410,27 @@ mod imp {
                 }
                 AppCmd::ScreenCapture => {
                     let (sid, full) = gobj::with_pref(|p| (p.mScreenID as u32, p.mFullScreen));
-                    ee_render::dx7::scrobj::EeDx7Screen::capture(
-                        screen_dx7_at(sid),
-                        &mut RawGx,
-                        &mut RawHost,
-                        g::get!(gGameWindow),
-                        full,
-                    ) as i64
+                    rast_on(sid)
+                        .with_display(|screen| {
+                            ee_render::dx7::scrobj::EeDx7Screen::capture(
+                                screen,
+                                &mut RawGx,
+                                &mut RawHost,
+                                g::get!(gGameWindow),
+                                full,
+                            ) as i64
+                        })
+                        .expect("capture requires a display")
                 }
                 AppCmd::ScreenReleaseWindow(sid) => {
-                    ee_render::dx7::scrobj::EeDx7Screen::release(
-                        screen_dx7_at(sid),
-                        &mut RawGx,
-                        &mut RawHost,
-                        g::get!(gGameWindow),
-                    );
+                    rast_on(sid).with_display(|screen| {
+                        ee_render::dx7::scrobj::EeDx7Screen::release(
+                            screen,
+                            &mut RawGx,
+                            &mut RawHost,
+                            g::get!(gGameWindow),
+                        );
+                    });
                     0
                 }
                 AppCmd::StNewEnvironmentManager => {
@@ -480,13 +455,9 @@ mod imp {
                 }
                 AppCmd::WCreateMiniMap(w, st_h) => {
                     minimap_delete();
-                    let rast = ee_render::ge::rastobj::ee_ge_rast_active() as usize;
-                    let screen_idx = *(gobj::gScreenIndex.0 as *const u32);
-                    let screen = ge::rs(rast, screen_idx).screen_object();
                     let state = cptr::<ee_sim::records::EeGameStateFields>(st_h);
                     let player = super::super::state::ee_gamecpp_state_player((*state).mLocalPlayer);
-                    let mm = Box::into_raw(sys::ee_rts_minimap_construct(player, screen));
-                    super::super::minimap::ee_gamecpp_minimap_construct(mm.cast(), core::ptr::null_mut());
+                    let mm = Box::into_raw(Box::new(EeRtsMiniMapFields::new(player.cast())));
                     g::set!(gMiniMap, mm.cast());
                     let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;
                     super::super::minimap::ee_gamecpp_minimap_set_map(mm.cast(), map.cast());
@@ -571,16 +542,19 @@ mod imp {
         exec(AppCmd::GameSizeFromPreferences);
     }
     pub(crate) fn screen_mode_count(sid: u32) -> u32 {
-        exec(AppCmd::ScreenModeCount(sid)) as u32
+        rast_on(sid).with_display(|screen| screen.mode_count()).unwrap_or_default()
     }
     pub(crate) fn screen_set_mode(sid: u32, idx: u32) {
-        exec(AppCmd::ScreenSetMode(sid, idx));
+        rast_on(sid).with_display(|screen| {
+            screen.set_mode(&mut RawGx, &mut RawHost, idx);
+        });
     }
     pub(crate) fn screen_current_mode_index() -> i64 {
-        exec(AppCmd::ScreenCurrentModeIndex)
+        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        rast_on(sid).with_display(|screen| i64::from(screen.current_mode)).unwrap_or_default()
     }
-    pub(crate) fn fs_path_add_archive(path: P, archive: P) {
-        exec(AppCmd::FsPathAddArchive(path, archive));
+    pub(crate) fn data_add_archive(archive: P) {
+        exec(AppCmd::DataAddArchive(archive));
     }
     pub(crate) fn data_archive_present() -> bool {
         exec(AppCmd::DataArchivePresent) != 0
@@ -608,14 +582,16 @@ mod imp {
     /// With no index, return the current mode. Missing screens and unavailable
     /// modes report the zero mode used by the headless renderer.
     pub(crate) fn screen_mode(sid: u32, index: Option<u32>) -> ee_render::dx7::screen::VideoMode {
-        let mut mode = ee_render::dx7::screen::VideoMode::default();
-        exec(AppCmd::ScreenMode(sid, index, &mut mode));
-        mode
+        rast_on(sid).with_display(|screen| screen.video_mode(index.unwrap_or(screen.current_mode))).unwrap_or_default()
     }
     pub(crate) fn screen_desktop_rect() -> ee_base::math::types::GeRectangle {
-        let mut rect = Default::default();
-        exec(AppCmd::ScreenDesktopRect(&mut rect));
-        rect
+        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        rast_on(sid)
+            .with_display(|screen| {
+                let [bottom, left, right, top] = *screen.desktop_rectangle();
+                ee_base::math::types::GeRectangle { bottom, left, right, top }
+            })
+            .unwrap_or_default()
     }
     pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
         let mut origin = ee_base::math::types::Ge2DPoint::default();

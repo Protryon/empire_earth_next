@@ -70,8 +70,7 @@ pub const EE_UNITS_CU_S_FREE_NODE: i32 = 4028;
 pub const EE_UNITS_CU_S_ZERO_REFERENCES: i32 = 4029;
 /// `EEComplexUnit::sMemoryPool.Delete(this)`
 pub const EE_UNITS_CU_S_POOL_DELETE: i32 = 4030;
-/// `gUserInterface->AddChatLogEntry(player a's mColor, UWideString(gEmptyString), UWideString((const char*)b), 5000,
-/// 2)` (units round 22: the text is [`insurance_text`]'s; the C++ statements that built it went)
+/// Marker for the insurance chat line sent to the player.
 pub const EE_UNITS_CU_S_INSURANCE_CHAT_LINE: i32 = 4040;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`
@@ -221,7 +220,7 @@ pub fn insurance_text(resource: i64, shown: i64) -> Vec<u8> {
 /// PayInsurance's notice for `player`: [`insurance_text`] in the chat log.
 pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, resource: i64, shown: i64) {
     let text = insurance_text(resource, shown);
-    qab(h, EE_UNITS_CU_S_INSURANCE_CHAT_LINE, unit, player, text.as_ptr() as usize as i64);
+    h.insurance_notice(unit, player, text.strip_suffix(&[0]).unwrap_or(&text));
 }
 
 /// `SetAnimationFrame(frame)`: the model of the unit's animation at `frame`.

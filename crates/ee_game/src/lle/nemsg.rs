@@ -2,7 +2,8 @@
 //! `Network Engine.cpp`, both gone): the calls the engine's server, client, message manager and queues make on a
 //! message (`NEMessage`'s virtuals and members) answered by the message's kind, the type byte's
 //! (`ee_netmsg_message_kind`): an engine message is an `NEMRecord` (netrecord.rs), a game message an `EEMRecord`
-//! (gamecpp mrecord.rs). Both share a reference count followed by four header bytes.
+//! (gamecpp mrecord.rs). Both share a reference count and four header bytes. Engine records use odd IDs,
+//! disjoint from the aligned game message addresses.
 //! The last release destroys the record matching its type. Exported bytes stay in Rust vectors.
 
 use core::ffi::{c_char, c_void};
@@ -21,31 +22,47 @@ use ee_sim::netmsg::records::{ee_netmsg_record_flags, EE_NETMSG_RECORD_PAUSED};
 pub(crate) const COUNT_AT: usize = 0;
 /// `NEMessage::mType`'s offset, after the count (then `mForSpecificSlot`, `mOriginatingSlot`, `mReserved`).
 pub(crate) const TYPE_AT: usize = COUNT_AT + core::mem::size_of::<u32>();
-/// Start of the Rust-owned engine fields after the common header.
-pub(crate) const RECORD_FIELDS_AT: usize = (TYPE_AT + 4 + 7) & !7;
-
 /// Construct an engine message from the caller's fixed fields.
 pub fn make_fixed(message_type: u8, values: &[u32]) -> usize {
     let v: Vec<_> = values.iter().copied().map(i64::from).collect();
     super::netrecord::new_filled(message_type, &v, &[])
 }
 
-/// Common header of `NEMessage` (shared prefix of `EeNeRecordObj` and `EEMRecord`).
+/// The in-memory ordering differs from the wire, where reserved comes first.
 #[repr(C)]
-struct MessageHeader {
-    reference_count: u32,
-    message_type: u8,
-    for_specific_slot: u8,
-    originating_slot: u8,
-    reserved: u8,
+pub(crate) struct MessageHeader {
+    pub(crate) reference_count: u32,
+    pub(crate) message_type: u8,
+    pub(crate) for_specific_slot: u8,
+    pub(crate) originating_slot: u8,
+    pub(crate) reserved: u8,
+}
+
+impl MessageHeader {
+    pub(crate) fn new(message_type: u8) -> Self {
+        Self { reference_count: 1, message_type, for_specific_slot: 0xff, originating_slot: 0xff, reserved: 0 }
+    }
+
+    pub(crate) fn import(&mut self, bytes: [u8; 4]) {
+        [self.reserved, self.message_type, self.for_specific_slot, self.originating_slot] = bytes;
+    }
+
+    pub(crate) fn wire(&self) -> [u8; 4] {
+        [self.reserved, self.message_type, self.for_specific_slot, self.originating_slot]
+    }
+
+    pub(crate) fn release(&mut self) -> bool {
+        self.reference_count = self.reference_count.checked_sub(1).expect("message reference underflow");
+        self.reference_count == 0
+    }
 }
 
 fn with_header<R>(m: usize, f: impl FnOnce(&mut MessageHeader) -> R) -> R {
-    f(crate::gamecpp::records::at_head_mut(m, 0))
-}
-
-fn byte(m: usize, at: usize) -> u8 {
-    *crate::gamecpp::records::at_head_mut(m, at)
+    if super::netrecord::is_engine_handle(m) {
+        super::netrecord::with_header(m, f)
+    } else {
+        crate::gamecpp::mrecord::with_header(m, f)
+    }
 }
 
 /// `GetType()`.
@@ -82,23 +99,12 @@ pub fn reference(m: usize) {
     with_header(m, |h| h.reference_count = h.reference_count.checked_add(1).expect("message reference overflow"));
 }
 
-/// `Dereference()`: the last reference deletes it, by its kind (the engine record and the game record are Rust's,
-/// a driver's stand-in game message its registered deletion).
+/// Destroy the message only after releasing the last reference.
 pub fn release(m: usize) {
-    let remaining = with_header(m, |h| {
-        h.reference_count = h.reference_count.checked_sub(1).expect("message reference underflow");
-        h.reference_count
-    });
-    if remaining != 0 {
-        return;
-    }
-    // SAFETY: the registered deletions, on the message whose last reference this was
-    unsafe {
-        if kind(m) == EE_NETMSG_KIND_ENGINE {
-            super::netrecord::free(m)
-        } else {
-            crate::gamecpp::mrecord::free_record(m)
-        }
+    if super::netrecord::is_engine_handle(m) {
+        super::netrecord::release(m);
+    } else if crate::gamecpp::mrecord::with_header(m, MessageHeader::release) {
+        crate::gamecpp::mrecord::free_record(m)
     }
 }
 
@@ -108,7 +114,7 @@ pub fn is_available_to_send(m: usize) -> bool {
         return true;
     }
     // `mCanSendWhenOut` follows `mFastSelectionID`
-    !crate::gamecpp::globals::get!(gLocalPlayerOut) || byte(m, crate::gamecpp::mrecord::FAST_ID_AT + 1) != 0
+    !crate::gamecpp::globals::get!(gLocalPlayerOut) || crate::gamecpp::mrecord::can_send_when_out(m)
 }
 
 /// `GetCanSendWhilePaused()`: the type's flag (`NEMRecord`'s, `EEMRecord`'s), else `NEMessage`'s false.

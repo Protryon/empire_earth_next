@@ -9,8 +9,8 @@ use crate::screens::editor_players::SeplHost;
 struct Host;
 
 impl EditorFormHost for Host {
-    fn basics(&mut self, shell: usize) -> [usize; 2] {
-        super::editor_sefmx::basics(&mut super::editor_sefmx::cpp, shell)
+    fn new_scroll(&mut self) -> usize {
+        super::editor_sefmx::new_scroll(&mut super::editor_sefmx::cpp)
     }
 
     fn handle(&mut self, request: EditorHandle<'_>) -> usize {
@@ -452,7 +452,6 @@ pub(crate) fn editor_slot(world: &super::world_form::WorldForm, slot: super::wor
         }),
         Slot::CopyData => EDITORS.dispatch(world.address(), |editor| {
             editor.copy_data(&mut Host);
-            super::editor_sefmx_direct::update_minimap();
             0
         }),
     }

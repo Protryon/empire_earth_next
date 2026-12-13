@@ -38,11 +38,6 @@ pub struct EeCxxTsSection {
 pub struct EeCxxGeSurface {
     _opaque: [u8; 0],
 }
-/// `GETexture` (a reference-counted C++ object over its Rust texture).
-#[repr(C)]
-pub struct EeCxxGeTexture {
-    _opaque: [u8; 0],
-}
 /// `GEWindow` (a C++ object that is its Rust window alone).
 #[repr(C)]
 pub struct EeCxxGeWindow {

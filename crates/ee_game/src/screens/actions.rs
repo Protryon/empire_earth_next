@@ -1,8 +1,7 @@
 //! The UI thread's action queues (`EEUserInterface`'s action, undo and redo queues): the actions other threads and
 //! the screens post, run by the UI thread under the UI copy lock and the world's write lock; the undoable ones kept
-//! (at most 100) for the scenario editor's Undo and Redo. The actions are C++ objects (`EEAction`, reference
-//! counted), held here as handles; the host ([`ActionHost`], `User Interface Thread/EEUserInterface.cpp`) references,
-//! releases, runs and undoes them and takes the locks.
+//! (at most 100) for the scenario editor's Undo and Redo. The host retains game actions by ID and dispatches
+//! them without holding the queue lock. Lobby, minimap and simulation commands are owned by the queue directly.
 
 use ee_base::math::types::Ge2DPoint;
 use std::collections::VecDeque;
@@ -24,7 +23,7 @@ pub const EE_SCREENS_ACTION_NONE: i32 = 7;
 /// The undo list's length.
 const ACTIONS_UNDO_LIMIT: usize = 100;
 
-/// An action (`EEAction*`).
+/// A game action registry ID. Zero is reserved for lock operations.
 pub type Action = usize;
 
 /// An immutable minimap point, transformed with the game's map when the queue runs.
@@ -38,7 +37,7 @@ pub enum MinimapAction {
 /// Copying the numeric identity never transfers this reference.
 enum HeldAction {
     Referenced(Action),
-    Owned(crate::gamecpp::OwnedPtr),
+    Owned(crate::gamecpp::game_actions_cpp_host::GameAction),
 }
 
 impl HeldAction {
@@ -50,7 +49,7 @@ impl HeldAction {
     fn id(&self) -> Action {
         match self {
             Self::Referenced(action) => *action,
-            Self::Owned(action) => action.0,
+            Self::Owned(action) => action.handle(),
         }
     }
 
@@ -131,9 +130,8 @@ impl Actions {
         push_back(&self.queue, Pending::Action(HeldAction::acquire(h, action)));
     }
 
-    /// Transfer an initial reference without modifying the non-atomic count
-    /// once another thread can see the queued action.
-    pub(crate) fn post_owned(&self, action: crate::gamecpp::OwnedPtr) {
+    /// Transfer an initial reference directly to the queue.
+    pub(crate) fn post_owned(&self, action: crate::gamecpp::game_actions_cpp_host::GameAction) {
         push_back(&self.queue, Pending::Action(HeldAction::Owned(action)));
     }
 
@@ -239,13 +237,6 @@ impl Actions {
             Queue::Redo => len(&self.redo),
         }
     }
-}
-
-pub(crate) use crate::gamecpp::game_actions_cpp_host::EeARustObj as RustAction;
-
-/// An action's record (an `EEARust`'s `EeScreensGaFields`: `action` a live `EEARust`).
-pub(crate) fn ga_fields(action: usize) -> *mut crate::screens::game_actions::EeScreensGaFields {
-    core::ptr::with_exposed_provenance_mut::<u8>(action).wrapping_add(core::mem::offset_of!(RustAction, fields)).cast()
 }
 
 #[cfg(test)]

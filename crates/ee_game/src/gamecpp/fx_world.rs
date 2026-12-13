@@ -404,7 +404,6 @@ pub(crate) fn register_gfx_layout() {
         gobj_fields: offset_of!(Go, fields) as u64,
         gobj_models: offset_of!(Go, mModels) as u64,
         gobj_textures: offset_of!(Go, mTextures) as u64,
-        gobj_tag_points: offset_of!(Go, mTagPoints) as u64,
         gobj_tags: offset_of!(Go, mTags) as u64,
         gobj_model: offset_of!(Go, mModel) as u64,
         gobj_default_point: offset_of!(Go, mDefaultPoint) as u64,
@@ -417,17 +416,10 @@ pub(crate) fn register_gfx_layout() {
         orbital_angle: offset_of!(Or, mAngle) as u64,
         complex_turret_angles: (offset_of!(Unit, complex) + offset_of!(CuF, mTurretAngles)) as u64,
         stats_model: (offset_of!(Up, links) + offset_of!(UpLinks, mModel)) as u64,
-        gobj_file_name: offset_of!(Go, mFileName) as u64,
-        gobj_texture_name: offset_of!(Go, mTextureName) as u64,
-        gobj_shadow_model_name: offset_of!(Go, mShadowModelName) as u64,
-        gobj_shadow_texture_name: offset_of!(Go, mShadowTextureName) as u64,
-        gobj_model_names: offset_of!(Go, mModelNames) as u64,
-        gobj_texture_names: offset_of!(Go, mTextureNames) as u64,
+        gobj_file_name_hash: offset_of!(Go, file_name_hash) as u64,
         gobj_texture: offset_of!(Go, mTexture) as u64,
         gobj_shadow_model: offset_of!(Go, mShadowModel) as u64,
         gobj_shadow_texture: offset_of!(Go, mShadowTexture) as u64,
-        gobj_sounds1: offset_of!(Go, mSounds1) as u64,
-        gobj_sounds2: offset_of!(Go, mSounds2) as u64,
         gobj_bar: offset_of!(Go, mBar) as u64,
     };
     exec_fw(FwCmd::Init(&layout));
@@ -609,31 +601,22 @@ pub fn ee_gamecpp_fw_between(
     create(m, &a, handle)
 }
 
-/// The tiles' coordinates as x, y pairs of 32 bits.
-fn tile_pairs(tiles: &[i32]) -> Vec<i32> {
-    tiles.iter().map(|&v| v as i32).collect()
-}
-
-/// CreateWeatherEffect: rain or snow over a set of tiles (`tiles`: `count` x, y pairs of `long`).
+/// Weather creation copies the tile pairs synchronously.
 pub fn ee_gamecpp_fw_weather(
     m: *mut EeGfxEffectManager,
-    tiles: *const i32,
-    count: usize,
+    tiles: &[[i32; 2]],
     effect: *mut c_void,
     handle: *mut u32,
 ) -> i32 {
-    let pairs = if count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: the caller's count of coordinate pairs
-        tile_pairs(super::slice_from_raw(tiles, 2 * count))
-    };
-    let a = EeGfxEffectArgs {
-        tiles: if pairs.is_empty() { std::ptr::null() } else { pairs.as_ptr() },
-        tile_count: count as u32,
+    create(m, &weather_args(tiles, effect), handle)
+}
+
+fn weather_args(tiles: &[[i32; 2]], effect: *mut c_void) -> EeGfxEffectArgs {
+    EeGfxEffectArgs {
+        tiles: if tiles.is_empty() { std::ptr::null() } else { tiles.as_flattened().as_ptr() },
+        tile_count: tiles.len() as u32,
         ..args(EeGfxEffectEntry::Weather, effect)
-    };
-    create(m, &a, handle)
+    }
 }
 
 /// EEEffect::SetLocalTo: shown only to `player`, not saved.
@@ -658,8 +641,11 @@ mod tests {
 
     #[test]
     fn the_tiles_are_pairs_of_32_bits_and_the_arguments_start_at_zero() {
-        assert_eq!(tile_pairs(&[1, 2, -3, 4]), vec![1, 2, -3, 4]);
-        let a = args(EeGfxEffectEntry::Weather, 0x10 as *mut c_void);
+        let tiles = [[1, 2], [-3, 4]];
+        let a = weather_args(&tiles, 0x10 as *mut c_void);
+        assert_eq!(a.tile_count, 2);
+        assert_eq!(a.tiles, tiles.as_flattened().as_ptr());
+        assert!(weather_args(&[], std::ptr::null_mut()).tiles.is_null());
         assert_eq!(a.graphic_effect, 0x10);
         assert_eq!(a.transformation.m, [[0.0; 4]; 4]);
         assert!(a.tiles.is_null() && a.unit == 0 && !a.keeps_unit);

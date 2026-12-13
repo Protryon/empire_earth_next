@@ -1567,9 +1567,9 @@ pub fn is_latest_effect<H: TechHost + ?Sized>(
 
 // ---- FFI
 
-struct FfiHost {
+struct FfiHost<F> {
     ctx: TechCtx,
-    f: EeTechHostFn,
+    f: F,
     /// the tree's record (the captured operations' tree)
     t: Tree,
 }
@@ -1579,7 +1579,7 @@ fn node(io: &EeTechHostIo) -> TechNodeId {
     io.node.expect("the call's tech node")
 }
 
-impl TechHost for FfiHost {
+impl<F: FnMut(TechCtx, i32, &mut EeTechHostIo) -> i32> TechHost for FfiHost<F> {
     fn call(&mut self, op: i32, io: &mut EeTechHostIo) -> i32 {
         use crate::tech::capture_rec::{
             ee_tech_capture_epoch_step, ee_tech_capture_walk_begin, ee_tech_capture_walk_step,
@@ -1759,7 +1759,7 @@ pub enum EeTechTreeOp {
 /// A tree operation; `Checksum`'s value, `Load`'s and `Save`'s result, else 0.
 pub fn ee_tech_walk_tree(
     ctx: TechCtx,
-    f: EeTechHostFn,
+    f: impl FnMut(TechCtx, i32, &mut EeTechHostIo) -> i32,
     op: EeTechTreeOp,
     t: TechTreeId,
     a: i32,

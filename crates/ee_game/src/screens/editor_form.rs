@@ -1,5 +1,5 @@
 //! The scenario editor's main form whole in Rust (`EEUIFScenarioEditor`, once `Scenario Editor/EEUIFScenarioEditor.cpp`
-//! 0x19cc39..0x1a0315): its constructor (the edge scroll, the poll, the backgrounds, the mini
+//! 0x19cc39..0x1a0315): its constructor (the edge scroll, the backgrounds, the mini
 //! map, the player combo box, the load status and help label, the brush group, the seven tab groups,
 //! the toolbar and viewport model, the camera's events and the hot keys), the destructor, the
 //! tabs (`SelectTab`, `LeaveTab`, the full view), `Open`, `CopyData`, `UpdateKeyboard`,
@@ -23,7 +23,6 @@ use crate::screens::editor_players::SeplHost;
 // ---- Editor handles and model fields
 
 pub const EE_SCREENS_SEFM_EDGE_SCROLL: u32 = 1;
-pub const EE_SCREENS_SEFM_POLL: u32 = 2;
 pub(crate) const MINIMAP_INDEX: u32 = 0;
 pub(crate) const MINIMAP_ID: u32 = 8;
 pub(crate) const PLAYER_INDEX: u32 = 1;
@@ -93,7 +92,7 @@ pub const EE_SCREENS_SEFM_OP_ADD_HOT_KEY: u32 = 815;
 pub const EE_SCREENS_SEFM_OP_RELEASE_GRAB_SCROLL: u32 = 817;
 /// p0 dereferenced as an event (i0 = 0), a bitmap (1), an action (2) or the edge scroll (3).
 pub const EE_SCREENS_SEFM_OP_DEREFERENCE: u32 = 819;
-/// Release the tab group (1) or poll (2) at p0.
+/// Release the tab group at p0.
 pub const EE_SCREENS_SEFM_OP_DELETE: u32 = 820;
 /// The tab group p0's member i0 (`EE_SCREENS_SEFM_GROUP_*`) with the point (f0, f1) or rectangle f.
 pub const EE_SCREENS_SEFM_OP_GROUP_CALL: u32 = 821;
@@ -363,8 +362,8 @@ pub enum EditorHandle<'a> {
 /// The main form can defer its first tab until the UI thread has installed it.
 /// Keyboard shortcuts share the toolbar commands with the iced actions.
 pub trait EditorFormHost: SeplHost {
-    /// The edge scroll and running poll in that order.
-    fn basics(&mut self, shell: usize) -> [usize; 2];
+    /// Create the editor's edge scroll action.
+    fn new_scroll(&mut self) -> usize;
     fn handle(&mut self, request: EditorHandle<'_>) -> usize;
     fn scenario_text(&mut self, list: i32, index: usize, description: bool) -> Vec<u8>;
     fn write_trigger_report(&mut self, text: &[u8]);
@@ -477,10 +476,7 @@ impl EditorForm {
     /// The constructor's controls and events (after `SetRectangle`; the civilization and the music name are the
     /// shell's), the map tab checked last.
     pub fn build<H: EditorFormHost + ?Sized>(&self, h: &mut H) {
-        let basics = h.basics(self.shell);
-        for (k, slot) in [EE_SCREENS_SEFM_EDGE_SCROLL, EE_SCREENS_SEFM_POLL].into_iter().enumerate() {
-            self.set(slot, basics[k]);
-        }
+        self.set(EE_SCREENS_SEFM_EDGE_SCROLL, h.new_scroll());
         {
             let mut state = self.model();
             state.entity_group_enabled = false;
@@ -609,7 +605,6 @@ impl EditorForm {
             delete(h, self.get(EE_SCREENS_SEFM_GROUP + i), 1);
         }
         deref(h, self.quick_action.swap(0, Ordering::Relaxed), DEREF_ACTION);
-        delete(h, self.get(EE_SCREENS_SEFM_POLL), 2);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_IN_EVENT), DEREF_EVENT);
         deref(h, self.get(EE_SCREENS_SEFM_ZOOM_OUT_EVENT), DEREF_EVENT);
     }

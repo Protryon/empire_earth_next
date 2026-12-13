@@ -61,7 +61,6 @@ pub const EE_SCREENS_SELTX_RELEASE_PENDING: u32 = 64;
 pub const EE_SCREENS_SELTX_FOPEN_W: u32 = 73;
 pub const EE_SCREENS_SELTX_FOPEN_R: u32 = 74;
 pub const EE_SCREENS_SELTX_CLOSE: u32 = 75;
-pub const EE_SCREENS_SELTX_FEOF: u32 = 76;
 pub const EE_SCREENS_SELTX_FGETS: u32 = 77;
 pub const EE_SCREENS_SELTX_REFRESH_GROUP: u32 = 78;
 pub const EE_SCREENS_SELTX_RESUME_GROUP: u32 = 79;
@@ -494,6 +493,7 @@ fn export(x: &mut Seltx, file: usize) {
             st(x, EE_SCREENS_SELTX_CLOSE, 0, file, 0);
             return;
         }
+        st(x, EE_SCREENS_SELTX_CLOSE, 0, file, 0);
     }
     get_string(EE_SCREENS_SELTX_IDS_FILE_ERROR, &mut error);
     message(x, &error);
@@ -574,7 +574,7 @@ pub fn header_version(line: &[u8]) -> Option<u32> {
 /// run lists the errors and asks to import anyway; the file closed on every path.
 fn import(x: &mut Seltx, file: usize, name: &[u8], validate: bool) {
     let mut line = Vec::new();
-    if st(x, EE_SCREENS_SELTX_FOPEN_R, 0, file, 0) == 0 && st(x, EE_SCREENS_SELTX_FEOF, 0, file, 0) == 0 {
+    if st(x, EE_SCREENS_SELTX_FOPEN_R, 0, file, 0) == 0 {
         let mut buffer = [0u8; LINE_BUFFER];
         let read = x(EE_SCREENS_SELTX_FGETS, [0, file], [0; 2], Transfer::Line(&mut buffer)) != 0;
         line = if read {

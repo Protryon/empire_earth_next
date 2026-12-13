@@ -188,8 +188,7 @@ fn epoch_of(p: &PlayerView) -> i64 {
 
 /// The player's civilization's name (`mCivilization.GetName()`).
 fn civ_name(pl: P) -> String {
-    let civ = ee_sim::units::player_objects::civilization_of(pl as u64) as P;
-    String::from_utf8_lossy(crate::civilization::fields(civ).mName.bytes()).into_owned()
+    String::from_utf8_lossy(&ee_sim::units::player_objects::civilization_name(pl as u64)).into_owned()
 }
 
 fn civilization(p: &PlayerView) -> String {

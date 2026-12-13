@@ -89,7 +89,6 @@ mod sys {
     pub(crate) use ee_sim::units::script::game::ee_units_script_get;
     pub(crate) use ee_sim::units::uc_class::game::ee_units_uc_class;
     pub(crate) use ee_sim::units::uc_rest::game::call as uc_rest_call;
-    pub(crate) use ee_sim::units::upgrade_media::game::ee_units_upgrade_media;
 }
 
 /// Read a registered dbobjects row by value. Its address identifies a byte
@@ -190,24 +189,6 @@ fn change_level_with_classes(
         imp,
         delta,
     );
-}
-
-pub(crate) unsafe fn upgrade_media(
-    upg: *mut UnitClassUpgrade,
-    op: i32,
-    arg: i32,
-    player: *mut c_void,
-    value: *mut c_void,
-) -> u64 {
-    #[cfg(not(test))]
-    {
-        sys::ee_units_upgrade_media(&mut *upg, op, arg, player as usize as u64, value as usize as u64)
-    }
-    #[cfg(test)]
-    {
-        let _ = (upg, op, arg, player, value);
-        0
-    }
 }
 
 /// `ee_units_uc_host` (was `EEUnitClass.cpp`).
@@ -535,63 +516,70 @@ pub(crate) fn save_upgrade(upgrade: P, file: P) -> i32 {
 pub fn upgrade_call(op: i32, objs: [u64; 2], arg: i32) -> u64 {
     use ee_sim::units::upgrade_media::*;
     let [upgrade, value] = objs;
-    let upg = core::ptr::with_exposed_provenance_mut::<UnitClassUpgrade>(upgrade as usize);
-    let value = core::ptr::with_exposed_provenance_mut::<c_void>(value as usize);
-    #[allow(unused_unsafe)]
-    unsafe {
-        match op {
-            0 => upgrade_media(upg, EE_UNITS_UPGRADE_MEDIA_SET, arg, null_mut(), value),
-            1 => {
-                #[cfg(not(test))]
-                if let Some(src_levels) = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels) {
-                    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(
-                        value as usize as u64,
-                        |dst, (c, p)| {
-                            let mut host = UpgradeImpHost { upgrade: dst, file: null_mut(), classes: (c, p) };
-                            ee_sim::units::improvement::copy_levels_to(&mut host, &src_levels);
-                        },
-                    );
-                }
-                0
+    match op {
+        0 => game::ee_units_upgrade_media(upgrade, EE_UNITS_UPGRADE_MEDIA_SET, arg, 0, value),
+        1 => {
+            #[cfg(not(test))]
+            if let Some(src_levels) = ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |u| u.levels) {
+                ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(value, |dst, (c, p)| {
+                    let mut host = UpgradeImpHost { upgrade: dst, file: null_mut(), classes: (c, p) };
+                    ee_sim::units::improvement::copy_levels_to(&mut host, &src_levels);
+                });
             }
-            5 => {
-                let cls_id = ee_sim::world::unit_class::class_id_of_handle(value as usize as u64);
-                let handle = ee_sim::world::unit_class_upgrade::new_upgrade(cls_id);
-                #[cfg(not(test))]
-                sys::uc_rest_call(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT, (0, 0), (handle, 0, 0));
-                handle
-            }
-            6 => {
-                if !upg.is_null() {
-                    upgrade_media(upg, EE_UNITS_UPGRADE_MEDIA_DESTROY, 0, null_mut(), null_mut());
-                    drop(ee_sim::world::unit_class_upgrade::remove_upgrade(upgrade));
-                }
-                0
-            }
-            7 => {
-                #[cfg(not(test))]
-                {
-                    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
-                        change_level_with_classes(u, c, p, arg, value as usize as isize as i32);
-                    });
-                }
-                0
-            }
-            8 => upgrade_media(
-                upg,
-                arg as i32,
-                if arg as i32 == EE_UNITS_UPGRADE_MEDIA_LOAD { 0x7f } else { 0 },
-                value,
-                null_mut(),
-            ),
-            _ => 0,
+            0
         }
+        5 => {
+            let cls_id = ee_sim::world::unit_class::class_id_of_handle(value);
+            let handle = ee_sim::world::unit_class_upgrade::new_upgrade(cls_id);
+            #[cfg(not(test))]
+            sys::uc_rest_call(ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_UPGRADE_INIT, (0, 0), (handle, 0, 0));
+            handle
+        }
+        6 => {
+            if upgrade != 0 {
+                game::ee_units_upgrade_media(upgrade, EE_UNITS_UPGRADE_MEDIA_DESTROY, 0, 0, 0);
+                drop(ee_sim::world::unit_class_upgrade::remove_upgrade(upgrade));
+            }
+            0
+        }
+        7 => {
+            #[cfg(not(test))]
+            {
+                ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade, |u, (c, p)| {
+                    change_level_with_classes(u, c, p, arg, value as i32);
+                });
+            }
+            0
+        }
+        8 => game::ee_units_upgrade_media(
+            upgrade,
+            arg,
+            if arg == EE_UNITS_UPGRADE_MEDIA_LOAD { 0x7f } else { 0 },
+            value,
+            0,
+        ),
+        _ => 0,
     }
 }
 
 #[cfg(test)]
 mod upgrade_level_tests {
     use super::*;
+
+    #[test]
+    fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
+        use ee_sim::units::upgrade_media::{EE_UNITS_MEDIA_SELECTION, EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND};
+        use ee_sim::world::unit_class_upgrade::{is_live_upgrade, new_upgrade, with_upgrade_mut};
+        let handle = new_upgrade(None);
+        with_upgrade_mut(handle, |u| u.links.set_media_slot(EE_UNITS_MEDIA_SELECTION, 123)).unwrap();
+        let read = || upgrade_call(8, [handle, 0], EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND);
+        assert_eq!(read(), 123);
+        upgrade_call(6, [handle, 0], 0);
+        assert!(!is_live_upgrade(handle));
+        assert_eq!(read(), 0);
+        upgrade_call(6, [handle, 0], 0);
+        assert_eq!(upgrade_call(8, [0, 0], EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND), 0);
+    }
 
     #[test]
     fn class_construction_keeps_research_and_names_through_registration() {

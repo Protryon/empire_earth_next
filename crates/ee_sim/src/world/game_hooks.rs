@@ -67,8 +67,6 @@ pub struct GameHooks {
     pub effect_detail: fn() -> u32,
     /// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*`.
     pub graphic_effect_fields: fn(u64) -> *const ee_data::tables::EeDataGraphicEffectFields,
-    /// `EeDataGraphicObjectFields` of a live `EEGraphicObject*` (`EEModel*`).
-    pub graphic_object_fields: fn(u64) -> *mut ee_data::tables::EeDataGraphicObjectFields,
     /// `((EESoundObject*)sound)->mSampleID`.
     pub sound_sample_id: fn(u64) -> u32,
 }
@@ -233,11 +231,6 @@ pub fn effect_detail() -> u32 {
 /// `EeDataGraphicEffectFields` of a live `EEGraphicEffect*` (null if unregistered).
 pub fn graphic_effect_fields(effect: u64) -> *const ee_data::tables::EeDataGraphicEffectFields {
     HOOKS.get().map_or(std::ptr::null(), |h| (h.graphic_effect_fields)(effect))
-}
-
-/// `EeDataGraphicObjectFields` of a live `EEGraphicObject*` (`EEModel*`) (null if unregistered).
-pub fn graphic_object_fields(object: u64) -> *mut ee_data::tables::EeDataGraphicObjectFields {
-    HOOKS.get().map_or(std::ptr::null_mut(), |h| (h.graphic_object_fields)(object))
 }
 
 /// `((EESoundObject*)sound)->mSampleID` (0 if unregistered).

@@ -61,11 +61,17 @@ mod stubs {
     pub(crate) fn gobj_frame_count(_: P, _: usize) -> u32 {
         0
     }
-    pub(crate) fn weapon_point(_: P, _: i32, _: P, _: P, _: bool) -> Ge3DPoint {
+    pub(crate) fn weapon_point(
+        _: P,
+        _: i32,
+        _: P,
+        _: Option<(ee_sim::geom::model_handle::ModelHandle, u32)>,
+        _: bool,
+    ) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     pub(crate) fn dx7_screen_info(
-        _: *mut ee_render::dx7::scrobj::EeDx7Screen,
+        _: super::super::rast::Rast,
     ) -> (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>) {
         (Vec::new(), false, Vec::new())
     }
@@ -101,7 +107,6 @@ mod imp {
     use ee_render::ge::smallobj::ee_ge_win_size;
     use ee_render::geval::viewport_ffi::ee_ge_viewport_set_orthographic_rectangle;
     use ee_render::gfx::effect_reads::Gobj;
-    use ee_render::gfx::tags::EeGfxTagList;
     use ee_sim::combat::captured::effect_weapon_point;
     use ee_sim::combat::geometry::{
         EeCombatWeaponIn, EE_COMBAT_WEAPON_KIND_DEFAULT, EE_COMBAT_WEAPON_KIND_POINT, EE_COMBAT_WEAPON_KIND_TURRET,
@@ -242,10 +247,6 @@ mod imp {
         WindowSize(bool),
         SurfaceLock(P, bool),
         GobjFrameCount(P, usize),
-        ScreenInfo(
-            *mut ee_render::dx7::scrobj::EeDx7Screen,
-            &'a mut (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>),
-        ),
         DrawUnitLists(
             &'a ee_render::gfx::raster::EeGfxRaster,
             &'a ee_render::gfx::rfil::EeGfxRfilFrame,
@@ -291,13 +292,6 @@ mod imp {
                 }
                 GfxCmd::GobjFrameCount(gobj, idx) => {
                     ee_render::gfx::effect_reads::model_info(Gobj(gobj).model(idx)).frame_count() as i64
-                }
-                GfxCmd::ScreenInfo(dx7, out) => {
-                    let screen = &*dx7;
-                    let name = rast::ustring_bytes(screen.name);
-                    let modes = (0..screen.mode_count()).map(|k| (k, screen.video_mode(k).into())).collect();
-                    *out = (name, screen.device32, modes);
-                    0
                 }
                 GfxCmd::DrawUnitLists(raster, frame, scene, labels) => {
                     ee_render::gfx::units_lists::draw_lists(raster, frame, *scene, labels);
@@ -353,11 +347,15 @@ mod imp {
         exec(GfxCmd::GobjFrameCount(gobj, idx)) as u32
     }
     pub(crate) fn dx7_screen_info(
-        dx7: *mut ee_render::dx7::scrobj::EeDx7Screen,
+        rasterizer: rast::Rast,
     ) -> (Vec<u8>, bool, Vec<(u32, super::super::utilities::EeGamecppVideoMode)>) {
-        let mut out = (Vec::new(), false, Vec::new());
-        exec(GfxCmd::ScreenInfo(dx7, &mut out));
-        out
+        rasterizer
+            .with_display(|screen| {
+                let name = rast::ustring_bytes(screen.name);
+                let modes = (0..screen.mode_count()).map(|k| (k, screen.video_mode(k).into())).collect();
+                (name, screen.device32, modes)
+            })
+            .unwrap_or_default()
     }
     pub(crate) fn draw_unit_lists(
         raster: &ee_render::gfx::raster::EeGfxRaster,
@@ -368,7 +366,13 @@ mod imp {
         exec(GfxCmd::DrawUnitLists(raster, frame, Box::new(scene), labels));
     }
 
-    pub(crate) fn weapon_point(cx: P, site: i32, ee_model: P, list: P, has_list: bool) -> Ge3DPoint {
+    pub(crate) fn weapon_point(
+        cx: P,
+        site: i32,
+        ee_model: P,
+        point: Option<(ee_sim::geom::model_handle::ModelHandle, u32)>,
+        has_list: bool,
+    ) -> Ge3DPoint {
         let loc = rec::with_unit(cx, |u| u.physical_model.location);
         let mut input = EeCombatWeaponIn { list_present: 1, scale: physical_scale(cx), ..Default::default() };
         for r in 0..4 {
@@ -377,19 +381,15 @@ mod imp {
             }
         }
         let mut chain: Vec<[f32; 16]> = Vec::new();
-        let gobj = rec::at_head_mut::<crate::preload_media::EeGameGraphicObject>(ee_model, 0);
         if !has_list {
             input.kind = EE_COMBAT_WEAPON_KIND_DEFAULT;
-            let def = gobj.mDefaultPoint;
-            input.top = [def.x, def.y, def.z];
+            input.top = crate::gamecpp::unit_gfx::ee_units_gobj_point(ee_model as u64, false);
         } else {
-            let tag_idx = rec::cx(cx).mWeaponTagPoint as usize;
-            let point = rec::at_head_mut::<EeGfxTagList>(list, 0).point(tag_idx);
-            if gobj.mTurretParts.first != gobj.mTurretParts.last {
+            let (model, index) = point.expect("weapon tag for active animation");
+            if crate::preload_media::graphic_part_count(ee_model, true) != 0 {
                 input.kind = EE_COMBAT_WEAPON_KIND_TURRET;
                 let mut part: u32 = 0;
-                if crate::preload_media::ee_preload_find_turret_part(ee_model as u64, Some(point.model), &mut part) == 0
-                {
+                if crate::preload_media::ee_preload_find_turret_part(ee_model as u64, Some(model), &mut part) == 0 {
                     input.turret = 1;
                     input.yaw = rec::cx(cx).mTurretAngles[part as usize];
                 }
@@ -397,7 +397,7 @@ mod imp {
                 input.kind = EE_COMBAT_WEAPON_KIND_POINT;
             }
             let frame = physical_frame(cx) as usize;
-            exec(GfxCmd::WeaponTagChain(point.model, frame, point.index, &mut input.point, &mut chain));
+            exec(GfxCmd::WeaponTagChain(model, frame, index, &mut input.point, &mut chain));
             input.chain = chain.len() as i32;
         }
         let mut start = [0.0f32; 3];

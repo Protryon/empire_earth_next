@@ -213,6 +213,12 @@ pub(crate) struct GameOptionsM {
 }
 
 impl GameOptionsM {
+    /// Session registers refer to a zero-based lobby slot.
+    pub(super) fn lobby_slot_mut(&mut self, index: usize) -> (&mut EeAppOptionsPlayerFields, &mut UWideStringM) {
+        let slot = &mut self.mPlayers[index];
+        (&mut slot.base, &mut slot.mName)
+    }
+
     /// The editor numbers players from 1. Slot zero belongs to player 1.
     pub(crate) fn player_mut(&mut self, id: i32) -> Option<&mut EeAppOptionsPlayerFields> {
         let index = usize::try_from(id).ok()?.checked_sub(1)?;
@@ -336,7 +342,6 @@ ee_refs! {
     gGameWindowHeight = gGamePreferences + pref!(base.mGameWindowHeight), "mSettings.mGameWindowHeight";
     gGameWindowWidth = gGamePreferences + pref!(base.mGameWindowWidth), "mSettings.mGameWindowWidth";
     gEffectDetail = gGamePreferences + pref!(base.mEffectDetail), "mSettings.mEffectDetail";
-    gNetworkAdapter = gGamePreferences + pref!(base.mNetworkAdapter), "mSettings.mNetworkAdapter";
     gScreenIndex = gGamePreferences + pref!(base.mScreenID), "mSettings.mScreenID";
     gHiddenUnitsMode = gGamePreferences + pref!(base.mL5BC), "mSettings.mL5BC";
     gZoomEnabled = gGamePreferences + pref!(base.mZoomEnabled), "mSettings.mZoomEnabled";
@@ -379,6 +384,27 @@ pub fn with_pref<R>(f: impl FnOnce(&mut EeAppSettingsFields) -> R) -> R {
     f(super::records::at_head_mut(settings() as usize, 0))
 }
 
+/// The settings allocation is fixed at startup. Limit this access to the
+/// options' scalar base, leaving strings and player slots untouched.
+fn with_last_options<R>(f: impl FnOnce(&mut EeAppOptionsFields) -> R) -> R {
+    f(super::records::at_head_mut(settings() as usize, SET_OPTIONS))
+}
+
+/// Snapshot the scalar parts before config or string callbacks. The last
+/// game's map type and the other string members are managed separately.
+pub(super) fn config_records() -> crate::app::settings::Records {
+    crate::app::settings::Records { settings: with_pref(|live| *live), options: with_last_options(|live| *live) }
+}
+
+/// Publish just the pass that completed, preserving changes to the other record.
+pub(super) fn commit_config(records: &crate::app::settings::Records, game_options: bool) {
+    if game_options {
+        with_last_options(|live| *live = records.options);
+    } else {
+        with_pref(|live| *live = records.settings);
+    }
+}
+
 pub(crate) enum NetworkName {
     Player,
     Host,
@@ -386,7 +412,7 @@ pub(crate) enum NetworkName {
 }
 
 /// Change one preference without borrowing the other fields of the live settings.
-pub(crate) fn set_network_name(which: NetworkName, value: &EeUWideStringObj) {
+pub(crate) fn set_network_name(which: NetworkName, value: &[u8]) {
     let preferences = gGamePreferences.as_mut_ptr().cast::<GamePreferencesM>();
     // SAFETY: these three string slots are initialized by init_game_settings.
     // The UI action dispatch serializes their updates with other preference writes.
@@ -396,7 +422,7 @@ pub(crate) fn set_network_name(which: NetworkName, value: &EeUWideStringObj) {
             NetworkName::Host => &mut (*preferences).mSettings.mHostGameName,
             NetworkName::Sierra => &mut (*preferences).mSettings.mSierraUserID,
         };
-        target.assign(value);
+        target.assign_bytes(value);
     }
 }
 
@@ -613,7 +639,7 @@ mod tests {
     fn symbols_and_counts() {
         assert_eq!(OBJECTS.len(), 24);
         assert!(!OBJECTS.iter().any(|o| o.0 == "gMultiplayerString"));
-        assert_eq!(REFS.len(), 21);
+        assert_eq!(REFS.len(), 20);
         assert!(REFS.iter().all(|r| r.0 != "gGameStateIsMultiplayer"));
         let mut names: Vec<_> = OBJECTS.iter().map(|o| o.0).chain(REFS.iter().map(|r| r.0)).collect();
         names.sort_unstable();

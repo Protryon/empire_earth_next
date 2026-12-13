@@ -8,12 +8,12 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use ee_base::fs::spec::EeFsSpec;
-use ee_base::ustring::ee_ustring_startup_path;
+use ee_base::fs::CppFile;
+use ee_base::ustring::startup_path;
 
 use super::globals::get;
 use super::wstr;
-use super::{records, P};
+use super::P;
 use crate::screens::editor_selt::{c_format, EeScreensSeltArg as Arg};
 use crate::screens::world_stack;
 
@@ -24,55 +24,18 @@ pub(crate) fn game_version() -> Vec<u8> {
     out
 }
 
-enum SdCmd<'a> {
-    MbsCmp(&'a [u8], &'a [u8], bool),
-    #[cfg(not(test))]
-    OpenSaveGame(
-        crate::screens::game_cpp::EeScreensShimText<'a>,
-        crate::screens::game_cpp::EeScreensShimText<'a>,
-        &'a mut P,
-    ),
+// PlatMbsCmp and PlatMbsICmp operate on the text up to the first NUL.
+// Use the same platform comparisons on bounded slices.
+fn text(bytes: &[u8]) -> &[u8] {
+    bytes.split(|&byte| byte == 0).next().unwrap_or_default()
 }
 
-fn exec_sd(cmd: SdCmd<'_>) -> isize {
-    // SAFETY: live platform strings and save-file handles
-    unsafe {
-        match cmd {
-            SdCmd::MbsCmp(a, b, ignore_case) => {
-                let eq = if ignore_case {
-                    ee_base::plat_core::string::PlatMbsICmp(a.as_ptr(), b.as_ptr()) == 0
-                } else {
-                    ee_base::plat_core::string::PlatMbsCmp(a.as_ptr(), b.as_ptr()) == 0
-                };
-                eq as isize
-            }
-            #[cfg(not(test))]
-            SdCmd::OpenSaveGame(name, dir, out) => {
-                (crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(name, dir, out) == 0) as isize
-            }
-        }
-    }
+pub(super) fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
+    ee_base::plat_core::utf8::compare_folded(text(a), text(b)) == 0
 }
 
-fn cmp_mbs(a: &[u8], b: &[u8], ignore_case: bool) -> bool {
-    let (a, b) = (z(a), z(b));
-    exec_sd(SdCmd::MbsCmp(&a, &b, ignore_case)) != 0
-}
-
-/// `PlatMbsICmp(a, b) == 0` (two texts, NUL-terminated here).
-fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
-    cmp_mbs(a, b, true)
-}
-
-/// `PlatMbsCmp(a, b) == 0` (UWideString's `==`).
-fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
-    cmp_mbs(a, b, false)
-}
-
-fn z(text: &[u8]) -> Vec<u8> {
-    let mut v: Vec<u8> = text.iter().copied().take_while(|&b| b != 0).collect();
-    v.push(0);
-    v
+pub(super) fn mbs_equal(a: &[u8], b: &[u8]) -> bool {
+    text(a) == text(b)
 }
 
 // ---- the lobby slot players (EEGameOptionsPlayer: the plain members, then the name)
@@ -80,13 +43,6 @@ fn z(text: &[u8]) -> Vec<u8> {
 /// `&player->mName` (a lobby slot player's UWideString).
 pub(crate) fn player_name_of(player: P) -> P {
     super::global_objects::opt_player_name(player)
-}
-
-/// `to = from` (EEGameOptionsPlayer's operator=: every member, the name too).
-pub(crate) fn player_copy(to: P, from: P) {
-    // SAFETY: two live players' plain members
-    *records::opt_player_mut(to) = *records::opt_player_mut(from);
-    player_name_copy(to, from);
 }
 
 /// `to.mName = from.mName`.
@@ -99,44 +55,27 @@ pub(crate) fn lobby_player(i: i64) -> P {
     super::msg_direct::lobby_slot(i)
 }
 
-/// `PlatMbsICmp(a.mName, b.mName) == 0`.
-pub(crate) fn name_iequal(a: P, b: P) -> bool {
-    mbs_iequal(&wstr::bytes(a), &wstr::bytes(b))
-}
-
-/// `_mbsicmp(a, b) == 0` of a UWideString and a text.
-pub(crate) fn name_iequal_bytes(a: P, b: &[u8]) -> bool {
-    mbs_iequal(&wstr::bytes(a), b)
-}
-
-/// `a == b` of two UWideStrings.
-pub(crate) fn wide_equal(a: P, b: P) -> bool {
-    mbs_equal(&wstr::bytes(a), &wstr::bytes(b))
-}
-
-/// `version == gGameVersion` (a join request's version).
-pub(crate) fn version_matches(version: P) -> bool {
-    mbs_equal(&wstr::bytes(version), &game_version())
-}
-
 // ---- the messages (NEMRecord, EEMRecord)
 
-/// `&request->GetString(index)` (an engine record's string member).
-pub(crate) fn record_string(record: P, index: u32) -> P {
-    crate::lle::netrecord::string(record, index)
+/// The firewall flag, version, player name and checksum travel in wire order.
+#[cfg(not(test))]
+pub(crate) fn connection_request(behind_firewall: bool, name: &[u8]) -> P {
+    crate::lle::netrecord::new_filled(
+        ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8,
+        &[i64::from(behind_firewall), i64::from(get!(gBinaryChecksum))],
+        &[&game_version(), name],
+    )
 }
 
 /// `new NEMRecord(kNetMessageClientConnectionRequestResponse, {error, second, first, the current CT},
 /// {gGameVersion})` (the members' order the C++ case had: its a2 before its a1).
 pub(crate) fn new_connection_response(server: P, error: i64, first: i64, second: i64) -> P {
-    let ct = super::net::net(server as *const c_void).current_ct();
-    let values = [error as i32 as u32, second as u8 as u32, first as u8 as u32, ct];
-    let m = crate::lle::nemsg::make_fixed(
+    let ct = super::session_objs::handles(server).current_ct();
+    crate::lle::netrecord::new_filled(
         ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequestResponse as u8,
-        &values,
-    );
-    wstr::assign(record_string(m, 4), &game_version());
-    m
+        &[i64::from(error as u32), i64::from(second as u8), i64::from(first as u8), i64::from(ct)],
+        &[&game_version()],
+    )
 }
 
 /// The firewall flags of the clients' slots (were EEServer's `mBehindFirewall`, a `std::map<unsigned char, bool>`:
@@ -173,7 +112,7 @@ pub(crate) fn new_slot_info(player: u8, slot: u8, address: P) -> P {
 
 /// `server->GetClientAddress(slot, out)`.
 pub(crate) fn client_address(server: P, slot: u8, out: P) {
-    let engine = super::net::net(server as *const c_void).server;
+    let engine = super::session_objs::handles(server).server;
     let protocol = ee_net::net::ffi_server::ee_net_sv_protocol(engine);
     let (r, addr) = ee_net::net::ffi_protocol::ee_net_pr_client_address(
         protocol,
@@ -356,18 +295,9 @@ pub(crate) fn load_session_sound(out_of_synch: bool) {
 
 // ---- the files (FSFileSpec: its Rust record EeFsSpec at the object's address)
 
-fn spec<'a>(file: P) -> &'a mut EeFsSpec {
-    super::records::at_head_mut(file, 0)
-}
-
 /// `name.GetIndexedSubstring(length - 4, length)`'s text: the last four characters.
 pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
-    let mut sub = wstr::obj_mut(name).as_record_mut().map_or_else(ee_base::ustring::EeUWideString::default, |r| {
-        r.indexed_substring((length - 4) as u32, length as u32)
-    });
-    let bytes = sub.as_bytes().to_vec();
-    sub.free_buffer();
-    bytes
+    wstr::indexed_bytes(name, (length - 4) as u32, length as u32)
 }
 
 /// A UString global's text (its storage holds the C++ object: the record's pointer).
@@ -396,53 +326,52 @@ pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
     }
 }
 
-fn startup_path(directory: bool) -> &'static ee_base::fs::spec::EeFsString {
-    super::records::at_head_mut(ee_ustring_startup_path(directory) as P, 0)
-}
-
 /// `file->SetVolume(gStartupVolume)`.
 pub(crate) fn file_set_volume_startup(file: P) {
-    spec(file).volume.assign(startup_path(false));
+    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().volume.assign(startup_path(false));
 }
 
 /// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
 pub(crate) fn file_set_data_directory(file: P, folder: &[u8]) {
     let mut d = b"data\\".to_vec();
     d.extend_from_slice(folder);
-    let dir = &mut spec(file).directory;
+    let mut handle = CppFile(file as *mut c_void);
+    let mut view = handle.as_file_mut();
+    let dir = &mut view.as_spec_mut().directory;
     dir.assign(startup_path(true));
     dir.append_bytes(&d);
 }
 
 /// `file->SetFile(name)`.
 pub(crate) fn file_set_file(file: P, name: &[u8]) {
-    spec(file).file.assign_bytes(name);
+    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().file.assign_bytes(name);
 }
 
 /// `file->Open(access) == kErrorOK` (1 read, 2 write).
 pub(crate) fn file_open(file: P, access: u32) -> bool {
-    spec(file).open(access) == 0
+    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().open(access) == 0
 }
 
 /// `file->Close()`.
 pub(crate) fn file_close(file: P) {
-    spec(file).close();
+    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().close();
 }
 
 /// `file->Delete()`.
 pub(crate) fn file_delete_on_disk(file: P) {
-    spec(file).basic_delete();
+    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().basic_delete();
 }
 
 /// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
 pub(crate) fn file_create_write(file: P) -> bool {
-    spec(file).create() == 0 && file_open(file, 2)
+    CppFile(file as *mut c_void).as_file_mut().as_spec_mut().create() == 0 && file_open(file, 2)
 }
 
 /// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
 pub(crate) fn file_clone(file: P) -> P {
     let copy = super::file_spec_new();
-    spec(copy).assign(spec(file));
+    let source = CppFile(file as *mut c_void);
+    CppFile(copy as *mut c_void).as_file_mut().as_spec_mut().assign(source.as_file().as_spec());
     copy
 }
 
@@ -456,14 +385,27 @@ pub(crate) fn open_lobby_game_file(saved: bool, out: &mut P) -> bool {
     #[cfg(not(test))]
     {
         use crate::screens::game_cpp::EeScreensShimText;
-        let name = wstr::bytes(records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE);
+        let name = wstr::bytes(super::records::lobby_options_ptr() + super::global_objects::OPT_MAP_TYPE);
         let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
         let text = EeScreensShimText::of;
-        exec_sd(SdCmd::OpenSaveGame(text(&name), text(directory), out)) != 0
+        crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(text(&name), text(directory), out) == 0
     }
     #[cfg(test)]
     {
         let _ = (saved, out);
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lobby_names_use_the_platform_fold_and_stop_at_nul() {
+        assert!(mbs_iequal("Éva".as_bytes(), "éVA\0suffix".as_bytes()));
+        assert!(!mbs_equal(b"Name", b"name"));
+        assert!(mbs_equal(b"name\0tail", b"name"));
+        assert!(!mbs_iequal(b"\xff", b"\xfe"));
     }
 }

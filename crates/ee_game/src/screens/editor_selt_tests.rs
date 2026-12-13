@@ -290,6 +290,11 @@ fn export_reports_success_or_error() {
     let ok = resource_string(EE_SCREENS_SELTX_IDS_FILE_EXPORTED_SUCCESSFULLY).unwrap();
     let changed = resource_string(EE_SCREENS_SELTX_IDS_EXPORTED_FILE_NAME_HAS_CHANGED).unwrap();
     assert_eq!(r.texts[0].1, [ok, b"\n", changed].concat());
+    // A failed header closes the open stream and skips the body.
+    let mut r = Rec::default();
+    r.run(|x| export(x, 3));
+    assert!(r.names().ends_with(&[EE_SCREENS_SELTX_WRITE_HEADER, EE_SCREENS_SELTX_CLOSE, EE_SCREENS_SELTX_MESSAGE]));
+    assert!(!r.names().contains(&EE_SCREENS_SELTX_EXPORT_TEXT));
     // a failed open: the file error, no close
     let mut r = Rec::default();
     r.answer(EE_SCREENS_SELTX_FOPEN_W, &[3]);
@@ -355,7 +360,7 @@ fn import_checks_the_version() {
     r.answer(EE_SCREENS_SELTX_ERROR_COUNT, &[1]);
     r.run(|x| import(x, 50, b"camp.lcl", true));
     let n = r.names();
-    assert_eq!(n[..3], [EE_SCREENS_SELTX_FOPEN_R, EE_SCREENS_SELTX_FEOF, EE_SCREENS_SELTX_FGETS]);
+    assert_eq!(n[..2], [EE_SCREENS_SELTX_FOPEN_R, EE_SCREENS_SELTX_FGETS]);
     let q = n.iter().position(|&o| o == EE_SCREENS_SELTX_LOCALIZATION).unwrap();
     assert_eq!(r.jobs, [(Localization::Import { file: b"camp.lcl".to_vec(), validate: false }, true)]);
     assert_eq!(n[q + 1..], [EE_SCREENS_SELTX_RESUME_GROUP, EE_SCREENS_SELTX_CLOSE]);

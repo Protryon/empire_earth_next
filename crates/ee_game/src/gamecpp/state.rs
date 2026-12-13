@@ -204,13 +204,13 @@ fn res_string_verify(dst: P, id_line: (i64, u32)) {
 }
 
 fn spec_set_file_w(spec: P, name: P) {
-    super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(wstr::obj(name).bytes());
+    super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(spec, 0).file.assign_bytes(&wstr::bytes(name));
 }
 
 fn campaign_file_name(dst: P, opt: P) {
     let mut full = b"Campaigns\\".to_vec();
     full.extend_from_slice(&wstr::bytes(opt + gobj::OPT_CAMPAIGN_NAME));
-    full.extend_from_slice(wstr::narrow::obj(core::ptr::addr_of!(gobj::gCampaignExtension) as usize).bytes());
+    full.extend_from_slice(&wstr::narrow::bytes(core::ptr::addr_of!(gobj::gCampaignExtension) as usize));
     wstr::assign(dst, &full);
 }
 
@@ -567,9 +567,10 @@ fn create_new(st: P, opt: P, l: &Locals) {
         if opts(opt).mLoadType == 0 && !prts(pl).mObserverMode {
             let points =
                 ee_data::tables::ee_data_world_entry(WORLD_CIVILIZATION_BUILDER_POINTS as u32).mLongValue as u32;
-            let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(pl as u64) as P);
-            civ.mMaxPoints = points;
-            civ.mAvailablePoints = points;
+            ee_sim::units::player_objects::with_player_civ_mut(pl as u64, |_, civ| {
+                civ.mMaxPoints = points;
+                civ.mAvailablePoints = points;
+            });
         }
         pfields(pl).mMaxStartingCitizens = slot_fields(l.slot.0).mStartingCitizens as i32;
         for j in 1..6i64 {
@@ -675,12 +676,12 @@ fn create_new(st: P, opt: P, l: &Locals) {
         tail(st).mRandomSeed = super::records::user_interface().seed() as i64 as i32;
         let mut place = [0.0f32; 3];
         let (seed, map) = (tail(st).mRandomSeed, tail(st).mMap as P);
-        let gen = super::wstr::obj(opt + super::global_objects::OPT_MAP_TYPE).string();
+        let generator = super::wstr::c_string(opt + super::global_objects::OPT_MAP_TYPE);
         super::rmap_host::create_random_map(
             opts(opt).mEpochStart,
             &rmap_players,
             local_index as u32,
-            gen,
+            generator.as_ref().map_or(core::ptr::null(), |name| name.as_ptr()),
             seed as u32,
             map,
             &mut place,
@@ -724,7 +725,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
         let lobby = super::records::lobby_options();
         lobby.mLoadType = 1;
         let mut full = b"ScenDefault".to_vec();
-        full.extend_from_slice(wstr::narrow::obj(core::ptr::addr_of!(gobj::gScenarioExtension) as usize).bytes());
+        full.extend_from_slice(&wstr::narrow::bytes(core::ptr::addr_of!(gobj::gScenarioExtension) as usize));
         let map_type =
             super::records::g_world() + core::mem::offset_of!(gobj::WorldM, mLobbyOptions) + gobj::OPT_MAP_TYPE;
         wstr::assign(map_type, &full);

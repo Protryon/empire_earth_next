@@ -698,7 +698,7 @@ pub fn ee_tech_civ_category(category: u32) -> Option<EeTechCivCategory> {
 
 /// `GetExtraCost`
 pub fn ee_tech_civ_extra_cost(upgrade: EeTechCivUpgrade) -> i32 {
-    with_tables(|t| t.extra_cost(upgrade))
+    ee_tech_civ_category(upgrade >> LEVEL_BITS).map_or(0, |category| category.mCost)
 }
 
 /// `CountInCategory`: the upgrades of `list` in `upgrade`'s category.
@@ -774,6 +774,7 @@ pub fn ee_tech_civ_civilization(index: u32) -> Option<EeTechCivEntry> {
 }
 
 /// The number of eras (`mEraNameIDs`).
+#[cfg(test)]
 pub fn ee_tech_civ_era_count() -> u32 {
     with_tables(|t| t.eras.len() as u32)
 }

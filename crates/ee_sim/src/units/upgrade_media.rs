@@ -1,10 +1,8 @@
 //! A player's unit class copy's media (`EEUnitClassUpgrade`, EEUnitClassUpgrade.cpp 0x23b61a..0x23c332; the groups
 //! lane, round 1): the media and button load counts, the loads and unloads of its sounds, model, button and
 //! area-effect templates and of its class's media and buttons, the media setters, and the two sounds' round robins.
-//! The C++ object keeps its members (the eight media pointers `mButton` .. `mSelectionSounds[1]`, contiguous, and the
-//! two busy flags); its counts are the Rust record's (`EeUnitsUnitClassUpgradeFields::mMediaCount`,
-//! `mButtonLoadCount`). Each C++ call is one operation of [`MediaHost`]: the objects' loads and unloads, the two
-//! database locks, `PlatSleep(1)`.
+//! The game resolves the owning upgrade separately for each field access. No
+//! world borrow crosses a database lock, sleep, or call into another host.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -296,12 +294,55 @@ pub mod game {
         0
     }
 
-    struct Game<'a> {
-        upgrade: &'a mut crate::world::UnitClassUpgrade,
+    use crate::ids::StatsHandle;
+    use crate::world::unit_class_upgrade::{upgrade_class_handle, with_upgrade, with_upgrade_mut};
+
+    /// The parts of a live upgrade needed by the loader. Refresh after each callback or lock
+    /// transition, since another loader may have replaced media or completed a pending load.
+    struct MediaSnapshot {
+        links: crate::world::stats_fields::EeUnitsUnitClassUpgradeLinks,
+        counts: (i32, i32),
+        templates: [i32; 4],
+        loading_media: bool,
+        loading_buttons: bool,
+    }
+
+    enum MediaChange {
+        Slot(usize, u64),
+        Counts(i32, i32),
+        Loading(u32, bool),
+    }
+
+    struct Game {
+        upgrade: StatsHandle,
         player: u64,
     }
 
-    impl Game<'_> {
+    impl Game {
+        fn snapshot(&self) -> Option<MediaSnapshot> {
+            with_upgrade(self.upgrade.raw_u64(), |u| MediaSnapshot {
+                loading_media: u.is_loading_media.load(Ordering::Acquire),
+                loading_buttons: u.is_loading_buttons.load(Ordering::Acquire),
+                links: u.links,
+                counts: (u.fields.mMediaCount, u.fields.mButtonLoadCount),
+                templates: u.fields.mAreaEffectTemplates,
+            })
+        }
+
+        fn apply(&self, change: MediaChange) {
+            with_upgrade_mut(self.upgrade.raw_u64(), |u| match change {
+                MediaChange::Slot(slot, value) => u.links.set_media_slot(slot, value),
+                MediaChange::Counts(media, buttons) => {
+                    u.fields.mMediaCount = media;
+                    u.fields.mButtonLoadCount = buttons;
+                }
+                MediaChange::Loading(which, value) => {
+                    let flag = if which == BUSY_MEDIA { &u.is_loading_media } else { &u.is_loading_buttons };
+                    flag.store(value, Ordering::Release);
+                }
+            });
+        }
+
         fn op(&mut self, op: i32, object: u64) -> i32 {
             match op {
                 EE_UNITS_UPGRADE_OP_SOUND_LOAD => (crate::host::game().ee_units_snd_media)(object, true),
@@ -322,29 +363,24 @@ pub mod game {
         }
     }
 
-    impl MediaHost for Game<'_> {
+    impl MediaHost for Game {
         fn slot(&mut self, slot: usize) -> u64 {
-            self.upgrade.links.media_slot(slot)
+            self.snapshot().map_or(0, |s| s.links.media_slot(slot))
         }
         fn set_slot(&mut self, slot: usize, value: u64) {
-            self.upgrade.links.set_media_slot(slot, value);
+            self.apply(MediaChange::Slot(slot, value));
         }
         fn counts(&mut self) -> (i32, i32) {
-            (self.upgrade.fields.mMediaCount, self.upgrade.fields.mButtonLoadCount)
+            self.snapshot().map(|s| s.counts).unwrap_or_default()
         }
         fn set_counts(&mut self, media: i32, buttons: i32) {
-            self.upgrade.fields.mMediaCount = media;
-            self.upgrade.fields.mButtonLoadCount = buttons;
+            self.apply(MediaChange::Counts(media, buttons));
         }
         fn busy(&mut self, which: u32) -> bool {
-            let flag =
-                if which == BUSY_MEDIA { &self.upgrade.is_loading_media } else { &self.upgrade.is_loading_buttons };
-            flag.load(Ordering::Acquire)
+            self.snapshot().is_some_and(|s| if which == BUSY_MEDIA { s.loading_media } else { s.loading_buttons })
         }
         fn set_busy(&mut self, which: u32, value: bool) {
-            let flag =
-                if which == BUSY_MEDIA { &self.upgrade.is_loading_media } else { &self.upgrade.is_loading_buttons };
-            flag.store(value, Ordering::Release);
+            self.apply(MediaChange::Loading(which, value));
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
             match kind {
@@ -363,7 +399,9 @@ pub mod game {
         fn templates(&mut self, load: bool) {
             // `ee_screens_aem_template_media(&gAEManager, t, load)` (units round 21: was the host's case)
             let manager = (crate::host::game().g_ae_manager)() as usize;
-            let templates = self.upgrade.fields.mAreaEffectTemplates;
+            let Some(templates) = self.snapshot().map(|s| s.templates) else {
+                return;
+            };
             for t in templates {
                 (crate::host::game().ee_screens_aem_template_media)(manager, t as u32 as u64, load);
             }
@@ -373,7 +411,7 @@ pub mod game {
             // player (units round 21: were the host's cases)
             use crate::units::cls_dispatch::{EE_UNITS_BODY_LOAD_MEDIA, EE_UNITS_BODY_UNLOAD_MEDIA};
             use crate::units::uc_media::{EE_UNITS_UC_DO_LOAD_BUTTONS, EE_UNITS_UC_DO_UNLOAD_BUTTONS};
-            let class = self.upgrade.class_handle();
+            let Some(class) = upgrade_class_handle(self.upgrade.raw_u64()) else { return };
             let player = self.player;
             if buttons {
                 let what = if load { EE_UNITS_UC_DO_LOAD_BUTTONS } else { EE_UNITS_UC_DO_UNLOAD_BUTTONS };
@@ -406,14 +444,14 @@ pub mod game {
 
     /// `EEUnitClassUpgrade`'s media members (`op` an `EE_UNITS_UPGRADE_MEDIA_*`; `arg` the slot, the flags or the
     /// sound's index; `value` the setter's object): the sounds' getters answer the sound.
-    pub fn ee_units_upgrade_media(
-        upgrade: &mut crate::world::UnitClassUpgrade,
-        op: i32,
-        arg: i32,
-        player: u64,
-        value: u64,
-    ) -> u64 {
+    pub fn ee_units_upgrade_media(upgrade: u64, op: i32, arg: i32, player: u64, value: u64) -> u64 {
+        let Some(upgrade) = StatsHandle::from_u64(upgrade) else {
+            return 0;
+        };
         let mut h = Game { upgrade, player };
+        let Some(initial) = h.snapshot() else {
+            return 0;
+        };
         match op {
             EE_UNITS_UPGRADE_MEDIA_SET => set(&mut h, arg as usize, value),
             EE_UNITS_UPGRADE_MEDIA_LOAD => load_media(&mut h, arg),
@@ -423,7 +461,7 @@ pub mod game {
             EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS => unload_buttons(&mut h),
             EE_UNITS_UPGRADE_MEDIA_ACKNOWLEDGE_SOUND | EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND => {
                 let slot = sound_slot(op == EE_UNITS_UPGRADE_MEDIA_SELECTION_SOUND, arg);
-                return h.slot(slot);
+                return initial.links.media_slot(slot);
             }
             _ => {}
         }

@@ -158,21 +158,10 @@ impl GameGroups {
             EE_UNITS_GROUP_OP_CIVILIZATION_UPGRADES => {
                 // the player placed or not yet (a game state's staged players get their upgrades too, as in the
                 // original, which applied them to `this` whatever its slot)
-                if let Some((civ, purchased, pid)) = crate::world::game_hooks::with_world_mut(|w| {
-                    let p = w.player_by_handle_mut(a)?;
-                    Some((
-                        std::ptr::from_mut(&mut p.civilization).cast::<c_void>(),
-                        p.civilization.mPurchasedUpgrades.as_slice().to_vec(),
-                        p.raw_id() as i32,
-                    ))
+                if let Some((pid, purchased)) = crate::units::player_objects::with_player_civ(a, |id, civ| {
+                    (id as i32, civ.mPurchasedUpgrades.as_slice().to_vec())
                 }) {
-                    (crate::host::game().ee_gamecpp_civ_add_upgrades)(
-                        civ,
-                        purchased.as_ptr(),
-                        purchased.len(),
-                        pid,
-                        false,
-                    );
+                    (crate::host::game().ee_gamecpp_civ_add_upgrades)(a, &purchased, pid, false);
                 }
                 return 0;
             }

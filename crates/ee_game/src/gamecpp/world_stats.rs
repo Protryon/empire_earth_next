@@ -139,6 +139,7 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
     });
     let default_name = super::OwnedPtr::new(super::str_new(), super::str_free);
     super::wstr::resource(default_name.0, ee_base::string_ids::IDS_COMPUTER as i64);
+    let default_text = super::wstr::c_string(default_name.0);
     let count = super::records::world_rts(w).mNumPlayers as usize;
     let mut players: Vec<EeAppStatsPlayer> = (0..count)
         .map(|_| EeAppStatsPlayer {
@@ -154,12 +155,9 @@ pub fn ee_gamecpp_world_record_statistics(world: P) {
     for (i, player) in players.iter_mut().enumerate() {
         let pl = super::records::g_player(i);
         let pl_name = super::records::ref_of(ee_sim::units::player_objects::names_of(pl as u64)).mName.clone();
-        let cmp_name_obj = super::wstr::obj(default_name.0);
-        let cmp_text = cmp_name_obj.string();
-        let same_name = if pl_name.is_null() || cmp_text.is_null() {
-            pl_name.is_null() && cmp_text.is_null()
-        } else {
-            pl_name.bytes() == cmp_name_obj.bytes()
+        let same_name = match default_text.as_ref() {
+            Some(text) => !pl_name.is_null() && pl_name.bytes() == text.as_bytes(),
+            None => pl_name.is_null(),
         };
         // the player's statistics record's series (`mStats`), read as its field (the record is not laid out in C)
         let stats_ptr = super::records::ref_of(ee_sim::units::player_objects::statistics_of(pl as u64)).mStats.as_ptr();

@@ -3,7 +3,7 @@
 //! Editor/EEUIFScenarioEditor.cpp): the toolkit's calls on its Rust objects, the tables' reads, the file specs.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::c_void;
 
 use ee_base::math::types::GeRectangle;
 
@@ -124,13 +124,13 @@ fn editor_quick_action(load: bool) -> usize {
 
 pub(crate) fn named_editor_quick_action(load: bool, name: &[u8]) -> usize {
     crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_EDITOR_QUICK, |owner| {
-        owner.fields.data.name.assign_bytes(name);
+        owner.data.name = name.to_vec();
         if load {
-            owner.fields.mIsLoad = true;
+            owner.mIsLoad = true;
         } else {
-            super::editor_seax::prepare_quick_save(&mut owner.fields);
+            super::editor_seax::prepare_quick_save(owner);
         }
-    }) as usize
+    })
 }
 
 pub(crate) fn new_editor_quick_load() -> usize {
@@ -142,52 +142,50 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
     use crate::screens::editor_sefmx::*;
     use crate::screens::editor_selt_direct::{new, post};
     use crate::screens::editor_tabsx::EE_SCREENS_SEX_ASK_EXIT;
-    // SAFETY: (every arm) live handles per the statement contract
-    unsafe {
-        match op {
-            EE_SCREENS_SEFMX_NEW_QUICK_ACTION => return Some(out_i(i, editor_quick_action(false))),
-            EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
-                let pts = crate::screens::es_direct::civ_builder_points() as u32;
-                // construct_editor passes the newly allocated editor, before the manager registers it.
-                let Some(owner) = super::world_form::editor_owner(p[1]) else { return Some(0) };
-                let mut civ = owner.lock().unwrap();
-                civ.mMaxPoints = pts;
-                civ.mAvailablePoints = pts;
-            }
-            EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, EeScreensSeUnitParts::register())),
-            EE_SCREENS_SEFMX_DELETE_TAB_GROUP => {
-                crate::screens::editor_groups_ffi::remove(p[0] as usize);
-            }
-            EE_SCREENS_SEFMX_SCROLL_EDGES => {
-                let w = crate::screens::obj_direct::gb_window_width();
-                let h = crate::screens::obj_direct::gb_window_height();
-                (*super::actions::ga_fields(p[0] as usize)).data.edges =
-                    GeRectangle { bottom: h - 1.0, left: 0.0, right: w - 1.0, top: 0.0 };
-            }
-            x if x == EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT => {
-                let text = crate::screens::editor_sefmx_direct::exit_question();
-                use super::dialog::request::{Answer, Request};
-                let choices = super::question_answers_ffi::scenario_exit().map(|q| q.map(Answer::Question));
-                super::dialog_inputs_ffi::show(
-                    super::dialog::EE_SCREENS_DIALOG_YES_NO_CANCEL,
-                    Request::new(text, choices),
-                    false,
-                );
-            }
-            EE_SCREENS_SEFMX_OPEN_CIV_BUILDER => {
-                return Some(crate::screens::ui_objects_ffi::post_editor_civ_builder(p[1]));
-            }
-            EE_SCREENS_SEFMX_NEW_LOAD_THREAD => {
-                // `Start the editor load worker`: the handle into i0 (low 32 bits) and i1 (high)
-                return Some(out_i(i, new()));
-            }
-            // `Post401()` (leave the editor and quit), `Post404()`, `Post405()` (start the scenario test)
-            EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0),
-            EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0),
-            EE_SCREENS_SEFMX_POST_405 => post(p[0], 0x405, 0, 0),
-            EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as u32, p[2], 0),
-            _ => return None,
+    match op {
+        EE_SCREENS_SEFMX_NEW_QUICK_ACTION => return Some(out_i(i, editor_quick_action(false))),
+        EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
+            let pts = crate::screens::es_direct::civ_builder_points() as u32;
+            // construct_editor passes the newly allocated editor, before the manager registers it.
+            let Some(owner) = super::world_form::editor_owner(p[1]) else { return Some(0) };
+            let mut civ = owner.lock().unwrap();
+            civ.mMaxPoints = pts;
+            civ.mAvailablePoints = pts;
         }
+        EE_SCREENS_SEFMX_NEW_UNIT_PARTS => return Some(out_i(i, EeScreensSeUnitParts::register())),
+        EE_SCREENS_SEFMX_DELETE_TAB_GROUP => {
+            crate::screens::editor_groups_ffi::remove(p[0] as usize);
+        }
+        EE_SCREENS_SEFMX_SCROLL_EDGES => {
+            let w = crate::screens::obj_direct::gb_window_width();
+            let h = crate::screens::obj_direct::gb_window_height();
+            crate::gamecpp::game_actions_cpp_host::with_fields(p[0], |fields| {
+                fields.data.edges = GeRectangle { bottom: h - 1.0, left: 0.0, right: w - 1.0, top: 0.0 };
+            });
+        }
+        x if x == EE_SCREENS_SEFMX_SEX + EE_SCREENS_SEX_ASK_EXIT => {
+            let text = crate::screens::editor_sefmx_direct::exit_question();
+            use super::dialog::request::{Answer, Request};
+            let choices = super::question_answers_ffi::scenario_exit().map(|q| q.map(Answer::Question));
+            super::dialog_inputs_ffi::show(
+                super::dialog::EE_SCREENS_DIALOG_YES_NO_CANCEL,
+                Request::new(text, choices),
+                false,
+            );
+        }
+        EE_SCREENS_SEFMX_OPEN_CIV_BUILDER => {
+            return Some(crate::screens::ui_objects_ffi::post_editor_civ_builder(p[1]));
+        }
+        EE_SCREENS_SEFMX_NEW_LOAD_THREAD => {
+            // `Start the editor load worker`: the handle into i0 (low 32 bits) and i1 (high)
+            return Some(out_i(i, new()));
+        }
+        // `Post401()` (leave the editor and quit), `Post404()`, `Post405()` (start the scenario test)
+        EE_SCREENS_SEFMX_POST_401 => post(p[0], 0x401, 0, 0),
+        EE_SCREENS_SEFMX_POST_404 => post(p[0], 0x404, 0, 0),
+        EE_SCREENS_SEFMX_POST_405 => post(p[0], 0x405, 0, 0),
+        EE_SCREENS_SEFMX_THREAD_POST => post(p[0], i[0] as u32 as u32, p[2], 0),
+        _ => return None,
     }
     Some(0)
 }
@@ -200,81 +198,72 @@ pub(crate) fn seltx(
     transfer: crate::screens::editor_selt::Transfer<'_>,
 ) -> Option<i64> {
     use crate::screens::editor_selt::*;
-    use ee_base::fs::spec::EeFsSpec;
-    let spec = ptr::<EeFsSpec>(p[1] as usize);
+    let mut file = ee_base::fs::CppFile(p[1] as *mut c_void);
     if op == EE_SCREENS_SELTX_POST_TEXT {
         let Transfer::Text(text) = transfer else { return None };
         // Each queued notification owns its text until the UI consumes it.
         let action =
             crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_LOAD_TEXT, |owner| {
-                owner.fields.data.text.assign_bytes(text)
-            }) as usize;
+                owner.data.text = text.to_vec();
+            });
         super::es_direct::post_action(action);
-        super::obj_direct::ref_release(action);
+        crate::gamecpp::game_actions_cpp_host::release(action);
         return Some(0);
     }
-    // SAFETY: Stream operations run on a successfully opened file.
-    unsafe {
-        Some(match op {
-            EE_SCREENS_SELTX_SET_CLASS_MEDIA => {
-                let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
-                crate::preload::set_unit_class_media(p[1], a[0]);
-                0
-            }
-            EE_SCREENS_SELTX_GHOST => {
-                let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
-                let rot = if a[1] != 0 {
-                    let group = super::editor_form_ffi::active_handle(
-                        crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
-                            + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
-                    );
-                    crate::screens::editor_unit_ffi::ee_screens_seun_angle(group)
-                } else {
-                    0.0
-                };
-                sys::ee_units_ghost_create(a[0], ptr::<c_void>(p[1] as usize), rot, 0);
-                0
-            }
-            EE_SCREENS_SELTX_FEOF => (libc::feof((*spec).stream as *mut libc::FILE) != 0) as i64,
-            EE_SCREENS_SELTX_FGETS => {
-                let Transfer::Line(line) = transfer else { return None };
-                (!libc::fgets(
-                    line.as_mut_ptr().cast::<c_char>(),
-                    line.len() as c_int,
-                    (*spec).stream as *mut libc::FILE,
-                )
-                .is_null()) as i64
-            }
-            EE_SCREENS_SELTX_WRITE_HEADER => {
-                libc::fprintf((*spec).stream as *mut libc::FILE, c"{Version_%d}\n\n".as_ptr(), a[0] as i32) as u32
-                    as i64
-            }
-            EE_SCREENS_SELTX_MESSAGE | EE_SCREENS_SELTX_FORM_MESSAGE => {
-                let Transfer::Text(bytes) = transfer else { return None };
-                crate::gamecpp::server_direct::error_display(bytes, None, true);
-                0
-            }
-            EE_SCREENS_SELTX_FOPEN_W | EE_SCREENS_SELTX_FOPEN_R => {
-                let mode = if op == EE_SCREENS_SELTX_FOPEN_W { c"w" } else { c"r" };
-                ee_base::fs::CppFile(spec.cast()).as_file_mut().fopen(mode) as i64
-            }
-            EE_SCREENS_SELTX_CLOSE => {
-                ee_base::fs::CppFile(spec.cast()).close();
-                0
-            }
-            EE_SCREENS_SELTX_SPEC_FILE => {
-                let Transfer::Text(bytes) = transfer else { return None };
-                let t = crate::screens::game_cpp::EeScreensShimText::of(bytes);
-                crate::screens::fs_direct::spec_set_file(p[1], t);
-                0
-            }
-            EE_SCREENS_SELTX_SPEC_DELETE => {
-                crate::screens::fs_direct::spec_delete(p[1]);
-                0
-            }
-            _ => return None,
-        })
-    }
+    Some(match op {
+        EE_SCREENS_SELTX_SET_CLASS_MEDIA => {
+            let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
+            crate::preload::set_unit_class_media(p[1], a[0]);
+            0
+        }
+        EE_SCREENS_SELTX_GHOST => {
+            let _world = crate::screens::editor_selt_ffi::WorldWriteIfUnlocked::acquire();
+            let rot = if a[1] != 0 {
+                let group = super::editor_form_ffi::active_handle(
+                    crate::screens::editor_form::EE_SCREENS_SEFM_GROUP
+                        + crate::screens::editor_ids::EE_SCREENS_SE_EDITOR_TAB_UNITS as u32,
+                );
+                crate::screens::editor_unit_ffi::ee_screens_seun_angle(group)
+            } else {
+                0.0
+            };
+            sys::ee_units_ghost_create(a[0], ptr::<c_void>(p[1] as usize), rot, 0);
+            0
+        }
+        EE_SCREENS_SELTX_FGETS => {
+            let Transfer::Line(line) = transfer else { return None };
+            i64::from(file.as_file_mut().as_spec_mut().read_stream_line(line))
+        }
+        EE_SCREENS_SELTX_WRITE_HEADER => {
+            let header = format!("{{Version_{}}}\n\n", a[0] as i32);
+            let written = file.as_file_mut().as_spec_mut().write_stream(header.as_bytes());
+            i64::from(written == header.len())
+        }
+        EE_SCREENS_SELTX_MESSAGE | EE_SCREENS_SELTX_FORM_MESSAGE => {
+            let Transfer::Text(bytes) = transfer else { return None };
+            crate::gamecpp::server_direct::error_display(bytes, None, true);
+            0
+        }
+        EE_SCREENS_SELTX_FOPEN_W | EE_SCREENS_SELTX_FOPEN_R => {
+            let mode = if op == EE_SCREENS_SELTX_FOPEN_W { c"w" } else { c"r" };
+            file.as_file_mut().fopen(mode) as i64
+        }
+        EE_SCREENS_SELTX_CLOSE => {
+            file.close();
+            0
+        }
+        EE_SCREENS_SELTX_SPEC_FILE => {
+            let Transfer::Text(bytes) = transfer else { return None };
+            let t = crate::screens::game_cpp::EeScreensShimText::of(bytes);
+            crate::screens::fs_direct::spec_set_file(p[1], t);
+            0
+        }
+        EE_SCREENS_SELTX_SPEC_DELETE => {
+            crate::screens::fs_direct::spec_delete(p[1]);
+            0
+        }
+        _ => return None,
+    })
 }
 
 /// The unit tab's statements answered in Rust (were `ee_screenscpp_seunx` cases).

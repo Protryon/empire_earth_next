@@ -489,10 +489,7 @@ fn game_host(op: Op, a: isize, b: isize) -> Option<isize> {
             0
         }
         Op::SetLastGameOptions => {
-            crate::gamecpp::preferences::ee_gamecpp_prefs_set_last_options(
-                gobj::prefs() as *mut c_void,
-                lobby_options_ptr() as *const c_void,
-            );
+            crate::gamecpp::preferences::set_last_lobby_options();
             0
         }
         Op::PlayerGetNameEmpty => {
@@ -637,6 +634,7 @@ fn shell_open(path: &[u8], directory: &[u8]) -> bool {
 /// EELobbyJoinGame's locals (`sEELobbyJoinAddress`, `sEELobbyJoinService`, `sEELobbyJoinGameName`,
 /// `sEELobbyJoinName`: EELobbyGlueHost.cpp's statics until R6 WON round 52), the game's UTF-8 texts.
 #[cfg(not(test))]
+#[derive(Clone)]
 struct Join {
     address: Vec<u8>,
     service: Vec<u8>,
@@ -647,23 +645,33 @@ struct Join {
 static JOIN: std::sync::Mutex<Join> =
     std::sync::Mutex::new(Join { address: Vec::new(), service: Vec::new(), game_name: Vec::new(), name: Vec::new() });
 
-/// `sEELobbyJoinRequest`: the joiner's connection request (the client and the communications own it once sent).
-#[cfg(not(test))]
-static JOIN_REQUEST: AtomicUsize = AtomicUsize::new(0);
+/// A join request owns one message reference until the communications queue
+/// takes it. Sending the connect notification borrows a separate reference.
+struct JoinRequest(usize);
 
-/// `new NEMRecord(kNetMessageClientConnectionRequest, {behind_firewall, gBinaryChecksum}, {gGameVersion, name})`.
-#[cfg(not(test))]
-fn connection_request(behind_firewall: bool, name: &[u8]) -> usize {
-    use crate::gamecpp::{server_direct as sd, wstr};
-    let checksum: u32 = crate::gamecpp::globals::get!(gBinaryChecksum);
-    let values = [behind_firewall as u32, checksum];
-    let id = ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8;
-    let m = crate::lle::nemsg::make_fixed(id, &values);
-    // (the members: the firewall flag, the version, the player's name, the checksum)
-    wstr::assign(sd::record_string(m, 1), &sd::game_version());
-    wstr::assign(sd::record_string(m, 2), name);
-    m
+impl JoinRequest {
+    fn into_message(mut self) -> usize {
+        std::mem::take(&mut self.0)
+    }
 }
+
+impl Clone for JoinRequest {
+    fn clone(&self) -> Self {
+        crate::lle::nemsg::reference(self.0);
+        Self(self.0)
+    }
+}
+
+impl Drop for JoinRequest {
+    fn drop(&mut self) {
+        if self.0 != 0 {
+            crate::lle::nemsg::release(self.0);
+        }
+    }
+}
+
+#[cfg(not(test))]
+static JOIN_REQUEST: std::sync::Mutex<Option<JoinRequest>> = std::sync::Mutex::new(None);
 
 /// Drop the file before its header, matching the lobby's previous release order.
 #[cfg(not(test))]
@@ -807,40 +815,58 @@ fn lobby_host(op: Op, a: isize, b: isize) -> Option<isize> {
         // the host's and the joiner's connection requests (EELobbyHostGame's, EELobbyJoinGame's)
         Op::HostRequest => {
             let me = gobj::opt_player_name(lobby_host_me() as usize);
-            let m = connection_request(a != 0, &crate::gamecpp::wstr::bytes(me));
+            let m = crate::gamecpp::server_direct::connection_request(a != 0, &crate::gamecpp::wstr::bytes(me));
             crate::gamecpp::net::global().local_input(m as *mut c_void, 0xff);
             0
         }
         Op::JoinSetService | Op::JoinSetGameName | Op::JoinSetAddress | Op::JoinSetName => {
+            let bytes = match op {
+                Op::JoinSetService => b"EEService".to_vec(),
+                Op::JoinSetGameName => Vec::new(),
+                Op::JoinSetAddress => lobby_game::my_game_host(),
+                _ => lobby_game::my_client_name(),
+            };
             let mut j = JOIN.lock().unwrap_or_else(|e| e.into_inner());
             match op {
-                Op::JoinSetService => j.service = b"EEService".to_vec(),
-                Op::JoinSetGameName => j.game_name.clear(),
-                Op::JoinSetAddress => j.address = lobby_game::my_game_host(),
-                _ => j.name = lobby_game::my_client_name(),
+                Op::JoinSetService => j.service = bytes,
+                Op::JoinSetGameName => j.game_name = bytes,
+                Op::JoinSetAddress => j.address = bytes,
+                _ => j.name = bytes,
             }
             0
         }
         Op::JoinConnect => {
             *join_load() = JoinLoad::Connecting;
-            let j = JOIN.lock().unwrap_or_else(|e| e.into_inner());
+            let j = JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let client = crate::gamecpp::net::global().client;
             let r = ee_net::net::ffi_client::ee_net_cl_connect_text(client, &j.address, &j.service, &j.game_name);
             (r == 0) as isize
         }
         Op::JoinRequestNew => {
             let name = JOIN.lock().unwrap_or_else(|e| e.into_inner()).name.clone();
-            JOIN_REQUEST.store(connection_request(a != 0, &name), Ordering::Release);
+            let request = JoinRequest(crate::gamecpp::server_direct::connection_request(a != 0, &name));
+            let prior = JOIN_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).replace(request);
+            drop(prior);
             0
         }
         Op::JoinSendStart => {
-            let m = JOIN_REQUEST.load(Ordering::Acquire);
-            ee_net::net::ffi_client::ee_net_cl_send_start_connect_message(crate::gamecpp::net::global().client, m);
+            let request = JOIN_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(request) = request {
+                ee_net::net::ffi_client::ee_net_cl_send_start_connect_message(
+                    crate::gamecpp::net::global().client,
+                    request.0,
+                );
+            }
             0
         }
         Op::JoinProcessRequest => {
-            let m = JOIN_REQUEST.load(Ordering::Acquire) as *mut c_void;
-            crate::gamecpp::net::global().local_input(m, 0xff);
+            let request = JOIN_REQUEST.lock().unwrap_or_else(|e| e.into_inner()).take();
+            if let Some(request) = request {
+                let net = crate::gamecpp::net::global();
+                if net.is_client() {
+                    net.local_input(request.into_message() as *mut c_void, 0xff);
+                }
+            }
             0
         }
         // the network objects
@@ -1133,6 +1159,17 @@ fn sound_host(_: isize, op: ee_won_lobby::eesound::EeWonEeSoundOp, a: isize, nam
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_replaced_join_request_survives_its_send_callback() {
+        let mut pending = Some(JoinRequest(crate::lle::netrecord::new_filled(0x22, &[], &[b"1", b"A"])));
+        let sending = pending.clone().unwrap();
+        drop(pending.take());
+        assert_eq!(crate::lle::netrecord::string(sending.0, 2), b"A");
+        let message = sending.into_message();
+        assert_eq!(crate::lle::netrecord::string(message, 1), b"1");
+        crate::lle::nemsg::release(message);
+    }
 
     #[test]
     fn join_loading_posts_once_in_either_order() {

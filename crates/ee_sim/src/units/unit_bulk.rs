@@ -5,7 +5,6 @@
 //! the original statements they replace; no call between them reads or writes the record.
 
 use std::fmt::Write as _;
-use std::os::raw::c_void;
 
 use crate::units::stats::EeUnitsUnitClassUpgradeFields;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
@@ -347,26 +346,6 @@ pub fn ee_units_complex_copy(
         1 => copy_second(cx, other),
         _ => copy_third(cx, other),
     }
-}
-
-/// The dump's write: `ctx` and the text.
-pub type EeUnitsDumpWriteFn = fn(ctx: *mut c_void, text: &str);
-
-/// `OutOfSynchDump`'s lines of `part` (see [`dump`]) written through `write`.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_complex_dump(
-    part: u32,
-    rts: &EeUnitsRtsUnitFields,
-    unit: &EeUnitsUnitFields,
-    cx: &EeUnitsComplexUnitFields,
-    class: &EeUnitsUnitClassFields,
-    stats: &EeUnitsUnitClassUpgradeFields,
-    d: &EeUnitsComplexDumpIn,
-    write: EeUnitsDumpWriteFn,
-    ctx: *mut c_void,
-) {
-    let text = dump(part, rts, unit, cx, class, stats, d);
-    write(ctx, &text);
 }
 
 #[cfg(test)]

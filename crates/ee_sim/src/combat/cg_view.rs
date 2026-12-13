@@ -393,17 +393,12 @@ pub(crate) fn world_context(
                 0
             }
             EE_COMBAT_W_UE_GET => {
-                let what = crate::units::cu_world::EE_UNITS_CU_DO_GET_EFFECT;
-                let mut effect = p(ctx.borrow().effect);
-                let ok = crate::units::cu_body::game::ee_units_cu_body(
-                    what,
-                    p(object),
-                    3,
-                    std::ptr::from_mut(&mut effect) as usize as i64,
-                    0,
-                ) != 0;
-                ctx.borrow_mut().effect = effect as usize as u64;
-                u64::from(ok)
+                if let Some(effect) = crate::units::cu_world::immunity_graphic(object) {
+                    ctx.borrow_mut().effect = effect as u64;
+                    1
+                } else {
+                    0
+                }
             }
             EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
                 let what = crate::units::ucs_shots::EE_UNITS_UCS_DO_LAUNCH_STORED;

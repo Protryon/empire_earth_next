@@ -292,17 +292,12 @@ enum HostCmd<'a> {
     UrandomGenerate(&'a mut ee_base::random::EeURandom, &'a mut f32),
     TimeOfDay(&'a mut ee_base::time::EeTimeOfDay),
     UckDispatch(usize, P, u64, i64, i64, *mut f32),
-    EntryNewServer(u32),
-    CommDelete(*mut std::ffi::c_void),
     #[cfg(not(test))]
     CampaignNew,
     #[cfg(not(test))]
     CampaignDelete(P),
     #[cfg(not(test))]
-    ScreenDepth(*mut ee_render::dx7::scrobj::EeDx7Screen, ColorTarget),
-    #[cfg(not(test))]
     RastClear(usize, ee_base::math::types::GeRectangle),
-    PlUpgradeMedia(*mut ee_sim::world::UnitClassUpgrade, i32, i32, P),
     EffectQueuesDraw(u32),
     UstringLoadFile(*mut ee_base::ustring::EeUString, P),
     #[cfg(not(test))]
@@ -314,8 +309,6 @@ enum HostCmd<'a> {
     TexpackSet(*const std::ffi::c_char, u32, u32),
     PlatConfigSetInt(*const std::ffi::c_char, *const std::ffi::c_char, i32),
     UrandomInt(&'a mut ee_base::random::EeURandom, i32, i32),
-    TechSumCosts(P, i32, i32, *mut i32),
-    TagsFind(*const ee_render::gfx::tags::EeGfxGraphicTags, Option<ee_sim::geom::model_handle::ModelHandle>, i32),
     UwideFileIo(*mut std::ffi::c_void, P, bool),
     #[cfg(not(test))]
     CurrentThreadId,
@@ -361,14 +354,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                     out,
                 ) as isize
             }
-            HostCmd::EntryNewServer(adapter) => {
-                globals::set!(gCommunications, session_objs::server_new(b"EEName", adapter, 0, 0, true, true));
-                0
-            }
-            HostCmd::CommDelete(c) => {
-                session_objs::comms_delete(c);
-                0
-            }
             #[cfg(not(test))]
             HostCmd::CampaignNew => crate::campaign_host::campaign_new() as isize,
             #[cfg(not(test))]
@@ -376,11 +361,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 crate::campaign_host::campaign_delete(p);
                 0
             }
-            #[cfg(not(test))]
-            HostCmd::ScreenDepth(scr, target) => match target {
-                ColorTarget::Display => (*scr).device32 as isize,
-                ColorTarget::Texture => (*scr).texture32 as isize,
-            },
             #[cfg(not(test))]
             HostCmd::RastClear(surf, rect) => {
                 use ee_render::dx7::gx::{RawGx, RawHost};
@@ -392,16 +372,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                     Some(rect),
                     [0.0; 3],
                     1.0,
-                );
-                0
-            }
-            HostCmd::PlUpgradeMedia(upg, op, on_demand, pl) => {
-                unit_class_host::upgrade_media(
-                    upg,
-                    op,
-                    on_demand,
-                    core::ptr::with_exposed_provenance_mut(pl),
-                    core::ptr::null_mut(),
                 );
                 0
             }
@@ -443,18 +413,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::UrandomInt(rng, lo, hi) => ee_base::random::ee_urandom_generate_int(rng, lo, hi) as isize,
-            HostCmd::TechSumCosts(tree, id, class, costs) => {
-                crate::tech_tree::load::ee_gamecpp_tech_sum_costs_captured(
-                    tree as *mut std::ffi::c_void,
-                    id,
-                    class,
-                    costs,
-                );
-                0
-            }
-            HostCmd::TagsFind(tags, model, tag_type) => {
-                ee_render::gfx::tags::ee_gfx_tags_find(tags, model, tag_type) as isize
-            }
             HostCmd::UwideFileIo(rec, file, save) => {
                 if save {
                     ee_base::ustring::ee_uwstring_save_file(rec.cast(), core::ptr::with_exposed_provenance_mut(file))
@@ -500,16 +458,6 @@ pub(crate) fn campaign_load_file(campaign: P, file_str: P, err: P) -> bool {
 }
 pub(crate) fn urandom_int(rng: &mut ee_base::random::EeURandom, lo: i32, hi: i32) -> i32 {
     exec_host(HostCmd::UrandomInt(rng, lo, hi)) as i32
-}
-pub(crate) fn tech_sum_costs_captured(tree: P, id: i32, class: i32, costs: *mut i32) {
-    exec_host(HostCmd::TechSumCosts(tree, id, class, costs));
-}
-pub(crate) fn tags_find(
-    tags: *const ee_render::gfx::tags::EeGfxGraphicTags,
-    model: Option<ee_sim::geom::model_handle::ModelHandle>,
-    tag_type: i32,
-) -> u64 {
-    exec_host(HostCmd::TagsFind(tags, model, tag_type)) as usize as u64
 }
 pub(crate) fn uwide_file_io(rec: *mut std::ffi::c_void, file: P, save: bool) -> i32 {
     exec_host(HostCmd::UwideFileIo(rec, file, save)) as i32
@@ -558,18 +506,17 @@ pub(crate) fn cpp_file_create(p: P) -> i64 {
 }
 
 /// `FSMemFile::Length` on a live memory file handle.
+#[cfg(test)]
 pub(crate) fn mem_file_length(p: P) -> u32 {
     let mut len = 0u32;
     ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(p)).length(&mut len);
     len
 }
 
-/// `FSMemFile::GetData` on a live memory file handle.
-pub(crate) fn mem_file_data(p: P) -> *const u8 {
-    records::at_head_mut::<ee_base::fs::spec::EeFsMemFileObj>(p, 0)
-        .state()
-        .and_then(|s| s.data())
-        .unwrap_or(core::ptr::null())
+/// Only the initialized part of the file can be read, and only during this call.
+pub(crate) fn with_mem_bytes<R>(p: P, read: impl FnOnce(&[u8]) -> R) -> R {
+    let file = records::ref_of(p as *const ee_base::fs::spec::EeFsMemFileObj);
+    read(file.state().map_or(&[], |state| state.contents()))
 }
 
 /// Rewinds an `FSFile` handle to byte offset 0 (`kFileOriginBegin`).
@@ -1012,14 +959,14 @@ pub(crate) fn entry_new_client() {
 /// Creates a new server communications object in `gCommunications`.
 pub(crate) fn entry_new_server() {
     let adapter = global_objects::with_pref(|p| p.mNetworkAdapter as u32);
-    exec_host(HostCmd::EntryNewServer(adapter));
+    globals::set!(gCommunications, session_objs::server_new(b"EEName", adapter, 0, 0, true, true));
 }
 
 /// Deletes `gCommunications` (clearing the global when `detach` is true).
 pub(crate) fn comm_delete(detach: bool) {
     let c =
         if detach { globals::swap!(gCommunications, core::ptr::null_mut()) } else { globals::get!(gCommunications) };
-    exec_host(HostCmd::CommDelete(c));
+    session_objs::comms_delete(c as P);
 }
 
 /// Allocates a new `EECampaign` handle.
@@ -1080,9 +1027,12 @@ pub(crate) fn screen_supports_32(target: ColorTarget, use_pref_screen: bool) -> 
         } else {
             *records::at_head_mut::<u32>(global_objects::gScreenIndex.0 as P, 0)
         };
-        let rast = globals::get!(gRasterizer) as usize;
-        let scr = crate::rts::ge_direct::screen_dx7(crate::rts::ge_direct::rs(rast, sid).screen_object() as usize);
-        exec_host(HostCmd::ScreenDepth(scr, target)) != 0
+        rast::rast_on(sid)
+            .with_display(|display| match target {
+                ColorTarget::Display => display.device32,
+                ColorTarget::Texture => display.texture32,
+            })
+            .unwrap_or(false)
     }
     #[cfg(test)]
     {
@@ -1105,14 +1055,20 @@ pub(crate) fn rast_clear(secondary: bool, screen: u32, rect: &ee_base::math::typ
 
 /// Loads or unloads a player's unit-class upgrade media.
 pub(crate) fn pl_upgrade_media(pl: P, idx: usize, load: bool, on_demand: i32) {
-    let upg = ee_sim::units::player_upgrades::at(pl as u64, idx) as *mut ee_sim::world::UnitClassUpgrade;
-    if !upg.is_null() {
+    let upg = ee_sim::units::player_upgrades::at(pl as u64, idx);
+    if upg != 0 {
         let op = if load {
             ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
         } else {
             ee_sim::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD
         };
-        exec_host(HostCmd::PlUpgradeMedia(upg, op, if load { on_demand } else { 0 }, pl));
+        ee_sim::units::upgrade_media::game::ee_units_upgrade_media(
+            upg,
+            op,
+            if load { on_demand } else { 0 },
+            pl as u64,
+            0,
+        );
     }
 }
 
@@ -1151,16 +1107,6 @@ pub(crate) fn ts_section<'a>(sec: P) -> &'a ee_base::ts::EeTsSection {
 pub(crate) fn take_boxed<T>(p: P) -> Box<T> {
     // SAFETY: `p` was created by `Box::into_raw::<T>` and is uniquely owned here
     unsafe { Box::from_raw(core::ptr::with_exposed_provenance_mut::<T>(p)) }
-}
-
-/// Forms a shared slice over `len` initialized `T`s at `ptr` (empty when `len == 0` or null).
-pub(crate) fn slice_from_raw<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
-    if len == 0 || ptr.is_null() {
-        &[]
-    } else {
-        // SAFETY: caller guarantees `ptr` points to `len` live `T`s
-        unsafe { core::slice::from_raw_parts(ptr, len) }
-    }
 }
 
 /// Returns the inner Rust object of a `UReferenceCounter`-backed `cppobj` handle.
@@ -1335,29 +1281,16 @@ pub(crate) fn goal_location(goal: P) -> ee_base::records::Ge3DPoint {
     ee_base::records::Ge3DPoint { x: pt[0], y: pt[1], z: pt[2] }
 }
 
-/// Surface memory pointer (`ge_direct::surf_memory`).
-pub(crate) fn surface_memory(surf: P) -> P {
+/// A packed snapshot of a locked 32-bit GE surface.
+pub(crate) fn surface_pixels(surface: P) -> Option<Vec<u32>> {
     #[cfg(not(test))]
     {
-        crate::rts::ge_direct::surf_memory(surf) as P
+        crate::rts::ge_direct::surf_pixels(surface)
     }
     #[cfg(test)]
     {
-        let _ = surf;
-        0
-    }
-}
-
-/// Surface row stride in bytes (`ge_direct::surf_bytes_per_row`).
-pub(crate) fn surface_bytes_per_row(surf: P) -> u32 {
-    #[cfg(not(test))]
-    {
-        crate::rts::ge_direct::surf_bytes_per_row(surf)
-    }
-    #[cfg(test)]
-    {
-        let _ = surf;
-        0
+        let _ = surface;
+        None
     }
 }
 
@@ -1416,14 +1349,6 @@ pub(crate) fn archive_set(archive: P, file: P) {
     crate::screens::fs_direct::archive_set(archive, file);
     #[cfg(test)]
     let _ = (archive, file);
-}
-
-/// Adds a directory to an `FSPath` (`fs_direct::path_add_directory`).
-pub(crate) fn path_add_directory(path: P, dir: P) {
-    #[cfg(not(test))]
-    crate::screens::fs_direct::path_add_directory(path, dir);
-    #[cfg(test)]
-    let _ = (path, dir);
 }
 
 /// Sets a file spec's directory to `<startup> + tail` (`fs_direct::set_directory_startup`).
@@ -1490,9 +1415,11 @@ pub(crate) fn ui_editor_clear_selection() {
 
 /// Sets a player's civilization name from a `UWideString` handle and marks it modified.
 pub(crate) fn pl_civ_set_name(pl: P, name: P) {
-    let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(pl as u64) as P);
-    civ.mName.assign_bytes(&wstr::bytes(name));
-    civ.mUnchanged = false;
+    let name = wstr::bytes(name);
+    ee_sim::units::player_objects::with_player_civ_mut(pl as u64, |_, civ| {
+        civ.mName.assign_bytes(&name);
+        civ.mUnchanged = false;
+    });
 }
 
 /// Copies a player's `mHumanName` into `dst` (`UWideString` handle).

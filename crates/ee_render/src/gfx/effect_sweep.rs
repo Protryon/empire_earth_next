@@ -134,8 +134,8 @@ pub fn ee_gfx_effects_sweep() {
         return;
     }
     let tags = [EFSW, EFST, EFMU];
-    (w.capture)(EeGfxCaptureOp::Only, 0, tags.as_ptr() as *const u8, 3);
-    (w.capture)(EeGfxCaptureOp::Exclusive, 1, std::ptr::null(), 0);
+    (w.capture)(EeGfxCaptureOp::Only(&tags));
+    (w.capture)(EeGfxCaptureOp::Exclusive(true));
     let graphic = obj::world().unit_graphic;
     let (units, candidates) = ee_sim::world::game_hooks::with_world(|sim_world| {
         let world = WorldView::from_world(sim_world).expect("the world");
@@ -204,8 +204,8 @@ pub fn ee_gfx_effects_sweep() {
         }
         (w.effect_detail)(i64::from(detail));
     }
-    (w.capture)(EeGfxCaptureOp::Exclusive, 0, std::ptr::null(), 0);
-    (w.capture)(EeGfxCaptureOp::Only, 0, std::ptr::null(), 0);
+    (w.capture)(EeGfxCaptureOp::Exclusive(false));
+    (w.capture)(EeGfxCaptureOp::Only(&[]));
 }
 
 /// One case's creation, steps, save, copy, destruction and record.

@@ -143,11 +143,11 @@ pub struct EeScreensMainFormObjects {
     /// The HUD owns the 200 ms timer between construction and teardown.
     pub(crate) mPoll: Option<Box<ee_base::time::EeTimePoll>>,
     /// Each action slot holds the initial reference until released or replaced.
-    pub(crate) mScroll: crate::gamecpp::game_actions_cpp_host::HudAction,
-    pub(crate) mMouseClick: crate::gamecpp::game_actions_cpp_host::HudAction,
-    pub(crate) mLasso: crate::gamecpp::game_actions_cpp_host::HudAction,
-    pub(crate) mBuild: crate::gamecpp::game_actions_cpp_host::HudAction,
-    pub(crate) mCalamity: crate::gamecpp::game_actions_cpp_host::HudAction,
+    pub(crate) mScroll: crate::gamecpp::game_actions_cpp_host::GameAction,
+    pub(crate) mMouseClick: crate::gamecpp::game_actions_cpp_host::GameAction,
+    pub(crate) mLasso: crate::gamecpp::game_actions_cpp_host::GameAction,
+    pub(crate) mBuild: crate::gamecpp::game_actions_cpp_host::GameAction,
+    pub(crate) mCalamity: crate::gamecpp::game_actions_cpp_host::GameAction,
 }
 
 #[derive(Debug)]
@@ -375,7 +375,7 @@ mod tests {
         assert!(hud.mUnitHack.is_none());
         assert!(hud.mPoll.is_none());
         for action in [&hud.mScroll, &hud.mMouseClick, &hud.mLasso, &hud.mBuild, &hud.mCalamity] {
-            assert_eq!(action.address(), 0);
+            assert_eq!(action.handle(), 0);
         }
     }
 

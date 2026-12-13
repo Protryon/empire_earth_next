@@ -124,10 +124,6 @@ pub(crate) fn lifecycle(world: &super::world_form::WorldForm, slot: super::world
             }
             Slot::CopyData => {
                 let result = main_form::copy_data(&mut host);
-                // Refresh the unit layer before iced snapshots the minimap.
-                if crate::gamecpp::globals::have!(gMiniMap) {
-                    super::mini_map_calls::refresh_world(&mut super::game_cpp::Ffi);
-                }
                 super::status_button::refresh_commands(call);
                 return result as i32 as isize;
             }

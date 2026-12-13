@@ -37,17 +37,17 @@ fn form(rec: &FormCallHead) -> *mut c_void {
 /// down the form or install a replacement action. Neither may be overwritten.
 fn dispatch_action<R>(
     form: *mut c_void,
-    slot: fn(&mut MfO) -> &mut HudAction,
+    slot: fn(&mut MfO) -> &mut GameAction,
     run: impl FnOnce(&mut GaF) -> R,
 ) -> Option<R> {
     let mut action = with_objects(form as usize, |objects| core::mem::take(slot(objects)))?;
-    if action.address() == 0 {
+    if action.handle() == 0 {
         return None;
     }
-    let result = run(action.fields());
+    let result = run(&mut action.fields());
     with_objects(form as usize, |objects| {
         let target = slot(objects);
-        if target.address() == 0 {
+        if target.handle() == 0 {
             core::mem::swap(target, &mut action);
         }
     });
@@ -398,36 +398,36 @@ pub(crate) fn uim_main_rust(main: usize, which: u32, a: i64) {
 
 // ---- the actions the HUD makes (`new EEAScroll`, ...: each an `EEARust` of its kind and nothing more)
 
-use crate::gamecpp::game_actions_cpp_host::HudAction;
+use crate::gamecpp::game_actions_cpp_host::GameAction;
 use crate::screens::game_actions::{
     EeScreensGaFields as GaF, EE_SCREENS_GA_BUILD, EE_SCREENS_GA_CALAMITY, EE_SCREENS_GA_LASSO,
     EE_SCREENS_GA_MOUSE_CLICK, EE_SCREENS_GA_SCROLL,
 };
 
 pub(crate) fn mf_scroll_new(rec: &FormCallHead) {
-    let action = HudAction::new(EE_SCREENS_GA_SCROLL);
+    let action = GameAction::new(EE_SCREENS_GA_SCROLL);
     drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mScroll, action)));
 }
 pub(crate) fn mf_mouse_click_new(rec: &FormCallHead) {
-    let action = HudAction::new(EE_SCREENS_GA_MOUSE_CLICK);
+    let action = GameAction::new(EE_SCREENS_GA_MOUSE_CLICK);
     drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mMouseClick, action)));
 }
 pub(crate) fn mf_lasso_new(rec: &FormCallHead) {
-    let action = HudAction::new(EE_SCREENS_GA_LASSO);
+    let action = GameAction::new(EE_SCREENS_GA_LASSO);
     drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mLasso, action)));
 }
 pub(crate) fn mf_build_new(rec: &FormCallHead) {
-    let action = HudAction::new(EE_SCREENS_GA_BUILD);
+    let action = GameAction::new(EE_SCREENS_GA_BUILD);
     drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mBuild, action)));
 }
 pub(crate) fn mf_calamity_new(rec: &FormCallHead) {
-    let action = HudAction::new(EE_SCREENS_GA_CALAMITY);
+    let action = GameAction::new(EE_SCREENS_GA_CALAMITY);
     drop(with_objects(form(rec) as usize, |o| core::mem::replace(&mut o.mCalamity, action)));
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
     with_objects(form(rec) as usize, |o| {
-        if o.mBuild.address() != 0 {
+        if o.mBuild.handle() != 0 {
             o.mBuild.fields().mTechnology = value as i32;
         }
     });
@@ -435,19 +435,19 @@ pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
 /// `mCalamity->SetCalamity(calamity, the call's class)`.
 pub(crate) fn mf_calamity_set(rec: &FormCallHead, calamity: i32) {
     with_objects(form(rec) as usize, |o| {
-        if o.mCalamity.address() == 0 {
+        if o.mCalamity.handle() == 0 {
             return;
         }
-        let a = o.mCalamity.fields();
+        let mut a = o.mCalamity.fields();
         a.mTechnology = calamity;
-        a.mCalamityClass = rec.o.mCalamity;
+        a.mCalamityClass = core::num::NonZeroUsize::new(rec.o.mCalamity as usize);
     });
 }
 /// `mCalamity->SetCasterID(mCaster->mUnitID)`.
 pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead) {
     let id = r::rts(r::unit_handle_opt(rec.o.mCaster)).mUnitID as i32;
     with_objects(form(rec) as usize, |o| {
-        if o.mCalamity.address() != 0 {
+        if o.mCalamity.handle() != 0 {
             o.mCalamity.fields().mCasterID = id;
         }
     });
@@ -1048,22 +1048,24 @@ pub(super) fn trigger_selection(gesture: super::editor_object::selection::Gestur
     use super::editor_object::selection::{Button, Gesture};
     use super::game_actions::{EE_SCREENS_GA_TRIGGER_CLICK, EE_SCREENS_GA_TRIGGER_LASSO};
     match gesture {
-        Gesture::Click(Button::Left, _) => select_at_mouse(HudAction::new(EE_SCREENS_GA_TRIGGER_CLICK).fields(), 1),
+        Gesture::Click(Button::Left, _) => {
+            select_at_mouse(&mut GameAction::new(EE_SCREENS_GA_TRIGGER_CLICK).fields(), 1)
+        }
         Gesture::Box(Button::Left, rect) => {
-            select_in_rect(HudAction::new(EE_SCREENS_GA_TRIGGER_LASSO).fields(), rect, 1)
+            select_in_rect(&mut GameAction::new(EE_SCREENS_GA_TRIGGER_LASSO).fields(), rect, 1)
         }
         Gesture::Box(Button::Right, rect) => {
-            deselect_in_rect(HudAction::new(EE_SCREENS_GA_TRIGGER_LASSO).fields(), rect)
+            deselect_in_rect(&mut GameAction::new(EE_SCREENS_GA_TRIGGER_LASSO).fields(), rect)
         }
         _ => {}
     }
 }
 pub(super) fn trigger_remove(x: f32, y: f32) {
-    click_execute(HudAction::new(super::game_actions::EE_SCREENS_GA_TRIGGER_CLICK).fields(), x, y)
+    click_execute(&mut GameAction::new(super::game_actions::EE_SCREENS_GA_TRIGGER_CLICK).fields(), x, y)
 }
 pub(super) fn trigger_add_visible_type(unit: usize) {
     super::ui15a_direct::select_visible_type(
-        HudAction::new(super::game_actions::EE_SCREENS_GA_TRIGGER_LASSO).fields(),
+        &mut GameAction::new(super::game_actions::EE_SCREENS_GA_TRIGGER_LASSO).fields(),
         unit,
         1,
     )
@@ -1249,14 +1251,13 @@ pub(crate) fn ui_humans() -> i64 {
 
 /// Keep the stroke's payload alongside the initial action reference.
 pub(crate) struct PaintActionOwner {
-    pub(crate) owner: crate::gamecpp::OwnedPtr,
+    pub(crate) owner: GameAction,
     pub(crate) paint: super::editor_actions::PaintRef,
 }
 pub(crate) fn editor_paint(kind: super::editor_actions::SePaintKind) -> PaintActionOwner {
     let paint = super::editor_actions::PaintRef::new(kind);
-    let p = crate::gamecpp::game_actions_cpp_host::ga_new_with(
-        crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
-        |owner| owner.fields.mPaint = Some(paint.clone()),
-    );
-    PaintActionOwner { owner: crate::gamecpp::OwnedPtr::new(p as usize, super::obj_direct::ref_release), paint }
+    let owner = GameAction::new_with(crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT, |owner| {
+        owner.mPaint = Some(paint.clone())
+    });
+    PaintActionOwner { owner, paint }
 }

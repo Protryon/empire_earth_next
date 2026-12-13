@@ -4,13 +4,6 @@ use super::*;
 use crate::screens::game_cpp::Fake;
 
 #[test]
-fn refreshes_the_world_layer_without_a_control() {
-    let mut f = Fake::default();
-    refresh_world(&mut f);
-    assert_eq!(f.calls(), "mm_update_world_texture()");
-}
-
-#[test]
 fn the_update() {
     let mut f = Fake::default();
     update_map(&mut f, 0);

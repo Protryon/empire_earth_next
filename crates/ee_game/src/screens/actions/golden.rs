@@ -159,27 +159,25 @@ fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
 
 #[test]
 fn transferred_save_action_is_released_once_even_if_never_run() {
-    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-    static RELEASES: AtomicUsize = AtomicUsize::new(0);
-    let owned = || {
-        crate::gamecpp::OwnedPtr::new(17, |p| {
-            assert_eq!(p, 17);
-            RELEASES.fetch_add(1, SeqCst);
-        })
-    };
+    use crate::gamecpp::game_actions_cpp_host::{with_fields, GameAction};
     let actions = Actions::new();
     let mut host = Record::default();
-    actions.post_owned(owned());
+    let save = || GameAction::new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME);
+    let canceled = save();
+    let canceled_id = canceled.handle();
+    actions.post_owned(canceled);
     actions.clear(&mut host, Queue::Actions);
     assert!(host.0.is_empty());
-    assert_eq!(RELEASES.load(SeqCst), 1);
-    actions.post_owned(owned());
+    assert!(with_fields(canceled_id, |_| ()).is_none());
+    let accepted = save();
+    let accepted_id = accepted.handle();
+    actions.post_owned(accepted);
     actions.process(&mut host);
     assert_eq!(actions.undo(&mut host), 0);
-    assert_eq!(RELEASES.load(SeqCst), 1);
+    assert!(with_fields(accepted_id, |_| ()).is_some());
     actions.clear(&mut host, Queue::Redo);
-    assert_eq!(RELEASES.load(SeqCst), 2);
-    assert!(host.0.contains(&(EE_SCREENS_ACTION_RUN, 17)));
+    assert!(with_fields(accepted_id, |_| ()).is_none());
+    assert!(host.0.contains(&(EE_SCREENS_ACTION_RUN, accepted_id)));
     assert!(!host.0.iter().any(|(op, _)| matches!(*op, EE_SCREENS_ACTION_REFERENCE | EE_SCREENS_ACTION_DEREFERENCE)));
 }
 

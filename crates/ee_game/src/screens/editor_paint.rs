@@ -166,7 +166,7 @@ pub(crate) mod live {
         crate::screens::editor_actions_ffi::ee_screens_sea_paint_set_area(&action.paint, l, t, r, b) != 0
     }
     fn post(action: &PaintActionOwner) {
-        crate::screens::actions_ffi::ee_screens_actions_post(action.owner.0 as _)
+        crate::screens::actions_ffi::ee_screens_actions_post(action.owner.handle())
     }
     fn bound(active: bool) {
         let (l, t, r, b) = if active {

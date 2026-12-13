@@ -10,7 +10,7 @@ use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 use ee_sim::cp::town::EeTownFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::heads::{
-    CalamityHead, ClientHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead, ServerHead,
+    CalamityHead, EnvironmentManagerHead, GameOptionsHead, GameOptionsPlayerHead, GameStateHead,
 };
 use ee_sim::world::player::Player;
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
@@ -82,16 +82,6 @@ pub fn state_mut<'a>(st: P) -> &'a mut ee_sim::records::EeGameStateFields {
     at_head_mut(st, core::mem::offset_of!(GameStateHead, fields))
 }
 
-/// An `EEServer`'s plain tail (`EeServerFields`).
-pub fn server_mut<'a>(server: P) -> &'a mut ee_sim::records::EeServerFields {
-    at_head_mut(server, core::mem::offset_of!(ServerHead, fields))
-}
-
-/// An `EEClient`'s plain tail (`EeClientFields`).
-pub fn client_mut<'a>(client: P) -> &'a mut ee_sim::records::EeClientFields {
-    at_head_mut(client, core::mem::offset_of!(ClientHead, fields))
-}
-
 /// Game options' plain members (`EeAppOptionsFields`).
 pub fn opt_mut<'a>(opt: P) -> &'a mut EeAppOptionsFields {
     at_head_mut(opt, core::mem::offset_of!(GameOptionsHead, fields))
@@ -152,16 +142,6 @@ pub fn env_fields(m: P) -> *mut ee_sim::records::EeEnvironmentFields {
 /// The game state's plain members (`EeGameStateFields`, after `TSLockable`).
 pub fn state_fields(st: P) -> *mut ee_sim::records::EeGameStateFields {
     at_head(st, core::mem::offset_of!(GameStateHead, fields))
-}
-
-/// An `EEServer`'s plain tail (`EeServerFields`, after `NESynchronousServer`).
-pub fn server_fields(server: P) -> *mut ee_sim::records::EeServerFields {
-    at_head(server, core::mem::offset_of!(ServerHead, fields))
-}
-
-/// An `EEClient`'s plain tail (`EeClientFields`, after `NESynchronousClient`).
-pub fn client_fields(client: P) -> *mut ee_sim::records::EeClientFields {
-    at_head(client, core::mem::offset_of!(ClientHead, fields))
 }
 
 /// Game options' plain members (`EeAppOptionsFields`, the first base of `EEGameOptions`).

@@ -68,7 +68,7 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
         // the actions' and events' references (UReferenceCounter's: Rust's)
         #[cfg(not(test))]
         REFERENCE => {
-            crate::screens::obj_direct::ref_reference(p);
+            crate::gamecpp::game_actions_cpp_host::retain(p);
             0
         }
         #[cfg(not(test))]
@@ -78,7 +78,7 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
         }
         #[cfg(not(test))]
         DEREFERENCE | EE_SCREENS_SEAX_DEREFERENCE_ACTION => {
-            crate::screens::obj_direct::ref_release(p);
+            crate::gamecpp::game_actions_cpp_host::release(p);
             0
         }
         IN_EDITOR => crate::screens::ui_objects::in_scenario_editor() as isize,

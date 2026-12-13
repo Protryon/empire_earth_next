@@ -105,8 +105,8 @@ fn effect_key(
     (bits, fields)
 }
 
-fn at<H: SeplHost + ?Sized, F>(h: &mut H, model: SharedEditorModel, entry: Entry) -> Fx<'_, H, F> {
-    Fx { h, model, effect: entry.unwrap_or(0), fields: core::ptr::null_mut() }
+fn at<H: SeplHost + ?Sized, F: Default>(h: &mut H, model: SharedEditorModel, entry: Entry) -> Fx<'_, H, F> {
+    Fx { h, model, effect: entry.unwrap_or(0), fields: F::default() }
 }
 
 /// `Load`'s first lines: the trigger tab's text box shown, its name and text boxes set to the entry's.
@@ -161,11 +161,9 @@ impl ConditionScreen {
         // back, as the original wrote through its pointer (`write_back_numbers`)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
         let before = id.and_then(|id| ee_sim::scenario::store::with_condition(id, |c| c.mFields)).unwrap_or_default();
-        let mut local = before;
-        let r = {
-            let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: &mut local };
-            f(&mut c)
-        };
+        let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
+        let r = f(&mut c);
+        let local = c.fields;
         if let Some(id) = id {
             ee_sim::scenario::store::with_condition_mut(id, |c| {
                 write_back_numbers(&mut c.mFields, before, local, std::convert::identity)
@@ -212,10 +210,10 @@ impl ConditionScreen {
                 // the original reads a missing condition: nothing here
                 let Some(e) = self.entry(h, sel) else { return };
                 self.with_cx(h, Some(e), |c| {
-                    if c.e().mType != C_ALWAYS_TRUE as u32 {
+                    if c.fields.mType != C_ALWAYS_TRUE as u32 {
                         store_texts(c);
                         self.types.call(c, self.ty.load(Ordering::Relaxed), EE_SCREENS_SEET_STORE);
-                        c.e().mType = self.ty.load(Ordering::Relaxed) as u32;
+                        c.fields.mType = self.ty.load(Ordering::Relaxed) as u32;
                     }
                 });
             }
@@ -246,7 +244,7 @@ impl ConditionScreen {
         let Some(e) = self.entry(h, sel) else { return };
         let entry_ty = self.with_cx(h, Some(e), |c| {
             show_texts(c);
-            c.e().mType
+            c.fields.mType
         });
         if self.ty.load(Ordering::Relaxed) != entry_ty as u32 {
             self.type_call(h, EE_SCREENS_SEET_HIDE, None);
@@ -320,11 +318,9 @@ impl EffectScreen {
         // written back (the Switch Trigger type's Change Action sets `mTrigger` / `mTriggerState` here)
         let id = entry.and_then(|e| ee_sim::ids::ScenarioElementId::from_raw(e as u64));
         let before = id.and_then(|id| ee_sim::scenario::store::with_effect(id, |ef| ef.mFields)).unwrap_or_default();
-        let mut local = before;
-        let r = {
-            let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: &mut local };
-            f(&mut c)
-        };
+        let mut c = Fx { h, model: self.types.model.clone(), effect: entry.unwrap_or(0), fields: before };
+        let r = f(&mut c);
+        let local = c.fields;
         if let Some(id) = id {
             ee_sim::scenario::store::with_effect_mut(id, |ef| {
                 write_back_numbers(&mut ef.mFields, before, local, effect_key)
@@ -375,7 +371,7 @@ impl EffectScreen {
                 self.with_fx(h, Some(e), |c| {
                     store_texts(c);
                     self.types.call(c, self.ty.load(Ordering::Relaxed), EE_SCREENS_SEET_STORE);
-                    c.e().mType = self.ty.load(Ordering::Relaxed) as u32;
+                    c.fields.mType = self.ty.load(Ordering::Relaxed) as u32;
                 });
             }
             EE_SCREENS_SESC_LOAD => self.load(h, sel),
@@ -419,7 +415,7 @@ impl EffectScreen {
         let Some(e) = self.entry(h, sel) else { return };
         let entry_ty = self.with_fx(h, Some(e), |c| {
             show_texts(c);
-            c.e().mType
+            c.fields.mType
         });
         self.type_call(h, EE_SCREENS_SEET_HIDE, None);
         self.ty.store(entry_ty as u32, Ordering::Relaxed);

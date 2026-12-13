@@ -67,9 +67,9 @@ fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
     let mut r = EeScreensGaFields::zeroed(EE_SCREENS_GA_MOUSE_CLICK);
     let mut h = script(|_, _, _, _| 0);
     Ga::new(&mut r, &mut h).select_at_mouse(1);
-    assert!(r.mMessage.is_null());
+    assert!(r.mMessage.is_none());
     Ga::new(&mut r, &mut h).select_at_mouse(0);
-    assert_eq!(r.mMessage as usize, 0x1010);
+    assert_eq!(r.mMessage.unwrap().get(), 0x1010);
     assert!(h.log.iter().any(|l| l.starts_with("record 0x4b []")));
     assert!(h.log.last().unwrap().starts_with(&format!("{EE_SCREENS_GA_OP_POST} ")));
 }
@@ -237,12 +237,12 @@ fn the_editor_clicks_and_lassos_apply_their_message_and_the_trigger_tabs_refresh
         assert!(h.calls.is_empty(), "kind {kind}");
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind}");
         // a message: applied once, dropped, then the refresh
-        r.mMessage = 0x4400 as *mut core::ffi::c_void;
+        r.mMessage = core::num::NonZeroUsize::new(0x4400);
         let mut h = editor_script();
         Ga::new(&mut r, &mut h).run();
         let want = if click { GaEditorCall::Click(0x4400) } else { GaEditorCall::Lasso(0x4400) };
         assert_eq!(h.calls, vec![want], "kind {kind}");
-        assert!(r.mMessage.is_null());
+        assert!(r.mMessage.is_none());
         assert_eq!(h.log, if trigger { vec![refresh.clone()] } else { vec![] }, "kind {kind}");
         // the game's click and lasso never reach the editor
         let mut h = editor_script();
@@ -275,9 +275,9 @@ fn the_editor_clicks_execute_is_the_editors_deselection() {
         Ga::new(&mut r, &mut h).click_execute(1.0, 2.0, true, 1, rotating, 0.5, false);
         assert_eq!(h.calls, vec![GaEditorCall::ClickExecute { rotating }]);
         if rotating {
-            assert!(r.mMessage.is_null() && h.log.is_empty());
+            assert!(r.mMessage.is_none() && h.log.is_empty());
         } else {
-            assert_eq!(r.mMessage as usize, 0x765);
+            assert_eq!(r.mMessage.unwrap().get(), 0x765);
             assert_eq!(h.log, vec![format!("{EE_SCREENS_GA_OP_POST} 0x0 [0, 0]")]);
         }
     }
@@ -339,21 +339,17 @@ fn the_editor_undo_and_redo_run_the_lists_and_free_nothing() {
 }
 
 #[test]
-fn ambient_area_uses_the_paint_record_after_the_action_header() {
-    use super::actions::{ga_fields, RustAction};
+fn ambient_area_uses_the_registered_paint_record() {
     use super::editor_actions::{PaintRef, SePaintKind};
+    use crate::gamecpp::game_actions_cpp_host::{ga_new_with, release, with_fields};
 
     let paint = PaintRef::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
-    let mut action =
-        RustAction { action: Default::default(), fields: EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_PAINT) };
-    action.fields.mPaint = Some(paint.clone());
-    let owner = core::ptr::from_mut(&mut action) as usize;
-    assert_ne!(ga_fields(owner) as usize, owner);
-    assert_eq!(ga_fields(owner), core::ptr::from_mut(&mut action.fields));
-
+    let owner = ga_new_with(EE_SCREENS_GA_EDITOR_PAINT, |fields| fields.mPaint = Some(paint.clone()));
     let mut host = editor_script();
     host.queued = 1;
     let area = [0, 127, 127, 0];
-    assert!(Ga::new(&mut action.fields, &mut host).paint_set_area(area));
+    assert_eq!(with_fields(owner, |fields| Ga::new(fields, &mut host).paint_set_area(area)), Some(true));
     assert_eq!(host.calls, vec![GaEditorCall::PaintSetArea(paint, area)]);
+    release(owner);
+    assert!(with_fields(owner, |_| ()).is_none());
 }

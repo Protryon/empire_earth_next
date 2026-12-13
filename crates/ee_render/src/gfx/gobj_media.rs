@@ -28,7 +28,6 @@ const PARTS: usize = EE_DATA_GRAPHIC_STATES;
 pub struct GraphicMedia<'a> {
     pub fields: &'a EeDataGraphicObjectFields,
     pub tags: &'a mut Option<Box<EeGfxGraphicTags>>,
-    pub tag_points: &'a mut [*mut c_void; PARTS],
     pub default_point: &'a mut Ge3DPoint,
     pub top_point: &'a mut Ge3DPoint,
     pub bar: &'a mut Ge3DPoint,
@@ -44,7 +43,7 @@ pub struct GraphicMedia<'a> {
     pub texture: &'a mut Option<AnimatedTextureId>,
     pub shadow_model: &'a mut Option<ModelHandle>,
     pub shadow_texture: &'a mut Option<AnimatedTextureId>,
-    pub sounds: [&'a [*mut c_void; PARTS]; 2],
+    pub sounds: [&'a [usize; PARTS]; 2],
 }
 
 impl GraphicMedia<'_> {
@@ -52,8 +51,8 @@ impl GraphicMedia<'_> {
         for part in 0..PARTS {
             for sounds in self.sounds {
                 let sound = sounds[part];
-                if !sound.is_null() {
-                    visit(sound as usize);
+                if sound != 0 {
+                    visit(sound);
                 }
             }
         }
@@ -278,7 +277,6 @@ pub fn ee_gfx_gobj_load(obj: &mut GraphicMedia<'_>, sink: &mut impl PartSink, lo
             *obj.default_point = out.default_point;
             *obj.top_point = out.top;
             *obj.bar = out.bar;
-            obj.tag_points[part] = tags.weapon_ptr(part).cast();
         }
     }
     obj.visit_sounds(host.sound_load);
@@ -303,7 +301,6 @@ pub fn ee_gfx_gobj_unload(obj: &mut GraphicMedia<'_>, host: &EeGfxGobjHost) {
         if let Some(tags) = obj.tags.as_mut() {
             tags.clear_weapon(&CacheModels(cache()), i);
         }
-        obj.tag_points[i] = std::ptr::null_mut();
         if let Some(model) = obj.models[i].take() {
             cache().dereference(model);
         }

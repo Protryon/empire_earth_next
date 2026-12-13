@@ -1504,6 +1504,10 @@ pub fn players_digest(out: &mut Vec<String>) {
             });
         let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
         let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
+        let (upgrades, points) = ee_sim::units::player_objects::with_player_civ(q as u64, |_, civ| {
+            (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints)
+        })
+        .unwrap_or_default();
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
             ht(O::PlayerName, q, 0),
@@ -1514,8 +1518,8 @@ pub fn players_digest(out: &mut Vec<String>) {
             end_epoch,
             caps.join(","),
             (gc::map::shared_los(q) as i64),
-            crate::civilization::fields(ee_sim::units::player_objects::civilization_of(q as u64) as usize).mPurchasedUpgrades.mCount as u64,
-            format_g(crate::civilization::fields(ee_sim::units::player_objects::civilization_of(q as u64) as usize).mAvailablePoints as f64)
+            upgrades,
+            format_g(points as f64)
         );
         if p > 0 {
             line += &format!(
@@ -1896,18 +1900,111 @@ pub fn object_digest(out: &mut Vec<String>) {
     });
 }
 
+/// The condition has trailing alignment padding. Emit only the sixteen numeric fields and six flags.
+fn condition_numbers(f: &EeScenarioConditionFields) -> String {
+    let words = [
+        f.mType,
+        f.mOperator,
+        f.mDifficulty,
+        f.mDiplomacy,
+        f.mAttribute,
+        f.mOtherAttribute,
+        f.mTechnology as u32,
+        f.mAmount,
+        f.mObjectIndex,
+        f.mPlayer,
+        f.mOtherPlayer,
+        f.mMinTime,
+        f.mMaxTime,
+        f.mHour,
+        f.mTrigger,
+        f.mID,
+    ];
+    let flags = [
+        f.mIsTriggerOn,
+        f.mHasTriggerFired,
+        f.mUsesDifficulty,
+        f.mUsesElapsedTime,
+        f.mUsesHour,
+        f.mUsesPlayerAttribute,
+    ];
+    let mut text = word_list(&words);
+    text.push_str(" b");
+    for flag in flags {
+        text.push(if flag { '1' } else { '0' });
+    }
+    text
+}
+
+/// The effect digest includes twelve flags, packed four per little-endian word.
+fn effect_numbers(f: &EeScenarioEffectFields) -> String {
+    let [flags0, flags1, flags2] = [
+        [f.mIsOn, f.mUsesTargetArea, f.mIsAttack, f.mUsesFavorites],
+        [f.mIsAddTarget, f.mB18D, f.mIsClearText, f.mUsesLocationArea],
+        [f.mUsesPercent, f.mIsAddTechnology, f.mUsesPlaceArea, f.mB193],
+    ]
+    .map(|group| u32::from_le_bytes(group.map(u8::from)));
+    word_list(&[
+        f.mPlayerAttribute,
+        f.mDiplomacy,
+        f.mULD0,
+        f.mMessagePlayer,
+        f.mNewOwner,
+        f.mPlayer,
+        f.mDiplomacyPlayer,
+        f.mAIAction,
+        f.mAIAttribute,
+        f.mAIToggle,
+        f.mMediaAction,
+        f.mULF4,
+        f.mPlayerAction,
+        f.mTriggerState,
+        f.mType,
+        f.mObjectAction,
+        f.mAttributeMode,
+        f.mTechnology as u32,
+        f.mFloatValue.to_bits(),
+        f.mIntValue1 as u32,
+        f.mIntValue2 as u32,
+        f.mAttributePlayer as u32,
+        f.mTargetArea,
+        f.mTargetObject,
+        f.mPlacedEffect,
+        f.mPlaceArea,
+        f.mPlaceObject,
+        f.mDaylightHour,
+        f.mCycleTime,
+        f.mGameAction,
+        f.mDuration,
+        f.mTextObject,
+        f.mAttribute,
+        f.mAttributeAmount,
+        f.mAttributeUnitType,
+        f.mAttributeUnit,
+        f.mObject,
+        f.mStance,
+        f.mTaskAction,
+        f.mTaskArea,
+        f.mTaskObject,
+        f.mCivPoints,
+        f.mPlayerAttributeMode,
+        f.mPlayerAttributeAmount,
+        f.mLocationArea,
+        f.mLocationObject,
+        f.mTrigger,
+        f.mID,
+        flags0,
+        flags1,
+        flags2,
+    ])
+}
+
 /// Every condition: its numbers (EeScenarioConditionFields' words, then its six flags) and texts.
 pub fn condition_state(out: &mut Vec<String>) {
     for (i, &c) in sm_list(L_CONDITIONS).iter().enumerate() {
         let f = with_condition_fields(c, |f| *f);
-        let words = std::mem::offset_of!(EeScenarioConditionFields, mIsTriggerOn);
-        let bytes = super::combat_sweep::bytes(&f);
         let mut s = format!("  condition {} '{}' n", num(i as u32), ht(O::ConditionName, c, 0));
-        s += &word_list(&bytes[..words]);
-        s += " b";
-        for &b in &bytes[words..words + 6] {
-            s += if b != 0 { "1" } else { "0" };
-        }
+        s += &condition_numbers(&f);
         s += &format!(" text '{}' chat '{}'", ht(O::ConditionText, c, 0), ht(O::ConditionChatText, c, 0));
         out.push(s);
     }
@@ -1917,9 +2014,8 @@ pub fn condition_state(out: &mut Vec<String>) {
 pub fn effect_state(out: &mut Vec<String>) {
     for (i, &e) in sm_list(L_EFFECTS).iter().enumerate() {
         let f = with_effect_fields(e, |f| *f);
-        let bytes = super::combat_sweep::bytes(&f);
         let mut s = format!("  effect {} '{}' n", num(i as u32), ht(O::EffectName, e, 0));
-        s += &word_list(bytes);
+        s += &effect_numbers(&f);
         s += &format!(
             " new '{}' msg '{}' file '{}' desc '{}' text '{}' objects",
             ht(O::EffectNewName, e, 0),
@@ -1935,9 +2031,9 @@ pub fn effect_state(out: &mut Vec<String>) {
     }
 }
 
-/// " %lx" per whole 32-bit word of `bytes`.
-pub fn word_list(bytes: &[u8]) -> String {
-    bytes.as_chunks::<4>().0.iter().map(|w| format!(" {:x}", u32::from_le_bytes(*w))).collect()
+/// " %lx" per 32-bit word.
+fn word_list(words: &[u32]) -> String {
+    words.iter().map(|word| format!(" {word:x}")).collect()
 }
 
 /// The first `limit` bytes of `text`, cut back to a whole UTF-8 character.
@@ -1964,6 +2060,33 @@ fn append_export_lines(out: &mut Vec<String>, text: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scenario_numbers_preserve_signed_words_float_bits_and_flag_packing() {
+        let c = EeScenarioConditionFields {
+            mTechnology: -1,
+            mID: 42,
+            mIsTriggerOn: true,
+            mUsesPlayerAttribute: true,
+            ..Default::default()
+        };
+        assert_eq!(condition_numbers(&c), " 0 0 0 0 0 0 ffffffff 0 0 0 0 0 0 0 0 2a b100001");
+        let e = EeScenarioEffectFields {
+            mFloatValue: -0.0,
+            mIntValue1: -2,
+            mID: 42,
+            mIsOn: true,
+            mUsesFavorites: true,
+            mB18D: true,
+            mB193: true,
+            ..Default::default()
+        };
+        let text = effect_numbers(&e);
+        let words: Vec<_> = text.split_whitespace().collect();
+        assert_eq!(words.len(), 51);
+        assert_eq!(&words[18..20], ["80000000", "fffffffe"]);
+        assert_eq!(&words[47..], ["2a", "1000001", "100", "1000000"]);
+    }
 
     #[test]
     fn export_lines_preserve_fgets_boundaries_and_c_string_termination() {
@@ -2038,7 +2161,7 @@ mod tests {
         assert_eq!(f6(1.5), "1.500000");
         assert_eq!(strip_class("class UIButton".into()), "UIButton");
         assert_eq!(strip_class("UIButton".into()), "UIButton");
-        assert_eq!(word_list(&[1, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 9]), " 1 ffffffff");
+        assert_eq!(word_list(&[1, u32::MAX]), " 1 ffffffff");
     }
 
     #[test]

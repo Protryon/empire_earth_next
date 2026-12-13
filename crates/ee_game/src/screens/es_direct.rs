@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::fs::cppfile::CppFile;
-use ee_base::ustring::{EeUStringObj, EeUWideString, EeUWideStringObj};
+use ee_base::ustring::{EeUWideString, EeUWideStringObj};
 use ee_won_lobby::records::EeWonNetInfoFields;
 
 use crate::gamecpp::global_objects as gobj;
@@ -279,7 +279,7 @@ pub fn uh_current_form_is(id: u32) -> bool {
 
 /// `gUserInterface->PostAction(action)`.
 pub fn post_action(action: usize) {
-    crate::screens::actions_ffi::ee_screens_actions_post(action as *mut c_void)
+    crate::screens::actions_ffi::ee_screens_actions_post(action)
 }
 
 /// `gUserInterface->ResizeGameScreen(EEMenuWidth(), EEMenuHeight(), true, false)`.
@@ -546,29 +546,23 @@ pub fn post_enter_scenario_editor() -> i32 {
 
 // ---- the lobby options' strings (UWideString handles: str_direct's record calls)
 
+use crate::gamecpp::wstr;
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::str_direct;
 
 /// `gWorld.mLobbyOptions.mMapType = EEShimText(text)`.
 pub fn tp_le_map_type(text: EeScreensShimText) {
-    let w = str_direct::wide_at((records::lobby_options_ptr() + gobj::OPT_MAP_TYPE) as *const c_void);
-    str_direct::assign_shim_text(w, text);
-}
-
-/// A slot's name (`GOP(p)->mName`).
-fn slot_name(p: usize) -> *mut ee_base::ustring::EeUWideString {
-    let o = records::lobby_options_ptr();
-    str_direct::wide_at((p + gobj::opt_slot_name(o, 0) - gobj::opt_slot(o, 0)) as *const c_void)
+    str_direct::assign_wide_text(records::lobby_options_ptr() + gobj::OPT_MAP_TYPE, text);
 }
 
 /// `GOP(p)->mName = EEShimText(name)`.
 pub fn lp_set_name(p: usize, name: EeScreensShimText) {
-    str_direct::assign_shim_text(slot_name(p), name);
+    str_direct::assign_wide_text(gobj::opt_player_name(p), name);
 }
 
 /// `EEShimOut(out, GOP(p)->mName)`.
 pub fn lp_name(p: usize, out: EeScreensShimOut) {
-    str_direct::out_wide(out, slot_name(p));
+    out.0.extend(wstr::bytes(gobj::opt_player_name(p)));
 }
 
 /// `gWorld.GetLobbyOptions().mPlayers[slot].mName = EEShimText(name)`.
@@ -583,8 +577,7 @@ pub fn options_player(options: usize, index: u32) -> usize {
 
 /// `gGamePreferences.mSettings.mLastQuickSave = EEShimText(name)`.
 pub fn settings_set_last_quick_save(name: EeScreensShimText) {
-    let w = str_direct::wide_at((gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_LAST_QUICK_SAVE) as *const c_void);
-    str_direct::assign_shim_text(w, name);
+    str_direct::assign_wide_text(settings_member(gobj::SET_LAST_QUICK_SAVE), name);
 }
 
 // ---- the scratch slots of plain values (pointers and numbers: their zeros are their value)
@@ -806,8 +799,7 @@ pub fn gv_grab_scroll_speed() -> f32 {
 
 /// `EEShimOut(out, gGamePreferences.GetSettings().mRasterizerName)` (a UString).
 pub fn gt_rasterizer_name(out: EeScreensShimOut) {
-    let s = str_direct::ustring_at((gobj::prefs() + gobj::PREFS_SETTINGS + gobj::SET_RASTERIZER_NAME) as *const c_void);
-    str_direct::out_ustring(out, s);
+    out.0.extend(wstr::narrow::bytes(settings_member(gobj::SET_RASTERIZER_NAME)));
 }
 
 /// `EEShimOut(out, UWideString(gGamePreferences.GetSettings().mAudioDevice))`.
@@ -852,11 +844,8 @@ pub fn gv_scenario_game() -> bool {
 
 /// `gWorld.mGameOptions.mCampaignName.GetLength() > 0 && gWorld.mGameOptions.mCampaignChecksum > 0`.
 pub fn uh_is_campaign() -> bool {
-    let name = str_direct::wide_at(
-        (records::world_options_ptr(records::g_world()) + gobj::OPT_CAMPAIGN_NAME) as *const c_void,
-    );
-    let name = crate::screens::hud_direct::CppWide { rec: name };
-    name.length() > 0 && records::world_options_mut(records::g_world()).mCampaignChecksum > 0
+    wstr::len(records::world_options_ptr(records::g_world()) + gobj::OPT_CAMPAIGN_NAME) > 0
+        && records::world_options_mut(records::g_world()).mCampaignChecksum > 0
 }
 
 /// `gWorld.mScenarioManager != NULL`.
@@ -933,28 +922,20 @@ pub fn sc_dsu_first_selected() -> bool {
 // ---- the settings' and the globals' strings set from a text
 
 /// `ustring = UString(text)` (the temporary made, assigned, freed).
-fn assign_ustring_from_shim(s: *mut ee_base::ustring::EeUString, text: EeScreensShimText) {
+fn assign_ustring_from_shim(s: usize, text: EeScreensShimText) {
     let mut temp = ee_base::ustring::EeUString::from_bytes(text.bytes());
-    if let Some(dst) = (EeUStringObj { rec: s }).as_record_mut() {
-        dst.assign_from(&temp);
-    }
+    wstr::narrow::assign_record(s, &temp);
     temp.free_buffer();
-}
-
-/// A settings member's UString record.
-fn settings_ustring(offset: usize) -> *mut ee_base::ustring::EeUString {
-    str_direct::ustring_at((gobj::prefs() + gobj::PREFS_SETTINGS + offset) as *const c_void)
 }
 
 /// `gPlayerName = EEShimText(text)`.
 pub fn tp_player(text: EeScreensShimText) {
-    str_direct::assign_shim_text(str_direct::wide_at(gobj::gPlayerName.0 as *const c_void), text);
+    str_direct::assign_wide_text(gobj::gPlayerName.0 as usize, text);
 }
 
 /// `gGamePreferences.GetSettings().mRasterizerName = std::string(text).c_str()`.
 pub fn tp_rasterizer_setting(text: EeScreensShimText) {
-    let rec = settings_ustring(gobj::SET_RASTERIZER_NAME);
-    EeUStringObj { rec }.assign_bytes(text.bytes());
+    wstr::narrow::assign(settings_member(gobj::SET_RASTERIZER_NAME), text.bytes());
 }
 
 /// `snprintf(settings.mAudioDevice, sizeof, "%s", text)`: the text cut to 127 bytes and terminated.
@@ -971,12 +952,12 @@ pub fn tp_audio_device(text: EeScreensShimText) {
 
 /// `gGamePreferences.mSettings.SetLoadSavedGameName(EEShimString(text))`: `mLastGameFile = UString(text)`.
 pub fn tp_load_saved_name(text: EeScreensShimText) {
-    assign_ustring_from_shim(settings_ustring(gobj::SET_LAST_GAME_FILE), text);
+    assign_ustring_from_shim(settings_member(gobj::SET_LAST_GAME_FILE), text);
 }
 
 /// `SetLoadScenarioName(EEShimString(text))`: `mLastScenarioFile = UString(text)`.
 pub fn tp_load_scenario_name(text: EeScreensShimText) {
-    assign_ustring_from_shim(settings_ustring(gobj::SET_LAST_SCENARIO_FILE), text);
+    assign_ustring_from_shim(settings_member(gobj::SET_LAST_SCENARIO_FILE), text);
 }
 
 pub fn rc_save_send() {
@@ -1006,7 +987,7 @@ pub fn sc_hk_update_selection() {
 
 /// `EEShimOut(out, UWideString(GOPT(options)->mMapType))` (the copy's text is the string's).
 pub fn gt_map_type(options: usize, out: EeScreensShimOut) {
-    str_direct::out_wide(out, str_direct::wide_at((options + gobj::OPT_MAP_TYPE) as *const c_void));
+    out.0.extend(wstr::bytes(options + gobj::OPT_MAP_TYPE));
 }
 
 // ---- the display devices (LLE/UI round 11: the list is Rust's, gamecpp utilities.rs `display_list`; the C++
@@ -1573,8 +1554,8 @@ pub fn tp_ui_manager() -> usize {
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
 fn pgs_campaign_is(name: *mut c_void) -> bool {
-    let global = EeUWideStringObj { rec: str_direct::g_wide(name) };
-    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global.bytes()) == 0
+    let global = wstr::bytes(name as usize);
+    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), &global) == 0
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.
@@ -1630,24 +1611,26 @@ pub fn rc_le_disconnect() {
 }
 
 /// The game settings' member at `offset` (`gGamePreferences.mSettings`).
-fn settings_member(offset: usize) -> *const c_void {
-    (gobj::prefs() + gobj::PREFS_SETTINGS + offset) as *const c_void
+fn settings_member(offset: usize) -> usize {
+    gobj::prefs() + gobj::PREFS_SETTINGS + offset
 }
 
 /// `EEShimOut(out, gGamePreferences.mSettings.mLastAutoSave)`.
 pub fn last_auto_save(o: EeScreensShimOut) {
-    str_direct::out_wide(o, str_direct::wide_at(settings_member(gobj::SET_LAST_AUTO_SAVE)));
+    o.0.extend(wstr::bytes(settings_member(gobj::SET_LAST_AUTO_SAVE)));
 }
 
 /// `EEShimOut(out, gGamePreferences.mSettings.mLastQuickSave)`.
 pub fn last_quick_save(o: EeScreensShimOut) {
-    str_direct::out_wide(o, str_direct::wide_at(settings_member(gobj::SET_LAST_QUICK_SAVE)));
+    o.0.extend(wstr::bytes(settings_member(gobj::SET_LAST_QUICK_SAVE)));
 }
 
 /// `spec->SetDirectory(gGamePreferences.GetSettings().mInstalledFromDirectory)`.
 pub fn tt_spec_installed_directory(spec: usize) {
-    let rec = str_direct::ustring_at(settings_member(gobj::SET_INSTALLED_DIRECTORY));
-    CppFile(spec as *mut _).as_file_mut().as_spec_mut().directory.assign(&EeUStringObj { rec });
+    wstr::narrow::copy_to(
+        settings_member(gobj::SET_INSTALLED_DIRECTORY),
+        &mut CppFile(spec as *mut _).as_file_mut().as_spec_mut().directory,
+    );
 }
 
 /// `EEScreensMedia::Prefix(EEUISCIFormManager::Get()->mMediaStrings)` (the same shim as the UI helpers').
@@ -1661,8 +1644,7 @@ pub fn intro_prefix_media() {
 
 /// Borrow the map type only during the lookup, without exposing the options record's text pointer.
 fn with_map_type<R>(options: usize, read: impl FnOnce(&[u8]) -> R) -> R {
-    let rec = str_direct::wide_at((options + gobj::OPT_MAP_TYPE) as *const c_void);
-    read(EeUWideStringObj { rec }.bytes())
+    read(&wstr::bytes(options + gobj::OPT_MAP_TYPE))
 }
 
 /// `EERMFindGenerator(GOPT(options)->GetMapType(), *line)`.
@@ -1729,10 +1711,7 @@ fn name_from_file(target: &gobj::EeRef, spec: usize) {
     let file = CppFile(spec as *mut _);
     let Some(name) = file.as_file().as_spec().file.as_record() else { return };
     let mut sub = name.indexed_substring(0, name.length.wrapping_sub(5));
-    let rec = str_direct::ustring_at(target.0 as *const c_void);
-    if let Some(dst) = (EeUStringObj { rec }).as_record_mut() {
-        dst.assign_from(&sub);
-    }
+    wstr::narrow::assign_record(target.0 as usize, &sub);
     sub.free_buffer();
 }
 

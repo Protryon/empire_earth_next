@@ -96,19 +96,19 @@ fn snapshot_cell(
     }
 }
 
-fn snapshot_record(map: &EeAppMiniMap, pixels: Option<&[u16]>, pitch: usize) -> Payload {
+fn snapshot_record(map: &EeAppMiniMap) -> Payload {
     let mut r = Payload::default();
     for idx in 0..0x1000 {
-        let pixel = pixels.map_or(0, |p| p[pitch * (idx & 0x3f) + (idx >> 6)]);
+        let pixel = map.cell_pixels[idx];
         snapshot_cell(&mut r, idx as u32, map.counts[idx], pixel, &map.dots[idx], &map.units[idx]);
     }
     r
 }
 
-/// MMSN: the 4096 cells in column order, with zero pixels when no surface is locked.
-pub fn ee_app_capture_minimap_snapshot(map: &EeAppMiniMap, pixels: Option<&[u16]>, pitch: usize) {
+/// MMSN: the 4096 cells in the same column order as the minimap cells.
+pub fn ee_app_capture_minimap_snapshot(map: &EeAppMiniMap) {
     if capture::ee_app_capture_active() {
-        capture::commit(tag(b"MMSN"), &snapshot_record(map, pixels, pitch).0);
+        capture::commit(tag(b"MMSN"), &snapshot_record(map).0);
     }
 }
 
@@ -156,18 +156,16 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_cells_follow_column_order_with_or_without_the_locked_surface() {
+    fn snapshot_cells_follow_column_order_and_preserve_unexplored_fog() {
         let mut map = EeAppMiniMap::default();
         map.counts[1] = 3;
-        let mut pixels = vec![0_u16; 68 * 64];
-        pixels[68] = 0x1234;
-        pixels[1] = 0x5678;
-        let r = snapshot_record(&map, Some(&pixels), 68);
+        map.cell_pixels[1] = 0x1234;
+        map.cell_pixels[64] = 0x5678;
+        let r = snapshot_record(&map);
         assert_eq!(r.0.len(), 4096 * 4);
         assert_eq!(&r.0[4..8], &[3, 0, 0x34, 0x12]);
         assert_eq!(&r.0[256..260], &[0, 0, 0x78, 0x56]);
-        let r = snapshot_record(&map, None, 0);
-        assert_eq!(&r.0[4..8], &[3, 0, 0, 0]);
+        assert_eq!(&r.0[0..4], &[0, 0, 0, 0xf0]);
     }
 
     #[test]

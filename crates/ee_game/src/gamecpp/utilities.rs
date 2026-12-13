@@ -226,8 +226,7 @@ pub fn ee_gamecpp_enumerate_display_devices() {
         let mut screens = Vec::new();
         for j in 0..super::rast::rast_of(rasterizer, 0).screen_count() as i64 {
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
-            let dx7 = super::rast::screen_dx7(on_screen.screen_object());
-            let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(dx7);
+            let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(on_screen);
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
             let (r, mut memory) = on_screen.total_video_memory();
             let known = r == 0;
@@ -273,15 +272,21 @@ pub fn ee_gamecpp_play_animation_sound(
     }
     let anim = animation as usize;
     let sm = super::globals::get!(gSoundManager) as usize;
-    // SAFETY: live `EEGraphicObject*`
-    let go_ref = super::records::at_head_mut::<crate::preload_media::EeGameGraphicObject>(go, 0);
+    let Some(Some([(first, first_frame), (second, second_frame)])) = crate::preload_media::with_graphic(go, |record| {
+        Some([
+            (*record.mSounds1.get(anim)?, record.fields.mSound1Frames[anim]),
+            (record.mSounds2[anim], record.fields.mSound2Frames[anim]),
+        ])
+    }) else {
+        return result as *mut c_void;
+    };
     if start {
-        let sound = if frame == go_ref.fields.mSound1Frames[anim] {
-            go_ref.mSounds1[anim] as P
-        } else if frame != go_ref.fields.mSound2Frames[anim] {
+        let sound = if frame == first_frame {
+            first
+        } else if frame != second_frame {
             return result as *mut c_void;
         } else {
-            go_ref.mSounds2[anim] as P
+            second
         };
         if sound == 0 {
             return result as *mut c_void;
@@ -310,9 +315,9 @@ pub fn ee_gamecpp_play_animation_sound(
         }
     } else if node != 0 {
         let sample = ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, node) as i64;
-        let mut sound = go_ref.mSounds1[anim] as P;
+        let mut sound = first;
         if sound == 0 || sample != super::app_direct::sound_sample(sound) {
-            sound = go_ref.mSounds2[anim] as P;
+            sound = second;
             if sound == 0 || sample != super::app_direct::sound_sample(sound) {
                 sound = 0;
             }
@@ -460,7 +465,7 @@ pub fn ee_gamecpp_exit_game() {
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
             let action = super::app_direct::remove_player_action(0xfe, true);
             super::post_action(action);
-            super::release_counted(action);
+            super::game_actions_cpp_host::release(action);
         }
     }
 }

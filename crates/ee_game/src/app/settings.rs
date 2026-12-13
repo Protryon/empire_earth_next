@@ -441,66 +441,56 @@ fn setting_rows() -> Vec<Row> {
     ]
 }
 
-/// The records a row's member lives in (the settings' or their defaults').
-#[derive(Clone, Copy)]
+/// Detached scalar members. Config and string callbacks may re-enter the
+/// preferences host, so row iteration must never hold a live settings borrow.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Records {
-    pub settings: *mut EeAppSettingsFields,
-    pub options: *mut EeAppOptionsFields,
+    pub settings: EeAppSettingsFields,
+    pub options: EeAppOptionsFields,
 }
 
 impl Records {
-    fn as_ref<'a>(self) -> (&'a EeAppSettingsFields, &'a EeAppOptionsFields) {
-        // SAFETY: the records are live for the call (the callers' contract)
-        unsafe { (&*self.settings, &*self.options) }
-    }
-    fn as_mut<'a>(self) -> (&'a mut EeAppSettingsFields, &'a mut EeAppOptionsFields) {
-        // SAFETY: the records are live and uniquely writable for the call (the callers' contract)
-        unsafe { (&mut *self.settings, &mut *self.options) }
-    }
-    fn long(self, f: Field) -> i32 {
-        let (s, o) = self.as_ref();
+    fn long(&self, f: Field) -> i32 {
+        let (s, o) = (&self.settings, &self.options);
         match f {
             Field::Long(get, _) => get(s, o),
             _ => unreachable!("long field expected"),
         }
     }
-    fn set_long(self, f: Field, v: i32) {
-        let (s, o) = self.as_mut();
+    fn set_long(&mut self, f: Field, v: i32) {
+        let (s, o) = (&mut self.settings, &mut self.options);
         match f {
             Field::Long(_, set) => set(s, o, v),
             _ => unreachable!("long field expected"),
         }
     }
-    fn float(self, f: Field) -> f32 {
-        let (s, o) = self.as_ref();
+    fn float(&self, f: Field) -> f32 {
+        let (s, o) = (&self.settings, &self.options);
         match f {
             Field::Float(get, _) => get(s, o),
             _ => unreachable!("float field expected"),
         }
     }
-    fn set_float(self, f: Field, v: f32) {
-        let (s, o) = self.as_mut();
+    fn set_float(&mut self, f: Field, v: f32) {
+        let (s, o) = (&mut self.settings, &mut self.options);
         match f {
             Field::Float(_, set) => set(s, o, v),
             _ => unreachable!("float field expected"),
         }
     }
-    fn flag(self, f: Field) -> bool {
-        let (s, o) = self.as_ref();
+    fn flag(&self, f: Field) -> bool {
+        let (s, o) = (&self.settings, &self.options);
         match f {
             Field::Bool(get, _) => get(s, o),
             _ => unreachable!("bool field expected"),
         }
     }
-    fn set_flag(self, f: Field, v: bool) {
-        let (s, o) = self.as_mut();
+    fn set_flag(&mut self, f: Field, v: bool) {
+        let (s, o) = (&mut self.settings, &mut self.options);
         match f {
             Field::Bool(_, set) => set(s, o, v),
             _ => unreachable!("bool field expected"),
         }
-    }
-    fn with_chars<R>(self, f: impl FnOnce(&mut [c_char; 128]) -> R) -> R {
-        f(&mut self.as_mut().0.mAudioDevice)
     }
 }
 
@@ -545,7 +535,7 @@ fn set_chars(c: &mut [c_char; 128], text: &[u8]) {
 }
 
 /// `EEWriteSetting`: one row's member written; whether it was.
-fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, r: &Row) -> bool {
+fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &Records, r: &Row) -> bool {
     match r.kind {
         Kind::Long => cfg.set_int(r.block, r.key, to_i32(rec.long(r.field))),
         Kind::Percent => {
@@ -562,7 +552,7 @@ fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, r: &
             cfg.set_string(r.block, r.key, &v)
         }
         Kind::Chars => {
-            let v = rec.with_chars(|c| chars_text(c));
+            let v = chars_text(&rec.settings.mAudioDevice);
             cfg.set_string(r.block, r.key, &v)
         }
     }
@@ -570,7 +560,7 @@ fn write_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, r: &
 
 /// `EEReadSetting`: one row read into its member; a missing value (or one out of range) is the default's, written
 /// to the file.
-fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, defaults: Records, r: &Row) {
+fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &mut Records, defaults: &Records, r: &Row) {
     let read = match r.kind {
         Kind::Long | Kind::Percent => {
             let mut read = false;
@@ -626,9 +616,9 @@ fn read_row(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, defau
             let v = cfg.get_string(r.block, r.key);
             let text = match &v {
                 Some(t) => t.clone(),
-                None => defaults.with_chars(|c| chars_text(c)),
+                None => chars_text(&defaults.settings.mAudioDevice),
             };
-            rec.with_chars(|c| set_chars(c, &text));
+            set_chars(&mut rec.settings.mAudioDevice, &text);
             v.is_some()
         }
     };
@@ -646,14 +636,20 @@ fn rows(game_options: bool) -> Vec<Row> {
 }
 
 /// `EEReadSettings`: every row of the settings (or, `game_options`, of the last game options) read.
-pub fn read(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, defaults: Records, game_options: bool) {
+pub fn read(
+    cfg: &mut dyn Config,
+    strings: &mut dyn Strings,
+    rec: &mut Records,
+    defaults: &Records,
+    game_options: bool,
+) {
     for r in rows(game_options) {
         read_row(cfg, strings, rec, defaults, &r);
     }
 }
 
 /// `EEWriteSettings`: every row written; the first failure (`kErrorNotFound`), else 0.
-pub fn write(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: Records, game_options: bool) -> i32 {
+pub fn write(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &Records, game_options: bool) -> i32 {
     let mut result = 0;
     for r in rows(game_options) {
         let ok = write_row(cfg, strings, rec, &r);

@@ -65,14 +65,14 @@ pub unsafe fn path_dereference(path: *mut c_void) {
 
 /// `new FSPath` made in Rust: reference-counted object (`UReferenceCounter`'s kind word and count, then its Rust
 /// path); one reference. Its last `Dereference` frees it by its kind.
-pub fn path_object_new() -> *mut c_void {
+pub fn path_object_from(path: EeFsPath) -> *mut c_void {
     unsafe fn delete(object: *mut c_void) {
         let o = Box::from_raw(object.cast::<PathObj>());
         drop(Box::from_raw(o.rust));
     }
     // SAFETY: the deletion frees exactly this kind's objects
     let kind = unsafe { crate::util::refcount::ee_ref_kind_rust(crate::util::refcount::EeRefKind::FsPathRust, delete) };
-    let rust = Box::into_raw(Box::<EeFsPath>::default());
+    let rust = Box::into_raw(Box::new(path));
     Box::into_raw(Box::new(PathObj { vtable: kind as *const c_void, count: 1, rust })).cast()
 }
 
@@ -177,6 +177,18 @@ impl Drop for EeFsPath {
 }
 
 impl EeFsPath {
+    /// Search a single startup-relative directory. The path owns the copied
+    /// directory, so callers can use it without retaining a file spec.
+    pub fn startup_directory_path(subdirectory: &[u8]) -> Self {
+        let mut dir = TempSpec::startup();
+        let mut bytes = dir.0.directory.bytes().to_vec();
+        bytes.extend_from_slice(subdirectory);
+        dir.0.directory.assign_bytes(&bytes);
+        let mut path = Self::default();
+        path.add_directory(&dir.0, true);
+        path
+    }
+
     /// `AddArchive(inArchive, inAppend)`: every archive closed, a copy added last (`append`) or first, every archive
     /// opened again.
     pub fn add_archive(&mut self, archive: &EeFsArchiveObj, append: bool) {
@@ -418,19 +430,22 @@ impl EeFsNameList {
     }
 }
 
-/// List a counted path's files, replacing the previous result.
-///
-/// # Safety
-/// `path` is a live `FSPath` throughout the enumeration.
-pub unsafe fn list_names_of(path: *const c_void, pattern: &CStr, out: &mut EeFsNameList) -> i32 {
-    out.clear();
-    let rust_path = &*(*path.cast::<PathObj>()).rust;
-    rust_path.list_into(pattern, out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_searches_own_their_directory_and_do_not_modify_each_other() {
+        let startup = startup_directory().bytes().to_vec();
+        let data = EeFsPath::startup_directory_path(br"data\");
+        let civs = EeFsPath::startup_directory_path(br"Users\default\Civilizations\");
+        assert_eq!(data.directory_count(), 1);
+        assert_eq!(data.directory(0).unwrap().directory.bytes(), [startup.as_slice(), br"data\"].concat());
+        assert_eq!(
+            civs.directory(0).unwrap().directory.bytes(),
+            [startup.as_slice(), br"Users\default\Civilizations\"].concat()
+        );
+        assert_eq!(startup_directory().bytes(), startup);
+    }
 
     /// An `FSArchive()` record: its file spec, then the archive's own fields.
     fn new_archive() -> EeFsArchiveObj {

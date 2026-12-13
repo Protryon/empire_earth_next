@@ -1,4 +1,4 @@
-//! Minimap control state, world texture refresh and input handling.
+//! Minimap control state and input handling.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 
@@ -8,11 +8,6 @@ use crate::screens::mini_map::*;
 
 /// A transformation's 2D entries (m00 m01 m03 m10 m11 m13), as `EEUIMiniMapMatrix` took them.
 pub(super) const MM_ENTRIES: [(u32, u32); 6] = [(0, 0), (0, 1), (0, 3), (1, 0), (1, 1), (1, 3)];
-
-/// The unit layer is shared by the GPU minimap and the CPU fallback.
-pub(crate) fn refresh_world(c: &mut impl Cpp) {
-    c.mm_update_world_texture();
-}
 
 fn scaled_point(c: &mut impl Cpp, mouse: Ge2DPoint, origin: Ge2DPoint, scale: (f32, f32), press: bool) -> Ge2DPoint {
     let bounds = GeRectangle {

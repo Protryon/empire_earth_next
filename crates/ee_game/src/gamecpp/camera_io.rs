@@ -26,23 +26,53 @@ use super::{ptr, P};
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: i32 = -10000;
 
+/// Coordinates and settings from one committed camera update for the fixture polling thread.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CameraSnapshot {
+    pub focus: Ge3DPoint,
+    pub end_focus: Ge3DPoint,
+    pub zoom: f32,
+    pub mode: i32,
+}
+
 /// HUD and sound callbacks read these scalars independently. They must not
 /// borrow the writable camera record across a physics or UI update.
 struct CameraReadings {
     zoom: super::globals::AtomicF32,
     mode: AtomicI32,
+    snapshot: std::sync::Mutex<Option<CameraSnapshot>>,
 }
 impl CameraReadings {
     const fn empty() -> Self {
-        Self { zoom: super::globals::AtomicF32::new(0.0), mode: AtomicI32::new(0) }
+        Self {
+            zoom: super::globals::AtomicF32::new(0.0),
+            mode: AtomicI32::new(0),
+            snapshot: std::sync::Mutex::new(None),
+        }
     }
 
     fn publish(&self, fields: &EeAppCameraFields) {
         self.zoom.store(fields.mZoom);
         self.mode.store(fields.mMode, Ordering::Relaxed);
+        let snapshot = CameraSnapshot {
+            focus: camera::location(fields, fields.mFraction),
+            end_focus: fields.mEndFocus,
+            zoom: fields.mZoom,
+            mode: fields.mMode,
+        };
+        *self.snapshot.lock().unwrap_or_else(|e| e.into_inner()) = Some(snapshot);
+    }
+
+    fn snapshot(&self) -> Option<CameraSnapshot> {
+        *self.snapshot.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 static READINGS: CameraReadings = CameraReadings::empty();
+
+/// Copy the last complete reading before making any host calls from the fixture.
+pub(crate) fn snapshot() -> Option<CameraSnapshot> {
+    READINGS.snapshot()
+}
 
 /// The world's camera (the one `EECameraControl`, gWorld's): the object (the host's context) and its record.
 static CAMERA: AtomicUsize = AtomicUsize::new(0);
@@ -547,14 +577,24 @@ mod reading_tests {
     fn camera_readings_change_only_after_publication() {
         let readings = CameraReadings::empty();
         assert_eq!(readings.zoom.load(), 0.0);
+        assert!(readings.snapshot().is_none());
         let mut camera = EeAppCameraFields::default();
         readings.publish(&camera);
         let before = (camera.mZoom, camera.mMode);
         camera.mZoom = 0.8125;
         camera.mMode = 3;
+        camera.mStartFocus = Ge3DPoint { x: 2., y: 4., z: 6. };
+        camera.mEndFocus = Ge3DPoint { x: 6., y: 8., z: 10. };
+        camera.mFraction = 0.25;
+        let old = readings.snapshot().unwrap();
+        assert_eq!((old.zoom, old.mode), before);
         assert_eq!((readings.zoom.load(), readings.mode.load(Ordering::Relaxed)), before);
         readings.publish(&camera);
         assert_eq!(readings.zoom.load(), 0.8125);
         assert_eq!(readings.mode.load(Ordering::Relaxed), 3);
+        let updated = readings.snapshot().unwrap();
+        assert_eq!((updated.zoom, updated.mode), (0.8125, 3));
+        assert_eq!((updated.focus.x, updated.focus.y, updated.focus.z), (3., 5., 7.));
+        assert_eq!((updated.end_focus.x, updated.end_focus.y), (6., 8.));
     }
 }

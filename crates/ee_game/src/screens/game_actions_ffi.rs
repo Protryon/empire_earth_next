@@ -470,7 +470,7 @@ impl GaHost for Host {
             GaEditorCall::ClickExecute { rotating } => return sea::ee_screens_seu_click_execute(rotating) as i64,
             GaEditorCall::Lasso(message) => sea::ee_screens_seu_lasso_message(message as *mut c_void),
             GaEditorCall::LassoInRectangle { action, rectangle } => {
-                sea::ee_screens_seu_lasso_in_rectangle(action as *mut c_void, rectangle)
+                sea::ee_screens_seu_lasso_in_rectangle(action, rectangle)
             }
             GaEditorCall::PaintRun(paint) => sea::ee_screens_sea_paint_run(&paint),
             GaEditorCall::PaintSetArea(paint, [l, t, r, b]) => {
@@ -675,7 +675,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
         }
         EE_SCREENS_GAH_N_PLAYER_HUMAN => (!pobj(g_player(i[1] as usize)).mHumanPlayer.is_null()) as i64,
         EE_SCREENS_GAH_N_RESET_FAST => {
-            sys::ee_gamecpp_client_reset_fast(get!(gCommunications));
+            sys::ee_gamecpp_client_reset_fast(get!(gCommunications) as usize);
             0
         }
         EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES => {
@@ -684,7 +684,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
         }
         EE_SCREENS_GAH_N_WAIT_TIMED_OUT => {
             sys::session(
-                get!(gCommunications),
+                get!(gCommunications) as usize,
                 true,
                 ee_sim::netmsg::session::EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT,
                 0,
@@ -764,7 +764,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
             }
             (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_BOOT_PLAYER) => {
                 sys::session(
-                    get!(gCommunications),
+                    get!(gCommunications) as usize,
                     true,
                     ee_sim::netmsg::session::EE_NETMSG_SESS_DO_BOOT,
                     r.mPlayer as i64,

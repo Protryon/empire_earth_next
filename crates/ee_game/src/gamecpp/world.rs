@@ -885,10 +885,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, super::state::players_len() as u32);
     }
     for i in 0..num_players(w) {
-        crate::civilization::ee_gamecpp_civ_apply_deferred(
-            ee_sim::units::player_objects::civilization_of(player(w, i) as u64) as *mut c_void,
-            player(w, i) as *mut c_void,
-        );
+        crate::civilization::ee_gamecpp_civ_apply_deferred(player(w, i) as u64);
     }
     // a scenario's, a campaign's or the scenario editor's seats play the AI the game options name
     apply_engines(w);
@@ -1479,10 +1476,7 @@ pub fn ee_gamecpp_world_set_count(w: *mut c_void, population: bool, value: u32) 
         let pl = player(w, i);
         if pl != 0 {
             pfields(pl).mShareBonus = 0;
-            crate::civilization::ee_gamecpp_civ_apply_level21(ee_sim::units::player_objects::civilization_of(player(
-                w, i,
-            )
-                as u64) as *mut c_void);
+            crate::civilization::ee_gamecpp_civ_apply_level21(pl as u64);
         }
     }
     super::player_hosts::share_bonus(false);

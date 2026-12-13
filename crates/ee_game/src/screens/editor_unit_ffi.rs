@@ -31,7 +31,7 @@ fn rotation_keys(form: usize) {
 /// change a selection still waiting in the action queue.
 pub(super) enum UnitAction {
     Selection(u32),
-    Placement { _owner: crate::gamecpp::OwnedPtr, payload: super::editor_whole::SewActionRef },
+    Placement { _owner: crate::gamecpp::game_actions_cpp_host::GameAction, payload: super::editor_whole::SewActionRef },
 }
 
 static ACTIONS: std::sync::Mutex<std::collections::BTreeMap<usize, Arc<UnitAction>>> =
@@ -48,19 +48,17 @@ impl UnitAction {
     }
 
     pub(super) fn placement(kind: u32) -> usize {
-        let (action, payload) =
-            crate::gamecpp::editor_actions_host::sea_new_with_payload(kind, core::ptr::null_mut(), [0; 4]);
-        let owner = crate::gamecpp::OwnedPtr::new(action as usize, super::obj_direct::ref_release);
-        Self::Placement { _owner: owner, payload: payload.expect("known placement action") }.register()
+        let (action, payload) = crate::gamecpp::editor_actions_host::sea_new_with_payload(kind, 0, [0; 4]);
+        Self::Placement { _owner: action, payload: payload.expect("known placement action") }.register()
     }
 
     fn lookup(key: usize) -> Option<Arc<Self>> {
         ACTIONS.lock().unwrap().get(&key).cloned()
     }
 
-    fn selection(key: usize) -> Option<crate::gamecpp::game_actions_cpp_host::HudAction> {
+    fn selection(key: usize) -> Option<crate::gamecpp::game_actions_cpp_host::GameAction> {
         match Self::lookup(key)?.as_ref() {
-            Self::Selection(kind) => Some(crate::gamecpp::game_actions_cpp_host::HudAction::new(*kind)),
+            Self::Selection(kind) => Some(crate::gamecpp::game_actions_cpp_host::GameAction::new(*kind)),
             _ => None,
         }
     }
@@ -232,9 +230,9 @@ impl SeplHost for Host {
         use crate::screens::cu_direct;
         let hit = cu_direct::point_at(at);
         if hit.is_none() {
-            if let Some(mut click) = UnitAction::selection(listener) {
+            if let Some(click) = UnitAction::selection(listener) {
                 cu_direct::execute_fields(
-                    click.fields(),
+                    &mut click.fields(),
                     None,
                     ee_base::input::ffi::keyboard_modifiers() as u32,
                     None,
@@ -275,8 +273,12 @@ impl SeplHost for Host {
         }
     }
     fn select_world(&mut self, action: usize, rect: Option<ee_base::math::types::GeRectangle>) {
-        if let Some(mut action) = UnitAction::selection(action) {
-            super::ui14a_direct::select_world(action.fields(), rect, ee_base::input::ffi::keyboard_modifiers() as u32);
+        if let Some(action) = UnitAction::selection(action) {
+            super::ui14a_direct::select_world(
+                &mut action.fields(),
+                rect,
+                ee_base::input::ffi::keyboard_modifiers() as u32,
+            );
         }
     }
     fn unit_status(&mut self, unit: usize) -> crate::screens::editor_unit::status::UnitStatus {

@@ -117,6 +117,13 @@ fn continents<'a>() -> &'a mut ee_sim::astar::cm::EeAStarCmRecord {
     rec::at_head_mut(super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
 }
 
+/// A goal's random continent uses the simulation's random stream and
+/// bypasses the weather system's separate query capture.
+pub(crate) fn goal_random_continent() -> u64 {
+    let random = crate::rts::physics::random_of(super::globals::get!(gPhysics) as usize);
+    ee_sim::astar::cm_query::random_continent(continents(), 0, random as u64)
+}
+
 /// `gContinentManager.mRecord.restore_loaded()`.
 pub(crate) fn continents_restore() {
     continents().restore_loaded();
@@ -259,7 +266,7 @@ fn action_new(kind: u32, set: impl FnOnce(&mut crate::screens::game_actions::EeS
         let _ = &set; // no C++ in the tests: no action
         return 0;
     }
-    crate::gamecpp::game_actions_cpp_host::ga_new_with(kind, |action| set(&mut action.fields)) as P
+    crate::gamecpp::game_actions_cpp_host::ga_new_with(kind, set)
 }
 
 /// `new EEARemovePlayer(player, exiting)`.

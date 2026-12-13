@@ -155,7 +155,7 @@ pub struct Fx<'a, H: SeplHost + ?Sized, F = EeScenarioEffectFields> {
     pub(crate) model: crate::screens::editor_form::SharedEditorModel,
     pub h: &'a mut H,
     pub effect: usize,
-    pub fields: *mut F,
+    pub fields: F,
 }
 
 impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
@@ -196,14 +196,6 @@ impl<H: SeplHost + ?Sized, F> Fx<'_, H, F> {
 
     pub(crate) fn hide_amount(&self) {
         self.model.lock().trigger_draft.effect_amount.visible = false;
-    }
-
-    /// The entry's numbers (never held across a host call).
-    #[allow(clippy::mut_from_ref)]
-    pub(crate) fn e(&self) -> &mut F {
-        // SAFETY: the screen passes its selected entry's numbers for the slots that take an effect; the
-        // reference lives for one field access
-        unsafe { &mut *self.fields }
     }
 
     fn call(&mut self, op: u32, entry: usize, i: [i32; 4], f: [f32; 4]) -> (i32, [i32; 4], [f32; 4]) {
@@ -731,10 +723,10 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
         }
         EE_SCREENS_SEET_STORE => {
             if let Some(s) = c.target(0).selected {
-                c.e().mTrigger = s as u32;
+                c.fields.mTrigger = s as u32;
             }
             if let Some(s) = c.choice(5).selected {
-                c.e().mTriggerState = s as u32;
+                c.fields.mTriggerState = s as u32;
             }
         }
         EE_SCREENS_SEET_HIDE => {
@@ -745,7 +737,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.hide_choice(5);
         }
         EE_SCREENS_SEET_LOAD => {
-            let (t, s) = (c.e().mTrigger, c.e().mTriggerState);
+            let (t, s) = (c.fields.mTrigger, c.fields.mTriggerState);
             c.select_target(0, t as u32);
             c.select_choice(5, s as u32);
         }
@@ -758,7 +750,7 @@ fn trigger<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
             c.show_choice_ids(5, [x, 666.0], 200, IDS_TRIGGER_SWITCH_STATE_FIRST..=IDS_NOT_FIRED);
         }
         EE_SCREENS_SEET_UPDATE_NAME if default_named(c) => {
-            let t = c.e().mTrigger;
+            let t = c.fields.mTrigger;
             let name = match c.trigger_name(t as u32) {
                 Some(n) => n,
                 None => c.string(IDS_NONE),

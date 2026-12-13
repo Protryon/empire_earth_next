@@ -317,11 +317,11 @@ pub fn ee_gamecpp_capture_calamity_classes() {
 fn file_bytes(r: &mut Record, file: P) {
     let mut length: i32 = 0; // GetPosition's out value
     ee_base::fs::CppFile(file as *mut _).position(&mut length);
-    r.u32(length as u32);
-    if length > 0 {
-        let data = super::mem_file_data(file);
-        r.0.extend_from_slice(super::slice_from_raw(data, length as usize));
-    }
+    super::with_mem_bytes(file, |bytes| {
+        let end = (length.max(0) as usize).min(bytes.len());
+        r.u32(end as u32);
+        r.0.extend_from_slice(&bytes[..end]);
+    });
 }
 
 /// A calamity's numeric state as its Load leaves it (no pointers).

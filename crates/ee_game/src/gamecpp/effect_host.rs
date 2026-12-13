@@ -339,13 +339,10 @@ pub fn ee_gamecpp_fx_volcano_build(ask: *mut c_void, points_slice: &mut [Ge3DPoi
     let result = loaded.err().unwrap_or(0);
     crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 241], &[]);
     super::gfxops_direct::surface_lock(surface, true);
-    let pixels = super::surface_memory(surface) as *const u32;
-    let row = (super::surface_bytes_per_row(surface) as i32 / 4) as usize;
-    let img_side = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
-    let image_slice =
-        if row < img_side { &[][..] } else { super::slice_from_raw(pixels, row * (img_side - 1) + img_side) };
-    ee_gfx_volcano_image(height_scale, sizes.side, image_slice, row, &mut colors, heights_slice);
+    let pixels = super::surface_pixels(surface).unwrap_or_default();
     super::gfxops_direct::surface_lock(surface, false);
+    let row = ee_render::gfx::volcano::EE_GFX_VOLCANO_IMAGE_SIDE;
+    ee_gfx_volcano_image(height_scale, sizes.side, &pixels, row, &mut colors, heights_slice);
     super::release_counted(surface);
     let table = super::ro_raster::ee_gamecpp_ro_raster();
     let mut x = table.list(false);
@@ -829,23 +826,15 @@ pub fn ee_gamecpp_fx_goal_ground(_: *mut c_void, point: *const Ge3DPoint, out: *
 // ---- the world tables' other entries
 
 /// The capture's records (EESimCaptureRecord) as the manager's captures write them.
-pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp, tag: u32, data: *const u8, len: u32) -> u32 {
+pub fn ee_gamecpp_fx_capture(op: EeGfxCaptureOp<'_>) -> u32 {
     match op {
-        EeGfxCaptureOp::Active => ee_app_capture_active() as u32,
-        EeGfxCaptureOp::Keeps => ee_app_capture_keeps(tag) as u32,
-        EeGfxCaptureOp::Commit => {
-            ee_app_capture_commit(tag, super::slice_from_raw(data, len as usize));
-            0
-        }
-        EeGfxCaptureOp::Only => {
-            ee_app_capture_only(super::slice_from_raw(data as *const u32, len as usize));
-            0
-        }
-        EeGfxCaptureOp::Exclusive => {
-            ee_app_capture_exclusive(tag != 0);
-            0
-        }
+        EeGfxCaptureOp::Active => return ee_app_capture_active() as u32,
+        EeGfxCaptureOp::Keeps(tag) => return ee_app_capture_keeps(tag) as u32,
+        EeGfxCaptureOp::Commit(tag, data) => ee_app_capture_commit(tag, data),
+        EeGfxCaptureOp::Only(tags) => ee_app_capture_only(tags),
+        EeGfxCaptureOp::Exclusive(on) => ee_app_capture_exclusive(on),
     }
+    0
 }
 
 /// A sound node stopped and dereferenced.
@@ -900,13 +889,15 @@ pub fn ee_gamecpp_fx_weapon_point(unit: u64, site: i32, test_list: bool, tagged:
     let u = unit as P;
     let model = crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize;
     let cx = unit_complex(u);
-    let anim = with_unit(cx, |unit| unit.complex.mAnimation as i64);
-    let list = ee_render::gfx::effect_reads::Gobj(crate::gamecpp::gameops_direct::un_get_model(u, &[], &[]) as usize)
-        .weapon_tags(anim as usize)
-        .map_or(0, |t| t as *const ee_render::gfx::tags::EeGfxTagList as P);
-    let has = list != 0 && !super::records::at_head_mut::<ee_render::gfx::tags::EeGfxTagList>(list, 0).is_empty();
+    let (anim, index) = with_unit(cx, |unit| (unit.complex.mAnimation as usize, unit.complex.mWeaponTagPoint as usize));
+    let (has, point) = crate::preload_media::with_graphic(model, |graphic| {
+        let list = graphic.mTags.as_ref().and_then(|tags| tags.weapon(anim));
+        let point = list.and_then(|list| list.points().get(index)).map(|point| (point.model, point.index));
+        (list.is_some_and(|list| !list.is_empty()), point)
+    })
+    .unwrap_or_default();
     *super::records::at_head_mut(tagged as P, 0) = has;
-    super::gfxops_direct::weapon_point(cx, site, model, list, if test_list { has } else { true })
+    super::gfxops_direct::weapon_point(cx, site, model, point, !test_list || has)
 }
 
 /// `gEffectDetail` (`set` >= 0: set it first).
@@ -917,11 +908,9 @@ pub fn ee_gamecpp_fx_effect_detail(set: i64) -> u32 {
     super::global_objects::with_pref(|p| p.mEffectDetail as u32)
 }
 
-/// An `FSMemoryFile`'s bytes and length.
-pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void, len: *mut u32) -> *const u8 {
-    let length = super::mem_file_length(file as P);
-    *super::records::at_head_mut(len as P, 0) = length;
-    super::mem_file_data(file as P)
+/// The initialized contents before the effects capture rewinds or frees its file.
+pub fn ee_gamecpp_fx_memory_file_data(file: *mut c_void) -> Vec<u8> {
+    super::with_mem_bytes(file as P, <[u8]>::to_vec)
 }
 
 enum FxCmd {
@@ -1001,11 +990,8 @@ mod tests {
 
     #[test]
     fn the_capture_answers_without_a_stream() {
-        assert_eq!(ee_gamecpp_fx_capture(EeGfxCaptureOp::Exclusive, 0, std::ptr::null(), 0), 0);
-        assert_eq!(
-            ee_gamecpp_fx_capture(EeGfxCaptureOp::Active, 0, std::ptr::null(), 0),
-            ee_app_capture_active() as u32
-        );
+        assert_eq!(ee_gamecpp_fx_capture(EeGfxCaptureOp::Exclusive(false)), 0);
+        assert_eq!(ee_gamecpp_fx_capture(EeGfxCaptureOp::Active), ee_app_capture_active() as u32);
     }
 
     #[test]

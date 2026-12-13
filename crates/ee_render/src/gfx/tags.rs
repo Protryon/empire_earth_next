@@ -211,13 +211,6 @@ impl EeGfxGraphicTags {
         self.weapons.get(part).and_then(|w| w.as_deref())
     }
 
-    pub(crate) fn weapon_ptr(&self, part: usize) -> *mut EeGfxTagList {
-        match self.weapon(part) {
-            Some(l) => std::ptr::from_ref(l).cast_mut(),
-            None => std::ptr::null_mut(),
-        }
-    }
-
     /// `PickPoint` (0xd8546): attack point `time % count`, None without one (the default point then).
     pub fn pick(&self, time: i32) -> Option<&Ge3DPoint> {
         if self.points.is_empty() {

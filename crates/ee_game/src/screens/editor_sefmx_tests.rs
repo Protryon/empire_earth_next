@@ -44,7 +44,6 @@ const MAKE: i32 = -77;
 fn makes(op: u32, _: &[i32; 4]) -> i32 {
     match op {
         EE_SCREENS_SEFMX_NEW_SCROLL
-        | EE_SCREENS_SEFMX_NEW_POLL
         | EE_SCREENS_SEFMX_SCREEN_EVENT
         | EE_SCREENS_SEFMX_SEE_EVENT
         | EE_SCREENS_SEFMX_FILE_NEW
@@ -55,13 +54,13 @@ fn makes(op: u32, _: &[i32; 4]) -> i32 {
 }
 
 #[test]
-fn basics_makes_the_scroll_and_poll_in_order() {
+fn new_scroll_makes_one_action() {
     let mut r = Rec::new(makes);
-    let out = r.run(|x| basics(x, 0x50));
+    let out = r.run(new_scroll);
     let ops = r.ops();
-    let want = vec![EE_SCREENS_SEFMX_NEW_SCROLL, EE_SCREENS_SEFMX_NEW_POLL, EE_SCREENS_SEFMX_POLL_START];
+    let want = vec![EE_SCREENS_SEFMX_NEW_SCROLL];
     assert_eq!(ops, want);
-    assert_eq!(out, [0x1001, 0x1002]);
+    assert_eq!(out, 0x1001);
 }
 
 #[test]

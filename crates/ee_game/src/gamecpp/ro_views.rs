@@ -17,7 +17,7 @@ use ee_render::gfx::effect_state::EeGfxEffectRecord;
 use ee_render::gfx::ffi_effect::ee_gfx_storm_bounds;
 use ee_render::gfx::fill::EeGfxFillObject;
 use ee_render::gfx::lighting::EeGfxLighting;
-use ee_render::gfx::rfil::{self, EeGfxListUnit, EeGfxRfilPairs};
+use ee_render::gfx::rfil::{self, EeGfxListUnit};
 use ee_render::gfx::ro_terrain::{
     ee_gfx_ro_terrain_create, ee_gfx_ro_terrain_frame, ee_gfx_ro_terrain_release, ee_gfx_ro_terrain_render,
     EeGfxTerrainFrame, EeGfxTerrainMedia, EeGfxTerrainScene,
@@ -46,15 +46,6 @@ const GU_RIGHT_PANEL_LEFT: f32 = 0.8275;
 const GU_STATE_NO_PANELS: i64 = 0x11;
 /// `kUnitCategorySubmergedNaval`: no ground shadow.
 const GS_SUBMERGED_NAVAL: i32 = 0xa;
-
-fn pairs(p: &EeGfxRfilPairs) -> &[ee_render::gfx::rfil::EeGfxRfilPair] {
-    if p.count == 0 {
-        &[]
-    } else {
-        // SAFETY: the view's flattened multimap (valid until the next view)
-        super::slice_from_raw(p.data, p.count)
-    }
-}
 
 // ---- EEROUserInterface
 
@@ -194,7 +185,7 @@ pub fn ee_gamecpp_gs_render_scene() {
     let draw = super::global_objects::with_pref(|p| p.mDisplayShadows);
     if draw {
         let frame = lists_view();
-        for pair in pairs(&frame.maps[5]) {
+        for pair in frame.maps[5].iter() {
             // SAFETY: a render shadow of the pool (EERenderShadow is EeGfxFillObject)
             let s = super::records::at_head_mut::<EeGfxFillObject>(pair.value as P, 0);
             shadows.push(EeGfxShadow {
@@ -207,7 +198,7 @@ pub fn ee_gamecpp_gs_render_scene() {
                 opacity: s.opacity,
             });
         }
-        for pair in pairs(&frame.maps[2]) {
+        for pair in frame.maps[2].iter() {
             // SAFETY: a render unit of the pool
             let list_u = super::records::at_head_mut::<EeGfxListUnit>(pair.value as P, 0);
             let u = &list_u.head;
@@ -848,11 +839,14 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_map_has_no_pairs() {
-        let p = EeGfxRfilPairs { data: std::ptr::null(), count: 0 };
-        assert!(pairs(&p).is_empty());
-        let mut r = EeGameCppTileBounds { bottom: 0, left: 0, right: 0, top: 0 };
-        fx_put_bounds(&mut r, &[1, 2, 3, 4]);
-        assert_eq!((r.left, r.top, r.right, r.bottom), (1, 2, 3, 4));
+    fn a_frame_retains_its_ordered_pairs_after_the_next_fill() {
+        use ee_render::gfx::rfil::{EeGfxRfilPair, EeGfxRfilPairs};
+        let mut pairs = EeGfxRfilPairs::default();
+        assert!(pairs.is_empty());
+        std::sync::Arc::make_mut(&mut pairs).push(EeGfxRfilPair { key: 1, value: 3 });
+        let reader = pairs.clone();
+        std::sync::Arc::make_mut(&mut pairs).clear();
+        assert_eq!(reader[0].value, 3);
+        assert!(pairs.is_empty());
     }
 }

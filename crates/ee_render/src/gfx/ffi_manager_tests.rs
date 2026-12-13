@@ -18,7 +18,7 @@ fn detail(_: i64) -> u32 {
 fn current_manager() -> *mut EeGfxEffectManager {
     CURRENT.load(Ordering::Relaxed)
 }
-fn no_capture(_: EeGfxCaptureOp, _: u32, _: *const u8, _: u32) -> u32 {
+fn no_capture(_: EeGfxCaptureOp<'_>) -> u32 {
     0
 }
 fn player_zero(_: *mut c_void) -> u32 {

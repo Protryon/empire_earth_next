@@ -74,7 +74,7 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
         }
         // a loaded object's release (UReferenceCounter's: Rust's)
         EE_SCREENS_SELTX_DEREFERENCE => {
-            crate::screens::obj_direct::ref_release(p[1]);
+            crate::gamecpp::game_actions_cpp_host::release(p[1]);
             0
         }
         EE_SCREENS_SELTX_MAP_EXISTS => {
@@ -185,7 +185,7 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_SHOW_LOADED => {
             ui_objects::ui_post_with(0x40c, || {
-                crate::screens::obj_direct::ref_reference(p[1]);
+                crate::gamecpp::game_actions_cpp_host::retain(p[1]);
                 player
             });
         }
@@ -282,10 +282,11 @@ pub(crate) fn post_localization(job: Localization) {
     use super::editor_whole::{SewAction, SewActionRef, SewKind};
     let action =
         crate::gamecpp::game_actions_cpp_host::ga_new_with(super::game_actions::EE_SCREENS_GA_EDITOR_WHOLE, |owner| {
-            let sew = SewAction { owner: core::ptr::from_mut(owner) as usize, kind: SewKind::Text(job) };
-            owner.fields.mAction = Some(SewActionRef::from_action(sew));
+            let sew = SewAction { owner: owner.data.owner, kind: SewKind::Text(job) };
+            owner.mAction = Some(SewActionRef::from_action(sew));
         });
     super::actions_ffi::ee_screens_actions_post(action);
+    crate::gamecpp::game_actions_cpp_host::release(action);
 }
 
 pub(crate) fn run_worker(inbox: queue::Inbox) {

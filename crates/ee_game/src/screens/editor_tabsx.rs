@@ -11,9 +11,6 @@
 // (the casts of `long`s are no-ops on Windows and conversions on LP64)
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
-use core::ffi::c_void;
-
 use crate::screens::editor_calls as calls;
 use crate::screens::editor_sefmx::*;
 
@@ -752,7 +749,7 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 
     };
     match op {
         EE_SCREENS_SEEX_REFERENCE => {
-            crate::screens::obj_direct::ref_reference(p[0] as usize);
+            crate::gamecpp::game_actions_cpp_host::retain(p[0]);
             0
         }
         EE_SCREENS_SEEX_NEW_VIEWPORT => {
@@ -769,7 +766,7 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 
         EE_SCREENS_SEEX_NEW_QUICK_SAVE => {
             use crate::screens::editor_whole::EE_SCREENS_SEW_QUICK_SAVE;
             let args = [0i32; 4];
-            out(i, sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_QUICK_SAVE, p[0] as *mut c_void, args) as usize)
+            out(i, sys::ee_screenscpp_sea_new(EE_SCREENS_SEW_QUICK_SAVE, p[0], args))
         }
         crate::screens::editor_events::EE_SCREENS_SEEX_HAS_EDITOR => {
             !crate::screens::ui_objects::editor_form().is_null() as i32

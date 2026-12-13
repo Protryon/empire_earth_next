@@ -146,28 +146,28 @@ unsafe fn dx<'a>(p: *mut EeDx7Rasterizer, screen: u32) -> &'a mut ScreenState {
 /// The operation's objects and arguments are as [`EeDx7RastOp`] describes.
 #[cfg(not(test))]
 unsafe fn object_op(op: EeDx7RastOp, obj: H, a: isize, b: isize) -> Option<isize> {
-    use crate::dx7::scrobj::{ee_dx7sc_create_surface, EeDx7Screen};
     use crate::dx7::surfobj::EeDx7Surface;
     use crate::ge::cppobj::{self, CppScreen};
     let cpp_screen = || &mut *obj.cast::<CppScreen>();
-    let screen = || cpp_screen().dx7.cast::<EeDx7Screen>();
+    let screen = || (*obj.cast::<CppScreen>()).dx7.as_deref().expect("screen initialized");
     let surface = || cppobj::counted::<EeDx7Surface>(obj as usize);
     Some(match op {
         EeDx7RastOp::SurfaceWidth => cppobj::surface_logical_size(obj as usize, false) as isize,
         EeDx7RastOp::SurfaceHeight => cppobj::surface_logical_size(obj as usize, true) as isize,
-        EeDx7RastOp::ScreenDirectDraw => (*screen()).dd as isize,
-        EeDx7RastOp::ScreenIsFullScreen => (*screen()).full_screen as isize,
+        EeDx7RastOp::ScreenDirectDraw => screen().dd as isize,
+        EeDx7RastOp::ScreenIsFullScreen => screen().full_screen as isize,
         EeDx7RastOp::ScreenCurrentMode => {
-            *(a as *mut VideoMode) = (*screen()).current_video_mode();
+            *(a as *mut VideoMode) = screen().current_video_mode();
             0
         }
-        EeDx7RastOp::ScreenModeCount => (*screen()).mode_count() as isize,
+        EeDx7RastOp::ScreenModeCount => screen().mode_count() as isize,
         EeDx7RastOp::ScreenMode => {
-            *(b as *mut VideoMode) = (*screen()).video_mode(a as u32);
+            *(b as *mut VideoMode) = screen().video_mode(a as u32);
             0
         }
         EeDx7RastOp::ScreenCreateSurface => {
-            ee_dx7sc_create_surface(screen(), a as *mut _, b as *mut *mut c_void) as isize
+            screen().create_surface(&mut RawGx, &mut RawHost, &mut *(a as *mut SurfaceDescription), &mut *(b as *mut H))
+                as isize
         }
         EeDx7RastOp::ScreenSetTextureManager => {
             cpp_screen().texture_manager = a as *mut c_void;

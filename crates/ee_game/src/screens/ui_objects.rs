@@ -453,28 +453,30 @@ mod tests {
 
     #[test]
     fn queued_dialog_replies_belong_to_one_ui_and_are_consumed_once() {
+        use crate::gamecpp::game_actions_cpp_host::{with_fields, GameAction};
         use crate::screens::dialog::request::PendingSave;
-        static RELEASES: AtomicU32 = AtomicU32::new(0);
         let answer = || {
-            Answer::Save(PendingSave::Action(crate::gamecpp::OwnedPtr::new(42, |_| {
-                RELEASES.fetch_add(1, Ordering::Relaxed);
-            })))
+            let a = GameAction::new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME);
+            (a.handle(), Answer::Save(PendingSave::Action(a)))
         };
         let first = construct(None, 1);
         let second = construct(None, 2);
-        let id = first.queue_answer(answer());
-        let other = second.queue_answer(answer());
+        let (first_handle, first_answer) = answer();
+        let (second_handle, second_answer) = answer();
+        let id = first.queue_answer(first_answer);
+        let other = second.queue_answer(second_answer);
         assert!(first.has_answer(id));
         assert!(second.take_answer(id).is_none());
         let selected = first.take_answer(id).unwrap();
         assert!(first.take_answer(id).is_none());
         drop(first);
-        assert_eq!(RELEASES.load(Ordering::Relaxed), 0);
+        assert!(with_fields(first_handle, |_| ()).is_some());
         drop(selected);
-        assert_eq!(RELEASES.load(Ordering::Relaxed), 1);
+        assert!(with_fields(first_handle, |_| ()).is_none());
+        assert!(with_fields(second_handle, |_| ()).is_some());
         assert!(second.has_answer(other));
         drop(second);
-        assert_eq!(RELEASES.load(Ordering::Relaxed), 2);
+        assert!(with_fields(second_handle, |_| ()).is_none());
     }
 
     #[test]

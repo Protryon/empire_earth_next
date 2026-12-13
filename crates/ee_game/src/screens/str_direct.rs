@@ -21,7 +21,12 @@
 #![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(dead_code))]
 
-use core::ffi::{c_char, c_void};
+use crate::gamecpp::wstr;
+use core::ffi::c_char;
+use std::sync::{
+    atomic::{AtomicPtr, Ordering},
+    OnceLock,
+};
 
 use ee_base::string_ids::{
     IDS_CAMPAIGN_HAS_SCENARIO_WHICH_DIFFERS, IDS_CAMPAIGN_IN_PROGRESS_OF_COMPLETED,
@@ -35,39 +40,31 @@ use ee_base::util::strings::resource_string_for_get;
 use crate::gamecpp::global_objects as gobj;
 use crate::screens::game_cpp::{EeScreensShimOut, EeScreensShimText};
 use crate::screens::hud_direct::CppWide;
-use crate::screens::scratch::{values, Object, WideSlot as S};
+use crate::screens::scratch::{values, WideSlot as S};
 
 // ---- the helpers
 
-/// `EEScratch<UWideString>(slot)`'s record.
+/// Native UI calls take either the handle or its record. Publish both together
+/// once. Assignments replace the character buffer, never the record itself.
+struct ScratchString {
+    handle: AtomicPtr<CppWide>,
+    record: AtomicPtr<EeUWideString>,
+}
+
+fn scratch_string(slot: S) -> &'static ScratchString {
+    static STRINGS: [OnceLock<ScratchString>; S::COUNT] = [const { OnceLock::new() }; S::COUNT];
+    STRINGS[slot as usize].get_or_init(|| {
+        let value = Box::new(CppWide::new());
+        ScratchString { record: AtomicPtr::new(value.rec), handle: AtomicPtr::new(Box::into_raw(value)) }
+    })
+}
+
 pub(crate) fn scratch(slot: S) -> *mut EeUWideString {
-    wide_at(scratch_handle(slot).cast())
+    scratch_string(slot).record.load(Ordering::Relaxed)
 }
 
-/// `&EEScratch<UWideString>(slot)`: the slot's handle (a `UWideString*` for a C++ or Rust callee).
 pub(crate) fn scratch_handle(slot: S) -> *mut CppWide {
-    static STRINGS: [Object<CppWide>; S::COUNT] = [const { Object::new() }; S::COUNT];
-    STRINGS[slot as usize].get(|| Box::new(CppWide::new()))
-}
-
-/// The record of the C++ `UWideString` at `p` (NULL for NULL).
-pub(crate) fn wide_at(p: *const c_void) -> *mut EeUWideString {
-    if p.is_null() {
-        core::ptr::null_mut()
-    } else {
-        // SAFETY: a live UWideString (a handle)
-        unsafe { (*(p as *const CppWide)).rec }
-    }
-}
-
-/// The record of the C++ `UString` at `p` (NULL for NULL).
-pub(crate) fn ustring_at(p: *const c_void) -> *mut EeUString {
-    if p.is_null() {
-        core::ptr::null_mut()
-    } else {
-        // SAFETY: a live UString (a handle)
-        unsafe { (*(p as *const EeUStringObj)).rec }
-    }
+    scratch_string(slot).handle.load(Ordering::Relaxed)
 }
 
 /// `EEShimOut(out, wide)`: its first `GetTCHARLength()` bytes.
@@ -135,14 +132,12 @@ pub(crate) fn assign_shim_text(w: *mut EeUWideString, t: EeScreensShimText) {
     temp.free_buffer();
 }
 
-// ---- the globals (gamecpp global_objects.rs: storage C++ constructs the strings in; NULL handles before)
-
-pub(crate) fn g_wide(storage: *mut c_void) -> *mut EeUWideString {
-    wide_at(storage)
-}
-
-pub(crate) fn g_ustring(storage: *mut c_void) -> *mut EeUString {
-    ustring_at(storage)
+/// Match the temporary's assignment semantics (including its capacity).
+pub(crate) fn assign_wide_text(target: usize, text: EeScreensShimText) {
+    if target != 0 {
+        let source = wstr::WStr::from_text(text.bytes());
+        wstr::assign_from(target, source.0);
+    }
 }
 
 // ---- EEScreens.cpp's
@@ -169,15 +164,15 @@ pub(crate) fn cem_kept(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, gScenarioExtension)`.
 pub(crate) fn cem_scenario_extension(o: EeScreensShimOut) {
-    out_ustring(o, g_ustring(gobj::gScenarioExtension.as_mut_ptr().cast()));
+    o.0.extend(wstr::narrow::bytes(gobj::gScenarioExtension.as_mut_ptr() as usize));
 }
 /// `EEShimOut(out, gCampaignExtension)`.
 pub(crate) fn cem_campaign_extension(o: EeScreensShimOut) {
-    out_ustring(o, g_ustring(gobj::gCampaignExtension.as_mut_ptr().cast()));
+    o.0.extend(wstr::narrow::bytes(gobj::gCampaignExtension.as_mut_ptr() as usize));
 }
 /// `EEShimOut(out, gU52A280)`.
 pub(crate) fn scenario_prefix(o: EeScreensShimOut) {
-    out_wide(o, g_wide(gobj::gU52A280.as_mut_ptr().cast()));
+    o.0.extend(wstr::bytes(gobj::gU52A280.as_mut_ptr() as usize));
 }
 /// `EEShimOut(out, gScenarioExtension)`.
 pub(crate) fn scenario_extension(o: EeScreensShimOut) {
@@ -189,7 +184,7 @@ pub(crate) fn campaign_extension(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, gSavedGameExtension)`.
 pub(crate) fn saved_game_extension(o: EeScreensShimOut) {
-    out_ustring(o, g_ustring(gobj::gSavedGameExtension.as_mut_ptr().cast()));
+    o.0.extend(wstr::narrow::bytes(gobj::gSavedGameExtension.as_mut_ptr() as usize));
 }
 /// `EEScratch<UWideString>(kScratchCampaignError) = UWideString()`.
 pub(crate) fn campaign_error_reset() {
@@ -209,23 +204,23 @@ pub(crate) fn lobby_missing_clear() {
 }
 /// `EEShimOut(out, UWideString(gPlayerName))` (the copy's bytes are the string's).
 pub(crate) fn gt_player_name(o: EeScreensShimOut) {
-    out_wide(o, wide_at(gobj::gPlayerName.0 as *const c_void));
+    o.0.extend(wstr::bytes(gobj::gPlayerName.0 as usize));
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCRoman))`.
 pub(crate) fn gt_campaign_roman(o: EeScreensShimOut) {
-    out_wide(o, g_wide(gobj::gCampaignAOCRoman.as_mut_ptr().cast()));
+    o.0.extend(wstr::bytes(gobj::gCampaignAOCRoman.as_mut_ptr() as usize));
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCPacific))`.
 pub(crate) fn gt_campaign_pacific(o: EeScreensShimOut) {
-    out_wide(o, g_wide(gobj::gCampaignAOCPacific.as_mut_ptr().cast()));
+    o.0.extend(wstr::bytes(gobj::gCampaignAOCPacific.as_mut_ptr() as usize));
 }
 /// `EEShimOut(out, UWideString(gCampaignAOCAsian))`.
 pub(crate) fn gt_campaign_asian(o: EeScreensShimOut) {
-    out_wide(o, g_wide(gobj::gCampaignAOCAsian.as_mut_ptr().cast()));
+    o.0.extend(wstr::bytes(gobj::gCampaignAOCAsian.as_mut_ptr() as usize));
 }
 /// `EEShimOut(out, UWideString(gCampaignEELearning))`.
 pub(crate) fn gt_campaign_learning(o: EeScreensShimOut) {
-    out_wide(o, g_wide(gobj::gCampaignEELearning.as_mut_ptr().cast()));
+    o.0.extend(wstr::bytes(gobj::gCampaignEELearning.as_mut_ptr() as usize));
 }
 /// `EEShimOut(out, UWideString(gSavedGameExtension))`.
 pub(crate) fn gt_saved_game_extension(o: EeScreensShimOut) {
@@ -241,7 +236,7 @@ pub(crate) fn gt_campaign_extension(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, UWideString(gU530BC8))`.
 pub(crate) fn gt_u530bc8(o: EeScreensShimOut) {
-    out_wide(o, g_wide(gobj::gU530BC8.as_mut_ptr().cast()));
+    o.0.extend(wstr::bytes(gobj::gU530BC8.as_mut_ptr() as usize));
 }
 /// `EEShimOut(out, EEScratch<UWideString>(kScratchCampaignError))`.
 pub(crate) fn gt_campaign_error(o: EeScreensShimOut) {
@@ -249,11 +244,11 @@ pub(crate) fn gt_campaign_error(o: EeScreensShimOut) {
 }
 /// `EEShimOut(out, UWideString(gLoadSavedGameName))`.
 pub(crate) fn gt_load_saved_game_name(o: EeScreensShimOut) {
-    out_ustring(o, ustring_at(gobj::gLoadSavedGameName.0.cast()));
+    o.0.extend(wstr::narrow::bytes(gobj::gLoadSavedGameName.0 as usize));
 }
 /// `EEShimOut(out, UWideString(gLoadScenarioName))`.
 pub(crate) fn gt_load_scenario_name(o: EeScreensShimOut) {
-    out_ustring(o, ustring_at(gobj::gLoadScenarioName.0.cast()));
+    o.0.extend(wstr::narrow::bytes(gobj::gLoadScenarioName.0 as usize));
 }
 /// `EEShimOut(out, UWideString(EEScratch<UWideString>(kScratchLobbyMissing)))`.
 pub(crate) fn gt_lobby_missing(o: EeScreensShimOut) {
@@ -267,15 +262,15 @@ pub(crate) fn gt_campaign_editor_translated(o: EeScreensShimOut) {
 /// temporaries made, concatenated and assigned as the C++ expression did.
 pub(crate) fn tp_pgs_file_name(t: EeScreensShimText) {
     let text = shim_c_text(t);
-    let ext = EeUStringObj { rec: g_ustring(gobj::gCampaignExtension.as_mut_ptr().cast()) };
+    let ext = wstr::narrow::bytes(gobj::gCampaignExtension.as_mut_ptr() as usize);
     let mut prefix = EeUWideString::from_str_bytes("Campaigns\\");
     let mut name = EeUWideString::from_bytes(&text);
     let mut first = EeUWideString::with_characters(prefix.length + name.length + 1);
     first.assign_from(&prefix);
     first.append_bytes(name.as_bytes());
-    let mut whole = EeUWideString::with_characters(first.length + ext.bytes().len() as u32 + 1);
+    let mut whole = EeUWideString::with_characters(first.length + ext.len() as u32 + 1);
     whole.assign_from(&first);
-    whole.append_bytes(ext.bytes());
+    whole.append_bytes(&ext);
     if let Some(dst) = (CppWide { rec: scratch(S::kScratchPgsFileName) }).as_record_mut() {
         dst.assign_from(&whole);
     }
@@ -412,7 +407,7 @@ pub(crate) fn civf_name_string(ctx: &mut crate::screens::civ_file_calls::CivFile
 }
 /// `*(UWideString*)name = EEShimText(text)`.
 pub(crate) fn civl_set_name(name: usize, t: EeScreensShimText) {
-    assign_shim_text(wide_at(name as *const c_void), t);
+    assign_wide_text(name, t);
 }
 
 // ---- the campaign editor and campaign selector file lists
@@ -672,11 +667,11 @@ pub(crate) fn c_print(format: &[u8], args: &[PrintArg]) -> Vec<u8> {
     out
 }
 
-/// Publish both lobby messages while borrowing their wide-string records.
+/// Detach the messages before publishing them to the lobby.
 pub(crate) fn uim_motd(_ui: usize, game: usize, system: usize) {
-    let game = CppWide { rec: wide_at(game as *const c_void) };
-    let system = CppWide { rec: wide_at(system as *const c_void) };
-    ee_won_lobby::gameprv::set_message_of_the_day(&game.as_str_lossy(), &system.as_str_lossy());
+    let copy = |address| if address == 0 { Vec::new() } else { wstr::bytes(address) };
+    let (game, system) = (copy(game), copy(system));
+    ee_won_lobby::gameprv::set_message_of_the_day(&String::from_utf8_lossy(&game), &String::from_utf8_lossy(&system));
 }
 
 /// `sprintf(*out, format, ...)`: the formatted text assigned to `out`.
@@ -722,7 +717,7 @@ pub(crate) fn cem_differs_print(t: EeScreensShimText, name: EeScreensShimText) {
 pub(crate) fn gt_game_version(o: EeScreensShimOut) {
     #[cfg(not(test))]
     {
-        out_wide(o, g_wide(gobj::gGameVersion.as_mut_ptr().cast()));
+        o.0.extend(wstr::bytes(gobj::gGameVersion.as_mut_ptr() as usize));
     }
     #[cfg(test)]
     let _ = o;
@@ -731,6 +726,18 @@ pub(crate) fn gt_game_version(o: EeScreensShimOut) {
 #[cfg(test)]
 mod print_tests {
     use super::{c_print, PrintArg as A};
+
+    #[test]
+    fn assigning_a_handle_preserves_the_record_and_stops_at_nul() {
+        let text = super::wstr::WStr::new();
+        let record = super::wstr::state(text.0);
+        super::assign_wide_text(text.0, super::EeScreensShimText::of("é가\0discarded".as_bytes()));
+        assert_eq!(super::wstr::bytes(text.0), "é가".as_bytes());
+        assert_eq!(super::wstr::state(text.0), record);
+        super::assign_wide_text(text.0, super::EeScreensShimText::of(b""));
+        assert!(super::wstr::bytes(text.0).is_empty());
+        assert_eq!(super::wstr::state(text.0), record);
+    }
 
     #[test]
     fn shim_assignment_and_output_keep_whole_utf8_text_before_nul() {

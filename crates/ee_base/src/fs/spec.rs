@@ -206,6 +206,11 @@ impl<'a> FsFileMut<'a> {
     }
 }
 
+enum StreamBuffer<'a> {
+    Read(&'a mut [u8]),
+    Write(&'a [u8]),
+}
+
 impl EeFsSpec {
     /// The file name bytes (`GetFile()`).
     pub fn file_name_bytes(&self) -> &[u8] {
@@ -439,13 +444,51 @@ impl EeFsSpec {
         status::OK
     }
 
-    /// Read at most one buffer from an open text or binary stream.
-    pub fn read_stream_chunk(&mut self, buffer: &mut [u8]) -> usize {
-        if !self.is_open || self.stream.is_null() || buffer.is_empty() {
+    /// The CRT stream is owned by this spec until close. Limit reads and
+    /// writes to the borrowed buffer even when a stream is already closed.
+    fn transfer_stream(&mut self, buffer: StreamBuffer<'_>) -> usize {
+        if !self.is_open || self.stream.is_null() || !self.handle.is_null() {
             return 0;
         }
-        // SAFETY: the spec owns this open FILE and the slice bounds every write.
-        unsafe { libc::fread(buffer.as_mut_ptr().cast(), 1, buffer.len(), self.stream.cast()) }
+        let stream = self.stream.cast();
+        // SAFETY: the spec owns the open FILE, and each arm passes exactly
+        // the length of its live slice, exclusively borrowed for reads.
+        unsafe {
+            match buffer {
+                StreamBuffer::Read(buf) if !buf.is_empty() => {
+                    libc::fread(buf.as_mut_ptr().cast(), 1, buf.len(), stream)
+                }
+                StreamBuffer::Write(buf) if !buf.is_empty() => libc::fwrite(buf.as_ptr().cast(), 1, buf.len(), stream),
+                _ => 0,
+            }
+        }
+    }
+
+    /// Read at most one buffer from an open text or binary stream.
+    pub fn read_stream_chunk(&mut self, buffer: &mut [u8]) -> usize {
+        self.transfer_stream(StreamBuffer::Read(buffer))
+    }
+
+    /// Write through the stream opened with fopen, preserving its text mode.
+    pub fn write_stream(&mut self, bytes: &[u8]) -> usize {
+        self.transfer_stream(StreamBuffer::Write(bytes))
+    }
+
+    /// Read one NUL-terminated line, including the newline when it fits.
+    /// Never consume any of the following line or read past the output limit.
+    pub fn read_stream_line(&mut self, line: &mut [u8]) -> bool {
+        if line.len() < 2 {
+            return false;
+        }
+        let mut len = 0;
+        while len < line.len() - 1 && self.read_stream_chunk(&mut line[len..=len]) == 1 {
+            len += 1;
+            if line[len - 1] == b'\n' {
+                break;
+            }
+        }
+        line[len] = 0;
+        len > 0
     }
 
     /// The rest of an `FOpen`ed file's stream, as `fread` reads it (text mode: CR LF comes back as LF).
@@ -1145,6 +1188,24 @@ pub(crate) mod tests {
         assert_eq!(s.0.read_stream_chunk(&mut first), 0);
         assert_eq!(s.0.close(), status::OK);
         assert_eq!(s.0.read_stream_chunk(&mut first), 0);
+        // Text stream boundaries, partial reads and the final unterminated line.
+        let data = b"{Version_1}\nbody".as_slice();
+        assert_eq!(s.0.write_stream(data), 0);
+        assert_eq!(s.0.fopen(c"w"), status::OK);
+        assert_eq!(s.0.write_stream(data), data.len());
+        assert_eq!(s.0.close(), status::OK);
+        assert_eq!(s.0.fopen(c"r"), status::OK);
+        assert!(!s.0.read_stream_line(&mut [0; 1]));
+        let mut line = [0; 16];
+        assert!(s.0.read_stream_line(&mut line));
+        assert_eq!(&line[..13], b"{Version_1}\n\0");
+        assert!(s.0.read_stream_line(&mut line[..3]));
+        assert_eq!(&line[..3], b"bo\0");
+        assert!(s.0.read_stream_line(&mut line));
+        assert_eq!(&line[..3], b"dy\0");
+        assert!(!s.0.read_stream_line(&mut line));
+        assert_eq!(s.0.close(), status::OK);
+        assert!(!s.0.read_stream_line(&mut line));
         // the directory search finds it
         let mut out = spec(&v, &d);
         let mut dirspec = spec(&v, &d);

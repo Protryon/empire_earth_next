@@ -188,7 +188,6 @@ ee_globals! {
     ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
     ptr gPhysics = "?gPhysics@@3PEAVEEPhysics@@EA";
     ptr gDataPath = "?gDataPath@@3PEAVFSPath@@EA";
-    ptr gCivilizationDataPath = "?gCivilizationDataPath@@3PEAVFSPath@@EA";
     ptr gRasterizer = "?gRasterizer@@3PEAVGERasterizer@@EA";
     ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";

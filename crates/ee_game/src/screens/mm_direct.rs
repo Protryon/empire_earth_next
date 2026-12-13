@@ -6,34 +6,25 @@ pub(crate) use round13::*;
 
 #[cfg(not(test))]
 mod round13 {
-    use crate::rts::minimap::EeRtsMiniMapFields;
-
-    /// The live map is installed and removed under the game frame guard.
-    /// Read only owned results and never retain the map across host calls.
-    fn with_map<R>(read: impl FnOnce(&EeRtsMiniMapFields) -> R) -> Option<R> {
-        let map = crate::gamecpp::globals::get!(gMiniMap).cast::<EeRtsMiniMapFields>();
-        // SAFETY: MiniMapCreate installs a boxed map and MiniMapDelete clears
-        // the slot before freeing it. The world/UI frame excludes deletion.
-        unsafe { map.as_ref() }.map(read)
-    }
+    use crate::rts::minimap::with_map;
 
     pub(crate) fn signal_flare() -> Option<[f32; 2]> {
         let (active, matrix, point) = with_map(|m| {
             let matrix = crate::screens::mini_map_calls::MM_ENTRIES
-                .map(|(row, col)| m.mMapToPixel.m[row as usize][col as usize]);
+                .map(|(row, col)| m.layers.map_to_pixel.m[row as usize][col as usize]);
             (m.mB12185, matrix, [m.mU1216C.x, m.mU1216C.y])
         })?;
         crate::screens::mini_map::signal_point(active, crate::screens::uit_globals::mm_free_camera(), &matrix, point)
     }
 
     pub(crate) fn mm_pixel_to_map(row: u32, column: u32) -> f32 {
-        with_map(|m| m.mPixelToMap.m[row as usize][column as usize]).expect("gMiniMap is initialized")
+        with_map(|m| m.layers.pixel_to_map.m[row as usize][column as usize]).expect("gMiniMap is initialized")
     }
 
     pub(crate) fn mm_set_transformation(minimap: usize) {
         let matrix = with_map(|m| {
             assert_eq!(minimap, core::ptr::from_ref(m) as usize);
-            m.mPixelToMap
+            m.layers.pixel_to_map
         })
         .expect("gMiniMap is initialized");
         crate::gamecpp::global_objects::set_minimap_transformation(matrix);
@@ -42,7 +33,7 @@ mod round13 {
     pub(crate) fn mm_update_map_to_pixel(minimap: usize, row: u32, column: u32) -> f32 {
         with_map(|m| {
             assert_eq!(minimap, core::ptr::from_ref(m) as usize);
-            m.mMapToPixel.m[row as usize][column as usize]
+            m.layers.map_to_pixel.m[row as usize][column as usize]
         })
         .expect("gMiniMap is initialized")
     }
@@ -54,8 +45,8 @@ mod round13 {
     /// `[[x0, y0, x1, y1]; 4]` for the iced HUD minimap seam (until Renderer R3.8 supplies a GPU texture).
     pub(crate) fn minimap_snapshot(window_w: u32, window_h: u32, rect_w: f32, rect_h: f32) -> Option<MinimapCapture> {
         with_map(|m| {
-            let _guard = m.mTerrainCriticalSection.as_ref().map(|section| section.lock());
-            let pixels = m.mRust.as_deref()?.composite_rgba();
+            let _guard = m.mTerrainCriticalSection.lock();
+            let pixels = m.layers.composite_rgba();
             let lines = crate::screens::mini_map::camera_outline(
                 [m.mCorner0, m.mCorner1, m.mCorner2, m.mCorner3].map(|p| [p.x, p.y]),
                 window_w,
@@ -63,8 +54,8 @@ mod round13 {
                 rect_w,
                 rect_h,
             );
-            Some((128, 128, pixels, lines))
-        })?
+            (128, 128, pixels, lines)
+        })
     }
 }
 

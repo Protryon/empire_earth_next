@@ -222,12 +222,10 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     ee_base::time::ee_time_get();
     crate::gamecpp::globals::set!(gBinaryChecksum, checksum);
     let version = core::ptr::addr_of!(gobj::gGameVersion) as usize;
-    let w = wstr::obj_mut(version);
-    if !w.string().is_null() {
-        let b = w.bytes();
-        let pos = b.iter().position(|&c| c == b'v').unwrap_or(b.len());
-        let trimmed = if pos < b.len() { b[pos..].to_vec() } else { Vec::new() };
-        w.assign_bytes(&trimmed);
+    if let Some(text) = wstr::c_string(version) {
+        let bytes = text.as_bytes();
+        let pos = bytes.iter().position(|&c| c == b'v').unwrap_or(bytes.len());
+        wstr::assign(version, &bytes[pos..]);
     }
     wstr::append(version, entry_version_suffix(checksum).as_bytes());
 }
@@ -340,9 +338,9 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
         #[cfg(not(test))]
         {
             super::game_actions_cpp_host::ga_new_with(crate::screens::game_actions::EE_SCREENS_GA_JOIN, |obj| {
-                obj.fields.mJoinMode = kind as i32;
-                obj.fields.data.player_name.assign_bytes(player_c.to_bytes());
-                obj.fields.data.game_name.assign_bytes(other_c.to_bytes());
+                obj.mJoinMode = kind as i32;
+                obj.data.player_name = player_c.to_bytes().to_vec();
+                obj.data.game_name = other_c.to_bytes().to_vec();
             }) as usize
         }
         #[cfg(test)]
@@ -351,7 +349,7 @@ fn host_or_join(kind: i64, player: &[u8], other: &[u8], tries: Option<i32>) {
         }
     };
     super::post_action(action);
-    super::release_counted(action);
+    super::game_actions_cpp_host::release(action);
 }
 
 /// "loadgame": the saved game started on a local server (or a client when it cannot be opened), then the main menu.
@@ -603,7 +601,7 @@ pub fn run(command_line: &str) -> i32 {
             let resource = new_resource(instance);
             crate::gamecpp::gameops_direct::verify(0, &[resource, 3632], &[]);
             super::preferences::ee_gamecpp_prefs_init_defaults();
-            let loaded = super::preferences::ee_gamecpp_prefs_load(gobj::prefs() as *mut std::ffi::c_void) as i64;
+            let loaded = super::preferences::load_g_prefs() as i64;
             crate::gamecpp::gameops_direct::verify(0, &[(loaded == ENTRY_OK) as i64, 3637], &[]);
             if sim {
                 sim_preferences();
@@ -638,13 +636,11 @@ pub fn run(command_line: &str) -> i32 {
                     }
                     super::startup::ee_gamecpp_startup_clear_game();
                     ee_base::util::system::ee_util_shutdown(initialized, false);
-                    super::startup::release_data_path(false);
-                    super::startup::release_data_path(true);
+                    super::startup::release_data_path();
                 }
             } else {
                 ee_base::util::system::ee_util_shutdown(initialized, false);
-                super::startup::release_data_path(false);
-                super::startup::release_data_path(true);
+                super::startup::release_data_path();
             }
             com_uninitialize();
             PlatWindowSystemStop();
@@ -713,7 +709,7 @@ pub fn EECreateInstanceMutex() -> bool {
 pub(super) fn release_instance_mutex(_shutdown: bool) {
     #[cfg(all(windows, not(test)))]
     exec_entry(EntryCmd::CloseMutex(INSTANCE_MUTEX.load(std::sync::atomic::Ordering::Relaxed)));
-    super::preferences::ee_gamecpp_prefs_save(gobj::prefs() as *mut std::ffi::c_void);
+    super::preferences::save_g_prefs();
 }
 
 #[cfg(test)]

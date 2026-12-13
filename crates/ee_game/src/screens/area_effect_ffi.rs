@@ -30,40 +30,11 @@ pub fn ee_screens_ae_checksum(effect: AreaEffectHandle) -> i32 {
     crate::screens::civ_direct::aec_checksum(effect.raw()) as i32
 }
 
-/// `Dump(file)`: the out-of-synch dump's four lines (the location, the owner's id, the player) on the C stream.
-/// # Safety
-/// The caller keeps the C output stream open for the duration of this call.
-pub unsafe fn ee_screens_ae_dump(effect: AreaEffectHandle, file: *mut core::ffi::c_void) {
-    extern "C" {
-        fn fputs(text: *const core::ffi::c_char, file: *mut core::ffi::c_void) -> core::ffi::c_int;
-    }
-    let f = obj::fields(effect.raw());
-    let owner = f.mUnit.map_or(u32::MAX, |owner| crate::screens::civ_direct::aes_unit_id(owner.raw()) as u32);
-    for line in [
-        format!(
-            "OUT OF SYNCH DUMP:  Area Effect Position Location X: {:6.6}
-",
-            f.mLocation.x as f64
-        ),
-        format!(
-            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: {:6.6}
-",
-            f.mLocation.y as f64
-        ),
-        format!(
-            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #{owner:08x}
-"
-        ),
-        format!(
-            "OUT OF SYNCH DUMP:  Area Effect Player Number {}
-",
-            f.mPlayer
-        ),
-    ] {
-        let text = std::ffi::CString::new(line).unwrap_or_default();
-        // SAFETY: the caller's open C stream and a NUL-terminated line
-        unsafe { fputs(text.as_ptr(), file) };
-    }
+/// Copy the fields before resolving the owner, which queries the world.
+pub fn ee_screens_ae_dump(effect: AreaEffectHandle) -> String {
+    let fields = obj::fields(effect.raw());
+    let owner = fields.mUnit.map(|owner| crate::screens::civ_direct::aes_unit_id(owner.raw()) as u32);
+    obj::dump_text(&fields, owner)
 }
 
 /// `AppliedTo(unit)` (the shim list's `aem_applied_to`).

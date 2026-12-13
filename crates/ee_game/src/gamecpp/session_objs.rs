@@ -19,12 +19,12 @@ use ee_sim::netmsg::session::{
     EE_NETMSG_SESS_DO_LAGGERS, EE_NETMSG_SESS_DO_LOCAL_INPUT, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT,
     EE_NETMSG_SESS_DO_REMOVE, EE_NETMSG_SESS_DO_START_GAME, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE,
 };
-use ee_sim::world::heads::{ClientHead, ServerHead};
 use std::sync::Arc;
 
+use super::net::Net;
 use super::server::SS_SLOT_NONE;
 use super::server_direct as sd;
-use super::wstr::{self, WStr};
+use super::wstr;
 use super::P;
 use crate::app::game_options::EeAppOptionsPlayerFields;
 
@@ -67,16 +67,56 @@ pub fn send_to_erase(lobby: u8) {
 /// EEServer's and EEClient's plain tails: their records (ee_sim records.rs).
 pub(crate) use ee_sim::records::{EeClientFields as EeGamecppClientTail, EeServerFields as EeGamecppServerTail};
 
-/// A live server's plain tail (no C++ call that changes it while the closure runs).
-pub fn with_server_tail<R>(server: P, f: impl FnOnce(&mut EeGamecppServerTail) -> R) -> R {
-    // SAFETY: the live server's members from mVoted on
-    f(crate::gamecpp::records::server_mut(server))
+enum Role {
+    Server(Box<EeGamecppServerTail>),
+    Client(EeGamecppClientTail),
 }
 
-/// A live client's plain tail (as with_server_tail).
+struct Session {
+    net: Net,
+    role: Role,
+    closing: bool,
+}
+
+// Network callbacks receive a session ID. Register it before creating the
+// transport, and keep it live until the worker threads and callbacks stop.
+// IDs never reuse a previous session's slot, even if ee_net reuses its own.
+struct Sessions {
+    next: P,
+    live: BTreeMap<P, Session>,
+}
+
+fn sessions() -> MutexGuard<'static, Sessions> {
+    static SESSIONS: Mutex<Sessions> = Mutex::new(Sessions { next: 1, live: BTreeMap::new() });
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn create_session(comms: usize, role: Role) -> P {
+    let mut table = sessions();
+    let id = table.next;
+    table.next = id.checked_add(1).expect("session IDs exhausted");
+    let net = Net { comms, server: 0, client: 0 };
+    table.live.insert(id, Session { net, role, closing: false });
+    id
+}
+
+pub(super) fn handles(id: P) -> Net {
+    sessions().live.get(&id).map(|s| s.net).unwrap_or_default()
+}
+
+// Read and update plain fields only. Do not invoke network callbacks here.
+pub fn with_server_tail<R>(server: P, f: impl FnOnce(&mut EeGamecppServerTail) -> R) -> R {
+    let mut table = sessions();
+    let session = table.live.get_mut(&server).expect("server session is live");
+    let Role::Server(fields) = &mut session.role else { panic!("expected server session") };
+    f(fields)
+}
+
 pub fn with_client_tail<R>(client: P, f: impl FnOnce(&mut EeGamecppClientTail) -> R) -> R {
-    // SAFETY: the live client's members from mHasLeftGame on
-    f(crate::gamecpp::records::client_mut(client))
+    let mut table = sessions();
+    let session = table.live.get_mut(&client).expect("client session is live");
+    let Role::Client(fields) = &mut session.role else { panic!("expected client session") };
+    f(fields)
 }
 
 /// The constructor's members (the votes, the loads, the lag mask, the flags), in the C++'s order.
@@ -163,9 +203,10 @@ pub(super) fn session_lock(key: P, kind: SessionLock, enter: bool) {
 
 /// EEServer's constructor body: the members, the fast selection, the three locks (search, fast selection, attempt).
 fn server_init(s: P) {
-    let t = crate::gamecpp::records::server_mut(s);
-    server_members(t);
-    server_reset_fast(t);
+    with_server_tail(s, |t| {
+        server_members(t);
+        server_reset_fast(t);
+    });
     send_to_clear();
     sd::firewall_clear();
     install_locks(s, &[SessionLock::Search, SessionLock::Fast, SessionLock::Attempt]);
@@ -173,7 +214,7 @@ fn server_init(s: P) {
 
 /// EEServer's destructor body: the threads stopped, the three locks released.
 fn server_drop(s: P) {
-    ee_net::net::ffi_server::ee_net_sv_stop_threads(super::net::net(s as *mut c_void).server);
+    ee_net::net::ffi_server::ee_net_sv_stop_threads(handles(s).server);
     remove_locks(s);
     send_to_clear();
     sd::firewall_clear();
@@ -181,30 +222,21 @@ fn server_drop(s: P) {
 
 /// EEClient's constructor body: the members, the fast selection, the lock.
 fn client_init(c: P) {
-    let t = crate::gamecpp::records::client_mut(c);
-    client_members(t);
-    client_reset_fast(t);
+    with_client_tail(c, |t| {
+        client_members(t);
+        client_reset_fast(t);
+    });
     install_locks(c, &[SessionLock::Fast]);
 }
 
 /// EEClient's destructor body.
 fn client_drop(c: P) {
-    ee_net::net::ffi_client::ee_net_cl_stop_threads(super::net::net(c as *mut c_void).client);
+    ee_net::net::ffi_client::ee_net_cl_stop_threads(handles(c).client);
     remove_locks(c);
 }
 
-fn comms_head(comms: usize) -> ee_base::record_head::NESynchronousCommunicationsHead {
-    ee_base::record_head::NESynchronousCommunicationsHead {
-        comms: core::ptr::without_provenance_mut(comms),
-        server: core::ptr::null_mut(),
-        client: core::ptr::null_mut(),
-    }
-}
-
-// Network construction receives the stable object address. Until it returns,
-// callbacks see the original zero values, including the not-yet-created locks.
-fn server_record(comms: usize) -> ServerHead {
-    let fields = EeGamecppServerTail {
+fn server_record() -> EeGamecppServerTail {
+    EeGamecppServerTail {
         mVoted: [false; 256],
         mVoteEdict: 0,
         mYesVotes: 0,
@@ -220,12 +252,11 @@ fn server_record(comms: usize) -> ServerHead {
         mIsExecutingSelection: false,
         mIsMigrating: false,
         mHasLeftGame: false,
-    };
-    ServerHead { comms: comms_head(comms), fields }
+    }
 }
 
-fn client_record(comms: usize) -> ClientHead {
-    let fields = EeGamecppClientTail {
+fn client_record() -> EeGamecppClientTail {
+    EeGamecppClientTail {
         mHasLeftGame: false,
         mUISlotNumber: 0,
         mFastSelection: [0; 16],
@@ -239,14 +270,13 @@ fn client_record(comms: usize) -> ClientHead {
         mHasLoaded: false,
         mServerLostAfterLoading: false,
         mWasBooted: false,
-    };
-    ClientHead { comms: comms_head(comms), fields }
+    }
 }
 
 /// Allocate the server before installing its network callbacks.
 pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new: bool, announce: bool) -> *mut c_void {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(ct);
-    let raw = Box::into_raw(Box::new(server_record(comms)));
+    let id = create_session(comms, Role::Server(Box::new(server_record())));
     let (max_pts, min_pts, pt_thresh, max_ct, ct_up, ct_down) = super::global_objects::with_pref(|p| {
         (
             p.mMaxPTsPerSecond as u32,
@@ -259,7 +289,7 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
     });
     let name_bytes = name.split(|&byte| byte == 0).next().unwrap_or_default();
     let server = ee_net::net::ffi_server::ee_net_sv_new_game(
-        raw as usize,
+        id,
         server_game_host,
         server_mm_host,
         crate::lle::nemsg::queue_host,
@@ -281,9 +311,9 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
         announce,
         network_adapter as u32,
     );
-    super::records::at_head_mut::<ServerHead>(raw as P, 0).comms.server = core::ptr::without_provenance_mut(server);
-    server_init(raw as P);
-    raw.cast()
+    sessions().live.get_mut(&id).expect("new session").net.server = server;
+    server_init(id);
+    core::ptr::without_provenance_mut(id)
 }
 
 /// Allocates and constructs an `EEClient` (`new EEClient`).
@@ -292,117 +322,100 @@ pub fn server_new(name: &[u8], network_adapter: u32, ct: u32, pt: u32, allow_new
 /// Must be called on the main thread when the network subsystem is initialized.
 pub fn client_new() -> *mut c_void {
     let comms = ee_net::net::ffi_comms::ee_net_comms_new(0);
-    let raw = Box::into_raw(Box::new(client_record(comms)));
+    let id = create_session(comms, Role::Client(client_record()));
     let client = ee_net::net::ffi_client::ee_net_cl_new(
-        raw as usize,
+        id,
         client_game_host,
         crate::lle::nemsg::queue_host,
         &crate::lle::nemsg::MESSAGE_IO,
         comms,
         true,
     );
-    super::records::at_head_mut::<ClientHead>(raw as P, 0).comms.client = core::ptr::without_provenance_mut(client);
-    client_init(raw as P);
-    raw.cast()
+    sessions().live.get_mut(&id).expect("new session").net.client = client;
+    client_init(id);
+    core::ptr::without_provenance_mut(id)
 }
 
-/// Destroys and frees an `EEServer` or `EEClient` (`EEDeleteCommunications`).
-///
-/// # Safety
-/// `comms` is NULL or a live `EEServer`/`EEClient` from `server_new` or `client_new`, released once.
-pub unsafe fn comms_delete(comms: *mut c_void) {
-    if comms.is_null() {
-        return;
+fn begin_close(id: P) -> Option<(Net, bool)> {
+    let mut table = sessions();
+    let session = table.live.get_mut(&id)?;
+    if session.closing {
+        return None;
     }
-    let net = super::net::net(comms);
-    if net.server != 0 {
-        server_drop(comms as P);
+    session.closing = true;
+    Some((session.net, matches!(session.role, Role::Server(_))))
+}
+
+/// Stop workers without holding the session table. A nested delete during
+/// disconnection cannot free the handles a second time.
+pub fn comms_delete(id: P) {
+    let Some((net, server)) = begin_close(id) else { return };
+    if server {
+        server_drop(id);
         ee_net::net::ffi_server::ee_net_sv_free(net.server);
     } else {
-        client_drop(comms as P);
+        client_drop(id);
         ee_net::net::ffi_client::ee_net_cl_free(net.client);
     }
+    sessions().live.remove(&id);
     ee_net::net::ffi_comms::ee_net_comms_free(net.comms);
-    // The engine issues nonzero server handles only for ServerHead. The
-    // callbacks have stopped, so the corresponding allocation can now drop.
-    if net.server != 0 {
-        drop(Box::from_raw(comms.cast::<ServerHead>()));
-    } else {
-        drop(Box::from_raw(comms.cast::<ClientHead>()));
-    }
 }
 
 /// EEClient::ResetFastSelection.
-pub fn ee_gamecpp_client_reset_fast(client: *mut c_void) {
-    client_reset_fast(crate::gamecpp::records::client_mut(client as P));
+pub fn ee_gamecpp_client_reset_fast(client: P) {
+    with_client_tail(client, client_reset_fast);
 }
 
-/// The session host's frame (was EEServer.cpp's EESessionFrame), one per EESession call: the communications object
-/// and whether it is the server, the bodies' two lobby slot registers (EEGameOptionsPlayers), a join request's player
-/// and version, protocol 0 for the slot info.
-pub struct Frame {
+/// Session decisions work on copies of lobby slots. A request uses the third
+/// register, keeping the caller's player and version local to the frame.
+#[derive(Clone)]
+pub(super) struct SessionPlayer {
+    pub fields: EeAppOptionsPlayerFields,
+    pub name: Vec<u8>,
+}
+
+pub(super) struct Frame {
     pub comms: P,
     pub server: bool,
-    pub registers: [P; 2],
-    pub player: P,
-    pub version: P,
+    pub registers: [SessionPlayer; 3],
+    pub version: Vec<u8>,
     pub protocol: P,
 }
 
-/// The frame the session host was handed.
-pub fn with_frame<R>(f: P, op: impl FnOnce(&mut Frame) -> R) -> R {
-    op(super::records::at_head_mut(f, 0))
-}
-
-/// A frame's register: 0, 1, or the join request's player (EE_NETMSG_SESS_R_IN).
-pub fn register(f: P, r: i64) -> P {
-    with_frame(f, |frame| {
-        if r == ee_sim::netmsg::session::EE_NETMSG_SESS_R_IN {
-            frame.player
-        } else {
-            frame.registers[r as usize]
-        }
-    })
-}
-
-/// A lobby slot player's plain members.
-///
-fn fields<'a>(player: P) -> &'a mut EeAppOptionsPlayerFields {
-    crate::gamecpp::records::opt_player_mut(player)
+impl Frame {
+    pub(super) fn new(comms: P, server: bool) -> Self {
+        let registers = std::array::from_fn(|_| SessionPlayer {
+            fields: crate::app::game_options::player_default(),
+            name: Vec::new(),
+        });
+        Self { comms, server, registers, version: Vec::new(), protocol: 0 }
+    }
 }
 
 /// A client's connection request (firewall flag, version, name, binary checksum) on the server: its player (team 0,
 /// human, the default citizens, no ping, not ready), its firewall flag, then the request checked and answered
 /// (ProcessConnectionRequest); the request released.
 pub fn take_connection_request(server: P, request: P) {
-    let player = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
-    wstr::assign_from(sd::player_name_of(player.0), sd::record_string(request, 2));
-    let citizens = citizens_default();
-    {
-        let r = fields(player.0);
-        r.mTeam = 0;
-        r.mType = 1;
-        r.mStartingCitizens = citizens as u32;
-        r.mPing = 0.0;
-        r.mIsReady = false;
-    }
-    let origin = i64::from(crate::lle::nemsg::originating_slot(request));
-    let behind_firewall = crate::lle::netrecord::value(request, 0) != 0;
-    sd::firewall_insert(origin as u8, behind_firewall);
-    let version = WStr::new();
-    wstr::assign_from(version.0, sd::record_string(request, 1));
-    // the request's fourth member, the binary checksum
-    let checksum = crate::lle::netrecord::value(request as usize, 3) as u32 as i64;
-    session_call(
-        server as *mut c_void,
+    let mut frame = Frame::new(server, true);
+    let incoming = &mut frame.registers[ee_sim::netmsg::session::EE_NETMSG_SESS_R_IN as usize];
+    incoming.name = crate::lle::netrecord::string(request, 2);
+    incoming.fields.mTeam = 0;
+    incoming.fields.mType = 1;
+    incoming.fields.mStartingCitizens = citizens_default() as u32;
+    incoming.fields.mPing = 0.0;
+    incoming.fields.mIsReady = false;
+    let origin = crate::lle::nemsg::originating_slot(request);
+    sd::firewall_insert(origin, crate::lle::netrecord::value(request, 0) != 0);
+    frame.version = crate::lle::netrecord::string(request, 1);
+    let checksum = crate::lle::netrecord::value(request, 3) as u32;
+    ee_sim::netmsg::session::run(
+        &mut frame,
         true,
         EE_NETMSG_SESS_DO_CONNECTION_REQUEST,
-        origin,
-        checksum,
+        i64::from(origin),
+        i64::from(checksum),
         0,
         0,
-        player.0 as *const c_void,
-        version.0 as *const c_void,
     );
     crate::lle::nemsg::release(request);
 }
@@ -412,7 +425,7 @@ pub fn take_connection_request(server: P, request: P) {
 pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, ui_slot: i64, unregister: bool) {
     let response = sd::new_connection_response(server, error, send_to, ui_slot);
     crate::lle::nemsg::set_originating_slot(response as usize, SLOT_SERVER);
-    let engine = super::net::net(server as *const c_void).server;
+    let engine = handles(server).server;
     ee_net::net::ffi_server::ee_net_sv_send_message_to(engine, slot as u8, response, true);
     crate::lle::nemsg::release(response);
     if unregister {
@@ -423,30 +436,30 @@ pub fn send_connection_response(server: P, slot: i64, error: i64, send_to: i64, 
 /// A lobby slot's player options sent to everyone (a copy of the plain members and the name; the loaded type, the
 /// local flag and the transfer id as a new player has them), then the slot's line refreshed.
 pub fn send_full_player_information(server: P, options: P) {
-    let player = super::OwnedPtr::new(super::options_player_new(), super::options_player_delete);
-    let slot = {
-        let from = *fields(options);
-        let to = fields(player.0);
-        to.mType = from.mType;
-        to.mColor = from.mColor;
-        to.mTeam = from.mTeam;
-        to.mStartingCitizens = from.mStartingCitizens;
-        to.mPing = from.mPing;
-        to.mIsReady = from.mIsReady;
-        to.mSlot = from.mSlot;
-        to.mB36 = from.mB36;
-        to.mEngine = from.mEngine;
-        to.mSlot
+    let from = *super::records::opt_player_mut(options);
+    let player = EeAppOptionsPlayerFields {
+        mType: from.mType,
+        mColor: from.mColor,
+        mTeam: from.mTeam,
+        mStartingCitizens: from.mStartingCitizens,
+        mPing: from.mPing,
+        mIsReady: from.mIsReady,
+        mSlot: from.mSlot,
+        mB36: from.mB36,
+        mEngine: from.mEngine,
+        ..crate::app::game_options::player_default()
     };
-    sd::player_name_copy(player.0, options);
-    let info = new_player_info(player.0);
-    super::net::net(server as *const c_void).local_input(info as *mut c_void, SS_SLOT_NONE as u8);
-    super::msg_direct::ui_lobby_update_player(slot as i64, 8);
+    let name = wstr::bytes(sd::player_name_of(options));
+    let info = super::mrecord::new_full_player(&player, &name);
+    handles(server).local_input(info as *mut c_void, SS_SLOT_NONE as u8);
+    super::msg_direct::ui_lobby_update_player(i64::from(player.mSlot), 8);
 }
 
 /// `EENewFullPlayer(player, player.mName)`: a lobby slot player's message.
 pub fn new_player_info(player: P) -> P {
-    super::mrecord::new_full_player(fields(player), wstr::obj(sd::player_name_of(player)))
+    let name = wstr::bytes(sd::player_name_of(player));
+    let fields = *super::records::opt_player_mut(player);
+    super::mrecord::new_full_player(&fields, &name)
 }
 
 /// Send the removal response and unregister the network slot before refreshing the lobby.
@@ -474,7 +487,7 @@ pub fn send_ping_stat(server: P, player: i64, ping: f32) {
         ];
         let message =
             super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageUpdatePingStat as u8, &values);
-        super::net::net(server as *const c_void).local_input(message as *mut c_void, 0xff);
+        handles(server).local_input(message as *mut c_void, 0xff);
     }
     super::msg_direct::lobby_read_unlock();
 }
@@ -486,37 +499,16 @@ fn server_xfer_status(server: P, slot: u8, percent: u8, xfer_id: u32, status: u8
     // ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {player, percent, id, status}), kSlotNone)
     let values = [player as u8 as u32, percent as u32, xfer_id, status as u32];
     let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageXferStatus as u8, &values);
-    super::net::net(s as *const c_void).local_input(message as *mut c_void, 0xff);
+    handles(s).local_input(message as *mut c_void, 0xff);
 }
 
 // ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,
 // GameMessageManagerHost<EEServer> and EEClient::Host over EEServer's and EEClient's one-line members)
 
-/// EESession: the server's (`server`) or client's member `what` (EE_NETMSG_SESS_DO_*) over the session host, in a
-/// frame of its own (a join request's player and version for a connection request).
-pub(crate) fn session_call(
-    comms: *mut c_void,
-    server: bool,
-    what: u32,
-    a: i64,
-    b: i64,
-    c: i64,
-    d: i64,
-    p1: *const c_void,
-    p2: *const c_void,
-) -> i64 {
-    let registers = [super::options_player_new(), super::options_player_new()];
-    let mut frame = Frame { comms: comms as P, server, registers, player: p1 as P, version: p2 as P, protocol: 0 };
-    let r = ee_sim::netmsg::session::run(&mut frame, server, what, a, b, c, d);
-    for register in registers {
-        super::options_player_delete(register);
-    }
-    r
-}
-
-/// The session member `what` on the communications object `comms` (the server's when `server`), no join request.
-pub(crate) fn session(comms: *mut c_void, server: bool, what: u32, a: i64, b: i64, c: i64, d: i64) -> i64 {
-    session_call(comms, server, what, a, b, c, d, std::ptr::null(), std::ptr::null())
+/// Run a session member with its own scratch player registers.
+pub(crate) fn session(comms: P, server: bool, what: u32, a: i64, b: i64, c: i64, d: i64) -> i64 {
+    let mut frame = Frame::new(comms, server);
+    ee_sim::netmsg::session::run(&mut frame, server, what, a, b, c, d)
 }
 
 /// `IsPlayerPresent`: a world player index that holds a player.
@@ -545,8 +537,8 @@ pub fn player_send_to_slot(player: u8) -> u8 {
 
 /// `ExecuteRemovePlayer` on `gCommunications` (the server's or the client's): a player left.
 pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool) {
-    let comms = super::globals::get!(gCommunications) as *mut c_void;
-    let server = super::net::net(comms).server != 0;
+    let comms = super::globals::get!(gCommunications) as P;
+    let server = handles(comms).is_server();
     session(comms, server, EE_NETMSG_SESS_DO_REMOVE, player as i64, booted as i64, out_of_synch as i64, exiting as i64);
 }
 
@@ -561,33 +553,32 @@ fn server_game_host(
     _d: usize,
 ) -> isize {
     use ee_net::net::ffi_server::EeNetSvOp as S;
-    let s = server as *mut c_void;
     match op {
         S::BootPlayer => {
-            session(s, true, EE_NETMSG_SESS_DO_BOOT, a as u8 as i64, (b != 0) as i64, (c != 0) as i64, 0);
+            session(server, true, EE_NETMSG_SESS_DO_BOOT, a as u8 as i64, (b != 0) as i64, (c != 0) as i64, 0);
             0
         }
         // ServerSlot28: the world has no teams
         S::ServerSlot28 => (!crate::sim_world::has_teams()) as isize,
         // TEST ONLY: the fixture's communications tick hold (fixture `commhold`; never set in a production game)
         S::TestPhysicsTickHold => crate::fixture::scene::comm_hold_at(a as u32).map_or(0, |pt| pt as isize),
-        S::IsMigrating => with_server_tail(s as P, |t| t.mIsMigrating) as isize,
+        S::IsMigrating => with_server_tail(server, |t| t.mIsMigrating) as isize,
         S::BeforeRemovingPlayers => 0,
         S::HandleReconnectWaitTimedOut => {
-            session(s, true, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, 0, 0, 0, 0);
+            session(server, true, EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT, 0, 0, 0, 0);
             0
         }
         S::PlayerSendToSlot => isize::from(player_send_to_slot(a as u8)),
-        S::FilterPlayerInput => (session(s, true, EE_NETMSG_SESS_DO_FILTER, a as i64, 0, 0, 0) != 0) as isize,
+        S::FilterPlayerInput => (session(server, true, EE_NETMSG_SESS_DO_FILTER, a as i64, 0, 0, 0) != 0) as isize,
         S::PrepareLocalInput => {
-            session(s, true, EE_NETMSG_SESS_DO_LOCAL_INPUT, a as i64, 0, 0, 0);
+            session(server, true, EE_NETMSG_SESS_DO_LOCAL_INPUT, a as i64, 0, 0, 0);
             0
         }
         S::IsPlayerPresent => player_present(a as u8) as isize,
         // the slots (a, b of them) and the warning flag
         S::ReportLaggers => {
             session(
-                s,
+                server,
                 true,
                 EE_NETMSG_SESS_DO_LAGGERS,
                 if b == 0 { 0 } else { a as i64 },
@@ -598,7 +589,7 @@ fn server_game_host(
             0
         }
         S::ProcessSystemMessage => {
-            session(s, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, a as i64, 0, 0, 0);
+            session(server, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, a as i64, 0, 0, 0);
             0
         }
         _ => crate::lle::nemsg::server_host(op, a, b),
@@ -608,10 +599,9 @@ fn server_game_host(
 /// The server's message manager's calls out to the game (`EeNetMmHostFn`), then the engine messages.
 fn server_mm_host(server: P, op: ee_net::net::ffi::EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
     use ee_net::net::ffi::EeNetMmOp as M;
-    let sp = server as *mut c_void;
     match op {
         M::ProcessSystemMessage => {
-            session(sp, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, a as i64, 0, 0, 0);
+            session(server, true, EE_NETMSG_SESS_DO_SYSTEM_MESSAGE, a as i64, 0, 0, 0);
             0
         }
         M::XferStatus => {
@@ -638,22 +628,19 @@ fn client_game_host(
     _d: usize,
 ) -> isize {
     use ee_net::net::ffi_client::EeNetClOp as C;
-    let cp = client as *mut c_void;
     let do_session = |what: u32, x: i64| {
-        session(cp, false, what, x, 0, 0, 0);
+        session(client, false, what, x, 0, 0, 0);
         0
     };
     match op {
         // a server migration in progress
-        C::IsPlaybackRecordingSession => with_client_tail(client as P, |t| t.mIsMigrating) as isize,
+        C::IsPlaybackRecordingSession => with_client_tail(client, |t| t.mIsMigrating) as isize,
         // the network adapter preference (gNetworkAdapter)
-        C::ConnectTimeout => {
-            *super::records::at_head_mut::<u32>(super::global_objects::gNetworkAdapter.0 as P, 0) as isize
-        }
+        C::ConnectTimeout => super::global_objects::with_pref(|p| p.mNetworkAdapter as u32 as isize),
         // 0xff until the server accepts it
-        C::ClientSlot => with_client_tail(client as P, |t| t.mUISlotNumber) as isize,
+        C::ClientSlot => with_client_tail(client, |t| t.mUISlotNumber) as isize,
         // set once booted
-        C::IgnoreConnectionTimeout => with_client_tail(client as P, |t| t.mIgnoreConnectionTimeout) as isize,
+        C::IgnoreConnectionTimeout => with_client_tail(client, |t| t.mIgnoreConnectionTimeout) as isize,
         // 0 could not connect (back to the game list), 1 connecting, 4 connecting with retries
         C::SetConnectionState => do_session(EE_NETMSG_SESS_DO_CONNECTION_STATE, a as u32 as i32 as i64),
         C::HandleMessage => do_session(EE_NETMSG_SESS_DO_CLIENT_MESSAGE, a as i64),
@@ -672,11 +659,6 @@ fn client_game_host(
         }
         _ => crate::lle::nemsg::client_host(op, a, b),
     }
-}
-
-/// The communications object (the server or the client) of a session frame.
-pub fn frame_server(f: P) -> P {
-    with_frame(f, |fr| fr.comms)
 }
 
 #[cfg(test)]
@@ -738,20 +720,41 @@ mod tests {
 
     #[test]
     fn communications_callbacks_start_with_only_the_comms_handle() {
-        let server = server_record(41);
-        let client = client_record(43);
-        for (head, id) in [(server.comms, 41), (client.comms, 43)] {
-            assert_eq!(head.comms as usize, id);
-            assert!(head.server.is_null() && head.client.is_null());
+        let server = create_session(41, Role::Server(Box::new(server_record())));
+        let client = create_session(43, Role::Client(client_record()));
+        for (id, expected) in [(server, 41), (client, 43)] {
+            let net = handles(id);
+            assert_eq!(net.comms, expected);
+            assert_eq!((net.server, net.client), (0, 0));
         }
-        assert_eq!(client.fields.mUISlotNumber, 0);
-        assert!(!client.fields.mAllowServerMigration);
-        assert_eq!(server.fields.mVoted, [false; 256]);
+        with_client_tail(client, |t| {
+            assert_eq!(t.mUISlotNumber, 0);
+            assert!(!t.mAllowServerMigration);
+        });
+        assert_eq!(with_server_tail(server, |t| t.mVoted), [false; 256]);
+        sessions().live.remove(&server);
+        sessions().live.remove(&client);
+    }
+
+    #[test]
+    fn closing_sessions_stay_visible_during_callbacks_and_cannot_close_twice() {
+        let first = create_session(42, Role::Client(client_record()));
+        assert_eq!(begin_close(first).map(|(net, _)| net.comms), Some(42));
+        assert!(begin_close(first).is_none());
+        std::thread::spawn(move || with_client_tail(first, |t| t.mHasLeftGame = true)).join().unwrap();
+        assert!(with_client_tail(first, |t| t.mHasLeftGame));
+        sessions().live.remove(&first);
+        let next = create_session(42, Role::Client(client_record()));
+        assert_ne!(first, next);
+        assert!(begin_close(first).is_none());
+        assert_eq!(handles(first).comms, 0);
+        assert!(!with_client_tail(next, |t| t.mHasLeftGame));
+        sessions().live.remove(&next);
     }
 
     #[test]
     fn the_constructors_set_what_the_cpp_set() {
-        let mut t = server_record(0).fields;
+        let mut t = server_record();
         t.mVoted[7] = true;
         t.mVoteEdict = 3;
         t.mHasLeftGame = true;
@@ -764,7 +767,7 @@ mod tests {
             (t.mVoteEdict, t.mHasLeftGame, t.mFastSelection, t.mIsExecutingSelection),
             (0, false, [0; 16], false)
         );
-        let mut c = client_record(0).fields;
+        let mut c = client_record();
         c.mWasBooted = true;
         c.mFastSelectionID = 4;
         client_members(&mut c);

@@ -172,8 +172,9 @@ pub(crate) fn sound_hot_key_alarm() -> usize {
     sound_object(ee_sim::game_ids::EESoundID::kSoundHotKeyAlarm as u32)
 }
 
-// The UI posts the address to the builder, so the record must stay in place even after
-// the menu callback returns. Initialize both upgrade vectors before their first use.
+// A distinct menu source for an editable civilization. Player and editor
+// identities refer to aligned allocations and cannot have this key.
+pub(super) const MENU_CIV: usize = 1;
 static BUILDER_CIV: std::sync::LazyLock<std::sync::Mutex<EeGameCivFields>> = std::sync::LazyLock::new(|| {
     std::sync::Mutex::new(EeGameCivFields {
         mName: ee_sim::wide_text::WideText::new(),
@@ -182,6 +183,10 @@ static BUILDER_CIV: std::sync::LazyLock<std::sync::Mutex<EeGameCivFields>> = std
         ..Default::default()
     })
 });
+
+pub(super) fn read_menu_civ<R>(read: impl FnOnce(&EeGameCivFields) -> R) -> R {
+    read(&BUILDER_CIV.lock().unwrap())
+}
 
 pub(crate) fn civ_clear_upgrades() {
     BUILDER_CIV.lock().unwrap().mPurchasedUpgrades.clear();
@@ -199,8 +204,7 @@ pub(crate) fn civ_set_points_and_max(points: i32) {
 }
 
 pub(crate) fn open_civ_builder() {
-    let address = core::ptr::from_mut(&mut *BUILDER_CIV.lock().unwrap()) as usize;
-    ui_post(0x420, address, 0);
+    ui_post(0x420, MENU_CIV, 0);
 }
 
 // ---- options, sound load, communications, actions, media, cheats, campaign, network
@@ -278,8 +282,8 @@ pub(crate) fn preview_wall_rust(tiles: &[[i32; 2]], technology: i32, player: i32
 
 fn boot_action(id: i32, no_pop: bool) -> usize {
     crate::gamecpp::game_actions_cpp_host::ga_new_with(crate::screens::game_actions::EE_SCREENS_GA_BOOT, |act| {
-        act.fields.mStringID = id;
-        act.fields.mNoPop = no_pop;
+        act.mStringID = id;
+        act.mNoPop = no_pop;
     }) as usize
 }
 
@@ -293,21 +297,15 @@ pub(crate) fn boot_client_host_gone_new() -> usize {
 
 pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) {
     use crate::screens::dialog::request::PendingSave;
-    use ee_base::ustring::CopySpan;
-
-    let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
+    let action = crate::gamecpp::game_actions_cpp_host::GameAction::new_with(
         crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME,
         |act| {
-            act.fields.mFlag = true;
-            let data = &mut act.fields.data;
-            for (field, bytes) in [(&mut data.file_name, name.bytes()), (&mut data.description, description.bytes())] {
-                let span = CopySpan { start: 0, count: bytes.len() as u32, destination: 0 };
-                field.as_record_mut().expect("new save action string").copy_bytes(bytes, span, true);
-            }
+            act.mFlag = true;
+            act.data.file_name = name.bytes().to_vec();
+            act.data.description = description.bytes().to_vec();
         },
     );
-    let owned = crate::gamecpp::OwnedPtr::new(action as usize, crate::screens::obj_direct::ref_release);
-    crate::screens::question_answers_ffi::SAVE.set(PendingSave::Action(owned));
+    crate::screens::question_answers_ffi::SAVE.set(PendingSave::Action(action));
 }
 
 static MF_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec::new());
@@ -375,13 +373,7 @@ pub(crate) fn campaign_load(file: EeScreensShimText) -> bool {
 
 /// `gCommunications->ProcessLocalUserInput(EENewNEMRecord(kNetMessageClientConnectionRequest, {false, gBinaryChecksum}, {gGameVersion, EEShimText(name)}), kSlotNone)`.
 pub(crate) fn send_connection_request(name: EeScreensShimText) {
-    let values = [0u32, get!(gBinaryChecksum)];
-    let m =
-        crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageClientConnectionRequest as u8, &values);
-    wstr::assign(server_direct::record_string(m, 1), &server_direct::game_version());
-    let bytes = shim_bytes(name);
-    let cut = &bytes[..bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len())];
-    wstr::assign(server_direct::record_string(m, 2), cut);
+    let m = server_direct::connection_request(false, shim_bytes(name));
     es_direct::send_local(ptr::<c_void>(m as usize));
 }
 
@@ -645,30 +637,26 @@ pub(crate) fn ui_close_form(form: Cpp) {
 
 /// `(new EESEARust(kind, NULL, args[0..4]))->Dereference()`.
 fn sea_new_and_release(kind: u32, args: [i32; 4]) {
-    let action = sys::ee_screenscpp_sea_new(kind, core::ptr::null_mut(), args);
-    crate::screens::obj_direct::ref_release(action as usize);
-}
-
-fn with_scroll_edges<R>(action: usize, read: impl FnOnce(&mut ee_base::math::types::GeRectangle) -> R) -> R {
-    let owner = core::ptr::with_exposed_provenance_mut::<crate::gamecpp::game_actions_cpp_host::EeARustObj>(action);
-    assert!(!owner.is_null() && owner.is_aligned(), "missing scroll action");
-    // SAFETY: the form retains the scroll action throughout this UI step.
-    unsafe { read(&mut (*owner).fields.data.edges) }
+    let action = sys::ee_screenscpp_sea_new(kind, 0, args);
+    crate::gamecpp::game_actions_cpp_host::release(action);
 }
 
 /// Live camera bounds in editor coordinate order.
 pub(crate) fn editor_scroll_edges() -> [f32; 4] {
     let scroll =
         crate::screens::editor_form_ffi::editor_handle(crate::screens::editor_form::EE_SCREENS_SEFM_EDGE_SCROLL);
-    if scroll == 0 {
-        return [0.; 4];
-    }
-    with_scroll_edges(scroll, |e| [e.left, e.top, e.right, e.bottom])
+    crate::gamecpp::game_actions_cpp_host::with_fields(scroll, |r| {
+        let e = r.data.edges;
+        [e.left, e.top, e.right, e.bottom]
+    })
+    .unwrap_or_default()
 }
 
 /// `EEARust::mEdges = GERectangle(left, top, right, bottom)`.
 pub(crate) fn ga_set_edges(action: usize, left: f32, top: f32, right: f32, bottom: f32) {
-    with_scroll_edges(action, |edges| *edges = ee_base::math::types::GeRectangle { bottom, left, right, top });
+    crate::gamecpp::game_actions_cpp_host::with_fields(action, |r| {
+        r.data.edges = ee_base::math::types::GeRectangle { bottom, left, right, top };
+    });
 }
 
 pub(crate) fn copy_first_player_to_all() {
@@ -865,9 +853,15 @@ pub(crate) fn improvement_gain(stats: Option<ee_sim::ids::StatsHandle>, level: i
 }
 
 pub(crate) fn begin_improvement(unit: i64, attribute: i32, buy: bool, game: bool) {
-    let mut action =
-        crate::gamecpp::game_actions_cpp_host::HudAction::new(crate::screens::game_actions::EE_SCREENS_GA_UPGRADE);
-    crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(action.fields(), unit as usize, attribute, buy, game);
+    let action =
+        crate::gamecpp::game_actions_cpp_host::GameAction::new(crate::screens::game_actions::EE_SCREENS_GA_UPGRADE);
+    crate::screens::game_actions_ffi::ee_screens_ga_upgrade_begin(
+        &mut action.fields(),
+        unit as usize,
+        attribute,
+        buy,
+        game,
+    );
 }
 
 pub(crate) fn delete_unit(unit: usize) {
@@ -1189,7 +1183,7 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
     let form = call.o.mForm;
-    let Some(scroll) = with_objects(form as usize, |o| o.mScroll.address()) else { return };
+    let Some(scroll) = with_objects(form as usize, |o| o.mScroll.handle()) else { return };
     if scroll != 0 {
         ga_set_edges(scroll, left, top, right, bottom);
     }
@@ -1696,7 +1690,7 @@ pub(crate) fn ug_save_scenario() -> i64 {
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, true, NULL, NULL, true)`.
 pub(crate) fn ug_save_error() {
-    let message = crate::gamecpp::wstr::bytes(crate::gamecpp::persist_save::error_message());
+    let message = wstr::bytes(persist_save::error_message());
     crate::gamecpp::server_direct::display_message(&message, false, true);
 }
 
@@ -1857,8 +1851,7 @@ pub(crate) fn continents_build_regions() {
 /// `gWorld.mGameOptions.mMapType = EEShimText(name)`.
 pub(crate) fn world_options_set_map_type(name: EeScreensShimText) {
     let o = r::world_options_ptr(r::g_world());
-    let map_type = str_direct::wide_at((o + crate::gamecpp::global_objects::OPT_MAP_TYPE) as *const c_void);
-    str_direct::assign_shim_text(map_type, name);
+    str_direct::assign_wide_text(o + crate::gamecpp::global_objects::OPT_MAP_TYPE, name);
 }
 
 /// `gWorld.mLobbyOptions.mMapType = UWideString(reinterpret_cast<FSFile*>(file)->GetFile())`.

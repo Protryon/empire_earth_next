@@ -141,15 +141,14 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
         trilinear: false,
         host: &host,
     };
-    let mut a = [std::ptr::null_mut(); PARTS];
+    let mut a = [0; PARTS];
     let mut b = a;
-    a[0] = std::ptr::without_provenance_mut(5);
-    b[0] = std::ptr::without_provenance_mut(7);
-    a[3] = std::ptr::without_provenance_mut(6);
+    a[0] = 5;
+    b[0] = 7;
+    a[3] = 6;
     let mut obj = GraphicMedia {
         fields: &ee_data::tables::graphic_object_default(),
         tags: &mut None,
-        tag_points: &mut [std::ptr::null_mut(); PARTS],
         default_point: &mut Ge3DPoint::default(),
         top_point: &mut Ge3DPoint::default(),
         bar: &mut Ge3DPoint::default(),
@@ -174,7 +173,6 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
     assert_eq!(obj.textures[4].unwrap().to_raw(), 1);
     ee_gfx_gobj_unload(&mut obj, &host);
     assert!(obj.tags.is_none());
-    assert!(obj.tag_points.iter().all(|p| p.is_null()));
     assert!(obj.textures.iter().all(Option::is_none));
     assert_eq!(*TEXTURES.lock().unwrap(), [3, 1, 2]);
     assert_eq!(*SOUNDS.lock().unwrap(), [5, 7, 6, -5, -7, -6]);

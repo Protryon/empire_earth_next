@@ -136,9 +136,9 @@ struct Rec {
 }
 
 impl EditorFormHost for Rec {
-    fn basics(&mut self, _: usize) -> [usize; 2] {
+    fn new_scroll(&mut self) -> usize {
         self.log.push("basics".into());
-        [0x100, 0x101]
+        0x100
     }
 
     fn handle(&mut self, request: EditorHandle<'_>) -> usize {
@@ -234,7 +234,6 @@ fn build_makes_the_controls_in_order() {
     assert_eq!(form.get(EE_SCREENS_SEFM_CURRENT_TAB), 0);
     assert_ne!(form.quick_action.load(Ordering::Relaxed), 0);
     assert_eq!(form.get(EE_SCREENS_SEFM_EDGE_SCROLL), 0x100);
-    assert_eq!(form.get(EE_SCREENS_SEFM_POLL), 0x101);
     assert!(form.snapshot().entity_group_enabled);
     assert!(h.log.last().unwrap().contains("[4, 0, 0, 0]"), "Map tab loaded");
     // Nine shortcuts, including Ctrl+S on release and the three-phase rotate gesture.

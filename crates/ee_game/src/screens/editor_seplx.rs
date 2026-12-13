@@ -205,7 +205,7 @@ pub(crate) fn counted(op: u32, p: [usize; 3]) -> Option<i32> {
         crate::screens::editor_sepl::EE_SCREENS_SEPX_ACTION_RELEASE => p[0],
         _ => return None,
     };
-    crate::screens::obj_direct::ref_release(object);
+    crate::gamecpp::game_actions_cpp_host::release(object);
     Some(0)
 }
 

@@ -35,11 +35,6 @@ pub fn ug_create_editor() {
     crate::screens::ui_manager_calls::create_editor(&mut crate::screens::game_cpp::Ffi, get!(gUIManager) as usize);
 }
 
-/// The mini map's world texture updated (gMiniMap).
-pub fn mm_update_world_texture() {
-    crate::gamecpp::minimap::ee_gamecpp_minimap_update_world_texture(get!(gMiniMap));
-}
-
 /// `ee_gamecpp_startup_set_data_paths()`.
 pub fn set_data_paths() {
     crate::gamecpp::startup::ee_gamecpp_startup_set_data_paths();

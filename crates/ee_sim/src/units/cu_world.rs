@@ -173,8 +173,8 @@ pub const EE_UNITS_CU_COLLECT_EFFECTS: i32 = 778;
 pub const EE_UNITS_CU_PLAYER_ID: i32 = 779;
 /// `mAffectingAreaEffects.mItems[b]->mTemplate->mKind`
 pub const EE_UNITS_CU_AFFECTING_KIND: i32 = 780;
-/// `*(EEGraphicEffect**)a = mAffectingAreaEffects.mItems[b]->mTemplate->mGraphicEffect`
-pub const EE_UNITS_CU_SET_OUT_EFFECT: i32 = 781;
+/// Graphic of the affecting template at index `b` (zero for an invisible effect).
+pub const EE_UNITS_CU_AFFECTING_GRAPHIC: i32 = 781;
 /// `mCitizenBuildQueue.front()`
 pub const EE_UNITS_CU_CITIZEN_FRONT: i32 = 782;
 /// `mCitizenBuildQueue.pop_front()`
@@ -276,7 +276,6 @@ pub const EE_UNITS_CU_DO_MAKE_AREA_EFFECTS: i32 = 92;
 pub const EE_UNITS_CU_DO_QUEUE_SQUADRON_GOALS: i32 = 93;
 pub const EE_UNITS_CU_DO_SET_SQUADRON_GOALS: i32 = 94;
 pub const EE_UNITS_CU_DO_APPLY_AREA_EFFECTS: i32 = 95;
-pub const EE_UNITS_CU_DO_GET_EFFECT: i32 = 96;
 pub const EE_UNITS_CU_DO_POP_BUILD_TARGET: i32 = 97;
 pub const EE_UNITS_CU_DO_GO_FANATIC: i32 = 98;
 pub const EE_UNITS_CU_DO_CAN_DELETE: i32 = 99;
@@ -810,19 +809,22 @@ pub fn apply_area_effects<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     s.qbc(EE_UNITS_CU_COLLECT_EFFECTS, bits(radius), player);
 }
 
-/// `GetEffect(kind, out)`: the graphic effect of the first area effect of a kind acting on the unit into `out`
-/// (an `EEGraphicEffect**`); whether found.
-pub fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64, out: u64) -> bool {
+/// The first matching effect can grant immunity even if its graphic is zero.
+fn get_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> Option<usize> {
     let s = &mut S { h, unit };
     let mut k = 0;
     while k < s.q(EE_UNITS_CU_AFFECTING_COUNT) {
         if s.qb(EE_UNITS_CU_AFFECTING_KIND, k) == kind {
-            s.qab(EE_UNITS_CU_SET_OUT_EFFECT, out, k);
-            return true;
+            return Some(s.qb(EE_UNITS_CU_AFFECTING_GRAPHIC, k) as usize);
         }
         k += 1;
     }
-    false
+    None
+}
+
+#[cfg(not(test))]
+pub fn immunity_graphic(unit: u64) -> Option<usize> {
+    get_effect(&mut crate::units::cu_body::game::Game, unit, 3)
 }
 
 /// `PopBuildTarget()`: the citizen's build queue popped until a still-valid unit comes out (0 when it runs out).
@@ -1107,7 +1109,6 @@ pub fn run<H: CuHost + ?Sized>(h: &mut H, what: i32, unit: u64, a: i64, b: i64, 
             apply_area_effects(h, unit);
             0
         }
-        EE_UNITS_CU_DO_GET_EFFECT => i64::from(get_effect(h, unit, a, ub)),
         EE_UNITS_CU_DO_POP_BUILD_TARGET => pop_build_target(h, unit) as i64,
         EE_UNITS_CU_DO_GO_FANATIC => {
             go_fanatic(h, unit);

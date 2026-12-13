@@ -122,9 +122,9 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
     let n = |k: usize| t[k].parse::<i64>().unwrap();
     let b = |k: usize| n(k) != 0;
     let mut r = EeScreensGaFields::zeroed(n(0) as u32);
-    r.mMessage = h.value(t[1]) as usize as *mut _;
-    r.mCalamityClass = h.value(t[2]) as usize as *mut _;
-    r.mFile = h.value(t[3]) as usize as *mut _;
+    r.mMessage = core::num::NonZeroUsize::new(h.value(t[1]) as usize);
+    r.mCalamityClass = core::num::NonZeroUsize::new(h.value(t[2]) as usize);
+    r.mFile = core::num::NonZeroUsize::new(h.value(t[3]) as usize);
     r.mTechnology = n(4) as i32;
     r.mTargetID = n(5) as i32;
     r.mCasterID = n(6) as i32;
@@ -159,14 +159,14 @@ fn load(h: &mut Handles, line: &str) -> EeScreensGaFields {
 }
 
 fn show(h: &Handles, r: &EeScreensGaFields) -> String {
-    let p = |v: *mut core::ffi::c_void| h.name(v as usize as i64);
+    let p = |v: Option<core::num::NonZeroUsize>| h.name(v.map_or(0, core::num::NonZeroUsize::get) as i64);
     let f = |v: f32| format!("{:08x}", v.to_bits());
     format!(
         "{} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {} {}",
         r.mKind,
         p(r.mMessage),
         p(r.mCalamityClass),
-        if r.mFile.is_null() { "0".to_string() } else { "file".to_string() },
+        if r.mFile.is_none() { "0".to_string() } else { "file".to_string() },
         r.mTechnology,
         r.mTargetID,
         r.mCasterID,
@@ -220,7 +220,7 @@ fn call(rec: &mut EeScreensGaFields, host: &mut Replay<'_>, lookup: impl Fn(&str
         }
         (EE_SCREENS_GA_CALAMITY, "S") => {
             rec.mTechnology = n(1) as i32;
-            rec.mCalamityClass = lookup("cal") as *mut _;
+            rec.mCalamityClass = core::num::NonZeroUsize::new(lookup("cal"));
             return;
         }
         (EE_SCREENS_GA_CALAMITY, "I") => {

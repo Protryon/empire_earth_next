@@ -4,7 +4,6 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_void, CStr};
-use core::ptr::addr_of;
 
 use ee_base::fs::path_obj::EeFsPath;
 use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
@@ -27,7 +26,6 @@ use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::{wstr, P};
-use crate::physics::EePhysicsObject;
 
 /// `IDS_HAS_STARTED_CONSTRUCTING_WONDER` (ee/EEStringIDs.h).
 const IDS_HAS_STARTED_CONSTRUCTING_WONDER: i64 = 30478;
@@ -44,15 +42,6 @@ mod sys {
     pub(crate) use ee_sim::units::uu_body::game::ee_units_ub_body;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_targetable;
     pub(crate) use ee_sim::units::uu_search::game::ee_units_sr_search_target;
-}
-
-fn class_name_ptr(cls: usize) -> *const core::ffi::c_char {
-    let u = rec::at_head_mut::<ee_sim::world::UnitClass>(rec::class_ptr(cls) as usize, 0).name_ustring();
-    if u.is_null() {
-        core::ptr::null()
-    } else {
-        rec::at_head_mut::<ee_base::ustring::EeUString>(u as usize, 0).string
-    }
 }
 
 struct UnitScript(*mut EeFsSpec);
@@ -113,66 +102,59 @@ fn wonder_started_chat(unit: usize, target: usize) {
 /// `GoalOp`: world host for unit goals (was `EEUnitAI.cpp`).
 pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &mut EeUnitsGoalIo) -> i64 {
     let [a, b] = targets;
-    // SAFETY: live goal context and io arguments from `run_goal`
-    unsafe {
-        match op {
-            EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.text.is_null()),
-            EE_UNITS_GOAL_HOST_X_APPEND_TEXT => {
-                wstr::append(ctx.text as usize, io.text.as_bytes());
-                0
-            }
-            EE_UNITS_GOAL_HOST_X_APPEND_DUMP => {
-                ctx.dump.borrow_mut().push_str(&io.text);
-                0
-            }
-            EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
-                let class = rec::unit_class(a as usize);
-                wstr::append(ctx.text as usize, (*rec::class_ptr(class)).name_str().as_bytes());
-                0
-            }
-            EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT => {
-                let cm = &*addr_of!(gobj::gContinentManager).cast::<ee_sim::astar::cm::EeAStarCmRecord>();
-                let ph = g::get!(gPhysics) as *const EePhysicsObject;
-                let rnd = addr_of!((*ph).random) as usize as u64;
-                ee_sim::astar::cm_query::random_continent(cm, 0, rnd) as i64
-            }
-            EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS => {
-                let node = crate::tech_tree::objects::live(a as usize);
-                let ev_id = crate::tech_tree::objects::nd(node).mResearchedEvent;
-                let eff_idx = ee_sim::scenario::event::event_effect_index(ev_id, 0).expect("researched event effect");
-                let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
-                eff.mNewUnitClass as i64
-            }
-            EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
-            EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => {
-                crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
-                0
-            }
-            EE_UNITS_GOAL_HOST_X_WONDER_CHAT => {
-                wonder_started_chat(a as usize, b as usize);
-                0
-            }
-            EE_COMBAT_G_VERIFY_TARGET => {
-                #[cfg(not(test))]
-                {
-                    let target = io.i[0] as u64;
-                    let class = rec::unit_class(target as usize) as u64;
-                    if sys::ee_units_uu_targetable(a, class, 0) == 0 {
-                        ee_base::error::verify(
-                            "EEUnitAI.cpp",
-                            729,
-                            "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0",
-                        );
-                    }
-                    let w = rec::uc(class as P).mWeapon;
-                    if !(0..WEAPON_TOTAL).contains(&w) {
-                        ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
-                    }
-                }
-                0
-            }
-            _ => 0,
+    match op {
+        EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.text.is_null()),
+        EE_UNITS_GOAL_HOST_X_APPEND_TEXT => {
+            wstr::append(ctx.text as usize, io.text.as_bytes());
+            0
         }
+        EE_UNITS_GOAL_HOST_X_APPEND_DUMP => {
+            ctx.dump.borrow_mut().push_str(&io.text);
+            0
+        }
+        EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
+            if let Some(name) = rec::try_with_unit_class(a as usize, |class| class.name_str().to_owned()) {
+                wstr::append(ctx.text as usize, name.as_bytes());
+            }
+            0
+        }
+        EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT => super::app_direct::goal_random_continent() as i64,
+        EE_UNITS_GOAL_HOST_X_NODE_NEW_CLASS => {
+            let node = crate::tech_tree::objects::live(a as usize);
+            let ev_id = crate::tech_tree::objects::nd(node).mResearchedEvent;
+            let eff_idx = ee_sim::scenario::event::event_effect_index(ev_id, 0).expect("researched event effect");
+            let eff = ee_sim::scenario::event::effect_by_index(eff_idx as u32).expect("event effect");
+            eff.mNewUnitClass as i64
+        }
+        EE_UNITS_GOAL_HOST_X_MAIN_GAME_FORM => crate::screens::ui_objects::main_game_form() as usize as i64,
+        EE_UNITS_GOAL_HOST_X_REFRESH_GROUP => {
+            crate::gamecpp::records::with_main_form(|r| r.mRefreshGroup = true);
+            0
+        }
+        EE_UNITS_GOAL_HOST_X_WONDER_CHAT => {
+            wonder_started_chat(a as usize, b as usize);
+            0
+        }
+        EE_COMBAT_G_VERIFY_TARGET => {
+            #[cfg(not(test))]
+            {
+                let target = io.i[0] as u64;
+                let class = rec::unit_class(target as usize) as u64;
+                if sys::ee_units_uu_targetable(a, class, 0) == 0 {
+                    ee_base::error::verify(
+                        "EEUnitAI.cpp",
+                        729,
+                        "ee_units_uu_targetable(inA, target->GetClass(), 0) != 0",
+                    );
+                }
+                let w = rec::uc(class as P).mWeapon;
+                if !(0..WEAPON_TOTAL).contains(&w) {
+                    ee_base::error::verify("EEUnitAI.cpp", 730, "weapon >= 0 && weapon < keeucwTotal");
+                }
+            }
+            0
+        }
+        _ => 0,
     }
 }
 
@@ -422,42 +404,37 @@ fn res_string_bytes(id: i32) -> Option<Vec<u8>> {
 /// cbindgen:ignore
 #[allow(unused_variables, unused_mut)]
 pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mut [f32; 4]>) -> i64 {
+    use ee_sim::units::player_objects::{with_player_civ, with_player_civ_mut};
     use ee_sim::units::uu_body::*;
-    let player_civ =
-        |pl: u64| -> usize { pl as usize + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, civilization) };
     unsafe {
         match op {
-            EE_UNITS_UB_HAS_UPGRADE => {
-                #[cfg(not(test))]
-                {
-                    sys::ee_units_ub_body(EE_UNITS_UB_DO_HAS_CIVILIZATION_UPGRADE, player_civ(a) as u64, 0, c, 0, 0)
-                }
-                #[cfg(test)]
-                0
+            EE_UNITS_UB_HAS_UPGRADE => with_player_civ(a, |_, civ| {
+                i64::from(civ.mPurchasedUpgrades.as_slice().iter().any(|&item| i64::from(item) == c))
+            })
+            .unwrap_or_default(),
+            EE_UNITS_UB_AVAILABLE_POINTS => {
+                with_player_civ(a, |_, civ| i64::from(civ.mAvailablePoints)).unwrap_or_default()
             }
-            EE_UNITS_UB_AVAILABLE_POINTS => crate::civilization::fields(player_civ(a) as P).mAvailablePoints as i64,
             EE_UNITS_UB_CAN_AFFORD => {
-                let mut cost: u32 = 0;
-                let ok =
-                    crate::civilization::ee_gamecpp_civ_can_afford(player_civ(a) as *mut c_void, c as u32, &mut cost);
+                let (ok, cost) = crate::civilization::price(a, c as u32);
                 UB_SCRATCH.with(|s| s.borrow_mut().cost = cost);
                 i64::from(ok)
             }
             EE_UNITS_UB_SET_POINTS_AND_MAX => {
                 let cost = UB_SCRATCH.with(|s| s.borrow().cost);
-                let f = crate::civilization::fields(player_civ(a) as P);
-                let max = f.mMaxPoints.wrapping_add(cost);
-                f.mAvailablePoints = max;
-                f.mMaxPoints = max;
+                with_player_civ_mut(a, |_, f| {
+                    let max = f.mMaxPoints.wrapping_add(cost);
+                    f.mAvailablePoints = max;
+                    f.mMaxPoints = max;
+                });
                 0
             }
             EE_UNITS_UB_BUY => {
-                let pid = (*rec::pl_rts(a as usize)).mPlayerID as i32;
-                crate::civilization::ee_gamecpp_civ_buy(player_civ(a) as *mut c_void, c as u32, pid, true);
+                crate::civilization::buy_for_player(a, c as u32);
                 0
             }
             EE_UNITS_UB_SET_POINTS => {
-                crate::civilization::fields(player_civ(a) as P).mAvailablePoints = c as u32;
+                with_player_civ_mut(a, |_, civ| civ.mAvailablePoints = c as u32);
                 0
             }
             EE_UNITS_UB_NO_TARGET_TRACE => 0,
@@ -578,12 +555,12 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                     v.extend_from_slice(format!(" {}%", c as i32).as_bytes());
                     v
                 });
-                (*(core::ptr::with_exposed_provenance_mut::<EeUWideStringObj>(a as usize))).assign_bytes(&text);
+                wstr::assign(a as usize, &text);
                 0
             }
             EE_UNITS_UB_POWER_TEXT => {
                 let text = UB_SCRATCH.with(|s| s.borrow().attribute.clone());
-                (*(core::ptr::with_exposed_provenance_mut::<EeUWideStringObj>(a as usize))).assign_bytes(&text);
+                wstr::assign(a as usize, &text);
                 0
             }
             EE_UNITS_UB_STRINGS_RESET => {
@@ -604,7 +581,8 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
             }
             EE_UNITS_UB_UPGRADES_COPY => {
                 let pl = rec::unit_player(a as usize) as u64;
-                let items = crate::civilization::fields(player_civ(pl) as P).mPurchasedUpgrades.as_slice().to_vec();
+                let items =
+                    with_player_civ(pl, |_, civ| civ.mPurchasedUpgrades.as_slice().to_vec()).unwrap_or_default();
                 UB_SCRATCH.with(|s| s.borrow_mut().upgrades = items);
                 0
             }
@@ -754,16 +732,14 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
 pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
     use ee_sim::units::ghost_body::*;
     use ee_sim::units::ghost_make::EE_UNITS_GHOST_NEW;
-    use ee_sim::units::ghost_more::{EE_UNITS_GHOST_M_CLASS_NAME, EE_UNITS_GHOST_M_START_FRAME};
+    use ee_sim::units::ghost_more::EE_UNITS_GHOST_M_START_FRAME;
     // the ghost's record by value (`ghost` its id's `to_raw`; a gone one reads as the default)
     let g_fields = || rec::ghost(ghost).map(|g| g.fields).unwrap_or_default();
-    let ghost_model = || -> usize {
+    let ghost_model = || {
         let gf = g_fields();
-        let pl = gf.mPlayer.raw() as u64;
-        let cls = gf.class_handle() as usize;
-        let ut = rec::uc(cls).mUnitType as usize;
-        let upg = ee_sim::units::player_upgrades::at(pl, ut);
-        rec::at_head_mut::<ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeLinks>(upg as P, 0).mModel.raw()
+        let unit_type = rec::with_class_at(gf.mUnitClass?.index(), |class| class.unit_class().fields.mUnitType)?;
+        let upgrade = ee_sim::units::player_upgrades::upgrade(gf.mPlayer.raw() as u64, i64::from(unit_type));
+        ee_sim::world::unit_class_upgrade::with_upgrade(upgrade, |record| record.links.mModel.raw() as u64)
     };
     match op {
         EE_UNITS_GHOST_HAS_AREA_EFFECT_3 => {
@@ -837,12 +813,10 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
             #[cfg(test)]
             0
         }
-        EE_UNITS_GHOST_M_START_FRAME => {
-            let model = ghost_model();
-            let frames = rec::at_head_mut::<ee_data::tables::EeDataGraphicObjectFields>(model, 0).mStartFrames;
-            frames[b as usize] as i64
-        }
-        EE_UNITS_GHOST_M_CLASS_NAME => class_name_ptr(g_fields().class_handle() as usize) as usize as i64,
+        EE_UNITS_GHOST_M_START_FRAME => ghost_model()
+            .and_then(crate::preload_media::graphic_object_fields_by_handle)
+            .and_then(|model| model.mStartFrames.get(b as usize).copied())
+            .map_or(0, i64::from),
         _ => 0,
     }
 }

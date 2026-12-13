@@ -3,8 +3,6 @@
 //! locks, the terrains' records, the elevation file's spec.
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use core::ffi::c_void;
-
 use crate::screens::editor_actions as a;
 use crate::screens::editor_calls as calls;
 use crate::screens::editor_form::*;
@@ -59,7 +57,7 @@ pub(crate) fn more(op: u32, p: usize, q: usize, i: &[i32]) -> Option<isize> {
     Some(match op {
         // ---- the actions posted (`gUserInterface->PostAction`)
         SEW_POST | SEP_POST | SEU_POST | EE_SCREENS_SEAX_POST_ACTION => {
-            crate::screens::actions_ffi::ee_screens_actions_post(p as *mut c_void);
+            crate::screens::actions_ffi::ee_screens_actions_post(p);
             0
         }
         // ---- the terrains

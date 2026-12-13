@@ -337,3 +337,18 @@ fn the_reload_range_is_read_once() {
     assert_eq!(h.count(EE_UNITS_CU_SET_RELOAD_TIMER), 2);
     assert!(h.asked(EE_UNITS_CU_SET_RELOAD_TIMER, 0, 200));
 }
+
+#[test]
+fn absent_effect_is_distinct_from_an_invisible_matching_effect() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_CU_AFFECTING_COUNT, 0, 0, 3)
+        .answer(EE_UNITS_CU_AFFECTING_KIND, 0, 0, 1)
+        .answer(EE_UNITS_CU_AFFECTING_KIND, 0, 1, 3)
+        .answer(EE_UNITS_CU_AFFECTING_KIND, 0, 2, 3)
+        .answer(EE_UNITS_CU_AFFECTING_GRAPHIC, 0, 0, 42)
+        .answer(EE_UNITS_CU_AFFECTING_GRAPHIC, 0, 2, 99);
+    assert_eq!(get_effect(&mut h, U, 2), None);
+    assert_eq!(get_effect(&mut h, U, 1), Some(42));
+    assert_eq!(get_effect(&mut h, U, 3), Some(0));
+    assert_eq!(h.count(EE_UNITS_CU_AFFECTING_GRAPHIC), 2);
+}

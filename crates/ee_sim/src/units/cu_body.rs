@@ -413,6 +413,22 @@ pub trait CuHost {
     /// one statement (`EE_UNITS_CU_*`) on the complex unit `unit`
     fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
 
+    /// Test recorders only need the length. The game shuffles the borrowed slice directly.
+    fn shuffle_tiles(&mut self, unit: u64, tiles: &mut [[i32; 2]]) {
+        self.cu(
+            crate::units::cu_life::EE_UNITS_CU_SCRATCH_TILES_SHUFFLE,
+            unit,
+            0,
+            tiles.len() as i64,
+            0,
+            &mut [0.0; 4],
+        );
+    }
+
+    fn insurance_notice(&mut self, unit: u64, player: u64, _text: &[u8]) {
+        self.cu(crate::units::cu_small::EE_UNITS_CU_S_INSURANCE_CHAT_LINE, unit, player, 0, 0, &mut [0.0; 4]);
+    }
+
     /// `unit->mPhysicalModel.SetLocation(*m)` (default forwards to `cu` for test mocks).
     fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
         self.cu(
@@ -1187,6 +1203,14 @@ pub mod game {
     use crate::units::cu_life::{EE_UNITS_CU_FANATICISM_PARAM, EE_UNITS_CU_FANATICISM_PERIOD};
 
     impl CuHost for Game {
+        fn shuffle_tiles(&mut self, _unit: u64, tiles: &mut [[i32; 2]]) {
+            crate::units::uu_direct::ai_random_shuffle(tiles, crate::units::uc_view::physics_random_range);
+        }
+
+        fn insurance_notice(&mut self, _unit: u64, player: u64, text: &[u8]) {
+            (crate::host::game().insurance_notice)(player, text);
+        }
+
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
             if let Some(v) = crate::units::tech_cases::cu(op, unit, a, b) {
                 return v;

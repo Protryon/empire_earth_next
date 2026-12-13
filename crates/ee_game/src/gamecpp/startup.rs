@@ -359,8 +359,8 @@ pub fn ee_gamecpp_startup_network_settings() {
     let s = super::OwnedPtr::new(super::str_new(), super::str_free);
     for (k, id) in [0x32i64, 0x33, 0x34, 0x37, 0x36].into_iter().enumerate() {
         if super::wstr::resource(s.0, id as i32 as i64) == KESE_OK {
-            let text = super::wstr::obj(s.0).bytes();
-            let value = startup_strtoul(text) as i32;
+            let text = super::wstr::bytes(s.0);
+            let value = startup_strtoul(&text) as i32;
             use super::globals as g;
             match k {
                 0 => g::set!(gAOCRomanChecksum, value),
@@ -505,45 +505,34 @@ pub fn ee_gamecpp_startup_set_data_paths() {
 }
 
 /// EEShowSinglePlayerScreen: the data search path (the game's Data folder, behind a Data\data.ssa when one is
-/// present) and the civilization path made, replacing the previous ones.
+/// present). Construct it before publishing it to the resource managers.
 pub fn ee_gamecpp_startup_data_paths() {
-    let archive = super::OwnedPtr::new(super::archive_new(), super::archive_delete);
-    let archive_file = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
-    let directory = super::OwnedPtr::new(super::file_spec_new(), super::file_spec_delete);
-    let data = ee_base::fs::path_obj::path_object_new() as P;
-    let civilizations = ee_base::fs::path_obj::path_object_new() as P;
-    super::set_volume_startup(archive_file.0);
-    set_startup_folder(archive_file.0, 0);
-    {
-        let mut name = b"data".to_vec();
-        let ext = super::wstr::narrow::obj(core::ptr::addr_of!(super::global_objects::gU530B88) as P).bytes();
-        name.extend_from_slice(ext);
-        super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(archive_file.0, 0).file.assign_bytes(&name);
-    }
+    use crate::screens::file_archive;
+    use ee_base::fs::spec::TempSpec;
+
+    let mut data = ee_base::fs::path_obj::EeFsPath::startup_directory_path(STARTUP_FOLDERS[0].to_bytes());
     if super::app_direct_ops::data_archive_present() {
-        super::archive_set(archive.0, archive_file.0);
-        super::app_direct_ops::fs_path_add_archive(data, archive.0);
+        let mut archive_file = TempSpec::clone_from(data.directory(0).expect("startup path has one directory"));
+        let mut name = b"data".to_vec();
+        let ext = super::wstr::narrow::bytes(core::ptr::addr_of!(super::global_objects::gU530B88) as P);
+        name.extend_from_slice(&ext);
+        archive_file.0.file.assign_bytes(&name);
+        let archive = super::OwnedPtr::new(file_archive::create(Some(&archive_file.0)), file_archive::delete);
+        file_archive::with(archive.0, |a| data.add_archive(a, true));
     }
-    super::set_volume_startup(directory.0);
-    set_startup_folder(directory.0, 0);
-    super::path_add_directory(data, directory.0);
-    super::set_volume_startup(directory.0);
-    super::set_directory_startup(directory.0, b"Users\\default\\Civilizations\\");
-    super::path_add_directory(civilizations, directory.0);
-    if crate::gamecpp::globals::have!(gDataPath) {
-        release_data_path(false);
+    let data = ee_base::fs::path_obj::path_object_from(data);
+    let old = super::globals::swap!(gDataPath, data);
+    if !old.is_null() {
+        super::release_counted(old as usize);
     }
-    if crate::gamecpp::globals::have!(gCivilizationDataPath) {
-        release_data_path(true);
-    }
-    super::globals::set!(gCivilizationDataPath, core::ptr::with_exposed_provenance_mut(civilizations));
-    super::globals::set!(gDataPath, core::ptr::with_exposed_provenance_mut(data));
 }
 
-/// Releases `gDataPath` (`civ == false`) or `gCivilizationDataPath` (`civ == true`).
-pub(crate) fn release_data_path(civ: bool) {
-    let p = if civ { super::globals::get!(gCivilizationDataPath) } else { super::globals::get!(gDataPath) } as usize;
-    super::release_counted(p);
+/// Give up the game’s path reference once, even after a partial startup.
+pub(crate) fn release_data_path() {
+    let old = super::globals::swap!(gDataPath, core::ptr::null_mut());
+    if !old.is_null() {
+        super::release_counted(old as usize);
+    }
 }
 
 fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle {

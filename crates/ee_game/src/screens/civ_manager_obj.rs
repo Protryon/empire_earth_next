@@ -78,9 +78,12 @@ pub(crate) fn has_power(player: usize, id: i32) -> bool {
     if player == 0 {
         return false;
     }
-    let civ = ee_sim::units::player_objects::civilization_of(player as u64);
-    let purchased = &crate::civilization::fields(civ as usize).mPurchasedUpgrades;
-    ee_sim::tech::civ::ee_tech_civ_has_power(purchased.as_slice(), id)
+    let Some(purchased) = ee_sim::units::player_objects::with_player_civ(player as u64, |_, civ| {
+        civ.mPurchasedUpgrades.as_slice().to_vec()
+    }) else {
+        return false;
+    };
+    ee_sim::tech::civ::ee_tech_civ_has_power(&purchased, id)
 }
 
 /// `SplitAttribute(upgrade)` -> (category, level index).

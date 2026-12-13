@@ -42,6 +42,37 @@ pub(crate) fn fields(effect: usize) -> EeAreaEffectFields {
     EFFECTS.read(effect, |e| e.fields)
 }
 
+/// The four lines of an area effect in an out-of-sync report.
+pub(crate) fn dump_text(effect: &EeAreaEffectFields, owner: Option<u32>) -> String {
+    format!(
+        concat!(
+            "OUT OF SYNCH DUMP:  Area Effect Position Location X: {:6.6}\n",
+            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: {:6.6}\n",
+            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #{:08x}\n",
+            "OUT OF SYNCH DUMP:  Area Effect Player Number {}\n",
+        ),
+        f64::from(effect.mLocation.x),
+        f64::from(effect.mLocation.y),
+        owner.unwrap_or(u32::MAX),
+        effect.mPlayer
+    )
+}
+
+#[test]
+fn effect_dump_preserves_fractional_coordinates_and_missing_owner() {
+    let fields = EeAreaEffectFields { mLocation: Ge2DPoint { x: -12.5, y: 0.25 }, mPlayer: 7, ..Default::default() };
+    assert_eq!(
+        dump_text(&fields, None),
+        concat!(
+            "OUT OF SYNCH DUMP:  Area Effect Position Location X: -12.500000\n",
+            "OUT OF SYNCH DUMP:  Area Effect Position Location Y: 0.250000\n",
+            "OUT OF SYNCH DUMP:  Area Effect Owning Unit ID #ffffffff\n",
+            "OUT OF SYNCH DUMP:  Area Effect Player Number 7\n",
+        )
+    );
+    assert!(dump_text(&fields, Some(0xabc)).contains("#00000abc\n"));
+}
+
 pub(crate) fn affecting_template(effect: usize) -> (i32, usize) {
     let id = fields(effect).mTemplate.expect("affecting effect has a template").raw();
     TEMPLATES.read(id, |t| (t.fields.mKind, ee_sim::ids::AreaGraphicHandle::opt_raw(t.links.mGraphicEffect)))

@@ -20,8 +20,6 @@ use crate::screens::editor_form::*;
 // ---- the statements
 /// `new EEAScroll`, `new TMPoll(500, 0, false)`, p0's `Start()`.
 pub const EE_SCREENS_SEFMX_NEW_SCROLL: u32 = 2;
-pub const EE_SCREENS_SEFMX_NEW_POLL: u32 = 3;
-pub const EE_SCREENS_SEFMX_POLL_START: u32 = 4;
 /// `EECreateScreenEvent(i0)`; `new EESEERust(i0, p2)`; the event p0's `Dereference()`.
 pub const EE_SCREENS_SEFMX_SCREEN_EVENT: u32 = 41;
 pub const EE_SCREENS_SEFMX_SEE_EVENT: u32 = 42;
@@ -70,9 +68,8 @@ pub const EE_SCREENS_SEFMX_RELEASE_GRAB_SCROLL: u32 = 84;
 /// Release an action or the edge scroll.
 pub const EE_SCREENS_SEFMX_DEREF_ACTION: u32 = 88;
 pub const EE_SCREENS_SEFMX_DEREF_SCROLL: u32 = 89;
-/// Release the tab group or poll.
+/// Release the tab group.
 pub const EE_SCREENS_SEFMX_DELETE_TAB_GROUP: u32 = 91;
-pub const EE_SCREENS_SEFMX_DELETE_POLL: u32 = 92;
 /// `gGraphics->PostClearRenderObjects()`, `PostPushRenderObject(gU56534C)`, `EEPostGraphicsAll()`.
 pub const EE_SCREENS_SEFMX_CLEAR_RENDER: u32 = 95;
 pub const EE_SCREENS_SEFMX_PUSH_BASE_RENDER: u32 = 96;
@@ -302,11 +299,8 @@ pub fn close(x: &mut Sefmx) {
     st(x, EE_SCREENS_SEFMX_B529065, [0; 3], [0; 4], [0.0; 4]);
 }
 
-pub(crate) fn basics(x: &mut Sefmx, form: usize) -> [usize; 2] {
-    let scroll = mk(x, EE_SCREENS_SEFMX_NEW_SCROLL, [0; 3], [0; 4], [0.0; 4]);
-    let poll = mk(x, EE_SCREENS_SEFMX_NEW_POLL, [0; 3], [0; 4], [0.0; 4]);
-    on(x, EE_SCREENS_SEFMX_POLL_START, poll, form);
-    [scroll, poll]
+pub(crate) fn new_scroll(x: &mut Sefmx) -> usize {
+    mk(x, EE_SCREENS_SEFMX_NEW_SCROLL, [0; 3], [0; 4], [0.0; 4])
 }
 
 pub(crate) fn handle(x: &mut Sefmx, request: EditorHandle<'_>) -> usize {
@@ -418,14 +412,8 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
             0
         }
         EE_SCREENS_SEFM_OP_DELETE => {
-            match ii[0] {
-                1 => {
-                    on(x, EE_SCREENS_SEFMX_DELETE_TAB_GROUP, out, form);
-                }
-                2 => {
-                    on(x, EE_SCREENS_SEFMX_DELETE_POLL, out, form);
-                }
-                _ => {}
+            if ii[0] == 1 {
+                on(x, EE_SCREENS_SEFMX_DELETE_TAB_GROUP, out, form);
             }
             0
         }
@@ -645,7 +633,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
             crate::gamecpp::records::with_unit_mut(p[0], |u| u.rts.mIsEditorSelected = i[0] != 0)
         }
         // a counted object's reference (UReferenceCounter's: Rust's)
-        EE_SCREENS_SEFMX_REFERENCE => crate::screens::obj_direct::ref_reference(p[2]),
+        EE_SCREENS_SEFMX_REFERENCE => crate::gamecpp::game_actions_cpp_host::retain(p[2]),
         EE_SCREENS_SEFMX_EVENT_REFERENCE => crate::screens::game_event::retain(p[2]),
         EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
         EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {

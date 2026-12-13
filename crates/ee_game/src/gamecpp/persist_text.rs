@@ -59,9 +59,8 @@ pub fn ends_in_extension(file: &EeUString, extension: &EeUString) -> bool {
 /// Check the configured extension against the live file's name.
 pub fn is_scenario_file(file_bytes: &[u8]) -> bool {
     let mut f = EeUString::from_bytes(file_bytes);
-    let ext_bytes =
-        super::wstr::narrow::obj(std::ptr::addr_of!(super::global_objects::gScenarioExtension) as usize).bytes();
-    let mut e = EeUString::from_bytes(ext_bytes);
+    let ext_bytes = super::wstr::narrow::bytes(std::ptr::addr_of!(super::global_objects::gScenarioExtension) as usize);
+    let mut e = EeUString::from_bytes(&ext_bytes);
     let same = ends_in_extension(&f, &e);
     f.free_buffer();
     e.free_buffer();

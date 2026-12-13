@@ -456,6 +456,20 @@ pub fn with_player_town<R>(
     .flatten()
 }
 
+/// Capture the player's live towns and hulls in list order while both tables are borrowed.
+/// Resolving the patrol groups afterwards may reenter the world.
+pub fn player_town_snapshots(p: u64) -> Vec<(crate::cp::town::EeTownFields, Vec<crate::astar::hull::EeHullPoint>)> {
+    with_player_data(p, |pl, towns| {
+        let Some(lists) = pl.lists.as_deref() else { return Vec::new() };
+        lists.lists[EE_UNITS_LISTS_TOWNS as usize]
+            .iter()
+            .filter_map(|&handle| towns.get(handle))
+            .map(|town| (town.town, town.area.area.hull_points().to_vec()))
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 /// Take a copy of the group handle before any operation that can re-enter the world.
 pub fn active_group(p: u64) -> super::player_objects::SelectedGroupHandle {
     with_player_data(p, |pl, _| pl.objects.mActiveGroup).unwrap_or(super::player_objects::SelectedGroupHandle::NONE)

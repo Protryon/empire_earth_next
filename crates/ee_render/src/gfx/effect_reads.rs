@@ -45,11 +45,10 @@ pub struct EeGfxObjectLayout {
     /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
     pub size: u64,
     /// `EEGraphicObject`: its record base (`EeDataGraphicObjectFields`), `mModels[14]`, `mTextures[14]`,
-    /// `mTagPoints[14]`, `mTags`, `mModel`, `mDefaultPoint`, `mTopPoint`, the vectors `mTurretParts` and `mOrbitals`
+    /// `mTags`, `mModel`, `mDefaultPoint`, `mTopPoint`, the vectors `mTurretParts` and `mOrbitals`
     pub gobj_fields: u64,
     pub gobj_models: u64,
     pub gobj_textures: u64,
-    pub gobj_tag_points: u64,
     pub gobj_tags: u64,
     pub gobj_model: u64,
     pub gobj_default_point: u64,
@@ -65,20 +64,11 @@ pub struct EeGfxObjectLayout {
     pub complex_turret_angles: u64,
     /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
     pub stats_model: u64,
-    /// `EEGraphicObject`'s media (gobj_media.rs, the load and unload): the names (`UString*`: `mFileName`,
-    /// `mTextureName`, `mShadowModelName`, `mShadowTextureName`, `mModelNames[14]`, `mTextureNames[14]`), the shared
-    /// texture, the shadow model and texture, the sounds (`EESoundObject*[14]` twice) and the bars' point (`mBar`)
-    pub gobj_file_name: u64,
-    pub gobj_texture_name: u64,
-    pub gobj_shadow_model_name: u64,
-    pub gobj_shadow_texture_name: u64,
-    pub gobj_model_names: u64,
-    pub gobj_texture_names: u64,
+    /// File digest computed once from the decoded graphic object name.
+    pub gobj_file_name_hash: u64,
     pub gobj_texture: u64,
     pub gobj_shadow_model: u64,
     pub gobj_shadow_texture: u64,
-    pub gobj_sounds1: u64,
-    pub gobj_sounds2: u64,
     pub gobj_bar: u64,
 }
 
@@ -231,9 +221,9 @@ impl Gobj {
     }
     /// `mTagPoints[part]` (the weapon mounts)
     pub fn weapon_tags(self, part: usize) -> Option<&'static EeGfxTagList> {
-        let list: *const EeGfxTagList = self.at(l().gobj_tag_points + (part * PTR) as u64);
-        // SAFETY: a list of the object's store, live while the object is loaded
-        unsafe { list.as_ref() }
+        let store: *const EeGfxGraphicTags = self.at(l().gobj_tags);
+        // SAFETY: as for tag_points, the store owns each weapon list while the object is loaded.
+        unsafe { store.as_ref() }.and_then(|s| s.weapon(part))
     }
     /// `GetTagPoints(part, kind)`
     pub fn tag_points(self, part: usize, kind: i32) -> Option<&'static EeGfxTagList> {

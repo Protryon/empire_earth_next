@@ -1,10 +1,8 @@
 //! `EEUnit::Describe` and `DescribeLong` (the units' lane, round 9; were EEUnit.cpp): the debug texts. Units round 22:
 //! the texts are made here (the C++ host's `sprintf` statements into its scratch `UWideString` went) and appended to
-//! the caller's `UWideString` through ee_base's; only the class name is the C++ host's (`EEUnitClass::mName`).
+//! the caller's `UWideString` using owned class names.
 
 // ---- the statements left (`op`; the answer)
-/// `(const char*)mUnitClass->mName`
-pub const EE_UNITS_EUM_CLASS_NAME: i32 = 4008;
 /// `mResourceType != kResourceNone`
 pub const EE_UNITS_EUM_HAS_RESOURCE: i32 = 4009;
 

@@ -25,12 +25,9 @@ pub enum EeRefKind {
     FsPath,
     /// `UIEvent`
     UiEvent,
-    /// `EEAction` with no members of its own (the lobby's call, the sim editor's step)
-    Action,
-    /// `EEARust` (every game and editor action)
-    ActionRust,
+    // 8 and 9 were the two action headers. Their queue now uses game-owned handles.
     /// `EEUnitClass`
-    UnitClass,
+    UnitClass = 10,
     /// `EEGraphicEffect`
     GraphicEffect,
     /// `EEMusicObject`

@@ -15,11 +15,12 @@ use ee_data::db_tables::media;
 use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
 
 use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
-use ee_render::gfx::effect_reads::{Gobj, GraphicEffect};
+use ee_render::gfx::effect_reads::GraphicEffect;
 use ee_render::gfx::geffect_table as table;
 use ee_render::gfx::gobj_media::{self, GraphicMedia, PartSink};
 use ee_render::renderer::textures::AnimatedTextureId;
 use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::world::unit_fields::EeUnitsWheel;
 
 type P = usize;
 
@@ -27,13 +28,13 @@ type P = usize;
 
 pub use ee_render::gfx::geffect_table::GraphicEffectRecord as EeGameGraphicEffect;
 
-/// Non-owning three-word view for the renderer and complex unit readers.
+/// Non-owning three-word view for renderer reads of turrets and orbitals.
 #[repr(C)]
 #[derive(Default)]
 pub struct EePtrVec3 {
-    pub first: *mut *mut c_void,
-    pub last: *mut *mut c_void,
-    pub end: *mut *mut c_void,
+    pub first: usize,
+    pub last: usize,
+    pub end: usize,
 }
 
 impl EePtrVec3 {
@@ -44,31 +45,36 @@ impl EePtrVec3 {
         if parts.is_empty() {
             return Self::default();
         }
-        let first = parts.as_mut_ptr().cast::<*mut c_void>();
-        Self { first, last: first.wrapping_add(parts.len()), end: first.wrapping_add(parts.capacity()) }
+        let first = parts.as_mut_ptr();
+        Self {
+            first: first.expose_provenance(),
+            last: first.wrapping_add(parts.len()).expose_provenance(),
+            end: first.wrapping_add(parts.capacity()).expose_provenance(),
+        }
     }
 }
 
 #[derive(Default)]
-#[allow(clippy::vec_box)] // The three views expose pointers, not inline elements.
+#[allow(clippy::vec_box)] // Turret and orbital views expose pointers to stable parts.
 struct GraphicParts {
     turrets: Vec<Box<EeTurretPart>>,
     orbitals: Vec<Box<EeOrbital>>,
-    wheels: Vec<Box<EeWheel>>,
+    wheels: Vec<EeUnitsWheel>,
 }
 
-/// The media table contains the address of the first field. Neither the record
-/// layout nor its name pointers change when a part list grows.
+/// The renderer reads the first field using its registered offsets. The names
+/// and parts remain owned by this allocation throughout its lifetime.
 #[repr(C)]
 struct GraphicAllocation {
     record: EeGameGraphicObject,
-    names: Box<[OwnedUString; GRAPHIC_NAMES]>,
+    names: Box<[Box<[u8]>; GRAPHIC_NAMES]>,
     parts: GraphicParts,
 }
 
 /// `EETurretPart` (ee/EEGraphicObject.h).
 #[repr(C)]
 #[allow(non_snake_case)]
+#[derive(Clone, Copy)]
 pub struct EeTurretPart {
     pub mPosition: ee_base::math::types::Ge3DPoint,
     pub mTransformation: ee_base::math::types::GeTransformation,
@@ -84,36 +90,20 @@ pub struct EeOrbital {
     pub mAngle: f32,
 }
 
-/// `EEWheel` (ee/EEWheel.h).
-#[repr(C)]
-#[allow(non_snake_case)]
-pub struct EeWheel {
-    pub mModel: Option<ModelHandle>,
-    pub mRadius: f32,
-    pub mAngle: f32,
-}
-
-/// `EEGraphicObject` (ee/EEGraphicObject.h): exact C++ layout, Rust-allocated.
+/// Renderer view of an `EEGraphicObject`. The use counter is kept separately
+/// so waiting users never need a mutable borrow of a loading record.
 #[repr(C)]
 #[allow(non_snake_case)]
 pub struct EeGameGraphicObject {
     pub media_kind: usize,
     pub fields: ee_data::tables::EeDataGraphicObjectFields,
-    pub usage: EeDataMediaUse,
     pub mTurretParts: EePtrVec3,
     pub mOrbitals: EePtrVec3,
-    pub mWheels: EePtrVec3,
-    pub mTagPoints: [*mut c_void; 14],
     pub mTags: Option<Box<ee_render::gfx::tags::EeGfxGraphicTags>>,
     pub mDefaultPoint: ee_base::math::types::Ge3DPoint,
     pub mTopPoint: ee_base::math::types::Ge3DPoint,
     pub mBar: ee_base::math::types::Ge3DPoint,
-    pub mFileName: *mut c_void,
-    pub mTextureName: *mut c_void,
-    pub mShadowModelName: *mut c_void,
-    pub mShadowTextureName: *mut c_void,
-    pub mModelNames: [*mut c_void; 14],
-    pub mTextureNames: [*mut c_void; 14],
+    pub file_name_hash: u32,
     /// The renderer's textures (R4.5b step 5; the original's `GETexture*`s)
     pub mTextures: [Option<AnimatedTextureId>; 14],
     pub mModels: [Option<ModelHandle>; 14],
@@ -121,8 +111,8 @@ pub struct EeGameGraphicObject {
     pub mTexture: Option<AnimatedTextureId>,
     pub mShadowModel: Option<ModelHandle>,
     pub mShadowTexture: Option<AnimatedTextureId>,
-    pub mSounds1: [*mut c_void; 14],
-    pub mSounds2: [*mut c_void; 14],
+    pub mSounds1: [usize; 14],
+    pub mSounds2: [usize; 14],
 }
 
 /// A song shared by the epoch catalog and the music thread. The media kind
@@ -136,55 +126,88 @@ pub(crate) struct EeGameMusicObject {
     score_id: AtomicI32,
 }
 
-fn graphic_obj<'a>(object: P) -> &'a EeGameGraphicObject {
-    crate::gamecpp::records::ref_of(object as *const EeGameGraphicObject)
+struct GraphicRow {
+    usage: EeDataMediaUse,
+    storage: Mutex<GraphicAllocation>,
 }
 
-fn graphic_new(mut names: Box<[OwnedUString; GRAPHIC_NAMES]>) -> Box<GraphicAllocation> {
-    let mut record = EeGameGraphicObject {
+impl Drop for GraphicRow {
+    fn drop(&mut self) {
+        // The last Arc can only go away after all in-flight load steps return.
+        if self.usage.count() != 0 && !self.storage.is_poisoned() {
+            self.usage.set_count(1);
+            ee_data::media::release(&self.usage, &rust_media_lock(), || graphic_unload_step(self));
+        }
+    }
+}
+
+#[derive(Default)]
+struct GraphicTable {
+    rows: Vec<Option<Arc<GraphicRow>>>,
+    indices: BTreeMap<usize, usize>,
+}
+
+impl GraphicTable {
+    fn push(&mut self, owner: GraphicAllocation) {
+        if owner.record.fields.mMediaIndex == 0 {
+            self.rows.push(None);
+            return;
+        }
+        // Derive the renderer address only after moving the record into its
+        // final allocation. Subsequent table growth only moves Arc handles.
+        let row = Arc::new(GraphicRow { usage: EeDataMediaUse::default(), storage: Mutex::new(owner) });
+        let handle = std::ptr::from_ref(&row.storage.lock().unwrap().record).expose_provenance();
+        self.indices.insert(handle, self.rows.len());
+        self.rows.push(Some(row));
+    }
+
+    fn lookup(&self, handle: usize) -> Option<Arc<GraphicRow>> {
+        self.rows[*self.indices.get(&handle)?].clone()
+    }
+}
+
+static GRAPHICS: Mutex<GraphicTable> = Mutex::new(GraphicTable { rows: Vec::new(), indices: BTreeMap::new() });
+
+fn graphic_row(handle: usize) -> Option<Arc<GraphicRow>> {
+    GRAPHICS.lock().unwrap().lookup(handle)
+}
+
+fn replace_graphics(table: GraphicTable) {
+    // Mirror only addresses into the legacy index. Drop old rows in file
+    // order, outside the registry lock, as unloading can call sound services.
+    let old = {
+        let mut current = GRAPHICS.lock().unwrap();
+        media().resize(0);
+        media().resize(table.rows.len());
+        for (&handle, &index) in &table.indices {
+            media().set(index, std::ptr::with_exposed_provenance_mut(handle));
+        }
+        std::mem::replace(&mut *current, table)
+    };
+    drop(old);
+}
+
+fn graphic_new(names: Box<[Box<[u8]>; GRAPHIC_NAMES]>) -> GraphicAllocation {
+    let record = EeGameGraphicObject {
         media_kind: EE_MEDIA_KIND_GRAPHIC,
         fields: ee_data::tables::graphic_object_default(),
-        usage: EeDataMediaUse::default(),
         mTurretParts: EePtrVec3::default(),
         mOrbitals: EePtrVec3::default(),
-        mWheels: EePtrVec3::default(),
-        mTagPoints: [std::ptr::null_mut(); 14],
         mTags: None,
         mDefaultPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
         mTopPoint: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
         mBar: ee_base::math::types::Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
-        mFileName: std::ptr::null_mut(),
-        mTextureName: std::ptr::null_mut(),
-        mShadowModelName: std::ptr::null_mut(),
-        mShadowTextureName: std::ptr::null_mut(),
-        mModelNames: [std::ptr::null_mut(); 14],
-        mTextureNames: [std::ptr::null_mut(); 14],
+        file_name_hash: ee_render::gfx::rfil::text32(Some(&names[0])),
         mTextures: [None; 14],
         mModels: [None; 14],
         mModel: None,
         mTexture: None,
         mShadowModel: None,
         mShadowTexture: None,
-        mSounds1: [std::ptr::null_mut(); 14],
-        mSounds2: [std::ptr::null_mut(); 14],
+        mSounds1: [0; 14],
+        mSounds2: [0; 14],
     };
-    for (slot, name) in names.iter_mut().enumerate() {
-        *graphic_name_slot(&mut record, slot) = std::ptr::from_mut(&mut name.0).cast();
-    }
-    Box::new(GraphicAllocation { record, names, parts: GraphicParts::default() })
-}
-
-fn graphic_delete(object: P) {
-    if object == 0 {
-        return;
-    }
-    if graphic_obj(object).usage.count() != 0 {
-        graphic_obj(object).usage.set_count(1);
-        graphic_unload_media(object);
-    }
-    // SAFETY: Only load_graphic_objects publishes these pointers, by
-    // Box::into_raw on the whole allocation. All users have released it.
-    unsafe { drop(Box::from_raw(object as *mut GraphicAllocation)) };
+    GraphicAllocation { record, names, parts: GraphicParts::default() }
 }
 
 /// The last reference may belong to a unit or a rendered effect after the
@@ -302,49 +325,37 @@ pub fn clear_songs() {
     *catalog() = MusicCatalog::default();
 }
 
-/// The registered address points at a GraphicAllocation's first field. During
-/// this step the use counter stays shared, and the loader exclusively borrows
-/// the disjoint media fields. Rebuild the part views only after all edits.
-fn edit_graphic<T>(object: *mut c_void, edit: impl FnOnce(&mut GraphicMedia<'_>, &mut GraphicParts) -> T) -> T {
-    assert!(media().contains(object as u64), "unregistered graphic object");
-    let owner = object.cast::<GraphicAllocation>();
-    // SAFETY: load_graphic_objects publishes only boxed GraphicAllocations.
-    // The acquire/release transition excludes other edits and readers until
-    // the step returns. Never take a mutable reference to the usage field.
-    unsafe {
-        let parts = &mut (*owner).parts;
-        let names = &(*owner).names;
-        let record = std::ptr::addr_of_mut!((*owner).record);
-        (*record).mTurretParts = EePtrVec3::default();
-        (*record).mOrbitals = EePtrVec3::default();
-        (*record).mWheels = EePtrVec3::default();
-        let mut view = GraphicMedia {
-            fields: &(*record).fields,
-            tags: &mut (*record).mTags,
-            tag_points: &mut (*record).mTagPoints,
-            default_point: &mut (*record).mDefaultPoint,
-            top_point: &mut (*record).mTopPoint,
-            bar: &mut (*record).mBar,
-            model_name: names[0].bytes(),
-            texture_name: names[1].bytes(),
-            shadow_model_name: names[30].bytes(),
-            shadow_texture_name: names[31].bytes(),
-            model_names: std::array::from_fn(|i| names[3 + 2 * i].bytes()),
-            texture_names: std::array::from_fn(|i| names[2 + 2 * i].bytes()),
-            textures: &mut (*record).mTextures,
-            models: &mut (*record).mModels,
-            model: &mut (*record).mModel,
-            texture: &mut (*record).mTexture,
-            shadow_model: &mut (*record).mShadowModel,
-            shadow_texture: &mut (*record).mShadowTexture,
-            sounds: [&(*record).mSounds1, &(*record).mSounds2],
-        };
-        let result = edit(&mut view, parts);
-        (*record).mTurretParts = EePtrVec3::view(&mut parts.turrets);
-        (*record).mOrbitals = EePtrVec3::view(&mut parts.orbitals);
-        (*record).mWheels = EePtrVec3::view(&mut parts.wheels);
-        result
-    }
+/// The registry lock is released before entering media callbacks. Keep the
+/// row alive and serialize access to its mutable fields through the last step.
+fn edit_graphic<T>(object: &GraphicRow, edit: impl FnOnce(&mut GraphicMedia<'_>, &mut GraphicParts) -> T) -> T {
+    let mut storage = object.storage.lock().unwrap();
+    let GraphicAllocation { record, names, parts } = &mut *storage;
+    record.mTurretParts = EePtrVec3::default();
+    record.mOrbitals = EePtrVec3::default();
+    let mut view = GraphicMedia {
+        fields: &record.fields,
+        tags: &mut record.mTags,
+        default_point: &mut record.mDefaultPoint,
+        top_point: &mut record.mTopPoint,
+        bar: &mut record.mBar,
+        model_name: &names[0][..],
+        texture_name: &names[1][..],
+        shadow_model_name: &names[30][..],
+        shadow_texture_name: &names[31][..],
+        model_names: std::array::from_fn(|i| &names[3 + 2 * i][..]),
+        texture_names: std::array::from_fn(|i| &names[2 + 2 * i][..]),
+        textures: &mut record.mTextures,
+        models: &mut record.mModels,
+        model: &mut record.mModel,
+        texture: &mut record.mTexture,
+        shadow_model: &mut record.mShadowModel,
+        shadow_texture: &mut record.mShadowTexture,
+        sounds: [&record.mSounds1, &record.mSounds2],
+    };
+    let result = edit(&mut view, parts);
+    record.mTurretParts = EePtrVec3::view(&mut parts.turrets);
+    record.mOrbitals = EePtrVec3::view(&mut parts.orbitals);
+    result
 }
 
 impl PartSink for GraphicParts {
@@ -370,7 +381,7 @@ impl PartSink for GraphicParts {
             return;
         }
         let radius = info.bounding_box(0).unwrap_or_default().height * 0.5;
-        self.wheels.push(Box::new(EeWheel { mModel: Some(model), mRadius: radius, mAngle: 0.0 }));
+        self.wheels.push(EeUnitsWheel { model: Some(model), radius, angle: 0.0 });
     }
 }
 
@@ -385,7 +396,7 @@ const GOBJ_HOST: gobj_media::EeGfxGobjHost = gobj_media::EeGfxGobjHost {
     release_texture: crate::gamecpp::ro_models::release_loaded,
 };
 
-fn graphic_load_step(object: *mut c_void) -> i32 {
+fn graphic_load_step(object: &GraphicRow) -> i32 {
     #[cfg(not(test))]
     {
         let data_path = crate::gamecpp::globals::get!(gDataPath);
@@ -405,7 +416,7 @@ fn graphic_load_step(object: *mut c_void) -> i32 {
     }
 }
 
-fn graphic_unload_step(object: *mut c_void) -> bool {
+fn graphic_unload_step(object: &GraphicRow) -> bool {
     edit_graphic(object, |view, parts| {
         gobj_media::ee_gfx_gobj_unload(view, &GOBJ_HOST);
         *parts = GraphicParts::default();
@@ -415,20 +426,15 @@ fn graphic_unload_step(object: *mut c_void) -> bool {
 
 /// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.
 pub fn graphic_load_media(object: P) -> i32 {
-    ee_data::media::acquire(
-        &graphic_obj(object).usage,
-        &rust_media_lock(),
-        || graphic_load_step(object as *mut c_void),
-        || {},
-        false,
-    )
+    let Some(row) = graphic_row(object) else { return 0 };
+    ee_data::media::acquire(&row.usage, &rust_media_lock(), || graphic_load_step(&row), || {}, false)
 }
 
-/// `EEGraphicObject::UnloadMedia`: releases the models, textures, sounds and parts on last use; 0.
+/// Last use releases the models, textures, sounds and parts.
 pub fn graphic_unload_media(object: P) -> i32 {
-    ee_data::media::release(&graphic_obj(object).usage, &rust_media_lock(), || {
-        graphic_unload_step(object as *mut c_void)
-    });
+    if let Some(row) = graphic_row(object) {
+        ee_data::media::release(&row.usage, &rust_media_lock(), || graphic_unload_step(&row));
+    }
     0
 }
 
@@ -460,11 +466,7 @@ pub(crate) fn media_get(index: u64) -> P {
 
 /// Validated snapshot of a live `EEGraphicObject`'s fields (`None` if not registered in the media table).
 pub fn graphic_object_fields_by_handle(object: u64) -> Option<ee_data::tables::EeDataGraphicObjectFields> {
-    let target = object as P;
-    if target == 0 {
-        return None;
-    }
-    media().contains(object).then(|| graphic_obj(target).fields)
+    with_graphic(object as P, |record| record.fields)
 }
 
 /// `media->LoadMedia()` (`load`) or `UnloadMedia()`: the kind's body.
@@ -657,17 +659,11 @@ fn rust_media_lock() -> EeDataMediaLock {
 /// `EEDumpGraphicObjectTable`: each graphic object still loaded, with its file name and use count.
 pub fn dump_graphic_objects(file: P) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
-    for i in 0..media().len() {
-        let object = media().at(i) as P;
-        if object != 0 {
-            let count = graphic_obj(object).usage.count() as i32;
+    for object in media().snapshot() {
+        if let Some(row) = graphic_row(object as usize) {
+            let count = row.usage.count() as i32;
             if count > 0 {
-                let name_ptr = graphic_obj(object).mFileName as usize;
-                let name = if name_ptr == 0 {
-                    Vec::new()
-                } else {
-                    crate::gamecpp::wstr::narrow::obj(name_ptr).bytes().to_vec()
-                };
+                let name = row.storage.lock().unwrap().names[0].clone();
                 print(file, &media_count_line(&name, b" (filename)", count));
             }
         }
@@ -681,21 +677,16 @@ pub fn media_count_line(name: &[u8], what: &[u8], count: i32) -> Vec<u8> {
 
 /// `EEDeleteMediaTable`: every entry deleted, the table emptied.
 pub fn delete_media_table() {
-    for i in 0..media().len() {
-        graphic_delete(media().at(i) as P);
-    }
-    media().resize(0);
+    replace_graphics(GraphicTable::default());
 }
 
 /// `FindTurretPart`: the index of the turret part on `model` (0, the index out) or 3.
 pub fn find_turret_part(object: P, model: Option<ModelHandle>, index: &mut u32) -> i32 {
-    match Gobj(object).find_turret_part(model) {
-        (_, Some(i)) => {
-            *index = i as u32;
-            0
-        }
-        (result, None) => result,
-    }
+    let Some(row) = graphic_row(object) else { return 3 };
+    let storage = row.storage.lock().unwrap();
+    let Some(i) = storage.parts.turrets.iter().position(|part| part.mModel == model) else { return 3 };
+    *index = i as u32;
+    0
 }
 
 // ---- EEGraphicEffect
@@ -922,45 +913,50 @@ pub fn load_sounds(file: P) -> i32 {
 /// File, texture, fourteen pairs of part names, shadow model and texture.
 const GRAPHIC_NAMES: usize = 32;
 
-fn graphic_names(file: &mut dyn FsFile) -> Box<[OwnedUString; GRAPHIC_NAMES]> {
+fn graphic_names(file: &mut dyn FsFile) -> Box<[Box<[u8]>; GRAPHIC_NAMES]> {
     let mut name = OwnedUString(EeUStringObj::new());
     ustring_load(name.as_record_mut().expect("allocated scratch name"), file); // skipped name
     Box::new(std::array::from_fn(|_| {
         ustring_load(name.as_record_mut().expect("allocated scratch name"), file);
-        OwnedUString::from_bytes(name.bytes())
+        Box::<[u8]>::from(name.bytes())
     }))
 }
 
 /// A graphic is published only after its record and sound links are complete.
 pub fn load_graphic_objects(file: P) -> i32 {
-    read_table(
+    let mut next = GraphicTable::default();
+    let mut started = false;
+    let result = read_table(
         file,
         ee_data::tables::ee_data_graphic_object_record_size(),
-        |count| {
-            media().resize(count as usize);
+        |_| {
+            started = true;
             true
         },
         |file, _| graphic_names(file),
-        |index, record, names| {
+        |_, record, names| {
             let mut owner = graphic_new(names);
             let obj = &mut owner.record;
             let sounds = ee_data::tables::ee_data_graphic_object_from_record(record, &mut obj.fields);
             for k in 0..sounds.sound1.len() {
                 let s1 = sound_get(sounds.sound1[k]);
-                obj.mSounds1[k] = s1 as *mut c_void;
+                obj.mSounds1[k] = s1;
                 if s1 == 0 {
                     obj.fields.mSound1Frames[k] = u32::MAX;
                 }
                 let s2 = sound_get(sounds.sound2[k]);
-                obj.mSounds2[k] = s2 as *mut c_void;
+                obj.mSounds2[k] = s2;
                 if s2 == 0 {
                     obj.fields.mSound2Frames[k] = u32::MAX;
                 }
             }
-            let ptr = if obj.fields.mMediaIndex == 0 { std::ptr::null_mut() } else { Box::into_raw(owner).cast() };
-            media().set(index as usize, ptr);
+            next.push(owner);
         },
-    )
+    );
+    if started {
+        replace_graphics(next);
+    }
+    result
 }
 
 /// `EEGraphicEffect::LoadTable`: the effects (rows that are not effects stay NULL), their follow-on links, the table.
@@ -1024,21 +1020,6 @@ pub fn load_music(file: P) -> i32 {
     }
     *catalog() = next;
     result
-}
-
-// ---- the graphic object's and the sound's destructors, the graphic's part lists
-
-/// The graphic object's name slot `slot` in the file's order (0 `mFileName`, 1 `mTextureName`, 2 + 2j
-/// `mTextureNames[j]`, 3 + 2j `mModelNames[j]`, 30 `mShadowModelName`, 31 `mShadowTextureName`): a `UString*`.
-fn graphic_name_slot(obj: &mut EeGameGraphicObject, slot: usize) -> &mut *mut c_void {
-    match slot {
-        0 => &mut obj.mFileName,
-        1 => &mut obj.mTextureName,
-        30 => &mut obj.mShadowModelName,
-        31 => &mut obj.mShadowTextureName,
-        s if s & 1 == 0 => &mut obj.mTextureNames[(s - 2) / 2],
-        s => &mut obj.mModelNames[(s - 2) / 2],
-    }
 }
 
 // ---- the media uses (ee/EEMediaUse.h's acquire and release over the sounds' and songs' Rust lock)
@@ -1142,21 +1123,55 @@ pub(crate) fn sound_set_volume(sound: usize, volume: f32) {
 
 /// Copy the aim point while the graphic is registered and its model is loaded.
 pub(crate) fn graphic_default_point(object: usize) -> Option<ee_base::math::types::Ge3DPoint> {
-    if !media().contains(object as u64) {
-        return None;
-    }
-    let graphic = graphic_obj(object);
-    graphic.mModel.map(|_| graphic.mDefaultPoint)
+    with_graphic(object, |record| record.mModel.map(|_| record.mDefaultPoint))?
 }
 
-/// Look up the sound of one animation without exposing the graphic's storage.
 pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> usize {
-    if !media().contains(model as u64) {
-        return 0;
-    }
-    let record = graphic_obj(model);
+    let Some(row) = graphic_row(model) else { return 0 };
+    let storage = row.storage.lock().unwrap();
+    let record = &storage.record;
     let slots = if second { &record.mSounds2 } else { &record.mSounds1 };
-    slots.get(index).map_or(0, |&sound| sound as usize)
+    slots.get(index).copied().unwrap_or_default()
+}
+
+pub(crate) fn graphic_orbital(handle: usize, index: usize) -> Option<ee_sim::world::unit_fields::EeUnitsOrbital> {
+    let row = graphic_row(handle)?;
+    let storage = row.storage.lock().unwrap();
+    let src = storage.parts.orbitals.get(index)?;
+    Some(ee_sim::world::unit_fields::EeUnitsOrbital { model: src.mModel, speed: src.mSpeed, angle: src.mAngle })
+}
+
+pub(crate) fn graphic_wheel(handle: usize, index: usize) -> Option<EeUnitsWheel> {
+    let row = graphic_row(handle)?;
+    let storage = row.storage.lock().unwrap();
+    storage.parts.wheels.get(index).copied()
+}
+
+pub(crate) fn graphic_wheel_count(handle: usize) -> usize {
+    graphic_row(handle).map_or(0, |row| row.storage.lock().unwrap().parts.wheels.len())
+}
+
+/// Take a snapshot before calling back into the game or renderer.
+pub(crate) fn with_graphic<R>(handle: usize, read: impl FnOnce(&EeGameGraphicObject) -> R) -> Option<R> {
+    let row = graphic_row(handle)?;
+    let storage = row.storage.lock().unwrap();
+    Some(read(&storage.record))
+}
+
+pub(crate) fn graphic_part_count(handle: usize, turrets: bool) -> usize {
+    let Some(row) = graphic_row(handle) else { return 0 };
+    let storage = row.storage.lock().unwrap();
+    if turrets {
+        storage.parts.turrets.len()
+    } else {
+        storage.parts.orbitals.len()
+    }
+}
+
+pub(crate) fn graphic_turret(handle: usize, index: usize) -> Option<EeTurretPart> {
+    let row = graphic_row(handle)?;
+    let storage = row.storage.lock().unwrap();
+    storage.parts.turrets.get(index).map(|p| **p)
 }
 
 /// `((EESoundObject*)sound)->mSampleID`.
@@ -1195,7 +1210,7 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
 }
 
 const GEFFECT_HOST: table::EeGfxGeffectHost = table::EeGfxGeffectHost {
-    media_count: |object| media().contains(object as u64).then(|| graphic_obj(object).usage.count()),
+    media_count: |object| graphic_row(object).map(|row| row.usage.count()),
     media_load: |object| {
         if media().contains(object as u64) {
             graphic_load_media(object);
@@ -1386,12 +1401,11 @@ mod tests {
         use std::mem::{offset_of, size_of};
         assert_eq!(offset_of!(GraphicAllocation, record), 0);
         assert_eq!(size_of::<EePtrVec3>(), 3 * size_of::<usize>());
-        assert_eq!(size_of::<OwnedUString>(), size_of::<EeUStringObj>());
 
         let mut data = 2_u32.to_le_bytes().to_vec();
         for row in 0..2u8 {
             for slot in 0..=GRAPHIC_NAMES {
-                let name = format!("{row}-{slot}\0");
+                let name = format!("{row}-{slot}\0ignored\0");
                 data.extend_from_slice(&(name.len() as u32).to_le_bytes());
                 data.extend_from_slice(name.as_bytes());
             }
@@ -1411,30 +1425,66 @@ mod tests {
         );
         assert_eq!(result, 0);
         assert_eq!(owners.len(), 2);
-        for (row, owner) in owners.iter_mut().enumerate() {
+        for (row, owner) in owners.iter().enumerate() {
+            assert_eq!(owner.record.file_name_hash, ee_render::gfx::rfil::text32(Some(format!("{row}-1").as_bytes())));
             for (slot, name) in owner.names.iter().enumerate() {
-                assert_eq!(name.bytes(), format!("{row}-{}", slot + 1).as_bytes());
-                assert_eq!(*graphic_name_slot(&mut owner.record, slot), std::ptr::from_ref(&name.0).cast_mut().cast());
+                assert_eq!(name.as_ref(), format!("{row}-{}", slot + 1).as_bytes());
             }
         }
     }
 
     #[test]
+    fn graphic_handles_expire_without_invalidating_an_in_flight_reader() {
+        let mut table = GraphicTable::default();
+        let make = || graphic_new(Box::new(std::array::from_fn(|_| Box::<[u8]>::default())));
+        let mut skipped = make();
+        skipped.record.fields.mMediaIndex = 0;
+        table.push(skipped);
+        assert!(table.rows[0].is_none());
+        assert!(table.lookup(0).is_none());
+        let mut owner = make();
+        owner.record.fields.mMediaIndex = 7;
+        table.push(owner);
+        let handle = *table.indices.keys().next().unwrap();
+        for _ in 0..32 {
+            table.push(make());
+        }
+        let reader = table.lookup(handle).unwrap();
+        let weak = Arc::downgrade(&reader);
+        assert_eq!(std::ptr::from_ref(&reader.storage.lock().unwrap().record).expose_provenance(), handle);
+        assert_eq!(reader.storage.lock().unwrap().record.fields.mMediaIndex, 7);
+        assert_eq!(reader.storage.lock().unwrap().record.file_name_hash, ee_render::gfx::rfil::text32(Some(b"")));
+        edit_graphic(&reader, |_, parts| {
+            parts.wheels.push(EeUnitsWheel { model: None, radius: 4.0, angle: 1.0 });
+        });
+        reader.usage.set_count(2);
+        drop(std::mem::take(&mut table));
+        assert!(table.lookup(handle).is_none());
+        assert_eq!(reader.storage.lock().unwrap().parts.wheels[0].radius, 4.0);
+        drop(reader);
+        assert!(weak.upgrade().is_none());
+        drop(std::mem::take(&mut table));
+    }
+
+    #[test]
     fn part_views_follow_reallocation_and_clear() {
         let mut parts = GraphicParts::default();
-        let mut first_wheel = None;
+        let mut first_orbital = None;
         for index in 0..128 {
-            parts.wheels.push(Box::new(EeWheel { mModel: None, mRadius: index as f32, mAngle: 0.0 }));
-            let view = EePtrVec3::view(&mut parts.wheels);
-            assert_eq!(view.first, parts.wheels.as_mut_ptr().cast());
-            assert_eq!(view.last, view.first.wrapping_add(index + 1));
-            assert_eq!(view.end, view.first.wrapping_add(parts.wheels.capacity()));
-            let address = std::ptr::from_ref(parts.wheels[0].as_ref());
-            assert_eq!(*first_wheel.get_or_insert(address), address);
+            parts.orbitals.push(Box::new(EeOrbital { mModel: None, mSpeed: index as f32, mAngle: 0.0 }));
+            let view = EePtrVec3::view(&mut parts.orbitals);
+            assert_eq!(view.first, parts.orbitals.as_mut_ptr().expose_provenance());
+            assert_eq!(view.last, parts.orbitals.as_mut_ptr().wrapping_add(index + 1).expose_provenance());
+            assert_eq!(
+                view.end,
+                parts.orbitals.as_mut_ptr().wrapping_add(parts.orbitals.capacity()).expose_provenance()
+            );
+            let address = std::ptr::from_ref(parts.orbitals[0].as_ref());
+            assert_eq!(*first_orbital.get_or_insert(address), address);
         }
         parts = GraphicParts::default();
-        let view = EePtrVec3::view(&mut parts.wheels);
-        assert!(view.first.is_null() && view.last.is_null() && view.end.is_null());
+        let view = EePtrVec3::view(&mut parts.orbitals);
+        assert_eq!((view.first, view.last, view.end), (0, 0, 0));
     }
 
     #[test]

@@ -216,8 +216,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             }
             EE_SCENARIO_WX_CIV_ADD => {
                 let pl = g_player(a[0] as u32 as usize);
-                let civ = ee_sim::units::player_objects::civilization_of(pl as u64);
-                crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), a[1] as i32);
+                crate::civilization::ee_gamecpp_civ_add_points(pl as u64, a[1] as i32);
             }
             EE_SCENARIO_WX_TRUMPETS => {
                 let s = crate::preload_media::sound_get(ee_sim::game_ids::EESoundID::kSoundTrumpets as u32);

@@ -579,7 +579,7 @@ shims! {
     fn options_set_difficulty(level: i32) = scr_rec::options_set_difficulty;
     fn remove_player_new(slot: u8) -> usize = fs_direct::remove_player_new;
     fn post_action(action: usize) = es_direct::post_action;
-    fn action_dereference(action: usize) = obj_direct::ref_release;
+    fn action_dereference(action: usize) = crate::gamecpp::game_actions_cpp_host::release;
     fn won_net() -> usize = es_direct::won_net;
     fn won_clear_game_list() = es_direct::won_clear_game_list;
     fn won_rejoin_room(flag: bool) -> bool = es_direct::won_rejoin_room;
@@ -1139,7 +1139,6 @@ shims! {
     fn mg_queue_size(unit: usize) -> i64 = ui14a_direct::mg_queue_size;
     fn mg_queue_key(unit: usize, index: u32) -> i64 = ui14a_direct::mg_queue_key;
     // EEUIMiniMap.cpp's (mini_map_calls.rs)
-    fn mm_update_world_texture() = cpp_direct::mm_update_world_texture;
     fn mm_modifiers() -> u32 = input_direct::mm_modifiers;
     fn mm_window_width() -> u32 = obj_direct::mm_window_width;
     fn mm_window_height() -> u32 = obj_direct::mm_window_height;

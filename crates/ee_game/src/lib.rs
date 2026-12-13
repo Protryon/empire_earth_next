@@ -322,11 +322,6 @@ pub fn ee_rust_init(log: fn(line: &str)) {
                 fx as usize + core::mem::offset_of!(preload_media::EeGameGraphicEffect, fields),
             )
         },
-        graphic_object_fields: |obj| {
-            core::ptr::with_exposed_provenance_mut(
-                obj as usize + core::mem::offset_of!(preload_media::EeGameGraphicObject, fields),
-            )
-        },
         sound_sample_id: |sound| preload_media::sound_sample_id(sound as usize),
     });
     // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)

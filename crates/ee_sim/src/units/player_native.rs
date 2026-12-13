@@ -603,8 +603,9 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         return Some(i64::from(crate::units::town_save::repair(p, id, apply)));
                     }
                     EE_UNITS_PLAYER_BODY_CIV_POINTS => {
-                        let civ = &*crate::units::player_objects::civilization_of(p);
-                        return Some(i64::from(!civ.mNoPointsAdded && civ.mAvailablePoints != 0));
+                        return crate::units::player_objects::with_player_civ(p, |_, civ| {
+                            i64::from(!civ.mNoPointsAdded && civ.mAvailablePoints != 0)
+                        });
                     }
                     EE_UNITS_PLAYER_BODY_UNIT_REFERENCE => crate::units::cu_fwd_view::unit_reference(a),
                     EE_UNITS_PLAYER_BODY_UNIT_DEREFERENCE => crate::units::cu_fwd_view::unit_dereference(a),
@@ -613,10 +614,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         crate::units::dm_body::game::ee_units_dm_body(what, pv, 0, 0, 0);
                     }
                     EE_UNITS_PLAYER_BODY_CIV_REAPPLY => {
-                        (crate::host::game().ee_gamecpp_civ_reapply)(
-                            crate::units::player_objects::civilization_of(p).cast(),
-                            pv,
-                        );
+                        (crate::host::game().ee_gamecpp_civ_reapply)(p);
                     }
                     EE_UNITS_PLAYER_BODY_RTS_REPAIR => {
                         (crate::host::game().ee_rts_player_repair_pointers)(pv, b as u32, c as u32);

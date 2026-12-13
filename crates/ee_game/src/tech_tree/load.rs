@@ -350,20 +350,13 @@ pub fn ee_gamecpp_tech_epoch_build_time(e: TechNodeId) -> i32 {
     result as i32
 }
 
-/// The saved game's walks' context: the tree and the file.
-struct TbSave {
-    tree: P,
-    file: P,
-}
-
 /// The saved game's walks' host: the file's long and bool (as EESavePrimitive reads and writes them), the rest the
 /// tech host's.
-fn tb_save_host(context: ee_sim::tech::nodes::TechCtx, op: i32, io: &mut EeTechHostIo) -> i32 {
-    let c: &TbSave = crate::gamecpp::records::at_head_mut(context.as_ptr::<TbSave>() as usize, 0);
+fn tb_save_host(tree: ee_sim::tech::nodes::TechCtx, file: P, op: i32, io: &mut EeTechHostIo) -> i32 {
     if !(EE_TECH_HOST_READ_LONG..=EE_TECH_HOST_WRITE_BOOL).contains(&op) {
-        return ee_gamecpp_tech_host(ee_sim::tech::nodes::TechCtx(c.tree), op, io);
+        return ee_gamecpp_tech_host(tree, op, io);
     }
-    let f = Pf(c.file);
+    let f = Pf(file);
     let result = match op {
         EE_TECH_HOST_READ_LONG => {
             let mut v = io.v[0] as i32;
@@ -392,11 +385,10 @@ pub(crate) fn ee_gamecpp_tech_tree_save(
     major: u32,
     minor: u32,
 ) -> i32 {
-    let mut context = TbSave { tree: tree as P, file: file as P };
     let op = if load { EeTechTreeOp::Load } else { EeTechTreeOp::Save };
     ee_tech_walk_tree(
-        ee_sim::tech::nodes::TechCtx::from_ptr(core::ptr::from_mut(&mut context)),
-        tb_save_host,
+        ee_sim::tech::nodes::TechCtx(tree as P),
+        |tree, op, io| tb_save_host(tree, file as P, op, io),
         op,
         ob::live_tree(tree as P),
         major as i32,
@@ -431,8 +423,7 @@ thread_local! {
 
 /// EETechTree::SumCosts: the resource costs of a tech and every unresearched prerequisite and upgrade path to it;
 /// TSUM (TEST ONLY) records the outermost call: player, id, unit class, the seven costs before and after.
-pub unsafe fn ee_gamecpp_tech_sum_costs_captured(tree: *mut c_void, id: i32, unit_class: i32, costs: *mut i32) {
-    let costs = &mut *(costs as *mut [i32; 7]);
+pub fn ee_gamecpp_tech_sum_costs_captured(tree: *mut c_void, id: i32, unit_class: i32, costs: &mut [i32; 7]) {
     if ee_sim::app::capture::ee_app_capture_active() && TB_SUM_DEPTH.get() == 0 {
         TB_SUM_DEPTH.set(TB_SUM_DEPTH.get() + 1);
         let mut r = TbRecord::default();

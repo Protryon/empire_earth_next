@@ -389,7 +389,7 @@ pub(crate) fn entry(op: u32, p: u64, a: i64, io: ee_sim::scenario::entry::EeScen
         EE_SCENARIO_EN_UNIT_BY_ID => ee_sim::world::game_hooks::world_unit(a as u32) as usize as i64,
         EE_SCENARIO_EN_STRING_TEXT => {
             if let Io::OutBytes(out) = io {
-                out.extend_from_slice(wstr::obj(p).bytes());
+                out.extend_from_slice(&wstr::bytes(p));
             }
             0
         }
@@ -432,12 +432,11 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
         EE_SCENARIO_CAP_FIRST_UNIT => crate::gamecpp::records::world_units_first() as i64,
         EE_SCENARIO_CAP_NEXT_UNIT => crate::gamecpp::records::unit_tile_next(p) as i64,
         EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE => {
-            let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
-            civ.mAvailablePoints as i64
+            ee_sim::units::player_objects::with_player_civ(p as u64, |_, civ| civ.mAvailablePoints as i64)
+                .unwrap_or_default()
         }
         EE_SCENARIO_CAP_PLAYER_CIV_MAX => {
-            let civ = crate::civilization::fields(ee_sim::units::player_objects::civilization_of(p as u64) as P);
-            civ.mMaxPoints as i64
+            ee_sim::units::player_objects::with_player_civ(p as u64, |_, civ| civ.mMaxPoints as i64).unwrap_or_default()
         }
         EE_SCENARIO_CAP_QUEUE_LEN | EE_SCENARIO_CAP_QUEUE_GOAL => {
             #[cfg(not(test))]
@@ -908,12 +907,12 @@ pub(crate) fn world_atom(head: &mut EeScenarioRun, op: u32, a: &[i64; 6]) -> i64
         }
         EE_SCENARIO_WX_WEATHER_CREATE => {
             let lists = head.state.lists();
-            let ptr = if lists.tiles.is_empty() { null_mut() } else { lists.tiles.as_ptr().cast::<i32>() };
+            let tiles = lists.tiles.clone();
+            let graphic = lists.graphic;
             crate::gamecpp::fx_world::ee_gamecpp_fw_weather(
                 crate::gamecpp::fx_world::current(),
-                ptr,
-                lists.tiles.len(),
-                lists.graphic as *mut c_void,
+                &tiles,
+                graphic as *mut c_void,
                 null_mut(),
             );
             0
@@ -1068,7 +1067,7 @@ pub(crate) fn host_world(head: &mut EeScenarioRun, op: u32, args: &[i64; 6]) -> 
                         let msg = wstr::WStr::from_text(&msg);
                         let out = wstr::WStr::from_text(&head.text.bytes_vec());
                         sys::ee_scenario_en_effect_expand_tokens(head.ctx.effect, ptr(msg.0), ptr(out.0));
-                        head.text.assign_bytes(wstr::obj(out.0).bytes());
+                        head.text.assign_bytes(&wstr::bytes(out.0));
                     }
                 }
             }

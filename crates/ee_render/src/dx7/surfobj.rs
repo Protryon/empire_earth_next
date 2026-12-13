@@ -191,6 +191,47 @@ unsafe fn sf<'a>(p: *mut EeDx7Surface) -> &'a mut EeDx7Surface {
     unsafe { &mut *p }
 }
 
+/// Copy a locked 32-bit image without including row padding or assuming alignment.
+fn packed_pixels(bytes: &[u8], pitch: usize, size: [u32; 2]) -> Option<Vec<u32>> {
+    let [width, height] = size.map(|v| v as usize);
+    let row = width.checked_mul(4)?;
+    if row == 0 || height == 0 || pitch < row {
+        return None;
+    }
+    let length = (height - 1).checked_mul(pitch)?.checked_add(row)?;
+    let data = bytes.get(..length)?;
+    let mut out = Vec::with_capacity(width.checked_mul(height)?);
+    for line in data.chunks(pitch) {
+        out.extend(line[..row].as_chunks::<4>().0.iter().copied().map(u32::from_le_bytes));
+    }
+    Some(out)
+}
+
+#[test]
+fn pixels_skip_padding_and_reject_short_or_overflowing_rows() {
+    let bytes = [1, 0, 0, 0, 99, 2, 0, 0, 0];
+    assert_eq!(packed_pixels(&bytes, 5, [1, 2]), Some(vec![1, 2]));
+    assert_eq!(packed_pixels(&bytes[..8], 5, [1, 2]), None);
+    assert_eq!(packed_pixels(&bytes, 3, [1, 2]), None);
+    assert_eq!(packed_pixels(&bytes, usize::MAX, [1, 2]), None);
+}
+
+#[cfg(not(test))]
+impl EeDx7Surface {
+    /// Snapshot the current lock. The caller can drop the lock before processing pixels.
+    pub fn locked_pixels32(&self) -> Option<Vec<u32>> {
+        if !self.locked || self.desc.mPixelDepth != 32 {
+            return None;
+        }
+        let copy =
+            |bytes: &[u8]| packed_pixels(bytes, self.bytes_per_row as usize, [self.desc.mWidth, self.desc.mHeight]);
+        if let Some(store) = &self.store {
+            return copy(&store.pixels);
+        }
+        crate::gx::ffi::with_surface_bytes(self.gx, copy)
+    }
+}
+
 impl EeDx7Surface {
     /// A host call made by surface `p`.
     ///

@@ -634,6 +634,19 @@ fn builder_flow() {
     assert_eq!(h.stack, vec![FORM_CHOICE]);
 }
 
+#[test]
+fn an_editor_edit_retains_only_its_own_source_after_the_form_closes() {
+    use crate::screens::world_form;
+    let key = world_form::register_editor(Default::default());
+    let source = world_form::editor_owner(key as usize).unwrap();
+    let mut host = Fake::new();
+    let edit = crate::screens::civ_edit::Editable::new(&mut host, key as usize, 0, Some(false));
+    world_form::get(key).unwrap().unregister();
+    assert!(world_form::editor_owner(key as usize).is_none());
+    assert!(edit.retained_editor(0).is_none());
+    assert!(std::sync::Arc::ptr_eq(&source, &edit.retained_editor(key as usize).unwrap()));
+}
+
 /// The unlimited creator counts its costs up; its points left stay 0.
 #[test]
 fn unlimited_creator() {

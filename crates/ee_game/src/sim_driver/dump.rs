@@ -7,7 +7,7 @@
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
 use ee_sim::units::patrol_group as pg;
-use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS};
+use ee_sim::units::player_lists::{player_list, player_town_snapshots, EE_UNITS_LISTS_PATROLS};
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 /// A patrol group's id (`EEPPatrolGroup`: ee_sim units patrol_group.rs).
@@ -414,12 +414,7 @@ fn dump_players(o: &mut Out) {
         }
         s.push('\n');
         // the towns (hull, patrol group) and the patrol groups (their points as unit@tile)
-        for town in player_list(p as u64, EE_UNITS_LISTS_TOWNS) {
-            let town = town as usize;
-            if town == 0 {
-                continue;
-            }
-            let tf = *crate::gamecpp::records::town(town);
+        for (tf, hull) in player_town_snapshots(p as u64) {
             let group = tf.mPatrolGroup.map_or(0, ee_sim::ids::PatrolGroupId::to_raw) as i64;
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
@@ -427,12 +422,8 @@ fn dump_players(o: &mut Out) {
                 ld(tf.mNumUnits as i64),
                 if group != 0 { ld(pg_id(group as usize)) } else { -1 }
             ));
-            for v in 0..lu(h(O::DmTownHullCount, town, &[])) {
-                s.push_str(&format!(
-                    "{},{} ",
-                    ld(h(O::DmTownHullX, town, &[i64::from(v)])),
-                    ld(h(O::DmTownHullY, town, &[i64::from(v)]))
-                ));
+            for point in hull {
+                s.push_str(&format!("{},{} ", ld(point.x as i64), ld(point.y as i64)));
             }
             s.push('\n');
         }
@@ -669,11 +660,11 @@ fn dump_calamities(o: &mut Out) {
 /// the units of each map region in order (RTSRegionTable: FindImpactUnit and the target searches walk them)
 /// (ee_combat regions.rs's saved order: the count, then each region's index, size and ids, -1 for none)
 fn dump_regions(o: &mut Out) {
-    let table = h(O::DmMapRegions, 0, &[]) as usize as *const ee_sim::combat::regions::EeCombatUnitRegions;
-    if table.is_null() {
+    let map = gc::records::g_rts().mMap as usize;
+    if map == 0 {
         return;
     }
-    let order = ee_sim::combat::regions::regions_order(Some(crate::gamecpp::records::at_head_mut(table as usize, 0)));
+    let order = ee_sim::combat::regions::regions_order(crate::rts::map::map(map).unit_regions_ref());
     let mut k = 1;
     while k < order.len() {
         let count = order[k + 1] as usize;

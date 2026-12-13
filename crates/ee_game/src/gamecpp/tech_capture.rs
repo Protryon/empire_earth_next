@@ -131,7 +131,12 @@ pub fn ee_gamecpp_tech_capture_sweep() {
             let mut visiting = BTreeSet::new();
             if sum_costs_safe(tree, id, &mut visiting) {
                 let mut costs: [i32; 7] = [0; 7];
-                super::tech_sum_costs_captured(tree, id, class as i32, costs.as_mut_ptr());
+                crate::tech_tree::load::ee_gamecpp_tech_sum_costs_captured(
+                    tree as *mut _,
+                    id,
+                    class as i32,
+                    &mut costs,
+                );
                 r.u32(1);
                 for c in costs {
                     r.i32(c as i32);

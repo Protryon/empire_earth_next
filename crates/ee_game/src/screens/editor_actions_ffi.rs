@@ -90,8 +90,8 @@ pub fn ee_screens_seu_lasso_message(message: *mut c_void) {
 
 /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action
 /// (`action`, an `EEAction*`) posted.
-pub fn ee_screens_seu_lasso_in_rectangle(action: *mut c_void, rectangle: GeRectangle) {
-    lasso_in_rectangle(&mut Selection, action as usize, rectangle);
+pub fn ee_screens_seu_lasso_in_rectangle(action: usize, rectangle: GeRectangle) {
+    lasso_in_rectangle(&mut Selection, action, rectangle);
 }
 
 /// `EESEARotateUnits::Virtual4`.

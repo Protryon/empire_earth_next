@@ -4,7 +4,6 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::null_mut;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -48,37 +47,29 @@ pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> us
 /// `ee_screenscpp_sea_new`: allocates an `EESEARust` (`EE_SCREENS_GA_EDITOR_WHOLE`) and begins its `SewAction`.
 /// cbindgen:ignore
 #[allow(unused_variables)]
-pub(crate) fn sea_new(kind: u32, obj: *mut c_void, args: [i32; 4]) -> *mut c_void {
+pub(crate) fn sea_new(kind: u32, obj: usize, args: [i32; 4]) -> usize {
     #[cfg(not(test))]
     {
-        sea_new_with_payload(kind, obj, args).0
+        sea_new_with_payload(kind, obj, args).0.into_handle()
     }
     #[cfg(test)]
-    null_mut()
+    0
 }
 
 /// The Units page also retains the typed payload while dispatching a gesture.
 #[cfg(not(test))]
 pub(crate) fn sea_new_with_payload(
     kind: u32,
-    obj: *mut c_void,
+    obj: usize,
     args: [i32; 4],
-) -> (*mut c_void, Option<crate::screens::editor_whole::SewActionRef>) {
+) -> (crate::gamecpp::game_actions_cpp_host::GameAction, Option<crate::screens::editor_whole::SewActionRef>) {
     let mut sew = None;
-    let action = crate::gamecpp::game_actions_cpp_host::ga_new_with(
+    let action = crate::gamecpp::game_actions_cpp_host::GameAction::new_with(
         crate::screens::game_actions::EE_SCREENS_GA_EDITOR_WHOLE,
         |owner| {
             let [a, b, c, d] = args;
-            sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(
-                core::ptr::from_mut(owner).cast(),
-                kind,
-                obj,
-                a,
-                b,
-                c,
-                d,
-            );
-            owner.fields.mAction = sew.clone();
+            sew = crate::screens::editor_whole_ffi::ee_screens_sew_new(owner.data.owner, kind, obj, a, b, c, d);
+            owner.mAction = sew.clone();
         },
     );
     if let Some(s) = &sew {
@@ -205,7 +196,9 @@ pub(crate) fn seax(
             #[cfg(not(test))]
             {
                 let args = [iv(0), 0, 0, 0];
-                sea_new(EE_SCREENS_SEW_DELETE_UNIT, null_mut(), args);
+                // Begin either posted its own reference or declined a stale unit.
+                let action = sea_new(EE_SCREENS_SEW_DELETE_UNIT, 0, args);
+                super::game_actions_cpp_host::release(action);
             }
             0
         }
@@ -460,13 +453,13 @@ pub(crate) fn seax(
                 crate::gamecpp::game_actions_cpp_host::ga_new_with(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
                     |action| {
-                        action.fields.mPaint = Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
+                        action.mPaint = Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
                             EE_SCREENS_SEA_PAINT_TERRAIN,
                             iv(0),
                             color_type,
                         ));
                         crate::screens::game_actions_ffi::ee_screens_ga_paint_set_area(
-                            &mut action.fields,
+                            action,
                             iv(1),
                             iv(2),
                             iv(3),

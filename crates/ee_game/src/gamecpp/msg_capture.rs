@@ -44,15 +44,6 @@ fn active() -> bool {
     ee_sim::app::capture::ee_app_capture_active()
 }
 
-/// A UWideString: its bytes' length, the bytes, its length in characters.
-fn wide(r: &mut Record, string: P) {
-    let w = super::wstr::obj(string);
-    let b = w.bytes();
-    r.u32(b.len() as u32);
-    r.bytes(b);
-    r.u32(w.length());
-}
-
 /// The message's ExportMessage bytes as their length and the bytes (an empty export: the length only).
 fn exported_bytes(r: &mut Record, m: P) -> Vec<u8> {
     let copy = crate::lle::nemsg::export_msg_bytes(m);
@@ -181,7 +172,10 @@ fn engine_message(r: &mut Record, m: P) {
     for i in 0..ee_netmsg_ne_type(message_type).wire_fields {
         let field = ee_netmsg_ne_field(message_type, i);
         if field.kind == EE_NETMSG_NE_FIELD_STRING {
-            wide(r, crate::lle::netrecord::string(m, i));
+            let bytes = crate::lle::netrecord::string(m, i);
+            r.u32(bytes.len() as u32);
+            r.bytes(&bytes);
+            r.u32(utf8::char_len(&bytes) as u32);
         } else if field.kind == EE_NETMSG_NE_FIELD_INPUTS {
             inputs(r, m);
         } else {

@@ -935,9 +935,9 @@ fn auto_save(_p: P) {
         let mut ext = [0u8; 64];
         {
             // `gSavedGameExtension` into the buffer (as the C++'s snprintf: at most 63 bytes)
-            let e =
-                gc::wstr::narrow::obj(std::ptr::addr_of!(crate::gamecpp::global_objects::gSavedGameExtension) as usize)
-                    .bytes();
+            let e = gc::wstr::narrow::bytes(
+                std::ptr::addr_of!(crate::gamecpp::global_objects::gSavedGameExtension) as usize
+            );
             let n = e.len().min(ext.len() - 1);
             ext[..n].copy_from_slice(&e[..n]);
         }
@@ -1104,12 +1104,9 @@ fn dump_out_of_synch(p: P, flags: u32) {
     }
     let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
-        unit_call(
-            ee_sim::units::unit_calls::EE_UNITS_VC_OUT_OF_SYNCH_DUMP,
-            unit,
-            file as i64,
-            flags as i64 as u32 as i64,
-        );
+        if let Some(text) = ee_sim::units::cu_dump::game::unit_dump(unit as u64) {
+            put(file, &text);
+        }
         unit = hp(O::UnitNext, unit, &[]);
     }
     let r = p;

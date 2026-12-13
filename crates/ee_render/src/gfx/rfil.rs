@@ -18,7 +18,6 @@ use std::sync::{Mutex, OnceLock};
 use ee_base::math::types::GeTransformation;
 use ee_sim::world::ClassView;
 
-use crate::ge::cppobj;
 use crate::gfx::effect_reads::layout;
 use crate::gfx::fill::{EeGfxFillObject, EeGfxFillUnit};
 use ee_sim::geom::model_handle::ModelHandle;
@@ -42,12 +41,8 @@ pub struct EeGfxRfilPair {
     pub value: usize,
 }
 
-/// A flattened texture map: `count` pairs from `data`.
-#[derive(Clone, Copy, Default)]
-pub struct EeGfxRfilPairs {
-    pub data: *const EeGfxRfilPair,
-    pub count: usize,
-}
+/// Keep the ordered entries alive while a reader has the frame.
+pub type EeGfxRfilPairs = std::sync::Arc<Vec<EeGfxRfilPair>>;
 
 /// One render unit (`EERenderUnit`, Rust-owned since LLE/UI round 13: gamecpp ro_lists.rs holds the pool): the
 /// fill's head, the extra bars' fractions, the turning parts (yaw angles for the turrets' models, roll for the
@@ -145,7 +140,7 @@ pub struct EeGfxListLine {
 
 /// One filled frame.
 /// cbindgen:ignore
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub struct EeGfxRfilFrame {
     /// the keys: the frame counter, the physics' ticks, the sway clock, the yaw, the world's transformation, the
     /// flags (free camera 1, orthographic 2, ambient 4), the pointed-at unit's id (-1: none), the world's key, the
@@ -338,12 +333,7 @@ fn object_name(object: usize) -> u32 {
     if object == 0 {
         return 0;
     }
-    let file: usize = rd(object, layout().gobj_file_name);
-    if file == 0 {
-        return 0;
-    }
-    // SAFETY: a live UString
-    text32(c_text(unsafe { cppobj::str_text(file) }))
+    rd(object, layout().gobj_file_name_hash)
 }
 
 fn model_name(model: Option<ModelHandle>) -> u32 {
@@ -538,11 +528,7 @@ pub unsafe fn record(world: &ee_sim::World, f: &EeGfxRfilFrame) -> Vec<u8> {
         w.u64(digest);
     }
     for (k, map) in f.maps.iter().enumerate() {
-        let entries: Vec<(usize, usize)> =
-            span::<EeGfxRfilPair>(EeGfxRfilSpan { data: map.data as *const c_void, count: map.count })
-                .iter()
-                .map(|p| (p.key as usize, p.value as usize))
-                .collect();
+        let entries: Vec<(usize, usize)> = map.iter().map(|p| (p.key, p.value)).collect();
         if k < 3 {
             texture_map(&mut w, &entries, units, unit_stride, f.units_used);
         } else {

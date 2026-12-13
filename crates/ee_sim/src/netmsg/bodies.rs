@@ -1720,8 +1720,7 @@ impl MsgHost for GameHost {
 }
 
 /// `EEMRecord::Execute` (`framing` 0), `EEMessage::ExecuteSelectionMessage` (1) or `ExecuteMessage` (2): the type's
-/// body over the message's record (64 bytes, copied while running so no reference lives across host calls) and its
-/// list, with the host callback.
+/// body over the caller's private copy of the record and list. The host commits changes after callbacks return.
 #[allow(clippy::too_many_arguments)]
 pub fn ee_netmsg_execute(
     host: EeNetMsgHostFn,
@@ -1733,16 +1732,10 @@ pub fn ee_netmsg_execute(
     list: &[u8],
     framing: u8,
 ) {
-    let before = *record;
-    let mut copy = before;
-    let list_copy = list.to_vec();
     let mut h = GameHost(host);
     match framing {
-        0 => execute(&mut h, message, message_type, slot, &mut copy, &list_copy),
-        f => execute_framed(&mut h, message, message_type, slot, fast_id, &mut copy, &list_copy, f == 1),
-    }
-    if copy != before {
-        *record = copy;
+        0 => execute(&mut h, message, message_type, slot, record, list),
+        f => execute_framed(&mut h, message, message_type, slot, fast_id, record, list, f == 1),
     }
 }
 

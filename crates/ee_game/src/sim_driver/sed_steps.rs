@@ -439,7 +439,7 @@ fn paint(kind: SePaintKind, area: [i32; 4]) {
         let action = crate::screens::ui14a_direct::editor_paint(kind);
         let [l, t, r, b] = area;
         if crate::screens::editor_actions_ffi::ee_screens_sea_paint_set_area(&action.paint, l, t, r, b) != 0 {
-            x::post_action(action.owner.0);
+            x::post_action(action.owner.handle());
         }
     }
     #[cfg(test)]

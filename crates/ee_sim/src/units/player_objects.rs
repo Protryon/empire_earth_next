@@ -17,7 +17,7 @@ use crate::world::unit_fields::{
     EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
 };
 use ee_base::math::types::GeColor;
-use ee_base::ustring::{EeUString, EeUStringObj};
+use ee_base::ustring::{ustring_load, ustring_save, EeUString};
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
@@ -47,51 +47,45 @@ define_player_handle! {
     RtsUnitHandle => EeCxxRtsUnit;
     /// Opaque handle to the player's `mUnitClassUpgrades` array.
     UnitClassUpgradesHandle => *mut EeCxxUnitClassUpgrade;
-    /// `Send`-safe transparent handle to a `UString` record (same layout as [`EeUStringObj`]).
-    UStringHandle => EeUString;
 }
 
-impl UStringHandle {
-    /// Null (unallocated) handle.
-    #[inline]
-    pub const fn null() -> Self {
-        Self::NONE
+/// A player's owned narrow civilization filename. A missing record in an
+/// unconstructed player ignores writes and consumes no file data.
+#[derive(Debug, Default)]
+pub struct CivilizationFile(Option<Vec<u8>>);
+
+impl CivilizationFile {
+    pub fn allocated() -> Self {
+        Self(Some(Vec::new()))
     }
 
-    /// Builds a temporary [`EeUStringObj`] view (same pointer, no ownership change).
-    #[inline]
-    pub fn as_obj(self) -> EeUStringObj {
-        EeUStringObj { rec: self.as_ptr() }
+    pub fn assign_bytes(&mut self, bytes: &[u8]) {
+        if let Some(text) = self.0.as_mut() {
+            text.clear();
+            text.extend_from_slice(bytes.split(|b| *b == 0).next().unwrap_or_default());
+        }
     }
 
-    /// `GetLength()`.
-    #[inline]
-    pub fn length(self) -> u32 {
-        self.as_obj().length()
+    pub fn bytes_vec(&self) -> Vec<u8> {
+        self.0.clone().unwrap_or_default()
     }
 
-    /// Copies the text bytes up to the NUL terminator (empty for a NULL handle).
-    #[inline]
-    pub fn bytes_vec(self) -> Vec<u8> {
-        self.as_obj().bytes().to_vec()
+    pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> i32 {
+        let Some(text) = self.0.as_mut() else { return 0 };
+        let mut record = EeUString::new();
+        let status = ustring_load(&mut record, file);
+        text.clear();
+        text.extend_from_slice(record.as_bytes());
+        record.free_buffer();
+        status
     }
 
-    /// Runs `f` with a shared reference to the underlying record, if non-null.
-    #[inline]
-    pub fn with_record<R>(self, f: impl FnOnce(&EeUString) -> R) -> Option<R> {
-        self.as_obj().as_record().map(f)
-    }
-
-    /// Runs `f` with a mutable reference to the underlying record, if non-null.
-    #[inline]
-    pub fn with_record_mut<R>(&mut self, f: impl FnOnce(&mut EeUString) -> R) -> Option<R> {
-        self.as_obj().as_record_mut().map(f)
-    }
-
-    /// Assigns a Rust `&str` if the handle is non-null.
-    #[inline]
-    pub fn assign_str(&mut self, source: &str) {
-        self.as_obj().assign_str(source);
+    pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
+        let Some(text) = self.0.as_ref() else { return 0 };
+        let mut record = EeUString::from_bytes(text);
+        let status = ustring_save(&record, file);
+        record.free_buffer();
+        status
     }
 }
 
@@ -166,7 +160,7 @@ pub struct EeUnitsPlayerNames {
     /// the player's name (saved; the chat log compares senders with it)
     pub mName: WideText,
     /// the civilization file it plays (saved)
-    pub mCivilizationFile: UStringHandle,
+    pub mCivilizationFile: CivilizationFile,
     /// a human player's own name ("" as made; was EEHumanPlayer's member: the network's player name)
     pub mHumanName: WideText,
 }
@@ -176,7 +170,7 @@ impl Default for EeUnitsPlayerNames {
     fn default() -> Self {
         EeUnitsPlayerNames {
             mName: WideText::null(),
-            mCivilizationFile: UStringHandle::null(),
+            mCivilizationFile: CivilizationFile::default(),
             mHumanName: WideText::null(),
         }
     }
@@ -198,11 +192,6 @@ pub const EE_UNITS_PLAYER_UNIT_BUCKETS: usize = 128;
 /// Player `p`'s unit buckets (`mUnitBuckets`, its head's member: ee_game rts units.rs).
 pub fn buckets_of(p: usize) -> *mut EeRtsUnitBucket {
     p.wrapping_add(std::mem::offset_of!(EePlayerHead, buckets)) as *mut EeRtsUnitBucket
-}
-
-/// Player `p`'s civilization (`&mCivilization`, an `EECivilization*`: its record is the class).
-pub fn civilization_of(p: u64) -> *mut crate::units::player_civ::EeGameCivFields {
-    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, civilization)) as *mut _
 }
 
 /// Player `p`'s statistics (`&mSavedGroups`, an `EEPlayerStatistics*`: its record is the class).
@@ -233,6 +222,14 @@ impl PlayerText {
 /// the player's records. Finish the update before applying game callbacks.
 fn edit_profile<R>(player: u64, edit: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
     crate::units::player::with_player_mut(player, edit)
+}
+
+/// Read a snapshot without lending out any part of the player.
+pub fn with_player_civ<R>(
+    player: u64,
+    read: impl FnOnce(u32, &crate::units::player_civ::EeGameCivFields) -> R,
+) -> Option<R> {
+    crate::units::player::with_player(player, |pl| read(pl.rts.mPlayerID, &pl.civilization))
 }
 
 /// The civilization's owner id and its data come from the same live player.
@@ -279,7 +276,7 @@ fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
         crate::units::player_civ::ee_civ_upgrades_clear(&mut civ.mPurchasedUpgrades);
         civ.mAvailablePoints = civ.mMaxPoints;
     }
-    pl.names.mCivilizationFile.with_record_mut(|name| name.assign_bytes(file));
+    pl.names.mCivilizationFile.assign_bytes(file);
 }
 
 /// Player `p`'s strings in place.
@@ -304,6 +301,51 @@ pub fn objects_of(p: u64) -> *mut EeUnitsPlayerObjects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn civilization_filename_preserves_narrow_bytes_and_file_terminator() {
+        #[derive(Default)]
+        struct NameFile {
+            size: u32,
+            text: Vec<u8>,
+        }
+        impl ee_base::fs::FsWrite for NameFile {
+            fn write_u32(&mut self, n: u32) -> i32 {
+                self.size = n;
+                0
+            }
+            fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+                self.text = data.to_vec();
+                (0, data.len() as u32)
+            }
+        }
+        impl ee_base::fs::FsFile for NameFile {
+            fn read_u32(&mut self, n: &mut u32) -> i32 {
+                *n = self.size;
+                0
+            }
+            fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+                out[..self.text.len()].copy_from_slice(&self.text);
+                (0, self.text.len() as u32)
+            }
+        }
+        let mut file = NameFile::default();
+        let mut name = CivilizationFile::default();
+        name.assign_bytes(b"ignored");
+        assert_eq!(name.save(&mut file), 0);
+        assert_eq!(file.size, 0);
+        let mut name = CivilizationFile::allocated();
+        name.assign_bytes(b"a\xff\0ignored");
+        assert_eq!(name.save(&mut file), 0);
+        assert_eq!(file.size, 3);
+        assert_eq!(file.text, b"a\xff\0");
+        name.assign_bytes(b"other");
+        assert_eq!(name.load(&mut file), 0);
+        assert_eq!(name.bytes_vec(), b"a\xff");
+        file.text.pop();
+        assert_ne!(name.load(&mut file), 0);
+        assert!(name.bytes_vec().is_empty());
+    }
 
     #[test]
     fn clearing_the_civilization_refunds_purchased_upgrades_only() {

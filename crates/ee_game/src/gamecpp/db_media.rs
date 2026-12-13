@@ -280,11 +280,6 @@ fn tex(texture: P) -> *mut EeGeTexture {
     super::cppobj_counted::<EeGeTexture>(texture)
 }
 
-#[cfg(not(test))]
-pub(crate) fn tex_get(texture: P, val: EeGeTexVal) -> isize {
-    tex_op(texture, Some(val), false)
-}
-
 fn surface_size(surface: P, height: bool) -> u32 {
     exec_ge(DbGeCmd::SurfaceSize(surface, height)) as u32
 }
@@ -1086,14 +1081,16 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
     let result = loaded.unwrap_or_else(|error| error) as i64;
     verify(result == DB_OK, 84);
     super::gfxops_direct::surface_lock(surface, true);
-    let pixels = super::surface_memory(surface) as *const u32;
-    let row_length = super::surface_bytes_per_row(surface) / 4;
+    let pixels = super::surface_pixels(surface);
+    super::gfxops_direct::surface_lock(surface, false);
     if result == DB_OK {
-        let count = surface_size(surface, false).wrapping_mul(surface_size(surface, true));
-        terrain_colors().resize(count as usize);
-        for i in 0..count {
-            let idx = ((i / 16) * row_length + (i % 16)) as usize;
-            let pixel = *super::records::at_head_mut::<u32>(pixels as P, idx * core::mem::size_of::<u32>());
+        let Some(pixels) = pixels else {
+            super::release_counted(surface);
+            verify(false, 84);
+            return 1;
+        };
+        terrain_colors().resize(pixels.len());
+        for (i, pixel) in pixels.into_iter().enumerate() {
             let color = Box::new(EeGameTerrainColor {
                 mColor: GeColor {
                     red: ee_data::pixel::unpack_red(0, pixel) as f32 * DC_COLOR_SCALE,
@@ -1101,10 +1098,9 @@ pub fn ee_gamecpp_db_colors_load() -> i32 {
                     blue: ee_data::pixel::unpack_blue(0, pixel) as f32 * DC_COLOR_SCALE,
                 },
             });
-            terrain_colors().set(i as usize, Box::into_raw(color) as *mut c_void);
+            terrain_colors().set(i, Box::into_raw(color) as *mut c_void);
         }
     }
-    super::gfxops_direct::surface_lock(surface, false);
     super::release_counted(surface);
     result as i32
 }

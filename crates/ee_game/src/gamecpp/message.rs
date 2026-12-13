@@ -391,13 +391,7 @@ fn civ_upgrades_purchased(m: P) {
         super::pl_civ_set_name(pl, name.0);
         // mCivilization.AddUpgrades(the message's list, index, true) (the list copied, as GetList did)
         let upgrades = civ_upgrades(m);
-        crate::civilization::ee_gamecpp_civ_add_upgrades(
-            ee_sim::units::player_objects::civilization_of(pl as u64) as *mut c_void,
-            upgrades.as_ptr(),
-            upgrades.len(),
-            index as i32,
-            true,
-        );
+        crate::civilization::ee_gamecpp_civ_add_upgrades(pl as u64, &upgrades, index as i32, true);
         psaved(pl).mCivUpgradesPurchased = true;
         if pl != current() {
             psaved(pl).mCivilizationChosen = true;
@@ -464,12 +458,7 @@ impl ee_sim::tech::civ_file::CivFileHost for CivRequest {
                 r.upgrades = self.upgrades.clone();
             }
             EE_TECH_CIVF_OP_CAN_AFFORD_ALL => {
-                let civilization = ee_sim::units::player_objects::civilization_of(self.player as u64) as *mut c_void;
-                r.value = crate::civilization::ee_gamecpp_civ_can_afford_all(
-                    civilization,
-                    self.upgrades.as_ptr(),
-                    self.upgrades.len(),
-                ) as i64
+                r.value = crate::civilization::ee_gamecpp_civ_can_afford_all(self.player as u64, &self.upgrades) as i64
             }
             // `new EEMRecord(kMessageCivUpgradesPurchased, {index, points, upgrades, name})`, sent in multiplayer
             EE_TECH_CIVF_OP_GRANT => {
@@ -712,8 +701,8 @@ fn unload_transport(goal: P) -> P {
 /// `f(UString(m->mString), UString("data\\Saved Games\\"))`: the record's file name and the saved games'
 /// directory as C++ `UString`s, for the saved games' load and save.
 fn with_save_names(m: P, f: impl FnOnce(*const c_void, *const c_void) -> i32) -> i32 {
-    let name = wstr::obj(super::mrecord::string(m)).string();
-    wstr::with_ustrings(name, c"data\\Saved Games\\".as_ptr(), f)
+    let name = wstr::bytes(super::mrecord::string(m));
+    wstr::with_ustrings(&name, b"data\\Saved Games\\", f)
 }
 
 /// `pl->mEvents.AddEvent(U2DPoint<long>(x, y), kind, from, text, force)`.
@@ -1050,10 +1039,8 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
         EE_NETMSG_WACT_ALL_LOADED => {
             // every human has loaded: the slots sent, the main screen shown everywhere
             // EEServer::SendPlayerSlotInfo: the session's member on the host's server
-            let server = super::globals::get!(gCommunications) as *mut c_void;
-            let none = core::ptr::null();
-            // SAFETY: the live server, no join request
-            super::session_objs::session_call(server, true, EE_NETMSG_SESS_DO_SLOT_INFO, 0, 0, 0, 0, none, none);
+            let server = super::globals::get!(gCommunications) as P;
+            super::session_objs::session(server, true, EE_NETMSG_SESS_DO_SLOT_INFO, 0, 0, 0, 0);
             with_host_tail(|t| t.mLoadState = 2);
             let message = super::mrecord::new_record(
                 ee_sim::message_ids::EEMessageID::kMessageLoadMainScreen as u8,
@@ -1460,16 +1447,6 @@ pub fn msg_player_act(i: &[i64], pl: P) {
     }
 }
 
-/// `gCommunications`' fast-selection id and its 16 last ids (the server's or the client's plain tail).
-fn fast_selection(server: bool) -> (*mut u8, *mut u8) {
-    let comms = super::globals::get!(gCommunications) as P;
-    if server {
-        with_server_tail(comms, |t| (&raw mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr()))
-    } else {
-        with_client_tail(comms, |t| (&raw mut t.mFastSelectionID, t.mFastSelection.as_mut_ptr()))
-    }
-}
-
 /// The host's server's plain tail (`gCommunications`).
 fn with_host_tail<R>(f: impl FnOnce(&mut super::session_objs::EeGamecppServerTail) -> R) -> R {
     with_server_tail(super::globals::get!(gCommunications) as P, f)
@@ -1486,13 +1463,21 @@ pub fn msg_selection(i: &[i64], pl: P) -> i64 {
             crate::gamecpp::records::world(world()).mExecutingLocalSelection = i[1] != 0;
         }
         EE_NETMSG_SEL_CURRENT_ID | EE_NETMSG_SEL_LAST_ID | EE_NETMSG_SEL_SET_LAST_ID => {
-            let (cur, ids) = fast_selection(server);
             let idx = prts(pl).mPlayerID as u8 as usize;
-            match i[0] {
-                EE_NETMSG_SEL_CURRENT_ID => return *super::records::at_head_mut::<u8>(cur as P, 0) as i64,
-                EE_NETMSG_SEL_LAST_ID => return *super::records::at_head_mut::<u8>(ids as P, idx) as i64,
-                _ => *super::records::at_head_mut::<u8>(ids as P, idx) = i[1] as u8,
-            }
+            let update = |current: u8, ids: &mut [u8; 16]| match i[0] {
+                EE_NETMSG_SEL_CURRENT_ID => i64::from(current),
+                EE_NETMSG_SEL_LAST_ID => i64::from(ids[idx]),
+                _ => {
+                    ids[idx] = i[1] as u8;
+                    0
+                }
+            };
+            let comms = super::globals::get!(gCommunications) as P;
+            return if server {
+                with_server_tail(comms, |t| update(t.mFastSelectionID, &mut t.mFastSelection))
+            } else {
+                with_client_tail(comms, |t| update(t.mFastSelectionID, &mut t.mFastSelection))
+            };
         }
         EE_NETMSG_SEL_COPY => {
             group_with(selected_group(pl), 2, crate::gamecpp::pobj(pl).mActiveGroup.raw());

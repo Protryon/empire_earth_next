@@ -154,15 +154,6 @@ const STAGE_OP_TEXTURE: u32 = 1;
 const MIP_FILTER_POINT: u32 = 1;
 const ADDRESSING_CLAMP: u32 = 0;
 
-// ---- the counted objects (LLE/UI round 12): `UReferenceCounter`'s `Reference()` and `Dereference()` are Rust's
-// (ee_base util refcount.rs: the count, then the delete by the object's kind), so the shims that called them on a
-// bitmap, font, surface, path, event or action are these, over the object or the record field that holds it
-
-/// `object->Reference()` of a counted object.
-pub(crate) fn ref_reference(object: usize) {
-    // SAFETY: a live counted object (the shim's contract)
-    unsafe { cppobj::reference(object) }
-}
 /// `object->Dereference()` of a counted object (`UReferenceCounter`'s: not a texture's or a model's own).
 pub(crate) fn ref_release(object: usize) {
     // SAFETY: a live counted object the caller holds a reference to

@@ -53,15 +53,15 @@ impl SewHost for Host {
 /// The action of `kind` (`EE_SCREENS_SEW_*`) for the `EESEARust` `owner`, with its object and arguments; `None` for
 /// an unknown kind.
 pub fn ee_screens_sew_new(
-    owner: *mut c_void,
+    owner: usize,
     kind: u32,
-    object: *mut c_void,
+    object: usize,
     a: i32,
     b: i32,
     c: i32,
     d: i32,
 ) -> Option<SewActionRef> {
-    SewAction::new(&mut Host, owner as usize, kind, object as usize, a, b, c, d).map(SewActionRef::from_action)
+    SewAction::new(&mut Host, owner, kind, object, a, b, c, d).map(SewActionRef::from_action)
 }
 
 /// After the `EESEARust` holds it: the kinds made posted post.

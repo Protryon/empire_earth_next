@@ -9,7 +9,6 @@ use core::ffi::{c_char, c_void};
 use ee_render::dx7::api::SurfaceDescription;
 use ee_render::dx7::gx::{RawGx, RawHost};
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
-use ee_render::dx7::scrobj::EeDx7Screen;
 use ee_render::dx7::surfobj::EeDx7Surface;
 use ee_render::ge::cppobj::{CppScreen, CppSurface};
 
@@ -39,21 +38,6 @@ pub(crate) fn desc<'a>(surface: usize) -> &'a SurfaceDescription {
     &sf_ref(surface).desc
 }
 
-/// A `GEScreen*`'s object.
-fn cpp_screen<'a>(screen: usize) -> &'a CppScreen {
-    crate::gamecpp::records::at_head_mut(screen, 0)
-}
-
-/// A `GEScreen*`'s Rust screen (`mDX7`).
-pub(crate) fn screen_dx7(screen: usize) -> *mut EeDx7Screen {
-    cpp_screen(screen).dx7.cast()
-}
-
-/// A `GEScreen*`'s Rust screen reference.
-fn screen_dx7_ref<'a>(screen: usize) -> &'a EeDx7Screen {
-    crate::gamecpp::records::at_head_mut(screen_dx7(screen) as usize, 0)
-}
-
 /// A `GERasterizer*`'s DX7 rasterizer (`mDX7`, after `mRust`).
 pub(crate) fn dx7r(rasterizer: usize) -> *mut EeDx7Rasterizer {
     *crate::gamecpp::records::at_head_mut(rasterizer, core::mem::size_of::<usize>())
@@ -76,11 +60,12 @@ const BLACK_RGB: [f32; 3] = [0.0, 0.0, 0.0];
 
 /// `inRasterizer->GetScreen(inScreen)` restored.
 pub fn raster_restore_all(rasterizer: usize, screen: u32) -> i32 {
-    let screen = screen_dx7_ref(rs(rasterizer, screen).screen_object() as usize);
-    if screen.store {
+    let (store, dd) =
+        rs(rasterizer, screen).with_display(|display| (display.store, display.dd)).expect("screen initialized");
+    if store {
         return 0;
     }
-    ee_render::dx7::screen::restore_all(&mut RawGx, &mut RawHost, screen.dd)
+    ee_render::dx7::screen::restore_all(&mut RawGx, &mut RawHost, dd)
 }
 /// `GetSecondarySurface(inScreen)`.
 pub fn raster_secondary(rasterizer: usize, screen: u32) -> usize {
@@ -159,13 +144,8 @@ pub fn surf_pixel_width(surface: usize) -> u32 {
 pub fn surf_pixel_height(surface: usize) -> u32 {
     desc(surface).mHeight
 }
-/// `GetMemoryAddress()`.
-pub fn surf_memory(surface: usize) -> *mut u8 {
-    sf_ref(surface).memory.cast()
-}
-/// `GetBytesPerRow()`.
-pub fn surf_bytes_per_row(surface: usize) -> u32 {
-    sf_ref(surface).bytes_per_row
+pub(crate) fn surf_pixels(surface: usize) -> Option<Vec<u32>> {
+    sf_ref(surface).locked_pixels32()
 }
 /// Copy the requested logical region between two live GE surfaces.
 pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRectangle) -> i32 {
@@ -177,13 +157,14 @@ pub fn surf_copy(from: usize, to: usize, source: GeRectangle, destination: GeRec
 
 /// `inScreen->GetCurrentMode()`.
 pub fn screen_mode(screen: usize) -> EeRtsVideoMode {
-    screen_dx7_ref(screen).current_video_mode().into()
+    let owner = crate::gamecpp::records::ref_of(screen as *const CppScreen);
+    owner.dx7.as_deref().expect("screen initialized").current_video_mode().into()
 }
 /// `inScreen->CreateSurface(*inDescription, ioSurface)`.
 pub fn screen_create_surface(screen: usize, description: &mut SurfaceDescription, slot: &mut *mut c_void) -> i32 {
     *slot = core::ptr::null_mut();
-    // SAFETY: the screen remains live during creation. Both outputs are exclusively borrowed.
-    unsafe { EeDx7Screen::create_surface(screen_dx7(screen), &mut RawGx, &mut RawHost, description, slot) }
+    let owner = crate::gamecpp::records::ref_of(screen as *const CppScreen);
+    owner.dx7.as_deref().expect("screen initialized").create_surface(&mut RawGx, &mut RawHost, description, slot)
 }
 
 /// Mouse surfaces are always offscreen, with no display preference rewrites.
@@ -209,7 +190,8 @@ pub fn surf_set_transparency(surface: usize) {
 }
 /// The parent screen of `inSurface` is full screen.
 pub fn full_screen(surface: usize) -> bool {
-    screen_dx7_ref(sf_ref(surface).parent as usize).full_screen
+    let owner = crate::gamecpp::records::ref_of(sf_ref(surface).parent.cast::<CppScreen>());
+    owner.dx7.as_deref().expect("screen initialized").full_screen
 }
 
 // ---- the mouse (were EEMouse::SaveUnder, Draw and RestoreUnder and the shims over them; EEMouse is its record,
@@ -298,7 +280,7 @@ pub fn file_close(file: &TextureFile) -> i32 {
 
 /// `inScreen->GetTextureManager()`.
 fn screen_manager(screen: usize) -> usize {
-    cpp_screen(screen).texture_manager as usize
+    crate::gamecpp::records::ref_of(screen as *const CppScreen).texture_manager as usize
 }
 /// A successful lookup transfers the new spec to exactly one owner.
 pub fn find_in_manager(manager: usize, name: &core::ffi::CStr) -> TextureLookup {
@@ -342,10 +324,6 @@ pub(crate) fn save_capture(
     if capture.surface != 0 {
         ee_render::openformats::surface_file::save_screenshot(sf_ref(capture.surface), file, jpeg);
     }
-}
-
-pub(crate) fn clear_black(surface: usize) {
-    sf_ref(surface).clear_full(&mut RawGx, &mut RawHost, BLACK_RGB, 1.0);
 }
 
 fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::EeUStringObj {

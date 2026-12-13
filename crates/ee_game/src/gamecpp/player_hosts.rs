@@ -112,6 +112,7 @@ pub(crate) mod hosts {
         EE_CP_PLAYER_BASE_LOAD, EE_CP_PLAYER_BASE_SAVE, EE_CP_PLAYER_CIV_APPLY, EE_CP_PLAYER_DEFER_RESTORE,
         EE_CP_PLAYER_EXPLORE_UNSEEN, EE_CP_PLAYER_SPACE_MAP,
     };
+    use ee_sim::units::player::{with_player, with_player_mut};
     use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
     use ee_sim::units::player_body::*;
     use ee_sim::units::player_rest::*;
@@ -120,7 +121,6 @@ pub(crate) mod hosts {
     use ee_sim::units::player_split::*;
     use ee_sim::units::player_split_more::*;
     use ee_sim::units::player_units::*;
-    use ee_sim::world::player::Player;
     use std::ffi::{c_char, c_void};
 
     /// cbindgen:ignore
@@ -153,13 +153,9 @@ pub(crate) mod hosts {
         p as *mut c_void
     }
 
-    fn player_mut<'a>(p: P) -> &'a mut Player {
-        crate::gamecpp::records::at_head_mut(p, 0)
-    }
-
     /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
     fn upgrade(p: P, k: usize) -> P {
-        player_mut(p).objects.upgrades.get(k).copied().unwrap_or(0) as P
+        with_player(p as u64, |pl| pl.objects.upgrades.get(k).copied()).flatten().unwrap_or(0) as P
     }
 
     /// `gWorld.mMap->mTerrainMesh`'s terrain.
@@ -173,7 +169,7 @@ pub(crate) mod hosts {
     }
 
     fn player_id(p: P) -> u32 {
-        player_mut(p).rts.mPlayerID
+        with_player(p as u64, |pl| pl.rts.mPlayerID).expect("live player")
     }
 
     // ---- the tick
@@ -181,15 +177,16 @@ pub(crate) mod hosts {
     /// `EEPlayer::UpdatePlayer` (the physics tick's; `game_time` the physics' game time): the PLST capture (TEST
     /// ONLY), then the Rust body (ee_units player_tick.rs).
     pub fn player_update(p: P, game_time: u32) {
-        let pl = player_mut(p);
-        crate::gamecpp::capture_player_state(
-            p as u64,
-            game_time,
-            pl.statistics.mStats.as_ptr().cast(),
-            pl.statistics.mEndTime,
-            pl.events.events.as_deref().map_or(std::ptr::null(), std::ptr::from_ref).cast(),
-        );
-        ee_sim::units::player_tick::ee_units_player_update(&mut pl.saved, &mut pl.fields);
+        let (stats, end_time, events) = with_player(p as u64, |pl| {
+            (
+                pl.statistics.mStats.as_ptr().cast(),
+                pl.statistics.mEndTime,
+                pl.events.events.as_deref().map_or(std::ptr::null(), std::ptr::from_ref).cast(),
+            )
+        })
+        .expect("live player");
+        crate::gamecpp::capture_player_state(p as u64, game_time, stats, end_time, events);
+        ee_sim::units::player_tick::ee_units_player_update(p as u64);
     }
 
     // ---- the share bonus
@@ -260,12 +257,15 @@ pub(crate) mod hosts {
                 crate::gamecpp::globals::get!(gMiniMap) as *mut c_void,
             ),
             EE_UNITS_PLAYER_X_UP_TOTAL => {
-                return crate::gamecpp::records::at_head_mut::<ee_sim::world::UnitClassUpgrade>(a[0] as P, 0).total_cost
-                    as i64;
+                return ee_sim::world::unit_class_upgrade::with_upgrade(a[0] as u64, |up| i64::from(up.total_cost))
+                    .unwrap_or_default();
             }
             EE_UNITS_PLAYER_X_UP_LEVEL => {
-                return crate::gamecpp::records::at_head_mut::<ee_sim::world::UnitClassUpgrade>(a[0] as P, 0).levels
-                    [a[1] as usize] as i64;
+                return ee_sim::world::unit_class_upgrade::with_upgrade(a[0] as u64, |up| {
+                    up.levels.get(a[1] as usize).copied()
+                })
+                .flatten()
+                .map_or(0, i64::from);
             }
             EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = crate::gamecpp::app_direct::variant_factor(a[0]),
             _ => {}
@@ -291,7 +291,7 @@ pub(crate) mod hosts {
                 EE_UNITS_PLAYER_BODY_ATC_REPLACE => {
                     // the physics' swaps (physics.rs: the (old, new) pairs and their count, game core round 27)
                     let list = &*(swaps as usize as *const crate::physics::EePhysicsSwapList);
-                    let atc = player_mut(p).objects.mAirTraffic[b as usize];
+                    let atc = with_player(player, |pl| pl.objects.mAirTraffic[b as usize]).flatten();
                     let swaps = if list.len == 0 || list.data.is_null() {
                         &[]
                     } else {
@@ -306,8 +306,8 @@ pub(crate) mod hosts {
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_NEW => {
                     let class = records::uc_at(b as usize);
-                    player_mut(p).objects.upgrades[b as usize] =
-                        if class != 0 { ee_units_upgrade_call(UPGRADE_NEW, [0, class as u64], 0) } else { 0 };
+                    let upgrade = if class != 0 { ee_units_upgrade_call(UPGRADE_NEW, [0, class as u64], 0) } else { 0 };
+                    with_player_mut(player, |pl| pl.objects.upgrades[b as usize] = upgrade).expect("live player");
                 }
                 EE_UNITS_PLAYER_BODY_UPGRADE_DELETE => {
                     let up = upgrade(p, b as usize);
@@ -360,7 +360,9 @@ pub(crate) mod hosts {
                     terrain().set_tile_reference_count(b as u32, c as u32, v as u16);
                 }
                 EE_UNITS_PLAYER_BODY_TECH_CHECKSUM => {
-                    let tree = ee_sim::tech::tree_objects::tree_raw(player_mut(p).objects.mTechnologies);
+                    let tree = ee_sim::tech::tree_objects::tree_raw(
+                        with_player(player, |pl| pl.objects.mTechnologies).flatten(),
+                    );
                     let sum =
                         crate::tech_tree::objects::tree_walk(tree, ee_sim::tech::nodes::EeTechTreeOp::Checksum, 0, 0);
                     let name = c"EETechTree".as_ptr();
@@ -428,7 +430,7 @@ pub(crate) mod hosts {
                         as usize as i64;
                 }
                 EE_UNITS_PLAYER_BODY_DUMP_HEADER => {
-                    let name = player_mut(p).names.mName.bytes_vec();
+                    let name = ee_sim::units::player_objects::player_name(player);
                     let head = format!("Media Information For Player {}, The Players Name is ", player_id(p) as i32);
                     crate::preload_media::print(ua, &[head.as_bytes(), &name, b"\n\n"].concat());
                 }
@@ -470,7 +472,7 @@ pub(crate) mod hosts {
             EE_CP_PLAYER_CIV_APPLY => {
                 let file = crate::gamecpp::cstr_bytes(core::ptr::with_exposed_provenance::<c_char>(a as usize));
                 let r = crate::screens::civ_whole_ffi::apply_civilization_file(file, p) as i64;
-                player_mut(p).names.mCivilizationFile.as_obj().assign_bytes(file);
+                with_player_mut(ctx.player, |pl| pl.names.mCivilizationFile.assign_bytes(file));
                 return r;
             }
             EE_CP_PLAYER_SPACE_MAP => return space_map() as i64,
@@ -626,55 +628,51 @@ pub(crate) mod hosts {
         }
         let it = io.i as P;
         let kind = |u: P| records::rts(u).mObjectKind.mValue as i32;
-        // SAFETY (every arm): the context's live player, unit and file
-        unsafe {
-            match op {
-                EE_UNITS_PLAYER_SAVE_UNIT_SAVE => {
-                    ee_units_unit_file(false, ptr(c.unit), kind(c.unit), c.major, c.minor, ptr(c.file)) as i32
-                }
-                EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE => {
-                    let class = records::uc_at(io.i as u64 as usize);
-                    let off = (-10000i32 as u32) as f32 + 0.5;
-                    let far = -10000i32 as u32;
-                    let none = std::ptr::null_mut();
-                    io.i = ee_units_uc_create_at(ptr(class), ptr(c.player), off, off, far, far, none, 3.1415927) as i64;
-                    0
-                }
-                EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD => {
-                    ee_units_unit_file(true, ptr(it), kind(it), c.major, c.minor, ptr(c.file)) as i32
-                }
-                EE_UNITS_PLAYER_SAVE_X_UNIT_KILL => {
-                    crate::rts::units::ffi::ee_rts_player_kill_unit(ptr(c.player), ptr(it), true);
-                    0
-                }
-                EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW => {
-                    let none = std::ptr::null_mut();
-                    io.i = ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, none, std::ptr::null(), 0, 0, 0.0, 0.0, 0.0);
-                    0
-                }
-                EE_UNITS_PLAYER_SAVE_X_UNIT_NEW => {
-                    io.i = crate::gamecpp::unit_objs::unit_new() as i64;
-                    0
-                }
-                EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR => {
-                    ee_units_unit_call(EE_UNITS_VC_REPAIR_POINTERS, ptr(it), c.major as i64, c.minor as i64, 0, 0);
-                    0
-                }
-                EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR => {
-                    ee_units_unit_call(EE_UNITS_VC_CLEAR, ptr(it), 0, 0, 0, 0);
-                    0
-                }
-                EE_UNITS_PLAYER_SAVE_X_UNIT_RELEASE => {
-                    ee_sim::units::unit_calls::shims::dereference(it);
-                    0
-                }
-                EE_UNITS_PLAYER_SAVE_X_SAVED_TYPE => {
-                    let class = records::unit_class(c.unit);
-                    (*records::uc_fields(class)).mUnitType as i32
-                }
-                EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX => records::un(c.unit).mComplexUnit.is_some() as i32,
-                _ => 0,
+        match op {
+            EE_UNITS_PLAYER_SAVE_UNIT_SAVE => {
+                ee_units_unit_file(false, ptr(c.unit), kind(c.unit), c.major, c.minor, ptr(c.file)) as i32
             }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_CREATE => {
+                let class = records::uc_at(io.i as u64 as usize);
+                let off = (-10000i32 as u32) as f32 + 0.5;
+                let far = -10000i32 as u32;
+                let none = std::ptr::null_mut();
+                io.i = ee_units_uc_create_at(ptr(class), ptr(c.player), off, off, far, far, none, 3.1415927) as i64;
+                0
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_LOAD => {
+                ee_units_unit_file(true, ptr(it), kind(it), c.major, c.minor, ptr(c.file)) as i32
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_KILL => {
+                crate::rts::units::ffi::ee_rts_player_kill_unit(ptr(c.player), ptr(it), true);
+                0
+            }
+            EE_UNITS_PLAYER_SAVE_X_COMPLEX_NEW => {
+                let none = std::ptr::null_mut();
+                io.i = ee_units_cu_tiny(EE_UNITS_CU_T_DO_CREATE, none, std::ptr::null(), 0, 0, 0.0, 0.0, 0.0);
+                0
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_NEW => {
+                io.i = crate::gamecpp::unit_objs::unit_new() as i64;
+                0
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_REPAIR => {
+                ee_units_unit_call(EE_UNITS_VC_REPAIR_POINTERS, ptr(it), c.major as i64, c.minor as i64, 0, 0);
+                0
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_CLEAR => {
+                ee_units_unit_call(EE_UNITS_VC_CLEAR, ptr(it), 0, 0, 0, 0);
+                0
+            }
+            EE_UNITS_PLAYER_SAVE_X_UNIT_RELEASE => {
+                ee_sim::units::unit_calls::shims::dereference(it);
+                0
+            }
+            EE_UNITS_PLAYER_SAVE_X_SAVED_TYPE => {
+                records::try_with_unit_class(c.unit, |class| class.fields.mUnitType as i32).expect("saved unit class")
+            }
+            EE_UNITS_PLAYER_SAVE_X_SAVED_COMPLEX => records::un(c.unit).mComplexUnit.is_some() as i32,
+            _ => 0,
         }
     }
 

@@ -174,7 +174,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
                 0
             }
             O::ArchiveExtension => {
-                output.extend_from_slice(wstr::narrow::obj(addr_of!(gobj::gU530B88) as usize).bytes());
+                output.extend_from_slice(&wstr::narrow::bytes(addr_of!(gobj::gU530B88) as usize));
                 0
             }
             O::SpecDelete => {
@@ -198,12 +198,12 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             }
             O::AvailablePoints => {
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-                (*ee_sim::units::player_objects::civilization_of(pl as u64)).mAvailablePoints as i64
+                ee_sim::units::player_objects::with_player_civ(pl as u64, |_, civ| civ.mAvailablePoints as i64)
+                    .unwrap_or_default()
             }
             O::AddPoints(points) => {
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-                let civ = ee_sim::units::player_objects::civilization_of(pl as u64);
-                crate::civilization::ee_gamecpp_civ_add_points(civ.cast(), points as i32);
+                crate::civilization::ee_gamecpp_civ_add_points(pl as u64, points as i32);
                 0
             }
             O::CivBuilderEdit => {
@@ -242,7 +242,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
             O::ArchiveGetTagInto(key, member) => {
                 file_archive::with(p, |archive| match archive.get_tag(key.to_bytes()) {
                     Some(value) => {
-                        wstr::obj_mut(member).assign_bytes(value);
+                        wstr::assign(member, value);
                         status::OK as i64
                     }
                     None => status::NOT_FOUND as i64,
@@ -276,7 +276,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
                 0
             }
             O::WideText => {
-                output.extend_from_slice(wstr::obj(p).bytes());
+                output.extend_from_slice(&wstr::bytes(p));
                 0
             }
             O::WideAppend(value) => {
@@ -290,15 +290,15 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
                 0
             }
             O::ScenarioExtension => {
-                output.extend_from_slice(wstr::narrow::obj(addr_of!(gobj::gScenarioExtension) as usize).bytes());
+                output.extend_from_slice(&wstr::narrow::bytes(addr_of!(gobj::gScenarioExtension) as usize));
                 0
             }
             O::CampaignExtension => {
-                output.extend_from_slice(wstr::narrow::obj(addr_of!(gobj::gCampaignExtension) as usize).bytes());
+                output.extend_from_slice(&wstr::narrow::bytes(addr_of!(gobj::gCampaignExtension) as usize));
                 0
             }
             O::ScenarioPrefix => {
-                output.extend_from_slice(wstr::obj(addr_of!(gobj::gU52A280) as usize).bytes());
+                output.extend_from_slice(&wstr::bytes(addr_of!(gobj::gU52A280) as usize));
                 0
             }
             O::ResourceString(id) => {
@@ -351,7 +351,7 @@ pub(crate) fn answer(op: O<'_>, p: usize, output: &mut Vec<u8>) -> i64 {
                     addr_of!(gobj::gCampaignEEDemo) as usize,
                     addr_of!(gobj::gCampaignEELearning) as usize,
                 ];
-                output.extend_from_slice(wstr::obj(ptrs[index]).bytes());
+                output.extend_from_slice(&wstr::bytes(ptrs[index]));
                 0
             }
             O::BuiltInChecksum(index) => {

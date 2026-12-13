@@ -301,7 +301,7 @@ pub const EE_UNITS_CU_GATHER_GOAL: i32 = 638;
 pub const EE_UNITS_CU_FIND_GATHER_SPOT: i32 = 639;
 /// class `a`'s `mTileSize`
 pub const EE_UNITS_CU_CLASS_TILE_SIZE_OF: i32 = 640;
-/// `EEAIRandomShuffle(tiles a, a + b)` (the body's `EETileCoordinate`s)
+/// Marker for shuffling the local tile vector, with length in b.
 pub const EE_UNITS_CU_SCRATCH_TILES_SHUFFLE: i32 = 643;
 /// `ee_units_uu_can_stand_on(b, c, this)`
 pub const EE_UNITS_CU_CAN_STAND_ON: i32 = 648;
@@ -920,7 +920,7 @@ pub fn step_aside<H: CuHost + ?Sized>(
             }
         }
     }
-    s.qab(EE_UNITS_CU_SCRATCH_TILES_SHUFFLE, tiles.as_mut_ptr() as usize as u64, tiles.len() as i64);
+    s.h.shuffle_tiles(s.unit, &mut tiles);
     let mut found = false;
     let (mut fx, mut fy) = (0i64, 0i64);
     while let Some(tile) = tiles.pop() {

@@ -5,10 +5,10 @@ use crate::iced_ui::nav::DeleteFile;
 use crate::screens::lobby_form::LobbyPlayer;
 
 /// A pending save owns its initial reference. Messages and editor actions have
-/// different reference counters and carry their respective release functions.
+/// distinct owners, each responsible for releasing its own payload.
 pub(crate) enum PendingSave {
     Message(ee_net::net::server::OwnedMessage),
-    Action(crate::gamecpp::OwnedPtr),
+    Action(crate::gamecpp::game_actions_cpp_host::GameAction),
 }
 
 pub(crate) struct SaveSlot(std::sync::Mutex<Option<PendingSave>>);
@@ -210,11 +210,10 @@ mod tests {
 
     #[test]
     fn overwrite_owns_each_save_until_rejected_or_delivered() {
-        use crate::gamecpp::OwnedPtr;
+        use crate::gamecpp::game_actions_cpp_host::{with_fields, GameAction};
         use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
         static MESSAGES: AtomicUsize = AtomicUsize::new(0);
-        static ACTIONS: AtomicUsize = AtomicUsize::new(0);
         let message = || {
             PendingSave::Message(ee_net::net::server::OwnedMessage::new(7, |p| {
                 assert_eq!(p, 7);
@@ -222,10 +221,8 @@ mod tests {
             }))
         };
         let action = || {
-            PendingSave::Action(OwnedPtr::new(9, |p| {
-                assert_eq!(p, 9);
-                ACTIONS.fetch_add(1, SeqCst);
-            }))
+            let a = GameAction::new(crate::screens::game_actions::EE_SCREENS_GA_SAVE_GAME);
+            (a.handle(), PendingSave::Action(a))
         };
         let slot = SaveSlot::new();
         let ask = || {
@@ -235,26 +232,31 @@ mod tests {
             r
         };
         slot.set(message());
-        slot.set(action());
+        let (rejected, pending) = action();
+        slot.set(pending);
         assert_eq!(MESSAGES.load(SeqCst), 1);
         assert!(ask().finish(Some(2), || unreachable!()).is_none());
-        assert_eq!(ACTIONS.load(SeqCst), 1);
+        assert!(with_fields(rejected, |_| ()).is_none());
         slot.set(message());
         assert!(ask().finish(None, || unreachable!()).is_none());
         assert_eq!(MESSAGES.load(SeqCst), 2);
-        slot.set(action());
+        let (dismissed, pending) = action();
+        slot.set(pending);
         drop(ask());
-        assert_eq!(ACTIONS.load(SeqCst), 2);
+        assert!(with_fields(dismissed, |_| ()).is_none());
         slot.set(message());
         let first = ask();
-        slot.set(action());
+        let (accepted, pending) = action();
+        slot.set(pending);
         let second = ask();
         let Some(Answer::Save(PendingSave::Message(m))) = first.finish(Some(1), || unreachable!()) else { panic!() };
         let Some(Answer::Save(PendingSave::Action(a))) = second.finish(Some(1), || unreachable!()) else { panic!() };
-        assert_eq!(a.0, 9);
-        assert_eq!((MESSAGES.load(SeqCst), ACTIONS.load(SeqCst)), (2, 2));
+        assert_eq!(a.handle(), accepted);
+        assert_eq!(MESSAGES.load(SeqCst), 2);
+        assert!(with_fields(accepted, |_| ()).is_some());
         drop((m, a));
-        assert_eq!((MESSAGES.load(SeqCst), ACTIONS.load(SeqCst)), (3, 3));
+        assert_eq!(MESSAGES.load(SeqCst), 3);
+        assert!(with_fields(accepted, |_| ()).is_none());
     }
 
     #[test]

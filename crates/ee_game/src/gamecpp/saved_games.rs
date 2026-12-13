@@ -59,7 +59,7 @@ fn at(spec: P, directory: &CStr) {
 /// first error.
 fn convert(directory: &CStr, file: &CStr, new_file: &CStr) -> i64 {
     // EELoadSavedGameFile(file, true, false, directory, 0)
-    let result = super::wstr::with_ustrings(file.as_ptr(), directory.as_ptr(), |file, directory| {
+    let result = super::wstr::with_ustrings(file.to_bytes(), directory.to_bytes(), |file, directory| {
         super::persist_save::ee_gamecpp_ps_load_from_directory(file, true, false, directory, false)
     }) as i64;
     if result != 0 {
@@ -68,7 +68,7 @@ fn convert(directory: &CStr, file: &CStr, new_file: &CStr) -> i64 {
     super::camera_io::set_changed();
     super::camera_io::update(1.0);
     // SaveGame(new_file, TMGetTime(), false, directory)
-    super::wstr::with_ustrings(new_file.as_ptr(), directory.as_ptr(), |file, directory| {
+    super::wstr::with_ustrings(new_file.to_bytes(), directory.to_bytes(), |file, directory| {
         super::persist_save::ee_gamecpp_ps_save_game(file, ee_time_get() as u32, false, directory)
     }) as i64
 }

@@ -103,7 +103,7 @@ pub unsafe fn plain<T>(cpp: usize) -> *mut T {
 pub struct CppScreen {
     pub texture_manager: *mut c_void,
     pub rasterizer_index: u32,
-    pub dx7: *mut c_void,
+    pub dx7: Option<Box<crate::dx7::scrobj::EeDx7Screen>>,
 }
 
 /// A C++ `GEVertexArray` (no vtable since LLE/UI round 13, include/lle/GEVertexArray.h asserts
@@ -505,20 +505,22 @@ pub mod made {
         let s = Box::into_raw(Box::new(CppScreen {
             texture_manager: core::ptr::null_mut(),
             rasterizer_index: 0,
-            dx7: core::ptr::null_mut(),
+            dx7: None,
         }));
         let mut u = CppUString::from_bytes(std::ffi::CStr::from_ptr(name).to_bytes());
-        let dx7 = crate::dx7::scrobj::ee_dx7sc_new(
+        use crate::dx7::gx::{RawGx, RawHost};
+        use crate::dx7::scrobj::EeDx7Screen;
+        let dx7 = EeDx7Screen::create(
             host,
             s.cast(),
             core::ptr::null_mut(),
             dd,
-            std::ptr::from_ref(&u).cast(),
+            std::ptr::from_ref(&u).cast_mut().cast(),
             attached,
             shares_primary,
         );
-        (*s).dx7 = dx7.cast();
-        crate::dx7::scrobj::ee_dx7sc_start(dx7);
+        let dx7 = (*s).dx7.insert(Box::new(dx7));
+        EeDx7Screen::start(dx7.as_mut(), &mut RawGx, &mut RawHost);
         u.free();
         s.cast()
     }
@@ -532,8 +534,10 @@ pub mod made {
         if p.is_null() {
             return;
         }
-        let b = Box::from_raw(p.cast::<CppScreen>());
-        crate::dx7::scrobj::ee_dx7sc_destroy(b.dx7.cast());
+        let mut b = Box::from_raw(p.cast::<CppScreen>());
+        if let Some(screen) = b.dx7.take() {
+            screen.destroy(&mut crate::dx7::gx::RawGx);
+        }
     }
 }
 

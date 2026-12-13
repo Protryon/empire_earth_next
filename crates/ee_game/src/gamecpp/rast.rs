@@ -261,8 +261,22 @@ impl Rast {
         ustring_bytes(self.get_val(EeGeRastVal::Name) as *const c_void)
     }
     /// `GetScreen(screen)`: the screen's `GEScreen*`.
+    #[cfg(not(test))]
     pub(crate) fn screen_object(self) -> *mut c_void {
         self.read_screen(|state| state.screen)
+    }
+    /// Borrow only the display owned by this rasterizer slot. Never retain it
+    /// after returning or across reconfiguration of the rasterizer.
+    #[cfg(not(test))]
+    pub(crate) fn with_display<R>(
+        self,
+        visit: impl FnOnce(&mut ee_render::dx7::scrobj::EeDx7Screen) -> R,
+    ) -> Option<R> {
+        let screen = self.screen_object().cast::<ee_render::ge::cppobj::CppScreen>();
+        if screen.is_null() {
+            return None;
+        }
+        super::records::ref_mut(screen).dx7.as_deref_mut().map(visit)
     }
     /// `GetRenderTarget(screen)`: the screen's render target `GESurface*`.
     pub(crate) fn render_target(self) -> *mut c_void {
@@ -481,23 +495,6 @@ pub(crate) fn ustring_bytes(s: *const c_void) -> Vec<u8> {
     }
     // SAFETY: a live UString record
     super::records::at_head_mut::<ee_base::ustring::EeUString>(s as usize, 0).as_bytes().to_vec()
-}
-
-/// `GEScreen`'s members (lle/GEScreen.h, no vtable): the texture manager, the rasterizer index, `mDX7`.
-#[repr(C)]
-struct GeScreenCxx {
-    texture_manager: *mut c_void,
-    rasterizer_index: u32,
-    dx7: *mut ee_render::dx7::scrobj::EeDx7Screen,
-}
-
-/// A `GEScreen*`'s screen object (`mDX7`; NULL for NULL).
-pub(crate) fn screen_dx7(screen: *mut c_void) -> *mut ee_render::dx7::scrobj::EeDx7Screen {
-    if screen.is_null() {
-        return std::ptr::null_mut();
-    }
-    // SAFETY: a live GEScreen
-    super::records::at_head_mut::<GeScreenCxx>(screen as usize, 0).dx7
 }
 
 #[cfg(test)]

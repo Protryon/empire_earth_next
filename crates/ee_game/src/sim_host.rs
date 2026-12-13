@@ -98,6 +98,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_screens_ael_clear: crate::screens::area_effect_ffi::ee_screens_ael_clear,
     ee_screens_ae_checksum: crate::screens::area_effect_ffi::ee_screens_ae_checksum,
     ee_screens_ae_dump: crate::screens::area_effect_ffi::ee_screens_ae_dump,
+    goal_dump: crate::gamecpp::unit_ai_host::goal_dump,
     ee_screens_ae_removed_from: crate::screens::area_effect_ffi::ee_screens_ae_removed_from,
     ee_screens_ael_keep_strongest: crate::screens::area_effect_ffi::ee_screens_ael_keep_strongest,
     ee_gamecpp_world_activate: crate::gamecpp::world::ee_gamecpp_world_activate,
@@ -193,6 +194,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_upgrade_host: crate::gamecpp::unit_ai_host::upgrade_host,
     ee_screens_aem_template_media: crate::screens::area_effect_ffi::ee_screens_aem_template_media,
     ee_units_uu_host_world: crate::gamecpp::unit_ai_host::uu_host_world,
+    insurance_notice: crate::gamecpp::unit_complex_host::insurance_notice,
     ee_units_cu_host: crate::gamecpp::unit_complex_host::cu_host,
     ee_gamecpp_calamity_class_can_cast: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_can_cast,
     ee_gamecpp_calamity_class_random_location:

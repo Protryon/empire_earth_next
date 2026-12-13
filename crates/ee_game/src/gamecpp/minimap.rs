@@ -7,27 +7,17 @@
 
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::c_void;
-use std::sync::Mutex;
-
-#[cfg(not(test))]
-use ee_base::math::types::GeRectangle;
 use ee_base::math::types::GeVector;
 use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::ffi::ee_gfx_minimap_view;
 use ee_sim::units::uu_ffi::ee_units_uu_cloaked_enemy;
 use ee_sim::world::unit_class_fields::EeUnitsUnitClassFields;
+use std::ffi::c_void;
 
 use crate::app::minimap::{EeAppMiniMapItem, MiniMapHost, TileSight};
 #[cfg(not(test))]
 use crate::app::world_capture::ee_app_capture_minimap_pixels;
-#[cfg(not(test))]
-use crate::rts::ge_direct as ge;
 use crate::rts::minimap::EeRtsMiniMapFields;
-#[cfg(not(test))]
-use ee_render::dx7::gx::{RawGx, RawHost};
-#[cfg(not(test))]
-use ee_render::ge::texobj_tex::EeGeTexVal;
 use ee_render::ge::texture_ffi::ee_ge_pack_color_float;
 use ee_sim::terrain::TerrainField;
 
@@ -45,8 +35,7 @@ const MM_RESOURCE_STONE: i32 = 4;
 const MM_RESOURCE_GOLD: i32 = 5;
 const MM_RESOURCE_IRON: i32 = 6;
 
-/// The mini map's record (`EEMiniMap` is [`EeRtsMiniMapFields`] at offset 0: no vtable since the scenario/RTS lane's
-/// round 5).
+/// The live minimap allocated by the world.
 fn mini<'a>(mm: P) -> &'a mut EeRtsMiniMapFields {
     // SAFETY: a live mini map
     super::records::at_head_mut(mm, 0)
@@ -84,11 +73,6 @@ fn pack_player_shade(pl: P) -> u16 {
 
 fn pack_player_color(pl: P) -> u16 {
     pack_player_color_kind(pl, false)
-}
-
-#[cfg(not(test))]
-fn tex_surface(tex: *mut c_void) -> P {
-    super::db_media::tex_get(tex as P, EeGeTexVal::Surface) as P
 }
 
 /// A resource whose dot hides the units' dots after it: a forage bush, iron, gold or stone.
@@ -249,14 +233,19 @@ impl MiniMapHost for MiniMapIoHost {
     }
 }
 
-/// `gMiniMapLight`: the terrain light (each mini map's constructor sets it to (0, 1.5, 1) normalized).
-static LIGHT: Mutex<[f32; 3]> = Mutex::new([0.0; 3]);
+/// Every map uses the same normalized terrain light.
+#[cfg(not(test))]
+static LIGHT: std::sync::LazyLock<GeVector> = std::sync::LazyLock::new(|| {
+    let mut light = GeVector { x: 0.0, y: 1.5, z: 1.0 };
+    light.normalize();
+    light
+});
 
 /// One of the Rust half's bodies (0 CountCellOff, 1 CountCellOn, 2 RedrawCell, 3 Redraw, 4 AddDoppelganger,
 /// 5 RemoveDoppelganger, 6 MoveUnit).
 fn call(mm: P, what: u32, item: Option<&EeAppMiniMapItem>, x: i32, y: i32, x2: i32, y2: i32) {
     let mut h = MiniMapIoHost::new();
-    let m = mini(mm).mRust.as_deref_mut().expect("minimap initialized");
+    let m = &mut mini(mm).layers;
     match what {
         0 | 1 => m.count_cell(&mut h, x, y, what == 1),
         2 => m.redraw_cell(&mut h, x, y),
@@ -272,27 +261,6 @@ fn call(mm: P, what: u32, item: Option<&EeAppMiniMapItem>, x: i32, y: i32, x2: i
 
 // ---- the methods
 
-/// EEMiniMap's constructor's body: the Rust half, the map attached if given, the terrain light.
-pub fn ee_gamecpp_minimap_construct(mm: *mut c_void, map: *mut c_void) {
-    let mm = mm as P;
-    let t = mini(mm);
-    t.mRust = Some(Box::default());
-    t.mB12184 = false;
-    t.mB12185 = false;
-    if map.is_null() {
-        t.mL12174 = std::ptr::null_mut();
-        t.mL12178 = 0;
-        t.mL1217C = 0;
-        t.mL12180 = 0;
-    } else {
-        ee_gamecpp_minimap_set_map(mm as *mut c_void, map);
-    }
-    let mut light = GeVector { x: 0.0, y: 1.5, z: 1.0 };
-    light.normalize();
-    *LIGHT.lock().unwrap() = [light.x, light.y, light.z];
-}
-
-/// AddDoppelganger (4) and RemoveDoppelganger (5): a building image's dot (a wall's next three segments too).
 pub fn ee_gamecpp_minimap_doppelganger(
     mm: *mut c_void,
     d: ee_sim::ids::DoppelgangerId,
@@ -316,122 +284,6 @@ pub fn ee_gamecpp_minimap_count_cell(mm: *mut c_void, x: i32, y: i32, on: bool) 
     call(mm as P, on as u32, None, x, y, 0, 0);
 }
 
-/// The 16-bit minimap layers may have padded rows. Validate the dimensions
-/// and pitch before exposing any part of a lock to a typed pixel writer.
-fn pixel_pitch(desc: &ee_render::dx7::api::SurfaceDescription, bytes_per_row: u32, side: u32) -> Option<usize> {
-    if desc.mPixelDepth != 16 || desc.mWidth < side || desc.mHeight < side || !bytes_per_row.is_multiple_of(2) {
-        return None;
-    }
-    let pitch = (bytes_per_row / 2) as usize;
-    let bytes = (bytes_per_row as usize).checked_mul(side as usize)?;
-    (pitch >= side as usize && bytes <= isize::MAX as usize).then_some(pitch)
-}
-
-#[cfg(not(test))]
-fn forget_unit_lock(m: P) {
-    let fields = mini(m);
-    fields.mPixels = core::ptr::null_mut();
-    fields.mPixelsPerRow = 0;
-    let map = fields.mRust.as_deref_mut().expect("minimap initialized");
-    map.pixels = core::ptr::null_mut();
-    map.pitch = 0;
-}
-
-#[cfg(not(test))]
-enum MmSurfCmd {
-    BlitUnit(P),
-    LockUnit(P),
-    ClearUnit(P),
-    RedrawTerrain(P, i32, i32, i32, i32, GeVector),
-}
-
-#[cfg(not(test))]
-fn exec_mm_surf(cmd: MmSurfCmd) {
-    // SAFETY: live DX7 minimap surfaces and mini map's Rust half
-    unsafe {
-        match cmd {
-            MmSurfCmd::BlitUnit(m) => {
-                let r = GeRectangle { left: 0.0, right: 64.0, top: 0.0, bottom: 64.0 };
-                let source = mini(m).mUnitSurface as usize;
-                let dst = tex_surface(mini(m).mWorldTexture.cast());
-                forget_unit_lock(m);
-                (*ge::sf(source)).unlock(&mut RawGx, &mut RawHost);
-                ge::surf_copy(source, dst, r, r);
-            }
-            MmSurfCmd::LockUnit(m) => {
-                let unit_sf = ge::sf(mini(m).mUnitSurface as usize);
-                forget_unit_lock(m);
-                let surface = &mut *unit_sf;
-                if surface.lock(&mut RawGx, &mut RawHost) != 0 {
-                    return;
-                }
-                let pixels = surface.memory.cast::<u16>();
-                let Some(pitch) = pixel_pitch(&surface.desc, surface.bytes_per_row, 64)
-                    .filter(|_| !pixels.is_null() && pixels.is_aligned())
-                else {
-                    surface.unlock(&mut RawGx, &mut RawHost);
-                    return;
-                };
-                let per_row = pitch as i32;
-                mini(m).mPixels = pixels;
-                mini(m).mPixelsPerRow = per_row;
-                let r = mini(m).mRust.as_deref_mut().expect("minimap initialized");
-                r.pixels = pixels;
-                r.pitch = per_row;
-            }
-            MmSurfCmd::ClearUnit(m) => {
-                let surface = mini(m).mUnitSurface as usize;
-                forget_unit_lock(m);
-                (*ge::sf(surface)).unlock(&mut RawGx, &mut RawHost);
-                ge::clear_black(surface);
-            }
-            MmSurfCmd::RedrawTerrain(m, left, right, bottom, top, light) => {
-                let sf = ge::sf(tex_surface(mini(m).mTerrainTexture.cast()));
-                let mut host = MiniMapIoHost::new();
-                if (*sf).lock(&mut RawGx, &mut RawHost) != 0 {
-                    return;
-                }
-                let bits = (*sf).memory.cast::<u16>();
-                let valid = left >= 0 && bottom >= 0 && right <= 128 && top <= 128;
-                if let Some(pitch) = pixel_pitch(&(*sf).desc, (*sf).bytes_per_row, 128)
-                    .filter(|_| valid && !bits.is_null() && bits.is_aligned())
-                {
-                    let pixels: &[u16] = if top > bottom && right > left {
-                        // The successful lock covers at least 128 rows and pitch
-                        // counts u16 pixels. No slice escapes the matching unlock.
-                        let slice = std::slice::from_raw_parts_mut(bits, pitch * top as usize);
-                        mini(m)
-                            .mRust
-                            .as_deref()
-                            .expect("minimap initialized")
-                            .redraw_pixels(&mut host, light, slice, pitch, left, right, bottom, top);
-                        slice
-                    } else {
-                        &[]
-                    };
-                    ee_app_capture_minimap_pixels(left, right, bottom, top, pixels, pitch);
-                }
-                (*sf).unlock(&mut RawGx, &mut RawHost);
-            }
-        }
-    }
-}
-
-/// UpdateWorldTexture: the 64 x 64 unit layer copied into the world texture and locked again.
-pub fn ee_gamecpp_minimap_update_world_texture(mm: *mut c_void) {
-    #[cfg(not(test))]
-    exec_mm_surf(MmSurfCmd::BlitUnit(mm as P));
-    ee_gamecpp_minimap_lock_unit_layer(mm);
-}
-
-/// LockUnitLayer: the unit layer locked, its pixels to the Rust half.
-pub fn ee_gamecpp_minimap_lock_unit_layer(mm: *mut c_void) {
-    #[cfg(not(test))]
-    exec_mm_surf(MmSurfCmd::LockUnit(mm as P));
-    #[cfg(test)]
-    let _ = mm;
-}
-
 /// SetMap: the map/pixel and map/cell transformations (rotated 45 degrees, centred), the map size of one pixel, the
 /// mini map redrawn (ee_gfx minimap.rs).
 pub fn ee_gamecpp_minimap_set_map(mm: *mut c_void, map: *mut c_void) {
@@ -440,21 +292,14 @@ pub fn ee_gamecpp_minimap_set_map(mm: *mut c_void, map: *mut c_void) {
     mm_.mL12174 = map.cast();
     let r = *super::map::rts(map as P);
     let t = ee_render::gfx::minimap::transforms(r.mL195610 as i32, r.mL195614 as i32, r.mSize as i32);
-    mm_.mMapToPixel = t.map_to_pixel;
-    mm_.mPixelToMap = t.pixel_to_map;
-    mm_.mMapToCell = t.map_to_cell;
-    mm_.mCellToMap = t.cell_to_map;
-    mm_.mL12178 = t.pixel_width as i32;
-    mm_.mL1217C = t.pixel_height as i32;
-    let r = mm_.mRust.as_deref_mut().expect("minimap initialized");
-    r.map_to_pixel = mm_.mMapToPixel;
-    r.pixel_to_map = mm_.mPixelToMap;
-    r.map_to_cell = mm_.mMapToCell;
-    r.pixel_width = mm_.mL12178;
-    r.pixel_height = mm_.mL1217C;
+    let layers = &mut mm_.layers;
+    layers.map_to_pixel = t.map_to_pixel;
+    layers.pixel_to_map = t.pixel_to_map;
+    layers.map_to_cell = t.map_to_cell;
+    layers.pixel_width = t.pixel_width as i32;
+    layers.pixel_height = t.pixel_height as i32;
     #[cfg(not(test))]
     crate::screens::mini_map_calls::ffi::ee_screens_mm_update(m);
-    ee_gamecpp_minimap_lock_unit_layer(mm);
 }
 
 /// Redraw: the unit layer and every dot cleared, every tile's sight and contents read again (ee_app minimap.rs).
@@ -464,9 +309,6 @@ pub fn ee_gamecpp_minimap_redraw(mm: *mut c_void) {
     if map == 0 {
         return;
     }
-    #[cfg(not(test))]
-    exec_mm_surf(MmSurfCmd::ClearUnit(m));
-    ee_gamecpp_minimap_lock_unit_layer(mm);
     let r = *super::map::rts(map);
     call(m, 3, None, r.mL195614, r.mL195610, 0, 0);
 }
@@ -480,7 +322,7 @@ pub fn ee_gamecpp_minimap_recolor(mm: *mut c_void) {
         units[i] = pack_player_color(crate::gamecpp::records::g_player(i));
         colors[i] = pack_player_shade(crate::gamecpp::records::g_player(i));
     }
-    mini(mm as P).mRust.as_deref_mut().expect("minimap initialized").recolor(&units, &colors);
+    mini(mm as P).layers.recolor(&units, &colors);
 }
 
 /// Refresh: the camera's view trapezoid on the mini map (ee_gfx minimap.rs).
@@ -490,7 +332,8 @@ pub fn ee_gamecpp_minimap_refresh(mm: *mut c_void) {
     let orthographic = super::global_objects::with_pref(|p| p.mB5D6);
     let mm_ = mini(m);
     // SAFETY: the viewport and the mini map's map/pixel transformation
-    let view = ee_gfx_minimap_view(super::records::at_head_mut(viewport as usize, 0), orthographic, &mm_.mMapToPixel);
+    let view =
+        ee_gfx_minimap_view(super::records::at_head_mut(viewport as usize, 0), orthographic, &mm_.layers.map_to_pixel);
     [mm_.mCorner0, mm_.mCorner1, mm_.mCorner2, mm_.mCorner3] = view.corners;
 }
 
@@ -541,18 +384,16 @@ pub fn count_cell(x: i32, y: i32, on: bool) {
 /// RedrawAll: every terrain pixel recomputed, the terrain texture flagged changed.
 pub fn ee_gamecpp_minimap_redraw_all(mm: *mut c_void) {
     let m = mm as P;
-    let _terrain = mini(m).mTerrainCriticalSection.as_ref().expect("live minimap terrain lock").lock();
+    let _terrain = mini(m).mTerrainCriticalSection.lock();
     ee_gamecpp_minimap_redraw_pixels(mm, 0, 0x80, 0, 0x80);
-    mini(m).mB12184 = true;
 }
 
 /// RedrawRect: the terrain pixels covering a map rectangle recomputed, the texture flagged changed.
 pub fn ee_gamecpp_minimap_redraw_rect(mm: *mut c_void, left: i32, right: i32, bottom: i32, top: i32) {
     let m = mm as P;
-    let _terrain = mini(m).mTerrainCriticalSection.as_ref().expect("live minimap terrain lock").lock();
-    let r = mini(m).mRust.as_deref_mut().expect("minimap initialized").pixel_rect(left, right, bottom, top);
+    let _terrain = mini(m).mTerrainCriticalSection.lock();
+    let r = mini(m).layers.pixel_rect(left, right, bottom, top);
     ee_gamecpp_minimap_redraw_pixels(mm, r[0], r[1], r[2], r[3]);
-    mini(m).mB12184 = true;
 }
 
 /// RedrawPixels: each pixel's terrain colour in a texture rectangle (ee_app minimap.rs), MMPX's record.
@@ -560,9 +401,9 @@ pub fn ee_gamecpp_minimap_redraw_pixels(mm: *mut c_void, left: i32, right: i32, 
     #[cfg(not(test))]
     {
         let m = mm as P;
-        let l = *LIGHT.lock().unwrap();
-        let light = GeVector { x: l[0], y: l[1], z: l[2] };
-        exec_mm_surf(MmSurfCmd::RedrawTerrain(m, left, right, bottom, top, light));
+        mini(m).layers.redraw_pixels(&mut MiniMapIoHost::new(), *LIGHT, [left, right, bottom, top], |bits, pitch| {
+            ee_app_capture_minimap_pixels(left, right, bottom, top, bits, pitch);
+        });
     }
     #[cfg(test)]
     let _ = (mm, left, right, bottom, top);
@@ -571,24 +412,6 @@ pub fn ee_gamecpp_minimap_redraw_pixels(mm: *mut c_void, left: i32, right: i32, 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn minimap_locks_accept_row_padding_but_require_a_complete_layer() {
-        let mut desc = ee_render::dx7::api::SurfaceDescription {
-            mWidth: 128,
-            mHeight: 128,
-            mPixelDepth: 16,
-            ..Default::default()
-        };
-        assert_eq!(pixel_pitch(&desc, 264, 128), Some(132));
-        assert_eq!(pixel_pitch(&desc, 255, 128), None);
-        assert_eq!(pixel_pitch(&desc, 254, 128), None);
-        desc.mHeight = 64;
-        assert_eq!(pixel_pitch(&desc, 264, 128), None);
-        assert_eq!(pixel_pitch(&desc, 264, 64), Some(132));
-        desc.mPixelDepth = 32;
-        assert_eq!(pixel_pitch(&desc, 512, 64), None);
-    }
 
     #[test]
     fn the_resources_that_hide_the_units() {

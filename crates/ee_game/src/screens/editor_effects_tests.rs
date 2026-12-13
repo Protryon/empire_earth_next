@@ -78,8 +78,10 @@ impl SeplHost for Mock {
 }
 
 fn run<R>(m: &mut Mock, e: &mut EeScenarioEffectFields, f: impl FnOnce(&mut Fx<Mock>) -> R) -> R {
-    let mut c = Fx { model: m.model.clone(), h: m, effect: 2, fields: e as *mut _ };
-    f(&mut c)
+    let mut c = Fx { model: m.model.clone(), h: m, effect: 2, fields: *e };
+    let r = f(&mut c);
+    *e = c.fields;
+    r
 }
 
 fn ops(m: &Mock, op: u32) -> Vec<[i32; 4]> {

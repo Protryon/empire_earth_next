@@ -598,7 +598,16 @@ pub(super) fn civ<R: Default>(c: usize, f: impl FnOnce(&EeGameCivFields) -> R) -
     if c == 0 {
         return R::default();
     }
-    f(crate::civilization::fields(c as crate::gamecpp::P))
+    if c == super::ui15a_direct::MENU_CIV {
+        return super::ui15a_direct::read_menu_civ(f);
+    }
+    // The editable may still own the editor after its world form has closed.
+    let owner = super::world_form::editor_owner(c)
+        .or_else(|| super::civ_whole::editable().and_then(|edit| edit.retained_editor(c)));
+    if let Some(editor) = owner {
+        return f(&editor.lock().unwrap());
+    }
+    ee_sim::units::player_objects::with_player_civ(c as u64, |_, civ| f(civ)).unwrap_or_default()
 }
 
 /// `civ->GetAvailablePoints()`.
@@ -734,15 +743,11 @@ pub(crate) fn cbh_free_camera() -> bool {
     crate::gamecpp::globals::get!(gFreeCamera)
 }
 
-/// `&player->mCivilization`.
+/// Player keys are resolved on demand, including during the civilization capture.
 pub(crate) fn cbh_player_civ(player: usize) -> usize {
-    if player == 0 {
-        return 0;
-    }
-    player + core::mem::offset_of!(ee_sim::world::heads::PlayerHead, civilization)
+    player
 }
 
-/// `&player->mCivilization` (the civilization capture's).
 pub(crate) fn civc_civ(player: usize) -> usize {
     cbh_player_civ(player)
 }

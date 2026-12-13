@@ -134,10 +134,6 @@ mod stubs {
         unreachable!("CxSetOpenFraction: no C++ in the tests")
     }
 
-    pub(crate) fn cx_get_effect(_: P, _: &[i64], _: &[f32]) -> i64 {
-        unreachable!("CxGetEffect: no C++ in the tests")
-    }
-
     pub(crate) fn cx_is_carried(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("CxIsCarried: no C++ in the tests")
     }
@@ -636,7 +632,7 @@ mod imp {
         EE_UNITS_CU_DO_TAKE_OFF_MAP,
     };
     use ee_sim::units::cu_more::EE_UNITS_CUM_DO_EFFECT_HEIGHT;
-    use ee_sim::units::cu_world::{EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS, EE_UNITS_CU_DO_GET_EFFECT};
+    use ee_sim::units::cu_world::EE_UNITS_CU_DO_CLEAR_BUILD_TARGETS;
     use ee_sim::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
     use ee_sim::units::player::EE_UNITS_PLAYER_CAN_AFFORD;
     use ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK;
@@ -1110,18 +1106,6 @@ mod imp {
             {
                 cx().mOpenFraction = f[0];
                 0
-            }
-        }
-    }
-
-    /// `CxGetEffect`.
-    #[allow(unused_variables)]
-    pub(crate) fn cx_get_effect(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        // SAFETY: the C++ case's call, over the live objects the caller passed
-        {
-            {
-                (ee_units_cu_body(EE_UNITS_CU_DO_GET_EFFECT, v(p), l(a[0]) as i64, a[1], 0) != 0) as i64
             }
         }
     }

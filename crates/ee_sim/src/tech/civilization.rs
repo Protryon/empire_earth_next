@@ -94,7 +94,7 @@ pub fn ee_tech_civ_can_afford(
 
 /// `GetBaseCost`.
 pub fn ee_tech_civ_base_cost(upgrade: EeTechCivUpgrade) -> i32 {
-    base_cost(with_tables(|t| t.category_level(upgrade >> LEVEL_BITS, upgrade & LEVEL_MASK)))
+    upgrade_rates(upgrade).0
 }
 
 /// [`can_afford_all`] with the loaded tables.
