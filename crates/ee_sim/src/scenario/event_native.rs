@@ -232,7 +232,7 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             )
         }
         EE_SCENARIO_EV_SET_BEHAVIOR => {
-            crate::units::uc_body::UnitEdit::RestoreBehavior.apply(a[0] as u64);
+            crate::units::uc_body::apply_unit_edit(a[0] as u64, crate::units::uc_body::UnitEdit::RestoreBehavior);
             0
         }
         EE_SCENARIO_EV_VARIANT_FACTOR => crate::scenario::world_route::ee_scenario_f32_bits((crate::host::game()
