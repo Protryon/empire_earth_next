@@ -18,9 +18,9 @@ pub struct EeFsCppCalls {
     /// `p->CreateDefault()`.
     pub create_default: unsafe fn(p: *mut c_void) -> *mut c_void,
     /// `p->Load(major, minor, file)` on an `FSMemoryFile` over `data` (not owned).
-    pub load: unsafe fn(p: *mut c_void, major: u32, minor: u32, data: *mut EeFsMemFile) -> i32,
+    pub load: unsafe fn(p: *mut c_void, major: u32, minor: u32, data: &mut EeFsMemFile) -> i32,
     /// `p->Save(major, minor, file)` on an `FSMemoryFile` over `data` (not owned).
-    pub save: unsafe fn(p: *mut c_void, major: u32, minor: u32, data: *mut EeFsMemFile) -> i32,
+    pub save: unsafe fn(p: *mut c_void, major: u32, minor: u32, data: &mut EeFsMemFile) -> i32,
     /// `p->GetTagID()`.
     pub tag: unsafe fn(p: *mut c_void) -> i32,
     /// `delete p`.
@@ -71,16 +71,16 @@ pub unsafe fn ee_fs_persistent_register_object(p: *mut c_void) -> i32 {
 ///
 /// # Safety
 /// `chunk` is a live record; `out` is writable.
-pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mut c_void) -> i32 {
-    let chunk = &*chunk;
-    let Some(data) = chunk.payload() else {
+pub unsafe fn ee_fs_chunk_load_persistent(chunk: &mut EeFsChunk, out: &mut *mut c_void) -> i32 {
+    let (major, minor, tag) = (chunk.major, chunk.minor, chunk.tag);
+    let Some(data) = chunk.payload_mut() else {
         return status::NOT_SUSPENDED;
     };
-    *out = ee_fs_persistent_create_default(chunk.tag);
+    *out = ee_fs_persistent_create_default(tag);
     if (*out).is_null() {
         return status::NOT_FOUND;
     }
-    (calls().load)(*out, chunk.major, chunk.minor, (data as *const crate::fs::memfile::EeFsMemFile).cast_mut())
+    (calls().load)(*out, major, minor, data)
 }
 
 /// `FSChunk::SavePersistentToChunk`: the object saved into new chunk data (kErrorOK without a save when the chunk
@@ -89,7 +89,7 @@ pub unsafe fn ee_fs_chunk_load_persistent(chunk: *const EeFsChunk, out: *mut *mu
 /// # Safety
 /// `chunk` is a live record; `p` a live `FSPersistent`.
 pub unsafe fn ee_fs_chunk_save_persistent(chunk: *mut EeFsChunk, major: u32, minor: u32, p: *mut c_void) -> i32 {
-    let Some(data) = (*chunk).begin_save() else {
+    let Some(data) = (*chunk).begin_save_mut() else {
         return status::OK;
     };
     let c = calls();

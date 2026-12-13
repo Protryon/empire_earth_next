@@ -151,6 +151,18 @@ pub enum SewCall {
 /// The calls' answers (`ee_screens_sew_moving`'s, the others' 0).
 pub type Sew<'a> = dyn FnMut(SewCall) -> i32 + 'a;
 
+/// The three flags read while choosing a class from the editor palette.
+pub(crate) fn placement_flag(op: u32, class: &ee_sim::world::UnitClass) -> bool {
+    match op {
+        EE_SCREENS_SEUNX_GAIA_PLACEABLE => class.fields.mIsGaiaPlaceable,
+        EE_SCREENS_SEUNX_PLAYER_PLACEABLE => class.fields.mIsPlayerPlaceable,
+        EE_SCREENS_SEUNX_CLASS_IS_GATE | EE_SCREENS_SEUNX_UNIT_IS_GATE => {
+            class.fields.mCategory == ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32
+        }
+        _ => unreachable!("not a placement flag"),
+    }
+}
+
 /// A statement on operands p1, p2 with integers a and floats g.
 fn st(x: &mut Seunx, op: u32, p1: usize, p2: usize, a: [i32; 4], g: [f32; 4]) -> i32 {
     let (mut a, mut g) = (a, g);

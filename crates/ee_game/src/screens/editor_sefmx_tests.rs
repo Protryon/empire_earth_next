@@ -169,3 +169,19 @@ fn tab_creation_advances_the_borrowed_index_and_returns_the_group() {
     let group = handle(&mut x, EditorHandle::Tab { shell: 0x50, group: 0, index: &mut row });
     assert_eq!((row, group), (20, 0xabc));
 }
+
+#[test]
+fn editor_load_thread_distinguishes_event_handles_from_loaded_objects() {
+    for (operation, retain, message) in [
+        (EE_SCREENS_SEFM_POST_40B, EE_SCREENS_SEFMX_EVENT_REFERENCE, 0x40b),
+        (EE_SCREENS_SEFM_POST_40C, EE_SCREENS_SEFMX_REFERENCE, 0x40c),
+    ] {
+        let mut r = Rec::new(makes);
+        let mut args = [operation, 0, 0, 0];
+        r.run(|x| compose(x, EE_SCREENS_SEFM_OP_LOAD_THREAD, [0, 5, 9], &mut args, &mut [0.; 4]));
+        assert_eq!(r.ops(), [retain, EE_SCREENS_SEFMX_THREAD_POST]);
+        assert_eq!(r.log[0].1[2], 9);
+        assert_eq!(r.log[1].1, [5, 0, 9]);
+        assert_eq!(r.log[1].2[0], message);
+    }
+}

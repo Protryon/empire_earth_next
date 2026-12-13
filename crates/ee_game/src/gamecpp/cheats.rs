@@ -265,7 +265,7 @@ impl CheatHost for Host {
     fn chat(&mut self, line: &[u8]) {
         let line = c_line(line);
         super::wstr::add_chat_text(line.as_bytes());
-        super::capture_cheat_list(line.as_ptr());
+        crate::app::world_capture::ee_app_capture_cheat_list(&line);
     }
     fn goto(&mut self, x: f32, y: f32) {
         // the camera to the map's closest tile of the point

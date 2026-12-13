@@ -437,11 +437,7 @@ struct FileRecords {
 
 impl FileRecords {
     fn body(&mut self, op: i32, goal: u64) -> i32 {
-        let context = crate::units::rust_goal::EeUnitsGoalContext {
-            file: self.file,
-            text: std::ptr::null_mut(),
-            dump: std::ptr::null_mut(),
-        };
+        let context = crate::units::rust_goal::EeUnitsGoalContext { file: self.file, ..Default::default() };
         goal_obj::call_in(op, goal, self.major as u64, self.minor as u64, context) as i32
     }
 }

@@ -102,6 +102,7 @@ pub const EE_SCREENS_SEFMX_POST_405: u32 = 114;
 /// the thread p0's `mThread->Post(i0, p2, NULL, true)`.
 pub const EE_SCREENS_SEFMX_REFERENCE: u32 = 5000;
 pub const EE_SCREENS_SEFMX_THREAD_POST: u32 = 5001;
+pub const EE_SCREENS_SEFMX_EVENT_REFERENCE: u32 = 5002;
 /// The editor events' statements made in C++ (editor_tabsx.rs `sex`: this plus the `EE_SCREENS_SEX_*` op, p0 the
 /// object, p1 the form): `new EEACenterCamera`, its unit and location, the save and test actions, the exit question.
 pub const EE_SCREENS_SEFMX_SEX: u32 = 6000;
@@ -487,7 +488,9 @@ pub fn compose(x: &mut Sefmx, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut 
                 EE_SCREENS_SEFM_POST_40B | EE_SCREENS_SEFM_POST_40C => {
                     // a UI event to post (0x40b) or a loaded object to show (0x40c), kept referenced
                     let message = if ii[0] == EE_SCREENS_SEFM_POST_40B { 0x40b } else { 0x40c };
-                    st(x, EE_SCREENS_SEFMX_REFERENCE, [0, 0, p2], [0; 4], none);
+                    let retain =
+                        if message == 0x40b { EE_SCREENS_SEFMX_EVENT_REFERENCE } else { EE_SCREENS_SEFMX_REFERENCE };
+                    st(x, retain, [0, 0, p2], [0; 4], none);
                     st(x, EE_SCREENS_SEFMX_THREAD_POST, [thread, 0, p2], [message, 0, 0, 0], none);
                 }
                 _ => {}
@@ -643,6 +646,7 @@ fn record(op: u32, p: [usize; 3], i: &[i32; 4]) -> Option<i32> {
         }
         // a counted object's reference (UReferenceCounter's: Rust's)
         EE_SCREENS_SEFMX_REFERENCE => crate::screens::obj_direct::ref_reference(p[2]),
+        EE_SCREENS_SEFMX_EVENT_REFERENCE => crate::screens::game_event::retain(p[2]),
         EE_SCREENS_SEFMX_IN_EDITOR => return Some(crate::screens::ui_objects::in_scenario_editor() as i32),
         EE_SCREENS_SEFMX_CAMERA_MOVE_OFF => {
             if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(element_record(EE_SCENARIO_EN_MANAGER, 0)) {

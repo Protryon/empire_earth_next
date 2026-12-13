@@ -245,6 +245,21 @@ fn field_at(m: P, index: u32, size: usize) -> *mut u8 {
     record(m).wrapping_add(f.offset as usize)
 }
 
+/// Read an integer member without taking an unaligned reference into a packed message.
+pub(crate) fn word(message: P, index: u32) -> u32 {
+    let member = ee_netmsg_record_member(message_type(message), index);
+    if member.kind == EE_NETMSG_RECORD_FIELD_NONE || member.size != 4 {
+        verify(false, 143);
+        return 0;
+    }
+    let offset = member.offset as usize;
+    let record = fixed_fields(message);
+    record
+        .get(offset..)
+        .and_then(|bytes| bytes.get(..4))
+        .map_or(0, |bytes| u32::from_ne_bytes(bytes.try_into().unwrap()))
+}
+
 /// EEMRecord::Field.
 pub fn ee_gamecpp_mrecord_field(message: *const c_void, index: u32, size: usize) -> *mut u8 {
     field_at(message as P, index, size)
@@ -378,17 +393,13 @@ pub unsafe fn ee_gamecpp_new_full_options(options: *const EeAppOptionsFields, ma
 
 /// EENewFullPlayerInformation (was EEMRecord.cpp's, WON lobby/net 43): one lobby slot, whole (the server sends it
 /// to the players), the members in wire order; `name` is the slot's mName.
-///
-/// # Safety
-/// `player` is a live EEGameOptionsPlayer's plain members and `name` its UWideString.
-pub unsafe fn ee_gamecpp_new_full_player(player: *const EeAppOptionsPlayerFields, name: *const c_void) -> *mut c_void {
-    let p = &*player;
+pub(crate) fn new_full_player(p: &EeAppOptionsPlayerFields, name: &ee_base::ustring::EeUWideStringObj) -> P {
     let i = |x: i64| EeGamecppMrValue::integer(x);
     let values = [
         i(p.mSlot as i64),
         i(p.mType as i64),
         i(p.mLoadedType as i64),
-        EeGamecppMrValue::string(name as P),
+        EeGamecppMrValue::string(core::ptr::from_ref(name) as P),
         EeGamecppMrValue::float(p.mPing),
         i(p.mColor as i64),
         i(p.mTeam as i64),
@@ -398,7 +409,7 @@ pub unsafe fn ee_gamecpp_new_full_player(player: *const EeAppOptionsPlayerFields
         i(p.mB36 as i64),
         i(p.mEngine as i32 as i64),
     ];
-    new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values) as *mut c_void
+    new_record(EEMessageID::kMessageFullPlayerInformation as u8, &values)
 }
 
 /// A game action's record value (`EeScreensGaValue`) as the sender's (were EEARust.cpp's EEMRecordValue

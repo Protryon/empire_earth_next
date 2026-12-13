@@ -119,8 +119,7 @@ pub struct Pools {
 static POOLS: LazyLock<Mutex<Pools>> = LazyLock::new(|| {
     Mutex::new(Pools {
         units: (0..UNIT_POOL).map(|_| EeGfxListUnit::default()).collect(),
-        // SAFETY: an object is numbers and flags, all valid as zero (the C++ static's)
-        objects: vec![unsafe { super::mem_zeroed::<EeGfxFillObject>() }; OBJECT_POOL],
+        objects: vec![EeGfxFillObject::default(); OBJECT_POOL],
         unit_count: 0,
         object_count: 0,
         ghosts: Vec::new(),
@@ -213,6 +212,15 @@ pub fn view(f: &mut EeGfxRfilFrame) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_frame_has_no_storage_or_selections() {
+        let frame = EeGfxRfilFrame::default();
+        assert!(frame.shadows.is_null() && frame.shadows_used == 0);
+        assert!(frame.maps.iter().all(|m| m.data.is_null() && m.count == 0));
+        assert!(frame.selected_unit.is_null() && frame.selected_object.is_null());
+        assert!(frame.picked_ids.data.is_null() && frame.picked_ids.count == 0);
+    }
 
     #[test]
     fn a_map_is_in_key_order_with_equal_keys_in_insertion_order() {

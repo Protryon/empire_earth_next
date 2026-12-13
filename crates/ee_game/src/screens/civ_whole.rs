@@ -1180,5 +1180,33 @@ pub fn event_put_text<H: CbHost + ?Sized>(h: &mut H, which: u32, text: &[u8]) ->
     })
 }
 
+/// The builder displays resource strings through a 1024-byte buffer including
+/// its terminator. Keep the byte boundary even for multibyte names.
+pub(super) enum LabelValue<'a> {
+    Percent(f32),
+    FileName(&'a [u8]),
+}
+
+pub(super) fn format_label(format: &[u8], value: LabelValue<'_>) -> Vec<u8> {
+    use super::editor_selt::{c_format, EeScreensSeltArg};
+    let mut bytes = match value {
+        LabelValue::Percent(n) => super::editor_tabsx::c_float_text(format, f64::from(n)),
+        LabelValue::FileName(name) => {
+            let name = name.split(|&b| b == 0).next().unwrap_or_default();
+            c_format(format, &[EeScreensSeltArg::Text(name)])
+        }
+    };
+    bytes.truncate(1023);
+    bytes
+}
+
+#[test]
+fn civilization_labels_preserve_resource_format_and_buffer_bounds() {
+    assert_eq!(format_label(b"%6.2g%%", LabelValue::Percent(12.5)), b"    12%");
+    assert_eq!(format_label(b"%6.2g%%", LabelValue::Percent(100.0)), b" 1e+02%");
+    assert_eq!(format_label(b"('%s') %%", LabelValue::FileName(b"40%\0file")), b"('40%') %");
+    assert_eq!(format_label(b"%s", LabelValue::FileName(&[b'a'; 1025])), vec![b'a'; 1023]);
+}
+
 #[cfg(test)]
 pub(crate) mod tests;

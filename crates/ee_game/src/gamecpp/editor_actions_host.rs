@@ -1,18 +1,16 @@
 //! `EESEARust.cpp` host (`ee_screenscpp_seax`) answered directly in Rust (sim round 4).
-#![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
+#![allow(clippy::unnecessary_cast)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::null_mut;
 
-use ee_base::fs::CppFile;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 use crate::gamecpp::globals as g;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::P;
-use crate::rts::mouse::EeRtsMouseFields;
 
 /// cbindgen:ignore
 #[cfg(not(test))]
@@ -23,28 +21,10 @@ mod sys {
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create;
 }
 
-#[repr(C)]
-struct EeGameOptionsPlayerObj {
-    fields: ee_sim::app::options_fields::EeAppOptionsPlayerFields,
-    name: ee_base::ustring::EeUWideStringObj,
-}
-
-#[repr(C)]
-struct EeGameOptionsObj {
-    fields: ee_sim::app::options_fields::EeAppOptionsFields,
-    players: [EeGameOptionsPlayerObj; 16],
-    campaign_name: ee_base::ustring::EeUWideStringObj,
-    scenario_name: ee_base::ustring::EeUWideStringObj,
-    map_type: ee_base::ustring::EeUWideStringObj,
-    map_name: ee_base::ustring::EeUWideStringObj,
-    lock: *mut ee_base::ts::EeTsLock,
-}
-
 #[derive(Default)]
 struct SeaxScratch {
     longs: [i32; 4],
     walls: Vec<u64>,
-    read_count: u32,
     t: GeTransformation,
 }
 
@@ -61,7 +41,7 @@ fn sep_unit(id: i32) -> usize {
 }
 
 /// Wraps an optional [`SeeEventRef`] in a Rust-allocated `UIEvent`.
-pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> *mut c_void {
+pub fn see_wrap(event: Option<crate::screens::editor_events::SeeEventRef>) -> usize {
     crate::screens::game_event::event_new(4, 0, crate::screens::cpp_events::ScenarioEvent(event))
 }
 
@@ -100,7 +80,7 @@ pub(crate) fn sea_new(kind: u32, obj: *mut c_void, args: [i32; 4]) -> *mut c_voi
 /// `ee_screenscpp_seax` (was `EESEARust.cpp`).
 /// cbindgen:ignore
 #[allow(unused_variables)]
-pub unsafe fn seax(
+pub(crate) fn seax(
     op: u32,
     p: *mut c_void,
     q: *mut c_void,
@@ -185,8 +165,8 @@ pub unsafe fn seax(
             #[cfg(not(test))]
             {
                 let u = sep_unit(iv(0));
-                let (cls, pl) = (rec::unit_class(u), rec::unit_player(u));
-                let ut = (*rec::uc_fields(cls)).mUnitType;
+                let pl = rec::unit_player(u);
+                let Some(ut) = rec::try_with_unit_class(u, |class| class.fields.mUnitType) else { return 0 };
                 sys::ee_units_ghost_create(ut as i64, std::ptr::with_exposed_provenance_mut(pl), fv(0), 1);
             }
             0
@@ -219,11 +199,6 @@ pub unsafe fn seax(
             }
             0
         }
-        x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_SET_MESSAGE => {
-            let a = p as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
-            (*a).fields.mMessage = q;
-            0
-        }
         EE_SCREENS_SEAX_NEW_SCENARIO_MANAGER => {
             let wf = rec::g_fields();
             let old = wf.mScenarioManager as P;
@@ -249,22 +224,20 @@ pub unsafe fn seax(
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_TYPE => crate::lle::nemsg::message_type(p as P) as isize,
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_UNIT => {
-            let at = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(p, 1, 4) as *const u32;
-            at.read_unaligned() as usize as isize
+            crate::gamecpp::mrecord::word(p as P, 1) as usize as isize
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_RELEASE => {
             crate::lle::nemsg::release(p as P);
             0
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_MESSAGE_UNIT_TYPE => {
-            let at = crate::gamecpp::mrecord::ee_gamecpp_mrecord_field(p, 4, 4) as *const i32;
-            at.read_unaligned() as isize
+            crate::gamecpp::mrecord::word(p as P, 4) as i32 as isize
         }
         x if x == EE_SCREENS_SEAX_SEU + EE_SCREENS_SEU_PICK_AT_MOUSE => {
             #[cfg(not(test))]
             {
-                let mouse = g::get!(gMouse) as *const EeRtsMouseFields;
-                let pt = [(*mouse).mPosition.x, (*mouse).mPosition.y];
+                let mouse = crate::gamecpp::msg_direct::mouse_position();
+                let pt = [mouse.x, mouse.y];
                 crate::gamecpp::picker::pick_default_at(pt, 0, false) as usize as isize
             }
             #[cfg(test)]
@@ -324,7 +297,7 @@ pub unsafe fn seax(
             0
         }
         EE_SCREENS_SEAX_OPTIONS_DIMENSIONS => {
-            let (w, h) = crate::gamecpp::options::ee_gamecpp_options_map_dimensions(p);
+            let (w, h) = crate::gamecpp::options::map_dimensions(iv(0) as u32);
             SEAX.with(|s| {
                 let mut b = s.borrow_mut();
                 b.longs[0] = w;
@@ -335,8 +308,7 @@ pub unsafe fn seax(
         EE_SCREENS_SEAX_PLAYER_LOAD_BUTTONS => {
             #[cfg(not(test))]
             {
-                let cls = rec::unit_class(q as usize);
-                let ut = (*rec::uc_fields(cls)).mUnitType;
+                let Some(ut) = rec::try_with_unit_class(q as usize, |class| class.fields.mUnitType) else { return 0 };
                 ee_sim::units::host_fwd::player_class_media(
                     p as usize as u64,
                     ut as i32,
@@ -353,7 +325,7 @@ pub unsafe fn seax(
             #[cfg(not(test))]
             {
                 let pl = rec::g_player(iv(0) as usize);
-                let tech = (*ee_sim::units::player_objects::objects_of(pl as u64)).mTechnologies;
+                let tech = crate::gamecpp::pobj(pl).mTechnologies;
                 let node = crate::tech_tree::objects::get(ee_sim::tech::tree_objects::tree_raw(tech), iv(1) as i32)
                     .expect("the tree's tech node");
                 let cls = rec::uc_at(crate::tech_tree::objects::nd(node).mUnitClass as usize);
@@ -373,14 +345,6 @@ pub unsafe fn seax(
             }
             0
         }
-        EE_SCREENS_SEAX_SPEC_READ => {
-            let len = iv(0) as u32 as usize;
-            let buf = if len == 0 { &mut [] } else { core::slice::from_raw_parts_mut(q.cast::<u8>(), len) };
-            let (_, got) = CppFile(p).as_file_mut().read_bytes(buf);
-            SEAX.with(|s| s.borrow_mut().read_count = got.unwrap_or(0));
-            0
-        }
-        EE_SCREENS_SEAX_READ_COUNT => SEAX.with(|s| s.borrow().read_count as isize),
         EE_SCREENS_SEAX_GHOST_TRANSFORMATION => {
             // `p` is the ghost's id (`EE_SCREENS_SEAX_GHOST`'s `to_raw`)
             if let Some(g) = rec::ghost(p as u64) {
@@ -446,7 +410,7 @@ pub unsafe fn seax(
         EE_SCREENS_SEAX_T_YPR => {
             SEAX.with(|s| {
                 let mut b = s.borrow_mut();
-                ee_base::math::ffi::ee_ge_t_set_orientation(&mut b.t, 4, fv(0), 0.0, 0.0);
+                b.t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, fv(0), 0.0, 0.0);
             });
             0
         }
@@ -462,7 +426,7 @@ pub unsafe fn seax(
         EE_SCREENS_SEAX_COMPLEX_UNLOAD => {
             #[cfg(not(test))]
             {
-                let loc = (*(p as *const ee_sim::world::unit::Unit)).physical_model.location;
+                let loc = rec::with_unit(p as usize, |u| u.physical_model.location);
                 ee_sim::units::cu_body::game::unload_cargo_at_matrix(
                     p as usize as u64,
                     q as usize as u32 as i64,
@@ -476,40 +440,6 @@ pub unsafe fn seax(
             crate::screens::mini_map_calls::ffi::ee_screens_mm_update(g::get!(gMiniMap) as usize);
             0
         }
-        EE_SCREENS_SEAX_OPTIONS_NEW | EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW => {
-            let mut opts = Box::new(core::mem::zeroed::<EeGameOptionsObj>());
-            for pl in &mut opts.players {
-                pl.name = ee_base::ustring::EeUWideStringObj::new();
-                pl.fields = crate::app::game_options::player_default();
-            }
-            opts.campaign_name = ee_base::ustring::EeUWideStringObj::new();
-            opts.scenario_name = ee_base::ustring::EeUWideStringObj::new();
-            opts.map_type = ee_base::ustring::EeUWideStringObj::new();
-            opts.map_name = ee_base::ustring::EeUWideStringObj::new();
-            crate::gamecpp::options::ee_gamecpp_options_init(core::ptr::from_mut(opts.as_mut()).cast());
-            opts.fields.mMapSize = iv(0) as u32;
-            if op == EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW {
-                opts.fields.mEpochStart = iv(1);
-            }
-            Box::into_raw(opts) as usize as isize
-        }
-        EE_SCREENS_SEAX_OPTIONS_DELETE => {
-            if !p.is_null() {
-                let mut opts = Box::from_raw(p as *mut EeGameOptionsObj);
-                if !opts.lock.is_null() {
-                    Box::from_raw(opts.lock).destroy(&ee_base::ts::PlatHost);
-                }
-                for pl in &mut opts.players {
-                    pl.name.free();
-                }
-                opts.campaign_name.free();
-                opts.scenario_name.free();
-                opts.map_type.free();
-                opts.map_name.free();
-                drop(opts);
-            }
-            0
-        }
         EE_SCREENS_SEAX_SCREEN_EVENT_NEW => crate::screens::cpp_events::screen_event(iv(0) as u32, 0, 0) as isize,
         EE_SCREENS_SEAX_MAP_NEW => {
             crate::gamecpp::map_more::map_new(iv(0) as i32, iv(1) as i32, iv(2) as u32, iv(3) as i32) as isize
@@ -517,18 +447,25 @@ pub unsafe fn seax(
         EE_SCREENS_SEAX_PAINT_NEW => {
             #[cfg(not(test))]
             {
-                let act = crate::gamecpp::game_actions_cpp_host::ga_new(
+                let terrain = ee_data::db_tables::terrains().at(iv(0) as usize) as usize;
+                let color_type = if terrain == 0 { 0 } else { rec::terrain(terrain).mColorType };
+                crate::gamecpp::game_actions_cpp_host::ga_new_with(
                     crate::screens::game_actions::EE_SCREENS_GA_EDITOR_PAINT,
-                ) as *mut crate::gamecpp::game_actions_cpp_host::EeARustObj;
-                let terrain =
-                    ee_data::db_tables::terrains().at(iv(0) as usize) as *const ee_data::tables::EeDataTerrainFields;
-                let color_type = if terrain.is_null() { 0 } else { (*terrain).mColorType as i32 };
-                (*act).fields.mPaint = Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
-                    EE_SCREENS_SEA_PAINT_TERRAIN,
-                    iv(0),
-                    color_type,
-                ));
-                act as isize
+                    |action| {
+                        action.fields.mPaint = Some(crate::screens::editor_actions_ffi::ee_screens_sea_paint_new(
+                            EE_SCREENS_SEA_PAINT_TERRAIN,
+                            iv(0),
+                            color_type,
+                        ));
+                        crate::screens::game_actions_ffi::ee_screens_ga_paint_set_area(
+                            &mut action.fields,
+                            iv(1),
+                            iv(2),
+                            iv(3),
+                            iv(4),
+                        );
+                    },
+                ) as isize
             }
             #[cfg(test)]
             0

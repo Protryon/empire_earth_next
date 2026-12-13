@@ -110,38 +110,24 @@ pub fn base_condition(event: i64) -> bool {
 
 // ---- the C++ host: one operation callback
 /// The argument block of one operation (ints, floats, text, a tile sink, a list of handles).
+#[derive(Default)]
 pub struct EeUnitsGoalIo {
     pub i: [i64; 8],
     pub f: [f32; 8],
-    pub text: *const u8,
-    pub len: usize,
+    pub text: String,
     /// Tiles collected by `EE_UNITS_GOAL_HOST_SURROUNDING_TILES`.
     pub tiles: Vec<(i32, i32)>,
     /// Handles (units) handed with the operation: the load goals' units.
     pub list: Vec<u64>,
 }
 
-impl Default for EeUnitsGoalIo {
-    fn default() -> Self {
-        EeUnitsGoalIo { i: [0; 8], f: [0.0; 8], text: std::ptr::null(), len: 0, tiles: Vec::new(), list: Vec::new() }
-    }
-}
-
-/// Where a goal body's file calls and text go (EEUGRust.cpp's `Goal` hands it as its table's `context`): the
-/// C++ `FSFile*` of a Load or Save (Rust reads and writes it: goal_obj.rs), the `UWideString*` of a debug line and
-/// the `FILE*` of an out-of-synch dump (the C++ appends to those).
-/// Context carried into `EeUnitsGoalHost::op` (pure Rust).
-#[derive(Clone, Copy, Debug)]
+/// Load/save file, debug string and per-command out-of-sync dump buffer.
+/// The callback borrows this context only for the duration of the command.
+#[derive(Debug, Default)]
 pub struct EeUnitsGoalContext {
     pub file: *mut c_void,
     pub text: *mut c_void,
-    pub dump: *mut c_void,
-}
-
-impl Default for EeUnitsGoalContext {
-    fn default() -> Self {
-        Self { file: std::ptr::null_mut(), text: std::ptr::null_mut(), dump: std::ptr::null_mut() }
-    }
+    pub dump: std::cell::RefCell<String>,
 }
 
 /// The host: `op(context, operation, [a, b], io)` (`EE_UNITS_GOAL_HOST_*`).
@@ -771,7 +757,7 @@ impl GoalHost for OpHost<'_> {
         result
     }
     fn append(&mut self, text: &str) {
-        let mut io = EeUnitsGoalIo { text: text.as_ptr(), len: text.len(), ..Default::default() };
+        let mut io = EeUnitsGoalIo { text: text.to_owned(), ..Default::default() };
         self.call(EE_UNITS_GOAL_HOST_APPEND, 0, 0, &mut io);
     }
     fn append_class_name(&mut self, unit: u64) {

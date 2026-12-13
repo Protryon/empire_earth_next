@@ -421,9 +421,7 @@ pub const EE_SCREENS_SEU_UNIT_RELEASE: u32 = 33;
 pub const EE_SCREENS_SEU_NEW_TOGGLE: u32 = 34;
 /// -> a new `EEMUnselectAllUnits` (an `EEMessage*`).
 pub const EE_SCREENS_SEU_NEW_UNSELECT_ALL: u32 = 35;
-/// The click action (`unit`: an `EEAction*`, an `EEAMouseClick`) holds the message a (`SetMessage`).
-pub const EE_SCREENS_SEU_SET_MESSAGE: u32 = 36;
-/// The action (`unit`: an `EEAction*`) posted (`gUserInterface->PostAction`).
+/// Post the selection action.
 pub const EE_SCREENS_SEU_POST: u32 = 37;
 
 /// The message types the click and the lasso apply (`EEMessageID.h`).
@@ -490,10 +488,10 @@ pub fn apply_click<H: SeuHost + ?Sized>(h: &mut H, message: usize) {
 
 /// `EESEAMouseClick::Execute` (not while rotating): a selected unit under the mouse is toggled off (the toggle
 /// message), empty ground clears the selection (the unselect-all message), an unselected unit does nothing; the
-/// message made is the action's (`action`: its `EEAction*`) and the action posted.
-pub fn click_execute<H: SeuHost + ?Sized>(h: &mut H, action: usize, rotating: bool) {
+/// return the message to the owner for posting after releasing the picked unit.
+pub fn click_execute<H: SeuHost + ?Sized>(h: &mut H, rotating: bool) -> usize {
     if rotating {
-        return;
+        return 0;
     }
     let unit = seu(h, EE_SCREENS_SEU_PICK_AT_MOUSE, 0);
     let mut message = 0;
@@ -505,10 +503,7 @@ pub fn click_execute<H: SeuHost + ?Sized>(h: &mut H, action: usize, rotating: bo
     } else {
         message = seu(h, EE_SCREENS_SEU_NEW_UNSELECT_ALL, 0);
     }
-    if message != 0 {
-        h.op(EE_SCREENS_SEU_SET_MESSAGE, action, message as isize, 0.0);
-        seu(h, EE_SCREENS_SEU_POST, action);
-    }
+    message
 }
 
 /// `EESEALasso::SelectInRectangle`: the selected units in the rectangle deselected, the action (`action`: its
@@ -1030,39 +1025,27 @@ mod tests {
     }
 
     #[test]
-    fn click_execute_makes_the_message_and_posts() {
-        let (rel, set, post) = (EE_SCREENS_SEU_UNIT_RELEASE, EE_SCREENS_SEU_SET_MESSAGE, EE_SCREENS_SEU_POST);
-        // rotating: nothing, not even a pick
+    fn click_execute_returns_the_message_after_releasing_the_pick() {
+        let rel = EE_SCREENS_SEU_UNIT_RELEASE;
         let mut h = Sel::with(3);
         h.mouse = 1;
-        click_execute(&mut h, 77, true);
+        assert_eq!(click_execute(&mut h, true), 0);
         assert!(h.log.is_empty());
-        // nothing under the mouse: unselect all
         h.mouse = 0;
-        click_execute(&mut h, 77, false);
-        assert_eq!(h.log, ["unselect-all message".to_string(), format!("op {set} 77 3000"), format!("op {post} 77 0")]);
-        // a selected unit of a complex unit: the toggle, then the unit released before the post
+        assert_eq!(click_execute(&mut h, false), 3000);
+        assert_eq!(h.log, ["unselect-all message"]);
         h.log.clear();
         h.units[2] = U { complex: true, selected: true, ..U::default() };
         h.mouse = 2;
-        click_execute(&mut h, 77, false);
-        assert_eq!(
-            h.log,
-            [
-                "toggle message 2".to_string(),
-                format!("op {rel} 2 0"),
-                format!("op {set} 77 2002"),
-                format!("op {post} 77 0")
-            ]
-        );
-        // an unselected unit, or a selected one without a complex unit: released, no message, not posted
+        assert_eq!(click_execute(&mut h, false), 2002);
+        assert_eq!(h.log, ["toggle message 2".to_string(), format!("op {rel} 2 0")]);
         h.log.clear();
         h.units[1] = U { complex: true, ..U::default() };
         h.mouse = 1;
-        click_execute(&mut h, 77, false);
+        assert_eq!(click_execute(&mut h, false), 0);
         h.units[3] = U { selected: true, ..U::default() };
         h.mouse = 3;
-        click_execute(&mut h, 77, false);
+        assert_eq!(click_execute(&mut h, false), 0);
         assert_eq!(h.log, [format!("op {rel} 1 0"), format!("op {rel} 3 0")]);
     }
 

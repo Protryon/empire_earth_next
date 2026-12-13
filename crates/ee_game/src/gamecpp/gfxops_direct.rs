@@ -302,7 +302,6 @@ mod imp {
         ScreenLine(f32, f32, f32, f32, f32, f32),
         WindowSize(bool),
         SurfaceLock(P, bool),
-        SurfaceLoadPng(P, P),
         GobjFrameCount(P, usize),
         ScreenInfo(
             *mut ee_render::dx7::scrobj::EeDx7Screen,
@@ -360,11 +359,6 @@ mod imp {
                     }
                     0
                 }
-                GfxCmd::SurfaceLoadPng(surface, file) => ee_render::openformats::surface_file::surf_load(
-                    core::ptr::with_exposed_provenance_mut(surface),
-                    core::ptr::with_exposed_provenance_mut(file),
-                    4,
-                ) as i64,
                 GfxCmd::GobjFrameCount(gobj, idx) => {
                     ee_render::gfx::effect_reads::model_info(Gobj(gobj).model(idx)).frame_count() as i64
                 }
@@ -428,7 +422,7 @@ mod imp {
         exec(GfxCmd::SurfaceLock(p, lock));
     }
     pub(crate) fn surface_load_png(surface: P, file: P) -> i32 {
-        exec(GfxCmd::SurfaceLoadPng(surface, file)) as i32
+        ge::surf_load_png(surface, file)
     }
     /// The visible window's tile dimensions (`dims`) or its bottom-left point.
     pub(crate) fn visible_rect(dims: bool) -> (u32, u32) {

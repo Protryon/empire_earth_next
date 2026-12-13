@@ -6,7 +6,6 @@
 
 use ee_base::math::types::GeRectangle;
 use ee_render::ge::cppobj;
-use ee_render::ge::smallobj::{ee_ge_win_os, EeGeWin};
 
 use crate::screens::uit_direct::with_rec;
 
@@ -51,13 +50,9 @@ pub(crate) fn game_window_os(w: usize) -> usize {
     if w == 0 || w != game_window() {
         return 0;
     }
-    // SAFETY: only the current GE window can supply a platform handle here.
-    let p = unsafe { cppobj::plain::<EeGeWin>(w) };
-    if p.is_null() {
-        return 0;
-    }
-    // SAFETY: a live window
-    unsafe { ee_ge_win_os(p) as usize }
+    // The renderer receives this same opaque token at window creation. It is
+    // invalidated by platform teardown, without borrowing the GE allocation.
+    ee_base::plat_winit::exports::token() as usize
 }
 
 // ---- the main game form's (`R(rec)->mForm`)
@@ -134,7 +129,6 @@ pub(crate) fn view_bottom() -> f32 {
 // ---- the game UI manager's forms (`EEUIManager`'s record: ui_objects.rs)
 
 use crate::screens::main_form_fields::EeScreensMainFormFields as MfF;
-use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 /// `gUIManager->GetMainGameForm()` (NULL before the manager).
 fn main_form() -> usize {
@@ -146,7 +140,7 @@ pub(crate) fn uim_main_form() -> usize {
 }
 /// `UMG(manager)->GetScenarioEditorForm()`.
 pub(crate) fn um_editor_form(manager: usize) -> usize {
-    with_rec!(manager, UiManager, UmF, |r| r.mScenarioEditorForm) as usize
+    super::ui_objects::manager_for(manager).map_or(0, |m| m.editor_form() as usize)
 }
 /// `gUIManager->GetMainGameForm()->mHotKeyMode`.
 pub(crate) fn gv_hot_key_mode() -> u32 {
@@ -154,7 +148,7 @@ pub(crate) fn gv_hot_key_mode() -> u32 {
     if f == 0 {
         return 0;
     }
-    with_rec!(f, MainForm, MfF, |r| r.mHotKeyMode) as u32
+    with_rec!(f, MAIN_FORM, MfF, |r| r.mHotKeyMode) as u32
 }
 
 // ---- the main game form's controls (`R(rec)->mForm->GetControl(...)`, the cursor read's form)
@@ -198,7 +192,7 @@ pub(crate) fn release_arrow(model: ee_render::gfx::raster::EeGfxModel) {
 macro_rules! mfb_release {
     ($($name:ident: $field:ident),*) => {$(
         pub(crate) fn $name(form: usize) {
-            drop(with_rec!(form, MainFormObjects, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| core::mem::take(&mut r.$field)))
+            drop(with_rec!(form, MAIN_FORM_OBJECTS, crate::screens::main_form_fields::EeScreensMainFormObjects, |r| core::mem::take(&mut r.$field)))
         }
     )*};
 }

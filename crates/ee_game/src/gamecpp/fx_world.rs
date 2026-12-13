@@ -678,9 +678,8 @@ mod tests {
 
     #[test]
     fn set_local_hides_the_effect_from_the_save() {
-        // SAFETY: a zeroed record is a valid plain record
-        let mut r: EeGfxEffectRecord = unsafe { super::super::mem_zeroed() };
-        r.saved = true;
+        let mut r = EeGfxEffectRecord::new(0);
+        assert!(r.saved);
         ee_gamecpp_fw_set_local(&mut r, 3);
         assert!(!r.saved && r.local_only);
         assert_eq!(r.player, 3);

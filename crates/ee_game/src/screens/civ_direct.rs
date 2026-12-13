@@ -18,7 +18,7 @@ use ee_sim::tech_consts::EECivPowerID;
 use ee_sim::units::player_lists;
 use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 use ee_sim::world::unit_fields::EeCxxComplexUnit;
-use ee_sim::world::{ClassView, NodeView, PlayerView, StatsView, UnitView, WorldRead, WorldView};
+use ee_sim::world::{ClassView, NodeView, PlayerView, UnitView, WorldRead, WorldView};
 
 use crate::civilization::EeGameCivFields;
 use crate::screens::game_cpp::{Cpp as _, EeScreensShimText, Ffi};
@@ -76,16 +76,6 @@ fn with_unit<R>(handle: usize, default: R, f: impl FnOnce(&UnitView<'_>) -> R) -
     }
 }
 
-/// The current player's saved numbers (NULL without one).
-fn current_player_saved() -> *mut EeUnitsPlayerSaved {
-    let p = current_player_handle();
-    if p == 0 {
-        core::ptr::null_mut()
-    } else {
-        ee_sim::world::player_fields::saved_of(p as u64)
-    }
-}
-
 /// The save reader normalizes each flag to a Rust bool. Copy the requested value
 /// before the player view expires, using the original fallback for an empty slot.
 fn read_current_saved<R: Default>(read: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
@@ -122,43 +112,21 @@ pub(crate) fn cbh_civ_locked() -> bool {
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationChosen = value`.
 pub(crate) fn cbh_set_civ_chosen(value: bool) {
-    let f = current_player_saved();
-    if !f.is_null() {
-        // SAFETY: the live player's member
-        unsafe { (*f).mCivilizationChosen = value };
-    }
+    ee_sim::world::player_fields::with_player_fields_mut(current_player_handle() as u64, |saved, _| {
+        saved.mCivilizationChosen = value;
+    });
 }
 
 /// `gWorld.GetCurrentPlayer()->mCivilizationLocked = value`.
 pub(crate) fn cbh_set_civ_locked(value: bool) {
-    let f = current_player_saved();
-    if !f.is_null() {
-        // SAFETY: the live player's member
-        unsafe { (*f).mCivilizationLocked = value };
-    }
+    ee_sim::world::player_fields::with_player_fields_mut(current_player_handle() as u64, |saved, _| {
+        saved.mCivilizationLocked = value;
+    });
 }
 
 /// `gWorld.mPlayers[index]` (the civilization capture's).
 pub(crate) fn civc_player(index: i64) -> usize {
     player_handle(index)
-}
-
-/// `static_cast<EeUnitsPlayerSaved*>(player)`.
-pub(crate) fn civc_player_saved(player: usize) -> usize {
-    if player == 0 {
-        0
-    } else {
-        ee_sim::world::player_fields::saved_of(player as u64) as usize
-    }
-}
-
-/// `static_cast<EeUnitsPlayerFields*>(player)`.
-pub(crate) fn civc_player_fields(player: usize) -> usize {
-    if player == 0 {
-        0
-    } else {
-        player + core::mem::offset_of!(ee_sim::world::player::Player, fields)
-    }
 }
 
 /// `gWorld.mNumPlayers` (the area effects' capture).
@@ -501,31 +469,6 @@ pub(crate) fn civh_class_count() -> i64 {
 pub(crate) fn civh_class_listed(kind: i64) -> bool {
     let t = token();
     usize::try_from(kind).ok().and_then(|k| ClassView::by_index(&t, k)).is_some()
-}
-
-/// `upgrade->mUnitClass`.
-pub(crate) fn civh_upgrade_class(up: usize) -> usize {
-    let t = token();
-    // SAFETY: a live class upgrade
-    { StatsView::of(&t, up as u64) }.map_or(0, |s| s.class_handle() as usize)
-}
-
-/// `static_cast<EeUnitsUnitClassUpgradeFields*>(upgrade)`.
-pub(crate) fn civh_upgrade_fields(up: usize) -> usize {
-    if up == 0 {
-        0
-    } else {
-        up + core::mem::offset_of!(ee_sim::world::UnitClassUpgrade, fields)
-    }
-}
-
-/// `static_cast<EeUnitsUnitClassFields*>(unit_class)`.
-pub(crate) fn civh_class_fields(k: usize) -> usize {
-    if k == 0 {
-        0
-    } else {
-        k + core::mem::offset_of!(ee_sim::world::UnitClass, fields)
-    }
 }
 
 /// `node->mIsResearched` (false for none).

@@ -211,7 +211,7 @@ fn the_unload_tiles_go_through_the_buffer() {
     let mut io = io_ints(&[1, 2, 3, 4, 5, 6, 7, 8]);
     split(&mut h, EE_UNITS_GOAL_HOST_FIND_UNLOAD_TILES, 2, 0, &mut io);
     assert_eq!(io.i, [1, 2, 13, 4, 5, 6, 7, 8]);
-    assert!(io.text.is_null());
+    assert!(io.text.is_empty());
     let mut h = Mock::default();
     split(&mut h, EE_UNITS_GOAL_HOST_FIND_UNLOAD_TILES, 2, 0, &mut io);
     assert_eq!(h.ops(), [EE_UNITS_GOAL_HOST_X_IS_TRANSPORT, EE_UNITS_GOAL_HOST_X_AIRPLANE_UNLOAD_TILES]);

@@ -737,7 +737,7 @@ fn saved_group_select(m: P) {
     let pl = sender(m);
     let form = crate::screens::ui_objects::main_game_form() as usize;
     let main_group =
-        crate::screens::uit_direct::with_rec!(form, MainFormObjects, MfObjects, |r| r.main_group_ptr()) as P;
+        crate::screens::uit_direct::with_rec!(form, MAIN_FORM_OBJECTS, MfObjects, |r| r.main_group_ptr()) as P;
     let slot = i64::from(crate::lle::nemsg::originating_slot(m));
     let local_slot = prts(current()).mSlot as i64;
     group_with(pobj(pl).mActiveGroup.raw(), 4, md::saved_group(pl, get::<u8>(m, 1) as i64));
@@ -1034,7 +1034,7 @@ pub fn msg_world_act(m: P, i: &[i64], f: &[f32], a: P, b: P) {
         EE_NETMSG_WACT_TIMER_EXPIRED => {
             let event = super::server_direct::new_screen_event(crate::screens::cpp_events::EE_SCREENS_EV_TIMER_EXPIRED);
             md::ui_post_event(event);
-            super::release_counted(event);
+            crate::screens::game_event::release(event);
         }
         EE_NETMSG_WACT_START_GAME => {
             // every human has shown the main screen: the start at the offset time
@@ -1383,7 +1383,7 @@ pub fn msg_player_act(i: &[i64], pl: P) {
         EE_NETMSG_PACT_SHIFT_MODE => {
             pfields(pl).mShiftMode = i[1] != 0;
             if pl == current() {
-                super::records::g_mouse_rts().mShiftMode = i[1] != 0;
+                super::records::g_mouse_rts().mShiftMode.store(i[1] != 0, core::sync::atomic::Ordering::Relaxed);
             }
         }
         EE_NETMSG_PACT_SEES_ALL => {

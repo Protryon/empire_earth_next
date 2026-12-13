@@ -233,10 +233,10 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
                         as *const ee_sim::units::goals::EeUnitsGoalQueue;
                     let goal =
                         (*q).goal(c as usize).unwrap_or(0) as usize as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
-                    crate::gamecpp::unit_ai_host::ee_gamecpp_goal_dump(
-                        goal,
-                        core::ptr::with_exposed_provenance_mut::<c_void>(a as usize),
-                    );
+                    let dump = crate::gamecpp::unit_ai_host::goal_dump(goal as usize);
+                    if a != 0 && !dump.is_empty() {
+                        dump_write(core::ptr::with_exposed_provenance_mut(a as usize), &dump);
+                    }
                 }
                 0
             }

@@ -394,11 +394,14 @@ fn exec_mm_surf(cmd: MmSurfCmd) {
                 ee_dx7sf_lock(sf);
                 let bits = ee_dx7sf_memory(sf) as *mut u16;
                 let pitch = (ee_dx7sf_bytes_per_row(sf) as u32) >> 1;
-                if top > bottom && right > left {
+                let pixels: &[u16] = if top > bottom && right > left {
                     let slice = std::slice::from_raw_parts_mut(bits, pitch as usize * top as usize);
                     rust(m).redraw_pixels(&mut host, light, slice, pitch as usize, left, right, bottom, top);
-                }
-                ee_app_capture_minimap_pixels(left, right, bottom, top, bits, pitch); // MMPX (TEST ONLY)
+                    slice
+                } else {
+                    &[]
+                };
+                ee_app_capture_minimap_pixels(left, right, bottom, top, pixels, pitch as usize);
                 ee_dx7sf_unlock(sf);
             }
         }

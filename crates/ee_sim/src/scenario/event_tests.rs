@@ -319,14 +319,12 @@ fn the_load_reads_the_effects_then_every_event() {
 }
 
 #[test]
-fn compose_splits_length_and_name() {
+fn compose_passes_the_length_fallback_by_value_and_splits_the_name() {
     let mut log: Vec<(u32, [i64; 4])> = Vec::new();
     let mut call = |op: u32, a: [i64; 4]| {
         log.push((op, a));
-        if op == EE_SCENARIO_EV_FILE_LENGTH_INTO {
-            // the C++ writes the length through the pointer
-            // SAFETY: the adapter hands a live value
-            unsafe { *(a[1] as usize as *mut u32) = 216 };
+        if op == EE_SCENARIO_EV_FILE_LENGTH {
+            return 216;
         }
         7
     };
@@ -337,13 +335,13 @@ fn compose_splits_length_and_name() {
     assert_eq!(
         ops,
         vec![
-            EE_SCENARIO_EV_FILE_LENGTH_INTO,
+            EE_SCENARIO_EV_FILE_LENGTH,
             EE_SCENARIO_EV_NAME_TEXT,
             EE_SCENARIO_EV_SET_NAME_TEXT,
             EE_SCENARIO_EV_FILE_OPEN
         ]
     );
-    assert_eq!(log[0].1[0], 0xe);
+    assert_eq!(log[0].1, [0xe, 108, 0, 0]);
     assert_eq!(log[1].1, [0x3f80_0000, 0, 0, 0]);
     assert_eq!(log[2].1, [0x50, 0, 0, 0]);
 }

@@ -4,21 +4,11 @@
 #![allow(clippy::unnecessary_cast)]
 
 use core::ffi::c_void;
-use core::mem::offset_of;
 use core::ptr;
 
 use super::world_form::{self, FormSpec, Slot};
 
-use crate::screens::uit_direct::Rec;
-
-// ---- Layouts ----
-
-/// HUD fields used by game actions and panel updates.
-#[repr(C)]
-pub(crate) struct RustMainGameForm {
-    pub fields: crate::screens::main_form_fields::EeScreensMainFormFields,
-    pub objects: crate::screens::main_form_fields::EeScreensMainFormObjects,
-}
+pub(super) use super::main_form_fields::RustMainGameForm;
 
 /// The scenario editor owns the civilization used by the player tab.
 #[repr(C)]
@@ -26,23 +16,12 @@ pub(crate) struct RustScenarioEditorForm {
     pub civ: ee_sim::units::player_civ::EeGameCivFields,
 }
 
-/// Record offsets for game UI and sim types (replaced `ee_screenscpp_rec_offset`).
-pub(crate) fn rec_offset(kind: Rec) -> isize {
-    match kind {
-        Rec::UiManager | Rec::SelectedGroup => 0,
-        Rec::MainForm => offset_of!(RustMainGameForm, fields) as isize,
-        Rec::MainFormObjects => offset_of!(RustMainGameForm, objects) as isize,
-        Rec::Action => offset_of!(crate::screens::actions::RustAction, ga) as isize,
-        Rec::ClassName => ee_sim::world::UnitClass::NAME_REC_OFFSET as isize,
-    }
-}
-
 // ---- Rust-allocated UIEvent, GEFontBitmap, UWideString, and EEScreenCapture shims (UI round 16) ----
 
 /// `EECreateScreenEvent(code)` exported under the old C++ shim name for `gamecpp::server_direct`.
 ///
 /// cbindgen:ignore
-pub fn ee_screenscpp_event_new(code: u32) -> *mut c_void {
+pub fn ee_screenscpp_event_new(code: u32) -> usize {
     crate::screens::cpp_events::screen_event(code, 0, 0)
 }
 
@@ -51,7 +30,7 @@ pub(crate) fn mg_hot_key_event_new(button: usize, pressed: bool) -> usize {
         crate::screens::cpp_events::EE_SCREENS_EV_HOT_KEY,
         button,
         usize::from(pressed),
-    ) as usize
+    )
 }
 
 pub(crate) fn uim_delete_wstring(text: usize) {
@@ -118,9 +97,12 @@ pub(crate) fn um_new_editor(manager: usize) {
     crate::civilization::ee_gamecpp_civ_init(ptr::from_mut(&mut editor.civ).cast());
     let form = world_form::register_editor(editor);
     super::editor_form_ffi::construct_editor(form);
-    let fields = crate::gamecpp::records::ui_manager();
-    assert_eq!(ptr::from_mut(fields) as usize, manager);
-    fields.mScenarioEditorForm = form;
+    if let Some(fields) = super::ui_objects::manager_for(manager) {
+        fields.set_editor_form(form);
+    } else {
+        // Construction may reenter teardown. Do not attach to a replacement manager.
+        drop_form(form);
+    }
 }
 
 /// Deletes `manager->GetScenarioEditorForm()`.
@@ -134,19 +116,11 @@ pub(crate) fn ui_manager_new() -> *mut c_void {
     super::ui_manager_ffi::new_manager().cast()
 }
 
-/// Deletes a Rust-allocated `UIManager` (`delete gUIManager`).
-///
-/// # Safety
-/// `mgr` is NULL or the sole manager returned by `ui_manager_new`.
-pub(crate) unsafe fn ui_manager_delete(mgr: *mut c_void) {
-    if mgr.is_null() {
-        return;
-    }
+/// Retain the manager across editor and HUD teardown. The global was already taken.
+pub(crate) fn ui_manager_delete(mgr: *mut c_void) {
+    let Some(manager) = super::ui_objects::manager_for(mgr as usize) else { return };
     um_delete_editor(mgr as usize);
-    // SAFETY: the manager was allocated by ui_objects::new_manager and the caller
-    // has taken it out of gUIManager. Keep it alive through final form teardown.
-    let mut manager = unsafe { Box::from_raw(mgr.cast::<super::ui_objects::EeScreensUiManagerFields>()) };
-    super::ui_objects::ee_screens_ui_manager_fields_drop(&mut manager);
+    super::ui_objects::forget_manager(&manager);
     ee_audio::sound::menu_music::release(crate::gamecpp::globals::get!(gSoundManager) as usize);
     drop_form(super::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME));
     super::world_stack::reset();

@@ -304,6 +304,15 @@ impl EeDx7Surface {
         result
     }
 
+    /// Clearing the whole surface needs no logical rectangle or host metrics.
+    pub fn clear_full<G: Gx, O: Host>(&self, gx: &mut G, host: &mut O, color: [f32; 3], alpha: f32) -> i32 {
+        if self.is_store() {
+            return K_OK;
+        }
+        let fill = pixel::pack_float(self.desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
+        surface::clear(gx, host, self.gx, None, fill)
+    }
+
     /// `Clear` (both forms; `rect` a `GERectangle` in logical units, NULL: the whole surface).
     ///
     /// # Safety
@@ -316,16 +325,15 @@ impl EeDx7Surface {
         color: [f32; 3],
         alpha: f32,
     ) -> i32 {
+        if rect.is_null() {
+            return sf(p).clear_full(gx, host, color, alpha);
+        }
         if sf(p).is_store() {
             return K_OK;
         }
         let fill = pixel::pack_float(sf(p).desc.mPixelFormat, color[0], color[1], color[2], alpha) as u32;
-        let pixels = if rect.is_null() {
-            None
-        } else {
-            let m = Self::metrics(p, sf(p).owner);
-            Some(surface::to_irect(surface::pixel_rect(ge_rect(rect), Some(&m))))
-        };
+        let m = Self::metrics(p, sf(p).owner);
+        let pixels = Some(surface::to_irect(surface::pixel_rect(ge_rect(rect), Some(&m))));
         surface::clear(gx, host, sf(p).gx, pixels, fill)
     }
 

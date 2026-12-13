@@ -455,69 +455,41 @@ impl MemFile {
     }
 
     pub fn new_with(block_size: usize, growable: bool, block_count: usize) -> MemFile {
-        use ee_base::fs::spec::{TempSpec, EE_FS_KIND_MEMORY};
-        use ee_base::ustring::EeUStringObj;
-        let mut spec = TempSpec::startup().into_inner();
-        spec.kind = EE_FS_KIND_MEMORY;
-        let state = Box::into_raw(Box::new(ee_base::fs::EeFsMemFile::new(block_size, growable, block_count)));
-        let temporary_file_name = EeUStringObj::new();
-        MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as P)
+        let state = Box::new(ee_base::fs::EeFsMemFile::new(block_size, growable, block_count));
+        MemFile(ee_base::fs::path_obj::new_memory_file(Box::into_raw(state)) as P)
     }
 
-    /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
-    /// `new FSMemoryFile(state, owns_state)`: wraps an existing `EeFsMemFile*`.
-    pub fn from_state(state: *mut c_void, owns_state: bool) -> MemFile {
+    /// Wrap an existing chunk payload without taking ownership.
+    pub(super) fn borrowed(state: *mut ee_base::fs::EeFsMemFile) -> MemFile {
         use ee_base::fs::spec::{TempSpec, EE_FS_KIND_MEMORY};
         use ee_base::ustring::EeUStringObj;
         let mut spec = TempSpec::startup().into_inner();
         spec.kind = EE_FS_KIND_MEMORY;
         let temporary_file_name = EeUStringObj::new();
-        MemFile(
-            Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state: state.cast(), owns_state })) as P
-        )
+        MemFile(Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: false })) as P)
     }
 
-    #[allow(clippy::mut_from_ref)]
-    fn state(&self) -> &mut ee_base::fs::EeFsMemFile {
-        let ptr = super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state as P;
-        super::records::at_head_mut(ptr, 0)
+    fn state(&mut self) -> &mut ee_base::fs::EeFsMemFile {
+        super::records::at_head_mut::<EeFsMemFileObj>(self.0, 0).state_mut().expect("memory file state")
     }
 
     /// `Load(inFile)`: the contents from a length-prefixed block of `file` (a C++ `FSFile*`).
-    pub fn load(&self, file: P) -> i64 {
+    pub fn load(&mut self, file: P) -> i64 {
         self.state().load_prefixed(&mut CppFile(file as *mut c_void)) as i64
     }
     /// `Save(outFile)`: the length, then the compacted contents, to `file`.
-    pub fn save(&self, file: P) -> i64 {
+    pub fn save(&mut self, file: P) -> i64 {
         self.state().save_prefixed(&mut CppFile(file as *mut c_void)) as i64
     }
 
-    /// The file, no longer freed here ([`MemFile::free`] frees it).
+    /// The file, no longer freed here ([`MemFile::free_handle`] frees it).
     pub fn into_raw(self) -> P {
         std::mem::ManuallyDrop::new(self).0
     }
 
-    /// `delete` of a file [`MemFile::new`] made: its contents and temporary file, then the spec's open file.
-    ///
-    /// # Safety
-    /// `p` came from [`MemFile::into_raw`] and is not used again.
+    /// Release a transferred handle using the same memory file destructor as archive members.
     pub(crate) fn free_handle(p: P) {
-        if p == 0 {
-            return;
-        }
-        let EeFsMemFileObj { mut spec, mut temporary_file_name, state, owns_state } =
-            *super::take_boxed::<EeFsMemFileObj>(p);
-        exec_ps_mem(PsMemCmd::Finish(state, owns_state, &mut spec.stream, &temporary_file_name));
-        super::wstr::free_fs_str(&mut temporary_file_name);
-        drop(ee_base::fs::spec::TempSpec(spec));
-    }
-
-    /// Frees a `MemFile` handle returned by [`MemFile::into_raw`].
-    ///
-    /// # Safety
-    /// `p` is 0 or a live `MemFile` handle not used after the call.
-    pub unsafe fn free(p: P) {
-        Self::free_handle(p);
+        ee_base::fs::path_obj::delete_found_file_handle(p);
     }
 }
 
@@ -533,20 +505,17 @@ fn register_persistent(p: *mut c_void) -> i32 {
     use ee_base::fs::cppobj::{ee_fs_cpp_register, EeFsCppCalls};
     use ee_base::fs::EeFsMemFile;
 
-    fn new_mem_file(state: *mut EeFsMemFile) -> *mut c_void {
-        MemFile::from_state(state.cast(), true).into_raw() as *mut c_void
-    }
-    unsafe fn load(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
-        let mf = MemFile::from_state(d.cast(), false);
+    fn load(p: *mut c_void, ma: u32, mi: u32, d: &mut EeFsMemFile) -> i32 {
+        let mf = MemFile::borrowed(d);
         persistent_io(p, ma, mi, mf.0 as *mut c_void, false)
     }
-    unsafe fn save(p: *mut c_void, ma: u32, mi: u32, d: *mut EeFsMemFile) -> i32 {
-        let mf = MemFile::from_state(d.cast(), false);
+    fn save(p: *mut c_void, ma: u32, mi: u32, d: &mut EeFsMemFile) -> i32 {
+        let mf = MemFile::borrowed(d);
         persistent_io(p, ma, mi, mf.0 as *mut c_void, true)
     }
 
     static CALLS: EeFsCppCalls = EeFsCppCalls {
-        new_mem_file,
+        new_mem_file: ee_base::fs::path_obj::new_memory_file,
         create_default: ee_gamecpp_persistent_create_default,
         load,
         save,
@@ -554,30 +523,41 @@ fn register_persistent(p: *mut c_void) -> i32 {
         delete: ee_gamecpp_persistent_delete,
     };
     ee_fs_cpp_register(&CALLS);
-    exec_ps_mem(PsMemCmd::Register(p))
-}
-
-enum PsMemCmd<'a> {
-    Finish(*mut ee_base::fs::EeFsMemFile, bool, &'a mut *mut c_void, &'a ee_base::fs::spec::EeFsString),
-    Register(*mut c_void),
-}
-
-fn exec_ps_mem(cmd: PsMemCmd<'_>) -> i32 {
-    // SAFETY: live MemFile or Persistent prototype
-    unsafe {
-        match cmd {
-            PsMemCmd::Finish(state, owns, stream, temp) => {
-                ee_base::fs::ffi::ee_fs_mem_finish(state, owns, stream, temp);
-                0
-            }
-            PsMemCmd::Register(p) => ee_base::fs::cppobj::ee_fs_persistent_register_object(p),
-        }
-    }
+    // SAFETY: the prototype was freshly allocated by register_prototype.
+    // Registration takes ownership, including deletion on a duplicate tag.
+    unsafe { ee_base::fs::cppobj::ee_fs_persistent_register_object(p) }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropping_a_borrowed_file_keeps_the_chunk_open_at_the_written_position() {
+        let mut payload = ee_base::fs::EeFsMemFile::new(16, true, 1);
+        {
+            let mut wrapper = MemFile::borrowed(&mut payload);
+            assert_eq!(wrapper.state().write(b"chunk"), (0, 5));
+        }
+        assert_eq!(payload.position(), 5);
+        assert_eq!(payload.write(b"!"), (0, 1));
+        assert_eq!(payload.length(), 6);
+    }
+
+    #[test]
+    fn owned_files_round_trip_the_prefixed_contents() {
+        let mut source = MemFile::new(16, 1);
+        let mut packed = MemFile::new(16, 1);
+        let mut dest = MemFile::new(16, 1);
+        assert_eq!(source.state().write(b"abc"), (0, 3));
+        assert_eq!(source.save(packed.0), PF_OK);
+        assert_eq!(packed.state().set_position(0, 0), 0);
+        assert_eq!(dest.load(packed.0), PF_OK);
+        assert_eq!(dest.state().set_position(0, 0), 0);
+        let mut bytes = [0; 3];
+        assert_eq!(dest.state().read(&mut bytes), (0, Some(3)));
+        assert_eq!(bytes, *b"abc");
+    }
 
     #[test]
     fn the_error_codes_are_the_engines() {

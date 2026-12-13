@@ -11,9 +11,7 @@
 //! (graphics.rs).
 
 use core::ffi::{c_char, c_void};
-#[cfg(not(test))]
-use core::ptr::{addr_of, read_volatile};
-use core::sync::atomic::{AtomicI32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::shim::ShimOut;
@@ -35,8 +33,8 @@ pub struct EeRtsMouseFields {
     pub mPointer: i32,
     /// the overlay picture (= 8; volatile)
     pub mOverlay: i32,
-    /// the local player's shift mode (volatile)
-    pub mShiftMode: bool,
+    /// The simulation and UI can change shift mode between graphics frames.
+    pub mShiftMode: AtomicBool,
     pub mBA2: bool,
     pub mIsFrozen: bool,
     /// the unit calamities pick the unit under it
@@ -60,7 +58,7 @@ impl Default for EeRtsMouseFields {
             mWheel: 0,
             mPointer: 0,
             mOverlay: 0,
-            mShiftMode: false,
+            mShiftMode: false.into(),
             mBA2: false,
             mIsFrozen: false,
             mPosition: Ge2DPoint::default(),
@@ -179,7 +177,7 @@ pub fn pointer_state(mouse: usize) -> Option<([f32; 2], u32, u32, bool)> {
     // Slot 6 is Blank Pointer; still valid (draws transparent).
     let pointer = f.mPointer.max(0) as u32;
     let overlay = f.mOverlay.max(0) as u32;
-    Some(([f.mPosition.x, f.mPosition.y], pointer, overlay, f.mShiftMode))
+    Some(([f.mPosition.x, f.mPosition.y], pointer, overlay, f.mShiftMode.load(Ordering::Relaxed)))
 }
 
 /// The smallest moves seen (`sMinXValue`, `sMinYValue`: 100 at the start).
@@ -450,8 +448,7 @@ pub(crate) fn begin_frame_direct(mouse: usize) {
     let lock = mf(&mut host, mouse).mRenderLock;
     section_ref(lock.cast()).enter(&ee_base::ts::PlatHost);
     let f = mf(&mut host, mouse);
-    // SAFETY: the live mouse holds its shift flag for the entire frame.
-    let shift = unsafe { read_volatile(addr_of!(f.mShiftMode)) };
+    let shift = f.mShiftMode.load(Ordering::Relaxed);
     let mut surfaces = &super::ge_direct::MOUSE_SURFACES;
     f.mFrame.begin(&mut surfaces, f.mPosition, f.mPointer as u32, f.mOverlay as u32, shift);
 }
@@ -518,7 +515,7 @@ mod tests {
             mWheel: 5,
             mPointer: 3,
             mOverlay: 0,
-            mShiftMode: true,
+            mShiftMode: true.into(),
             mBA2: true,
             mIsFrozen: true,
             mPosition: Ge2DPoint::default(),
@@ -539,7 +536,7 @@ mod tests {
         );
         assert!(f.mFrame.just_loaded && !f.mFrame.in_frame);
         assert_eq!((f.mDesktopWidth, f.mDesktopHeight, f.mOverlay, f.mPointer), (1920, 1080, 8, 0));
-        assert!(!f.mIsFrozen && !f.mShiftMode && !f.mBA2);
+        assert!(!f.mIsFrozen && !f.mShiftMode.load(Ordering::Relaxed) && !f.mBA2);
         assert_eq!(f.mSensitivity, 1.0);
     }
 

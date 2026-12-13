@@ -5,16 +5,16 @@
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_audio::sound::managerobj;
 use ee_base::fs::{CppFile, FsFile};
 use ee_base::ustring::{ustring_load, EeUStringObj, OwnedUString};
-use ee_data::db_tables::{media, sounds};
+use ee_data::db_tables::media;
 use ee_data::media::{EeDataMediaLock, EeDataMediaUse};
 
-use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks};
+use ee_data::tables::{EeDataGraphicEffectFields, EeDataGraphicEffectLinks, EeDataSoundFields};
 use ee_render::gfx::effect_reads::{Gobj, GraphicEffect};
 use ee_render::gfx::geffect_table as table;
 use ee_render::renderer::textures::AnimatedTextureId;
@@ -472,39 +472,104 @@ fn is_none32(value: i64) -> bool {
     value as u32 == 0xffff_ffff
 }
 
-// ---- the sound objects (game core round 27: Rust allocations; `EESoundObject` is their view)
-
-/// `EESoundObject`'s members after its records.
-#[repr(C)]
-#[allow(non_snake_case)]
-pub struct EeGameSoundMembers {
-    /// The sample's file name.
-    pub mName: OwnedUString,
-    /// The sound manager's sample (0 while unloaded).
-    pub mSampleID: u32,
+/// Sound handles are opaque keys. A playback operation holds a reference while the
+/// table is unlocked, including across callbacks into the sound manager.
+pub(crate) struct Sound {
+    filename: Box<[u8]>,
+    fields: Mutex<EeDataSoundFields>,
+    usage: EeDataMediaUse,
+    sample: AtomicU32,
 }
 
-/// An `EESoundObject` (db\dbsounds.dat's row): its `EEMedia` kind, the record, the use count, the members.
-#[repr(C)]
-pub struct EeGameSound {
-    pub kind: usize,
-    pub fields: ee_data::tables::EeDataSoundFields,
-    pub usage: EeDataMediaUse,
-    pub members: EeGameSoundMembers,
+impl Sound {
+    fn new(filename: Box<[u8]>, fields: EeDataSoundFields) -> Self {
+        Self { filename, fields: Mutex::new(fields), usage: EeDataMediaUse::default(), sample: AtomicU32::new(0) }
+    }
+
+    pub(crate) fn fields(&self) -> EeDataSoundFields {
+        *self.fields.lock().unwrap()
+    }
+
+    pub(crate) fn sample(&self) -> u32 {
+        self.sample.load(Ordering::Acquire)
+    }
+
+    fn load_sample(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> u32) -> Option<u32> {
+        if self.filename.is_empty() {
+            return None;
+        }
+        let id = load(&self.filename, self.fields());
+        self.sample.store(id, Ordering::Release);
+        (id != u32::MAX).then_some(id)
+    }
+
+    fn load_with(&self, load: impl FnOnce(&[u8], EeDataSoundFields) -> u32) -> i32 {
+        ee_data::media::acquire(
+            &self.usage,
+            &rust_media_lock(),
+            || if self.load_sample(load).is_some() { 0 } else { 9 },
+            || {},
+            false,
+        )
+    }
+
+    fn unload_with(&self, unload: impl FnOnce(u32)) {
+        ee_data::media::release(&self.usage, &rust_media_lock(), || {
+            unload(self.sample());
+            self.sample.store(0, Ordering::Release);
+            true
+        });
+    }
 }
 
-pub(crate) fn sound_obj<'a>(sound: P) -> &'a mut EeGameSound {
-    crate::gamecpp::records::at_head_mut(sound, 0)
+impl Drop for Sound {
+    fn drop(&mut self) {
+        if self.usage.count() != 0 {
+            self.usage.set_count(1);
+            self.unload_with(unload_sample);
+        }
+    }
 }
 
-/// `new EESoundObject`: no name, no sample, unloaded.
-fn sound_new() -> Box<EeGameSound> {
-    Box::new(EeGameSound {
-        kind: EE_MEDIA_KIND_SOUND,
-        fields: ee_data::tables::EeDataSoundFields::default(),
-        usage: EeDataMediaUse::default(),
-        members: EeGameSoundMembers { mName: OwnedUString(EeUStringObj::new()), mSampleID: 0 },
-    })
+#[derive(Default)]
+struct SoundTable {
+    rows: Vec<Arc<Sound>>,
+    indices: BTreeMap<usize, usize>,
+}
+
+impl SoundTable {
+    fn push(&mut self, sound: Sound) {
+        let row = Arc::new(sound);
+        self.indices.insert(Arc::as_ptr(&row) as usize, self.rows.len());
+        self.rows.push(row);
+    }
+
+    fn handle(&self, index: u32) -> usize {
+        self.rows.get(index as usize).map_or(0, |row| Arc::as_ptr(row) as usize)
+    }
+
+    fn lookup(&self, handle: usize) -> Option<Arc<Sound>> {
+        self.indices.get(&handle).map(|&i| Arc::clone(&self.rows[i]))
+    }
+}
+
+fn sounds() -> std::sync::MutexGuard<'static, SoundTable> {
+    static TABLE: Mutex<SoundTable> = Mutex::new(SoundTable { rows: Vec::new(), indices: BTreeMap::new() });
+    TABLE.lock().unwrap()
+}
+
+fn replace_sounds(table: SoundTable) {
+    // Release the table lock before the old rows unload their samples.
+    let old = std::mem::replace(&mut *sounds(), table);
+    drop(old);
+}
+
+pub(crate) fn sound_obj(handle: P) -> Option<Arc<Sound>> {
+    sounds().lookup(handle)
+}
+
+pub(crate) fn sound_fields(handle: P) -> EeDataSoundFields {
+    sound_obj(handle).map_or_else(EeDataSoundFields::default, |sound| sound.fields())
 }
 
 /// `gSoundManager` (the game's; the tests run none).
@@ -518,33 +583,12 @@ fn sound_manager() -> usize {
     panic!("no sound manager in the tests")
 }
 
-/// A sample id as the sound manager takes it (its low 32 bits: `(uint32_t)` on LP64).
-#[allow(clippy::unnecessary_cast)]
-fn sample32(id: u32) -> u32 {
-    id as u32
+fn load_sample(name: &[u8], fields: EeDataSoundFields) -> u32 {
+    managerobj::ee_sound_manager_load(sound_manager(), name, fields.mCategory as u32, fields.mMaxInstances as u32)
 }
 
-/// `EeSoundWide`: a none (-1) or paused (-2) id keeps all bits set on LP64.
-fn sound_wide(value: u32) -> u32 {
-    if value >= 0xffff_fffe {
-        value as i32 as u32
-    } else {
-        value
-    }
-}
-
-/// `mSampleID = gSoundManager->Load(mName, mCategory, mMaxInstances)`: the sample.
-fn sound_load_sample(sound: P) -> u32 {
-    let s = sound_obj(sound);
-    let name = s.members.mName.bytes();
-    let id = managerobj::ee_sound_manager_load(
-        sound_manager(),
-        name,
-        s.fields.mCategory as u32,
-        s.fields.mMaxInstances as u32,
-    );
-    s.members.mSampleID = sound_wide(id);
-    s.members.mSampleID
+fn unload_sample(id: u32) {
+    managerobj::ee_sound_manager_unload(sound_manager(), id);
 }
 
 /// Safe re-entrant mutex for the sounds' and songs' use-count lock (replaces `sDatabaseLock`).
@@ -687,33 +731,24 @@ pub fn effect_media(effect: P, kind_count: impl Fn(i32) -> i32, kind_at: impl Fn
 /// `EESoundObject::Dump`: each sound still loaded, with its use count.
 pub fn dump_sounds(file: P) {
     print(file, b"\n\n**********Sound Object Table*********\n\n");
-    for i in 0..sounds().len() {
-        let sound = sounds().at(i) as P;
-        if sound != 0 {
-            let count = sound_obj(sound).usage.count() as i64 as i32;
-            if count > 0 {
-                print(file, &media_count_line(sound_obj(sound).members.mName.bytes(), b"", count));
-            }
+    let rows = sounds().rows.clone();
+    for row in rows {
+        let count = row.usage.count() as i32;
+        if count > 0 {
+            print(file, &media_count_line(&row.filename, b"", count));
         }
     }
 }
 
-/// `EESoundObject::UnloadTable`: every sound deleted, the table emptied.
 pub fn unload_sounds() {
-    for i in 0..sounds().len() {
-        sound_delete(sounds().at(i) as P);
-    }
-    sounds().resize(0);
+    replace_sounds(SoundTable::default());
 }
 
 /// `EESoundObject::Play(volume, pan, pitch)`: loads the sample and plays it once (registered as a one-shot; the
 /// sample unloaded again when it does not play); 9 when it fails.
 pub fn play_sound(sound: P, volume: f32, pan: f32, pitch: f32) -> i32 {
-    let named = !sound_obj(sound).members.mName.bytes().is_empty();
-    if !named || is_none32(sound_load_sample(sound) as i64) {
-        return 9;
-    }
-    let sample = sample32(sound_obj(sound).members.mSampleID);
+    let Some(sound) = sound_obj(sound) else { return 9 };
+    let Some(sample) = sound.load_sample(load_sample) else { return 9 };
     let handle = managerobj::ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, false);
     if is_none32(i64::from(handle)) {
         managerobj::ee_sound_manager_unload(sound_manager(), sample);
@@ -830,39 +865,42 @@ fn physics_random(_: i32, _: i32) -> i32 {
 
 /// `EESoundObject::Get`: the sound at a table index, NULL past the end.
 pub(crate) fn sound_get(index: u32) -> P {
-    if (index as u64) < sounds().len() as u64 {
-        sounds().at(index as usize) as P
-    } else {
-        0
-    }
+    sounds().handle(index)
 }
 
-/// `std::find(gSoundObjects.begin(), gSoundObjects.end(), sound) - gSoundObjects.begin()`: the sound's index, the
-/// table's size when it is not in it (the calamity capture's).
+/// The calamity capture stores the table size for an unknown sound.
 pub(crate) fn sound_object_index(sound: P) -> i64 {
-    let n = sounds().len();
-    (0..n).find(|&i| sounds().at(i) as P == sound).unwrap_or(n) as i64
+    let table = sounds();
+    table.indices.get(&sound).copied().unwrap_or(table.rows.len()) as i64
 }
 
-/// `EESoundObject::LoadTable`: each sound record after its sample's name.
+/// Publish the complete table after decoding all rows. As before, a missing
+/// count leaves the old table intact and a short row is still decoded.
 pub fn load_sounds(file: P) -> i32 {
-    read_table(
+    let mut next = SoundTable::default();
+    let mut started = false;
+    let result = read_table(
         file,
         ee_data::tables::ee_data_sound_record_size(),
-        |count| {
-            sounds().resize(count as usize);
+        |_| {
+            started = true;
             true
         },
         |file, _| {
-            let mut sound = sound_new();
-            ustring_load(sound.members.mName.as_record_mut().expect("allocated sample name"), file);
-            sound
+            let mut name = OwnedUString(EeUStringObj::new());
+            ustring_load(name.as_record_mut().expect("allocated sample name"), file);
+            Box::<[u8]>::from(name.bytes())
         },
-        |index, record, mut sound| {
-            ee_data::tables::ee_data_sound_from_record(record, &mut sound.fields);
-            sounds().set(index as usize, Box::into_raw(sound).cast());
+        |_, record, name| {
+            let mut fields = EeDataSoundFields::default();
+            ee_data::tables::ee_data_sound_from_record(record, &mut fields);
+            next.push(Sound::new(name, fields));
         },
-    )
+    );
+    if started {
+        replace_sounds(next);
+    }
+    result
 }
 
 /// File, texture, fourteen pairs of part names, shadow model and texture.
@@ -987,21 +1025,6 @@ fn graphic_name_slot(obj: &mut EeGameGraphicObject, slot: usize) -> &mut *mut c_
     }
 }
 
-/// `delete sound` (was `~EESoundObject`): its sample unloaded if loaded (the count forced to its last use), its
-/// name freed.
-pub fn sound_delete(sound: P) {
-    if sound == 0 {
-        return;
-    }
-    if sound_obj(sound).usage.count() != 0 {
-        sound_obj(sound).usage.set_count(1);
-        sound_unload_media(sound);
-    }
-    // SAFETY: sound_new allocated this box and no users remain. Its
-    // transparent OwnedUString drops the sample name with the record.
-    unsafe { drop(Box::from_raw(sound as *mut EeGameSound)) };
-}
-
 /// Release the graphic's part allocations and clear all renderer views.
 pub fn clear_parts(object: *mut c_void) {
     edit_parts(object, |parts| *parts = GraphicParts::default());
@@ -1015,28 +1038,13 @@ fn lock_sleep() {
 
 /// The first user loads the sample. Return 9 if it has no name or fails to load.
 pub fn sound_load_media(sound: P) -> i32 {
-    ee_data::media::acquire(
-        &sound_obj(sound).usage,
-        &rust_media_lock(),
-        || {
-            if sound_obj(sound).members.mName.bytes().is_empty() || is_none32(sound_load_sample(sound) as i64) {
-                9
-            } else {
-                0
-            }
-        },
-        || {},
-        false,
-    )
+    sound_obj(sound).map_or(9, |row| row.load_with(load_sample))
 }
 
 pub fn sound_unload_media(sound: P) -> i32 {
-    ee_data::media::release(&sound_obj(sound).usage, &rust_media_lock(), || {
-        let s = sound_obj(sound);
-        managerobj::ee_sound_manager_unload(sound_manager(), sample32(s.members.mSampleID));
-        s.members.mSampleID = 0;
-        true
-    });
+    if let Some(row) = sound_obj(sound) {
+        row.unload_with(unload_sample);
+    }
     0
 }
 
@@ -1109,8 +1117,6 @@ pub(crate) fn load_music_file(file: *mut c_void) -> i32 {
 
 /// `EEGraphicObject` (the media table's).
 pub const EE_MEDIA_KIND_GRAPHIC: usize = 0;
-/// `EESoundObject`.
-pub const EE_MEDIA_KIND_SOUND: usize = 1;
 /// `EEMusicObject`.
 pub const EE_MEDIA_KIND_MUSIC: usize = 2;
 /// `EEGraphicEffect`.
@@ -1118,8 +1124,8 @@ pub const EE_MEDIA_KIND_EFFECT: usize = 3;
 
 /// Ignore cleared or stale selections in the debug sound controls.
 pub(crate) fn sound_set_volume(sound: usize, volume: f32) {
-    if sounds().contains(sound as u64) {
-        sound_obj(sound).fields.mVolume = volume;
+    if let Some(row) = sound_obj(sound) {
+        row.fields.lock().unwrap().mVolume = volume;
     }
 }
 
@@ -1144,7 +1150,7 @@ pub(crate) fn graphic_sound(model: usize, second: bool, index: usize) -> usize {
 
 /// `((EESoundObject*)sound)->mSampleID`.
 pub(crate) fn sound_sample_id(sound: usize) -> u32 {
-    sound_obj(sound).members.mSampleID
+    sound_obj(sound).map_or(0, |row| row.sample())
 }
 
 /// Identify legacy handles by their owners. Never dereference the kind word
@@ -1156,8 +1162,12 @@ pub(crate) fn media_load_inner(handle: P, load: bool) -> i32 {
     if media().contains(handle as u64) {
         return if load { graphic_load_media(handle) } else { graphic_unload_media(handle) };
     }
-    if sounds().contains(handle as u64) {
-        return if load { sound_load_media(handle) } else { sound_unload_media(handle) };
+    if let Some(row) = sound_obj(handle) {
+        if load {
+            return row.load_with(load_sample);
+        }
+        row.unload_with(unload_sample);
+        return 0;
     }
     let song = catalog().songs.get(&handle).cloned();
     if let Some(song) = song {
@@ -1198,6 +1208,66 @@ pub fn effect_unload(effect: P) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sound_handles_resolve_by_row_and_playback_can_outlive_the_table() {
+        let mut table = SoundTable::default();
+        let fields = EeDataSoundFields { mVolume: 0.5, mCategory: 3, mLooping: true, ..Default::default() };
+        table.push(Sound::new(Box::from(&b"first.wav"[..]), fields));
+        let key = table.handle(0);
+        table.push(Sound::new(Box::from(&b"second.wav"[..]), fields));
+        assert_ne!(key, 0);
+        assert_eq!(table.handle(0), key);
+        assert_ne!(table.handle(1), key);
+        assert_eq!(table.handle(2), 0);
+        assert!(table.lookup(0).is_none());
+        assert!(table.lookup(usize::MAX).is_none());
+        let playing = table.lookup(key).unwrap();
+        let weak = Arc::downgrade(&playing);
+        let other = Arc::downgrade(&table.rows[1]);
+        *playing.fields.lock().unwrap() = EeDataSoundFields { mVolume: 0.75, ..fields };
+        assert_eq!(table.lookup(key).unwrap().fields().mVolume, 0.75);
+        assert_eq!(table.rows[1].fields(), fields);
+        drop(table);
+        assert!(other.upgrade().is_none());
+        assert_eq!(&*playing.filename, b"first.wav");
+        assert!(playing.fields().mLooping);
+        drop(playing);
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
+    fn sound_first_load_and_last_release_share_one_sample() {
+        let sound = Sound::new(Box::from(&b"test.wav"[..]), EeDataSoundFields::default());
+        let first = sound.load_with(|name, _| {
+            assert_eq!(name, b"test.wav");
+            71
+        });
+        let second = sound.load_with(|_, _| unreachable!());
+        let sample = sound.sample();
+        let mut released = Vec::new();
+        sound.unload_with(|id| released.push(id));
+        let remaining = sound.sample();
+        sound.unload_with(|id| released.push(id));
+        assert_eq!((first, second), (0, 0));
+        assert_eq!((sample, remaining), (71, 71));
+        assert_eq!(released, [71]);
+        assert_eq!(sound.sample(), 0);
+        assert_eq!(sound.usage.count(), 0);
+    }
+
+    #[test]
+    fn failed_sound_load_still_needs_the_matching_release() {
+        for (name, expected) in [(&b""[..], 0), (&b"missing.wav"[..], u32::MAX)] {
+            let sound = Sound::new(Box::from(name), EeDataSoundFields::default());
+            let result = sound.load_with(|_, _| u32::MAX);
+            let count = sound.usage.count();
+            let mut released = None;
+            sound.unload_with(|id| released = Some(id));
+            assert_eq!((result, count, released), (9, 1, Some(expected)));
+            assert_eq!(sound.sample(), 0);
+        }
+    }
 
     fn test_song(name: &[u8]) -> Arc<EeGameMusicObject> {
         let mut record = vec![0; ee_data::tables::ee_data_music_record_size()];

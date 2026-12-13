@@ -238,7 +238,7 @@ impl Chunk {
 enum PsCmd<'a> {
     ChunkFree(&'a mut ee_base::fs::EeFsChunk),
     ChunkSave(&'a mut ee_base::fs::EeFsChunk, u32, u32, P),
-    ChunkLoad(&'a ee_base::fs::EeFsChunk, *mut *mut c_void),
+    ChunkLoad(&'a mut ee_base::fs::EeFsChunk, &'a mut *mut c_void),
     FileName(P, &'a mut *const std::ffi::c_char),
     FindFile(*mut c_void, *const std::ffi::c_char, &'a mut *mut c_void),
     SaveTextName(*const std::ffi::c_char, u32, &'a mut *const std::ffi::c_char),
@@ -536,7 +536,7 @@ fn load_into_game(file: P, reload: bool, state: P) -> i64 {
 /// SaveGameToFile: the game written into memory, then to the file (the old text twin deleted first), and "Game saved."
 /// or an error reported; the first error.
 fn save_to_file(file: P, time: u32) -> i64 {
-    let memory = super::persistent::MemFile::new(0x400, 1000);
+    let mut memory = super::persistent::MemFile::new(0x400, 1000);
     let text_name = super::OwnedPtr::new(super::ustr_new(), super::ustr_free);
     // GetSaveTextName(file's name, true)
     let name = &super::records::at_head_mut::<ee_base::fs::spec::EeFsSpec>(file, 0).file;
@@ -576,7 +576,7 @@ fn reload_saved_game(file: P) -> i64 {
     super::state::ee_gamecpp_state_clear(st as *mut c_void);
     let r = load_game_state(st, file);
     if tail(st).mIsLoadedGame && r == PF_OK {
-        if !super::records::ui_manager().mScenarioEditorForm.is_null() {
+        if !crate::screens::ui_objects::editor_form().is_null() {
             super::ui_editor_clear_selection();
         }
         crate::preload::ee_preload_wait_for_queue(super::globals::get!(gDataPreLoading));
@@ -705,7 +705,7 @@ fn slot<'a>(options: P, i: i64) -> &'a EeAppOptionsPlayerFields {
 pub fn ee_gamecpp_ps_validate(file: *mut c_void, message: *mut c_void) -> bool {
     let (file, message) = (file as P, message as P);
     let header = super::persist_parts::Header::new();
-    let memory = super::persistent::MemFile::new(1000, 1);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
     let mut result = false;
     super::wstr::assign(message, b"");
     Pf(file).close();
@@ -788,7 +788,7 @@ pub fn ee_gamecpp_ps_write_save(name: *const c_void, time: u32, file: *mut c_voi
 
 /// `EEGameStateLoader::Load`: a saved game or scenario file loaded into memory and the game state restored from it.
 fn loader_load(state: P, file: P) -> bool {
-    let memory = super::persistent::MemFile::new(1000, 1);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
     let mut result = false;
     // SAFETY: `file` is a live `FSFile*`
     let mut name = core::ptr::null();
@@ -813,7 +813,7 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
     let mut result = false;
     super::ts_lock(tail(st).mLock as P).write_lock(&ee_base::ts::PlatHost);
     super::state::ee_gamecpp_state_init(st as *mut c_void);
-    if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0 {
+    if crate::screens::ui_objects::in_scenario_editor() {
         tail(st).mInScenarioEditor = true;
     }
     if header_load(header.0, header_file) == PF_OK {
@@ -853,18 +853,15 @@ fn load_game(st: P, header_file: P, file: P) -> bool {
     result
 }
 
-fn chunk_load_persistent(chunk: &Chunk, out: *mut *mut c_void) -> i64 {
-    // SAFETY: the chunk's live state, a writable out value
-    exec_ps(PsCmd::ChunkLoad(&chunk.0, out))
-}
-
 /// ReadPersistent: the next chunk of a saved game and its persistent object made; the read error.
 fn read_persistent(file: P, out: &mut P) -> i64 {
     let mut chunk = Chunk::new();
     *out = 0;
     let mut r = chunk.load_from_file(file);
     if r == PF_OK {
-        r = chunk_load_persistent(&chunk, out as *mut P as *mut *mut c_void);
+        let mut object = core::ptr::null_mut();
+        r = exec_ps(PsCmd::ChunkLoad(&mut chunk.0, &mut object));
+        *out = object as P;
     }
     r
 }
@@ -1025,7 +1022,7 @@ fn prts<'a>(pl: P) -> &'a mut EeUnitsRtsPlayerFields {
 /// chunk without allocating a persistent object or touching `World`.
 pub fn load_scenario_effects(name: &[u8]) -> Result<Vec<(i32, i32, Vec<u8>)>, i32> {
     let header = super::persist_parts::Header::new();
-    let memory = super::persistent::MemFile::new(1000, 1);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
     let text = std::ffi::CString::new(name).unwrap_or_default();
     let path = crate::gamecpp::globals::get!(gDataPath) as *mut c_void;
     let mut spec: *mut c_void = std::ptr::null_mut();

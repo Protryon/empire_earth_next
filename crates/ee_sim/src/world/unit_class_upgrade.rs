@@ -139,15 +139,25 @@ pub fn with_upgrade<R>(handle: u64, f: impl FnOnce(&UnitClassUpgrade) -> R) -> O
     crate::world::game_hooks::with_world(|w| w.upgrade(handle).map(f))
 }
 
-/// Resolves the owning [`UnitClass`](crate::world::UnitClass) handle of a live [`UnitClassUpgrade`] in one lock.
-pub fn upgrade_class_handle(handle: u64) -> Option<u64> {
+/// Read an upgrade and the class registered for it under the same world borrow.
+/// A missing class is distinct from a stale upgrade handle.
+pub fn with_upgrade_class<R>(
+    handle: u64,
+    visit: impl FnOnce(&UnitClassUpgrade, Option<&crate::world::UnitClass>) -> R,
+) -> Option<R> {
     if handle == 0 {
         return None;
     }
     crate::world::game_hooks::with_world(|w| {
-        let cid = w.upgrade(handle)?.class_id();
-        Some(cid.and_then(|c| w.class(c)).map_or(0, crate::world::UnitClass::as_handle))
+        let upgrade = w.upgrade(handle)?;
+        let class = upgrade.class_id().and_then(|id| w.class(id));
+        Some(visit(upgrade, class))
     })
+}
+
+/// Resolves the owning [`UnitClass`](crate::world::UnitClass) handle of a live [`UnitClassUpgrade`] in one lock.
+pub fn upgrade_class_handle(handle: u64) -> Option<u64> {
+    with_upgrade_class(handle, |_, class| class.map_or(0, crate::world::UnitClass::as_handle))
 }
 
 /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.

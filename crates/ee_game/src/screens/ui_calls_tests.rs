@@ -146,16 +146,16 @@ fn the_builder_music_and_choice() {
 #[test]
 fn the_messages_events_and_actions() {
     let mut f = Fake::default();
-    ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 1, 0);
-    ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 2, 0);
-    ui_message(&mut f, EE_SCREENS_UI_OP_UNLOCK, 1, 0);
+    ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 1);
+    ui_message(&mut f, EE_SCREENS_UI_OP_LOCK, 2);
+    ui_message(&mut f, EE_SCREENS_UI_OP_UNLOCK, 1);
     assert_eq!(f.calls(), "world_read_lock()\nworld_write_lock()\nworld_read_unlock()");
     let mut f = Fake::default();
-    ui_message(&mut f, EE_SCREENS_UI_OP_HOST_GONE, 0, 0);
+    ui_message(&mut f, EE_SCREENS_UI_OP_HOST_GONE, 0);
     assert_eq!(f.calls(), "set_quit_flag()\nboot_client_host_gone_new()\npost_action(0)\naction_dereference(0)\nclient_disconnect()\ncommunications()\nnew_client()\nclient_start_threads()");
     let mut f = Fake::default();
     f.answer("chat_entry_new", &[3]);
-    ui_message(&mut f, EE_SCREENS_UI_OP_DIALOG_LOG, 8, 0);
+    ui_message(&mut f, EE_SCREENS_UI_OP_DIALOG_LOG, 8);
     assert_eq!(
         f.calls(),
         "chat_entry_new()\nchat_entry_text_from_dialog(3, 8)\nchat_entry_set_type(3, 1)\nchat_log_add(3)\nchat_entry_delete(3)"

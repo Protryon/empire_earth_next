@@ -218,6 +218,14 @@ pub(crate) fn with_class_at<R>(k: usize, read: impl FnOnce(ee_sim::world::view::
     ee_sim::world::view::ClassView::by_index(&t, k).map(read)
 }
 
+/// Resolve an editor class handle against the current table. Check the address again after
+/// looking up its slot so a replacement class cannot supply data for a stale selection.
+#[cfg(not(test))]
+pub(crate) fn try_with_class<R>(handle: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
+    let id = ee_sim::world::unit_class::class_id_of_handle(handle as u64)?;
+    with_class_at(id.index(), |view| (view.handle() == handle as u64).then(|| read(view.unit_class())))?
+}
+
 /// `gUnitClassTable[k]` (0 for an empty slot or past the table).
 pub fn uc_at(k: usize) -> P {
     with_class_at(k, |c| c.handle() as P).unwrap_or(0)
@@ -264,13 +272,6 @@ pub fn cp_fields(c: P) -> *mut ee_sim::cp::fields::EeCpFields {
 /// Computer player `c`'s record (`EeCpFields`), mutable.
 pub fn cp_fields_mut<'a>(c: P) -> &'a mut ee_sim::cp::fields::EeCpFields {
     &mut at_head_mut::<Player>(c, 0).computer.as_deref_mut().expect("cp_fields: player is not a computer player").fields
-}
-
-/// The shared handler for a live game event.
-#[cfg(not(test))]
-pub(crate) fn ui_event<'a>(event: P) -> &'a crate::screens::game_event::Record {
-    // SAFETY: the caller holds a reference to a live event for the borrow.
-    unsafe { &*at_head(event, 0) }
 }
 
 /// Player `index`'s computer player (`gWorld.mPlayers[index]->mComputerPlayer`; 0 for none).
@@ -574,7 +575,7 @@ pub fn g_mouse_rts<'a>() -> &'a mut crate::rts::mouse::EeRtsMouseFields {
 
 /// The main game form's record (`gUIManager->GetMainGameForm()`; None without the form or its registered offset).
 pub fn main_form<'a>() -> Option<&'a mut crate::screens::main_form_fields::EeScreensMainFormFields> {
-    let form = ui_manager().mMainGameForm;
+    let form = crate::screens::ui_objects::main_game_form();
     crate::screens::main_form_fields::record(form).map(|r| at_head_mut(r as P, 0))
 }
 
@@ -606,11 +607,6 @@ pub fn terrain<'a>(t: P) -> &'a mut ee_data::tables::EeDataTerrainFields {
 /// A unit class's upgrade table (`mImprovements`: its Rust record).
 pub fn improvements<'a>(c: P) -> &'a ee_data::tables::EeDataUpgradeFields {
     at_head_mut(uc_links(c).mImprovements.as_ptr() as P, 0)
-}
-
-/// `gUIManager`'s record (the manager is live: the C++ read it through the global).
-pub fn ui_manager<'a>() -> &'a mut crate::screens::ui_objects::EeScreensUiManagerFields {
-    at_head_mut(crate::screens::ui_objects::manager().expect("gUIManager") as P, 0)
 }
 
 /// `gUserInterface`'s record (the UI object is live: the C++ read it through the global).

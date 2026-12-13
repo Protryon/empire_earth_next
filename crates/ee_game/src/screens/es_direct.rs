@@ -181,7 +181,7 @@ static SAVED_MAIN_FORM: AtomicUsize = AtomicUsize::new(0);
 
 /// `gSavedMainGameForm = gUIManager->GetMainGameForm()`.
 pub fn save_main_game_form() {
-    SAVED_MAIN_FORM.store(records::ui_manager().mMainGameForm as usize, Ordering::Relaxed);
+    SAVED_MAIN_FORM.store(super::ui_objects::main_game_form() as usize, Ordering::Relaxed);
 }
 
 /// `gSavedMainGameForm = NULL`.
@@ -262,7 +262,7 @@ pub fn display_logical_size(
 
 /// `gUserInterface->PostEvent(event, NULL)`.
 pub fn post_event(event: usize) {
-    crate::screens::ui_objects::ui_post_event(event as *mut c_void);
+    crate::screens::ui_objects::ui_post_event(event);
 }
 
 /// `gUserInterface->PostPauseInformation(paused)`.
@@ -394,7 +394,7 @@ pub(crate) fn guaranteed_local(message: *mut c_void) {
     }
 }
 
-/// `ProcessGuaranteedLocalUserInput(ee_gamecpp_new_full_player(&slot, &slot.mName), kSlotNone)` of the lobby
+/// `ProcessGuaranteedLocalUserInput(new_full_player(&slot, &slot.mName), kSlotNone)` of the lobby
 /// options' slot `index`.
 pub fn send_full_player(index: u32) {
     // The dispatch checks the slot range. The message builder reads the name from this same slot.
@@ -551,7 +551,7 @@ pub fn tp_mg_chat_log(text: crate::screens::game_cpp::EeScreensShimText) {
 
 /// `gUserInterface->PostEnterScenarioEditor(gUIManager->GetInScenarioEditor())`.
 pub fn post_enter_scenario_editor() -> i32 {
-    ui_post(0x411, records::ui_manager().mInScenarioEditor as usize, 0) as i32
+    ui_post(0x411, super::ui_objects::in_scenario_editor() as usize, 0) as i32
 }
 
 // ---- the lobby options' strings (UWideString handles: str_direct's record calls)
@@ -1143,31 +1143,24 @@ pub fn disp_mode_bits(r: usize, s: usize, m: usize) -> u64 {
 }
 
 /// `gRasterizer->GetScreen(screen)->GetCurrentMode()`.
-fn current_mode(screen: u32) -> crate::gamecpp::utilities::EeGamecppVideoMode {
-    let dx7 = crate::gamecpp::rast::screen_dx7(crate::gamecpp::rast::rast_on(screen as u32).screen_object());
-    if dx7.is_null() {
-        return Default::default();
-    }
-    // SAFETY: the live screen's current mode (a GEVideoMode)
-    unsafe {
-        *(ee_render::dx7::scrobj::ee_dx7sc_current_mode(dx7) as *const crate::gamecpp::utilities::EeGamecppVideoMode)
-    }
+fn current_mode(screen: u32) -> ee_render::dx7::screen::VideoMode {
+    crate::gamecpp::app_direct_ops::screen_mode(screen, None)
 }
 
 pub fn disp_current_width(screen: u32) -> u64 {
-    current_mode(screen).width as u64
+    current_mode(screen).mWidth as u64
 }
 
 pub fn disp_current_height(screen: u32) -> u64 {
-    current_mode(screen).height as u64
+    current_mode(screen).mHeight as u64
 }
 
 pub fn disp_current_refresh(screen: u32) -> u64 {
-    current_mode(screen).refresh_rate as u64
+    current_mode(screen).mRefreshRate as u64
 }
 
 pub fn disp_current_bits(screen: u32) -> u64 {
-    current_mode(screen).bit_count as u64
+    current_mode(screen).mBitCount as u64
 }
 
 // ---- hot keys
@@ -1605,7 +1598,7 @@ pub fn tp_le_send_map_type(value: u32, text: EeScreensShimText) {
 
 /// `(UIManager*)gUIManager`.
 pub fn tp_ui_manager() -> usize {
-    super::ui_objects::manager().map_or(0, |manager| manager as usize)
+    super::ui_objects::manager().map_or(0, |manager| std::sync::Arc::as_ptr(&manager) as usize)
 }
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
@@ -1738,11 +1731,12 @@ pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
     o.0.extend_from_slice(text.as_bytes());
 }
 
-/// `ee_gamecpp_server_refuse(server, EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot))`.
+/// Read the slot number before network callbacks, then resend the boot question's player copy.
 pub fn server_refuse_boot(server: usize) {
     let boot = lobby_boot();
-    // SAFETY: the live server and the boot question's slot copy
-    unsafe { crate::gamecpp::session_objs::ee_gamecpp_server_refuse(server as *mut c_void, boot as *mut c_void) };
+    let slot = records::opt_player_mut(boot).mSlot as u8;
+    crate::gamecpp::session_objs::refuse_slot(server, slot);
+    crate::gamecpp::session_objs::send_full_player_information(server, boot);
 }
 
 /// `ee_gamecpp_ps_validate(spec, &EEScratch<UWideString>(kScratchShimMessage))`.

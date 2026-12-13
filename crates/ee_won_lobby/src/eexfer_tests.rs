@@ -47,16 +47,6 @@ fn host(_obj: *mut c_void, op: EeWonEeXferOp, a: isize, b: isize, c: isize) -> i
             R.with(|r| *r.borrow_mut().refs.entry(a).or_default() -= 1);
             0
         }
-        Op::SavedGameInfo => {
-            let ans = expect(&format!("op 1 path '{}' = ", cstr(a)));
-            let mut v = ans.split(' ').map(|x| x.parse::<u64>().unwrap());
-            // SAFETY: the objects' out values
-            unsafe {
-                *(b as *mut u32) = v.next().unwrap() as u32;
-                *(c as *mut u32) = v.next().unwrap() as u32;
-            }
-            0
-        }
         Op::QueueSend | Op::QueueDownload => {
             // SAFETY: `c` bytes of path at `b`
             let path = unsafe { std::slice::from_raw_parts(b as *const u8, c as usize) };
@@ -121,7 +111,13 @@ fn replay(head: &str, lines: &[String]) {
     let (send_path, sample) = rest[3].rsplit_once('|').unwrap();
     let sample: u64 = sample.parse().unwrap();
     R.with(|r| *r.borrow_mut() = Replay { lines: lines.to_vec(), ..Replay::default() });
-    let x = ee_won_eexfer_new(0x7000 as *mut c_void, Some(host));
+    let mut transfer = EeWonEeXfer::new(0x7000 as *mut c_void, Some(host));
+    transfer.save_info = |path| {
+        let ans = expect(&format!("op 1 path '{}' = ", path.to_string_lossy()));
+        let mut values = ans.split(' ').map(|x| x.parse::<u64>().unwrap() as u32);
+        (values.next().unwrap(), values.next().unwrap())
+    };
+    let x = register_xfer(transfer);
     R.with(|r| r.borrow_mut().xfer = x as usize);
     let s = EeWonEeXferSend::new(0x7100 as *mut c_void, Some(host), send_path.as_bytes());
     let music = ee_won_eesound_new(MUSIC_HOST as *mut c_void, EeWonEeSoundKind::Music, Some(sound_host), 0);

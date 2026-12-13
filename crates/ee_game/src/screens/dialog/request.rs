@@ -31,7 +31,15 @@ impl SaveSlot {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScreenAnswer {
+    NoCustomCampaigns,
+    CloseCampaign,
+    RestoreDefaults,
+}
+
 pub(crate) enum Answer {
+    Screen(ScreenAnswer),
     Save(PendingSave),
     Localization(crate::screens::editor_selt::Localization),
     // The request may cross from the game thread to the UI thread. Keep the opaque argument
@@ -51,6 +59,10 @@ pub(crate) struct Request {
 impl Request {
     pub(crate) fn new(message: Vec<u8>, answers: [Option<Answer>; 2]) -> Self {
         Self { message, answers, buttons: [0; 4] }
+    }
+
+    pub(crate) fn screen(message: &[u8], action: Option<ScreenAnswer>) -> Self {
+        Self::new(message.to_vec(), [action.map(Answer::Screen), None])
     }
 
     pub(crate) fn button(&mut self, control: u32, packed: u32) {
@@ -95,6 +107,27 @@ mod tests {
             b"test".to_vec(),
             data.each_mut().map(|v| Some(Answer::Call(callback, AtomicPtr::new(core::ptr::from_mut(v).cast())))),
         )
+    }
+
+    #[test]
+    fn only_acknowledgment_or_yes_delivers_the_screen_action() {
+        use ScreenAnswer::*;
+        for (kind, action) in [
+            (EE_SCREENS_DIALOG_MESSAGE, NoCustomCampaigns),
+            (EE_SCREENS_DIALOG_MESSAGE, CloseCampaign),
+            (EE_SCREENS_DIALOG_QUESTION, RestoreDefaults),
+        ] {
+            for pressed in [None, Some(1), Some(2)] {
+                let mut r = Request::screen(b"prompt", Some(action));
+                show(&mut r, kind, 1, kind == EE_SCREENS_DIALOG_MESSAGE);
+                let result = r.finish(pressed, || unreachable!());
+                if pressed == Some(1) {
+                    assert!(matches!(result, Some(Answer::Screen(a)) if a == action));
+                } else {
+                    assert!(result.is_none());
+                }
+            }
+        }
     }
 
     #[test]

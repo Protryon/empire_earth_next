@@ -448,11 +448,33 @@ fn spaced(word: Option<&String>) -> String {
     word.map_or_else(String::new, |w| w.replace('_', " "))
 }
 
-type Code<'a> = x::StepCode<'a>;
+type Code<'a> = Box<dyn FnMut(&mut Vec<String>) + 'a>;
 
 /// One script line's command (its words) -> its output lines (`Step::Done`), `Unknown`, or `Unfinished` (the step
 /// did not finish within a minute).
 pub fn step(w: &[String]) -> Step {
+    let Some(c) = w.first().map(String::as_str) else { return Step::Unknown };
+    // Reject unknown commands before waiting on the UI. The closure only borrows
+    // these words, so rebuild it on the UI thread from its owned copy.
+    with_command(w, |_| {
+        // Drain load text actions before queuing a form read. Synchronizing from
+        // inside the step would leave those actions behind the read.
+        if matches!(c, "form" | "players" | "unittab" | "formstate") {
+            d::sync_load_thread();
+        }
+        super::sed_run::run(w)
+    })
+}
+
+pub(super) fn execute(w: &[String]) -> Step {
+    with_command(w, |mut code| {
+        let mut out = Vec::new();
+        code(&mut out);
+        Step::Done(out)
+    })
+}
+
+fn with_command(w: &[String], run: impl FnOnce(Code<'_>) -> Step) -> Step {
     let l = |i: usize| if i < w.len() { c_atol(&w[i]) } else { 0 };
     let f = |i: usize| if i < w.len() { atof(&w[i]) as f32 } else { 0.0 };
     let c = w[0].as_str();
@@ -1897,19 +1919,7 @@ pub fn step(w: &[String]) -> Step {
         }),
         _ => return Step::Unknown,
     };
-    // the load thread drained before the step is queued: its texts reach the UI thread as actions
-    // (EESEAChangeLoadText, one object posted again with each text), so a sync inside the step (FormState's) leaves
-    // the ones posted meanwhile queued behind the step, and the load text read was whichever ran first (the editor
-    // gate's flake under load); drained here, every one runs before the step
-    if matches!(c, "form" | "players" | "unittab" | "formstate") {
-        d::sync_load_thread();
-    }
-    let mut out = Vec::new();
-    if x::run_step(code, &mut out) {
-        Step::Done(out)
-    } else {
-        Step::Unfinished
-    }
+    run(code)
 }
 
 /// `%g` of a value the C++ printed as a float (kept for the unit tests' formats).
@@ -1920,6 +1930,12 @@ pub fn g_text(v: f32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unknown_commands_do_not_require_a_live_ui_queue() {
+        assert_eq!(step(&[]), Step::Unknown);
+        assert_eq!(step(&["unknown-command".into()]), Step::Unknown);
+    }
 
     #[test]
     fn trigger_slider_ids_and_reserved_form_indices_address_the_same_model() {

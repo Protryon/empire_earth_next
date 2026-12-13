@@ -24,7 +24,6 @@ pub struct EeGfxMouseView {
     pub pointer: *mut i32,
     pub overlay: *mut i32,
     pub frozen: *mut bool,
-    pub shift_mode: *mut bool,
     pub sensitivity: *mut f32,
 }
 

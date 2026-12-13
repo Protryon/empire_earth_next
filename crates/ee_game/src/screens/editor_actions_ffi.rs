@@ -77,10 +77,8 @@ pub fn ee_screens_seu_click(message: *mut c_void) {
     apply_click(&mut Selection, message as usize);
 }
 
-/// `EESEAMouseClick::Execute`: the click at the mouse made into the action's message and the action (`action`, an
-/// `EEAction*`: the `EEAMouseClick`) posted; nothing while rotating.
-pub fn ee_screens_seu_click_execute(action: *mut c_void, rotating: u8) {
-    click_execute(&mut Selection, action as usize, rotating != 0);
+pub fn ee_screens_seu_click_execute(rotating: bool) -> usize {
+    click_execute(&mut Selection, rotating)
 }
 
 /// `EESEALasso::Virtual4`: the lasso's message (an `EEMSelectUnits*`) applied over its rectangle and released.

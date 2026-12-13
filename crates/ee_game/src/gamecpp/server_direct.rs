@@ -26,7 +26,6 @@ pub(crate) fn game_version() -> Vec<u8> {
 
 enum SdCmd<'a> {
     MbsCmp(&'a [u8], &'a [u8], bool),
-    EeGlue(ee_won_lobby::eeglue::EeWonEeGlueCall, isize, isize),
     #[cfg(not(test))]
     OpenSaveGame(
         crate::screens::game_cpp::EeScreensShimText<'a>,
@@ -36,7 +35,7 @@ enum SdCmd<'a> {
 }
 
 fn exec_sd(cmd: SdCmd<'_>) -> isize {
-    // SAFETY: live platform strings, WON glue and save-file handles
+    // SAFETY: live platform strings and save-file handles
     unsafe {
         match cmd {
             SdCmd::MbsCmp(a, b, ignore_case) => {
@@ -47,7 +46,6 @@ fn exec_sd(cmd: SdCmd<'_>) -> isize {
                 };
                 eq as isize
             }
-            SdCmd::EeGlue(call, a, b) => ee_won_lobby::eeglue::ee_won_eeglue_call(call, a, b, 0),
             #[cfg(not(test))]
             SdCmd::OpenSaveGame(name, dir, out) => {
                 (crate::screens::ui15a_direct::ee_screenscpp_open_save_game_file(name, dir, out) == 0) as isize
@@ -187,14 +185,10 @@ pub(crate) fn client_address(server: P, slot: u8, out: P) {
     }
 }
 
-fn eeglue_call(call: ee_won_lobby::eeglue::EeWonEeGlueCall, a: isize, b: isize) -> isize {
-    exec_sd(SdCmd::EeGlue(call, a, b))
-}
-
 /// `EEGetLocalAddress(protocol, the network adapter)`: the lobby game's host address, else the protocol's.
 pub(crate) fn local_address(protocol: P) -> P {
-    let adapter = *super::records::at_head_mut::<u32>(super::global_objects::gNetworkAdapter.0 as P, 0);
-    eeglue_call(ee_won_lobby::eeglue::EeWonEeGlueCall::LocalAddress, protocol as isize, adapter as isize) as P
+    let adapter = super::global_objects::with_pref(|p| p.mNetworkAdapter as u32);
+    ee_won_lobby::eeglue::local_address(protocol, adapter)
 }
 
 // ---- the user interface
@@ -315,7 +309,7 @@ pub(crate) fn push_form(id: i64) {
 
 /// `EELobbyPostConnectStatus(connected)`.
 pub(crate) fn lobby_connect_status(connected: bool) {
-    eeglue_call(ee_won_lobby::eeglue::EeWonEeGlueCall::PostConnectStatus, connected as isize, 0);
+    ee_won_lobby::eeglue::post_connect_status(connected);
 }
 
 /// `sprintf(out, format, arguments)` (c_format's conversions).
@@ -328,7 +322,7 @@ pub(crate) fn sprintf(out: P, format: &[u8], args: &[Arg]) {
 /// `EECreateScreenEvent(code)`.
 pub(crate) fn new_screen_event(code: u32) -> P {
     #[cfg(not(test))]
-    return crate::screens::ui_make::ee_screenscpp_event_new(code) as P;
+    return crate::screens::ui_make::ee_screenscpp_event_new(code);
     #[cfg(test)]
     {
         let _ = code;

@@ -72,7 +72,7 @@ pub const EE_SCREENS_UI_OP_SET_UPDATING: u32 = 24;
 pub const EE_SCREENS_UI_OP_SET_QUITTING: u32 = 25;
 /// `this->LoadSavedGame(a)`.
 pub const EE_SCREENS_UI_OP_LOAD_SAVED_GAME: u32 = 26;
-/// The posted event a: `ProcessEvent(NULL, b)`, then its `Dereference`.
+/// Consume the posted event identified by queue key a and dispatch it with entity b.
 pub const EE_SCREENS_UI_OP_PROCESS_EVENT: u32 = 27;
 /// `gGraphics->PostPause() == kErrorOK`.
 pub const EE_SCREENS_UI_OP_GFX_POST_PAUSE: u32 = 28;

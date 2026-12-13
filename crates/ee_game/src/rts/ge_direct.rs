@@ -339,9 +339,29 @@ pub fn file_delete(file: usize) {
 }
 /// `inSurface->Load(*inFile, kImageFilePNG)`.
 pub fn surf_load_png(surface: usize, file: usize) -> i32 {
-    // SAFETY: a live surface and file spec
-    unsafe { ee_render::openformats::surface_file::surf_load(surface as *mut c_void, file as *mut c_void, 4) }
+    if surface == 0 || file == 0 {
+        return 9;
+    }
+    let mut file = ee_base::fs::CppFile(file as *mut _);
+    ee_render::openformats::surface_file::load_surface_png(sf_ref(surface), &mut file)
 }
+
+/// The capture retains its surface until completion. Failed render requests
+/// still complete, but there is no surface to write.
+pub(crate) fn save_capture(
+    capture: &mut crate::gamecpp::render_to::ScreenCapture,
+    file: &mut ee_base::fs::CppFile,
+    jpeg: bool,
+) {
+    if capture.surface != 0 {
+        ee_render::openformats::surface_file::save_screenshot(sf_ref(capture.surface), file, jpeg);
+    }
+}
+
+pub(crate) fn clear_black(surface: usize) {
+    sf_ref(surface).clear_full(&mut RawGx, &mut RawHost, BLACK_RGB, 1.0);
+}
+
 fn global_ustring_ref(raw: *const c_void) -> &'static ee_base::ustring::EeUStringObj {
     crate::gamecpp::records::at_head_mut(raw as usize, 0)
 }
@@ -411,7 +431,6 @@ pub(crate) fn mouse_new() {
         pointer: &raw mut fields.mPointer,
         overlay: &raw mut fields.mOverlay,
         frozen: &raw mut fields.mIsFrozen,
-        shift_mode: &raw mut fields.mShiftMode,
         sensitivity: &raw mut fields.mSensitivity,
     };
     // SAFETY: the view is copied and its fields remain live until mouse_delete.

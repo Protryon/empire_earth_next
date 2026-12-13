@@ -21,6 +21,9 @@ struct Replay<'a> {
 }
 
 impl ActionHost for Replay<'_> {
+    fn lobby(&mut self, _: LobbyTransition) {
+        panic!("unexpected lobby transition in the toolkit replay");
+    }
     fn minimap(&mut self, _: MinimapAction) {
         panic!("unexpected HUD event in the toolkit replay");
     }
@@ -87,9 +90,12 @@ fn replays_the_golden() {
 
 /// A host that records the calls; every action undoable.
 #[derive(Default)]
-struct Record(Vec<(u32, Action)>, Vec<(usize, MinimapAction)>);
+struct Record(Vec<(u32, Action)>, Vec<(usize, MinimapAction)>, Vec<(usize, LobbyTransition)>);
 
 impl ActionHost for Record {
+    fn lobby(&mut self, action: LobbyTransition) {
+        self.2.push((self.0.len(), action));
+    }
     fn minimap(&mut self, action: MinimapAction) {
         self.1.push((self.0.len(), action));
     }
@@ -175,4 +181,35 @@ fn transferred_save_action_is_released_once_even_if_never_run() {
     assert_eq!(RELEASES.load(SeqCst), 2);
     assert!(host.0.contains(&(EE_SCREENS_ACTION_RUN, 17)));
     assert!(!host.0.iter().any(|(op, _)| matches!(*op, EE_SCREENS_ACTION_REFERENCE | EE_SCREENS_ACTION_DEREFERENCE)));
+}
+
+#[test]
+fn lobby_transitions_run_in_order_and_are_cancellable_without_reference_counts() {
+    let actions = Actions::new();
+    let mut h = Record::default();
+    actions.post_lobby(LobbyTransition::Open);
+    actions.post_lobby(LobbyTransition::StartHostedGame);
+    actions.process(&mut h);
+    assert_eq!(h.0, [(EE_SCREENS_ACTION_LOCK, 0), (EE_SCREENS_ACTION_UNLOCK, 0)]);
+    assert_eq!(h.2, [(1, LobbyTransition::Open), (1, LobbyTransition::StartHostedGame)]);
+    assert_eq!(actions.len(Queue::Undo), 0);
+    actions.post_lobby(LobbyTransition::ReturnFromGame);
+    actions.clear(&mut h, Queue::Actions);
+    actions.process(&mut h);
+    assert_eq!(h.2.len(), 2);
+    assert_eq!(h.0.len(), 2);
+}
+
+#[test]
+fn clearing_a_pending_editor_step_disconnects_its_reply_without_dispatch() {
+    use crate::sim_driver::sed_run::Act;
+    use std::sync::{mpsc, Arc};
+    let actions = Actions::new();
+    let waiting = Arc::new(());
+    let (reply, result) = mpsc::channel();
+    actions.post_sim(Act::Step { words: vec!["form".into()], reply, waiting: Arc::downgrade(&waiting) });
+    let mut h = Record::default();
+    actions.clear(&mut h, Queue::Actions);
+    assert_eq!(result.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    assert!(h.0.is_empty());
 }

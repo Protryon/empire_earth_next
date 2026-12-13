@@ -29,7 +29,7 @@ const FNV_BASIS: u64 = 14_695_981_039_346_656_037;
 const FNV_PRIME: u64 = 1_099_511_628_211;
 
 /// A C++ array (a vector's elements or a flattened map): `count` entries from `data`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct EeGfxRfilSpan {
     pub data: *const c_void,
     pub count: usize,
@@ -43,7 +43,7 @@ pub struct EeGfxRfilPair {
 }
 
 /// A flattened texture map: `count` pairs from `data`.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct EeGfxRfilPairs {
     pub data: *const EeGfxRfilPair,
     pub count: usize,
@@ -145,7 +145,7 @@ pub struct EeGfxListLine {
 
 /// One filled frame.
 /// cbindgen:ignore
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct EeGfxRfilFrame {
     /// the keys: the frame counter, the physics' ticks, the sway clock, the yaw, the world's transformation, the
     /// flags (free camera 1, orthographic 2, ambient 4), the pointed-at unit's id (-1: none), the world's key, the

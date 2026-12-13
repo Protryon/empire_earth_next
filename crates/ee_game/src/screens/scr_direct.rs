@@ -85,12 +85,6 @@ pub(crate) fn main_form_background_visible(id: u32, visible: bool) {
     crate::iced_ui::hud_model::record_background(id, visible);
 }
 
-/// Dispatch to a live game's event with no originating form.
-pub(crate) fn event_process(event: usize, entity: usize) {
-    // SAFETY: the caller holds the event and its optional originating entity.
-    unsafe { crate::screens::game_event::process(event as *mut c_void, core::ptr::null_mut(), entity as *mut c_void) };
-}
-
 /// A save header's `LoadFromFile(file)` (gamecpp persist_parts.rs; `file` an `FSFileSpec*` or `FSFile*`: the same
 /// address) as an `int32_t`.
 pub(crate) fn header_load(header: usize, file: usize) -> i32 {
@@ -101,6 +95,7 @@ pub(crate) fn header_load(header: usize, file: usize) -> i32 {
 // ---- the screens' message boxes and questions (LLE/UI round 12: were EEScreens.cpp's shims): ee/EEUIManager.h's
 // DisplayMessage and DisplayQuestion, centred, their callbacks Rust's
 
+use super::dialog::request::{Request, ScreenAnswer};
 use crate::gamecpp::server_direct::{error_display, Callback};
 use crate::screens::dialog::{EE_SCREENS_DIALOG_MESSAGE, EE_SCREENS_DIALOG_QUESTION};
 use crate::screens::question_answers_ffi::{
@@ -114,8 +109,8 @@ fn question(t: &[u8], data: *mut c_void, yes: Option<Callback>, no: Option<Callb
 }
 
 /// `gUIManager->DisplayMessage(text, true, NULL, callback, flag)`.
-fn message(t: &[u8], callback: Option<Callback>, flag: bool) {
-    error_display(EE_SCREENS_DIALOG_MESSAGE, t, core::ptr::null_mut(), callback, None, flag);
+fn message(t: &[u8], action: Option<ScreenAnswer>, flag: bool) {
+    super::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, Request::screen(t, action), flag);
 }
 
 /// The text of the `UWideString` scratch slot `slot`.
@@ -125,52 +120,30 @@ fn scratch_text(slot: S) -> Vec<u8> {
     v
 }
 
-/// The custom campaign form's no-campaigns message, closed.
-unsafe extern "C" fn no_custom_campaigns(form: *mut c_void) {
-    // SAFETY: the event's form (the message's data)
-    unsafe {
-        crate::screens::menus_ffi::ee_screens_event(
-            crate::screens::custom_campaign::EE_SCREENS_CC_NONE_FOUND,
-            form,
-            core::ptr::null_mut(),
-        )
+/// Campaign messages have no associated form. Settings operates on the current options.
+pub(crate) fn screen_answer(action: ScreenAnswer) {
+    let event = match action {
+        ScreenAnswer::NoCustomCampaigns => super::custom_campaign::EE_SCREENS_CC_NONE_FOUND,
+        ScreenAnswer::CloseCampaign => super::scenario_screens::EE_SCREENS_CS_CLOSE_CALLBACK,
+        ScreenAnswer::RestoreDefaults => super::settings_form::EE_SCREENS_GS_RESTORE_YES,
     };
-}
-
-/// The campaign's open-error message, closed.
-unsafe extern "C" fn close_campaign(form: *mut c_void) {
-    // SAFETY: as above
-    unsafe {
-        crate::screens::menus_ffi::ee_screens_event(
-            crate::screens::scenario_screens::EE_SCREENS_CS_CLOSE_CALLBACK,
-            form,
-            core::ptr::null_mut(),
-        )
-    };
-}
-
-/// The settings form's Restore Default question, answered yes.
-unsafe extern "C" fn restore_default_yes(form: *mut c_void) {
-    // SAFETY: as above
-    unsafe {
-        crate::screens::menus_ffi::ee_screens_event(
-            crate::screens::settings_form::EE_SCREENS_GS_RESTORE_YES,
-            form,
-            core::ptr::null_mut(),
-        )
-    };
+    super::menus_ffi::ee_screens_event(event, 0, 0);
 }
 
 pub(crate) fn tp_message_none_found(t: EeScreensShimText) {
-    message(text(t), Some(no_custom_campaigns), true)
+    message(text(t), Some(ScreenAnswer::NoCustomCampaigns), true)
 }
 
 pub(crate) fn tp_message_close_campaign(t: EeScreensShimText) {
-    message(text(t), Some(close_campaign), true)
+    message(text(t), Some(ScreenAnswer::CloseCampaign), true)
 }
 
-pub(crate) fn tp_question(form: usize, t: EeScreensShimText) {
-    question(text(t), core::ptr::with_exposed_provenance_mut(form), Some(restore_default_yes), None)
+pub(crate) fn tp_question(t: EeScreensShimText) {
+    super::dialog_inputs_ffi::show(
+        EE_SCREENS_DIALOG_QUESTION,
+        Request::screen(text(t), Some(ScreenAnswer::RestoreDefaults)),
+        false,
+    );
 }
 
 pub(crate) fn tp_message(t: EeScreensShimText, close: bool) {
@@ -193,7 +166,7 @@ pub(crate) fn cem_differs_show() {
 
 /// Only Yes transfers the pending save to the close queue.
 pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
-    use super::dialog::request::{Answer, PendingSave, Request};
+    use super::dialog::request::{Answer, PendingSave};
     let Some(save) = super::question_answers_ffi::SAVE.take() else { return };
     debug_assert_eq!(post != 0, matches!(save, PendingSave::Action(_)));
     super::dialog_inputs_ffi::show(

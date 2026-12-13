@@ -291,3 +291,17 @@ fn action_returns_the_created_handle() {
     assert_eq!(handle, 0x100);
     assert_eq!(fake.ops(), [EE_SCREENS_SEUNX_ACTION_PLACE_GATE]);
 }
+
+#[test]
+fn gate_category_and_placement_permissions_are_independent() {
+    let mut class = ee_sim::world::UnitClass::new();
+    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryGate as u32;
+    class.fields.mIsGaiaPlaceable = false;
+    class.fields.mIsPlayerPlaceable = true;
+    assert!(placement_flag(EE_SCREENS_SEUNX_CLASS_IS_GATE, &class));
+    assert!(placement_flag(EE_SCREENS_SEUNX_UNIT_IS_GATE, &class));
+    assert!(!placement_flag(EE_SCREENS_SEUNX_GAIA_PLACEABLE, &class));
+    assert!(placement_flag(EE_SCREENS_SEUNX_PLAYER_PLACEABLE, &class));
+    class.fields.mCategory = ee_sim::unit_ids::EEUnitCategory::kUnitCategoryResource as u32;
+    assert!(!placement_flag(EE_SCREENS_SEUNX_CLASS_IS_GATE, &class));
+}

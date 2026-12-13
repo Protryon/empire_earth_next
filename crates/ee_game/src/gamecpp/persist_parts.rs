@@ -365,6 +365,7 @@ fn player_type(pl: P) -> i32 {
 /// `EEPSaveGameHeader`'s strings and numbers, its first base (player/tech round 10; the class has no vtable, so the
 /// record is at the header's address). The game options, media strings and chunk tags are C++ members after it.
 #[repr(C)]
+#[derive(Default)]
 pub struct EeGameSaveHeaderFields {
     /// "Load game name"
     pub mName: ee_base::ustring::EeUStringObj,
@@ -392,6 +393,7 @@ pub(crate) fn hdr_tags<'a>(header: P) -> &'a mut Vec<i32> {
 /// `EEPSaveGameHeader` (player/tech round 13: a Rust allocation; its C++ constructor and destructor went): the
 /// record, the game options (`EEGameOptions`), the scenario's seven media strings (`EESMMediaStrings`).
 #[repr(C)]
+#[derive(Default)]
 struct HeaderM {
     base: EeGameSaveHeaderFields,
     options: super::global_objects::GameOptionsM,
@@ -430,15 +432,9 @@ fn hdr_strings(header: P) -> [*mut EeUStringObj; 4] {
 /// `new EEPSaveGameHeader`: the members made in order (the strings, the options, the media strings), then the
 /// constructor's body ([`hdr_init`]).
 pub fn ee_gamecpp_hdr_new() -> *mut c_void {
-    // SAFETY: the record is plain data, valid all-zero (no Vec, Box or reference)
-    let header = Box::into_raw(Box::new(unsafe { super::mem_zeroed::<HeaderM>() })) as P;
-    for s in hdr_strings(header) {
-        *super::records::ref_mut(s) = EeUStringObj::new();
-    }
-    super::options::construct_in_place(hdr_options(header));
-    for m in &mut super::records::at_head_mut::<HeaderM>(header, 0).media {
-        *m = EeUWideStringObj::new();
-    }
+    let mut record = Box::<HeaderM>::default();
+    super::options::ee_gamecpp_options_init(core::ptr::from_mut(&mut record.options).cast());
+    let header = Box::into_raw(record) as P;
     hdr_init(header);
     header as *mut c_void
 }
@@ -658,7 +654,7 @@ fn load_body(header: P, file: Pf) -> i64 {
 /// `EEPSaveGameHeader::LoadFromFile`: a save file opened, copied into memory and its header read from there.
 pub fn ee_gamecpp_hdr_load_from_file(header: *mut c_void, file: *mut c_void) -> i32 {
     let (header, file) = (header as P, file as P);
-    let memory = super::persistent::MemFile::new(1000, 1);
+    let mut memory = super::persistent::MemFile::new(1000, 1);
     let mut r = Pf(file).open(1);
     if r != PF_OK {
         return r as i32;
@@ -1049,6 +1045,22 @@ pub fn pc_save(chunk: P, file: Pf) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_headers_own_distinct_names_media_and_chunk_lists() {
+        let a = Header::new();
+        let b = Header::new();
+        assert_eq!(hdr_mut(a.0).mName.bytes(), b"Load game name");
+        assert_eq!(hdr_mut(a.0).mNumPlayers, 3);
+        assert_eq!(hdr_mut(a.0).mMinorVersion, 1);
+        hdr_mut(a.0).mName.assign_str("First");
+        hdr_media(a.0, |media| media[6].assign_str("intro"));
+        hdr_tags(a.0).push(77);
+        drop(a);
+        assert_eq!(hdr_mut(b.0).mName.bytes(), b"Load game name");
+        assert_eq!(hdr_media(b.0, |media| media[6].length()), 0);
+        assert!(hdr_tags(b.0).is_empty());
+    }
 
     #[test]
     fn the_player_helper_fields_mirror_the_class() {

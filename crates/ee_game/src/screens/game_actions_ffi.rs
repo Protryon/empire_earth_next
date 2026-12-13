@@ -10,7 +10,7 @@ mod sys {
     pub(crate) use crate::gamecpp::game_actions_cpp_host::ga as ee_screenscpp_ga;
     pub(crate) use crate::gamecpp::persist_save::ee_gamecpp_ps_load_saved_game_file;
     pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_client_reset_fast;
-    pub(crate) use crate::gamecpp::session_objs::ee_gamecpp_session;
+    pub(crate) use crate::gamecpp::session_objs::session;
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
     pub(crate) use crate::gamecpp::world::ee_gamecpp_world_screen_to_world;
@@ -39,9 +39,7 @@ impl GaCpp for Cpp {
         }
         // SAFETY: both argument arrays live through the call. Cases that access the enclosing
         // action receive its embedded fields. The standalone minimap path supplies its own point.
-        unsafe {
-            sys::ee_screenscpp_ga(key, core::ptr::from_mut(r).cast(), p as *mut c_void, i.as_mut_ptr(), f.as_mut_ptr())
-        }
+        unsafe { sys::ee_screenscpp_ga(key, core::ptr::from_mut(r).cast(), p as *mut c_void, i, f) }
     }
 }
 
@@ -463,9 +461,7 @@ impl GaHost for Host {
         use crate::screens::editor_whole_ffi as sew;
         match call {
             GaEditorCall::Click(message) => sea::ee_screens_seu_click(message as *mut c_void),
-            GaEditorCall::ClickExecute { action, rotating } => {
-                sea::ee_screens_seu_click_execute(action as *mut c_void, u8::from(rotating))
-            }
+            GaEditorCall::ClickExecute { rotating } => return sea::ee_screens_seu_click_execute(rotating) as i64,
             GaEditorCall::Lasso(message) => sea::ee_screens_seu_lasso_message(message as *mut c_void),
             GaEditorCall::LassoInRectangle { action, rectangle } => {
                 sea::ee_screens_seu_lasso_in_rectangle(action as *mut c_void, rectangle)
@@ -689,7 +685,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                 0
             }
             EE_SCREENS_GAH_N_WAIT_TIMED_OUT => {
-                sys::ee_gamecpp_session(
+                sys::session(
                     get!(gCommunications),
                     true,
                     ee_sim::netmsg::session::EE_NETMSG_SESS_DO_RECONNECT_TIMED_OUT,
@@ -697,8 +693,6 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                     0,
                     0,
                     0,
-                    null_mut(),
-                    null_mut(),
                 );
                 0
             }
@@ -725,9 +719,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                 (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_FOOTPRINT_VISIBLE) => {
                     (sys::ee_units_uu_footprint_visible(p as u64, cur_pl() as u64) != 0) as i64
                 }
-                (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => {
-                    crate::rts::units::ee_rts_unit_handle_id(rts(p)) as i64
-                }
+                (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HANDLE) => crate::rts::units::unit_handle_id(rts(p)) as i64,
                 (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_RESOLVE) => {
                     crate::rts::units::ee_rts_unit_resolve(i[2] as u32) as usize as i64
                 }
@@ -773,7 +765,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                     0
                 }
                 (EE_SCREENS_GA_OP_NET, EE_SCREENS_GA_N_BOOT_PLAYER) => {
-                    sys::ee_gamecpp_session(
+                    sys::session(
                         get!(gCommunications),
                         true,
                         ee_sim::netmsg::session::EE_NETMSG_SESS_DO_BOOT,
@@ -781,8 +773,6 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                         r.mB0D as i64,
                         r.mIsExiting as i64,
                         0,
-                        null_mut(),
-                        null_mut(),
                     );
                     0
                 }

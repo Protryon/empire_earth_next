@@ -111,13 +111,7 @@ pub(crate) fn lo_victory(o: usize) -> bool {
 /// past the five).
 pub(crate) fn pgs_level(index: u32) -> u32 {
     let level = with_options(0, |o| o.mResources as i32 as isize as usize);
-    let r = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::StartingResources, level)
-        as *const ee_data::tables::EeDataStartingResourcesFields;
-    if r.is_null() {
-        return 0;
-    }
-    // SAFETY: the list's live record
-    unsafe { (*r).mAmounts.get(index as usize).map_or(0, |&a| a as u32) }
+    crate::gamecpp::app_direct::resource_level_amount(level, index as usize) as u32
 }
 
 // ---- the game options' players (`GOP(p)`)
@@ -281,7 +275,7 @@ pub(crate) fn sc_complex_mark_moved(complex: usize) {
 // ---- the scenario intro manager's flags (`SCI(m)`), the main game form's
 
 pub(crate) fn sci_set_info_blinking(form: usize, blinking: bool) {
-    with_rec!(form, MainForm, MfF, |r| r.mInfoBlinking = blinking)
+    with_rec!(form, MAIN_FORM, MfF, |r| r.mInfoBlinking = blinking)
 }
 
 // ---- the scenario intro manager's open files (its record's `FSFileSpec*`s) (LLE/UI round 4, fork D)

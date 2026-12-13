@@ -423,7 +423,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
 /// `new EESEERust(kind, object)`: a Rust event of `kind` on `object`, wrapped.
 pub(crate) fn see_on(kind: u32, object: usize) -> usize {
     let e = crate::screens::editor_whole_ffi::ee_screens_see_new(kind, object as *mut c_void);
-    sys::ee_screenscpp_see_wrap(e) as usize
+    sys::ee_screenscpp_see_wrap(e)
 }
 
 /// Map table discovery, random seed and whole-map actions.

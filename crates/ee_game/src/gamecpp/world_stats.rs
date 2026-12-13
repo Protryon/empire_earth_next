@@ -62,9 +62,7 @@ fn record_flags(w: P) -> u32 {
         EE_UNITS_STATS_SHUTDOWN
     } else if crate::gamecpp::records::world(w).mLoadingSavedGame {
         EE_UNITS_STATS_LOADING
-    } else if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) != 0
-        && !crate::gamecpp::records::world(w).mGameScreenActive
-    {
+    } else if crate::screens::ui_objects::in_scenario_editor() && !crate::gamecpp::records::world(w).mGameScreenActive {
         EE_UNITS_STATS_EDITOR
     } else {
         0

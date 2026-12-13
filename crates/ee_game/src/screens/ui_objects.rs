@@ -4,36 +4,42 @@
 
 #![allow(non_snake_case)]
 
+use super::dialog::request::Answer;
 use core::ffi::c_void;
 use ee_base::ts::{EeTsEvent, EeTsThread, PlatHost};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU8, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 /// `EEUIManager`'s own members (ee/EEUIManager.h), in the class's order (the original's +0x12c..+0x13d).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Debug, Default)]
 pub struct EeScreensUiManagerFields {
     /// `EEUIFMainGame*`: `GetFormByID(11)` in the constructor
-    pub mMainGameForm: *mut c_void,
+    mMainGameForm: AtomicPtr<c_void>,
     /// `EEUIFScenarioEditor*`: made by `CreateScenarioEditor`, deleted by `DeleteScenarioEditor`
-    pub mScenarioEditorForm: *mut c_void,
+    mScenarioEditorForm: AtomicPtr<c_void>,
     pub mU134: u32,
     pub mU138: u32,
     /// set by `StartScenarioEditor`, cleared by the main menu's events
-    pub mInScenarioEditor: bool,
-    pub mB13D: bool,
+    mInScenarioEditor: AtomicBool,
+    mB13D: AtomicBool,
 }
 
-impl Default for EeScreensUiManagerFields {
-    fn default() -> Self {
-        Self {
-            mMainGameForm: core::ptr::null_mut(),
-            mScenarioEditorForm: core::ptr::null_mut(),
-            mU134: 0,
-            mU138: 0,
-            mInScenarioEditor: false,
-            mB13D: false,
-        }
+impl EeScreensUiManagerFields {
+    pub(crate) fn set_in_editor(&self, active: bool) {
+        self.mInScenarioEditor.store(active, Ordering::Release);
+    }
+
+    pub(crate) fn editor_form(&self) -> *mut c_void {
+        self.mScenarioEditorForm.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_editor_form(&self, form: *mut c_void) {
+        self.mScenarioEditorForm.store(form, Ordering::Release);
+    }
+
+    pub(crate) fn reset_b13d(&self) {
+        self.mB13D.store(false, Ordering::Release);
     }
 }
 
@@ -50,6 +56,9 @@ pub struct EeScreensUserInterfaceFields {
     pub(crate) mIsUpdating: AtomicU8,
     pub(crate) mIconBarUpdatePosted: AtomicBool,
     pub(crate) mIsQuitting: AtomicBool,
+    // The queue carries a scalar key. Abandoned replies drop with the UI.
+    answers: Mutex<std::collections::BTreeMap<usize, Answer>>,
+    events: Mutex<std::collections::BTreeMap<usize, Arc<super::game_event::Record>>>,
 }
 
 impl Drop for EeScreensUserInterfaceFields {
@@ -61,6 +70,39 @@ impl Drop for EeScreensUserInterfaceFields {
 }
 
 impl EeScreensUserInterfaceFields {
+    /// Each post owns an independent reference until dispatch or UI shutdown.
+    pub(crate) fn queue_event(&self, handle: usize) -> Option<usize> {
+        use std::sync::atomic::AtomicUsize;
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        let event = super::game_event::lookup(handle)?;
+        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        let old = self.events.lock().unwrap_or_else(|e| e.into_inner()).insert(key, event);
+        assert!(old.is_none());
+        Some(key)
+    }
+
+    pub(crate) fn take_event(&self, key: usize) -> Option<Arc<super::game_event::Record>> {
+        self.events.lock().unwrap_or_else(|e| e.into_inner()).remove(&key)
+    }
+
+    pub(crate) fn queue_answer(&self, answer: Answer) -> usize {
+        use std::sync::atomic::AtomicUsize;
+        // Keys cannot alias replies queued on a replacement UI.
+        static NEXT: AtomicUsize = AtomicUsize::new(1);
+        let key = NEXT.fetch_add(1, Ordering::Relaxed);
+        let old = self.answers.lock().unwrap().insert(key, answer);
+        assert!(old.is_none());
+        key
+    }
+
+    pub(crate) fn has_answer(&self, key: usize) -> bool {
+        self.answers.lock().unwrap().contains_key(&key)
+    }
+
+    pub(crate) fn take_answer(&self, key: usize) -> Option<Answer> {
+        self.answers.lock().unwrap().remove(&key)
+    }
+
     pub fn seed(&self) -> u32 {
         self.mRandomSeed.load(Ordering::Relaxed)
     }
@@ -74,15 +116,15 @@ impl EeScreensUserInterfaceFields {
     }
 }
 
-static MANAGER: AtomicPtr<EeScreensUiManagerFields> = AtomicPtr::new(core::ptr::null_mut());
+static MANAGER: UiRegistry<EeScreensUiManagerFields> = UiRegistry(RwLock::new(None));
 /// A producer retaining an owner may finish its operation after unregistration.
 /// Neither callbacks nor the event destructor run under the registry lock.
-pub(crate) struct UiRegistry(RwLock<Option<Arc<EeScreensUserInterfaceFields>>>);
+pub(crate) struct UiRegistry<T = EeScreensUserInterfaceFields>(RwLock<Option<Arc<T>>>);
 
 pub(crate) static UI: UiRegistry = UiRegistry(RwLock::new(None));
 
-impl UiRegistry {
-    pub(crate) fn register(&self, rec: EeScreensUserInterfaceFields) -> *mut EeScreensUserInterfaceFields {
+impl<T> UiRegistry<T> {
+    pub(crate) fn register(&self, rec: T) -> *mut T {
         let owner = Arc::new(rec);
         let ptr = Arc::as_ptr(&owner).cast_mut();
         let old = self.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner);
@@ -90,28 +132,28 @@ impl UiRegistry {
         ptr
     }
 
-    pub(crate) fn forget(&self, rec: *mut EeScreensUserInterfaceFields) {
+    pub(crate) fn forget(&self, rec: *mut T) {
         let old =
             self.0.write().unwrap_or_else(|e| e.into_inner()).take_if(|owner| std::ptr::eq(Arc::as_ptr(owner), rec));
         drop(old);
     }
 
-    fn owner(&self) -> Option<Arc<EeScreensUserInterfaceFields>> {
+    fn owner(&self) -> Option<Arc<T>> {
         self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    pub(crate) fn matching(
-        &self,
-        rec: *const EeScreensUserInterfaceFields,
-    ) -> Option<Arc<EeScreensUserInterfaceFields>> {
+    pub(crate) fn matching(&self, rec: *const T) -> Option<Arc<T>> {
         self.owner().filter(|owner| std::ptr::eq(Arc::as_ptr(owner), rec))
     }
 }
 
 /// The live manager's record (None before the manager is made and after it is destroyed).
-pub(crate) fn manager() -> Option<*mut EeScreensUiManagerFields> {
-    let p = MANAGER.load(Ordering::Acquire);
-    (!p.is_null()).then_some(p)
+pub(crate) fn manager() -> Option<Arc<EeScreensUiManagerFields>> {
+    MANAGER.owner()
+}
+
+pub(crate) fn manager_for(identity: usize) -> Option<Arc<EeScreensUiManagerFields>> {
+    MANAGER.matching(core::ptr::with_exposed_provenance(identity))
 }
 
 /// The render loop holds the frame lock. Release the stack lock before calling
@@ -198,12 +240,13 @@ pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> 
     thread.post(&PlatHost, message, make(), core::ptr::null_mut(), true)
 }
 
-pub(crate) fn ui_post_event(event: *mut c_void) -> i32 {
+pub(crate) fn ui_post_event(event: usize) -> i32 {
     #[cfg(not(test))]
-    return ui_post_with(0x40e, || {
-        crate::screens::obj_direct::ref_reference(event as usize);
-        event
-    });
+    {
+        let Some(ui) = ui().filter(|ui| ui.mThread.is_some()) else { return 0 };
+        let Some(key) = ui.queue_event(event) else { return 0 };
+        ui.post(0x40e, core::ptr::without_provenance_mut(key), core::ptr::null_mut(), true)
+    }
     #[cfg(test)]
     {
         let _ = event;
@@ -223,54 +266,42 @@ pub(crate) fn ui_resume_graphics() {
     super::ui_objects_ffi::ee_screens_ui_resume_graphics();
 }
 
-/// `gUIManager->mMainGameForm` (NULL without a manager).
+/// Form addresses are identities. The world form registry owns their lifetimes.
 pub(crate) fn main_game_form() -> *mut c_void {
-    // SAFETY: the registered live manager's record (a plain read)
-    manager().map_or(core::ptr::null_mut(), |m| unsafe { (*m).mMainGameForm })
+    manager().map_or(core::ptr::null_mut(), |m| m.mMainGameForm.load(Ordering::Acquire))
 }
 
-/// `gUIManager->mScenarioEditorForm` (NULL without a manager).
-#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn editor_form() -> *mut c_void {
-    // SAFETY: as above
-    manager().map_or(core::ptr::null_mut(), |m| unsafe { (*m).mScenarioEditorForm })
+    manager().map_or(core::ptr::null_mut(), |m| m.editor_form())
 }
 
-/// `gUIManager->mInScenarioEditor` (false without a manager).
-#[cfg_attr(test, allow(dead_code))]
 pub(crate) fn in_scenario_editor() -> bool {
-    // SAFETY: as above
-    manager().is_some_and(|m| unsafe { (*m).mInScenarioEditor })
+    manager().is_some_and(|m| m.mInScenarioEditor.load(Ordering::Acquire))
 }
 
-/// `gUIManager->mInScenarioEditor` for ee_sim (the statistics' gate: player_stats.rs `ee_units_stats_record`).
 pub fn ee_screens_ui_in_scenario_editor() -> bool {
     in_scenario_editor()
 }
 
-/// Allocate and publish a fully initialized record before constructing the forms.
 #[cfg(not(test))]
 pub(super) fn new_manager() -> *mut EeScreensUiManagerFields {
-    let rec = Box::into_raw(Box::<EeScreensUiManagerFields>::default());
-    MANAGER.store(rec, Ordering::Release);
-    rec
+    MANAGER.register(EeScreensUiManagerFields::default())
 }
 
-/// `EEUIManager`'s destructor: the record forgotten (the main game form's pointer cleared, as the original's), and the
-/// campaign scenario selection's and the scenario intro's managers deleted, as the forms that held them were.
-pub fn ee_screens_ui_manager_fields_drop(rec: &mut EeScreensUiManagerFields) {
-    rec.mMainGameForm = core::ptr::null_mut();
-    #[cfg(not(test))]
+/// The game keeps its own reference until form teardown returns. Reentrant
+/// callbacks must not unregister a manager installed in the meantime.
+#[cfg(not(test))]
+pub(super) fn forget_manager(rec: &EeScreensUiManagerFields) {
+    rec.mMainGameForm.store(core::ptr::null_mut(), Ordering::Release);
     crate::iced_ui::drop_form_managers();
-    let _ = MANAGER.compare_exchange(rec, core::ptr::null_mut(), Ordering::AcqRel, Ordering::Acquire);
+    MANAGER.forget(core::ptr::from_ref(rec).cast_mut());
 }
 
-/// The constructor's stores (`EE_SCREENS_UM_OP_FORMS`): the main game form, the editor flags.
-pub(crate) fn set_forms(rec: &mut EeScreensUiManagerFields, main_game: *mut c_void) {
-    rec.mMainGameForm = main_game;
-    rec.mInScenarioEditor = false;
-    rec.mScenarioEditorForm = core::ptr::null_mut();
-    rec.mB13D = false;
+pub(crate) fn set_forms(rec: &EeScreensUiManagerFields, main_game: *mut c_void) {
+    rec.mMainGameForm.store(main_game, Ordering::Release);
+    rec.set_in_editor(false);
+    rec.set_editor_form(core::ptr::null_mut());
+    rec.reset_b13d();
 }
 
 /// The thread messages' ids the posts use (the UI thread's, `ui_thread.rs`' switch).
@@ -291,6 +322,8 @@ pub(crate) fn construct(thread: Option<Arc<EeTsThread>>, time: u32) -> EeScreens
         mIconBarUpdatePosted: false.into(),
         mLocalPlayer: 0.into(),
         mIsQuitting: false.into(),
+        answers: Default::default(),
+        events: Default::default(),
     }
 }
 
@@ -400,12 +433,48 @@ mod tests {
 
     #[test]
     fn manager_forms_and_registry() {
-        let mut m = EeScreensUiManagerFields { mInScenarioEditor: true, mB13D: true, mU138: 7, ..Default::default() };
-        set_forms(&mut m, 0x20 as *mut c_void);
-        assert_eq!(m.mMainGameForm, 0x20 as *mut c_void);
-        assert!(!m.mInScenarioEditor && !m.mB13D && m.mScenarioEditorForm.is_null());
+        let registry = UiRegistry(RwLock::new(None));
+        let first = registry.register(EeScreensUiManagerFields { mU138: 7, ..Default::default() });
+        let m = registry.matching(first).unwrap();
+        m.set_in_editor(true);
+        m.set_editor_form(0x30 as *mut c_void);
+        m.mB13D.store(true, Ordering::Release);
+        set_forms(&m, 0x20 as *mut c_void);
+        assert_eq!(m.mMainGameForm.load(Ordering::Acquire), 0x20 as *mut c_void);
+        assert!(!m.mInScenarioEditor.load(Ordering::Acquire));
+        assert!(!m.mB13D.load(Ordering::Acquire));
+        assert!(m.editor_form().is_null());
+        let next = registry.register(EeScreensUiManagerFields::default());
+        registry.forget(first);
+        assert!(registry.matching(first).is_none());
+        assert!(registry.matching(next).is_some());
         assert_eq!(m.mU138, 7);
-        assert!(main_game_form().is_null() || manager().is_some());
+    }
+
+    #[test]
+    fn queued_dialog_replies_belong_to_one_ui_and_are_consumed_once() {
+        use crate::screens::dialog::request::PendingSave;
+        static RELEASES: AtomicU32 = AtomicU32::new(0);
+        let answer = || {
+            Answer::Save(PendingSave::Action(crate::gamecpp::OwnedPtr::new(42, |_| {
+                RELEASES.fetch_add(1, Ordering::Relaxed);
+            })))
+        };
+        let first = construct(None, 1);
+        let second = construct(None, 2);
+        let id = first.queue_answer(answer());
+        let other = second.queue_answer(answer());
+        assert!(first.has_answer(id));
+        assert!(second.take_answer(id).is_none());
+        let selected = first.take_answer(id).unwrap();
+        assert!(first.take_answer(id).is_none());
+        drop(first);
+        assert_eq!(RELEASES.load(Ordering::Relaxed), 0);
+        drop(selected);
+        assert_eq!(RELEASES.load(Ordering::Relaxed), 1);
+        assert!(second.has_answer(other));
+        drop(second);
+        assert_eq!(RELEASES.load(Ordering::Relaxed), 2);
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 use core::cell::RefCell;
 use core::ffi::{c_void, CStr};
-use core::ptr::{addr_of, null_mut};
+use core::ptr::addr_of;
 
 use ee_base::fs::path_obj::EeFsPath;
 use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
@@ -142,15 +142,11 @@ pub fn goal_host_op(ctx: &EeUnitsGoalContext, op: i32, targets: [u64; 2], io: &m
         match op {
             EE_UNITS_GOAL_HOST_X_HAS_TEXT => i64::from(!ctx.text.is_null()),
             EE_UNITS_GOAL_HOST_X_APPEND_TEXT => {
-                let bytes = core::slice::from_raw_parts(io.text, io.len);
-                wstr::append(ctx.text as usize, bytes);
+                wstr::append(ctx.text as usize, io.text.as_bytes());
                 0
             }
             EE_UNITS_GOAL_HOST_X_APPEND_DUMP => {
-                let bytes = core::slice::from_raw_parts(io.text, io.len);
-                if !bytes.is_empty() && !ctx.dump.is_null() {
-                    libc::fwrite(bytes.as_ptr().cast(), 1, bytes.len(), ctx.dump.cast());
-                }
+                ctx.dump.borrow_mut().push_str(&io.text);
                 0
             }
             EE_UNITS_GOAL_HOST_APPEND_CLASS_NAME => {
@@ -213,22 +209,24 @@ pub(crate) fn register_goal_host() {
     ee_units_goal_register_host(goal_host_op);
 }
 
-fn run_goal_cmd(cmd: i32, goal: *const EeUnitsGoalBase, ctx: EeUnitsGoalContext) {
+fn run_goal_cmd(cmd: i32, goal: *const EeUnitsGoalBase, ctx: EeUnitsGoalContext) -> String {
     let host = EeUnitsGoalHost { context: ctx, op: goal_host_op };
     let mut io = EeUnitsGoalIo::default();
     let k = ee_sim::units::goal_obj::goal_kind_at(goal as usize);
     run_goal((cmd, k), goal as usize as u64, (0, 0), &mut io, &host);
+    host.context.dump.into_inner()
 }
 
-/// `EEUGRust::DumpOutOfSynch(FILE*)` (was `EEUnitAI.cpp`).
-pub fn ee_gamecpp_goal_dump(goal: *const EeUnitsGoalBase, file: *mut c_void) {
-    let ctx = EeUnitsGoalContext { file: null_mut(), text: null_mut(), dump: file };
-    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal, ctx);
+pub(crate) fn goal_dump(goal: usize) -> String {
+    if goal == 0 {
+        return String::new();
+    }
+    run_goal_cmd(EE_UNITS_GOAL_DUMP, goal as *const EeUnitsGoalBase, EeUnitsGoalContext::default())
 }
 
 /// `EEUGRust::GetDebugLine(UWideString&)` (was `EEUnitAI.cpp`).
 pub fn ee_gamecpp_goal_debug_line(goal: *const EeUnitsGoalBase, text: *mut c_void) {
-    let ctx = EeUnitsGoalContext { file: null_mut(), text, dump: null_mut() };
+    let ctx = EeUnitsGoalContext { text, ..Default::default() };
     run_goal_cmd(EE_UNITS_GOAL_DEBUG_LINE, goal, ctx);
 }
 
@@ -826,7 +824,7 @@ pub fn ghost_host(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
                         (c as i32) as f32,
                         pid,
                         true,
-                        null_mut(),
+                        core::ptr::null_mut(),
                     )
                     .is_null(),
                 )

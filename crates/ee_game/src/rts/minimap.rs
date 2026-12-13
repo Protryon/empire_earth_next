@@ -258,13 +258,7 @@ pub(crate) mod ffi {
             Self::stage(texture, EeGeTexStageField::TextureAddressingMode, mode)
         }
         fn surf_clear_black(&mut self, surface: usize) {
-            use ee_render::dx7::surfobj::{ee_dx7sf_clear, EeDx7Surface};
-            // GEColor(0, 0, 0): red, green, blue
-            let black = [0.0f32; 3];
-            // SAFETY: a live surface over its Rust surface
-            unsafe {
-                ee_dx7sf_clear(cppobj::counted::<EeDx7Surface>(surface), core::ptr::null(), black.as_ptr(), 1.0);
-            }
+            crate::rts::ge_direct::clear_black(surface);
         }
         fn surf_dereference(&mut self, surface: usize) {
             crate::screens::obj_direct::ref_release(surface)

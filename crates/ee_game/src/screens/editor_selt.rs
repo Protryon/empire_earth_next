@@ -105,6 +105,7 @@ pub const EE_SCREENS_SELTX_MESSAGE: u32 = 90;
 pub const EE_SCREENS_SELTX_FORM_MESSAGE: u32 = 91;
 /// Submit a localization job, optionally after a confirmation dialog.
 pub const EE_SCREENS_SELTX_LOCALIZATION: u32 = 92;
+pub const EE_SCREENS_SELTX_RELEASE_EVENT: u32 = 93;
 pub const EE_SCREENS_SELTX_SPEC_NEW: u32 = 100;
 pub const EE_SCREENS_SELTX_SPEC_DELETE: u32 = 102;
 pub const EE_SCREENS_SELTX_SPEC_VOLUME: u32 = 103;
@@ -347,7 +348,7 @@ pub fn handle_message(x: &mut Seltx, t: usize, message: u32, p1: usize, p2: usiz
         }
         MSG_POST_EVENT => {
             st(x, EE_SCREENS_SELTX_POST_EVENT, t, p1, 0);
-            st(x, EE_SCREENS_SELTX_DEREFERENCE, t, p1, 0);
+            st(x, EE_SCREENS_SELTX_RELEASE_EVENT, t, p1, 0);
         }
         MSG_LOAD_TERRAIN => handle_408(x, t, p1 as u32, false),
         MSG_SHOW_LOADED => {

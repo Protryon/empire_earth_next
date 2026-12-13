@@ -762,11 +762,11 @@ pub fn seex(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &mut [f32; 4]) -> i32 
                 EE_SCREENS_SEE_CHANGE_VIEWPORT,
                 core::ptr::null_mut(),
             );
-            out(i, sys::ee_screenscpp_see_wrap(e) as usize)
+            out(i, sys::ee_screenscpp_see_wrap(e))
         }
         // pass the UIEvent* itself through so `see_viewport` extracts its typed payload
         EE_SCREENS_SEEX_EVENT_RUST => out(i, p[0]),
-        EE_SCREENS_SEEX_POST_EVENT => crate::screens::ui_objects::ui_post_event(p[0] as *mut c_void),
+        EE_SCREENS_SEEX_POST_EVENT => crate::screens::ui_objects::ui_post_event(p[0]),
         EE_SCREENS_SEEX_NEW_QUICK_SAVE => {
             use crate::screens::editor_whole::EE_SCREENS_SEW_QUICK_SAVE;
             let args = [0i32; 4];

@@ -37,7 +37,7 @@ fn form(rec: &FormCallHead) -> *mut c_void {
 /// The form's objects record (`EeScreensMainFormObjects`).
 fn objects<'a>(form: *mut c_void) -> &'a mut MfO {
     // SAFETY: a live main game form's record at its registered offset
-    unsafe { &mut *rec::<MfO>(form as usize, Rec::MainFormObjects) }
+    unsafe { &mut *rec::<MfO>(form as usize, Rec::MAIN_FORM_OBJECTS) }
 }
 
 /// Keep all form-record access scoped to the operation. Firing a shortcut can
@@ -58,7 +58,7 @@ impl Shortcuts {
 
 /// `gUIManager->GetMainGameForm()`.
 fn main_game_form() -> *mut c_void {
-    r::ui_manager().mMainGameForm
+    super::ui_objects::main_game_form()
 }
 /// `unit->mUnitClass` (`GetUnitClass()`, `GetClass()`).
 fn class_of(unit: usize) -> usize {
@@ -74,7 +74,7 @@ fn id_of(unit: usize) -> V {
 }
 /// The cursor's selected unit `i` (`ee_units_group_unit(mGroup, i)`, an `EEComplexUnit*`).
 fn selected(ctx: &CursorRead, i: u32) -> usize {
-    let group = rec::<EeUnitsGroup>(ctx.group as usize, Rec::SelectedGroup);
+    let group = rec::<EeUnitsGroup>(ctx.group as usize, Rec::SELECTED_GROUP);
     // SAFETY: the local player's live selected group
     ee_sim::units::group_host::ee_units_group_unit(group, i as i32) as usize
 }
@@ -397,7 +397,7 @@ use crate::screens::game_actions::{
 /// The action's record (`EeScreensGaFields`).
 fn ga<'a>(action: *mut c_void) -> &'a mut GaF {
     // SAFETY: a live `EEARust`'s record at its registered offset
-    unsafe { &mut *rec::<GaF>(action as usize, Rec::Action) }
+    unsafe { &mut *rec::<GaF>(action as usize, Rec::ACTION) }
 }
 pub(crate) fn mf_scroll_new(rec: &FormCallHead) {
     objects(form(rec)).mScroll = HudAction::new(EE_SCREENS_GA_SCROLL)
@@ -687,9 +687,8 @@ pub(crate) fn menu_height() -> u32 {
     crate::gamecpp::posix_main::menu_height() as u32
 }
 pub(crate) fn uim_delete_error_data(data: usize) {
-    if data != 0 {
-        // SAFETY: the boxed answer from a popped dialog, released once after delivery or a failed post.
-        drop(unsafe { Box::from_raw(data as *mut Option<crate::screens::dialog::request::Answer>) });
+    if let Some(ui) = super::ui_objects::ui() {
+        drop(ui.take_answer(data));
     }
 }
 
@@ -887,9 +886,7 @@ pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
     }
 }
 pub(crate) fn sound_unload_media(sound: usize) {
-    if ee_data::db_tables::sounds().contains(sound as u64) {
-        crate::preload_media::sound_unload_media(sound);
-    }
+    crate::preload_media::sound_unload_media(sound);
 }
 
 // ---- the session (`gCommunications`' members: each a call on its Rust object)

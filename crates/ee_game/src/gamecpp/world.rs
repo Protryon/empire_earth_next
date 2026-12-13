@@ -527,7 +527,8 @@ pub fn ee_gamecpp_world_sight_all(w: *mut c_void, on: bool) {
 /// EEWorld::ReplacePlayer: a human player copied from the player by a save and load replaces it; the old player's
 /// units killed, its alliances, pending units and media moved to the copy.
 fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void) {
-    let file = super::persistent::MemFile::new_with(1000, true, 1).into_raw();
+    let memory = super::persistent::MemFile::new(1000, 1);
+    let file = memory.0;
     let old = player(w, index);
     rts_flush_queued(w);
     let new = super::player_alloc::new(super::player_alloc::NewKind::Human, 0, 0);
@@ -578,7 +579,6 @@ fn world_replace_player(w: P, index: u32, major: u32, minor: u32, m: *mut c_void
     load_unit_media(new, true);
     // SAFETY: the new live player
     ee_sim::units::player_kind::ee_units_player_repair_pointers(new as *mut c_void, major as u32, minor as u32);
-    super::persistent::MemFile::free_handle(file);
 }
 
 /// EEWorld::RemoveAllUnits: every player's units (pending ones included) killed and removed, the queued placements
@@ -1082,13 +1082,13 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     }
     world_load_media(w);
     progress(28);
-    if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 0 {
+    if !crate::screens::ui_objects::in_scenario_editor() {
         super::app_direct::scenario_prepare();
     }
     direct::scenario_round(ee_sim::scenario::entry::EE_SCENARIO_MN_APPLY_PENDING);
     progress(29);
     ee_gamecpp_world_rebuild_active(w as *mut c_void);
-    if (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 1 && wf(w).mGameScreenActive == true {
+    if crate::screens::ui_objects::in_scenario_editor() && wf(w).mGameScreenActive == true {
         ee_gamecpp_world_set_count(w as *mut std::ffi::c_void, false, sf(st).mNumPlayersMade as u32);
     }
     if sf(st).mIsLoadedGame == true {

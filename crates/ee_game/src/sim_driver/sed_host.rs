@@ -139,8 +139,6 @@ pub enum EeSimDriverSed {
     ChunkSavePersistent,
     ChunkSaveToFile,
     ChunkLoadFromFile,
-    // The civilization builder uses its own model. Keep the step operation IDs stable.
-    C12ActionNew = Self::ChunkLoadFromFile as u32 + 27,
 }
 
 use EeSimDriverSed as O;
@@ -537,7 +535,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
             en::ee_scenario_en_list(cpp, en::EE_SCENARIO_LS_MOVE, list, from, up, null);
             0
         }
-        O::C12ActionNew => crate::won_glue::new_rust_simple_action(2, p) as i64,
         _ => return crate::test_fixture::sed_direct(op, p, a, f, s),
     };
     Some(r)
@@ -1126,29 +1123,6 @@ pub fn mem_bytes(file: usize, start: usize, length: u32) -> Vec<u8> {
     }
     // SAFETY: the memory file's buffer holds the written bytes
     unsafe { std::slice::from_raw_parts((data + start) as *const u8, length as usize) }.to_vec()
-}
-
-// ------------------------------------------------------------------------------------------------ the step
-
-/// A step's code: its output lines pushed.
-pub type StepCode<'a> = Box<dyn FnMut(&mut Vec<String>) + 'a>;
-
-struct StepContext<'a, 'b> {
-    code: &'a mut (dyn FnMut(&mut Vec<String>) + 'b),
-    out: &'a mut Vec<String>,
-}
-
-fn run_code(ctx: *mut c_void) {
-    // SAFETY: the context run_step passed; the driver waits for the step
-    let c = gc::records::at_head_mut::<StepContext>(ctx as usize, 0);
-    (c.code)(c.out);
-}
-
-/// `code` run as a step on the UI thread (its output into `out`); false when it did not finish within a minute.
-pub fn run_step(mut code: StepCode<'_>, out: &mut Vec<String>) -> bool {
-    let mut ctx = StepContext { code: &mut *code, out };
-    // SAFETY: the host runs `run_code` on the UI thread while this thread waits for it
-    super::sed_run::run(run_code, core::ptr::from_mut(&mut ctx).cast())
 }
 
 #[cfg(test)]

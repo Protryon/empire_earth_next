@@ -62,13 +62,24 @@ impl HeldAction {
     }
 }
 
+/// Lobby transitions run in UI queue order and never enter the editor undo history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LobbyTransition {
+    Open,
+    ReturnFromGame,
+    StartHostedGame,
+}
+
 enum Pending {
+    Sim(crate::sim_driver::sed_run::Act),
+    Lobby(LobbyTransition),
     Action(HeldAction),
     Minimap(MinimapAction),
 }
 
 /// The action's calls and the locks.
 pub trait ActionHost {
+    fn lobby(&mut self, action: LobbyTransition);
     fn minimap(&mut self, action: MinimapAction);
     fn call(&mut self, op: u32, action: Action) -> u32;
 }
@@ -126,6 +137,14 @@ impl Actions {
         push_back(&self.queue, Pending::Action(HeldAction::Owned(action)));
     }
 
+    pub(crate) fn post_lobby(&self, action: LobbyTransition) {
+        push_back(&self.queue, Pending::Lobby(action));
+    }
+
+    pub(crate) fn post_sim(&self, action: crate::sim_driver::sed_run::Act) {
+        push_back(&self.queue, Pending::Sim(action));
+    }
+
     /// Keep the event's point and modifiers by value. A later drag cannot overwrite a pending order.
     pub fn post_minimap(&self, action: MinimapAction) {
         push_back(&self.queue, Pending::Minimap(action));
@@ -143,6 +162,14 @@ impl Actions {
         while let Some(pending) = pop_front(&self.queue) {
             let action = match pending {
                 Pending::Action(action) => action,
+                Pending::Sim(action) => {
+                    action.run();
+                    continue;
+                }
+                Pending::Lobby(action) => {
+                    h.lobby(action);
+                    continue;
+                }
                 Pending::Minimap(action) => {
                     h.minimap(action);
                     continue;
@@ -199,7 +226,7 @@ impl Actions {
                 Some(Pending::Action(action)) => {
                     action.release(h);
                 }
-                Some(Pending::Minimap(_)) => {}
+                Some(Pending::Minimap(_) | Pending::Lobby(_) | Pending::Sim(_)) => {}
             }
         }
     }
@@ -240,13 +267,6 @@ pub struct ActionHead {
 pub struct RustAction {
     pub head: ActionHead,
     pub ga: crate::screens::game_actions::EeScreensGaFields,
-}
-
-impl RustAction {
-    /// PAINT_NEW returns the whole action. Its header precedes the paint record.
-    pub(crate) fn set_ambient_area(&mut self, host: &mut impl super::game_actions::GaHost, area: [i32; 4]) -> bool {
-        super::game_actions::Ga::new(&mut self.ga, host).paint_set_area(area)
-    }
 }
 
 /// An action's record (an `EEARust`'s `EeScreensGaFields`: `action` a live `EEARust`).

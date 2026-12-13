@@ -18,8 +18,8 @@ use crate::screens::ui_thread::{
     EE_SCREENS_UI_EV_POINTER_SHOWN, EE_SCREENS_UI_EV_SET_MASTER_VOLUME, EE_SCREENS_UI_EV_SET_MUSIC_VOLUME,
     EE_SCREENS_UI_GLOBAL_CONDUCTOR, EE_SCREENS_UI_GLOBAL_KEYBOARD, EE_SCREENS_UI_GLOBAL_MOUSE,
     EE_SCREENS_UI_GLOBAL_POINTER, EE_SCREENS_UI_GLOBAL_SOUND, EE_SCREENS_UI_GLOBAL_WINDOW_AND_MOUSE,
-    EE_SCREENS_UI_OP_DIALOG_LOG, EE_SCREENS_UI_OP_HOST_GONE, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_PROCESS_EVENT,
-    EE_SCREENS_UI_OP_QUICK_LOAD, EE_SCREENS_UI_OP_UNLOCK,
+    EE_SCREENS_UI_OP_DIALOG_LOG, EE_SCREENS_UI_OP_HOST_GONE, EE_SCREENS_UI_OP_LOCK, EE_SCREENS_UI_OP_QUICK_LOAD,
+    EE_SCREENS_UI_OP_UNLOCK,
 };
 
 // the strings and forms (ee/EEStringIDs.h, ee/EEUIManager.h)
@@ -340,7 +340,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(c: &mut C, ui: usize, op: u32, a: i64, b:
 }
 
 /// `ee_screenscpp_ui_message`'s case `op`, `None` for one that is not here.
-pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64, b: i64) -> Option<i64> {
+pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64) -> Option<i64> {
     Some(match op {
         // (the copy lock, 0, is hud_views.rs')
         EE_SCREENS_UI_OP_LOCK => {
@@ -357,11 +357,6 @@ pub(crate) fn ui_message<C: Cpp + ?Sized>(c: &mut C, op: u32, a: i64, b: i64) ->
             } else {
                 c.world_write_unlock();
             }
-            0
-        }
-        EE_SCREENS_UI_OP_PROCESS_EVENT => {
-            c.event_process(a as usize, b as usize);
-            c.event_dereference(a as usize);
             0
         }
         EE_SCREENS_UI_OP_QUICK_LOAD => {

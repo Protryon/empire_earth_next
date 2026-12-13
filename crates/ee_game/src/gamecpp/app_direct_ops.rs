@@ -41,8 +41,9 @@ mod stubs {
     pub(crate) fn mouse_pointer_post_surface() {}
     pub(crate) fn mouse_set_window_bounds() {}
     pub(crate) fn gfx_effects_sort_media() {}
-    pub(crate) fn screen_current_mode(_: u32, _: *mut c_void) {}
-    pub(crate) fn screen_mode(_: u32, _: u32, _: *mut c_void) {}
+    pub(crate) fn screen_mode(_: u32, _: Option<u32>) -> ee_render::dx7::screen::VideoMode {
+        Default::default()
+    }
     pub(crate) fn screen_desktop_rect(_: *mut f32) {}
     pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
         Default::default()
@@ -187,8 +188,7 @@ mod imp {
         PlAddPendingUnits(P, bool, bool),
         MousePointerPostSurface,
         MouseSetWindowBounds,
-        ScreenCurrentMode(u32, *mut c_void),
-        ScreenMode(u32, u32, *mut c_void),
+        ScreenMode(u32, Option<u32>, &'a mut ee_render::dx7::screen::VideoMode),
         ScreenDesktopRect(*mut f32),
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
         NewMusicManager,
@@ -305,16 +305,15 @@ mod imp {
                     (*mouse).mBounds = ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h };
                     0
                 }
-                AppCmd::ScreenCurrentMode(sid, out) => {
+                AppCmd::ScreenMode(sid, index, out) => {
+                    use ee_render::dx7::scrobj::{ee_dx7sc_current_mode_index, ee_dx7sc_mode, ee_dx7sc_mode_count};
                     let scr = super::super::rast::screen_dx7(super::super::rast::rast_on(sid).screen_object());
-                    let mode = ee_render::dx7::scrobj::ee_dx7sc_current_mode(scr);
-                    *(out as *mut ee_render::dx7::screen::VideoMode) = *mode;
-                    0
-                }
-                AppCmd::ScreenMode(sid, idx, out) => {
-                    let scr = super::super::rast::screen_dx7(super::super::rast::rast_on(sid).screen_object());
-                    let mode = ee_render::dx7::scrobj::ee_dx7sc_mode(scr, idx);
-                    *(out as *mut ee_render::dx7::screen::VideoMode) = *mode;
+                    if !scr.is_null() {
+                        let index = index.unwrap_or_else(|| ee_dx7sc_current_mode_index(scr));
+                        if index < ee_dx7sc_mode_count(scr) {
+                            *out = *ee_dx7sc_mode(scr, index);
+                        }
+                    }
                     0
                 }
                 AppCmd::ScreenDesktopRect(out) => {
@@ -630,11 +629,12 @@ mod imp {
             .collect();
         sys::ee_gfx_geffect_sort_media(&rows);
     }
-    pub(crate) fn screen_current_mode(sid: u32, out: *mut c_void) {
-        exec(AppCmd::ScreenCurrentMode(sid, out));
-    }
-    pub(crate) fn screen_mode(sid: u32, idx: u32, out: *mut c_void) {
-        exec(AppCmd::ScreenMode(sid, idx, out));
+    /// With no index, return the current mode. Missing screens and unavailable
+    /// modes report the zero mode used by the headless renderer.
+    pub(crate) fn screen_mode(sid: u32, index: Option<u32>) -> ee_render::dx7::screen::VideoMode {
+        let mut mode = ee_render::dx7::screen::VideoMode::default();
+        exec(AppCmd::ScreenMode(sid, index, &mut mode));
+        mode
     }
     pub(crate) fn screen_desktop_rect(out: *mut f32) {
         exec(AppCmd::ScreenDesktopRect(out));

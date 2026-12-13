@@ -180,15 +180,9 @@ impl SeeHost for Host {
 
 pub use crate::screens::editor_events::SeeEventRef;
 
-/// Extracts the [`SeeEventRef`] stored on a `UIEvent*` (NULL-safe).
-pub fn see_from_ui_event(ui_event: *mut c_void) -> Option<SeeEventRef> {
-    if ui_event.is_null() {
-        return None;
-    }
-    crate::gamecpp::records::ui_event(ui_event as usize)
-        .handler::<crate::screens::cpp_events::ScenarioEvent>()?
-        .0
-        .clone()
+/// Resolve a scenario event without borrowing the queue's storage.
+pub fn see_from_ui_event(handle: usize) -> Option<SeeEventRef> {
+    crate::screens::game_event::lookup(handle)?.handler::<crate::screens::cpp_events::ScenarioEvent>()?.0.clone()
 }
 
 /// The event of `kind` (`EE_SCREENS_SEE_*`; `object` the quick save/load action); `None` for an unknown kind.
@@ -197,14 +191,14 @@ pub fn ee_screens_see_new(kind: u32, object: *mut c_void) -> Option<SeeEventRef>
 }
 
 /// `ProcessEvent`: the event’s control `entity`.
-pub fn ee_screens_see_process(event: &SeeEventRef, entity: *mut c_void) -> i32 {
+pub fn ee_screens_see_process(event: &SeeEventRef, entity: usize) -> i32 {
     let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).clone() else {
         return 0;
     };
     if e == SeeKind::SaveTriggersOnly {
         return crate::screens::editor_form_ffi::save_triggers();
     }
-    e.process(&mut Host, entity as usize)
+    e.process(&mut Host, entity)
 }
 
 /// The viewport change's rectangle (four floats: left, top, right, bottom) and whether the UI is hidden.
@@ -216,7 +210,9 @@ pub fn ee_screens_see_viewport(event: &SeeEventRef, rect: [f32; 4], hidden: bool
 
 /// The `EESEERust`'s destructor.
 pub fn ee_screens_see_free(event: &SeeEventRef) {
-    if let Some(e) = event.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    // Freeing the action can reenter the editor. Unlock before the callback.
+    let removed = event.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if let Some(e) = removed {
         e.free(&mut Host);
     }
 }

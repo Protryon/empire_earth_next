@@ -612,9 +612,8 @@ pub trait GaHost {
 pub enum GaEditorCall {
     /// `apply_click` of the message (an `EEMessage*`; released by it).
     Click(usize),
-    /// `click_execute` for the action (an `EEAction*`), while rotating or not.
+    /// Return the selection message to the action which owns it.
     ClickExecute {
-        action: usize,
         rotating: bool,
     },
     /// `apply_lasso` of the message (an `EEMSelectUnits*`) over its rectangle.
@@ -1114,8 +1113,11 @@ impl<'a, H: GaHost> Ga<'a, H> {
     ) {
         if is_editor_click(self.get().mKind) {
             // the editor's: a selected unit under the mouse toggled off, empty ground clears the selection
-            let action = self.op(EE_SCREENS_GA_OP_ACTION, 0, &[]) as usize;
-            self.h.editor_call(GaEditorCall::ClickExecute { action, rotating });
+            let message = self.h.editor_call(GaEditorCall::ClickExecute { rotating });
+            if message != 0 {
+                self.set(|r| r.mMessage = message as *mut c_void);
+                self.post();
+            }
             return;
         }
         let player = self.player(EE_SCREENS_GA_P_PTR, 0) as usize;

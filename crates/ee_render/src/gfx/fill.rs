@@ -30,7 +30,7 @@ const EE_GFX_FILL_TYPE_PATH_POINT: u64 = 0xdf;
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
 /// `EERenderShadow` (ee/EERenderLists.h), field for field (the C++ static_asserts every offset).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxFillObject {
     pub location: [f32; 3],
     /// `EEGraphicObject*` (the C++ sets it before the fill)

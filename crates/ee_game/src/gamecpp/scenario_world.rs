@@ -142,7 +142,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                     ),
                     EE_SCENARIO_WY_KEY_TURN => {
                         let id = if a[1] != 0 {
-                            crate::rts::units::ee_rts_unit_handle_id(ee_sim::units::rec::rts(a[1] as u64))
+                            crate::rts::units::unit_handle_id(crate::gamecpp::records::rts(a[1] as usize))
                         } else {
                             crate::app::camera::EE_APP_CAMERA_NO_UNIT
                         };

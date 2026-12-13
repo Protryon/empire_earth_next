@@ -455,7 +455,7 @@ pub(crate) unsafe fn native(
                     crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(i(1) as u32, false));
                 let mut point = SEAX_RMAP.lock().unwrap().1;
                 crate::gamecpp::rmap_host::create_random_map(
-                    crate::gamecpp::records::opt_mut(p).mEpochStart,
+                    i(2),
                     &players,
                     i(0) as u32,
                     gen.as_ptr(),
@@ -500,11 +500,6 @@ pub(crate) unsafe fn native(
                 ee_base::plat_core::time::PlatSleep(1);
                 0
             }
-            EE_SCREENS_SEAX_PAINT_SET_AREA => {
-                let action = &mut *(p as *mut crate::screens::actions::RustAction);
-                action.set_ambient_area(&mut super::game_actions_ffi::Host, [i(0), i(1), i(2), i(3)]);
-                0
-            }
             EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE => {
                 crate::gamecpp::scenario_host::graphics_post(0x504, 0);
                 0
@@ -545,7 +540,7 @@ pub(crate) unsafe fn native(
                 sys::ee_units_ucn_facing(2, r.mTileX as i32, r.mTileY as i32) as isize
             }
             EE_SCREENS_SEAX_EVENT_POST => {
-                crate::screens::ui_objects::ui_post_event(pv);
+                crate::screens::ui_objects::ui_post_event(p);
                 0
             }
             EE_SCREENS_SEAX_MAP_VERIFY => {

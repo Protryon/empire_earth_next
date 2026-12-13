@@ -16,7 +16,7 @@ use super::P;
 
 /// `gUserInterface->PostEvent(event, NULL)`.
 pub(crate) fn ui_post_event(event: P) {
-    crate::screens::ui_objects::ui_post_event(event as *mut c_void);
+    crate::screens::ui_objects::ui_post_event(event);
 }
 
 fn post(message: u32, p1: usize, p2: usize) {

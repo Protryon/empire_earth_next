@@ -969,13 +969,10 @@ pub fn ee_rts_unit_registry(fields: &EeUnitsRtsUnitFields, unit: *mut core::ffi:
     }
 }
 
-/// `EEUnitHandleID`: the unit's id; a unit without one is reported once (its handle resolves to nothing).
-///
-/// # Safety
-/// `fields` is the live unit's record.
-pub unsafe fn ee_rts_unit_handle_id(fields: *const EeUnitsRtsUnitFields) -> u32 {
+/// Report a missing ID once. A unit without an ID cannot be resolved.
+pub fn unit_handle_id(fields: &EeUnitsRtsUnitFields) -> u32 {
     static REPORTED: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
-    let id = (*fields).mUnitID as u32;
+    let id = fields.mUnitID;
     if id == NO_ID && !REPORTED.swap(true, core::sync::atomic::Ordering::Relaxed) {
         eprintln!("EE-HANDLE: a handle to a unit without an id ({fields:p}): it resolves to nothing");
     }
@@ -986,6 +983,14 @@ pub unsafe fn ee_rts_unit_handle_id(fields: *const EeUnitsRtsUnitFields) -> u32 
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn handles_preserve_the_full_id_and_unassigned_sentinel() {
+        for id in [0, 0x8000_0000, NO_ID] {
+            let fields = EeUnitsRtsUnitFields { mUnitID: id, ..Default::default() };
+            assert_eq!(unit_handle_id(&fields), id);
+        }
+    }
+
     #[test]
     fn the_no_id_value_resolves_to_nothing() {
         assert!(ee_rts_unit_resolve(NO_ID).is_null());

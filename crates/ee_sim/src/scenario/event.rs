@@ -1249,25 +1249,15 @@ pub fn event_effect_index(id: i32, index: usize) -> Option<i32> {
 /// The game's host: the C++ statements, the capture writer, the unit utilities.
 pub struct EeScenarioEvGame;
 
-// ---- the single statements the C ABI adapter composes `EE_SCENARIO_EV_FILE_LENGTH` and `_SET_NAME` of (the scenario
-// editor lane's round 6: they were C++ helpers of two statements)
-/// File a0's `GetLength(*(unsigned long*)a1)` (the value kept on failure).
-pub const EE_SCENARIO_EV_FILE_LENGTH_INTO: u32 = 3000;
 /// `gResource->GetString(UMFloatToLong(f(a0)), sEvText)`.
 pub const EE_SCENARIO_EV_NAME_TEXT: u32 = 3001;
 /// Upgrade a0's `SetName(sEvText)`.
 pub const EE_SCENARIO_EV_SET_NAME_TEXT: u32 = 3002;
 
-/// Operation `op` of the event host over the C++ statements `call`: `EE_SCENARIO_EV_FILE_LENGTH` (the length
-/// into a value that starts as a1, returned) and `EE_SCENARIO_EV_SET_NAME` (the name string of f(a1), then upgrade
-/// a0's name) as their statements, every other operation the C++'s own.
+/// Resolve an upgrade name before setting it. File length passes its fallback
+/// value directly to the host, which returns the length or that fallback.
 pub(crate) fn ev_compose(op: u32, a: [i64; 4], call: &mut impl FnMut(u32, [i64; 4]) -> i64) -> i64 {
     match op {
-        EE_SCENARIO_EV_FILE_LENGTH => {
-            let mut length = a[1] as u32;
-            call(EE_SCENARIO_EV_FILE_LENGTH_INTO, [a[0], core::ptr::from_mut(&mut length) as usize as i64, 0, 0]);
-            length as i64
-        }
         EE_SCENARIO_EV_SET_NAME => {
             call(EE_SCENARIO_EV_NAME_TEXT, [a[1], 0, 0, 0]);
             call(EE_SCENARIO_EV_SET_NAME_TEXT, [a[0], 0, 0, 0])

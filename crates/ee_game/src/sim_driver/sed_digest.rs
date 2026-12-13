@@ -113,8 +113,7 @@ pub fn save_digest(out: &mut Vec<String>) {
         }
         let data = x::mem_bytes(file, 0, x::mem_length(file));
         out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, result, &data)));
-        // SAFETY: the chunk list's own persistent, deleted once
-        unsafe { gc::persistent::ee_gamecpp_persistent_delete(persistent as *mut c_void) };
+        gc::persistent::delete_handle(persistent as usize);
         h(O::MemFree, file, &[]);
         h(O::ChunkFree, chunk, &[]);
     }
@@ -156,8 +155,7 @@ pub fn file_digest(name: &str, out: &mut Vec<String>) {
         let end = x::mem_position(memory);
         let data = x::mem_bytes(memory, start as usize, end.wrapping_sub(start) as u32);
         out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, &data)));
-        // SAFETY: the chunk list's own persistent, deleted once
-        unsafe { gc::persistent::ee_gamecpp_persistent_delete(persistent as *mut c_void) };
+        gc::persistent::delete_handle(persistent as usize);
         h(O::ChunkFree, chunk, &[]);
     }
     let end = x::mem_position(memory);

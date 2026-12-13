@@ -12,6 +12,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::screens::main_form::*;
 
+/// The registered game HUD owns both records in this order.
+#[repr(C)]
+pub(crate) struct RustMainGameForm {
+    pub fields: EeScreensMainFormFields,
+    pub objects: EeScreensMainFormObjects,
+}
+
 /// `EEUIFMainGame`'s plain members (ee/EEUIFMainGame.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeScreensMainFormFields {

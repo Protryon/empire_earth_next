@@ -33,10 +33,7 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/fixture/poll.rs` | `present_hook` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/gamecpp/server_direct.rs` | `cancel_game_callback` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/preload.rs` | `load_game_error_done` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `open` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `glue_host` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `return_from_game` | former C++ callback / host seam (only called by Rust) |
-| `ee_game/src/won_glue.rs` | `start_hosted_game` | former C++ callback / host seam (only called by Rust) |
 | `ee_game/src/won_glue.rs` | `sound_host` | former C++ callback / host seam (only called by Rust) |
 
 #### `ee_base` (9)
@@ -63,9 +60,6 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | `ee_game/src/screens/editor_selt_direct.rs` | `main` | `PlatThreadMain` callback (wrapped by Rust `PlatThreadCreate`) |
 | `ee_game/src/screens/question_answers_ffi.rs` | `boot_yes` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/question_answers_ffi.rs` | `boot_no` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/scr_direct.rs` | `no_custom_campaigns` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/scr_direct.rs` | `close_campaign` | former C++ screen / UI callback seam (slated for iced Phase 3) |
-| `ee_game/src/screens/scr_direct.rs` | `restore_default_yes` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/single_player_ffi.rs` | `ee_screens_join_restart_client` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 | `ee_game/src/screens/texts_calls.rs` | `sink` | former C++ screen / UI callback seam (slated for iced Phase 3) |
 

@@ -288,10 +288,8 @@ pub struct Map {
     pub terrain: crate::terrain::TerrainField,
     /// The renderer's per-map state (its terrain's: textures, colours, the visible frame), opaque to the simulation.
     pub render: MapRenderSlot,
-    /// Coloured tile rectangles (`mColoredRectangles`).
-    pub colored_rectangles: Vec<EeMapColoredRectangle>,
-    /// Coloured rectangles critical section handle (`*mut EeCxxCriticalSection` stored as `usize`; 0 = null).
-    colored_rectangles_lock: usize,
+    /// Shared by terrain updates and the graphics snapshot.
+    pub colored_rectangles: std::sync::Mutex<Vec<EeMapColoredRectangle>>,
     /// Continent outline tile runs (`mTileRuns`).
     pub tile_runs: Vec<EeMapTileRun>,
     /// Legacy `mL1955EC` member (zeroed on construct).
@@ -318,8 +316,7 @@ impl Map {
             effect_regions: 0,
             terrain: crate::terrain::TerrainField::default(),
             render: MapRenderSlot::default(),
-            colored_rectangles: Vec::new(),
-            colored_rectangles_lock: 0,
+            colored_rectangles: std::sync::Mutex::default(),
             tile_runs: Vec::new(),
             l1955ec: 0,
         }
@@ -536,14 +533,11 @@ impl Map {
         self.effect_regions = handle;
     }
 
-    #[inline]
-    pub fn colored_rectangles_lock_handle(&self) -> usize {
-        self.colored_rectangles_lock
-    }
-
-    #[inline]
-    pub fn set_colored_rectangles_lock_handle(&mut self, handle: usize) {
-        self.colored_rectangles_lock = handle;
+    /// Remove expired highlights and copy the live ones in drawing order.
+    pub fn colored_rectangle_snapshot(&self) -> Vec<EeMapColoredRectangle> {
+        let mut active = self.colored_rectangles.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        active.retain(|rectangle| rectangle.mOpacity != 0.0);
+        active.iter().rev().copied().collect()
     }
 }
 
@@ -619,6 +613,17 @@ pub mod tile_cursor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshots_drop_expired_highlights_without_reversing_stored_order() {
+        let map = Map::default();
+        let rect = |opacity| EeMapColoredRectangle { mOpacity: opacity, ..Default::default() };
+        map.colored_rectangles.lock().unwrap().extend([rect(0.5), rect(0.0), rect(1.0)]);
+        let expected = [rect(1.0), rect(0.5)];
+        assert_eq!(map.colored_rectangle_snapshot(), expected);
+        assert_eq!(map.colored_rectangle_snapshot(), expected);
+        assert_eq!(*map.colored_rectangles.lock().unwrap(), [rect(0.5), rect(1.0)]);
+    }
 
     #[test]
     fn tile_unit_list_preserves_h5_prepend_order() {

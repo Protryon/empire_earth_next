@@ -102,9 +102,8 @@ pub const EE_SCREENS_SEAX_MAP_SET: u32 = 3049;
 /// The mesh tile (i0, i1) water when i2; the tile's height f0.
 pub const EE_SCREENS_SEAX_MESH_SET_WATER: u32 = 3050;
 pub const EE_SCREENS_SEAX_TILE_SET_HEIGHT: u32 = 3051;
-/// -> a terrain paint of the terrain i0 (an `EEAction*`); its area (i0..i3).
+/// Create a terrain paint for i0 with its initial area in i1..i4.
 pub const EE_SCREENS_SEAX_PAINT_NEW: u32 = 3052;
-pub const EE_SCREENS_SEAX_PAINT_SET_AREA: u32 = 3053;
 /// The minimap: given the map; `EEUIMiniMap::Update`; `RedrawAll`; `Redraw`; `Refresh`.
 pub const EE_SCREENS_SEAX_MINIMAP_SET_MAP: u32 = 3054;
 pub const EE_SCREENS_SEAX_MINIMAP_UPDATE: u32 = 3055;
@@ -115,17 +114,14 @@ pub const EE_SCREENS_SEAX_MINIMAP_REFRESH: u32 = 3058;
 pub const EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE: u32 = 3059;
 pub const EE_SCREENS_SEAX_GRAPHICS_INITIALISE_SCENE: u32 = 3060;
 pub const EE_SCREENS_SEAX_GRAPHICS_RESUME: u32 = 3061;
-/// Construct options with map size i0, also setting epoch i1 for random maps. Read dimensions, then delete.
-pub const EE_SCREENS_SEAX_OPTIONS_NEW: u32 = 3062;
-pub const EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW: u32 = 3063;
+/// Look up the dimensions of map size i0 in the active rules.
 pub const EE_SCREENS_SEAX_OPTIONS_DIMENSIONS: u32 = 3065;
-pub const EE_SCREENS_SEAX_OPTIONS_DELETE: u32 = 3066;
 /// -> the player i0 (`EEPlayer*`); p's observer flag, whether it is human, its tech tree's start epoch.
 pub const EE_SCREENS_SEAX_PLAYER: u32 = 3067;
 pub const EE_SCREENS_SEAX_PLAYER_OBSERVER: u32 = 3068;
 pub const EE_SCREENS_SEAX_PLAYER_HUMAN: u32 = 3069;
 pub const EE_SCREENS_SEAX_PLAYER_START_EPOCH: u32 = 3070;
-/// The random map: its players cleared, the player i0 added; the location zeroed; `CreateRandomMap(options p,
+/// The random map: its players cleared, the player i0 added; the location zeroed; `CreateRandomMap(epoch i2,
 /// the players, local i0, the generator of style i1, the seed, the map, the location)`; the location's x, y, z.
 pub const EE_SCREENS_SEAX_PLAYERS_CLEAR: u32 = 3071;
 pub const EE_SCREENS_SEAX_PLAYERS_PUSH: u32 = 3072;
@@ -155,12 +151,11 @@ pub const EE_SCREENS_SEAX_BUILD_GATE: u32 = 3092;
 /// -> the world's unit of id i0 (an `RTSUnit*`); -> p's player's id.
 pub const EE_SCREENS_SEAX_UNIT_BY_ID: u32 = 3093;
 pub const EE_SCREENS_SEAX_RTS_UNIT_PLAYER_ID: u32 = 3094;
-/// The elevation file pair: a new file spec, its directory, open, read, byte count, close and delete.
+/// Elevation file lifecycle. Reads borrow a bounded slice through `SeaxHost::read_file`.
 pub const EE_SCREENS_SEAX_SPEC_NEW: u32 = 3097;
 pub const EE_SCREENS_SEAX_SPEC_DIRECTORY: u32 = 3098;
 pub const EE_SCREENS_SEAX_SPEC_OPEN: u32 = 3100;
-pub const EE_SCREENS_SEAX_SPEC_READ: u32 = 3101;
-pub const EE_SCREENS_SEAX_READ_COUNT: u32 = 3102;
+
 pub const EE_SCREENS_SEAX_SPEC_CLOSE: u32 = 3103;
 pub const EE_SCREENS_SEAX_SPEC_DELETE: u32 = 3104;
 /// The ghost p: -> its class's type; -> the class of type i0 (`EEUnitClass*`); the class p: -> small; -> flies over;
@@ -334,6 +329,7 @@ pub trait SeaxHost {
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool;
     /// Assign the complete file name to one live elevation file spec.
     fn set_file(&mut self, spec: usize, file: &[u8]);
+    fn read_file(&mut self, spec: usize, buf: &mut [u8]) -> usize;
     fn x(&mut self, op: u32, a: &mut SeaxArgs) -> isize;
 }
 
@@ -505,9 +501,8 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
             cf(h, EE_SCREENS_SEAX_TILE_SET_HEIGHT, 0, &[i[0], i[1]], &[f[0]]);
         }
         EE_SCREENS_SEW_OP_POST_AMBIENT_PAINT => {
-            let paint = c(h, EE_SCREENS_SEAX_PAINT_NEW, 0, 0, &[i[0]]) as usize;
             let last = i[1].wrapping_sub(1);
-            c(h, EE_SCREENS_SEAX_PAINT_SET_AREA, paint, 0, &[0, last, last, 0]);
+            let paint = c(h, EE_SCREENS_SEAX_PAINT_NEW, 0, 0, &[i[0], 0, last, last, 0]) as usize;
             c(h, EE_SCREENS_SEAX_POST_ACTION, paint, 0, &[]);
             c(h, EE_SCREENS_SEAX_DEREFERENCE_ACTION, paint, 0, &[]);
         }
@@ -526,11 +521,9 @@ pub fn sew<H: SeaxHost + ?Sized>(h: &mut H, op: u32, p: usize, i: &mut [i32; 8],
             c(h, EE_SCREENS_SEAX_GRAPHICS_RESUME, 0, 0, &[]);
         }
         EE_SCREENS_SEW_OP_MAP_DIMENSIONS => {
-            let options = c(h, EE_SCREENS_SEAX_OPTIONS_NEW, 0, 0, &[i[0]]) as usize;
-            c(h, EE_SCREENS_SEAX_OPTIONS_DIMENSIONS, options, 0, &[]);
+            c(h, EE_SCREENS_SEAX_OPTIONS_DIMENSIONS, 0, 0, &[i[0]]);
             i[0] = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[0]) as i32;
             i[1] = c(h, EE_SCREENS_SEAX_LONG_GET, 0, 0, &[1]) as i32;
-            c(h, EE_SCREENS_SEAX_OPTIONS_DELETE, options, 0, &[]);
         }
         EE_SCREENS_SEW_OP_PLAYER => {
             let player = c(h, EE_SCREENS_SEAX_PLAYER, 0, 0, &[i[0]]) as usize;
@@ -610,17 +603,15 @@ pub fn random_map<H: SeaxHost + ?Sized>(
     epoch: i32,
     size: i32,
 ) -> [f32; 3] {
-    let options = c(h, EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW, 0, 0, &[size, epoch]) as usize;
     c(h, EE_SCREENS_SEAX_PLAYERS_CLEAR, 0, 0, &[]);
     for &player in players {
         c(h, EE_SCREENS_SEAX_PLAYERS_PUSH, 0, 0, &[player]);
     }
     c(h, EE_SCREENS_SEAX_POINT_ZERO, 0, 0, &[]);
-    c(h, EE_SCREENS_SEAX_RANDOM_MAP, options, 0, &[local, style]);
+    c(h, EE_SCREENS_SEAX_RANDOM_MAP, 0, 0, &[local, style, epoch, size]);
     let x = cf(h, EE_SCREENS_SEAX_POINT_X, 0, &[], &[]).1.f[0];
     let y = cf(h, EE_SCREENS_SEAX_POINT_Y, 0, &[], &[]).1.f[0];
     let z = cf(h, EE_SCREENS_SEAX_POINT_Z, 0, &[], &[]).1.f[0];
-    c(h, EE_SCREENS_SEAX_OPTIONS_DELETE, options, 0, &[]);
     [x, y, z]
 }
 
@@ -653,6 +644,26 @@ fn scan_two(line: &[u8]) -> (u32, u32) {
     }
 }
 
+/// Elevation maps contain signed little-endian samples. Decode bounded reads so an
+/// incomplete file cannot force an allocation based solely on its dimensions.
+fn read_heights(h: &mut (impl SeaxHost + ?Sized), map: usize, width: u32, height: u32) -> Option<Vec<i16>> {
+    let mut remaining = width.checked_mul(height)?.checked_mul(2)? as usize;
+    if remaining == 0 {
+        return None;
+    }
+    let mut data = Vec::new();
+    let mut buf = [0u8; 8192];
+    while remaining > 0 {
+        let n = remaining.min(buf.len());
+        if h.read_file(map, &mut buf[..n]) != n {
+            return None;
+        }
+        data.extend(buf[..n].as_chunks::<2>().0.iter().copied().map(i16::from_le_bytes));
+        remaining -= n;
+    }
+    Some(data)
+}
+
 /// The map tab's picked elevation file pair (`data\Scenarios\Elevation Maps\NAME.dat` and `.txt`: "WIDTH HEIGHT",
 /// then the shorts) read whole, with the tab's water cutoff and depth, land height and cutoff (the original
 /// `ee_screenscpp_sew_elevation`); `None` when none is picked or the files do not read whole.
@@ -675,26 +686,18 @@ pub(crate) fn elevation<H: SeaxHost + ?Sized>(
     if c(h, EE_SCREENS_SEAX_SPEC_OPEN, map, 0, &[]) == 0 {
         if c(h, EE_SCREENS_SEAX_SPEC_OPEN, info, 0, &[]) == 0 {
             let mut line = [0u8; 32];
-            c(h, EE_SCREENS_SEAX_SPEC_READ, info, line.as_mut_ptr() as usize, &[0x20]);
-            let read = c(h, EE_SCREENS_SEAX_READ_COUNT, 0, 0, &[]) as usize;
+            let read = h.read_file(info, &mut line);
             let (width, height) = scan_two(&line[..read.min(line.len())]);
-            let count = height.wrapping_mul(width) as usize;
-            if count > 0 {
-                let mut data = vec![0i16; count];
-                let bytes = (count * 2) as u32;
-                c(h, EE_SCREENS_SEAX_SPEC_READ, map, data.as_mut_ptr() as usize, &[bytes as i32]);
-                let read = c(h, EE_SCREENS_SEAX_READ_COUNT, 0, 0, &[]) as u32;
-                if read == bytes {
-                    result = Some(SewElevation {
-                        width,
-                        height,
-                        data,
-                        water_cutoff: input.water_cutoff,
-                        water_depth: input.water_depth,
-                        land_height: input.land_height,
-                        land_cutoff: input.land_cutoff,
-                    });
-                }
+            if let Some(data) = read_heights(h, map, width, height) {
+                result = Some(SewElevation {
+                    width,
+                    height,
+                    data,
+                    water_cutoff: input.water_cutoff,
+                    water_depth: input.water_depth,
+                    land_height: input.land_height,
+                    land_cutoff: input.land_cutoff,
+                });
             }
             c(h, EE_SCREENS_SEAX_SPEC_CLOSE, info, 0, &[]);
         }

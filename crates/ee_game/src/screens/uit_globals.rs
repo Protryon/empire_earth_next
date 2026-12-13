@@ -79,37 +79,31 @@ pub(crate) fn civ_builder_button_blinking(blinking: bool) {
 pub(crate) fn ug_music() {
     crate::gamecpp::music_io::request_start(get!(gMusicManager))
 }
-/// `gCommunications->IsClient()`: its client member set (the communications' head: no vtable).
 pub(crate) fn ug_is_client() -> bool {
-    let c = get!(gCommunications) as *const ee_base::record_head::NESynchronousCommunicationsHead;
-    // SAFETY: the live communications' head
-    unsafe { !(*c).client.is_null() }
+    crate::gamecpp::net::global().is_client()
 }
 /// `gPhysics->GetGameClock()` (its saved block's member).
 pub(crate) fn sbt_game_clock() -> f32 {
-    let r = crate::physics::rec(get!(gPhysics) as usize);
-    // SAFETY: the live physics' saved block
-    unsafe { (*r).mGameClock }
+    crate::physics::hud_game_clock()
 }
 
 use crate::screens::dialog::request::Answer;
 
 pub(crate) fn uim_error_has_callback(data: usize) -> bool {
-    // SAFETY: the live boxed answer from a popped dialog.
-    unsafe { (*(data as *const Option<Answer>)).is_some() }
+    super::ui_objects::ui().is_some_and(|ui| ui.has_answer(data))
 }
 
 pub(crate) fn uim_error_callback(data: usize) {
-    // SAFETY: the close message exclusively owns this box. The original callers supply their
-    // callback's argument. A password prompt supplies the owned line until its callback returns.
-    unsafe {
-        match (*(data as *mut Option<Answer>)).take() {
-            Some(Answer::Call(callback, argument)) => callback(argument.into_inner()),
-            Some(Answer::Edit(callback, mut text)) => callback(text.as_mut_ptr().cast()),
-            Some(Answer::Localization(job)) => super::editor_selt_ffi::post_localization(job),
-            Some(Answer::Save(save)) => super::question_answers_ffi::submit_save(save),
-            Some(Answer::Delete(target)) => crate::screens::save_load_ffi::delete_answered(target),
-            None => {}
-        }
+    // Remove the answer first. A callback can pop a nested dialog or destroy the UI.
+    match super::ui_objects::ui().and_then(|ui| ui.take_answer(data)) {
+        // SAFETY: the original caller supplies the opaque argument for its callback.
+        Some(Answer::Call(callback, argument)) => unsafe { callback(argument.into_inner()) },
+        // SAFETY: the owned edit line is live throughout this synchronous callback.
+        Some(Answer::Edit(callback, mut text)) => unsafe { callback(text.as_mut_ptr().cast()) },
+        Some(Answer::Localization(job)) => super::editor_selt_ffi::post_localization(job),
+        Some(Answer::Screen(action)) => super::scr_direct::screen_answer(action),
+        Some(Answer::Save(save)) => super::question_answers_ffi::submit_save(save),
+        Some(Answer::Delete(target)) => crate::screens::save_load_ffi::delete_answered(target),
+        None => {}
     }
 }

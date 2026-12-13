@@ -109,31 +109,17 @@ pub fn checksum_text() -> String {
     )
 }
 
-/// The dump file: the Rust's lines go through the C++'s stream, so the C++ dumps (the computer players', the path
-/// manager's, each goal's) write between them in order.
-struct Out {
-    file: usize,
-    text: String,
-}
+/// Preserve the C text stream's platform line endings while writing records in order.
+struct Out<W = std::fs::File>(std::io::BufWriter<W>)
+where
+    W: std::io::Write;
 
-impl Out {
-    fn flush(&mut self) {
-        if !self.text.is_empty() {
-            let text = std::ffi::CString::new(std::mem::take(&mut self.text)).unwrap_or_default();
-            // SAFETY: the stream dump_state opened, a NUL-ended text
-            unsafe { libc::fputs(text.as_ptr(), self.file as *mut libc::FILE) };
-        }
-    }
-    fn push(&mut self, s: &str) {
-        self.text.push_str(s);
-        if self.text.len() > 1 << 16 {
-            self.flush();
-        }
-    }
-    /// a C++ dump into the stream (`op` with the stream as its argument)
-    fn cpp(&mut self, op: O, p: usize) {
-        self.flush();
-        h(op, p, &[self.file as i64]);
+impl<W: std::io::Write> Out<W> {
+    fn push(&mut self, text: &str) {
+        use std::io::Write;
+        #[cfg(windows)]
+        let text = text.replace('\n', "\r\n");
+        let _ = self.0.write_all(text.as_bytes());
     }
 }
 
@@ -155,13 +141,8 @@ fn f(op: O, p: usize, a: &[i64]) -> String {
 /// --dump-at / --dump-load (TEST ONLY, the save/load fidelity hunt): the state the checksum line sums, item by item.
 /// Reads only (the goals' own out-of-synch checksums are read, as the checksum's flag 0x20 would).
 pub fn dump_state(path: &str) {
-    let Ok(c_path) = std::ffi::CString::new(path) else { return };
-    // SAFETY: NUL-ended path and mode; the C library's text mode, as the C++'s fopen (the C++ dumps write into it)
-    let file = unsafe { libc::fopen(c_path.as_ptr(), c"w".as_ptr()) } as usize;
-    if file == 0 {
-        return;
-    }
-    let mut o = Out { file, text: String::new() };
+    let Ok(file) = std::fs::File::create(path) else { return };
+    let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
     o.push("STATE ");
     o.push(&checksum_text());
     let physics = super::sim_host::physics_record();
@@ -185,7 +166,7 @@ pub fn dump_state(path: &str) {
     // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
     // SAFETY: the simulation thread's dump, the world live
     o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump()));
-    o.cpp(O::DmPathDump, 0); // the searches in progress, the pending requests, the timers
+    o.push(&ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
     let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
     while u != 0 {
         dump_unit(&mut o, u);
@@ -193,9 +174,6 @@ pub fn dump_state(path: &str) {
     }
     dump_calamities(&mut o);
     dump_regions(&mut o);
-    o.flush();
-    // SAFETY: the stream opened above
-    unsafe { libc::fclose(file as *mut libc::FILE) };
 }
 
 fn dump_players(o: &mut Out) {
@@ -426,7 +404,7 @@ fn dump_unit(o: &mut Out, u: usize) {
         for g in 0..h(O::DmCxQueueSize, x, &[q]) {
             o.push(&format!("  unit {id} goal {q}.{g}\n"));
             let goal = h(O::DmCxGoal, x, &[q, g]) as usize;
-            o.cpp(O::DmGoalDump, goal);
+            o.push(&gc::unit_ai_host::goal_dump(goal));
         }
     }
 }
@@ -524,6 +502,16 @@ mod tests {
         assert_eq!(lu(-1), 4_294_967_295);
         assert_eq!(ld(0xffff_ffff), -1);
         assert_eq!(x8(0x1_0000_00ab), "000000ab");
+    }
+
+    #[test]
+    fn dump_keeps_goal_and_path_text_in_order() {
+        let mut out = Out(std::io::BufWriter::new(Vec::new()));
+        for part in ["STATE ", "path\n", "unit\n", "goal α\n"] {
+            out.push(part);
+        }
+        let eol = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert_eq!(out.0.into_inner().unwrap(), format!("STATE path{eol}unit{eol}goal α{eol}").as_bytes());
     }
 
     #[test]

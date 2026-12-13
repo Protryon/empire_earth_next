@@ -1,6 +1,6 @@
 //! The database's tables of game objects (were the `static std::vector<T*>` members of EETerrainTable.cpp's classes:
 //! `EETerrainTable::sTable`, `sCliffTable`, `EEAnimal::sTable`, `EETerrainColorTable::sTable`, and
-//! `EEButtonObject::sTable`; and EEDataPreLoading.cpp's `gMediaTable` and `gSoundObjects`).
+//! `EEButtonObject::sTable`; and EEDataPreLoading.cpp's `gMediaTable`).
 
 use std::collections::BTreeMap;
 use std::ffi::c_void;
@@ -94,7 +94,6 @@ static ANIMAL_UNIT_TYPES: RwLock<Vec<i32>> = RwLock::new(Vec::new());
 static TERRAIN_COLORS: EeDbPtrTable = EeDbPtrTable::new();
 static BUTTONS: EeDbPtrTable = EeDbPtrTable::new();
 static MEDIA: EeDbPtrTable = EeDbPtrTable::new();
-static SOUNDS: EeDbPtrTable = EeDbPtrTable::new();
 
 /// Records the `mUnitType` of animal slot `i` (used by `ee_data_animal_find`).
 pub fn set_animal_unit_type(i: usize, unit_type: i32) {
@@ -149,11 +148,6 @@ pub fn buttons() -> &'static EeDbPtrTable {
 /// `gMediaTable` (db\dbgraphics.dat's graphic objects by media index, `EEMedia*`s: `EEMedia::Get`).
 pub fn media() -> &'static EeDbPtrTable {
     &MEDIA
-}
-
-/// `gSoundObjects` (db\dbsounds.dat's sounds by index: `EESoundObject::Get`).
-pub fn sounds() -> &'static EeDbPtrTable {
-    &SOUNDS
 }
 
 #[cfg(test)]

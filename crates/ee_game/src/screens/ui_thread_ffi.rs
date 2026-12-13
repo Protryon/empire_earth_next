@@ -30,7 +30,7 @@ impl UiHost for MessageHost {
         if let Some(r) = crate::screens::hud_views::ui_message_manager(op, a) {
             return r;
         }
-        if let Some(r) = crate::screens::ui_calls::ui_message(&mut crate::screens::game_cpp::Ffi, op, a, b) {
+        if let Some(r) = crate::screens::ui_calls::ui_message(&mut crate::screens::game_cpp::Ffi, op, a) {
             return r;
         }
         crate::screens::ui_message_calls::ui_message(&mut crate::screens::game_cpp::Ffi, self.0 as usize, op, a, b, c)

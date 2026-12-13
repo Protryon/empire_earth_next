@@ -193,6 +193,7 @@ pub(crate) type UWideStringM = EeUWideStringObj;
 
 /// `EEGameOptionsPlayer` (ee/EEGameOptions.h): its plain members' base, then the name.
 #[repr(C)]
+#[derive(Default)]
 struct GameOptionsPlayerM {
     base: EeAppOptionsPlayerFields,
     mName: UWideStringM,
@@ -200,6 +201,7 @@ struct GameOptionsPlayerM {
 
 /// `EEGameOptions`: the plain members' base, the 16 slots, the four names, the lock.
 #[repr(C)]
+#[derive(Default)]
 pub(crate) struct GameOptionsM {
     base: EeAppOptionsFields,
     mPlayers: [GameOptionsPlayerM; 16],
@@ -393,33 +395,22 @@ pub fn opt_player_name(player: usize) -> usize {
     player + offset_of!(GameOptionsPlayerM, mName)
 }
 
-/// Allocates an `EEGameOptions` on the Rust heap and initializes it as a copy of `other` (was `new EEGameOptions(other)`).
-///
-/// # Safety
-/// `other` is a live `EEGameOptions*`.
-pub(crate) unsafe fn new_game_options_copy(other: usize) -> usize {
-    let mut opts = Box::new(GameOptionsM {
-        base: core::mem::zeroed(),
-        mPlayers: core::array::from_fn(|_| {
-            let mut slot = GameOptionsPlayerM { base: core::mem::zeroed(), mName: UWideStringM::new() };
-            slot.base = crate::app::game_options::player_default();
-            slot
-        }),
-        mCampaignName: UWideStringM::new(),
-        mScenarioName: UWideStringM::new(),
-        mMapType: UWideStringM::new(),
-        mMapName: UWideStringM::new(),
-        mLock: core::ptr::null_mut(),
-    });
+/// Copy the live lobby settings for the preloader. The copy owns all strings and its lock.
+pub(crate) fn copy_lobby_options() -> usize {
+    let other = super::records::lobby_options_ptr();
+    let mut opts = Box::<GameOptionsM>::default();
+    for slot in &mut opts.mPlayers {
+        slot.base = crate::app::game_options::player_default();
+    }
     let ptr = (&mut *opts as *mut GameOptionsM).cast::<c_void>();
     crate::gamecpp::options::ee_gamecpp_options_copy(ptr, other as *const c_void);
     Box::into_raw(opts) as usize
 }
 
-/// Destroys and frees an `EEGameOptions` allocated by [`new_game_options_copy`] (was `delete options`).
+/// Destroys and frees an `EEGameOptions` allocated by [`copy_lobby_options`] (was `delete options`).
 ///
 /// # Safety
-/// `ptr` was returned by [`new_game_options_copy`] (or 0) and is not used again.
+/// `ptr` was returned by [`copy_lobby_options`] (or 0) and is not used again.
 pub(crate) fn delete_game_options(ptr: usize) {
     if ptr == 0 {
         return;

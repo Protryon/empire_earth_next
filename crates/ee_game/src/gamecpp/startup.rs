@@ -643,9 +643,8 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
     let screen = screen();
     let count = super::app_direct_ops::screen_mode_count(screen as u32);
     let mut refresh: u32 = 0;
-    let mut mode = [0 as u32; 5];
-    super::app_direct_ops::screen_current_mode(screen as u32, core::ptr::from_mut(&mut mode).cast());
-    let changed = mode[0] != width || mode[1] != height || mode[3] != bits;
+    let mode = super::app_direct_ops::screen_mode(screen as u32, None);
+    let changed = mode.mWidth != width || mode.mHeight != height || mode.mBitCount != bits;
     if !changed {
         ee_base::error::debug_out(b"!::EESetVideoMode: Requested video mode is already active.\n");
         return;
@@ -654,21 +653,23 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
     if prefer_refresh {
         index = count;
         for i in 0..count {
-            super::app_direct_ops::screen_mode(screen as u32, i as u32, core::ptr::from_mut(&mut mode).cast());
-            if mode[0] == width
-                && mode[1] == height
-                && mode[3] == bits
-                && (index == count || (refresh == 60 && mode[2] > 60) || (mode[2] > 60 && mode[2] < refresh))
+            let mode = super::app_direct_ops::screen_mode(screen as u32, Some(i));
+            if mode.mWidth == width
+                && mode.mHeight == height
+                && mode.mBitCount == bits
+                && (index == count
+                    || (refresh == 60 && mode.mRefreshRate > 60)
+                    || (mode.mRefreshRate > 60 && mode.mRefreshRate < refresh))
             {
-                refresh = mode[2];
+                refresh = mode.mRefreshRate;
                 index = i;
             }
         }
     } else {
         index = 0;
         while index < count {
-            super::app_direct_ops::screen_mode(screen as u32, index as u32, core::ptr::from_mut(&mut mode).cast());
-            if mode[0] == width && mode[1] == height && mode[3] == bits {
+            let mode = super::app_direct_ops::screen_mode(screen as u32, Some(index));
+            if mode.mWidth == width && mode.mHeight == height && mode.mBitCount == bits {
                 break;
             }
             index += 1;
@@ -689,13 +690,13 @@ pub fn ee_gamecpp_startup_video_mode(width: u32, height: u32, bits: u32, prefer_
     if !super::rast::rast_on(screen as u32).secondary_surface().is_null() {
         super::rast_clear(true, screen as u32, &window_rect(&origin, &end));
     }
-    super::app_direct_ops::screen_mode(screen as u32, index as u32, core::ptr::from_mut(&mut mode).cast());
+    let mode = super::app_direct_ops::screen_mode(screen as u32, Some(index));
     ee_base::error::debug_out(video_mode_changed_text(&mode).as_bytes());
 }
 
-/// The log line for a mode `[width, height, refresh rate, bits, pixel format]`: width x height x bits at refresh.
-fn video_mode_changed_text(mode: &[u32; 5]) -> String {
-    let [width, height, refresh, bits, _] = *mode;
+/// Report resolution, bit depth and refresh rate in the original order.
+fn video_mode_changed_text(mode: &ee_render::dx7::screen::VideoMode) -> String {
+    let (width, height, refresh, bits) = (mode.mWidth, mode.mHeight, mode.mRefreshRate, mode.mBitCount);
     format!("!::EESetVideoMode: Video mode changed to {width}x{height}x{bits} at {refresh}Hz.\n")
 }
 
@@ -1011,7 +1012,6 @@ pub fn ee_gamecpp_startup_display() -> bool {
         super::app_direct_ops::game_size_from_preferences();
     }
     let modes = super::app_direct_ops::screen_mode_count(screen() as u32);
-    let mut mode = [0 as u32; 5];
     let (w, hgt, bits) = (
         (super::records::settings().mGameWindowWidth as i64) as u32,
         (super::records::settings().mGameWindowHeight as i64) as u32,
@@ -1019,8 +1019,8 @@ pub fn ee_gamecpp_startup_display() -> bool {
     );
     let mut index: u32 = 0;
     while index < modes {
-        super::app_direct_ops::screen_mode(screen() as u32, index as u32, core::ptr::from_mut(&mut mode).cast());
-        if mode[0] == w && mode[1] == hgt && mode[3] == bits {
+        let mode = super::app_direct_ops::screen_mode(screen() as u32, Some(index));
+        if mode.mWidth == w && mode.mHeight == hgt && mode.mBitCount == bits {
             break;
         }
         index += 1;
@@ -1724,8 +1724,14 @@ mod tests {
 
     #[test]
     fn the_video_mode_line_is_size_by_bits_at_refresh() {
-        // wave 6 (4c8b3a8d4) printed mode[2] (the refresh rate) as the depth and mode[3] (the bits) as the Hz
-        let line = video_mode_changed_text(&[1024, 768, 60, 32, 0]);
+        // wave 6 (4c8b3a8d4) printed mode.mRefreshRate (the refresh rate) as the depth and mode.mBitCount (the bits) as the Hz
+        let line = video_mode_changed_text(&ee_render::dx7::screen::VideoMode {
+            mWidth: 1024,
+            mHeight: 768,
+            mRefreshRate: 60,
+            mBitCount: 32,
+            mPixelFormat: 0,
+        });
         assert_eq!(line, "!::EESetVideoMode: Video mode changed to 1024x768x32 at 60Hz.\n");
     }
 

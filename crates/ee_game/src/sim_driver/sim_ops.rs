@@ -64,8 +64,7 @@ pub enum EeSimDriverSim {
     DmTownHullX,
     DmTownHullY,
 
-    DmPathDump,
-    DmUnitPlayerId,
+    DmUnitPlayerId = 66,
     DmCxCommand,
     DmCxWpCount,
     DmCxFrame,
@@ -73,8 +72,7 @@ pub enum EeSimDriverSim {
     DmCxQueueSize,
     DmCxGoal,
     DmGoalOos,
-    DmGoalDump,
-    DmCxContactHead,
+    DmCxContactHead = 75,
     DmNodeNext,
     DmNodeUnitId,
     DmCxAeCount,
@@ -234,14 +232,6 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
                 }
             }
             O::DmWorldFirstUnit => crate::gamecpp::app_direct::world_first_unit(rec::g_world()) as i64,
-            O::DmPathDump => {
-                let mut s = ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::Sim);
-                if !s.is_empty() {
-                    s.push('\0');
-                    gc::crt_fputs(a[0] as usize, s.as_ptr().cast());
-                }
-                0
-            }
             O::DmActiveUnitId => unit_id(crate::rts::units::ee_rts_unit_resolve(a[0] as u32) as usize),
             O::DmGoalOos => {
                 let goal = p as *const ee_sim::units::goal_obj::EeUnitsGoalBase;

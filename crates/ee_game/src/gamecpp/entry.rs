@@ -489,7 +489,9 @@ fn load_game(name: &[u8]) {
         super::records::g_state_options().mLoadType = 2;
         super::net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::Ping, 0);
         super::session_objs::with_server_tail(super::globals::get!(gCommunications) as P, |t| t.mLoadState = 1);
-        super::records::ui_manager().mInScenarioEditor = false;
+        if let Some(manager) = crate::screens::ui_objects::manager() {
+            manager.set_in_editor(false);
+        }
         // kMessageStartLoading {1, TMGetTime()} to the local input
         let values = [1, i64::from(ee_base::time::ee_time_get())].map(super::mrecord::EeGamecppMrValue::integer);
         let message = super::mrecord::new_record(ee_sim::message_ids::EEMessageID::kMessageStartLoading as u8, &values);

@@ -68,6 +68,10 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], mut transfer: Transfer<'_>) ->
             fp::ee_util_fp_set_rounding(0);
             0
         }
+        EE_SCREENS_SELTX_RELEASE_EVENT => {
+            crate::screens::game_event::release(p[1]);
+            0
+        }
         // a loaded object's release (UReferenceCounter's: Rust's)
         EE_SCREENS_SELTX_DEREFERENCE => {
             crate::screens::obj_direct::ref_release(p[1]);
@@ -180,7 +184,7 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         EE_SCREENS_SELTX_START_TEST => UiSignal::SaveAndTest.post(),
         EE_SCREENS_SELTX_START_TEST2 => UiSignal::TestScenario.post(),
         EE_SCREENS_SELTX_POST_EVENT => {
-            ui_objects::ui_post_event(player);
+            ui_objects::ui_post_event(p[1]);
         }
         EE_SCREENS_SELTX_SHOW_LOADED => {
             ui_objects::ui_post_with(0x40c, || {

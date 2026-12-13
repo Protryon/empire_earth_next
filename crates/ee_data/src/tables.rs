@@ -2958,6 +2958,15 @@ pub fn unit_behavior(index: usize) -> Option<EeDataUnitBehaviorFields> {
     }
 }
 
+/// Copy a starting-resource preset while the table is locked. Skipped rows do not occupy a slot.
+pub fn starting_resources(index: usize) -> Option<EeDataStartingResourcesFields> {
+    let t = tables();
+    match t[EeDataList::StartingResources as usize].get(index)?.as_deref()? {
+        Entry::StartingResources(f) => Some(*f),
+        _ => None,
+    }
+}
+
 /// Safe typed read of a game variant entry from [`EeDataList::GameVariants`].
 pub fn game_variant(index: usize) -> Option<EeDataGameVariantFields> {
     let t = tables();
@@ -3025,10 +3034,15 @@ mod list_tests {
         let mut r = DbStartingResources::zeroed();
         for (i, index) in [0, -1, 2].into_iter().enumerate() {
             r.mIndex = index;
+            r.mNameID = 900 + i as i32;
             r.mFood = i as i32 * 10;
             ee_data_list_load(EeDataList::StartingResources, i, &r.to_bytes());
         }
         assert_eq!(ee_data_list_count(EeDataList::StartingResources), 2);
+        let preset = starting_resources(1).unwrap();
+        assert_eq!((preset.mNameID, preset.mAmounts[0]), (902, 20));
+        assert_eq!(starting_resources(2), None);
+        assert_eq!(starting_resources(usize::MAX), None);
         assert!(!ee_data_list_get(EeDataList::StartingResources, 1).is_null());
         match tables()[EeDataList::StartingResources as usize][1].as_deref() {
             Some(Entry::StartingResources(f)) => assert_eq!(f.mAmounts[0], 20),

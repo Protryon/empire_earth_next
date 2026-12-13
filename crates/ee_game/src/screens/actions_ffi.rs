@@ -4,44 +4,7 @@
 
 use core::ffi::c_void;
 
-use crate::screens::actions::{Action, ActionHead, ActionHost, Actions, MinimapAction, Queue, RustAction};
-
-/// `EEAction::kEEActionRust`, `kEEActionLobbyCall`, `kEEActionSimStep`.
-const CLASS_RUST: u8 = 0;
-const CLASS_LOBBY_CALL: u8 = 1;
-const CLASS_SIM_STEP: u8 = 2;
-
-/// The WON lobby's `EEALobbyAction`: one function to call.
-#[repr(C)]
-#[allow(non_snake_case)]
-struct LobbyAction {
-    head: ActionHead,
-    mFunc: unsafe extern "C" fn(),
-}
-
-/// EE-SIM's editor step (`EESimEditorAction`, TEST ONLY): its run's state.
-#[repr(C)]
-#[allow(non_snake_case)]
-struct StepAction {
-    head: ActionHead,
-    mState: *mut c_void,
-}
-
-/// The run (the original's slot +0x04) by the action's class.
-///
-/// # Safety
-/// `a` is a live `EEAction`.
-unsafe fn run(a: *mut c_void) {
-    // SAFETY (each arm): the class's members after the head
-    unsafe {
-        match (*a.cast::<ActionHead>()).mClass {
-            CLASS_RUST => crate::screens::game_actions_ffi::ee_screens_ga_run(&mut (*a.cast::<RustAction>()).ga),
-            CLASS_LOBBY_CALL => ((*a.cast::<LobbyAction>()).mFunc)(),
-            CLASS_SIM_STEP => crate::sim_driver::sed_run::ee_sim_driver_sed_action(a, (*a.cast::<StepAction>()).mState),
-            c => panic!("an action of no class ({c})"),
-        }
-    }
-}
+use crate::screens::actions::{Action, ActionHost, Actions, LobbyTransition, MinimapAction, Queue, RustAction};
 
 /// The UI thread's queues (one user interface).
 static ACTIONS: Actions = Actions::new();
@@ -49,6 +12,10 @@ static ACTIONS: Actions = Actions::new();
 struct Host;
 
 impl ActionHost for Host {
+    fn lobby(&mut self, action: LobbyTransition) {
+        crate::won_glue::run_lobby_transition(action);
+    }
+
     fn minimap(&mut self, action: MinimapAction) {
         crate::screens::game_actions_ffi::run_minimap(action);
     }
@@ -61,16 +28,20 @@ impl ActionHost for Host {
             EE_SCREENS_ACTION_DEREFERENCE, EE_SCREENS_ACTION_REFERENCE, EE_SCREENS_ACTION_RUN, EE_SCREENS_ACTION_UNDO,
             EE_SCREENS_ACTION_UNDOABLE,
         };
-        let a = action as *mut c_void;
-        // SAFETY: the queues' live action
+        let a = action as *mut RustAction;
+        // SAFETY: the queue retains a live Rust action across each call. Lobby,
+        // minimap and editor driver commands are distinct, owned queue entries.
         unsafe {
             match op {
                 EE_SCREENS_ACTION_REFERENCE => crate::screens::obj_direct::ref_reference(a as usize),
                 EE_SCREENS_ACTION_DEREFERENCE => crate::screens::obj_direct::ref_release(a as usize),
-                EE_SCREENS_ACTION_RUN => run(a),
+                EE_SCREENS_ACTION_RUN => {
+                    assert_eq!((*a).head.mClass, 0, "unexpected action class");
+                    crate::screens::game_actions_ffi::ee_screens_ga_run(&mut (*a).ga);
+                }
                 // (+0x08, the undo: empty in every action)
                 EE_SCREENS_ACTION_UNDO => {}
-                EE_SCREENS_ACTION_UNDOABLE => return u32::from((*a.cast::<ActionHead>()).mIsUndoable),
+                EE_SCREENS_ACTION_UNDOABLE => return u32::from((*a).head.mIsUndoable),
                 _ => {}
             }
         }
@@ -85,6 +56,14 @@ pub fn ee_screens_actions_post(action: *mut c_void) {
 
 pub(crate) fn post_owned(action: crate::gamecpp::OwnedPtr) {
     ACTIONS.post_owned(action);
+}
+
+pub(crate) fn post_sim(action: crate::sim_driver::sed_run::Act) {
+    ACTIONS.post_sim(action);
+}
+
+pub(crate) fn post_lobby(action: LobbyTransition) {
+    ACTIONS.post_lobby(action);
 }
 
 pub(crate) fn post_minimap(action: MinimapAction) {

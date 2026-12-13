@@ -8,7 +8,6 @@ struct FakeMouse {
     pointer: i32,
     overlay: i32,
     frozen: bool,
-    shift_mode: bool,
     sensitivity: f32,
 }
 
@@ -37,7 +36,6 @@ fn the_registered_mouse_and_viewport_are_read_and_written_in_place() {
         pointer: &mut m.pointer,
         overlay: &mut m.overlay,
         frozen: &mut m.frozen,
-        shift_mode: &mut m.shift_mode,
         sensitivity: &mut m.sensitivity,
     };
     // SAFETY: the fake lives through the test

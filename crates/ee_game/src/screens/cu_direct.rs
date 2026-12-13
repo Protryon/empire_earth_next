@@ -231,7 +231,7 @@ pub(crate) fn cu_bounds_reset() {
 /// `ee_units_group_bounds(gWorld.GetCurrentPlayer()->mSelectedGroup, bounds)`.
 pub(crate) fn cu_group_bounds() {
     let group = crate::gamecpp::message::selected_group(crate::screens::es_direct::current_player() as _) as usize;
-    let g = crate::screens::uit_direct::rec::<ee_sim::units::group_obj::EeUnitsGroup>(group, Rec::SelectedGroup);
+    let g = crate::screens::uit_direct::rec::<ee_sim::units::group_obj::EeUnitsGroup>(group, Rec::SELECTED_GROUP);
     let mut out = [0f32; 4];
     state(|s| out = [s.bounds.bottom, s.bounds.left, s.bounds.right, s.bounds.top]);
     // SAFETY: the current player's live selected group
@@ -258,7 +258,7 @@ pub(crate) fn execute(listener: usize, point: Option<Ge2DPoint>, modifiers: u32,
     let Ge2DPoint { x, y } = point.unwrap_or_default();
     let facing = angle.is_some();
     let angle = angle.unwrap_or_default();
-    let r = crate::screens::uit_direct::rec::<crate::screens::game_actions::EeScreensGaFields>(listener, Rec::Action);
+    let r = crate::screens::uit_direct::rec::<crate::screens::game_actions::EeScreensGaFields>(listener, Rec::ACTION);
     // SAFETY: the form owns this click action throughout dispatch.
     let fields = unsafe { &mut *r };
     crate::screens::game_actions_ffi::ee_screens_ga_click_execute(fields, x, y, hit, modifiers, facing, angle, dragged)

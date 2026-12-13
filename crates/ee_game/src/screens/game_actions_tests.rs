@@ -177,9 +177,10 @@ impl GaHost for EditorScript {
         panic!("the editor kinds make no record message")
     }
     fn editor_call(&mut self, call: GaEditorCall) -> i64 {
-        let is_set_area = matches!(call, GaEditorCall::PaintSetArea(..));
+        let returns_result =
+            matches!(call, GaEditorCall::PaintSetArea(..) | GaEditorCall::ClickExecute { rotating: false });
         self.calls.push(call);
-        if is_set_area {
+        if returns_result {
             self.queued
         } else {
             0
@@ -242,9 +243,15 @@ fn the_editor_clicks_execute_is_the_editors_deselection() {
     for (kind, rotating) in [(EE_SCREENS_GA_EDITOR_CLICK, false), (EE_SCREENS_GA_TRIGGER_CLICK, true)] {
         let mut r = EeScreensGaFields::zeroed(kind);
         let mut h = editor_script();
+        h.queued = 0x765;
         Ga::new(&mut r, &mut h).click_execute(1.0, 2.0, true, 1, rotating, 0.5, false);
-        assert_eq!(h.calls, vec![GaEditorCall::ClickExecute { action: 0xac7, rotating }]);
-        assert_eq!(h.log, vec![format!("{EE_SCREENS_GA_OP_ACTION} 0x0 [0, 0]")]);
+        assert_eq!(h.calls, vec![GaEditorCall::ClickExecute { rotating }]);
+        if rotating {
+            assert!(r.mMessage.is_null() && h.log.is_empty());
+        } else {
+            assert_eq!(r.mMessage as usize, 0x765);
+            assert_eq!(h.log, vec![format!("{EE_SCREENS_GA_OP_POST} 0x0 [0, 0]")]);
+        }
     }
 }
 
@@ -318,6 +325,6 @@ fn ambient_area_uses_the_paint_record_after_the_action_header() {
     let mut host = editor_script();
     host.queued = 1;
     let area = [0, 127, 127, 0];
-    assert!(action.set_ambient_area(&mut host, area));
+    assert!(Ga::new(&mut action.ga, &mut host).paint_set_area(area));
     assert_eq!(host.calls, vec![GaEditorCall::PaintSetArea(paint, area)]);
 }

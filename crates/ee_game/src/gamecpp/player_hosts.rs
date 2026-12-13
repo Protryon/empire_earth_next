@@ -416,7 +416,7 @@ pub(crate) mod hosts {
                     return crate::gamecpp::persistent::MemFile::new_with(1000, true, 1).into_raw() as i64;
                 }
                 EE_UNITS_PLAYER_BODY_MEMORY_FILE_DELETE => {
-                    crate::gamecpp::persistent::MemFile::free(ua);
+                    crate::gamecpp::persistent::MemFile::free_handle(ua);
                 }
                 EE_UNITS_PLAYER_BODY_SHARE_REMOVE => share_bonus(true),
                 EE_UNITS_PLAYER_BODY_MEMORY_FILE_REWIND => {

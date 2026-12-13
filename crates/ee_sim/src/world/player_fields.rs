@@ -17,6 +17,16 @@ use std::mem::offset_of;
 pub fn rts_of(p: u64) -> *mut EeUnitsRtsPlayerFields {
     std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, rts)))
 }
+
+/// Borrow the player's saved and transient fields together for one local operation.
+/// The callback must not call back into the world.
+pub fn with_player_fields_mut<R>(
+    player: u64,
+    visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields) -> R,
+) -> Option<R> {
+    crate::units::player::with_player_mut(player, |p| visit(&mut p.saved, &mut p.fields))
+}
+
 pub fn saved_of(p: u64) -> *mut EeUnitsPlayerSaved {
     std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, saved)))
 }

@@ -307,8 +307,6 @@ enum HostCmd<'a> {
     #[cfg(not(test))]
     RastClear(usize, [f32; 4]),
     PlUpgradeMedia(*mut ee_sim::world::UnitClassUpgrade, i32, i32, P),
-    #[cfg(not(test))]
-    WindowOsOp(usize, u8),
     TsSectionFree(P),
     EffectQueuesDraw(u32),
     UstringLoadFile(*mut ee_base::ustring::EeUString, P),
@@ -329,7 +327,6 @@ enum HostCmd<'a> {
     UwideFileIo(*mut std::ffi::c_void, P, bool),
     #[cfg(not(test))]
     CurrentThreadId,
-    CaptureCheatList(*const std::ffi::c_char),
     #[cfg(not(test))]
     CapturePlayerState(u64, u32, *const std::ffi::c_void, u32, *const std::ffi::c_void),
     TagsScale(*mut ee_base::math::types::GeTransformation, f32),
@@ -384,7 +381,7 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 0
             }
             HostCmd::EntryNewServer(adapter) => {
-                globals::set!(gCommunications, session_objs::server_new(c"EEName".as_ptr(), adapter, 0, 0, true, true));
+                globals::set!(gCommunications, session_objs::server_new(b"EEName", adapter, 0, 0, true, true));
                 0
             }
             HostCmd::CommDelete(c) => {
@@ -419,18 +416,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                     core::ptr::with_exposed_provenance_mut(pl),
                     core::ptr::null_mut(),
                 );
-                0
-            }
-            #[cfg(not(test))]
-            HostCmd::WindowOsOp(win, op) => {
-                let os = ee_render::ge::smallobj::ee_ge_win_os(ee_render::ge::cppobj::plain(win)).cast();
-                match op {
-                    0 => ee_base::plat_winit::exports::PlatWindowShow(os, 0),
-                    1 => ee_base::plat_winit::exports::PlatWindowRaise(os),
-                    2 => ee_base::plat_winit::exports::PlatWindowSetFixedSize(os, 1),
-                    3 => ee_base::plat_winit::exports::PlatTextInputStart(os, 0, 0, 0, 0),
-                    _ => {}
-                }
                 0
             }
             HostCmd::TsSectionFree(sec) => {
@@ -515,10 +500,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
             }
             #[cfg(not(test))]
             HostCmd::CurrentThreadId => ee_base::plat_sys::thread::imp::current_thread_id() as isize,
-            HostCmd::CaptureCheatList(line) => {
-                crate::app::world_capture::ee_app_capture_cheat_list(line);
-                0
-            }
             #[cfg(not(test))]
             HostCmd::CapturePlayerState(p, gt, stats, end, events) => {
                 ee_sim::app::player_capture::ee_app_capture_player_state(p, gt, stats.cast(), end, events.cast());
@@ -587,9 +568,6 @@ pub(crate) fn uwide_file_io(rec: *mut std::ffi::c_void, file: P, save: bool) -> 
 #[cfg(not(test))]
 pub(crate) fn current_thread_id() -> u32 {
     exec_host(HostCmd::CurrentThreadId) as u32
-}
-pub(crate) fn capture_cheat_list(line: *const std::ffi::c_char) {
-    exec_host(HostCmd::CaptureCheatList(line));
 }
 #[cfg(not(test))]
 pub(crate) fn capture_player_state(
@@ -1292,7 +1270,18 @@ pub(crate) fn pl_upgrade_media(pl: P, idx: usize, load: bool, on_demand: i32) {
 pub(crate) fn window_os_op(op: u8) {
     #[cfg(not(test))]
     {
-        exec_host(HostCmd::WindowOsOp(globals::get!(gGameWindow) as usize, op));
+        use ee_base::plat_winit::exports as platform;
+        let os = platform::token();
+        if globals::get!(gGameWindow).is_null() || os.is_null() {
+            return;
+        }
+        match op {
+            0 => platform::PlatWindowShow(os, 0),
+            1 => platform::PlatWindowRaise(os),
+            2 => platform::PlatWindowSetFixedSize(os, 1),
+            3 => platform::PlatTextInputStart(os, 0, 0, 0, 0),
+            _ => {}
+        }
     }
     #[cfg(test)]
     let _ = op;
@@ -1364,15 +1353,6 @@ pub(crate) fn read_unaligned<T>(ptr: *const T) -> T {
 pub(crate) fn write_unaligned<T>(ptr: *mut T, val: T) {
     // SAFETY: caller guarantees `ptr` points to writable storage for `T`
     unsafe { core::ptr::write_unaligned(ptr, val) };
-}
-
-/// Returns a zero-initialized C POD record `T`.
-///
-/// # Safety
-/// `T` is valid all-zero (a plain record: no reference, `Vec`, `Box`, enum without a zero variant, ...).
-pub(crate) unsafe fn mem_zeroed<T>() -> T {
-    // SAFETY: the caller's contract
-    unsafe { core::mem::zeroed() }
 }
 
 /// Returns the inner Rust object of a `UReferenceCounter`-backed `cppobj` handle.

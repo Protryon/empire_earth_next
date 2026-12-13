@@ -202,14 +202,10 @@ fn screenshot(g: P, id: usize) {
         }
     }
     super::render_to::ee_gamecpp_gfx_render_to(g, &mut capture);
-    let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || capture.post_game;
-    // SAFETY: the capture retains the surface until completion and the file is owned above.
-    unsafe {
-        ee_render::openformats::surface_file::surf_save(
-            capture.surface as *mut c_void,
-            file.0 as *mut c_void,
-            if jpg { 2 } else { 1 },
-        );
+    #[cfg(not(test))]
+    {
+        let jpg = super::global_objects::with_pref(|p| p.mTakeJPGScreenshots) || capture.post_game;
+        crate::rts::ge_direct::save_capture(&mut capture, &mut ee_base::fs::CppFile(file.0 as *mut _), jpg);
     }
     capture.complete(id);
 }

@@ -26,7 +26,7 @@ use ee_sim::units::uu_ffi::tiles_near_point;
 use ee_sim::world::map_fields::{EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 use ee_sim::world::view::{MapView, PlayerView, UnitView, WorldView};
 
-use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope};
+use crate::app::world_capture::{ee_app_capture_map_checksum, ee_app_capture_slope, SlopeAxis};
 use crate::sight_capture::ee_app_sight_record;
 
 /// cbindgen:ignore
@@ -61,10 +61,7 @@ pub(crate) fn fields<'a>(m: P) -> &'a mut EeUnitsMapFields {
 }
 
 enum MapCmd<'a> {
-    #[cfg(not(test))]
-    CreateMap(P, i32, i32, u32, bool),
     FreeEffectRegions(*mut ee_render::gfx::effect_obj::EeGfxEffectRegions),
-    CaptureSlope(u32, &'a GeTransformation, f32),
     SightRecord(u32, u32, u64, u64, i32, i32, i32, u32, *const f32, u64, &'a ee_sim::terrain::TerrainField),
 }
 
@@ -72,10 +69,7 @@ fn exec_map(cmd: MapCmd<'_>) {
     // SAFETY: live map, terrain mesh, and region objects owned by the world or caller
     unsafe {
         match cmd {
-            #[cfg(not(test))]
-            MapCmd::CreateMap(m, w, h, players, tiles) => crate::rts::map::create_map(m, w, h, players, tiles),
             MapCmd::FreeEffectRegions(ptr) => ee_gfx_effect_regions_free(ptr),
-            MapCmd::CaptureSlope(kind, t, r) => ee_app_capture_slope(kind, t, r),
             MapCmd::SightRecord(shape, kind, player, tile, index, tx, ty, value, args, m, terrain) => {
                 ee_app_sight_record(shape, kind, player, tile, index, tx, ty, value, args, m, terrain);
             }
@@ -148,12 +142,7 @@ pub(crate) fn node_next(node: P) -> P {
 
 /// `RTSMap::Create` (rts map.rs; the engine half of the map, folded into EEMap): the tile table and the flat mesh.
 pub(crate) fn rts_create(m: P, width: i32, height: i32, players: u32, create_tiles: bool) {
-    #[cfg(not(test))]
-    exec_map(MapCmd::CreateMap(m, width, height, players, create_tiles));
-    #[cfg(test)]
-    {
-        let _ = (m, width, height, players, create_tiles);
-    }
+    crate::rts::map::create(map_mut(m), width, height, players, create_tiles);
 }
 
 /// `gWorld.GetUnit(id)` (0: none).
@@ -376,16 +365,6 @@ pub fn map_destroy(m: P) {
     }
 }
 
-/// EEMap::CreateTile: the next reserved tile at the height.
-pub fn map_create_tile(m: P, height: f32) -> P {
-    map_mut(m).take_next_tile(height).map_or(0, |(_, h)| h as P)
-}
-
-/// EEMap::ReserveTiles: the tiles and cleared per-tile visibility words, the old ones dropped.
-pub fn map_reserve_tiles(m: P, count: u32) {
-    map_mut(m).reserve_tiles(count as usize);
-}
-
 /// EEMap::SetPlayerCount: every tile's visibility words resized, the visibility kept.
 pub fn map_set_player_count(m: P, players: u32) {
     map_mut(m).set_player_count(players as u32);
@@ -493,7 +472,11 @@ pub fn ee_gamecpp_map_tile_location(map: *mut c_void, x: i32, y: i32, out: *mut 
 }
 
 /// The ground's slope under a location along `offset` (0.65 ahead and behind, or to either side).
-fn slope(m: P, t: &GeTransformation, offset: GeVector, back: GeVector, kind: u32) -> f32 {
+fn slope(m: P, t: &GeTransformation, axis: SlopeAxis) -> f32 {
+    let (offset, back) = match axis {
+        SlopeAxis::Pitch => (GeVector::new(0.0, 0.65, 0.0), GeVector::new(0.0, -0.65, 0.0)),
+        SlopeAxis::Roll => (GeVector::new(0.65, 0.0, 0.0), GeVector::new(-0.65, 0.0, 0.0)),
+    };
     let mut front = position(t);
     let mut behind = front;
     let d = apply_vector(t, offset);
@@ -503,8 +486,7 @@ fn slope(m: P, t: &GeTransformation, offset: GeVector, back: GeVector, kind: u32
     behind = Ge3DPoint::new(behind.x + d.x, behind.y + d.y, behind.z + d.z);
     let back_ground = ground_point(m, &behind);
     let r = ee_ge_um_arccos((front_ground.z - back_ground.z) * MP_SLOPE_SCALE) - MP_QUARTER_TURN;
-    // SAFETY: the location is the caller's
-    exec_map(MapCmd::CaptureSlope(kind, t, r)); // MAPP (TEST ONLY)
+    ee_app_capture_slope(axis, t, r); // MAPP (TEST ONLY)
     r
 }
 
@@ -512,14 +494,14 @@ fn slope(m: P, t: &GeTransformation, offset: GeVector, back: GeVector, kind: u32
 pub fn ee_gamecpp_map_terrain_pitch(map: *mut c_void, t: *const GeTransformation) -> f32 {
     // SAFETY: the caller's transformation
     let t = super::records::at_head_mut(t as usize, 0);
-    slope(map as P, t, GeVector::new(0.0, 0.65, 0.0), GeVector::new(0.0, -0.65, 0.0), 0)
+    slope(map as P, t, SlopeAxis::Pitch)
 }
 
 /// EEMap::GetTerrainRoll: from the ground heights 0.65 to either side of the location.
 pub fn ee_gamecpp_map_terrain_roll(map: *mut c_void, t: *const GeTransformation) -> f32 {
     // SAFETY: the caller's transformation
     let t = super::records::at_head_mut(t as usize, 0);
-    slope(map as P, t, GeVector::new(0.65, 0.0, 0.0), GeVector::new(-0.65, 0.0, 0.0), 1)
+    slope(map as P, t, SlopeAxis::Roll)
 }
 
 /// EEMap::FogSeen (`pass` 0: what the player saw becomes explored), ExploreUnseen (1: the unexplored becomes explored)

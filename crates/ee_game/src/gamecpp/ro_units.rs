@@ -22,8 +22,7 @@ pub static RU_UNIT_PANEL_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// The render lists as ee_gfx reads them in place (ro_lists.rs' view, valid until the next fill).
 pub fn lists_view() -> EeGfxRfilFrame {
-    // SAFETY: a plain record of pointers and counts (C++'s `= {}`)
-    let mut frame: EeGfxRfilFrame = unsafe { super::mem_zeroed() };
+    let mut frame = EeGfxRfilFrame::default();
     super::ro_lists::view(&mut frame);
     frame
 }

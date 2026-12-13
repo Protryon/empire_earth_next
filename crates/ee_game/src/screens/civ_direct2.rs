@@ -8,7 +8,7 @@ use core::ffi::c_void;
 use std::ffi::CString;
 use std::sync::{Mutex, OnceLock};
 
-use ee_base::fs::cppfile::{self, CppFile};
+use ee_base::fs::cppfile::CppFile;
 use ee_base::fs::spec::EeFsSpec;
 use ee_base::ustring::startup_path;
 use ee_sim::app::unit_sets::ee_unit_sets_contains;
@@ -31,41 +31,28 @@ fn player_handle(index: i64) -> u64 {
     player_view(&token(), index).map_or(0, |p| p.handle())
 }
 
-/// Resolve the immutable class records before taking the exclusive borrow of
-/// the upgrade fields. Never derive a mutable pointer from a shared reference.
-fn update_upgrade(
-    up: usize,
-    update: impl FnOnce(
-        &mut ee_sim::world::stats_fields::EeUnitsUnitClassUpgradeFields,
-        ClassView<'_>,
-        Option<ClassView<'_>>,
-    ),
-) {
-    let t = token();
-    let Some(class) = StatsView::of(&t, up as u64).and_then(|stats| stats.class()) else {
-        return;
-    };
-    let projectile = ClassView::of(&t, class.projectile_class_handle());
-    // SAFETY: the simulation host owns this live upgrade for this operation.
-    // Its fields are disjoint from the unit class and projectile class.
-    let fields = unsafe { &mut (*(up as *mut ee_sim::world::UnitClassUpgrade)).fields };
-    update(fields, class, projectile);
-}
-
+/// Take copies of class data before acquiring mutable access to the upgrade.
 pub(crate) fn civh_put_range(up: usize, v: f32) {
-    update_upgrade(up, |fields, class, projectile| {
-        ee_sim::units::improve::ee_units_upgrade_set_range(
-            fields,
-            &class.unit_class().fields,
-            projectile.map(|p| &p.unit_class().fields),
-            v,
-        );
+    let (class, projectile) = {
+        let t = token();
+        let Some(class) = StatsView::of(&t, up as u64).and_then(|stats| stats.class()) else {
+            return;
+        };
+        let projectile = ClassView::of(&t, class.projectile_class_handle()).map(|p| p.unit_class().fields);
+        (class.unit_class().fields, projectile)
+    };
+    ee_sim::world::unit_class_upgrade::with_upgrade_mut(up as u64, |upgrade| {
+        ee_sim::units::improve::ee_units_upgrade_set_range(&mut upgrade.fields, &class, projectile.as_ref(), v);
     });
 }
 
 pub(crate) fn civh_put_max_velocity(up: usize, v: f32) {
-    update_upgrade(up, |fields, class, _| {
-        ee_sim::units::stats::ee_units_upgrade_set_max_velocity(fields, &class.unit_class().fields, v);
+    use ee_sim::world::unit_class_upgrade::{with_upgrade_class, with_upgrade_mut};
+    let Some(class) = with_upgrade_class(up as u64, |_, c| c.map(|c| c.fields)).flatten() else {
+        return;
+    };
+    with_upgrade_mut(up as u64, |upgrade| {
+        ee_sim::units::stats::ee_units_upgrade_set_max_velocity(&mut upgrade.fields, &class, v);
     });
 }
 
@@ -279,8 +266,7 @@ pub(crate) fn civl_buffer(o: EeScreensShimOut) {
 /// `PlatMessageShow("Empire Earth: civilization", text, PLAT_MESSAGE_ERROR)`.
 pub(crate) fn civl_message(t: EeScreensShimText) {
     let s = c_text(t);
-    // SAFETY: two C strings for the call
-    unsafe { ee_base::plat_core::message::PlatMessageShow(c"Empire Earth: civilization".as_ptr(), s.as_ptr(), 0x10) }
+    ee_base::plat_core::message::show_message(Some(c"Empire Earth: civilization"), Some(&s), 0x10);
 }
 
 pub(crate) fn civl_close(s: usize) {
@@ -297,10 +283,11 @@ pub fn ee_screenscpp_civl_open(s: usize) -> i32 {
     civl_open(s)
 }
 
-/// `civl_length` for ee_sim's scenario events (event_native.rs: was EECivilizationBuilder.cpp's shim).
-pub fn ee_screenscpp_civl_length(s: usize, out: *mut u32) -> i32 {
-    // SAFETY: a live C++ file; the out number is writable
-    unsafe { cppfile::file_length(s as *mut c_void, out) as i32 }
+/// Scenario effects use the caller's fallback if obtaining the file length fails.
+pub fn ee_screenscpp_civl_length(s: usize, fallback: u32) -> u32 {
+    let mut length = fallback;
+    civl_length(s, EeScreensShimULongOut::of(&mut length));
+    length
 }
 
 // ---- the builder's file list's search path (civ_host.rs): a C++ path and spec of the builder's
@@ -497,35 +484,21 @@ pub(crate) fn cbh_close_form() -> i32 {
     0
 }
 
-pub(crate) fn cbh_print_float(value: f32) {
+fn print_builder_label(value: super::civ_whole::LabelValue<'_>) {
     use crate::screens::scratch::WideSlot as S;
-    let fmt_rec = crate::screens::str_direct::scratch(S::kScratchCBFormat);
-    let out_rec = crate::screens::str_direct::scratch(S::kScratchCBString);
-    let mut buf = [0u8; 1024];
-    // SAFETY: live scratch UWideStrings; snprintf NUL-terminates `buf`
-    unsafe {
-        let fmt = ee_base::ustring::ee_uwstring_text(fmt_rec);
-        if !fmt.is_null() {
-            libc::snprintf(buf.as_mut_ptr().cast(), buf.len(), fmt, value as f64);
-        }
-        ee_base::ustring::ee_uwstring_assign_text(out_rec, buf.as_ptr().cast());
-    }
+    use ee_base::ustring::EeUWideStringObj;
+    let format = EeUWideStringObj { rec: super::str_direct::scratch(S::kScratchCBFormat) };
+    let bytes = super::civ_whole::format_label(format.bytes(), value);
+    let mut output = EeUWideStringObj { rec: super::str_direct::scratch(S::kScratchCBString) };
+    output.assign_bytes(&bytes);
+}
+
+pub(crate) fn cbh_print_float(value: f32) {
+    print_builder_label(super::civ_whole::LabelValue::Percent(value));
 }
 
 pub(crate) fn cbh_print_text(text: EeScreensShimText) {
-    use crate::screens::scratch::WideSlot as S;
-    let fmt_rec = crate::screens::str_direct::scratch(S::kScratchCBFormat);
-    let out_rec = crate::screens::str_direct::scratch(S::kScratchCBString);
-    let c = c_text(text);
-    let mut buf = [0u8; 1024];
-    // SAFETY: live scratch UWideStrings; snprintf NUL-terminates `buf`
-    unsafe {
-        let fmt = ee_base::ustring::ee_uwstring_text(fmt_rec);
-        if !fmt.is_null() {
-            libc::snprintf(buf.as_mut_ptr().cast(), buf.len(), fmt, c.as_ptr());
-        }
-        ee_base::ustring::ee_uwstring_assign_text(out_rec, buf.as_ptr().cast());
-    }
+    print_builder_label(super::civ_whole::LabelValue::FileName(text.bytes()));
 }
 
 pub(crate) fn cbh_quote(text: EeScreensShimText, out: EeScreensShimOut) {

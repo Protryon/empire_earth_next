@@ -77,7 +77,7 @@ pub(crate) fn camera_move_to(
             if u == 0 {
                 EE_APP_CAMERA_NO_UNIT
             } else {
-                exec_sc(ScCmd::UnitHandleId(u)) as u32
+                crate::rts::units::unit_handle_id(rts(u))
             }
         };
         let m = EeAppCameraMove {
@@ -112,8 +112,6 @@ fn round_start_ptr() -> *mut Ge3DPoint {
 }
 
 enum ScCmd<'a> {
-    #[cfg(not(test))]
-    UnitHandleId(usize),
     WinSize(usize, bool),
     FreeUWide(&'a mut EeUWideStringObj),
     MouseClamp(&'a mut ee_base::records::Ge2DPoint, &'a ee_base::records::GeRectangle),
@@ -133,10 +131,6 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
     // SAFETY: live mouse/dialog/campaign/FILE/C-string buffers passed by scenario host callbacks
     unsafe {
         match cmd {
-            #[cfg(not(test))]
-            ScCmd::UnitHandleId(u) => {
-                crate::rts::units::ee_rts_unit_handle_id(ee_sim::units::rec::rts(u as u64)) as i64
-            }
             ScCmd::WinSize(win, height) => ee_ge_win_size(super::cppobj_plain(win), height) as i64,
             ScCmd::FreeUWide(s) => {
                 s.free();
@@ -614,13 +608,11 @@ pub(crate) fn capture(op: u32, p: u64, a: i64, b: i64) -> i64 {
             #[cfg(test)]
             0
         }
-        EE_SCENARIO_CAP_FILE_NEW => {
-            crate::gamecpp::persistent::MemFile::from_state(ptr::<c_void>(p), false).into_raw() as i64
-        }
+        EE_SCENARIO_CAP_FILE_NEW => crate::gamecpp::persistent::MemFile::borrowed(ptr(p)).into_raw() as i64,
         EE_SCENARIO_CAP_FILE_FREE => {
             // SAFETY: capture::saved releases the file from FILE_NEW once,
             // immediately after the save and before reading the owned state.
-            unsafe { crate::gamecpp::persistent::MemFile::free(p as P) };
+            crate::gamecpp::persistent::MemFile::free_handle(p as P);
             0
         }
         EE_SCENARIO_CAP_BEHAVIORS => {

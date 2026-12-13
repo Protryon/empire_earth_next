@@ -186,9 +186,7 @@ fn handle_message(message: u32, parameter1: usize, parameter2: usize) {
 /// the host; on failure the game exits and shows the error.
 fn load_game(thread: &EeTsThread, skip_game_media: bool, clear_world: bool) {
     let error = crate::gamecpp::wstr::WStr::new();
-    // SAFETY: The preloader copies the live lobby options for this load.
-    let options =
-        unsafe { crate::gamecpp::global_objects::new_game_options_copy(crate::gamecpp::records::lobby_options_ptr()) };
+    let options = crate::gamecpp::global_objects::copy_lobby_options();
     let options = crate::gamecpp::OwnedPtr::new(options, crate::gamecpp::global_objects::delete_game_options);
     let priority = thread.priority(&PlatHost);
     thread.set_priority(&PlatHost, PRIORITY_ABOVE_NORMAL);

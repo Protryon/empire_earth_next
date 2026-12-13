@@ -10,6 +10,7 @@ static WIDTH: AtomicIsize = AtomicIsize::new(0);
 static HEIGHT: AtomicIsize = AtomicIsize::new(0);
 
 /// The drivers' reset of the remembered sizes.
+#[cfg(test)]
 pub(crate) fn reset() {
     WIDTH.store(0, Ordering::Relaxed);
     HEIGHT.store(0, Ordering::Relaxed);

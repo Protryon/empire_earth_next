@@ -75,7 +75,7 @@ pub struct GameHost {
     pub ee_screenscpp_aec_media_at: fn(u64) -> usize,
     pub ee_screenscpp_civh_variant_factor: fn(i64) -> f32,
     pub ee_screenscpp_civl_open: fn(usize) -> i32,
-    pub ee_screenscpp_civl_length: fn(usize, *mut u32) -> i32,
+    pub ee_screenscpp_civl_length: fn(usize, u32) -> u32,
     pub ee_gamecpp_tech_node_set_button: fn(crate::ids::TechNodeId, u32),
     pub ui_post_saved_group: fn(i64),
     pub ui_post_background_media: fn(),

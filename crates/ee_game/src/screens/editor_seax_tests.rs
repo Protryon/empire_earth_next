@@ -13,11 +13,18 @@ struct Rec {
     calls: Vec<(u32, usize, usize, [i32; 5])>,
     answer: Answer,
     files: Vec<(usize, Vec<u8>)>,
+    input: Vec<Vec<u8>>,
 }
 
 impl Rec {
     fn new(answer: impl FnMut(u32, &mut SeaxArgs) -> isize + 'static) -> Self {
-        Rec { tool: ElevationTool::Hills, calls: Vec::new(), answer: Box::new(answer), files: Vec::new() }
+        Rec {
+            tool: ElevationTool::Hills,
+            calls: Vec::new(),
+            answer: Box::new(answer),
+            files: Vec::new(),
+            input: Vec::new(),
+        }
     }
     fn ops(&self) -> Vec<u32> {
         self.calls.iter().map(|c| c.0).collect()
@@ -27,6 +34,14 @@ impl Rec {
 impl SeaxHost for Rec {
     fn elevation_tool(&self) -> ElevationTool {
         self.tool
+    }
+
+    fn read_file(&mut self, spec: usize, buf: &mut [u8]) -> usize {
+        let data = &mut self.input[spec - 1];
+        let n = buf.len().min(data.len());
+        buf[..n].copy_from_slice(&data[..n]);
+        data.drain(..n);
+        n
     }
 
     fn set_file(&mut self, spec: usize, file: &[u8]) {
@@ -186,7 +201,6 @@ fn sew_pause_waits_with_both_locks_let_go() {
 fn sew_paint_quick_save_tech_fill_and_dimensions() {
     let mut h = Rec::new(|op, _| match op {
         EE_SCREENS_SEAX_PAINT_NEW => 55,
-        EE_SCREENS_SEAX_OPTIONS_NEW => 66,
         EE_SCREENS_SEAX_LONG_GET => 160,
         _ => 0,
     });
@@ -195,8 +209,7 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
     assert_eq!(
         h.calls,
         [
-            (EE_SCREENS_SEAX_PAINT_NEW, 0, 0, [3, 0, 0, 0, 0]),
-            (EE_SCREENS_SEAX_PAINT_SET_AREA, 55, 0, [0, 127, 127, 0, 0]),
+            (EE_SCREENS_SEAX_PAINT_NEW, 0, 0, [3, 0, 127, 127, 0]),
             (EE_SCREENS_SEAX_POST_ACTION, 55, 0, [0; 5]),
             (EE_SCREENS_SEAX_DEREFERENCE_ACTION, 55, 0, [0; 5])
         ]
@@ -215,11 +228,9 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
     assert_eq!(
         h.calls,
         [
-            (EE_SCREENS_SEAX_OPTIONS_NEW, 0, 0, [2, 0, 0, 0, 0]),
-            (EE_SCREENS_SEAX_OPTIONS_DIMENSIONS, 66, 0, [0; 5]),
+            (EE_SCREENS_SEAX_OPTIONS_DIMENSIONS, 0, 0, [2, 0, 0, 0, 0]),
             (EE_SCREENS_SEAX_LONG_GET, 0, 0, [0; 5]),
             (EE_SCREENS_SEAX_LONG_GET, 0, 0, [1, 0, 0, 0, 0]),
-            (EE_SCREENS_SEAX_OPTIONS_DELETE, 66, 0, [0; 5]),
         ]
     );
     assert_eq!(&i[..2], &[160, 160]);
@@ -269,7 +280,6 @@ fn sew_players_pending_units_and_ghosts() {
 fn random_map_builds_the_players_and_reads_the_location() {
     let mut h = Rec::new(|op, a| {
         match op {
-            EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW => return 5,
             EE_SCREENS_SEAX_POINT_X => a.f[0] = 1.0,
             EE_SCREENS_SEAX_POINT_Y => a.f[0] = 2.0,
             EE_SCREENS_SEAX_POINT_Z => a.f[0] = 3.0,
@@ -281,16 +291,14 @@ fn random_map_builds_the_players_and_reads_the_location() {
     assert_eq!(
         h.calls,
         [
-            (EE_SCREENS_SEAX_RANDOM_OPTIONS_NEW, 0, 0, [2, 3, 0, 0, 0]),
             (EE_SCREENS_SEAX_PLAYERS_CLEAR, 0, 0, [0; 5]),
             (EE_SCREENS_SEAX_PLAYERS_PUSH, 0, 0, [2, 0, 0, 0, 0]),
             (EE_SCREENS_SEAX_PLAYERS_PUSH, 0, 0, [4, 0, 0, 0, 0]),
             (EE_SCREENS_SEAX_POINT_ZERO, 0, 0, [0; 5]),
-            (EE_SCREENS_SEAX_RANDOM_MAP, 5, 0, [1, 6, 0, 0, 0]),
+            (EE_SCREENS_SEAX_RANDOM_MAP, 0, 0, [1, 6, 3, 2, 0]),
             (EE_SCREENS_SEAX_POINT_X, 0, 0, [0; 5]),
             (EE_SCREENS_SEAX_POINT_Y, 0, 0, [0; 5]),
             (EE_SCREENS_SEAX_POINT_Z, 0, 0, [0; 5]),
-            (EE_SCREENS_SEAX_OPTIONS_DELETE, 5, 0, [0; 5])
         ]
     );
 }
@@ -307,26 +315,15 @@ fn scan_reads_two_longs_as_sscanf() {
 fn elevation_reads_the_pair_and_frees_both_specs() {
     // map spec 1, info spec 2; the info file reads "2 3"; the map file reads 12 bytes
     let mut specs = 0;
-    let mut last_read = 0;
-    let mut h = Rec::new(move |op, a| match op {
-        EE_SCREENS_SEAX_SPEC_NEW => {
+    let mut h = Rec::new(move |op, _| {
+        if op == EE_SCREENS_SEAX_SPEC_NEW {
             specs += 1;
             specs
-        }
-        EE_SCREENS_SEAX_SPEC_READ if a.p == 2 => {
-            let line = b"2 3";
-            // SAFETY: q is the composition's 32-byte line
-            unsafe { core::ptr::copy_nonoverlapping(line.as_ptr(), a.q as *mut u8, line.len()) };
-            last_read = 3;
+        } else {
             0
         }
-        EE_SCREENS_SEAX_SPEC_READ => {
-            last_read = a.i[0] as isize;
-            0
-        }
-        EE_SCREENS_SEAX_READ_COUNT => last_read,
-        _ => 0,
     });
+    h.input = vec![vec![1, 0, 0, 1, 255, 255, 0, 128, 255, 127, 0, 0], b"2 3".to_vec()];
     let settings = crate::screens::editor_map::MapElevation {
         file: b"Coast\xe9".to_vec(),
         water_cutoff: 12,
@@ -338,8 +335,7 @@ fn elevation_reads_the_pair_and_frees_both_specs() {
     assert_eq!(h.files, [(1, b"Coast\xe9.dat".to_vec()), (2, b"Coast\xe9.txt".to_vec())]);
     assert_eq!((e.width, e.height, e.data.len()), (2, 3, 6));
     assert_eq!([e.water_cutoff, e.water_depth, e.land_height, e.land_cutoff], [12, -24, 35, 8]);
-    let map_read = h.calls.iter().find(|c| c.0 == EE_SCREENS_SEAX_SPEC_READ && c.1 == 1).unwrap();
-    assert_eq!(map_read.3[0], 12);
+    assert_eq!(e.data, [1, 256, -1, i16::MIN, i16::MAX, 0]);
     let tail: Vec<_> = h.calls.iter().rev().take(4).map(|c| (c.0, c.1)).collect();
     assert_eq!(
         tail,
@@ -674,4 +670,19 @@ fn record_statements_read_and_store_the_objects_records() {
     assert_eq!((unit.rts.mTileX, unit.rts.mTileY), (-3, 8));
     assert_eq!(unit_member(EE_SCREENS_SEAX_FACING, &unit), Some(5));
     assert_eq!(unit_member(EE_SCREENS_SEAX_POST_ACTION, &unit), None);
+}
+
+#[test]
+fn elevation_rejects_truncated_and_overflowing_sizes_and_decodes_across_reads() {
+    let mut host = Rec::new(|_, _| 0);
+    assert!(read_heights(&mut host, 1, u32::MAX, 2).is_none());
+    assert!(read_heights(&mut host, 1, 0, 42).is_none());
+    host.input = vec![vec![1, 2, 3]];
+    assert!(read_heights(&mut host, 1, 2, 1).is_none());
+    let mut data = vec![0; 8192];
+    data.extend_from_slice(&(-234i16).to_le_bytes());
+    host.input = vec![data];
+    let heights = read_heights(&mut host, 1, 4097, 1).unwrap();
+    assert_eq!(heights.len(), 4097);
+    assert_eq!(heights.last(), Some(&-234));
 }

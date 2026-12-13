@@ -506,7 +506,7 @@ fn ui(f: P, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_UI_PAUSE_EVENT => {
             let event = sd::new_screen_event(crate::screens::main_game::EE_SCREENS_MG_PAUSE);
             super::msg_direct::ui_post_event(event);
-            super::release_counted(event);
+            crate::screens::game_event::release(event);
         }
         EE_NETMSG_SESS_UI_DISPLAY => display(v[1], v[2] != 0, v[3] != 0),
         EE_NETMSG_SESS_UI_CHAT_PLAYER => {

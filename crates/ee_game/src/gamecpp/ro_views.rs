@@ -282,7 +282,7 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
             super::records::ref_of(crate::gamecpp::records::pl_rts(current)).mSeesAll || globals::get!(gFreeCamera);
         let mesh = world_render_terrain_mut();
         mesh.update_fog_of_war(world_terrain(), all_seen);
-        let runs = super::map_more::map_ref(super::map::world_map())
+        let runs = crate::rts::map::map(super::map::world_map())
             .tile_runs
             .as_slice()
             .iter()
@@ -694,25 +694,9 @@ pub fn ee_gamecpp_sn_take() {
 /// opacity erases the element; the others are kept in that order) and the editor's brush highlight.
 fn sn_take_terrain() {
     let map = super::map::world_map();
-    let mut colored = Vec::new();
-    if map != 0 {
-        let m = crate::rts::map::map_mut(map);
-        if !m.colored_rectangles.is_empty() {
-            let lock = super::ts_section(m.colored_rectangles_lock_handle());
-            lock.enter(&ee_base::ts::PlatHost);
-            for i in (0..m.colored_rectangles.len()).rev() {
-                let c = m.colored_rectangles[i];
-                if c.mOpacity != 0.0 {
-                    colored.push(c);
-                } else {
-                    m.colored_rectangles.remove(i);
-                }
-            }
-            lock.leave(&ee_base::ts::PlatHost);
-        }
-    }
+    let colored = if map == 0 { Vec::new() } else { crate::rts::map::map(map).colored_rectangle_snapshot() };
     let mut brush = None;
-    if !super::records::ui_manager().mScenarioEditorForm.is_null() {
+    if !crate::screens::ui_objects::editor_form().is_null() {
         let r = super::gfxops_direct::brush_rectangle();
         if super::brush_highlight_shown() {
             // the rectangle's left, top, right, bottom in whole tiles, stored as a U2DRectangle (bottom first)

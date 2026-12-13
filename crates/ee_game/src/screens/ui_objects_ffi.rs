@@ -62,8 +62,7 @@ pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fract
 pub(crate) fn manager_forms() {
     if let Some(m) = ui_objects::manager() {
         let main_game = world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
-        // SAFETY: the live manager's record; no call out while the reference lives
-        ui_objects::set_forms(unsafe { &mut *m }, main_game);
+        ui_objects::set_forms(&m, main_game);
     }
 }
 
@@ -107,8 +106,7 @@ pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Optio
         }
         EE_SCREENS_UG_OP_B13D_OFF => {
             if let Some(m) = ui_objects::manager() {
-                // SAFETY: the live manager's record
-                unsafe { (*m).mB13D = false };
+                m.reset_b13d();
             }
             0
         }
@@ -131,6 +129,12 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
     use crate::screens::ui_thread::*;
 
     Some(match op {
+        EE_SCREENS_UI_OP_PROCESS_EVENT => {
+            if let Some(event) = UI.matching(ui.cast()).and_then(|rec| rec.take_event(a as usize)) {
+                event.process(0, b as usize);
+            }
+            0
+        }
         EE_SCREENS_UI_OP_MAIN_FORM => ui_objects::main_game_form() as i64,
         EE_SCREENS_UI_OP_EDITOR_FORM => ui_objects::editor_form() as i64,
         EE_SCREENS_UI_OP_SET_UPDATING => {
@@ -319,8 +323,7 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
         }
         EE_SCREENS_GAME_EDITOR_MODE_OFF => {
             if let Some(r) = ui_objects::manager() {
-                // SAFETY: the live manager's record
-                unsafe { (*r).mInScenarioEditor = false };
+                r.set_in_editor(false);
             }
             0
         }

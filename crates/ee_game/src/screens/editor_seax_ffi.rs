@@ -52,20 +52,13 @@ pub(crate) unsafe fn host(
     if let Some(r) = crate::screens::editor_tech::seax(op, p as usize) {
         return r;
     }
-    unsafe { sys::ee_screenscpp_seax(op, p, q, t, i, f) }
+    sys::ee_screenscpp_seax(op, p, q, t, i, f)
 }
 
 /// Resolve class handles through the registered class table. An expired ghost
 /// or class has no attributes.
 fn class_value(op: u32, handle: u64) -> isize {
-    ee_sim::world::unit_class::class_id_of_handle(handle)
-        .and_then(|id| {
-            crate::gamecpp::records::with_class_at(id.index(), |c| {
-                (c.handle() == handle).then(|| class_member(op, c.unit_class())).flatten()
-            })
-        })
-        .flatten()
-        .unwrap_or(0)
+    crate::gamecpp::records::try_with_class(handle as usize, |class| class_member(op, class)).flatten().unwrap_or(0)
 }
 
 /// Record statements use unit handles and do not keep borrows across callbacks.
@@ -91,7 +84,12 @@ fn record(op: u32, p: usize, i0: i32) -> Option<isize> {
             0
         }
         #[cfg(not(test))]
-        DEREFERENCE | EE_SCREENS_SEAX_DEREFERENCE_ACTION | EE_SCREENS_SEAX_EVENT_DEREFERENCE => {
+        EE_SCREENS_SEAX_EVENT_DEREFERENCE => {
+            crate::screens::game_event::release(p);
+            0
+        }
+        #[cfg(not(test))]
+        DEREFERENCE | EE_SCREENS_SEAX_DEREFERENCE_ACTION => {
             crate::screens::obj_direct::ref_release(p);
             0
         }
@@ -151,6 +149,11 @@ pub(crate) struct Seax;
 impl SeaxHost for Seax {
     fn elevation_tool(&self) -> crate::screens::editor_elevation::ElevationTool {
         crate::screens::editor_form_ffi::editor_snapshot().elevation.tool
+    }
+
+    fn read_file(&mut self, spec: usize, buf: &mut [u8]) -> usize {
+        let (_, read) = ee_base::fs::CppFile(spec as *mut c_void).as_file_mut().read_bytes(buf);
+        read.unwrap_or_default() as usize
     }
 
     fn set_file(&mut self, spec: usize, file: &[u8]) {

@@ -164,8 +164,7 @@ pub(crate) fn upgrade_hit_points(upgrade: P, unit_type: i64, factor: f32, player
 
 /// `EEStartingResources::sTable[level]->mAmounts[index]`.
 pub(crate) fn resource_level_amount(level: usize, index: usize) -> i64 {
-    let r = ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::StartingResources, level) as P;
-    rec::at_head_mut::<ee_data::tables::EeDataStartingResourcesFields>(r, 0).mAmounts[index] as i64
+    ee_data::tables::starting_resources(level).and_then(|row| row.mAmounts.get(index).copied()).map_or(0, i64::from)
 }
 
 /// `gPhysics->GetRandom(min, max)`: an integer in [min, max] from one draw.

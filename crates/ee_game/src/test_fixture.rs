@@ -576,14 +576,13 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
             }
             O::MiniMapSnapshot => {
                 let mm = gc::globals::get!(gMiniMap) as *const crate::rts::minimap::EeRtsMiniMapFields;
-                if !mm.is_null() {
-                    // SAFETY: gMiniMap is live
-                    {
-                        crate::app::world_capture::ee_app_capture_minimap_snapshot(
-                            (*mm).mRust.cast(),
-                            (*mm).mPixels,
-                            (*mm).mPixelsPerRow,
-                        );
+                if let Some(mm) = mm.as_ref().filter(|_| ee_sim::app::capture::ee_app_capture_active()) {
+                    if let Some(map) = mm.mRust.as_ref() {
+                        let pitch = mm.mPixelsPerRow as usize;
+                        // The locked unit surface has 64 rows, with optional padding.
+                        let pixels =
+                            (!mm.mPixels.is_null()).then(|| std::slice::from_raw_parts(mm.mPixels, pitch * 64));
+                        crate::app::world_capture::ee_app_capture_minimap_snapshot(map, pixels, pitch);
                     }
                 }
                 0
@@ -829,14 +828,6 @@ pub fn sim_direct(op: EeSimDriverSim, p: usize, a: &[i64; 6], _f: &[f32; 4]) -> 
                 };
                 // SAFETY: live goal queue and valid index
                 (*q).goal(a[1] as usize).unwrap_or(0) as i64
-            }
-            O::DmGoalDump => {
-                if p == 0 || a[0] == 0 {
-                    return Some(0);
-                }
-                // SAFETY: p is a live EEUnitGoal*, a[0] is a live FILE*
-                gc::unit_ai_host::ee_gamecpp_goal_dump(cptr::<EeUnitsGoalBase>(p), ptr(a[0] as usize));
-                0
             }
             O::DmCxContactHead => {
                 if p == 0 {
@@ -1334,25 +1325,10 @@ pub fn sed_direct(op: EeSimDriverSed, p: usize, a: &[i64; 6], f: &[f32; 4], s: O
                     (*t).mColorType as i64
                 }
             }
-            O::MemNew => {
-                use ee_base::fs::spec::{EeFsMemFileObj, TempSpec, EE_FS_KIND_MEMORY};
-                use ee_base::ustring::EeUStringObj;
-                let mut spec = TempSpec::startup().into_inner();
-                spec.kind = EE_FS_KIND_MEMORY;
-                let state = Box::into_raw(Box::new(ee_base::fs::EeFsMemFile::new(
-                    a[0] as u32 as usize,
-                    a[1] != 0,
-                    a[2] as u32 as usize,
-                )));
-                let temporary_file_name = EeUStringObj::new();
-                Box::into_raw(Box::new(EeFsMemFileObj { spec, temporary_file_name, state, owns_state: true })) as usize
-                    as i64
-            }
+            O::MemNew => gc::persistent::MemFile::new_with(a[0] as u32 as usize, a[1] != 0, a[2] as u32 as usize)
+                .into_raw() as i64,
             O::MemFree => {
-                if p != 0 {
-                    // SAFETY: p came from O::MemNew
-                    gc::persistent::MemFile::free(p);
-                }
+                gc::persistent::MemFile::free_handle(p);
                 0
             }
             O::MemLoad => {

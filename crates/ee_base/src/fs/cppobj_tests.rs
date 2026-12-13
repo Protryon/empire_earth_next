@@ -15,12 +15,12 @@ unsafe fn create_default(p: *mut c_void) -> *mut c_void {
     log(format!("create_default {}", p as usize));
     (p as usize + 1) as *mut c_void
 }
-unsafe fn load(p: *mut c_void, major: u32, minor: u32, data: *mut EeFsMemFile) -> i32 {
-    log(format!("load {} {major} {minor} {}", p as usize, !data.is_null()));
+unsafe fn load(p: *mut c_void, major: u32, minor: u32, data: &mut EeFsMemFile) -> i32 {
+    log(format!("load {} {major} {minor} {}", p as usize, data.length() == 0));
     7
 }
-unsafe fn save(p: *mut c_void, major: u32, minor: u32, data: *mut EeFsMemFile) -> i32 {
-    log(format!("save {} {major} {minor} {}", p as usize, !data.is_null()));
+unsafe fn save(p: *mut c_void, major: u32, minor: u32, data: &mut EeFsMemFile) -> i32 {
+    log(format!("save {} {major} {minor} {}", p as usize, data.position() >= 0));
     if p as usize == 99 {
         5
     } else {
@@ -62,7 +62,7 @@ fn a_chunk_loads_and_saves_its_persistent() {
     let calls = run(|| unsafe {
         let mut chunk = EeFsChunk::new();
         let mut out = std::ptr::dangling_mut::<c_void>();
-        assert_eq!(ee_fs_chunk_load_persistent(&chunk, &mut out), 2);
+        assert_eq!(ee_fs_chunk_load_persistent(&mut chunk, &mut out), 2);
         assert_eq!(out, std::ptr::dangling_mut::<c_void>());
         // a failed save leaves the chunk without a finished payload
         assert_eq!(ee_fs_chunk_save_persistent(&mut chunk, 3, 4, 99usize as *mut c_void), 5);
@@ -72,10 +72,10 @@ fn a_chunk_loads_and_saves_its_persistent() {
         // the chunk has its data: a second save does nothing
         assert_eq!(ee_fs_chunk_save_persistent(&mut chunk, 5, 6, 88_800usize as *mut c_void), 0);
         // the tag 888 is not registered
-        assert_eq!(ee_fs_chunk_load_persistent(&chunk, &mut out), 3);
+        assert_eq!(ee_fs_chunk_load_persistent(&mut chunk, &mut out), 3);
         assert!(out.is_null());
         assert!(ee_fs_persistent_register(888, 55usize as *mut c_void));
-        assert_eq!(ee_fs_chunk_load_persistent(&chunk, &mut out), 7);
+        assert_eq!(ee_fs_chunk_load_persistent(&mut chunk, &mut out), 7);
         assert_eq!(out as usize, 56);
         assert_eq!(ee_fs_persistent_take(), 55usize as *mut c_void);
         chunk.free();

@@ -189,6 +189,7 @@ fn strings_of(o: P) -> impl DoubleEndedIterator<Item = *mut ee_base::ustring::Ee
 
 /// `EEGameOptions()` over zeroed memory Rust allocated (player/tech round 13: the save header's options): the
 /// members' strings made, then the constructor.
+#[cfg(not(test))]
 pub(crate) fn construct_in_place(o: P) {
     for s in strings_of(o) {
         // SAFETY: the zeroed member of the caller's options
@@ -278,7 +279,10 @@ pub fn ee_gamecpp_options_set_defaults(options: *mut c_void) {
 
 /// `GetMapDimensions`: the map's width and height in tiles for the map size (0 x 0 for an unknown size).
 pub fn ee_gamecpp_options_map_dimensions(options: *mut c_void) -> (i32, i32) {
-    let size = fields(options as P).mMapSize;
+    map_dimensions(fields(options as P).mMapSize)
+}
+
+pub(crate) fn map_dimensions(size: u32) -> (i32, i32) {
     let rules = option_rules();
     let sizes = &rules.map_sizes;
     let tiles = if (size as usize) < sizes.len() { sizes[size as usize].tiles as i32 } else { 0 };
@@ -302,7 +306,7 @@ pub fn ee_gamecpp_options_campaign_map_name(options: *mut c_void, name: *mut c_v
 
 /// `CanBuyCivilization`: not in the scenario editor and not in a scenario game.
 pub fn ee_gamecpp_options_can_buy_civilization(options: *mut c_void) -> bool {
-    (crate::gamecpp::records::ui_manager().mInScenarioEditor as i64) == 0 && !fields(options as P).mIsScenarioGame
+    !crate::screens::ui_objects::in_scenario_editor() && !fields(options as P).mIsScenarioGame
 }
 
 /// A saved game's file under the options: its primitives (`EESavePrimitive`), the slots' names and the strings.

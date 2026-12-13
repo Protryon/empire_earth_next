@@ -732,26 +732,6 @@ mod imp {
         super::super::globals::get!(gSoundManager) as usize
     }
 
-    /// An `EESoundObject`'s `GetSampleID()`.
-    fn sample_id(sound: P) -> u32 {
-        // SAFETY: a live sound object's member at the world layout's offset
-        crate::preload_media::sound_sample_id(sound)
-    }
-
-    fn sound<'a>(s: P) -> &'a ee_data::tables::EeDataSoundFields {
-        // SAFETY: a live sound object's record
-        &crate::preload_media::sound_obj(s).fields
-    }
-
-    /// `EeSoundWide`: a none (-1) or paused (-2) id keeps all bits set on LP64.
-    fn wide(x: u32) -> u32 {
-        if x >= 0xffff_fffe {
-            x as i32 as i32 as u32
-        } else {
-            x as u32
-        }
-    }
-
     /// `gContinentManager.mRecord` (its only member).
     fn continents() -> &'static ee_sim::astar::cm::EeAStarCmRecord {
         rec::at_head_mut(super::super::global_objects::gContinentManager.as_mut_ptr() as P, 0)
@@ -2081,61 +2061,45 @@ mod imp {
     }
 
     /// `SoPlayNode`.
-    #[allow(unused_variables)]
-    pub(crate) fn so_play_node(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            ee_audio::sound::managerobj::ee_sound_manager_play_node(
-                sound_manager(),
-                sample_id(p),
-                f[0],
-                f[1],
-                f[2],
-                sound(p).mLooping,
-            ) as i64
-        }
+    pub(crate) fn so_play_node(p: P, _: &[i64], f: &[f32]) -> i64 {
+        let Some(row) = crate::preload_media::sound_obj(p) else { return 0 };
+        let (_, f) = pad(&[], f);
+        ee_audio::sound::managerobj::ee_sound_manager_play_node(
+            sound_manager(),
+            row.sample(),
+            f[0],
+            f[1],
+            f[2],
+            row.fields().mLooping,
+        ) as i64
     }
 
-    /// `SoPlay`.
-    #[allow(unused_variables)]
-    pub(crate) fn so_play(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            wide(ee_audio::sound::managerobj::ee_sound_manager_play(
-                sound_manager(),
-                sample_id(p),
-                f[0],
-                f[1],
-                f[2],
-                sound(p).mLooping,
-            )) as i64
-        }
+    fn play_sample(p: P, f: &[f32], once: bool) -> i64 {
+        let Some(row) = crate::preload_media::sound_obj(p) else { return i64::from(u32::MAX) };
+        let (_, f) = pad(&[], f);
+        i64::from(ee_audio::sound::managerobj::ee_sound_manager_play(
+            sound_manager(),
+            row.sample(),
+            f[0],
+            f[1],
+            f[2],
+            !once && row.fields().mLooping,
+        ))
     }
 
-    /// `SoPlayOnce`.
-    #[allow(unused_variables)]
-    pub(crate) fn so_play_once(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            wide(ee_audio::sound::managerobj::ee_sound_manager_play(
-                sound_manager(),
-                sample_id(p),
-                f[0],
-                f[1],
-                f[2],
-                false,
-            )) as i64
-        }
+    pub(crate) fn so_play(p: P, _: &[i64], f: &[f32]) -> i64 {
+        play_sample(p, f, false)
     }
 
-    /// `SoundUnloadSample`.
-    #[allow(unused_variables)]
-    pub(crate) fn sound_unload_sample(p: P, a: &[i64], f: &[f32]) -> i64 {
-        let (a, f) = pad(a, f);
-        {
-            ee_audio::sound::managerobj::ee_sound_manager_unload(sound_manager(), sample_id(p));
-            0
+    pub(crate) fn so_play_once(p: P, _: &[i64], f: &[f32]) -> i64 {
+        play_sample(p, f, true)
+    }
+
+    pub(crate) fn sound_unload_sample(p: P, _: &[i64], _: &[f32]) -> i64 {
+        if let Some(row) = crate::preload_media::sound_obj(p) {
+            ee_audio::sound::managerobj::ee_sound_manager_unload(sound_manager(), row.sample());
         }
+        0
     }
 
     /// `SoundStop`.
@@ -2328,7 +2292,7 @@ mod imp {
     #[allow(unused_variables)]
     pub(crate) fn so_volume_f(p: P, a: &[i64], f: &[f32]) -> f64 {
         let (a, f) = pad(a, f);
-        f64::from(sound(p).mVolume)
+        f64::from(crate::preload_media::sound_fields(p).mVolume)
     }
 
     /// `GeModelRadius`.

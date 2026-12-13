@@ -570,7 +570,7 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
                 let tbl = (map != 0).then(|| crate::rts::map::map_mut(map)).and_then(|m| m.unit_regions_mut());
                 return regions_restore(tbl, io.a as u32, &ids) as i64;
             }
-            let tbl = (map != 0).then(|| super::map_more::map_ref(map)).and_then(|m| m.unit_regions_ref());
+            let tbl = (map != 0).then(|| crate::rts::map::map(map)).and_then(|m| m.unit_regions_ref());
             let order = regions_order(tbl);
             io.list = order.iter().map(|&v| v as u64).collect();
             order.len() as i64

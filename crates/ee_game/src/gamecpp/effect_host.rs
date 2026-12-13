@@ -479,10 +479,10 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumble: i32) {
     let ids = rec(e).storm.sounds;
     if start {
         let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[ids[0] as i64], &[]) as usize;
-        if sound != 0 {
+        if let Some(row) = crate::preload_media::sound_obj(sound) {
             let node = {
-                let sample = crate::preload_media::sound_sample_id(sound);
-                let s = &crate::preload_media::sound_obj(sound).fields;
+                let sample = row.sample();
+                let s = row.fields();
                 ee_audio::sound::managerobj::ee_sound_manager_play_node(
                     super::globals::get!(gSoundManager) as usize,
                     sample,
@@ -499,10 +499,10 @@ pub fn ee_gamecpp_fx_rain_sounds(ask: *mut c_void, start: bool, rumble: i32) {
     }
     if rumble != 0 {
         let sound = crate::gamecpp::gameops_direct::sound_object_get(0, &[ids[rumble as usize] as i64], &[]) as usize;
-        if sound != 0 {
+        if let Some(row) = crate::preload_media::sound_obj(sound) {
             let node = {
-                let sample = crate::preload_media::sound_sample_id(sound);
-                let s = &crate::preload_media::sound_obj(sound).fields;
+                let sample = row.sample();
+                let s = row.fields();
                 ee_audio::sound::managerobj::ee_sound_manager_play_node(
                     super::globals::get!(gSoundManager) as usize,
                     sample,

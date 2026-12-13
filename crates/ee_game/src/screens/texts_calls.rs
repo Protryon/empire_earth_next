@@ -215,7 +215,7 @@ pub(crate) fn put<C: Cpp + ?Sized>(c: &mut C, form: usize, which: u32, arg: u32,
             0
         }
         EE_SCREENS_TEXT_QUESTION => {
-            c.tp_question(form, t);
+            c.tp_question(t);
             0
         }
         EE_SCREENS_TEXT_MESSAGE => {

@@ -323,10 +323,9 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             // the load's file calls (FSFileSpec's virtual Open and GetLength: the tables are memory files)
             EE_SCENARIO_EV_FILE_OPEN => (crate::host::game().ee_screenscpp_civl_open)(a[0] as usize) as i64,
-            EE_SCENARIO_EV_FILE_LENGTH_INTO => (crate::host::game().ee_screenscpp_civl_length)(
-                a[0] as usize,
-                core::ptr::with_exposed_provenance_mut(a[1] as usize),
-            ) as i64,
+            EE_SCENARIO_EV_FILE_LENGTH => {
+                (crate::host::game().ee_screenscpp_civl_length)(a[0] as usize, a[1] as u32) as i64
+            }
             EE_SCENARIO_EV_EFFECTS_READ => {
                 let out = core::slice::from_raw_parts_mut(
                     core::ptr::with_exposed_provenance_mut::<u8>(a[1] as usize),

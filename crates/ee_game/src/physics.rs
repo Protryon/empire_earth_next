@@ -887,6 +887,20 @@ fn save_operation(
     }
 }
 
+/// The HUD reads only the clock. The physics thread publishes the exact
+/// single-precision value when it advances, resets or restores the saved block.
+static HUD_CLOCK: gc::globals::AtomicF32 = gc::globals::AtomicF32::new(0.0);
+
+#[cfg(not(test))]
+pub(crate) fn hud_game_clock() -> f32 {
+    HUD_CLOCK.load()
+}
+
+fn set_clock(saved: &mut EeUnitsPhysicsSaved, value: f32, display: &gc::globals::AtomicF32) {
+    saved.mGameClock = value;
+    display.store(value);
+}
+
 /// `EEPhysics::Load`: the record's two era bodies (ee_units physics_save.rs); the loaded seed comes back at the first
 /// tick.
 pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
@@ -902,6 +916,7 @@ pub fn physics_load(p: usize, file: usize, version: (u32, u32)) -> i32 {
         version.1,
     );
     object(p).saved = saved;
+    HUD_CLOCK.store(saved.mGameClock);
     if result == 0 {
         ee_physics_loaded_seed(random_seed(p));
     }
@@ -937,7 +952,7 @@ fn init(p: P) {
     set!(r, mTickRandom, 0);
     set!(r, mTimeOfDayStep, 0.0);
     set!(r, mTickTime, 0.0);
-    set!(r, mGameClock, 0.0);
+    set_clock(&mut object(r).saved, 0.0, &HUD_CLOCK);
     set!(r, mTickStartTime, time() as i32);
     set!(r, mPreviousTickStartTime, time() as i32);
     set!(r, mAreaEffectsClock, 0.0);
@@ -1475,7 +1490,8 @@ fn tick(p: P) {
     if !(get!(r, mTicksToProcess) > 0) {
         return;
     }
-    set!(r, mGameClock, get!(r, mTickTime) + get!(r, mGameClock));
+    let clock = get!(r, mTickTime) + get!(r, mGameClock);
+    set_clock(&mut object(r).saved, clock, &HUD_CLOCK);
     set!(r, mGameTime, get!(r, mGameClock) as i32);
     set!(r, mTickRandom, lrintf(random(p)) as i32);
     set!(r, mPreviousTickStartTime, get!(r, mTickStartTime));
@@ -2083,6 +2099,17 @@ mod tests {
         assert_eq!(SELECTION_MESSAGES.len(), 11);
         assert!(SELECTION_MESSAGES.contains(&0x48) && SELECTION_MESSAGES.contains(&0x96));
         assert!(!SELECTION_MESSAGES.contains(&MESSAGE_REMOVE_PLAYER));
+    }
+
+    #[test]
+    fn hud_clock_tracks_fractional_ticks_and_reset_exactly() {
+        let display = gc::globals::AtomicF32::new(0.0);
+        let mut saved = EeUnitsPhysicsSaved::default();
+        for value in [1999.75, 2001.125, 0.0] {
+            set_clock(&mut saved, value, &display);
+            assert_eq!(display.load().to_bits(), saved.mGameClock.to_bits());
+            assert_eq!(display.load(), value);
+        }
     }
 
     #[test]

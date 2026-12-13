@@ -503,7 +503,7 @@ macro_rules! shims {
 
 shims! {
     // EEScreens.cpp's (game_calls.rs)
-    fn event_dereference(event: usize) = obj_direct::ref_release;
+    fn event_dereference(event: usize) = crate::screens::game_event::release;
     fn set_game_view(left: f32, top: f32, right: f32, bottom: f32) = cpp_direct::set_game_view;
     fn sound_object(id: u32) -> usize = ui15a_direct::sound_object;
     fn sound_load_media(sound: usize) = ui15a_direct::sound_load_media;
@@ -811,7 +811,6 @@ shims! {
     fn civ_builder_button_blinking(blinking: bool) = uit_globals::civ_builder_button_blinking;
     fn player_civilization_chosen() = uit_direct::player_civilization_chosen;
     fn player_civilization_locked() = uit_direct::player_civilization_locked;
-    fn event_process(event: usize, entity: usize) = scr_direct::event_process;
     fn quick_save_set_load(action: usize) = uit_direct::quick_save_set_load;
     fn chat_entry_new() -> usize = crate::screens::chat_log_ffi::ee_screens_chat_entry_blank;
     fn chat_entry_text_from_dialog(entry: usize, dialog: usize) = tk_direct::chat_entry_text_from_dialog;
@@ -1465,7 +1464,7 @@ shims! {
     fn tp_message_none_found(text: EeScreensShimText) = scr_direct::tp_message_none_found;
     fn tp_message_close_campaign(text: EeScreensShimText) = scr_direct::tp_message_close_campaign;
     fn tp_cs_scenario_name(text: EeScreensShimText) = es_direct::tp_cs_scenario_name;
-    fn tp_question(form: usize, text: EeScreensShimText) = scr_direct::tp_question;
+    fn tp_question(text: EeScreensShimText) = scr_direct::tp_question;
     fn tp_message(text: EeScreensShimText, close: bool) = scr_direct::tp_message;
     fn tp_mg_chat_log(text: EeScreensShimText) = es_direct::tp_mg_chat_log;
     fn tp_ch_chat(text: EeScreensShimText) = es_direct::tp_ch_chat;
@@ -1850,9 +1849,6 @@ shims! {
     fn civh_set_contains(set: i64, kind: i64) -> bool = civ_direct::civh_set_contains;
     fn civh_class_listed(kind: i64) -> bool = civ_direct::civh_class_listed;
     fn civh_upgrade(player: i32, kind: i64) -> usize = civ_direct::civh_upgrade;
-    fn civh_upgrade_class(up: usize) -> usize = civ_direct::civh_upgrade_class;
-    fn civh_upgrade_fields(up: usize) -> usize = civ_direct::civh_upgrade_fields;
-    fn civh_class_fields(k: usize) -> usize = civ_direct::civh_class_fields;
     fn civh_put_range(up: usize, v: f32) = civ_direct2::civh_put_range;
     fn civh_put_max_velocity(up: usize, v: f32) = civ_direct2::civh_put_max_velocity;
     fn civh_variant_factor(kind: i64) -> f32 = civ_direct2::civh_variant_factor;
@@ -2194,8 +2190,6 @@ shims! {
     fn aec_active() -> bool = ee_sim::app::capture::ee_app_capture_active;
     // the civilization capture (civ_capture.rs)
     fn civc_player(index: i64) -> usize = civ_direct::civc_player;
-    fn civc_player_saved(player: usize) -> usize = civ_direct::civc_player_saved;
-    fn civc_player_fields(player: usize) -> usize = civ_direct::civc_player_fields;
     fn civc_types_clear() = civ_direct::civc_types_clear;
     fn civc_collect(set: i64) = civ_direct::civc_collect;
     fn civc_types_count() -> usize = civ_direct::civc_types_count;

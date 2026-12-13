@@ -70,7 +70,6 @@ fn call_of(n: isize) -> EeWonEeGlueCall {
         Shutdown,
         FileTransferPort,
         SendConnectStatus,
-        SavedGameInfo,
         LoadSavedGame,
         SetDefaultGameOptions,
         FillGameOptions,
@@ -175,15 +174,21 @@ fn expect(made: String) -> isize {
     answer
 }
 
-unsafe extern "C" fn replay_host(
-    op: EeWonEeGlueOp,
-    a: isize,
-    b: isize,
-    c: isize,
-    d: isize,
-    e: isize,
-    f: isize,
-) -> isize {
+fn player_color(index: usize) -> [f32; 3] {
+    let line = next_line().unwrap_or("-");
+    let prefix = format!("op 21 {index} rgb ");
+    let Some(rest) = line.strip_prefix(&prefix) else {
+        fail(format!("expected '{line}', the Rust made '{prefix}'"));
+        return [0.; 3];
+    };
+    let mut rgb = [0.; 3];
+    for (channel, bits) in rgb.iter_mut().zip(rest.split_whitespace()) {
+        *channel = f32::from_bits(bits.parse().unwrap());
+    }
+    rgb
+}
+
+extern "C" fn replay_host(op: EeWonEeGlueOp, a: isize, b: isize, c: isize, d: isize, e: isize, f: isize) -> isize {
     use EeWonEeGlueOp as O;
     match op {
         O::GameRust => return with(|r| r.game.id()),
@@ -213,29 +218,6 @@ unsafe extern "C" fn replay_host(
                     _ => 0,
                 }
             });
-        }
-        O::StringUnits => {
-            let n = name_units(a);
-            if b != 0 {
-                // SAFETY: the Rust's buffer of the length it asked first
-                unsafe { std::ptr::copy_nonoverlapping(n.as_ptr(), b as *mut u32, n.len()) };
-            }
-            return n.len() as isize;
-        }
-        O::PlayerColor => {
-            let line = next_line().unwrap_or("-");
-            let prefix = format!("op {} {a} rgb ", op as u32);
-            let Some(rest) = line.strip_prefix(&prefix) else {
-                fail(format!("expected '{line}', the Rust made '{prefix}'"));
-                return 0;
-            };
-            let bits: Vec<u32> = rest.split(' ').map(|x| x.parse().unwrap()).collect();
-            // SAFETY: the Rust's three channels
-            let rgb = unsafe { std::slice::from_raw_parts_mut(b as *mut f32, 3) };
-            for (c, bits) in rgb.iter_mut().zip(bits) {
-                *c = f32::from_bits(bits);
-            }
-            return 0;
         }
         O::PlayerNew => with(|r| r.player_type = 3),
         O::PlayerSet if a == EeWonEeGlueField::Type as isize => with(|r| r.player_type = b),
@@ -416,7 +398,8 @@ fn replay(lines: &[&'static str]) -> Result<usize, String> {
                 player_type: 3,
             })
         });
-        ee_won_eeglue_set_host(Some(replay_host));
+        GLUE.install_host(GlueHost { op: Some(replay_host), window: None, player_color, name_units });
+        GLUE.game.store(false, Ordering::Relaxed);
         while let Some(line) = next_line() {
             let t: Vec<&str> = line.split(' ').collect();
             let n = |i: usize| -> isize { t[i].parse().unwrap() };
@@ -433,14 +416,8 @@ fn replay(lines: &[&'static str]) -> Result<usize, String> {
                 "call" => {
                     let r = match n(1) {
                         21 => {
-                            let call = EeWonEeGlueCall::SavedGameInfo;
                             let (mut length, mut checksum) = (7u32, 9u32);
-                            let r = GLUE.call(
-                                call,
-                                n(2),
-                                &mut length as *mut u32 as isize,
-                                &mut checksum as *mut u32 as isize,
-                            );
+                            let r = GLUE.saved_game_info(n(2), &mut length, &mut checksum) as isize;
                             let out = next_line().unwrap_or("-");
                             if out != format!("out {length} {checksum}") {
                                 fail(format!("{line}: expected '{out}', the Rust wrote {length} {checksum}"));
@@ -576,4 +553,35 @@ fn leaving_the_lobby_shuts_it_down_and_the_loop_runs_once() {
 fn the_timeouts_are_the_originals_defaults() {
     assert_eq!((TIMEOUTS.l00, TIMEOUTS.l04, TIMEOUTS.l08, TIMEOUTS.s1c), (3, 2000, 45000, 1));
     assert_eq!((TIMEOUTS.l30, TIMEOUTS.b44, TIMEOUTS.l58), (0, false, 0));
+}
+
+#[test]
+fn a_bad_header_preserves_the_file_length_and_releases_the_save() {
+    extern "C" fn host(op: Op, a: isize, _: isize, _: isize, _: isize, _: isize, _: isize) -> isize {
+        LOG.with_borrow_mut(|log| log.push((op, a, 0)));
+        match op {
+            Op::SaveNew => 9,
+            Op::SaveOpen => 1,
+            Op::SaveLength => 4096,
+            _ => 0,
+        }
+    }
+
+    let glue = EeWonEeGlue::new();
+    glue.set_host(Some(host), None);
+    LOG.with_borrow_mut(Vec::clear);
+    let (mut length, mut checksum) = (3, 5);
+    assert!(!glue.saved_game_info(77, &mut length, &mut checksum));
+    assert_eq!((length, checksum), (4096, 5));
+    assert_eq!(
+        LOG.take(),
+        [
+            (Op::SaveNew, 77, 0),
+            (Op::SaveOpen, 9, 0),
+            (Op::SaveLength, 9, 0),
+            (Op::SaveClose, 9, 0),
+            (Op::SaveLoadHeader, 9, 0),
+            (Op::SaveFree, 9, 0),
+        ]
+    );
 }

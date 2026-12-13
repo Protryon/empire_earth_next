@@ -293,10 +293,7 @@ pub fn ee_screens_gah_run<C: GaCpp>(
             if found == 0 {
                 return 0;
             }
-            // SAFETY: two longs fit in the seven slots after i0
-            let source = unsafe { o[1..].as_ptr().cast::<[i32; 2]>().read_unaligned() };
-            i[0] = i64::from(source[0]);
-            i[1] = i64::from(source[1]);
+            i[..2].copy_from_slice(&o[1..3]);
             1
         }
         (EE_SCREENS_GA_OP_FIRST_SELECTED, _) => {
@@ -658,6 +655,32 @@ mod tests {
 
     fn keys(fake: &Fake) -> Vec<u32> {
         fake.log.iter().map(|l| l.0).collect()
+    }
+
+    #[test]
+    fn event_coordinates_keep_their_signs_in_independent_slots() {
+        struct Event;
+        impl GaCpp for Event {
+            fn cpp(
+                &mut self,
+                key: u32,
+                _: &mut EeScreensGaFields,
+                _: usize,
+                i: &mut [i64; 8],
+                _: &mut [f32; 8],
+            ) -> i64 {
+                assert_eq!(key, EE_SCREENS_GAH_P_EVENT);
+                i[1] = i64::from(i32::MIN);
+                i[2] = 42;
+                1
+            }
+        }
+        let mut fields = EeScreensGaFields::zeroed(0);
+        let mut args = [0; 8];
+        args[0] = EE_SCREENS_GA_P_NEXT_EVENT;
+        let found = ee_screens_gah_run(&mut Event, EE_SCREENS_GA_OP_PLAYER, &mut fields, 0, &mut args, &mut [0.0; 8]);
+        assert_eq!(found, 1);
+        assert_eq!(&args[..2], &[i64::from(i32::MIN), 42]);
     }
 
     #[test]

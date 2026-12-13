@@ -110,23 +110,6 @@ pub(crate) fn game_op(op: Op, v: [isize; 6], out: Out) -> Option<isize> {
             crate::gameprv::add_loader();
             0
         }
-        // `EEGetPlayerColor(a)`'s channels into the `float[3]` `b`
-        Op::PlayerColor => {
-            o(Op::PlayerColorGet, a, 0);
-            o(Op::PlayerColorRed, b, 0);
-            o(Op::PlayerColorGreen, b + 4, 0);
-            o(Op::PlayerColorBlue, b + 8, 0);
-            0
-        }
-        // `aData->mLength`, and with `b` its units copied to the `uint32_t*` `b` (R6 WON round 33)
-        Op::StringUnits if ee_won_core::game::is_game() => {
-            let u = crate::lobbytext::units(a);
-            if b != 0 {
-                // SAFETY: the caller's buffer of `mLength` units (the op's contract)
-                unsafe { std::ptr::copy_nonoverlapping(u.as_ptr(), b as *mut u32, u.len()) };
-            }
-            u.len() as isize
-        }
         Op::SaveNew => {
             let s = o(Op::SaveAlloc, 0, 0);
             o(Op::SaveSetFile, s, a);
@@ -353,11 +336,6 @@ mod tests {
         );
         let (r, log) = run(Op::SaveLoadHeader, [80, 0, 0, 0, 0, 0], &|op| (op == Op::SaveLoadFile) as isize);
         assert_eq!((r, log.len(), log[0].as_str()), (Some(1), 3, "SaveSetMajor 80 0"));
-        let (_, log) = run(Op::PlayerColor, [3, 1000, 0, 0, 0, 0], &|_| 0);
-        assert_eq!(
-            log,
-            vec!["PlayerColorGet 3 0", "PlayerColorRed 1000 0", "PlayerColorGreen 1004 0", "PlayerColorBlue 1008 0"]
-        );
         let (_, log) = run(Op::LocksRelease, [0; 6], &|_| 0);
         assert_eq!(log, vec!["WorldWriteUnlock 0 0", "UiUnlockCopy 0 0"]);
         let (_, log) = run(Op::LocksRetake, [0; 6], &|_| 0);

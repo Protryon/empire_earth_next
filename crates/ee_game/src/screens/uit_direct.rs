@@ -28,54 +28,59 @@ pub(crate) fn manager_unlock_for_copy() {
     crate::frame::leave();
 }
 
-// ---- the game classes' Rust records (hud_fields.rs and the others: each class's second base, at the offset C++
-// gives it: `ee_screenscpp_rec_offset`)
+/// Only these projections construct a record selector. Each selector fixes
+/// its payload type, so a call cannot pair an action offset with a form record.
+pub(crate) struct Rec<T>(fn(usize) -> *mut T);
 
-/// The records' kinds: `ee_screenscpp_rec_offset`'s switch.
-#[derive(Clone, Copy)]
-#[repr(u32)]
-pub(crate) enum Rec {
-    UiManager = 8,
-    MainForm = 9,
-    MainFormObjects = 10,
-    Action = 11,
-    SelectedGroup = 16,
-    // 17: a ghost unit's record (ghosts are the world's, read by id since the simids lane)
-    // 18: the scenario intro's manager (Rust-made since LLE/UI round 13: form_managers.rs)
-    /// `EEUnitClass::mName`
-    ClassName = 21,
-    // 22: an upgrade's name (the upgrade's own text, read by id since the simids lane)
-}
-
-/// The record `T` of kind `kind` in the typed object pointer `o`.
-fn rec_ptr<T>(o: Cpp, kind: Rec) -> *mut T {
+fn hud(address: usize) -> *mut u8 {
+    let form = ui(address);
+    // Only the HUD constructor registers this kind of form. Destruction
+    // callbacks run before unregistering it, while its records are still live.
     #[cfg(not(test))]
-    let off = crate::screens::ui_make::rec_offset(kind);
-    #[cfg(test)]
-    let off = {
-        let _ = kind;
-        0isize
-    };
-    o.cast::<u8>().wrapping_offset(off).cast::<T>()
+    assert!(super::world_form::get(form).is_some_and(|f| f.id() == crate::iced_ui::FORM_MAIN_GAME));
+    form.cast()
 }
 
-/// The record `T` of kind `kind` in the object `o`.
-pub(crate) fn rec<T>(o: usize, kind: Rec) -> *mut T {
-    rec_ptr(ui(o), kind)
+impl Rec<MfF> {
+    pub(crate) const MAIN_FORM: Self = Self(|address| {
+        hud(address).wrapping_add(core::mem::offset_of!(super::main_form_fields::RustMainGameForm, fields)).cast()
+    });
+}
+
+impl Rec<MfO> {
+    pub(crate) const MAIN_FORM_OBJECTS: Self = Self(|address| {
+        hud(address).wrapping_add(core::mem::offset_of!(super::main_form_fields::RustMainGameForm, objects)).cast()
+    });
+}
+
+impl Rec<GaF> {
+    pub(crate) const ACTION: Self = Self(super::actions::ga_fields);
+}
+
+impl Rec<ee_sim::units::group_obj::EeUnitsGroup> {
+    pub(crate) const SELECTED_GROUP: Self = Self(core::ptr::with_exposed_provenance_mut);
+}
+
+impl Rec<ee_base::ustring::EeUStringObj> {
+    pub(crate) const CLASS_NAME: Self =
+        Self(|address| ui(address).cast::<u8>().wrapping_add(ee_sim::world::UnitClass::NAME_REC_OFFSET).cast());
+}
+
+pub(crate) fn rec<T>(address: usize, selector: Rec<T>) -> *mut T {
+    (selector.0)(address)
 }
 
 /// `o`'s record of kind `$kind` read or written: `$e` over `r`.
 macro_rules! with_rec {
     ($o:expr, $kind:ident, $t:ty, |$r:ident| $e:expr) => {{
-        // SAFETY: the shim's contract: `o` a live object of the kind's class, whose record is at the offset
-        let $r: &mut $t =
-            unsafe { &mut *$crate::screens::uit_direct::rec::<$t>($o, $crate::screens::uit_direct::Rec::$kind) };
+        let ptr = $crate::screens::uit_direct::rec::<$t>($o, $crate::screens::uit_direct::Rec::$kind);
+        // SAFETY: the caller owns the live object during the operation.
+        // The selected projection fixes both offset and payload type.
+        let $r: &mut $t = unsafe { &mut *ptr };
         $e
     }};
 }
 pub(crate) use with_rec;
-
-use crate::screens::ui_objects::EeScreensUiManagerFields as UmF;
 
 /// A cancellation must target a living unit on the map.
 pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
@@ -83,10 +88,14 @@ pub(crate) fn portrait_unit_alive(unit: usize) -> bool {
 }
 
 pub(crate) fn um_set_in_editor(manager: usize) {
-    with_rec!(manager, UiManager, UmF, |r| r.mInScenarioEditor = true)
+    if let Some(fields) = super::ui_objects::manager_for(manager) {
+        fields.set_in_editor(true);
+    }
 }
 pub(crate) fn um_clear_editor(manager: usize) {
-    with_rec!(manager, UiManager, UmF, |r| r.mScenarioEditorForm = core::ptr::null_mut())
+    if let Some(fields) = super::ui_objects::manager_for(manager) {
+        fields.set_editor_form(core::ptr::null_mut());
+    }
 }
 
 // ---- the improvement button's members, through its call record (`UPB(call)`), its pointer (`UPBB(button)`) or
@@ -108,7 +117,7 @@ pub(crate) fn call_form(rec: &FormCallHead) -> usize {
 }
 
 pub(crate) fn mf_current_group(rec: &FormCallHead) -> u32 {
-    with_rec!(call_form(rec), MainForm, MfF, |r| r.mCurrentGroup as u32)
+    with_rec!(call_form(rec), MAIN_FORM, MfF, |r| r.mCurrentGroup as u32)
 }
 pub(crate) fn mf_picked_clear(rec: &mut FormCallHead) {
     rec.o.mPicked = None
@@ -118,10 +127,10 @@ pub(crate) fn mf_caster_clear(rec: &mut FormCallHead) {
 }
 /// `MF(rec)->mBuild`'s technology (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn mf_build_tech(rec: &FormCallHead) -> i64 {
-    with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild.fields().mTechnology as i64)
+    with_rec!(call_form(rec), MAIN_FORM_OBJECTS, MfO, |r| r.mBuild.fields().mTechnology as i64)
 }
 pub(crate) fn quick_save_set_load(action: usize) {
-    with_rec!(action, Action, GaF, |r| r.mIsLoad = true)
+    with_rec!(action, ACTION, GaF, |r| r.mIsLoad = true)
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
     if let Some(rec) = super::ui_objects::UI.matching(core::ptr::with_exposed_provenance(ui)) {
@@ -162,7 +171,7 @@ pub(crate) fn cur_set_pointer(kind: i32) {
     with_mouse(|m| m.mPointer = kind as i32)
 }
 pub(crate) fn mouse_shift_off() {
-    with_mouse(|m| m.mShiftMode = false)
+    with_mouse(|m| m.mShiftMode.store(false, core::sync::atomic::Ordering::Relaxed))
 }
 pub(crate) fn mouse_set_pointer(pointer: i32) {
     with_mouse(|m| m.mPointer = pointer as i32)
@@ -529,7 +538,7 @@ pub(crate) fn cur_t_on_tile(ctx: &CursorRead) -> bool {
 }
 /// `(int64_t)mMouseModes[mUIState]` of the call record's form (0 for a state past the modes).
 pub(crate) fn mf_mouse_mode(rec: &FormCallHead) -> i64 {
-    with_rec!(call_form(rec), MainForm, MfF, |r| {
+    with_rec!(call_form(rec), MAIN_FORM, MfF, |r| {
         usize::try_from(r.mUIState).ok().and_then(|s| r.mMouseModes.get(s)).map_or(0, |&m| m as i64)
     })
 }
@@ -577,12 +586,12 @@ pub(crate) fn cur_has_target(ctx: &CursorRead) -> bool {
 }
 /// `MF(rec)->mBuild->mIsQueued = queued` (an `EEABuild`: its `EEARust` record's).
 pub(crate) fn build_set_queued(rec: &FormCallHead, queued: bool) {
-    with_rec!(call_form(rec), MainFormObjects, MfO, |r| r.mBuild.fields().mIsQueued = queued as u8)
+    with_rec!(call_form(rec), MAIN_FORM_OBJECTS, MfO, |r| r.mBuild.fields().mIsQueued = queued as u8)
 }
 /// `R(rec)->mFirst->mUnitID == MF(rec)->mCalamity->mCasterID` (false without a first unit or a calamity action).
 pub(crate) fn md_is_caster(rec: &FormCallHead) -> bool {
     let first = crate::gamecpp::records::unit_handle_opt(rec.o.mFirst);
-    let caster = with_rec!(call_form(rec), MainFormObjects, MfO, |r| {
+    let caster = with_rec!(call_form(rec), MAIN_FORM_OBJECTS, MfO, |r| {
         if r.mCalamity.address() == 0 {
             return false;
         }
@@ -725,11 +734,11 @@ pub(crate) fn md_gate_clear(rec: &FormCallHead) {
 }
 
 fn form_wall(form: usize) -> Placement<WallF> {
-    with_rec!(form, MainFormObjects, MfO, |objects| objects.mBuildWall.clone())
+    with_rec!(form, MAIN_FORM_OBJECTS, MfO, |objects| objects.mBuildWall.clone())
 }
 
 fn form_gate(form: usize) -> Placement<GateF> {
-    with_rec!(form, MainFormObjects, MfO, |objects| objects.mBuildGate.clone())
+    with_rec!(form, MAIN_FORM_OBJECTS, MfO, |objects| objects.mBuildGate.clone())
 }
 
 pub(crate) fn mf_wall_start_x(rec: &FormCallHead) -> f32 {
@@ -814,5 +823,20 @@ mod button_tests {
             assert_eq!(super::mg_object_id(object), 0);
             assert_eq!(super::mg_object_position(object), 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod record_tests {
+    use super::*;
+    #[test]
+    fn hud_projection_matches_both_owned_fields() {
+        let mut form = super::super::main_form_fields::RustMainGameForm {
+            fields: Default::default(),
+            objects: Default::default(),
+        };
+        let address = core::ptr::from_mut(&mut form) as usize;
+        assert_eq!(rec(address, Rec::MAIN_FORM), core::ptr::from_mut(&mut form.fields));
+        assert_eq!(rec(address, Rec::MAIN_FORM_OBJECTS), core::ptr::from_mut(&mut form.objects));
     }
 }
