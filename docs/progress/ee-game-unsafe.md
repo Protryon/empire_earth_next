@@ -1,5 +1,99 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Fifth burndown checkpoint
+
+At `14dcc1590`, Linux reports **616 distinct unsafe locations in 171 files**.
+This removes 165 locations since Batch 4 and 750 (54.9%) since winit.
+Screens account for 128 of the reductions and 369 of the remaining sites.
+Seven files reached zero sites. The [per-file inventory](ee-game-unsafe-by-file.csv)
+separates macro diagnostics from the source locations that produced them.
+
+| Measure | Winit | Batch 4 | Batch 5 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 826 | 661 |
+| Distinct compiler locations | 1,366 | 781 | 616 |
+| Locations in `screens/` | 1,055 | 497 | 369 |
+| Compiler reports | 3,154 | 816 | 651 |
+| Global World access sites | 262 | 245 | 245 |
+
+Of the 616 locations, 114 are in `gamecpp/`, 55 in top-level modules,
+24 in `rts/`, 22 in `sim_driver/`, 14 each in `lle/` and `app/`, three
+in `fixture/` and one in `tech_tree/`, in addition to the 369 in `screens/`.
+The workspace census counts 3,834 textual occurrences. Within
+`ee_game`, it finds 506 blocks, 145 functions, five implementations and
+five other matches. The number of `repr(C)` declarations fell from 147 to 142.
+
+### Ownership changes
+
+- Main form, status box and cursor dispatch now borrow the caller's typed
+  record. Button help owns its text and wall preview receives a slice of
+  tiles. The UI manager owns its player names through startup.
+- Engine and game messages own their variable data. The codec borrows
+  fields during export. Nested inputs keep their encoded buffers until
+  encoding finishes. Physics reads fixed fields through checked slices.
+  The transfer copy checks the block capacity before writing.
+- The editor passes text, transformations, tab indices and trigger results
+  through typed arguments. Terrain records own the ordered list of
+  ambient unit classes. The music thread retains its tracks across
+  database teardown and releases old tracks after a transition.
+- Graphics requests retain the registered worker while posting and use
+  atomic acknowledgements. Physics tick completion can no longer wrap
+  the counter when the UI clears the pending ticks. A typed hook replaces
+  the simulation driver's global function address.
+- Area effects and their templates retain stable addresses. Three sites
+  in `area_effect_store.rs` perform lookups and reclamation under the
+  ownership rules of the two tables. Final release runs nested destructors
+  outside the lock. The editor's direct form adapter gained one site.
+
+### Remaining work
+
+`ui15a_direct.rs` has 30 sites. `uit_direct.rs` has 15 sites and produces
+45 diagnostics. The next targets are the live unit and form pointers
+behind these calls, including the status field reached through `mBox`.
+The typed call record only covers the lifetime of the dispatch itself.
+Legacy message handles also still require a live object of the right
+type. The receive path takes a pointer without a byte count, so the new
+field bounds do not establish the length of incoming data.
+
+### Verification of the fifth batch
+
+Two compiler runs agreed on all per-file counts. Neither executable
+reported an unsafe location. Both Linux release profiles built. The
+workspace passed 7,351 tests with eight ignored, strict Clippy,
+formatting, the source ratchet and classification of all 91 callbacks.
+Windows cross-Clippy passed both configurations for `ee_game`, `ee_data`
+and `ee_net` with the Lua link override. Windows runtime behavior was
+not tested.
+
+The codec tests round-tripped all 28 engine layouts, including nested
+inputs, plus a game selection message. The legacy symbol inventory
+now checks that the raw physics hook is gone. The editor test checks
+three progress updates followed by an explicit empty update.
+A prior CI failure in the nonblocking TCP test reproduced once in 500
+attempts. The test now waits for a fresh event after a would-block result
+within its original two-second deadline. It passed 3,000 focused repeats.
+
+The editor replay matched 9,358 lines. The live editor returned from a
+test game, then saved and reopened a two-scenario campaign. Three extra
+focused play-to-editor runs passed. The iced tour completed 70 milestones,
+26 forms and 90 clicks. Seed 2 matched 106 simulation and three effects
+digests. Four streams have no reference.
+
+Compared with Batch 4, 15 of 26 live editor frames and 33 of 70 iced
+frames matched byte for byte. In 19 more iced frames the largest channel
+difference was one. The remaining differences include HUD and map
+content, two editor tab highlights and a small region near the top left
+in menu captures. These live comparisons do not establish pixel parity.
+
+The first LAN joiner exited with SIGSEGV after the HUD appeared and
+before its game log opened. The host had entered the match. The same
+Linux test executable then passed three standalone 60-second matches
+and four shorter launch checks. Four runs used GDB and three ran
+directly. The shorter checks used the original 1280×1024 virtual display.
+A full rerun of the gameplay tour, AI match and LAN gate also passed.
+The host reached physics tick 2,651 and the joiner reached 2,660.
+No repeat produced a crash backtrace. The cause remains open.
+
 ## Fourth burndown checkpoint
 
 At `3a7a16425`, Linux reports **781 distinct unsafe locations in 177 files**.
