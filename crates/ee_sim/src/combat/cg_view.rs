@@ -69,8 +69,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
         })?,
         EE_UNITS_CG_RETARGET_GATE => {
             use crate::combat::goal_dispatch::EE_COMBAT_GOAL_RETARGET_GATE;
-            let none = std::ptr::null_mut();
-            crate::units::goal_obj::ee_units_goal_call(EE_COMBAT_GOAL_RETARGET_GATE, p(a).cast(), 0, 0, none);
+            crate::units::goal_obj::invoke(a, EE_COMBAT_GOAL_RETARGET_GATE, (0, 0));
             0
         }
         // units round 20 (fork C): the owner's kind tag; EEGetAttackFrameSet over the records

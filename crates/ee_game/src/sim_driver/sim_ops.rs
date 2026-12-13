@@ -214,8 +214,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4]) -> Option<i64> {
         O::DmWorldFirstUnit => crate::gamecpp::app_direct::world_first_unit(rec::g_world()) as i64,
         O::DmActiveUnitId => unit_id(crate::rts::units::ee_rts_unit_resolve(a[0] as u32) as usize),
         O::DmGoalOos => {
-            let goal = p as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
-            let r = ee_sim::units::goal_obj::ee_units_goal_call(GOAL_CHECKSUM, goal, 0, 0, std::ptr::null_mut());
+            let r = ee_sim::units::goal_obj::invoke(p as u64, GOAL_CHECKSUM, (0, 0));
             i64::from(r as i32 as u32)
         }
         O::DmCalOos => i64::from(gc::calamity_objects::ee_gamecpp_calamity_checksum(cpp) as u32),

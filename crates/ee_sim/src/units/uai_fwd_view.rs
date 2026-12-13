@@ -40,10 +40,6 @@ fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn ptr_const<T>(h: u64) -> *const T {
-    std::ptr::with_exposed_provenance(h as usize)
-}
-
 /// `mUnitClass`
 pub(crate) fn class_of(unit: u64) -> u64 {
     crate::units::rec::unit_class_handle(unit)
@@ -544,7 +540,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         EE_UNITS_UPD_X_ATTACK_TARGET => crate::combat::goal_attack::ee_combat_attack_of(a as u64).target as i64,
         EE_UNITS_UPD_X_SET_ATTACK_TARGET => {
             let op = crate::combat::goal_dispatch::EE_COMBAT_GOAL_SET_TARGET;
-            crate::units::goal_obj::ee_units_goal_call(op, ptr_const(a as u64), b as u64, 0, null_mut());
+            crate::units::goal_obj::invoke(a as u64, op, (b as u64, 0));
             0
         }
         // `ee_units_uck_sound(class, unit, sound a, &sound_params[0..3])`

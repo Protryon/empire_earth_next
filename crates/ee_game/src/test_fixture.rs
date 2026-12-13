@@ -52,10 +52,8 @@ fn cptr<T>(h: usize) -> *const T {
 /// `EEFixtureHost`. Returns `None` for operations still handled by C++.
 pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
     use ee_sim::units::cu_world::{EE_UNITS_CU_DO_CAN_DELETE, EE_UNITS_CU_DO_FIND_NEAREST_TOWN};
-    use ee_sim::units::goal_obj::ee_units_goal_call;
-    use ee_sim::units::rust_goal::{
-        EE_UNITS_GOAL_GATHER_FIELDS, EE_UNITS_GOAL_PATROL_GROUP, EE_UNITS_GOAL_PATROL_TARGET,
-    };
+    use ee_sim::units::goal_obj;
+    use ee_sim::units::rust_goal::{EE_UNITS_GOAL_PATROL_GROUP, EE_UNITS_GOAL_PATROL_TARGET};
     use ee_sim::units::uc_rest::EE_UNITS_UC_DO_R_DISTANCE_3D;
     use gc::records as rec;
     use EeFixtureOp as Op;
@@ -412,51 +410,10 @@ pub fn fixture_direct(c: &mut EeFixtureCall) -> Option<i64> {
                 ee_sim::units::goal_obj::goal_kind_at(c.h as usize) as i64
             }
         }
-        Op::FxGoalGatherResource => {
-            if c.h == 0 {
-                0
-            } else {
-                {
-                    ee_units_goal_call(
-                        EE_UNITS_GOAL_GATHER_FIELDS,
-                        cptr::<EeUnitsGoalBase>(c.h as usize),
-                        0,
-                        0,
-                        null_mut(),
-                    )
-                }
-            }
-        }
-        Op::FxGoalPatrolTarget => {
-            if c.h == 0 {
-                0
-            } else {
-                {
-                    ee_units_goal_call(
-                        EE_UNITS_GOAL_PATROL_TARGET,
-                        cptr::<EeUnitsGoalBase>(c.h as usize),
-                        0,
-                        0,
-                        null_mut(),
-                    )
-                }
-            }
-        }
-        Op::FxGoalPatrolGroup => {
-            if c.h == 0 {
-                0
-            } else {
-                {
-                    ee_units_goal_call(
-                        EE_UNITS_GOAL_PATROL_GROUP,
-                        cptr::<EeUnitsGoalBase>(c.h as usize),
-                        0,
-                        0,
-                        null_mut(),
-                    )
-                }
-            }
-        }
+        Op::FxGoalGatherResource | Op::FxGoalPatrolTarget | Op::FxGoalPatrolGroup if c.h == 0 => 0,
+        Op::FxGoalGatherResource => goal_obj::gather_units(c.h).0 as i64,
+        Op::FxGoalPatrolTarget => goal_obj::invoke(c.h, EE_UNITS_GOAL_PATROL_TARGET, (0, 0)),
+        Op::FxGoalPatrolGroup => goal_obj::invoke(c.h, EE_UNITS_GOAL_PATROL_GROUP, (0, 0)),
         Op::FxGoalLocationAt => {
             if c.h == 0 {
                 c.f[0] = 0.0;

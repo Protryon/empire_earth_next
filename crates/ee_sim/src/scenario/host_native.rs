@@ -922,12 +922,11 @@ pub fn world(
                     0
                 }
                 EE_SCENARIO_WX_UGOAL_CAN_UNLOAD => {
-                    let can = crate::units::goal_obj::ee_units_goal_call(
+                    let goal = ctx_run.as_deref().expect("effect run").mUnitGoal;
+                    let can = crate::units::goal_obj::invoke(
+                        goal as u64,
                         crate::units::rust_goal::EE_UNITS_GOAL_UNLOAD_CAN_UNLOAD,
-                        ctx_run.as_deref_mut().expect("effect run").mUnitGoal,
-                        0,
-                        0,
-                        std::ptr::null_mut(),
+                        (0, 0),
                     );
                     (can != 0) as i64
                 }
@@ -938,16 +937,7 @@ pub fn world(
                     } else {
                         ctx_run.as_deref_mut().expect("effect run").mGoal
                     };
-                    if !goal.is_null() {
-                        crate::units::goal_obj::ee_units_goal_call(
-                            crate::units::rust_goal::EE_UNITS_GOAL_DESTROY,
-                            goal,
-                            0,
-                            0,
-                            std::ptr::null_mut(),
-                        );
-                        crate::units::goal_obj::ee_units_goal_dealloc(goal);
-                    }
+                    crate::units::goal_obj::delete_goal(goal as u64);
                     0
                 }
                 // the load goal: `EELoadGarrisonGoalCast(complex->GetGoal())` and the transport's
@@ -981,14 +971,8 @@ pub fn world(
                 }
                 EE_SCENARIO_WX_SET_RUN_GOAL_CLONE => {
                     let goal = ctx_run.as_deref_mut().expect("effect run").mGoal;
-                    let clone = crate::units::goal_obj::ee_units_goal_call(
-                        crate::units::rust_goal::EE_UNITS_GOAL_CLONE,
-                        goal,
-                        0,
-                        u64::from(crate::units::goal_obj::goal_b1c(goal as usize as u64)),
-                        std::ptr::null_mut(),
-                    );
-                    crate::units::goals::ee_units_unit_set_goal(complex_of(unit(a[0])), clone as u64, false, 0);
+                    let clone = crate::units::goal_obj::clone_goal(goal as u64);
+                    crate::units::goals::ee_units_unit_set_goal(complex_of(unit(a[0])), clone, false, 0);
                     0
                 }
                 EE_SCENARIO_WORLD_GOAL_VALID => {
@@ -1000,19 +984,17 @@ pub fn world(
                 }
                 EE_SCENARIO_WORLD_GOAL_LOAD_TILE => {
                     let goal = ctx_run.as_deref().expect("effect run").mGoal;
-                    let f = |i| gc::ee_units_goal_field(crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, goal, i);
-                    crate::scenario::world_route::ee_scenario_pack_xy(f(2) as i32, f(3) as i32)
+                    let [x, y] = crate::units::goal_obj::load_unit_tile(goal as u64);
+                    crate::scenario::world_route::ee_scenario_pack_xy(x, y)
                 }
                 // the patrol goal's group: its points, the first unit's player's patrol list
                 EE_SCENARIO_WX_PATROL_ADD_FIRST | EE_SCENARIO_WX_PATROL_ADD | EE_SCENARIO_WX_FIRST_ADD_PATROL => {
                     let s = ctx_run.as_deref_mut().expect("effect run");
                     // the goal's group crosses its integer answer (the id's `to_raw`)
-                    let group = crate::units::goal_obj::ee_units_goal_call(
+                    let group = crate::units::goal_obj::invoke(
+                        s.mGroupGoal as u64,
                         crate::units::rust_goal::EE_UNITS_GOAL_PATROL_GROUP,
-                        s.mGroupGoal,
-                        0,
-                        0,
-                        std::ptr::null_mut(),
+                        (0, 0),
                     ) as u64;
                     let first = go::ee_units_group_unit(s.mGroup, 0) as u64;
                     match op {
@@ -1197,12 +1179,10 @@ pub fn world(
                 EE_SCENARIO_WX_GOAL_ADD_LOAD => {
                     let goal = ctx_run.as_deref_mut().expect("effect run").mGoal;
                     for u in ctx_run.as_deref_mut().expect("effect run").lists().load.clone() {
-                        crate::units::goal_obj::ee_units_goal_call(
+                        crate::units::goal_obj::invoke(
+                            goal as u64,
                             crate::units::rust_goal::EE_UNITS_GOAL_LOAD_ADD_UNIT,
-                            goal,
-                            u,
-                            0,
-                            std::ptr::null_mut(),
+                            (u, 0),
                         );
                     }
                     0

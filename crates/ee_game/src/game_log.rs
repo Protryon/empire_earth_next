@@ -421,16 +421,7 @@ fn player_id(pl: P) -> u32 {
 
 /// A gather goal's resource's type (0: none).
 fn gather_type(goal: P) -> u64 {
-    // SAFETY: a live gather goal (`GetGatherResource()`: its fields' call)
-    let r = {
-        ee_sim::units::goal_obj::call(
-            ee_sim::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS,
-            goal as u64,
-            0,
-            0,
-            std::ptr::null_mut(),
-        )
-    } as P;
+    let r = ee_sim::units::goal_obj::gather_units(goal as u64).0 as P;
     if r == 0 {
         return 0;
     }

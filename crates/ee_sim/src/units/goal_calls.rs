@@ -68,7 +68,13 @@ pub fn ee_units_goal_new_point(kind: u8, arg: bool, op: i32, x: f32, y: f32, z: 
 
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
 pub fn sort_load_units(handles: &mut Vec<u64>) {
-    let id = |u: &u64| crate::units::rec::with_unit(*u, |unit| unit.rts.mUnitID).unwrap_or(0);
+    if handles.len() > 1 {
+        crate::units::rec::with_units(|units| sort_load_units_in(units, handles));
+    }
+}
+
+fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>) {
+    let id = |u: &u64| units.get_by_handle(*u).map_or(0, |unit| unit.rts.mUnitID);
     crate::units::msvc_sort::sort_by(handles, |a, b| id(a) < id(b));
     handles.dedup();
 }
@@ -346,6 +352,21 @@ pub fn ee_units_goal_is_active(goal: *const EeUnitsGoalBase, out: &mut u32) -> b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn load_order_uses_only_the_supplied_arena() {
+        let mut units = crate::world::unit::Units::new();
+        let mut insert = |id| {
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mUnitID = id;
+            units.insert(unit, false).1
+        };
+        let late = insert(99);
+        let early = insert(3);
+        let mut handles = vec![late, early, late, 0, early];
+        sort_load_units_in(&units, &mut handles);
+        assert_eq!(handles, [0, early, late]);
+    }
 
     #[test]
     fn only_an_inactive_gather_goal_reports_idle() {

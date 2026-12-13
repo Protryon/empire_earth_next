@@ -690,21 +690,6 @@ fn queue_add_time(cx: P, i: i64, ms: i32) {
     q.add_time_now(ms);
 }
 
-/// `goal->Clone()`: the kind's clone with the goal's `mB1C`.
-fn goal_clone(goal: u64) -> u64 {
-    let b1c = ee_sim::units::goal_obj::goal_b1c(goal);
-    // SAFETY: a live goal
-    {
-        ee_sim::units::goal_obj::call(
-            ee_sim::units::rust_goal::EE_UNITS_GOAL_CLONE,
-            goal,
-            0,
-            b1c as u64,
-            std::ptr::null_mut(),
-        ) as u64
-    }
-}
-
 /// An unload goal's `GetUnloadTransport()`.
 fn unload_transport(goal: P) -> P {
     ee_sim::units::goal_calls::ee_units_goal_unload_transport(
@@ -1314,7 +1299,11 @@ pub fn msg_unit_act(i: &[i64], a: P, u: P) {
                 0,
             );
             ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal as u64, 0);
-            ee_sim::units::goals::ee_units_unit_queue_goal(u as u64, goal_clone(goal as u64), 1);
+            ee_sim::units::goals::ee_units_unit_queue_goal(
+                u as u64,
+                ee_sim::units::goal_obj::clone_goal(goal as u64),
+                1,
+            );
             queue_add_time(u, 1, 1000);
         }
         EE_NETMSG_ACT_PACK => {

@@ -2,7 +2,7 @@
 //! base goal's fields ([`EeUnitsGoalBase`], `EEUnitGoal`'s members in their order: ee/EEUnitGoal.h asserts the
 //! offsets), its kind's state the kinds' tables by the goal's address (rust_goal.rs and the combat kinds). Rust makes
 //! them ([`goal_new`]: `EEUnitGoal::EEUnitGoal` 0x23c375, the C++ `Make`), copies them (the kinds' Clone through
-//! [`goal_new`]), runs their bodies with the C++ world host registered once ([`ee_units_goal_call`]) and deletes them
+//! [`goal_new`]), runs their bodies with the C++ world host registered once ([`invoke`]) and deletes them
 //! ([`goal_delete`]: the kind's destroy, then the allocation; the C++ `delete` is the same two steps). The goals'
 //! counter (`sGoalCounter`, 0x564480: the next goal's id, saved by the player) is Rust's.
 //!
@@ -481,7 +481,7 @@ fn dispatch_goal(
 }
 
 /// Runs one body of `goal` with the registered host and a default `EeUnitsGoalIo`.
-pub(crate) fn invoke(goal: u64, action: i32, targets: (u64, u64)) -> i64 {
+pub fn invoke(goal: u64, action: i32, targets: (u64, u64)) -> i64 {
     let mut local = EeUnitsGoalIo::default();
     invoke_io(goal, action, targets, &mut local)
 }
@@ -507,24 +507,25 @@ pub(crate) fn delete_goal(goal: u64) {
     dealloc(goal);
 }
 
-fn dispatch_goal_raw(op: i32, goal: u64, targets: (u64, u64), io: *mut EeUnitsGoalIo) -> i64 {
-    let mut local = EeUnitsGoalIo::default();
-    // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-    let io = if io.is_null() {
-        &mut local
-    } else {
-        unsafe { crate::world::unit_arrays::mut_at::<EeUnitsGoalIo>(io as usize) }
-    };
-    dispatch_goal(op, goal, targets, io, EeUnitsGoalContext::default())
+/// Clone a goal with its original construction argument. Release the read
+/// of the base fields before the clone invokes its host.
+pub fn clone_goal(goal: u64) -> u64 {
+    let arg = u64::from(goal_b1c(goal));
+    invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_CLONE, (0, arg)) as u64
 }
 
-/// One body of the goal `goal` with the registered host and no file or text context (0 when no host is
-/// registered).
-///
-/// # Safety
-/// `goal` is a live goal's handle, `io` null or a valid block.
-pub fn call(op: i32, goal: u64, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
-    dispatch_goal_raw(op, goal, (a, b), io)
+/// Resource and storage handles come from the same gather query.
+pub fn gather_units(goal: u64) -> (u64, u64) {
+    let mut io = EeUnitsGoalIo::default();
+    let resource = invoke_io(goal, crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0), &mut io);
+    (resource as u64, io.i[0] as u64)
+}
+
+/// Fetch the moving unit's two tile coordinates in one load-goal query.
+pub(crate) fn load_unit_tile(goal: u64) -> [i32; 2] {
+    let mut io = EeUnitsGoalIo::default();
+    invoke_io(goal, crate::units::rust_goal::EE_UNITS_GOAL_LOAD_FIELDS, (0, 0), &mut io);
+    [io.i[2] as i32, io.i[3] as i32]
 }
 
 /// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host over `context` (a file body's context: the
@@ -576,24 +577,9 @@ pub fn ee_units_goal_counter_set(value: u32) {
     with_goals_mut(|g| g.set_counter(value));
 }
 
-/// Removes a goal object from the arena without its destroy.
-pub fn ee_units_goal_dealloc(goal: *mut EeUnitsGoalBase) {
-    dealloc(goal as usize as u64)
-}
-
 /// Registers the world host the context-free calls use (EEUGRust.cpp's operation callback).
 pub fn ee_units_goal_register_host(op: EeUnitsGoalHostOp) {
     let _ = REGISTERED.set(op);
-}
-
-/// One body (`EE_UNITS_GOAL_*`) of `goal` with the registered host (the goal's accessors and virtuals that write no
-/// file or text): its result.
-///
-/// # Safety
-/// `goal` is a live goal object, `io` null or a valid block.
-pub fn ee_units_goal_call(op: i32, goal: *const EeUnitsGoalBase, a: u64, b: u64, io: *mut EeUnitsGoalIo) -> i64 {
-    // SAFETY: the caller's contract
-    call(op, goal as usize as u64, a, b, io)
 }
 
 #[cfg(test)]

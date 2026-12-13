@@ -10,11 +10,9 @@
 #![allow(clippy::unnecessary_cast)]
 
 use std::ffi::c_void;
-use std::ptr::null_mut;
 
 use crate::units::ag_host::{EE_UNITS_AG_ADD_TIME, EE_UNITS_AG_CAN_GET_TO, EE_UNITS_AG_HAS_ACTION};
 use crate::units::group_host::{EE_UNITS_GROUP_OP_CONTINENT_OF, EE_UNITS_GROUP_OP_UPGRADE_INIT};
-use crate::units::rust_goal;
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::uh_body::*;
 
@@ -212,29 +210,14 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         }
         // `delete goal b` (its destructor's call, then the Rust object freed)
         EE_UNITS_UH_DELETE_GOAL => {
-            if b != 0 {
-                let g = b as usize as *mut crate::units::goal_obj::EeUnitsGoalBase;
-                crate::units::goal_obj::ee_units_goal_call(rust_goal::EE_UNITS_GOAL_DESTROY, g, 0, 0, null_mut());
-                crate::units::goal_obj::ee_units_goal_dealloc(g);
-            }
+            crate::units::goal_obj::delete_goal(b);
             0
         }
         // goal `b`'s `Clone()`
-        EE_UNITS_UH_GOAL_CLONE => {
-            let g = b as usize as *const crate::units::goal_obj::EeUnitsGoalBase;
-            let arg = u64::from(crate::units::goal_obj::goal_b1c(b));
-            crate::units::goal_obj::ee_units_goal_call(rust_goal::EE_UNITS_GOAL_CLONE, g, 0, arg, null_mut())
-        }
+        EE_UNITS_UH_GOAL_CLONE => crate::units::goal_obj::clone_goal(b) as i64,
         // goal `b`'s `GetLoadUnitTile()` into the current call's tile, read by TILE_POINT_X and _Y
         EE_UNITS_UH_LOAD_UNIT_TILE => {
-            let field = |i| {
-                crate::units::goal_calls::ee_units_goal_field(
-                    rust_goal::EE_UNITS_GOAL_LOAD_FIELDS,
-                    b as usize as *const _,
-                    i,
-                )
-            };
-            host.load_tile = [field(2) as i32, field(3) as i32];
+            host.load_tile = crate::units::goal_obj::load_unit_tile(b);
             0
         }
         EE_UNITS_UH_TILE_POINT_X => host.load_tile[0] as i64,
@@ -270,7 +253,7 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
             } else {
                 EE_UNITS_GOAL_GATHER_FIELDS
             };
-            crate::units::goal_obj::ee_units_goal_call(what, b as usize as *const _, 0, 0, std::ptr::null_mut())
+            crate::units::goal_obj::invoke(b, what, (0, 0))
         }
         // units round 21 (fork E): unit `b` blocks unit `a`: wider than a tile and not passable by it
         EE_UNITS_UH_UNIT_BLOCKS => {

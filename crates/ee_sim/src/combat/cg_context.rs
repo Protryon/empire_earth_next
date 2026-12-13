@@ -26,10 +26,6 @@ fn ptr_of<T>(h: u64) -> *const T {
     core::ptr::with_exposed_provenance(h as usize)
 }
 
-fn ptr_mut<T>(h: u64) -> *mut T {
-    core::ptr::with_exposed_provenance_mut(h as usize)
-}
-
 /// `object` read through the world views (a live unit the query was handed).
 fn unit<R>(object: u64, f: impl FnOnce(&crate::World, &UnitView<'_>) -> Option<R>) -> Option<R> {
     read_world(|w| f(w, &UnitView::from_world_handle(w, object)?))
@@ -164,16 +160,8 @@ fn op(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, other: u64, a
         EE_COMBAT_W_NEAR_UNIT => ctx.borrow().near[a[0] as usize],
         EE_COMBAT_W_HELP_CLONE => {
             let attacked_goal = ctx.borrow().attacked_goal;
-            let goal = ptr_mut::<crate::units::goal_obj::EeUnitsGoalBase>(attacked_goal);
-            let what = crate::units::rust_goal::EE_UNITS_GOAL_CLONE;
-            let clone = crate::units::goal_obj::ee_units_goal_call(
-                what,
-                goal,
-                0,
-                u64::from(crate::units::goal_obj::goal_b1c(attacked_goal)),
-                std::ptr::null_mut(),
-            );
-            ctx.borrow_mut().help_goal = clone as u64;
+            let clone = crate::units::goal_obj::clone_goal(attacked_goal);
+            ctx.borrow_mut().help_goal = clone;
             0
         }
         EE_COMBAT_W_HELP_HAS_ACTION => {
@@ -309,8 +297,7 @@ fn weapon_of(k: &ClassView<'_>) -> i32 {
 /// `mHelpGoal->GetStartAction()`
 fn start_action(help_goal: u64) -> i32 {
     let what = crate::units::rust_goal::EE_UNITS_GOAL_START_ACTION;
-    let goal = ptr_mut::<crate::units::goal_obj::EeUnitsGoalBase>(help_goal);
-    crate::units::goal_obj::ee_units_goal_call(what, goal, 0, 0, std::ptr::null_mut()) as i32
+    crate::units::goal_obj::invoke(help_goal, what, (0, 0)) as i32
 }
 
 /// `body` over a new context and host of `unit`, `goal` and `class` (the call's).

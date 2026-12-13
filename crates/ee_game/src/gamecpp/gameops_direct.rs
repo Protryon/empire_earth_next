@@ -921,15 +921,8 @@ mod imp {
 
     /// A gather goal's resource and storage (`GetGatherResource()`, `GetGatherStorage()`).
     pub(crate) fn pw_gather_units(goal: P) -> (P, P) {
-        let base = goal as *const ee_sim::units::goal_obj::EeUnitsGoalBase;
-        let op = ee_sim::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS;
-        // SAFETY: a live gather goal's base
-        {
-            (
-                ee_sim::units::goal_obj::ee_units_goal_call(op, base, 0, 0, std::ptr::null_mut()) as P,
-                ee_sim::units::goal_calls::ee_units_goal_field(op, base, 0) as P,
-            )
-        }
+        let (resource, storage) = ee_sim::units::goal_obj::gather_units(goal as u64);
+        (resource as P, storage as P)
     }
 
     /// `CxSetTransformation`.
