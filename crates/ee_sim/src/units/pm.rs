@@ -1053,9 +1053,8 @@ pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::uni
         tick_seconds: c.t.tick_seconds,
     };
     let id = unit_id(c, u);
-    let p = crate::units::store::with_store(|s| {
-        crate::units::step::with_reads(|reads| crate::units::motion::step_push(s, reads, id, u.obj, &input))
-    });
+    let p =
+        crate::units::step::with_step_store(|s, reads| crate::units::motion::step_push(s, reads, id, u.obj, &input));
     if c.h.noting() {
         let mut words = [
             bits(input.push_x),
@@ -1167,8 +1166,8 @@ pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
     if before != 0.0 {
         let id = unit_id(c, u);
         let step = c.t.tick_seconds;
-        let roll = crate::units::store::with_store(|s| {
-            crate::units::step::with_reads(|reads| crate::units::motion::step_roll(s, reads, id, u.obj, before, step))
+        let roll = crate::units::step::with_step_store(|s, reads| {
+            crate::units::motion::step_roll(s, reads, id, u.obj, before, step)
         });
         wr!(c, u, mRoll, roll);
         if c.h.noting() {

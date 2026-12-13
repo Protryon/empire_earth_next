@@ -146,12 +146,16 @@ pub fn order_reset(ids: &[u32]) {
     with_order(|o| o.reset(ids));
 }
 
-/// TEST ONLY: the deque's `ids` (in its order) against the list (`UpdateOrder::check`: 0 the same, else the
-/// first differing index plus 1) and the number of listed ids with no store record.
-pub fn order_check(ids: &[u32]) -> (u32, u32) {
-    let (result, listed) = with_order(|o| (o.check(ids), o.ids().to_vec()));
-    let unrecorded = with_store(|s| listed.iter().filter(|&&id| s.get(id).is_none()).count()) as u32;
-    (result, unrecorded)
+/// Compare the stepped order and report a new peak count of missing records.
+pub fn order_check(ids: &[u32]) -> (u32, Option<u32>) {
+    crate::world::game_hooks::with_world_mut(|world| {
+        let result = world.update_order.check(ids);
+        let listed = world.update_order.ids().to_vec();
+        world.with_unit_store_ctx(|store, diagnostics| {
+            let missing = listed.iter().filter(|&&id| store.get(id).is_none()).count() as u32;
+            (result, diagnostics.new_peak(missing))
+        })
+    })
 }
 
 /// The number of records.

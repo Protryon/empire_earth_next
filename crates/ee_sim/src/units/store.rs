@@ -1181,7 +1181,7 @@ impl StoreLookup for StoreCtx<'_> {
 
 /// Runs `f` over the world's unit store with disjoint borrows of `goals` and `units`.
 pub fn with_store<R>(f: impl FnOnce(&mut StoreCtx<'_>) -> R) -> R {
-    crate::world::game_hooks::with_world_mut(|w| w.with_unit_store_ctx(f))
+    crate::world::game_hooks::with_world_mut(|w| w.with_unit_store_ctx(|store, _| f(store)))
 }
 
 #[cfg(test)]
