@@ -25,6 +25,16 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(prod['mutable'], 1)
         self.assertEqual(prod['mutex'], 1)
 
+    def test_reviewed_tables_do_not_hide_added_storage(self):
+        sites = rows('', **{'world/game_hooks.rs': """
+            use std::sync::Mutex as Guard;
+            struct Nested { values: Guard<Vec<u32>> }
+            struct GameHooks { callback: fn(&AtomicBool), data: [Nested; 6] }
+            static HOOKS: OnceLock<(GameHooks, bool)> = x;
+        """})
+        self.assertEqual(sites[0]['category'], 'mutable')
+        self.assertEqual(sites[0]['tags'], ['mutex', 'wrapped'])
+
     def test_single_count_per_declaration(self):
         sites = rows("""
             pub(crate) static ONE

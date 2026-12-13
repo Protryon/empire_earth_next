@@ -159,7 +159,7 @@ def module_edges(path, text, code, spans):
 # Reviewed opaque types. Registry roots lead through Branch to atomic Leaf
 # slots in units/registry.rs. The remaining tables store callbacks or data.
 INDIRECT = {
-    # Count indirect access until the weak AI session bridge is retired.
+    # Historical layouts must also count when comparing against earlier commits.
     ('world/game_hooks.rs', 'Registration'): 'mutex',
     ('world/game_hooks.rs', 'FallbackWorld'): 'cell',
     ('units/ffi.rs', 'Registry'): 'atomic',
@@ -226,6 +226,26 @@ def aliases_in(code):
             aliases[alias].add(name)
     for m in re.finditer(r'\btype\s+(\w+)\s*(?:<[^;{}=]*>)?\s*=', code):
         aliases[m[1]].update(storage_words(code[m.end():end_of(code, m.end())]))
+    # Follow local fields even for previously reviewed tables. A newly added
+    # lock in a nested payload must not inherit an immutable classification.
+    fields = defaultdict(set)
+    for m in re.finditer(r'\bstruct\s+(\w+)\s*(?:<[^;{}]*?>\s*)?[{(]', code):
+        start = m.end() - 1
+        body = code[start + 1:end_of(code, start, '') - 1]
+        fields[m[1]].update(storage_words(re.sub(r'\b\w+\s*:(?!:)', '', body)))
+    for name in fields:
+        seen = set()
+        pending = fields[name].copy()
+        while pending:
+            word = pending.pop()
+            if word in seen:
+                continue
+            seen.add(word)
+            pending.update(fields.get(word, ()))
+            pending.update(aliases.get(word, ()))
+        for word in seen:
+            if any(re.fullmatch(pattern, word) for pattern in MUTABLE.values()):
+                aliases[name].add(word)
     return aliases
 
 
@@ -236,6 +256,7 @@ def classify(path, ty, mutable, local, aliases):
     if local:
         tags.append('thread_local')
     words = storage_words(ty)
+    original = words.copy()
     seen = set()
     while more := (words & aliases.keys()) - seen:
         seen.update(more)
@@ -246,7 +267,7 @@ def classify(path, ty, mutable, local, aliases):
         if any(re.fullmatch(pattern, word) for word in words):
             tags.append(kind)
     for (file, name), kind in INDIRECT.items():
-        if path.endswith('/' + file) and name in words:
+        if path.endswith('/' + file) and name in (original | words):
             tags.extend([kind, 'reviewed'])
     if tags:
         if words & {'Once', 'OnceLock', 'OnceCell', 'LazyLock'}:

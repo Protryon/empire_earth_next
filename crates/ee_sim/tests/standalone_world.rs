@@ -56,3 +56,17 @@ fn optional_probe_propagates_nested_access_errors() {
     assert!(result.is_err());
     assert_eq!(game_hooks::try_with_world(World::tick_count), Some(0));
 }
+
+#[test]
+fn recording_access_is_independent_of_a_state_borrow() {
+    use std::sync::Arc;
+    let owner = WorldAccess::new(World::new());
+    let other = WorldAccess::new(World::new());
+    let recording = owner.recording();
+    assert!(!Arc::ptr_eq(&recording, &other.recording()));
+    owner.update(|world| {
+        assert!(Arc::ptr_eq(&recording, &owner.recording()));
+        world.clear();
+    });
+    assert!(Arc::ptr_eq(&recording, &owner.recording()));
+}

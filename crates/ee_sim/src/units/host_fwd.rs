@@ -963,7 +963,7 @@ pub(in crate::units) fn cu(
         }
         // mGoalQueues[0].Insert(1, goal a)
         crate::units::waypoints::EE_UNITS_WP_INSERT_GOAL => {
-            crate::units::goals::with_queue(unit, 0, |q| q.add_goal(1, a));
+            crate::units::goals::add_goal(unit, 0, 1, a);
             0
         }
         // the waypoints (waypoints.rs)
