@@ -351,7 +351,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
-        EE_UNITS_UC_R_ORBITAL_COUNT => ulong(u()?.complex_fields().mNumOrbitals),
         EE_UNITS_UC_R_RTS_TILE_OF => o()?.tile().map_or(0, |k| k.handle() as i64),
         EE_UNITS_UC_R_TABLE_GET | EE_UNITS_UC_CLASS_AT => {
             ClassView::by_index(t, b as usize).map_or(0, |k| k.handle() as i64)

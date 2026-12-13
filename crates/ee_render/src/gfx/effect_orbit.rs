@@ -44,9 +44,7 @@ pub struct EeGfxAnimation {
 
 /// `kErrorOK`.
 const OK: i32 = 0;
-/// pi and two pi as `EEOrbital::Update` wraps the angle.
-const PI: f32 = 3.1415927;
-const TWO_PI: f32 = 6.2831855;
+use ee_base::math::um::{advance_orbital, TWO_PI};
 
 /// One orbiting part (`EEOrbital`): its model, its speed (radians a second) and its angle.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,14 +57,7 @@ pub struct EeGfxOrbital {
 impl EeGfxOrbital {
     /// `EEOrbital::Update`: the angle advanced by the speed over the tick, wrapped to -pi..pi.
     pub fn update(&mut self, tick_seconds: f32) {
-        let mut angle = tick_seconds * self.speed + self.angle;
-        while angle < -PI {
-            angle += TWO_PI;
-        }
-        while angle > PI {
-            angle -= TWO_PI;
-        }
-        self.angle = angle;
+        self.angle = advance_orbital(self.angle, self.speed, tick_seconds);
     }
 }
 
@@ -640,13 +631,6 @@ pub fn orbital_speed(name: &[u8]) -> f32 {
     let magnitude = if degrees < 0.0 { -degrees } else { degrees };
     let degrees = if prefix == ORBITAL_CW { -magnitude } else { magnitude };
     degrees * 0.017453292
-}
-
-/// `EEOrbital::Update` (0x208e28): `*angle` advanced by `speed` over the tick, wrapped to -pi..pi.
-pub fn ee_gfx_orbital_update(angle: &mut f32, speed: f32, tick_seconds: f32) {
-    let mut o = EeGfxOrbital { model: EeGfxModel::NULL, speed, angle: *angle };
-    o.update(tick_seconds);
-    *angle = o.angle;
 }
 
 #[cfg(test)]

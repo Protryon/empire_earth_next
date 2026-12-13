@@ -83,10 +83,6 @@ pub const EE_UNITS_UC_R_UNLOAD_INDICATOR: i32 = 3131;
 pub const EE_UNITS_UC_R_BASE_LOAD_MEDIA: i32 = 3132;
 /// `class->BaseUnloadMedia(player a)`
 pub const EE_UNITS_UC_R_BASE_UNLOAD_MEDIA: i32 = 3133;
-/// `unit->mNumOrbitals`
-pub const EE_UNITS_UC_R_ORBITAL_COUNT: i32 = 3134;
-/// `unit->mOrbitals[b]->Update()`
-pub const EE_UNITS_UC_R_ORBITAL_UPDATE: i32 = 3135;
 /// unit `a`'s `mTile`
 pub const EE_UNITS_UC_R_RTS_TILE_OF: i32 = 3136;
 /// RTS tile `a`'s `mUnits = AddUnit(unit b, mUnits)`
@@ -432,10 +428,8 @@ pub fn sound<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, so
 /// `EEComplexUnit::UpdateOrbitals()`: each orbital's update.
 pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
     let mut s = S { h, class: 0, unit };
-    let count = s.s(EE_UNITS_UC_R_ORBITAL_COUNT) as u32;
-    for i in 0..count {
-        s.b(EE_UNITS_UC_R_ORBITAL_UPDATE, i64::from(i));
-    }
+    let tick_seconds = s.float(crate::units::uc_anim::EE_UNITS_UC_TICK_SECONDS, 0, 0);
+    s.h.edit_unit(unit, UnitEdit::AdvanceOrbitals(tick_seconds));
 }
 
 /// `BasicPriestLoadMedia(player)` (`load`) / `BasicPriestUnloadMedia(player)`: the conversion indicator, then the

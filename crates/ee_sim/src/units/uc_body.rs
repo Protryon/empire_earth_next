@@ -293,6 +293,7 @@ pub enum UnitEdit {
     CopyTransform(u64),
     Position(f32, f32, Option<f32>),
     KeepMapPosition,
+    AdvanceOrbitals(f32),
     ModelFrame(u32),
     ModelScale(f32),
     Color(ee_base::math::types::GeColor),
@@ -357,6 +358,11 @@ impl UnitEdit {
         let u = world.units_mut().get_mut(id)?;
         let c = &mut u.complex;
         match self {
+            Self::AdvanceOrbitals(tick_seconds) => {
+                for orb in c.mOrbitals.iter_mut().take(c.mNumOrbitals as usize) {
+                    orb.angle = ee_base::math::um::advance_orbital(orb.angle, orb.speed, tick_seconds);
+                }
+            }
             Self::ResourceFrom(class) => {
                 let fields = &world.unit_classes().by_handle(class)?.fields;
                 let (kind, amount) = (fields.mResourceType as u32, fields.mResourceAmount);
