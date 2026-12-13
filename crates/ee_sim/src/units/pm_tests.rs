@@ -824,3 +824,51 @@ fn collision_walk_keeps_its_snapshot_when_a_gate_clears_the_list() {
     assert!(w.u(source).contacts.is_empty());
     assert_eq!(w.gate_walk.unwrap().1, [b, a, b]);
 }
+
+#[test]
+fn collision_motion_samples_live_fields_and_does_not_cache_contacts() {
+    let mut world = crate::World::new();
+    let mut unit = crate::world::Unit::new(true);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mIsMelee = true;
+    let mut stats = crate::world::UnitClassUpgrade::new(None);
+    stats.fields.mMaxVelocity = 3.;
+    unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
+    unit.complex.mCollisionRadius = 0.75;
+    unit.complex.mVelocity = 1.5;
+    unit.physical_model.location.m[0][3] = 5.;
+    let a = CollisionMotion::from_unit(&world, &unit, Some(&class));
+    unit.complex.mVelocity = 0.;
+    unit.complex.mCollisionState = 2;
+    let b = CollisionMotion::from_unit(&world, &unit, None);
+    assert_eq!((a.location.x(), a.radius, a.velocity, a.max_velocity), (5., 0.75, 1.5, 3.));
+    assert!(a.melee && !b.melee);
+    assert_eq!((b.velocity, b.state), (0., 2));
+}
+
+#[test]
+fn push_axes_are_mutated_together_and_unchanged_zero_keeps_its_sign() {
+    let mut w = World::new();
+    let obj = w.add(ident(), 0.5);
+    let u = w.view_of(obj);
+    w.u(obj).cx.mPushVelocityX = 3.;
+    w.u(obj).cx.mPushVelocityY = -4.;
+    add_push(&mut w.ctx(), u, -2., 1.);
+    assert_eq!((w.u(obj).cx.mPushVelocityX, w.u(obj).cx.mPushVelocityY), (1., -3.));
+    w.u(obj).cx.mPushVelocityX = -0.;
+    clear_push(&mut w.ctx(), u);
+    assert_eq!(w.u(obj).cx.mPushVelocityX.to_bits(), (-0.0f32).to_bits());
+    assert_eq!(w.u(obj).cx.mPushVelocityY, 0.);
+}
+
+#[test]
+fn collision_rest_threshold_is_strict_for_mobile_units() {
+    let mut cx = EeUnitsComplexUnitFields::default();
+    cx.mPushVelocityX = -TURN_EPSILON;
+    assert!(!linear_rest(&cx, 1.));
+    assert!(linear_rest(&cx, 0.));
+    cx.mPushVelocityX *= 0.5;
+    assert!(linear_rest(&cx, 1.));
+    cx.mVelocity = 0.5;
+    assert!(!linear_rest(&cx, 0.));
+}

@@ -643,6 +643,25 @@ impl PmHost for Game {
             run_take_hit((other, obj), amount as i64, player, 1);
         }
     }
+    fn collision_motion(&mut self, obj: u64) -> crate::units::pm::CollisionMotion {
+        with_unit_and_class(obj, crate::units::pm::CollisionMotion::from_unit).unwrap_or_default()
+    }
+    fn collision_at_rest(&mut self, obj: u64) -> bool {
+        with_unit_and_class(obj, |w, u, class| {
+            let cx = &u.complex;
+            crate::units::pm::linear_rest(cx, class.map_or(0., |c| c.fields.mMaxVelocity))
+                && cx.mAngularVelocity.yaw == 0.
+                && !(class.is_some_and(|c| c.fields.mIsMelee)
+                    && cx.mGoalState.is_some_and(|id| {
+                        crate::units::goal_obj::goal_kind_at_in(w, id.to_raw() as usize)
+                            == crate::units::pm::GOAL_ATTACK_UNIT
+                    }))
+        })
+        .unwrap_or(true)
+    }
+    fn idle_shuffle(&mut self, obj: u64) -> bool {
+        with_unit(obj, |u| u.command_type() == crate::units::pm::ACTION_IDLE && u.complex_fields().mAnimation == 0xd)
+    }
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64> {
         read_unit(obj, |u| u.contacts().to_vec()).unwrap_or_default()
     }
