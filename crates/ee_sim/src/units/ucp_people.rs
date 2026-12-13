@@ -303,7 +303,7 @@ pub fn play_unit_effect<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, te
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
 pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    let mut timer = s.s(EE_UNITS_UCP_WORK_TIMER) as i32;
+    let timer = s.s(EE_UNITS_UCP_WORK_TIMER) as i32;
     let mut step: i32 = 0;
     if timer > 0 {
         step = s.s(EE_UNITS_UC_TICK_MS) as i32;
@@ -313,15 +313,15 @@ pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         step = timer.wrapping_sub(step);
         s.b(EE_UNITS_UCP_SET_WORK_TIMER, if step > 0 { step as i64 } else { 0 });
     }
-    if s.s(EE_UNITS_UCP_WORK_TIMER) == 0 {
+    if timer == 0 || (timer > 0 && step <= 0) {
         let action = s.s(EE_UNITS_UC_COMMAND_KIND);
         if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
             if s.s(EE_UNITS_UC_GOAL_STATE_SELF) != 0 {
                 s.s(EE_UNITS_UCP_GOAL_WORK);
             }
-            timer = s.s(EE_UNITS_UCP_WORK_TIMER) as i32;
-            if timer > 0 {
-                let work = s.s(EE_UNITS_UCP_WORK_TIMER) as i32;
+            // Goal work may have restarted the timer.
+            let work = s.s(EE_UNITS_UCP_WORK_TIMER) as i32;
+            if work > 0 {
                 let value = if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 };
                 s.b(EE_UNITS_UCP_SET_WORK_TIMER, value as i64);
             }

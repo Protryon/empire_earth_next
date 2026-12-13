@@ -34,7 +34,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
 #[test]
 fn the_work_timer_counts_down_and_a_due_gather_is_worked() {
     let mut h = Mock::default()
-        .sequence(EE_UNITS_UCP_WORK_TIMER, &[50, 0, 300, 300])
+        .sequence(EE_UNITS_UCP_WORK_TIMER, &[50, 300])
         .answer(EE_UNITS_UC_TICK_MS, 100)
         .answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE)
         .answer(EE_UNITS_UC_GOAL_STATE_SELF, 9)
