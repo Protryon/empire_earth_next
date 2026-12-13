@@ -2,6 +2,53 @@
 
 See the [ee_game unsafe inventory after iced Phase 3](ee-game-unsafe.md) for the Linux compiler counts and file breakdown.
 
+## Checkpoint 21
+
+The Linux compiler inventory for `34c71a95e` counts distinct primary
+source locations. Repeated reports for one location count once. The
+cross-platform source census counts textual occurrences separately.
+
+| Crate | Locations at 4a3d90287 | Locations now | Files now | Compiler reports | Textual occurrences |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ee_base | 115 | 90 | 24 | 90 | 179 |
+| ee_sim | 50 | 46 | 30 | 91 | 57 |
+| ee_game | 53 | 51 | 34 | 51 | 65 |
+
+The [base and simulation inventory](ee-base-sim-unsafe-by-file.csv)
+uses batch 14 as its preceding column. Two simulation locations in
+`app/player_capture.rs` and `astar/pm.rs` had already gone by checkpoint 20.
+
+- String records own their narrow and wide buffers. Unit classes own their
+  name records and retain the original bytes alongside the UTF-8 text.
+  String conversion and comparison accept bounded inputs.
+- Memory files own their backing state. A guard lends a chunk payload to a
+  file and returns it before close, including during unwinding.
+- Counted object constructors register a typed destructor once per kind.
+  This removed two mutable pointer tables, function-pointer conversions
+  and three Rust-only C callbacks in the renderer.
+- Unit views read typed boolean fields. Save decoding converts any nonzero
+  flag byte to true before it reaches the view.
+- The [game inventory](ee-game-unsafe.md) covers the shared native calls.
+  The [World inventory](sim-globals.md) tracks indirect access separately.
+
+### Checkpoint 21 verification
+
+Linux ran 7,673 tests with eight ignored at `77158209c`. Strict Clippy,
+formatting, both release builds, the unsafe and globals checks and the
+foreign callback inventory passed. Windows cross-Clippy passed all eight
+crates in both configurations with the existing Lua override.
+
+The live tour, AI match, LAN, editor, campaign reopen and 70 UI milestones
+across 26 forms passed. The editor matched all 9,358 reference lines.
+The seed 2 simulation and effects recordings matched checkpoint 20 byte
+for byte. All 106 simulation and three effects references matched. Four
+additional simulation streams have no reference.
+
+The live runs used `ebe5c6c6b`. Subsequent changes removed an unused
+helper and corrected a test fixture that wrote the byte 2 directly into a
+Rust boolean. The fixture now passes the noncanonical byte through the
+actual save loader. The original view digest and assertions still pass.
+
 ## Base and simulation cleanup after Batch 12
 
 From Batch 12 (`cf1d66929`) to Batch 14 (`ff711b156`), the default Linux

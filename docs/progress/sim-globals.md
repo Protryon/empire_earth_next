@@ -16,6 +16,7 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | 18 at 88feacf38 | 3 | 1 | 2 | 0 | 0 | 26 | 1,610 |
 | 19 at d92823f75 | 0 | 0 | 0 | 0 | 0 | 27 | 1,610 |
 | 20 at e48b1b92e | 0 | 0 | 0 | 0 | 0 | 1 | 1,610 |
+| 21 at 34c71a95e | 0 | 0 | 0 | 0 | 0 | 1 | 1,532 |
 
 Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
@@ -54,6 +55,19 @@ The zero count applies to mutable global storage in the simulation crate. For ex
 Linux passed 7,655 workspace tests with eight ignored, plus the four standalone tests without the fixture feature. Both release builds, strict Linux Clippy and Windows cross-Clippy in both configurations passed. The live tour, AI, LAN, editor, campaign reopen and all 70 UI milestones passed. Editor output matched 9,358 lines. The seed 2 simulation and effects recordings matched checkpoint 16 byte for byte. All 106 simulation and three effects reference digests matched, with four additional simulation digests lacking references.
 
 The renderer and GX tests now share one test-only GPU guard through device teardown. A previous native Linux job crashed during concurrent initialization. The cause remains unconfirmed. Three additional eight-thread runs of all 919 renderer tests passed locally.
+
+## Checkpoint 21
+
+Simulation access fell by 78 sites across unit initialization, host dispatch,
+players and AI. The remaining 1,532 comprise 322 direct hooks, 289 token
+lookups and 921 wrapper calls. These are source counts. One lookup in a
+loop can run many times. The game has 222 sites and the renderer has 12.
+
+Unit lookups inside an existing World borrow now use the supplied arena.
+The path manager detaches cancelled searches before calling the release
+handler. It defers recycling an active machine until its callback finishes.
+Regression tests cover the next queued unit surviving same-unit cancellation
+and the machine being released only once.
 
 ## Standalone world access
 

@@ -1,5 +1,22 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Checkpoint 21
+
+At `34c71a95e`, the default Linux library had 51 distinct unsafe locations
+in 34 files, down from 53 in 36 files. The [per-file inventory](ee-game-unsafe-by-file.csv)
+preserves the prior counts. Both binary targets had zero diagnostic sites.
+
+The screens and WON glue shared five native call sites between them. The
+new `native_runtime` module owns the three remaining calls to `srand`,
+`rand` and `setlocale`. The duplicate seed and draw calls are gone. Screens
+have zero unsafe locations. The CRT still controls the per-thread Windows
+random stream and the process-wide Linux stream. A subprocess test checks
+the pinned seed and native sequence without changing the parent process.
+
+Indirect World accesses dropped from 224 at checkpoint 20 to 222. Cargo
+unloading now checks the carrier and its cargo in the same arena and
+rejects a missing complex unit even if an empty slot would otherwise match.
+
 ## Thirteenth burndown checkpoint
 
 At `af014630e`, Linux reported **53 distinct unsafe locations in 36 files**.
