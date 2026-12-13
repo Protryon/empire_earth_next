@@ -78,17 +78,18 @@ pub trait UnitsCpp: UnitsCppShims {
     }
     /// Resolves a transitional unit handle to its typed [`ee_sim::ids::UnitId`].
     fn unit_id_of(&self, unit: usize) -> Option<ee_sim::ids::UnitId> {
-        if unit == 0 {
-            return None;
-        }
-        ee_sim::world::game_hooks::with_world(|w| w.units().id_of_handle(unit as u64))
+        crate::gamecpp::records::arena_unit_id(unit as u64)
     }
-    /// Resolves an `Option<UnitId>` to its transitional unit handle (`0` when `None` or absent).
+    /// Resolves an optional unit ID to its transitional handle (0 when absent).
     fn unit_handle_of(&self, id: Option<ee_sim::ids::UnitId>) -> usize {
-        let Some(id) = id else {
+        crate::gamecpp::records::unit_handle_opt(id)
+    }
+    /// A bucket is a bounded run in the owner's linked list, not a registry lookup.
+    fn find_bucket_unit(&mut self, bucket: EeRtsUnitBucket, wanted: u32) -> usize {
+        if bucket.count == 0 {
             return 0;
-        };
-        ee_sim::world::game_hooks::with_world(|w| w.units().handle_of(id).unwrap_or(0) as usize)
+        }
+        crate::gamecpp::records::with_units(|units| find_bucket_unit(units, bucket, wanted))
     }
     /// Reads the unit's owned tile-chain link (`Unit::tile_node`).
     fn unit_tile_link(&mut self, unit: usize) -> Option<RtsUnitLink> {
@@ -683,16 +684,24 @@ pub fn pending_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, index
     0
 }
 
-/// `RTSPlayer::GetUnit`: by id through its bucket's chain.
-pub fn player_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, id: u32) -> usize {
-    let (count, mut unit) = with_bucket_mut(c, player, id as usize, |b| (b.count, b.first));
-    for _ in 0..count {
-        if c.with_unit_fields(unit, |f| f.mUnitID) == id {
-            return unit;
+/// Resolve the head once, then follow generational links with no additional
+/// world accesses. The following bucket can be linked directly to this one.
+fn find_bucket_unit(units: &ee_sim::world::unit::Units, bucket: EeRtsUnitBucket, wanted: u32) -> usize {
+    let mut current = units.get_by_handle(bucket.first as u64);
+    for _ in 0..bucket.count {
+        let Some(unit) = current else { break };
+        if unit.rts.mUnitID == wanted {
+            return unit.as_handle() as usize;
         }
-        unit = next_unit(c, unit);
+        current = unit.rts.mNext.and_then(|id| units.get(id));
     }
     0
+}
+
+/// `RTSPlayer::GetUnit`: by id through its bucket's chain.
+pub fn player_unit<C: UnitsCpp + PlayerRecords>(c: &mut C, player: usize, id: u32) -> usize {
+    let bucket = with_bucket_mut(c, player, id as usize, |b| *b);
+    c.find_bucket_unit(bucket, id)
 }
 
 /// `RTSPlayer::KillUnit`: queued for deletion once (or again when forced).
@@ -1074,6 +1083,16 @@ mod tests {
         fn with_unit_fields_mut<R>(&mut self, unit: usize, f: impl FnOnce(&mut EeUnitsRtsUnitFields) -> R) -> R {
             f(self.fields.get_mut(&unit).unwrap())
         }
+        fn find_bucket_unit(&mut self, bucket: EeRtsUnitBucket, wanted: u32) -> usize {
+            let mut unit = bucket.first;
+            for _ in 0..bucket.count {
+                if self.fields[&unit].mUnitID == wanted {
+                    return unit;
+                }
+                unit = next_unit(self, unit);
+            }
+            0
+        }
         fn unit_id_of(&self, unit: usize) -> Option<ee_sim::ids::UnitId> {
             (unit != 0).then(|| ee_sim::ids::UnitId::from_parts(unit as u32, 1))
         }
@@ -1182,6 +1201,24 @@ mod tests {
             }
             0
         }
+    }
+
+    #[test]
+    fn arena_bucket_stops_at_count_and_stale_next_id() {
+        use ee_sim::world::unit::{Unit, Units};
+        let mut units = Units::new();
+        let (first_id, first) = units.insert(Box::new(Unit::new(true)), false);
+        let (second_id, second) = units.insert(Box::new(Unit::new(true)), false);
+        let head = units.get_mut(first_id).unwrap();
+        head.rts.mNext = Some(second_id);
+        head.rts.mUnitID = 7;
+        units.get_mut(second_id).unwrap().rts.mUnitID = 135;
+        assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 1 }, 135), 0);
+        assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 2 }, 135), second as usize);
+        units.remove(second_id).unwrap();
+        let (replacement, _) = units.insert(Box::new(Unit::new(true)), false);
+        units.get_mut(replacement).unwrap().rts.mUnitID = 135;
+        assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 2 }, 135), 0);
     }
 
     #[test]

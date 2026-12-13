@@ -779,21 +779,15 @@ pub fn ee_gamecpp_fx_goal_unit_location(_: *mut c_void, unit: u32, on_tile: bool
 
 /// A placed target's outer part; a land building's: the goal's point on its centre's tile corner.
 pub fn ee_gamecpp_fx_goal_target(_: *mut c_void, target: *mut c_void, to: *mut Ge3DPoint) -> *mut c_void {
-    let (t, class) = with_units(|units| {
-        let mut cur = target as P;
-        let uid = unit_id_in(units, cur as u64).expect("live target");
-        let u = units.get(uid).expect("live target");
-        let out_id = if u.rts.mTileNode.is_some() {
-            let (outer, oid) = outer_part_with_id_in(units, uid, cur);
-            cur = outer;
-            oid
-        } else {
-            uid
-        };
-        let cid = units.get(out_id).expect("live target").unit.mUnitClass;
-        (cur, cid)
-    });
-    let class = crate::gamecpp::records::class_handle(class);
+    let (t, class) = super::records::read_unit(super::records::UnitKey::Handle(target as P), |world, u| {
+        let units = world.units();
+        let uid = unit_id_in(units, target as u64)?;
+        let (outer, id) =
+            if u.rts.mTileNode.is_some() { outer_part_with_id_in(units, uid, target as P) } else { (target as P, uid) };
+        let class = units.get(id)?.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle() as P);
+        Some((outer, class))
+    })
+    .expect("live effect target");
     if crate::gamecpp::gameops_direct::uc_is_land_building(class, &[], &[]) != 0 {
         let on_tile = crate::gamecpp::gameops_direct::un_tile_node(t, &[], &[]) as usize != 0;
         let at = on_tile.then(|| cx_location(unit_complex(t)));

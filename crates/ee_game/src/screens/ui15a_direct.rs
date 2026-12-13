@@ -785,10 +785,7 @@ pub(crate) fn sh_editor_selected(index: u32) -> usize {
 }
 
 pub(crate) fn sh_tr_from_unit(unit: usize) {
-    let loc = r::with_units(|units| {
-        let cid = units.get_by_handle(unit as u64).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
-        units.get(cid).expect("live complex unit").physical_model.location
-    });
+    let loc = r::complex_location(unit);
     *PLACEMENT.lock().unwrap_or_else(|e| e.into_inner()) = loc;
 }
 
@@ -989,10 +986,7 @@ pub(crate) fn cur_t_place(
     aim: crate::screens::game_cpp::EeScreensShimF32Out,
 ) {
     let target = ctx.target as u64;
-    let loc = r::with_units(|units| {
-        let cid = units.get_by_handle(target).and_then(|u| u.unit.mComplexUnit).expect("live complex unit");
-        units.get(cid).expect("live complex unit").physical_model.location
-    });
+    let loc = r::complex_location(target as usize);
     let p = loc.apply_point(Ge3DPoint { x, y, z });
     *aim.0 = [p.x, p.y, p.z];
 }

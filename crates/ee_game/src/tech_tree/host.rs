@@ -12,11 +12,11 @@ use ee_sim::ids::TechNodeId;
 use ee_sim::tech::ffi::ee_tech_sum_costs;
 use ee_sim::tech::node_media::{EE_TECH_HOST_MEDIA, EE_TECH_HOST_MEDIA_EFFECT};
 use ee_sim::tech::nodes::{
-    EeTechHostIo, EeTechNodeDataFields, EeTechNodeFields, EE_TECH_HOST_ASSERT, EE_TECH_HOST_CLASS_TYPE,
-    EE_TECH_HOST_EFFECT, EE_TECH_HOST_EFFECT_COUNT, EE_TECH_HOST_EPOCH, EE_TECH_HOST_EPOCHS,
-    EE_TECH_HOST_EVENTS_ENABLED, EE_TECH_HOST_IS_LOCAL, EE_TECH_HOST_NEEDS_UNIT_MEDIA, EE_TECH_HOST_NODE,
-    EE_TECH_HOST_ON_RESEARCHED, EE_TECH_HOST_SHOW_EPOCH_NAME, EE_TECH_HOST_STATISTIC, EE_TECH_HOST_TRIGGER,
-    EE_TECH_HOST_UNLOAD_UNIT_MEDIA, EE_TECH_HOST_UPDATE_INTERFACE,
+    EeTechHostIo, EeTechNodeDataFields, EE_TECH_HOST_ASSERT, EE_TECH_HOST_CLASS_TYPE, EE_TECH_HOST_EFFECT,
+    EE_TECH_HOST_EFFECT_COUNT, EE_TECH_HOST_EPOCH, EE_TECH_HOST_EPOCHS, EE_TECH_HOST_EVENTS_ENABLED,
+    EE_TECH_HOST_IS_LOCAL, EE_TECH_HOST_NEEDS_UNIT_MEDIA, EE_TECH_HOST_NODE, EE_TECH_HOST_ON_RESEARCHED,
+    EE_TECH_HOST_SHOW_EPOCH_NAME, EE_TECH_HOST_STATISTIC, EE_TECH_HOST_TRIGGER, EE_TECH_HOST_UNLOAD_UNIT_MEDIA,
+    EE_TECH_HOST_UPDATE_INTERFACE,
 };
 use ee_sim::tech::nodes_capture::{EE_TECH_HOST_PLAYER_INDEX, EE_TECH_HOST_UNIT_ID};
 use ee_sim::tech::tech_ids::{ee_tech_clear_node_epochs, ee_tech_set_epoch_count};
@@ -43,10 +43,6 @@ use ee_sim::tech::store;
 const TK_OK: i64 = 0;
 /// The statistics series OnResearched resets (EEPlayer::mSavedGroups' 0x13).
 const TK_STAT_EPOCHS: i64 = 0x13;
-
-fn node_fields(node: TechNodeId) -> EeTechNodeFields {
-    ob::nf(node)
-}
 
 fn node_data(node: TechNodeId) -> EeTechNodeDataFields {
     ob::nd(node)
@@ -349,16 +345,18 @@ struct TreeSumView(P);
 impl SumCostsView for TreeSumView {
     fn node(&mut self, id: i32) -> Option<SumCostsNode> {
         let node = ob::get(self.0, id)?;
-        let d = node_data(node);
-        let n = node_fields(node);
-        let unit_class = ob::unit_class(node, 0);
+        let (d, researched, unit_class) = store::with(|s| {
+            let d = s.node_data(node).expect("a loaded tech node's data");
+            (d.fields, s.fields(node).mIsResearched, d.unit_class(0))
+        });
+        // Availability walks the tree and may call back into the host.
         let available = ob::is_available(node);
         Some(SumCostsNode {
             id: d.mID,
             unit_class,
             prerequisites: [d.mPrerequisite1, d.mPrerequisite2, d.mPrerequisite3, d.mPrerequisite4],
             available,
-            researched: n.mIsResearched,
+            researched,
         })
     }
     fn cost(&mut self, id: i32, resource: i32, unit_class: i32) -> i32 {
@@ -381,11 +379,20 @@ pub fn ee_gamecpp_tech_sum_costs(tree: *mut c_void, id: i32, unit_class: i32, co
 /// has some), scaled; a unit's by the wonder's epochs, the variant's cost set, the player's upgrade and the
 /// just-in-time manufacturing (ee_sim's `ee_tech_node_cost`).
 pub fn ee_gamecpp_tech_node_cost(node: TechNodeId, resource: i32, unit_class: i32, scale: f32) -> i32 {
-    let tree = ob::tree_of(node);
-    let player = tree_player(tree);
-    let (d, class_cost) = store::with(|s| {
+    // Tree and node live in the same store. Finish the snapshot before any
+    // upgrade, world or variant query can re-enter the simulation.
+    let (d, class_cost, owner, player_index, epoch, current_epoch) = store::with(|s| {
+        let n = s.fields(node);
+        let tree = s.tree_fields(n.mTree.expect("a live tech tree"));
         let d = s.node_data(node).expect("a loaded tech node's data");
-        (d.fields, d.class_costs(unit_class).map(|c| c[resource as usize]))
+        (
+            d.fields,
+            d.class_costs(unit_class).map(|c| c[resource as usize]),
+            tree.mPlayer.raw() as P,
+            tree.mPlayerIndex,
+            n.mEpoch,
+            tree.mCurrentEpoch,
+        )
     });
     let mut input = EeTechCostInput {
         // the class's own costs (Load made them) when it has some
@@ -395,11 +402,11 @@ pub fn ee_gamecpp_tech_node_cost(node: TechNodeId, resource: i32, unit_class: i3
         ..EeTechCostInput::default()
     };
     if d.mMakesUnit {
+        let player = if owner == 0 { ob::world_player(i64::from(player_index)) } else { owner };
         let stats = ee_sim::units::player_upgrades::upgrade(player as u64, d.mUnitClass as i64) as P;
-        let epoch = node_fields(node).mEpoch;
         input.wonder_epoch_scaled = d.mKind == 4 && epoch != 0;
         if input.wonder_epoch_scaled {
-            input.epochs_since = ob::with_tree(tree, |t| t.mCurrentEpoch) - epoch;
+            input.epochs_since = current_epoch - epoch;
             // gWorldTable.GetFloatValue(kWorldUnitEpochCostFactor)
             input.epoch_cost_factor = world_float(W::kWorldUnitEpochCostFactor);
         }
@@ -499,11 +506,11 @@ pub fn ee_gamecpp_tech_tree_player(tree: usize) -> *mut c_void {
 
 /// [`ee_gamecpp_tech_tree_player`].
 pub(crate) fn tree_player(tree: P) -> P {
-    let player = load::player_pointer(tree);
+    let (player, index) = ob::with_tree(tree, |tree| (tree.mPlayer.raw() as P, tree.mPlayerIndex));
     if player != 0 {
         player
     } else {
-        ob::world_player(load::player_index(tree) as i64)
+        ob::world_player(i64::from(index))
     }
 }
 
