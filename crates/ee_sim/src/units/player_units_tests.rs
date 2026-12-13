@@ -553,3 +553,21 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     assert_eq!(r.saved.mFreeUnitInterval, 3);
     assert_eq!(h.0.log, ["109 2 32", "109 1 480", "110 0 0"]);
 }
+
+#[test]
+fn staged_player_list_reads_one_link_at_a_time_in_its_own_world() {
+    use crate::world::unit::Unit;
+    let mut w = crate::World::new();
+    let (first, head) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let (last, tail) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    w.units_mut().get_mut(first).unwrap().rts.mNext = Some(last);
+    let mut player = Box::new(crate::world::Player::new());
+    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
+    let player = w.register_unplaced_player(player);
+    assert_eq!(next_unit_in(&w, player, 0), Some(head as i64));
+    assert_eq!(next_unit_in(&w, player, head), Some(tail as i64));
+    assert_eq!(next_unit_in(&w, player, tail), Some(0));
+    w.units_mut().remove(last);
+    assert_eq!(next_unit_in(&w, player, head), Some(0));
+    assert_eq!(next_unit_in(&w, player, tail), None);
+}

@@ -57,3 +57,33 @@ fn init_stats_are_the_given_players_while_a_reload_shares_the_id() {
         w.clear();
     });
 }
+
+#[test]
+fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
+    let mut w = crate::World::new();
+    let id = PlayerId::new(1).unwrap();
+    let normal = ClassId::new(3);
+    let launcher = ClassId::new(4);
+    for (class, ty) in [(normal, 2), (launcher, 1)] {
+        let mut c = UnitClass::new();
+        c.fields.mUnitType = ty;
+        w.unit_classes_mut().insert(class, c);
+    }
+    let mut owner = player(OLD_UPGRADE);
+    owner.objects.upgrades[1] = NEW_UPGRADE;
+    w.set_player(id, owner);
+    let (uid, handle) = w.units_mut().insert(Box::new(Unit::new(true)), true);
+    let u = w.units_mut().get_mut(uid).unwrap();
+    u.rts.mPlayer = Some(id);
+    u.unit.mUnitClass = Some(normal);
+    u.complex.mLauncherClass = Some(launcher);
+    let token = crate::world::WorldRead::begin();
+    assert_eq!(crate::units::rec::unit_view_in(&token, &w, handle).unwrap().handle(), handle);
+    assert_eq!(class_upgrade_in(&w, handle, 0, false), Some(OLD_UPGRADE));
+    assert_eq!(class_upgrade_in(&w, handle, 0, true), Some(NEW_UPGRADE));
+    w.player_mut(id).unwrap().objects.upgrades.clear();
+    assert_eq!(class_upgrade_in(&w, handle, 0, false), Some(0));
+    w.units_mut().remove(uid);
+    assert!(crate::units::rec::unit_view_in(&token, &w, handle).is_none());
+    assert_eq!(class_upgrade_in(&w, handle, 0, false), None);
+}

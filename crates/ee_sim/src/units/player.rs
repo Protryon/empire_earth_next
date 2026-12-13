@@ -254,10 +254,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     pub(crate) fn fields_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerFields) -> R) -> R {
         match &self.backing {
-            PlayerBacking::World(handle) => crate::world::game_hooks::with_world(|w| {
-                let pl = w.player_by_handle(*handle).expect("player: player handle not in World");
-                f(&pl.fields)
-            }),
+            PlayerBacking::World(handle) => {
+                with_player(*handle, |pl| f(&pl.fields)).expect("player: player handle not in World")
+            }
             #[cfg(test)]
             PlayerBacking::Test { fields, .. } => f(&fields.borrow()),
             #[cfg(not(test))]
@@ -272,9 +271,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     fn stats_last(&mut self, series: usize) -> u32 {
         match &self.backing {
-            PlayerBacking::World(handle) => crate::world::game_hooks::with_world(|w| {
-                w.player_by_handle(*handle).map_or(0, |pl| pl.stats_store.last(series))
-            }),
+            PlayerBacking::World(handle) => with_player(*handle, |pl| pl.stats_store.last(series)).unwrap_or(0),
             #[cfg(test)]
             PlayerBacking::Test { stats, .. } => stats.map_or(0, |s| s.last(series)),
             #[cfg(not(test))]
