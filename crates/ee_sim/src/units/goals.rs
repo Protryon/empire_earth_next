@@ -32,18 +32,6 @@ pub struct GoalTimer {
     pub started: bool,
 }
 
-/// The game time (`gPhysics->mGameTime`; 0 without a world).
-fn game_time() -> u32 {
-    #[cfg(not(test))]
-    {
-        goal_obj::game_time()
-    }
-    #[cfg(test)]
-    {
-        tests::NOW.with(|t| t.get())
-    }
-}
-
 /// The goal world the queue calls (goal_obj.rs; a fake in the tests).
 pub trait GoalWorld {
     /// `inGoal->Clone()`: the copy's handle
@@ -114,12 +102,12 @@ impl EeUnitsGoalQueue {
 
     /// `GetTimeLeft()` at the game time.
     pub fn time_left_now(&self) -> u32 {
-        self.time_left(game_time())
+        self.time_left(game_time_now())
     }
 
     /// `AddTime(inTime)` at the game time.
     pub fn add_time_now(&mut self, time: i32) {
-        self.add_time(time, game_time());
+        self.add_time(time, game_time_now());
     }
 
     /// `ResetTimer()`: the timer stopped.
@@ -207,7 +195,7 @@ pub(crate) fn add_goal(unit: u64, index: usize, at: usize, goal: u64) {
 
 /// The current game time (`gPhysics->mGameTime`; 0 without a world), read outside `with_queue`.
 pub fn game_time_now() -> u32 {
-    game_time()
+    goal_obj::game_time()
 }
 
 /// Clears and drops every owned goal queue on `u` (deleting its goals first).
@@ -278,14 +266,7 @@ fn pop_delete_unit_queue(unit: u64, index: usize, front: bool, w: &mut dyn GoalW
 
 /// `GetQueueGoals(index).size()` of a unit, when it has the queue.
 pub fn queue_len(unit: u64, index: usize) -> Option<usize> {
-    #[cfg(test)]
-    {
-        tests::FAKE_LENS.with(|m| m.borrow().get(&unit).and_then(|v| v.get(index).copied()))
-    }
-    #[cfg(not(test))]
-    {
-        with_queue(unit, index, |q| q.goals.len())
-    }
+    with_queue(unit, index, |q| q.goals.len())
 }
 
 /// The queue codec's and update's host: typed `FSFile` writes and reads (the C++ `Write`/`Read` overloads), the
@@ -519,7 +500,7 @@ pub fn ee_units_gq_load_file(q: &mut EeUnitsGoalQueue, file: *mut std::ffi::c_vo
 /// The unit's goal queues' per-tick update (`update_unit`, the refresh the unit's `RefreshGoals` and
 /// `RefreshActiveGoal`).
 pub fn ee_units_goal_queues_tick(unit: u64) {
-    update_unit(unit, game_time(), &mut file_host(std::ptr::null_mut(), 0, 0, unit), &mut Goals);
+    update_unit(unit, game_time_now(), &mut file_host(std::ptr::null_mut(), 0, 0, unit), &mut Goals);
 }
 
 // ---- the unit's goal calls (EEComplexUnit's GetQueuedGoal, RefreshGoals, RefreshActiveGoal, SetGoal,
@@ -704,20 +685,8 @@ pub fn ee_units_unit_drop_finished_goals(unit: u64, start_all: bool) {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-
-    thread_local! {
-        pub(crate) static NOW: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-        /// the queue lengths `queue_len` answers in the tests, by unit
-        pub(crate) static FAKE_LENS: std::cell::RefCell<std::collections::BTreeMap<u64, Vec<usize>>> =
-            const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
-    }
-
-    /// The test units' queue lengths (`queue_len`), none for an empty list.
-    pub(crate) fn fake_lens(unit: u64, lens: &[usize]) {
-        FAKE_LENS.with(|m| m.borrow_mut().insert(unit, lens.to_vec()));
-    }
 
     /// Goals as numbers: a clone is the goal + 100 (numbered in order), deletes and owners logged.
     #[derive(Default)]
@@ -783,11 +752,14 @@ pub(crate) mod tests {
     fn the_reads_and_the_timer() {
         let mut q = queue(3, &[2, 0, 1]);
         assert_eq!((q.len(), q.is_empty(), q.goal(1), q.goal(2), q.goal(9)), (3, false, Some(0), Some(1), None));
-        NOW.with(|t| t.set(100));
-        q.add_time_now(5);
+        q.add_time(5, 100);
         assert_eq!(q.timer, GoalTimer { start: 100, time: 5, started: true });
-        NOW.with(|t| t.set(102));
-        assert_eq!(q.time_left_now(), 3);
+        assert_eq!(q.time_left(102), 3);
+        q.reset_timer();
+        // The runtime entry points use the zero clock until physics is installed.
+        q.add_time_now(5);
+        assert_eq!(q.timer, GoalTimer { start: 0, time: 5, started: true });
+        assert_eq!(q.time_left_now(), 5);
         q.reset_timer();
         assert_eq!(q.timer, GoalTimer::default());
         assert!(queue(3, &[]).is_empty());
