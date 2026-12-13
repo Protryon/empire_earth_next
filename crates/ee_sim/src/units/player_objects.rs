@@ -194,6 +194,24 @@ pub fn buckets_of(p: usize) -> *mut EeRtsUnitBucket {
     p.wrapping_add(std::mem::offset_of!(EePlayerHead, buckets)) as *mut EeRtsUnitBucket
 }
 
+/// Reset the series owned by this player without following the compatibility
+/// pointer exported to the game.
+pub(crate) fn clear_statistics(pl: &mut crate::world::Player) {
+    pl.statistics.mName.assign_str("");
+    pl.statistics.mEndTime = 0;
+    pl.stats_store.clear();
+}
+
+/// Debit a human directly. Return true when the computer-player virtual must
+/// run instead, after the caller releases its mutable player borrow.
+pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount: i32) -> bool {
+    if !pl.objects.mComputerPlayer.is_null() {
+        return true;
+    }
+    pl.saved.mResourceCaps[resource as usize] -= amount;
+    false
+}
+
 /// Player `p`'s statistics (`&mSavedGroups`, an `EEPlayerStatistics*`: its record is the class).
 pub fn statistics_of(p: u64) -> *mut crate::units::player_stats::EeUnitsPlayerStatistics {
     (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, statistics)) as *mut _
@@ -301,6 +319,31 @@ pub fn objects_of(p: u64) -> *mut EeUnitsPlayerObjects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clearing_statistics_resets_the_owned_store_with_no_legacy_pointer() {
+        let mut player = crate::world::Player::new();
+        player.statistics.mStats = crate::units::player_stats::PlayerStatsHandle::NONE;
+        player.statistics.mName = crate::wide_text::WideText::from_bytes(b"player");
+        player.statistics.mEndTime = 12;
+        player.stats_store.set(3, 17, 5, 0);
+        assert_eq!(player.stats_store.last(3), 17);
+        clear_statistics(&mut player);
+        assert_eq!(player.stats_store.last(3), 0);
+        assert_eq!(player.statistics.mName.length(), 0);
+        assert_eq!(player.statistics.mEndTime, 0);
+    }
+
+    #[test]
+    fn only_the_human_resource_path_debits_before_dispatch() {
+        let mut player = crate::world::Player::new();
+        player.saved.mResourceCaps[2] = 43;
+        assert!(!take_resource(&mut player, 2, 7));
+        assert_eq!(player.saved.mResourceCaps[2], 36);
+        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(1);
+        assert!(take_resource(&mut player, 2, 7));
+        assert_eq!(player.saved.mResourceCaps[2], 36);
+    }
 
     #[test]
     fn civilization_filename_saves_narrow_bytes_and_decodes_legacy_text_on_load() {
