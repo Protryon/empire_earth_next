@@ -219,6 +219,14 @@ pub trait PmHost {
     fn angular_acceleration(&mut self, obj: u64) -> f32;
     fn max_angular_velocity(&mut self, obj: u64) -> f32;
     fn inverse_angular_acceleration(&mut self, obj: u64) -> f32;
+    /// Rates used together for one turn or pitch decision.
+    fn turn_rates(&mut self, obj: u64) -> [f32; 3] {
+        [self.angular_acceleration(obj), self.max_angular_velocity(obj), self.inverse_angular_acceleration(obj)]
+    }
+    /// Maximum, acceleration and inverse acceleration for a speed decision.
+    fn speed_rates(&mut self, obj: u64) -> [f32; 3] {
+        [self.max_velocity(obj), self.acceleration(obj), self.inverse_acceleration(obj)]
+    }
     /// `mWaypoints.size()`
     fn waypoint_count(&mut self, obj: u64) -> i32;
     /// `GetNextWaypointPoint(out)` (0: written)
@@ -278,6 +286,13 @@ pub trait PmHost {
     fn trample(&mut self, obj: u64, other: u64);
     /// Contact handles in prepend order, detached from the world before collision callbacks.
     fn contact_snapshot(&mut self, obj: u64) -> Vec<u64>;
+    /// Snapshot the roll and the collision predicates before any collision callback.
+    fn after_step_inputs(&mut self, obj: u64) -> (f32, bool, bool) {
+        let mut state = (0., false, false);
+        self.with_cx(obj, &mut |cx| state = (cx.mRoll, cx.mIsCollidable != 0, cx.mCollisionResolutionCount != 0.));
+        state.2 |= state.1 && self.contact_count(obj) > 0;
+        state
+    }
     fn contact_count(&mut self, obj: u64) -> i32;
     /// 0: not a gate, 1: a gate the unit collides with, 2: a closed gate (`EEUCGate` and command not 0x3a99)
     fn contact_gate(&mut self, obj: u64) -> i32;
@@ -525,7 +540,12 @@ impl Ctx<'_> {
 /// `EEPhysicsModel::Step`: the step of the unit's physics action, then the after-step work (not after action 2,
 /// nor for a dead unit in another action).
 pub fn step(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    match rd!(c, u, mCurrentPhysicsAction) {
+    let action = rd!(c, u, mCurrentPhysicsAction);
+    step_action(c, k, u, action);
+}
+
+fn step_action(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, action: u32) {
+    match action {
         0 => step0(c, k, u),
         1 => step1(c, k, u),
         2 => {
@@ -760,12 +780,13 @@ pub fn compute_roll(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit, v: f32) -> f32 {
 // ---- the base model's arithmetic leaves (with their USST notes)
 
 fn turn_in(c: &mut Ctx, u: EeUnitsPmUnit) -> EeUnitsTurnIn {
+    let [accel, max, inverse_accel] = c.h.turn_rates(u.obj);
     EeUnitsTurnIn {
         tick_seconds: c.t.tick_seconds,
         ticks_per_second: c.t.ticks_per_second,
-        accel: c.h.angular_acceleration(u.obj),
-        max: c.h.max_angular_velocity(u.obj),
-        inverse_accel: c.h.inverse_angular_acceleration(u.obj),
+        accel,
+        max,
+        inverse_accel,
         rate: c.h.angular_velocity(u.obj).yaw,
         ..Default::default()
     }
@@ -875,11 +896,11 @@ pub(crate) fn spin_down(c: &mut Ctx, u: EeUnitsPmUnit) -> (f32, f32) {
 }
 
 fn pitch_in(c: &mut Ctx, u: EeUnitsPmUnit, naval: bool) -> EeUnitsPitchIn {
-    let (accel, max, inverse) = if naval {
+    let [accel, max, inverse] = if naval {
         let class = c.h.class(u.obj);
-        (class.angular_acceleration, class.max_angular_velocity, 0.0)
+        [class.angular_acceleration, class.max_angular_velocity, 0.]
     } else {
-        (c.h.angular_acceleration(u.obj), c.h.max_angular_velocity(u.obj), c.h.inverse_angular_acceleration(u.obj))
+        c.h.turn_rates(u.obj)
     };
     EeUnitsPitchIn {
         tick_seconds: c.t.tick_seconds,
@@ -991,13 +1012,15 @@ pub(crate) fn accelerate_with(
 /// `EEPMSpeedMode` (`helicopter`: `EEPMHelicopter::SpeedMode`).
 pub(crate) fn speed_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, helicopter: bool, distance: f32, turn: f32) -> i32 {
     let class = c.h.class(u.obj);
+    let speed = rd!(c, u, mVelocity);
+    let [max_speed, accel, inverse_accel] = c.h.speed_rates(u.obj);
     let mut i = EeUnitsSpeedIn {
         tick_seconds: c.t.tick_seconds,
         ticks_per_second: c.t.ticks_per_second,
-        speed: rd!(c, u, mVelocity),
-        max_speed: c.h.max_velocity(u.obj),
-        accel: c.h.acceleration(u.obj),
-        inverse_accel: c.h.inverse_acceleration(u.obj),
+        speed,
+        max_speed,
+        accel,
+        inverse_accel,
         yaw_rate: c.h.angular_velocity(u.obj).yaw,
         slope_penalty: if helicopter { 0.0 } else { class.slope_penalty },
         waypoints: c.h.waypoint_count(u.obj),
@@ -1039,9 +1062,10 @@ pub(crate) fn speed_mode_with(c: &mut Ctx, u: EeUnitsPmUnit, helicopter: bool, d
 /// `EEPMPush`: the collision push's arithmetic (motion.rs over the store) with its USST note.
 pub(crate) fn push_step(c: &mut Ctx, u: EeUnitsPmUnit, speed: f32) -> crate::units::motion::EeUnitsPush {
     let location = c.h.location(u.obj);
+    let (push_x, push_y) = read_cx(c, u, |cx| (cx.mPushVelocityX, cx.mPushVelocityY));
     let input = crate::units::motion::EeUnitsPushIn {
-        push_x: rd!(c, u, mPushVelocityX),
-        push_y: rd!(c, u, mPushVelocityY),
+        push_x,
+        push_y,
         loc_x: location.x(),
         loc_y: location.y(),
         period: c.t.collision_period,
@@ -1158,7 +1182,7 @@ pub(crate) fn move_by_push(c: &mut Ctx, u: EeUnitsPmUnit, on_ground: bool) {
 /// `EEPhysicsModel::AfterStep`: the roll levelled (motion.rs over the store), then the collisions resolved
 /// (`Collide`, `Move`) unless the unit rests with no push; a resting or non-collidable unit's collision time cleared.
 pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
-    let before = rd!(c, u, mRoll);
+    let (before, mut collidable, mut needs_resolution) = c.h.after_step_inputs(u.obj);
     if before != 0.0 {
         let id = unit_id(c, u);
         let step = c.t.tick_seconds;
@@ -1170,18 +1194,18 @@ pub(crate) fn after_step_base(c: &mut Ctx, k: Kind, u: EeUnitsPmUnit) {
             let after = rd!(c, u, mRoll);
             c.note(NOTE_ROLL, u, &[bits(before), bits(step), bits(after)]);
         }
+        // A roll write or diagnostic callback may have changed contacts.
+        (_, collidable, needs_resolution) = c.h.after_step_inputs(u.obj);
     }
-    let collidable = rd!(c, u, mIsCollidable) != 0;
-    if (!collidable || !(c.h.contact_count(u.obj) > 0)) && rd!(c, u, mCollisionResolutionCount) == 0.0 {
+    if !needs_resolution {
         return;
     }
     if collidable {
         let class = c.h.class(u.obj);
-        if rd!(c, u, mVelocity) == 0.0
+        let (velocity, push_x, push_y) = read_cx(c, u, |cx| (cx.mVelocity, cx.mPushVelocityX, cx.mPushVelocityY));
+        if velocity == 0.0
             && c.h.angular_velocity(u.obj).yaw == 0.0
-            && (class.max_velocity <= 0.0
-                || (um_abs(rd!(c, u, mPushVelocityX)) < TURN_EPSILON
-                    && um_abs(rd!(c, u, mPushVelocityY)) < TURN_EPSILON))
+            && (class.max_velocity <= 0.0 || (um_abs(push_x) < TURN_EPSILON && um_abs(push_y) < TURN_EPSILON))
             && !(class.is_melee != 0 && c.h.goal_kind(u.obj) == GOAL_ATTACK_UNIT)
         {
             wr!(c, u, mCollisionResolutionCount, 0.0);
@@ -1578,7 +1602,7 @@ pub fn ee_units_pm_step(kind: i32, obj: *mut std::ffi::c_void) {
         let t = h.tick();
         let mut ctx = Ctx { h, t };
         let action = rd!(&mut ctx, unit, mCurrentPhysicsAction);
-        step(&mut ctx, k, unit);
+        step_action(&mut ctx, k, unit, action);
         action
     });
     if crate::app::capture_record::active() {
