@@ -25,8 +25,9 @@ use crate::units::eu_body::*;
 use crate::units::eu_hit::*;
 use crate::units::eu_more::*;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-use crate::units::rec::{with_unit, with_unit_mut, with_units, with_units_mut};
+use crate::units::rec::{with_unit, with_units, with_units_mut};
 use crate::units::u12a_small::*;
+use crate::units::uc_body::UnitEdit;
 use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::{EE_UNITS_CK_DO_LAND_CONTINENT_OF, EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT};
@@ -300,15 +301,14 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                 0
             }
             EE_UNITS_EU_SELECTED => {
-                let (complex, selected_group) = crate::world::game_hooks::with_world(|w| {
-                    let u = crate::units::rec::unit_in(w, unit)?;
+                let (complex, selected_group) = crate::units::host_fwd::with_world_unit(unit, |w, u| {
                     let complex = w.units().handle_of_opt(u.unit.mComplexUnit);
                     let group = u
                         .rts
                         .mPlayer
                         .and_then(|pid| w.player(pid))
                         .map_or(null_mut(), |p| p.objects.mSelectedGroup.cast());
-                    Some((complex, group))
+                    (complex, group)
                 })
                 .unwrap_or((0, null_mut()));
                 i64::from(crate::units::group_host::ee_units_group_contains(selected_group, p(complex)))
@@ -352,9 +352,9 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
             EE_UNITS_EU_HAS_UNDER_ATTACK | EE_UNITS_EU_ACTION_CHANGED => {
                 // Resolve the linked unit and class together. Both the script lookup
                 // and the class callback must run after this world borrow ends.
-                let (complex, class_handle, script) = crate::world::game_hooks::with_world(|w| {
+                let (complex, class_handle, script) = crate::units::host_fwd::with_world_unit(unit, |w, u| {
                     let units = w.units();
-                    let id = units.get_by_handle(unit)?.unit.mComplexUnit?;
+                    let id = u.unit.mComplexUnit?;
                     let linked = units.get(id)?;
                     let class = linked.unit.mUnitClass.and_then(|id| w.class(id));
                     Some((
@@ -363,6 +363,7 @@ pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Optio
                         class.map_or(0, |c| c.links.mAIScript.raw() as u64),
                     ))
                 })
+                .flatten()
                 .unwrap_or_default();
                 if op == EE_UNITS_EU_HAS_UNDER_ATTACK {
                     i64::from(crate::units::script::ee_units_script_find(script, ACTION_UNDER_ATTACK) != 0)
@@ -669,18 +670,27 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_SCENARIO_GAME => scenario_game(),
             EE_UNITS_CU_RANDOM => i64::from(crate::units::uc_view::physics_generate().to_bits()),
             // the unit sets (app unit_sets.rs)
-            EE_UNITS_CU_UNIT_SET => crate::app::unit_sets::set_handle(b as u32 as usize) as i64,
-            EE_UNITS_CU_SET_HAS_TYPE => i64::from(crate::app::unit_sets::contains_handle(a, unit_type(unit) as u32)),
-            EE_UNITS_CU_SET99_HAS_TYPE => {
-                i64::from(crate::app::unit_sets::ee_unit_sets_contains(99, unit_type(unit) as u32))
-            }
-            EE_UNITS_CU_SET_CONTAINS_UNIT => {
-                i64::from(crate::app::unit_sets::contains_handle(a, unit_type(b as u64) as u32))
-            }
-            EE_UNITS_CU_INSURANCE_COVERS => {
-                let set = b as i32 as u32 as usize;
-                i64::from(crate::app::unit_sets::ee_unit_sets_contains(set, unit_type(unit) as u32))
-            }
+            EE_UNITS_CU_UNIT_SET
+            | EE_UNITS_CU_SET_HAS_TYPE
+            | EE_UNITS_CU_SET99_HAS_TYPE
+            | EE_UNITS_CU_SET_CONTAINS_UNIT
+            | EE_UNITS_CU_INSURANCE_COVERS => crate::world::game_hooks::with_world(|w| {
+                use crate::app::unit_sets;
+                if op == EE_UNITS_CU_UNIT_SET {
+                    return unit_sets::set_handle_in(w, b as u32 as usize) as i64;
+                }
+                let target = if op == EE_UNITS_CU_SET_CONTAINS_UNIT { b as u64 } else { unit };
+                let ty = w
+                    .units()
+                    .get_by_handle(target)
+                    .and_then(|u| w.class(u.unit.mUnitClass?))
+                    .map_or(0, |c| c.fields.mUnitType);
+                i64::from(match op {
+                    EE_UNITS_CU_SET99_HAS_TYPE => unit_sets::contains_in(w, 99, ty),
+                    EE_UNITS_CU_INSURANCE_COVERS => unit_sets::contains_in(w, b as u32 as usize, ty),
+                    _ => unit_sets::contains_handle_in(w, a, ty),
+                })
+            }),
             // the unit's transport class (`EEUnitClassOfKind<EE_CLASS_KIND_TRANSPORT>`)
             EE_UNITS_CU_TRANSPORT_CLASS => transport_class(unit) as i64,
             EE_UNITS_CU_TRANSPORT_DOMAINS => {
@@ -815,7 +825,7 @@ pub(in crate::units) fn cu_fwd(
             }
             EE_UNITS_CU_SET_COMMAND => {
                 let cmd = crate::ids::ActionHandle::from_u64(find_action(unit, b as i32));
-                with_unit_mut(unit, |u| u.complex.mCommand = cmd);
+                UnitEdit::Command(cmd).apply(unit);
                 0
             }
             EE_UNITS_CU_UNIT_REMOVE => {
@@ -849,7 +859,7 @@ pub(in crate::units) fn cu_fwd(
             }
             EE_UNITS_CU_UNIT_SET_PLANET => {
                 let id = crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_LAND_CONTINENT_OF, a, 0, 0, 0);
-                with_unit_mut(a, |u| u.complex.mPlanetID = id as u16);
+                UnitEdit::Planet(id as u16).apply(a);
                 0
             }
             EE_UNITS_CU_RANDOM_POINT_AHEAD => {
@@ -941,20 +951,13 @@ pub(in crate::units) fn cu_fwd(
             EE_UNITS_CU_UNIT_CHECKSUM | EE_UNITS_CU_AFFECTING_ITEMS_CLEAR | EE_UNITS_CU_AREA_EFFECTS_ITEMS_CLEAR => 0,
             // `SetNextFrame(b)`
             EE_UNITS_CU_SET_NEXT_FRAME => {
-                with_unit_mut(unit, |u| {
-                    if u.complex.mNextFrame != b as i32 {
-                        u.complex.mNextFrame = b as i32;
-                    }
-                });
+                UnitEdit::NextFrame(b as i32).apply(unit);
                 0
             }
             // `GetPosition(mLastMapPosition)` of the unit or of its part `a`
             EE_UNITS_CU_KEEP_MAP_POSITION | EE_UNITS_CU_PART_KEEP_MAP_POSITION => {
                 let u_handle = if op == EE_UNITS_CU_KEEP_MAP_POSITION { unit } else { a };
-                with_unit_mut(u_handle, |u| {
-                    let m = &u.physical_model.location.m;
-                    u.complex.mLastMapPosition = ee_base::math::types::Ge3DPoint { x: m[0][3], y: m[1][3], z: m[2][3] };
-                });
+                UnitEdit::KeepMapPosition.apply(u_handle);
                 0
             }
             EE_UNITS_CU_SHUTDOWN => i64::from(ee_base::util::system::ee_util_shutdown_in_progress()),
