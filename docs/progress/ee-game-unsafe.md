@@ -1,5 +1,65 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Third burndown checkpoint
+
+At `6325432fe`, Linux reports **961 distinct unsafe locations in 187 files**.
+This removes 182 locations from the previous checkpoint and 405 (29.6%)
+since winit. The [per-file inventory](ee-game-unsafe-by-file.csv) counts
+each source location once, even if a macro produces multiple reports.
+
+| Measure | Burndown 2 | Burndown 3 |
+|---|---:|---:|
+| Textual occurrences | 1,199 | 1,008 |
+| Distinct compiler locations | 1,143 | 961 |
+| Locations in `screens/` | 838 | 659 |
+| Compiler reports | 1,174 | 991 |
+| Global World access sites | 262 | 245 |
+
+The shared scratch allocator let callers choose a different type for
+the same slot. File specs, wide strings, lobby options, civilization
+state and WON info now have separate typed storage. The UI thread keeps
+pick results in cells. Campaign lists use owned vectors. Four files
+reached zero compiler locations in this batch, all under `screens/`.
+
+- `civ_file_calls.rs`
+- `game_actions.rs`
+- `scratch.rs`
+- `uit_pick.rs`
+
+UI message producers now retain a shared owner through posting. Action
+callbacks borrow their records, and the HUD owns its polling timer. The
+editor paint path now gets the action fields after the reference-counted
+header. Remaining raw handles still require live objects on the correct
+thread. An atomic handle alone cannot keep its pointee alive.
+
+### Return to Editor
+
+Two live editor runs failed at `RTSUnit.cpp:119` despite a matching editor
+replay. A debugger trace showed the physics thread running the loaded
+game's unit-order fixup while the UI was reacquiring the world lock
+after waiting for preloading. The old world's active lists were still
+installed. Dropping a list reference could free a valid replacement unit.
+
+Both return commands already post a stop request. The UI now waits for
+the physics thread's atomic timer flag before locking the world and
+loading the scenario. The ordering test simulates a tick still in
+flight and checks that a fresh editor entry skips the wait.
+
+### Verification of the third batch
+
+Linux passed 7,314 workspace tests with eight ignored, strict Clippy,
+formatting, both release builds, the unsafe ratchet and the callback
+inventory. The editor exercise and three focused return runs passed.
+After simplifying the request dispatcher, a fresh release build passed
+the return test again. No verification assertion was disabled.
+
+The campaign editor saved and reopened two scenarios. The iced tour
+passed 90 clicks across 26 forms. Gameplay, AI and LAN tests passed.
+Editor replay matched 9,358 lines, and seed 2 matched 106 simulation
+digests and three effects digests. Four streams lack references. Windows
+cross-Clippy passed both profiles using the Lua link override. Windows
+execution remains unverified.
+
 ## Second burndown checkpoint
 
 At `b6bc3f9c8`, the Linux compiler found **1,143 distinct unsafe locations
