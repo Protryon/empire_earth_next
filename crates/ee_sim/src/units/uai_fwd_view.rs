@@ -159,8 +159,8 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
             0
         }
         crate::units::uai_cond::EE_UNITS_UAI_STRAY => {
-            let m = crate::units::host_fwd::unit_transform(a);
-            let (tx, ty, height) = with_unit(a, |u| (u.rts.mTileX, u.rts.mTileY, u.complex.mHeight))?;
+            let (m, tx, ty, height) =
+                with_unit(a, |u| (u.physical_model.location.m, u.rts.mTileX, u.rts.mTileY, u.complex.mHeight))?;
             let pt = ee_base::math::types::Ge3DPoint { x: tx as f32 + 0.5, y: ty as f32 + 0.5, z: height };
             let dist = ee_base::math::types::GeTransformation { m }.distance_to_point(pt);
             let max = f32::from_bits(crate::units::host_fwd::world_float(
@@ -176,9 +176,9 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
         }
         // units round 22 (were the C++ host's): the computer player's and the default attack response range
         crate::units::uai_cond::EE_UNITS_UAI_CP_RESPONSE_RANGE => {
-            let player = crate::units::rec::unit_player_handle(a);
-            io.as_mut()?.f = crate::units::host_fwd::with_player(player, |pl| {
-                pl.computer.as_deref().map(|cp| cp.fields.mMaxAttackResponseRange)
+            io.as_mut()?.f = crate::units::host_fwd::with_world_unit(a, |world, unit| {
+                let owner = world.player_handle(unit.rts.mPlayer?);
+                Some(world.player_by_handle(owner)?.computer()?.fields.mMaxAttackResponseRange)
             })
             .flatten()?;
             0
@@ -333,11 +333,13 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         }
         EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
             let airport = a as u64;
-            let player = crate::units::rec::unit_player_handle(airport);
-            let idx = crate::units::host_fwd::with_class(class_of(airport), |c| c.fields.mAirTrafficType as usize)
-                .unwrap_or(1)
-                - 1;
-            if let Some(atc) = crate::units::host_fwd::with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
+            let controller = crate::units::host_fwd::with_unit_and_class(airport, |world, u, class| {
+                let owner = world.player_handle(u.rts.mPlayer?);
+                let idx = class.map_or(1, |c| c.fields.mAirTrafficType as usize) - 1;
+                world.player_by_handle(owner)?.objects.mAirTraffic[idx]
+            })
+            .flatten();
+            if let Some(atc) = controller {
                 crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
             }
             0
