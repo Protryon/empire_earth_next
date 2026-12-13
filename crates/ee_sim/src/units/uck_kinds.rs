@@ -174,6 +174,39 @@ pub fn action_changed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     };
 }
 
+/// The AI can change the class and animation. Capture the live unit's
+/// identity, initial frame and update body together after the AI returns.
+struct ClassUpdate {
+    target: crate::units::upd_entry::UpdateTarget,
+    class: u64,
+    body: usize,
+}
+
+impl ClassUpdate {
+    fn read(unit: &crate::world::Unit, class: &crate::world::UnitClass) -> Self {
+        let category = class.fields.mCategory as usize;
+        let body = EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_UPDATE].get(category).copied().unwrap_or(0);
+        Self {
+            target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
+            class: class.as_handle(),
+            body: usize::from(body),
+        }
+    }
+
+    fn run<H: UcHost + ?Sized>(
+        self,
+        host: &mut H,
+        sequence: impl FnOnce(i32, u64, crate::units::upd_entry::UpdateTarget),
+    ) {
+        let kind = UPDATES[self.body];
+        if kind >= 0 {
+            sequence(kind, self.class, self.target);
+        } else {
+            update_member(&mut S { h: host, class: self.class, unit: self.target.unit }, self.body);
+        }
+    }
+}
+
 /// `Update(unit)`: the sequence or member of the class's kind.
 pub fn update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
@@ -182,6 +215,10 @@ pub fn update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         s.b(EE_UNITS_UCK_UPDATE, i64::from(UPDATES[b]));
         return;
     }
+    update_member(&mut s, b);
+}
+
+fn update_member<H: UcHost + ?Sized>(s: &mut S<'_, H>, b: usize) {
     match b {
         3 => {
             s.s(EE_UNITS_UCK_BOMB_UPDATE);
@@ -391,6 +428,18 @@ pub mod game {
             }
             // SAFETY: the dispatcher runs inside the C++ member that handed over its live class and unit
             uc_host(op, [class, unit, a], [b, c], f)
+        }
+    }
+
+    /// Run the class update for a stepped unit, including AI-disabled units.
+    /// No world borrow survives into an action, effect, or class callback.
+    pub fn update_after_ai(unit: u64) {
+        let update = crate::units::host_fwd::with_unit_and_class(unit, |_, u, class| {
+            class.map(|class| ClassUpdate::read(u, class))
+        })
+        .flatten();
+        if let Some(update) = update {
+            update.run(&mut GameK::default(), crate::units::upd_entry::ee_units_class_update);
         }
     }
 

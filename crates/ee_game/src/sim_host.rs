@@ -78,6 +78,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_calamity_class_place: crate::gamecpp::calamity_objects::ee_gamecpp_calamity_class_place,
     ee_gamecpp_play_for_local: crate::gamecpp::utilities::ee_gamecpp_play_for_local,
     ee_gamecpp_civ_add_upgrades: crate::civilization::ee_gamecpp_civ_add_upgrades,
+    ee_gamecpp_tech_resource_costs: crate::tech_tree::host::resource_costs,
     ee_gamecpp_tech_obj_cost: crate::tech_tree::objects::ee_gamecpp_tech_obj_cost,
     ee_rts_player_unit: crate::rts::units::ffi::ee_rts_player_unit,
     ee_units_g_in_storm: crate::gamecpp::unit_map::ee_units_g_in_storm,

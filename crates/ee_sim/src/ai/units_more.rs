@@ -20,8 +20,6 @@ use crate::world::{NodeView, TechTreeView};
 // ---------------------------------------------------------------------------------------------------------------
 // The host's further operations (EECPNextUnits.cpp ee_ai_units_host)
 
-/// `player->ScaleCost(node a->GetCost(b, c, 1.0f))` (the node's virtual: the capture's record).
-pub const EE_AI_UNITS_HOST_NODE_COST: i32 = 55;
 /// `EECPNextTechName(a)` into `out` (1024 bytes, NUL-terminated) -> its length.
 pub const EE_AI_UNITS_HOST_TECH_NAME: i32 = 59;
 /// The next level's cost of the class `a`'s improvement `b` (`EeAiUnitsImproveCost` into `out`) -> 1, or 0: no
@@ -213,10 +211,6 @@ fn tree<'t>(g: &Game<'t>) -> Option<TechTreeView<'t>> {
     g.me.tech_tree()
 }
 
-fn node_cost(g: &Game<'_>, n: &NodeView<'_>, resource: i32, unit_type: i32) -> i32 {
-    host(EE_AI_UNITS_HOST_NODE_COST, g.me_ptr, n.handle() as i64, resource as i64, unit_type as i64) as i32
-}
-
 pub(super) fn scale_cost(g: &Game<'_>, v: i32) -> i32 {
     g.me.player().computer().map_or(0, |cp| cp.fields.scale_cost(v))
 }
@@ -253,8 +247,9 @@ fn push_ints(l: LuaCtx<'_>, values: &[i32]) {
 /// `EECPUnitsPushCost`: the node's cost as the player pays it (for the class), then its listed cost scaled
 fn push_cost(l: LuaCtx<'_>, g: &Game<'_>, n: &NodeView<'_>, unit_type: i32) {
     l.create_table(0, 5);
+    let costs = tech_ops::resource_costs(&g.me, n.node_id(), unit_type);
     for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        l.push_integer(node_cost(g, n, RESOURCE_FOOD as i32 + i as i32, unit_type) as i64);
+        l.push_integer(costs[i] as i64);
         l.set_field(-2, name);
     }
     l.set_field(-2, c"cost");
@@ -391,15 +386,16 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         // the cost as the player pays it (0 for a class the player's tree has no node for)
         let node = tree(&g).and_then(|tr| tr.node(c.technology()));
         l.create_table(0, 0);
+        let costs = node.as_ref().map_or([0; 5], |n| tech_ops::resource_costs(&g.me, n.node_id(), TYPE_TOWN_CENTER_L));
         for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-            let v = node.as_ref().map_or(0, |n| node_cost(&g, n, RESOURCE_FOOD as i32 + i as i32, TYPE_TOWN_CENTER_L));
-            l.push_integer(v as i64);
+            l.push_integer(costs[i] as i64);
             l.set_field(-2, name);
         }
         l.set_field(-2, c"cost");
         l.create_table(0, 0);
+        let listed = node.as_ref().map(data_costs);
         for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-            let v = node.as_ref().map_or(0, |n| scale_cost(&g, data_costs(n)[RESOURCE_FOOD as usize + i]));
+            let v = listed.as_ref().map_or(0, |costs| scale_cost(&g, costs[RESOURCE_FOOD as usize + i]));
             l.push_integer(v as i64);
             l.set_field(-2, name);
         }
@@ -1377,15 +1373,6 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>) -> i32 {
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL + 400);
     let handle = if is_int(l, 1) { unit_handle(l.to_integer(1) as i32) } else { 0 };
-    let usable = crate::ai::ai_world(|w| {
-        crate::ai::unit_id_in(w, handle)
-            .and_then(|id| w.units().get(id))
-            .is_some_and(|u| u.rts.mIsValid && u.rts.mTile.is_some())
-    });
-    if !usable {
-        l.push_cstr(c"unexplored");
-        return 1;
-    }
     let kind = crate::ai::next_game::next_site_blocked(me_ptr, handle).0;
     if kind <= 0 || kind >= 6 {
         return 0;

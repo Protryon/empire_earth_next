@@ -84,8 +84,6 @@ pub const EE_AI_NEXT_HOST_FOREST: i32 = 32;
 pub const EE_AI_NEXT_HOST_FOREST_POINT: i32 = 33;
 /// `gWorld.GetUnit(a)` (0: none)
 pub const EE_AI_NEXT_HOST_UNIT: i32 = 34;
-/// `player->ScaleCost(node a->GetCost(b, c, 1.0f))`
-pub const EE_AI_NEXT_HOST_NODE_COST: i32 = 35;
 /// the node `a`'s `GetIsAvailable()` (b 0) or `GetIsObsolete()` (b 1)
 pub const EE_AI_NEXT_HOST_NODE_TEST: i32 = 36;
 /// `EEEpochCount()`
@@ -350,10 +348,6 @@ fn class_resource(c: &ClassView<'_>) -> i32 {
 
 fn attack(u: &UnitView<'_>) -> Option<f32> {
     u.stats().map(|s| s.upgrade().fields.mAttack)
-}
-
-fn node_data(n: &NodeView<'_>) -> Option<crate::tech::nodes::EeTechNodeDataFields> {
-    n.data()
 }
 
 fn armed(u: &UnitView<'_>) -> bool {
@@ -1007,10 +1001,6 @@ struct Place {
     strength: i32,
 }
 
-fn node_cost(me: CpHandle, node: &NodeView<'_>, resource: i32, class: i32) -> i32 {
-    host(EE_AI_NEXT_HOST_NODE_COST, me, node.handle() as i64, resource as i64, class as i64) as i32
-}
-
 fn node_test(node: &NodeView<'_>, obsolete: bool) -> bool {
     host(EE_AI_NEXT_HOST_NODE_TEST, CpHandle::NULL, node.handle() as i64, obsolete as i64, 0) != 0
 }
@@ -1316,51 +1306,66 @@ fn build_view(g: &G<'_>, s: &mut NextState) -> View {
             let epoch = tr.epoch(next as i64);
             if let Some(e) = &epoch {
                 if let Some(node) = tr.node(e.id()) {
-                    for i in 0..5 {
-                        v.next_epoch_cost[i] = node_cost(me, &node, RESOURCE_FOOD + i as i32, TYPE_TOWN_CENTER as i32);
-                    }
+                    v.next_epoch_cost =
+                        crate::ai::units_bind::tech_ops::resource_costs(&g.me, node.node_id(), TYPE_TOWN_CENTER as i32);
                 }
                 let missing = (e.required_sol() - e.current_sol()) as i32;
                 v.sol_missing = missing.max(0);
             }
             if next + 1 < epochs && ((next + 1) as i64) < tr.epochs() && next < epoch_end {
                 if let Some(node2) = tr.epoch(next as i64 + 1).and_then(|e2| tr.node(e2.id())) {
-                    for i in 0..5 {
-                        v.epoch2_cost[i] = node_cost(me, &node2, RESOURCE_FOOD + i as i32, TYPE_TOWN_CENTER as i32);
-                    }
+                    v.epoch2_cost = crate::ai::units_bind::tech_ops::resource_costs(
+                        &g.me,
+                        node2.node_id(),
+                        TYPE_TOWN_CENTER as i32,
+                    );
                 }
             }
         }
 
-        // what the player can make now
-        for c in 0..ClassView::count(g.t) {
-            let Some(class) = ClassView::by_index(g.t, c) else { continue };
-            let Some(node) = tr.node(class.technology()) else { continue };
-            let Some(data) = node_data(&node) else { continue };
-            if !data.mMakesUnit || data.mUnitClass != c as i32 || !node_test(&node, false) || node_test(&node, true) {
+        // Database and producer fields are stable across this query. Collect
+        // candidates in slot order, dropping the world borrow before any
+        // availability walk, cost query or capture callback.
+        let candidates = crate::ai::ai_world(|world| {
+            let store = world.tech();
+            let mut candidates = Vec::new();
+            for (id, class) in world.classes() {
+                let c = id.index() as i32;
+                let class = ClassView::from_class(class);
+                let Some(node) = store.tree_get(tr.tree_id(), class.technology() as i32) else { continue };
+                let Some(data) = store.node_data(node) else {
+                    continue;
+                };
+                if !data.fields.mMakesUnit || data.fields.mUnitClass != c {
+                    continue;
+                }
+                let cf = &class.unit_class().fields;
+                let producers = data.unit_classes();
+                let cost = ClassCost {
+                    unit_type: c,
+                    building: is_building(&class) as i32,
+                    military: crate::ai::military::military_class(
+                        class.category(),
+                        class.unit_type(),
+                        cf.mMaxVelocity,
+                        cf.mIsProjectile,
+                    ) as i32,
+                    producer: producers.first().map_or(-1, |&p| p as i32),
+                    producers: producers.iter().filter_map(|&p| built.get(&(p as i32))).sum(),
+                    in_production: in_production.get(&c).copied().unwrap_or(0),
+                    counts_toward_epoch: data.fields.mCountsTowardEpoch as i32,
+                    ..Default::default()
+                };
+                candidates.push((node, cost));
+            }
+            candidates
+        });
+        for (id, mut cost) in candidates {
+            let node = NodeView::of_id(g.t, id);
+            if !node_test(&node, false) || node_test(&node, true) {
                 continue;
             }
-            let mut cost = ClassCost { unit_type: c as i32, ..Default::default() };
-            for i in 0..5 {
-                cost.cost[i] = node_cost(me, &node, RESOURCE_FOOD + i as i32, c as i32);
-            }
-            cost.building = is_building(&class) as i32;
-            let cf = &class.unit_class().fields;
-            cost.military = crate::ai::military::military_class(
-                class.category(),
-                class.unit_type(),
-                cf.mMaxVelocity,
-                cf.mIsProjectile,
-            ) as i32;
-            let n = node.unit_classes_len();
-            cost.producer = if n > 0 { node.unit_class(0) as i32 } else { -1 };
-            for i in 0..n {
-                if let Some(m) = built.get(&(node.unit_class(i) as i32)) {
-                    cost.producers += m;
-                }
-            }
-            cost.in_production = in_production.get(&(c as i32)).copied().unwrap_or(0);
-            cost.counts_toward_epoch = data.mCountsTowardEpoch as i32;
+            cost.cost = crate::ai::units_bind::tech_ops::resource_costs(&g.me, id, cost.unit_type);
             v.costs.push(cost);
         }
     }
@@ -2446,7 +2451,12 @@ pub fn next_site_threat(me: *mut c_void, x: i32, y: i32, now_only: bool) -> (i32
 
 /// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
 pub(super) fn next_site_blocked(me: CpHandle, unit: u64) -> (i32, i32) {
-    with_state_g(me, |g, s| g.unit(unit).map_or((0, 0), |u| site_blocked(g, s, &u))).unwrap_or((0, 0))
+    world_read(|token| {
+        let Some(unit) = UnitView::of(token, unit).filter(|u| u.valid() && u.tile_pos().is_some()) else {
+            return (BLOCKED_UNEXPLORED, 0);
+        };
+        with_next_mut(me, |s| G::new(token, me).map_or((0, 0), |g| site_blocked(&g, s, &unit)))
+    })
 }
 
 /// `EECPNextBuildUnsafe`.
