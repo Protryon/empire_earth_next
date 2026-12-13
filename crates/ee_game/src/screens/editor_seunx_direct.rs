@@ -15,7 +15,7 @@ use crate::gamecpp::{h, O};
 mod sys {
 
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
-    pub(crate) use ee_sim::units::ghost_body::game::ee_units_ghost_body;
+    pub(crate) use ee_sim::units::ghost_body::game::{preview_at, preview_gate_at};
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
@@ -71,7 +71,6 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
     use crate::screens::editor_unit::*;
     use crate::screens::editor_whole::*;
     use crate::screens::game_actions::{EE_SCREENS_GA_EDITOR_CLICK, EE_SCREENS_GA_EDITOR_LASSO};
-    use ee_sim::units::ghost_body::{EE_UNITS_GHOST_DO_PREVIEW_GATE, EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT};
     use ee_sim::units::ucb_gate::{EE_UNITS_UCB_DO_CLEAR_GATE_HIGHLIGHTS, EE_UNITS_UCB_DO_FIND_GATE_WALL};
     let mut slot = |v: usize| *out = v;
     let mouse = || crate::gamecpp::msg_direct::mouse_position();
@@ -138,16 +137,8 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_LOCK_LEAVE => {
             crate::gamecpp::app_direct::ghost_lock(g_world(), false);
         }
-        EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => {
-            let m = mouse();
-            let what = EE_UNITS_GHOST_DO_PREVIEW_PLACEMENT;
-            sys::ee_units_ghost_body(what, (0, core::ptr::from_ref(&m) as usize as u64), None);
-        }
-        EE_SCREENS_SEUNX_PREVIEW_GATE => {
-            let m = mouse();
-            let what = EE_UNITS_GHOST_DO_PREVIEW_GATE;
-            sys::ee_units_ghost_body(what, (0, core::ptr::from_ref(&m) as usize as u64), Some(&mut i[2]));
-        }
+        EE_SCREENS_SEUNX_PREVIEW_PLACEMENT => sys::preview_at(mouse()),
+        EE_SCREENS_SEUNX_PREVIEW_GATE => sys::preview_gate_at(mouse(), &mut i[2]),
         EE_SCREENS_SEUNX_FIND_GATE_WALL => {
             let tile = (i[0] as i32 as u32 as i64) | ((i[1] as i32 as u32 as i64) << 32);
             let what = EE_UNITS_UCB_DO_FIND_GATE_WALL;

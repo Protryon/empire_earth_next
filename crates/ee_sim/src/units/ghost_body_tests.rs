@@ -163,7 +163,7 @@ fn the_preview_moves_each_ghost_and_refills_it() {
         .answer(EE_UNITS_GHOST_TILE_SIZE, G, 1)
         .answer(EE_UNITS_GHOST_IS_LAND_BUILDING, G, 1)
         .land(0, 20, 0, 20, 0);
-    preview_placement(&mut h, 99);
+    preview_placement(&mut h);
     let ops: Vec<i32> = h.log.iter().map(|e| e.0).collect();
     assert_eq!(ops[0], EE_UNITS_GHOST_POSITION_RESET);
     assert_eq!(ops[1], EE_UNITS_GHOST_LOCK_ENTER);
@@ -173,7 +173,7 @@ fn the_preview_moves_each_ghost_and_refills_it() {
     assert_eq!(h.count(EE_UNITS_GHOST_LOCATION_TO_TILE), 1);
     // off the view: nothing moves
     let mut h = Mock::default();
-    preview_placement(&mut h, 99);
+    preview_placement(&mut h);
     assert_eq!(h.count(EE_UNITS_GHOST_GHOST_AT), 0);
 }
 
@@ -189,7 +189,7 @@ fn the_gate_preview_takes_a_marked_walls_direction() {
         .answer(EE_UNITS_GHOST_UNIT_GATE_DIRECTION, 0, 3)
         .land(0, 3, 0, 3, 0);
     let mut d = 1;
-    preview_gate(&mut h, 99, &mut d);
+    preview_gate(&mut h, &mut d);
     assert_eq!(d, 3);
     assert_eq!(h.count(EE_UNITS_GHOST_TURN_GATE_PART), 3);
     let parts: Vec<i64> = h.log.iter().filter(|e| e.0 == EE_UNITS_GHOST_TURN_GATE_PART).map(|e| e.4).collect();
