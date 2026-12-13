@@ -24,28 +24,16 @@ use ee_base::math::um;
 // ---------------------------------------------------------------------------------------------------------------
 // The host
 
-/// `gPhysics->mGameTime`.
-pub const EE_AI_UNITS_HOST_NOW: i32 = 2;
 /// `gWorld.GetUnit(a)` (0: none).
 pub const EE_AI_UNITS_HOST_UNIT: i32 = 3;
-/// `gMapWidth | gMapHeight << 32` (0 without a map).
-pub const EE_AI_UNITS_HOST_MAP_SIZE: i32 = 4;
 /// `EECPNextClassByName(a)` (a NUL-terminated name).
 pub const EE_AI_UNITS_HOST_CLASS_BY_NAME: i32 = 5;
 /// `EECPNextClassName(a)` into `out` (1024 bytes, NUL-terminated) -> its length.
 pub const EE_AI_UNITS_HOST_CLASS_NAME: i32 = 6;
-/// `a->mIsDetachedFromAI = false` (when set).
-pub const EE_AI_UNITS_HOST_ATTACH: i32 = 8;
-/// `gContinentManager.GetContinent((a, b), c ? kAIPathWaterBody : kAIPathLandMass)`.
-pub const EE_AI_UNITS_HOST_CONTINENT: i32 = 11;
 /// With the trace on: `EECPTraceOut(player, a, "%s", b)` under the "next" scope.
 pub const EE_AI_UNITS_HOST_TRACE: i32 = 12;
 /// The facts of the unit `a` (an own or allied complex unit's record, `EeAiUnitsFacts`) into `out`.
 pub const EE_AI_UNITS_HOST_FACTS: i32 = 13;
-/// `EECPNextAssigned(player, a)`.
-pub const EE_AI_UNITS_HOST_ASSIGNED: i32 = 14;
-/// `EECPNextHasRoom(player, a)`.
-pub const EE_AI_UNITS_HOST_HAS_ROOM: i32 = 15;
 // (17..20, the teams: ee_sim app teams_ffi.rs, read directly)
 
 /// What a unit's record needs beyond the views (`EE_AI_UNITS_HOST_FACTS`): its goal's place and target, its home
@@ -83,72 +71,17 @@ impl EeAiUnitsFacts {
     }
 }
 
-/// The host: the world's and the continent manager's reads in Rust ([`world_ops`]), the rest the C++'s.
-fn host_out_abc(op: i32, player: CpHandle, args: [i64; 3], out: *mut c_void) -> i64 {
-    use crate::astar::cm::EeAStarCmTable;
-    let [a, b, c] = args;
-    let player_ptr = player.as_ptr();
-    if let Some(r) = host_ops::op(op, player, args, out as usize) {
-        return r;
-    }
-    if let Some(r) = world_ops::op(op, player, a, b, c) {
-        return r;
-    }
-    if let Some(r) = case_ops::op(op, player, args, out as usize) {
-        return r;
-    }
-    let t = crate::world::WorldRead::begin();
-    let cm = crate::astar::world_view::cm();
-    let continents = || cm.map_or(&[][..], |r| &r.tables().tables[EeAStarCmTable::Continents as usize][..]);
-    match op {
-        EE_AI_UNITS_HOST_NOW => crate::world::WorldView::global(&t).map_or(0, |w| w.game_time()),
-        EE_AI_UNITS_HOST_CONTINENT => {
-            // `GetContinent(tile, c ? kAIPathWaterBody : kAIPathLandMass)`, its CNTQ record and all
-            let Some(r) = cm else { return 0 };
-            i64::from(r.region_id(a as i32, b as i32, if c != 0 { 1 } else { 2 }))
-        }
-        more::EE_AI_UNITS_HOST_AREA_AT => {
-            let id = cm.map_or(0, |r| r.continent_id_at(a as i32, b as i32));
-            if id == 0 {
-                0
-            } else {
-                continents().get(id as usize).copied().unwrap_or(0) as i64
-            }
-        }
-        more::EE_AI_UNITS_HOST_AREA_BY_ID => {
-            if a <= 0 || a as usize >= continents().len() {
-                0
-            } else {
-                continents()[a as usize] as i64
-            }
-        }
-        more::EE_AI_UNITS_HOST_FOREST_AT => {
-            let Some(r) = cm else { return 0 };
-            i64::from(r.area_at(crate::astar::cm_queries::CmArea::Forest, a as i32, b as i32) != 0)
-        }
-        _ => (crate::host::game().ee_ai_units_host_cpp)(op, player_ptr as usize as u64, [a, b, c], out as usize as u64),
-    }
-}
-
+/// Only operations implemented by ee_game still cross the host boundary.
 pub(super) fn cpp_call(op: i32, me: *mut c_void, a: i64, b: i64, c: i64, out: *mut c_void) -> i64 {
     (crate::host::game().ee_ai_units_host_cpp)(op, me as usize as u64, [a, b, c], out as usize as u64)
 }
 
 fn host(op: i32, me: CpHandle, a: i64, b: i64, c: i64) -> i64 {
-    host_out_abc(op, me, [a, b, c], std::ptr::null_mut())
-}
-
-fn now() -> i32 {
-    host(EE_AI_UNITS_HOST_NOW, CpHandle::NULL, 0, 0, 0) as i32
-}
-
-fn map_size() -> (i32, i32) {
-    let v = host(EE_AI_UNITS_HOST_MAP_SIZE, CpHandle::NULL, 0, 0, 0) as u64;
-    ((v & 0xffff_ffff) as i32, (v >> 32) as i32)
+    (crate::host::game().ee_ai_units_host_cpp)(op, me.0, [a, b, c], 0)
 }
 
 fn continent(x: i32, y: i32, sea: bool) -> u16 {
-    host(EE_AI_UNITS_HOST_CONTINENT, CpHandle::NULL, x as i64, y as i64, sea as i64) as u16
+    crate::astar::world_view::cm().map_or(0, |r| r.region_id(x, y, if sea { 1 } else { 2 }) as u16)
 }
 
 fn class_by_name(l: LuaCtx<'_>, name: &CStr) -> i32 {
@@ -512,7 +445,7 @@ fn name_of<'s>(l: LuaCtx<'_>, s: &'s mut UnitsState, unit_type: i32) -> &'s CStr
 
 /// `EECPUnitsRemember`: what the player sees of its enemies (every game second)
 fn remember(g: &Game<'_>, s: &mut UnitsState) {
-    let now = now();
+    let now = g.world.game_time() as i32;
     let n = g.world.num_players().min(64);
     for p in 1..n {
         let Some(other) = g.world.player(p as usize) else { continue };
@@ -578,9 +511,9 @@ fn upgrade_attack_range(g: &Game<'_>, r: &Remembered) -> Option<(i32, i32)> {
 /// `EECPUnitsDangerBuild`: the threat layer from what the player sees and remembers and where its citizens were
 /// hurt, the lost layer, the influence layer
 fn danger_build(g: &Game<'_>, s: &mut UnitsState) {
-    let (w, h) = map_size();
+    let (w, h) = host_ops::map_size(g.world.map().is_some());
     s.danger_begin(w, h);
-    let now = now();
+    let now = g.world.game_time() as i32;
     let memory: Vec<Remembered> = s.memory.values().copied().collect();
     for r in &memory {
         if let Some((attack, range)) = upgrade_attack_range(g, r) {
@@ -618,14 +551,20 @@ fn take(s: StateRef, c: &UnitView<'_>) {
 }
 
 /// `EECPUnitsRelease`
-fn release(g: &Game<'_>, s: StateRef, c: &UnitView<'_>) {
-    let removed = s.with_mut(|st| st.held.remove(&(c.id() as i32)));
-    if !removed || c.class().is_some_and(|k| is_building(&k)) {
-        return;
-    }
-    if c.complex_fields().mIsDetachedFromAI {
-        host(EE_AI_UNITS_HOST_ATTACH, g.me_ptr, c.handle() as i64, 0, 0);
-    }
+fn release(s: StateRef, c: &UnitView<'_>) {
+    let saved = c.id() as i32;
+    let key = c.unit_id();
+    crate::ai::ai_world_mut(|world| {
+        let st = world.ai_units_states_mut().get_mut(s.0).expect("live UnitsState");
+        if !st.held.remove(&saved) || c.class_in(world).is_some_and(|class| is_building(&class)) {
+            return;
+        }
+        if let Some(u) = key.and_then(|id| world.units_mut().get_mut(id)) {
+            if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT && u.complex.mIsDetachedFromAI {
+                u.complex.mIsDetachedFromAI = false;
+            }
+        }
+    });
 }
 
 /// `EECPUnitsAreaNear`: the land mass (or water body) at a tile, else the nearest within 3 tiles
@@ -769,10 +708,10 @@ pub(crate) fn on_damage(me: CpHandle, attacker_player: i32, amount: i32, unit: u
             Game::on_map(&u),
             x as i32,
             y as i32,
+            g.world.game_time() as i32,
         ))
     });
-    let Some((id, lost, attacker, citizen, on_map, x, y)) = info else { return };
-    let t_now = now();
+    let Some((id, lost, attacker, citizen, on_map, x, y, t_now)) = info else { return };
     with_units_state_mut(me, |s| {
         s.on_damage(id, attacker_player, amount, lost, attacker, citizen, on_map, x, y, t_now);
     });
@@ -790,10 +729,9 @@ pub(crate) fn ee_ai_units_on_dealt(me: u64, amount: i32, victim: u64) {
             return None;
         }
         let (x, y) = v.tile_xy();
-        Some((Game::on_map(&v), x as i32, y as i32))
+        Some((Game::on_map(&v), x as i32, y as i32, g.world.game_time() as i32))
     });
-    if let Some((on_map, x, y)) = hit {
-        let t_now = now();
+    if let Some((on_map, x, y, t_now)) = hit {
         with_units_state_mut(cp, |s| s.trade(on_map, x, y, 0, amount, t_now));
     }
 }
@@ -801,44 +739,37 @@ pub(crate) fn ee_ai_units_on_dealt(me: u64, amount: i32, victim: u64) {
 /// `EECPUnitsOnPlaced` (`created`), `EECPUnitsOnCompleted` (`built`, a building only) and `EECPUnitsOnGoalDone`
 /// (`idle`, a held unit only) by `ev_kind` (EV_CREATED, EV_BUILT, EV_IDLE).
 pub(crate) fn on_unit(me: CpHandle, ev_kind: i32, unit: u64) {
-    let ev = crate::ai::ai_world(|world| {
-        let u = UnitView::from_world_handle(world, unit)?;
+    crate::ai::ai_world_mut(|world| {
+        let Some(u) = UnitView::from_world_handle(world, unit) else { return };
         let class = u.class_in(world);
         let id = u.id() as i32;
-        match ev_kind {
-            EV_CREATED => class.map(|c| (EV_CREATED, id, c.unit_type() as i32, false)),
-            EV_BUILT => class.filter(is_building).map(|c| (EV_BUILT, id, c.unit_type() as i32, false)),
-            EV_IDLE => Some((EV_IDLE, id, class.map_or(0, |c| c.unit_type() as i32), true)),
-            _ => None,
-        }
-    });
-    let Some((kind, id, ut, need_held)) = ev else { return };
-    let t_now = now();
-    with_units_state_mut(me, |s| {
-        if !need_held || s.held.contains(&id) {
-            s.event_add(kind, id, 0, ut, 0, t_now);
+        let unit_type = match (ev_kind, class) {
+            (EV_CREATED, Some(c)) => c.unit_type() as i32,
+            (EV_BUILT, Some(c)) if is_building(&c) => c.unit_type() as i32,
+            (EV_IDLE, class) => class.map_or(0, |c| c.unit_type() as i32),
+            _ => return,
+        };
+        let now = WorldView::from_world(world).map_or(0, |w| w.game_time() as i32);
+        let Some(key) = me.units_key(world) else { return };
+        let Some(state) = world.ai_units_states_mut().get_mut(key) else { return };
+        if ev_kind != EV_IDLE || state.held.contains(&id) {
+            state.event_add(ev_kind, id, 0, unit_type, 0, now);
         }
     });
 }
 
 /// `EECPUnitsOnAttackPlayer` (`attack_player`, `defend_player`) and `EECPUnitsOnFlare` (`flare` at x, y).
 pub fn units_on_player(me: CpHandle, ev_kind: i32, player: i32, x: i32, y: i32) {
-    let t_now = now();
-    with_units_state_mut(me, |s| {
-        if ev_kind == EV_FLARE {
-            s.event_add(EV_FLARE, 0, player, x, y, t_now);
-        } else {
-            s.event_add(ev_kind, 0, player, -1, 0, t_now);
-        }
+    let now = crate::ai::next_game::now() as i32;
+    with_units_state_mut(me, |state| {
+        let (x, y) = if ev_kind == EV_FLARE { (x, y) } else { (-1, 0) };
+        state.event_add(ev_kind, 0, player, x, y, now);
     });
 }
 
 /// `EECPUnitsOnFlare`: flare at `(x, y)` from `player`.
 pub(crate) fn on_flare(me: CpHandle, player: i32, pos: (i32, i32)) {
-    let t_now = now();
-    with_units_state_mut(me, |s| {
-        s.event_add(EV_FLARE, 0, player, pos.0, pos.1, t_now);
-    });
+    units_on_player(me, EV_FLARE, player, pos.0, pos.1);
 }
 
 /// `EECPUnitsOnTaken`: the complex unit `unit` left the player (not a swap): died or converted.
@@ -857,10 +788,9 @@ pub(crate) fn on_taken(me: CpHandle, unit: u64) {
         // converted: alive and another player's now (a kill still has its hit points here: EEComplexUnit::Kill calls
         // UnitTaken before it zeroes them; AI_RESEARCH §8.41)
         let converted = u.hit_points() > 0 && u.player().is_some_and(|p| p.handle() != g.me.handle());
-        Some((id, killer, converted, u.class().map_or(-1, |c| c.unit_type() as i32)))
+        Some((id, killer, converted, u.class().map_or(-1, |c| c.unit_type() as i32), g.world.game_time() as i32))
     });
-    let Some((id, killer, converted, unit_type)) = info else { return };
-    let t_now = now();
+    let Some((id, killer, converted, unit_type, t_now)) = info else { return };
     with_units_state_mut(me, |s| {
         s.event_add(if converted { EV_CONVERTED } else { EV_DIED }, id, killer, unit_type, 0, t_now);
         s.held.remove(&id);
@@ -1013,7 +943,7 @@ fn lua_me(l: LuaCtx<'_>) -> i32 {
 
 /// `ai.time()`
 fn lua_time(l: LuaCtx<'_>) -> i32 {
-    l.push_integer(now() as i64);
+    l.push_integer(crate::ai::next_game::now() as i32 as i64);
     1
 }
 
@@ -1076,7 +1006,7 @@ fn lua_map(l: LuaCtx<'_>) -> i32 {
     let s = StateRef::of(me_of(l));
     charge(l, s, COST_CALL);
     l.new_table();
-    let (w, h) = map_size();
+    let (w, h) = host_ops::map_size(more::has_map());
     set_int(l, c"width", w);
     set_int(l, c"height", h);
     1
@@ -1166,7 +1096,7 @@ fn lua_resources(l: LuaCtx<'_>) -> i32 {
                 continue;
             }
             let Some(key) = passes(&u, &f) else { continue };
-            if room && host(EE_AI_UNITS_HOST_HAS_ROOM, g.me_ptr, u.handle() as i64, 0, 0) == 0 {
+            if room && !crate::ai::next_game::next_has_room(g.me_ptr, u.handle()) {
                 continue;
             }
             s.with_mut(|st| st.sorted.push(EeAiUnitsSortEntry { key, id: u.id() as i32 }));
@@ -1204,8 +1134,8 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
         set_int(l, c"amount", u.resource_amount() as i32);
         // a resource's hit points stand at 1 until it is first gathered from
         set_bool(l, c"untapped", u.hit_points() > 0);
-        set_int(l, c"workers", host(EE_AI_UNITS_HOST_ASSIGNED, g.me_ptr, u.handle() as i64, 0, 0) as i32);
-        set_bool(l, c"has_room", host(EE_AI_UNITS_HOST_HAS_ROOM, g.me_ptr, u.handle() as i64, 0, 0) != 0);
+        set_int(l, c"workers", crate::ai::next_game::next_assigned(g.me_ptr, u.handle()));
+        set_bool(l, c"has_room", crate::ai::next_game::next_has_room(g.me_ptr, u.handle()));
         return;
     }
     set_int(l, c"hp", u.hit_points() as i32);
@@ -1556,7 +1486,7 @@ fn hold(l: LuaCtx<'_>, take_it: bool) -> i32 {
         if take_it {
             take(s, &c);
         } else {
-            release(&g, s, &c);
+            release(s, &c);
         }
         n += 1;
     }
@@ -1680,7 +1610,7 @@ fn lua_mark(l: LuaCtx<'_>) -> i32 {
         y: int_at(l, 2),
         r: r as i32,
         value: v.clamp(0, 30000),
-        until: now() + ms as i32,
+        until: crate::ai::next_game::now() as i32 + ms as i32,
     };
     s.with_mut(|st| st.mark(m));
     l.push_boolean(true);
@@ -2086,7 +2016,7 @@ fn begin(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, inside: bool, test: Test, ver
         trace_cmd(g, s, verb, r, 0, 0, 0);
         return Some(result(l, r, 0, 0));
     }
-    let t_now = now();
+    let t_now = g.world.game_time() as i32;
     if !s.with_mut(|st| st.within_limits(ids2_len, t_now)) {
         trace_cmd(g, s, verb, LIMIT, 0, 0, 0);
         return Some(result(l, LIMIT, 0, 0));
@@ -2587,7 +2517,7 @@ fn lua_replant(l: LuaCtx<'_>) -> i32 {
     if granary.is_none() {
         return result(l, BAD_ARGUMENT, 0, 0);
     }
-    let t_now = now();
+    let t_now = g.world.game_time() as i32;
     let allowed = s.with_mut(|st| {
         st.ids2.clear();
         st.ids2.push(id);
@@ -2661,8 +2591,6 @@ fn lua_patrol(l: LuaCtx<'_>) -> i32 {
     done(l, &g, s, "patrol", n, first)
 }
 
-/// `EECPWallClass(player)`: the epoch's wall as the classic wall manager takes it.
-pub const EE_AI_UNITS_HOST_WALL_CLASS: i32 = 41;
 pub const EE_AI_UNITS_MSG_BUILD_WALL: i32 = 26;
 const NOT_IN_EPOCH: i32 = 10;
 
@@ -2672,11 +2600,7 @@ fn lua_wall(l: LuaCtx<'_>) -> i32 {
     command!(l, g, s, false, Test::Citizen, "wall");
     // the class: "wall" (or nil) is the epoch's wall as the classic wall manager takes it (GetWallClass)
     let named = l.type_of(2) == LUA_TNIL || (l.type_of(2) == LUA_TSTRING && l.str_eq(2, c"wall"));
-    let unit_type = if named && g.me.tech_tree().is_some() {
-        host(EE_AI_UNITS_HOST_WALL_CLASS, g.me_ptr, 0, 0, 0) as i32
-    } else {
-        class_arg(l, 2)
-    };
+    let unit_type = if named && g.me.tech_tree().is_some() { world_ops::wall_class(&g) } else { class_arg(l, 2) };
     let class = class_at(&g, unit_type).filter(|c| c.wall());
     let Some(class) = class.filter(|_| (3..=6).all(|i| is_int(l, i))) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let (x1, y1, x2, y2) = (int_at(l, 3), int_at(l, 4), int_at(l, 5), int_at(l, 6));
@@ -3006,7 +2930,7 @@ fn lua_shore(l: LuaCtx<'_>) -> i32 {
     opt_int(l, 3, c"max", &mut max);
     let max = max.clamp(0, 40);
     charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * 6);
-    let (w, h) = map_size();
+    let (w, h) = host_ops::map_size(true);
     const SIDE: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
     for r in 0..=max {
         for dy in -r..=r {

@@ -29,22 +29,8 @@ pub const EE_AI_UNITS_HOST_TECH_NAME: i32 = 59;
 pub const EE_AI_UNITS_HOST_IMPROVE_COST: i32 = 64;
 /// `player->CanBuy(a, b, NULL)`.
 pub const EE_AI_UNITS_HOST_CAN_BUY: i32 = 65;
-/// `EECPGateClass(player)`.
-pub const EE_AI_UNITS_HOST_GATE_CLASS: i32 = 66;
-/// The side (1..4) a gate fits on over the player's finished wall at the tile (a, b); 0: none.
-pub const EE_AI_UNITS_HOST_GATE_SIDE: i32 = 68;
-/// The tribute of `c` of the resource `b` to the player `a` (the moves and both ledgers).
-pub const EE_AI_UNITS_HOST_TRIBUTE: i32 = 69;
 /// `gWorld.SetDiplomaticStance(player, a, b)`.
 pub const EE_AI_UNITS_HOST_STANCE: i32 = 70;
-/// `EECPNextSiteBlocked(player, unit a, NULL)`.
-pub const EE_AI_UNITS_HOST_SITE_BLOCKED: i32 = 72;
-/// `EECPNextBuildUnsafe(player, a, b)`.
-pub const EE_AI_UNITS_HOST_BUILD_UNSAFE: i32 = 73;
-/// `EECPNextSiteThreat(player, a, b, false, NULL)`.
-pub const EE_AI_UNITS_HOST_SITE_THREAT: i32 = 74;
-/// The classic's enemy test through the fog (the influence regions round the tile (a, b)) -> the count.
-pub const EE_AI_UNITS_HOST_ENEMY_NEAR_ALL: i32 = 75;
 /// `EECPNextPlaceSearch` with `out` an `EeAiUnitsPlace` -> 1 found.
 pub const EE_AI_UNITS_HOST_PLACE: i32 = 76;
 /// `EECPEngineFillsGarrison(player)`.
@@ -1124,11 +1110,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>) -> i32 {
     let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return result(l, BAD_ARGUMENT, 0, 0) };
     let named = l.type_of(1) == LUA_TNIL || (l.type_of(1) == LUA_TSTRING && l.str_eq(1, c"gate"));
-    let unit_type = if named && tree(&g).is_some() {
-        host(EE_AI_UNITS_HOST_GATE_CLASS, me_ptr, 0, 0, 0) as i32
-    } else {
-        class_arg(l, 1)
-    };
+    let unit_type = if named && tree(&g).is_some() { world_ops::gate_class(&g) } else { class_arg(l, 1) };
     let class = class_ok(&g, unit_type).filter(|c| {
         use crate::units::kinds::{EE_CLASS_KIND_GATE, EE_UNIT_CLASS_KINDS};
         c.category() < 256 && EE_UNIT_CLASS_KINDS[c.category() as usize] & EE_CLASS_KIND_GATE != 0
@@ -1144,7 +1126,7 @@ pub(super) fn lua_gate(l: LuaCtx<'_>) -> i32 {
         trace_cmd(&g, s, "gate", NOT_IN_EPOCH, 0, unit_type, 0);
         return result(l, NOT_IN_EPOCH, 0, 0);
     }
-    let side = host(EE_AI_UNITS_HOST_GATE_SIDE, me_ptr, x as i64, y as i64, 0);
+    let side = host_ops::gate_side(me_ptr, x, y);
     if side == 0 {
         trace_cmd(&g, s, "gate", CANNOT_PLACE, 0, unit_type, x * 10000 + y);
         return result(l, CANNOT_PLACE, 0, 0);
@@ -1198,7 +1180,7 @@ pub(super) fn lua_tribute(l: LuaCtx<'_>) -> i32 {
     }
     for (k, &a) in amount.iter().enumerate() {
         if a > 0 {
-            host(EE_AI_UNITS_HOST_TRIBUTE, me_ptr, other as i64, RESOURCE_FOOD as i64 + k as i64, a as i64);
+            world_ops::tribute(&g, other, RESOURCE_FOOD + k as u64, a);
         }
     }
     trace_cmd(&g, s, "tribute", OK, 1, other, total);
@@ -1387,19 +1369,20 @@ pub(super) fn lua_enemy_near(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_CALL + 20 * COST_SCAN);
-    let has_map = {
-        let t = read_token();
-        WorldView::global(&t).is_some_and(|w| w.map().is_some())
-    };
-    if !is_int(l, 1) || !is_int(l, 2) || !has_map {
+    let t = read_token();
+    let Some(g) = Game::new(&t, me_ptr) else {
         l.push_boolean(false);
         return 1;
-    }
-    let (x, y) = (int_at(l, 1) as i64, int_at(l, 2) as i64);
+    };
+    let Some(map) = g.world.map().filter(|_| is_int(l, 1) && is_int(l, 2)) else {
+        l.push_boolean(false);
+        return 1;
+    };
+    let (x, y) = (int_at(l, 1), int_at(l, 2));
     let near = if host(EE_AI_UNITS_HOST_SEES_ALL, me_ptr, 0, 0, 0) == 0 {
-        host(EE_AI_UNITS_HOST_SITE_THREAT, me_ptr, x, y, 0) != 0
+        crate::ai::next_game::next_site_threat(me_ptr.as_ptr(), x, y, false).0 != 0
     } else {
-        host(EE_AI_UNITS_HOST_ENEMY_NEAR_ALL, me_ptr, x, y, 0) > 0
+        world_ops::enemy_near_all(&g, &map, x, y) > 0
     };
     l.push_boolean(near);
     1
@@ -1420,7 +1403,7 @@ pub(super) fn lua_site_blocked(l: LuaCtx<'_>) -> i32 {
         l.push_cstr(c"unexplored");
         return 1;
     }
-    let kind = host(EE_AI_UNITS_HOST_SITE_BLOCKED, me_ptr, handle as i64, 0, 0);
+    let kind = crate::ai::next_game::next_site_blocked(me_ptr, handle).0;
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1436,7 +1419,7 @@ pub(super) fn lua_build_unsafe(l: LuaCtx<'_>) -> i32 {
     if !is_int(l, 1) || !is_int(l, 2) {
         return 0;
     }
-    let kind = host(EE_AI_UNITS_HOST_BUILD_UNSAFE, me_ptr, int_at(l, 1) as i64, int_at(l, 2) as i64, 0);
+    let kind = crate::ai::next_game::next_build_unsafe(me_ptr, int_at(l, 1), int_at(l, 2));
     if kind <= 0 || kind >= 6 {
         return 0;
     }
@@ -1512,10 +1495,6 @@ pub(super) fn lua_used(l: LuaCtx<'_>) -> i32 {
 // planner's utilities and the path manager's requests). The continent manager's objects are reached only through
 // these host ops: lane C re-points them when the continents move.
 
-/// `gContinentManager.GetContinentAt(a, b)` (an `EEAIContinent*`; 0: none).
-pub const EE_AI_UNITS_HOST_AREA_AT: i32 = 80;
-/// `GetContinentByID(a)` for `0 < a < mContinents.size()` (0: none).
-pub const EE_AI_UNITS_HOST_AREA_BY_ID: i32 = 81;
 /// The area `a`'s id, category and tile count (`EeAiUnitsArea` into `out`).
 pub const EE_AI_UNITS_HOST_AREA_INFO: i32 = 82;
 /// A random tile of the area `a` from a stream seeded `(unsigned long)b` (`EeAiUnitsArea`'s x, y) -> 1, or 0 for an
@@ -1530,8 +1509,6 @@ pub const EE_AI_UNITS_HOST_WATER_SHORE: i32 = 85;
 pub const EE_AI_UNITS_HOST_WALL_LINE: i32 = 86;
 /// The wall line `out` (a `EeAiUnitsTiles`) is blocked by a land building (IsPathBlocked).
 pub const EE_AI_UNITS_HOST_WALL_BLOCKED: i32 = 87;
-/// `gContinentManager.GetForestAt((a, b)) != NULL`.
-pub const EE_AI_UNITS_HOST_FOREST_AT: i32 = 88;
 /// `EEAreTilesLevel` of the five tiles `out` (a `EeAiUnitsTiles`).
 pub const EE_AI_UNITS_HOST_TILES_LEVEL: i32 = 89;
 // (90..93 were the wall path and the wall routes' request, state and take: Rust since the paths lane's round 2,
@@ -1579,9 +1556,7 @@ pub struct EeAiUnitsTiles {
     pub to: [i32; 2],
 }
 
-fn area_at(x: i32, y: i32) -> u64 {
-    host(EE_AI_UNITS_HOST_AREA_AT, CpHandle::NULL, x as i64, y as i64, 0) as u64
-}
+use super::host_ops::area_at;
 
 fn area_info(a: u64) -> EeAiUnitsArea {
     let mut r = EeAiUnitsArea::default();
@@ -1622,11 +1597,11 @@ fn push_tiles(l: LuaCtx<'_>, s: StateRef) {
 }
 
 fn in_map(x: i32, y: i32) -> bool {
-    let (w, h) = map_size();
+    let (w, h) = host_ops::map_size(has_map());
     x >= 0 && y >= 0 && x < w && y < h
 }
 
-fn has_map() -> bool {
+pub(super) fn has_map() -> bool {
     let t = read_token();
     WorldView::global(&t).is_some_and(|w| w.map().is_some())
 }
@@ -1667,7 +1642,7 @@ pub(super) fn lua_water_sites(l: LuaCtx<'_>) -> i32 {
         st.tiles.dedup();
         st.sites.clear();
     });
-    let (w, h) = map_size();
+    let (w, h) = host_ops::map_size(true);
     {
         let t = read_token();
         let Some(g) = Game::new(&t, me_ptr) else { return 1 };
@@ -1722,7 +1697,7 @@ pub(super) fn lua_area(l: LuaCtx<'_>) -> i32 {
     } else if is_int(l, 1) {
         let id = l.to_integer(1);
         if id > 0 {
-            area = host(EE_AI_UNITS_HOST_AREA_BY_ID, CpHandle::NULL, id, 0, 0) as u64;
+            area = host_ops::area_by_id(id);
         }
     }
     if area == 0 {
@@ -1793,13 +1768,13 @@ pub(super) fn lua_area_point(l: LuaCtx<'_>) -> i32 {
     if id <= 0 {
         return 0;
     }
-    let area = host(EE_AI_UNITS_HOST_AREA_BY_ID, CpHandle::NULL, id, 0, 0);
+    let area = host_ops::area_by_id(id);
     if area == 0 {
         return 0;
     }
     let mut a = EeAiUnitsArea::default();
     let seed = l.to_integer(2);
-    if host_ops::area_point(area as u64, seed, &mut a) == 0 {
+    if host_ops::area_point(area, seed, &mut a) == 0 {
         return 0;
     }
     l.push_integer(a.x as i64);
@@ -1862,7 +1837,7 @@ pub(super) fn lua_unexplored(l: LuaCtx<'_>) -> i32 {
     if land == 0 {
         land = area_near(x, y, sea) as i32;
     }
-    let (w, h) = map_size();
+    let (w, h) = host_ops::map_size(true);
     charge(l, s, COST_CALL + ((w / grid + 1) * (h / grid + 1) * 3) as i64);
     let t = read_token();
     let Some(g) = Game::new(&t, me_ptr) else { return 0 };
@@ -1940,7 +1915,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>) -> i32 {
             let (tx, ty) = s.with(|st| st.tiles[j]);
             // off the map, a forest, or not on land (water, a cliff, space)
             let block = if !map.as_ref().is_some_and(|m| m.tile(tx as i64, ty as i64).is_some())
-                || host(EE_AI_UNITS_HOST_FOREST_AT, me_ptr, tx as i64, ty as i64, 0) != 0
+                || host_ops::forest_at(tx, ty)
             {
                 true
             } else {
@@ -1992,24 +1967,24 @@ pub(super) fn lua_wall_path(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let s = StateRef::of(me_ptr);
     l.create_table(0, 0);
-    if !(2..=5).all(|i| is_int(l, i)) || !has_map() {
+    if !(2..=5).all(|i| is_int(l, i)) {
         return 1;
     }
-    let unit = {
+    let (unit, map) = {
         let t = read_token();
-        match Game::new(&t, me_ptr) {
-            Some(g) if is_int(l, 1) => {
-                let raw_id = int_at(l, 1);
-                g.own(s, raw_id).map_or(0, |u| u.handle())
-            }
-            _ => 0,
+        let Some(g) = Game::new(&t, me_ptr) else { return 1 };
+        let Some(map) = g.world.map() else { return 1 };
+        if !is_int(l, 1) {
+            return 1;
         }
+        let unit = g.own(s, int_at(l, 1)).map_or(0, |u| u.handle());
+        (unit, map.handle())
     };
     if unit == 0 {
         return 1;
     }
     let ends = [[int_at(l, 2), int_at(l, 3)], [int_at(l, 4), int_at(l, 5)]];
-    let n = wall_path_tiles(s, unit, ends);
+    let n = wall_path_tiles(s, unit, map, ends);
     let area = ((ends[1][0] - ends[0][0]).abs() + 1) * ((ends[1][1] - ends[0][1]).abs() + 1);
     charge(l, s, COST_CALL + area as i64 * COST_SCAN + n * COST_FIELD * 2);
     push_tiles(l, s);
@@ -2022,7 +1997,7 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>) -> i32 {
     let me_ptr = me_of(l);
     let s = StateRef::of(me_ptr);
     charge(l, s, COST_COMMAND);
-    if !(1..=5).all(|i| is_int(l, i)) || !has_map() {
+    if !(1..=5).all(|i| is_int(l, i)) {
         l.push_nil();
         return 1;
     }
@@ -2030,7 +2005,8 @@ pub(super) fn lua_wall_route(l: LuaCtx<'_>) -> i32 {
     let ok = {
         let t = read_token();
         Game::new(&t, me_ptr).is_some_and(|g| {
-            enemy > 0
+            g.world.map().is_some()
+                && enemy > 0
                 && (enemy as u64) < g.world.num_players()
                 && g.world.player(enemy as usize).is_some()
                 && class_at(&g, TYPE_CITIZEN).is_some()
@@ -2082,12 +2058,8 @@ pub(super) fn lua_wall_route_result(l: LuaCtx<'_>) -> i32 {
 /// `ai.wall_path`'s search: the own unit's FindPath inside the box of the two tiles (kind 1, 0x32 revs, the wall
 /// pather; its PMRQ record) into `s.tiles` -> its length.
 #[cfg(not(test))]
-fn wall_path_tiles(s: StateRef, unit: u64, ends: [[i32; 2]; 2]) -> i64 {
+fn wall_path_tiles(s: StateRef, unit: u64, map: u64, ends: [[i32; 2]; 2]) -> i64 {
     use crate::astar::modifier_obj::{handle, new_wall_pather};
-    let map = {
-        let t = read_token();
-        WorldView::global(&t).and_then(|w| w.map()).map_or(0, |m| m.handle())
-    };
     let (from, to) = ((ends[0][0] as i32, ends[0][1] as i32), (ends[1][0] as i32, ends[1][1] as i32));
     // `EEAIAStarBounds::Set(from)` then `Extend(to)`
     let window = crate::astar::pm_entry::EePathWindow {
@@ -2109,7 +2081,7 @@ fn wall_path_tiles(s: StateRef, unit: u64, ends: [[i32; 2]; 2]) -> i64 {
 }
 
 #[cfg(test)]
-fn wall_path_tiles(s: StateRef, _unit: u64, _ends: [[i32; 2]; 2]) -> i64 {
+fn wall_path_tiles(s: StateRef, _unit: u64, _map: u64, _ends: [[i32; 2]; 2]) -> i64 {
     s.with_mut(|st| st.tiles.clear());
     0
 }

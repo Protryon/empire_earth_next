@@ -1,8 +1,4 @@
-//! The classic_lua units host's operations whose bodies moved to Rust in the AI Thread cluster's round 9 (were
-//! EECPNextUnits.cpp's cases with more than one statement): the map's size, a unit's attach, a player's upgrade of a
-//! class, a gatherer's target, the selection's start, a command's message under the borrowed slot, the building
-//! block test, the affordability of a tech, the garrison fill. What only C++ holds is one `ee_ai_units_host_cpp` case
-//! each (EE_AI_UNITS_HOST_* from 141).
+//! AI command dispatch, borrowed player slots, building placement and improvement costs.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
@@ -10,7 +6,6 @@ use std::ffi::c_void;
 
 use super::more;
 use super::*;
-use crate::world::view::{WorldRead, WorldView};
 
 // ---- the C++ host's cases these bodies ask (EECPNextUnits.cpp ee_ai_units_host_cpp)
 /// the message record `out` of type `a` built and run as the human's, from the slot `b` (0: as it is)
@@ -36,54 +31,6 @@ pub const MESSAGE_TYPES: [u8; 31] = [
 ];
 
 use super::cpp_call as cpp;
-
-/// The operations whose bodies are Rust (None: the others').
-pub(super) fn op(op: i32, player: crate::ai::CpHandle, args: [i64; 3], _out: usize) -> Option<i64> {
-    let me = player.as_ptr();
-    let [a, b, _c] = args;
-    Some(match op {
-        EE_AI_UNITS_HOST_MAP_SIZE => {
-            // `gMapWidth | gMapHeight << 32` (the continent manager's record holds them), 0 without a map
-            let t = WorldRead::begin();
-            let has_map = WorldView::global(&t).is_some_and(|w| w.map().is_some());
-            let (w, h) = match crate::astar::world_view::cm() {
-                Some(r) if has_map => (r.width as i32, r.height as i32),
-                _ => (0, 0),
-            };
-            pack(w, h)
-        }
-        // the gather safety (ee_ai next_game.rs)
-        #[cfg(not(test))]
-        EE_AI_UNITS_HOST_ASSIGNED => i64::from(crate::ai::next_game::next_assigned(me, a as u64)),
-        #[cfg(not(test))]
-        EE_AI_UNITS_HOST_HAS_ROOM => i64::from(crate::ai::next_game::next_has_room(me, a as u64)),
-        #[cfg(not(test))]
-        more::EE_AI_UNITS_HOST_SITE_BLOCKED => i64::from(crate::ai::next_game::next_site_blocked(me, a as u64).0),
-        #[cfg(not(test))]
-        more::EE_AI_UNITS_HOST_BUILD_UNSAFE => {
-            i64::from(crate::ai::next_game::next_build_unsafe(me, a as i32, b as i32))
-        }
-        #[cfg(not(test))]
-        more::EE_AI_UNITS_HOST_SITE_THREAT => {
-            i64::from(crate::ai::next_game::next_site_threat(me, a as i32, b as i32, false).0)
-        }
-        EE_AI_UNITS_HOST_ATTACH => {
-            // `mIsDetachedFromAI` cleared when set
-            crate::ai::ai_world_mut(|w| {
-                let Some(id) = crate::ai::unit_id_in(w, a as u64) else { return };
-                if let Some(u) = w.units_mut().get_mut(id) {
-                    if u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT
-                        && u.complex.mIsDetachedFromAI
-                    {
-                        u.complex.mIsDetachedFromAI = false;
-                    }
-                }
-            });
-            0
-        }
-        _ => return None,
-    })
-}
 
 /// The next level's cost of class `ty`'s improvement `imp`, as the improve verb pays it (ai.improve_cost): false for
 /// no class, no tech tree, no available node now or no such improvement.
@@ -134,10 +81,6 @@ pub(super) fn block_takes(me: *mut c_void, unit_type: i32, x: i32, y: i32, size:
     let y = y.wrapping_sub(1);
     let span = size.wrapping_add(2);
     crate::units::uu_ffi::ee_units_uu_block_takes(me64, unit_type, x, y, span, span, 0) != 0
-}
-
-fn pack(w: i32, h: i32) -> i64 {
-    (((h as u32 as u64) << 32) | (w as u32 as u64)) as i64
 }
 
 /// A command's message (`EE_AI_UNITS_HOST_EXEC`): run as it is, or under the borrowed slot (the
@@ -196,11 +139,5 @@ mod tests {
         assert_eq!(MESSAGE_TYPES[more::EE_AI_UNITS_MSG_EXCHANGE as usize], 0xae);
         // every message but the empty slot 0 is a game message type (0x41..0xfd)
         assert!(MESSAGE_TYPES[1..].iter().all(|&t| (0x41..=0xfd).contains(&t)));
-    }
-
-    #[test]
-    fn packs_width_low() {
-        assert_eq!(pack(160, 120), (120i64 << 32) | 160);
-        assert_eq!(pack(0, 0), 0);
     }
 }

@@ -184,7 +184,7 @@ fn cstr(b: &[u8]) -> CString {
     CString::new(&b[..end]).unwrap_or_default()
 }
 
-fn now() -> u32 {
+pub(super) fn now() -> u32 {
     // gPhysics->mGameTime
     crate::ai::ai_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.game_time()) as u32)
 }
@@ -2436,24 +2436,23 @@ pub fn next_site_threat(me: *mut c_void, x: i32, y: i32, now_only: bool) -> (i32
 }
 
 /// `EECPNextSiteBlocked`: why the gatherer finders pass a resource unit over.
-pub fn next_site_blocked(me: *mut c_void, unit: u64) -> (i32, i32) {
-    with_state_g(CpHandle::from_ptr(me), |g, s| g.unit(unit).map_or((0, 0), |u| site_blocked(g, s, &u)))
-        .unwrap_or((0, 0))
+pub(super) fn next_site_blocked(me: CpHandle, unit: u64) -> (i32, i32) {
+    with_state_g(me, |g, s| g.unit(unit).map_or((0, 0), |u| site_blocked(g, s, &u))).unwrap_or((0, 0))
 }
 
 /// `EECPNextBuildUnsafe`.
-pub fn next_build_unsafe(me: *mut c_void, x: i32, y: i32) -> i32 {
-    with_state_g(CpHandle::from_ptr(me), |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
+pub(super) fn next_build_unsafe(me: CpHandle, x: i32, y: i32) -> i32 {
+    with_state_g(me, |g, s| build_unsafe(g, s, x, y)).unwrap_or(0)
 }
 
 /// `EECPNextAssigned`.
-pub fn next_assigned(me: *mut c_void, unit: u64) -> i32 {
-    with_g(CpHandle::from_ptr(me), |g| assigned(g, unit)).unwrap_or(0)
+pub(super) fn next_assigned(me: CpHandle, unit: u64) -> i32 {
+    with_g(me, |g| assigned(g, unit)).unwrap_or(0)
 }
 
 /// `EECPNextHasRoom`.
-pub fn next_has_room(me: *mut c_void, unit: u64) -> bool {
-    with_g(CpHandle::from_ptr(me), |g| g.unit(unit).is_some_and(|u| has_room(g, &u))).unwrap_or(false)
+pub(super) fn next_has_room(me: CpHandle, unit: u64) -> bool {
+    with_g(me, |g| g.unit(unit).is_some_and(|u| has_room(g, &u))).unwrap_or(false)
 }
 
 // the reflexes (EECPReflexes.cpp before)
