@@ -61,7 +61,6 @@ pub(crate) enum SpecSlot {
     kScratchCampaignEditorDirectory,
     kScratchTextDirectory,
     kScratchCEMDelete,
-    kScratchMBDirectory,
     kScratchScenario,
 }
 #[cfg(not(test))]

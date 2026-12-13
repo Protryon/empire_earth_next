@@ -143,7 +143,7 @@ pub(crate) fn quick_save_set_load(action: usize) {
     with_rec!(action, Action, GaF, |r| r.mIsLoad = true)
 }
 pub(crate) fn uim_icon_bar_posted_clear(ui: usize) {
-    if let Some(rec) = super::ui_objects::ui().filter(|owner| std::sync::Arc::as_ptr(owner) as usize == ui) {
+    if let Some(rec) = super::ui_objects::UI.matching(core::ptr::with_exposed_provenance(ui)) {
         rec.mIconBarUpdatePosted.store(false, std::sync::atomic::Ordering::Release);
     }
 }

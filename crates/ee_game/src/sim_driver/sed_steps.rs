@@ -1790,7 +1790,7 @@ pub fn step(w: &[String]) -> Step {
             for k in 0..5u32 {
                 let mut selection = 0i32;
                 let mut has = false;
-                x::ee_screens_sets_sub(s, k, Some(&mut selection), Some(&mut has));
+                x::ee_screens_sets_sub(s, k, &mut selection, &mut has);
                 line += &format!(" s{k}={selection}{}", if has { "+" } else { "-" });
             }
             out.push(line);

@@ -54,9 +54,9 @@ fn resource_strings_are_the_table_s() {
 fn wide_strings_read_and_assign_in_place() {
     let mut w = wide("hello");
     assert_eq!(unsafe { wide_bytes(&w) }, b"hello");
-    wide_assign(&mut w, b"bye\0rest");
+    w.assign_bytes(b"bye\0rest");
     assert_eq!(unsafe { wide_bytes(&w) }, b"bye");
-    assert_eq!(unsafe { (*w.rec).length }, 3);
+    assert_eq!(w.length(), 3);
     free(&mut w);
     for handle in [core::ptr::null(), &CppWide::null()] {
         // SAFETY: both the null pointer and the live empty handle are valid inputs.
@@ -65,8 +65,37 @@ fn wide_strings_read_and_assign_in_place() {
 }
 
 fn head(text: &str) -> FormCallHead {
-    // SAFETY: the objects are pointers and a number, all zero.
-    FormCallHead { o: unsafe { core::mem::zeroed() }, text: wide(text) }
+    FormCallHead { o: EeScreensFormCallObjects::default(), text: wide(text) }
+}
+
+#[test]
+fn call_text_is_copied_before_the_next_operation() {
+    let mut h = head("first");
+    let rec = core::ptr::from_mut(&mut h).expose_provenance();
+    let line = with_head(rec, |call| call.text.bytes().to_vec());
+    with_head(rec, |call| call.text.assign_bytes(b"second\0ignored"));
+    assert_eq!(line, b"first");
+    assert_eq!(h.text.bytes(), b"second");
+    free(&mut h.text);
+}
+
+#[test]
+fn cursor_snapshot_preserves_the_previous_target() {
+    let null = core::ptr::null_mut();
+    let mut read = EeScreensCursorRead::new(null, null, null);
+    let ctx = core::ptr::from_mut(&mut read).expose_provenance();
+    let previous = cursor_snapshot(ctx);
+    let mut item = 0u8;
+    let target = core::ptr::from_mut(&mut item).cast::<c_void>();
+    with_cursor(ctx, |cursor| cursor.target = target);
+    assert!(previous.target.is_null());
+    assert_eq!(cursor_snapshot(ctx).target, target);
+}
+
+#[test]
+#[should_panic(expected = "invalid HUD form call")]
+fn null_form_call_is_rejected_before_access() {
+    with_head(0, |_| ());
 }
 
 #[test]
@@ -185,6 +214,8 @@ fn the_status_box_fields_and_formats() {
         },
         text: wide("x"),
     };
+    let key = core::ptr::from_mut(&mut call).expose_provenance();
+    assert_eq!(with_box_call(key, |head| head.text.bytes().to_vec()), b"x");
     let op = |call: &mut BoxCallHead, op, a, b, c| unsafe { status_box(call, op, a, b, c) };
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_COUNT, 5, 0), Some(0));
     assert_eq!(op(&mut call, EE_SCREENS_BOX_OP_SET, EE_SCREENS_BOX_FIELD_ATTRIBUTES + 3, 9, 0), Some(0));

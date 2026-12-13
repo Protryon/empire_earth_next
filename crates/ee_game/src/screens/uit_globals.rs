@@ -106,6 +106,7 @@ pub(crate) fn uim_error_callback(data: usize) {
         match (*(data as *mut Option<Answer>)).take() {
             Some(Answer::Call(callback, argument)) => callback(argument.into_inner()),
             Some(Answer::Edit(callback, mut text)) => callback(text.as_mut_ptr().cast()),
+            Some(Answer::Save(save)) => super::question_answers_ffi::submit_save(save),
             Some(Answer::Delete(target)) => crate::screens::save_load_ffi::delete_answered(target),
             None => {}
         }

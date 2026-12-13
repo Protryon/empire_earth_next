@@ -56,13 +56,13 @@ fn replays_the_golden() {
             "none" => {}
             "process" => {
                 // an action posted again while last on the undo list: released, not pushed
-                let last = actions.undo.lock().unwrap().back().copied();
+                let last = actions.undo.lock().unwrap().back().map(HeldAction::id);
                 repeats += actions
                     .queue
                     .lock()
                     .unwrap()
                     .iter()
-                    .filter(|a| matches!(a,Pending::Referenced(value) if Some(*value)==last))
+                    .filter(|a| matches!(a,Pending::Action(value) if Some(value.id())==last))
                     .count();
                 actions.process(&mut h);
             }
@@ -149,4 +149,30 @@ fn minimap_input_keeps_each_point_in_queue_order_under_the_game_lock() {
     actions.process(&mut h);
     assert_eq!(h.1.len(), 2);
     assert_eq!(h.0.len(), 5);
+}
+
+#[test]
+fn transferred_save_action_is_released_once_even_if_never_run() {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    static RELEASES: AtomicUsize = AtomicUsize::new(0);
+    let owned = || {
+        crate::gamecpp::OwnedPtr::new(17, |p| {
+            assert_eq!(p, 17);
+            RELEASES.fetch_add(1, SeqCst);
+        })
+    };
+    let actions = Actions::new();
+    let mut host = Record::default();
+    actions.post_owned(owned());
+    actions.clear(&mut host, Queue::Actions);
+    assert!(host.0.is_empty());
+    assert_eq!(RELEASES.load(SeqCst), 1);
+    actions.post_owned(owned());
+    actions.process(&mut host);
+    assert_eq!(actions.undo(&mut host), 0);
+    assert_eq!(RELEASES.load(SeqCst), 1);
+    actions.clear(&mut host, Queue::Redo);
+    assert_eq!(RELEASES.load(SeqCst), 2);
+    assert!(host.0.contains(&(EE_SCREENS_ACTION_RUN, 17)));
+    assert!(!host.0.iter().any(|(op, _)| matches!(*op, EE_SCREENS_ACTION_REFERENCE | EE_SCREENS_ACTION_DEREFERENCE)));
 }

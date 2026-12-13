@@ -29,11 +29,6 @@ pub(crate) unsafe fn wide_bytes(w: *const CppWide) -> Vec<u8> {
     unsafe { (&*w).bytes().to_vec() }
 }
 
-/// Assign the bytes before the first NUL to an existing text field.
-pub(crate) fn wide_assign(w: &mut CppWide, text: &[u8]) {
-    w.assign_bytes(text);
-}
-
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
 /// when the table has none (the C++'s error path, which records a native error and leaves `out` alone).
 pub(crate) fn resource_string(id: i64) -> Option<&'static [u8]> {
@@ -92,6 +87,15 @@ pub struct EeScreensFormCallObjects {
 pub(crate) struct FormCallHead {
     pub(crate) o: EeScreensFormCallObjects,
     pub(crate) text: CppWide,
+}
+
+/// Borrow the stack record only for one field read or edit. Finish the borrow
+/// before invoking a command that might synchronously enter the HUD again.
+pub(super) fn with_head<R>(rec: usize, access: impl FnOnce(&mut FormCallHead) -> R) -> R {
+    let call = core::ptr::with_exposed_provenance_mut::<FormCallHead>(rec);
+    assert!(!call.is_null() && call.is_aligned(), "invalid HUD form call");
+    // SAFETY: the synchronous form dispatcher supplies its live, exclusive record.
+    access(unsafe { &mut *call })
 }
 
 /// The call's picked unit and first selected unit (`mPicked`, `mFirst`).
@@ -296,6 +300,14 @@ pub(crate) struct BoxCallHead {
     pub(crate) text: CppWide,
 }
 
+/// A status update owns its text and unit references until the update returns.
+pub(super) fn with_box_call<R>(rec: usize, access: impl FnOnce(&mut BoxCallHead) -> R) -> R {
+    let call = core::ptr::with_exposed_provenance_mut::<BoxCallHead>(rec);
+    assert!(!call.is_null() && call.is_aligned(), "invalid HUD status call");
+    // SAFETY: both HUD and editor supply a live, exclusive status record.
+    access(unsafe { &mut *call })
+}
+
 /// The status box's host ops (`ee_screenscpp_status_box`, `EE_SCREENS_BOX_OP_*`) on its record, its controls'
 /// toolkit objects, the held text and the world's views.
 ///
@@ -398,6 +410,19 @@ impl EeScreensCursorRead {
     pub(crate) fn new(player: *mut c_void, group: *mut c_void, first: *mut c_void) -> Self {
         Self { player, group, first, target: core::ptr::null_mut() }
     }
+}
+
+/// Cursor host calls operate on one stack record for the duration of a pick.
+pub(super) fn with_cursor<R>(ctx: usize, access: impl FnOnce(&mut EeScreensCursorRead) -> R) -> R {
+    let read = core::ptr::with_exposed_provenance_mut::<EeScreensCursorRead>(ctx);
+    assert!(!read.is_null() && read.is_aligned(), "invalid HUD cursor call");
+    // SAFETY: the cursor host passes its live, exclusive update record.
+    access(unsafe { &mut *read })
+}
+
+/// Never hold a cursor reference during a world query or a selection change.
+pub(super) fn cursor_snapshot(ctx: usize) -> EeScreensCursorRead {
+    with_cursor(ctx, |read| *read)
 }
 
 /// The cursor's world reads (`ee_screenscpp_cursor`, `EE_SCREENS_CURSOR_OP_*`) on the world's views: the first

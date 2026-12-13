@@ -40,7 +40,6 @@ use crate::rts::mouse::EeRtsMouseFields;
 mod sys {
 
     pub(crate) use crate::gamecpp::app_direct_ops::ee_units_uu_host_tiles_set;
-    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
     pub(crate) use ee_sim::astar::area_ops::area_get_tiles;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_area_tiles;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_effect_expand_tokens;
@@ -151,13 +150,9 @@ fn exec_sc(cmd: ScCmd<'_>) -> i64 {
             }
             #[cfg(not(test))]
             ScCmd::PostDialog(msg) => {
-                let cloned = ee_scenario_message_clone(msg) as usize;
-                sys::ee_screens_ui_post(
-                    g::get!(gUserInterface).cast(),
-                    0x422,
-                    core::ptr::without_provenance_mut(cloned),
-                    null_mut(),
-                );
+                crate::screens::ui_objects::ui_post_with(0x422, || {
+                    core::ptr::without_provenance_mut(ee_scenario_message_clone(msg) as usize)
+                });
                 0
             }
             #[cfg(not(test))]
@@ -249,7 +244,7 @@ pub(crate) fn round_op(
             0
         }
         EE_SCENARIO_ROUND_POST_HIDE => {
-            super::ui_post(0x432, 0);
+            crate::screens::ui_objects::UiSignal::HideMessages.post();
             0
         }
         EE_SCENARIO_ROUND_STOP_SOUNDS => {
@@ -280,7 +275,7 @@ pub(crate) fn round_op(
         }
         EE_SCENARIO_ROUND_CLOSE_MAIN_FORM => {
             #[cfg(not(test))]
-            super::ui_post(0x419, crate::screens::ui_objects::main_game_form() as usize);
+            crate::screens::ui_objects::ui_post(0x419, crate::screens::ui_objects::main_game_form(), null_mut());
             0
         }
         EE_SCENARIO_ROUND_FORM_UI_STATE => {

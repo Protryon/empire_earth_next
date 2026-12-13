@@ -242,7 +242,7 @@ pub fn ee_gamecpp_goal_attack_target(goal: *const EeUnitsGoalBase) -> *mut c_voi
 pub fn group_host(op: i32, _a: u64, _b: u64, c: i64, _d: i64, io: Option<&mut EeUnitsGroupIo>) -> i64 {
     match op {
         EE_UNITS_GROUP_OP_POST_SAVED_GROUP_DO => {
-            crate::screens::ui_objects::ui_post(0x435, c as i32 as isize as *mut c_void, null_mut());
+            crate::screens::ui_objects::UiSignal::SavedGroup(i64::from(c as i32)).post();
             0
         }
         EE_UNITS_GROUP_OP_AREA_EFFECT_RADIUS => {
@@ -558,10 +558,10 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 0
             }
             EE_UNITS_UB_SPLIT_ATTRIBUTE => {
-                let mut cat: u32 = 0;
-                let mut idx: u32 = 0;
                 #[cfg(not(test))]
-                crate::screens::civ_manager_ffi::ee_screens_civm_split(c as u32, &mut cat, &mut idx);
+                let (cat, idx) = crate::screens::civ_manager_ffi::ee_screens_civm_split(c as u32);
+                #[cfg(test)]
+                let (cat, idx) = (0, 0);
                 UB_SCRATCH.with(|s| {
                     let mut b = s.borrow_mut();
                     b.attr[0] = cat;
@@ -581,17 +581,10 @@ pub fn ub_host(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64, io_f: Option<&mu
                 i64::from(ok)
             }
             EE_UNITS_UB_CATEGORY_NAME_ID => {
-                let cat = UB_SCRATCH.with(|s| s.borrow().attr[0] as u32);
-                let mut sid: i32 = 0;
-                #[cfg(not(test))]
-                let ok = crate::screens::civ_manager_ffi::ee_screens_civm_category_name_id(cat, &mut sid);
-                #[cfg(test)]
-                let ok = {
-                    let _ = cat;
-                    false
-                };
-                UB_SCRATCH.with(|s| s.borrow_mut().string_id = sid);
-                i64::from(ok)
+                let category = UB_SCRATCH.with(|s| s.borrow().attr[0] as u32);
+                let name_id = ee_sim::tech::civ::ee_tech_civ_category(category).map(|entry| entry.mNameID);
+                UB_SCRATCH.with(|s| s.borrow_mut().string_id = name_id.unwrap_or(0));
+                i64::from(name_id.is_some())
             }
             EE_UNITS_UB_CATEGORY_STRING => {
                 let sid = UB_SCRATCH.with(|s| s.borrow().string_id);

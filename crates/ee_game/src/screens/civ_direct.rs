@@ -899,13 +899,3 @@ pub(crate) fn civc_civ_deferred_count(c: usize) -> usize {
 pub(crate) fn civc_civ_deferred_at(c: usize, i: usize) -> u32 {
     civ_list_at(c, 1, i)
 }
-
-/// `player->mCivilization.GetPurchasedUpgrades().size()`.
-pub(crate) fn civm_purchased_count(player: usize) -> usize {
-    civ_list_len(cbh_player_civ(player), 0)
-}
-
-/// `player->mCivilization.GetPurchasedUpgrades().data()`.
-pub(crate) fn civm_purchased_data(player: usize) -> usize {
-    civ(cbh_player_civ(player), |v| v.mPurchasedUpgrades.as_slice().as_ptr() as usize)
-}

@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 
 use crate::screens::game_cpp::EeScreensShimText;
-use crate::screens::hud_direct::{wide_bytes, BoxCallHead, FormCallHead};
+use crate::screens::hud_direct::{with_box_call, with_cursor, with_head, CppWide};
 use crate::screens::scratch::WideSlot as S;
 
 /// A shim's text (its bytes as handed over).
@@ -20,8 +20,7 @@ fn text(t: EeScreensShimText<'_>) -> &[u8] {
 // ---- the status box's value labels (the call record's held text)
 
 pub(crate) fn box_text(call: usize) -> Vec<u8> {
-    // SAFETY: the shim's contract: a live EEUIFMGStatusBoxCall
-    unsafe { wide_bytes(&(*(call as *const BoxCallHead)).text) }
+    with_box_call(call, |head| head.text.bytes().to_vec())
 }
 // ---- gMouse, gUnitPicker, the sound manager
 
@@ -34,16 +33,7 @@ pub(crate) fn mouse_set_bounds(left: f32, top: f32, right: f32, bottom: f32) {
 
 /// `gUnitPicker.PickUnit(GE2DPoint(x, y), flags)`: the unit under the point, referenced (0 if none).
 fn pick_at(x: f32, y: f32, flags: u32) -> usize {
-    let p = [x, y];
-    // SAFETY: the live picker and a readable point
-    unsafe {
-        crate::gamecpp::picker::ee_gamecpp_picker_pick(
-            crate::gamecpp::picker::unit_picker() as *mut c_void,
-            p.as_ptr(),
-            flags as i32,
-            true,
-        ) as usize
-    }
+    crate::gamecpp::picker::pick_default_at([x, y], flags as i32, true)
 }
 /// The same at `gMouse->mPosition`.
 pub(crate) fn pick_at_mouse(flags: u32) -> usize {
@@ -56,83 +46,48 @@ pub(crate) fn su_pick() -> usize {
 /// `R(rec)->mPicked = gUnitPicker.PickUnit(gMouse->mPosition, 0)`.
 pub(crate) fn mf_pick(rec: usize) -> usize {
     let u = pick_at_mouse(0);
-    // SAFETY: the host's live call record
-    unsafe { (*(rec as *mut FormCallHead)).o.mPicked = u as *mut c_void };
+    with_head(rec, |head| head.o.mPicked = u as *mut c_void);
     u
 }
 pub(crate) fn md_pick(rec: usize, x: f32, y: f32) -> bool {
     let u = pick_at(x, y, 0);
-    // SAFETY: the host's live call record
-    unsafe { (*(rec as *mut FormCallHead)).o.mPicked = u as *mut c_void };
+    with_head(rec, |head| head.o.mPicked = u as *mut c_void);
     u != 0
 }
 /// `CR(ctx)->mTarget = gUnitPicker.PickUnit(gMouse->mPosition, flags)`.
 pub(crate) fn cur_pick(ctx: usize, flags: u32) {
     let u = pick_at_mouse(flags);
-    // SAFETY: the cursor's live read record
-    unsafe { (*(ctx as *mut crate::screens::hud_direct::EeScreensCursorRead)).target = u as *mut c_void };
+    with_cursor(ctx, |read| read.target = u as *mut c_void);
 }
 
 // ---- the HUD controls' host cases (`ee_screenscpp_hud_ctl`, EEUIRustControl::HostOp)
 
 // Find campaign and scenario maps in the save resources or on the data path.
 use crate::screens::scratch::values::MB_FILE;
-fn mb_directory() -> *mut ee_base::fs::spec::EeFsSpec {
-    crate::screens::fs_direct::spec_slot(crate::screens::scratch::SpecSlot::kScratchMBDirectory)
-}
 /// `EEOpenSaveGameFile(name, "", EEScratch<FSFileSpec*>(kScratchMBFile))`.
 fn open_save_game_file(name: &[u8]) -> i64 {
     let t = EeScreensShimText::of;
     crate::screens::ui15a_direct::open_into(t(name), t(b""), &MB_FILE)
 }
-/// The directory spec reset to `FSFileSpec()`, its volume and directory the startup path's.
-pub(crate) fn mb_directory_reset() {
-    crate::screens::fs_direct::spec_reset(mb_directory());
-}
-pub(crate) fn mb_directory_volume() {
-    crate::screens::fs_direct::set_volume_startup(mb_directory());
-}
-pub(crate) fn mb_directory_directory() {
-    crate::screens::fs_direct::set_directory_startup(mb_directory(), b"");
-}
-/// `path->AddDirectory(directory, true)`.
-pub(crate) fn mb_path_add(path: usize) {
-    crate::screens::fs_direct::path_add_directory(path, mb_directory() as usize);
-}
-/// `path->FindFile(name, EEScratch<FSFileSpec*>(kScratchMBFile))`.
-fn path_find(path: usize, name: &[u8]) -> i64 {
-    use ee_base::fs::spec::EeFsString;
-    let name = ee_base::plat_ui::font::c_terminated(name);
-    let mut n = EeFsString::blank();
+fn find_map_on_disk(name: &[u8]) -> bool {
+    use ee_base::{
+        fs::{path_obj::EeFsPath, spec::TempSpec},
+        ustring::OwnedUString,
+    };
+    let mut path = EeFsPath::default();
+    let mut directory = TempSpec::startup();
+    path.add_directory(&directory.0, true);
+    let name = OwnedUString::from_bytes(name);
     let mut file = MB_FILE.get() as *mut ee_base::fs::spec::EeFsSpec;
-    // SAFETY: a live FSPath (the counted head, then its Rust path); a record to initialise, a C string; the slot
-    unsafe {
-        ee_base::ustring::ee_ustring_init_text(n.us(), name.as_ptr().cast::<core::ffi::c_char>());
-        let r = ee_base::fs::path_obj::ee_fs_path_find_file(
-            ee_render::ge::cppobj::counted::<ee_base::fs::path_obj::EeFsPath>(path),
-            &n,
-            &mut file,
-            core::ptr::null_mut(),
-        );
-        MB_FILE.set(file as usize);
-        n.free();
-        r as i64
-    }
+    let result = path.find_file(&name, &mut file, &mut directory.0);
+    MB_FILE.set(file as usize);
+    result == 0
 }
 /// Decode the map once for the iced model, preferring the saved game resource.
 pub(crate) fn map_picture(name: &[u8]) -> Option<crate::iced_ui::theme::MapBackdrop> {
     use crate::screens::obj_direct;
     obj_direct::mb_file_clear();
-    mb_directory_reset();
-    let mut found = open_save_game_file(name) == 0;
-    if !found {
-        mb_directory_volume();
-        mb_directory_directory();
-        let path = crate::screens::fs_direct::path_new();
-        mb_path_add(path);
-        found = path_find(path, name) == 0;
-        obj_direct::ref_release(path);
-    }
+    let found = open_save_game_file(name) == 0 || find_map_on_disk(name);
     let file = MB_FILE.get();
     let picture = if found {
         ee_base::fs::spec::read_spec_bytes(file)
@@ -261,8 +216,7 @@ pub(crate) fn mg_hot_key_unpressed_event(key: usize, event: usize) {
 }
 
 fn rec_form(rec: usize) -> *mut c_void {
-    // SAFETY: the host's live call record
-    unsafe { (*(rec as *const FormCallHead)).o.mForm }
+    with_head(rec, |head| head.o.mForm)
 }
 /// A `GEFont*`'s Rust font.
 fn font(f: usize) -> *const ee_render::ge::smallobj::EeGeFont {
@@ -319,8 +273,7 @@ pub(crate) fn mg_cancel_hidden(_group: usize) -> bool {
 
 /// Copy the posted text while the scenario message still owns it.
 pub(crate) fn mf_info_set_text(rec: usize) {
-    // SAFETY: the host's live call record
-    let m = unsafe { (*(rec as *const FormCallHead)).o.mMessage as usize as u64 };
+    let m = with_head(rec, |head| head.o.mMessage as usize as u64);
     let text = ee_sim::ids::ScenarioMessageId::from_raw(m)
         .and_then(|id| ee_sim::scenario::store::with_message(id, |msg| msg.mText.bytes_vec()))
         .unwrap_or_default();
@@ -348,25 +301,22 @@ pub(crate) fn chat_line(t: &[u8]) {
     crate::screens::es_direct::add_chat_log(EeScreensShimText::of(t), 0);
 }
 pub(crate) fn sbt_chat_add_string() {
-    // SAFETY: the slot's live string
-    chat_line(&unsafe { wide_bytes(crate::screens::str_direct::scratch_handle(S::kScratchSBTString)) });
-}
-fn rec_text(rec: usize) -> Vec<u8> {
-    // SAFETY: the host's live call record
-    unsafe { wide_bytes(&(*(rec as *const FormCallHead)).text) }
+    let value = CppWide { rec: crate::screens::str_direct::scratch(S::kScratchSBTString) };
+    let bytes = value.bytes().to_vec();
+    chat_line(&bytes);
 }
 pub(crate) fn mf_chat_log_error(rec: usize) {
-    chat_line(&rec_text(rec));
+    let bytes = with_head(rec, |head| head.text.bytes().to_vec());
+    chat_line(&bytes);
 }
 /// `strlen(R(rec)->mText)`.
 pub(crate) fn sbt_text_length(rec: usize) -> i64 {
-    rec_text(rec).len() as i64
+    with_head(rec, |head| head.text.bytes().len() as i64)
 }
 /// `SBC(call).mText += EEScratch<UWideString>(kScratchSBSuffix)`.
 pub(crate) fn sb_text_append_suffix(call: usize) {
-    let mut t = box_text(call);
-    // SAFETY: the slot's live string
-    t.extend(unsafe { wide_bytes(crate::screens::str_direct::scratch_handle(S::kScratchSBSuffix)) });
-    // SAFETY: the call's live held text
-    unsafe { crate::screens::hud_direct::wide_assign(&mut (*(call as *mut BoxCallHead)).text, &t) };
+    let mut text = box_text(call);
+    let suffix = CppWide { rec: crate::screens::str_direct::scratch(S::kScratchSBSuffix) };
+    text.extend_from_slice(suffix.bytes());
+    with_box_call(call, |head| head.text.assign_bytes(&text));
 }

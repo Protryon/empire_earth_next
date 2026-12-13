@@ -77,7 +77,8 @@ pub struct GameHost {
     pub ee_screenscpp_civl_open: fn(usize) -> i32,
     pub ee_screenscpp_civl_length: fn(usize, *mut u32) -> i32,
     pub ee_gamecpp_tech_node_set_button: fn(crate::ids::TechNodeId, u32),
-    pub ee_screens_ui_post: fn(u32, *mut c_void, *mut c_void) -> i32,
+    pub ui_post_saved_group: fn(i64),
+    pub ui_post_background_media: fn(),
     pub ee_units_upgrade_call: fn(i32, [u64; 2], i32) -> u64,
     /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
     pub ee_scenariocpp_capture: fn(u32, u64, i64, i64) -> i64,

@@ -26,8 +26,6 @@ mod sys {
 
     pub(crate) use crate::gamecpp::camera_io::ee_screenscpp_camera_set_location;
     pub(crate) use crate::rts::graphics::ee_rts_graphics_post_resume;
-    pub(crate) use crate::screens::game_actions_ffi::ee_screens_ga_paint_set_area;
-    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post_event;
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_elevation_changed;
     pub(crate) use ee_sim::app::ghosts::ee_app_ghost_count;
     pub(crate) use ee_sim::units::atc::ee_units_atc_remove_airport;
@@ -499,9 +497,8 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 0
             }
             EE_SCREENS_SEAX_PAINT_SET_AREA => {
-                // PAINT_NEW returns the owning action, whose fields follow the reference-counted head.
-                let fields = &mut *crate::screens::actions::ga_fields(p);
-                sys::ee_screens_ga_paint_set_area(fields, i(0), i(1), i(2), i(3));
+                let action = &mut *(p as *mut crate::screens::actions::RustAction);
+                action.set_ambient_area(&mut super::game_actions_ffi::Host, [i(0), i(1), i(2), i(3)]);
                 0
             }
             EE_SCREENS_SEAX_GRAPHICS_RELEASE_SCENE => {
@@ -544,7 +541,7 @@ pub(crate) unsafe fn native(op: u32, p: usize, q: usize, t: *mut f32, i: *mut i3
                 sys::ee_units_ucn_facing(2, r.mTileX as i32, r.mTileY as i32) as isize
             }
             EE_SCREENS_SEAX_EVENT_POST => {
-                sys::ee_screens_ui_post_event(crate::gamecpp::globals::get!(gUserInterface).cast(), pv, n);
+                crate::screens::ui_objects::ui_post_event(pv);
                 0
             }
             EE_SCREENS_SEAX_MAP_VERIFY => {

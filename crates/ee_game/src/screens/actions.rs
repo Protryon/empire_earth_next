@@ -34,8 +34,36 @@ pub enum MinimapAction {
     Order { point: Ge2DPoint, modifiers: u32 },
 }
 
-enum Pending {
+/// The single reference held while an action moves through the queues.
+/// Copying the numeric identity never transfers this reference.
+enum HeldAction {
     Referenced(Action),
+    Owned(crate::gamecpp::OwnedPtr),
+}
+
+impl HeldAction {
+    fn acquire(h: &mut (impl ActionHost + ?Sized), action: Action) -> Self {
+        h.call(EE_SCREENS_ACTION_REFERENCE, action);
+        Self::Referenced(action)
+    }
+
+    fn id(&self) -> Action {
+        match self {
+            Self::Referenced(action) => *action,
+            Self::Owned(action) => action.0,
+        }
+    }
+
+    fn release(self, h: &mut (impl ActionHost + ?Sized)) {
+        if let Self::Referenced(action) = self {
+            h.call(EE_SCREENS_ACTION_DEREFERENCE, action);
+        }
+        // Owned actions release their original reference on drop.
+    }
+}
+
+enum Pending {
+    Action(HeldAction),
     Minimap(MinimapAction),
 }
 
@@ -50,15 +78,15 @@ pub trait ActionHost {
 #[derive(Default)]
 pub struct Actions {
     queue: Mutex<VecDeque<Pending>>,
-    undo: Mutex<VecDeque<Action>>,
-    redo: Mutex<VecDeque<Action>>,
+    undo: Mutex<VecDeque<HeldAction>>,
+    redo: Mutex<VecDeque<HeldAction>>,
 }
 
 fn pop_front<T>(q: &Mutex<VecDeque<T>>) -> Option<T> {
     q.lock().unwrap().pop_front()
 }
 
-fn pop_back(q: &Mutex<VecDeque<Action>>) -> Option<Action> {
+fn pop_back(q: &Mutex<VecDeque<HeldAction>>) -> Option<HeldAction> {
     q.lock().unwrap().pop_back()
 }
 
@@ -89,8 +117,13 @@ impl Actions {
 
     /// `PostAction`: the action queued with a reference of its own.
     pub fn post<H: ActionHost + ?Sized>(&self, h: &mut H, action: Action) {
-        h.call(EE_SCREENS_ACTION_REFERENCE, action);
-        push_back(&self.queue, Pending::Referenced(action));
+        push_back(&self.queue, Pending::Action(HeldAction::acquire(h, action)));
+    }
+
+    /// Transfer an initial reference without modifying the non-atomic count
+    /// once another thread can see the queued action.
+    pub(crate) fn post_owned(&self, action: crate::gamecpp::OwnedPtr) {
+        push_back(&self.queue, Pending::Action(HeldAction::Owned(action)));
     }
 
     /// Keep the event's point and modifiers by value. A later drag cannot overwrite a pending order.
@@ -106,30 +139,30 @@ impl Actions {
             return;
         }
         h.call(EE_SCREENS_ACTION_LOCK, 0);
-        let last = self.undo.lock().unwrap().back().copied();
+        let last = self.undo.lock().unwrap().back().map(HeldAction::id);
         while let Some(pending) = pop_front(&self.queue) {
             let action = match pending {
-                Pending::Referenced(action) => action,
+                Pending::Action(action) => action,
                 Pending::Minimap(action) => {
                     h.minimap(action);
                     continue;
                 }
             };
-            h.call(EE_SCREENS_ACTION_RUN, action);
-            if h.call(EE_SCREENS_ACTION_UNDOABLE, action) == 0 {
-                h.call(EE_SCREENS_ACTION_DEREFERENCE, action);
+            h.call(EE_SCREENS_ACTION_RUN, action.id());
+            if h.call(EE_SCREENS_ACTION_UNDOABLE, action.id()) == 0 {
+                action.release(h);
                 continue;
             }
             while let Some(redo) = pop_front(&self.redo) {
-                h.call(EE_SCREENS_ACTION_DEREFERENCE, redo);
+                redo.release(h);
             }
-            if Some(action) == last {
-                h.call(EE_SCREENS_ACTION_DEREFERENCE, action);
+            if Some(action.id()) == last {
+                action.release(h);
             } else {
                 push_back(&self.undo, action);
                 if len(&self.undo) > ACTIONS_UNDO_LIMIT {
                     if let Some(oldest) = pop_front(&self.undo) {
-                        h.call(EE_SCREENS_ACTION_DEREFERENCE, oldest);
+                        oldest.release(h);
                     }
                 }
             }
@@ -140,7 +173,7 @@ impl Actions {
     /// `Undo`: the last undoable action undone onto the redo list; `EE_SCREENS_ACTION_NONE` when there is none.
     pub fn undo<H: ActionHost + ?Sized>(&self, h: &mut H) -> i32 {
         let Some(action) = pop_back(&self.undo) else { return EE_SCREENS_ACTION_NONE };
-        h.call(EE_SCREENS_ACTION_UNDO, action);
+        h.call(EE_SCREENS_ACTION_UNDO, action.id());
         push_back(&self.redo, action);
         0
     }
@@ -148,7 +181,7 @@ impl Actions {
     /// `Redo`: the last undone action run again onto the undo list; `EE_SCREENS_ACTION_NONE` when there is none.
     pub fn redo<H: ActionHost + ?Sized>(&self, h: &mut H) -> i32 {
         let Some(action) = pop_back(&self.redo) else { return EE_SCREENS_ACTION_NONE };
-        h.call(EE_SCREENS_ACTION_RUN, action);
+        h.call(EE_SCREENS_ACTION_RUN, action.id());
         push_back(&self.undo, action);
         0
     }
@@ -158,13 +191,13 @@ impl Actions {
         loop {
             let action = match queue {
                 Queue::Actions => pop_front(&self.queue),
-                Queue::Undo => pop_front(&self.undo).map(Pending::Referenced),
-                Queue::Redo => pop_front(&self.redo).map(Pending::Referenced),
+                Queue::Undo => pop_front(&self.undo).map(Pending::Action),
+                Queue::Redo => pop_front(&self.redo).map(Pending::Action),
             };
             match action {
                 None => break,
-                Some(Pending::Referenced(action)) => {
-                    h.call(EE_SCREENS_ACTION_DEREFERENCE, action);
+                Some(Pending::Action(action)) => {
+                    action.release(h);
                 }
                 Some(Pending::Minimap(_)) => {}
             }
@@ -185,6 +218,7 @@ impl Actions {
 /// derived class's members start after.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[cfg_attr(test, derive(Default))]
 struct RefCounter {
     vptr: *const core::ffi::c_void,
     mReferenceCount: u32,
@@ -194,6 +228,7 @@ struct RefCounter {
 /// port's class (the C++ asserts the layout in EEUserInterface.cpp); the class's members follow it.
 #[repr(C)]
 #[allow(non_snake_case)]
+#[cfg_attr(test, derive(Default))]
 pub struct ActionHead {
     counter: RefCounter,
     pub mIsUndoable: bool,
@@ -207,10 +242,16 @@ pub struct RustAction {
     pub ga: crate::screens::game_actions::EeScreensGaFields,
 }
 
+impl RustAction {
+    /// PAINT_NEW returns the whole action. Its header precedes the paint record.
+    pub(crate) fn set_ambient_area(&mut self, host: &mut impl super::game_actions::GaHost, area: [i32; 4]) -> bool {
+        super::game_actions::Ga::new(&mut self.ga, host).paint_set_area(area)
+    }
+}
+
 /// An action's record (an `EEARust`'s `EeScreensGaFields`: `action` a live `EEARust`).
 pub(crate) fn ga_fields(action: usize) -> *mut crate::screens::game_actions::EeScreensGaFields {
-    // SAFETY: only the place is taken
-    unsafe { core::ptr::addr_of_mut!((*(action as *mut RustAction)).ga) }
+    core::ptr::with_exposed_provenance_mut::<u8>(action).wrapping_add(core::mem::offset_of!(RustAction, ga)).cast()
 }
 
 #[cfg(test)]

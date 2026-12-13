@@ -11,19 +11,14 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ee_base::fs::cppfile::CppFile;
 use ee_base::ustring::{EeUStringObj, EeUWideString, EeUWideStringObj};
-use ee_won_lobby::wonnet::{ee_won_wonnet_call, EeWonNet, EeWonNetCall};
+use ee_won_lobby::records::EeWonNetInfoFields;
 
 use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::globals::{get, set};
 use crate::gamecpp::records;
-use crate::screens::scratch::{values as slots, Object, WideSlot as S};
+use crate::screens::scratch::{values as slots, WideSlot as S};
 
 // ---- the helpers
-
-/// `gWonNet` (a WON object Rust made).
-fn won() -> *const EeWonNet {
-    get!(gWonNet) as *const EeWonNet
-}
 
 /// `gUserInterface->Post(message, p1, p2)`.
 fn ui_post(message: u32, p1: usize, p2: usize) -> i32 {
@@ -208,7 +203,7 @@ pub fn rc_open_saved_main_form() {
 
 /// `gWonNet`.
 pub fn won_net() -> usize {
-    won() as usize
+    get!(gWonNet) as usize
 }
 
 /// `gWonNet = NULL`.
@@ -216,15 +211,12 @@ pub fn sc_won_net_clear() {
     set!(gWonNet, core::ptr::null_mut());
 }
 
-/// `gWonNet->ClearGameList()`.
-pub fn won_clear_game_list() {
-    crate::gamecpp::server_direct::won_call(EeWonNetCall::ClearGameList, 0);
-}
+// AoC has no EE1 EEWonNet object. Its retired dispatcher ignores every operation and
+// returns zero on all platforms. Keep the host methods for the recorded menu calls.
+pub fn won_clear_game_list() {}
 
-/// `gWonNet->RejoinRoom(flag)`.
-pub fn won_rejoin_room(flag: bool) -> bool {
-    // SAFETY: as won_clear_game_list
-    unsafe { ee_won_wonnet_call(won(), EeWonNetCall::RejoinRoom, flag as isize, 0, 0) != 0 }
+pub fn won_rejoin_room(_flag: bool) -> bool {
+    false
 }
 
 // ---- the window's platform calls (platform/PlatWindow.h: ee_base's)
@@ -861,7 +853,7 @@ pub fn gt_rasterizer_name(out: EeScreensShimOut) {
 
 /// `EEShimOut(out, UWideString(gGamePreferences.GetSettings().mAudioDevice))`.
 pub fn gt_audio_device(out: EeScreensShimOut) {
-    str_direct::out_wide_of_text(out, records::settings().mAudioDevice.as_ptr());
+    str_direct::out_audio_device(out, &records::settings().mAudioDevice);
 }
 
 /// `gWorldTable`'s value of `id` (`GetFloatValue`, `GetFloatValue2`).
@@ -1028,16 +1020,14 @@ pub fn tp_load_scenario_name(text: EeScreensShimText) {
     assign_ustring_from_shim(settings_ustring(gobj::SET_LAST_SCENARIO_FILE), text);
 }
 
-/// `ee_screens_save_send(EEScratch<UIForm*>(kScratchSaveObject))`.
 pub fn rc_save_send() {
-    // SAFETY: the pending save's message
-    unsafe { crate::screens::question_answers_ffi::ee_screens_save_send(slots::SAVE_OBJECT.get() as *mut c_void) }
+    if let Some(save) = super::question_answers_ffi::SAVE.take() {
+        super::question_answers_ffi::submit_save(save);
+    }
 }
 
-/// `ee_screens_save_post(EEScratch<UIForm*>(kScratchSaveObject))`.
 pub fn rc_save_post() {
-    // SAFETY: the pending save's action
-    unsafe { crate::screens::question_answers_ffi::ee_screens_save_post(slots::SAVE_OBJECT.get() as *mut c_void) }
+    rc_save_send();
 }
 
 // ---- the selection
@@ -1252,76 +1242,47 @@ pub fn hot_key_unit_z(index: u32) -> f32 {
     hot_key_unit(index)[2]
 }
 
-// ---- the WON game room's info (LLE/UI round 11: the scratch `EEWonNetGameInfo` laid out here)
+// ---- lobby counters used by the start and boot flows
 
-/// `EEWonNetGameInfo` (ee/EEWonNet.h): its record base, then its three texts (`UWideString` handles).
-#[repr(C)]
-struct WonInfo {
-    fields: ee_won_lobby::records::EeWonNetInfoFields,
-    texts: [*mut ee_base::ustring::EeUWideString; 3],
+/// Retain the shared counters between host calls. The retired EE1 room dispatcher
+/// never read or wrote the three string handles, so no text allocation is needed.
+fn won_info() -> std::sync::MutexGuard<'static, EeWonNetInfoFields> {
+    use std::sync::{LazyLock, Mutex};
+    static INFO: LazyLock<Mutex<EeWonNetInfoFields>> = LazyLock::new(Mutex::default);
+    INFO.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// `EEWonNetGameInfo()`: zero numbers, three empty texts.
-fn won_info() -> *mut WonInfo {
-    static INFO: Object<WonInfo> = Object::new();
-    INFO.get(|| {
-        Box::new(WonInfo {
-            fields: Default::default(),
-            texts: std::array::from_fn(|_| ee_base::ustring::ee_uwstring_new()),
-        })
-    })
-}
-
-/// `= EEWonNetGameInfo()`: the numbers zeroed, the texts emptied.
 pub fn won_info_reset() {
-    let i = won_info();
-    // SAFETY: the slot's live info
-    unsafe {
-        (*i).fields = Default::default();
-        for t in (*i).texts {
-            str_direct::clear(t);
-        }
-    }
+    *won_info() = Default::default();
 }
 
-pub fn won_info_load() {
-    // SAFETY: the WON object; the slot's live info
-    unsafe { ee_won_wonnet_call(won(), EeWonNetCall::GetGameInfo, won_info() as isize, 0, 0) };
-}
+// GetGameInfo and SetGameInfo were no-ops in ee_won_lobby::wonnet.
+pub fn won_info_load() {}
 
-pub fn won_info_store() {
-    // SAFETY: as won_info_load
-    unsafe { ee_won_wonnet_call(won(), EeWonNetCall::SetGameInfo, won_info() as isize, 0, 0) };
-}
+pub fn won_info_store() {}
 
 pub fn won_info_flags() -> u32 {
-    // SAFETY: the slot's live info
-    unsafe { (*won_info()).fields.mFlags }
+    won_info().mFlags
 }
 
 pub fn won_info_set_flags(flags: u32) {
-    // SAFETY: the slot's live info
-    unsafe { (*won_info()).fields.mFlags = flags };
+    won_info().mFlags = flags;
 }
 
 pub fn won_info_set_players(players: u8) {
-    // SAFETY: the slot's live info
-    unsafe { (*won_info()).fields.mPlayers = players as u32 };
+    won_info().mPlayers = players.into();
 }
 
 pub fn won_info_set_humans(humans: u8) {
-    // SAFETY: the slot's live info
-    unsafe { (*won_info()).fields.mHumans = humans as u32 };
+    won_info().mHumans = humans.into();
 }
 
 pub fn won_info_players() -> u8 {
-    // SAFETY: the slot's live info
-    unsafe { (*won_info()).fields.mPlayers as u8 }
+    won_info().mPlayers as u8
 }
 
 pub fn won_info_humans() -> u8 {
-    // SAFETY: the slot's live info
-    unsafe { (*won_info()).fields.mHumans as u8 }
+    won_info().mHumans as u8
 }
 
 // ---- the campaign form manager (LLE/UI round 11: its members read and written here, in place)
@@ -1540,7 +1501,7 @@ pub fn gt_default_rasterizer_name(out: EeScreensShimOut) {
 /// `EEShimOut(out, UWideString(EEGamePreferences::sDefaultSettings.mAudioDevice))`.
 pub fn gt_default_audio_device(out: EeScreensShimOut) {
     // SAFETY: the defaults' live record
-    str_direct::out_wide_of_text(out, unsafe { (*default_settings()).mAudioDevice.as_ptr() });
+    str_direct::out_audio_device(out, unsafe { &(*default_settings()).mAudioDevice });
 }
 
 // ---- the chat log's saved game reads and writes (LLE/UI round 11: on the C++ file by its kind, ee_base cppfile.rs)
@@ -1553,11 +1514,11 @@ pub fn cl_read_ulong(file: usize, value: crate::screens::game_cpp::EeScreensShim
 
 /// `EEScratch<UWideString>(kScratchChatLogString).Load(file)`.
 pub fn cl_read_string(file: usize) -> i32 {
-    // SAFETY: the slot's live string; the live file
-    unsafe {
-        ee_base::ustring::ee_uwstring_load_file(str_direct::scratch(S::kScratchChatLogString), file as *mut c_void)
-            as i32
-    }
+    let mut text = EeUWideStringObj { rec: str_direct::scratch(S::kScratchChatLogString) };
+    ee_base::ustring::uwstring_load(
+        text.as_record_mut().expect("initialized chat log text"),
+        &mut CppFile(file as *mut _),
+    )
 }
 
 /// `EEScratch<GEColor>(kScratchChatLogColour).Load(file)`.
@@ -1646,27 +1607,30 @@ pub fn send_change_formation(kind: i32) {
 }
 
 /// The save message `{0, post, cts processed, TMGetTime(), 0, 0, name}`.
-fn save_record(post: i64, name: EeScreensShimText) -> *mut c_void {
+fn save_record(post: i64, name: EeScreensShimText) -> ee_net::net::server::OwnedMessage {
     let cts = net::global().get(EeNetCommsField::CtsProcessed) as i64;
     with_text(&str_direct::shim_c_text(name), |t| {
         let values = [V::integer(0), V::integer(post), V::integer(cts), now(), V::integer(0), V::integer(0), t];
-        new_record(M::kMessageLoadOrSaveGame as u8, &values) as *mut c_void
+        ee_net::net::server::OwnedMessage::new(
+            new_record(M::kMessageLoadOrSaveGame as u8, &values),
+            crate::lle::nemsg::release,
+        )
     })
 }
 
 /// `EEServerCast(gCommunications)->SendToAllAndWait(message, 15000, 12)`.
-pub fn save_send_wait(message: *mut c_void) {
-    ee_net::net::ffi_server::ee_net_sv_send_to_all_and_wait(net::global().server, message as usize, 15000, 12);
+pub(crate) fn save_send_wait(message: ee_net::net::server::OwnedMessage) {
+    ee_net::net::ffi_server::enqueue_owned(net::global().server, message, 15000, 12);
 }
 
 pub fn send_save_to_all(name: EeScreensShimText) {
     save_send_wait(save_record(1, name));
 }
 
-/// The pending save object (`EEScratch<UIForm*>(kScratchSaveObject)`) = the save message.
+/// Stage a game save until submitted immediately or handed to its overwrite question.
 pub fn tp_save_message(text: EeScreensShimText) {
     let m = save_record(0, text);
-    slots::SAVE_OBJECT.set(m as usize);
+    super::question_answers_ffi::SAVE.set(super::dialog::request::PendingSave::Message(m));
 }
 
 pub fn sc_send_player_information(a: u32, b: u32, value: i32) {
@@ -1813,7 +1777,7 @@ pub fn find_generator(options: usize, line: crate::screens::game_cpp::EeScreensS
 pub fn le_map_display(options: usize, o: EeScreensShimOut) {
     with_map_type(options, |name| {
         match crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_display_by_name(name)) {
-            Some(display) => str_direct::out_wide_of_text(o, display.as_ptr()),
+            Some(display) => o.0.extend_from_slice(display.as_bytes()),
             None => o.0.extend_from_slice(name),
         }
     });
@@ -1822,13 +1786,13 @@ pub fn le_map_display(options: usize, o: EeScreensShimOut) {
 /// `EEShimOut(out, UWideString(EERMGetGeneratorDisplayName(index)))`.
 pub fn tt_generator_display(index: u32, o: EeScreensShimOut) {
     let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(index, true));
-    str_direct::out_wide_of_text(o, text.as_ptr());
+    o.0.extend_from_slice(text.as_bytes());
 }
 
 /// `EEShimOut(out, UWideString(EERMGetGeneratorName(index)))`.
 pub fn tt_generator_name(index: u32, o: EeScreensShimOut) {
     let text = crate::gamecpp::with_world_read_lock(|| ee_sim::rmap::object::generator_text(index, false));
-    str_direct::out_wide_of_text(o, text.as_ptr());
+    o.0.extend_from_slice(text.as_bytes());
 }
 
 /// `ee_gamecpp_server_refuse(server, EEScratch<EEGameOptionsPlayer*>(kScratchLobbyBoot))`.

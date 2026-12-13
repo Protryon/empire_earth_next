@@ -47,16 +47,25 @@ pub(crate) fn pick_unit_or_tile(x: f32, y: f32) {
     record_tile(tile);
 }
 
-pub(crate) fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool {
-    let at = Ge2DPoint { x, y };
+pub(super) fn ground_tile(
+    at: Ge2DPoint,
+    tile_x: EeScreensShimLongOut,
+    tile_y: EeScreensShimLongOut,
+    water: bool,
+) -> (bool, *mut c_void) {
     let mut tile = core::ptr::null_mut();
     let found = crate::gamecpp::utilities::ee_gamecpp_point_tile_xy(
         core::ptr::from_ref(&at).cast(),
         &mut tile,
         tile_x.0,
         tile_y.0,
-        false,
+        water,
     );
+    (found, tile)
+}
+
+pub(crate) fn pick_tile_xy(x: f32, y: f32, tile_x: EeScreensShimLongOut, tile_y: EeScreensShimLongOut) -> bool {
+    let (found, tile) = ground_tile(Ge2DPoint { x, y }, tile_x, tile_y, false);
     record_tile(tile);
     found
 }

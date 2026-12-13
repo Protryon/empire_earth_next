@@ -21,7 +21,7 @@ use ee_sim::units::uc_is::{
 use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue as V};
 use crate::gamecpp::records as r;
 use crate::screens::es_direct;
-use crate::screens::hud_direct::{BoxCallHead, CppWide, EeScreensCursorRead, FormCallHead};
+use crate::screens::hud_direct::{cursor_snapshot, with_box_call, with_head, CppWide, FormCallHead};
 use crate::screens::main_form_ffi;
 use crate::screens::main_form_fields::EeScreensMainFormObjects as MfO;
 use crate::screens::main_group::{EE_SCREENS_MGR_DO_OPEN, EE_SCREENS_MGR_DO_REFRESH, EE_SCREENS_MGR_DO_WANTS_REFRESH};
@@ -30,12 +30,6 @@ use crate::screens::uit_direct::{rec, Rec};
 
 // ---- the objects the shims' arguments name
 
-/// A form call lives only until its synchronous HUD operation returns. The
-/// callback can copy individual fields but cannot retain a record reference.
-fn with_head<R>(rec: usize, access: impl FnOnce(&mut FormCallHead) -> R) -> R {
-    // SAFETY: the host's live call record. End the borrow before re-entering the HUD.
-    access(unsafe { &mut *(rec as *mut FormCallHead) })
-}
 /// The call's form (`R(inRec)->mForm`, the `EEUIFMainGame*`).
 fn form(rec: usize) -> *mut c_void {
     with_head(rec, |head| head.o.mForm)
@@ -65,16 +59,6 @@ impl Shortcuts {
 /// `gUIManager->GetMainGameForm()`.
 fn main_game_form() -> *mut c_void {
     r::ui_manager().mMainGameForm
-}
-/// Copy the cursor state before a query can change the selection.
-fn cursor_snapshot(ctx: usize) -> EeScreensCursorRead {
-    // SAFETY: the host's live cursor record contains only borrowed object pointers.
-    unsafe { *(ctx as *const EeScreensCursorRead) }
-}
-/// Keep the status call borrow local to one field access or text edit.
-fn with_box_call<R>(call: usize, access: impl FnOnce(&mut BoxCallHead) -> R) -> R {
-    // SAFETY: the host's live status call.
-    access(unsafe { &mut *(call as *mut BoxCallHead) })
 }
 /// `unit->mUnitClass` (`GetUnitClass()`, `GetClass()`).
 fn class_of(unit: usize) -> usize {
@@ -701,9 +685,7 @@ pub(crate) fn uim_change_rasterizer(_ui: usize, a: i64, b: i64) {
 }
 /// `gUserInterface->Post(message, p1, p2)`.
 fn ui_post(message: u32, p1: usize, p2: usize) -> i32 {
-    let ui = crate::gamecpp::globals::get!(gUserInterface) as *const _;
-    // SAFETY: the live UI object
-    unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post(ui, message, p1 as *mut c_void, p2 as *mut c_void) }
+    crate::screens::ui_objects::ui_post(message, p1 as *mut c_void, p2 as *mut c_void)
 }
 /// `gUserInterface->OpenForm(form)`.
 pub(crate) fn ev_open_form(form: usize) -> i32 {

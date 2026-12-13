@@ -1,31 +1,30 @@
-//! The screens' question answers (the `EEUIFErrorCallback`s `EEUIManager::DisplayQuestion` calls with the
-//! question's object; once EEScreens.cpp's static functions and their tables): each hands its event to
-//! `ee_screens_event`, the save's after sending or posting the pending save, the boot question's after storing its
-//! slot copy.
-#![allow(clippy::missing_safety_doc)]
+//! Dialog callbacks dispatch to their own screen. Overwrite requests carry the
+//! pending save itself so only the selected answer can submit it.
 
 use core::ffi::c_void;
 
 use crate::screens::campaign_editor::*;
+use crate::screens::dialog::request::{PendingSave, SaveSlot};
 use crate::screens::lobby_form::{EE_SCREENS_LE_BOOT_NO, EE_SCREENS_LE_BOOT_YES};
 use crate::screens::main_game_options::*;
-use crate::screens::menus_ffi::ee_screens_event;
+use crate::screens::menus_ffi::Form;
 use crate::screens::save_load::EE_SCREENS_SL_SAVED;
 
-/// `((EEAction*)action)->Dereference()`.
-///
-/// # Safety
-/// `action` is a live action.
-pub(crate) unsafe fn save_release(action: *mut c_void) {
-    // SAFETY: the caller's contract
-    crate::screens::obj_direct::ref_release(action as usize)
+pub(crate) static SAVE: SaveSlot = SaveSlot::new();
+
+/// Each queue takes the producer's reference before the save screen advances.
+pub(crate) fn submit_save(save: PendingSave) {
+    match save {
+        PendingSave::Message(message) => super::es_direct::save_send_wait(message),
+        PendingSave::Action(action) => super::actions_ffi::post_owned(action),
+    }
+    super::save_load_ffi::dispatch(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), EE_SCREENS_SL_SAVED);
 }
 
 pub(crate) type Answer = unsafe extern "C" fn(*mut c_void);
 
-/// The tables (`EE_SCREENS_QA_*`): the save question's yes (send, post), the in-game options' yeses, the campaign
+/// The tables (`EE_SCREENS_QA_*`): the in-game options' yeses, the campaign
 /// editor's yeses and noes (by its question index), the boot question's yes and no.
-pub const EE_SCREENS_QA_SAVE_YES: u32 = 0;
 pub const EE_SCREENS_QA_GO_YES: u32 = 1;
 pub const EE_SCREENS_QA_CE_YES: u32 = 2;
 pub const EE_SCREENS_QA_CE_NO: u32 = 3;
@@ -36,40 +35,43 @@ pub const EE_SCREENS_QA_SEIA: u32 = 5;
 pub const EE_SCREENS_QA_SE_EXIT: u32 = 6;
 
 macro_rules! answers {
-    ($($name:ident => $event:expr, $form:ident;)*) => {
+    ($($name:ident => $event:expr, $dispatch:ident;)*) => {
         $(
-            unsafe extern "C" fn $name(form: *mut c_void) {
-                // SAFETY: the question's object, handed on as the event's form
-                unsafe { ee_screens_event($event, $form(form), core::ptr::null_mut()) };
+            extern "C" fn $name(form: *mut c_void) {
+                $dispatch(form as usize, $event);
             }
         )*
     };
 }
 
-fn with(form: *mut c_void) -> *mut c_void {
-    form
+fn options(_: usize, event: u32) {
+    let _ = super::main_game_options_ffi::dispatch(&mut Form(core::ptr::null_mut(), core::ptr::null_mut()), event);
 }
 
-fn none(_: *mut c_void) -> *mut c_void {
-    core::ptr::null_mut()
+fn campaign(_: usize, event: u32) {
+    let _ = super::campaign_editor_ffi::dispatch(event);
+}
+
+fn scenario(form: usize, event: u32) {
+    let _ = super::scenario_editor_ffi::dispatch(form, event);
 }
 
 answers! {
-    go_resign => EE_SCREENS_GO_RESIGN_YES, none;
-    go_restart => EE_SCREENS_GO_RESTART_YES, none;
-    go_to_editor => EE_SCREENS_GO_RETURN_TO_EDITOR_YES, none;
-    go_exit => EE_SCREENS_GO_EXIT_YES, none;
-    ce_save_before_open => EE_SCREENS_CE_SAVE_BEFORE_OPEN, with;
-    ce_discard_before_open => EE_SCREENS_CE_DISCARD_BEFORE_OPEN, with;
-    ce_save_before_new => EE_SCREENS_CE_SAVE_BEFORE_NEW, with;
-    ce_discard_before_new => EE_SCREENS_CE_DISCARD_BEFORE_NEW, with;
-    ce_save_before_main => EE_SCREENS_CE_SAVE_BEFORE_MAIN, with;
-    ce_show_main => EE_SCREENS_CE_SHOW_MAIN, with;
-    ce_save_before_editor => EE_SCREENS_CE_SAVE_BEFORE_EDITOR, with;
-    ce_show_editor => EE_SCREENS_CE_SHOW_EDITOR, with;
-    ce_delete_yes => EE_SCREENS_CE_DELETE_YES, with;
-    se_save_before_exit => crate::screens::scenario_editor::EE_SCREENS_SE_SAVE_BEFORE_EXIT, with;
-    se_exit_without_saving => crate::screens::scenario_editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING, with;
+    go_resign => EE_SCREENS_GO_RESIGN_YES, options;
+    go_restart => EE_SCREENS_GO_RESTART_YES, options;
+    go_to_editor => EE_SCREENS_GO_RETURN_TO_EDITOR_YES, options;
+    go_exit => EE_SCREENS_GO_EXIT_YES, options;
+    ce_save_before_open => EE_SCREENS_CE_SAVE_BEFORE_OPEN, campaign;
+    ce_discard_before_open => EE_SCREENS_CE_DISCARD_BEFORE_OPEN, campaign;
+    ce_save_before_new => EE_SCREENS_CE_SAVE_BEFORE_NEW, campaign;
+    ce_discard_before_new => EE_SCREENS_CE_DISCARD_BEFORE_NEW, campaign;
+    ce_save_before_main => EE_SCREENS_CE_SAVE_BEFORE_MAIN, campaign;
+    ce_show_main => EE_SCREENS_CE_SHOW_MAIN, campaign;
+    ce_save_before_editor => EE_SCREENS_CE_SAVE_BEFORE_EDITOR, campaign;
+    ce_show_editor => EE_SCREENS_CE_SHOW_EDITOR, campaign;
+    ce_delete_yes => EE_SCREENS_CE_DELETE_YES, campaign;
+    se_save_before_exit => crate::screens::scenario_editor::EE_SCREENS_SE_SAVE_BEFORE_EXIT, scenario;
+    se_exit_without_saving => crate::screens::scenario_editor::EE_SCREENS_SE_EXIT_WITHOUT_SAVING, scenario;
 }
 
 unsafe extern "C" fn seia_export(spec: *mut c_void) {
@@ -80,46 +82,19 @@ unsafe extern "C" fn seia_import(info: *mut c_void) {
     crate::screens::editor_selt_ffi::ee_screens_seia_answer(info, true);
 }
 
-/// A saved game's save message to every player, waiting up to 15 s; the save handed on.
-pub unsafe extern "C" fn ee_screens_save_send(message: *mut c_void) {
-    // SAFETY: the pending save message
-    unsafe {
-        crate::screens::es_direct::save_send_wait(message);
-        ee_screens_event(EE_SCREENS_SL_SAVED, core::ptr::null_mut(), core::ptr::null_mut());
-    }
-}
-
-/// A scenario's save action posted, our reference dropped; the save handed on.
-pub unsafe extern "C" fn ee_screens_save_post(action: *mut c_void) {
-    // SAFETY: the pending save action
-    unsafe {
-        #[cfg(not(test))]
-        crate::screens::actions_ffi::ee_screens_actions_post(action);
-        save_release(action);
-        ee_screens_event(EE_SCREENS_SL_SAVED, core::ptr::null_mut(), core::ptr::null_mut());
-    }
-}
-
 unsafe extern "C" fn boot_yes(copy: *mut c_void) {
-    // SAFETY: the slot copy the question was asked on
-    unsafe {
-        crate::screens::es_direct::lobby_boot_set(copy as usize);
-        ee_screens_event(EE_SCREENS_LE_BOOT_YES, core::ptr::null_mut(), core::ptr::null_mut());
-    }
+    super::es_direct::lobby_boot_set(copy as usize);
+    super::lobby_form_ffi::dispatch(EE_SCREENS_LE_BOOT_YES);
 }
 
 unsafe extern "C" fn boot_no(copy: *mut c_void) {
-    // SAFETY: the slot copy the question was asked on
-    unsafe {
-        crate::screens::es_direct::lobby_boot_set(copy as usize);
-        ee_screens_event(EE_SCREENS_LE_BOOT_NO, core::ptr::null_mut(), core::ptr::null_mut());
-    }
+    super::es_direct::lobby_boot_set(copy as usize);
+    super::lobby_form_ffi::dispatch(EE_SCREENS_LE_BOOT_NO);
 }
 
 /// The answer at a dialog table index. Some questions have no negative callback.
 pub(crate) fn answer(table: u32, index: u32) -> Option<Answer> {
     let t: &[Option<Answer>] = match table {
-        EE_SCREENS_QA_SAVE_YES => &[Some(ee_screens_save_send), Some(ee_screens_save_post)],
         EE_SCREENS_QA_GO_YES => &[Some(go_resign), Some(go_restart), Some(go_to_editor), Some(go_exit)],
         EE_SCREENS_QA_CE_YES => &[
             Some(ce_save_before_open),

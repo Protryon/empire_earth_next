@@ -41,8 +41,7 @@ use crate::screens::scratch::{values, Object, WideSlot as S};
 
 /// `EEScratch<UWideString>(slot)`'s record.
 pub(crate) fn scratch(slot: S) -> *mut EeUWideString {
-    // SAFETY: the slot's live handle
-    unsafe { (*scratch_handle(slot)).rec }
+    wide_at(scratch_handle(slot).cast())
 }
 
 /// `&EEScratch<UWideString>(slot)`: the slot's handle (a `UWideString*` for a C++ or Rust callee).
@@ -77,13 +76,21 @@ pub(crate) fn out_wide(o: EeScreensShimOut, w: *const EeUWideString) {
     o.0.extend_from_slice(value.bytes());
 }
 
-/// Constructing a wide string from a C string preserves all bytes through the first terminator.
-pub(crate) fn out_wide_of_text(o: EeScreensShimOut, text: *const c_char) {
-    if !text.is_null() {
-        // SAFETY: the caller's C string lives for this call.
-        let bytes = unsafe { core::ffi::CStr::from_ptr(text) }.to_bytes();
-        o.0.extend_from_slice(bytes);
-    }
+/// Device names are fixed-size settings fields. Never scan beyond the record, even without a terminator.
+pub(crate) fn out_audio_device(o: EeScreensShimOut, name: &[c_char; 128]) {
+    o.0.extend(name.iter().copied().take_while(|&b| b != 0).map(|b| b as u8));
+}
+
+#[test]
+fn audio_device_output_stops_at_nul_or_the_end_of_the_field() {
+    let mut name = [b'x' as c_char; 128];
+    let mut out = Vec::new();
+    out_audio_device(EeScreensShimOut::of(&mut out), &name);
+    assert_eq!(out, [b'x'; 128]);
+    name[0] = 0xff_u8 as c_char;
+    name[1] = 0;
+    out_audio_device(EeScreensShimOut::of(&mut out), &name);
+    assert_eq!(&out[128..], &[0xff]);
 }
 
 /// `EEShimOut(out, ustring)` reads only as far as the first terminator.

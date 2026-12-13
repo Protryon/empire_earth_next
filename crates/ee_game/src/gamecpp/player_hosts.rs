@@ -256,7 +256,7 @@ pub(crate) mod hosts {
         let a = io.i;
         match op {
             EE_UNITS_PLAYER_UPDATE_JIT => {
-                crate::screens::ui_objects::ui_post(0x416, std::ptr::null_mut(), std::ptr::null_mut());
+                crate::screens::ui_objects::UiSignal::RefreshGroup.post();
             }
             EE_UNITS_PLAYER_STATE => {
                 let w = records::g_fields();

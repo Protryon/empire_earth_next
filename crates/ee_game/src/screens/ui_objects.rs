@@ -75,23 +75,36 @@ impl EeScreensUserInterfaceFields {
 }
 
 static MANAGER: AtomicPtr<EeScreensUiManagerFields> = AtomicPtr::new(core::ptr::null_mut());
-static UI: RwLock<Option<Arc<EeScreensUserInterfaceFields>>> = RwLock::new(None);
+/// A producer retaining an owner may finish its operation after unregistration.
+/// Neither callbacks nor the event destructor run under the registry lock.
+pub(crate) struct UiRegistry(RwLock<Option<Arc<EeScreensUserInterfaceFields>>>);
 
-#[cfg(not(test))]
-pub(crate) fn register_ui(rec: EeScreensUserInterfaceFields) -> *mut EeScreensUserInterfaceFields {
-    let owner = Arc::new(rec);
-    let ptr = Arc::as_ptr(&owner).cast_mut();
-    *UI.write().unwrap_or_else(|e| e.into_inner()) = Some(owner);
-    ptr
-}
+pub(crate) static UI: UiRegistry = UiRegistry(RwLock::new(None));
 
-#[cfg(not(test))]
-pub(crate) fn forget_ui(rec: *mut EeScreensUserInterfaceFields) {
-    let mut slot = UI.write().unwrap_or_else(|e| e.into_inner());
-    if slot.as_ref().is_some_and(|u| std::ptr::eq(Arc::as_ptr(u), rec)) {
-        let old = slot.take();
-        drop(slot);
+impl UiRegistry {
+    pub(crate) fn register(&self, rec: EeScreensUserInterfaceFields) -> *mut EeScreensUserInterfaceFields {
+        let owner = Arc::new(rec);
+        let ptr = Arc::as_ptr(&owner).cast_mut();
+        let old = self.0.write().unwrap_or_else(|e| e.into_inner()).replace(owner);
         drop(old);
+        ptr
+    }
+
+    pub(crate) fn forget(&self, rec: *mut EeScreensUserInterfaceFields) {
+        let old =
+            self.0.write().unwrap_or_else(|e| e.into_inner()).take_if(|owner| std::ptr::eq(Arc::as_ptr(owner), rec));
+        drop(old);
+    }
+
+    fn owner(&self) -> Option<Arc<EeScreensUserInterfaceFields>> {
+        self.0.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub(crate) fn matching(
+        &self,
+        rec: *const EeScreensUserInterfaceFields,
+    ) -> Option<Arc<EeScreensUserInterfaceFields>> {
+        self.owner().filter(|owner| std::ptr::eq(Arc::as_ptr(owner), rec))
     }
 }
 
@@ -116,7 +129,48 @@ pub(crate) fn copy_forms() {
 
 /// Clone the owner under the registry lock. Never post or invoke callbacks under it.
 pub(crate) fn ui() -> Option<Arc<EeScreensUserInterfaceFields>> {
-    UI.read().unwrap_or_else(|e| e.into_inner()).clone()
+    UI.owner()
+}
+
+/// UI notifications with scalar arguments only. The queue retains its original
+/// message IDs and pointer-sized integer encoding.
+#[derive(Clone, Copy)]
+pub(crate) enum UiSignal {
+    BackgroundMedia,
+    SavedGroup(i64),
+    PauseInformation(bool),
+    HideMessages,
+    SaveAndTest,
+    CloseEditor,
+    TestScenario,
+    RefreshGroup,
+}
+
+impl UiSignal {
+    fn words(self) -> (u32, usize) {
+        match self {
+            Self::BackgroundMedia => (0x403, 0),
+            Self::SavedGroup(group) => (0x435, group as usize),
+            Self::PauseInformation(paused) => (0x427, usize::from(paused)),
+            Self::HideMessages => (0x432, 0),
+            Self::SaveAndTest => (0x40f, 0),
+            Self::CloseEditor => (0x410, 0),
+            Self::TestScenario => (0x415, 0),
+            Self::RefreshGroup => (0x416, 0),
+        }
+    }
+
+    pub(crate) fn post(self) {
+        let (message, arg) = self.words();
+        ui_post(message, core::ptr::without_provenance_mut(arg), core::ptr::null_mut());
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn post_icon_bar_once() {
+    if let Some(ui) = ui().filter(|ui| icon_bar_once(ui)) {
+        ui.post(EE_SCREENS_UI_POST_ICON_BAR, core::ptr::null_mut(), core::ptr::null_mut(), true);
+    }
 }
 
 pub(crate) fn ui_set_load_progress(fraction: f32) {
@@ -139,17 +193,22 @@ pub(crate) fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
 /// Make the payload only when a registered UI can receive it.
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn ui_post_with(message: u32, make: impl FnOnce() -> *mut c_void) -> i32 {
-    ui().map_or(0, |rec| rec.post(message, make(), core::ptr::null_mut(), true))
+    let Some(rec) = ui() else { return 0 };
+    let Some(thread) = &rec.mThread else { return 0 };
+    thread.post(&PlatHost, message, make(), core::ptr::null_mut(), true)
 }
 
 pub(crate) fn ui_post_event(event: *mut c_void) -> i32 {
     #[cfg(not(test))]
-    if let Some(rec) = ui() {
+    return ui_post_with(0x40e, || {
         crate::screens::obj_direct::ref_reference(event as usize);
-        return rec.post(0x40e, event, core::ptr::null_mut(), true);
+        event
+    });
+    #[cfg(test)]
+    {
+        let _ = event;
+        0
     }
-    let _ = event;
-    0
 }
 
 pub(crate) fn ui_post_start_loading() {
@@ -295,6 +354,50 @@ mod tests {
         assert!(!r.mIsQuitting.load(Ordering::Relaxed) && !r.mB05C && !r.mIconBarUpdatePosted.load(Ordering::Relaxed));
         assert_eq!(r.mLocalPlayer.load(Ordering::Relaxed), 0);
         assert!(r.mMessageQueueDone.is_none());
+    }
+
+    #[test]
+    fn unregister_keeps_inflight_event_alive_and_ignores_stale_teardown() {
+        let registry = UiRegistry(RwLock::new(None));
+        let mut first = construct(None, 42);
+        first.mMessageQueueDone = Some(EeTsEvent::create(&PlatHost, true).unwrap());
+        let identity = registry.register(first);
+        let sender = registry.matching(identity).unwrap();
+        let weak = Arc::downgrade(&sender);
+        registry.forget(identity);
+        assert!(registry.owner().is_none());
+        let next = registry.register(construct(None, 43));
+        registry.forget(identity);
+        assert!(registry.matching(identity).is_none());
+        assert_eq!(registry.matching(next).unwrap().seed(), 43);
+        std::thread::spawn(move || {
+            let event = sender.mMessageQueueDone.as_ref().unwrap();
+            assert_eq!(event.set(&PlatHost), ee_base::ts::EE_TS_OK);
+            assert_eq!(event.wait(&PlatHost, 10), ee_base::ts::EE_TS_OK);
+        })
+        .join()
+        .unwrap();
+        assert!(weak.upgrade().is_none());
+        registry.forget(next);
+    }
+
+    #[test]
+    fn scalar_ui_signals_preserve_message_ids_and_parameter_width() {
+        use UiSignal::*;
+        assert_eq!(SavedGroup(-1).words(), (0x435, usize::MAX));
+        assert_eq!(SavedGroup(7).words(), (0x435, 7));
+        assert_eq!(PauseInformation(true).words(), (0x427, 1));
+        assert_eq!(PauseInformation(false).words(), (0x427, 0));
+        for (signal, message) in [
+            (BackgroundMedia, 0x403),
+            (HideMessages, 0x432),
+            (SaveAndTest, 0x40f),
+            (CloseEditor, 0x410),
+            (TestScenario, 0x415),
+            (RefreshGroup, 0x416),
+        ] {
+            assert_eq!(signal.words(), (message, 0));
+        }
     }
 
     #[test]

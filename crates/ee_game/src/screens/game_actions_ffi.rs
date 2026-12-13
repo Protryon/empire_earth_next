@@ -14,7 +14,6 @@ mod sys {
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_first_selected_unit;
     pub(crate) use crate::gamecpp::utilities::ee_gamecpp_order_at_cursor;
     pub(crate) use crate::gamecpp::world::ee_gamecpp_world_screen_to_world;
-    pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_post;
     pub(crate) use ee_sim::cp::herd_world::game::ee_cp_is_animal_on_map;
     pub(crate) use ee_sim::units::player_kind::ee_units_player_can_produce;
     pub(crate) use ee_sim::units::uu_ffi::ee_units_uu_footprint_visible;
@@ -22,7 +21,7 @@ mod sys {
     pub(crate) use ee_won_lobby::wonnet::ee_won_wonnet_call;
 }
 
-struct Host;
+pub(super) struct Host;
 
 /// The C++ cases (`ee_screenscpp_ga`: one statement each).
 struct Cpp;
@@ -681,12 +680,7 @@ fn direct_case(key: u32, r: &EeScreensGaFields, p: usize, i: &mut [i64; 8], f: &
                 0
             }
             EE_SCREENS_GAH_N_POST_PAUSE => {
-                sys::ee_screens_ui_post(
-                    get!(gUserInterface).cast(),
-                    0x427,
-                    (i[1] != 0) as usize as *mut c_void,
-                    null_mut(),
-                );
+                crate::screens::ui_objects::UiSignal::PauseInformation(i[1] != 0).post();
                 0
             }
             EE_SCREENS_GAH_N_SLEEP => {

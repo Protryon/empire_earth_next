@@ -67,13 +67,18 @@ unsafe fn ga_delete(object: *mut c_void) {
 
 /// Allocates a new `EEARust` (`EeRefKind::ActionRust`) in Rust (replaces C++ `ee_screenscpp_ga_new`).
 pub(crate) fn ga_new(kind: u32) -> *mut c_void {
+    ga_new_with(kind, |_| {})
+}
+
+/// Configure the fresh action before transferring its initial reference to the caller.
+pub(crate) fn ga_new_with(kind: u32, configure: impl FnOnce(&mut EeARustObj)) -> *mut c_void {
     // SAFETY: zero-initializing plain POD structs and initializing fresh boxed fields
-    unsafe {
+    let mut obj = unsafe {
         let ref_kind =
             ee_base::util::refcount::ee_ref_kind_rust(ee_base::util::refcount::EeRefKind::ActionRust, ga_delete);
         let mut poll: EeTimePoll = core::mem::zeroed();
         ee_base::time::ee_time_poll_init(&mut poll, 10, 0, false);
-        let obj = Box::new(EeARustObj {
+        Box::new(EeARustObj {
             action: EeActionHead { ref_kind, references: 1, _pad: 0, is_undoable: false, class: 0 },
             fields: core::mem::zeroed(),
             point: core::mem::zeroed(),
@@ -87,21 +92,21 @@ pub(crate) fn ga_new(kind: u32) -> *mut c_void {
             name: EeUStringObj::new(),
             detected_name: EeUWideStringObj::new(),
             players: Vec::new(),
-        });
-        let p = Box::into_raw(obj);
-        #[cfg(not(test))]
-        crate::screens::game_actions_ffi::ee_screens_ga_init(&mut *addr_of_mut!((*p).fields), kind);
-        #[cfg(test)]
-        let _ = kind;
-        p.cast()
-    }
+        })
+    };
+    #[cfg(not(test))]
+    crate::screens::game_actions_ffi::ee_screens_ga_init(&mut obj.fields, kind);
+    #[cfg(test)]
+    let _ = kind;
+    configure(&mut obj);
+    Box::into_raw(obj).cast()
 }
 
 /// Allocates an `EEAResetAllPlayerInfo` (`EEARust(EE_SCREENS_GA_RESET_PLAYERS)` with `players`).
-pub(crate) unsafe fn reset_players_new(players: &[u32]) -> usize {
-    let p = ga_new(crate::screens::game_actions::EE_SCREENS_GA_RESET_PLAYERS) as *mut EeARustObj;
-    (&mut *p).players.extend_from_slice(players);
-    p as usize
+pub(crate) fn reset_players_new(players: &[u32]) -> usize {
+    ga_new_with(crate::screens::game_actions::EE_SCREENS_GA_RESET_PLAYERS, |action| {
+        action.players.extend_from_slice(players);
+    }) as usize
 }
 
 /// `FSMemoryFile` layout (`lle/FSFileSpec.h`, no vtable).
@@ -129,7 +134,7 @@ fn set_spec_file_bytes(spec: *mut EeFsSpec, bytes: &[u8]) {
 #[cfg(not(test))]
 mod sys {
     pub(crate) use crate::screens::actions_ffi::ee_screens_actions_post;
-    pub(crate) use crate::screens::civ_whole_ffi::ee_screens_civ_apply_file;
+    pub(crate) use crate::screens::civ_whole_ffi::apply_player_civilization;
     pub(crate) use crate::screens::single_player_ffi::ee_screens_valid_name;
 
     pub(crate) use ee_render::gfx::ffi_manager::ee_gfx_manager_find;
@@ -537,9 +542,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
                 let a = ga_obj(r);
                 let pl_idx = (&*a).players[iv(1) as usize] as usize;
                 let pl = rec::g_player(pl_idx);
-                let names = (pl + offset_of!(ee_sim::world::heads::PlayerHead, names))
-                    as *const ee_sim::units::player_objects::EeUnitsPlayerNames;
-                sys::ee_screens_civ_apply_file((*names).mCivilizationFile.as_obj().string(), pl as *mut c_void);
+                sys::apply_player_civilization(pl);
             }
             0
         }
@@ -698,21 +701,7 @@ pub unsafe fn ga(op: u32, r: *mut c_void, p: *mut c_void, i: *mut i64, f: *mut f
         EE_SCREENS_GAH_N_CHAT_LOG => {
             #[cfg(not(test))]
             {
-                let ui = crate::gamecpp::globals::get!(gUserInterface)
-                    as *const crate::screens::ui_objects::EeScreensUserInterfaceFields;
-                let time = ee_data::tables::ee_data_world_entry(
-                    ee_data::world_constants::EEWorldConstant::kWorldChatLogDisplayTime as u32,
-                )
-                .mLongValue as u32
-                    * 3;
-                let head =
-                    crate::screens::chat_log_ffi::EeScreensChatLogHead { colour: [1.0, 1.0, 1.0], kind: 2, time };
-                GA_SCRATCH.with(|sc| {
-                    let b = sc.borrow();
-                    let ptr = if b.msg.is_empty() { c"".as_ptr() } else { b.msg.as_ptr().cast() };
-                    let entry = crate::screens::chat_log_ffi::ee_screens_chat_entry_new(head, c" > ".as_ptr(), ptr);
-                    crate::screens::ui_objects_ffi::ee_screens_ui_post(ui, 0x418, entry.cast(), null_mut());
-                });
+                GA_SCRATCH.with(|sc| crate::gamecpp::wstr::add_chat_text(&sc.borrow().msg));
             }
             0
         }

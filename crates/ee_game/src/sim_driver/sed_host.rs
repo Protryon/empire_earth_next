@@ -206,18 +206,12 @@ mod screens_sys {
             }
         })
     }
-    pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: Option<&mut i32>, has: Option<&mut bool>) -> usize {
+    pub fn ee_screens_sets_sub(tab: usize, k: u32, selection: &mut i32, has: &mut bool) {
         let _ = (tab, k, &selection, &has);
         fwd!({
-            let Some(tab) = crate::screens::editor_groups_ffi::trigger_tab(tab) else { return 0 };
-            let Some((object, index, selected)) = tab.sub(k) else { return 0 };
-            if let Some(out) = selection {
-                *out = index;
+            if let Some(state) = crate::screens::editor_groups_ffi::trigger_tab(tab).and_then(|tab| tab.sub(k)) {
+                (*selection, *has) = state;
             }
-            if let Some(out) = has {
-                *out = selected;
-            }
-            object
         })
     }
     pub fn ee_screens_sets_sub_op(tab: usize, k: u32, what: u32, a: u32, b: u32) -> u32 {
@@ -336,17 +330,11 @@ mod screens_sys {
     }
     pub fn ee_screens_cb_civilization_name(out: &mut [u8]) -> usize {
         let _ = &out;
-        fwd_unsafe!({
-            let ptr = if out.is_empty() { std::ptr::null_mut() } else { out.as_mut_ptr() };
-            crate::screens::civ_whole_ffi::ee_screens_cb_civilization_name(ptr, out.len())
-        })
+        fwd!(crate::screens::civ_whole_ffi::ee_screens_cb_civilization_name(out))
     }
     pub fn ee_screens_cb_last_file(out: &mut [u8]) -> usize {
         let _ = &out;
-        fwd_unsafe!({
-            let ptr = if out.is_empty() { std::ptr::null_mut() } else { out.as_mut_ptr() };
-            crate::screens::civ_whole_ffi::ee_screens_cb_last_file(ptr, out.len())
-        })
+        fwd!(crate::screens::civ_whole_ffi::ee_screens_cb_last_file(out))
     }
     pub(crate) fn terrain_tab() -> Option<std::sync::Arc<crate::screens::editor_terrain::TerrainTab>> {
         fwd!(crate::screens::editor_terrain_ffi::active_tab())
@@ -1014,11 +1002,6 @@ pub(crate) fn brush_row(word: &str) -> Option<crate::screens::editor_brush::Brus
         Some(n) => BrushRow::at(first, strtoul_0(n)),
         None => BrushRow::from_id(strtoul_0(word)),
     }
-}
-
-/// A trigger tab sub-screen's Rust object (`GetTriggerSub`).
-pub fn trigger_sub(k: u32) -> usize {
-    ee_screens_sets_sub(trigger_tab(), k, None, None)
 }
 
 /// `TriggerCall`.

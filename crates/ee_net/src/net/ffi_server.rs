@@ -789,6 +789,12 @@ pub fn ee_net_sv_send_message_to_all(s: EeNetServer, msg: usize, guaranteed: boo
 pub fn ee_net_sv_send_to_all_and_wait(s: EeNetServer, msg: usize, timeout: u32, retries: u32) -> i32 {
     sv(s).map_or(0, |srv| srv.send_to_all_and_wait(msg, timeout, retries))
 }
+/// Queue the producer's reference, or drop it if the server has already closed.
+pub fn enqueue_owned(s: EeNetServer, message: crate::net::server::OwnedMessage, timeout: u32, retries: u32) {
+    if let Some(server) = sv(s) {
+        server.enqueue_owned(message, timeout, retries);
+    }
+}
 pub fn ee_net_sv_tune_server(s: EeNetServer) -> bool {
     sv(s).is_some_and(|srv| srv.tune_server())
 }

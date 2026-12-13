@@ -403,16 +403,21 @@ pub fn class_handle(cid: Option<ee_sim::ids::ClassId>) -> P {
     cid.and_then(|c| ee_sim::world::unit_class::class_handle_at(c.index())).unwrap_or(0) as P
 }
 
-/// `u->mUnitClass` as a transitional handle (`0` when `None` or absent).
-pub fn unit_class(u: P) -> P {
+/// Read the class while its unit and class table are borrowed together.
+/// Finish the read before calling back into the game or simulation.
+pub(crate) fn try_with_unit_class<R>(u: P, read: impl FnOnce(&ee_sim::world::UnitClass) -> R) -> Option<R> {
     if u == 0 {
-        return 0;
+        return None;
     }
     crate::sim_world::with_world(|w| {
         let cid = w.units().get_by_handle(u as u64)?.unit.mUnitClass?;
-        w.class(cid).map(|c| c.as_handle() as P)
+        w.class(cid).map(read)
     })
-    .unwrap_or(0)
+}
+
+/// `u->mUnitClass` as a transitional handle (`0` when `None` or absent).
+pub fn unit_class(u: P) -> P {
+    try_with_unit_class(u, |class| class.as_handle() as P).unwrap_or(0)
 }
 
 /// `u->mTile` as a transitional handle (`0` when `None` or absent).

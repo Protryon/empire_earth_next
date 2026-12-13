@@ -1,6 +1,7 @@
 //! Unit tests of the effect types (`editor_effects*.rs`) over a recording host: no game, data or window.
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
@@ -129,7 +130,7 @@ fn player_diplomacy_names_both_players_and_the_stance() {
         c.set_player(1, 8);
         c.show_choice(5, [435.0, 713.0], 100, vec![b"Allied".to_vec(), b"Enemy".to_vec()]);
     });
-    types.player.family.current.set(3);
+    types.player.family.current.store(3, Ordering::Relaxed);
     run(&mut m, &mut e, |c| types.call(c, 2, EE_SCREENS_SEET_UPDATE_NAME));
     let first = IDS_TRIGGER_PLAYER_EFFECT_FIRST + 3;
     let want = format!("<S{first} S{} F{}:2 Allied>", 2 + IDS_TRIGGER_PLAYER_FIRST, IDS_TRIGGER_PLAYER);
@@ -158,7 +159,7 @@ fn task_area_lists_the_actions_then_the_calamities() {
     run(&mut m, &mut e, |c| types.call(c, 1, EE_SCREENS_SEET_LOAD));
     let mut want: Vec<i32> = (IDS_NORMAL..=IDS_TRIGGER_GARRISON).map(|id| (id - 0x72bf) as i32).collect();
     want.extend([16, 18]);
-    assert_eq!(*types.object.to_area.borrow(), want);
+    assert_eq!(types.object.to_area.snapshot(), want);
     // the stored action 18 (the calamity class 2, id 12) is the last line
     assert_eq!(m.model.lock().trigger_draft.effect_choices[4].selected, Some(want.len() as u32 - 1));
     m.model.lock().trigger_draft.effect_choices[4].select(0);
@@ -171,7 +172,7 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     let (mut m, mut e) = (Mock::default(), EeScenarioEffectFields::default());
     m.behaviors = vec![[1, 0, 10, 5, 5, 0, 50, 0]];
     let ai = AiTypes::default();
-    *ai.attributes.borrow_mut() = vec![0];
+    ai.attributes.replace(vec![0]);
     for field in &mut m.model.lock().trigger_draft.effect_captions {
         field.visible = true;
     }
@@ -199,7 +200,7 @@ fn attribute_ranges_hide_an_empty_range_and_scale_the_float() {
     let n = m.log.len();
     run(&mut m, &mut e, |c| ai.show_ranges(c, u32::MAX));
     assert_eq!(m.log.len(), n);
-    ai.family.current.set(5);
+    ai.family.current.store(5, Ordering::Relaxed);
     run(&mut m, &mut e, |c| ai.call(c, EE_SCREENS_SEET_HIDE));
     assert_eq!(m.model.lock().trigger_draft.effect_help, Default::default());
 }
@@ -222,11 +223,11 @@ fn the_action_menu_loads_and_stores_the_selected_family_action() {
     let types = run(&mut m, &mut e, EffectTypes::new);
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_SHOW));
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_LOAD));
-    assert_eq!(types.game.family.current.get(), 6);
+    assert_eq!(types.game.family.current.load(Ordering::Relaxed), 6);
     assert_eq!(m.model.lock().trigger_draft.effect_choices[0].selected, Some(6));
     m.model.lock().trigger_draft.effect_choices[0].select(1);
     run(&mut m, &mut e, |c| types.call(c, 5, EE_SCREENS_SEET_STORE));
-    assert_eq!((e.mGameAction, types.game.family.current.get()), (1, 1));
+    assert_eq!((e.mGameAction, types.game.family.current.load(Ordering::Relaxed)), (1, 1));
 }
 
 #[test]

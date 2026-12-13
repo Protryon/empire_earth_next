@@ -1756,16 +1756,12 @@ fn delete_environment(w: P) {
     }
 }
 
-fn ui_post(msg: u32, p1: usize) {
-    super::ui_post(msg, p1);
-}
-
 fn ui_post_update_background() {
-    ui_post(0x403, 0);
+    crate::screens::ui_objects::UiSignal::BackgroundMedia.post();
 }
 
 fn ui_post_pause_information(paused: bool) {
-    ui_post(0x427, usize::from(paused));
+    crate::screens::ui_objects::UiSignal::PauseInformation(paused).post();
 }
 
 #[cfg(test)]

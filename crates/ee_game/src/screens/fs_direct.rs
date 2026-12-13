@@ -150,10 +150,7 @@ pub(crate) fn spec_new() -> usize {
 }
 /// `FSDeleteFile(spec)` (a memory file too; NULL: nothing).
 pub(crate) fn spec_delete(s: usize) {
-    if s != 0 {
-        // SAFETY: a live C++ file the caller owns, not used again
-        unsafe { path_obj::delete_found_file(s as *mut c_void) }
-    }
+    path_obj::delete_found_file_handle(s);
 }
 /// `FSDeleteFile(EEScratch<FSFileSpec*>(kScratchCampaignEditorSpec))`.
 pub(crate) fn cem_spec_delete() {
@@ -193,13 +190,15 @@ pub(crate) fn lobby_boot_new() {
 pub(crate) fn lobby_boot_delete() {
     crate::gamecpp::h(crate::gamecpp::O::OptionsPlayerDelete, slots::LOBBY_BOOT.take(), &[]);
 }
-/// `EEScratch<EECampaignProgress*>(kScratchTextProgress) = new EECampaignProgress`.
+pub(super) static TEXT_PROGRESS: std::sync::Mutex<Option<crate::campaign::EeCampaignProgress>> =
+    std::sync::Mutex::new(None);
+
 pub(crate) fn tt_cs_progress_new() {
-    slots::TEXT_PROGRESS.set(crate::gamecpp::h(crate::gamecpp::O::CampaignProgressNew, 0, &[]) as usize);
+    *TEXT_PROGRESS.lock().unwrap() = Some(crate::campaign::EeCampaignProgress::default());
 }
-/// `delete EEScratch<EECampaignProgress*>(kScratchTextProgress)`.
+
 pub(crate) fn tt_cs_progress_delete() {
-    crate::gamecpp::h(crate::gamecpp::O::CampaignProgressDelete, slots::TEXT_PROGRESS.take(), &[]);
+    *TEXT_PROGRESS.lock().unwrap() = None;
 }
 
 /// `EEScratch<FSPath*[2]>(kScratchCampaignEditorPaths)[index]->Dereference()`.
@@ -224,24 +223,16 @@ pub(crate) fn tt_cf_path_add() {
 
 /// `gDataPath->FindFile(UString(file), *spec)`.
 pub(crate) fn data_find_file(file: EeScreensShimText, out: EeScreensShimPtrOut) -> i32 {
-    let name = OwnedUString::from_bytes(&c_text(file));
-    let path = path_of(get!(gDataPath) as usize);
-    // SAFETY: the game's data path (set before the screens run); the out pointer of the call
-    unsafe {
-        path_obj::ee_fs_path_find_file(
-            path,
-            &name.0,
-            core::ptr::from_mut(out.0).cast::<*mut EeFsSpec>(),
-            core::ptr::null_mut(),
-        ) as i32
-    }
+    let name = c_text(file);
+    let mut found = *out.0 as *mut c_void;
+    let status = crate::gamecpp::path_find_file_status(get!(gDataPath) as usize, name.as_ptr().cast(), &mut found);
+    *out.0 = found as usize;
+    status as i32
 }
 
 /// `gDataPath->AddArchive(*archive, true)`.
 pub(crate) fn data_add_archive(archive: usize) {
-    let path = path_of(get!(gDataPath) as usize);
-    // SAFETY: the game's data path and a live archive (copied into the path)
-    unsafe { path_obj::ee_fs_path_add_archive(path, archive as *const EeFsArchiveObj, true) }
+    crate::gamecpp::app_direct_ops::fs_path_add_archive(get!(gDataPath) as usize, archive);
 }
 
 // ---- the archives (Rust-made: `new FSArchive`, `new FSArchive(spec)`, `delete archive`)

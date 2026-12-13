@@ -9,11 +9,10 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use core::cell::RefCell;
-
 use crate::screens::editor_effects::*;
 use crate::screens::editor_players::SeplHost;
 use crate::screens::editor_tscreen::EffectHelp;
+use std::sync::atomic::Ordering;
 
 // ---- media
 
@@ -25,12 +24,12 @@ pub struct MediaTypes {
 
 impl MediaTypes {
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
-        let cur = || self.family.current.get();
+        let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 media(c, cur(), EE_SCREENS_SEET_HIDE);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 media(c, cur(), EE_SCREENS_SEET_SHOW);
                 media(c, cur(), EE_SCREENS_SEET_LOAD);
@@ -39,7 +38,7 @@ impl MediaTypes {
             EE_SCREENS_SEET_STORE => {
                 if let Some(s) = c.choice(0).selected {
                     c.e().mMediaAction = s as u32;
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 media(c, cur(), EE_SCREENS_SEET_HIDE);
                 media(c, cur(), EE_SCREENS_SEET_STORE);
@@ -282,18 +281,18 @@ pub fn show_camera_scroll_speed<H: SeplHost + ?Sized>(c: &mut Fx<H>) {
 #[derive(Debug, Default)]
 pub struct GameTypes {
     pub family: Family,
-    pub calamities: RefCell<Vec<i32>>,
-    pub graphic_effects: RefCell<Vec<i32>>,
+    pub calamities: ChoiceIds,
+    pub graphic_effects: ChoiceIds,
 }
 
 impl GameTypes {
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
-        let cur = || self.family.current.get();
+        let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
                 self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
@@ -302,7 +301,7 @@ impl GameTypes {
             EE_SCREENS_SEET_STORE => {
                 if let Some(s) = c.choice(0).selected {
                     c.e().mGameAction = s as u32;
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 self.sub(c, cur(), EE_SCREENS_SEET_STORE);
@@ -419,11 +418,11 @@ fn cycle_time<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 
 /// `EESETSETGameCalamity` and `EESETSETGameGraphicEffect` (`graphic`): the calamity or graphic effect
 /// (`mComboBoxes[1]`, its ids in `list`), its place by area or object (`mRadioButtons[0..2]`, `mComboBoxes[2]`).
-fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic: bool, slot: u32) {
+fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &ChoiceIds, graphic: bool, slot: u32) {
     match slot {
         EE_SCREENS_SEET_STORE => {
             if let Some(s) = c.choice(1).selected {
-                if let Some(&id) = list.borrow().get(s as usize) {
+                if let Some(id) = list.get(s as usize) {
                     c.e().mPlacedEffect = id as u32;
                 }
             }
@@ -448,7 +447,7 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
         EE_SCREENS_SEET_LOAD => {
             let e = *c.e();
             let pick = |c: &mut Fx<H>| {
-                let found = list.borrow().iter().position(|&x| x == e.mPlacedEffect as i32);
+                let found = list.position(e.mPlacedEffect as i32);
                 match found {
                     Some(p) => c.select_choice(1, p as u32),
                     None => {
@@ -491,10 +490,10 @@ fn place<H: SeplHost + ?Sized>(c: &mut Fx<H>, list: &RefCell<Vec<i32>>, graphic:
                 20.0,
             );
             let mut lines = Vec::new();
-            list.borrow_mut().clear();
+            list.clear();
             let entries = if graphic { c.graphic_effects() } else { c.calamities() };
             for (id, name) in entries {
-                list.borrow_mut().push(id as i32);
+                list.push(id as i32);
                 lines.push(c.string(name));
             }
             c.show_choice(1, [220.0, 666.0], 200, lines);
@@ -538,20 +537,20 @@ fn ambient_weather<H: SeplHost + ?Sized>(c: &mut Fx<H>, slot: u32) {
 #[derive(Debug, Default)]
 pub struct AiTypes {
     pub family: Family,
-    pub attributes: RefCell<Vec<i32>>,
-    pub air: RefCell<Vec<i32>>,
-    pub land: RefCell<Vec<i32>>,
-    pub sea: RefCell<Vec<i32>>,
+    pub attributes: ChoiceIds,
+    pub air: ChoiceIds,
+    pub land: ChoiceIds,
+    pub sea: ChoiceIds,
 }
 
 impl AiTypes {
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
-        let cur = || self.family.current.get();
+        let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
                 self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
@@ -560,7 +559,7 @@ impl AiTypes {
             EE_SCREENS_SEET_STORE => {
                 if let Some(s) = c.choice(0).selected {
                     c.e().mAIAction = s as u32;
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 let p = c.player(0);
                 c.e().mPlayer = p as u32;
@@ -685,8 +684,7 @@ impl AiTypes {
         match slot {
             EE_SCREENS_SEET_STORE => {
                 // the original indexes its list with an unset selection when there is none: nothing stored then
-                let Some(b) = c.choice(1).selected.and_then(|s| self.attributes.borrow().get(s as usize).copied())
-                else {
+                let Some(b) = c.choice(1).selected.and_then(|s| self.attributes.get(s as usize)) else {
                     return;
                 };
                 let scale = c.behavior(b as u32, EE_SCREENS_SEET_B_FLOAT_SCALE);
@@ -728,11 +726,11 @@ impl AiTypes {
             }
             EE_SCREENS_SEET_LOAD => {
                 let e = *c.e();
-                let found = self.attributes.borrow().iter().position(|&a| a == e.mAIAttribute as i32);
+                let found = self.attributes.position(e.mAIAttribute as i32);
                 let at = found.unwrap_or(0);
                 c.select_choice(1, at as u32);
                 // the original reads past an empty list: nothing more then
-                let Some(b) = self.attributes.borrow().get(at).copied() else { return };
+                let Some(b) = self.attributes.get(at) else { return };
                 self.show_ranges(c, at as u32);
                 c.set_slider(0, e.mIntValue1 as i32);
                 c.number(6, e.mIntValue1 as i32);
@@ -750,14 +748,14 @@ impl AiTypes {
             EE_SCREENS_SEET_SHOW => {
                 label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE_7695, 405.0, 641.0, 200.0, 20.0);
                 let mut lines = Vec::new();
-                self.attributes.borrow_mut().clear();
+                self.attributes.clear();
                 let n = c.op(EE_SCREENS_SEET_OP_BEHAVIOR_COUNT, 0, 0, 0, 0).max(0) as u32;
                 for i in 0..n {
                     if c.behavior(i, EE_SCREENS_SEET_B_SETTABLE) == 0 {
                         continue;
                     }
                     lines.push(c.string(i + IDS_CP_BEHAVIOR_FIRST));
-                    self.attributes.borrow_mut().push(i as i32);
+                    self.attributes.push(i as i32);
                 }
                 c.show_choice(1, [405.0, 666.0], 200, lines);
                 // the three sliders' rows: the name (the second is never shown), range label, slider, value label
@@ -795,7 +793,7 @@ impl AiTypes {
     /// empty.
     pub fn show_ranges<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, line: u32) {
         // the original reads past its list for a line out of range (the event's none): nothing then
-        let Some(b) = self.attributes.borrow().get(line as usize).copied() else { return };
+        let Some(b) = self.attributes.get(line as usize) else { return };
         let b = b as u32;
         let help = b.wrapping_add(IDS_CP_BEHAVIOR_HELP_FIRST);
         for k in 0..3u32 {
@@ -841,7 +839,7 @@ impl AiTypes {
             EE_SCREENS_SEET_STORE => {
                 for (k, list) in lists {
                     let Some(s) = c.choice(k).selected else { continue };
-                    let Some(&t) = list.borrow().get(s as usize) else { continue };
+                    let Some(t) = list.get(s as usize) else { continue };
                     match k {
                         1 => c.e().mObject = t as u32,
                         2 => c.e().mIntValue1 = t as i32,
@@ -865,13 +863,13 @@ impl AiTypes {
                         2 => e.mIntValue1 as i32,
                         _ => e.mIntValue2 as i32,
                     };
-                    let found = list.borrow().iter().position(|&t| t == want);
+                    let found = list.position(want);
                     c.select_choice(k, found.map_or(0, |p| p as u32));
                 }
             }
             EE_SCREENS_SEET_SHOW => {
                 for (_, list) in lists {
-                    list.borrow_mut().clear();
+                    list.clear();
                 }
                 let n = c.op(EE_SCREENS_SEET_OP_UNIT_TYPE_COUNT, 0, 0, 0, 0).max(0);
                 for i in 0..n {
@@ -882,7 +880,7 @@ impl AiTypes {
                         EE_SCREENS_SEET_D_LAND => &self.land,
                         _ => continue,
                     };
-                    list.borrow_mut().push(ty);
+                    list.push(ty);
                 }
                 let y = c.player_rect(0)[3] + 5.0;
                 label(c, 3, IDS_FAVORITE_AIR, 10.0, y, 200.0, 20.0);
@@ -893,7 +891,7 @@ impl AiTypes {
                 for (k, list) in lists {
                     let (x, y) = (c.left(Caption, k + 2), c.bottom(Caption, k + 2) + 3.0);
                     let mut lines = Vec::new();
-                    for t in snapshot(list) {
+                    for t in list.snapshot() {
                         let name = c.op(EE_SCREENS_SEET_OP_UNIT_NAME, 0, 0, t, 0);
                         lines.push(c.string(name as u32));
                     }

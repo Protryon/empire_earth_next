@@ -298,16 +298,16 @@ pub(crate) fn answer(op: O, p: usize, a: &[i64; 4]) -> i64 {
             }
             O::CivBuilderSave => {
                 let bytes = cbytes(a[0]);
-                crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(bytes.as_ptr(), bytes.len(), true) as i64
+                crate::screens::civ_whole_ffi::ee_screens_cb_save_civilization(bytes, true) as i64
             }
             O::CivBuilderFree => {
                 crate::screens::civ_whole_ffi::ee_screens_cb_free_civilization();
                 0
             }
             O::ApplyCivilization => {
-                let text = wstr::narrow::obj(p).string();
+                let text = wstr::narrow::bytes(p);
                 let pl = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-                crate::screens::civ_whole_ffi::ee_screens_civ_apply_file(text, pl as *mut c_void) as i64
+                crate::screens::civ_whole_ffi::apply_civilization_file(&text, pl) as i64
             }
             O::MemberRequiredCiv => (p + CAMPAIGN_REQUIRED_CIV) as i64,
             O::MemberBackgroundImage => (p + CAMPAIGN_BACKGROUND) as i64,

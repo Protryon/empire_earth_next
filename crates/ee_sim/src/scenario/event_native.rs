@@ -72,11 +72,6 @@ fn set_class_media(player: i64, class: i64, slot: usize, value: i64) -> i64 {
     0
 }
 
-/// `gUserInterface->Post(message, p1)`.
-fn ui_post(message: u32, p1: i64) {
-    (crate::host::game().ee_screens_ui_post)(message, ptr(p1), core::ptr::null_mut());
-}
-
 /// The answer of event statement `op`, or None for an operation this host does not name (the C++ host answered 0).
 ///
 /// # Safety
@@ -155,11 +150,11 @@ pub unsafe fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             }
             EE_SCENARIO_EV_UI_EXISTS => (!(*(crate::host::game().g_user_interface)()).is_null()) as i64,
             EE_SCENARIO_EV_POST_REFRESH_GROUP => {
-                ui_post(0x435, a[0]);
+                (crate::host::game().ui_post_saved_group)(a[0]);
                 0
             }
             EE_SCENARIO_EV_POST_BACKGROUND => {
-                ui_post(0x403, 0);
+                (crate::host::game().ui_post_background_media)();
                 0
             }
             // EEMedia::Get(a0) as an EEGraphicObject* (its first base: the same address)

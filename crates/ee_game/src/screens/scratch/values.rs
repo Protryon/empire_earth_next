@@ -23,7 +23,6 @@ macro_rules! handles {
 }
 handles!(
     MB_FILE,
-    SAVE_OBJECT,
     LOBBY_BOOT,
     LOBBY_FILE,
     LOBBY_HEADER,
@@ -31,7 +30,6 @@ handles!(
     CAMPAIGN_EDITOR_SPEC,
     CAMPAIGN_EDITOR_FILE,
     TEXT_PATH,
-    TEXT_PROGRESS,
     SHIM_PROTOCOL,
     PGS_PROTOCOL,
     ADAPTERS_PROTOCOL,

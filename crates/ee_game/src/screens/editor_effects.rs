@@ -7,13 +7,16 @@
 //! The editor draft retains positions, alignment and text for all thirteen captions.
 //! Host calls still provide scenario resources and the underlying effect records.
 //! A host call can come back into the types (a combo box's event changes the action, the effect combo boxes rename
-//! the effect): the types are used through `&self`, their state in `Cell`s and `RefCell`s never borrowed across a
+//! the effect): the types are used through `&self`, with selections and ID lists read before each
 //! host call.
 
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use core::cell::{Cell, RefCell};
+use std::sync::{
+    atomic::{AtomicU32, Ordering},
+    Mutex,
+};
 
 use ee_sim::scenario::fields::EeScenarioEffectFields;
 
@@ -678,7 +681,7 @@ pub(crate) fn player_name<H: SeplHost + ?Sized, F>(c: &mut Fx<H, F>, p: u32) -> 
 /// The currently loaded action within one family.
 #[derive(Debug, Default)]
 pub struct Family {
-    pub current: Cell<u32>,
+    pub current: AtomicU32,
 }
 
 /// Every effect type (`EESETSEffect::mTypes`): no effect, object, player, trigger, media, game, AI.
@@ -781,18 +784,58 @@ pub(crate) fn show_actions<H: SeplHost + ?Sized>(c: &mut Fx<H>, title: u32, titl
 
 /// Loading a saved action changes the choice without dispatching another user action.
 pub(crate) fn load_action<H: SeplHost + ?Sized>(c: &mut Fx<H>, family: &Family, action: u32) {
-    family.current.set(action);
+    family.current.store(action, Ordering::Relaxed);
     c.select_choice(0, action);
 }
 
-/// A copy of the `RefCell`'d list (never borrowed across a host call).
-pub(crate) fn snapshot<T: Clone>(v: &RefCell<Vec<T>>) -> Vec<T> {
-    v.borrow().clone()
+/// The combo row to scenario identifier mapping. Return copies so that a host
+/// callback can rebuild a list even while a caller is using its previous value.
+#[derive(Debug, Default)]
+pub struct ChoiceIds(Mutex<Vec<i32>>);
+impl ChoiceIds {
+    fn ids(&self) -> std::sync::MutexGuard<'_, Vec<i32>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub(crate) fn get(&self, row: usize) -> Option<i32> {
+        self.ids().get(row).copied()
+    }
+    pub(crate) fn position(&self, id: i32) -> Option<usize> {
+        self.ids().iter().position(|&value| value == id)
+    }
+    pub(crate) fn clear(&self) {
+        self.ids().clear();
+    }
+    pub(crate) fn push(&self, id: i32) {
+        self.ids().push(id);
+    }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.ids().is_empty()
+    }
+    pub(crate) fn replace(&self, ids: Vec<i32>) {
+        *self.ids() = ids;
+    }
+    pub(crate) fn snapshot(&self) -> Vec<i32> {
+        self.ids().clone()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_choice_snapshot_survives_reentrant_repopulation() {
+        let choices = ChoiceIds::default();
+        choices.replace(vec![7, 5, 5]);
+        let visible = choices.snapshot();
+        assert_eq!(choices.position(5), Some(1));
+        for id in visible.iter().copied() {
+            choices.replace(vec![id]);
+        }
+        assert_eq!(visible, [7, 5, 5]);
+        assert_eq!(choices.get(0), Some(5));
+        assert_eq!(choices.get(1), None);
+    }
 
     #[test]
     fn first_word_stops_at_a_space_past_the_start() {

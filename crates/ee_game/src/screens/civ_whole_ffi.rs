@@ -1,8 +1,4 @@
-//! `extern "C"` for the civilization builder whole (`civ_whole.rs`, `civ_edit.rs`, `civ_list.rs`): its entry
-//! points (the game's open paths, the timer, the blinking button, the campaign's save, the edited civilization's
-//! end, the questions' answers), the list box's overrides (`EECBUIListBox`'s forwarders), and the one host
-//! (`civ_host.rs`, over the C++ shims of `Civilization Builder/EECivilizationBuilder.cpp`).
-#![allow(clippy::missing_safety_doc)]
+//! Entry points for the civilization builder, file application, and area effects.
 
 use core::ffi::c_void;
 
@@ -104,11 +100,14 @@ pub(crate) fn apply_civilization_file(name: &[u8], player: usize) -> i32 {
     result
 }
 
-/// `EEApplyCivilizationFile(name, player)` for the C++ callers (`name` NUL-terminated, `player` the `EEPlayer*`).
-pub unsafe fn ee_screens_civ_apply_file(name: *const core::ffi::c_char, player: *mut c_void) -> i32 {
-    // SAFETY: the caller's string
-    let name = if name.is_null() { &[][..] } else { unsafe { core::ffi::CStr::from_ptr(name) }.to_bytes() };
-    apply_civilization_file(name, player as usize)
+/// Copy the player's file name before loading can change its civilization.
+pub(crate) fn apply_player_civilization(player: usize) {
+    if player == 0 {
+        return;
+    }
+    let names = ee_sim::units::player_objects::names_of(player as u64);
+    let name = crate::gamecpp::records::ref_of(names).mCivilizationFile.bytes_vec();
+    apply_civilization_file(&name, player);
 }
 
 /// `EEAEManager::CollectEffects(radius, location, player, list, unit)` (`list` the `EEUnitAreaEffectList*`, `unit`
@@ -215,14 +214,6 @@ pub fn ee_screens_ael_mark_dirty(list: *mut c_void) {
     crate::screens::area_effect_lists::mark_dirty(&mut crate::screens::game_cpp::Ffi, list as usize)
 }
 
-unsafe fn bytes<'a>(text: *const u8, length: usize) -> &'a [u8] {
-    if text.is_null() || length == 0 {
-        &[]
-    } else {
-        unsafe { core::slice::from_raw_parts(text, length) }
-    }
-}
-
 // ---- the builder's entry points
 
 /// `CivBuilderEditCivilization`.
@@ -246,8 +237,8 @@ pub fn ee_screens_cb_set_blinking(blinking: bool) -> i32 {
 }
 
 /// `CivBuilderSaveCivilization(name, overwrite)` (UTF-8 bytes).
-pub unsafe fn ee_screens_cb_save_civilization(name: *const u8, length: usize, overwrite: bool) -> i32 {
-    civ_whole::save_civilization(&mut Host, unsafe { bytes(name, length) }, overwrite)
+pub fn ee_screens_cb_save_civilization(name: &[u8], overwrite: bool) -> i32 {
+    civ_whole::save_civilization(&mut Host, name, overwrite)
 }
 
 /// `CivBuilderEditCurrentCivilization`: the current player's civilization edited.
@@ -280,34 +271,30 @@ pub fn ee_screens_cb_civilization_query(what: u32, index: u32) -> i64 {
         },
         1 => e.points_left() as i64,
         2 => e.max_points(h),
-        3 => e.points.get() as i64,
+        3 => e.choices().points as i64,
         4 => e.player as i64,
         5 => e.has_choices(h) as i64,
         6 => e.can_change(h) as i64,
-        7 => e.upgrades.borrow().len() as i64,
-        8 => e.upgrades.borrow().get(index as usize).copied().unwrap_or(0) as i64,
+        7 => e.choices().upgrades.len() as i64,
+        8 => e.choices().upgrades.get(index as usize).copied().unwrap_or(0) as i64,
         9 => e.copy_upgrade_ids(h).len() as i64,
         10 => e.copy_upgrade_ids(h).get(index as usize).copied().unwrap_or(0) as i64,
         _ => 0,
     }
 }
 
-/// TEST ONLY: the edited civilization's name into `out` (`capacity` bytes) -> its length.
-pub unsafe fn ee_screens_cb_civilization_name(out: *mut u8, capacity: usize) -> usize {
-    let name = civ_whole::editable().map(|e| e.name()).unwrap_or_default();
-    if !out.is_null() {
-        let n = name.len().min(capacity);
-        unsafe { core::ptr::copy_nonoverlapping(name.as_ptr(), out, n) };
-    }
+/// Copy the available prefix and return the full length for sizing queries.
+fn copy_name(name: &[u8], out: &mut [u8]) -> usize {
+    let n = name.len().min(out.len());
+    out[..n].copy_from_slice(&name[..n]);
     name.len()
 }
 
-/// TEST ONLY: the last saved civilization file's name (`gLastCivilizationFile`) into `out` -> its length.
-pub unsafe fn ee_screens_cb_last_file(out: *mut u8, capacity: usize) -> usize {
-    let name = civ_whole::state().last_file;
-    if !out.is_null() {
-        let n = name.len().min(capacity);
-        unsafe { core::ptr::copy_nonoverlapping(name.as_ptr(), out, n) };
-    }
-    name.len()
+pub fn ee_screens_cb_civilization_name(out: &mut [u8]) -> usize {
+    let name = civ_whole::editable().map(|e| e.name()).unwrap_or_default();
+    copy_name(&name, out)
+}
+
+pub fn ee_screens_cb_last_file(out: &mut [u8]) -> usize {
+    copy_name(&civ_whole::state().last_file, out)
 }

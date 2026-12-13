@@ -2191,8 +2191,6 @@ shims! {
     fn civm_byte() -> u8 = civ_direct2::civm_byte;
     fn civm_file_close(file: usize) = civ_direct2::civm_file_close;
     fn civm_powers_cost() -> i64 = civ_direct2::civm_powers_cost;
-    fn civm_purchased_count(player: usize) -> usize = civ_direct::civm_purchased_count;
-    fn civm_purchased_data(player: usize) -> usize = civ_direct::civm_purchased_data;
     // the civilization file load (civ_load.rs, UI lane round 12)
     fn civl_directory(user: bool, out: EeScreensShimOut) = civ_direct2::civl_directory;
     fn civl_global_close() = civ_direct2::civl_global_close;

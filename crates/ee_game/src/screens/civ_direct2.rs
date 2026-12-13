@@ -573,8 +573,7 @@ pub(crate) fn cbh_players_push(player: u32) {
 
 pub(crate) fn cbh_reset_players_new() -> usize {
     let players = CB_PLAYERS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: allocates Rust-owned `EEARust(EE_SCREENS_GA_RESET_PLAYERS)`
-    unsafe { crate::gamecpp::game_actions_cpp_host::reset_players_new(&players) }
+    crate::gamecpp::game_actions_cpp_host::reset_players_new(&players)
 }
 
 pub(crate) fn civf_send(message: usize) {
@@ -632,8 +631,7 @@ pub(crate) fn civh_sound(kind: i64) -> usize {
 
 pub(crate) fn civh_sound_load(sound: usize) {
     if sound != 0 {
-        // SAFETY: live `EESoundObject*` (`EEMedia` is its first base)
-        unsafe { crate::preload_media::ee_media_load(sound as *mut c_void, true) };
+        crate::preload_media::sound_load_media(sound);
     }
 }
 
@@ -647,8 +645,7 @@ fn effect_to_media(effect: usize) -> usize {
 
 pub(crate) fn civh_effect_load(effect: usize) {
     if effect != 0 {
-        // SAFETY: live `EEGraphicEffect*`
-        unsafe { crate::preload_media::ee_media_load(effect_to_media(effect) as *mut c_void, true) };
+        crate::preload_media::effect_load(effect, false);
     }
 }
 

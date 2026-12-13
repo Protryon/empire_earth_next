@@ -1,51 +1,26 @@
 //! UI thread registration, posting, and dispatch. The legacy pointer is
 //! compared with the live owner and never dereferenced by the queue.
 use core::ffi::c_void;
-use std::sync::{atomic::Ordering, Arc};
+use std::sync::atomic::Ordering;
 
 use super::world_stack;
 use ee_base::ts::{EeTsEvent, PlatHost, SCHEDULER};
 
-use crate::screens::ui_objects::{self, EeScreensUserInterfaceFields};
-
-fn registered(rec: *const EeScreensUserInterfaceFields) -> Option<Arc<EeScreensUserInterfaceFields>> {
-    ui_objects::ui().filter(|owner| std::ptr::eq(Arc::as_ptr(owner), rec))
-}
+use crate::screens::ui_objects::{self, ui_post, EeScreensUserInterfaceFields, UI};
 
 pub fn ee_screens_ui_construct() -> *mut EeScreensUserInterfaceFields {
     let thread = SCHEDULER.lookup(ee_base::ts::ee_ts_thread_current());
     let mut rec = ui_objects::construct(thread, ee_base::time::ee_time_get());
     rec.mMessageQueueDone = EeTsEvent::create(&PlatHost, true).ok();
     debug_assert!(rec.mMessageQueueDone.is_some(), "EEUserInterface.cpp line 177: CreateEvent");
-    ui_objects::register_ui(rec)
+    UI.register(rec)
 }
 
 pub fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields) {
     for queue in 0..3 {
         crate::screens::actions_ffi::ee_screens_actions_clear(queue);
     }
-    ui_objects::forget_ui(rec);
-}
-
-/// # Safety
-/// The event must be live for the reference increment and the form valid at delivery.
-pub unsafe fn ee_screens_ui_post_event(
-    rec: *const EeScreensUserInterfaceFields,
-    event: *mut c_void,
-    form: *mut c_void,
-) -> i32 {
-    let Some(ui) = registered(rec) else { return 0 };
-    crate::screens::obj_direct::ref_reference(event as usize);
-    ui.post(0x40e, event, form, true)
-}
-
-/// # Safety
-/// The loaded object must be live for the reference increment.
-pub unsafe fn ee_screens_ui_show_loaded(rec: *const EeScreensUserInterfaceFields, object: *mut c_void) {
-    if let Some(ui) = registered(rec) {
-        crate::screens::obj_direct::ref_reference(object as usize);
-        ui.post(0x40c, object, core::ptr::null_mut(), true);
-    }
+    UI.forget(rec);
 }
 
 /// `EEUserInterface::ResumeGraphics`: the graphics thread told to resume, then waited for (1 ms sleeps) until it
@@ -57,23 +32,10 @@ pub fn ee_screens_ui_resume_graphics() {
     }
 }
 
-/// # Safety
-/// Message-specific pointer payloads must stay live until the UI handles them.
-pub unsafe fn ee_screens_ui_post(
-    rec: *const EeScreensUserInterfaceFields,
-    message: u32,
-    p1: *mut c_void,
-    p2: *mut c_void,
-) -> i32 {
-    registered(rec).map_or(0, |ui| ui.post(message, p1, p2, true))
-}
-
-/// # Safety
-/// The sender must target the active UI session.
-pub unsafe fn ee_screens_ui_post_icon_bar_once(rec: *mut EeScreensUserInterfaceFields) {
-    if let Some(ui) = registered(rec).filter(|ui| ui_objects::icon_bar_once(ui)) {
-        ui.post(ui_objects::EE_SCREENS_UI_POST_ICON_BAR, core::ptr::null_mut(), core::ptr::null_mut(), true);
-    }
+/// Editor tools post the form identity. Resolve its inline civilization only
+/// at dispatch, once the UI has checked that the same form is still open.
+pub(crate) fn post_editor_civ_builder(form: usize) -> i32 {
+    ui_post(0x420, core::ptr::with_exposed_provenance_mut(form), core::ptr::without_provenance_mut(1))
 }
 
 /// `EEUserInterface::SetLoadProgress(fraction)` (0x27965e): the percentage to the UI thread (0x40a); in a game of
@@ -110,12 +72,14 @@ pub(crate) fn manager_forms() {
 pub(crate) fn ui_game(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Option<i64> {
     use crate::screens::ui_game::*;
     Some(match op {
-        EE_SCREENS_UG_OP_QUITTING => registered(ui.cast()).is_none_or(|r| r.mIsQuitting.load(Ordering::Acquire)) as i64,
+        EE_SCREENS_UG_OP_QUITTING => {
+            UI.matching(ui.cast()).is_none_or(|r| r.mIsQuitting.load(Ordering::Acquire)) as i64
+        }
         EE_SCREENS_UG_OP_UPDATING => {
-            registered(ui.cast()).is_some_and(|r| r.mIsUpdating.load(Ordering::Acquire) != 0) as i64
+            UI.matching(ui.cast()).is_some_and(|r| r.mIsUpdating.load(Ordering::Acquire) != 0) as i64
         }
         EE_SCREENS_UG_OP_QUEUE_LOCK => {
-            if let Some(rec) = registered(ui.cast()) {
+            if let Some(rec) = UI.matching(ui.cast()) {
                 if let Some(thread) = &rec.mThread {
                     let lock = thread.message_lock();
                     if a != 0 {
@@ -170,13 +134,13 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
         EE_SCREENS_UI_OP_MAIN_FORM => ui_objects::main_game_form() as i64,
         EE_SCREENS_UI_OP_EDITOR_FORM => ui_objects::editor_form() as i64,
         EE_SCREENS_UI_OP_SET_UPDATING => {
-            if let Some(rec) = registered(ui.cast()) {
+            if let Some(rec) = UI.matching(ui.cast()) {
                 rec.mIsUpdating.store(a as u8, Ordering::Release);
             }
             0
         }
         EE_SCREENS_UI_OP_SET_QUITTING => {
-            if let Some(rec) = registered(ui.cast()) {
+            if let Some(rec) = UI.matching(ui.cast()) {
                 rec.mIsQuitting.store(true, Ordering::Release);
             }
             0
@@ -186,7 +150,7 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
             0
         }
         EE_SCREENS_UI_OP_QUEUE_DONE => {
-            if let Some(rec) = registered(ui.cast()) {
+            if let Some(rec) = UI.matching(ui.cast()) {
                 if let Some(event) = &rec.mMessageQueueDone {
                     event.set(&PlatHost);
                 }
@@ -233,10 +197,20 @@ pub(crate) fn ui_message(ui: *mut c_void, op: u32, a: i64, b: i64, c: i64) -> Op
             0
         }
         EE_SCREENS_UI_OP_CIV_BUILDER => {
-            // (STAND-IN, owner 2026-11-01: the flag is the low byte of the raw dword 0x278b46 pushes)
             let shown = c != 0;
-            let (x, y) = if shown { (0, 0) } else { (a, b as u8 as i64) };
-            ee_screens_ui_member(ui, EE_SCREENS_UG_DO_CIV_BUILDER, x, y, shown as i64);
+            let editor = !shown && b as u8 != 0;
+            let civ = if shown {
+                0
+            } else if editor {
+                let form = ui_objects::editor_form();
+                if form.is_null() || form as usize != a as usize {
+                    return Some(0);
+                }
+                form.wrapping_byte_add(core::mem::offset_of!(super::ui_make::RustScenarioEditorForm, civ)) as i64
+            } else {
+                a
+            };
+            ee_screens_ui_member(ui, EE_SCREENS_UG_DO_CIV_BUILDER, civ, editor as i64, shown as i64);
             0
         }
         EE_SCREENS_UI_OP_LAG => {
@@ -283,8 +257,6 @@ pub(crate) fn ui_event(op: u32, a: i64) -> Option<i64> {
 pub(crate) fn post_if_ui(message: u32) {
     ui_post(message, core::ptr::null_mut(), core::ptr::null_mut());
 }
-
-use ui_objects::ui_post;
 
 /// The screens' ops (`EEScreens.cpp`'s `ee_screenscpp_call`) that post to the UI thread or read and write the two
 /// records; None for the C++'s.

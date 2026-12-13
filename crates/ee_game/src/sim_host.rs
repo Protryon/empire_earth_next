@@ -50,7 +50,8 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_screenscpp_civl_open: crate::screens::civ_direct2::ee_screenscpp_civl_open,
     ee_screenscpp_civl_length: crate::screens::civ_direct2::ee_screenscpp_civl_length,
     ee_gamecpp_tech_node_set_button: crate::tech_tree::load::ee_gamecpp_tech_node_set_button,
-    ee_screens_ui_post: ui_post,
+    ui_post_saved_group: |group| crate::screens::ui_objects::UiSignal::SavedGroup(group).post(),
+    ui_post_background_media: || crate::screens::ui_objects::UiSignal::BackgroundMedia.post(),
     ee_units_upgrade_call: crate::gamecpp::unit_class_host::upgrade_call,
     ee_scenariocpp_capture: crate::gamecpp::scenario_host::capture,
     ee_scenario_cap_unit_name: crate::gamecpp::scenario_host::cap_unit_name,
@@ -117,7 +118,7 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_screenscpp_camera_clear_unit_a: crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_a,
     ee_screenscpp_camera_clear_unit_b: crate::gamecpp::camera_io::ee_screenscpp_camera_clear_unit_b,
     ee_gamecpp_minimap_doppelganger: crate::gamecpp::minimap::ee_gamecpp_minimap_doppelganger,
-    ee_screens_ui_post_icon_bar_once: ui_post_icon_bar_once,
+    ee_screens_ui_post_icon_bar_once: crate::screens::ui_objects::post_icon_bar_once,
     ee_screens_ael_mark_dirty: crate::screens::civ_whole_ffi::ee_screens_ael_mark_dirty,
     ee_rts_player_pending_unit: crate::rts::units::ffi::ee_rts_player_pending_unit,
     ee_physics_queue_unit_swap: crate::physics::ee_physics_queue_unit_swap,
@@ -232,21 +233,6 @@ static COMBAT_STORE: ee_sim::combat::store::StoreHost = ee_sim::combat::store::S
 pub fn register() {
     ee_sim::host::register(&GAME_HOST);
     ee_sim::combat::store::register(&COMBAT_STORE);
-}
-
-// The functions whose records the simulation cannot name (the user interface's, the minimap's, the renderer's tag
-// point): the same call with the pointers cast to them.
-
-fn ui_post(message: u32, p1: *mut c_void, p2: *mut c_void) -> i32 {
-    let rec = crate::gamecpp::globals::get!(gUserInterface);
-    // SAFETY: global `gUserInterface`
-    unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post(rec.cast(), message, p1, p2) }
-}
-
-fn ui_post_icon_bar_once() {
-    let rec = crate::gamecpp::globals::get!(gUserInterface);
-    // SAFETY: global `gUserInterface` (null-checked by callee)
-    unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post_icon_bar_once(rec.cast()) }
 }
 
 fn minimap_ping(point: &[f32; 2]) {

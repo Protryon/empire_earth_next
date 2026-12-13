@@ -1821,7 +1821,7 @@ fn sub_selection(k: u32) -> (i32, bool) {
     let mut selection = 0i32;
     let mut has = false;
     // SAFETY: the trigger tab's Rust object
-    x::ee_screens_sets_sub(x::trigger_tab(), k, Some(&mut selection), Some(&mut has));
+    x::ee_screens_sets_sub(x::trigger_tab(), k, &mut selection, &mut has);
     (selection, has)
 }
 

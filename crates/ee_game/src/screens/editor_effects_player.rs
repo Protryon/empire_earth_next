@@ -6,10 +6,9 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use core::cell::RefCell;
-
 use crate::screens::editor_effects::*;
 use crate::screens::editor_players::SeplHost;
+use std::sync::atomic::Ordering;
 
 /// `kSMPlayerAction*`.
 const SCRIPT_CAMERA: u32 = 1;
@@ -23,17 +22,17 @@ const MINI_MAP_FLARE: u32 = 11;
 #[derive(Debug, Default)]
 pub struct PlayerTypes {
     pub family: Family,
-    pub technologies: RefCell<Vec<i32>>,
+    pub technologies: ChoiceIds,
 }
 
 impl PlayerTypes {
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
-        let cur = || self.family.current.get();
+        let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
                 self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
@@ -42,7 +41,7 @@ impl PlayerTypes {
             EE_SCREENS_SEET_STORE => {
                 if let Some(s) = c.choice(0).selected {
                     c.e().mPlayerAction = s as u32;
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 let p = c.player(0);
                 c.e().mPlayer = p as u32;
@@ -85,7 +84,7 @@ impl PlayerTypes {
         }
         let p = c.player(0);
         let player = player_name(c, p);
-        let cur = self.family.current.get();
+        let cur = self.family.current.load(Ordering::Relaxed);
         let action = c.string(cur.wrapping_add(IDS_TRIGGER_PLAYER_EFFECT_FIRST));
         let mut detail = Vec::new();
         match cur {
@@ -140,7 +139,7 @@ impl PlayerTypes {
             EE_SCREENS_SEET_STORE => {
                 // the original indexes its list with an unset selection when there is none: nothing stored then
                 if let Some(s) = c.choice(5).selected {
-                    if let Some(&t) = self.technologies.borrow().get(s as usize) {
+                    if let Some(t) = self.technologies.get(s as usize) {
                         c.e().mTechnology = t as i32;
                     }
                 }
@@ -157,15 +156,15 @@ impl PlayerTypes {
                 let p = c.e().mPlayer;
                 c.set_player(0, p as u32);
                 let t = c.e().mTechnology;
-                let found = self.technologies.borrow().iter().position(|&x| x == t as i32);
+                let found = self.technologies.position(t as i32);
                 c.select_choice(5, found.map_or(0, |p| p as u32));
                 let add = c.e().mIsAddTechnology;
                 c.check(if add { 2 } else { 3 });
             }
             EE_SCREENS_SEET_SHOW => {
-                if self.technologies.borrow().is_empty() {
+                if self.technologies.is_empty() {
                     let techs = c.techs();
-                    *self.technologies.borrow_mut() = techs;
+                    self.technologies.replace(techs);
                 }
                 radio(c, 2, IDS_TRIGGER_EDITOR_ADD, 405.0, 616.0);
                 let y = c.radio_edge(2, 3) + 1.0;
@@ -173,7 +172,7 @@ impl PlayerTypes {
                 label(c, 3, IDS_TECHNOLOGY, 405.0, 666.0, 254.0, 20.0);
                 let y = c.bottom(Caption, 3) + 3.0;
                 let mut lines = Vec::new();
-                for t in snapshot(&self.technologies) {
+                for t in self.technologies.snapshot() {
                     let line = c.tech_line(t);
                     lines.push(line);
                 }

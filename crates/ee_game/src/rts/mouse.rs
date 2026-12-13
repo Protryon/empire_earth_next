@@ -16,6 +16,7 @@ use core::sync::atomic::{AtomicI32, Ordering};
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle};
 use ee_base::shim::ShimOut;
+use ee_render::renderer::texture_files::{with_pack, TexturePack};
 
 use crate::rts::{EeCxxGfxMouseFrame, EeCxxTsSection};
 
@@ -69,15 +70,14 @@ impl Default for EeRtsMouseFields {
     }
 }
 
-/// `GEVideoMode`.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeRtsVideoMode {
-    pub width: u32,
-    pub height: u32,
-    pub refresh_rate: u32,
-    pub bit_count: u32,
-    pub pixel_format: u32,
+/// The same `GEVideoMode` record used by the game's display enumeration.
+pub use crate::gamecpp::utilities::EeGamecppVideoMode as EeRtsVideoMode;
+
+#[cfg(test)]
+impl ee_base::shim::ShimFromFake for EeRtsVideoMode {
+    fn from_fake(_: i64) -> Self {
+        Self::default()
+    }
 }
 
 ee_base::cpp_shims! {
@@ -87,17 +87,9 @@ ee_base::cpp_shims! {
     fn bounds(mouse: usize) -> *mut GeRectangle = rust::bounds;
     fn frame_call(mouse: usize, op: u32, surface: usize, origin: *const Ge2DPoint, flag: bool) -> i32 = crate::rts::ge_direct::frame_call;
     fn slot(mouse: usize, index: u32) -> *mut *mut c_void = rust::slot;
-    fn display_size(width: ShimOut<i32>, height: ShimOut<i32>) = crate::rts::ge_direct::display_size;
     fn debug_out_long(format: *const c_char, value: i32) = crate::rts::ge_direct::debug_out_long;
-    fn screen_mode(screen: usize, out: *mut EeRtsVideoMode) = crate::rts::ge_direct::screen_mode;
+    fn screen_mode(screen: usize) -> EeRtsVideoMode = crate::rts::ge_direct::screen_mode;
     fn screen_create_surface(screen: usize, description: *const c_void, slot: *mut *mut c_void) -> i32 = crate::rts::ge_direct::screen_create_surface;
-    fn pack_shift() -> i32 = ee_render::ge::manager_ffi::ee_ge_texpack_logical_shift;
-    fn pack_drop() -> i32 = ee_render::ge::manager_ffi::ee_ge_texpack_mip_levels_to_drop;
-    fn text_new() -> usize = crate::rts::ge_direct::text_new;
-    fn text_delete(text: usize) = crate::rts::ge_direct::text_delete;
-    fn text_chars(text: usize) -> *const c_char = crate::rts::ge_direct::text_chars;
-    fn pack_name(file: *const c_char, out: usize) -> bool = crate::rts::ge_direct::pack_name;
-    fn find_text(screen: usize, name: usize, out: ShimOut<usize>) -> i32 = crate::rts::ge_direct::find_text;
     fn find_file(screen: usize, name: *const c_char, out: ShimOut<usize>) -> i32 = crate::rts::ge_direct::find_file;
     fn file_open_read(file: usize) -> i32 = crate::rts::ge_direct::file_open_read;
     fn file_png_attributes(file: usize, width: ShimOut<u32>, height: ShimOut<u32>, depth: ShimOut<u32>) -> i32 = crate::rts::ge_direct::file_png_attributes;
@@ -236,33 +228,27 @@ fn slot_mut<'a>(slot: *mut *mut c_void) -> &'a mut *mut c_void {
     crate::gamecpp::records::at_head_mut(slot as usize, 0)
 }
 
-/// `RTSMouse::RTSMouse` (after its frame): the locks, the desktop's size, the defaults.
-pub fn construct<C: MouseCpp>(c: &mut C, mouse: usize, verify: &mut dyn FnMut(bool, u32, &'static [u8])) {
-    let f = mf(c, mouse);
-    f.mRenderLock = new_section().cast();
-    verify(true, 68, b"TSScheduler::CreateCriticalSection(this->mRenderLock) == keseOK");
-    f.mInputLock = new_section().cast();
-    verify(true, 69, b"TSScheduler::CreateCriticalSection(this->mInputLock) == keseOK");
-    let (mut width, mut height) = (0i32, 0i32);
-    c.display_size(ShimOut::of(&mut width), ShimOut::of(&mut height));
-    f.mSensitivity = 1.0;
-    f.mDesktopHeight = height as u32;
-    f.mDesktopWidth = width as u32;
-    f.mWheel = 0;
-    f.mPointer = 0;
-    f.mOverlay = 8;
-    f.mIsFrozen = false;
-    f.mBA2 = false;
-    f.mShiftMode = false;
+/// Initialize the published fields before registering any pointers to them.
+pub(crate) fn initial_fields((width, height): (i32, i32)) -> EeRtsMouseFields {
+    EeRtsMouseFields {
+        mSensitivity: 1.0,
+        mDesktopHeight: height as u32,
+        mDesktopWidth: width as u32,
+        mOverlay: 8,
+        ..Default::default()
+    }
 }
 
-#[cfg(not(test))]
-fn new_section() -> *mut c_void {
-    ee_base::ts::ee_ts_section_new().cast()
-}
-#[cfg(test)]
-fn new_section() -> *mut c_void {
-    0x10 as *mut c_void
+/// Snapshot the path and both scale settings under the same texture-pack lock.
+/// The original 1,024-byte name buffer reserved its last byte for the NUL.
+fn pointer_pack(pack: &TexturePack, file: &core::ffi::CStr) -> Option<(std::ffi::CString, i32, i32)> {
+    let shift = pack.logical_shift();
+    if shift <= 0 {
+        return None;
+    }
+    let mut path = pack.enabled_pack_name(file.to_bytes())?;
+    path.truncate(1023);
+    Some((std::ffi::CString::new(path).ok()?, shift, pack.mip_levels_to_drop))
 }
 
 /// `LoadPackPointer` (port): the texture pack's picture for `file` when the pack has one (its file is 32x32 << the
@@ -275,28 +261,11 @@ pub fn load_pack_pointer<C: MouseCpp>(
     base: &ee_render::ge::texobj::EeGeSurfaceDescription,
     slot: &mut *mut c_void,
 ) -> i32 {
-    let pack = c.text_new();
-    let result = load_pack_pointer_named(c, file, screen, base, slot, pack);
-    c.text_delete(pack);
-    result
-}
-
-fn load_pack_pointer_named<C: MouseCpp>(
-    c: &mut C,
-    file: &core::ffi::CStr,
-    screen: usize,
-    base: &ee_render::ge::texobj::EeGeSurfaceDescription,
-    slot: &mut *mut c_void,
-    pack: usize,
-) -> i32 {
-    let shift = c.pack_shift();
-    let drop = c.pack_drop();
+    let Some((pack, shift, drop)) = with_pack(|p| pointer_pack(p, file)) else {
+        return NOT_FOUND;
+    };
     let mut found = 0usize;
-    if shift <= 0
-        || !c.pack_name(file.as_ptr(), pack)
-        || c.find_text(screen, pack, ShimOut::of(&mut found)) != OK
-        || found == 0
-    {
+    if c.find_file(screen, pack.as_ptr(), ShimOut::of(&mut found)) != OK || found == 0 {
         return NOT_FOUND;
     }
     let (mut width, mut height, mut depth) = (0 as u32, 0 as u32, 0 as u32);
@@ -317,7 +286,7 @@ fn load_pack_pointer_named<C: MouseCpp>(
     d.height = height;
     let mut full: *mut c_void = core::ptr::null_mut();
     if result == OK {
-        result = c.screen_create_surface(screen, core::ptr::from_ref(&d).cast::<c_void>(), &mut full);
+        result = c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), &mut full);
     }
     if result == OK {
         result = c.surf_load_png(full as usize, found);
@@ -329,7 +298,7 @@ fn load_pack_pointer_named<C: MouseCpp>(
         d.width = width >> drop;
         d.height = height >> drop;
         surface = core::ptr::null_mut();
-        result = c.screen_create_surface(screen, core::ptr::from_ref(&d).cast::<c_void>(), &mut surface);
+        result = c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), &mut surface);
         if result == OK {
             // GERectangle's storage order: bottom, left, right, top
             let mut source = [height as f32, 0.0, width as f32, 0.0];
@@ -340,7 +309,7 @@ fn load_pack_pointer_named<C: MouseCpp>(
     }
     if result != OK {
         if texture_pack_log() {
-            let name = pack_text(c, pack);
+            let name = pack.to_string_lossy();
             eprintln!("texture pack: {name} not used ({width}x{height}, error {result})");
         }
         if !surface.is_null() {
@@ -356,7 +325,7 @@ fn load_pack_pointer_named<C: MouseCpp>(
     *slot = surface;
     if texture_pack_log() {
         let s = surface as usize;
-        let name = pack_text(c, pack);
+        let name = pack.to_string_lossy();
         eprintln!(
             "texture pack: {} logical {}x{} pixels {}x{} (pointer)",
             name,
@@ -369,22 +338,11 @@ fn load_pack_pointer_named<C: MouseCpp>(
     OK
 }
 
-/// The C++ string's text.
-fn pack_text<C: MouseCpp>(c: &mut C, text: usize) -> String {
-    let p = c.text_chars(text);
-    if p.is_null() {
-        return String::new();
-    }
-    // SAFETY: the live UString's characters
-    String::from_utf8_lossy(crate::gamecpp::cstr_bytes(p)).into_owned()
-}
-
 /// `RTSMouse::LoadPointer`: a 32x32 pointer picture (PNG, the texture pack's first) from the texture path into
 /// `*slot` (created if needed), blue transparent; the first error of finding, loading and closing the file.
 pub fn load_pointer<C: MouseCpp>(c: &mut C, file: &core::ffi::CStr, screen: usize, slot: &mut *mut c_void) -> i32 {
-    let mut mode = EeRtsVideoMode::default();
-    c.screen_mode(screen, &mut mode);
-    let d = description(&mode, 1, true);
+    let mode = c.screen_mode(screen);
+    let mut d = description(&mode, 1, true);
     if load_pack_pointer(c, file, screen, &d, slot) == OK {
         return OK;
     }
@@ -394,7 +352,7 @@ pub fn load_pointer<C: MouseCpp>(c: &mut C, file: &core::ffi::CStr, screen: usiz
         *slot = core::ptr::null_mut();
     }
     if slot.is_null() {
-        c.screen_create_surface(screen, core::ptr::from_ref(&d).cast::<c_void>(), slot);
+        c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), slot);
     }
     let mut found = 0usize;
     let result = c.find_file(screen, file.as_ptr(), ShimOut::of(&mut found));
@@ -421,8 +379,7 @@ pub fn load<C: MouseCpp>(
     load_one: &mut dyn FnMut(&mut C, &core::ffi::CStr, &mut *mut c_void) -> i32,
     verify: &mut dyn FnMut(bool, u32, &'static [u8]),
 ) -> i32 {
-    let mut mode = EeRtsVideoMode::default();
-    c.screen_mode(screen, &mut mode);
+    let mode = c.screen_mode(screen);
     let mut result = OK;
     let mut i = 0;
     while i < 10 && result == OK {
@@ -431,11 +388,11 @@ pub fn load<C: MouseCpp>(
         i += 1;
     }
     if result == OK {
-        let d = description(&mode, 0, false);
+        let mut d = description(&mode, 0, false);
         for (index, line) in [(24, 349), (25, 356)] {
             let slot = slot_mut(c.slot(mouse, index));
             if slot.is_null() {
-                result = c.screen_create_surface(screen, core::ptr::from_ref(&d).cast::<c_void>(), slot);
+                result = c.screen_create_surface(screen, core::ptr::from_mut(&mut d).cast::<c_void>(), slot);
                 verify(result == OK, line, b"theResult == keseOK");
             }
         }
@@ -500,21 +457,6 @@ pub fn begin_frame<C: MouseCpp>(c: &mut C, mouse: usize, enter: &mut dyn FnMut(*
 pub fn end_frame<C: MouseCpp>(c: &mut C, mouse: usize, leave: &mut dyn FnMut(*mut c_void)) {
     c.frame_call(mouse, 4, 0, core::ptr::null(), false);
     leave(mf(c, mouse).mRenderLock.cast());
-}
-
-#[cfg(not(test))]
-pub(crate) fn construct_direct(mouse: usize) {
-    construct(&mut ee_base::shim::ShimFfi, mouse, &mut ffi::verify)
-}
-
-#[cfg(not(test))]
-pub(crate) fn destruct_direct(mouse: usize) {
-    let f = mf(&mut ee_base::shim::ShimFfi, mouse);
-    // SAFETY: locks created in `construct`
-    unsafe {
-        ee_base::ts::ee_ts_section_free(f.mInputLock.cast());
-        ee_base::ts::ee_ts_section_free(f.mRenderLock.cast());
-    }
 }
 
 #[cfg(not(test))]
@@ -599,13 +541,7 @@ mod tests {
 
     #[test]
     fn construction_sets_the_defaults_and_the_desktop() {
-        let mut f = record();
-        let mut c = ShimFake::default();
-        c.answer("fields", &[&mut *f as *mut _ as i64]);
-        c.out("display_size", 1920).out("display_size", 1080);
-        let mut lines = Vec::new();
-        construct(&mut c, 1, &mut |_, l, _| lines.push(l));
-        assert_eq!(lines, [68, 69]);
+        let f = initial_fields((1920, 1080));
         assert_eq!((f.mDesktopWidth, f.mDesktopHeight, f.mOverlay, f.mPointer), (1920, 1080, 8, 0));
         assert!(!f.mIsFrozen && !f.mShiftMode && !f.mBA2);
         assert_eq!(f.mSensitivity, 1.0);
@@ -700,10 +636,27 @@ mod tests {
     }
 
     #[test]
+    fn pointer_pack_owns_the_path_and_scale_from_one_lookup() {
+        let mut pack = TexturePack::default();
+        let file = c"Textures\\Normal Pointer.png";
+        assert!(pointer_pack(&pack, file).is_none());
+        pack.set(b"high", 3, 1);
+        let (name, shift, drop) = pointer_pack(&pack, file).unwrap();
+        pack.set(b"", 3, 1);
+        assert!(pointer_pack(&pack, file).is_none());
+        assert_eq!(name.as_bytes(), b"high\\Normal Pointer.png");
+        assert_eq!((shift, drop), (2, 1));
+        pack.set(b"high", 1, 1);
+        assert!(pointer_pack(&pack, file).is_none());
+        pack.set(b"high", 2, 0);
+        let long = std::ffi::CString::new(format!("Textures\\{}", "x".repeat(1024))).unwrap();
+        assert_eq!(pointer_pack(&pack, &long).unwrap().0.as_bytes_with_nul().len(), 1024);
+    }
+
+    #[test]
     fn a_pointer_without_a_pack_loads_from_the_path() {
         let mut c = ShimFake::default();
         let mut slot: *mut c_void = core::ptr::null_mut();
-        c.answer("pack_shift", &[0]);
         c.answer("screen_create_surface", &[0]);
         c.out("find_file", 0x44);
         c.answer("surf_load_png", &[0]);
@@ -715,10 +668,6 @@ mod tests {
             names,
             [
                 "screen_mode",
-                "text_new",
-                "pack_shift",
-                "pack_drop",
-                "text_delete",
                 "screen_create_surface",
                 "find_file",
                 "surf_load_png",

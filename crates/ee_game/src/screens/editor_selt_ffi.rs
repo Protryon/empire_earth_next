@@ -2,7 +2,6 @@
 //! statements go to `ee_screenscpp_seltx` (`Scenario Editor/EESELoadThread.cpp`), the `_R_` ones are answered here.
 
 use core::ffi::c_void;
-use core::ptr::null_mut;
 
 use crate::screens::editor_selt::*;
 
@@ -183,23 +182,22 @@ fn world(op: u32, p: [usize; 3], a: [i64; 4]) -> Option<i64> {
         EE_UNITS_PLAYER_REST_UNLOAD_ALL_CLASS_MEDIA as UNLOAD_ALL,
     };
     let player = p[1] as *mut c_void;
-    let ui = || crate::gamecpp::globals::get!(gUserInterface) as *const c_void;
-    let post = |message: u32| {
-        // SAFETY: the live user interface
-        unsafe { crate::screens::ui_objects_ffi::ee_screens_ui_post(ui().cast(), message, null_mut(), null_mut()) };
-    };
+    use crate::screens::ui_objects::{self, UiSignal};
     let mesh = || crate::gamecpp::rast::render_terrain_of_mut(records::g_rts().mMap as usize);
     // SAFETY: (every arm) the statement's live objects, as the C++ statement used them
     unsafe {
         match op {
-            EE_SCREENS_SELTX_LEAVE_EDITOR => post(0x410),
-            EE_SCREENS_SELTX_START_TEST => post(0x40f),
-            EE_SCREENS_SELTX_START_TEST2 => post(0x415),
+            EE_SCREENS_SELTX_LEAVE_EDITOR => UiSignal::CloseEditor.post(),
+            EE_SCREENS_SELTX_START_TEST => UiSignal::SaveAndTest.post(),
+            EE_SCREENS_SELTX_START_TEST2 => UiSignal::TestScenario.post(),
             EE_SCREENS_SELTX_POST_EVENT => {
-                crate::screens::ui_objects_ffi::ee_screens_ui_post_event(ui().cast(), p[1] as *mut c_void, null_mut());
+                ui_objects::ui_post_event(player);
             }
             EE_SCREENS_SELTX_SHOW_LOADED => {
-                crate::screens::ui_objects_ffi::ee_screens_ui_show_loaded(ui().cast(), player)
+                ui_objects::ui_post_with(0x40c, || {
+                    crate::screens::obj_direct::ref_reference(p[1]);
+                    player
+                });
             }
             EE_SCREENS_SELTX_READ_LOCK => crate::screens::input_direct::world_read_lock(),
             EE_SCREENS_SELTX_READ_UNLOCK => crate::screens::input_direct::world_read_unlock(),

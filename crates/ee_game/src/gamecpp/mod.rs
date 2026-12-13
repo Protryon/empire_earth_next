@@ -217,8 +217,6 @@ pub enum EeGameCpp {
     // External-caller variants retained only for screens/ (and shared screens/ call sites).
     CampaignDelete = 1,
     CampaignNew,
-    CampaignProgressDelete,
-    CampaignProgressNew,
     CommDelete,
     CommDeleteDetached,
     DuDebugOut,
@@ -337,8 +335,6 @@ enum HostCmd<'a> {
     NewFullOptions(*const ee_sim::app::options_fields::EeAppOptionsFields, P),
     TagsFind(*const ee_render::gfx::tags::EeGfxGraphicTags, Option<ee_sim::geom::model_handle::ModelHandle>, i32),
     UwideFileIo(*mut std::ffi::c_void, P, bool),
-    #[cfg(not(test))]
-    UiPost(u32, usize),
     #[cfg(not(test))]
     CurrentThreadId,
     CaptureCheatList(*const std::ffi::c_char),
@@ -555,16 +551,6 @@ fn exec_host(cmd: HostCmd<'_>) -> isize {
                 }
             }
             #[cfg(not(test))]
-            HostCmd::UiPost(msg, p1) => {
-                crate::screens::ui_objects_ffi::ee_screens_ui_post(
-                    globals::get!(gUserInterface).cast(),
-                    msg,
-                    p1 as *mut std::ffi::c_void,
-                    core::ptr::null_mut(),
-                );
-                0
-            }
-            #[cfg(not(test))]
             HostCmd::CurrentThreadId => ee_base::plat_sys::thread::imp::current_thread_id() as isize,
             HostCmd::CaptureCheatList(line) => {
                 crate::app::world_capture::ee_app_capture_cheat_list(line);
@@ -634,12 +620,6 @@ pub(crate) fn tags_find(
 }
 pub(crate) fn uwide_file_io(rec: *mut std::ffi::c_void, file: P, save: bool) -> i32 {
     exec_host(HostCmd::UwideFileIo(rec, file, save)) as i32
-}
-pub(crate) fn ui_post(msg: u32, p1: usize) {
-    #[cfg(not(test))]
-    exec_host(HostCmd::UiPost(msg, p1));
-    #[cfg(test)]
-    let _ = (msg, p1);
 }
 #[cfg(not(test))]
 pub(crate) fn current_thread_id() -> u32 {
@@ -916,11 +896,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         O::CampaignNew => campaign_new() as i64,
         O::CampaignDelete => {
             campaign_delete(p);
-            0
-        }
-        O::CampaignProgressNew => campaign_progress_new() as i64,
-        O::CampaignProgressDelete => {
-            app_direct_ops::campaign_progress_delete(p);
             0
         }
         O::CommDelete | O::EntryDeleteCommunicationsKeep => {

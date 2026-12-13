@@ -7,7 +7,32 @@ use super::{DLG_CALLBACK_EDIT_TEXT, DLG_CALLBACK_FIRST, DLG_CALLBACK_SECOND};
 use crate::gamecpp::server_direct::Callback;
 use crate::iced_ui::nav::DeleteFile;
 
+/// A pending save owns its initial reference. Messages and editor actions have
+/// different reference counters and carry their respective release functions.
+pub(crate) enum PendingSave {
+    Message(ee_net::net::server::OwnedMessage),
+    Action(crate::gamecpp::OwnedPtr),
+}
+
+pub(crate) struct SaveSlot(std::sync::Mutex<Option<PendingSave>>);
+
+impl SaveSlot {
+    pub(crate) const fn new() -> Self {
+        Self(std::sync::Mutex::new(None))
+    }
+
+    pub(crate) fn set(&self, save: PendingSave) {
+        let previous = self.0.lock().unwrap().replace(save);
+        drop(previous);
+    }
+
+    pub(crate) fn take(&self) -> Option<PendingSave> {
+        self.0.lock().unwrap().take()
+    }
+}
+
 pub(crate) enum Answer {
+    Save(PendingSave),
     // The request may cross from the game thread to the UI thread. Keep the opaque argument
     // intact until the receiving UI thread consumes it. Only that callback may dereference it.
     Call(Callback, AtomicPtr<c_void>),
@@ -104,6 +129,55 @@ mod tests {
         let Some(Answer::Edit(handler, line)) = request.finish(Some(1), || b"typed".to_vec()) else { panic!() };
         assert!(std::ptr::fn_addr_eq(handler, callback as Callback));
         assert_eq!(line, b"typed\0");
+    }
+
+    #[test]
+    fn overwrite_owns_each_save_until_rejected_or_delivered() {
+        use crate::gamecpp::OwnedPtr;
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+        static MESSAGES: AtomicUsize = AtomicUsize::new(0);
+        static ACTIONS: AtomicUsize = AtomicUsize::new(0);
+        let message = || {
+            PendingSave::Message(ee_net::net::server::OwnedMessage::new(7, |p| {
+                assert_eq!(p, 7);
+                MESSAGES.fetch_add(1, SeqCst);
+            }))
+        };
+        let action = || {
+            PendingSave::Action(OwnedPtr::new(9, |p| {
+                assert_eq!(p, 9);
+                ACTIONS.fetch_add(1, SeqCst);
+            }))
+        };
+        let slot = SaveSlot::new();
+        let ask = || {
+            let mut r = Request::new(Vec::new(), [slot.take().map(Answer::Save), None]);
+            assert!(slot.take().is_none());
+            show(&mut r, EE_SCREENS_DIALOG_QUESTION, 1, false);
+            r
+        };
+        slot.set(message());
+        slot.set(action());
+        assert_eq!(MESSAGES.load(SeqCst), 1);
+        assert!(ask().finish(Some(2), || unreachable!()).is_none());
+        assert_eq!(ACTIONS.load(SeqCst), 1);
+        slot.set(message());
+        assert!(ask().finish(None, || unreachable!()).is_none());
+        assert_eq!(MESSAGES.load(SeqCst), 2);
+        slot.set(action());
+        drop(ask());
+        assert_eq!(ACTIONS.load(SeqCst), 2);
+        slot.set(message());
+        let first = ask();
+        slot.set(action());
+        let second = ask();
+        let Some(Answer::Save(PendingSave::Message(m))) = first.finish(Some(1), || unreachable!()) else { panic!() };
+        let Some(Answer::Save(PendingSave::Action(a))) = second.finish(Some(1), || unreachable!()) else { panic!() };
+        assert_eq!(a.0, 9);
+        assert_eq!((MESSAGES.load(SeqCst), ACTIONS.load(SeqCst)), (2, 2));
+        drop((m, a));
+        assert_eq!((MESSAGES.load(SeqCst), ACTIONS.load(SeqCst)), (3, 3));
     }
 
     #[test]

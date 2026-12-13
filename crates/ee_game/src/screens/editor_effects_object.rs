@@ -6,10 +6,9 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use core::cell::RefCell;
-
 use crate::screens::editor_effects::*;
 use crate::screens::editor_players::SeplHost;
+use std::sync::atomic::Ordering;
 
 /// `kSMObjectAction*`.
 const TASK_OBJECT: u32 = 5;
@@ -28,18 +27,18 @@ const TASK_ACTION_BASE: u32 = 0x72bf;
 #[derive(Debug, Default)]
 pub struct ObjectTypes {
     pub family: Family,
-    pub to_object: RefCell<Vec<i32>>,
-    pub to_area: RefCell<Vec<i32>>,
+    pub to_object: ChoiceIds,
+    pub to_area: ChoiceIds,
 }
 
 impl ObjectTypes {
     pub fn call<H: SeplHost + ?Sized>(&self, c: &mut Fx<H>, slot: u32) {
-        let cur = || self.family.current.get();
+        let cur = || self.family.current.load(Ordering::Relaxed);
         match slot {
             EE_SCREENS_SEET_CHANGE_ACTION => {
                 self.sub(c, cur(), EE_SCREENS_SEET_HIDE);
                 if let Some(s) = c.choice(0).selected {
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
                 self.sub(c, cur(), EE_SCREENS_SEET_LOAD);
@@ -48,7 +47,7 @@ impl ObjectTypes {
             EE_SCREENS_SEET_STORE => {
                 if let Some(s) = c.choice(0).selected {
                     c.e().mObjectAction = s as u32;
-                    self.family.current.set(s);
+                    self.family.current.store(s, Ordering::Relaxed);
                 }
                 if let Some(s) = c.target(1).selected {
                     c.e().mObject = s as u32;
@@ -66,7 +65,7 @@ impl ObjectTypes {
             }
             EE_SCREENS_SEET_LOAD => {
                 let action = c.e().mObjectAction;
-                self.family.current.set(action as u32);
+                self.family.current.store(action as u32, Ordering::Relaxed);
                 c.select_choice(0, action as u32);
                 self.sub(c, cur(), EE_SCREENS_SEET_SHOW);
                 let o = c.e().mObject;
@@ -88,7 +87,7 @@ impl ObjectTypes {
         if !default_named(c) {
             return;
         }
-        let cur = self.family.current.get();
+        let cur = self.family.current.load(Ordering::Relaxed);
         let text = c.string(cur.wrapping_add(IDS_TRIGGER_OBJECT_EFFECT_FIRST));
         let mut name = b"<".to_vec();
         name.extend_from_slice(first_word(&text));
@@ -147,7 +146,7 @@ fn to_label<H: SeplHost + ?Sized>(c: &mut Fx<H>, k: u32) {
 
 /// `EESETSETObjectToObject` (the target object `mScenarioComboBoxes[2]`, the actions `mEffectComboBoxes[1]`) and
 /// `EESETSETObjectToArea` (the area `mScenarioComboBoxes[3]`, the actions `mEffectComboBoxes[0]`).
-fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: bool, slot: u32) {
+fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &ChoiceIds, area: bool, slot: u32) {
     let (scen, combo) = if area { (3, 0) } else { (2, 1) };
     match slot {
         EE_SCREENS_SEET_STORE => {
@@ -160,7 +159,7 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             }
             // the original indexes its list with an unset selection when there is none: nothing stored then
             if let Some(s) = c.choice(combo + 4).selected {
-                if let Some(&a) = actions.borrow().get(s as usize) {
+                if let Some(a) = actions.get(s as usize) {
                     c.e().mTaskAction = a as u32;
                 }
             }
@@ -177,7 +176,7 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             let target = if area { c.e().mTaskArea } else { c.e().mTaskObject };
             let value = c.e().mTaskAction as i32;
             c.select_target(scen, target as u32);
-            let found = actions.borrow().iter().position(|&a| a == value);
+            let found = actions.position(value);
             match found {
                 Some(p) => c.select_choice(combo + 4, p as u32),
                 None => {
@@ -203,13 +202,13 @@ fn task<H: SeplHost + ?Sized>(c: &mut Fx<H>, actions: &RefCell<Vec<i32>>, area: 
             label(c, 4, IDS_ACTION, x, y, 200.0, 20.0);
             let y = c.bottom(Caption, 4) + 5.0;
             let mut lines = Vec::new();
-            actions.borrow_mut().clear();
+            actions.clear();
             for id in IDS_NORMAL..=IDS_TRIGGER_GARRISON {
                 lines.push(c.string(id));
-                actions.borrow_mut().push(id.wrapping_sub(TASK_ACTION_BASE) as i32);
+                actions.push(id.wrapping_sub(TASK_ACTION_BASE) as i32);
             }
             for (id, name) in c.calamities() {
-                actions.borrow_mut().push(id.wrapping_add(6) as i32);
+                actions.push(id.wrapping_add(6) as i32);
                 lines.push(c.string(name));
             }
             c.show_choice(combo + 4, [x, y], 200, lines);

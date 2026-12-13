@@ -295,3 +295,22 @@ fn the_editor_undo_and_redo_run_the_lists_and_free_nothing() {
         assert!(h.log.is_empty());
     }
 }
+
+#[test]
+fn ambient_area_uses_the_paint_record_after_the_action_header() {
+    use super::actions::{ga_fields, RustAction};
+    use super::editor_actions::{PaintRef, SePaintKind};
+
+    let paint = PaintRef::new(SePaintKind::Terrain { terrain: 3, texture: 7 });
+    let mut action = RustAction { head: Default::default(), ga: EeScreensGaFields::zeroed(EE_SCREENS_GA_EDITOR_PAINT) };
+    action.ga.mPaint = Some(paint.clone());
+    let owner = core::ptr::from_mut(&mut action) as usize;
+    assert_ne!(ga_fields(owner) as usize, owner);
+    assert_eq!(ga_fields(owner), core::ptr::from_mut(&mut action.ga));
+
+    let mut host = editor_script();
+    host.queued = 1;
+    let area = [0, 127, 127, 0];
+    assert!(action.set_ambient_area(&mut host, area));
+    assert_eq!(host.calls, vec![GaEditorCall::PaintSetArea(paint, area)]);
+}

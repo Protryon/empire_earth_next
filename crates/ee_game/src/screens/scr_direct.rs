@@ -104,7 +104,7 @@ pub(crate) fn header_load(header: usize, file: usize) -> i32 {
 use crate::gamecpp::server_direct::{error_display, Callback};
 use crate::screens::dialog::{EE_SCREENS_DIALOG_MESSAGE, EE_SCREENS_DIALOG_QUESTION};
 use crate::screens::question_answers_ffi::{
-    answer, EE_SCREENS_QA_BOOT, EE_SCREENS_QA_CE_NO, EE_SCREENS_QA_CE_YES, EE_SCREENS_QA_GO_YES, EE_SCREENS_QA_SAVE_YES,
+    answer, EE_SCREENS_QA_BOOT, EE_SCREENS_QA_CE_NO, EE_SCREENS_QA_CE_YES, EE_SCREENS_QA_GO_YES,
 };
 use crate::screens::scratch::{values as slots, WideSlot as S};
 
@@ -161,12 +161,6 @@ unsafe extern "C" fn restore_default_yes(form: *mut c_void) {
     };
 }
 
-/// The overwrite question, answered no: the pending save dropped (`((EEAction*)object)->Dereference()`).
-unsafe extern "C" fn drop_save(object: *mut c_void) {
-    // SAFETY: the pending save action (the question's data)
-    unsafe { crate::screens::question_answers_ffi::save_release(object) };
-}
-
 pub(crate) fn tp_message_none_found(t: EeScreensShimText) {
     message(text(t), Some(no_custom_campaigns), true)
 }
@@ -197,10 +191,16 @@ pub(crate) fn cem_differs_show() {
     message(&scratch_text(S::kScratchCEMMessage), None, true)
 }
 
-/// The save's overwrite question: its yes the answer `post`, its no the save dropped.
+/// Only Yes transfers the pending save to the close queue.
 pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
-    let save = slots::SAVE_OBJECT.get() as *mut c_void;
-    question(text(t), save, answer(EE_SCREENS_QA_SAVE_YES, post), Some(drop_save))
+    use super::dialog::request::{Answer, PendingSave, Request};
+    let Some(save) = super::question_answers_ffi::SAVE.take() else { return };
+    debug_assert_eq!(post != 0, matches!(save, PendingSave::Action(_)));
+    super::dialog_inputs_ffi::show(
+        EE_SCREENS_DIALOG_QUESTION,
+        Request::new(text(t).to_vec(), [Some(Answer::Save(save)), None]),
+        false,
+    );
 }
 
 /// The lobby's boot question on the slot copy.

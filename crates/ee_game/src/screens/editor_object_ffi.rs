@@ -1,8 +1,5 @@
-//! `extern "C"` for the scenario editor's object screen whole in Rust (`editor_object.rs`): the object
-//! `EESETSObject` holds, made, called and freed by it. The shared control ops (below 100) are
-//! `ee_screenscpp_sepl` (`Scenario Editor/EESERBUnitTypes.cpp`), the screen's own `ee_screenscpp_seob`
-//! (`Scenario Editor/EESETSObject.cpp`).
-
+//! The object page retains its selection actions until the last tab callback returns.
+use super::editor_form::SharedEditorModel;
 use core::ffi::c_void;
 
 use crate::screens::editor_object::selection::{Button, Gesture, Pointer};
@@ -146,81 +143,51 @@ impl SeplHost for Host<'_> {
     }
 }
 
-/// The object screen (opaque to C++).
-pub struct EeScreensSeObject(Object, SelectionActions);
-
-/// Create the object editor and reserve its logical control slots.
-/// Freed by `ee_screens_seob_free`.
-///
-/// # Safety
-/// `index` points at the form's next control index.
-pub unsafe fn ee_screens_seob_new(form: *mut c_void, index: *mut u32) -> *mut EeScreensSeObject {
-    let mut next = unsafe { *index };
-    let actions = SelectionActions::new();
-    let o = Object::new(
-        &mut Host(&actions),
-        &mut next,
-        crate::screens::editor_form_ffi::building_model(form as usize),
-        crate::screens::editor_hosts::font_height(crate::gamecpp::globals::get!(gSeplScreenFont) as _) as f32,
-    );
-    unsafe { *index = next };
-    Box::into_raw(Box::new(EeScreensSeObject(o, actions)))
-}
-
-/// Release the selection actions and the object editor.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_seob_new` (or is NULL) and is not used again.
-pub unsafe fn ee_screens_seob_free(screen: *mut EeScreensSeObject) {
-    if screen.is_null() {
-        return;
+pub(super) struct ObjectPage(Object, SelectionActions);
+impl ObjectPage {
+    pub(super) fn new(index: &mut u32, model: SharedEditorModel) -> Self {
+        let actions = SelectionActions::new();
+        let object = Object::new(
+            &mut Host(&actions),
+            index,
+            model,
+            crate::screens::editor_hosts::font_height(crate::gamecpp::globals::get!(gSeplScreenFont) as _) as f32,
+        );
+        Self(object, actions)
     }
-    let b = unsafe { Box::from_raw(screen) };
-    b.0.destroy(&mut Host(&b.1));
-}
-
-/// One of the screen's members (`EE_SCREENS_SEOB_LOAD` ...) with its arguments; `GetIsSelectOnMap`'s answer.
-///
-/// # Safety
-/// `screen` comes from `ee_screens_seob_new` (or is NULL).
-pub unsafe fn ee_screens_seob_call(screen: *const EeScreensSeObject, what: u32, a: u32, b: u32) -> u32 {
-    if screen.is_null() {
-        return 0;
-    }
-    // shared: a host call can come back into the screen (a mode radio's event refreshes it)
-    let EeScreensSeObject(o, actions) = unsafe { &*screen };
-    let h = &mut Host(actions);
-    match what {
-        EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(),
-        EE_SCREENS_SEOB_DEACTIVATE => o.deactivate(h),
-        EE_SCREENS_SEOB_LIST_OP => o.list_op(h, a as i32, b),
-        EE_SCREENS_SEOB_ACTIVATE => o.activate(h),
-        EE_SCREENS_SEOB_STORE => o.store(h, a),
-        EE_SCREENS_SEOB_LOAD => o.load(h, a, |mode| {
-            crate::screens::scenario_editor_ffi::select_object_mode(
-                crate::screens::ui_objects::editor_form() as usize,
-                mode,
-            )
-        }),
-        EE_SCREENS_SEOB_UPDATE_SELECTION => o.update_selection(h, a),
-        EE_SCREENS_SEOB_IS_SELECT_ON_MAP => return o.is_select_on_map() as u32,
-        EE_SCREENS_SEOB_SET_SELECT_ON_MAP => {
-            o.cancel_selection(h);
-            o.set_mode(if a != 0 { ObjectMode::Map } else { ObjectMode::Specification })
+    pub(super) fn call(&self, what: u32, a: u32, b: u32) -> u32 {
+        let Self(o, actions) = self;
+        let h = &mut Host(actions);
+        match what {
+            EE_SCREENS_SEOB_CLEAR_UNIT_LIST => o.clear_unit_list(),
+            EE_SCREENS_SEOB_DEACTIVATE => o.deactivate(h),
+            EE_SCREENS_SEOB_LIST_OP => o.list_op(h, a as i32, b),
+            EE_SCREENS_SEOB_ACTIVATE => o.activate(h),
+            EE_SCREENS_SEOB_STORE => o.store(h, a),
+            EE_SCREENS_SEOB_LOAD => o.load(h, a, |mode| {
+                crate::screens::scenario_editor_ffi::select_object_mode(
+                    crate::screens::ui_objects::editor_form() as usize,
+                    mode,
+                )
+            }),
+            EE_SCREENS_SEOB_UPDATE_SELECTION => o.update_selection(h, a),
+            EE_SCREENS_SEOB_IS_SELECT_ON_MAP => return o.is_select_on_map() as u32,
+            EE_SCREENS_SEOB_SET_SELECT_ON_MAP => {
+                o.cancel_selection(h);
+                o.set_mode(if a != 0 { ObjectMode::Map } else { ObjectMode::Specification })
+            }
+            EE_SCREENS_SEOB_CLEAR_UNIT_IDS => o.clear_unit_ids(),
+            _ => {}
         }
-        EE_SCREENS_SEOB_CLEAR_UNIT_IDS => o.clear_unit_ids(),
-        _ => {}
+        0
     }
-    0
-}
 
-/// `MouseMove` at (x, y).
-///
-/// # Safety
-/// `screen` comes from `ee_screens_seob_new` (or is NULL).
-pub unsafe fn ee_screens_seob_mouse_move(screen: *const EeScreensSeObject, x: f32, y: f32) {
-    if !screen.is_null() {
-        let EeScreensSeObject(o, actions) = unsafe { &*screen };
-        o.mouse_move(&mut Host(actions), x, y);
+    pub(super) fn mouse_move(&self, x: f32, y: f32) {
+        self.0.mouse_move(&mut Host(&self.1), x, y);
+    }
+}
+impl Drop for ObjectPage {
+    fn drop(&mut self) {
+        self.0.destroy(&mut Host(&self.1));
     }
 }

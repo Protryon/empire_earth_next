@@ -5,8 +5,6 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use core::cell::RefCell;
-
 use ee_sim::scenario::fields::EeScenarioConditionFields;
 
 use crate::screens::editor_effects::*;
@@ -118,7 +116,7 @@ impl ConditionCaptions {
 #[derive(Debug, Default)]
 pub struct ConditionTypes {
     pub(crate) model: SharedEditorModel,
-    pub techs: RefCell<Vec<i32>>,
+    pub techs: ChoiceIds,
 }
 
 impl ConditionTypes {
@@ -159,7 +157,7 @@ impl ConditionTypes {
                 c.e().mPlayer = self.model.lock().trigger_draft.condition_players.player(0);
                 // the original indexes its list with an unset selection when there is none: kept then
                 if let Some(s) = self.model.lock().trigger_draft.choices[0].selected {
-                    if let Some(&t) = self.techs.borrow().get(s as usize) {
+                    if let Some(t) = self.techs.get(s as usize) {
                         c.e().mTechnology = t as i32;
                     }
                 }
@@ -167,16 +165,16 @@ impl ConditionTypes {
             EE_SCREENS_SEET_LOAD => {
                 let (p, t) = (c.e().mPlayer, c.e().mTechnology);
                 self.model.lock().trigger_draft.condition_players.set_player(0, p);
-                let line = self.techs.borrow().iter().position(|&x| x == t as i32).unwrap_or(0);
+                let line = self.techs.position(t as i32).unwrap_or(0);
                 self.model.lock().trigger_draft.choices[0].select(line);
             }
             EE_SCREENS_SEET_SHOW => {
                 // listed on the first Show of this object (made with every scenario editor)
-                if self.techs.borrow().is_empty() {
+                if self.techs.is_empty() {
                     let techs = c.techs_of(true);
-                    *self.techs.borrow_mut() = techs;
+                    self.techs.replace(techs);
                 }
-                let techs = snapshot(&self.techs);
+                let techs = self.techs.snapshot();
                 let choice = ConditionChoice::new(techs.into_iter().map(|t| c.tech_name(t)), [163, 676, 413, 694]);
                 self.model.lock().trigger_draft.choices[0] = choice;
             }
@@ -519,7 +517,7 @@ mod tests {
         let types = ConditionTypes::default();
         let mut f = EeScenarioConditionFields::default();
         let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_SHOW, &mut f, &types);
-        assert_eq!(*types.techs.borrow(), vec![100, 101, 102]);
+        assert_eq!(types.techs.snapshot(), vec![100, 101, 102]);
         assert!(h.ops.iter().any(|(op, i)| *op == EE_SCREENS_SEET_OP_TECHS && i[2] == 1));
         assert_eq!(&*types.model.lock().trigger_draft.choices[0].lines, &["s100", "s101", "s102"]);
         let h = run(PLAYER_TECHNOLOGY, EE_SCREENS_SEET_SHOW, &mut f, &types);

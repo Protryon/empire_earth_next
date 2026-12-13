@@ -5,7 +5,7 @@
 // the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use core::cell::Cell;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use crate::screens::editor_conditions::{ConditionTypes, Cx};
 use crate::screens::editor_effects::*;
@@ -146,13 +146,13 @@ fn list_op(what: u32, k: i32) -> Option<(i32, i32)> {
 #[derive(Debug, Default)]
 pub struct ConditionScreen {
     pub types: ConditionTypes,
-    pub ty: Cell<u32>,
+    pub ty: AtomicU32,
 }
 
 impl ConditionScreen {
     pub(crate) fn new(index: &mut u32, model: SharedEditorModel) -> Self {
         *index += 25; // Retain the original form positions of the following screens.
-        Self { types: ConditionTypes::new(model), ty: Cell::new(C_OBJECT) }
+        Self { types: ConditionTypes::new(model), ty: AtomicU32::new(C_OBJECT) }
     }
 
     fn with_cx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Cx<'_, H>) -> R) -> R {
@@ -183,7 +183,7 @@ impl ConditionScreen {
     }
 
     fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, slot: u32, entry: Entry) {
-        self.with_cx(h, entry, |c| self.types.call(c, self.ty.get(), slot));
+        self.with_cx(h, entry, |c| self.types.call(c, self.ty.load(Ordering::Relaxed), slot));
     }
 
     /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
@@ -201,8 +201,8 @@ impl ConditionScreen {
                     c.tscreen(EE_SCREENS_SEET_TS_SHOW_ALPHA_SORT);
                     self.types.model.lock().trigger_draft.condition_players.count = Some(n.max(0) as u32);
                 }
-                if self.ty.get() == C_ALWAYS_TRUE || self.ty.get() == C_OBJECT {
-                    self.ty.set(C_PLAYER_ATTRIBUTE);
+                if self.ty.load(Ordering::Relaxed) == C_ALWAYS_TRUE || self.ty.load(Ordering::Relaxed) == C_OBJECT {
+                    self.ty.store(C_PLAYER_ATTRIBUTE, Ordering::Relaxed);
                     self.types.model.lock().trigger_types.condition = C_PLAYER_ATTRIBUTE;
                 }
                 self.type_call(h, EE_SCREENS_SEET_SHOW, None);
@@ -214,8 +214,8 @@ impl ConditionScreen {
                 self.with_cx(h, Some(e), |c| {
                     if c.e().mType != C_ALWAYS_TRUE as u32 {
                         store_texts(c);
-                        self.types.call(c, self.ty.get(), EE_SCREENS_SEET_STORE);
-                        c.e().mType = self.ty.get() as u32;
+                        self.types.call(c, self.ty.load(Ordering::Relaxed), EE_SCREENS_SEET_STORE);
+                        c.e().mType = self.ty.load(Ordering::Relaxed) as u32;
                     }
                 });
             }
@@ -224,11 +224,11 @@ impl ConditionScreen {
             EE_SCREENS_SESC_CHANGE_TYPE => {
                 let e = self.entry(h, sel);
                 let ty = self.types.model.lock().trigger_types.condition;
-                if ty == self.ty.get() {
+                if ty == self.ty.load(Ordering::Relaxed) {
                     return;
                 }
                 self.type_call(h, EE_SCREENS_SEET_HIDE, None);
-                self.ty.set(ty);
+                self.ty.store(ty, Ordering::Relaxed);
                 self.type_call(h, EE_SCREENS_SEET_SHOW, None);
                 // the original loads a missing condition: not here
                 if e.is_some() {
@@ -248,9 +248,9 @@ impl ConditionScreen {
             show_texts(c);
             c.e().mType
         });
-        if self.ty.get() != entry_ty as u32 {
+        if self.ty.load(Ordering::Relaxed) != entry_ty as u32 {
             self.type_call(h, EE_SCREENS_SEET_HIDE, None);
-            self.ty.set(entry_ty as u32);
+            self.ty.store(entry_ty as u32, Ordering::Relaxed);
             self.types.model.lock().trigger_types.condition = entry_ty;
             if entry_ty != C_OBJECT as u32 {
                 self.type_call(h, EE_SCREENS_SEET_SHOW, None);
@@ -269,7 +269,7 @@ impl ConditionScreen {
         if !default_named(&mut c) {
             return;
         }
-        let ty = self.ty.get();
+        let ty = self.ty.load(Ordering::Relaxed);
         let type_name = c.string(ty.wrapping_add(IDS_TRIGGER_CONDITION_TYPE_BASE));
         let mut name = first_word(&type_name).to_vec();
         if ty == C_PLAYER_TECHNOLOGY || ty == C_PLAYER_DIPLOMACY || ty == C_PLAYER_ATTRIBUTE {
@@ -303,7 +303,7 @@ impl ConditionScreen {
 #[derive(Debug, Default)]
 pub struct EffectScreen {
     pub types: EffectTypes,
-    pub ty: Cell<u32>,
+    pub ty: AtomicU32,
 }
 
 impl EffectScreen {
@@ -312,7 +312,7 @@ impl EffectScreen {
         model.lock().trigger_draft.effect_slider_start = Some(*index + 40);
         *index += 51;
         let types = EffectTypes::new(&mut at(h, model, None));
-        EffectScreen { types, ty: Cell::new(1) }
+        EffectScreen { types, ty: AtomicU32::new(1) }
     }
 
     fn with_fx<H: SeplHost + ?Sized, R>(&self, h: &mut H, entry: Entry, f: impl FnOnce(&mut Fx<'_, H>) -> R) -> R {
@@ -342,7 +342,7 @@ impl EffectScreen {
     }
 
     fn type_call<H: SeplHost + ?Sized>(&self, h: &mut H, slot: u32, entry: Entry) {
-        self.with_fx(h, entry, |c| self.types.call(c, self.ty.get(), slot));
+        self.with_fx(h, entry, |c| self.types.call(c, self.ty.load(Ordering::Relaxed), slot));
     }
 
     /// The screen's slot `what` (`EE_SCREENS_SESC_*`) with the trigger tab's selection `sel` (`mSelection`).
@@ -374,8 +374,8 @@ impl EffectScreen {
                 let Some(e) = self.entry(h, sel) else { return };
                 self.with_fx(h, Some(e), |c| {
                     store_texts(c);
-                    self.types.call(c, self.ty.get(), EE_SCREENS_SEET_STORE);
-                    c.e().mType = self.ty.get() as u32;
+                    self.types.call(c, self.ty.load(Ordering::Relaxed), EE_SCREENS_SEET_STORE);
+                    c.e().mType = self.ty.load(Ordering::Relaxed) as u32;
                 });
             }
             EE_SCREENS_SESC_LOAD => self.load(h, sel),
@@ -387,11 +387,11 @@ impl EffectScreen {
             EE_SCREENS_SESC_CHANGE_TYPE => {
                 let e = self.entry(h, sel);
                 let ty = self.types.model.lock().trigger_types.effect;
-                if ty == self.ty.get() {
+                if ty == self.ty.load(Ordering::Relaxed) {
                     return;
                 }
                 self.type_call(h, EE_SCREENS_SEET_HIDE, None);
-                self.ty.set(ty);
+                self.ty.store(ty, Ordering::Relaxed);
                 self.type_call(h, EE_SCREENS_SEET_SHOW, None);
                 // the original loads a missing effect: not here
                 if e.is_some() {
@@ -422,7 +422,7 @@ impl EffectScreen {
             c.e().mType
         });
         self.type_call(h, EE_SCREENS_SEET_HIDE, None);
-        self.ty.set(entry_ty as u32);
+        self.ty.store(entry_ty as u32, Ordering::Relaxed);
         self.types.model.lock().trigger_types.effect = entry_ty;
         if (1..=6).contains(&entry_ty) {
             self.type_call(h, EE_SCREENS_SEET_SHOW, None);
@@ -514,7 +514,7 @@ mod tests {
         assert_eq!(list_op(EE_SCREENS_SESC_MOVE_UP, 5), Some((EE_SCREENS_SEOB_SM_UP, 5)));
         assert_eq!(list_op(EE_SCREENS_SESC_SORT, 5), Some((EE_SCREENS_SEOB_SM_SORT, 0)));
         assert_eq!(list_op(EE_SCREENS_SESC_LOAD, 5), None);
-        let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(3), ..Default::default() };
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         assert!(screen.types.model.lock().trigger_draft.effect_choices[5].bounds.is_some());
@@ -531,7 +531,7 @@ mod tests {
 
     #[test]
     fn effect_store_writes_the_type_and_the_texts() {
-        let screen = EffectScreen { ty: Cell::new(0), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(0), ..Default::default() };
         let mut h = log(4);
         screen.call(&mut h, EE_SCREENS_SESC_STORE, 0);
         // the type written back to the effect in the scenario store, by its id
@@ -553,7 +553,7 @@ mod tests {
     /// store (the original wrote through; a copy without the write-back lost them).
     #[test]
     fn switch_trigger_change_action_writes_the_trigger_and_state_back() {
-        let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(3), ..Default::default() };
         let mut h = log(3);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
         screen.types.model.lock().trigger_draft.effect_choices[5].select(3);
@@ -569,25 +569,25 @@ mod tests {
 
     #[test]
     fn change_type_does_nothing_for_the_shown_type() {
-        let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(3), ..Default::default() };
         screen.types.model.lock().trigger_types.effect = 3;
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
         assert_eq!(h.ops.len(), 1);
-        assert_eq!(screen.ty.get(), 3);
+        assert_eq!(screen.ty.load(Ordering::Relaxed), 3);
         // The newly requested type hides the current one before it loads.
         screen.types.model.lock().trigger_types.effect = 1;
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_CHANGE_TYPE, 0);
-        assert_eq!(screen.ty.get(), 1);
+        assert_eq!(screen.ty.load(Ordering::Relaxed), 1);
     }
 
     #[test]
     fn effect_load_publishes_the_builtin_type() {
-        let screen = EffectScreen { ty: Cell::new(3), ..Default::default() };
+        let screen = EffectScreen { ty: AtomicU32::new(3), ..Default::default() };
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_LOAD, 0);
-        assert_eq!(screen.ty.get(), 0);
+        assert_eq!(screen.ty.load(Ordering::Relaxed), 0);
         assert_eq!(screen.types.model.lock().trigger_types.effect, 0);
     }
 
@@ -603,10 +603,10 @@ mod tests {
 
     #[test]
     fn condition_activate_switches_object_to_player_attribute() {
-        let screen = ConditionScreen { ty: Cell::new(C_OBJECT), ..Default::default() };
+        let screen = ConditionScreen { ty: AtomicU32::new(C_OBJECT), ..Default::default() };
         let mut h = log(0);
         screen.call(&mut h, EE_SCREENS_SESC_ACTIVATE, 0);
-        assert_eq!(screen.ty.get(), C_PLAYER_ATTRIBUTE);
+        assert_eq!(screen.ty.load(Ordering::Relaxed), C_PLAYER_ATTRIBUTE);
         assert!(h.ops.iter().any(|o| o.0 == EE_SCREENS_SEET_OP_PLAYER_COUNT));
     }
 }

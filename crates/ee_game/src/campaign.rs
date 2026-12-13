@@ -1143,26 +1143,10 @@ pub unsafe fn ee_campaign_progress_free(p: *mut EeCampaignProgress) {
     }
 }
 
-/// `Load` (C strings).
-///
-/// # Safety
-/// `p` is a live progress; the texts are C strings.
-pub unsafe fn ee_campaign_progress_load(
-    p: *mut EeCampaignProgress,
-    user: *const c_char,
-    campaign: *const c_char,
-    checksum: u32,
-    extract: bool,
-) -> i32 {
-    let u = if user.is_null() { &[][..] } else { CStr::from_ptr(user).to_bytes() };
-    let c = if campaign.is_null() { &[][..] } else { CStr::from_ptr(campaign).to_bytes() };
-    (*p).load(u, c, checksum, extract)
-}
-
 /// `RestoreCivilization` (C strings).
 ///
 /// # Safety
-/// As `ee_campaign_progress_load`.
+/// `p` is a live progress and all non-null texts are C strings.
 pub unsafe fn ee_campaign_progress_restore(
     p: *mut EeCampaignProgress,
     user: *const c_char,

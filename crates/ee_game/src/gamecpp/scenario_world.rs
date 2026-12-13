@@ -234,9 +234,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             EE_SCENARIO_WX_FADE_OUT => super::scenario_host::graphics_post(0x507, 3000),
             EE_SCENARIO_WX_POST_424 => {
                 #[cfg(not(test))]
-                crate::screens::ui_objects_ffi::ee_screens_ui_post_icon_bar_once(
-                    super::globals::get!(gUserInterface).cast(),
-                );
+                crate::screens::ui_objects::post_icon_bar_once();
             }
             EE_SCENARIO_WY_SOUND_REGISTER => {
                 let sm = super::globals::get!(gSoundManager) as usize;

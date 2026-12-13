@@ -102,11 +102,6 @@ struct ActionWithText {
     name: ee_base::ustring::EeUStringObj,
 }
 
-/// `gUserInterface`.
-fn user_interface() -> *mut c_void {
-    get!(gUserInterface)
-}
-
 /// Direct world updates from the Players page.
 pub(crate) fn sepl(op: u32, i: &mut [i32; 4]) -> Option<i32> {
     use crate::screens::editor_players::*;
@@ -150,8 +145,7 @@ pub(crate) fn sepx(op: u32, i: &[i32; 4]) -> Option<i32> {
             }
             EE_SCREENS_SEPX_PLAYER_APPLY_CIV => {
                 let pl = crate::gamecpp::records::g_player(i[0] as usize);
-                let file = (*ee_sim::units::player_objects::names_of(pl as u64)).mCivilizationFile.as_obj().string();
-                crate::screens::civ_whole_ffi::ee_screens_civ_apply_file(file, pl as *mut c_void);
+                crate::screens::civ_whole_ffi::apply_player_civilization(pl);
             }
             // `GetLoadThread()->Post403((void*)(uintptr_t)i0, i1 != 0)`: a player's tech tree to reload
             EE_SCREENS_SEPX_POST_403 => {
@@ -185,8 +179,9 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
                 return Some(out_i(i, act));
             }
             EE_SCREENS_SEFMX_CIVILIZATION_POINTS => {
-                let civ = &mut *((p[1] + core::mem::size_of::<usize>()) as *mut crate::civilization::EeGameCivFields);
-                let pts = crate::screens::es_direct::civ_builder_points() as i32 as u32;
+                let pts = crate::screens::es_direct::civ_builder_points() as u32;
+                // construct_editor passes the newly allocated editor, before the manager registers it.
+                let civ = &mut (*(p[1] as *mut super::ui_make::RustScenarioEditorForm)).civ;
                 civ.mMaxPoints = pts;
                 civ.mAvailablePoints = pts;
             }
@@ -216,13 +211,7 @@ pub(crate) fn sefmx(op: u32, p: [usize; 3], i: &mut [i32; 4], _f: &[f32; 4]) -> 
                 );
             }
             EE_SCREENS_SEFMX_OPEN_CIV_BUILDER => {
-                let civ = (p[1] + core::mem::size_of::<usize>()) as *mut c_void;
-                return Some(crate::screens::ui_objects_ffi::ee_screens_ui_post(
-                    user_interface().cast(),
-                    0x420,
-                    civ,
-                    core::ptr::dangling_mut::<c_void>(),
-                ) as i32);
+                return Some(crate::screens::ui_objects_ffi::post_editor_civ_builder(p[1]));
             }
             EE_SCREENS_SEFMX_NEW_LOAD_THREAD => {
                 // `new EESELoadThread(p2, 0)`: the handle into i0 (low 32 bits) and i1 (high)

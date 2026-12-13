@@ -83,6 +83,10 @@ pub fn ee_screens_actions_post(action: *mut c_void) {
     ACTIONS.post(&mut Host, action as Action);
 }
 
+pub(crate) fn post_owned(action: crate::gamecpp::OwnedPtr) {
+    ACTIONS.post_owned(action);
+}
+
 pub(crate) fn post_minimap(action: MinimapAction) {
     ACTIONS.post_minimap(action);
 }

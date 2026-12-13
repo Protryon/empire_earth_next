@@ -74,13 +74,13 @@ pub(crate) fn apply_upgrade<C: Cpp + ?Sized>(c: &mut C, upgrade: u32, player: i3
 }
 
 /// `EECivPowersManager::HasPower(player, id)`: one of the player's purchased upgrades gives the power.
-pub(crate) fn has_power<C: Cpp + ?Sized>(c: &mut C, player: usize, id: i32) -> bool {
-    let data = c.civm_purchased_data(player) as *const u32;
-    let count = c.civm_purchased_count(player);
-    // SAFETY: the player's purchased upgrades, unchanged across the call
-    let purchased =
-        if data.is_null() || count == 0 { &[] } else { unsafe { core::slice::from_raw_parts(data, count) } };
-    ee_sim::tech::civ::ee_tech_civ_has_power(purchased, id)
+pub(crate) fn has_power(player: usize, id: i32) -> bool {
+    if player == 0 {
+        return false;
+    }
+    let civ = ee_sim::units::player_objects::civilization_of(player as u64);
+    let purchased = &crate::civilization::fields(civ as usize).mPurchasedUpgrades;
+    ee_sim::tech::civ::ee_tech_civ_has_power(purchased.as_slice(), id)
 }
 
 /// `SplitAttribute(upgrade)` -> (category, level index).
