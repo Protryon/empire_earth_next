@@ -432,21 +432,21 @@ struct TreeView {
     before_wonders: i32,
 }
 
-fn state(t: Tree, epoch_count: i32) -> EeTechTreeState {
-    let v = t.get();
+fn state(s: &store::TechStore, t: Tree, epoch_count: i32) -> EeTechTreeState {
+    let v = s.tree_fields(t.0);
     EeTechTreeState {
-        current_epoch: v.current,
-        start_epoch: v.start,
-        end_epoch: v.end,
-        epochs_before_wonders: v.before_wonders,
+        current_epoch: v.mCurrentEpoch as i32,
+        start_epoch: v.mStartEpoch as i32,
+        end_epoch: v.mEndEpoch as i32,
+        epochs_before_wonders: v.mEpochsBeforeWonders as i32,
         epoch_count,
     }
 }
 
 /// The decision view of tree.rs from the records.
-fn view(n: TechNodeId) -> EeTechNode {
-    let f = rd(n);
-    let d = data(n);
+fn view(s: &store::TechStore, n: TechNodeId) -> EeTechNode {
+    let f = s.fields(n);
+    let d = &s.node_data(n).expect("a loaded tech node's data").fields;
     EeTechNode {
         id: d.mID as i32,
         kind: d.mKind as i32,
@@ -475,27 +475,33 @@ fn view(n: TechNodeId) -> EeTechNode {
 /// The virtual `GetIsAvailable`: an epoch's (available, not obsolete by flag, not researched) or a node's.
 pub fn is_available<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
     let count = h.epoch_count();
-    if tree::is_epoch_id(id_of(n), count) {
-        tree::epoch_is_available(&view(n))
-    } else {
-        tree::node_is_available(&view(n), &state(t, count))
-    }
+    store::with(|s| {
+        let node = view(s, n);
+        if tree::is_epoch_id(node.id, count) {
+            tree::epoch_is_available(&node)
+        } else {
+            tree::node_is_available(&node, &state(s, t, count))
+        }
+    })
 }
 
 /// The virtual `GetIsObsolete`: an epoch's flag, a node's flag or its passed obsolete epoch.
 pub fn is_obsolete<H: TechHost + ?Sized>(h: &mut H, t: Tree, n: TechNodeId) -> bool {
     let count = h.epoch_count();
-    if tree::is_epoch_id(id_of(n), count) {
-        rd(n).mIsObsolete
-    } else {
-        tree::node_is_obsolete(&view(n), &state(t, count))
-    }
+    store::with(|s| {
+        let node = view(s, n);
+        if tree::is_epoch_id(node.id, count) {
+            node.obsolete
+        } else {
+            tree::node_is_obsolete(&node, &state(s, t, count))
+        }
+    })
 }
 
 /// `EETechTreeNode::SetPrerequisite`'s body.
 pub fn node_set_prerequisite<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id: i32) {
     let count = h.epoch_count();
-    let outcome = tree::set_prerequisite(&view(n), id, count);
+    let outcome = store::with(|s| tree::set_prerequisite(&view(s, n), id, count));
     wr(n, |f| f.mPrerequisiteFlags = outcome.flags);
     if !outcome.becomes_available {
         return;
@@ -519,7 +525,7 @@ pub fn node_make_available<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId) {
 /// `EETechTreeNode::ResearchNode`'s body: 0 researched (its event, the interface, the player), 2 already, 9 refused;
 /// the research delay counts down as the event left it.
 pub fn node_research<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, unit: *mut c_void) -> i32 {
-    let decision = tree::research_node(&view(n));
+    let decision = store::with(|s| tree::research_node(&view(s, n)));
     if decision.research {
         wr(n, |f| f.mIsResearched = true);
         let d = data(n);
@@ -610,8 +616,7 @@ pub fn node_depends_on<H: TechHost + ?Sized>(h: &mut H, n: TechNodeId, id: i32) 
 
 // ---- an epoch
 
-fn counter(e: TechNodeId) -> EeTechEpochCounter {
-    let f = rd(e);
+fn counter(f: &EeTechNodeFields) -> EeTechEpochCounter {
     EeTechEpochCounter {
         required: f.mRequiredSOL as i32,
         current: f.mCurrentSOL as i32,
@@ -630,7 +635,10 @@ fn epoch_becomes_available<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId) {
 /// `EETechTreeEpoch::AddSOL`'s body: one more tech toward the epoch; enough make it available.
 pub fn epoch_add_sol<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
     let count = h.epoch_count();
-    let update = tree::add_sol(id_of(e), &counter(e), &state(t, count));
+    let update = store::with(|s| {
+        let id = s.node_data(e).expect("a loaded epoch's data").fields.mID as i32;
+        tree::add_sol(id, &counter(s.fields(e)), &state(s, t, count))
+    });
     wr(e, |f| f.mCurrentSOL = update.current as i32);
     if update.becomes_available {
         epoch_becomes_available(h, e);
@@ -641,7 +649,10 @@ pub fn epoch_add_sol<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
 /// and its nodes get the epoch prerequisite.
 pub fn epoch_update_availability<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
     let count = h.epoch_count();
-    let update = tree::update_availability(id_of(e), &counter(e), &state(t, count));
+    let update = store::with(|s| {
+        let id = s.node_data(e).expect("a loaded epoch's data").fields.mID as i32;
+        tree::update_availability(id, &counter(s.fields(e)), &state(s, t, count))
+    });
     if !update.considered {
         return;
     }
@@ -708,8 +719,12 @@ pub fn epoch_unlock<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId) {
     let id = id_of(e);
     for n in h.epoch_nodes(e) {
         let count = h.epoch_count();
-        let action = tree::unlock_action(&view(n), &state(t, count), data(n).mAvailableWithEpoch);
-        h.walk_step(id_of(n), action as i32);
+        let (node_id, action) = store::with(|s| {
+            let node = view(s, n);
+            let available = s.node_data(n).expect("a loaded tech node's data").fields.mAvailableWithEpoch;
+            (node.id, tree::unlock_action(&node, &state(s, t, count), available))
+        });
+        h.walk_step(node_id, action as i32);
         match action {
             EeTechUnlockAction::MakeAvailable => node_make_available(h, n),
             EeTechUnlockAction::SetPrerequisite => {
@@ -735,8 +750,9 @@ pub fn epoch_research_all<H: TechHost + ?Sized>(h: &mut H, e: TechNodeId, all_no
     h.walk_begin();
     epoch_research_self(h, e);
     for n in h.epoch_nodes(e) {
-        let takes = tree::research_all_takes(data(n).mResearchedWithEpoch, all_nodes);
-        h.walk_step(id_of(n), i32::from(takes));
+        let d = data(n);
+        let takes = tree::research_all_takes(d.mResearchedWithEpoch, all_nodes);
+        h.walk_step(d.mID as i32, i32::from(takes));
         if takes {
             h.research_node(n, ptr::null_mut());
         }
@@ -769,7 +785,7 @@ pub fn epoch_research<H: TechHost + ?Sized>(h: &mut H, t: Tree, e: TechNodeId, i
         };
     }
     let count = h.epoch_count();
-    let decision = tree::research_epoch(&view(e), &state(t, count));
+    let decision = store::with(|s| tree::research_epoch(&view(s, e), &state(s, t, count)));
     if !decision.research {
         return decision.result;
     }
