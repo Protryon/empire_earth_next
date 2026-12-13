@@ -157,8 +157,39 @@ const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::
 /// the footprint's row length (`mHeights` is 12 x 12)
 const ROW: i64 = 12;
 
-/// The C++ statements of the bodies.
+/// Consecutive writes with no intervening call into the game.
+#[derive(Clone, Copy)]
+pub enum GhostUpdate {
+    Reset,
+    Tile(i32, i32),
+    Animation { frame: i32, index: i32 },
+    Position([f32; 3]),
+}
+
 pub trait GhostHost {
+    /// Recording hosts see the original statement order. The live host
+    /// updates one arena record under one borrow.
+    fn update(&mut self, ghost: u64, update: GhostUpdate) {
+        use crate::units::ghost_make::*;
+        use crate::units::ghost_more::*;
+        match update {
+            GhostUpdate::Reset => reset_steps(self, ghost),
+            GhostUpdate::Tile(x, y) => {
+                self.ghost(EE_UNITS_GHOST_SET_TILE_X, ghost, 0, i64::from(x), 0);
+                self.ghost(EE_UNITS_GHOST_SET_TILE_Y, ghost, 0, i64::from(y), 0);
+            }
+            GhostUpdate::Animation { frame, index } => {
+                self.ghost(EE_UNITS_GHOST_M_SET_FRAME, ghost, 0, i64::from(frame), 0);
+                self.ghost(EE_UNITS_GHOST_M_SET_ANIMATION_INDEX, ghost, 0, i64::from(index), 0);
+            }
+            GhostUpdate::Position([x, y, z]) => {
+                self.ghost(EE_UNITS_GHOST_SET_X, ghost, 0, bits(x), 0);
+                self.ghost(EE_UNITS_GHOST_SET_Y, ghost, 0, bits(y), 0);
+                self.ghost(EE_UNITS_GHOST_SET_Z, ghost, 0, bits(z), 0);
+            }
+        }
+    }
+
     fn snapshot_units(&mut self, _x: i32, _y: i32) -> Vec<u64> {
         Vec::new()
     }
@@ -478,8 +509,7 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
             let ghost = s.qb(EE_UNITS_GHOST_GHOST_AT, i) as u64;
             s.on(ghost);
             s.q(EE_UNITS_GHOST_GET_MODEL);
-            s.qb(EE_UNITS_GHOST_SET_TILE_X, x);
-            s.qb(EE_UNITS_GHOST_SET_TILE_Y, y);
+            s.h.update(s.g, GhostUpdate::Tile(x as i32, y as i32));
             let kind = s.q(EE_UNITS_GHOST_UNIT_TYPE);
             if kind == UNIT_TYPE_AIRPORT {
                 let size = s.q(EE_UNITS_GHOST_AIRPORT_TILE_SIZE);
@@ -678,6 +708,10 @@ pub mod game {
     }
 
     impl GhostHost for Game {
+        fn update(&mut self, ghost: u64, update: GhostUpdate) {
+            crate::units::obj_fields::with_ghost_mut(ghost, |g| update.apply(g));
+        }
+
         fn snapshot_units(&mut self, x: i32, y: i32) -> Vec<u64> {
             crate::units::host_fwd::with_map(|map| {
                 map.tile(i64::from(x), i64::from(y)).map(crate::world::Tile::unit_snapshot)
@@ -695,21 +729,6 @@ pub mod game {
             }
             if let Some(v) = crate::units::ghost_view::ghost_view(op, ghost, a, b, c) {
                 return v;
-            }
-            // units round 20 (fork C): the ghost's class's IsLandBuilding (uck_dispatch.rs)
-            if op == EE_UNITS_GHOST_IS_LAND_BUILDING {
-                let cid = crate::units::obj_fields::with_ghost(ghost, |g| g.fields.mUnitClass).flatten();
-                let class = cid
-                    .and_then(|id| {
-                        crate::world::game_hooks::with_world(|w| {
-                            w.class(id).map(crate::world::unit_class::UnitClass::as_handle)
-                        })
-                    })
-                    .unwrap_or(0);
-                return crate::units::cu_fwd_view::class_test(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING,
-                    class,
-                );
             }
             if let Some(v) = crate::units::host_fwd::ghost(op, ghost, a, b, c) {
                 return v;

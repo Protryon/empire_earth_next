@@ -4,7 +4,7 @@
 //! `EE_UNITS_GHOST_*` and the `EE_UNITS_GHOST_M_*` below), asked in the original's order.
 
 use crate::units::ghost_body::{
-    GhostHost, EE_UNITS_GHOST_SET_CAN_PLACE, EE_UNITS_GHOST_SET_TILE_X, EE_UNITS_GHOST_SET_TILE_Y,
+    GhostHost, GhostUpdate, EE_UNITS_GHOST_SET_CAN_PLACE, EE_UNITS_GHOST_SET_TILE_X, EE_UNITS_GHOST_SET_TILE_Y,
     EE_UNITS_GHOST_TILE_X, EE_UNITS_GHOST_TILE_Y, EE_UNITS_GHOST_UNIT_TYPE,
 };
 use crate::units::ghost_make::{
@@ -63,7 +63,7 @@ pub const EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT: i32 = 4023;
 pub const EE_UNITS_GHOST_M_CHECKSUM_ADD: i32 = 4022;
 
 /// `Reset`'s animation
-const RESET_ANIMATION: i64 = 7;
+pub(crate) const RESET_ANIMATION: i64 = 7;
 
 fn q<H: GhostHost + ?Sized>(h: &mut H, op: i32, g: u64) -> i64 {
     h.ghost(op, g, 0, 0, 0)
@@ -79,6 +79,10 @@ fn qab<H: GhostHost + ?Sized>(h: &mut H, op: i32, g: u64, a: u64, b: i64) -> i64
 
 /// `Reset()`: an empty, unplaceable ghost at the origin with animation 7.
 pub fn reset<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
+    h.update(g, GhostUpdate::Reset);
+}
+
+pub(crate) fn reset_steps<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
     let zero = i64::from(0.0f32.to_bits());
     qb(h, EE_UNITS_GHOST_SET_X, g, zero);
     qb(h, EE_UNITS_GHOST_SET_Y, g, zero);
@@ -152,8 +156,7 @@ pub fn set_farm_slot_tile<H: GhostHost + ?Sized>(h: &mut H, g: u64, direction: i
     let x = q(h, EE_UNITS_GHOST_TILE_X, g);
     let y = q(h, EE_UNITS_GHOST_TILE_Y, g);
     let next = slot_tile(x, y, direction);
-    qb(h, EE_UNITS_GHOST_SET_TILE_X, g, i64::from(next[0]));
-    qb(h, EE_UNITS_GHOST_SET_TILE_Y, g, i64::from(next[1]));
+    h.update(g, GhostUpdate::Tile(next[0], next[1]));
 }
 
 /// `EEGetSlotTile`'s (noted: its UUTL kind 45, as the original's call wrote)
@@ -170,8 +173,7 @@ fn slot_tile(x: i64, y: i64, direction: i64) -> [i32; 2] {
 /// `SetAnimation(index)`: the animation and its first frame.
 pub fn set_animation<H: GhostHost + ?Sized>(h: &mut H, g: u64, index: i64) {
     let frame = qb(h, EE_UNITS_GHOST_M_START_FRAME, g, index);
-    qb(h, EE_UNITS_GHOST_M_SET_FRAME, g, frame);
-    qb(h, EE_UNITS_GHOST_M_SET_ANIMATION_INDEX, g, index);
+    h.update(g, GhostUpdate::Animation { frame: frame as i32, index: index as i32 });
 }
 
 /// `AddChecksum(checksum)`: the ghost's player number and class name.

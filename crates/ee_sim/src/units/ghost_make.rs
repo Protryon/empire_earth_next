@@ -157,8 +157,7 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
         let on_map = h.ghost(EE_UNITS_GHOST_TILE_EXISTS, 0, 0, x, y) != 0;
         let raised = h.ghost(EE_UNITS_GHOST_RAISED_CORNERS, 0, 0, x, y);
         h.ghost(EE_UNITS_GHOST_ORIENT_WALL, g, 0, i64::from(corner), raised);
-        h.ghost(EE_UNITS_GHOST_SET_TILE_X, g, 0, x, 0);
-        h.ghost(EE_UNITS_GHOST_SET_TILE_Y, g, 0, y, 0);
+        h.update(g, GhostUpdate::Tile(x as i32, y as i32));
         h.ghost(EE_UNITS_GHOST_ADD, g, 0, 0, 0);
         if !on_map {
             h.ghost(EE_UNITS_GHOST_SET_CAN_PLACE, g, 0, 0, 0);
@@ -174,9 +173,7 @@ pub fn build_wall_ghosts<H: GhostHost + ?Sized>(
                 height = 0.0;
             }
         }
-        h.ghost(EE_UNITS_GHOST_SET_X, g, 0, bits(cx), 0);
-        h.ghost(EE_UNITS_GHOST_SET_Y, g, 0, bits(cy), 0);
-        h.ghost(EE_UNITS_GHOST_SET_Z, g, 0, bits(height), 0);
+        h.update(g, GhostUpdate::Position([cx, cy, height]));
     }
     h.ghost(EE_UNITS_GHOST_SET_CHANGED, 0, 0, 1, 0);
     h.ghost(EE_UNITS_GHOST_LOCK_LEAVE, 0, 0, 0, 0);
