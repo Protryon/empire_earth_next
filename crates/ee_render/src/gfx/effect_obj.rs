@@ -31,7 +31,7 @@ use crate::gfx::effect_sprite::EeGfx2DPoint;
 use crate::gfx::effect_state::{self, EeGfxEffectLoaded, EeGfxEffectPart, EeGfxEffectRecord, EffectParts};
 use crate::gfx::effect_vent::EeGfxFrames;
 use crate::gfx::ffi_effect::{EeGfxEffectFile, File};
-use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, ModelVolumes};
+use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture};
 use crate::renderer::textures::AnimatedTextureId;
 
 /// The kinds this module tells apart (ee/EEEffectKindIDs.h).
@@ -229,7 +229,7 @@ pub struct EeGfxEffectAnswers3D {
     pub farm_doppelganger_any: fn(context: *mut c_void) -> bool,
     pub farm_doppelganger: fn(context: *mut c_void) -> i32,
     pub farm_opacity: fn(context: *mut c_void, opacity: f32) -> f32,
-    pub set_scaled_volumes: fn(context: *mut c_void, volumes: Option<ModelVolumes>),
+    pub set_farm_model: fn(context: *mut c_void, ground: EeGfxModel),
     pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
     pub rain_sounds: fn(context: *mut c_void, start: bool, rumble: i32),
     pub emitter_sound: fn(context: *mut c_void, location: *const Ge3DPoint, first: bool),
@@ -1666,7 +1666,7 @@ fn host3d(e: EffectPtr, ask: &EeGfxEffectAsk, unit: u64, player: u64) -> EeGfxEf
         farm_doppelganger_any: c.farm_doppelganger_any,
         farm_doppelganger: c.farm_doppelganger,
         farm_opacity: c.farm_opacity,
-        set_scaled_volumes: c.set_scaled_volumes,
+        set_farm_model: c.set_farm_model,
         ground_point: c.ground_point,
         smoke_place: a_spawn,
         // SAFETY: a bitwise copy of the registered storm host (function pointers)

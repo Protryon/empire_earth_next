@@ -50,9 +50,7 @@ use crate::gfx::effects::EeGfxColor;
 use crate::gfx::ffi_effect::{EeGfxParticleGround, EeGfxStormHost};
 use crate::gfx::ffi_mesh::EeGfxFarmTerrain;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{
-    EeGfxModel, EeGfxTexture, ModelVolumes, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE,
-};
+use crate::gfx::raster::{EeGfxModel, EeGfxTexture, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
 
 /// The time warp starts this far below the unit when it rises.
 const TIME_WARP_DROP: f32 = 0.2;
@@ -238,9 +236,8 @@ pub struct EeGfxEffect3DHost {
     pub farm_doppelganger: fn(context: *mut c_void) -> i32,
     /// the unit's draw opacity from `opacity` (`Fn23CEE2(unit, false, opacity)`)
     pub farm_opacity: fn(context: *mut c_void, opacity: f32) -> f32,
-    /// `SetScaledModel(model)` of the farm unit, the model (its ground, built in Rust) as its bounding volumes (None:
-    /// no model)
-    pub set_scaled_volumes: fn(context: *mut c_void, volumes: Option<ModelVolumes>),
+    /// `SetScaledModel(model)` of the farm unit using its generated ground and crops.
+    pub set_farm_model: fn(context: *mut c_void, ground: EeGfxModel),
     /// the point on the ground under `point` (`gWorld.mMap->GetGroundPoint`; the earthquake's)
     pub ground_point: fn(context: *mut c_void, point: *const Ge3DPoint) -> Ge3DPoint,
     /// the linked effect 1 placed at `point`; the placement's result
@@ -437,7 +434,7 @@ pub trait Effect3DHost {
     fn farm_opacity(&mut self, opacity: f32) -> f32 {
         opacity
     }
-    fn set_scaled_volumes(&mut self, _volumes: Option<ModelVolumes>) {}
+    fn set_farm_model(&mut self, _ground: EeGfxModel) {}
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         *point
     }
@@ -706,8 +703,8 @@ impl Effect3DHost for &EeGfxEffect3DHost {
     fn farm_opacity(&mut self, opacity: f32) -> f32 {
         (self.farm_opacity)(self.context, opacity)
     }
-    fn set_scaled_volumes(&mut self, volumes: Option<ModelVolumes>) {
-        (self.set_scaled_volumes)(self.context, volumes)
+    fn set_farm_model(&mut self, ground: EeGfxModel) {
+        (self.set_farm_model)(self.context, ground)
     }
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         (self.ground_point)(self.context, point)
