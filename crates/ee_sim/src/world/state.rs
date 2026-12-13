@@ -120,8 +120,6 @@ pub struct World {
     pub(crate) path_manager: Option<crate::astar::pm::Installed>,
     /// Non-owning registration. The engine owns the record for its entire lifetime.
     pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
-    /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
-    pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
     /// Capture only the outermost continent query. Its record is owned by the query.
@@ -236,7 +234,6 @@ impl Default for World {
             reported_missing_path_unit: false,
             path_manager: None,
             continent_record: Default::default(),
-            choke_grids: None,
             cm_loaded_regions: Vec::new(),
             cm_capturing: false,
             search_runs: Vec::new(),

@@ -305,7 +305,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             i64::from(ee_base::math::um::lrintf(speed * 10000.0) as u32)
         }
         EE_PATH_VIEW_NEW => {
-            let view = crate::astar::world_view::EeAStarWorldView { map: io.h[1], quiet: false };
+            let view = crate::astar::world_view::EeAStarWorldView { map: io.h[1], quiet: false, ..Default::default() };
             io.payload = crate::astar::pm::PathPayload::ViewCallbacks(Some(Box::new(
                 crate::astar::world_view::world_view_callbacks(view),
             )));

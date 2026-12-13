@@ -381,6 +381,48 @@ impl AreaTable {
         self.arena.get(id)
     }
 
+    pub(crate) fn path_area_mut(&mut self, id: AreaId) -> Option<&mut EeAStarPathAreaObj> {
+        match &mut self.arena.get_mut(id)?.payload {
+            AreaPayload::PathArea(area) => Some(area),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn continent_mut(&mut self, handle: u64) -> Option<&mut EeAStarContinentObj> {
+        let id = self.id_of(handle)?;
+        match &mut self.arena.get_mut(id)?.payload {
+            AreaPayload::Continent(area) => Some(area),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn forest(&self, handle: u64) -> Option<&EeAStarForestObj> {
+        match &self.get(self.id_of(handle)?)?.payload {
+            AreaPayload::Forest(area) => Some(area),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn sector_mut(&mut self, handle: u64) -> Option<&mut EeAStarSectorRecord> {
+        let id = self.id_of(handle)?;
+        match &mut self.arena.get_mut(id)?.payload {
+            AreaPayload::Sector(area) => Some(&mut area.rec),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn sub_mut(&mut self, handle: u64) -> Option<&mut EeAStarSubSectorObj> {
+        let id = self.id_of(handle)?;
+        match &mut self.arena.get_mut(id)?.payload {
+            AreaPayload::SubSector(area) => Some(area),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn serial(&self, handle: u64) -> Option<u32> {
+        Some(self.get(self.id_of(handle)?)?.payload.area_base()?.area.serial)
+    }
+
     /// Number of live areas in this table.
     #[inline]
     pub fn len(&self) -> usize {
@@ -469,11 +511,6 @@ pub fn free_object(h: u64) {
         return;
     }
     crate::world::game_hooks::with_world_mut(|w| w.areas_mut().free_by_handle(h));
-}
-
-/// Frees object `h` of table `t`'s kind (0: nothing).
-pub fn delete_object(_t: EeAStarCmTable, h: u64) {
-    free_object(h);
 }
 
 fn with_payload<R>(handle: u64, f: impl FnOnce(&mut AreaPayload) -> Option<R>) -> Option<R> {
@@ -736,7 +773,7 @@ mod tests {
             if t == EeAStarCmTable::PathAreas {
                 assert_eq!(with_path_area(h, |r| r.unit_id), Some(-1));
             }
-            delete_object(t, h);
+            free_object(h);
             assert_eq!(area_id_of(h), None);
             assert_eq!(area_handle(id), None);
         }
@@ -748,7 +785,7 @@ mod tests {
         let sub = new_object(EeAStarCmTable::PathSubSectors);
         let sub_id = area_id_of(sub).unwrap();
         with_sector(s, |sec| sec.lists.insert_sub(3, sub)).expect("sector");
-        delete_object(EeAStarCmTable::PathSectors, s);
+        free_object(s);
         assert_eq!(area_handle(sub_id), None);
         assert_eq!(LAYOUT.area_record, 0);
         assert_eq!(LAYOUT.sector, 0);
