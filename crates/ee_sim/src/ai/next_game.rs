@@ -1844,8 +1844,8 @@ fn read_script(path: &str) -> Option<Vec<u8>> {
 }
 
 /// print(...) from a script: a next.print trace line
-fn print(context: *mut c_void, text: &CStr) {
-    trace_line(CpHandle::from_ptr(context), None, "next.print", &next_value::one_line(text.to_bytes()));
+fn print(me: CpHandle, text: &CStr) {
+    trace_line(me, None, "next.print", &next_value::one_line(text.to_bytes()));
 }
 
 fn status_text(status: u32) -> String {
@@ -1931,8 +1931,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, play: bool) -> LuaH
         memory_limit: 32 << 20,
         budget: 2_000_000,
         read: Some(Box::new(|path: &str| read_script(path))),
-        write: if play { Some(print) } else { None },
-        write_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
+        write: if play { Some(std::rc::Rc::new(move |text| print(me, text))) } else { None },
         check_memory: true,
         open: if play { Some(crate::ai::units_bind::ee_ai_units_open) } else { None },
         open_context: if play { me.as_ptr() } else { std::ptr::null_mut() },
