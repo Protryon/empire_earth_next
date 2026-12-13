@@ -1234,7 +1234,7 @@ fn push_record(l: LuaCtx<'_>, g: &Game<'_>, s: StateRef, u: &UnitView<'_>) {
     }
     set_str(l, c"action", act);
     let mut f = EeAiUnitsFacts::default();
-    host_ops::facts(c.handle(), &mut f);
+    host_ops::facts(&c, &mut f);
     if f.has_goal {
         set_int(l, c"tx", f.tx);
         set_int(l, c"ty", f.ty);
