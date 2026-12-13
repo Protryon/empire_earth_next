@@ -137,7 +137,9 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
     assert!(h.has(EE_UNITS_UC_WORLD_CREATION_EFFECT_ON));
     assert_eq!(h.args(EE_UNITS_UC_SET_GOAL), [(91, 92, 0)]);
     assert!(h.has(EE_UNITS_UC_GET_VELOCITY));
-    assert!(h.at(EE_UNITS_UC_SET_HEIGHT_OF) < h.at(EE_UNITS_UC_LAUNCH_PROJECTILE));
+    assert!(h.edits.iter().any(|&(pos, target, edit)| pos <= h.at(EE_UNITS_UC_LAUNCH_PROJECTILE)
+        && target == 91
+        && matches!(edit, UnitEdit::Height(_))));
     assert_eq!(h.args(EE_UNITS_UC_LAUNCH_PROJECTILE)[0].0, 30);
     assert!(!h.has(EE_UNITS_UC_CLOSEST_TILE));
 }
@@ -234,16 +236,11 @@ fn a_created_unit_is_set_up_in_order() {
     base_unit_created(&mut h, 1, 2);
     assert_eq!(
         h.ops(),
-        [
-            EE_UNITS_UC_SET_HEAL_SEARCH_TIMER,
-            EE_UNITS_UC_SET_FULL_HIT_POINTS,
-            EE_UNITS_UC_SET_FULL_LAST_HIT_POINTS,
-            EE_UNITS_UC_STOP,
-            EE_UNITS_UC_SET_AMMUNITION,
-            EE_UNITS_UC_SET_BEHAVIOR,
-            EE_UNITS_UC_START_ACTION,
-            EE_UNITS_UC_CLASS_ACTION_CHANGED,
-        ]
+        [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_STOP, EE_UNITS_UC_START_ACTION, EE_UNITS_UC_CLASS_ACTION_CHANGED]
+    );
+    assert_eq!(
+        h.edits,
+        [(0, 2, UnitEdit::HealDelayFrom(1)), (1, 2, UnitEdit::RememberMaxHitPoints), (2, 2, UnitEdit::LoadoutFrom(1))]
     );
 }
 

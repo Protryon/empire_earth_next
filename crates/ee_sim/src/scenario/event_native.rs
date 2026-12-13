@@ -232,11 +232,7 @@ pub(super) fn event(op: u32, a: &[i64; 4]) -> Option<i64> {
             )
         }
         EE_SCENARIO_EV_SET_BEHAVIOR => {
-            // SetBehavior(GetClass()->mBehavior): the class host's statement on the unit and its class
-            use crate::units::uc_create::EE_UNITS_UC_SET_BEHAVIOR;
-            let class = crate::units::rec::unit_class_handle(a[0] as u64);
-            let mut f = [0.0f32; 4];
-            crate::units::uc_body::game::uc_host(EE_UNITS_UC_SET_BEHAVIOR, [class, a[0] as u64, 0], [0, 0], &mut f);
+            crate::units::uc_body::UnitEdit::RestoreBehavior.apply(a[0] as u64);
             0
         }
         EE_SCENARIO_EV_VARIANT_FACTOR => crate::scenario::world_route::ee_scenario_f32_bits((crate::host::game()

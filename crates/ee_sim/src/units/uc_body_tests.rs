@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    edits: Vec<(u64, UnitEdit)>,
     log: Vec<(i32, u64, i64, i64)>,
     answers: BTreeMap<(i32, u64), i64>,
     sequences: BTreeMap<(i32, u64), Vec<i64>>,
@@ -28,6 +29,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
+        self.edits.push((unit, edit));
+    }
     #[allow(clippy::too_many_arguments)]
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         assert_eq!((class, unit), (100, 1));
@@ -96,7 +100,7 @@ fn building_production_counts_down_and_produces() {
         .answer(EE_UNITS_UC_RESEARCH_CLASS, 0, 40);
     update_building(&mut h, 100, 1);
     assert!(h.log.contains(&(EE_UNITS_UC_PRODUCE_UNIT, 40, 0, 0)));
-    assert!(h.log.contains(&(EE_UNITS_UC_SET_PRODUCTION_TIME, 0, 5000, 0)), "a failed production waits 5 s");
+    assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(5000))), "a failed production waits 5 s");
     // the garrison's healing (uc_anim.rs) reads the healing points first: none here
     assert_eq!(h.ops().last(), Some(&crate::units::uc_anim::EE_UNITS_UC_HEALING_POINTS));
     // a technology is researched at once; a disabled living building does nothing
@@ -106,7 +110,7 @@ fn building_production_counts_down_and_produces() {
         .answer(EE_UNITS_UC_INSTANT_BUILD, 0, 1);
     update_building(&mut h, 100, 1);
     assert_eq!(h.count(EE_UNITS_UC_RESEARCH), 1);
-    assert!(h.log.contains(&(EE_UNITS_UC_SET_PRODUCTION_TIME, 0, 0, 0)));
+    assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(0))));
     let mut h = Mock::default().answer(EE_UNITS_UC_DISABLED, 0, 1).answer(EE_UNITS_UC_HIT_POINTS, 0, 10);
     update_building(&mut h, 100, 1);
     assert_eq!(h.ops(), [EE_UNITS_UC_DISABLED, EE_UNITS_UC_HIT_POINTS]);
@@ -120,8 +124,7 @@ fn a_rotting_building_rots_its_parts() {
         .answer(EE_UNITS_UC_NEXT_PART, 0, 2)
         .answer(EE_UNITS_UC_NEXT_PART, 2, 3);
     update_building(&mut h, 100, 1);
-    let rotted: Vec<(u64, i64)> = h.log.iter().filter(|e| e.0 == EE_UNITS_UC_SET_ROTTING).map(|e| (e.1, e.2)).collect();
-    assert_eq!(rotted, [(2, 900), (3, 900)]);
+    assert_eq!(h.edits, [(2, UnitEdit::RottingTime(900)), (3, UnitEdit::RottingTime(900))]);
 }
 
 #[test]
@@ -179,4 +182,53 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert_eq!(h.points[0], [1.0, 2.0, 0.3, 0.0], "a point under the ground is raised");
     assert_eq!(h.points.len(), 2);
     let _ = h.sequence(EE_UNITS_UC_HAS_SOUND, 0, &[]);
+}
+
+#[test]
+fn edits_resolve_the_live_class_and_stats_each_time() {
+    use crate::ids::{BehaviorId, ClassId, StatsHandle};
+    use crate::world::{Unit, UnitClass, UnitClassUpgrade};
+    let mut world = crate::World::new();
+    let class = ClassId::new(1);
+    let mut base = UnitClass::new();
+    base.fields.mAmmunition = 8;
+    base.fields.mHealDelay = 2.5;
+    base.links.mBehavior = Some(BehaviorId::new(3));
+    let class_handle = world.unit_classes_mut().insert(class, base);
+    let mut stats = UnitClassUpgrade::new(Some(class));
+    stats.fields.mMaxHitPoints = 50;
+    let stats = world.register_upgrade(stats);
+    let mut unit = Box::new(Unit::new(true));
+    unit.unit.mStats = StatsHandle::from_u64(stats);
+    unit.unit.mUnitClass = Some(class);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    for change in
+        [UnitEdit::HealDelayFrom(class_handle), UnitEdit::RememberMaxHitPoints, UnitEdit::LoadoutFrom(class_handle)]
+    {
+        change.apply_in(&mut world, handle).unwrap();
+    }
+    let fields = &world.units().get(id).unwrap().complex;
+    assert_eq!((fields.mHealSearchTimer, fields.mLastHitPoints, fields.mAmmunition), (2.5, 50, 8));
+    assert_eq!(fields.mBehavior, Some(BehaviorId::new(3)));
+    world.unit_classes_mut().get_mut(class).unwrap().links.mBehavior = None;
+    UnitEdit::RestoreBehavior.apply_in(&mut world, handle).unwrap();
+    assert!(world.units().get(id).unwrap().complex.mBehavior.is_none());
+    world.remove_upgrade(stats).unwrap();
+    assert_eq!(UnitEdit::RememberMaxHitPoints.apply_in(&mut world, handle), None);
+    world.units_mut().remove(id).unwrap();
+    assert_eq!(UnitEdit::RememberHitPoints.apply_in(&mut world, handle), None);
+}
+
+#[test]
+fn a_gate_edit_sets_both_fields_and_height_preserves_negative_zero() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.complex.mHeight = -0.0;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    UnitEdit::GateAppearance { tinted: true, direction: 3 }.apply_in(&mut world, handle).unwrap();
+    UnitEdit::Height(0.0).apply_in(&mut world, handle).unwrap();
+    let fields = &world.units().get(id).unwrap().complex;
+    assert!(fields.mIsTinted);
+    assert_eq!(fields.mGateDirection, 3);
+    assert_eq!(fields.mHeight.to_bits(), (-0.0f32).to_bits());
 }

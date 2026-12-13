@@ -287,7 +287,7 @@ pub fn play_unit_effect<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, te
         s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
     }
     s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
-    s.b(EE_UNITS_UC_SET_PRODUCTION_TIME, 0);
+    s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
     s.b(EE_UNITS_UCP_RESEARCH, technology);
     if s.s(EE_UNITS_UC_HIT_POINTS) > 0 {
         return;
@@ -364,7 +364,7 @@ pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if s.s(EE_UNITS_UC_INSTANT_BUILD) == 0 && left > 0 {
         return;
     }
-    s.b(EE_UNITS_UC_SET_PRODUCTION_TIME, 0);
+    s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
     let node = s.s(EE_UNITS_UCP_RESEARCH_NODE) as u64;
     if node != 0 && s.a(EE_UNITS_UCP_NODE_MAKES_UNIT, node) == 0 {
         let technology = s.s(EE_UNITS_UCP_CURRENT_RESEARCH);
@@ -377,7 +377,7 @@ pub fn update_citizen<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             research = false;
         }
         s.s(EE_UNITS_UC_PLAY_NO_EFFECT);
-        s.b(EE_UNITS_UC_SET_PRODUCTION_TIME, 0);
+        s.h.edit_unit(s.unit, UnitEdit::ProductionTime(0));
         if research {
             s.b(EE_UNITS_UCP_RESEARCH, technology);
         }

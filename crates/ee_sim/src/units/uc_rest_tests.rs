@@ -55,7 +55,7 @@ fn a_new_helicopter_priest_takes_its_height() {
     helicopter_priest_created(&mut h, 1, 2);
     assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
     assert!(h.at(EE_UNITS_UC_R_HEIGHT_AT) < h.at(EE_UNITS_UC_R_SET_TRANSFORMATION));
-    assert_eq!(h.floats_of(EE_UNITS_UC_R_SET_HEIGHT)[0][0], 4.5);
+    assert!(h.edited(2, UnitEdit::Height(4.5)));
 }
 
 #[test]

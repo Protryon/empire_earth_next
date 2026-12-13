@@ -61,7 +61,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
 fn a_new_ship_sits_at_sea_level() {
     let mut h = Mock::default();
     naval_created(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.at(EE_UNITS_UC_SET_HEAL_SEARCH_TIMER));
+    assert!(h.at(EE_UNITS_UC_LOCATION_MATRIX) < h.edit_at(UnitEdit::HealDelayFrom(1)));
     assert!(h.at(EE_UNITS_UCG_SET_TRANSFORMATION) > h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
 }
 

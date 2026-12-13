@@ -45,8 +45,6 @@ pub const EE_UNITS_UCS_RIPPLE_DETAILED: i32 = 1211;
 pub const EE_UNITS_UCS_COMPLEX_CAST: i32 = 1212;
 /// `unit->mFlightTime`
 pub const EE_UNITS_UCS_FLIGHT_TIME: i32 = 1213;
-/// complex unit `a`'s `SetIsTinted(b != 0)`
-pub const EE_UNITS_UCS_SET_TINTED: i32 = 1214;
 /// complex unit `a`'s `SetColor(the SAS explosive's blink colour)`
 pub const EE_UNITS_UCS_SET_BLINK_COLOR: i32 = 1215;
 /// `class->ProjectileUpdate(unit)`
@@ -239,10 +237,10 @@ pub fn bomb_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             if target != 0 {
                 let time = (s.s(EE_UNITS_UCS_FLIGHT_TIME) as u32) % 1000;
                 if time > 500 {
-                    s.ab(EE_UNITS_UCS_SET_TINTED, target, 1);
+                    s.h.edit_unit(target, UnitEdit::Tinted(true));
                     s.a(EE_UNITS_UCS_SET_BLINK_COLOR, target);
                 } else {
-                    s.ab(EE_UNITS_UCS_SET_TINTED, target, 0);
+                    s.h.edit_unit(target, UnitEdit::Tinted(false));
                 }
             }
         }

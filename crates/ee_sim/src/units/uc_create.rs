@@ -119,8 +119,6 @@ pub const EE_UNITS_UC_CREATION_EFFECT: i32 = 349;
 pub const EE_UNITS_UC_CREATION_EFFECT_ON: i32 = 350;
 /// `gWorld.GetEffectManager()->CreateUnitEffect(unit a, class->mCreationEffect, NULL, false, 0, 0)`
 pub const EE_UNITS_UC_WORLD_CREATION_EFFECT_ON: i32 = 351;
-/// complex unit `a`'s `SetLauncherClass(class)`
-pub const EE_UNITS_UC_SET_LAUNCHER: i32 = 352;
 /// `EEUGRust::NewAttackUnit(complex unit a, unit b, false, false)`
 pub const EE_UNITS_UC_NEW_ATTACK_UNIT: i32 = 353;
 /// `f[0] = unit->mVelocity`
@@ -129,8 +127,6 @@ pub const EE_UNITS_UC_VELOCITY_FIELD: i32 = 354;
 pub const EE_UNITS_UC_GET_VELOCITY: i32 = 355;
 /// complex unit `a`'s `SetVelocity(f[0])`
 pub const EE_UNITS_UC_SET_VELOCITY_OF: i32 = 356;
-/// complex unit `a`'s `SetHeight(f[0])`
-pub const EE_UNITS_UC_SET_HEIGHT_OF: i32 = 357;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
 /// `unit->GetModel()->mTagPoints[unit->mAnimation]`
@@ -187,12 +183,8 @@ pub const EE_UNITS_UC_DEATH_EFFECT_ON: i32 = 387;
 pub const EE_UNITS_UC_DEATH_SOUND: i32 = 388;
 /// `gSoundManager->Play(sound a->mSampleID, f[0], f[1], f[2], sound a->mLooping, NULL)`
 pub const EE_UNITS_UC_PLAY_SOUND: i32 = 389;
-/// `unit->SetCurrentPhysicsAction(b)`
-pub const EE_UNITS_UC_SET_PHYSICS_ACTION: i32 = 390;
 /// `unit->mUnitClass->mIsWall`
 pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
-/// `unit->SetIsCommandable(false)`
-pub const EE_UNITS_UC_NOT_COMMANDABLE: i32 = 392;
 /// `unit->mPlayer->mComputerPlayer`
 pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
 /// `EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), false, true, false, 0.0f, false, false)`
@@ -213,16 +205,8 @@ pub const EE_UNITS_UC_TILE_HEIGHT: i32 = 400;
 pub const EE_UNITS_UC_WORLD_FLOAT: i32 = 401;
 /// `EEUpdateUnitTile(the transformation at a, unit, the tile scratch)`
 pub const EE_UNITS_UC_UPDATE_UNIT_TILE: i32 = 402;
-/// `unit->SetHealSearchTimer(class->mHealDelay)`
-pub const EE_UNITS_UC_SET_HEAL_SEARCH_TIMER: i32 = 403;
 /// `unit->SetHitPoints(unit->mStats->mMaxHitPoints)`
 pub const EE_UNITS_UC_SET_FULL_HIT_POINTS: i32 = 404;
-/// `unit->SetLastHitPoints(unit->mStats->mMaxHitPoints)`
-pub const EE_UNITS_UC_SET_FULL_LAST_HIT_POINTS: i32 = 405;
-/// `unit->SetAmmunition(class->mAmmunition)`
-pub const EE_UNITS_UC_SET_AMMUNITION: i32 = 406;
-/// `unit->SetBehavior(class->mBehavior)`
-pub const EE_UNITS_UC_SET_BEHAVIOR: i32 = 407;
 /// `class->ActionChanged(unit)`
 pub const EE_UNITS_UC_CLASS_ACTION_CHANGED: i32 = 408;
 
@@ -725,7 +709,7 @@ fn arm_shot<H: UcHost + ?Sized>(
         s.a(op, shot);
     }
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
-    s.a(EE_UNITS_UC_SET_LAUNCHER, complex);
+    s.h.edit_unit(complex, UnitEdit::Launcher(s.class));
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
     s.a(EE_UNITS_UC_SET_OWNER, complex);
     let goal = if target != 0 {
@@ -744,7 +728,7 @@ fn arm_shot<H: UcHost + ?Sized>(
     let unit = s.unit;
     s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
-    s.with_float(EE_UNITS_UC_SET_HEIGHT_OF, complex, here[2]);
+    s.h.edit_unit(complex, UnitEdit::Height(here[2]));
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
     let mut p = location;
     s.point(EE_UNITS_UC_LAUNCH_PROJECTILE, shot_class, complex as i64, 0, &mut p);
@@ -913,11 +897,11 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             s.f(EE_UNITS_UC_PLAY_SOUND, sound, 0, 0, &mut f);
         }
     }
-    s.b(EE_UNITS_UC_SET_PHYSICS_ACTION, 2);
+    s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));
     if s.s(EE_UNITS_UC_UNIT_IS_WALL) == 0 {
         s.b(EE_UNITS_UC_SET_ANIMATION, 4);
     }
-    s.s(EE_UNITS_UC_NOT_COMMANDABLE);
+    s.h.edit_unit(s.unit, UnitEdit::DisableCommands);
     s.s(EE_UNITS_UC_DROP_PATH);
 }
 
@@ -943,7 +927,7 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     if s.s(EE_UNITS_UC_GOAL_STATE_SELF) == 0 {
-        s.b(EE_UNITS_UC_SET_PHYSICS_ACTION, 0);
+        s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(0));
         s.s(EE_UNITS_UC_DROP_PATH);
         let x = s.s(EE_UNITS_UC_PRODUCER_TILE_X) as i32 as f32 + 0.5;
         let y = s.s(EE_UNITS_UC_PRODUCER_TILE_Y) as i32 as f32 + 0.5;
@@ -980,12 +964,11 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
 pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    s.s(EE_UNITS_UC_SET_HEAL_SEARCH_TIMER);
+    s.h.edit_unit(s.unit, UnitEdit::HealDelayFrom(s.class));
     s.s(EE_UNITS_UC_SET_FULL_HIT_POINTS);
-    s.s(EE_UNITS_UC_SET_FULL_LAST_HIT_POINTS);
+    s.h.edit_unit(s.unit, UnitEdit::RememberMaxHitPoints);
     s.a(EE_UNITS_UC_STOP, unit);
-    s.s(EE_UNITS_UC_SET_AMMUNITION);
-    s.s(EE_UNITS_UC_SET_BEHAVIOR);
+    s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));
     s.ab(EE_UNITS_UC_START_ACTION, unit, ACTION_IDLE);
     s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
 }
