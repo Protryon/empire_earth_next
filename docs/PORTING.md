@@ -288,6 +288,13 @@ The **full check** before a `main` merge runs all of them.
 | UI tours (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS` |
 | WON LAN pictures (WON rounds) | `python -I tools/lan_capture_compare.py A B` with the baseline and candidate `lan_game.py --out` directories | Inspect any reported lobby differences. Only the blinking caret and the slot digit in the game name should vary. |
 
+The editor gate uses the simulation staged by `tools/build_game.py` in `build/game/`. The expected digest follows
+the current editor model. It retains the modeled controls and drops the old toolkit controls. The map list includes
+Age of AI after the 12 script maps. The player rows gained an engine selector, so the script addresses player 2's
+food cap by its current ID and uses distinct logical IDs for hints and history. Only trigger report line endings
+and the negative NaN spelling on the hidden effect label are normalized in the comparison. Review the raw
+`build/sim_editor/out.txt` before updating the reference.
+
 **Known flakes:** rerun alone once before calling one a failure.
 - `gates.sh`: the tour's read-back time-out or blank capture.
 - Under load, rerun the async WON replay with `cargo test -p ee_won_net --test golden_asyncop` or the Network

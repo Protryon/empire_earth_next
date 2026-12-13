@@ -1,5 +1,5 @@
 # The scripted scenario editor gate's script (tools/sim_editor.py; EE-SIM.exe --editor-script; the commands:
-# src/Empire Earth/Empire Earth/EESimEditor.cpp). Terrains are dbterrain ids, unit types dbobjects rows, technologies
+# crates/ee_game/src/sim_driver/sed_steps.rs). Terrains are dbterrain ids, unit types dbobjects rows, technologies
 # dbtechtree mIDs; players 1 (the human) and 2 (a computer). A 40 x 40 blank map is a diamond in an 80 x 80 square:
 # its tiles lie around (40, 40).
 tab 0
