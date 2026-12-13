@@ -53,14 +53,6 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             crate::units::uck_kinds::game::ee_units_uck_call(EE_UNITS_UCK_DO_UPDATE_EFFECTS, class, unit, 0, 0, 0, 0.0);
             0
         }
-        EE_UNITS_UPD_RELOAD_TIMER => {
-            ucp(EE_UNITS_UCP_DO_RELOAD_TIMER, null_mut(), unit, 0, 0);
-            0
-        }
-        EE_UNITS_UPD_TARGET_SEARCH_TIMER => {
-            ucp(EE_UNITS_UCP_DO_TARGET_SEARCH_TIMER, null_mut(), unit, 0, 0);
-            0
-        }
         EE_UNITS_UPD_HEAL_SEARCH_TIMER => {
             ucp(EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER, null_mut(), unit, 0, 0);
             0

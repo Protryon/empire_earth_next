@@ -214,8 +214,6 @@ pub const EE_UNITS_UCP_DO_CONVERT_TARGET: i32 = 4;
 pub const EE_UNITS_UCP_DO_CAN_CONVERT: i32 = 5;
 pub const EE_UNITS_UCP_DO_SHOW_CONVERSION: i32 = 6;
 pub const EE_UNITS_UCP_DO_HIDE_CONVERSION: i32 = 7;
-pub const EE_UNITS_UCP_DO_RELOAD_TIMER: i32 = 8;
-pub const EE_UNITS_UCP_DO_TARGET_SEARCH_TIMER: i32 = 9;
 pub const EE_UNITS_UCP_DO_HEAL_SEARCH_TIMER: i32 = 10;
 pub const EE_UNITS_UCP_DO_ROTTING_TIME: i32 = 11;
 pub const EE_UNITS_UCP_DO_RESOURCES_ROTTING: i32 = 12;
@@ -554,8 +552,7 @@ pub fn hide_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// the store mirror and the USTM digest belong to that same World.
 #[derive(Clone, Copy)]
 pub(super) enum TimerStep {
-    Reload(i32),
-    TargetSearch(i32),
+    Combat(i32),
     HealSearch(f32),
     Rotting(i32),
     ResourcesRotting(i32),
@@ -568,31 +565,33 @@ impl TimerStep {
         let unit = w.units().get(key)?;
         let id = unit.rts.mUnitID;
         match self {
-            Self::Reload(tick) | Self::TargetSearch(tick) => {
-                let reload = matches!(self, Self::Reload(_));
-                let (which, kind, before) = if reload {
-                    (step::EE_UNITS_STEP_RELOAD, STEP_KIND_RELOAD, unit.complex.mReloadTimer)
-                } else {
-                    (step::EE_UNITS_STEP_TARGET_SEARCH, STEP_KIND_TARGET_SEARCH, unit.complex.mTargetSearchTimer)
-                };
-                let written = w.with_unit_store_ctx(|s, d| {
-                    step::step_countdown(s, &mut d.reads, id, handle, which, i64::from(before), i64::from(tick))
-                });
-                if let Some(time) = written {
-                    let c = &mut w.units_mut().get_mut(key)?.complex;
-                    if reload {
-                        c.mReloadTimer = time as i32;
-                    } else {
-                        c.mTargetSearchTimer = time as i32;
+            Self::Combat(tick) => {
+                // Both timers use the same physics tick. Resolve the unit once, then preserve
+                // the individual store checks, conditional writes and USTM records in order.
+                let timers = [
+                    (step::EE_UNITS_STEP_RELOAD, STEP_KIND_RELOAD, unit.complex.mReloadTimer),
+                    (step::EE_UNITS_STEP_TARGET_SEARCH, STEP_KIND_TARGET_SEARCH, unit.complex.mTargetSearchTimer),
+                ];
+                for (which, kind, before) in timers {
+                    let written = w.with_unit_store_ctx(|s, d| {
+                        step::step_countdown(s, &mut d.reads, id, handle, which, i64::from(before), i64::from(tick))
+                    });
+                    if let Some(time) = written {
+                        let c = &mut w.units_mut().get_mut(key)?.complex;
+                        if which == step::EE_UNITS_STEP_RELOAD {
+                            c.mReloadTimer = time as i32;
+                        } else {
+                            c.mTargetSearchTimer = time as i32;
+                        }
                     }
-                }
-                if capture {
-                    let after = written.map_or(before, |n| n as i32);
-                    w.unit_diagnostics.notes.step(
-                        kind,
-                        id,
-                        &[before as u32, tick as u32, u32::from(written.is_some()), after as u32],
-                    );
+                    if capture {
+                        let after = written.map_or(before, |n| n as i32);
+                        w.unit_diagnostics.notes.step(
+                            kind,
+                            id,
+                            &[before as u32, tick as u32, u32::from(written.is_some()), after as u32],
+                        );
+                    }
                 }
             }
             Self::HealSearch(tick) => {
@@ -683,14 +682,9 @@ pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u
             let tick = S { h, class: 0, unit }.float(EE_UNITS_UCP_TICK_TIME, 0, 0);
             return TimerStep::HealSearch(tick).apply(unit);
         }
-        EE_UNITS_UCP_DO_RELOAD_TIMER
-        | EE_UNITS_UCP_DO_TARGET_SEARCH_TIMER
-        | EE_UNITS_UCP_DO_ROTTING_TIME
-        | EE_UNITS_UCP_DO_RESOURCES_ROTTING => {
+        EE_UNITS_UCP_DO_ROTTING_TIME | EE_UNITS_UCP_DO_RESOURCES_ROTTING => {
             let tick = S { h, class: 0, unit }.s(EE_UNITS_UC_TICK_MS) as i32;
             let step = match what {
-                EE_UNITS_UCP_DO_RELOAD_TIMER => TimerStep::Reload(tick),
-                EE_UNITS_UCP_DO_TARGET_SEARCH_TIMER => TimerStep::TargetSearch(tick),
                 EE_UNITS_UCP_DO_ROTTING_TIME => TimerStep::Rotting(tick),
                 _ => TimerStep::ResourcesRotting(tick),
             };
@@ -745,6 +739,13 @@ pub mod game {
     /// `class` NULL or a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
     pub fn ee_units_ucp_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64) -> i64 {
         run(&mut GameP::default(), what, class as usize as u64, unit as usize as u64, a, b)
+    }
+
+    /// The clock is sampled before the mutable borrow. No host statement can
+    /// intervene between a unit's reload and target-search countdowns.
+    pub(crate) fn combat_timers(unit: u64) {
+        let tick = S { h: &mut GameP::default(), class: 0, unit }.s(EE_UNITS_UC_TICK_MS) as i32;
+        TimerStep::Combat(tick).apply(unit);
     }
 
     /// The shield status belongs to this query. Cyber units skip the shield check.

@@ -210,6 +210,10 @@ pub struct EeUnitsUpdateHost<'a> {
 
 /// The calls as a trait (the FFI table; the tests' mock).
 pub trait UpdateHost {
+    fn combat_timers(&mut self) {
+        self.act(EE_UNITS_UPD_RELOAD_TIMER, 0, 0);
+        self.act(EE_UNITS_UPD_TARGET_SEARCH_TIMER, 0, 0);
+    }
     fn read(&mut self, code: i32) -> i64;
     fn act(&mut self, code: i32, a: i64, b: i64) -> i64;
 }
@@ -331,8 +335,7 @@ impl UpdateReads<'_> {
     }
     /// the reload, target search and camouflage timers
     fn timers(&mut self) {
-        self.act(EE_UNITS_UPD_RELOAD_TIMER);
-        self.act(EE_UNITS_UPD_TARGET_SEARCH_TIMER);
+        self.host.combat_timers();
         self.act(EE_UNITS_UPD_CAMOUFLAGE_TIMER);
     }
     /// the animation (its result) and the sound

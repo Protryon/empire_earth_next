@@ -134,6 +134,10 @@ fn i(v: i32) -> i32 {
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
+        UcTypedOp::CombatTimers { unit, .. } => {
+            crate::units::ucp_people::game::combat_timers(unit);
+            0
+        }
         UcTypedOp::TickStart { unit, out } => {
             *out = crate::units::rec::with_unit(unit, UnitTick::read);
             0

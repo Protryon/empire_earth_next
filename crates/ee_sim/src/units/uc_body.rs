@@ -199,6 +199,10 @@ impl UnitTick {
 
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
+    CombatTimers {
+        class: u64,
+        unit: u64,
+    },
     TickStart {
         unit: u64,
         out: &'a mut Option<UnitTick>,
@@ -632,6 +636,12 @@ pub trait UcHost {
     /// Typed statement carrying a Rust struct or matrix directly (default forwards to `uc` for test mocks).
     fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
         match op {
+            UcTypedOp::CombatTimers { class, unit } => {
+                for op in [EE_UNITS_UC_UPDATE_RELOAD_TIMER, EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER] {
+                    self.uc(op, class, unit, 0, 0, 0, &mut [0.0; 4]);
+                }
+                0
+            }
             // Hosts without arena access supply individual fields instead.
             UcTypedOp::TickStart { .. } | UcTypedOp::AnimationInput { .. } => 0,
             UcTypedOp::SetPhysical { class, unit, target, .. } => self.uc(
@@ -895,8 +905,7 @@ pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         b.s(EE_UNITS_UC_PHYSICS_STEP);
     }
     b.s(EE_UNITS_UC_UPDATE_EFFECTS);
-    b.s(EE_UNITS_UC_UPDATE_RELOAD_TIMER);
-    b.s(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER);
+    b.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
     let result = crate::units::uc_anim::animate(b.h, class, unit);
     refresh_sound(b.h, class, unit);
     match b.s(EE_UNITS_UC_COMMAND_TYPE) {
