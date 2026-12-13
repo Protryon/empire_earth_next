@@ -177,6 +177,15 @@ impl UpdateHost for ViewUpdateHost<'_> {
         let c = self.host.ctx.get();
         (self.host.read)(&c, code)
     }
+    #[cfg(not(test))]
+    fn combat_timers(&mut self) {
+        // USST records the host operations independently of the USTM leaf digest.
+        // Preserve both even when the live timer needs no write.
+        crate::units::notes::update(EE_UNITS_UPD_RELOAD_TIMER, 0, 0);
+        crate::units::notes::update(EE_UNITS_UPD_TARGET_SEARCH_TIMER, 0, 0);
+        crate::units::ucp_people::game::combat_timers(self.unit);
+    }
+
     fn act(&mut self, code: i32, a: i64, b: i64) -> i64 {
         #[cfg(not(test))]
         if code == crate::units::update::EE_UNITS_UPD_PHYSICS_STEP {

@@ -150,6 +150,7 @@ fn an_armed_building_ticks_and_rots() {
     assert!(h.has(EE_UNITS_UC_PHYSICS_STEP));
     assert!(h.has(EE_UNITS_UCB_UPDATE_TURRETS));
     assert!(h.has(EE_UNITS_UC_UPDATE_ROTTING));
+    assert_eq!(h.at(EE_UNITS_UC_UPDATE_RELOAD_TIMER) + 1, h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER));
     assert!(h.at(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER) < h.at(EE_UNITS_UC_COMMAND_KIND));
 }
 

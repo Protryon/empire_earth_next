@@ -181,9 +181,8 @@ fn the_timers_step_and_note_while_capturing() {
     unit.unit.mResourceAmount = 3;
     let (id, handle) = w.units_mut().insert(unit, false);
     let mut expected = crate::units::notes::Notes::default();
-    TimerStep::Reload(100).apply_in(&mut w, handle, true).unwrap();
+    TimerStep::Combat(100).apply_in(&mut w, handle, true).unwrap();
     expected.step(1, 42, &[250, 100, 1, 150]);
-    TimerStep::TargetSearch(100).apply_in(&mut w, handle, true).unwrap();
     expected.step(2, 42, &[0, 100, 0, 0]);
     assert_eq!(TimerStep::Rotting(100).apply_in(&mut w, handle, true), Some(150));
     expected.step(5, 42, &[250, 100, 150]);
@@ -217,10 +216,37 @@ fn timers_respect_the_store_and_skip_notes_when_inactive() {
             ..Default::default()
         })
     });
-    TimerStep::Reload(50).apply_in(&mut w, handle, false).unwrap();
+    TimerStep::Combat(50).apply_in(&mut w, handle, false).unwrap();
     assert_eq!(w.units().get(id).unwrap().complex.mReloadTimer, 250);
     assert_eq!(w.unit_diagnostics.reads.mismatches, 1);
     assert_eq!(w.unit_diagnostics.reads.unrecorded, 0);
     assert_eq!(w.unit_diagnostics.notes.commit(7), crate::units::notes::Notes::default().commit(7));
-    assert_eq!(TimerStep::Reload(50).apply_in(&mut w, 0, true), None);
+    assert_eq!(TimerStep::Combat(50).apply_in(&mut w, 0, true), None);
+}
+
+#[test]
+fn combat_timers_count_down_independent_recorded_values_and_capture_in_order() {
+    let mut w = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 21;
+    unit.complex.mReloadTimer = 500;
+    unit.complex.mTargetSearchTimer = 0;
+    let (id, handle) = w.units_mut().insert(unit, false);
+    w.with_unit_store_ctx(|store, _| {
+        store.insert(crate::units::store::EeUnitRecord {
+            id: 21,
+            object: handle,
+            reload_timer: 25,
+            target_search_timer: 180,
+            ..Default::default()
+        })
+    });
+    TimerStep::Combat(50).apply_in(&mut w, handle, true).unwrap();
+    let unit = w.units().get(id).unwrap();
+    assert_eq!((unit.complex.mReloadTimer, unit.complex.mTargetSearchTimer), (0, 130));
+    assert_eq!(w.unit_diagnostics.reads.mismatches, 2);
+    let mut expected = crate::units::notes::Notes::default();
+    expected.step(1, 21, &[500, 50, 1, 0]);
+    expected.step(2, 21, &[0, 50, 1, 130]);
+    assert_eq!(w.unit_diagnostics.notes.commit(7), expected.commit(7));
 }

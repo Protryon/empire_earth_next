@@ -618,8 +618,7 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     s.s(EE_UNITS_UC_UPDATE_ORBITALS);
     s.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
-    s.s(EE_UNITS_UC_UPDATE_RELOAD_TIMER);
-    s.s(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER);
+    s.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
     let attack = crate::units::uc_anim::animate(s.h, class, unit);
     crate::units::uc_body::refresh_sound(s.h, class, unit);
     let command = s.s(EE_UNITS_UC_COMMAND_KIND);
@@ -645,8 +644,7 @@ pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         s.s(EE_UNITS_UC_UPDATE_ORBITALS);
     }
     s.s(EE_UNITS_UC_UPDATE_EFFECTS);
-    s.s(EE_UNITS_UC_UPDATE_RELOAD_TIMER);
-    s.s(EE_UNITS_UC_UPDATE_TARGET_SEARCH_TIMER);
+    s.h.uc_typed(UcTypedOp::CombatTimers { class, unit });
     s.s(EE_UNITS_UC_UPDATE_CAMOUFLAGE_TIMER);
     let attack = crate::units::uc_anim::animate(s.h, class, unit);
     crate::units::uc_body::refresh_sound(s.h, class, unit);
