@@ -34,7 +34,7 @@ use std::collections::HashMap;
 pub struct World {
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
-    pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns;
+    pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
     upgrades: HashMap<u64, Box<UnitClassUpgrade>>,
