@@ -212,9 +212,17 @@ fn sew_paint_quick_save_tech_fill_and_dimensions() {
     h.calls.clear();
     let mut i = [2, 0, 0, 0, 0, 0, 0, 0];
     sew(&mut h, EE_SCREENS_SEW_OP_MAP_DIMENSIONS, 0, &mut i, &mut f);
-    assert_eq!(h.calls[1], (EE_SCREENS_SEAX_OPTIONS_NEW, 0, 0, [2, 0, 0, 0, 0]));
+    assert_eq!(
+        h.calls,
+        [
+            (EE_SCREENS_SEAX_OPTIONS_NEW, 0, 0, [2, 0, 0, 0, 0]),
+            (EE_SCREENS_SEAX_OPTIONS_DIMENSIONS, 66, 0, [0; 5]),
+            (EE_SCREENS_SEAX_LONG_GET, 0, 0, [0; 5]),
+            (EE_SCREENS_SEAX_LONG_GET, 0, 0, [1, 0, 0, 0, 0]),
+            (EE_SCREENS_SEAX_OPTIONS_DELETE, 66, 0, [0; 5]),
+        ]
+    );
     assert_eq!(&i[..2], &[160, 160]);
-    assert_eq!(*h.ops().last().unwrap(), EE_SCREENS_SEAX_OPTIONS_DELETE);
     assert_eq!(sew(&mut h, EE_SCREENS_SEW_OP_POST, 0, &mut i, &mut f), None);
 }
 
