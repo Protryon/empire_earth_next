@@ -42,6 +42,19 @@ pub(crate) fn people_view(
     f: &mut [f32; 4],
 ) -> Option<i64> {
     let _ = c;
+    // Decode plain unit writes before entering the World. Other operations may call the host.
+    let edit = match op {
+        EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT => Some(UnitEdit::ClearResourceAmount),
+        EE_UNITS_UCP_SET_WORK_TIMER => Some(UnitEdit::WorkTimer(b as i32)),
+        EE_UNITS_UCP_KEEP_HANDLE => Some(UnitEdit::ConversionEffect(scratch.conversion.mValue)),
+        EE_UNITS_UCP_CLOAKED_HANDLE => Some(UnitEdit::Cloaked(scratch.conversion.mValue)),
+        EE_UNITS_UCP_GROW_HANDLE => Some(UnitEdit::GrowTime(scratch.conversion.mValue)),
+        EE_UNITS_UCP_CLEAR_GROW_TIME => Some(UnitEdit::GrowTime(0)),
+        _ => None,
+    };
+    if let Some(edit) = edit {
+        return crate::units::uc_body::apply_unit_edit(x.unit, edit).map(|()| 0);
+    }
     let (u, o) = (|| x.u(), || x.o());
     Some(match op {
         // `theUnit->mGoalQueues[0].mGoals.size()` and its goal b's kind (an `unsigned char`)
@@ -53,14 +66,6 @@ pub(crate) fn people_view(
                 let goal = goals[b as usize];
                 i64::from(crate::units::goal_obj::goal_kind_at(goal as usize))
             }
-        }
-        EE_UNITS_UCP_CLEAR_RESOURCE_AMOUNT => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::ClearResourceAmount)?;
-            0
-        }
-        EE_UNITS_UCP_SET_WORK_TIMER => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::WorkTimer(b as i32))?;
-            0
         }
         EE_UNITS_UCP_WORK_TIMER_INT => i64::from(u()?.complex_fields().mWorkTimer as i32),
         // the tech node a's record's `mMakesUnit`, `mKind`
@@ -107,18 +112,6 @@ pub(crate) fn people_view(
             i64::from(created.result)
         }
         EE_UNITS_UCP_HANDLE_DIFFERS => i64::from(u()?.conversion_effect() != scratch.conversion.mValue),
-        EE_UNITS_UCP_KEEP_HANDLE => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::ConversionEffect(scratch.conversion.mValue))?;
-            0
-        }
-        EE_UNITS_UCP_CLOAKED_HANDLE => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::Cloaked(scratch.conversion.mValue))?;
-            0
-        }
-        EE_UNITS_UCP_GROW_HANDLE => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::GrowTime(scratch.conversion.mValue))?;
-            0
-        }
         EE_UNITS_UCP_NO_CONVERSION_EFFECT => i64::from(u()?.conversion_effect() == 0xffff_ffff),
         EE_UNITS_UCP_SAME_PLAYER => i64::from(player_of(&o()?) == player_of(&u()?)),
         // `gPhysics->mGameTime - mConversionStartTime < (unsigned long)theClass->mMinConversionTime`
@@ -150,10 +143,6 @@ pub(crate) fn people_view(
         EE_UNITS_UCP_UNITS_AT => scratch.nearby[b as usize] as i64,
         EE_UNITS_UCP_HAS_CLOAKED_EFFECT => i64::from(u()?.complex_fields().mCloaked as i32 > 0),
         EE_UNITS_UCP_HAS_GROW_EFFECT => i64::from(u()?.complex_fields().mGrowTime > 0),
-        EE_UNITS_UCP_CLEAR_GROW_TIME => {
-            crate::units::uc_body::apply_unit_edit(x.unit, UnitEdit::GrowTime(0))?;
-            0
-        }
         EE_UNITS_UCP_CAPTURE_ACTIVE => i64::from(crate::app::capture::ee_app_capture_active()),
         EE_UNITS_UCP_TIMER => timer(&u()?, b, f)?,
         EE_UNITS_UCP_SET_TIMER => {

@@ -232,6 +232,18 @@ fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit
 /// The class host's own statements.
 fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (unit, a) = (x.unit, x.a);
+    // Decode plain unit writes before entering the World. Other operations may call the host.
+    let edit = match op {
+        EE_UNITS_UC_SET_HEAL_HANDLE => Some(UnitEdit::HealEffect(b as u32)),
+        EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER => Some(UnitEdit::CamouflageTimer(b as u32)),
+        EE_UNITS_UC_CLEAR_SPECIAL => Some(UnitEdit::ClearSpecial),
+        EE_UNITS_UC_SET_WAKE_TIMER => Some(UnitEdit::WakeTimer(b as i32)),
+        EE_UNITS_UC_SET_TURRET_ANGLE => Some(UnitEdit::TurretAngle(b as usize, f[0])),
+        _ => None,
+    };
+    if let Some(edit) = edit {
+        return crate::units::uc_body::apply_unit_edit(unit, edit).map(|()| 0);
+    }
     let t = x.t;
     let cls = || x.cls();
     let u = || x.u();
@@ -377,10 +389,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             })??
         }
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
-        EE_UNITS_UC_SET_HEAL_HANDLE => {
-            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::HealEffect(b as u32))?;
-            0
-        }
         // ProduceUnit's (a a class or a unit)
         EE_UNITS_UC_CLASS_UNIT_TYPE => long(oc()?.unit_type() as u32 as i32),
         EE_UNITS_UC_CLASS_POPULATION_COST => long(oc()?.unit_class().fields.mWeight),
@@ -438,10 +446,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(u()?.complex_fields().mCamouflageTimer),
-        EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER => {
-            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::CamouflageTimer(b as u32))?;
-            0
-        }
         EE_UNITS_UC_R_TERRAIN_OF | EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
         EE_UNITS_UC_CLASS_DOMAINS => i64::from(oc()?.unit_class().fields.mDomains),
         EE_UNITS_UC_TILE_SIZE => cls()?.tile_size(),
@@ -497,10 +501,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             f[0] = u()?.stats()?.scale();
             0
         }
-        EE_UNITS_UC_CLEAR_SPECIAL => {
-            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::ClearSpecial)?;
-            0
-        }
         EE_UNITS_UC_TURRET_ANGLE => {
             f[0] = u()?.complex_fields().mTurretAngles[b as usize];
             0
@@ -535,10 +535,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
         }
         EE_UNITS_UC_TRAIL_TIMER => long(u()?.complex_fields().mTrailEffectTimer),
         EE_UNITS_UC_WAKE_TIMER => long(u()?.complex_fields().mWakeTimer),
-        EE_UNITS_UC_SET_WAKE_TIMER => {
-            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::WakeTimer(b as i32))?;
-            0
-        }
         EE_UNITS_UC_HEALING_POINTS => long(u()?.stats()?.upgrade().fields.mHealingPoints),
         EE_UNITS_UC_CARGO_COUNT => u()?.cargo_len() as u32 as i64,
         EE_UNITS_UC_WORLD_IN_CINEMATIC => i64::from(world()?.in_cinematic()),
@@ -584,10 +580,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
             let index = db_i32(unit, core::mem::offset_of!(DbUnitClass, mBehavior))? as usize;
             let id = crate::world::unit_fields::behavior_id_from_index(index);
             with_links_mut(&cls()?, |l| l.mBehavior = id);
-            0
-        }
-        EE_UNITS_UC_SET_TURRET_ANGLE => {
-            crate::units::uc_body::apply_unit_edit(unit, UnitEdit::TurretAngle(b as usize, f[0]))?;
             0
         }
         EE_UNITS_UC_RIPPLE_TIME1 | EE_UNITS_UC_RIPPLE_TIME2 => {
