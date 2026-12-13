@@ -377,22 +377,26 @@ pub fn trigger_view(action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>
     if action == 0 {
         return None;
     }
-    crate::world::game_hooks::with_world(|w| {
-        let (name, id) = w.scripts.by_action.get(&action)?;
-        let a = w.scripts.by_name.get(name)?.actions.get(id)?;
-        let t = a.triggers.get(index as usize)?;
-        let view = EeUnitsTrigger {
-            conditions: std::ptr::null(),
-            count: t.conditions.len() as u32,
-            all_of: u8::from(t.all_of),
-            any_of: u8::from(t.any_of),
-            true_id: i64::from(t.true_id),
-            false_id: i64::from(t.false_id),
-            true_action: t.true_action,
-            false_action: t.false_action,
-        };
-        Some((view, t.conditions.clone()))
-    })
+    crate::world::game_hooks::with_world(|w| trigger_in(&w.scripts, action, index))
+}
+
+/// Copy just one trigger. Evaluating its conditions can run arbitrary game code,
+/// so the next trigger must be looked up again after those callbacks.
+pub(super) fn trigger_in(scripts: &Scripts, action: u64, index: u32) -> Option<(EeUnitsTrigger, Vec<i64>)> {
+    let (name, id) = scripts.by_action.get(&action)?;
+    let a = scripts.by_name.get(name)?.actions.get(id)?;
+    let t = a.triggers.get(index as usize)?;
+    let view = EeUnitsTrigger {
+        conditions: std::ptr::null(),
+        count: t.conditions.len() as u32,
+        all_of: u8::from(t.all_of),
+        any_of: u8::from(t.any_of),
+        true_id: i64::from(t.true_id),
+        false_id: i64::from(t.false_id),
+        true_action: t.true_action,
+        false_action: t.false_action,
+    };
+    Some((view, t.conditions.clone()))
 }
 
 /// `EEUnitAction::DeleteScripts`: every script and its actions freed.
