@@ -219,7 +219,7 @@ pub mod game {
 
     /// Safe internal entry for `EE_UNITS_GHOST_M_DO_*` bodies on `ghost`.
     pub(crate) fn run_ghost_more(action: i32, ghost: u64, args: (u64, i64, i64)) -> i64 {
-        run(&mut Game, action, ghost, args.0, args.1, args.2)
+        run(&mut Game::default(), action, ghost, args.0, args.1, args.2)
     }
 
     /// `EEGhostUnit`'s body `what` (`EE_UNITS_GHOST_M_DO_*`) on `ghost`.
@@ -227,7 +227,7 @@ pub mod game {
     /// # Safety
     /// `ghost` is a live `EEGhostUnit`.
     pub fn ee_units_ghost_more(what: i32, ghost: u64, a: *mut c_void, b: i64, c: i64) -> i64 {
-        run(&mut Game, what, ghost, a as usize as u64, b, c)
+        run(&mut Game::default(), what, ghost, a as usize as u64, b, c)
     }
 }
 

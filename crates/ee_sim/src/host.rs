@@ -97,7 +97,7 @@ pub struct GameHost {
     /// (eu_more.rs's statements too: units round 14 merged `ee_units_eum_host` into it)
     pub ee_units_eu_host: fn(i32, u64) -> i64,
     pub ee_units_game_over_host: fn(i32, i64, i64) -> i64,
-    pub ee_units_ghost_host: fn(i32, u64, u64, i64, i64) -> i64,
+    pub ee_units_ghost_host: fn(u64, crate::units::ghost_body::GhostRequest<'_>) -> i64,
     #[cfg(not(test))]
     pub ee_units_group_host: fn(i32, u64, u64, i64, i64, Option<&mut EeUnitsGroupIo>) -> i64,
     /// The maps' and terrain meshes' questions (ee_game gamecpp unit_map.rs; `map` 0: the world's)

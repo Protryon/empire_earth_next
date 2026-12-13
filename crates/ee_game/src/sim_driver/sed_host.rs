@@ -133,7 +133,7 @@ pub(crate) const CONDITION_HOUR_INDEX: u32 = 173;
 
 /// cbindgen:ignore
 mod sys {
-    pub(crate) use ee_sim::units::ghost_body::game::ee_units_ghost_body;
+    pub(crate) use ee_sim::units::ghost_body::game::fill_ghost_square;
 }
 
 // the editor's Rust objects (ee_screens; their declarations with plain pointers)
@@ -495,7 +495,7 @@ fn direct(op: O, p: usize, a: &[i64; 6], f: &[f32; 4], s: Option<&[u8]>) -> Opti
         // the ghost crosses the answer as its id (`to_raw`, 0 past the end)
         O::GhostAt => ee_sim::app::ghosts::at(a[0] as usize).map_or(0, |g| g.to_raw() as i64),
         O::GhostFillSquare => {
-            sys::ee_units_ghost_body(GHOST_DO_FILL_SQUARE, (cpp as usize as u64, 0), None);
+            sys::fill_ghost_square(cpp as usize as u64);
             0
         }
         // the scenario manager's lists and texts (ee_sim scenario entry.rs)
@@ -699,9 +699,6 @@ fn scenario_text(op: O, p: usize, a: i64) -> Option<Vec<u8>> {
         _ => None,
     }
 }
-
-/// ee_sim ghost_body.rs' `EE_UNITS_GHOST_DO_FILL_SQUARE`.
-const GHOST_DO_FILL_SQUARE: i32 = 1;
 
 /// An operation with integer arguments.
 pub fn h(op: O, p: usize, a: &[i64]) -> i64 {
