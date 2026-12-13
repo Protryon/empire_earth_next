@@ -15,6 +15,7 @@ Keep tracking indirect access with `python3 -I tools/port/unsafe_census.py --rat
 | 16 at 9426f6bd0 | 47 | 35 | 3 | 9 | 1 | 27 | 1,651 |
 | 18 at 88feacf38 | 3 | 1 | 2 | 0 | 0 | 26 | 1,610 |
 | 19 at d92823f75 | 0 | 0 | 0 | 0 | 0 | 27 | 1,610 |
+| 20 at e48b1b92e | 0 | 0 | 0 | 0 | 0 | 1 | 1,610 |
 
 Counts use the checkpoint 19 scanner on each revision. It now follows local struct fields. The earlier scan missed the static combat capture array containing six mutexes. This increases the historical count by one declaration.
 
@@ -39,6 +40,20 @@ Worlds own the path manager, search state, unit IDs and clearing state. Tile wal
 Startup passes the AI session directly to callers. Combat capture belongs to the recording. The weak registrations and implicit production fallback world are gone. Legacy recording producers can still request the active stream through the game callback. This copies the recording handle independently of a state borrow. Mine depletion and waypoint insertion also avoid borrowing the same world twice.
 
 The production scan finds 20 write-once declarations for configuration, immutable tables and callback registration. The game still owns synchronized state. Calls through its registered functions can reach that state. The 1,610 indirect sites are a separate measure of remaining work to pass explicit world references.
+
+## Checkpoint 20
+
+AI, pathfinding, combat, unit, scenario, terrain and technology tests now own their fixtures or use a test world. The only mutable test declaration is the thread-local `TEST_WORLD` in `world/game_hooks.rs`. The absolute check in `python3 -I tools/port/test_sim_globals.py` rejects all other mutable or unclassified declarations. The ordinary game dependency graph excludes `test-world`. Explicitly enabling that feature, including via `--all-features`, brings in the fixture.
+
+Disabling the fixture at checkpoint 19 caused at least 262 library tests to fail before a second panic during cleanup aborted the run. Start with unit stores, technology and scenario tests when converting the remaining callers. Pass local owners to setup, operations and cleanup together. Keep the fixture visible in the census until the downstream game and renderer tests also work without it.
+
+The zero count applies to mutable global storage in the simulation crate. For example, individual AI sessions, recordings and path modifiers still use their own locks to communicate across threads.
+
+### Verification
+
+Linux passed 7,655 workspace tests with eight ignored, plus the four standalone tests without the fixture feature. Both release builds, strict Linux Clippy and Windows cross-Clippy in both configurations passed. The live tour, AI, LAN, editor, campaign reopen and all 70 UI milestones passed. Editor output matched 9,358 lines. The seed 2 simulation and effects recordings matched checkpoint 16 byte for byte. All 106 simulation and three effects reference digests matched, with four additional simulation digests lacking references.
+
+The renderer and GX tests now share one test-only GPU guard through device teardown. A previous native Linux job crashed during concurrent initialization. The cause remains unconfirmed. Three additional eight-thread runs of all 919 renderer tests passed locally.
 
 ## Standalone world access
 
