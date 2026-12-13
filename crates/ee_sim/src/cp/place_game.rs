@@ -745,7 +745,7 @@ impl PlayerHost for Game<'_> {
         self.q(EE_CP_PLAYER_UNIT_IS_BUILDING, unit, &[]) != 0
     }
     fn unit_research(&mut self, unit: u64) -> Vec<i32> {
-        unit_view(unit, |u| {
+        crate::cp::read_unit(unit, |_, u| {
             let mut out = vec![u.current_research() as i32];
             out.extend((0..u.build_queue_len()).map(|q| u.build_queue_technology(q).unwrap_or(0) as i32));
             out
@@ -765,17 +765,15 @@ impl PlayerHost for Game<'_> {
         self.q(EE_CP_PLAYER_IS_TRANSPORT, unit, &[]) != 0
     }
     fn cargo(&mut self, unit: u64) -> Vec<u64> {
-        unit_view(unit, |u| (0..u.cargo_len()).map(|i| u.cargo_handle(i)).collect()).unwrap_or_default()
+        crate::cp::read_unit(unit, |w, u| {
+            u.complex_fields().mCargo.iter().map(|&id| w.units().handle_of_opt(id)).collect()
+        })
+        .unwrap_or_default()
     }
 }
 
 fn world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
     crate::cp::cp_world_read(f)
-}
-
-fn unit_view<R>(unit: u64, f: impl FnOnce(crate::world::UnitView<'_>) -> R) -> Option<R> {
-    let id = crate::cp::unit_id_of(unit)?;
-    world_read(|t| crate::world::UnitView::of_id(t, id).map(f))
 }
 
 impl Game<'_> {

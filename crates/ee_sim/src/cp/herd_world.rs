@@ -125,22 +125,19 @@ fn stand_nodes(w: &crate::World, handle: u64, pos: crate::ids::TilePos, members:
 }
 
 /// Resolve all linked records through the same owner, including model and waypoints.
-fn unit_record(w: &crate::World, handle: u64, r: &mut super::herd::EeHerdUnit) {
-    let Some(id) = w.units().id_of_handle(handle) else { return };
-    let Some(unit) = w.units().get(id) else { return };
-    let Some(u) = crate::world::UnitView::from_world_id(w, id) else { return };
-    let c = &unit.complex;
-    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(unit.unit.mStats));
-    r.unit_id = unit.rts.mUnitID;
+fn unit_record(w: &crate::World, u: crate::world::UnitView<'_>, r: &mut super::herd::EeHerdUnit) {
+    let c = u.complex_fields();
+    let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats));
+    r.unit_id = u.id();
     r.handle = r.unit_id;
-    r.tile_x = unit.rts.mTileX;
-    r.tile_y = unit.rts.mTileY;
-    r.hit_points = unit.unit.mHitPoints;
+    r.tile_x = u.rts_fields().mTileX;
+    r.tile_y = u.rts_fields().mTileY;
+    r.hit_points = u.unit_fields().mHitPoints;
     r.growth = c.mGrowth;
     r.graze_time = c.mGrazeTime;
     r.grow_time = c.mGrowTime;
     r.command = u.command_type() as i32;
-    r.waypoints = unit.waypoints.as_deref().map_or(0, |list| list.len() as i64);
+    r.waypoints = u.waypoint_count() as i64;
     r.held = c.mHeldUnits.len() as i64;
     r.holder = w.units().handle_of_opt(c.mHolder);
     r.herd = u.herd_handle();
@@ -171,7 +168,7 @@ pub mod game {
 
     use super::super::herd::{self, EeHerdIo};
     use super::*;
-    use crate::world::{UnitView, WorldRead, WorldView};
+    use crate::world::{UnitView, WorldRead};
 
     /// `kUnitFamilyAnimal`, `kUnitFamilyFish`
     const FAMILY_ANIMAL: u32 = 0x11;
@@ -444,11 +441,7 @@ pub mod game {
                 return if a == 0 { 0 } else { crate::astar::objects::herd_fields_ptr(a) as usize as i64 };
             }
             EE_CP_HERD_GOALS => return crate::units::goals::queue_len(a, 0).unwrap_or(0) as i64,
-            EE_CP_HERD_FLAGS => {
-                let t = WorldRead::begin();
-                return WorldView::global(&t)
-                    .map_or(0, |w| i64::from(w.loading_saved_game()) | (i64::from(w.clearing()) << 1));
-            }
+            EE_CP_HERD_FLAGS => return crate::cp::transition_flags(),
             EE_CP_HERD_UNIT_BY_ID => return crate::world::game_hooks::world_complex(v[0] as u32) as i64,
             EE_CP_HERD_SAVE_FLAGS => {
                 let (major, minor) = (v[0] as u32, v[1] as u32);
@@ -511,7 +504,7 @@ pub mod game {
         use herd::*;
         Some(match op {
             EE_CP_HERD_UNIT => {
-                crate::cp::cp_world(|w| unit_record(w, a, &mut io.unit));
+                crate::cp::read_unit(a, |w, u| unit_record(w, u, &mut io.unit));
                 0
             }
             EE_CP_HERD_FORMATION => {
@@ -560,7 +553,7 @@ pub mod game {
                 0
             }
             EE_CP_HERD_UNITS_IN_RECT => {
-                units_in_rect(herd, io);
+                units_in_rect(io);
                 0
             }
             _ => return area_op(herd, op, io),
@@ -696,13 +689,12 @@ pub mod game {
 
     /// `EE_CP_HERD_UNITS_IN_RECT`: `EEGetUnitsInRectangle(rect, units, filter, false)` (not made unique) over the
     /// map's unit regions, each region's units from its last.
-    fn units_in_rect(herd: u64, io: &mut EeHerdIo) {
+    fn units_in_rect(io: &mut EeHerdIo) {
         let (bottom, left, right, top) = (io.v[0] as i32, io.v[1] as i32, io.v[2] as i32, io.v[3] as i32);
         let continent = io.v[4] as u16;
         let (huntable, moving) = (io.v[5] & 1 != 0, io.v[5] & 2 != 0);
-        let mut dims = EeHerdIo::default();
-        cpp(herd, herd::EE_CP_HERD_MAP_SIZE, 0, 0, &mut dims);
-        let (width, height) = (dims.v[0] as u32, dims.v[1] as u32);
+        // The rectangle filter needs only continent bounds, not the map's side length.
+        let (width, height) = crate::astar::world_view::cm().map_or((0, 0), |r| (r.width, r.height));
         let candidates = crate::cp::cp_world(|w| {
             let regions = w.map()?.unit_regions_ref()?;
             let (l, tp, r, b) = regions.rect(left, top, right, bottom);
@@ -725,13 +717,16 @@ pub mod game {
                             player_id: v.player_in(w).map_or(0, |p| p.id()),
                             hit_points: v.hit_points() as i32,
                         };
-                        out.push((u, x, y, f));
+                        // Keep continent queries outside this borrow (they may
+                        // enter the area store), but retain the movement count.
+                        let waypoints = if moving { v.waypoint_count() as i64 } else { 0 };
+                        out.push((u, x, y, f, waypoints));
                     }
                 }
             }
             Some(out)
         });
-        for (u, x, y, f) in candidates.unwrap_or_default() {
+        for (u, x, y, f, waypoints) in candidates.unwrap_or_default() {
             let unit_continent = || {
                 crate::astar::world_view::cm().map_or(0, |r| {
                     if (x as u32) < r.width && (y as u32) < r.height {
@@ -741,8 +736,7 @@ pub mod game {
                     }
                 })
             };
-            let waypoints = || with_unit(u, |_, u| u.waypoints.as_deref().map_or(0, |l| l.len() as i64)).unwrap_or(0);
-            if herd_filter(huntable, moving, continent, &f, unit_continent, waypoints) {
+            if herd_filter(huntable, moving, continent, &f, unit_continent, || waypoints) {
                 io.list.push([u as i64, 0, 0, 0]);
             }
         }
@@ -786,7 +780,7 @@ mod tests {
         assert_eq!(stand_nodes(&w, handle, pos, &[member]), None);
         w.units_mut().get_mut(id).unwrap().complex.mLastAttacker = Some(other);
         let mut info = crate::cp::herd::EeHerdUnit::default();
-        unit_record(&w, handle, &mut info);
+        unit_record(&w, crate::world::UnitView::from_world_handle(&w, handle).unwrap(), &mut info);
         assert_eq!((info.unit_id, info.attack, info.last_attacker), (41, 17, member));
     }
 
