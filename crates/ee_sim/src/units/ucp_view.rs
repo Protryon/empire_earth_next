@@ -4,7 +4,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::rec::with_unit_mut;
 use crate::units::uc_body::game::uc_host;
 use crate::units::uc_body::UnitEdit;
 use crate::units::uc_view::Ctx;
@@ -143,43 +142,9 @@ pub(crate) fn people_view(
         EE_UNITS_UCP_UNITS_AT => scratch.nearby[b as usize] as i64,
         EE_UNITS_UCP_HAS_CLOAKED_EFFECT => i64::from(u()?.complex_fields().mCloaked as i32 > 0),
         EE_UNITS_UCP_HAS_GROW_EFFECT => i64::from(u()?.complex_fields().mGrowTime > 0),
-        EE_UNITS_UCP_CAPTURE_ACTIVE => i64::from(crate::app::capture::ee_app_capture_active()),
-        EE_UNITS_UCP_TIMER => timer(&u()?, b, f)?,
-        EE_UNITS_UCP_SET_TIMER => {
-            set_timer(&u()?, b, c, f);
-            0
-        }
         EE_UNITS_UCP_CAN_CONVERT_READ => can_convert_read(x, b, f)?,
         _ => return None,
     })
-}
-
-/// The step timers by ucp_people.rs's index (0 reload, 1 target search, 2 rotting, 3 resource amount, 4 heal search
-/// into `f[0]`).
-fn timer(u: &UnitView<'_>, which: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let c = u.complex_fields();
-    Some(match which {
-        0 => c.mReloadTimer as i64,
-        1 => c.mTargetSearchTimer as i64,
-        2 => c.mRottingAwayTime as i64,
-        3 => u.resource_amount(),
-        4 => {
-            f[0] = c.mHealSearchTimer;
-            0
-        }
-        _ => 0,
-    })
-}
-
-fn set_timer(u: &UnitView<'_>, which: i64, value: i64, f: &[f32; 4]) {
-    with_unit_mut(u.handle(), |unit| match which {
-        0 => unit.complex.mReloadTimer = value as i32,
-        1 => unit.complex.mTargetSearchTimer = value as i32,
-        2 => unit.complex.mRottingAwayTime = value as i32,
-        3 => unit.unit.mResourceAmount = value as i32,
-        4 => unit.complex.mHealSearchTimer = f[0],
-        _ => {}
-    });
 }
 
 /// `EECanConvert`'s reads of the priest (the unit) and the target `a` (floats in `f[0]`).

@@ -185,16 +185,6 @@ pub(crate) fn with_step_store<R>(f: impl FnOnce(&mut crate::units::store::StoreC
         w.with_unit_store_ctx(|store, diagnostics| f(store, &mut diagnostics.reads))
     })
 }
-/// `UpdateReloadTimer` / `UpdateTargetSearchTimer` (`which`: `EE_UNITS_STEP_*`) over the store.
-pub fn store_step_countdown(id: u32, object: u64, which: u32, member: i64, tick_ms: i64) -> Option<i64> {
-    crate::units::step::with_step_store(|s, reads| step_countdown(s, reads, id, object, which, member, tick_ms))
-}
-
-/// `UpdateHealSearchTimer` over the store.
-pub fn store_step_heal(id: u32, object: u64, member: f32, tick_time: f32) -> Option<f32> {
-    crate::units::step::with_step_store(|s, reads| step_heal(s, reads, id, object, member, tick_time))
-}
-
 /// `RegeneratePower` over the store (`member_*`: the unit members, used when the unit has no record).
 #[allow(clippy::too_many_arguments)]
 pub fn store_step_power(
@@ -431,24 +421,6 @@ pub fn step_camouflage<S: crate::units::store::StoreLookup + ?Sized>(
         }
     };
     camouflage(timer, second, no_vital, tick_ms)
-}
-
-/// `UpdateRottingAwayTime` over the store: the new time (the C++ writes it through the holder).
-pub fn ee_units_step_rotting(id: u32, object: u64, member: i64, tick_ms: i64) -> i64 {
-    crate::units::step::with_step_store(|s, reads| step_rotting(s, reads, id, object, member, tick_ms))
-}
-
-/// `UpdateResourcesRotting` over the store.
-pub fn store_step_resources_rotting(
-    id: u32,
-    object: u64,
-    member_time: i64,
-    member_amount: i64,
-    tick_ms: i64,
-) -> (i64, Option<i64>) {
-    crate::units::step::with_step_store(|s, reads| {
-        step_resources_rotting(s, reads, id, object, member_time, member_amount, tick_ms)
-    })
 }
 
 /// `UpdateCamouflageTimer`'s timers over the store.

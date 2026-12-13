@@ -283,7 +283,6 @@ fn ground(x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64>
             f[0] = u()?.complex_fields().mCollisionRadius;
             0
         }
-        EE_UNITS_UCG_WHEEL_COUNT => ulong(u()?.complex_fields().mNumWheels),
         // `theOther->SetFlightTime((unsigned long)inB)` (a long member)
         EE_UNITS_UCG_SET_FLIGHT_TIME_OF => {
             crate::units::uc_body::apply_unit_edit(x.a, UnitEdit::FlightTime(b as i32))?;
