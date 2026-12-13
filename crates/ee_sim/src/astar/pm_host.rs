@@ -214,8 +214,10 @@ fn sector_center(sub: u64) -> (i64, i64) {
 fn unit_id(t: &WorldRead, h: u64) -> i64 {
     let id = unit(t, h).map_or(u32::MAX, |u| u.id());
     if id == u32::MAX {
-        static REPORTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-        if !REPORTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        let reported = crate::astar::world_view::write_world(|world| {
+            std::mem::replace(&mut world.reported_missing_path_unit, true)
+        });
+        if !reported {
             eprintln!("EE-HANDLE: a handle to a unit without an id ({h:#x}): it resolves to nothing");
         }
     }
@@ -303,10 +305,7 @@ pub fn answer(op: i32, io: &mut EePathIo, raw: &mut dyn FnMut(i32, &mut EePathIo
             i64::from(ee_base::math::um::lrintf(speed * 10000.0) as u32)
         }
         EE_PATH_VIEW_NEW => {
-            let view = crate::astar::world_view::EeAStarWorldView {
-                map: core::ptr::with_exposed_provenance_mut(io.h[1] as usize),
-                quiet: false,
-            };
+            let view = crate::astar::world_view::EeAStarWorldView { map: io.h[1], quiet: false };
             io.payload = crate::astar::pm::PathPayload::ViewCallbacks(Some(Box::new(
                 crate::astar::world_view::world_view_callbacks(view),
             )));

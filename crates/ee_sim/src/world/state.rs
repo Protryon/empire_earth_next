@@ -113,6 +113,13 @@ pub struct World {
     pub(crate) path_waits: crate::astar::request::Waits,
     /// Graph machines keyed by path manager request handles.
     pub(crate) graph_searches: crate::astar::graph_search::Searches,
+    /// Tile searches, their shared bounded machine, and active modifier handles.
+    pub(crate) tile_searches: crate::astar::path_search::Searches,
+    pub(crate) path_modifiers: crate::astar::modifier_obj::Registry,
+    pub(crate) reported_missing_path_unit: bool,
+    pub(crate) path_manager: Option<crate::astar::pm::Installed>,
+    /// Non-owning registration. The engine owns the record for its entire lifetime.
+    pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
     /// Choke-point pass grids (moved from `astar::choke::GRIDS`).
     pub(crate) choke_grids: Option<crate::astar::choke::Grids>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
@@ -226,6 +233,11 @@ impl Default for World {
             path_requests: Arena::new(),
             path_waits: Default::default(),
             graph_searches: Default::default(),
+            tile_searches: Default::default(),
+            path_modifiers: Default::default(),
+            reported_missing_path_unit: false,
+            path_manager: None,
+            continent_record: Default::default(),
             choke_grids: None,
             cm_loaded_regions: Vec::new(),
             cm_capturing: false,
