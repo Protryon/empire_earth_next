@@ -1,5 +1,61 @@
 # Unsafe code in `ee_game` after iced Phase 3
 
+## Eleventh burndown checkpoint
+
+At `5c85d3209`, Linux reported **114 distinct unsafe locations in 70 files**.
+Batch 11 removed 27 locations, including 18 in screens. Fourteen files
+reached zero. Since Batch 5 the count fell by 502 (81.5%). See the
+[per-file inventory](ee-game-unsafe-by-file.csv).
+
+| Measure | Winit | Batch 10 | Batch 11 |
+|---|---:|---:|---:|
+| Textual occurrences | 1,425 | 159 | 128 |
+| Distinct compiler locations | 1,366 | 141 | 114 |
+| Locations in `screens/` | 1,055 | 38 | 20 |
+| Compiler reports | 3,154 | 141 | 114 |
+| Global World access sites | 262 | 235 | 231 |
+
+The source census counted 110 blocks, 11 functions, two implementations
+and five other matches. There were 97 `repr(C)` declarations and 3,062
+textual unsafe occurrences across the workspace.
+
+### What changed
+
+- Typed message fields replace generic unaligned reads and writes. Byte
+  tests cover the network selection and list messages.
+- Session and physics locks retain their owners. The editor startup queue
+  preserves insertion order. Game actions, area effects and campaign
+  files use owned records. The unused WON network stub is gone.
+- The renderer publishes font metrics. Persistent constructors use a
+  typed registry.
+
+### Verification of the eleventh batch
+
+The first live runs caught nested World access when an upgrade was
+priced while editing a player. The game now reads the category rates
+before the edit. A test covers repeat purchases and insufficient points.
+The gameplay tour, editor play, campaign save and reopen, and LAN match
+passed after the fix. The editor replay matched all 9,358 lines. Seed 2
+matched all 106 simulation and three effects digests with references.
+Four streams still lack references.
+
+**Open issue.** The combined gameplay command failed when the AI match
+aborted with `corrupted size vs. prev_size` after the first build order.
+Six standalone repetitions of that seed and setup passed, including one
+in the original slot. A Batch 10 control also passed. The cause remains
+unknown, as does any connection to the Batch 5 LAN crash.
+
+Linux passed 7,504 tests with eight ignored, strict Clippy, rustfmt,
+both release builds, the safety ratchet and classification of all 63
+callbacks. Neither binary emitted unsafe diagnostics. Windows cross-Clippy
+passed all targets in eight crates in both configurations with the Lua
+override. Native Windows CI runs separately.
+
+Iced passed 70 milestones across 26 forms with 90 clicks. Against Batch
+10, 44 of 70 iced and 14 of 26 final editor frames matched byte for byte.
+Ten of the remaining iced frames differed by at most one channel value.
+The largest difference was 6,174 pixels in the HUD training queue.
+
 ## Tenth burndown checkpoint
 
 At `eddaf7326`, Linux reported **141 distinct unsafe locations in 84 files**.
