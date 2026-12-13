@@ -70,8 +70,6 @@ impl Session {
     }
 }
 
-pub(crate) use crate::world::game_hooks::ai_session as session;
-
 /// Single shared-read boundary into the simulation's owned [`crate::World`] for `ai`.
 #[cfg_attr(test, allow(dead_code))]
 #[track_caller]

@@ -76,7 +76,6 @@ struct Registration {
     game: GameHooks,
     // Temporary bridge for legacy callers without an explicit session argument.
     // Registration must never keep a session alive.
-    ai: Weak<crate::ai::Session>,
     recording: Weak<crate::app::capture::Recording>,
 }
 
@@ -86,24 +85,8 @@ pub(super) fn hooks() -> Option<&'static GameHooks> {
     HOOKS.get().map(|registration| &registration.game)
 }
 
-/// Acquire the AI handle without re-entering the world from Lua or logging.
-/// The registered world keeps its identity across World::clear.
-pub(crate) fn ai_session() -> Arc<crate::ai::Session> {
-    if let Some(game) = HOOKS.get() {
-        return game.ai.upgrade().expect("registered world dropped");
-    }
-    #[cfg(any(test, feature = "test-world"))]
-    {
-        TEST_WORLD.with(|world| world.ai.upgrade().expect("test world dropped"))
-    }
-    #[cfg(not(any(test, feature = "test-world")))]
-    {
-        panic!("AI service requires registered game hooks")
-    }
-}
-
 /// Legacy capture callbacks may run while World is already borrowed.
-/// Like AI, they temporarily resolve a non-owning handle to this world's session.
+/// They temporarily resolve a non-owning handle to this world's session.
 pub(crate) fn recording() -> Option<Arc<crate::app::capture::Recording>> {
     if let Some(game) = HOOKS.get() {
         return game.recording.upgrade();
@@ -121,7 +104,6 @@ pub(crate) fn recording() -> Option<Arc<crate::app::capture::Recording>> {
 #[cfg(any(test, feature = "test-world"))]
 struct TestWorld {
     world: WorldAccess,
-    ai: Weak<crate::ai::Session>,
     recording: Weak<crate::app::capture::Recording>,
 }
 
@@ -132,7 +114,6 @@ thread_local! {
     static TEST_WORLD: TestWorld = {
         let world = crate::World::new();
         TestWorld {
-            ai: Arc::downgrade(&world.ai_session),
             recording: Arc::downgrade(&world.recording),
             world: WorldAccess::new(world),
         }
@@ -273,9 +254,8 @@ pub fn register(hooks: GameHooks) -> Arc<crate::ai::Session> {
     let mut owner = None;
     let registered = HOOKS.get_or_init(|| {
         let (session, recording) = sessions(&hooks);
-        let ai = Arc::downgrade(&session);
         owner = Some(session);
-        Registration { game: hooks, ai, recording }
+        Registration { game: hooks, recording }
     });
     // Repeat registration still uses the original game's hooks.
     owner.unwrap_or_else(|| sessions(&registered.game).0)
