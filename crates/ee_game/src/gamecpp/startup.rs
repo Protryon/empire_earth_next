@@ -527,22 +527,29 @@ fn replace_data_path(path: *mut core::ffi::c_void) {
     }
 }
 
-/// Pin the current path, not the global slot. A manager retains its old
-/// archives until SetPath and any outstanding lookup have both finished.
+/// Retain the current archives until SetPath and any outstanding lookup finish.
 fn sound_path() -> ee_audio::sound::managerobj::SoundPath {
-    let _guard = DATA_PATH_ACCESS.lock().unwrap();
+    let guard = DATA_PATH_ACCESS.lock().unwrap();
     let path = super::globals::get!(gDataPath) as usize;
     if path == 0 {
         return None;
     }
     super::reference_counted(path);
+    drop(guard);
     let owner = super::OwnedPtr::new(path, |path| {
         let _guard = DATA_PATH_ACCESS.lock().unwrap();
         super::release_counted(path);
     });
+    Some(sound_resolver(owner))
+}
+
+fn sound_resolver(owner: super::OwnedPtr) -> ee_audio::sound::managerobj::SoundPath {
     Some(std::sync::Arc::new(move |name| {
+        // Borrow the entire owner so the closure retains its destructor.
+        // Capturing only the Copy address releases the path at construction.
+        let path = &owner;
         let _guard = DATA_PATH_ACCESS.lock().unwrap();
-        ee_base::fs::path_obj::path_find_file_handle(owner.0, name)
+        ee_base::fs::path_obj::path_find_file_handle(path.0, name)
     }))
 }
 
@@ -1603,6 +1610,22 @@ pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> (u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pending_sound_lookup_keeps_the_path_until_the_last_copy_drops() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static RELEASES: AtomicUsize = AtomicUsize::new(0);
+        let owner = super::super::OwnedPtr::new(0, |_| {
+            RELEASES.fetch_add(1, Ordering::SeqCst);
+        });
+        let current = sound_resolver(owner);
+        let pending = current.clone().unwrap();
+        drop(current);
+        assert_eq!(RELEASES.load(Ordering::SeqCst), 0);
+        assert!(pending("missing.wav").is_none());
+        drop(pending);
+        assert_eq!(RELEASES.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn viewport_scales_axes_independently_with_even_pixel_ties() {
