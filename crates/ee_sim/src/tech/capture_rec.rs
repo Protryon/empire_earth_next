@@ -440,11 +440,8 @@ mod tests {
     #[test]
     fn the_civ_manager_head() {
         // the head starts with the category count, and each category's known flag; it always ends with the 0x23
-        // powers' records (a flag and 152 bytes each). Independent of the test order: under civ_tests.rs's lock (every
-        // test that loads tables takes it) with the tables it resets to the empty ones, which the head is then made of
-        // (a branch without this lock saw a premade civilization another test loaded between the two heads: 132
-        // bytes, its record and its era's)
-        let _g = crate::tech::civ_tests::locked();
+        // powers' records (a flag and 152 bytes each). Both heads use the same empty test tables.
+        let _fixture = crate::tech::civ_tests::CivFixture::empty();
         let empty = || {
             civ::ee_tech_civ_category_count() == 0
                 && civ::ee_tech_civ_civilization_count() == 0

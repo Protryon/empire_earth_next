@@ -1,23 +1,14 @@
 //! The scenario capture records over a table world: each record's bytes as the C++ wrote them.
 
-use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::*;
 use crate::app::capture_record::Record;
 
-thread_local! {
-    /// The records committed on this thread (the tests read them back).
-    pub(super) static COMMITTED: RefCell<Vec<Record>> = const { RefCell::new(Vec::new()) };
-}
-
-fn take() -> Vec<Record> {
-    COMMITTED.with(|c| std::mem::take(&mut *c.borrow_mut()))
-}
-
 /// A world of answers by (op, p, a); unknown reads answer 0. Saves write their element's address into the file.
 #[derive(Default)]
 struct Table {
+    committed: Vec<Record>,
     session: CaptureSession,
     answers: HashMap<(u32, u64, i64), i64>,
     floats: HashMap<(u32, u64), f32>,
@@ -35,6 +26,10 @@ impl Table {
 }
 
 impl CaptureWorld for Table {
+    fn commit(&mut self, record: Record) {
+        self.committed.push(record);
+    }
+
     fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R {
         f(&mut self.session)
     }
@@ -103,9 +98,8 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
     w.set(EE_SCENARIO_CAP_MANAGER, 0, 0, mid.to_raw() as i64);
     w.text(EE_SCENARIO_CAP_LAST_CHAT, mid.to_raw(), "Hello there");
     w.set(EE_SCENARIO_CAP_SEED, 0, 0, 77);
-    take();
     condition(&mut w, c, true, 5);
-    let r = take();
+    let r = &w.committed;
     assert_eq!(r.len(), 1);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMCE"));
     let v = words(&r[0]);
@@ -126,10 +120,9 @@ fn a_condition_without_a_manager_has_empty_texts_and_clock() {
     let mut w = Table::default();
     let cid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_CONDITIONS).unwrap();
     crate::scenario::store::with_condition_mut(cid, |c| c.mFields = EeScenarioConditionFields::default());
-    take();
     condition(&mut w, cid.to_raw(), false, 0);
     crate::scenario::store::remove_element(cid);
-    let r = take();
+    let r = &w.committed;
     let d = &r[0].data;
     assert_eq!(u64::from_le_bytes(d[68..76].try_into().unwrap()), FNV_BASIS); // a null chat text
     assert_eq!(u64::from_le_bytes(d[76..84].try_into().unwrap()), 0);
@@ -137,15 +130,28 @@ fn a_condition_without_a_manager_has_empty_texts_and_clock() {
 }
 
 #[test]
+fn interleaved_worlds_keep_separate_record_streams() {
+    let mut first = Table::default();
+    let mut second = Table::default();
+    players(&mut first, 1, false, 2, None, 11);
+    players(&mut second, 1, false, 2, None, 22);
+    players(&mut first, 1, false, 2, None, 33);
+    assert_eq!(first.committed.len(), 2);
+    assert_eq!(second.committed.len(), 1);
+    assert_eq!(words(&first.committed[0]), [1, 0, 2, u32::MAX, 0, 11, 0]);
+    assert_eq!(words(&first.committed[1]), [1, 0, 2, u32::MAX, 0, 33, 0]);
+    assert_eq!(words(&second.committed[0]), [1, 0, 2, u32::MAX, 0, 22, 0]);
+}
+
+#[test]
 fn player_capture_preserves_missing_empty_and_ordered_lists() {
     let mut w = Table::default();
     w.set(EE_SCENARIO_CAP_NUM_PLAYERS, 0, 0, 8);
     w.set(EE_SCENARIO_CAP_SEED, 0, 0, 23);
-    take();
     players(&mut w, 1, false, 2, None, 17);
     players(&mut w, 1, false, 2, Some(&[]), 17);
     players(&mut w, 1, false, 2, Some(&[3, -1, 2]), 17);
-    let records = take();
+    let records = &w.committed;
     assert_eq!(records.len(), 3);
     assert_eq!(words(&records[0]), [1, 0, 2, u32::MAX, 8, 17, 23]);
     assert_eq!(words(&records[1]), [1, 0, 2, 0, 8, 17, 23]);
@@ -166,7 +172,6 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     w.set(EE_SCENARIO_CAP_MANAGER, 0, 0, 0x200);
     w.set(EE_SCENARIO_CAP_OBJECTS, 0x200, 0, 3);
     w.set(EE_SCENARIO_CAP_OBJECT_AT, 0x200, 2, o as i64);
-    take();
     let before = object_begin(&mut w, o);
     let mut hash = FNV_BASIS;
     for id in [7u32, 8] {
@@ -177,7 +182,7 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     area(&mut w, 0x30, 0, 0, 0, 0, 0, 0);
     object_end(&mut w, o, true, true, &before);
     players(&mut w, 1, true, 2, None, 0);
-    let r = take();
+    let r = &w.committed;
     assert_eq!(r.len(), 2);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMOB"));
     let v = words(&r[0]);
@@ -194,9 +199,8 @@ fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     w.set(EE_SCENARIO_CAP_TRIGGERS, 0x200, 0, 2);
     w.set(EE_SCENARIO_CAP_TRIGGER_AT, 0x200, 0, 0x41);
     w.set(EE_SCENARIO_CAP_TRIGGER_AT, 0x200, 1, 0x42);
-    take();
     saved(&mut w, 0x200, 1, 0, 0);
-    let r = take();
+    let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMSV"));
     let d = &r[0].data;
     assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
@@ -225,9 +229,8 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
     w.set(EE_SCENARIO_CAP_UNIT_CHECKSUM, 0x60, 0, 10);
     w.set(EE_SCENARIO_CAP_UNIT_CHECKSUM, 0x61, 0, 20);
     w.floats.insert((EE_SCENARIO_CAP_GAME_SPEED, 0), 2.0);
-    take();
     effect_world(&mut w, eid.to_raw(), 0);
-    let r = take();
+    let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMEW"));
     let set = w.reads.iter().position(|&o| o == EE_SCENARIO_CAP_SET_LAST_SUM).unwrap();
     assert!(set > w.reads.iter().position(|&o| o == EE_SCENARIO_CAP_SUM).unwrap());
@@ -245,12 +248,11 @@ fn every_120th_round_records_the_saves_too() {
     let mut w = Table::default();
     let mid = crate::scenario::store::new_manager();
     w.set(EE_SCENARIO_CAP_TIMED, mid.to_raw(), 0, mid.to_raw() as i64);
-    take();
     w.session.rounds = 118;
     update(&mut w, mid.to_raw(), true, 0);
     update(&mut w, mid.to_raw(), true, 0);
     crate::scenario::store::remove_manager(mid);
-    let tags: Vec<u32> = take().iter().map(|r| r.tag).collect();
+    let tags: Vec<u32> = w.committed.iter().map(|r| r.tag).collect();
     let (up, sv) = (u32::from_le_bytes(*b"SMUP"), u32::from_le_bytes(*b"SMSV"));
     assert_eq!(tags, vec![up, sv, up]);
 }
@@ -276,11 +278,10 @@ fn the_manager_record_is_read_in_the_store_by_id() {
     let mid = crate::scenario::store::new_manager();
     crate::scenario::store::with_manager_mut(mid, |m| m.fields.mTime = 2.5);
     w.set(EE_SCENARIO_CAP_MANAGER, 0, 0, mid.to_raw() as i64);
-    take();
     condition(&mut w, cid.to_raw(), false, 0);
     crate::scenario::store::remove_manager(mid);
     crate::scenario::store::remove_element(cid);
-    let d = &take()[0].data;
+    let d = &w.committed[0].data;
     assert_eq!(f32::from_le_bytes(d[84..88].try_into().unwrap()), 2.5);
     no_record_reads(&w);
 }
@@ -292,10 +293,9 @@ fn the_condition_record_is_read_in_the_store_by_id() {
     crate::scenario::store::with_condition_mut(cid, |c| {
         c.mFields = EeScenarioConditionFields { mID: 41, mType: 2, ..Default::default() };
     });
-    take();
     condition(&mut w, cid.to_raw(), false, 0);
     crate::scenario::store::remove_element(cid);
-    assert_eq!(&words(&take()[0])[..2], &[41, 2]);
+    assert_eq!(&words(&w.committed[0])[..2], &[41, 2]);
     no_record_reads(&w);
 }
 
@@ -308,10 +308,9 @@ fn the_trigger_record_is_read_in_the_store_by_id() {
     });
     let before = trigger_before(tid.to_raw());
     assert_eq!(before, EeScenarioCapTriggerBefore { mIsOn: true, mHasFired: false, mStart: 900 });
-    take();
     trigger(&mut w, tid.to_raw(), &before, 0.0, 0);
     crate::scenario::store::remove_element(tid);
-    assert_eq!(words(&take()[0])[0], 23);
+    assert_eq!(words(&w.committed[0])[0], 23);
     no_record_reads(&w);
     // a trigger gone from the store reads as the empty record
     assert_eq!(trigger_before(tid.to_raw()), EeScenarioCapTriggerBefore::default());
@@ -324,11 +323,10 @@ fn the_object_record_is_read_in_the_store_by_id() {
     crate::scenario::store::with_object_mut(oid, |o| {
         o.mFields = EeScenarioObjectFields { mL64: 12, mOwner: 3, ..Default::default() };
     });
-    take();
     let before = object_begin(&mut w, oid.to_raw());
     object_end(&mut w, oid.to_raw(), false, false, &before);
     crate::scenario::store::remove_element(oid);
-    assert_eq!(words(&take()[0])[1..3], [12, 3]);
+    assert_eq!(words(&w.committed[0])[1..3], [12, 3]);
     no_record_reads(&w);
 }
 
@@ -340,10 +338,9 @@ fn the_effect_record_is_read_in_the_store_by_id() {
         e.mFields = EeScenarioEffectFields { mID: 17, ..Default::default() };
     });
     w.set(EE_SCENARIO_CAP_MANAGER, 0, 0, 0x200);
-    take();
     effect_world(&mut w, eid.to_raw(), 0);
     crate::scenario::store::remove_element(eid);
-    assert_eq!(words(&take()[0])[0], 17);
+    assert_eq!(words(&w.committed[0])[0], 17);
     no_record_reads(&w);
 }
 
