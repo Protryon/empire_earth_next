@@ -9,7 +9,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::combat::shots::*;
-use crate::combat::world_views::{read_world, write_unit};
+use crate::combat::world_views::{read_world, stats_in, write_unit};
 use crate::world::view::{ClassView, TileView, UnitView, WorldView};
 use std::os::raw::c_void;
 
@@ -42,11 +42,11 @@ pub(crate) fn shot_op(unit: u64, class: u64, op: i32, arg: i32) -> Option<i32> {
                 EE_COMBAT_SHOT_R_TILE_HEIGHT => u()?.tile_in(w)?.height().to_bits() as i32,
                 EE_COMBAT_SHOT_R_SPLASH_EFFECT => null(k()?.links().mSplashEffect.as_ptr().cast()),
                 EE_COMBAT_SHOT_R_DEATH_EFFECT => null(k()?.links().mDeathEffect.as_ptr().cast()),
-                EE_COMBAT_SHOT_R_DEATH_SOUND => null(u()?.stats()?.links().mDeathSound.as_ptr().cast()),
+                EE_COMBAT_SHOT_R_DEATH_SOUND => null(stats_in(w, &u()?)?.links().mDeathSound.as_ptr().cast()),
                 EE_COMBAT_SHOT_R_CARGO => u()?.cargo_len() as u32 as i32,
                 EE_COMBAT_SHOT_R_LINE_OF_SIGHT => {
                     let u = u()?;
-                    let sight: f32 = u.stats()?.upgrade().fields.mLineOfSight;
+                    let sight: f32 = stats_in(w, &u)?.upgrade().fields.mLineOfSight;
                     (sight + u.sight()).to_bits() as i32
                 }
                 EE_COMBAT_SHOT_R_COMPLEX_GOAL_KIND => {
@@ -159,7 +159,7 @@ pub(crate) fn shot_x(unit: u64, op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64
             }
             EE_COMBAT_SHOT_X_GOAL_STATE => UnitView::from_world_handle(w, unit)?.goal_handle() as i64,
             EE_COMBAT_SHOT_X_DEATH_SOUND => {
-                let s = UnitView::from_world_handle(w, unit)?.stats()?;
+                let s = stats_in(w, &UnitView::from_world_handle(w, unit)?)?;
                 s.links().mDeathSound.raw() as i64
             }
             EE_COMBAT_SHOT_X_LOCATION => {

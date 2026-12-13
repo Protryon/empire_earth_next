@@ -349,4 +349,14 @@ fn world_store_reads_unit_class_stats_and_players_directly() {
     fill_condition(&w, &mut cond, 2, u1_handle, 4, u2_handle, u2_handle);
     assert_eq!((cond.unit_id, cond.target_id, cond.target_enemy, cond.target_enemy_of), (101, 202, 1, 0));
     assert_eq!((cond.range, cond.target_max_hp, cond.crusader), (8.5, 300, 1));
+
+    // A snapshot must see a subsequent upgrade, and a removed upgrade must not be dereferenced.
+    w.upgrade_mut(stats_handle).unwrap().fields.mMaxHitPoints = 400;
+    assert_eq!(unit_stats_in(&w, u1_handle).unwrap().max_hit_points, 400);
+    let live_unit = crate::world::UnitView::from_world_handle(&w, u1_handle).unwrap();
+    assert_eq!(crate::combat::world_views::stats_in(&w, &live_unit).unwrap().max_hit_points(), 400);
+    drop(w.remove_upgrade(stats_handle));
+    let live_unit = crate::world::UnitView::from_world_handle(&w, u1_handle).unwrap();
+    assert!(crate::combat::world_views::stats_in(&w, &live_unit).is_none());
+    assert_eq!(unit_stats_in(&w, u1_handle), None);
 }

@@ -87,7 +87,7 @@ impl<C: SearchCallbacks + ?Sized> SearchHost for SearchWorld<'_, '_, C> {
         with_unit(unit, |w, u| {
             let class = u.class_in(w).expect("a candidate's class");
             let size: i32 = class.unit_class().fields.mTileSize;
-            let stats = u.stats().expect("a candidate's stats");
+            let stats = crate::combat::world_views::stats_in(w, &u).expect("a candidate's stats");
             EeCombatSearchTarget {
                 multiple: i32::from(size > 1),
                 unit_type: class.unit_type() as i32,
