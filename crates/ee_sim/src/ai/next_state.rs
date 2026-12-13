@@ -553,6 +553,27 @@ impl NextState {
     }
 }
 
+#[derive(Debug, Eq, PartialEq)]
+pub(super) enum MicroVm {
+    Wait,
+    Restore,
+    Ready,
+}
+
+pub(super) fn micro_vm(state: &NextState, due: bool) -> MicroVm {
+    if !state.started || state.failed {
+        MicroVm::Wait
+    } else if state.lua.is_some() {
+        MicroVm::Ready
+    } else if due && state.restore {
+        // A saved deadline can precede this player's next strategy turn. Skipping it
+        // permanently shifts periodic scans scheduled from the last micro callback.
+        MicroVm::Restore
+    } else {
+        MicroVm::Wait
+    }
+}
+
 /// FNV-1a 32: the save line's hash of the memory bytes (`EECPNextHash`)
 pub fn fnv32(bytes: &[u8]) -> u32 {
     let mut h = 2166136261u32;
@@ -565,6 +586,25 @@ pub fn fnv32(bytes: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_micro_can_resume_before_the_next_strategy_turn() {
+        use crate::ai::units_state::micro_step;
+
+        let mut state = NextState::default();
+        assert_eq!(micro_vm(&state, true), MicroVm::Wait);
+        let live = NextState { started: true, ..NextState::default() };
+        state.from_save(live.to_save(b"memory"));
+        assert_eq!(micro_vm(&state, false), MicroVm::Wait);
+        assert_eq!(micro_step(1_000_375, 1_000_125), None);
+        let (deadline, due) = micro_step(1_000_375, 1_000_375).unwrap();
+        assert_eq!(deadline, 1_000_625);
+        assert_eq!(micro_vm(&state, due), MicroVm::Restore);
+        state.failed = true;
+        assert_eq!(micro_vm(&state, due), MicroVm::Wait);
+        state.from_save(live.to_save(&[]));
+        assert_eq!(micro_vm(&state, due), MicroVm::Wait);
+    }
 
     #[test]
     fn roots_and_distances() {
