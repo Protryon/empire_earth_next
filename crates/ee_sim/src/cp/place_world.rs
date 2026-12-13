@@ -16,8 +16,6 @@ pub const EE_CP_CENTER_EFFECT_RADIUS: i32 = 117;
 pub const EE_CP_CENTER_EFFECT_DIRTY: i32 = 118;
 pub const EE_CP_CENTER_EFFECT_RECOUNT: i32 = 119;
 pub const EE_CP_CENTER_EFFECT_LEVEL: i32 = 120;
-/// the player's `mUnitClassUpgrades[v0]`
-pub const EE_CP_CENTER_UPGRADE: i32 = 122;
 /// unit `a`'s area effects: their count (`mAreaEffects.mItems.size()`), the one at `v0`
 pub const EE_CP_CENTER_EFFECT_COUNT: i32 = 123;
 pub const EE_CP_CENTER_EFFECT_AT: i32 = 124;
@@ -43,6 +41,15 @@ pub fn sort_order(keys: &[i64]) -> Vec<u32> {
     pairs.into_iter().map(|p| p.1).collect()
 }
 
+fn tile_answer(world: &crate::World, x: i64, y: i64, free: bool) -> i64 {
+    let Some(tile) = world.map().and_then(|map| map.tile(x, y)) else { return -1 };
+    if free {
+        i64::from(tile.units().is_empty())
+    } else {
+        i64::from(tile.terrain_type())
+    }
+}
+
 #[cfg(not(test))]
 pub(crate) use game::*;
 
@@ -52,7 +59,7 @@ mod game {
     use super::super::place_game::{self as pg, EeCpPlaceCtx, EeCpPlaceIo};
     use super::*;
     use crate::astar::cm_io;
-    use crate::world::{PlayerView, TileView, UnitView, WorldRead, WorldView};
+    use crate::world::{PlayerView, UnitView, WorldRead};
 
     fn push(io: &mut EeCpPlaceIo, a: i64, b: i64) {
         io.list.push([a, b]);
@@ -60,12 +67,6 @@ mod game {
 
     fn input_pairs(io: &EeCpPlaceIo) -> Vec<(i64, i64)> {
         io.input.iter().map(|p| (p[0], p[1])).collect()
-    }
-
-    fn map_tile(x: i64, y: i64) -> Option<u64> {
-        crate::cp::cp_world_read(|t| {
-            WorldView::global(t).and_then(|w| w.map()).and_then(|m| m.tile(x, y)).map(|t| t.handle())
-        })
     }
 
     /// The area effect `e`'s record (at its head's offset).
@@ -84,12 +85,20 @@ mod game {
                 PlayerView::of(&t, player).and_then(|p| p.tech_tree()).map_or(0, |tr| tr.current_epoch())
             }
             // f0 = the player's mUnitClassUpgrades[v0]->mRange (player_upgrades.rs)
-            pg::EE_CP_PLACE_RANGE => {
-                let t = WorldRead::begin();
-                let upgrade = crate::units::player_upgrades::at(player, v0 as i32 as usize);
-                io.f[0] = crate::world::StatsView::of(&t, upgrade).map_or(0.0, |s| s.range());
+            pg::EE_CP_PLACE_RANGE | pg::EE_CP_CENTER_EFFECT_TEMPLATES => crate::cp::cp_world(|w| {
+                let idx = v0 as i32 as usize;
+                let upgrade =
+                    w.player_by_handle(player).and_then(|pl| pl.objects.upgrades.get(idx)).and_then(|&h| w.upgrade(h));
+                if op == pg::EE_CP_PLACE_RANGE {
+                    io.f[0] = upgrade.map_or(0.0, |u| u.fields.mRange);
+                } else {
+                    let templates = upgrade.map_or([0; 4], |u| u.fields.mAreaEffectTemplates);
+                    for (k, &id) in templates.iter().enumerate() {
+                        io.v[k] = i64::from(id as u32);
+                    }
+                }
                 0
-            }
+            }),
             pg::EE_CP_PLACE_TECH_KIND => {
                 let t = WorldRead::begin();
                 let kind = PlayerView::of(&t, player)
@@ -104,24 +113,19 @@ mod game {
                     None => 0,
                 }
             }
-            pg::EE_CP_PLACE_OWN_UNITS => {
-                let t = WorldRead::begin();
-                let units: Vec<u64> =
-                    PlayerView::of(&t, player).map_or(Vec::new(), |p| p.units().map(|u| u.handle()).collect());
-                for u in units {
-                    push(io, u as i64, 0);
+            pg::EE_CP_PLACE_OWN_UNITS | pg::EE_CP_PLACE_NATURE_UNITS => crate::cp::cp_world(|w| {
+                let nature = op == pg::EE_CP_PLACE_NATURE_UNITS;
+                let owner = if nature {
+                    crate::ids::PlayerId::from_index(0).and_then(|id| w.player(id))
+                } else {
+                    w.player_by_handle(player)
+                };
+                let Some(pl) = owner else { return 0 };
+                for u in PlayerView::from_player(pl).units_in(w) {
+                    push(io, u.handle() as i64, 0);
                 }
-                0
-            }
-            pg::EE_CP_PLACE_NATURE_UNITS => {
-                let t = WorldRead::begin();
-                let Some(p) = WorldView::global(&t).and_then(|w| w.player(0)) else { return Some(0) };
-                let units: Vec<u64> = p.units().map(|u| u.handle()).collect();
-                for u in units {
-                    push(io, u as i64, 0);
-                }
-                1
-            }
+                i64::from(nature)
+            }),
             pg::EE_CP_PLACE_TOWNS => {
                 let towns: Vec<u64> = {
                     let t = WorldRead::begin();
@@ -196,15 +200,8 @@ mod game {
                 }
                 0
             }
-            pg::EE_CP_PLACE_TILE_TERRAIN | pg::EE_CP_PLACE_MAP_TILE_TERRAIN => {
-                let Some(tile) = map_tile(v0, v1) else { return Some(-1) };
-                let t = WorldRead::begin();
-                TileView::of(&t, tile).map_or(-1, |t| t.terrain_type())
-            }
-            pg::EE_CP_PLACE_TILE_FREE => {
-                let Some(tile) = map_tile(v0, v1) else { return Some(-1) };
-                let t = WorldRead::begin();
-                i64::from(TileView::of(&t, tile).is_some_and(|t| t.units().next().is_none()))
+            pg::EE_CP_PLACE_TILE_TERRAIN | pg::EE_CP_PLACE_MAP_TILE_TERRAIN | pg::EE_CP_PLACE_TILE_FREE => {
+                crate::cp::cp_world(|w| tile_answer(w, v0, v1, op == pg::EE_CP_PLACE_TILE_FREE))
             }
             pg::EE_CP_PLACE_SHORE_NEXT_TO => {
                 let mut tiles = input_pairs(io);
@@ -316,18 +313,6 @@ mod game {
                 io.f[0] = q.f[0];
                 1
             }
-            pg::EE_CP_CENTER_EFFECT_TEMPLATES => {
-                let mut q = pg::place_io();
-                q.v[0] = v0;
-                let upgrade = cpp(ctx, EE_CP_CENTER_UPGRADE, 0, 0, &mut q) as u64;
-                let t = WorldRead::begin();
-                let templates: [i32; 4] = crate::world::StatsView::of(&t, upgrade)
-                    .map_or([0; 4], |s| s.upgrade().fields.mAreaEffectTemplates);
-                for (k, &id) in templates.iter().enumerate() {
-                    io.v[k] = i64::from(id as u32);
-                }
-                0
-            }
             _ => return None,
         })
     }
@@ -339,12 +324,11 @@ mod game {
         let live = io.v[4] == 1;
         let mut units: Vec<u64> = input_pairs(io).into_iter().map(|p| p.0 as u64).collect();
         let keep = |u: u64| {
-            let Some(id) = crate::cp::unit_id_of(u) else { return false };
-            crate::cp::cp_world_read(|t| {
-                UnitView::of_id(t, id).is_some_and(|v| {
+            crate::cp::cp_world(|w| {
+                UnitView::from_world_handle(w, u).is_some_and(|v| {
                     let (x, y) = v.tile_xy();
-                    v.player().map_or(0, |p| p.handle()) == player
-                        && v.class().is_some_and(|c| c.unit_type() == 0x25)
+                    v.player_in(w).map_or(0, |p| p.handle()) == player
+                        && v.class_in(w).is_some_and(|c| c.unit_type() == 0x25)
                         && (live || !v.is_built())
                         && v.hit_points() > 0
                         && x >= i64::from(left)
@@ -391,6 +375,22 @@ mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placement_reads_only_the_supplied_map() {
+        let mut w = crate::World::new();
+        assert_eq!(tile_answer(&w, 0, 0, true), -1);
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        map.set_grid_slot(0, 0, Some(0));
+        map.tile_mut(0, 0).unwrap().set_terrain_type(7);
+        w.install_map(map);
+        assert_eq!(tile_answer(&w, 0, 0, false), 7);
+        assert_eq!(tile_answer(&w, 0, 0, true), 1);
+        assert_eq!(tile_answer(&w, -1, 0, false), -1);
+    }
 
     #[test]
     fn the_distance_is_squared_in_the_ground_plane() {
