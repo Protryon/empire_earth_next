@@ -2,10 +2,8 @@
 
 use crate::units::atc;
 use crate::units::cu_records::Query;
-use crate::units::cu_small::*;
 use crate::units::goals;
 use crate::units::rec;
-use crate::units::u12a_small::*;
 use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
@@ -720,27 +718,14 @@ pub(crate) fn cond_host_view(op: i32, a: u64, b: u64) -> Option<i64> {
         EE_UNITS_COND_CONDITION_TARGET => {
             crate::units::cu_world::condition_target(&mut crate::units::cu_body::game::Game::default(), a) as i64
         }
-        EE_UNITS_COND_IN_REACH => {
-            let r = crate::units::u12a_small::game::ee_units_cu_tiny(
-                EE_UNITS_CU_T_DO_IS_IN_REACH,
-                a as usize as _,
-                b as usize as _,
-                0,
-                0,
-                0.0,
-                0.0,
-                0.0,
-            );
-            i64::from(r != 0)
-        }
+        EE_UNITS_COND_IN_REACH => i64::from(crate::units::u12a_small::is_in_reach(
+            Default::default(),
+            &mut crate::units::cu_body::game::Game::default(),
+            a,
+            b,
+        )),
         EE_UNITS_COND_CAN_REACH => {
-            let r = crate::units::cu_small::game::ee_units_cu_small(
-                EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
-                a as usize as _,
-                b as usize as _,
-                0,
-            );
-            i64::from(r != 0)
+            i64::from(crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), a, b, false))
         }
         _ => return None,
     })

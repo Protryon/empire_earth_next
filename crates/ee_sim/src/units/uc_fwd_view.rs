@@ -11,11 +11,8 @@
 
 use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
-use std::ptr::null_mut;
 
 use crate::units::cls_status_host::*;
-use crate::units::cu_small::*;
-use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -23,8 +20,6 @@ use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::uck_kinds::*;
 
-use crate::units::cu_small::game::ee_units_cu_small;
-use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
 use crate::units::uck_kinds::game::ee_units_uck_call;
 
@@ -75,7 +70,7 @@ pub(crate) fn fwd_view(
     f: &mut [f32; 4],
 ) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
+    let (k, u, o) = (p(class), p(unit), p(a));
     {
         let v = match (kind, op) {
             // the class host's (every kind's host passes them on)
@@ -83,7 +78,12 @@ pub(crate) fn fwd_view(
                 crate::units::waypoints::ee_units_waypoints_drop(unit);
                 0
             }
-            (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
+            (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(crate::units::cu_small::reach(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                a,
+                false,
+            )),
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
@@ -110,7 +110,10 @@ pub(crate) fn fwd_view(
                 crate::units::ucp_people::game::resources_rotting(unit);
                 0
             }
-            (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
+            (_, EE_UNITS_UC_SET_OWNER) => {
+                crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), a, unit);
+                0
+            }
             (_, EE_UNITS_UC_SET_GOAL) => {
                 crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
                 0
@@ -129,10 +132,21 @@ pub(crate) fn fwd_view(
                 0
             }
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {
-                done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, u, n, b as u32 as i64))
+                crate::units::cu_small::set_animation_frame(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit,
+                    b as u32 as i64,
+                );
+                0
             }
-            (_, EE_UNITS_UC_RELEASE_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_RELEASE_SOUND, u, n, 0)),
-            (_, EE_UNITS_UC_SET_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_SOUND, u, o, 0)),
+            (_, EE_UNITS_UC_RELEASE_SOUND) => {
+                crate::units::cu_small::release_sound(&mut crate::units::cu_body::game::Game::default(), unit);
+                0
+            }
+            (_, EE_UNITS_UC_SET_SOUND) => {
+                crate::units::cu_small::set_sound(&mut crate::units::cu_body::game::Game::default(), unit, a);
+                0
+            }
             (_, EE_UNITS_UC_FIRE_SHOT) => {
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
                 0
