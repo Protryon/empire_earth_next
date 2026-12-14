@@ -218,14 +218,15 @@ pub(crate) fn cond_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, mut io: Option<&
             0
         }
         EE_UNITS_UAI_GOAL_FORCED_MOVE => i64::from(crate::units::goal_calls::ee_units_location_goal_of(b).forced_move),
-        EE_UNITS_UAI_FIND_TARGET_NEAR => {
-            let f = io.as_ref()?.f.to_bits() as i64;
-            let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR;
-            crate::units::uu_body::game::ee_units_ub_body(w, a, 0, c as i32 as i64, d as i32 as i64, f)
-        }
+        EE_UNITS_UAI_FIND_TARGET_NEAR => crate::units::uu_body::find_target_near(
+            &mut crate::units::uu_body::game::host(),
+            a,
+            c as i32 as i64,
+            d as i32 as i64,
+            io.as_ref()?.f,
+        ) as i64,
         EE_UNITS_UAI_FIND_NEARBY_TARGET => {
-            let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEARBY_TARGET;
-            crate::units::uu_body::game::ee_units_ub_body(w, a, 0, 0, 0, 0)
+            crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64
         }
         EE_UNITS_UAI_NEW_ATTACK => new_attack(a, b, false) as i64,
         EE_UNITS_UAI_SET_GOAL => {

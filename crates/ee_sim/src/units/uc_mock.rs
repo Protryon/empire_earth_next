@@ -10,6 +10,20 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub sea: crate::units::ucg_sea::tests::Sea,
+    pub coords: [i32; 2],
+    pub coord_reads: Vec<u64>,
+    pub tile_queries: Vec<[i32; 2]>,
+    pub tile_answer: u64,
+    pub tile_results: std::collections::VecDeque<u64>,
+    /// Statement count, unit handle and height for each transformation applied.
+    pub transform_writes: Vec<(usize, u64, f32)>,
+    /// Unit, statements and edits completed when reading its transformation.
+    pub transform_reads: Vec<(u64, usize, usize)>,
+    pub queue_reads: Vec<(u64, usize)>,
+    pub first_goal: u64,
+    pub target: u64,
+    pub goal_location: Option<[f32; 3]>,
     pub goal_kind: u8,
     pub goal_handle: u64,
     pub goal_queries: Vec<u64>,
@@ -19,6 +33,7 @@ pub struct Mock {
     pub model_reads: Vec<(u64, u32)>,
     pub conversion_records:
         Vec<(crate::combat::decide::EeCombatCanConvertIn, crate::combat::decide::EeCombatCanConvertOut)>,
+    pub ground: crate::units::ucg_ground::tests::Ground,
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
@@ -26,9 +41,6 @@ pub struct Mock {
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
     pub media_requests: Vec<(u64, u64, bool, bool)>,
-    pub class_media: Vec<(u64, u64)>,
-    pub class_effects: [u32; crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS],
-    pub classified: Vec<u64>,
     pub tile_units: BTreeMap<u64, Vec<u64>>,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
@@ -51,6 +63,30 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_coords(mut self, x: i32, y: i32) -> Self {
+        self.coords = [x, y];
+        self
+    }
+    pub fn with_tile(mut self, tile: u64) -> Self {
+        self.tile_answer = tile;
+        self
+    }
+    pub fn with_tiles(mut self, tiles: &[u64]) -> Self {
+        self.tile_results.extend(tiles);
+        self
+    }
+    pub fn with_first_goal(mut self, goal: u64) -> Self {
+        self.first_goal = goal;
+        self
+    }
+    pub fn with_target(mut self, target: u64) -> Self {
+        self.target = target;
+        self
+    }
+    pub fn with_location(mut self, location: [f32; 3]) -> Self {
+        self.goal_location = Some(location);
+        self
+    }
     pub fn with_goal(mut self, goal: u64) -> Self {
         self.goal_handle = goal;
         self
@@ -151,6 +187,34 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
+        self.coord_reads.push(unit);
+        self.coords
+    }
+    fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
+        self.tile_queries.push(xy);
+        self.tile_results.pop_front().unwrap_or(self.tile_answer)
+    }
+
+    fn apply_transform(&mut self, unit: u64, m: &[[f32; 4]; 4]) {
+        self.transform_writes.push((self.log.len(), unit, m[2][3]));
+    }
+    fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4]) {
+        self.transform_reads.push((unit, self.log.len(), self.edits.len()));
+    }
+    fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
+        self.queue_reads.push((unit, queue));
+        self.first_goal
+    }
+    fn attack_unit_target(&mut self, _goal: u64) -> u64 {
+        self.target
+    }
+    fn read_goal_location(&mut self, _goal: u64, point: &mut [f32; 3]) {
+        if let Some(p) = self.goal_location {
+            *point = p;
+        }
+    }
+
     fn complex_handle(&mut self, unit: u64) -> u64 {
         self.complex_reads.push(unit);
         self.linked_unit

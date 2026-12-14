@@ -79,7 +79,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         .unwrap_or_default()
     }
     fn tile_xy(&mut self, unit: u64) -> [i32; 2] {
-        rec::with_unit(unit, |u| [u.rts.mTileX as i32, u.rts.mTileY as i32]).unwrap_or_default()
+        crate::units::uc_body::UcHost::tile_coords(self, unit)
     }
     fn cruise(&mut self, class: u64) -> f32 {
         rec::with_class(class, |c| c.unit_class().fields.mCruiseAltitude).unwrap_or_default()
@@ -88,8 +88,7 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::units::landing::ee_units_find_landing_point(unit, target);
     }
     fn map_tile(&mut self, xy: [i32; 2]) -> u64 {
-        let map = WorldUnits.map();
-        WorldUnits.map_tile(map, xy[0], xy[1])
+        crate::units::uc_body::UcHost::tile_at(self, xy)
     }
     fn closest_tile(&mut self, at: [f32; 3]) -> u64 {
         crate::terrain::ground::closest_tile(at).0 as u64
@@ -143,12 +142,13 @@ impl UcaRust for crate::units::uc_body::game::Game {
         crate::world::unit_fields::behavior_fields(behavior).is_some_and(|b| b.mCanTargetEnemies)
     }
     fn nearby_target(&mut self, unit: u64, tile: [i32; 2], radius: f32) -> u64 {
-        use crate::units::uu_body;
-        uu_body::game::call(
-            uu_body::EE_UNITS_UB_DO_FIND_TARGET_NEAR,
-            [unit, 0],
-            [i64::from(tile[0]), i64::from(tile[1]), i64::from(radius.to_bits())],
-        ) as u64
+        crate::units::uu_body::find_target_near(
+            &mut crate::units::uu_body::game::host(),
+            unit,
+            i64::from(tile[0]),
+            i64::from(tile[1]),
+            radius,
+        )
     }
     fn set_attack_target(&mut self, goal: u64, enemy: u64) {
         goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::SetTarget, (enemy, 0));

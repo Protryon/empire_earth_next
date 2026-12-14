@@ -76,9 +76,9 @@ fn unit_of(world: &crate::World, v: &UnitView) -> GroupUnit {
     u
 }
 
-/// Runs `f` on a live player's group lists (`mGroupLists`).
+/// Runs `f` on a live player's group lists.
 pub(crate) fn with_lists<R>(player: u64, f: impl FnOnce(&mut EeUnitsPlayerGroups) -> R) -> R {
-    go::with_player_groups_mut(player, f).expect("live player for mGroupLists")
+    go::with_player_groups_mut(player, f).expect("live player for group lists")
 }
 
 /// Runs `f` on a live `PlayerView` for `player`.
@@ -275,13 +275,13 @@ impl GroupHost for GameGroups {
     fn player_id(&mut self, player: u64) -> i64 {
         with_player(player, |p| p.id() as i64).unwrap_or(0)
     }
-    fn player_groups(&mut self, player: u64, list: u32) -> Vec<u64> {
+    fn player_groups(&mut self, player: u64, list: go::GroupList) -> Vec<u64> {
         with_lists(player, |l| l.get(list).to_vec())
     }
-    fn player_groups_clear(&mut self, player: u64, list: u32) {
-        with_lists(player, |l| l.clear(list))
+    fn player_groups_clear(&mut self, player: u64, list: go::GroupList) {
+        with_lists(player, |l| l.get_mut(list).clear())
     }
-    fn player_groups_erase(&mut self, player: u64, list: u32, group: u64) {
+    fn player_groups_erase(&mut self, player: u64, list: go::GroupList, group: u64) {
         with_lists(player, |l| l.erase_first(list, group))
     }
     fn player_selection(&mut self, player: u64, which: u32) -> u64 {
@@ -290,8 +290,8 @@ impl GroupHost for GameGroups {
         })
         .unwrap_or(0)
     }
-    fn player_groups_push(&mut self, player: u64, list: u32, group: u64) {
-        with_lists(player, |l| l.push(list, group))
+    fn player_groups_push(&mut self, player: u64, list: go::GroupList, group: u64) {
+        with_lists(player, |l| l.get_mut(list).push(group))
     }
     fn compute_values(&mut self, group: u64) {
         crate::units::ag::compute_values(&mut crate::units::ag_host::AgGame, group)

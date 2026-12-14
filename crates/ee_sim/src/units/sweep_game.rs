@@ -11,15 +11,12 @@ use crate::units::cls_dispatch::{
     EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING,
 };
 use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_group};
-use crate::units::group_obj::{ee_units_player_groups_len, ee_units_player_groups_push, EeUnitsGroup};
+use crate::units::group_obj::EeUnitsGroup;
 
 use crate::units::unit_sweep::*;
 
-/// `PLAYER_GROUPS_PENDING` (rust/sim/units.h `EE_UNITS_PLAYER_GROUPS_PENDING`)
-use crate::units::group_obj::EE_UNITS_PLAYER_GROUPS_PENDING as PENDING;
 /// `true ? 13 : 14`: the group's `AddMember(unit, true)`
 const GROUP_ADD_MEMBER: i32 = 13;
-/// the goal kinds (`EEUnitGoal::New*`'s first argument)
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -120,7 +117,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
         EE_UNITS_SWEEP_OP_ADD_PENDING_GROUP => {
             let player = crate::units::group_obj::player_of(a);
             crate::units::group_host::with_lists(player, |groups| {
-                ee_units_player_groups_push(groups, PENDING, a as usize as *mut EeUnitsGroup);
+                groups.pending.push(a);
             });
             0
         }
@@ -144,7 +141,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             0
         }
         EE_UNITS_SWEEP_OP_PENDING_GROUPS => {
-            crate::units::group_host::with_lists(a, |groups| ee_units_player_groups_len(groups, PENDING) as i64)
+            crate::units::group_host::with_lists(a, |groups| groups.pending.len() as i64)
         }
         EE_UNITS_SWEEP_OP_TELL => {
             let at = [pt[0], pt[1], pt[2]];

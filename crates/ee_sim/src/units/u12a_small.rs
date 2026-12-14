@@ -7,14 +7,11 @@
 
 use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_cargo::EE_UNITS_CU_REFERENCE;
 use crate::units::cu_records::{Change, Link, Query};
-use crate::units::cu_small::{EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_COMPLEX, EE_UNITS_CU_S_RESET_UNIT};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 // ---- the statements (`op`; the answer). `a` is another object, `b`, `c` values, `f` floats.
-/// `MoveToLocation(f[0], f[1], b != 0)`
-pub const EE_UNITS_CU_T_MOVE_TO_LOCATION: i32 = 12000;
+
 /// `mPhysicalModel.SetLocationXY(f[0], f[1])`
 pub const EE_UNITS_CU_T_PM_SET_XY: i32 = 12001;
 /// `mPhysicalModel.SetLocationXYZ(GE3DPoint(f[0], f[1], f[2]))`
@@ -37,7 +34,7 @@ fn allocate(heap: bool) -> u64 {
 }
 
 fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
-    h.cu(EE_UNITS_CU_T_MOVE_TO_LOCATION, unit, 0, i64::from(update_tiles), 0, &mut [x, y, 0.0, 0.0]);
+    h.move_to_location(unit, update_tiles, [x, y]);
 }
 
 /// `SetLocationXY(x, y, update tiles)`: the unit moved, then its model's 2D location.
@@ -67,9 +64,9 @@ pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
 pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
     let unit = allocate(heap);
-    for op in [EE_UNITS_CU_S_RESET, EE_UNITS_CU_S_RESET_UNIT, EE_UNITS_CU_S_RESET_COMPLEX] {
-        q(h, op, unit, 0, 0, 0);
-    }
+    h.reset_rts(unit);
+    h.reset_unit(unit);
+    h.reset_complex(unit);
     unit
 }
 
@@ -99,7 +96,7 @@ pub fn set_owner<H: CuHost + ?Sized>(h: &mut H, unit: u64, owner: u64) {
             h.dereference(unit, old);
         }
         h.write_record(unit, Change::Link(Link::Owner, owner));
-        q(h, EE_UNITS_CU_REFERENCE, unit, owner, 0, 0);
+        h.reference_other(unit, owner);
     }
 }
 
@@ -306,7 +303,7 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [2.5, 3.5, 0.0]),
+                (Trace::MoveToLocation, 1, 0, 1, 0, [2.5, 3.5, 0.0]),
                 (Trace::Other(EE_UNITS_CU_T_PM_SET_XY), 1, 0, 0, 0, [2.5, 3.5, 0.0])
             ]
         );
@@ -315,7 +312,7 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 0, 0, [4.0, 5.0, 0.0]),
+                (Trace::MoveToLocation, 1, 0, 0, 0, [4.0, 5.0, 0.0]),
                 (Trace::Other(EE_UNITS_CU_T_PM_SET_XYZ), 1, 0, 0, 0, [4.0, 5.0, 6.0])
             ]
         );
@@ -327,7 +324,7 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [7.0, 8.0, 0.0]),
+                (Trace::MoveToLocation, 1, 0, 1, 0, [7.0, 8.0, 0.0]),
                 (Trace::TPmSetLocation, 1, std::ptr::from_ref(&matrix) as usize as u64, 0, 0, [0.0; 3])
             ]
         );
@@ -341,14 +338,7 @@ mod tests {
     fn the_pool_bodies_in_the_originals_order() {
         let mut r = Rec::default();
         let heap = create(&mut r, true);
-        assert_eq!(
-            ops(&r),
-            [
-                Trace::Other(EE_UNITS_CU_S_RESET),
-                Trace::Other(EE_UNITS_CU_S_RESET_UNIT),
-                Trace::Other(EE_UNITS_CU_S_RESET_COMPLEX)
-            ]
-        );
+        assert_eq!(ops(&r), [Trace::ResetRts, Trace::ResetUnit, Trace::ResetComplex]);
         assert!(r.log.iter().all(|e| e.1 == heap));
         let mut observed = None;
         let args = (0x90, 0x91, 0x92, 3);
@@ -397,7 +387,7 @@ mod tests {
                 (Trace::Read(Query::Owner), 0),
                 (Trace::Dereference, 0x30),
                 (Trace::Link(Link::Owner), 0x40),
-                (Trace::Other(EE_UNITS_CU_REFERENCE), 0x40)
+                (Trace::ReferenceOther, 0x40)
             ]
         );
         let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x40)], ..Default::default() };
@@ -405,7 +395,7 @@ mod tests {
         assert_eq!(ops(&r), [Trace::Read(Query::Owner)]);
         let mut r = Rec::default();
         set_owner(&mut r, 1, 0x40);
-        assert_eq!(ops(&r), [Trace::Read(Query::Owner), Trace::Link(Link::Owner), Trace::Other(EE_UNITS_CU_REFERENCE)]);
+        assert_eq!(ops(&r), [Trace::Read(Query::Owner), Trace::Link(Link::Owner), Trace::ReferenceOther]);
         let mut r = Rec { answers: vec![(Trace::Read(Query::Holder), 0x50)], ..Default::default() };
         clear_holder(&mut r, 1);
         assert_eq!(ops(&r), [Trace::Read(Query::Holder), Trace::Dereference, Trace::Link(Link::Holder)]);

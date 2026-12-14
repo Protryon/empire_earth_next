@@ -128,7 +128,7 @@ impl AgHost for AgGame {
         let player = go::player_of(g);
         go::set_goal(&mut GameGroups, ng as go::G, goal, queued);
         with_group_fields(ng, |f| f.mAction = action);
-        GameGroups.player_groups_push(player, go::EE_UNITS_PLAYER_GROUPS_PENDING, ng);
+        GameGroups.player_groups_push(player, go::GroupList::Pending, ng);
         crate::units::ag::plan(self, ng);
         self.send_command(ng, target, command);
         let n = go::len(ng as go::G) as i64;
@@ -297,14 +297,7 @@ impl AgHost for AgGame {
         // `EECanPriestConvert(u, target)` (uu_body.rs)
         // SAFETY: two live complex units
         {
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_CAN_PRIEST_CONVERT,
-                u,
-                target,
-                0,
-                0,
-                0,
-            ) != 0
+            crate::units::uu_body::can_priest_convert(&mut crate::units::uu_body::game::host(), u, target)
         }
     }
     fn can_cast(&mut self, u: u64, calamity: u64, node: u64) -> bool {

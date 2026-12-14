@@ -86,14 +86,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                 0
             }
             GoalOp::SpaceWall => {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_SPACE_ENERGY_WALL,
-                    a,
-                    0,
-                    0,
-                    0,
-                    0,
-                );
+                crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
                 0
             }
             GoalOp::ScaledCost => {
@@ -204,8 +197,7 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
             GoalOp::FindPlain => game_hooks::world_unit(a as u32 as u32) as i64,
             GoalOp::InContactRange => i64::from(crate::combat::cg_query::cgq_in_contact_range(a, b, io.f[0])),
             GoalOp::FindNearbyTarget => {
-                let w = crate::units::uu_body::EE_UNITS_UB_DO_FIND_NEARBY_TARGET;
-                crate::units::uu_body::game::ee_units_ub_body(w, a, 0, 0, 0, 0)
+                crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), a) as i64
             }
             GoalOp::IsTransport => i64::from(crate::units::uc_is::ee_units_uc_is(
                 class_of(a),

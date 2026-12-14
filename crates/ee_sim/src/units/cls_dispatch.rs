@@ -321,9 +321,25 @@ const fn body_table() -> [[u8; 256]; EE_UNITS_BODY_COUNT] {
 /// The body each virtual runs by `EEUnitClass::mCategory` (below 256), read by `EE_CLASS_BODY` (ee/EEUnitKind.h).
 pub static EE_UNIT_CLASS_BODIES: [[u8; 256]; EE_UNITS_BODY_COUNT] = body_table();
 
+/// Fortresses override the naval and space exclusions before the base building test.
+pub fn is_land_building(category: usize) -> bool {
+    EE_UNIT_CLASS_KINDS.get(category).is_some_and(|&k| {
+        k & EE_CLASS_KIND_FORTRESS != 0
+            || (k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) == 0
+                && k & EE_CLASS_KIND_BUILDING != 0)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn land_building_matches_all_dispatch_categories() {
+        for (category, &body) in EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING].iter().enumerate() {
+            assert_eq!(is_land_building(category), matches!(body, 1 | 3), "category {category}");
+        }
+        assert!(!is_land_building(256));
+    }
 
     #[test]
     fn the_deepest_kind_wins_in_the_dispatchers_order() {
