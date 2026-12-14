@@ -1267,16 +1267,24 @@ pub trait UcHost {
         input
     }
 
-    fn healing_input(&mut self, unit: u64, cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+    fn healing_points(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit_stats(unit, |stats| stats.mHealingPoints).unwrap_or_default()
+    }
+
+    /// Resolve the slot and both units together. Applying a previous heal can invalidate either unit.
+    fn healing_input(&mut self, unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
         crate::units::rec::with_world_unit(unit, |w, u| {
-            let target = crate::units::rec::unit_in(w, cargo)?;
+            let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
             let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
             let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
-            Some(crate::combat::EeCombatHealIn {
-                hit_points: target.unit.mHitPoints,
-                healing: healer_stats.fields.mHealingPoints,
-                max_hit_points: target_stats.fields.mMaxHitPoints,
-            })
+            Some((
+                target.as_handle(),
+                crate::combat::EeCombatHealIn {
+                    hit_points: target.unit.mHitPoints,
+                    healing: healer_stats.fields.mHealingPoints,
+                    max_hit_points: target_stats.fields.mMaxHitPoints,
+                },
+            ))
         })?
     }
 

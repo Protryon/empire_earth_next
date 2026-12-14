@@ -79,14 +79,6 @@ pub const EE_UNITS_UC_TAGS_SCALE: i32 = 481;
 pub const EE_UNITS_UC_TAG_POINT_AT: i32 = 482;
 /// `gEffectManager->CreateTransformationEffect(the supplied transformation, class->mRippleEffect, NULL)`
 pub const EE_UNITS_UC_RIPPLE_EFFECT_AT: i32 = 484;
-/// `unit->mStats->mHealingPoints`
-pub const EE_UNITS_UC_HEALING_POINTS: i32 = 485;
-/// `unit->GetCargo(b)`
-pub const EE_UNITS_UC_CARGO_AT: i32 = 491;
-/// simple unit `a`'s `IsPathMarker()`
-pub const EE_UNITS_UC_IS_PATH_MARKER: i32 = 505;
-/// `gWorld.mMap->mUnitRegions`
-pub const EE_UNITS_UC_UNIT_REGIONS: i32 = 506;
 /// `EEUnitClassCount()`
 pub const EE_UNITS_UC_CLASS_COUNT: i32 = 508;
 
@@ -100,11 +92,10 @@ const TERRAIN_SHALLOW_WATER: i64 = 10;
 /// the horse breath's tag point kind and the ripples'
 const TAGS_HORSE_BREATH: i64 = 0x16;
 
-/// The unit-region table's Rust (ee_combat's FFI functions, as the C++ called them).
+/// A placed unit's tile and complex handle are captured before editing the active map.
 pub trait UcRegions {
-    fn regions_size(&mut self, table: u64) -> i64;
-    fn regions_add(&mut self, table: u64, x: u32, y: u32, unit: u64);
-    fn regions_remove(&mut self, table: u64, x: u32, y: u32, unit: u64);
+    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)>;
+    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions));
 }
 
 /// Tick-local copy. No reference to a unit or class survives the graphics lookup.
@@ -476,12 +467,11 @@ pub fn create_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 }
 
 /// `HealGarrison(unit)`: the living units garrisoned in a living unit healed by its healing points each second.
-pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_HEALING_POINTS) == 0 || s.h.passenger_count(unit) == 0 || s.h.cinematic() {
+pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    if h.healing_points(unit) == 0 || h.passenger_count(unit) == 0 || h.cinematic() {
         return;
     }
-    let state = s.h.regeneration_input(unit);
+    let state = h.regeneration_input(unit);
     let timer = ee_combat_timer_captured(&crate::combat::EeCombatTimerIn {
         timer: state.timer,
         tick_ms: state.tick_ms,
@@ -489,22 +479,21 @@ pub fn heal_garrison<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     });
     if timer.due != 0 && state.hit_points > 0 {
         let mut healed = false;
-        let count = s.h.passenger_count(unit);
+        let count = h.passenger_count(unit);
         for i in 0..count {
-            let cargo = s.b(EE_UNITS_UC_CARGO_AT, i64::from(i)) as u64;
             // The previous hit-point update can change the next cargo's state.
-            let Some(input) = s.h.healing_input(unit, cargo) else { continue };
+            let Some((cargo, input)) = h.healing_input(unit, i) else { continue };
             let change = ee_combat_heal_captured(&input);
             if change.set != 0 {
-                s.h.set_unit_hit_points(cargo, change.hit_points);
+                h.set_unit_hit_points(cargo, change.hit_points);
                 healed = true;
             }
         }
         if healed {
-            s.h.refresh_active_group(unit);
+            h.refresh_active_group(unit);
         }
     }
-    s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(timer.timer));
+    h.edit_unit(unit, UnitEdit::RegenerationTimer(timer.timer));
 }
 
 /// `Regenerate(unit)`: a living unit's hit points regenerated each second up to its maximum (not in cinematics).
@@ -522,49 +511,37 @@ pub fn regenerate<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 
 /// `BaseAddToRegion(unit)` (`add`) / `BaseRemoveFromRegion(unit)`: a placed unit (not a path marker) added to or
 /// removed from the map's unit region of its tile.
-pub fn region<H: UcHost + UcRegions + ?Sized>(h: &mut H, class: u64, simple: u64, add: bool) {
-    let table;
-    let tile;
-    let complex;
-    {
-        let mut s = S { h: &mut *h, class, unit: 0 };
-        if !s.h.has_tile_node(simple) || s.a(EE_UNITS_UC_IS_PATH_MARKER, simple) != 0 {
-            return;
+pub fn region<H: UcRegions + ?Sized>(h: &mut H, _class: u64, simple: u64, add: bool) {
+    let Some((tile, complex)) = h.region_member(simple) else { return };
+    h.edit_regions(|table| {
+        let size = table.size();
+        let [x, y] = tile.map(|axis| axis.wrapping_div(size) as u32);
+        if add {
+            table.add(x, y, complex)
+        } else {
+            table.remove(x, y, complex)
         }
-        table = s.s(EE_UNITS_UC_UNIT_REGIONS) as u64;
-        tile = s.h.tile_coords(simple);
-        complex = s.h.complex_handle(simple);
-    }
-    let size = h.regions_size(table) as i32;
-    let [x, y] = tile.map(|axis| axis.wrapping_div(size) as u32);
-    if add {
-        h.regions_add(table, x, y, complex);
-    } else {
-        h.regions_remove(table, x, y, complex);
-    }
+    });
 }
 
 #[cfg(not(test))]
-pub(crate) mod game {
-    use super::*;
-    use crate::combat::regions::EeCombatUnitRegions;
-    use crate::units::uc_body::game::Game;
-
-    pub(crate) fn with_table<R>(table: u64, f: impl FnOnce(&mut EeCombatUnitRegions) -> R) -> R {
-        // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-        f(unsafe { crate::world::unit_arrays::mut_at(table as usize) })
+impl UcRegions for crate::units::uc_body::game::Game {
+    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
+        crate::units::rec::with_unit_and_class(simple, |world, u, class| {
+            u.rts.mTileNode?;
+            if class.is_some_and(|c| matches!(c.fields.mUnitType, 0x104 | 0xdf)) {
+                return None;
+            }
+            let complex = world.units().handle_of_opt(u.unit.mComplexUnit);
+            Some(([u.rts.mTileX, u.rts.mTileY], complex))
+        })?
     }
-
-    impl UcRegions for Game {
-        fn regions_size(&mut self, table: u64) -> i64 {
-            i64::from(with_table(table, |t| t.size()))
-        }
-        fn regions_add(&mut self, table: u64, x: u32, y: u32, unit: u64) {
-            with_table(table, |t| t.add(x, y, unit))
-        }
-        fn regions_remove(&mut self, table: u64, x: u32, y: u32, unit: u64) {
-            with_table(table, |t| t.remove(x, y, unit))
-        }
+    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
+        crate::units::rec::MapSource::Active(0).edit(|map| {
+            if let Some(table) = map.unit_regions_mut() {
+                edit(table);
+            }
+        });
     }
 }
 

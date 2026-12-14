@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    healing_reads: Vec<u64>,
     next_parts: BTreeMap<u64, u64>,
     playing: Option<u32>,
     audio_samples: usize,
@@ -94,6 +95,10 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn healing_points(&mut self, unit: u64) -> i32 {
+        self.healing_reads.push(unit);
+        0
+    }
     fn next_part(&mut self, u: u64) -> u64 {
         self.next_parts.get(&u).copied().unwrap_or_default()
     }
@@ -341,7 +346,7 @@ fn building_production_counts_down_and_produces() {
     assert_eq!(h.produced, [(100, 1, 40)]);
     assert!(h.edits.contains(&(1, UnitEdit::ProductionTime(5000))), "a failed production waits 5 s");
     // the garrison's healing (uc_anim.rs) reads the healing points first: none here
-    assert_eq!(h.ops().last(), Some(&crate::units::uc_anim::EE_UNITS_UC_HEALING_POINTS));
+    assert_eq!(h.healing_reads, [1]);
     // a technology is researched at once; a disabled living building does nothing
     let mut h = Mock::default().with_production(30).with_life(&[true]).with_instant_build();
     update_building(&mut h, 100, 1);
