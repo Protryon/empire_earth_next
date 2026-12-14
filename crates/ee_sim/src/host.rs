@@ -220,7 +220,7 @@ pub struct GameHost {
     pub tag_chain: fn(u64, usize) -> Option<crate::units::uc_create::TagChain>,
     pub world_line: fn() -> ee_base::math::types::Ge3DLine,
     pub ee_units_uc_host: fn(i32, u64, u64, u64, i64, i64, Option<&mut [f32; 4]>) -> i64,
-    pub ee_units_ub_host: fn(i32, u64, u64, i64, i64, i64, Option<&mut [f32; 4]>) -> i64,
+    pub apply_unit_action: fn(crate::units::uu_body::UnitAction<'_>),
     // the game's globals (ee_game gamecpp globals.rs, global_objects.rs)
     /// `gFreeCamera`
     pub g_free_camera: fn() -> bool,

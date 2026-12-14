@@ -16,7 +16,3 @@ pub fn ee_screens_civm_apply_upgrade(upgrade: u32, player: i32) -> bool {
 pub fn ee_screens_civm_has_power(player: usize, id: i32) -> bool {
     m::has_power(player, id)
 }
-
-pub fn ee_screens_civm_split(upgrade: u32) -> (u32, u32) {
-    m::split(upgrade)
-}

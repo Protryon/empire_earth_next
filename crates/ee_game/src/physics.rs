@@ -477,32 +477,6 @@ fn view<R>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
     f(&WorldView::global(&token).expect("the world's layout"))
 }
 
-fn influence_rect([bottom, left, right, top]: [i32; 4], size: i32) -> Option<ee_sim::cp::influence::EeCpRect> {
-    (size > 0).then(|| ee_sim::cp::influence::EeCpRect {
-        left: left / size,
-        top: top / size,
-        right: right / size,
-        bottom: bottom / size,
-    })
-}
-
-/// Read the AI search rectangle and its region scale under one physics world borrow.
-pub(crate) fn sum_others_influence(player: u32, area: [i32; 4]) -> i64 {
-    view(|world| {
-        let Some((table, size)) = world.influence_table() else { return 0 };
-        influence_rect(area, size).map_or(0, |rect| i64::from(table.sum_others_value(player, rect)))
-    })
-}
-
-#[test]
-fn influence_regions_use_search_order_and_signed_truncation() {
-    let area = [31, -7, 20, 4];
-    let rect = influence_rect(area, 4).unwrap();
-    assert_eq!([rect.left, rect.top, rect.right, rect.bottom], [-1, 1, 5, 7]);
-    assert!(influence_rect(area, 0).is_none());
-    assert!(influence_rect(area, -1).is_none());
-}
-
 /// `gWorld.mNumPlayers`.
 fn num_players() -> i64 {
     view(|w| w.num_players() as u32 as i64)

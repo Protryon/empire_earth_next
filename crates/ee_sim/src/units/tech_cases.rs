@@ -357,7 +357,7 @@ pub(crate) fn sr(op: i32, unit: u64, a: u64) -> Option<i64> {
     Some(h(node_of(unit_player(owner)?, technology)))
 }
 
-/// The unit utilities' host's statement `op` (EEFOFindNewTargetNearOldTarget.cpp `ee_units_ub_host`).
+/// Technology operations used by unit bodies.
 pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
     use crate::units::uu_body::{EE_UNITS_UB_TECHNOLOGY, EE_UNITS_UB_TECH_AVAILABLE, EE_UNITS_UB_UNIT_TECHNOLOGY};
     Some(match op {

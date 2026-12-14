@@ -5,8 +5,7 @@
 //! `EEGetWaitingGatherer`, `EEUpgradeHitPoints` and its functor's `Apply`, `EEForEachUnitOf`,
 //! `EEForEachPlayersUnit`, `EEMovePassengers`, `EETakeOverLoad`, `EEGetPlayerClassGraphic`, `EEFindTargetNear`,
 //! `EEFindNearbyTarget`, `EECanBallisticHit`, `EECanPriestConvert`, the space walls' energy walls,
-//! `EEHasCivilizationUpgrade`. Every C++ statement of the originals is one operation of [`UbHost::ub`] (the game's:
-//! `ee_units_ub_host`, EEFOFindNewTargetNearOldTarget.cpp, one statement a case), asked in the original's order; the
+//! `EEHasCivilizationUpgrade`. The simulation answers [`UbHost::ub`] in the original order. The
 //! choices, loops and arithmetic are here. `a`, `b` objects (a unit as its `EEUnit*`), `c`, `d`, `e` values, `f`
 //! floats in and out.
 
@@ -50,10 +49,6 @@ pub const EE_UNITS_UB_UPGRADE_AT: i32 = 15;
 pub const EE_UNITS_UB_UPGRADE_NAME: i32 = 16;
 /// player `a`'s `mCivilization.GetAvailablePoints()`
 pub const EE_UNITS_UB_AVAILABLE_POINTS: i32 = 17;
-/// player `a`'s `mCivilization.CanAfford(c, &the cost, NULL)`
-pub const EE_UNITS_UB_CAN_AFFORD: i32 = 18;
-/// player `a`'s `mCivilization.SetPointsAndMax(GetMaxPoints() + the cost)`
-pub const EE_UNITS_UB_SET_POINTS_AND_MAX: i32 = 19;
 /// player `a`'s `mCivilization.Buy(c, GetPlayerID(), true)`
 pub const EE_UNITS_UB_BUY: i32 = 20;
 /// player `a`'s `mCivilization.SetPoints(c)`
@@ -404,7 +399,6 @@ pub const EE_UNITS_UB_AREA_RIGHT: i32 = 210;
 
 // ---- the bodies (`ee_units_ub_body`'s `what`)
 pub const EE_UNITS_UB_DO_CONVERT_UNIT: i32 = 1;
-pub const EE_UNITS_UB_DO_UPGRADE_TEXT: i32 = 2;
 pub const EE_UNITS_UB_DO_MAKE_UNIT_COPY: i32 = 3;
 pub const EE_UNITS_UB_DO_REPLACE_UNIT: i32 = 4;
 pub const EE_UNITS_UB_DO_MAKE_BUILDING: i32 = 5;
@@ -485,6 +479,35 @@ const AMMO_ANTI_AIR: i64 = 0x3c;
 const FOUNDATION_1: i64 = 0x136;
 const FOUNDATION_2: i64 = 0x132;
 const FOUNDATION_3: i64 = 0x133;
+
+/// Operations requiring game-owned lobby rules, chat or local input.
+pub enum UnitAction<'a> {
+    Grant { player: u64, upgrade: u32 },
+    Announce { player: u64, message: &'a [u8] },
+    Replant { unit_id: u32 },
+}
+
+pub(super) fn influence_rect(
+    [bottom, left, right, top]: [i32; 4],
+    size: i32,
+) -> Option<crate::cp::influence::EeCpRect> {
+    (size > 0).then(|| crate::cp::influence::EeCpRect {
+        left: left / size,
+        top: top / size,
+        right: right / size,
+        bottom: bottom / size,
+    })
+}
+
+fn split_upgrade(upgrade: u32) -> (u32, u32) {
+    (upgrade >> 16, upgrade & 0xffff)
+}
+
+/// Replace the first placeholder only, preserving the localized string's bytes.
+fn adaptation_message(format: &[u8], name: &[u8]) -> Vec<u8> {
+    let Some(pos) = format.windows(2).position(|w| w == b"%s") else { return format.to_vec() };
+    [&format[..pos], name, &format[pos + 2..]].concat()
+}
 
 /// The C++ statements of the bodies.
 pub trait UbHost {
@@ -598,7 +621,7 @@ fn ceil(value: f32) -> i32 {
 
 /// `EEFn24E68F(upgrade, text)`: the upgrade's text into the `UWideString` at `text` ("category: attribute percent%",
 /// or the attribute alone for a power level); false when a string is missing.
-pub fn upgrade_text<H: UbHost + ?Sized>(h: &mut H, upgrade: i64, text: u64) -> bool {
+fn upgrade_text<H: UbHost + ?Sized>(h: &mut H, upgrade: i64) -> bool {
     sc(h, EE_UNITS_UB_SPLIT_ATTRIBUTE, upgrade);
     let mut f = [0.0f32; 4];
     h.ub(EE_UNITS_UB_LOOKUP_LEVEL, 0, 0, upgrade, 0, 0, &mut f);
@@ -616,9 +639,9 @@ pub fn upgrade_text<H: UbHost + ?Sized>(h: &mut H, upgrade: i64, text: u64) -> b
     if !yes(s(h, EE_UNITS_UB_IS_POWER_LEVEL)) {
         // `(long)(theValue * 100.0f + 0.5f)`: a truncation
         let percent = (value * 100.0f32 + 0.5f32) as i32;
-        sac(h, EE_UNITS_UB_LEVEL_TEXT, text, i64::from(percent));
+        sc(h, EE_UNITS_UB_LEVEL_TEXT, i64::from(percent));
     } else {
-        sa(h, EE_UNITS_UB_POWER_TEXT, text);
+        s(h, EE_UNITS_UB_POWER_TEXT);
     }
     true
 }
@@ -814,8 +837,6 @@ fn adaptation<H: UbHost + ?Sized>(h: &mut H, unit: u64, player: u64) {
         return;
     }
     let points = sa(h, EE_UNITS_UB_AVAILABLE_POINTS, player);
-    sac(h, EE_UNITS_UB_CAN_AFFORD, player, upgrade);
-    sa(h, EE_UNITS_UB_SET_POINTS_AND_MAX, player);
     sac(h, EE_UNITS_UB_BUY, player, upgrade);
     sac(h, EE_UNITS_UB_SET_POINTS, player, points);
     if obj_c(h, EE_UNITS_UB_CURRENT_PLAYER, 0) == player {
@@ -1382,7 +1403,6 @@ pub fn take_over_load<H: UbHost + ?Sized>(h: &mut H, unit: u64, other: u64) {
 pub fn run<H: UbHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> i64 {
     match what {
         EE_UNITS_UB_DO_CONVERT_UNIT => convert_unit(h, a, c, c_bool(d)) as i64,
-        EE_UNITS_UB_DO_UPGRADE_TEXT => i64::from(upgrade_text(h, c, b)),
         EE_UNITS_UB_DO_MAKE_UNIT_COPY => make_unit_copy(h, a, c, b) as i64,
         EE_UNITS_UB_DO_REPLACE_UNIT => replace_unit(h, a, c, b) as i64,
         EE_UNITS_UB_DO_MAKE_BUILDING => make_building(h, a, c, d, e) as i64,
@@ -1445,6 +1465,29 @@ pub mod game {
     pub(in crate::units) struct Game {
         pub(in crate::units) direction: ee_base::math::types::GeVector,
         pub(in crate::units) waypoint: [f32; 3],
+        // Nested unit actions get their own lists and temporary labels.
+        units: Vec<u64>,
+        tiles: Vec<[i32; 2]>,
+        area: [i32; 4], // bottom, left, right, top
+        upgrades: Vec<u32>,
+        name: Vec<u8>,
+        message: Vec<u8>,
+        category: Vec<u8>,
+        attribute: Vec<u8>,
+        category_id: u32,
+        level: u32,
+        string_id: i32,
+    }
+
+    fn resource(id: i32) -> Option<Vec<u8>> {
+        let Some(mut text) = ee_base::util::strings::resource_string_for_get(id as u16) else {
+            ee_base::error::ee_error_record_native(1814);
+            return None;
+        };
+        if let Some(end) = text.iter().position(|&b| b == 0) {
+            text.truncate(end);
+        }
+        Some(text)
     }
 
     pub(crate) fn priest_destination(unit: u64, out: &mut [f32; 3]) {
@@ -1476,8 +1519,158 @@ pub mod game {
             if let Some(v) = crate::units::tech_cases::ub(op, a, c) {
                 return v;
             }
+            use crate::tech::civ;
+            use crate::units::player_objects::{with_player_civ, with_player_civ_mut};
             use crate::units::rec;
             match op {
+                EE_UNITS_UB_HAS_UPGRADE => with_player_civ(a, |_, civ| {
+                    i64::from(civ.mPurchasedUpgrades.as_slice().iter().any(|&item| i64::from(item) == c))
+                })
+                .unwrap_or_default(),
+                EE_UNITS_UB_AVAILABLE_POINTS => {
+                    with_player_civ(a, |_, civ| i64::from(civ.mAvailablePoints)).unwrap_or_default()
+                }
+                EE_UNITS_UB_BUY => {
+                    (crate::host::game().apply_unit_action)(UnitAction::Grant { player: a, upgrade: c as u32 });
+                    0
+                }
+                EE_UNITS_UB_SET_POINTS => {
+                    with_player_civ_mut(a, |_, civ| civ.mAvailablePoints = c as u32);
+                    0
+                }
+                EE_UNITS_UB_AREA_TOP | EE_UNITS_UB_AREA_BOTTOM | EE_UNITS_UB_AREA_LEFT | EE_UNITS_UB_AREA_RIGHT => {
+                    let index = match op {
+                        EE_UNITS_UB_AREA_BOTTOM => 0,
+                        EE_UNITS_UB_AREA_LEFT => 1,
+                        EE_UNITS_UB_AREA_RIGHT => 2,
+                        _ => 3,
+                    };
+                    self.area[index] = c as i32;
+                    0
+                }
+                EE_UNITS_UB_SEARCH_TARGET => {
+                    let [bottom, left, right, top] = self.area;
+                    crate::units::uu_search::game::ee_units_sr_search_target(
+                        a,
+                        left,
+                        top,
+                        right,
+                        bottom,
+                        c as i32,
+                        d as i32,
+                        f32::from_bits(e as u32),
+                    ) as i64
+                }
+                EE_UNITS_UB_SPLIT_ATTRIBUTE => {
+                    (self.category_id, self.level) = split_upgrade(c as u32);
+                    0
+                }
+                EE_UNITS_UB_LOOKUP_LEVEL => {
+                    let [value, bonus, ..] = f;
+                    i64::from(civ::ee_tech_civ_category_level(self.category_id, self.level, value, bonus))
+                }
+                EE_UNITS_UB_CATEGORY_NAME_ID => {
+                    let name = civ::ee_tech_civ_category(self.category_id).map(|entry| entry.mNameID);
+                    self.string_id = name.unwrap_or(0);
+                    i64::from(name.is_some())
+                }
+                EE_UNITS_UB_LEVEL_NAME_ID => {
+                    self.string_id = civ::ee_tech_civ_level_name_id(self.level);
+                    0
+                }
+                EE_UNITS_UB_CATEGORY_STRING | EE_UNITS_UB_ATTRIBUTE_STRING => {
+                    // Preserve the game's adapter convention: a found string returned 1.
+                    // upgrade_text treats that as an early exit, leaving the name blank.
+                    // Changing this would alter existing adaptation chat output.
+                    let Some(text) = resource(self.string_id) else {
+                        return 0;
+                    };
+                    if op == EE_UNITS_UB_CATEGORY_STRING {
+                        self.category = text;
+                    } else {
+                        self.attribute = text;
+                    }
+                    1
+                }
+                EE_UNITS_UB_IS_POWER_LEVEL => i64::from(civ::ee_tech_civ_is_power_level(self.level)),
+                EE_UNITS_UB_LEVEL_TEXT => {
+                    self.name.clone_from(&self.category);
+                    self.name.extend_from_slice(b": ");
+                    self.name.extend_from_slice(&self.attribute);
+                    self.name.extend_from_slice(format!(" {}%", c as i32).as_bytes());
+                    0
+                }
+                EE_UNITS_UB_POWER_TEXT => {
+                    self.name.clone_from(&self.attribute);
+                    0
+                }
+                EE_UNITS_UB_STRINGS_RESET => {
+                    self.name.clear();
+                    self.message.clear();
+                    self.category.clear();
+                    self.attribute.clear();
+                    0
+                }
+                EE_UNITS_UB_POWER_NAME => {
+                    self.name = resource((c as i32).wrapping_add(32780)).unwrap_or_default();
+                    0
+                }
+                EE_UNITS_UB_UPGRADES_COPY => {
+                    let player = rec::unit_player_handle(a);
+                    self.upgrades = with_player_civ(player, |_, civ| civ.mPurchasedUpgrades.as_slice().to_vec())
+                        .unwrap_or_default();
+                    0
+                }
+                EE_UNITS_UB_UPGRADES_SHUFFLE => {
+                    crate::units::uu_direct::ai_random_shuffle(
+                        &mut self.upgrades,
+                        crate::units::uc_view::physics_random_range,
+                    );
+                    0
+                }
+                EE_UNITS_UB_UPGRADES_COUNT => self.upgrades.len() as i64,
+                EE_UNITS_UB_UPGRADE_AT => i64::from(self.upgrades[c as usize]),
+                EE_UNITS_UB_UPGRADE_NAME => i64::from(upgrade_text(self, c)),
+                EE_UNITS_UB_ADAPTATION_FORMAT => {
+                    self.message = resource(32900).unwrap_or_default();
+                    0
+                }
+                EE_UNITS_UB_ADAPTATION_MESSAGE => {
+                    self.message = adaptation_message(&self.message, &self.name);
+                    0
+                }
+                EE_UNITS_UB_ADAPTATION_CHAT => {
+                    let player = rec::unit_player_handle(a);
+                    (crate::host::game().apply_unit_action)(UnitAction::Announce { player, message: &self.message });
+                    0
+                }
+                EE_UNITS_UB_REPLANT_FARMS => {
+                    let unit_id = rec::with_unit(a, |u| u.rts.mUnitID).expect("live farm");
+                    (crate::host::game().apply_unit_action)(UnitAction::Replant { unit_id });
+                    0
+                }
+                EE_UNITS_UB_UNITS_OF_TYPE => {
+                    let Some(pid) = crate::units::player::with_player(a, |pl| pl.raw_id() as i32) else {
+                        self.units.clear();
+                        return 0;
+                    };
+                    i64::from(crate::units::uu_ffi::player_units_of_type(c as i32, pid, &mut self.units))
+                }
+                EE_UNITS_UB_LIST_UNIT => self.units[c as usize] as i64,
+                EE_UNITS_UB_UNIT_TILES => {
+                    crate::units::uu_ffi::unit_tiles(1, a, &mut self.tiles);
+                    0
+                }
+                EE_UNITS_UB_UNITS_ON_TILES => {
+                    crate::units::uu_ffi::units_on(&self.tiles, &mut self.units);
+                    0
+                }
+                EE_UNITS_UB_LIST_SIZE => self.units.len() as i64,
+                EE_UNITS_UB_LISTS_CLEAR => {
+                    self.units.clear();
+                    self.tiles.clear();
+                    0
+                }
                 EE_UNITS_UB_LOADING_SAVED_GAME => i64::from(rec::loading_saved_game()),
                 // units round 19 (was the C++ case over EEFOFindNewTargetNearOldTarget)
                 EE_UNITS_UB_FIND_NEW_TARGET => i64::from(
@@ -1499,14 +1692,13 @@ pub mod game {
                     if let Some(v) = crate::units::uu_cases::calls::ub(op, a, b, c, d, e) {
                         return v;
                     }
-                    if let Some(v) = crate::units::uu_cases::views::ub(op, a, c) {
+                    if let Some(v) = crate::units::uu_cases::views::ub(op, a, c, self.area) {
                         return v;
                     }
                     if let Some(v) = crate::units::host_fwd::ub(self, op, a, b, c, d, f) {
                         return v;
                     }
-                    crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e)
-                        .unwrap_or_else(|| (crate::host::game().ee_units_ub_host)(op, a, b, c, d, e, Some(f)))
+                    crate::units::fo_fwd_view::ub_fwd(op, a, b, c, d, e).unwrap_or(0)
                 }
             }
         }
