@@ -54,18 +54,17 @@ pub const EE_UNITS_UNIT_LOAD_SET_CONTACTS_BEGIN: u32 = 37;
 /// `sLoadedContacts.back().second.push_back(io.i)`
 pub const EE_UNITS_UNIT_LOAD_SET_CONTACT_ID: u32 = 38;
 
-fn read<H: SaveHost + ?Sized>(h: &mut H, op: i32, old: i64) -> (i32, i64) {
-    let mut io = EeUnitsUnitSaveIo { i: old, ..Default::default() };
-    let r = h.op(op, 0, &mut io);
-    (r, io.i)
+fn signed(h: &mut (impl SaveHost + ?Sized), old: i64) -> (i32, i64) {
+    let mut v = old as i32;
+    (h.read_long(&mut v), i64::from(v))
 }
-
-fn read_float<H: SaveHost + ?Sized>(h: &mut H, old: f32) -> (i32, f32) {
-    let mut io = EeUnitsUnitSaveIo { f: old, ..Default::default() };
-    let r = h.op(EE_UNITS_UNIT_LOAD_READ_FLOAT, 0, &mut io);
-    (r, io.f)
+fn unsigned(h: &mut (impl SaveHost + ?Sized), old: i64) -> (i32, i64) {
+    let mut v = old as u32;
+    (h.read_ulong(&mut v), i64::from(v))
 }
-
+fn read_float(h: &mut (impl SaveHost + ?Sized), mut v: f32) -> (i32, f32) {
+    (h.read_float(&mut v), v)
+}
 fn set<H: SaveHost + ?Sized>(h: &mut H, index: u32, i: i64) {
     h.op(EE_UNITS_UNIT_LOAD_SET, index, &mut EeUnitsUnitSaveIo { i, ..Default::default() });
 }
@@ -80,16 +79,16 @@ fn get<H: SaveHost + ?Sized>(h: &mut H, index: u32, i: i64) -> EeUnitsUnitSaveIo
 /// entry pushed when its reads succeed. The result.
 pub fn build_queue<H: SaveHost + ?Sized>(h: &mut H, minor: u32) -> i32 {
     set(h, EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_CLEAR, 0);
-    let (mut r, count) = read(h, EE_UNITS_UNIT_LOAD_READ_LONG, 0);
+    let (mut r, count) = signed(h, 0);
     let (mut first, mut second) = (0i64, 0i64);
     let mut i = 0i64;
     while i < count && r == 0 {
-        (r, first) = read(h, EE_UNITS_UNIT_LOAD_READ_LONG, first);
+        (r, first) = signed(h, first);
         if r == 0 {
             if minor < 0xf8 {
                 second = 0;
             } else {
-                (r, second) = read(h, EE_UNITS_UNIT_LOAD_READ_ULONG, second);
+                (r, second) = unsigned(h, second);
             }
             if r == 0 {
                 set(h, EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_SECOND, second);
@@ -105,10 +104,10 @@ pub fn build_queue<H: SaveHost + ?Sized>(h: &mut H, minor: u32) -> i32 {
 /// original's `theValue` (`value`, carried in and out). The result.
 pub fn ids<H: SaveHost + ?Sized>(h: &mut H, clear: u32, push: u32, value: &mut i64) -> i32 {
     set(h, clear, 0);
-    let (mut r, count) = read(h, EE_UNITS_UNIT_LOAD_READ_LONG, 0);
+    let (mut r, count) = signed(h, 0);
     let mut j = 0i64;
     while j < count && r == 0 {
-        (r, *value) = read(h, EE_UNITS_UNIT_LOAD_READ_ULONG, *value);
+        (r, *value) = unsigned(h, *value);
         if r == 0 {
             set(h, push, *value);
         }
@@ -120,13 +119,13 @@ pub fn ids<H: SaveHost + ?Sized>(h: &mut H, clear: u32, push: u32, value: &mut i
 /// The held units: a `long` count (the vector resized to it), then the ids into `theValue`; a failed read with
 /// elements left leaves for `LoadLateVersions` (the bool). The result.
 pub fn held_units<H: SaveHost + ?Sized>(h: &mut H, value: &mut i64) -> (i32, bool) {
-    let (mut r, count) = read(h, EE_UNITS_UNIT_LOAD_READ_LONG, 0);
+    let (mut r, count) = signed(h, 0);
     set(h, EE_UNITS_UNIT_LOAD_SET_HELD_RESIZE, count);
     for n in 0..count.max(0) {
         if r != 0 {
             return (r, true);
         }
-        (r, *value) = read(h, EE_UNITS_UNIT_LOAD_READ_ULONG, *value);
+        (r, *value) = unsigned(h, *value);
         set(h, EE_UNITS_UNIT_LOAD_SET_SLOT, n);
         set(h, EE_UNITS_UNIT_LOAD_SET_HELD_UNIT, *value);
     }
@@ -135,10 +134,10 @@ pub fn held_units<H: SaveHost + ?Sized>(h: &mut H, value: &mut i64) -> (i32, boo
 
 /// The unit variables: a `long` count, then `long`s read into the original's `theState` (`state`). The result.
 pub fn unit_variables<H: SaveHost + ?Sized>(h: &mut H, state: &mut i64) -> i32 {
-    let (mut r, count) = read(h, EE_UNITS_UNIT_LOAD_READ_LONG, 0);
+    let (mut r, count) = signed(h, 0);
     let mut k = 0i64;
     while k < count && r == 0 {
-        (r, *state) = read(h, EE_UNITS_UNIT_LOAD_READ_LONG, *state);
+        (r, *state) = signed(h, *state);
         if r == 0 {
             set(h, EE_UNITS_UNIT_LOAD_SET_SLOT, k);
             set(h, EE_UNITS_UNIT_LOAD_SET_UNIT_VARIABLE, *state);
@@ -187,8 +186,8 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
     let mut live_count = 0i64;
     let mut r;
     macro_rules! long {
-        ($op:expr, $f:expr) => {{
-            let (res, v) = read(h, $op, $f);
+        ($op:ident, $f:expr) => {{
+            let (res, v) = $op(h, $f);
             $f = v;
             res
         }};
@@ -202,7 +201,7 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
     }
     r = float!(s.animation_fraction);
     if r == 0 {
-        r = long!(EE_UNITS_UNIT_LOAD_READ_LONG, s.next_frame);
+        r = long!(signed, s.next_frame);
     }
     if r == 0 {
         r = float!(s.collision_radius);
@@ -217,20 +216,19 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
         r = float!(s.f24c);
     }
     if r == 0 {
-        r = long!(EE_UNITS_UNIT_LOAD_READ_LONG, s.ai_state);
+        r = long!(signed, s.ai_state);
     }
     if r == 0 {
-        r = long!(EE_UNITS_UNIT_LOAD_READ_ULONG, s.next_trigger_time);
+        r = long!(unsigned, s.next_trigger_time);
     }
     if r == 0 {
-        r = long!(EE_UNITS_UNIT_LOAD_READ_ULONG, live_count);
+        r = long!(unsigned, live_count);
     }
     let mut k = 0i64;
     while k < live_count && r == 0 {
         let mut a = [0i64; 6];
         for (n, v) in a.iter_mut().enumerate() {
-            let op = if n < 4 { EE_UNITS_UNIT_LOAD_READ_LONG } else { EE_UNITS_UNIT_LOAD_READ_ULONG };
-            r = long!(op, *v);
+            r = if n < 4 { long!(signed, *v) } else { long!(unsigned, *v) };
             if r != 0 {
                 break;
             }
@@ -242,14 +240,14 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
     }
     live_count = 0;
     if r == 0 {
-        r = long!(EE_UNITS_UNIT_LOAD_READ_ULONG, live_count);
+        r = long!(unsigned, live_count);
     }
     let mut k = 0i64;
     while k < live_count && r == 0 {
         let (mut x, mut y) = (0i64, 0i64);
-        r = long!(EE_UNITS_UNIT_LOAD_READ_LONG, x);
+        r = long!(signed, x);
         if r == 0 {
-            r = long!(EE_UNITS_UNIT_LOAD_READ_LONG, y);
+            r = long!(signed, y);
         }
         if r == 0 {
             s.bounded_path_tiles.push((x, y));
@@ -258,7 +256,7 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
     }
     if r == 0 && running {
         s.running = true;
-        r = long!(EE_UNITS_UNIT_LOAD_READ_ULONG, s.frame);
+        r = long!(unsigned, s.frame);
         for f in [
             &mut s.flight_time,
             &mut s.rotting_away_time,
@@ -268,19 +266,19 @@ pub fn live_state<H: SaveHost + ?Sized>(h: &mut H, running: bool) -> i32 {
             &mut s.power,
         ] {
             if r == 0 {
-                let (res, v) = read(h, EE_UNITS_UNIT_LOAD_READ_LONG, *f);
+                let (res, v) = signed(h, *f);
                 *f = v;
                 r = res;
             }
         }
         if r == 0 {
-            r = long!(EE_UNITS_UNIT_LOAD_READ_ULONG, live_count);
+            r = long!(unsigned, live_count);
         }
         let mut contacts = Vec::new();
         let mut k = 0i64;
         while k < live_count && r == 0 {
             let mut id = 0i64;
-            r = long!(EE_UNITS_UNIT_LOAD_READ_ULONG, id);
+            r = long!(unsigned, id);
             if r == 0 {
                 contacts.push(id);
             }
