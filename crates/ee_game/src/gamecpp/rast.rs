@@ -418,11 +418,6 @@ pub(crate) fn game_viewport_ref() -> &'static GeViewport {
     viewport_ref(game_viewport())
 }
 
-/// `viewport.GetViewRectangle()`.
-pub(crate) fn view_rectangle(viewport: *const GeViewport) -> GeRectangle {
-    viewport_ref(viewport).view_rectangle
-}
-
 /// `viewport.GetRearClippingDistance()`.
 pub(crate) fn rear_clipping(viewport: *const GeViewport) -> f32 {
     viewport_ref(viewport).rear_clipping_distance

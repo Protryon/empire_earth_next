@@ -91,8 +91,7 @@ pub(crate) fn answer(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4])
         | EE_SCREENS_SEFMX_VIEW_TOP
         | EE_SCREENS_SEFMX_VIEW_RIGHT
         | EE_SCREENS_SEFMX_VIEW_BOTTOM => {
-            use crate::gamecpp::rast::{game_viewport, view_rectangle};
-            let r = view_rectangle(game_viewport());
+            let r = crate::gamecpp::rast::game_viewport_ref().view_rectangle;
             f[0] = match op {
                 EE_SCREENS_SEFMX_VIEW_LEFT => r.left,
                 EE_SCREENS_SEFMX_VIEW_TOP => r.top,
