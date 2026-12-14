@@ -11,7 +11,6 @@ use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::{
     EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER, EE_UNITS_UC_R_ELEVATION_TARGET,
-    EE_UNITS_UC_R_VEC_TILES_CLEAR, EE_UNITS_UC_R_VEC_TILES_SIZE,
 };
 use crate::units::uc_view::Ctx;
 use crate::world::unit_fields::EeUnitsEffectHandle;
@@ -200,9 +199,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         }
         // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
-        crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
-            i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)
-        }
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
         EE_UNITS_UC_SAMPLE_ID => {
@@ -219,11 +215,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        EE_UNITS_UC_R_VEC_TILES_CLEAR => {
-            scratch.surrounding.clear();
-            0
-        }
-        EE_UNITS_UC_R_VEC_TILES_SIZE => scratch.surrounding.len() as i64,
         _ => return None,
     })
 }

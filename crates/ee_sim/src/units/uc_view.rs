@@ -148,7 +148,7 @@ pub(crate) fn uc_view(
                 return Some(v);
             }
         }
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(kind, &x, op, b, c, f) {
             return Some(v);
         }
         if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {
@@ -274,19 +274,13 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         // ProduceUnit's (a a class or a unit)
         // round 9's bodies'
-        EE_UNITS_UC_R_LINE_OF_SIGHT => {
-            let u = u()?;
-            let sight: f32 = u.stats()?.upgrade().fields.mLineOfSight;
-            f[0] = sight + u.sight();
-            0
-        }
         EE_UNITS_UC_R_HEIGHT | EE_UNITS_UC_HEIGHT_FIELD => {
             f[0] = u()?.height();
             0
         }
         EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
         EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
-        EE_UNITS_UC_R_TERRAIN_OF | EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
+        EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),

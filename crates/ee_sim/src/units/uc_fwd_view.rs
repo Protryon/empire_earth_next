@@ -62,15 +62,7 @@ pub(crate) fn complex_of(unit: i64) -> i64 {
 }
 
 /// The statement `op` of the host `kind` when it is such a call.
-pub(crate) fn fwd_view(
-    scratch: &mut super::uc_scratch_view::Scratch,
-    kind: Kind,
-    x: &Ctx<'_>,
-    op: i32,
-    b: i64,
-    c: i64,
-    f: &mut [f32; 4],
-) -> Option<i64> {
+pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
     let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
     {
@@ -79,10 +71,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_DROP_PATH) => {
                 crate::units::waypoints::ee_units_waypoints_drop(unit);
                 0
-            }
-            (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
-            (_, EE_UNITS_UC_R_FACES_POINT) => {
-                i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
             (_, EE_UNITS_UC_CLASS_FLIES_OVER) => i64::from(crate::units::cls_dispatch::class_flies_over(a)),
             (_, EE_UNITS_UC_IS_LAND_BUILDING) => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),

@@ -18,12 +18,6 @@ use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
 
 // ---- the statements (3100..3199)
-/// `unit->GetLineOfSight()` in `f[0]`
-pub const EE_UNITS_UC_R_LINE_OF_SIGHT: i32 = 3100;
-/// `static_cast<EEUGRust*>(goal a)->GetGatherResource()`
-pub const EE_UNITS_UC_R_GATHER_RESOURCE: i32 = 3101;
-/// `gContinentManager.CanGetToUnit(unit a, unit)`
-pub const EE_UNITS_UC_R_CAN_GET_TO_UNIT: i32 = 3102;
 /// `EECombatFindDropLocation(unit, NULL, f[0..3])`
 pub const EE_UNITS_UC_R_FIND_DROP_LOCATION: i32 = 3104;
 /// goal `a`'s `GetDestination(unit, f[0..3])`
@@ -84,26 +78,6 @@ pub fn ee_units_unit_type_at(index: u32) -> u32 {
         w.unit_classes().sorted_types().get(index as usize).map_or(0, |id| u32::from(id.raw()))
     })
 }
-/// `EECanHeal(unit, complex unit a)`
-pub const EE_UNITS_UC_R_CAN_HEAL: i32 = 3154;
-/// `unit->CanReachUnit(unit a)`
-pub const EE_UNITS_UC_R_CAN_REACH: i32 = 3155;
-/// `gContinentManager.GetContinentAt(unit a)`
-pub const EE_UNITS_UC_R_CONTINENT_OF: i32 = 3156;
-/// `gContinentManager.GetContinentAt(b, c)` (units round 21: the tile's x, y, no longer an index into a C++ list)
-pub const EE_UNITS_UC_R_CONTINENT_AT_TILE: i32 = 3160;
-/// continent `a`'s `GetCategory() == kContinentCategoryLand`
-pub const EE_UNITS_UC_R_CONTINENT_IS_LAND: i32 = 3162;
-/// tile `a`'s `mTerrainType`
-pub const EE_UNITS_UC_R_TERRAIN_OF: i32 = 3163;
-/// `::gWorld.mMap->IsEdgeTile(b, c)`
-pub const EE_UNITS_UC_R_EDGE_TILE: i32 = 3164;
-/// `class->FacesPoint(unit, f[0..3], b)` (its own CBQR record)
-pub const EE_UNITS_UC_R_FACES_POINT: i32 = 3165;
-/// tile vector `a`'s `size()`
-pub const EE_UNITS_UC_R_VEC_TILES_SIZE: i32 = 3166;
-/// tile vector `a`'s `clear()`
-pub const EE_UNITS_UC_R_VEC_TILES_CLEAR: i32 = 3167;
 
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 const GOAL_GATHER: u8 = crate::unit_ids::EEUnitGoalKind::kGoalGather as u8;
@@ -119,6 +93,16 @@ pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
+    fn sight_range(&mut self, unit: u64) -> f32;
+    fn gathering_storage(&mut self, goal: u64) -> u64;
+    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool;
+    fn healing_candidate(&mut self, unit: u64, other: u64) -> bool;
+    fn target_reachable(&mut self, unit: u64, other: u64) -> bool;
+    fn target_continent(&mut self, target: u64) -> u64;
+    fn tile_continent(&mut self, xy: [i32; 2]) -> u64;
+    fn land_continent(&mut self, continent: u64) -> bool;
+    fn facing_point(&mut self, objects: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool;
+
     fn group_speed_inverse(&mut self, unit: u64) -> Option<f32>;
     fn stats_speed_inverse(&mut self, unit: u64) -> f32;
     fn volcano_radii(&mut self) -> Option<[f32; 2]>;
@@ -137,7 +121,7 @@ pub trait UcRestRust {
     /// `ee_units_uu_units_near(center, radius, units)`: the units
     fn units_near(&mut self, center: [f32; 3], radius: f32) -> Vec<u64>;
     /// `ee_units_uu_block_ring(corners, x, y, w, h, tiles, append, 1)`
-    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool);
+    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
     /// `class->GetSurroundingTiles(unit, tiles, 1, false)` into a fresh list: the tiles (units round 21: was three
     /// statements on the C++'s `sUcTiles9`)
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
@@ -196,18 +180,17 @@ pub fn helicopter_priest_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit
 
 /// Search within five lines of sight, trying reachable gather storage before the unit itself.
 /// The caller supplies the search with its borrowed exclusion list.
-pub fn find_next_resource<H: UcHost + ?Sized>(
+pub fn find_next_resource<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    _class: u64,
     unit: u64,
     mut search: impl FnMut(u64, i32) -> u64,
 ) -> u64 {
-    let mut s = S { h, class, unit };
-    let goal = s.h.current_goal(s.unit);
-    let range = lrintf(s.float(EE_UNITS_UC_R_LINE_OF_SIGHT, 0, 0) * 5.0);
-    if goal != 0 && s.h.goal_type(goal) == GOAL_GATHER {
-        let storage = s.a(EE_UNITS_UC_R_GATHER_RESOURCE, goal) as u64;
-        if storage != 0 && s.a(EE_UNITS_UC_R_CAN_GET_TO_UNIT, storage) != 0 {
+    let goal = h.current_goal(unit);
+    let range = lrintf(h.sight_range(unit) * 5.);
+    if goal != 0 && h.goal_type(goal) == GOAL_GATHER {
+        let storage = h.gathering_storage(goal);
+        if storage != 0 && h.accessible_storage(storage, unit) {
             let found = search(storage, range);
             if found != 0 {
                 return found;
@@ -446,19 +429,17 @@ pub fn first_part<H: UcHost + ?Sized>(h: &mut H, mut unit: u64) -> u64 {
 /// and reach.
 pub fn find_target_near<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    _class: u64,
     unit: u64,
     range: f32,
     out: &mut u64,
 ) -> bool {
-    let mut s = S { h: &mut *h, class, unit };
-    let range = if range == 0.0 { s.float(EE_UNITS_UC_R_LINE_OF_SIGHT, 0, 0) } else { range };
-    let position = s.h.world_position(unit);
+    let range = if range == 0.0 { h.sight_range(unit) } else { range };
+    let position = h.world_position(unit);
     *out = 0;
     let units = h.units_near(position, range);
-    let mut s = S { h, class, unit };
     for &candidate in units.iter().rev() {
-        if s.a(EE_UNITS_UC_R_CAN_HEAL, candidate) == 0 || s.a(EE_UNITS_UC_R_CAN_REACH, candidate) == 0 {
+        if !h.healing_candidate(unit, candidate) || !h.target_reachable(unit, candidate) {
             continue;
         }
         *out = candidate;
@@ -470,23 +451,19 @@ pub fn find_target_near<H: UcHost + UcRestRust + ?Sized>(
 /// `GetContainerContinent(unit, target)`: the continent of the last surrounding tile (asked from the end) that is
 /// land, no cliff, and the target's continent when there is a target; else the first tile's.
 pub fn container_continent<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> u64 {
-    let mut found = false;
-    let mut continent = 0u64;
-    let target_continent =
-        if target != 0 { S { h: &mut *h, class, unit }.a(EE_UNITS_UC_R_CONTINENT_OF, target) as u64 } else { 0 };
-    let tiles = h.surrounding_tiles(class, unit);
-    let mut s = S { h, class, unit };
-    let mut i = tiles.len() as i64 - 1;
-    while i >= 0 && !found {
-        let [x, y] = tiles[i as usize];
-        continent = s.abc(EE_UNITS_UC_R_CONTINENT_AT_TILE, 0, i64::from(x), i64::from(y)) as u64;
-        let tile = s.h.tile_at([x, y]);
-        found = continent != 0
+    let target_continent = if target != 0 { h.target_continent(target) } else { 0 };
+    let mut continent = 0;
+    for xy in h.surrounding_tiles(class, unit).into_iter().rev() {
+        continent = h.tile_continent(xy);
+        let tile = h.tile_at(xy);
+        if continent != 0
             && tile != 0
-            && s.a(EE_UNITS_UC_R_CONTINENT_IS_LAND, continent) != 0
-            && s.a(EE_UNITS_UC_R_TERRAIN_OF, tile) != TERRAIN_CLIFF
-            && (target_continent == 0 || continent == target_continent);
-        i -= 1;
+            && h.land_continent(continent)
+            && h.ground_type(tile) != TERRAIN_CLIFF
+            && (target_continent == 0 || continent == target_continent)
+        {
+            break;
+        }
     }
     continent
 }
@@ -502,19 +479,21 @@ pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) ->
 
 /// `EEIsTileFree(unit, x, y)`: a map tile that is no cliff, deep water or space, and not on the map's edge.
 pub fn tile_free<H: UcHost + ?Sized>(h: &mut H, x: u32, y: u32) -> bool {
-    let mut s = S { h, class: 0, unit: 0 };
-    let tile = s.h.tile_at([x as i32, y as i32]);
+    let xy = [x as i32, y as i32];
+    let tile = h.tile_at(xy);
     tile != 0
-        && {
-            let terrain = s.a(EE_UNITS_UC_R_TERRAIN_OF, tile);
-            terrain != TERRAIN_CLIFF && terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_SPACE
-        }
-        && s.abc(EE_UNITS_UC_R_EDGE_TILE, 0, i64::from(x), i64::from(y)) == 0
+        && !matches!(h.ground_type(tile), TERRAIN_CLIFF | TERRAIN_DEEP_WATER | TERRAIN_SPACE)
+        && !h.on_map_edge(xy)
 }
 
-/// `FacesTarget(unit, target, tolerance)`'s answer (its CBQR record stays the C++ member's): `FacesPoint` toward
-/// the target's point (its tile's centre for a simple unit).
-pub fn faces_target<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64, tolerance: bool) -> bool {
+/// FacesPoint toward the target, using the tile centre for a simple unit.
+pub fn faces_target<H: UcHost + UcRestRust + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    target: u64,
+    tolerance: bool,
+) -> bool {
     let mut s = S { h, class, unit };
     let owner = s.h.complex_handle(target);
     let mut f = [0.0f32; 4];
@@ -527,7 +506,7 @@ pub fn faces_target<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target
         f[0] = x as f32 + 0.5;
         f[1] = y as f32 + 0.5;
     }
-    s.f(EE_UNITS_UC_R_FACES_POINT, 0, i64::from(tolerance), 0, &mut f) != 0
+    s.h.facing_point((class, unit), [f[0], f[1]], tolerance)
 }
 
 /// `BaseGetSurroundingTiles(unit, tiles, corners, append)`: the ring around the class's footprint at the unit's
@@ -536,18 +515,16 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
-    tiles: u64,
+    tiles: &mut Vec<[i32; 2]>,
     corners: i32,
     append: bool,
 ) {
-    let mut s = S { h: &mut *h, class, unit };
-    if !append && s.a(EE_UNITS_UC_R_VEC_TILES_SIZE, tiles) > 0 {
-        s.a(EE_UNITS_UC_R_VEC_TILES_CLEAR, tiles);
+    if !append {
+        tiles.clear();
     }
-    let [x, y] = s.h.tile_coords(unit);
-    let size = s.h.class_profile(s.class).tile_size;
-    let size2 = s.h.class_profile(s.class).tile_size;
-    h.block_ring(corners, [x, y, size, size2], tiles, append);
+    let [x, y] = h.tile_coords(unit);
+    let size = h.class_profile(class).tile_size;
+    h.block_ring(corners, [x, y, size, size], tiles, append);
 }
 
 /// `EEUnitClassUpgrade::Init()`: the copy reset to its class (media, button, stats), then its improvements
@@ -604,12 +581,44 @@ pub mod game {
     /// Give the body the caller's tile buffer, preserving append order across nested calls.
     pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
         let mut host = Game::default();
-        host.scratch.surrounding = std::mem::take(tiles);
-        base_surrounding(&mut host, objects.0, objects.1, 1, corners as i32, append);
-        *tiles = host.scratch.surrounding;
+        base_surrounding(&mut host, objects.0, objects.1, tiles, corners as i32, append);
     }
 
     impl UcRestRust for Game {
+        fn sight_range(&mut self, unit: u64) -> f32 {
+            crate::units::rec::with_read(|t| {
+                let u = crate::units::rec::unit_view(t, unit)?;
+                Some(u.stats()?.upgrade().fields.mLineOfSight + u.sight())
+            })
+            .unwrap_or_default()
+        }
+        fn gathering_storage(&mut self, goal: u64) -> u64 {
+            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64
+        }
+        fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
+            crate::astar::cm_inline::can_get_to_unit(storage, unit)
+        }
+        fn healing_candidate(&mut self, unit: u64, other: u64) -> bool {
+            crate::units::uu_fill::game::ee_units_lf_can_heal(unit, other) != 0
+        }
+        fn target_reachable(&mut self, unit: u64, other: u64) -> bool {
+            crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), unit, other, false)
+        }
+        fn target_continent(&mut self, target: u64) -> u64 {
+            crate::units::host_fwd::cm().unit_continent_at(target)
+        }
+        fn tile_continent(&mut self, [x, y]: [i32; 2]) -> u64 {
+            use crate::units::uu::UuHost;
+            crate::units::uu_host::Game.continent_at(x, y)
+        }
+        fn land_continent(&mut self, continent: u64) -> bool {
+            crate::astar::objects::with_continent(continent, |c| c.category).unwrap_or(0)
+                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
+        }
+        fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
+            crate::units::ucn_noted::faces_point(self.scratch.capture, class, unit, x, y, tolerance)
+        }
+
         fn group_speed_inverse(&mut self, unit: u64) -> Option<f32> {
             let id = crate::units::rec::with_unit(unit, |u| u.complex.mActiveGroup)??;
             let g = crate::units::group_obj::active_group_fields(id.to_raw());
@@ -667,17 +676,8 @@ pub mod game {
         fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
             crate::units::uu_host::surrounding_tiles_of(class, unit, 1)
         }
-        fn block_ring(&mut self, corners: i32, ring: [i32; 4], _tiles: u64, append: bool) {
-            crate::units::uu_ffi::block_ring(
-                corners,
-                ring[0],
-                ring[1],
-                ring[2],
-                ring[3],
-                &mut self.scratch.surrounding,
-                append,
-                true,
-            );
+        fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
+            crate::units::uu_ffi::block_ring(corners, ring[0], ring[1], ring[2], ring[3], tiles, append, true);
         }
     }
 
@@ -706,4 +706,4 @@ pub mod game {
 
 #[cfg(test)]
 #[path = "uc_rest_tests.rs"]
-mod tests;
+pub(crate) mod tests;

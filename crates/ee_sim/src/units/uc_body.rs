@@ -754,6 +754,17 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
+    fn ground_type(&mut self, tile: u64) -> i64 {
+        crate::units::rec::with_tile(tile, |t| t.terrain_type()).unwrap_or_default()
+    }
+    fn on_map_edge(&mut self, [x, y]: [i32; 2]) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::units::host_fwd::is_edge_tile(x, y)
+        }
+        #[cfg(test)]
+        panic!("unexpected edge read at {x},{y}")
+    }
     fn unit_tile(&mut self, unit: u64) -> u64 {
         crate::units::rec::unit_tile_handle(unit)
     }
@@ -1256,7 +1267,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut b = Body { h, class, unit };
+    let b = Body { h, class, unit };
     let (frame, start) = UnitTick::remember(b.h, unit);
     if b.h.class_profile(class).physics && start.map_or_else(|| b.h.tile_coords(b.unit)[0] != -10000, |t| t.on_map) {
         b.h.step_physics(class, unit);

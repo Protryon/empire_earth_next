@@ -5,7 +5,51 @@ const VOLCANO_RADII: i32 = -71;
 const VOLCANO_DRAW: i32 = -72;
 const VOLCANO_TILE: i32 = -73;
 
+#[derive(Default)]
+pub struct Search {
+    pub terrain: i64,
+    pub edges: Vec<[i32; 2]>,
+    sight: f32,
+    storage: u64,
+    reachable: u64,
+    checked: Vec<u64>,
+    continents: Vec<[i32; 2]>,
+    land: std::collections::VecDeque<bool>,
+    facing: Option<([f32; 2], bool)>,
+}
 impl UcRestRust for Mock {
+    fn sight_range(&mut self, _: u64) -> f32 {
+        self.search.sight
+    }
+    fn gathering_storage(&mut self, _: u64) -> u64 {
+        self.search.storage
+    }
+    fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
+        assert_eq!((storage, unit), (30, 2));
+        true
+    }
+    fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
+        self.search.checked.push(other);
+        true
+    }
+    fn target_reachable(&mut self, _: u64, other: u64) -> bool {
+        other == self.search.reachable
+    }
+    fn target_continent(&mut self, _: u64) -> u64 {
+        panic!("no target supplied")
+    }
+    fn tile_continent(&mut self, xy: [i32; 2]) -> u64 {
+        self.search.continents.push(xy);
+        7
+    }
+    fn land_continent(&mut self, _: u64) -> bool {
+        self.search.land.pop_front().unwrap()
+    }
+    fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
+        self.search.facing = Some((xy, tolerance));
+        true
+    }
+
     fn group_speed_inverse(&mut self, _: u64) -> Option<f32> {
         self.group_inverse
     }
@@ -53,8 +97,8 @@ impl UcRestRust for Mock {
         self.log.push((-5, 0, radius as i64, 0));
         vec![11, 12, 13]
     }
-    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: u64, append: bool) {
-        self.rings.push((corners, ring, tiles, append));
+    fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
+        self.rings.push((corners, ring, tiles.len(), append));
     }
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]> {
         self.log.push((-6, class, unit as i64, 0));
@@ -94,12 +138,9 @@ fn a_new_helicopter_priest_takes_its_height() {
 
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
-    let mut h = Mock::default()
-        .with_goal(9)
-        .with_goal_kind(GOAL_GATHER)
-        .answer(EE_UNITS_UC_R_GATHER_RESOURCE, 30)
-        .answer(EE_UNITS_UC_R_CAN_GET_TO_UNIT, 1)
-        .float(EE_UNITS_UC_R_LINE_OF_SIGHT, [2.5, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_GATHER);
+    h.search.storage = 30;
+    h.search.sight = 2.5;
     let mut calls = Vec::new();
     let found = find_next_resource(&mut h, 1, 2, |center, range| {
         calls.push((center, range));
@@ -260,55 +301,53 @@ fn the_volcano_erupts_toward_a_random_point() {
 
 #[test]
 fn the_target_near_is_the_last_healable_reachable_unit() {
-    let mut h =
-        Mock::default().float(EE_UNITS_UC_R_LINE_OF_SIGHT, [6.0, 0.0, 0.0, 0.0]).answer(EE_UNITS_UC_R_CAN_HEAL, 1);
-    h.by_op_a.insert((EE_UNITS_UC_R_CAN_REACH, 13), 0);
-    h.by_op_a.insert((EE_UNITS_UC_R_CAN_REACH, 12), 1);
+    let mut h = Mock::default();
+    h.search.sight = 6.;
+    h.search.reachable = 12;
     let mut out = 99u64;
     assert!(find_target_near(&mut h, 1, 2, 0.0, &mut out));
     assert_eq!(out, 12);
+    assert_eq!(h.search.checked, [13, 12]);
     assert_eq!(h.args(-5), [(0, 6, 0)]);
 }
 
 #[test]
 fn the_container_continent_scans_the_tiles_from_the_end() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_R_CONTINENT_AT_TILE, 7)
-        .with_tile(8)
-        .sequence(EE_UNITS_UC_R_CONTINENT_IS_LAND, &[0, 1]);
+    let mut h = Mock::default().with_tile(8);
+    h.search.land.extend([false, true]);
     assert_eq!(container_continent(&mut h, 1, 2, 0), 7);
-    let tiles: Vec<(i64, i64)> = h.args(EE_UNITS_UC_R_CONTINENT_AT_TILE).iter().map(|e| (e.1, e.2)).collect();
-    assert_eq!(tiles, [(8, 9), (6, 7)]);
-    assert!(!h.has(EE_UNITS_UC_R_CONTINENT_OF));
+    assert_eq!(h.search.continents, [[8, 9], [6, 7]]);
     assert_eq!(h.ops()[0], -6);
 }
 
 #[test]
 fn a_free_tile_is_no_cliff_water_space_or_edge() {
-    let mut h = Mock::default().with_tile(4).answer(EE_UNITS_UC_R_TERRAIN_OF, 3);
+    let mut h = Mock::default().with_tile(4);
+    h.search.terrain = 3;
     assert!(tile_free(&mut h, 1, 2));
-    let mut h = Mock::default().with_tile(4).answer(EE_UNITS_UC_R_TERRAIN_OF, TERRAIN_SPACE);
+    let mut h = Mock::default().with_tile(4);
+    h.search.terrain = TERRAIN_SPACE;
     assert!(!tile_free(&mut h, 1, 2));
-    assert!(!h.has(EE_UNITS_UC_R_EDGE_TILE));
+    assert!(h.search.edges.is_empty());
 }
 
 #[test]
 fn a_unit_faces_its_target_tile_centre_when_simple() {
-    let mut h = Mock::default().with_coords(3, 4).answer(EE_UNITS_UC_R_FACES_POINT, 1);
+    let mut h = Mock::default().with_coords(3, 4);
     assert!(faces_target(&mut h, 1, 2, 9, true));
-    assert_eq!(h.floats_of(EE_UNITS_UC_R_FACES_POINT)[0], [3.5, 4.5, 0.0, 0.0]);
-    assert_eq!(h.args(EE_UNITS_UC_R_FACES_POINT), [(0, 1, 0)]);
+    assert_eq!(h.search.facing, Some(([3.5, 4.5], true)));
 }
 
 #[test]
 fn the_base_ring_empties_the_list_unless_appending() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_R_VEC_TILES_SIZE, 2).tile_size(3);
-    base_surrounding(&mut h, 1, 2, 77, 1, false);
-    assert!(h.has(EE_UNITS_UC_R_VEC_TILES_CLEAR));
-    assert_eq!(h.rings, [(1, [0, 0, 3, 3], 77, false)]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_R_VEC_TILES_SIZE, 2);
-    base_surrounding(&mut h, 1, 2, 77, 0, true);
-    assert!(!h.has(EE_UNITS_UC_R_VEC_TILES_SIZE));
+    let mut h = Mock::default().tile_size(3);
+    let mut tiles = vec![[1, 2], [3, 4]];
+    base_surrounding(&mut h, 1, 2, &mut tiles, 1, false);
+    assert!(tiles.is_empty());
+    tiles.push([5, 6]);
+    base_surrounding(&mut h, 1, 2, &mut tiles, 0, true);
+    assert_eq!(tiles, [[5, 6]]);
+    assert_eq!(h.rings, [(1, [0, 0, 3, 3], 0, false), (0, [0, 0, 3, 3], 1, true)]);
 }
 
 #[test]

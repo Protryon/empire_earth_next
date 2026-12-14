@@ -292,10 +292,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             0
         }
-        EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
-            crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
-                == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
-        ),
         EE_UNITS_UC_AREA_EFFECT_AT => {
             let (tx, ty, pid) = crate::units::host_fwd::with_unit_and_class(other, |w, u, _| {
                 let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
@@ -337,7 +333,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
-        EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
             f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
@@ -393,19 +388,15 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let unit_type = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
             class_at(unit_type as i32 as usize) as i64
         }
-        EE_UNITS_UC_R_CAN_GET_TO_UNIT => i64::from(crate::astar::cm_inline::can_get_to_unit(a, unit)),
         EE_UNITS_UC_R_FIND_DROP_LOCATION => {
             let mut at = [f[0], f[1], f[2]];
             crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
             f[..3].copy_from_slice(&at);
             0
         }
-        EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
-        EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
-        EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as i32 as i32, c as i32 as i32)),
         crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
             let target = crate::units::upd_entry::UpdateTarget::of(unit);
             crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
