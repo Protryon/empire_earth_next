@@ -1371,8 +1371,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         // gContinentManager (astar cm_inline.rs)
-        EE_UNITS_EU_CONTINENT_AT => cm().unit_continent_at(unit) as i64,
-        EE_UNITS_EU_MAP_SIZE => map_size(b),
         crate::units::eu_hit::EE_UNITS_EU_STATS_RESET | crate::units::eu_hit::EE_UNITS_EU_HAS_UNITS_STATE => {
             let Some(pid) = u8::try_from(b).ok().and_then(crate::ids::PlayerId::new) else { return Some(0) };
             let is_reset = op == crate::units::eu_hit::EE_UNITS_EU_STATS_RESET;
@@ -1390,9 +1388,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         EE_UNITS_EU_INFLUENCE_REMOVE | EE_UNITS_EU_INFLUENCE_ADD => {
             update_influence(unit, (op == EE_UNITS_EU_INFLUENCE_ADD).then_some((b as i32, c as i32)));
             0
-        }
-        EE_UNITS_EU_CONTINENT_CATEGORY => {
-            i64::from(crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0))
         }
         // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
         crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
@@ -1449,7 +1444,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             );
             0
         }
-        EE_UNITS_EU_CONTINENT_BY_ID => continent_by_id(b as u16),
         // gDataPreLoading->PostUnloadUnitClass / PostLoadUnitClass(mPlayer->mPlayerID, mUnitClass->mUnitType)
         EE_UNITS_EUM_POST_UNLOAD | EE_UNITS_EUM_POST_LOAD => {
             let (owner, ty) = with_unit_and_class(unit, |w, u, cls| {
@@ -1459,7 +1453,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             preload_post(MediaPost::class(op == EE_UNITS_EUM_POST_LOAD), owner, ty);
             0
         }
-        EE_UNITS_EU_CONTINENT_ID => i64::from(cm().continent_id_at(b as i32, c as i32)),
         // the camera's unit b (ee_game app camera_ffi.rs) resolved is this unit
         EE_UNITS_EU_CAMERA_UNIT_IS_THIS => {
             let id = crate::world::game_hooks::shared().camera.unit(b as u32);

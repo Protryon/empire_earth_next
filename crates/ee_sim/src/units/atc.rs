@@ -1064,29 +1064,6 @@ pub fn ee_units_atc_replace(p: AtcId, swaps: &[(u64, u64)]) {
     replace_units(AtcRef(p), &mut host(), swaps);
 }
 
-/// The units' tiles in place (`mTileX`, `mTileY`: the `RTSUnit` record), for [`tile_distance_squared`] alone.
-#[cfg(not(test))]
-struct Tiles;
-
-#[cfg(not(test))]
-impl AtcHost for Tiles {
-    fn call(&mut self, op: i32, unit: Unit, _other: Unit, io: &mut EeUnitsAtcIo) -> i64 {
-        if op == EE_UNITS_ATC_TILE {
-            crate::units::rec::with_unit(unit as u64, |u| {
-                io.a = u.rts.mTileX as _;
-                io.b = u.rts.mTileY as _;
-            });
-        }
-        0
-    }
-}
-
-/// `EEUnit::GetTileDistanceSquared(other)`.
-#[cfg(not(test))]
-pub fn unit_tile_distance_squared(unit: Unit, other: Unit) -> f32 {
-    tile_distance_squared(&mut Tiles, unit, other)
-}
-
 impl EeUnitsAtc {
     /// The maximum (0) or the used (1) air cargo.
     pub fn cargo(&self, which: i32) -> i32 {

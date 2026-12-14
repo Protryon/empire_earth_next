@@ -102,7 +102,7 @@ pub mod game {
     use crate::units::dop_more::EE_UNITS_DOPX_DO_FINISH_LOAD;
     use crate::units::dop_repair::game::ee_units_dop_repair_pointers;
     use crate::units::eu_body::game::ee_units_eu_body;
-    use crate::units::eu_body::{EE_UNITS_EU_DO_FIND_AREA_TILE, EE_UNITS_EU_DO_KILL};
+    use crate::units::eu_body::EE_UNITS_EU_DO_KILL;
     use crate::units::eu_more::game::ee_units_eu_more;
     use crate::units::eu_more::{
         EE_UNITS_EUM_DO_CLEAR, EE_UNITS_EUM_DO_COPY_FROM, EE_UNITS_EUM_DO_LAST_DEREFERENCE, EE_UNITS_EUM_DO_LOAD_MEDIA,
@@ -199,7 +199,8 @@ pub mod game {
                 return ee_units_cu_body(EE_UNITS_CU_DO_FIND_AREA_TILE, unit, a, b, 0)
             }
             (EE_UNITS_VC_FIND_AREA_TILE, false) => {
-                return ee_units_eu_body(EE_UNITS_EU_DO_FIND_AREA_TILE, unit, a, b, 0)
+                let (x, y) = crate::units::eu_body::game::area_tile(u, a != 0, b);
+                return i64::from(x as u32) | i64::from(y as u32) << 32;
             }
             (EE_UNITS_VC_KILL, true) => {
                 ee_units_cu_body(EE_UNITS_CU_DO_KILL, unit, a, 0, 0);
