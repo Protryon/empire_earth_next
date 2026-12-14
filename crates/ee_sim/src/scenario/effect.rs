@@ -122,7 +122,7 @@ const NONE: u32 = u32::MAX;
 
 /// Unit `id`'s value `field`.
 pub(crate) fn unit<H: Host>(h: &mut H, id: i64, field: EffectUnitField) -> i64 {
-    h.world(WorldOp::Unit(id, field))
+    h.world(WorldOp::Unit(id as u32, field))
 }
 
 /// Whether unit `id` exists (`gWorld.GetUnit(id) != NULL`).
@@ -950,19 +950,17 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             return;
         }
     }
-    let mut end_unit = -1;
-    let mut start_unit = -1;
+    let mut end_unit = None;
+    let mut start_unit = None;
     let mut end = NO_POINT;
     let mut start = NO_POINT;
-    let first_unit = |h: &mut H, o: u32| -> i64 {
+    let first_unit = |h: &mut H, o: u32| -> Option<u32> {
         evaluate(h, o);
-        if count(h, o) != 0 {
-            let id = unit_at(h, o, 0);
-            if exists(h, id) {
-                return id;
-            }
+        if count(h, o) == 0 {
+            return None;
         }
-        -1
+        let id = unit_at(h, o, 0);
+        (exists(h, id) && id >= 0).then_some(id as u32)
     };
     if e.mUsesLocationArea {
         if let Some(p) = area_point(h, e.mLocationArea) {
