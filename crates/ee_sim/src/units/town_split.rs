@@ -2,7 +2,7 @@
 //! EEPlayer.cpp's `EETownSaveHost` cases): the walks of town_save.rs keep asking `EE_UNITS_TOWN_GET`,
 //! `EE_UNITS_TOWN_MAKE` and the like; in the game [`TownSplit`] makes each the C++ statements it was, the player's and
 //! the town's resolution, the loops and the made towns' list in Rust, the town objects' reads and writes through the
-//! player's body host (EEPlayer.cpp's `ee_units_player_body_host`, one statement a case), the file's primitives
+//! player's body operations and the file's primitives
 //! through save_prim.rs.
 
 use crate::units::player_lists::ListOp;

@@ -932,8 +932,11 @@ impl crate::units::player_body::PlayerBodyHost for World {
         }
         self.body_answers.get_mut(&op).and_then(|q| q.pop_front()).unwrap_or(0)
     }
-    fn body_swaps(&mut self, op: i32, _player: u64, a: u64, b: i64, swaps: u64) {
-        self.log.push(format!("swaps {op} {a:#x} {b} {swaps:#x}"));
+    fn replace_complex(&mut self, unit: u64, vector: u64) {
+        self.log.push(format!("swaps complex {unit:#x} {vector:#x}"));
+    }
+    fn replace_air_traffic(&mut self, player: u64, swaps: &[(u64, u64)]) {
+        self.log.push(format!("swaps traffic {player:#x} {swaps:x?}"));
     }
     fn reset_record(&mut self, _player: u64, part: u32) {
         self.log.push(format!("record {part}"));
@@ -1043,11 +1046,11 @@ fn swapped_units_move_through_the_selection_and_hot_keys() {
         b[..6],
         [
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x0 0 0"),
-            format!("swaps {EE_UNITS_PLAYER_BODY_REPLACE_UNITS} 0x10 0 0x999"),
+            "swaps complex 0x10 0x999".to_string(),
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x10 0 0"),
-            format!("swaps {EE_UNITS_PLAYER_BODY_REPLACE_UNITS} 0x20 0 0x999"),
+            "swaps complex 0x20 0x999".to_string(),
             format!("body {EE_UNITS_PLAYER_BODY_NEXT_COMPLEX} 0x20 0 0"),
-            format!("swaps {EE_UNITS_PLAYER_BODY_ATC_REPLACE} 0x0 0 0x999"),
+            format!("swaps traffic {PLAYER:#x} [(0, 20), (10, 20)]"),
         ]
     );
     // the pair without an old unit skipped (the groups' own posts: the selection's removal and add, the two hot-key

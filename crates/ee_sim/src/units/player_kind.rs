@@ -150,15 +150,7 @@ pub fn own_repair_pointers(p: u64, major: u32, minor: u32) -> i32 {
 pub fn own_units_swapped(p: u64, swaps: &[[usize; 2]], vector: u64) {
     #[cfg(not(test))]
     {
-        let pairs: Vec<[*mut c_void; 2]> = swaps
-            .iter()
-            .map(|&[old, new]| [std::ptr::with_exposed_provenance_mut(old), std::ptr::with_exposed_provenance_mut(new)])
-            .collect();
-        crate::units::player_body::game::ee_units_player_units_swapped(
-            p as usize as *mut c_void,
-            &pairs,
-            vector as usize as *mut c_void,
-        );
+        crate::units::player_body::game::ee_units_player_units_swapped(p, swaps, vector);
     }
     #[cfg(test)]
     let _ = (p, swaps, vector);

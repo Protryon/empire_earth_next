@@ -1,8 +1,5 @@
-//! The player's body operations the Rust does itself (the player/tech lane, round 2): the ones of
-//! `ee_units_player_body_host` (EEPlayer.cpp) that only read or wrote a pointer member of the player, a field of its
-//! Rust records (`EeUnitsPlayerSaved`, `EeUnitsPlayerFields`) or called another Rust export. The game's
-//! [`PlayerBodyHost`](crate::units::player_body::PlayerBodyHost) asks [`body`] before calling the C++; the bodies'
-//! unit tests' hosts answer every operation themselves, so the bodies and their tests are unchanged.
+//! Player record and world operations. The body adapter handles game-owned
+//! services separately so no simulation borrow crosses a game callback.
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
@@ -11,8 +8,9 @@ use crate::units::player_rest::{
     EE_UNITS_PLAYER_BODY_ADD_CHECKSUM, EE_UNITS_PLAYER_BODY_ATC_UPDATE, EE_UNITS_PLAYER_BODY_CLOAKED,
     EE_UNITS_PLAYER_BODY_DETACHED, EE_UNITS_PLAYER_BODY_GAME_TIME, EE_UNITS_PLAYER_BODY_NO_DEFEAT_HIT,
     EE_UNITS_PLAYER_BODY_NO_HUMAN_DEFEAT, EE_UNITS_PLAYER_BODY_SET_CLOAKED, EE_UNITS_PLAYER_BODY_SET_DETACHED,
-    EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, EE_UNITS_PLAYER_BODY_TECH_LOAD, EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE,
-    EE_UNITS_PLAYER_BODY_TECH_SAVE, EE_UNITS_PLAYER_BODY_TOWN_CONTINENT,
+    EE_UNITS_PLAYER_BODY_TECH_APPLY_SAVED, EE_UNITS_PLAYER_BODY_TECH_CHECKSUM, EE_UNITS_PLAYER_BODY_TECH_LOAD,
+    EE_UNITS_PLAYER_BODY_TECH_RESET_RANGE, EE_UNITS_PLAYER_BODY_TECH_SAVE, EE_UNITS_PLAYER_BODY_TILE_EMPTY,
+    EE_UNITS_PLAYER_BODY_TOWN_CONTINENT,
 };
 use crate::units::town_split::{
     EE_UNITS_PLAYER_BODY_TOWN_COUNTER, EE_UNITS_PLAYER_BODY_TOWN_ID, EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE,
@@ -224,8 +222,15 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             }
             // `((ESChecksum*)a)->AddChecksum("EEPlayer", b)` (lle/LowLevelEngine.h: one pointer to its record;
             // player/tech round 12: was EEPlayer.cpp's case)
-            EE_UNITS_PLAYER_BODY_ADD_CHECKSUM => {
-                (**cptr::<*mut ee_base::error::checksum::EeErrorChecksum>(a)).add(b"EEPlayer", b as u32);
+            EE_UNITS_PLAYER_BODY_ADD_CHECKSUM | EE_UNITS_PLAYER_BODY_TECH_CHECKSUM => {
+                let (name, value): (&[u8], u32) = if op == EE_UNITS_PLAYER_BODY_TECH_CHECKSUM {
+                    use crate::tech::{nodes::EeTechTreeOp, tree_objects as to};
+                    let tree = with_player(p, |pl| to::tree_raw(pl.objects.mTechnologies))?;
+                    (b"EETechTree", to::walk_tree(tree, EeTechTreeOp::Checksum, 0, 0, 0) as u32)
+                } else {
+                    (b"EEPlayer", b as u32)
+                };
+                (**cptr::<*mut ee_base::error::checksum::EeErrorChecksum>(a)).add(name, value);
             }
             EE_UNITS_PLAYER_BODY_QUEUED_NEW | EE_UNITS_PLAYER_BODY_QUEUED_FREE => {
                 with_player_mut(p, |pl| pl.fields.mQueued.map.clear())?;
@@ -293,6 +298,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             | EE_UNITS_PLAYER_BODY_DETACHED
             | EE_UNITS_PLAYER_BODY_DISABLED
             | EE_UNITS_PLAYER_BODY_CLOAKED
+            | EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET
             | EE_UNITS_PLAYER_BODY_SET_HAS
             | crate::units::player_rest::EE_UNITS_PLAYER_BODY_SET_MANAGER_CONTAINS
             | EE_UNITS_PLAYER_BODY_TERRAIN_MASK
@@ -341,6 +347,14 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                                 _ => u.complex.mCloaked as i64,
                             }));
                         }
+                        EE_UNITS_PLAYER_BODY_CAMOUFLAGE_SET => {
+                            // The original GetPowerRecord indexes by power, even for unloaded slots.
+                            let id = crate::tech_consts::EECivPowerID::kCivPowerCamouflage as i32;
+                            let index = (id - crate::tech::civ::POWER_FIRST) as usize;
+                            return Some(world.civ_tables.powers.get(index).map_or(0, |power| {
+                                crate::app::unit_sets::set_handle_in(world, power.mUnitSet as u32 as usize) as i64
+                            }));
+                        }
                         EE_UNITS_PLAYER_BODY_SET_HAS => {
                             return Some(i64::from(crate::app::unit_sets::contains_handle_in(world, a, b as u32)))
                         }
@@ -385,17 +399,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 });
             }
             EE_UNITS_PLAYER_BODY_SIGHT_ZERO | EE_UNITS_PLAYER_BODY_SET_SIGHT => {
-                return crate::units::rec::with_units_mut(|units| {
-                    let Some(src) = units.get_by_handle(a) else {
-                        return (op == EE_UNITS_PLAYER_BODY_SET_SIGHT).then_some(0);
-                    };
-                    let cx = src.unit.mComplexUnit;
-                    if let Some(u) = cx.and_then(|id| units.get_mut(id)) {
-                        u.complex.mSight =
-                            if op == EE_UNITS_PLAYER_BODY_SIGHT_ZERO { 0.0 } else { f32::from_bits(b as u32) };
-                    }
-                    Some(0)
-                });
+                let value = (op == EE_UNITS_PLAYER_BODY_SET_SIGHT).then_some(f32::from_bits(b as u32));
+                return PlayerEdit::Sight { unit: a, value }.apply();
             }
             // a herd's animal, a town's patrol group, the world table, the teams, a patrol group's nearest point
             EE_UNITS_PLAYER_BODY_WORLD_LONG => return Some(world_long(b)),
@@ -472,6 +477,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             | EE_UNITS_PLAYER_BODY_MAP_SIZE
             | EE_UNITS_PLAYER_BODY_WATERLESS
             | EE_UNITS_PLAYER_BODY_TILE_PRESENT
+            | EE_UNITS_PLAYER_BODY_TILE_EMPTY
+            | EE_UNITS_PLAYER_BODY_TILE_VISIBILITY
             | EE_UNITS_PLAYER_BODY_IS_SELF
             | EE_UNITS_PLAYER_BODY_ENEMY_OF => {
                 let t = crate::world::WorldRead::begin();
@@ -492,6 +499,20 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                     EE_UNITS_PLAYER_BODY_MAP_SIZE => world.map()?.size(),
                     EE_UNITS_PLAYER_BODY_WATERLESS => {
                         i64::from(world.map()?.fields().get().mMapCharacteristics & 2 == 2)
+                    }
+                    EE_UNITS_PLAYER_BODY_TILE_EMPTY => i64::from(
+                        world.map().and_then(|map| map.tile(b, c)).is_some_and(|tile| tile.as_tile().is_units_empty()),
+                    ),
+                    EE_UNITS_PLAYER_BODY_TILE_VISIBILITY => {
+                        let (x, y) = (b as u32, c as u32);
+                        let id = with_player(p, crate::world::Player::raw_id)? as usize;
+                        let count = world
+                            .map()
+                            .and_then(|map| map.tile(i64::from(x), i64::from(y)))
+                            .map_or(0, |tile| tile.visibility(id) as u16);
+                        drop(t);
+                        (crate::host::game().set_tile_reference_count)(x, y, count);
+                        0
                     }
                     EE_UNITS_PLAYER_BODY_TILE_PRESENT => {
                         i64::from(world.map()?.tile(b as u32 as i64, c as u32 as i64).is_some())
@@ -743,6 +764,37 @@ fn owner_of(u: u64) -> u64 {
 
 fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) {
     crate::units::rec::with_unit_mut(unit, f);
+}
+
+/// Player operations which must resolve a linked record before writing it.
+enum PlayerEdit {
+    Healed { player: u64, index: Option<usize> },
+    Sight { unit: u64, value: Option<f32> },
+}
+
+impl PlayerEdit {
+    fn apply(self) -> Option<i64> {
+        crate::world::game_hooks::with_world_mut(|world| self.apply_in(world))
+    }
+
+    fn apply_in(self, world: &mut crate::World) -> Option<i64> {
+        match self {
+            Self::Healed { player, index } => {
+                let set = index.map_or(0, |i| crate::app::unit_sets::set_handle_in(world, i));
+                world.player_by_handle_mut(player)?.objects.mHealedUnitSet =
+                    crate::units::player_objects::UnitSetHandle::from_raw(set as usize);
+            }
+            Self::Sight { unit, value } => {
+                let units = world.units_mut();
+                let Some(src) = units.get_by_handle(unit) else { return value.map(|_| 0) };
+                let cx = src.unit.mComplexUnit;
+                if let Some(u) = cx.and_then(|id| units.get_mut(id)) {
+                    u.complex.mSight = value.unwrap_or(0.0);
+                }
+            }
+        }
+        Some(0)
+    }
 }
 
 /// Arena-only player questions. No production call, payment, or tech-tree walk may run
@@ -1118,14 +1170,8 @@ pub fn player(
             }
             // Set the healed unit types using the same world as the player.
             crate::units::player_units::EE_UNITS_PLAYER_HEALED_SET => {
-                crate::world::game_hooks::with_world_mut(|world| {
-                    let set =
-                        if io.i[1] != 0 { crate::app::unit_sets::set_handle_in(world, a0 as u32 as usize) } else { 0 };
-                    let pl = world.player_by_handle_mut(p)?;
-                    pl.objects.mHealedUnitSet = crate::units::player_objects::UnitSetHandle::from_raw(set as usize);
-                    Some(())
-                })?;
-                return Some(0);
+                let index = (io.i[1] != 0).then_some(a0 as u32 as usize);
+                return PlayerEdit::Healed { player: p, index }.apply();
             }
             // the unit added to or removed from its town or herd (player_areas.rs)
             #[cfg(not(test))]
