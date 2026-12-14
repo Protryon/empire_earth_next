@@ -511,7 +511,7 @@ impl FlightHost for ClsGame {
     fn fly_to_goal(&mut self, class: u64, point: Ge3DPoint, unit: u64) {
         #[cfg(not(test))]
         crate::units::uca_air::fly_to_goal(
-            &mut crate::units::uca_air::game::GameA::default(),
+            &mut crate::units::uc_body::game::Game::default(),
             class,
             unit,
             [point.x, point.y, point.z],
@@ -628,7 +628,7 @@ impl ConditionHost for ClsGame {
     fn ground_height(&mut self, point: Ge3DPoint) -> f32 {
         #[cfg(not(test))]
         return crate::units::uca_air::ground_height(
-            &mut crate::units::uca_air::game::GameA::default(),
+            &mut crate::units::uc_body::game::Game::default(),
             0,
             [point.x, point.y, point.z],
         );

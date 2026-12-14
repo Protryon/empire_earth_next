@@ -305,8 +305,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_LOAD_MEDIA => {
-                let w = crate::units::unit_calls::EE_UNITS_VC_LOAD_MEDIA;
-                crate::units::unit_calls::game::ee_units_unit_call(w, p(a), 0, 0, 0, 0);
+                crate::units::unit_calls::game::load_media(a, false);
                 0
             }
             rust_goal::EE_UNITS_GOAL_HOST_NEAREST_SITE => crate::units::player_body::nearest_construction_site(

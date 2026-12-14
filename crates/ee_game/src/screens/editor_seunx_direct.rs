@@ -17,7 +17,6 @@ mod sys {
     pub(crate) use crate::gamecpp::editor_actions_host::sea_new as ee_screenscpp_sea_new;
     pub(crate) use crate::gamecpp::ghost_preview::{preview_at, preview_gate_at};
     pub(crate) use ee_sim::units::ghost_make::game::ee_units_ghost_create_gate;
-    pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
 }
 
 static SEUNX_TILES: std::sync::Mutex<Vec<[i32; 2]>> = std::sync::Mutex::new(Vec::new());
@@ -151,7 +150,7 @@ pub(crate) fn seunx(op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], 
         EE_SCREENS_SEUNX_PICK_UNIT => slot(pick_unit(f[0], f[1])),
         EE_SCREENS_SEUNX_UNIT_DEREFERENCE => crate::gamecpp::unit_dereference(p[1] as _),
         EE_SCREENS_SEUNX_UNIT_KILL => {
-            sys::ee_units_unit_call(ee_sim::units::unit_calls::EE_UNITS_VC_KILL, p[1] as *mut c_void, 0, 0, 0, 0);
+            ee_sim::units::unit_calls::game::kill(p[1] as u64, false, false, false);
         }
         EE_SCREENS_SEUNX_L_DOUBLE => return Some(crate::screens::input_direct::mouse_left_just_double_pressed() as i32),
         EE_SCREENS_SEUNX_KEY_DELETE => slot(crate::screens::input_direct::key(0xd3).0),

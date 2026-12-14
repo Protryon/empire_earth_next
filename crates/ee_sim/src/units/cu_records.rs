@@ -9,8 +9,90 @@ pub(super) fn production_entry(technology: i64, flag: i64) -> EeUnitsProductionE
     EeUnitsProductionEntry { mTechnology: technology as i32, mFlag: i32::from(flag != 0) }
 }
 
+const CU_VIEW_CATEGORY_AIRPLANE: u32 = 3;
+const CU_VIEW_CATEGORY_PLANET_SPACESHIP: u32 = 34;
+const CU_VIEW_CATEGORY_SUBMERGED_NAVAL: u32 = 10;
+const CU_VIEW_CATEGORY_SEA_ANIMAL: u32 = 27;
+
+/// Fields shared between lookups by unit, class handle and class table slot.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum ClassField {
+    Inactive,
+    UnitType,
+    UnsignedType,
+    Category,
+    Circles,
+    AirTrafficType,
+    HasDeathSpawn,
+    HasRemains,
+    Behavior,
+    IsProjectile,
+    GarrisonCapacity,
+    TileSize,
+    Domains,
+    WaterKind,
+    IsWall,
+    ShootsHigh,
+    BlocksTile,
+    IsMelee,
+    InnerSphere,
+    Family,
+    Pitches,
+    Rolls,
+    Weight,
+    CruiseAltitude,
+    Handle,
+    Technology,
+    AiKind,
+    Scale,
+    AirCategory,
+}
+impl ClassField {
+    fn get(self, cls: &crate::world::UnitClass) -> i64 {
+        match self {
+            Self::Inactive => i64::from(cls.fields.mIsInactive),
+            Self::UnitType => i64::from(cls.fields.mUnitType as i32),
+            Self::UnsignedType => i64::from(cls.fields.mUnitType),
+            Self::Category => i64::from(cls.fields.mCategory),
+            Self::Circles => {
+                i64::from(matches!(cls.fields.mCategory, CU_VIEW_CATEGORY_AIRPLANE | CU_VIEW_CATEGORY_PLANET_SPACESHIP))
+            }
+            Self::AirTrafficType => i64::from(cls.fields.mAirTrafficType),
+            Self::HasDeathSpawn => i64::from(cls.links.mDeathSpawnClass.is_some()),
+            Self::HasRemains => i64::from(cls.links.mRemainsClass.is_some()),
+            Self::Behavior => crate::world::unit_fields::behavior_handle(cls.links.mBehavior) as i64,
+            Self::IsProjectile => i64::from(cls.fields.mIsProjectile),
+            Self::GarrisonCapacity => i64::from(cls.fields.mGarrisonCapacity),
+            Self::TileSize => i64::from(cls.fields.mTileSize),
+            Self::Domains => i64::from(cls.fields.mDomains),
+            Self::WaterKind => i64::from(cls.fields.mWaterKind),
+            Self::IsWall => i64::from(cls.fields.mIsWall),
+            Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
+            Self::BlocksTile => i64::from(cls.fields.mBlocksTile),
+            Self::IsMelee => i64::from(cls.fields.mIsMelee),
+            Self::InnerSphere => i64::from(cls.fields.mInnerCollisionSphere.to_bits()),
+            Self::Family => i64::from(cls.fields.mFamily),
+            Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
+            Self::Rolls => i64::from(cls.fields.mRollsWithTerrain),
+            Self::Weight => i64::from(cls.fields.mWeight),
+            Self::CruiseAltitude => i64::from(cls.fields.mCruiseAltitude.to_bits()),
+            Self::Handle => cls.as_handle() as i64,
+            Self::Technology => i64::from(cls.fields.mTechnology),
+            Self::AiKind => i64::from(cls.fields.mAIKind),
+            Self::Scale => i64::from(cls.fields.mScale.to_bits()),
+            Self::AirCategory => i64::from(matches!(
+                cls.fields.mCategory,
+                CU_VIEW_CATEGORY_SUBMERGED_NAVAL | CU_VIEW_CATEGORY_SEA_ANIMAL
+            )),
+        }
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum Query {
+    Class(ClassField),
+    SelectedClass(u64, ClassField),
+    LookupClass(i32),
+    AtcCargo(u64, i32),
     Stance(u64),
     EnemyState(u64),
     StanceToward(u64),
@@ -122,9 +204,39 @@ impl Query {
     }
 
     pub(super) fn get(self, world: &World, handle: u64) -> i64 {
+        // Explicit handles and table slots do not require a live source unit.
+        let source = || rec::unit_in(world, handle);
+        let selected = |other| {
+            if other != 0 {
+                world.unit_classes().by_handle(other)
+            } else {
+                world.class(source()?.unit.mUnitClass?)
+            }
+        };
         let player =
             |handle| rec::unit_in(world, handle).and_then(|u| u.rts.mPlayer).map_or(0, |id| world.player_handle(id));
         let units = world.units();
+        match self {
+            Self::Class(field) => return selected(0).map_or(0, |cls| field.get(cls)),
+            Self::SelectedClass(other, field) => return selected(other).map_or(0, |cls| field.get(cls)),
+            Self::LookupClass(index) => {
+                return u16::try_from(index)
+                    .ok()
+                    .and_then(|id| world.class(crate::ids::ClassId::new(id)))
+                    .map_or(0, |cls| cls.as_handle() as i64)
+            }
+            Self::AtcCargo(other, index) => {
+                return selected(other)
+                    .and_then(|cls| {
+                        let slot = usize::try_from(i64::from(cls.fields.mAirTrafficType) - 1).ok()?;
+                        let owner = world.player_by_handle(rec::player_handle_in(world, source()?.rts.mPlayer))?;
+                        let control = owner.objects.mAirTraffic.get(slot).copied().flatten()?;
+                        Some(i64::from(world.atcs().get(control)?.cargo(index)))
+                    })
+                    .unwrap_or(0)
+            }
+            _ => {}
+        }
         let Some((id, x)) = rec::unit_id_in(world, handle).and_then(|id| units.get(id).map(|x| (id, x))) else {
             return match self {
                 Self::SamePlayer(other) => i64::from(player(other) == 0),
@@ -149,6 +261,8 @@ impl Query {
             Some((left, right))
         };
         match self {
+            Self::Class(_) | Self::SelectedClass(..) | Self::LookupClass(_) | Self::AtcCargo(..) => unreachable!(),
+
             Self::Stance(other) => stance(owner(), other_owner(other)),
             Self::StanceToward(handle) => stance(owner(), explicit(handle)),
             Self::EnemyState(handle) => stance(explicit(handle), owner()),
@@ -511,6 +625,18 @@ mod recording {
     #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
     pub enum Trace {
         Other(i32),
+        ScratchTilesShuffle,
+        SInsuranceChatLine,
+        TPmSetLocation,
+        UnitSetTransformation,
+        BallisticPitch,
+        LineBlocked,
+        UnloadCargoAt,
+        UnloadCargoAtIndex,
+        LineFromBlocked,
+        ScratchRingCorners,
+        ScratchSquareRing,
+        GetInsurance,
         ResearchNode,
         ClassTechNode,
         CurrentNode,
@@ -594,6 +720,19 @@ mod recording {
             let mut a = peer.unwrap_or(0);
             let mut b = 0;
             let key = match self {
+                Query::SelectedClass(handle, field) => {
+                    a = handle;
+                    Query::SelectedClass(0, field)
+                }
+                Query::AtcCargo(handle, slot) => {
+                    a = handle;
+                    b = i64::from(slot);
+                    Query::AtcCargo(0, 0)
+                }
+                Query::LookupClass(index) => {
+                    b = i64::from(index);
+                    Query::LookupClass(0)
+                }
                 Query::Stance(value) => {
                     a = value;
                     Query::Stance(0)
@@ -746,6 +885,25 @@ pub use recording::Trace;
 mod tests {
     use super::*;
     use crate::world::{Unit, UnitClassUpgrade};
+    #[test]
+    fn class_queries_resolve_explicit_handles_without_requiring_a_source_unit() {
+        let mut world = World::new();
+        let id = crate::ids::ClassId::new(2);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = u32::MAX;
+        class.fields.mWeight = -7;
+        let handle = world.unit_classes_mut().insert(id, class);
+        assert_eq!(Query::LookupClass(2).get(&world, 0) as u64, handle);
+        assert_eq!(Query::LookupClass(-1).get(&world, 0), 0);
+        assert_eq!(Query::SelectedClass(handle, ClassField::Weight).get(&world, 0), -7);
+        assert_eq!(Query::SelectedClass(0, ClassField::Weight).get(&world, 0), 0);
+        let mut unit = Box::new(Unit::new(true));
+        unit.unit.mUnitClass = Some(id);
+        let (_, source) = world.units_mut().insert(unit, true);
+        assert_eq!(Query::SelectedClass(0, ClassField::Weight).get(&world, source), -7);
+        assert_eq!(Query::Class(ClassField::UnitType).get(&world, source), -1);
+        assert_eq!(Query::Class(ClassField::UnsignedType).get(&world, source), i64::from(u32::MAX));
+    }
 
     #[test]
     fn area_effect_replacement_installs_the_retained_handles() {

@@ -3,7 +3,6 @@
 //! the caller. Each edit uses the supplied unit or World for its whole lifetime.
 
 use crate::ids::{BehaviorId, HerdHandle, PatrolGroupId};
-use crate::units::dop_repair::RepairBuffers;
 use crate::units::obj_fields::doppelganger_id;
 use crate::units::rec;
 use crate::units::waypoints::EeUnitsWaypoint;
@@ -13,7 +12,7 @@ use crate::world::Unit;
 use crate::World;
 use ee_base::math::types::{Ge3DPoint, GeOrientation, GeTransformation};
 
-pub(super) enum UnitEdit<'a> {
+pub(super) enum UnitEdit {
     Location(GeTransformation),
     Scale(f32),
     ClearWaypoints,
@@ -21,7 +20,9 @@ pub(super) enum UnitEdit<'a> {
     BuildQueue(Vec<EeUnitsProductionEntry>),
     ClearCitizens,
     ClearCargo,
-    RestoreCargo(&'a mut RepairBuffers),
+    RestoreCargo(Vec<Option<crate::ids::UnitId>>),
+    ClearClassless,
+    ResizeTurrets(usize),
     Patrol(Option<PatrolGroupId>),
     CurrentResearch(i32),
     Behavior(Option<BehaviorId>),
@@ -29,8 +30,6 @@ pub(super) enum UnitEdit<'a> {
     EraseHeld(usize),
     PhysicsAction(u32),
     ProductionTime(i32),
-    ClearTurrets,
-    Turrets(Vec<f32>),
     TurretAngle(usize, f32),
     WeaponTag(u32),
     ClearReleasedEffects,
@@ -59,7 +58,7 @@ pub(super) enum UnitEdit<'a> {
     ContactZ(f32),
 }
 
-impl UnitEdit<'_> {
+impl UnitEdit {
     pub(super) fn apply(self, u: &mut Unit) {
         let x = &mut u.complex;
         match self {
@@ -88,7 +87,14 @@ impl UnitEdit<'_> {
                     p.cargo.clear();
                 }
             }
-            Self::RestoreCargo(buffer) => buffer.assign_cargo(x),
+            Self::RestoreCargo(cargo) => {
+                x.mCargo = cargo;
+                if let Some(p) = u.pending_load_refs.as_deref_mut() {
+                    p.cargo.clear();
+                }
+            }
+            Self::ClearClassless => crate::units::dop_repair::clear_classless(u),
+            Self::ResizeTurrets(parts) => crate::units::dop_repair::resize_turrets(x, parts),
             Self::Patrol(id) => x.mPatrolGroup = id,
             Self::CurrentResearch(v) => x.mCurrentResearch = v,
             Self::Behavior(id) => x.mBehavior = id,
@@ -98,8 +104,6 @@ impl UnitEdit<'_> {
             }
             Self::PhysicsAction(v) => x.mCurrentPhysicsAction = v,
             Self::ProductionTime(v) => x.mProductionTime = v,
-            Self::ClearTurrets => x.mTurretAngles.clear(),
-            Self::Turrets(v) => x.mTurretAngles = v,
             Self::TurretAngle(i, v) => x.mTurretAngles[i] = v,
             Self::WeaponTag(v) => x.mWeaponTagPoint = v,
             Self::ClearReleasedEffects => x.mAreaEffects.clear(),
@@ -180,8 +184,8 @@ pub(super) fn finish_fractions(world: &mut World, unit: u64) {
     }
 }
 
-pub(super) enum RecordEdit<'a> {
-    Unit(UnitEdit<'a>),
+pub(super) enum RecordEdit {
+    Unit(UnitEdit),
     Doppelganger(DopEdit),
     PackAmount { source: u64, resource: bool },
     SeenComplex { source: u64, model: GraphicObjectHandle },
@@ -190,7 +194,7 @@ pub(super) enum RecordEdit<'a> {
     ClassDeletability,
 }
 
-impl RecordEdit<'_> {
+impl RecordEdit {
     /// Shared commit point for live loads and repairs. Resolve links and change
     /// the target under one borrow, after all technology and goal callbacks.
     #[cfg(not(test))]
@@ -339,9 +343,7 @@ mod tests {
         let pending = unit.pending_load_refs().unwrap();
         assert!(pending.citizen_build_queue.is_empty() && pending.cargo.is_empty());
         assert_eq!(unit.complex.mHeldUnits, [None]);
-        let mut buffer = RepairBuffers { cargo: vec![None], ..Default::default() };
-        RestoreCargo(&mut buffer).apply(&mut unit);
-        assert!(buffer.cargo.is_empty());
+        RestoreCargo(vec![None]).apply(&mut unit);
         assert!(unit.complex.mBuildQueue.is_empty());
         BuildQueue(vec![entry]).apply(&mut unit);
         assert_eq!(unit.complex.mBuildQueue, [entry]);
@@ -367,7 +369,7 @@ mod tests {
             mUnitID: u32::MAX,
             mTime: 33,
         });
-        UnitEdit::Turrets(vec![1.0, 2.0]).apply(&mut u);
+        u.complex.mTurretAngles = vec![1.0, 2.0];
         UnitEdit::TurretAngle(1, -3.25).apply(&mut u);
         let (_, h) = w.units_mut().insert(u, false);
         let mut io = EeUnitsUnitSaveIo { i: 1, f: 0.0, b: 7 };
@@ -400,7 +402,7 @@ mod tests {
         assert_eq!(io.f, 0.0);
         CitizenId(0).read(&World::new(), h, &mut io);
         assert_eq!(io.i, 0);
-        RecordEdit::Unit(UnitEdit::ClearTurrets).apply(&mut w, h);
+        RecordEdit::Unit(UnitEdit::ResizeTurrets(0)).apply(&mut w, h);
         rec::unit_mut_in(&mut w, h).unwrap().complex.mIgnoredTargets.clear();
         TurretCount.read(&w, h, &mut io);
         assert_eq!(io.i, 0);

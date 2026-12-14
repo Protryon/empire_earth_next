@@ -41,22 +41,10 @@ impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
         crate::units::save_prim::game::ee_units_save_write_levels(self.file, levels)
     }
     fn read_long(&mut self, value: &mut i32) -> i32 {
-        let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(*value), ..Default::default() };
-        let r = crate::units::save_prim::game::ee_units_save_primitive(
-            self.file,
-            crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_LONG,
-            &mut io,
-        );
-        *value = io.i as i32;
-        r
+        crate::units::save_prim::SaveIo::read_long(&mut self.file, value)
     }
     fn write_long(&mut self, value: i32) -> i32 {
-        let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(value), ..Default::default() };
-        crate::units::save_prim::game::ee_units_save_primitive(
-            self.file,
-            crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_LONG,
-            &mut io,
-        )
+        crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
     }
     fn name_load(&mut self) -> i32 {
         self.upgrade.name_mut().load(&mut ee_base::fs::CppFile(self.file.as_ptr()))

@@ -252,10 +252,7 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
             let unit_type = w.class(cid)?.fields.mUnitType as u32;
             Some(u32::from(crate::app::unit_sets::contains_in(w, arg as u32 as usize, unit_type)))
         })?,
-        EE_COMBAT_Q_PASSABLE => {
-            use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_IS_PASSABLE_BY};
-            u32::from(ee_units_unit_call(EE_UNITS_VC_IS_PASSABLE_BY, p(object), unit as i64, 0, 0, 0) != 0)
-        }
+        EE_COMBAT_Q_PASSABLE => u32::from(crate::units::unit_calls::game::is_passable_by(object, unit)),
         EE_COMBAT_Q_IGNORED => u32::from(
             crate::units::cu_small::game::ee_units_cu_small(
                 crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,

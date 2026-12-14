@@ -1,11 +1,7 @@
 //! world_save.rs's tests: the running state saved, loaded and put back over a mock world (a unit is `0x100 + id`).
 
 use super::*;
-use crate::units::player_save::{
-    EeUnitsPlayerSaveIo, EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT,
-    EE_UNITS_PLAYER_SAVE_READ_LONG, EE_UNITS_PLAYER_SAVE_READ_ULONG, EE_UNITS_PLAYER_SAVE_WRITE_BOOL,
-    EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, EE_UNITS_PLAYER_SAVE_WRITE_LONG, EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-};
+use crate::units::save_prim::Primitive;
 use std::collections::{BTreeMap, VecDeque};
 
 fn unit(id: u64) -> u64 {
@@ -45,36 +41,32 @@ impl World {
     }
 }
 
-impl PlayerSaveHost for World {
-    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-        match op {
-            EE_UNITS_PLAYER_SAVE_WRITE_ULONG | EE_UNITS_PLAYER_SAVE_WRITE_LONG => self.file.push_back(io.i),
-            EE_UNITS_PLAYER_SAVE_WRITE_FLOAT => self.file.push_back(io.f.to_bits() as i64),
-            EE_UNITS_PLAYER_SAVE_WRITE_BOOL => self.file.push_back(io.b as i64),
-            EE_UNITS_PLAYER_SAVE_READ_ULONG
-            | EE_UNITS_PLAYER_SAVE_READ_LONG
-            | EE_UNITS_PLAYER_SAVE_READ_FLOAT
-            | EE_UNITS_PLAYER_SAVE_READ_BOOL => {
+impl SaveIo for World {
+    fn transfer(&mut self, field: Primitive<'_>) -> i32 {
+        use Primitive::*;
+        match field {
+            WriteU32(v) => self.file.push_back(i64::from(v)),
+            WriteI32(v) => self.file.push_back(i64::from(v)),
+            WriteF32(v) => self.file.push_back(i64::from(v.to_bits())),
+            WriteBool(v) => self.file.push_back(i64::from(v)),
+            read => {
                 self.reads += 1;
                 if self.fail_read == Some(self.reads) {
                     return 2;
                 }
-                let Some(v) = self.file.pop_front() else {
-                    return 2;
-                };
-                match op {
-                    EE_UNITS_PLAYER_SAVE_READ_FLOAT => io.f = f32::from_bits(v as u32),
-                    EE_UNITS_PLAYER_SAVE_READ_BOOL => io.b = v as u8,
-                    _ => io.i = v,
+                let Some(v) = self.file.pop_front() else { return 2 };
+                match read {
+                    ReadU32(out) => *out = v as u32,
+                    ReadI32(out) => *out = v as i32,
+                    ReadF32(out) => *out = f32::from_bits(v as u32),
+                    ReadBool(out) => *out = v as u8 != 0,
+                    _ => panic!("unexpected world field {read:?}"),
                 }
             }
-
-            _ => panic!("unexpected player operation {op}"),
         }
         0
     }
 }
-
 impl WorldHost for World {
     fn after_load(&mut self, pending: Pending) {
         self.after.push(pending);

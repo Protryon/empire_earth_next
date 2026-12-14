@@ -97,7 +97,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            uca_air::air_animal_return(&mut uca_air::game::GameA::default(), class, unit);
+            uca_air::air_animal_return(&mut crate::units::uc_body::game::Game::default(), class, unit);
         }
     }
     pub(super) fn air_animal_path(&mut self) {
@@ -106,7 +106,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.class;
-            uca_air::air_animal_path(&mut uca_air::game::GameA::default(), class, unit);
+            uca_air::air_animal_path(&mut crate::units::uc_body::game::Game::default(), class, unit);
         }
     }
     pub(super) fn fly_off_map(&mut self) {
@@ -153,8 +153,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            use crate::units::unit_calls::{game::ee_units_unit_call, EE_UNITS_VC_KILL};
-            ee_units_unit_call(EE_UNITS_VC_KILL, p(unit), i64::from(visible), 0, 0, 0);
+            crate::units::unit_calls::game::kill(unit, visible, false, false);
         }
     }
     pub(super) fn place_track_decal(&mut self) {
