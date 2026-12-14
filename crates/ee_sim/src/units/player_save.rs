@@ -191,42 +191,14 @@ pub trait PlayerSaveHost {
         self.call(op, index, &mut io);
         io
     }
-    fn read_ulong(&mut self, v: &mut u32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_ULONG, 0, &mut io);
-        *v = io.i as u32;
-        r
-    }
-    fn read_long(&mut self, v: &mut i32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { i: *v as i64, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_LONG, 0, &mut io);
-        *v = io.i as i32;
-        r
-    }
-    fn read_float(&mut self, v: &mut f32) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { f: *v, ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_FLOAT, 0, &mut io);
-        *v = io.f;
-        r
-    }
-    fn read_bool(&mut self, v: &mut bool) -> i32 {
-        let mut io = EeUnitsPlayerSaveIo { b: u8::from(*v), ..Default::default() };
-        let r = self.call(EE_UNITS_PLAYER_SAVE_READ_BOOL, 0, &mut io);
-        *v = io.b != 0;
-        r
-    }
-    fn write_ulong(&mut self, v: u32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_ULONG, 0, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
-    }
-    fn write_long(&mut self, v: i32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_LONG, 0, &mut EeUnitsPlayerSaveIo { i: v as i64, ..Default::default() })
-    }
-    fn write_float(&mut self, v: f32) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_FLOAT, 0, &mut EeUnitsPlayerSaveIo { f: v, ..Default::default() })
-    }
-    fn write_bool(&mut self, v: bool) -> i32 {
-        self.call(EE_UNITS_PLAYER_SAVE_WRITE_BOOL, 0, &mut EeUnitsPlayerSaveIo { b: u8::from(v), ..Default::default() })
-    }
+    fn read_ulong(&mut self, v: &mut u32) -> i32;
+    fn read_long(&mut self, v: &mut i32) -> i32;
+    fn read_float(&mut self, v: &mut f32) -> i32;
+    fn read_bool(&mut self, v: &mut bool) -> i32;
+    fn write_ulong(&mut self, v: u32) -> i32;
+    fn write_long(&mut self, v: i32) -> i32;
+    fn write_float(&mut self, v: f32) -> i32;
+    fn write_bool(&mut self, v: bool) -> i32;
 }
 
 /// Access to a player's `EeUnitsPlayerSaved` record: either via `World` by player handle (game path, releasing the
