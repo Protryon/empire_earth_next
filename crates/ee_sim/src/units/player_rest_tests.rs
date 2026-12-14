@@ -601,12 +601,21 @@ struct Chain {
 }
 
 impl CloakHost for Chain {
-    fn flag(&mut self, u: u64, which: u32) -> bool {
-        self.flags[u as usize - 1][which as usize]
+    fn change_cloakable(&mut self, u: u64, value: bool) -> bool {
+        if self.flags[u as usize - 1][0] == value {
+            return false;
+        }
+        self.writes.push((u, 0, value));
+        self.flags[u as usize - 1][0] = value;
+        true
     }
-    fn set_flag(&mut self, u: u64, which: u32, value: bool) {
-        self.writes.push((u, which, value));
-        self.flags[u as usize - 1][which as usize] = value;
+    fn change_cloaked(&mut self, u: u64, value: bool) -> bool {
+        if self.flags[u as usize - 1][1] == value {
+            return false;
+        }
+        self.writes.push((u, 1, value));
+        self.flags[u as usize - 1][1] = value;
+        true
     }
     fn next_part(&mut self, u: u64) -> u64 {
         if u < 3 {
@@ -681,9 +690,11 @@ fn cloak_chain_uses_live_part_links_and_clears_both_flags() {
     let (_, root) = units.insert(Box::new(first), false);
     set_cloakable_chain(&mut units, root, true);
     set_cloaked_chain(&mut units, root, true);
-    assert!(units.flag(part, CLOAKABLE) && units.flag(part, CLOAKED));
+    let child = &units.get_by_handle(part).unwrap().complex;
+    assert!(child.mIsCloakable && child.mIsCloaked);
     set_cloakable_chain(&mut units, root, false);
     for h in [root, part] {
-        assert!(!units.flag(h, CLOAKABLE) && !units.flag(h, CLOAKED));
+        let fields = &units.get_by_handle(h).unwrap().complex;
+        assert!(!fields.mIsCloakable && !fields.mIsCloaked);
     }
 }

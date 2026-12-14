@@ -338,7 +338,7 @@ pub(crate) mod game {
                 None,
             )) as usize;
             if effect != 0 && records.fields(effect).mUnit.is_some() && records.covers_from_owner(effect, created) {
-                crate::units::player_rest::game::ee_units_cloak_chain(created, 0, true);
+                crate::units::player_rest::game::CloakChange::Cloakable(true).apply(created);
             }
         }
         fn creation_sound(&mut self, producer: u64, created: u64) {
