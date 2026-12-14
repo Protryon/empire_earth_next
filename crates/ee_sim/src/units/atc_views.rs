@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(1));
         assert_eq!(with_atc(p, |a| a.slot_airport(0)), Some(airport));
         assert_eq!(host_queue_length(p, airport), 0);
-        assert_eq!(with_atc(p, |a| a.cargo(1)), Some(0));
+        assert_eq!(with_atc(p, |a| a.used_cargo), Some(0));
         ee_units_atc_remove_airport(p, airport);
         assert_eq!(with_atc(p, |a| a.slot_count()), Some(0));
         delete(p);

@@ -116,9 +116,10 @@ pub trait MediaHost {
     /// `mMediaCount`, `mButtonLoadCount` and their stores
     fn counts(&mut self) -> (i32, i32);
     fn set_counts(&mut self, media: i32, buttons: i32);
-    /// the volatile busy flags `mIsLoadingMedia` (0), `mIsLoadingButtons` (1) and their stores
-    fn busy(&mut self, which: u32) -> bool;
-    fn set_busy(&mut self, which: u32, value: bool);
+    fn loading_media(&mut self) -> bool;
+    fn set_loading_media(&mut self, value: bool);
+    fn loading_buttons(&mut self) -> bool;
+    fn set_loading_buttons(&mut self, value: bool);
     /// the object's load (the sound's result: nonzero failed) and unload
     fn load(&mut self, kind: Media, object: u64) -> i32;
     fn unload(&mut self, kind: Media, object: u64);
@@ -141,9 +142,6 @@ const SELECTION_1: i32 = 0x10;
 const SELECTION_2: i32 = 0x20;
 const MODEL: i32 = 0x40;
 
-const BUSY_MEDIA: u32 = 0;
-const BUSY_BUTTONS: u32 = 1;
-
 fn kind_of(slot: MediaSlot) -> Media {
     match slot {
         MediaSlot::Button => Media::Button,
@@ -152,8 +150,13 @@ fn kind_of(slot: MediaSlot) -> Media {
     }
 }
 
-fn wait_while<H: MediaHost + ?Sized>(h: &mut H, which: u32) {
-    while h.busy(which) {
+fn wait_for_media(h: &mut (impl MediaHost + ?Sized)) {
+    while h.loading_media() {
+        h.sleep();
+    }
+}
+fn wait_for_buttons(h: &mut (impl MediaHost + ?Sized)) {
+    while h.loading_buttons() {
         h.sleep();
     }
 }
@@ -162,7 +165,7 @@ fn wait_while<H: MediaHost + ?Sized>(h: &mut H, which: u32) {
 /// `SetSelectionSound(s, i)`: `slot` is the member): after the media load, under the database lock, while media is
 /// loaded the old one unloaded and the new one loaded.
 pub fn set<H: MediaHost + ?Sized>(h: &mut H, slot: MediaSlot, value: u64) {
-    wait_while(h, BUSY_MEDIA);
+    wait_for_media(h);
     h.enter(Lock::Database);
     let kind = kind_of(slot);
     let old = h.slot(slot);
@@ -183,7 +186,7 @@ pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: i32) {
     let (media, buttons) = h.counts();
     if media == 0 {
         h.set_counts(1, buttons);
-        h.set_busy(BUSY_MEDIA, true);
+        h.set_loading_media(true);
         h.leave(Lock::Database);
         let sounds = [
             (ACKNOWLEDGE_1, MediaSlot::AcknowledgeFirst),
@@ -212,11 +215,11 @@ pub fn load_media<H: MediaHost + ?Sized>(h: &mut H, flags: i32) {
         h.templates(true);
         h.class_media(true, false);
         h.enter(Lock::Database);
-        h.set_busy(BUSY_MEDIA, false);
+        h.set_loading_media(false);
     } else {
         h.set_counts(media + 1, buttons);
         h.leave(Lock::Database);
-        wait_while(h, BUSY_MEDIA);
+        wait_for_media(h);
         h.enter(Lock::Database);
     }
     h.leave(Lock::Database);
@@ -243,7 +246,7 @@ fn unload_members<H: MediaHost + ?Sized>(h: &mut H) {
 /// `UnloadMedia(player)`: the last request unloads the sounds, the model, the button, the templates and the class's
 /// media; the others are counted down.
 pub fn unload_media<H: MediaHost + ?Sized>(h: &mut H) {
-    wait_while(h, BUSY_MEDIA);
+    wait_for_media(h);
     h.enter(Lock::Database);
     let (media, buttons) = h.counts();
     if media != 0 {
@@ -274,15 +277,15 @@ pub fn load_buttons<H: MediaHost + ?Sized>(h: &mut H) {
     let (media, buttons) = h.counts();
     if buttons == 0 {
         h.set_counts(media, 1);
-        h.set_busy(BUSY_BUTTONS, true);
+        h.set_loading_buttons(true);
         h.leave(Lock::Upgrade);
         h.class_media(true, true);
         h.enter(Lock::Upgrade);
-        h.set_busy(BUSY_BUTTONS, false);
+        h.set_loading_buttons(false);
     } else {
         h.set_counts(media, buttons + 1);
         h.leave(Lock::Upgrade);
-        wait_while(h, BUSY_BUTTONS);
+        wait_for_buttons(h);
         h.enter(Lock::Upgrade);
     }
     h.leave(Lock::Upgrade);
@@ -290,7 +293,7 @@ pub fn load_buttons<H: MediaHost + ?Sized>(h: &mut H) {
 
 /// `UnloadButtons(player)`: the last request unloads the class's buttons.
 pub fn unload_buttons<H: MediaHost + ?Sized>(h: &mut H) {
-    wait_while(h, BUSY_BUTTONS);
+    wait_for_buttons(h);
     h.enter(Lock::Upgrade);
     let (media, buttons) = h.counts();
     if buttons == 1 {
@@ -387,7 +390,8 @@ pub mod game {
     enum MediaChange {
         Slot(MediaSlot, u64),
         Counts(i32, i32),
-        Loading(u32, bool),
+        LoadingMedia(bool),
+        LoadingButtons(bool),
     }
 
     struct Game {
@@ -415,10 +419,8 @@ pub mod game {
                     u.fields.mMediaCount = media;
                     u.fields.mButtonLoadCount = buttons;
                 }
-                MediaChange::Loading(which, value) => {
-                    let flag = if which == BUSY_MEDIA { &u.is_loading_media } else { &u.is_loading_buttons };
-                    flag.store(value, Ordering::Release);
-                }
+                MediaChange::LoadingMedia(value) => u.is_loading_media.store(value, Ordering::Release),
+                MediaChange::LoadingButtons(value) => u.is_loading_buttons.store(value, Ordering::Release),
             });
         }
 
@@ -443,11 +445,17 @@ pub mod game {
         fn set_counts(&mut self, media: i32, buttons: i32) {
             self.apply(MediaChange::Counts(media, buttons));
         }
-        fn busy(&mut self, which: u32) -> bool {
-            self.snapshot().is_some_and(|s| if which == BUSY_MEDIA { s.loading_media } else { s.loading_buttons })
+        fn loading_media(&mut self) -> bool {
+            self.snapshot().is_some_and(|s| s.loading_media)
         }
-        fn set_busy(&mut self, which: u32, value: bool) {
-            self.apply(MediaChange::Loading(which, value));
+        fn loading_buttons(&mut self) -> bool {
+            self.snapshot().is_some_and(|s| s.loading_buttons)
+        }
+        fn set_loading_media(&mut self, value: bool) {
+            self.apply(MediaChange::LoadingMedia(value));
+        }
+        fn set_loading_buttons(&mut self, value: bool) {
+            self.apply(MediaChange::LoadingButtons(value));
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
             let result = kind.apply(object, true);
@@ -559,7 +567,9 @@ mod tests {
     struct Fake {
         slots: [u64; 8],
         counts: (i32, i32),
-        busy: [bool; 2],
+        loading_media: bool,
+        loading_buttons: bool,
+        sleeps: u32,
         log: Vec<String>,
         failing: u64,
         held: Option<Lock>,
@@ -578,11 +588,17 @@ mod tests {
         fn set_counts(&mut self, media: i32, buttons: i32) {
             self.counts = (media, buttons);
         }
-        fn busy(&mut self, which: u32) -> bool {
-            self.busy[which as usize]
+        fn loading_media(&mut self) -> bool {
+            self.loading_media
         }
-        fn set_busy(&mut self, which: u32, value: bool) {
-            self.busy[which as usize] = value;
+        fn loading_buttons(&mut self) -> bool {
+            self.loading_buttons
+        }
+        fn set_loading_media(&mut self, value: bool) {
+            self.loading_media = value;
+        }
+        fn set_loading_buttons(&mut self, value: bool) {
+            self.loading_buttons = value;
         }
         fn load(&mut self, kind: Media, object: u64) -> i32 {
             self.log.push(format!("load {kind:?} {object}"));
@@ -604,8 +620,24 @@ mod tests {
             assert_eq!(self.held.take(), Some(lock));
         }
         fn sleep(&mut self) {
-            self.busy = [false; 2];
+            self.sleeps += 1;
+            self.loading_buttons = false;
+            self.loading_media = false;
         }
+    }
+
+    #[test]
+    fn media_and_button_loads_wait_independently() {
+        let mut f = Fake { loading_buttons: true, ..Default::default() };
+        wait_for_media(&mut f);
+        assert_eq!(f.sleeps, 0);
+        wait_for_buttons(&mut f);
+        assert_eq!(f.sleeps, 1);
+        f.loading_media = true;
+        wait_for_buttons(&mut f);
+        assert_eq!(f.sleeps, 1);
+        wait_for_media(&mut f);
+        assert_eq!(f.sleeps, 2);
     }
 
     #[test]

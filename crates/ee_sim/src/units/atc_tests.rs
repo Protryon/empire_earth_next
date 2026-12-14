@@ -258,9 +258,9 @@ fn queue_position_and_length_read_the_home_airport() {
     queue_request(p, &mut w, u(2), u(12), 1);
     w.unit(u(11)).home = u(2);
     w.unit(u(12)).home = u(2);
-    assert_eq!(queue_position(p, &mut w, u(11), 0), 1);
-    assert_eq!(queue_position(p, &mut w, u(11), 1), -1);
-    assert_eq!(queue_position(p, &mut w, u(12), 1), 0);
+    assert_eq!(queue_position(p, &mut w, u(11), AirportQueue::Takeoff), 1);
+    assert_eq!(queue_position(p, &mut w, u(11), AirportQueue::Landing), -1);
+    assert_eq!(queue_position(p, &mut w, u(12), AirportQueue::Landing), 0);
     assert_eq!(queue_length(p, u(2)), 2);
     assert_eq!(queue_length(p, u(1)), 0);
     assert!(remove_from_takeoff_queues(p, &mut w, u(10)));
@@ -344,7 +344,7 @@ fn rerouting_can_reenter_the_control_before_the_lost_airport_is_removed() {
     w.requeue_on_reroute = Some(p);
     remove_airport(p, &mut w, u(1));
     assert_eq!(w.units[&10].home, u(3));
-    assert_eq!(queue_position(p, &mut w, u(10), 1), 0);
+    assert_eq!(queue_position(p, &mut w, u(10), AirportQueue::Landing), 0);
     assert_eq!(w.units[&10].refs, 1);
     assert_eq!(w.units[&1].refs, 0);
     destroy(p, &mut w);

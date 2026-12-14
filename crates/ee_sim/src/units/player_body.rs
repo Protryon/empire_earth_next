@@ -1253,10 +1253,10 @@ pub mod game {
             native::edit_unit(unit, |u| u.complex.mCamouflageTimer = timer as _);
         }
         fn cloakable_off(&mut self, unit: u64) {
-            player_rest::game::ee_units_cloak_chain(unit, 0, false);
+            player_rest::game::CloakChange::Cloakable(false).apply(unit);
         }
         fn cloaked_off(&mut self, unit: u64) {
-            player_rest::game::ee_units_cloak_chain(unit, 1, false);
+            player_rest::game::CloakChange::Cloaked(false).apply(unit);
         }
         fn clear_u32c(&mut self, unit: u64) {
             native::edit_unit(unit, |u| u.complex.mU32C = 0);

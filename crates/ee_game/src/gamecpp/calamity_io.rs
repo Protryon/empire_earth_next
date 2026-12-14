@@ -185,20 +185,26 @@ pub struct CalHost {
     pub scratch: Vec<u64>,
 }
 
-/// A class's run (`which`: ee_sim calamity_class.rs `EE_CALAMITY_RUN_*`) over its host: the class, the calamity and
-/// the two sounds in a new [`CalHost`], the calamity's members read before and written after.
-pub fn class_run(which: u32, class: P, calamity: P, params: &EeCalamityParams, sounds: [P; 2], elapsed: f32) -> i32 {
+/// The active phase owns its input, including the time step only for updates.
+pub fn class_run(
+    phase: ee_sim::tech::calamity_class::Phase,
+    class: P,
+    calamity: P,
+    params: &EeCalamityParams,
+    sounds: [P; 2],
+) -> i32 {
+    use ee_sim::tech::calamity_class::Phase;
     let mut host =
         CalHost { class, calamity, sounds, units: Vec::new(), pending: 0, tiles: Vec::new(), scratch: Vec::new() };
     let mut state = ee_gamecpp_calamity_state(calamity as *mut c_void);
     let call = |s: &mut EeCalamityState, c: &EeCalamityCall| calamity_call(&mut host, s, c);
-    let r = match which {
-        ee_sim::tech::calamity_class::EE_CALAMITY_RUN_START => ee_calamity_start(params, &mut state, call) as i32,
-        ee_sim::tech::calamity_class::EE_CALAMITY_RUN_STOP => {
+    let r = match phase {
+        Phase::Start => ee_calamity_start(params, &mut state, call) as i32,
+        Phase::Stop => {
             ee_calamity_stop(params, &mut state, call);
             0
         }
-        _ => ee_calamity_update(params, &mut state, elapsed, call) as i32,
+        Phase::Update { elapsed } => ee_calamity_update(params, &mut state, elapsed, call) as i32,
     };
     ee_gamecpp_calamity_set_state(&state, calamity as *mut c_void);
     r

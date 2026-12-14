@@ -25,7 +25,7 @@ fn ops(seen: &[(Trace, Vec<i64>)]) -> Vec<Trace> {
 
 #[test]
 fn an_operation_the_cpp_answers_is_not_composed() {
-    let (r, seen) = run(WorldOp::Unit(1, 2), &[]);
+    let (r, seen) = run(WorldOp::Unit(1, EffectUnitField::HitPoints), &[]);
     assert_eq!(r, None);
     assert!(seen.is_empty());
 }
@@ -40,7 +40,7 @@ fn a_task_preparation_detaches_enables_and_copies_the_class_deletable_flag() {
             (Trace::Detach, vec![7]),
             (Trace::SetDisabled, vec![7]),
             (Trace::SetCommandable, vec![7, 1]),
-            (Trace::Unit, vec![7, EE_SCENARIO_UV_CLASS_DELETABLE]),
+            (Trace::Unit, vec![7, 14]),
             (Trace::SetDeletable, vec![7, 1]),
         ]
     );

@@ -74,7 +74,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         w(WorldOp::GroupAction(act));
         w(WorldOp::GroupPlan);
     };
-    let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: i64| w(WorldOp::Unit(id, field));
+    let unit = |w: &mut dyn FnMut(WorldOp) -> i64, id: i64, field: EffectUnitField| w(WorldOp::Unit(id, field));
     Some(match op {
         WorldOp::Action(arg0, arg1) => {
             action(w, arg0, arg1);
@@ -84,7 +84,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::Detach(arg0));
             w(WorldOp::SetDisabled(arg0, 0));
             w(WorldOp::SetCommandable(arg0, 1));
-            let deletable = unit(w, arg0, EE_SCENARIO_UV_CLASS_DELETABLE);
+            let deletable = unit(w, arg0, EffectUnitField::ClassDeletable);
             w(WorldOp::SetDeletable(arg0, deletable));
             0
         }
@@ -95,8 +95,8 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         }
         WorldOp::GroupAddTasked(arg0) => {
             if w(WorldOp::HasComplex(arg0)) != 0
-                && unit(w, arg0, EE_SCENARIO_UV_AIR) != 0
-                && unit(w, arg0, EE_SCENARIO_UV_COMMAND) == ACTION_IDLE
+                && unit(w, arg0, EffectUnitField::Air) != 0
+                && unit(w, arg0, EffectUnitField::Command) == ACTION_IDLE
             {
                 w(WorldOp::ApplyRefuel(arg0));
                 w(WorldOp::ApplyRearm(arg0));
@@ -137,7 +137,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         }
         WorldOp::LoadGoal(arg0, arg1) => {
             let kind = if arg0 == 0 { GOAL_LOAD_GARRISON } else { GOAL_LOAD_TRANSPORT };
-            if unit(w, arg1, EE_SCENARIO_UV_HAS_GOAL) != 0 && w(WorldOp::GoalKind(arg1)) == kind {
+            if unit(w, arg1, EffectUnitField::HasGoal) != 0 && w(WorldOp::GoalKind(arg1)) == kind {
                 let cast = if arg0 == 0 { WorldOp::GoalCastGarrison } else { WorldOp::GoalCastTransport };
                 w(cast(arg1));
                 w(WorldOp::GoalAddLoad);
@@ -218,7 +218,7 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::UgoalLocation(arg1, arg2, arg3));
             w(WorldOp::ClearGoals(arg0, 0));
             w(WorldOp::UnitSetGoal(arg0));
-            if arg4 == 0 || unit(w, arg0, EE_SCENARIO_UV_CONTAINER) < 0 {
+            if arg4 == 0 || unit(w, arg0, EffectUnitField::Container) < 0 {
                 action(w, arg0, ACTION_TAKEOFF);
             }
             0
@@ -270,8 +270,8 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
         }
         WorldOp::Unload(arg0, arg1, arg2) => {
             w(WorldOp::UgoalUnload(arg0, arg1, arg2));
-            if unit(w, arg0, EE_SCENARIO_UV_TRANSPORT) != 0
-                && unit(w, arg0, EE_SCENARIO_UV_CARGO) > 0
+            if unit(w, arg0, EffectUnitField::Transport) != 0
+                && unit(w, arg0, EffectUnitField::Cargo) > 0
                 && w(WorldOp::UgoalCanUnload) != 0
             {
                 w(WorldOp::ClearGoals(arg0, 0));
