@@ -77,8 +77,6 @@ pub struct GameHost {
     /// A player's pending unit (rts units.rs), the physics' unit
     /// swap queue (physics.rs)
     pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
-    /// `RTSWorld::FlushQueuedPlacements` (rts world)
-    pub ee_rts_world_flush_queued_placements: fn(),
     pub ee_ge_pm_set_model: fn(
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
@@ -119,7 +117,6 @@ pub struct GameHost {
     pub ee_app_sight_open_circle: fn(u32, *const c_void, f32, f32, f32, f32, f32, u32),
     pub ee_app_sight_close: fn(),
     pub ee_rts_player_remove_killed_units: fn(*mut c_void),
-    pub ee_rts_world_add_unit_entry: fn(u64, u64),
     pub upgrade_database: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub upgrade_buttons: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub ee_screens_aem_template_media: fn(u64, bool),

@@ -61,6 +61,7 @@ enum Field {
     Wall,
     Tower,
     Category,
+    GateSidePart,
     PreviousPart,
     ProductionTime,
     NextPart,
@@ -111,6 +112,14 @@ pub fn set_sight_updates(enabled: bool) {
 /// Resolve the unit, owner, sight radius and switch in a single world read.
 pub(super) fn sight_ready(unit: u64) -> i64 {
     read_field(Field::SightReady, unit)
+}
+
+pub(super) fn gate_side_part(unit: u64) -> i64 {
+    read_field(Field::GateSidePart, unit)
+}
+
+pub(super) fn class_type(class: u64) -> i32 {
+    read_field(Field::ClassType, class) as i32
 }
 
 /// The same class tech drives both the production check and payment.
@@ -256,6 +265,12 @@ impl Field {
             Wall => i64::from(by_handle(a).is_some_and(|c| c.fields.mIsWall)),
             Tower => i64::from(by_handle(a).is_some_and(|c| c.fields.mIsTower)),
             Category => by_handle(a).map_or(0, |c| c.fields.mCategory as i64),
+            GateSidePart => i64::from(unit().is_some_and(|u| {
+                u.complex.mPreviousPart.is_some()
+                    && u.complex
+                        .mNextPart
+                        .is_none_or(|id| w.units().get(id).is_some_and(|next| next.complex.mNextPart.is_none()))
+            })),
             PreviousPart => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mPreviousPart) as i64),
             ProductionTime => unit().map_or(0, |u| u.complex.mProductionTime as i64),
             NextPart => unit().map_or(0, |u| w.units().handle_of_opt(u.complex.mNextPart) as i64),
@@ -831,6 +846,8 @@ mod tests {
         assert_eq!(Field::Id.read_in(&w, a), i64::from(u32::MAX));
         assert_eq!(Field::SignedId.read_in(&w, a), -1);
         assert_eq!(Field::SignedId.read_in(&w, 0), -2);
+        assert_eq!(Field::GateSidePart.read_in(&w, a), 0);
+        assert_eq!(Field::GateSidePart.read_in(&w, b), 1);
         assert_eq!(Field::NextPart.read_in(&w, a), b as i64);
         assert_eq!(Field::PreviousPart.read_in(&w, b), a as i64);
         assert_eq!(Field::ComplexBuilt.read_in(&w, a), 1);

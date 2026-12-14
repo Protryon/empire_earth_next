@@ -44,11 +44,6 @@ pub fn unit_call(what: i32, unit: P, a: i64) {
     sys::ee_units_unit_call(what, unit as *mut c_void, a, 0, 0, 0);
 }
 
-/// `ee_units_uck_dispatch(row, class, NULL, unit, 0, 0, NULL)` (AddToTile, AddToRegion)
-pub fn class_dispatch(row: usize, class: P, unit: P) {
-    super::uck_dispatch(row, class, unit as u64, 0, 0, std::ptr::null_mut());
-}
-
 /// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, complex, model, ...)`
 pub fn cu_set_scaled_model(complex: P, model: P) {
     use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_SET_SCALED_MODEL as OP;

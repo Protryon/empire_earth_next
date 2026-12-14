@@ -921,11 +921,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UCB_FLUSH_PLACEMENTS => {
-            (crate::host::game().ee_rts_world_flush_queued_placements)();
+            crate::units::placement::flush();
             0
         }
         EE_UNITS_UC_ADD_UNIT_ENTRY => {
-            (crate::host::game().ee_rts_world_add_unit_entry)(a, b as u64);
+            crate::units::placement::queue(a, b as u64);
             0
         }
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
