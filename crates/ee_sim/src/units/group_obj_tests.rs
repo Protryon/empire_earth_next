@@ -1369,3 +1369,26 @@ fn live_validation_resumes_at_removed_member() {
     world.groups_mut().get_mut(id).unwrap().requests.insert(1, PathRequest::default());
     assert_eq!(next_validation_in(&world, &batch, 0), Some((1, Validation::Move { selection: true })));
 }
+
+#[test]
+fn selection_outlines_clear_once_when_the_building_loses_its_template() {
+    let mut w = World::default();
+    let building = w.unit(0x10, 1, 7, 0);
+    let u = w.u(building);
+    u.category = 2;
+    u.built = true;
+    u.ae_templates[0] = 1;
+    u.ae_scale = 1.0;
+    let g = new(&mut w, EE_UNITS_GROUP_KIND_SELECTED, PLAYER, 0);
+    add(&mut w, g, building);
+    w.current = PLAYER;
+    w.selected = g as u64;
+    w.log.clear();
+    show_selection_areas(&mut w, g);
+    assert!(w.log[0].starts_with("outlines "));
+    w.u(building).ae_templates[0] = 0;
+    show_selection_areas(&mut w, g);
+    show_selection_areas(&mut w, g);
+    assert_eq!(&w.log[1..], ["clear outlines"]);
+    dereference(&mut w, g);
+}

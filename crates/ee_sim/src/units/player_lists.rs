@@ -488,6 +488,7 @@ pub(crate) fn with_lists_mut<R>(p: u64, f: impl FnOnce(&mut EeUnitsPlayerLists) 
 
 /// Runs an off-map operation on player `p`'s lists, deferring reference/dereference calls outside the `World` borrow.
 pub fn player_off_map(p: u64, op: OffMapOp) {
+    let mut resolved = Vec::new();
     if matches!(op, OffMapOp::Repair) {
         let Some(ids): Option<Vec<u32>> =
             with_player_lists(p, |l| l.off_map.iter().map(|r| r.mUnit.raw() as u32).collect())
@@ -495,7 +496,7 @@ pub fn player_off_map(p: u64, op: OffMapOp) {
             return;
         };
         let mut host = Ffi::immediate();
-        let mut resolved = vec![0u64; ids.len()];
+        resolved.resize(ids.len(), 0);
         for i in (0..ids.len()).rev() {
             let unit = host.call(EE_UNITS_LISTS_HOST_UNIT_BY_ID, u64::from(ids[i]));
             if unit != 0 {
@@ -503,7 +504,13 @@ pub fn player_off_map(p: u64, op: OffMapOp) {
             }
             resolved[i] = unit;
         }
-        let _ = with_player_lists_mut(p, |l| {
+    }
+    let mut host = Ffi::deferred();
+    let _ = with_player_lists_mut(p, |l| match op {
+        OffMapOp::Add { unit, x, y, time } => l.off_map_add(&mut host, unit, x, y, time),
+        OffMapOp::Remove { unit } => l.off_map_remove(&mut host, unit),
+        OffMapOp::Clear => l.off_map_clear(&mut host),
+        OffMapOp::Repair => {
             for i in (0..resolved.len().min(l.off_map.len())).rev() {
                 let unit = resolved[i];
                 l.off_map[i].mUnit = RtsUnitHandle::from_raw(unit as usize);
@@ -511,15 +518,7 @@ pub fn player_off_map(p: u64, op: OffMapOp) {
                     l.off_map.remove(i);
                 }
             }
-        });
-        return;
-    }
-    let mut host = Ffi::deferred();
-    let _ = with_player_lists_mut(p, |l| match op {
-        OffMapOp::Add { unit, x, y, time } => l.off_map_add(&mut host, unit, x, y, time),
-        OffMapOp::Remove { unit } => l.off_map_remove(&mut host, unit),
-        OffMapOp::Clear => l.off_map_clear(&mut host),
-        OffMapOp::Repair => unreachable!(),
+        }
     });
     host.flush();
 }

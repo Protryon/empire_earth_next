@@ -392,12 +392,12 @@ pub fn reference(g: G) {
 
 /// `Dereference()`: the last one destroys the group.
 pub fn dereference<H: GroupHost>(h: &mut H, g: G) {
-    let left = with_group(g, |gr| {
+    let expired = with_group(g, |gr| {
         gr.references = gr.references.wrapping_sub(1);
-        gr.references
+        (gr.references == 0).then_some(gr.kind)
     });
-    if left == 0 {
-        destroy(h, g);
+    if let Some(kind) = expired {
+        destroy(h, g, kind);
     }
 }
 
@@ -408,21 +408,18 @@ pub fn references(g: G) -> u32 {
 
 /// The kind's destructor, then `~EEGroup` (its path requests cancelled and deleted, its formation released), then
 /// the arena slot freed.
-fn destroy<H: GroupHost>(h: &mut H, g: G) {
-    let kind = with_group(g, |gr| gr.kind);
-    match kind {
-        GroupKind::Selected => clear(h, g),
-        GroupKind::Active => {
-            clear(h, g);
-            clear_goal(h, g);
-            with_group(g, |gr| {
-                gr.u48.clear();
-                gr.u58.clear();
-            });
-        }
-        GroupKind::Saved => clear(h, g),
+fn destroy<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
+    clear_kind(h, g, kind);
+    if kind == GroupKind::Active {
+        clear_goal(h, g);
     }
-    let (requests, formation) = with_group(g, |gr| (std::mem::take(&mut gr.requests), gr.formation));
+    let (requests, formation) = with_group(g, |gr| {
+        if kind == GroupKind::Active {
+            gr.u48.clear();
+            gr.u58.clear();
+        }
+        (std::mem::take(&mut gr.requests), gr.formation)
+    });
     for (_, r) in requests {
         h.path_cancel(r.path);
         release_request(h, r);
@@ -551,7 +548,11 @@ fn base_clear<H: GroupHost>(h: &mut H, g: G) {
 /// `Clear()` (virtual): a selection also drops its sort flag, refreshes the area outlines and stamps the time; an
 /// active group first unlinks its units (their `mActiveGroup` released) and recomputes its speeds after.
 pub fn clear<H: GroupHost>(h: &mut H, g: G) {
-    match with_group(g, |gr| gr.kind) {
+    clear_kind(h, g, with_group_ref(g, |gr| gr.kind));
+}
+
+fn clear_kind<H: GroupHost>(h: &mut H, g: G, kind: GroupKind) {
+    match kind {
         GroupKind::Selected => {
             base_clear(h, g);
             with_group(g, |gr| gr.needs_sort = false);
@@ -1352,38 +1353,39 @@ pub fn show_selection_areas<H: GroupHost>(h: &mut H, g: G) {
             break;
         }
     }
-    let Some((unit_type, radius)) = found else {
-        if with_groups_mut(|g| std::mem::take(&mut g.areas_shown)) {
-            h.clear_area_outlines();
+    if let Some((unit_type, radius)) = found {
+        let mut areas = Vec::new();
+        let mut continents = Vec::new();
+        for other in h.player_units(player) {
+            let info = h.unit(other);
+            if info.unit_type != unit_type {
+                continue;
+            }
+            let c = if info.complex == other { info } else { h.unit(info.complex) };
+            if !c.built {
+                continue;
+            }
+            let (x, y) = (c.location[0], c.location[1]);
+            areas.push([
+                um_floor(x - radius) as i64,
+                um_floor(x + radius) as i64,
+                um_floor(y - radius) as i64,
+                um_floor(y + radius) as i64,
+            ]);
+            continents.push(if c.unit_type == TYPE_SPACE_DOCK {
+                0
+            } else {
+                h.continent_at(um_floor(x) as i64, um_floor(y) as i64)
+            });
         }
-        return;
-    };
-    let mut areas = Vec::new();
-    let mut continents = Vec::new();
-    for other in h.player_units(player) {
-        let info = h.unit(other);
-        if info.unit_type != unit_type {
-            continue;
-        }
-        let c = if info.complex == other { info } else { h.unit(info.complex) };
-        if !c.built {
-            continue;
-        }
-        let (x, y) = (c.location[0], c.location[1]);
-        areas.push([
-            um_floor(x - radius) as i64,
-            um_floor(x + radius) as i64,
-            um_floor(y - radius) as i64,
-            um_floor(y + radius) as i64,
-        ]);
-        continents.push(if c.unit_type == TYPE_SPACE_DOCK {
-            0
-        } else {
-            h.continent_at(um_floor(x) as i64, um_floor(y) as i64)
-        });
+        h.area_outlines(&areas, &continents);
     }
-    h.area_outlines(&areas, &continents);
-    with_groups_mut(|g| g.areas_shown = true);
+    // Publish after drawing, or clear the flag before a clearing callback can re-enter.
+    let shown = found.is_some();
+    let was_shown = with_groups_mut(|groups| std::mem::replace(&mut groups.areas_shown, shown));
+    if was_shown && !shown {
+        h.clear_area_outlines();
+    }
 }
 
 /// `RefreshSelectionAreas(unit)`: the outlines refreshed when the unit is a building.

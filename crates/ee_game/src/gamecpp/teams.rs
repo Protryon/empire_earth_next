@@ -10,48 +10,29 @@ use std::ffi::c_void;
 use std::sync::Mutex;
 
 use ee_sim::app::teams::Teams;
-use ee_sim::app::teams_ffi::{self as teams, EeAppTeamsWorld};
+use ee_sim::app::teams_ffi::{self as teams, TeamChange};
 
 use super::persistent::{Pf, PF_OK};
 use super::P;
 
-/// `mPlayers[i] != NULL` (a player index past the table's 17 is absent).
-fn present(player: u32) -> bool {
-    player < 17 && super::records::g_player(player as usize) != 0
-}
-
-fn observer(player: u32) -> bool {
-    // SAFETY: live player pointer from g_player
-    super::records::pl_rts_mut(super::records::g_player(player as usize)).mObserverMode
-}
-
-fn enemy(player: u32, other: u32) -> bool {
-    super::records::saved(super::records::g_player(player as usize)).mEnemies[other as usize] != 0
-}
-
-/// The world's callbacks of the teams' changes.
-fn world() -> EeAppTeamsWorld {
-    EeAppTeamsWorld { present, observer, enemy }
-}
-
 /// EEWorld::AddAlliance: two players on one team, merging in every team allied both ways with both.
 pub fn ee_gamecpp_world_teams_ally(_w: *mut c_void, a: u32, b: u32) {
-    teams::ee_app_teams_ally(a, b, &world());
+    teams::change(TeamChange::Ally(a, b));
 }
 
 /// EEWorld::BreakAlliance.
 pub fn ee_gamecpp_world_teams_break(_w: *mut c_void, a: u32, b: u32) {
-    teams::ee_app_teams_break(a, b, &world());
+    teams::change(TeamChange::Break(a, b));
 }
 
 /// EEWorld::RemovePlayerFromTeams.
 pub fn ee_gamecpp_world_teams_remove(_w: *mut c_void, player: u32) {
-    teams::ee_app_teams_remove(player, &world());
+    teams::change(TeamChange::Remove(player));
 }
 
 /// EEWorld::RebuildTeams: the teams from the players' mutual alliances, then Gaia at war with every player.
 pub fn ee_gamecpp_world_teams_rebuild(w: *mut c_void, players: u32) {
-    teams::ee_app_teams_rebuild(players, &world());
+    teams::change(TeamChange::Rebuild(players));
     super::world::ee_gamecpp_world_gaia_stances(w);
 }
 
@@ -93,10 +74,11 @@ pub fn state_clear() {
 /// StartGame's teams of the state, appended to the world's in order -> their count.
 pub fn state_to_world() -> usize {
     let teams = state(|t| t.clone());
-    for players in &teams {
-        teams::set_team(teams::count(), players);
+    let count = teams.len();
+    if count != 0 {
+        teams::change(TeamChange::Append(teams));
     }
-    teams.len()
+    count
 }
 
 /// A new saved-world helper's (both constructors): no teams.
@@ -194,14 +176,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_world_callbacks_are_the_ccs() {
-        let w = world();
-        // a player past the table's 17 is absent without a host call
-        assert!(!(w.present)(17));
-        assert!(!(w.present)(400));
-    }
-
-    #[test]
     fn the_helpers_keep_their_own_teams_and_hand_them_to_the_state() {
         teams::ee_app_teams_clear();
         teams::set_team(0, &[1u32, 2]);
@@ -211,9 +185,8 @@ mod tests {
         helper(load, |t| *t = vec![vec![3], vec![4, 5]]);
         assert_eq!(helper(save, |t| t.clone()), vec![vec![1, 2]]);
         helper_to_state(load);
-        teams::ee_app_teams_clear();
         assert_eq!(state_to_world(), 2);
-        assert_eq!(teams::all(), vec![vec![3], vec![4, 5]]);
+        assert_eq!(teams::all(), vec![vec![1, 2], vec![3], vec![4, 5]]);
         state_clear();
         assert_eq!(state_to_world(), 0);
         // a reused address starts empty; old helpers are dropped past the kept count

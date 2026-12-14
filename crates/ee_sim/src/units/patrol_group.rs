@@ -69,11 +69,6 @@ pub trait PatrolGroupHost {
 /// `kErrorOK`
 const OK: i32 = 0;
 
-/// The constructor's id: the counter's next value (`mID = sPatrolGroupID++`).
-pub fn next_id() -> u32 {
-    with_patrol_groups_mut(PatrolGroups::take_id)
-}
-
 /// `ResetIDs` (0x160cdc): ids restart at 0.
 pub fn reset_ids() {
     with_patrol_groups_mut(|pg| pg.next_id = 0);

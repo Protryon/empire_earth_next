@@ -251,13 +251,8 @@ pub fn goal_base(goal: u64) -> Option<GoalBaseSnapshot> {
 /// `kActionIdle`
 #[cfg(test)]
 const ACTION_IDLE: u32 = 5000;
-/// Runs `f` with a scoped [`crate::world::WorldRead`] token on the simulation thread.
-#[inline]
-pub(crate) fn with_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    // SAFETY: simulation calls run on the simulation thread while the world is held.
-    let t = crate::units::rec::read_token();
-    f(&t)
-}
+
+pub(crate) use crate::units::rec::with_read as with_world_read;
 
 /// The game time a new goal is stamped with (`gPhysics->mGameTime`; 0 without a world).
 pub(crate) fn game_time() -> u32 {
@@ -272,8 +267,10 @@ pub fn goal_new_in(w: &mut World, kind: u8, arg: bool, time: u32) -> u64 {
 /// `EEUnitGoal(inKind, inArg)` (0x23c375): an active, idle goal of `kind` with the next id, stamped with the game
 /// time, its kind's state not made yet (the kinds' `NEW_*` operations make it). Its generational handle.
 pub fn goal_new(kind: u8, arg: bool) -> u64 {
-    let time = game_time();
-    with_goals_mut(|g| g.alloc(kind, arg, time).to_raw())
+    crate::world::game_hooks::with_world_mut(|world| {
+        let time = crate::world::WorldView::from_world(world).map_or(0, |view| view.game_time() as u32);
+        goal_new_in(world, kind, arg, time)
+    })
 }
 
 /// The world host the context-free calls use (EEUGRust.cpp's operation callback, registered at start-up).
@@ -290,37 +287,33 @@ pub fn base_host_op(inner: &EeUnitsGoalHost, op: i32, targets: [u64; 2], io: &mu
     match op {
         EE_UNITS_GOAL_HOST_NEW_GOAL => goal_new(a as u8, b != 0) as i64,
         EE_UNITS_GOAL_HOST_GOAL_ARG => i64::from(goal_b1c(a)),
-        EE_UNITS_GOAL_HOST_SET_ACTIVE => {
-            with_goals_mut(|goals| {
-                if let Some(g) = goals.get_raw_mut(a) {
-                    g.is_active = io.i[0] != 0;
-                }
-            });
+        EE_UNITS_GOAL_HOST_BASE_FIELDS if b == 0 => {
+            if let Some(g) = goal_base(a) {
+                io.i[..6].copy_from_slice(&[
+                    g.action as i64,
+                    i64::from(g.b1c),
+                    g.id as i64,
+                    i64::from(g.b1d),
+                    g.start_time as i64,
+                    g.creation_time as i64,
+                ]);
+            }
             0
         }
-        EE_UNITS_GOAL_HOST_BASE_FIELDS => {
-            if b == 0 {
-                if let Some(g) = goal_base(a) {
-                    io.i[..6].copy_from_slice(&[
-                        g.action as i64,
-                        i64::from(g.b1c),
-                        g.id as i64,
-                        i64::from(g.b1d),
-                        g.start_time as i64,
-                        g.creation_time as i64,
-                    ]);
-                }
-            } else {
-                with_goals_mut(|goals| {
-                    let Some(g) = goals.get_raw_mut(a) else { return };
+        EE_UNITS_GOAL_HOST_SET_ACTIVE | EE_UNITS_GOAL_HOST_BASE_FIELDS => {
+            with_goals_mut(|goals| {
+                let Some(g) = goals.get_raw_mut(a) else { return };
+                if op == EE_UNITS_GOAL_HOST_SET_ACTIVE {
+                    g.is_active = io.i[0] != 0;
+                } else {
                     g.action = io.i[0] as u32;
                     g.b1c = io.i[1] != 0;
                     g.id = io.i[2] as u32;
                     g.b1d = io.i[3] != 0;
                     g.start_time = io.i[4] as u32;
                     g.creation_time = io.i[5] as u32;
-                });
-            }
+                }
+            });
             0
         }
         EE_UNITS_GOAL_HOST_RESET_PATH_ATTEMPTS => {

@@ -264,21 +264,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_DAMAGE_ADD => with_player_mut(p, |pl| pl.fields.mDamageFrom[b as usize] += c as i32)?,
             EE_UNITS_PLAYER_BODY_SET_COMBAT => with_player_mut(p, |pl| pl.saved.mCombatState = b as _)?,
             EE_UNITS_PLAYER_BODY_CAPITOLS => return with_player(p, |pl| pl.saved.mNumCapitols as i64),
-            EE_UNITS_PLAYER_BODY_TOWN_ID
-            | EE_UNITS_PLAYER_BODY_TOWN_COUNTER
-            | EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER
-            | EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE
-            | EE_UNITS_PLAYER_BODY_TOWN_CONTINENT
-            | EE_UNITS_PLAYER_BODY_TOWN_PATROL => {
-                return crate::astar::objects::with_town_fields(a, |town| match op {
-                    EE_UNITS_PLAYER_BODY_TOWN_ID => town.mTownID as i64,
-                    EE_UNITS_PLAYER_BODY_TOWN_COUNTER => town_counter_get(town, b),
-                    EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER => i64::from(town.mNearWater),
-                    EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE => i64::from(town.mNearMapEdge),
-                    EE_UNITS_PLAYER_BODY_TOWN_CONTINENT => i64::from(town.mContinent),
-                    _ => town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64,
-                });
-            }
             EE_UNITS_PLAYER_BODY_TOWN_SET_ID
             | EE_UNITS_PLAYER_BODY_TOWN_SET_COUNTER
             | EE_UNITS_PLAYER_BODY_TOWN_SET_NEAR_WATER
@@ -298,7 +283,13 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             EE_UNITS_PLAYER_BODY_SET_CLOAKED => edit_unit(a, |u| u.complex.mCloaked = b as _),
             EE_UNITS_PLAYER_BODY_SET_CAMOUFLAGE_TIMER => edit_unit(a, |u| u.complex.mCamouflageTimer = b as _),
             EE_UNITS_PLAYER_BODY_CLEAR_U32C => edit_unit(a, |u| u.complex.mU32C = 0),
-            crate::units::player_rest::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE
+            EE_UNITS_PLAYER_BODY_TOWN_ID
+            | EE_UNITS_PLAYER_BODY_TOWN_COUNTER
+            | EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER
+            | EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE
+            | EE_UNITS_PLAYER_BODY_TOWN_CONTINENT
+            | EE_UNITS_PLAYER_BODY_TOWN_PATROL
+            | crate::units::player_rest::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE
             | EE_UNITS_PLAYER_BODY_DETACHED
             | EE_UNITS_PLAYER_BODY_DISABLED
             | EE_UNITS_PLAYER_BODY_CLOAKED
@@ -308,6 +299,8 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
             | EE_UNITS_PLAYER_BODY_BUTTON_LOADS
             | crate::units::player_rest::EE_UNITS_PLAYER_BODY_STATS_TYPE
             | crate::units::player_rest::EE_UNITS_PLAYER_BODY_STATS_MEDIA_COUNT
+            | EE_UNITS_PLAYER_BODY_TEAM_COUNT
+            | EE_UNITS_PLAYER_BODY_TEAM_HAS
             | EE_UNITS_PLAYER_BODY_CLASS_COUNT
             | EE_UNITS_PLAYER_BODY_NEXT_UNIT
             | EE_UNITS_PLAYER_BODY_COMPLEX_OF
@@ -321,6 +314,22 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 return crate::world::game_hooks::with_world(|world| {
                     use crate::units::player_rest as pr;
                     match op {
+                        EE_UNITS_PLAYER_BODY_TOWN_ID
+                        | EE_UNITS_PLAYER_BODY_TOWN_COUNTER
+                        | EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER
+                        | EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE
+                        | EE_UNITS_PLAYER_BODY_TOWN_CONTINENT
+                        | EE_UNITS_PLAYER_BODY_TOWN_PATROL => {
+                            let town = &world.towns().get(a)?.town;
+                            return Some(match op {
+                                EE_UNITS_PLAYER_BODY_TOWN_ID => town.mTownID as i64,
+                                EE_UNITS_PLAYER_BODY_TOWN_COUNTER => town_counter_get(town, b),
+                                EE_UNITS_PLAYER_BODY_TOWN_NEAR_WATER => i64::from(town.mNearWater),
+                                EE_UNITS_PLAYER_BODY_TOWN_NEAR_EDGE => i64::from(town.mNearMapEdge),
+                                EE_UNITS_PLAYER_BODY_TOWN_CONTINENT => i64::from(town.mContinent),
+                                _ => town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64,
+                            });
+                        }
                         pr::EE_UNITS_PLAYER_BODY_BUILD_QUEUE_SIZE
                         | EE_UNITS_PLAYER_BODY_DETACHED
                         | EE_UNITS_PLAYER_BODY_DISABLED
@@ -341,6 +350,10 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                                 c as u32 as usize,
                                 b as u32,
                             )))
+                        }
+                        EE_UNITS_PLAYER_BODY_TEAM_COUNT => return Some(crate::app::teams_ffi::count_in(world) as i64),
+                        EE_UNITS_PLAYER_BODY_TEAM_HAS => {
+                            return Some(i64::from(crate::app::teams_ffi::contains_in(world, b as usize, c as u32)))
                         }
                         EE_UNITS_PLAYER_BODY_CLASS_COUNT => return Some(world.unit_classes().len() as i64),
                         EE_UNITS_PLAYER_BODY_NEXT_UNIT => return crate::units::player_units::next_unit_in(world, p, a),
@@ -389,12 +402,6 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 return crate::astar::objects::with_herd_fields(a, |h| h.mAnimalID as i64)
             }
             EE_UNITS_PLAYER_BODY_WORLD_LONG => return Some(world_long(b)),
-            EE_UNITS_PLAYER_BODY_TEAM_COUNT => {
-                return Some(crate::app::teams_ffi::ee_app_teams_get(usize::MAX, &mut []) as i64)
-            }
-            EE_UNITS_PLAYER_BODY_TEAM_HAS => {
-                return Some(i64::from(crate::app::teams_ffi::ee_app_teams_contains(b as usize, c as u32)))
-            }
             EE_UNITS_PLAYER_BODY_PATROL_NEAREST => {
                 return Some(crate::units::patrol_group::ee_units_pg_nearest(a, (b as i32, c as i32)) as i64)
             }
@@ -1198,16 +1205,33 @@ pub fn player(
                 crate::cp::town_game::remove_unit(t, ar, f, io.i[1] as u64);
                 return Some(0);
             }
-            // a new herd of the unit's animal (the world's next herd id), a herd deleted, an area's tile count (a[0] 0 a
-            // town), whether a unit is a placed animal (player/tech round 11: the herd is a Rust object)
+            // A new herd or town uses the next ID in its own sequence.
             #[cfg(not(test))]
-            crate::units::player_split_more::EE_UNITS_PLAYER_X_HERD_NEW => {
-                let animal = crate::units::rec::with_unit_class(a0 as u64, |_, class| class.fields.mAnimalID)?;
-                let id = crate::units::rec::with_world_fields_mut(|w| {
-                    w.mHerdIDCounter = w.mHerdIDCounter.wrapping_add(1);
-                    w.mHerdIDCounter
+            crate::units::player_split_more::EE_UNITS_PLAYER_X_HERD_NEW
+            | crate::units::player_split_more::EE_UNITS_PLAYER_X_TOWN_NEW => {
+                let animal = if op == EE_UNITS_PLAYER_X_HERD_NEW {
+                    Some(crate::units::rec::with_unit_class(a0 as u64, |_, class| class.fields.mAnimalID)?)
+                } else {
+                    None
+                };
+                // Constructors can re-enter the world. Reserve only the ID here.
+                enum Area {
+                    Herd { animal: i32, id: u16 },
+                    Town(i32),
+                }
+                let area = crate::units::rec::with_world_fields_mut(|w| {
+                    if let Some(animal) = animal {
+                        w.mHerdIDCounter = w.mHerdIDCounter.wrapping_add(1);
+                        Area::Herd { animal, id: w.mHerdIDCounter }
+                    } else {
+                        w.mTownIDCounter = w.mTownIDCounter.wrapping_add(1);
+                        Area::Town(w.mTownIDCounter)
+                    }
                 })?;
-                return Some(crate::cp::herd_game::new_herd(p, animal, id) as i64);
+                return Some(match area {
+                    Area::Herd { animal, id } => crate::cp::herd_game::new_herd(p, animal, id) as i64,
+                    Area::Town(id) => crate::cp::town_game::new_town(p, id) as i64,
+                });
             }
             // unit a[0]'s goal if it is a patrol (EEPatrolGoalCast), goal a[0]'s patrol group, and its set to group a[1]
             // (the goals are Rust objects: goal_obj.rs)
@@ -1227,16 +1251,7 @@ pub fn player(
                 let r = crate::units::goal_obj::invoke(a0 as u64, what, (io.i[1] as u64, 0));
                 return Some(if set { 0 } else { r });
             }
-            // a new town (the world's next town id), a town deleted, whether town a[0] holds tile (a[1], a[2]): its
-            // hull, then its tiles (player/tech round 12: the town is a Rust object)
-            #[cfg(not(test))]
-            crate::units::player_split_more::EE_UNITS_PLAYER_X_TOWN_NEW => {
-                let id = crate::units::rec::with_world_fields_mut(|w| {
-                    w.mTownIDCounter = w.mTownIDCounter.wrapping_add(1);
-                    w.mTownIDCounter
-                })?;
-                return Some(crate::cp::town_game::new_town(p, id) as i64);
-            }
+            // Delete a town or test its area (the hull, then its tiles).
             #[cfg(not(test))]
             crate::units::player_split_more::EE_UNITS_PLAYER_X_TOWN_DELETE => {
                 crate::cp::town_game::delete_town(a0 as u64);
