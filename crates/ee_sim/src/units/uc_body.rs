@@ -246,21 +246,11 @@ pub enum UcTypedOp<'a> {
         pan: &'a mut f32,
         pitch: &'a mut f32,
     },
-    AnimalId {
-        class: u64,
-        record: u64,
-        out: &'a mut Option<i32>,
-    },
     TurretTransform {
         class: u64,
         unit: u64,
         index: usize,
         out: &'a mut [[f32; 4]; 4],
-    },
-    WorldLine {
-        class: u64,
-        unit: u64,
-        out: &'a mut ee_base::math::types::Ge3DLine,
     },
     ScaleTags {
         class: u64,
@@ -276,11 +266,6 @@ pub enum UcTypedOp<'a> {
         matrix: &'a ee_base::math::types::GeTransformation,
         out: &'a mut [f32; 3],
     },
-    ClassFill {
-        class: u64,
-        record: u64,
-        input: &'a crate::units::unit_class_fields::EeUnitsUnitClassFillIn,
-    },
     UpdateUnitTile {
         class: u64,
         unit: u64,
@@ -292,13 +277,6 @@ pub enum UcTypedOp<'a> {
         target: u64,
         placement: &'a [[f32; 4]; 4],
         adjusted: &'a mut [[f32; 4]; 4],
-    },
-    BaseCreateAt {
-        class: u64,
-        unit: u64,
-        m: [[f32; 4]; 4],
-        player_flag: i64,
-        creator: u64,
     },
     CreateUnitAt {
         op: i32,
@@ -800,22 +778,6 @@ pub trait UcHost {
                 0,
                 &mut [0.; 4],
             ),
-            UcTypedOp::AnimalId { class, record, out } => {
-                let animal =
-                    self.uc(crate::units::uc_class::EE_UNITS_UC_FIND_ANIMAL, class, record, 0, 0, 0, &mut [0.; 4]);
-                *out = (animal != 0).then(|| {
-                    self.uc(
-                        crate::units::uc_class::EE_UNITS_UC_ANIMAL_ID,
-                        class,
-                        record,
-                        animal as u64,
-                        0,
-                        0,
-                        &mut [0.; 4],
-                    ) as i32
-                });
-                0
-            }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,
@@ -825,9 +787,6 @@ pub trait UcHost {
                 0,
                 &mut [0.0; 4],
             ),
-            UcTypedOp::WorldLine { class, unit, .. } => {
-                self.uc(crate::units::ucg_sea::EE_UNITS_UCG_WORLD_LINE, class, unit, 0, 0, 0, &mut [0.0; 4])
-            }
             UcTypedOp::ScaleTags { class, unit, list, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_TAGS_SCALE, class, unit, list, 0, 0, &mut [0.0; 4])
             }
@@ -838,24 +797,12 @@ pub trait UcHost {
                 out.copy_from_slice(&coords[..3]);
                 result
             }
-            UcTypedOp::ClassFill { class, record, .. } => {
-                self.uc(crate::units::uc_class::EE_UNITS_UC_CLASS_FILL, class, record, 0, 0, 0, &mut [0.0; 4])
-            }
             UcTypedOp::UpdateUnitTile { class, unit, .. } => {
                 self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
             }
             UcTypedOp::AlignYaw { class, unit, target, .. } => {
                 self.uc(crate::units::uc_produce::EE_UNITS_UC_ALIGN_YAW, class, unit, target, 0, 0, &mut [0.0; 4])
             }
-            UcTypedOp::BaseCreateAt { class, unit, player_flag, creator, .. } => self.uc(
-                crate::units::ucg_sea::EE_UNITS_UCG_BASE_CREATE_AT,
-                class,
-                unit,
-                0,
-                player_flag,
-                creator as i64,
-                &mut [0.0; 4],
-            ),
             UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
                 self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
             }

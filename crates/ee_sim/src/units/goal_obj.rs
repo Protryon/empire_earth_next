@@ -274,7 +274,7 @@ pub fn goal_new(kind: u8, arg: bool) -> u64 {
 }
 
 /// The world host the context-free calls use (EEUGRust.cpp's operation callback, registered at start-up).
-type EeUnitsGoalHostOp = fn(&EeUnitsGoalContext, i32, [u64; 2], &mut EeUnitsGoalIo) -> i64;
+type EeUnitsGoalHostOp = fn(crate::units::rust_goal::GoalService<'_>) -> i64;
 static REGISTERED: OnceLock<EeUnitsGoalHostOp> = OnceLock::new();
 
 fn registered() -> Option<EeUnitsGoalHostOp> {
@@ -701,13 +701,12 @@ mod tests {
         dealloc(second);
     }
 
-    fn inner_op(context: &EeUnitsGoalContext, op: i32, targets: [u64; 2], _io: &mut EeUnitsGoalIo) -> i64 {
-        let [a, b] = targets;
-        use std::fmt::Write;
-        writeln!(context.dump.borrow_mut(), "{op} {a} {b}").unwrap();
-        i64::from(op) * 1000 + a as i64
+    fn inner_op(service: crate::units::rust_goal::GoalService<'_>) -> i64 {
+        match service {
+            crate::units::rust_goal::GoalService::RandomContinent => 3042,
+            _ => panic!("unexpected game request: {service:?}"),
+        }
     }
-
     #[test]
     fn the_base_operations_are_answered_and_the_rest_forwarded() {
         let goal = goal_new(1, true);
@@ -724,9 +723,14 @@ mod tests {
         io = EeUnitsGoalIo::default();
         base_host_op(&inner, EE_UNITS_GOAL_HOST_BASE_FIELDS, [goal, 0], &mut io);
         assert_eq!(&io.i[..6], &[7, 0, 99, 1, 5, 6]);
-        assert_eq!(base_host_op(&inner, 3, [42, 0], &mut io), 3042);
+        assert_eq!(
+            base_host_op(&inner, crate::units::goal_split::EE_UNITS_GOAL_HOST_X_RANDOM_CONTINENT, [0, 0], &mut io),
+            3042
+        );
+        io.text.push_str("goal dump");
+        base_host_op(&inner, crate::units::rust_goal::EE_UNITS_GOAL_HOST_APPEND, [0, 0], &mut io);
         dealloc(goal);
-        assert_eq!(inner.context.dump.into_inner(), "3 42 0\n");
+        assert_eq!(inner.context.dump.into_inner(), "goal dump");
     }
 
     /// A file of a byte buffer: each call logged, reads from the front, writes appended.

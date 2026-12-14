@@ -130,10 +130,24 @@ pub struct EeUnitsGoalContext {
     pub dump: std::cell::RefCell<String>,
 }
 
-/// The host: `op(context, operation, [a, b], io)` (`EE_UNITS_GOAL_HOST_*`).
+/// Only work requiring the game's UI, renderer or live application records
+/// crosses this boundary. Borrowed text must be consumed synchronously.
+#[derive(Debug)]
+pub enum GoalService<'a> {
+    AppendText { buffer: usize, text: &'a str },
+    AppendClassName { buffer: usize, unit: u64 },
+    RandomContinent,
+    ResearchedClass { node: u64 },
+    ReplaceUnit { unit: u64, class: u64 },
+    FinishBuilding { building: u64 },
+    RefreshGroup,
+    WonderChat { unit: u64, building: u64 },
+    VerifyTarget { attacker: u64, target: u64 },
+}
+
 pub struct EeUnitsGoalHost {
     pub context: EeUnitsGoalContext,
-    pub op: fn(&EeUnitsGoalContext, i32, [u64; 2], &mut EeUnitsGoalIo) -> i64,
+    pub op: fn(GoalService<'_>) -> i64,
 }
 
 // the operations: the common ones

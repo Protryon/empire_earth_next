@@ -39,7 +39,6 @@ pub trait UcgRust: PathToward {
     fn create_plane(&mut self, class: u64, creator: u64, t: &GeTransformation) -> u64;
     fn carrier_aircraft(&mut self, caller: u64, plane: u64);
     fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64;
-    fn position_ship(&mut self, unit: u64, t: &GeTransformation);
     fn hull(&self, unit: u64) -> Hull;
     fn waypoints(&self, unit: u64) -> (usize, [f32; 3]);
 }
@@ -154,7 +153,7 @@ pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
     base_unit_created(&mut *h, class, unit);
     let mut s = S { h, class, unit };
     t.m[2][3] = 0.0;
-    s.h.position_ship(unit, &t);
+    s.h.apply_transform(unit, &t.m);
     resource(&mut s, unit);
 }
 
@@ -198,40 +197,7 @@ pub fn update_resource_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64
 pub(crate) mod game {
     use super::*;
 
-    use crate::units::uc_body::game::uc_host;
-
-    /// The ground classes' host (`ee_units_uc_host`; the class host's statements pass through it).
-    #[derive(Default)]
-    pub(crate) struct GameG {
-        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
-    }
-
-    impl UcHost for GameG {
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
-                return v;
-            }
-            if let Some(v) = crate::units::uc_view::uc_view(
-                &mut self.scratch,
-                crate::units::uc_view::Kind::Ground,
-                op,
-                class,
-                unit,
-                a,
-                b,
-                c,
-                f,
-            ) {
-                return v;
-            }
-            uc_host(op, [class, unit, a], [b, c], f)
-        }
-        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
-        }
-    }
-
+    use crate::units::uc_body::game::Game;
     use crate::units::{rec, unit_geom::with_unit};
     /// Refcount changes must run after releasing the mutable tile borrow.
     pub(crate) fn tile_membership(tile: u64, unit: u64, add: bool) {
@@ -253,7 +219,7 @@ pub(crate) mod game {
             }
         }
     }
-    impl UcgRust for GameG {
+    impl UcgRust for Game {
         fn tile_status(&self, unit: u64) -> ([i32; 2], bool) {
             with_unit(unit, |u| {
                 let (x, y) = u.tile_xy();
@@ -284,9 +250,6 @@ pub(crate) mod game {
         fn unload_goal(&mut self, plane: u64, tile: [i32; 2]) -> u64 {
             crate::units::uc_host_fwd::new_unload(plane, tile)
         }
-        fn position_ship(&mut self, unit: u64, t: &GeTransformation) {
-            crate::units::u12a_small::game::set_transformation_of(unit, &t.m, true)
-        }
         fn hull(&self, unit: u64) -> Hull {
             rec::with_unit(unit, |u| Hull {
                 sinking: u.complex.mCollisionState == 8,
@@ -299,7 +262,7 @@ pub(crate) mod game {
                 .unwrap_or_default()
         }
     }
-    impl PathToward for GameG {
+    impl PathToward for Game {
         fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
             crate::units::cls_move_host::ee_units_mv_path_toward(
                 unit,
@@ -316,7 +279,7 @@ pub(crate) mod game {
 }
 
 #[cfg(not(test))]
-pub(crate) use game::{tile_membership, GameG};
+pub(crate) use game::tile_membership;
 
 #[cfg(test)]
 #[path = "ucg_ground_tests.rs"]

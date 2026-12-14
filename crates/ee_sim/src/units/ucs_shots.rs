@@ -71,17 +71,6 @@ pub const EE_UNITS_UCS_TILE_X_OF: i32 = 1226;
 /// complex unit `a`'s `mTileY`
 pub const EE_UNITS_UCS_TILE_Y_OF: i32 = 1227;
 
-// ---- the bodies (`ee_units_ucs_call`'s `what`)
-pub const EE_UNITS_UCS_DO_PROJECTILE_CREATED: i32 = 1;
-pub const EE_UNITS_UCS_DO_MISSILE_CREATED: i32 = 2;
-pub const EE_UNITS_UCS_DO_PROJECTILE_LAUNCH: i32 = 3;
-pub const EE_UNITS_UCS_DO_BOMB_LAUNCH: i32 = 4;
-pub const EE_UNITS_UCS_DO_MISSILE_LAUNCH: i32 = 5;
-pub const EE_UNITS_UCS_DO_PROJECTILE_EFFECTS: i32 = 6;
-pub const EE_UNITS_UCS_DO_BOMB_UPDATE: i32 = 7;
-pub const EE_UNITS_UCS_DO_LAUNCH_STORED: i32 = 8;
-pub const EE_UNITS_UCS_DO_ON_TARGET_TILES: i32 = 9;
-
 const ACTION_ADVANCE: i64 = 10003;
 const UNIT_TYPE_CP_ICBM: i64 = 0x2ee;
 const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: i64 = 0x305;
@@ -296,23 +285,6 @@ pub fn on_target_tiles<H: UcHost + ?Sized>(h: &mut H, unit: u64, target: u64) ->
     result
 }
 
-/// Runs body `what` of `class` on `unit` (`a` an object, `f` a point); the choice, or 0.
-pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, f: [f32; 3]) -> i64 {
-    match what {
-        EE_UNITS_UCS_DO_PROJECTILE_CREATED => projectile_created(h, class, unit),
-        EE_UNITS_UCS_DO_MISSILE_CREATED => missile_created(h, class, unit),
-        EE_UNITS_UCS_DO_PROJECTILE_LAUNCH => return i64::from(projectile_launch(h, class, unit, f)),
-        EE_UNITS_UCS_DO_BOMB_LAUNCH => return i64::from(bomb_launch(h, class, unit)),
-        EE_UNITS_UCS_DO_MISSILE_LAUNCH => return i64::from(missile_launch(h, class, unit)),
-        EE_UNITS_UCS_DO_PROJECTILE_EFFECTS => projectile_effects(h, class, unit),
-        EE_UNITS_UCS_DO_BOMB_UPDATE => bomb_update(h, class, unit),
-        EE_UNITS_UCS_DO_LAUNCH_STORED => launch_stored(h, class, unit),
-        EE_UNITS_UCS_DO_ON_TARGET_TILES => return i64::from(on_target_tiles(h, unit, a)),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
@@ -321,7 +293,7 @@ pub(crate) mod game {
 
     /// The shots' host (`ee_units_uc_host`; the class host's statements pass through it).
     #[derive(Default)]
-    struct GameS {
+    pub(crate) struct GameS {
         pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
     }
 
@@ -352,13 +324,6 @@ pub(crate) mod game {
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
             crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
         }
-    }
-
-    /// The shots' body `what` (`EE_UNITS_UCS_DO_*`) of `objs.0` (class) on `objs.1` (unit): `a` an object, `f` a point;
-    /// the choice, or 0.
-    pub fn ee_units_ucs_call(what: i32, objs: (u64, u64), a: u64, f: Option<&[f32; 3]>) -> i64 {
-        let point = f.copied().unwrap_or([0.0; 3]);
-        run(&mut GameS::default(), what, objs.0, objs.1, a, point)
     }
 }
 

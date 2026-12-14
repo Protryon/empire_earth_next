@@ -17,8 +17,6 @@ enum Field {
     SightReady,
     WorldUnit(u32, Option<u32>),
     PowerSet(i32, usize),
-    SamePlayer(u64),
-    EnemyOf(u64),
     Player,
     Complex,
     HasComplex,
@@ -27,14 +25,10 @@ enum Field {
     WeightAt(i64),
     ModelAt(i64),
     DamageEffect,
-    TileNeighbor { next: bool },
     HitPoints,
-    Disabled,
-    Launcher,
     Goal,
     Id,
     SignedId,
-    MinRange,
     Melee,
     ShootsHigh,
     FiresOverWalls,
@@ -189,12 +183,6 @@ impl Field {
                 let index = w.civ_tables.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
                 crate::app::unit_sets::set_handle_in(w, index) as i64
             }
-            EnemyOf(other) => {
-                let Some(us) = w.player_by_handle(player(a) as u64) else { return 0 };
-                let Some(them) = w.player_by_handle(player(other) as u64) else { return 0 };
-                i64::from(us.saved.mEnemies.get(them.rts.mPlayerID as usize).is_some_and(|&flag| flag != 0))
-            }
-            SamePlayer(other) => i64::from(player(a) == player(other)),
             Player => player(a) as i64,
             Complex => complex() as i64,
             HasComplex => i64::from(unit().is_some_and(|u| u.unit.mComplexUnit.is_some())),
@@ -203,20 +191,11 @@ impl Field {
             WeightAt(i) => table(i).and_then(by_handle).map_or(0, |c| c.fields.mWeight as i64),
             ModelAt(i) => table(i).and_then(by_handle).map_or(0, |c| c.links.mModel.raw() as i64),
             DamageEffect => i64::from(by_handle(a).is_some_and(|c| !c.links.mDamageEffect.is_null())),
-            TileNeighbor { next } => {
-                let links = unit()
-                    .and_then(|u| crate::ids::UnitId::from_raw(crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode)))
-                    .and_then(|id| w.units().get(id)?.tile_node);
-                links.map_or(0, |links| if next { links.next as u64 as i64 } else { links.prev as u64 as i64 })
-            }
             HitPoints => unit().map_or(0, |u| u.unit.mHitPoints as i64),
-            Disabled => i64::from(unit().is_some_and(|u| u.complex.mIsDisabled)),
-            Launcher => i64::from(unit().is_some_and(|u| u.complex.mLauncherClass.is_some())),
             Goal => unit().and_then(|u| u.complex.mGoalState).map_or(0, crate::ids::GoalId::to_raw) as i64,
             Id => unit().map_or(0, |u| u.rts.mUnitID as i64),
             SignedId if a == 0 => -2,
             SignedId => unit().map_or(0, |u| u.rts.mUnitID as i32 as i64),
-            MinRange => class().map_or(0, |c| c.fields.mMinRange.to_bits() as i64),
             Melee => i64::from(class().is_some_and(|c| c.fields.mIsMelee)),
             ShootsHigh => i64::from(class().is_some_and(|c| c.fields.mShootsHigh)),
             FiresOverWalls => stats(a).map_or(0, |s| i64::from(s.fields.mCanFireOverWalls)),
@@ -371,44 +350,6 @@ impl Edit {
             Self::Chain(_) | Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
         }
     }
-}
-
-/// `ee_units_sr_host`'s record cases (`unit` the searching complex unit, `a` the other object).
-pub(crate) fn sr(op: i32, unit: u64, a: u64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::uu_search::{
-        EE_UNITS_SR_CLASS, EE_UNITS_SR_COMPLEX, EE_UNITS_SR_DISABLED, EE_UNITS_SR_GOAL_STATE, EE_UNITS_SR_HIT_POINTS,
-        EE_UNITS_SR_LAUNCHER, EE_UNITS_SR_MELEE, EE_UNITS_SR_MIN_RANGE, EE_UNITS_SR_OVER_WALLS,
-        EE_UNITS_SR_SAME_PLAYER, EE_UNITS_SR_SHOOTS_HIGH, EE_UNITS_SR_TILE_X, EE_UNITS_SR_TILE_Y, EE_UNITS_SR_UNIT_ID,
-    };
-    let field = match op {
-        crate::units::uu_search::EE_UNITS_SR_LIST_NEXT => Field::TileNeighbor { next: true },
-        crate::units::uu_search::EE_UNITS_SR_LIST_PREV => Field::TileNeighbor { next: false },
-        EE_UNITS_SR_SAME_PLAYER => Field::SamePlayer(unit),
-        EE_UNITS_SR_HIT_POINTS => Field::HitPoints,
-        EE_UNITS_SR_DISABLED => Field::Disabled,
-        EE_UNITS_SR_CLASS => Field::Class,
-        EE_UNITS_SR_LAUNCHER => Field::Launcher,
-        EE_UNITS_SR_GOAL_STATE => Field::Goal,
-        EE_UNITS_SR_COMPLEX => Field::Complex,
-        EE_UNITS_SR_UNIT_ID => Field::Id,
-        EE_UNITS_SR_MIN_RANGE => Field::MinRange,
-        EE_UNITS_SR_MELEE => Field::Melee,
-        EE_UNITS_SR_SHOOTS_HIGH => Field::ShootsHigh,
-        EE_UNITS_SR_OVER_WALLS => Field::FiresOverWalls,
-        EE_UNITS_SR_TILE_X => Field::X,
-        EE_UNITS_SR_TILE_Y => Field::Y,
-        _ => return None,
-    };
-    let object = match field {
-        Field::MinRange | Field::Melee | Field::ShootsHigh | Field::FiresOverWalls | Field::X | Field::Y => unit,
-        _ => a,
-    };
-    let value = read_field(field, object);
-    if matches!(field, Field::MinRange) {
-        f[0] = f32::from_bits(value as u32);
-        return Some(0);
-    }
-    Some(value)
 }
 
 /// `ee_units_lf_host`'s record cases.
@@ -574,7 +515,6 @@ pub(crate) mod calls {
 
     use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::dm_body::game::ee_units_dm_body;
-    use crate::units::uu_body::game::ee_units_ub_body;
     use crate::units::uu_search::game::ee_units_sr_search_along_list;
 
     fn p(handle: u64) -> *mut c_void {
@@ -583,23 +523,6 @@ pub(crate) mod calls {
 
     fn ptr_mut<T>(addr: u64) -> *mut T {
         std::ptr::with_exposed_provenance_mut(addr as usize)
-    }
-
-    /// `ee_units_sr_host`'s.
-    pub(crate) fn sr(op: i32, unit: u64, a: u64, _c: i64) -> Option<i64> {
-        use crate::units::cu_small::EE_UNITS_CU_S_DO_IGNORE_TARGET;
-        use crate::units::uu_body::EE_UNITS_UB_DO_CAN_PRIEST_CONVERT;
-        use crate::units::uu_search::{EE_UNITS_SR_CAN_PRIEST_CONVERT, EE_UNITS_SR_IGNORE};
-        Some(match op {
-            EE_UNITS_SR_CAN_PRIEST_CONVERT => {
-                i64::from(ee_units_ub_body(EE_UNITS_UB_DO_CAN_PRIEST_CONVERT, unit, a, 0, 0, 0) != 0)
-            }
-            EE_UNITS_SR_IGNORE => {
-                ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, p(unit), p(a), 0);
-                0
-            }
-            _ => return None,
-        })
     }
 
     /// Unit-body queries.
@@ -718,7 +641,6 @@ pub(crate) mod calls {
 #[cfg(not(test))]
 pub(crate) mod views {
 
-    use super::{read_field, Field};
     use crate::units::rec::unit_view;
     use crate::units::uu_host::{player_read, read};
     use crate::world::WorldView;
@@ -726,19 +648,6 @@ pub(crate) mod views {
     /// `gPhysics->mNumTicksDone` (0 before the physics exists): the UUTL record's tick.
     pub(crate) fn ticks() -> u32 {
         read(|t| WorldView::global(t).and_then(|w| crate::units::rec::physics_saved(&w)).map_or(0, |p| p.mNumTicksDone))
-    }
-
-    /// `ee_units_sr_host`'s.
-    pub(crate) fn sr(op: i32, unit: u64, a: u64) -> Option<i64> {
-        use crate::units::uu_search::{EE_UNITS_SR_ENEMY, EE_UNITS_SR_TICK_RANDOM};
-        Some(match op {
-            EE_UNITS_SR_ENEMY => read_field(Field::EnemyOf(a), unit),
-            EE_UNITS_SR_TICK_RANDOM => {
-                let p = read(|t| crate::units::rec::physics_saved(&WorldView::global(t)?))?;
-                i64::from(p.mTickRandom)
-            }
-            _ => return None,
-        })
     }
 
     /// Unit-body queries.
@@ -848,7 +757,11 @@ mod tests {
         assert_eq!(Field::Height.read_in(&w, a), i64::from((-3.25_f32).to_bits()));
         assert_eq!(Field::Paid.read_in(&w, b), 1);
         assert_eq!(Field::ClassAt(4).read_in(&w, 0), Field::Class.read_in(&w, a));
-        assert_eq!(Field::MinRange.read_in(&w, a), i64::from(12.5_f32.to_bits()));
+        let searcher = unit_in(&w, a).unwrap();
+        assert_eq!(
+            super::super::uu_search::search_stats(&w, searcher, w.class(searcher.unit.mUnitClass.unwrap())).min_range,
+            12.5
+        );
         assert_eq!(Field::PlainWall.read_in(&w, a), 1);
         assert_eq!(Field::Id.read_in(&w, a), i64::from(u32::MAX));
         assert_eq!(Field::SignedId.read_in(&w, a), -1);
@@ -877,16 +790,14 @@ mod tests {
     fn search_follows_tile_node_links_in_both_directions() {
         let mut w = World::new();
         let (id, unit) = w.units_mut().insert(Box::new(Unit::new(true)), true);
-        let next = Field::TileNeighbor { next: true };
-        let prev = Field::TileNeighbor { next: false };
-        assert_eq!(next.read_in(&w, unit), 0);
+        assert_eq!(super::super::uu_search::neighbor(w.units(), unit, false), 0);
         let u = w.units_mut().get_mut(id).unwrap();
         u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
         u.tile_node = Some(crate::world::unit::RtsUnitLink { next: 0x100, prev: 0x200 });
-        assert_eq!(next.read_in(&w, unit), 0x100);
-        assert_eq!(prev.read_in(&w, unit), 0x200);
+        assert_eq!(super::super::uu_search::neighbor(w.units(), unit, false), 0x100);
+        assert_eq!(super::super::uu_search::neighbor(w.units(), unit, true), 0x200);
         w.units_mut().remove(id);
-        assert_eq!(prev.read_in(&w, unit), 0);
+        assert_eq!(super::super::uu_search::neighbor(w.units(), unit, true), 0);
     }
 
     #[test]
@@ -904,10 +815,10 @@ mod tests {
         };
         let a = make(1);
         let b = make(2);
-        assert_eq!(Field::EnemyOf(b).read_in(&w, a), 1);
-        assert_eq!(Field::EnemyOf(a).read_in(&w, b), 0);
-        assert_eq!(Field::EnemyOf(0).read_in(&w, a), 0);
-        assert_eq!(Field::SamePlayer(a).read_in(&w, b), 0);
-        assert_eq!(Field::SamePlayer(a).read_in(&w, a), 1);
+        use super::super::uu_search::candidate;
+        assert!(candidate(&w, unit_in(&w, a).unwrap(), b).enemy);
+        assert!(!candidate(&w, unit_in(&w, b).unwrap(), a).enemy);
+        assert!(!candidate(&w, unit_in(&w, a).unwrap(), 0).enemy);
+        assert!(!candidate(&w, unit_in(&w, b).unwrap(), b).enemy);
     }
 }

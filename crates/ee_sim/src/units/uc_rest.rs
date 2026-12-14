@@ -371,13 +371,6 @@ pub fn base_tile<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool
     }
 }
 
-/// Register the pending class and publish its type in one world borrow.
-pub fn register_class(class: u64) {
-    if class != 0 {
-        crate::world::game_hooks::with_world_mut(|world| world.unit_classes_mut().register_pending(class));
-    }
-}
-
 /// `ReleaseUnitClass(type)`: the table's class for the type dereferenced and cleared.
 pub fn release_class<H: UcHost + ?Sized>(h: &mut H, unit_type: i64) {
     let mut s = S { h, class: 0, unit: 0 };

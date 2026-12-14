@@ -68,13 +68,6 @@ pub const EE_UNITS_UCS_SAME_TILE: i32 = 1254;
 /// `class->CanMoveOnTerrain(unit, unit->mTile->mTerrainType)`
 pub const EE_UNITS_UCS_CAN_MOVE: i32 = 1255;
 
-// ---- the bodies (`ee_units_ucs_impact`'s `what`)
-pub const EE_UNITS_UCS_DO_PROJECTILE_GROUND: i32 = 1;
-pub const EE_UNITS_UCS_DO_PROJECTILE_WATER: i32 = 2;
-pub const EE_UNITS_UCS_DO_MISSILE_GROUND: i32 = 3;
-pub const EE_UNITS_UCS_DO_MISSILE_WATER: i32 = 4;
-pub const EE_UNITS_UCS_DO_TORPEDO_GROUND: i32 = 5;
-
 /// The impact test's lazy reads as the shot's statements
 struct Lazy<'s, 'h, H: UcHost + ?Sized>(&'s mut S<'h, H>);
 
@@ -248,68 +241,6 @@ pub fn missile_ground<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> b
         s.point(EE_UNITS_UCS_DECAL, 0, 0, 0, &mut position);
     }
     out.result != 0
-}
-
-/// Runs test `what` (`EE_UNITS_UCS_DO_*`) of `class` on `unit`; its answer.
-pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64) -> bool {
-    match what {
-        EE_UNITS_UCS_DO_PROJECTILE_GROUND => projectile_ground(h, class, unit),
-        EE_UNITS_UCS_DO_PROJECTILE_WATER => projectile_water(h, class, unit),
-        EE_UNITS_UCS_DO_MISSILE_GROUND => missile_ground(h, class, unit),
-        EE_UNITS_UCS_DO_MISSILE_WATER => missile_water(h, class, unit),
-        EE_UNITS_UCS_DO_TORPEDO_GROUND => torpedo_ground(h, class, unit),
-        _ => false,
-    }
-}
-
-#[cfg(not(test))]
-pub(crate) mod game {
-    use super::*;
-    use crate::units::uc_body::game::uc_host;
-    use std::os::raw::c_void;
-
-    #[derive(Default)]
-    struct GameI {
-        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
-    }
-
-    impl UcHost for GameI {
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
-                return v;
-            }
-            if let Some(v) = crate::units::player_upgrades::ucs(op, unit, f) {
-                return v;
-            }
-            if let Some(v) = crate::units::uc_view::uc_view(
-                &mut self.scratch,
-                crate::units::uc_view::Kind::Shots,
-                op,
-                class,
-                unit,
-                a,
-                b,
-                c,
-                f,
-            ) {
-                return v;
-            }
-            // SAFETY: the test runs inside the C++ member that handed over its live class and unit
-            uc_host(op, [class, unit, a], [b, c], f)
-        }
-        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&mut self.scratch, op)
-        }
-    }
-
-    /// The shots' impact test `what` (`EE_UNITS_UCS_DO_*`) of `class` on `unit`.
-    ///
-    /// # Safety
-    /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit`, on the simulation thread.
-    pub fn ee_units_ucs_impact(what: i32, class: *mut c_void, unit: *mut c_void) -> bool {
-        run(&mut GameI::default(), what, class as usize as u64, unit as usize as u64)
-    }
 }
 
 #[cfg(test)]
