@@ -66,7 +66,9 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             0
         }
         EE_UNITS_UPD_UPDATE_CONVERSION => {
-            ucp(EE_UNITS_UCP_DO_UPDATE_CONVERSION, class, unit, 0, 0);
+            // The sequence ends here. Run the conversion from the caller
+            // that owns the command handler, after dropping the update host.
+            x.conversion_due = true;
             0
         }
         EE_UNITS_UPD_CAMOUFLAGE_TIMER => {

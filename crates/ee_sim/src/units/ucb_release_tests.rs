@@ -157,11 +157,10 @@ fn an_armed_building_ticks_and_rots() {
 #[test]
 fn a_converting_temple_keeps_its_conversion_effects() {
     let mut h = Mock::default().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_CONVERT_ENEMY_UNIT);
-    priest_update(&mut h, 1, 2);
-    assert!(h.has(EE_UNITS_UCB_PRIEST_CONVERSION));
+    assert!(priest_update(&mut h, 1, 2));
     assert!(!h.has(EE_UNITS_UCB_HIDE_CONVERSION));
     let mut h = Mock::default().answer(EE_UNITS_UCB_CONVERSION_START, 5);
-    priest_update(&mut h, 1, 2);
+    assert!(!priest_update(&mut h, 1, 2));
     assert!(h.has(EE_UNITS_UCB_CLEAR_CONVERSION_START));
     assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UCB_HIDE_CONVERSION);
 }

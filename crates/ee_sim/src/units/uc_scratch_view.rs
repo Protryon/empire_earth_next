@@ -583,9 +583,7 @@ pub(crate) fn scratch_view(
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);
             0
         }
-        crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR
-        | crate::units::ucp_people::EE_UNITS_UCP_CONVERT_UNIT
-        | crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
+        crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR | crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
             use crate::units::uu_body::*;
             let (what, a, bb, cc, dd, ee) = match op {
                 crate::units::uca_air::EE_UNITS_UCA_FIND_TARGET_NEAR => (
@@ -596,9 +594,6 @@ pub(crate) fn scratch_view(
                     c as i32 as i64,
                     i64::from(f[0].to_bits()),
                 ),
-                crate::units::ucp_people::EE_UNITS_UCP_CONVERT_UNIT => {
-                    (EE_UNITS_UB_DO_CONVERT_UNIT, x.a, 0, i64::from(x.u()?.player()?.id()), 1, 0)
-                }
                 _ => (EE_UNITS_UB_DO_CONVERT_UNIT, x.unit, 0, 0, 0, 0),
             };
             ub_body(what, [a, bb], [cc, dd, ee])

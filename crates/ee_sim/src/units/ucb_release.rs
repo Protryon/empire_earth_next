@@ -149,8 +149,6 @@ pub const EE_UNITS_UCB_GOAL_WORK: i32 = 1065;
 pub const EE_UNITS_UCB_REGENERATION: i32 = 1066;
 /// `class->RegeneratePower(unit)`
 pub const EE_UNITS_UCB_REGENERATE_POWER: i32 = 1068;
-/// `class->BasicPriestUpdateConversion(unit)`
-pub const EE_UNITS_UCB_PRIEST_CONVERSION: i32 = 1069;
 /// `unit->mConversionStartTime`
 pub const EE_UNITS_UCB_CONVERSION_START: i32 = 1070;
 /// `unit->mConversionStartTime = 0`
@@ -631,7 +629,8 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `PriestVirtualB8(unit)`: the temple's tick (its physics, effects, timers, animation, healing, regeneration,
 /// power), its fire on the attack frame or its conversion; the conversion's effects hidden otherwise.
-pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+/// Return true when the final operation is a conversion. No cleanup follows it.
+pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = st(h, class, unit);
     let (frame, start) = UnitTick::remember(s.h, class, unit);
     if s.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0
@@ -662,10 +661,9 @@ pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if is_firing_command(command, false) {
         crate::units::uc_anim::fire_on_attack_frame(s.h, class, unit, attack, frame);
     } else if command == ACTION_CONVERT_ENEMY_UNIT {
-        s.s(EE_UNITS_UCB_PRIEST_CONVERSION);
-        return;
+        return true;
     } else if command == ACTION_RESOURCES_ROTTING {
-        return;
+        return false;
     } else if command == ACTION_UNIT_ROTTING {
         s.s(EE_UNITS_UC_UPDATE_ROTTING);
     }
@@ -674,6 +672,7 @@ pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     s.s(EE_UNITS_UCB_RELEASE_CONVERSION);
     s.s(EE_UNITS_UCB_HIDE_CONVERSION);
+    false
 }
 
 /// `BaseCreateUnitAt(t, player, foundation, creator)` through the host
@@ -923,10 +922,7 @@ pub fn run<H: UcHost + UcbRust + ?Sized>(
             update_armed(h, class, unit);
             0
         }
-        EE_UNITS_UCB_DO_PRIEST_UPDATE => {
-            priest_update(h, class, unit);
-            0
-        }
+        EE_UNITS_UCB_DO_PRIEST_UPDATE => i64::from(priest_update(h, class, unit)),
         EE_UNITS_UCB_DO_CREATE_UNIT_AT => create_unit_at(h, class, m, b, c != 0, a) as i64,
         EE_UNITS_UCB_DO_CREATE_UNIT => {
             let (x, y) = tile(b);

@@ -92,7 +92,6 @@ pub const EE_UNITS_UCK_BASE_SURROUNDING: i32 = 2234;
 
 // ---- the bodies (`ee_units_uck_call`'s `what`)
 pub const EE_UNITS_UCK_DO_ACTION_CHANGED: i32 = 1;
-pub const EE_UNITS_UCK_DO_UPDATE: i32 = 2;
 pub const EE_UNITS_UCK_DO_UPDATE_EFFECTS: i32 = 3;
 pub const EE_UNITS_UCK_DO_EVALUATE_CONDITION: i32 = 4;
 pub const EE_UNITS_UCK_DO_HAS_ARRIVED: i32 = 5;
@@ -196,19 +195,20 @@ impl ClassUpdate {
     fn run<H: UcHost + ?Sized>(
         self,
         host: &mut H,
-        sequence: impl FnOnce(i32, u64, crate::units::upd_entry::UpdateTarget),
-    ) {
+        sequence: impl FnOnce(i32, u64, crate::units::upd_entry::UpdateTarget) -> bool,
+    ) -> bool {
         let kind = UPDATES[self.body];
         if kind >= 0 {
-            sequence(kind, self.class, self.target);
+            sequence(kind, self.class, self.target)
         } else {
-            update_member(&mut S { h: host, class: self.class, unit: self.target.unit }, self.body);
+            update_member(&mut S { h: host, class: self.class, unit: self.target.unit }, self.body)
         }
     }
 }
 
 /// `Update(unit)`: the sequence or member of the class's kind.
-pub fn update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+#[cfg(test)]
+fn update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
     let b = body(&mut s, EE_UNITS_BODY_UPDATE);
     if UPDATES[b] >= 0 {
@@ -218,14 +218,14 @@ pub fn update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     update_member(&mut s, b);
 }
 
-fn update_member<H: UcHost + ?Sized>(s: &mut S<'_, H>, b: usize) {
+fn update_member<H: UcHost + ?Sized>(s: &mut S<'_, H>, b: usize) -> bool {
     match b {
         3 => {
             s.s(EE_UNITS_UCK_BOMB_UPDATE);
         }
         4 => {
             if s.s(EE_UNITS_UCK_PRIEST_UPDATES) != 0 {
-                s.s(EE_UNITS_UCK_PRIEST_UPDATE);
+                return s.s(EE_UNITS_UCK_PRIEST_UPDATE) != 0;
             }
         }
         13 => {
@@ -242,6 +242,7 @@ fn update_member<H: UcHost + ?Sized>(s: &mut S<'_, H>, b: usize) {
         }
         _ => {}
     }
+    false
 }
 
 /// `UpdateEffects(unit)`: the ripples (bodies 2..5, each with its own condition), the trail (6) or the projectile's
@@ -374,7 +375,6 @@ pub fn surrounding_tiles<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, t
 pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 {
     match what {
         EE_UNITS_UCK_DO_ACTION_CHANGED => action_changed(h, class, unit),
-        EE_UNITS_UCK_DO_UPDATE => update(h, class, unit),
         EE_UNITS_UCK_DO_UPDATE_EFFECTS => update_effects(h, class, unit),
         EE_UNITS_UCK_DO_EVALUATE_CONDITION => return evaluate_condition(h, class, unit, b),
         EE_UNITS_UCK_DO_HAS_ARRIVED => return i64::from(has_arrived(h, class, unit, f)),
@@ -433,13 +433,16 @@ pub mod game {
 
     /// Run the class update for a stepped unit, including AI-disabled units.
     /// No world borrow survives into an action, effect, or class callback.
-    pub fn update_after_ai(unit: u64) {
+    pub fn update_after_ai(unit: u64, commands: impl FnMut(crate::units::uu_body::UnitAction)) {
         let update = crate::units::host_fwd::with_unit_and_class(unit, |_, u, class| {
             class.map(|class| ClassUpdate::read(u, class))
         })
         .flatten();
         if let Some(update) = update {
-            update.run(&mut GameK::default(), crate::units::upd_entry::ee_units_class_update);
+            let class = update.class;
+            if update.run(&mut GameK::default(), crate::units::upd_entry::ee_units_class_update) {
+                crate::units::ucp_people::game::convert_due(class, unit, commands);
+            }
         }
     }
 

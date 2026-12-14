@@ -1085,11 +1085,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
             0
         }
-        crate::units::uck_kinds::EE_UNITS_UCK_UPDATE => {
-            let target = crate::units::upd_entry::UpdateTarget::of(unit);
-            crate::units::upd_entry::ee_units_class_update(b as i32, class, target);
-            0
-        }
         crate::units::uck_dispatch::EE_UNITS_UCK_D_IS_SIDE_PART => {
             i64::from(crate::combat::cg_context::side_part(unit)?)
         }
