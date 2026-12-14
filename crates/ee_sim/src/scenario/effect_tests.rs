@@ -306,7 +306,7 @@ fn class_attributes_go_once_to_each_type_and_player() {
     e.mObjectAction = 12;
     e.mAttribute = 25;
     e.mAttributeAmount = 5;
-    w.answers.insert(Trace::CaUpgrade, 1);
+    w.answers.insert(Trace::CaModify, 1);
     execute(&mut w, &e, false);
     let m = Trace::CaPending;
     assert_eq!(of(&w, m), vec![format!("{m} 2 40 25 0 5"), format!("{m} 3 41 25 0 5")]);

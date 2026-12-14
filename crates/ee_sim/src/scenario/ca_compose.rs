@@ -40,14 +40,6 @@ fn set_herd_activity(world: &mut crate::World, herds: &[usize], active: bool) {
     }
 }
 
-fn bits(v: f32) -> i64 {
-    v.to_bits() as i64
-}
-
-fn float(v: i64) -> f32 {
-    f32::from_bits(v as u32)
-}
-
 /// One upgrade number by attribute (`kSMEClassFields`): a `long`, a `float`, an armor, or the animal AI flag.
 enum Field {
     Long(fn(&mut EeUnitsUnitClassUpgradeFields) -> &mut i32),
@@ -110,20 +102,14 @@ pub fn compose(
     op: WorldOp,
 ) -> Option<i64> {
     let (player_slot, unit_type) = match op {
-        WorldOp::CaUpgrade(slot, ty)
-        | WorldOp::CaValue(slot, ty, _)
-        | WorldOp::CaBase(slot, ty, _)
-        | WorldOp::CaSet(slot, ty, ..)
-        | WorldOp::CaPending(slot, ty, ..)
-        | WorldOp::CaCapture(slot, ty, ..) => (slot, ty),
+        WorldOp::CaModify(slot, ty, ..) | WorldOp::CaPending(slot, ty, ..) | WorldOp::CaCapture(slot, ty, ..) => {
+            (slot, ty)
+        }
         _ => return None,
     };
     let w = cpp;
     let player = if player_slot >= 0 { w(WorldOp::Player(player_slot)) } else { 0 };
     let upgrade = if player != 0 && unit_type >= 0 { w(WorldOp::Upgrade(player, unit_type)) } else { 0 };
-    if matches!(op, WorldOp::CaUpgrade(..)) {
-        return Some((upgrade != 0) as i64);
-    }
     if let WorldOp::CaCapture(_, _, attribute, arg3, arg4, arg5) = op {
         // TEST ONLY: SMCU (ee/EEScenarioCapture.h)
         let id = if player != 0 { w(WorldOp::PlayerId(player)) as i32 } else { -1 };
@@ -153,8 +139,8 @@ pub fn compose(
             e.mAttributeUnitType = unit_type;
             e.mAttributePlayer = id;
             e.mObject = 0;
-            e.mAttribute = attribute as u32;
-            e.mUsesPercent = arg3 != 0;
+            e.mAttribute = attribute;
+            e.mUsesPercent = arg3;
             e.mAttributeAmount = arg4 as u32;
             e.mAttributeMode = arg5 as u32;
         });
@@ -162,57 +148,66 @@ pub fn compose(
         w(WorldOp::EffectFree(effect));
         return Some(0);
     }
+    let WorldOp::CaModify(_, _, attribute, percent, amount, mode) = op else { return None };
+    if upgrade == 0 {
+        return Some(0);
+    }
+    let attribute = i64::from(attribute);
+    let Some(field) = field(attribute) else { return Some(1) };
     let class = w(WorldOp::AttributeClass(upgrade));
-    let attribute = match op {
-        WorldOp::CaValue(_, _, a) | WorldOp::CaBase(_, _, a) | WorldOp::CaSet(_, _, a, _) => a,
-        _ => return None,
-    };
-    let f = field(attribute);
-    if matches!(op, WorldOp::CaValue(..)) {
-        let mut out = 0;
-        with_upgrade_fields(upgrade, &mut |u| {
-            out = match f {
-                Some(Field::Armor(k)) => bits(u.mArmor[k]),
-                Some(Field::Long(get)) => *get(u) as i64,
-                Some(Field::Float(get)) => bits(*get(u)),
-                _ => u.mIsInitialized as i64,
+    let mut base_value = 0.;
+    if !matches!(attribute, ANIMAL_AI_ACTIVE_PLUS | CAMERA_FOCUS_PLUS) {
+        with_class_fields(class, &mut |c| base_value = base(c, attribute));
+    }
+    let adjustment = crate::scenario::class_attribute::Adjustment { percent, amount, add: mode == 0 };
+    match field {
+        Field::Long(get) => with_upgrade_fields(upgrade, &mut |u| {
+            let current = get(u);
+            *current = match attribute {
+                HIT_POINTS_PLUS => adjustment.hit_points(base_value, *current),
+                FLIGHT_TIME_PLUS => adjustment.flight_time(base_value, *current),
+                _ => adjustment.integer(base_value, *current),
             };
-        });
-        return Some(out);
-    }
-    if matches!(op, WorldOp::CaBase(..)) {
-        let mut out = 0.0;
-        with_class_fields(class, &mut |c| out = base(c, attribute));
-        return Some(bits(out));
-    }
-    let WorldOp::CaSet(_, _, _, arg3) = op else {
-        return None;
-    };
-    match attribute {
-        RANGE_PLUS => {
-            w(WorldOp::SetRange(upgrade, arg3));
+        }),
+        Field::Armor(i) => {
+            with_upgrade_fields(upgrade, &mut |u| u.mArmor[i] = adjustment.armor(base_value, u.mArmor[i]))
         }
-        MAX_VELOCITY_PLUS => {
-            w(WorldOp::SetVelocity(upgrade, arg3));
-        }
-        LINE_OF_SIGHT_PLUS => {
-            // the sight leaves the map before the change and comes back after it
-            let mut units = Vec::new();
-            let mut node = w(WorldOp::AttributeFirstUnit(player));
-            while node != 0 {
-                if w(WorldOp::AttributeUnitComplex(node)) != 0 && w(WorldOp::UnitClass(node)) == class {
-                    w(WorldOp::SightOff(node));
-                    units.push(node);
+        Field::Float(get) => {
+            let mut current = 0.;
+            with_upgrade_fields(upgrade, &mut |u| current = *get(u));
+            let result = match attribute {
+                MAX_VELOCITY_PLUS => adjustment.velocity(base_value, current),
+                CAMERA_FOCUS_PLUS => adjustment.camera(current),
+                _ => adjustment.scalar(base_value, current),
+            };
+            match attribute {
+                RANGE_PLUS => {
+                    w(WorldOp::SetRange(upgrade, result));
                 }
-                node = w(WorldOp::AttributeNextUnit(node));
-            }
-            with_upgrade_fields(upgrade, &mut |u| u.mLineOfSight = float(arg3));
-            for unit in units {
-                w(WorldOp::SightOn(unit));
+                MAX_VELOCITY_PLUS => {
+                    w(WorldOp::SetVelocity(upgrade, result));
+                }
+                LINE_OF_SIGHT_PLUS => {
+                    // the sight leaves the map before the change and comes back after it
+                    let mut units = Vec::new();
+                    let mut node = w(WorldOp::AttributeFirstUnit(player));
+                    while node != 0 {
+                        if w(WorldOp::AttributeUnitComplex(node)) != 0 && w(WorldOp::UnitClass(node)) == class {
+                            w(WorldOp::SightOff(node));
+                            units.push(node);
+                        }
+                        node = w(WorldOp::AttributeNextUnit(node));
+                    }
+                    with_upgrade_fields(upgrade, &mut |u| u.mLineOfSight = result);
+                    for unit in units {
+                        w(WorldOp::SightOn(unit));
+                    }
+                }
+                _ => with_upgrade_fields(upgrade, &mut |u| *get(u) = result),
             }
         }
-        ANIMAL_AI_ACTIVE_PLUS => {
-            with_upgrade_fields(upgrade, &mut |u| u.mIsInitialized = arg3 != 0);
+        Field::Flag => {
+            with_upgrade_fields(upgrade, &mut |u| u.mIsInitialized = adjustment.flag(u.mIsInitialized));
             let mut unit_type = 0;
             with_class_fields(class, &mut |c| unit_type = c.mUnitType as i32);
             let herds = crate::units::player_lists::herds_of_type(player as u64, unit_type);
@@ -223,16 +218,8 @@ pub fn compose(
                 crate::scenario::world_views::write_world(|world| set_herd_activity(world, &herds, active));
             }
         }
-        _ => {
-            with_upgrade_fields(upgrade, &mut |u| match f {
-                Some(Field::Armor(k)) => u.mArmor[k] = float(arg3),
-                Some(Field::Long(get)) => *get(u) = arg3 as i32,
-                Some(Field::Float(get)) => *get(u) = float(arg3),
-                _ => {}
-            });
-        }
     }
-    Some(0)
+    Some(1)
 }
 
 #[cfg(test)]
