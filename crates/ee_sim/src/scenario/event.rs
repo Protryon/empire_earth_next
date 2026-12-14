@@ -107,11 +107,7 @@ impl EeScenarioEvEffect {
 
 // ---- the statements (`ee_scenariocpp_event(op, a)`: a[0..4] the arguments, pointers as integers; a float is its
 // bits in the low 32 bits)
-/// `gEventEffects.data()` (`EeScenarioEvEffect*`), `.size()`; `gLoadingSavedGame`; `gEventsEnabled`.
-pub const EE_SCENARIO_EV_EFFECTS_DATA: u32 = 0;
-pub const EE_SCENARIO_EV_EFFECTS_COUNT: u32 = 1;
 pub const EE_SCENARIO_EV_LOADING: u32 = 2;
-pub const EE_SCENARIO_EV_EVENTS_ENABLED: u32 = 3;
 /// `gWorld.mPlayers[a0]`, `gWorld.GetCurrentPlayer()`, player a0's `mPlayerID`, its `EeUnitsPlayerFields*`.
 pub const EE_SCENARIO_EV_PLAYER: u32 = 4;
 pub const EE_SCENARIO_EV_CURRENT_PLAYER: u32 = 5;
@@ -205,30 +201,6 @@ pub const EE_SCENARIO_EV_SET_RANGE: u32 = 96;
 pub const EE_SCENARIO_EV_SET_MAX_VELOCITY: u32 = 97;
 pub const EE_SCENARIO_EV_UNIT_SET: u32 = 98;
 pub const EE_SCENARIO_EV_PATHFINDING: u32 = 99;
-pub const EE_SCENARIO_EV_SET_NAME: u32 = 100;
-/// `EEEvent::sEvents.size()`, `[a0].get()`; event a0's `mEffects` (`int32_t*`), `mNumEffects`.
-pub const EE_SCENARIO_EV_EVENT_COUNT: u32 = 110;
-pub const EE_SCENARIO_EV_EVENT_AT: u32 = 111;
-pub const EE_SCENARIO_EV_EVENT_EFFECTS: u32 = 112;
-pub const EE_SCENARIO_EV_EVENT_NUM: u32 = 113;
-/// The load (files a0 `FSFileSpec*`): `Open(kFileAccessRead)`; `GetLength` (into a1, kept on failure);
-/// `gEventEffects.assign(a0, EEEventEffect())`; the effects read from a0 (the table's bytes); `sEvents.clear()`;
-/// `sEvents.emplace_back(new EEEvent)` (the event); a0's `Read` of the 100-byte name, of event a1's `mID`, of its
-/// `mNumEffects` (the result); event a0's `mEffects = new int32_t[a1]`; a0's `Read` of event a1's indices (the
-/// result); event a0's `mEffects = NULL`.
-pub const EE_SCENARIO_EV_FILE_OPEN: u32 = 120;
-pub const EE_SCENARIO_EV_FILE_LENGTH: u32 = 121;
-pub const EE_SCENARIO_EV_EFFECTS_ASSIGN: u32 = 122;
-pub const EE_SCENARIO_EV_EFFECTS_READ: u32 = 123;
-pub const EE_SCENARIO_EV_EVENTS_CLEAR: u32 = 124;
-pub const EE_SCENARIO_EV_EVENT_NEW: u32 = 125;
-pub const EE_SCENARIO_EV_READ_NAME: u32 = 126;
-pub const EE_SCENARIO_EV_READ_ID: u32 = 127;
-pub const EE_SCENARIO_EV_READ_COUNT: u32 = 128;
-pub const EE_SCENARIO_EV_EVENT_ALLOC: u32 = 129;
-pub const EE_SCENARIO_EV_READ_EFFECTS: u32 = 130;
-pub const EE_SCENARIO_EV_EVENT_NO_EFFECTS: u32 = 131;
-
 /// The world (the C++ statements) and the simulation capture.
 pub trait EvHost {
     /// One statement (`EE_SCENARIO_EV_*`).
@@ -248,10 +220,10 @@ pub trait EvHost {
     fn units_of_type(&mut self, unit_type: i32, index: i32) -> Vec<u64>;
     /// Snapshot class handles in table order before applying any upgrades.
     fn classes_in_set(&mut self, set: u32) -> Vec<i64>;
-    /// Effect record `k` (None past the table).
-    fn effect(&mut self, k: usize) -> Option<EeScenarioEvEffect>;
-    /// Effect index `index` of event handle `event` (None if absent or out of range).
-    fn event_effect(&mut self, event: i64, index: usize) -> Option<i32>;
+    fn effect_state(&mut self, k: u32) -> (Option<EeScenarioEvEffect>, bool);
+    fn event_count(&mut self, event: i32) -> Option<usize>;
+    fn event_effect(&mut self, event: i32, index: usize) -> Option<i32>;
+    fn set_name(&mut self, upgrade: i64, resource: f32);
     /// `class`'s `EeUnitsUnitClassFields`.
     fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields;
     /// Mutates `player`'s `EeUnitsPlayerFields`.
@@ -287,9 +259,6 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     }
     fn loading(&mut self) -> bool {
         self.x(EE_SCENARIO_EV_LOADING, 0) != 0
-    }
-    fn effect(&mut self, k: u64) -> EeScenarioEvEffect {
-        self.h.effect(k as usize).unwrap_or_default()
     }
     fn player_or(&mut self, player: i64, index: i32) -> i64 {
         if player == 0 {
@@ -365,14 +334,10 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     fn trigger(&mut self, event: i32, index: i32, id: i32, player: i64, unit: i64) -> i32 {
         let mut result = 0;
         let player_index = if player != 0 { self.player_id(player) as i32 } else { index };
-        if event >= 0 && (event as u32 as u64) < self.x(EE_SCENARIO_EV_EVENT_COUNT, 0) as u64 {
-            let e = self.x(EE_SCENARIO_EV_EVENT_AT, event as i64);
-            if e != 0 {
-                let n = self.x(EE_SCENARIO_EV_EVENT_NUM, e) as u32;
-                for i in 0..n {
-                    if let Some(k) = self.h.event_effect(e, i as usize) {
-                        result = self.run_effect(k as u32, player_index, id, player, unit);
-                    }
+        if let Some(count) = self.h.event_count(event) {
+            for i in 0..count {
+                if let Some(k) = self.h.event_effect(event, i) {
+                    result = self.run_effect(k as u32, player_index, id, player, unit);
                 }
             }
         }
@@ -386,15 +351,13 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         }
         let mut r = Record::new(tag(b"EVRN"));
         r.u32(k as u32);
-        let known = (k as u64) < self.x(EE_SCENARIO_EV_EFFECTS_COUNT, 0) as u64;
-        let e = if known { Some(self.effect(k as u64)) } else { None };
+        let (e, enabled) = self.h.effect_state(k);
         r.i32(e.map_or(-1, |e| e.mKind));
         r.i32(e.map_or(-1, |e| e.mAttribute));
         r.i32(if player != 0 { self.player_id(player) as i32 } else { index as i32 });
         r.i32(id as i32);
         r.i32(if unit != 0 { self.x(EE_SCENARIO_EV_UNIT_ID, unit) as i32 as i32 } else { -1 });
         let loading = self.loading();
-        let enabled = self.x(EE_SCENARIO_EV_EVENTS_ENABLED, 0) != 0;
         r.u32((if loading { 1 } else { 0 }) | (if enabled { 2 } else { 0 }));
         let result = self.run_uncaptured(k, index, id, player, unit);
         r.i32(result as i32);
@@ -405,10 +368,10 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     /// `EEEvent::RunEffectUncaptured`: the handler of the effect's kind.
     fn run_uncaptured(&mut self, k: u32, index: i32, id: i32, player: i64, unit: i64) -> i32 {
         let player_index = if player != 0 { self.player_id(player) as i32 } else { index };
-        let known = (k as u64) < self.x(EE_SCENARIO_EV_EFFECTS_COUNT, 0) as u64;
-        let e = if known { self.effect(k as u64) } else { EeScenarioEvEffect::default() };
+        let (effect, enabled) = self.h.effect_state(k);
+        let known = effect.is_some();
+        let e = effect.unwrap_or_default();
         let loading = self.loading();
-        let enabled = self.x(EE_SCENARIO_EV_EVENTS_ENABLED, 0) != 0;
         let handler = effects::effect_handler(known, e.mKind, loading, e.mRunOnLoad, enabled);
         match handler {
             EeTechEffectHandler::Refused => 9,
@@ -925,7 +888,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 u.mPower = effects::apply_i32(cf.mPower as i32, u.mPower as i32, v) as i32;
             }),
             EeTechAttributeOp::Name => {
-                self.x2(EE_SCENARIO_EV_SET_NAME, upgrade, bits(e.mValue));
+                self.h.set_name(upgrade, e.mValue);
             }
             _ => return 9,
         }
@@ -972,38 +935,6 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             }
         }
         true
-    }
-
-    /// `EEEvent::LoadEvents`: every effect record, then every event (its 100-byte name, id, count and indices) to
-    /// the end of the file; the last read's result.
-    fn load(&mut self, events: i64, effects_file: i64) -> i32 {
-        let mut result: i32 = 0;
-        self.x(EE_SCENARIO_EV_FILE_OPEN, events);
-        self.x(EE_SCENARIO_EV_FILE_OPEN, effects_file);
-        let mut length = self.x2(EE_SCENARIO_EV_FILE_LENGTH, effects_file, 0) as u32;
-        let size = std::mem::size_of::<EeScenarioEvEffect>() as u32;
-        self.x(EE_SCENARIO_EV_EFFECTS_ASSIGN, (length / size) as i64);
-        if self.x(EE_SCENARIO_EV_EFFECTS_COUNT, 0) != 0 {
-            self.x(EE_SCENARIO_EV_EFFECTS_READ, effects_file);
-        }
-        length = self.x2(EE_SCENARIO_EV_FILE_LENGTH, events, length as i64) as u32;
-        self.x(EE_SCENARIO_EV_EVENTS_CLEAR, 0);
-        let mut position: u32 = 0;
-        while position.wrapping_add(108) <= length {
-            let event = self.x(EE_SCENARIO_EV_EVENT_NEW, 0);
-            self.x(EE_SCENARIO_EV_READ_NAME, events);
-            self.x2(EE_SCENARIO_EV_READ_ID, events, event);
-            result = self.x2(EE_SCENARIO_EV_READ_COUNT, events, event) as i32;
-            let n = self.x(EE_SCENARIO_EV_EVENT_NUM, event) as u32;
-            position = position.wrapping_add(108).wrapping_add(n.wrapping_mul(4));
-            if n > 0 {
-                self.x2(EE_SCENARIO_EV_EVENT_ALLOC, event, n as i64);
-                result = self.x2(EE_SCENARIO_EV_READ_EFFECTS, events, event) as i32;
-            } else {
-                self.x(EE_SCENARIO_EV_EVENT_NO_EFFECTS, event);
-            }
-        }
-        result
     }
 }
 
@@ -1086,11 +1017,6 @@ pub fn trigger<H: EvHost + ?Sized>(h: &mut H, event: i32, index: i32, id: i32, p
     Ev { h }.trigger(event, index, id, player, unit)
 }
 
-/// `EEEvent::LoadEvents` over a host.
-pub fn load<H: EvHost + ?Sized>(h: &mut H, events: i64, effects: i64) -> i32 {
-    Ev { h }.load(events, effects)
-}
-
 /// `EEUnitSetFunctorModifyPathfindingBehavior::Execute` over a host.
 pub fn pathfinding<H: EvHost + ?Sized>(h: &mut H, player: i64, terrain: i32, enabled: bool, unit_type: i32) -> bool {
     Ev { h }.pathfinding(player, terrain, enabled, unit_type)
@@ -1117,10 +1043,30 @@ pub struct EvTable {
     events: Vec<EeScenarioEvent>,
 }
 
-/// The event loader uses distinct file operations for scalar values and record blocks.
-enum EventInput<'a> {
-    Number(&'a mut u32),
-    Bytes(&'a mut [u8]),
+/// The database files distinguish scalar reads from record blocks.
+trait EventFile {
+    fn open_read(&mut self);
+    fn length_or(&self, fallback: u32) -> u32;
+    fn number(&mut self) -> (u32, i32);
+    fn block(&mut self, out: &mut [u8]) -> i32;
+}
+
+impl EventFile for ee_base::fs::CppFile {
+    fn open_read(&mut self) {
+        self.open(1);
+    }
+    fn length_or(&self, mut fallback: u32) -> u32 {
+        self.length(&mut fallback);
+        fallback
+    }
+    fn number(&mut self) -> (u32, i32) {
+        let mut n = 0;
+        let status = self.read_i32(&mut n);
+        (n as u32, status)
+    }
+    fn block(&mut self, out: &mut [u8]) -> i32 {
+        self.read_text(out).0
+    }
 }
 
 impl EvTable {
@@ -1128,98 +1074,39 @@ impl EvTable {
         self.suppressed = !enabled;
     }
 
-    fn event_handle(&self, handle: i64) -> Option<&EeScenarioEvent> {
-        let idx = usize::try_from(handle.checked_sub(1)?).ok()?;
-        self.events.get(idx)
-    }
-
-    fn event_handle_mut(&mut self, handle: i64) -> Option<&mut EeScenarioEvent> {
-        let idx = usize::try_from(handle.checked_sub(1)?).ok()?;
-        self.events.get_mut(idx)
-    }
-
-    /// Read scalar fields and effect records against this same table borrow.
-    /// Return None for operations handled by the world or native event host.
-    fn op(&mut self, op: u32, a: &[i64; 4], read: &mut dyn FnMut(i64, EventInput<'_>) -> i64) -> Option<i64> {
-        Some(match op {
-            EE_SCENARIO_EV_EVENTS_ENABLED => i64::from(!self.suppressed),
-            EE_SCENARIO_EV_EFFECTS_DATA => self.effects.as_mut_ptr() as usize as i64,
-            EE_SCENARIO_EV_EFFECTS_COUNT => self.effects.len() as i64,
-            EE_SCENARIO_EV_EFFECTS_ASSIGN => {
-                self.effects = vec![EeScenarioEvEffect::default(); a[0] as usize];
-                0
+    /// Read complete effect records, then event headers and their index lists.
+    /// The original returns the last count or index read status and reuses the
+    /// effect file length when the event length query fails.
+    fn load(events: &mut impl EventFile, effects: &mut impl EventFile) -> (Self, i32) {
+        events.open_read();
+        effects.open_read();
+        let effect_length = effects.length_or(0);
+        let mut data = vec![0; effect_length as usize / 88 * 88];
+        if !data.is_empty() {
+            effects.block(&mut data);
+        }
+        let mut table = Self {
+            effects: data.as_chunks::<88>().0.iter().map(EeScenarioEvEffect::from_le_bytes).collect(),
+            ..Default::default()
+        };
+        let length = events.length_or(effect_length);
+        let mut position = 0u32;
+        let mut result = 0;
+        while position.wrapping_add(108) <= length {
+            events.block(&mut [0; 100]);
+            let (id, _) = events.number();
+            let (count, status) = events.number();
+            result = status;
+            position = position.wrapping_add(108).wrapping_add(count.wrapping_mul(4));
+            let mut row = EeScenarioEvent { mID: id, mNumEffects: count, ..Default::default() };
+            if count != 0 {
+                let mut bytes = vec![0; (count as usize).wrapping_mul(4)];
+                result = events.block(&mut bytes);
+                row.effects = bytes.as_chunks::<4>().0.iter().copied().map(i32::from_le_bytes).collect();
             }
-            EE_SCENARIO_EV_EVENT_COUNT => self.events.len() as i64,
-            EE_SCENARIO_EV_EVENT_AT => {
-                usize::try_from(a[0]).ok().filter(|&i| i < self.events.len()).map_or(0, |i| (i + 1) as i64)
-            }
-            EE_SCENARIO_EV_EVENTS_CLEAR => {
-                self.events.clear();
-                0
-            }
-            EE_SCENARIO_EV_EVENT_NEW => {
-                self.events.push(EeScenarioEvent::default());
-                self.events.len() as i64
-            }
-            EE_SCENARIO_EV_EVENT_EFFECTS => self.event_handle(a[0]).map_or(0, |e| {
-                if e.effects.is_empty() {
-                    0
-                } else {
-                    e.effects.as_ptr() as usize as i64
-                }
-            }),
-            EE_SCENARIO_EV_EVENT_NUM => self.event_handle(a[0]).map_or(0, |e| e.mNumEffects as i64),
-            EE_SCENARIO_EV_READ_ID => {
-                let mut id = 0u32;
-                let r = read(a[0], EventInput::Number(&mut id));
-                if let Some(ev) = self.event_handle_mut(a[1]) {
-                    ev.mID = id;
-                }
-                r
-            }
-            EE_SCENARIO_EV_READ_COUNT => {
-                let mut count = 0u32;
-                let r = read(a[0], EventInput::Number(&mut count));
-                if let Some(ev) = self.event_handle_mut(a[1]) {
-                    ev.mNumEffects = count;
-                }
-                r
-            }
-            EE_SCENARIO_EV_READ_EFFECTS => {
-                let Some(ev) = self.event_handle_mut(a[1]) else {
-                    return Some(0);
-                };
-                let mut bytes = vec![0u8; (ev.mNumEffects as usize).wrapping_mul(4)];
-                let r = read(a[0], EventInput::Bytes(&mut bytes));
-                for (dst, chunk) in ev.effects.iter_mut().zip(bytes.as_chunks::<4>().0) {
-                    *dst = i32::from_le_bytes(*chunk);
-                }
-                r
-            }
-            EE_SCENARIO_EV_EFFECTS_READ => {
-                let mut bytes = vec![0u8; self.effects.len().wrapping_mul(std::mem::size_of::<EeScenarioEvEffect>())];
-                let r = read(a[0], EventInput::Bytes(&mut bytes));
-                for (dst, chunk) in self.effects.iter_mut().zip(bytes.as_chunks::<88>().0) {
-                    *dst = EeScenarioEvEffect::from_le_bytes(chunk);
-                }
-                r
-            }
-            EE_SCENARIO_EV_EVENT_ALLOC => {
-                if let Some(ev) = self.event_handle_mut(a[0]) {
-                    ev.effects = vec![0i32; a[1] as usize];
-                    ev.effects.as_ptr() as usize as i64
-                } else {
-                    0
-                }
-            }
-            EE_SCENARIO_EV_EVENT_NO_EFFECTS => {
-                if let Some(ev) = self.event_handle_mut(a[0]) {
-                    ev.effects.clear();
-                }
-                0
-            }
-            _ => return None,
-        })
+            table.events.push(row);
+        }
+        (table, result)
     }
 
     /// `EEEvent::GetEventEffect(index)` (None past the table).
@@ -1239,7 +1126,6 @@ fn with_table_read<R>(f: impl FnOnce(&EvTable) -> R) -> R {
 }
 
 /// Run `f` with exclusive access to the world's event table.
-#[cfg(not(test))]
 pub(super) fn with_table<R>(f: impl FnOnce(&mut EvTable) -> R) -> R {
     crate::world::game_hooks::with_world_mut(|w| f(&mut w.event_table))
 }
@@ -1280,52 +1166,14 @@ impl<C> EeScenarioEvGame<C> {
     }
 }
 
-/// `gResource->GetString(UMFloatToLong(f(a0)), sEvText)`.
-pub const EE_SCENARIO_EV_NAME_TEXT: u32 = 3001;
-/// Upgrade a0's `SetName(sEvText)`.
-pub const EE_SCENARIO_EV_SET_NAME_TEXT: u32 = 3002;
-
-/// Resolve an upgrade name before setting it. File length passes its fallback
-/// value directly to the host, which returns the length or that fallback.
-pub(crate) fn ev_compose(op: u32, a: [i64; 4], call: &mut impl FnMut(u32, [i64; 4]) -> i64) -> i64 {
-    match op {
-        EE_SCENARIO_EV_SET_NAME => {
-            call(EE_SCENARIO_EV_NAME_TEXT, [a[1], 0, 0, 0]);
-            call(EE_SCENARIO_EV_SET_NAME_TEXT, [a[0], 0, 0, 0])
-        }
-        _ => call(op, a),
-    }
-}
-
 impl<C: FnMut(crate::units::uu_body::UnitAction)> EvHost for EeScenarioEvGame<C> {
     fn op(&mut self, op: u32, a: [i64; 4]) -> i64 {
         #[cfg(not(test))]
         {
-            ev_compose(op, a, &mut |op, a| {
-                if let Some(v) = crate::scenario::tech_native::event(op, &a) {
-                    return v;
-                }
-                let mut read = |file: i64, input: EventInput<'_>| {
-                    let mut f = ee_base::fs::CppFile(core::ptr::with_exposed_provenance_mut(file as usize));
-                    match input {
-                        EventInput::Number(value) => {
-                            let mut v = 0i32;
-                            let r = f.read_i32(&mut v);
-                            *value = v as u32;
-                            i64::from(r)
-                        }
-                        EventInput::Bytes(bytes) => f.read_text(bytes).0 as i64,
-                    }
-                };
-                if let Some(v) = with_table(|t| t.op(op, &a, &mut read)) {
-                    return v;
-                }
-                // the world's reads (world_views.rs), then the other statements (event_native.rs; an operation
-                // neither names answers 0, as EEEvent.cpp's host did)
-                crate::scenario::world_views::event(op, &a)
-                    .or_else(|| crate::scenario::event_native::event(self, op, &a))
-                    .unwrap_or(0)
-            })
+            crate::scenario::tech_native::event(op, &a)
+                .or_else(|| crate::scenario::world_views::event(op, &a))
+                .or_else(|| crate::scenario::event_native::event(self, op, &a))
+                .unwrap_or_default()
         }
         #[cfg(test)]
         {
@@ -1360,11 +1208,28 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> EvHost for EeScenarioEvGame<C>
                 .collect()
         })
     }
-    fn effect(&mut self, k: usize) -> Option<EeScenarioEvEffect> {
-        effect_by_index(k as u32)
+    fn effect_state(&mut self, k: u32) -> (Option<EeScenarioEvEffect>, bool) {
+        with_table_read(|t| (t.effect_by_index(k), !t.suppressed))
     }
-    fn event_effect(&mut self, event: i64, index: usize) -> Option<i32> {
-        with_table_read(|t| t.event_handle(event)?.effects.get(index).copied())
+    fn event_count(&mut self, event: i32) -> Option<usize> {
+        event_effect_count(event)
+    }
+    fn event_effect(&mut self, event: i32, index: usize) -> Option<i32> {
+        event_effect_index(event, index)
+    }
+    fn set_name(&mut self, upgrade: i64, resource: f32) {
+        let id = ee_base::random::float_to_long(resource) as u16;
+        let text = ee_base::util::strings::resource_string_for_get(id);
+        crate::world::game_hooks::with_world_mut(|world| {
+            // A failed lookup reuses the previous name.
+            if let Some(text) = text {
+                world.scenario_ev_text = text;
+            }
+            let name = world.scenario_ev_text.clone();
+            if let Some(upgrade) = world.upgrade_mut(upgrade as u64) {
+                upgrade.name_mut().assign_bytes(&name);
+            }
+        });
     }
     fn class_fields(&mut self, class: i64) -> EeUnitsUnitClassFields {
         crate::scenario::world_views::read_world(|w| {
@@ -1396,13 +1261,14 @@ pub fn ee_scenario_ev_trigger(
     trigger(&mut EeScenarioEvGame::new(commands), event, index, id, player as usize as i64, unit as usize as i64)
 }
 
-/// `EEEvent::LoadEvents` (`events`, `effects` the two `FSFileSpec*`).
-pub fn ee_scenario_ev_load(
-    events: *mut std::ffi::c_void,
-    effects: *mut std::ffi::c_void,
-    commands: impl FnMut(crate::units::uu_body::UnitAction),
-) -> i32 {
-    load(&mut EeScenarioEvGame::new(commands), events as usize as i64, effects as usize as i64)
+/// Install both databases after reading them without holding a world borrow.
+pub fn ee_scenario_ev_load(mut events: ee_base::fs::CppFile, mut effects: ee_base::fs::CppFile) -> i32 {
+    let (table, status) = EvTable::load(&mut events, &mut effects);
+    with_table(|target| {
+        target.effects = table.effects;
+        target.events = table.events;
+    });
+    status
 }
 
 #[cfg(test)]
