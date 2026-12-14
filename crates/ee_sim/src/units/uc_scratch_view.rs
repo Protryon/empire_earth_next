@@ -12,12 +12,10 @@ use crate::units::uc_view::Ctx;
 #[derive(Default)]
 pub(crate) struct Scratch {
     pub(crate) capture: crate::combat::cg_query::CaptureScope,
-    pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
 }
 
-type Tile = [i32; 2];
 
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {

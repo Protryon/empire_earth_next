@@ -79,10 +79,6 @@ impl<'t> Ctx<'t> {
     pub(crate) fn u(&self) -> Option<UnitView<'t>> {
         crate::units::rec::unit_view(self.t, self.unit)
     }
-    /// `a` as a unit
-    pub(crate) fn o(&self) -> Option<UnitView<'t>> {
-        crate::units::rec::unit_view(self.t, self.a)
-    }
     /// `a` as a tile
     pub(crate) fn ot(&self) -> Option<TileView<'t>> {
         crate::units::rec::tile_view(self.t, self.a)

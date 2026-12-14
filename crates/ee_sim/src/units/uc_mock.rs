@@ -359,6 +359,7 @@ impl UcHost for Mock {
     fn flight_height(&mut self, _: u64) -> f32 { self.flying.unwrap() }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
+    }
     fn ground_type(&mut self, _: u64) -> i64 {
         self.rest.terrain
     }

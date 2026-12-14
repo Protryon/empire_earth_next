@@ -252,10 +252,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
     pub(crate) fn abc(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
         self.h.uc(op, self.class, self.unit, a, b, c, &mut [0.0; 4])
     }
-    /// a statement with floats in and out
-    pub(crate) fn f(&mut self, op: i32, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, b, c, f)
-    }
     /// a statement answering one float (`f[0]`)
     pub(crate) fn float(&mut self, op: i32, a: u64, b: i64) -> f32 {
         let mut f = [0.0; 4];
