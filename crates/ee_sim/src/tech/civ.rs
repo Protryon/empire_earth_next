@@ -671,19 +671,20 @@ pub fn has_power(rules: &Rules, purchased: &[EeTechCivUpgrade], id: i32) -> bool
 
 // ------------------------------------------------------------------------------------------------ the public API
 
-/// `EECivilizationManager::Load` over the table's bytes ([`CivTables::load`]).
-pub fn ee_tech_civ_load(bytes: &[u8], powers_cost: i32) -> i32 {
-    with_tables_mut(|t| t.load(bytes, &rules(), powers_cost))
+/// The three independently loaded civilization databases.
+pub enum CivDatabase {
+    Categories { powers_cost: i32 },
+    Premade,
+    Powers,
 }
 
-/// `LoadPremadeCivilizations` over the table's bytes.
-pub fn ee_tech_civ_load_premade(bytes: &[u8]) -> i32 {
-    with_tables_mut(|t| t.load_premade(bytes))
-}
-
-/// `EECivPowersManager::Load` over the table's bytes.
-pub fn ee_tech_civ_load_powers(bytes: &[u8]) -> i32 {
-    with_tables_mut(|t| t.load_powers(bytes))
+/// The file read and the cost query finish before we mutate the loaded tables.
+pub fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
+    with_tables_mut(|tables| match source {
+        CivDatabase::Categories { powers_cost } => tables.load(bytes, &rules(), powers_cost),
+        CivDatabase::Premade => tables.load_premade(bytes),
+        CivDatabase::Powers => tables.load_powers(bytes),
+    })
 }
 
 /// `mCategoryCount`
@@ -707,9 +708,29 @@ pub fn ee_tech_civ_count_in_category(upgrade: EeTechCivUpgrade, list: &[EeTechCi
     list.iter().filter(|&&u| u >> LEVEL_BITS == upgrade >> LEVEL_BITS).count() as i32
 }
 
+/// The fields shared by upgrade simulation and pricing. Keep these values
+/// together when a host call must run after releasing the tables.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct UpgradeInfo {
+    pub unit_set: i32,
+    pub step: i32,
+    pub level: EeTechCivLevel,
+}
+
+impl CivTables {
+    pub(super) fn upgrade_info(&self, category: u32, index: u32) -> Option<UpgradeInfo> {
+        let row = self.category(category)?;
+        Some(UpgradeInfo { unit_set: row.mUnitSet, step: row.mCost, level: self.category_level(category, index)? })
+    }
+}
+
+pub(super) fn upgrade_info(category: u32, index: u32) -> Option<UpgradeInfo> {
+    with_tables(|t| t.upgrade_info(category, index))
+}
+
 /// `GetCategoryLevel`: false for an unknown category.
 pub fn ee_tech_civ_category_level(category: u32, index: u32, value: &mut f32, bonus: &mut f32) -> bool {
-    let Some(level) = with_tables(|t| t.category_level(category, index)) else {
+    let Some(UpgradeInfo { level, .. }) = upgrade_info(category, index) else {
         return false;
     };
     *value = level.mValue;
@@ -764,14 +785,10 @@ pub fn ee_tech_civ_matches_premade(
     matches
 }
 
-/// The number of premade civilizations (`GetNumCivilizations`).
-pub fn ee_tech_civ_civilization_count() -> u32 {
-    with_tables(|t| t.civilizations.len() as u32)
-}
-
-/// A copy of a premade civilization (sorted by index); None past them.
-pub fn ee_tech_civ_civilization(index: u32) -> Option<EeTechCivEntry> {
-    with_tables(|t| t.civilizations.get(index as usize).copied())
+/// A snapshot in index order, so callers can resolve strings and files after
+/// releasing the World borrow, even when the catalog is reloaded.
+pub fn premade_civilizations() -> Vec<EeTechCivEntry> {
+    with_tables(|t| t.civilizations.clone())
 }
 
 /// The number of eras (`mEraNameIDs`).

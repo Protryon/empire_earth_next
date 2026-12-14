@@ -16,24 +16,6 @@ use crate::world::unit_class_fields::{
     AiScriptHandle, EeUnitsUnitClassFields, EeUnitsUnitClassLinks, GraphicEffectHandle, EE_UNIT_CLASS_EFFECTS,
 };
 
-/// Takes the per-unit-type tech media info table out of [`World`](crate::World) so
-/// `EETechTree::BuildUnitClassInfo` can populate it without holding a `World` borrow across host callbacks.
-pub fn tech_class_info_take() -> std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo> {
-    crate::world::game_hooks::with_world_mut(|w| std::mem::take(&mut w.tech_class_info))
-}
-
-/// Stores the populated per-unit-type tech media info table back into [`World`](crate::World).
-pub fn tech_class_info_set(table: std::collections::BTreeMap<i32, crate::tech::nodes::UnitClassInfo>) {
-    crate::world::game_hooks::with_world_mut(|w| {
-        w.tech_class_info = table;
-    });
-}
-
-/// Clones the tech media info entry for `unit_type`, if present (`EETechTree::IsLatestEffect`).
-pub fn tech_class_info_get(unit_type: i32) -> Option<crate::tech::nodes::UnitClassInfo> {
-    crate::world::game_hooks::with_world(|w| w.tech_class_info.get(&unit_type).cloned())
-}
-
 /// Owned simulation unit class, stored in [`World`](crate::world::World)'s [`UnitClassTable`].
 ///
 /// The leading fields preserve the prefix offsets expected by transitional screen/UI code

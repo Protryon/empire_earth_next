@@ -145,11 +145,30 @@ fn load_skips_unindexed_categories_and_appends_the_powers() {
 }
 
 #[test]
+fn loaded_levels_preserve_unknown_outputs_and_incremental_prices() {
+    use super::civilization::{ee_tech_civ_can_afford, ee_tech_civ_can_afford_all};
+    let _fixture = CivFixture::empty();
+    load_standard();
+    let (mut value, mut bonus) = (-1.0, -2.0);
+    assert!(!ee_tech_civ_category_level(99, 1, &mut value, &mut bonus));
+    assert_eq!((value, bonus), (-1.0, -2.0));
+    assert!(ee_tech_civ_category_level(0, 2, &mut value, &mut bonus));
+    assert_eq!((value, bonus), (0.2, 3.0));
+    let items = [make_upgrade(0, 1), make_upgrade(0, 2)];
+    let mut quoted = 0;
+    assert!(!ee_tech_civ_can_afford(items[1], &items[..1], 302, true, Some(&mut quoted)));
+    assert_eq!(quoted, 303);
+    assert!(!ee_tech_civ_can_afford_all(&[], &items, 302, true));
+    assert!(ee_tech_civ_can_afford_all(&[], &items, 303, true));
+    assert!(ee_tech_civ_can_afford_all(&[], &items, 0, false));
+}
+
+#[test]
 fn load_of_a_short_count_is_its_error() {
     let _fixture = CivFixture::empty();
-    assert_eq!(with_tables_mut(|t| t.load(&[1, 0], &rules(), 0)), CIV_END_OF_FILE);
+    assert_eq!(load_database(CivDatabase::Categories { powers_cost: 0 }, &[1, 0]), CIV_END_OF_FILE);
     assert_eq!(with_tables(CivTables::category_count), 0);
-    assert_eq!(with_tables_mut(|t| t.load_powers(&[])), CIV_END_OF_FILE);
+    assert_eq!(load_database(CivDatabase::Powers, &[]), CIV_END_OF_FILE);
 }
 
 #[test]
@@ -202,8 +221,9 @@ fn premade_civilizations_sort_by_index_and_match_their_checksums() {
             ..Default::default()
         },
     ];
+    assert_eq!(load_database(CivDatabase::Premade, &bytes_of(&civs)), CIV_OK);
+    let snapshot = premade_civilizations();
     with_tables_mut(|t| {
-        assert_eq!(t.load_premade(&bytes_of(&civs)), CIV_OK);
         assert_eq!(t.civilizations.iter().map(|c| c.mIndex).collect::<Vec<_>>(), vec![1, 2, 3]);
         assert_eq!(t.eras, vec![500, 501]);
         assert_eq!(t.civilizations_of_type(501).iter().map(|c| c.mNameID).collect::<Vec<_>>(), vec![13, 11]);
@@ -215,10 +235,10 @@ fn premade_civilizations_sort_by_index_and_match_their_checksums() {
         assert_eq!(t.matches_premade(b"Rome", &characters, &upgrades), (true, 11));
         assert_eq!(t.matches_premade(b"Rome", &characters, &upgrades[..1]), (false, 11));
         assert_eq!(t.matches_premade(b"Nowhere", &characters, &upgrades), (false, 0));
-        // a load clears the old ones
-        assert_eq!(t.load_premade(&bytes_of::<EeTechCivEntry>(&[])), CIV_OK);
-        assert!(t.civilizations.is_empty() && t.eras.is_empty());
     });
+    assert_eq!(load_database(CivDatabase::Premade, &bytes_of::<EeTechCivEntry>(&[])), CIV_OK);
+    with_tables(|t| assert!(t.civilizations.is_empty() && t.eras.is_empty()));
+    assert_eq!(snapshot, [civs[1], civs[2], civs[0]]);
 }
 
 #[test]
@@ -260,6 +280,10 @@ fn powers_by_id() {
     });
     with_tables_mut(|t| t.powers[1].mID = 0);
     assert_eq!(with_tables(|t| t.power(0x27).copied()), None);
+    assert_eq!(ee_tech_civ_power_record(0x27).unwrap().mID, 0);
+    let mut w = World::new();
+    apply_power(&mut w, 1, 0x27);
+    assert!(w.log.is_empty());
 }
 
 // ------------------------------------------------------------------------------------------------ the simulation

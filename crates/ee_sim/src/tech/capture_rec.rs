@@ -258,7 +258,7 @@ fn find_key(t: &civ::CivTables, rules: &ee_data::rules::Rules, key: &[u8]) -> (b
     }
 }
 
-fn civ_manager_bytes() -> Bytes {
+fn civ_manager_bytes() -> (Bytes, Vec<EeTechCivEntry>) {
     civ::with_tables(|t| {
         let rules = civ::rules();
         let mut r = Bytes::default();
@@ -348,14 +348,15 @@ fn civ_manager_bytes() -> Bytes {
             r.u32(ok as u32);
             push_record(&mut r, &power);
         }
-        r
+        (r, civs.to_vec())
     })
 }
 
 /// CVMG's head (the manager's and the powers' data and queries); the caller appends the premade civilizations'
 /// files and commits it.
-pub fn capture_civ_manager() -> Vec<u8> {
-    civ_manager_bytes().0
+pub fn capture_civ_manager() -> (Vec<u8>, Vec<EeTechCivEntry>) {
+    let (head, entries) = civ_manager_bytes();
+    (head.0, entries)
 }
 
 #[cfg(test)]
@@ -444,11 +445,12 @@ mod tests {
         let _fixture = crate::tech::civ_tests::CivFixture::empty();
         let empty = || {
             civ::ee_tech_civ_category_count() == 0
-                && civ::ee_tech_civ_civilization_count() == 0
+                && civ::premade_civilizations().is_empty()
                 && civ::ee_tech_civ_era_count() == 0
         };
         assert!(empty());
-        let r = civ_manager_bytes();
+        let (r, entries) = civ_manager_bytes();
+        assert!(entries.is_empty());
         assert_eq!(words(&r.0[..4])[0] as u32, civ::ee_tech_civ_category_count());
         assert!(r.0.len() >= 4 + 0x51 * 20 + 4 + 0x23 * (4 + std::mem::size_of::<EeTechCivPower>()));
         assert_eq!(std::mem::size_of::<EeTechCivPower>(), 152);
@@ -457,7 +459,8 @@ mod tests {
         text(&mut b, b"ab\0cd");
         assert_eq!(b.0, [2, 0, 0, 0, b'a', b'b']);
         assert_eq!(civ::with_tables(|t| find_key(t, &civ::rules(), b"nokey")), (false, 0xdeadbeef));
-        let p = capture_civ_manager();
+        let (p, premade) = capture_civ_manager();
+        assert!(premade.is_empty());
         assert!(empty());
         assert_eq!(p, r.0);
     }

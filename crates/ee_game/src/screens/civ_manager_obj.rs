@@ -51,14 +51,13 @@ pub const EE_SCREENS_CIVM_LOAD_PREMADE: u32 = 1;
 /// `kErrorFailed` (1) when the file does not read.
 pub(crate) fn load<C: Cpp + ?Sized>(c: &mut C, file: usize, which: u32) -> i32 {
     let Some(bytes) = read_all(c, file) else { return 1 };
-    match which {
-        EE_SCREENS_CIVM_LOAD_TABLES => {
-            let cost = c.civm_powers_cost() as i32;
-            ee_sim::tech::civ::ee_tech_civ_load(&bytes, cost)
-        }
-        EE_SCREENS_CIVM_LOAD_PREMADE => ee_sim::tech::civ::ee_tech_civ_load_premade(&bytes),
-        _ => ee_sim::tech::civ::ee_tech_civ_load_powers(&bytes),
-    }
+    use ee_sim::tech::civ::CivDatabase;
+    let source = match which {
+        EE_SCREENS_CIVM_LOAD_TABLES => CivDatabase::Categories { powers_cost: c.civm_powers_cost() as i32 },
+        EE_SCREENS_CIVM_LOAD_PREMADE => CivDatabase::Premade,
+        _ => CivDatabase::Powers,
+    };
+    ee_sim::tech::civ::load_database(source, &bytes)
 }
 
 /// `ApplyUpgrade(upgrade, player)`: the capture's first half, the simulation's apply over [`Host`], the second.

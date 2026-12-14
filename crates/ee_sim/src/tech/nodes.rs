@@ -1518,10 +1518,30 @@ fn class_type<H: TechHost + ?Sized>(h: &mut H, class: i32) -> Option<i32> {
     (h.call(EE_TECH_HOST_CLASS_TYPE, &mut io) != 0).then_some(io.v[0])
 }
 
+/// Preserve event order while gathering changes outside the World borrow.
+enum ClassEffect {
+    Upgrade { unit_type: i32, technology: i32 },
+    Media { unit_type: i32, kind: usize, technology: i32 },
+}
+
+fn apply_class_effects(table: &mut UnitClassTable, effects: Vec<ClassEffect>) {
+    for effect in effects {
+        match effect {
+            ClassEffect::Upgrade { unit_type, technology } => {
+                table.entry(unit_type).or_default().technology = technology
+            }
+            ClassEffect::Media { unit_type, kind, technology } => {
+                table.entry(unit_type).or_default().techs[kind].push(technology);
+            }
+        }
+    }
+}
+
 /// `EETechTree::BuildUnitClassInfo` over gTechTree (the host's tree): for every epoch's nodes and the epoch, each
 /// effect of its researched event filed under its unit class's type (the model and sound kinds), and a kind-9
 /// effect's id under the type of the class its technology builds.
-pub fn build_unit_class_info<H: TechHost + ?Sized>(h: &mut H, table: &mut UnitClassTable) {
+fn class_effects<H: TechHost + ?Sized>(h: &mut H) -> Vec<ClassEffect> {
+    let mut changes = Vec::new();
     let count = h.epoch_count();
     for epoch in 0..count {
         let mut ids = Vec::new();
@@ -1545,32 +1565,28 @@ pub fn build_unit_class_info<H: TechHost + ?Sized>(h: &mut H, table: &mut UnitCl
                 if kind == KIND_UPGRADE {
                     let built = h.node(technology).map(|t| data(t).mUnitClass as i32);
                     if let Some(upgraded) = built.and_then(|c| class_type(h, c)) {
-                        table.entry(upgraded).or_default().technology = id;
+                        changes.push(ClassEffect::Upgrade { unit_type: upgraded, technology: id });
                     }
                 } else if let (Some(t), Some(k)) = (unit_type, MEDIA_KINDS.iter().position(|m| *m == kind)) {
-                    table.entry(t).or_default().techs[k].push(id);
+                    changes.push(ClassEffect::Media { unit_type: t, kind: k, technology: id });
                 }
             }
         }
     }
+    changes
 }
 
-/// `EETechTree::IsLatestEffect`: whether no later tech of the type's list for the kind is still used by the tree
-/// (one before its start epoch and not obsoleted in the editor). True for an id or a kind the table does not list.
-pub fn is_latest_effect<H: TechHost + ?Sized>(
-    h: &mut H,
-    t: Tree,
-    table: &UnitClassTable,
-    id: i32,
-    unit_type: i32,
-    kind: i32,
-) -> bool {
-    let Some(k) = MEDIA_KINDS.iter().position(|m| *m == kind) else { return true };
-    let Some(info) = table.get(&unit_type) else { return true };
-    let list = &info.techs[k];
-    let Some(at) = list.iter().position(|x| *x == id) else { return true };
-    let start = t.get().start;
-    for later in &list[at + 1..] {
+/// Later effects of the same media kind and unit type, after the first matching event.
+fn later_effects(table: &UnitClassTable, id: i32, unit_type: i32, kind: i32) -> Option<&[i32]> {
+    let k = MEDIA_KINDS.iter().position(|m| *m == kind)?;
+    let list = &table.get(&unit_type)?.techs[k];
+    let at = list.iter().position(|x| *x == id)?;
+    Some(&list[at + 1..])
+}
+
+/// A later effect takes precedence if it predates the start epoch and isn't obsoleted in the editor.
+fn is_latest_effect<H: TechHost + ?Sized>(h: &mut H, start: i32, later_ids: &[i32]) -> bool {
+    for later in later_ids {
         if let Some(n) = h.node(*later) {
             let f = rd(n);
             if (f.mEpoch as i32) < start && !f.mScenEditorObsoleted {
@@ -1822,9 +1838,8 @@ pub fn ee_tech_walk_tree(
         EeTechTreeOp::Save => return tree_save(h, t),
         EeTechTreeOp::ApplySavedState => tree_apply_saved_state(h, t, a != 0, b != 0),
         EeTechTreeOp::BuildUnitClassInfo => {
-            let mut table = crate::world::unit_class::tech_class_info_take();
-            build_unit_class_info(h, &mut table);
-            crate::world::unit_class::tech_class_info_set(table);
+            let changes = class_effects(h);
+            crate::world::game_hooks::with_world_mut(|world| apply_class_effects(&mut world.tech_class_info, changes));
         }
     }
     0
@@ -1839,13 +1854,15 @@ pub fn ee_tech_is_latest_effect(
     unit_type: i32,
     kind: i32,
 ) -> bool {
-    // the table is read under its lock only: the host's calls run without it
-    let list = crate::world::unit_class::tech_class_info_get(unit_type);
-    let mut table = UnitClassTable::new();
-    if let Some(info) = list {
-        table.insert(unit_type, info);
-    }
-    is_latest_effect(&mut FfiHost::new(ctx, f, Tree(t)), Tree(t), &table, id, unit_type, kind)
+    // Only retain the matching suffix across host lookups. Read the start epoch
+    // in the same borrow and leave unlisted effects independent of the tree.
+    let Some((start, later)) = crate::world::game_hooks::with_world(|world| {
+        let ids = later_effects(&world.tech_class_info, id, unit_type, kind)?;
+        Some((world.tech().tree_fields(t).mStartEpoch, ids.to_vec()))
+    }) else {
+        return true;
+    };
+    is_latest_effect(&mut FfiHost::new(ctx, f, Tree(t)), start, &later)
 }
 
 /// `EETechTreeNode::operator=` (0x5cfde2, `epoch` false) and `EETechTreeEpoch::operator=` (0x5ceb26, `epoch` true):

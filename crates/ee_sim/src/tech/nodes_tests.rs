@@ -513,7 +513,7 @@ fn the_media_table_files_effects_by_unit_type() {
     w.effects.insert(1000, vec![[6, 5, 0], [0x11, 5, 0], [9, 0, 2000], [6, 9, 0]]);
     w.effects.insert(1001, vec![[6, 5, 0]]);
     let mut table = UnitClassTable::new();
-    build_unit_class_info(&mut w, &mut table);
+    apply_class_effects(&mut table, class_effects(&mut w));
     assert_eq!(table[&50].techs[0], vec![1000, 1001]);
     assert_eq!(table[&50].techs[3], vec![1000]);
     assert_eq!(table[&60].technology, 1000);
@@ -521,11 +521,20 @@ fn the_media_table_files_effects_by_unit_type() {
     let t = w.t();
     w.with_tree_mut(|t| t.mStartEpoch = 1);
     // 1001 comes later and is used (its epoch 0 before the start): 1000's model is not the latest
-    assert!(!is_latest_effect(&mut w, t, &table, 1000, 50, 6));
-    assert!(is_latest_effect(&mut w, t, &table, 1001, 50, 6));
+    let latest = |w: &mut World, id, unit_type| {
+        later_effects(&table, id, unit_type, 6).is_none_or(|ids| is_latest_effect(w, t.get().start, ids))
+    };
+    assert!(!latest(&mut w, 1000, 50));
+    assert!(latest(&mut w, 1001, 50));
     w.rec(1001).f.mScenEditorObsoleted = true;
-    assert!(is_latest_effect(&mut w, t, &table, 1000, 50, 6));
-    assert!(is_latest_effect(&mut w, t, &table, 1000, 51, 6));
+    assert!(latest(&mut w, 1000, 50));
+    assert!(latest(&mut w, 1000, 51));
+    assert!(later_effects(&table, 1000, 50, 0).is_none());
+    // Rebuilding appends to existing media lists without clearing unrelated upgrades.
+    table.get_mut(&50).unwrap().technology = 999;
+    apply_class_effects(&mut table, class_effects(&mut w));
+    assert_eq!(table[&50].techs[0], [1000, 1001, 1000, 1001]);
+    assert_eq!(table[&50].technology, 999);
 }
 
 #[test]
