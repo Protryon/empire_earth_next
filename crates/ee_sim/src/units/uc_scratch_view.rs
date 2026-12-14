@@ -16,7 +16,6 @@ pub(crate) struct Scratch {
     pub(super) tags: Vec<crate::geom::graphic::Tag>,
 }
 
-
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
@@ -36,10 +35,6 @@ pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
             })
             .flatten();
             *out = snapshot.and_then(|s| crate::units::rec::with_graphic_fields(s.model, |g| s.input(g)));
-            0
-        }
-        UcTypedOp::SetPhysical { target, matrix, .. } => {
-            crate::units::host_fwd::set_unit_transform(target, *matrix);
             0
         }
         UcTypedOp::Ripple { class, matrix, .. } => {

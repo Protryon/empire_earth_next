@@ -100,12 +100,6 @@ pub enum UcTypedOp<'a> {
         unit: u64,
         out: &'a mut Option<crate::units::animate::EeUnitsAnimateIn>,
     },
-    SetPhysical {
-        class: u64,
-        unit: u64,
-        target: u64,
-        matrix: &'a [[f32; 4]; 4],
-    },
     Ripple {
         class: u64,
         unit: u64,
@@ -1350,15 +1344,6 @@ pub trait UcHost {
         match op {
             // Hosts without arena access supply individual fields instead.
             UcTypedOp::TickStart { .. } | UcTypedOp::AnimationInput { .. } => 0,
-            UcTypedOp::SetPhysical { class, unit, target, .. } => self.uc(
-                crate::units::uc_create::EE_UNITS_UC_SET_PHYSICAL_LOCATION,
-                class,
-                unit,
-                target,
-                0,
-                0,
-                &mut [0.; 4],
-            ),
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
             }

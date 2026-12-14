@@ -352,7 +352,7 @@ pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         h.edit_unit(unit, UnitEdit::Facing(quarter as u32));
         let yaw = FACING_YAWS[quarter as usize];
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical { class, unit, target: unit, matrix: &t.m });
+        h.edit_unit(unit, UnitEdit::Transform(t.m));
     } else if unit_type == UNIT_TYPE_NAVY_YARD {
         let facing = h.navy_yard_facing(unit);
         h.edit_unit(unit, UnitEdit::Facing(facing as u32));
@@ -361,7 +361,7 @@ pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         h.read_transform(unit, &mut t.m);
         let yaw = h.space_dock_yaw(unit);
         t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical { class, unit, target: unit, matrix: &t.m });
+        h.edit_unit(unit, UnitEdit::Transform(t.m));
     }
 }
 
