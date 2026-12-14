@@ -106,7 +106,7 @@ fn replace_unit_swaps_the_cargo_and_the_part() {
         .answer(Trace::Peer(Query::Container), new, 0, 40)
         .answer(Trace::Read(Query::PreviousPart), 0, 0, old as i64);
     replace_unit(&mut h, U, old, new);
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_CARGO_DEREFERENCE_AT), 0, 1));
+    assert!(h.asked(Trace::CargoDereferenceAt, 0, 1));
     assert!(h.asked(Trace::Link(Link::CargoAt(0)), new, 1));
     assert!(h.asked(Trace::Dereference, 40, 0));
     assert_eq!(h.count(Trace::ReferenceUnit), 1);
@@ -118,9 +118,9 @@ fn replace_unit_swaps_the_cargo_and_the_part() {
 fn replace_units_skips_empty_swaps_and_stops_if_a_goal_changes() {
     let mut h = Mock::default()
         .answer(Trace::GoalQueueCount, 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_QUEUE_GOAL_COUNT), 0, 0, 1)
-        .answer(Trace::Other(EE_UNITS_CU_QUEUE_GOAL_AT), 0, 0, 42)
-        .sequence(Trace::Other(EE_UNITS_CU_GOAL_CHANGED), 42, 0, &[0, 1]);
+        .answer(Trace::QueueGoalCount, 0, 0, 1)
+        .answer(Trace::QueueGoalAt, 0, 0, 42)
+        .sequence(Trace::GoalChanged, 42, 0, &[0, 1]);
     replace_units(&mut h, U, &[]);
     assert!(h.log.is_empty());
     let pairs = [(0, 10), (u64::MAX, 20), (30, 40)];
@@ -291,7 +291,7 @@ fn a_move_refreshes_the_contacts_and_the_swim_animation() {
         .answer(Trace::Other(EE_UNITS_CU_HAS_SWIM_ANIMATION), 0, 0, 1)
         .answer(Trace::Read(Query::Animation), 0, 0, ANIMATION_WALK);
     move_to_location(&mut h, U, 3.5, 0.0, true);
-    assert!(h.asked(Trace::Other(EE_UNITS_CU_MOVE_TO_UPDATE), 1, 3));
+    assert!(h.asked(Trace::MoveToUpdate, 1, 3));
     assert_eq!(h.contacts_taken, [U]);
     assert!(h.asked(Trace::SetAnimationState, 0, ANIMATION_SWIM));
 }

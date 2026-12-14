@@ -7,7 +7,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::*;
-use crate::units::cu_cargo::EE_UNITS_CU_UNIT_START_ACTION;
+
 use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 
 // ---- the statements (from 300)
@@ -59,9 +59,6 @@ pub const EE_UNITS_CU_REMOVE_CLOAK_EFFECT: i32 = 371;
 pub const EE_UNITS_CU_RANDOM_POINT_AHEAD: i32 = 375;
 /// `SetGoal(EEUGRust::NewLocation(GE2DPoint(f[0], f[1]), true, true, false, 0.0f, false, false), 0, 0)`
 pub const EE_UNITS_CU_FLEE_GOAL: i32 = 376;
-
-/// `mGoalQueues[0].mGoals.size()`
-pub const EE_UNITS_CU_FIRST_QUEUE_LEN: i32 = 381;
 
 const GOAL_CAST_CALAMITY: i64 = 11;
 const ACTION_IDLE: i64 = 5000;
@@ -264,7 +261,7 @@ pub fn set_gathered_resource<H: CuHost + ?Sized>(h: &mut H, unit: u64, resource:
         {
             let waiting = s(h, EE_UNITS_CU_WAITING_GATHERER, unit) as u64;
             if waiting != 0 {
-                sab(h, EE_UNITS_CU_UNIT_START_ACTION, unit, waiting, ACTION_MOVE_TO_RESOURCE);
+                h.unit_start_action(waiting, ACTION_MOVE_TO_RESOURCE);
                 h.unit_action_changed(unit, waiting);
             }
         }
@@ -376,7 +373,7 @@ pub fn clear_goal_queue<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64) {
     let index = index as u32;
     if index == 0 {
         let mut i: i64 = 0;
-        while i < s(h, EE_UNITS_CU_FIRST_QUEUE_LEN, unit) {
+        while i < h.first_queue_len(unit) {
             h.abandon_goal(unit, i);
             i += 1;
         }

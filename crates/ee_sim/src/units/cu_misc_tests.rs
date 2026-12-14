@@ -46,7 +46,7 @@ impl CuHost for Mock {
     }
 
     fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, _c: i64, f: &mut [f32; 4]) -> i64 {
-        assert_eq!(unit, 1);
+        assert_eq!(unit, op.subject(1));
         self.log.push((op, a, b));
         if op == Trace::Other(EE_UNITS_CU_RANDOM_POINT_AHEAD) {
             f[0] = 3.0;
@@ -184,7 +184,7 @@ fn a_released_resource_calls_its_waiting_gatherer() {
         .answer(Trace::Read(Query::HasCommand), 0, 1)
         .answer(Trace::Other(EE_UNITS_CU_WAITING_GATHERER), 0, 8);
     set_gathered_resource(&mut h, 1, 7);
-    assert!(h.log.contains(&(Trace::Other(crate::units::cu_cargo::EE_UNITS_CU_UNIT_START_ACTION), 8, 8008)));
+    assert!(h.log.contains(&(Trace::UnitStartAction, 8, 8008)));
     assert!(h.log.contains(&(Trace::Dereference, 9, 0)));
     assert_eq!(h.ops().last(), Some(&Trace::Other(EE_UNITS_CU_ADD_RESOURCE_USER)));
 }
@@ -215,11 +215,8 @@ fn halt_flee_link_and_clear() {
     link_part(&mut h, 1, 6);
     assert_eq!(h.count(Trace::Dereference), 2);
     assert!(h.log.contains(&(Trace::Link(Link::PreviousPart), 6, 0)));
-    let mut h = Mock::default().sequence(Trace::Other(EE_UNITS_CU_FIRST_QUEUE_LEN), 0, &[2, 2, 2]).answer(
-        Trace::Read(Query::HasClass),
-        0,
-        1,
-    );
+    let mut h =
+        Mock::default().sequence(Trace::FirstQueueLen, 0, &[2, 2, 2]).answer(Trace::Read(Query::HasClass), 0, 1);
     clear_goal_queue(&mut h, 1, 0);
     assert_eq!(h.count(Trace::AbandonGoal), 2);
     assert_eq!(h.ops().last(), Some(&Trace::RefreshActiveGoal));

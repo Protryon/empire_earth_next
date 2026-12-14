@@ -11,8 +11,7 @@ use crate::units::cu_records::{Change, Link, Query};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 // ---- the statements (`op`; the answer). `a` is another object, `b`, `c` values, `f` floats.
-/// `MoveToLocation(f[0], f[1], b != 0)`
-pub const EE_UNITS_CU_T_MOVE_TO_LOCATION: i32 = 12000;
+
 /// `mPhysicalModel.SetLocationXY(f[0], f[1])`
 pub const EE_UNITS_CU_T_PM_SET_XY: i32 = 12001;
 /// `mPhysicalModel.SetLocationXYZ(GE3DPoint(f[0], f[1], f[2]))`
@@ -35,7 +34,7 @@ fn allocate(heap: bool) -> u64 {
 }
 
 fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
-    h.cu(EE_UNITS_CU_T_MOVE_TO_LOCATION, unit, 0, i64::from(update_tiles), 0, &mut [x, y, 0.0, 0.0]);
+    h.move_to_location(unit, update_tiles, [x, y]);
 }
 
 /// `SetLocationXY(x, y, update tiles)`: the unit moved, then its model's 2D location.
@@ -304,7 +303,7 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [2.5, 3.5, 0.0]),
+                (Trace::MoveToLocation, 1, 0, 1, 0, [2.5, 3.5, 0.0]),
                 (Trace::Other(EE_UNITS_CU_T_PM_SET_XY), 1, 0, 0, 0, [2.5, 3.5, 0.0])
             ]
         );
@@ -313,7 +312,7 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 0, 0, [4.0, 5.0, 0.0]),
+                (Trace::MoveToLocation, 1, 0, 0, 0, [4.0, 5.0, 0.0]),
                 (Trace::Other(EE_UNITS_CU_T_PM_SET_XYZ), 1, 0, 0, 0, [4.0, 5.0, 6.0])
             ]
         );
@@ -325,7 +324,7 @@ mod tests {
         assert_eq!(
             r.log,
             [
-                (Trace::Other(EE_UNITS_CU_T_MOVE_TO_LOCATION), 1, 0, 1, 0, [7.0, 8.0, 0.0]),
+                (Trace::MoveToLocation, 1, 0, 1, 0, [7.0, 8.0, 0.0]),
                 (Trace::TPmSetLocation, 1, std::ptr::from_ref(&matrix) as usize as u64, 0, 0, [0.0; 3])
             ]
         );
