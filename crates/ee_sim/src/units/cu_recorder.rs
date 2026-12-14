@@ -402,8 +402,8 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn transport_domains(&mut self, unit: u64) -> i64 {
         self.record(Trace::TransportDomains, unit, 0, 0, 0, &mut [0.0; 4])
     }
-    fn transport_unload_range(&mut self, unit: u64) -> i64 {
-        self.record(Trace::TransportUnloadRange, unit, 0, 0, 0, &mut [0.0; 4])
+    fn transport_unload_range(&mut self, unit: u64) -> f32 {
+        f32::from_bits(self.record(Trace::TransportUnloadRange, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
     }
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
         let (reach, before) = result;
@@ -453,9 +453,9 @@ impl<H: CuHost + ?Sized> UnitServices for H {
     fn get_position(&mut self, unit: u64, position: &mut [f32; 4]) {
         self.record(Trace::GetPosition, unit, 0, 0, 0, position);
     }
-    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> i64 {
+    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> f32 {
         let (x, y) = tile;
-        self.record(Trace::DistanceSquaredToTile, unit, 0, x, y, &mut [0.0; 4])
+        f32::from_bits(self.record(Trace::DistanceSquaredToTile, unit, 0, x, y, &mut [0.0; 4]) as u32)
     }
     fn unit_container_dereference(&mut self, other: u64) {
         self.record(Trace::UnitContainerDereference, 0, other, 0, 0, &mut [0.0; 4]);
@@ -883,8 +883,11 @@ impl<H: CuHost + ?Sized> UnitActions for H {
     fn fanaticism_cost(&mut self, unit: u64) -> f32 {
         f32::from_bits(self.record(Trace::FanaticismCost, unit, 0, 0, 0, &mut [0.0; 4]) as u32)
     }
-    fn reload_range(&mut self, unit: u64, endpoint: i64) -> i64 {
-        self.record(Trace::ReloadRange, unit, 0, endpoint, 0, &mut [0.0; 4])
+    fn reload_range(&mut self, unit: u64) -> (f32, f32) {
+        (
+            f32::from_bits(self.record(Trace::ReloadRange, unit, 0, 0, 0, &mut [0.0; 4]) as u32),
+            f32::from_bits(self.record(Trace::ReloadRange, unit, 0, 1, 0, &mut [0.0; 4]) as u32),
+        )
     }
     fn unload_failed_text(&mut self, unit: u64) -> i64 {
         self.record(Trace::UnloadFailedText, unit, 0, 0, 0, &mut [0.0; 4])

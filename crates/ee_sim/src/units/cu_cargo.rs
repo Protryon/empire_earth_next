@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query};
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
@@ -42,10 +42,6 @@ pub struct Placement {
 pub trait CuCargoHost: CuHost {
     /// `ee_units_uu_find_placement(&origin, p.unit, 0, p.x, p.y, p.size, p.rings, ..., m, 0)`
     fn find_placement(&mut self, p: &Placement, m: &mut [[f32; 4]; 4]) -> bool;
-}
-
-fn float(bits: i64) -> f32 {
-    f32::from_bits(bits as u32)
 }
 
 /// A `long` member's value as the C++ holds it.
@@ -446,7 +442,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
             if !h.is_air_base(unit) {
                 // a copy of the location at cruise altitude (units round 14: was EECuSetTransformationAtZ)
                 let mut t = *location;
-                t[2][3] += float(h.read_peer(unit, cargo, Query::Class(ClassField::CruiseAltitude)));
+                t[2][3] += h.read_peer(unit, cargo, FloatField::CruiseAltitude);
                 h.set_unit_transformation(unit, cargo, &t);
             }
         }
@@ -507,8 +503,8 @@ fn transport_class<H: CuHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 
 /// The rings of an unload search: the transport class's unload range, else the stats' range (`UMFloatToLong`).
 fn unload_rings<H: CuHost + ?Sized>(h: &mut H, unit: u64, transport: bool) -> i32 {
-    let range = if transport { h.transport_unload_range(unit) } else { h.read_record(unit, Query::Range) };
-    ee_base::math::um::lrintf(float(range))
+    let range = if transport { h.transport_unload_range(unit) } else { h.read_record(unit, FloatField::Range) };
+    ee_base::math::um::lrintf(range)
 }
 
 /// `UnloadCargoAtTile(x, y, corners)`: every cargo unit that fits near the tile unloaded (from the back; a

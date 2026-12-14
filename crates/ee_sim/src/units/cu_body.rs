@@ -4,7 +4,7 @@
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
@@ -155,7 +155,7 @@ pub trait UnitServices {
     fn flies_over(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     fn class_is_aircraft(&mut self, unit: u64, selected: Option<std::num::NonZeroU64>) -> bool;
     fn transport_domains(&mut self, unit: u64) -> i64;
-    fn transport_unload_range(&mut self, unit: u64) -> i64;
+    fn transport_unload_range(&mut self, unit: u64) -> f32;
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64));
     fn capture_can_reach(&mut self, unit: u64, target: u64, result: bool);
     fn capture_bordering(&mut self, unit: u64, target: u64, result: bool);
@@ -171,7 +171,7 @@ pub trait UnitServices {
     fn part_set_away(&mut self, part: u64);
     fn in_reach_of(&mut self, unit: u64, other: u64) -> bool;
     fn get_position(&mut self, unit: u64, position: &mut [f32; 4]);
-    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> i64;
+    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> f32;
     fn unit_container_dereference(&mut self, other: u64);
     fn holder_release(&mut self, unit: u64);
     fn unit_init(&mut self, unit: u64, identity: (u64, i64));
@@ -313,7 +313,7 @@ pub trait UnitActions {
     fn behavior_table(&mut self, unit: u64, behavior: i64) -> i64;
     fn continent_by_id(&mut self, unit: u64, continent: i64) -> i64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
-    fn reload_range(&mut self, unit: u64, endpoint: i64) -> i64;
+    fn reload_range(&mut self, unit: u64) -> (f32, f32);
     fn unload_failed_text(&mut self, unit: u64) -> i64;
     fn capture_ignore(&mut self, unit: u64, target: u64);
     fn continent_non_space(&mut self, unit: u64) -> i64;
@@ -527,26 +527,26 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
         c: i64,
         f: &mut [f32; 4],
     ) -> i64;
-    #[cfg(not(test))]
-    fn read_record(&mut self, unit: u64, query: Query) -> i64 {
-        query.live(unit)
+    fn read_record<Q: RecordQuery>(&mut self, unit: u64, query: Q) -> Q::Value {
+        #[cfg(not(test))]
+        {
+            query.live(unit)
+        }
+        #[cfg(test)]
+        {
+            query.recorded(None, |key, a, b| self.record(key, unit, a, b, 0, &mut [0.0; 4]))
+        }
     }
-    #[cfg(test)]
-    fn read_record(&mut self, unit: u64, query: Query) -> i64 {
-        let (key, a, b) = query.trace(None);
-        self.record(key, unit, a, b, 0, &mut [0.0; 4])
+    fn read_peer<Q: RecordQuery>(&mut self, _unit: u64, peer: u64, query: Q) -> Q::Value {
+        #[cfg(not(test))]
+        {
+            query.live(peer)
+        }
+        #[cfg(test)]
+        {
+            query.recorded(Some(peer), |key, a, b| self.record(key, _unit, a, b, 0, &mut [0.0; 4]))
+        }
     }
-
-    #[cfg(not(test))]
-    fn read_peer(&mut self, _unit: u64, peer: u64, query: Query) -> i64 {
-        query.live(peer)
-    }
-    #[cfg(test)]
-    fn read_peer(&mut self, unit: u64, peer: u64, query: Query) -> i64 {
-        let (key, a, b) = query.trace(Some(peer));
-        self.record(key, unit, a, b, 0, &mut [0.0; 4])
-    }
-
     #[cfg(not(test))]
     fn write_record(&mut self, unit: u64, change: Change) -> i64 {
         change.commit(unit)
@@ -733,10 +733,6 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions + crate::units::te
             &mut [0.0; 4],
         ) != 0
     }
-}
-
-fn float(bits: i64) -> f32 {
-    f32::from_bits(bits as u32)
 }
 
 #[cfg(test)]
@@ -1248,7 +1244,7 @@ pub fn pay_insurance<H: CuHost + ?Sized>(h: &mut H, unit: u64, fraction: f32) {
 /// fliers, the air category with itself, the same sea and space domains, no planet spaceship in space) become
 /// mutual contacts.
 pub fn find_contacts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let size = float(h.read_record(unit, Query::Class(ClassField::InnerSphere)));
+    let size = h.read_record(unit, FloatField::InnerSphere);
     let mut radius = size;
     let flies = h.flies_over(unit, None);
     let air = h.read_record(unit, Query::SelectedClass(0, ClassField::AirCategory)) != 0;

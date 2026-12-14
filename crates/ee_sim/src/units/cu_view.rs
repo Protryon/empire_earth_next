@@ -2,6 +2,7 @@
 
 use crate::units::atc;
 use crate::units::cu_records::Query;
+use crate::units::cu_records::RecordQuery;
 
 use crate::units::goals;
 use crate::units::rec;
@@ -346,10 +347,9 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         };
         let pt = ee_base::math::types::Ge3DPoint { x: tx as f32 + 0.5, y: ty as f32 + 0.5, z: height };
         let dist = ee_base::math::types::GeTransformation { m }.distance_to_point(pt);
-        let max = f32::from_bits(crate::units::host_fwd::world_float(
+        let max = crate::units::host_fwd::world_float(
             ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32,
-            false,
-        ) as u32);
+        );
         i64::from(dist > max)
     }
     fn random(&mut self, low: f32, high: f32) -> f32 {

@@ -146,7 +146,7 @@ fn turrets_offsets_and_heights() {
     // half built: half the scaled top
     let mut h = Mock::default()
         .float(Trace::EffectTop, [0.0, 0.0, 4.0, 0.0])
-        .answer(Trace::Read(Query::Scale), 0, i64::from(1.5f32.to_bits()))
+        .answer(Trace::ReadFloat(FloatField::Scale), 0, i64::from(1.5f32.to_bits()))
         .answer(Trace::Read(Query::HitPoints), 0, 5)
         .answer(Trace::Read(Query::MaxHitPoints), 0, 10);
     assert_eq!(effect_height(&mut h, 1, true), 3.0);
@@ -186,7 +186,7 @@ fn facing_a_target() {
     assert!(!h.ops().contains(&Trace::TopPointOf));
     // a modelled target: its top point scaled in x and y
     let mut h = Mock::default().answer(Trace::TopPointOf, 9, 1).float(Trace::TopPointOf, [1.0, 2.0, 3.0, 0.0]).answer(
-        Trace::Peer(Query::ComplexScale),
+        Trace::PeerFloat(FloatField::ComplexScale),
         9,
         i64::from(2.0f32.to_bits()),
     );

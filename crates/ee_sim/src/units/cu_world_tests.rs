@@ -93,7 +93,7 @@ fn a_ground_attack_covering_the_unit_keeps_its_attacker() {
         .answer(Trace::GroundGoalOf, 20, 0, 22)
         .answer(Trace::LocationX, 0, 0, bits(3.0))
         .answer(Trace::LocationY, 0, 0, bits(4.0))
-        .answer(Trace::Peer(Query::AreaEffect), 20, 0, bits(5.0));
+        .answer(Trace::PeerFloat(FloatField::AreaEffect), 20, 0, bits(5.0));
     assert_eq!(condition_target(&mut h, U), 20);
 }
 
@@ -188,14 +188,14 @@ fn a_closed_gate_lets_only_friends_and_trojans_pass() {
 
 #[test]
 fn the_reach_of_a_ranged_unit_is_its_range_on_its_continent() {
-    let mut h = Mock::default().answer(Trace::Read(Query::Range), 0, 0, bits(3.0)).answer(
+    let mut h = Mock::default().answer(Trace::ReadFloat(FloatField::Range), 0, 0, bits(3.0)).answer(
         Trace::DistanceSquaredToTile,
         0,
         4,
         bits(9.0),
     );
     assert!(can_reach_tile(&mut h, U, 4, 4));
-    let mut h = Mock::default().answer(Trace::Read(Query::Range), 0, 0, bits(3.0)).answer(
+    let mut h = Mock::default().answer(Trace::ReadFloat(FloatField::Range), 0, 0, bits(3.0)).answer(
         Trace::DistanceSquaredToTile,
         0,
         4,
@@ -289,15 +289,15 @@ fn a_move_refreshes_the_contacts_and_the_swim_animation() {
 #[test]
 fn growth_scales_the_model_and_keeps_a_minimum_radius() {
     let mut h = Mock::default()
-        .answer(Trace::Read(Query::Scale), 0, 0, bits(2.0))
-        .answer(Trace::Read(Query::Class(ClassField::InnerSphere)), 0, 0, bits(0.5))
-        .answer(Trace::Read(Query::Growth), 0, 0, bits(0.05))
-        .answer(Trace::Read(Query::Radius), 0, 0, bits(0.025));
+        .answer(Trace::ReadFloat(FloatField::Scale), 0, 0, bits(2.0))
+        .answer(Trace::ReadFloat(FloatField::InnerSphere), 0, 0, bits(0.5))
+        .answer(Trace::ReadFloat(FloatField::Growth), 0, 0, bits(0.05))
+        .answer(Trace::ReadFloat(FloatField::Radius), 0, 0, bits(0.025));
     set_growth(&mut h, U, 0.05);
     assert!(h.asked(Trace::SetModelScale, 0, bits(2.0 * 0.05)));
     assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.5 * 0.05)));
     assert!(h.asked(Trace::SetCollisionRadius, 0, bits(0.05)));
-    let mut h = Mock::default().answer(Trace::Read(Query::Growth), 0, 0, bits(1.0));
+    let mut h = Mock::default().answer(Trace::ReadFloat(FloatField::Growth), 0, 0, bits(1.0));
     set_growth(&mut h, U, 1.0);
     assert_eq!(h.count(Trace::SetGrowth), 0);
 }

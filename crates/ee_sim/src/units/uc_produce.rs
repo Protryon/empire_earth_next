@@ -318,6 +318,7 @@ pub(crate) mod game {
             self.apply_transform(unit, adjusted);
         }
         fn container_of(&mut self, unit: u64) -> u64 {
+            use crate::units::cu_records::RecordQuery;
             crate::units::cu_records::Query::Container.live(unit) as u64
         }
         fn flies_over(&mut self, class: u64) -> bool {

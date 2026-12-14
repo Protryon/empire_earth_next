@@ -583,7 +583,7 @@ pub mod game {
             crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0., |u| u.height()))
         }
         fn elevation_value(&mut self, row: i64) -> f32 {
-            f32::from_bits(crate::units::host_fwd::world_float(row as u32, false) as u32)
+            crate::units::host_fwd::world_float(row as u32)
         }
         fn ground_bonus(&mut self, unit: u64) -> f32 {
             crate::units::rec::with_read(|t| {

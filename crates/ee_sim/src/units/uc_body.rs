@@ -762,10 +762,7 @@ pub trait UcHost {
     fn stray_distance(&mut self) -> f32 {
         #[cfg(not(test))]
         {
-            f32::from_bits(crate::units::host_fwd::world_float(
-                crate::units::uc_create::WORLD_TILE_STRAY_DISTANCE as u32,
-                false,
-            ) as u32)
+            crate::units::host_fwd::world_float(crate::units::uc_create::WORLD_TILE_STRAY_DISTANCE as u32)
         }
         #[cfg(test)]
         {
@@ -876,6 +873,7 @@ pub trait UcHost {
     fn death_origin(&mut self, unit: u64) -> u64 {
         #[cfg(not(test))]
         {
+            use crate::units::cu_records::RecordQuery;
             let container = crate::units::cu_records::Query::Container.live(unit) as u64;
             if container == 0 {
                 unit

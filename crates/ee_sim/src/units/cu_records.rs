@@ -35,16 +35,13 @@ pub enum ClassField {
     ShootsHigh,
     BlocksTile,
     IsMelee,
-    InnerSphere,
     Family,
     Pitches,
     Rolls,
     Weight,
-    CruiseAltitude,
     Handle,
     Technology,
     AiKind,
-    Scale,
     AirCategory,
 }
 impl ClassField {
@@ -70,16 +67,13 @@ impl ClassField {
             Self::ShootsHigh => i64::from(cls.fields.mShootsHigh),
             Self::BlocksTile => i64::from(cls.fields.mBlocksTile),
             Self::IsMelee => i64::from(cls.fields.mIsMelee),
-            Self::InnerSphere => i64::from(cls.fields.mInnerCollisionSphere.to_bits()),
             Self::Family => i64::from(cls.fields.mFamily),
             Self::Pitches => i64::from(cls.fields.mPitchesWithTerrain),
             Self::Rolls => i64::from(cls.fields.mRollsWithTerrain),
             Self::Weight => i64::from(cls.fields.mWeight),
-            Self::CruiseAltitude => i64::from(cls.fields.mCruiseAltitude.to_bits()),
             Self::Handle => cls.as_handle() as i64,
             Self::Technology => i64::from(cls.fields.mTechnology),
             Self::AiKind => i64::from(cls.fields.mAIKind),
-            Self::Scale => i64::from(cls.fields.mScale.to_bits()),
             Self::AirCategory => i64::from(matches!(
                 cls.fields.mCategory,
                 CU_VIEW_CATEGORY_SUBMERGED_NAVAL | CU_VIEW_CATEGORY_SEA_ANIMAL
@@ -97,7 +91,6 @@ pub enum Query {
     PlayerAt(u16),
     ComplexCommand,
     ComplexLocation(usize),
-    ComplexScale,
     ProjectileClass,
     BuildQueueIndex(u64),
     Class(ClassField),
@@ -171,8 +164,6 @@ pub enum Query {
     HasClass,
     Locked,
     Collidable,
-    Growth,
-    Radius,
     Deletable,
     HeldCount,
     TargetCount,
@@ -191,13 +182,8 @@ pub enum Query {
     HeldByUnit(usize),
     ContactMissing(u64),
     FindHeld(u64),
-    Range,
-    Scale,
     FiresOverWalls,
-    Attack,
-    MaxVelocity,
     MaxHitPoints,
-    AreaEffect,
 }
 
 // The enemies table is directional and indexed by the target's saved ID.
@@ -209,12 +195,85 @@ fn stance(from: Option<&Player>, to: Option<&Player>) -> i64 {
     }
 }
 
-impl Query {
+/// Read exactly one record under the World borrow. Numeric fields retain their
+/// native representation until the out-of-sync checksum or mock recorder.
+pub trait RecordQuery: Copy {
+    type Value;
+    fn resolve(self, world: &World, unit: u64) -> Self::Value;
     #[cfg(not(test))]
-    pub(super) fn live(self, unit: u64) -> i64 {
-        crate::world::game_hooks::with_world(|world| self.get(world, unit))
+    fn live(self, unit: u64) -> Self::Value {
+        crate::world::game_hooks::with_world(|world| self.resolve(world, unit))
+    }
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> Self::Value;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub enum FloatField {
+    Scale,
+    ClassScale(u64),
+    InnerSphere,
+    CruiseAltitude,
+    ComplexScale,
+    Growth,
+    Radius,
+    Range,
+    Attack,
+    MaxVelocity,
+    AreaEffect,
+}
+
+impl RecordQuery for FloatField {
+    type Value = f32;
+    fn resolve(self, world: &World, unit: u64) -> f32 {
+        if let Self::ClassScale(class) = self {
+            if class != 0 {
+                return world.unit_classes().by_handle(class).map_or(0.0, |c| c.fields.mScale);
+            }
+        }
+        let Some(u) = rec::unit_in(world, unit) else { return 0.0 };
+        let class = || world.class(u.unit.mUnitClass?);
+        let stats = || world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| &s.fields);
+        match self {
+            Self::Scale => stats().map_or(0.0, |s| s.mScale),
+            Self::ClassScale(_) => class().map_or(0.0, |c| c.fields.mScale),
+            Self::InnerSphere => class().map_or(0.0, |c| c.fields.mInnerCollisionSphere),
+            Self::CruiseAltitude => class().map_or(0.0, |c| c.fields.mCruiseAltitude),
+            Self::ComplexScale => {
+                u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map_or(0.0, |c| c.physical_model.scale)
+            }
+            Self::Growth => u.complex.mGrowth,
+            Self::Radius => u.complex.mCollisionRadius,
+            Self::Range => stats().map_or(0.0, |s| s.mRange),
+            Self::Attack => stats().map_or(0.0, |s| s.mAttack),
+            Self::MaxVelocity => stats().map_or(0.0, |s| s.mMaxVelocity),
+            Self::AreaEffect => stats().map_or(0.0, |s| s.mAreaEffect),
+        }
     }
 
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> f32 {
+        let (field, key) = match self {
+            Self::ClassScale(class) => (Self::ClassScale(0), class),
+            _ => (self, peer.unwrap_or(0)),
+        };
+        let trace = if peer.is_some() { Trace::PeerFloat(field) } else { Trace::ReadFloat(field) };
+        f32::from_bits(read(trace, key, 0) as u32)
+    }
+}
+
+impl RecordQuery for Query {
+    type Value = i64;
+    #[cfg(test)]
+    fn recorded(self, peer: Option<u64>, read: impl FnOnce(Trace, u64, i64) -> i64) -> i64 {
+        let (key, a, b) = self.trace(peer);
+        read(key, a, b)
+    }
+    fn resolve(self, world: &World, unit: u64) -> i64 {
+        self.get(world, unit)
+    }
+}
+impl Query {
     pub(super) fn get(self, world: &World, handle: u64) -> i64 {
         // Explicit handles and table slots do not require a live source unit.
         let source = || rec::unit_in(world, handle);
@@ -313,7 +372,6 @@ impl Query {
             Self::ComplexLocation(axis) => {
                 complex().map_or(0, |x| i64::from(x.physical_model.location.m[axis.min(2)][3].to_bits()))
             }
-            Self::ComplexScale => complex().map_or(0, |x| i64::from(x.physical_model.scale.to_bits())),
             Self::ProjectileClass => x
                 .unit
                 .mUnitClass
@@ -423,8 +481,6 @@ impl Query {
             Self::HasClass => i64::from(x.unit.mUnitClass.is_some()),
             Self::Locked => i64::from(cx.mIsLocked),
             Self::Collidable => i64::from(cx.mIsCollidable != 0),
-            Self::Growth => i64::from(cx.mGrowth.to_bits()),
-            Self::Radius => i64::from(cx.mCollisionRadius.to_bits()),
             Self::Deletable => i64::from(cx.mIsDeletable),
             Self::HeldCount => cx.mHeldUnits.len() as i64,
             Self::TargetCount => cx.mCitizenBuildQueue.len() as i64,
@@ -450,13 +506,8 @@ impl Query {
                 let target = rec::unit_id_in(world, other);
                 cx.mHeldUnits.iter().position(|&held| held == target).map_or(-1, |i| i as i64)
             }
-            Self::Range => stats().map_or(0, |s| i64::from(s.mRange.to_bits())),
-            Self::Scale => stats().map_or(0, |s| i64::from(s.mScale.to_bits())),
             Self::FiresOverWalls => stats().map_or(0, |s| i64::from(s.mCanFireOverWalls)),
-            Self::Attack => stats().map_or(0, |s| i64::from(s.mAttack.to_bits())),
-            Self::MaxVelocity => stats().map_or(0, |s| i64::from(s.mMaxVelocity.to_bits())),
             Self::MaxHitPoints => stats().map_or(0, |s| i64::from(s.mMaxHitPoints)),
-            Self::AreaEffect => stats().map_or(0, |s| i64::from(s.mAreaEffect.to_bits())),
         }
     }
 }
@@ -1046,6 +1097,8 @@ mod recording {
         BuildTimeScale,
         UpgradeAreaTemplate,
         Read(Query),
+        ReadFloat(FloatField),
+        PeerFloat(FloatField),
         Peer(Query),
         Link(Link),
         PeerLink(Link),
@@ -1424,10 +1477,10 @@ mod tests {
         let mut record = Box::new(Unit::new(false));
         record.unit.mComplexUnit = Some(id);
         let (_, unit) = world.units_mut().insert(record, false);
-        assert_eq!(Query::ComplexScale.get(&world, unit), i64::from((-0.0f32).to_bits()));
+        assert_eq!(FloatField::ComplexScale.resolve(&world, unit).to_bits(), (-0.0f32).to_bits());
         assert_eq!(Query::ComplexLocation(2).get(&world, unit), i64::from((-22.5f32).to_bits()));
         world.units_mut().remove(id);
-        assert_eq!(Query::ComplexScale.get(&world, unit), 0);
+        assert_eq!(FloatField::ComplexScale.resolve(&world, unit), 0.0);
         assert_eq!(Query::ComplexLocation(2).get(&world, unit), 0);
         assert_eq!(Query::BuildQueueIndex(unit).get(&world, 0), -1);
         assert_eq!(Query::PlayerAt(u16::MAX).get(&world, unit), 0);
@@ -1460,14 +1513,14 @@ mod tests {
         record.unit.mStats = crate::ids::StatsHandle::from_raw(stats as usize);
         record.complex.mVelocity = 8.0;
         let (id, unit) = world.units_mut().insert(record, true);
-        assert_eq!(Query::Range.get(&world, unit), i64::from(9.25f32.to_bits()));
+        assert_eq!(FloatField::Range.resolve(&world, unit), 9.25);
         Change::Stop.apply(&mut world, unit);
         let cx = &world.units().get(id).unwrap().complex;
         assert_eq!((cx.mVelocity, cx.mF21C), (0.0, 3.5));
         world.remove_upgrade(stats);
         Change::Stop.apply(&mut world, unit);
         assert_eq!(world.units().get(id).unwrap().complex.mF21C, 0.0);
-        assert_eq!(Query::Range.get(&world, unit), 0);
+        assert_eq!(FloatField::Range.resolve(&world, unit), 0.0);
     }
 
     #[test]

@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::cu_body::*;
-use crate::units::cu_records::{Change, ClassField, Field, Query};
+use crate::units::cu_records::{Change, ClassField, Field, FloatField, Query};
 use crate::units::unit_bulk::{EeUnitsComplexCopyIn, EeUnitsComplexResetIn};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsOrbital, EeUnitsWheel};
 
@@ -357,8 +357,8 @@ pub fn init<H: CuHost + ?Sized>(
         t[1][3] += offset;
     }
     s.h.pm_set_location(unit, &t);
-    let scale = s.h.read_record(s.unit, Query::SelectedClass(class, ClassField::Scale));
-    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(f32::from_bits(scale as u32)));
+    let scale = s.h.read_record(s.unit, FloatField::ClassScale(class));
+    s.h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelScale(scale));
     let properties = s.h.initial_properties(unit, class);
     s.h.update_life(unit, LifeUpdate::Initialize(properties));
     for i in 0..4 {
@@ -462,9 +462,9 @@ pub fn step_aside<H: CuHost + ?Sized>(
     let s = &mut S { h, unit };
     let command = if s.h.read_record(s.unit, Query::HasCommand) != 0 { s.h.command_type(s.unit) } else { 0 };
     let unarmed = s.h.read_record(s.unit, Query::Class(ClassField::Family)) == FAMILY_ANIMAL
-        && f32::from_bits(s.h.read_record(s.unit, Query::Attack) as u32) == 0.0;
+        && s.h.read_record(s.unit, FloatField::Attack) == 0.0;
     if !((command == ACTION_IDLE || command == ACTION_WAIT_FOR_OPEN_POSITION || command == ACTION_GATHER_RESOURCE)
-        && f32::from_bits(s.h.read_record(s.unit, Query::MaxVelocity) as u32) > 0.0
+        && s.h.read_record(s.unit, FloatField::MaxVelocity) > 0.0
         && player != 0
         && (s.h.read_record(s.unit, Query::Friend(player)) != 0 || unarmed || force))
     {

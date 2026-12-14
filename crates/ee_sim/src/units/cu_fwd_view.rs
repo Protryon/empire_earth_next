@@ -6,6 +6,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::units::cu_records::RecordQuery;
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
@@ -285,8 +286,8 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
     fn transport_domains(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mDomains)).unwrap_or(0)
     }
-    fn transport_unload_range(&mut self, unit: u64) -> i64 {
-        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnloadRange.to_bits())).unwrap_or(0)
+    fn transport_unload_range(&mut self, unit: u64) -> f32 {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnloadRange).unwrap_or(0.0)
     }
     fn capture_in_reach(&mut self, unit: u64, target: u64, result: (bool, i64)) {
         let (reach, before) = result;
@@ -384,11 +385,10 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         let l = location(unit);
         position[..3].copy_from_slice(&l);
     }
-    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> i64 {
+    fn distance_squared_to_tile(&mut self, unit: u64, tile: (i64, i64)) -> f32 {
         let (x, y) = tile;
         let m = with_unit(unit, |u| u.physical_model.location.m).unwrap_or([[0.0; 4]; 4]);
-        let d = crate::units::u12a_small::game::cu_distance_squared_to_tile(&m, x as i32, y as i32);
-        i64::from(d.to_bits())
+        crate::units::u12a_small::game::cu_distance_squared_to_tile(&m, x as i32, y as i32)
     }
     fn unit_container_dereference(&mut self, other: u64) {
         let link = crate::units::cu_records::Query::Container.live(other) as u64;

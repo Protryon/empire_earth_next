@@ -461,9 +461,8 @@ pub(crate) fn world_long(row: u32) -> i64 {
 fn world_long2(row: u32) -> i64 {
     ee_data::tables::ee_data_world_entry(row).mLongValue2 as u32 as i64
 }
-pub(crate) fn world_float(row: u32, second: bool) -> i64 {
-    let e = ee_data::tables::ee_data_world_entry(row);
-    i64::from(if second { e.mFloatValue2 } else { e.mFloatValue }.to_bits())
+pub(crate) fn world_float(row: u32) -> f32 {
+    ee_data::tables::ee_data_world_entry(row).mFloatValue
 }
 use ee_data::world_constants::EEWorldConstant as W;
 
@@ -1065,8 +1064,9 @@ impl crate::units::cu_body::UnitActions for crate::units::cu_body::game::Game {
     fn fanaticism_cost(&mut self, _unit: u64) -> f32 {
         ee_data::tables::ee_data_world_entry(W::kWorldFanaticism as u32).mFloatValue
     }
-    fn reload_range(&mut self, _unit: u64, endpoint: i64) -> i64 {
-        world_float(W::kWorldReloadTimeRandomRange as u32, endpoint != 0)
+    fn reload_range(&mut self, _unit: u64) -> (f32, f32) {
+        let row = ee_data::tables::ee_data_world_entry(W::kWorldReloadTimeRandomRange as u32);
+        (row.mFloatValue, row.mFloatValue2)
     }
     fn unload_failed_text(&mut self, unit: u64) -> i64 {
         i64::from(crate::units::cls_dispatch::unload_failed_text(crate::units::cu_fwd_view::transport_class(unit)))
