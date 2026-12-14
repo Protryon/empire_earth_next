@@ -63,13 +63,6 @@ pub(crate) fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-/// The host a body's statements go to: the class host's, or a kind's (whose own statements are tried first).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum Kind {
-    Class,
-    Kinds,
-}
-
 /// A statement's objects over one world read: the class, its unit and the object `a`.
 pub(crate) struct Ctx<'t> {
     pub(crate) t: &'t WorldRead,
@@ -119,7 +112,6 @@ pub(crate) fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc_view(
     scratch: &mut super::uc_scratch_view::Scratch,
-    kind: Kind,
     op: i32,
     class: u64,
     unit: u64,
@@ -128,17 +120,9 @@ pub(crate) fn uc_view(
     c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
-    if let Some(v) = shots(scratch.capture, op, class, unit, b) {
-        return Some(v);
-    }
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
-        if kind != Kind::Class {
-            if let Some(v) = crate::units::uc_kind_view::kind_view(scratch, kind, &x, op, b, c, f) {
-                return Some(v);
-            }
-        }
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, f) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, &x, op, b, f) {
             return Some(v);
         }
         if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {
@@ -146,38 +130,6 @@ pub(crate) fn uc_view(
         }
         base(&x, op, b, c, f)
     })
-}
-
-/// The shots' ActionChanged, Update and trigger tests of `class` on `unit` (`b` the event): their Rust bodies (units
-/// round 21: were the class host's cases, EECombatShotStep and EECombatCondition).
-fn shots(scope: crate::combat::cg_query::CaptureScope, op: i32, class: u64, unit: u64, b: i64) -> Option<i64> {
-    use crate::combat::cg_query::*;
-    use crate::combat::goals::{EE_COMBAT_GOAL_MISSILE, EE_COMBAT_GOAL_PROJECTILE, EE_COMBAT_GOAL_TORPEDO};
-    use crate::combat::shots::{
-        shot_step_of, EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SHOT_TORPEDO,
-    };
-    use crate::units::uck_kinds::*;
-    let step = |kind: i32, update: bool, func: u32| {
-        shot_step_of(scope, kind, update, func, class, unit);
-        Some(0)
-    };
-    let condition = |kind: i32| {
-        let target = crate::combat::cg_query::cgq_shot_target(unit);
-        Some(i64::from(crate::combat::cg_goal::ee_units_cg_condition(kind, unit, b as u32, target, 0, class)))
-    };
-    match op {
-        EE_UNITS_UCK_MISSILE_ACTION_CHANGED => step(EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION),
-        EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED => {
-            step(EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION)
-        }
-        EE_UNITS_UCK_TORPEDO_UPDATE => step(EE_COMBAT_SHOT_TORPEDO, true, EE_COMBAT_SO_TORPEDO_UPDATE),
-        EE_UNITS_UCK_MISSILE_UPDATE => step(EE_COMBAT_SHOT_MISSILE, true, EE_COMBAT_SO_MISSILE_UPDATE),
-        EE_UNITS_UCK_PROJECTILE_UPDATE => step(EE_COMBAT_SHOT_PROJECTILE, true, EE_COMBAT_SO_PROJECTILE_UPDATE),
-        EE_UNITS_UCK_TORPEDO_CONDITION => condition(EE_COMBAT_GOAL_TORPEDO),
-        EE_UNITS_UCK_MISSILE_CONDITION => condition(EE_COMBAT_GOAL_MISSILE),
-        EE_UNITS_UCK_PROJECTILE_CONDITION => condition(EE_COMBAT_GOAL_PROJECTILE),
-        _ => None,
-    }
 }
 
 /// The class host's own statements.
@@ -192,8 +144,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
         // Resolve the source and its linked records together. NEXT_PART alone
         // treats a null argument as a request for the receiver's successor.
-        EE_UNITS_UC_HEAL_EFFECT
-        | EE_UNITS_UC_YAW_VELOCITY
+        EE_UNITS_UC_YAW_VELOCITY
         | EE_UNITS_UC_CARGO_AT
         | EE_UNITS_UC_R_HIGH_GROUND_BONUS
         | EE_UNITS_UC_COMPUTER_PLAYER
@@ -209,8 +160,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_CAN_FLY
         | EE_UNITS_UC_IS_PATH_MARKER => {
             let source = match op {
-                EE_UNITS_UC_HEAL_EFFECT
-                | EE_UNITS_UC_YAW_VELOCITY
+                EE_UNITS_UC_YAW_VELOCITY
                 | EE_UNITS_UC_CARGO_AT
                 | EE_UNITS_UC_R_HIGH_GROUND_BONUS
                 | EE_UNITS_UC_COMPUTER_PLAYER
@@ -239,7 +189,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         w.units().handle_of_opt(u.complex.mCargo.get(b as usize).copied().flatten()) as i64
                     }
                     EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
-                    EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
                     EE_UNITS_UC_R_CATEGORY_OF => ulong(class()?.fields.mCategory),
                     EE_UNITS_UC_R_LAUNCHER_CATEGORY => ulong(w.class(u.complex.mLauncherClass?)?.fields.mCategory),
                     EE_UNITS_UC_R_TILE_HEIGHT_OF => {
@@ -259,7 +208,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 })
             })??
         }
-        EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         // ProduceUnit's (a a class or a unit)
         // round 9's bodies'
         EE_UNITS_UC_R_LINE_OF_SIGHT => {
@@ -290,9 +238,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_R_TERRAIN_OF | EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
-        // UpdateAnimal's
-        // RefreshSound's
-        EE_UNITS_UC_HAS_SOUND => i64::from(u()?.complex_fields().mSound.is_some()),
         // CreateDeathUnit's
         EE_UNITS_UC_DEATH_SPAWN_CLASS => {
             crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathSpawnClass) as i64
@@ -311,7 +256,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
             f[0] = cls()?.unit_class().fields.mMaxAngularVelocity;
             0
         }
-        EE_UNITS_UC_SOUND_INSTANCE => crate::ids::SoundInstanceHandle::opt_raw(u()?.complex_fields().mSound) as i64,
         EE_UNITS_UC_TURRET_RATE => {
             f[0] = u()?.stats()?.upgrade().fields.mTurretMaxAngularVelocity;
             0

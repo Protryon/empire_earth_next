@@ -1,6 +1,5 @@
 //! Live player town slots and construction staging for saved towns.
 use crate::cp::town::EeTownFields;
-use crate::units::player_lists::ListOp;
 use crate::units::save_prim::{FilePrims, Primitive, SaveIo};
 use crate::units::town_save::{SavedTown, TownHost};
 
@@ -19,8 +18,8 @@ pub trait TownSplitHost {
     fn delete(&mut self, town: u64);
     fn register_area(&mut self, town: u64);
     fn file(&mut self) -> impl FilePrims + SaveIo;
-    /// one operation on the player's towns (`mTowns`: player_lists.rs)
-    fn towns(&mut self, player: u64, op: ListOp) -> u64;
+    fn read_towns<R>(&self, player: u64, read: impl FnOnce(&[u64]) -> R) -> R;
+    fn edit_towns(&mut self, player: u64, edit: impl FnOnce(&mut Vec<u64>));
 }
 
 /// Created towns stay private until every saved area has been restored.
@@ -49,7 +48,7 @@ impl<H: TownSplitHost> TownSplit<H> {
 
     fn handle(&mut self, player: u32, index: usize) -> u64 {
         let p = self.h.player(player);
-        self.h.towns(p, ListOp::At(index))
+        self.h.read_towns(p, |towns| towns.get(index).copied().unwrap_or(0))
     }
 }
 impl<H: TownSplitHost> SaveIo for TownSplit<H> {
@@ -80,7 +79,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
         if p == 0 {
             return Vec::new();
         }
-        (0..self.h.towns(p, ListOp::Len) as usize).filter(|&i| self.h.towns(p, ListOp::At(i)) != 0).collect()
+        self.h.read_towns(p, |towns| towns.iter().enumerate().filter_map(|(i, &t)| (t != 0).then_some(i)).collect())
     }
     fn snapshot(&mut self, player: u32, index: usize) -> SavedTown {
         let town = self.handle(player, index);
@@ -130,7 +129,7 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
         let p = self.h.player(player);
         for t in self.made.drain(..) {
             self.h.register_area(t);
-            self.h.towns(p, ListOp::Add(t));
+            self.h.edit_towns(p, |towns| towns.push(t));
         }
     }
     fn restore(&mut self, player: u32, index: usize, saved: &SavedTown) {
@@ -142,11 +141,9 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
     }
     fn reorder(&mut self, player: u32, order: &[usize]) {
         let p = self.h.player(player);
-        let by_id: Vec<_> = order.iter().map(|&i| self.h.towns(p, ListOp::At(i))).collect();
-        self.h.towns(p, ListOp::Clear(false));
-        for t in by_id {
-            self.h.towns(p, ListOp::Add(t));
-        }
+        self.h.edit_towns(p, |towns| {
+            *towns = order.iter().map(|&i| towns.get(i).copied().unwrap_or(0)).collect();
+        });
     }
     fn debug(&mut self, text: &str) {
         self.h.debug(text);
@@ -218,8 +215,13 @@ pub mod game {
         fn file(&mut self) -> impl FilePrims + SaveIo {
             crate::units::player_save::SaveCtx(self.file)
         }
-        fn towns(&mut self, player: u64, op: ListOp) -> u64 {
-            crate::units::player_lists::player_op(player, crate::units::player_lists::EE_UNITS_LISTS_TOWNS, op)
+        fn read_towns<R>(&self, player: u64, read: impl FnOnce(&[u64]) -> R) -> R {
+            use crate::units::player_lists::{with_player_lists, PlayerList};
+            with_player_lists(player, |l| read(&l[PlayerList::Towns])).expect("live town owner")
+        }
+        fn edit_towns(&mut self, player: u64, edit: impl FnOnce(&mut Vec<u64>)) {
+            use crate::units::player_lists::{with_lists_mut, PlayerList};
+            with_lists_mut(player, |l| edit(&mut l[PlayerList::Towns]))
         }
     }
 

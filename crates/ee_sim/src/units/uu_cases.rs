@@ -197,7 +197,6 @@ enum Edit {
     Height(f32),
     MaxHp(i32),
     ClearResource,
-    ClearGarrison,
 }
 
 fn edit_field(edit: Edit, a: u64) -> i64 {
@@ -205,15 +204,19 @@ fn edit_field(edit: Edit, a: u64) -> i64 {
     0
 }
 
+#[cfg(not(test))]
+pub(super) fn clear_garrison(unit: u64) {
+    use crate::units::cu_records::{Change, Field};
+    Change::Field(Field::ClearGarrison).commit(unit);
+}
+
 impl Edit {
     fn body(op: i32, c: i64) -> Option<Self> {
         use crate::units::uu_body::{
-            EE_UNITS_UB_CLEAR_COLLISION_COUNT, EE_UNITS_UB_CLEAR_COLLISION_STATE, EE_UNITS_UB_CLEAR_GARRISON,
-            EE_UNITS_UB_CLEAR_PRODUCTION_TIME, EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_PAID_FOR,
-            EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS,
+            EE_UNITS_UB_CLEAR_COLLISION_COUNT, EE_UNITS_UB_CLEAR_COLLISION_STATE, EE_UNITS_UB_CLEAR_PRODUCTION_TIME,
+            EE_UNITS_UB_SET_HEIGHT, EE_UNITS_UB_SET_PAID_FOR, EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS,
         };
         Some(match op {
-            EE_UNITS_UB_CLEAR_GARRISON => Edit::ClearGarrison,
             EE_UNITS_UB_CLEAR_PRODUCTION_TIME => Edit::ClearProduction,
             EE_UNITS_UB_SET_PAID_FOR => Edit::Paid,
             EE_UNITS_UB_CLEAR_COLLISION_COUNT => Edit::ClearCount,
@@ -247,7 +250,6 @@ impl Edit {
             Self::ClearCount => u.complex.mCollisionResolutionCount = 0.0,
             Self::ClearState => u.complex.mCollisionState = 0,
             Self::Height(value) => u.complex.mHeight = value,
-            Self::ClearGarrison => crate::units::u12a_small::clear_garrison(&mut u.complex),
             Self::ClearResource => u.unit.mResourceAmount = 0,
             Self::Chain(_) | Self::MaxHp(_) | Self::SightEnabled(_) => unreachable!(),
         }
@@ -341,14 +343,8 @@ pub(crate) fn spot(which: i32, unit: u64) -> Option<i32> {
 /// cbindgen:ignore
 #[cfg(not(test))]
 pub(crate) mod calls {
-    use std::os::raw::c_void;
 
-    use crate::units::cu_small::game::ee_units_cu_small;
     use crate::units::dm_body;
-
-    fn p(handle: u64) -> *mut c_void {
-        std::ptr::with_exposed_provenance_mut(handle as usize)
-    }
 
     fn ptr_mut<T>(addr: u64) -> *mut T {
         std::ptr::with_exposed_provenance_mut(addr as usize)
@@ -356,7 +352,6 @@ pub(crate) mod calls {
 
     /// Unit-body queries.
     pub(crate) fn ub(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
-        use crate::units::cu_small::{EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_CU_S_DO_IGNORE_TARGET};
         use crate::units::uu_body::{
             EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
             EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_UNSUITED_GOALS,
@@ -365,7 +360,7 @@ pub(crate) mod calls {
         };
         Some(match op {
             EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES => {
-                ee_units_cu_small(EE_UNITS_CU_S_DO_CLEAR_ALL_GOAL_QUEUES, p(a), std::ptr::null_mut(), 0);
+                crate::units::cu_small::clear_all_goal_queues(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
             EE_UNITS_UB_CLEAR_BUILD_TARGETS => {
@@ -406,7 +401,7 @@ pub(crate) mod calls {
                 0
             }
             EE_UNITS_UB_IGNORE_TARGET => {
-                ee_units_cu_small(EE_UNITS_CU_S_DO_IGNORE_TARGET, p(a), p(b), 0);
+                crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), a, b);
                 0
             }
             EE_UNITS_UB_OUTERMOST_CARRIER => {
@@ -557,7 +552,8 @@ mod tests {
         Edit::body(EE_UNITS_UB_SET_UPGRADE_MAX_HIT_POINTS, 60).unwrap().apply_in(&mut w, stats);
         Edit::body(EE_UNITS_UB_SET_HEIGHT, i64::from((-3.25_f32).to_bits())).unwrap().apply_in(&mut w, a);
         Edit::Paid.apply_in(&mut w, b);
-        Edit::body(crate::units::uu_body::EE_UNITS_UB_CLEAR_GARRISON, 0).unwrap().apply_in(&mut w, b);
+        use crate::units::cu_records::{Change, Field as UnitField};
+        Change::Field(UnitField::ClearGarrison).apply(&mut w, b);
         let garrison = &w.units().get(second).unwrap().complex;
         assert_eq!((garrison.mGarrisonCount, garrison.mGarrisonPopulation), (0, 0));
         assert_eq!(Field::ModelAt(-1).read_in(&w, a), 0);

@@ -13,7 +13,7 @@ use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::ee_units_goal_point;
-use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
+use crate::units::host_fwd::{graphic_effect, world_float};
 use crate::units::rec::with_unit;
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
@@ -32,20 +32,6 @@ fn ptr_mut<T>(addr: u64) -> *mut T {
 
 fn p(h: u64) -> *mut c_void {
     ptr_mut(h)
-}
-
-/// `goal->mKind` (0 for none)
-fn kind(goal: u64) -> u8 {
-    crate::units::goal_obj::goal_kind_at(goal as usize)
-}
-
-/// `EERustGoalCast(goal, kind)`: the goal when it is of `kind`, else 0
-fn cast(goal: u64, k: K) -> u64 {
-    if kind(goal) == k as u8 {
-        goal
-    } else {
-        0
-    }
 }
 
 /// `goal->Call(op, a, b)` (no answer block)
@@ -211,7 +197,6 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
 /// Resolve a class statement, delegating only requests for game resources and presentation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    let state = || crate::units::cls_host::current_goal(unit);
     let other = a;
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
@@ -228,24 +213,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         return Some(0);
     }
     Some(match op {
-        EE_UNITS_UC_IN_VIEW => {
-            // Query at the sound refresh point, after its tick filters. Never
-            // hold the unit arena while taking camera or model reader locks.
-            use crate::geom::visibility::{frame_visible, volumes_visible};
-            let (location, scale, model, frame, built) = with_unit(unit, |u| {
-                let m = &u.physical_model;
-                (m.location, m.scale, m.model, m.frame, m.built_volumes)
-            })
-            .expect("live sound unit");
-            let shared = crate::world::game_hooks::shared();
-            let (viewport, ortho) = shared.camera.projection();
-            i64::from(match built {
-                Some(volumes) => volumes_visible(&location, scale, &volumes, &viewport, ortho),
-                None => model
-                    .and_then(|id| shared.models.info(id))
-                    .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
-            })
-        }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
         EE_UNITS_UC_R_IS_SEEN => {
@@ -266,50 +233,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = audio::volume(a);
             0
         }
-        EE_UNITS_UC_SOUND_NONE | EE_UNITS_UC_SOUND_SAMPLE | EE_UNITS_UC_SET_SOUND_PARAMETERS => {
-            let node = with_unit(unit, |u| u.complex.mSound)
-                .flatten()
-                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
-            match op {
-                EE_UNITS_UC_SOUND_NONE => i64::from(node.is_none_or(|n| n.instance() == u32::MAX)),
-                EE_UNITS_UC_SOUND_SAMPLE => i64::from(node.map_or(u32::MAX, |n| n.sample())),
-                _ => {
-                    if let Some(n) = node {
-                        n.parameters([f[0], f[1], f[2]]);
-                    }
-                    0
-                }
-            }
-        }
-        EE_UNITS_UC_STOP_SOUND | EE_UNITS_UC_IS_LOOPING => {
-            let node = crate::ids::SoundInstanceHandle::from_u64(a)
-                .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id));
-            if let Some(node) = node {
-                let looping = node.looping();
-                if op == EE_UNITS_UC_IS_LOOPING {
-                    return Some(i64::from(looping));
-                }
-                node.stop(!looping);
-            }
-            0
-        }
-        EE_UNITS_UC_PLAY_REFERENCED => audio::referenced(a, [f[0], f[1], f[2]]) as i64,
-        EE_UNITS_UC_NODE_DEREFERENCE => {
-            if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
-                crate::world::game_hooks::shared().sounds.release(id);
-            }
-            0
-        }
         EE_UNITS_UC_R_CONTINENT_IS_LAND => i64::from(
             crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0)
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8,
         ),
-        EE_UNITS_UC_SOUND_PARAMETERS => {
-            let [v, pan, pitch, _] = f;
-            let mut outs = crate::units::uc_rest::SoundOuts { volume: v, pan, pitch };
-            crate::units::uck_dispatch::game::sound_params([class, unit, a], &mut outs);
-            0
-        }
         EE_UNITS_UC_LAUNCH_PROJECTILE => {
             i64::from(crate::units::uck_dispatch::game::launch_projectile(a, b as u64, [f[0], f[1], f[2]]))
         }
@@ -327,7 +254,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
-        EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
         EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
@@ -382,11 +308,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
         EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
         EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as i32 as i32, c as i32 as i32)),
-        crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
-            let target = crate::units::upd_entry::UpdateTarget::of(unit);
-            crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
-            0
-        }
         EE_UNITS_UC_ATTACK_FRAME_SET => {
             let (special, firing_high, over_walls, unit_type) =
                 crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
@@ -402,20 +323,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i32 as i64
         }
         // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
-        EE_UNITS_UC_MODEL_SOUND1
-        | EE_UNITS_UC_MODEL_SOUND2
-        | EE_UNITS_UC_MODEL_SOUNDS1_AT
-        | EE_UNITS_UC_MODEL_SOUNDS2_AT => {
-            let m = unit_model_state(unit);
-            let second = matches!(op, EE_UNITS_UC_MODEL_SOUND2 | EE_UNITS_UC_MODEL_SOUNDS2_AT);
-            let index = if matches!(op, EE_UNITS_UC_MODEL_SOUNDS1_AT | EE_UNITS_UC_MODEL_SOUNDS2_AT) {
-                b as usize
-            } else {
-                m.animation
-            };
-            crate::world::game_hooks::shared().graphics.part(m.handle, index, crate::geom::graphic::Tags::Count).sounds
-                [usize::from(second)] as i64
-        }
         EE_UNITS_UC_MODEL_TAGS => {
             let m = crate::units::host_fwd::unit_model(unit);
             let tags = crate::world::game_hooks::shared().graphics.part(
@@ -487,9 +394,9 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_HANDLE_ACTION_CHANGED => {
-            use crate::units::{actions::EE_UNITS_ACTION_BASE, upd_entry::ee_units_class_action_changed};
+            use crate::units::actions::ActionSequence;
             let target = crate::units::upd_entry::UpdateTarget::of(unit);
-            ee_units_class_action_changed(EE_UNITS_ACTION_BASE, class, target);
+            target.action_changed(class, ActionSequence::Base);
             0
         }
         EE_COMBAT_SHOT_REFRESH_SOUND => {

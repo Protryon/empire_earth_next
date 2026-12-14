@@ -119,19 +119,19 @@ impl Diplomacy for super::player::EeUnitsPlayerRefs {
         super::player_events::show(self.resolve(player), show);
     }
     fn ally(&mut self, player: i64, other: i64, add: bool) {
-        use super::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
+        use super::player_lists::{player_op, ListOp, PlayerList};
         let a = self.resolve(player);
         let b = self.resolve(other);
-        player_op(a, EE_UNITS_LISTS_ALLIES, if add { ListOp::Add(b) } else { ListOp::Remove(b) });
+        player_op(a, PlayerList::Allies, if add { ListOp::Add(b) } else { ListOp::Remove(b) });
     }
     fn set_sharer(&mut self, other: i64, add: bool) {
-        use super::player_lists::{player_op, ListOp, EE_UNITS_LISTS_SIGHT_SHARERS as SHARERS};
+        use super::player_lists::{player_op, ListOp, PlayerList};
         let me = self.resolve(0);
         let other = self.resolve(other);
         if add {
-            player_op(me, SHARERS, ListOp::Add(other));
-        } else if player_op(me, SHARERS, ListOp::Has(other)) != 0 {
-            player_op(me, SHARERS, ListOp::Remove(other));
+            player_op(me, PlayerList::SightSharers, ListOp::Add(other));
+        } else if player_op(me, PlayerList::SightSharers, ListOp::Has(other)) != 0 {
+            player_op(me, PlayerList::SightSharers, ListOp::Remove(other));
         }
     }
     fn reset_wonders(&mut self, other: i64) {

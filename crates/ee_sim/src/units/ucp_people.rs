@@ -728,14 +728,11 @@ pub mod game {
                     owner.and_then(|x| x.tech_tree()).is_some_and(|tree| tree.current_epoch() >= TECH_EPOCH_COPPER),
                 );
                 i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
-                i.shielded = i32::from(
-                    crate::units::u12a_small::game::call(
-                        crate::units::u12a_small::EE_UNITS_CU_T_DO_HAS_EFFECT,
-                        [target, 0],
-                        [4, 0],
-                        [0.; 3],
-                    ) != 0,
-                );
+                i.shielded = i32::from(crate::units::u12a_small::has_effect(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    target,
+                    4,
+                ));
             });
             i
         }

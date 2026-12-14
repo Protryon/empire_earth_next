@@ -83,9 +83,13 @@ impl TownSplitHost for &mut World {
     fn file(&mut self) -> impl FilePrims + SaveIo {
         NoFile
     }
-    fn towns(&mut self, p: u64, op: ListOp) -> u64 {
+    fn read_towns<R>(&self, p: u64, read: impl FnOnce(&[u64]) -> R) -> R {
         assert_eq!(p, 0x100);
-        crate::units::player_lists::apply_vec(&mut self.towns, crate::units::player_lists::EE_UNITS_LISTS_TOWNS, op)
+        read(&self.towns)
+    }
+    fn edit_towns(&mut self, p: u64, edit: impl FnOnce(&mut Vec<u64>)) {
+        assert_eq!(p, 0x100);
+        edit(&mut self.towns)
     }
 }
 

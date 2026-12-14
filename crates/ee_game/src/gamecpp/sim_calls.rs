@@ -1,15 +1,8 @@
-//! The game core's direct calls of other crates' C exports whose Rust modules are not visible from here (ee_sim's
-//! `game` submodules), and the one-line bodies that were Empire Earth.cpp's host cases (game core round 27: the
-//! cases went, the Rust callers call these).
+//! Direct game calls into simulation services and unit lifecycle operations.
 
 use std::ffi::c_void;
 
 use super::P;
-
-/// cbindgen:ignore
-mod sys {
-    pub(crate) use ee_sim::units::u12a_small::game::ee_units_cu_tiny;
-}
 
 pub fn cu_set_pool_size(chunk_size: u32, max_chunks: u32) {
     super::records::with_units_mut(|units| units.set_pool_size(chunk_size, max_chunks));
@@ -31,11 +24,12 @@ pub fn release_unit_classes() {
     ee_sim::units::uc_rest::game::release_classes();
 }
 
-/// `ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_SCALED_MODEL, complex, model, ...)`
 pub fn cu_set_scaled_model(complex: P, model: P) {
-    use ee_sim::units::u12a_small::EE_UNITS_CU_T_DO_SET_SCALED_MODEL as OP;
-    // SAFETY: a live complex unit and model
-    sys::ee_units_cu_tiny(OP, complex as *mut c_void, model as *const c_void, 0, 0, 0.0, 0.0, 0.0);
+    ee_sim::units::u12a_small::set_scaled_model(
+        &mut ee_sim::units::cu_body::game::Game::default(),
+        complex as u64,
+        model as u64,
+    );
 }
 
 /// `Fn23CEE2(complex, own, opacity)` (the unit's translucency)

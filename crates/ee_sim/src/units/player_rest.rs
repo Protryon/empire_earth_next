@@ -6,10 +6,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use crate::units::player_lists::{
-    ListOp, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_SOUND_CLASSES,
-    EE_UNITS_LISTS_TOWNS, EE_UNITS_LISTS_WONDERS,
-};
+use crate::units::player_lists::{ListOp, PlayerList};
 use crate::units::player_save::EeUnitsPlayerSaved;
 
 /// IDS_MSG_GAME, IDS_PLAYER_HAS_BEEN_DEFEATED, IDS_PLAYER_IS_VICTORIOUS (ee/EEStringIDs.h)
@@ -87,20 +84,20 @@ pub trait RestHost {
     fn upgrade_count(&mut self, player: u64) -> usize;
     fn upgrade_at(&mut self, player: u64, index: usize) -> u64;
     /// the player's lists (player_lists.rs): one operation
-    fn list_op(&mut self, p: u64, list: u32, op: ListOp) -> u64;
+    fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64;
     /// the player's list `list`'s entries
-    fn list_all(&mut self, p: u64, list: u32) -> Vec<u64> {
+    fn list_all(&mut self, p: u64, list: PlayerList) -> Vec<u64> {
         (0..self.list_len(p, list)).map(|i| self.list_at(p, list, i)).collect()
     }
     /// the player's `mTowns`, `mHerds`, `mAllies` (null entries kept)
     fn towns(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, EE_UNITS_LISTS_TOWNS)
+        self.list_all(p, PlayerList::Towns)
     }
     fn herds(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, EE_UNITS_LISTS_HERDS)
+        self.list_all(p, PlayerList::Herds)
     }
     fn allies(&mut self, p: u64) -> Vec<u64> {
-        self.list_all(p, EE_UNITS_LISTS_ALLIES)
+        self.list_all(p, PlayerList::Allies)
     }
     /// the player's media warnings (`mMediaWarnings`): one pushed, all of them
     fn media_warning(&mut self, p: u64, text: Vec<u8>);
@@ -114,16 +111,16 @@ pub trait RestHost {
     fn tile(&mut self, u: u64) -> (i32, i32);
     fn influence(&mut self, u: u64) -> i32;
     /// the player's list `list`: length, entry, push, cleared
-    fn list_len(&mut self, p: u64, list: u32) -> usize {
+    fn list_len(&mut self, p: u64, list: PlayerList) -> usize {
         self.list_op(p, list, ListOp::Len) as usize
     }
-    fn list_at(&mut self, p: u64, list: u32, i: usize) -> u64 {
+    fn list_at(&mut self, p: u64, list: PlayerList, i: usize) -> u64 {
         self.list_op(p, list, ListOp::At(i))
     }
-    fn list_add(&mut self, p: u64, list: u32, v: u64) {
+    fn list_add(&mut self, p: u64, list: PlayerList, v: u64) {
         self.list_op(p, list, ListOp::Add(v));
     }
-    fn list_clear(&mut self, p: u64, list: u32) {
+    fn list_clear(&mut self, p: u64, list: PlayerList) {
         self.list_op(p, list, ListOp::Clear(false));
     }
     /// patrol group `g` (patrol_group.rs): referenced, dereferenced, a town's patrol, its points
@@ -235,14 +232,14 @@ pub fn unit_removed<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
 
 /// `RemoveAlly(player)`: its first entry out of `mAllies`.
 pub fn remove_ally<H: RestHost + ?Sized>(h: &mut H, p: u64, other: u64) {
-    h.list_op(p, EE_UNITS_LISTS_ALLIES, ListOp::Remove(other));
+    h.list_op(p, PlayerList::Allies, ListOp::Remove(other));
 }
 
 /// `RemovePatrolGroup(group)`: out of `mPatrolGroups`, dereferenced.
 pub fn remove_patrol_group<H: RestHost + ?Sized>(h: &mut H, p: u64, group: u64) {
-    let n = h.list_len(p, EE_UNITS_LISTS_PATROLS);
-    if let Some(i) = (0..n).find(|&i| h.list_at(p, EE_UNITS_LISTS_PATROLS, i) == group) {
-        h.list_op(p, EE_UNITS_LISTS_PATROLS, ListOp::EraseAt(i));
+    let n = h.list_len(p, PlayerList::Patrols);
+    if let Some(i) = (0..n).find(|&i| h.list_at(p, PlayerList::Patrols, i) == group) {
+        h.list_op(p, PlayerList::Patrols, ListOp::EraseAt(i));
     }
     h.pg_dereference(group);
 }
@@ -265,7 +262,7 @@ pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
         if stats != 0 && h.preload_count(stats, false) != 0 {
             h.load_media(stats);
             let unit_type = h.stats_type(stats);
-            h.list_add(p, EE_UNITS_LISTS_SOUND_CLASSES, unit_type);
+            h.list_add(p, PlayerList::SoundClasses, unit_type);
         }
         i += 1;
     }
@@ -274,12 +271,12 @@ pub fn load_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
 /// `UnloadAllClassMedia`: the recorded classes' class media unloaded, the record emptied.
 pub fn unload_all_class_media<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let mut i = 0;
-    while i < h.list_len(p, EE_UNITS_LISTS_SOUND_CLASSES) {
-        let unit_type = h.list_at(p, EE_UNITS_LISTS_SOUND_CLASSES, i);
+    while i < h.list_len(p, PlayerList::SoundClasses) {
+        let unit_type = h.list_at(p, PlayerList::SoundClasses, i);
         h.unload_media(unit_type as usize);
         i += 1;
     }
-    h.list_clear(p, EE_UNITS_LISTS_SOUND_CLASSES);
+    h.list_clear(p, PlayerList::SoundClasses);
 }
 
 /// `UnitGoalDone(unit)`: back to the AI; out of its group without further goals or builds.
@@ -294,7 +291,7 @@ pub fn unit_goal_done<H: RestHost + ?Sized>(h: &mut H, unit: u64) {
 pub fn refresh_town_groups<H: RestHost + ?Sized>(h: &mut H, p: u64) {
     let n = h.towns(p).len();
     for i in (0..n).rev() {
-        let town = h.list_at(p, EE_UNITS_LISTS_TOWNS, i);
+        let town = h.list_at(p, PlayerList::Towns, i);
         if town != 0 && h.town_patrol(town) == 0 {
             h.refresh_town(town);
         }
@@ -302,7 +299,7 @@ pub fn refresh_town_groups<H: RestHost + ?Sized>(h: &mut H, p: u64) {
 }
 
 fn wonders<H: RestHost + ?Sized>(h: &mut H, p: u64) -> Vec<u64> {
-    h.list_all(p, EE_UNITS_LISTS_WONDERS)
+    h.list_all(p, PlayerList::Wonders)
 }
 
 /// `ResetWonderTimers(other)`: both players' wonders (the other's first) restart at the game time.
@@ -399,9 +396,9 @@ pub fn format_s(format: &[u8], text: &[u8]) -> Vec<u8> {
 /// `AdoptTownPatrol(town)`: a town patrol no other town holds, with a point on one of the town's hull vertices,
 /// becomes the town's (referenced); whether one was found.
 pub fn adopt_town_patrol<H: RestHost + ?Sized>(h: &mut H, p: u64, town: u64) -> bool {
-    let groups = h.list_len(p, EE_UNITS_LISTS_PATROLS);
+    let groups = h.list_len(p, PlayerList::Patrols);
     for g in 0..groups {
-        let group = h.list_at(p, EE_UNITS_LISTS_PATROLS, g);
+        let group = h.list_at(p, PlayerList::Patrols, g);
         if group == 0 || !h.pg_is_town_patrol(group) {
             continue;
         }
@@ -664,7 +661,7 @@ pub fn add_to_repatrol<H: RestHost + ?Sized>(h: &mut H, p: u64, unit: u64) {
     if unit == 0 || h.unit_player(unit) != p {
         return;
     }
-    h.list_add(p, crate::units::player_lists::EE_UNITS_LISTS_REPATROL, unit);
+    h.list_add(p, crate::units::player_lists::PlayerList::Repatrol, unit);
 }
 
 /// `RTSPlayer::SetColor(from)`: sets the player's color and its 0.6 shade.
@@ -711,7 +708,7 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
 }
 
 pub fn wonder_time<H: RestHost + ?Sized>(h: &mut H, p: u64, index: usize) -> i32 {
-    let wonder = h.list_at(p, EE_UNITS_LISTS_WONDERS, index);
+    let wonder = h.list_at(p, PlayerList::Wonders, index);
     h.wonder_start(wonder as u64) as i32
 }
 
@@ -910,8 +907,7 @@ pub mod game {
             crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, 5000);
         }
         fn action_changed(&mut self, unit: u64) {
-            use crate::units::uck_kinds as uc;
-            uc::game::call(uc::EE_UNITS_UCK_DO_ACTION_CHANGED, [rec::unit_class_handle(unit), unit, 0], [0, 0], 0.0);
+            crate::units::uck_kinds::game::action_changed(rec::unit_class_handle(unit), unit);
         }
         fn remove_shared_bonus(&mut self) {
             crate::units::player_units::share_bonus(true);
@@ -948,7 +944,7 @@ pub mod game {
         fn upgrade_at(&mut self, player: u64, index: usize) -> u64 {
             crate::units::player_upgrades::at(player, index)
         }
-        fn list_op(&mut self, p: u64, list: u32, op: ListOp) -> u64 {
+        fn list_op(&mut self, p: u64, list: PlayerList, op: ListOp) -> u64 {
             crate::units::player_lists::player_op(p, list, op)
         }
         fn media_warning(&mut self, p: u64, text: Vec<u8>) {

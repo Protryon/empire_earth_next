@@ -1,27 +1,8 @@
-//! `EEUnitClass`'s bodies over its C++ members (the units' lane, round 6; were EEUnitClass.cpp): `Heal`,
-//! `UpdateBuilding`, `UpdateAnimal`, `RefreshSound`, `CreateDeathUnit`. Every C++ statement of the originals is one
-//! operation of [`UcHost::uc`] (EEUnitClass.cpp, one statement a case), asked in
-//! the original's order; the choices, loops and arithmetic are here. `class` is the `EEUnitClass*` the body runs on
-//! (its virtuals dispatch on it), `unit` the `EEComplexUnit*` it is given, `a` an object, `b`, `c` values, `f`
-//! floats in and out.
+//! Unit-class behavior. Unit and class handles identify live records. Host reads return
+//! owned values so the world borrow ends before actions, sounds or effects run.
 
-// ---- the statements (`op`; the answer)
-/// `GetGoal()` as a heal goal (`EEHealGoalCast`; 0: none)
-pub const EE_UNITS_UC_HEAL_GOAL: i32 = 1;
-/// `unit->DropPath()`
-pub const EE_UNITS_UC_DROP_PATH: i32 = 2;
-/// `EECombatHealInRange(unit, heal goal a's GetHealTarget())`
-pub const EE_UNITS_UC_HEAL_IN_RANGE: i32 = 3;
-/// `unit->mUnitClass->mHealEffect`
-pub const EE_UNITS_UC_HEAL_EFFECT: i32 = 5;
-/// effect `a`'s `mKind`
-pub const EE_UNITS_UC_EFFECT_KIND: i32 = 6;
-/// `CreateEffectBetweenUnits(unit, heal goal b's GetHealTarget(), effect a, &the handle) != 0`
-pub const EE_UNITS_UC_HEAL_BETWEEN: i32 = 7;
-/// `CreateUnitEffect(heal goal b's GetHealTarget(), effect a, &the handle, false, 0, 0) != 0`
-pub const EE_UNITS_UC_HEAL_ON_TARGET: i32 = 8;
-/// `unit->mHealEffect.mValue`
-pub const EE_UNITS_UC_HEAL_HANDLE: i32 = 9;
+use crate::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
+
 /// `unit->mIsDisabled`
 pub const EE_UNITS_UC_DISABLED: i32 = 11;
 /// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
@@ -34,24 +15,6 @@ pub const EE_UNITS_UC_RESEARCH: i32 = 21;
 pub const EE_UNITS_UC_NEXT_PART: i32 = 29;
 /// `unit->ContinueProduction()`
 pub const EE_UNITS_UC_CONTINUE_PRODUCTION: i32 = 31;
-/// `unit->mSound != NULL`
-pub const EE_UNITS_UC_HAS_SOUND: i32 = 46;
-/// `UIsNone32(gSoundManager->GetInstanceID(unit->mSound))`
-pub const EE_UNITS_UC_SOUND_NONE: i32 = 47;
-/// `unit->mPhysicalModel.Intersects(gViewport, gOrthographicView)`
-pub const EE_UNITS_UC_IN_VIEW: i32 = 50;
-/// `gSoundManager->GetSampleID(unit->mSound)`
-pub const EE_UNITS_UC_SOUND_SAMPLE: i32 = 51;
-/// `unit->GetModel()->mSounds1[unit->GetAnimation()]`
-pub const EE_UNITS_UC_MODEL_SOUND1: i32 = 52;
-/// `unit->GetModel()->mSounds2[unit->mAnimation]`
-pub const EE_UNITS_UC_MODEL_SOUND2: i32 = 53;
-/// sound `a`'s `mSampleID`
-pub const EE_UNITS_UC_SAMPLE_ID: i32 = 54;
-/// `class->GetSoundParameters(unit, sound a, &f[0], &f[1], &f[2])`
-pub const EE_UNITS_UC_SOUND_PARAMETERS: i32 = 55;
-/// `gSoundManager->SetSoundParameters(unit->mSound, f[0], f[1], f[2])`
-pub const EE_UNITS_UC_SET_SOUND_PARAMETERS: i32 = 56;
 /// `class->mDeathSpawnClass`
 pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 /// `unit->mContainer`
@@ -66,11 +29,6 @@ pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
 pub const EE_UNITS_UC_MUZZLE_FLASH: i32 = 71;
 /// `gEffectManager->CreatePlacedEffect(f[0..3], effect a, NULL)`
 pub const EE_UNITS_UC_PLACED_EFFECT: i32 = 72;
-/// `the handle.mValue = 0` (Heal's local handle, the host's)
-pub const EE_UNITS_UC_RESET_HANDLE: i32 = 73;
-/// `the handle.mValue`
-pub const EE_UNITS_UC_HANDLE: i32 = 74;
-
 /// The effect kinds `Heal` draws between the healer and its target, and those it puts on the target.
 const HEAL_BETWEEN_KINDS: [u32; 5] = [0x14, 0x16, 0x21, 0x26, 0x40];
 const HEAL_ON_TARGET_KINDS: [u32; 24] = [
@@ -545,7 +503,15 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
     crate::world::game_hooks::with_world_mut(|world| edit.apply_in(world, target.resolve(world)?))
 }
 
-/// The C++ statements of the bodies.
+/// A positional sound, with the initiating class retained for virtual sound projection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UnitSound {
+    pub class: u64,
+    pub unit: u64,
+    pub sound: u64,
+}
+
+/// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
     fn animation_frame(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
@@ -592,7 +558,7 @@ pub trait UcHost {
     fn advance_effects(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
         {
-            crate::units::uck_kinds::update_effects(&mut crate::units::uck_kinds::game::GameK::default(), class, unit)
+            crate::units::uck_kinds::game::update_effects(class, unit)
         }
         #[cfg(test)]
         panic!("unexpected advance_effects for {class}, {unit}")
@@ -1003,7 +969,7 @@ pub trait UcHost {
     /// Initiating class is explicit at creation, even when the unit record differs.
     fn class_action_changed(&mut self, class: u64, unit: u64) {
         #[cfg(not(test))]
-        crate::units::uck_kinds::action_changed(&mut crate::units::uck_kinds::game::GameK::default(), class, unit);
+        crate::units::uck_kinds::game::action_changed(class, unit);
         #[cfg(test)]
         panic!("unexpected action change for class {class} unit {unit}");
     }
@@ -1108,6 +1074,129 @@ pub trait UcHost {
         );
         #[cfg(test)]
         panic!("unexpected animation {animation} for unit {unit}");
+    }
+    fn sound_parameters(&mut self, UnitSound { class, unit, sound }: UnitSound) -> [f32; 3] {
+        #[cfg(not(test))]
+        {
+            let mut params = [0.; 3];
+            let [volume, pan, pitch] = &mut params;
+            crate::units::uck_dispatch::game::sound_params(
+                [class, unit, sound],
+                &mut crate::units::uc_rest::SoundOuts { volume, pan, pitch },
+            );
+            params
+        }
+        #[cfg(test)]
+        panic!("unexpected sound parameters for {class} {unit} {sound}");
+    }
+
+    fn model_sounds(&self, unit: u64, state: Option<usize>) -> [u64; 2] {
+        #[cfg(not(test))]
+        {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            crate::world::game_hooks::shared()
+                .graphics
+                .part(model.handle, state.unwrap_or(model.animation), crate::geom::graphic::Tags::Count)
+                .sounds
+        }
+        #[cfg(test)]
+        panic!("unexpected model sounds on {unit}: {state:?}");
+    }
+    fn sample_id(&self, sound: u64) -> u32 {
+        crate::world::game_hooks::shared().sounds.record(sound as usize).map_or(0, |r| r.snapshot().1)
+    }
+    fn unit_sound(&self, unit: u64) -> Option<crate::ids::SoundInstanceHandle> {
+        crate::units::rec::with_unit(unit, |u| u.complex.mSound).flatten()
+    }
+    fn sound_active(&self, unit: u64) -> bool {
+        self.unit_sound(unit)
+            .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id))
+            .is_some_and(|n| n.instance() != u32::MAX)
+    }
+    fn playing_sample(&mut self, unit: u64) -> u32 {
+        self.unit_sound(unit)
+            .and_then(|id| crate::world::game_hooks::shared().sounds.voice(id))
+            .map_or(u32::MAX, |n| n.sample())
+    }
+    fn adjust_sound(&mut self, unit: u64, params: [f32; 3]) {
+        if let Some(n) = self.unit_sound(unit).and_then(|id| crate::world::game_hooks::shared().sounds.voice(id)) {
+            n.parameters(params);
+        }
+    }
+    fn stop_unit_sound(&mut self, unit: u64, id: crate::ids::SoundInstanceHandle) {
+        if let Some(n) = crate::world::game_hooks::shared().sounds.voice(id) {
+            n.stop(!n.looping());
+        }
+        #[cfg(not(test))]
+        crate::units::cu_small::release_sound(&mut crate::units::cu_body::game::Game::default(), unit);
+        #[cfg(test)]
+        panic!("unexpected sound stop on {unit}");
+    }
+    fn play_animation_sound(&mut self, unit: u64, sound: u64, params: [f32; 3]) {
+        #[cfg(not(test))]
+        {
+            // SetSound retains its own reference before we release the temporary one.
+            let shared = crate::world::game_hooks::shared();
+            let id = shared.sounds.referenced(sound as usize, params);
+            crate::units::cu_small::set_sound(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                crate::ids::SoundInstanceHandle::opt_u64(id),
+            );
+            if let Some(id) = id {
+                shared.sounds.release(id);
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected playback on {unit}: {sound} {params:?}");
+    }
+    fn sound_in_view(&mut self, unit: u64) -> bool {
+        // Query after the tick filters. Do not hold the unit arena while taking camera or model locks.
+        use crate::geom::visibility::{frame_visible, volumes_visible};
+        let (location, scale, model, frame, built) = crate::units::rec::with_unit(unit, |u| {
+            let m = &u.physical_model;
+            (m.location, m.scale, m.model, m.frame, m.built_volumes)
+        })
+        .expect("live sound unit");
+        let shared = crate::world::game_hooks::shared();
+        let (viewport, ortho) = shared.camera.projection();
+        match built {
+            Some(volumes) => volumes_visible(&location, scale, &volumes, &viewport, ortho),
+            None => model
+                .and_then(|id| shared.models.info(id))
+                .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
+        }
+    }
+    fn drop_unit_path(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::waypoints::ee_units_waypoints_drop(unit);
+        #[cfg(test)]
+        panic!("unexpected path drop on unit {unit}");
+    }
+    fn heal_target(&self, goal: u64) -> u64 {
+        crate::combat::goal_heal::ee_combat_heal_target(goal)
+    }
+    fn can_reach_patient(&self, unit: u64, target: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            crate::combat::cg_query::cgq_heal_in_range(unit, target)
+        }
+        #[cfg(test)]
+        panic!("unexpected range query on {unit} for {target}");
+    }
+    fn healing_graphic(&self, unit: u64) -> Option<(u64, u32)> {
+        let graphic = crate::units::rec::with_unit_class(unit, |_, c| c.links.mHealEffect.raw() as u64)?;
+        if graphic == 0 {
+            return None;
+        }
+        let fields = crate::world::game_hooks::shared().graphic_effects.active_fields(graphic).unwrap_or_default();
+        Some((graphic, fields.mKind as u32))
+    }
+    fn create_heal_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+        crate::world::effects::effects().create(&request)
+    }
+    fn active_heal_effect(&self, unit: u64) -> EffectHandle {
+        crate::units::rec::with_unit(unit, |u| EffectHandle(u.complex.mHealEffect.mValue)).unwrap_or_default()
     }
     fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
         #[cfg(not(test))]
@@ -1271,36 +1360,34 @@ impl<H: UcHost + ?Sized> Body<'_, H> {
 
 /// `Heal(unit)`: the healer's path dropped; in range of its heal goal's target, the heal animation and the class's
 /// heal effect (between the two or on the target, by the effect's kind), kept as the unit's heal effect.
-pub fn heal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut b = Body { h, class, unit };
-    let goal = b.s(EE_UNITS_UC_HEAL_GOAL) as u64;
-    b.s(EE_UNITS_UC_DROP_PATH);
-    if goal == 0 || b.sa(EE_UNITS_UC_HEAL_IN_RANGE, goal) == 0 {
+pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    let goal = h.current_goal(unit);
+    let healing = goal != 0 && h.goal_type(goal) == crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
+    h.drop_unit_path(unit);
+    if !healing || !h.can_reach_patient(unit, h.heal_target(goal)) {
         return;
     }
-    b.h.play_animation(unit, 3);
-    let effect = b.s(EE_UNITS_UC_HEAL_EFFECT) as u64;
-    if effect == 0 {
-        return;
-    }
-    let kind = b.sa(EE_UNITS_UC_EFFECT_KIND, effect) as u32;
-    let op = if HEAL_BETWEEN_KINDS.contains(&kind) {
-        Some(EE_UNITS_UC_HEAL_BETWEEN)
+    h.play_animation(unit, 3);
+    let Some((graphic_effect, kind)) = h.healing_graphic(unit) else { return };
+    // Starting the animation can re-enter the simulation. Resolve the target again.
+    let place = if HEAL_BETWEEN_KINDS.contains(&kind) {
+        Some(EffectPlace::BetweenUnits { from: unit, to: h.heal_target(goal) })
     } else if HEAL_ON_TARGET_KINDS.contains(&kind) {
-        Some(EE_UNITS_UC_HEAL_ON_TARGET)
+        Some(EffectPlace::Unit { unit: h.heal_target(goal), keeps_unit: false, tag_point: 0, goal_index: 0 })
     } else {
         None
     };
-    // the handle the effect manager fills (0 when it makes none)
-    b.s(EE_UNITS_UC_RESET_HANDLE);
-    if let Some(op) = op {
-        if b.sab(op, effect, goal as i64) != 0 {
+    let handle = if let Some(place) = place {
+        let created = h.create_heal_effect(EffectRequest { graphic_effect, place });
+        if created.result != 0 {
             return;
         }
-    }
-    let handle = b.s(EE_UNITS_UC_HANDLE);
-    if b.s(EE_UNITS_UC_HEAL_HANDLE) != handle {
-        b.h.edit_unit(unit, UnitEdit::HealEffect(handle as u32));
+        created.handle
+    } else {
+        EffectHandle::NONE
+    };
+    if h.active_heal_effect(unit) != handle {
+        h.edit_unit(unit, UnitEdit::HealEffect(handle.0));
     }
 }
 
@@ -1369,24 +1456,23 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 
 /// `UpdateAnimal(unit)`: physics, effects, timers and animation; fires on attack frames and lets its carcass rot.
 pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let b = Body { h, class, unit };
-    let (frame, start) = UnitTick::remember(b.h, unit);
-    if b.h.class_profile(class).physics && start.map_or_else(|| b.h.tile_coords(b.unit)[0] != -10000, |t| t.on_map) {
-        b.h.step_physics(class, unit);
+    let (frame, start) = UnitTick::remember(h, unit);
+    if h.class_profile(class).physics && start.map_or_else(|| h.tile_coords(unit)[0] != -10000, |t| t.on_map) {
+        h.step_physics(class, unit);
     }
-    b.h.advance_effects(class, unit);
-    b.h.advance_combat_timers(unit);
-    let result = crate::units::uc_anim::animate(b.h, class, unit);
-    refresh_sound(b.h, class, unit);
-    match b.h.unit_command(unit) {
+    h.advance_effects(class, unit);
+    h.advance_combat_timers(unit);
+    let result = crate::units::uc_anim::animate(h, class, unit);
+    refresh_sound(h, class, unit);
+    match h.unit_command(unit) {
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-            crate::units::uc_anim::fire_on_attack_frame(b.h, class, unit, result, frame);
+            crate::units::uc_anim::fire_on_attack_frame(h, class, unit, result, frame);
         }
         ACTION_RESOURCES_ROTTING => {
-            b.h.decay_resources(unit);
+            h.decay_resources(unit);
         }
         ACTION_UNIT_ROTTING => {
-            b.h.advance_rot(unit);
+            h.advance_rot(unit);
         }
         _ => {}
     }
@@ -1395,32 +1481,19 @@ pub fn update_animal<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `RefreshSound(unit)`: the volume, pan and pitch of the unit's animation sound every third tick (off-screen every
 /// 21st), when the sound playing is its animation's.
 pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut b = Body { h, class, unit };
-    if b.s(EE_UNITS_UC_HAS_SOUND) == 0 || b.s(EE_UNITS_UC_SOUND_NONE) != 0 {
+    if !h.sound_active(unit) {
         return;
     }
-    let tick = b.h.ticks_done();
-    let id = b.h.unit_number(unit);
-    if id % 3 != tick % 3 {
+    let tick = h.ticks_done();
+    let id = h.unit_number(unit);
+    if id % 3 != tick % 3 || (id % 21 != tick % 21 && !h.sound_in_view(unit)) {
         return;
     }
-    if id % 0x15 != tick % 0x15 && b.s(EE_UNITS_UC_IN_VIEW) == 0 {
-        return;
+    let sample = h.playing_sample(unit);
+    if let Some(sound) = h.model_sounds(unit, None).into_iter().find(|&s| s != 0 && h.sample_id(s) == sample) {
+        let params = h.sound_parameters(UnitSound { class, unit, sound });
+        h.adjust_sound(unit, params);
     }
-    let sample = b.s(EE_UNITS_UC_SOUND_SAMPLE) as u32;
-    let mut sound = b.s(EE_UNITS_UC_MODEL_SOUND1) as u64;
-    if sound == 0 || sample != b.sa(EE_UNITS_UC_SAMPLE_ID, sound) as u32 {
-        sound = b.s(EE_UNITS_UC_MODEL_SOUND2) as u64;
-        if sound == 0 || sample != b.sa(EE_UNITS_UC_SAMPLE_ID, sound) as u32 {
-            sound = 0;
-        }
-    }
-    if sound == 0 {
-        return;
-    }
-    let mut f = [0.0; 4];
-    b.sf(EE_UNITS_UC_SOUND_PARAMETERS, sound, &mut f);
-    b.sf(EE_UNITS_UC_SET_SOUND_PARAMETERS, 0, &mut f);
 }
 
 /// `CreateDeathUnit(unit)`: the class's death unit spawned on the unit's (or its container's) tile, launched at
@@ -1486,17 +1559,7 @@ pub(crate) mod game {
             if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
-            if let Some(v) = crate::units::uc_view::uc_view(
-                &mut self.scratch,
-                crate::units::uc_view::Kind::Class,
-                op,
-                class,
-                unit,
-                a,
-                b,
-                c,
-                f,
-            ) {
+            if let Some(v) = crate::units::uc_view::uc_view(&mut self.scratch, op, class, unit, a, b, c, f) {
                 return v;
             }
             uc_host(op, [class, unit, a], [b, c], f)

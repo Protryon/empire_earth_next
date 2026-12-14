@@ -234,7 +234,7 @@ mod game {
     pub(crate) fn prepare_to_move(unit: u64) {
         crate::units::uai_fwd_view::start_action(unit, crate::units::location::ACTION_PREPARE_TO_MOVE);
         let class = crate::units::rec::unit_class_handle(unit);
-        crate::units::uck_kinds::action_changed(&mut crate::units::uck_kinds::game::GameK::default(), class, unit);
+        crate::units::uck_kinds::game::action_changed(class, unit);
     }
 
     /// Capture both facts while holding the queue. No goal callback may run inside that borrow.

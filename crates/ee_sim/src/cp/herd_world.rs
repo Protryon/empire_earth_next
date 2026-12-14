@@ -151,7 +151,6 @@ pub(crate) use game::*;
 
 #[cfg(not(test))]
 pub mod game {
-    use std::ffi::c_void;
 
     use super::super::herd::{self, EeHerdIo};
     use super::*;
@@ -204,7 +203,6 @@ pub mod game {
     pub(crate) fn cpp(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> i64 {
         use herd::*;
         let _ = herd;
-        let p = |h: u64| std::ptr::with_exposed_provenance_mut::<c_void>(h as usize);
         let v = io.v;
         match op {
             EE_CP_HERD_REF => crate::units::unit_calls::shims::reference(a as usize),
@@ -287,16 +285,8 @@ pub mod game {
                 );
             }
             EE_CP_HERD_ACTION_CHANGED => {
-                let class = p(crate::units::rec::unit_class_handle(a));
-                crate::units::uck_kinds::game::ee_units_uck_call(
-                    crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED,
-                    class,
-                    p(a),
-                    0,
-                    0,
-                    0,
-                    0.0,
-                );
+                let class = crate::units::rec::unit_class_handle(a);
+                crate::units::uck_kinds::game::action_changed(class, a);
             }
             EE_CP_HERD_DELETE_GOAL => crate::units::goal_obj::goal_delete(b),
             EE_CP_HERD_CREATE_UNIT => {
@@ -320,12 +310,7 @@ pub mod game {
                 return if complex { a as i64 } else { 0 };
             }
             EE_CP_HERD_HOLD_UNIT => {
-                crate::units::cu_small::game::ee_units_cu_small(
-                    crate::units::cu_small::EE_UNITS_CU_S_DO_HOLD_UNIT,
-                    p(a),
-                    p(b),
-                    0,
-                );
+                crate::units::cu_small::hold_unit(&mut crate::units::cu_body::game::Game::default(), a, b);
             }
             EE_CP_HERD_MEDIA_LOAD | EE_CP_HERD_MEDIA_UNLOAD => {
                 crate::units::upgrade_media::object_media(a as usize, op == EE_CP_HERD_MEDIA_LOAD);

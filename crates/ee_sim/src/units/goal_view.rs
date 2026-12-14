@@ -11,7 +11,6 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option
     })
 }
 use crate::world::{UnitView, WorldView};
-use std::os::raw::c_void;
 
 /// `kResourceAny`
 const RESOURCE_ANY: u64 = 1;
@@ -34,13 +33,11 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
                 return Some(0);
             }
             GoalOp::ReleaseHealEffect => {
-                let w = crate::units::cu_small::EE_UNITS_CU_S_DO_RELEASE_HEAL_EFFECT;
-                crate::units::cu_small::game::ee_units_cu_small(w, a as usize as _, std::ptr::null_mut(), 0);
+                crate::units::cu_small::release_heal_effect(&mut crate::units::cu_body::game::Game::default(), a);
                 return Some(0);
             }
             _ => {}
         }
-        let p = |h: u64| h as usize as *mut c_void;
         let i0 = io.i[0];
         Some(match op {
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,
@@ -68,8 +65,7 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
             }
             GoalOp::ActionChanged => {
                 let class = Query::Class.read(a)? as u64;
-                let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(a), 0, 0, 0, 0.0);
+                crate::units::uck_kinds::game::action_changed(class, a);
                 0
             }
             GoalOp::FullHitPoints => set_hit_points(a, Query::MaxHitPoints.read(a)?),
@@ -117,8 +113,7 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
                 0
             }
             GoalOp::PartFinished => {
-                let w = crate::units::cu_small::EE_UNITS_CU_S_DO_PART_FINISHED;
-                crate::units::cu_small::game::ee_units_cu_small(w, p(a), std::ptr::null_mut(), 0);
+                crate::units::cu_small::part_finished(&mut crate::units::cu_body::game::Game::default(), a);
                 0
             }
             GoalOp::SetGathered => {

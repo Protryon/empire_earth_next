@@ -75,11 +75,12 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             let g = crate::combat::goal_objects::ee_combat_ground_target_point(a);
             i64::from(crate::units::ucn_noted::ee_units_ucn_faces_point(class, unit, g.x, g.y, true))
         }
-        EE_UNITS_CG_IN_REACH => {
-            let w = crate::units::u12a_small::EE_UNITS_CU_T_DO_IS_IN_REACH;
-            let r = crate::units::u12a_small::game::ee_units_cu_tiny(w, p(unit), p(a), 0, 0, 0.0, 0.0, 0.0);
-            i64::from(r != 0)
-        }
+        EE_UNITS_CG_IN_REACH => i64::from(crate::units::u12a_small::is_in_reach(
+            Default::default(),
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            a,
+        )),
         EE_UNITS_CG_CAN_REACH_TILE => {
             let r = crate::units::cu_world::can_reach_tile(
                 &mut crate::units::cu_body::game::Game::default(),
@@ -95,9 +96,7 @@ pub(crate) fn cg_plain(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32;
             0
         }
         EE_UNITS_CG_BORDERING => {
-            let w = crate::units::cu_small::EE_UNITS_CU_S_DO_IS_ON_TILE_BORDERING;
-            let r = crate::units::cu_small::game::ee_units_cu_small(w, p(unit), p(a), 0);
-            i64::from(r != 0)
+            i64::from(crate::units::cu_small::reach(&mut crate::units::cu_body::game::Game::default(), unit, a, true))
         }
         EE_UNITS_CG_FIND_IMPACT => crate::units::ucn_noted::ee_units_ucn_impact_unit(unit) as i64,
         EE_UNITS_CG_TARGET_COMPLEX => {
@@ -249,14 +248,12 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
             Some(u32::from(crate::app::unit_sets::contains_in(w, arg as u32 as usize, unit_type)))
         })?,
         EE_COMBAT_Q_PASSABLE => u32::from(crate::units::unit_calls::game::is_passable_by(object, unit)),
-        EE_COMBAT_Q_IGNORED => u32::from(
-            crate::units::cu_small::game::ee_units_cu_small(
-                crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
-                p(unit),
-                p(object),
-                1,
-            ) != 0,
-        ),
+        EE_COMBAT_Q_IGNORED => u32::from(crate::units::cu_small::is_target_ignored(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            object,
+            true,
+        )),
         crate::combat::leaves::EE_COMBAT_Q_WAYPOINTS => {
             read_unit(object, |u| u.waypoints.as_deref().map_or(0, |w| w.len() as u32)).unwrap_or(0)
         }
@@ -265,14 +262,12 @@ pub(crate) fn query_context_read(ctx: &RefCell<QueryContext>, code: i32, object:
             let class = crate::units::rec::unit_class_handle(object);
             u32::from(crate::units::uu_ffi::ee_units_uu_targetable(if arg != 0 { unit } else { 0 }, class, 0))
         }
-        EE_COMBAT_Q_CAN_REACH_UNIT => u32::from(
-            crate::units::cu_small::game::ee_units_cu_small(
-                crate::units::cu_small::EE_UNITS_CU_S_DO_CAN_REACH_UNIT,
-                p(unit),
-                p(object),
-                0,
-            ) != 0,
-        ),
+        EE_COMBAT_Q_CAN_REACH_UNIT => u32::from(crate::units::cu_small::reach(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            object,
+            false,
+        )),
         EE_COMBAT_Q_ATTACK_REACHABLE => u32::from(cgq_attack_reachable_from_zero(unit, object)),
         EE_COMBAT_Q_SEEN => u32::from(ee_units_cgq_is_seen_by(object, player_of(unit), true)),
         EE_COMBAT_Q_HIT_DISTANCE_SQUARED => cgq_hit_distance_squared(unit, object, -10000.0, -10000.0).to_bits(),
@@ -316,9 +311,8 @@ pub(crate) fn query_context_handle(ctx: &RefCell<QueryContext>, code: i32) -> Op
 pub(crate) fn query_context_act(ctx: &RefCell<QueryContext>, code: i32, object: u64) -> Option<()> {
     match code {
         EE_COMBAT_A_IGNORE => {
-            let what = crate::units::cu_small::EE_UNITS_CU_S_DO_IGNORE_TARGET;
             let unit = ctx.borrow().unit;
-            crate::units::cu_small::game::ee_units_cu_small(what, p(unit), p(object), 0);
+            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, object);
             Some(())
         }
         _ => None,
@@ -355,14 +349,12 @@ pub(crate) fn world_context(
                 crate::units::goals::ee_units_unit_set_goal(object, goal, true, 0);
                 0
             }
-            EE_COMBAT_W_IS_IGNORED => u64::from(
-                crate::units::cu_small::game::ee_units_cu_small(
-                    crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
-                    p(object),
-                    p(other),
-                    1,
-                ) != 0,
-            ),
+            EE_COMBAT_W_IS_IGNORED => u64::from(crate::units::cu_small::is_target_ignored(
+                &mut crate::units::cu_body::game::Game::default(),
+                object,
+                other,
+                true,
+            )),
             EE_COMBAT_W_OTHER_CONTINENT => u64::from(crate::units::cu_world::is_on_other_continent_than(
                 &mut crate::units::cu_body::game::Game::default(),
                 object,
@@ -647,8 +639,7 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
             })?,
             EE_COMBAT_W_ACTION_CHANGED => {
                 let class = read_world(|w| Some(UnitView::from_world_handle(w, object)?.class_in(w)?.handle()))?;
-                let w = crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
-                crate::units::uck_kinds::game::ee_units_uck_call(w, p(class), p(object), 0, 0, 0, 0.0);
+                crate::units::uck_kinds::game::action_changed(class, object);
                 0
             }
             EE_COMBAT_W_START_ACTION => {
@@ -660,8 +651,7 @@ pub(crate) fn world_plain(code: i32, object: u64, other: u64, args: &EeCombatWor
                 0
             }
             EE_COMBAT_W_IGNORE => {
-                let w = crate::units::cu_small::EE_UNITS_CU_S_DO_IGNORE_TARGET;
-                crate::units::cu_small::game::ee_units_cu_small(w, p(object), p(other), 0);
+                crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), object, other);
                 0
             }
             _ => return None,

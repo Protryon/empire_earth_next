@@ -285,10 +285,8 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             l,
             c"count",
             p.player().lists.as_deref().map_or(0, |lists| {
-                crate::units::player_lists::ee_units_lists_len(
-                    lists,
-                    crate::units::player_lists::EE_UNITS_LISTS_WONDERS,
-                ) as i32
+                crate::units::player_lists::ee_units_lists_len(lists, crate::units::player_lists::PlayerList::Wonders)
+                    as i32
             }),
         );
         count += 1;

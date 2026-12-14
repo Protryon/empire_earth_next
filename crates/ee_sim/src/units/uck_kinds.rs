@@ -1,155 +1,59 @@
-//! `EEUnitClass`'s kind dispatchers that are more than a switch of calls (the units' lane, round 8; were
-//! EEUnitClassKinds.cpp): `ActionChanged`, `Update`, `UpdateEffects`, `EvaluateCondition`, `HasArrived`, `HasRoom`,
-//! `SelectUnitToRelease`, `FindBoardingLocation`, `GetSurroundingTiles` (the UCBD notes of the last five stay in the
-//! C++ members). The class's kind bits and dispatch rows (kinds.rs, cls_dispatch.rs) choose; each body the choice
-//! runs is one `EE_UNITS_UCK_*` case of `ee_units_uc_host` (EEUnitClassKinds.cpp; the class host's statements pass
-//! through to EEUnitClass.cpp's).
-
-use crate::units::actions::*;
-use crate::units::kinds::*;
-use crate::units::uc_body::UcHost;
-use crate::units::uc_create::S;
-use crate::units::update::*;
-
-// ---- the statements (2200..2399)
-/// `EEUnitClassKinds(class)`
-pub const EE_UNITS_UCK_KINDS: i32 = 2200;
-/// `class->MissileActionChanged(unit)`
-pub const EE_UNITS_UCK_MISSILE_ACTION_CHANGED: i32 = 2202;
-/// `class->ProjectileActionChanged(unit)`
-pub const EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED: i32 = 2203;
-/// `EEUnitClassActionChanged(b, class, unit)`
-pub const EE_UNITS_UCK_ACTION_CHANGED: i32 = 2204;
-/// `EEUnitClassUpdate(b, class, unit)`
-pub const EE_UNITS_UCK_UPDATE: i32 = 2205;
-/// `class->BombUpdate(unit)`
-pub const EE_UNITS_UCK_BOMB_UPDATE: i32 = 2206;
-/// `!unit->IsFoundation() || unit->mHitPoints <= 0 || unit->mCurrentPhysicsAction == 2`
-pub const EE_UNITS_UCK_PRIEST_UPDATES: i32 = 2207;
-/// `class->PriestVirtualB8(unit)`
-pub const EE_UNITS_UCK_PRIEST_UPDATE: i32 = 2208;
-/// `class->TorpedoUpdate(unit)`
-pub const EE_UNITS_UCK_TORPEDO_UPDATE: i32 = 2209;
-/// `class->UpdateCitizen(unit)`
-pub const EE_UNITS_UCK_CITIZEN_UPDATE: i32 = 2210;
-/// `class->MissileUpdate(unit)`
-pub const EE_UNITS_UCK_MISSILE_UPDATE: i32 = 2211;
-/// `class->ProjectileUpdate(unit)`
-pub const EE_UNITS_UCK_PROJECTILE_UPDATE: i32 = 2212;
-/// `class->mRippleEffect != NULL && unit->mUnitClass->mUnitType == kUnitTypeCatalina && unit->mHitPoints != 0 && class->mRippleEffect->mDetailLevel <= gEffectDetail` (`UpdateEffects` body 2)
-pub const EE_UNITS_UCK_RIPPLES_DUE: i32 = 2213;
-/// body 3's: `class->mRippleEffect != NULL && unit->mHitPoints != 0 && (unsigned long)class->mRippleEffect->mDetailLevel <= gEffectDetail`
-pub const EE_UNITS_UCK_RIPPLES_DUE_3: i32 = 2235;
-/// body 4's: a dock's or navy yard's, `class->mRippleEffect != NULL && unit->mHitPoints != 0 && ...->mDetailLevel <= gEffectDetail`
-pub const EE_UNITS_UCK_RIPPLES_DUE_4: i32 = 2236;
-/// body 5's: `class->mRippleEffect != NULL && unit->mHitPoints > 0 && ...->mDetailLevel <= gEffectDetail`
-pub const EE_UNITS_UCK_RIPPLES_DUE_5: i32 = 2237;
-/// `class->UpdateRipples(unit)`
-pub const EE_UNITS_UCK_UPDATE_RIPPLES: i32 = 2214;
-/// `unit->mHitPoints > 0 && class->mTrailEffect != NULL && unit->mVelocity != 0.0f && class->mTrailEffect->mDetailLevel <= gEffectDetail`
-pub const EE_UNITS_UCK_TRAIL_DUE: i32 = 2215;
-/// `class->UpdateTrail(unit)`
-pub const EE_UNITS_UCK_UPDATE_TRAIL: i32 = 2216;
-/// `class->ProjectileUpdateEffects(unit)`
-pub const EE_UNITS_UCK_PROJECTILE_EFFECTS: i32 = 2217;
-/// `ee_units_cls_condition(class, unit, b)`
-pub const EE_UNITS_UCK_CONDITION: i32 = 2218;
-/// `EECombatCondition(EE_COMBAT_GOAL_TORPEDO, unit, b, EECombatShotTarget(unit), NULL, class)`
-pub const EE_UNITS_UCK_TORPEDO_CONDITION: i32 = 2219;
-/// `class->MissileEvaluateCondition(unit, b)`
-pub const EE_UNITS_UCK_MISSILE_CONDITION: i32 = 2220;
-/// `EECombatCondition(EE_COMBAT_GOAL_PROJECTILE, unit, b, EECombatShotTarget(unit), NULL, class)`
-pub const EE_UNITS_UCK_PROJECTILE_CONDITION: i32 = 2221;
-/// `ee_units_cls_landing_has_arrived(class, unit, f[0], b != 0)`
-pub const EE_UNITS_UCK_LANDING_ARRIVED: i32 = 2222;
-/// `class->SpaceBuildingHasArrived(unit, f[0])`
-pub const EE_UNITS_UCK_SPACE_BUILDING_ARRIVED: i32 = 2223;
-/// `ee_units_tr_naval_has_arrived(unit, f[0])`
-pub const EE_UNITS_UCK_NAVAL_TRANSPORT_ARRIVED: i32 = 2224;
-/// `class->NavalHasArrived(unit, f[0])`
-pub const EE_UNITS_UCK_NAVAL_ARRIVED: i32 = 2225;
-/// `class->SubmergedNavalHasArrived(unit, f[0])`
-pub const EE_UNITS_UCK_SUBMERGED_ARRIVED: i32 = 2226;
-/// `class->BaseHasArrived(unit, f[0])`
-pub const EE_UNITS_UCK_BASE_ARRIVED: i32 = 2227;
-/// `class->FortressHasRoom(unit, complex unit a)`
-pub const EE_UNITS_UCK_FORTRESS_HAS_ROOM: i32 = 2228;
-/// `class->NavalBuildingSelectUnitToRelease(unit)`
-pub const EE_UNITS_UCK_NAVAL_SELECT: i32 = 2229;
-/// `class->BuildingSelectUnitToRelease(unit)`
-pub const EE_UNITS_UCK_BUILDING_SELECT: i32 = 2230;
-/// `class->TransportFindBoardingLocation(unit, complex unit a, the point at b, the point at c)`
-pub const EE_UNITS_UCK_BOARDING_LOCATION: i32 = 2231;
-/// `class->GateGetSurroundingTiles(unit, the tiles at a, b, c != 0)`
-pub const EE_UNITS_UCK_GATE_SURROUNDING: i32 = 2232;
-/// `class->BuildingGetSurroundingTiles(unit, the tiles at a, b, c != 0)`
-pub const EE_UNITS_UCK_BUILDING_SURROUNDING: i32 = 2233;
-/// `class->BaseGetSurroundingTiles(unit, the tiles at a, b, c != 0)`
-pub const EE_UNITS_UCK_BASE_SURROUNDING: i32 = 2234;
-
-// ---- the bodies (`ee_units_uck_call`'s `what`)
-pub const EE_UNITS_UCK_DO_ACTION_CHANGED: i32 = 1;
-pub const EE_UNITS_UCK_DO_UPDATE_EFFECTS: i32 = 3;
-pub const EE_UNITS_UCK_DO_EVALUATE_CONDITION: i32 = 4;
-pub const EE_UNITS_UCK_DO_HAS_ARRIVED: i32 = 5;
-pub const EE_UNITS_UCK_DO_HAS_ROOM: i32 = 6;
-pub const EE_UNITS_UCK_DO_SELECT_TO_RELEASE: i32 = 7;
-pub const EE_UNITS_UCK_DO_BOARDING_LOCATION: i32 = 8;
-pub const EE_UNITS_UCK_DO_SURROUNDING_TILES: i32 = 9;
+//! Choose the most specific unit class behavior before invoking any simulation callbacks.
+use crate::units::{actions::ActionSequence, kinds::*, update::UpdateSequence};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Action {
-    Sequence(i32),
+    Sequence(ActionSequence),
     Missile,
     Projectile,
 }
 fn action_for(k: u64) -> Action {
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
-        Action::Sequence(EE_UNITS_ACTION_AIR_ANIMAL)
+        Action::Sequence(ActionSequence::AirAnimal)
     } else if k & EE_CLASS_KIND_AIRPLANE != 0 {
-        Action::Sequence(EE_UNITS_ACTION_AIRPLANE)
+        Action::Sequence(ActionSequence::Airplane)
     } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
-        Action::Sequence(EE_UNITS_ACTION_BUILDING_PRIEST)
+        Action::Sequence(ActionSequence::BuildingPriest)
     } else if k & EE_CLASS_KIND_GATE != 0 {
-        Action::Sequence(EE_UNITS_ACTION_GATE)
+        Action::Sequence(ActionSequence::Gate)
     } else if k & EE_CLASS_KIND_HELICOPTER_PRIEST != 0 {
-        Action::Sequence(EE_UNITS_ACTION_HELICOPTER_PRIEST)
+        Action::Sequence(ActionSequence::HelicopterPriest)
     } else if k & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
-        Action::Sequence(EE_UNITS_ACTION_HELICOPTER_TRANSPORT)
+        Action::Sequence(ActionSequence::HelicopterTransport)
     } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
-        Action::Sequence(EE_UNITS_ACTION_MINING_BUILDING)
+        Action::Sequence(ActionSequence::MiningBuilding)
     } else if k & EE_CLASS_KIND_PLANET_SPACESHIP != 0 {
-        Action::Sequence(EE_UNITS_ACTION_PLANET_SPACESHIP)
+        Action::Sequence(ActionSequence::PlanetSpaceship)
     } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
-        Action::Sequence(EE_UNITS_ACTION_CITIZEN)
+        Action::Sequence(ActionSequence::Citizen)
     } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
-        Action::Sequence(EE_UNITS_ACTION_BASIC_PRIEST)
+        Action::Sequence(ActionSequence::BasicPriest)
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        Action::Sequence(EE_UNITS_ACTION_BUILDING)
+        Action::Sequence(ActionSequence::Building)
     } else if k & EE_CLASS_KIND_HELICOPTER != 0 {
-        Action::Sequence(EE_UNITS_ACTION_HELICOPTER)
+        Action::Sequence(ActionSequence::Helicopter)
     } else if k & EE_CLASS_KIND_LAND != 0 {
-        Action::Sequence(EE_UNITS_ACTION_LAND)
+        Action::Sequence(ActionSequence::Land)
     } else if k & EE_CLASS_KIND_LANDABLE != 0 {
-        Action::Sequence(EE_UNITS_ACTION_LANDABLE)
+        Action::Sequence(ActionSequence::Landable)
     } else if k & EE_CLASS_KIND_MISSILE != 0 {
         Action::Missile
     } else if k & EE_CLASS_KIND_NAVAL != 0 {
-        Action::Sequence(EE_UNITS_ACTION_NAVAL)
+        Action::Sequence(ActionSequence::Naval)
     } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
         Action::Projectile
     } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
-        Action::Sequence(EE_UNITS_ACTION_SPACESHIP)
+        Action::Sequence(ActionSequence::Spaceship)
     } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-        Action::Sequence(EE_UNITS_ACTION_SUBMERGED_NAVAL)
+        Action::Sequence(ActionSequence::SubmergedNaval)
     } else {
-        Action::Sequence(EE_UNITS_ACTION_BASE)
+        Action::Sequence(ActionSequence::Base)
     }
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum Update {
-    Sequence(i32),
+    Sequence(UpdateSequence),
     Bomb,
     Priest,
     Torpedo,
@@ -160,74 +64,60 @@ enum Update {
 }
 fn update_for(k: u64) -> Update {
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_AIR_ANIMAL)
+        Update::Sequence(UpdateSequence::AirAnimal)
     } else if k & EE_CLASS_KIND_FORTRESS != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_FORTRESS)
+        Update::Sequence(UpdateSequence::Fortress)
     } else if k & EE_CLASS_KIND_BOMB != 0 {
         Update::Bomb
     } else if k & EE_CLASS_KIND_BUILDING_PRIEST != 0 {
         Update::Priest
     } else if k & EE_CLASS_KIND_GATE != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_GATE)
+        Update::Sequence(UpdateSequence::Gate)
     } else if k & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_HELICOPTER_TRANSPORT)
+        Update::Sequence(UpdateSequence::HelicopterTransport)
     } else if k & EE_CLASS_KIND_LAND_CITIZEN != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_LAND_CITIZEN)
+        Update::Sequence(UpdateSequence::LandCitizen)
     } else if k & EE_CLASS_KIND_LAND_TRANSPORT != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_LAND_TRANSPORT)
+        Update::Sequence(UpdateSequence::LandTransport)
     } else if k & EE_CLASS_KIND_MINING_BUILDING != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_MINING_BUILDING)
+        Update::Sequence(UpdateSequence::MiningBuilding)
     } else if k & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_NAVAL_BUILDING)
+        Update::Sequence(UpdateSequence::NavalBuilding)
     } else if k & EE_CLASS_KIND_NAVAL_CITIZEN != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_NAVAL_CITIZEN)
+        Update::Sequence(UpdateSequence::NavalCitizen)
     } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_SPACE_BUILDING)
+        Update::Sequence(UpdateSequence::SpaceBuilding)
     } else if k & EE_CLASS_KIND_TORPEDO != 0 {
         Update::Torpedo
     } else if k & EE_CLASS_KIND_AMBIENT != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_AMBIENT)
+        Update::Sequence(UpdateSequence::Ambient)
     } else if k & EE_CLASS_KIND_BASIC_CITIZEN != 0 {
         Update::Citizen
     } else if k & EE_CLASS_KIND_BASIC_PRIEST != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_BASIC_PRIEST)
+        Update::Sequence(UpdateSequence::BasicPriest)
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_BUILDING)
+        Update::Sequence(UpdateSequence::Building)
     } else if k & EE_CLASS_KIND_HELICOPTER != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_HELICOPTER)
+        Update::Sequence(UpdateSequence::Helicopter)
     } else if k & EE_CLASS_KIND_LAND != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_LAND)
+        Update::Sequence(UpdateSequence::Land)
     } else if k & EE_CLASS_KIND_LANDABLE != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_LANDABLE)
+        Update::Sequence(UpdateSequence::Landable)
     } else if k & EE_CLASS_KIND_MISSILE != 0 {
         Update::Missile
     } else if k & EE_CLASS_KIND_NAVAL != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_NAVAL)
+        Update::Sequence(UpdateSequence::Naval)
     } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
         Update::Projectile
     } else if k & EE_CLASS_KIND_SPACESHIP != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_SPACESHIP)
+        Update::Sequence(UpdateSequence::Spaceship)
     } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_SUBMERGED_NAVAL)
+        Update::Sequence(UpdateSequence::SubmergedNaval)
     } else if k & EE_CLASS_KIND_TRANSPORT != 0 {
-        Update::Sequence(EE_UNITS_UPDATE_TRANSPORT)
+        Update::Sequence(UpdateSequence::Transport)
     } else {
         Update::None
     }
-}
-
-fn kinds<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> u64 {
-    s.s(EE_UNITS_UCK_KINDS) as u64
-}
-
-/// `ActionChanged(unit)`: the body of the class's kind.
-pub fn action_changed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    match action_for(kinds(&mut s)) {
-        Action::Missile => s.s(EE_UNITS_UCK_MISSILE_ACTION_CHANGED),
-        Action::Projectile => s.s(EE_UNITS_UCK_PROJECTILE_ACTION_CHANGED),
-        Action::Sequence(kind) => s.b(EE_UNITS_UCK_ACTION_CHANGED, i64::from(kind)),
-    };
 }
 
 /// The AI can change the class and animation. Capture the live unit's
@@ -243,65 +133,30 @@ impl ClassUpdate {
         Self {
             target: crate::units::upd_entry::UpdateTarget::from_unit(unit),
             class: class.as_handle(),
-            update: update_for(class_kinds_of(class.fields.mCategory)),
-        }
-    }
-
-    fn run<H: UcHost + ?Sized>(
-        self,
-        host: &mut H,
-        sequence: impl FnOnce(i32, u64, crate::units::upd_entry::UpdateTarget) -> bool,
-    ) -> bool {
-        if let Update::Sequence(kind) = self.update {
-            sequence(kind, self.class, self.target)
-        } else {
-            update_member(&mut S { h: host, class: self.class, unit: self.target.unit }, self.update)
+            update: match update_for(class_kinds_of(class.fields.mCategory)) {
+                Update::Priest
+                    if unit.complex.mIsFoundation
+                        && unit.unit.mHitPoints > 0
+                        && unit.complex.mCurrentPhysicsAction != 2 =>
+                {
+                    Update::None
+                }
+                update => update,
+            },
         }
     }
 }
-
-/// `Update(unit)`: the sequence or member of the class's kind.
-#[cfg(test)]
-fn update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    match update_for(kinds(&mut s)) {
-        Update::Sequence(kind) => {
-            s.b(EE_UNITS_UCK_UPDATE, i64::from(kind));
-        }
-        member => {
-            update_member(&mut s, member);
-        }
-    }
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Effect {
+    None,
+    Catalina,
+    Naval,
+    Dock,
+    Land,
+    Trail,
+    Projectile,
 }
-
-fn update_member<H: UcHost + ?Sized>(s: &mut S<'_, H>, update: Update) -> bool {
-    match update {
-        Update::Bomb => {
-            s.s(EE_UNITS_UCK_BOMB_UPDATE);
-        }
-        Update::Priest => return s.s(EE_UNITS_UCK_PRIEST_UPDATES) != 0 && s.s(EE_UNITS_UCK_PRIEST_UPDATE) != 0,
-        Update::Torpedo => {
-            s.s(EE_UNITS_UCK_TORPEDO_UPDATE);
-        }
-        Update::Citizen => {
-            s.s(EE_UNITS_UCK_CITIZEN_UPDATE);
-        }
-        Update::Missile => {
-            s.s(EE_UNITS_UCK_MISSILE_UPDATE);
-        }
-        Update::Projectile => {
-            s.s(EE_UNITS_UCK_PROJECTILE_UPDATE);
-        }
-        Update::None => {}
-        Update::Sequence(_) => unreachable!("update sequence handled at dispatch"),
-    }
-    false
-}
-
-/// Ripple visibility depends on the kind, including the Catalina and dock exceptions.
-pub fn update_effects<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    let k = kinds(&mut s);
+fn effect_for(k: u64) -> Effect {
     if k & (EE_CLASS_KIND_AIR_ANIMAL
         | EE_CLASS_KIND_FORTRESS
         | EE_CLASS_KIND_HELICOPTER_PRIEST
@@ -309,10 +164,10 @@ pub fn update_effects<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         | EE_CLASS_KIND_SPACE_BUILDING)
         != 0
     {
-        return;
+        return Effect::None;
     }
-    let ripple = if k & EE_CLASS_KIND_AIRPLANE != 0 {
-        EE_UNITS_UCK_RIPPLES_DUE
+    if k & EE_CLASS_KIND_AIRPLANE != 0 {
+        Effect::Catalina
     } else if k
         & (EE_CLASS_KIND_NAVAL_BUILDING
             | EE_CLASS_KIND_SEA_ANIMAL
@@ -323,71 +178,49 @@ pub fn update_effects<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
             | EE_CLASS_KIND_TRANSPORT)
         != 0
     {
-        EE_UNITS_UCK_RIPPLES_DUE_3
+        Effect::Naval
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        EE_UNITS_UCK_RIPPLES_DUE_4
+        Effect::Dock
     } else if k & EE_CLASS_KIND_LAND != 0 {
-        EE_UNITS_UCK_RIPPLES_DUE_5
+        Effect::Land
+    } else if k & EE_CLASS_KIND_MISSILE != 0 {
+        Effect::Trail
+    } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
+        Effect::Projectile
     } else {
-        if k & EE_CLASS_KIND_MISSILE != 0 {
-            if s.s(EE_UNITS_UCK_TRAIL_DUE) != 0 {
-                s.s(EE_UNITS_UCK_UPDATE_TRAIL);
-            }
-        } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
-            s.s(EE_UNITS_UCK_PROJECTILE_EFFECTS);
-        }
-        return;
-    };
-    if s.s(ripple) != 0 {
-        s.s(EE_UNITS_UCK_UPDATE_RIPPLES);
+        Effect::None
     }
 }
-
-/// `EvaluateCondition(unit, event)`: the kinds' answer (cls_condition.rs), else the shots' (-1 torpedo, -2 missile,
-/// -3 projectile).
-pub fn evaluate_condition<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, event: i64) -> i64 {
-    let mut s = S { h, class, unit };
-    let answer = s.b(EE_UNITS_UCK_CONDITION, event) as i32;
-    match answer {
-        -1 => s.b(EE_UNITS_UCK_TORPEDO_CONDITION, event),
-        -2 => s.b(EE_UNITS_UCK_MISSILE_CONDITION, event),
-        -3 => s.b(EE_UNITS_UCK_PROJECTILE_CONDITION, event),
-        _ => i64::from(answer),
-    }
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+enum Arrival {
+    Landing(bool),
+    OffshoreBuilding,
+    Transport,
+    Naval,
+    Submerged,
+    Base,
 }
-
-/// `HasArrived(unit, value)`: the test of the class's deepest kind with one.
-pub fn has_arrived<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    let mut s = S { h, class, unit };
-    let k = kinds(&mut s);
-    let arrived = |s: &mut S<'_, H>, op: i32, b: i64| s.f(op, 0, b, 0, &mut [value, 0.0, 0.0, 0.0]) != 0;
+fn arrival_for(k: u64) -> Arrival {
     if k & EE_CLASS_KIND_AIR_ANIMAL != 0 {
-        return arrived(&mut s, EE_UNITS_UCK_LANDING_ARRIVED, 1);
+        Arrival::Landing(true)
+    } else if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
+        Arrival::OffshoreBuilding
+    } else if k & EE_CLASS_KIND_NAVAL_TRANSPORT != 0 {
+        Arrival::Transport
+    } else if k & EE_CLASS_KIND_LANDABLE != 0 {
+        Arrival::Landing(false)
+    } else if k & EE_CLASS_KIND_NAVAL != 0 {
+        Arrival::Naval
+    } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+        Arrival::Submerged
+    } else {
+        Arrival::Base
     }
-    if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
-        return arrived(&mut s, EE_UNITS_UCK_SPACE_BUILDING_ARRIVED, 0);
-    }
-    if k & EE_CLASS_KIND_NAVAL_TRANSPORT != 0 {
-        return arrived(&mut s, EE_UNITS_UCK_NAVAL_TRANSPORT_ARRIVED, 0);
-    }
-    if k & EE_CLASS_KIND_LANDABLE != 0 {
-        return arrived(&mut s, EE_UNITS_UCK_LANDING_ARRIVED, 0);
-    }
-    if k & EE_CLASS_KIND_NAVAL != 0 {
-        return arrived(&mut s, EE_UNITS_UCK_NAVAL_ARRIVED, 0);
-    }
-    if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-        return arrived(&mut s, EE_UNITS_UCK_SUBMERGED_ARRIVED, 0);
-    }
-    arrived(&mut s, EE_UNITS_UCK_BASE_ARRIVED, 0)
 }
 
-/// `HasRoom(unit, cargo)`: a fortress's test; any transport has room; the others none.
-pub fn has_room<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, cargo: u64) -> bool {
-    let mut s = S { h, class, unit };
-    let k = kinds(&mut s);
+fn room_for(k: u64, fortress: impl FnOnce() -> bool) -> bool {
     if k & EE_CLASS_KIND_FORTRESS != 0 {
-        return s.a(EE_UNITS_UCK_FORTRESS_HAS_ROOM, cargo) != 0;
+        return fortress();
     }
     k & (EE_CLASS_KIND_HELICOPTER_TRANSPORT
         | EE_CLASS_KIND_LAND_TRANSPORT
@@ -396,136 +229,143 @@ pub fn has_room<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, cargo: u64
         != 0
 }
 
-/// `SelectUnitToRelease(unit)`: the naval and space buildings' choice, the buildings', else none.
-pub fn select_to_release<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
-    let k = kinds(&mut s);
-    if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
-        return s.s(EE_UNITS_UCK_NAVAL_SELECT) != 0;
-    }
-    if k & EE_CLASS_KIND_BUILDING != 0 {
-        return s.s(EE_UNITS_UCK_BUILDING_SELECT) != 0;
-    }
-    false
-}
-
-/// `FindBoardingLocation(unit, transport, location, out)`: a transport's, else none (`location`, `out` the caller's
-/// points).
-pub fn boarding_location<H: UcHost + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    transport: u64,
-    location: i64,
-    out: i64,
-) -> bool {
-    let mut s = S { h, class, unit };
-    if kinds(&mut s) & EE_CLASS_KIND_TRANSPORT != 0 {
-        return s.abc(EE_UNITS_UCK_BOARDING_LOCATION, transport, location, out) != 0;
-    }
-    false
-}
-
-/// `GetSurroundingTiles(unit, tiles, corners, append)`: the gate's, the building's or the base body.
-pub fn surrounding_tiles<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, tiles: u64, corners: i64, append: i64) {
-    let mut s = S { h, class, unit };
-    let k = kinds(&mut s);
-    let op = if k & EE_CLASS_KIND_GATE != 0 {
-        EE_UNITS_UCK_GATE_SURROUNDING
-    } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        EE_UNITS_UCK_BUILDING_SURROUNDING
-    } else {
-        EE_UNITS_UCK_BASE_SURROUNDING
-    };
-    s.abc(op, tiles, corners, append);
-}
-
-/// Runs dispatcher `what` (`EE_UNITS_UCK_DO_*`) of `class` on `unit` with its arguments; the answer, or 0.
-#[allow(clippy::too_many_arguments)]
-pub fn run<H: UcHost + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: f32) -> i64 {
-    match what {
-        EE_UNITS_UCK_DO_ACTION_CHANGED => action_changed(h, class, unit),
-        EE_UNITS_UCK_DO_UPDATE_EFFECTS => update_effects(h, class, unit),
-        EE_UNITS_UCK_DO_EVALUATE_CONDITION => return evaluate_condition(h, class, unit, b),
-        EE_UNITS_UCK_DO_HAS_ARRIVED => return i64::from(has_arrived(h, class, unit, f)),
-        EE_UNITS_UCK_DO_HAS_ROOM => return i64::from(has_room(h, class, unit, a)),
-        EE_UNITS_UCK_DO_SELECT_TO_RELEASE => return i64::from(select_to_release(h, class, unit)),
-        EE_UNITS_UCK_DO_BOARDING_LOCATION => return i64::from(boarding_location(h, class, unit, a, b, c)),
-        EE_UNITS_UCK_DO_SURROUNDING_TILES => surrounding_tiles(h, class, unit, a, b, c),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use std::os::raw::c_void;
+    use crate::combat::{
+        cg_query::*,
+        shots::{shot_step_of, EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SHOT_TORPEDO},
+    };
+    use crate::units::{
+        cls_host, uc_body::game::Game, ucb_release, uck_dispatch::game::kinds, ucs_shots, ucx_transports, upd_entry,
+    };
 
-    use crate::units::uc_body::game::uc_host;
-
-    #[derive(Default)]
-    pub(crate) struct GameK {
-        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
-    }
-
-    /// Give the body the caller's tile buffer, preserving append order across nested calls.
     pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        let mut host = GameK::default();
-        host.scratch.surrounding = std::mem::take(tiles);
-        surrounding_tiles(&mut host, objects.0, objects.1, 1, corners, i64::from(append));
-        *tiles = host.scratch.surrounding;
+        let k = kinds(objects.0);
+        let collect = if k & EE_CLASS_KIND_GATE != 0 {
+            crate::units::ucb_gate::game::collect_surrounding
+        } else if k & EE_CLASS_KIND_BUILDING != 0 {
+            ucb_release::game::collect_surrounding
+        } else {
+            crate::units::uc_rest::game::collect_surrounding
+        };
+        collect(objects, corners as i32 as i64, append, tiles)
     }
-
-    impl UcHost for GameK {
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
-                return v;
+    pub fn action_changed(class: u64, unit: u64) {
+        action_in_scope(CaptureScope::default(), class, unit);
+    }
+    pub(crate) fn action_in_scope(scope: CaptureScope, class: u64, unit: u64) {
+        match action_for(kinds(class)) {
+            Action::Missile => {
+                shot_step_of(scope, EE_COMBAT_SHOT_MISSILE, false, EE_COMBAT_SO_MISSILE_ACTION, class, unit)
             }
-            if let Some(v) = crate::units::uc_view::uc_view(
-                &mut self.scratch,
-                crate::units::uc_view::Kind::Kinds,
-                op,
-                class,
-                unit,
-                a,
-                b,
-                c,
-                f,
-            ) {
-                return v;
+            Action::Projectile => {
+                shot_step_of(scope, EE_COMBAT_SHOT_PROJECTILE, false, EE_COMBAT_SO_PROJECTILE_ACTION, class, unit)
             }
-            // SAFETY: the dispatcher runs inside the C++ member that handed over its live class and unit
-            uc_host(op, [class, unit, a], [b, c], f)
+            Action::Sequence(kind) => upd_entry::UpdateTarget::of(unit).action_changed(class, kind),
         }
     }
 
-    /// Run the class update for a stepped unit, including AI-disabled units.
-    /// No world borrow survives into an action, effect, or class callback.
+    /// Snapshot after AI, then drop the world borrow before running class logic.
     pub fn update_after_ai(unit: u64, commands: impl FnMut(crate::units::uu_body::UnitAction)) {
-        let update = crate::units::host_fwd::with_unit_and_class(unit, |_, u, class| {
+        let Some(update) = crate::units::host_fwd::with_unit_and_class(unit, |_, u, class| {
             class.map(|class| ClassUpdate::read(u, class))
         })
-        .flatten();
-        if let Some(update) = update {
-            let class = update.class;
-            if update.run(&mut GameK::default(), crate::units::upd_entry::ee_units_class_update) {
-                crate::units::ucp_people::game::convert_due(class, unit, commands);
-            }
+        .flatten() else {
+            return;
+        };
+        let class = update.class;
+        let shot = |kind, func| shot_step_of(CaptureScope::default(), kind, true, func, class, unit);
+        let convert = match update.update {
+            Update::Sequence(kind) => update.target.update(class, kind),
+            Update::Priest => ucb_release::priest_update(&mut Game::default(), class, unit),
+            Update::Bomb => return ucs_shots::bomb_update(&mut Game::default(), class, unit),
+            Update::Torpedo => return shot(EE_COMBAT_SHOT_TORPEDO, EE_COMBAT_SO_TORPEDO_UPDATE),
+            Update::Missile => return shot(EE_COMBAT_SHOT_MISSILE, EE_COMBAT_SO_MISSILE_UPDATE),
+            Update::Projectile => return shot(EE_COMBAT_SHOT_PROJECTILE, EE_COMBAT_SO_PROJECTILE_UPDATE),
+            Update::Citizen => return crate::units::ucp_people::game::citizen(class, unit),
+            Update::None => return,
+        };
+        if convert {
+            crate::units::ucp_people::game::convert_due(class, unit, commands);
         }
     }
 
-    /// Safe handle-based entry point for Rust callers.
-    pub(crate) fn call(stmt: i32, objs: [u64; 3], args: [i64; 2], f: f32) -> i64 {
-        run(&mut GameK::default(), stmt, objs[0], objs[1], objs[2], args[0], args[1], f)
+    pub(crate) fn update_effects(class: u64, unit: u64) {
+        use crate::units::rec;
+        use crate::units::uc_view::effect_detailed;
+        // Read unit state only after the class has a relevant effect.
+        let effect = crate::units::uu_host::read(|token| {
+            let cls = rec::class_view(token, class)?;
+            let effect = effect_for(class_kinds_of(cls.category() as u32));
+            let links = cls.links();
+            match effect {
+                Effect::None => return None,
+                Effect::Projectile => return Some(effect),
+                Effect::Trail => {
+                    let trail = links.mTrailEffect;
+                    if trail.is_null() {
+                        return None;
+                    }
+                    let u = rec::unit_view(token, unit)?;
+                    return (u.hit_points() > 0
+                        && u.complex_fields().mVelocity != 0.0
+                        && effect_detailed(trail.raw() as u64))
+                    .then_some(effect);
+                }
+                Effect::Dock if !matches!(cls.unit_type(), 36 | 65) => return None,
+                _ => {}
+            }
+            let ripple = links.mRippleEffect;
+            if ripple.is_null() {
+                return None;
+            }
+            let u = rec::unit_view(token, unit)?;
+            let hp = u.hit_points();
+            let due = match effect {
+                Effect::Catalina => u.class()?.unit_type() == 731 && hp != 0,
+                Effect::Land => hp > 0,
+                _ => hp != 0,
+            };
+            (due && effect_detailed(ripple.raw() as u64)).then_some(effect)
+        });
+        match effect {
+            Some(Effect::Projectile) => ucs_shots::projectile_effects(&mut Game::default(), class, unit),
+            Some(Effect::Trail) => crate::units::uc_anim::update_trail(&mut Game::default(), class, unit),
+            Some(_) => crate::units::uc_anim::update_ripples(&mut Game::default(), class, unit),
+            None => {}
+        }
     }
 
+    pub(crate) fn has_arrived(class: u64, unit: u64, value: f32) -> bool {
+        match arrival_for(kinds(class)) {
+            Arrival::Landing(animal) => cls_host::ee_units_cls_landing_has_arrived(class, unit, value, animal),
+            Arrival::OffshoreBuilding => {
+                crate::units::ucb_gate::space_arrived(&mut crate::units::ucb_gate::game::GameG, class, unit, value)
+            }
+            Arrival::Transport => cls_host::ee_units_tr_naval_has_arrived(unit, value),
+            Arrival::Naval => crate::units::ucg_ground::naval_arrived(&mut Game::default(), class, unit, value),
+            Arrival::Submerged => {
+                crate::units::ucg_sea::submerged_has_arrived(&mut Game::default(), class, unit, value)
+            }
+            Arrival::Base => crate::units::cls_move_host::ee_units_mv_has_arrived(class, unit, value) != 0,
+        }
+    }
+    pub(crate) fn has_room(class: u64, unit: u64, cargo: u64) -> bool {
+        room_for(kinds(class), || ucx_transports::fortress_has_room(&mut Game::default(), class, unit, cargo))
+    }
+    pub(crate) fn select_to_release(class: u64, unit: u64) -> bool {
+        let k = kinds(class);
+        if k & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
+            ucb_release::naval_select_to_release(&mut Game::default(), class, unit)
+        } else {
+            k & EE_CLASS_KIND_BUILDING != 0 && ucb_release::select_to_release(&mut Game::default(), class, unit)
+        }
+    }
     /// `FindBoardingLocation` with typed `at` and `out` points (`objs = [class, unit, transport]`).
     pub(crate) fn boarding_location_at(objs: [u64; 3], at: [f32; 3], out: &mut [f32; 3]) -> bool {
         let [class, unit, transport] = objs;
-        let mut s = S { h: &mut GameK::default(), class, unit };
-        if kinds(&mut s) & EE_CLASS_KIND_TRANSPORT != 0 {
+        if kinds(class) & EE_CLASS_KIND_TRANSPORT != 0 {
             return crate::units::ucx_transports::boarding_location(
                 &mut crate::units::uc_body::game::Game::default(),
                 class,
@@ -537,20 +377,7 @@ pub mod game {
         }
         false
     }
-
-    /// The kind dispatcher `what` (`EE_UNITS_UCK_DO_*`) of `class` on `unit`: `a` an object (a cargo, a transport,
-    /// a tile vector), `b`, `c` values or the caller's points, `f` a value; the answer, or 0.
-    ///
-    /// # Safety
-    /// `class` is a live `EEUnitClass`, `unit` a live `EEComplexUnit` (or NULL), on the simulation thread.
-    pub fn ee_units_uck_call(what: i32, class: *mut c_void, unit: *mut c_void, a: u64, b: i64, c: i64, f: f32) -> i64 {
-        call(what, [class as usize as u64, unit as usize as u64, a], [b, c], f)
-    }
 }
-
-#[cfg(not(test))]
-pub(crate) use game::GameK;
-
 #[cfg(test)]
 #[path = "uck_kinds_tests.rs"]
 mod tests;

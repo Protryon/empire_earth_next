@@ -47,7 +47,7 @@ pub struct Player {
     /// Owned player statistics series (pointed to by `statistics.mStats` for transitional FFI readers).
     pub stats_store: Box<crate::units::player_stats::EeUnitsPlayerStats>,
     pub events: EeUnitsPlayerEventList,
-    /// Owned player lists (`objects.mLists` points to the heap `Box` for transitional FFI readers).
+    /// Player-owned lists, including off-map units.
     pub lists: Option<Box<crate::units::player_lists::EeUnitsPlayerLists>>,
     /// Running, pending and finished groups in command order.
     pub group_lists: Option<crate::units::group_obj::EeUnitsPlayerGroups>,

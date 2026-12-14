@@ -9,83 +9,70 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uc_view::{Ctx, Kind};
-use std::os::raw::c_void;
-use std::ptr::null_mut;
+use crate::units::uc_view::Ctx;
 
-use crate::units::cu_small::*;
-use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
 
-use crate::units::cu_small::game::ee_units_cu_small;
-use crate::units::u12a_small::game::ee_units_cu_tiny;
 
-fn p(h: u64) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
 
-/// A statement's answer: 0 (the member returned nothing, or its answer was dropped).
-fn done(_: i64) -> i64 {
-    0
-}
-
-/// The statement `op` of the host `kind` when it is such a call.
+/// Forward class operations to their typed implementations.
 pub(crate) fn fwd_view(
     scratch: &mut super::uc_scratch_view::Scratch,
-    kind: Kind,
     x: &Ctx<'_>,
     op: i32,
     b: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let (u, o, n) = (p(unit), p(a), null_mut::<c_void>());
     {
-        let v = match (kind, op) {
+        let v = match op {
             // the class host's (every kind's host passes them on)
-            (_, EE_UNITS_UC_DROP_PATH) => {
-                crate::units::waypoints::ee_units_waypoints_drop(unit);
-                0
-            }
-            (_, EE_UNITS_UC_R_CAN_REACH) => i64::from(ee_units_cu_small(EE_UNITS_CU_S_DO_CAN_REACH_UNIT, u, o, 0) != 0),
-            (_, EE_UNITS_UC_R_FACES_POINT) => {
+            EE_UNITS_UC_R_CAN_REACH => i64::from(crate::units::cu_small::reach(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                a,
+                false,
+            )),
+            EE_UNITS_UC_R_FACES_POINT => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
 
-            (_, EE_UNITS_UC_SET_OWNER) => done(ee_units_cu_tiny(EE_UNITS_CU_T_DO_SET_OWNER, o, u, 0, 0, 0.0, 0.0, 0.0)),
-            (_, EE_UNITS_UC_SET_GOAL) => {
+            EE_UNITS_UC_SET_OWNER => {
+                crate::units::u12a_small::set_owner(&mut crate::units::cu_body::game::Game::default(), a, unit);
+                0
+            }
+            EE_UNITS_UC_SET_GOAL => {
                 crate::units::goals::ee_units_unit_set_goal(a, b as u64, false, 0);
                 0
             }
-            (_, EE_UNITS_UC_SET_GOAL_SELF) => {
+            EE_UNITS_UC_SET_GOAL_SELF => {
                 crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
                 0
             }
-            (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {
-                done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, u, n, b as u32 as i64))
+            EE_UNITS_UC_SET_ANIMATION_FRAME => {
+                crate::units::cu_small::set_animation_frame(
+                    &mut crate::units::cu_body::game::Game::default(),
+                    unit,
+                    b as u32 as i64,
+                );
+                0
             }
-            (_, EE_UNITS_UC_RELEASE_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_RELEASE_SOUND, u, n, 0)),
-            (_, EE_UNITS_UC_SET_SOUND) => done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_SOUND, u, o, 0)),
-            (_, EE_UNITS_UC_FIRE_SHOT) => {
+            EE_UNITS_UC_FIRE_SHOT => {
                 crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
                 0
             }
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
-            (_, EE_UNITS_UC_R_LANDING_POINT) => {
+            EE_UNITS_UC_R_LANDING_POINT => {
                 let mut pt = [f[0], f[1], f[2]];
                 crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
                 f[..3].copy_from_slice(&pt);
                 0
             }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
-            (_, EE_UNITS_UC_HEAL_IN_RANGE) => {
-                let target = crate::combat::goal_heal::ee_combat_heal_target(a);
-                i64::from(crate::combat::cg_query::cgq_heal_in_range(unit, target))
-            }
-            (_, EE_UNITS_UC_R_HEIGHT_AT) => {
+            EE_UNITS_UC_R_HEIGHT_AT => {
                 f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
                 0
             }

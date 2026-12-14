@@ -72,7 +72,7 @@ fn remove(w: &mut World, player: u64, unit: u64, id: SavedUnitId) {
     detach(w.units_mut(), unit);
 }
 
-const KILLED: usize = super::player_lists::EE_UNITS_LISTS_KILLED as usize;
+use super::player_lists::PlayerList::Killed;
 
 /// Advance one batch of arena edits at a time. Each returned action runs
 /// outside the borrow, and the next batch sees any changes it made.
@@ -128,7 +128,7 @@ impl Action {
             Self::Next(index) | Self::Release { index, .. } => {
                 // Re-read the queue after dereference: callbacks can append kills.
                 let pl = w.player_by_handle(player).expect("unit owner");
-                let Some(&unit) = pl.lists.as_ref().unwrap().lists[KILLED].get(index) else {
+                let Some(&unit) = pl.lists.as_ref().unwrap()[Killed].get(index) else {
                     return Self::RemovalsDone;
                 };
                 let u = &w.units().get_by_handle(unit).expect("queued unit").rts;
@@ -149,7 +149,7 @@ impl Action {
                 Self::Release { unit, index: index + 1 }
             }
             Self::RemovalsDone => {
-                w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap().lists[KILLED].clear();
+                w.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[Killed].clear();
                 Self::Done
             }
             Self::Invalidate(unit) if !w.units().get_by_handle(unit).expect("unit").rts.mIsValid => {
@@ -245,7 +245,7 @@ mod tests {
         assert_eq!(pl.rts.mUnitCount, 3);
         assert_eq!(pl.objects.mLastUnit.raw() as u64, b);
         assert_eq!((pl.buckets[0x7f].first as u64, pl.buckets[0x7f].count), (a, 2));
-        pl.lists.as_mut().unwrap().lists[KILLED].push(c);
+        pl.lists.as_mut().unwrap()[Killed].push(c);
         let next = |w: &World, handle| w.units().handle_of_opt(w.units().get_by_handle(handle).unwrap().rts.mNext);
         assert_eq!(next(&w, a), c);
         assert_eq!(next(&w, c), b);
@@ -261,13 +261,13 @@ mod tests {
             if index == 0 {
                 assert_eq!(next(&w, a), b);
                 // An additional kill from a callback must join this pass.
-                w.player_by_handle_mut(p).unwrap().lists.as_mut().unwrap().lists[KILLED].push(a);
+                w.player_by_handle_mut(p).unwrap().lists.as_mut().unwrap()[Killed].push(a);
             }
         }
         assert_eq!(action.advance(&mut w, p), RemovalsDone);
         assert_eq!(RemovalsDone.advance(&mut w, p), Done);
         let pl = w.player_by_handle(p).unwrap();
-        assert!(pl.lists.as_ref().unwrap().lists[KILLED].is_empty());
+        assert!(pl.lists.as_ref().unwrap()[Killed].is_empty());
         assert_eq!(pl.rts.mUnitCount, 1);
         assert_eq!(pl.objects.mFirstUnit.raw() as u64, b);
         assert_eq!(pl.buckets[0x7f].first, 0);
