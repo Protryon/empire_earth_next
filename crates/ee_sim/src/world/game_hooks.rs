@@ -71,7 +71,7 @@ pub struct GameHooks {
     pub msg_group_command: fn(u64, u64, u32, i32, i32),
     /// The scenario manager's world statements on ee_game's exports (ee_game gamecpp scenario_world.rs; scenario/RTS
     /// round 5): the operation's answer, None for the C++ host's
-    pub scenario_world: fn(*mut std::ffi::c_void, u32, &[i64]) -> Option<i64>,
+    pub scenario_world: fn(*mut std::ffi::c_void, crate::scenario::world_route::WorldOp, &[i64]) -> Option<i64>,
     /// Shared read access to the game's single owned [`crate::World`] (for transitional callers without `&World`).
     pub world_read: WorldReadHook,
     /// Exclusive mutable access to the game's single owned [`crate::World`] (for transitional callers without `&mut World`).
@@ -452,7 +452,7 @@ pub fn msg_group_command(group: u64, target: u64, player_id: u32, command: i32, 
 
 /// The scenario world statement `op` (arguments `a`, context `ctx`: a host context, an effect run for the run's
 /// statements) on ee_game's exports (unregistered: None, the C++ host's).
-pub fn scenario_world(ctx: *mut std::ffi::c_void, op: u32, a: &[i64]) -> Option<i64> {
+pub fn scenario_world(ctx: *mut std::ffi::c_void, op: crate::scenario::world_route::WorldOp, a: &[i64]) -> Option<i64> {
     hooks().and_then(|h| (h.scenario_world)(ctx, op, a))
 }
 
