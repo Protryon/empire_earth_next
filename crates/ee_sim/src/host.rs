@@ -92,7 +92,6 @@ pub struct GameHost {
     /// Food through iron in resource order, before the computer player's scaling.
     pub ee_gamecpp_tech_resource_costs: fn(crate::ids::TechNodeId, i32) -> [i32; 5],
     pub ee_gamecpp_tech_obj_cost: fn(crate::ids::TechNodeId, i32, i32, f32) -> i32,
-    pub ee_rts_player_unit: fn(*mut c_void, u32) -> *mut c_void,
     pub ee_units_g_in_storm: fn(i32, i32) -> bool,
     /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),
@@ -123,7 +122,6 @@ pub struct GameHost {
     /// `RTSUnit::Invalidate`, `RTSPlayer::KillUnit` (rts)
     pub ee_app_camera_unit: fn(u32) -> u32,
     pub ee_rts_unit_invalidate: fn(*mut c_void),
-    pub ee_rts_player_kill_unit: fn(*mut c_void, *mut c_void, bool),
     /// `EEWorld::ReleaseResourceUser` (delta -1), `AddResourceUser` (+1) (gamecpp world.rs)
     pub ee_gamecpp_world_resource_users: fn(*mut c_void, *mut c_void, i32) -> u32,
     /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
@@ -141,12 +139,10 @@ pub struct GameHost {
     /// the area-effect list's dirty mark (screens), a player's pending unit (rts units.rs), the physics' unit
     /// swap queue (physics.rs)
     pub ee_screens_ael_mark_dirty: fn(usize),
-    pub ee_rts_player_pending_unit: fn(*mut c_void, u32) -> *mut c_void,
     pub ee_physics_queue_unit_swap: fn(*mut c_void, *mut c_void, *mut c_void),
     /// `RTSWorld::FlushQueuedPlacements` (rts world)
     pub ee_rts_world_flush_queued_placements: fn(),
     pub ee_rts_world_unit: fn(u32) -> *mut c_void,
-    pub ee_rts_eeplayer_add_pending_units: fn(*mut c_void, bool, bool),
     pub ee_ge_pm_set_model: fn(
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
@@ -183,11 +179,9 @@ pub struct GameHost {
     pub remove_share_bonus: fn(),
     pub ee_game_log_income: fn(u64, i32, i32),
     pub ee_gamecpp_civ_reapply: fn(u64) -> i32,
-    pub ee_rts_player_repair_pointers: fn(*mut c_void, u32, u32) -> i32,
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
     pub ee_gamecpp_db_button_release: fn(*mut c_void) -> i32,
     pub ee_gamecpp_db_button_acquire: fn(*mut c_void) -> i32,
-    pub ee_rts_player_checksum: fn(*mut c_void, *mut c_void),
     pub ee_rts_player_add_unit: fn(*mut c_void, *mut c_void, bool),
     pub ee_game_log_unit_lost: fn(u64, u64),
     pub ee_gamecpp_civ_load: fn(&mut crate::units::player_civ::EeGameCivFields, u32, u32, *mut c_void) -> i32,

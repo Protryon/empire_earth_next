@@ -590,6 +590,8 @@ fn next_bookkeeping_record_rereads_the_list_after_a_callback() {
     let mut player = Box::new(crate::world::Player::new());
     player.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
     let player = w.register_unplaced_player(player);
+    let next_unit_info_in =
+        |w: &crate::World, player, previous| unit_record(w, UnitQuery::Next { player, previous }.resolve(w)?);
     let (taken, unit) = next_unit_info_in(&w, player, 0).unwrap();
     assert_eq!((taken, unit.hit_points), (head as i64, 2));
     w.units_mut().get_mut(first).unwrap().rts.mNext = Some(replacement);
@@ -598,4 +600,78 @@ fn next_bookkeeping_record_rereads_the_list_after_a_callback() {
     assert_eq!(next_unit_info_in(&w, player, next), None);
     w.units_mut().remove(replacement);
     assert_eq!(next_unit_info_in(&w, player, head), None);
+}
+
+#[test]
+fn arena_bucket_stops_at_count_and_stale_next_id() {
+    use crate::world::unit::{Unit, Units};
+    let mut units = Units::new();
+    let (first_id, first) = units.insert(Box::new(Unit::new(true)), false);
+    let (second_id, second) = units.insert(Box::new(Unit::new(true)), false);
+    let head = units.get_mut(first_id).unwrap();
+    head.rts.mNext = Some(second_id);
+    head.rts.mUnitID = 7;
+    units.get_mut(second_id).unwrap().rts.mUnitID = 135;
+    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 1 }, 135), 0);
+    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 2 }, 135), second as usize);
+    units.remove(second_id).unwrap();
+    let (replacement, _) = units.insert(Box::new(Unit::new(true)), false);
+    units.get_mut(replacement).unwrap().rts.mUnitID = 135;
+    assert_eq!(find_bucket_unit(&units, EeRtsUnitBucket { first: first as usize, count: 2 }, 135), 0);
+}
+
+#[test]
+fn pending_entries_are_reloaded_after_each_add() {
+    use crate::units::player_lists::{EeUnitsPlayerLists, EE_UNITS_LISTS_PENDING};
+    use crate::world::game_hooks::with_world_mut;
+    const PENDING: usize = EE_UNITS_LISTS_PENDING as usize;
+    let mut pl = Box::new(crate::world::Player::new());
+    let mut lists = Box::<EeUnitsPlayerLists>::default();
+    lists.lists[PENDING] = vec![11, 12];
+    pl.lists = Some(lists);
+    let player = with_world_mut(|w| w.register_unplaced_player(pl));
+    let mut seen = Vec::new();
+    visit_pending(player, |unit| {
+        seen.push(unit);
+        if unit == 11 {
+            crate::units::player::with_player_mut(player, |p| p.lists.as_deref_mut().unwrap().lists[PENDING].push(13));
+        }
+    });
+    assert_eq!(seen, [11, 12, 13]);
+    assert_eq!(pending_unit(player, 3), None);
+    with_world_mut(|w| drop(w.take_player_by_addr(player as usize)));
+}
+
+#[test]
+fn kills_are_queued_once_unless_forced() {
+    use crate::units::player_lists::{EeUnitsPlayerLists, EE_UNITS_LISTS_KILLED};
+    let mut w = crate::World::new();
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.lists = Some(Box::<EeUnitsPlayerLists>::default());
+    let player = w.register_unplaced_player(pl);
+    let (_, u) = w.units_mut().insert(Box::new(crate::world::unit::Unit::new(true)), false);
+    for force in [false, false, true] {
+        assert_eq!(queue_kill_in(&mut w, player, u, force), Some(0));
+    }
+    assert!(w.units().get_by_handle(u).unwrap().rts.mIsQueuedForDelete);
+    assert_eq!(
+        w.player_by_handle(player).unwrap().lists.as_deref().unwrap().lists[EE_UNITS_LISTS_KILLED as usize],
+        [u, u]
+    );
+}
+
+#[test]
+fn rts_checksum_writes_the_name_then_both_fixed_tags() {
+    let mut p = crate::world::Player::new();
+    p.rts.mPlayerID = 2;
+    p.rts.mUnitCount = 2;
+    p.rts.mNextUniqueID = 0x81;
+    let mut out = ee_base::error::checksum::EeErrorChecksum::new(true);
+    checksum(&p, &mut out);
+    assert_eq!(out.entries.len(), 3);
+    assert!(out.entries[0].description.starts_with(b"UWideString ("));
+    assert_eq!(out.entries[1].description, b"RTSPlayer-HashChecksum");
+    assert_eq!(out.entries[1].checksum, 0);
+    assert_eq!(out.entries[2].description, b"RTSPlayer");
+    assert_eq!(out.entries[2].checksum, 151);
 }

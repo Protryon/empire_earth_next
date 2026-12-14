@@ -1390,11 +1390,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EU_KILL_UNIT => {
-            (crate::host::game().ee_rts_player_kill_unit)(
-                p(crate::units::rec::unit_player_handle(unit)),
-                p(unit),
-                false,
-            );
+            crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(unit), unit, false);
             0
         }
         EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as i32, c as i32) as i64,
@@ -2089,7 +2085,7 @@ pub(in crate::units) fn ub(
             0
         }
         EE_UNITS_UB_ADD_PENDING_UNITS => {
-            (crate::host::game().ee_rts_eeplayer_add_pending_units)(p(a), false, true);
+            crate::units::player_units::add_pending_units(a, false, true);
             0
         }
         EE_UNITS_UB_TECH_CLASS => crate::tech::tree_objects::from_handle(a as i64)
@@ -2289,7 +2285,7 @@ pub(in crate::units) fn ub(
             })
         })
         .unwrap_or(0) as u32 as i64,
-        EE_UNITS_UB_PENDING_UNIT => (crate::host::game().ee_rts_player_pending_unit)(p(a), c as u32) as usize as i64,
+        EE_UNITS_UB_PENDING_UNIT => crate::units::player_units::pending_unit(a, c as u32 as usize).unwrap_or(0) as i64,
         EE_UNITS_UB_QUEUE_SWAP => {
             (crate::host::game().ee_physics_queue_unit_swap)(p(physics()), p(a), p(b));
             0
@@ -2606,7 +2602,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             0
         }
         33 => {
-            (crate::host::game().ee_rts_player_kill_unit)(p(crate::units::rec::unit_player_handle(a)), p(a), false);
+            crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(a), a, false);
             0
         }
         // SetHitPoints(x), SetBuilt(1, 0, 1)

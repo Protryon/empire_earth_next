@@ -372,11 +372,8 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             with_unit_mut(unit, |u| u.complex.mAnimationTime = t);
             0
         }
-        // units round 21 (fork E): `ee_rts_player_kill_unit(unit->mPlayer, a, false)`
         EE_UNITS_UPD_X_KILL_UNIT => {
-            let player =
-                std::ptr::with_exposed_provenance_mut::<c_void>(crate::units::rec::unit_player_handle(unit) as usize);
-            (crate::host::game().ee_rts_player_kill_unit)(player, p(a as u64), false);
+            crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(unit), a as u64, false);
             0
         }
         EE_UNITS_UPD_REGENERATE_POWER => {
