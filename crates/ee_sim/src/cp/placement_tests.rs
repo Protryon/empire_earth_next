@@ -240,11 +240,8 @@ impl PlaceHost for Fake {
     fn class_technology(&mut self, _class: i32) -> i32 {
         0
     }
-    fn has_map(&mut self) -> bool {
-        true
-    }
-    fn map_flags(&mut self) -> u32 {
-        0
+    fn map_flags(&mut self) -> Option<u32> {
+        Some(0)
     }
     fn tile_terrain(&mut self, t: Tile) -> Option<i32> {
         Fake::on_map(t).then(|| self.terrain[(t[1] * SIZE + t[0]) as usize])

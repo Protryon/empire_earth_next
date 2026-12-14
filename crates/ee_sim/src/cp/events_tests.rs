@@ -30,20 +30,11 @@ impl PlayerHost for Fake {
     fn team_contains(&mut self, _team: u32, _player: u32) -> bool {
         false
     }
-    fn num_players(&mut self) -> u32 {
-        self.players.len() as u32
+    fn human_players(&mut self) -> Vec<u64> {
+        self.players.iter().enumerate().skip(1).filter(|(_, p)| p.0).map(|(i, _)| 0x500 + i as u64).collect()
     }
-    fn num_world_players(&mut self) -> u32 {
-        self.players.len() as u32
-    }
-    fn player_human(&mut self, i: u32) -> Option<bool> {
-        self.players.get(i as usize).map(|p| p.0)
-    }
-    fn player_population(&mut self, i: u32) -> i32 {
-        self.players[i as usize].1
-    }
-    fn player_handle_at(&mut self, i: u32) -> u64 {
-        0x500 + i as u64
+    fn player_population(&mut self, player: u64) -> i32 {
+        self.players[(player - 0x500) as usize].1
     }
     fn path_area_id(&mut self, t: Tile) -> u16 {
         if t[0] < 10 {

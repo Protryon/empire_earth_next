@@ -1,0 +1,178 @@
+//! Unit notifications resolve the unit and its linked records in the same World
+//! as the receiving player's state. Only scalar values survive the read phase.
+use super::units_state::*;
+use super::CpHandle;
+use crate::world::{ClassView, PlayerView, UnitView};
+use crate::World;
+
+pub(super) const CAT_LAND_CITIZEN: u64 = 6;
+pub(super) const CAT_NAVAL_CITIZEN: u64 = 0x16;
+pub(super) const NO_TILE: i64 = -10000;
+
+/// `EEUnitClass::IsBuilding`: the class body table's answer for its category.
+pub(super) fn is_building(c: &ClassView<'_>) -> bool {
+    use crate::units::cls_dispatch::{EE_UNITS_BODY_IS_BUILDING, EE_UNIT_CLASS_BODIES};
+    let k = c.category();
+    k < 256 && EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][k as usize] == 1
+}
+
+pub(super) enum Notice {
+    Damage { attacker_player: i32, amount: i32, lost: i32 },
+    Dealt(i32),
+    Taken,
+    Status(i32),
+}
+
+fn on_map(world: &World, u: &UnitView<'_>) -> bool {
+    u.tile_xy().0 != NO_TILE && u.tile_in(world).is_some()
+}
+
+fn attacker_id(world: &World, me: &PlayerView<'_>, gaia: u64, victim: Option<UnitView<'_>>, living_only: bool) -> i32 {
+    let Some(a) = victim.and_then(|u| u.last_attacker_id()).and_then(|id| UnitView::from_world_id(world, id)) else {
+        return 0;
+    };
+    if living_only && a.hit_points() <= 0 {
+        return 0;
+    }
+    let friendly = a
+        .player_in(world)
+        .is_some_and(|p| p.handle() == me.handle() || (p.handle() != gaia && me.enemy(p.id() as usize) == 0));
+    if friendly
+        || (a.tile_xy().0 != NO_TILE
+            && a.tile_in(world).is_some_and(|t| t.visibility(me.id() as usize) > 1 || me.sees_all()))
+    {
+        a.id() as i32
+    } else {
+        0
+    }
+}
+
+impl Notice {
+    pub(super) fn record(self, world: &mut World, cp: CpHandle, unit: crate::ids::UnitId, gaia: u64, now: i32) {
+        let Some(u) = UnitView::from_world_id(world, unit) else { return };
+        let Some(player) = world.player_by_handle(cp.0) else { return };
+        let Some(key) = player.computer().and_then(|c| c.objects.mUnitsState) else { return };
+        let me = PlayerView::from_player(player);
+        let id = u.id() as i32;
+        match self {
+            Self::Damage { attacker_player, amount, lost } => {
+                let attacker = attacker_id(world, &me, gaia, u.complex_unit_in(world), true);
+                let citizen =
+                    u.class_in(world).is_some_and(|c| matches!(c.category(), CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN));
+                let (x, y) = u.tile_xy();
+                let mapped = on_map(world, &u);
+                if let Some(s) = world.ai_units_states_mut().get_mut(key) {
+                    s.on_damage(id, attacker_player, amount, lost, attacker, citizen, mapped, x as i32, y as i32, now);
+                }
+            }
+            Self::Dealt(amount) => {
+                let Some(p) = u.player_in(world) else { return };
+                if p.handle() == me.handle() || p.handle() == gaia || me.enemy(p.id() as usize) == 0 {
+                    return;
+                }
+                let (x, y) = u.tile_xy();
+                let mapped = on_map(world, &u);
+                if let Some(s) = world.ai_units_states_mut().get_mut(key) {
+                    s.trade(mapped, x as i32, y as i32, 0, amount, now);
+                }
+            }
+            Self::Taken => {
+                // Kill calls UnitTaken before setting hit points to zero. A live
+                // unit has only converted if its owner has already changed.
+                let killer = attacker_id(world, &me, gaia, u.is_complex().then_some(u), false);
+                let converted = u.hit_points() > 0 && u.player_in(world).is_some_and(|p| p.handle() != me.handle());
+                let unit_type = u.class_in(world).map_or(-1, |c| c.unit_type() as i32);
+                if let Some(s) = world.ai_units_states_mut().get_mut(key) {
+                    s.event_add(if converted { EV_CONVERTED } else { EV_DIED }, id, killer, unit_type, 0, now);
+                    s.held.remove(&id);
+                }
+            }
+            Self::Status(kind) => {
+                let unit_type = match (kind, u.class_in(world)) {
+                    (EV_CREATED, Some(c)) => c.unit_type() as i32,
+                    (EV_BUILT, Some(c)) if is_building(&c) => c.unit_type() as i32,
+                    (EV_IDLE, class) => class.map_or(0, |c| c.unit_type() as i32),
+                    _ => return,
+                };
+                if let Some(s) = world.ai_units_states_mut().get_mut(key) {
+                    if kind != EV_IDLE || s.held.contains(&id) {
+                        s.event_add(kind, id, 0, unit_type, 0, now);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{ClassId, PlayerId, TilePos};
+    use crate::world::{Map, Player, Unit, UnitClass};
+
+    #[test]
+    fn events_use_the_supplied_world_and_keep_damage_and_removal_rules_distinct() {
+        let mut world = World::new();
+        let me = PlayerId::new(1).unwrap();
+        let enemy = PlayerId::new(2).unwrap();
+        let mut player = Box::new(Player::new_computer());
+        player.rts.mPlayerID = 1;
+        player.saved.mEnemies[2] = 1;
+        let cp = CpHandle(player.as_handle());
+        world.set_player(me, player);
+        let mut other = Box::new(Player::new());
+        other.rts.mPlayerID = 2;
+        world.set_player(enemy, other);
+        let key = cp.ensure_units(&mut world);
+        let state = world.ai_units_states_mut().get_mut(key).unwrap();
+        state.held.insert(42);
+        state.danger_begin(4, 4);
+        let mut map = Box::new(Map::new(1.0));
+        map.rts.mSize = 1;
+        map.reserve_tiles(1);
+        map.reset_grid(1);
+        let (index, _) = map.take_next_tile(0.0).unwrap();
+        map.set_grid_slot(0, 0, Some(index));
+        world.install_map(map);
+        let mut class = UnitClass::new();
+        class.fields.mCategory = CAT_LAND_CITIZEN as u32;
+        class.fields.mUnitType = 55;
+        world.unit_classes_mut().insert(ClassId::new(3), class);
+        let mut attacker = Box::new(Unit::new(true));
+        attacker.rts.mUnitID = 43;
+        attacker.rts.mObjectKind.mValue = 2;
+        attacker.rts.mPlayer = Some(me);
+        attacker.unit.mHitPoints = 0;
+        let (attacker_id, _) = world.units_mut().insert(attacker, false);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = 2;
+        unit.rts.mUnitID = 42;
+        unit.rts.mPlayer = Some(me);
+        unit.rts.mTile = Some(TilePos::new(0, 0));
+        unit.unit.mHitPoints = 1;
+        unit.unit.mUnitClass = Some(ClassId::new(3));
+        unit.complex.mLastAttacker = Some(attacker_id);
+        let (id, _) = world.units_mut().insert(unit, false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+
+        Notice::Status(EV_IDLE).record(&mut world, cp, id, 0, 10);
+        Notice::Damage { attacker_player: 2, amount: 3, lost: 3 }.record(&mut world, cp, id, 0, 20);
+        Notice::Dealt(8).record(&mut world, cp, id, 0, 30);
+        Notice::Taken.record(&mut world, cp, id, 0, 40);
+        Notice::Status(EV_IDLE).record(&mut world, cp, id, 0, 50);
+        world.units_mut().get_mut(id).unwrap().rts.mPlayer = Some(enemy);
+        Notice::Dealt(5).record(&mut world, cp, id, 0, 60);
+        Notice::Taken.record(&mut world, cp, id, 0, 70);
+        let state = world.ai_units_states().get(key).unwrap();
+        assert_eq!(
+            state.events.iter().map(|e| (e.kind, e.time)).collect::<Vec<_>>(),
+            [(EV_IDLE, 10), (EV_ATTACKED, 20), (EV_DIED, 40), (EV_CONVERTED, 70)]
+        );
+        assert_eq!(state.events[1].other, 0);
+        assert_eq!(state.events[2].other, 43);
+        assert_eq!(state.events[2].unit_type, 55);
+        assert_eq!(state.trades.get(&(0, 0)), Some(&(3, 5)));
+        assert_eq!(state.hurt, [(0, 20)]);
+        assert!(!state.held.contains(&42));
+    }
+}

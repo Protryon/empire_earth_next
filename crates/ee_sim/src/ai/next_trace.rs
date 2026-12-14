@@ -87,8 +87,8 @@ pub fn ee_ai_new_game() {
     crate::ai::ai_world_mut(|w| {
         with_stats(&w.ai_session, Stats::reset);
         w.ai_losses.clear();
+        super::reflex::new_game(w);
     });
-    super::reflex::new_game();
 }
 
 fn counters<R>(session: &Session, id: u32, f: impl FnOnce(&mut Counters) -> R) -> R {

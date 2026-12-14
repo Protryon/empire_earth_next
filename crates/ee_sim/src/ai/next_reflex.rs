@@ -110,11 +110,9 @@ fn order_move(c: &UnitView<'_>, x: i32, y: i32) {
 
 /// `EECPReflexesNewGame` (EECPNewGame, at each new world): the militia and naval flight cool-downs cleared, so a
 /// cool-down from the last game in the process never blocks a reflex in the next
-pub(super) fn new_game() {
-    crate::ai::ai_world_mut(|w| {
-        w.ai_militia_last = [0; 64];
-        w.ai_naval_last = [0; 64];
-    });
+pub(super) fn new_game(w: &mut crate::World) {
+    w.ai_militia_last = [0; 64];
+    w.ai_naval_last = [0; 64];
 }
 
 /// `sLast[id] != 0 && now >= sLast[id] && now - sLast[id] < ms`: too soon; else the time is taken

@@ -60,6 +60,11 @@ fn world_op(herd: u64, op: i32, a: u64, b: u64, io: &mut EeHerdIo) -> Option<i64
                 _ => unreachable!(),
             })
         }
+        EE_CP_HERD_MAP_SIZE => {
+            let (width, height) = cm.map_or((0, 0), |r| (r.width, r.height));
+            io.v[..2].copy_from_slice(&[i64::from(width), i64::from(height)]);
+            0
+        }
         EE_CP_HERD_AREA_POINT => {
             // area `a`'s `GetRandomPoint()`, x high, y low
             let p = super::town_game::ee_cp_area_random_point(std::ptr::with_exposed_provenance_mut(a as usize));
