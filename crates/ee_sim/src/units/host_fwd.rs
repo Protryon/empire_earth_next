@@ -853,16 +853,8 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_CONTINENT_CATEGORY => {
             i64::from(crate::astar::objects::with_continent(a, |c| c.category).unwrap_or(0))
         }
-        // EEMovePassengers(this, a, a's player != this's), EETakeOverLoad(this, a) (uu_body.rs)
-        EE_UNITS_CU_MOVE_PASSENGERS | EE_UNITS_CU_TAKE_OVER_LOAD => {
-            use crate::units::uu_body::{EE_UNITS_UB_DO_MOVE_PASSENGERS, EE_UNITS_UB_DO_TAKE_OVER_LOAD};
-            let (what, c) = if op == EE_UNITS_CU_MOVE_PASSENGERS {
-                let diff = with_unit(a, |u| u.rts.mPlayer) != with_unit(unit, |u| u.rts.mPlayer);
-                (EE_UNITS_UB_DO_MOVE_PASSENGERS, i64::from(diff))
-            } else {
-                (EE_UNITS_UB_DO_TAKE_OVER_LOAD, 0)
-            };
-            crate::units::uu_body::game::ee_units_ub_body(what, unit, a, c, 0, 0);
+        EE_UNITS_CU_TAKE_OVER_LOAD => {
+            crate::units::uu_body::game::call(crate::units::uu_body::EE_UNITS_UB_DO_TAKE_OVER_LOAD, [unit, a], [0; 3]);
             0
         }
         // mBehavior == EEUnitBehavior::sTable[b]; the table's entry b (ee_data's list)
@@ -2107,10 +2099,6 @@ pub(in crate::units) fn ub(
         )),
         EE_UNITS_UB_KILL => {
             unit_call(crate::units::unit_calls::EE_UNITS_VC_KILL, a, c & 7);
-            0
-        }
-        EE_UNITS_UB_COPY_FROM => {
-            unit_call(crate::units::unit_calls::EE_UNITS_VC_COPY_FROM, a, b as i64);
             0
         }
         // the players' statistics (mSavedGroups' Reset and Lower, amount 1)
