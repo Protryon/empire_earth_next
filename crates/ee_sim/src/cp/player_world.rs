@@ -85,7 +85,6 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             .unwrap_or(0)
     };
     match op {
-        EE_CP_PLAYER_TEAM_WONDERS => b((crate::host::game().ee_gamecpp_wonder_enough)(v[0] as usize)),
         EE_CP_PLACE_HAS_PATHFINDING => b((crate::host::game().ee_screens_civm_has_power)(
             me as usize,
             crate::tech_consts::EECivPowerID::kCivPowerPathfinding as i32,

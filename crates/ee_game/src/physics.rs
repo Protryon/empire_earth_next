@@ -472,9 +472,12 @@ fn world() -> P {
 
 /// `f` over the world's view (the physics thread holds the world).
 fn view<R>(f: impl FnOnce(&WorldView<'_>) -> R) -> R {
-    // SAFETY: the physics thread's reads of the world it runs, as the C++ cases made them
+    with_view(|_, w| f(&w))
+}
+
+fn with_view<R>(f: impl for<'t> FnOnce(&'t ee_sim::world::WorldRead, WorldView<'t>) -> R) -> R {
     let token = crate::gamecpp::records::world_read();
-    f(&WorldView::global(&token).expect("the world's layout"))
+    f(&token, WorldView::global(&token).expect("the world's layout"))
 }
 
 fn influence_rect([bottom, left, right, top]: [i32; 4], size: i32) -> Option<ee_sim::cp::influence::EeCpRect> {
@@ -1438,12 +1441,10 @@ fn tick(p: P) {
     let mut new_result =
         if (view(|w| w.in_cinematic()) as i64) != 0 { 0 } else { with_scenario(|s| s.mGameResult) as i64 };
     if new_result == 0 {
-        if (view(|w| w.in_cinematic()) as i64) == 0 {
-            new_result = ee_sim::units::game_over_host::ee_units_check_game_over(world() as u64) as i32 as i64;
-            if new_result != 0 {
-                with_scenario(|s| s.mGameResult = new_result as i32);
-                end_game(p, new_result == 1);
-            }
+        new_result = with_view(crate::gamecpp::game_over::result) as i32 as i64;
+        if new_result != 0 {
+            with_scenario(|s| s.mGameResult = new_result as i32);
+            end_game(p, new_result == 1);
         }
     } else if result == 0 {
         end_game(p, new_result == 1);

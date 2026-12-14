@@ -142,6 +142,7 @@ pub mod ambient_io;
 pub(crate) mod app_direct;
 pub(crate) mod app_direct_ops;
 pub mod camera_io;
+pub(crate) mod game_over;
 pub mod music_io;
 pub mod options;
 pub mod preferences;

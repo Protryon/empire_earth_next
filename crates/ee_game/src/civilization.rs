@@ -277,19 +277,6 @@ fn team_players(team: usize) -> Vec<u32> {
     teams_ffi::players(team).into_iter().map(|p| p as u32).collect()
 }
 
-/// `HasEnoughWonders`: the team's players together own as many wonders as the game needs (never when none).
-pub fn ee_gamecpp_wonder_enough(team: usize) -> bool {
-    let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
-    if needed == 0 {
-        return false;
-    }
-    let mut count: u32 = 0;
-    for id in team_players(team) {
-        count = count.wrapping_add(wonder_count(crate::gamecpp::records::g_player(id as usize)));
-    }
-    count >= needed
-}
-
 /// The player's `GetNumWonderUnits()` (its wonders' list: ee_sim player_lists.rs).
 fn wonder_count(pl: P) -> u32 {
     player_op(pl as u64, EE_UNITS_LISTS_WONDERS, ListOp::Len) as u32
@@ -316,7 +303,7 @@ pub fn seconds_left(victory_time: i32, game_time: u32, built: u32) -> u32 {
 /// the team lacks the wonders).
 pub fn ee_gamecpp_wonder_countdown(team: usize, out: &mut u32) -> *mut c_void {
     let needed = crate::gamecpp::records::g_fields().mNumberOfWondersToWin;
-    let (winner, value) = if ee_gamecpp_wonder_enough(team) {
+    let (winner, value) = if teams_ffi::has_enough_wonders(team) {
         let mut entries = Vec::new();
         for id in team_players(team) {
             let pl = crate::gamecpp::records::g_player(id as usize);

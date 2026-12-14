@@ -91,7 +91,6 @@ pub mod explore;
 pub mod ffi;
 mod fo_fwd_view;
 pub mod game_over;
-pub mod game_over_host;
 pub mod gather;
 pub mod gather_spot;
 pub mod gather_world;

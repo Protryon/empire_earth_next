@@ -1,8 +1,5 @@
-//! `EEWorld::CheckGameOver` and `EEWorldCanRecover` (the object-storage plan's lane P): the end-of-game decision
-//! over the players' and units' fields, in the C++'s order (its gotos as the flow below). The players are read
-//! through a [`GameOverHost`] (the game's reads them through the world views, game_over_host in
-//! tile_sight_host.rs); the calls that change the game (RemovePlayerFromGame, SetGameResult), the virtual
-//! `IsHuman`, the teams' victory conditions, the rules and the citizen's `CanAfford` stay C++ host calls.
+//! Victory and recovery decisions in match order. The live game supplies player
+//! views and applies player removals before the remaining teams are counted.
 
 /// What the decision reads and calls (players by index into `gWorld.mPlayers`, units by address).
 pub trait GameOverHost {
@@ -169,6 +166,24 @@ pub fn check_game_over<H: GameOverHost + ?Sized>(h: &mut H) -> i64 {
         i += 1;
     }
     result
+}
+
+#[cfg(not(test))]
+impl RecoverUnit {
+    pub fn read(token: &crate::world::WorldRead, unit: u64) -> Self {
+        use crate::units::player_views::land_building;
+        let Some(u) = crate::units::rec::unit_view(token, unit) else { return RecoverUnit::default() };
+        let class = u.class();
+        RecoverUnit {
+            hit_points: u.hit_points(),
+            first_part: u.previous_part_handle() == 0,
+            vital: class.is_some_and(|c| c.vital()),
+            naval_citizen: class.is_some_and(|c| c.category() == 0x16),
+            land_building: class.is_some_and(|c| land_building(&c)),
+            unit_type: class.map_or(0, |c| c.unit_type()),
+            built: u.is_built(),
+        }
+    }
 }
 
 #[cfg(test)]

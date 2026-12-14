@@ -46,7 +46,6 @@ pub struct GameHost {
     pub explore_unseen: fn(u64),
     pub ee_cp_engine_sees_all: fn(*mut c_void) -> bool,
     pub ee_cp_engine_fills_garrison: fn(*mut c_void) -> bool,
-    pub ee_gamecpp_wonder_enough: fn(usize) -> bool,
     pub ee_screens_civm_has_power: fn(usize, i32) -> bool,
     pub ee_screens_ae_radius: fn(usize) -> f32,
     pub ee_screens_ae_recount: fn(usize, f32),
@@ -80,7 +79,6 @@ pub struct GameHost {
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
     pub load_unit_script: fn(&[u8]) -> Option<Vec<u8>>,
-    pub ee_units_game_over_host: fn(i32, i64, i64) -> i64,
     pub ee_units_ghost_host: fn(u64, crate::units::ghost_body::GhostRequest<'_>) -> i64,
     /// The calamity manager's and the weather's answers (ee_game gamecpp unit_map.rs)
     pub ee_units_g_calamity_active: fn(i32) -> bool,
