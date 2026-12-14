@@ -149,7 +149,7 @@ pub fn space_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `SpaceTransportAddToTile(unit)` (`add`) / `SpaceTransportRemoveFromTile(unit)`: the transport on (off) its own
 /// tile only.
 pub fn space_tile<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
-    let mut s = S { h, class, unit: 0 };
+    let s = S { h, class, unit: 0 };
     let complex = s.h.complex_handle(unit);
     let ([x, y], _) = s.h.tile_status(unit);
     let tile = s.h.tile_at([x, y]);
