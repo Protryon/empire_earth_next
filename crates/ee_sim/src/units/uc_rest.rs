@@ -141,8 +141,6 @@ pub const EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY: i32 = 3148;
 pub const EE_UNITS_UC_R_STATS_INVERSE_VELOCITY: i32 = 3149;
 /// `unit->mCamouflageTimer`
 pub const EE_UNITS_UC_R_CAMOUFLAGE_TIMER: i32 = 3150;
-/// `unit->mCamouflageTimer = b`
-pub const EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER: i32 = 3151;
 /// unit `a`'s `mNextPart`
 pub const EE_UNITS_UC_R_NEXT_PART: i32 = 3152;
 /// unit `a`'s `mPreviousPart`
@@ -511,7 +509,7 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
     let mut s = S { h, class: 0, unit };
     let timer = s.s(EE_UNITS_UC_R_CAMOUFLAGE_TIMER) as u32;
     let timer = if value { timer | 0x8000_0000 } else { timer & 0x7fff_ffff };
-    s.b(EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER, i64::from(timer));
+    s.h.edit_unit(unit, UnitEdit::CamouflageTimer(timer));
 }
 
 /// `EruptVolcano(unit)`: an attack on a random point of the volcano calamity's around the unit (statements of the

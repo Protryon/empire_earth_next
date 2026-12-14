@@ -93,7 +93,7 @@ fn a_released_unit_copies_its_own_queue_and_takes_off() {
         .answer(EE_UNITS_UC_GOAL_SUITS, 1)
         .answer(EE_UNITS_UC_GOAL_CLONE, 88);
     release_unit(&mut h, 1, 2);
-    assert_eq!(h.floats_of(EE_UNITS_UC_SET_ORIENTATION)[0][0], std::f32::consts::PI);
+    assert_eq!(h.orientation(70).yaw, std::f32::consts::PI);
     assert_eq!(h.args(EE_UNITS_UC_QUEUE_GOAL_ON), [(70, 88, 0), (70, 88, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_START_ACTION), [(70, ACTION_TAKEOFF, 0)]);
     assert!(h.at(EE_UNITS_UCB_SET_HOME_BASE) < h.at(EE_UNITS_UC_START_ACTION));
@@ -123,7 +123,7 @@ fn a_paratrooper_rally_drops_where_the_last_tile_is_free() {
 #[test]
 fn an_airport_faces_its_quarter() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_AIRPORT)
+        .unit_type(UNIT_TYPE_AIRPORT)
         .answer(EE_UNITS_UCB_FACING_QUARTER, 2)
         .answer(EE_UNITS_UCB_RESOURCE_TYPE, 1);
     unit_created(&mut h, 1, 2);
@@ -169,18 +169,18 @@ fn a_converting_temple_keeps_its_conversion_effects() {
 fn buildings_sit_just_above_the_ground_and_docks_on_the_water() {
     let mut m = GeTransformation::IDENTITY.m;
     m[2][3] = 2.0;
-    let mut h = Mock::default().answer(EE_UNITS_UC_IS_COMPLEX, 1);
+    let mut h = Mock::default().complex(1);
     create_unit_at(&mut h, 1, m, 3, false, 0);
     // the transformation BaseCreateUnitAt levels: its z read into the levelling
     assert_eq!(h.floats_of(EE_UNITS_UC_LEVEL_GROUND)[0][0], 2.0 + BUILDING_LIFT);
-    let mut h = Mock::default().answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_DOCK).answer(EE_UNITS_UC_IS_COMPLEX, 1);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK).complex(1);
     create_unit_at(&mut h, 1, m, 3, false, 0);
     assert_eq!(h.floats_of(EE_UNITS_UC_LEVEL_GROUND)[0][0], 0.0);
 }
 
 #[test]
 fn an_off_map_building_gets_the_sentinel() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_IS_COMPLEX, 1);
+    let mut h = Mock::default().complex(1);
     create_unit(&mut h, 1, 3, 4, 1, false, 0);
     assert!(!h.has(EE_UNITS_UC_GROUND_POINT));
 }
@@ -201,7 +201,7 @@ fn a_mine_ties_to_the_first_resource_it_can_gather() {
 #[test]
 fn an_airport_ring_runs_along_its_runway() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_AIRPORT)
+        .unit_type(UNIT_TYPE_AIRPORT)
         .answer(EE_UNITS_UCB_COMPLEX_FIELD_OF, 5)
         .answer(EE_UNITS_UCB_TILE_SIZE_OF, 3)
         .answer(EE_UNITS_UC_UNIT_TILE_X, 10)

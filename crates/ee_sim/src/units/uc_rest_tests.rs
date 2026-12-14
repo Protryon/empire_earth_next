@@ -156,7 +156,7 @@ fn the_class_table_references_and_releases() {
 fn small_unit_bodies() {
     let mut h = Mock::default().answer(EE_UNITS_UC_R_CAMOUFLAGE_TIMER, 0x8000_0005);
     set_camouflaged(&mut h, 2, false);
-    assert_eq!(h.args(EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER), [(0, 5, 0)]);
+    assert!(h.edited(2, UnitEdit::CamouflageTimer(5)));
     let mut h = Mock::default().answer(EE_UNITS_UC_R_UNIT_REMOVED, 0);
     unit_removed(&mut h, 1);
     assert!(h.has(EE_UNITS_UC_R_SET_GONE_TIME));

@@ -63,7 +63,7 @@ fn the_plain_answers() {
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_LAND_BUILDING, 0, 0, 0), 1);
     assert_eq!(run(&mut h, EE_UNITS_BODY_CHECK_WATER_IMPACT, 0, 0, 0), 0);
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_PICKABLE, 0, 0, 0), 0);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_VOLCANO);
+    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2).unit_type(UNIT_TYPE_VOLCANO);
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_SELECTABLE, 0, 0, 0), 0);
     let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1).answer(EE_UNITS_UCK_D_UNIT_TYPE_OF, UNIT_TYPE_PATH_POINT);
     assert_eq!(run(&mut h, EE_UNITS_BODY_IS_SELECTABLE, 8, 0, 0), 1);

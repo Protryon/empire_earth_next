@@ -14,7 +14,6 @@
 use crate::units::cls_dispatch::*;
 use crate::units::uc_body::UcHost;
 use crate::units::uc_create::{base_unit_created, S};
-use crate::units::uc_produce::EE_UNITS_UC_THIS_UNIT_TYPE;
 use crate::units::uc_rest::{
     self, SoundOuts, EE_UNITS_UC_R_BASE_LOAD_MEDIA, EE_UNITS_UC_R_BASE_UNLOAD_MEDIA, EE_UNITS_UC_R_CRUISE_ALTITUDE,
 };
@@ -257,7 +256,7 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                 }
                 3 => p[2] = s.float(EE_UNITS_UC_R_CRUISE_ALTITUDE, 0, 0),
                 4 => {
-                    if s.s(EE_UNITS_UC_THIS_UNIT_TYPE) == UNIT_TYPE_AMB_CATTAILS_1 {
+                    if s.h.creation_class(s.class).unit_type == UNIT_TYPE_AMB_CATTAILS_1 {
                         p[2] = 0.0;
                     }
                 }
@@ -372,7 +371,7 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
 }
 
 fn not_flare_or_volcano<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> bool {
-    s.s(EE_UNITS_UCK_D_IS_FLARE) == 0 && s.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_VOLCANO
+    s.s(EE_UNITS_UCK_D_IS_FLARE) == 0 && s.h.creation_class(s.class).unit_type != UNIT_TYPE_VOLCANO
 }
 
 /// `GetSoundParameters(unit, sound, outs)`: the class's body (the air animal's and the landable's are the C++

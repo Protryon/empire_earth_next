@@ -18,13 +18,35 @@ use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um::{floor, um_arctan2};
 use std::f32::consts::{FRAC_PI_2, PI};
 
+/// Construction inputs read together. Re-read after callbacks such as UnitCreated.
+#[derive(Default, Clone, Copy)]
+pub struct CreationClass {
+    pub complex: i32,
+    pub unit_type: i64,
+    pub domains: u8,
+    pub pitch: bool,
+    pub roll: bool,
+}
+
+impl CreationClass {
+    pub(crate) fn read(class: u64) -> Option<Self> {
+        crate::units::rec::with_class_ref(class, |record| {
+            let k = &record.fields;
+            Self {
+                complex: k.mIsComplex,
+                unit_type: i64::from(k.mUnitType),
+                domains: k.mDomains,
+                pitch: k.mPitchesWithTerrain,
+                roll: k.mRollsWithTerrain,
+            }
+        })
+    }
+    fn reaches_planet(self) -> bool {
+        reaches_planet(i64::from(self.domains), self.unit_type)
+    }
+}
+
 // ---- the statements (from 300; `class` the body's class, `unit` its unit, `a` an object, `b`, `c` values)
-/// `class->mIsComplex`
-pub const EE_UNITS_UC_IS_COMPLEX: i32 = 300;
-/// `class->mPitchesWithTerrain`
-pub const EE_UNITS_UC_PITCHES: i32 = 301;
-/// `class->mRollsWithTerrain`
-pub const EE_UNITS_UC_ROLLS: i32 = 302;
 /// `EEUnit::Create(class, b, c, player a)`
 pub const EE_UNITS_UC_SIMPLE_CREATE: i32 = 303;
 /// `class->SimpleUnitCreated(unit a)`
@@ -65,8 +87,6 @@ pub const EE_UNITS_UC_FREE_CAMERA: i32 = 319;
 pub const EE_UNITS_UC_CHECK_BUTTONS: i32 = 320;
 /// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
 pub const EE_UNITS_UC_SET_PLANET: i32 = 321;
-/// complex unit `a`'s `mOrientation = GEOrientation(f[0], f[1], f[2])`
-pub const EE_UNITS_UC_SET_ORIENTATION: i32 = 322;
 /// player `a`'s `LoadUnitClassMedia(class->mUnitType)`
 pub const EE_UNITS_UC_LOAD_CLASS_MEDIA_OF: i32 = 323;
 /// unit `a`'s `LoadMedia(b != 0)`
@@ -127,8 +147,6 @@ pub const EE_UNITS_UC_NEW_ATTACK_UNIT: i32 = 353;
 pub const EE_UNITS_UC_VELOCITY_FIELD: i32 = 354;
 /// `f[0] = unit->GetVelocity()`
 pub const EE_UNITS_UC_GET_VELOCITY: i32 = 355;
-/// complex unit `a`'s `SetVelocity(f[0])`
-pub const EE_UNITS_UC_SET_VELOCITY_OF: i32 = 356;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
 /// `unit->GetModel()->mTagPoints[unit->mAnimation]`
@@ -161,8 +179,6 @@ pub const EE_UNITS_UC_FLAMING_CLASS: i32 = 374;
 pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
 /// `unit->StartAction(b)`
 pub const EE_UNITS_UC_START_ACTION_SELF: i32 = 376;
-/// `unit->mIsSpecialAttack = false`
-pub const EE_UNITS_UC_CLEAR_SPECIAL: i32 = 377;
 /// complex unit `a`'s `GetUnitClass()`
 pub const EE_UNITS_UC_CLASS_OF: i32 = 378;
 /// `EEMovePassengers(complex unit a, unit, false)`
@@ -391,7 +407,8 @@ pub fn create_at_point<H: UcHost + ?Sized>(
 ) -> u64 {
     let mut s = S { h, class, unit: 0 };
     let unit;
-    if s.s(EE_UNITS_UC_IS_COMPLEX) == 0 && s.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_PATH_POINT {
+    let kind = s.h.creation_class(class);
+    if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         unit = s.abc(EE_UNITS_UC_SIMPLE_CREATE, player, x, y) as u64;
         if map != 0 {
             s.a(EE_UNITS_UC_SIMPLE_UNIT_CREATED, unit);
@@ -431,10 +448,11 @@ fn orient<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, map: u
     let mut pitch = 0.0f32;
     let mut roll = 0.0f32;
     t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-    if s.s(EE_UNITS_UC_PITCHES) != 0 {
+    let kind = s.h.creation_class(s.class);
+    if kind.pitch {
         pitch = s.h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Pitch);
     }
-    if s.s(EE_UNITS_UC_ROLLS) != 0 {
+    if kind.roll {
         roll = s.h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Roll);
     }
     t.set_orientation(RotationOrder::Ypr, heading, pitch, roll);
@@ -459,7 +477,7 @@ fn add_created<H: UcHost + ?Sized>(
     s.ab(EE_UNITS_UC_UNIT_LOAD_MEDIA, unit, i64::from(foundation));
     push_pending(s, player, unit);
     s.ab(EE_UNITS_UC_ADD_UNIT_ENTRY, unit, creator as i64);
-    if s.s(EE_UNITS_UC_THIS_UNIT_TYPE) == UNIT_TYPE_AIRPORT {
+    if s.h.creation_class(s.class).unit_type == UNIT_TYPE_AIRPORT {
         s.abc(EE_UNITS_UC_CREATE_RUNWAYS, complex, player as i64, i64::from(foundation));
     }
     if s.s(EE_UNITS_UC_ATTACHED_EFFECT) != 0 {
@@ -490,7 +508,8 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
     let player = s.b(EE_UNITS_UC_PLAYER_AT, player_id) as u64;
     check_buttons(&mut s, class, player);
     let unit;
-    if s.s(EE_UNITS_UC_IS_COMPLEX) != 1 && s.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_PATH_POINT {
+    let kind = s.h.creation_class(class);
+    if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
         unit = s.abc(EE_UNITS_UC_SIMPLE_CREATE, player, i64::from(x), i64::from(y)) as u64;
@@ -506,7 +525,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
         complex = s.abc(EE_UNITS_UC_COMPLEX_CREATE, addr(&mut t.m), player as i64, id) as u64;
         unit = complex;
         s.a(EE_UNITS_UC_UNIT_CREATED, complex);
-        if reaches_planet(s.a(EE_UNITS_UC_CLASS_DOMAINS, class), s.s(EE_UNITS_UC_THIS_UNIT_TYPE)) {
+        if s.h.creation_class(class).reaches_planet() {
             s.a(EE_UNITS_UC_SET_PLANET, complex);
         }
     }
@@ -538,7 +557,8 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     let player = s.b(EE_UNITS_UC_PLAYER_AT, player_id) as u64;
     check_buttons(&mut s, class, player);
     let unit;
-    if s.s(EE_UNITS_UC_IS_COMPLEX) == 0 && s.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_PATH_POINT {
+    let kind = s.h.creation_class(class);
+    if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         unit = s.abc(EE_UNITS_UC_SIMPLE_CREATE, player, x, y) as u64;
         s.a(EE_UNITS_UC_SIMPLE_UNIT_CREATED, unit);
     } else {
@@ -560,11 +580,10 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         complex = s.abc(EE_UNITS_UC_COMPLEX_CREATE, addr(&mut t.m), player as i64, goal_count) as u64;
         unit = complex;
         s.a(EE_UNITS_UC_UNIT_CREATED, complex);
-        if reaches_planet(s.a(EE_UNITS_UC_CLASS_DOMAINS, class), s.s(EE_UNITS_UC_THIS_UNIT_TYPE)) {
+        if s.h.creation_class(class).reaches_planet() {
             s.a(EE_UNITS_UC_SET_PLANET, complex);
         }
-        let mut f = [YAW_PI, pitch, roll, 0.0];
-        s.f(EE_UNITS_UC_SET_ORIENTATION, complex, 0, 0, &mut f);
+        s.h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
     add_created(&mut s, player, unit, complex, foundation, creator, 0);
     s.s(EE_UNITS_UC_NUM_UNITS_INC);
@@ -735,7 +754,7 @@ fn arm_shot<H: UcHost + ?Sized>(
     s.ab(EE_UNITS_UC_SET_GOAL, complex, goal);
     let velocity = s.float(velocity_op, 0, 0);
     let complex = s.a(EE_UNITS_UC_COMPLEX_OF, shot) as u64;
-    s.with_float(EE_UNITS_UC_SET_VELOCITY_OF, complex, velocity);
+    s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
     let mut here = [0.0f32; 3];
     let unit = s.unit;
     s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
@@ -827,7 +846,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         if s.a(EE_UNITS_UC_CAN_ATTACK_CLASS, target) == 0 {
             s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
         }
-        s.s(EE_UNITS_UC_CLEAR_SPECIAL);
+        s.h.edit_unit(s.unit, UnitEdit::ClearSpecial);
     }
     if cargo != 0 {
         created = cargo;
@@ -964,8 +983,10 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, target);
         t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-        let mut f = [heading, 0.0, 0.0, 0.0];
-        s.f(EE_UNITS_UC_SET_ORIENTATION, unit, 0, 0, &mut f);
+        s.h.edit_unit(
+            unit,
+            UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }),
+        );
         let depth = 1.0f32 - s.float(EE_UNITS_UC_WORLD_FLOAT, 0, WORLD_TILE_STRAY_DISTANCE);
         let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
         set_position(&mut t, [p.x, p.y, p.z]);
@@ -979,7 +1000,7 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.h.edit_unit(s.unit, UnitEdit::HealDelayFrom(s.class));
     s.s(EE_UNITS_UC_SET_FULL_HIT_POINTS);
     s.h.edit_unit(s.unit, UnitEdit::RememberMaxHitPoints);
-    s.a(EE_UNITS_UC_STOP, unit);
+    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));
     s.ab(EE_UNITS_UC_START_ACTION, unit, ACTION_IDLE);
     s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);

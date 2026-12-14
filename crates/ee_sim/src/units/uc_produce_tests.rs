@@ -9,6 +9,7 @@ struct Mock {
     answers: BTreeMap<(i32, u64), i64>,
     sequences: BTreeMap<(i32, u64), Vec<i64>>,
     finds: Vec<FindPlacement>,
+    domains: BTreeMap<u64, u8>,
     docks: Vec<bool>,
     placed: bool,
     standable: Vec<(i32, i32)>,
@@ -29,6 +30,12 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn creation_class(&mut self, class: u64) -> crate::units::uc_create::CreationClass {
+        crate::units::uc_create::CreationClass {
+            domains: self.domains.get(&class).copied().unwrap_or_default(),
+            ..Default::default()
+        }
+    }
     #[allow(clippy::too_many_arguments)]
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         assert_eq!((class, unit), (100, 1));
@@ -104,7 +111,8 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
 
 #[test]
 fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
-    let mut h = base().answer(EE_UNITS_UC_CLASS_DOMAINS, 40, 4).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    let mut h = base().answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    h.domains.insert(40, 4);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.docks, [true]);
     assert_eq!(h.count(EE_UNITS_UC_ALIGN_YAW), 1);
