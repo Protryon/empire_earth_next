@@ -17,7 +17,6 @@ use ee_sim::units::rust_goal::{
 #[cfg(not(test))]
 use ee_sim::units::script::{read_script, ScriptFile, ScriptSource};
 
-use crate::gamecpp::global_objects as gobj;
 use crate::gamecpp::records::{self as rec};
 use crate::gamecpp::{wstr, P};
 
@@ -248,22 +247,6 @@ pub fn editor_unit_under_mouse() -> i32 {
 }
 
 // ---- EEComplexUnit.cpp hosts
-
-/// `ee_rtsucpp_dummy_head`, `_head_first_slot` (was `EEComplexUnit.cpp`).
-/// The world's unit list head when `link` is it, else 0.
-pub fn rtsucpp_dummy_head(link: usize) -> usize {
-    let head = rec::g_world() + core::mem::offset_of!(gobj::WorldM, mUnits);
-    if link == head {
-        link
-    } else {
-        0
-    }
-}
-
-/// The head's first slot (its first member).
-pub fn rtsucpp_head_first_slot(head: usize) -> *mut usize {
-    head as *mut usize
-}
 
 /// Execute immediately: conversion must grant the upgrade before copying the unit,
 /// and replanting posts to the local input stream in simulation order.

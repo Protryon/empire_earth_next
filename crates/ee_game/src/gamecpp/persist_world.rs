@@ -71,11 +71,6 @@ fn fields(helper: P) -> *mut EePWorldHelperFields {
     (helper + 2 * std::mem::size_of::<P>()) as *mut EePWorldHelperFields
 }
 
-/// `&gWorld.mUnits` (the chain's head: its one member, `mFirst`, is what a unit link's pointer reaches).
-fn chain_head() -> P {
-    super::records::g_world() + core::mem::offset_of!(super::global_objects::WorldM, mUnits)
-}
-
 fn rts<'a>(u: P) -> &'a mut EeUnitsRtsUnitFields {
     // SAFETY: a live unit's RTSUnit record, used before the next C++ call that changes it
     crate::gamecpp::records::un_rts_mut(u)
@@ -504,8 +499,8 @@ pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: 
         }
         EE_UNITS_WORLD_TILE_X => rts(u).mTileX as i64,
         EE_UNITS_WORLD_LINK => {
-            let to = if io.b != 0 { io.b as P } else { chain_head() };
-            crate::gamecpp::sim_calls::unit_link(u, to);
+            let to = if io.b != 0 { io.b as P } else { ee_sim::units::placement::HEAD };
+            ee_sim::units::placement::link(u as u64, to);
             0
         }
         EE_UNITS_WORLD_STEP_LIST | EE_UNITS_WORLD_STEP_SET | EE_UNITS_WORLD_STEP_DROP | EE_UNITS_WORLD_STEP_ADD => {

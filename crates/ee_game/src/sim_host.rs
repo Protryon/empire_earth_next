@@ -49,7 +49,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_mx_sight: crate::gamecpp::map_more::ee_gamecpp_mx_sight,
     ee_screens_ae_dereference: crate::screens::area_effect_ffi::ee_screens_ae_dereference,
     ee_screens_ae_removed_from: crate::screens::area_effect_ffi::ee_screens_ae_removed_from,
-    ee_gamecpp_world_resort: crate::gamecpp::world::ee_gamecpp_world_resort,
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,
     ee_gamecpp_find_loaded_ghost_unit: crate::gamecpp::persist_world::ee_gamecpp_find_loaded_ghost_unit,
     ee_physics_unit_swap_kind: crate::physics::ee_physics_unit_swap_kind,

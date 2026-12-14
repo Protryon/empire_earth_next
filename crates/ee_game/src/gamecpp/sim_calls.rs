@@ -99,14 +99,6 @@ pub fn ae_clear(effects: bool) {
     panic!("no area effects in the tests ({effects})")
 }
 
-/// `ee_rts_unit_link(unit, after)`: the unit chained after `after` (rts units.rs)
-pub fn unit_link(unit: P, after: P) {
-    #[cfg(not(test))]
-    crate::rts::units::ffi::ee_rts_unit_link(unit as *mut c_void, after as *mut c_void);
-    #[cfg(test)]
-    panic!("no units in the tests ({unit}, {after})")
-}
-
 /// `ee_gamecpp_state_clear(&gGameState)`
 pub fn game_state_clear() {
     super::state::ee_gamecpp_state_clear(super::global_objects::gGameState.as_mut_ptr().cast::<c_void>());
