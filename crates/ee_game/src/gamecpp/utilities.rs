@@ -322,26 +322,6 @@ pub fn ee_gamecpp_play_animation_sound(
     result as *mut c_void
 }
 
-/// The camera-space point divided by its depth (1 at depth 0).
-pub fn by_depth(p: Ge3DPoint, depth: f32) -> Ge3DPoint {
-    let scale = if depth != 0.0 { 1.0 / depth } else { 1.0 };
-    Ge3DPoint::new(p.x * scale, p.y * scale, p.z * scale)
-}
-
-/// Project the source with the frame viewport. The y clip comes from the game viewport.
-pub fn project_sound([x, y, z]: [f32; 3]) -> ee_sim::units::uu_world::SoundProjection {
-    let vp = super::records::ref_of(super::rast::frame_viewport());
-    let camera = vp.camera_inverse.apply_point(Ge3DPoint::new(x, y, z));
-    let (normalized, depth) = vp.normalize_camera_point(camera, !super::global_objects::with_pref(|p| p.mB5D6));
-    let p = by_depth(normalized, depth);
-    ee_sim::units::uu_world::SoundProjection {
-        screen: [p.x, p.y, p.z],
-        depth,
-        y_clip: super::records::ref_of(super::rast::game_viewport()).y_clipping_plane,
-        zoom: super::camera_io::zoom(),
-    }
-}
-
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.
 pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
     let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
@@ -491,11 +471,9 @@ mod tests {
     }
 
     #[test]
-    fn the_report_and_the_depth_scale() {
+    fn the_report() {
         assert_eq!(checksum_verdict(true, true), b" (checksum OK)");
         assert_eq!(checksum_verdict(false, true), b" (wrong checksum, see error log)");
-        assert_eq!(by_depth(Ge3DPoint::new(2.0, 4.0, 8.0), 2.0), Ge3DPoint::new(1.0, 2.0, 4.0));
-        assert_eq!(by_depth(Ge3DPoint::new(2.0, 4.0, 8.0), 0.0), Ge3DPoint::new(2.0, 4.0, 8.0));
         assert_eq!(c_string(b"a\0b").as_bytes(), b"a");
     }
 }

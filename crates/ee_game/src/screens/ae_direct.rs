@@ -28,7 +28,10 @@ use ee_sim::world::game_hooks::area_records;
 
 /// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn effect_dereference(effect: usize) {
-    area_records().release(AreaEffectHandle::from_raw(effect).expect("live effect"));
+    area_records().release(
+        AreaEffectHandle::from_raw(effect).expect("live effect"),
+        crate::gamecpp::unit_media::ee_units_media_load,
+    );
 }
 
 /// `new EEAreaEffectTemplate`: the object (one reference), then its constructor's body.
@@ -44,7 +47,10 @@ pub(crate) fn aes_template_new() -> usize {
 
 /// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn ae_template_dereference(t: usize) {
-    area_records().release_template(AreaTemplateHandle::from_raw(t).expect("live template"));
+    area_records().release_template(
+        AreaTemplateHandle::from_raw(t).expect("live template"),
+        crate::gamecpp::unit_media::ee_units_media_load,
+    );
 }
 
 pub(crate) fn aet_set_effect(t: usize, effect: usize) {
@@ -224,11 +230,6 @@ pub(crate) fn aeh_repairable(t: usize) -> bool {
     })
 }
 
-/// `t->SetCloakableChain(true)`.
-pub(crate) fn aeh_cloak(t: usize) {
-    ee_sim::units::player_rest::game::ee_units_cloak_chain(t as u64, 0, true);
-}
-
 pub(crate) fn aeh_allied(player: usize, other: usize) -> bool {
     ee_sim::world::player_fields::allied_with(player as u64, other as u64)
 }
@@ -237,22 +238,13 @@ pub(crate) fn aeh_set_hit_points(t: usize, v: i32) {
     crate::gamecpp::gameops_direct::cx_set_hit_points(t, &[v as i64], &[]);
 }
 
-pub(crate) fn aem_unit_protected(unit: usize) -> bool {
-    crate::gamecpp::gameops_direct::cx_is_protected(unit, &[], &[]) != 0
-}
-
-/// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, false, 0, 0)`.
-pub(crate) fn ae_create_unit_effect(unit: usize, effect: usize) {
-    crate::gamecpp::gameops_direct::eff_unit(unit, &[effect as i64, 0, 0, 0, 0], &[]);
-}
-
 pub(crate) fn aes_world_unit(id: u64) -> usize {
     crate::gamecpp::gameops_direct::world_unit(0, &[id as u32 as i64], &[]) as usize
 }
 
 /// The pass's units (`EEForEachPlayersUnit` with the pass's functor): each player's units in order, each one's
 /// complex unit.
-pub(crate) fn aem_for_each(pass: u32, arg: usize, player: u64, elapsed: f32, x: f32, y: f32) {
+pub(crate) fn aem_for_each(pass: u32, arg: usize, elapsed: f32) {
     let players = super::civ_direct::aec_num_players();
     let mut i = 1;
     while i < players {
@@ -268,7 +260,7 @@ pub(crate) fn aem_for_each(pass: u32, arg: usize, player: u64, elapsed: f32, x: 
             while unit != 0 {
                 let complex = with_unit(unit, 0, |u| u.complex_unit_handle() as usize);
                 if complex != 0 {
-                    area_effect_obj::pass(&mut Ffi, pass, arg, player, elapsed, x, y, complex);
+                    area_effect_obj::pass(&mut Ffi, pass, arg, elapsed, complex);
                 }
                 unit = with_unit(unit, 0, |u| u.next().map_or(0, |n| n.handle() as usize));
             }
@@ -302,60 +294,16 @@ pub(crate) fn aem_update_area_effects(unit: usize, elapsed: f32) {
     );
 }
 
-// ---- the collector's scratch (the manager's living units and the continent query tile)
+// ---- the continent query tile
 
 struct Scratch {
-    /// the manager's rectangle (left, top, right, bottom) and units
-    aem: [i32; 4],
-    aem_units: Vec<u64>,
     tile: [i32; 2],
 }
 
-static SCRATCH: Mutex<Scratch> = Mutex::new(Scratch { aem: [0; 4], aem_units: Vec::new(), tile: [0; 2] });
+static SCRATCH: Mutex<Scratch> = Mutex::new(Scratch { tile: [0; 2] });
 
 fn scratch<R>(f: impl FnOnce(&mut Scratch) -> R) -> R {
     f(&mut SCRATCH.lock().unwrap_or_else(|e| e.into_inner()))
-}
-
-pub(crate) fn aem_units_clear() {
-    scratch(|s| s.aem_units.clear());
-}
-
-pub(crate) fn aem_rect_left(v: i32) {
-    scratch(|s| s.aem[0] = v);
-}
-
-pub(crate) fn aem_rect_top(v: i32) {
-    scratch(|s| s.aem[1] = v);
-}
-
-pub(crate) fn aem_rect_right(v: i32) {
-    scratch(|s| s.aem[2] = v);
-}
-
-pub(crate) fn aem_rect_bottom(v: i32) {
-    scratch(|s| s.aem[3] = v);
-}
-
-/// The collector's living units under the manager's rectangle (`EEAEAliveUnit`), unique.
-pub(crate) fn aem_collect_alive() {
-    let (rect, mut units) = scratch(|s| (s.aem, core::mem::take(&mut s.aem_units)));
-    ee_sim::units::uu_ffi::collect_units(
-        (rect[0], rect[1], rect[2], rect[3]),
-        |u| with_unit(u as usize, false, |v| v.hit_points() as i32 > 0),
-        &mut units,
-    );
-    scratch(|s| s.aem_units = units);
-}
-
-pub(crate) fn aem_units_count() -> usize {
-    scratch(|s| s.aem_units.len())
-}
-
-/// The collected unit's `mComplexUnit`.
-pub(crate) fn aem_unit_complex(index: usize) -> usize {
-    let u = scratch(|s| s.aem_units[index]);
-    with_unit(u as usize, 0, |v| v.complex_unit_handle() as usize)
 }
 
 pub(crate) fn aeh_tile_x(v: i32) {

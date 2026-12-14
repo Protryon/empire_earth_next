@@ -2,28 +2,81 @@
 //! reference. The holder releases it before publishing the empty slot.
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use crate::geom::viewport::GeViewport;
+
 const NONE: u32 = u32::MAX;
+
+/// The scene copies the game viewport once per frame, then changes the
+/// frame's depth range between passes. Keep the game projection separate.
+#[derive(Debug, Default)]
+pub struct FrameViewport(std::sync::RwLock<GeViewport>);
+
+impl FrameViewport {
+    pub fn snapshot(&self) -> GeViewport {
+        *self.0.read().unwrap()
+    }
+
+    pub fn publish(&self, viewport: GeViewport) {
+        *self.0.write().unwrap() = viewport;
+    }
+
+    pub fn set_depth_range(&self, near: f32, far: f32) -> GeViewport {
+        let mut viewport = self.0.write().unwrap();
+        viewport.near_depth = near;
+        viewport.far_depth = far;
+        *viewport
+    }
+}
 
 #[derive(Debug)]
 pub struct CameraTargets {
+    pub frame: FrameViewport,
+    zoom: AtomicU32,
     ids: [AtomicU32; 2],
     free: AtomicBool,
     following: AtomicBool,
     reset_target: AtomicBool,
+    projection: std::sync::RwLock<(GeViewport, bool)>,
 }
 
 impl Default for CameraTargets {
     fn default() -> Self {
         Self {
+            frame: Default::default(),
+            zoom: AtomicU32::new(0),
             ids: [AtomicU32::new(NONE), AtomicU32::new(NONE)],
             free: AtomicBool::new(false),
             following: AtomicBool::new(false),
             reset_target: AtomicBool::new(false),
+            projection: Default::default(),
         }
     }
 }
 
 impl CameraTargets {
+    pub fn set_zoom(&self, value: f32) {
+        self.zoom.store(value.to_bits(), Ordering::Relaxed);
+    }
+
+    pub fn zoom(&self) -> f32 {
+        f32::from_bits(self.zoom.load(Ordering::Relaxed))
+    }
+
+    pub fn clipping_and_mode(&self) -> (f32, bool) {
+        let (viewport, ortho) = &*self.projection.read().unwrap();
+        (viewport.y_clipping_plane, *ortho)
+    }
+
+    /// The game viewport and projection mode are changed together. Readers
+    /// never retain a lock while accessing models, sound or the world.
+    pub fn projection(&self) -> (GeViewport, bool) {
+        *self.projection.read().unwrap()
+    }
+
+    pub fn set_projection(&self, viewport: GeViewport, orthographic: bool) {
+        *self.projection.write().unwrap() = (viewport, orthographic);
+    }
+
     pub fn free(&self) -> bool {
         self.free.load(Ordering::Relaxed)
     }
@@ -64,6 +117,20 @@ impl CameraTargets {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projection_is_local_to_the_camera_and_keeps_the_matching_mode() {
+        let a = CameraTargets::default();
+        let b = CameraTargets::default();
+        let mut view = GeViewport::default();
+        view.set_rear_clipping_distance(300.);
+        a.set_projection(view, true);
+        assert_eq!(a.projection(), (view, true));
+        assert_eq!(b.projection(), (GeViewport::default(), false));
+        let snapshot = a.projection();
+        a.set_projection(GeViewport::default(), false);
+        assert_eq!(snapshot, (view, true));
+    }
 
     #[test]
     fn release_keeps_the_reference_visible_until_dropped_and_resets_only_the_second_target() {

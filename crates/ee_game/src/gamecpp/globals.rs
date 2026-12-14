@@ -310,6 +310,16 @@ mod tests {
     #[test]
     fn symbols_are_msvc_names() {
         assert_eq!(NAMES.len(), 44);
+        for retired in [
+            "gCollisionPeriod",
+            "gGhostUnitsChanged",
+            "gSightUpdatesEnabled",
+            "gFreeCamera",
+            "gCameraFollowing",
+            "gDeferComputerPlayerRestore",
+        ] {
+            assert!(NAMES.iter().all(|(name, _)| *name != retired));
+        }
         assert!(!NAMES.iter().any(|(name, _)| *name == "gCivilizationDataPath"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gEEMessageExecutedTestHook"));
         assert!(!NAMES.iter().any(|(name, _)| *name == "gMusicManager"));

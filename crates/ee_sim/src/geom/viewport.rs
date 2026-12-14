@@ -1,10 +1,5 @@
-//! `GEViewport` (`GEViewport.cpp`): the camera-space clipping planes, the orthographic and perspective projections
-//! with their screen-to-world matrices, and the world-space corners and planes of the frustum under a screen
-//! rectangle. The C++ class stays the type callers use; `GeViewport` is its C-layout mirror (the layout is pinned
-//! by `Graphics Engine/GERustViewport.h`), and the C++ members forward here.
-//!
-//! The graphics thread, the camera control and the UI call this (not the simulation), but the C++'s `f32` order is
-//! kept throughout, so the frustum the visible terrain is cut with is the original's.
+//! Camera-space clipping planes, projections and world-space frustum geometry.
+//! Rendering and simulation use the same transforms and floating-point order.
 
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeRectangle, GeTransformation, GeVector};
 use ee_base::math::um::{um_arctan, um_cos, um_sin, um_tan};

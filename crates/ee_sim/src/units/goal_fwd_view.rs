@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::audio::{self, Command as SoundCommand, Playback};
+use crate::units::audio::{self, Playback};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -138,22 +138,26 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS => {
                 let unit_type = rec::with_unit_class(a, |_, c| c.fields.mUnitType as i32).unwrap_or(0);
-                crate::units::host_fwd::preload_post(0x409, rec::unit_player_handle(a), unit_type);
+                crate::units::host_fwd::preload_post(
+                    crate::world::preload::MediaPost::UnloadClass,
+                    rec::unit_player_handle(a),
+                    unit_type,
+                );
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_GET => {
                 crate::world::game_hooks::shared().sounds.handle(io.i[0] as i32 as u32) as i64
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY => {
-                audio::submit(SoundCommand::OneShot(a as usize, [io.f[0], io.f[1], io.f[2]]));
+                audio::one_shot(a as usize, [io.f[0], io.f[1], io.f[2]]);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY_PLAIN => {
-                audio::submit(SoundCommand::OneShot(a as usize, [1.0, 0.0, 1.0]));
+                audio::one_shot(a as usize, [1.0, 0.0, 1.0]);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE => {
-                audio::play(a, Playback::DefaultVolume, None);
+                audio::play(a, Playback::DefaultVolume);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {

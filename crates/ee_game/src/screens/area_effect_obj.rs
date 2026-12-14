@@ -6,7 +6,6 @@
 // the forwards are the FFI module's (absent from a test binary)
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_base::math::types::Ge2DPoint;
 use ee_sim::tech::area_effect::{
     self as ae, AreaEffectHost, EeAreaEffectCall, EeAreaEffectData, EeAreaEffectFields, EeAreaEffectReply,
     EeAreaEffectTemplateFields,
@@ -37,13 +36,6 @@ pub(crate) fn fields(effect: usize) -> EeAreaEffectFields {
     area_records().effects.read(effect, |e| e.fields)
 }
 
-pub(crate) fn affecting_template(effect: usize) -> (i32, usize) {
-    let id = fields(effect).mTemplate.expect("affecting effect has a template").raw();
-    area_records()
-        .templates
-        .read(id, |t| (t.fields.mKind, ee_sim::ids::AreaGraphicHandle::opt_raw(t.links.mGraphicEffect)))
-}
-
 pub(crate) fn tfields(t: usize) -> EeAreaEffectTemplateFields {
     area_records().templates.read(t, |t| t.fields)
 }
@@ -52,19 +44,6 @@ pub(crate) fn tfields(t: usize) -> EeAreaEffectTemplateFields {
 fn template_of<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> EeAreaEffectTemplateFields {
     let t = c.ae_template(effect);
     tfields(t)
-}
-
-pub(crate) fn applied<C: Cpp + ?Sized>(c: &mut C, effect: usize, unit: usize) {
-    ae::applied_to(&mut Host { c, effect, target: unit }, &fields(effect));
-}
-
-/// `Covers(player, unit, point)`: the player as the original's `(int32_t)` of an unsigned long.
-pub(crate) fn covers<C: Cpp + ?Sized>(c: &mut C, effect: usize, player: u64, unit: usize, x: f32, y: f32) -> bool {
-    let e = fields(effect);
-    let t = template_of(c, effect);
-    let owner = c.ae_unit_player_id(unit);
-    let mut h = Host { c, effect, target: unit };
-    ae::covers(&mut h, &e, &t, player as i32, owner, Ge2DPoint { x, y })
 }
 
 /// `GetStrength`.
@@ -99,15 +78,6 @@ pub(crate) fn tick<C: Cpp + ?Sized>(c: &mut C, effect: usize, unit: usize, elaps
     ae::tick(&mut Host { c, effect, target: unit }, &e, &t, elapsed);
 }
 
-/// `ShowOn(unit)` 0x27bff1: the template's graphic effect on the unit, when it has one.
-pub(crate) fn show_on<C: Cpp + ?Sized>(c: &mut C, effect: usize, unit: usize) {
-    let template = c.ae_template(effect);
-    let graphic = c.ael_t_effect(template);
-    if graphic != 0 {
-        c.ae_create_unit_effect(unit, graphic);
-    }
-}
-
 /// `EEAreaEffectTemplate()`: the numbers reset, no graphic effects or media.
 pub(crate) fn template_construct<C: Cpp + ?Sized>(c: &mut C, t: usize) {
     area_records().templates.update(t, |record| record.fields = ae::template_reset());
@@ -140,34 +110,17 @@ pub(crate) fn template_init<C: Cpp + ?Sized>(c: &mut C, t: usize, d: &EeAreaEffe
 
 /// The manager's unit passes (`EEAEPassFunctor`'s pass): the original's functors, by their RTTI names.
 pub const EE_SCREENS_AEM_PASS_APPLY_GENERATED: u32 = 0; // ApplyGeneratedEffectsToOthersFunctor
-pub const EE_SCREENS_AEM_PASS_SET_AFFECTED: u32 = 1; // SetAffectedByAreaEffectFunctor
 pub const EE_SCREENS_AEM_PASS_CLEAR: u32 = 2; // ClearAreaEffectsFunctor
 pub const EE_SCREENS_AEM_PASS_REBUILD: u32 = 3; // RebuildAreaEffectRegionListFunctor
 pub const EE_SCREENS_AEM_PASS_REMOVE_REDUNDANT: u32 = 4; // RemoveRedundantAreaEffectsFunctor
 pub const EE_SCREENS_AEM_PASS_UPDATE_GENERATED: u32 = 5; // UpdateGeneratedAreaEffectsFunctor
 pub const EE_SCREENS_AEM_PASS_UPDATE_AFFECTED: u32 = 6; // UpdateAffectedByAreaEffectsFunctor
 
-/// One unit of a pass (`EEAEPassFunctor::Apply`): `arg` the effect (set affected) or the manager (rebuild),
-/// `player`, `x`, `y` the set-affected pass's, `elapsed` the updates'.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pass<C: Cpp + ?Sized>(
-    c: &mut C,
-    which: u32,
-    arg: usize,
-    player: u64,
-    elapsed: f32,
-    x: f32,
-    y: f32,
-    unit: usize,
-) {
+/// Visit a complex unit during a manager pass, with the manager for
+/// rebuild and the elapsed time for the two update passes.
+pub(crate) fn pass<C: Cpp + ?Sized>(c: &mut C, which: u32, arg: usize, elapsed: f32, unit: usize) {
     match which {
         EE_SCREENS_AEM_PASS_APPLY_GENERATED => c.aem_apply_area_effects(unit),
-        EE_SCREENS_AEM_PASS_SET_AFFECTED => {
-            if c.aem_covers(arg, player, unit, x, y) {
-                c.aem_affecting_add(unit, arg);
-                c.aem_applied_to(arg, unit);
-            }
-        }
         EE_SCREENS_AEM_PASS_CLEAR => c.aem_remove_affecting(unit),
         EE_SCREENS_AEM_PASS_REBUILD => {
             if !c.aeh_built(unit) {
@@ -202,13 +155,13 @@ pub(crate) fn clear_effects<C: Cpp + ?Sized>(c: &mut C, manager: usize) {
 /// `Tick(elapsed)` 0x27b634: the passes in the original's order (clear, apply, keep the strongest, update the
 /// generators, rebuild the active list, tick the effects), then the capture's record.
 pub(crate) fn manager_tick<C: Cpp + ?Sized>(c: &mut C, manager: usize, elapsed: f32) {
-    c.aem_for_each(EE_SCREENS_AEM_PASS_CLEAR, 0, 0, 0.0, 0.0, 0.0);
-    c.aem_for_each(EE_SCREENS_AEM_PASS_APPLY_GENERATED, 0, 0, 0.0, 0.0, 0.0);
-    c.aem_for_each(EE_SCREENS_AEM_PASS_REMOVE_REDUNDANT, 0, 0, 0.0, 0.0, 0.0);
-    c.aem_for_each(EE_SCREENS_AEM_PASS_UPDATE_GENERATED, 0, 0, elapsed, 0.0, 0.0);
+    c.aem_for_each(EE_SCREENS_AEM_PASS_CLEAR, 0, 0.0);
+    c.aem_for_each(EE_SCREENS_AEM_PASS_APPLY_GENERATED, 0, 0.0);
+    c.aem_for_each(EE_SCREENS_AEM_PASS_REMOVE_REDUNDANT, 0, 0.0);
+    c.aem_for_each(EE_SCREENS_AEM_PASS_UPDATE_GENERATED, 0, elapsed);
     clear_effects(c, manager);
-    c.aem_for_each(EE_SCREENS_AEM_PASS_REBUILD, manager, 0, 0.0, 0.0, 0.0);
-    c.aem_for_each(EE_SCREENS_AEM_PASS_UPDATE_AFFECTED, 0, 0, elapsed, 0.0, 0.0);
+    c.aem_for_each(EE_SCREENS_AEM_PASS_REBUILD, manager, 0.0);
+    c.aem_for_each(EE_SCREENS_AEM_PASS_UPDATE_AFFECTED, 0, elapsed);
     #[cfg(not(test))]
     crate::screens::area_effect_ffi::ee_screens_ae_capture_tick(elapsed);
 }
@@ -277,19 +230,6 @@ mod tests {
     }
 
     #[test]
-    fn the_unit_and_the_graphic_effect() {
-        let mut fake = Fake::default();
-        fake.answer("ae_template", &[20, 20]).answer("ael_t_effect", &[0, 40]);
-        show_on(&mut fake, 10, 30);
-        show_on(&mut fake, 10, 30);
-        assert_eq!(
-            fake.calls(),
-            "ae_template(10)\nael_t_effect(20)\n\
-             ae_template(10)\nael_t_effect(20)\nae_create_unit_effect(30, 40)"
-        );
-    }
-
-    #[test]
     fn init_takes_the_records_effects_and_media() {
         let template = fixture::template(Default::default());
         let t = template.id;
@@ -316,35 +256,27 @@ mod tests {
         manager_tick(&mut fake, 9, 2000.0);
         assert_eq!(
             fake.calls(),
-            "aem_for_each(2, 0, 0, 0.0, 0.0, 0.0)\naem_for_each(0, 0, 0, 0.0, 0.0, 0.0)\n\
-             aem_for_each(4, 0, 0, 0.0, 0.0, 0.0)\naem_for_each(5, 0, 0, 2000.0, 0.0, 0.0)\n\
-             aem_effects_release(9)\naem_effects_erase(9)\naem_for_each(3, 9, 0, 0.0, 0.0, 0.0)\n\
-             aem_for_each(6, 0, 0, 2000.0, 0.0, 0.0)"
+            "aem_for_each(2, 0, 0.0)\naem_for_each(0, 0, 0.0)\n\
+             aem_for_each(4, 0, 0.0)\naem_for_each(5, 0, 2000.0)\n\
+             aem_effects_release(9)\naem_effects_erase(9)\naem_for_each(3, 9, 0.0)\n\
+             aem_for_each(6, 0, 2000.0)"
         );
     }
 
     #[test]
     fn the_passes_units() {
         let mut fake = Fake::default();
-        fake.answer("aem_covers", &[0, 1]);
-        pass(&mut fake, EE_SCREENS_AEM_PASS_SET_AFFECTED, 40, 2, 0.0, 1.0, 2.0, 30);
-        pass(&mut fake, EE_SCREENS_AEM_PASS_SET_AFFECTED, 40, 2, 0.0, 1.0, 2.0, 31);
-        assert_eq!(
-            fake.calls(),
-            "aem_covers(40, 2, 30, 1.0, 2.0)\naem_covers(40, 2, 31, 1.0, 2.0)\naem_affecting_add(31, 40)\naem_applied_to(40, 31)"
-        );
-        let mut fake = Fake::default();
         fake.answer("aeh_built", &[0, 1]).answer("aes_own_count", &[1, 1]).answer("aes_own_at", &[40]);
-        pass(&mut fake, EE_SCREENS_AEM_PASS_REBUILD, 9, 0, 0.0, 0.0, 0.0, 30);
-        pass(&mut fake, EE_SCREENS_AEM_PASS_REBUILD, 9, 0, 0.0, 0.0, 0.0, 31);
+        pass(&mut fake, EE_SCREENS_AEM_PASS_REBUILD, 9, 0.0, 30);
+        pass(&mut fake, EE_SCREENS_AEM_PASS_REBUILD, 9, 0.0, 31);
         assert_eq!(
             fake.calls(),
             "aeh_built(30)\naeh_built(31)\naes_own_count(31)\naes_own_at(31, 0)\naem_effects_add(9, 40)\naes_own_count(31)"
         );
         let mut fake = Fake::default();
-        pass(&mut fake, EE_SCREENS_AEM_PASS_UPDATE_GENERATED, 0, 0, 1500.0, 0.0, 0.0, 30);
-        pass(&mut fake, EE_SCREENS_AEM_PASS_CLEAR, 0, 0, 0.0, 0.0, 0.0, 30);
-        pass(&mut fake, EE_SCREENS_AEM_PASS_APPLY_GENERATED, 0, 0, 0.0, 0.0, 0.0, 30);
+        pass(&mut fake, EE_SCREENS_AEM_PASS_UPDATE_GENERATED, 0, 1500.0, 30);
+        pass(&mut fake, EE_SCREENS_AEM_PASS_CLEAR, 0, 0.0, 30);
+        pass(&mut fake, EE_SCREENS_AEM_PASS_APPLY_GENERATED, 0, 0.0, 30);
         assert_eq!(
             fake.calls(),
             "aem_update_area_effects(30, 1500.0)\naem_remove_affecting(30)\naem_apply_area_effects(30)"

@@ -49,7 +49,9 @@ pub(crate) fn ui_close_form() {
 
 /// `gUserInterface->UpdateJITManufacturing()` (0x416).
 pub(crate) fn ui_update_jit() {
-    post(0x416, 0, 0);
+    if let Some(ui) = crate::screens::ui_objects::ui() {
+        ui.posts.update_jit();
+    }
 }
 
 /// `gUIManager->DisplayMessage(gLoadSaveErrorMessage, 1, NULL, NULL, true)` (EEUserInterface.cpp's shim).

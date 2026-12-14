@@ -198,6 +198,11 @@ impl UiPosts {
         }
     }
 
+    /// JIT manufacturing changes each post a group refresh in queue order.
+    pub fn update_jit(&self) {
+        self.post(0x416, 0);
+    }
+
     pub fn saved_group(&self, group: i64) {
         self.post(0x435, group as usize);
     }
@@ -277,11 +282,13 @@ mod tests {
         let sim = ui.current().unwrap();
         sim.saved_group(-1);
         thread.post(&PlatHost, 0x427, core::ptr::null_mut(), core::ptr::null_mut(), true);
+        sim.update_jit();
+        sim.update_jit();
         sim.background_media();
         assert!(sim.icon_bar_once());
         assert!(!game.icon_bar_once());
         sim.saved_group(7);
-        for (id, arg) in [(0x435, usize::MAX), (0x427, 0), (0x403, 0), (0x424, 0), (0x435, 7)] {
+        for (id, arg) in [(0x435, usize::MAX), (0x427, 0), (0x416, 0), (0x416, 0), (0x403, 0), (0x424, 0), (0x435, 7)] {
             let (result, posted) = thread.receive(&PlatHost, &scheduler);
             assert_eq!(result, EE_TS_OK);
             let posted = posted.unwrap();

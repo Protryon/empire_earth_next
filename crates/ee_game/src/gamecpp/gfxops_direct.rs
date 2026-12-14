@@ -198,6 +198,7 @@ mod imp {
     pub(crate) fn set_viewport_ortho_rect(rect: &GeRectangle) {
         let vp = rec::at_head_mut::<ee_render::ge::viewport::GeViewport>(rast::game_viewport() as P, 0);
         ee_ge_viewport_set_orthographic_rectangle(vp, rect);
+        rast::publish_projection(vp);
     }
 
     pub(crate) fn create_surface(

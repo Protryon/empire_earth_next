@@ -117,7 +117,7 @@ fn world(kind: i32) -> World {
     stats.fields.mMaxHitPoints = 80;
     let mut player = Box::new(FPlayer::default());
     player.head.rts.mPlayerID = 3;
-    let command = Box::new(FCommand { kind: 6003 });
+    let command = Box::new(FCommand::new(6003));
     let mut graphic = FGobj { mDefaultPoint: Ge3DPoint { x: 0.0, y: 0.0, z: 2.0 }, ..Default::default() };
     graphic.fields.mStartFrames[13] = 4;
     graphic.fields.mFrameTimes[13] = 50;

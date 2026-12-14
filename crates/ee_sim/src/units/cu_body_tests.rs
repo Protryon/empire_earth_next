@@ -34,11 +34,8 @@ impl CuHost for Mock {
     fn cancel_paths(&mut self, _unit: u64) {
         self.cancelled = Some(self.log.len());
     }
-    fn service(&mut self, request: ComplexService<'_>) {
-        match request {
-            ComplexService::UpdateJit => self.jit_count += 1,
-            _ => unreachable!(),
-        }
+    fn post_jit(&mut self) {
+        self.jit_count += 1;
     }
 
     fn replant(&mut self, unit_id: u32) {

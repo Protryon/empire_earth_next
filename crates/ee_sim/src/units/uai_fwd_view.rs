@@ -9,7 +9,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::audio::{self, Command as SoundCommand, Playback};
+use crate::units::audio::{self, Playback};
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -369,7 +369,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         }
         EE_UNITS_UPD_X_PLAY_SAMPLE => {
             let fp = ctx.sound_params;
-            audio::play(a as u64, Playback::Spatial([fp[0], fp[1], fp[2]]), None);
+            audio::play(a as u64, Playback::Spatial([fp[0], fp[1], fp[2]]));
             0
         }
         EE_UNITS_UPD_X_GATE_SOUND => {
@@ -377,7 +377,7 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
         }
         EE_UNITS_UPD_X_PLAY_SOUND => {
             let fp = ctx.sound_params;
-            audio::submit(SoundCommand::OneShot(a as usize, [fp[0], fp[1], fp[2]]));
+            audio::one_shot(a as usize, [fp[0], fp[1], fp[2]]);
             0
         }
         crate::units::actions::EE_UNITS_ACT_RANDOM_ANIMATION_TIME => {
