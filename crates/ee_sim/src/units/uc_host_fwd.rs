@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point};
+use crate::units::goal_calls::ee_units_goal_point;
 use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
 use crate::units::rec::with_unit;
 use crate::units::rust_goal::*;
@@ -127,11 +127,6 @@ pub(super) fn technology_class(player: u64, tech: i32) -> u64 {
     tech_node(player, tech.into(), node_unit_class).flatten().map_or(0, |i| class_at(i as usize))
 }
 
-/// `player->IsHuman()`: its kind tag (player_kind.rs)
-fn is_human(player: u64) -> i64 {
-    i64::from(crate::units::player_kind::kind_of(player) == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-}
-
 /// `CreateUnitEffect` ignoring its output handle.
 pub(super) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
@@ -211,11 +206,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let time = crate::units::uc_view::effect_fields(fx).mTime1 as i32;
             Some((unit, UnitEdit::TrailTimer(time)))
         }
-        EE_UNITS_UC_SET_PLANET => {
-            use crate::units::uu_cloak::{game::Game, land_continent_of};
-            let planet = land_continent_of(&mut Game::default(), other);
-            Some((other, UnitEdit::Planet(planet)))
-        }
         _ => None,
     };
     if let Some((target, edit)) = edit {
@@ -227,10 +217,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_R_TABLE_SET => {
             crate::world::game_hooks::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
             0
-        }
-        EE_UNITS_UC_POPULATION_LIMIT => {
-            let player = crate::units::rec::unit_player_handle(unit);
-            crate::units::player::refs_of(player).map_or(0, |refs| i64::from(refs.population_limit(0)))
         }
         EE_UNITS_UC_EFFECT_OWNER => {
             crate::ids::AreaOwnerHandle::opt_raw(crate::world::game_hooks::area_records().fields(a as usize).mUnit)
@@ -442,9 +428,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i64
         }
         // the new goals (EEUGRust::New*)
-        EE_UNITS_UC_NEW_LOCATION => {
-            ee_units_goal_new_location(false, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
-        }
         EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_NEW_ATTACK_UNIT => crate::units::goal_calls::attack(false, other, b as u64, false) as i64,
@@ -505,7 +488,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = f32::from_bits(world_float(b as u32, false) as u32);
             0
         }
-        EE_UNITS_UC_EXTRA_POPULATION => 1,
         // more Rust bodies (round 21, fork D's second pass)
         EE_UNITS_UC_UPDATE_ROTTING => crate::units::ucp_people::game::rotting_time(unit) as i64,
         EE_UNITS_UC_CONTINUE_PRODUCTION => {
@@ -552,14 +534,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_R_CONTINENT_OF => crate::units::host_fwd::cm().unit_continent_at(other) as i64,
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
-        // the players' (player_kind.rs: `IsHuman` is the kind tag; the rts lists are ee_game's)
-        EE_UNITS_UC_IS_HUMAN => is_human(crate::units::rec::unit_player_handle(unit)),
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
-        EE_UNITS_UC_TOTAL_POPULATION => {
-            crate::cp::player_world::total_population(crate::units::rec::unit_player_handle(unit), true, false) as i32
-                as i64
-        }
         EE_UNITS_UC_R_CONTINENT_AT_TILE => Game.continent_at(b as i32 as i32, c as i32 as i32) as i64,
         EE_UNITS_UC_R_EDGE_TILE => i64::from(Game.is_edge_tile(b as i32 as i32, c as i32 as i32)),
         crate::units::uck_kinds::EE_UNITS_UCK_ACTION_CHANGED => {
@@ -567,7 +543,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::upd_entry::ee_units_class_action_changed(b as i32, class, target);
             0
         }
-        EE_UNITS_UC_CLASS_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
         EE_UNITS_UC_ATTACK_FRAME_SET => {
             let (special, firing_high, over_walls, unit_type) =
                 crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {

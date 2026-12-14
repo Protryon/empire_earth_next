@@ -12,6 +12,7 @@ use crate::tech::nodes::{EeTechNodeDataFields, EeTechNodeOp, EeTechTreeOp};
 use crate::tech::tree_objects as to;
 use crate::tech_tree_ids::EETechTreeTechID as T;
 use crate::units::rec::with_unit;
+use crate::units::rust_goal::GoalOp;
 
 /// The node a host statement names by its handle (None for 0).
 fn nd(handle: u64) -> Option<TechNodeId> {
@@ -364,26 +365,20 @@ pub(crate) fn uh(op: i32, a: u64, b: u64, c: i64) -> Option<i64> {
 }
 
 /// The goal host's statement `op` (EEUGRust.cpp `GoalOp`; `i0` its first integer).
-pub(crate) fn goal(op: i32, a: u64, b: u64, i0: i64) -> Option<i64> {
-    use crate::units::goal_split::{
-        EE_UNITS_GOAL_HOST_X_NODE_AVAILABLE, EE_UNITS_GOAL_HOST_X_NODE_BUILD_TIME, EE_UNITS_GOAL_HOST_X_NODE_CALAMITY,
-        EE_UNITS_GOAL_HOST_X_NODE_ID, EE_UNITS_GOAL_HOST_X_NODE_KIND, EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH,
-        EE_UNITS_GOAL_HOST_X_PLAYER_TECH, EE_UNITS_GOAL_HOST_X_PLAYER_TECH_AVAILABLE,
-        EE_UNITS_GOAL_HOST_X_RESEARCH_CLASS, EE_UNITS_GOAL_HOST_X_TECH_TREE_GET,
-    };
+pub(crate) fn goal(op: GoalOp, a: u64, b: u64, i0: i64) -> Option<i64> {
     Some(match op {
-        EE_UNITS_GOAL_HOST_X_PLAYER_TECH | EE_UNITS_GOAL_HOST_X_TECH_TREE_GET => h(node_of(unit_player(a)?, i0)),
-        EE_UNITS_GOAL_HOST_X_PLAYER_HAS_TECH => i64::from(tree(a as usize) != 0),
-        EE_UNITS_GOAL_HOST_X_RESEARCH_CLASS => {
+        GoalOp::PlayerTech | GoalOp::TechTreeGet => h(node_of(unit_player(a)?, i0)),
+        GoalOp::PlayerHasTech => i64::from(tree(a as usize) != 0),
+        GoalOp::ResearchClass => {
             research(tree(a as usize), class_technology(unit_class(b)?)?, 0);
             0
         }
-        EE_UNITS_GOAL_HOST_X_PLAYER_TECH_AVAILABLE => i64::from(available(node_of(a as usize, i0))),
-        EE_UNITS_GOAL_HOST_X_NODE_CALAMITY => data(nd(a)).mCalamity as i64,
-        EE_UNITS_GOAL_HOST_X_NODE_AVAILABLE => i64::from(available(nd(a))),
-        EE_UNITS_GOAL_HOST_X_NODE_ID => data(nd(a)).mID as i64,
-        EE_UNITS_GOAL_HOST_X_NODE_KIND => data(nd(a)).mKind as i64,
-        EE_UNITS_GOAL_HOST_X_NODE_BUILD_TIME => build_time(nd(a)),
+        GoalOp::PlayerTechAvailable => i64::from(available(node_of(a as usize, i0))),
+        GoalOp::NodeCalamity => data(nd(a)).mCalamity as i64,
+        GoalOp::NodeAvailable => i64::from(available(nd(a))),
+        GoalOp::NodeId => data(nd(a)).mID as i64,
+        GoalOp::NodeKind => data(nd(a)).mKind as i64,
+        GoalOp::NodeBuildTime => build_time(nd(a)),
         _ => return None,
     })
 }

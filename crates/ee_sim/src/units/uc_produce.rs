@@ -12,34 +12,8 @@
 use crate::units::uc_body::*;
 
 // ---- the statements (from 100; `class` the producing class, `unit` the producer)
-/// `unit->GetPlayer()->GetExtraPopulation(b)`
-pub const EE_UNITS_UC_EXTRA_POPULATION: i32 = 100;
-/// `unit->GetPlayer()->GetPopulationLimit(0)`
-pub const EE_UNITS_UC_POPULATION_LIMIT: i32 = 101;
-/// `unit->GetPlayer()->GetTotalPopulation(true, false)`
-pub const EE_UNITS_UC_TOTAL_POPULATION: i32 = 102;
-/// `unit->GetUnitClass()->GetUnitType()`
-pub const EE_UNITS_UC_PRODUCER_TYPE: i32 = 105;
-/// class `a`'s `IsAircraft()`
-pub const EE_UNITS_UC_CLASS_IS_AIRCRAFT: i32 = 107;
-/// `ee_units_atc_cargo(unit->GetPlayer()->mAirTraffic[b - 1], c)`
-pub const EE_UNITS_UC_ATC_CARGO: i32 = 109;
-/// `ee_units_atc_free_cargo_weight(unit->GetPlayer()->mAirTraffic[b - 1], unit)`
-pub const EE_UNITS_UC_ATC_FREE_WEIGHT: i32 = 110;
-/// `unit->GetUnitClass()->mTransportCapacity`
-pub const EE_UNITS_UC_TRANSPORT_CAPACITY: i32 = 112;
-/// `unit->mCargoRoom`
-pub const EE_UNITS_UC_CARGO_ROOM: i32 = 113;
 /// class `a`'s `CreateUnitAt(the transformation at b, unit->GetPlayer()->GetPlayerID(), false, unit)->mComplexUnit`
 pub const EE_UNITS_UC_CREATE_AT: i32 = 114;
-/// `unit->LoadCargo(complex unit a, true, 0)`
-pub const EE_UNITS_UC_LOAD_CARGO: i32 = 115;
-/// complex unit `a`'s `GetUnitClass()->mIsParatrooperBomber`
-pub const EE_UNITS_UC_PARATROOPER_BOMBER: i32 = 116;
-/// `EECreateCarrierAircraft(complex unit a, -1)`
-pub const EE_UNITS_UC_CARRIER_AIRCRAFT: i32 = 117;
-/// `unit->GetPlayer()->IsHuman()`
-pub const EE_UNITS_UC_IS_HUMAN: i32 = 119;
 /// complex unit `a`'s `mContainer`
 pub const EE_UNITS_UC_CONTAINER_OF: i32 = 126;
 /// the transformation at `c` = complex unit `a`'s location turned to the yaw of the transformation at `b` (pitch
@@ -55,20 +29,14 @@ pub const EE_UNITS_UC_EFFECT_OWNER: i32 = 133;
 pub const EE_UNITS_UC_EFFECT_COVERS: i32 = 134;
 /// complex unit `a`'s `SetCloakableChain(true)`
 pub const EE_UNITS_UC_CLOAKABLE_CHAIN: i32 = 135;
-/// complex unit `a`'s `ClearGoalQueue(0)`
-pub const EE_UNITS_UC_CLEAR_GOAL_QUEUE: i32 = 136;
 /// `unit->GetQueueGoals(b).size()`
 pub const EE_UNITS_UC_QUEUE_LEN: i32 = 137;
 /// `unit->GetQueueGoals(b)[c]`
 pub const EE_UNITS_UC_QUEUE_GOAL: i32 = 138;
-/// goal `a`'s `Suits(complex unit b)`
-pub const EE_UNITS_UC_GOAL_SUITS: i32 = 139;
 /// complex unit `a`'s `AddBuildTarget(EEBuildRepairGoalCast(goal b)->GetBuildTarget())`
 pub const EE_UNITS_UC_ADD_BUILD_TARGET: i32 = 140;
 /// complex unit `a`'s `GetUnitClass()->mCanGarrison`
 pub const EE_UNITS_UC_CAN_GARRISON: i32 = 141;
-/// goal `a`'s `Clone()`
-pub const EE_UNITS_UC_GOAL_CLONE: i32 = 142;
 /// goal `a`'s `IsLoadGoal()`
 pub const EE_UNITS_UC_GOAL_IS_LOAD: i32 = 143;
 /// goal `a`'s `AddCreatedUnit(complex unit b)`
@@ -79,8 +47,6 @@ pub const EE_UNITS_UC_LOAD_CONTAINER: i32 = 145;
 pub const EE_UNITS_UC_ACTIVE_GOAL: i32 = 146;
 /// `EELoadGarrisonGoalCast(goal a)->AddLoadUnit(complex unit b)`
 pub const EE_UNITS_UC_ADD_LOAD_UNIT: i32 = 147;
-/// `EEUGRust::NewLocation(&f[0..3], false, true, false, 0.0f, false, 0)`
-pub const EE_UNITS_UC_NEW_LOCATION: i32 = 148;
 /// complex unit `a`'s `GetUnitClass()->mOuterCollisionSphere` (its bits)
 pub const EE_UNITS_UC_OUTER_SPHERE: i32 = 155;
 /// complex unit `a`'s `GetUnitClass()->GetCategory()`
@@ -93,8 +59,6 @@ pub const EE_UNITS_UC_NEW_GATHER: i32 = 158;
 pub const EE_UNITS_UC_DELETE_GOAL: i32 = 159;
 /// complex unit `a`'s `SetBehavior(EEUnitBehavior::sTable[5])`
 pub const EE_UNITS_UC_GATHER_BEHAVIOR: i32 = 160;
-/// complex unit `a`'s `QueueGoal(goal b, 0)`
-pub const EE_UNITS_UC_QUEUE_GOAL_ON: i32 = 161;
 /// complex unit `a`'s `mGoalState`
 pub const EE_UNITS_UC_GOAL_STATE: i32 = 162;
 /// complex unit `a`'s `StartAction(a->mGoalState->GetStartAction())`
@@ -160,10 +124,6 @@ fn identity() -> [[f32; 4]; 4] {
     m
 }
 
-fn long(value: i64) -> i32 {
-    value as i32
-}
-
 /// `UMFloor` (cu_body.rs's)
 fn floor(value: f32) -> i32 {
     let rounded = ee_base::math::um::lrintf(value);
@@ -199,6 +159,13 @@ impl<H: UcRust + ?Sized> P<'_, H> {
 }
 
 pub trait Production: UcRust {
+    fn production_population(&mut self, unit: u64) -> i32;
+    fn is_aircraft(&mut self, class: u64) -> bool;
+    fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32);
+    fn free_weight(&mut self, unit: u64, traffic: i32) -> i32;
+    fn transport_capacity(&mut self, unit: u64) -> i32;
+    fn load_aircraft(&mut self, unit: u64, created: u64);
+    fn create_carrier_aircraft(&mut self, carrier: u64);
     /// The recorded line goes from the created unit to the goal, including both ends.
     fn production_line(&mut self, created: u64, to: [i32; 2]) -> Vec<(i32, i32)>;
     fn set_goal_location(&mut self, goal: u64, [x, y, z]: [f32; 3]) {
@@ -217,32 +184,26 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     let mut loaded = false;
     let mut success = true;
     let mut have_goal_point = false;
-    let made_type = p.h.class_profile(made).signed_type();
-    let limit =
-        long(p.b(EE_UNITS_UC_EXTRA_POPULATION, made_type)).wrapping_add(long(p.s(EE_UNITS_UC_POPULATION_LIMIT)));
-    let needed = long(p.s(EE_UNITS_UC_TOTAL_POPULATION)).wrapping_add(p.h.class_profile(made).weight);
+    // GetExtraPopulation grants one slot for every type.
+    let limit = p.h.population_limit(unit).wrapping_add(1);
+    let needed = p.h.production_population(unit).wrapping_add(p.h.class_profile(made).weight);
     if needed > limit {
         return false;
     }
     let category = p.h.class_profile(made).category;
-    let aircraft = (p.s(EE_UNITS_UC_PRODUCER_TYPE) == UNIT_TYPE_CP_MISSILE_BASE && category == CATEGORY_MISSILE)
-        || p.a(EE_UNITS_UC_CLASS_IS_AIRCRAFT, made) != 0
+    let aircraft = (p.h.producer_type(unit) == UNIT_TYPE_CP_MISSILE_BASE && category == CATEGORY_MISSILE)
+        || p.h.is_aircraft(made)
         || category == CATEGORY_PROJECTILE;
     if aircraft {
         let aircraft = p.h.class_profile(made);
-        let traffic = i64::from(aircraft.traffic);
+        let traffic = aircraft.traffic;
         let can_load = if traffic != 0 {
-            let weight = aircraft.weight;
-            let used = long(p.abc(EE_UNITS_UC_ATC_CARGO, 0, traffic, 1));
-            let mut can = used.wrapping_add(weight) <= long(p.abc(EE_UNITS_UC_ATC_CARGO, 0, traffic, 0));
-            if can {
-                can = long(p.b(EE_UNITS_UC_ATC_FREE_WEIGHT, traffic)) >= weight;
-            }
-            can
+            let (used, capacity) = p.h.traffic_load(unit, traffic);
+            used.wrapping_add(aircraft.weight) <= capacity && p.h.free_weight(unit, traffic) >= aircraft.weight
         } else {
-            let capacity = long(p.s(EE_UNITS_UC_TRANSPORT_CAPACITY));
+            let capacity = p.h.transport_capacity(unit);
             let weight = aircraft.weight;
-            weight.wrapping_sub(long(p.s(EE_UNITS_UC_CARGO_ROOM))).wrapping_add(capacity) <= capacity
+            weight.wrapping_sub(p.h.cargo_room(unit)).wrapping_add(capacity) <= capacity
         };
         if can_load {
             placement[0][3] = -10000.0;
@@ -255,23 +216,22 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                 m: placement,
                 player: 0,
             }) as u64;
-            p.a(EE_UNITS_UC_LOAD_CARGO, created);
+            p.h.load_aircraft(unit, created);
             loaded = true;
-            if p.a(EE_UNITS_UC_PARATROOPER_BOMBER, created) != 0 {
-                p.a(EE_UNITS_UC_CARRIER_AIRCRAFT, created);
+            if p.h.paratrooper_bomber(created) {
+                p.h.create_carrier_aircraft(created);
             }
         } else {
             success = false;
         }
     } else {
-        queue = if p.h.class_profile(made).family == FAMILY_HELICOPTER
-            && p.s(EE_UNITS_UC_PRODUCER_TYPE) != UNIT_TYPE_NAVY_YARD
+        queue = if p.h.class_profile(made).family == FAMILY_HELICOPTER && p.h.producer_type(unit) != UNIT_TYPE_NAVY_YARD
         {
             2
         } else {
             1
         };
-        let rings = if p.s(EE_UNITS_UC_IS_HUMAN) == 0 { 5 } else { 1 };
+        let rings = if !p.h.human_owner(unit) { 5 } else { 1 };
         let queued = p.h.first_queued_goal(p.unit, queue as usize);
         if queued != 0 {
             if p.h.class_profile(p.class).unit_type != UNIT_TYPE_AIRPORT {
@@ -311,7 +271,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                 y,
                 size: p.h.class_profile(p.class).tile_size,
                 rings,
-                flags: [p.s(EE_UNITS_UC_IS_HUMAN) == 0, false, have_goal_point, false],
+                flags: [!p.h.human_owner(unit), false, have_goal_point, false],
                 target: unit,
             };
             p.h.find_placement(&find, &mut placement)
@@ -358,20 +318,20 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
         return false;
     }
     if !loaded && p.h.first_queued_goal(p.unit, queue as usize) != 0 {
-        p.a(EE_UNITS_UC_CLEAR_GOAL_QUEUE, created);
+        p.h.clear_goal_queue(created);
         let mut i: i64 = 0;
         while i < p.b(EE_UNITS_UC_QUEUE_LEN, queue) {
             let queued = p.abc(EE_UNITS_UC_QUEUE_GOAL, 0, queue, i) as u64;
             i += 1;
             let mut goal: u64;
-            if p.ab(EE_UNITS_UC_GOAL_SUITS, queued, created as i64) != 0 {
+            if p.h.goal_suits(queued, created) {
                 let kind = p.h.goal_type(queued);
                 if kind == GOAL_BUILD_REPAIR {
                     p.ab(EE_UNITS_UC_ADD_BUILD_TARGET, created, queued as i64);
                     continue;
                 } else if kind == GOAL_LOAD_GARRISON {
                     if p.a(EE_UNITS_UC_CAN_GARRISON, created) != 0 {
-                        goal = p.a(EE_UNITS_UC_GOAL_CLONE, queued) as u64;
+                        goal = p.h.clone_goal(queued);
                         if p.a(EE_UNITS_UC_GOAL_IS_LOAD, goal) != 0 {
                             p.ab(EE_UNITS_UC_GOAL_ADD_CREATED, goal, created as i64);
                         }
@@ -389,7 +349,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                         goal = p.h.new_location(goal_position);
                     }
                 } else {
-                    goal = p.a(EE_UNITS_UC_GOAL_CLONE, queued) as u64;
+                    goal = p.h.clone_goal(queued);
                     if p.a(EE_UNITS_UC_GOAL_IS_LOAD, goal) != 0 {
                         p.ab(EE_UNITS_UC_GOAL_ADD_CREATED, goal, created as i64);
                     }
@@ -437,11 +397,11 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                     p.a(EE_UNITS_UC_GATHER_BEHAVIOR, created);
                 }
             }
-            p.ab(EE_UNITS_UC_QUEUE_GOAL_ON, created, goal as i64);
+            p.h.queue_goal(created, goal);
         }
         if p.a(EE_UNITS_UC_GOAL_STATE, created) != 0 {
             p.a(EE_UNITS_UC_START_GOAL_ACTION, created);
-            p.a(EE_UNITS_UC_ACTION_CHANGED, created);
+            p.h.unit_action_changed(created);
         }
     }
     if p.s(EE_UNITS_UC_PRODUCER_IS_CURRENT) != 0 {
@@ -462,7 +422,38 @@ pub(crate) mod game {
     use crate::units::uc_body::game::Game;
     use std::os::raw::c_void;
 
+    use crate::units::{atc, rec, uc_view};
     impl Production for Game {
+        fn production_population(&mut self, unit: u64) -> i32 {
+            crate::cp::player_world::total_population(rec::unit_player_handle(unit), true, false) as i32
+        }
+        fn is_aircraft(&mut self, class: u64) -> bool {
+            crate::units::cu_fwd_view::is_aircraft(class) != 0
+        }
+        fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32) {
+            uc_view::player_atc(rec::unit_player_handle(unit), i64::from(traffic))
+                .and_then(|id| atc::with_atc(id, |atc| (atc.cargo(1), atc.cargo(0))))
+                .unwrap_or_default()
+        }
+        fn free_weight(&mut self, unit: u64, traffic: i32) -> i32 {
+            uc_view::player_atc(rec::unit_player_handle(unit), i64::from(traffic))
+                .map_or(0, |id| atc::host_free_cargo_weight(id, std::ptr::with_exposed_provenance_mut(unit as usize)))
+        }
+        fn transport_capacity(&mut self, unit: u64) -> i32 {
+            rec::with_unit_class(unit, |_, c| c.fields.mTransportCapacity).unwrap_or_default()
+        }
+        fn load_aircraft(&mut self, unit: u64, created: u64) {
+            crate::units::cu_cargo::load_cargo(
+                &mut crate::units::cu_body::game::Game::default(),
+                unit,
+                created,
+                true,
+                false,
+            );
+        }
+        fn create_carrier_aircraft(&mut self, carrier: u64) {
+            crate::units::uca_air::carrier_aircraft(self, carrier, -1);
+        }
         fn production_line(&mut self, created: u64, [x, y]: [i32; 2]) -> Vec<(i32, i32)> {
             let [tx, ty] = self.tile_coords(created);
             crate::units::uu_line::tile_line_recorded(&mut crate::units::uu_line::game_host(), tx, ty, x, y, true, true)

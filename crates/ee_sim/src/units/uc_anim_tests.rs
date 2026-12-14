@@ -110,7 +110,7 @@ fn ripples_appear_only_under_water() {
         .sequence(EE_UNITS_UC_TAGS_SIZE, &[2, 2, 2, 2])
         .answer(EE_UNITS_UC_SEEN_BY_CURRENT, 1)
         .with_tile(8)
-        .float(EE_UNITS_UC_TILE_HEIGHT_OF, [-1.0, 0.0, 0.0, 0.0])
+        .at_height(-1.0)
         .float(EE_UNITS_UC_TAG_POINT_AT, [1.0, 2.0, -0.5, 0.0]);
     create_ripples(&mut h, 1, 2);
     assert_eq!(h.args(EE_UNITS_UC_TAG_POINT_AT), [(3, 0, 0), (3, 1, 0)]);
@@ -124,7 +124,7 @@ fn ripples_appear_only_under_water() {
 fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_HEALING_POINTS, 5)
-        .answer(EE_UNITS_UC_CARGO_COUNT, 2)
+        .with_passengers(2)
         .sequence(EE_UNITS_UC_CARGO_AT, &[12, 14]);
     h.selected_unit = Some(2);
     h.regeneration =
@@ -140,7 +140,7 @@ fn a_garrison_heals_each_due_tick_and_refreshes_the_panel() {
 fn no_garrison_healing_in_a_cinematic() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_HEALING_POINTS, 5)
-        .answer(EE_UNITS_UC_CARGO_COUNT, 2)
+        .with_passengers(2)
         .answer(EE_UNITS_UC_WORLD_IN_CINEMATIC, 1);
     heal_garrison(&mut h, 1, 2);
     assert!(h.regeneration_reads.is_empty());

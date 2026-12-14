@@ -689,6 +689,31 @@ pub trait UcHost {
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
+    fn class_by_type(&mut self, unit_type: i64) -> u64 {
+        crate::world::unit_class::class_handle_at(unit_type as usize).unwrap_or_default()
+    }
+    fn class_of_unit(&mut self, unit: u64) -> u64 {
+        crate::units::rec::unit_class_handle(unit)
+    }
+    fn passenger_count(&self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCargo.len() as u32).unwrap_or_default()
+    }
+    fn ground_height(&self, tile: u64) -> f32 {
+        crate::units::rec::with_tile(tile, |t| t.height()).unwrap_or_default()
+    }
+    fn unit_ground_height(&self, unit: u64) -> f32 {
+        crate::units::unit_geom::with_unit(unit, |u| u.tile().map_or(0., |t| t.height())).unwrap_or_default()
+    }
+    fn set_land_planet(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            use crate::units::uu_cloak::{game::Game, land_continent_of};
+            let planet = land_continent_of(&mut Game::default(), unit);
+            self.edit_unit(unit, UnitEdit::Planet(planet));
+        }
+        #[cfg(test)]
+        panic!("unexpected planet assignment for unit {unit}");
+    }
     fn tile_at(&mut self, xy: [i32; 2]) -> u64 {
         #[cfg(not(test))]
         {
@@ -763,7 +788,7 @@ pub trait UcHost {
     fn unit_action_changed(&mut self, unit: u64) {
         #[cfg(not(test))]
         {
-            let class = crate::units::rec::unit_class_handle(unit);
+            let class = self.class_of_unit(unit);
             if class != 0 {
                 crate::units::uck_kinds::action_changed(
                     &mut crate::units::uck_kinds::game::GameK::default(),
@@ -774,6 +799,28 @@ pub trait UcHost {
         }
         #[cfg(test)]
         panic!("unexpected action change for unit {unit}");
+    }
+    fn human_owner(&mut self, unit: u64) -> bool {
+        use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};
+        kind_of(crate::units::rec::unit_player_handle(unit)) == EeUnitsPlayerKindTag::Human
+    }
+    fn producer_type(&mut self, unit: u64) -> i64 {
+        crate::units::rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType as i32)).unwrap_or_default()
+    }
+    fn paratrooper_bomber(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsParatrooperBomber).unwrap_or_default()
+    }
+    fn population_limit(&mut self, unit: u64) -> i32 {
+        #[cfg(test)]
+        panic!("unexpected population limit for {unit}");
+        #[cfg(not(test))]
+        {
+            let player = crate::units::rec::unit_player_handle(unit);
+            crate::units::player::refs_of(player).map_or(0, |refs| refs.population_limit(0))
+        }
+    }
+    fn cargo_room(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mCargoRoom).unwrap_or_default()
     }
     fn goal_suits(&mut self, goal: u64, unit: u64) -> bool {
         crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Suits, (unit, 0)) != 0

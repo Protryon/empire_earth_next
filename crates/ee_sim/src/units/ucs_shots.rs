@@ -7,6 +7,14 @@ use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeColor, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
 
+pub(crate) struct CargoLaunch {
+    class: u64,
+    unit: u64,
+    target: u64,
+    at: [f32; 3],
+    cargo: u64,
+}
+
 pub(crate) trait ShotHost: UcHost {
     fn unit_type(&mut self, unit: u64) -> i64;
     fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32);
@@ -21,7 +29,7 @@ pub(crate) trait ShotHost: UcHost {
     fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]);
     fn first_cargo(&mut self, unit: u64) -> u64;
     fn unload(&mut self, unit: u64, cargo: u64);
-    fn launch_cargo(&mut self, class: u64, unit: u64, target: u64, at: [f32; 3], cargo: u64);
+    fn launch_cargo(&mut self, launch: CargoLaunch);
     fn tile(&mut self, unit: u64) -> u64;
     fn previous(&mut self, unit: u64) -> u64;
     fn next(&mut self, unit: u64) -> u64;
@@ -179,13 +187,13 @@ pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
 pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_CARGO_COUNT) <= 0 {
+    if s.h.passenger_count(unit) == 0 {
         return;
     }
     let (target, location) = s.h.find_drop(unit);
     let cargo = s.h.first_cargo(unit);
     s.h.unload(unit, cargo);
-    s.h.launch_cargo(class, unit, target, location, cargo);
+    s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo });
     s.ab(EE_UNITS_UC_SET_ANIMATION_OF, cargo, ANIMATION_FLIGHT);
     s.ab(EE_UNITS_UC_START_ACTION, cargo, ACTION_ADVANCE);
     s.a(EE_UNITS_UC_ACTION_CHANGED, cargo);
@@ -291,7 +299,8 @@ mod game {
         fn unload(&mut self, unit: u64, cargo: u64) {
             crate::units::cu_cargo::unload_cargo_now(&mut crate::units::cu_body::game::Game::default(), unit, cargo);
         }
-        fn launch_cargo(&mut self, class: u64, unit: u64, target: u64, at: [f32; 3], cargo: u64) {
+        fn launch_cargo(&mut self, launch: CargoLaunch) {
+            let CargoLaunch { class, unit, target, at, cargo } = launch;
             launch_shot(&mut Game::default(), class, unit, target, at, cargo);
         }
         fn tile(&mut self, unit: u64) -> u64 {

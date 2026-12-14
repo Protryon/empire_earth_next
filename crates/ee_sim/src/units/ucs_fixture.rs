@@ -80,7 +80,9 @@ impl ShotHost for Mock {
     fn unload(&mut self, _: u64, cargo: u64) {
         self.shots.events.push(Event::Unload(cargo));
     }
-    fn launch_cargo(&mut self, _: u64, _: u64, target: u64, _: [f32; 3], cargo: u64) {
+    fn launch_cargo(&mut self, launch: super::CargoLaunch) {
+        let super::CargoLaunch { class, unit, target, at, cargo } = launch;
+        assert_eq!((class, unit, at), (1, 2, [0.; 3]));
         self.shots.events.push(Event::Launch(target, cargo));
     }
     fn tile(&mut self, _: u64) -> u64 {

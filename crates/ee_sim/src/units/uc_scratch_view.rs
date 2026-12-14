@@ -156,26 +156,17 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
 /// The statement `op` when it is one of the scratch values'.
 pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
-        EE_UNITS_UC_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
-            use crate::geom::graphic::Tags;
+        EE_UNITS_UC_RIPPLE_TAGS => {
             let model = crate::units::host_fwd::unit_model_state(x.unit);
-            let (animation, selection) = if op == EE_UNITS_UC_RIPPLE_TAGS {
-                (model.animation as u8 as usize, Tags::Kind(0x22))
-            } else if op == EE_UNITS_UC_FIND_TURRET_PART {
-                (model.animation, Tags::WeaponWithTurrets)
-            } else {
-                (model.animation, Tags::Weapon)
-            };
-            let part = crate::world::game_hooks::shared().graphics.part(model.handle, animation, selection);
-            let result = if op == EE_UNITS_UC_FIND_TURRET_PART {
-                part.turret_for(model.weapon_tag).map_or(-1, i64::from)
-            } else {
-                i64::from(part.tag_count.is_some())
-            };
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
             scratch.tags = part.points;
-            result
+            i64::from(part.tag_count.is_some())
         }
-        EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE => {
+        EE_UNITS_UC_TAGS_SIZE => {
             if x.a == 0 {
                 0
             } else {
