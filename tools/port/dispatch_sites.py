@@ -48,11 +48,33 @@ FIRST = re.compile(r"\(\s*(?:[a-zA-Z_]\w*::)*(\w+)\s*(?=[,)])")
 ARM = re.compile(r"\b(\w+)\s*=>")
 
 
-def sites(files):
+def simulation_sources(files):
     for crate, name, source in files:
         path = pathlib.PurePath(name)
         if crate != "ee_sim" or path.parts[1:2] != ("src",) or census.is_test(path):
             continue
+        yield path, source
+
+
+def routing_counts(files):
+    """Count source patterns independently of the retired selector check."""
+    counts = collections.Counter()
+    for _, source in simulation_sources(files):
+        if not any(token in source for token in ("i64", "WorldOp", "ScenarioRead")):
+            continue
+        code = COMMENTS.sub("", census.strip_cfg_test(source))
+        counts["-> i64"] += len(re.findall(r"->\s*i64\b", code))
+        for enum in ("WorldOp", "ScenarioRead"):
+            counts[enum + " references"] += len(re.findall(r"\b" + enum + r"::", code))
+            # Both declarations are rustfmt formatted with a single variant per line.
+            body = re.search(r"^pub enum " + enum + r" \{(.*?)^\}", code, re.M | re.S)
+            if body:
+                counts[enum + " variants"] += len(re.findall(r"^    [A-Z]\w*", body[1], re.M))
+    return counts
+
+
+def sites(files):
+    for path, source in simulation_sources(files):
         if "EE_" not in source and "TARGET_TEST_" not in source:
             continue
         code = COMMENTS.sub(lambda m: "\n" * m[0].count("\n"), census.strip_cfg_test(source))
@@ -68,7 +90,7 @@ def sites(files):
             pos = match.start()
             lineno += code.count("\n", prev, pos)
             prev = pos
-            yield match[1] or "TARGET", name, lineno, symbol, pos in first, pos in arms
+            yield match[1] or "TARGET", str(path), lineno, symbol, pos in first, pos in arms
 
 
 def main(argv=None):
@@ -76,8 +98,13 @@ def main(argv=None):
     parser.add_argument("--rev", help="git revision (default working tree)")
     parser.add_argument("--sites", action="store_true", help="show source locations")
     parser.add_argument("--check", action="store_true", help="show remaining sites and fail if any remain")
+    parser.add_argument("--routing", action="store_true", help="also count i64 returns and scenario routing sites")
     args = parser.parse_args(argv)
     files = census.revision_files(args.rev) if args.rev else census.worktree_files()
+    if args.routing:
+        files = [item for item in files if item[0] == "ee_sim"]
+        for label, value in sorted(routing_counts(files).items()):
+            print(f"{label:26} {value:6}")
     counts = collections.defaultdict(collections.Counter)
     for group, name, line, symbol, first, arm in sites(files):
         if args.sites or args.check:

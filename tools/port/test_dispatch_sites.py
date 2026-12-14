@@ -6,10 +6,25 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from dispatch_sites import main, sites
+from dispatch_sites import main, routing_counts, sites
 
 
 class DispatchSites(unittest.TestCase):
+    def test_routing_counts_ignore_comments_strings_and_tests(self):
+        source = """pub enum WorldOp {
+    // Deleted,
+    Run(u32),
+    Stop,
+}
+fn run() -> i64 { call(WorldOp::Run(1)) }
+const NOTE: &str = "WorldOp::Run -> i64";
+#[cfg(test)]
+fn check() -> i64 { call(WorldOp::Stop) }"""
+        counts = routing_counts([("ee_sim", "ee_sim/src/scenario/world_route.rs", source)])
+        self.assertEqual(counts["WorldOp variants"], 2)
+        self.assertEqual(counts["WorldOp references"], 1)
+        self.assertEqual(counts["-> i64"], 1)
+
     def test_literals_and_indirect_references(self):
         name = "ee_sim/src/scenario/host.rs"
         source = """// x.call(EE_SCENARIO_WORLD_COMMENT);

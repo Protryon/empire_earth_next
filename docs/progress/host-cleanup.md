@@ -123,6 +123,42 @@ identifiers and trace tags retain their numeric values. The signature
 heuristic includes legitimate data fields, so inspect each remaining
 parameter before changing it.
 
+## Native return values and scenario reads
+
+The pass through `7a641db8d` removed integer packing from scenario tile,
+height, transform, sound and camera queries. Effects now take a typed
+snapshot of the target unit under one World borrow. Fetch a fresh snapshot
+after a callback that may change the unit. The angular velocity calculation
+runs after releasing that borrow.
+
+Unit updates, action queues, player services and network handlers now
+return native counts, flags, handles and scalar values. Combat goals use
+the typed file and trace interfaces directly. Legacy save encodings,
+network records and trace numbers still have their original widths.
+
+| Static measure in ee_sim | c0d7021c2 | 7a641db8d |
+| --- | ---: | ---: |
+| Literal `-> i64` returns | 927 | 298 |
+| WorldOp variants | 492 | 399 |
+| WorldOp qualified references | 1,217 | 979 |
+| ScenarioRead variants | 88 | 70 |
+| ScenarioRead qualified references | 275 | 217 |
+| Indirect World access sites | 760 | 760 |
+
+```sh
+python3 -I tools/port/dispatch_sites.py --routing --rev c0d7021c2
+python3 -I tools/port/dispatch_sites.py --routing --check
+python3 -I tools/port/test_dispatch_sites.py
+python3 -I tools/port/unsafe_census.py --ratchet c0d7021c2
+```
+
+The routing report excludes comments, strings and recognized test code.
+Return counts include trait declarations, implementations and callbacks.
+Qualified references include match arms and construction sites. The counts
+help locate remaining work. Some signed values are genuine 64-bit data.
+The scenario host still returns widened scalars through `read` and `world`.
+The zero check applies only to the retired selector families.
+
 ## Original work plan at `83cc2cf10`
 
 1. **Repair saved build queues.** In `units/dop_repair.rs`, follow the loop
