@@ -134,8 +134,6 @@ pub const EE_UNITS_PLAYER_LEVEL: i32 = 20;
 pub const EE_UNITS_PLAYER_IMPROVEMENT_TIME: i32 = 21;
 /// whether the player is the local player
 pub const EE_UNITS_PLAYER_IS_LOCAL: i32 = 22;
-/// `gUserInterface->UpdateJITManufacturing()`
-pub const EE_UNITS_PLAYER_UPDATE_JIT: i32 = 23;
 /// `PayImprovement(gUnitClassTable[i[0]], i[1])` (virtual)
 pub const EE_UNITS_PLAYER_PAY_IMPROVEMENT: i32 = 24;
 
@@ -148,6 +146,57 @@ const REASON_IMPROVEMENTS: i64 = 6;
 
 /// The player's C++ side: one call per operation.
 pub trait PlayerHost {
+    /// Simulation-only test doubles can override the operations they exercise.
+    #[cfg(test)]
+    fn live(&self) -> (u64, &dyn PlayerServices) {
+        panic!("test requested a live player")
+    }
+    #[cfg(not(test))]
+    fn live(&self) -> (u64, &dyn PlayerServices);
+    fn play_state(&mut self) -> PlayState {
+        self.live().1.play_state()
+    }
+    fn refresh_group(&mut self) {
+        self.live().1.refresh_group();
+    }
+    fn play_slavery_sound(&mut self) {
+        self.live().1.play_slavery_sound();
+    }
+    fn redraw_minimap(&mut self) {
+        self.live().1.redraw_minimap();
+    }
+    fn foundation(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_complex_unit(unit, |u| u.complex.mIsFoundation).unwrap_or(false)
+    }
+    fn change_level(&mut self, unit_type: i32, improvement: i32, delta: i32) {
+        let handle = super::player_upgrades::upgrade(self.live().0, unit_type.into());
+        crate::world::unit_class_upgrade::with_upgrade_and_classes_mut(handle, |u, (c, proj)| {
+            super::improvement::change_level_with_classes(u, c, proj, improvement, delta);
+        });
+    }
+    fn share_bonus(&mut self, remove: bool) {
+        #[cfg(not(test))]
+        super::player_units::share_bonus(remove);
+        #[cfg(test)]
+        panic!("unexpected share bonus {remove}");
+    }
+    fn wonder_factors(&mut self, unit_type: i64) -> (f32, f32) {
+        let factor = self.live().1.variant_factor(unit_type);
+        let row = ee_data::world_constants::EEWorldConstant::kWorldWonderHitPointBonus;
+        (factor, ee_data::tables::ee_data_world_entry(row as u32).mFloatValue)
+    }
+    fn upgrade_hit_points(&mut self, index: usize, value: f32) {
+        let player = self.live().0;
+        let (up, kind) = crate::world::game_hooks::with_world(|w| {
+            let handle = w.player_by_handle(player).and_then(|p| p.objects.upgrades.get(index)).copied().unwrap_or(0);
+            let kind = w.upgrade(handle).and_then(|u| u.links.mUnitClass).map_or(0, |id| i64::from(id.raw()));
+            (handle, kind)
+        });
+        #[cfg(not(test))]
+        super::uu_body::upgrade_hit_points(&mut super::uu_body::game::Game::new(()), up, kind, value, player);
+        #[cfg(test)]
+        panic!("unexpected upgrade {up} {kind} {value}");
+    }
     /// Scenario games ignore the normal hero cap.
     fn is_scenario_game(&self) -> bool {
         crate::world::view::world_options(false).mIsScenarioGame
@@ -812,7 +861,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         };
         self.queued_mut(|q| q.entry(unit_type).0 = time);
         if self.h.ask(EE_UNITS_PLAYER_IS_LOCAL, &[]) != 0 {
-            self.h.ask(EE_UNITS_PLAYER_UPDATE_JIT, &[]);
+            self.h.refresh_group();
         }
         false
     }
@@ -862,18 +911,28 @@ pub fn save_list(list: &[u32], file: &mut impl SaveIo) -> i32 {
 }
 
 // ---- the C ABI
-/// Opaque player handle passed to [`EeUnitsPlayerFn`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PlayerHostCtx(pub usize);
+/// Game-owned inputs for the player. Every method finishes before the
+/// simulation borrows another player, unit or upgrade record.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlayState {
+    pub loading: bool,
+    pub game_screen: bool,
+    pub clearing: bool,
+    pub shutdown: bool,
+    pub victory: bool,
+    pub interface: bool,
+}
 
-/// The host: `(player, op, io) -> the answer`.
-pub type EeUnitsPlayerFn = fn(PlayerHostCtx, i32, &mut EeUnitsPlayerIo) -> i64;
+pub trait PlayerServices: Sync {
+    fn play_state(&self) -> PlayState;
+    fn refresh_group(&self);
+    fn play_slavery_sound(&self);
+    fn redraw_minimap(&self);
+    fn variant_factor(&self, unit_type: i64) -> f32;
+}
 
-/// The C++ player host (`EEPlayerHost`, EEPlayer.cpp), registered by the players' constructors: [`refs_of`]'s.
-static PLAYER_HOST: std::sync::OnceLock<EeUnitsPlayerFn> = std::sync::OnceLock::new();
-
-/// Registers the C++ player host (EEPlayer's constructors).
-pub fn ee_units_player_set_host(host: EeUnitsPlayerFn) {
+static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = std::sync::OnceLock::new();
+pub fn ee_units_player_set_host(host: &'static dyn PlayerServices) {
     let _ = PLAYER_HOST.set(host);
 }
 
@@ -912,18 +971,22 @@ pub fn ee_units_player_refs(player: *const c_void) -> EeUnitsPlayerRefs {
 #[derive(Clone, Copy)]
 pub struct EeUnitsPlayerRefs {
     pub player: *mut c_void,
-    pub host: EeUnitsPlayerFn,
+    pub host: &'static dyn PlayerServices,
     pub stats: *const EeUnitsPlayerStats,
 }
 
 pub(crate) struct FnHost {
     player: *mut c_void,
-    f: EeUnitsPlayerFn,
+    f: &'static dyn PlayerServices,
     /// the player's statistics (its refs' `stats`: EEPlayer's virtuals in Rust, player_native.rs)
     stats: *const EeUnitsPlayerStats,
 }
 
 impl PlayerHost for FnHost {
+    fn live(&self) -> (u64, &dyn PlayerServices) {
+        (self.player as u64, self.f)
+    }
+
     fn unit_info(&mut self, unit: u64) -> crate::units::player_units::EeUnitsPlayerUnit {
         crate::units::player_units::UnitQuery::Unit(unit).bookkeeping().map(|(_, info)| info).unwrap_or_default()
     }
@@ -950,9 +1013,7 @@ impl PlayerHost for FnHost {
             return v;
         }
         let mut call = |op: i32, io: &mut EeUnitsPlayerIo| {
-            direct(op, io)
-                .or_else(|| crate::units::player_lists::answer_player(player as u64, op, &io.i))
-                .unwrap_or_else(|| f(PlayerHostCtx(player as usize), op, io))
+            direct(op, io).or_else(|| crate::units::player_lists::answer_player(player as u64, op, &io.i)).unwrap_or(0)
         };
         // the compound operations as the C++'s one-statement ones (player_split.rs, player_split_more.rs)
         if let Some(v) = crate::units::player_split::split(op, io, &mut call) {

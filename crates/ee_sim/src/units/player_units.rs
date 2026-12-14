@@ -80,8 +80,6 @@ pub const EE_UNITS_PLAYER_UNIT_INFO: i32 = 25;
 pub const EE_UNITS_PLAYER_NEXT_UNIT: i32 = 26;
 /// `GetNextComplexUnit(i[0])`
 pub const EE_UNITS_PLAYER_NEXT_COMPLEX: i32 = 27;
-/// the game's state as bits (`EE_UNITS_PLAYER_STATE_*`)
-pub const EE_UNITS_PLAYER_STATE: i32 = 28;
 /// `RTSPlayer::AddUnit(i[0], i[1])`
 pub const EE_UNITS_PLAYER_RTS_ADD_UNIT: i32 = 29;
 /// `gWorld.ActivateUnit(i[0])`
@@ -108,8 +106,6 @@ pub const EE_UNITS_PLAYER_SWAP_KIND: i32 = 39;
 pub const EE_UNITS_PLAYER_DEAD_STATISTIC: i32 = 40;
 /// `mSavedGroups.Reset(i[0], i[1])`
 pub const EE_UNITS_PLAYER_STATS_RESET: i32 = 41;
-/// unit `i[0]`'s `IsFoundation()` (virtual)
-pub const EE_UNITS_PLAYER_FOUNDATION: i32 = 42;
 /// `AddUnitToTown(i[0])`
 pub const EE_UNITS_PLAYER_ADD_TO_TOWN: i32 = 43;
 /// `AddUnitToHerd(i[0])`
@@ -156,12 +152,6 @@ pub const EE_UNITS_PLAYER_WONDER_LIST: i32 = 62;
 pub const EE_UNITS_PLAYER_UPGRADE_TYPE: i32 = 63;
 /// `gUnitSetManager.GetSet(i[0])->Contains(i[1])` (0 without the set)
 pub const EE_UNITS_PLAYER_SET_CONTAINS: i32 = 64;
-/// unit type `i[0]`'s game variant factor into `f[0]`, the world's wonder hit point bonus into `f[1]`
-pub const EE_UNITS_PLAYER_WONDER_FACTORS: i32 = 65;
-/// `EEUpgradeHitPoints(upgrade slot i[0], its unit type, f[0], this)`
-pub const EE_UNITS_PLAYER_UPGRADE_HIT_POINTS: i32 = 66;
-/// `gWorld.RemoveShareBonus()` (`i[0]` 1) or `gWorld.ApplyShareBonus()`
-pub const EE_UNITS_PLAYER_SHARE_BONUS: i32 = 67;
 /// player `i[0]`'s (an `EEPlayer*`) `AddSightSharer(this)` (`i[1]` 1) or `RemoveSightSharer(this)`
 pub const EE_UNITS_PLAYER_SIGHT_SHARER: i32 = 68;
 /// `mHealedUnitSet = gUnitSetManager.GetSet(i[0])` (`i[1]` 1) or NULL
@@ -175,8 +165,6 @@ pub const EE_UNITS_PLAYER_CONTAINER_CATEGORY: i32 = 111;
 /// unit type `i[0]`'s class and upgrade (the result 1 when both are there) into `i`: the class's `mFlightTime`, the
 /// upgrade's `mFlightTime`, `mPower`, `mMaxHitPoints`
 pub const EE_UNITS_PLAYER_UPGRADE_VALUES: i32 = 103;
-/// unit type `i[0]`'s upgrade's `ChangeLevel(i[1], i[2])`
-pub const EE_UNITS_PLAYER_CHANGE_LEVEL: i32 = 104;
 /// unit `i[0]`'s complex unit's `SightOnHere()` (`i[1]` 1) or `SightOffHere()`
 pub const EE_UNITS_PLAYER_COMPLEX_SIGHT: i32 = 105;
 /// complex unit `i[0]`'s `mFlightTime` (`i[0]`) and `mPower` (`i[1]`)
@@ -188,17 +176,6 @@ pub const EE_UNITS_PLAYER_SET_VALUE: i32 = 107;
 pub const EE_UNITS_PLAYER_GENERATE: i32 = 108;
 /// unit `i[0]`'s class's `ProduceUnit(its complex unit, gUnitClassTable[i[1]], false)` (the result)
 pub const EE_UNITS_PLAYER_PRODUCE: i32 = 109;
-/// the slavery power's sound (`kSoundSlavery`)
-pub const EE_UNITS_PLAYER_SLAVERY_SOUND: i32 = 110;
-
-/// `EE_UNITS_PLAYER_STATE`'s bits: `gLoadingSavedGame`, `gGameScreenActive`, `gWorldClearing`,
-/// `UShutdownInProgress()`, `gWorld.mVictoryEnabled`, `gUserInterface != NULL`
-pub const EE_UNITS_PLAYER_STATE_LOADING: i64 = 1;
-pub const EE_UNITS_PLAYER_STATE_GAME_SCREEN: i64 = 2;
-pub const EE_UNITS_PLAYER_STATE_CLEARING: i64 = 4;
-pub const EE_UNITS_PLAYER_STATE_SHUTDOWN: i64 = 8;
-pub const EE_UNITS_PLAYER_STATE_VICTORY: i64 = 16;
-pub const EE_UNITS_PLAYER_STATE_INTERFACE: i64 = 32;
 
 /// `kAIKindHero`
 const AI_KIND_HERO: u32 = 0x1b;
@@ -414,9 +391,6 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     fn container_category(&mut self, container: u64) -> i32 {
         self.h.ask(EE_UNITS_PLAYER_CONTAINER_CATEGORY, &[container as i64]) as i32
     }
-    fn state(&mut self, bit: i64) -> bool {
-        self.h.ask(EE_UNITS_PLAYER_STATE, &[]) & bit != 0
-    }
     pub(crate) fn saved_ref<R>(&mut self, f: impl FnOnce(&EeUnitsPlayerSaved) -> R) -> R {
         match &self.backing {
             crate::units::player::PlayerBacking::World(handle) => {
@@ -521,8 +495,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 s.mNumCapitols = s.mNumCapitols.wrapping_add(1);
                 s.mNumCapitols
             });
-            if capitols == 1 && !self.state(EE_UNITS_PLAYER_STATE_SHUTDOWN) {
-                self.h.ask(crate::units::player::EE_UNITS_PLAYER_UPDATE_JIT, &[]);
+            if capitols == 1 && !self.h.play_state().shutdown {
+                self.h.refresh_group();
                 if self.obsolete(TECH_SETTLEMENT) {
                     self.allow(TECH_TOWN_CENTER, true);
                 } else {
@@ -545,7 +519,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// `EEPlayer::UnitPlaced` (outside a load, on the game screen): the heroes and teleporters, the town and the
     /// herd, the exploration pulse, the walls.
     pub fn unit_placed(&mut self, x: i64) {
-        if self.state(EE_UNITS_PLAYER_STATE_LOADING) || !self.state(EE_UNITS_PLAYER_STATE_GAME_SCREEN) {
+        if self.h.play_state().loading || !self.h.play_state().game_screen {
             return;
         }
         let u = self.unit(x);
@@ -556,14 +530,14 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             if u.unit_type == TYPE_TELEPORTER {
                 self.fields_mut(|f| f.mNumTeleporters = f.mNumTeleporters.wrapping_add(1));
             }
-            if self.h.ask(EE_UNITS_PLAYER_FOUNDATION, &[x]) == 0 {
+            if !self.h.foundation(x as u64) {
                 self.h.ask(EE_UNITS_PLAYER_ADD_TO_TOWN, &[u.complex as i64]);
             }
             self.h.ask(EE_UNITS_PLAYER_ADD_TO_HERD, &[u.complex as i64]);
             let unit_type = self.unit(x).unit_type;
             self.exploration_pulse(x, unit_type);
         }
-        if self.h.ask(EE_UNITS_PLAYER_FOUNDATION, &[x]) == 0 {
+        if !self.h.foundation(x as u64) {
             let u = self.unit(x);
             if u.blocks_tile || u.category == CATEGORY_GATE {
                 self.update_wall(x, false);
@@ -600,7 +574,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         let u = self.unit(x);
-        if u.complex != 0 && !self.state(EE_UNITS_PLAYER_STATE_CLEARING) {
+        if u.complex != 0 && !self.h.play_state().clearing {
             self.h.ask(EE_UNITS_PLAYER_REMOVE_FROM_TOWN, &[u.complex as i64]);
         }
         let u = self.unit(x);
@@ -628,8 +602,8 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 s.mNumCapitols
             });
             if capitols == 0 {
-                if self.state(EE_UNITS_PLAYER_STATE_INTERFACE) {
-                    self.h.ask(crate::units::player::EE_UNITS_PLAYER_UPDATE_JIT, &[]);
+                if self.h.play_state().interface {
+                    self.h.refresh_group();
                 }
                 self.allow(TECH_CAPITOL, true);
                 if self.obsolete(TECH_SETTLEMENT) {
@@ -644,11 +618,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.ask(EE_UNITS_PLAYER_RECOMPUTE_AREAS, &[]);
         }
         let u = self.unit(x);
-        if !(!self.state(EE_UNITS_PLAYER_STATE_CLEARING) && (u.blocks_tile || u.category == CATEGORY_GATE)) {
+        if !(!self.h.play_state().clearing && (u.blocks_tile || u.category == CATEGORY_GATE)) {
             return;
         }
         self.update_wall(x, true);
-        if !self.unit(x).tree || !self.state(EE_UNITS_PLAYER_STATE_GAME_SCREEN) {
+        if !self.unit(x).tree || !self.h.play_state().game_screen {
             return;
         }
         self.h.ask(EE_UNITS_PLAYER_REMOVE_FOREST, &[x]);
@@ -662,7 +636,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         let node = self.node(tech);
         if self.is_wonder_node(node) {
             self.h.ask(EE_UNITS_PLAYER_OWNER_ADD_WONDER, &[c]);
-            if self.state(EE_UNITS_PLAYER_STATE_VICTORY) {
+            if self.h.play_state().victory {
                 let mut i = 0;
                 while i < self.h.ask(EE_UNITS_PLAYER_NUM_PLAYERS, &[]) {
                     self.h.ask(EE_UNITS_PLAYER_WONDER_STARTED, &[i, c]);
@@ -692,7 +666,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         if self.unit(c).wall {
             self.h.ask(EE_UNITS_PLAYER_REMOVE_SITE, &[c]);
         }
-        if self.state(EE_UNITS_PLAYER_STATE_LOADING) || !self.state(EE_UNITS_PLAYER_STATE_GAME_SCREEN) {
+        if self.h.play_state().loading || !self.h.play_state().game_screen {
             return;
         }
         self.h.ask(EE_UNITS_PLAYER_ADD_TO_TOWN, &[c]);
@@ -865,12 +839,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 break;
             }
             if unit_type >= 0 && self.h.ask(EE_UNITS_PLAYER_SET_CONTAINS, &[set as i64, unit_type]) != 0 {
-                let (_, io) = self.h.info(EE_UNITS_PLAYER_WONDER_FACTORS, &[unit_type]);
-                let value = (io.f[0] + 1.0) * io.f[1];
-                let mut call = crate::units::player::EeUnitsPlayerIo::default();
-                call.i[0] = i;
-                call.f[0] = if take { -value } else { value };
-                self.h.call(EE_UNITS_PLAYER_UPGRADE_HIT_POINTS, &mut call);
+                let (factor, bonus) = self.h.wonder_factors(unit_type);
+                let value = (factor + 1.) * bonus;
+                self.h.upgrade_hit_points(i as usize, if take { -value } else { value });
             }
             i += 1;
         }
@@ -909,9 +880,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
             3 => push(self, 3),
             4 => {
-                self.h.ask(EE_UNITS_PLAYER_SHARE_BONUS, &[1]);
+                self.h.share_bonus(true);
                 push(self, 4);
-                self.h.ask(EE_UNITS_PLAYER_SHARE_BONUS, &[0]);
+                self.h.share_bonus(false);
             }
             5 => {
                 push(self, 5);
@@ -941,9 +912,9 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
             3 => self.take_power(3),
             4 => {
-                self.h.ask(EE_UNITS_PLAYER_SHARE_BONUS, &[1]);
+                self.h.share_bonus(true);
                 self.take_power(4);
-                self.h.ask(EE_UNITS_PLAYER_SHARE_BONUS, &[0]);
+                self.h.share_bonus(false);
             }
             5 => {
                 self.take_power(5);
@@ -1007,7 +978,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
             _ => false,
         };
-        self.h.ask(EE_UNITS_PLAYER_CHANGE_LEVEL, &[unit_type as i64, improvement as i64, if lower { -1 } else { 1 }]);
+        self.h.change_level(unit_type, improvement, if lower { -1 } else { 1 });
         if !update {
             return;
         }
@@ -1071,7 +1042,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
         self.saved_mut(|s| s.mFreeUnitCounter = 0);
         if self.h.ask(crate::units::player::EE_UNITS_PLAYER_IS_LOCAL, &[]) != 0 {
-            self.h.ask(EE_UNITS_PLAYER_SLAVERY_SOUND, &[]);
+            self.h.play_slavery_sound();
         }
         self.saved_mut(|s| s.mFreeUnitInterval = s.mFreeUnitInterval.wrapping_add(1));
     }

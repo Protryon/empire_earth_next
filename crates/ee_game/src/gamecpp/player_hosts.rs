@@ -99,19 +99,9 @@ mod game {
 #[cfg(not(test))]
 pub(crate) mod hosts {
     use crate::gamecpp::{records, P};
-    use ee_sim::units::player::with_player;
-    use ee_sim::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_UPDATE_JIT};
-    use ee_sim::units::player_split::*;
-    use ee_sim::units::player_split_more::*;
-    use ee_sim::units::player_units::*;
-
+    use ee_sim::units::player::{PlayState, PlayerServices};
     /// `kSoundSlavery`.
     const SOUND_SLAVERY: u32 = 1058;
-
-    /// The player's upgrade of class `k` (`mUnitClassUpgrades[k]`).
-    fn upgrade(p: P, k: usize) -> P {
-        with_player(p as u64, |pl| pl.objects.upgrades.get(k).copied()).flatten().unwrap_or(0) as P
-    }
 
     // ---- the tick
 
@@ -130,55 +120,40 @@ pub(crate) mod hosts {
         ee_sim::units::player_units::share_bonus(remove);
     }
 
-    // ---- the player's host (ee_units player.rs: the economy, the units, the compound operations)
-
-    /// The player's host (ee_units_player_set_host's; the economy's and the unit bookkeeping's world).
-    pub fn ee_plcpp_host(player: ee_sim::units::player::PlayerHostCtx, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        let p = player.0;
-        let a = io.i;
-        match op {
-            EE_UNITS_PLAYER_UPDATE_JIT => {
-                crate::screens::ui_objects::UiSignal::RefreshGroup.post();
+    pub struct Services;
+    impl PlayerServices for Services {
+        fn play_state(&self) -> PlayState {
+            let w = records::g_fields();
+            PlayState {
+                loading: w.mLoadingSavedGame,
+                game_screen: w.mGameScreenActive,
+                clearing: w.mClearing,
+                shutdown: ee_base::util::system::ee_util_shutdown_in_progress(),
+                victory: w.mVictoryEnabled,
+                interface: crate::gamecpp::globals::get!(gUserInterface) as usize != 0,
             }
-            EE_UNITS_PLAYER_STATE => {
-                let w = records::g_fields();
-                return w.mLoadingSavedGame as i64
-                    | (w.mGameScreenActive as i64) << 1
-                    | (w.mClearing as i64) << 2
-                    | (ee_base::util::system::ee_util_shutdown_in_progress() as i64) << 3
-                    | (w.mVictoryEnabled as i64) << 4
-                    | ((crate::gamecpp::globals::get!(gUserInterface) as usize != 0) as i64) << 5;
-            }
-            EE_UNITS_PLAYER_FOUNDATION => return i64::from(crate::gamecpp::is_foundation(a[0] as P)),
-            EE_UNITS_PLAYER_UPGRADE_HIT_POINTS => {
-                let up = upgrade(p, a[0] as usize);
-                let kind = records::stats_links(up).mUnitClass.map_or(0, |id| i64::from(id.raw()));
-                crate::gamecpp::app_direct::upgrade_hit_points(up, kind, io.f[0], p);
-            }
-            EE_UNITS_PLAYER_CHANGE_LEVEL => {
-                let handle = upgrade(p, a[0] as usize) as u64;
-                ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(handle, |u, (c, proj)| {
-                    ee_sim::units::improvement::change_level_with_classes(u, c, proj, a[1] as i32, a[2] as i32);
-                });
-            }
-            EE_UNITS_PLAYER_SLAVERY_SOUND => {
-                let sound = crate::preload_media::sound_get(SOUND_SLAVERY);
-                ee_audio::sound::managerobj::ee_sound_manager_play(
-                    super::game::sound_manager(),
-                    super::game::sample_id(sound),
-                    1.0,
-                    0.0,
-                    1.0,
-                    false,
-                );
-            }
-            EE_UNITS_PLAYER_X_SHARE_REMOVE => share_bonus(true),
-            EE_UNITS_PLAYER_X_SHARE_APPLY => share_bonus(false),
-            EE_UNITS_PLAYER_X_MINIMAP => return i64::from(crate::rts::minimap::installed()),
-            EE_UNITS_PLAYER_X_MINIMAP_REDRAW => crate::gamecpp::minimap::ee_gamecpp_minimap_redraw(),
-            EE_UNITS_PLAYER_X_VARIANT_FACTOR => io.f[0] = crate::gamecpp::app_direct::variant_factor(a[0]),
-            _ => {}
         }
-        0
+        fn refresh_group(&self) {
+            crate::screens::ui_objects::UiSignal::RefreshGroup.post();
+        }
+        fn play_slavery_sound(&self) {
+            let sound = crate::preload_media::sound_get(SOUND_SLAVERY);
+            ee_audio::sound::managerobj::ee_sound_manager_play(
+                super::game::sound_manager(),
+                super::game::sample_id(sound),
+                1.0,
+                0.0,
+                1.0,
+                false,
+            );
+        }
+        fn redraw_minimap(&self) {
+            if crate::rts::minimap::installed() {
+                crate::gamecpp::minimap::ee_gamecpp_minimap_redraw();
+            }
+        }
+        fn variant_factor(&self, unit_type: i64) -> f32 {
+            crate::gamecpp::app_direct::variant_factor(unit_type)
+        }
     }
 }
