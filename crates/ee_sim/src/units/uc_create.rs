@@ -90,13 +90,16 @@ pub enum CreationEvent {
 #[cfg(not(test))]
 impl CreationEvent {
     pub(super) fn apply(self, class: u64) {
-        use crate::units::{cls_dispatch::*, cu_fwd_view, uc_host_fwd, uck_dispatch::game::run_dispatch};
+        use crate::units::{
+            cu_fwd_view, uc_host_fwd,
+            uck_dispatch::game::{simple_unit_created, unit_created},
+        };
         match self {
             Self::SimpleCreated(unit) => {
-                run_dispatch(EE_UNITS_BODY_SIMPLE_UNIT_CREATED, (class, 0), (unit, 0, 0), None);
+                simple_unit_created(class, unit);
             }
             Self::ComplexCreated(unit) => {
-                run_dispatch(EE_UNITS_BODY_UNIT_CREATED, (class, unit), (0, 0, 0), None);
+                unit_created(class, unit);
             }
             Self::Pending { player, unit } => {
                 crate::units::player_lists::with_lists_mut(player, |l| {
@@ -225,8 +228,6 @@ pub const EE_UNITS_UC_TILE_OUT_Y: i32 = 373;
 pub const EE_UNITS_UC_FLAMING_CLASS: i32 = 374;
 /// `unit->CanAttackClass(unit a->GetUnitClass())`
 pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
-/// `unit->StartAction(b)`
-pub const EE_UNITS_UC_START_ACTION_SELF: i32 = 376;
 /// complex unit `a`'s `GetUnitClass()`
 pub const EE_UNITS_UC_CLASS_OF: i32 = 378;
 /// `EEMovePassengers(complex unit a, unit, false)`
@@ -257,6 +258,8 @@ pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
 pub const EE_UNITS_UC_NEW_LOCATION_2D: i32 = 394;
 /// `unit->SetGoal(goal a, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
+/// `unit->StartAction(b)`
+pub const EE_UNITS_UC_START_ACTION_SELF: i32 = 376;
 /// `unit->mUnitClass->ActionChanged(unit)`
 pub const EE_UNITS_UC_ACTION_CHANGED_SELF: i32 = 396;
 /// `unit->mUnitClass->mCanFly`
@@ -377,11 +380,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
     }
 }
 
-/// A transformation buffer's address (a statement's object)
-pub(crate) fn addr<T>(value: &mut T) -> u64 {
-    value as *mut T as usize as u64
-}
-
 /// The tile pair a `CreateUnit` statement takes in `b`
 fn tile_pair(x: i64, y: i64) -> i64 {
     (x as u32 as i64) | ((y as u32 as i64) << 32)
@@ -443,7 +441,7 @@ pub fn create_at_point<H: UcHost + ?Sized>(
         if map != 0 {
             let mut ground = point;
             ground = s.h.project_ground(map, ground);
-            s.point(EE_UNITS_UC_GROUND_LOCATION, 0, 0, 0, &mut ground);
+            s.h.ground_location(class, &mut ground);
             set_position(&mut t, ground);
             if !is_building_category(s.h.class_profile(class).category) {
                 orient(&mut s, &mut t, map, heading);
@@ -543,7 +541,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
         let id = s.h.class_profile(class).goal_queues;
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        let map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
+        let map = s.h.world_map();
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
         s.h.level_ground(class, map, [x, y], &mut f[0]);
         t.m[2][3] = f[0];
@@ -572,7 +570,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     creator: u64,
 ) -> u64 {
     let mut s = S { h, class, unit: 0 };
-    let map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
+    let map = s.h.world_map();
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
@@ -589,7 +587,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     } else {
         let mut t = GeTransformation::IDENTITY;
         let mut ground = point;
-        let world_map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
+        let world_map = s.h.world_map();
         ground = s.h.project_ground(world_map, ground);
         set_position(&mut t, ground);
         let mut pitch = 0.0f32;
@@ -599,7 +597,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         }
         let goal_count = s.h.class_profile(class).goal_queues;
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        let world_map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
+        let world_map = s.h.world_map();
         s.h.level_ground(class, world_map, [x as i32, y as i32], &mut f[0]);
         t.m[2][3] = f[0];
         complex = s.h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
@@ -778,9 +776,8 @@ fn arm_shot<H: UcHost + ?Sized>(
     let velocity = s.float(velocity_op, 0, 0);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
-    let mut here = [0.0f32; 3];
     let unit = s.unit;
-    s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
+    let here = s.h.physical_position(unit);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Height(here[2]));
     let mut p = location;
@@ -866,7 +863,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
             created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, shot_class, tile_pair(x, y), id) as u64;
         }
         if s.a(EE_UNITS_UC_CAN_ATTACK_CLASS, target) == 0 {
-            s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
+            s.h.start_unit_action(unit, ACTION_IDLE);
         }
         s.h.edit_unit(s.unit, UnitEdit::ClearSpecial);
     }
@@ -968,10 +965,9 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     };
     let mut s = S { h, class, unit };
     s.s(EE_UNITS_UC_DROP_PATH);
-    let mut f = [point[0], point[1], 0.0, 0.0];
-    let goal = s.f(EE_UNITS_UC_NEW_LOCATION_2D, 0, 0, 0, &mut f);
+    let goal = s.h.new_location_2d(point);
     s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
-    s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_PREPARE_TO_MOVE);
+    s.h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
     s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
 }
 
@@ -988,16 +984,13 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         } else {
             s.float(EE_UNITS_UC_TILE_HEIGHT, 0, 0)
         };
-        let mut f = [x, y, z, 0.0];
-        let goal = s.f(EE_UNITS_UC_NEW_LOCATION, 0, 0, 0, &mut f);
+        let goal = s.h.new_location([x, y, z]);
         s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     } else {
         let [tx, ty] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
-        let mut here = [0.0f32; 3];
-        s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut here);
+        let here = s.h.physical_position(unit);
         let target = [tx, ty, here[2]];
-        let mut current = [0.0f32; 3];
-        s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut current);
+        let current = here;
         let dx = target[0] - current[0];
         let heading = um_arctan2(-dx, target[1] - current[1]);
         let mut t = GeTransformation::IDENTITY;
@@ -1022,7 +1015,7 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.h.edit_unit(s.unit, UnitEdit::RememberMaxHitPoints);
     s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));
-    s.ab(EE_UNITS_UC_START_ACTION, unit, ACTION_IDLE);
+    s.h.start_unit_action(unit, ACTION_IDLE);
     s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
 }
 

@@ -21,8 +21,8 @@ fn a_simple_unit_is_created_on_its_tile_and_queued() {
 
 #[test]
 fn a_complex_unit_is_grounded_turned_and_levelled_on_the_map() {
-    let mut h =
-        Mock::default().complex(1).pitch().float(EE_UNITS_UC_GROUND_LOCATION, [3.5, 4.5, 2.25, 0.0]).allocating(80);
+    let mut h = Mock::default().complex(1).pitch().allocating(80);
+    h.grounded = Some([3.5, 4.5, 2.25]);
     h.projected = Some([3.5, 4.5, 2.]);
     h.leveled = Some(2.5);
     let made = create_at_point(&mut h, 1, 50, [3.5, 4.5, 0.0], 3, 4, 9, 1.0);
@@ -189,10 +189,11 @@ fn a_safe_location_is_sought_by_computer_players_only() {
     let mut h = Mock { escape: Some([1.0, 2.0]), ..Default::default() };
     find_safe_location(&mut h, 1, 2);
     assert_eq!(h.ops(), [EE_UNITS_UC_COMPUTER_PLAYER]);
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMPUTER_PLAYER, 9).answer(EE_UNITS_UC_NEW_LOCATION_2D, 44);
+    let mut h = Mock::default().answer(EE_UNITS_UC_COMPUTER_PLAYER, 9);
+    h.new_goal_2d = 44;
     h.escape = Some([1.0, 2.0]);
     find_safe_location(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UC_START_ACTION_SELF), [(0, ACTION_PREPARE_TO_MOVE, 0)]);
+    assert_eq!(h.start_actions[0].1, ACTION_PREPARE_TO_MOVE);
     assert_eq!(h.args(EE_UNITS_UC_SET_GOAL_SELF), [(44, 0, 0)]);
 }
 
@@ -200,7 +201,7 @@ fn a_safe_location_is_sought_by_computer_players_only() {
 fn a_goalless_unit_walks_to_its_tile_centre() {
     let mut h = Mock::default().with_coords(4, 5).float(EE_UNITS_UC_TILE_HEIGHT, [1.5, 0.0, 0.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);
-    assert_eq!(h.floats_of(EE_UNITS_UC_NEW_LOCATION)[0][..3], [4.5, 5.5, 1.5]);
+    assert_eq!(h.locations_3d[0], [4.5, 5.5, 1.5]);
 }
 
 #[test]
@@ -208,7 +209,7 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
     let mut h = Mock::default()
         .with_goal(3)
         .with_coords(4, 5)
-        .float(EE_UNITS_UC_LOCATION, [4.5, 4.0, 0.0, 0.0])
+        .with_physical([4.5, 4.0, 0.0])
         .float(EE_UNITS_UC_WORLD_FLOAT, [0.25, 0.0, 0.0, 0.0]);
     move_to_tile_centre(&mut h, 1, 2);
     assert_eq!(h.orientation(2).yaw, 0.0);
@@ -219,7 +220,8 @@ fn a_unit_with_a_goal_steps_toward_its_tile_centre() {
 fn a_created_unit_is_set_up_in_order() {
     let mut h = Mock::default();
     base_unit_created(&mut h, 1, 2);
-    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_START_ACTION, EE_UNITS_UC_CLASS_ACTION_CHANGED]);
+    assert_eq!(h.ops(), [EE_UNITS_UC_SET_FULL_HIT_POINTS, EE_UNITS_UC_CLASS_ACTION_CHANGED]);
+    assert_eq!(h.start_actions[0].1, ACTION_IDLE);
     assert_eq!(
         h.edits,
         [
