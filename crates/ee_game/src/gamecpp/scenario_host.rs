@@ -207,6 +207,9 @@ fn sme_sound_path() -> Vec<u8> {
 }
 
 impl ee_sim::scenario::effect_bindings::EffectBindings for Game {
+    fn unit_action(action: ee_sim::units::uu_body::UnitAction) {
+        super::unit_ai_host::apply_unit_action(action);
+    }
     fn acknowledge(player: u64, sound: u64) {
         super::utilities::ee_gamecpp_play_for_local(player as *mut c_void, sound as *mut c_void);
     }

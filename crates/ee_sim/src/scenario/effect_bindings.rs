@@ -5,6 +5,8 @@ use crate::ids::TechNodeId;
 use ee_base::math::types::Ge3DPoint;
 
 pub trait EffectBindings {
+    /// Submit grants and farm replants synchronously, before the effect continues.
+    fn unit_action(action: crate::units::uu_body::UnitAction);
     fn acknowledge(player: u64, sound: u64);
     fn play_creation_sound(sound: u64);
     fn sound_path() -> Vec<u8>;
@@ -173,14 +175,7 @@ mod live {
                 }
             }
             EE_SCENARIO_WORLD_CONVERT => {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_CONVERT_UNIT,
-                    resolve_unit(a[0]),
-                    0,
-                    a[1],
-                    0,
-                    0,
-                );
+                crate::units::uu_body::game::convert(resolve_unit(a[0]), a[1], false, G::unit_action);
             }
             EE_SCENARIO_WORLD_GFX_BETWEEN => {
                 G::between([resolve_unit(a[0]), resolve_unit(a[1])], head.state.lists().graphic)
