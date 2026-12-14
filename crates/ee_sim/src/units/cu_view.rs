@@ -30,10 +30,6 @@ fn ulong(v: u32) -> i64 {
     v as u64 as i64
 }
 
-fn bits(v: f32) -> i64 {
-    i64::from(v.to_bits())
-}
-
 /// The low 32 bits of an `unsigned long` (the C++ `(uint32_t)` cast; a no-op where `long` is 32-bit)
 #[allow(clippy::unnecessary_cast)]
 fn low32(v: u32) -> u32 {
@@ -132,11 +128,6 @@ pub(crate) fn game_time() -> i64 {
 }
 
 pub(super) use crate::units::eu_more::record::UnitEdit;
-/// Resolve a player slot before invoking any game callback.
-fn player_slot_handle(w: &crate::World, index: usize) -> u64 {
-    crate::ids::PlayerId::from_index(index).and_then(|id| w.player(id)).map_or(0, |p| p.as_handle())
-}
-
 /// Unit helper reads and writes over unit IDs and object handles.
 pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4]) -> Option<i64> {
     use crate::units::goal_spec::resolve;
@@ -199,114 +190,6 @@ pub(crate) fn current_player() -> Option<u64> {
     crate::units::goal_obj::with_world_read(|t| {
         crate::world::WorldView::global(t).and_then(|w| w.current_player()).map(|p| p.handle())
     })
-}
-
-/// The answer of the store host's statement `op` (us_check.rs's and us_fill.rs's statements; units round 14: every
-/// statement, the C++ host EEUnitStore.cpp deleted; None: an unknown op, 0).
-pub(crate) fn us_view(
-    op: i32,
-    a: u64,
-    b: i64,
-    c: u64,
-    out: Option<&mut crate::units::store::EeUnitRecord>,
-) -> Option<i64> {
-    use crate::units::us_check::*;
-    use crate::units::us_fill::*;
-    let o = U(a);
-    let v = match op {
-        EE_UNITS_US_FILL => {
-            crate::units::us_fill::game::ee_units_store_fill(out.expect("EE_UNITS_US_FILL record"), a, b as u32, c);
-            0
-        }
-        EE_UNITS_US_CHAIN_FIRST => crate::world::game_hooks::world_units_first() as i64,
-        // `mTileNode->mNext` (an `RTSUnitLink`: `mNext`, then `mPrev`)
-        EE_UNITS_US_CHAIN_NEXT
-        | EE_UNITS_US_NEXT_UNIT
-        | EE_UNITS_US_F_ON_MAP
-        | EE_UNITS_US_TICK
-        | EE_UNITS_US_PLAYER
-        | EE_UNITS_US_UNIT_PLAYER
-        | EE_UNITS_US_B_RAW_PLAYER => {
-            return crate::world::game_hooks::with_world(|w| {
-                if op == EE_UNITS_US_TICK {
-                    return Some(
-                        crate::world::WorldView::from_world(w)
-                            .and_then(|v| v.physics())
-                            .map_or(0, |p| ulong(p.get().mNumTicksDone)),
-                    );
-                }
-                if op == EE_UNITS_US_PLAYER {
-                    let index = usize::try_from(b).ok().filter(|&i| i < 17)?;
-                    return Some(player_slot_handle(w, index) as i64);
-                }
-                let units = w.units();
-                let Some(u) = units.get_by_handle(a) else { return Some(0) };
-                Some(match op {
-                    EE_UNITS_US_NEXT_UNIT => units.handle_of_opt(u.rts.mNext) as i64,
-                    EE_UNITS_US_UNIT_PLAYER if u.rts.mObjectKind.mValue < crate::units::kinds::EE_OBJECT_UNIT => 0,
-                    EE_UNITS_US_B_RAW_PLAYER | EE_UNITS_US_UNIT_PLAYER => {
-                        rec::player_handle_in(w, u.rts.mPlayer) as i64
-                    }
-                    _ => {
-                        let node = crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode);
-                        let link = crate::ids::UnitId::from_raw(node).and_then(|id| units.get(id)?.tile_node);
-                        if op == EE_UNITS_US_CHAIN_NEXT {
-                            link.map_or(0, |l| l.next as i64)
-                        } else {
-                            i64::from(link.is_some_and(|l| l.prev != 0))
-                        }
-                    }
-                })
-            });
-        }
-        EE_UNITS_US_CHECKSUM => {
-            // the virtual `GetChecksum`: `EEUnit`'s returns 0, `EEComplexUnit`'s is the cu body's
-            if o.object_kind() >= crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                i64::from(crate::units::cu_life::get_checksum(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    a,
-                    b as u32,
-                ) as i32 as u32)
-            } else {
-                0
-            }
-        }
-        EE_UNITS_US_ORDER_COUNT => crate::app::active_ffi::ee_app_active_list(0, &mut []) as i64,
-        EE_UNITS_US_ORDER_ID => i64::from(crate::app::active_ffi::ee_app_active_at(0, b as usize)),
-        EE_UNITS_US_EXIT => std::process::exit(3),
-        EE_UNITS_US_B_IN_STORE => i64::from(with_unit(a, |u| u.rts.mInUnitStore).unwrap_or(false)),
-        EE_UNITS_US_B_SET_IN_STORE | EE_UNITS_US_F_FIELDS => with_unit_mut(a, |u| match op {
-            EE_UNITS_US_B_SET_IN_STORE => {
-                u.rts.mInUnitStore = b != 0;
-                0
-            }
-            _ => match b {
-                0 => std::ptr::addr_of_mut!(u.rts) as i64,
-                1 => std::ptr::addr_of_mut!(u.unit) as i64,
-                _ => std::ptr::addr_of_mut!(u.complex) as i64,
-            },
-        })
-        .unwrap_or(0),
-        EE_UNITS_US_PLAYER_ID => crate::units::player::with_player(a, |pl| ulong(pl.rts.mPlayerID)).unwrap_or(0),
-        EE_UNITS_US_PLAYER_RTS => a as i64,
-        EE_UNITS_US_FIRST_UNIT => {
-            crate::units::player::with_player(a, |pl| pl.objects.mFirstUnit.raw() as i64).unwrap_or(0)
-        }
-        EE_UNITS_US_UNIT_ID => with_unit(a, |u| i64::from(low32(u.rts.mUnitID))).unwrap_or(0),
-        EE_UNITS_US_F_OBJECT_KIND => i64::from(o.object_kind()),
-        EE_UNITS_US_F_STATS => with_unit(a, |u| crate::ids::StatsHandle::opt_raw(u.unit.mStats) as i64).unwrap_or(0),
-        EE_UNITS_US_F_LOCATION => bits(o.location(match b {
-            0 => 0,
-            1 => 1,
-            _ => 2,
-        })),
-        EE_UNITS_US_B_ENEMY => {
-            crate::units::player::with_player(a, |pl| pl.saved.mEnemies.get(b as usize).map(|&v| i64::from(low32(v))))
-                .flatten()?
-        }
-        _ => return None,
-    };
-    Some(v)
 }
 
 /// `mGoalQueues[queue].mGoals[index]` of a unit (None past the queues; 0 past the goals)

@@ -81,7 +81,13 @@ pub(crate) fn missile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit:
 }
 
 /// The launch's end: the flight time reset, the orientation, the start point, the speed, the turned placement
-fn launch<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>, t: &mut GeTransformation, yaw: f32, pitch: f32, velocity: f32) {
+fn launch<H: ShotHost + ?Sized>(
+    s: &mut UnitContext<'_, H>,
+    t: &mut GeTransformation,
+    yaw: f32,
+    pitch: f32,
+    velocity: f32,
+) {
     let unit = s.unit;
     let start = position(t);
     s.h.edit_unit(unit, UnitEdit::FlightTime(0));

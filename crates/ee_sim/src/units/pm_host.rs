@@ -163,7 +163,6 @@ fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     })
 }
 
-
 /// The unit's `mUnitClass` (0: none).
 fn class_of(obj: u64) -> u64 {
     crate::units::rec::unit_class_handle(obj)

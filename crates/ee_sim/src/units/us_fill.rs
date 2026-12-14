@@ -1,198 +1,148 @@
-//! The unit store's C++ fills (the units' lane, round 9; were EEUnitStore.cpp): `Fill` (a unit's record as its
-//! object is now), the update order's reset from the world's list and a player's table. Every C++ statement of the
-//! originals is one operation of the store's host ([`UsHost::us`], cu_view.rs `us_view`: its `EE_UNITS_US_*` and the
-//! `EE_UNITS_US_F_*` below), in the original's order.
+//! Snapshot the unit's live fields together, then refresh the store mirrors
+//! after releasing the World borrow. Refresh resolves related objects itself.
 
 use crate::units::kinds::{EE_OBJECT_COMPLEX_UNIT, EE_OBJECT_UNIT};
 use crate::units::players::EE_UNITS_PLAYER_COUNT;
 use crate::units::store::EeUnitRecord;
-use crate::units::us_check::{
-    UsHost, EE_UNITS_US_ORDER_COUNT, EE_UNITS_US_ORDER_ID, EE_UNITS_US_PLAYER_ID, EE_UNITS_US_PLAYER_RTS,
-    EE_UNITS_US_UNIT_ID,
-};
+use crate::world::unit::Unit;
 
-// ---- the statements (`op`; the answer). `a` is the unit.
-/// `mObjectKind.mValue`
-pub const EE_UNITS_US_F_OBJECT_KIND: i32 = 4000;
-/// `OnMap(unit)` (in the world's unit chain)
-pub const EE_UNITS_US_F_ON_MAP: i32 = 4001;
-/// `static_cast<EEUnit*>(unit)->mStats`
-pub const EE_UNITS_US_F_STATS: i32 = 4002;
-/// the complex unit's `mPhysicalModel.GetLocation()`'s x, y, z (`b` 0, 1, 2) as float bits
-pub const EE_UNITS_US_F_LOCATION: i32 = 4003;
-/// the unit's `EeUnitsRtsUnitFields`, `EeUnitsUnitFields`, `EeUnitsComplexUnitFields` base subobjects (`b` 0, 1, 2)
-pub const EE_UNITS_US_F_FIELDS: i32 = 4004;
-
-// ---- the store's entry points' statements (units round 11: EEUnitStore.cpp's bodies here). `a` is the unit or player.
-/// `unit->mInUnitStore`
-pub const EE_UNITS_US_B_IN_STORE: i32 = 10300;
-/// `unit->mInUnitStore = b != 0`
-pub const EE_UNITS_US_B_SET_IN_STORE: i32 = 10301;
-/// `unit->mPlayer` (the RTSUnit member, whatever the object's kind)
-pub const EE_UNITS_US_B_RAW_PLAYER: i32 = 10302;
-/// `player->mEnemies[b]` as a word
-pub const EE_UNITS_US_B_ENEMY: i32 = 10303;
-
-/// The one-statement part of the store's host (`UsHost::us`).
-pub trait UsOps {
-    fn us(&mut self, op: i32, a: u64, b: i64, c: u64, out: Option<&mut EeUnitRecord>) -> i64;
+pub(super) struct Roster {
+    pub player: u64,
+    pub owner: u32,
+    pub first: u64,
+    pub enemies: [u32; EE_UNITS_PLAYER_COUNT],
 }
 
-impl<T: UsHost + ?Sized> UsOps for T {
-    fn us(&mut self, op: i32, a: u64, b: i64, c: u64, out: Option<&mut EeUnitRecord>) -> i64 {
-        UsHost::us(self, op, a, b, c, out)
-    }
-}
-
-fn q<H: UsOps + ?Sized>(h: &mut H, op: i32, a: u64, b: i64) -> i64 {
-    h.us(op, a, b, 0, None)
-}
-
-/// `Fill(unit, owner, player, record)`: `record` (zeroed by the caller) filled as the unit's object is now; the base
-/// subobjects whose records the store reads next (`ee_units_store_set_fields`: 0 for a lesser object's).
-pub fn fill<H: UsOps + ?Sized>(h: &mut H, record: &mut EeUnitRecord, unit: u64, owner: u32, player: u64) -> [u64; 3] {
-    record.id = q(h, EE_UNITS_US_UNIT_ID, unit, 0) as u32;
-    record.owner = owner;
-    record.object = unit;
-    record.player = player;
-    record.object_kind = q(h, EE_UNITS_US_F_OBJECT_KIND, unit, 0) as u8;
-    record.on_map = u8::from(q(h, EE_UNITS_US_F_ON_MAP, unit, 0) != 0);
-    if record.object_kind >= EE_OBJECT_UNIT {
-        record.stats = q(h, EE_UNITS_US_F_STATS, unit, 0) as u64;
-    }
-    if record.object_kind == EE_OBJECT_COMPLEX_UNIT {
-        for i in 0..3 {
-            record.location[i] = q(h, EE_UNITS_US_F_LOCATION, unit, i as i64) as u32;
+impl Roster {
+    pub(super) fn read(p: &crate::world::player::Player) -> Self {
+        Self {
+            player: p.as_handle(),
+            owner: p.rts.mPlayerID,
+            first: p.objects.mFirstUnit.raw() as u64,
+            enemies: p.saved.mEnemies,
         }
     }
-    let unit_fields = if record.object_kind >= EE_OBJECT_UNIT { q(h, EE_UNITS_US_F_FIELDS, unit, 1) as u64 } else { 0 };
-    let complex_fields =
-        if record.object_kind == EE_OBJECT_COMPLEX_UNIT { q(h, EE_UNITS_US_F_FIELDS, unit, 2) as u64 } else { 0 };
-    [q(h, EE_UNITS_US_F_FIELDS, unit, 0) as u64, unit_fields, complex_fields]
 }
 
-/// `EEUnitOrderReset()`'s ids: the world's update list in its order.
-pub fn order_ids<H: UsOps + ?Sized>(h: &mut H) -> Vec<u32> {
-    let count = q(h, EE_UNITS_US_ORDER_COUNT, 0, 0);
-    (0..count).map(|i| q(h, EE_UNITS_US_ORDER_ID, 0, i) as u32).collect()
+/// The previous link distinguishes a member of the map chain from a detached node.
+pub(super) fn tile_link(world: &crate::World, u: &Unit) -> Option<crate::world::unit::RtsUnitLink> {
+    let node = crate::ids::TileNodeHandle::opt_u64(u.rts.mTileNode);
+    world.units().get(crate::ids::UnitId::from_raw(node)?)?.tile_node
 }
 
-/// `EEUnitStorePlayerTable(player)`'s table: the player's list object, its id and its enemy words.
-pub fn player_table<H: UsOps + ?Sized>(h: &mut H, player: u64) -> (u64, u32, [u32; EE_UNITS_PLAYER_COUNT]) {
-    let enemies = enemy_words(h, player);
-    let rts = q(h, EE_UNITS_US_PLAYER_RTS, player, 0) as u64;
-    let id = q(h, EE_UNITS_US_PLAYER_ID, player, 0) as u32;
-    (rts, id, enemies)
+struct Snapshot {
+    record: EeUnitRecord,
+    fields: [u64; 3],
+    stored: bool,
+    next: u64,
 }
 
-/// The store's writes the entry points make (ee_units ffi.rs, players.rs; a recording fake in the tests).
-pub trait StoreSink {
-    /// `ee_units_store_set_fields(record, rts, unit, complex)`
+impl Snapshot {
+    /// A listed unit uses its list's owner, even when its own player differs.
+    /// Unlisted objects below EEUnit have no owner.
+    fn empty(object: u64, list: Option<(u32, u64)>) -> Self {
+        let mut record = EeUnitRecord { object, ..Default::default() };
+        if let Some((owner, player)) = list {
+            record.owner = owner;
+            record.player = player;
+        }
+        Self { record, fields: [0; 3], stored: false, next: 0 }
+    }
+    fn read(world: &crate::World, u: &Unit, list: Option<(u32, u64)>) -> Self {
+        let mut record = Self::empty(u.as_handle(), list).record;
+        record.id = u.rts.mUnitID;
+        record.object_kind = u.rts.mObjectKind.mValue;
+        record.on_map = u8::from(tile_link(world, u).is_some_and(|l| l.prev != 0));
+        // These are the existing read-only store mirrors of pinned arena records.
+        let mut fields = [std::ptr::addr_of!(u.rts) as u64, 0, 0];
+        if record.object_kind >= EE_OBJECT_UNIT {
+            if list.is_none() {
+                record.player = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+                record.owner = world.player_by_handle(record.player).map_or(0, |p| p.rts.mPlayerID);
+            }
+            record.stats = crate::ids::StatsHandle::opt_raw(u.unit.mStats) as u64;
+            fields[1] = std::ptr::addr_of!(u.unit) as u64;
+        }
+        if record.object_kind == EE_OBJECT_COMPLEX_UNIT {
+            record.location = std::array::from_fn(|i| u.physical_model.location.m[i][3].to_bits());
+            fields[2] = std::ptr::addr_of!(u.complex) as u64;
+        }
+        Self { record, fields, stored: u.rts.mInUnitStore, next: world.units().handle_of_opt(u.rts.mNext) }
+    }
+
+    fn refresh(mut self, sink: &mut impl StoreSink) -> EeUnitRecord {
+        sink.set_fields(&mut self.record, self.fields);
+        self.record
+    }
+
+    fn insert(self, sink: &mut impl StoreSink, unlisted: bool) {
+        if unlisted && (self.record.object == 0 || self.stored || self.record.id != u32::MAX) {
+            return;
+        }
+        let record = self.refresh(sink);
+        if unlisted {
+            sink.insert_unlisted(&record);
+        } else {
+            sink.insert(&record);
+        }
+        sink.mark_stored(record.object, true);
+    }
+}
+
+#[derive(Default)]
+struct Membership {
+    id: u32,
+    stored: bool,
+    on_map: bool,
+}
+
+impl Membership {
+    fn read(world: &crate::World, u: &Unit) -> Self {
+        Self { id: u.rts.mUnitID, stored: u.rts.mInUnitStore, on_map: tile_link(world, u).is_some_and(|l| l.prev != 0) }
+    }
+    fn remove(&self, sink: &mut impl StoreSink, object: u64) {
+        if self.stored {
+            sink.remove(self.id, object);
+            sink.mark_stored(object, false);
+        }
+    }
+    fn linked(&self, sink: &mut impl StoreSink, object: u64) {
+        if self.stored {
+            sink.set_on_map(self.id, object, self.on_map);
+        }
+    }
+}
+
+trait StoreSink {
+    fn mark_stored(&mut self, object: u64, stored: bool);
     fn set_fields(&mut self, record: &mut EeUnitRecord, fields: [u64; 3]);
     fn insert(&mut self, record: &EeUnitRecord);
     fn insert_unlisted(&mut self, record: &EeUnitRecord);
     fn remove(&mut self, id: u32, object: u64);
-    fn set(&mut self, id: u32, object: u64, field: u32, value: i64);
-    fn clear_player(&mut self, player: u64);
-    fn player_drop(&mut self, player: u64);
-}
-
-/// `Fill`, then the record's object records: the record of the unit's object as it is now.
-fn filled<H: UsOps + ?Sized, S: StoreSink + ?Sized>(
-    h: &mut H,
-    s: &mut S,
-    unit: u64,
-    owner: u32,
-    player: u64,
-) -> EeUnitRecord {
-    let mut record = EeUnitRecord::default();
-    let fields = fill(h, &mut record, unit, owner, player);
-    s.set_fields(&mut record, fields);
-    record
-}
-
-/// A player's list id and object (`thePlayer != NULL ? thePlayer->mPlayerID : 0` and its RTSPlayer; 0, 0 for none).
-fn owner_of<H: UsOps + ?Sized>(h: &mut H, player: u64) -> (u32, u64) {
-    if player == 0 {
-        (0, 0)
-    } else {
-        (q(h, EE_UNITS_US_PLAYER_ID, player, 0) as u32, q(h, EE_UNITS_US_PLAYER_RTS, player, 0) as u64)
-    }
-}
-
-/// `EEUnitStoreInsert(unit, owner, player)`: the unit's record into the store; the unit marks itself stored.
-pub fn insert<H: UsOps + ?Sized, S: StoreSink + ?Sized>(h: &mut H, s: &mut S, unit: u64, owner: u32, player: u64) {
-    let record = filled(h, s, unit, owner, player);
-    s.insert(&record);
-    q(h, EE_UNITS_US_B_SET_IN_STORE, unit, 1);
-}
-
-/// `EEUnitStoreInsertUnlisted(unit)`: a unit of id 0xffffffff in no store yet into the unlisted table (the owner and
-/// player its own when it is a unit).
-pub fn insert_unlisted<H: UsOps + ?Sized, S: StoreSink + ?Sized>(h: &mut H, s: &mut S, unit: u64) {
-    if unit == 0
-        || q(h, EE_UNITS_US_B_IN_STORE, unit, 0) != 0
-        || q(h, EE_UNITS_US_UNIT_ID, unit, 0) as u32 != 0xffff_ffff
-    {
-        return;
-    }
-    let player = q(h, crate::units::us_check::EE_UNITS_US_UNIT_PLAYER, unit, 0) as u64;
-    let (owner, rts) = owner_of(h, player);
-    let record = filled(h, s, unit, owner, rts);
-    s.insert_unlisted(&record);
-    q(h, EE_UNITS_US_B_SET_IN_STORE, unit, 1);
-}
-
-/// `EEUnitStoreRemove(unit)`: a stored unit's record out of the store.
-pub fn remove<H: UsOps + ?Sized, S: StoreSink + ?Sized>(h: &mut H, s: &mut S, unit: u64) {
-    if q(h, EE_UNITS_US_B_IN_STORE, unit, 0) == 0 {
-        return;
-    }
-    s.remove(q(h, EE_UNITS_US_UNIT_ID, unit, 0) as u32, unit);
-    q(h, EE_UNITS_US_B_SET_IN_STORE, unit, 0);
-}
-
-/// `EEUnitStoreLinked(unit)`: a stored unit's on-the-map flag.
-pub fn linked<H: UsOps + ?Sized, S: StoreSink + ?Sized>(h: &mut H, s: &mut S, unit: u64) {
-    if q(h, EE_UNITS_US_B_IN_STORE, unit, 0) != 0 {
-        let id = q(h, EE_UNITS_US_UNIT_ID, unit, 0) as u32;
-        let on_map = i64::from(q(h, EE_UNITS_US_F_ON_MAP, unit, 0) != 0);
-        s.set(id, unit, crate::units::store::EE_UNIT_FIELD_ON_MAP, on_map);
-    }
-}
-
-/// `ee_combat_host_unit_record(unit)`: a unit's record from its live object (its `mPlayer` as the list's player).
-pub fn object_record<H: UsOps + ?Sized, S: StoreSink + ?Sized>(h: &mut H, s: &mut S, unit: u64) -> EeUnitRecord {
-    let player = q(h, EE_UNITS_US_B_RAW_PLAYER, unit, 0) as u64;
-    let (owner, rts) = owner_of(h, player);
-    filled(h, s, unit, owner, rts)
-}
-
-/// A player's enemy words (`PlayerWords`: `mEnemies[i]` for each player slot).
-pub fn enemy_words<H: UsOps + ?Sized>(h: &mut H, player: u64) -> [u32; EE_UNITS_PLAYER_COUNT] {
-    let mut words = [0u32; EE_UNITS_PLAYER_COUNT];
-    for (i, w) in words.iter_mut().enumerate() {
-        *w = q(h, EE_UNITS_US_B_ENEMY, player, i as i64) as u32;
-    }
-    words
+    fn set_on_map(&mut self, id: u32, object: u64, on_map: bool);
 }
 
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::us_check::game::Game;
 
-    /// `Fill(unit, owner, player, *record)`: the record of a unit as its object is now.
-    pub fn ee_units_store_fill(record: &mut EeUnitRecord, unit: u64, owner: u32, player: u64) {
-        *record = EeUnitRecord::default();
-        let [rts, u, c] = fill(&mut Game, record, unit, owner, player);
-        crate::units::ffi::store_set_fields(record, rts, u, c);
+    fn snapshot(unit: u64, list: Option<(u32, u64)>) -> Snapshot {
+        crate::units::rec::with_world_unit(unit, |w, u| Snapshot::read(w, u, list))
+            .unwrap_or_else(|| Snapshot::empty(unit, list))
     }
 
-    /// The game's store (ee_units ffi.rs, players.rs).
+    pub(crate) fn checked_record(unit: u64, list: Option<(u32, u64)>) -> (EeUnitRecord, u64) {
+        let snapshot = snapshot(unit, list);
+        let next = snapshot.next;
+        (snapshot.refresh(&mut Store), next)
+    }
+
     struct Store;
 
     impl StoreSink for Store {
+        fn mark_stored(&mut self, object: u64, stored: bool) {
+            crate::units::rec::with_unit_mut(object, |u| u.rts.mInUnitStore = stored);
+        }
         fn set_fields(&mut self, record: &mut EeUnitRecord, f: [u64; 3]) {
             crate::units::ffi::store_set_fields(record, f[0], f[1], f[2]);
         }
@@ -205,179 +155,174 @@ pub mod game {
         fn remove(&mut self, id: u32, object: u64) {
             crate::units::ffi::ee_units_store_remove(id, object);
         }
-        fn set(&mut self, id: u32, object: u64, field: u32, value: i64) {
-            crate::units::ffi::ee_units_store_set(id, object, field, value);
-        }
-        fn clear_player(&mut self, player: u64) {
-            crate::units::ffi::ee_units_store_clear_player(player);
-        }
-        fn player_drop(&mut self, player: u64) {
-            crate::units::players::drop_player(player);
+
+        fn set_on_map(&mut self, id: u32, object: u64, on_map: bool) {
+            crate::units::ffi::ee_units_store_set(
+                id,
+                object,
+                crate::units::store::EE_UNIT_FIELD_ON_MAP,
+                i64::from(on_map),
+            );
         }
     }
 
-    /// `EEUnitStoreInsert(unit, owner, player)` ([`insert`]).
     pub fn ee_units_store_insert_object(unit: u64, owner: u32, player: u64) {
-        insert(&mut Game, &mut Store, unit, owner, player);
+        snapshot(unit, Some((owner, player))).insert(&mut Store, false);
     }
-
-    /// `EEUnitStoreInsertUnlisted(unit)` ([`insert_unlisted`]).
     pub fn ee_units_store_insert_unlisted_object(unit: u64) {
-        insert_unlisted(&mut Game, &mut Store, unit);
+        if unit != 0 {
+            snapshot(unit, None).insert(&mut Store, true);
+        }
     }
-
-    /// `EEUnitStoreRemove(unit)` ([`remove`]).
+    fn membership(unit: u64) -> Membership {
+        crate::units::rec::with_world_unit(unit, Membership::read).unwrap_or_default()
+    }
     pub fn ee_units_store_remove_object(unit: u64) {
-        remove(&mut Game, &mut Store, unit);
+        membership(unit).remove(&mut Store, unit);
     }
-
-    /// `EEUnitStoreLinked(unit)` ([`linked`]).
     pub fn ee_units_store_linked(unit: u64) {
-        linked(&mut Game, &mut Store, unit);
+        membership(unit).linked(&mut Store, unit);
     }
-
-    /// `EEUnitStoreClearPlayer(player)`: its list's records and its diplomacy table out of the store.
     pub fn ee_units_store_clear_player_object(player: u64) {
-        Store.clear_player(player);
-        Store.player_drop(player);
+        crate::units::ffi::ee_units_store_clear_player(player);
+        crate::units::players::drop_player(player);
     }
-
-    /// `EEUnitOrderReset()`: the update order from the world's list.
     pub fn ee_units_order_reset_world() {
-        let ids = order_ids(&mut Game);
-        // SAFETY: a live slice
-        crate::units::ffi::order_reset(&ids);
+        crate::units::ffi::order_reset(&crate::app::active_ffi::active_list(0));
     }
-
-    /// `EEUnitStorePlayerTable(player)`: the player's table in the store.
     pub fn ee_units_store_player_table(player: u64) {
-        let (rts, id, enemies) = player_table(&mut Game, player);
-        crate::units::players::set_player_diplomacy(rts, id, &enemies);
+        let table = crate::units::player::with_player(player, Roster::read);
+        let (id, enemies) = table.map_or((0, [0; EE_UNITS_PLAYER_COUNT]), |r| (r.owner, r.enemies));
+        crate::units::players::set_player_diplomacy(player, id, &enemies);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    struct Rec {
-        log: Vec<(i32, u64, i64)>,
-        kind: i64,
-        stored: i64,
-    }
-
-    impl UsOps for Rec {
-        fn us(&mut self, op: i32, a: u64, b: i64, _c: u64, _out: Option<&mut EeUnitRecord>) -> i64 {
-            self.log.push((op, a, b));
-            match op {
-                EE_UNITS_US_F_OBJECT_KIND => self.kind,
-                EE_UNITS_US_UNIT_ID => 42,
-                EE_UNITS_US_F_ON_MAP => 1,
-                EE_UNITS_US_F_STATS => 0x700,
-                EE_UNITS_US_F_LOCATION => 0x4000_0000 + b,
-                EE_UNITS_US_F_FIELDS => 0x900 + b,
-                EE_UNITS_US_ORDER_COUNT => 3,
-                EE_UNITS_US_ORDER_ID => 10 + b,
-                EE_UNITS_US_PLAYER_RTS => 0x80,
-                EE_UNITS_US_PLAYER_ID => 2,
-                EE_UNITS_US_B_ENEMY => i64::from(b == 3),
-                EE_UNITS_US_B_IN_STORE => self.stored,
-                EE_UNITS_US_B_RAW_PLAYER | crate::units::us_check::EE_UNITS_US_UNIT_PLAYER => 0x60,
-                _ => 0,
-            }
-        }
-    }
+    use crate::world::player::Player;
 
     #[test]
     fn a_complex_units_record_has_its_stats_location_and_three_subobjects() {
-        let mut r = Rec { log: vec![], kind: i64::from(EE_OBJECT_COMPLEX_UNIT), stored: 0 };
-        let mut rec = EeUnitRecord::default();
-        let f = fill(&mut r, &mut rec, 0x5000, 1, 0x80);
-        assert_eq!((rec.id, rec.owner, rec.object, rec.player, rec.on_map, rec.stats), (42, 1, 0x5000, 0x80, 1, 0x700));
+        let mut w = crate::World::new();
+        let (id, object) = w.units_mut().insert(Box::new(Unit::new(true)), false);
+        let u = w.units_mut().get_mut(id).unwrap();
+        u.rts.mUnitID = 42;
+        u.rts.mObjectKind.mValue = EE_OBJECT_COMPLEX_UNIT;
+        u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(id.to_raw());
+        u.tile_node = Some(crate::world::unit::RtsUnitLink { prev: 10, next: 30 });
+        u.unit.mStats = crate::ids::StatsHandle::from_raw(0x700);
+        for i in 0..3 {
+            u.physical_model.location.m[i][3] = f32::from_bits(0x4000_0000 + i as u32);
+        }
+        let u = w.units().get(id).unwrap();
+        let data = Snapshot::read(&w, u, Some((1, 0x80)));
+        let rec = data.record;
+        assert_eq!((rec.id, rec.owner, rec.object, rec.player, rec.on_map, rec.stats), (42, 1, object, 0x80, 1, 0x700));
         assert_eq!(rec.location, [0x4000_0000, 0x4000_0001, 0x4000_0002]);
-        assert_eq!(f, [0x900, 0x901, 0x902]);
+        assert_eq!(
+            data.fields,
+            [std::ptr::addr_of!(u.rts) as u64, std::ptr::addr_of!(u.unit) as u64, std::ptr::addr_of!(u.complex) as u64]
+        );
+        assert_eq!(data.next, 0);
+        assert!(Membership::read(&w, u).on_map);
+        assert_eq!(tile_link(&w, u).unwrap().next, 30);
     }
 
     #[test]
     fn a_plain_objects_record_has_no_stats_location_or_unit_subobjects() {
-        let mut r = Rec { log: vec![], kind: 0, stored: 0 };
-        let mut rec = EeUnitRecord::default();
-        let f = fill(&mut r, &mut rec, 0x5000, 0, 0);
-        assert_eq!((rec.stats, rec.location), (0, [0; 3]));
-        assert_eq!(f, [0x900, 0, 0]);
-        assert!(!r.log.iter().any(|e| e.0 == EE_UNITS_US_F_STATS || e.0 == EE_UNITS_US_F_LOCATION));
+        let w = crate::World::new();
+        let mut unit = Unit::new(false);
+        unit.rts.mObjectKind.mValue = 0;
+        unit.unit.mStats = crate::ids::StatsHandle::from_raw(0x700);
+        unit.physical_model.location.m[0][3] = 10.;
+        let snap = Snapshot::read(&w, &unit, None);
+        assert_eq!((snap.record.stats, snap.record.location), (0, [0; 3]));
+        assert_eq!(snap.fields, [std::ptr::addr_of!(unit.rts) as u64, 0, 0]);
     }
 
     #[test]
     fn the_order_and_the_player_table() {
-        let mut r = Rec { log: vec![], kind: 0, stored: 0 };
-        assert_eq!(order_ids(&mut r), [10, 11, 12]);
-        let (rts, id, enemies) = player_table(&mut r, 0x60);
-        assert_eq!((rts, id, enemies[3], enemies[0]), (0x80, 2, 1, 0));
+        let mut w = crate::World::new();
+        crate::app::active_ffi::active_set_list_in(&mut w, 0, &[10, 11, 12]);
+        assert_eq!(crate::app::active_ffi::active_list_in(&w, 0), [10, 11, 12]);
+        let mut p = Player::new();
+        p.rts.mPlayerID = 2;
+        p.saved.mEnemies[3] = 1;
+        let table = Roster::read(&p);
+        assert_eq!((table.player, table.owner, table.enemies[3], table.enemies[0]), (p.as_handle(), 2, 1, 0));
+        assert_eq!(table.first, 0);
     }
 
-    /// The store's writes, logged.
     #[derive(Default)]
-    struct Sink {
-        log: Vec<String>,
-    }
-
+    struct Sink(Vec<String>);
     impl StoreSink for Sink {
+        fn mark_stored(&mut self, object: u64, stored: bool) {
+            self.0.push(format!("mark {object:x} {stored}"));
+        }
         fn set_fields(&mut self, record: &mut EeUnitRecord, f: [u64; 3]) {
-            self.log.push(format!("fields {:x} {:x} {:x}", f[0], f[1], f[2]));
+            self.0.push(format!("fields {:x} {:x} {:x}", f[0], f[1], f[2]));
             record.category = 7;
         }
         fn insert(&mut self, r: &EeUnitRecord) {
-            self.log.push(format!("insert {} {} {:x} {}", r.id, r.owner, r.player, r.category));
+            self.0.push(format!("insert {} {} {:x} {}", r.id, r.owner, r.player, r.category));
         }
         fn insert_unlisted(&mut self, r: &EeUnitRecord) {
-            self.log.push(format!("unlisted {} {} {:x}", r.id, r.owner, r.player));
+            self.0.push(format!("unlisted {} {} {:x}", r.id, r.owner, r.player));
         }
         fn remove(&mut self, id: u32, object: u64) {
-            self.log.push(format!("remove {id} {object:x}"));
+            self.0.push(format!("remove {id} {object:x}"));
         }
-        fn set(&mut self, id: u32, object: u64, field: u32, value: i64) {
-            self.log.push(format!("set {id} {object:x} {field} {value}"));
-        }
-        fn clear_player(&mut self, player: u64) {
-            self.log.push(format!("clear {player:x}"));
-        }
-        fn player_drop(&mut self, player: u64) {
-            self.log.push(format!("drop {player:x}"));
+        fn set_on_map(&mut self, id: u32, object: u64, on_map: bool) {
+            self.0.push(format!("map {id} {object:x} {on_map}"));
         }
     }
 
     #[test]
     fn insert_fills_the_record_then_marks_the_unit_stored() {
-        let (mut r, mut s) = (Rec { log: vec![], kind: 0, stored: 0 }, Sink::default());
-        insert(&mut r, &mut s, 0x5000, 3, 0x80);
-        assert_eq!(s.log, ["fields 900 0 0", "insert 42 3 80 7"]);
-        assert_eq!(r.log.last(), Some(&(EE_UNITS_US_B_SET_IN_STORE, 0x5000, 1)));
+        let mut sink = Sink::default();
+        let mut snap = Snapshot::empty(0x5000, Some((3, 0x80)));
+        snap.record.id = 42;
+        snap.fields[0] = 0x900;
+        snap.insert(&mut sink, false);
+        assert_eq!(sink.0, ["fields 900 0 0", "insert 42 3 80 7", "mark 5000 true"]);
     }
-
     #[test]
     fn remove_and_linked_act_only_on_a_stored_unit() {
-        let (mut r, mut s) = (Rec { log: vec![], kind: 0, stored: 0 }, Sink::default());
-        remove(&mut r, &mut s, 0x5000);
-        linked(&mut r, &mut s, 0x5000);
-        assert!(s.log.is_empty());
-        r.stored = 1;
-        linked(&mut r, &mut s, 0x5000);
-        remove(&mut r, &mut s, 0x5000);
-        let on_map = crate::units::store::EE_UNIT_FIELD_ON_MAP;
-        assert_eq!(s.log, [format!("set 42 5000 {on_map} 1"), "remove 42 5000".to_string()]);
-        assert_eq!(r.log.last(), Some(&(EE_UNITS_US_B_SET_IN_STORE, 0x5000, 0)));
+        let mut sink = Sink::default();
+        let mut m = Membership { id: 42, stored: false, on_map: true };
+        m.remove(&mut sink, 0x5000);
+        m.linked(&mut sink, 0x5000);
+        assert!(sink.0.is_empty());
+        m.stored = true;
+        m.linked(&mut sink, 0x5000);
+        m.remove(&mut sink, 0x5000);
+        assert_eq!(sink.0, ["map 42 5000 true", "remove 42 5000", "mark 5000 false"]);
     }
-
     #[test]
     fn an_unlisted_unit_needs_the_none_id_and_no_store_and_takes_its_owner() {
-        let (mut r, mut s) = (Rec { log: vec![], kind: 0, stored: 0 }, Sink::default());
-        insert_unlisted(&mut r, &mut s, 0x5000);
-        assert!(s.log.is_empty(), "id 42 is not 0xffffffff");
-        insert_unlisted(&mut r, &mut s, 0);
-        assert!(s.log.is_empty());
-        let rec = object_record(&mut r, &mut s, 0x5000);
-        assert_eq!((rec.owner, rec.player, rec.category), (2, 0x80, 7));
-        assert_eq!(enemy_words(&mut r, 0x60)[3], 1);
+        let mut w = crate::World::new();
+        let id = crate::ids::PlayerId::new(1).unwrap();
+        let mut p = Box::new(Player::new());
+        p.rts.mPlayerID = 2;
+        let handle = p.as_handle();
+        w.set_player(id, p);
+        let mut u = Unit::new(false);
+        u.rts.mObjectKind.mValue = EE_OBJECT_UNIT;
+        u.rts.mPlayer = Some(id);
+        let mut sink = Sink::default();
+        u.rts.mUnitID = 42;
+        Snapshot::read(&w, &u, None).insert(&mut sink, true);
+        Snapshot::empty(0, None).insert(&mut sink, true);
+        u.rts.mUnitID = u32::MAX;
+        u.rts.mInUnitStore = true;
+        Snapshot::read(&w, &u, None).insert(&mut sink, true);
+        assert!(sink.0.is_empty());
+        u.rts.mInUnitStore = false;
+        Snapshot::read(&w, &u, None).insert(&mut sink, true);
+        assert_eq!(sink.0[1], format!("unlisted {} 2 {handle:x}", u32::MAX));
+        assert_eq!(sink.0[2], format!("mark {:x} true", u.as_handle()));
+        let listed = Snapshot::read(&w, &u, Some((5, 0x80)));
+        assert_eq!((listed.record.owner, listed.record.player), (5, 0x80));
     }
 }

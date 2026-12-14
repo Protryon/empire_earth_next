@@ -27,7 +27,7 @@
 
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 
-use crate::units::player::{trunc_long, EeUnitsPlayerFields, EeUnitsPlayerRefs, Player, PlayerHost};
+use crate::units::player::{trunc_long, EeUnitsPlayerFields, Player, PlayerHost};
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_tick::EE_UNITS_PLAYER_HEAL_INTERVAL;
 
@@ -116,7 +116,7 @@ impl super::player::PlayerQuery for LostUnit {
     }
 }
 #[cfg(not(test))]
-impl UnitChanges for EeUnitsPlayerRefs {
+impl UnitChanges for crate::units::player::EeUnitsPlayerRefs {
     fn register(&mut self, unit: u64, keep: bool) {
         super::player_roster::add_unit(self.player as u64, unit, keep);
     }
