@@ -114,14 +114,17 @@ fn the_effect_run_s_reads_of_units_tiles_and_the_effect() {
 
     assert_eq!(x(WorldOp::Category(SOLDIER as u32)), Some(6));
     assert_eq!(x(WorldOp::GoalKind(SOLDIER as u32)), Some(11));
-    assert_eq!(x(WorldOp::UnitZ(SOLDIER as u32)), Some(bits(30.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 1, 3)), Some(bits(20.0)));
-    assert_eq!(ask(&f, 0, WorldOp::LocationAt(SOLDIER as u32, 4, 0)), None);
+    let transform = unit_transform(f.soldier_addr as u64).unwrap();
+    assert_eq!(transform.m[1][3], 20.0);
+    assert_eq!(transform.m[2][3], 30.0);
+    assert!(unit_transform(0).is_none());
     // the map: tile (1, 0) missing, (0, 0) deep water (terrain 1)
     let tile = |op| ask(&f, 0, op);
-    assert_eq!((tile(WorldOp::TileExists(0, 0)), tile(WorldOp::TileExists(1, 0))), (Some(1), Some(0)));
+    let map = WorldView::fixture(&f.world).map().unwrap();
+    assert!(map.tile(0, 0).is_some());
+    assert!(map.tile(1, 0).is_none());
     assert_eq!(tile(WorldOp::TileWater(0, 0)), Some(1));
-    assert_eq!(tile(WorldOp::ApplyTileHeight(1, 1)), Some(bits(1.0)));
+    assert_eq!(map.tile(1, 1).unwrap().height(), 1.0);
     assert_eq!(x(WorldOp::EffectTech), Some(-3));
     assert_eq!(x(WorldOp::EffectTaskArea), Some(0xffff_fff0));
     assert_eq!(x(WorldOp::PlayerIsCurrent(1)), Some(1));

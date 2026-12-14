@@ -131,6 +131,7 @@ pub trait Host {
     fn goal_load_tile(&mut self) -> [i32; 2] {
         [0; 2]
     }
+    fn camera_point(&mut self, _start: bool, _point: ee_base::math::types::Ge3DPoint) {}
     /// Execute a world operation for the current effect run.
     fn world(&mut self, _op: WorldOp) -> i64 {
         0
@@ -188,7 +189,7 @@ impl<G: crate::scenario::entry::ScenarioGame> EeScenarioHost<'_, G> {
         crate::scenario::entry::read::<G>(&mut self.ctx, op)
     }
 
-    fn call_world(&mut self, op: WorldOp) -> i64 {
+    pub(super) fn call_world(&mut self, op: WorldOp) -> i64 {
         crate::scenario::entry::world::<G>(&mut self.ctx, op)
     }
 }
@@ -232,8 +233,7 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         crate::scenario::sm_capture_game::ee_scenario_cap_players::<G>(kind, single, result, players, seed)
     }
     fn create_unit(&mut self, player: i32, unit_type: i32, create: bool, index: u32) {
-        let mut world = |op| self.call_world(op);
-        crate::scenario::world_compose::create_unit(&mut world, player, unit_type, create, index);
+        crate::scenario::world_compose::create_unit(self, player, unit_type, (!create).then_some(index));
     }
     fn edit_object(&mut self, edit: ObjectEdit) {
         crate::scenario::entry::object_write::<G>(self.ctx.host_mut().object, edit);
@@ -327,6 +327,9 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
         crate::units::load::load_unit_tile(goal)
     }
+    fn camera_point(&mut self, start: bool, point: ee_base::math::types::Ge3DPoint) {
+        self.ctx.run_state_mut().expect("effect run").set_camera_point(start, point);
+    }
     fn world(&mut self, op: WorldOp) -> i64 {
         let mut cpp = |op: WorldOp| self.call_world(op);
         // the statement sequences composed in Rust (world_compose.rs, ca_compose.rs, ai_store.rs); the host's the rest
@@ -348,10 +351,10 @@ impl<G: crate::scenario::entry::ScenarioGame> Host for EeScenarioHost<'_, G> {
         if let Some(value) = crate::scenario::effect_text::compose(&mut cpp, op) {
             return value;
         }
-        if let Some(value) = crate::scenario::world_compose::compose(&mut cpp, op) {
+        if let Some(value) = crate::scenario::world_compose::compose(self, op) {
             return value;
         }
-        cpp(op)
+        self.call_world(op)
     }
     fn object(&mut self, index: i32) -> Option<crate::scenario::fields::EeScenarioObjectFields> {
         crate::scenario::entry::host_object(index)

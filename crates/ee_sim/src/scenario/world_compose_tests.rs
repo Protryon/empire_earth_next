@@ -5,8 +5,47 @@ use std::collections::HashMap;
 
 use super::*;
 
+#[derive(Default)]
+struct Scene {
+    state: EeScenarioRunState,
+    transform: Option<GeTransformation>,
+    height: Option<f32>,
+    cruise: f32,
+    off_map: (f32, f32),
+}
+struct Script<'a> {
+    scene: &'a mut Scene,
+    answer: &'a mut dyn FnMut(WorldOp) -> i64,
+}
+impl EffectWorld for Script<'_> {
+    fn state(&mut self) -> &mut EeScenarioRunState {
+        &mut self.scene.state
+    }
+    fn transform(&self, _id: u32) -> Option<GeTransformation> {
+        self.scene.transform
+    }
+    fn created_transform(&self, _handle: u64) -> Option<GeTransformation> {
+        self.scene.transform
+    }
+    fn terrain_height(&self, _x: i32, _y: i32) -> Option<f32> {
+        self.scene.height
+    }
+    fn off_map_position(&self, _id: u32) -> (f32, f32) {
+        self.scene.off_map
+    }
+    fn cruise_altitude(&self, _id: u32) -> f32 {
+        self.scene.cruise
+    }
+    fn apply(&mut self, op: WorldOp) -> i64 {
+        (self.answer)(op)
+    }
+}
+
 /// The statements a composed operation runs (op and its first arguments), answering from a table (0 otherwise).
 fn run(op: WorldOp, answers: &[(Trace, i64)]) -> (Option<i64>, Vec<(Trace, Vec<i64>)>) {
+    run_in(&mut Scene::default(), op, answers)
+}
+fn run_in(scene: &mut Scene, op: WorldOp, answers: &[(Trace, i64)]) -> (Option<i64>, Vec<(Trace, Vec<i64>)>) {
     let table: HashMap<Trace, i64> = answers.iter().copied().collect();
     let mut seen = Vec::new();
     let mut cpp = |request: WorldOp| {
@@ -15,7 +54,7 @@ fn run(op: WorldOp, answers: &[(Trace, i64)]) -> (Option<i64>, Vec<(Trace, Vec<i
         seen.push((op, args[..used].to_vec()));
         *table.get(&op).unwrap_or(&0)
     };
-    let r = compose(&mut cpp, op);
+    let r = compose(&mut Script { scene, answer: &mut cpp }, op);
     (r, seen)
 }
 
@@ -121,14 +160,13 @@ fn a_kill_holds_the_unit_and_removes_it_from_its_player_when_it_left_the_map() {
 
 #[test]
 fn the_facing_test_compares_the_heading_within_one_degree() {
-    // the location's elements (1, 0) and (0, 0) both 1: the heading is atan2(1, 1)
-    let element = [(Trace::LocationAt, bits(1.0))];
-    let heading = um_arctan2(1.0, 1.0);
-    let near = run(WorldOp::FaceTest(1, heading + 0.01), &element);
-    assert_eq!(near.0, Some(0));
-    let far = run(WorldOp::FaceTest(1, heading + 0.1), &element);
-    assert_eq!(far.0, Some(1));
-    assert_eq!(far.1[0].1, vec![1, 1]); // the element (1, 0) first
+    let mut transform = GeTransformation::IDENTITY;
+    transform.m[1][0] = 2.;
+    let mut scene = Scene { transform: Some(transform), ..Default::default() };
+    let heading = um_arctan2(2.0, 1.0);
+    for (difference, turn) in [(0.01, 0), (0.1, 1)] {
+        assert_eq!(run_in(&mut scene, WorldOp::FaceTest(1, heading + difference), &[]).0, Some(turn));
+    }
 }
 
 #[test]
@@ -142,9 +180,12 @@ fn a_lock_sets_only_what_differs() {
 
 #[test]
 fn the_placed_effect_point_is_the_tile_centre_on_the_ground_or_the_water() {
-    let (_, seen) = run(WorldOp::GfxPlaced(3, 4), &[(Trace::TileGetHeight, bits(2.5)), (Trace::TileWater, 1)]);
-    let point = seen.iter().find(|s| s.0 == Trace::PointSet).unwrap();
-    assert_eq!(point.1, vec![bits(3.5), bits(4.5)]); // z 0 for water
+    let mut scene = Scene { height: Some(2.5), ..Default::default() };
+    for (water, z) in [(0, 2.5), (1, 0.0)] {
+        let (_, seen) = run_in(&mut scene, WorldOp::GfxPlaced(3, 4), &[(Trace::TileWater, water)]);
+        assert!(seen.iter().any(|s| s.0 == Trace::PlacedCreate));
+        assert_eq!(scene.state.mPoint, Ge3DPoint { x: 3.5, y: 4.5, z });
+    }
 }
 
 #[test]
@@ -243,15 +284,15 @@ fn a_created_aircraft_faces_the_map_centre() {
         match op {
             Trace::FindPlacement | Trace::Air | Trace::Create => 1,
             Trace::MapSize => 100,
-            Trace::LocationX => bits(50.0),
-            Trace::LocationY => bits(10.0),
             _ => 0,
         }
     };
-    create_unit(&mut cpp, 1, 2, true, 0);
+    let mut scene = Scene::default();
+    scene.state.mCreateLocation = Ge2DPoint { x: 50., y: 10. };
+    create_unit(&mut Script { scene: &mut scene, answer: &mut cpp }, 1, 2, None);
     let orient = seen.iter().find(|s| s.0 == Trace::TOrient).unwrap();
     // the centre is straight up the y axis: heading atan2(-0, 1)
-    assert_eq!(float(orient.1), um_arctan2(-0.0, 1.0));
+    assert_eq!(f32::from_bits(orient.1 as u32), um_arctan2(-0.0, 1.0));
     assert!(seen.iter().any(|s| s.0 == Trace::PushCreated));
 }
 
@@ -301,10 +342,8 @@ fn a_turn_keeps_the_yaw_bits_and_unit_identity() {
     assert_eq!(
         immediate,
         vec![
-            (Trace::FaceFromUnit, vec![i64::from(id)]),
             (Trace::FaceOrient, vec![bits(yaw)]),
             (Trace::FaceApply, vec![i64::from(id)]),
-            (Trace::FacePoint, vec![]),
             (Trace::ApplyPlaceOnGround, vec![i64::from(id)]),
         ]
     );
@@ -340,7 +379,7 @@ fn cast_keeps_unit_and_tile_trace_slots_and_uses_only_the_first_compatible_node(
                 _ => 0,
             }
         };
-        assert_eq!(compose(&mut host, cast), Some(0));
+        assert_eq!(compose(&mut Script { scene: &mut Scene::default(), answer: &mut host }, cast), Some(0));
         assert_eq!(
             seen,
             [
@@ -378,7 +417,6 @@ fn taking_an_airport_off_map_checks_its_list_after_removal() {
         [
             Trace::LandBuilding,
             Trace::LandBuilding,
-            Trace::TFromUnit,
             Trace::Set2DFromT,
             Trace::Airport,
             Trace::AirportRemove,
@@ -397,17 +435,16 @@ fn taking_an_airport_off_map_checks_its_list_after_removal() {
 #[test]
 fn aircraft_placement_sets_tile_center_and_cruise_before_rejoining_air_traffic() {
     let unit = 0x8100_0003;
-    let (_, seen) = run(
+    let mut t = GeTransformation::IDENTITY;
+    t.m[2][3] = -1.;
+    let mut scene = Scene { transform: Some(t), height: Some(0.25), cruise: 3.125, ..Default::default() };
+    scene.state.mPlace = Ge2DPoint { x: 6., y: 2. };
+    let (_, seen) = run_in(
+        &mut scene,
         WorldOp::AreaPlace(unit),
         &[
             (Trace::TaskFindPlacement, 1),
-            (Trace::PlaceX, bits(6.0)),
-            (Trace::PlaceY, bits(2.0)),
-            (Trace::TileExists, 1),
             (Trace::UnitAir, 1),
-            (Trace::UnitZ, bits(-1.0)),
-            (Trace::ApplyTileHeight, bits(0.25)),
-            (Trace::Cruise, bits(3.125)),
             (Trace::ContainerNull, 1),
             (Trace::Airport, 1),
             (Trace::Category, CATEGORY_AIRPLANE),
@@ -415,19 +452,12 @@ fn aircraft_placement_sets_tile_center_and_cruise_before_rejoining_air_traffic()
             (Trace::ObjArea, i64::from(u32::MAX)),
         ],
     );
+    let m = scene.state.mGround.m;
+    assert_eq!([m[0][3], m[1][3], m[2][3]], [6.5, 2.5, 3.125]);
     let changes: Vec<_> = seen
         .iter()
         .filter(|(tag, _)| {
-            matches!(
-                tag,
-                Trace::TSetX
-                    | Trace::TSetY
-                    | Trace::TSetZ
-                    | Trace::ApplyTApply
-                    | Trace::AirportAdd
-                    | Trace::StartAction
-                    | Trace::ActionChanged
-            )
+            matches!(tag, Trace::ApplyTApply | Trace::AirportAdd | Trace::StartAction | Trace::ActionChanged)
         })
         .cloned()
         .collect();
@@ -435,9 +465,6 @@ fn aircraft_placement_sets_tile_center_and_cruise_before_rejoining_air_traffic()
     assert_eq!(
         changes,
         [
-            (Trace::TSetX, vec![bits(6.5)]),
-            (Trace::TSetY, vec![bits(2.5)]),
-            (Trace::TSetZ, vec![bits(3.125)]),
             (Trace::ApplyTApply, vec![id]),
             (Trace::AirportAdd, vec![id]),
             (Trace::StartAction, vec![id, 1008]),

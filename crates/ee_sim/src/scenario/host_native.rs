@@ -241,8 +241,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     with_cp(player_at(index), &|c| c.mFavoriteSeaType = value);
                     0
                 }
-                WorldOp::U0DcX(arg0) => bits(read_complex(unit(arg0.into()), |_, _, u| u.complex.mU0DC.x)),
-                WorldOp::U0DcY(arg0) => bits(read_complex(unit(arg0.into()), |_, _, u| u.complex.mU0DC.y)),
+
                 WorldOp::LastMapPosition(arg0) => {
                     let m = ctx_run.as_deref_mut().expect("effect run").mTransformation.m;
                     mutate_complex(unit(arg0.into()), |u| {

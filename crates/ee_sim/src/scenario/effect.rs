@@ -963,7 +963,7 @@ pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         level
     };
     for (is_start, p) in [(false, end), (true, start)] {
-        h.world(WorldOp::CameraPoint(is_start, p.0, p.1, p.2));
+        h.camera_point(is_start, ee_base::math::types::Ge3DPoint { x: p.0, y: p.1, z: p.2 });
     }
     h.world(WorldOp::CameraMove(end_unit, start_unit, tracking, duration, level));
 }

@@ -142,6 +142,17 @@ pub(crate) fn with_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     f(&t)
 }
 
+pub(super) fn unit_transform(handle: u64) -> Option<ee_base::math::types::GeTransformation> {
+    with_read(|t| {
+        Some(ee_base::math::types::GeTransformation { m: UnitView::of(t, handle)?.complex_unit()?.transform() })
+    })
+}
+
+#[cfg(not(test))]
+pub(super) fn cruise_altitude(handle: u64) -> Option<f32> {
+    with_read(|t| Some(UnitView::of(t, handle)?.class()?.unit_class().fields.mCruiseAltitude))
+}
+
 /// A flare follows a carried unit to its container. An absent tile suppresses it.
 pub(super) fn flare_tile(handle: u64) -> Option<(i32, i32)> {
     with_read(|t| {
@@ -388,10 +399,7 @@ fn answer_from(
     ctx: &mut crate::scenario::host::ScenarioHostTarget<'_>,
     look: &dyn Lookups,
 ) -> Option<i64> {
-    let (ctx_host, ctx_run) = match ctx {
-        crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
-        crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
-    };
+    let ctx_host = ctx.host_mut();
     with_read(|t| {
         {
             let by = |handle: u64| UnitView::of(t, handle);
@@ -407,14 +415,6 @@ fn answer_from(
                 // the camera's statements (gamecpp camera_io.rs)
                 camera_command(command)?;
                 return Some(0);
-            }
-            if crate::scenario::run_state::is_op(op) {
-                let state = ctx_run?;
-                let mut location = |o: WorldOp, id: i64| {
-                    let u = if matches!(o, WorldOp::TFrom(..)) { by(id as u64) } else { unit(id) };
-                    Some(ee_base::math::types::GeTransformation { m: u?.complex_unit()?.transform() })
-                };
-                return crate::scenario::run_state::op(state, op, &mut location);
             }
             match op {
                 WorldOp::PlayerId(handle) => return Some(player_of(handle).map_or(0, |p| i64::from(p.id()))),
@@ -540,15 +540,7 @@ fn answer_from(
                 // the effect run's single statements' (world_compose.rs; units by id, players by index)
                 WorldOp::HasComplex(arg0) => b(complex(arg0.into()).is_some_and(|c| c.complex_unit_handle() != 0)),
                 WorldOp::GoalKind(arg0) => Some(complex(arg0.into()).and_then(|c| c.goal()).map_or(0, |g| g.0 as i64)),
-                WorldOp::LocationAt(id, row, column) => {
-                    let m = complex(i64::from(id))?.transform();
-                    Some(bits(*m.get(row)?.get(column)?))
-                }
-                WorldOp::TileExists(arg0, arg1) => b(tile(arg0, arg1).is_some()),
                 WorldOp::EnvExists => b(!rec(w.fields(), |f| f.mEnvironmentManager).is_null()),
-                WorldOp::ApplyTileHeight(arg0, arg1) | WorldOp::TileGetHeight(arg0, arg1) => {
-                    Some(bits(tile(arg0, arg1)?.height()))
-                }
                 WorldOp::TileWater(arg0, arg1) => {
                     let terrain = tile(arg0, arg1)?.terrain_type();
                     b(terrain == kTerrainDeepWater as i64 || terrain == kTerrainShallowWater as i64)
@@ -574,8 +566,7 @@ fn answer_from(
                 WorldOp::UnitAir(arg0) => {
                     b(unit(arg0.into()).and_then(|u| u.class()).is_some_and(|k| domains(k, kMovementAir as u8)))
                 }
-                WorldOp::UnitZ(arg0) => Some(bits(complex(arg0.into())?.location()[2])),
-                WorldOp::Cruise(arg0) => Some(bits(unit(arg0.into())?.class()?.unit_class().fields.mCruiseAltitude)),
+
                 WorldOp::Pitches(arg0) => b(unit(arg0.into())
                     .and_then(|u| u.class())
                     .is_some_and(|k| k.unit_class().fields.mPitchesWithTerrain)),
