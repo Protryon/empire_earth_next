@@ -199,6 +199,7 @@ pub(crate) fn seax(
             let old = wf.mEnvironmentManager as P;
             wf.mEnvironmentManager =
                 (crate::gamecpp::app_direct_ops::st_new_environment_manager() as *mut c_void).cast();
+            super::weather::install_manager(wf.mEnvironmentManager as P);
             if old != 0 {
                 crate::gamecpp::delete_environment(old);
             }

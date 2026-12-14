@@ -701,7 +701,37 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         ),
         // The calamity manager's class media for player a.
         EE_UNITS_UC_CALAMITY_LOAD | EE_UNITS_UC_CALAMITY_UNLOAD => {
-            (crate::host::game().ee_units_g_calamity_media)(p(a), b as u32, op == EE_UNITS_UC_CALAMITY_LOAD);
+            use crate::tech::calamity_class::{ClassAsset, ClassKey};
+            use crate::units::host_fwd::player_class_media;
+            use crate::units::upgrade_media::{
+                EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, EE_UNITS_UPGRADE_MEDIA_UNLOAD,
+                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
+            };
+            let load = op == EE_UNITS_UC_CALAMITY_LOAD;
+            if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(b as u32)) {
+                for asset in class.assets(load) {
+                    match asset {
+                        ClassAsset::Effect(effect) => (crate::host::game().ee_units_fx_media)(effect, load),
+                        ClassAsset::Sound(sound) => {
+                            (crate::host::game().ee_units_media_load)(sound, load);
+                        }
+                        ClassAsset::Unit(index) => player_class_media(
+                            a,
+                            index,
+                            if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
+                        ),
+                        ClassAsset::Buttons(index) => player_class_media(
+                            a,
+                            index,
+                            if load {
+                                EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS
+                            } else {
+                                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS
+                            },
+                        ),
+                    }
+                }
+            }
             0
         }
         EE_UNITS_UCS_DECAL => {
@@ -711,7 +741,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
             let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            i64::from((crate::host::game().ee_units_g_in_storm)(tx, ty))
+            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
         }
         // `EEReplaceUnit(a, b, class c)` (uu_body.rs)
         EE_UNITS_UCB_REPLACE_UNIT => crate::units::uu_body::game::ee_units_ub_body(
@@ -1484,7 +1514,7 @@ pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f3
     let at = [f[0], f[1], f[2], 0.0];
     Some(match op {
         EE_COMBAT_SHOT_X_FLAMING_SET_INDEX => {
-            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(0x17))
+            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(0x17))
                 .map_or(0, |c| i64::from(c.unit_set))
         }
         EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {

@@ -82,17 +82,119 @@ pub struct EeCalamityTail {
     pub mTilePlaceHolder1: EeCalamityTile,
 }
 
-/// `class EECalamity` (C++ only as a type: the Rust makes it, see [`EeCalamityTail`]).
-pub struct EeCxxCalamity {
-    _opaque: [u8; 0],
+use super::calamity_class::{ClassKey, ClassSnapshot};
+use std::sync::RwLock;
+
+/// World-owned index. Class data survives game resets until the database is
+/// unloaded. The game owns the media, and registers active instances only
+/// after a successful Start or Restore. No game code runs under either lock.
+#[derive(Debug, Default)]
+pub struct Calamities {
+    classes: RwLock<Option<Vec<Option<ClassSnapshot>>>>,
+    active: RwLock<Vec<(usize, i32)>>,
 }
 
-/// `EECalamityManager`'s members (its only record base, at its address): the active calamities and the classes
-/// by enum.
-#[derive(Clone, Debug, Default)]
-pub struct EeCalamityManagerFields {
-    pub mCalamities: Vec<*mut EeCxxCalamity>,
-    pub mCalamityClasses: Vec<*mut EeCxxCalamityClass>,
+impl Calamities {
+    pub fn loaded(&self) -> bool {
+        self.classes.read().unwrap().is_some()
+    }
+
+    pub fn unload(&self) {
+        *self.classes.write().unwrap() = None;
+    }
+
+    pub fn replace_classes(&self, rows: Vec<Option<ClassSnapshot>>) {
+        *self.classes.write().unwrap() = Some(rows);
+    }
+
+    pub fn class_count(&self) -> u32 {
+        self.classes.read().unwrap().as_ref().map_or(0, |rows| rows.len() as u32)
+    }
+
+    pub fn class(&self, key: ClassKey) -> Option<ClassSnapshot> {
+        let db = self.classes.read().unwrap();
+        let rows = db.as_ref()?;
+        match key {
+            ClassKey::Index(i) => *rows.get(i as usize)?,
+            ClassKey::Handle(h) => rows.iter().flatten().find(|row| h != 0 && h == row.handle).copied(),
+        }
+    }
+
+    pub fn class_index(&self, handle: u64) -> Option<usize> {
+        self.classes.read().unwrap().as_ref()?.iter().position(|row| row.map_or(0, |c| c.handle) == handle)
+    }
+
+    pub fn active_index(&self, handle: usize) -> Option<usize> {
+        self.active.read().unwrap().iter().position(|&(h, _)| h == handle)
+    }
+
+    pub fn active_count(&self) -> usize {
+        self.active.read().unwrap().len()
+    }
+
+    pub fn active_handle(&self, index: usize) -> Option<usize> {
+        self.active.read().unwrap().get(index).map(|&(handle, _)| handle)
+    }
+
+    pub fn active_handles(&self) -> Vec<usize> {
+        self.active.read().unwrap().iter().map(|&(handle, _)| handle).collect()
+    }
+
+    pub fn is_active(&self, class_enum: i32) -> bool {
+        self.active.read().unwrap().iter().any(|&(_, k)| class_enum == k)
+    }
+
+    pub fn add_active(&self, handle: usize, class_enum: i32) {
+        self.active.write().unwrap().push((handle, class_enum));
+    }
+
+    pub fn remove_active(&self, index: usize) {
+        self.active.write().unwrap().remove(index);
+    }
+
+    pub fn clear_active(&self) {
+        self.active.write().unwrap().clear();
+    }
+}
+
+pub(crate) fn class_snapshot(key: ClassKey) -> Option<ClassSnapshot> {
+    crate::world::game_hooks::environment()?.calamities.class(key)
+}
+
+#[test]
+fn calamities_keep_database_holes_and_restore_order_per_world() {
+    let a = crate::World::new();
+    let b = crate::World::new();
+    let index = &a.environment.calamities;
+    let row = ClassSnapshot { handle: 17, kind: 23, ..Default::default() };
+    index.replace_classes(vec![None, Some(row)]);
+    assert!(index.class(ClassKey::Index(0)).is_none());
+    assert_eq!(index.class_index(0), Some(0));
+    assert_eq!(index.class_index(17), Some(1));
+    assert_eq!(index.class(ClassKey::Index(1)).unwrap().kind, 23);
+    assert_eq!(index.class(ClassKey::Handle(17)).unwrap().handle, 17);
+    assert!(b.environment.calamities.class(ClassKey::Handle(17)).is_none());
+    index.add_active(10, 23);
+    index.add_active(5, 4);
+    index.add_active(7, 23);
+    index.remove_active(0);
+    assert_eq!(index.active_handles(), [5, 7]);
+    assert!(index.is_active(23));
+    assert_eq!(index.active_index(7), Some(1));
+    assert!(!b.environment.calamities.is_active(23));
+    index.remove_active(1);
+    assert!(!index.is_active(23));
+    index.clear_active();
+    assert!(index.active_handle(0).is_none());
+    index.unload();
+    assert!(!index.loaded());
+    assert!(index.class(ClassKey::Handle(17)).is_none());
+
+    let owner = crate::world::game_hooks::WorldAccess::new(a);
+    owner.update(|w| {
+        w.shared.environment.calamities.replace_classes(vec![Some(row)]);
+        assert_eq!(owner.shared().environment.calamities.class_count(), 1);
+    });
 }
 
 /// `Reset`'s numbers (the C++ releases the units and sounds, clears the class, the effect generations and the effect

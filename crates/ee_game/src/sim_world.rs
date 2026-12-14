@@ -294,7 +294,7 @@ fn in_render_draw_pass() -> bool {
     IN_RENDER_DRAW_PASS.with(Cell::get)
 }
 
-/// State requests retain all draw-pass and guard checks. Recording requests
+/// State requests retain all draw-pass and guard checks. Other requests
 /// clone only the independent session handle while under the reentrant lock.
 #[cfg(not(test))]
 pub(crate) fn read_request(caller: &'static Location<'static>, request: ee_sim::world::game_hooks::ReadRequest<'_>) {

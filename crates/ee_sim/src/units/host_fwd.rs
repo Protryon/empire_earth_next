@@ -2101,7 +2101,7 @@ pub(in crate::units) fn ub(
         }
         EE_UNITS_UB_CALAMITY_RANGE => {
             let index = crate::units::rec::with_node_data(a, |d| d.fields.mCalamity).unwrap_or(0);
-            (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Index(index as u32))
+            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(index as u32))
                 .map_or(0, |c| i64::from(c.range))
         }
         EE_UNITS_UB_POSITION => {

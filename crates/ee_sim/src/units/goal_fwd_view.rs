@@ -524,7 +524,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             // the calamity manager's class of the enum i[0]
             goal_split::EE_UNITS_GOAL_HOST_X_CALAMITY_CLASS_OF => {
                 use crate::tech::calamity_class::{ee_calamity_class_target_kind, ClassKey};
-                let Some(class) = (crate::host::game().calamity_class)(ClassKey::Index(io.i[0] as u32)) else {
+                let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(io.i[0] as u32)) else {
                     return Some(0);
                 };
                 io.i[1] = i64::from(ee_calamity_class_target_kind(class.kind));

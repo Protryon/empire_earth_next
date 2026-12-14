@@ -376,6 +376,7 @@ pub fn ee_gamecpp_world_init(w: *mut c_void) {
     wf(w).mEffectManager = core::ptr::null_mut();
     wf(w).mUB80 = 0;
     wf(w).mEnvironmentManager = core::ptr::null_mut();
+    super::weather::install_manager(0);
     wf(w).mCalamityHelper = core::ptr::null_mut();
     ee_gamecpp_world_set_time_of_day(w as *mut std::ffi::c_void, 0.35);
     crate::gamecpp::app_direct::ghost_lock_create(w);
@@ -449,6 +450,7 @@ fn world_clear(w: P) {
         super::weather::ee_gamecpp_env_set_enabled(env as *mut c_void, false);
         delete_environment(w);
         wf(w).mEnvironmentManager = core::ptr::null_mut();
+        super::weather::install_manager(0);
     }
     super::app_direct::path_manager_call(4);
     let effects = wf(w).mEffectManager as P;
@@ -890,6 +892,7 @@ pub fn ee_gamecpp_world_start_game(w: *mut c_void, st: *mut c_void, locked: bool
     wf(w).mScenarioManager = sf(st).mScenarioManager as *mut _;
     delete_environment(w);
     wf(w).mEnvironmentManager = sf(st).mEnvironmentManager as *mut _;
+    super::weather::install_manager(wf(w).mEnvironmentManager as P);
     wf(w).mTeamsLocked = state_options(st).mLockTeams;
     wf(w).mUnitImprovementsAllowed = sf(st).mUnitImprovementsAllowed;
     wf(w).mCheatsEnabled = state_options(st).mCheatCodes;
@@ -1344,6 +1347,7 @@ pub fn ee_gamecpp_world_reset(w: *mut c_void) {
     wf(w).mScenarioManager = core::ptr::null_mut();
     delete_environment(w);
     wf(w).mEnvironmentManager = core::ptr::null_mut();
+    super::weather::install_manager(0);
     rts::reset(w);
 }
 

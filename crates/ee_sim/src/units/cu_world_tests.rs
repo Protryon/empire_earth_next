@@ -98,18 +98,29 @@ fn replace_unit_swaps_the_cargo_and_the_part() {
 }
 
 #[test]
-fn replace_units_renames_the_build_targets() {
-    let pairs = 50;
+fn replace_units_skips_empty_swaps_and_stops_if_a_goal_changes() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_CU_PAIRS_SIZE, pairs, 0, 1)
-        .answer(EE_UNITS_CU_PAIR_UNIT, pairs, 0, 60)
+        .answer(EE_UNITS_CU_GOAL_QUEUE_COUNT, 0, 0, 1)
+        .answer(EE_UNITS_CU_QUEUE_GOAL_COUNT, 0, 0, 1)
+        .answer(EE_UNITS_CU_QUEUE_GOAL_AT, 0, 0, 42)
+        .sequence(EE_UNITS_CU_GOAL_CHANGED, 42, 0, &[0, 1]);
+    replace_units(&mut h, U, &[]);
+    assert!(h.log.is_empty());
+    let pairs = [(0, 10), (u64::MAX, 20), (30, 40)];
+    replace_units(&mut h, U, &pairs);
+    let replaced: Vec<_> =
+        h.log.iter().filter(|e| e.0 == EE_UNITS_CU_GOAL_REPLACE).map(|e| (e.2 as u64, e.3 as u64)).collect();
+    assert_eq!(replaced, pairs[..2]);
+}
+
+#[test]
+fn replace_units_renames_the_build_targets_once_using_the_first_match() {
+    let mut h = Mock::default()
         .sequence(EE_UNITS_CU_BUILD_TARGET_COUNT, 0, 0, &[2, 1, 0])
         .sequence(EE_UNITS_CU_CITIZEN_FRONT, 0, 0, &[60, 61])
         .answer(EE_UNITS_CU_UNIT_VALID, 60, 0, 1)
         .answer(EE_UNITS_CU_UNIT_VALID, 61, 0, 1);
-    // the pair's new unit (c = 1) answers by the sequence of (op, pairs, 0) too: give it 70 after the old's 60
-    h.sequences.insert((EE_UNITS_CU_PAIR_UNIT, pairs, 0), vec![60, 70, 60]);
-    replace_units(&mut h, U, pairs);
+    replace_units(&mut h, U, &[(60, 70), (60, 71), (70, 72)]);
     let added: Vec<u64> = h.log.iter().filter(|e| e.0 == EE_UNITS_CU_ADD_BUILD_TARGET_UNIT).map(|e| e.1).collect();
     assert_eq!(added, [70, 61]);
 }

@@ -14,6 +14,7 @@ use std::sync::{Arc, OnceLock};
 #[derive(Default, Debug)]
 pub struct SharedWorld {
     pub areas: Arc<AreaRecords>,
+    pub environment: Arc<super::environment::Environment>,
     pub camera: super::camera_targets::CameraTargets,
 }
 
@@ -115,6 +116,12 @@ pub fn shared() -> Arc<SharedWorld> {
     {
         panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
+}
+
+pub fn environment() -> Option<Arc<super::environment::Environment>> {
+    #[cfg(not(any(test, feature = "test-world")))]
+    hooks()?;
+    Some(Arc::clone(&shared().environment))
 }
 
 pub fn area_records() -> Arc<AreaRecords> {

@@ -83,12 +83,6 @@ pub const EE_CP_PLAYER_NODE_OBSOLETE: i32 = 427;
 /// `GetTotalPopulation(v0, v1)`
 pub const EE_CP_PLAYER_TOTAL_POPULATION: i32 = 429;
 
-/// One `EEPUnitSwap` (`mOld`, `mNew`).
-pub struct EeCpUnitSwap {
-    pub old: u64,
-    pub new: u64,
-}
-
 fn world_read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
     crate::cp::cp_world_read(f)
 }
@@ -711,7 +705,7 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
 
 /// `UnitsSwapped`: the script's held set and ids follow the new units; a replacing drop site is offered to the
 /// centres; then the player's.
-pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) {
+pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[(u64, u64)]) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNITS_SWAPPED);
     s.i(swaps.len() as i64);
@@ -722,9 +716,9 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
         crate::cp::cp_world_mut(|world| {
             let notifications: Vec<_> = swaps
                 .iter()
-                .filter_map(|swap| {
-                    let old = UnitView::from_world_handle(world, swap.old)?;
-                    let new = UnitView::from_world_handle(world, swap.new)?;
+                .filter_map(|&(old, new)| {
+                    let old = UnitView::from_world_handle(world, old)?;
+                    let new = UnitView::from_world_handle(world, new)?;
                     let mine = |u: UnitView<'_>| u.player_in(world).is_some_and(|p| p.handle() == player);
                     let new_mine = mine(new);
                     if !new_mine && !mine(old) {
@@ -739,15 +733,14 @@ pub fn ee_cp_pl_units_swapped(player: u64, swaps: &[EeCpUnitSwap], vector: u64) 
             }
         });
     }
-    for w in swaps {
-        let class = class_of(w.new, |c| c.handle()).unwrap_or(0);
+    for &(_, new) in swaps {
+        let class = class_of(new, |c| c.handle()).unwrap_or(0);
         if cp.q(EE_CP_PLAYER_CLASS_IS_DROP_SITE, class, 0, &[]) != 0 {
             // SAFETY: the player's context
-            pg::centers_adopt(&cp.ctx, w.new);
+            pg::centers_adopt(&cp.ctx, new);
         }
     }
-    let pairs: Vec<[usize; 2]> = swaps.iter().map(|w| [w.old as usize, w.new as usize]).collect();
-    pk::own_units_swapped(player, &pairs, vector);
+    pk::own_units_swapped(player, swaps);
 }
 
 /// `UnitStranded`: the unit referenced and queued to be killed at the next update.

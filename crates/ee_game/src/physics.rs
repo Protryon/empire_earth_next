@@ -72,14 +72,6 @@ struct Lists {
     load_save: Vec<P>,
 }
 
-/// The swaps as the units' and players' Rust reads them (the `vector` argument of `ee_units_player_units_swapped_kind`:
-/// was a `std::vector<EEPUnitSwap>*`).
-#[repr(C)]
-pub struct EePhysicsSwapList {
-    pub data: *const [usize; 2],
-    pub len: usize,
-}
-
 #[cfg_attr(test, allow(dead_code))] // (the tests run no physics)
 fn object<'a>(p: P) -> &'a mut EePhysicsObject {
     crate::gamecpp::records::at_head_mut(p, 0)
@@ -1621,12 +1613,7 @@ fn process_unit_swaps() {
         |swaps| {
             #[cfg(not(test))]
             for i in 1..num_players() {
-                let list = EePhysicsSwapList { data: swaps.as_ptr(), len: swaps.len() };
-                ee_sim::units::player_kind::ee_units_player_units_swapped_kind(
-                    player_at(i) as *mut c_void,
-                    swaps,
-                    &list as *const EePhysicsSwapList as *mut c_void,
-                );
+                ee_sim::units::player_kind::ee_units_player_units_swapped_kind(player_at(i) as *mut c_void, swaps);
             }
             #[cfg(test)]
             let _ = swaps;
