@@ -159,7 +159,6 @@ pub mod player_roster;
 pub mod player_save;
 #[cfg(not(test))]
 pub mod player_save_members;
-pub mod player_save_split;
 pub mod player_split;
 pub mod player_split_more;
 pub mod player_stats;
