@@ -645,14 +645,14 @@ pub(crate) fn pl_main_cancel() {
 }
 pub(crate) fn pl_gate_highlight(player: i32, wall_type: i32) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
-        &mut ee_sim::units::ucb_gate::game::GameG::default(),
+        &mut ee_sim::units::ucb_gate::game::GameG,
         r::g_player(player as usize) as u64,
         i64::from(wall_type),
     )
 }
 pub(crate) fn pl_gate_unhighlight(player: i32, wall_type: i32) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
-        &mut ee_sim::units::ucb_gate::game::GameG::default(),
+        &mut ee_sim::units::ucb_gate::game::GameG,
         r::g_player(player as usize) as u64,
         i64::from(wall_type),
     )

@@ -119,12 +119,6 @@ pub const EE_UNITS_UCB_UNIT_TYPE_OF: i32 = 1047;
 pub const EE_UNITS_UCB_SET_HOME_BASE: i32 = 1048;
 /// `unit->SetBuilt(b, c & 1, c >> 1)`
 pub const EE_UNITS_UCB_SET_BUILT: i32 = 1049;
-/// `unit->SetResourceType(class->mResourceType)`
-pub const EE_UNITS_UCB_SET_RESOURCE_TYPE: i32 = 1051;
-/// `unit->mResourceType`
-pub const EE_UNITS_UCB_RESOURCE_TYPE: i32 = 1052;
-/// `unit->SetResourceAmount(class->mResourceAmount)`
-pub const EE_UNITS_UCB_SET_RESOURCE_AMOUNT: i32 = 1053;
 /// `EEGetUnitFacingQuarter(unit)`
 pub const EE_UNITS_UCB_FACING_QUARTER: i32 = 1054;
 /// `GetNavyYardFacing(unit->GetTileX(), unit->GetTileY())`
@@ -198,7 +192,6 @@ const CATEGORY_NAVAL_BUILDING: i64 = 0x15;
 const CATEGORY_SPACE_BUILDING: i64 = 0x20;
 const CATEGORY_AIRPLANE: i64 = 3;
 const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-const RESOURCE_NONE: i64 = 0;
 const GOAL_HEAL_UNIT: i64 = 15;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
@@ -526,10 +519,7 @@ pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = st(h, class, unit);
     s.abc(EE_UNITS_UCB_SET_BUILT, 0, 0, 1 | (1 << 1));
     crate::units::uc_create::base_unit_created(s.h, class, unit);
-    s.s(EE_UNITS_UCB_SET_RESOURCE_TYPE);
-    if s.s(EE_UNITS_UCB_RESOURCE_TYPE) != RESOURCE_NONE {
-        s.s(EE_UNITS_UCB_SET_RESOURCE_AMOUNT);
-    }
+    s.h.edit_unit(unit, UnitEdit::ResourceFrom(class));
     s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(1000));
     let unit_type = s.s(EE_UNITS_UC_THIS_UNIT_TYPE);
     if unit_type == UNIT_TYPE_AIRPORT {
@@ -920,7 +910,7 @@ pub(crate) mod game {
 
         #[allow(clippy::too_many_arguments)]
         fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::ucb(op, unit, a, b) {
+            if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
                 return v;
             }
             if let Some(v) = crate::units::uc_view::uc_view(

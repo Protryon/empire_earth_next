@@ -338,13 +338,6 @@ pub enum UcTypedOp<'a> {
         m: [[f32; 4]; 4],
         player: i64,
     },
-    TurnGatePart {
-        class: u64,
-        unit: u64,
-        m: &'a mut [[f32; 4]; 4],
-        direction: i64,
-        index: i64,
-    },
     UnloadById {
         class: u64,
         unit: u64,
@@ -611,6 +604,11 @@ impl UnitEdit {
             Self::Height(_) => {}
             Self::GateDirection(direction) => c.mGateDirection = direction,
             Self::GateAppearance { tinted, direction } => {
+                if tinted && c.mIsTinted {
+                    return Some(());
+                }
+                let component = if tinted { 0. } else { 1. };
+                c.mColor = ee_base::math::types::GeColor { red: component, green: 1., blue: component };
                 c.mIsTinted = tinted;
                 c.mGateDirection = direction;
             }
@@ -809,15 +807,6 @@ pub trait UcHost {
             UcTypedOp::CreateUnitAt { op, class, unit, target_class, player, .. } => {
                 self.uc(op, class, unit, target_class, 0, player, &mut [0.0; 4])
             }
-            UcTypedOp::TurnGatePart { class, unit, direction, index, .. } => self.uc(
-                crate::units::ucb_gate::EE_UNITS_UCB_TURN_GATE_PART,
-                class,
-                unit,
-                0,
-                direction,
-                index,
-                &mut [0.0; 4],
-            ),
             UcTypedOp::UnloadById { class, unit, m, cargo_id } => self.uc(
                 crate::units::ucb_release::EE_UNITS_UCB_UNLOAD_BY_ID,
                 class,
