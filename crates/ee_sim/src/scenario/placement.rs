@@ -7,6 +7,7 @@
 
 #![allow(clippy::unnecessary_cast)]
 
+use crate::scenario::host::ScenarioRead;
 use std::collections::HashSet;
 
 use crate::scenario::area::{unpack, EeScenarioAreaRecord};
@@ -14,42 +15,6 @@ use crate::scenario::condition::shuffle;
 use crate::scenario::fields::EeScenarioObjectFields;
 use crate::scenario::ftol;
 use crate::scenario::host::*;
-use crate::scenario::objeval::{EE_SCENARIO_READ_OBJ_EVALUATE, EE_SCENARIO_READ_UNIT_FLAGS};
-
-/// `gWorld.mMap`'s `mL195610` (the height, low 32 bits) and `mL195614` (the width, high), as `unsigned long`s.
-pub const EE_SCENARIO_READ_MAP_SIZE: u32 = 70;
-/// `GetArea(a)->ContainsTile(U2DPoint<long>(b, c))` (1/0; the area's own capture record).
-pub const EE_SCENARIO_READ_AREA_CONTAINS_TILE: u32 = 71;
-/// `GetScenarioObject(a)->mUnits.size()`.
-pub const EE_SCENARIO_READ_OBJECT_UNIT_COUNT: u32 = 72;
-/// `GetScenarioObject(a)->mUnits[b]`.
-pub const EE_SCENARIO_READ_OBJECT_UNIT_AT: u32 = 73;
-/// `GetScenarioObject(a)->mSelectedByCheck`.
-pub const EE_SCENARIO_READ_OBJECT_SELECTED_BY_CHECK: u32 = 74;
-/// Unit `a`'s `mTileX`, `mTileY`, packed.
-pub const EE_SCENARIO_READ_UNIT_TILE_OF: u32 = 75;
-/// Unit `a`'s `mComplexUnit->GetLineOfSight()`'s bits.
-pub const EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT: u32 = 76;
-/// Unit `a`'s `mStats->mRange`'s bits.
-pub const EE_SCENARIO_READ_UNIT_RANGE: u32 = 77;
-/// Unit `a`'s `mUnitClass->mTileSize`.
-pub const EE_SCENARIO_READ_UNIT_TILE_SIZE: u32 = 78;
-/// `gUnitClassTable[a]->mTileSize`.
-pub const EE_SCENARIO_READ_CLASS_TILE_SIZE: u32 = 79;
-/// `EEPlayerBlockTakes(NULL, a, b, c, d, d, 0)` (1/0).
-pub const EE_SCENARIO_READ_BLOCK_TAKES: u32 = 80;
-/// `gWorld.mMap->GetTile(a, b)`: 1 for a tile that is neither deep nor shallow water, else 0 (no tile too).
-pub const EE_SCENARIO_READ_MAP_TILE_DRY: u32 = 81;
-/// `EEGetFootprintDistance(unit a, b, c, ...)`'s bits (the squared distance to the unit's nearest tile).
-pub const EE_SCENARIO_READ_FOOTPRINT_DISTANCE: u32 = 82;
-/// Unit `a`'s complex unit's `CanReachTile(b, c)`, 0 without one.
-pub const EE_SCENARIO_READ_UNIT_CAN_REACH_TILE: u32 = 83;
-/// Unit `a`'s `GetNearestFootprintTile(unit b, &x, &y)`: (x, y) packed.
-pub const EE_SCENARIO_READ_UNIT_NEAREST_TILE: u32 = 84;
-/// Unit `a`'s complex unit's `IsInReach(unit b)`, 0 without one.
-pub const EE_SCENARIO_READ_UNIT_IN_REACH: u32 = 85;
-/// `gWorld.mMap->GetTile(a, b) != NULL` (1/0).
-pub const EE_SCENARIO_READ_MAP_TILE_EXISTS: u32 = 86;
 
 /// `EEGetTilesNearPoint(GE3DPoint((float)a, (float)b, 0), radius c's bits, list)`.
 pub const EE_SCENARIO_TILES_NEAR_POINT: u32 = 0;
@@ -81,7 +46,7 @@ fn bits(value: i64) -> f32 {
 }
 
 fn unit_exists<H: Host>(h: &mut H, id: i32) -> bool {
-    h.read(EE_SCENARIO_READ_UNIT_FLAGS, id, 0) & 1 != 0
+    h.read(ScenarioRead::UnitFlags(id)) & 1 != 0
 }
 
 /// `EESMObject::IsNearUnit(unit, mode, from_unit)` of object `object` (not NULL): whether one of its units, after an
@@ -89,33 +54,33 @@ fn unit_exists<H: Host>(h: &mut H, id: i32) -> bool {
 /// within reach (1) or adjacent (2) of unit `unit` (not NULL); false for a unit off the map.
 pub fn near_unit<H: Host>(h: &mut H, object: i32, unit: i32, mode: i32, from_unit: bool) -> bool {
     let mut result = false;
-    if unpack(h.read(EE_SCENARIO_READ_UNIT_TILE_OF, unit, 0)).0 == EE_SCENARIO_NO_TILE {
+    if unpack(h.read(ScenarioRead::UnitTileOf(unit))).0 == EE_SCENARIO_NO_TILE {
         return result;
     }
-    h.read(EE_SCENARIO_READ_OBJ_EVALUATE, object, 0);
-    let count = h.read(EE_SCENARIO_READ_OBJECT_UNIT_COUNT, object, 0) as i32;
+    h.read(ScenarioRead::EvaluateObject(object, 0));
+    let count = h.read(ScenarioRead::ObjectUnitCount(object)) as i32;
     let mut i = 0;
     while i < count && !result {
-        let other = h.read(EE_SCENARIO_READ_OBJECT_UNIT_AT, object, i) as i32;
+        let other = h.read(ScenarioRead::ObjectUnitAt(object, i)) as i32;
         i += 1;
         if !unit_exists(h, other)
             || other == unit
-            || unpack(h.read(EE_SCENARIO_READ_UNIT_TILE_OF, other, 0)).0 == EE_SCENARIO_NO_TILE
+            || unpack(h.read(ScenarioRead::UnitTileOf(other))).0 == EE_SCENARIO_NO_TILE
         {
             continue;
         }
-        let (other_x, other_y) = unpack(h.read(EE_SCENARIO_READ_UNIT_NEAREST_TILE, unit, other));
-        let (x, y) = unpack(h.read(EE_SCENARIO_READ_UNIT_NEAREST_TILE, other, unit));
+        let (other_x, other_y) = unpack(h.read(ScenarioRead::UnitNearestTile(unit, other)));
+        let (x, y) = unpack(h.read(ScenarioRead::UnitNearestTile(other, unit)));
         let (dx, dy) = (other_x.wrapping_sub(x), other_y.wrapping_sub(y));
         let distance = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f32;
         match mode {
             0 => {
-                let range = bits(h.read(EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT, if from_unit { unit } else { other }, 0));
+                let range = bits(h.read(ScenarioRead::UnitLineOfSight(if from_unit { unit } else { other })));
                 result = distance <= range * range;
             }
             1 => {
                 let (a, b) = if from_unit { (unit, other) } else { (other, unit) };
-                result = h.read(EE_SCENARIO_READ_UNIT_IN_REACH, a, b) != 0;
+                result = h.read(ScenarioRead::UnitInReach(a, b)) != 0;
             }
             2 => result = distance <= 2.0,
             _ => {}
@@ -127,22 +92,22 @@ pub fn near_unit<H: Host>(h: &mut H, object: i32, unit: i32, mode: i32, from_uni
 /// `EESMObject::IsNearTile(x, y, mode, false)` of object `object` (not NULL): whether one of its units (as listed;
 /// no `Evaluate`) has the tile within line of sight (mode 0), can reach it (1) or is adjacent to it (2).
 pub fn near_tile<H: Host>(h: &mut H, object: i32, x: i32, y: i32, mode: i32) -> bool {
-    let count = h.read(EE_SCENARIO_READ_OBJECT_UNIT_COUNT, object, 0) as i32;
+    let count = h.read(ScenarioRead::ObjectUnitCount(object)) as i32;
     let mut result = false;
     let mut i = 0;
     while i < count && !result {
-        let unit = h.read(EE_SCENARIO_READ_OBJECT_UNIT_AT, object, i) as i32;
+        let unit = h.read(ScenarioRead::ObjectUnitAt(object, i)) as i32;
         i += 1;
         if !unit_exists(h, unit) {
             continue;
         }
-        let distance = bits(h.read4(EE_SCENARIO_READ_FOOTPRINT_DISTANCE, unit, x, y, 0));
+        let distance = bits(h.read(ScenarioRead::FootprintDistance(unit, x, y)));
         match mode {
             0 => {
-                let range = bits(h.read(EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT, unit, 0));
+                let range = bits(h.read(ScenarioRead::UnitLineOfSight(unit)));
                 result = distance <= range * range;
             }
-            1 => result = h.read4(EE_SCENARIO_READ_UNIT_CAN_REACH_TILE, unit, x, y, 0) != 0,
+            1 => result = h.read(ScenarioRead::UnitCanReachTile(unit, x, y)) != 0,
             2 => result = distance <= 2.0,
             _ => {}
         }
@@ -186,9 +151,9 @@ pub fn find_placement<H: Host>(
     location: &mut [f32; 2],
 ) -> u32 {
     let object = f.mNearObject as i32;
-    let has_object = h.read(EE_SCENARIO_READ_OBJECT_EXISTS, object, 0) != 0;
+    let has_object = h.read(ScenarioRead::ObjectExists(object)) != 0;
     let area_id = f.mArea as i32;
-    let (height, width) = unpack(h.read(EE_SCENARIO_READ_MAP_SIZE, 0, 0));
+    let (height, width) = unpack(h.read(ScenarioRead::MapSize));
     let (height, width) = (height as u32, width as u32);
     let (in_area, near) = (f.mInAreaCheck, f.mNearCheck);
     let mut candidates: Vec<(i32, i32)> = Vec::new();
@@ -197,17 +162,17 @@ pub fn find_placement<H: Host>(
     if (try_random && in_area == 2 && area.is_some()) || (near == 2 && has_object) {
         tried_random = true;
         if near == 2 && has_object {
-            h.read(EE_SCENARIO_READ_OBJ_EVALUATE, object, 0);
+            h.read(ScenarioRead::EvaluateObject(object, 0));
         }
         for _ in 0..25 {
-            let a = h.read(EE_SCENARIO_READ_RANDOM, 0, width.wrapping_sub(1) as i32) as i32;
-            let b = h.read(EE_SCENARIO_READ_RANDOM, 0, height.wrapping_sub(1) as i32) as i32;
+            let a = h.read(ScenarioRead::Random(0, width.wrapping_sub(1) as i32)) as i32;
+            let b = h.read(ScenarioRead::Random(0, height.wrapping_sub(1) as i32)) as i32;
             let x = b.wrapping_add(a);
             let y = (height as i32).wrapping_add(b).wrapping_sub(a);
             let mut allowed = true;
             if in_area == 2
                 && area.is_some()
-                && h.read4(EE_SCENARIO_READ_AREA_CONTAINS_TILE, area_id, ftol(x as f32), ftol(y as f32), 0) != 0
+                && h.read(ScenarioRead::AreaContainsTile(area_id, ftol(x as f32), ftol(y as f32))) != 0
             {
                 allowed = false;
             }
@@ -246,7 +211,7 @@ pub fn find_placement<H: Host>(
                     let keep = if a.is_unset() {
                         true
                     } else if a.select_mode == 0 {
-                        h.read4(EE_SCENARIO_READ_AREA_CONTAINS_TILE, area_id, x, y, 0) == 0
+                        h.read(ScenarioRead::AreaContainsTile(area_id, x, y)) == 0
                     } else {
                         !inside.contains(&(x, y))
                     };
@@ -259,33 +224,30 @@ pub fn find_placement<H: Host>(
         }
         if near != 0
             && has_object
-            && ((h.read(EE_SCENARIO_READ_OBJECT_SELECTED_BY_CHECK, object, 0) != 0
-                && h.read(EE_SCENARIO_READ_OBJECT_UNIT_COUNT, object, 0) > 0)
-                || h.read(EE_SCENARIO_READ_OBJ_EVALUATE, object, 0) != 0)
+            && ((h.read(ScenarioRead::ObjectSelectedByCheck(object)) != 0
+                && h.read(ScenarioRead::ObjectUnitCount(object)) > 0)
+                || h.read(ScenarioRead::EvaluateObject(object, 0)) != 0)
         {
             let mut i: i64 = 0;
-            while i < h.read(EE_SCENARIO_READ_OBJECT_UNIT_COUNT, object, 0) {
-                let unit = h.read(EE_SCENARIO_READ_OBJECT_UNIT_AT, object, i as i32) as i32;
-                let flags = h.read(EE_SCENARIO_READ_UNIT_FLAGS, unit, 0);
+            while i < h.read(ScenarioRead::ObjectUnitCount(object)) {
+                let unit = h.read(ScenarioRead::ObjectUnitAt(object, i as i32)) as i32;
+                let flags = h.read(ScenarioRead::UnitFlags(unit));
                 if flags & 1 != 0 && flags & 2 != 0 {
                     tiles.clear();
                     other.clear();
                     match f.mNearMode {
                         0 | 1 => {
-                            let op = if f.mNearMode == 0 {
-                                EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT
-                            } else {
-                                EE_SCENARIO_READ_UNIT_RANGE
-                            };
-                            let radius = h.read(op, unit, 0);
+                            let op =
+                                if f.mNearMode == 0 { ScenarioRead::UnitLineOfSight } else { ScenarioRead::UnitRange };
+                            let radius = h.read(op(unit));
                             if bits(radius) > 0.0 {
-                                let (x, y) = unpack(h.read(EE_SCENARIO_READ_UNIT_TILE_OF, unit, 0));
+                                let (x, y) = unpack(h.read(ScenarioRead::UnitTileOf(unit)));
                                 tiles = h.tiles(EE_SCENARIO_TILES_NEAR_POINT, x, y, radius as u32 as i32);
                             }
                         }
                         2 => {
-                            let (x, y) = unpack(h.read(EE_SCENARIO_READ_UNIT_TILE_OF, unit, 0));
-                            let size = h.read(EE_SCENARIO_READ_UNIT_TILE_SIZE, unit, 0) as i32;
+                            let (x, y) = unpack(h.read(ScenarioRead::UnitTileOf(unit)));
+                            let size = h.read(ScenarioRead::UnitTileSize(unit)) as i32;
                             tiles = h.tiles(EE_SCENARIO_TILES_SIDE, x, y, size);
                             other = h.tiles(EE_SCENARIO_TILES_CORNER, x, y, size);
                         }
@@ -321,14 +283,14 @@ pub fn find_placement<H: Host>(
             return EE_SCENARIO_PLACEMENT_FOUND;
         }
     }
-    let size = h.read(EE_SCENARIO_READ_CLASS_TILE_SIZE, unit_type as i32, 0) as i32;
+    let size = h.read(ScenarioRead::ClassTileSize(unit_type as i32)) as i32;
     shuffle(h, &mut candidates);
     let mut lookup: Option<HashSet<(i32, i32)>> = None;
     for &(x, y) in &candidates {
         if found {
             break;
         }
-        if h.read4(EE_SCENARIO_READ_BLOCK_TAKES, unit_type as i32, x, y, size) == 0 {
+        if h.read(ScenarioRead::BlockTakes(unit_type as i32, x, y, size)) == 0 {
             continue;
         }
         if size == 1 {
@@ -346,7 +308,7 @@ pub fn find_placement<H: Host>(
             found = false;
             'dry: for tx in x.wrapping_sub(1)..=x.wrapping_add(size) {
                 for ty in y.wrapping_sub(1)..=y.wrapping_add(size) {
-                    if h.read(EE_SCENARIO_READ_MAP_TILE_DRY, tx, ty) != 0 {
+                    if h.read(ScenarioRead::MapTileDry(tx, ty)) != 0 {
                         found = true;
                         break 'dry;
                     }
@@ -406,35 +368,35 @@ mod tests {
     }
 
     impl Host for World {
-        fn read4(&mut self, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
-            let u = self.units.get(&a).copied().unwrap_or((0, (0, 0), 0.0, 0.0, 1, false));
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            let u = |a: i32| self.units.get(&a).copied().unwrap_or((0, (0, 0), 0.0, 0.0, 1, false));
             match op {
-                EE_SCENARIO_READ_OBJECT_EXISTS => (a == 1) as i64,
-                EE_SCENARIO_READ_MAP_SIZE => pack(4, 3),
-                EE_SCENARIO_READ_OBJ_EVALUATE => {
+                ScenarioRead::ObjectExists(a) => (a == 1) as i64,
+                ScenarioRead::MapSize => pack(4, 3),
+                ScenarioRead::EvaluateObject(a, _b) => {
                     self.log.push(format!("evaluate {a}"));
                     1
                 }
-                EE_SCENARIO_READ_OBJECT_UNIT_COUNT => self.object.len() as i64,
-                EE_SCENARIO_READ_OBJECT_UNIT_AT => self.object[b as usize] as i64,
-                EE_SCENARIO_READ_OBJECT_SELECTED_BY_CHECK => self.selected_by,
-                EE_SCENARIO_READ_UNIT_FLAGS => u.0,
-                EE_SCENARIO_READ_UNIT_TILE_OF => pack(u.1 .0, u.1 .1),
-                EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT => u.2.to_bits() as i64,
-                EE_SCENARIO_READ_UNIT_RANGE => u.3.to_bits() as i64,
-                EE_SCENARIO_READ_UNIT_TILE_SIZE => u.4 as i64,
-                EE_SCENARIO_READ_UNIT_IN_REACH => u.5 as i64,
-                EE_SCENARIO_READ_UNIT_NEAREST_TILE => pack(u.1 .0, u.1 .1),
-                EE_SCENARIO_READ_FOOTPRINT_DISTANCE => {
-                    let (dx, dy) = ((u.1 .0 - b) as f32, (u.1 .1 - c) as f32);
+                ScenarioRead::ObjectUnitCount(_a) => self.object.len() as i64,
+                ScenarioRead::ObjectUnitAt(_a, b) => self.object[b as usize] as i64,
+                ScenarioRead::ObjectSelectedByCheck(_a) => self.selected_by,
+                ScenarioRead::UnitFlags(a) => u(a).0,
+                ScenarioRead::UnitTileOf(a) => pack(u(a).1 .0, u(a).1 .1),
+                ScenarioRead::UnitLineOfSight(a) => u(a).2.to_bits() as i64,
+                ScenarioRead::UnitRange(a) => u(a).3.to_bits() as i64,
+                ScenarioRead::UnitTileSize(a) => u(a).4 as i64,
+                ScenarioRead::UnitInReach(a, _b) => u(a).5 as i64,
+                ScenarioRead::UnitNearestTile(a, _b) => pack(u(a).1 .0, u(a).1 .1),
+                ScenarioRead::FootprintDistance(a, b, c) => {
+                    let (dx, dy) = ((u(a).1 .0 - b) as f32, (u(a).1 .1 - c) as f32);
                     (dx * dx + dy * dy).to_bits() as i64
                 }
-                EE_SCENARIO_READ_UNIT_CAN_REACH_TILE => (u.5 && b == u.1 .0) as i64,
-                EE_SCENARIO_READ_AREA_CONTAINS_TILE => {
+                ScenarioRead::UnitCanReachTile(a, b, _c) => (u(a).5 && b == u(a).1 .0) as i64,
+                ScenarioRead::AreaContainsTile(_a, b, c) => {
                     self.log.push(format!("contains {b} {c}"));
                     self.area.contains(&(b, c)) as i64
                 }
-                EE_SCENARIO_READ_RANDOM => {
+                ScenarioRead::Random(a, b) => {
                     self.log.push(format!("random {a} {b}"));
                     if self.draws.is_empty() {
                         0
@@ -442,19 +404,19 @@ mod tests {
                         self.draws.remove(0).min(b as i64)
                     }
                 }
-                EE_SCENARIO_READ_CLASS_TILE_SIZE => {
+                ScenarioRead::ClassTileSize(a) => {
                     if a == 0x41 || a == 2 {
                         2
                     } else {
                         1
                     }
                 }
-                EE_SCENARIO_READ_BLOCK_TAKES => {
+                ScenarioRead::BlockTakes(a, b, c, d) => {
                     assert_eq!(d, if a == 0x41 || a == 2 { 2 } else { 1 });
                     !self.blocked.contains(&(b, c)) as i64
                 }
-                EE_SCENARIO_READ_MAP_TILE_DRY => self.dry.contains(&(a, b)) as i64,
-                _ => panic!("read {op}"),
+                ScenarioRead::MapTileDry(a, b) => self.dry.contains(&(a, b)) as i64,
+                _ => panic!("read {op:?}"),
             }
         }
         fn tiles(&mut self, op: u32, a: i32, b: i32, c: i32) -> Vec<(i32, i32)> {

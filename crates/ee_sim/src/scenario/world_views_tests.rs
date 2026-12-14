@@ -1,5 +1,6 @@
 //! The world channel's view answers over the world views' fake objects (world/view_tests.rs' fixture).
 
+use crate::scenario::host::ScenarioRead;
 use crate::scenario::world_route::WorldOp;
 use std::ffi::c_void;
 
@@ -211,38 +212,35 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     // A unit resolver may itself enter the simulation. Resolve before borrowing to inspect the unit.
     let mut unit = |id: i64| read_world(|w| if id == SOLDIER { w.units().handle_of(f.soldier_id).unwrap() } else { 0 });
     let none = |_: i32| None;
-    let mut rd = |op, a, b| read_from(world, (op, a, b), &mut unit, &none);
+    let mut rd = |op| read_from(world, op, &mut unit, &none);
     crate::app::unit_sets::replace_records(&[
         Default::default(),
         Default::default(),
         crate::app::unit_sets::DbUnitSet { mID: 2, mUnitTypes: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
     ]);
-    assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_COUNT, 0, 0), Some(3));
-    assert_eq!(rd(EE_SCENARIO_READ_CATEGORY_IN_SET, 9, 2), Some(1));
-    assert_eq!(rd(EE_SCENARIO_READ_CATEGORY_IN_SET, 8, 2), Some(0));
+    assert_eq!(rd(ScenarioRead::UnitSetCount), Some(3));
+    assert_eq!(rd(ScenarioRead::CategoryInSet(9, 2)), Some(1));
+    assert_eq!(rd(ScenarioRead::CategoryInSet(8, 2)), Some(0));
     write_world(|w| w.player_by_handle_mut(f.player_addr as u64).unwrap().stats_store.raise(5, 19, 1, 0));
-    assert_eq!(rd(EE_SCENARIO_READ_STATISTIC, 1, 5), Some(19));
-    assert_eq!(rd(EE_SCENARIO_READ_STATISTIC, 0, 5), Some(0));
-    assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 1, 9), Some(-1));
-    assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 2, 9), Some(1));
-    assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 2, 8), Some(0));
-    assert_eq!(rd(EE_SCENARIO_READ_NUM_PLAYERS, 0, 0), Some(2));
-    assert_eq!(rd(EE_SCENARIO_READ_PLAYER_EXISTS, -1, 0), Some(0));
-    assert_eq!(rd(EE_SCENARIO_READ_PLAYER_HUMAN, -1, 0), Some(0));
-    assert_eq!(rd(EE_SCENARIO_READ_PLAYER_ID, 1, 0), Some(1));
-    assert_eq!(rd(EE_SCENARIO_READ_RESOURCE, 1, 3), Some(500));
-    assert_eq!(rd(EE_SCENARIO_READ_RESOURCE, 1, -1), None);
-    assert_eq!(rd(EE_SCENARIO_READ_RESOURCE, 1, 7), None);
-    assert_eq!(rd(EE_SCENARIO_READ_MAP_SIZE, 0, 0), Some(7 | (8 << 32)));
-    assert_eq!(rd(EE_SCENARIO_READ_UNIT_TILE_OF, SOLDIER as i32, 0), Some(1 | (1 << 32)));
-    assert_eq!(rd(EE_SCENARIO_READ_UNIT_CLASS_TYPE, SOLDIER as i32, 0), Some(0x2e7));
-    assert_eq!(rd(EE_SCENARIO_READ_UNIT_RANGE, SOLDIER as i32, 0), Some(bits(5.5)));
-    assert_eq!(rd(EE_SCENARIO_READ_OBJECT_EXISTS, 4, 0), Some(0));
-    assert_eq!(
-        (rd(EE_SCENARIO_READ_MAP_TILE_EXISTS, 0, 0), rd(EE_SCENARIO_READ_MAP_TILE_EXISTS, -1, 0)),
-        (Some(1), Some(0))
-    );
-    assert_eq!(rd(EE_SCENARIO_READ_RANDOM, 0, 9), None);
+    assert_eq!(rd(ScenarioRead::Statistic(1, 5)), Some(19));
+    assert_eq!(rd(ScenarioRead::Statistic(0, 5)), Some(0));
+    assert_eq!(rd(ScenarioRead::UnitSetHas(1, 9)), Some(-1));
+    assert_eq!(rd(ScenarioRead::UnitSetHas(2, 9)), Some(1));
+    assert_eq!(rd(ScenarioRead::UnitSetHas(2, 8)), Some(0));
+    assert_eq!(rd(ScenarioRead::NumPlayers), Some(2));
+    assert_eq!(rd(ScenarioRead::PlayerExists(-1)), Some(0));
+    assert_eq!(rd(ScenarioRead::PlayerHuman(-1)), Some(0));
+    assert_eq!(rd(ScenarioRead::PlayerId(1)), Some(1));
+    assert_eq!(rd(ScenarioRead::Resource(1, 3)), Some(500));
+    assert_eq!(rd(ScenarioRead::Resource(1, -1)), None);
+    assert_eq!(rd(ScenarioRead::Resource(1, 7)), None);
+    assert_eq!(rd(ScenarioRead::MapSize), Some(7 | (8 << 32)));
+    assert_eq!(rd(ScenarioRead::UnitTileOf(SOLDIER as i32)), Some(1 | (1 << 32)));
+    assert_eq!(rd(ScenarioRead::UnitClassType(SOLDIER as i32)), Some(0x2e7));
+    assert_eq!(rd(ScenarioRead::UnitRange(SOLDIER as i32)), Some(bits(5.5)));
+    assert_eq!(rd(ScenarioRead::ObjectExists(4)), Some(0));
+    assert_eq!((rd(ScenarioRead::MapTileExists(0, 0)), rd(ScenarioRead::MapTileExists(-1, 0))), (Some(1), Some(0)));
+    assert_eq!(rd(ScenarioRead::Random(0, 9)), None);
 }
 
 #[test]

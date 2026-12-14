@@ -6,6 +6,7 @@
 
 use crate::scenario::effect::*;
 use crate::scenario::fields::EeScenarioEffectFields;
+use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::placement::EE_SCENARIO_TILES_AREA;
 use crate::scenario::world_route::WorldOp;
@@ -211,10 +212,10 @@ fn object_order<H: Host>(h: &mut H, ta: u64, p: i64, target: i64, (tx, ty): (i64
         return Next::Done;
     }
     let target_player = unit(h, target, EE_SCENARIO_UV_PLAYER);
-    let me = h.read(EE_SCENARIO_READ_PLAYER_ID, p as i32, 0);
+    let me = h.read(ScenarioRead::PlayerId(p as i32));
     let first = w(h, WorldOp::GroupFirst, &[]);
     if target_player != me
-        && h.read(EE_SCENARIO_READ_ENEMY, p as i32, target_player as i32) != 0
+        && h.read(ScenarioRead::Enemy(p as i32, target_player as i32)) != 0
         && first != -1
         && unit(h, first, EE_SCENARIO_UV_CATEGORY) != EE_SCENARIO_K_CATEGORY_NAVAL_CITIZEN
     {
@@ -337,7 +338,7 @@ pub fn task_units_to_area<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             if tiles.is_empty() {
                 return;
             }
-            let index = h.read(EE_SCENARIO_READ_RANDOM, 0, tiles.len() as i32 - 1);
+            let index = h.read(ScenarioRead::Random(0, tiles.len() as i32 - 1));
             let (x, y) = tiles[index as usize];
             target = (bits(x as f32), bits(y as f32));
             w(h, WorldOp::AreaLocation, &[target.0, target.1]);

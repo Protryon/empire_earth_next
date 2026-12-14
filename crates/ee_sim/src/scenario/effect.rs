@@ -8,11 +8,9 @@ use crate::scenario::aivar::{ai_variable, EeScenarioAiWrite};
 use crate::scenario::class_attribute::modify_unit_attribute;
 use crate::scenario::condition::{choose_player_recorded, shuffle};
 use crate::scenario::fields::EeScenarioEffectFields;
+use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
-use crate::scenario::placement::{
-    EE_SCENARIO_READ_MAP_TILE_EXISTS, EE_SCENARIO_READ_OBJECT_UNIT_AT, EE_SCENARIO_READ_OBJECT_UNIT_COUNT,
-    EE_SCENARIO_TILES_AREA,
-};
+use crate::scenario::placement::EE_SCENARIO_TILES_AREA;
 use crate::scenario::player::EE_SCENARIO_WRITE_SET_ATTRIBUTE;
 use crate::scenario::world_route::WorldOp;
 
@@ -167,12 +165,12 @@ pub(crate) fn flies(category: i64) -> bool {
 
 /// The object's unit count (`mUnits.size()`).
 pub(crate) fn count<H: Host>(h: &mut H, object: u32) -> u32 {
-    h.read(EE_SCENARIO_READ_OBJECT_UNIT_COUNT, object as i32, 0) as u32
+    h.read(ScenarioRead::ObjectUnitCount(object as i32)) as u32
 }
 
 /// The object's unit `i` (`mUnits[i]`).
 pub(crate) fn unit_at<H: Host>(h: &mut H, object: u32, i: u32) -> i64 {
-    h.read(EE_SCENARIO_READ_OBJECT_UNIT_AT, object as i32, i as i32)
+    h.read(ScenarioRead::ObjectUnitAt(object as i32, i as i32))
 }
 
 /// `GetScenarioObject(object)->Evaluate(false)` (-1 for no object).
@@ -261,7 +259,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let list = players(h, e.mPlayer);
     for &p in &list {
         let p64 = p as i64;
-        let exists = |h: &mut H| h.read(EE_SCENARIO_READ_PLAYER_EXISTS, p, 0) != 0;
+        let exists = |h: &mut H| h.read(ScenarioRead::PlayerExists(p)) != 0;
         match e.mPlayerAction {
             1 => {
                 if w(h, WorldOp::CurrentPlayer, &[]) == p64 {
@@ -273,7 +271,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                     if w(h, WorldOp::PlayerObserver, &[p64]) == 0 {
                         w(h, WorldOp::PlayerResult, &[p64, (e.mPlayerAction == 0) as i64]);
                     }
-                    if h.read(EE_SCENARIO_READ_PLAYER_COMPUTER, p, 0) != 0 {
+                    if h.read(ScenarioRead::PlayerComputer(p)) != 0 {
                         w(h, WorldOp::ComputerSetActive, &[p64, 0]);
                     }
                 }
@@ -285,7 +283,7 @@ fn player_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
                         if o == p {
                             continue;
                         }
-                        let id = h.read(EE_SCENARIO_READ_PLAYER_ID, p, 0);
+                        let id = h.read(ScenarioRead::PlayerId(p));
                         w(h, WorldOp::SetStance, &[id, o as i64, e.mDiplomacy as i64]);
                         if e.mDiplomacy != 1 {
                             w(h, WorldOp::NoticeTarget, &[p64, o as i64]);
@@ -348,7 +346,7 @@ fn flare_tile<H: Host>(h: &mut H, e: &EeScenarioEffectFields) -> Option<(i64, i6
             return None;
         }
         let (x, y) = unpack(w(h, WorldOp::AreaCenter, &[e.mLocationArea as i64]));
-        return (h.read(EE_SCENARIO_READ_MAP_TILE_EXISTS, x as i32, y as i32) != 0).then_some((x, y));
+        return (h.read(ScenarioRead::MapTileExists(x as i32, y as i32)) != 0).then_some((x, y));
     }
     evaluate(h, e.mLocationObject);
     let mut found = None;
@@ -438,7 +436,7 @@ fn game_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
 fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let mut kind = e.mPlacedEffect as i64;
     if kind == 0 {
-        kind = h.read(EE_SCENARIO_READ_RANDOM, 1, 0x21) as u32 as i64;
+        kind = h.read(ScenarioRead::Random(1, 0x21)) as u32 as i64;
     }
     if w(h, WorldOp::CalClass, &[kind]) == 0 {
         return;
@@ -446,8 +444,7 @@ fn calamity<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let ty = w(h, WorldOp::CalType, &[kind]);
     let can_cast = |h: &mut H, x: i64, y: i64, u: i64| w(h, WorldOp::CalCanCast, &[x, y, u]) != 0;
     let object = e.mPlaceObject;
-    let object_exists =
-        |h: &mut H| h.read(crate::scenario::host::EE_SCENARIO_READ_OBJECT_EXISTS, object as i32, 0) != 0;
+    let object_exists = |h: &mut H| h.read(ScenarioRead::ObjectExists(object as i32)) != 0;
     match ty {
         1 => {
             if can_cast(h, 0, 0, -1) {
@@ -530,7 +527,7 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             } else {
                 shuffle(h, &mut tiles);
                 if let Some(&(x, y)) = tiles.first() {
-                    if h.read(EE_SCENARIO_READ_MAP_TILE_EXISTS, x, y) != 0 {
+                    if h.read(ScenarioRead::MapTileExists(x, y)) != 0 {
                         w(h, WorldOp::GfxPlaced, &[x as i64, y as i64]);
                     }
                 }
@@ -538,9 +535,7 @@ fn graphic_effect<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
         }
     } else {
         let object = e.mPlaceObject;
-        if h.read(crate::scenario::host::EE_SCENARIO_READ_OBJECT_EXISTS, object as i32, 0) != 0
-            && evaluate(h, object) == 1
-        {
+        if h.read(ScenarioRead::ObjectExists(object as i32)) != 0 && evaluate(h, object) == 1 {
             let mut i = 0;
             while i < count(h, object) {
                 let id = unit_at(h, object, i);
@@ -845,7 +840,7 @@ fn computer_players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
     let list = players(h, kind);
     let mut out = Vec::new();
     for &p in &list {
-        if h.read(EE_SCENARIO_READ_PLAYER_EXISTS, p, 0) != 0 && w(h, WorldOp::PlayerIsHuman, &[p as i64]) == 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) != 0 && w(h, WorldOp::PlayerIsHuman, &[p as i64]) == 0 {
             out.push(p);
         }
     }
@@ -855,7 +850,7 @@ fn computer_players<H: Host>(h: &mut H, kind: u32) -> Vec<i32> {
 fn set_ai_toggle<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let list = players(h, e.mPlayer);
     for &p in &list {
-        if h.read(EE_SCENARIO_READ_PLAYER_EXISTS, p, 0) == 0 || w(h, WorldOp::PlayerIsHuman, &[p as i64]) != 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) == 0 || w(h, WorldOp::PlayerIsHuman, &[p as i64]) != 0 {
             continue;
         }
         if e.mAIToggle < 8 {
@@ -871,7 +866,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
     let deferred = ai_variable(e, &mut writes);
     let list = players(h, e.mPlayer);
     for &p in &list {
-        if h.read(EE_SCENARIO_READ_PLAYER_EXISTS, p, 0) == 0 || w(h, WorldOp::PlayerIsHuman, &[p as i64]) != 0 {
+        if h.read(ScenarioRead::PlayerExists(p)) == 0 || w(h, WorldOp::PlayerIsHuman, &[p as i64]) != 0 {
             continue;
         }
         for write in &writes {
@@ -888,7 +883,7 @@ fn set_ai_variable<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
             );
         }
         if deferred {
-            let id = h.read(EE_SCENARIO_READ_PLAYER_ID, p, 0);
+            let id = h.read(ScenarioRead::PlayerId(p));
             w(h, WorldOp::AddPendingPlayer, &[id + 6]);
         }
     }
@@ -943,8 +938,7 @@ const NO_POINT: (f32, f32, f32) = (-10000.0, 0.0, 0.0);
 /// Script-Camera: along an object's camera-object units, else from the start area or unit to the end area or unit
 /// over `mIntValue1`, at zoom level `mIntValue2`.
 pub fn script_camera<H: Host>(h: &mut H, e: &EeScenarioEffectFields) {
-    let exists_object =
-        |h: &mut H, o: u32| h.read(crate::scenario::host::EE_SCENARIO_READ_OBJECT_EXISTS, o as i32, 0) != 0;
+    let exists_object = |h: &mut H, o: u32| h.read(ScenarioRead::ObjectExists(o as i32)) != 0;
     let start_object = exists_object(h, e.mTargetObject);
     let end_object = exists_object(h, e.mLocationObject);
     let duration = e.mIntValue1 as i64;

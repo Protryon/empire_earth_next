@@ -1,7 +1,7 @@
 //! `EESMObject::Evaluate`: a scenario object's units rebuilt (a dynamic object's every time, a static one's while it
 //! has none: the parent's units of the owner's players, or the owner's players' units of the object's classes),
 //! then kept or dropped by the state, attribute, selected-by, visible-by, area and nearness filters, shuffled and
-//! capped. The units stay the C++ object's list, read and changed by operation (`EE_SCENARIO_READ_OBJ_*`,
+//! capped. The units stay the C++ object's list, read and changed by operation (`ScenarioRead`,
 //! `EE_SCENARIO_WRITE_OBJ_*`): a filter can evaluate another object, or this one again, in the middle of the loop,
 //! as in the original. The object's numbers are read again at each use (the same reason).
 
@@ -9,36 +9,10 @@
 
 use crate::scenario::condition::choose_player_recorded;
 use crate::scenario::fields::EeScenarioObjectFields;
+use crate::scenario::host::ScenarioRead;
 use crate::scenario::host::*;
 use crate::scenario::object::{accepts_class, EeScenarioObjectFilter};
 use crate::scenario::placement::near_unit;
-
-/// The context object's `mUnits.size()`.
-pub const EE_SCENARIO_READ_OBJ_UNIT_COUNT: u32 = 53;
-/// The context object's `mUnits[a]`.
-pub const EE_SCENARIO_READ_OBJ_UNIT_AT: u32 = 54;
-/// `GetScenarioObject(a)->Evaluate(b != 0)` (1/0).
-pub const EE_SCENARIO_READ_OBJ_EVALUATE: u32 = 55;
-/// Unit `a` (`gWorld.GetUnit`): 0 for none, else bit 0 set, bit 1 `GetHitPoints() > 0`, bit 2 its class's
-/// `mIsTree`, bit 3 a complex unit, bit 4 the complex unit's `mPreviousPart`.
-pub const EE_SCENARIO_READ_UNIT_FLAGS: u32 = 56;
-/// Unit `a`'s `mUnitClass->mUnitType`.
-pub const EE_SCENARIO_READ_UNIT_CLASS_TYPE: u32 = 57;
-/// Unit `a`'s `mPlayer->GetPlayerID()`.
-pub const EE_SCENARIO_READ_UNIT_PLAYER: u32 = 58;
-/// Unit `a`'s complex unit's `GetCommandType()`.
-pub const EE_SCENARIO_READ_UNIT_COMMAND: u32 = 59;
-/// The context object's `GetUnitAttribute(b, c != 0, GetUnit(a), 0, 0)`.
-pub const EE_SCENARIO_READ_UNIT_ATTRIBUTE: u32 = 60;
-/// Player `a`'s `mActiveGroup->Contains(unit b's complex unit) || mViewedUnit == unit b` (1/0).
-pub const EE_SCENARIO_READ_UNIT_SELECTED_BY: u32 = 61;
-/// `EEIsSeenBy(unit a, player b, false)` (1/0).
-pub const EE_SCENARIO_READ_UNIT_SEEN_BY: u32 = 62;
-/// `GetArea(a)`: -1 without the area, else its `ContainsUnit(unit b)` (1/0).
-pub const EE_SCENARIO_READ_AREA_CONTAINS_UNIT: u32 = 63;
-/// Player `a`'s first unit (`mFirstUnit`, the context's cursor set to it), the next (`mNext`) when `b` is 1: its id
-/// in the low 32 bits and its `mUnitClass->mUnitType` in the high, -1 at the end.
-pub const EE_SCENARIO_READ_PLAYER_UNIT: u32 = 65;
 
 /// The context object's `mUnits.clear()`.
 pub const EE_SCENARIO_WRITE_OBJ_CLEAR: u32 = 11;
@@ -64,11 +38,11 @@ pub trait ObjectHost: Host {
 }
 
 fn count<H: ObjectHost>(h: &mut H) -> i64 {
-    h.read(EE_SCENARIO_READ_OBJ_UNIT_COUNT, 0, 0)
+    h.read(ScenarioRead::ContextUnitCount)
 }
 
 fn unit_at<H: ObjectHost>(h: &mut H, i: i64) -> i32 {
-    h.read(EE_SCENARIO_READ_OBJ_UNIT_AT, i as i32, 0) as i32
+    h.read(ScenarioRead::ContextUnitAt(i as i32)) as i32
 }
 
 fn obj_write<H: ObjectHost>(h: &mut H, op: u32, b: i64) {
@@ -99,20 +73,20 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
         if count(h) == 0 {
             rebuilt = true;
             if h.fields().mParent != 0 {
-                h.read(EE_SCENARIO_READ_OBJ_EVALUATE, parent, include as i32);
+                h.read(ScenarioRead::EvaluateObject(parent, include as i32));
                 obj_write(h, EE_SCENARIO_WRITE_OBJ_COPY_PARENT, parent as i64);
                 let owners = players(h, |f| f.mOwner);
                 let mut i: i64 = 0;
                 while i < count(h) {
                     let id = unit_at(h, i);
-                    let mut keep = h.read(EE_SCENARIO_READ_UNIT_FLAGS, id, 0) != 0;
+                    let mut keep = h.read(ScenarioRead::UnitFlags(id)) != 0;
                     if keep {
-                        let class = h.read(EE_SCENARIO_READ_UNIT_CLASS_TYPE, id, 0) as u32;
+                        let class = h.read(ScenarioRead::UnitClassType(id)) as u32;
                         let o = filter(h);
                         keep = accepts_class(h, &o, class);
                     }
                     if keep {
-                        let player = h.read(EE_SCENARIO_READ_UNIT_PLAYER, id, 0) as i32;
+                        let player = h.read(ScenarioRead::UnitPlayer(id)) as i32;
                         keep = owners.contains(&player);
                     }
                     if !keep {
@@ -123,14 +97,14 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
                 }
             } else {
                 for p in players(h, |f| f.mOwner) {
-                    let mut unit = h.read(EE_SCENARIO_READ_PLAYER_UNIT, p, 0);
+                    let mut unit = h.read(ScenarioRead::PlayerUnit(p, 0));
                     while unit != -1 {
                         let (id, class) = (unit as u32, (unit >> 32) as u32);
                         let o = filter(h);
                         if accepts_class(h, &o, class) {
                             obj_write(h, EE_SCENARIO_WRITE_OBJ_PUSH, id as i64);
                         }
-                        unit = h.read(EE_SCENARIO_READ_PLAYER_UNIT, p, 1);
+                        unit = h.read(ScenarioRead::PlayerUnit(p, 1));
                     }
                 }
             }
@@ -143,7 +117,7 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
     let mut i: i64 = 0;
     while i < count(h) {
         let id = unit_at(h, i);
-        let flags = h.read(EE_SCENARIO_READ_UNIT_FLAGS, id, 0);
+        let flags = h.read(ScenarioRead::UnitFlags(id));
         let (exists, alive, tree, complex, part) =
             (flags & 1 != 0, flags & 2 != 0, flags & 4 != 0, flags & 8 != 0, flags & 16 != 0);
         let mut keep = false;
@@ -152,14 +126,13 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
             if f.mHasStateCheck == 0 {
                 keep = true;
             } else if complex {
-                let command = h.read(EE_SCENARIO_READ_UNIT_COMMAND, id, 0) as i32 as u32;
+                let command = h.read(ScenarioRead::UnitCommand(id)) as i32 as u32;
                 keep = if f.mHasStateCheck == 1 { command == f.mState } else { command != f.mState };
             }
             if keep && h.fields().mHasAttributeCheck != 0 {
                 let f = h.fields();
                 let value =
-                    h.read4(EE_SCENARIO_READ_UNIT_ATTRIBUTE, id, f.mAttribute as i32, f.mIsAttributePercent as i32, 0)
-                        as i32;
+                    h.read(ScenarioRead::UnitAttribute(id, f.mAttribute as i32, f.mIsAttributePercent as i32)) as i32;
                 let f = h.fields();
                 let (min, max) = (f.mAttributeMin as i32, f.mAttributeMax as i32);
                 keep =
@@ -167,24 +140,24 @@ pub fn evaluate<H: ObjectHost>(h: &mut H, include_dead: bool) -> bool {
             }
             if h.fields().mSelectedByCheck != 0 {
                 for p in players(h, |f| f.mSelectedByPlayer) {
-                    let selected = |h: &mut H| h.read(EE_SCENARIO_READ_UNIT_SELECTED_BY, p, id) != 0;
+                    let selected = |h: &mut H| h.read(ScenarioRead::UnitSelectedBy(p, id)) != 0;
                     keep = if h.fields().mSelectedByCheck == 1 { keep && selected(h) } else { keep && !selected(h) };
                 }
             }
             if keep && h.fields().mVisibleByCheck != 0 {
                 for p in players(h, |f| f.mVisibleByPlayer) {
-                    let seen = |h: &mut H| h.read(EE_SCENARIO_READ_UNIT_SEEN_BY, id, p) != 0;
+                    let seen = |h: &mut H| h.read(ScenarioRead::UnitSeenBy(id, p)) != 0;
                     keep = if h.fields().mVisibleByCheck == 1 { keep && seen(h) } else { keep && !seen(h) };
                 }
             }
             if keep && h.fields().mInAreaCheck != 0 {
-                let inside = h.read(EE_SCENARIO_READ_AREA_CONTAINS_UNIT, area, id);
+                let inside = h.read(ScenarioRead::AreaContainsUnit(area, id));
                 keep = if h.fields().mInAreaCheck == 1 { inside == 1 } else { inside == 0 };
             }
             if keep && h.fields().mNearCheck != 0 {
                 let mode = h.fields().mNearMode as i32;
                 // the target's IsNearUnit (placement.rs), -1 without the target
-                let near = if h.read(EE_SCENARIO_READ_OBJECT_EXISTS, target, 0) == 0 {
+                let near = if h.read(ScenarioRead::ObjectExists(target)) == 0 {
                     -1
                 } else {
                     near_unit(h, target, id, mode, false) as i64
@@ -228,8 +201,8 @@ pub struct ObjectTable<H> {
 }
 
 impl<H: Host> Host for ObjectTable<H> {
-    fn read4(&mut self, op: u32, a: i32, b: i32, c: i32, d: i32) -> i64 {
-        self.host.read4(op, a, b, c, d)
+    fn read(&mut self, op: ScenarioRead) -> i64 {
+        self.host.read(op)
     }
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
         self.host.players(kind, single, result, players, seed)
@@ -254,7 +227,6 @@ impl<H: Host> ObjectHost for ObjectTable<H> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::placement::*;
 
     /// Units by id: (flags, class type, player, command, attribute); players' unit chains; the object's list; a
     /// log of the parent's evaluations and the shuffles.
@@ -290,33 +262,33 @@ mod tests {
     }
 
     impl Host for World {
-        fn read4(&mut self, op: u32, a: i32, b: i32, c: i32, _d: i32) -> i64 {
-            let u = self.units.get(a.max(0) as usize).copied().unwrap_or((0, 0, 0, 0, 0));
+        fn read(&mut self, op: ScenarioRead) -> i64 {
+            let u = |a: i32| self.units.get(a.max(0) as usize).copied().unwrap_or((0, 0, 0, 0, 0));
             match op {
-                EE_SCENARIO_READ_NUM_PLAYERS => 3,
-                EE_SCENARIO_READ_PLAYER_EXISTS => 1,
-                EE_SCENARIO_READ_PLAYER_HUMAN => (a == 1) as i64,
-                EE_SCENARIO_READ_PLAYER_COMPUTER => (a == 2) as i64,
-                EE_SCENARIO_READ_CAPTURE_SEED => -1,
-                EE_SCENARIO_READ_CLASS_SELECTABLE | EE_SCENARIO_READ_CLASS_EXISTS => 1,
-                EE_SCENARIO_READ_CLASS_CATEGORY | EE_SCENARIO_READ_CATEGORY_IN_SET => 0,
-                EE_SCENARIO_READ_OBJ_UNIT_COUNT => self.list.len() as i64,
-                EE_SCENARIO_READ_OBJ_UNIT_AT => self.list[a as usize] as i64,
-                EE_SCENARIO_READ_OBJ_EVALUATE => {
+                ScenarioRead::NumPlayers => 3,
+                ScenarioRead::PlayerExists(_a) => 1,
+                ScenarioRead::PlayerHuman(a) => (a == 1) as i64,
+                ScenarioRead::PlayerComputer(a) => (a == 2) as i64,
+                ScenarioRead::CaptureSeed => -1,
+                ScenarioRead::ClassSelectable(_a) | ScenarioRead::ClassExists(_a) => 1,
+                ScenarioRead::ClassCategory(_) | ScenarioRead::CategoryInSet(_, _) => 0,
+                ScenarioRead::ContextUnitCount => self.list.len() as i64,
+                ScenarioRead::ContextUnitAt(a) => self.list[a as usize] as i64,
+                ScenarioRead::EvaluateObject(a, b) => {
                     self.log.push(format!("parent {a} {b}"));
                     1
                 }
-                EE_SCENARIO_READ_UNIT_FLAGS => u.0,
-                EE_SCENARIO_READ_UNIT_CLASS_TYPE => u.1 as i64,
-                EE_SCENARIO_READ_UNIT_PLAYER => u.2 as i64,
-                EE_SCENARIO_READ_UNIT_COMMAND => u.3,
-                EE_SCENARIO_READ_UNIT_ATTRIBUTE => {
+                ScenarioRead::UnitFlags(a) => u(a).0,
+                ScenarioRead::UnitClassType(a) => u(a).1 as i64,
+                ScenarioRead::UnitPlayer(a) => u(a).2 as i64,
+                ScenarioRead::UnitCommand(a) => u(a).3,
+                ScenarioRead::UnitAttribute(a, b, c) => {
                     assert_eq!((b, c), (self.f.mAttribute as i32, self.f.mIsAttributePercent as i32));
-                    u.4
+                    u(a).4
                 }
-                EE_SCENARIO_READ_UNIT_SELECTED_BY => self.selected.contains(&(a, b)) as i64,
-                EE_SCENARIO_READ_UNIT_SEEN_BY => (b != 1) as i64,
-                EE_SCENARIO_READ_AREA_CONTAINS_UNIT => {
+                ScenarioRead::UnitSelectedBy(a, b) => self.selected.contains(&(a, b)) as i64,
+                ScenarioRead::UnitSeenBy(_a, b) => (b != 1) as i64,
+                ScenarioRead::AreaContainsUnit(a, b) => {
                     if a == 9 {
                         -1
                     } else {
@@ -324,17 +296,17 @@ mod tests {
                     }
                 }
                 // the target object's one unit 1 at (5, 1), unit 3 at (5, 0), the rest further; sight 1.5
-                EE_SCENARIO_READ_OBJECT_EXISTS => 1,
-                EE_SCENARIO_READ_OBJECT_UNIT_COUNT => 1,
-                EE_SCENARIO_READ_OBJECT_UNIT_AT => 1,
-                EE_SCENARIO_READ_UNIT_TILE_OF | EE_SCENARIO_READ_UNIT_NEAREST_TILE => match a {
+                ScenarioRead::ObjectExists(_a) => 1,
+                ScenarioRead::ObjectUnitCount(_a) => 1,
+                ScenarioRead::ObjectUnitAt(_a, _b) => 1,
+                ScenarioRead::UnitTileOf(a) | ScenarioRead::UnitNearestTile(a, _) => match a {
                     0 => 0,
                     1 => 5 | 1 << 32,
                     3 => 5,
                     _ => 20 | 20 << 32,
                 },
-                EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT => 1.5f32.to_bits() as i64,
-                EE_SCENARIO_READ_PLAYER_UNIT => {
+                ScenarioRead::UnitLineOfSight(_a) => 1.5f32.to_bits() as i64,
+                ScenarioRead::PlayerUnit(a, b) => {
                     if b == 0 {
                         self.cursor = (a as usize, 0);
                     } else {
@@ -345,7 +317,7 @@ mod tests {
                         None => -1,
                     }
                 }
-                _ => panic!("read {op}"),
+                _ => panic!("read {op:?}"),
             }
         }
         fn write(&mut self, op: u32, _player: i32, b: i64, _c: i64, _d: i64) {

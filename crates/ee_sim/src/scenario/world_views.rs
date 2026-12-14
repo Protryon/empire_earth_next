@@ -12,6 +12,7 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
+use crate::scenario::host::ScenarioRead;
 use crate::scenario::world_route::WorldOp;
 use std::ffi::c_void;
 
@@ -22,10 +23,7 @@ use crate::scenario::event::*;
 use crate::scenario::fields::{EeScenarioEffectFields, EeScenarioObjectFields};
 use crate::scenario::player::*;
 
-use crate::scenario::host::*;
 use crate::scenario::manager_compose::EE_SCENARIO_ROUND_CAMERA_ZOOM_FIELD;
-use crate::scenario::objeval::*;
-use crate::scenario::placement::*;
 use crate::scenario::round::*;
 use crate::scenario::unit_change::*;
 use crate::scenario::world_route::ee_scenario_f32_bits as bits;
@@ -858,129 +856,129 @@ fn answer_from(
     })
 }
 
-/// The answer to the host's read `op` (`EE_SCENARIO_READ_*`; the conditions', objects' and placements' reads that
+/// The answer to the host's read `op` (`ScenarioRead`; the conditions', objects' and placements' reads that
 /// the C++ host answered from the world: EEScenarioHost.cpp's and EESMObject.cpp's cases), or None for the C++
 /// host's. `unit` is `gWorld.GetUnit(id)`'s handle, `object` the scenario object `GetScenarioObject(i)`'s record.
 pub fn read(
-    op: u32,
-    a: i32,
-    b: i32,
+    op: ScenarioRead,
     unit: &mut dyn FnMut(i64) -> u64,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
-    read_from(None, (op, a, b), unit, object)
+    read_from(None, op, unit, object)
 }
 
 fn read_from(
     view: Option<WorldView<'_>>,
-    (op, a, b): (u32, i32, i32),
+    op: ScenarioRead,
     unit: &mut dyn FnMut(i64) -> u64,
     object: &dyn Fn(i32) -> Option<EeScenarioObjectFields>,
 ) -> Option<i64> {
-    if matches!(op, EE_SCENARIO_READ_UNIT_SET_HAS | EE_SCENARIO_READ_CATEGORY_IN_SET | EE_SCENARIO_READ_UNIT_SET_COUNT)
-    {
-        return Some(read_world(|world| {
-            use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
-            if op == EE_SCENARIO_READ_CATEGORY_IN_SET {
-                return contains_in(world, b as u32 as usize, a as u32) as i64;
-            }
-            if op == EE_SCENARIO_READ_UNIT_SET_COUNT {
-                return count_in(world) as i64;
-            }
-            let index = a as u32 as usize;
-            if set_handle_in(world, index) == 0 {
-                -1
-            } else {
-                contains_in(world, index, b as u32) as i64
-            }
-        }));
+    use crate::app::unit_sets::{contains_in, count_in, set_handle_in};
+    match op {
+        ScenarioRead::CategoryInSet(category, set) => {
+            return Some(read_world(|w| contains_in(w, set as u32 as usize, category as u32) as i64))
+        }
+        ScenarioRead::UnitSetCount => return Some(read_world(|w| count_in(w) as i64)),
+        ScenarioRead::UnitSetHas(set, category) => {
+            return Some(read_world(|w| {
+                let index = set as u32 as usize;
+                if set_handle_in(w, index) == 0 {
+                    -1
+                } else {
+                    contains_in(w, index, category as u32) as i64
+                }
+            }))
+        }
+        _ => {}
     }
     with_read(|t| {
         let Some(w) = view.or_else(|| WorldView::global(t)) else {
             // These queries historically returned zero when no game world was registered.
             return match op {
-                EE_SCENARIO_READ_EPOCH | EE_SCENARIO_READ_WORLD | EE_SCENARIO_READ_PLAYER_HUMAN => Some(0),
+                ScenarioRead::Epoch(_) | ScenarioRead::World | ScenarioRead::PlayerHuman(_) => Some(0),
                 _ => None,
             };
         };
         let pack = |x: i64, y: i64| crate::scenario::world_route::ee_scenario_pack_xy(x as i32, y as i32);
         // the world's player slot a (none outside the array, as no original index reached)
-        let slot = || if a < 0 { None } else { w.player(a as usize) };
-        let at = |len: usize| (b >= 0 && (b as usize) < len).then_some(b as usize);
-        let obj = || object(a);
+        let slot = |a: i32| if a < 0 { None } else { w.player(a as usize) };
+        let at = |b: i32, len: usize| (b >= 0 && (b as usize) < len).then_some(b as usize);
+
         let fl = |v: bool| Some(v as i64);
         match op {
-            EE_SCENARIO_READ_WORLD => return Some(w.handle() as i64),
-            EE_SCENARIO_READ_TIME_OF_DAY => return Some(bits(w.fields().get().mTimeOfDay)),
-            EE_SCENARIO_READ_WORLD_POPULATION_LIMIT => return Some(w.player_population_limit()),
-            EE_SCENARIO_READ_NUM_PLAYERS => return Some(w.num_players() as i64),
-            EE_SCENARIO_READ_PLAYER_EXISTS => return fl(slot().is_some()),
-            EE_SCENARIO_READ_PLAYER_HUMAN => {
-                return fl(slot().is_some_and(|p| !p.player().objects.mHumanPlayer.is_null()))
+            ScenarioRead::World => return Some(w.handle() as i64),
+            ScenarioRead::TimeOfDay => return Some(bits(w.fields().get().mTimeOfDay)),
+            ScenarioRead::WorldPopulationLimit => return Some(w.player_population_limit()),
+            ScenarioRead::NumPlayers => return Some(w.num_players() as i64),
+            ScenarioRead::PlayerExists(a) => return fl(slot(a).is_some()),
+            ScenarioRead::PlayerHuman(a) => {
+                return fl(slot(a).is_some_and(|p| !p.player().objects.mHumanPlayer.is_null()))
             }
-            EE_SCENARIO_READ_ENEMY => return Some(slot()?.enemy(at(17)?) as i64),
-            EE_SCENARIO_READ_RESOURCE => return Some(slot()?.player().saved.mResourceCaps[at(7)?] as i64),
-            EE_SCENARIO_READ_STATISTIC => {
-                return Some(slot().map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
+            ScenarioRead::Enemy(a, b) => return Some(slot(a)?.enemy(at(b, 17)?) as i64),
+            ScenarioRead::Resource(a, b) => return Some(slot(a)?.player().saved.mResourceCaps[at(b, 7)?] as i64),
+            ScenarioRead::Statistic(a, b) => {
+                return Some(slot(a).map_or(0, |p| p.player().stats_store.last(b as u32 as usize) as i64))
             }
-            EE_SCENARIO_READ_UNIT_COUNT => return Some(slot()?.player().rts.mUnitCount as i64),
-            EE_SCENARIO_READ_VARIABLE => return Some(slot()?.player().saved.mScenarioVariables[at(10)?] as i64),
-            EE_SCENARIO_READ_TRIBUTE => return Some(slot()?.player().saved.mTributes[at(10)?] as i64),
-            EE_SCENARIO_READ_MINING_LIMIT => return Some(slot()?.player().fields.mMiningLimit as i64),
-            EE_SCENARIO_READ_SHARE_BONUS => return Some(slot()?.player().fields.mShareBonus as i64),
-            EE_SCENARIO_READ_PLAYER_ID => return Some(slot()?.player().rts.mPlayerID as i64),
-            EE_SCENARIO_READ_PLAYER_COMPUTER => return fl(slot().is_some_and(|p| p.has_computer_player())),
-            EE_SCENARIO_READ_COMPUTER_DIFFICULTY => {
+            ScenarioRead::UnitCount(a) => return Some(slot(a)?.player().rts.mUnitCount as i64),
+            ScenarioRead::Variable(a, b) => return Some(slot(a)?.player().saved.mScenarioVariables[at(b, 10)?] as i64),
+            ScenarioRead::Tribute(a, b) => return Some(slot(a)?.player().saved.mTributes[at(b, 10)?] as i64),
+            ScenarioRead::MiningLimit(a) => return Some(slot(a)?.player().fields.mMiningLimit as i64),
+            ScenarioRead::ShareBonus(a) => return Some(slot(a)?.player().fields.mShareBonus as i64),
+            ScenarioRead::PlayerId(a) => return Some(slot(a)?.player().rts.mPlayerID as i64),
+            ScenarioRead::PlayerComputer(a) => return fl(slot(a).is_some_and(|p| p.has_computer_player())),
+            ScenarioRead::ComputerDifficulty(a) => {
                 return Some(
-                    slot().and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.mDifficulty as i64),
+                    slot(a).and_then(|p| p.player().computer.as_deref()).map_or(-1, |cp| cp.fields.mDifficulty as i64),
                 );
             }
-            EE_SCENARIO_READ_EPOCH_COUNT => return Some(epoch_count()),
-            EE_SCENARIO_READ_EPOCH => return Some(slot().and_then(|p| p.tech_tree()).map_or(0, |k| k.current_epoch())),
-            EE_SCENARIO_READ_TOWN_COUNT => return Some(slot().map_or(0, |p| p.towns_len() as i64)),
-            EE_SCENARIO_READ_OBJECT_EXISTS => return fl(obj().is_some()),
-            EE_SCENARIO_READ_OBJECT_SELECT_ON_MAP => return fl(obj().is_some_and(|o| o.mIsSelectOnMap)),
-            EE_SCENARIO_READ_OBJECT_SELECTED_BY_CHECK => return Some(obj().map_or(0, |o| o.mSelectedByCheck as i64)),
-            EE_SCENARIO_READ_MAP_SIZE => {
+            ScenarioRead::EpochCount => return Some(epoch_count()),
+            ScenarioRead::Epoch(a) => {
+                return Some(slot(a).and_then(|p| p.tech_tree()).map_or(0, |k| k.current_epoch()))
+            }
+            ScenarioRead::TownCount(a) => return Some(slot(a).map_or(0, |p| p.towns_len() as i64)),
+            ScenarioRead::ObjectExists(a) => return fl(object(a).is_some()),
+            ScenarioRead::ObjectSelectOnMap(a) => return fl(object(a).is_some_and(|o| o.mIsSelectOnMap)),
+            ScenarioRead::ObjectSelectedByCheck(a) => return Some(object(a).map_or(0, |o| o.mSelectedByCheck as i64)),
+            ScenarioRead::MapSize => {
                 let r = &w.map()?.as_map().rts;
                 return Some(pack(r.mL195610 as i64, r.mL195614 as i64));
             }
-            EE_SCENARIO_READ_CLASS_TILE_SIZE => {
+            ScenarioRead::ClassTileSize(a) => {
                 return Some(if a < 0 { None } else { ClassView::by_index(t, a as usize) }.map_or(0, |k| k.tile_size()))
             }
-            EE_SCENARIO_READ_MAP_TILE_EXISTS => {
+            ScenarioRead::MapTileExists(a, b) => {
                 return fl(w.map().and_then(|m| m.tile(a as u32 as i64, b as u32 as i64)).is_some())
             }
             _ => {}
         }
         // the reads of the unit of 32-bit id a
-        let id = a as u32 as i64;
+
         let of_unit = |world: &crate::World, handle: u64| -> Option<i64> {
             let u = UnitView::from_world_handle(world, handle)?;
             Some(match op {
-                EE_SCENARIO_READ_UNIT_CLASS_TYPE => u.class_in(world)?.unit_type() as i64,
-                EE_SCENARIO_READ_UNIT_PLAYER => u.player_in(world)?.id() as i64,
-                EE_SCENARIO_READ_UNIT_COMMAND => u.complex_unit_in(world)?.command_type() as i64,
-                EE_SCENARIO_READ_UNIT_TILE_OF => pack(u.tile_xy().0, u.tile_xy().1),
-                EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT => {
+                ScenarioRead::UnitClassType(_) => u.class_in(world)?.unit_type() as i64,
+                ScenarioRead::UnitPlayer(_) => u.player_in(world)?.id() as i64,
+                ScenarioRead::UnitCommand(_) => u.complex_unit_in(world)?.command_type() as i64,
+                ScenarioRead::UnitTileOf(_) => pack(u.tile_xy().0, u.tile_xy().1),
+                ScenarioRead::UnitLineOfSight(_) => {
                     let c = u.complex_unit_in(world)?;
                     bits(c.stats()?.upgrade().fields.mLineOfSight + c.sight())
                 }
-                EE_SCENARIO_READ_UNIT_RANGE => bits(u.stats()?.range()),
-                EE_SCENARIO_READ_UNIT_TILE_SIZE => u.class_in(world)?.tile_size(),
+                ScenarioRead::UnitRange(_) => bits(u.stats()?.range()),
+                ScenarioRead::UnitTileSize(_) => u.class_in(world)?.tile_size(),
                 _ => return None,
             })
         };
         match op {
-            EE_SCENARIO_READ_UNIT_CLASS_TYPE
-            | EE_SCENARIO_READ_UNIT_PLAYER
-            | EE_SCENARIO_READ_UNIT_COMMAND
-            | EE_SCENARIO_READ_UNIT_TILE_OF
-            | EE_SCENARIO_READ_UNIT_LINE_OF_SIGHT
-            | EE_SCENARIO_READ_UNIT_RANGE
-            | EE_SCENARIO_READ_UNIT_TILE_SIZE => {
+            ScenarioRead::UnitClassType(a)
+            | ScenarioRead::UnitPlayer(a)
+            | ScenarioRead::UnitCommand(a)
+            | ScenarioRead::UnitTileOf(a)
+            | ScenarioRead::UnitLineOfSight(a)
+            | ScenarioRead::UnitRange(a)
+            | ScenarioRead::UnitTileSize(a) => {
                 // Unit lookup may call the host and borrow World itself.
-                let handle = unit(id);
+                let handle = unit(a as u32 as i64);
                 Some(read_world(|world| of_unit(world, handle)).unwrap_or(0))
             }
             _ => None,
