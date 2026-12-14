@@ -137,127 +137,127 @@ pub(crate) enum ActionNote {
 }
 
 // the original's constants (ee/EEUnitAction.h, ee/EEUnitGoal.h, ee/EEUnitClassIDs.h)
-const ACTION_CONVERT_ENEMY_UNIT: i64 = 2004;
-const ACTION_FACE_ENEMY_UNIT: i64 = 2012;
-const ACTION_CHECK_RANGE: i64 = 2013;
-const ACTION_CAST_CALAMITY: i64 = 2017;
-const ACTION_RUN_FROM_ATTACKER: i64 = 2019;
-const ACTION_RETALIATE_AGAINST_ATTACKER: i64 = 2020;
-const ACTION_WAIT_FOR_RELOAD: i64 = 2021;
-const ACTION_ANIMAL_RETALIATION: i64 = 2022;
-const ACTION_ANIMAL_PARENTAL_VENGANCE: i64 = 2023;
-const ACTION_SHOULD_I_FOLLOW_ENEMY_UNIT: i64 = 2024;
-const ACTION_RETURN_TO_INITIAL_CONTACT_LOCATION: i64 = 2026;
-const ACTION_FACE_LOCATION: i64 = 2027;
-const ACTION_PREPARE_TO_CAST_CALAMITY: i64 = 2028;
-const ACTION_POST_CALAMITY_FLEE: i64 = 2029;
-const ACTION_CALAMITY_PRE_CAST: i64 = 2030;
-const ACTION_CHANGE_TARGET_FOR_SPECIAL_ENEMY: i64 = 2031;
-const ACTION_SPECIAL_LOCATION: i64 = 2032;
-const ACTION_ATTACK_ENEMY_UNIT: i64 = 2001;
-const ACTION_ATTACK_LOCATION: i64 = 2002;
-const ACTION_INSUFFICIENT_RESOURCES: i64 = 4030;
-const ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR: i64 = 4031;
-const ACTION_IDLE: i64 = 5000;
-const ACTION_REACQUIRE_GOAL: i64 = 5001;
-const ACTION_REACQUIRE_ENEMY_UNIT: i64 = 5002;
-const ACTION_DYING: i64 = 6000;
-const ACTION_RESOURCES_ROTTING: i64 = 6001;
-const ACTION_UNIT_ROTTING: i64 = 6002;
-const ACTION_DEAD: i64 = 6003;
-const ACTION_RESOURCES_DEPLETING: i64 = 6004;
-const ACTION_KILL: i64 = 6005;
-const ACTION_KILL_SILENTLY: i64 = 6008;
-const ACTION_FADING_OUT_IN_SPACE: i64 = 6009;
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
-const ACTION_FLEE_DANGER: i64 = 8019;
-const ACTION_GET_NEXT_PATROL_POINT: i64 = 8020;
-const ACTION_GET_NEXT_AUTO_WAYPOINT: i64 = 8021;
-const ACTION_MOVE_TO_VALID_MAP_LOCATION: i64 = 8022;
-const ACTION_GET_NEXT_MOVE_WAYPOINT: i64 = 9000;
-const ACTION_REPATH_AROUND_OBSTACLE: i64 = 9002;
-const ACTION_TURN_TO_UNIT_FACING: i64 = 9006;
-const ACTION_ADVANCE: i64 = 10003;
-const ACTION_FIND_SAFE_LOCATION: i64 = 11001;
-const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
-const ACTION_LOAD_INTO_CONTAINER: i64 = 12000;
-const ACTION_UNLOAD_TRANSPORT: i64 = 12001;
-const ACTION_MOVE_TO_RENDEZVOUS: i64 = 12002;
-const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;
-const ACTION_GET_CONTAINER_PROGRESS: i64 = 12004;
-const ACTION_GET_NEXT_TRANSPORT_WAYPOINT: i64 = 12005;
-const ACTION_BUMP_EXTRA_LOADABLE_UNITS: i64 = 12006;
-const ACTION_GARRISON_UPGRADE: i64 = 12007;
-const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
-const ACTION_WAIT_FOR_PASSENGERS: i64 = 12010;
-const ACTION_WAIT_FOR_TRANSPORT: i64 = 12011;
-const ACTION_CANNOT_REACH_CONTAINER: i64 = 12012;
-const ACTION_LOOK_FOR_HEALEE: i64 = 16000;
-const ACTION_HEAL_UNIT: i64 = 16001;
-const ACTION_TURN_TO_FACE_HEALEE: i64 = 16002;
-const ACTION_REPAIR_BUILDING: i64 = 4002;
-const ACTION_GATHER_RESOURCE: i64 = 4004;
-const ACTION_ADD_RESOURCE_TO_STORAGE: i64 = 4005;
-const ACTION_FIND_NEW_RESOURCE: i64 = 4006;
-const ACTION_WAIT_FOR_BUILD_SITE_TO_CLEAR: i64 = 4012;
-const ACTION_CONVERT_TO_LOCATION_GOAL: i64 = 4019;
-const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
-const ACTION_NOTIFY_WAITING_CITIZEN: i64 = 4024;
-const ACTION_CHECK_FOR_OPEN_POSITION: i64 = 4025;
-const ACTION_WAIT_FOR_OPEN_POSITION: i64 = 4026;
-const ACTION_FIND_FARM: i64 = 4029;
-const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
-const ACTION_MOVE_TO_STORAGE: i64 = 8009;
-const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
-const ACTION_FIND_NEW_STORAGE: i64 = 4007;
-const ACTION_FIND_STORAGE: i64 = 4021;
-const ACTION_TASK_SMART_CITIZEN: i64 = 4028;
-const ACTION_SEARCH_FOR_SECONDARY_TARGET: i64 = 1017;
-const ACTION_TRACK_ENEMY_UNIT: i64 = 2011;
-const ACTION_AIRPORT_OPEN: i64 = 13000;
-const ACTION_WAIT_FOR_TAKEOFF_CLEARANCE: i64 = 13001;
-const ACTION_LAUNCH_NEXT_AIRPLANE: i64 = 13002;
-const ACTION_OPEN: i64 = 15000;
-const ACTION_CLOSED: i64 = 15001;
-const ACTION_OPENING: i64 = 15002;
-const ACTION_CLOSING: i64 = 15003;
-const ACTION_TAXI: i64 = 1002;
-const ACTION_CLIMB: i64 = 1004;
-const ACTION_FLY: i64 = 1006;
-const ACTION_DESCEND: i64 = 1012;
-const ACTION_BRAKE: i64 = 1014;
-const ACTION_CIRCLE: i64 = 1008;
-const ACTION_CONTINUE_TO_TAXI: i64 = 1003;
-const ACTION_CONTINUE_TO_CLIMB: i64 = 1005;
-const ACTION_CONTINUE_TO_FLY: i64 = 1007;
-const ACTION_CONTINUE_TO_DESCEND: i64 = 1013;
-const ACTION_CONTINUE_TO_BRAKE: i64 = 1015;
-const ACTION_CONTINUE_TO_WAIT_FOR_LANDING_CLEARANCE: i64 = 1020;
-const ACTION_LAND: i64 = 1011;
-const ACTION_RECALCULATE_LANDING: i64 = 1019;
-const ACTION_TAKEOFF: i64 = 1000;
-const ACTION_HOLDING_PATTERN: i64 = 1010;
-const ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER: i64 = 1022;
-const ACTION_SEND_PARATROOPER_PLANE_OFF_MAP: i64 = 1023;
-const ACTION_BOARD_TRANSPORT: i64 = 1018;
-const ACTION_EMERGENCY_TAKEOFF: i64 = 1016;
-const ACTION_REQUEST_LANDING: i64 = 1021;
-const ACTION_WAIT_FOR_LANDING_CLEARANCE: i64 = 1009;
-const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
-const GOAL_NONE: i64 = -1;
-const GOAL_ATTACK_GROUND: i64 = 3;
-const GOAL_LOCATION: i64 = 1;
-const GOAL_LOAD_TRANSPORT: i64 = 7;
-const GOAL_PATROL: i64 = 9;
-const GOAL_EXPLORE: i64 = 10;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-const MOVEMENT_AIR: i64 = 1;
+const ACTION_CONVERT_ENEMY_UNIT: u32 = 2004;
+const ACTION_FACE_ENEMY_UNIT: u32 = 2012;
+const ACTION_CHECK_RANGE: u32 = 2013;
+const ACTION_CAST_CALAMITY: u32 = 2017;
+const ACTION_RUN_FROM_ATTACKER: u32 = 2019;
+const ACTION_RETALIATE_AGAINST_ATTACKER: u32 = 2020;
+const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
+const ACTION_ANIMAL_RETALIATION: u32 = 2022;
+const ACTION_ANIMAL_PARENTAL_VENGANCE: u32 = 2023;
+const ACTION_SHOULD_I_FOLLOW_ENEMY_UNIT: u32 = 2024;
+const ACTION_RETURN_TO_INITIAL_CONTACT_LOCATION: u32 = 2026;
+const ACTION_FACE_LOCATION: u32 = 2027;
+const ACTION_PREPARE_TO_CAST_CALAMITY: u32 = 2028;
+const ACTION_POST_CALAMITY_FLEE: u32 = 2029;
+const ACTION_CALAMITY_PRE_CAST: u32 = 2030;
+const ACTION_CHANGE_TARGET_FOR_SPECIAL_ENEMY: u32 = 2031;
+const ACTION_SPECIAL_LOCATION: u32 = 2032;
+const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
+const ACTION_ATTACK_LOCATION: u32 = 2002;
+const ACTION_INSUFFICIENT_RESOURCES: u32 = 4030;
+const ACTION_CHANGE_TARGET_FOR_SPECIAL_REPAIR: u32 = 4031;
+const ACTION_IDLE: u32 = 5000;
+const ACTION_REACQUIRE_GOAL: u32 = 5001;
+const ACTION_REACQUIRE_ENEMY_UNIT: u32 = 5002;
+const ACTION_DYING: u32 = 6000;
+const ACTION_RESOURCES_ROTTING: u32 = 6001;
+const ACTION_UNIT_ROTTING: u32 = 6002;
+const ACTION_DEAD: u32 = 6003;
+const ACTION_RESOURCES_DEPLETING: u32 = 6004;
+const ACTION_KILL: u32 = 6005;
+const ACTION_KILL_SILENTLY: u32 = 6008;
+const ACTION_FADING_OUT_IN_SPACE: u32 = 6009;
+const ACTION_PREPARE_TO_MOVE: u32 = 8000;
+const ACTION_FLEE_DANGER: u32 = 8019;
+const ACTION_GET_NEXT_PATROL_POINT: u32 = 8020;
+const ACTION_GET_NEXT_AUTO_WAYPOINT: u32 = 8021;
+const ACTION_MOVE_TO_VALID_MAP_LOCATION: u32 = 8022;
+const ACTION_GET_NEXT_MOVE_WAYPOINT: u32 = 9000;
+const ACTION_REPATH_AROUND_OBSTACLE: u32 = 9002;
+const ACTION_TURN_TO_UNIT_FACING: u32 = 9006;
+const ACTION_ADVANCE: u32 = 10003;
+const ACTION_FIND_SAFE_LOCATION: u32 = 11001;
+const ACTION_FIND_UNEXPLORED_AREA: u32 = 11002;
+const ACTION_LOAD_INTO_CONTAINER: u32 = 12000;
+const ACTION_UNLOAD_TRANSPORT: u32 = 12001;
+const ACTION_MOVE_TO_RENDEZVOUS: u32 = 12002;
+const ACTION_PICKED_UP_LOADABLE_UNITS: u32 = 12003;
+const ACTION_GET_CONTAINER_PROGRESS: u32 = 12004;
+const ACTION_GET_NEXT_TRANSPORT_WAYPOINT: u32 = 12005;
+const ACTION_BUMP_EXTRA_LOADABLE_UNITS: u32 = 12006;
+const ACTION_GARRISON_UPGRADE: u32 = 12007;
+const ACTION_WAIT_FOR_GARRISON_COST: u32 = 12008;
+const ACTION_WAIT_FOR_PASSENGERS: u32 = 12010;
+const ACTION_WAIT_FOR_TRANSPORT: u32 = 12011;
+const ACTION_CANNOT_REACH_CONTAINER: u32 = 12012;
+const ACTION_LOOK_FOR_HEALEE: u32 = 16000;
+const ACTION_HEAL_UNIT: u32 = 16001;
+const ACTION_TURN_TO_FACE_HEALEE: u32 = 16002;
+const ACTION_REPAIR_BUILDING: u32 = 4002;
+const ACTION_GATHER_RESOURCE: u32 = 4004;
+const ACTION_ADD_RESOURCE_TO_STORAGE: u32 = 4005;
+const ACTION_FIND_NEW_RESOURCE: u32 = 4006;
+const ACTION_WAIT_FOR_BUILD_SITE_TO_CLEAR: u32 = 4012;
+const ACTION_CONVERT_TO_LOCATION_GOAL: u32 = 4019;
+const ACTION_MOVE_TO_WAITING_AREA: u32 = 4023;
+const ACTION_NOTIFY_WAITING_CITIZEN: u32 = 4024;
+const ACTION_CHECK_FOR_OPEN_POSITION: u32 = 4025;
+const ACTION_WAIT_FOR_OPEN_POSITION: u32 = 4026;
+const ACTION_FIND_FARM: u32 = 4029;
+const ACTION_MOVE_TO_RESOURCE: u32 = 8008;
+const ACTION_MOVE_TO_STORAGE: u32 = 8009;
+const ACTION_MOVE_TO_REPAIR_SITE: u32 = 8017;
+const ACTION_FIND_NEW_STORAGE: u32 = 4007;
+const ACTION_FIND_STORAGE: u32 = 4021;
+const ACTION_TASK_SMART_CITIZEN: u32 = 4028;
+const ACTION_SEARCH_FOR_SECONDARY_TARGET: u32 = 1017;
+const ACTION_TRACK_ENEMY_UNIT: u32 = 2011;
+const ACTION_AIRPORT_OPEN: u32 = 13000;
+const ACTION_WAIT_FOR_TAKEOFF_CLEARANCE: u32 = 13001;
+const ACTION_LAUNCH_NEXT_AIRPLANE: u32 = 13002;
+const ACTION_OPEN: u32 = 15000;
+const ACTION_CLOSED: u32 = 15001;
+const ACTION_OPENING: u32 = 15002;
+const ACTION_CLOSING: u32 = 15003;
+const ACTION_TAXI: u32 = 1002;
+const ACTION_CLIMB: u32 = 1004;
+const ACTION_FLY: u32 = 1006;
+const ACTION_DESCEND: u32 = 1012;
+const ACTION_BRAKE: u32 = 1014;
+const ACTION_CIRCLE: u32 = 1008;
+const ACTION_CONTINUE_TO_TAXI: u32 = 1003;
+const ACTION_CONTINUE_TO_CLIMB: u32 = 1005;
+const ACTION_CONTINUE_TO_FLY: u32 = 1007;
+const ACTION_CONTINUE_TO_DESCEND: u32 = 1013;
+const ACTION_CONTINUE_TO_BRAKE: u32 = 1015;
+const ACTION_CONTINUE_TO_WAIT_FOR_LANDING_CLEARANCE: u32 = 1020;
+const ACTION_LAND: u32 = 1011;
+const ACTION_RECALCULATE_LANDING: u32 = 1019;
+const ACTION_TAKEOFF: u32 = 1000;
+const ACTION_HOLDING_PATTERN: u32 = 1010;
+const ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER: u32 = 1022;
+const ACTION_SEND_PARATROOPER_PLANE_OFF_MAP: u32 = 1023;
+const ACTION_BOARD_TRANSPORT: u32 = 1018;
+const ACTION_EMERGENCY_TAKEOFF: u32 = 1016;
+const ACTION_REQUEST_LANDING: u32 = 1021;
+const ACTION_WAIT_FOR_LANDING_CLEARANCE: u32 = 1009;
+const ACTION_INITIAL_ATTACK_STATE: u32 = 2016;
+const GOAL_NONE: i32 = -1;
+const GOAL_ATTACK_GROUND: i32 = 3;
+const GOAL_LOCATION: i32 = 1;
+const GOAL_LOAD_TRANSPORT: i32 = 7;
+const GOAL_PATROL: i32 = 9;
+const GOAL_EXPLORE: i32 = 10;
+const CATEGORY_LAND_CITIZEN: u32 = 6;
+const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
+const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
+const MOVEMENT_AIR: u8 = 1;
 /// `kMovementSea | kMovementSpace` (`kMovementLand` is 2)
-const MOVEMENT_SEA_OR_SPACE: i64 = 4 | 8;
-const UNIT_TYPE_RADIO_MAN: i64 = 0x2ef;
-const UNIT_TYPE_SP15_SPACE_CARRIER: i64 = 0x2f3;
+const MOVEMENT_SEA_OR_SPACE: u8 = 4 | 8;
+const UNIT_TYPE_RADIO_MAN: u32 = 0x2ef;
+const UNIT_TYPE_SP15_SPACE_CARRIER: u32 = 0x2f3;
 
 struct ActionReads<'a> {
     host: ActionHost<'a>,
@@ -265,14 +265,14 @@ struct ActionReads<'a> {
 }
 
 impl ActionReads<'_> {
-    fn domains(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.domains(), |r| i64::from(r.domains))
+    fn domains(&mut self) -> u8 {
+        (self.record)().map_or_else(|| self.host.domains(), |r| r.domains)
     }
-    fn category(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.category(), |r| r.category)
+    fn category(&mut self) -> u32 {
+        (self.record)().map_or_else(|| self.host.category(), |r| r.category as u32)
     }
-    fn resource_amount(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.resource_amount(), |r| r.resource_amount)
+    fn resource_amount(&mut self) -> i32 {
+        (self.record)().map_or_else(|| self.host.resource_amount(), |r| r.resource_amount as i32)
     }
     fn container(&mut self) -> bool {
         (self.record)().map_or_else(|| self.host.container(), |r| r.container != 0)
@@ -280,8 +280,8 @@ impl ActionReads<'_> {
     fn herd(&mut self) -> bool {
         (self.record)().map_or_else(|| self.host.herd(), |r| r.herd != 0)
     }
-    fn unit_type(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.unit_type(), |r| r.unit_type)
+    fn unit_type(&mut self) -> u32 {
+        (self.record)().map_or_else(|| self.host.unit_type(), |r| r.unit_type as u32)
     }
     fn queued_goals(&mut self) -> bool {
         (self.record)()
@@ -293,25 +293,21 @@ impl ActionReads<'_> {
             .and_then(|r| crate::units::stats::stats_of(r.stats))
             .map_or_else(|| self.host.fire_over_walls(), |s| s.can_fire_over_walls != 0)
     }
-    fn gather_time_2(&mut self) -> i64 {
+    fn gather_time_2(&mut self) -> i32 {
         (self.record)()
             .and_then(|r| crate::units::stats::stats_of(r.stats))
-            .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2])
+            .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
     }
-    fn command(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.command(), |r| r.command)
+    fn command(&mut self) -> u32 {
+        (self.record)().map_or_else(|| self.host.command(), |r| r.command as u32)
     }
-    fn goal(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.goal_kind(), |r| i64::from(r.goal_kind))
+    fn goal(&mut self) -> i32 {
+        (self.record)().map_or_else(|| self.host.goal_kind(), |r| r.goal_kind)
     }
     /// a goal of a kind the unit returns to after the new one (patrol, location, explore): queued behind it (1)
-    fn queue_mode(&mut self) -> i64 {
+    fn queue_previous_goal(&mut self) -> bool {
         let goal = self.goal();
-        if goal == GOAL_PATROL || goal == GOAL_LOCATION || goal == GOAL_EXPLORE {
-            1
-        } else {
-            0
-        }
+        matches!(goal, GOAL_PATROL | GOAL_LOCATION | GOAL_EXPLORE)
     }
     /// a land citizen carrying resources of a class that carries none
     fn carrying(&mut self) -> bool {
@@ -351,17 +347,17 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_WAIT_FOR_RELOAD => {
             if (u.domains() & MOVEMENT_AIR) == 0
                 && u.category() != CATEGORY_PLANET_SPACESHIP
-                && u.host.animation() as u32 != u.host.attack_frame_set() as u32
+                && u.host.animation() != u.host.attack_frame_set()
             {
                 u.set_physics_action(3);
                 if u.host.animation() != 0 {
-                    u.animation(0, 1);
+                    u.animation(0, true);
                 }
             }
         }
         ACTION_RETURN_TO_INITIAL_CONTACT_LOCATION => {
-            let mode = u.queue_mode();
-            u.return_to_contact(mode);
+            let queue = u.queue_previous_goal();
+            u.return_to_contact(queue);
             u.set_target_search_timer(0);
         }
         ACTION_POST_CALAMITY_FLEE => {
@@ -371,7 +367,7 @@ fn base(u: &mut ActionReads<'_>) {
         ACTION_RESOURCES_ROTTING => {
             u.set_physics_action(6);
             if !u.host.is_wall() {
-                u.animation(5, 0);
+                u.animation(5, false);
             }
             u.set_rotting(0);
             u.clear_goals();
@@ -444,9 +440,9 @@ fn base(u: &mut ActionReads<'_>) {
             u.set_physics_action(0);
             u.clear_arrived();
             if u.carrying() || u.host.swimming() {
-                u.animation(2, 0);
+                u.animation(2, false);
             } else {
-                u.animation(0xd, 0);
+                u.animation(0xd, false);
             }
         }
         ACTION_TURN_TO_UNIT_FACING => {
@@ -454,9 +450,9 @@ fn base(u: &mut ActionReads<'_>) {
                 u.set_physics_action(5);
                 // (the original's two tests in order: a loaded citizen not walking loaded, a swimmer)
                 if (u.carrying() && u.host.animation() != 2) || u.host.swimming() {
-                    u.animation(2, 0);
+                    u.animation(2, false);
                 } else if u.host.animation() != 0xd {
-                    u.animation(0xd, 0);
+                    u.animation(0xd, false);
                 }
             }
         }
@@ -468,9 +464,9 @@ fn base(u: &mut ActionReads<'_>) {
         }
         ACTION_LOOK_FOR_HEALEE => {
             // the goal as it was before the search
-            let mode = u.queue_mode();
+            let queue = u.queue_previous_goal();
             if let Some(healee) = u.find_healee() {
-                u.set_heal_goal(healee, mode);
+                u.set_heal_goal(healee, queue);
             }
             u.reset_heal_search();
         }
@@ -518,15 +514,15 @@ fn base(u: &mut ActionReads<'_>) {
 fn idle(u: &mut ActionReads<'_>) {
     u.set_physics_action(3);
     u.set_next_trigger_time(-1);
-    let state = u.host.animation() as u32;
+    let state = u.host.animation();
     if u.host.swimming() {
-        u.animation(2, 0);
+        u.animation(2, false);
     } else if (!u.host.land_building() || u.host.class_armed()) && state != 7 && (u.fire_over_walls() || state != 8) {
         let draw = u.host.random();
         if draw < 0.5 || u.fire_over_walls() {
-            u.animation(7, 0);
+            u.animation(7, false);
         } else {
-            u.animation(8, 0);
+            u.animation(8, false);
         }
         u.pause_animation();
         u.random_animation_time();
@@ -554,7 +550,7 @@ fn land(u: &mut ActionReads<'_>) {
         ACTION_SPECIAL_LOCATION => {
             if u.unit_type() == UNIT_TYPE_RADIO_MAN {
                 u.set_physics_action(1);
-                u.animation(0xb, 0);
+                u.animation(0xb, false);
                 u.call_paratroop_plane();
             }
         }
@@ -581,7 +577,7 @@ fn ship(u: &mut ActionReads<'_>) {
     }
     u.set_physics_action(2);
     u.stop();
-    u.animation(4, 0);
+    u.animation(4, false);
     u.drop_path();
 }
 
@@ -591,7 +587,7 @@ fn spaceship(u: &mut ActionReads<'_>) {
     match u.command() {
         ACTION_IDLE => {
             base(u);
-            u.animation(0xd, 0);
+            u.animation(0xd, false);
         }
         ACTION_DYING => {
             if u.host.death_sound() {
@@ -601,7 +597,7 @@ fn spaceship(u: &mut ActionReads<'_>) {
                 u.death_effect();
             }
             u.set_physics_action(2);
-            u.animation(0xd, 0);
+            u.animation(0xd, false);
             u.drop_path();
         }
         _ => base(u),
@@ -619,10 +615,10 @@ fn basic_priest(u: &mut ActionReads<'_>) {
         ACTION_CONVERT_ENEMY_UNIT => {
             u.set_physics_action(1);
             u.set_target_search_timer(0);
-            u.animation(9, 0);
+            u.animation(9, false);
             if u.host.conversion_start() == 0 {
                 let now = u.host.game_time();
-                if now as u32 != 0 {
+                if now != 0 {
                     u.set_conversion_start(now);
                 }
                 u.set_work_timer(0);
@@ -639,7 +635,7 @@ fn basic_priest(u: &mut ActionReads<'_>) {
 /// the helpers of the fourteenth round's overrides
 impl ActionReads<'_> {
     /// `SetCurrentPhysicsAction(a)`, `SetCurrentPhysicsOrder(5)`, `SetHasArrived(false)`, `SetF220(0.0f)`
-    fn moving(&mut self, action: i64) {
+    fn moving(&mut self, action: u32) {
         self.set_physics_action(action);
         self.set_physics_order(5);
         self.arrived_cleared();
@@ -827,16 +823,24 @@ fn mining_building(u: &mut ActionReads<'_>) {
     }
 }
 
-/// The helicopters' (`variant`: 0 `EEUCHelicopter`, 1 `EEUCHelicopterTransport`, 2 `EEUCHelicopterPriest`): idling
+/// Discriminants are part of the HelicopterPath trace.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Helicopter {
+    Basic = 0,
+    Transport = 1,
+    Priest = 2,
+}
+
+/// Helicopters idle
 /// as any unit, dying with the sound and falling, preparing to move a path to the goal, each then flying; the rest
 /// the common (the priest's: the priest's) handling.
-fn helicopter(u: &mut ActionReads<'_>, variant: i64) {
+fn helicopter(u: &mut ActionReads<'_>, variant: Helicopter) {
     match u.command() {
         ACTION_IDLE => base(u),
         ACTION_DYING => {
             u.death_sound();
             u.set_physics_action(2);
-            u.animation(0xd, 0);
+            u.animation(0xd, false);
             u.drop_path();
             return;
         }
@@ -846,7 +850,7 @@ fn helicopter(u: &mut ActionReads<'_>, variant: i64) {
             u.helicopter_path(variant);
         }
         _ => {
-            if variant == 2 {
+            if variant == Helicopter::Priest {
                 basic_priest(u);
             } else {
                 base(u);
@@ -854,7 +858,7 @@ fn helicopter(u: &mut ActionReads<'_>, variant: i64) {
             return;
         }
     }
-    u.animation(0xd, 0);
+    u.animation(0xd, false);
 }
 
 /// `EEUCAirAnimal::ActionChanged`: flying, circling (a goal other than exploring dropped, a random side, the height
@@ -896,7 +900,7 @@ fn air_animal(u: &mut ActionReads<'_>) {
         ACTION_DYING => {
             u.death_sound();
             u.set_physics_action(2);
-            u.animation(4, 0);
+            u.animation(4, false);
             u.drop_path();
             u.death_roll(false);
             return;
@@ -912,7 +916,7 @@ fn air_animal(u: &mut ActionReads<'_>) {
             return;
         }
     }
-    u.animation(0xd, 0);
+    u.animation(0xd, false);
     u.height_at_next_waypoint();
 }
 
@@ -966,7 +970,7 @@ fn landable(u: &mut ActionReads<'_>) {
             u.approach_landing(command == ACTION_LAND);
             u.set_physics_action(0);
             u.set_physics_order(5);
-            u.animation(0xd, 0);
+            u.animation(0xd, false);
             u.height_at_next_waypoint();
         }
         ACTION_SEARCH_FOR_SECONDARY_TARGET => {
@@ -998,7 +1002,7 @@ fn landable(u: &mut ActionReads<'_>) {
         ACTION_ATTACK_ENEMY_UNIT | ACTION_FACE_ENEMY_UNIT => {
             // (the attack falls through to facing)
             if command == ACTION_ATTACK_ENEMY_UNIT && u.host.bomber() {
-                u.set_commandable(0);
+                u.set_commandable(false);
                 let goal = u.goal();
                 if goal != GOAL_NONE && goal != GOAL_ATTACK_GROUND {
                     u.bomber_ground_goal();
@@ -1008,7 +1012,7 @@ fn landable(u: &mut ActionReads<'_>) {
             base(u);
         }
         ACTION_RUN_FROM_ATTACKER => {
-            if u.host.bomber() && !u.host.commandable() && u.host.flight_time() as u32 != 0 {
+            if u.host.bomber() && !u.host.commandable() && u.host.flight_time() != 0 {
                 u.make_commandable();
             }
             base(u);
@@ -1030,13 +1034,13 @@ fn landable(u: &mut ActionReads<'_>) {
                 u.contact_here(true);
             }
             u.landable_path();
-            u.animation(0xd, 0);
+            u.animation(0xd, false);
             u.height_at_next_waypoint();
         }
         ACTION_DYING => {
             u.death_sound();
             u.set_physics_action(2);
-            u.animation(4, 0);
+            u.animation(4, false);
             u.drop_path();
             u.death_roll(true);
         }
@@ -1102,7 +1106,7 @@ fn planet_spaceship(u: &mut ActionReads<'_>) {
         ACTION_DYING => {
             u.death_sound();
             u.set_physics_action(2);
-            u.animation(4, 0);
+            u.animation(4, false);
             u.drop_path();
             if u.host.death_effect() {
                 u.death_effect();
@@ -1127,9 +1131,9 @@ impl ActionSequence {
             ActionSequence::BuildingPriest => building_priest(u),
             ActionSequence::Gate => gate(u),
             ActionSequence::MiningBuilding => mining_building(u),
-            ActionSequence::Helicopter => helicopter(u, 0),
-            ActionSequence::HelicopterTransport => helicopter(u, 1),
-            ActionSequence::HelicopterPriest => helicopter(u, 2),
+            ActionSequence::Helicopter => helicopter(u, Helicopter::Basic),
+            ActionSequence::HelicopterTransport => helicopter(u, Helicopter::Transport),
+            ActionSequence::HelicopterPriest => helicopter(u, Helicopter::Priest),
             ActionSequence::AirAnimal => air_animal(u),
             ActionSequence::Landable => landable(u),
             ActionSequence::Airplane => airplane(u),
@@ -1146,8 +1150,8 @@ mod tests {
     pub(in crate::units) struct Mock {
         pub(super) face_yaw: bool,
         pub(super) airport: u64,
-        pub(super) animation: i64,
-        pub(super) attack_frame_set: i64,
+        pub(super) animation: u32,
+        pub(super) attack_frame_set: u32,
         pub(super) swimming: bool,
         pub(super) land_building: bool,
         pub(super) class_armed: bool,
@@ -1155,9 +1159,9 @@ mod tests {
         pub(super) random: f32,
         pub(super) random_reads: usize,
         pub(super) is_wall: bool,
-        pub(super) rotting_time: i64,
+        pub(super) rotting_time: i32,
         pub(super) path_attempts_exceeded: bool,
-        pub(super) class_resource_amount: i64,
+        pub(super) class_resource_amount: i32,
         pub(super) no_heading: bool,
         pub(super) world_clearing: bool,
         pub(super) queued_goals: bool,
@@ -1165,38 +1169,38 @@ mod tests {
         pub(super) death_effect: bool,
         pub(super) death_sound: bool,
         pub(super) blood_stain: bool,
-        pub(super) domains: i64,
-        pub(super) category: i64,
+        pub(super) domains: u8,
+        pub(super) category: u32,
         pub(super) container: bool,
-        pub(super) resource_amount: i64,
+        pub(super) resource_amount: i32,
         pub(super) is_human: bool,
         pub(super) build_queue_empty: bool,
         pub(super) aircraft_carrier: bool,
-        pub(super) exiting_unit: i64,
-        pub(super) air_traffic_type: i64,
-        pub(super) waypoints: i64,
+        pub(super) exiting_unit: i32,
+        pub(super) air_traffic_type: i32,
+        pub(super) waypoints: usize,
         pub(super) home_base: bool,
         pub(super) clearance_granted: bool,
         pub(super) bomber: bool,
         pub(super) commandable: bool,
-        pub(super) command: i64,
-        pub(super) goal_kind: i64,
-        pub(super) unit_type: i64,
+        pub(super) command: u32,
+        pub(super) goal_kind: i32,
+        pub(super) unit_type: u32,
         pub(super) herd: bool,
-        pub(super) game_time: i64,
-        pub(super) gather_time_2: i64,
+        pub(super) game_time: i32,
+        pub(super) gather_time_2: i32,
         pub(super) gather_time_2_reads: usize,
-        pub(super) conversion_start: i64,
-        pub(super) flight_time: i64,
+        pub(super) conversion_start: u32,
+        pub(super) flight_time: i32,
         pub(super) has_next_part: bool,
         pub(super) healee: Option<u64>,
         pub(super) log: Vec<(ActionNote, i64, i64)>,
     }
     impl Mock {
-        pub(super) fn animation(&mut self) -> i64 {
+        pub(super) fn animation(&mut self) -> u32 {
             self.animation
         }
-        pub(super) fn attack_frame_set(&mut self) -> i64 {
+        pub(super) fn attack_frame_set(&mut self) -> u32 {
             self.attack_frame_set
         }
         pub(super) fn swimming(&mut self) -> bool {
@@ -1218,13 +1222,13 @@ mod tests {
         pub(super) fn is_wall(&mut self) -> bool {
             self.is_wall
         }
-        pub(super) fn rotting_time(&mut self) -> i64 {
+        pub(super) fn rotting_time(&mut self) -> i32 {
             self.rotting_time
         }
         pub(super) fn path_attempts_exceeded(&mut self) -> bool {
             self.path_attempts_exceeded
         }
-        pub(super) fn class_resource_amount(&mut self) -> i64 {
+        pub(super) fn class_resource_amount(&mut self) -> i32 {
             self.class_resource_amount
         }
         pub(super) fn no_heading(&mut self) -> bool {
@@ -1246,16 +1250,16 @@ mod tests {
         pub(super) fn blood_stain(&mut self) -> bool {
             self.blood_stain
         }
-        pub(super) fn domains(&mut self) -> i64 {
+        pub(super) fn domains(&mut self) -> u8 {
             self.domains
         }
-        pub(super) fn category(&mut self) -> i64 {
+        pub(super) fn category(&mut self) -> u32 {
             self.category
         }
         pub(super) fn container(&mut self) -> bool {
             self.container
         }
-        pub(super) fn resource_amount(&mut self) -> i64 {
+        pub(super) fn resource_amount(&mut self) -> i32 {
             self.resource_amount
         }
         pub(super) fn is_human(&mut self) -> bool {
@@ -1267,13 +1271,13 @@ mod tests {
         pub(super) fn aircraft_carrier(&mut self) -> bool {
             self.aircraft_carrier
         }
-        pub(super) fn exiting_unit(&mut self) -> i64 {
+        pub(super) fn exiting_unit(&mut self) -> i32 {
             self.exiting_unit
         }
-        pub(super) fn air_traffic_type(&mut self) -> i64 {
+        pub(super) fn air_traffic_type(&mut self) -> i32 {
             self.air_traffic_type
         }
-        pub(super) fn waypoints(&mut self) -> i64 {
+        pub(super) fn waypoints(&mut self) -> usize {
             self.waypoints
         }
         pub(super) fn home_base(&mut self) -> bool {
@@ -1288,36 +1292,36 @@ mod tests {
         pub(super) fn commandable(&mut self) -> bool {
             self.commandable
         }
-        pub(super) fn command(&mut self) -> i64 {
+        pub(super) fn command(&mut self) -> u32 {
             self.command
         }
-        pub(super) fn goal_kind(&mut self) -> i64 {
+        pub(super) fn goal_kind(&mut self) -> i32 {
             self.goal_kind
         }
-        pub(super) fn unit_type(&mut self) -> i64 {
+        pub(super) fn unit_type(&mut self) -> u32 {
             self.unit_type
         }
         pub(super) fn herd(&mut self) -> bool {
             self.herd
         }
-        pub(super) fn game_time(&mut self) -> i64 {
+        pub(super) fn game_time(&mut self) -> i32 {
             self.game_time
         }
-        pub(super) fn gather_time_2(&mut self) -> i64 {
+        pub(super) fn gather_time_2(&mut self) -> i32 {
             self.gather_time_2_reads += 1;
             self.gather_time_2
         }
-        pub(super) fn conversion_start(&mut self) -> i64 {
+        pub(super) fn conversion_start(&mut self) -> u32 {
             self.conversion_start
         }
-        pub(super) fn flight_time(&mut self) -> i64 {
+        pub(super) fn flight_time(&mut self) -> i32 {
             self.flight_time
         }
         pub(super) fn has_next_part(&mut self) -> bool {
             self.has_next_part
         }
     }
-    fn unit(command: i64) -> Mock {
+    fn unit(command: u32) -> Mock {
         Mock { command, goal_kind: GOAL_NONE, ..Default::default() }
     }
     fn run(kind: ActionSequence, m: &mut Mock) -> Vec<(ActionNote, i64, i64)> {
@@ -1414,7 +1418,7 @@ mod tests {
                 (ActionNote::SetAnimation, 5, 0),
                 (ActionNote::SetRotting, 0, 0),
                 (ActionNote::ClearGoals, 0, 0),
-                (ActionNote::NextPartAction, ACTION_RESOURCES_ROTTING, 0),
+                (ActionNote::NextPartAction, i64::from(ACTION_RESOURCES_ROTTING), 0),
             ]
         );
         let mut m = unit(ACTION_RESOURCES_ROTTING);
@@ -1532,6 +1536,21 @@ mod tests {
     }
 
     #[test]
+    fn signed_times_survive_the_action_trace() {
+        let mut priest = unit(ACTION_CONVERT_ENEMY_UNIT);
+        priest.game_time = i32::MIN;
+        assert!(run(ActionSequence::BasicPriest, &mut priest).contains(&(
+            ActionNote::SetConversionStart,
+            -2_147_483_648,
+            0
+        )));
+
+        let mut mine = unit(ACTION_GATHER_RESOURCE);
+        mine.gather_time_2 = -1;
+        assert_eq!(run(ActionSequence::MiningBuilding, &mut mine), [(ActionNote::SetWorkTimer, -1, 0)]);
+    }
+
+    #[test]
     fn the_overrides() {
         // a radio man calls the plane, then the common handling
         let mut m = unit(ACTION_SPECIAL_LOCATION);
@@ -1599,8 +1618,12 @@ mod tests {
         stats.fields.mCanFireOverWalls = true;
         stats.fields.mGatherTimes[2] = 1234;
         let object = std::ptr::from_ref(&*stats) as u64;
-        let record =
-            EeUnitRecord { command: ACTION_GATHER_RESOURCE, goal_kind: -1, stats: object, ..Default::default() };
+        let record = EeUnitRecord {
+            command: i64::from(ACTION_GATHER_RESOURCE),
+            goal_kind: -1,
+            stats: object,
+            ..Default::default()
+        };
         // the mine's work timer: the record's gather time, not the host's (0)
         let mut m = unit(ACTION_GATHER_RESOURCE);
         ActionSequence::MiningBuilding.run(&mut m, &mut || Some(record));
@@ -1609,7 +1632,7 @@ mod tests {
         // idling with fire over walls (the record's): stance 7 whatever the draw
         let mut m = unit(ACTION_IDLE);
         m.random = 0.75;
-        let idle = EeUnitRecord { command: ACTION_IDLE, ..record };
+        let idle = EeUnitRecord { command: i64::from(ACTION_IDLE), ..record };
         ActionSequence::Base.run(&mut m, &mut || Some(idle));
         assert!(m.log.contains(&(ActionNote::SetAnimation, 7, 0)));
         drop(stats);
@@ -1625,9 +1648,9 @@ mod tests {
         let (id, object) = rec::with_units_mut(|units| units.insert(citizen, false));
         let record = EeUnitRecord {
             object,
-            command: ACTION_IDLE,
+            command: i64::from(ACTION_IDLE),
             goal_kind: -1,
-            category: CATEGORY_LAND_CITIZEN,
+            category: i64::from(CATEGORY_LAND_CITIZEN),
             container: 1,
             ..Default::default()
         };
@@ -1702,7 +1725,7 @@ mod tests {
             run(ActionSequence::Building, &mut m)[..3].to_vec(),
             vec![
                 (ActionNote::SetResourceAmount, 0, 0),
-                (ActionNote::NextPartAction, ACTION_DYING, 0),
+                (ActionNote::NextPartAction, i64::from(ACTION_DYING), 0),
                 (ActionNote::ReleaseHealEffect, 0, 0)
             ]
         );
@@ -1736,11 +1759,11 @@ mod tests {
         // the gate: moving pieces with the sound; other actions as a building
         assert_eq!(
             run(ActionSequence::Gate, &mut unit(ACTION_OPENING)),
-            vec![(ActionNote::GateSound, 0, 0), (ActionNote::GatePartsAction, ACTION_OPENING, 0)]
+            vec![(ActionNote::GateSound, 0, 0), (ActionNote::GatePartsAction, i64::from(ACTION_OPENING), 0)]
         );
         assert_eq!(
             run(ActionSequence::Gate, &mut unit(ACTION_CLOSED)),
-            vec![(ActionNote::GatePartsAction, ACTION_CLOSED, 0)]
+            vec![(ActionNote::GatePartsAction, i64::from(ACTION_CLOSED), 0)]
         );
         assert!(run(ActionSequence::Gate, &mut unit(ACTION_TRACK_ENEMY_UNIT)).is_empty());
         // the mine: gathering's work timer
@@ -1858,7 +1881,7 @@ mod tests {
             run(ActionSequence::Landable, &mut m)[2..].to_vec(),
             vec![
                 (ActionNote::SetHomeBaseFound, 0, 0),
-                (ActionNote::StartAction, ACTION_REQUEST_LANDING, 0),
+                (ActionNote::StartAction, i64::from(ACTION_REQUEST_LANDING), 0),
                 (ActionNote::ClassActionChanged, 0, 0)
             ]
         );

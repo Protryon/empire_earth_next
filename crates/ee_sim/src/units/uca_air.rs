@@ -228,9 +228,9 @@ pub(crate) fn takeoff<H: UcaRust + ?Sized>(h: &mut H, (class, unit): (u64, u64))
     }
 }
 #[cfg(not(test))]
-pub(crate) fn queue_landing<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) -> i64 {
+pub(crate) fn queue_landing<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) -> i32 {
     let control = h.traffic(unit);
-    i64::from(h.queue_landing(control, unit))
+    h.queue_landing(control, unit)
 }
 pub(crate) fn bomber_ground_goal<H: UcaRust + ?Sized>(h: &mut H, (_, unit): (u64, u64)) {
     let goal = h.goal(unit);

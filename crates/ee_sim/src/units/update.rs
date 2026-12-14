@@ -33,32 +33,32 @@ pub(super) enum UpdateSequence {
 }
 
 // the original's constants (ee/EEUnitAction.h, ee/EEUnitGoal.h, ee/EEUnitClassIDs.h, ee/EEUCGate.cpp, EEPlayer.h)
-const ACTION_CIRCLE: i64 = 1008;
-const ACTION_WAIT_FOR_LANDING_CLEARANCE: i64 = 1009;
-const ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER: i64 = 1022;
-const ACTION_ATTACK_ENEMY_UNIT: i64 = 2001;
-const ACTION_ATTACK_LOCATION: i64 = 2002;
-const ACTION_CONVERT_ENEMY_UNIT: i64 = 2004;
-const ACTION_FACE_ENEMY_UNIT: i64 = 2012;
-const ACTION_WAIT_FOR_RELOAD: i64 = 2021;
-const ACTION_FACE_LOCATION: i64 = 2027;
-const ACTION_GATHER_RESOURCE: i64 = 4004;
-const ACTION_IDLE: i64 = 5000;
-const ACTION_RESOURCES_ROTTING: i64 = 6001;
-const ACTION_UNIT_ROTTING: i64 = 6002;
-const ACTION_FADING_OUT_IN_SPACE: i64 = 6009;
-const ACTION_OPENING: i64 = 15002;
-const ACTION_CLOSING: i64 = 15003;
+const ACTION_CIRCLE: u32 = 1008;
+const ACTION_WAIT_FOR_LANDING_CLEARANCE: u32 = 1009;
+const ACTION_CIRCLE_AIRTRAFFIC_CONTROLLER: u32 = 1022;
+const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
+const ACTION_ATTACK_LOCATION: u32 = 2002;
+const ACTION_CONVERT_ENEMY_UNIT: u32 = 2004;
+const ACTION_FACE_ENEMY_UNIT: u32 = 2012;
+const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
+const ACTION_FACE_LOCATION: u32 = 2027;
+const ACTION_GATHER_RESOURCE: u32 = 4004;
+const ACTION_IDLE: u32 = 5000;
+const ACTION_RESOURCES_ROTTING: u32 = 6001;
+const ACTION_UNIT_ROTTING: u32 = 6002;
+const ACTION_FADING_OUT_IN_SPACE: u32 = 6009;
+const ACTION_OPENING: u32 = 15002;
+const ACTION_CLOSING: u32 = 15003;
 /// `kGoalHealUnit` (ee/EEUnitGoal.h; the twelfth round's 13 was wrong: a land medic never worked its heal goal)
-const GOAL_HEAL_UNIT: i64 = 15;
-const UNIT_TYPE_HOUSE: i64 = 0x25;
-const UNIT_TYPE_CAPITOL: i64 = 0x29;
-const UNIT_TYPE_RES_FISH: i64 = 0x13b;
-const UNIT_TYPE_CP_MISSILE_BASE: i64 = 0x2ed;
-const UNIT_TYPE_TELEPORTER: i64 = 0x313;
-const UNIT_TYPE_ROBOTIC_FARM: i64 = 0x33a;
-const FAMILY_WALLS: i64 = 0x2c;
-const RESOURCE_FOOD: i64 = 2;
+const GOAL_HEAL_UNIT: i32 = 15;
+const UNIT_TYPE_HOUSE: u32 = 0x25;
+const UNIT_TYPE_CAPITOL: u32 = 0x29;
+const UNIT_TYPE_RES_FISH: u32 = 0x13b;
+const UNIT_TYPE_CP_MISSILE_BASE: u32 = 0x2ed;
+const UNIT_TYPE_TELEPORTER: u32 = 0x313;
+const UNIT_TYPE_ROBOTIC_FARM: u32 = 0x33a;
+const FAMILY_WALLS: u32 = 0x2c;
+const RESOURCE_FOOD: i32 = 2;
 /// the flight state 5 (`mCurrentPhysicsOrder`), which the flight state machine enters and leaves at once
 const FLIGHT_STATE_5: u32 = 5;
 /// `kGateOpen`, `kGateClosed`, `kGateStep`
@@ -66,7 +66,7 @@ const GATE_OPEN: f32 = 1.0;
 const GATE_CLOSED: f32 = 0.0;
 const GATE_STEP: f32 = 0.2;
 /// `mTileX` of a unit off the map
-const OFF_MAP: i64 = -10000;
+const OFF_MAP: i32 = -10000;
 
 /// Typed unit work performed at each point of the sequence. The operation numbers in
 /// the live implementation are the USST trace format, never dispatch selectors.
@@ -76,33 +76,33 @@ pub(super) trait UpdateSteps {
     fn medic(&self) -> bool;
     fn regenerates(&self) -> bool;
     fn herd(&self) -> bool;
-    fn owner(&self) -> i64;
-    fn tile_x(&self) -> i64;
-    fn command(&self) -> i64;
-    fn goal_kind(&self) -> i64;
-    fn unit_type(&self) -> i64;
-    fn hit_points(&self) -> i64;
-    fn family(&self) -> i64;
+    fn owner(&self) -> u32;
+    fn tile_x(&self) -> i32;
+    fn command(&self) -> u32;
+    fn goal_kind(&self) -> i32;
+    fn unit_type(&self) -> u32;
+    fn hit_points(&self) -> i32;
+    fn family(&self) -> u32;
     fn built(&self) -> bool;
-    fn flight_time(&self) -> i64;
-    fn conversion_start(&self) -> i64;
+    fn flight_time(&self) -> i32;
+    fn conversion_start(&self) -> u32;
     fn cinematic(&self) -> bool;
-    fn tick_ms(&self) -> i64;
-    fn physics_order(&self) -> i64;
-    fn physics_action(&self) -> i64;
+    fn tick_ms(&self) -> i32;
+    fn physics_order(&self) -> u32;
+    fn physics_action(&self) -> u32;
     fn position_z(&self) -> f32;
     fn calamity_camouflage(&self) -> bool;
     fn class_unarmed(&self) -> bool;
     fn is_priest(&self) -> bool;
-    fn stats_power(&self) -> i64;
-    fn game_time(&self) -> i64;
-    fn graze_time(&self) -> i64;
-    fn gather_time_2(&self) -> i64;
-    fn gather_time_6(&self) -> i64;
+    fn stats_power(&self) -> i32;
+    fn game_time(&self) -> u32;
+    fn graze_time(&self) -> u32;
+    fn gather_time_2(&self) -> i32;
+    fn gather_time_6(&self) -> i32;
     fn work_time_factor(&self) -> f32;
-    fn work_timer(&self) -> i64;
+    fn work_timer(&self) -> i32;
     fn mine(&self) -> bool;
-    fn mine_resource_type(&self) -> i64;
+    fn mine_resource_type(&self) -> i32;
     fn first_part(&self) -> bool;
     fn has_next_part(&self) -> bool;
     fn open_fraction(&self) -> f32;
@@ -135,9 +135,9 @@ pub(super) trait UpdateSteps {
     fn update_citizen(&mut self);
     fn update_conversion(&mut self);
     fn camouflage_timer(&mut self);
-    fn animate(&mut self) -> i32;
+    fn animate(&mut self) -> u32;
     fn fanaticism_color(&mut self);
-    fn fire_on_attack_frame(&mut self, attack: i32, frame: u32);
+    fn fire_on_attack_frame(&mut self, steps: u32, frame: u32);
     fn regenerate(&mut self);
     fn animal(&mut self);
     fn update_building(&mut self);
@@ -172,47 +172,47 @@ impl<H: UpdateSteps> UpdateReads<'_, H> {
             .and_then(|r| crate::units::stats::stats_of(r.stats))
             .map_or_else(|| self.host.regenerates(), |s| s.regeneration > 0)
     }
-    fn owner(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.owner(), |r| i64::from(r.owner))
+    fn owner(&mut self) -> u32 {
+        (self.record)().map_or_else(|| self.host.owner(), |r| r.owner)
     }
-    fn tile_x(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.tile_x(), |r| r.tile_x)
+    fn tile_x(&mut self) -> i32 {
+        (self.record)().map_or_else(|| self.host.tile_x(), |r| r.tile_x as i32)
     }
-    fn command(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.command(), |r| r.command)
+    fn command(&mut self) -> u32 {
+        (self.record)().map_or_else(|| self.host.command(), |r| r.command as u32)
     }
-    fn goal_kind(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.goal_kind(), |r| i64::from(r.goal_kind))
+    fn goal_kind(&mut self) -> i32 {
+        (self.record)().map_or_else(|| self.host.goal_kind(), |r| r.goal_kind)
     }
-    fn unit_type(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.unit_type(), |r| r.unit_type)
+    fn unit_type(&mut self) -> u32 {
+        (self.record)().map_or_else(|| self.host.unit_type(), |r| r.unit_type as u32)
     }
-    fn hit_points(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.hit_points(), |r| r.hit_points)
+    fn hit_points(&mut self) -> i32 {
+        (self.record)().map_or_else(|| self.host.hit_points(), |r| r.hit_points as i32)
     }
-    fn family(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.family(), |r| r.family)
+    fn family(&mut self) -> u32 {
+        (self.record)().map_or_else(|| self.host.family(), |r| r.family as u32)
     }
     fn built(&mut self) -> bool {
         (self.record)().map_or_else(|| self.host.built(), |r| r.built != 0)
     }
-    fn flight_time(&mut self) -> i64 {
-        (self.record)().map_or_else(|| self.host.flight_time(), |r| r.flight_time)
+    fn flight_time(&mut self) -> i32 {
+        (self.record)().map_or_else(|| self.host.flight_time(), |r| r.flight_time as i32)
     }
-    fn stats_power(&mut self) -> i64 {
+    fn stats_power(&mut self) -> i32 {
         (self.record)()
             .and_then(|r| crate::units::stats::stats_of(r.stats))
-            .map_or_else(|| self.host.stats_power(), |s| s.power)
+            .map_or_else(|| self.host.stats_power(), |s| s.power as i32)
     }
-    fn gather_time_2(&mut self) -> i64 {
+    fn gather_time_2(&mut self) -> i32 {
         (self.record)()
             .and_then(|r| crate::units::stats::stats_of(r.stats))
-            .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2])
+            .map_or_else(|| self.host.gather_time_2(), |s| s.gather_times[2] as i32)
     }
-    fn gather_time_6(&mut self) -> i64 {
+    fn gather_time_6(&mut self) -> i32 {
         (self.record)()
             .and_then(|r| crate::units::stats::stats_of(r.stats))
-            .map_or_else(|| self.host.gather_time_6(), |s| s.gather_times[6])
+            .map_or_else(|| self.host.gather_time_6(), |s| s.gather_times[6] as i32)
     }
 
     // Only combine adjacent reads from a live record. A host fallback can reenter
@@ -226,14 +226,17 @@ impl<H: UpdateSteps> UpdateReads<'_, H> {
 
     fn active_flight_time(&mut self) -> Option<i32> {
         match (self.record)() {
-            Some(r) => (r.command != ACTION_IDLE).then_some(r.flight_time as i32),
-            None => (self.host.command() != ACTION_IDLE).then(|| self.flight_time() as i32),
+            Some(r) => (r.command as u32 != ACTION_IDLE).then_some(r.flight_time as i32),
+            None => (self.host.command() != ACTION_IDLE).then(|| self.flight_time()),
         }
     }
 
-    fn building_type_and_standing(&mut self) -> (i64, bool) {
+    fn building_type_and_standing(&mut self) -> (u32, bool) {
         match (self.record)() {
-            Some(r) => (r.unit_type, (r.family == FAMILY_WALLS || r.unit_type == UNIT_TYPE_HOUSE) && r.hit_points > 0),
+            Some(r) => (
+                r.unit_type as u32,
+                (r.family as u32 == FAMILY_WALLS || r.unit_type as u32 == UNIT_TYPE_HOUSE) && r.hit_points > 0,
+            ),
             None => {
                 let kind = self.host.unit_type();
                 let standing = (self.family() == FAMILY_WALLS || kind == UNIT_TYPE_HOUSE) && self.hit_points() > 0;
@@ -261,19 +264,19 @@ impl<H: UpdateSteps> UpdateReads<'_, H> {
         self.host.camouflage_timer();
     }
     /// the animation (its result) and the sound
-    fn animate(&mut self) -> i32 {
-        let attack = self.host.animate();
+    fn animate(&mut self) -> u32 {
+        let steps = self.host.animate();
         self.host.refresh_sound();
-        attack
+        steps
     }
     /// the command's attack frame (`face`: the face-location command fires too) or rotting countdown
-    fn attack_or_rot(&mut self, attack: i32, frame: u32, face: bool) {
+    fn attack_or_rot(&mut self, steps: u32, frame: u32, face: bool) {
         match self.command() {
             ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-                self.host.fire_on_attack_frame(attack, frame);
+                self.host.fire_on_attack_frame(steps, frame);
             }
             ACTION_FACE_LOCATION if face => {
-                self.host.fire_on_attack_frame(attack, frame);
+                self.host.fire_on_attack_frame(steps, frame);
             }
             ACTION_UNIT_ROTTING => {
                 self.host.rotting();
@@ -325,7 +328,7 @@ fn flight_state(u: &mut UpdateReads<'_, impl UpdateSteps>, time: i32, left: i32,
     {
         return;
     }
-    let state = u.host.physics_order() as u32;
+    let state = u.host.physics_order();
     let next = u.host.next_flight_state();
     if state == FLIGHT_STATE_5 {
         if next != FLIGHT_STATE_5 {
@@ -355,10 +358,10 @@ fn land(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.wheels();
     u.host.effects();
     u.timers();
-    let attack = u.animate();
+    let steps = u.animate();
     u.host.regenerate_power();
     u.host.fanaticism_color();
-    u.attack_or_rot(attack, frame, true);
+    u.attack_or_rot(steps, frame, true);
     u.medic();
     u.regenerate();
     u.host.done();
@@ -376,8 +379,8 @@ fn naval(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.orbitals();
     u.host.effects();
     u.timers();
-    let attack = u.animate();
-    u.attack_or_rot(attack, frame, false);
+    let steps = u.animate();
+    u.attack_or_rot(steps, frame, false);
     u.host.done();
 }
 
@@ -388,8 +391,8 @@ fn land_citizen(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.step(false);
     u.host.effects();
     u.timers();
-    let attack = u.animate();
-    u.attack_or_rot(attack, frame, false);
+    let steps = u.animate();
+    u.attack_or_rot(steps, frame, false);
     u.host.continue_production();
     u.host.update_citizen();
 }
@@ -418,14 +421,14 @@ fn basic_priest(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     }
     u.host.effects();
     u.timers();
-    let attack = u.animate();
+    let steps = u.animate();
     u.medic();
     u.regenerate();
     u.host.done();
     u.host.regenerate_power();
     match u.command() {
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-            u.host.fire_on_attack_frame(attack, frame);
+            u.host.fire_on_attack_frame(steps, frame);
         }
         ACTION_CONVERT_ENEMY_UNIT => {
             u.host.update_conversion();
@@ -451,9 +454,9 @@ fn spaceship(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.step(true);
     u.host.orbitals();
     u.timers();
-    let attack = u.animate();
+    let steps = u.animate();
     u.host.regenerate_power();
-    u.attack_or_rot(attack, frame, false);
+    u.attack_or_rot(steps, frame, false);
     u.regenerate();
     u.host.done();
 }
@@ -465,8 +468,8 @@ fn submerged_naval(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.step(false);
     u.host.effects();
     u.timers();
-    let attack = u.animate();
-    u.attack_or_rot(attack, frame, false);
+    let steps = u.animate();
+    u.attack_or_rot(steps, frame, false);
     u.host.done();
 }
 
@@ -477,8 +480,8 @@ fn helicopter(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.step(false);
     u.host.orbitals();
     u.timers();
-    let attack = u.animate();
-    u.attack_or_rot(attack, frame, false);
+    let steps = u.animate();
+    u.attack_or_rot(steps, frame, false);
     u.regenerate();
     u.host.done();
 }
@@ -500,7 +503,7 @@ fn transport(u: &mut UpdateReads<'_, impl UpdateSteps>) {
 /// the attack frame, the rotting or the fade out below the ground in space; the class's last call.
 fn landable(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     if let Some(time) = u.active_flight_time() {
-        let left = flight_left(time, u.host.tick_ms() as i32);
+        let left = flight_left(time, u.host.tick_ms());
         if !u.host.cinematic() && u.owner() != 0 {
             u.host.set_flight_time(left);
         }
@@ -511,10 +514,10 @@ fn landable(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
     u.host.orbitals();
     u.host.effects();
     u.timers();
-    let attack = u.animate();
+    let steps = u.animate();
     match u.command() {
         ACTION_ATTACK_ENEMY_UNIT | ACTION_ATTACK_LOCATION | ACTION_WAIT_FOR_RELOAD => {
-            u.host.fire_on_attack_frame(attack, frame);
+            u.host.fire_on_attack_frame(steps, frame);
         }
         ACTION_UNIT_ROTTING => {
             u.host.rotting();
@@ -535,7 +538,7 @@ fn landable(u: &mut UpdateReads<'_, impl UpdateSteps>, frame: u32) {
 /// unless idle; the step, the animation, sound; the resources' or the unit's rotting.
 fn air_animal(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     if let Some(time) = u.active_flight_time() {
-        let left = flight_left(time, u.host.tick_ms() as i32);
+        let left = flight_left(time, u.host.tick_ms());
         if !u.host.cinematic() {
             u.host.set_flight_time(left);
         }
@@ -578,18 +581,15 @@ fn building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     } else {
         u.host.update_armed();
     }
-    if u.unit_type() != UNIT_TYPE_ROBOTIC_FARM
-        || (u.host.game_time() as u32) < (u.host.graze_time() as u32)
-        || !u.built()
-    {
+    if u.unit_type() != UNIT_TYPE_ROBOTIC_FARM || u.host.game_time() < u.host.graze_time() || !u.built() {
         return;
     }
-    u.host.add_resource(RESOURCE_FOOD as i32, 1);
+    u.host.add_resource(RESOURCE_FOOD, 1);
     u.host.saved_groups_reset();
-    let time = u.host.game_time() as i32;
-    let delay = u.gather_time_6() as i32;
+    let time = u.host.game_time();
+    let delay = u.gather_time_6();
     let scale = u.host.work_time_factor();
-    let graze = time.wrapping_add(lrintf(scale * delay as f32)) as u32;
+    let graze = time.wrapping_add_signed(lrintf(scale * delay as f32));
     u.host.set_graze_time(graze);
 }
 
@@ -623,14 +623,14 @@ fn mining_building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     if u.command() != ACTION_GATHER_RESOURCE {
         return;
     }
-    let time = u.host.work_timer() as i32;
+    let time = u.host.work_timer();
     let mine = u.host.mine();
-    let mut elapsed = u.host.tick_ms() as u32;
+    let mut elapsed = u.host.tick_ms();
     if time > 0 {
         if elapsed == 0 {
             elapsed = 1;
         }
-        let mut remaining = time.wrapping_sub(elapsed as i32);
+        let mut remaining = time.wrapping_sub(elapsed);
         if remaining < 0 {
             remaining = 0;
         }
@@ -641,9 +641,9 @@ fn mining_building(u: &mut UpdateReads<'_, impl UpdateSteps>) {
     }
     u.host.deplete_mine();
     let resource = u.host.mine_resource_type();
-    u.host.add_resource(resource as i32, 1);
+    u.host.add_resource(resource, 1);
     let gather = u.gather_time_2();
-    u.host.set_work_timer(gather as i32);
+    u.host.set_work_timer(gather);
 }
 
 /// `EEUCNavalBuilding::Update` (0x61845a) and `EEUCSpaceBuilding::Update` (0x61a1cb, `space`: with the
@@ -722,41 +722,41 @@ mod tests {
         medic: bool,
         regenerates: bool,
         herd: bool,
-        owner: i64,
-        tile_x: i64,
-        command: i64,
-        goal_kind: i64,
-        unit_type: i64,
-        hit_points: i64,
-        family: i64,
+        owner: u32,
+        tile_x: i32,
+        command: u32,
+        goal_kind: i32,
+        unit_type: u32,
+        hit_points: i32,
+        family: u32,
         built: bool,
-        flight_time: i64,
-        conversion_start: i64,
+        flight_time: i32,
+        conversion_start: u32,
         cinematic: bool,
-        tick_ms: i64,
-        physics_order: i64,
-        physics_action: i64,
+        tick_ms: i32,
+        physics_order: u32,
+        physics_action: u32,
         position_z: f32,
         calamity_camouflage: bool,
         class_unarmed: bool,
         is_priest: bool,
-        stats_power: i64,
-        game_time: i64,
-        graze_time: i64,
-        gather_time_2: i64,
-        gather_time_6: i64,
+        stats_power: i32,
+        game_time: u32,
+        graze_time: u32,
+        gather_time_2: i32,
+        gather_time_6: i32,
         work_time_factor: f32,
-        work_timer: i64,
+        work_timer: i32,
         mine: bool,
-        mine_resource_type: i64,
+        mine_resource_type: i32,
         first_part: bool,
         has_next_part: bool,
         open_fraction: f32,
 
         log: Vec<(i32, i64, i64)>,
         /// a command the animation switches to (the record's, read after it)
-        after_animate: Option<i64>,
-        next_state: i64,
+        after_animate: Option<u32>,
+        next_state: u32,
     }
 
     const TRACE_LAST_HIT_POINTS: i32 = 20;
@@ -817,46 +817,46 @@ mod tests {
         fn herd(&self) -> bool {
             self.herd
         }
-        fn owner(&self) -> i64 {
+        fn owner(&self) -> u32 {
             self.owner
         }
-        fn tile_x(&self) -> i64 {
+        fn tile_x(&self) -> i32 {
             self.tile_x
         }
-        fn command(&self) -> i64 {
+        fn command(&self) -> u32 {
             self.command
         }
-        fn goal_kind(&self) -> i64 {
+        fn goal_kind(&self) -> i32 {
             self.goal_kind
         }
-        fn unit_type(&self) -> i64 {
+        fn unit_type(&self) -> u32 {
             self.unit_type
         }
-        fn hit_points(&self) -> i64 {
+        fn hit_points(&self) -> i32 {
             self.hit_points
         }
-        fn family(&self) -> i64 {
+        fn family(&self) -> u32 {
             self.family
         }
         fn built(&self) -> bool {
             self.built
         }
-        fn flight_time(&self) -> i64 {
+        fn flight_time(&self) -> i32 {
             self.flight_time
         }
-        fn conversion_start(&self) -> i64 {
+        fn conversion_start(&self) -> u32 {
             self.conversion_start
         }
         fn cinematic(&self) -> bool {
             self.cinematic
         }
-        fn tick_ms(&self) -> i64 {
+        fn tick_ms(&self) -> i32 {
             self.tick_ms
         }
-        fn physics_order(&self) -> i64 {
+        fn physics_order(&self) -> u32 {
             self.physics_order
         }
-        fn physics_action(&self) -> i64 {
+        fn physics_action(&self) -> u32 {
             self.physics_action
         }
         fn position_z(&self) -> f32 {
@@ -871,31 +871,31 @@ mod tests {
         fn is_priest(&self) -> bool {
             self.is_priest
         }
-        fn stats_power(&self) -> i64 {
+        fn stats_power(&self) -> i32 {
             self.stats_power
         }
-        fn game_time(&self) -> i64 {
+        fn game_time(&self) -> u32 {
             self.game_time
         }
-        fn graze_time(&self) -> i64 {
+        fn graze_time(&self) -> u32 {
             self.graze_time
         }
-        fn gather_time_2(&self) -> i64 {
+        fn gather_time_2(&self) -> i32 {
             self.gather_time_2
         }
-        fn gather_time_6(&self) -> i64 {
+        fn gather_time_6(&self) -> i32 {
             self.gather_time_6
         }
         fn work_time_factor(&self) -> f32 {
             self.work_time_factor
         }
-        fn work_timer(&self) -> i64 {
+        fn work_timer(&self) -> i32 {
             self.work_timer
         }
         fn mine(&self) -> bool {
             self.mine
         }
-        fn mine_resource_type(&self) -> i64 {
+        fn mine_resource_type(&self) -> i32 {
             self.mine_resource_type
         }
         fn first_part(&self) -> bool {
@@ -1018,7 +1018,7 @@ mod tests {
         fn camouflage_timer(&mut self) {
             self.log.push((TRACE_CAMOUFLAGE_TIMER, 0, 0));
         }
-        fn animate(&mut self) -> i32 {
+        fn animate(&mut self) -> u32 {
             self.log.push((TRACE_ANIMATE, 0, 0));
             if let Some(c) = self.after_animate {
                 self.command = c;
@@ -1028,8 +1028,8 @@ mod tests {
         fn fanaticism_color(&mut self) {
             self.log.push((TRACE_FANATICISM_COLOR, 0, 0));
         }
-        fn fire_on_attack_frame(&mut self, attack: i32, frame: u32) {
-            self.log.push((TRACE_FIRE_ON_ATTACK_FRAME, i64::from(attack), i64::from(frame)));
+        fn fire_on_attack_frame(&mut self, steps: u32, frame: u32) {
+            self.log.push((TRACE_FIRE_ON_ATTACK_FRAME, i64::from(steps as i32), i64::from(frame)));
         }
         fn regenerate(&mut self) {
             self.log.push((TRACE_REGENERATE, 0, 0));
@@ -1045,7 +1045,7 @@ mod tests {
         }
         fn next_flight_state(&mut self) -> u32 {
             self.log.push((TRACE_NEXT_FLIGHT_STATE, 0, 0));
-            self.next_state as u32
+            self.next_state
         }
         fn update_armed(&mut self) {
             self.log.push((TRACE_UPDATE_ARMED, 0, 0));
@@ -1168,7 +1168,7 @@ mod tests {
         assert_eq!(ops(&m), vec![TRACE_ANIMAL]);
         // a wall's family and hit points from the record
         let mut m = soldier();
-        let rec = EeUnitRecord { family: FAMILY_WALLS, hit_points: 5, ..Default::default() };
+        let rec = EeUnitRecord { family: i64::from(FAMILY_WALLS), hit_points: 5, ..Default::default() };
         UpdateSequence::Building.run(9, &mut m, &mut || Some(rec));
         assert!(m.log.is_empty());
     }
@@ -1251,7 +1251,7 @@ mod tests {
         assert_eq!(flight_left(10, 30), 0);
         assert_eq!(flight_left(i32::MIN, 1), i32::MAX);
         // a flying plane: the time written, the state changed when a second was crossed
-        let flying = |time: i64, state: i64, next: i64| {
+        let flying = |time: i32, state: u32, next: u32| {
             let mut m = soldier();
             m.command = 1001;
             m.flight_time = time;
@@ -1335,9 +1335,9 @@ mod tests {
             reads += 1;
             Some(EeUnitRecord {
                 owner: 0,
-                command: ACTION_ATTACK_LOCATION,
+                command: i64::from(ACTION_ATTACK_LOCATION),
                 flight_time: 42,
-                family: FAMILY_WALLS,
+                family: i64::from(FAMILY_WALLS),
                 hit_points: 5,
                 ..Default::default()
             })
@@ -1396,78 +1396,79 @@ mod tests {
 
     #[test]
     fn the_robotic_farm_harvests() {
-        let farm = |game: i64, graze: i64, built: i64| {
+        let farm = |game: u32, graze: u32, built: bool| {
             let mut m = building_mock();
             m.unit_type = UNIT_TYPE_ROBOTIC_FARM;
             m.class_unarmed = true;
             m.game_time = game;
             m.graze_time = graze;
-            m.built = built != 0;
+            m.built = built;
             m.gather_time_6 = 3001;
             m.work_time_factor = 0.5f32;
             run(UpdateSequence::Building, &mut m);
             m
         };
-        let m = farm(10_000, 10_000, 1);
+        let m = farm(10_000, 10_000, true);
         // 0.5 * 3001 = 1500.5: to even, 1500
         assert_eq!(
             m.log[1..].to_vec(),
             vec![
-                (TRACE_ADD_RESOURCE, RESOURCE_FOOD, 1),
+                (TRACE_ADD_RESOURCE, i64::from(RESOURCE_FOOD), 1),
                 (TRACE_SAVED_GROUPS_RESET, 0, 0),
                 (TRACE_SET_GRAZE_TIME, 11_500, 0)
             ]
         );
-        assert_eq!(farm(9_999, 10_000, 1).log.len(), 1);
-        assert_eq!(farm(10_000, 10_000, 0).log.len(), 1);
+        assert_eq!(farm(9_999, 10_000, true).log.len(), 1);
+        assert_eq!(farm(10_000, 10_000, false).log.len(), 1);
         // the times compare unsigned
-        assert_eq!(farm(-1, 10_000, 1).log.len(), 4);
+        assert_eq!(farm(u32::MAX, 10_000, true).log.last(), Some(&(TRACE_SET_GRAZE_TIME, 1499, 0)));
+        assert_eq!(farm(0, u32::MAX, true).log.len(), 1);
     }
 
     #[test]
     fn the_gate_opens_and_closes() {
-        let gate_at = |command: i64, open: f32, first: i64, next: i64| {
+        let gate_at = |command: u32, open: f32, first: bool, next: bool| {
             let mut m = building_mock();
             m.command = command;
             m.open_fraction = open;
-            m.first_part = first != 0;
-            m.has_next_part = next != 0;
+            m.first_part = first;
+            m.has_next_part = next;
             m.family = FAMILY_WALLS;
             run(UpdateSequence::Gate, &mut m);
             m.log.iter().find(|l| l.0 == TRACE_SET_OPEN_FRACTION).map(|l| f32::from_bits(l.1 as u32))
         };
-        assert_eq!(gate_at(ACTION_OPENING, 0.4, 1, 1), Some(0.4f32 + 0.2f32));
-        assert_eq!(gate_at(ACTION_OPENING, 0.9, 1, 1), Some(1.0));
-        assert_eq!(gate_at(ACTION_CLOSING, 0.1, 1, 1), Some(0.0));
-        assert_eq!(gate_at(ACTION_CLOSING, 0.5, 1, 1), Some(0.5f32 - 0.2f32));
-        assert_eq!(gate_at(ACTION_CLOSING, 0.5, 0, 1), None);
-        assert_eq!(gate_at(ACTION_CLOSING, 0.5, 1, 0), None);
-        assert_eq!(gate_at(ACTION_IDLE, 0.5, 1, 1), None);
+        assert_eq!(gate_at(ACTION_OPENING, 0.4, true, true), Some(0.4f32 + 0.2f32));
+        assert_eq!(gate_at(ACTION_OPENING, 0.9, true, true), Some(1.0));
+        assert_eq!(gate_at(ACTION_CLOSING, 0.1, true, true), Some(0.0));
+        assert_eq!(gate_at(ACTION_CLOSING, 0.5, true, true), Some(0.5f32 - 0.2f32));
+        assert_eq!(gate_at(ACTION_CLOSING, 0.5, false, true), None);
+        assert_eq!(gate_at(ACTION_CLOSING, 0.5, true, false), None);
+        assert_eq!(gate_at(ACTION_IDLE, 0.5, true, true), None);
     }
 
     #[test]
     fn the_mine_works() {
-        let mine = |timer: i64, tick: i64, has_mine: i64| {
+        let mine = |timer: i32, tick: i32, has_mine: bool| {
             let mut m = building_mock();
             m.command = ACTION_GATHER_RESOURCE;
             m.work_timer = timer;
             m.tick_ms = tick;
-            m.mine = has_mine != 0;
+            m.mine = has_mine;
             m.mine_resource_type = 5;
             m.gather_time_2 = 4000;
             run(UpdateSequence::MiningBuilding, &mut m);
             m.log[1..].to_vec()
         };
-        assert_eq!(mine(500, 100, 1), vec![(TRACE_SET_WORK_TIMER, 400, 0)]);
-        assert_eq!(mine(50, 100, 1), vec![(TRACE_SET_WORK_TIMER, 0, 0)]);
-        assert_eq!(mine(5, 0, 1), vec![(TRACE_SET_WORK_TIMER, 4, 0)]);
+        assert_eq!(mine(500, 100, true), vec![(TRACE_SET_WORK_TIMER, 400, 0)]);
+        assert_eq!(mine(50, 100, true), vec![(TRACE_SET_WORK_TIMER, 0, 0)]);
+        assert_eq!(mine(5, 0, true), vec![(TRACE_SET_WORK_TIMER, 4, 0)]);
         assert_eq!(
-            mine(0, 100, 1),
+            mine(0, 100, true),
             vec![(TRACE_DEPLETE_MINE, 0, 0), (TRACE_ADD_RESOURCE, 5, 1), (TRACE_SET_WORK_TIMER, 4000, 0)]
         );
-        assert_eq!(mine(0, 100, 0), vec![]);
+        assert_eq!(mine(0, 100, false), vec![]);
         // a negative timer stays
-        assert_eq!(mine(-5, 100, 1), vec![]);
+        assert_eq!(mine(-5, 100, true), vec![]);
     }
 
     #[test]

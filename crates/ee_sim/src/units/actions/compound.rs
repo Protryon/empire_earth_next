@@ -97,8 +97,8 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         self.remember_contact();
     }
-    pub(super) fn return_to_contact(&mut self, mode: i64) {
-        self.note(ActionNote::ReturnToContact, mode, 0);
+    pub(super) fn return_to_contact(&mut self, queue: bool) {
+        self.note(ActionNote::ReturnToContact, i64::from(queue), 0);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -108,15 +108,15 @@ impl ActionReads<'_> {
                 let goal = crate::units::goal_calls::ee_units_goal_new_location(
                     false, at.x, at.y, at.z, false, true, heading, false, 0,
                 );
-                crate::units::goals::ee_units_unit_set_goal(unit, goal, mode != 0, 0);
+                crate::units::goals::ee_units_unit_set_goal(unit, goal, queue, 0);
             }
         }
     }
-    pub(super) fn next_part_action(&mut self, action: i64) {
-        self.note(ActionNote::NextPartAction, action, 0);
+    pub(super) fn next_part_action(&mut self, action: u32) {
+        self.note(ActionNote::NextPartAction, i64::from(action), 0);
         #[cfg(not(test))]
         {
-            live::start_action(next_part(self.host.unit), action);
+            live::start_action(next_part(self.host.unit), i64::from(action));
             let part = next_part(self.host.unit);
             live::action_changed(live::class_of(part), part);
         }
@@ -136,7 +136,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            live::start_action(unit, super::ACTION_IDLE);
+            live::start_action(unit, i64::from(super::ACTION_IDLE));
             live::action_changed(live::class_of(unit), unit);
         }
     }
@@ -149,19 +149,18 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let sight = rec::with_unit_stats(unit, |s| s.mLineOfSight).unwrap_or(0.).to_bits() as i64;
-            let mut healee = 0;
-            crate::units::uc_rest::game::find_target_near((self.host.class, unit), sight, &mut healee).then_some(healee)
+            let sight = rec::with_unit_stats(unit, |s| s.mLineOfSight).unwrap_or(0.);
+            crate::units::uc_rest::find_target_near(&mut crate::units::uc_body::game::Game::default(), unit, sight)
         }
     }
-    pub(super) fn set_heal_goal(&mut self, healee: u64, mode: i64) {
-        self.note(ActionNote::SetHealGoal, mode, 0);
+    pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool) {
+        self.note(ActionNote::SetHealGoal, i64::from(queue), 0);
         #[cfg(test)]
         let _ = healee;
         #[cfg(not(test))]
         {
             let goal = crate::units::goal_calls::heal(false, healee);
-            crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, mode != 0, 0);
+            crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, queue, 0);
         }
     }
     pub(super) fn play_death_sound(&mut self) {
@@ -231,11 +230,11 @@ impl ActionReads<'_> {
             }
         }
     }
-    pub(super) fn gate_parts_action(&mut self, action: i64) {
-        self.note(ActionNote::GatePartsAction, action, 0);
+    pub(super) fn gate_parts_action(&mut self, action: u32) {
+        self.note(ActionNote::GatePartsAction, i64::from(action), 0);
         #[cfg(not(test))]
         start_doors(self.host.unit, next_part, |part| {
-            live::start_action(part, action);
+            live::start_action(part, i64::from(action));
         });
     }
     pub(super) fn height_here(&mut self) {

@@ -130,7 +130,7 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
     i.foundation = !i.paused && !i.loops && h.foundation(unit);
     i.tick_ms = h.tick_ms() as u32;
     i.time = h.animation_time(unit);
-    i.frame = h.animation_frame(unit) as u32;
+    i.frame = h.animation_frame(unit);
     if !i.paused && i.speed_scaled {
         i.velocity = h.unit_velocity(unit);
         (i.max_velocity, i.yaw_velocity, i.max_angular_velocity) = h.animation_speeds(class, unit);
@@ -140,7 +140,7 @@ fn animation_fields<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> EeU
 
 /// `Animate(unit)`: the unit's animation advanced by this tick (the clock animate.rs's), the idle pick and the
 /// horse's breath, the frame sounds; the number of frames stepped.
-pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
+pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> u32 {
     let i = h.animation_input(class, unit).unwrap_or_else(|| animation_fields(h, class, unit));
     let o = animate_clock(&i);
     if o.set_paused {
@@ -183,7 +183,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
     if !i.paused {
         h.edit_unit(unit, UnitEdit::AnimationFrame { next: o.next_frame as i32, fraction: o.fraction });
     }
-    let steps = i64::from(o.steps);
+    let steps = o.steps;
     if sound == 0 {
         return steps;
     }
@@ -204,17 +204,16 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
     steps
 }
 
-/// `FireOnAttackFrame(unit, arg, frame)`: a shot fired when an attacking unit's animation steps across one of its
+/// `FireOnAttackFrame(unit, steps, frame)`: a shot fired when an attacking unit's animation steps across one of its
 /// attack set's sound frames.
-pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, arg: i64, frame: i64) {
+pub fn fire_on_attack_frame<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, steps: u32, frame: u32) {
     let index = h.attack_frame_set(unit);
     let mut frames = EeUnitsAnimateIn { state: index, ..Default::default() };
     h.animation_model(unit, &mut frames);
     let (first, last) = (frames.sound1_frame, frames.sound2_frame);
-    let old = h.animation_frame(unit) as u32;
-    let frame = frame as u32;
+    let old = h.animation_frame(unit);
     if h.animation_state(unit) == index
-        && arg != 0
+        && steps != 0
         && !h.animation_paused(unit)
         && ((first > frame && (old >= first || old <= frame))
             || (frame > first && (old <= frame && old >= first))

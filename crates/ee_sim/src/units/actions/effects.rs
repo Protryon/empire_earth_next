@@ -302,17 +302,17 @@ impl ActionReads<'_> {
             crate::units::uca_air::opacity_chain(unit, 1.0);
         }
     }
-    pub(super) fn animation(&mut self, animation: i64, flag: i64) {
-        self.note(ActionNote::SetAnimation, animation, flag);
+    pub(super) fn animation(&mut self, animation: i32, flag: bool) {
+        self.note(ActionNote::SetAnimation, i64::from(animation), i64::from(flag));
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
             crate::units::cu_body::set_animation(
                 &mut crate::units::cu_body::game::Game::default(),
                 unit,
-                animation as i32 as i64,
+                i64::from(animation),
                 -1,
-                flag != 0,
+                flag,
             );
         }
     }
@@ -324,15 +324,15 @@ impl ActionReads<'_> {
             crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), unit, 0);
         }
     }
-    pub(super) fn start_action(&mut self, command: i64) {
-        self.note(ActionNote::StartAction, command, 0);
+    pub(super) fn start_action(&mut self, command: u32) {
+        self.note(ActionNote::StartAction, i64::from(command), 0);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
             crate::units::cu_body::start_action(
                 &mut crate::units::cu_body::game::Game::default(),
                 unit,
-                command as i32 as i64,
+                i64::from(command as i32),
             );
         }
     }
