@@ -2095,7 +2095,6 @@ shims! {
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
     fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
     fn ae_template_dereference(t: usize) = ae_direct::ae_template_dereference;
-    fn ae_unit_player_id(unit: usize) -> i32 = civ_direct::ae_unit_player_id;
     fn aet_set_effect(t: usize, effect: usize) = ae_direct::aet_set_effect;
     fn aet_set_effect18(t: usize, effect: usize) = ae_direct::aet_set_effect18;
     fn aet_set_media(t: usize, media: usize) = ae_direct::aet_set_media;

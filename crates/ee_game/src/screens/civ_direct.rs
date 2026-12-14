@@ -273,11 +273,6 @@ pub(crate) fn aes_unit_id(unit: usize) -> u64 {
     with_unit(unit, 0, |u| u.id() as u64)
 }
 
-/// `unit->GetPlayer()->mPlayerID`.
-pub(crate) fn ae_unit_player_id(unit: usize) -> i32 {
-    with_unit(unit, 0, |u| u.player().map_or(0, |p| p.id() as i32))
-}
-
 // ---- the area effects' own members (their record, `EeAreaEffectFields`; player/tech lane, round 5)
 
 /// `effect->mUnit`.
