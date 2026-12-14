@@ -252,11 +252,9 @@ fn create(
     h.op(EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS, 0, 0, 0, 0);
     // Placement and completion can both change the arena. Resolve the unit
     // after the flush, release the borrow, then finish it before grounding it.
-    let placed = crate::units::rec::with_unit_view(t, unit, |world, u| {
-        u.has_tile_node().then(|| u.complex_unit_handle_in(world))
-    });
-    if let Some(Some(complex)) = placed {
-        finish(complex);
+    let placed = crate::units::rec::unit_view(t, unit).filter(UnitView::has_tile_node);
+    if let Some(producer) = placed {
+        finish(producer.complex_unit_handle());
     }
     h.op(EE_UNITS_SWEEP_OP_PLACE_ON_GROUND, unit, 0, 0, 0);
     crate::units::rec::unit_view(t, unit).map_or(0, |u| i64::from(u.id()))
