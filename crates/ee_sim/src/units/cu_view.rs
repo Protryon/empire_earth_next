@@ -394,30 +394,6 @@ fn goal_at(unit: u64, queue: i64, index: usize) -> Option<u64> {
     goals::with_queue(unit, queue as usize, |q| q.goal(index).unwrap_or(0))
 }
 
-/// The answer of `ee_units_wp_host`'s statement `op` (EEComplexUnit.cpp; waypoints.rs's and the path manager's
-/// statements on the unit's goals) when the goal queues answer it (None: the game's host answers it).
-pub(crate) fn wp_view(op: i32, unit: u64) -> Option<i64> {
-    use crate::units::waypoints::*;
-    Some(match op {
-        EE_UNITS_WP_QUEUE_LENGTH => goals::queue_len(unit, 0)? as i64,
-        EE_UNITS_WP_QUEUE_BACK => goals::with_queue(unit, 0, |q| q.goal(q.len().wrapping_sub(1)).unwrap_or(0))? as i64,
-        EE_UNITS_WP_REFRESH_GOALS => {
-            goals::refresh_goals(unit);
-            0
-        }
-        EE_UNITS_WP_REFRESH_ACTIVE_GOAL => {
-            goals::refresh_active_goal(unit);
-            0
-        }
-        // units round 18: the bounded path tiles are a Rust-owned array of the unit's record
-        EE_UNITS_WP_CLEAR_BOUNDED => {
-            UnitEdit::ClearBoundedPath.apply(unit);
-            0
-        }
-        _ => return None,
-    })
-}
-
 fn traffic_for(unit: u64) -> Option<crate::ids::AtcId> {
     let kind = rec::with_unit_class(unit, |_, cls| long(cls.fields.mAirTrafficType)).unwrap_or(0);
     player_atc(U(unit).player(), kind)

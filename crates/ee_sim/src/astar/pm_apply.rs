@@ -1,8 +1,7 @@
 //! The path manager's host operations on a unit, its goals and a request (the paths lane's round 1; were
 //! EEPathManager.cpp's host cases and `RequestUnitPaths`): a found graph path given to the unit (location goals) or
 //! to the request (its tiles and length), the request count, the path-done flag, the capture's unit facts and
-//! `ClampTile`. The C++ calls they make are one-statement shims: the units' `ee_units_wp_host` (waypoints.rs), the
-//! request's path and the map's closest tile EEPathManager.cpp's host cases below.
+//! `ClampTile`. Queue changes are complete before the class receives its action notification.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -19,13 +18,11 @@ pub(super) fn clamp(map: &crate::world::Map, tile: (i32, i32)) -> (i32, i32) {
     }
 }
 
-/// `kGoalLocation`, `kGoalAttackUnit`; `kActionPrepareToMove`
+/// `kGoalLocation`, `kGoalAttackUnit`
 #[cfg_attr(test, allow(dead_code))]
 const GOAL_LOCATION: u8 = 1;
 #[cfg_attr(test, allow(dead_code))]
 const GOAL_ATTACK_UNIT: u8 = 2;
-#[cfg_attr(test, allow(dead_code))]
-const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 
 /// A found graph path's request part: the tiles from the goal's end (the path's last sub sector first) and the
 /// summed distance (`UMAbs` of each tile's offsets from the last, the start's offsets from it first).
@@ -58,6 +55,11 @@ pub fn unit_goal_count(n: usize) -> usize {
     (n as i64 - 2).max(0) as usize
 }
 
+fn complete_path(unit: &mut crate::world::Unit) {
+    unit.complex.mIsPathDone = true;
+    unit.complex.mBoundedPathTiles.clear();
+}
+
 #[cfg(not(test))]
 pub use game::*;
 
@@ -68,9 +70,9 @@ mod game {
     use crate::astar::cm::EeAStarCmTable;
     use crate::astar::pm::EePathIo;
     use crate::astar::world_view::{read_unit, unit_id_in, unit_view, write_world};
-    use crate::units::goal_obj;
     use crate::units::waypoints as wp;
-    use crate::world::{UnitView, WorldRead};
+    use crate::units::{goal_obj, goals};
+    use crate::world::WorldRead;
 
     fn token() -> WorldRead {
         // SAFETY: the manager's calls run on the simulation thread, which holds the world
@@ -102,7 +104,7 @@ mod game {
                 goal_obj::goal_set_b1d(goal, true);
             }
             let forced = !location || crate::units::location::get(goal).forced_move;
-            let queued = wp::host(wp::EE_UNITS_WP_QUEUE_LENGTH, unit, 0);
+            let (queued, back) = wp::main_queue(unit);
             let attack = !location && goal != 0 && kind == GOAL_ATTACK_UNIT && !goal_obj::goal_b1c(goal);
             if attack {
                 if queued <= 1 {
@@ -112,7 +114,6 @@ mod game {
                 if queued == 0 {
                     return;
                 }
-                let back = wp::host(wp::EE_UNITS_WP_QUEUE_BACK, unit, 0) as u64;
                 if goal_obj::goal_kind_at(back as usize) == GOAL_LOCATION
                     && crate::units::location::get(back).auto_waypoint
                 {
@@ -128,19 +129,16 @@ mod game {
                     let arg = current != 0 && goal_obj::goal_b1c(current);
                     let g = wp::new_auto_waypoint([tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0], arg, forced);
                     if !attack {
-                        wp::host(wp::EE_UNITS_WP_SET_GOAL, unit, g);
+                        goals::ee_units_unit_set_goal(unit, g, true, 0);
                         set = true;
                     } else {
-                        wp::host(wp::EE_UNITS_WP_INSERT_GOAL, unit, g);
-                        wp::host(wp::EE_UNITS_WP_REFRESH_GOALS, unit, 0);
-                        wp::host(wp::EE_UNITS_WP_REFRESH_ACTIVE_GOAL, unit, 0);
+                        goals::add_goal(unit, 0, 1, g);
+                        goals::refresh_both(unit);
                     }
                 }
-                wp::host(wp::EE_UNITS_WP_REFRESH_GOALS, unit, 0);
-                wp::host(wp::EE_UNITS_WP_REFRESH_ACTIVE_GOAL, unit, 0);
+                goals::refresh_both(unit);
                 if set {
-                    wp::host(wp::EE_UNITS_WP_START_ACTION, unit, ACTION_PREPARE_TO_MOVE as u64);
-                    wp::host(wp::EE_UNITS_WP_ACTION_CHANGED, unit, 0);
+                    wp::prepare_to_move(unit);
                 }
             }
         } else if request != 0 {
@@ -151,44 +149,31 @@ mod game {
         }
     }
 
-    fn count_request_id_in(w: &mut crate::World, id: crate::ids::UnitId) -> Option<(crate::ids::UnitId, bool, bool)> {
-        let u = w.units_mut().get_mut(id)?;
-        u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
-        Some((id, u.complex.mIsDetachedFromAI, u.complex.mPreviousPart.is_some()))
-    }
-
-    /// `EE_PATH_UNIT_COUNT_REQUEST`: the unit's request counted; whether it goes into the history (a computer
-    /// player's or player 0's, not detached from the AI, not a part).
+    /// Count every request, including detached units and parts omitted from the history.
     pub fn count_request(unit: u64) -> i64 {
-        let Some((id, detached, has_prev_part)) =
-            write_world(|w| unit_id_in(w, unit).and_then(|id| count_request_id_in(w, id)))
-        else {
-            return 0;
-        };
-        let human = wp::host(wp::EE_UNITS_WP_IS_HUMAN, unit, 0) != 0;
-        if detached || has_prev_part {
-            return 0;
-        }
-        let t = token();
-        let Some(u) = UnitView::of_id(&t, id) else { return 0 };
-        let player_zero = u.player().is_some_and(|p| p.id() == 0);
-        i64::from(!human || player_zero)
+        write_world(|w| {
+            let Some(id) = unit_id_in(w, unit) else {
+                return 0;
+            };
+            let Some(u) = w.units_mut().get_mut(id) else {
+                return 0;
+            };
+            u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
+            if u.complex.mIsDetachedFromAI || u.complex.mPreviousPart.is_some() {
+                return 0;
+            }
+            let owner = u.rts.mPlayer;
+            let player = w.player_by_handle(crate::units::rec::player_handle_in(w, owner));
+            i64::from(player.is_none_or(|p| !p.is_human() || p.raw_id() == 0))
+        })
     }
 
-    fn path_done_in(w: &mut crate::World, id: crate::ids::UnitId) {
-        if let Some(u) = w.units_mut().get_mut(id) {
-            u.complex.mIsPathDone = true;
-        }
-    }
-
-    /// `EE_PATH_UNIT_PATH_DONE`: the path-done flag set, the bounded tiles dropped.
     pub fn path_done(unit: u64) {
         write_world(|w| {
-            if let Some(id) = unit_id_in(w, unit) {
-                path_done_in(w, id);
+            if let Some(u) = unit_id_in(w, unit).and_then(|id| w.units_mut().get_mut(id)) {
+                super::complete_path(u);
             }
-        });
-        wp::host(wp::EE_UNITS_WP_CLEAR_BOUNDED, unit, 0);
+        })
     }
 
     /// `EE_PATH_UNIT_CAPTURE` (TEST ONLY): whether the goal is a location goal and its place's float bits in
@@ -202,13 +187,23 @@ mod game {
             io.i[1] = i64::from(at[0].to_bits());
             io.i[2] = i64::from(at[1].to_bits());
         }
-        wp::host(wp::EE_UNITS_WP_QUEUE_LENGTH, unit, 0)
+        goals::queue_len(unit, 0).unwrap_or_default() as i64
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completed_path_discards_its_bounded_tiles() {
+        let mut u = crate::world::Unit::new(true);
+        u.complex.mIsPathDone = false;
+        u.complex.mBoundedPathTiles.push(Default::default());
+        complete_path(&mut u);
+        assert!(u.complex.mIsPathDone);
+        assert!(u.complex.mBoundedPathTiles.is_empty());
+    }
 
     #[test]
     fn the_request_path_is_last_first_with_the_distances_from_the_last() {

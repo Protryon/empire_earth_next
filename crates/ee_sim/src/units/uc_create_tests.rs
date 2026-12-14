@@ -233,11 +233,8 @@ fn a_created_unit_is_set_up_in_order() {
 
 #[test]
 fn a_farm_placement_preserves_signed_tile_coordinates() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_FARM_TYPE, 0x2a)
-        .tile_size(2)
-        .with_coords(-9998, 5)
-        .answer(EE_UNITS_UC_CAN_PRODUCE, 1);
+    let mut h = Mock::default().tile_size(2).with_coords(-9998, 5);
+    h.farm = Some(0x2a);
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     assert_eq!(h.spawn_tiles[0].2, [-10000, 7]);

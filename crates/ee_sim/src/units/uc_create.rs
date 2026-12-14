@@ -533,7 +533,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
             if (x != center_x || y != center_y)
                 && h.block_takes(player, farm_type as i32, x as i32, y as i32, size as i32, size as i32)
             {
-                let mut s = S { h: &mut *h, class, unit };
+                let s = S { h: &mut *h, class, unit };
                 let wall = s.h.spawn_on_tile(farm_class, None, [x as i32, y as i32], player_id as i32);
                 s.h.set_unit_hit_points(wall, 1);
                 s.h.move_unit_to(wall, [x as i32, y as i32]);

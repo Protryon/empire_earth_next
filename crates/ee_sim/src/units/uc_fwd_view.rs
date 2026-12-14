@@ -22,9 +22,6 @@ fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
 }
 
-fn long(v: i64) -> i64 {
-    v as i32 as i64
-}
 
 /// The statement `op` of the host `kind` when it is such a call.
 pub(crate) fn fwd_view(
@@ -33,7 +30,6 @@ pub(crate) fn fwd_view(
     x: &Ctx<'_>,
     op: i32,
     b: i64,
-    c: i64,
     f: &mut [f32; 4],
 ) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
