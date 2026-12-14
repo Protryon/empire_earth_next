@@ -12,7 +12,6 @@
 use crate::units::audio::{self, Playback};
 use ee_base::math::types::GeTransformation;
 use std::ffi::c_void;
-use std::ptr::null_mut;
 
 use crate::units::ai::{EE_UNITS_AI_H_ACTION_CHANGED, EE_UNITS_AI_H_START_ACTION};
 use crate::units::cls_condition::{
@@ -30,11 +29,7 @@ use crate::units::uai_cond::{
 };
 use crate::units::upd_entry::EeUnitsUpdateContext;
 use crate::units::upd_split::*;
-use crate::units::update::{
-    EE_UNITS_UPD_CONTINUE_PRODUCTION, EE_UNITS_UPD_DONE, EE_UNITS_UPD_GOAL_WORK, EE_UNITS_UPD_HIDE_CONVERSION_EFFECTS,
-    EE_UNITS_UPD_REFRESH_SOUND, EE_UNITS_UPD_REGENERATE_POWER, EE_UNITS_UPD_ROTTING, EE_UNITS_UPD_R_IS_PRIEST,
-    EE_UNITS_UPD_TURRETS,
-};
+use crate::units::update::EE_UNITS_UPD_R_IS_PRIEST;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     std::ptr::with_exposed_provenance_mut(h as usize)
@@ -330,11 +325,6 @@ pub(crate) fn upd_read_fwd(ctx: &EeUnitsUpdateContext, code: i32) -> Option<i64>
 pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
     let (class, unit) = (ctx.mClass as usize as u64, ctx.mUnit as usize as u64);
     Some(match code {
-        crate::units::update::EE_UNITS_UPD_SAVED_GROUPS_RESET => {
-            let player = crate::units::rec::unit_player_handle(unit);
-            crate::units::player_stats::player_record(player, 1, 7, 1);
-            0
-        }
         EE_UNITS_UPD_X_QUEUE_TAKEOFF => {
             let airport = a as u64;
             let controller = crate::units::host_fwd::with_unit_and_class(airport, |world, u, class| {
@@ -365,10 +355,6 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
             crate::units::player_units::kill_unit(crate::units::rec::unit_player_handle(unit), a as u64, false);
             0
         }
-        EE_UNITS_UPD_REGENERATE_POWER => {
-            crate::units::cls_status_host::ee_units_st_power(class, unit);
-            0
-        }
         EE_UNITS_UPD_X_ACTION_CHANGED_OF => action_changed(class_of(a as u64), a as u64),
         EE_UNITS_UPD_X_FIND_STORAGE => crate::units::ucn_noted::ee_units_ucn_find_storage(class, unit, a != 0) as i64,
         EE_UNITS_UPD_X_EXITING_PASSENGER => {
@@ -393,43 +379,6 @@ pub(crate) fn upd_act_fwd(ctx: &mut EeUnitsUpdateContext, code: i32, a: i64, b: 
                     u.complex.mHeight = h;
                 }
             });
-            0
-        }
-        // units round 21 (fork B): the update host's one-call statements
-        EE_UNITS_UPD_TURRETS => {
-            if crate::units::pm_host::model_parts(unit) != 0 {
-                let w = crate::units::uc_anim::EE_UNITS_UC_DO_TURN_TURRETS;
-                crate::units::uc_create::game::call(w, [class_of(unit), unit, 0], [0, 0], None, None);
-            }
-            0
-        }
-        EE_UNITS_UPD_REFRESH_SOUND => {
-            crate::units::uc_body::game::ee_units_uc_body(
-                crate::units::uc_body::EE_UNITS_UC_DO_REFRESH_SOUND,
-                p(class),
-                p(unit),
-            );
-            0
-        }
-        EE_UNITS_UPD_ROTTING => {
-            let w = crate::units::ucp_people::EE_UNITS_UCP_DO_ROTTING_TIME;
-            crate::units::ucp_people::game::ee_units_ucp_call(w, null_mut(), p(unit), 0, 0) as i32 as i64
-        }
-        EE_UNITS_UPD_HIDE_CONVERSION_EFFECTS => {
-            let w = crate::units::ucp_people::EE_UNITS_UCP_DO_HIDE_CONVERSION;
-            crate::units::ucp_people::game::ee_units_ucp_call(w, p(class), p(unit), 0, 0);
-            0
-        }
-        EE_UNITS_UPD_GOAL_WORK => goal_state_call(unit, crate::units::rust_goal::EE_UNITS_GOAL_WORK),
-        // `UpdateDone` is empty
-        EE_UNITS_UPD_DONE => 0,
-        EE_UNITS_UPD_CONTINUE_PRODUCTION => {
-            let should_start = with_unit(unit, |u| u.complex.mProductionTime == 0 && !u.complex.mBuildQueue.is_empty())
-                .unwrap_or(false);
-            if should_start {
-                let w = crate::units::cu_body::EE_UNITS_CU_DO_START_PRODUCTION;
-                crate::units::cu_body::game::ee_units_cu_body(w, p(unit), 0, 0, 0);
-            }
             0
         }
         // `class->FindTargetNear(unit, mStats->GetLineOfSight(), &healee)`

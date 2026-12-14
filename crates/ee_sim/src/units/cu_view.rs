@@ -1636,27 +1636,12 @@ pub(crate) fn upd_act_view(
     b: i64,
 ) -> Option<i64> {
     use crate::units::upd_split::*;
-    use crate::units::update::*;
     {
         let u = U(ctx_ref.mUnit as u64);
         let unit = u.0;
         Some(match code {
             // units round 16: the goal's start time (its head record)
-            EE_UNITS_UPD_RELEASE_CONVERSION_EFFECT => body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, unit, 0, 0, 0),
             EE_UNITS_UPD_X_START_ACTION_OF => body(EE_UNITS_CU_DO_START_ACTION, a as u64, b as u32 as i32 as i64, 0, 0),
-            EE_UNITS_UPD_GOAL_QUEUES => {
-                goals::ee_units_goal_queues_tick(unit);
-                0
-            }
-            EE_UNITS_UPD_OPACITY_CHAIN => {
-                let mut f = [float(a), 0.0, 0.0];
-                crate::units::uca_air::game::run_uca(
-                    crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN,
-                    (0, unit),
-                    &mut f,
-                );
-                0
-            }
             EE_UNITS_UPD_X_STORE_CONTACT_HEADING => {
                 with_unit_mut(unit, |x| x.complex.mInitialContactHeading = float(a));
                 0
