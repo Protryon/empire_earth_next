@@ -18,17 +18,21 @@ pub fn set_velocity(cx: &mut EeUnitsComplexUnitFields, bc: f32, value: f32) {
 /// # Safety
 /// `unit` and its carriers are live complex units.
 pub fn ee_units_cu_outermost_carrier(unit: *mut EeCxxComplexUnit) -> *mut EeCxxComplexUnit {
-    if unit.is_null() {
+    std::ptr::with_exposed_provenance_mut(outermost_carrier(unit as u64) as usize)
+}
+
+pub(super) fn outermost_carrier(unit: u64) -> u64 {
+    if unit == 0 {
         return unit;
     }
     crate::units::rec::with_units(|units| {
-        let Some(mut cur_id) = units.id_of_handle(unit as u64) else {
+        let Some(mut cur_id) = units.id_of_handle(unit) else {
             return unit;
         };
         while let Some(carrier_id) = units.get(cur_id).and_then(|u| u.complex.mPreviousPart) {
             cur_id = carrier_id;
         }
-        units.handle_of(cur_id).map_or(unit, |h| std::ptr::with_exposed_provenance_mut(h as usize))
+        units.handle_of(cur_id).unwrap_or(unit)
     })
 }
 

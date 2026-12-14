@@ -8,7 +8,6 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::uai_fwd_view::{action_changed, start_action};
 use crate::units::uu_body::*;
 
 fn long(v: i64) -> i64 {
@@ -25,8 +24,6 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
             crate::units::rec::with_unit_mut(a, |u| u.complex.mBuildQueue.clear());
             0
         }
-        EE_UNITS_UB_START_ACTION => start_action(a, c),
-        EE_UNITS_UB_ACTION_CHANGED => action_changed(a, b),
         // `class a->CreateUnit(c, d, e, b != 0, NULL)`
         EE_UNITS_UB_CREATE_UNIT => {
             crate::units::uck_dispatch::game::create_unit(a, 0, [c as i32, d as i32], e as i32, b != 0)
@@ -35,8 +32,6 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
             crate::units::eu_body::game::set_hit_points(a, long(c));
             0
         }
-        // `gate class a->GetLastLinked(b)`
-        EE_UNITS_UB_LAST_LINKED => crate::units::uc_rest::game::last_linked(b) as i64,
         _ => return None,
     })
 }
