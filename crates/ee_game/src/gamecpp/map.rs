@@ -70,8 +70,8 @@ pub(crate) fn local_player() -> P {
     super::records::PlayerRoster::capture().current()
 }
 
-/// The four diagonal boundaries of the diamond, shared by physics and game operations.
-pub(crate) use ee_sim::terrain::ground::is_edge_tile;
+#[cfg(test)]
+use ee_sim::terrain::ground::is_edge_tile;
 
 /// The map `m`'s `GetTile((unsigned long)x, (unsigned long)y)` (0: off the map).
 pub(crate) fn map_tile(m: P, x: i64, y: i64) -> P {
