@@ -55,6 +55,9 @@ pub(super) fn edit_unit<R: Default>(unit: u64, f: impl FnOnce(&mut crate::world:
 
 /// Player operations which must resolve a linked record before writing it.
 pub(super) enum PlayerEdit {
+    Capacity { unit: u64, old: i32, target: super::player_units::Capacity },
+    DepleteTree { unit: u64 },
+    WonderTimer { unit: u64, add: bool },
     TerrainVisibility { player: u64 },
     ShareBonus { remove: bool },
     Kill { player: u64, unit: u64, force: bool },
@@ -69,6 +72,24 @@ impl PlayerEdit {
 
     fn apply_in(self, world: &mut crate::World) -> Option<i64> {
         match self {
+            Self::Capacity { unit, old, target } => {
+                let c = &mut super::rec::unit_mut_in(world, unit)?.complex;
+                let value = match target {
+                    super::player_units::Capacity::Flight(_) => &mut c.mFlightTime,
+                    super::player_units::Capacity::Power(_) => &mut c.mPower,
+                };
+                *value = target.scale(*value, old);
+            }
+            Self::DepleteTree { unit } => {
+                let amount = &mut super::rec::unit_mut_in(world, unit)?.unit.mResourceAmount;
+                if *amount != 0 {
+                    *amount = 0;
+                }
+            }
+            Self::WonderTimer { unit, add } => {
+                let t = if add { crate::world::WorldView::from_world(world)?.game_time() as u32 } else { 0 };
+                super::rec::unit_mut_in(world, unit)?.complex.mCloaked = t;
+            }
             Self::TerrainVisibility { player } => {
                 // Use the published RTS map, which can be behind an editor test map.
                 let handle = crate::world::WorldView::from_world(world)?.map()?.handle();
@@ -119,13 +140,11 @@ impl PlayerEdit {
 /// Arena-only player questions. No production call, payment, or tech-tree walk may run
 /// while these player and unit references are live.
 enum PlayerRead {
-    LogLost,
     TownPatrol,
     First,
     Next,
     TileX,
     TileY,
-    Resource,
     Holder,
     Complex,
 }
@@ -135,10 +154,6 @@ impl PlayerRead {
         let a = io.i[0] as u64;
         let unit = || crate::world::UnitView::from_world_handle(world, a);
         Some(match self {
-            Self::LogLost => {
-                world.shared.log.unit_lost(world, p, a);
-                0
-            }
             Self::TownPatrol => {
                 world.towns().get(a)?.town.mPatrolGroup.map_or(0, crate::ids::PatrolGroupId::to_raw) as i64
             }
@@ -146,7 +161,6 @@ impl PlayerRead {
             Self::Next => unit()?.next_in(world).map_or(0, |next| next.handle() as i64),
             Self::TileX => unit()?.tile_xy().0,
             Self::TileY => unit()?.tile_xy().1,
-            Self::Resource => unit()?.resource_amount(),
             Self::Holder => world.units().handle_of_opt(unit()?.holder_id()) as i64,
             Self::Complex => unit()?.complex_unit_handle_in(world) as i64,
         })
@@ -156,27 +170,18 @@ impl PlayerRead {
 /// The answer of player host operation `op` (`EEPlayerHost`'s) of player `p` that is a call of another of the
 /// player's Rust bodies, or a read of a unit or a unit class (None: the C++ does it).
 #[cfg_attr(test, allow(unused_variables))]
-pub fn player(
-    op: i32,
-    p: u64,
-    io: &mut crate::units::player::EeUnitsPlayerIo,
-    host: (&'static dyn crate::units::player::PlayerServices, usize),
-) -> Option<i64> {
+pub fn player(op: i32, p: u64, io: &mut crate::units::player::EeUnitsPlayerIo) -> Option<i64> {
     use crate::units::player_split::*;
     use crate::units::player_split_more::*;
-    use crate::units::player_units::EE_UNITS_PLAYER_CLEAR_FOOTPRINT;
-    use crate::world::{WorldRead, WorldView};
     if !crate::world::game_hooks::is_installed() {
         return None;
     }
     let query = match op {
-        crate::units::player_units::EE_UNITS_PLAYER_LOG_LOST => Some(PlayerRead::LogLost),
         EE_UNITS_PLAYER_X_TOWN_PATROL_OF => Some(PlayerRead::TownPatrol),
         EE_UNITS_PLAYER_X_FIRST_UNIT => Some(PlayerRead::First),
         EE_UNITS_PLAYER_X_NEXT_UNIT => Some(PlayerRead::Next),
         EE_UNITS_PLAYER_X_TILE_X => Some(PlayerRead::TileX),
         EE_UNITS_PLAYER_X_TILE_Y => Some(PlayerRead::TileY),
-        EE_UNITS_PLAYER_X_RESOURCE => Some(PlayerRead::Resource),
         crate::units::player_areas::EE_UNITS_PLAYER_HOLDER => Some(PlayerRead::Holder),
         EE_UNITS_PLAYER_X_COMPLEX => Some(PlayerRead::Complex),
         _ => None,
@@ -185,65 +190,18 @@ pub fn player(
         return crate::world::game_hooks::with_world(|world| query.read(world, p, io));
     }
     let a0 = io.i[0];
-    let pv = p as *mut c_void;
     // SAFETY (every block below): the caller's contract; the C++ host read `a[0]` as the same unit, class or player
     unsafe {
         {
-            use crate::units::player_units as pu;
             use crate::units::unit_calls as vc;
             let a = io.i;
             let (u0, a1) = (a[0] as u64, a[1]);
-            let uv = ptr(u0);
             match op {
-                pu::EE_UNITS_PLAYER_RTS_ADD_UNIT => {
-                    crate::units::player_roster::add_unit(p, u0, a1 != 0);
-                    return Some(0);
-                }
-                pu::EE_UNITS_PLAYER_ACTIVATE => {
-                    crate::app::active_ffi::queue_unit(u0, true);
-                    return Some(0);
-                }
-                pu::EE_UNITS_PLAYER_UNIT_PLACED => {
-                    crate::units::player_kind::unit_placed(p, u0);
-                    return Some(0);
-                }
-                pu::EE_UNITS_PLAYER_OWNER_ADD_WONDER => {
-                    let refs = crate::units::player::refs_of(owner_of(u0))?;
-                    crate::units::player_units::ee_units_player_units(&refs, 7, uv, false, false);
-                    return Some(0);
-                }
                 crate::units::player_areas::EE_UNITS_PLAYER_RANDOM => {
                     return Some(crate::units::uc_view::physics_random_range(u0 as i32, a1 as i32) as i64)
                 }
-                EE_UNITS_PLAYER_X_SET_FLIGHT_TIME => {
-                    edit_unit(u0, |u| u.complex.mFlightTime = a1 as i32);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_SET_POWER => {
-                    edit_unit(u0, |u| u.complex.mPower = a1 as i32);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_SET_HIT_POINTS => {
-                    crate::units::eu_body::game::set_hit_points(u0, a1 as i32 as i64);
-                    return Some(0);
-                }
-                EE_UNITS_PLAYER_X_FOREST_REMOVE => {
-                    crate::astar::cm_queries::remove_forest_tile(&mut *crate::astar::world_view::cm_ptr(), u0);
-                    return Some(0);
-                }
                 crate::units::player_areas::EE_UNITS_PLAYER_TOWN_UNIT => {
                     return Some(i64::from(g_cp_town_is_town_unit(u0)))
-                }
-                EE_UNITS_PLAYER_X_PULSE_SIGHT => {
-                    let id = crate::units::rec::with_unit(u0, |u| u.rts.mUnitID as i32 as i64 as u64).unwrap_or(0);
-                    crate::units::player_body::pulse_sight(
-                        &mut crate::units::group_host::GameGroups,
-                        p,
-                        true,
-                        io.f[0],
-                        id as i32,
-                    );
-                    return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_UNPATROL => {
                     crate::units::cu_world::set_patrol_group(&mut crate::units::cu_body::game::Game::default(), u0, 0);
@@ -260,12 +218,6 @@ pub fn player(
                 EE_UNITS_PLAYER_X_FIND_AREA_TILE => {
                     let (x, y) = vc::game::area_tile(u0, true, 1);
                     return Some((i64::from(x as u32) << 32) | i64::from(y as u32));
-                }
-                #[cfg(not(test))]
-                EE_UNITS_PLAYER_X_STATS_LOWER | pu::EE_UNITS_PLAYER_STATS_RESET => {
-                    let what = if op == pu::EE_UNITS_PLAYER_STATS_RESET { 1 } else { 2 };
-                    crate::units::player_stats::player_record(p, what, u0 as i64, a1);
-                    return Some(0);
                 }
                 EE_UNITS_PLAYER_X_LAST_FLOOR_X | EE_UNITS_PLAYER_X_LAST_FLOOR_Y => {
                     let at = crate::units::rec::with_unit(u0, |u| u.complex.mLastMapPosition).unwrap_or_default();
@@ -285,60 +237,6 @@ pub fn player(
                     ee_base::error::ee_error_record_native(1814);
                 }
                 return Some(0);
-            }
-            EE_UNITS_PLAYER_X_CAMOUFLAGE_ON | EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF => {
-                let on = i64::from(op == EE_UNITS_PLAYER_X_CAMOUFLAGE_ON);
-                crate::units::player_body::camouflage(&mut crate::units::group_host::GameGroups, p, on != 0);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_X_CLOAKED_CLEAR => {
-                edit_unit(a0 as u64, |u| u.complex.mCloaked = 0);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_X_RESOURCE_CLEAR => {
-                edit_unit(a0 as u64, |u| u.unit.mResourceAmount = 0);
-                return Some(0);
-            }
-            // was EEPlayer::SuggestRecomputeAllAreaEffects
-            crate::units::player_units::EE_UNITS_PLAYER_RECOMPUTE_AREAS => {
-                crate::units::uu_body::recompute_area_effects(&mut crate::units::uu_body::game::host(), p);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_CLEAR_FOOTPRINT => {
-                crate::units::player_rest::clear_footprint(&mut crate::units::player_rest::game::Game, a0 as u64);
-                return Some(0);
-            }
-            EE_UNITS_PLAYER_X_WONDER_STARTED => return Some(0),
-            // the dead unit's statistic (player_rest.rs)
-            #[cfg(not(test))]
-            crate::units::player_units::EE_UNITS_PLAYER_DEAD_STATISTIC => {
-                return Some(crate::units::player_rest::game::ee_units_dead_unit_statistic(a0 as u64) as i64)
-            }
-            // Set the healed unit types using the same world as the player.
-            crate::units::player_units::EE_UNITS_PLAYER_HEALED_SET => {
-                let index = (io.i[1] != 0).then_some(a0 as u32 as usize);
-                return PlayerEdit::Healed { player: p, index }.apply();
-            }
-            // the unit added to or removed from its town or herd (player_areas.rs)
-            #[cfg(not(test))]
-            crate::units::player_units::EE_UNITS_PLAYER_ADD_TO_TOWN
-            | crate::units::player_units::EE_UNITS_PLAYER_ADD_TO_HERD
-            | crate::units::player_units::EE_UNITS_PLAYER_REMOVE_FROM_TOWN
-            | crate::units::player_units::EE_UNITS_PLAYER_REMOVE_FROM_HERD => {
-                use crate::units::player_units as pu;
-                let refs = crate::units::player::EeUnitsPlayerRefs {
-                    player: pv,
-                    host: host.0,
-                    stats: std::ptr::with_exposed_provenance(host.1),
-                };
-                let what = match op {
-                    pu::EE_UNITS_PLAYER_ADD_TO_TOWN => 0,
-                    pu::EE_UNITS_PLAYER_ADD_TO_HERD => 1,
-                    pu::EE_UNITS_PLAYER_REMOVE_FROM_TOWN => 2,
-                    _ => 3,
-                };
-                let r = crate::units::player_areas::run_areas(&refs, what, a0);
-                return Some(if what < 2 { i64::from(r) } else { 0 });
             }
             // the towns' and herds' bodies (ee_cp town_game.rs, herd_game.rs; EETown.h, EEHerd.h): a[0] 0 a town, 1 a
             // herd (the list), the area, the unit
@@ -478,17 +376,6 @@ pub fn player(
             }
             _ => {}
         }
-        if !matches!(op, EE_UNITS_PLAYER_X_IS_SELF | EE_UNITS_PLAYER_X_CLOAKED_NOW) {
-            return None;
-        }
-        let t = WorldRead::begin();
-        let world = WorldView::global(&t)?;
-        if op == EE_UNITS_PLAYER_X_IS_SELF {
-            return Some(i64::from(world.player(a0 as usize).is_some_and(|o| o.handle() == p)));
-        }
-        let gt = world.game_time() as _;
-        drop(t);
-        edit_unit(a0 as u64, |u| u.complex.mCloaked = gt);
-        Some(0)
+        None
     }
 }

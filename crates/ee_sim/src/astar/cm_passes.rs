@@ -1357,3 +1357,10 @@ mod tests {
         assert_eq!(CNTR.to_le_bytes(), *b"CNTR");
     }
 }
+
+/// Update the registered forest after the departing tree has stopped supplying wood.
+#[cfg(not(test))]
+pub(crate) fn remove_player_forest_tile(unit: u64) {
+    let mut cm = Cm::registered().expect("live continent manager");
+    cm_queries::remove_forest_tile(cm.rec_mut(), unit);
+}
