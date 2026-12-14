@@ -250,14 +250,8 @@ pub(super) fn unit_model_state(unit: u64) -> UnitModel {
         Some(Source::Foundation { owner, class }) => {
             // A foundation's player-specific graphic is a host call. It may
             // re-enter simulation, so fetch the animation only after it returns.
-            let handle = crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-                owner,
-                class,
-                0,
-                0,
-                0,
-            ) as u64;
+            let handle =
+                crate::units::uu_body::player_class_graphic(&mut crate::units::uu_body::game::host(), owner, class);
             with_unit(unit, |u| UnitModel::from_unit(u, handle)).unwrap_or(UnitModel { handle, ..Default::default() })
         }
     }
@@ -304,16 +298,6 @@ pub(crate) fn is_protected(unit: u64) -> bool {
         u.complex.mIsDisabled && (u.complex.mDisabledReason == 0x1a || u.complex.mDisabledReason == 0x1c)
     })
     .unwrap_or(false)
-}
-
-/// `EEComplexUnit::IsRepairable()`.
-pub(crate) fn is_repairable(unit: u64) -> bool {
-    crate::units::goal_obj::with_world_read(|t| {
-        let Some(u) = crate::units::rec::unit_view(t, unit) else { return false };
-        let Some(stats) = u.stats() else { return false };
-        let hp = u.hit_points();
-        hp > 0 && hp < stats.max_hit_points() && u.is_built()
-    })
 }
 
 /// `EEComplexUnit::CanAttackClass(class)`.
@@ -771,7 +755,7 @@ pub(in crate::units) fn cu(
         }
 
         EE_UNITS_CU_TAKE_OVER_LOAD => {
-            crate::units::uu_body::game::call(crate::units::uu_body::EE_UNITS_UB_DO_TAKE_OVER_LOAD, [unit, a], [0; 3]);
+            crate::units::uu_body::take_over_load(&mut crate::units::uu_body::game::host(), unit, a);
             0
         }
         // mBehavior == EEUnitBehavior::sTable[b]; the table's entry b (ee_data's list)
@@ -823,14 +807,10 @@ pub(in crate::units) fn cu(
         // `EEGetWaitingGatherer(mGatheredResource)` (uu_body.rs)
         EE_UNITS_CU_WAITING_GATHERER => {
             let gathered = with_unit(unit, |u| u.complex.mGatheredResource).flatten();
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_WAITING_GATHERER,
+            crate::units::uu_body::waiting_gatherer(
+                &mut crate::units::uu_body::game::host(),
                 crate::units::rec::unit_handle(gathered),
-                0,
-                0,
-                0,
-                0,
-            )
+            ) as i64
         }
         // the goal queues (goals.rs)
         EE_UNITS_CU_QUEUE_PUSH_GOAL => {
@@ -959,14 +939,11 @@ pub(in crate::units) fn cu(
             part.sounds[usize::from(op == EE_UNITS_CU_MODEL_SOUND2)] as i64
         }
         EE_UNITS_CU_PM_SET_FOUNDATION_MODEL => {
-            let g = crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
+            let g = crate::units::uu_body::player_class_graphic(
+                &mut crate::units::uu_body::game::host(),
                 crate::units::rec::unit_player_handle(unit),
                 crate::units::rec::unit_class_handle(unit),
-                0,
-                0,
-                0,
-            ) as u64;
+            );
             set_unit_pm_model(unit, crate::world::game_hooks::shared().graphics.main(g));
             0
         }
@@ -1825,14 +1802,7 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // EECreateSpaceWallEnergyWall(a) (uu_body.rs)
         54 => {
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_SPACE_ENERGY_WALL,
-                a,
-                0,
-                0,
-                0,
-                0,
-            );
+            crate::units::uu_body::space_energy_wall(&mut crate::units::uu_body::game::host(), a, false);
             0
         }
         // case 14: deposit (a container, b carrier, c near, x amount, y carried, f bonus)
@@ -1930,30 +1900,6 @@ pub(crate) fn uu_spot(which: i32, unit: u64, out: &mut [f32; 6]) -> Option<i32> 
             let pt = assets.models.frame(source, unit_frame(cxu)).bounds.top_right_back;
             out[..3].copy_from_slice(&[pt.x, pt.y, pt.z]);
             0
-        }
-        _ => return None,
-    })
-}
-
-/// The answer of `ee_units_lf_host`'s statement `op` (None: the C++ host answers it).
-pub(crate) fn lf(op: i32, a: u64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::uu_fill::*;
-    use crate::units::uu_line::*;
-    Some(match op {
-        EE_UNITS_LF_MODEL => unit_model(a) as i64,
-        EE_UNITS_LF_FRAME => unit_frame(a) as i64,
-        EE_UNITS_LF_SCALE => {
-            f[0] = unit_scale(a);
-            0
-        }
-        EE_UNITS_LF_Z => {
-            f[0] = unit_location(a)[2];
-            0
-        }
-        EE_UNITS_LF_REPAIRABLE => i64::from(is_repairable(a)),
-        EE_UNITS_LF_SOUND_FRAME0 => {
-            let model = unit_model(a);
-            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[0] as i64).unwrap_or(0)
         }
         _ => return None,
     })

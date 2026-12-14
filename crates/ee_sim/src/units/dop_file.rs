@@ -188,13 +188,10 @@ pub(crate) mod game {
         .unwrap_or(false);
         RecordEdit::PackAmount { source: unit, resource }.commit(dop);
         let model = if complex != 0 && crate::units::cu_fwd_view::is_foundation(complex) != 0 {
-            crate::units::uu_body::game::ee_units_ub_body(
-                crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
+            crate::units::uu_body::player_class_graphic(
+                &mut crate::units::uu_body::game::host(),
                 rec::unit_player_handle(complex),
                 rec::unit_class_handle(unit),
-                0,
-                0,
-                0,
             ) as usize
         } else {
             crate::units::host_fwd::unit_model(unit) as usize

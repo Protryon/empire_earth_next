@@ -261,11 +261,9 @@ pub(super) fn animation_model(unit: u64, input: &mut EeUnitsAnimateIn) {
     let model = match source {
         None => return,
         Some(Source::Model(handle)) => handle,
-        Some(Source::Foundation(player, class)) => crate::units::uu_body::game::call(
-            crate::units::uu_body::EE_UNITS_UB_DO_PLAYER_CLASS_GRAPHIC,
-            [player, class],
-            [0; 3],
-        ) as u64,
+        Some(Source::Foundation(player, class)) => {
+            crate::units::uu_body::player_class_graphic(&mut crate::units::uu_body::game::host(), player, class)
+        }
     };
     crate::units::rec::with_graphic_fields(model, |graphic| apply_animation_model(input, graphic));
 }

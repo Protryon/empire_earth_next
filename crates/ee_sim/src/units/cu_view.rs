@@ -106,11 +106,6 @@ impl U {
     }
 }
 
-/// `a->mPlayer->mEnemies[b->mPlayer->GetPlayerID()]` of two units (the players' records in place)
-pub(crate) fn units_enemy_state(a: u64, b: u64) -> u32 {
-    Query::Stance(b).live(a) as u32
-}
-
 /// `mIsDisabled && !IsProtected()` of a complex unit (protected: disabled, by reason 0x1a or 0x1c)
 fn disabled_unprotected(u: U) -> bool {
     with_unit(u.0, |unit| {

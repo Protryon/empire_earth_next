@@ -222,8 +222,12 @@ pub(super) fn event(
             0
         }
         EE_SCENARIO_EV_REPLACE_QUEUED => {
-            use crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY as W;
-            crate::units::uu_body::game::ee_units_ub_body(W, a[0] as u64, a[1] as u64, a[2] as i32 as i64, 0, 0);
+            crate::units::uu_body::replace_queued_technology(
+                &mut crate::units::uu_body::game::host(),
+                a[0] as u64,
+                a[1] as u64,
+                a[2] as i32 as i64,
+            );
             0
         }
         EE_SCENARIO_EV_MOVE_QUEUED => {

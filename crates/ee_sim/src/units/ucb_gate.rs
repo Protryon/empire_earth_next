@@ -420,13 +420,10 @@ pub mod game {
                 crate::units::player_roster::remove_killed_units(player);
             }
             if tech_cases::space_gates(player, class) {
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_SPACE_ENERGY_WALL,
+                crate::units::uu_body::space_energy_wall(
+                    &mut crate::units::uu_body::game::host(),
                     rec::complex_handle(gate),
-                    0,
-                    1,
-                    0,
-                    0,
+                    true,
                 );
             }
         }
