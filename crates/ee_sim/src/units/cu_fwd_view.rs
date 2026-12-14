@@ -9,7 +9,6 @@
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cu_small::*;
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::host_fwd::graphic_effect;
@@ -62,7 +61,7 @@ pub(crate) fn release_unit_ref(unit: u64) {
         return;
     }
     if complex {
-        crate::units::cu_small::game::run_small(EE_UNITS_CU_S_DO_LAST_DEREFERENCE, unit, (0, 0));
+        crate::units::cu_small::last_dereference(&mut crate::units::cu_body::game::Game::default(), unit);
     } else {
         eu_more::last_dereference(&mut Simple, unit);
     }

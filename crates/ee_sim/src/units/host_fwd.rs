@@ -1046,14 +1046,12 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_TECH_NUM_CLASSES => crate::units::rec::with_node_data(a, |d| d.class_count() as i64).unwrap_or(0),
         EE_UNITS_UB_PART_LEFT_OUT => i64::from(crate::units::uck_dispatch::game::part_left_out(a, b)),
         EE_UNITS_UB_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
-        EE_UNITS_UB_TARGET_IGNORED => i64::from(
-            crate::units::cu_small::game::ee_units_cu_small(
-                crate::units::cu_small::EE_UNITS_CU_S_DO_IS_TARGET_IGNORED,
-                p(a),
-                p(b),
-                i64::from(c != 0),
-            ) != 0,
-        ),
+        EE_UNITS_UB_TARGET_IGNORED => i64::from(crate::units::cu_small::is_target_ignored(
+            &mut crate::units::cu_body::game::Game::default(),
+            a,
+            b,
+            c != 0,
+        )),
         EE_UNITS_UB_LOAD_CARGO => {
             crate::units::cu_cargo::load_cargo(
                 &mut crate::units::cu_body::game::Game::default(),
