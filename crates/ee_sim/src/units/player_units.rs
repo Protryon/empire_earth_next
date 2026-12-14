@@ -84,22 +84,10 @@ pub const EE_UNITS_PLAYER_NEXT_COMPLEX: i32 = 27;
 pub const EE_UNITS_PLAYER_RTS_ADD_UNIT: i32 = 29;
 /// `gWorld.ActivateUnit(i[0])`
 pub const EE_UNITS_PLAYER_ACTIVATE: i32 = 30;
-/// node `i[0]`'s `mIsAvailable` (the member, not the virtual)
-pub const EE_UNITS_PLAYER_NODE_IS_AVAILABLE: i32 = 31;
-/// `mTechnologies->SetNodeAvailable(i[0], i[1])`
-pub const EE_UNITS_PLAYER_SET_NODE_AVAILABLE: i32 = 32;
-/// `mTechnologies->Research(i[0], NULL)`
-pub const EE_UNITS_PLAYER_RESEARCH: i32 = 33;
 /// `gWorld.mNumPlayers`
 pub const EE_UNITS_PLAYER_NUM_PLAYERS: i32 = 34;
 /// `UnitPlaced(i[0])` (virtual)
 pub const EE_UNITS_PLAYER_UNIT_PLACED: i32 = 35;
-/// `GetTechTree()->Get(kTechCitizen)->Contains(i[0])`
-pub const EE_UNITS_PLAYER_CITIZEN_CONTAINS: i32 = 36;
-/// technology `i[0]`'s node's `GetIsObsolete()` (virtual)
-pub const EE_UNITS_PLAYER_TECH_OBSOLETE: i32 = 37;
-/// technology `i[0]`'s node's `mIsAllowed = i[1]`
-pub const EE_UNITS_PLAYER_TECH_ALLOW: i32 = 38;
 /// `gPhysics->GetUnitSwapKind(i[0])`
 pub const EE_UNITS_PLAYER_SWAP_KIND: i32 = 39;
 /// `EEAddDeadUnitStatistic(i[0])` (the series, 0: none)
@@ -110,8 +98,6 @@ pub const EE_UNITS_PLAYER_STATS_RESET: i32 = 41;
 pub const EE_UNITS_PLAYER_ADD_TO_TOWN: i32 = 43;
 /// `AddUnitToHerd(i[0])`
 pub const EE_UNITS_PLAYER_ADD_TO_HERD: i32 = 44;
-/// `gCivPowersManager.HasPower(this, i[0])`
-pub const EE_UNITS_PLAYER_CIV_POWER: i32 = 45;
 /// the exploration power's pulse: `PulseSight(true, its amount, unit i[0]'s id)`
 pub const EE_UNITS_PLAYER_PULSE_EXPLORATION: i32 = 46;
 // (47 was UpdateWallUnit: ee_sim::astar cm_unit.rs; the tests' host still notes it under 47)
@@ -180,8 +166,8 @@ const TECH_TOWN_CENTER: i64 = 1025;
 const TECH_CAPITOL: i64 = 1053;
 const TECH_NONE: i32 = 100_000;
 /// `kCivPowerExploration`, `kCivPowerSlavery`
-const POWER_EXPLORATION: i64 = 0x2c;
-const POWER_SLAVERY: i64 = 0x27;
+const POWER_EXPLORATION: i32 = 0x2c;
+const POWER_SLAVERY: i32 = 0x27;
 /// `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`
 const TYPE_CITIZEN: i64 = 0x20;
 const TYPE_FEMALE_CITIZEN: i64 = 0x1e0;
@@ -417,15 +403,6 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     pub(crate) fn wonders<R>(&mut self, f: impl FnOnce(&mut EeUnitsPlayerWonders) -> R) -> R {
         self.fields_mut(|fl| f(&mut fl.mWonderState))
     }
-    fn allow(&mut self, tech: i64, allowed: bool) {
-        self.h.ask(EE_UNITS_PLAYER_TECH_ALLOW, &[tech, i64::from(allowed)]);
-    }
-    fn obsolete(&mut self, tech: i64) -> bool {
-        self.h.ask(EE_UNITS_PLAYER_TECH_OBSOLETE, &[tech]) != 0
-    }
-    fn citizen_contains(&mut self, unit_type: u32) -> bool {
-        self.h.ask(EE_UNITS_PLAYER_CITIZEN_CONTAINS, &[unit_type as i64]) != 0
-    }
     fn update_wall(&mut self, unit: i64, flag: bool) {
         // `gContinentManager.UpdateWallUnit(unit, flag)` (cm_unit.rs)
         #[cfg(not(test))]
@@ -437,14 +414,12 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
     /// the exploration power's pulse at a new town center or capitol
     fn exploration_pulse(&mut self, unit: i64, unit_type: u32) {
-        if self.h.ask(EE_UNITS_PLAYER_CIV_POWER, &[POWER_EXPLORATION]) != 0
-            && (unit_type == TYPE_TOWN_CENTER || unit_type == TYPE_CAPITOL)
-        {
+        if self.h.civ_power(POWER_EXPLORATION) && (unit_type == TYPE_TOWN_CENTER || unit_type == TYPE_CAPITOL) {
             self.h.ask(EE_UNITS_PLAYER_PULSE_EXPLORATION, &[unit]);
         }
     }
     fn is_wonder_node(&mut self, node: i64) -> bool {
-        node != 0 && self.node_info(node).kind == NODE_KIND_WONDER
+        node != 0 && self.h.node_info(node).kind == NODE_KIND_WONDER
     }
 
     /// `EEPlayer::AddUnit`: the population, `RTSPlayer::AddUnit`, the activation, the unit's technology made
@@ -462,35 +437,35 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             }
         }
         let tech = self.unit(x).technology;
-        let node = self.node(tech);
-        let was_unavailable = node != 0 && self.h.ask(EE_UNITS_PLAYER_NODE_IS_AVAILABLE, &[node]) == 0;
-        self.h.ask(EE_UNITS_PLAYER_SET_NODE_AVAILABLE, &[tech as i64, 1]);
+        let node = self.h.node(tech);
+        let was_unavailable = node != 0 && !self.h.availability_flag(node);
+        self.h.set_available(tech, true);
         let u = self.unit(x);
         if u.complex != 0 && u.built && self.h.ask(EE_UNITS_PLAYER_NUM_PLAYERS, &[]) > 0 {
-            self.h.ask(EE_UNITS_PLAYER_RESEARCH, &[tech as i64]);
+            self.h.research(tech);
         }
         if was_unavailable {
-            self.h.ask(EE_UNITS_PLAYER_SET_NODE_AVAILABLE, &[tech as i64, 0]);
+            self.h.set_available(tech, false);
         }
         self.h.ask(EE_UNITS_PLAYER_UNIT_PLACED, &[x]);
         let u = self.unit(x);
         if !u.land_building && u.vital && (u.complex == 0 || u.first_part) {
             self.saved_mut(|s| s.mEndOfGameCount = s.mEndOfGameCount.wrapping_add(1));
         }
-        if self.citizen_contains(u.unit_type) {
+        if self.h.citizen_contains(u.unit_type) {
             let capitols = self.saved_mut(|s| {
                 s.mNumCapitols = s.mNumCapitols.wrapping_add(1);
                 s.mNumCapitols
             });
             if capitols == 1 && !self.h.play_state().shutdown {
                 self.h.refresh_group();
-                if self.obsolete(TECH_SETTLEMENT) {
-                    self.allow(TECH_TOWN_CENTER, true);
+                if self.h.obsolete(TECH_SETTLEMENT) {
+                    self.h.allow(TECH_TOWN_CENTER, true);
                 } else {
-                    self.allow(TECH_SETTLEMENT, true);
-                    self.allow(TECH_TOWN_CENTER, false);
+                    self.h.allow(TECH_SETTLEMENT, true);
+                    self.h.allow(TECH_TOWN_CENTER, false);
                 }
-                self.allow(TECH_CAPITOL, false);
+                self.h.allow(TECH_CAPITOL, false);
             }
         }
         let u = self.unit(x);
@@ -583,7 +558,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             self.h.ask(EE_UNITS_PLAYER_REMOVE_SITE, &[u.complex as i64]);
         }
         let u = self.unit(x);
-        if self.citizen_contains(u.unit_type) {
+        if self.h.citizen_contains(u.unit_type) {
             let capitols = self.saved_mut(|s| {
                 s.mNumCapitols = s.mNumCapitols.wrapping_sub(1);
                 s.mNumCapitols
@@ -592,11 +567,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 if self.h.play_state().interface {
                     self.h.refresh_group();
                 }
-                self.allow(TECH_CAPITOL, true);
-                if self.obsolete(TECH_SETTLEMENT) {
-                    self.allow(TECH_TOWN_CENTER, false);
+                self.h.allow(TECH_CAPITOL, true);
+                if self.h.obsolete(TECH_SETTLEMENT) {
+                    self.h.allow(TECH_TOWN_CENTER, false);
                 } else {
-                    self.allow(TECH_SETTLEMENT, false);
+                    self.h.allow(TECH_SETTLEMENT, false);
                 }
             }
         }
@@ -620,7 +595,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// site, then (outside a load, on the game screen) the town and the walls.
     pub fn unit_completed(&mut self, c: i64) {
         let tech = self.unit(c).technology;
-        let node = self.node(tech);
+        let node = self.h.node(tech);
         if self.is_wonder_node(node) {
             self.h.ask(EE_UNITS_PLAYER_OWNER_ADD_WONDER, &[c]);
             if self.h.play_state().victory {
@@ -692,11 +667,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// a hero technology: the node of `tech` makes a unit class that is a hero
     fn makes_hero(&mut self, tech: i32) -> bool {
-        let node = self.node(tech);
+        let node = self.h.node(tech);
         if node == 0 {
             return false;
         }
-        let unit_class = self.node_info(node).unit_class;
+        let unit_class = self.h.node_info(node).unit_class;
         unit_class > 0 && self.h.class(unit_class).is_some_and(|c| c.hero)
     }
 
@@ -995,7 +970,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     /// or female by a draw per producer tried) at the first capitol that makes one, else the first town center; the
     /// local player hears it and the interval grows by one.
     pub fn update_free_unit_power(&mut self) {
-        if self.h.ask(EE_UNITS_PLAYER_CIV_POWER, &[POWER_SLAVERY]) == 0 {
+        if !self.h.civ_power(POWER_SLAVERY) {
             return;
         }
         let due = self.saved_mut(|s| {
