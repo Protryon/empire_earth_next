@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub conversion_records:
+        Vec<(crate::combat::decide::EeCombatCanConvertIn, crate::combat::decide::EeCombatCanConvertOut)>,
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
@@ -168,7 +170,10 @@ impl UcHost for Mock {
             UnitCapture::Impact { water, .. } => {
                 (crate::units::ucs_impact::EE_UNITS_UCS_CAPTURE_IMPACT, 0, i64::from(water))
             }
-            UnitCapture::CanConvert { .. } => (crate::units::ucp_people::EE_UNITS_UCP_CAN_CONVERT_CAPTURE, 0, 0),
+            UnitCapture::CanConvert { input, output } => {
+                self.conversion_records.push((*input, *output));
+                return;
+            }
         };
         self.uc(op, 0, 0, a, b, 0, &mut [0.0; 4]);
     }
