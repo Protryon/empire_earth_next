@@ -37,8 +37,6 @@ pub(crate) struct Scratch {
     handle: EeUnitsEffectHandle,
     tile: Tile,
     line: Vec<Tile>,
-    pub(super) conversion: EeUnitsEffectHandle,
-    pub(super) nearby: Vec<u64>,
     pub(super) boarding: Vec<Tile>,
     pub(super) surrounding: Vec<Tile>,
     // Only the current operation uses this list. A reentrant dispatch has its own Scratch.

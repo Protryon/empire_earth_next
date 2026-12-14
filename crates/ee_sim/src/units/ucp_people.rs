@@ -1,11 +1,6 @@
-//! The people's unit bodies over their C++ statements (the units' lane, round 7; were EEUnitClassPeople.cpp):
-//! `EEPlayUnitEffect`, `UpdateCitizen`, the priest's `BasicPriestUpdateConversion`, `BasicPriestConvertTarget`,
-//! `EECanConvert` (the decision ee_combat's can_convert, its CBCN record a C++ statement),
-//! `BasicPriestShowConversionEffects`/`BasicPriestHideConversionEffects`, and the unit's step timers
-//! (`UpdateReloadTimer`, `UpdateTargetSearchTimer`, `UpdateHealSearchTimer`, `UpdateRottingAwayTime`,
-//! `UpdateResourcesRotting`: the countdowns step.rs's over the store, their USTM notes notes.rs's, as the C++ called
-//! them). Each C++ statement one `EE_UNITS_UCP_*` case of `ee_units_uc_host` (EEUnitClass.cpp; the class
-//! host's statements, `EE_UNITS_UC_*`, reach EEUnitClass.cpp's through it), in the original's order.
+//! Citizen research, priest conversion decisions, and unit step timers.
+//! The live simulation reads owned records and releases borrows before
+//! queuing effects or commands. Formula captures include the inputs used.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -17,113 +12,6 @@ use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 
-/// the handle's reset (`theHandle = {0}`)
-pub const EE_UNITS_UCP_RESET_HANDLE: i32 = 1412;
-/// `unit->GetPower()`
-pub const EE_UNITS_UCP_POWER: i32 = 1423;
-/// `EEGetConversionCost(complex unit a)`
-pub const EE_UNITS_UCP_CONVERSION_COST: i32 = 1424;
-/// `static_cast<EEComplexUnit*>(EEAttackUnitCast(unit->GetGoal())->GetAttackTarget())`
-pub const EE_UNITS_UCP_CONVERSION_TARGET: i32 = 1425;
-/// complex unit `a`'s `mPlayer == unit->mPlayer`
-pub const EE_UNITS_UCP_SAME_PLAYER: i32 = 1426;
-/// `unit->mPlayer->mEnemies[complex unit a->mPlayer->GetPlayerID()]`
-pub const EE_UNITS_UCP_ENEMY_STATE: i32 = 1427;
-/// `unit->ReleaseConversionEffect()`
-pub const EE_UNITS_UCP_RELEASE_CONVERSION: i32 = 1428;
-/// `unit->ClearGoals(0)`
-pub const EE_UNITS_UCP_CLEAR_GOALS: i32 = 1429;
-/// `UIsNone32(unit->mConversionEffect.mValue)`
-pub const EE_UNITS_UCP_NO_CONVERSION_EFFECT: i32 = 1430;
-/// `gWorld.GetEffectManager()->CreateUnitEffect(complex unit a,
-/// EEGraphicEffect::Get(kGraphicEffectPriestConversionIndiator), &the handle, 0, 0, 0)`
-pub const EE_UNITS_UCP_CREATE_INDICATOR: i32 = 1431;
-/// `unit->mConversionEffect != the handle`
-pub const EE_UNITS_UCP_HANDLE_DIFFERS: i32 = 1432;
-/// `unit->mConversionEffect = the handle`
-pub const EE_UNITS_UCP_KEEP_HANDLE: i32 = 1433;
-/// complex unit `a`'s `mPlayer->mEvents.AddPlayerEvent(a's tile, unit's tile, 1, a->GetPlayer(), -1, false)`
-pub const EE_UNITS_UCP_CONVERSION_EVENT: i32 = 1434;
-/// `gPhysics->mGameTime - unit->mConversionStartTime < (unsigned long)class->mMinConversionTime`
-pub const EE_UNITS_UCP_TOO_SOON: i32 = 1435;
-/// `unit->mWorkTimer` (an int)
-pub const EE_UNITS_UCP_WORK_TIMER_INT: i32 = 1436;
-/// `f[0] = ` complex unit `a`'s `mStats->mConversionResistance`
-pub const EE_UNITS_UCP_RESISTANCE: i32 = 1437;
-/// `gCivPowersManager.HasPower(unit->GetPlayer(), kCivPowerAdaptation)`
-pub const EE_UNITS_UCP_HAS_ADAPTATION: i32 = 1438;
-/// `unit->mUnitClass->IsCrusader()`
-pub const EE_UNITS_UCP_IS_CRUSADER: i32 = 1439;
-/// `unit->mUnitClass->mCategory`
-pub const EE_UNITS_UCP_UNIT_CATEGORY: i32 = 1440;
-/// complex unit `a`'s `mUnitClass->mUnitType`
-pub const EE_UNITS_UCP_TYPE_OF: i32 = 1441;
-/// `f[0] = unit->mStats->mConversionRate`
-pub const EE_UNITS_UCP_CONVERSION_RATE: i32 = 1442;
-/// `f[0] = ` complex unit `a`'s `mPlayer->mConversionFactor`
-pub const EE_UNITS_UCP_CONVERSION_FACTOR: i32 = 1443;
-/// `f[0] = gPhysics->mRandom.Generate()`
-pub const EE_UNITS_UCP_RANDOM: i32 = 1445;
-/// complex unit `a`'s `GetComplexUnit()->mIsDisabled`
-pub const EE_UNITS_UCP_DISABLED_OF: i32 = 1446;
-/// complex unit `a`'s `GetComplexUnit()->IsProtected()`
-pub const EE_UNITS_UCP_PROTECTED_OF: i32 = 1447;
-/// complex unit `a`'s `mPlayer`
-pub const EE_UNITS_UCP_PLAYER_OF: i32 = 1448;
-/// complex unit `a`'s `mStats`
-pub const EE_UNITS_UCP_STATS_OF: i32 = 1450;
-/// `unit->mPlayer->mAreaConversion == true`
-pub const EE_UNITS_UCP_AREA_CONVERSION: i32 = 1451;
-/// `ee_units_uu_units_near(f[0..3], gWorldTable.GetFloatValue(kWorldAreaConversionRadius), &the units list)`
-pub const EE_UNITS_UCP_UNITS_NEAR: i32 = 1452;
-/// the units list's `[b]`
-pub const EE_UNITS_UCP_UNITS_AT: i32 = 1453;
-/// `((EEMapTile*)unit a->mTile)->IsSeenBy(unit->GetPlayer()) == true`
-pub const EE_UNITS_UCP_TILE_SEEN: i32 = 1454;
-/// `unit->mConversionStartTime`
-pub const EE_UNITS_UCP_CONVERSION_START: i32 = 1456;
-/// `unit->mConversionStartTime = 0`
-pub const EE_UNITS_UCP_CLEAR_CONVERSION_START: i32 = 1457;
-/// stats `a`'s `mCreationSound`
-pub const EE_UNITS_UCP_STATS_CREATION_SOUND: i32 = 1458;
-/// `unit->mPlayer == gWorld.mPlayers[gWorld.mCurrentPlayer]`
-pub const EE_UNITS_UCP_UNIT_PLAYER_CURRENT: i32 = 1459;
-/// player `a == gWorld.mPlayers[gWorld.mCurrentPlayer]`
-pub const EE_UNITS_UCP_PLAYER_CURRENT: i32 = 1460;
-/// `gSoundManager->Play(sound a->mSampleID, 1.0f, 0.0f, 1.0f, false, NULL)`
-pub const EE_UNITS_UCP_PLAY_FULL: i32 = 1461;
-/// `class->mCategory`
-pub const EE_UNITS_UCP_CLASS_CATEGORY: i32 = 1462;
-/// `unit->mCloaked`
-pub const EE_UNITS_UCP_CLOAKED: i32 = 1463;
-/// `gWorld.GetEffectManager()->CreateUnitEffect(unit, EEGraphicEffect::Get(b), &the handle, 0, 0, 0)`
-pub const EE_UNITS_UCP_CREATE_EFFECT: i32 = 1464;
-/// `unit->mCloaked = the handle.mValue`
-pub const EE_UNITS_UCP_CLOAKED_HANDLE: i32 = 1465;
-/// `unit->SetGrowTime(the handle.mValue)`
-pub const EE_UNITS_UCP_GROW_HANDLE: i32 = 1466;
-/// `EEComputeSoundParameters(EESoundObject::Get(kSoundPriestTowerConvert)->mVolume, GE3DPoint(f[0..3]), f[0], f[1],
-/// f[2], kBasicPriestSoundFactor)`
-pub const EE_UNITS_UCP_TOWER_SOUND_AT: i32 = 1467;
-/// `gSoundManager->Play(EESoundObject::Get(kSoundPriestTowerConvert)->mSampleID, f[0], f[1], f[2], false, NULL)`
-pub const EE_UNITS_UCP_PLAY_TOWER_SOUND: i32 = 1468;
-/// `(long)unit->mCloaked > 0`
-pub const EE_UNITS_UCP_HAS_CLOAKED_EFFECT: i32 = 1469;
-/// `gWorld.GetEffectManager()->DestroyEffect(EEUcpHandle(unit->mCloaked))`
-pub const EE_UNITS_UCP_DESTROY_CLOAKED_EFFECT: i32 = 1470;
-/// `unit->mCloaked = 0`
-pub const EE_UNITS_UCP_CLEAR_CLOAKED: i32 = 1471;
-/// `unit->mGrowTime > 0`
-pub const EE_UNITS_UCP_HAS_GROW_EFFECT: i32 = 1472;
-/// `gWorld.GetEffectManager()->DestroyEffect(EEUcpHandle(unit->mGrowTime))`
-pub const EE_UNITS_UCP_DESTROY_GROW_EFFECT: i32 = 1473;
-/// `unit->SetGrowTime(0)`
-pub const EE_UNITS_UCP_CLEAR_GROW_TIME: i32 = 1474;
-/// the units list's `clear()`
-pub const EE_UNITS_UCP_UNITS_CLEAR: i32 = 1481;
-/// the units list's `size()`
-pub const EE_UNITS_UCP_UNITS_LEN: i32 = 1482;
-
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
 const GOAL_EXPLORE: i64 = 10;
@@ -131,16 +19,18 @@ const ACTION_IDLE: i64 = 5000;
 const ACTION_REPAIR_BUILDING: i64 = 4002;
 const ACTION_GATHER_RESOURCE: i64 = 4004;
 const TECH_NONE: i64 = 100000;
+#[cfg(not(test))]
 const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
 #[cfg(not(test))]
 const CATEGORY_LAND_PRIEST: i64 = 0xd;
+#[cfg(not(test))]
 const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
 #[cfg(not(test))]
 const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
 #[cfg(not(test))]
 const TECH_EPOCH_COPPER: i64 = 2;
 /// the temple's swirl and smoke effects (`kGraphicEffectPriestTowerSwirlEffect`, `...SmokeGenerator`)
-const PRIEST_TOWER_EFFECTS: [i64; 2] = [0xd9, 0xda];
+const PRIEST_TOWER_EFFECTS: [u32; 2] = [0xd9, 0xda];
 /// the step notes' kinds (`kUnitStep*`, ee/EEUnitStore.h)
 const STEP_KIND_RELOAD: u32 = 1;
 const STEP_KIND_TARGET_SEARCH: u32 = 2;
@@ -286,13 +176,13 @@ fn update_conversion<H: ConversionHost + ?Sized>(
     convert: impl FnMut(&mut H, u64) -> u64,
 ) {
     let mut s = S { h: &mut *h, class, unit };
-    if s.s(EE_UNITS_UCP_POWER) < s.a(EE_UNITS_UCP_CONVERSION_COST, unit) {
+    if s.h.power(unit) < s.h.cost(unit) {
         return;
     }
-    let target = s.s(EE_UNITS_UCP_CONVERSION_TARGET) as u64;
-    if s.a(EE_UNITS_UCP_SAME_PLAYER, target) != 0 || s.a(EE_UNITS_UCP_ENEMY_STATE, target) == 0 {
-        s.s(EE_UNITS_UCP_RELEASE_CONVERSION);
-        s.s(EE_UNITS_UCP_CLEAR_GOALS);
+    let target = s.h.target(unit);
+    if !s.h.is_enemy(unit, target) {
+        s.h.release(unit);
+        s.h.clear_goals(unit);
         hide_conversion(s.h, class, unit);
         if s.h.current_goal(s.unit) == 0 {
             s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_IDLE);
@@ -300,43 +190,25 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
         return;
     }
-    if s.s(EE_UNITS_UCP_NO_CONVERSION_EFFECT) != 0 {
-        s.s(EE_UNITS_UCP_RESET_HANDLE);
-        if s.a(EE_UNITS_UCP_CREATE_INDICATOR, target) == 0 && s.s(EE_UNITS_UCP_HANDLE_DIFFERS) != 0 {
-            s.s(EE_UNITS_UCP_KEEP_HANDLE);
+    if s.h.indicator(unit) == u32::MAX {
+        let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
+        let mut handle = 0;
+        if s.h.create_effect(target, effect, &mut handle) && s.h.indicator(unit) != handle {
+            s.h.edit_unit(unit, UnitEdit::ConversionEffect(handle));
         }
         show_conversion(s.h, class, unit);
-        s.a(EE_UNITS_UCP_CONVERSION_EVENT, target);
+        s.h.warn(unit, target);
     }
-    if s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0 {
+    if s.s(EE_UNITS_UC_WORLD_IN_CINEMATIC) != 0 || s.h.too_soon(unit, class) {
         return;
     }
-    if s.s(EE_UNITS_UCP_TOO_SOON) != 0 {
-        return;
-    }
-    let mut i = EeCombatConversionIn {
-        work_timer: s.s(EE_UNITS_UCP_WORK_TIMER_INT) as i32,
-        tick_seconds: s.float(EE_UNITS_UC_TICK_SECONDS, 0, 0),
-        resistance: s.float(EE_UNITS_UCP_RESISTANCE, target, 0),
-        ..Default::default()
-    };
-    i.adaptation = i32::from(
-        i.resistance == 1.0
-            && s.s(EE_UNITS_UCP_HAS_ADAPTATION) != 0
-            && s.s(EE_UNITS_UCP_IS_CRUSADER) == 0
-            && s.s(EE_UNITS_UCP_UNIT_CATEGORY) != CATEGORY_BUILDING_PRIEST
-            && s.a(EE_UNITS_UCP_TYPE_OF, target) == UNIT_TYPE_TOWN_CENTER,
-    );
-    i.rate = s.float(EE_UNITS_UCP_CONVERSION_RATE, 0, 0);
-    i.factor = s.float(EE_UNITS_UCP_CONVERSION_FACTOR, target, 0);
+    let work_timer = s.h.elapsed(unit);
+    let tick_seconds = s.float(EE_UNITS_UC_TICK_SECONDS, 0, 0);
+    let i = s.h.attempt(unit, target, work_timer, tick_seconds);
     let o = crate::combat::captured::ee_combat_conversion_captured(&i);
     let time = o.timer;
     if o.due != 0 {
-        if s.float(EE_UNITS_UCP_RANDOM, 0, 0) <= o.threshold
-            && (s.a(EE_UNITS_UC_TILE_NODE, target) == 0
-                || s.a(EE_UNITS_UCP_DISABLED_OF, target) == 0
-                || s.a(EE_UNITS_UCP_PROTECTED_OF, target) != 0)
-        {
+        if s.h.random() <= o.threshold && (s.a(EE_UNITS_UC_TILE_NODE, target) == 0 || s.h.available(target)) {
             convert_target(s.h, class, unit, target, convert);
         } else {
             s.h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
@@ -356,42 +228,64 @@ fn convert_target<H: ConversionHost + ?Sized>(
     mut convert: impl FnMut(&mut H, u64) -> u64,
 ) {
     let mut s = S { h: &mut *h, class, unit };
-    let old_player = s.a(EE_UNITS_UCP_PLAYER_OF, target) as u64;
-    s.s(EE_UNITS_UCP_RELEASE_CONVERSION);
+    let old_player = s.h.owner(target);
+    s.h.release(unit);
     hide_conversion(s.h, class, unit);
     let converted = convert(s.h, target);
-    let stats = s.a(EE_UNITS_UCP_STATS_OF, converted) as u64;
-    if s.s(EE_UNITS_UCP_AREA_CONVERSION) != 0 {
-        let mut location = [0.0f32; 3];
+    let stats = s.h.stats(converted);
+    if s.h.area_conversion(unit) {
+        let mut location = [0.; 3];
         s.point(EE_UNITS_UC_LOCATION, converted, 0, 0, &mut location);
-        s.s(EE_UNITS_UCP_UNITS_CLEAR);
-        s.point(EE_UNITS_UCP_UNITS_NEAR, 0, 0, 0, &mut location);
-        let count = s.s(EE_UNITS_UCP_UNITS_LEN);
-        let near: Vec<u64> = (0..count).map(|k| s.b(EE_UNITS_UCP_UNITS_AT, k) as u64).collect();
+        let near = s.h.nearby(location);
         for &other in near.iter().rev() {
-            if s.h.complex_handle(other) != 0 && s.a(EE_UNITS_UCP_TILE_SEEN, other) != 0 {
-                let complex = s.h.complex_handle(other);
+            let complex = s.h.complex_handle(other);
+            if complex != 0 && s.h.seen(unit, other) {
                 if can_convert(s.h, unit, complex).0 {
                     convert(s.h, other);
                 }
             }
         }
     }
-    let cost = s.a(EE_UNITS_UCP_CONVERSION_COST, unit);
+    let cost = s.h.cost(unit);
     s.h.edit_unit(unit, UnitEdit::SpendFaith(cost));
-    if s.s(EE_UNITS_UCP_CONVERSION_START) != 0 {
-        s.s(EE_UNITS_UCP_CLEAR_CONVERSION_START);
+    if s.h.started(unit) {
+        s.h.edit_unit(unit, UnitEdit::ClearConversionStart);
     }
-    let sound = s.a(EE_UNITS_UCP_STATS_CREATION_SOUND, stats) as u64;
-    if sound == 0 {
-        return;
-    }
-    if s.s(EE_UNITS_UCP_UNIT_PLAYER_CURRENT) != 0 || s.a(EE_UNITS_UCP_PLAYER_CURRENT, old_player) != 0 {
-        s.a(EE_UNITS_UCP_PLAY_FULL, sound);
+    let sound = s.h.creation_sound(stats);
+    if sound != 0 && s.h.involved(unit, old_player) {
+        s.h.play_full(sound);
     }
 }
 
 trait ConversionHost: UcHost {
+    fn power(&self, unit: u64) -> i64;
+    fn cost(&mut self, unit: u64) -> i64;
+    fn target(&self, unit: u64) -> u64;
+    fn is_enemy(&self, unit: u64, target: u64) -> bool;
+    fn release(&mut self, unit: u64);
+    fn clear_goals(&mut self, unit: u64);
+    fn indicator(&self, unit: u64) -> u32;
+    fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool;
+    fn warn(&mut self, unit: u64, target: u64);
+    fn too_soon(&self, unit: u64, class: u64) -> bool;
+    fn elapsed(&mut self, unit: u64) -> i32;
+    fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn;
+    fn random(&mut self) -> f32;
+    fn available(&self, target: u64) -> bool;
+    fn owner(&self, unit: u64) -> u64;
+    fn stats(&self, unit: u64) -> u64;
+    fn area_conversion(&self, unit: u64) -> bool;
+    fn nearby(&self, at: [f32; 3]) -> Vec<u64>;
+    fn seen(&self, unit: u64, other: u64) -> bool;
+    fn started(&self, unit: u64) -> bool;
+    fn creation_sound(&self, stats: u64) -> u64;
+    fn involved(&self, unit: u64, old_player: u64) -> bool;
+    fn play_full(&mut self, sound: u64);
+    fn temple(&self, class: u64) -> bool;
+    fn swirl(&self, unit: u64) -> u32;
+    fn smoke(&self, unit: u64) -> u32;
+    fn play_tower(&mut self, at: [f32; 3]);
+    fn destroy(&mut self, handle: u32);
     fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn;
 }
 
@@ -415,44 +309,40 @@ fn can_convert<H: ConversionHost + ?Sized>(h: &mut H, priest: u64, target: u64) 
 
 /// `BasicPriestShowConversionEffects(unit)`: a temple not already showing them starts the tower swirl and smoke
 /// effects and plays the tower convert sound.
-pub fn show_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UCP_CLASS_CATEGORY) != CATEGORY_BUILDING_PRIEST || s.s(EE_UNITS_UCP_CLOAKED) != 0 {
+fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+    if !h.temple(class) || h.swirl(unit) != 0 {
         return;
     }
-    s.s(EE_UNITS_UCP_RESET_HANDLE);
-    if s.b(EE_UNITS_UCP_CREATE_EFFECT, PRIEST_TOWER_EFFECTS[0]) == 0 {
-        s.s(EE_UNITS_UCP_CLOAKED_HANDLE);
+    let mut handle = 0;
+    if h.create_effect(unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
+        h.edit_unit(unit, UnitEdit::Cloaked(handle));
     }
-    if s.b(EE_UNITS_UCP_CREATE_EFFECT, PRIEST_TOWER_EFFECTS[1]) == 0 {
-        s.s(EE_UNITS_UCP_GROW_HANDLE);
+    if h.create_effect(unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
+        h.edit_unit(unit, UnitEdit::GrowTime(handle));
     }
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut position);
-    let mut f = [position[0], position[1], position[2], 0.0];
-    s.f(EE_UNITS_UCP_TOWER_SOUND_AT, 0, 0, 0, &mut f);
-    s.f(EE_UNITS_UCP_PLAY_TOWER_SOUND, 0, 0, 0, &mut f);
+    let mut at = [0.; 3];
+    S { h: &mut *h, class, unit }.point(EE_UNITS_UC_POSITION, unit, 0, 0, &mut at);
+    h.play_tower(at);
 }
 
-/// `BasicPriestHideConversionEffects(unit)`: a temple's tower swirl and smoke effects destroyed.
-pub fn hide_conversion<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UCP_CLASS_CATEGORY) != CATEGORY_BUILDING_PRIEST {
+/// The signed swirl handle and unsigned smoke handle have different sentinels.
+fn hide_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+    if !h.temple(class) {
         return;
     }
-    if s.s(EE_UNITS_UCP_HAS_CLOAKED_EFFECT) != 0 {
-        s.s(EE_UNITS_UCP_DESTROY_CLOAKED_EFFECT);
-        s.s(EE_UNITS_UCP_CLEAR_CLOAKED);
+    let swirl = h.swirl(unit);
+    if swirl as i32 > 0 {
+        h.destroy(swirl);
+        h.edit_unit(unit, UnitEdit::Cloaked(0));
     }
-    if s.s(EE_UNITS_UCP_HAS_GROW_EFFECT) == 0 {
-        return;
+    let smoke = h.smoke(unit);
+    if smoke != 0 {
+        h.destroy(smoke);
+        h.edit_unit(unit, UnitEdit::GrowTime(0));
     }
-    s.s(EE_UNITS_UCP_DESTROY_GROW_EFFECT);
-    s.s(EE_UNITS_UCP_CLEAR_GROW_TIME);
 }
 
-/// Tick values are fetched from the host before borrowing the World. Both
-/// the store mirror and the USTM digest belong to that same World.
+/// Timer inputs, the store mirror and the USTM digest all belong to a single step.
 #[derive(Clone, Copy)]
 pub(super) enum TimerStep {
     Combat(i32),
@@ -560,10 +450,16 @@ impl TimerStep {
     }
 
     #[cfg(not(test))]
-    fn apply(self, handle: u64) -> i32 {
+    fn apply(handle: u64, step: impl FnOnce(i32, f32) -> Self) -> i32 {
         crate::world::game_hooks::with_world_mut(|w| {
             let capture = w.recording.active();
-            self.apply_in(w, handle, capture).unwrap_or(0)
+            // Both addresses come from the installed world and physics records.
+            // The address getters perform no simulation work or registration.
+            let (ms, seconds) = crate::world::WorldView::from_world(w)
+                .and_then(|view| view.physics())
+                .map(|p| (p.get().mTickTimeMs as i32, p.get().mTickTime))
+                .unwrap_or_default();
+            step(ms, seconds).apply_in(w, handle, capture).unwrap_or(0)
         })
     }
 }
@@ -573,39 +469,10 @@ pub mod game {
     use super::*;
     use std::os::raw::c_void;
 
-    use crate::units::uc_body::game::uc_host;
+    use crate::units::uc_body::game::Game;
+    use crate::units::{audio, cu_body, host_fwd, rec};
 
-    /// The people's host (`ee_units_uc_host`, EEUnitClass.cpp's since units round 14; the plain statements are the views').
-    #[derive(Default)]
-    struct GameP {
-        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
-    }
-
-    impl UcHost for GameP {
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::tech_cases::uc(op, unit, a) {
-                return v;
-            }
-            if let Some(v) = crate::units::uc_view::uc_view(
-                &mut self.scratch,
-                crate::units::uc_view::Kind::People,
-                op,
-                class,
-                unit,
-                a,
-                b,
-                c,
-                f,
-            ) {
-                return v;
-            }
-            // SAFETY: the body runs inside the C++ member that handed over its live class and unit
-            uc_host(op, [class, unit, a], [b, c], f)
-        }
-    }
-
-    impl CitizenHost for GameP {
+    impl CitizenHost for Game {
         fn queue_requires_idle(&self, unit: u64) -> bool {
             crate::units::rec::with_world_unit(unit, |world, u| {
                 u.owned_goal_queue(0)
@@ -658,7 +525,155 @@ pub mod game {
         }
     }
 
-    impl ConversionHost for GameP {
+    impl ConversionHost for Game {
+        fn power(&self, unit: u64) -> i64 {
+            rec::with_unit(unit, |u| i64::from(u.complex.mPower)).unwrap_or_default()
+        }
+        fn cost(&mut self, unit: u64) -> i64 {
+            crate::units::uc_host_fwd::conversion_cost(unit)
+        }
+        fn target(&self, unit: u64) -> u64 {
+            let goal = rec::with_unit(unit, |u| u.complex.mGoalState).flatten().map_or(0, crate::ids::GoalId::to_raw);
+            if goal == 0
+                || crate::units::goal_obj::goal_kind_at(goal as usize)
+                    != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8
+            {
+                return 0;
+            }
+            crate::combat::goal_attack::attack_of(goal).target
+        }
+        fn is_enemy(&self, unit: u64, target: u64) -> bool {
+            rec::with_read(|t| {
+                let owner = rec::unit_view(t, unit)?.player()?;
+                let other = rec::unit_view(t, target)?.player()?;
+                Some(owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
+            })
+            .unwrap_or(false)
+        }
+        fn release(&mut self, unit: u64) {
+            crate::units::cu_world::release_conversion_effect(&mut cu_body::game::Game::default(), unit);
+        }
+        fn clear_goals(&mut self, unit: u64) {
+            crate::units::cu_life::clear_goals(&mut cu_body::game::Game::default(), unit, 0);
+        }
+        fn indicator(&self, unit: u64) -> u32 {
+            rec::with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or_default()
+        }
+        fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool {
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            let created = effects().create(&EffectRequest {
+                graphic_effect: host_fwd::graphic_effect(effect),
+                place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+            });
+            if !created.handle.is_none() {
+                *handle = created.handle.0;
+            }
+            created.result == 0
+        }
+        fn warn(&mut self, unit: u64, target: u64) {
+            let pos = |u: &crate::world::Unit| (u.rts.mTileX, u.rts.mTileY);
+            if let (Some((x, y)), Some(from)) = (rec::with_unit(target, pos), rec::with_unit(unit, pos)) {
+                host_fwd::add_event(rec::unit_player_handle(target), x, y, from, 1, -1);
+            }
+        }
+        fn too_soon(&self, unit: u64, class: u64) -> bool {
+            let now = crate::units::cu_view::game_time() as u32;
+            let start = rec::with_unit(unit, |u| u.complex.mConversionStartTime).unwrap_or_default();
+            let min = rec::with_class(class, |c| c.unit_class().fields.mMinConversionTime as u32).unwrap_or_default();
+            now.wrapping_sub(start) < min
+        }
+        fn elapsed(&mut self, unit: u64) -> i32 {
+            self.work_timer(unit)
+        }
+        fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
+            let resistance = rec::with_unit_stats(target, |s| s.mConversionResistance).unwrap_or_default();
+            let adaptation = resistance == 1.
+                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32) != 0
+                && !crate::units::uc_is::ee_units_uc_is(
+                    rec::unit_class_handle(unit),
+                    crate::units::uc_is::EE_UNITS_UC_IS_CRUSADER,
+                )
+                && !rec::with_unit_class(unit, |_, c| c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST)
+                    .unwrap_or(false)
+                && rec::with_unit_class(target, |_, c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER)
+                    .unwrap_or(false);
+            let rate = rec::with_unit_stats(unit, |s| s.mConversionRate).unwrap_or_default();
+            let factor =
+                rec::with_read(|t| Some(rec::unit_view(t, target)?.player()?.player().fields.mConversionFactor))
+                    .unwrap_or_default();
+            EeCombatConversionIn {
+                work_timer,
+                tick_seconds,
+                resistance,
+                adaptation: i32::from(adaptation),
+                rate,
+                factor,
+            }
+        }
+        fn random(&mut self) -> f32 {
+            crate::units::uc_view::physics_generate()
+        }
+        fn available(&self, target: u64) -> bool {
+            rec::with_unit(rec::complex_handle(target), |u| {
+                !u.complex.mIsDisabled || matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
+            })
+            .unwrap_or(true)
+        }
+        fn owner(&self, unit: u64) -> u64 {
+            rec::unit_player_handle(unit)
+        }
+        fn stats(&self, unit: u64) -> u64 {
+            rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or_default()
+        }
+        fn area_conversion(&self, unit: u64) -> bool {
+            rec::with_read(|t| Some(rec::unit_view(t, unit)?.player()?.player().fields.mAreaConversion))
+                .unwrap_or(false)
+        }
+        fn nearby(&self, at: [f32; 3]) -> Vec<u64> {
+            let radius = ee_data::tables::ee_data_world_entry(35).mFloatValue;
+            crate::units::uu_ffi::units_near(at, radius)
+        }
+        fn seen(&self, unit: u64, other: u64) -> bool {
+            rec::with_read(|t| {
+                let player = rec::unit_view(t, unit).and_then(|u| u.player());
+                let pid = player.as_ref().map_or(0, |p| p.id() as usize);
+                rec::unit_view(t, other).and_then(|u| u.tile()).is_some_and(|tile| tile.visibility(pid) > 1)
+                    || player.is_some_and(|p| p.sees_all())
+            })
+        }
+        fn started(&self, unit: u64) -> bool {
+            rec::with_unit(unit, |u| u.complex.mConversionStartTime != 0).unwrap_or(false)
+        }
+        fn creation_sound(&self, stats: u64) -> u64 {
+            rec::with_read(|t| rec::stats_view(t, stats).map_or(0, |s| s.links().mCreationSound.raw() as u64))
+        }
+        fn involved(&self, unit: u64, old_player: u64) -> bool {
+            let owner = self.owner(unit);
+            let current = crate::units::cu_view::current_player().unwrap_or_default();
+            owner == current || old_player == current
+        }
+        fn play_full(&mut self, sound: u64) {
+            audio::play(sound, audio::Playback::Once([1., 0., 1.]));
+        }
+        fn temple(&self, class: u64) -> bool {
+            rec::with_class(class, |c| c.category() as i64 == CATEGORY_BUILDING_PRIEST).unwrap_or(false)
+        }
+        fn swirl(&self, unit: u64) -> u32 {
+            rec::with_unit(unit, |u| u.complex.mCloaked).unwrap_or_default()
+        }
+        fn smoke(&self, unit: u64) -> u32 {
+            rec::with_unit(unit, |u| u.complex.mGrowTime).unwrap_or_default()
+        }
+        fn play_tower(&mut self, at: [f32; 3]) {
+            let sound = crate::world::game_hooks::shared()
+                .sounds
+                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
+            let params = crate::units::uu_ffi::compute_sound(audio::volume(sound), at);
+            audio::play(sound, audio::Playback::Once(params));
+        }
+        fn destroy(&mut self, handle: u32) {
+            host_fwd::destroy_effect(handle);
+        }
         fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
             use crate::units::{host_fwd, rec, uc_host_fwd, uc_is};
             let cost = uc_host_fwd::conversion_cost(priest) as i32;
@@ -745,39 +760,31 @@ pub mod game {
     }
 
     pub fn play_effect(unit: u64, technology: i32) {
-        play_unit_effect(&mut GameP::default(), 0, unit, i64::from(technology));
+        play_unit_effect(&mut Game::default(), 0, unit, i64::from(technology));
     }
 
     pub(crate) fn citizen(class: u64, unit: u64) {
-        update_citizen(&mut GameP::default(), class, unit);
+        update_citizen(&mut Game::default(), class, unit);
     }
 
     pub(crate) fn hide_effects(class: u64, unit: u64) {
-        hide_conversion(&mut GameP::default(), class, unit);
+        hide_conversion(&mut Game::default(), class, unit);
     }
 
     pub(crate) fn heal_search(unit: u64) {
-        let tick =
-            crate::units::rec::with_read(|t| crate::world::WorldView::global(t)?.physics().map(|p| p.get().mTickTime));
-        TimerStep::HealSearch(tick.unwrap_or_default()).apply(unit);
+        TimerStep::apply(unit, |_, seconds| TimerStep::HealSearch(seconds));
     }
-
-    fn tick_ms() -> i32 {
-        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.tick_ms() as i32))
-    }
-
     pub(crate) fn rotting_time(unit: u64) -> i32 {
-        TimerStep::Rotting(tick_ms()).apply(unit)
+        TimerStep::apply(unit, |ms, _| TimerStep::Rotting(ms))
     }
-
     pub(crate) fn resources_rotting(unit: u64) {
-        TimerStep::ResourcesRotting(tick_ms()).apply(unit);
+        TimerStep::apply(unit, |ms, _| TimerStep::ResourcesRotting(ms));
     }
 
     /// Both temple and basic priest updates end with this action. Each target
     /// observes the current owner after any effects from earlier conversions.
     pub(crate) fn convert_due(class: u64, unit: u64, mut commands: impl FnMut(crate::units::uu_body::UnitAction)) {
-        update_conversion(&mut GameP::default(), class, unit, |h, target| {
+        update_conversion(&mut Game::default(), class, unit, |h, target| {
             // Resolve the same live or staged owner as creation and use the
             // player's actual ID, which can differ from its staging slot.
             let id = S { h, class, unit }.s(EE_UNITS_UC_UNIT_PLAYER_ID);
@@ -785,15 +792,14 @@ pub mod game {
         });
     }
 
-    /// The clock is sampled before the mutable borrow. No host statement can
-    /// intervene between a unit's reload and target-search countdowns.
+    /// No host statement can intervene between a unit's reload and target-search countdowns.
     pub(crate) fn combat_timers(unit: u64) {
-        TimerStep::Combat(tick_ms()).apply(unit);
+        TimerStep::apply(unit, |ms, _| TimerStep::Combat(ms));
     }
 
     /// The shield status belongs to this query. Cyber units skip the shield check.
     pub(crate) fn conversion(priest: u64, target: u64) -> (bool, Option<bool>) {
-        can_convert(&mut GameP::default(), priest, target)
+        can_convert(&mut Game::default(), priest, target)
     }
 
     /// `EECanConvert(priest, target, flag)`: whether the priest can convert the target now; `flag` written when the

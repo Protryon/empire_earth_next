@@ -407,8 +407,11 @@ pub(crate) fn world_context(
                 }
             }
             EE_COMBAT_W_LAUNCH_STORED_MISSILE => {
-                let what = crate::units::ucs_shots::EE_UNITS_UCS_DO_LAUNCH_STORED;
-                crate::units::ucs_shots::game::ee_units_ucs_call(what, (class as usize as u64, object), 0, None);
+                crate::units::ucs_shots::launch_stored(
+                    &mut crate::units::ucs_shots::game::GameS::default(),
+                    class as usize as u64,
+                    object,
+                );
                 0
             }
             EE_COMBAT_W_RELOAD => {
