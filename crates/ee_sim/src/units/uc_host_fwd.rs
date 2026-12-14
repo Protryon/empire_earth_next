@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_point};
+use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point};
 use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
 use crate::units::rec::with_unit;
 use crate::units::rust_goal::*;
@@ -133,7 +133,7 @@ fn is_human(player: u64) -> i64 {
 }
 
 /// `CreateUnitEffect` ignoring its output handle.
-fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
+pub(super) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
     let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
     i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
@@ -152,7 +152,7 @@ pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields:
 }
 
 /// `player->GetPlayerID()` of a live player
-fn player_id(player: u64) -> Option<u32> {
+pub(super) fn player_id(player: u64) -> Option<u32> {
     read_player(player, |p| p.id())
 }
 
@@ -258,7 +258,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::world::game_hooks::shared().ui.reset_panel();
             0
         }
-        EE_UNITS_UC_SIMPLE_CREATE => crate::units::eu_more::game::create_unit(class, [b as i32, c as i32], a) as i64,
         EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
             let (owner, death, tx, ty) = crate::world::game_hooks::with_world(|w| {
                 let owner = WorldView::from_world(w)?.player(0)?.id();
@@ -312,11 +311,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
         }
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
-        EE_UNITS_UC_GROUND_POINT => {
-            let out = crate::terrain::ground::project(a, [f[0], f[1], f[2]]);
-            f[..3].copy_from_slice(&out);
-            0
-        }
         EE_UNITS_UC_R_SOUND_VOLUME => {
             f[0] = audio::volume(a);
             0
@@ -394,9 +388,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::uck_dispatch::game::sound_params([class, unit, a], &mut outs);
             0
         }
-        EE_UNITS_UC_COMPLEX_CREATE => {
-            crate::units::u12a_small::game::cu_create_init(class, a, b as u64, c as u32) as i64
-        }
         EE_UNITS_UC_LAUNCH_PROJECTILE => {
             let mut pt = [f[0], f[1], f[2]];
             i64::from(
@@ -410,18 +401,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_CAN_ATTACK_CLASS => {
             i64::from(crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(a)))
-        }
-        EE_UNITS_UC_LEVEL_GROUND => {
-            use crate::units::uu::UuHost;
-            let mesh = if a == 0 { crate::units::uu_host::Game.map() } else { a };
-            crate::units::cls_level_host::ee_units_lv_level_ground(
-                class,
-                mesh,
-                b as u32 as u64,
-                c as u32 as u64,
-                &mut f[0],
-            );
-            0
         }
         // the weather's IsInStorm(the unit's tile, false, true)
         EE_UNITS_UC_IN_STORM => {
@@ -440,10 +419,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
-        EE_UNITS_UC_GOAL_SUITS => i64::from(call(crate::units::rust_goal::GoalAction::Suits, a, b as u64, 0) != 0),
-        EE_UNITS_UC_GOAL_CLONE => {
-            call(crate::units::rust_goal::GoalAction::Clone, a, 0, u64::from(crate::units::goal_obj::goal_b1c(a)))
-        }
         EE_UNITS_UC_GOAL_IS_LOAD => i64::from(kind(a) == 7 || kind(a) == 12),
         EE_UNITS_UC_GOAL_ADD_CREATED => {
             call(crate::units::rust_goal::GoalAction::AddCreatedUnit, a, b as u64, 0);
@@ -457,10 +432,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
-        EE_UNITS_UC_GOAL_SET_LOCATION => {
-            ee_units_location_goal_set_point(a, f[0], f[1], f[2]);
-            0
-        }
         // `delete goal`: its destructor's DESTROY, then its storage
         EE_UNITS_UC_DELETE_GOAL => {
             if a != 0 {
@@ -477,9 +448,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the new goals (EEUGRust::New*)
         EE_UNITS_UC_NEW_LOCATION => {
             ee_units_goal_new_location(false, f[0], f[1], f[2], true, false, 0.0, false, 0) as i64
-        }
-        EE_UNITS_UC_NEW_LOCATION_2D => {
-            ee_units_goal_new_location(false, f[0], f[1], 0.0, true, false, 0.0, false, 0) as i64
         }
         EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
@@ -509,23 +477,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
             0
         }
-        EE_UNITS_UC_UNIT_LOAD_MEDIA => {
-            crate::units::unit_calls::game::load_media(a, b != 0);
-            0
-        }
-        EE_UNITS_UC_INSERT_UNLISTED => {
-            crate::units::us_fill::game::ee_units_store_insert_unlisted_object(a);
-            0
-        }
         // the effects (world effects.rs: the game's registered ones)
         EE_UNITS_UC_PLACED_EFFECT => {
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
             let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
             effects().create(&EffectRequest { graphic_effect: a, place: EffectPlace::Placed { at } });
-            0
-        }
-        EE_UNITS_UC_ATTACHED_EFFECT_ON => {
-            unit_effect(a, class_links(class)?.mAttachedEffect.raw() as u64, b != 0);
             0
         }
         EE_UNITS_UC_CREATION_EFFECT_ON | EE_UNITS_UC_WORLD_CREATION_EFFECT_ON => {
@@ -574,16 +530,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             .unwrap_or(false);
             i64::from(found)
         }
-        EE_UNITS_UC_CREATE_RUNWAYS => {
-            let player = player_id(b as u64)?;
-            crate::units::cls_level_host::ee_units_lv_create_runways(
-                class,
-                other,
-                player as i32 as i64,
-                u8::from(c != 0),
-            );
-            0
-        }
         EE_UNITS_UC_CAN_PRODUCE => {
             let tech = crate::units::host_fwd::with_class(b as u64, |k| k.fields.mTechnology)?;
             i64::from(crate::units::player_kind::ee_units_player_can_produce(
@@ -601,16 +547,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let unit_type = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
             class_at(unit_type as i32 as usize) as i64
         }
-        EE_UNITS_UC_CHECK_BUTTONS | EE_UNITS_UC_LOAD_CLASS_MEDIA_OF => {
-            let unit_type = ClassProfile::read(class)?.unit_type;
-            crate::units::player_rest::media_check(
-                &mut crate::units::player_rest::game::Game,
-                a as u64,
-                unit_type as i32,
-                op == EE_UNITS_UC_CHECK_BUTTONS,
-            );
-            0
-        }
         EE_UNITS_UC_R_CAN_GET_TO_UNIT => i64::from(crate::astar::cm_inline::can_get_to_unit(a, unit)),
         EE_UNITS_UC_R_FIND_DROP_LOCATION => {
             let mut at = [f[0], f[1], f[2]];
@@ -622,17 +558,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
         // the players' (player_kind.rs: `IsHuman` is the kind tag; the rts lists are ee_game's)
         EE_UNITS_UC_IS_HUMAN => is_human(crate::units::rec::unit_player_handle(unit)),
-        EE_UNITS_UC_ADD_UNIT_ENTRY => {
-            crate::units::placement::queue(a, b as u64);
-            0
-        }
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
         // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
         EE_UNITS_UC_TOTAL_POPULATION => {
             crate::cp::player_world::total_population(crate::units::rec::unit_player_handle(unit), true, false) as i32
                 as i64
         }
-        EE_UNITS_UC_FREE_CAMERA => crate::units::host_fwd::free_camera(),
         EE_UNITS_UC_POSITION => {
             let of = a;
             f[..3].copy_from_slice(&crate::units::unit_geom::position_of(of));

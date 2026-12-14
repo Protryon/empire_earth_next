@@ -71,9 +71,9 @@ pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
 }
 
 /// Initialize only after publishing the new unit to its arena.
-fn create_init(heap: bool, args: (u64, u64, u64, u32), init: impl FnOnce(u64, (u64, u64, u64, u32))) -> u64 {
+fn create_init(heap: bool, init: impl FnOnce(u64)) -> u64 {
     let unit = allocate(heap);
-    init(unit, args);
+    init(unit);
     unit
 }
 
@@ -238,8 +238,17 @@ pub mod game {
     }
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
-    pub fn cu_create_init(class: u64, transformation: u64, player: u64, goal_queues: u32) -> u64 {
-        create_init(heap(), (class, transformation, player, goal_queues), crate::units::cu_life::game::ee_units_cu_init)
+    pub fn cu_create_init(class: u64, transformation: &[[f32; 4]; 4], player: u64, goal_queues: u32) -> u64 {
+        create_init(heap(), |unit| {
+            crate::units::cu_life::init(
+                &mut Game::default(),
+                unit,
+                class,
+                *transformation,
+                player,
+                i64::from(goal_queues),
+            );
+        })
     }
 
     /// `EEComplexUnit::DistanceSquaredTo`: between two transformations' positions (row-major 4 x 4: x and y are
@@ -335,9 +344,9 @@ mod tests {
         assert!(r.log.iter().all(|e| e.1 == heap));
         let mut observed = None;
         let args = (0x90, 0x91, 0x92, 3);
-        let pool = create_init(false, args, |unit, params| {
+        let pool = create_init(false, |unit| {
             assert!(crate::units::rec::unit_id(unit).is_some());
-            observed = Some((unit, params));
+            observed = Some((unit, args));
         });
         assert_eq!(observed, Some((pool, args)));
         crate::units::rec::with_units_mut(|arena| {

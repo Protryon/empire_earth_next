@@ -144,7 +144,6 @@ fn kinds_call(
     // `(long)inB`, `(long)inC`, `inC != 0`, `(long)(inC >> 1)` and `inC & 1`, as the members took them
     let (lb, lc) = (b as i32 as i64, c as i32 as i64);
     let (player, found) = ((c >> 1) as i32 as i64, c & 1);
-    let flag = |v: i64| i64::from(v != 0);
     // the Rust entry points the C++ members called, with the live class, unit and objects the body handed
     // over, as the members passed them on
     {

@@ -11,7 +11,6 @@
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, floor_unsigned, um_cos};
@@ -166,8 +165,8 @@ pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, un
             let id = s.h.passenger(cargo).id;
             s.h.edit_unit(unit, UnitEdit::ExitingUnit(id));
             if explore {
-                s.ab(EE_UNITS_UC_START_ACTION, cargo, ACTION_FIND_UNEXPLORED_AREA);
-                s.a(EE_UNITS_UC_ACTION_CHANGED, cargo);
+                s.h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA);
+                s.h.unit_action_changed(cargo);
             }
             return true;
         }
@@ -206,23 +205,21 @@ pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u
 fn copy_goal<H: UcHost + UcbRust + ?Sized>(s: &mut S<'_, H>, goal: u64, cargo: u64, position: &mut [f32; 3]) -> u64 {
     if goal != 0 && s.h.rally(goal) == Rally::Attack {
         let attack = goal;
-        if s.ab(EE_UNITS_UC_GOAL_SUITS, attack, cargo as i64) != 0 && s.h.attack_unit_target(attack) != 0 && {
+        if s.h.goal_suits(attack, cargo) && s.h.attack_unit_target(attack) != 0 && {
             let target = s.h.attack_unit_target(attack);
             s.h.alive(target)
         } {
-            s.a(EE_UNITS_UC_GOAL_CLONE, attack) as u64
+            s.h.clone_goal(attack)
         } else {
             let target = s.h.attack_unit_target(attack);
             let [x, y] = s.h.tile_coords(target).map(|v| v as f32);
-            let mut f = [x, y, 0.0, 0.0];
-            s.f(EE_UNITS_UC_NEW_LOCATION_2D, 0, 0, 0, &mut f) as u64
+            s.h.new_location_2d([x, y])
         }
-    } else if s.ab(EE_UNITS_UC_GOAL_SUITS, goal, cargo as i64) != 0 {
-        s.a(EE_UNITS_UC_GOAL_CLONE, goal) as u64
+    } else if s.h.goal_suits(goal, cargo) {
+        s.h.clone_goal(goal)
     } else {
         s.h.read_goal_location(goal, position);
-        let mut p = *position;
-        s.point(EE_UNITS_UC_NEW_LOCATION, 0, 0, 0, &mut p) as u64
+        s.h.new_location(*position)
     }
 }
 
@@ -231,8 +228,7 @@ fn drop_goal<H: UcHost + UcbRust + ?Sized>(s: &mut S<'_, H>, cargo: u64, target:
     if last && crate::units::uc_rest::tile_free(s.h, floor_unsigned(target[0]), floor_unsigned(target[1])) {
         s.h.unload_goal(cargo, [target[0] as i32, target[1] as i32])
     } else {
-        let mut p = target;
-        s.point(EE_UNITS_UC_NEW_LOCATION, 0, 0, 0, &mut p) as u64
+        s.h.new_location(target)
     }
 }
 
@@ -292,7 +288,7 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
         while i < s.h.queue_length(cargo, 1) {
             let queued = s.h.queued(cargo, 1, i);
             let copy = copy_goal(&mut s, queued, cargo, &mut position);
-            s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, cargo, copy as i64);
+            s.h.queue_goal(cargo, copy);
             i += 1;
         }
     } else {
@@ -318,7 +314,7 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
             }
         }
         if !p.detached && (p.human || p.goal == 0) {
-            s.a(EE_UNITS_UC_CLEAR_GOAL_QUEUE, cargo);
+            s.h.clear_goal_queue(cargo);
             let mut i = 0usize;
             while i < s.h.queue_length(unit, queue) {
                 let rally = s.h.queued(unit, queue, i);
@@ -332,7 +328,7 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
                 } else {
                     goal = copy_goal(&mut s, rally, cargo, &mut position);
                 }
-                s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, cargo, goal as i64);
+                s.h.queue_goal(cargo, goal);
                 i += 1;
             }
         } else if !p.human && p.unit_type == UNIT_TYPE_PARATROOPER_PLANE && p.goal != 0 {
@@ -340,12 +336,12 @@ pub fn release_unit<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u
             let own = p.goal;
             s.h.read_goal_location(own, &mut target);
             let copy = drop_goal(&mut s, cargo, target, true);
-            s.ab(EE_UNITS_UC_QUEUE_GOAL_ON, cargo, copy as i64);
+            s.h.queue_goal(cargo, copy);
         }
     }
     s.h.set_home(cargo, unit);
-    s.ab(EE_UNITS_UC_START_ACTION, cargo, ACTION_TAKEOFF);
-    s.a(EE_UNITS_UC_ACTION_CHANGED, cargo);
+    s.h.start_unit_action(cargo, ACTION_TAKEOFF);
+    s.h.unit_action_changed(cargo);
     s.h.edit_unit(s.unit, UnitEdit::ExitingUnit(-1));
 }
 
@@ -532,8 +528,8 @@ pub fn create_unit<H: UcHost + ?Sized>(
         t.m[2][3] = 0.0;
     } else if s.h.tile_at([x as i32, y as i32]) != 0 {
         let mut ground = [cx, cy, 0.0f32];
-        let map = s.s(EE_UNITS_UC_WORLD_MAP) as u64;
-        s.point(EE_UNITS_UC_GROUND_POINT, map, 0, 0, &mut ground);
+        let map = s.h.world_map();
+        ground = s.h.project_ground(map, ground);
         ground[2] += BUILDING_LIFT;
         t.m[0][3] = ground[0];
         t.m[1][3] = ground[1];
