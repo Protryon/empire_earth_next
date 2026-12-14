@@ -719,6 +719,12 @@ pub fn set_cloaked_chain<H: CloakHost + ?Sized>(h: &mut H, unit: u64, value: boo
     }
 }
 
+pub fn update_air_traffic<H: RestHost + ?Sized>(h: &mut H, p: u64) {
+    for i in 0..4 {
+        h.body(EE_UNITS_PLAYER_BODY_ATC_UPDATE, p, 0, i, 0);
+    }
+}
+
 /// `KillHerdUnits(herd, killed)`: the herd's units, the last first, killed.
 pub fn kill_herd_units<H: RestHost + ?Sized>(h: &mut H, p: u64, herd: u64, killed: bool) {
     for u in h.herd_units(herd).into_iter().rev() {
@@ -822,11 +828,7 @@ pub fn run<H: RestHost + ?Sized>(h: &mut H, p: u64, what: u32, a: u64, b: i64, c
             return h.body(EE_UNITS_PLAYER_BODY_CLOAKED, p, w, 0, 0) as u32 as i32 as i64;
         }
         EE_UNITS_PLAYER_REST_SET_ALL_RESOURCES => set_all_resources(h, p, b as i32),
-        EE_UNITS_PLAYER_REST_UPDATE_AIR_TRAFFIC => {
-            for i in 0..4 {
-                h.body(EE_UNITS_PLAYER_BODY_ATC_UPDATE, p, 0, i, 0);
-            }
-        }
+        EE_UNITS_PLAYER_REST_UPDATE_AIR_TRAFFIC => update_air_traffic(h, p),
         EE_UNITS_PLAYER_REST_REMOVING_UNIT => removing_unit(h, p, a),
         EE_UNITS_PLAYER_REST_SET_GAME_RESULT => set_game_result(h, p, b as i32),
         EE_UNITS_PLAYER_REST_ADOPT_TOWN_PATROL => return i64::from(adopt_town_patrol(h, p, a)),

@@ -283,7 +283,7 @@ impl UnitQuery {
         }
     }
 
-    fn read<R>(self, project: fn(&crate::World, u64) -> R) -> Option<R> {
+    pub(super) fn read<R>(self, project: impl FnOnce(&crate::World, u64) -> R) -> Option<R> {
         if !crate::world::game_hooks::is_installed() {
             return None;
         }
