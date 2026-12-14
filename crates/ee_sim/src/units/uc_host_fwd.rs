@@ -507,12 +507,12 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_R_LOAD_INDICATOR => {
             let fx = graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-            (crate::host::game().ee_units_fx_media)(fx, true);
+            (crate::host::game().ee_units_fx_media)(fx, crate::host::FxMediaOp::Load);
             0
         }
         EE_UNITS_UC_R_UNLOAD_INDICATOR => {
             let fx = graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32);
-            (crate::host::game().ee_units_fx_media)(fx, false);
+            (crate::host::game().ee_units_fx_media)(fx, crate::host::FxMediaOp::Unload);
             0
         }
         EE_UNITS_UC_PLAY_SAMPLE => {
@@ -546,20 +546,20 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_EFFECT_LOAD_ID => {
             let fx = graphic_effect(b as i32 as u32);
-            (crate::host::game().ee_units_fx_media)(fx, true);
+            (crate::host::game().ee_units_fx_media)(fx, crate::host::FxMediaOp::Load);
             0
         }
         EE_UNITS_UC_EFFECT_UNLOAD_ID => {
             let fx = graphic_effect(b as i32 as u32);
-            (crate::host::game().ee_units_fx_media)(fx, false);
+            (crate::host::game().ee_units_fx_media)(fx, crate::host::FxMediaOp::Unload);
             0
         }
         EE_UNITS_UC_EFFECT_LOAD => {
-            (crate::host::game().ee_units_fx_media)(a, true);
+            (crate::host::game().ee_units_fx_media)(a, crate::host::FxMediaOp::Load);
             0
         }
         EE_UNITS_UC_EFFECT_UNLOAD => {
-            (crate::host::game().ee_units_fx_media)(a, false);
+            (crate::host::game().ee_units_fx_media)(a, crate::host::FxMediaOp::Unload);
             0
         }
         EE_UNITS_UCP_SOUND_PLAY => {

@@ -1965,15 +1965,6 @@ shims! {
     fn aeh_in_cinematic() -> bool = civ_direct::aeh_in_cinematic;
     fn aeh_set_hit_points(t: usize, v: i32) = ae_direct::aeh_set_hit_points;
     fn aeh_cloak(t: usize) = ae_direct::aeh_cloak;
-    fn aeh_has_camouflage(t: usize) -> bool = civ_direct::aeh_has_camouflage;
-    fn aeh_camouflage_set_exists() -> bool = civ_direct::aeh_camouflage_set_exists;
-    fn aeh_camouflage_set_contains(t: usize) -> bool = civ_direct::aeh_camouflage_set_contains;
-    fn aeh_idle(t: usize) -> bool = ae_direct::aeh_idle;
-    fn aeh_camouflage_timer(t: usize) -> u64 = civ_direct::aeh_camouflage_timer;
-    fn aeh_u32c(t: usize) -> i64 = civ_direct::aeh_u32c;
-    fn aeh_current_player() -> usize = civ_direct::aeh_current_player;
-    fn aeh_set_cloakable_own(t: usize) = ae_direct::aeh_set_cloakable_own;
-    fn aeh_minimap_hide(t: usize) = ae_direct::aeh_minimap_hide;
     fn aeh_owner(effect: usize) -> usize = civ_direct::aeh_owner;
     fn aeh_owner_scale(owner: usize) -> f32 = civ_direct::aeh_owner_scale;
     fn aeh_leadership(owner: usize) -> f32 = civ_direct::aeh_leadership;
@@ -2126,19 +2117,9 @@ shims! {
     fn ael_t_effect(t: usize) -> usize = ae_direct::ael_t_effect;
     fn ael_t_effect18(t: usize) -> usize = ae_direct::ael_t_effect18;
     fn ael_t_media(t: usize) -> usize = ae_direct::ael_t_media;
-    fn ael_effect_load(effect: usize, on_demand: bool) = ae_direct::ael_effect_load;
-    fn ael_effect_unload(effect: usize) = ae_direct::ael_effect_unload;
-    fn ael_media_load(media: usize) = ae_direct::ael_media_load;
-    fn ael_media_unload(media: usize) = ae_direct::ael_media_unload;
     // UI lane round 12: the area effects whole (area_effect_obj.rs, area_effect_capture.rs)
     fn ae_template(effect: usize) -> usize = civ_direct::ae_template;
-    fn ae_set_template(effect: usize, t: usize) = civ_direct::ae_set_template;
-    fn ae_template_reference(t: usize) = ae_direct::ae_template_reference;
     fn ae_template_dereference(t: usize) = ae_direct::ae_template_dereference;
-    fn ae_set_unit(effect: usize, unit: usize) = civ_direct::ae_set_unit;
-    fn ae_unit_reference(unit: usize) = ae_direct::ae_unit_reference;
-    fn ae_unit_dereference(unit: usize) = ae_direct::ae_unit_dereference;
-    fn ae_morale_bonus() -> i64 = ae_direct::ae_morale_bonus;
     fn ae_unit_player_id(unit: usize) -> i32 = civ_direct::ae_unit_player_id;
     fn ae_create_unit_effect(unit: usize, effect: usize) = ae_direct::ae_create_unit_effect;
     fn aet_set_effect(t: usize, effect: usize) = ae_direct::aet_set_effect;
@@ -2146,7 +2127,6 @@ shims! {
     fn aet_set_media(t: usize, media: usize) = ae_direct::aet_set_media;
     fn ae_graphic_effect_get(id: i32) -> usize = ae_direct::ae_graphic_effect_get;
     fn ae_graphic_effect_reference(effect: usize) = ae_direct::ae_graphic_effect_reference;
-    fn ae_graphic_effect_dereference(effect: usize) = ae_direct::ae_graphic_effect_dereference;
     fn ae_media_get(id: i32) -> usize = ae_direct::ae_media_get;
     fn aem_for_each(pass: u32, arg: usize, player: u64, elapsed: f32, x: f32, y: f32) = ae_direct::aem_for_each;
     fn aem_apply_area_effects(unit: usize) = ae_direct::aem_apply_area_effects;
@@ -2158,8 +2138,6 @@ shims! {
     fn aem_templates_count(manager: usize) -> usize = ae_direct::aem_templates_count;
     fn aem_template_at(manager: usize, index: usize) -> usize = ae_direct::aem_template_at;
     fn aem_templates_clear(manager: usize) = ae_direct::aem_templates_clear;
-    fn aem_effect_new(t: usize) -> usize = ae_direct::aem_effect_new;
-    fn aem_set_effect_player(effect: usize, unit: usize) = civ_direct::aem_set_effect_player;
     fn ael_replace(list: EffectList, kept: EeAreaEffectList) = ae_direct::ael_replace;
     fn aec_num_players() -> u64 = civ_direct::aec_num_players;
     fn aec_player(index: u64) -> usize = civ_direct::aec_player;
