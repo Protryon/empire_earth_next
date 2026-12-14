@@ -31,7 +31,6 @@ enum Field {
     X,
     Y,
     MaxHp,
-    Purchased(Option<usize>),
     ClassType,
     ComplexBuilt,
     HitFraction,
@@ -177,18 +176,6 @@ impl Field {
             X => unit().map_or(0, |u| u.rts.mTileX as i64),
             Y => unit().map_or(0, |u| u.rts.mTileY as i64),
             MaxHp => stats(a).map_or(0, |s| s.fields.mMaxHitPoints as i64),
-            Purchased(index) => {
-                let Some((_, player)) =
-                    w.players().find(|(_, pl)| std::ptr::from_ref(&pl.civilization) as usize as u64 == a)
-                else {
-                    return 0;
-                };
-                let bought = &player.civilization.mPurchasedUpgrades;
-                match index {
-                    None => bought.mCount as i64,
-                    Some(i) => bought.as_slice().get(i).copied().map_or(0, i64::from),
-                }
-            }
             ClassType => by_handle(a).map_or(0, |c| c.fields.mUnitType as i64),
             ComplexBuilt => i64::from(unit_in(w, complex()).is_some_and(|u| u.complex.mIsBuilt)),
             HitFraction => {
@@ -304,8 +291,7 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
         EE_UNITS_UB_HEIGHT, EE_UNITS_UB_HIT_FRACTION, EE_UNITS_UB_HIT_POINTS, EE_UNITS_UB_IS_BUILT,
         EE_UNITS_UB_IS_PAID_FOR, EE_UNITS_UB_IS_TOWER, EE_UNITS_UB_IS_WALL, EE_UNITS_UB_MAX_HIT_POINTS,
         EE_UNITS_UB_NEXT_PART, EE_UNITS_UB_PLAYER_OF, EE_UNITS_UB_PREVIOUS_PART, EE_UNITS_UB_PRODUCTION_TIME,
-        EE_UNITS_UB_PURCHASED_AT, EE_UNITS_UB_PURCHASED_COUNT, EE_UNITS_UB_SHUTDOWN, EE_UNITS_UB_TILE_SIZE,
-        EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y, EE_UNITS_UB_UNIT_CLASS,
+        EE_UNITS_UB_SHUTDOWN, EE_UNITS_UB_TILE_SIZE, EE_UNITS_UB_TILE_X, EE_UNITS_UB_TILE_Y, EE_UNITS_UB_UNIT_CLASS,
     };
     if let Some(edit) = Edit::body(op, c) {
         return Some(edit_field(edit, a));
@@ -313,8 +299,6 @@ pub(crate) fn ub(op: i32, a: u64, c: i64) -> Option<i64> {
     let field = match op {
         crate::units::uu_body::EE_UNITS_UB_TABLE_MODEL => Field::ModelAt(c),
         crate::units::uu_body::EE_UNITS_UB_HAS_DAMAGE_EFFECT => Field::DamageEffect,
-        EE_UNITS_UB_PURCHASED_COUNT => Field::Purchased(None),
-        EE_UNITS_UB_PURCHASED_AT => Field::Purchased(Some(c as usize)),
         EE_UNITS_UB_UNIT_CLASS => Field::Class,
         EE_UNITS_UB_CLASS_TYPE => Field::ClassType,
         EE_UNITS_UB_IS_BUILT => Field::ComplexBuilt,
@@ -418,7 +402,7 @@ pub(crate) mod calls {
         use crate::units::uu_body::{
             EE_UNITS_UB_ADD_FOR_UNSEEN, EE_UNITS_UB_CLEAR_ALL_GOAL_QUEUES, EE_UNITS_UB_CLEAR_BLOCKING,
             EE_UNITS_UB_CLEAR_BUILD_TARGETS, EE_UNITS_UB_DROP_PATH, EE_UNITS_UB_DROP_UNSUITED_GOALS,
-            EE_UNITS_UB_IGNORE_TARGET, EE_UNITS_UB_NUM_POWERS, EE_UNITS_UB_OUTERMOST_CARRIER, EE_UNITS_UB_PLAY_EFFECT,
+            EE_UNITS_UB_IGNORE_TARGET, EE_UNITS_UB_OUTERMOST_CARRIER, EE_UNITS_UB_PLAY_EFFECT,
             EE_UNITS_UB_REPLACE_RESEARCH,
         };
         Some(match op {
@@ -470,7 +454,6 @@ pub(crate) mod calls {
             EE_UNITS_UB_OUTERMOST_CARRIER => {
                 crate::units::cu_inline::ee_units_cu_outermost_carrier(ptr_mut(a)) as usize as i64
             }
-            EE_UNITS_UB_NUM_POWERS => crate::tech::civ::ee_tech_civ_power_count() as i64,
             _ => return None,
         })
     }
