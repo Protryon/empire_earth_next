@@ -401,9 +401,9 @@ impl UcHost for Mock {
         self.coord_reads.push(unit);
         self.coords
     }
-    fn class_by_type(&mut self, unit_type: i64) -> u64 {
+    fn class_by_type(&mut self, unit_type: i64) -> (u64, crate::units::uc_create::ClassProfile) {
         self.class_queries.push(unit_type);
-        0
+        (0, self.creation)
     }
     fn class_of_unit(&mut self, unit: u64) -> u64 {
         self.class_by_unit.get(&unit).copied().unwrap_or_default()
@@ -430,6 +430,9 @@ impl UcHost for Mock {
     }
     fn read_transform(&mut self, unit: u64, _: &mut [[f32; 4]; 4]) {
         self.transform_reads.push((unit, self.log.len(), self.edits.len()));
+    }
+    fn queued_goal_at(&mut self, _: u64, _: usize, _: usize) -> Option<u64> {
+        None
     }
     fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
         self.queue_reads.push((unit, queue));

@@ -29,40 +29,6 @@ pub const EE_UNITS_UC_EFFECT_OWNER: i32 = 133;
 pub const EE_UNITS_UC_EFFECT_COVERS: i32 = 134;
 /// complex unit `a`'s `SetCloakableChain(true)`
 pub const EE_UNITS_UC_CLOAKABLE_CHAIN: i32 = 135;
-/// `unit->GetQueueGoals(b).size()`
-pub const EE_UNITS_UC_QUEUE_LEN: i32 = 137;
-/// `unit->GetQueueGoals(b)[c]`
-pub const EE_UNITS_UC_QUEUE_GOAL: i32 = 138;
-/// complex unit `a`'s `AddBuildTarget(EEBuildRepairGoalCast(goal b)->GetBuildTarget())`
-pub const EE_UNITS_UC_ADD_BUILD_TARGET: i32 = 140;
-/// complex unit `a`'s `GetUnitClass()->mCanGarrison`
-pub const EE_UNITS_UC_CAN_GARRISON: i32 = 141;
-/// goal `a`'s `IsLoadGoal()`
-pub const EE_UNITS_UC_GOAL_IS_LOAD: i32 = 143;
-/// goal `a`'s `AddCreatedUnit(complex unit b)`
-pub const EE_UNITS_UC_GOAL_ADD_CREATED: i32 = 144;
-/// `EELoadGarrisonGoalCast(goal a)->GetLoadContainer()`
-pub const EE_UNITS_UC_LOAD_CONTAINER: i32 = 145;
-/// complex unit `a`'s `mActiveGoal`
-pub const EE_UNITS_UC_ACTIVE_GOAL: i32 = 146;
-/// `EELoadGarrisonGoalCast(goal a)->AddLoadUnit(complex unit b)`
-pub const EE_UNITS_UC_ADD_LOAD_UNIT: i32 = 147;
-/// complex unit `a`'s `GetUnitClass()->mOuterCollisionSphere` (its bits)
-pub const EE_UNITS_UC_OUTER_SPHERE: i32 = 155;
-/// complex unit `a`'s `GetUnitClass()->GetCategory()`
-pub const EE_UNITS_UC_UNIT_CATEGORY: i32 = 156;
-/// complex unit `a`'s `CanGather(unit b, b's tile, false, true)`
-pub const EE_UNITS_UC_CAN_GATHER: i32 = 157;
-/// `EEUGRust::NewGather(unit a, 0, true)`
-pub const EE_UNITS_UC_NEW_GATHER: i32 = 158;
-/// `delete goal a`
-pub const EE_UNITS_UC_DELETE_GOAL: i32 = 159;
-/// complex unit `a`'s `SetBehavior(EEUnitBehavior::sTable[5])`
-pub const EE_UNITS_UC_GATHER_BEHAVIOR: i32 = 160;
-/// complex unit `a`'s `mGoalState`
-pub const EE_UNITS_UC_GOAL_STATE: i32 = 162;
-/// complex unit `a`'s `StartAction(a->mGoalState->GetStartAction())`
-pub const EE_UNITS_UC_START_GOAL_ACTION: i32 = 163;
 /// `unit->GetPlayer() == gWorld.mPlayers[gWorld.mCurrentPlayer]`
 pub const EE_UNITS_UC_PRODUCER_IS_CURRENT: i32 = 164;
 /// complex unit `a`'s `GetStats()->mCreationSound`
@@ -75,7 +41,9 @@ const UNIT_TYPE_AIRPORT: i64 = 0x42;
 const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
 const CATEGORY_MISSILE: i64 = 0xc;
 const CATEGORY_PROJECTILE: i64 = 9;
+#[cfg(not(test))]
 const CATEGORY_LAND_CITIZEN: i64 = 6;
+#[cfg(not(test))]
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const FAMILY_HELICOPTER: i64 = 0x10;
 const MOVEMENT_SEA: i64 = 4;
@@ -147,18 +115,28 @@ impl<H: UcRust + ?Sized> P<'_, H> {
     fn a(&mut self, op: i32, a: u64) -> i64 {
         self.h.uc(op, self.class, self.unit, a, 0, 0, &mut [0.0; 4])
     }
-    fn b(&mut self, op: i32, b: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, 0, b, 0, &mut [0.0; 4])
-    }
     fn ab(&mut self, op: i32, a: u64, b: i64) -> i64 {
         self.h.uc(op, self.class, self.unit, a, b, 0, &mut [0.0; 4])
-    }
-    fn abc(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, b, c, &mut [0.0; 4])
     }
 }
 
 pub trait Production: UcRust {
+    fn inherit_build_target(&mut self, created: u64, goal: u64);
+    fn can_garrison(&mut self, created: u64) -> bool;
+    fn load_container(&mut self, goal: u64) -> u64;
+    fn add_to_load(&mut self, container: u64, created: u64);
+    fn add_created(&mut self, goal: u64, created: u64);
+    fn copy_order(&mut self, queued: u64, created: u64) -> u64 {
+        let goal = self.clone_goal(queued);
+        if matches!(self.goal_type(goal), 7 | 12) {
+            self.add_created(goal, created);
+        }
+        goal
+    }
+    fn collision_sphere(&mut self, unit: u64) -> f32;
+    fn is_citizen(&mut self, unit: u64) -> bool;
+    fn gather_instead(&mut self, created: u64, target: u64, attack: u64) -> Option<u64>;
+    fn goal_action(&mut self, goal: u64) -> i64;
     fn production_population(&mut self, unit: u64) -> i32;
     fn is_aircraft(&mut self, class: u64) -> bool;
     fn traffic_load(&mut self, unit: u64, traffic: i32) -> (i32, i32);
@@ -180,7 +158,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     let mut goal_point = [0.0f32; 3];
     let mut goal_position = [0.0f32; 3];
     let mut created: u64 = 0;
-    let mut queue: i64 = 1;
+    let mut queue: usize = 1;
     let mut loaded = false;
     let mut success = true;
     let mut have_goal_point = false;
@@ -232,14 +210,14 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
             1
         };
         let rings = if !p.h.human_owner(unit) { 5 } else { 1 };
-        let queued = p.h.first_queued_goal(p.unit, queue as usize);
+        let queued = p.h.first_queued_goal(p.unit, queue);
         if queued != 0 {
             if p.h.class_profile(p.class).unit_type != UNIT_TYPE_AIRPORT {
-                let goal = p.h.first_queued_goal(p.unit, queue as usize);
+                let goal = p.h.first_queued_goal(p.unit, queue);
                 p.h.read_goal_location(goal, &mut goal_point);
                 have_goal_point = true;
             } else {
-                let goal = p.h.first_queued_goal(p.unit, queue as usize);
+                let goal = p.h.first_queued_goal(p.unit, queue);
                 if p.h.goal_type(goal) != GOAL_ATTACK_UNIT {
                     // the original does not set the flag on this branch
                     p.h.read_goal_location(goal, &mut goal_point);
@@ -317,31 +295,25 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
     if created == 0 {
         return false;
     }
-    if !loaded && p.h.first_queued_goal(p.unit, queue as usize) != 0 {
+    if !loaded && p.h.first_queued_goal(p.unit, queue) != 0 {
         p.h.clear_goal_queue(created);
-        let mut i: i64 = 0;
-        while i < p.b(EE_UNITS_UC_QUEUE_LEN, queue) {
-            let queued = p.abc(EE_UNITS_UC_QUEUE_GOAL, 0, queue, i) as u64;
+        // Earlier callbacks can change the producer's queue. Read one order at a time.
+        let mut i = 0;
+        while let Some(queued) = p.h.queued_goal_at(unit, queue, i) {
             i += 1;
             let mut goal: u64;
             if p.h.goal_suits(queued, created) {
                 let kind = p.h.goal_type(queued);
                 if kind == GOAL_BUILD_REPAIR {
-                    p.ab(EE_UNITS_UC_ADD_BUILD_TARGET, created, queued as i64);
+                    p.h.inherit_build_target(created, queued);
                     continue;
                 } else if kind == GOAL_LOAD_GARRISON {
-                    if p.a(EE_UNITS_UC_CAN_GARRISON, created) != 0 {
-                        goal = p.h.clone_goal(queued);
-                        if p.a(EE_UNITS_UC_GOAL_IS_LOAD, goal) != 0 {
-                            p.ab(EE_UNITS_UC_GOAL_ADD_CREATED, goal, created as i64);
-                        }
-                        let container = p.a(EE_UNITS_UC_LOAD_CONTAINER, queued) as u64;
-                        let active = p.a(EE_UNITS_UC_ACTIVE_GOAL, container) as u64;
-                        if active != 0 {
-                            p.ab(EE_UNITS_UC_ADD_LOAD_UNIT, active, created as i64);
-                        }
+                    if p.h.can_garrison(created) {
+                        goal = p.h.copy_order(queued, created);
+                        let container = p.h.load_container(queued);
+                        p.h.add_to_load(container, created);
                     } else {
-                        let container = p.a(EE_UNITS_UC_LOAD_CONTAINER, queued) as u64;
+                        let container = p.h.load_container(queued);
                         if container == 0 {
                             continue;
                         }
@@ -349,10 +321,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                         goal = p.h.new_location(goal_position);
                     }
                 } else {
-                    goal = p.h.clone_goal(queued);
-                    if p.a(EE_UNITS_UC_GOAL_IS_LOAD, goal) != 0 {
-                        p.ab(EE_UNITS_UC_GOAL_ADD_CREATED, goal, created as i64);
-                    }
+                    goal = p.h.copy_order(queued, created);
                 }
             } else {
                 p.h.read_goal_location(queued, &mut goal_position);
@@ -365,7 +334,7 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                 p.h.read_goal_location(goal, &mut goal_position);
                 let line = p.h.production_line(created, [floor(goal_position[0]), floor(goal_position[1])]);
                 if let Some((x, y)) = line.into_iter().rev().find(|&(x, y)| p.h.can_stand_on(x, y, created)) {
-                    let sphere = f32::from_bits(p.a(EE_UNITS_UC_OUTER_SPHERE, created) as u32);
+                    let sphere = p.h.collision_sphere(created);
                     let rings = ee_base::math::um::lrintf(sphere * RINGS_PER_SPHERE);
                     let find = FindPlacement {
                         point: p.h.physical_position(unit),
@@ -384,23 +353,19 @@ pub fn produce_unit<H: Production + ?Sized>(h: &mut H, class: u64, unit: u64, ma
                     }
                 }
             }
-            let created_category = p.a(EE_UNITS_UC_UNIT_CATEGORY, created);
-            if p.h.goal_type(goal) == GOAL_ATTACK_UNIT
-                && (created_category == CATEGORY_LAND_CITIZEN
-                    || p.a(EE_UNITS_UC_UNIT_CATEGORY, created) == CATEGORY_NAVAL_CITIZEN)
-            {
+            if p.h.goal_type(goal) == GOAL_ATTACK_UNIT && p.h.is_citizen(created) {
                 let target = p.h.attack_unit_target(goal);
-                if p.ab(EE_UNITS_UC_CAN_GATHER, created, target as i64) != 0 {
-                    let gather = p.a(EE_UNITS_UC_NEW_GATHER, target) as u64;
-                    p.a(EE_UNITS_UC_DELETE_GOAL, goal);
+                if let Some(gather) = p.h.gather_instead(created, target, goal) {
                     goal = gather;
-                    p.a(EE_UNITS_UC_GATHER_BEHAVIOR, created);
+                    p.h.edit_unit(created, UnitEdit::GatherBehavior);
                 }
             }
             p.h.queue_goal(created, goal);
         }
-        if p.a(EE_UNITS_UC_GOAL_STATE, created) != 0 {
-            p.a(EE_UNITS_UC_START_GOAL_ACTION, created);
+        let current = p.h.current_goal(created);
+        if current != 0 {
+            let action = p.h.goal_action(current);
+            p.h.start_unit_action(created, action);
             p.h.unit_action_changed(created);
         }
     }
@@ -423,7 +388,56 @@ pub(crate) mod game {
     use std::os::raw::c_void;
 
     use crate::units::{atc, rec, uc_view};
+    use crate::units::{goal_obj, rust_goal::GoalAction};
     impl Production for Game {
+        fn inherit_build_target(&mut self, created: u64, goal: u64) {
+            let target = goal_obj::invoke(goal, GoalAction::BuildFields, (0, 0));
+            crate::units::cu_cargo::add_build_target(
+                &mut crate::units::cu_body::game::Game::default(),
+                created,
+                target as u64,
+            );
+        }
+        fn can_garrison(&mut self, created: u64) -> bool {
+            rec::with_unit_class(created, |_, c| c.fields.mCanGarrison).unwrap_or_default()
+        }
+        fn load_container(&mut self, goal: u64) -> u64 {
+            let goal = if self.goal_type(goal) == GOAL_LOAD_GARRISON { goal } else { 0 };
+            goal_obj::invoke(goal, GoalAction::LoadFields, (0, 0)) as u64
+        }
+        fn add_to_load(&mut self, container: u64, created: u64) {
+            let active = rec::with_unit(container, |u| u.complex.mActiveGoal).flatten();
+            if let Some(active) = active {
+                let raw = active.to_raw();
+                if self.goal_type(raw) == GOAL_LOAD_GARRISON {
+                    goal_obj::invoke(raw, GoalAction::LoadAddUnit, (created, 0));
+                }
+            }
+        }
+        fn add_created(&mut self, goal: u64, created: u64) {
+            goal_obj::invoke(goal, GoalAction::AddCreatedUnit, (created, 0));
+        }
+        fn collision_sphere(&mut self, unit: u64) -> f32 {
+            rec::with_unit_class(unit, |_, c| c.fields.mOuterCollisionSphere).unwrap_or_default()
+        }
+        fn is_citizen(&mut self, unit: u64) -> bool {
+            rec::with_unit_class(unit, |_, c| {
+                matches!(i64::from(c.fields.mCategory), CATEGORY_LAND_CITIZEN | CATEGORY_NAVAL_CITIZEN)
+            })
+            .unwrap_or_default()
+        }
+        fn gather_instead(&mut self, created: u64, target: u64, attack: u64) -> Option<u64> {
+            let tile = rec::with_unit(target, |u| (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)))?;
+            if !crate::units::eu_body::game::run_can_gather((created, target), tile, (false, true)) {
+                return None;
+            }
+            let gather = crate::units::goal_calls::gather(true, target, 0);
+            goal_obj::delete_goal(attack);
+            Some(gather)
+        }
+        fn goal_action(&mut self, goal: u64) -> i64 {
+            goal_obj::invoke(goal, GoalAction::StartAction, (0, 0))
+        }
         fn production_population(&mut self, unit: u64) -> i32 {
             crate::cp::player_world::total_population(rec::unit_player_handle(unit), true, false) as i32
         }

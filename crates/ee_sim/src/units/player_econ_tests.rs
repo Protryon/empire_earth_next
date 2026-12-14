@@ -1,5 +1,4 @@
 use super::*;
-use crate::units::player::EeUnitsPlayerIo;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::world::player_fields::EeUnitsPlayerFields;
 
@@ -43,10 +42,6 @@ impl PlayerHost for Host {
     fn add(&mut self, _: i32, _: i32) {
         self.calls.push("add");
     }
-    fn call(&mut self, _: i32, _: &mut EeUnitsPlayerIo) -> i64 {
-        self.calls.push("other");
-        0
-    }
 }
 
 #[derive(Default)]
@@ -89,7 +84,7 @@ impl EconHost for Econ {
     fn unit_type(&mut self, unit: u64) -> i64 {
         unit as i64 + 1
     }
-    fn text_length(&mut self, _: u64) -> i32 {
+    fn reason_text(&mut self, _: u64, _: Option<Rejection>) -> i32 {
         12
     }
     fn player_record(&mut self) -> (i32, [i32; 5], i32) {

@@ -8,7 +8,6 @@
 
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::floor;
@@ -120,11 +119,11 @@ pub(crate) fn approach_tile([x, mut y]: [i32; 2], mut exists: impl FnMut(i32, i3
 /// `LandCallParatroopPlane(unit)`: a paratroop plane over the last map tile beyond the unit in +y, flying to the
 /// unit's goal location to unload its cargo.
 pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, [x, y]: [i32; 2]) {
-    let plane_class = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE);
+    let (plane_class, plane_profile) = h.class_by_type(UNIT_TYPE_PARATROOPER_PLANE);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
-    t.m[2][3] = h.class_profile(plane_class).cruise;
+    t.m[2][3] = plane_profile.cruise;
     t.set_orientation(RotationOrder::Ypr, YAW_PI, 0.0, 0.0);
     let plane = h.create_plane(plane_class, unit, &t);
     h.carrier_aircraft(unit, plane);
@@ -160,7 +159,7 @@ pub fn naval_created<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
 // the original's `mCollisionRadius < inValue ? false : true` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
 pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     let hull = s.h.hull(unit);
     if hull.sinking || value <= ARRIVED_SPEED {
         return true;
@@ -169,7 +168,7 @@ pub fn naval_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: 
     if s.h.tile_coords(s.unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
             || hull.radius >= 2.0
-            || (s.b(EE_UNITS_UC_QUEUE_LEN, 0) as u32 > 1 && {
+            || (s.h.queued_goal_at(unit, 0, 1).is_some() && {
                 let goal = s.h.current_goal(s.unit);
                 goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
             }))

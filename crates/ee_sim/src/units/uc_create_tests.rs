@@ -103,10 +103,7 @@ fn a_wall_farm_turns_its_pieces() {
 
 #[test]
 fn remains_rise_to_a_minimum_height() {
-    let mut h = Mock::default();
-    h.remains = 40;
-    h.human = true;
-    h.placement = true;
+    let mut h = Mock { remains: 40, human: true, placement: true, ..Default::default() };
     create_remains_unit(&mut h, 1, 2);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
     assert_eq!(h.placements[0].target, 2);

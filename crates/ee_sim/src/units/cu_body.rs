@@ -11,12 +11,6 @@ use crate::units::cu_records::{Change, ClassField, Field, Link, Query};
 /// `GetUnitClass()->CreateRemainsUnit(this)`
 pub const EE_UNITS_CU_CREATE_REMAINS_UNIT: i32 = 56;
 
-/// `mAffectingAreaEffects.Clear()`
-pub const EE_UNITS_CU_AFFECTING_CLEAR: i32 = 66;
-
-/// `mAreaEffects.Clear()`
-pub const EE_UNITS_CU_AREA_EFFECTS_CLEAR: i32 = 68;
-
 /// `gSoundManager->Stop(mSound, false)`
 pub const EE_UNITS_CU_SOUND_STOP: i32 = 79;
 
@@ -31,8 +25,6 @@ pub const EE_UNITS_CU_PART_LOAD_BUTTONS: i32 = 138;
 
 /// `mPhysicalModel.SetModel(model a's mModels[b])`
 pub const EE_UNITS_CU_PM_SET_MODEL: i32 = 150;
-/// `mPhysicalModel.SetFrame(b)`
-pub const EE_UNITS_CU_PM_SET_FRAME: i32 = 151;
 
 /// `gSoundManager->Stop(mSound, !gSoundManager->GetIsLooping(mSound))`
 pub const EE_UNITS_CU_SOUND_STOP_UNLESS_LOOPING: i32 = 155;
@@ -268,6 +260,13 @@ pub trait UnitServices {
 }
 
 pub trait UnitActions {
+    fn clear_effects(&mut self, unit: u64, list: crate::tech::area_effect::UnitEffectList);
+    fn add_generated_effect(&mut self, unit: u64, effect: u64);
+    fn set_tile_scale(&mut self, unit: u64);
+    fn set_height_at_point(&mut self, unit: u64, point: [f32; 3]);
+    fn start_fanaticism(&mut self, unit: u64);
+    fn initialize_collision(&mut self, unit: u64, class: u64);
+
     fn world_can_reach(&mut self, unit: u64, target: u64) -> bool;
     fn world_bordering(&mut self, unit: u64, target: u64) -> bool;
 
@@ -734,10 +733,6 @@ fn sa<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64) -> i64 {
     h.cu(op, unit, a, 0, 0, &mut [0.0; 4])
 }
 
-fn sb<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, b: i64) -> i64 {
-    h.cu(op, unit, 0, b, 0, &mut [0.0; 4])
-}
-
 fn sab<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64) -> i64 {
     h.cu(op, unit, a, b, 0, &mut [0.0; 4])
 }
@@ -886,9 +881,9 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     }
     clear_goal_queues(h, unit);
     h.keep_strongest(unit);
-    s(h, EE_UNITS_CU_AFFECTING_CLEAR, unit);
+    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Affecting);
 
-    s(h, EE_UNITS_CU_AREA_EFFECTS_CLEAR, unit);
+    h.clear_effects(unit, crate::tech::area_effect::UnitEffectList::Generated);
 
     h.release_conversion_effect(unit);
     h.release_heal_effect(unit);
@@ -1163,7 +1158,7 @@ pub fn set_animation<H: CuHost + ?Sized>(h: &mut H, unit: u64, part: i64, frame:
     h.write_record(unit, Change::Field(Field::Animation(part as u32)));
     if h.read_record(unit, Query::Foundation) == 0 {
         sab(h, EE_UNITS_CU_PM_SET_MODEL, unit, model, part);
-        sb(h, EE_UNITS_CU_PM_SET_FRAME, unit, frame);
+        h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame as u32));
     }
     h.write_record(unit, Change::Field(Field::ClearAnimationTime));
     h.write_record(unit, Change::Field(Field::PauseAnimation(paused)));
@@ -1314,9 +1309,7 @@ pub mod game {
 
     /// the game's host (the other cu_* modules' extern functions use it too)
     #[derive(Default)]
-    pub struct Game {
-        geometry: crate::units::cu_more::Geometry,
-    }
+    pub struct Game {}
 
     impl crate::units::cu_cargo::CuCargoHost for Game {
         fn find_placement(&mut self, p: &crate::units::cu_cargo::Placement, m: &mut [[f32; 4]; 4]) -> bool {
@@ -1361,7 +1354,7 @@ pub mod game {
         }
 
         fn cu(&mut self, op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            crate::units::host_fwd::cu(&mut self.geometry, op, unit, a, b, c, f).unwrap_or(0)
+            crate::units::host_fwd::cu(op, unit, a, b, c, f).unwrap_or(0)
         }
 
         fn pm_set_location(&mut self, unit: u64, m: &[[f32; 4]; 4]) {

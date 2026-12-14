@@ -33,8 +33,7 @@ pub const EE_UNITS_CU_S_CAPTURE_IS_IGNORED: i32 = 4019;
 
 /// `mPhysicalModel.SetModel(GetModel()->mModels[mAnimation])`
 pub const EE_UNITS_CU_S_ANIMATION_MODEL: i32 = 4050;
-/// `mPhysicalModel.SetFrame(b)`
-pub const EE_UNITS_CU_S_SET_MODEL_FRAME: i32 = 4051;
+
 fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64) -> i64 {
     h.cu(op, unit, 0, 0, 0, &mut [0.0; 4])
 }
@@ -220,7 +219,7 @@ pub fn insurance_chat<H: CuHost + ?Sized>(h: &mut H, unit: u64, player: u64, res
 /// `SetAnimationFrame(frame)`: the model of the unit's animation at `frame`.
 pub fn set_animation_frame<H: CuHost + ?Sized>(h: &mut H, unit: u64, frame: i64) {
     q(h, EE_UNITS_CU_S_ANIMATION_MODEL, unit);
-    qab(h, EE_UNITS_CU_S_SET_MODEL_FRAME, unit, 0, frame);
+    h.edit_unit(unit, crate::units::uc_body::UnitEdit::ModelFrame(frame as u32));
 }
 
 // ---- the bodies (`ee_units_cu_small`'s `what`)
@@ -458,13 +457,7 @@ mod tests {
     fn the_animation_frame() {
         let mut r = Rec::default();
         set_animation_frame(&mut r, 1, 7);
-        assert_eq!(
-            r.log,
-            [
-                (Trace::Other(EE_UNITS_CU_S_ANIMATION_MODEL), 0, 0, 0),
-                (Trace::Other(EE_UNITS_CU_S_SET_MODEL_FRAME), 0, 7, 0)
-            ]
-        );
+        assert_eq!(r.log, [(Trace::Other(EE_UNITS_CU_S_ANIMATION_MODEL), 0, 0, 0), (Trace::SetModelFrame, 0, 7, 0)]);
     }
 
     #[test]

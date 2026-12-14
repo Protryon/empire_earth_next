@@ -37,29 +37,30 @@ pub struct ClassProfile {
 
 impl ClassProfile {
     pub(crate) fn read(class: u64) -> Option<Self> {
-        crate::units::rec::with_class_ref(class, |record| {
-            let k = &record.fields;
-            Self {
-                complex: k.mIsComplex,
-                category: i64::from(k.mCategory),
-                family: i64::from(k.mFamily),
-                tile_size: k.mTileSize,
-                weight: k.mWeight,
-                traffic: k.mAirTrafficType,
-                cruise: k.mCruiseAltitude,
-                horse: k.mIsHorse,
-                special_attack: k.mHasSpecialAttack,
-                physics: !record.links.mPhysicsModel.is_null(),
-                unit_type: i64::from(k.mUnitType),
-                domains: k.mDomains,
-                pitch: k.mPitchesWithTerrain,
-                roll: k.mRollsWithTerrain,
-                goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
-                attached_effect: record.links.mAttachedEffect.raw() as u64,
-                creation_effect: record.links.mCreationEffect.raw() as u64,
-                death_effect: record.links.mDeathEffect.raw() as u64,
-            }
-        })
+        crate::units::rec::with_class_ref(class, Self::from_class)
+    }
+    pub(crate) fn from_class(record: &crate::world::UnitClass) -> Self {
+        let k = &record.fields;
+        Self {
+            complex: k.mIsComplex,
+            category: i64::from(k.mCategory),
+            family: i64::from(k.mFamily),
+            tile_size: k.mTileSize,
+            weight: k.mWeight,
+            traffic: k.mAirTrafficType,
+            cruise: k.mCruiseAltitude,
+            horse: k.mIsHorse,
+            special_attack: k.mHasSpecialAttack,
+            physics: !record.links.mPhysicsModel.is_null(),
+            unit_type: i64::from(k.mUnitType),
+            domains: k.mDomains,
+            pitch: k.mPitchesWithTerrain,
+            roll: k.mRollsWithTerrain,
+            goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
+            attached_effect: record.links.mAttachedEffect.raw() as u64,
+            creation_effect: record.links.mCreationEffect.raw() as u64,
+            death_effect: record.links.mDeathEffect.raw() as u64,
+        }
     }
     // The production and transport code reads the unsigned type field as a signed long.
     pub fn signed_type(self) -> i64 {
@@ -574,9 +575,10 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
     let farm_class;
     {
         let mut s = S { h: &mut *h, class, unit };
-        farm_class = s.h.class_by_type(farm_type);
+        let (handle, farm) = s.h.class_by_type(farm_type);
+        farm_class = handle;
         [center_x, center_y] = s.h.tile_coords(s.unit).map(i64::from);
-        size = i64::from(s.h.class_profile(farm_class).tile_size);
+        size = i64::from(farm.tile_size);
         player_id = s.a(EE_UNITS_UC_PLAYER_ID, player);
         if s.ab(EE_UNITS_UC_CAN_PRODUCE, player, farm_class as i64) == 0 {
             return;

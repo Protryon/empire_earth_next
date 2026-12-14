@@ -12,15 +12,8 @@ use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
 // ---- the statements (`op`; the answer). `a` is another object, `b`, `c` values, `f` floats.
 
-/// `mPhysicalModel.SetLocationXY(f[0], f[1])`
-pub const EE_UNITS_CU_T_PM_SET_XY: i32 = 12001;
-/// `mPhysicalModel.SetLocationXYZ(GE3DPoint(f[0], f[1], f[2]))`
-pub const EE_UNITS_CU_T_PM_SET_XYZ: i32 = 12002;
-
 /// `mPhysicalModel.SetModel((GEModel*)a)`
 pub const EE_UNITS_CU_T_PM_SET_MODEL: i32 = 12004;
-/// `mPhysicalModel.SetScale(GetUnitClass()->GetTileSize())`
-pub const EE_UNITS_CU_T_PM_SET_TILE_SCALE: i32 = 12005;
 
 fn q<H: CuHost + ?Sized>(h: &mut H, op: i32, unit: u64, a: u64, b: i64, c: i64) -> i64 {
     h.cu(op, unit, a, b, c, &mut [0.0; 4])
@@ -37,13 +30,13 @@ fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tile
 /// `SetLocationXY(x, y, update tiles)`: the unit moved, then its model's 2D location.
 pub fn set_location_xy<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
     move_to(h, unit, x, y, update_tiles);
-    h.cu(EE_UNITS_CU_T_PM_SET_XY, unit, 0, 0, 0, &mut [x, y, 0.0, 0.0]);
+    h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(x, y, None));
 }
 
 /// `SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
 pub fn set_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, p: [f32; 3], update_tiles: bool) {
     move_to(h, unit, p[0], p[1], update_tiles);
-    h.cu(EE_UNITS_CU_T_PM_SET_XYZ, unit, 0, 0, 0, &mut [p[0], p[1], p[2], 0.0]);
+    h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(p[0], p[1], Some(p[2])));
 }
 
 /// Move to the matrix translation before applying the model transform.
@@ -55,7 +48,7 @@ pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
 pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
     q(h, EE_UNITS_CU_T_PM_SET_MODEL, unit, model, 0, 0);
-    q(h, EE_UNITS_CU_T_PM_SET_TILE_SCALE, unit, 0, 0, 0);
+    h.set_tile_scale(unit);
 }
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
@@ -301,19 +294,13 @@ mod tests {
         set_location_xy(&mut r, 1, 2.5, 3.5, true);
         assert_eq!(
             r.log,
-            [
-                (Trace::MoveToLocation, 1, 0, 1, 0, [2.5, 3.5, 0.0]),
-                (Trace::Other(EE_UNITS_CU_T_PM_SET_XY), 1, 0, 0, 0, [2.5, 3.5, 0.0])
-            ]
+            [(Trace::MoveToLocation, 1, 0, 1, 0, [2.5, 3.5, 0.0]), (Trace::SetModelXY, 1, 0, 0, 0, [2.5, 3.5, 0.0])]
         );
         let mut r = Rec::default();
         set_location(&mut r, 1, [4.0, 5.0, 6.0], false);
         assert_eq!(
             r.log,
-            [
-                (Trace::MoveToLocation, 1, 0, 0, 0, [4.0, 5.0, 0.0]),
-                (Trace::Other(EE_UNITS_CU_T_PM_SET_XYZ), 1, 0, 0, 0, [4.0, 5.0, 6.0])
-            ]
+            [(Trace::MoveToLocation, 1, 0, 0, 0, [4.0, 5.0, 0.0]), (Trace::SetModelXYZ, 1, 0, 0, 0, [4.0, 5.0, 6.0])]
         );
         let mut r = Rec::default();
         let mut matrix = [[0.0; 4]; 4];
@@ -329,7 +316,7 @@ mod tests {
         );
         let mut r = Rec::default();
         set_scaled_model(&mut r, 1, 0x80);
-        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_T_PM_SET_MODEL), Trace::Other(EE_UNITS_CU_T_PM_SET_TILE_SCALE)]);
+        assert_eq!(ops(&r), [Trace::Other(EE_UNITS_CU_T_PM_SET_MODEL), Trace::SetTileScale]);
         assert_eq!(r.log[0].2, 0x80);
     }
 

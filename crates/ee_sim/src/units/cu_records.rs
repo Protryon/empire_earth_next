@@ -694,6 +694,32 @@ mod recording {
     #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
     pub enum Trace {
         Other(i32),
+        AddGeneratedEffect,
+        ClearAffecting,
+        ClearGenerated,
+        CopyLocation,
+        InitializeCollision,
+        ResetLocation,
+        SetColor,
+        SetHeightAtPoint,
+        SetModelFrame,
+        SetModelScale,
+        SetModelXY,
+        SetModelXYZ,
+        SetTileScale,
+        StartFanaticism,
+
+        ApplyOf,
+        ApplyTransformation,
+        EffectTop,
+        GroundPoint,
+        LocationOut,
+        PositionOf,
+        SetLocation,
+        TerrainPitch,
+        TerrainRoll,
+        TopPointOf,
+
         SetCommand,
         UnitSetPlanet,
         SetNextFrame,
@@ -1039,7 +1065,9 @@ mod recording {
         /// Operations on an explicit graphic, player, peer or tile do not receive the caller's unit.
         pub(in crate::units) fn subject(self, caller: u64) -> u64 {
             match self {
-                Self::FanaticismParam
+                Self::ClearGenerated
+                | Self::ClearAffecting
+                | Self::FanaticismParam
                 | Self::FanaticismPeriod
                 | Self::KillPart
                 | Self::KillUnit
