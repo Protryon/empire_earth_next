@@ -1284,8 +1284,8 @@ pub fn msg_player_act(i: &[i64], pl: P) {
         EE_NETMSG_PACT_REPORT => {
             // SAFETY: the live player (`mSavedGroups.Set(0x14, ..)`, `Set(0x15, ..)`)
             {
-                ee_sim::units::player_stats::player_record(pl as u64, 0, 0x14, i[1]);
-                ee_sim::units::player_stats::player_record(pl as u64, 0, 0x15, i[2]);
+                ee_sim::units::player_stats::series(pl as u64, 0x14).set(i[1] as i32);
+                ee_sim::units::player_stats::series(pl as u64, 0x15).set(i[2] as i32);
             }
         }
         EE_NETMSG_PACT_CLEAR_SAVED => {
