@@ -238,7 +238,7 @@ pub fn select_to_release<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -
             let mut leave = false;
             if s.a(EE_UNITS_UCB_HUMAN_OF, cargo) != 0 {
                 let cargo_class = s.a(EE_UNITS_UC_CLASS_OF, cargo) as u64;
-                let family = s.a(EE_UNITS_UC_CLASS_FAMILY, cargo_class);
+                let family = s.h.class_profile(cargo_class).family;
                 let queue = if family == FAMILY_BOMBER {
                     family_queue(family, s.a(EE_UNITS_UC_PARATROOPER_BOMBER, cargo) != 0)
                 } else {
@@ -431,8 +431,7 @@ pub fn release_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         m: &t.m,
         cargo_id: i64::from(cargo_id),
     }) as u64;
-    let mut f = [yaw, 0.0, 0.0, 0.0];
-    s.f(EE_UNITS_UC_SET_ORIENTATION, cargo, 0, 0, &mut f);
+    s.h.edit_unit(cargo, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0.0, roll: 0.0 }));
     s.a(EE_UNITS_UC_SET_PLANET, cargo);
     let category = s.s(EE_UNITS_UCB_CATEGORY_SELF);
     let carrier = (category == CATEGORY_NAVAL_BUILDING || category == CATEGORY_SPACE_BUILDING)
@@ -521,7 +520,7 @@ pub fn unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     crate::units::uc_create::base_unit_created(s.h, class, unit);
     s.h.edit_unit(unit, UnitEdit::ResourceFrom(class));
     s.h.edit_unit(s.unit, UnitEdit::RegenerationTimer(1000));
-    let unit_type = s.s(EE_UNITS_UC_THIS_UNIT_TYPE);
+    let unit_type = s.h.class_profile(s.class).unit_type;
     if unit_type == UNIT_TYPE_AIRPORT {
         let mut t = GeTransformation::IDENTITY;
         s.location_matrix(EE_UNITS_UC_LOCATION_MATRIX, unit, &mut t.m);
@@ -583,7 +582,7 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
         frame
     };
-    if s.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0
+    if s.h.class_profile(s.class).physics
         && start.map_or_else(|| s.s(EE_UNITS_UC_TILE_X) as i32 != -10000, |t| t.on_map)
     {
         s.s(EE_UNITS_UC_PHYSICS_STEP);
@@ -608,7 +607,7 @@ pub fn update_armed<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub fn priest_update<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     let mut s = st(h, class, unit);
     let (frame, start) = UnitTick::remember(s.h, class, unit);
-    if s.s(EE_UNITS_UC_HAS_PHYSICS_MODEL) != 0
+    if s.h.class_profile(s.class).physics
         && start.map_or_else(|| s.s(EE_UNITS_UCB_TILE_X_FIELD) as i32 != -10000, |t| t.on_map)
     {
         s.s(EE_UNITS_UC_PHYSICS_STEP);
@@ -673,7 +672,7 @@ pub fn create_unit_at<H: UcHost + ?Sized>(
 ) -> u64 {
     let mut s = st(h, class, 0);
     let mut t = GeTransformation { m };
-    let unit_type = s.s(EE_UNITS_UC_THIS_UNIT_TYPE);
+    let unit_type = s.h.class_profile(s.class).unit_type;
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
         t.m[2][3] = 0.0;
     } else if unit_type != UNIT_TYPE_CAMERA_OBJECT {
@@ -695,7 +694,7 @@ pub fn create_unit<H: UcHost + ?Sized>(
 ) -> u64 {
     let mut s = st(h, class, 0);
     let mut t = GeTransformation::IDENTITY;
-    let unit_type = s.s(EE_UNITS_UC_THIS_UNIT_TYPE);
+    let unit_type = s.h.class_profile(s.class).unit_type;
     let cx = x as i32 as f32 + 0.5;
     let cy = y as i32 as f32 + 0.5;
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
@@ -809,7 +808,7 @@ pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
     if !append {
         s.a(EE_UNITS_UCB_TILES_CLEAR, tiles);
     }
-    if s.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_AIRPORT {
+    if s.h.class_profile(s.class).unit_type != UNIT_TYPE_AIRPORT {
         s.abc(EE_UNITS_UCB_BASE_SURROUNDING, tiles, corners, i64::from(append));
         return;
     }

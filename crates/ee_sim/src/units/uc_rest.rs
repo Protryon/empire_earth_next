@@ -31,16 +31,12 @@ pub const EE_UNITS_UC_R_FIND_DROP_LOCATION: i32 = 3104;
 pub const EE_UNITS_UC_R_GOAL_DESTINATION: i32 = 3105;
 /// `EEGetHelicopterPriestDestination(unit, f[0..3])`
 pub const EE_UNITS_UC_R_PRIEST_DESTINATION: i32 = 3106;
-/// `f[0] = class->mCruiseAltitude`
-pub const EE_UNITS_UC_R_CRUISE_ALTITUDE: i32 = 3107;
 /// `EEFindLandingPoint(unit, f[0..3])`
 pub const EE_UNITS_UC_R_LANDING_POINT: i32 = 3108;
 /// `f[0] = class->GetHeightAt(unit, f[0..3])`
 pub const EE_UNITS_UC_R_HEIGHT_AT: i32 = 3109;
 /// `unit->SetTransformation(the transformation at a, true)`
 pub const EE_UNITS_UC_R_SET_TRANSFORMATION: i32 = 3110;
-/// `class->mCategory`
-pub const EE_UNITS_UC_R_CATEGORY: i32 = 3112;
 /// unit `a`'s `mUnitClass->mCategory`
 pub const EE_UNITS_UC_R_CATEGORY_OF: i32 = 3113;
 /// `EEGetRules().mCombat.IsElevationLauncher(b)`
@@ -141,8 +137,6 @@ pub const EE_UNITS_UC_R_GROUP_INVERSE_VELOCITY: i32 = 3148;
 pub const EE_UNITS_UC_R_STATS_INVERSE_VELOCITY: i32 = 3149;
 /// `unit->mCamouflageTimer`
 pub const EE_UNITS_UC_R_CAMOUFLAGE_TIMER: i32 = 3150;
-/// `unit->mCamouflageTimer = b`
-pub const EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER: i32 = 3151;
 /// unit `a`'s `mNextPart`
 pub const EE_UNITS_UC_R_NEXT_PART: i32 = 3152;
 /// unit `a`'s `mPreviousPart`
@@ -275,7 +269,7 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
     }
     let mut s = S { h: &mut *h, class, unit };
     if s.a(EE_UNITS_UC_GOAL_KIND, goal) == GOAL_EXPLORE {
-        target[2] = s.float(EE_UNITS_UC_R_CRUISE_ALTITUDE, 0, 0);
+        target[2] = s.h.class_profile(s.class).cruise;
     }
     s.point(EE_UNITS_UC_R_LANDING_POINT, 0, 0, 0, &mut target);
     h.path_toward(unit, position, target, false);
@@ -321,7 +315,7 @@ pub fn find_next_resource<H: UcHost + ?Sized>(
 /// target categories; the launcher's height for a launched shot).
 pub fn elevation_factor<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
     let mut s = S { h, class, unit };
-    let mut category = s.s(EE_UNITS_UC_R_CATEGORY);
+    let mut category = s.h.class_profile(s.class).category;
     let target_category = s.a(EE_UNITS_UC_R_CATEGORY_OF, target);
     let own_height = if s.b(EE_UNITS_UC_R_ELEVATION_LAUNCHER, category) != 0 {
         category = s.s(EE_UNITS_UC_R_LAUNCHER_CATEGORY);
@@ -459,9 +453,9 @@ pub fn register_class<H: UcHost + ?Sized>(h: &mut H, class: u64) {
         return;
     }
     s.a(EE_UNITS_UC_R_CLASS_REFERENCE, class);
-    let unit_type = s.a(EE_UNITS_UC_CLASS_UNIT_TYPE, class);
+    let unit_type = s.h.class_profile(class).signed_type();
     s.ab(EE_UNITS_UC_R_TABLE_SET, class, unit_type);
-    let unit_type = s.a(EE_UNITS_UC_CLASS_UNIT_TYPE, class);
+    let unit_type = s.h.class_profile(class).signed_type();
     s.b(EE_UNITS_UC_R_TYPES_PUSH, unit_type);
 }
 
@@ -511,7 +505,7 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
     let mut s = S { h, class: 0, unit };
     let timer = s.s(EE_UNITS_UC_R_CAMOUFLAGE_TIMER) as u32;
     let timer = if value { timer | 0x8000_0000 } else { timer & 0x7fff_ffff };
-    s.b(EE_UNITS_UC_R_SET_CAMOUFLAGE_TIMER, i64::from(timer));
+    s.h.edit_unit(unit, UnitEdit::CamouflageTimer(timer));
 }
 
 /// `EruptVolcano(unit)`: an attack on a random point of the volcano calamity's around the unit (statements of the
@@ -690,8 +684,8 @@ pub fn base_surrounding<H: UcHost + UcRestRust + ?Sized>(
     }
     let x = s.a(EE_UNITS_UC_R_TILE_X_OF, unit) as i32;
     let y = s.a(EE_UNITS_UC_R_TILE_Y_OF, unit) as i32;
-    let size = s.s(EE_UNITS_UC_TILE_SIZE) as i32;
-    let size2 = s.s(EE_UNITS_UC_TILE_SIZE) as i32;
+    let size = s.h.class_profile(s.class).tile_size;
+    let size2 = s.h.class_profile(s.class).tile_size;
     h.block_ring(corners, [x, y, size, size2], tiles, append);
 }
 

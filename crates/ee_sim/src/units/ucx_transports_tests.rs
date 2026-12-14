@@ -38,7 +38,7 @@ fn a_moving_cargo_takes_a_free_placement_or_the_location() {
 
 #[test]
 fn siege_towers_unload_with_the_tower_flag() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CLASS_UNIT_TYPE, UNIT_TYPE_SIEGE06_HEAVY_TOWER);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_SIEGE06_HEAVY_TOWER);
     unload_at(&mut h, 1, 2, 3, 4);
     assert_eq!(h.args(EE_UNITS_UCX_UNLOAD_AT_TILE), [(1, 3, 4)]);
 }
@@ -88,12 +88,10 @@ fn a_space_transport_sits_on_its_own_tile() {
 
 #[test]
 fn a_fortress_has_room_within_the_limit() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCX_TOTAL_POPULATION, 48)
-        .answer(EE_UNITS_UC_CLASS_POPULATION_COST, 2)
-        .answer(EE_UNITS_UC_POPULATION_LIMIT, 50);
+    let mut h =
+        Mock::default().answer(EE_UNITS_UCX_TOTAL_POPULATION, 48).weight(2).answer(EE_UNITS_UC_POPULATION_LIMIT, 50);
     assert!(fortress_has_room(&mut h, 1, 2, 3));
-    let mut h = Mock::default().answer(EE_UNITS_UCX_TOTAL_POPULATION, 49).answer(EE_UNITS_UC_CLASS_POPULATION_COST, 2);
+    let mut h = Mock::default().answer(EE_UNITS_UCX_TOTAL_POPULATION, 49).weight(2);
     assert!(!fortress_has_room(&mut h, 1, 2, 3));
     let mut h = Mock::default();
     fortress_created(&mut h, 1, 2);
