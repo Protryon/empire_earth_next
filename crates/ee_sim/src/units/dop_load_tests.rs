@@ -1,5 +1,5 @@
 use super::*;
-use crate::units::player_save::is_save_read;
+use crate::units::unit_save::stream::*;
 
 /// A file of values read in turn (a read past the end fails, leaving the old value); every operation recorded as
 /// (op, index, io.i); the gets answer from `turrets` and `contacts_empty`.
@@ -13,6 +13,11 @@ struct File {
     registered: Vec<EeUnitsLiveState>,
 }
 
+impl crate::units::save_prim::SaveIo for File {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        record(field, |tag, io| self.op(tag, 0, io))
+    }
+}
 impl SaveHost for File {
     fn register_live_state(&mut self, state: EeUnitsLiveState) {
         self.registered.push(state);
@@ -28,8 +33,8 @@ impl SaveHost for File {
             }
             return 0;
         }
-        if is_save_read(op) {
-            if op == EE_UNITS_UNIT_LOAD_READ_FLOAT {
+        if is_read(op) {
+            if op == READ_F32 {
                 return match self.floats.pop_front() {
                     Some(f) => {
                         io.f = f;
@@ -55,7 +60,7 @@ impl File {
         self.log.iter().filter(|e| e.0 == EE_UNITS_UNIT_LOAD_SET).map(|e| (e.1, e.2)).collect()
     }
     fn reads(&self) -> Vec<i32> {
-        self.log.iter().filter(|e| is_save_read(e.0)).map(|e| e.0).collect()
+        self.log.iter().filter(|e| is_read(e.0)).map(|e| e.0).collect()
     }
 }
 
@@ -73,7 +78,7 @@ fn the_build_queue_reads_its_flags_from_0xf8() {
             (EE_UNITS_UNIT_LOAD_SET_BUILD_QUEUE_PUSH, 11),
         ]
     );
-    let (l, u) = (EE_UNITS_UNIT_LOAD_READ_LONG, EE_UNITS_UNIT_LOAD_READ_ULONG);
+    let (l, u) = (READ_I32, READ_U32);
     assert_eq!(f.reads(), [l, l, u, l, u]);
     // before 0xf8 no flag: two entries of one long each
     let mut f = File { data: [2, 10, 11].into(), ..Default::default() };

@@ -1,4 +1,5 @@
 use super::*;
+use crate::units::unit_save::stream::*;
 use crate::units::unit_save::*;
 
 /// A file of primitive values: the saves push, the loads pop (a read past the end fails, leaving the old value);
@@ -11,11 +12,16 @@ struct File {
     reads: usize,
 }
 
+impl crate::units::save_prim::SaveIo for File {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        record(field, |tag, io| self.op(tag, 0, io))
+    }
+}
 impl SaveHost for File {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         self.log.push((op, index, io.i));
         match op {
-            w if crate::units::player_save::is_save_write(w) => {
+            w if is_write(w) => {
                 self.data.push_back((io.i, io.f.to_bits(), io.b));
                 0
             }
@@ -59,7 +65,7 @@ impl SaveHost for File {
                 self.data.pop_front();
                 0
             }
-            r if crate::units::player_save::is_save_read(r) => {
+            r if is_read(r) => {
                 self.reads += 1;
                 if self.fail_at == Some(self.reads) {
                     return 1;
@@ -199,17 +205,11 @@ fn a_failed_read_goes_on_at_the_original_labels() {
     let mut c2 = EeUnitsComplexUnitFields::default();
     let base = unit_load(&mut f, &mut r2, &mut u2);
     complex_load_rest(&mut f, &mut c2, &NOW, base);
-    let reads: Vec<usize> = f
-        .log
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| crate::units::player_save::is_save_read(e.0))
-        .map(|(i, _)| i)
-        .collect();
+    let reads: Vec<usize> = f.log.iter().enumerate().filter(|(_, e)| is_read(e.0)).map(|(i, _)| i).collect();
     let after = &f.log[reads[height_at - 1] + 1..];
     // no further reads of the height's chain: the next read is LoadFlags' unsigned long
-    let next = after.iter().find(|e| crate::units::player_save::is_save_read(e.0)).unwrap();
-    assert_eq!(next.0, EE_UNITS_UNIT_LOAD_READ_ULONG);
+    let next = after.iter().find(|e| is_read(e.0)).unwrap();
+    assert_eq!(next.0, READ_U32);
     assert_eq!(c2.mVelocity, 0.0);
     // EEUnit::Load failing: straight to LoadFinalVersions (no section)
     let mut f = File::default();

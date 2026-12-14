@@ -10,10 +10,6 @@
 // `c_long` and `c_ulong` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::player_save::{
-    EE_UNITS_PLAYER_SAVE_READ_BOOL, EE_UNITS_PLAYER_SAVE_READ_FLOAT, EE_UNITS_PLAYER_SAVE_READ_LONG,
-    EE_UNITS_PLAYER_SAVE_READ_ULONG,
-};
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 
@@ -142,24 +138,17 @@ impl<H: SaveHost> DopSaveHost<'_, H> {
         self.inner.op(op, 0, &mut io)
     }
     fn long(&mut self, v: i64) -> i32 {
-        self.put(EE_UNITS_UNIT_SAVE_WRITE_LONG, EeUnitsUnitSaveIo { i: v, ..Default::default() })
+        self.inner.write_long(v as i32)
     }
     fn ulong(&mut self, v: i64) -> i32 {
-        self.put(EE_UNITS_UNIT_SAVE_WRITE_ULONG, EeUnitsUnitSaveIo { i: v, ..Default::default() })
+        self.inner.write_ulong(v as u32)
     }
     fn float(&mut self, v: f32) -> i32 {
-        self.put(EE_UNITS_UNIT_SAVE_WRITE_FLOAT, EeUnitsUnitSaveIo { f: v, ..Default::default() })
+        self.inner.write_float(v)
     }
     fn bool(&mut self, v: u8) -> i32 {
-        self.put(EE_UNITS_UNIT_SAVE_WRITE_BOOL, EeUnitsUnitSaveIo { b: v, ..Default::default() })
+        self.inner.write_bool(v != 0)
     }
-    /// a read primitive from the io's initial value (the original's local's); (result, the value)
-    fn read(&mut self, op: i32, io: EeUnitsUnitSaveIo) -> (i32, EeUnitsUnitSaveIo) {
-        let mut io = io;
-        let r = self.inner.op(op, 0, &mut io);
-        (r, io)
-    }
-
     /// The save sections (`EE_UNITS_UNIT_SAVE_SECTION_*`) this host writes; None for the others.
     fn save_section(&mut self, index: u32) -> Option<i32> {
         Some(match index {
@@ -291,11 +280,12 @@ impl<H: SaveHost> DopSaveHost<'_, H> {
             }
             EE_UNITS_UNIT_LOAD_PART_PATH => {
                 self.result(EE_UNITS_DOPS_TILE_RESET, 0);
-                let (mut r, io) = self.read(EE_UNITS_PLAYER_SAVE_READ_BOOL, EeUnitsUnitSaveIo::default());
+                let mut has_path = false;
+                let mut r = self.inner.read_bool(&mut has_path);
                 if r == 0 {
                     r = self.result(EE_UNITS_DOPS_TILE_LOAD, 0);
                 }
-                if io.b == 0 {
+                if !has_path {
                     self.result(EE_UNITS_DOPS_ADD_PENDING, 0);
                 }
                 r
@@ -354,18 +344,18 @@ impl<H: SaveHost> DopSaveHost<'_, H> {
         Some(match index {
             EE_UNITS_UNIT_LOAD_SECTION_WAYPOINTS => {
                 self.result(EE_UNITS_DOPS_WAYPOINTS_CLEAR, 0);
-                let (mut r, io) = self.read(EE_UNITS_PLAYER_SAVE_READ_LONG, EeUnitsUnitSaveIo::default());
-                let count = io.i as i32;
+                let mut count = 0;
+                let mut r = self.inner.read_long(&mut count);
                 let mut p = 0;
                 while p < count && r == 0 {
                     r = self.result(EE_UNITS_DOPS_WAYPOINT_LOAD_LOCATION, 0);
                     if r == 0 {
-                        let (rd, io) = self.read(EE_UNITS_PLAYER_SAVE_READ_FLOAT, EeUnitsUnitSaveIo::default());
-                        r = rd;
+                        let mut io = EeUnitsUnitSaveIo::default();
+                        r = self.inner.read_float(&mut io.f);
                         self.put(EE_UNITS_DOPS_SET_WAYPOINT_DISTANCE, io);
                         if r == 0 {
-                            let (rs, io) = self.read(EE_UNITS_PLAYER_SAVE_READ_FLOAT, EeUnitsUnitSaveIo::default());
-                            r = rs;
+                            let mut io = EeUnitsUnitSaveIo::default();
+                            r = self.inner.read_float(&mut io.f);
                             self.put(EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE, io);
                             if r == 0 {
                                 self.result(EE_UNITS_DOPS_WAYPOINT_PUSH, 0);
@@ -377,8 +367,8 @@ impl<H: SaveHost> DopSaveHost<'_, H> {
                 r
             }
             EE_UNITS_UNIT_LOAD_SECTION_GOAL_QUEUES => {
-                let (mut r, io) = self.read(EE_UNITS_PLAYER_SAVE_READ_ULONG, EeUnitsUnitSaveIo::default());
-                let count = io.i as u32;
+                let mut count = 0;
+                let mut r = self.inner.read_ulong(&mut count);
                 for goal in 0..count {
                     if r == 0 {
                         let queues = self.i(EE_UNITS_DOPS_GOAL_QUEUE_COUNT, 0) as u64;
@@ -402,6 +392,11 @@ impl<H: SaveHost> DopSaveHost<'_, H> {
     }
 }
 
+impl<H: SaveHost> crate::units::save_prim::SaveIo for DopSaveHost<'_, H> {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        self.inner.transfer(field)
+    }
+}
 impl<H: SaveHost> SaveHost for DopSaveHost<'_, H> {
     fn op(&mut self, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo) -> i32 {
         let answer = match op {
