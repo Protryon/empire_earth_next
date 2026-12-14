@@ -1678,7 +1678,7 @@ pub(crate) fn ug_file_scenario_at(file: usize) -> u64 {
 
 /// `gDataPreLoading->PostLoadGame(a, b)`.
 pub(crate) fn ug_post_load(a: bool, b: bool) {
-    crate::preload::post(0x402, usize::from(a), usize::from(b));
+    crate::sim_world::shared().preload.load_game(a, b);
 }
 
 /// `gPlatSimRun`.

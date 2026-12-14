@@ -152,7 +152,11 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_POST_UNLOAD_CLASS => {
                 let unit_type = rec::with_unit_class(a, |_, c| c.fields.mUnitType as i32).unwrap_or(0);
-                crate::units::host_fwd::preload_post(0x409, rec::unit_player_handle(a), unit_type);
+                crate::units::host_fwd::preload_post(
+                    crate::world::preload::MediaPost::UnloadClass,
+                    rec::unit_player_handle(a),
+                    unit_type,
+                );
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_GET => {
