@@ -18,7 +18,6 @@ use crate::units::cu_misc::*;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
 use crate::units::eu_body::*;
-use crate::units::eu_hit::*;
 use crate::units::eu_more::*;
 use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -28,9 +27,6 @@ use crate::units::uc_body::UnitEdit;
 use crate::units::uc_rest::EE_UNITS_UC_DO_R_UNIT_REMOVED;
 use crate::units::uck_kinds::EE_UNITS_UCK_DO_ACTION_CHANGED;
 use crate::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT;
-
-/// `kActionUnderAttack`
-const ACTION_UNDER_ATTACK: i32 = 2018;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -111,7 +107,7 @@ fn find_action(unit: u64, key: i32) -> u64 {
 }
 
 /// Marks `unit` dying in the arena and returns whether it is a complex unit.
-fn mark_dying_is_complex(unit: u64) -> bool {
+pub(super) fn mark_dying_is_complex(unit: u64) -> bool {
     with_unit_id_mut(unit, |units, id| {
         units.mark_dying(id);
         units.get(id).is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
@@ -275,73 +271,6 @@ fn scenario_game() -> i64 {
 pub(crate) unsafe fn eu_fwd(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     {
         Some(match op {
-            // units round 20 (fork C): the owner's members (player_kind.rs) and records
-            EE_UNITS_EU_SELECTED => i64::from(LiveUnit(unit).selected()),
-            EE_UNITS_EU_DAMAGE_TAKEN => {
-                crate::units::player_kind::damage_taken(owner(unit), b as u32 as i32, c as i32, unit);
-                0
-            }
-            // the effects on the unit (world effects.rs; the class's from its links record)
-            EE_UNITS_EU_SPARKS => {
-                let effect = crate::units::rec::with_unit_class(unit, |_, c| c.links.mImpactSparksEffect.raw() as u64)
-                    .unwrap_or(0);
-                unit_effect(unit, effect, false);
-                0
-            }
-            EE_UNITS_EU_BLOOD => {
-                let effect = crate::units::rec::with_unit_class(unit, |_, c| c.links.mImpactBloodEffect.raw() as u64)
-                    .unwrap_or(0);
-                unit_effect(unit, effect, false);
-                0
-            }
-            EE_UNITS_EU_EFFECT_ON_SELF => {
-                unit_effect(unit, a, false);
-                0
-            }
-            EE_UNITS_EU_ICBM_EXPLOSION => {
-                // kGraphicEffectAircraftExplosion
-                unit_effect(unit, graphic_effect(207), false);
-                0
-            }
-            EE_UNITS_EU_HAS_UNDER_ATTACK | EE_UNITS_EU_ACTION_CHANGED => {
-                // Resolve the linked unit and class together. Both the script lookup
-                // and the class callback must run after this world borrow ends.
-                let (complex, class_handle, script) = crate::units::host_fwd::with_world_unit(unit, |w, u| {
-                    let units = w.units();
-                    let id = u.unit.mComplexUnit?;
-                    let linked = units.get(id)?;
-                    let class = linked.unit.mUnitClass.and_then(|id| w.class(id));
-                    Some((
-                        linked.as_handle(),
-                        class.map_or(0, |c| c.as_handle()),
-                        class.map_or(0, |c| c.links.mAIScript.raw() as u64),
-                    ))
-                })
-                .flatten()
-                .unwrap_or_default();
-                if op == EE_UNITS_EU_HAS_UNDER_ATTACK {
-                    i64::from(crate::units::script::ee_units_script_find(script, ACTION_UNDER_ATTACK) != 0)
-                } else {
-                    crate::units::uck_kinds::game::ee_units_uck_call(
-                        EE_UNITS_UCK_DO_ACTION_CHANGED,
-                        p(class_handle),
-                        p(complex),
-                        0,
-                        0,
-                        0,
-                        0.0,
-                    );
-                    0
-                }
-            }
-            EE_UNITS_EU_KILL => {
-                if mark_dying_is_complex(unit) {
-                    crate::units::cu_body::game::ee_units_cu_body(EE_UNITS_CU_DO_KILL, p(unit), 1, 0, 0);
-                } else {
-                    crate::units::eu_body::game::kill(unit, true, false, false);
-                }
-                0
-            }
             // eu_more.rs's
             EE_UNITS_EUM_UNIT_REMOVED => {
                 crate::units::uc_rest::game::call(EE_UNITS_UC_DO_R_UNIT_REMOVED, (class(unit), 0), (0, 0, 0));
@@ -988,7 +917,7 @@ impl Relocation for LiveUnit {
 }
 
 impl LiveUnit {
-    fn selected(&self) -> bool {
+    pub(super) fn selected(&self) -> bool {
         let (complex, selected_group) = crate::units::host_fwd::with_world_unit(self.0, |w, u| {
             let complex = w.units().handle_of_opt(u.unit.mComplexUnit);
             let group =
@@ -1002,7 +931,7 @@ impl LiveUnit {
         crate::units::cu_view::current_player()
             .is_some_and(|p| crate::units::uu_ffi::ee_units_uu_cloaked_enemy(self.0, p) != 0)
     }
-    fn current(&self) -> bool {
+    pub(super) fn current(&self) -> bool {
         crate::units::cu_view::current_player() == Some(crate::units::rec::unit_player_handle(self.0))
     }
 }

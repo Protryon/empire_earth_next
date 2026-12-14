@@ -1269,36 +1269,6 @@ pub(super) fn update_influence(unit: u64, position: Option<(i32, i32)>) {
 pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     let tile_xy = |u: u64| with_unit(u, |x| (x.rts.mTileX, x.rts.mTileY)).unwrap_or((0, 0));
     Some(match op {
-        // the attacked unit's player's event at its tile, from (b, c)
-        crate::units::eu_hit::EE_UNITS_EU_ADD_ATTACK_EVENT => {
-            let (player_id, tx, ty) =
-                with_unit(unit, |x| (x.rts.mPlayer, x.rts.mTileX, x.rts.mTileY)).unwrap_or((None, 0, 0));
-            add_event(crate::units::rec::player_handle(player_id), tx, ty, (b as i32, c as i32), 1, -1)
-        }
-        crate::units::eu_hit::EE_UNITS_EU_GATE_EFFECT_LINKED
-        | crate::units::eu_hit::EE_UNITS_EU_GATE_EFFECT_CARRIER => {
-            let (target, fx) = with_unit_and_class(unit, |w, u, cls| {
-                let fx = cls.map_or(0, |c| c.links.mDamageEffect.raw() as u64);
-                let target = u.unit.mComplexUnit.and_then(|id| w.units().get(id)).map_or(0, |head| {
-                    let tail = linked_tail_in(w, head);
-                    if op == crate::units::eu_hit::EE_UNITS_EU_GATE_EFFECT_CARRIER {
-                        w.units().handle_of_opt(tail.complex.mPreviousPart)
-                    } else {
-                        tail.as_handle()
-                    }
-                });
-                (target, fx)
-            })
-            .unwrap_or_default();
-            create_unit_effect(target, fx, None, false);
-            0
-        }
-        crate::units::eu_hit::EE_UNITS_EU_MINIMAP_PING => {
-            let (tx, ty) = tile_xy(unit);
-            let pt = [tx as f32, ty as f32];
-            crate::world::game_hooks::shared().minimap.ping(pt);
-            0
-        }
         EE_UNITS_EUM_DEACTIVATE => {
             crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), false);
             0
@@ -1308,43 +1278,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EUM_RANDOM => crate::units::uc_view::physics_random_range(b as i32, c as i32) as i64,
-        crate::units::eu_hit::EE_UNITS_EU_APPLY_MODIFIERS => {
-            i64::from(crate::world::game_hooks::area_records().apply_modifiers(
-                crate::units::rec::complex_handle(unit),
-                crate::tech::area_records::Modifier::Damage(b as i32),
-            ))
-        }
-        crate::units::eu_hit::EE_UNITS_EU_STATS_RESET | crate::units::eu_hit::EE_UNITS_EU_HAS_UNITS_STATE => {
-            let Some(pid) = u8::try_from(b).ok().and_then(crate::ids::PlayerId::new) else { return Some(0) };
-            let is_reset = op == crate::units::eu_hit::EE_UNITS_EU_STATS_RESET;
-            let (player, has_state) = crate::world::game_hooks::with_world(|w| {
-                let has_state = !is_reset
-                    && w.player(pid).and_then(|p| p.computer()).is_some_and(|cp| cp.objects.mUnitsState.is_some());
-                (w.player_handle(pid), has_state)
-            });
-            if is_reset && player != 0 {
-                crate::units::player_stats::player_record(player, 1, c as i32 as i64, 1);
-            }
-            i64::from(has_state)
-        }
-        crate::units::eu_hit::EE_UNITS_EU_POST_424 => post_424(),
-        // EECombatDamageEffect{mHitPoints, b, mStats->mMaxHitPoints, effect a's GetParam2()} (combat captured.rs)
-        crate::units::eu_hit::EE_UNITS_EU_DAMAGE_EFFECT_FORMULA => {
-            let (old_hit_points, max_hit_points, threshold) = with_unit_and_class(unit, |world, u, _| {
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                let max = world.upgrade(stats).map_or(0, |s| s.fields.mMaxHitPoints);
-                let threshold = world.shared.graphic_effects.active_fields(a).unwrap_or_default().mParam2;
-                (u.unit.mHitPoints as i32, max, threshold)
-            })
-            .unwrap_or_else(|| (0, 0, crate::units::uc_view::effect_fields(a).mParam2));
-            let input = crate::combat::EeCombatDamageEffectIn {
-                old_hit_points,
-                hit_points: b as i32,
-                max_hit_points,
-                threshold,
-            };
-            crate::combat::captured::ee_combat_damage_effect_captured(&input) as i64
-        }
         // the forests (astar records; cm_world.rs): GetForestAt(this), a's GetNextRenewal() <= the game time
         // (unsigned), RegrowTrees(this's tile, b, c), SetNextRenewal(b)
         EE_UNITS_EUM_FOREST => cm().unit_area_at(crate::astar::cm_queries::CmArea::Forest, unit) as i64,
@@ -1360,17 +1293,6 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         EE_UNITS_EUM_SET_NEXT_RENEWAL => {
             crate::astar::objects::with_forest(a, |f| f.next_renewal = b as i32 as u32);
             0
-        }
-        // (a or this)->mUnitClass->mShotEffect != NULL && its mKind == kEffect3DTracers
-        crate::units::eu_hit::EE_UNITS_EU_SHOOTS_TRACERS => {
-            let other = if a != 0 { a } else { unit };
-            i64::from(
-                with_unit_and_class(other, |w, _, cls| {
-                    cls.and_then(|class| w.shared.graphic_effects.active_fields(class.links.mShotEffect.raw() as u64))
-                        .is_some_and(|f| f.mKind as i64 == crate::game_ids::EEEffectKind::kEffect3DTracers as i64)
-                })
-                .unwrap_or(false),
-            )
         }
         // gDataPreLoading->PostUnloadUnitClass / PostLoadUnitClass(mPlayer->mPlayerID, mUnitClass->mUnitType)
         EE_UNITS_EUM_POST_UNLOAD | EE_UNITS_EUM_POST_LOAD => {
