@@ -14,7 +14,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_scenariocpp_world_atom: crate::gamecpp::scenario_host::world_atom,
     ee_scenariocpp_round_op: crate::gamecpp::scenario_host::round_op,
     ee_scenariocpp_text_op: crate::gamecpp::scenario_host::text_op,
-    ee_screenscpp_aec_media_at: crate::screens::ae_direct::ee_screenscpp_aec_media_at,
     ui_post_saved_group: |group| crate::screens::ui_objects::UiSignal::SavedGroup(group).post(),
     ui_post_background_media: || crate::screens::ui_objects::UiSignal::BackgroundMedia.post(),
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,

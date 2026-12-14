@@ -36,7 +36,6 @@ pub struct GameHost {
     pub ee_scenariocpp_world_atom: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
-    pub ee_screenscpp_aec_media_at: fn(u64) -> usize,
     pub ui_post_saved_group: fn(i64),
     pub ui_post_background_media: fn(),
     pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
