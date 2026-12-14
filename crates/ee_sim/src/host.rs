@@ -41,11 +41,6 @@ pub struct GameHost {
     /// The map's sight (map_more.rs)
     pub ee_gamecpp_mx_sight: fn(*mut c_void, *mut c_void, f32, f32, f32, bool, bool),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
-    /// A player's pending unit (rts units.rs), the physics' unit
-    pub ee_ge_pm_set_model: fn(
-        &mut Option<crate::geom::model_handle::ModelHandle>,
-        Option<crate::geom::model_handle::ModelHandle>,
-    ) -> crate::geom::collision::CollisionModelId,
     pub ee_units_snd_get: fn(u32) -> *mut c_void,
     pub ee_units_snd_play: fn(u64, f32, f32, f32) -> i32,
     pub ee_units_snd_volume: fn(u64) -> f32,

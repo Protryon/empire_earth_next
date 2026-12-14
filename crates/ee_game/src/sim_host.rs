@@ -20,7 +20,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_civ_add_upgrades: crate::civilization::ee_gamecpp_civ_add_upgrades,
     ee_gamecpp_mx_sight: crate::gamecpp::map_more::ee_gamecpp_mx_sight,
     ee_gamecpp_state_doppelganger_push: crate::gamecpp::state::ee_gamecpp_state_doppelganger_push,
-    ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
     ee_units_snd_get: crate::gamecpp::unit_media::ee_units_snd_get,
     ee_units_snd_play: crate::gamecpp::unit_media::ee_units_snd_play,
     ee_units_snd_volume: crate::gamecpp::unit_media::ee_units_snd_volume,
