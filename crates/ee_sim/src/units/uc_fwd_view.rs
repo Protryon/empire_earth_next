@@ -339,9 +339,6 @@ pub(crate) fn fwd_view(
                 ee_units_st_power(class, unit);
                 0
             }
-            (Kind::Buildings, EE_UNITS_UCB_PRIEST_CONVERSION) => {
-                done(ee_units_ucp_call(EE_UNITS_UCP_DO_UPDATE_CONVERSION, k, u, 0, 0))
-            }
             (Kind::Buildings, EE_UNITS_UCB_RELEASE_CONVERSION) | (Kind::People, EE_UNITS_UCP_RELEASE_CONVERSION) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_RELEASE_CONVERSION_EFFECT, u, 0, 0, 0))
             }

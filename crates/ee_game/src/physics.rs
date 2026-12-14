@@ -162,7 +162,9 @@ mod sys {
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_manager;
     pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_round;
     pub(crate) use ee_sim::units::ai::game::ee_units_cu_ai_step;
-    pub(crate) use ee_sim::units::uck_kinds::game::update_after_ai;
+    pub(crate) fn update_after_ai(unit: u64) {
+        ee_sim::units::uck_kinds::game::update_after_ai(unit, crate::gamecpp::unit_ai_host::apply_unit_action);
+    }
     pub(crate) use ee_sim::units::unit_calls::game::ee_units_unit_call;
     pub(crate) use ee_sim::units::us_check::game::ee_units_us_check;
 }
