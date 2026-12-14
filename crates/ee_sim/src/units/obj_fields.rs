@@ -195,10 +195,16 @@ pub fn ghost_id(handle: u64) -> Option<GhostId> {
     GhostId::from_raw(handle)
 }
 
-/// Allocates a Rust-owned [`GhostObj`] in [`World`](crate::world::World) and returns its integer handle (the id's
-/// `to_raw`).
-pub fn new_ghost() -> u64 {
-    crate::world::game_hooks::with_world_mut(|w| w.register_ghost(GhostObj::default())).to_raw()
+/// Register a fully initialized placement record before invoking media callbacks.
+#[cfg(not(test))]
+pub(crate) fn new_ghost(kind: usize, player: u64) -> u64 {
+    crate::world::game_hooks::with_world_mut(|w| {
+        let mut obj = GhostObj::default();
+        obj.reset();
+        obj.fields.mUnitClass = w.unit_classes().handle_at(kind).and_then(|h| w.unit_classes().id_of_handle(h));
+        obj.fields.mPlayer = crate::units::player_objects::HumanPlayerHandle::from_raw(player as usize);
+        w.register_ghost(obj).to_raw()
+    })
 }
 
 /// Shared checked access to a live [`GhostObj`] by handle.

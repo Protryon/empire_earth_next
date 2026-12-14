@@ -2,6 +2,16 @@ use super::*;
 use crate::units::uc_mock::Mock;
 
 impl UcaRust for Mock {
+    fn physics_model(&self, _: u64) -> Option<i32> {
+        Some(1)
+    }
+    fn angular_velocity(&self, _: u64) -> GeOrientation {
+        GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.1 }
+    }
+    fn compute_roll(&mut self, model: i32, unit: u64, yaw: f32) -> f32 {
+        assert_eq!((model, unit, yaw), (1, 2, 0.5));
+        0.75
+    }
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool) {
         self.log.push((-10, unit, i64::from(snap), 0));
         self.floats_in.push((-10, [to[0], to[1], to[2], from[0]]));
@@ -75,8 +85,7 @@ fn ground_height_is_never_below_sea_level() {
 #[test]
 fn the_carrier_boards_its_plane_in_order() {
     let mut h = Mock::default().answer(EE_UNITS_UCA_ATC, 7);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_BOARD_CARRIER, 1, 2, 0, &mut airport);
+    board_carrier(&mut h, (1, 2));
     let ops: Vec<i32> =
         h.ops().into_iter().filter(|&op| op != EE_UNITS_UCA_LOCATION && op != EE_UNITS_UCA_GOAL_STATE).collect();
     assert_eq!(
@@ -95,10 +104,9 @@ fn the_carrier_boards_its_plane_in_order() {
 #[test]
 fn the_nearest_airport_is_kept_for_the_next_operation() {
     let mut h = Mock::default().answer(EE_UNITS_UCA_FIND_NEAREST_AIRPORT, 44);
-    let mut airport = 0;
-    assert_eq!(landable_op(&mut h, EE_UNITS_ACT_FIND_NEAREST_AIRPORT, 1, 2, 0, &mut airport), 1);
+    let airport = find_nearest_airport(&mut h, (1, 2));
     assert_eq!(airport, 44);
-    landable_op(&mut h, EE_UNITS_ACT_SET_HOME_BASE_FOUND, 1, 2, 0, &mut airport);
+    set_home_base_found(&mut h, (1, 2), airport);
     assert_eq!(h.args(EE_UNITS_UCA_SET_HOME_BASE), [(44, 0, 0)]);
 }
 
@@ -110,8 +118,7 @@ fn a_takeoff_without_a_home_base_finds_its_container_airport() {
         .answer(EE_UNITS_UCA_ATC_SLOT_COUNT, 2)
         .answer(EE_UNITS_UCA_CONTAINER, 51)
         .sequence(EE_UNITS_UCA_ATC_SLOT_AIRPORT, &[50, 51, 51]);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_TAKEOFF, 1, 2, 0, &mut airport);
+    takeoff(&mut h, (1, 2));
     assert_eq!(h.args(EE_UNITS_UCA_SET_HOME_BASE), [(51, 0, 0)]);
     assert!(h.has(EE_UNITS_UCA_RETURN_TO_AIRPORT));
     assert!(!h.has(EE_UNITS_UCA_SET_STATS_FLIGHT_TIME));
@@ -124,8 +131,7 @@ fn a_takeoff_from_a_runway_sets_flight_ammunition_and_height() {
         .answer(EE_UNITS_UCA_AIR_TRAFFIC_TYPE, 3)
         .answer(EE_UNITS_UCA_HOME_FACING, 2)
         .float(EE_UNITS_UCA_HEIGHT_AT, [4.5, 0.0, 0.0, 0.0]);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_TAKEOFF, 1, 2, 0, &mut airport);
+    takeoff(&mut h, (1, 2));
     assert_eq!(h.args(EE_UNITS_UCA_TAKE_OFF_RUNWAY), [(0, 1, 0)]);
     assert!(h.has(EE_UNITS_UCA_SET_AMMUNITION));
     assert_eq!(h.args(EE_UNITS_UCA_SET_ANIMATION), [(0, 0xd, 0)]);
@@ -141,8 +147,7 @@ fn a_secondary_target_near_the_first_is_taken() {
         .answer(EE_UNITS_UCA_TILE_Y_OF, 5)
         .answer(EE_UNITS_UCA_FIND_TARGET_NEAR, 31)
         .answer(EE_UNITS_UCA_TARGETS_ENEMIES, 1);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_SECONDARY_TARGET, 1, 2, 0, &mut airport);
+    choose_secondary_target(&mut h, (1, 2));
     assert_eq!(h.args(EE_UNITS_UCA_FIND_TARGET_NEAR), [(0, 4, 5)]);
     assert_eq!(h.floats_of(EE_UNITS_UCA_FIND_TARGET_NEAR)[0][0], 3.0);
     assert_eq!(h.args(EE_UNITS_UCA_SET_ATTACK_TARGET), [(8, 31, 0)]);
@@ -153,7 +158,7 @@ fn a_secondary_target_near_the_first_is_taken() {
         .answer(EE_UNITS_UCA_TILE_X_OF, 4)
         .answer(EE_UNITS_UCA_TILE_Y_OF, 5)
         .answer(EE_UNITS_UCA_NEW_LOCATION, 60);
-    landable_op(&mut h, EE_UNITS_ACT_SECONDARY_TARGET, 1, 2, 0, &mut airport);
+    choose_secondary_target(&mut h, (1, 2));
     assert_eq!(h.floats_of(EE_UNITS_UCA_NEW_LOCATION)[0], [4.5, 5.5, 0.0, 0.0]);
     assert_eq!(h.args(EE_UNITS_UCA_SET_GOAL), [(60, 0, 0)]);
     assert!(h.at(EE_UNITS_UCA_START_ACTION) < h.at(EE_UNITS_UCA_ACTION_CHANGED));
@@ -161,13 +166,15 @@ fn a_secondary_target_near_the_first_is_taken() {
 
 #[test]
 fn the_death_roll_copies_the_yaw_into_the_roll() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCA_AIRPLANE_MODEL, 1)
-        .float(EE_UNITS_UCA_ANGULAR_VELOCITY, [0.5, 0.2, 0.1, 0.0]);
-    let mut airport = 0;
-    landable_op(&mut h, EE_UNITS_ACT_DEATH_ROLL, 1, 2, 0, &mut airport);
-    assert_eq!(h.floats_of(EE_UNITS_UCA_COMPUTE_ROLL)[0][0], 0.5);
-    assert_eq!(h.floats_of(EE_UNITS_UCA_SET_ANGULAR_VELOCITY)[0], [0.5, 0.2, 0.5, 0.0]);
+    let mut h = Mock::default();
+    death_roll(&mut h, 1, 2, false);
+    assert!(matches!(
+        h.edits.as_slice(),
+        [
+            (_, 2, UnitEdit::Roll(0.75)),
+            (_, 2, UnitEdit::AngularVelocity(GeOrientation { yaw: 0.5, pitch: 0.2, roll: 0.5 }))
+        ]
+    ));
 }
 
 #[test]
@@ -187,19 +194,48 @@ fn a_bomb_lands_on_a_target_right_below() {
 
 #[test]
 fn the_carrier_fills_with_its_best_fighter() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCA_PLAYER_ID, 3)
-        .sequence(EE_UNITS_UCA_FIGHTER_USABLE, &[0, 1])
-        .answer(EE_UNITS_UCA_FIGHTER_CLASS, 77)
-        .answer(EE_UNITS_UCA_CLASS_AT, 88)
-        .answer(EE_UNITS_UCA_CARGO_COUNT, 1)
-        .answer(EE_UNITS_UCA_CAPACITY, 3)
-        .answer(EE_UNITS_UCA_CREATE_CARRIED, 90);
-    carrier_aircraft(&mut h, 2, -1);
-    assert_eq!(h.args(EE_UNITS_UCA_FIGHTER_CLASS), [(0, 3, 1)]);
-    assert_eq!(h.args(EE_UNITS_UCA_CLASS_AT), [(0, 77, 0)]);
-    assert_eq!(h.count(EE_UNITS_UCA_LOAD_CARGO), 2);
-    assert_eq!(h.args(EE_UNITS_UCA_CREATE_CARRIED)[0].2, 3);
+    #[derive(Default)]
+    struct Fleet {
+        available: Option<usize>,
+        loaded: Vec<u64>,
+    }
+    impl Carrier for Fleet {
+        fn owner(&self, carrier: u64) -> i32 {
+            assert_eq!(carrier, 2);
+            3
+        }
+        fn fighter(&self, player: i32, priority: usize) -> Option<usize> {
+            assert_eq!(player, 3);
+            if self.available.is_some() {
+                assert!(priority <= 1);
+            }
+            (self.available == Some(priority)).then_some(77)
+        }
+        fn aircraft_class(&self, index: usize) -> u64 {
+            assert_eq!(index, if self.available.is_some() { 77 } else { 0x1f });
+            88
+        }
+        fn cargo_count(&self, _: u64) -> i32 {
+            1
+        }
+        fn capacity(&self, _: u64) -> i32 {
+            3
+        }
+        fn create_fighter(&mut self, carrier: u64, class: u64, at: GeTransformation, player: i32) -> u64 {
+            assert_eq!((carrier, class, player), (2, 88, 3));
+            assert_eq!((at.m[0][3], at.m[1][3]), (-10000., -10000.));
+            90 + self.loaded.len() as u64
+        }
+        fn embark(&mut self, carrier: u64, aircraft: u64) {
+            assert_eq!(carrier, 2);
+            self.loaded.push(aircraft);
+        }
+    }
+    for available in [Some(1), None] {
+        let mut h = Fleet { available, ..Default::default() };
+        carrier_aircraft(&mut h, 2, -1);
+        assert_eq!(h.loaded, [90, 91]);
+    }
 }
 
 #[test]
@@ -258,11 +294,62 @@ fn the_helicopter_aims_at_its_target() {
 
 #[test]
 fn the_opacity_chain_stops_at_a_part_already_set() {
-    let mut h = Mock::default().sequence(EE_UNITS_UCA_NEXT_PART_OF, &[3, 4]);
-    h.by_op_a.insert((EE_UNITS_UCA_OPACITY_OF, 4), 0);
-    opacity_chain(&mut h, 2, 0.0);
-    assert!(!h.has(EE_UNITS_UCA_SET_OPACITY_OF));
-    let mut h = Mock::default().sequence(EE_UNITS_UCA_NEXT_PART_OF, &[3, 0]);
-    opacity_chain(&mut h, 2, 0.5);
-    assert_eq!(h.args(EE_UNITS_UCA_SET_OPACITY_OF), [(2, 0, 0), (3, 0, 0)]);
+    use crate::world::unit::{Unit, Units};
+    let mut units = Units::new();
+    let (head, handle) = units.insert(Box::new(Unit::new(true)), false);
+    let (middle, _) = units.insert(Box::new(Unit::new(true)), false);
+    let (tail, _) = units.insert(Box::new(Unit::new(true)), false);
+    units.get_mut(head).unwrap().complex.mNextPart = Some(middle);
+    units.get_mut(middle).unwrap().complex.mNextPart = Some(tail);
+    units.get_mut(head).unwrap().complex.mOpacity = 1.;
+    units.get_mut(middle).unwrap().complex.mOpacity = 0.5;
+    units.get_mut(tail).unwrap().complex.mOpacity = 1.;
+    set_opacity(&mut units, handle, 0.5);
+    assert_eq!(units.get(head).unwrap().complex.mOpacity, 0.5);
+    assert_eq!(units.get(tail).unwrap().complex.mOpacity, 1.);
+    set_opacity(&mut units, handle, 0.);
+    for id in [head, middle, tail] {
+        assert_eq!(units.get(id).unwrap().complex.mOpacity, 0.);
+    }
+}
+
+#[test]
+fn landing_chooses_between_runway_and_carrier_and_keeps_the_queue_result() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UCA_AIR_TRAFFIC_TYPE, 3)
+        .answer(EE_UNITS_UCA_ATC, 17)
+        .answer(EE_UNITS_UCA_ATC_QUEUE_LANDING, 8);
+    approach_landing(&mut h, (1, 2), true);
+    assert!(h.has(EE_UNITS_UCA_APPROACH_RUNWAY));
+    assert!(!h.has(EE_UNITS_UCA_APPROACH_CARRIER));
+    assert_eq!(queue_landing(&mut h, (1, 2)), 8);
+    assert_eq!(h.args(EE_UNITS_UCA_ATC_QUEUE_LANDING), [(17, 0, 0)]);
+
+    let mut carrier = Mock::default().answer(EE_UNITS_UCA_AIR_TRAFFIC_TYPE, 2);
+    approach_carrier(&mut carrier, (1, 2), false);
+    approach_landing(&mut carrier, (1, 2), true);
+    take_off_from_carrier(&mut carrier, (1, 2));
+    assert_eq!(carrier.args(EE_UNITS_UCA_APPROACH_CARRIER), [(0, 0, 0), (0, 1, 0)]);
+    assert!(carrier.has(EE_UNITS_UCA_TAKE_OFF_CARRIER));
+}
+
+#[test]
+fn flight_goals_use_current_location_and_the_computed_drop_point() {
+    let mut h = Mock::default()
+        .answer(EE_UNITS_UCA_GOAL_STATE, 15)
+        .answer(EE_UNITS_UCA_GOAL_KIND, GOAL_EXPLORE)
+        .float(EE_UNITS_UCA_FIND_DROP, [4., 5., 6., 0.])
+        .float(EE_UNITS_UCA_LOCATION, [7., 8., 9., 0.])
+        .float(EE_UNITS_UCA_DESTINATION, [1., 2., 3., 0.])
+        .float(EE_UNITS_UCA_CRUISE, [10., 0., 0., 0.]);
+    initial_attack_height(&mut h, (1, 2));
+    contact_here(&mut h, (1, 2));
+    bomber_ground_goal(&mut h, (1, 2));
+    landable_path(&mut h, (1, 2));
+    assert!(matches!(
+        h.edits.as_slice(),
+        [(_, 2, UnitEdit::RaiseToCruise(1)), (_, 2, UnitEdit::StartContact([7., 8., 9.]))]
+    ));
+    assert_eq!(h.floats_of(EE_UNITS_UCA_ATTACK_GROUND_GOAL)[0], [4., 5., 6., 0.]);
+    assert_eq!(path_to(&h), [1., 2., 10.]);
 }

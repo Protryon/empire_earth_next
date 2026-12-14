@@ -10,13 +10,13 @@ impl UcgSeaRust for Mock {
 
 #[test]
 fn only_cattails_find_their_water_tile() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_THIS_UNIT_TYPE, 7);
+    let mut h = Mock::default().unit_type(7);
     let mut out: [i32; 2] = [-1, -1];
     let (x, y) = out.split_at_mut(1);
     ambient_location_to_tile(&mut h, 1, [2.5, 3.5, 4.0], OutTile { x: &mut x[0], y: &mut y[0] });
     assert_eq!(out, [-1, -1]);
     assert!(!h.has(EE_UNITS_UCG_WORLD_LINE));
-    let mut h = Mock::default().answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_AMB_CATTAILS_1);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_AMB_CATTAILS_1);
     let (x, y) = out.split_at_mut(1);
     ambient_location_to_tile(&mut h, 1, [2.5, 3.5, 4.0], OutTile { x: &mut x[0], y: &mut y[0] });
     assert_eq!(out, [0, 0]);
@@ -113,7 +113,7 @@ fn a_fish_path_stays_between_the_surface_and_the_floor() {
 #[test]
 fn a_dolphin_may_dive_after_its_first_point() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_RES_DOLPHIN)
+        .unit_type(UNIT_TYPE_RES_DOLPHIN)
         .float(EE_UNITS_UCG_MESH_Z, [-10.0, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UCG_RANDOM_GENERATE, [0.1, 0.0, 0.0, 0.0])
         .float(EE_UNITS_UCG_RANDOM_RANGE, [0.5, 0.0, 0.0, 0.0]);
@@ -178,7 +178,7 @@ fn water_units_are_made_on_the_water_plane() {
 #[test]
 fn docks_sit_on_the_water_and_buildings_just_above_the_ground() {
     let mut p = [1.0f32, 2.0, 3.0];
-    let mut h = Mock::default().answer(EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_DOCK);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK);
     building_ground_location(&mut h, 1, &mut p);
     assert_eq!(p[2], 0.0);
     let mut h = Mock::default();
