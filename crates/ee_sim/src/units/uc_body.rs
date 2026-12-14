@@ -628,6 +628,17 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    /// Complex units use their model position, simple units the centre of the tile at its height.
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        crate::units::unit_geom::position_of(unit)
+    }
+    /// The physical model's translation, without a tile-centre fallback.
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        let mut m = [[0.; 4]; 4];
+        self.read_transform(unit, &mut m);
+        [m[0][3], m[1][3], m[2][3]]
+    }
+
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
