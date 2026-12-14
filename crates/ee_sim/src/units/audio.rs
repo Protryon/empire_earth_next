@@ -98,6 +98,13 @@ impl Sounds {
         }
     }
 
+    /// Drain outstanding unit references before the game frees its native
+    /// node pool. A sample table replacement alone leaves live voices intact.
+    pub fn clear_voices(&self) {
+        let voices = std::mem::take(&mut self.0.write().unwrap().voices);
+        drop(voices);
+    }
+
     pub fn release(&self, id: SoundInstanceHandle) {
         let node = {
             let mut index = self.0.write().unwrap();
@@ -283,5 +290,18 @@ mod tests {
         sounds.release(id);
         assert_eq!(Arc::strong_count(&row.live), 1);
         assert!(sounds.voice(id).is_none());
+    }
+
+    #[test]
+    fn teardown_releases_all_outstanding_references_outside_the_lock() {
+        let sounds = Arc::new(Sounds::default());
+        let row = install(&sounds);
+        row.load();
+        let id = sounds.referenced(7, [0.25, -0.5, 1.5]).unwrap();
+        sounds.retain(id);
+        sounds.clear_voices();
+        assert!(sounds.voice(id).is_none());
+        assert_eq!(Arc::strong_count(&row.live), 1);
+        sounds.release(id); // subsequent unit teardown
     }
 }
