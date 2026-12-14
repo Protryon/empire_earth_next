@@ -22,13 +22,15 @@ pub struct ActiveLists {
     pub activate: Vec<u32>,
     /// `mDeactivateQueue` (each entry holds a reference)
     pub deactivate: Vec<u32>,
+    /// Waiting deactivations before assignment of an RTS id. Each holds its unit alive.
+    unborn: Vec<u64>,
     /// `mActiveUnits`' keys (each holds a reference, as does its entry in the stepped list)
     pub active: BTreeSet<u32>,
 }
 
 impl ActiveLists {
     pub const fn new() -> Self {
-        ActiveLists { activate: Vec::new(), deactivate: Vec::new(), active: BTreeSet::new() }
+        ActiveLists { activate: Vec::new(), deactivate: Vec::new(), unborn: Vec::new(), active: BTreeSet::new() }
     }
 }
 
@@ -82,6 +84,29 @@ impl<'a> Lists<'a> {
             l.deactivate.push(id);
             true
         })
+    }
+
+    /// Check the waiting queue even after an id is assigned. The held reference
+    /// transfers only when the waiting units are drained at the start of a tick.
+    pub(crate) fn deactivate_unit(&self, unit: u64, id: u32) -> bool {
+        self.with_both(|lists, _| {
+            if lists.unborn.contains(&unit) {
+                return false;
+            }
+            if id == u32::MAX {
+                lists.unborn.push(unit);
+            } else if lists.deactivate.contains(&id) {
+                return false;
+            } else {
+                lists.deactivate.push(id);
+            }
+            true
+        })
+    }
+
+    /// Drain in insertion order, releasing the list borrow before any final dereference.
+    pub fn take_unborn(&self) -> Vec<u64> {
+        self.with_both(|lists, _| std::mem::take(&mut lists.unborn))
     }
 
     /// `UpdateActiveUnits` after the born deactivations joined the queue: each queued unit not stepped yet starts

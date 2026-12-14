@@ -572,11 +572,7 @@ fn assigned(g: &G<'_>, resource: u64) -> i32 {
 /// `EECPNextHasRoom`
 fn has_room(g: &G<'_>, resource: &UnitView<'_>) -> bool {
     let limit = g.mining_limit();
-    let users = (crate::host::game().ee_gamecpp_world_resource_users)(
-        std::ptr::null_mut(),
-        std::ptr::with_exposed_provenance_mut(resource.handle() as usize),
-        0,
-    ) as i32;
+    let users = crate::units::host_fwd::resource_users(resource.handle());
     if users >= limit || assigned(g, resource.handle()) >= limit {
         return false;
     }

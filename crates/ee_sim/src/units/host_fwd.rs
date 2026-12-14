@@ -479,8 +479,7 @@ pub(crate) fn has_power(unit: u64, id: i32) -> i64 {
 
 /// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
 fn camouflage_set() -> i64 {
-    let set = crate::tech::civ::with_tables(|t| t.power(POWER_CAMOUFLAGE).map_or(0, |r| r.mUnitSet as u32 as usize));
-    crate::app::unit_sets::set_handle(set) as i64
+    crate::units::uu_cases::power_set(POWER_CAMOUFLAGE)
 }
 
 /// the world table's row: `GetLongValue`, `GetLongValue2` (`unsigned long`s), `GetFloatValue`, `GetFloatValue2`
@@ -536,9 +535,9 @@ fn continent_by_id(id: u16) -> i64 {
     })
 }
 
-/// `gWorld.GetResourceUsers(unit)` (`EEWorld`'s resource users, delta 0: gamecpp world.rs)
+/// `gWorld.GetResourceUsers(unit)` creates a zero count on first access.
 pub(crate) fn resource_users(unit: u64) -> i32 {
-    (crate::host::game().ee_gamecpp_world_resource_users)(p(world_address()), p(unit), 0) as i32
+    crate::units::rec::with_units_mut(|units| units.resource_users(unit) as i32)
 }
 
 /// Unit `unit`'s `GetTechTreeNode()`'s `mData->mKind`, -1 without a node (its owner's tree's node of its class's
@@ -779,21 +778,21 @@ pub(in crate::units) fn cu(
             });
             destroy_effect(effect.unwrap_or(0))
         }
-        // the world's activation queue (gamecpp)
+        // the world's activation queue
         EE_UNITS_CU_ACTIVATE => {
-            (crate::host::game().ee_gamecpp_world_activate)(p(unit));
+            crate::app::active_ffi::queue_unit(unit, true);
             0
         }
         EE_UNITS_CU_ACTIVATE_UNIT => {
-            (crate::host::game().ee_gamecpp_world_activate)(p(a));
+            crate::app::active_ffi::queue_unit(a, true);
             0
         }
         EE_UNITS_CU_DEACTIVATE_UNIT => {
-            (crate::host::game().ee_gamecpp_world_deactivate)(p(a));
+            crate::app::active_ffi::queue_unit(a, false);
             0
         }
         EE_UNITS_CU_DEACTIVATE_THIS => {
-            (crate::host::game().ee_gamecpp_world_deactivate)(p(unit));
+            crate::app::active_ffi::queue_unit(unit, false);
             0
         }
         EE_UNITS_CU_SWAP_KIND => (crate::host::game().ee_physics_unit_swap_kind)(p(physics()), p(unit)) as i64,
@@ -1123,14 +1122,7 @@ pub(in crate::units) fn cu(
             0
         }
         EE_UNITS_CU_RELEASE_RESOURCE_USER | EE_UNITS_CU_ADD_RESOURCE_USER => {
-            let delta = if op == EE_UNITS_CU_ADD_RESOURCE_USER { 1 } else { -1 };
-            let world = p(world_address());
-            let gathered = with_unit(unit, |u| u.complex.mGatheredResource).flatten();
-            (crate::host::game().ee_gamecpp_world_resource_users)(
-                world,
-                p(crate::units::rec::unit_handle(gathered)),
-                delta,
-            );
+            crate::units::rec::with_units_mut(|units| units.set_gathering(unit, op == EE_UNITS_CU_ADD_RESOURCE_USER));
             0
         }
         EE_UNITS_CU_CREATE_AREA_EFFECT => (crate::host::game().ee_screens_aem_create)(
@@ -1374,7 +1366,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EU_ACTIVATE_COMPLEX => {
-            (crate::host::game().ee_gamecpp_world_activate)(p(crate::units::rec::complex_handle(unit)));
+            crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), true);
             0
         }
         EE_UNITS_EU_RESORT => {
@@ -1382,7 +1374,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             0
         }
         EE_UNITS_EUM_DEACTIVATE => {
-            (crate::host::game().ee_gamecpp_world_deactivate)(p(crate::units::rec::complex_handle(unit)));
+            crate::app::active_ffi::queue_unit(crate::units::rec::complex_handle(unit), false);
             0
         }
         EE_UNITS_EUM_RTS_INVALIDATE => {

@@ -104,9 +104,7 @@ pub struct GameHost {
     pub goal_dump: fn(usize) -> String,
     pub ee_screens_ae_removed_from: fn(usize, usize),
     pub ee_screens_ael_keep_strongest: fn(usize),
-    /// `EEWorld::ActivateUnit`, `DeactivateUnit`, `ResortUnit` (gamecpp)
-    pub ee_gamecpp_world_activate: fn(*mut c_void),
-    pub ee_gamecpp_world_deactivate: fn(*mut c_void),
+    /// `EEWorld::ResortUnit` (gamecpp)
     pub ee_gamecpp_world_resort: fn(*mut c_void),
     pub ee_gamecpp_world_clear_ghosts: fn(*mut c_void),
     pub ee_gamecpp_state_doppelganger_push: fn(crate::ids::DoppelgangerId),
@@ -117,8 +115,6 @@ pub struct GameHost {
     pub ee_app_camera_unit: fn(u32) -> u32,
     pub ee_rts_unit_invalidate: fn(*mut c_void),
     pub ee_rts_player_kill_unit: fn(*mut c_void, *mut c_void, bool),
-    /// `EEWorld::ReleaseResourceUser` (delta -1), `AddResourceUser` (+1) (gamecpp world.rs)
-    pub ee_gamecpp_world_resource_users: fn(*mut c_void, *mut c_void, i32) -> u32,
     /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
     pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
     pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
