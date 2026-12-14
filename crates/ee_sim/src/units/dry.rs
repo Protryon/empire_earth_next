@@ -601,10 +601,6 @@ impl<G: Host> Host for DryHost<G> {
         self.log(&[CAN_PLACE, pid(player), unit_type as u32, x as u32, y as u32, u32::from(r)]);
         true
     }
-    fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
-        self.log(&[MAKE_BUILDING, pid(player), unit_type as u32, x as u32, y as u32]);
-        DRY_BUILDING
-    }
     fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
         // a unit the dry host does not know (the dry building's complex unit): its two dry farms
         if resolved(unit) != EE_UNIT_ID_NONE {
@@ -922,6 +918,13 @@ impl<G: Host> Host for DryHost<G> {
     }
     fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
         self.log(&[HACK_UNIT, unit_type as u32, bits(x), bits(y), player_id as u32]);
+    }
+}
+
+impl<G: Host> crate::units::host::ConstructionHost for DryHost<G> {
+    fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
+        self.log(&[MAKE_BUILDING, pid(player), unit_type as u32, x as u32, y as u32]);
+        DRY_BUILDING
     }
     fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64) {
         self.log(&[HACK_BUILDING, unit_type as u32, x as u32, y as u32, player_id as u32]);

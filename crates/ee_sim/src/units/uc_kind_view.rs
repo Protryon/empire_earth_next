@@ -656,9 +656,6 @@ fn kinds_call(
                 let w = EE_UNITS_UC_DO_BASE_CREATE_UNIT;
                 return Some(uc_call(w, [class, 0, a], [b, player * 2 + found], None, None));
             }
-            EE_UNITS_UCK_D_GATE_GATE_REPLACED => {
-                ee_units_ucb_gate(EE_UNITS_UCB_DO_GATE_REPLACED, (k as usize as u64, a), (b as u64, 0, 0), 0.0, None);
-            }
             EE_UNITS_UCK_D_BUILDING_GROUND_LOCATION => {
                 let mut pt = [f[0], f[1], f[2]];
                 sea_call(EE_UNITS_UCG_DO_BUILDING_GROUND_LOCATION, [class, 0, 0], [0, 0], SeaArg::PointMut(&mut pt));

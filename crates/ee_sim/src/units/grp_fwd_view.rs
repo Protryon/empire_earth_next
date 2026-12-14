@@ -69,10 +69,6 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
             let tile = (long(c) as u32 as u64 | ((long(d) as u32 as u64) << 32)) as i64;
             crate::units::uc_fwd_view::create_unit(class, 0, tile, long(b as i64), false)
         }
-        EE_UNITS_UH_SET_BUILT => {
-            ee_units_cu_body(crate::units::cu_body::EE_UNITS_CU_DO_SET_BUILT, p(complex_of(b)), 1, 0, 1);
-            0
-        }
         EE_UNITS_UH_IS_TRANSPORT => {
             let w = crate::units::uc_is::EE_UNITS_UC_IS_TRANSPORT;
             i64::from(crate::units::uc_is::ee_units_uc_is(class_of(id()?), w))
@@ -193,11 +189,6 @@ pub(crate) fn uh_fwd(host: &mut game::UhGame, op: i32, a: u64, b: u64, c: i64, d
         }
         EE_UNITS_UH_FIND_FREE_FARM => {
             crate::units::uu_adapt::ee_units_uu_find_free_farm_at(b, true, &mut host.ring) as i64
-        }
-        // `EEMakeBuilding(player a, type b, c, d)`
-        EE_UNITS_UH_MAKE_BUILDING => {
-            let w = crate::units::uu_body::EE_UNITS_UB_DO_MAKE_BUILDING;
-            crate::units::uu_body::game::ee_units_ub_body(w, a, 0, long(b as i64), long(c), long(d))
         }
         // goal `b`'s `GetPatrolGroup()`, `GetGatherResource()` (goal_obj.rs)
         EE_UNITS_UH_GOAL_PATROL_GROUP | EE_UNITS_UH_GATHER_RESOURCE => {

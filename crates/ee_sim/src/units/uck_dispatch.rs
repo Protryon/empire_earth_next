@@ -65,8 +65,6 @@ pub const EE_UNITS_UCK_D_SUBMERGED_CREATE_UNIT_AT: i32 = 3524;
 pub const EE_UNITS_UCK_D_BASE_CREATE_UNIT_AT: i32 = 3525;
 /// `class->mDomains`
 pub const EE_UNITS_UCK_D_DOMAINS: i32 = 3526;
-/// `class->GateGateReplaced(gate a, unit b)`
-pub const EE_UNITS_UCK_D_GATE_GATE_REPLACED: i32 = 3527;
 /// `class->AirGetSoundParameters(unit a, sound b, the three borrowed outputs)`
 pub const EE_UNITS_UCK_D_AIR_SOUND: i32 = 3528;
 /// `class->BuildingGroundLocation(f[0..3])`
@@ -239,11 +237,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                 1 => 1,
                 2 => i64::from(s.s(EE_UNITS_UCK_D_DOMAINS) & MOVEMENT_AIR != 0),
                 _ => 0,
-            }
-        }
-        EE_UNITS_BODY_GATE_REPLACED => {
-            if chosen == 1 {
-                s.ab(EE_UNITS_UCK_D_GATE_GATE_REPLACED, a, b);
             }
         }
         EE_UNITS_BODY_GET_UNLOAD_FAILED_TEXT_ID => {

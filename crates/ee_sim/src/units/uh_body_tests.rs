@@ -371,9 +371,18 @@ fn the_cheats_units() {
         ]
     );
     let mut h = Mock::default().answer(EE_UNITS_UH_CURRENT_PLAYER_ID, 0, 0, 0, 1);
-    hack_create_building(&mut h, 7, 3, 4, 2);
+    hack_create_building(&mut h, 7, 3, 4, 2, |_| panic!("unplaced building completed"));
     assert_eq!(h.asked(EE_UNITS_UH_CREATE_BUILDING), vec![(EE_UNITS_UH_CREATE_BUILDING, 7, 2, 3, 4)]);
     assert!(h.asked(EE_UNITS_UH_STATS_CREATION_SOUND).is_empty());
+}
+
+#[test]
+fn cheat_completes_the_placed_building() {
+    let mut h =
+        Mock::default().answer(EE_UNITS_UH_CREATE_BUILDING, 7, 2, 3, 42).answer(EE_UNITS_UH_HAS_TILE_NODE, 0, 42, 0, 1);
+    let mut completed = None;
+    hack_create_building(&mut h, 7, 3, 4, 2, |unit| completed = Some(unit));
+    assert_eq!(completed, Some(42));
 }
 
 #[test]

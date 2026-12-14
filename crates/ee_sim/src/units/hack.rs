@@ -4,7 +4,7 @@
 //! whether its four corners are on the map. The creations (the unit at the ground point facing pi, its reload and
 //! power; the building at its corner, built; the creation sounds) are host calls.
 
-use crate::units::host::{Host, HostRef};
+use crate::units::host::{ConstructionHost, HostRef};
 
 /// `kNoUnitClass` as the message's `int32_t`
 const NO_UNIT_CLASS: i32 = -1;
@@ -17,7 +17,14 @@ const CATEGORY_RESOURCE: i64 = 1;
 /// the tile point (x, y): a land building with its footprint (the player's scale of the class over two, a whole
 /// number) on the map at its lower left corner, any other unit at the point's ground. Returns the class the message
 /// keeps (the sender's cheat class when it named none).
-pub fn hack_new_unit(host: &mut impl Host, sender: HostRef, unit_type: i32, x: f32, y: f32, player_id: i64) -> i32 {
+pub fn hack_new_unit(
+    host: &mut impl ConstructionHost,
+    sender: HostRef,
+    unit_type: i32,
+    x: f32,
+    y: f32,
+    player_id: i64,
+) -> i32 {
     let unit_type = if unit_type == NO_UNIT_CLASS { host.player_hack_class(sender) } else { unit_type };
     if unit_type as u32 as i64 >= host.unit_class_count() {
         return unit_type;
