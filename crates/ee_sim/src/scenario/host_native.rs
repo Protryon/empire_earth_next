@@ -1092,6 +1092,21 @@ pub fn world(
                     0
                 }
                 // the object reads' (on handles)
+                crate::scenario::object_reads::EE_SCENARIO_WZ_GROUP_CONTAINS => {
+                    let group = crate::units::player_lists::active_group(a[0] as u64);
+                    let complex = complex_of(a[1] as u64);
+                    i64::from(go::ee_units_group_contains(group.cast(), p(complex)))
+                }
+                crate::scenario::object_reads::EE_SCENARIO_WZ_FOOTPRINT_DISTANCE => {
+                    let (mut x, mut y) = (0, 0);
+                    bits(crate::units::uu_adapt::ee_units_uu_footprint_distance(
+                        a[0] as u64,
+                        a[1] as i32,
+                        a[2] as i32,
+                        &mut x,
+                        &mut y,
+                    ))
+                }
                 crate::scenario::object_reads::EE_SCENARIO_WZ_AREA => {
                     crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64)
                         .and_then(|mid| {
@@ -1271,6 +1286,32 @@ pub fn read(
             .unwrap_or(0)
     };
     Some(match op {
+        EE_SCENARIO_READ_CHAT_CONTAINS => {
+            let mid = crate::ids::ScenarioManagerId::from_raw(manager() as usize as u64);
+            let cond = crate::ids::ScenarioElementId::from_raw(ctx.condition as usize as u64);
+            let (needle, haystack) = crate::scenario::store::with(|s| {
+                let needle = cond
+                    .and_then(|id| s.element(id)?.as_condition())
+                    .map(|c| c.mChatText.bytes_vec())
+                    .unwrap_or_default();
+                let haystack =
+                    mid.and_then(|id| s.manager(id)).map(|m| m.data.mLastChatText.bytes_vec()).unwrap_or_default();
+                (needle, haystack)
+            });
+            i64::from(crate::scenario::object_reads::chat_contains(needle, haystack))
+        }
+        EE_SCENARIO_READ_CONTINENT_CENTER | EE_SCENARIO_READ_TOWN_CENTER => {
+            let center = if op == EE_SCENARIO_READ_CONTINENT_CENTER {
+                crate::astar::world_view::registered().continent_center(a as u16)
+            } else {
+                crate::scenario::world_views::player_handle(a as i64)
+                    .and_then(|player| {
+                        crate::units::player_lists::with_player_town(player, b as u32 as usize, |town| town.hull_center)
+                    })
+                    .unwrap_or_default()
+            };
+            crate::scenario::object_reads::pack(center.x, center.y)
+        }
         EE_SCENARIO_READ_CONTEXT_UNIT => ctx.unit as i64,
         EE_SCENARIO_READ_TIME => {
             let m = manager();

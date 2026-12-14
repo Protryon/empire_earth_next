@@ -482,17 +482,11 @@ pub mod game {
             }
             match route(op) {
                 R::ChangeUnit if op == crate::scenario::unit_change::EE_SCENARIO_WORLD_CU_RANDOM => {
-                    (crate::host::game().ee_scenariocpp_host_read)(
-                        crate::scenario::host::EE_SCENARIO_READ_RANDOM,
-                        args[0] as i32,
-                        args[1] as i32,
-                        0,
-                        0,
-                    )
+                    crate::units::uc_view::physics_random_range(args[0] as i32, args[1] as i32) as i64
                 }
                 R::ChangeUnit => 0,
                 // Read statements are handled above. Unrecognized ones historically returned zero.
-                R::Read | R::Class => 0,
+                R::Read | R::Class | R::Object => 0,
                 R::Text => {
                     use crate::scenario::effect_text::*;
                     let yctx = if op == EE_SCENARIO_WY_CU_QUEUE_GARRISON {
@@ -506,18 +500,6 @@ pub mod game {
                         EeScenarioYCtx::Run(ctx.run_mut().expect("effect run"))
                     };
                     (crate::host::game().ee_scenariocpp_world_y)(yctx, op, args)
-                }
-                R::Object => {
-                    if op == crate::scenario::object_reads::EE_SCENARIO_WZ_CHAT_TEXT {
-                        let p = ctx.host().condition;
-                        if let Some(id) = opt_elem_id(p) {
-                            return crate::scenario::store::with_condition(id, |c| {
-                                (crate::host::game().ee_scenariocpp_world_object)(Some(c), op, args)
-                            })
-                            .unwrap_or(0);
-                        }
-                    }
-                    (crate::host::game().ee_scenariocpp_world_object)(None, op, args)
                 }
                 R::Create => {
                     (crate::host::game().ee_scenariocpp_world_create)(ctx.run_mut().expect("effect run"), op, args)
@@ -999,7 +981,14 @@ pub mod game {
             }
             return std::ptr::null_mut();
         }
-        if op == EE_SCENARIO_LIST_OP_MEDIA_KEEP {
+        if op == EE_SCENARIO_LIST_OP_MEDIA {
+            // Loading can re-enter the world. Append only once the media operation has finished.
+            let player = crate::scenario::world_views::player_handle(list as i64).unwrap_or(0);
+            crate::units::host_fwd::player_class_media(
+                player,
+                index as i32,
+                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+            );
             let media =
                 crate::scenario::manager::EeScenarioUnitClassMedia { mPlayer: list as i32, mUnitClass: index as i32 };
             crate::scenario::store::with_manager_mut(mid, |mgr| mgr.data.mUnitClassMedia.push(media));
@@ -1042,7 +1031,7 @@ pub mod game {
             }
             return std::ptr::null_mut();
         }
-        (crate::host::game().ee_scenariocpp_list_op)(op, list, index)
+        std::ptr::null_mut()
     }
 
     /// `to->Copy(*from)` of two elements of the Rust record kind `kind`.
