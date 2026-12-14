@@ -82,9 +82,6 @@ pub struct GameHost {
     pub ee_screens_cb_set_blinking: fn(bool) -> i32,
     pub ee_screens_ui_in_scenario_editor: fn() -> bool,
     pub ee_units_pm_host_effect: fn(i32, u64, &[f32; 3]),
-    pub ee_app_sight_open_tile: fn(u32, *const c_void, *const c_void, i32, i32, u32),
-    pub ee_app_sight_open_circle: fn(u32, *const c_void, f32, f32, f32, f32, f32, u32),
-    pub ee_app_sight_close: fn(),
     pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
     /// Model parts copied into the caller's pending graphic, before the old angles are applied.
