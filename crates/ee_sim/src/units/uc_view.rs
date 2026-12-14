@@ -252,15 +252,12 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_PRODUCER_IS_CURRENT
         | EE_UNITS_UC_TILE_NODE
         | EE_UNITS_UC_R_CATEGORY_OF
-        | EE_UNITS_UC_UNIT_CATEGORY
         | EE_UNITS_UC_R_LAUNCHER_CATEGORY
         | EE_UNITS_UC_R_TILE_HEIGHT_OF
         | EE_UNITS_UC_R_RTS_TILE_OF
         | EE_UNITS_UC_R_NEXT_PART
         | EE_UNITS_UC_R_PREVIOUS_PART
         | EE_UNITS_UC_CONTAINER_OF
-        | EE_UNITS_UC_CAN_GARRISON
-        | EE_UNITS_UC_OUTER_SPHERE
         | EE_UNITS_UC_NEXT_PART
         | EE_UNITS_UC_CONTAINER
         | EE_UNITS_UC_MUZZLE_FLASH
@@ -321,7 +318,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         i64::from(player().map_or(0, |p| p.handle()) == current?)
                     }
                     EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
-                    EE_UNITS_UC_R_CATEGORY_OF | EE_UNITS_UC_UNIT_CATEGORY => ulong(class()?.fields.mCategory),
+                    EE_UNITS_UC_R_CATEGORY_OF => ulong(class()?.fields.mCategory),
                     EE_UNITS_UC_R_LAUNCHER_CATEGORY => ulong(w.class(u.complex.mLauncherClass?)?.fields.mCategory),
                     EE_UNITS_UC_R_TILE_HEIGHT_OF | EE_UNITS_UC_TILE_HEIGHT => {
                         f[0] = tile()?.height();
@@ -335,8 +332,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_CONTAINER_OF | EE_UNITS_UC_CONTAINER => {
                         w.units().handle_of_opt(u.complex.mContainer) as i64
                     }
-                    EE_UNITS_UC_CAN_GARRISON => i64::from(class()?.fields.mCanGarrison),
-                    EE_UNITS_UC_OUTER_SPHERE => i64::from(class()?.fields.mOuterCollisionSphere.to_bits()),
                     EE_UNITS_UC_MUZZLE_FLASH => class()?.links.mMuzzleFlashEffect.raw() as i64,
                     EE_UNITS_UC_CLASS_OF => class().map_or(0, |cls| cls.as_handle() as i64),
                     EE_UNITS_UC_UNIT_IS_WALL => i64::from(class()?.fields.mIsWall),
@@ -382,8 +377,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         EE_UNITS_UC_R_CAMOUFLAGE_TIMER => ulong(u()?.complex_fields().mCamouflageTimer),
         EE_UNITS_UC_R_TERRAIN_OF | EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
-        EE_UNITS_UC_ACTIVE_GOAL => o()?.active_goal_handle() as i64,
-        EE_UNITS_UC_GOAL_STATE => o()?.goal_handle() as i64,
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,
         // UpdateBuilding's
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),

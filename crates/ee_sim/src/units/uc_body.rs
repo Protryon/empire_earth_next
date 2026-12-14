@@ -715,6 +715,9 @@ pub trait UcHost {
             *out = matrix;
         }
     }
+    fn queued_goal_at(&mut self, unit: u64, queue: usize, index: usize) -> Option<u64> {
+        crate::units::goals::with_queue(unit, queue, |q| q.goal(index)).flatten()
+    }
     fn first_queued_goal(&mut self, unit: u64, queue: usize) -> u64 {
         crate::units::goals::queued_goal(unit, queue)
     }
