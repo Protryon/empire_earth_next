@@ -181,6 +181,7 @@ fn the_death_unit_is_launched_from_the_ground() {
     assert!(h.log.contains(&(EE_UNITS_UC_START_ACTION, 9, 10003, 0)));
     assert_eq!(h.points[0], [1.0, 2.0, 0.3, 0.0], "a point under the ground is raised");
     assert_eq!(h.points.len(), 2);
+    assert!(h.edits.contains(&(9, UnitEdit::ProjectileStart([1., 2., 0.3]))));
     let _ = h.sequence(EE_UNITS_UC_HAS_SOUND, 0, &[]);
 }
 

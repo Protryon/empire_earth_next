@@ -183,7 +183,7 @@ pub fn base_media<H: UcHost + ?Sized>(h: &mut H, class: u64, player: u64, load: 
             s.ab(EE_UNITS_UC_UNLOAD_CLASS_MEDIA, player, unit_type);
         }
     };
-    let unit_type = s.s(crate::units::uc_produce::EE_UNITS_UC_THIS_UNIT_TYPE);
+    let unit_type = s.h.creation_class(s.class).unit_type;
     if unit_type == UNIT_TYPE_AIRPORT {
         media(&mut s, RUNWAY_TYPE);
         for effect in RALLY_FLAG_EFFECTS {

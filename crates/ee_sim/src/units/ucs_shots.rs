@@ -137,8 +137,7 @@ fn launch<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, yaw: f
     s.b(EE_UNITS_UCS_SET_FLIGHT_TIME, 0);
     let mut f = [yaw, pitch, 0.0, 0.0];
     s.f(EE_UNITS_UC_SET_ORIENTATION, unit, 0, 0, &mut f);
-    let mut p = start;
-    s.point(EE_UNITS_UC_SET_PROJECTILE_START, unit, 0, 0, &mut p);
+    s.h.edit_unit(unit, UnitEdit::ProjectileStart(start));
     s.with_float(EE_UNITS_UC_SET_VELOCITY_OF, unit, velocity);
     t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
     s.update_tile(&t.m);

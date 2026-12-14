@@ -54,8 +54,6 @@ pub const EE_UNITS_UC_CLASS_FAMILY: i32 = 118;
 pub const EE_UNITS_UC_IS_HUMAN: i32 = 119;
 /// `unit->GetQueuedGoal(b)`
 pub const EE_UNITS_UC_QUEUED_GOAL: i32 = 120;
-/// `class->mUnitType`
-pub const EE_UNITS_UC_THIS_UNIT_TYPE: i32 = 121;
 /// goal `a`'s `GetGoalLocation` into `f[0..3]`
 pub const EE_UNITS_UC_GOAL_LOCATION: i32 = 122;
 /// goal `a`'s `mKind`
@@ -68,8 +66,6 @@ pub const EE_UNITS_UC_COMPLEX_OF: i32 = 125;
 pub const EE_UNITS_UC_CONTAINER_OF: i32 = 126;
 /// unit `a`'s `GetPosition` into `f[0..3]`
 pub const EE_UNITS_UC_POSITION: i32 = 127;
-/// class `a`'s `mDomains`
-pub const EE_UNITS_UC_CLASS_DOMAINS: i32 = 128;
 /// `class->GetTileSize()`
 pub const EE_UNITS_UC_TILE_SIZE: i32 = 129;
 /// the transformation at `c` = complex unit `a`'s location turned to the yaw of the transformation at `b` (pitch
@@ -318,7 +314,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
         let rings = if p.s(EE_UNITS_UC_IS_HUMAN) == 0 { 5 } else { 1 };
         let queued = p.b(EE_UNITS_UC_QUEUED_GOAL, queue) as u64;
         if queued != 0 {
-            if p.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_AIRPORT {
+            if p.h.creation_class(p.class).unit_type != UNIT_TYPE_AIRPORT {
                 let goal = p.b(EE_UNITS_UC_QUEUED_GOAL, queue) as u64;
                 p.point(EE_UNITS_UC_GOAL_LOCATION, goal, &mut goal_point);
                 have_goal_point = true;
@@ -351,10 +347,10 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                 }
             }
         }
-        let domains = p.a(EE_UNITS_UC_CLASS_DOMAINS, made);
+        let domains = i64::from(p.h.creation_class(made).domains);
         let placed = if domains & MOVEMENT_SEA != 0 {
             p.h.dock_ship_placement(goal_point, made, unit, have_goal_point, true, &mut placement)
-        } else if p.a(EE_UNITS_UC_CLASS_DOMAINS, made) & MOVEMENT_SPACE != 0 {
+        } else if domains & MOVEMENT_SPACE != 0 {
             p.h.dock_ship_placement(goal_point, made, unit, have_goal_point, false, &mut placement)
         } else {
             let find = FindPlacement {
@@ -381,7 +377,7 @@ pub fn produce_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64, made: 
                 m: placement,
                 player: 0,
             }) as u64;
-            if p.a(EE_UNITS_UC_CLASS_DOMAINS, made) & MOVEMENT_SEA != 0 {
+            if i64::from(p.h.creation_class(made).domains) & MOVEMENT_SEA != 0 {
                 p.h.uc_typed(UcTypedOp::AlignYaw {
                     class: p.class,
                     unit: p.unit,

@@ -951,16 +951,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             0
         }
-        // SetProjectileStart: written only when a coordinate compares unequal (GE3DPoint's operator!=)
-        EE_UNITS_UC_SET_PROJECTILE_START => {
-            with_unit_mut(other, |u| {
-                let s = &mut u.complex.mProjectileStart;
-                if s.x != f[0] || s.y != f[1] || s.z != f[2] {
-                    *s = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
-                }
-            });
-            0
-        }
         EE_UNITS_UC_IS_FOUNDATION => {
             let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
             let found = with_unit(unit, |u| {
@@ -1000,7 +990,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         EE_UNITS_UC_CHECK_BUTTONS | EE_UNITS_UC_LOAD_CLASS_MEDIA_OF => {
             use crate::units::player_rest::{game::ee_units_player_rest, EE_UNITS_PLAYER_REST_MEDIA_CHECK};
-            let unit_type = crate::units::host_fwd::with_class(class, |k| k.fields.mUnitType)?;
+            let unit_type = CreationClass::read(class)?.unit_type;
             ee_units_player_rest(
                 p(a),
                 EE_UNITS_PLAYER_REST_MEDIA_CHECK,

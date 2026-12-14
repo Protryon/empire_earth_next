@@ -122,8 +122,6 @@ pub const EE_UNITS_UC_NEW_ATTACK_GROUND: i32 = 63;
 pub const EE_UNITS_UC_STOP: i32 = 64;
 /// complex unit `a`'s `SetOwner(unit)`
 pub const EE_UNITS_UC_SET_OWNER: i32 = 66;
-/// complex unit `a`'s `SetProjectileStart(f[0..3])`
-pub const EE_UNITS_UC_SET_PROJECTILE_START: i32 = 67;
 /// complex unit `a`'s `SetGoal(goal b, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL: i32 = 68;
 /// complex unit `a`'s `StartAction(b)`
@@ -414,6 +412,7 @@ pub enum UnitEdit {
     GrowTime(u32),
     Contact(ee_base::math::types::Ge3DPoint),
     StartContact([f32; 3]),
+    ProjectileStart([f32; 3]),
     RaiseToCruise(u64),
     Opacity(f32),
     Orientation(ee_base::math::types::GeOrientation),
@@ -506,6 +505,12 @@ impl UnitEdit {
             Self::Cloaked(v) => c.mCloaked = v,
             Self::GrowTime(v) => c.mGrowTime = v,
             Self::Contact(p) => c.mInitialContactLocation = p,
+            Self::ProjectileStart([x, y, z]) => {
+                let start = &mut c.mProjectileStart;
+                if start.x != x || start.y != y || start.z != z {
+                    *start = ee_base::math::types::Ge3DPoint { x, y, z };
+                }
+            }
             Self::StartContact([x, y, z]) => {
                 let p = ee_base::math::types::Ge3DPoint { x, y, z };
                 if c.mInitialContactLocation != p {
@@ -666,6 +671,10 @@ pub(crate) fn apply_unit_edit(unit: impl Into<EditTarget>, edit: UnitEdit) -> Op
 
 /// The C++ statements of the bodies.
 pub trait UcHost {
+    fn creation_class(&mut self, class: u64) -> crate::units::uc_create::CreationClass {
+        crate::units::uc_create::CreationClass::read(class).unwrap_or_default()
+    }
+
     fn terrain_tilt(
         &mut self,
         map: u64,
@@ -1034,7 +1043,7 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     b.sa(EE_UNITS_UC_STOP, created);
     b.h.edit_unit(created, UnitEdit::OwnLauncher);
     b.sa(EE_UNITS_UC_SET_OWNER, created);
-    b.sf(EE_UNITS_UC_SET_PROJECTILE_START, created, &mut point.clone());
+    b.h.edit_unit(created, UnitEdit::ProjectileStart([point[0], point[1], point[2]]));
     b.sab(EE_UNITS_UC_SET_GOAL, created, goal);
     b.sab(EE_UNITS_UC_START_ACTION, created, ACTION_ADVANCE);
     b.sa(EE_UNITS_UC_ACTION_CHANGED, created);

@@ -36,7 +36,7 @@ fn buttons_skip_missing_nodes_and_load_calamities() {
 #[test]
 fn an_airport_marks_its_runways_and_flags() {
     let mut h = Mock::default()
-        .answer(crate::units::uc_produce::EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_AIRPORT)
+        .unit_type(UNIT_TYPE_AIRPORT)
         .sequence(EE_UNITS_UC_RELATED_CLASS, &[30])
         .answer(EE_UNITS_UC_CLASS_TYPE_FIELD, 0x99)
         .sequence(EE_UNITS_UC_EFFECT_AT, &[0, 4]);
@@ -50,7 +50,7 @@ fn an_airport_marks_its_runways_and_flags() {
 
 #[test]
 fn unloading_a_granary_unloads_its_farms() {
-    let mut h = Mock::default().answer(crate::units::uc_produce::EE_UNITS_UC_THIS_UNIT_TYPE, UNIT_TYPE_GRANARY);
+    let mut h = Mock::default().unit_type(UNIT_TYPE_GRANARY);
     base_media(&mut h, 1, 50, false);
     assert_eq!(h.args(EE_UNITS_UC_UNLOAD_CLASS_MEDIA), [(50, FARM_TYPE, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_SET_MEDIA_LOADED), [(0, 0, 0)]);
