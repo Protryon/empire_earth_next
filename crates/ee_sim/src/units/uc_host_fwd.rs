@@ -394,9 +394,9 @@ pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Optio
             0
         }
         EE_COMBAT_SHOT_HANDLE_ACTION_CHANGED => {
-            use crate::units::{actions::EE_UNITS_ACTION_BASE, upd_entry::ee_units_class_action_changed};
+            use crate::units::actions::ActionSequence;
             let target = crate::units::upd_entry::UpdateTarget::of(unit);
-            ee_units_class_action_changed(EE_UNITS_ACTION_BASE, class, target);
+            target.action_changed(class, ActionSequence::Base);
             0
         }
         EE_COMBAT_SHOT_REFRESH_SOUND => {
