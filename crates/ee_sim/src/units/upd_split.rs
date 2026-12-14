@@ -265,7 +265,6 @@ pub fn split<H: UpdSplitHost + ?Sized>(h: &mut H, code: i32, a: i64) -> Option<i
         EE_UNITS_ACT_APPROACH_CARRIER
         | EE_UNITS_ACT_BOARD_CARRIER
         | EE_UNITS_ACT_TAKE_OFF_FROM_CARRIER
-        | EE_UNITS_ACT_FLY_CHECK_PATH
         | EE_UNITS_ACT_FIND_NEAREST_AIRPORT
         | EE_UNITS_ACT_SET_HOME_BASE_FOUND
         | EE_UNITS_ACT_APPROACH_LANDING
