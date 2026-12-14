@@ -351,7 +351,7 @@ pub(crate) fn native(
             0
         }
         EE_SCREENS_SEAX_CAMERA_FOLLOWING => {
-            crate::gamecpp::globals::set!(gCameraFollowing, false);
+            crate::sim_world::shared().camera.set_following(false);
             0
         }
         EE_SCREENS_SEAX_FOLLOW_529068 => {

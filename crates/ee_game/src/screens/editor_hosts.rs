@@ -195,7 +195,7 @@ pub(crate) fn setsx(op: u32, f: &[f32; 4]) -> i32 {
         }
         EE_SCREENS_SETSX_GAME_VIEW_RECT => Ffi.set_game_view(f[0], f[1], f[2], f[3]),
         EE_SCREENS_SETSX_CLEAR_529066 => crate::gamecpp::globals::set!(gB529066, false),
-        EE_SCREENS_SETSX_CLEAR_FOLLOWING => crate::gamecpp::globals::set!(gCameraFollowing, false),
+        EE_SCREENS_SETSX_CLEAR_FOLLOWING => crate::sim_world::shared().camera.set_following(false),
         EE_SCREENS_SETSX_CLEAR_529068 => crate::gamecpp::globals::set!(gB529068, false),
         EE_SCREENS_SETSX_MINIMAP => return crate::rts::minimap::installed() as i32,
         EE_SCREENS_SETSX_MINIMAP_REFRESH => crate::gamecpp::minimap::refresh_view(),

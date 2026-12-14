@@ -400,7 +400,7 @@ pub mod game {
                 return;
             };
             for t in templates {
-                (crate::host::game().ee_screens_aem_template_media)(t as u32 as u64, load);
+                crate::world::game_hooks::area_records().template_media(t as u32, load);
             }
         }
         fn class_media(&mut self, load: bool, buttons: bool) {

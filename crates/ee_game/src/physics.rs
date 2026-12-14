@@ -1278,7 +1278,7 @@ fn handle_message(p: P, message: u32, parameter1: usize) {
 
 /// `Idle`: with the free camera on, drains the input queue and flushes the world under the world's lock.
 fn idle(p: P) {
-    if !crate::gamecpp::globals::get!(gFreeCamera) {
+    if !crate::sim_world::shared().camera.free() {
         return;
     }
     gc::world_write_lock(true);

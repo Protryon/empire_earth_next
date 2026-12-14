@@ -1587,7 +1587,7 @@ pub fn ee_gamecpp_world_move_to_slot(slot: u8, new_slot: u8, player_index: u8, n
             true,
         );
         ui_post_update_background();
-        crate::gamecpp::globals::set!(gCameraFollowing, false);
+        crate::sim_world::shared().camera.set_following(false);
     }
     prts(old).mSlot = own_slot;
     let id = prts(pl).mPlayerID as u8 as usize;

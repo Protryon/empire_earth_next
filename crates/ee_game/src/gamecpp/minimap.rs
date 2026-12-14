@@ -154,7 +154,7 @@ impl MiniMapHost for MiniMapIoHost {
     fn unit_shown(&mut self, x: i32, y: i32) -> bool {
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
         let tile = crate::gamecpp::gameops_direct::map_tile(0, &[x as i64, y as i64], &[]) as usize;
-        tile == 0 || super::map::tile_seen_by(tile, player) || super::globals::get!(gFreeCamera)
+        tile == 0 || super::map::tile_seen_by(tile, player) || crate::sim_world::shared().camera.free()
     }
     fn tile_sight(&mut self, x: i32, y: i32) -> Option<TileSight> {
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;
@@ -163,7 +163,7 @@ impl MiniMapHost for MiniMapIoHost {
             return None;
         }
         let (visibility, sees_all) = super::map::player_tile_sight(tile, player);
-        Some(tile_sight(visibility, sees_all || super::globals::get!(gFreeCamera)))
+        Some(tile_sight(visibility, sees_all || crate::sim_world::shared().camera.free()))
     }
     fn tile_items(&mut self, x: i32, y: i32, out: &mut Vec<EeAppMiniMapItem>) {
         let player = crate::gamecpp::gameops_direct::world_current_player(0, &[], &[]) as usize;

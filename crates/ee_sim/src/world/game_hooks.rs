@@ -14,6 +14,7 @@ use std::sync::{Arc, OnceLock};
 #[derive(Default, Debug)]
 pub struct SharedWorld {
     pub areas: Arc<AreaRecords>,
+    pub camera: super::camera_targets::CameraTargets,
 }
 
 /// Reading shared records or a recorder does not borrow the unit arena.

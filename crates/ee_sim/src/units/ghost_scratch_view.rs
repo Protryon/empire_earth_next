@@ -29,6 +29,7 @@ pub(crate) struct Scratch {
 /// Values copied before calling into placement or media code.
 #[derive(Default)]
 struct Placement {
+    free_camera: bool,
     class: u64,
     unit_type: i32,
     player: u64,
@@ -41,6 +42,7 @@ impl Placement {
         let f = &world.ghost(ghost_id(ghost)?)?.fields;
         let class = f.mUnitClass.and_then(|id| world.class(id));
         Some(Self {
+            free_camera: world.shared.camera.free(),
             class: class.map_or(0, |c| c.as_handle()),
             unit_type: class.map_or(0, |c| c.fields.mUnitType as i32),
             player: f.mPlayer.raw() as u64,
@@ -98,7 +100,7 @@ impl Scratch {
                     return Some(0);
                 }
                 i64::from(crate::units::uu_adapt::ee_units_uu_can_place_at(
-                    crate::units::host_fwd::free_camera() != 0,
+                    data.free_camera,
                     data.player,
                     data.unit_type,
                     self.fill,
