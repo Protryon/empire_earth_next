@@ -536,7 +536,7 @@ fn a_land_unit_drives_toward_its_waypoint() {
         waypoints: 1,
         ..Default::default()
     };
-    let speed = physics::accelerate(&i, 10.0, 3);
+    let speed = physics::accelerate(&i, 10.0, MotionMode::Accelerate);
     assert_eq!(w.u(a).cx.mVelocity.to_bits(), speed.to_bits());
     // heading north (yaw 0), moved by speed * tick along +y, on the ground
     let l = w.u(a).location;
