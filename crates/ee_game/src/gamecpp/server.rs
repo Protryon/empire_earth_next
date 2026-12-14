@@ -42,196 +42,6 @@ fn lobby_options<'a>() -> &'a crate::app::game_options::EeAppOptionsFields {
     super::records::lobby_options()
 }
 
-/// A lobby slot player's plain member (EESessionPlayerField): read, or written then read (the ping as its float's bits).
-pub fn player_field(r: &mut EeAppOptionsPlayerFields, field: i64, set: bool, v: i64) -> i64 {
-    match field {
-        EE_NETMSG_SESS_FIELD_TYPE => {
-            if set {
-                r.mType = v as u32;
-            }
-            r.mType as i64
-        }
-        EE_NETMSG_SESS_FIELD_LOADED_TYPE => {
-            if set {
-                r.mLoadedType = v as i32;
-            }
-            r.mLoadedType as i64
-        }
-        EE_NETMSG_SESS_FIELD_PING => {
-            if set {
-                r.mPing = f32::from_bits(v as u32);
-            }
-            r.mPing.to_bits() as i64
-        }
-        EE_NETMSG_SESS_FIELD_SLOT => {
-            if set {
-                r.mSlot = v as u32;
-            }
-            r.mSlot as i64
-        }
-        EE_NETMSG_SESS_FIELD_COLOR => {
-            if set {
-                r.mColor = v as u32;
-            }
-            r.mColor as i64
-        }
-        EE_NETMSG_SESS_FIELD_TEAM => {
-            if set {
-                r.mTeam = v as u32;
-            }
-            r.mTeam as i64
-        }
-        EE_NETMSG_SESS_FIELD_CITIZENS => {
-            if set {
-                r.mStartingCitizens = v as u32;
-            }
-            r.mStartingCitizens as i64
-        }
-        EE_NETMSG_SESS_FIELD_TRANSFER_ID => {
-            if set {
-                r.mTransferID = v as u32;
-            }
-            r.mTransferID as i64
-        }
-        EE_NETMSG_SESS_FIELD_LOCAL => {
-            if set {
-                r.mIsLocal = v != 0;
-            }
-            r.mIsLocal as i64
-        }
-        EE_NETMSG_SESS_FIELD_READY => {
-            if set {
-                r.mIsReady = v != 0;
-            }
-            r.mIsReady as i64
-        }
-        EE_NETMSG_SESS_FIELD_B36 => {
-            if set {
-                r.mB36 = v != 0;
-            }
-            r.mB36 as i64
-        }
-        _ => {
-            if set {
-                r.mEngine = v as u32;
-            }
-            r.mEngine as i64
-        }
-    }
-}
-
-fn lock(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
-    let on = v[1] != 0;
-    use session_objs::SessionLock;
-    let kind = match v[0] {
-        EE_NETMSG_SESS_LOCK_CT => {
-            let server = n(f).server;
-            if on {
-                ee_net::net::ffi_server::ee_net_sv_lock_send_communications_tick(server);
-            } else {
-                ee_net::net::ffi_server::ee_net_sv_unlock_send_communications_tick(server);
-            }
-            return 0;
-        }
-        EE_NETMSG_SESS_LOCK_OPTIONS_WRITE => {
-            super::entry_options_write_lock(on);
-            return 0;
-        }
-        EE_NETMSG_SESS_LOCK_WORLD_WRITE => {
-            super::world_write_lock(on);
-            return 0;
-        }
-        EE_NETMSG_SESS_LOCK_PING => {
-            n(f).sv_set(EeNetSvSet::Ping, !on as u32);
-            return 0;
-        }
-        EE_NETMSG_SESS_LOCK_SEARCH => SessionLock::Search,
-        EE_NETMSG_SESS_LOCK_ATTEMPT => SessionLock::Attempt,
-        EE_NETMSG_SESS_LOCK_FAST => SessionLock::Fast,
-        _ => {
-            let sec = super::records::g_physics_rts().mServerMessageQueueLock.as_ref().expect("live server queue lock");
-            if on {
-                sec.enter();
-            } else {
-                sec.leave();
-            }
-            return 0;
-        }
-    };
-    session_objs::session_lock(f.comms, kind, on);
-    0
-}
-
-fn fact(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
-    match v[0] {
-        // EEIsMultiplayerGame(true)
-        EE_NETMSG_SESS_FACT_MULTIPLAYER_GAME => lobby_options().mIsMultiplayer as i64,
-        EE_NETMSG_SESS_FACT_OPTIONS_MULTIPLAYER => lobby_options().mIsMultiplayer as i64,
-        EE_NETMSG_SESS_FACT_LOAD_TYPE => lobby_options().mLoadType as i64,
-        EE_NETMSG_SESS_FACT_GAME_STATE => n(f).sv_get(EeNetSvGet::GameState) as u8 as i64,
-        EE_NETMSG_SESS_FACT_DEFAULT_COLOR => super::globals::get!(gDefaultPlayerColors)[v[1] as usize] as i64,
-        EE_NETMSG_SESS_FACT_CITIZENS_DEFAULT => session_objs::citizens_default(),
-        EE_NETMSG_SESS_FACT_VERSION_MATCH => sd::mbs_equal(&f.version, &sd::game_version()) as i64,
-        EE_NETMSG_SESS_FACT_BINARY_CHECKSUM => super::globals::get!(gBinaryChecksum) as i64,
-        EE_NETMSG_SESS_FACT_CURRENT_CT => n(f).current_ct() as i64,
-        EE_NETMSG_SESS_FACT_CTS_IN_PHYSICS => net::global().get(EeNetCommsField::CtsProcessed) as i64,
-        EE_NETMSG_SESS_FACT_HUMANS => net::global().get(EeNetCommsField::NumHumanPlayers) as u8 as i64,
-        EE_NETMSG_SESS_FACT_MP_SESSION => (n(f).get(EeNetCommsField::IsMultiplayerSession) != 0) as i64,
-        EE_NETMSG_SESS_FACT_PLAYER_NUMBER => n(f).get(EeNetCommsField::PlayerNumber) as i64,
-        EE_NETMSG_SESS_FACT_CURRENT_PT => ee_net::net::ffi_client::ee_net_cl_current_physics_tick(n(f).client) as i64,
-        EE_NETMSG_SESS_FACT_MY_SEND_TO_SLOT => ee_net::net::ffi_client::ee_net_cl_my_send_to_slot(n(f).client) as i64,
-        EE_NETMSG_SESS_FACT_NUM_PLAYERS => n(f).sv_get(EeNetSvGet::NumberOfPlayers) as u8 as i64,
-        EE_NETMSG_SESS_FACT_WORLD_PLAYERS => super::message::num_players() as i64,
-        EE_NETMSG_SESS_FACT_TIME => i64::from(ee_base::time::ee_time_get()),
-        EE_NETMSG_SESS_FACT_WON => 0,
-        EE_NETMSG_SESS_FACT_SCREEN_ACTIVE => {
-            crate::gamecpp::records::world(super::message::world()).mGameScreenActive as i64
-        }
-        EE_NETMSG_SESS_FACT_ENGINE_CHOICES => crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64,
-        // the original looked the form up first (v2 0) or the current form first: the same answer
-        EE_NETMSG_SESS_FACT_FORM_IS_CURRENT => sd::form_is_current(v[1]) as i64,
-        EE_NETMSG_SESS_FACT_FORM_VISIBLE => sd::form_visible(v[1]) as i64,
-        EE_NETMSG_SESS_FACT_SEND_TO_SLOT => ee_gamecpp_server_send_to_slot(v[1] as u8) as i64,
-        // GetPlayerSendToSlot: the world player's network slot, 0xff when the player is not present
-        _ => session_objs::player_send_to_slot(v[1] as u8) as i64,
-    }
-}
-
-fn reg(f: &mut session_objs::Frame, v: &[i64; 8]) -> i64 {
-    let (r, kind, x) = (v[0] as usize, v[1], v[2]);
-    let slots = &mut f.registers;
-    match kind {
-        EE_NETMSG_SESS_REG_LOAD_OPTIONS | EE_NETMSG_SESS_REG_LOAD_LOBBY => {
-            super::global_objects::with_lobby_options(|options| {
-                let (fields, name) = options.lobby_slot_mut(x as usize);
-                slots[r].fields = *fields;
-                slots[r].name = name.bytes().to_vec();
-            });
-        }
-        EE_NETMSG_SESS_REG_LOAD_REG => slots[r] = slots[x as usize].clone(),
-        EE_NETMSG_SESS_REG_STORE_OPTIONS | EE_NETMSG_SESS_REG_STORE_LOBBY => {
-            super::global_objects::with_lobby_options(|options| {
-                let (fields, name) = options.lobby_slot_mut(x as usize);
-                *fields = slots[r].fields;
-                name.assign_bytes(&slots[r].name);
-            });
-        }
-        EE_NETMSG_SESS_REG_GET | EE_NETMSG_SESS_REG_SET => {
-            return player_field(&mut slots[r].fields, x, kind == EE_NETMSG_SESS_REG_SET, v[3]);
-        }
-        EE_NETMSG_SESS_REG_NAME_CLEAR => slots[r].name.clear(),
-        EE_NETMSG_SESS_REG_NAME_COPY => slots[r].name = slots[x as usize].name.clone(),
-        EE_NETMSG_SESS_REG_NAME_ICMP => return sd::mbs_iequal(&slots[r].name, &slots[x as usize].name) as i64,
-        EE_NETMSG_SESS_REG_NAME_EQ => return sd::mbs_equal(&slots[r].name, &slots[x as usize].name) as i64,
-        EE_NETMSG_SESS_REG_NAME_FROM_MSG => slots[r].name = super::mrecord::string(x as P).to_vec(),
-        _ => {
-            let _world = super::WorldReadGuard::acquire();
-            return sd::mbs_iequal(&slots[r].name, &super::player_name(x as P)) as i64;
-        }
-    }
-    0
-}
-
 fn send(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
     match v[0] {
         EE_NETMSG_SESS_SEND_RESPONSE => {
@@ -254,15 +64,6 @@ fn send(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
         EE_NETMSG_SESS_SEND_FULL_OPTIONS => {
             let message = super::mrecord::new_full_options();
             net::global().local_input(message, v[1] as u8);
-            0
-        }
-        EE_NETMSG_SESS_SEND_PLAYER_INFO => {
-            let player = &f.registers[v[1] as usize];
-            let info = super::mrecord::new_full_player(&player.fields, &player.name);
-            if v[3] != 0 {
-                crate::lle::nemsg::set_originating_slot(info as usize, session_objs::SLOT_SERVER);
-            }
-            n(f).local_input(info, v[2] as u8);
             0
         }
         EE_NETMSG_SESS_SEND_NEW_RECORD => {
@@ -455,10 +256,7 @@ fn ui(f: &session_objs::Frame, v: &[i64; 8]) -> i64 {
             }
             ee_net::net::ffi_client::ee_net_cl_disconnect(n(f).client);
         }
-        _ => {
-            let player = &f.registers[v[2] as usize].fields;
-            ee_gamecpp_client_slot_update(v[1] as u8, player);
-        }
+        _ => unreachable!("unknown session UI action"),
     }
     0
 }
@@ -729,16 +527,162 @@ impl SessHost for session_objs::Frame {
     fn client<R>(&mut self, edit: impl FnOnce(&mut ee_sim::records::EeClientFields) -> R) -> R {
         session_objs::with_client_tail(self.comms, edit)
     }
+    fn lock(&mut self, lock: Lock, on: bool) {
+        use session_objs::SessionLock;
+        let kind = match lock {
+            Lock::CommunicationsTick => {
+                let server = n(self).server;
+                if on {
+                    ee_net::net::ffi_server::ee_net_sv_lock_send_communications_tick(server);
+                } else {
+                    ee_net::net::ffi_server::ee_net_sv_unlock_send_communications_tick(server);
+                }
+                return;
+            }
+            Lock::WriteOptions => {
+                super::entry_options_write_lock(on);
+                return;
+            }
+            Lock::WriteWorld => {
+                super::world_write_lock(on);
+                return;
+            }
+            Lock::Ping => {
+                n(self).sv_set(EeNetSvSet::Ping, !on as u32);
+                return;
+            }
+            Lock::SlotSearch => SessionLock::Search,
+            Lock::Removal => SessionLock::Attempt,
+            Lock::FastSelection => SessionLock::Fast,
+            Lock::PhysicsQueue => {
+                let sec =
+                    super::records::g_physics_rts().mServerMessageQueueLock.as_ref().expect("live server queue lock");
+                if on {
+                    sec.enter();
+                } else {
+                    sec.leave();
+                }
+                return;
+            }
+        };
+        session_objs::session_lock(self.comms, kind, on);
+    }
+
+    fn multiplayer_game(&self) -> bool {
+        lobby_options().mIsMultiplayer
+    }
+    fn load_type(&self) -> i64 {
+        lobby_options().mLoadType as i64
+    }
+    fn game_state(&self) -> u8 {
+        n(self).sv_get(EeNetSvGet::GameState) as u8
+    }
+    fn default_color(&self, index: usize) -> i64 {
+        super::globals::get!(gDefaultPlayerColors)[index] as i64
+    }
+    fn citizens_default(&self) -> i64 {
+        session_objs::citizens_default()
+    }
+    fn version_match(&self) -> bool {
+        sd::mbs_equal(&self.version, &sd::game_version())
+    }
+    fn binary_checksum(&self) -> i64 {
+        super::globals::get!(gBinaryChecksum) as i64
+    }
+    fn current_ct(&self) -> i64 {
+        n(self).current_ct() as i64
+    }
+    fn cts_in_physics(&self) -> i64 {
+        net::global().get(EeNetCommsField::CtsProcessed) as i64
+    }
+    fn humans(&self) -> u8 {
+        net::global().get(EeNetCommsField::NumHumanPlayers) as u8
+    }
+    fn mp_session(&self) -> bool {
+        n(self).get(EeNetCommsField::IsMultiplayerSession) != 0
+    }
+    fn player_number(&self) -> i64 {
+        n(self).get(EeNetCommsField::PlayerNumber) as i64
+    }
+    fn current_pt(&self) -> i64 {
+        ee_net::net::ffi_client::ee_net_cl_current_physics_tick(n(self).client) as i64
+    }
+    fn my_send_to_slot(&self) -> i64 {
+        ee_net::net::ffi_client::ee_net_cl_my_send_to_slot(n(self).client) as i64
+    }
+    fn num_players(&self) -> u8 {
+        n(self).sv_get(EeNetSvGet::NumberOfPlayers) as u8
+    }
+    fn world_players(&self) -> i64 {
+        super::message::num_players() as i64
+    }
+    fn time(&self) -> i64 {
+        i64::from(ee_base::time::ee_time_get())
+    }
+    fn screen_active(&self) -> bool {
+        crate::gamecpp::records::world(super::message::world()).mGameScreenActive
+    }
+    fn engine_choices(&self) -> i64 {
+        crate::cp_engine::ee_cp_engine_choice_count() as u32 as i64
+    }
+    fn form_is_current(&self, form: i64) -> bool {
+        sd::form_is_current(form)
+    }
+    fn send_to_slot(&self, slot: u8) -> u8 {
+        ee_gamecpp_server_send_to_slot(slot)
+    }
+    fn player_send_to(&self, slot: u8) -> u8 {
+        session_objs::player_send_to_slot(slot)
+    }
+    fn default_player(&self) -> LobbyPlayer {
+        LobbyPlayer { fields: crate::app::game_options::player_default(), name: Vec::new() }
+    }
+    fn incoming(&self) -> &LobbyPlayer {
+        &self.incoming
+    }
+    fn load_slot(&self, slot: usize) -> LobbyPlayer {
+        super::global_objects::with_lobby_options(|options| {
+            let (fields, name) = options.lobby_slot_mut(slot);
+            LobbyPlayer { fields: *fields, name: name.bytes().to_vec() }
+        })
+    }
+    fn store_slot(&mut self, slot: usize, player: &LobbyPlayer) {
+        super::global_objects::with_lobby_options(|options| {
+            let (fields, name) = options.lobby_slot_mut(slot);
+            *fields = player.fields;
+            name.assign_bytes(&player.name);
+        });
+    }
+    fn same_name(&self, a: &[u8], b: &[u8], ignore: bool) -> bool {
+        if ignore {
+            sd::mbs_iequal(a, b)
+        } else {
+            sd::mbs_equal(a, b)
+        }
+    }
+    fn player_name_matches(&self, name: &[u8], player: u64) -> bool {
+        let _world = super::WorldReadGuard::acquire();
+        sd::mbs_iequal(name, &super::player_name(player as P))
+    }
+    fn record_name(&self, message: u64) -> Vec<u8> {
+        super::mrecord::string(message as P).to_vec()
+    }
+    fn send_player(&mut self, player: &LobbyPlayer, slot: u8, from_server: bool) {
+        let info = super::mrecord::new_full_player(&player.fields, &player.name);
+        if from_server {
+            crate::lle::nemsg::set_originating_slot(info as usize, session_objs::SLOT_SERVER);
+        }
+        n(self).local_input(info, slot);
+    }
+    fn slot_update(&mut self, slot: u8, player: &EeAppOptionsPlayerFields) {
+        ee_gamecpp_client_slot_update(slot, player);
+    }
     fn op(&mut self, op: u32, v: [i64; 8]) -> i64 {
         match op {
-            EE_NETMSG_SESS_OP_LOCK => lock(self, &v),
-            EE_NETMSG_SESS_OP_FACT => fact(self, &v),
-            EE_NETMSG_SESS_OP_REG => reg(self, &v),
             EE_NETMSG_SESS_OP_SEND => send(self, &v),
             EE_NETMSG_SESS_OP_MSG => message(self, &v),
             EE_NETMSG_SESS_OP_UI => ui(self, &v),
             // The original EE1 network service is absent in AoC.
-            EE_NETMSG_SESS_OP_WON => 0,
             EE_NETMSG_SESS_OP_SOUND => {
                 sound(&v);
                 0
@@ -761,37 +705,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn session_registers_copy_names_and_fields_without_sharing_their_storage() {
-        let mut frame = session_objs::Frame::new(0, true);
-        let incoming = EE_NETMSG_SESS_R_IN;
-        let player = EE_NETMSG_SESS_R_PLAYER;
-        let other = EE_NETMSG_SESS_R_OTHER;
-        frame.registers[incoming as usize].name = b"Player".to_vec();
-        frame.registers[incoming as usize].fields.mTeam = 3;
-        let mut op = |r, code, arg| frame.op(EE_NETMSG_SESS_OP_REG, [r, code, arg, 0, 0, 0, 0, 0]);
-        op(player, EE_NETMSG_SESS_REG_LOAD_REG, incoming);
-        op(other, EE_NETMSG_SESS_REG_NAME_COPY, player);
-        op(player, EE_NETMSG_SESS_REG_NAME_CLEAR, 0);
-        assert_eq!(op(other, EE_NETMSG_SESS_REG_NAME_EQ, incoming), 1);
-        assert_eq!(op(player, EE_NETMSG_SESS_REG_NAME_EQ, incoming), 0);
-        assert_eq!(frame.registers[player as usize].fields.mTeam, 3);
-        assert_eq!(frame.registers[other as usize].fields.mTeam, 0);
-    }
-
-    #[test]
-    fn the_player_fields_read_and_write_as_the_cpp_did() {
-        let mut r = EeAppOptionsPlayerFields::default();
-        assert_eq!(player_field(&mut r, EE_NETMSG_SESS_FIELD_TYPE, true, 2), 2);
-        assert_eq!(r.mType, 2);
-        let bits = 0.25f32.to_bits() as i64;
-        assert_eq!(player_field(&mut r, EE_NETMSG_SESS_FIELD_PING, true, bits), bits);
-        assert_eq!(r.mPing, 0.25);
-        assert_eq!(player_field(&mut r, EE_NETMSG_SESS_FIELD_READY, true, 7), 1);
-        assert!(r.mIsReady);
-        assert_eq!(player_field(&mut r, EE_NETMSG_SESS_FIELD_LOADED_TYPE, true, -1), -1);
-        // the default is the engine (the port's member)
-        assert_eq!(player_field(&mut r, 99, true, 3), 3);
-        assert_eq!(r.mEngine, 3);
-        assert_eq!(player_field(&mut r, EE_NETMSG_SESS_FIELD_TEAM, false, 9), 0);
+    fn lobby_player_copies_own_their_names_and_keep_typed_fields() {
+        let frame = session_objs::Frame::new(0, true);
+        let mut player = frame.default_player();
+        player.name = b"Player".to_vec();
+        player.fields.mTeam = 3;
+        player.fields.mPing = 0.25;
+        player.fields.mLoadedType = -1;
+        player.fields.mIsReady = true;
+        player.fields.mEngine = 3;
+        let other = player.clone();
+        player.name.clear();
+        player.fields.mTeam = 0;
+        assert!(frame.same_name(&other.name, b"Player", false));
+        assert!(!frame.same_name(&player.name, &other.name, false));
+        assert_eq!(other.fields.mTeam, 3);
+        assert_eq!(other.fields.mPing, 0.25);
+        assert_eq!(other.fields.mLoadedType, -1);
+        assert!(other.fields.mIsReady);
+        assert_eq!(other.fields.mEngine, 3);
     }
 }

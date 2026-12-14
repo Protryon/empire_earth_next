@@ -386,18 +386,10 @@ pub fn ee_gamecpp_client_reset_fast(client: P) {
     with_client_tail(client, client_reset_fast);
 }
 
-/// Session decisions work on copies of lobby slots. A request uses the third
-/// register, keeping the caller's player and version local to the frame.
-#[derive(Clone)]
-pub(super) struct SessionPlayer {
-    pub fields: EeAppOptionsPlayerFields,
-    pub name: Vec<u8>,
-}
-
 pub(super) struct Frame {
     pub comms: P,
     pub server: bool,
-    pub registers: [SessionPlayer; 3],
+    pub incoming: logic::LobbyPlayer,
     pub version: Vec<u8>,
     pub protocol: P,
 }
@@ -409,11 +401,8 @@ impl Frame {
     }
 
     pub(super) fn new(comms: P, server: bool) -> Self {
-        let registers = std::array::from_fn(|_| SessionPlayer {
-            fields: crate::app::game_options::player_default(),
-            name: Vec::new(),
-        });
-        Self { comms, server, registers, version: Vec::new(), protocol: 0 }
+        let incoming = logic::LobbyPlayer { fields: crate::app::game_options::player_default(), name: Vec::new() };
+        Self { comms, server, incoming, version: Vec::new(), protocol: 0 }
     }
 }
 
@@ -422,7 +411,7 @@ impl Frame {
 /// (ProcessConnectionRequest); the request released.
 pub fn take_connection_request(server: P, request: P) {
     let mut frame = Frame::new(server, true);
-    let incoming = &mut frame.registers[ee_sim::netmsg::session::EE_NETMSG_SESS_R_IN as usize];
+    let incoming = &mut frame.incoming;
     incoming.name = crate::lle::netrecord::string(request, 2);
     incoming.fields.mTeam = 0;
     incoming.fields.mType = 1;
