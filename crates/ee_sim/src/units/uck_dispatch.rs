@@ -13,7 +13,7 @@
 
 use crate::units::cls_dispatch::*;
 use crate::units::uc_body::UcHost;
-use crate::units::uc_create::{base_unit_created, S};
+use crate::units::uc_create::S;
 use crate::units::uc_rest::{self, SoundOuts};
 use crate::units::uck_kinds::EE_UNITS_UCK_BODY;
 
@@ -89,27 +89,6 @@ pub const EE_UNITS_UCK_D_BASE_REMOVE_FROM_REGION: i32 = 3544;
 pub const EE_UNITS_UCK_D_SPACE_TRANSPORT_REMOVE: i32 = 3545;
 /// `class->AmbientRemoveFromTile(unit a)`
 pub const EE_UNITS_UCK_D_AMBIENT_REMOVE: i32 = 3546;
-/// `class->ResourceSimpleUnitCreated(unit a)`
-pub const EE_UNITS_UCK_D_RESOURCE_SIMPLE_CREATED: i32 = 3547;
-/// `class->BaseSimpleUnitCreated(unit a)`
-pub const EE_UNITS_UCK_D_BASE_SIMPLE_CREATED: i32 = 3548;
-/// `UnitCreated`'s bodies 1..14 (`3548 + body`): `class->AirAnimalUnitCreated(unit)`, `FortressUnitCreated`,
-/// `GateUnitCreated`, (4: Rust's), `HelicopterTransportUnitCreated`, `SpaceBuildingUnitCreated`,
-/// `SpaceTransportUnitCreated`, `BuildingUnitCreated`, `LandUnitCreated`, `LandableUnitCreated`,
-/// `MissileUnitCreated`, `NavalUnitCreated`, `ProjectileUnitCreated`, `TransportUnitCreated`
-pub const EE_UNITS_UCK_D_AIR_ANIMAL_CREATED: i32 = 3549;
-pub const EE_UNITS_UCK_D_FORTRESS_CREATED: i32 = 3550;
-pub const EE_UNITS_UCK_D_GATE_CREATED: i32 = 3551;
-pub const EE_UNITS_UCK_D_HELICOPTER_TRANSPORT_CREATED: i32 = 3553;
-pub const EE_UNITS_UCK_D_SPACE_BUILDING_CREATED: i32 = 3554;
-pub const EE_UNITS_UCK_D_SPACE_TRANSPORT_CREATED: i32 = 3555;
-pub const EE_UNITS_UCK_D_BUILDING_CREATED: i32 = 3556;
-pub const EE_UNITS_UCK_D_LAND_CREATED: i32 = 3557;
-pub const EE_UNITS_UCK_D_LANDABLE_CREATED: i32 = 3558;
-pub const EE_UNITS_UCK_D_MISSILE_CREATED: i32 = 3559;
-pub const EE_UNITS_UCK_D_NAVAL_CREATED: i32 = 3560;
-pub const EE_UNITS_UCK_D_PROJECTILE_CREATED: i32 = 3561;
-pub const EE_UNITS_UCK_D_TRANSPORT_CREATED: i32 = 3562;
 /// `class->FortressUnloadAt(unit, b, c)`
 pub const EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT: i32 = 3563;
 /// `class->TransportUnloadAt(unit, b, c)`
@@ -133,8 +112,60 @@ fn body<H: UcHost + ?Sized>(s: &mut S<'_, H>, row: usize) -> i64 {
     s.b(EE_UNITS_UCK_BODY, row as i64)
 }
 
-/// `UnitCreated`'s helicopter priest body
-const UNIT_CREATED_HELICOPTER_PRIEST: i64 = 4;
+/// Class-specific initialization after allocation. Specialized transport and
+/// building kinds must take precedence over their shared base classes.
+#[derive(Debug, PartialEq, Eq)]
+enum Initializer {
+    Base,
+    AirAnimal,
+    Fortress,
+    Gate,
+    Helicopter,
+    HelicopterTransport,
+    SpaceBuilding,
+    SpaceTransport,
+    Building,
+    Land,
+    Landable,
+    Missile,
+    Naval,
+    Projectile,
+    Transport,
+}
+fn initializer(kinds: u64) -> Initializer {
+    use crate::units::kinds::*;
+    if kinds & EE_CLASS_KIND_AIR_ANIMAL != 0 {
+        Initializer::AirAnimal
+    } else if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+        Initializer::Fortress
+    } else if kinds & EE_CLASS_KIND_GATE != 0 {
+        Initializer::Gate
+    } else if kinds & (EE_CLASS_KIND_HELICOPTER_PRIEST | EE_CLASS_KIND_HELICOPTER | EE_CLASS_KIND_SPACESHIP) != 0 {
+        Initializer::Helicopter
+    } else if kinds & EE_CLASS_KIND_HELICOPTER_TRANSPORT != 0 {
+        Initializer::HelicopterTransport
+    } else if kinds & (EE_CLASS_KIND_NAVAL_BUILDING | EE_CLASS_KIND_SPACE_BUILDING) != 0 {
+        Initializer::SpaceBuilding
+    } else if kinds & EE_CLASS_KIND_SPACE_TRANSPORT != 0 {
+        Initializer::SpaceTransport
+    } else if kinds & EE_CLASS_KIND_BUILDING != 0 {
+        Initializer::Building
+    } else if kinds & EE_CLASS_KIND_LAND != 0 {
+        Initializer::Land
+    } else if kinds & EE_CLASS_KIND_LANDABLE != 0 {
+        Initializer::Landable
+    } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+        Initializer::Missile
+    } else if kinds & EE_CLASS_KIND_NAVAL != 0 {
+        Initializer::Naval
+    } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+        Initializer::Projectile
+    } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+        Initializer::Transport
+    } else {
+        Initializer::Base
+    }
+}
 
 /// The dispatcher `row` (`EE_UNITS_BODY_*`) of `class` on `unit`: `a` its object, `b` and `c` its values, `f` its
 /// point; the answer (a bool, a unit, a text id), or 0.
@@ -323,19 +354,6 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
             3 => return s.a(EE_UNITS_UCK_D_AMBIENT_REMOVE, a),
             _ => uc_rest::base_tile(h, class, a, false),
         },
-        EE_UNITS_BODY_SIMPLE_UNIT_CREATED => {
-            s.a(
-                if chosen == 1 { EE_UNITS_UCK_D_RESOURCE_SIMPLE_CREATED } else { EE_UNITS_UCK_D_BASE_SIMPLE_CREATED },
-                a,
-            );
-        }
-        EE_UNITS_BODY_UNIT_CREATED => match chosen {
-            UNIT_CREATED_HELICOPTER_PRIEST => uc_rest::helicopter_priest_created(h, class, unit),
-            1..=14 => {
-                s.s(EE_UNITS_UCK_D_BASE_SIMPLE_CREATED + chosen as i32);
-            }
-            _ => base_unit_created(h, class, unit),
-        },
         EE_UNITS_BODY_UNLOAD_AT => {
             let op = match chosen {
                 1 => EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT,
@@ -404,6 +422,41 @@ pub mod game {
             crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
         } else {
             0
+        }
+    }
+
+    fn kinds(class: u64) -> u64 {
+        crate::units::rec::with_class(class, |c| crate::units::kinds::class_kinds_of(c.category() as u32)).unwrap_or(0)
+    }
+
+    pub fn simple_unit_created(class: u64, unit: u64) {
+        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_RESOURCE != 0 {
+            crate::units::ucg_ground::resource_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
+        } else if let Some(max) = crate::units::rec::with_unit_stats(unit, |stats| i64::from(stats.mMaxHitPoints)) {
+            crate::units::eu_body::game::set_hit_points(unit, max);
+        }
+    }
+    pub fn unit_created(class: u64, unit: u64) {
+        use crate::units::{
+            uc_body::game::Game, uc_create, uca_air, ucb_gate, ucb_gate::game::GameG, ucb_release, ucg_ground,
+            ucs_shots, ucs_shots::game::GameS, ucx_transports, ucx_transports::game::GameX,
+        };
+        match initializer(kinds(class)) {
+            Initializer::AirAnimal => uca_air::air_animal_created(&mut Game::default(), class, unit),
+            Initializer::Fortress => ucx_transports::fortress_created(&mut GameX::default(), class, unit),
+            Initializer::Gate => ucb_gate::gate_unit_created(&mut GameG, class, unit),
+            Initializer::Helicopter => uc_rest::helicopter_priest_created(&mut GameD::default(), class, unit),
+            Initializer::HelicopterTransport => ucx_transports::helicopter_created(&mut GameX::default(), class, unit),
+            Initializer::SpaceBuilding => ucb_gate::space_unit_created(&mut GameG, class, unit),
+            Initializer::SpaceTransport => ucx_transports::space_created(&mut GameX::default(), class, unit),
+            Initializer::Building => ucb_release::unit_created(&mut Game::default(), class, unit),
+            Initializer::Land => ucg_ground::land_created(&mut Game::default(), class, unit),
+            Initializer::Landable => uca_air::landable_created(&mut Game::default(), class, unit),
+            Initializer::Missile => ucs_shots::missile_created(&mut GameS::default(), class, unit),
+            Initializer::Naval => ucg_ground::naval_created(&mut Game::default(), class, unit),
+            Initializer::Projectile => ucs_shots::projectile_created(&mut GameS::default(), class, unit),
+            Initializer::Transport => ucx_transports::transport_created(&mut GameX::default(), class, unit),
+            Initializer::Base => uc_create::base_unit_created(&mut GameD::default(), class, unit),
         }
     }
 

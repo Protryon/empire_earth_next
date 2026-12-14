@@ -85,16 +85,28 @@ fn the_ground_location_lifts_or_drops_the_point() {
 }
 
 #[test]
-fn unit_creation_runs_the_kind_body_or_the_base() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 9);
-    run(&mut h, EE_UNITS_BODY_UNIT_CREATED, 0, 0, 0);
-    assert!(h.has(EE_UNITS_UCK_D_LAND_CREATED));
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 14);
-    run(&mut h, EE_UNITS_BODY_UNIT_CREATED, 0, 0, 0);
-    assert!(h.has(EE_UNITS_UCK_D_TRANSPORT_CREATED));
-    let mut h = Mock::default();
-    run(&mut h, EE_UNITS_BODY_UNIT_CREATED, 0, 0, 0);
-    assert!(h.has(crate::units::uc_create::EE_UNITS_UC_CLASS_ACTION_CHANGED));
+fn creation_matches_all_categories() {
+    let bodies = [
+        Initializer::Base,
+        Initializer::AirAnimal,
+        Initializer::Fortress,
+        Initializer::Gate,
+        Initializer::Helicopter,
+        Initializer::HelicopterTransport,
+        Initializer::SpaceBuilding,
+        Initializer::SpaceTransport,
+        Initializer::Building,
+        Initializer::Land,
+        Initializer::Landable,
+        Initializer::Missile,
+        Initializer::Naval,
+        Initializer::Projectile,
+        Initializer::Transport,
+    ];
+    for (cat, &kinds) in crate::units::kinds::EE_UNIT_CLASS_KINDS.iter().enumerate() {
+        let expected = EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_UNIT_CREATED][cat] as usize;
+        assert_eq!(initializer(kinds), bodies[expected], "category {cat}");
+    }
 }
 
 #[test]

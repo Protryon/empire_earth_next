@@ -343,10 +343,6 @@ fn kinds_call(
             EE_UNITS_UCK_D_POPULATION_SUB | EE_UNITS_UCK_D_POPULATION_ADD => {
                 population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?
             }
-            EE_UNITS_UCK_D_BASE_SIMPLE_CREATED => {
-                let max = x.o()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::set_hit_points(a, max);
-            }
             EE_UNITS_UCK_D_TORPEDO_GROUND_IMPACT => {
                 return Some(i64::from(torpedo_ground(&mut GameS::default(), class, unit)))
             }
@@ -467,52 +463,6 @@ fn kinds_call(
             }
             EE_UNITS_UCK_D_AMBIENT_REMOVE => {
                 ambient_tiles(&mut Game::default(), class, a, false);
-            }
-            EE_UNITS_UCK_D_RESOURCE_SIMPLE_CREATED => {
-                resource_created(&mut Game::default(), class, a);
-            }
-            EE_UNITS_UCK_D_AIR_ANIMAL_CREATED => {
-                crate::units::uca_air::air_animal_created(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    class,
-                    unit,
-                );
-            }
-            EE_UNITS_UCK_D_FORTRESS_CREATED => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_CREATED, k, u, 0, 0, 0);
-            }
-            EE_UNITS_UCK_D_GATE_CREATED => {
-                super::ucb_gate::gate_unit_created(&mut GameG, class, unit);
-            }
-            EE_UNITS_UCK_D_HELICOPTER_TRANSPORT_CREATED => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_HELICOPTER_CREATED, k, u, 0, 0, 0);
-            }
-            EE_UNITS_UCK_D_SPACE_BUILDING_CREATED => {
-                super::ucb_gate::space_unit_created(&mut GameG, class, unit);
-            }
-            EE_UNITS_UCK_D_SPACE_TRANSPORT_CREATED => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_SPACE_CREATED, k, u, 0, 0, 0);
-            }
-            EE_UNITS_UCK_D_BUILDING_CREATED => {
-                super::ucb_release::unit_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_LAND_CREATED => {
-                land_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_LANDABLE_CREATED => {
-                crate::units::uca_air::landable_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_MISSILE_CREATED => {
-                missile_created(&mut GameS::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_NAVAL_CREATED => {
-                naval_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_PROJECTILE_CREATED => {
-                projectile_created(&mut GameS::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_TRANSPORT_CREATED => {
-                ee_units_ucx_call(EE_UNITS_UCX_DO_TRANSPORT_CREATED, k, u, 0, 0, 0);
             }
             EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT => {
                 ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_UNLOAD_AT, k, u, 0, lb, lc);

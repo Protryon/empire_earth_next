@@ -173,7 +173,8 @@ pub(crate) fn fwd_view(
                 0
             }
             (_, EE_UNITS_UC_SIMPLE_UNIT_CREATED) => {
-                done(run_dispatch(EE_UNITS_BODY_SIMPLE_UNIT_CREATED as usize, (class, 0), (a, 0, 0), None))
+                crate::units::uck_dispatch::game::simple_unit_created(class, a);
+                0
             }
             (_, EE_UNITS_UC_GROUND_LOCATION) => {
                 let mut pt = [f[0], f[1], f[2]];
@@ -186,7 +187,8 @@ pub(crate) fn fwd_view(
                 i64::from(crate::units::cls_answers::num_goal_queues(x.cls()?.fields().get()))
             }
             (_, EE_UNITS_UC_UNIT_CREATED) => {
-                done(run_dispatch(EE_UNITS_BODY_UNIT_CREATED as usize, (class, a), (0, 0, 0), None))
+                crate::units::uck_dispatch::game::unit_created(class, a);
+                0
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_OF) => {
                 crate::units::eu_body::game::set_hit_points(a, long(b));
