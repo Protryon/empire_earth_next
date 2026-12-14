@@ -70,12 +70,7 @@ pub fn is(which: i32, c: &EeUnitsUnitClassFields, land_building: impl FnOnce() -
 pub fn ee_units_uc_is(class: u64, which: i32) -> bool {
     crate::units::uu_host::class_read(class, |c| {
         let cat = c.category();
-        let land = cat < 256
-            && matches!(
-                crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES
-                    [crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING][cat as usize],
-                1 | 3
-            );
+        let land = crate::units::cls_dispatch::is_land_building(cat as usize);
         is(which, &c.unit_class().fields, || land)
     })
 }

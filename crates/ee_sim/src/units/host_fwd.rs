@@ -652,10 +652,7 @@ pub(in crate::units) fn cu(
             };
             let air = k.mDomains & EEUnitMovementFlag::kMovementAir as u8 != 0;
             let edit = if op == EE_UNITS_CU_INIT_COLLIDABLE {
-                let flies_over = || {
-                    let row = crate::units::cls_dispatch::EE_UNITS_BODY_FLIES_OVER;
-                    crate::units::cu_fwd_view::class_test(row, class) != 0
-                };
+                let flies_over = || crate::units::cls_dispatch::flies_over(k.mCategory as usize, k.mDomains);
                 let v = k.mIsCollidable
                     && (!air || flies_over())
                     && !k.mIsProjectile
@@ -1561,9 +1558,7 @@ pub(in crate::units) fn ub<C>(
                 None,
             ) != 0,
         ),
-        EE_UNITS_UB_IS_LAND_BUILDING => {
-            crate::units::cu_fwd_view::class_test(crate::units::cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, a)
-        }
+        EE_UNITS_UB_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
         EE_UNITS_UB_IS_FOUNDATION => crate::units::cu_fwd_view::is_foundation(a),
         EE_UNITS_UB_TARGET_IGNORED => i64::from(
             crate::units::cu_small::game::ee_units_cu_small(

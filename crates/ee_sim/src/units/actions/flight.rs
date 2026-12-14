@@ -138,14 +138,7 @@ impl ActionReads<'_> {
             match variant {
                 0 => air::helicopter_path(&mut Game::default(), pair.0, pair.1),
                 1 => {
-                    crate::units::ucx_transports::game::ee_units_ucx_call(
-                        crate::units::ucx_transports::EE_UNITS_UCX_DO_HELICOPTER_PATH,
-                        crate::units::uai_fwd_view::p(pair.0),
-                        crate::units::uai_fwd_view::p(pair.1),
-                        0,
-                        0,
-                        0,
-                    );
+                    crate::units::ucx_transports::helicopter_path(&mut Game::default(), pair.0, pair.1);
                 }
                 _ => {
                     crate::units::uc_rest::helicopter_priest_path(
