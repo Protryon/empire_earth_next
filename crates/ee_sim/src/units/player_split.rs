@@ -4,7 +4,7 @@
 //! C++ statements it was (EEPlayer.cpp's `EEPlayerHost`: one statement a case), the choice, the loop and the test in
 //! Rust, in the original's order.
 
-use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_IMPROVEMENT_TIME, EE_UNITS_PLAYER_REASON};
+use crate::units::player::{EeUnitsPlayerIo, EE_UNITS_PLAYER_REASON};
 use crate::units::player_diplomacy::{
     EE_UNITS_PLAYER_ALLY, EE_UNITS_PLAYER_EVENTS_SIGHT, EE_UNITS_PLAYER_SHARERS, EE_UNITS_PLAYER_UNITS_SIGHT,
 };
@@ -84,10 +84,6 @@ pub const EE_UNITS_PLAYER_X_NODE: i32 = 339;
 
 /// `gResource->GetString(i[0], *(UWideString*)i[1])`
 pub const EE_UNITS_PLAYER_X_STRING: i32 = 340;
-/// `(long)` of the world table's `GetLongValue2(EEWorldImprovementTime(i[0]))`
-pub const EE_UNITS_PLAYER_X_IMPROVEMENT_TIME2: i32 = 341;
-/// `(long)` of the world table's `GetLongValue(EEWorldImprovementTime(i[0]))`
-pub const EE_UNITS_PLAYER_X_IMPROVEMENT_TIME1: i32 = 342;
 
 /// The reasons' strings (`EE_UNITS_PLAYER_REASON`'s kinds 1..6): `IDS_YOU_HAVE_ALREADY_BUILT_MAXIMUM`,
 /// `IDS_YOU_HAVE_REACHED_YOUR_POP_LIMIT`, `IDS_UNIT_EXCEEDS_POP_LIMIT`, `IDS_NOT_ENOUGH_RESOURCES_FOR_CONSTRUCTION`,
@@ -179,13 +175,6 @@ pub(crate) fn split(op: i32, io: &mut EeUnitsPlayerIo, f: Call) -> Option<i64> {
         EE_UNITS_PLAYER_REASON => {
             ask(f, EE_UNITS_PLAYER_X_STRING, &[REASONS[a[1] as usize], a[0]]);
         }
-        EE_UNITS_PLAYER_IMPROVEMENT_TIME => {
-            return Some(ask(
-                f,
-                on(a[1], EE_UNITS_PLAYER_X_IMPROVEMENT_TIME2, EE_UNITS_PLAYER_X_IMPROVEMENT_TIME1),
-                &[a[0]],
-            ));
-        }
         _ => return None,
     }
     Some(0)
@@ -228,8 +217,6 @@ mod tests {
             run(EE_UNITS_PLAYER_REASON, &[0x500, 3], &[]).1,
             vec![(EE_UNITS_PLAYER_X_STRING, vec![10059, 0x500])]
         );
-        let (r, log) = run(EE_UNITS_PLAYER_IMPROVEMENT_TIME, &[4, 1], &[(EE_UNITS_PLAYER_X_IMPROVEMENT_TIME2, 30)]);
-        assert_eq!((r, log), (Some(30), vec![(EE_UNITS_PLAYER_X_IMPROVEMENT_TIME2, vec![4, 0])]));
         // not compound: the host answers it
         assert_eq!(run(1, &[], &[]), (None, vec![]));
     }

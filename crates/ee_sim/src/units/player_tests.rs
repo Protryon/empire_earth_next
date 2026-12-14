@@ -42,6 +42,48 @@ impl World {
 }
 
 impl PlayerHost for World {
+    fn class(&mut self, t: i64) -> Option<Class> {
+        let c = self.classes.iter().find(|c| c.0 == t)?;
+        Some(Class {
+            handle: t as u64,
+            tech: c.1,
+            weight: c.2,
+            population: c.3,
+            teleporter: c.4,
+            hero: c.5,
+            improvements: c.6,
+        })
+    }
+    fn improvement(&mut self, t: u32, i: i32) -> Option<Improvement> {
+        let u = self.upgrade(t.into())?;
+        Some(Improvement {
+            can_upgrade: u.4,
+            cost: u.2[i as usize],
+            total: u.3,
+            level: u.1[i as usize],
+            max_level: self.max_level,
+            points_max: self.points_max,
+            step: if i == 12 { 0. } else { self.step },
+            factor: self.factor,
+        })
+    }
+    fn level(&mut self, t: u32, i: i32) -> Option<i32> {
+        Some(self.upgrade(t.into())?.1[i as usize])
+    }
+    fn queued_cost(&mut self, t: u32, i: i32) -> i32 {
+        self.upgrade(t.into()).map_or(0, |u| u.2[i as usize])
+    }
+    fn pay_upgrade(&mut self, t: u32, i: i32) {
+        self.log.push(format!("pay improvement {t} {i}"));
+    }
+    fn improvement_time(&mut self, _: u32, second: bool) -> i32 {
+        if second {
+            2000
+        } else {
+            1000
+        }
+    }
+
     fn refresh_group(&mut self) {
         self.log.push("jit".into());
     }
@@ -72,13 +114,6 @@ impl PlayerHost for World {
                 self.log.push(format!("{} {} {}", if sign < 0 { "take" } else { "add" }, a[0], a[1]));
                 0
             }
-            EE_UNITS_PLAYER_CLASS => match self.classes.iter().find(|c| c.0 == a[0]) {
-                Some(c) => {
-                    io.i = [c.1 as i64, c.2, c.3 as i64, i64::from(c.4), i64::from(c.5), i64::from(c.6), 0, 0];
-                    1
-                }
-                None => 0,
-            },
             EE_UNITS_PLAYER_EXTRA_POPULATION => self.extra as i64,
             EE_UNITS_PLAYER_POPULATION_LIMIT => self.limit as i64,
             EE_UNITS_PLAYER_HERO_COUNT => self.heroes as i64,
@@ -94,46 +129,7 @@ impl PlayerHost for World {
                 self.log.push(format!("lower {} {}", a[0], a[1]));
                 0
             }
-            EE_UNITS_PLAYER_IMPROVEMENT => {
-                let (step, factor, points, max) = (self.step, self.factor, self.points_max, self.max_level);
-                io.f = [if a[1] == 12 { 0.0 } else { step }, factor];
-                match self.upgrade(a[0]) {
-                    Some(u) => {
-                        io.i = [
-                            i64::from(u.4),
-                            u.2[a[1] as usize] as i64,
-                            u.3 as i64,
-                            u.1[a[1] as usize] as i64,
-                            max as i64,
-                            points as i64,
-                            0,
-                            0,
-                        ];
-                        1
-                    }
-                    None => 0,
-                }
-            }
-            EE_UNITS_PLAYER_IMPROVEMENT_COST => self.upgrade(a[0]).map_or(0, |u| u.2[a[1] as usize] as i64),
-            EE_UNITS_PLAYER_LEVEL => match self.upgrade(a[0]) {
-                Some(u) => {
-                    io.i[0] = u.1[a[1] as usize] as i64;
-                    1
-                }
-                None => 0,
-            },
-            EE_UNITS_PLAYER_IMPROVEMENT_TIME => {
-                if a[1] != 0 {
-                    2000
-                } else {
-                    1000
-                }
-            }
             EE_UNITS_PLAYER_IS_LOCAL => i64::from(self.local),
-            EE_UNITS_PLAYER_PAY_IMPROVEMENT => {
-                self.log.push(format!("pay improvement {} {}", a[0], a[1]));
-                0
-            }
             _ => panic!("op {op}"),
         }
     }
