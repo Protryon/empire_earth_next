@@ -188,7 +188,7 @@ pub(crate) fn cu(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
 pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
     use crate::units::uc_body::{EE_UNITS_UC_RESEARCH, EE_UNITS_UC_RESEARCH_CLASS, EE_UNITS_UC_RESEARCH_MAKES_UNIT};
     use crate::units::uc_class::EE_UNITS_UC_NODE_EPOCH;
-    use crate::units::uc_media::{EE_UNITS_UC_NODE_CALAMITY, EE_UNITS_UC_NODE_KIND, EE_UNITS_UC_TECH_TREE};
+    use crate::units::uc_class::EE_UNITS_UC_NODE_KIND;
     Some(match op {
         EE_UNITS_UC_RESEARCH_MAKES_UNIT => {
             i64::from(data(node_of(unit_player(unit)?, current_research(unit)?)).mMakesUnit)
@@ -200,10 +200,8 @@ pub(crate) fn uc(op: i32, unit: u64, a: u64) -> Option<i64> {
             research(tree(unit_player(unit)?), current_research(unit)?, unit as usize);
             0
         }
-        EE_UNITS_UC_TECH_TREE => tree(a as usize) as i64,
         EE_UNITS_UC_NODE_EPOCH => fields(nd(a)).mEpoch as i64,
         EE_UNITS_UC_NODE_KIND => data(nd(a)).mKind as i64,
-        EE_UNITS_UC_NODE_CALAMITY => data(nd(a)).mCalamity as i64,
         _ => return None,
     })
 }

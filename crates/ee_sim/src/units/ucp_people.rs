@@ -126,8 +126,6 @@ pub const EE_UNITS_UCP_UNITS_NEAR: i32 = 1452;
 pub const EE_UNITS_UCP_UNITS_AT: i32 = 1453;
 /// `((EEMapTile*)unit a->mTile)->IsSeenBy(unit->GetPlayer()) == true`
 pub const EE_UNITS_UCP_TILE_SEEN: i32 = 1454;
-/// `unit->SetPower(unit->mPower - EEGetConversionCost(unit))`
-pub const EE_UNITS_UCP_SPEND_FAITH: i32 = 1455;
 /// `unit->mConversionStartTime`
 pub const EE_UNITS_UCP_CONVERSION_START: i32 = 1456;
 /// `unit->mConversionStartTime = 0`
@@ -458,7 +456,8 @@ fn convert_target<H: UcHost + ?Sized>(
             }
         }
     }
-    s.s(EE_UNITS_UCP_SPEND_FAITH);
+    let cost = s.a(EE_UNITS_UCP_CONVERSION_COST, unit);
+    s.h.edit_unit(unit, UnitEdit::SpendFaith(cost));
     if s.s(EE_UNITS_UCP_CONVERSION_START) != 0 {
         s.s(EE_UNITS_UCP_CLEAR_CONVERSION_START);
     }

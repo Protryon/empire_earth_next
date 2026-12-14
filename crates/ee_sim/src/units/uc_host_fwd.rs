@@ -17,18 +17,16 @@ use crate::units::goal_calls::{
     ee_units_goal_new_point, ee_units_goal_point, ee_units_location_goal_set_point,
 };
 use crate::units::host_fwd::{destroy_effect, graphic_effect, unit_model_state, world_float};
-use crate::units::rec::{with_tile_mut, with_unit, with_unit_mut};
+use crate::units::rec::{with_tile_mut, with_unit};
 use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
-use crate::world::unit_class_fields::{ButtonHandle, SoundObjectHandle};
 use crate::world::view::{ClassView, WorldRead, WorldView};
 
 use crate::app::minimap::live::{move_unit, Movement};
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::uca_air::*;
@@ -136,11 +134,6 @@ fn tech_node<R>(player: u64, id: i64, f: impl FnOnce(&crate::world::tech_view::N
 /// A node's `mData->mUnitClass` (None: no data)
 fn node_unit_class(n: &crate::world::tech_view::NodeView<'_>) -> Option<i32> {
     Some(n.data()?.mUnitClass)
-}
-
-/// The live node `node`'s `mButton`
-fn node_button(node: u64) -> Option<ButtonHandle> {
-    crate::units::rec::with_node(node, |n| n.fields().mButton)
 }
 
 /// `player->IsHuman()`: its kind tag (player_kind.rs)
@@ -287,21 +280,17 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             }
             0
         }
-        EE_UNITS_UC_RECORD_TECH_NODE | EE_UNITS_UC_RESEARCH_TECH_NODE | EE_UNITS_UC_RESEARCH_NODE => {
+        EE_UNITS_UC_RECORD_TECH_NODE | EE_UNITS_UC_RESEARCH_TECH_NODE => {
             let technology = if op == EE_UNITS_UC_RECORD_TECH_NODE {
                 ClassRow::get(unit).map(|row| row.technology())
             } else {
                 class_op(ClassOp::Technology(b as usize)).map(|t| t as i32)
             };
             let Some(tech) = technology else { return Some(0) };
-            let tree = if op == EE_UNITS_UC_RESEARCH_NODE {
-                a as usize
-            } else {
-                crate::tech::store::global_tree().to_raw() as usize
-            };
+            let tree = crate::tech::store::global_tree().to_raw() as usize;
             crate::tech::tree_objects::tree_get(tree, tech).map_or(0, |n| n.to_raw() as i64)
         }
-        EE_UNITS_UC_NUM_RESEARCH | EE_UNITS_UC_RESEARCH_COUNT => class_op(ClassOp::Count).unwrap_or_default(),
+        EE_UNITS_UC_NUM_RESEARCH => class_op(ClassOp::Count).unwrap_or_default(),
         EE_UNITS_UC_SCRIPT_NAME_LENGTH => class_op(ClassOp::ScriptLength).unwrap_or_default(),
         EE_UNITS_UC_VERIFY => {
             if b == 0 {
@@ -313,7 +302,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
         EE_UNITS_UC_TABLE_ASSIGN => class_op(ClassOp::Assign(b as usize)).unwrap_or_default(),
         EE_UNITS_UC_R_TABLE_SET => class_op(ClassOp::Register(ClassId::new(b as u16), a)).unwrap_or_default(),
-        EE_UNITS_UC_REFERENCE_RELATED => 0,
         EE_UNITS_UC_DB_CLEAR => {
             ee_data::tables::ee_data_objects_clear();
             0
@@ -498,21 +486,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             f[0] = audio::volume(a);
             0
         }
-        EE_UNITS_UC_R_LOAD_INDICATOR
-        | EE_UNITS_UC_R_UNLOAD_INDICATOR
-        | EE_UNITS_UC_EFFECT_LOAD_ID
-        | EE_UNITS_UC_EFFECT_UNLOAD_ID => {
-            let shared = crate::world::game_hooks::shared();
-            let id = if matches!(op, EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_R_UNLOAD_INDICATOR) {
-                crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32
-            } else {
-                b as u32
-            };
-            let fx = shared.graphic_effects.get(id);
-            let loading = matches!(op, EE_UNITS_UC_R_LOAD_INDICATOR | EE_UNITS_UC_EFFECT_LOAD_ID);
-            shared.graphic_effects.load(&shared.graphics, fx, loading, false);
-            0
-        }
         EE_UNITS_UC_PLAY_SAMPLE => {
             audio::play(a, Playback::DefaultVolume);
             0
@@ -553,15 +526,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             if let Some(id) = crate::ids::SoundInstanceHandle::from_u64(a) {
                 crate::world::game_hooks::shared().sounds.release(id);
             }
-            0
-        }
-        EE_UNITS_UC_SOUND_LOAD | EE_UNITS_UC_SOUND_UNLOAD => {
-            let sound = SoundObjectHandle::from_raw(a as usize);
-            crate::units::audio::load_media(sound.raw(), op == EE_UNITS_UC_SOUND_LOAD);
-            0
-        }
-        EE_UNITS_UC_EFFECT_LOAD | EE_UNITS_UC_EFFECT_UNLOAD => {
-            crate::world::effects::load_media(a as usize, op == EE_UNITS_UC_EFFECT_LOAD);
             0
         }
         EE_UNITS_UCP_SOUND_PLAY => {
@@ -701,43 +665,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             2,
             0x274e,
         ),
-        // The calamity manager's class media for player a.
-        EE_UNITS_UC_CALAMITY_LOAD | EE_UNITS_UC_CALAMITY_UNLOAD => {
-            use crate::tech::calamity_class::{ClassAsset, ClassKey};
-            use crate::units::host_fwd::player_class_media;
-            use crate::units::upgrade_media::{
-                EE_UNITS_UPGRADE_MEDIA_LOAD, EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS, EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS,
-            };
-            let load = op == EE_UNITS_UC_CALAMITY_LOAD;
-            if let Some(class) = crate::tech::calamity_record::class_snapshot(ClassKey::Index(b as u32)) {
-                for asset in class.assets(load) {
-                    match asset {
-                        ClassAsset::Effect(effect) => {
-                            crate::world::effects::load_media(effect as usize, load);
-                        }
-                        ClassAsset::Sound(sound) => {
-                            crate::units::upgrade_media::object_media(sound as usize, load);
-                        }
-                        ClassAsset::Unit(index) => player_class_media(
-                            a,
-                            index,
-                            if load { EE_UNITS_UPGRADE_MEDIA_LOAD } else { EE_UNITS_UPGRADE_MEDIA_UNLOAD },
-                        ),
-                        ClassAsset::Buttons(index) => player_class_media(
-                            a,
-                            index,
-                            if load {
-                                EE_UNITS_UPGRADE_MEDIA_LOAD_BUTTONS
-                            } else {
-                                EE_UNITS_UPGRADE_MEDIA_UNLOAD_BUTTONS
-                            },
-                        ),
-                    }
-                }
-            }
-            0
-        }
         EE_UNITS_UCS_DECAL => {
             crate::units::pm_host::impact_decal(unit, ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] });
             0
@@ -1020,14 +947,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             crate::units::ucn_noted::ee_units_ucn_facing(2, tx, ty) as i32 as i64
         }
         EE_UNITS_UCP_CONVERSION_COST => conversion_cost(other),
-        EE_UNITS_UCP_SPEND_FAITH => {
-            let cost = conversion_cost(unit);
-            with_unit_mut(unit, |u| u.complex.mPower = (u.complex.mPower as i64 - cost) as i32);
-            0
-        }
         // the players' (player_kind.rs: `IsHuman` is the kind tag; the rts lists are ee_game's)
         EE_UNITS_UC_IS_HUMAN => is_human(crate::units::rec::unit_player_handle(unit)),
-        EE_UNITS_UC_PLAYER_IS_HUMAN => is_human(a),
         EE_UNITS_UCB_HUMAN_OF | EE_UNITS_UCB_PLAYER_HUMAN_OF => is_human(crate::units::rec::unit_player_handle(other)),
         EE_UNITS_UCB_QUEUE_SHIFT_MODE => {
             let owner = crate::units::goals::with_queue(unit, b as usize, |q| q.unit).unwrap_or(0);
@@ -1153,44 +1074,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UCB_TECH_CLASS => {
             let class = tech_node(a, b as i32 as i64, node_unit_class)??;
             class_at(class as usize) as i64
-        }
-        EE_UNITS_UC_BUTTON_ACQUIRE
-        | EE_UNITS_UC_BUTTON_RELEASE
-        | EE_UNITS_UC_NODE_BUTTON_ACQUIRE
-        | EE_UNITS_UC_NODE_BUTTON_RELEASE
-        | EE_UNITS_UC_COMMAND_ACQUIRE
-        | EE_UNITS_UC_COMMAND_RELEASE => {
-            let button = match op {
-                EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_RELEASE => node_button(a)?,
-                EE_UNITS_UC_COMMAND_ACQUIRE | EE_UNITS_UC_COMMAND_RELEASE => ButtonHandle::from_index(b as i32),
-                _ => ButtonHandle::from_raw(a as usize),
-            };
-            let load = matches!(
-                op,
-                EE_UNITS_UC_BUTTON_ACQUIRE | EE_UNITS_UC_NODE_BUTTON_ACQUIRE | EE_UNITS_UC_COMMAND_ACQUIRE
-            );
-            button.load_media(load);
-            0
-        }
-        EE_UNITS_UC_MODEL_LOAD | EE_UNITS_UC_MODEL_UNLOAD => {
-            crate::units::upgrade_media::object_media(a as usize, op == EE_UNITS_UC_MODEL_LOAD);
-            0
-        }
-        EE_UNITS_UC_SET_CLASS_MEDIA => {
-            crate::units::host_fwd::player_class_media(
-                a,
-                b as i32,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
-            );
-            0
-        }
-        EE_UNITS_UC_UNLOAD_CLASS_MEDIA => {
-            crate::units::host_fwd::player_class_media(
-                a,
-                b as i32,
-                crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_UNLOAD,
-            );
-            0
         }
         EE_UNITS_UCP_REMOVAL_SOUND | EE_UNITS_UCP_THUNDER_SOUND => {
             let epoch = crate::units::host_fwd::player_epoch(crate::units::rec::unit_player_handle(unit));

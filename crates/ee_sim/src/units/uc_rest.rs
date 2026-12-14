@@ -71,14 +71,6 @@ pub const EE_UNITS_UC_R_IS_SEEN: i32 = 3127;
 pub const EE_UNITS_UC_R_DOPPLER_PITCH: i32 = 3128;
 /// unit `a`'s `mTileNode != NULL`
 pub const EE_UNITS_UC_R_HAS_TILE_NODE: i32 = 3129;
-/// `EEGraphicEffect::Get(kGraphicEffectPriestConversionIndiator)->Load(false)`
-pub const EE_UNITS_UC_R_LOAD_INDICATOR: i32 = 3130;
-/// `EEGraphicEffect::Get(kGraphicEffectPriestConversionIndiator)->Unload()`
-pub const EE_UNITS_UC_R_UNLOAD_INDICATOR: i32 = 3131;
-/// `class->BaseLoadMedia(player a)`
-pub const EE_UNITS_UC_R_BASE_LOAD_MEDIA: i32 = 3132;
-/// `class->BaseUnloadMedia(player a)`
-pub const EE_UNITS_UC_R_BASE_UNLOAD_MEDIA: i32 = 3133;
 /// unit `a`'s `mTile`
 pub const EE_UNITS_UC_R_RTS_TILE_OF: i32 = 3136;
 /// RTS tile `a`'s `mUnits = AddUnit(unit b, mUnits)`
@@ -174,8 +166,6 @@ pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_PATH: i32 = 3200;
 pub const EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED: i32 = 3201;
 pub const EE_UNITS_UC_DO_R_ELEVATION_FACTOR: i32 = 3203;
 pub const EE_UNITS_UC_DO_R_UPDATE_ORBITALS: i32 = 3204;
-pub const EE_UNITS_UC_DO_R_PRIEST_LOAD_MEDIA: i32 = 3205;
-pub const EE_UNITS_UC_DO_R_PRIEST_UNLOAD_MEDIA: i32 = 3206;
 pub const EE_UNITS_UC_DO_R_BASE_ADD_TO_TILE: i32 = 3207;
 pub const EE_UNITS_UC_DO_R_BASE_REMOVE_FROM_TILE: i32 = 3208;
 pub const EE_UNITS_UC_DO_R_REGISTER_CLASS: i32 = 3209;
@@ -422,19 +412,6 @@ pub fn update_orbitals<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
     let mut s = S { h, class: 0, unit };
     let tick_seconds = s.float(crate::units::uc_anim::EE_UNITS_UC_TICK_SECONDS, 0, 0);
     s.h.edit_unit(unit, UnitEdit::AdvanceOrbitals(tick_seconds));
-}
-
-/// `BasicPriestLoadMedia(player)` (`load`) / `BasicPriestUnloadMedia(player)`: the conversion indicator, then the
-/// class's media.
-pub fn priest_media<H: UcHost + ?Sized>(h: &mut H, class: u64, player: u64, load: bool) {
-    let mut s = S { h, class, unit: 0 };
-    if load {
-        s.s(EE_UNITS_UC_R_LOAD_INDICATOR);
-        s.a(EE_UNITS_UC_R_BASE_LOAD_MEDIA, player);
-    } else {
-        s.s(EE_UNITS_UC_R_UNLOAD_INDICATOR);
-        s.a(EE_UNITS_UC_R_BASE_UNLOAD_MEDIA, player);
-    }
 }
 
 /// `BaseAddToTile(unit)` (`add`) / `BaseRemoveFromTile(unit)`: the unit on (off) its tile's list.
@@ -754,8 +731,6 @@ pub fn run<H: UcHost + UcRestRust + ?Sized>(
         EE_UNITS_UC_DO_R_HELICOPTER_PRIEST_CREATED => helicopter_priest_created(h, class, unit),
         EE_UNITS_UC_DO_R_ELEVATION_FACTOR => f[0] = elevation_factor(h, class, unit, a),
         EE_UNITS_UC_DO_R_UPDATE_ORBITALS => update_orbitals(h, unit),
-        EE_UNITS_UC_DO_R_PRIEST_LOAD_MEDIA => priest_media(h, class, a, true),
-        EE_UNITS_UC_DO_R_PRIEST_UNLOAD_MEDIA => priest_media(h, class, a, false),
         EE_UNITS_UC_DO_R_BASE_ADD_TO_TILE => base_tile(h, class, a, true),
         EE_UNITS_UC_DO_R_BASE_REMOVE_FROM_TILE => base_tile(h, class, a, false),
         EE_UNITS_UC_DO_R_REGISTER_CLASS => register_class(h, a),
