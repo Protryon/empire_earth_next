@@ -119,10 +119,10 @@ impl MsgHost for Network {
             ucf(crate::gamecpp::records::unit_class(unit as P)).mUnitType as u32,
         )
     }
-    fn chat_text(&mut self, text: i64, kind: i64, unless_empty: bool) {
-        msg_chat_text(text, kind, unless_empty as i64);
+    fn chat_text(&mut self, text: ChatText, unless_empty: bool) {
+        msg_chat_text(text, unless_empty);
     }
-    fn sound(&mut self, sound: i64) {
+    fn sound(&mut self, sound: MessageSound) {
         msg_sound(sound);
     }
     fn game_message(&mut self, message: u64, body: GameMessage) {
