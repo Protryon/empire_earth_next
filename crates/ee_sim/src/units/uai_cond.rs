@@ -7,7 +7,7 @@
 //! Determinism: the obstacle wait's `UMFloatToLong` is `lrintf` over the original's `float` products; the random
 //! draw is the host's one `GetRandom(0.75f, 1.25f)`.
 
-use crate::units::cls_condition::{MapCheck, Member};
+use crate::units::cls_condition::{AttackGoal, MapCheck, Member, Owner};
 use ee_base::math::um::{floor, floor_unsigned, lrintf};
 
 const UNIT_AI_WAIT_SCALE: i32 = 4000;
@@ -17,15 +17,15 @@ const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIShortWaitFactor`, `kUnitAILongWaitFactor`
 const SHORT_WAIT: f32 = 0.5;
 const LONG_WAIT: f32 = 1.5;
-const GOAL_LOCATION: i64 = 1;
-const GOAL_ATTACK_UNIT: i64 = 2;
-const GOAL_BUILD_REPAIR: i64 = 4;
-const GOAL_PATROL: i64 = 9;
-const GOAL_EXPLORE: i64 = 10;
-const CATEGORY_LAND_CITIZEN: i64 = 6;
-const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
-const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
-const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
+const GOAL_LOCATION: u8 = 1;
+const GOAL_ATTACK_UNIT: u8 = 2;
+const GOAL_BUILD_REPAIR: u8 = 4;
+const GOAL_PATROL: u8 = 9;
+const GOAL_EXPLORE: u8 = 10;
+const CATEGORY_LAND_CITIZEN: u32 = 6;
+const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
+const CATEGORY_BUILDING_PRIEST: u32 = 0x1e;
+const ACTION_MOVE_TO_REPAIR_SITE: i32 = 8017;
 
 /// Read before the random draw. A blocked unit neither consumes a draw nor clears the collision count.
 pub enum ObstacleState {
@@ -37,7 +37,7 @@ pub enum ObstacleState {
 #[derive(Default, Clone, Copy)]
 pub struct Motion {
     pub melee: bool,
-    pub category: i64,
+    pub category: u32,
     pub velocity: f32,
     pub collisions: f32,
 }
@@ -48,64 +48,62 @@ pub trait UaiHost {
     fn behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields;
     /// Conversion result and shield status, if checked, for this target only.
     fn conversion(&mut self, priest: u64, target: u64) -> (bool, Option<bool>);
-    fn goal_kind(&mut self, goal: u64) -> i64;
+    fn goal_kind(&mut self, goal: u64) -> u8;
     fn goal_forced_move(&mut self, goal: u64) -> bool;
     fn goal_b1c(&mut self, goal: u64) -> bool;
-    fn search_timer(&mut self, unit: u64) -> i64;
+    fn search_timer(&mut self, unit: u64) -> i32;
     fn contact_heading(&mut self, unit: u64) -> f32;
     fn contact_location(&mut self, unit: u64) -> [f32; 3];
-    fn find_target_near(&mut self, unit: u64, x: i64, y: i64, radius: f32) -> u64;
+    fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64;
     fn find_nearby_target(&mut self, unit: u64) -> u64;
     fn goal_state(&mut self, unit: u64) -> u64;
     fn obstacle_state(&mut self, unit: u64) -> ObstacleState;
-    fn is_land_building(&mut self, target: u64) -> i64;
+    fn is_land_building(&mut self, target: u64) -> bool;
     fn attack_of(&mut self, target: u64) -> f32;
-    fn category(&mut self, unit: u64) -> i64;
+    fn category(&mut self, unit: u64) -> u32;
     fn as_complex(&mut self, target: u64) -> u64;
     fn new_attack(&mut self, unit: u64, target: u64) -> u64;
     fn set_goal(&mut self, unit: u64, goal: u64, keep: bool);
     fn notice_foreign(&mut self, unit: u64, target: u64);
     fn restart_search(&mut self, unit: u64);
-    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> i64;
+    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64;
     fn has_computer(&mut self, unit: u64) -> bool;
     fn has_human(&mut self, unit: u64) -> bool;
     fn disabled(&mut self, target: u64) -> bool;
     fn protected(&mut self, target: u64) -> bool;
     fn same_player(&mut self, unit: u64, target: u64) -> bool;
-    fn stance(&mut self, unit: u64, target: u64) -> i64;
+    fn friendly_stance(&mut self, unit: u64, target: u64) -> bool;
     fn cp_response_range(&mut self, unit: u64) -> Option<f32>;
     fn default_response_range(&mut self) -> f32;
-    fn valid_tile(&mut self, x: i64, y: i64) -> bool;
-    fn space_tile(&mut self, x: i64, y: i64) -> i64;
-    fn stray(&mut self, unit: u64) -> i64;
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool;
+    fn space_tile(&mut self, x: u32, y: u32) -> bool;
+    fn stray(&mut self, unit: u64) -> bool;
 
     fn random(&mut self, low: f32, high: f32) -> f32;
     fn motion(&mut self, unit: u64) -> Motion;
     fn clear_collision_count(&mut self, unit: u64);
     fn herd(&mut self, unit: u64) -> u64;
-    fn herd_group_attack(&mut self, herd: u64) -> bool;
-    fn herd_parental(&mut self, herd: u64) -> bool;
-    fn herd_group_flee(&mut self, herd: u64) -> bool;
+    fn animal_fields(&mut self, herd: u64) -> ee_data::tables::EeDataAnimalFields;
     fn ground_point(&mut self, point: [f32; 3]) -> f32;
-    fn citizen_queue_size(&mut self, unit: u64) -> i64;
+    fn has_queued_build(&mut self, unit: u64) -> bool;
     fn pop_build_target(&mut self, unit: u64) -> u64;
     fn new_build_repair(&mut self, unit: u64, site: u64) -> u64;
-    fn start_action(&mut self, unit: u64, action: i64);
+    fn start_action(&mut self, unit: u64, action: i32);
     fn attack_goal(&mut self, unit: u64) -> u64;
     fn attack_target(&mut self, goal: u64) -> u64;
     fn on_map(&mut self, target: u64) -> bool;
     fn convert_attack(&mut self, goal: u64) -> bool;
-    fn select_to_release(&mut self, unit: u64, class: u64) -> i64;
-    fn erupt_volcano(&mut self, unit: u64, class: u64) -> i64;
-    fn has_sunk(&mut self, unit: u64, class: u64) -> i64;
-    fn enemies_near(&mut self, unit: u64, class: u64) -> i64;
-    fn passer_near(&mut self, unit: u64, class: u64) -> i64;
-    fn traffic_queue_length(&mut self, unit: u64) -> i64;
-    fn exiting_id(&mut self, unit: u64) -> i64;
-    fn find_passenger(&mut self, unit: u64, id: i64) -> u64;
-    fn clearance(&mut self, cargo: u64) -> i64;
-    fn set_exiting(&mut self, unit: u64, id: i64);
-    fn world_unit(&mut self, id: i64) -> u64;
+    fn select_to_release(&mut self, unit: u64, class: u64) -> bool;
+    fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool;
+    fn has_sunk(&mut self, unit: u64, class: u64) -> bool;
+    fn enemies_near(&mut self, unit: u64, class: u64) -> bool;
+    fn passer_near(&mut self, unit: u64, class: u64) -> bool;
+    fn traffic_queue_length(&mut self, unit: u64) -> u32;
+    fn exiting_id(&mut self, unit: u64) -> Option<u32>;
+    fn find_passenger(&mut self, unit: u64, id: u32) -> u64;
+    fn clearance(&mut self, cargo: u64) -> bool;
+    fn clear_exiting(&mut self, unit: u64);
+    fn world_unit(&mut self, id: u32) -> u64;
     fn complex_of(&mut self, target: u64) -> u64;
     fn remove_plane(&mut self, unit: u64, plane: u64);
     /// unit `a`'s location (`mPhysicalModel.GetLocation()`'s x, y, z)
@@ -131,7 +129,7 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
             && (goal == 0 || !h.goal_b1c(goal))
         {
             let [x, y, _] = h.contact_location(unit);
-            h.find_target_near(unit, i64::from(floor(x)), i64::from(floor(y)), 1.0)
+            h.find_target_near(unit, floor(x), floor(y), 1.0)
         } else {
             h.find_nearby_target(unit)
         };
@@ -140,7 +138,7 @@ pub fn attack_nearby<H: UaiHost + ?Sized>(h: &mut H, unit: u64, goal: u64) -> bo
             if state == 0
                 || h.goal_kind(state) != GOAL_ATTACK_UNIT
                 || h.goal_b1c(state)
-                || h.is_land_building(target) != 1
+                || !h.is_land_building(target)
                 || h.attack_of(target) != 0.0
             {
                 let mut attack = true;
@@ -193,17 +191,16 @@ pub(super) fn obstacle<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {
 /// A vanished exiting plane is dropped when checking its clearance.
 pub(super) fn launch<H: UaiHost + ?Sized>(h: &mut H, unit: u64, clearance: bool) -> bool {
     if !clearance {
-        return h.traffic_queue_length(unit) == 0 || h.exiting_id(unit) == -1;
+        return h.traffic_queue_length(unit) == 0 || h.exiting_id(unit).is_none();
     }
-    let id = h.exiting_id(unit);
-    if id == -1 {
+    let Some(id) = h.exiting_id(unit) else {
         return false;
-    }
+    };
     let cargo = h.find_passenger(unit, id);
     if cargo != 0 {
-        return h.clearance(cargo) != 0;
+        return h.clearance(cargo);
     }
-    h.set_exiting(unit, -1);
+    h.clear_exiting(unit);
     let other = h.world_unit(id);
     if other != 0 {
         let complex = h.complex_of(other);
@@ -214,17 +211,9 @@ pub(super) fn launch<H: UaiHost + ?Sized>(h: &mut H, unit: u64, clearance: bool)
     false
 }
 
-pub(super) fn behavior_flags<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> i64 {
-    let behavior = h.behavior(unit);
-    i64::from(behavior.mCanTargetEnemies)
-        | i64::from(behavior.mCanFlee) << 1
-        | i64::from(behavior.mCanPursuePastInitialContactLOS) << 2
-        | i64::from(behavior.mReturnsToInitialContactLocation) << 3
-}
-
 pub(super) fn drop_location<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> (u64, [f32; 3]) {
     let mut point = [0.0; 3];
-    let target = h.find_drop(unit, &mut point) as u64;
+    let target = h.find_drop(unit, &mut point);
     (target, point)
 }
 
@@ -236,70 +225,59 @@ pub(super) fn response_range<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> f32 {
     }
 }
 
-pub(super) fn owner_flags<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> i64 {
-    i64::from(h.has_computer(unit)) | i64::from(h.has_human(unit)) << 1
+pub(super) fn owner<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Owner {
+    Owner { computer: h.has_computer(unit), human: h.has_human(unit) }
 }
 
 pub(super) fn map_test<H: UaiHost + ?Sized>(h: &mut H, unit: u64, test: MapCheck) -> bool {
     if matches!(test, MapCheck::Stray) {
-        return h.stray(unit) != 0;
+        return h.stray(unit);
     }
     let l = h.uai_location(unit);
-    let (x, y) = (i64::from(floor_unsigned(l[0])), i64::from(floor_unsigned(l[1])));
+    let (x, y) = (floor_unsigned(l[0]), floor_unsigned(l[1]));
     if matches!(test, MapCheck::OffMap) {
         !h.valid_tile(x, y)
     } else {
-        h.space_tile(x, y) != 0
+        h.space_tile(x, y)
     }
 }
 
-pub(super) fn herd_flags<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> i64 {
+pub(super) fn herd_behavior<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Option<ee_data::tables::EeDataAnimalFields> {
     let herd = h.herd(unit);
-    if herd == 0 {
-        0
-    } else {
-        1 | i64::from(h.herd_group_attack(herd)) << 1
-            | i64::from(h.herd_parental(herd)) << 2
-            | i64::from(h.herd_group_flee(herd)) << 3
-    }
+    (herd != 0).then(|| h.animal_fields(herd))
 }
 
-pub(super) fn build_queue<H: UaiHost + ?Sized>(h: &mut H, unit: u64, pop: bool) -> i64 {
-    if !pop {
-        h.citizen_queue_size(unit)
-    } else {
-        let site = h.pop_build_target(unit);
-        if site == 0 {
-            0
-        } else {
-            let goal = h.new_build_repair(unit, site);
-            h.set_goal(unit, goal, false);
-            h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
-            1
-        }
+pub(super) fn start_next_build<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> bool {
+    let site = h.pop_build_target(unit);
+    if site == 0 {
+        return false;
     }
+    let goal = h.new_build_repair(unit, site);
+    h.set_goal(unit, goal, false);
+    h.start_action(unit, ACTION_MOVE_TO_REPAIR_SITE);
+    true
 }
 
-pub(super) fn attack_flags<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> i64 {
+pub(super) fn attack_goal_info<H: UaiHost + ?Sized>(h: &mut H, unit: u64) -> Option<AttackGoal> {
     let goal = h.attack_goal(unit);
     if goal == 0 {
-        0
+        None
     } else {
         let t = h.attack_target(goal);
         let valid = t != 0 && (!h.on_map(t) || !h.disabled(t) || h.protected(t));
-        let friendly = t != 0 && (h.same_player(unit, t) || h.stance(unit, t) == 0);
-        1 | i64::from(valid) << 1 | i64::from(h.convert_attack(goal)) << 2 | i64::from(friendly) << 3
+        let friendly = t != 0 && (h.same_player(unit, t) || h.friendly_stance(unit, t));
+        Some(AttackGoal { valid, conversion: h.convert_attack(goal), friendly })
     }
 }
 
 pub(super) fn member<H: UaiHost + ?Sized>(h: &mut H, unit: u64, class: u64, member: Member) -> bool {
-    (match member {
+    match member {
         Member::SelectRelease => h.select_to_release(unit, class),
         Member::EruptVolcano => h.erupt_volcano(unit, class),
         Member::HasSunk => h.has_sunk(unit, class),
         Member::EnemiesNear => h.enemies_near(unit, class),
         Member::PasserNear => h.passer_near(unit, class),
-    }) != 0
+    }
 }
 
 #[cfg(test)]

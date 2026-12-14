@@ -696,9 +696,9 @@ impl CondHost for ClsGame {
     fn trigger_state(&mut self, unit: u64, focus: cond::Focus) -> cond::TriggerState {
         crate::world::game_hooks::with_world(|world| cond::TriggerState::read(world, unit, focus))
     }
-    fn goal_elapsed(&mut self, _unit: u64, goal: u64, ms: i64) -> bool {
+    fn goal_elapsed(&mut self, _unit: u64, goal: u64, ms: u32) -> bool {
         let start = crate::units::goal_obj::goal_start_time(goal);
-        crate::units::goal_obj::game_time().wrapping_sub(start) >= ms as u32
+        crate::units::goal_obj::game_time().wrapping_sub(start) >= ms
     }
     fn goal_target(&mut self, _unit: u64, goal: u64) -> u64 {
         crate::combat::goal_attack::attack_of(goal).target
@@ -709,8 +709,8 @@ impl CondHost for ClsGame {
     fn waypoint_step(&mut self, unit: u64, check: WaypointCheck) -> bool {
         crate::units::waypoints::waypoint_step(unit, check)
     }
-    fn waypoints(&mut self, unit: u64) -> i64 {
-        crate::units::waypoints::with_list(unit, |l| l.len()).unwrap_or(0) as i64
+    fn waypoints(&mut self, unit: u64) -> usize {
+        crate::units::waypoints::with_list(unit, |l| l.len()).unwrap_or(0)
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::units::u12a_small::is_in_reach(
@@ -732,7 +732,7 @@ impl CondHost for ClsGame {
     fn move_freely(&mut self, unit: u64) -> bool {
         crate::combat::cg_context::moves_freely(unit).unwrap_or(false)
     }
-    fn conversion_cost(&mut self, unit: u64) -> i64 {
+    fn conversion_cost(&mut self, unit: u64) -> i32 {
         crate::units::uc_host_fwd::conversion_cost(unit)
     }
     fn can_be_attacked(&mut self, class: u64) -> bool {
@@ -753,15 +753,15 @@ impl CondHost for ClsGame {
     fn can_convert(&mut self, unit: u64, target: u64) -> bool {
         crate::units::ucp_people::game::conversion(unit, target).0
     }
-    fn frame_count(&mut self, unit: u64) -> i64 {
+    fn frame_count(&mut self, unit: u64) -> u32 {
         let model = crate::units::host_fwd::unit_model_state(unit);
-        rec::with_graphic_fields(model.handle, |g| g.mFrameCounts[model.animation] as i64).unwrap_or(0)
+        rec::with_graphic_fields(model.handle, |g| g.mFrameCounts[model.animation]).unwrap_or(0)
     }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
         crate::units::uai_fwd_view::sunk_top_z(unit)
     }
-    fn behavior_flags(&mut self, unit: u64) -> i64 {
-        uai_cond::behavior_flags(self, unit)
+    fn unit_behavior(&mut self, unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
+        uai_cond::UaiHost::behavior(self, unit)
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         uai_cond::drop_location(self, unit)
@@ -769,8 +769,8 @@ impl CondHost for ClsGame {
     fn response_range(&mut self, unit: u64) -> f32 {
         uai_cond::response_range(self, unit)
     }
-    fn owner_flags(&mut self, unit: u64) -> i64 {
-        uai_cond::owner_flags(self, unit)
+    fn owner(&mut self, unit: u64) -> cond::Owner {
+        uai_cond::owner(self, unit)
     }
     fn map_test(&mut self, unit: u64, test: MapCheck) -> bool {
         uai_cond::map_test(self, unit, test)
@@ -778,8 +778,8 @@ impl CondHost for ClsGame {
     fn obstacle(&mut self, unit: u64) -> bool {
         uai_cond::obstacle(self, unit)
     }
-    fn herd_flags(&mut self, unit: u64) -> i64 {
-        uai_cond::herd_flags(self, unit)
+    fn herd_behavior(&mut self, unit: u64) -> Option<ee_data::tables::EeDataAnimalFields> {
+        uai_cond::herd_behavior(self, unit)
     }
     fn attack_nearby(&mut self, unit: u64, _class: u64, goal: u64) -> bool {
         uai_cond::attack_nearby(self, unit, goal)
@@ -787,11 +787,14 @@ impl CondHost for ClsGame {
     fn ground_z(&mut self, _unit: u64, point: [f32; 3]) -> f32 {
         uai_cond::UaiHost::ground_point(self, point)
     }
-    fn build_queue(&mut self, unit: u64, pop: bool) -> i64 {
-        uai_cond::build_queue(self, unit, pop)
+    fn has_build_target(&mut self, unit: u64) -> bool {
+        uai_cond::UaiHost::has_queued_build(self, unit)
     }
-    fn attack_flags(&mut self, unit: u64) -> i64 {
-        uai_cond::attack_flags(self, unit)
+    fn start_next_build(&mut self, unit: u64) -> bool {
+        uai_cond::start_next_build(self, unit)
+    }
+    fn attack_goal_info(&mut self, unit: u64) -> Option<cond::AttackGoal> {
+        uai_cond::attack_goal_info(self, unit)
     }
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool {
         uai_cond::member(self, unit, class, member)

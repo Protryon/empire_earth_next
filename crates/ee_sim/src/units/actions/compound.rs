@@ -205,7 +205,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let exiting = with_unit(unit, |u| u.complex.mExitingUnitID as u32).unwrap_or(0);
-            let airport = live::find_passenger(unit, exiting) as u64;
+            let airport = live::find_passenger(unit, exiting);
             if airport == 0 {
                 return;
             }

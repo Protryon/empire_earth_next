@@ -217,8 +217,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn uai_location(&mut self, unit: u64) -> [f32; 3] {
         crate::units::cls_condition::CondHost::location(self, unit)
     }
-    fn goal_kind(&mut self, goal: u64) -> i64 {
-        i64::from(crate::units::goal_obj::goal_kind_at(goal as usize))
+    fn goal_kind(&mut self, goal: u64) -> u8 {
+        crate::units::goal_obj::goal_kind_at(goal as usize)
     }
     fn goal_forced_move(&mut self, goal: u64) -> bool {
         crate::units::goal_calls::ee_units_location_goal_of(goal).forced_move
@@ -226,8 +226,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn goal_b1c(&mut self, goal: u64) -> bool {
         crate::units::goal_obj::goal_b1c(goal)
     }
-    fn search_timer(&mut self, unit: u64) -> i64 {
-        long(with_unit(unit, |u| u.complex.mTargetSearchTimer).unwrap_or(0))
+    fn search_timer(&mut self, unit: u64) -> i32 {
+        with_unit(unit, |u| u.complex.mTargetSearchTimer).unwrap_or(0)
     }
     fn contact_heading(&mut self, unit: u64) -> f32 {
         with_unit(unit, |u| u.complex.mInitialContactHeading).unwrap_or(0.0)
@@ -236,16 +236,11 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         let loc = with_unit(unit, |u| u.complex.mInitialContactLocation).unwrap_or_default();
         [loc.x, loc.y, loc.z]
     }
-    fn find_target_near(&mut self, unit: u64, x: i64, y: i64, radius: f32) -> u64 {
-        crate::units::uu_body::find_target_near(
-            &mut crate::units::uu_body::game::host(),
-            unit,
-            [x as i32, y as i32],
-            radius,
-        ) as u64
+    fn find_target_near(&mut self, unit: u64, x: i32, y: i32, radius: f32) -> u64 {
+        crate::units::uu_body::find_target_near(&mut crate::units::uu_body::game::host(), unit, [x, y], radius)
     }
     fn find_nearby_target(&mut self, unit: u64) -> u64 {
-        crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), unit) as u64
+        crate::units::uu_body::find_nearby_target(&mut crate::units::uu_body::game::host(), unit)
     }
     fn goal_state(&mut self, unit: u64) -> u64 {
         with_unit(unit, |u| u.complex.mGoalState.map_or(0, GoalId::to_raw)).unwrap_or(0)
@@ -261,14 +256,14 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
         })
         .unwrap_or(ObstacleState::Waiting { goal: 0 })
     }
-    fn is_land_building(&mut self, target: u64) -> i64 {
-        i64::from(crate::units::cls_dispatch::class_is_land_building(crate::units::uai_fwd_view::class_of(target)))
+    fn is_land_building(&mut self, target: u64) -> bool {
+        crate::units::cls_dispatch::class_is_land_building(crate::units::uai_fwd_view::class_of(target))
     }
     fn attack_of(&mut self, target: u64) -> f32 {
         rec::with_unit_stats(target, |s| s.mAttack).unwrap_or(0.0)
     }
-    fn category(&mut self, unit: u64) -> i64 {
-        ulong(rec::with_unit_class(unit, |_, cls| cls.fields.mCategory).unwrap_or(0))
+    fn category(&mut self, unit: u64) -> u32 {
+        rec::with_unit_class(unit, |_, cls| cls.fields.mCategory).unwrap_or(0)
     }
     fn as_complex(&mut self, target: u64) -> u64 {
         if target != 0 && U(target).object_kind() == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
@@ -296,8 +291,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
             }
         });
     }
-    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> i64 {
-        crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, point) as i64
+    fn find_drop(&mut self, unit: u64, point: &mut [f32; 3]) -> u64 {
+        crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, point)
     }
     fn has_computer(&mut self, unit: u64) -> bool {
         Query::HasComputer.live(unit) != 0
@@ -314,8 +309,8 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn same_player(&mut self, unit: u64, target: u64) -> bool {
         Query::SamePlayer(target).live(unit) != 0
     }
-    fn stance(&mut self, unit: u64, target: u64) -> i64 {
-        Query::Stance(target).live(unit)
+    fn friendly_stance(&mut self, unit: u64, target: u64) -> bool {
+        Query::Stance(target).live(unit) == 0
     }
     fn cp_response_range(&mut self, unit: u64) -> Option<f32> {
         crate::units::host_fwd::with_world_unit(unit, |world, u| {
@@ -327,22 +322,18 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn default_response_range(&mut self) -> f32 {
         ee_data::tables::cp_behavior(48).mFloatValue
     }
-    fn valid_tile(&mut self, x: i64, y: i64) -> bool {
-        rec::MapSource::terrain(0).read(|m| m.terrain.is_valid_tile(x as u32, y as u32)).unwrap_or(false)
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+        rec::MapSource::terrain(0).read(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
-    fn space_tile(&mut self, x: i64, y: i64) -> i64 {
-        i64::from(
-            rec::with_published_map(|m| {
-                m.tile(x as i32 as i64, y as i32 as i64).is_some_and(|t| t.terrain_type() == 12)
-            })
-            .unwrap_or(false),
-        )
+    fn space_tile(&mut self, x: u32, y: u32) -> bool {
+        rec::with_published_map(|m| m.tile(x as i32 as i64, y as i32 as i64).is_some_and(|t| t.terrain_type() == 12))
+            .unwrap_or(false)
     }
-    fn stray(&mut self, unit: u64) -> i64 {
+    fn stray(&mut self, unit: u64) -> bool {
         let Some((m, tx, ty, height)) =
             with_unit(unit, |u| (u.physical_model.location.m, u.rts.mTileX, u.rts.mTileY, u.complex.mHeight))
         else {
-            return 0;
+            return false;
         };
         let pt = ee_base::math::types::Ge3DPoint { x: tx as f32 + 0.5, y: ty as f32 + 0.5, z: height };
         let dist = ee_base::math::types::GeTransformation { m }.distance_to_point(pt);
@@ -350,7 +341,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
             ee_data::world_constants::EEWorldConstant::kWorldTileStrayDistance as u32,
             false,
         ) as u32);
-        i64::from(dist > max)
+        dist > max
     }
     fn random(&mut self, low: f32, high: f32) -> f32 {
         crate::units::uc_view::physics_generate() * (high - low) + low
@@ -358,7 +349,7 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn motion(&mut self, unit: u64) -> crate::units::uai_cond::Motion {
         rec::with_unit_and_class(unit, |_, u, cls| crate::units::uai_cond::Motion {
             melee: cls.is_some_and(|c| c.fields.mIsMelee),
-            category: cls.map_or(0, |c| ulong(c.fields.mCategory)),
+            category: cls.map_or(0, |c| c.fields.mCategory),
             velocity: u.complex.mVelocity,
             collisions: u.complex.mCollisionResolutionCount,
         })
@@ -370,29 +361,23 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn herd(&mut self, unit: u64) -> u64 {
         with_unit(unit, |u| crate::ids::HerdHandle::opt_raw(u.complex.mHerd) as u64).unwrap_or(0)
     }
-    fn herd_group_attack(&mut self, herd: u64) -> bool {
-        crate::units::uai_fwd_view::herd_animal_fields(herd).mHasGroupAttack
-    }
-    fn herd_parental(&mut self, herd: u64) -> bool {
-        crate::units::uai_fwd_view::herd_animal_fields(herd).mHasParentalVengeance
-    }
-    fn herd_group_flee(&mut self, herd: u64) -> bool {
-        crate::units::uai_fwd_view::herd_animal_fields(herd).mHasGroupFlee
+    fn animal_fields(&mut self, herd: u64) -> ee_data::tables::EeDataAnimalFields {
+        crate::units::uai_fwd_view::herd_animal_fields(herd)
     }
     fn ground_point(&mut self, point: [f32; 3]) -> f32 {
         crate::terrain::ground::project(0, point)[2]
     }
-    fn citizen_queue_size(&mut self, unit: u64) -> i64 {
-        with_unit(unit, |u| u.complex.mCitizenBuildQueue.len() as i64).unwrap_or(0)
+    fn has_queued_build(&mut self, unit: u64) -> bool {
+        with_unit(unit, |u| !u.complex.mCitizenBuildQueue.is_empty()).unwrap_or(false)
     }
     fn pop_build_target(&mut self, unit: u64) -> u64 {
-        crate::units::cu_world::pop_build_target(&mut crate::units::cu_body::game::Game::default(), unit) as u64
+        crate::units::cu_world::pop_build_target(&mut crate::units::cu_body::game::Game::default(), unit)
     }
     fn new_build_repair(&mut self, unit: u64, site: u64) -> u64 {
         crate::units::goal_calls::build(true, crate::units::cu_fwd_view::owner(unit), site)
     }
-    fn start_action(&mut self, unit: u64, action: i64) {
-        crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action);
+    fn start_action(&mut self, unit: u64, action: i32) {
+        crate::units::uai_fwd_view::start_action(unit, i64::from(action));
     }
     fn attack_goal(&mut self, unit: u64) -> u64 {
         U(unit)
@@ -409,38 +394,39 @@ impl crate::units::uai_cond::UaiHost for crate::units::cls_host::ClsGame {
     fn convert_attack(&mut self, goal: u64) -> bool {
         crate::combat::goal_attack::ee_combat_attack_of(goal).convert != 0
     }
-    fn select_to_release(&mut self, unit: u64, class: u64) -> i64 {
-        i64::from(crate::units::ucn_noted::ee_units_ucn_select_to_release(class, unit))
+    fn select_to_release(&mut self, unit: u64, class: u64) -> bool {
+        crate::units::ucn_noted::ee_units_ucn_select_to_release(class, unit)
     }
-    fn erupt_volcano(&mut self, unit: u64, class: u64) -> i64 {
-        i64::from(i64::from(crate::units::uc_rest::game::erupt_volcano(class, unit)) != 0)
+    fn erupt_volcano(&mut self, unit: u64, class: u64) -> bool {
+        crate::units::uc_rest::game::erupt_volcano(class, unit)
     }
-    fn has_sunk(&mut self, unit: u64, class: u64) -> i64 {
-        i64::from(crate::units::uck_dispatch::game::has_sunk(class, unit))
+    fn has_sunk(&mut self, unit: u64, class: u64) -> bool {
+        crate::units::uck_dispatch::game::has_sunk(class, unit)
     }
-    fn enemies_near(&mut self, unit: u64, class: u64) -> i64 {
-        i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, false))
+    fn enemies_near(&mut self, unit: u64, class: u64) -> bool {
+        crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, false)
     }
-    fn passer_near(&mut self, unit: u64, class: u64) -> i64 {
-        i64::from(crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, true))
+    fn passer_near(&mut self, unit: u64, class: u64) -> bool {
+        crate::units::ucn_noted::ee_units_ucn_gate_near(class, unit, true)
     }
-    fn traffic_queue_length(&mut self, unit: u64) -> i64 {
-        traffic_for(unit).map_or(0, |c| atc::host_queue_length(c, p(unit)) as i64)
+    fn traffic_queue_length(&mut self, unit: u64) -> u32 {
+        traffic_for(unit).map_or(0, |c| atc::host_queue_length(c, p(unit)))
     }
-    fn exiting_id(&mut self, unit: u64) -> i64 {
-        long(with_unit(unit, |u| u.complex.mExitingUnitID).unwrap_or(0))
+    fn exiting_id(&mut self, unit: u64) -> Option<u32> {
+        let id = with_unit(unit, |u| u.complex.mExitingUnitID).unwrap_or(0);
+        (id != -1).then_some(id as u32)
     }
-    fn find_passenger(&mut self, unit: u64, id: i64) -> u64 {
-        crate::units::uai_fwd_view::find_passenger(unit, id as u32) as u64
+    fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
+        crate::units::uai_fwd_view::find_passenger(unit, id)
     }
-    fn clearance(&mut self, cargo: u64) -> i64 {
-        i64::from(with_unit(cargo, |u| u.complex.mIsClearanceGranted).unwrap_or(false))
+    fn clearance(&mut self, cargo: u64) -> bool {
+        with_unit(cargo, |u| u.complex.mIsClearanceGranted).unwrap_or(false)
     }
-    fn set_exiting(&mut self, unit: u64, id: i64) {
-        UnitEdit::ExitingUnit(id as i32).apply(unit);
+    fn clear_exiting(&mut self, unit: u64) {
+        UnitEdit::ExitingUnit(-1).apply(unit);
     }
-    fn world_unit(&mut self, id: i64) -> u64 {
-        crate::world::game_hooks::world_unit(id as u32)
+    fn world_unit(&mut self, id: u32) -> u64 {
+        crate::world::game_hooks::world_unit(id)
     }
     fn complex_of(&mut self, target: u64) -> u64 {
         U(target).complex().0

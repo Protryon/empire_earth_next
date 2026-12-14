@@ -75,6 +75,11 @@ struct Mock {
     floats: BTreeMap<(Trace, u64, u64, i64), f32>,
     points: BTreeMap<(Trace, u64), [f32; 3]>,
     landing: Option<i32>,
+    goals: BTreeMap<u64, Goal>,
+    behavior: ee_data::tables::EeDataUnitBehaviorFields,
+    owner: Owner,
+    herd: Option<ee_data::tables::EeDataAnimalFields>,
+    attack: Option<AttackGoal>,
     log: Vec<(Trace, i64)>,
 }
 
@@ -151,8 +156,8 @@ impl CondHost for Mock {
         if obj == 0 {
             return None;
         }
-        let info = self.answer(Trace::GoalInfo, unit, obj, 0);
-        Some(Goal { obj, kind: (info & 0xff) as u32, b1c: info & 0x100 != 0, forced: info & 0x200 != 0 })
+        self.log.push((Trace::GoalInfo, 0));
+        Some(self.goals.get(&obj).copied().unwrap_or_else(|| Goal::from_record(obj, None)))
     }
     /// Citizens ask only for a match. The base path needs goal flags as well.
     fn evaluate_active(&mut self, unit: u64, event: u32, flags: bool) -> GoalAnswer {
@@ -200,8 +205,8 @@ impl CondHost for Mock {
         }
         state
     }
-    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: i64) -> bool {
-        let key = (Trace::GoalElapsed, unit, goal, ms);
+    fn goal_elapsed(&mut self, unit: u64, goal: u64, ms: u32) -> bool {
+        let key = (Trace::GoalElapsed, unit, goal, i64::from(ms));
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
@@ -220,10 +225,10 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn waypoints(&mut self, unit: u64) -> i64 {
+    fn waypoints(&mut self, unit: u64) -> usize {
         let key = (Trace::Waypoints, unit, 0, 0);
         self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default()
+        self.answers.get(&key).copied().unwrap_or_default() as usize
     }
     fn in_reach(&mut self, unit: u64, target: u64) -> bool {
         let key = (Trace::InReach, unit, target, 0);
@@ -250,10 +255,10 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn conversion_cost(&mut self, unit: u64) -> i64 {
+    fn conversion_cost(&mut self, unit: u64) -> i32 {
         let key = (Trace::ConversionCost, unit, 0, 0);
         self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default()
+        self.answers.get(&key).copied().unwrap_or_default() as i32
     }
     fn can_be_attacked(&mut self, class: u64) -> bool {
         let key = (Trace::CanBeAttacked, 0, class, 0);
@@ -285,20 +290,19 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn frame_count(&mut self, unit: u64) -> i64 {
+    fn frame_count(&mut self, unit: u64) -> u32 {
         let key = (Trace::FrameCount, unit, 0, 0);
         self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default()
+        self.answers.get(&key).copied().unwrap_or_default() as u32
     }
     fn sunk_top_z(&mut self, unit: u64) -> f32 {
         let key = (Trace::SunkTopZ, unit, 0, 0);
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn behavior_flags(&mut self, unit: u64) -> i64 {
-        let key = (Trace::Behavior, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default()
+    fn unit_behavior(&mut self, _unit: u64) -> ee_data::tables::EeDataUnitBehaviorFields {
+        self.log.push((Trace::Behavior, 0));
+        self.behavior
     }
     fn drop_location(&mut self, unit: u64) -> (u64, [f32; 3]) {
         let key = (Trace::DropLocation, unit, 0, 0);
@@ -313,10 +317,9 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn owner_flags(&mut self, unit: u64) -> i64 {
-        let key = (Trace::Owner, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default()
+    fn owner(&mut self, _unit: u64) -> Owner {
+        self.log.push((Trace::Owner, 0));
+        self.owner
     }
     fn map_test(&mut self, unit: u64, test: MapCheck) -> bool {
         let key = (Trace::OffMap, unit, 0, test as i64);
@@ -328,10 +331,9 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.answers.get(&key).copied().unwrap_or_default() != 0
     }
-    fn herd_flags(&mut self, unit: u64) -> i64 {
-        let key = (Trace::Herd, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default()
+    fn herd_behavior(&mut self, _unit: u64) -> Option<ee_data::tables::EeDataAnimalFields> {
+        self.log.push((Trace::Herd, 0));
+        self.herd
     }
     fn attack_nearby(&mut self, unit: u64, class: u64, goal: u64) -> bool {
         let key = (Trace::AttackNearby, unit, class, goal as i64);
@@ -343,15 +345,15 @@ impl CondHost for Mock {
         self.log.push((key.0, key.3));
         self.floats.get(&key).copied().unwrap_or_default()
     }
-    fn build_queue(&mut self, unit: u64, pop: bool) -> i64 {
-        let key = (Trace::BuildQueue, unit, 0, i64::from(pop));
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default()
+    fn has_build_target(&mut self, unit: u64) -> bool {
+        self.answer(Trace::BuildQueue, unit, 0, 0) != 0
     }
-    fn attack_flags(&mut self, unit: u64) -> i64 {
-        let key = (Trace::AttackGoal, unit, 0, 0);
-        self.log.push((key.0, key.3));
-        self.answers.get(&key).copied().unwrap_or_default()
+    fn start_next_build(&mut self, unit: u64) -> bool {
+        self.answer(Trace::BuildQueue, unit, 0, 1) != 0
+    }
+    fn attack_goal_info(&mut self, _unit: u64) -> Option<AttackGoal> {
+        self.log.push((Trace::AttackGoal, 0));
+        self.attack
     }
     fn member(&mut self, unit: u64, class: u64, member: Member) -> bool {
         let key = (Trace::Member, unit, class, member as i64);
@@ -422,7 +424,7 @@ fn the_goal_triggers_read_its_kind_and_flags() {
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_PLAYER_INITIATED), 1);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.set(Trace::GoalInfo, UNIT, ACTIVE_OBJ, 0, i64::from(GOAL_ATTACK_GROUND) | 0x100);
+    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_GROUND, b1c: true, forced: false });
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_ATTACK_LOCATION), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_ATTACK), 0);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_PLAYER_INITIATED), 1);
@@ -430,9 +432,9 @@ fn the_goal_triggers_read_its_kind_and_flags() {
     assert_eq!(answer(&mut m, TRIGGER_ONE_AND_A_HALF_SECONDS_ELAPSED), 1);
     assert_eq!(answer(&mut m, TRIGGER_TWO_SECONDS_ELAPSED), 0);
     // a forced move does not attack-move; a land unit can
-    m.set(Trace::GoalInfo, UNIT, ACTIVE_OBJ, 0, i64::from(GOAL_LOCATION));
+    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: false, forced: false });
     assert_eq!(answer(&mut m, TRIGGER_ATTACK_MOVE_ENABLED), 1);
-    m.set(Trace::GoalInfo, UNIT, ACTIVE_OBJ, 0, i64::from(GOAL_LOCATION) | 0x200);
+    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: false, forced: true });
     assert_eq!(answer(&mut m, TRIGGER_ATTACK_MOVE_ENABLED), 0);
 }
 
@@ -471,7 +473,7 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     m.units.get_mut(&UNIT).unwrap().class.mAmmoType = 4;
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     m.set(Trace::ConditionTarget, UNIT, 0, 0, attacker as i64);
-    m.set(Trace::Behavior, UNIT, 0, 0, 1);
+    m.behavior.mCanTargetEnemies = true;
     m.set(Trace::CanBeAttacked, 0, enemy_class, 0, 1);
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.5);
     m.setf(Trace::ResponseRange, UNIT, 0, 0, 100.0);
@@ -488,7 +490,7 @@ fn retaliation_needs_a_hurtable_reachable_attacker_in_range() {
     // a player-initiated goal keeps its course
     m.setf(Trace::DamageFactor, 1, 4, 0, 0.5);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.set(Trace::GoalInfo, UNIT, ACTIVE_OBJ, 0, i64::from(GOAL_LOCATION) | 0x100);
+    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_LOCATION, b1c: true, forced: false });
     assert_eq!(answer(&mut m, TRIGGER_SHOULD_I_RETALIATE), 0);
 }
 
@@ -499,7 +501,7 @@ fn a_defenseless_building_target_leaves_the_unit_idle() {
     let bclass = m.class(0x3000, category(EE_CLASS_KIND_BUILDING, 0), 3);
     let target = m.unit(0x300, bclass);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.set(Trace::GoalInfo, UNIT, ACTIVE_OBJ, 0, i64::from(GOAL_ATTACK_UNIT));
+    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, target as i64);
     // a unit target: only while another hits it out of reach
     assert_eq!(answer(&mut m, TRIGGER_UNIT_IDLE_OR_ATTACKING_DEFENSELESS_BUILDING), 0);
@@ -517,10 +519,11 @@ fn a_defenseless_building_target_leaves_the_unit_idle() {
 fn a_guard_closes_on_the_unit_that_hit_it() {
     let mut m = with(category(EE_CLASS_KIND_LAND, 0));
     let attacker = m.unit(0x200, CLASS);
-    m.set(Trace::Behavior, UNIT, 0, 0, 1 | 8);
+    m.behavior.mCanTargetEnemies = true;
+    m.behavior.mReturnsToInitialContactLocation = true;
     assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY), 0);
     m.set(Trace::Goal, UNIT, 0, 0, ACTIVE_OBJ as i64);
-    m.set(Trace::GoalInfo, UNIT, ACTIVE_OBJ, 0, i64::from(GOAL_ATTACK_UNIT));
+    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
     m.set(Trace::GoalTarget, UNIT, ACTIVE_OBJ, 0, attacker as i64);
     m.set(Trace::LastAttacker, UNIT, 0, 0, attacker as i64);
     assert_eq!(answer(&mut m, TRIGGER_CAN_I_MOVE_FREELY), 1);
@@ -612,7 +615,7 @@ fn the_citizen_starts_its_next_build_and_its_goal_answers_its_triggers() {
     m.set(Trace::GoalCondition, UNIT, ACTIVE_OBJ, 4009, 1);
     assert_eq!(answer(&mut m, 4009), 2);
     assert_eq!(answer(&mut m, TRIGGER_SMART_TASK_NOT_ASSIGNED), 0, "no current goal");
-    m.set(Trace::GoalInfo, UNIT, ACTIVE_OBJ, 0, i64::from(GOAL_BUILD_REPAIR));
+    m.goals.insert(ACTIVE_OBJ, Goal { obj: ACTIVE_OBJ, kind: GOAL_BUILD_REPAIR, b1c: false, forced: false });
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_REPAIR_SITE), 1);
 }
 
@@ -633,8 +636,8 @@ fn the_priests_conversion_triggers() {
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION), 0);
     m.set(Trace::Goal, UNIT, 0, 1, STATE_OBJ as i64);
-    m.set(Trace::GoalInfo, UNIT, STATE_OBJ, 0, i64::from(GOAL_ATTACK_UNIT));
-    m.set(Trace::AttackGoal, UNIT, 0, 0, 1 | 2);
+    m.goals.insert(STATE_OBJ, Goal { obj: STATE_OBJ, kind: GOAL_ATTACK_UNIT, b1c: false, forced: false });
+    m.attack = Some(AttackGoal { valid: true, ..Default::default() });
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_CONVERSION), 1);
     assert_eq!(answer(&mut m, TRIGGER_GOAL_IS_NOT_CONVERSION), 0);
     assert_eq!(answer(&mut m, TRIGGER_CONVERT_GOAL_STILL_VALID), 1);
@@ -726,4 +729,23 @@ fn order_snapshot_reads_both_queues_on_simple_units_and_drops_stale_links() {
     assert!(state.fighter_goal);
     world.units_mut().remove(id);
     assert!(!TriggerState::read(&world, handle, Focus::Orders).fighter_goal);
+}
+
+#[test]
+fn behavior_answers_are_independent() {
+    let mut m = with(category(EE_CLASS_KIND_LAND, 0));
+    for mask in 0..16 {
+        m.behavior.mCanTargetEnemies = mask & 1 != 0;
+        m.behavior.mCanFlee = mask & 2 != 0;
+        m.behavior.mCanPursuePastInitialContactLOS = mask & 4 != 0;
+        m.behavior.mReturnsToInitialContactLocation = mask & 8 != 0;
+        for (bit, event) in [
+            (1, TRIGGER_CAN_I_TARGET_ENEMIES),
+            (2, TRIGGER_CAN_FLEE),
+            (4, TRIGGER_CAN_I_PURSUE_PAST_INITIAL_CONTACT_LOS),
+            (8, TRIGGER_RETURNS_TO_INITIAL_CONTACT_LOCATION),
+        ] {
+            assert_eq!(answer(&mut m, event), i32::from(mask & bit != 0));
+        }
+    }
 }
