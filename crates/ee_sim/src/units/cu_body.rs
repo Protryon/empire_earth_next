@@ -298,7 +298,7 @@ pub trait UnitActions {
     fn activate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_unit(&mut self, unit: u64, cargo: u64);
     fn deactivate_this(&mut self, unit: u64);
-    fn swap_kind(&mut self, unit: u64) -> i64;
+    fn swap_kind(&mut self, unit: u64) -> i32;
     fn has_insurance(&mut self, unit: u64) -> bool;
     fn has_paratroopers(&mut self, unit: u64) -> bool;
     fn camouflage_timing2(&mut self, unit: u64) -> u32;
@@ -308,19 +308,19 @@ pub trait UnitActions {
     fn post_production_update(&mut self, unit: u64);
     fn post_unload_technology(&mut self, unit: u64);
     fn post_load_technology(&mut self, unit: u64, technology: i64);
-    fn continent_category(&mut self, unit: u64, continent: u64) -> i64;
+    fn continent_category(&mut self, unit: u64, continent: u64) -> u8;
     fn behavior_is(&mut self, unit: u64, behavior: i64) -> bool;
     fn behavior_table(&mut self, unit: u64, behavior: i64) -> u64;
     fn continent_by_id(&mut self, unit: u64, continent: u16) -> u64;
     fn fanaticism_cost(&mut self, unit: u64) -> f32;
     fn reload_range(&mut self, unit: u64) -> (f32, f32);
-    fn unload_failed_text(&mut self, unit: u64) -> i64;
+    fn unload_failed_text(&mut self, unit: u64) -> i32;
     fn capture_ignore(&mut self, unit: u64, target: u64);
     fn continent_non_space(&mut self, unit: u64) -> u16;
     fn continent_at(&mut self, unit: u64, other: u64) -> u64;
     fn map_size(&mut self, unit: u64, axis: i64) -> u32;
     fn is_space_map(&mut self, unit: u64) -> bool;
-    fn add_event(&mut self, unit: u64, event: i64);
+    fn add_event(&mut self, unit: u64, event: i32);
     fn goal_queue_clear(&mut self, unit: u64, index: i64);
     fn queue_pop_front_goal(&mut self, unit: u64, index: i64);
     fn waypoint_count(&mut self, unit: u64) -> usize;
@@ -329,7 +329,7 @@ pub trait UnitActions {
     fn attack_target_is_this(&mut self, unit: u64, attack: u64) -> bool;
     fn ground_goal_of(&mut self, unit: u64, other: u64) -> u64;
     fn build_goal_target(&mut self, unit: u64) -> u64;
-    fn cast_calamity_type(&mut self, unit: u64) -> i64;
+    fn cast_calamity_type(&mut self, unit: u64) -> i32;
     fn gather_goal(&mut self, unit: u64) -> u64;
     fn find_gather_spot(&mut self, unit: u64, goal: u64) -> bool;
     fn set_unload_transport(&mut self, unit: u64, goal: u64);
@@ -777,7 +777,7 @@ pub fn kill<H: CuHost + ?Sized>(h: &mut H, unit: u64, killed: bool, keep_researc
     }
     let mut refund = true;
     if h.read_record(unit, Query::PreviousPart) == 0 && !h.shutting_down(unit) {
-        let state = h.swap_kind(unit) as i32;
+        let state = h.swap_kind(unit);
         let special = (5..=8).contains(&state);
         if state != 1 {
             if killed || special {

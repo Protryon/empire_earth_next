@@ -332,7 +332,7 @@ pub fn add_garrison<H: CuHost + ?Sized>(h: &mut H, unit: u64, amount: i64, popul
 }
 
 /// The dead-unit statistics of a killed unit `dead` (KillCargo's; Kill's own are cu_body.rs's).
-fn count_dead<H: CuHost + ?Sized>(h: &mut H, unit: u64, dead: u64, kind: i64) {
+fn count_dead<H: CuHost + ?Sized>(h: &mut H, unit: u64, dead: u64, kind: i32) {
     if h.read_peer(unit, dead, Query::Class(ClassField::UnitType)) != UNIT_TYPE_PATH_POINT && !(5..=8).contains(&kind) {
         let category = h.read_peer(unit, dead, Query::Class(ClassField::Category));
         let series = if BUILDING_CATEGORIES.contains(&category) { 1 } else { 4 };
@@ -511,7 +511,6 @@ fn unload_rings<H: CuHost + ?Sized>(h: &mut H, unit: u64, transport: bool) -> i3
 /// teleporter's with the teleport effect), dead ones released; an unload-failed event when any stay aboard.
 pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i64, y: i64, corners: bool) {
     let mut m = identity();
-    let mut event: i64 = -1;
     let transport = transport_class(h, unit);
     let mut i = h.read_record(unit, Query::CargoCount) - 1;
     while i >= 0 {
@@ -545,9 +544,7 @@ pub fn unload_cargo_at_tile<H: CuCargoHost + ?Sized>(h: &mut H, unit: u64, x: i6
         i -= 1;
     }
     if h.read_record(unit, Query::CargoCount) != 0 {
-        if transport {
-            event = h.unload_failed_text(unit);
-        }
+        let event = if transport { h.unload_failed_text(unit) } else { -1 };
         h.add_event(unit, event);
     }
 }
