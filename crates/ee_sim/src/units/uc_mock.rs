@@ -1,6 +1,4 @@
-//! TEST ONLY: a recording host for the `EEUnitClass` bodies (uc_create.rs, uc_anim.rs, uc_media.rs): each
-//! statement asked (op, a, b, c), its answer from `answers` keyed by op (or by (op, a)), sequences popped front first,
-//! the floats it writes from `floats`.
+//! Test double for unit-class behavior. Records typed changes, creation events and model queries.
 
 use crate::units::uc_anim::UcRegions;
 use crate::units::uc_body::{TickCall, UcHost, UnitEdit};
@@ -10,6 +8,9 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub launch_tags: Vec<u64>,
+    pub pitch_maps: Vec<u64>,
+    pub roll_maps: Vec<u64>,
     pub wall: bool,
     pub computer: bool,
     pub flying: Option<f32>,
@@ -41,11 +42,24 @@ pub struct Mock {
     pub production: i32,
     pub instant: bool,
     pub number: u32,
+    pub animation_time: u32,
+    pub fires_over_walls: bool,
+    pub animation_speeds: (f32, f32, f32),
     pub animation_state: u32,
     pub animation_paused: bool,
     pub terrain: i64,
     pub animations: Vec<(u64, i64)>,
 
+    pub trail: i32,
+    pub trail_reads: Vec<u64>,
+    pub trail_emissions: Vec<(u64, u64, usize)>,
+    pub trail_duration: i32,
+    pub wake: i32,
+    pub wake_reads: Vec<u64>,
+    pub ripple_interval: [u32; 2],
+    pub ripple_points: Vec<[f32; 3]>,
+    pub ripple_sources: Vec<u64>,
+    pub ripple_emissions: Vec<(u64, [f32; 3])>,
     pub velocity: f32,
     pub velocity_reads: Vec<u64>,
     pub command: i64,
@@ -120,6 +134,11 @@ pub struct Mock {
     pub projectile: u64,
     pub projections_to_tile: Vec<[f32; 3]>,
     pub turret_reads: Vec<usize>,
+    pub turret_angles: Vec<f32>,
+    pub turret_rate: f32,
+    pub turret_models: Vec<u64>,
+    pub attack_frame: u32,
+    pub fired_shots: Vec<(u64, u64)>,
     pub restored: Vec<u64>,
     pub new_unit: u64,
     pub notices: Vec<CreationEvent>,
@@ -141,20 +160,14 @@ pub struct Mock {
     pub elevation: f32,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,
-    /// answers by op (any a)
-    pub by_op: BTreeMap<i32, i64>,
-    /// answers by (op, a)
-    pub by_op_a: BTreeMap<(i32, u64), i64>,
-    pub sequences: BTreeMap<i32, Vec<i64>>,
     pub floats: BTreeMap<i32, [f32; 4]>,
-    /// the floats each statement was handed
-    pub floats_in: Vec<(i32, [f32; 4])>,
     pub placement: bool,
     pub placements: Vec<FindPlacement>,
     pub takes: bool,
     pub escape: Option<[f32; 2]>,
-    pub regions: Vec<(bool, u32, u32, u64)>,
-    pub region_size: i64,
+    pub regions: crate::combat::regions::EeCombatUnitRegions,
+    pub path_marker: bool,
+    pub garrison: Vec<Option<u64>>,
     pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], usize, bool)>,
     pub rest: crate::units::uc_rest::tests::RestFixture,
@@ -325,14 +338,6 @@ impl Mock {
         self
     }
 
-    pub fn answer(mut self, op: i32, value: i64) -> Self {
-        self.by_op.insert(op, value);
-        self
-    }
-    pub fn sequence(mut self, op: i32, values: &[i64]) -> Self {
-        self.sequences.insert(op, values.to_vec());
-        self
-    }
     pub fn float(mut self, op: i32, f: [f32; 4]) -> Self {
         self.floats.insert(op, f);
         self
@@ -340,29 +345,24 @@ impl Mock {
     pub fn ops(&self) -> Vec<i32> {
         self.log.iter().map(|e| e.0).collect()
     }
-    pub fn count(&self, op: i32) -> usize {
-        self.log.iter().filter(|e| e.0 == op).count()
-    }
-    pub fn has(&self, op: i32) -> bool {
-        self.count(op) > 0
-    }
-    /// the position of op's first ask
-    pub fn at(&self, op: i32) -> usize {
-        self.log.iter().position(|e| e.0 == op).unwrap_or_else(|| panic!("op {op} never asked"))
-    }
     pub fn args(&self, op: i32) -> Vec<(u64, i64, i64)> {
         self.log.iter().filter(|e| e.0 == op).map(|e| (e.1, e.2, e.3)).collect()
-    }
-    pub fn floats_of(&self, op: i32) -> Vec<[f32; 4]> {
-        self.floats_in.iter().filter(|e| e.0 == op).map(|e| e.1).collect()
     }
 }
 
 impl UcHost for Mock {
-    fn unit_is_wall(&mut self, _: u64) -> bool { self.wall }
-    fn computer_controlled(&mut self, _: u64) -> bool { self.computer }
-    fn unit_can_fly(&mut self, _: u64) -> bool { self.flying.is_some() }
-    fn flight_height(&mut self, _: u64) -> f32 { self.flying.unwrap() }
+    fn unit_is_wall(&mut self, _: u64) -> bool {
+        self.wall
+    }
+    fn computer_controlled(&mut self, _: u64) -> bool {
+        self.computer
+    }
+    fn unit_can_fly(&mut self, _: u64) -> bool {
+        self.flying.is_some()
+    }
+    fn flight_height(&mut self, _: u64) -> f32 {
+        self.flying.unwrap()
+    }
     fn launch_projectile(&mut self, class: u64, unit: u64, location: [f32; 3]) {
         self.launches.push((self.edits.len(), class, unit, location));
     }
@@ -415,9 +415,27 @@ impl UcHost for Mock {
         self.on_map
     }
 
-    fn animation_state(&mut self, _: u64) -> u32 { self.animation_state }
-    fn animation_paused(&mut self, _: u64) -> bool { self.animation_paused }
-    fn tile_terrain(&mut self, _: u64) -> i64 { self.terrain }
+    fn animation_input(&mut self, _: u64, _: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
+        None
+    }
+    fn animation_time(&mut self, _: u64) -> u32 {
+        self.animation_time
+    }
+    fn fires_over_walls(&mut self, _: u64) -> bool {
+        self.fires_over_walls
+    }
+    fn animation_speeds(&mut self, _: u64, _: u64) -> (f32, f32, f32) {
+        self.animation_speeds
+    }
+    fn animation_state(&mut self, _: u64) -> u32 {
+        self.animation_state
+    }
+    fn animation_paused(&mut self, _: u64) -> bool {
+        self.animation_paused
+    }
+    fn tile_terrain(&mut self, _: u64) -> i64 {
+        self.terrain
+    }
     fn animation_frame(&mut self, _: u64) -> i64 {
         self.frame
     }
@@ -469,7 +487,23 @@ impl UcHost for Mock {
     }
     fn turret_yaw(&mut self, _: u64, index: usize) -> f32 {
         self.turret_reads.push(index);
-        0.
+        self.turret_angles.get(index).copied().unwrap_or_default()
+    }
+    fn turret_motion(&mut self, _: u64) -> (f32, f32) {
+        (0., self.turret_rate)
+    }
+    fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
+        self.turret_models.push(unit);
+        self.turret_angles
+            .iter()
+            .map(|&angle| crate::units::turret::EeUnitsTurretPart { angle, ..Default::default() })
+            .collect()
+    }
+    fn attack_frame_set(&mut self, _: u64) -> u32 {
+        self.attack_frame
+    }
+    fn fire_shot(&mut self, class: u64, unit: u64) {
+        self.fired_shots.push((class, unit));
     }
     fn restore_health(&mut self, unit: u64) {
         self.restored.push(unit);
@@ -524,6 +558,38 @@ impl UcHost for Mock {
         self.clock.number
     }
 
+    fn trail_timer(&mut self, unit: u64) -> i32 {
+        self.trail_reads.push(unit);
+        self.trail
+    }
+    fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
+        self.trail_emissions.push((class, unit, self.edits.len()));
+        Some(self.trail_duration)
+    }
+    fn wake_timer(&mut self, unit: u64) -> i32 {
+        self.wake_reads.push(unit);
+        self.wake
+    }
+    fn ripple_times(&mut self, _: u64) -> [u32; 2] {
+        self.ripple_interval
+    }
+    fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
+        crate::units::uc_rest::inverse_max_velocity(self, unit)
+    }
+    fn ripple_points(&mut self, unit: u64) -> usize {
+        self.ripple_sources.push(unit);
+        self.ripple_points.len()
+    }
+    fn physical_scale(&mut self, _: u64) -> f32 {
+        1.
+    }
+    fn ripple_offset(&mut self, _: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
+        let [x, y, z] = self.ripple_points[index];
+        ee_base::math::types::Ge3DPoint::new(x, y, z)
+    }
+    fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
+        self.ripple_emissions.push((class, [at.m[0][3], at.m[1][3], at.m[2][3]]));
+    }
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         self.velocity_reads.push(unit);
         self.velocity
@@ -713,8 +779,11 @@ impl UcHost for Mock {
         self.regeneration_reads.push(unit);
         self.regeneration
     }
-    fn healing_input(&mut self, _unit: u64, _cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
-        Some(self.healing)
+    fn healing_points(&mut self, _unit: u64) -> i32 {
+        self.healing.healing
+    }
+    fn healing_input(&mut self, _unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
+        Some((self.garrison.get(index as usize).copied().flatten()?, self.healing))
     }
 
     fn animation_model(&mut self, unit: u64, input: &mut crate::units::animate::EeUnitsAnimateIn) {
@@ -734,13 +803,11 @@ impl UcHost for Mock {
         axis: crate::terrain::ground::SlopeAxis,
     ) -> f32 {
         use crate::terrain::ground::SlopeAxis;
-        let op = match axis {
-            SlopeAxis::Pitch => crate::units::uc_create::EE_UNITS_UC_TERRAIN_PITCH,
-            SlopeAxis::Roll => crate::units::uc_create::EE_UNITS_UC_TERRAIN_ROLL,
-        };
-        let mut out = [0.0; 4];
-        self.uc(op, 0, 0, map, 0, 0, &mut out);
-        out[0]
+        match axis {
+            SlopeAxis::Pitch => self.pitch_maps.push(map),
+            SlopeAxis::Roll => self.roll_maps.push(map),
+        }
+        0.
     }
 
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
@@ -753,35 +820,13 @@ impl UcHost for Mock {
 
     fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
         use crate::combat::captured::UnitCapture;
-        let (op, a, b) = match record {
-            UnitCapture::Launch { tag, .. } => (crate::units::uc_create::EE_UNITS_UC_CHAIN_CAPTURE, u64::from(tag), 0),
+        match record {
+            UnitCapture::Launch { tag, .. } => self.launch_tags.push(u64::from(tag)),
             UnitCapture::Impact { water, .. } => {
-                self.shots.events.push(crate::units::ucs_shots::fixture::Event::Capture(water));
-                return;
+                self.shots.events.push(crate::units::ucs_shots::fixture::Event::Capture(water))
             }
-            UnitCapture::CanConvert { input, output } => {
-                self.conversion_records.push((*input, *output));
-                return;
-            }
-        };
-        self.uc(op, 0, 0, a, b, 0, &mut [0.0; 4]);
-    }
-
-    fn uc(&mut self, op: i32, _class: u64, _unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        self.log.push((op, a, b, c));
-        self.floats_in.push((op, *f));
-        if let Some(out) = self.floats.get(&op) {
-            *f = *out;
+            UnitCapture::CanConvert { input, output } => self.conversion_records.push((*input, *output)),
         }
-        if let Some(values) = self.sequences.get_mut(&op) {
-            if !values.is_empty() {
-                return values.remove(0);
-            }
-        }
-        if let Some(v) = self.by_op_a.get(&(op, a)) {
-            return *v;
-        }
-        *self.by_op.get(&op).unwrap_or(&0)
     }
 }
 
@@ -827,13 +872,10 @@ impl UcCreateRust for Mock {
 }
 
 impl UcRegions for Mock {
-    fn regions_size(&mut self, _table: u64) -> i64 {
-        self.region_size
+    fn region_member(&mut self, simple: u64) -> Option<([i32; 2], u64)> {
+        (self.on_map && !self.path_marker).then(|| (self.tile_coords(simple), self.complex_handle(simple)))
     }
-    fn regions_add(&mut self, _table: u64, x: u32, y: u32, unit: u64) {
-        self.regions.push((true, x, y, unit));
-    }
-    fn regions_remove(&mut self, _table: u64, x: u32, y: u32, unit: u64) {
-        self.regions.push((false, x, y, unit));
+    fn edit_regions(&mut self, edit: impl FnOnce(&mut crate::combat::regions::EeCombatUnitRegions)) {
+        edit(&mut self.regions);
     }
 }

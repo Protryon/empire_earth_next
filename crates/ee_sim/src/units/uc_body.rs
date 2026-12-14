@@ -53,8 +53,7 @@ impl UnitTick {
     /// Animals and priests save health immediately after reading the frame.
     /// Hosts without a unit arena still get the two individual statements.
     pub(super) fn remember(h: &mut (impl UcHost + ?Sized), unit: u64) -> (i64, Option<Self>) {
-        let mut out = None;
-        h.uc_typed(UcTypedOp::TickStart { unit, remember: true, out: &mut out });
+        let out = h.remember_tick(unit);
         let frame = out.map_or_else(
             || {
                 let frame = h.animation_frame(unit);
@@ -66,11 +65,6 @@ impl UnitTick {
         (frame, out)
     }
 
-    pub(super) fn snapshot(h: &mut (impl UcHost + ?Sized), unit: u64) -> Option<Self> {
-        let mut out = None;
-        h.uc_typed(UcTypedOp::TickStart { unit, remember: false, out: &mut out });
-        out
-    }
     pub(super) fn skip_armed(self) -> bool {
         self.alive && (self.disabled || self.standing_foundation)
     }
@@ -86,51 +80,6 @@ pub(crate) enum TickCall {
     Rot(u64),
     Resources(u64),
     CombatTimers(u64),
-}
-
-/// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
-pub enum UcTypedOp<'a> {
-    TickStart {
-        unit: u64,
-        remember: bool,
-        out: &'a mut Option<UnitTick>,
-    },
-    AnimationInput {
-        class: u64,
-        unit: u64,
-        out: &'a mut Option<crate::units::animate::EeUnitsAnimateIn>,
-    },
-    SetPhysical {
-        class: u64,
-        unit: u64,
-        target: u64,
-        matrix: &'a [[f32; 4]; 4],
-    },
-    Ripple {
-        class: u64,
-        unit: u64,
-        matrix: &'a [[f32; 4]; 4],
-    },
-    TurretTransform {
-        class: u64,
-        unit: u64,
-        index: usize,
-        out: &'a mut [[f32; 4]; 4],
-    },
-    ScaleTags {
-        class: u64,
-        unit: u64,
-        list: u64,
-        matrix: &'a mut ee_base::math::types::GeTransformation,
-    },
-    ProjectedTag {
-        class: u64,
-        unit: u64,
-        list: u64,
-        index: usize,
-        matrix: &'a ee_base::math::types::GeTransformation,
-        out: &'a mut [f32; 3],
-    },
 }
 
 /// Inline unit changes. Each edit targets a single unit and finishes before
@@ -481,6 +430,72 @@ pub struct UnitSound {
 
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
+    fn animation_input(&mut self, class: u64, unit: u64) -> Option<crate::units::animate::EeUnitsAnimateIn> {
+        // Graphics lookups can re-enter the simulation. Copy the clock inputs first.
+        let snapshot = crate::units::rec::with_world_unit(unit, |w, u| {
+            let tick = crate::world::WorldView::from_world(w)?.tick_ms() as u32;
+            crate::units::uc_anim::AnimationSnapshot::read(w, u, class, tick)
+        })??;
+        crate::units::rec::with_graphic_fields(snapshot.model, |g| snapshot.input(g))
+    }
+    fn animation_time(&mut self, unit: u64) -> u32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mAnimationTime).unwrap_or_default()
+    }
+    fn fires_over_walls(&mut self, unit: u64) -> bool {
+        crate::units::rec::with_read(|t| {
+            Some(crate::units::rec::unit_view(t, unit)?.stats()?.upgrade().fields.mCanFireOverWalls)
+        })
+        .unwrap_or_default()
+    }
+    fn animation_speeds(&mut self, class: u64, unit: u64) -> (f32, f32, f32) {
+        crate::world::game_hooks::with_world(|w| {
+            let yaw = crate::units::rec::unit_in(w, unit).map_or(0.0, |u| u.complex.mAngularVelocity.yaw);
+            let Some(k) = w.unit_classes().by_handle(class) else { return (0.0, yaw, 0.0) };
+            (k.fields.mMaxVelocity, yaw, k.fields.mMaxAngularVelocity)
+        })
+    }
+    fn idle_random(&mut self) -> f32 {
+        crate::world::game_hooks::physics_generate()
+    }
+    fn time_of_day(&mut self) -> f32 {
+        crate::units::rec::with_read(|t| crate::world::WorldView::global(t).map(|w| w.fields().get().mTimeOfDay))
+            .unwrap_or_default()
+    }
+    fn in_snow(&mut self, unit: u64) -> bool {
+        let Some(tile) = crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]) else { return false };
+        crate::world::game_hooks::environment().is_some_and(|env| env.in_snow(tile))
+    }
+    fn has_breath_tag(&mut self, unit: u64, state: u32) -> bool {
+        #[cfg(not(test))]
+        {
+            let model = crate::units::host_fwd::unit_model(unit);
+            crate::world::game_hooks::shared()
+                .graphics
+                .part(
+                    model,
+                    state as u8 as usize,
+                    crate::geom::graphic::Tags::Kind(crate::units::uc_anim::TAGS_HORSE_BREATH),
+                )
+                .tag_count
+                .is_some()
+        }
+        #[cfg(test)]
+        panic!("unexpected breath tag read {unit} {state}")
+    }
+    fn horse_breath(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let graphic_effect = crate::units::host_fwd::graphic_effect(
+                crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32,
+            );
+            self.create_effect_at(EffectRequest {
+                graphic_effect,
+                place: EffectPlace::BetweenUnits { from: unit, to: unit },
+            });
+        }
+        #[cfg(test)]
+        panic!("unexpected horse breath {unit}")
+    }
     fn animation_state(&mut self, unit: u64) -> u32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mAnimation).unwrap_or_default()
     }
@@ -491,6 +506,25 @@ pub trait UcHost {
         crate::units::rec::with_read(|t| crate::units::rec::tile_view(t, tile).map(|v| v.terrain_type()))
             .unwrap_or_default()
     }
+    fn set_model_frame(&mut self, unit: u64, frame: u32) {
+        #[cfg(not(test))]
+        crate::units::cu_small::set_animation_frame(
+            &mut crate::units::cu_body::game::Game::default(),
+            unit,
+            i64::from(frame),
+        );
+        #[cfg(test)]
+        self.edit_unit(unit, UnitEdit::ModelFrame(frame));
+    }
+    /// Arena-backed hosts return the initial fields under a single borrow.
+    fn tick_snapshot(&mut self, _unit: u64) -> Option<UnitTick> {
+        None
+    }
+    /// Also save the current health before releasing the same unit borrow.
+    fn remember_tick(&mut self, _unit: u64) -> Option<UnitTick> {
+        None
+    }
+
     fn animation_frame(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
     }
@@ -578,9 +612,52 @@ pub trait UcHost {
         crate::units::rec::with_unit(unit, |u| u.complex.mTurretAngles[index]).unwrap_or_default()
     }
     fn unit_stats_scale(&mut self, unit: u64) -> f32 {
-        crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.stats()?.scale()))
-            .unwrap_or_default()
+        self.turret_motion(unit).0
     }
+
+    /// Model scale and angular speed are read from the same upgrade.
+    fn turret_motion(&mut self, unit: u64) -> (f32, f32) {
+        crate::units::rec::with_read(|t| {
+            let stats = crate::units::rec::unit_view(t, unit)?.stats()?;
+            Some((stats.scale(), stats.upgrade().fields.mTurretMaxAngularVelocity))
+        })
+        .unwrap_or_default()
+    }
+    fn turret_parts(&mut self, unit: u64) -> Vec<crate::units::turret::EeUnitsTurretPart> {
+        #[cfg(not(test))]
+        {
+            let model = crate::units::host_fwd::unit_model(unit);
+            let graphics = &crate::world::game_hooks::shared().graphics;
+            (0..graphics.turret_count(model))
+                .map(|index| {
+                    let mut part = crate::units::turret::EeUnitsTurretPart::default();
+                    if let Some(geometry) = graphics.turret(model, index) {
+                        part.position = geometry.position;
+                        part.transform = geometry.transform;
+                    }
+                    part.angle = self.turret_yaw(unit, index);
+                    part
+                })
+                .collect()
+        }
+        #[cfg(test)]
+        panic!("unexpected turret read for unit {unit}")
+    }
+    fn attack_frame_set(&mut self, unit: u64) -> u32 {
+        #[cfg(not(test))]
+        {
+            crate::units::cu_fwd_view::attack_frame_set(unit) as u32
+        }
+        #[cfg(test)]
+        panic!("unexpected attack frame read for unit {unit}")
+    }
+    fn fire_shot(&mut self, class: u64, unit: u64) {
+        #[cfg(not(test))]
+        crate::units::ucn_noted::ee_units_ucn_fire_shot(class, unit);
+        #[cfg(test)]
+        panic!("unexpected shot for class {class} unit {unit}")
+    }
+
     fn unit_is_wall(&mut self, unit: u64) -> bool {
         crate::units::rec::with_unit_class(unit, |_, c| c.fields.mIsWall).unwrap_or_default()
     }
@@ -707,6 +784,74 @@ pub trait UcHost {
         crate::units::rec::current_tick().number
     }
 
+    fn trail_timer(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mTrailEffectTimer).unwrap_or_default()
+    }
+    fn wake_timer(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit(unit, |u| u.complex.mWakeTimer).unwrap_or_default()
+    }
+    fn physical_scale(&mut self, unit: u64) -> f32 {
+        #[cfg(not(test))]
+        {
+            crate::units::host_fwd::unit_scale(unit)
+        }
+        #[cfg(test)]
+        panic!("unexpected model scale for {unit}")
+    }
+    /// Emit first, then consult the class again for the reset delay.
+    fn emit_trail(&mut self, class: u64, unit: u64) -> Option<i32> {
+        #[cfg(not(test))]
+        {
+            use crate::units::uc_host_fwd::{class_links, unit_effect};
+            unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
+            let fx = class_links(class)?.mTrailEffect.raw() as u64;
+            Some(crate::units::uc_view::effect_fields(fx).mTime1 as i32)
+        }
+        #[cfg(test)]
+        panic!("unexpected trail for {class}, {unit}")
+    }
+    fn ripple_times(&mut self, class: u64) -> [u32; 2] {
+        #[cfg(not(test))]
+        {
+            let Some(links) = crate::units::uc_host_fwd::class_links(class) else { return [0; 2] };
+            let fx = crate::units::uc_view::effect_fields(links.mRippleEffect.raw() as u64);
+            [fx.mTime1, fx.mTime2 as u32]
+        }
+        #[cfg(test)]
+        panic!("unexpected ripple times for {class}")
+    }
+    #[cfg(not(test))]
+    fn inverse_max_velocity(&mut self, unit: u64) -> f32;
+    #[cfg(test)]
+    fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
+        panic!("unexpected inverse velocity for {unit}")
+    }
+    #[cfg(not(test))]
+    fn ripple_points(&mut self, unit: u64) -> usize;
+    #[cfg(test)]
+    fn ripple_points(&mut self, unit: u64) -> usize {
+        panic!("unexpected ripple points for {unit}")
+    }
+    #[cfg(not(test))]
+    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint;
+    #[cfg(test)]
+    fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
+        panic!("unexpected ripple point {index} for {unit}")
+    }
+    fn emit_ripple(&mut self, class: u64, at: &ee_base::math::types::GeTransformation) {
+        #[cfg(not(test))]
+        {
+            use crate::world::effects::{effects, EffectPlace, EffectRequest};
+            if let Some(links) = crate::units::uc_host_fwd::class_links(class) {
+                effects().create(&EffectRequest {
+                    graphic_effect: links.mRippleEffect.raw() as u64,
+                    place: EffectPlace::Transformation(*at),
+                });
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected ripple for {class} at {:?}", at.m);
+    }
     fn unit_velocity(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
@@ -1304,16 +1449,24 @@ pub trait UcHost {
         input
     }
 
-    fn healing_input(&mut self, unit: u64, cargo: u64) -> Option<crate::combat::EeCombatHealIn> {
+    fn healing_points(&mut self, unit: u64) -> i32 {
+        crate::units::rec::with_unit_stats(unit, |stats| stats.mHealingPoints).unwrap_or_default()
+    }
+
+    /// Resolve the slot and both units together. Applying a previous heal can invalidate either unit.
+    fn healing_input(&mut self, unit: u64, index: u32) -> Option<(u64, crate::combat::EeCombatHealIn)> {
         crate::units::rec::with_world_unit(unit, |w, u| {
-            let target = crate::units::rec::unit_in(w, cargo)?;
+            let target = w.units().get((*u.complex.mCargo.get(index as usize)?)?)?;
             let healer_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
             let target_stats = w.upgrade(crate::ids::StatsHandle::opt_u64(target.unit.mStats))?;
-            Some(crate::combat::EeCombatHealIn {
-                hit_points: target.unit.mHitPoints,
-                healing: healer_stats.fields.mHealingPoints,
-                max_hit_points: target_stats.fields.mMaxHitPoints,
-            })
+            Some((
+                target.as_handle(),
+                crate::combat::EeCombatHealIn {
+                    hit_points: target.unit.mHitPoints,
+                    healing: healer_stats.fields.mHealingPoints,
+                    max_hit_points: target_stats.fields.mMaxHitPoints,
+                },
+            ))
         })?
     }
 
@@ -1349,49 +1502,6 @@ pub trait UcHost {
     /// Record a formula while inputs and outputs are borrowed from the caller.
     fn capture_formula(&mut self, record: crate::combat::captured::UnitCapture<'_>) {
         record.commit();
-    }
-
-    /// one statement (`EE_UNITS_UC_*`) of class `class`'s body on unit `unit`
-    #[allow(clippy::too_many_arguments)]
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64;
-
-    /// Typed statement carrying a Rust struct or matrix directly (default forwards to `uc` for test mocks).
-    fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-        match op {
-            // Hosts without arena access supply individual fields instead.
-            UcTypedOp::TickStart { .. } | UcTypedOp::AnimationInput { .. } => 0,
-            UcTypedOp::SetPhysical { class, unit, target, .. } => self.uc(
-                crate::units::uc_create::EE_UNITS_UC_SET_PHYSICAL_LOCATION,
-                class,
-                unit,
-                target,
-                0,
-                0,
-                &mut [0.; 4],
-            ),
-            UcTypedOp::Ripple { class, unit, .. } => {
-                self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
-            }
-            UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
-                crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
-                class,
-                unit,
-                0,
-                index as i64,
-                0,
-                &mut [0.0; 4],
-            ),
-            UcTypedOp::ScaleTags { class, unit, list, .. } => {
-                self.uc(crate::units::uc_anim::EE_UNITS_UC_TAGS_SCALE, class, unit, list, 0, 0, &mut [0.0; 4])
-            }
-            UcTypedOp::ProjectedTag { class, unit, list, index, out, .. } => {
-                let (op, arg) = (crate::units::uc_anim::EE_UNITS_UC_TAG_POINT_AT, index as i64);
-                let mut coords = [out[0], out[1], out[2], 0.0];
-                let result = self.uc(op, class, unit, list, arg, 0, &mut coords);
-                out.copy_from_slice(&coords[..3]);
-                result
-            }
-        }
     }
 }
 
@@ -1432,7 +1542,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let production = if let Some(start) = UnitTick::snapshot(h, unit) {
+    let production = if let Some(start) = h.tick_snapshot(unit) {
         if start.disabled && start.alive {
             return;
         }
@@ -1570,32 +1680,40 @@ pub fn create_death_unit<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 pub(crate) mod game {
     use super::*;
 
-    /// Safe handle-based class host statement for Rust callers.
-    pub(crate) fn uc_host(stmt: i32, objs: [u64; 3], args: [i64; 2], f: &mut [f32; 4]) -> i64 {
-        let [class, unit, a] = objs;
-        let [b, c] = args;
-        crate::units::uc_host_fwd::uc(stmt, class, unit, a, b, c, f).unwrap_or_default()
-    }
-
-    /// The game's host (`uc_host`).
     #[derive(Default)]
     pub(crate) struct Game {
-        pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
+        pub(crate) capture: crate::combat::cg_query::CaptureScope,
+        pub(crate) tags: Vec<crate::geom::graphic::Tag>,
     }
 
     impl UcHost for Game {
+        fn inverse_max_velocity(&mut self, unit: u64) -> f32 {
+            crate::units::uc_rest::inverse_max_velocity(self, unit)
+        }
+        fn ripple_points(&mut self, unit: u64) -> usize {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
+            self.tags = part.points;
+            part.tag_count.map_or(0, |_| self.tags.len())
+        }
+        fn ripple_offset(&mut self, unit: u64, index: usize) -> ee_base::math::types::Ge3DPoint {
+            crate::units::uc_create::UcCreateRust::tag_chain(self, unit, index)
+                .map(|point| point.offset())
+                .unwrap_or_default()
+        }
+        fn tick_snapshot(&mut self, unit: u64) -> Option<UnitTick> {
+            crate::units::rec::with_unit(unit, UnitTick::read)
+        }
+        fn remember_tick(&mut self, unit: u64) -> Option<UnitTick> {
+            crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
+        }
+
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
-        }
-        #[allow(clippy::too_many_arguments)]
-        fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-            if let Some(v) = crate::units::uc_view::uc_view(&mut self.scratch, op, class, unit, a, b, c, f) {
-                return v;
-            }
-            uc_host(op, [class, unit, a], [b, c], f)
-        }
-        fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
-            crate::units::uc_scratch_view::run_typed(&self.scratch, op)
         }
     }
 }

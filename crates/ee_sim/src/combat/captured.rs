@@ -431,21 +431,21 @@ pub fn ee_combat_damage_effect_captured(input: &EeCombatDamageEffectIn) -> i32 {
     output
 }
 
-/// EEUnitClass::Regenerate, with its CBRG record (no C++ caller: uc_scratch_view's).
+/// EEUnitClass::Regenerate, with its CBRG record.
 pub fn ee_combat_regenerate_captured(input: &EeCombatRegenerateIn) -> EeCombatRegenerateOut {
     let output = regenerate(input);
     record(b"CBRG", input, &output);
     output
 }
 
-/// EEUnitClass::HealGarrison's timer, with its CBTM record (no C++ caller: uc_scratch_view's).
+/// EEUnitClass::HealGarrison's timer, with its CBTM record.
 pub fn ee_combat_timer_captured(input: &EeCombatTimerIn) -> EeCombatTimerOut {
     let output = timer(input);
     record(b"CBTM", input, &output);
     output
 }
 
-/// a heal, with its CBHL record (no C++ caller: uc_scratch_view's).
+/// a heal, with its CBHL record.
 pub fn ee_combat_heal_captured(input: &EeCombatHealIn) -> EeCombatHealOut {
     let output = heal(input);
     record(b"CBHL", input, &output);

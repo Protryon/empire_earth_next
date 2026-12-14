@@ -58,9 +58,6 @@ impl UcHost for Citizen {
     fn current_goal(&mut self, unit: u64) -> u64 {
         self.base.current_goal(unit)
     }
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        self.base.uc(op, class, unit, a, b, c, f)
-    }
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         self.base.edit_unit(unit, edit)
     }
@@ -245,9 +242,6 @@ impl UcHost for Priest {
     }
     fn complex_handle(&mut self, unit: u64) -> u64 {
         self.base.complex_handle(unit)
-    }
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        self.base.uc(op, class, unit, a, b, c, f)
     }
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         match edit {

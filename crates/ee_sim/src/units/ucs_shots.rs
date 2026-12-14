@@ -47,7 +47,7 @@ fn position(t: &GeTransformation) -> [f32; 3] {
 }
 
 /// The new shot's start: `BaseUnitCreated`, its contact location
-fn created<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
+fn created<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>) {
     let (class, unit) = (s.class, s.unit);
     base_unit_created(s.h, class, unit);
     let [x, y, z] = s.h.physical_position(unit);
@@ -55,7 +55,7 @@ fn created<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
 }
 
 /// The flight's start: the flight animation, advancing
-fn advance<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
+fn advance<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>) {
     s.h.play_animation(s.unit, ANIMATION_FLIGHT);
     s.h.start_unit_action(s.unit, ACTION_ADVANCE);
     s.h.class_action_changed(s.class, s.unit);
@@ -63,7 +63,7 @@ fn advance<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
 
 /// `ProjectileUnitCreated(unit)`: its start point recorded, full speed, advancing.
 pub(crate) fn projectile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     created(&mut s);
     s.h.edit_unit(unit, UnitEdit::FullSpeed);
     advance(&mut s);
@@ -71,7 +71,7 @@ pub(crate) fn projectile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
 
 /// `MissileUnitCreated(unit)`: its start point recorded, stopped; all but the ICBM advancing.
 pub(crate) fn missile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     created(&mut s);
     s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     if s.h.unit_type(unit) == UNIT_TYPE_CP_ICBM {
@@ -81,7 +81,7 @@ pub(crate) fn missile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit:
 }
 
 /// The launch's end: the flight time reset, the orientation, the start point, the speed, the turned placement
-fn launch<H: ShotHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, yaw: f32, pitch: f32, velocity: f32) {
+fn launch<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>, t: &mut GeTransformation, yaw: f32, pitch: f32, velocity: f32) {
     let unit = s.unit;
     let start = position(t);
     s.h.edit_unit(unit, UnitEdit::FlightTime(0));
@@ -101,7 +101,7 @@ fn forward(t: &GeTransformation) -> (GeVector, f32) {
 /// `ProjectileLaunchProjectile(unit, location)`: the projectile launched at the ballistic pitch for its launcher's
 /// stats; whether there is one.
 pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64, location: [f32; 3]) -> bool {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
     s.h.read_transform(unit, &mut t.m);
     let (result, angle) = s.h.pitch(unit, position(&t), location);
@@ -114,7 +114,7 @@ pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, uni
 /// `BombLaunchProjectile(unit, location)`: the bomb dropped along its carrier's heading, pitched down by the
 /// launcher's tilt (0 to -90 degrees), with the launch speed's horizontal part; true.
 pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
     s.h.read_transform(unit, &mut t.m);
     let speed = s.h.launch_speed(unit);
@@ -160,7 +160,7 @@ pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, un
 /// `BombUpdate(unit)`: an SAS explosive's target blinks red every half second while it attacks; then the
 /// projectile's update.
 pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = S { h, class, unit };
+    let s = UnitContext { h, class, unit };
     if s.h.unit_type(unit) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
         let goal = s.h.current_goal(s.unit);
         if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
@@ -182,7 +182,7 @@ pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
 pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = S { h, class, unit };
+    let s = UnitContext { h, class, unit };
     if s.h.passenger_count(unit) == 0 {
         return;
     }
@@ -198,7 +198,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u
 /// `EEIsOnTargetTiles(unit, target)`: whether the unit stands on one of the target's tiles (every part of a
 /// multi-part target, its whole footprint).
 pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let s = S { h, class: 0, unit: 0 };
+    let s = UnitContext { h, class: 0, unit: 0 };
     let mut part = s.h.complex_handle(target);
     let tile = s.h.tile(unit);
     let mut result = false;
@@ -276,7 +276,7 @@ mod game {
         }
         fn update(&mut self, class: u64, unit: u64) {
             crate::combat::shots::shot_step_of(
-                self.scratch.capture,
+                self.capture,
                 crate::combat::shots::EE_COMBAT_SHOT_PROJECTILE,
                 true,
                 crate::combat::cg_query::EE_COMBAT_SO_PROJECTILE_UPDATE,

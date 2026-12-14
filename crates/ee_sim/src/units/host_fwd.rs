@@ -848,11 +848,11 @@ pub(crate) fn search_attack_factor(unit: u64, a: u64) -> f32 {
 pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> Option<u64> {
     Some(match which {
         8 => {
-            if let Some(regions) = crate::units::rec::MapSource::Active(0).read(|m| m.unit_regions_handle()) {
-                crate::units::uc_anim::game::with_table(regions as u64, |r| {
-                    r.footprint(x, y, c as i32, a, b != 0);
-                });
-            }
+            crate::units::rec::MapSource::Active(0).edit(|map| {
+                if let Some(regions) = map.unit_regions_mut() {
+                    regions.footprint(x, y, c as i32, a, b != 0);
+                }
+            });
             0
         }
         // CanTake is pure and its return value is discarded

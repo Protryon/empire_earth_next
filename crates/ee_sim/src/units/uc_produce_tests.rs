@@ -231,9 +231,6 @@ impl UcHost for Mock {
     fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
         self.classes.get(&class).copied().unwrap_or_default()
     }
-    fn uc(&mut self, op: i32, _: u64, _: u64, _: u64, _: i64, _: i64, _: &mut [f32; 4]) -> i64 {
-        panic!("unexpected operation {op}")
-    }
 }
 
 impl UcRust for Mock {

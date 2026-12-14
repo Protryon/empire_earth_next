@@ -198,7 +198,6 @@ pub mod uc_anim;
 pub mod uc_body;
 pub mod uc_class;
 pub mod uc_create;
-mod uc_fwd_view;
 #[cfg(not(test))]
 pub(crate) mod uc_host_fwd;
 pub mod uc_is;
@@ -207,7 +206,6 @@ pub mod uc_media;
 mod uc_mock;
 pub mod uc_produce;
 pub mod uc_rest;
-pub(crate) mod uc_scratch_view;
 pub(crate) mod uc_view;
 pub mod uca_air;
 pub mod ucb_gate;
