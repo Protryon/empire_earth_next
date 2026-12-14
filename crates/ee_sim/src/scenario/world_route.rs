@@ -1,7 +1,7 @@
 //! Scenario world operations and their owners. Trace numbers are for
 //! replay assertions only. Dispatch does not depend on declaration order.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
     /// A unit's value (`a` the unit id, `b` an `EE_SCENARIO_UV_*`); the unit must exist except for `EXISTS`.
     Unit(i64, i64),
@@ -1388,6 +1388,47 @@ mod tests {
 #[cfg(test)]
 mod trace {
     use super::WorldOp;
+    /// Encoding in the original trace. The live path never packs a float or
+    /// player handle into a generic slot.
+    pub(super) trait TraceValue {
+        fn trace_value(self) -> i64;
+    }
+    impl TraceValue for i64 {
+        fn trace_value(self) -> i64 {
+            self
+        }
+    }
+    impl TraceValue for u64 {
+        fn trace_value(self) -> i64 {
+            self as i64
+        }
+    }
+    impl TraceValue for usize {
+        fn trace_value(self) -> i64 {
+            self as i64
+        }
+    }
+    impl TraceValue for i32 {
+        fn trace_value(self) -> i64 {
+            i64::from(self)
+        }
+    }
+    impl TraceValue for u32 {
+        fn trace_value(self) -> i64 {
+            i64::from(self)
+        }
+    }
+    impl TraceValue for bool {
+        fn trace_value(self) -> i64 {
+            i64::from(self)
+        }
+    }
+    impl TraceValue for f32 {
+        fn trace_value(self) -> i64 {
+            i64::from(self.to_bits())
+        }
+    }
+
     macro_rules! trace_ids {
         ( $( $name:ident $(($($value:ident),+))? = $id:literal, )+ ) => {
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -1403,7 +1444,7 @@ mod trace {
                     match self {
                         $(Self::$name $(($($value),+))? => {
                             let mut args = [0; 6];
-                            let used: &[i64] = &[$($($value),+)?];
+                            let used: &[i64] = &[$($($value.trace_value()),+)?];
                             args[..used.len()].copy_from_slice(used);
                             (Trace::$name, args)
                         },)+
