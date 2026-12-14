@@ -595,18 +595,6 @@ pub(super) fn unit_media(unit: u64, load: bool, background: bool) {
     }
 }
 
-/// Remaining world queries used by the cloak host.
-pub(crate) fn sight(op: i32, _a: u64, _b: u64, c: i64, d: i64, _f: &mut [f32; 3]) -> Option<i64> {
-    Some(match op {
-        crate::units::uu_cloak::EE_UNITS_CK_FREE_CAMERA => free_camera(),
-        crate::units::uu_cloak::EE_UNITS_CK_SPACE_MAP => is_space_map(),
-        // `DestroyEffect` of the handle in c's low 32 bits
-        crate::units::uu_cloak::EE_UNITS_CK_DESTROY_EFFECT => destroy_effect(c as u32),
-        crate::units::uu_cloak::EE_UNITS_CK_CONTINENT => i64::from(cm().region_id(c as i32, d as i32, PATH_NON_SPACE)),
-        _ => return None,
-    })
-}
-
 /// `EEFindLoadedGhost(id)`: the unit made for the ghost, when it is a complex unit (0: none).
 pub(crate) fn find_loaded_ghost(id: u32) -> u64 {
     let u = crate::units::world_save::loaded_ghost(id);

@@ -773,7 +773,7 @@ pub(crate) mod game {
         }
         fn space_dock_yaw(&mut self, unit: u64) -> f32 {
             let [x, y] = tile(unit);
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game::default(), x.wrapping_add(1), y.wrapping_add(1))
+            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game, x.wrapping_add(1), y.wrapping_add(1))
         }
         fn quarter(&mut self, at: [i32; 2]) -> i32 {
             ucn_noted::ee_units_ucn_facing(2, at[0], at[1])

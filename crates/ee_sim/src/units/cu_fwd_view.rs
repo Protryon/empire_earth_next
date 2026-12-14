@@ -15,7 +15,6 @@ use crate::units::host_fwd::graphic_effect;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec::{with_unit, with_units, with_units_mut};
 use crate::units::uc_body::UnitEdit;
-use crate::units::uu_cloak::EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT;
 
 pub(crate) fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
@@ -243,7 +242,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         crate::ids::ActionHandle::from_u64(find_action(unit, action))
     }
     fn land_continent(&mut self, unit: u64) -> u16 {
-        crate::units::uu_cloak::land_continent_of(&mut crate::units::uu_cloak::game::Game::default(), unit)
+        crate::units::uu_cloak::land_continent_of(&mut crate::units::uu_cloak::game::Game, unit)
     }
     fn refund_technology(&mut self, unit: u64, node: u64, fraction: f32) {
         let (player, kind) = owner_and_type(unit);
@@ -371,7 +370,7 @@ impl crate::units::cu_body::UnitServices for crate::units::cu_body::game::Game {
         eu_more::load_media(&mut Simple, unit, foundation);
     }
     fn remove_cloak_effect(&mut self, unit: u64) {
-        crate::units::uu_cloak::game::ee_units_ck_body(EE_UNITS_CK_DO_REMOVE_CLOAK_EFFECT, unit, 0, 0, 0);
+        crate::units::uu_cloak::remove_cloak_effect(&mut crate::units::uu_cloak::game::Game, unit);
     }
     fn random_point_ahead(&mut self, unit: u64, point: &mut [f32; 4]) -> i64 {
         let mut out = [0.0f32; 2];

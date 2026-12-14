@@ -209,10 +209,8 @@ mod game {
             if self.planet == 0 {
                 // The continent search reads the map and nearby tiles. Do not hold the
                 // initial World borrow or a mutable unit reference across that search.
-                self.planet = crate::units::uu_cloak::land_continent_of(
-                    &mut crate::units::uu_cloak::game::Game::default(),
-                    self.complex,
-                );
+                self.planet =
+                    crate::units::uu_cloak::land_continent_of(&mut crate::units::uu_cloak::game::Game, self.complex);
                 apply_unit_edit(self.complex, UnitEdit::Planet(self.planet)).expect("live aircraft");
             }
             self.planet
