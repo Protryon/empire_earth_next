@@ -371,20 +371,6 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::uai_fwd_view::notice_foreign(cu_fwd_view::owner(a), b);
                 0
             }
-            // `EEReplaceUnit(a, a->mPlayer->mPlayerID, class b)`
-            goal_split::EE_UNITS_GOAL_HOST_X_REPLACE_UNIT => {
-                let id = crate::units::host_fwd::with_player(cu_fwd_view::owner(a), |pl| pl.rts.mPlayerID as i64)
-                    .unwrap_or(0);
-                crate::units::uu_body::game::ee_units_ub_body(
-                    crate::units::uu_body::EE_UNITS_UB_DO_REPLACE_UNIT,
-                    a,
-                    b,
-                    id,
-                    0,
-                    0,
-                );
-                0
-            }
             goal_split::EE_UNITS_GOAL_HOST_X_IS_HUMAN => cu_fwd_view::human(cu_fwd_view::owner(a)),
             goal_split::EE_UNITS_GOAL_HOST_X_AREA_RANDOM_POINT => {
                 let at = crate::cp::town_game::ee_cp_area_random_point(p(a));
