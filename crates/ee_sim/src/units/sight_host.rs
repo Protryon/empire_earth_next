@@ -6,7 +6,8 @@
 use crate::app::sight_capture::Sight;
 use crate::units::sight::{sight, EeUnitsSightUnit, SightHost};
 use crate::units::tile_sight_host as ts;
-use crate::world::view::{PlayerView, WorldRead, WorldView};
+use crate::world::view::PlayerView;
+use ts::Game;
 
 /// unit `a`'s `GetTechTreeNode() != NULL ? GetTechTreeNode()->mData->mKind : -1`
 pub const EE_UNITS_SIGHT_U_NODE_KIND: i32 = 4008;
@@ -26,11 +27,6 @@ pub const EE_UNITS_SIGHT_SHOW_OFF: i32 = 24;
 pub const EE_UNITS_SIGHT_SHOW_TILE_OFF: i32 = 25;
 /// `gWorld.mMap->RemoveSight(player a, f[0], f[1], the wonder sight radius, false)` (`EE_UNITS_SIGHT_WONDER` the add)
 pub const EE_UNITS_SIGHT_WONDER_OFF: i32 = 26;
-
-struct Game<'t> {
-    world: Option<WorldView<'t>>,
-    token: &'t WorldRead,
-}
 
 /// `f` over the live player `player`'s view.
 fn with_player<R: Default>(player: u64, f: impl FnOnce(&PlayerView<'_>) -> R) -> R {
@@ -116,7 +112,7 @@ impl SightHost for Game<'_> {
         // `EEAddSightCircle` / `EERemoveSightCircle` (kSightCircleAdd, kSightCircleRemove; units round 14: Rust's
         // entry, was the C++ forwarder)
         let scope = if on { Sight::CircleAdd } else { Sight::CircleRemove };
-        ts::circle(scope, player, [x, y, 0., 0., radius]);
+        ts::circle(self, scope, player, [x, y, 0., 0., radius]);
     }
     fn tile(&mut self, x: i32, y: i32) -> u64 {
         // `gWorld.mMap->GetTile(x, y)`
@@ -124,10 +120,10 @@ impl SightHost for Game<'_> {
     }
     fn tile_sight(&mut self, on: bool, tile: u64, player: u64) {
         // tile's `AddSight(player)` / `RemoveSight(player)` (kSightTileAdd, kSightTileRemove)
-        ts::tile(on, tile, player);
+        ts::tile(self, on, tile, player);
     }
     fn shared_sight(&mut self, on: bool, player: u64, tile: u64, x: i32, y: i32) {
-        ts::player_sight(player, tile, [x, y], true, on);
+        ts::player_change(self, player, tile, [x, y], true, on);
     }
     fn show(&mut self, on: bool, x: i32, y: i32) {
         let (cell, mesh) = if on {
@@ -152,8 +148,5 @@ impl SightHost for Game<'_> {
 
 /// `EEComplexUnit::SightOn(x, y)` (`on` 1) and `SightOff(x, y)` (0) of unit `unit`.
 pub fn ee_units_sight(unit: u64, x: u32, y: u32, on: u8) {
-    crate::units::rec::with_read(|token| {
-        let world = WorldView::global(token);
-        sight(&mut Game { world, token }, unit, x, y, on != 0)
-    })
+    ts::with_game(|game| sight(game, unit, x, y, on != 0));
 }

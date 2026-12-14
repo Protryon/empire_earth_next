@@ -1101,11 +1101,10 @@ pub(in crate::units) fn cu(
             use crate::units::unit_geom::{line_of_sight, with_unit};
             let radius = with_unit(unit, line_of_sight).unwrap_or(0.0);
             let player = crate::units::rec::unit_player_handle(unit);
-            crate::units::tile_sight_host::circle(
-                crate::app::sight_capture::Sight::CircleMove,
-                player,
-                [f[0], f[1], f[2], f[3], radius],
-            );
+            use crate::units::tile_sight_host as ts;
+            ts::with_game(|game| {
+                ts::circle(game, crate::app::sight_capture::Sight::CircleMove, player, [f[0], f[1], f[2], f[3], radius])
+            });
             0
         }
         // the gate class's IsSidePart(this): the last part with one before it, or the one before the last
