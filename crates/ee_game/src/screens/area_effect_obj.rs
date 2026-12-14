@@ -54,11 +54,6 @@ fn template_of<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> EeAreaEffectTemplat
     tfields(t)
 }
 
-/// The effect's location.
-fn location<C: Cpp + ?Sized>(c: &mut C, effect: usize) -> Ge2DPoint {
-    Ge2DPoint { x: c.aes_effect_x(effect), y: c.aes_effect_y(effect) }
-}
-
 pub(crate) fn applied<C: Cpp + ?Sized>(c: &mut C, effect: usize, unit: usize) {
     ae::applied_to(&mut Host { c, effect, target: unit }, &fields(effect));
 }
@@ -97,15 +92,6 @@ pub(crate) fn modify<C: Cpp + ?Sized>(c: &mut C, effect: usize, kind: i32, value
     ae::modify(&mut Host { c, effect, target: 0 }, &e, &t, kind, value)
 }
 
-/// `Recount(arg)` (the argument unread): the record recounted on a copy, then written back.
-pub(crate) fn recount<C: Cpp + ?Sized>(c: &mut C, effect: usize) {
-    let mut e = fields(effect);
-    let t = template_of(c, effect);
-    let at = location(c, effect);
-    ae::recount(&mut Host { c: &mut *c, effect, target: 0 }, &mut e, &t, at);
-    area_records().effects.update(effect, |record| record.fields = e);
-}
-
 /// `Tick(unit, elapsed)`.
 pub(crate) fn tick<C: Cpp + ?Sized>(c: &mut C, effect: usize, unit: usize, elapsed: f32) {
     let e = fields(effect);
@@ -122,44 +108,12 @@ pub(crate) fn show_on<C: Cpp + ?Sized>(c: &mut C, effect: usize, unit: usize) {
     }
 }
 
-/// `IsInRange(point)` 0x27b480: the template's test of the point around the location, at the effect's scale.
-pub(crate) fn in_range<C: Cpp + ?Sized>(c: &mut C, effect: usize, x: f32, y: f32) -> bool {
-    let template = c.ae_template(effect);
-    let at = location(c, effect);
-    let s = scale(c, effect);
-    template_is_within(c, template, Ge2DPoint { x, y }, at, s, 0)
-}
-
 /// `EEAreaEffectTemplate()`: the numbers reset, no graphic effects or media.
 pub(crate) fn template_construct<C: Cpp + ?Sized>(c: &mut C, t: usize) {
     area_records().templates.update(t, |record| record.fields = ae::template_reset());
     c.aet_set_effect(t, 0);
     c.aet_set_effect18(t, 0);
     c.aet_set_media(t, 0);
-}
-
-/// `AffectsPlayer(player, other)` (`reversed`: `AffectsPlayerReversed`).
-pub(crate) fn template_affects<C: Cpp + ?Sized>(c: &mut C, t: usize, player: i32, other: i32, reversed: bool) -> bool {
-    let tf = tfields(t);
-    let mut h = Host { c, effect: 0, target: 0 };
-    if reversed {
-        ae::affects_player_reversed(&mut h, &tf, player, other)
-    } else {
-        ae::affects_player(&mut h, &tf, player, other)
-    }
-}
-
-/// `IsWithin(center, point, scale, unit)`.
-pub(crate) fn template_is_within<C: Cpp + ?Sized>(
-    c: &mut C,
-    t: usize,
-    center: Ge2DPoint,
-    point: Ge2DPoint,
-    scale: f32,
-    unit: usize,
-) -> bool {
-    let tf = tfields(t);
-    ae::is_within(&mut Host { c, effect: 0, target: unit }, &tf, center, point, scale, unit != 0)
 }
 
 /// `Init(data)` 0x27c489: the numbers from the record, the graphic effects (referenced) and the media by index.

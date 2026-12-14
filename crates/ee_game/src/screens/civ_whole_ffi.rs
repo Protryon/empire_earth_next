@@ -111,7 +111,6 @@ pub(crate) fn apply_player_civilization(player: usize) {
 }
 
 use super::area_effect_lists::EffectList;
-use ee_sim::ids::{AreaEffectHandle, AreaOwnerHandle};
 use ee_sim::tech::area_effect::UnitEffectList;
 
 /// Resolve the generated list on each access so callbacks may move units.
@@ -124,28 +123,6 @@ pub fn ee_screens_aem_collect(radius: f32, x: f32, y: f32, player: u32, unit: us
         player as u64,
         unit,
     )
-}
-
-/// Skip the excluded unit's generated effects, when supplied.
-pub fn ee_screens_aem_find(
-    kind: i32,
-    x: f32,
-    y: f32,
-    player: u32,
-    mode: bool,
-    exclude: Option<AreaOwnerHandle>,
-) -> Option<AreaEffectHandle> {
-    let ffi = &mut crate::screens::game_cpp::Ffi;
-    AreaEffectHandle::from_raw(crate::screens::area_effect_manager::find_effect(
-        ffi,
-        crate::screens::ae_direct::aem_manager(),
-        kind as i64,
-        x,
-        y,
-        player as u64,
-        mode,
-        exclude,
-    ))
 }
 
 /// The area effects' running state's I/O over an `FSFile` (was EEAEManager.cpp's `EEAEIoCall`).

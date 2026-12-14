@@ -104,7 +104,8 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             0
         }
         super::place_world::EE_CP_CENTER_EFFECT_RECOUNT => {
-            (crate::host::game().ee_screens_ae_recount)(b_ as usize, 0.0);
+            crate::world::game_hooks::area_records()
+                .recount(crate::ids::AreaEffectHandle::from_raw(b_ as usize).expect("generated effect"));
             0
         }
         super::place_world::EE_CP_CENTER_EFFECT_LEVEL => {
@@ -424,10 +425,14 @@ pub(super) fn query(ctx: &EeCpPlaceCtx, op: i32, a: u64, b_: u64, io: &mut EeCpP
             }
             0
         }
-        EE_CP_CENTER_HAS_AREA_EFFECT => {
-            b((crate::host::game().ee_screens_aem_find)(v0, v1 as f32, v[2] as i32 as f32, v[3] as u32, false, None)
-                .is_some())
-        }
+        EE_CP_CENTER_HAS_AREA_EFFECT => b(crate::world::game_hooks::area_records()
+            .find(
+                crate::tech::area_records::Search::Effect(v0),
+                ee_base::math::types::Ge2DPoint { x: v1 as f32, y: v[2] as i32 as f32 },
+                v[3] as u32,
+                None,
+            )
+            .is_some()),
         EE_CP_CENTER_TEMPLATE_RADIUS => {
             io.f[0] = crate::world::game_hooks::area_records().template_radius(v0 as u32);
             0

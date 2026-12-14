@@ -514,8 +514,11 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 let player = crate::units::rec::player_handle_in(w, u.rts.mPlayer);
                 (u.rts.mTileX, u.rts.mTileY, w.player_by_handle(player).map_or(0, |p| p.raw_id()))
             })?;
-            crate::ids::AreaEffectHandle::opt_raw((crate::host::game().ee_screens_aem_find)(
-                8, tx as f32, ty as f32, pid, false, None,
+            crate::ids::AreaEffectHandle::opt_raw(crate::world::game_hooks::area_records().find(
+                crate::tech::area_records::Search::Effect(crate::tech::area_effect::EE_AREA_EFFECT_CLOAKING),
+                ee_base::math::types::Ge2DPoint { x: tx as f32, y: ty as f32 },
+                pid,
+                None,
             )) as i64
         }
         EE_UNITS_UC_PHYSICS_STEP => {

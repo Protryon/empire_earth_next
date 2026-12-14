@@ -593,7 +593,15 @@ pub fn ghost_host(ghost: u64, request: ee_sim::units::ghost_body::GhostRequest<'
             {
                 let pid = rec::pl_rts_mut(g_fields().mPlayer.raw()).mPlayerID;
                 i64::from(
-                    crate::screens::civ_whole_ffi::ee_screens_aem_find(3, x as f32, y as f32, pid, true, None)
+                    ee_sim::world::game_hooks::area_records()
+                        .find(
+                            ee_sim::tech::area_records::Search::Immunity(
+                                ee_sim::tech::area_effect::EE_AREA_EFFECT_CALAMITY_IMMUNITY,
+                            ),
+                            ee_base::math::types::Ge2DPoint { x: x as f32, y: y as f32 },
+                            pid,
+                            None,
+                        )
                         .is_some(),
                 )
             }

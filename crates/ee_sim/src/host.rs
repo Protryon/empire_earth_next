@@ -11,7 +11,6 @@
 use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
-use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
 use crate::scenario::entry::EeScenarioEntryIo;
 use ee_base::math::types::Ge3DPoint;
 
@@ -56,7 +55,6 @@ pub struct GameHost {
     pub ee_cp_engine_fills_garrison: fn(*mut c_void) -> bool,
     pub ee_gamecpp_wonder_enough: fn(usize) -> bool,
     pub ee_screens_civm_has_power: fn(usize, i32) -> bool,
-    pub ee_screens_ae_recount: fn(usize, f32),
     pub ee_gamecpp_tech_tree_player: fn(usize) -> *mut c_void,
     pub ee_scenariocpp_entry: fn(u32, u64, i64, EeScenarioEntryIo<'_>) -> i64,
     pub ee_scenariocpp_host_read: fn(u32, i32, i32, i32, i32) -> i64,
@@ -142,7 +140,6 @@ pub struct GameHost {
         Option<crate::geom::model_handle::ModelHandle>,
     ) -> crate::geom::collision::CollisionModelId,
     pub ee_rts_minimap_ping: fn(&[f32; 2]),
-    pub ee_screens_aem_find: fn(i32, f32, f32, u32, bool, Option<AreaOwnerHandle>) -> Option<AreaEffectHandle>,
     pub ee_units_snd_get: fn(u32) -> *mut c_void,
     pub ee_units_snd_media: fn(u64, bool) -> i32,
     pub ee_units_snd_play: fn(u64, f32, f32, f32) -> i32,
