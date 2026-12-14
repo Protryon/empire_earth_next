@@ -20,7 +20,7 @@ fn run(
                 return x;
             }
             match op {
-                Trace::TextEffectFields | Trace::AttributeEffectFields => ep,
+                Trace::TextEffectFields | Trace::EffectNew => ep,
                 _ => 1,
             }
         };
@@ -145,10 +145,7 @@ fn chat_calamity_and_pending() {
     let mut copy = EeScenarioEffectFields::default();
     let (_, o) = run(WorldOp::AddPendingPlayer(5), &mut copy, &none);
     assert_eq!(copy.mPlayer, 5);
-    assert_eq!(
-        ops(&o),
-        vec![Trace::EffectNew, Trace::EffectCopy, Trace::AttributeEffectFields, Trace::EffectAdd, Trace::EffectFree]
-    );
+    assert_eq!(ops(&o), vec![Trace::EffectNew, Trace::EffectCopy, Trace::EffectAdd, Trace::EffectFree]);
 }
 
 #[test]

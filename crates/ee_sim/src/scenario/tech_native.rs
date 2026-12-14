@@ -32,10 +32,10 @@ pub fn world(op: WorldOp, effect_tech: &mut dyn FnMut() -> i64) -> Option<i64> {
             return Some(to::walk_node(node(a0 as i64), EeTechNodeOp::IsAvailable, 0, false, 0) as i64)
         }
         WorldOp::Upgrade(a0, a1) => {
-            return Some(crate::units::player_upgrades::at(a0 as u64, a1 as i32 as usize) as i64);
+            return Some(crate::units::player_upgrades::at(a0, a1 as i32 as usize) as i64);
         }
         WorldOp::PlayerId(a0) => {
-            return Some(crate::units::rec::with_player(a0 as u64, |pl| pl.rts().get().mPlayerID as i64).unwrap_or(0));
+            return Some(crate::units::rec::with_player(a0, |pl| pl.rts().get().mPlayerID as i64).unwrap_or(0));
         }
         WorldOp::PlayerObserver(a0) => {
             let p = to::world_player(a0 as u32 as i64) as u64;

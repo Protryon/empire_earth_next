@@ -41,6 +41,15 @@ pub enum LoadKind {
     Transport,
 }
 
+/// A class change as supplied by a scenario, before resolving the upgrade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClassChange {
+    pub attribute: u32,
+    pub percent: bool,
+    pub amount: i32,
+    pub mode: i32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum WorldOp {
     /// A unit's value (`a` the unit id, `b` the requested property); the unit must exist except for `EXISTS`.
@@ -105,9 +114,9 @@ pub enum WorldOp {
     StanceTownPatrol(u32),
     /// Unit a: `mBehavior = EEUnitBehavior::sTable[b]`.
     Behavior(u32, usize),
-    /// `EEChangeUnit(c, d, unit a (none for -1), e, 0, false, f)`: c the attribute, d the percent flag, e the amount,
+    /// Change a unit by optional id, attribute, percentage flag, amount and mode.
     /// f the mode.
-    ChangeUnit(i64, i64, i64, i64, i64),
+    ChangeUnit(Option<u32>, u32, bool, i32, i32),
     /// Player a: `SetGameResult(b ? 1 : 2)`, `RemovePlayerFromGame(b, a)`.
     PlayerResult(i32, bool),
     /// Player a's `mComputerPlayer->SetActive(b)`.
@@ -302,13 +311,12 @@ pub enum WorldOp {
     /// The placement's location = (a, b)'s f32s.
     AreaLocation(f32, f32),
     /// Apply one scenario attribute change. Returns whether the player's upgrade exists.
-    CaModify(i64, i64, u32, bool, i32, i32),
+    CaModify(i32, u32, u32, bool, i32, i32),
     /// `AddV134Effect` of the Unit-Attribute effect for player a's upgrade of type b: attribute c, percent d, amount e,
     /// mode f.
-    CaPending(i64, i64, u32, bool, i32, i32),
-    /// TEST ONLY: the SMCU record (kind 1) for player a (-1 none), type b (-1 no upgrade), attribute c (the percent flag
-    /// in bit 32), amount d, mode e, the seed before f.
-    CaCapture(i64, i64, i64, i64, i64, i64),
+    CaPending(i32, u32, u32, bool, i32, i32),
+    /// SMCU inputs. A missing upgrade is recorded as unit type -1.
+    CaCapture(i32, Option<u32>, ClassChange, u32),
     /// `SMEUnit(a)->GetPlayer()->DetachUnitFromAI(SMEUnit(a)->GetComplexUnit())`.
     Detach(u32),
     /// `inRun->mGroup = new EEActiveGroup(SMEPlayer(a))`.
@@ -685,33 +693,27 @@ pub enum WorldOp {
     Sound(u64),
     SoundLocal(u64),
     CreationSoundPlay(u64),
-    /// `SMEPlayer(a0)`; player a0's `GetUpgrade(a1)`; upgrade a0 as its `EeUnitsUnitClassUpgradeFields*`; its
-    /// `mUnitClass`; class a0 as its `EeUnitsUnitClassFields*`; player a0's `mPlayerID`.
-    Player(i64),
-    Upgrade(i64, i64),
-    UpgradeFields(i64),
-    AttributeClass(i64),
-    ClassFields(i64),
-    PlayerId(i64),
-    /// TEST ONLY: `EESMCaptureUnitChange(1, the 7 longs at a0, NULL, player a1, upgrade a2, (unsigned int)a3)`.
-    Capture(i64, i64, i64, i64, i64, i64),
-    /// `new EESMEffect`, effect a0 as its `EeScenarioEffectFields*`, `gWorld.mScenarioManager->AddV134Effect(*a0)`,
-    /// `delete` a0.
+    /// Resolve player slots and unit types to stable handles.
+    Player(i32),
+    Upgrade(u64, u32),
+    AttributeClass(u64),
+    PlayerId(u64),
+    /// Seven SMCU fields, player and upgrade handles, and the initial seed.
+    Capture([i32; 7], u64, u64, u32),
     EffectNew,
-    AttributeEffectFields(u64),
     EffectAdd(u64),
     EffectFree(u64),
     /// Upgrade a0's `SetRange(float a1)`, `SetMaxVelocity(float a1)`.
-    SetRange(i64, f32),
-    SetVelocity(i64, f32),
+    SetRange(u64, f32),
+    SetVelocity(u64, f32),
     /// Player a0's `mFirstUnit`; unit a0's `mNext`, `mComplexUnit != NULL`, `mUnitClass`, `mComplexUnit->SightOffHere()`,
     /// `SightOnHere()`.
-    AttributeFirstUnit(i64),
-    AttributeNextUnit(i64),
-    AttributeUnitComplex(i64),
-    UnitClass(i64),
-    SightOff(i64),
-    SightOn(i64),
+    AttributeFirstUnit(u64),
+    AttributeNextUnit(u64),
+    AttributeUnitComplex(u64),
+    UnitClass(u64),
+    SightOff(u64),
+    SightOn(u64),
     /// Update a computer player's next attack time to the current game time.
     AiNextAttackNow(i32),
     /// Player a0's tech node a1 (`GetTechTree()->Get(a1)`); node a0's `mData->mMakesUnit`, `mIsResearched`,
@@ -1245,13 +1247,10 @@ pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
         | CreationSoundPlay(..) => R::Create,
         Player(..)
         | Upgrade(..)
-        | UpgradeFields(..)
         | AttributeClass(..)
-        | ClassFields(..)
         | PlayerId(..)
         | Capture(..)
         | EffectNew
-        | AttributeEffectFields(..)
         | EffectAdd(..)
         | EffectFree(..)
         | SetRange(..)
@@ -1528,10 +1527,10 @@ mod trace {
     macro_rules! trace_ids {
         ( $( $name:ident $(($($value:ident),+))? = $id:literal, )+ ) => {
             #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-            pub(crate) enum Trace { AiFields, AiStore, TriggerSet, Cast, UgoalCast, $($name,)+ }
+            pub(crate) enum Trace { AiFields, AiStore, CaCapture, Capture, TriggerSet, Cast, UgoalCast, $($name,)+ }
             impl std::fmt::Display for Trace {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                    let id = match self { Self::AiFields => 764, Self::AiStore => 84, Self::TriggerSet => 54, Self::Cast => 179, Self::UgoalCast => 425, $(Self::$name => $id,)+ };
+                    let id = match self { Self::CaCapture=>198, Self::Capture=>746, Self::AiFields => 764, Self::AiStore => 84, Self::TriggerSet => 54, Self::Cast => 179, Self::UgoalCast => 425, $(Self::$name => $id,)+ };
                     write!(f, "{id}")
                 }
             }
@@ -1554,6 +1553,13 @@ mod trace {
                         Self::UgoalCast(caster, target, index) => {
                             let (id, x, y) = target.trace_args();
                             (Trace::UgoalCast, [caster.into(), id, x, y, index as i64, 0])
+                        Self::CaCapture(slot,ty,change,seed)=>(Trace::CaCapture,[
+                            i64::from(slot),ty.trace_value(), i64::from(change.attribute)|(i64::from(change.percent)<<32),
+                            i64::from(change.amount),i64::from(change.mode),i64::from(seed),
+                        ]),
+                        Self::Capture(args,player,upgrade,seed)=>{
+                            let pair=|lo:i32,hi:i32| i64::from(lo as u32)|(i64::from(hi)<<32);
+                            (Trace::Capture,[pair(args[0],args[1]),pair(args[2],args[3]),pair(args[4],args[5]),player as i64,upgrade as i64,i64::from(seed)])
                         }
                         Self::AiStore(player, write) => (Trace::AiStore, [
                             player.trace_value(), write.kind.trace_value(), write.field.trace_value(),
@@ -1697,7 +1703,6 @@ mod trace {
         AreaLocation(v0,v1) = 184,
         CaModify(v0,v1,v2,v3,v4,v5) = 193,
         CaPending(v0,v1,v2,v3,v4,v5) = 197,
-        CaCapture(v0,v1,v2,v3,v4,v5) = 198,
         Detach(v0) = 400,
         GroupCreate(v0) = 401,
         GroupPend(v0) = 402,
@@ -1958,13 +1963,9 @@ mod trace {
         CreationSoundPlay(v0) = 732,
         Player(v0) = 740,
         Upgrade(v0,v1) = 741,
-        UpgradeFields(v0) = 742,
         AttributeClass(v0) = 743,
-        ClassFields(v0) = 744,
         PlayerId(v0) = 745,
-        Capture(v0,v1,v2,v3,v4,v5) = 746,
         EffectNew = 747,
-        AttributeEffectFields(v0) = 748,
         EffectAdd(v0) = 749,
         EffectFree(v0) = 750,
         SetRange(v0,v1) = 751,
