@@ -45,7 +45,7 @@ pub struct EeGfxObjectLayout {
     /// `sizeof(EeGfxObjectLayout)` as the C++ compiled it
     pub size: u64,
     /// `EEGraphicObject`: its record base (`EeDataGraphicObjectFields`), `mModels[14]`, `mTextures[14]`,
-    /// `mTags`, `mModel`, `mDefaultPoint`, `mTopPoint`, the vectors `mTurretParts` and `mOrbitals`
+    /// `mTags`, `mModel`, `mDefaultPoint`, `mTopPoint`
     pub gobj_fields: u64,
     pub gobj_models: u64,
     pub gobj_textures: u64,
@@ -53,13 +53,6 @@ pub struct EeGfxObjectLayout {
     pub gobj_model: u64,
     pub gobj_default_point: u64,
     pub gobj_top_point: u64,
-    pub gobj_turret_parts: u64,
-    pub gobj_orbitals: u64,
-    /// `EETurretPart::mModel`; `EEOrbital::mModel`, `mSpeed`, `mAngle`
-    pub turret_part_model: u64,
-    pub orbital_model: u64,
-    pub orbital_speed: u64,
-    pub orbital_angle: u64,
     /// `EEComplexUnit`: `mTurretAngles`
     pub complex_turret_angles: u64,
     /// `EEUnitClassUpgrade::mModel` (the stats' graphic)
@@ -102,8 +95,6 @@ pub fn object_layout() -> &'static EeGfxObjectLayout {
     l()
 }
 
-const PTR: usize = std::mem::size_of::<usize>();
-
 /// A member of `T` at `base + off`.
 ///
 /// # Safety
@@ -111,19 +102,6 @@ const PTR: usize = std::mem::size_of::<usize>();
 unsafe fn rd<T: Copy>(base: usize, off: u64) -> T {
     // SAFETY: the caller's contract
     unsafe { std::ptr::read_unaligned(std::ptr::with_exposed_provenance::<T>(base + off as usize)) }
-}
-
-/// A `std::vector<T*>`'s elements (its first two words are its begin and end, as EEWorldLayout.cpp checks).
-///
-/// # Safety
-/// `at` is a live vector of pointers.
-unsafe fn vector(at: usize) -> Vec<usize> {
-    // SAFETY: the caller's contract
-    unsafe {
-        let begin: usize = rd(at, 0);
-        let end: usize = rd(at, PTR as u64);
-        (0..(end - begin) / PTR).map(|i| rd(begin, (i * PTR) as u64)).collect()
-    }
 }
 
 // ---- the models
@@ -231,56 +209,32 @@ impl Gobj {
         // SAFETY: the object's store, live while the object is loaded
         unsafe { store.as_ref() }.and_then(|s| s.find(self.model(part)?, kind))
     }
-    fn turret_parts(self) -> Vec<usize> {
-        // SAFETY: the object's vector of turret parts
-        unsafe { vector(self.0 + l().gobj_turret_parts as usize) }
+    fn with_parts<T>(self, read: impl FnOnce(&ee_sim::geom::graphic_store::GraphicParts) -> T) -> T {
+        let Some(row) = ee_sim::world::game_hooks::shared().graphics.lookup(self.0) else {
+            return read(&Default::default());
+        };
+        let storage = row.storage.lock().unwrap();
+        read(&storage.parts)
     }
-    /// `GetNumParts()`
-    pub fn num_parts(self) -> usize {
-        self.turret_parts().len()
-    }
-    /// `FindTurretPart(model, out)`: 0 and the part's index when one is `model`'s, else 3
-    pub fn find_turret_part(self, model: Option<ModelHandle>) -> (i32, Option<usize>) {
-        for (i, &part) in self.turret_parts().iter().enumerate() {
-            // SAFETY: a live turret part
-            if unsafe { rd::<Option<ModelHandle>>(part, l().turret_part_model) } == model {
-                return (0, Some(i));
-            }
-        }
-        (3, None)
-    }
-    fn orbitals(self) -> Vec<usize> {
-        // SAFETY: the object's vector of orbitals
-        unsafe { vector(self.0 + l().gobj_orbitals as usize) }
-    }
-    /// `GetOrbitalCount()`
-    pub fn orbital_count(self) -> u32 {
-        self.orbitals().len() as u32
-    }
-    /// A copy of `*GetOrbital(i)`
-    pub fn orbital(self, i: usize) -> EeGfxOrbital {
-        // SAFETY: a live orbital of the object
-        unsafe { orbital_at(self.orbitals()[i]) }
-    }
-    /// `mTurretParts[i]->mModel`
-    pub fn turret_model(self, i: usize) -> Option<ModelHandle> {
-        // SAFETY: a live turret part of the object
-        unsafe { rd(self.turret_parts()[i], l().turret_part_model) }
-    }
-}
 
-/// A copy of an `EEOrbital*`'s members.
-///
-/// # Safety
-/// `o` is a live orbital.
-pub unsafe fn orbital_at(o: usize) -> EeGfxOrbital {
-    // SAFETY: the caller's contract
-    unsafe {
-        EeGfxOrbital {
-            model: EeGfxModel::loaded(rd(o, l().orbital_model)),
-            speed: rd(o, l().orbital_speed),
-            angle: rd(o, l().orbital_angle),
-        }
+    pub fn num_parts(self) -> usize {
+        self.with_parts(|p| p.turrets.len())
+    }
+    pub fn find_turret_part(self, model: Option<ModelHandle>) -> (i32, Option<usize>) {
+        let i = self.with_parts(|p| p.turrets.iter().position(|part| part.mModel == model));
+        (if i.is_some() { 0 } else { 3 }, i)
+    }
+    pub fn orbital_count(self) -> u32 {
+        self.with_parts(|p| p.orbitals.len() as u32)
+    }
+    pub fn orbital(self, i: usize) -> EeGfxOrbital {
+        self.with_parts(|p| {
+            let o = &p.orbitals[i];
+            EeGfxOrbital { model: EeGfxModel::loaded(o.mModel), speed: o.mSpeed, angle: o.mAngle }
+        })
+    }
+    pub fn turret_model(self, i: usize) -> Option<ModelHandle> {
+        self.with_parts(|p| p.turrets[i].mModel)
     }
 }
 
