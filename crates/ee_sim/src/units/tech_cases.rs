@@ -329,11 +329,10 @@ pub(crate) fn repair_technology(unit: u64, tech: i32, check_class: bool) -> bool
     true
 }
 
-/// The active group host's statement `op` (EEActiveGroup.cpp `ee_units_ag_host`).
+/// Check the caster's unit type against a calamity node.
 #[cfg(not(test))]
-pub(crate) fn ag(op: i32, a: u64, b: u64) -> Option<i64> {
-    (op == crate::units::ag_host::EE_UNITS_AG_NODE_HAS_TYPE)
-        .then(|| Some(i64::from(contains(nd(a), class_unit_type(unit_class(b)?)?))))?
+pub(crate) fn node_contains_unit_type(node: u64, unit: u64) -> bool {
+    unit_class(unit).and_then(class_unit_type).is_some_and(|kind| contains(nd(node), kind))
 }
 
 pub(crate) fn wall_class(player: u64, tech: i64) -> u64 {

@@ -1,12 +1,10 @@
-//! Forward active group and unit helper operations to the corresponding Rust bodies.
+//! Forward unit helper operations to the corresponding Rust bodies.
 //! Unit ids are resolved before the call. An unresolved unit falls back to the host.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-
-use crate::units::ag_host::{EE_UNITS_AG_ADD_TIME, EE_UNITS_AG_CAN_GET_TO, EE_UNITS_AG_HAS_ACTION};
 use crate::units::uai_fwd_view::{action_changed, class_of, start_action};
 use crate::units::uh_body::*;
 
@@ -17,28 +15,6 @@ fn long(v: i64) -> i64 {
 /// `mComplexUnit`
 fn complex_of(unit: u64) -> u64 {
     crate::units::rec::complex_handle(unit)
-}
-
-/// `class->FindAction(key) != NULL`
-fn has_action(class: u64, key: i64) -> bool {
-    crate::units::goal_fwd_view::find_action(class, key) != 0
-}
-
-/// The answer of the active group bodies' host's statement `op` when its member's body is Rust (None: the C++
-/// host's).
-pub(crate) fn ag_fwd(op: i32, a: u64, c: i64, d: i64) -> Option<i64> {
-    Some(match op {
-        // `theUnit->mGoalQueues[1].AddTime(1)`
-        EE_UNITS_AG_ADD_TIME => {
-            let now = crate::units::goals::game_time_now();
-            crate::units::goals::with_queue(a, 1, |q| q.add_time(1, now))?;
-            0
-        }
-        // SAFETY: the caller's contract (`a` is a live unit)
-        EE_UNITS_AG_CAN_GET_TO => i64::from(crate::astar::cm_unit::ee_astar_cm_can_get_to(a, c as i32, d as i32)),
-        EE_UNITS_AG_HAS_ACTION => i64::from(has_action(a, c)),
-        _ => return None,
-    })
 }
 
 /// The answer of the unit bodies' host's statement `op` when its member's body is Rust (None: the C++ host's).
