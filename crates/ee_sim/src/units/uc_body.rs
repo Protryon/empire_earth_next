@@ -32,8 +32,6 @@ pub const EE_UNITS_UC_HIT_POINTS: i32 = 12;
 pub const EE_UNITS_UC_PRODUCTION_TIME: i32 = 13;
 /// `gInCinematic`
 pub const EE_UNITS_UC_IN_CINEMATIC: i32 = 14;
-/// `gPhysics->mTickTimeMs`
-pub const EE_UNITS_UC_TICK_MS: i32 = 15;
 /// `unit->mPlayer->mInstantBuild`
 pub const EE_UNITS_UC_INSTANT_BUILD: i32 = 16;
 /// `unit->mPlayer->mTechnologies->Get(unit->mCurrentResearch)->mData->mMakesUnit`
@@ -80,8 +78,6 @@ pub const EE_UNITS_UC_UPDATE_DONE: i32 = 45;
 pub const EE_UNITS_UC_HAS_SOUND: i32 = 46;
 /// `UIsNone32(gSoundManager->GetInstanceID(unit->mSound))`
 pub const EE_UNITS_UC_SOUND_NONE: i32 = 47;
-/// `gPhysics->mNumTicksDone`
-pub const EE_UNITS_UC_TICKS_DONE: i32 = 48;
 /// `unit->mUnitID`
 pub const EE_UNITS_UC_UNIT_ID: i32 = 49;
 /// `unit->mPhysicalModel.Intersects(gViewport, gOrthographicView)`
@@ -102,8 +98,6 @@ pub const EE_UNITS_UC_SET_SOUND_PARAMETERS: i32 = 56;
 pub const EE_UNITS_UC_DEATH_SPAWN_CLASS: i32 = 57;
 /// `unit->mContainer`
 pub const EE_UNITS_UC_CONTAINER: i32 = 58;
-/// unit `a`'s location's X, Y, Z into `f[0..3]`
-pub const EE_UNITS_UC_LOCATION: i32 = 59;
 /// `class a->CreateUnit(b, c, unit->mPlayer->GetPlayerID(), false, NULL)->GetComplexUnit()`
 pub const EE_UNITS_UC_CREATE_UNIT: i32 = 62;
 /// `EEUGRust::NewAttackGround(f[0..3], false)`
@@ -670,6 +664,16 @@ pub trait UcHost {
         #[cfg(test)]
         panic!("unexpected sound {sound} {parameters:?}")
     }
+    fn tick_ms(&mut self) -> i32 {
+        crate::units::rec::current_tick().ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        crate::units::rec::current_tick().seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        crate::units::rec::current_tick().number
+    }
+
     fn allocate_unit(&mut self, class: u64, player: u64, placement: crate::units::uc_create::Placement) -> u64 {
         #[cfg(not(test))]
         match placement {
@@ -731,6 +735,9 @@ pub trait UcHost {
         [m[0][3], m[1][3], m[2][3]]
     }
 
+    fn unit_tile(&mut self, unit: u64) -> u64 {
+        crate::units::rec::unit_tile_handle(unit)
+    }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         crate::units::rec::with_unit(unit, |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
@@ -900,6 +907,29 @@ pub trait UcHost {
     fn goal_type(&mut self, goal: u64) -> u8 {
         crate::units::goal_obj::goal_kind_at(goal as usize)
     }
+    fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
+        #[cfg(not(test))]
+        crate::units::eu_body::game::set_hit_points(unit, i64::from(hit_points));
+        #[cfg(test)]
+        panic!("unexpected hit point update on {unit}: {hit_points}");
+    }
+
+    /// Hit point changes can affect the active group, so resolve it after the setter.
+    fn refresh_active_group(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            let owner = crate::units::rec::unit_player_handle(unit);
+            if owner != 0 && Some(owner) == crate::units::cu_view::current_player() {
+                let group = crate::units::player_lists::active_group(owner);
+                if crate::units::group_obj::contains(group.cast(), unit) {
+                    crate::world::game_hooks::shared().ui.reset_panel();
+                }
+            }
+        }
+        #[cfg(test)]
+        panic!("unexpected panel check on {unit}");
+    }
+
     fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
         let mut input = crate::units::rec::with_world_unit(unit, |w, u| {
             let stats = w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?;
@@ -1125,7 +1155,7 @@ pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         }
     };
     if production > 0 && b.s(EE_UNITS_UC_IN_CINEMATIC) == 0 {
-        let mut step = b.s(EE_UNITS_UC_TICK_MS) as i32;
+        let mut step = b.h.tick_ms();
         if step == 0 {
             step = 1;
         }
@@ -1195,7 +1225,7 @@ pub fn refresh_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if b.s(EE_UNITS_UC_HAS_SOUND) == 0 || b.s(EE_UNITS_UC_SOUND_NONE) != 0 {
         return;
     }
-    let tick = b.s(EE_UNITS_UC_TICKS_DONE) as u32;
+    let tick = b.h.ticks_done();
     let id = b.s(EE_UNITS_UC_UNIT_ID) as u32;
     if id % 3 != tick % 3 {
         return;

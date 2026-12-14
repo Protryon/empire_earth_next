@@ -117,7 +117,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let timer = s.h.work_timer(unit);
     let mut step: i32 = 0;
     if timer > 0 {
-        step = s.s(EE_UNITS_UC_TICK_MS) as i32;
+        step = s.h.tick_ms();
         if step == 0 {
             step = 1;
         }
@@ -143,7 +143,7 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if s.h.current_research(unit) == TECH_NONE {
         return;
     }
-    let mut frame = s.s(EE_UNITS_UC_TICK_MS) as i32;
+    let mut frame = s.h.tick_ms();
     if frame == 0 {
         frame = 1;
     }
@@ -201,7 +201,7 @@ fn update_conversion<H: ConversionHost + ?Sized>(
         return;
     }
     let work_timer = s.h.elapsed(unit);
-    let tick_seconds = s.float(EE_UNITS_UC_TICK_SECONDS, 0, 0);
+    let tick_seconds = s.h.tick_seconds();
     let i = s.h.attempt(unit, target, work_timer, tick_seconds);
     let o = crate::combat::captured::ee_combat_conversion_captured(&i);
     let time = o.timer;

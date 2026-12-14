@@ -10,6 +10,10 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub(super) clock: crate::units::rec::Tick,
+    pub health_changes: Vec<(u64, i32)>,
+    pub selected_unit: Option<u64>,
+    pub panel_resets: usize,
     pub shots: crate::units::ucs_shots::fixture::Shots,
     pub regeneration: crate::combat::EeCombatRegenerateIn,
     pub regeneration_reads: Vec<u64>,
@@ -38,6 +42,7 @@ pub struct Mock {
     pub coords: [i32; 2],
     pub coord_reads: Vec<u64>,
     pub tile_queries: Vec<[i32; 2]>,
+    pub current_tile: u64,
     pub tile_answer: u64,
     pub tile_results: std::collections::VecDeque<u64>,
     /// Statement count, unit handle and height for each transformation applied.
@@ -106,6 +111,14 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn with_ms(mut self, ms: i32) -> Self {
+        self.clock.ms = ms;
+        self
+    }
+    pub fn with_seconds(mut self, seconds: f32) -> Self {
+        self.clock.seconds = seconds;
+        self
+    }
     pub fn allocating(mut self, unit: u64) -> Self {
         self.new_unit = unit;
         self
@@ -120,6 +133,10 @@ impl Mock {
     }
     pub fn with_coords(mut self, x: i32, y: i32) -> Self {
         self.coords = [x, y];
+        self
+    }
+    pub fn on_tile(mut self, tile: u64) -> Self {
+        self.current_tile = tile;
         self
     }
     pub fn with_tile(mut self, tile: u64) -> Self {
@@ -268,6 +285,16 @@ impl UcHost for Mock {
     fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
         self.sounds_played.push((sound, parameters));
     }
+    fn tick_ms(&mut self) -> i32 {
+        self.clock.ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.clock.seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        self.clock.number
+    }
+
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move
@@ -299,6 +326,9 @@ impl UcHost for Mock {
     fn physical_position(&mut self, unit: u64) -> [f32; 3] {
         self.physical_reads.push(unit);
         self.physical
+    }
+    fn unit_tile(&mut self, _unit: u64) -> u64 {
+        self.current_tile
     }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);
@@ -408,6 +438,14 @@ impl UcHost for Mock {
     fn goal_type(&mut self, goal: u64) -> u8 {
         self.goal_queries.push(goal);
         self.goal_kind
+    }
+    fn set_unit_hit_points(&mut self, unit: u64, hit_points: i32) {
+        self.health_changes.push((unit, hit_points));
+    }
+    fn refresh_active_group(&mut self, unit: u64) {
+        if self.selected_unit == Some(unit) {
+            self.panel_resets += 1;
+        }
     }
     fn regeneration_input(&mut self, unit: u64) -> crate::combat::EeCombatRegenerateIn {
         self.regeneration_reads.push(unit);

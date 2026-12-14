@@ -166,8 +166,6 @@ pub const EE_UNITS_UC_PLAYER_ID: i32 = 333;
 pub const EE_UNITS_UC_CAN_PRODUCE: i32 = 334;
 /// class `a`'s `CreateUnit(b's low 32 bits, b's high 32 bits, c, false, NULL)`
 pub const EE_UNITS_UC_CREATE_UNIT_FOR: i32 = 335;
-/// unit `a`'s `SetHitPoints(b)`
-pub const EE_UNITS_UC_SET_HIT_POINTS_OF: i32 = 336;
 /// unit `a`'s `MoveTo(b, c, true)`
 pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
 /// complex unit `a`'s `SetAnimation(b, -1, 0)`
@@ -214,8 +212,6 @@ pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
 pub const EE_UNITS_UC_MOVE_PASSENGERS: i32 = 379;
 /// `f[0] = unit->mTurretAngles[b]`
 pub const EE_UNITS_UC_TURRET_ANGLE: i32 = 382;
-/// `unit->mTile`
-pub const EE_UNITS_UC_UNIT_TILE: i32 = 384;
 /// `unit->mUnitClass->mIsWall`
 pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
 /// `unit->mPlayer->mComputerPlayer`
@@ -619,7 +615,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
             {
                 let mut s = S { h: &mut *h, class, unit };
                 let wall = s.abc(EE_UNITS_UC_CREATE_UNIT_FOR, farm_class, tile_pair(x, y), player_id) as u64;
-                s.ab(EE_UNITS_UC_SET_HIT_POINTS_OF, wall, 1);
+                s.h.set_unit_hit_points(wall, 1);
                 s.abc(EE_UNITS_UC_MOVE_TO, wall, x, y);
                 if farm_type == UNIT_TYPE_ROBOTIC_FARM {
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);

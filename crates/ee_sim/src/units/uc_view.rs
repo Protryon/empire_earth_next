@@ -46,11 +46,6 @@ pub(crate) fn physics_generate() -> f32 {
     crate::world::game_hooks::physics_generate()
 }
 
-/// Reads `gPhysics`'s saved block (`EeUnitsPhysicsSaved`), if `gPhysics` is live.
-pub(crate) fn physics_saved(world: &WorldView<'_>) -> Option<crate::units::physics_save::EeUnitsPhysicsSaved> {
-    crate::units::rec::physics_saved(world)
-}
-
 /// `gPhysics->GetRandom(min, max)` (`long`s; ee_game rts/physics.rs `random_range` over the same generator; units
 /// round 20: were EEGroup.cpp's `ee_units_host_random` and the active group host's `RANDOM`).
 pub(crate) fn physics_random_range(min: i32, max: i32) -> i32 {
@@ -228,8 +223,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_INSTANT_BUILD
         | EE_UNITS_UC_UNIT_PLAYER_ID
         | EE_UNITS_UC_COMPUTER_PLAYER
-        | EE_UNITS_UC_IS_CURRENT_PLAYER
-        | EE_UNITS_UC_PLAYER_IS_CURRENT
         | EE_UNITS_UC_PRODUCER_IS_CURRENT
         | EE_UNITS_UC_TILE_NODE
         | EE_UNITS_UC_R_CATEGORY_OF
@@ -242,7 +235,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_NEXT_PART
         | EE_UNITS_UC_CONTAINER
         | EE_UNITS_UC_MUZZLE_FLASH
-        | EE_UNITS_UC_UNIT_TILE
         | EE_UNITS_UC_UNIT_IS_WALL
         | EE_UNITS_UC_CAN_FLY
         | EE_UNITS_UC_IS_PATH_MARKER => {
@@ -254,21 +246,16 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_INSTANT_BUILD
                 | EE_UNITS_UC_UNIT_PLAYER_ID
                 | EE_UNITS_UC_COMPUTER_PLAYER
-                | EE_UNITS_UC_IS_CURRENT_PLAYER
-                | EE_UNITS_UC_PLAYER_IS_CURRENT
                 | EE_UNITS_UC_PRODUCER_IS_CURRENT
                 | EE_UNITS_UC_R_LAUNCHER_CATEGORY
                 | EE_UNITS_UC_CONTAINER
-                | EE_UNITS_UC_UNIT_TILE
                 | EE_UNITS_UC_UNIT_IS_WALL
                 | EE_UNITS_UC_CAN_FLY => unit,
                 EE_UNITS_UC_NEXT_PART if a == 0 => unit,
                 _ => a,
             };
             let current = match op {
-                EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
-                    Some(x.current_player()?)
-                }
+                EE_UNITS_UC_PRODUCER_IS_CURRENT => Some(x.current_player()?),
                 _ => None,
             };
             crate::units::host_fwd::with_world_unit(source, |w, u| {
@@ -292,9 +279,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
                     EE_UNITS_UC_UNIT_PLAYER_ID => i64::from(player()?.id()),
                     EE_UNITS_UC_INSTANT_BUILD => i64::from(player()?.player().fields.mInstantBuild),
-                    EE_UNITS_UC_IS_CURRENT_PLAYER | EE_UNITS_UC_PLAYER_IS_CURRENT | EE_UNITS_UC_PRODUCER_IS_CURRENT => {
-                        i64::from(player().map_or(0, |p| p.handle()) == current?)
-                    }
+                    EE_UNITS_UC_PRODUCER_IS_CURRENT => i64::from(player().map_or(0, |p| p.handle()) == current?),
                     EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
                     EE_UNITS_UC_R_CATEGORY_OF => ulong(class()?.fields.mCategory),
                     EE_UNITS_UC_R_LAUNCHER_CATEGORY => ulong(w.class(u.complex.mLauncherClass?)?.fields.mCategory),
@@ -302,7 +287,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         f[0] = tile()?.height();
                         0
                     }
-                    EE_UNITS_UC_R_RTS_TILE_OF | EE_UNITS_UC_UNIT_TILE => tile().map_or(0, |t| t.as_handle() as i64),
+                    EE_UNITS_UC_R_RTS_TILE_OF => tile().map_or(0, |t| t.as_handle() as i64),
                     EE_UNITS_UC_R_NEXT_PART | EE_UNITS_UC_NEXT_PART => {
                         w.units().handle_of_opt(u.complex.mNextPart) as i64
                     }
@@ -357,22 +342,15 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_DISABLED => i64::from(u()?.complex_fields().mIsDisabled),
         EE_UNITS_UC_HIT_POINTS => u()?.hit_points(),
         EE_UNITS_UC_PRODUCTION_TIME => long(u()?.complex_fields().mProductionTime),
-        EE_UNITS_UC_TICK_MS => world()?.tick_ms(),
         EE_UNITS_UC_COMMAND_KIND | EE_UNITS_UC_COMMAND_TYPE => i64::from(u()?.command_type()),
         // UpdateAnimal's
         EE_UNITS_UC_FRAME => u()?.model_frame() as i64,
         // RefreshSound's
         EE_UNITS_UC_HAS_SOUND => i64::from(u()?.complex_fields().mSound.is_some()),
-        EE_UNITS_UC_TICKS_DONE => ulong(physics_saved(&world()?)?.mNumTicksDone),
         EE_UNITS_UC_UNIT_ID => i64::from(u()?.id()),
         // CreateDeathUnit's
         EE_UNITS_UC_DEATH_SPAWN_CLASS => {
             crate::world::unit_class::class_id_to_handle(cls()?.links().mDeathSpawnClass) as i64
-        }
-        EE_UNITS_UC_LOCATION => {
-            let p = o()?.location();
-            f[..3].copy_from_slice(&p);
-            0
         }
         // the creations', launches' and deaths'
         EE_UNITS_UC_PLAYER_ID => i64::from(x.op()?.id()),
@@ -407,10 +385,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_SOUND_INSTANCE => crate::ids::SoundInstanceHandle::opt_raw(u()?.complex_fields().mSound) as i64,
         EE_UNITS_UC_TURRET_RATE => {
             f[0] = u()?.stats()?.upgrade().fields.mTurretMaxAngularVelocity;
-            0
-        }
-        EE_UNITS_UC_TICK_SECONDS => {
-            f[0] = physics_saved(&world()?)?.mTickSeconds;
             0
         }
         EE_UNITS_UC_TRAIL_TIMER => long(u()?.complex_fields().mTrailEffectTimer),

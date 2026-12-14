@@ -17,6 +17,12 @@ struct Citizen {
 }
 
 impl UcHost for Citizen {
+    fn tick_ms(&mut self) -> i32 {
+        self.base.tick_ms()
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.base.tick_seconds()
+    }
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         self.base.world_position(unit)
     }
@@ -109,10 +115,7 @@ fn a_unit_removed_by_its_research_gets_the_epoch_media() {
 #[test]
 fn the_work_timer_counts_down_and_a_due_gather_is_worked() {
     let mut h = Citizen {
-        base: Mock::default()
-            .answer(EE_UNITS_UC_TICK_MS, 100)
-            .answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE)
-            .with_goal(9),
+        base: Mock::default().with_ms(100).answer(EE_UNITS_UC_COMMAND_KIND, ACTION_GATHER_RESOURCE).with_goal(9),
         timer: 50,
         research: TECH_NONE,
         ..Default::default()
@@ -138,7 +141,7 @@ fn a_due_research_finishes_and_a_bundeswehr_tech_plays_its_effect() {
     update_citizen(&mut h, 1, 2);
     assert_eq!(h.completed, [400]);
     let mut h = Citizen {
-        base: Mock::default().answer(EE_UNITS_UC_PRODUCTION_TIME, 5000).answer(EE_UNITS_UC_TICK_MS, 100),
+        base: Mock::default().answer(EE_UNITS_UC_PRODUCTION_TIME, 5000).with_ms(100),
         research: 400,
         due: Some((400, false)),
         ..Default::default()
@@ -178,6 +181,12 @@ enum Event {
 }
 use Event::*;
 impl UcHost for Priest {
+    fn tick_ms(&mut self) -> i32 {
+        self.base.tick_ms()
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.base.tick_seconds()
+    }
     fn world_position(&mut self, unit: u64) -> [f32; 3] {
         self.base.world_position(unit)
     }
@@ -328,12 +337,7 @@ fn a_priest_warns_the_owner_then_waits_out_the_minimum_time() {
 }
 #[test]
 fn a_conversion_not_due_advances_the_work_timer() {
-    let mut h = Priest {
-        enemy: true,
-        late: true,
-        base: Mock::default().float(EE_UNITS_UC_TICK_SECONDS, [0.125, 0., 0., 0.]),
-        ..Default::default()
-    };
+    let mut h = Priest { enemy: true, late: true, base: Mock::default().with_seconds(0.125), ..Default::default() };
     update_conversion(&mut h, 1, 2, convert);
     assert!(h.base.edited(2, UnitEdit::WorkTimer(185)));
     assert_eq!(h.events, [Timer]);
