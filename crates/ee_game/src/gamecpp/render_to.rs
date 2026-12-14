@@ -256,7 +256,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         let saved_orthographic = ortho_rectangle();
         let mut source = GeRectangle::default();
         let (window_width, window_height): (u32, u32);
-        if !crate::gamecpp::globals::get!(gFreeCamera) {
+        if !crate::sim_world::shared().camera.free() {
             window_width = (super::records::settings().mGameWindowWidth as i64) as u32;
             window_height = (super::records::settings().mGameWindowHeight as i64) as u32;
         } else {
@@ -363,7 +363,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         loop {
             loop {
                 super::globals::set!(gB529066, false);
-                super::globals::set!(gCameraFollowing, false);
+                crate::sim_world::shared().camera.set_following(false);
                 super::globals::set!(gB529068, false);
                 render_frame(g);
                 if destination.bottom > description.mHeight as f32 {
@@ -434,7 +434,7 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         camera_changed();
     }
     super::globals::set!(gB529066, false);
-    super::globals::set!(gCameraFollowing, false);
+    crate::sim_world::shared().camera.set_following(false);
     super::globals::set!(gB529068, false);
     super::globals::set!(gB529065, saved_b529065);
     super::world_read_lock(false);

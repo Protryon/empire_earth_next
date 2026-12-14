@@ -24,7 +24,6 @@
 
 pub mod ambient;
 pub mod camera;
-pub mod camera_ffi;
 pub mod cheat_capture;
 pub mod game_options;
 pub mod map_capture;

@@ -65,7 +65,7 @@ pub fn cu_host(op: i32, unit: u64, a: u64, b: i64, c: i64, io_f: Option<&mut [f3
         | EE_UNITS_CU_RESIZE_GOAL_QUEUES => {
             #[cfg(not(test))]
             {
-                super::unit_objs::complex_pool_op(op, unit, b, c)
+                super::unit_objs::complex_pool_op(op, unit, b)
             }
             #[cfg(test)]
             0

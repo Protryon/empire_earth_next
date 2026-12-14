@@ -92,11 +92,6 @@ pub(crate) fn unit_stats_fields(unit: u64) -> crate::world::stats_fields::EeUnit
     })
 }
 
-/// `&gWorld` address via `WorldView::global`.
-fn world_address() -> u64 {
-    with_world_read(|t| crate::world::WorldView::global(t).map_or(0, |w| w.handle()))
-}
-
 /// `player->mTechnologies->mCurrentEpoch`.
 pub(crate) fn player_epoch(player: u64) -> i32 {
     with_world_read(|t| player_view(t, player).and_then(|p| p.tech_tree()).map_or(0, |tt| tt.current_epoch() as i32))
@@ -186,7 +181,7 @@ fn pm<T>(h: u64) -> *mut T {
 
 /// The game's free camera switch.
 pub(crate) fn free_camera() -> i64 {
-    i64::from((crate::host::game().g_free_camera)())
+    i64::from(crate::world::game_hooks::shared().camera.free())
 }
 /// `EERustGoalCast(goal, kind)`: the goal when it is of the kind, else 0
 fn goal_cast(goal: u64, kind: crate::unit_ids::EEUnitGoalKind) -> u64 {
@@ -472,8 +467,40 @@ pub(crate) fn has_power(unit: u64, id: i32) -> i64 {
 }
 
 /// `gUnitSetManager.GetSet(GetPowerRecord(kCivPowerCamouflage)->mUnitSet)`
-fn camouflage_set() -> i64 {
-    crate::units::uu_cases::power_set(POWER_CAMOUFLAGE)
+fn camouflage_set(missing: usize) -> i64 {
+    crate::units::uu_cases::power_set(POWER_CAMOUFLAGE, missing)
+}
+
+/// Camouflage can outlast a cloak aura. Visibility is sampled before
+/// restoring the class default, but the tile is resolved after the chain.
+fn restore_cloak(unit: u64) {
+    use crate::units::unit_geom::with_unit;
+    if has_power(unit, POWER_CAMOUFLAGE) != 0 {
+        let set = camouflage_set(usize::MAX) as u64;
+        if set != 0 {
+            let (ty, active) = with_unit(unit, |u| {
+                let cx = u.complex_fields();
+                let active = crate::tech::area_effect::camouflage_active(
+                    u.command_type() == 5000,
+                    cx.mCamouflageTimer,
+                    cx.mU32C > 0,
+                );
+                (u.class().map_or(0, |c| c.unit_type() as u32), active)
+            })
+            .unwrap_or_default();
+            if active && crate::app::unit_sets::contains_handle(set, ty) {
+                return;
+            }
+        }
+    }
+    let current = crate::units::cu_view::current_player().unwrap_or(0);
+    let visible = crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current) != 0;
+    let cloakable = with_unit(unit, |u| u.class().is_some_and(|c| c.unit_class().fields.mIsCloakable)).unwrap_or(false);
+    crate::units::player_rest::game::ee_units_cloak_chain(unit, 0, cloakable);
+    if visible {
+        let (x, y) = with_unit(unit, |u| u.tile_xy()).unwrap_or_default();
+        (crate::host::game().ee_gamecpp_minimap_move_unit)(unit, -10000, -10000, x as i32, y as i32);
+    }
 }
 
 /// the world table's row: `GetLongValue`, `GetLongValue2` (`unsigned long`s), `GetFloatValue`, `GetFloatValue2`
@@ -745,7 +772,10 @@ pub(in crate::units) fn cu(
             i64::from(crate::world::game_hooks::area_records().radius(area_item(b as usize).raw()).to_bits())
         }
         EE_UNITS_CU_AFFECTING_REMOVED_FROM => {
-            (crate::host::game().ee_screens_ae_removed_from)(affecting_item(b as usize).raw(), unit as usize);
+            let e = crate::world::game_hooks::area_records().fields(affecting_item(b as usize).raw());
+            if crate::tech::area_effect::restores_cloak(&e) {
+                restore_cloak(unit);
+            }
             0
         }
         EE_UNITS_CU_AFFECTING_CHECKSUM => {
@@ -755,7 +785,9 @@ pub(in crate::units) fn cu(
             crate::world::game_hooks::area_records().checksum(area_item(b as usize)) as i64
         }
         EE_UNITS_CU_EFFECT_DEREFERENCE => {
-            (crate::host::game().ee_screens_ae_dereference)(crate::ids::AreaEffectHandle::from_raw(a as usize));
+            if let Some(effect) = crate::ids::AreaEffectHandle::from_raw(a as usize) {
+                crate::world::game_hooks::area_records().release(effect);
+            }
             0
         }
         // the effects
@@ -789,7 +821,7 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_HAS_INSURANCE => has_power(unit, POWER_INSURANCE),
         EE_UNITS_CU_HAS_CAMOUFLAGE | EE_UNITS_CU_HAS_CAMOUFLAGE_POWER => has_power(unit, POWER_CAMOUFLAGE),
         EE_UNITS_CU_HAS_PARATROOPERS => has_power(unit, POWER_PARATROOPERS),
-        EE_UNITS_CU_CAMOUFLAGE_SET | EE_UNITS_CU_CAMOUFLAGE_POWER_SET => camouflage_set(),
+        EE_UNITS_CU_CAMOUFLAGE_SET | EE_UNITS_CU_CAMOUFLAGE_POWER_SET => camouflage_set(0),
         // the world table
         EE_UNITS_CU_CAMOUFLAGE_TIMING2 => world_long2(W::kWorldCamouflageTiming as u32),
         EE_UNITS_CU_CAMOUFLAGE_TIMING => world_long(W::kWorldCamouflageTiming as u32),
@@ -1068,10 +1100,11 @@ pub(in crate::units) fn cu(
         EE_UNITS_CU_MOVE_SIGHT_CIRCLE => {
             use crate::units::unit_geom::{line_of_sight, with_unit};
             let radius = with_unit(unit, line_of_sight).unwrap_or(0.0);
-            let (world, player) = (world_address(), crate::units::rec::unit_player_handle(unit));
-            crate::units::tile_sight_host::ee_units_tile_sight_circle(
-                world, 14, 4, f[0], f[1], f[2], f[3], radius, player,
-            );
+            let player = crate::units::rec::unit_player_handle(unit);
+            use crate::units::tile_sight_host as ts;
+            ts::with_game(|game| {
+                ts::circle(game, crate::app::sight_capture::Sight::CircleMove, player, [f[0], f[1], f[2], f[3], radius])
+            });
             0
         }
         // the gate class's IsSidePart(this): the last part with one before it, or the one before the last
@@ -1110,9 +1143,10 @@ pub(in crate::units) fn cu(
             crate::units::rec::with_units_mut(|units| units.set_gathering(unit, op == EE_UNITS_CU_ADD_RESOURCE_USER));
             0
         }
-        EE_UNITS_CU_CREATE_AREA_EFFECT => {
-            (crate::host::game().ee_screens_aem_create)(b as i32 as u32 as u64, unit as usize) as i64
-        }
+        EE_UNITS_CU_CREATE_AREA_EFFECT => crate::ids::AreaEffectHandle::opt_raw(
+            crate::world::game_hooks::area_records()
+                .create(b as u32, crate::ids::AreaOwnerHandle::from_raw(unit as usize)),
+        ) as i64,
         EE_UNITS_CU_UNLOAD_BUTTONS | EE_UNITS_CU_LOAD_BUTTONS | EE_UNITS_CU_PART_LOAD_BUTTONS => {
             let target = if op == EE_UNITS_CU_PART_LOAD_BUTTONS { a } else { unit };
             let media = if op == EE_UNITS_CU_UNLOAD_BUTTONS {
@@ -1361,12 +1395,14 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
             );
             i64::from(d != 0)
         }
-        EE_UNITS_EU_CLEAR_CAMERA_UNIT => {
-            (crate::host::game().ee_screenscpp_camera_clear_unit_a)();
-            0
-        }
-        EE_UNITS_EU_CLEAR_CAMERA_UNIT_B => {
-            (crate::host::game().ee_screenscpp_camera_clear_unit_b)();
+        EE_UNITS_EU_CLEAR_CAMERA_UNIT | EE_UNITS_EU_CLEAR_CAMERA_UNIT_B => {
+            let slot = u32::from(op == EE_UNITS_EU_CLEAR_CAMERA_UNIT_B);
+            crate::world::game_hooks::shared().camera.release(slot, |id| {
+                let held = crate::units::ffi::ee_units_resolve(id);
+                if !held.is_null() {
+                    crate::units::cu_fwd_view::unit_dereference(held as u64);
+                }
+            });
             0
         }
         EE_UNITS_EU_MINIMAP_MOVE => {
@@ -1471,7 +1507,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         EE_UNITS_EU_CONTINENT_ID => i64::from(cm().continent_id_at(b as i32, c as i32)),
         // the camera's unit b (ee_game app camera_ffi.rs) resolved is this unit
         EE_UNITS_EU_CAMERA_UNIT_IS_THIS => {
-            let id = (crate::host::game().ee_app_camera_unit)(b as u32);
+            let id = crate::world::game_hooks::shared().camera.unit(b as u32);
             i64::from(crate::units::ffi::ee_units_resolve(id) as u64 == unit)
         }
         EE_UNITS_EUM_UNLOAD_MEDIA | EE_UNITS_EUM_SET_CLASS_MEDIA => {

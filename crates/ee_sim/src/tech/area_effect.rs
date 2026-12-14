@@ -319,8 +319,6 @@ pub enum EeAreaEffectOp {
     TargetSetHitPoints = 11,
     /// The target's `SetCloakableChain(true)` (the cloaking's `AppliedTo`).
     TargetCloak = 12,
-    /// The cloaking's `RemovedFrom` on the target (the camouflage power's test, the uncloak, the mini map).
-    TargetUncloak = 13,
     /// ok when the effect has an owner unit: x its area-effect scale.
     OwnerScale = 14,
     /// The owner's hit points: value.
@@ -713,10 +711,13 @@ pub fn applied_to<H: AreaEffectHost>(h: &mut H, e: &EeAreaEffectFields) {
 }
 
 /// `RemovedFrom` (slot +0x38): the cloaking gives the target back its own cloakability.
-pub fn removed_from<H: AreaEffectHost>(h: &mut H, e: &EeAreaEffectFields) {
-    if e.mKind == EE_AREA_EFFECT_CLOAKING {
-        ask(h, EeAreaEffectOp::TargetUncloak);
-    }
+pub(crate) fn restores_cloak(e: &EeAreaEffectFields) -> bool {
+    e.mKind == EE_AREA_EFFECT_CLOAKING
+}
+
+/// An idle unit's camouflage timer uses the high bit as a flag.
+pub(crate) fn camouflage_active(idle: bool, timer: u32, hidden: bool) -> bool {
+    hidden || idle && timer & 0x7fff_ffff == 0
 }
 
 /// `MarkDirty` (slot +0x3c): the morale from buildings recounts at its next `Recount`.

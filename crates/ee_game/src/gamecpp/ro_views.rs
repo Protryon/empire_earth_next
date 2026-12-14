@@ -66,7 +66,7 @@ pub fn ee_gamecpp_gu_frame_starting() {
 /// it is shown, so the world draws behind them (not with the free camera or in UI state 0x11).
 pub fn ee_gamecpp_gu_scene_starting() {
     let zero = view_rectangle(frame_viewport());
-    if crate::gamecpp::globals::get!(gFreeCamera)
+    if crate::sim_world::shared().camera.free()
         || super::records::with_main_form(|m| i64::from(m.mUIState)).unwrap_or(0) == GU_STATE_NO_PANELS
     {
         return;
@@ -263,8 +263,8 @@ pub fn ee_gamecpp_te_frame_starting(ro: *mut c_void) {
     let (runs, mesh) = {
         super::render_object::set_terrain_atmosphere(out.fog, out.cloud_offset);
         super::render_object::ee_gamecpp_ro_fn10e8d1(ro);
-        let all_seen =
-            super::records::ref_of(crate::gamecpp::records::pl_rts(current)).mSeesAll || globals::get!(gFreeCamera);
+        let all_seen = super::records::ref_of(crate::gamecpp::records::pl_rts(current)).mSeesAll
+            || crate::sim_world::shared().camera.free();
         let mesh = world_render_terrain_mut();
         mesh.update_fog_of_war(world_terrain(), all_seen);
         let runs = crate::rts::map::map(super::map::world_map())
@@ -773,7 +773,7 @@ pub fn rc_fill(picked_unit: P, yaw: f32, fighting: f32, frame: u32, ambient: boo
     f.sway = sway;
     f.yaw = yaw;
     f.world_transformation = super::records::g_rts().mTransformation;
-    f.flags = (if crate::gamecpp::globals::get!(gFreeCamera) { 1 } else { 0 })
+    f.flags = (if crate::sim_world::shared().camera.free() { 1 } else { 0 })
         | (if super::orthographic() { 2 } else { 0 })
         | (if ambient { 4 } else { 0 });
     f.picked = if picked_unit != 0 { super::unit_id(picked_unit) as i32 } else { -1 };

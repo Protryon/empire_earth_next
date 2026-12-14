@@ -66,23 +66,6 @@ pub(crate) fn host<C: Cpp + ?Sized>(
         EeAreaEffectOp::InCinematic => r.ok = c.aeh_in_cinematic(),
         EeAreaEffectOp::TargetSetHitPoints => c.aeh_set_hit_points(t, call.a),
         EeAreaEffectOp::TargetCloak => c.aeh_cloak(t),
-        // the cloaking's RemovedFrom 0x27ab53: a Camouflage civ power keeps an idle or hidden unit cloaked; a visible
-        // cloaked enemy leaves the mini map
-        EeAreaEffectOp::TargetUncloak => {
-            if c.aeh_has_camouflage(t)
-                && c.aeh_camouflage_set_exists()
-                && c.aeh_camouflage_set_contains(t)
-                && (c.aeh_idle(t) && c.aeh_camouflage_timer(t) & 0x7fff_ffff == 0 || c.aeh_u32c(t) > 0)
-            {
-                return;
-            }
-            let player = c.aeh_current_player();
-            let visible = ee_sim::units::uu_ffi::ee_units_uu_cloaked_enemy(t as u64, player as u64) != 0;
-            c.aeh_set_cloakable_own(t);
-            if visible {
-                c.aeh_minimap_hide(t);
-            }
-        }
         EeAreaEffectOp::OwnerScale => {
             let owner = owner(c, effect);
             r.ok = owner != 0;
@@ -174,16 +157,5 @@ mod tests {
         assert!(fake.calls().ends_with(
             "aeh_rect_top(2)\naeh_rect_left(1)\naeh_rect_right(3)\naeh_rect_bottom(4)\naeh_count_in_range(8, 5, 6, 9.0)"
         ));
-    }
-
-    #[test]
-    fn a_camouflaged_idle_unit_stays_cloaked() {
-        let mut fake = Fake::default();
-        fake.answer("aeh_has_camouflage", &[1]).answer("aeh_camouflage_set_exists", &[1]);
-        fake.answer("aeh_camouflage_set_contains", &[1])
-            .answer("aeh_idle", &[1])
-            .answer("aeh_camouflage_timer", &[0x8000_0000]);
-        run(&mut fake, 0, EeAreaEffectCall::new(EeAreaEffectOp::TargetUncloak));
-        assert!(fake.calls().ends_with("aeh_camouflage_timer(20)"));
     }
 }

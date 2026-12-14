@@ -32,10 +32,10 @@ pub(crate) fn sh_has_user_interface() -> bool {
     have!(gUserInterface)
 }
 pub(crate) fn mm_free_camera() -> bool {
-    get!(gFreeCamera)
+    crate::sim_world::shared().camera.free()
 }
 pub(crate) fn ug_free_camera() -> bool {
-    get!(gFreeCamera)
+    crate::sim_world::shared().camera.free()
 }
 pub(crate) fn ug_sight_on() {
     let _guard = crate::gamecpp::WorldReadGuard::acquire();

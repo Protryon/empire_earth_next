@@ -16,7 +16,7 @@ enum Field {
     SightEnabled,
     SightReady,
     WorldUnit(u32, Option<u32>),
-    PowerSet(i32),
+    PowerSet(i32, usize),
     SamePlayer(u64),
     EnemyOf(u64),
     Player,
@@ -119,8 +119,8 @@ pub(super) fn class_technology(class: u64) -> i32 {
 }
 
 /// Resolve the civilization power and its linked unit set before releasing the world.
-pub(super) fn power_set(power: i32) -> i64 {
-    read_field(Field::PowerSet(power), 0)
+pub(super) fn power_set(power: i32, missing: usize) -> i64 {
+    read_field(Field::PowerSet(power, missing), 0)
 }
 
 /// Resolve the RTS id via its owning player's hash bucket. During reload the
@@ -176,8 +176,8 @@ impl Field {
                 }
                 handle as i64
             }
-            PowerSet(power) => {
-                let index = w.civ_tables.power(power).map_or(0, |r| r.mUnitSet as u32 as usize);
+            PowerSet(power, missing) => {
+                let index = w.civ_tables.power(power).map_or(missing, |r| r.mUnitSet as u32 as usize);
                 crate::app::unit_sets::set_handle_in(w, index) as i64
             }
             EnemyOf(other) => {

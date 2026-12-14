@@ -1,7 +1,7 @@
 //! The game's plain global pointers and scalars, stored by Rust (were EEGlobals.cpp's definitions; the C++ headers
 //! keep declaring them `extern`, so every C++ user reads the same symbol as before): the subsystem, manager
 //! pointers, the TEST ONLY hooks, the campaigns' network checksums, the install checksum, the
-//! space units' heights, the collision period and its unit (were EEPhysicsModel.cpp's), gFreeCamera, gEmptyString, gLocalPlayerOut (was EEMessage.cpp's), the default player colours (EEServer.cpp's) and the render flags, the grid phase and the letterbox zoom (were EERenderObject.cpp's),
+//! space units' heights, the collision period and its unit (were EEPhysicsModel.cpp's), gEmptyString, gLocalPlayerOut (was EEMessage.cpp's), the default player colours (EEServer.cpp's) and the render flags, the grid phase and the letterbox zoom (were EERenderObject.cpp's),
 //! and the game's UI table (gEEGameUI: ee/EEGameUI.h; its members are function
 //! pointers, so the storage is the C++ struct's on every platform; the UI's units fill it at static initialization). Each is exported under the C++ symbol: MSVC's
 //! mangled name on Windows (from the link map), the plain name elsewhere (Itanium does not mangle a global's name).
@@ -202,7 +202,6 @@ ee_globals! {
     val gSpaceTurretHeight: f32 = 0.7 => "?gSpaceTurretHeight@@3MA";
     val gSpaceStationHeight: f32 = 1.5 => "?gSpaceStationHeight@@3MA";
     val gCollisionDetectionUnit: u32 = 2000 => "?gCollisionDetectionUnit@@3KA";
-    val gFreeCamera: bool = false => "?gFreeCamera@@3_NA";
     // port: the farthest zoom (1.0 in the original; the camera's distance grows linearly past it, its pitch stays at
     // the farthest), from config.yaml's camera: maximum_zoom_out (EEPreferences; was EECameraControl.cpp's)
     val gCameraMaxZoom: f32 = 2.0 => "?gCameraMaxZoom@@3MA";
@@ -213,7 +212,6 @@ ee_globals! {
     val gB529065: bool = false => "?gB529065@@3_NA";
     val gB529066: bool = false => "?gB529066@@3_NA";
     val gB529068: bool = false => "?gB529068@@3_NA";
-    val gCameraFollowing: bool = false => "?gCameraFollowing@@3_NA";
     // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
     val gB4C3220: bool = true => "?gB4C3220@@3_NA";
     // the herds' unread value (EEHerd.cpp's)
@@ -284,7 +282,7 @@ mod tests {
     #[test]
     fn the_macros_read_and_write_the_storage() {
         assert!(!have!(TEST_POINTER));
-        assert!(!get!(gFreeCamera));
+        assert!(!crate::sim_world::shared().camera.free());
         set!(TEST_POINTER, 8 as *mut c_void);
         assert!(have!(TEST_POINTER));
         set!(TEST_POINTER, core::ptr::null_mut());
@@ -299,19 +297,19 @@ mod tests {
         assert_eq!(get!(gBinaryChecksum), 0);
         assert_eq!(get!(gSpaceTurretHeight), 0.7f32);
         assert_eq!(get!(gSpaceStationHeight), 1.5f32);
-        assert!(!get!(gFreeCamera));
+        assert!(!crate::sim_world::shared().camera.free());
         assert_eq!(get!(gEmptyString), [0; 4]);
         assert_eq!(get!(gF4BE374), 1.0f32);
         let colors = get!(gDefaultPlayerColors);
         assert_eq!(colors[..6], [0, 1, 4, 9, 2, 15]);
-        assert!(!get!(gCameraFollowing) && !get!(gLocalPlayerOut));
+        assert!(!crate::sim_world::shared().camera.following() && !get!(gLocalPlayerOut));
         assert!(get!(gB4C3220));
         assert!(get!(gPhysics).is_null());
     }
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 49);
+        assert_eq!(NAMES.len(), 47);
         assert!(!NAMES.iter().any(|(name, _)| *name == "gCivilizationDataPath"));
         assert!(NAMES.iter().all(|(name, _)| *name != "gEEMessageExecutedTestHook"));
         assert!(!NAMES.iter().any(|(name, _)| *name == "gMusicManager"));

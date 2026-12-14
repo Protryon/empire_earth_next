@@ -722,7 +722,7 @@ fn saved_group_select(m: P) {
                 super::camera_io::set_changed();
                 super::camera_io::set_location(&location, false, true);
                 super::minimap::ee_gamecpp_minimap_refresh();
-                crate::gamecpp::globals::set!(gCameraFollowing, false);
+                crate::sim_world::shared().camera.set_following(false);
             }
             if crate::gamecpp::records::world(world()).mExecutingLocalSelection {
                 let stats = ee_sim::ids::StatsHandle::opt_u64(uf(unit).mStats);
@@ -1479,7 +1479,7 @@ pub fn msg_can_place(pl: P, unit_type: i64, x: i64, y: i64, tx: i64, ty: i64) ->
     let location = Ge3DPoint::new(x as f32, y as f32, 0.0);
     if crate::gamecpp::gameops_direct::map_tile(0, &[tx, ty], &[]) as usize != 0 {
         // EECanPlace(player, type, location, x, y, false, 0)
-        let free_camera = super::globals::get!(gFreeCamera);
+        let free_camera = crate::sim_world::shared().camera.free();
         ee_sim::units::uu_adapt::ee_units_uu_can_place_at(
             free_camera,
             pl as u64,
