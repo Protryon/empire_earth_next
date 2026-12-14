@@ -217,21 +217,6 @@ pub const EE_UNITS_UCA_HOME_TILE_X: i32 = 2107;
 /// `unit->mHomeBase->GetTileY()`
 pub const EE_UNITS_UCA_HOME_TILE_Y: i32 = 2108;
 
-// ---- the bodies (`ee_units_uca_call`'s `what`)
-pub const EE_UNITS_UCA_DO_FLY_TO_GOAL: i32 = 1;
-pub const EE_UNITS_UCA_DO_GROUND_HEIGHT: i32 = 2;
-pub const EE_UNITS_UCA_DO_LANDABLE_OP: i32 = 3;
-pub const EE_UNITS_UCA_DO_LANDABLE_CREATED: i32 = 4;
-pub const EE_UNITS_UCA_DO_BOMB_ON_TARGET: i32 = 5;
-pub const EE_UNITS_UCA_DO_CARRIER_AIRCRAFT: i32 = 6;
-pub const EE_UNITS_UCA_DO_AIR_ANIMAL_RETURN: i32 = 8;
-pub const EE_UNITS_UCA_DO_AIR_ANIMAL_PATH: i32 = 9;
-pub const EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL: i32 = 10;
-pub const EE_UNITS_UCA_DO_AIR_ANIMAL_CREATED: i32 = 11;
-pub const EE_UNITS_UCA_DO_SPACESHIP_HOLDING: i32 = 12;
-pub const EE_UNITS_UCA_DO_HELICOPTER_PATH: i32 = 13;
-pub const EE_UNITS_UCA_DO_OPACITY_CHAIN: i32 = 14;
-
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_ATTACK_GROUND: i64 = 3;
 const GOAL_UNLOAD_TRANSPORT: i64 = 8;
@@ -833,27 +818,6 @@ pub fn opacity_chain<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: f32) {
     }
 }
 
-/// Runs body `what` of `class` on `unit` (`b` its argument, `p` its floats); the answer, or 0. (The landable
-/// operation is [`landable_op`].)
-pub fn run<H: UcHost + UcaRust + ?Sized>(h: &mut H, what: i32, class: u64, unit: u64, b: i64, p: &mut [f32; 3]) -> i64 {
-    match what {
-        EE_UNITS_UCA_DO_FLY_TO_GOAL => fly_to_goal(h, class, unit, *p),
-        EE_UNITS_UCA_DO_GROUND_HEIGHT => p[0] = ground_height(h, class, *p),
-        EE_UNITS_UCA_DO_LANDABLE_CREATED => landable_created(h, class, unit),
-        EE_UNITS_UCA_DO_BOMB_ON_TARGET => return i64::from(bomb_on_target(h, class, unit)),
-        EE_UNITS_UCA_DO_CARRIER_AIRCRAFT => carrier_aircraft(h, unit, b as i32),
-        EE_UNITS_UCA_DO_AIR_ANIMAL_RETURN => return i64::from(air_animal_return(h, class, unit)),
-        EE_UNITS_UCA_DO_AIR_ANIMAL_PATH => air_animal_path(h, class, unit),
-        EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL => air_animal_death_roll(h, class, unit),
-        EE_UNITS_UCA_DO_AIR_ANIMAL_CREATED => air_animal_created(h, class, unit),
-        EE_UNITS_UCA_DO_SPACESHIP_HOLDING => spaceship_holding(h, class, unit),
-        EE_UNITS_UCA_DO_HELICOPTER_PATH => helicopter_path(h, class, unit),
-        EE_UNITS_UCA_DO_OPACITY_CHAIN => opacity_chain(h, unit, p[0]),
-        _ => {}
-    }
-    0
-}
-
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
@@ -862,7 +826,7 @@ pub(crate) mod game {
 
     /// The air classes' host (`ee_units_uc_host`, EEUnitClass.cpp's since units round 14; the plain statements are the views').
     #[derive(Default)]
-    struct GameA {
+    pub(crate) struct GameA {
         pub(crate) scratch: crate::units::uc_scratch_view::Scratch,
     }
 
@@ -926,25 +890,6 @@ pub(crate) mod game {
         if let Some((position, instruction)) = flight {
             fly_off_map(&mut GameA::default(), class, unit, position, instruction);
         }
-    }
-
-    /// The air classes' body `what` (`EE_UNITS_UCA_DO_*`) of `class` on `unit`, with its arguments `a`, `b`, `c` and
-    /// its floats `p` (three, in and out; NULL for none). For `EE_UNITS_UCA_DO_LANDABLE_OP`: `a` the airport slot's
-    /// address, `b` the operation, `c` its argument; `EE_UNITS_UCA_DO_GROUND_HEIGHT`: `a` the output's address. The
-    /// answer, or 0.
-    ///
-    /// # Safety
-    /// `class` is a live `EEUnitClass` (or NULL where the body takes none), `unit` a live `EEComplexUnit` (or NULL),
-    /// `p` three floats (one for the opacity chain) or NULL, on the simulation thread.
-    /// Safe handle-based entry point for Rust callers passing no float buffer.
-    pub(crate) fn call(stmt: i32, objs: [u64; 2], b: i64) -> i64 {
-        let mut f = [0.0f32; 3];
-        run(&mut GameA::default(), stmt, objs[0], objs[1], b, &mut f)
-    }
-
-    /// Safe internal entry for `EE_UNITS_UCA_DO_*` bodies with a 3-float inout buffer.
-    pub(crate) fn run_uca(action: i32, objs: (u64, u64), f: &mut [f32; 3]) -> i64 {
-        run(&mut GameA::default(), action, objs.0, objs.1, 0, f)
     }
 
     /// Safe internal entry for `EELandableActionOperation`.

@@ -1699,11 +1699,10 @@ pub(crate) fn upd_act_view(
                 0
             }
             EE_UNITS_UPD_OPACITY_CHAIN | EE_UNITS_ACT_OPAQUE_CHAIN => {
-                let mut f = [if code == EE_UNITS_ACT_OPAQUE_CHAIN { 1.0f32 } else { float(a) }, 0.0, 0.0];
-                crate::units::uca_air::game::run_uca(
-                    crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN,
-                    (0, unit),
-                    &mut f,
+                crate::units::uca_air::opacity_chain(
+                    &mut crate::units::uca_air::game::GameA::default(),
+                    unit,
+                    if code == EE_UNITS_ACT_OPAQUE_CHAIN { 1.0 } else { float(a) },
                 );
                 0
             }

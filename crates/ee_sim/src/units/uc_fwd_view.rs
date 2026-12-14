@@ -80,9 +80,9 @@ fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
     crate::units::uc_view::player_atc(player, kind)
 }
 
-/// `ee_units_uca_call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, NULL, carrier, 0, player, 0, NULL)`.
 fn carrier_aircraft(carrier: u64, player: i64) -> i64 {
-    done(crate::units::uca_air::game::call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, [0, carrier], player))
+    crate::units::uca_air::carrier_aircraft(&mut crate::units::uca_air::game::GameA::default(), carrier, player as i32);
+    0
 }
 
 /// `(int64_t)(uint32_t)x | (int64_t)((uint64_t)(uint32_t)y << 32)`: `CreateUnit`'s tile.
