@@ -11,6 +11,7 @@ struct Mock {
     gather: Vec<(u64, u64, u64)>,
     edits: Vec<(u64, UnitEdit)>,
     garrison: Vec<(u64, u64)>,
+    stopped_effects: Vec<u64>,
     handed: Vec<(u64, u64)>,
     changed: Vec<u64>,
     limit: i32,
@@ -149,6 +150,9 @@ impl UcHost for Mock {
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         self.edits.push((unit, edit))
     }
+    fn stop_unit_effect(&mut self, unit: u64) {
+        self.stopped_effects.push(unit)
+    }
     fn human_owner(&mut self, _: u64) -> bool {
         false
     }
@@ -258,7 +262,7 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
     assert_eq!(h.loaded, [(1, 9)]);
     assert_eq!(h.free_checks, 1);
     assert_eq!(h.reads, 0, "a loaded unit takes no goals");
-    assert_eq!(h.count(EE_UNITS_UC_PLAY_NO_EFFECT), 1);
+    assert_eq!(h.stopped_effects, [1]);
     // full: nothing
     let mut h = base().aircraft(40, 2, 5);
     assert!(!produce_unit(&mut h, 100, 1, 40, false));

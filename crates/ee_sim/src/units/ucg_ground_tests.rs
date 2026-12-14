@@ -127,8 +127,8 @@ fn a_ship_arrives_slow_or_at_its_last_tile() {
 
 #[test]
 fn a_fish_rots_by_its_command() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_COMMAND_KIND, ACTION_RESOURCES_ROTTING);
+    let mut h = Mock::default().with_command(ACTION_RESOURCES_ROTTING);
     update_resource_unit(&mut h, 1, 2);
     assert_eq!(h.ticks, [TickCall::Orbitals(2), TickCall::Resources(2)]);
-    assert_eq!(h.ops(), [EE_UNITS_UC_COMMAND_KIND]);
+    assert_eq!(h.command_reads, [(2, 0)]);
 }

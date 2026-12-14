@@ -220,7 +220,7 @@ mod tests {
         out
     }
 
-    /// A goal constant may name a variant directly. Verify the variant spelling
+    /// A goal or action constant may name a variant directly. Verify the variant spelling
     /// as well as its discriminant, including the narrowing conversion to u8.
     fn rust_value(defs: &BTreeMap<String, Vec<String>>, expected: &str, expr: &str) -> Option<i64> {
         if let Some(variant) = expr.strip_prefix("crate::unit_ids::EEUnitGoalKind::") {
@@ -230,6 +230,13 @@ mod tests {
             }
             let value = *header_value(defs, name, 0).first()?;
             return u8::try_from(value).ok().map(i64::from);
+        }
+        if let Some(variant) = expr.strip_prefix("crate::unit_ids::EEUnitActionID::") {
+            let name = variant.strip_suffix(" as i64")?;
+            if name != expected {
+                return None;
+            }
+            return header_value(defs, name, 0).first().copied();
         }
         eval(expr, &|_| None)
     }
@@ -264,6 +271,9 @@ mod tests {
     #[test]
     fn the_checker_catches_the_known_slips() {
         let defs = header_definitions();
+        let action = "crate::unit_ids::EEUnitActionID::kActionIdle as i64";
+        assert_eq!(rust_value(&defs, "kActionIdle", action), Some(5000));
+        assert_eq!(rust_value(&defs, "kActionAttack", action), None);
         let typed = "crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8";
         assert_eq!(rust_value(&defs, "kGoalHealUnit", typed), Some(15));
         assert_eq!(rust_value(&defs, "kGoalAttackUnit", typed), None);

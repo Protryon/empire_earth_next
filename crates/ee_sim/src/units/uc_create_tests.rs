@@ -97,16 +97,13 @@ fn a_wall_farm_turns_its_pieces() {
     h.takes = true;
     replant_farm(&mut h, 1, 2, 3);
     // the corner pieces (0, 2, 6, 8) are animated; the centre (4) is the unit's own tile
-    assert_eq!(h.count(EE_UNITS_UC_SET_ANIMATION_OF), 4);
+    assert_eq!(h.animations.iter().map(|a| a.1).collect::<Vec<_>>(), [0xb; 4]);
     assert_eq!(h.count(EE_UNITS_UC_SET_PHYSICAL_LOCATION), 8);
 }
 
 #[test]
 fn remains_rise_to_a_minimum_height() {
-    let mut h = Mock::default();
-    h.remains = 40;
-    h.human = true;
-    h.placement = true;
+    let mut h = Mock { remains: 40, human: true, placement: true, ..Default::default() };
     create_remains_unit(&mut h, 1, 2);
     assert_eq!(h.placements[0].flags, [false, false, false, false]);
     assert_eq!(h.placements[0].target, 2);
@@ -122,6 +119,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
         .with_complex(91);
     h.attack_goal = 92;
     h.creation.creation_effect = 1;
+    h.velocity = 2.5;
     launch_shot(&mut h, 1, 2, 60, [5.0, 6.0, 0.0], 0);
     assert!(h.has(EE_UNITS_UC_CHAIN_CAPTURE));
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
@@ -139,6 +137,7 @@ fn a_shot_is_created_where_the_launch_puts_it_and_armed() {
 fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
     let mut h = Mock::default().with_complex(77);
     h.class_by_unit.insert(77, 33);
+    h.velocity = 2.5;
     launch_shot(&mut h, 1, 2, 0, [5.0, 6.0, 0.0], 77);
     assert!(h.has(EE_UNITS_UC_CLOSEST_TILE));
     assert!(!h.has(EE_UNITS_UC_CREATE_UNIT_BY));
@@ -149,6 +148,7 @@ fn a_carried_cargo_is_launched_instead_of_a_new_shot() {
 #[test]
 fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
     let mut h = Mock::default().with_tile(1);
+    h.velocity = 2.5;
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
     assert_eq!(h.tag_reads, [2]);
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLS);
@@ -158,6 +158,7 @@ fn without_a_turret_part_the_turret_launch_is_a_plain_shot() {
 fn the_turret_launch_fires_from_the_part() {
     let mut h = Mock::default().answer(EE_UNITS_UC_CREATE_AT_BY, 90);
     h.turret = Some(2);
+    h.velocity = 2.5;
     launch_from_turret(&mut h, 1, 2, 0, [1.0, 2.0, 0.0]);
     assert_eq!(h.args(EE_UNITS_UC_TURRET_ANGLE), [(0, 2, 0)]);
     assert_eq!(h.args(EE_UNITS_UC_CHAIN_CAPTURE)[0].0, TAG_CBLT);
@@ -174,7 +175,7 @@ fn a_dying_unit_spawns_plays_and_stops() {
     assert_eq!(h.death_calls, [(1, 2)]);
     assert!(h.notices.contains(&CreationEvent::Attach { unit: 2, effect: 8, keep: false }));
     assert_eq!(h.sounds_played, [(7, [0.5, 0.25, 1.])]);
-    assert_eq!(h.args(EE_UNITS_UC_SET_ANIMATION), [(0, 4, 0)]);
+    assert_eq!(h.animations, [(2, 4)]);
     assert_eq!(*h.ops().last().unwrap(), EE_UNITS_UC_DROP_PATH);
 }
 
@@ -185,7 +186,7 @@ fn an_icbm_dies_silently() {
     h.creation.death_effect = 8;
     unit_died(&mut h, 1, 2);
     assert!(h.sounds_played.is_empty() && h.notices.is_empty());
-    assert!(!h.has(EE_UNITS_UC_SET_ANIMATION));
+    assert!(h.animations.is_empty());
 }
 
 #[test]

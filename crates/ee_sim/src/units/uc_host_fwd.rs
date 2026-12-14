@@ -345,15 +345,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_LAUNCH_PROJECTILE => {
-            let mut pt = [f[0], f[1], f[2]];
-            i64::from(
-                crate::units::uck_dispatch::game::run_dispatch(
-                    crate::units::cls_dispatch::EE_UNITS_BODY_LAUNCH_PROJECTILE,
-                    (a, b as u64),
-                    (0, 0, 0),
-                    Some(&mut pt),
-                ) != 0,
-            )
+            i64::from(crate::units::uck_dispatch::game::launch_projectile(a, b as u64, [f[0], f[1], f[2]]))
         }
         EE_UNITS_UC_CAN_ATTACK_CLASS => {
             i64::from(crate::units::host_fwd::can_attack_class(unit, crate::units::rec::unit_class_handle(a)))

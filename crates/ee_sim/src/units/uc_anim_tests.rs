@@ -8,7 +8,7 @@ fn a_paused_unit_only_counts_its_hold() {
     let steps = animate(&mut h, 1, 2);
     assert_eq!(steps, 0);
     assert!(h.foundation_reads.is_empty());
-    assert!(!h.has(EE_UNITS_UC_GET_VELOCITY));
+    assert!(h.velocity_reads.is_empty());
     assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::AnimationFrame { .. })));
 }
 
@@ -40,7 +40,7 @@ fn a_shot_fires_when_the_frame_crosses_the_sound_frame() {
 #[test]
 fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UC_HIT_POINTS, 10)
+        .with_life(&[true])
         .answer(EE_UNITS_UC_TURRET_PART_COUNT, 2)
         .float(EE_UNITS_UC_TURRET_RATE, [10.0, 0.0, 0.0, 0.0])
         .with_seconds(0.1);
@@ -142,14 +142,16 @@ fn no_garrison_healing_in_a_cinematic() {
 
 #[test]
 fn regeneration_sets_the_hit_points_and_the_timer() {
-    let mut h = Mock::default();
-    h.regeneration = crate::combat::EeCombatRegenerateIn {
-        timer: 0,
-        tick_ms: 1,
-        interval: 4,
-        hit_points: 5,
-        regeneration: 4,
-        max_hit_points: 10,
+    let mut h = Mock {
+        regeneration: crate::combat::EeCombatRegenerateIn {
+            timer: 0,
+            tick_ms: 1,
+            interval: 4,
+            hit_points: 5,
+            regeneration: 4,
+            max_hit_points: 10,
+        },
+        ..Default::default()
     };
     regenerate(&mut h, 1, 2);
     assert_eq!(h.health_changes, [(2, 9)]);
@@ -214,7 +216,7 @@ fn animation_snapshot_matches_statement_inputs_and_survives_unit_changes() {
             .with_frame(7)
             .answer(EE_UNITS_UC_PAUSED, i64::from(paused))
             .answer(EE_UNITS_UC_CAN_FIRE_OVER_WALLS, 1)
-            .float(EE_UNITS_UC_GET_VELOCITY, [4.5; 4])
+            .with_velocity(4.5)
             .float(EE_UNITS_UC_MAX_VELOCITY, [6.0; 4])
             .float(EE_UNITS_UC_YAW_VELOCITY, [-2.0; 4])
             .float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, [3.0; 4]);

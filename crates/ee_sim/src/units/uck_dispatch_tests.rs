@@ -1,34 +1,41 @@
 use super::*;
-use crate::units::uc_mock::Mock;
+use crate::units::cls_dispatch::*;
 
-fn run(h: &mut Mock, row: usize, a: u64, b: i64, c: i64) -> i64 {
-    dispatch(h, row, 1, 2, a, b, c, None)
+#[test]
+fn projection_preserves_ship_height_and_uses_the_seabed_only_when_needed() {
+    let mut p = [1., 2., -3.];
+    project_ground(4, 0, 0., &mut p, |_, _| unreachable!());
+    assert_eq!(p[2], 0.);
+    project_ground(0x20, 0, 9., &mut p, |_, _| unreachable!());
+    assert_eq!(p[2], 9.);
+    project_ground(0xa, 0, 0., &mut p, |_, _| 10.);
+    assert_eq!(p[2], 10.);
+    project_ground(0xa, 0, 0., &mut p, |_, _| 8.);
+    assert_eq!(p[2], 10.);
 }
 
 #[test]
-fn creation_passes_its_arguments_to_the_chosen_body() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 3).answer(EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT, 40);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_CREATE_UNIT, 5, 6, 7), 40);
-    assert_eq!(h.args(EE_UNITS_UCK_D_SPACE_BUILDING_CREATE_UNIT), [(5, 6, 7)]);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_D_BASE_CREATE_UNIT_AT, 41);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_CREATE_UNIT_AT, 5, 6, 7), 41);
-}
-
-#[test]
-fn the_plain_answers() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 1);
-    assert_eq!(run(&mut h, EE_UNITS_BODY_CHECK_WATER_IMPACT, 0, 0, 0), 0);
-}
-
-#[test]
-fn the_ground_location_lifts_or_drops_the_point() {
-    let mut p = [1.0f32, 2.0, -3.0];
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 2);
-    dispatch(&mut h, EE_UNITS_BODY_GROUND_LOCATION, 1, 0, 0, 0, 0, Some(&mut p));
-    assert_eq!(p[2], 0.0);
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 3).cruise(9.0);
-    dispatch(&mut h, EE_UNITS_BODY_GROUND_LOCATION, 1, 0, 0, 0, 0, Some(&mut p));
-    assert_eq!(p[2], 9.0);
+fn creation_and_sound_match_each_category() {
+    use Creation::*;
+    let creation_rows = [Base, Mining, Naval, Space, Building, Submerged];
+    let sound_rows = [
+        SoundKind::Base,
+        SoundKind::Air,
+        SoundKind::HelicopterPriest,
+        SoundKind::Moving,
+        SoundKind::LandPriest,
+        SoundKind::Moving,
+        SoundKind::Air,
+    ];
+    for (category, &kinds) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
+        for row in [EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_CREATE_UNIT_AT] {
+            assert_eq!(creation(kinds), creation_rows[EE_UNIT_CLASS_BODIES[row][category] as usize]);
+        }
+        assert_eq!(
+            sound_kind(kinds),
+            sound_rows[EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_GET_SOUND_PARAMETERS][category] as usize]
+        );
+    }
 }
 
 #[test]
@@ -54,16 +61,6 @@ fn creation_matches_all_categories() {
         let expected = EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_UNIT_CREATED][cat] as usize;
         assert_eq!(initializer(kinds), bodies[expected], "category {cat}");
     }
-}
-
-#[test]
-fn the_air_sound_hands_its_out_pointers() {
-    let mut h = Mock::default().answer(EE_UNITS_UCK_BODY, 6);
-    let (mut v, mut p, mut q) = (1.0f32, 2.0f32, 3.0f32);
-    let mut outs = SoundOuts { volume: &mut v, pan: &mut p, pitch: &mut q };
-    sound(&mut h, 1, 2, 3, &mut outs);
-    assert_eq!(h.args(EE_UNITS_UCK_D_AIR_SOUND).len(), 1);
-    assert_eq!(h.args(EE_UNITS_UCK_D_AIR_SOUND)[0].0, 2);
 }
 
 #[test]

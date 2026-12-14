@@ -58,7 +58,7 @@ fn created<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
 
 /// The flight's start: the flight animation, advancing
 fn advance<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
-    s.b(EE_UNITS_UC_SET_ANIMATION, ANIMATION_FLIGHT);
+    s.h.play_animation(s.unit, ANIMATION_FLIGHT);
     s.h.start_unit_action(s.unit, ACTION_ADVANCE);
     s.h.class_action_changed(s.class, s.unit);
 }
@@ -147,11 +147,11 @@ pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, _class: u64, unit:
 /// allows them.
 pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h: &mut *h, class, unit };
-    if s.s(EE_UNITS_UC_HIT_POINTS) <= 0 {
+    if !s.h.living(unit) {
         return;
     }
     let trail = s.h.trail(class);
-    if trail != 0 && s.float(EE_UNITS_UC_VELOCITY_FIELD, 0, 0) != 0.0 && s.h.detailed(trail) {
+    if trail != 0 && s.h.unit_velocity(s.unit) != 0.0 && s.h.detailed(trail) {
         update_trail(s.h, class, unit);
     }
     let ripple = s.h.ripple(class);
@@ -185,7 +185,7 @@ pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
 pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     if s.h.passenger_count(unit) == 0 {
         return;
     }
@@ -193,7 +193,7 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u
     let cargo = s.h.first_cargo(unit);
     s.h.unload(unit, cargo);
     s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo });
-    s.ab(EE_UNITS_UC_SET_ANIMATION_OF, cargo, ANIMATION_FLIGHT);
+    s.h.play_animation(cargo, ANIMATION_FLIGHT);
     s.h.start_unit_action(cargo, ACTION_ADVANCE);
     s.h.unit_action_changed(cargo);
 }

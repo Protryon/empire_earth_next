@@ -238,7 +238,7 @@ fn animation_fields<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> EeUnitsAnimateIn {
     i.time = s.s(EE_UNITS_UC_ANIMATION_TIME) as u32;
     i.frame = s.h.animation_frame(s.unit) as u32;
     if !i.paused && i.speed_scaled {
-        i.velocity = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
+        i.velocity = s.h.unit_velocity(s.unit);
         i.max_velocity = s.float(EE_UNITS_UC_MAX_VELOCITY, 0, 0);
         i.yaw_velocity = s.float(EE_UNITS_UC_YAW_VELOCITY, 0, 0);
         i.max_angular_velocity = s.float(EE_UNITS_UC_MAX_ANGULAR_VELOCITY, 0, 0);
@@ -274,9 +274,9 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
     if o.idle_pick {
         let random = s.float(EE_UNITS_UC_RANDOM, 0, 0);
         if random < 0.5 || random.is_nan() || s.s(EE_UNITS_UC_CAN_FIRE_OVER_WALLS) != 0 {
-            s.b(EE_UNITS_UC_SET_ANIMATION, 7);
+            s.h.play_animation(s.unit, 7);
         } else {
-            s.b(EE_UNITS_UC_SET_ANIMATION, 8);
+            s.h.play_animation(s.unit, 8);
         }
         if s.h.class_profile(s.class).horse && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
             let mut allowed = true;
@@ -357,7 +357,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
     let mut s = S { h, class, unit };
     let mut i = EeUnitsTurretsIn {
         aim,
-        alive: s.s(EE_UNITS_UC_HIT_POINTS) > 0,
+        alive: s.h.living(unit),
         turn_rate: s.float(EE_UNITS_UC_TURRET_RATE, 0, 0),
         tick_seconds: s.h.tick_seconds(),
         scale: s.float(EE_UNITS_UC_STATS_SCALE, 0, 0),
@@ -454,7 +454,7 @@ pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
         return;
     }
     let time = s.s(EE_UNITS_UC_WAKE_TIMER) as i32;
-    let progress = s.float(EE_UNITS_UC_GET_VELOCITY, 0, 0);
+    let progress = s.h.unit_velocity(s.unit);
     let rate = s.float(EE_UNITS_UC_INVERSE_MAX_VELOCITY, 0, 0) * progress;
     let maximum = s.s(EE_UNITS_UC_RIPPLE_TIME2) as u32;
     let time1 = s.s(EE_UNITS_UC_RIPPLE_TIME1) as u32;

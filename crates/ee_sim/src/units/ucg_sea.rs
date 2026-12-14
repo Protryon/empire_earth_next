@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
 use crate::units::ucg_ground::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
@@ -230,13 +229,12 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
 }
 
 /// `SubmergedNavalAddToTile(unit)`: the unit's complex unit on its map tile.
-pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = S { h, class, unit: 0 };
-    let complex = s.h.complex_handle(unit);
-    let ([x, y], _) = s.h.tile_status(unit);
-    let tile = s.h.tile_at([x as i32, y as i32]);
+pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64) {
+    let complex = h.complex_handle(unit);
+    let ([x, y], _) = h.tile_status(unit);
+    let tile = h.tile_at([x as i32, y as i32]);
     if tile != 0 {
-        s.h.tile_membership(tile, complex, true);
+        h.tile_membership(tile, complex, true);
     }
 }
 
@@ -244,18 +242,17 @@ pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64
 /// its speed reached, or slow enough).
 // the original's `!(mCollisionRadius < inValue)` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64, unit: u64, value: f32) -> bool {
-    let s = S { h, class, unit };
-    let hull = s.h.hull(unit);
+pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, value: f32) -> bool {
+    let hull = h.hull(unit);
     if hull.sinking {
         return true;
     }
-    let (count, position) = s.h.waypoints(unit);
-    if s.h.tile_coords(s.unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
+    let (count, position) = h.waypoints(unit);
+    if h.tile_coords(unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
-            || (s.h.queued_goal_at(unit, 0, 1).is_some() && {
-                let goal = s.h.current_goal(s.unit);
-                goal != 0 && s.h.goal_type(goal) == GOAL_LOCATION
+            || (h.queued_goal_at(unit, 0, 1).is_some() && {
+                let goal = h.current_goal(unit);
+                goal != 0 && h.goal_type(goal) == GOAL_LOCATION
             }))
     {
         return !(hull.radius < value);
@@ -271,34 +268,33 @@ pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
     unit: u64,
     path: &mut [[f32; 3]],
 ) {
-    let s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
-    s.h.read_transform(unit, &mut t.m);
+    h.read_transform(unit, &mut t.m);
     let mut depth = t.m[2][3];
     let mut surfaced = true;
     for i in (0..path.len()).rev() {
-        let ground = s.h.mesh_z(path[i][0], path[i][1]);
-        let mut dive = s.h.class_profile(s.class).unit_type == UNIT_TYPE_RES_DOLPHIN;
+        let ground = h.mesh_z(path[i][0], path[i][1]);
+        let mut dive = h.class_profile(class).unit_type == UNIT_TYPE_RES_DOLPHIN;
         if dive {
             dive = i != 0;
             if dive {
                 dive = !surfaced;
                 if dive {
-                    dive = s.h.random() < 0.35;
+                    dive = h.random() < 0.35;
                 }
             }
         }
         let target = if !dive {
-            win_min(SEA_ANIMAL_MINIMUM_DEPTH, s.h.random_range(0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR) * ground)
+            win_min(SEA_ANIMAL_MINIMUM_DEPTH, h.random_range(0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR) * ground)
         } else {
             surfaced = true;
-            s.h.random_range(0.45, 0.85) * ground
+            h.random_range(0.45, 0.85) * ground
         };
         if surfaced {
             surfaced = false;
         }
-        let dolphin = s.h.class_profile(s.class).unit_type == UNIT_TYPE_RES_DOLPHIN;
-        let step = s.h.random_range(0.2, if dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP });
+        let dolphin = h.class_profile(class).unit_type == UNIT_TYPE_RES_DOLPHIN;
+        let step = h.random_range(0.2, if dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP });
         if depth < target {
             depth += step;
         } else {

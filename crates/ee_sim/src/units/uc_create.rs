@@ -169,12 +169,8 @@ pub const EE_UNITS_UC_CAN_PRODUCE: i32 = 334;
 pub const EE_UNITS_UC_CREATE_UNIT_FOR: i32 = 335;
 /// unit `a`'s `MoveTo(b, c, true)`
 pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
-/// complex unit `a`'s `SetAnimation(b, -1, 0)`
-pub const EE_UNITS_UC_SET_ANIMATION_OF: i32 = 340;
 /// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
-/// `unit->mPlayer->GetPlayerID()`
-pub const EE_UNITS_UC_UNIT_PLAYER_ID: i32 = 344;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, NULL)`
 pub const EE_UNITS_UC_CREATE_AT_FOR: i32 = 345;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, unit)`
@@ -183,10 +179,6 @@ pub const EE_UNITS_UC_CREATE_AT_BY: i32 = 346;
 pub const EE_UNITS_UC_CREATE_UNIT_BY: i32 = 347;
 /// `class->mProjectileClass`
 pub const EE_UNITS_UC_PROJECTILE_CLASS: i32 = 348;
-/// `f[0] = unit->mVelocity`
-pub const EE_UNITS_UC_VELOCITY_FIELD: i32 = 354;
-/// `f[0] = unit->GetVelocity()`
-pub const EE_UNITS_UC_GET_VELOCITY: i32 = 355;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
 /// `unit->mIsSpecialAttack`
@@ -612,7 +604,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
                     if corner {
                         let complex = s.h.complex_handle(wall);
-                        s.ab(EE_UNITS_UC_SET_ANIMATION_OF, complex, 0xb);
+                        s.h.play_animation(complex, 0xb);
                     }
                     let mut t = GeTransformation::IDENTITY;
                     let complex = s.h.complex_handle(wall);
@@ -670,8 +662,8 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let mut s = S { h, class, unit };
-    let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+    let s = S { h, class, unit };
+    let id = i64::from(s.h.unit_player_id(s.unit));
     s.h.uc_typed(UcTypedOp::CreateUnitAt {
         op: EE_UNITS_UC_CREATE_AT_FOR,
         class,
@@ -716,7 +708,7 @@ fn arm_shot<H: UcHost + ?Sized>(s: &mut S<'_, H>, shot: u64, shot_class: u64, ta
     };
     let complex = s.h.complex_handle(shot);
     s.ab(EE_UNITS_UC_SET_GOAL, complex, goal);
-    let velocity = s.h.projectile_speed(s.unit);
+    let velocity = s.h.unit_velocity(s.unit);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
     let unit = s.unit;
@@ -802,7 +794,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     if s.s(EE_UNITS_UC_SPECIAL_ATTACK) != 0 {
         if out.flaming != 0 {
             shot_class = s.s(EE_UNITS_UC_FLAMING_CLASS) as u64;
-            let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+            let id = i64::from(s.h.unit_player_id(s.unit));
             created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, shot_class, tile_pair(x, y), id) as u64;
         }
         if s.a(EE_UNITS_UC_CAN_ATTACK_CLASS, target) == 0 {
@@ -817,7 +809,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     }
     if created == 0 {
         let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-        let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+        let id = i64::from(s.h.unit_player_id(s.unit));
         created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, projectile, tile_pair(x, y), id) as u64;
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     }
@@ -858,7 +850,7 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     let t = unflatten(&out.launch);
     let mut s = S { h, class, unit };
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-    let id = s.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+    let id = i64::from(s.h.unit_player_id(s.unit));
     let shot = s.h.uc_typed(UcTypedOp::CreateUnitAt {
         op: EE_UNITS_UC_CREATE_AT_BY,
         class,
@@ -890,7 +882,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     }
     s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));
     if s.s(EE_UNITS_UC_UNIT_IS_WALL) == 0 {
-        s.b(EE_UNITS_UC_SET_ANIMATION, 4);
+        s.h.play_animation(s.unit, 4);
     }
     s.h.edit_unit(s.unit, UnitEdit::DisableCommands);
     s.s(EE_UNITS_UC_DROP_PATH);

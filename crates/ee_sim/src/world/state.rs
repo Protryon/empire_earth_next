@@ -150,7 +150,7 @@ pub struct World {
     /// Live and deferred unit IDs, including overlapping generations during reload.
     pub(crate) unit_ids: crate::units::ffi::UnitIds,
     /// Pending saved towns awaiting player `RepairPointers` (moved from `units::town_save::PENDING`).
-    pub(crate) pending_towns: Option<crate::units::town_save::PendingTowns>,
+    pub(crate) pending_towns: Option<std::sync::Arc<crate::units::town_save::PendingTowns>>,
     /// Loaded unit contact lists awaiting first-tick restore (moved from `units::dop_contacts::LOADED`).
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) dop_contacts_loaded: Vec<(u64, u32, Vec<u32>)>,

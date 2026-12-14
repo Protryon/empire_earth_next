@@ -17,6 +17,19 @@ pub struct Mock {
     pub ticks: Vec<TickCall>,
     pub foundation_reads: Vec<u64>,
     pub timers_at: usize,
+    pub life: std::collections::VecDeque<bool>,
+    pub life_reads: Vec<u64>,
+    pub production: i32,
+    pub instant: bool,
+    pub number: u32,
+    pub animations: Vec<(u64, i64)>,
+
+    pub velocity: f32,
+    pub velocity_reads: Vec<u64>,
+    pub command: i64,
+    pub command_reads: Vec<(u64, usize)>,
+    pub stopped_effects: Vec<u64>,
+    pub owner_id: u32,
     pub(super) clock: crate::units::rec::Tick,
     pub health_changes: Vec<(u64, i32)>,
     pub selected_unit: Option<u64>,
@@ -121,6 +134,31 @@ pub struct Mock {
 impl Mock {
     pub fn with_frame(mut self, frame: i64) -> Self {
         self.frame = frame;
+        self
+    }
+    pub fn with_life(mut self, living: &[bool]) -> Self {
+        self.life = living.iter().copied().collect();
+        self
+    }
+    pub fn with_production(mut self, time: i32) -> Self {
+        self.production = time;
+        self
+    }
+    pub fn with_number(mut self, number: u32) -> Self {
+        self.number = number;
+        self
+    }
+    pub fn with_instant_build(mut self) -> Self {
+        self.instant = true;
+        self
+    }
+
+    pub fn with_velocity(mut self, v: f32) -> Self {
+        self.velocity = v;
+        self
+    }
+    pub fn with_command(mut self, command: i64) -> Self {
+        self.command = command;
         self
     }
     pub fn with_ms(mut self, ms: i32) -> Self {
@@ -312,8 +350,46 @@ impl UcHost for Mock {
         self.ticks.push(TickCall::CombatTimers(unit));
         self.timers_at = self.log.len();
     }
-    fn projectile_speed(&mut self, _: u64) -> f32 {
-        2.5
+    fn living(&mut self, unit: u64) -> bool {
+        self.life_reads.push(unit);
+        self.life.pop_front().unwrap_or(false)
+    }
+    fn unit_number(&self, _unit: u64) -> u32 {
+        self.number
+    }
+    fn instant_build(&self, _unit: u64) -> bool {
+        self.instant
+    }
+    fn production_time(&self, _unit: u64) -> i32 {
+        self.production
+    }
+    fn play_animation(&mut self, unit: u64, animation: i64) {
+        self.animations.push((unit, animation));
+    }
+
+    fn unit_player_id(&mut self, _: u64) -> u32 {
+        self.owner_id
+    }
+    fn stop_unit_effect(&mut self, unit: u64) {
+        self.stopped_effects.push(unit)
+    }
+    fn unit_command(&mut self, unit: u64) -> i64 {
+        self.command_reads.push((unit, self.log.len()));
+        self.command
+    }
+    fn tick_ms(&mut self) -> i32 {
+        self.clock.ms
+    }
+    fn tick_seconds(&mut self) -> f32 {
+        self.clock.seconds
+    }
+    fn ticks_done(&mut self) -> u32 {
+        self.clock.number
+    }
+
+    fn unit_velocity(&mut self, unit: u64) -> f32 {
+        self.velocity_reads.push(unit);
+        self.velocity
     }
     fn new_attack_goal(&mut self, _: u64, _: u64) -> u64 {
         self.attack_goal
@@ -330,16 +406,6 @@ impl UcHost for Mock {
     fn play_death_sound(&mut self, sound: u64, parameters: [f32; 3]) {
         self.sounds_played.push((sound, parameters));
     }
-    fn tick_ms(&mut self) -> i32 {
-        self.clock.ms
-    }
-    fn tick_seconds(&mut self) -> f32 {
-        self.clock.seconds
-    }
-    fn ticks_done(&mut self) -> u32 {
-        self.clock.number
-    }
-
     fn new_location(&mut self, p: [f32; 3]) -> u64 {
         self.locations_3d.push(p);
         self.forced_move
