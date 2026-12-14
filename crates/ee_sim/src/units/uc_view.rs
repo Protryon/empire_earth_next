@@ -192,7 +192,7 @@ pub(crate) fn uc_view(
         if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, kind, &x, op, b, c, f) {
             return Some(v);
         }
-        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {
             return Some(v);
         }
         base(&x, op, b, c, f)
