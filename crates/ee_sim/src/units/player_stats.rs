@@ -319,7 +319,7 @@ impl Tribute {
 /// screen) and the game time (`gPhysics->mGameTime`, 0 without the physics), then [`ee_units_stats_set`].
 #[cfg(not(test))]
 pub fn player_record(player: u64, op: u32, series: i64, value: i64) {
-    let in_editor = || (crate::host::game().ee_screens_ui_in_scenario_editor)();
+    let in_editor = || crate::world::game_hooks::shared().editor.in_editor();
     let (time, loading, active) = if crate::world::game_hooks::is_installed() {
         crate::units::rec::with_read(|t| {
             crate::world::WorldView::global(t)

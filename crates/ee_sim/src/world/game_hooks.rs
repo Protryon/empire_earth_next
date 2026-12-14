@@ -15,6 +15,7 @@ use std::sync::{Arc, OnceLock};
 pub struct SharedWorld {
     pub restorables: super::restore::Restorables,
     pub ui: super::ui_posts::UiRegistration,
+    pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
     pub graphics: crate::geom::graphic_store::GraphicLibrary,
     pub models: crate::geom::model_library::ModelReader,

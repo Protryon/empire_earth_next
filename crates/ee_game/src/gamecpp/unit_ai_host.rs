@@ -229,17 +229,6 @@ pub fn uu_host_sound_view(which: i32, location: Option<&[f32; 3]>, out_values: O
     }
 }
 
-/// The editor uses -1 when no unit is under the mouse.
-pub fn editor_unit_under_mouse() -> i32 {
-    #[cfg(not(test))]
-    {
-        use crate::screens::{editor_groups::TAB_UNITS, editor_groups_ffi::unit_tab};
-        unit_tab(TAB_UNITS as usize + 1).map_or(-1, |tab| tab.state().under_mouse)
-    }
-    #[cfg(test)]
-    0
-}
-
 // ---- EEComplexUnit.cpp hosts
 
 /// Execute immediately: conversion must grant the upgrade before copying the unit,

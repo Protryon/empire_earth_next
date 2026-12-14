@@ -21,9 +21,10 @@ pub struct EeScreensUiManagerFields {
     mScenarioEditorForm: AtomicPtr<c_void>,
     pub mU134: u32,
     pub mU138: u32,
-    /// set by `StartScenarioEditor`, cleared by the main menu's events
-    mInScenarioEditor: AtomicBool,
+    _reserved_editor: u8,
     mB13D: AtomicBool,
+    /// Set by StartScenarioEditor, cleared by the main menu and shared with the simulation.
+    mInScenarioEditor: Arc<AtomicBool>,
 }
 
 impl EeScreensUiManagerFields {
@@ -272,13 +273,18 @@ pub(crate) fn in_scenario_editor() -> bool {
     manager().is_some_and(|m| m.mInScenarioEditor.load(Ordering::Acquire))
 }
 
-pub fn ee_screens_ui_in_scenario_editor() -> bool {
-    in_scenario_editor()
-}
-
 #[cfg(not(test))]
 pub(super) fn new_manager() -> *mut EeScreensUiManagerFields {
-    MANAGER.register(EeScreensUiManagerFields::default())
+    let shared = crate::sim_world::shared();
+    let owner = Arc::new(EeScreensUiManagerFields::default());
+    let ptr = Arc::as_ptr(&owner).cast_mut();
+    let old = {
+        let mut manager = MANAGER.0.write().unwrap_or_else(|e| e.into_inner());
+        shared.editor.mode.register(&owner.mInScenarioEditor);
+        manager.replace(owner)
+    };
+    drop(old);
+    ptr
 }
 
 /// The game keeps its own reference until form teardown returns. Reentrant
@@ -287,6 +293,7 @@ pub(super) fn new_manager() -> *mut EeScreensUiManagerFields {
 pub(super) fn forget_manager(rec: &EeScreensUiManagerFields) {
     rec.mMainGameForm.store(core::ptr::null_mut(), Ordering::Release);
     crate::iced_ui::drop_form_managers();
+    crate::sim_world::shared().editor.mode.unregister(&rec.mInScenarioEditor);
     MANAGER.forget(core::ptr::from_ref(rec).cast_mut());
 }
 
@@ -354,7 +361,7 @@ mod tests {
         let p = core::mem::size_of::<*mut c_void>();
         let l = core::mem::size_of::<i32>();
         assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mScenarioEditorForm), p);
-        assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mInScenarioEditor), 2 * p + 2 * l);
+        assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, _reserved_editor), 2 * p + 2 * l);
         assert_eq!(core::mem::offset_of!(EeScreensUiManagerFields, mB13D), 2 * p + 2 * l + 1);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mThread), 0);
         assert_eq!(core::mem::offset_of!(EeScreensUserInterfaceFields, mMessageQueueDone), p);

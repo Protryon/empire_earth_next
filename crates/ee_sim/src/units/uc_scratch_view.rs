@@ -584,7 +584,7 @@ pub(crate) fn scratch_view(
         }
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
         crate::units::ucb_gate::EE_UNITS_UCB_IN_EDITOR => {
-            i64::from((crate::host::game().ee_screens_ui_in_scenario_editor)() && !x.world()?.game_screen_active())
+            i64::from(crate::world::game_hooks::shared().editor.in_editor() && !x.world()?.game_screen_active())
         }
         crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
             crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
