@@ -50,6 +50,18 @@ pub(crate) struct EeGameMusicObject {
 
 struct GraphicRelease(Arc<GraphicRow>);
 
+impl ee_sim::geom::graphic_store::GraphicMedia for GraphicRelease {
+    fn load_media(&self, load: bool) -> i32 {
+        let row = &self.0;
+        if load {
+            ee_data::media::acquire(&row.usage, &rust_media_lock(), || graphic_load_step(row), || {}, false)
+        } else {
+            ee_data::media::release(&row.usage, &rust_media_lock(), || graphic_unload_step(row));
+            0
+        }
+    }
+}
+
 impl Drop for GraphicRelease {
     fn drop(&mut self) {
         let row = &self.0;
@@ -265,16 +277,12 @@ fn graphic_unload_step(object: &GraphicRow) -> bool {
 
 /// `EEGraphicObject::LoadMedia`: loads the models, textures, sounds and parts on first use.
 pub fn graphic_load_media(object: P) -> i32 {
-    let Some(row) = graphic_row(object) else { return 0 };
-    ee_data::media::acquire(&row.usage, &rust_media_lock(), || graphic_load_step(&row), || {}, false)
+    graphic_row(object).map_or(0, |row| row.load_media(true))
 }
 
 /// Last use releases the models, textures, sounds and parts.
 pub fn graphic_unload_media(object: P) -> i32 {
-    if let Some(row) = graphic_row(object) {
-        ee_data::media::release(&row.usage, &rust_media_lock(), || graphic_unload_step(&row));
-    }
-    0
+    graphic_row(object).map_or(0, |row| row.load_media(false))
 }
 
 #[cfg(not(test))]
@@ -1320,6 +1328,10 @@ mod tests {
         assert!(library.lookup(handle).is_none());
         assert!(library.components(handle as u64).orbitals.is_empty());
         assert_eq!(reader.storage.lock().unwrap().parts.wheels[0].radius, 4.0);
+        assert_eq!(reader.load_media(false), 0);
+        assert_eq!(reader.usage.count(), 1);
+        assert_eq!(reader.load_media(true), 0);
+        assert_eq!(reader.usage.count(), 2);
         drop(reader);
         assert!(weak.upgrade().is_none());
     }
