@@ -158,7 +158,12 @@ impl UcRestRust for Mock {
         (x >= 0).then_some(3.5)
     }
 
-    fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
+    fn set_upgrade_media(
+        &mut self,
+        upgrade: crate::ids::StatsHandle,
+        slot: crate::units::upgrade_media::MediaSlot,
+        value: u64,
+    ) {
         let upgrade = upgrade.raw_u64();
         // A media callback can reenter the World while resetting the upgrade.
         assert!(crate::world::unit_class_upgrade::with_upgrade(upgrade, |_| ()).is_some());
@@ -330,8 +335,7 @@ fn camouflage_preserves_the_timer() {
 
 #[test]
 fn group_speed_takes_precedence_without_reading_unit_stats() {
-    let mut h = Mock::default();
-    h.group_inverse = Some(0.75);
+    let mut h = Mock { group_inverse: Some(0.75), ..Default::default() };
     assert_eq!(inverse_max_velocity(&mut h, 2), 0.75);
     assert!(h.stats_queries.is_empty());
     h.group_inverse = None;

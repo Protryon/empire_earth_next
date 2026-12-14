@@ -78,7 +78,12 @@ pub trait UcRestRust {
     fn volcano_tile_height(&mut self, tile: [i32; 2]) -> Option<f32>;
 
     /// Replace one media slot, releasing or loading the object as needed.
-    fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64);
+    fn set_upgrade_media(
+        &mut self,
+        upgrade: crate::ids::StatsHandle,
+        slot: crate::units::upgrade_media::MediaSlot,
+        value: u64,
+    );
 
     /// `ee_units_mv_path_toward(unit, from, to, snap)` (`PathToward`'s one call)
     fn path_toward(&mut self, unit: u64, from: [f32; 3], to: [f32; 3], snap: bool);
@@ -93,7 +98,7 @@ pub trait UcRestRust {
     fn surrounding_tiles(&mut self, class: u64, unit: u64) -> Vec<[i32; 2]>;
 }
 
-fn location<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64) -> GeTransformation {
+fn location<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>, unit: u64) -> GeTransformation {
     let mut t = GeTransformation::IDENTITY;
     s.h.read_transform(unit, &mut t.m);
     t
@@ -106,7 +111,7 @@ fn position_of(t: &GeTransformation) -> [f32; 3] {
 /// `EEHelicopterPriestPathToGoal(class, unit)`: a path toward the goal's point (an attack's aim point, a cast's
 /// priest destination, a heal's location; cruise altitude over an exploration), at its landing point.
 pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h: &mut *h, class, unit };
+    let mut s = UnitContext { h: &mut *h, class, unit };
     let position = position_of(&location(&mut s, unit));
     let goal = s.h.current_goal(s.unit);
     let mut target = [0.0f32; 3];
@@ -131,7 +136,7 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
 
 /// `HelicopterPriestUnitCreated(unit)`: a new helicopter priest at its height over its point.
 pub fn helicopter_priest_created<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut t = location(&mut S { h: &mut *h, class, unit }, unit);
+    let mut t = location(&mut UnitContext { h: &mut *h, class, unit }, unit);
     base_unit_created(&mut *h, class, unit);
     let z = h.priest_height((class, unit), position_of(&t));
     t.m[2][3] = z;
@@ -164,7 +169,7 @@ pub fn find_next_resource<H: UcHost + UcRestRust + ?Sized>(
 /// `GetElevationFactor(unit, target)`: the attack's high or low ground factor (the rules' attacker, launcher and
 /// target categories; the launcher's height for a launched shot).
 pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let mut category = s.h.class_profile(s.class).category;
     let target_category = s.h.target_category(target);
     let own_height = if s.h.elevation_launcher(category) {
@@ -206,7 +211,7 @@ pub fn base_sound<H: UcHost + UcRestRust + ?Sized>(
 ) {
     let owner = h.complex_handle(unit);
     let point = if owner != 0 {
-        position_of(&location(&mut S { h, class, unit: 0 }, owner))
+        position_of(&location(&mut UnitContext { h, class, unit: 0 }, owner))
     } else {
         let [x, y] = h.tile_coords(unit);
         [x as f32, y as f32, h.sound_height(unit)]
@@ -308,7 +313,7 @@ pub fn set_camouflaged<H: UcHost + ?Sized>(h: &mut H, unit: u64, value: bool) {
 /// buildings' host).
 pub fn erupt_volcano<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
     use ee_base::math::um::{floor, um_cos};
-    let s = S { h, class, unit };
+    let s = UnitContext { h, class, unit };
     let [min, max] = s.h.volcano_radii().unwrap_or_else(|| {
         s.h.missing_volcano();
         [0.0; 2]
@@ -417,7 +422,7 @@ pub fn container_continent<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u6
 
 /// `EEComplexUnit::DistanceSquared3D(point)`: the squared distance from the unit's point.
 pub fn distance_3d<H: UcHost + ?Sized>(h: &mut H, unit: u64, point: [f32; 3]) -> f32 {
-    let p = position_of(&location(&mut S { h, class: 0, unit }, unit));
+    let p = position_of(&location(&mut UnitContext { h, class: 0, unit }, unit));
     let dz = p[2] - point[2];
     let dy = p[1] - point[1];
     let dx = p[0] - point[0];
@@ -441,7 +446,7 @@ pub fn faces_target<H: UcHost + UcRestRust + ?Sized>(
     target: u64,
     tolerance: bool,
 ) -> bool {
-    let mut s = S { h, class, unit };
+    let mut s = UnitContext { h, class, unit };
     let owner = s.h.complex_handle(target);
     let mut f = [0.0f32; 4];
     if owner != 0 {
@@ -487,13 +492,13 @@ pub fn upgrade_init<H: UcHost + UcRestRust + ?Sized>(h: &mut H, upgrade: u64) {
         let links = &base?.links;
         u.links.mButton = links.mButton;
         Some([
-            (EE_UNITS_MEDIA_MODEL, links.mModel.raw()),
-            (EE_UNITS_MEDIA_ACKNOWLEDGE, links.mAcknowledgeSounds[0].raw()),
-            (EE_UNITS_MEDIA_ACKNOWLEDGE + 1, links.mAcknowledgeSounds[1].raw()),
-            (EE_UNITS_MEDIA_CREATION, links.mCreationSound.raw()),
-            (EE_UNITS_MEDIA_DEATH, links.mDeathSound.raw()),
-            (EE_UNITS_MEDIA_SELECTION, links.mSelectionSounds[0].raw()),
-            (EE_UNITS_MEDIA_SELECTION + 1, links.mSelectionSounds[1].raw()),
+            (MediaSlot::Model, links.mModel.raw()),
+            (MediaSlot::AcknowledgeFirst, links.mAcknowledgeSounds[0].raw()),
+            (MediaSlot::AcknowledgeSecond, links.mAcknowledgeSounds[1].raw()),
+            (MediaSlot::Creation, links.mCreationSound.raw()),
+            (MediaSlot::Death, links.mDeathSound.raw()),
+            (MediaSlot::SelectionFirst, links.mSelectionSounds[0].raw()),
+            (MediaSlot::SelectionSecond, links.mSelectionSounds[1].raw()),
         ])
     })
     .flatten();
@@ -636,7 +641,7 @@ pub mod game {
                 == crate::game_ids::EEAIContinentCategory::kContinentCategoryLand as u8
         }
         fn facing_point(&mut self, (class, unit): (u64, u64), [x, y]: [f32; 2], tolerance: bool) -> bool {
-            crate::units::ucn_noted::faces_point(self.scratch.capture, class, unit, x, y, tolerance)
+            crate::units::ucn_noted::faces_point(self.capture, class, unit, x, y, tolerance)
         }
 
         fn group_speed_inverse(&mut self, unit: u64) -> Option<f32> {
@@ -671,7 +676,12 @@ pub mod game {
                 .flatten()
         }
 
-        fn set_upgrade_media(&mut self, upgrade: crate::ids::StatsHandle, slot: usize, value: u64) {
+        fn set_upgrade_media(
+            &mut self,
+            upgrade: crate::ids::StatsHandle,
+            slot: crate::units::upgrade_media::MediaSlot,
+            value: u64,
+        ) {
             crate::units::upgrade_media::game::set_slot(upgrade, slot, value);
         }
 

@@ -584,7 +584,7 @@ pub fn ee_cp_pl_can_produce(
     count: i32,
     check_cost: bool,
     wonder_mode: i32,
-    reason: u64,
+    reason: Option<&mut ee_base::ustring::EeUWideStringObj>,
 ) -> bool {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::CAN_PRODUCE);
@@ -628,7 +628,7 @@ pub fn ee_cp_pl_unit_placed(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_PLACED);
     s.u(unit);
-    pk::own_unit(player, 1, unit, false);
+    pk::own_unit_placed(player, unit);
     on_unit(&cp, 3, unit); // created
     if cp.ctx.read_fields(|f| f.mActive) {
         unit_added(&cp, unit);
@@ -643,7 +643,7 @@ pub fn ee_cp_pl_unit_completed(player: u64, unit: u64) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_COMPLETED);
     s.u(unit);
-    pk::own_unit(player, 3, unit, false);
+    pk::own_unit_completed(player, unit);
     on_unit(&cp, 4, unit); // built
     if land_building(unit) {
         // SAFETY: the player's context
@@ -659,7 +659,7 @@ pub fn ee_cp_pl_unit_taken(player: u64, unit: u64, swapped: bool) {
     let cp = Cp::of(player);
     let s = cp.scope(cpev::UNIT_TAKEN);
     s.u(unit).i(swapped as i64);
-    pk::own_unit(player, 2, unit, swapped);
+    pk::own_unit_taken(player, unit, swapped);
     if unit != 0 && !swapped {
         crate::ai::units_bind::on_taken(cp.cp_handle(), unit);
     }

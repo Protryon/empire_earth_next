@@ -31,8 +31,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let class = self.host.class;
-            crate::units::uc_create::find_safe_location(&mut crate::units::uc_body::game::Game::default(), class, unit);
+            crate::units::uc_create::find_safe_location(&mut crate::units::uc_body::game::Game::default(), unit);
         }
     }
     pub(super) fn release_unit(&mut self) {
@@ -193,12 +192,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let class = self.host.class;
-            crate::units::uc_create::move_to_tile_centre(
-                &mut crate::units::uc_body::game::Game::default(),
-                class,
-                unit,
-            );
+            crate::units::uc_create::move_to_tile_centre(&mut crate::units::uc_body::game::Game::default(), unit);
         }
     }
     pub(super) fn flee(&mut self) {

@@ -152,18 +152,6 @@ impl CreationEvent {
     }
 }
 
-// ---- the statements (from 300; `class` the body's class, `unit` its unit, `a` an object, `b`, `c` values)
-/// `f[0] = ` map `a`'s `GetTerrainPitch(the supplied transformation)`
-#[cfg(test)]
-pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
-/// `f[0] = ` map `a`'s `GetTerrainRoll(the supplied transformation)`
-#[cfg(test)]
-pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
-/// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
-pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
-/// `EECombatChainCapture(a, launch input b, the chain, launch output c)`
-pub const EE_UNITS_UC_CHAIN_CAPTURE: i32 = 369;
-
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
 const UNIT_TYPE_SPACE_TURRET: i64 = 0x302;
@@ -183,6 +171,7 @@ const MOVEMENT_AIR: i64 = 1;
 const ACTION_IDLE: i64 = 5000;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 /// `kWorldTileStrayDistance` (the world table's row)
+#[cfg(not(test))]
 #[cfg(not(test))]
 pub(super) const WORLD_TILE_STRAY_DISTANCE: i64 = 78;
 /// `EE_COMBAT_TAG('C', 'B', 'L', 'S')`, `EE_COMBAT_TAG('C', 'B', 'L', 'T')`
@@ -227,39 +216,11 @@ pub trait UcCreateRust: UcRust {
     fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain>;
 }
 
-/// One body's statements on its class and unit.
-pub(crate) struct S<'h, H: UcHost + ?Sized> {
+/// The unit and class passed to a group of related operations.
+pub(crate) struct UnitContext<'h, H: UcHost + ?Sized> {
     pub(crate) h: &'h mut H,
     pub(crate) class: u64,
     pub(crate) unit: u64,
-}
-
-impl<H: UcHost + ?Sized> S<'_, H> {
-    pub(crate) fn s(&mut self, op: i32) -> i64 {
-        self.h.uc(op, self.class, self.unit, 0, 0, 0, &mut [0.0; 4])
-    }
-    pub(crate) fn a(&mut self, op: i32, a: u64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, 0, 0, &mut [0.0; 4])
-    }
-    pub(crate) fn b(&mut self, op: i32, b: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, 0, b, 0, &mut [0.0; 4])
-    }
-    pub(crate) fn abc(&mut self, op: i32, a: u64, b: i64, c: i64) -> i64 {
-        self.h.uc(op, self.class, self.unit, a, b, c, &mut [0.0; 4])
-    }
-    /// a statement answering one float (`f[0]`)
-    pub(crate) fn float(&mut self, op: i32, a: u64, b: i64) -> f32 {
-        let mut f = [0.0; 4];
-        self.h.uc(op, self.class, self.unit, a, b, 0, &mut f);
-        f[0]
-    }
-    /// a statement taking (or answering) a point (`f[0..3]`)
-    pub(crate) fn point(&mut self, op: i32, a: u64, b: i64, c: i64, p: &mut [f32; 3]) -> i64 {
-        let mut f = [p[0], p[1], p[2], 0.0];
-        let r = self.h.uc(op, self.class, self.unit, a, b, c, &mut f);
-        p.copy_from_slice(&f[..3]);
-        r
-    }
 }
 
 fn set_position(t: &mut GeTransformation, p: [f32; 3]) {
@@ -286,11 +247,6 @@ fn reaches_planet(domains: i64, unit_type: i64) -> bool {
         || unit_type == UNIT_TYPE_ORBITAL_SPACE_STATION
 }
 
-/// The pending units' entry: pushed, referenced
-fn push_pending<H: UcHost + ?Sized>(s: &mut S<'_, H>, player: u64, unit: u64) {
-    s.h.created(s.class, CreationEvent::Pending { player, unit });
-}
-
 /// `CreateUnitAtTile`'s and `CreateUnitAtPoint`'s body: a unit of `class` for `player` at `point` (tile `x`, `y`)
 /// with `heading`, grounded and levelled on `map` when one is given, queued in the player's pending units.
 #[allow(clippy::too_many_arguments)]
@@ -304,91 +260,91 @@ pub fn create_at_point<H: UcHost + ?Sized>(
     map: u64,
     heading: f32,
 ) -> u64 {
-    let mut s = S { h, class, unit: 0 };
     let unit;
-    let kind = s.h.class_profile(class);
+    let kind = h.class_profile(class);
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
-        unit = s.h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
+        unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
         if map != 0 {
-            s.h.created(s.class, CreationEvent::SimpleCreated(unit));
+            h.created(class, CreationEvent::SimpleCreated(unit));
         }
     } else {
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, point);
         if map != 0 {
             let mut ground = point;
-            ground = s.h.project_ground(map, ground);
-            s.h.ground_location(class, &mut ground);
+            ground = h.project_ground(map, ground);
+            h.ground_location(class, &mut ground);
             set_position(&mut t, ground);
-            if !is_building_category(s.h.class_profile(class).category) {
-                orient(&mut s, &mut t, map, heading);
+            if !is_building_category(h.class_profile(class).category) {
+                orient(h, class, &mut t, map, heading);
             }
         }
-        let goal_count = s.h.class_profile(class).goal_queues;
+        let goal_count = h.class_profile(class).goal_queues;
         if map != 0 {
             let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-            s.h.level_ground(class, map, [x as i32, y as i32], &mut f[0]);
+            h.level_ground(class, map, [x as i32, y as i32], &mut f[0]);
             t.m[2][3] = f[0];
         }
-        let complex = s.h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
+        let complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
         unit = complex;
         if map != 0 {
-            s.h.created(s.class, CreationEvent::ComplexCreated(complex));
+            h.created(class, CreationEvent::ComplexCreated(complex));
         }
     }
-    push_pending(&mut s, player, unit);
-    s.h.created(s.class, CreationEvent::Count);
-    s.h.created(s.class, CreationEvent::Release(unit));
+    h.created(class, CreationEvent::Pending { player, unit });
+    h.created(class, CreationEvent::Count);
+    h.created(class, CreationEvent::Release(unit));
     unit
 }
 
 /// A unit's yaw `heading` with the terrain's pitch and roll where the class follows them; the pitch and roll
-fn orient<H: UcHost + ?Sized>(s: &mut S<'_, H>, t: &mut GeTransformation, map: u64, heading: f32) -> (f32, f32) {
+fn orient<H: UcHost + ?Sized>(h: &mut H, class: u64, t: &mut GeTransformation, map: u64, heading: f32) -> (f32, f32) {
     let mut pitch = 0.0f32;
     let mut roll = 0.0f32;
     t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-    let kind = s.h.class_profile(s.class);
+    let kind = h.class_profile(class);
     if kind.pitch {
-        pitch = s.h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Pitch);
+        pitch = h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Pitch);
     }
     if kind.roll {
-        roll = s.h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Roll);
+        roll = h.terrain_tilt(map, t, crate::terrain::ground::SlopeAxis::Roll);
     }
     t.set_orientation(RotationOrder::Ypr, heading, pitch, roll);
     (pitch, roll)
 }
 
 /// The tail both creations share: the media, the pending entry, the world entry, an airport's runways and the
-/// attached effect (`effect_flag` its keeps-unit argument)
+/// attached effect (`keep` its keeps-unit argument)
 #[allow(clippy::too_many_arguments)]
 fn add_created<H: UcHost + ?Sized>(
-    s: &mut S<'_, H>,
+    h: &mut H,
+    class: u64,
     player: u64,
     unit: u64,
     complex: u64,
     foundation: bool,
     creator: u64,
-    effect_flag: i64,
+    keep: bool,
 ) {
     if !foundation {
-        s.h.created(s.class, CreationEvent::ClassMedia { player, buttons: false });
+        h.created(class, CreationEvent::ClassMedia { player, buttons: false });
     }
-    s.h.created(s.class, CreationEvent::UnitMedia { unit, foundation });
-    push_pending(s, player, unit);
-    s.h.created(s.class, CreationEvent::Entry { unit, creator });
-    if s.h.class_profile(s.class).unit_type == UNIT_TYPE_AIRPORT {
-        s.h.created(s.class, CreationEvent::Runways { unit: complex, player, foundation });
+    h.created(class, CreationEvent::UnitMedia { unit, foundation });
+    h.created(class, CreationEvent::Pending { player, unit });
+    h.created(class, CreationEvent::Entry { unit, creator });
+    if h.class_profile(class).unit_type == UNIT_TYPE_AIRPORT {
+        h.created(class, CreationEvent::Runways { unit: complex, player, foundation });
     }
-    let effect = s.h.class_profile(s.class).attached_effect;
+    let effect = h.class_profile(class).attached_effect;
     if effect != 0 {
-        s.h.created(s.class, CreationEvent::Attach { unit, effect, keep: effect_flag != 0 });
+        h.created(class, CreationEvent::Attach { unit, effect, keep });
     }
 }
 
 /// The buttons a mobile unit's class preloads
-fn check_buttons<H: UcHost + ?Sized>(s: &mut S<'_, H>, class: u64, player: u64) {
-    if !s.h.is_land_building(class) {
-        s.h.created(s.class, CreationEvent::ClassMedia { player, buttons: true });
+fn check_buttons<H: UcHost + ?Sized>(h: &mut H, class: u64, player: u64) {
+    if !h.is_land_building(class) {
+        h.created(class, CreationEvent::ClassMedia { player, buttons: true });
     }
 }
 
@@ -402,36 +358,35 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut s = S { h, class, unit: 0 };
     let mut t = GeTransformation { m: transformation };
     let mut complex = 0u64;
-    let player = s.h.placement_player(player_id);
-    check_buttons(&mut s, class, player);
+    let player = h.placement_player(player_id);
+    check_buttons(h, class, player);
     let unit;
-    let kind = s.h.class_profile(class);
+    let kind = h.class_profile(class);
     if kind.complex != 1 && kind.unit_type != UNIT_TYPE_PATH_POINT {
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        unit = s.h.allocate_unit(class, player, Placement::Tile([x, y]));
-        s.h.created(s.class, CreationEvent::SimpleCreated(unit));
+        unit = h.allocate_unit(class, player, Placement::Tile([x, y]));
+        h.created(class, CreationEvent::SimpleCreated(unit));
     } else {
-        let id = s.h.class_profile(class).goal_queues;
+        let id = h.class_profile(class).goal_queues;
         let x = floor(t.m[0][3]);
         let y = floor(t.m[1][3]);
-        let map = s.h.world_map();
+        let map = h.world_map();
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        s.h.level_ground(class, map, [x, y], &mut f[0]);
+        h.level_ground(class, map, [x, y], &mut f[0]);
         t.m[2][3] = f[0];
-        complex = s.h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: id });
+        complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: id });
         unit = complex;
-        s.h.created(s.class, CreationEvent::ComplexCreated(complex));
-        if s.h.class_profile(class).reaches_planet() {
-            s.h.set_land_planet(complex);
+        h.created(class, CreationEvent::ComplexCreated(complex));
+        if h.class_profile(class).reaches_planet() {
+            h.set_land_planet(complex);
         }
     }
-    add_created(&mut s, player, unit, complex, foundation, creator, 1);
-    s.h.created(s.class, CreationEvent::Count);
-    s.h.created(s.class, CreationEvent::Release(unit));
+    add_created(h, class, player, unit, complex, foundation, creator, true);
+    h.created(class, CreationEvent::Count);
+    h.created(class, CreationEvent::Release(unit));
     unit
 }
 
@@ -446,55 +401,54 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
     foundation: bool,
     creator: u64,
 ) -> u64 {
-    let mut s = S { h, class, unit: 0 };
-    let map = s.h.world_map();
+    let map = h.world_map();
     let mut point = [x as i32 as f32, y as i32 as f32, 0.0f32];
     let mut complex = 0u64;
     if x != -10000 && y != -10000 {
         point[0] += 0.5;
         point[1] += 0.5;
     }
-    let player = s.h.placement_player(player_id);
-    check_buttons(&mut s, class, player);
+    let player = h.placement_player(player_id);
+    check_buttons(h, class, player);
     let unit;
-    let kind = s.h.class_profile(class);
+    let kind = h.class_profile(class);
     if kind.complex == 0 && kind.unit_type != UNIT_TYPE_PATH_POINT {
-        unit = s.h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
-        s.h.created(s.class, CreationEvent::SimpleCreated(unit));
+        unit = h.allocate_unit(class, player, Placement::Tile([x as i32, y as i32]));
+        h.created(class, CreationEvent::SimpleCreated(unit));
     } else {
         let mut t = GeTransformation::IDENTITY;
         let mut ground = point;
-        let world_map = s.h.world_map();
-        ground = s.h.project_ground(world_map, ground);
+        let world_map = h.world_map();
+        ground = h.project_ground(world_map, ground);
         set_position(&mut t, ground);
         let mut pitch = 0.0f32;
         let mut roll = 0.0f32;
-        if !is_building_category(s.h.class_profile(class).category) {
-            (pitch, roll) = orient(&mut s, &mut t, map, YAW_PI);
+        if !is_building_category(h.class_profile(class).category) {
+            (pitch, roll) = orient(h, class, &mut t, map, YAW_PI);
         }
-        let goal_count = s.h.class_profile(class).goal_queues;
+        let goal_count = h.class_profile(class).goal_queues;
         let mut f = [t.m[2][3], 0.0, 0.0, 0.0];
-        let world_map = s.h.world_map();
-        s.h.level_ground(class, world_map, [x as i32, y as i32], &mut f[0]);
+        let world_map = h.world_map();
+        h.level_ground(class, world_map, [x as i32, y as i32], &mut f[0]);
         t.m[2][3] = f[0];
-        complex = s.h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
+        complex = h.allocate_unit(class, player, Placement::Complex { matrix: t.m, queues: goal_count });
         unit = complex;
-        s.h.created(s.class, CreationEvent::ComplexCreated(complex));
-        if s.h.class_profile(class).reaches_planet() {
-            s.h.set_land_planet(complex);
+        h.created(class, CreationEvent::ComplexCreated(complex));
+        if h.class_profile(class).reaches_planet() {
+            h.set_land_planet(complex);
         }
-        s.h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
+        h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
-    add_created(&mut s, player, unit, complex, foundation, creator, 0);
-    s.h.created(s.class, CreationEvent::Count);
-    s.h.created(s.class, CreationEvent::Unlisted(unit));
-    s.h.created(s.class, CreationEvent::Release(unit));
+    add_created(h, class, player, unit, complex, foundation, creator, false);
+    h.created(class, CreationEvent::Count);
+    h.created(class, CreationEvent::Unlisted(unit));
+    h.created(class, CreationEvent::Release(unit));
     unit
 }
 
 /// `ReplantFarm(unit, player)`: the player's farms planted on the free plots of the 3x3 grid around the unit, each
 /// with one hit point (a wall farm's pieces turned to their places).
-pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, player: u64) {
+pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, unit: u64, player: u64) {
     let farm_type = h.farm_type(player);
     let (farm_class, farm) = h.class_by_type(farm_type);
     let [center_x, center_y] = h.tile_coords(unit).map(i64::from);
@@ -517,27 +471,21 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
             if (x != center_x || y != center_y)
                 && h.block_takes(player, farm_type as i32, x as i32, y as i32, size as i32, size as i32)
             {
-                let s = S { h: &mut *h, class, unit };
-                let wall = s.h.spawn_on_tile(farm_class, None, [x as i32, y as i32], player_id as i32);
-                s.h.set_unit_hit_points(wall, 1);
-                s.h.move_unit_to(wall, [x as i32, y as i32]);
+                let wall = h.spawn_on_tile(farm_class, None, [x as i32, y as i32], player_id as i32);
+                h.set_unit_hit_points(wall, 1);
+                h.move_unit_to(wall, [x as i32, y as i32]);
                 if farm_type == UNIT_TYPE_ROBOTIC_FARM {
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
                     if corner {
-                        let complex = s.h.complex_handle(wall);
-                        s.h.play_animation(complex, 0xb);
+                        let complex = h.complex_handle(wall);
+                        h.play_animation(complex, 0xb);
                     }
                     let mut t = GeTransformation::IDENTITY;
-                    let complex = s.h.complex_handle(wall);
-                    s.h.read_transform(complex, &mut t.m);
+                    let complex = h.complex_handle(wall);
+                    h.read_transform(complex, &mut t.m);
                     t.set_orientation(RotationOrder::Ypr, WALL_ROTATIONS[piece as usize], 0.0, 0.0);
-                    let complex = s.h.complex_handle(wall);
-                    s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
-                        class: s.class,
-                        unit: s.unit,
-                        target: complex,
-                        matrix: &t.m,
-                    });
+                    let complex = h.complex_handle(wall);
+                    h.edit_unit(complex, UnitEdit::Transform(t.m));
                 }
             }
             x += size;
@@ -551,28 +499,21 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
 /// `CreateRemainsUnit(unit)`: the class's remains unit for the dead unit's player at a free spot near where it died.
 pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = GeTransformation::IDENTITY;
-    let remains;
-    let tile;
-    let size;
-    let human;
-    {
-        let s = S { h: &mut *h, class, unit };
-        s.h.read_transform(unit, &mut t.m);
-        remains = s.h.remains_class(class);
-        if remains == 0 {
-            return;
-        }
-        tile = s.h.tile_coords(s.unit);
-        size = i64::from(s.h.class_profile(s.class).tile_size);
-        human = s.h.human_owner(unit);
+    h.read_transform(unit, &mut t.m);
+    let remains = h.remains_class(class);
+    if remains == 0 {
+        return;
     }
+    let tile = h.tile_coords(unit);
+    let size = h.class_profile(class).tile_size;
+    let human = h.human_owner(unit);
     let p = FindPlacement {
         point: position(&t),
         unit: 0,
         class: remains,
         x: tile[0] as u32,
         y: tile[1] as u32,
-        size: size as i32,
+        size,
         rings: 1,
         flags: [!human, false, false, false],
         target: unit,
@@ -583,9 +524,8 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
     if t.m[2][3] <= 0.0 || t.m[2][3].is_nan() {
         t.m[2][3] = 0.3;
     }
-    let s = S { h, class, unit };
-    let id = s.h.unit_player_id(s.unit) as i32;
-    s.h.spawn_at(remains, None, t.m, i64::from(id));
+    let id = h.unit_player_id(unit) as i32;
+    h.spawn_at(remains, None, t.m, i64::from(id));
 }
 
 fn flatten(t: &GeTransformation) -> [f32; 16] {
@@ -605,30 +545,37 @@ fn unflatten(rows: &[f32; 16]) -> GeTransformation {
 }
 
 /// Both launch paths install the effect before setting the launcher and attack goal.
-fn arm_shot<H: UcHost + ?Sized>(s: &mut S<'_, H>, shot: u64, shot_class: u64, target: u64, location: [f32; 3]) {
-    let effect = s.h.class_profile(s.class).creation_effect;
+fn arm_shot<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    shot: u64,
+    shot_class: u64,
+    target: u64,
+    location: [f32; 3],
+) {
+    let effect = h.class_profile(class).creation_effect;
     if effect != 0 {
-        s.h.created(s.class, CreationEvent::Attach { unit: shot, effect, keep: false });
+        h.created(class, CreationEvent::Attach { unit: shot, effect, keep: false });
     }
-    let complex = s.h.complex_handle(shot);
-    s.h.edit_unit(complex, UnitEdit::Launcher(s.class));
-    s.h.set_projectile_owner(complex, s.unit);
+    let complex = h.complex_handle(shot);
+    h.edit_unit(complex, UnitEdit::Launcher(class));
+    h.set_projectile_owner(complex, unit);
     let goal = if target != 0 {
-        let complex = s.h.complex_handle(shot);
-        s.h.new_attack_goal(complex, target)
+        let complex = h.complex_handle(shot);
+        h.new_attack_goal(complex, target)
     } else {
-        s.h.ground_attack(location)
+        h.ground_attack(location)
     };
-    let complex = s.h.complex_handle(shot);
-    s.h.assign_unit_goal(complex, goal);
-    let velocity = s.h.unit_velocity(s.unit);
-    let complex = s.h.complex_handle(shot);
-    s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
-    let unit = s.unit;
-    let here = s.h.physical_position(unit);
-    let complex = s.h.complex_handle(shot);
-    s.h.edit_unit(complex, UnitEdit::Height(here[2]));
-    s.h.launch_projectile(shot_class, complex, location);
+    let complex = h.complex_handle(shot);
+    h.assign_unit_goal(complex, goal);
+    let velocity = h.unit_velocity(unit);
+    let complex = h.complex_handle(shot);
+    h.edit_unit(complex, UnitEdit::Velocity(velocity));
+    let here = h.physical_position(unit);
+    let complex = h.complex_handle(shot);
+    h.edit_unit(complex, UnitEdit::Height(here[2]));
+    h.launch_projectile(shot_class, complex, location);
 }
 
 /// Launch and capture the same owned chain, from the local tag to its parents.
@@ -667,130 +614,113 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     cargo: u64,
 ) {
     let mut input = EeCombatLaunchIn::default();
-    let mut shot_class;
     let mut created = 0u64;
-    {
-        let s = S { h: &mut *h, class, unit };
-        let points = s.h.weapon_points(unit);
-        shot_class = s.h.projectile_class(class);
-        let unit_type = s.h.producer_type(unit);
-        input.kind = LAUNCH_KIND_SHOT;
-        input.special = i32::from(s.h.special_attack(unit));
-        input.has_special = i32::from(s.h.class_profile(s.class).special_attack);
-        input.capital =
-            i32::from(unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
-        input.legionnaire = i32::from(unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
-        input.point_count = points.unwrap_or_default() as i32;
-        input.weapon_index = s.h.weapon_tag(unit) as i32;
-        input.building = i32::from(s.h.class_profile(class).category == CATEGORY_BUILDING);
-        let projectile = s.h.projectile_class(class);
-        input.turn = i32::from(projectile == 0 || s.h.class_profile(projectile).category != CATEGORY_BOMB);
-        let mut here = GeTransformation::IDENTITY;
-        s.h.read_transform(unit, &mut here.m);
-        input.location = flatten(&here);
-        input.scale = s.h.unit_stats_scale(unit);
-        input.target = location;
-    }
+    let points = h.weapon_points(unit);
+    let mut shot_class = h.projectile_class(class);
+    let unit_type = h.producer_type(unit);
+    input.kind = LAUNCH_KIND_SHOT;
+    input.special = i32::from(h.special_attack(unit));
+    input.has_special = i32::from(h.class_profile(class).special_attack);
+    input.capital = i32::from(unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
+    input.legionnaire = i32::from(unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
+    input.point_count = points.unwrap_or_default() as i32;
+    input.weapon_index = h.weapon_tag(unit) as i32;
+    input.building = i32::from(h.class_profile(class).category == CATEGORY_BUILDING);
+    let projectile = h.projectile_class(class);
+    input.turn = i32::from(projectile == 0 || h.class_profile(projectile).category != CATEGORY_BOMB);
+    let mut here = GeTransformation::IDENTITY;
+    h.read_transform(unit, &mut here.m);
+    input.location = flatten(&here);
+    input.scale = h.unit_stats_scale(unit);
+    input.target = location;
     let index = launch_index(&input);
     let out = chained_launch(h, unit, &mut input, index, TAG_CBLS);
     let t = unflatten(&out.launch);
-    let mut s = S { h, class, unit };
     let mut x = i64::from(out.tile[0]);
     let mut y = i64::from(out.tile[1]);
-    if s.h.tile_at([x as i32, y as i32]) == 0 {
-        [x, y] = s.h.closest_launch_tile(position(&t)).map(i64::from);
+    if h.tile_at([x as i32, y as i32]) == 0 {
+        [x, y] = h.closest_launch_tile(position(&t)).map(i64::from);
     }
-    if s.h.special_attack(unit) {
+    if h.special_attack(unit) {
         if out.flaming != 0 {
-            shot_class = s.h.flaming_class();
-            let id = s.h.unit_player_id(s.unit) as i32;
-            created = s.h.spawn_on_tile(shot_class, Some(unit), [x as i32, y as i32], id);
+            shot_class = h.flaming_class();
+            let id = h.unit_player_id(unit) as i32;
+            created = h.spawn_on_tile(shot_class, Some(unit), [x as i32, y as i32], id);
         }
-        if !s.h.can_attack_target(unit, target) {
-            s.h.start_unit_action(unit, ACTION_IDLE);
+        if !h.can_attack_target(unit, target) {
+            h.start_unit_action(unit, ACTION_IDLE);
         }
-        s.h.edit_unit(s.unit, UnitEdit::ClearSpecial);
+        h.edit_unit(unit, UnitEdit::ClearSpecial);
     }
     if cargo != 0 {
         created = cargo;
-        shot_class = s.h.class_of_unit(cargo);
-        s.h.move_unit_to(cargo, [x as i32, y as i32]);
+        shot_class = h.class_of_unit(cargo);
+        h.move_unit_to(cargo, [x as i32, y as i32]);
     }
     if created == 0 {
-        let projectile = s.h.projectile_class(class);
-        let id = s.h.unit_player_id(s.unit) as i32;
-        created = s.h.spawn_on_tile(projectile, Some(unit), [x as i32, y as i32], id);
-        shot_class = s.h.projectile_class(class);
+        let projectile = h.projectile_class(class);
+        let id = h.unit_player_id(unit) as i32;
+        created = h.spawn_on_tile(projectile, Some(unit), [x as i32, y as i32], id);
+        shot_class = h.projectile_class(class);
     }
-    if s.h.paratrooper_bomber(unit) {
-        let complex = s.h.complex_handle(created);
-        s.h.transfer_passengers(unit, complex);
+    if h.paratrooper_bomber(unit) {
+        let complex = h.complex_handle(created);
+        h.transfer_passengers(unit, complex);
     }
-    let complex = s.h.complex_handle(created);
-    s.h.uc_typed(crate::units::uc_body::UcTypedOp::SetPhysical {
-        class: s.class,
-        unit: s.unit,
-        target: complex,
-        matrix: &t.m,
-    });
-    arm_shot(&mut s, created, shot_class, target, location);
+    let complex = h.complex_handle(created);
+    h.edit_unit(complex, UnitEdit::Transform(t.m));
+    arm_shot(h, class, unit, created, shot_class, target, location);
 }
 
 /// `LaunchFromTurret(unit, target, location)`: the class's projectile fired from the unit's turret weapon point
 /// (ee_combat's launch_from_turret); without a turret part, a plain `LaunchShot`.
 pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64, location: [f32; 3]) {
     let mut input = EeCombatLaunchIn::default();
-    let index;
-    {
-        let s = S { h: &mut *h, class, unit };
-        index = s.h.weapon_tag(unit);
-        let Some(part) = s.h.turret_part(unit) else {
-            launch_shot(h, class, unit, target, location, 0);
-            return;
-        };
-        input.kind = LAUNCH_KIND_TURRET;
-        let mut here = GeTransformation::IDENTITY;
-        s.h.read_transform(unit, &mut here.m);
-        input.location = flatten(&here);
-        input.scale = s.h.unit_stats_scale(unit);
-        input.yaw = s.h.turret_yaw(unit, part as usize);
-    }
+    let index = h.weapon_tag(unit);
+    let Some(part) = h.turret_part(unit) else {
+        launch_shot(h, class, unit, target, location, 0);
+        return;
+    };
+    input.kind = LAUNCH_KIND_TURRET;
+    let mut here = GeTransformation::IDENTITY;
+    h.read_transform(unit, &mut here.m);
+    input.location = flatten(&here);
+    input.scale = h.unit_stats_scale(unit);
+    input.yaw = h.turret_yaw(unit, part as usize);
     let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT);
     let t = unflatten(&out.launch);
-    let mut s = S { h, class, unit };
-    let projectile = s.h.projectile_class(class);
-    let id = s.h.unit_player_id(s.unit) as i32;
-    let shot = s.h.spawn_at(projectile, Some(unit), t.m, i64::from(id));
-    let projectile = s.h.projectile_class(class);
-    arm_shot(&mut s, shot, projectile, target, location);
+    let projectile = h.projectile_class(class);
+    let id = h.unit_player_id(unit) as i32;
+    let shot = h.spawn_at(projectile, Some(unit), t.m, i64::from(id));
+    let projectile = h.projectile_class(class);
+    arm_shot(h, class, unit, shot, projectile, target, location);
 }
 
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
 pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = S { h, class, unit };
-    s.h.place_death_class(class, unit);
-    if s.h.producer_type(unit) != UNIT_TYPE_CP_ICBM {
-        let effect = s.h.class_profile(class).death_effect;
+    h.place_death_class(class, unit);
+    if h.producer_type(unit) != UNIT_TYPE_CP_ICBM {
+        let effect = h.class_profile(class).death_effect;
         if effect != 0 {
-            s.h.created(class, CreationEvent::Attach { unit, effect, keep: false });
+            h.created(class, CreationEvent::Attach { unit, effect, keep: false });
         }
-        let sound = s.h.death_sound(unit);
+        let sound = h.death_sound(unit);
         if sound != 0 {
-            let params = s.h.sound_parameters(UnitSound { class, unit, sound });
-            s.h.play_death_sound(sound, params);
+            let params = h.sound_parameters(UnitSound { class, unit, sound });
+            h.play_death_sound(sound, params);
         }
     }
-    s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));
-    if !s.h.unit_is_wall(unit) {
-        s.h.play_animation(s.unit, 4);
+    h.edit_unit(unit, UnitEdit::PhysicsAction(2));
+    if !h.unit_is_wall(unit) {
+        h.play_animation(unit, 4);
     }
-    s.h.edit_unit(s.unit, UnitEdit::DisableCommands);
-    s.h.drop_unit_path(unit);
+    h.edit_unit(unit, UnitEdit::DisableCommands);
+    h.drop_unit_path(unit);
 }
 
 /// `FindSafeLocation(unit)`: a computer player's unit sent to an escape point, when one is found.
-pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, unit: u64) {
     if !h.computer_controlled(unit) {
         return;
     }
@@ -806,18 +736,17 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
 
 /// `MoveToTileCentre(unit)`: a goalless unit sent to the centre of its tile; with a goal, faced to the centre and
 /// placed there (short of it by the stray distance).
-pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h, class, unit };
-    if s.h.current_goal(s.unit) == 0 {
-        s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(0));
-        s.h.drop_unit_path(unit);
-        let [x, y] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
-        let z = if s.h.unit_can_fly(unit) { s.h.flight_height(unit) } else { s.h.unit_ground_height(unit) };
-        let goal = s.h.new_location([x, y, z]);
-        s.h.assign_unit_goal(unit, goal);
+pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
+    if h.current_goal(unit) == 0 {
+        h.edit_unit(unit, UnitEdit::PhysicsAction(0));
+        h.drop_unit_path(unit);
+        let [x, y] = h.tile_coords(unit).map(|v| v as f32 + 0.5);
+        let z = if h.unit_can_fly(unit) { h.flight_height(unit) } else { h.unit_ground_height(unit) };
+        let goal = h.new_location([x, y, z]);
+        h.assign_unit_goal(unit, goal);
     } else {
-        let [tx, ty] = s.h.tile_coords(s.unit).map(|v| v as f32 + 0.5);
-        let here = s.h.physical_position(unit);
+        let [tx, ty] = h.tile_coords(unit).map(|v| v as f32 + 0.5);
+        let here = h.physical_position(unit);
         let target = [tx, ty, here[2]];
         let current = here;
         let dx = target[0] - current[0];
@@ -825,27 +754,26 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let mut t = GeTransformation::IDENTITY;
         set_position(&mut t, target);
         t.set_orientation(RotationOrder::Ypr, heading, 0.0, 0.0);
-        s.h.edit_unit(
+        h.edit_unit(
             unit,
             UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: heading, pitch: 0.0, roll: 0.0 }),
         );
-        let depth = 1.0f32 - s.h.stray_distance();
+        let depth = 1.0f32 - h.stray_distance();
         let p = t.apply_point(Ge3DPoint { x: 0.0, y: depth, z: 0.0 });
         set_position(&mut t, [p.x, p.y, p.z]);
-        s.h.update_unit_tile(unit, &t.m);
+        h.update_unit_tile(unit, &t.m);
     }
 }
 
 /// `BaseUnitCreated(unit)`: full hit points, ammunition, behaviour, heal timer, standing still and idle.
 pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = S { h, class, unit };
-    s.h.edit_unit(s.unit, UnitEdit::HealDelayFrom(s.class));
-    s.h.restore_health(unit);
-    s.h.edit_unit(s.unit, UnitEdit::RememberMaxHitPoints);
-    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
-    s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));
-    s.h.start_unit_action(unit, ACTION_IDLE);
-    s.h.class_action_changed(s.class, s.unit);
+    h.edit_unit(unit, UnitEdit::HealDelayFrom(class));
+    h.restore_health(unit);
+    h.edit_unit(unit, UnitEdit::RememberMaxHitPoints);
+    h.edit_unit(unit, UnitEdit::Velocity(0.));
+    h.edit_unit(unit, UnitEdit::LoadoutFrom(class));
+    h.start_unit_action(unit, ACTION_IDLE);
+    h.class_action_changed(class, unit);
 }
 
 #[cfg(not(test))]
@@ -862,8 +790,8 @@ pub mod game {
                 model.animation,
                 crate::geom::graphic::Tags::Weapon,
             );
-            self.scratch.tags = part.points;
-            part.tag_count.map(|_| self.scratch.tags.len())
+            self.tags = part.points;
+            part.tag_count.map(|_| self.tags.len())
         }
         fn turret_part(&mut self, unit: u64) -> Option<u32> {
             let model = crate::units::host_fwd::unit_model_state(unit);
@@ -873,7 +801,7 @@ pub mod game {
                 crate::geom::graphic::Tags::WeaponWithTurrets,
             );
             let turret = part.turret_for(model.weapon_tag);
-            self.scratch.tags = part.points;
+            self.tags = part.points;
             turret
         }
         fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
@@ -886,14 +814,14 @@ pub mod game {
         fn tag_chain(&mut self, unit: u64, index: usize) -> Option<TagChain> {
             // Both launch paths selected the weapon mounts before computing
             // their index. Use the same list for the launch as for the count.
-            let tag = *self.scratch.tags.get(index)?;
+            let tag = *self.tags.get(index)?;
             let frame = crate::units::host_fwd::unit_frame(unit);
             Some(crate::world::game_hooks::shared().models.tag_chain(tag, frame))
         }
     }
 
-    pub fn replant(class: u64, unit: u64, player: u64) {
-        replant_farm(&mut Game::default(), class, unit, player);
+    pub fn replant(unit: u64, player: u64) {
+        replant_farm(&mut Game::default(), unit, player);
     }
 
     /// `CreateUnitAtTile`/`CreateUnitAtPoint` of `class`: a unit for `player` at (`x`, `y`) (its tile `tile_x`,

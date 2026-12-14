@@ -6,22 +6,18 @@
 #![deny(unreachable_patterns, non_snake_case)]
 
 use crate::units::audio::{self, Playback};
-use crate::units::uc_rest::{base_sound, inverse_max_velocity};
+use crate::units::uc_rest::base_sound;
 use std::os::raw::c_void;
-use std::ptr::null_mut;
 
 use crate::combat::goal_attack::attack_of;
 
 use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::ee_units_goal_point;
-use crate::units::host_fwd::graphic_effect;
-use crate::units::rec::with_unit;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::view::{ClassView, WorldRead, WorldView};
 
 use crate::app::minimap::live::{move_unit, Movement};
-use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 
 fn ptr_mut<T>(addr: u64) -> *mut T {
@@ -100,8 +96,7 @@ pub(super) fn farm_type(player: u64) -> i64 {
 pub(super) fn farm_owner(player: u64, class: u64) -> Option<i64> {
     let id = player_id(player).unwrap_or_default();
     let tech = crate::units::host_fwd::with_class(class, |k| k.fields.mTechnology)?;
-    let ok =
-        crate::units::player_kind::ee_units_player_can_produce(p(player), tech as i32, 0x20, 1, false, 3, null_mut());
+    let ok = crate::units::player_kind::can_produce(player, (tech as i32, 0x20, 1), false, 3, None);
     ok.then_some(i64::from(id))
 }
 
@@ -122,13 +117,6 @@ pub(super) fn technology_class(player: u64, tech: i32) -> u64 {
 pub(super) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
     let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
-    i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
-}
-
-/// `CreateEffectBetweenUnits` ignoring its output handle.
-fn between_units(from: u64, to: u64, effect: u64) -> i64 {
-    use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    let place = EffectPlace::BetweenUnits { from, to };
     i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
 }
 
@@ -181,93 +169,6 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
         Some((stats, world.units().handle_of_opt(u.complex.mOwner)))
     })??;
     Some(i64::from(crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(owner, stats, from, to, pitch) != 0))
-}
-
-/// Resolve a class statement, delegating only requests for game resources and presentation.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
-    // These operations act on the source or on the argument. Resolve any
-    // dependent class or continent before committing the change.
-    let edit = match op {
-        EE_UNITS_UC_RESET_TRAIL_TIMER => {
-            let fx = class_links(class)?.mTrailEffect.raw() as u64;
-            let time = crate::units::uc_view::effect_fields(fx).mTime1 as i32;
-            Some((unit, UnitEdit::TrailTimer(time)))
-        }
-        _ => None,
-    };
-    if let Some((target, edit)) = edit {
-        apply_unit_edit(target, edit);
-        return Some(0);
-    }
-    Some(match op {
-        // These operations need the live RTS world's camera or player slots.
-        // Copy only the requested data before any callback can change them.
-        // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
-        // the weather's IsInStorm(the unit's tile, false, true)
-        EE_UNITS_UC_IN_STORM => {
-            let (tx, ty) = with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY))?;
-            i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
-        }
-        // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
-        // the goals' members (EEUnitAI.cpp's one-call bodies)
-        EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
-            f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
-            0
-        }
-        // the effects (world effects.rs: the game's registered ones)
-        EE_UNITS_UC_TRAIL_EFFECT_ON => {
-            unit_effect(unit, class_links(class)?.mTrailEffect.raw() as u64, false);
-            0
-        }
-        EE_UNITS_UC_HORSE_BREATH => {
-            between_units(
-                unit,
-                unit,
-                graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectHorseBreathUnits as u32),
-            );
-            0
-        }
-        // the world's
-        // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
-        // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's
-        // tiles and continents (uu_host.rs), the kinds' dispatchers and the shots' Rust bodies
-        EE_UNITS_UC_ATTACK_FRAME_SET => {
-            let (special, firing_high, over_walls, unit_type) =
-                crate::units::host_fwd::with_unit_and_class(unit, |w, u, class| {
-                    let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                    Some((
-                        u.complex.mIsSpecialAttack,
-                        u.complex.mIsFiringHigh,
-                        w.upgrade(stats)?.fields.mCanFireOverWalls,
-                        class?.fields.mUnitType,
-                    ))
-                })??;
-            i64::from(crate::units::cu_wheel::ee_units_cu_attack_frame_set(special, unit_type, over_walls, firing_high))
-                as i32 as i64
-        }
-        // the players' tech trees (tech_view.rs: `mTechnologies->Get(id)`)
-        EE_UNITS_UC_MODEL_TAGS => {
-            let m = crate::units::host_fwd::unit_model(unit);
-            let tags = crate::world::game_hooks::shared().graphics.part(
-                m,
-                b as u8 as usize,
-                crate::geom::graphic::Tags::Kind(c as i32),
-            );
-            i64::from(tags.tag_count.is_some())
-        }
-        EE_UNITS_UC_TURRET_PART_COUNT => {
-            let m = crate::units::host_fwd::unit_model(unit);
-            crate::world::game_hooks::shared().graphics.turret_count(m) as i64
-        }
-        EE_UNITS_UC_TURRET_PART_POSITION => {
-            let m = crate::units::host_fwd::unit_model(unit);
-            let part = crate::world::game_hooks::shared().graphics.turret(m, b as usize);
-            f[..3].copy_from_slice(&part.map_or([0.0; 3], |p| p.position));
-            0
-        }
-        _ => return None,
-    })
 }
 
 /// The answer of the shot host's statement `op` (`ee_units_shot_op`'s: `unit` the shot, `class` its class, `arg`,

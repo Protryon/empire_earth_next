@@ -376,7 +376,7 @@ impl crate::units::selection::SelectionHost for GameGroups {
     }
     fn play_sound(&mut self, player: u64, unit: u64, which: u32) {
         let sound = crate::world::game_hooks::with_world_mut(|w| {
-            let slot = w.sound_turns.slot(which == 0, -1);
+            let slot = w.sound_turns.next(which == 0);
             let unit = w.units().get_by_handle(unit)?;
             let stats = crate::ids::StatsHandle::opt_u64(unit.unit.mStats);
             // Advance the sound turn even for a remote player. Only playback

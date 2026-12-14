@@ -221,7 +221,7 @@ fn convert_target<H: ConversionHost + ?Sized>(
     target: u64,
     mut convert: impl FnMut(&mut H, u64) -> u64,
 ) {
-    let s = S { h: &mut *h, class, unit };
+    let s = UnitContext { h: &mut *h, class, unit };
     let old_player = s.h.owner(target);
     s.h.release(unit);
     hide_conversion(s.h, class, unit);

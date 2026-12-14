@@ -69,9 +69,6 @@ impl UcHost for Flight {
         self.base.class_action_changed(c, u)
     }
 
-    fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
-        self.base.uc(op, class, unit, a, b, c, f)
-    }
     fn edit_unit(&mut self, unit: u64, edit: UnitEdit) {
         match &edit {
             UnitEdit::Commandable(v) => self.events.push(Commandable(*v)),

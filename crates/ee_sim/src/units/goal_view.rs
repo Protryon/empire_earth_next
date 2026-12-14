@@ -13,7 +13,7 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option
 use crate::world::{UnitView, WorldView};
 
 /// `kResourceAny`
-const RESOURCE_ANY: u64 = 1;
+pub(super) const RESOURCE_ANY: u64 = 1;
 
 /// The statement `op` of the goals' host when it is a plain one (None for the C++ table's).
 pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Option<i64> {
@@ -155,34 +155,7 @@ fn set_hit_points(unit: u64, value: i64) -> i64 {
     0
 }
 
-/// `ee_units_gt_host`'s plain statements (the tree gathering's: `a` a unit or a tile node, `b` a unit; EEUGRust.cpp).
-pub(crate) fn gt_view(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
-    use crate::units::uu_gather_tree::*;
-    Some(match op {
-        EE_UNITS_GT_RESOURCE_AMOUNT => Query::ResourceAmount.read(a)?,
-        EE_UNITS_GT_RESOURCE_TYPE => Query::ResourceType.read(a)?,
-        EE_UNITS_GT_CLEAR_RESOURCE_AMOUNT => edit_unit(a, |u| u.unit.mResourceAmount = 0)?,
-        EE_UNITS_GT_TILE_X => Query::TileX.read(a)?,
-        EE_UNITS_GT_TILE_Y => Query::TileY.read(a)?,
-        EE_UNITS_GT_LINE_OF_SIGHT => Query::LineOfSight.read(a)?,
-        EE_UNITS_GT_PLAYER => Query::Player.read(a)?,
-        // CanTake(b, kResourceWood) asks the unit's own resource type.
-        EE_UNITS_GT_CAN_TAKE => Query::CanTake(3).read(a)?,
-        EE_UNITS_GT_MAP_TILE => Query::MapTile(c as i32 as i64, d as i32 as i64).read(a)?,
-        EE_UNITS_GT_SET_GATHERED => {
-            crate::units::cu_misc::set_gathered_resource(
-                &mut crate::units::cu_body::game::Game::default(),
-                a,
-                b as u64,
-            );
-            0
-        }
-        EE_UNITS_GT_FAMILY => Query::Family.read(a)?,
-        _ => return None,
-    })
-}
-
-/// Read-only questions shared by the goal and tree-gathering hosts.
+/// Read-only questions for the goal host.
 enum Query {
     CanMoveOnTerrain(i32),
     PlayerId,
@@ -199,13 +172,6 @@ enum Query {
     CanTake(u64),
     Class,
     MaxHitPoints,
-    ResourceAmount,
-    ResourceType,
-    TileX,
-    TileY,
-    LineOfSight,
-    MapTile(i64, i64),
-    Family,
 }
 
 impl Query {
@@ -244,17 +210,6 @@ impl Query {
                 }
                 Self::Class => u()?.class_in(world)?.handle() as i64,
                 Self::MaxHitPoints => u()?.stats()?.max_hit_points(),
-                Self::ResourceAmount => u()?.resource_amount(),
-                Self::ResourceType => u()?.resource_type() as i64,
-                Self::TileX => u()?.tile_xy().0,
-                Self::TileY => u()?.tile_xy().1,
-                Self::LineOfSight => {
-                    let u = u()?;
-                    let sight: f32 = u.stats()?.upgrade().fields.mLineOfSight;
-                    i64::from((sight + u.sight()).to_bits())
-                }
-                Self::MapTile(x, y) => world.map()?.tile(x, y).map_or(0, |k| k.as_handle() as i64),
-                Self::Family => u()?.class_in(world)?.family() as i64,
             })
         })
     }
