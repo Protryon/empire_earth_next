@@ -4,6 +4,11 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c, d, e), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    grants: Vec<(u64, u32, usize)>,
+    copied: Vec<(u64, u64)>,
+    rebuilt: Vec<u64>,
+    children: Vec<(u64, u64)>,
+    replanted: Vec<(u64, usize)>,
     applied: Vec<(u64, [[f32; 4]; 4], bool)>,
     closest: Vec<[f32; 3]>,
     log: Vec<(i32, u64, u64, i64, i64, i64)>,
@@ -40,6 +45,24 @@ impl Mock {
     }
     fn find(&self, op: i32) -> Vec<(i32, u64, u64, i64, i64, i64)> {
         self.log.iter().filter(|e| e.0 == op).cloned().collect()
+    }
+}
+
+impl ConstructionHost for Mock {
+    fn grant(&mut self, player: u64, upgrade: u32) {
+        self.grants.push((player, upgrade, self.log.len()));
+    }
+    fn copy_from(&mut self, new: u64, source: u64) {
+        self.copied.push((new, source));
+    }
+    fn rebuild(&mut self, complex: u64) {
+        self.rebuilt.push(complex);
+    }
+    fn replace_children(&mut self, unit: u64, new: u64) {
+        self.children.push((unit, new));
+    }
+    fn replant(&mut self, unit: u64) {
+        self.replanted.push((unit, self.log.len()));
     }
 }
 
@@ -117,7 +140,8 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
         .answer_c(EE_UNITS_UB_CURRENT_PLAYER, 0, PLAYER as i64)
         .answer_c(EE_UNITS_UB_CLASS_OF_TYPE, UNIT_TYPE_SETTLEMENT, 32);
     convert_unit(&mut h, UNIT, 1, true);
-    assert_eq!(h.find(EE_UNITS_UB_BUY)[0].3, 77);
+    let restored = h.ops().iter().position(|&op| op == EE_UNITS_UB_SET_POINTS).unwrap();
+    assert_eq!(h.grants, [(PLAYER, 77, restored)]);
     assert_eq!(h.find(EE_UNITS_UB_SET_POINTS)[0].3, 12);
     assert_eq!(h.count(EE_UNITS_UB_UPGRADES_SHUFFLE), 0);
     assert_eq!(h.count(EE_UNITS_UB_ADAPTATION_CHAT), 1);
@@ -145,7 +169,7 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
     let copy = ops.iter().position(|&o| o == EE_UNITS_UB_UPGRADES_COPY).unwrap();
     assert_eq!(ops[copy + 1], EE_UNITS_UB_UPGRADES_SHUFFLE);
     assert_eq!(h.find(EE_UNITS_UB_UPGRADE_NAME)[0].3, 55);
-    assert_eq!(h.find(EE_UNITS_UB_BUY)[0].3, 55);
+    assert_eq!(h.grants[0].1, 55);
     assert_eq!(h.count(EE_UNITS_UB_ADAPTATION_CHAT), 0);
 }
 
@@ -168,7 +192,8 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
     assert_eq!(h.find(EE_UNITS_UB_SET_HIT_POINTS)[0], (EE_UNITS_UB_SET_HIT_POINTS, NEW_UNIT, 0, 2, 0, 0));
     assert_eq!(h.find(EE_UNITS_UB_GROUP_ADD), vec![(EE_UNITS_UB_GROUP_ADD, 90, NEW_UNIT, 0, 0, 0)]);
     assert_eq!(h.find(EE_UNITS_UB_KILL)[0].3, 2);
-    assert_eq!(h.find(EE_UNITS_UB_GATE_REPLACED).len(), 1);
+    assert_eq!(h.copied, [(NEW_UNIT, UNIT)]);
+    assert_eq!(h.children, [(UNIT, NEW_UNIT)]);
 }
 
 #[test]
@@ -178,7 +203,7 @@ fn a_detached_gate_child_does_not_replace_its_siblings() {
         .answer(EE_UNITS_UB_COMPLEX_OF, NEW_UNIT, NEW_UNIT as i64)
         .answer(EE_UNITS_UB_COMPLEX_OF, UNIT, UNIT as i64);
     assert_eq!(replace(&mut h, Replacement { unit: UNIT, player: 1, class: CLASS }, false), NEW_UNIT);
-    assert!(h.find(EE_UNITS_UB_GATE_REPLACED).is_empty());
+    assert!(h.children.is_empty());
 }
 
 #[test]
@@ -196,7 +221,7 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
     assert_eq!(hp, vec![UNIT, 11, 12]);
     assert_eq!(h.count(EE_UNITS_UB_ADD_FOR_UNSEEN), 1);
     assert_eq!(h.count(EE_UNITS_UB_PAY_CLASS), 1);
-    assert_eq!(h.count(EE_UNITS_UB_REPLANT_FARMS), 1);
+    assert_eq!(h.replanted, [(UNIT, h.log.len())]);
     let create = h.find(EE_UNITS_UB_CREATE_UNIT)[0];
     assert_eq!((create.2, create.3, create.4), (1, 3, 4));
 }

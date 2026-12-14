@@ -310,7 +310,10 @@ pub(crate) fn fwd_view(
                 done(ee_units_ucb_call(EE_UNITS_UCB_DO_UNIT_CREATED, [class, unit, 0], [0, 0], None))
             }
             (Kind::Buildings, EE_UNITS_UCB_SPACE_SET_BUILT) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_SET_BUILT, u, 1, 0, 1))
+                crate::units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
+                    (crate::host::game().apply_unit_action)(crate::units::uu_body::UnitAction::Replant { unit_id });
+                });
+                0
             }
             // Building and fortress creation both clear the built flag.
             // Only the later completion operation may trigger replanting.

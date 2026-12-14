@@ -367,7 +367,6 @@ pub const EE_UNITS_CU_ADD_CONTACT: i32 = 189;
 pub const EE_UNITS_CU_DO_KILL: i32 = 1;
 pub const EE_UNITS_CU_DO_INVALIDATE: i32 = 2;
 pub const EE_UNITS_CU_DO_START_PRODUCTION: i32 = 3;
-pub const EE_UNITS_CU_DO_SET_BUILT: i32 = 4;
 pub const EE_UNITS_CU_DO_START_ACTION: i32 = 5;
 pub const EE_UNITS_CU_DO_SET_ANIMATION: i32 = 6;
 pub const EE_UNITS_CU_DO_PAY_INSURANCE: i32 = 7;
@@ -409,17 +408,6 @@ pub trait CuHost {
     ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
         crate::world::game_hooks::area_records().affecting_template(effect)
     }
-
-    /// Creation and conversion both submit the same local input. Submit it
-    /// before loading buttons and marking this part paid, as the recorder and
-    /// pause checks see the game at the instant of submission.
-    #[cfg(not(test))]
-    fn replant(&mut self, unit_id: u32) {
-        (crate::host::game().apply_unit_action)(crate::units::uu_body::UnitAction::Replant { unit_id });
-    }
-
-    #[cfg(test)]
-    fn replant(&mut self, _unit_id: u32) {}
 
     #[cfg(not(test))]
     fn cancel_paths(&mut self, unit: u64) {
@@ -1058,10 +1046,18 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
     }
 }
 
-/// `SetBuilt(built, update_sight, load_buttons)` over the unit and its parts (its `long` arguments as the C++ takes
-/// them: tested for zero, `load_buttons` against 1).
-pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_sight: i64, load_buttons: i64) {
-    set_built_with(h, unit, built as i32 != 0, update_sight as i32 != 0, load_buttons == 1, CuHost::replant);
+// Clearing a foundation does not need a command stream. Walk the same part
+// chain and retain the original player read and flag write for each part.
+fn clear_built_parts<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
+    let mut part = unit;
+    loop {
+        sa(h, EE_UNITS_CU_EE_PLAYER, unit, part);
+        sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 0);
+        part = sa(h, EE_UNITS_CU_PART_NEXT, unit, part) as u64;
+        if part == 0 {
+            return;
+        }
+    }
 }
 
 // A fresh completion can send local input before the next part is visited.
@@ -1069,7 +1065,6 @@ pub fn set_built<H: CuHost + ?Sized>(h: &mut H, unit: u64, built: i64, update_si
 fn set_built_with<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,
-    built: bool,
     update_sight: bool,
     load_buttons: bool,
     mut replant: impl FnMut(&mut H, u32),
@@ -1077,11 +1072,11 @@ fn set_built_with<H: CuHost + ?Sized>(
     let mut part = unit;
     loop {
         let player = sa(h, EE_UNITS_CU_EE_PLAYER, unit, part);
-        if built && sa(h, EE_UNITS_CU_PART_IS_BUILT, unit, part) == 0 {
+        if sa(h, EE_UNITS_CU_PART_IS_BUILT, unit, part) == 0 {
             if sa(h, EE_UNITS_CU_PART_IS_LAND_BUILDING, unit, part) != 0 && update_sight {
                 sa(h, EE_UNITS_CU_PART_SIGHT_OFF, unit, part);
             }
-            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, i64::from(built));
+            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 1);
             if update_sight {
                 sa(h, EE_UNITS_CU_PART_SIGHT_ON, unit, part);
             }
@@ -1101,11 +1096,9 @@ fn set_built_with<H: CuHost + ?Sized>(
                 sa(h, EE_UNITS_CU_PART_LOAD_BUTTONS, unit, part);
             }
         } else {
-            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, i64::from(built));
+            sab(h, EE_UNITS_CU_PART_SET_BUILT, unit, part, 1);
         }
-        if built {
-            sa(h, EE_UNITS_CU_PART_PAID, unit, part);
-        }
+        sa(h, EE_UNITS_CU_PART_PAID, unit, part);
         part = sa(h, EE_UNITS_CU_PART_NEXT, unit, part) as u64;
         if part == 0 {
             return;
@@ -1303,7 +1296,6 @@ pub fn run<H: crate::units::cu_cargo::CuCargoHost + ?Sized>(
         EE_UNITS_CU_DO_KILL => kill(h, unit, a & 1 != 0, a & 2 != 0, a & 4 != 0),
         EE_UNITS_CU_DO_INVALIDATE => invalidate(h, unit),
         EE_UNITS_CU_DO_START_PRODUCTION => start_production(h, unit),
-        EE_UNITS_CU_DO_SET_BUILT => set_built(h, unit, a, b, c),
         EE_UNITS_CU_DO_START_ACTION => start_action(h, unit, a),
         EE_UNITS_CU_DO_SET_ANIMATION => set_animation(h, unit, a, b, c != 0),
         EE_UNITS_CU_DO_PAY_INSURANCE => pay_insurance(h, unit, float(a)),
@@ -1483,9 +1475,7 @@ pub mod game {
 
     /// Removing the built flag does not update sight, load buttons or send local input.
     pub fn clear_built(unit: u64) {
-        set_built_with_input(unit, false, false, false, |_| {
-            unreachable!("clearing the built flag cannot complete a unit")
-        });
+        clear_built_parts(&mut Game::default(), unit);
     }
 
     /// Complete the unit using the initiating command's synchronous local input.
@@ -1496,7 +1486,11 @@ pub mod game {
         load_buttons: bool,
         mut input: impl FnMut(u32),
     ) {
-        set_built_with(&mut Game::default(), unit, built, update_sight, load_buttons, |_, id| input(id));
+        if built {
+            set_built_with(&mut Game::default(), unit, update_sight, load_buttons, |_, id| input(id));
+        } else {
+            clear_built(unit);
+        }
     }
 
     /// Safe internal entry for `EE_UNITS_CU_DO_*` bodies on `unit`.
