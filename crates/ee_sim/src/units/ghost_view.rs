@@ -90,7 +90,6 @@ enum Query {
     StartFrame(usize),
     ClassMedia(Option<i32>),
     PostUnload,
-    WritePlayer,
     Volcano([i32; 2]),
     TileExists(i32, i32),
     Terrain(i64, i64),
@@ -116,7 +115,6 @@ enum Read {
     Value(i64),
     ClassMedia { player: u64, upgrade: u64, request: crate::units::upgrade_media::Request },
     PostUnload { player: u32, unit_type: i32 },
-    WritePlayer(u32),
     Volcano { player: u32, tile: [i32; 2] },
     StartFrame { model: u64, index: usize },
     LandBuilding(u64),
@@ -144,7 +142,6 @@ fn read_in(w: &World, ghost: u64, query: Query) -> Option<Read> {
             return Some(Read::ClassMedia { player: player(), upgrade, request });
         }
         Query::PostUnload => return Some(Read::PostUnload { player: owner_id(), unit_type: unit_type() }),
-        Query::WritePlayer => return Some(Read::WritePlayer(owner_id())),
         Query::Volcano(tile) => {
             let player = owner()?.raw_id();
             return Some(Read::Volcano { player, tile });
@@ -236,7 +233,6 @@ pub(crate) fn ghost_view(
         EE_UNITS_GHOST_M_SET_CLASS_MEDIA => Operation::Read(Query::ClassMedia(Some(b as i32))),
         EE_UNITS_GHOST_M_UNLOAD_CLASS_MEDIA => Operation::Read(Query::ClassMedia(None)),
         EE_UNITS_GHOST_M_POST_UNLOAD => Operation::Read(Query::PostUnload),
-        EE_UNITS_GHOST_M_WRITE_PLAYER_ID => Operation::Read(Query::WritePlayer),
         EE_UNITS_GHOST_M_START_FRAME => Operation::Read(Query::StartFrame(b as usize)),
         EE_UNITS_GHOST_TILE_SIZE => Operation::Read(Query::TileSize),
         EE_UNITS_GHOST_IS_COMPLEX => Operation::Read(Query::Complex),
@@ -298,15 +294,6 @@ pub(crate) fn ghost_view(
                     unit_type,
                 );
                 0
-            }
-            #[cfg(not(test))]
-            Read::WritePlayer(id) => {
-                let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: i64::from(id), ..Default::default() };
-                i64::from(crate::units::save_prim::game::ee_units_save_primitive(
-                    crate::units::player_save::SaveCtx(a as usize),
-                    crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-                    &mut io,
-                ))
             }
             Read::Volcano { player, tile } => i64::from(volcano_blocked(player, tile)),
             #[cfg(not(test))]
@@ -388,7 +375,6 @@ mod tests {
             })
         );
         assert_eq!(read_in(&world, ghost, Query::PostUnload), Some(Read::PostUnload { player: 12, unit_type: 1 }));
-        assert_eq!(read_in(&world, ghost, Query::WritePlayer), Some(Read::WritePlayer(12)));
         world.remove_upgrade(stats).unwrap();
         assert_eq!(read_in(&world, ghost, Query::StartFrame(5)), None);
     }

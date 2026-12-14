@@ -1873,15 +1873,6 @@ pub(crate) fn ghost(op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> 
         crate::units::ghost_make::EE_UNITS_GHOST_GATE_CLASS => {
             Some(class_of_kind(a, crate::units::kinds::EE_CLASS_KIND_GATE) as i64)
         }
-        crate::units::ghost_more::EE_UNITS_GHOST_M_WRITE_ULONG => {
-            let mut io = crate::units::player_save::EeUnitsPlayerSaveIo { i: b as u32 as i64, ..Default::default() };
-            let r = crate::units::save_prim::game::ee_units_save_primitive(
-                crate::units::player_save::SaveCtx(a as usize),
-                crate::units::player_save::EE_UNITS_PLAYER_SAVE_WRITE_ULONG,
-                &mut io,
-            );
-            Some(i64::from(r))
-        }
         // the unit a's Dereference()
         crate::units::ghost_body::EE_UNITS_GHOST_UNIT_DEREFERENCE => {
             crate::units::cu_fwd_view::release_unit_ref(a);
