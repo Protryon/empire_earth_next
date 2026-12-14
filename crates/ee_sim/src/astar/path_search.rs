@@ -276,7 +276,7 @@ impl PathSearch {
     /// `mModifier`; the bounded modifier is not dropped there, as in the original) and the view.
     pub fn destroy(mut self, world: &mut dyn TileWorld) {
         self.set_unit(world, 0);
-        self.release_base_modifier(world);
+        self.release_base_modifier();
         if let Some(view) = self.view_cb.take() {
             world.release_view(view);
         }
@@ -305,24 +305,28 @@ impl PathSearch {
         g.avoid_units = avoid_units;
     }
 
-    fn release_base_modifier(&mut self, _raw: &mut dyn TileWorld) {
+    fn release_base_modifier(&mut self) {
         self.modifier = None;
         self.goal_mut().modifier = 0;
     }
 
     /// `ReleaseModifier` (the bounded goal's drops its bounded modifier first).
-    pub fn release_modifier(&mut self, world: &mut dyn TileWorld) {
+    pub fn release_modifier(&mut self) {
         if self.bounded {
             self.bounded_modifier = None;
         }
-        self.release_base_modifier(world);
+        self.release_base_modifier();
     }
 
     /// `SetModifier`: referenced, pointed at the goal (the bounded goal's also as its bounded modifier).
-    pub fn set_modifier(&mut self, world: &mut dyn TileWorld, modifier: u64) {
-        self.release_modifier(world);
+    pub fn set_modifier(&mut self, modifier: u64) {
+        self.release_modifier();
         self.goal_mut().modifier = modifier;
         let Some(m) = modifier_obj::lookup(modifier) else { return };
+        self.attach_modifier(m);
+    }
+
+    fn attach_modifier(&mut self, m: modifier_obj::Modifier) {
         m.attach(&self.goal, false);
         if self.bounded && m.attach(&self.goal, true) {
             self.bounded_modifier = Some(m.clone());
@@ -330,10 +334,12 @@ impl PathSearch {
         self.modifier = Some(m);
     }
 
-    /// A new modifier of the machine type for this goal (sea, space), set and its own reference dropped.
-    fn type_modifier(&mut self, world: &mut dyn TileWorld, machine_type: i64) {
+    /// Transfer a new sea or space modifier directly to the goal.
+    fn type_modifier(&mut self, machine_type: i64) {
         if let Some(m) = modifier_obj::new_for_machine(machine_type, self.bounded, &self.goal) {
-            self.set_modifier(world, modifier_obj::handle(&m));
+            self.release_modifier();
+            self.goal_mut().modifier = modifier_obj::handle(&m);
+            self.attach_modifier(m);
         }
     }
 
@@ -360,7 +366,7 @@ impl PathSearch {
         self.m.found = false;
         // ClearSearch
         self.base_reset(world);
-        self.release_modifier(world);
+        self.release_modifier();
         self.blocked.clear();
         let bounded = self.bounded;
         let mut g = self.goal_mut();
@@ -706,7 +712,7 @@ impl<T: TileWorld> TileMachines for T {
     }
     fn set_tile_kind(&mut self, h: u64, kind: i64) {
         with_search(h, |s| {
-            s.type_modifier(self, kind);
+            s.type_modifier(kind);
             s.machine_type = kind as i32;
         });
     }
@@ -730,7 +736,7 @@ impl<T: TileWorld> TileMachines for T {
             s.reset(self);
             s.m.found = false;
             if keep {
-                s.release_modifier(self);
+                s.release_modifier();
                 s.set_unit(self, 0);
             }
         });
@@ -827,10 +833,10 @@ impl<T: TileWorld> Bounded for T {
         prepare(self, None);
     }
     fn bounded_kind(&mut self, kind: i64) {
-        with_search(bounded_handle(), |s| s.type_modifier(self, kind))
+        with_search(bounded_handle(), |s| s.type_modifier(kind))
     }
     fn bounded_modifier(&mut self, modifier: u64) {
-        with_search(bounded_handle(), |s| s.set_modifier(self, modifier))
+        with_search(bounded_handle(), |s| s.set_modifier(modifier))
     }
     fn bounded_unit(&mut self, unit: u64) {
         with_search(bounded_handle(), |s| s.set_unit(self, unit))
@@ -893,7 +899,7 @@ impl<T: TileWorld> Bounded for T {
         })
     }
     fn release_bounded_modifier(&mut self) {
-        with_search(bounded_handle(), |s| s.release_modifier(self))
+        with_search(bounded_handle(), PathSearch::release_modifier)
     }
     fn run_detour(&mut self, unit: u64, limit: i32, from: Tile, to: Tile) -> bool {
         with_search(bounded_handle(), |s| {
