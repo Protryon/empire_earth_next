@@ -72,14 +72,6 @@ pub const EE_COMBAT_SHOT_CLASS_SHOT_EFFECT: u32 = 8;
 
 // ---- the operations (`WorldHost::op`: `object`, `other`, the argument block in and out; the answer)
 
-/// `object`'s ignored entry `args[0]` into `args[0..6]` (tile x, y, from x, y, unit id, time).
-pub const EE_COMBAT_W_IGNORED_ENTRY: i32 = 1;
-/// `object`'s ignored entries `args[0]` to `args[1]` (-1: the end) erased.
-pub const EE_COMBAT_W_IGNORED_ERASE: i32 = 2;
-/// an entry `args[0..6]` pushed at the front of `object`'s list.
-pub const EE_COMBAT_W_IGNORED_PUSH: i32 = 3;
-/// `object`'s entry `args[0]`'s time set to `args[1]`.
-pub const EE_COMBAT_W_IGNORED_TIME: i32 = 4;
 /// `EEIsCornerBlocked(args[0], args[1], args[2], args[3])`.
 pub const EE_COMBAT_W_CORNER_BLOCKED: i32 = 5;
 /// `gContinentManager.CanGetToUnit(object, other)`.
@@ -167,6 +159,11 @@ const W_PATH_LIMIT: i32 = 0x23;
 
 /// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
 pub trait WorldHost: QueryHost {
+    fn ignored_list<R>(&mut self, _unit: u64, _read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
+        None
+    }
+    fn edit_ignored(&mut self, _unit: u64, _edit: impl FnOnce(&mut Vec<Ignored>)) {}
+
     /// Ordered snapshot for area damage. Hosts without a map have no occupants.
     fn tile_units(&mut self, _x: i32, _y: i32) -> Vec<EeCombatHandle> {
         Vec::new()
@@ -199,6 +196,13 @@ pub trait WorldHost: QueryHost {
 }
 
 impl<H: WorldHost> WorldHost for Stored<'_, H> {
+    fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
+        self.host.ignored_list(unit, read)
+    }
+    fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
+        self.host.edit_ignored(unit, edit)
+    }
+
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
         self.host.tile_units(x, y)
     }
@@ -265,40 +269,11 @@ fn tile<H: WorldHost>(h: &mut H, object: EeCombatHandle) -> (i32, i32) {
 
 // ---- the ignored targets
 
-/// One entry of a unit's `mIgnoredTargets` (an `EEComplexUnitAttacker`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Ignored {
-    /// the ignoring unit's tile, the target's ("from") tile
-    pub tile: (i32, i32),
-    pub from: (i32, i32),
-    pub unit_id: u32,
-    /// the game time the entry runs out
-    pub time: u32,
-}
+pub use crate::world::unit_fields::EeUnitsIgnoredTarget as Ignored;
 
-pub(crate) fn ignored_entry<H: WorldHost>(h: &mut H, unit: EeCombatHandle, index: u32) -> Ignored {
-    let mut a = [0; 12];
-    a[0] = i64::from(index);
-    h.op(EE_COMBAT_W_IGNORED_ENTRY, unit, 0, &mut a);
-    Ignored {
-        tile: (a[0] as i32, a[1] as i32),
-        from: (a[2] as i32, a[3] as i32),
-        unit_id: a[4] as u32,
-        time: a[5] as u32,
-    }
-}
-
-/// `std::find` of the target's id in the unit's list (the first entry from the front).
-fn find_ignored<H: WorldHost>(h: &mut H, unit: EeCombatHandle, id: u32) -> Option<(u32, Ignored)> {
-    let count = read(h, EE_COMBAT_Q_IGNORED_COUNT, unit);
-    (0..count).map(|i| (i, ignored_entry(h, unit, i))).find(|(_, e)| e.unit_id == id)
-}
-
-fn erase_ignored<H: WorldHost>(h: &mut H, unit: EeCombatHandle, from: u32, to: Option<u32>) {
-    let mut a = [0; 12];
-    a[0] = i64::from(from);
-    a[1] = to.map_or(-1, i64::from);
-    h.op(EE_COMBAT_W_IGNORED_ERASE, unit, 0, &mut a);
+/// The first matching record wins, even if it has expired.
+fn find_ignored<H: WorldHost>(h: &mut H, unit: EeCombatHandle, id: u32) -> Option<(usize, Ignored)> {
+    h.ignored_list(unit, |entries| entries.iter().copied().enumerate().find(|(_, e)| e.mUnitID == id)).flatten()
 }
 
 /// `EEComplexUnit::IsTargetIgnored(target, check_location)`: whether the unit ignores the target (with
@@ -317,17 +292,19 @@ pub fn is_target_ignored<H: WorldHost>(
     let here = tile(h, unit);
     let from = tile(h, target);
     let now = read(h, EE_COMBAT_Q_GAME_TIME, 0);
-    if entry.time <= now {
-        erase_ignored(h, unit, index, None);
+    if entry.mTime <= now {
+        h.edit_ignored(unit, |entries| entries.truncate(index));
         return false;
     }
     if !check_location {
         return true;
     }
-    if entry.tile == here && entry.from == from {
+    if (entry.mTileX, entry.mTileY) == here && (entry.mFromX, entry.mFromY) == from {
         return true;
     }
-    erase_ignored(h, unit, index, Some(index + 1));
+    h.edit_ignored(unit, |entries| {
+        entries.remove(index);
+    });
     false
 }
 
@@ -340,23 +317,12 @@ pub fn ignore_target<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCo
             let (x, y) = tile(h, unit);
             let (fx, fy) = tile(h, target);
             let time = read(h, EE_COMBAT_Q_GAME_TIME, 0).wrapping_add(W_IGNORE_TIME);
-            let mut a = [0; 12];
-            a[..6].copy_from_slice(&[
-                i64::from(x),
-                i64::from(y),
-                i64::from(fx),
-                i64::from(fy),
-                i64::from(id),
-                i64::from(time),
-            ]);
-            h.op(EE_COMBAT_W_IGNORED_PUSH, unit, 0, &mut a);
+            let entry = Ignored { mTileX: x, mTileY: y, mFromX: fx, mFromY: fy, mUnitID: id, mTime: time };
+            h.edit_ignored(unit, |entries| entries.insert(0, entry));
         }
         Some((index, _)) => {
             let time = read(h, EE_COMBAT_Q_GAME_TIME, 0).wrapping_add(W_IGNORE_TIME);
-            let mut a = [0; 12];
-            a[0] = i64::from(index);
-            a[1] = i64::from(time);
-            h.op(EE_COMBAT_W_IGNORED_TIME, unit, 0, &mut a);
+            h.edit_ignored(unit, |entries| entries[index].mTime = time);
         }
     }
 }
@@ -743,6 +709,25 @@ impl QueryHost for EeCombatWorldHost<'_> {
 }
 
 impl WorldHost for EeCombatWorldHost<'_> {
+    fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
+        #[cfg(test)]
+        if let Some(ctx) = self.query.ctx {
+            if let Some(fixture) = ctx.borrow_mut().fixture.as_deref_mut() {
+                return fixture.ignored_list(unit, read);
+            }
+        }
+        crate::combat::world_views::read_unit(unit, |u| read(&u.complex.mIgnoredTargets))
+    }
+    fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
+        #[cfg(test)]
+        if let Some(ctx) = self.query.ctx {
+            if let Some(fixture) = ctx.borrow_mut().fixture.as_deref_mut() {
+                return fixture.edit_ignored(unit, edit);
+            }
+        }
+        crate::combat::world_views::write_unit(unit, |u| edit(&mut u.complex.mIgnoredTargets));
+    }
+
     fn tile_units(&mut self, x: i32, y: i32) -> Vec<EeCombatHandle> {
         if !crate::world::game_hooks::is_installed() {
             return Vec::new();

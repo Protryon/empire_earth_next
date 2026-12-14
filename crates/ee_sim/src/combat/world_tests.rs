@@ -71,46 +71,15 @@ impl QueryHost for World {
 }
 
 impl WorldHost for World {
+    fn ignored_list<R>(&mut self, unit: u64, read: impl FnOnce(&[Ignored]) -> R) -> Option<R> {
+        self.ignored.get(&unit).map(|items| read(items))
+    }
+    fn edit_ignored(&mut self, unit: u64, edit: impl FnOnce(&mut Vec<Ignored>)) {
+        edit(self.ignored.entry(unit).or_default())
+    }
+
     fn op(&mut self, code: i32, object: EeCombatHandle, other: EeCombatHandle, args: &mut EeCombatWorldArgs) -> u64 {
         self.log.push((code, object, other, *args));
-        let list = self.ignored.entry(object).or_default();
-        match code {
-            EE_COMBAT_W_IGNORED_ENTRY => {
-                let e = list[args[0] as usize];
-                *args = [0; 12];
-                args[..6].copy_from_slice(&[
-                    i64::from(e.tile.0),
-                    i64::from(e.tile.1),
-                    i64::from(e.from.0),
-                    i64::from(e.from.1),
-                    i64::from(e.unit_id),
-                    i64::from(e.time),
-                ]);
-                return 0;
-            }
-            EE_COMBAT_W_IGNORED_ERASE => {
-                let to = if args[1] < 0 { list.len() } else { args[1] as usize };
-                list.drain(args[0] as usize..to);
-                return 0;
-            }
-            EE_COMBAT_W_IGNORED_PUSH => {
-                list.insert(
-                    0,
-                    Ignored {
-                        tile: (args[0] as i32, args[1] as i32),
-                        from: (args[2] as i32, args[3] as i32),
-                        unit_id: args[4] as u32,
-                        time: args[5] as u32,
-                    },
-                );
-                return 0;
-            }
-            EE_COMBAT_W_IGNORED_TIME => {
-                list[args[0] as usize].time = args[1] as u32;
-                return 0;
-            }
-            _ => {}
-        }
         if let Some(out) = self.outs.get(&(code, object, other)) {
             *args = *out;
         }
@@ -125,7 +94,7 @@ const UNIT: u64 = 0x100;
 const TARGET: u64 = 0x200;
 
 fn entry(tile: (i32, i32), from: (i32, i32), unit_id: u32, time: u32) -> Ignored {
-    Ignored { tile, from, unit_id, time }
+    Ignored { mTileX: tile.0, mTileY: tile.1, mFromX: from.0, mFromY: from.1, mUnitID: unit_id, mTime: time }
 }
 
 // ---- the ignored targets
@@ -136,7 +105,7 @@ fn an_unlisted_target_is_not_ignored_and_reads_no_tile() {
     w.ignored.insert(UNIT, vec![entry((1, 1), (2, 2), 7, 900)]);
     assert!(!is_target_ignored(&mut w, UNIT, TARGET, true));
     assert_eq!(w.ignored[&UNIT].len(), 1);
-    assert_eq!(w.ops(), vec![EE_COMBAT_W_IGNORED_ENTRY]);
+    assert!(w.ops().is_empty());
 }
 
 #[test]
