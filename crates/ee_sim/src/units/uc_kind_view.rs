@@ -8,7 +8,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::rec::{unit_view, with_unit};
-use crate::units::uc_view::{effect_detailed, long, physics_generate, Ctx, Kind};
+use crate::units::uc_view::{effect_detailed, long, Ctx, Kind};
 
 use crate::units::uc_anim::*;
 use crate::units::uc_create::*;

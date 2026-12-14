@@ -317,8 +317,7 @@ impl FlightHost for ClsGame {
                 Some(point(at))
             }
             GOAL_PATROL => {
-                let target =
-                    goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_PATROL_TARGET, (0, 0)) as u64;
+                let target = goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolTarget, (0, 0)) as u64;
                 Some(point(
                     rec::with_world_unit(target, |w, _| {
                         UnitView::from_world_handle(w, target).map(|u| u.location_in(w))
@@ -330,7 +329,7 @@ impl FlightHost for ClsGame {
             GOAL_EXPLORE => {
                 let mut p = [0.; 3];
                 crate::units::goal_calls::ee_units_goal_explore_center(
-                    crate::units::rust_goal::EE_UNITS_GOAL_EXPLORE_TILE,
+                    crate::units::rust_goal::GoalAction::ExploreTile,
                     goal,
                     &mut p,
                 );

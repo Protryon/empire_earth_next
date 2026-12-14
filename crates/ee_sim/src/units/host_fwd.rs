@@ -1672,7 +1672,7 @@ pub(crate) fn pursuing(candidate: u64, target: u64, include_gather: bool) -> boo
     }
     include_gather
         && goal_cast(goal, K::kGoalGather) != 0
-        && invoke(goal, rg::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0)) as u64 == target
+        && invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64 == target
 }
 
 pub(crate) fn search_attack_factor(unit: u64, a: u64) -> f32 {

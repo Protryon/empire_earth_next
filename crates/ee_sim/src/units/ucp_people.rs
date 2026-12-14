@@ -239,10 +239,8 @@ fn convert_target<H: ConversionHost + ?Sized>(
         let near = s.h.nearby(location);
         for &other in near.iter().rev() {
             let complex = s.h.complex_handle(other);
-            if complex != 0 && s.h.seen(unit, other) {
-                if can_convert(s.h, unit, complex).0 {
-                    convert(s.h, other);
-                }
+            if complex != 0 && s.h.seen(unit, other) && can_convert(s.h, unit, complex).0 {
+                convert(s.h, other);
             }
         }
     }

@@ -32,8 +32,6 @@ pub(super) fn ptr<T>(v: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(v as usize)
 }
 
-use crate::units::player::{with_player, with_player_mut};
-
 /// Town `t`'s record (an `EETown*`).
 fn town(t: u64) -> *mut crate::cp::town::EeTownFields {
     crate::astar::objects::town_fields_ptr(t)

@@ -159,7 +159,7 @@ impl MoveHost for ClsGame {
     fn goal_location(&mut self, goal: u64) -> Ge3DPoint {
         let mut p = [0.; 3];
         crate::units::goal_calls::ee_units_goal_point(
-            crate::units::rust_goal::EE_UNITS_GOAL_LOCATION,
+            crate::units::rust_goal::GoalAction::Location,
             goal,
             0,
             &mut p,
@@ -170,7 +170,7 @@ impl MoveHost for ClsGame {
     fn goal_destination(&mut self, goal: u64, unit: u64, from: Ge3DPoint) -> Ge3DPoint {
         let mut p = [from.x, from.y, from.z];
         crate::units::goal_calls::ee_units_goal_point(
-            crate::units::rust_goal::EE_UNITS_GOAL_DESTINATION,
+            crate::units::rust_goal::GoalAction::Destination,
             goal,
             unit,
             &mut p,
@@ -212,7 +212,7 @@ impl MoveHost for ClsGame {
         if goal == 0 || goal_obj::goal_kind_at(goal as usize) != crate::unit_ids::EEUnitGoalKind::kGoalGather as u8 {
             return false;
         }
-        let resource = goal_obj::invoke(goal, crate::units::rust_goal::EE_UNITS_GOAL_GATHER_FIELDS, (0, 0)) as u64;
+        let resource = goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::GatherFields, (0, 0)) as u64;
         const RESOURCE_WOOD: u32 = 3;
         resource != 0 && rec::with_unit(resource, |u| u.unit.mResourceType == RESOURCE_WOOD).unwrap_or(false)
     }
