@@ -138,3 +138,21 @@ fn tile_scan_stops_before_off_map_points_and_resumes_in_order() {
     assert!(!scan_tiles(&points, &mut index, (4, 2), |_, _| true));
     assert_eq!(index, points.len());
 }
+
+#[test]
+fn off_map_waypoint_uses_the_borrowed_world_terrain() {
+    let mut world = crate::World::new();
+    let mut map = crate::world::Map::new(1.0);
+    map.terrain.create_flat_mesh(8, 8);
+    let point = ee_base::math::types::Ge3DPoint::new(-12.0, 2.5, 0.0);
+    let (x, y) = map.terrain.closest_tile_to_point(point);
+    world.install_map(Box::new(map));
+    let waypoint = w(point.x, point.y, point.z, 1.0, 0.0);
+    let mut unit = crate::world::Unit::new(true);
+    let mut list = EeUnitsWaypoints::default();
+    list.push_back(waypoint);
+    unit.waypoints = Some(Box::new(list));
+    let (uid, _) = world.units_mut().insert(Box::new(unit), false);
+    assert_eq!(waypoint_at_tile_in(&world, uid, x, y), Some(waypoint));
+    assert_eq!(waypoint_at_tile_in(&world, uid, x + 1, y), None);
+}
