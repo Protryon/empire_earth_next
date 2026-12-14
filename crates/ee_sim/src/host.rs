@@ -12,7 +12,6 @@ use std::sync::OnceLock;
 
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
-    pub ee_units_snd_play: fn(crate::units::audio::Command<'_>),
     pub ee_units_media_load: fn(crate::units::upgrade_media::MediaRequest) -> i32,
     pub ee_units_g_calamity_create: fn(crate::tech::calamity_record::ResolvedCast),
     pub apply_unit_action: fn(crate::units::uu_body::UnitAction),

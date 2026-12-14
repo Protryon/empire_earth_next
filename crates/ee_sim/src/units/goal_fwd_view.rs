@@ -8,7 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::units::audio::{self, Command as SoundCommand, Playback};
+use crate::units::audio::{self, Playback};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 
@@ -149,15 +149,15 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::world::game_hooks::shared().sounds.handle(io.i[0] as i32 as u32) as i64
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY => {
-                audio::submit(SoundCommand::OneShot(a as usize, [io.f[0], io.f[1], io.f[2]]));
+                audio::one_shot(a as usize, [io.f[0], io.f[1], io.f[2]]);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_SOUND_PLAY_PLAIN => {
-                audio::submit(SoundCommand::OneShot(a as usize, [1.0, 0.0, 1.0]));
+                audio::one_shot(a as usize, [1.0, 0.0, 1.0]);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_PLAY_SAMPLE => {
-                audio::play(a, Playback::DefaultVolume, None);
+                audio::play(a, Playback::DefaultVolume);
                 0
             }
             crate::units::goal_split::EE_UNITS_GOAL_HOST_X_TELL_GROUP => {
