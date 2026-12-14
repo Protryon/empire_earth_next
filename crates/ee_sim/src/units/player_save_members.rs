@@ -7,19 +7,8 @@
 
 use std::ffi::c_void;
 
-use crate::units::player_save::{EeUnitsPlayerSaveIo, SaveFile};
+use crate::units::player_save::SaveFile;
 use crate::units::rts_player_save::{ee_units_rts_player_load, ee_units_rts_player_save};
-
-/// cbindgen:ignore
-mod game_calls {
-
-    // ee_game's and ee_render's bodies (resolved in the game's library: they are above ee_sim)
-}
-
-/// `EESaveFilePrimitive`: the file's primitives over the C++ `FSFile` in `file`.
-pub fn file_primitive(file: crate::units::player_save::SaveCtx, op: i32, _: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
-    crate::units::save_prim::game::ee_units_save_primitive(file, op, io)
-}
 
 /// A unit's id (`GetUnitID()`: the air traffic's save).
 fn unit_id(unit: *mut c_void) -> u32 {

@@ -14,9 +14,10 @@ struct Host {
 const PLACEMENT: u32 = 0x9191_9191;
 
 fn host_file(h: &mut Host) -> SaveFile<'_> {
-    SaveFile::with_sections(&mut h.file, move |file, op, index, io| {
+    let Host { file, tile, centers, log } = h;
+    SaveFile::with_sections(file, move |file, op, index, io| {
         if op >= 400 {
-            h.log.push(op);
+            log.push(op);
         }
         match op {
             EE_CP_SAVE_PLACEMENT_SAVE => file.write_ulong(PLACEMENT),
@@ -27,21 +28,21 @@ fn host_file(h: &mut Host) -> SaveFile<'_> {
                 r
             }
             EE_CP_SAVE_TOWN_TILE => {
-                io.i = h.tile[index as usize];
+                io.i = tile[index as usize];
                 OK
             }
             EE_CP_SAVE_SET_TOWN_TILE => {
-                h.tile[index as usize] = io.i;
+                tile[index as usize] = io.i;
                 OK
             }
             EE_CP_SAVE_CENTER_SAVE => {
-                let c = h.centers[index as usize];
+                let c = centers[index as usize];
                 file.write_ulong(c)
             }
             EE_CP_SAVE_CENTER_LOAD => {
                 let mut w = 0;
                 let r = file.read_ulong(&mut w);
-                h.centers.push(w);
+                centers.push(w);
                 r
             }
             _ => panic!("unknown section {op}"),

@@ -35,7 +35,7 @@ impl PlayerFile<'_> {
         }
         let herd = player_op(self.player, EE_UNITS_LISTS_HERDS, ListOp::At(index));
         let transfer = if save { herd_game::save } else { herd_game::load };
-        transfer(herd, self.file.major, self.file.minor, SaveCtx(self.file.file).as_ptr(), members::file_primitive)
+        transfer(herd, self.file.major, self.file.minor, SaveCtx(self.file.file))
     }
     fn load_off_map(&self, index: u32) -> i32 {
         with_lists_mut(self.player, |lists| {
