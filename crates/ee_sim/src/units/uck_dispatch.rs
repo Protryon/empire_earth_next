@@ -333,7 +333,7 @@ pub mod game {
             Initializer::AirAnimal => uca_air::air_animal_created(&mut Game::default(), class, unit),
             Initializer::Fortress => ucx_transports::fortress_created(&mut Game::default(), class, unit),
             Initializer::Gate => ucb_gate::gate_unit_created(&mut GameG, class, unit),
-            Initializer::Helicopter => uc_rest::helicopter_priest_created(&mut GameD::default(), class, unit),
+            Initializer::Helicopter => uc_rest::helicopter_priest_created(&mut Game::default(), class, unit),
             Initializer::HelicopterTransport => ucx_transports::helicopter_created(&mut Game::default(), class, unit),
             Initializer::SpaceBuilding => ucb_gate::space_unit_created(&mut GameG, class, unit),
             Initializer::SpaceTransport => ucx_transports::space_created(&mut Game::default(), class, unit),
@@ -484,7 +484,7 @@ pub mod game {
     }
 
     pub(crate) fn sound_params([class, unit, sound]: [u64; 3], outs: &mut SoundOuts<'_>) {
-        let h = &mut GameD::default();
+        let h = &mut crate::units::uc_body::game::Game::default();
         match sound_kind(kinds(class)) {
             SoundKind::Air => crate::units::uc_host_fwd::air_sound(class, unit, sound, outs),
             SoundKind::HelicopterPriest => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),

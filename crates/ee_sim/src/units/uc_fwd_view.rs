@@ -19,7 +19,6 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
-use crate::units::uc_rest::*;
 
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
@@ -62,7 +61,7 @@ pub(crate) fn complex_of(unit: i64) -> i64 {
 }
 
 /// The statement `op` of the host `kind` when it is such a call.
-pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
+pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64) -> Option<i64> {
     let (class, unit, a) = (x.class, x.unit, x.a);
     let (k, u, o, n) = (p(class), p(unit), p(a), null_mut::<c_void>());
     {
@@ -108,20 +107,10 @@ pub(crate) fn fwd_view(kind: Kind, x: &Ctx<'_>, op: i32, b: i64, c: i64, f: &mut
                 0
             }
             // the one-call statements of the class, ground, buildings and air hosts (units round 16, fork C)
-            (_, EE_UNITS_UC_R_LANDING_POINT) => {
-                let mut pt = [f[0], f[1], f[2]];
-                crate::units::landing::ee_units_find_landing_point(unit, &mut pt);
-                f[..3].copy_from_slice(&pt);
-                0
-            }
             // the one-call statements of round 17 (fork B): the members' Rust bodies, as the members called them
             (_, EE_UNITS_UC_HEAL_IN_RANGE) => {
                 let target = crate::combat::goal_heal::ee_combat_heal_target(a);
                 i64::from(crate::combat::cg_query::cgq_heal_in_range(unit, target))
-            }
-            (_, EE_UNITS_UC_R_HEIGHT_AT) => {
-                f[0] = crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, f[0], f[1], f[2]);
-                0
             }
             (_, EE_UNITS_UC_CREATE_UNIT) => {
                 let player = i64::from(x.u()?.player()?.id());

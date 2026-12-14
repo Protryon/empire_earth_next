@@ -5,8 +5,27 @@ const VOLCANO_RADII: i32 = -71;
 const VOLCANO_DRAW: i32 = -72;
 const VOLCANO_TILE: i32 = -73;
 
+#[derive(Debug, PartialEq)]
+enum FlightRead {
+    Drop,
+    Aim,
+    Goal,
+    Priest,
+    Landing([f32; 3]),
+    Path(u64, [f32; 3], bool),
+}
+use FlightRead::*;
 #[derive(Default)]
-pub struct Search {
+pub struct RestFixture {
+    flight: Vec<FlightRead>,
+    height_at: Option<usize>,
+    applies: bool,
+    launcher_reads: Vec<u64>,
+    elevation_rows: Vec<i64>,
+    captures: Vec<EeCombatElevationIn>,
+    audio: Option<([f32; 3], f32)>,
+    doppler: Option<(u64, usize)>,
+
     pub terrain: i64,
     pub edges: Vec<[i32; 2]>,
     sight: f32,
@@ -18,35 +37,95 @@ pub struct Search {
     facing: Option<([f32; 2], bool)>,
 }
 impl UcRestRust for Mock {
+    fn drop_point(&mut self, _: u64) -> [f32; 3] {
+        self.rest.flight.push(Drop);
+        [0.; 3]
+    }
+    fn goal_destination(&mut self, _: u64, _: u64) -> [f32; 3] {
+        self.rest.flight.push(Goal);
+        [0.; 3]
+    }
+    fn priest_destination(&mut self, _: u64, _: &mut [f32; 3]) {
+        self.rest.flight.push(Priest);
+    }
+    fn landing_point(&mut self, _: u64, p: &mut [f32; 3]) {
+        self.rest.flight.push(Landing(*p));
+    }
+    fn flight_height(&mut self, _: (u64, u64), _: [f32; 3]) -> f32 {
+        self.rest.height_at = Some(self.log.len());
+        4.5
+    }
+    fn target_category(&mut self, _: u64) -> i64 {
+        11
+    }
+    fn elevation_launcher(&mut self, _: i64) -> bool {
+        self.rest.applies
+    }
+    fn launcher_category(&mut self, unit: u64) -> i64 {
+        self.rest.launcher_reads.push(unit);
+        7
+    }
+    fn elevation_applies(&mut self, attacker: i64, target: i64) -> bool {
+        (attacker, target) == (7, 11)
+    }
+    fn launch_height(&mut self, _: u64) -> f32 {
+        6.
+    }
+    fn elevation_value(&mut self, row: i64) -> f32 {
+        self.rest.elevation_rows.push(row);
+        row as f32
+    }
+    fn ground_bonus(&mut self, _: u64) -> f32 {
+        1.5
+    }
+    fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32 {
+        self.rest.captures.push(*input);
+        1.25
+    }
+    fn sound_height(&mut self, _: u64) -> f32 {
+        0.5
+    }
+    fn sample_volume(&mut self, _: u64) -> f32 {
+        0.25
+    }
+    fn spatial_sound(&mut self, v: f32, p: [f32; 3]) -> [f32; 3] {
+        self.rest.audio = Some((p, v));
+        [0.1, 0.2, 0.3]
+    }
+    fn doppler_pitch(&mut self, u: u64, _: f32, pitch: &mut f32) {
+        self.rest.doppler = Some((u, self.seen_reads.len()));
+        *pitch = 0.625;
+    }
+
     fn sight_range(&mut self, _: u64) -> f32 {
-        self.search.sight
+        self.rest.sight
     }
     fn gathering_storage(&mut self, _: u64) -> u64 {
-        self.search.storage
+        self.rest.storage
     }
     fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool {
         assert_eq!((storage, unit), (30, 2));
         true
     }
     fn healing_candidate(&mut self, _: u64, other: u64) -> bool {
-        self.search.checked.push(other);
+        self.rest.checked.push(other);
         true
     }
     fn target_reachable(&mut self, _: u64, other: u64) -> bool {
-        other == self.search.reachable
+        other == self.rest.reachable
     }
     fn target_continent(&mut self, _: u64) -> u64 {
         panic!("no target supplied")
     }
     fn tile_continent(&mut self, xy: [i32; 2]) -> u64 {
-        self.search.continents.push(xy);
+        self.rest.continents.push(xy);
         7
     }
     fn land_continent(&mut self, _: u64) -> bool {
-        self.search.land.pop_front().unwrap()
+        self.rest.land.pop_front().unwrap()
     }
     fn facing_point(&mut self, _: (u64, u64), xy: [f32; 2], tolerance: bool) -> bool {
-        self.search.facing = Some((xy, tolerance));
+        self.rest.facing = Some((xy, tolerance));
         true
     }
 
@@ -87,10 +166,10 @@ impl UcRestRust for Mock {
     }
 
     fn path_toward(&mut self, unit: u64, _from: [f32; 3], to: [f32; 3], snap: bool) {
-        self.log.push((-3, unit, to[2] as i64, i64::from(snap)));
+        self.rest.flight.push(Path(unit, to, snap));
     }
-    fn aim_point(&mut self, unit: u64, _target: [f32; 3]) -> [f32; 3] {
-        self.log.push((-4, unit, 0, 0));
+    fn aim_point(&mut self, _: u64, _target: [f32; 3]) -> [f32; 3] {
+        self.rest.flight.push(Aim);
         [1.0, 2.0, 3.0]
     }
     fn units_near(&mut self, _center: [f32; 3], radius: f32) -> Vec<u64> {
@@ -110,28 +189,24 @@ impl UcRestRust for Mock {
 fn a_helicopter_priest_aims_at_its_attack_and_lands() {
     let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_ATTACK_UNIT);
     helicopter_priest_path(&mut h, 1, 2);
-    let ops = h.ops();
-    let find = h.at(EE_UNITS_UC_R_FIND_DROP_LOCATION);
-    assert_eq!(ops[find + 1], -4);
-    assert!(h.at(EE_UNITS_UC_R_LANDING_POINT) < h.at(-3));
-    assert_eq!(h.args(-3), [(2, 3, 0)]);
+    assert_eq!(h.rest.flight, [Drop, Aim, Landing([1., 2., 3.]), Path(2, [1., 2., 3.], false)]);
     let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_CAST_CALAMITY);
     helicopter_priest_path(&mut h, 1, 2);
-    assert!(h.at(EE_UNITS_UC_R_GOAL_DESTINATION) < h.at(EE_UNITS_UC_R_PRIEST_DESTINATION));
+    assert_eq!(h.rest.flight[..2], [Goal, Priest]);
     let mut h = Mock::default().with_goal_kind(GOAL_EXPLORE).cruise(7.0);
     helicopter_priest_path(&mut h, 1, 2);
-    assert_eq!(h.floats_of(EE_UNITS_UC_R_LANDING_POINT)[0][2], 7.0);
+    assert!(h.rest.flight.contains(&Landing([0., 0., 7.])));
 }
 
 #[test]
 fn a_new_helicopter_priest_takes_its_height() {
-    let mut h = Mock::default().float(EE_UNITS_UC_R_HEIGHT_AT, [4.5, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default();
     helicopter_priest_created(&mut h, 1, 2);
     let (unit, completed, _) = h.transform_reads[0];
     assert_eq!(unit, 2);
     assert!(completed <= h.class_actions[0].2);
     let (at, id, z) = h.transform_writes[0];
-    assert!(h.at(EE_UNITS_UC_R_HEIGHT_AT) < at);
+    assert!(h.rest.height_at.unwrap() <= at);
     assert_eq!((id, z), (2, 4.5));
     assert!(h.edited(2, UnitEdit::Height(4.5)));
 }
@@ -139,8 +214,8 @@ fn a_new_helicopter_priest_takes_its_height() {
 #[test]
 fn the_next_resource_is_searched_around_the_storage_first() {
     let mut h = Mock::default().with_goal(9).with_goal_kind(GOAL_GATHER);
-    h.search.storage = 30;
-    h.search.sight = 2.5;
+    h.rest.storage = 30;
+    h.rest.sight = 2.5;
     let mut calls = Vec::new();
     let found = find_next_resource(&mut h, 1, 2, |center, range| {
         calls.push((center, range));
@@ -158,37 +233,32 @@ fn the_next_resource_is_searched_around_the_storage_first() {
 
 #[test]
 fn the_elevation_factor_reads_the_launcher_and_heights() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UC_R_ELEVATION_LAUNCHER, 1)
-        .answer(EE_UNITS_UC_R_ELEVATION_ATTACKER, 1)
-        .answer(EE_UNITS_UC_R_ELEVATION_TARGET, 1)
-        .float(EE_UNITS_UC_R_HEIGHT, [6.0, 0.0, 0.0, 0.0])
-        .float(EE_UNITS_UC_R_ELEVATION, [1.25, 0.0, 0.0, 0.0]);
+    let mut h = Mock::default();
+    h.rest.applies = true;
     assert_eq!(elevation_factor(&mut h, 1, 2, 3), 1.25);
-    assert!(h.has(EE_UNITS_UC_R_LAUNCHER_CATEGORY));
-    assert!(h.has(EE_UNITS_UC_R_HEIGHT));
-    let rows: Vec<i64> = h.args(EE_UNITS_UC_R_WORLD_FLOAT).iter().map(|e| e.1).collect();
-    assert_eq!(rows, [53, 54, 55, 56]);
+    assert_eq!(h.rest.launcher_reads, [2]);
+    assert_eq!(h.rest.elevation_rows, [53, 54, 55, 56]);
+    assert_eq!(h.rest.captures[0].own_z, 6.);
+    assert_eq!(h.rest.captures[0].high_bonus, 1.5);
     let mut h = Mock::default();
     elevation_factor(&mut h, 1, 2, 3);
-    assert!(!h.has(EE_UNITS_UC_R_WORLD_FLOAT));
-    assert!(h.has(EE_UNITS_UC_R_ELEVATION));
+    assert!(h.rest.elevation_rows.is_empty());
+    assert_eq!(h.rest.captures, [EeCombatElevationIn::default()]);
 }
 
 #[test]
 fn a_simple_unit_sounds_at_its_tile_corner() {
-    let mut h = Mock::default()
-        .with_coords(4, 5)
-        .float(EE_UNITS_UC_R_TILE_HEIGHT_OF, [0.5, 0.0, 0.0, 0.0])
-        .float(EE_UNITS_UC_R_COMPUTE_SOUND, [0.1, 0.2, 0.3, 0.0]);
+    let mut h = Mock::default().with_coords(4, 5);
     let (mut v, mut p, mut q) = (9.0f32, 9.0f32, 9.0f32);
     let mut outs = SoundOuts { volume: &mut v, pan: &mut p, pitch: &mut q };
     base_sound(&mut h, 1, 2, 0, &mut outs);
     assert_eq!((*outs.volume, *outs.pan, *outs.pitch), (0.1, 0.2, 0.3));
-    assert_eq!(h.floats_of(EE_UNITS_UC_R_COMPUTE_SOUND)[0], [4.0, 5.0, 0.5, 1.0]);
-    let mut h = Mock::default().with_complex(8).answer(EE_UNITS_UC_R_HAS_TILE_NODE, 1);
+    assert_eq!(h.rest.audio, Some(([4., 5., 0.5], 1.)));
+    let mut h = Mock::default().with_complex(8).placed();
     helicopter_priest_sound(&mut h, 1, 2, 0, &mut outs);
-    assert!(h.at(EE_UNITS_UC_R_DOPPLER_PITCH) < h.at(EE_UNITS_UC_R_IS_SEEN));
+    assert_eq!(h.rest.doppler, Some((2, 0)));
+    assert_eq!(h.seen_reads.last().unwrap().1, 8);
+    assert_eq!(q, 0.625);
     assert_eq!(v, 0.0);
 }
 
@@ -302,40 +372,40 @@ fn the_volcano_erupts_toward_a_random_point() {
 #[test]
 fn the_target_near_is_the_last_healable_reachable_unit() {
     let mut h = Mock::default();
-    h.search.sight = 6.;
-    h.search.reachable = 12;
+    h.rest.sight = 6.;
+    h.rest.reachable = 12;
     let mut out = 99u64;
     assert!(find_target_near(&mut h, 1, 2, 0.0, &mut out));
     assert_eq!(out, 12);
-    assert_eq!(h.search.checked, [13, 12]);
+    assert_eq!(h.rest.checked, [13, 12]);
     assert_eq!(h.args(-5), [(0, 6, 0)]);
 }
 
 #[test]
 fn the_container_continent_scans_the_tiles_from_the_end() {
     let mut h = Mock::default().with_tile(8);
-    h.search.land.extend([false, true]);
+    h.rest.land.extend([false, true]);
     assert_eq!(container_continent(&mut h, 1, 2, 0), 7);
-    assert_eq!(h.search.continents, [[8, 9], [6, 7]]);
+    assert_eq!(h.rest.continents, [[8, 9], [6, 7]]);
     assert_eq!(h.ops()[0], -6);
 }
 
 #[test]
 fn a_free_tile_is_no_cliff_water_space_or_edge() {
     let mut h = Mock::default().with_tile(4);
-    h.search.terrain = 3;
+    h.rest.terrain = 3;
     assert!(tile_free(&mut h, 1, 2));
     let mut h = Mock::default().with_tile(4);
-    h.search.terrain = TERRAIN_SPACE;
+    h.rest.terrain = TERRAIN_SPACE;
     assert!(!tile_free(&mut h, 1, 2));
-    assert!(h.search.edges.is_empty());
+    assert!(h.rest.edges.is_empty());
 }
 
 #[test]
 fn a_unit_faces_its_target_tile_centre_when_simple() {
     let mut h = Mock::default().with_coords(3, 4);
     assert!(faces_target(&mut h, 1, 2, 9, true));
-    assert_eq!(h.search.facing, Some(([3.5, 4.5], true)));
+    assert_eq!(h.rest.facing, Some(([3.5, 4.5], true)));
 }
 
 #[test]

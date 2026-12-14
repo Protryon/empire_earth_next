@@ -16,7 +16,6 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
-use crate::units::uc_rest::*;
 use crate::world::view::{ClassView, PlayerView, TileView, UnitView, WorldRead, WorldView};
 
 /// Looks up the physics model kind (`0..12`) for a `PhysicsModelHandle` pointing into `pm::MODELS`.
@@ -148,7 +147,7 @@ pub(crate) fn uc_view(
                 return Some(v);
             }
         }
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(kind, &x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(kind, &x, op, b, c) {
             return Some(v);
         }
         if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {
@@ -200,17 +199,11 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
     let world = || x.world();
     Some(match op {
         // `inPlayer->mPendingUnits.push_back(inUnit)`: the player's Rust list (player_lists.rs)
-        // Resolve the source and its linked records together. NEXT_PART alone
-        // treats a null argument as a request for the receiver's successor.
         EE_UNITS_UC_HEAL_EFFECT
         | EE_UNITS_UC_YAW_VELOCITY
         | EE_UNITS_UC_CARGO_AT
-        | EE_UNITS_UC_R_HIGH_GROUND_BONUS
         | EE_UNITS_UC_COMPUTER_PLAYER
         | EE_UNITS_UC_PRODUCER_IS_CURRENT
-        | EE_UNITS_UC_R_CATEGORY_OF
-        | EE_UNITS_UC_R_LAUNCHER_CATEGORY
-        | EE_UNITS_UC_R_TILE_HEIGHT_OF
         | EE_UNITS_UC_CONTAINER_OF
         | EE_UNITS_UC_CONTAINER
         | EE_UNITS_UC_MUZZLE_FLASH
@@ -221,10 +214,8 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 EE_UNITS_UC_HEAL_EFFECT
                 | EE_UNITS_UC_YAW_VELOCITY
                 | EE_UNITS_UC_CARGO_AT
-                | EE_UNITS_UC_R_HIGH_GROUND_BONUS
                 | EE_UNITS_UC_COMPUTER_PLAYER
                 | EE_UNITS_UC_PRODUCER_IS_CURRENT
-                | EE_UNITS_UC_R_LAUNCHER_CATEGORY
                 | EE_UNITS_UC_CONTAINER
                 | EE_UNITS_UC_UNIT_IS_WALL
                 | EE_UNITS_UC_CAN_FLY => unit,
@@ -238,12 +229,7 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 // Preserve ownership while a player is staged during loading.
                 let player = || PlayerView::of(t, w.player_handle(u.rts.mPlayer?));
                 let class = || w.class(u.unit.mUnitClass?);
-                let tile = || w.map()?.tile_at_pos(u.rts.mTile?);
                 Some(match op {
-                    EE_UNITS_UC_R_HIGH_GROUND_BONUS => {
-                        f[0] = player()?.player().saved.mHighGroundBonus;
-                        0
-                    }
                     EE_UNITS_UC_YAW_VELOCITY => {
                         f[0] = u.complex.mAngularVelocity.yaw;
                         0
@@ -254,12 +240,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                     EE_UNITS_UC_COMPUTER_PLAYER => player()?.computer_player_handle() as i64,
                     EE_UNITS_UC_PRODUCER_IS_CURRENT => i64::from(player().map_or(0, |p| p.handle()) == current?),
                     EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
-                    EE_UNITS_UC_R_CATEGORY_OF => ulong(class()?.fields.mCategory),
-                    EE_UNITS_UC_R_LAUNCHER_CATEGORY => ulong(w.class(u.complex.mLauncherClass?)?.fields.mCategory),
-                    EE_UNITS_UC_R_TILE_HEIGHT_OF => {
-                        f[0] = tile()?.height();
-                        0
-                    }
                     EE_UNITS_UC_CONTAINER_OF | EE_UNITS_UC_CONTAINER => {
                         w.units().handle_of_opt(u.complex.mContainer) as i64
                     }
@@ -274,11 +254,10 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         // ProduceUnit's (a a class or a unit)
         // round 9's bodies'
-        EE_UNITS_UC_R_HEIGHT | EE_UNITS_UC_HEIGHT_FIELD => {
+        EE_UNITS_UC_HEIGHT_FIELD => {
             f[0] = u()?.height();
             0
         }
-        EE_UNITS_UC_R_HAS_TILE_NODE => i64::from(o()?.has_tile_node()),
         EE_UNITS_UC_CLASS_COUNT => ClassView::count(t) as u32 as i64,
         EE_UNITS_UC_TILE_TERRAIN => x.ot()?.terrain_type(),
         EE_UNITS_UC_CREATION_SOUND => o()?.stats()?.links().mCreationSound.raw() as i64,

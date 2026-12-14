@@ -137,7 +137,7 @@ pub struct Mock {
     pub region_size: i64,
     pub building: crate::units::ucb_release::tests::Building,
     pub rings: Vec<(i32, [i32; 4], usize, bool)>,
-    pub search: crate::units::uc_rest::tests::Search,
+    pub rest: crate::units::uc_rest::tests::RestFixture,
 }
 
 impl Mock {
@@ -340,10 +340,10 @@ impl Mock {
 
 impl UcHost for Mock {
     fn ground_type(&mut self, _: u64) -> i64 {
-        self.search.terrain
+        self.rest.terrain
     }
     fn on_map_edge(&mut self, xy: [i32; 2]) -> bool {
-        self.search.edges.push(xy);
+        self.rest.edges.push(xy);
         false
     }
 

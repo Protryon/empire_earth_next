@@ -9,9 +9,6 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
-use crate::units::uc_rest::{
-    EE_UNITS_UC_R_ELEVATION_ATTACKER, EE_UNITS_UC_R_ELEVATION_LAUNCHER, EE_UNITS_UC_R_ELEVATION_TARGET,
-};
 use crate::units::uc_view::Ctx;
 use crate::world::unit_fields::EeUnitsEffectHandle;
 use ee_base::math::transform::RotationOrder;
@@ -62,10 +59,6 @@ pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
                     place: EffectPlace::Transformation(ee_base::math::types::GeTransformation { m: *matrix }),
                 });
             }
-            0
-        }
-        UcTypedOp::Elevation { input, out, .. } => {
-            *out = crate::combat::captured::ee_combat_elevation_captured(input);
             0
         }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
@@ -187,18 +180,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             f[0] = x.world()?.fields().get().mTimeOfDay;
             0
         }
-        // `EEGetRules().mCombat.IsElevationLauncher(b)` (Attacker, Target)
-        EE_UNITS_UC_R_ELEVATION_LAUNCHER | EE_UNITS_UC_R_ELEVATION_ATTACKER | EE_UNITS_UC_R_ELEVATION_TARGET => {
-            let combat = &crate::tech::civ::rules().combat;
-            let list = match op {
-                EE_UNITS_UC_R_ELEVATION_LAUNCHER => &combat.elevation_launchers,
-                EE_UNITS_UC_R_ELEVATION_ATTACKER => &combat.elevation_attackers,
-                _ => &combat.elevation_targets,
-            };
-            i64::from(list.contains(&(b as i32 as i32)))
-        }
-        // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
-        // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         // effect a's `static_cast<unsigned long>(mKind)` (its record); sound a's `mSampleID`
         EE_UNITS_UC_EFFECT_KIND => crate::units::uc_view::effect_fields(x.a).mKind as u32 as u64 as i64,
         EE_UNITS_UC_SAMPLE_ID => {
@@ -206,10 +187,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         }
         // tile a's `GetHeight()`
         // `gUIManager->mInScenarioEditor && !gWorld.mGameScreenActive`
-        crate::units::uc_rest::EE_UNITS_UC_R_PRIEST_DESTINATION => {
-            crate::units::uu_body::game::priest_destination(x.unit, f.first_chunk_mut::<3>().unwrap());
-            0
-        }
         // A direct passenger transfer never converts ownership.
         EE_UNITS_UC_MOVE_PASSENGERS => {
             crate::units::uu_body::game::transfer_passengers(x.a, x.unit);

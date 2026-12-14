@@ -1,63 +1,11 @@
-//! The class bodies round 8 left in EEUnitClass.cpp and its kind files (the units' lane, round 9), over their C++
-//! statements: `GetElevationFactor`, `BaseGetSoundParameters` and the priests' and spaceships' sound parameters,
-//! `FindTargetNear`, `GetContainerContinent`, `BaseAddToTile`/`BaseRemoveFromTile`, `RegisterUnitClass`,
-//! `ReleaseUnitClass(es)`, `UnitRemoved`, `EEComplexUnit::GetInverseMaxVelocity`, `SetCamouflaged`,
-//! `UpdateOrbitals`, `DistanceSquared3D`; the people's `FindNextResource`, `EEHelicopterPriestPathToGoal`,
-//! `HelicopterPriestUnitCreated`, the basic priest's media; the buildings' `EruptVolcano` and the gates' part
-//! links; the air's `EEIsTileFree`. Each C++ statement one `EE_UNITS_UC_*` case of `ee_units_uc_host`
-//! (EEUnitClass.cpp; `EruptVolcano`'s through `ee_units_uc_host`, where its assert names its file), in the
-//! original's order.
-
-// `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
-#![allow(clippy::unnecessary_cast)]
+//! Unit-class queries and updates shared by creation, movement and combat.
+//! Each read is scoped so path, audio and combat callbacks can re-enter the simulation.
 
 use crate::combat::EeCombatElevationIn;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::lrintf;
-
-// ---- the statements (3100..3199)
-/// `EECombatFindDropLocation(unit, NULL, f[0..3])`
-pub const EE_UNITS_UC_R_FIND_DROP_LOCATION: i32 = 3104;
-/// goal `a`'s `GetDestination(unit, f[0..3])`
-pub const EE_UNITS_UC_R_GOAL_DESTINATION: i32 = 3105;
-/// `EEGetHelicopterPriestDestination(unit, f[0..3])`
-pub const EE_UNITS_UC_R_PRIEST_DESTINATION: i32 = 3106;
-/// `EEFindLandingPoint(unit, f[0..3])`
-pub const EE_UNITS_UC_R_LANDING_POINT: i32 = 3108;
-/// `f[0] = class->GetHeightAt(unit, f[0..3])`
-pub const EE_UNITS_UC_R_HEIGHT_AT: i32 = 3109;
-/// unit `a`'s `mUnitClass->mCategory`
-pub const EE_UNITS_UC_R_CATEGORY_OF: i32 = 3113;
-/// `EEGetRules().mCombat.IsElevationLauncher(b)`
-pub const EE_UNITS_UC_R_ELEVATION_LAUNCHER: i32 = 3114;
-/// `unit->mLauncherClass->mCategory`
-pub const EE_UNITS_UC_R_LAUNCHER_CATEGORY: i32 = 3115;
-/// `EEGetRules().mCombat.IsElevationAttacker(b)`
-pub const EE_UNITS_UC_R_ELEVATION_ATTACKER: i32 = 3116;
-/// `EEGetRules().mCombat.IsElevationTarget(b)`
-pub const EE_UNITS_UC_R_ELEVATION_TARGET: i32 = 3117;
-/// `f[0] = unit->mHeight`
-pub const EE_UNITS_UC_R_HEIGHT: i32 = 3118;
-/// `f[0] = gWorldTable.GetFloatValue(b)`
-pub const EE_UNITS_UC_R_WORLD_FLOAT: i32 = 3119;
-/// `f[0] = unit->mPlayer->mHighGroundBonus`
-pub const EE_UNITS_UC_R_HIGH_GROUND_BONUS: i32 = 3120;
-/// `f[0] = EECombatElevation(the borrowed record)` (its CBEL record)
-pub const EE_UNITS_UC_R_ELEVATION: i32 = 3121;
-/// `f[0] = ` unit `a`'s `mTile->mHeight`
-pub const EE_UNITS_UC_R_TILE_HEIGHT_OF: i32 = 3124;
-/// `f[0] = ` sound `a`'s `mVolume`
-pub const EE_UNITS_UC_R_SOUND_VOLUME: i32 = 3125;
-/// `EEComputeSoundParameters(f[3], f[0..3], f[0], f[1], f[2], 4.0f)`
-pub const EE_UNITS_UC_R_COMPUTE_SOUND: i32 = 3126;
-/// `EEIsSeen(unit a)`
-pub const EE_UNITS_UC_R_IS_SEEN: i32 = 3127;
-/// `EEGetDopplerPitch(unit a, sound b, &f[0], &f[1], &f[2])`
-pub const EE_UNITS_UC_R_DOPPLER_PITCH: i32 = 3128;
-/// unit `a`'s `mTileNode != NULL`
-pub const EE_UNITS_UC_R_HAS_TILE_NODE: i32 = 3129;
 
 /// `std::sort(sUnitTypes, EEUnitClassNameLess())`: MSVC's sort over each class's localized name in byte order.
 #[cfg_attr(test, allow(dead_code))]
@@ -93,6 +41,24 @@ pub const WORLD_ELEVATION_ROWS: [i64; 4] = [53, 54, 55, 56];
 
 /// The Rust these bodies call (as the C++ called it).
 pub trait UcRestRust {
+    fn drop_point(&mut self, unit: u64) -> [f32; 3];
+    fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3];
+    fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]);
+    fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]);
+    fn flight_height(&mut self, objects: (u64, u64), point: [f32; 3]) -> f32;
+    fn target_category(&mut self, target: u64) -> i64;
+    fn elevation_launcher(&mut self, category: i64) -> bool;
+    fn launcher_category(&mut self, unit: u64) -> i64;
+    fn elevation_applies(&mut self, category: i64, target: i64) -> bool;
+    fn launch_height(&mut self, unit: u64) -> f32;
+    fn elevation_value(&mut self, row: i64) -> f32;
+    fn ground_bonus(&mut self, unit: u64) -> f32;
+    fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32;
+    fn sound_height(&mut self, unit: u64) -> f32;
+    fn sample_volume(&mut self, sound: u64) -> f32;
+    fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3];
+    fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32);
+
     fn sight_range(&mut self, unit: u64) -> f32;
     fn gathering_storage(&mut self, goal: u64) -> u64;
     fn accessible_storage(&mut self, storage: u64, unit: u64) -> bool;
@@ -146,36 +112,31 @@ pub fn helicopter_priest_path<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class:
     let mut target = [0.0f32; 3];
     let kind = s.h.goal_type(goal);
     if kind == GOAL_ATTACK_UNIT {
-        let mut enemy = [0.0f32; 3];
-        s.point(EE_UNITS_UC_R_FIND_DROP_LOCATION, 0, 0, 0, &mut enemy);
+        let enemy = s.h.drop_point(unit);
         target = h.aim_point(unit, enemy);
     } else if kind == GOAL_CAST_CALAMITY {
-        s.point(EE_UNITS_UC_R_GOAL_DESTINATION, goal, 0, 0, &mut target);
-        s.point(EE_UNITS_UC_R_PRIEST_DESTINATION, 0, 0, 0, &mut target);
+        target = s.h.goal_destination(goal, unit);
+        s.h.priest_destination(unit, &mut target);
     } else if kind == GOAL_HEAL_UNIT {
         s.h.read_goal_location(goal, &mut target);
     } else {
-        s.point(EE_UNITS_UC_R_GOAL_DESTINATION, goal, 0, 0, &mut target);
+        target = s.h.goal_destination(goal, unit);
     }
-    let mut s = S { h: &mut *h, class, unit };
-    if s.h.goal_type(goal) == GOAL_EXPLORE {
-        target[2] = s.h.class_profile(s.class).cruise;
+    if h.goal_type(goal) == GOAL_EXPLORE {
+        target[2] = h.class_profile(class).cruise;
     }
-    s.point(EE_UNITS_UC_R_LANDING_POINT, 0, 0, 0, &mut target);
+    h.landing_point(unit, &mut target);
     h.path_toward(unit, position, target, false);
 }
 
 /// `HelicopterPriestUnitCreated(unit)`: a new helicopter priest at its height over its point.
-pub fn helicopter_priest_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub fn helicopter_priest_created<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut t = location(&mut S { h: &mut *h, class, unit }, unit);
     base_unit_created(&mut *h, class, unit);
-    let mut s = S { h, class, unit };
-    let mut f = [t.m[0][3], t.m[1][3], t.m[2][3], 0.0];
-    s.f(EE_UNITS_UC_R_HEIGHT_AT, 0, 0, 0, &mut f);
-    let z = f[0];
+    let z = h.flight_height((class, unit), position_of(&t));
     t.m[2][3] = z;
-    s.h.apply_transform(unit, &t.m);
-    s.h.edit_unit(s.unit, UnitEdit::Height(z));
+    h.apply_transform(unit, &t.m);
+    h.edit_unit(unit, UnitEdit::Height(z));
 }
 
 /// Search within five lines of sight, trying reachable gather storage before the unit itself.
@@ -202,37 +163,30 @@ pub fn find_next_resource<H: UcHost + UcRestRust + ?Sized>(
 
 /// `GetElevationFactor(unit, target)`: the attack's high or low ground factor (the rules' attacker, launcher and
 /// target categories; the launcher's height for a launched shot).
-pub fn elevation_factor<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
+pub fn elevation_factor<H: UcHost + UcRestRust + ?Sized>(h: &mut H, class: u64, unit: u64, target: u64) -> f32 {
     let mut s = S { h, class, unit };
     let mut category = s.h.class_profile(s.class).category;
-    let target_category = s.a(EE_UNITS_UC_R_CATEGORY_OF, target);
-    let own_height = if s.b(EE_UNITS_UC_R_ELEVATION_LAUNCHER, category) != 0 {
-        category = s.s(EE_UNITS_UC_R_LAUNCHER_CATEGORY);
+    let target_category = s.h.target_category(target);
+    let own_height = if s.h.elevation_launcher(category) {
+        category = s.h.launcher_category(unit);
         false
     } else {
         true
     };
     let mut input = EeCombatElevationIn {
-        applies: i32::from(
-            s.b(EE_UNITS_UC_R_ELEVATION_ATTACKER, category) != 0
-                && s.b(EE_UNITS_UC_R_ELEVATION_TARGET, target_category) != 0
-                && target != 0,
-        ),
+        applies: i32::from(s.h.elevation_applies(category, target_category) && target != 0),
         ..Default::default()
     };
     if input.applies != 0 {
-        input.own_z =
-            if own_height { position_of(&location(&mut s, unit))[2] } else { s.float(EE_UNITS_UC_R_HEIGHT, 0, 0) };
+        input.own_z = if own_height { position_of(&location(&mut s, unit))[2] } else { s.h.launch_height(unit) };
         input.target_z = position_of(&location(&mut s, target))[2];
-        input.high_height = s.float(EE_UNITS_UC_R_WORLD_FLOAT, 0, WORLD_ELEVATION_ROWS[0]);
-        input.low_height = s.float(EE_UNITS_UC_R_WORLD_FLOAT, 0, WORLD_ELEVATION_ROWS[1]);
-        input.high_bonus = s.float(EE_UNITS_UC_R_HIGH_GROUND_BONUS, 0, 0);
-        input.high_factor = s.float(EE_UNITS_UC_R_WORLD_FLOAT, 0, WORLD_ELEVATION_ROWS[2]);
-        input.low_factor = s.float(EE_UNITS_UC_R_WORLD_FLOAT, 0, WORLD_ELEVATION_ROWS[3]);
+        input.high_height = s.h.elevation_value(WORLD_ELEVATION_ROWS[0]);
+        input.low_height = s.h.elevation_value(WORLD_ELEVATION_ROWS[1]);
+        input.high_bonus = s.h.ground_bonus(unit);
+        input.high_factor = s.h.elevation_value(WORLD_ELEVATION_ROWS[2]);
+        input.low_factor = s.h.elevation_value(WORLD_ELEVATION_ROWS[3]);
     }
-    let mut out = 0.;
-    s.h.uc_typed(crate::units::uc_body::UcTypedOp::Elevation { class, unit, input: &input, out: &mut out });
-    out
+    s.h.capture_elevation(&input)
 }
 
 /// The sound parameters' outs (`float* outVolume, float* outPan, float* outPitch`)
@@ -242,57 +196,51 @@ pub struct SoundOuts<'a> {
     pub pitch: &'a mut f32,
 }
 
-impl SoundOuts<'_> {
-    fn get(&self) -> [f32; 4] {
-        [*self.volume, *self.pan, *self.pitch, 0.0]
-    }
-    fn set(&mut self, f: &[f32; 4]) {
-        *self.volume = f[0];
-        *self.pan = f[1];
-        *self.pitch = f[2];
-    }
-}
-
-/// `BaseGetSoundParameters(unit, sound, outs)`: the sound's parameters at the unit's point (its tile's centre
-/// corner and height for a simple unit), with the class's distance factor 4.
-pub fn base_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
-    let mut s = S { h, class, unit: 0 };
-    let owner = s.h.complex_handle(unit);
+/// Complex units use model coordinates. Simple units use the corner of their tile.
+pub fn base_sound<H: UcHost + UcRestRust + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    sound: u64,
+    outs: &mut SoundOuts<'_>,
+) {
+    let owner = h.complex_handle(unit);
     let point = if owner != 0 {
-        position_of(&location(&mut s, owner))
+        position_of(&location(&mut S { h, class, unit: 0 }, owner))
     } else {
-        let [x, y] = s.h.tile_coords(unit);
-        [x as f32, y as f32, s.float(EE_UNITS_UC_R_TILE_HEIGHT_OF, unit, 0)]
+        let [x, y] = h.tile_coords(unit);
+        [x as f32, y as f32, h.sound_height(unit)]
     };
-    let volume = if sound != 0 { s.float(EE_UNITS_UC_R_SOUND_VOLUME, sound, 0) } else { 1.0 };
-    let mut f = [point[0], point[1], point[2], volume];
-    s.f(EE_UNITS_UC_R_COMPUTE_SOUND, 0, 0, 0, &mut f);
-    outs.set(&f);
+    let volume = if sound != 0 { h.sample_volume(sound) } else { 1.0 };
+    [*outs.volume, *outs.pan, *outs.pitch] = h.spatial_sound(volume, point);
 }
 
-/// `EEGetDopplerPitch(unit, sound, outs)` (its note, as the original called it)
-fn doppler<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
-    let mut f = outs.get();
-    S { h, class, unit: 0 }.f(EE_UNITS_UC_R_DOPPLER_PITCH, unit, sound as i64, 0, &mut f);
-    outs.set(&f);
-}
-
-/// The land priest is inaudible when its owner is hidden.
-pub fn land_priest_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
+pub fn land_priest_sound<H: UcHost + UcRestRust + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    sound: u64,
+    outs: &mut SoundOuts<'_>,
+) {
     base_sound(h, class, unit, sound, outs);
-    let mut s = S { h, class, unit: 0 };
-    let owner = s.h.complex_handle(unit);
-    if owner != 0 && s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
-        *outs.volume = 0.0;
+    let owner = h.complex_handle(unit);
+    if owner != 0 && !h.seen_by_current(owner) {
+        *outs.volume = 0.;
     }
 }
 
-pub fn moving_sound<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, sound: u64, outs: &mut SoundOuts<'_>) {
+pub fn moving_sound<H: UcHost + UcRestRust + ?Sized>(
+    h: &mut H,
+    class: u64,
+    unit: u64,
+    sound: u64,
+    outs: &mut SoundOuts<'_>,
+) {
     base_sound(h, class, unit, sound, outs);
-    doppler(h, class, unit, sound, outs);
+    h.doppler_pitch(unit, *outs.volume, outs.pitch);
 }
 
-pub fn helicopter_priest_sound<H: UcHost + ?Sized>(
+pub fn helicopter_priest_sound<H: UcHost + UcRestRust + ?Sized>(
     h: &mut H,
     class: u64,
     unit: u64,
@@ -300,11 +248,10 @@ pub fn helicopter_priest_sound<H: UcHost + ?Sized>(
     outs: &mut SoundOuts<'_>,
 ) {
     moving_sound(h, class, unit, sound, outs);
-    let mut s = S { h, class, unit: 0 };
-    if s.a(EE_UNITS_UC_R_HAS_TILE_NODE, unit) != 0 {
-        let owner = s.h.complex_handle(unit);
-        if s.a(EE_UNITS_UC_R_IS_SEEN, owner) == 0 {
-            *outs.volume = 0.0;
+    if h.has_tile_node(unit) {
+        let owner = h.complex_handle(unit);
+        if !h.seen_by_current(owner) {
+            *outs.volume = 0.;
         }
     }
 }
@@ -585,6 +532,79 @@ pub mod game {
     }
 
     impl UcRestRust for Game {
+        fn drop_point(&mut self, unit: u64) -> [f32; 3] {
+            let mut at = [0.; 3];
+            crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
+            at
+        }
+        fn goal_destination(&mut self, goal: u64, unit: u64) -> [f32; 3] {
+            let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
+            crate::units::goal_obj::invoke_io(
+                goal,
+                crate::units::rust_goal::GoalAction::Destination,
+                (unit, 0),
+                &mut io,
+            );
+            [io.f[0], io.f[1], io.f[2]]
+        }
+        fn priest_destination(&mut self, unit: u64, point: &mut [f32; 3]) {
+            crate::units::uu_body::game::priest_destination(unit, point);
+        }
+        fn landing_point(&mut self, unit: u64, point: &mut [f32; 3]) {
+            crate::units::landing::ee_units_find_landing_point(unit, point);
+        }
+        fn flight_height(&mut self, (class, unit): (u64, u64), [x, y, z]: [f32; 3]) -> f32 {
+            crate::units::ucn_noted::ee_units_ucn_height_at(class, unit, x, y, z)
+        }
+        fn target_category(&mut self, target: u64) -> i64 {
+            crate::units::rec::with_unit_class(target, |_, c| i64::from(c.fields.mCategory)).unwrap_or_default()
+        }
+        fn elevation_launcher(&mut self, category: i64) -> bool {
+            crate::tech::civ::rules().combat.elevation_launchers.contains(&(category as i32))
+        }
+        fn launcher_category(&mut self, unit: u64) -> i64 {
+            crate::units::rec::with_read(|t| {
+                let class = crate::units::rec::unit_view(t, unit)?.launcher_class_handle();
+                Some(crate::units::rec::class_view(t, class)?.category() as i64)
+            })
+            .unwrap_or_default()
+        }
+        fn elevation_applies(&mut self, category: i64, target: i64) -> bool {
+            let combat = &crate::tech::civ::rules().combat;
+            combat.elevation_attackers.contains(&(category as i32))
+                && combat.elevation_targets.contains(&(target as i32))
+        }
+        fn launch_height(&mut self, unit: u64) -> f32 {
+            crate::units::rec::with_read(|t| crate::units::rec::unit_view(t, unit).map_or(0., |u| u.height()))
+        }
+        fn elevation_value(&mut self, row: i64) -> f32 {
+            f32::from_bits(crate::units::host_fwd::world_float(row as u32, false) as u32)
+        }
+        fn ground_bonus(&mut self, unit: u64) -> f32 {
+            crate::units::rec::with_read(|t| {
+                Some(crate::units::rec::unit_view(t, unit)?.player()?.player().saved.mHighGroundBonus)
+            })
+            .unwrap_or_default()
+        }
+        fn capture_elevation(&mut self, input: &EeCombatElevationIn) -> f32 {
+            crate::combat::captured::ee_combat_elevation_captured(input)
+        }
+        fn sound_height(&mut self, unit: u64) -> f32 {
+            crate::units::rec::with_read(|t| Some(crate::units::rec::unit_view(t, unit)?.tile()?.height()))
+                .unwrap_or_default()
+        }
+        fn sample_volume(&mut self, sound: u64) -> f32 {
+            crate::units::audio::volume(sound)
+        }
+        fn spatial_sound(&mut self, volume: f32, point: [f32; 3]) -> [f32; 3] {
+            crate::units::uu_ffi::compute_sound(volume, point)
+        }
+        fn doppler_pitch(&mut self, unit: u64, volume: f32, pitch: &mut f32) {
+            if let Some(position) = crate::units::uu_host::sound_camera(None) {
+                crate::units::uu_adapt::doppler_pitch_of(unit, volume, position, pitch);
+            }
+        }
+
         fn sight_range(&mut self, unit: u64) -> f32 {
             crate::units::rec::with_read(|t| {
                 let u = crate::units::rec::unit_view(t, unit)?;

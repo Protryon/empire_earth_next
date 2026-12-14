@@ -15,7 +15,6 @@ use crate::unit_ids::EEUnitGoalKind as K;
 use crate::units::goal_calls::ee_units_goal_point;
 use crate::units::host_fwd::{graphic_effect, unit_model_state, world_float};
 use crate::units::rec::with_unit;
-use crate::units::rust_goal::*;
 use crate::units::uu::UuHost;
 use crate::units::uu_host::Game;
 use crate::world::view::{ClassView, WorldRead, WorldView};
@@ -52,15 +51,6 @@ fn cast(goal: u64, k: K) -> u64 {
 /// `goal->Call(op, a, b)` (no answer block)
 fn call(op: crate::units::rust_goal::GoalAction, goal: u64, a: u64, b: u64) -> i64 {
     crate::units::goal_obj::invoke(goal, op, (a, b))
-}
-
-/// `goal->GetGoalLocation(f)` / `GetDestination(unit, f)`: the point operation seeded with `f[0..3]`
-fn point(op: crate::units::rust_goal::GoalAction, goal: u64, unit: u64, f: &mut [f32; 4]) -> i64 {
-    let mut io = EeUnitsGoalIo::default();
-    io.f[..3].copy_from_slice(&f[..3]);
-    crate::units::goal_obj::invoke_io(goal, op, (unit, 0), &mut io);
-    f[..3].copy_from_slice(&io.f[..3]);
-    0
 }
 
 /// `ee_units_unit_set_goal(unit, goal, 0, 0)` (the units' `SetGoal(goal)`)
@@ -236,24 +226,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
-        EE_UNITS_UC_R_IS_SEEN => {
-            let viewer = crate::units::cu_view::current_player().unwrap_or_default();
-            i64::from(crate::combat::cg_query::ee_units_cgq_is_seen_by(a, viewer, true))
-        }
-        EE_UNITS_UC_R_DOPPLER_PITCH => {
-            let position = with_read(|t| {
-                let w = WorldView::global(t)?;
-                let m = &w.rts().get().mTransformation.m;
-                Some([m[0][3], m[1][3], m[2][3]])
-            })?;
-            crate::units::uu_adapt::doppler_pitch_of(a, f[0], position, &mut f[2]);
-            0
-        }
         // the maps' geometry (ee_game gamecpp unit_map.rs, map.rs; sim round 1): a the map, or the world's
-        EE_UNITS_UC_R_SOUND_VOLUME => {
-            f[0] = audio::volume(a);
-            0
-        }
         EE_UNITS_UC_PLAY_SAMPLE => {
             audio::play(a, Playback::DefaultVolume);
             0
@@ -322,16 +295,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             i64::from(crate::world::game_hooks::environment().is_some_and(|env| env.in_snow([tx, ty])))
         }
         // `EEComputeSoundParameters(volume, the point f, f[0], f[1], f[2], 4)` (uu_ffi.rs)
-        EE_UNITS_UC_R_COMPUTE_SOUND => {
-            let at = [f[0], f[1], f[2]];
-            let volume = f[3];
-            let out = crate::units::uu_ffi::compute_sound(volume, at);
-            f[..3].copy_from_slice(&out);
-            0
-        }
         // the goals' members (EEUnitAI.cpp's one-call bodies)
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
-        EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
@@ -358,7 +323,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         // the world's
-        EE_UNITS_UC_WORLD_FLOAT | EE_UNITS_UC_R_WORLD_FLOAT => {
+        EE_UNITS_UC_WORLD_FLOAT => {
             f[0] = f32::from_bits(world_float(b as u32, false) as u32);
             0
         }
@@ -387,12 +352,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
             let unit_type = crate::tech::civ::with_tables(|t| t.power(power).map_or(0, |p| p.mUnitType));
             class_at(unit_type as i32 as usize) as i64
-        }
-        EE_UNITS_UC_R_FIND_DROP_LOCATION => {
-            let mut at = [f[0], f[1], f[2]];
-            crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
-            f[..3].copy_from_slice(&at);
-            0
         }
         // the buildings' and people's free functions' bodies (ucn_noted.rs, uc_rest.rs, the conversion's cost)
         // round 21, fork H: the players' totals (cp player_world.rs), the globals, the positions, the map's

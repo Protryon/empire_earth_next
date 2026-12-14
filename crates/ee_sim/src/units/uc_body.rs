@@ -183,12 +183,6 @@ pub enum UcTypedOp<'a> {
         unit: u64,
         matrix: &'a [[f32; 4]; 4],
     },
-    Elevation {
-        class: u64,
-        unit: u64,
-        input: &'a crate::combat::EeCombatElevationIn,
-        out: &'a mut f32,
-    },
     TurretTransform {
         class: u64,
         unit: u64,
@@ -1109,12 +1103,6 @@ pub trait UcHost {
             ),
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
-            }
-            UcTypedOp::Elevation { class, unit, out, .. } => {
-                let mut f = [0.; 4];
-                self.uc(crate::units::uc_rest::EE_UNITS_UC_R_ELEVATION, class, unit, 0, 0, 0, &mut f);
-                *out = f[0];
-                0
             }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
