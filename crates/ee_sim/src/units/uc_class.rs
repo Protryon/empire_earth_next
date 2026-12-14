@@ -5,6 +5,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::ClassId;
 use crate::units::kinds::EE_UNIT_CLASS_KINDS;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -87,9 +88,101 @@ pub const EE_UNITS_UC_DB_CLEAR: i32 = 666;
 /// `std::sort(EEUnitClass::sUnitTypes, EEUnitClassNameLess())`
 pub const EE_UNITS_UC_SORT_TYPES: i32 = 667;
 
-// ---- the bodies
-pub const EE_UNITS_UC_DO_CONSTRUCT: i32 = 100;
-pub const EE_UNITS_UC_DO_CREATE_UNIT_CLASSES: i32 = 101;
+/// The services supplied by the game during class construction and gameplay.
+/// All simulation-owned operations run locally before or after these calls.
+pub enum UnitClassRequest<'a> {
+    LoadObjects,
+    Script(&'a [u8]),
+    EffectCovers { effect: usize, player: u32, unit: usize, point: [f32; 2] },
+    InView(usize),
+    ResetGroupPanel,
+}
+
+/// Read a registered dbobjects row by value. Its address identifies a byte
+/// buffer, whose alignment is not guaranteed to match `DbUnitClass`.
+pub(super) struct ClassRow([u8; ee_data::tables::EE_DATA_OBJECT_RECORD]);
+
+impl ClassRow {
+    #[cfg(not(test))]
+    pub(super) fn get(handle: u64) -> Option<Self> {
+        ee_data::tables::object_bytes_by_addr(handle as usize).map(Self)
+    }
+
+    pub(super) fn name(&self) -> &[u8] {
+        let start = core::mem::offset_of!(ee_data::tables::DbUnitClass, mName);
+        &self.0[start..start + 100]
+    }
+
+    pub(super) fn script(&self) -> &[u8] {
+        let start = core::mem::offset_of!(ee_data::tables::DbUnitClass, mAIScriptName);
+        &self.0[start..start + 52]
+    }
+
+    pub(super) fn technology(&self) -> i32 {
+        let off = core::mem::offset_of!(ee_data::tables::DbUnitClass, mTechnology);
+        i32::from_le_bytes(self.0[off..off + 4].try_into().unwrap())
+    }
+
+    pub(super) fn research(&self, index: usize) -> Option<i32> {
+        if index >= 200 {
+            return None;
+        }
+        let off = core::mem::offset_of!(ee_data::tables::DbUnitClass, mAttributes) + index * 4;
+        Some(i32::from_le_bytes(self.0[off..off + 4].try_into().unwrap()))
+    }
+}
+
+/// Class construction runs before registration. The same operation must also
+/// resolve registered classes when the game later loads their media.
+pub(super) enum ClassOp<'a> {
+    Resize(usize),
+    Research(usize, i32),
+    Name(&'a [u8]),
+    ScriptName(&'a [u8]),
+    Script(usize),
+    Count,
+    Technology(usize),
+    ScriptLength,
+    MediaLoaded(bool),
+    LandBuilding(bool),
+    Allocate,
+    Assign(usize),
+    Register(ClassId, u64),
+}
+
+impl ClassOp<'_> {
+    #[cfg(not(test))]
+    pub(super) fn run(self, handle: u64) -> Option<i64> {
+        crate::world::game_hooks::with_world_mut(|world| self.apply(world.unit_classes_mut(), handle))
+    }
+
+    fn apply(self, classes: &mut crate::world::UnitClassTable, handle: u64) -> Option<i64> {
+        match self {
+            Self::Allocate => return Some(classes.alloc_pending() as i64),
+            Self::Assign(count) => classes.assign_slots(count),
+            Self::Register(id, value) => classes.set_slot(id, value),
+            op => {
+                let class = classes.by_handle_mut(handle)?;
+                match op {
+                    Self::Resize(count) => class.resize_research(count),
+                    Self::Research(i, value) => class.set_research(i, value),
+                    Self::Name(bytes) => class.set_name_bytes(bytes),
+                    Self::ScriptName(bytes) => class.set_ai_script_name_bytes(bytes),
+                    Self::Script(script) => {
+                        class.links.mAIScript = crate::world::unit_class_fields::AiScriptHandle::from_raw(script)
+                    }
+                    Self::Count => return Some(class.research_technologies().len() as i64),
+                    Self::Technology(i) => return class.research_technologies().get(i).copied().map(i64::from),
+                    Self::ScriptLength => return Some(class.ai_script_name_len() as i64),
+                    Self::LandBuilding(land) => class.fields.mIsLandBuildingClass = land,
+                    Self::MediaLoaded(loaded) => class.is_media_loaded = loaded,
+                    _ => unreachable!(),
+                }
+            }
+        }
+        Some(0)
+    }
+}
 
 /// The class's effects (the constructor's order)
 const EFFECTS: usize = crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS;
@@ -323,7 +416,6 @@ impl<H: UcHost + ?Sized> S<'_, H> {
 pub mod game {
     use super::*;
     use crate::units::uc_body::game::uc_host;
-    use std::os::raw::c_void;
 
     #[derive(Default)]
     struct GameK {
@@ -365,11 +457,7 @@ pub mod game {
             use crate::units::{cls_dispatch::EE_UNITS_BODY_IS_LAND_BUILDING, uck_dispatch::game::run_dispatch};
             crate::world::game_hooks::with_world_mut(|world| apply_unit_sets(world, class));
             let land = run_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING, (class, 0), (0, 0, 0), None) != 0;
-            crate::world::game_hooks::with_world_mut(|world| {
-                if let Some(class) = world.unit_classes_mut().by_handle_mut(class) {
-                    class.fields.mIsLandBuildingClass = land;
-                }
-            });
+            ClassOp::LandBuilding(land).run(class);
         }
     }
 
@@ -392,7 +480,6 @@ pub mod game {
             ) {
                 return v;
             }
-            // SAFETY: the body runs inside the C++ member that handed over its live class (and record)
             uc_host(op, [class, unit, a], [b, c], f)
         }
         fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
@@ -400,20 +487,16 @@ pub mod game {
         }
     }
 
-    /// The class's constructor body (`EE_UNITS_UC_DO_CONSTRUCT`: `record` the `EEUnitClassRecord`, `b` is-complex,
-    /// `model` the physics model) or `CreateUnitClasses` (`EE_UNITS_UC_DO_CREATE_UNIT_CLASSES`).
-    ///
-    /// # Safety
-    /// `class` is the `EEUnitClass` under construction (or NULL), `record` its live record, on the main thread.
-    pub fn ee_units_uc_class(what: i32, class: *mut c_void, record: *mut c_void, b: i64, model: *mut c_void) {
-        let (class, record) = (class as usize as u64, record as usize as u64);
-        match what {
-            EE_UNITS_UC_DO_CONSTRUCT => {
-                construct(&mut GameK::default(), class, record, b as i32, model as usize as u64)
-            }
-            EE_UNITS_UC_DO_CREATE_UNIT_CLASSES => create_unit_classes(&mut GameK::default()),
-            _ => {}
-        }
+    pub fn load_classes() {
+        create_unit_classes(&mut GameK::default());
+    }
+
+    pub(in crate::units) fn new_class(record: u64, model_index: i64) -> i64 {
+        let complex = model_index >= 0;
+        let model = if complex { crate::units::pm::ee_units_pm_model(model_index as i32) as u64 } else { 0 };
+        let handle = ClassOp::Allocate.run(0).expect("new class");
+        construct(&mut GameK::default(), handle as u64, record, i32::from(complex), model);
+        handle
     }
 }
 
