@@ -134,11 +134,6 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
         EE_UNITS_UCA_HOME_BASE => u()?.home_base_handle() as i64,
         EE_UNITS_UCA_CONTAINER => u()?.container_handle() as i64,
         EE_UNITS_UCA_PARATROOPER_BOMBER => i64::from(x.cls()?.unit_class().fields.mIsParatrooperBomber),
-        EE_UNITS_UCA_ANGULAR_VELOCITY => {
-            let v = with_unit(x.unit, |u| u.complex.mAngularVelocity)?;
-            f[..3].copy_from_slice(&[v.yaw, v.pitch, v.roll]);
-            0
-        }
         EE_UNITS_UCA_GOAL_KIND => goal_kind(x.a)?,
         EE_UNITS_UCA_VELOCITY_OF => {
             f[0] = o()?.complex_fields().mVelocity;
@@ -150,18 +145,10 @@ fn air(x: &Ctx<'_>, op: i32, f: &mut [f32; 4]) -> Option<i64> {
             0
         }
         EE_UNITS_UCA_AMMUNITION => ulong(u()?.complex_fields().mAmmunition),
-        EE_UNITS_UCA_PLAYER_ID => i64::from(u()?.player()?.id()),
-        EE_UNITS_UCA_CARGO_COUNT => u()?.cargo_len() as u32 as i64,
-        EE_UNITS_UCA_CAPACITY => long(u()?.class()?.unit_class().fields.mTransportCapacity),
         EE_UNITS_UCA_CRUISE_FIELD => {
             f[0] = x.cls()?.unit_class().fields.mCruiseAltitude;
             0
         }
-        EE_UNITS_UCA_OPACITY_OF => {
-            f[0] = o()?.complex_fields().mOpacity;
-            0
-        }
-        EE_UNITS_UCA_NEXT_PART_OF => o()?.next_part_handle() as i64,
         EE_UNITS_UCA_HOME_TILE_X => unit_view(x.t, u()?.home_base_handle())?.tile_xy().0,
         EE_UNITS_UCA_HOME_TILE_Y => unit_view(x.t, u()?.home_base_handle())?.tile_xy().1,
         _ => return None,
@@ -487,7 +474,6 @@ fn kinds_call(
     };
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
     use crate::units::uc_create::game::call as uc_call;
-    use crate::units::uca_air::game::call as uca_call;
     use crate::units::ucg_ground::game::ee_units_ucg_call;
     use crate::units::ucg_sea::{game::call as sea_call, SeaArg};
     use crate::units::ucp_people::game::ee_units_ucp_call;
@@ -708,7 +694,11 @@ fn kinds_call(
                 ee_units_ucg_call(EE_UNITS_UCG_DO_RESOURCE_CREATED, k, n, a, 0.0);
             }
             EE_UNITS_UCK_D_AIR_ANIMAL_CREATED => {
-                uca_call(EE_UNITS_UCA_DO_AIR_ANIMAL_CREATED, [class, unit], 0);
+                crate::units::uca_air::air_animal_created(
+                    &mut crate::units::uca_air::game::GameA::default(),
+                    class,
+                    unit,
+                );
             }
             EE_UNITS_UCK_D_FORTRESS_CREATED => {
                 ee_units_ucx_call(EE_UNITS_UCX_DO_FORTRESS_CREATED, k, u, 0, 0, 0);
@@ -732,7 +722,11 @@ fn kinds_call(
                 ee_units_ucg_call(EE_UNITS_UCG_DO_LAND_CREATED, k, u, 0, 0.0);
             }
             EE_UNITS_UCK_D_LANDABLE_CREATED => {
-                uca_call(EE_UNITS_UCA_DO_LANDABLE_CREATED, [class, unit], 0);
+                crate::units::uca_air::landable_created(
+                    &mut crate::units::uca_air::game::GameA::default(),
+                    class,
+                    unit,
+                );
             }
             EE_UNITS_UCK_D_MISSILE_CREATED => {
                 ee_units_ucs_call(EE_UNITS_UCS_DO_MISSILE_CREATED, (k as usize as u64, u as usize as u64), 0, None);

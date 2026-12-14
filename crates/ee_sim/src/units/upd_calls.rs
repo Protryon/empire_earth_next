@@ -14,7 +14,6 @@ use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
-use crate::units::uca_air::*;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
@@ -29,7 +28,7 @@ use std::ptr::null_mut;
 /// The operation `code` of the context's class and unit when it is one Rust call (None: the C++ host's).
 pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
     use crate::units::uc_create::game::call as uc;
-    use crate::units::uca_air::game::{call as uca, landable_op_call};
+    use crate::units::uca_air::game::landable_op_call;
     use crate::units::ucb_release::{self, game::GameB};
     use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
     let (class, unit) = (x.mClass as *mut c_void, x.mUnit as *mut c_void);
@@ -160,11 +159,11 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             crate::units::ucn_noted::ee_units_ucn_nearest_target_building(ch, a as u64) as i64
         }
         EE_UNITS_ACT_RETURN_TO_AIRPORT => {
-            uca(EE_UNITS_UCA_DO_AIR_ANIMAL_RETURN, [ch, uh], 0);
+            crate::units::uca_air::air_animal_return(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_AIR_ANIMAL_DEATH_ROLL => {
-            uca(EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL, [ch, uh], 0);
+            crate::units::uca_air::air_animal_death_roll(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_LANDABLE => {
@@ -174,15 +173,15 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             r
         }
         EE_UNITS_UPD_X_HELICOPTER_PATH => {
-            uca(EE_UNITS_UCA_DO_HELICOPTER_PATH, [ch, uh], 0);
+            crate::units::uca_air::helicopter_path(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
             0
         }
         EE_UNITS_ACT_AIR_ANIMAL_PATH => {
-            uca(EE_UNITS_UCA_DO_AIR_ANIMAL_PATH, [ch, uh], 0);
+            crate::units::uca_air::air_animal_path(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_SPACESHIP_HOLDING => {
-            uca(EE_UNITS_UCA_DO_SPACESHIP_HOLDING, [ch, uh], 0);
+            crate::units::uca_air::spaceship_holding(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
             0
         }
         EE_UNITS_ACT_FLY_OFF_MAP => {
