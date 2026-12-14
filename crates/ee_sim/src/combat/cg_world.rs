@@ -10,49 +10,17 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::combat::damage::{EE_COMBAT_W_DAMAGE_IN, EE_COMBAT_W_HIT_CLASS, EE_COMBAT_W_UNIT_EFFECT};
 use crate::combat::leaves::{
     EE_COMBAT_W_DROP_MODEL, EE_COMBAT_W_FIRING_RING, EE_COMBAT_W_FOOTPRINT_TILE, EE_COMBAT_W_GOAL_LOCATION,
     EE_COMBAT_W_PATH_START, EE_COMBAT_W_TILE_SEEN, EE_COMBAT_W_WALL_SPOT,
 };
 use crate::combat::world::{
-    EeCombatWorldArgs, EE_COMBAT_W_ATTACKED_GOAL, EE_COMBAT_W_HELP, EE_COMBAT_W_IGNORED_ENTRY,
-    EE_COMBAT_W_IGNORED_ERASE, EE_COMBAT_W_IGNORED_PUSH, EE_COMBAT_W_LINE_BLOCKED, EE_COMBAT_W_RELEASE_ATTACKER,
-    EE_COMBAT_W_UNITS_NEAR,
+    EeCombatWorldArgs, EE_COMBAT_W_ATTACKED_GOAL, EE_COMBAT_W_HELP, EE_COMBAT_W_LINE_BLOCKED,
+    EE_COMBAT_W_RELEASE_ATTACKER, EE_COMBAT_W_UNITS_NEAR,
 };
 use crate::units::uu_tiles::Tile;
 
 // ---- the statements (`EEWorldOp`'s one-statement cases; `a` the arguments)
-/// `object->mIgnoredTargets[a[0]].mTileX`
-pub const EE_COMBAT_W_IGN_TILE_X: i32 = 100;
-/// `.mTileY` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_TILE_Y: i32 = 101;
-/// `.mFromX` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_FROM_X: i32 = 102;
-/// `.mFromY` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_FROM_Y: i32 = 103;
-/// `.mUnitID` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_UNIT_ID: i32 = 104;
-/// `.mTime` of entry `a[0]`
-pub const EE_COMBAT_W_IGN_TIME: i32 = 105;
-/// `object->mIgnoredTargets.erase(begin() + a[0], end())`
-pub const EE_COMBAT_W_IGN_ERASE_TO_END: i32 = 106;
-/// `object->mIgnoredTargets.erase(begin() + a[0], begin() + a[1])`
-pub const EE_COMBAT_W_IGN_ERASE_RANGE: i32 = 107;
-/// `object->mIgnoredTargets.push_front(EEComplexUnitAttacker())`
-pub const EE_COMBAT_W_IGN_PUSH_FRONT: i32 = 108;
-/// `object->mIgnoredTargets[0].mTileX = a[0]`
-pub const EE_COMBAT_W_IGN_SET_TILE_X: i32 = 109;
-/// `[0].mTileY = a[0]`
-pub const EE_COMBAT_W_IGN_SET_TILE_Y: i32 = 110;
-/// `[0].mFromX = a[0]`
-pub const EE_COMBAT_W_IGN_SET_FROM_X: i32 = 111;
-/// `[0].mFromY = a[0]`
-pub const EE_COMBAT_W_IGN_SET_FROM_Y: i32 = 112;
-/// `[0].mUnitID = a[0]`
-pub const EE_COMBAT_W_IGN_SET_UNIT_ID: i32 = 113;
-/// `[0].mTime = a[0]`
-pub const EE_COMBAT_W_IGN_SET_TIME: i32 = 114;
 /// `mAttackedGoal = EEUGRust::NewLocation(other's x, y, 0, false, false, false, 0, false, 0)`
 pub const EE_COMBAT_W_AG_NEW_LOCATION: i32 = 115;
 /// `mAttackedGoal = EEUGRust::NewAttackUnit(object, other, false, false)`
@@ -79,62 +47,6 @@ pub const EE_COMBAT_W_DEREFERENCE_LAST_ATTACKER: i32 = 125;
 pub const EE_COMBAT_W_CLEAR_LAST_ATTACKER: i32 = 126;
 /// `EEIsLineToUnitBlocked(object, other, a[0] (EEUnit**), a[1] (long*), a[2] (long*))`
 pub const EE_COMBAT_W_LINE_BLOCKED_AT: i32 = 127;
-/// the bits of `gToHitTable.GetAttackFactor(a[0], other's class, object's player id, other's player id)`
-pub const EE_COMBAT_W_DI_ATTACK_FACTOR: i32 = 128;
-/// the bits of `gWeaponToHitFactors[other's class's mWeapon][a[0]]`
-pub const EE_COMBAT_W_DI_WEAPON_FACTOR: i32 = 129;
-/// combat.yaml's `mMinimumDamage`
-pub const EE_COMBAT_W_RULE_MINIMUM_DAMAGE: i32 = 130;
-/// the bits of `EERuleFloat(mFanaticFactor)`
-pub const EE_COMBAT_W_RULE_FANATIC_FACTOR: i32 = 131;
-/// the bits of `mElevationStep`
-pub const EE_COMBAT_W_RULE_ELEVATION_STEP: i32 = 132;
-/// the bits of `mAllyFactor`
-pub const EE_COMBAT_W_RULE_ALLY_FACTOR: i32 = 133;
-/// the bits of `mHerdAllyFactor`
-pub const EE_COMBAT_W_RULE_HERD_ALLY_FACTOR: i32 = 134;
-/// `mTrampleDamage`
-pub const EE_COMBAT_W_RULE_TRAMPLE_DAMAGE: i32 = 135;
-/// the bits of `mTrampleThreshold`
-pub const EE_COMBAT_W_RULE_TRAMPLE_THRESHOLD: i32 = 136;
-/// the bits of `mDeadFoodShare`
-pub const EE_COMBAT_W_RULE_DEAD_FOOD_SHARE: i32 = 137;
-/// `object->mUnitClass->mCategory`
-pub const EE_COMBAT_W_HC_CATEGORY: i32 = 138;
-/// `object->mIsSpecialAttack`
-pub const EE_COMBAT_W_HC_SPECIAL_ATTACK: i32 = 139;
-/// `object->mLauncherClass`
-pub const EE_COMBAT_W_HC_LAUNCHER: i32 = 140;
-/// `gUnitClassTable[kUnitTypeCapitalShipSpecialWeapon]`
-pub const EE_COMBAT_W_HC_SPECIAL_WEAPON: i32 = 141;
-/// `object->mPlayer->GetUpgrade(class a[0]'s mUnitType)`
-pub const EE_COMBAT_W_HC_UPGRADE: i32 = 142;
-/// the bits of upgrade `a[0]`'s `GetAttack()`
-pub const EE_COMBAT_W_HC_UPGRADE_ATTACK: i32 = 143;
-/// the bits of upgrade `a[0]`'s `mAreaEffect`
-pub const EE_COMBAT_W_HC_UPGRADE_AREA: i32 = 144;
-/// the bits of class `a[0]`'s `mAttack`
-pub const EE_COMBAT_W_HC_CLASS_ATTACK: i32 = 145;
-/// the bits of class `a[0]`'s `mAreaEffect`
-pub const EE_COMBAT_W_HC_CLASS_AREA: i32 = 146;
-/// class `a[0]`'s `mAmmoType`
-pub const EE_COMBAT_W_HC_CLASS_AMMO: i32 = 147;
-/// class `a[0]`'s `mWeapon`
-pub const EE_COMBAT_W_HC_CLASS_WEAPON: i32 = 148;
-/// class `a[0]`'s `mCategory`
-pub const EE_COMBAT_W_HC_CLASS_CATEGORY: i32 = 149;
-/// the bits of class `a[0]`'s `mFriendlyDamageFactor`
-pub const EE_COMBAT_W_HC_CLASS_FRIENDLY: i32 = 150;
-/// the host's class's `mShotEffect != NULL`
-pub const EE_COMBAT_W_HC_SHOT_EFFECT: i32 = 151;
-/// `mEffect = NULL`
-pub const EE_COMBAT_W_UE_CLEAR: i32 = 152;
-/// `object->GetEffect(3, mEffect)`
-pub const EE_COMBAT_W_UE_GET: i32 = 153;
-/// `mEffect != NULL`
-pub const EE_COMBAT_W_UE_HAS: i32 = 154;
-/// `gEffectManager->CreateUnitEffect(object, mEffect, NULL, false, 0, 0)`
-pub const EE_COMBAT_W_UE_CREATE: i32 = 155;
 /// `object->GetPathStart(the point at a[0], the float at a[1])`
 pub const EE_COMBAT_W_PATH_START_AT: i32 = 156;
 /// unit `other`'s `GetTileX()`
@@ -162,9 +74,6 @@ pub const EE_COMBAT_W_DM_DEFAULT_POINT: i32 = 168;
 
 /// `Attacked`'s call for help radius (0x447aec)
 const CALL_FOR_HELP_RADIUS: f32 = 5.0;
-/// `kUnitCategorySpaceship`
-const CATEGORY_SPACESHIP: i64 = 0x1f;
-
 /// The operations the split asks: the C++ statements and the Rust the cases called.
 pub trait CgWorldHost {
     /// one statement (`EE_COMBAT_W_*` from 100) on `object`, `other` with `a`
@@ -208,52 +117,9 @@ pub fn split<H: CgWorldHost + ?Sized>(
     code: i32,
     object: u64,
     other: u64,
-    class: u64,
     a: &mut EeCombatWorldArgs,
 ) -> Option<u64> {
     Some(match code {
-        EE_COMBAT_W_IGNORED_ENTRY => {
-            let i = a[0];
-            for (k, c) in [
-                EE_COMBAT_W_IGN_TILE_X,
-                EE_COMBAT_W_IGN_TILE_Y,
-                EE_COMBAT_W_IGN_FROM_X,
-                EE_COMBAT_W_IGN_FROM_Y,
-                EE_COMBAT_W_IGN_UNIT_ID,
-                EE_COMBAT_W_IGN_TIME,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                a[k] = op(h, c, object, 0, i, 0) as i64;
-            }
-            0
-        }
-        EE_COMBAT_W_IGNORED_ERASE => {
-            if a[1] < 0 {
-                op(h, EE_COMBAT_W_IGN_ERASE_TO_END, object, 0, a[0], 0);
-            } else {
-                op(h, EE_COMBAT_W_IGN_ERASE_RANGE, object, 0, a[0], a[1]);
-            }
-            0
-        }
-        EE_COMBAT_W_IGNORED_PUSH => {
-            op(h, EE_COMBAT_W_IGN_PUSH_FRONT, object, 0, 0, 0);
-            for (k, c) in [
-                EE_COMBAT_W_IGN_SET_TILE_X,
-                EE_COMBAT_W_IGN_SET_TILE_Y,
-                EE_COMBAT_W_IGN_SET_FROM_X,
-                EE_COMBAT_W_IGN_SET_FROM_Y,
-                EE_COMBAT_W_IGN_SET_UNIT_ID,
-                EE_COMBAT_W_IGN_SET_TIME,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                op(h, c, object, 0, a[k], 0);
-            }
-            0
-        }
         EE_COMBAT_W_ATTACKED_GOAL => {
             if a[0] != 0 {
                 op(h, EE_COMBAT_W_AG_NEW_LOCATION, object, other, 0, 0);
@@ -285,63 +151,6 @@ pub fn split<H: CgWorldHost + ?Sized>(
             0
         }
         EE_COMBAT_W_LINE_BLOCKED => h.w(EE_COMBAT_W_LINE_BLOCKED_AT, object, other, a),
-        EE_COMBAT_W_DAMAGE_IN => {
-            let want_factors = a[0] != 0;
-            let (ammo, weapon) = (a[1], a[2]);
-            a[0] = if want_factors { op(h, EE_COMBAT_W_DI_ATTACK_FACTOR, object, other, ammo, 0) as i64 } else { 0 };
-            a[1] = if want_factors { op(h, EE_COMBAT_W_DI_WEAPON_FACTOR, object, other, weapon, 0) as i64 } else { 0 };
-            a[2] = op(h, EE_COMBAT_W_RULE_MINIMUM_DAMAGE, 0, 0, 0, 0) as i64;
-            a[3] = op(h, EE_COMBAT_W_RULE_FANATIC_FACTOR, 0, 0, 0, 0) as i64;
-            a[4] = op(h, EE_COMBAT_W_RULE_ELEVATION_STEP, 0, 0, 0, 0) as i64;
-            a[5] = op(h, EE_COMBAT_W_RULE_ALLY_FACTOR, 0, 0, 0, 0) as i64;
-            a[6] = op(h, EE_COMBAT_W_RULE_HERD_ALLY_FACTOR, 0, 0, 0, 0) as i64;
-            a[7] = op(h, EE_COMBAT_W_RULE_TRAMPLE_DAMAGE, 0, 0, 0, 0) as i64;
-            a[8] = op(h, EE_COMBAT_W_RULE_TRAMPLE_THRESHOLD, 0, 0, 0, 0) as i64;
-            0
-        }
-        EE_COMBAT_W_HIT_CLASS => {
-            // a capital ship's special weapon, else the launcher's or this class; the splash's
-            let launcher = op(h, EE_COMBAT_W_HC_LAUNCHER, object, 0, 0, 0);
-            let special = op(h, EE_COMBAT_W_HC_CATEGORY, object, 0, 0, 0) as i64 == CATEGORY_SPACESHIP
-                && op(h, EE_COMBAT_W_HC_SPECIAL_ATTACK, object, 0, 0, 0) != 0;
-            let hit = if special {
-                op(h, EE_COMBAT_W_HC_SPECIAL_WEAPON, 0, 0, 0, 0)
-            } else if launcher == 0 {
-                class
-            } else {
-                launcher
-            };
-            let splash = if launcher != 0 { launcher } else { class };
-            let upgrade = op(h, EE_COMBAT_W_HC_UPGRADE, object, 0, hit as i64, 0);
-            a[0] = if upgrade != 0 {
-                op(h, EE_COMBAT_W_HC_UPGRADE_ATTACK, 0, 0, upgrade as i64, 0)
-            } else {
-                op(h, EE_COMBAT_W_HC_CLASS_ATTACK, 0, 0, hit as i64, 0)
-            } as i64;
-            a[1] = if upgrade != 0 {
-                op(h, EE_COMBAT_W_HC_UPGRADE_AREA, 0, 0, upgrade as i64, 0)
-            } else {
-                op(h, EE_COMBAT_W_HC_CLASS_AREA, 0, 0, hit as i64, 0)
-            } as i64;
-            a[2] = op(h, EE_COMBAT_W_HC_CLASS_AMMO, 0, 0, hit as i64, 0) as i64;
-            a[3] = op(h, EE_COMBAT_W_HC_CLASS_WEAPON, 0, 0, hit as i64, 0) as i64;
-            a[4] = op(h, EE_COMBAT_W_HC_CLASS_CATEGORY, 0, 0, hit as i64, 0) as i64;
-            a[5] = op(h, EE_COMBAT_W_HC_CLASS_FRIENDLY, 0, 0, splash as i64, 0) as i64;
-            a[6] = op(h, EE_COMBAT_W_HC_CLASS_CATEGORY, 0, 0, splash as i64, 0) as i64;
-            a[7] = op(h, EE_COMBAT_W_RULE_DEAD_FOOD_SHARE, 0, 0, 0, 0) as i64;
-            a[8] = op(h, EE_COMBAT_W_HC_SHOT_EFFECT, 0, 0, 0, 0) as i64;
-            0
-        }
-        EE_COMBAT_W_UNIT_EFFECT => {
-            op(h, EE_COMBAT_W_UE_CLEAR, object, 0, 0, 0);
-            if op(h, EE_COMBAT_W_UE_GET, object, 0, 0, 0) == 0 {
-                return Some(0);
-            }
-            if op(h, EE_COMBAT_W_UE_HAS, object, 0, 0, 0) != 0 {
-                op(h, EE_COMBAT_W_UE_CREATE, object, 0, 0, 0);
-            }
-            1
-        }
         EE_COMBAT_W_PATH_START => {
             a[0] = 0;
             a[1] = 0;
@@ -412,9 +221,6 @@ pub struct Game<'h>(pub &'h crate::combat::world::EeCombatWorldHost<'h>);
 impl CgWorldHost for Game<'_> {
     fn w(&mut self, code: i32, object: u64, other: u64, a: &mut EeCombatWorldArgs) -> u64 {
         if let Some(r) = crate::combat::cg_view::world_plain(code, object, other, a) {
-            return r;
-        }
-        if let Some(r) = crate::combat::cg_view::world_class_plain(code, self.0.class) {
             return r;
         }
         if let Some(ctx) = self.0.query.ctx {
