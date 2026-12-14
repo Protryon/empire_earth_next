@@ -49,7 +49,46 @@ production code at `83cc2cf10` gives 606 in `units/cu_view.rs` and 340 in
 `units/host_fwd.rs`. A pattern with alternatives contributes only its last
 constant. Start with one complete operation family so both ends can go away.
 
-## First three changes
+## Unit opcode removal
+
+On 2026-12-14 the unit conversion reached zero on both source scans.
+The baseline is `0a7be5593`. The integrated Rust code is `3573812f7`.
+
+| Production source measure | Before | After |
+| --- | ---: | ---: |
+| Literal `EE_UNITS_*` first arguments in `ee_sim/src/units` | 4,960 | 0 |
+| First arguments excluding five data uses | 4,955 | 0 |
+| UC, CU, PLAYER, DOP and ACT dispatch sites | 2,360 | 0 |
+| `EE_UNITS_*` constants immediately before a match arrow | 4,363 | 0 |
+| Indirect World access sites in ee_sim | 796 | 764 |
+| Indirect World access sites across the workspace | 957 | 925 |
+| Integer dispatch signature heuristic in ee_sim | 1,210 | 617 |
+| Unsafe census total in ee_sim | 54 | 35 |
+
+Run both checks from the repository root. Each prints the offending file
+and line and returns a failing exit code if a site reappears.
+
+```sh
+python3 -I tools/port/unit_opcodes.py --check
+python3 -I tools/port/unit_opcodes.py --arms --check
+python3 -I tools/port/test_unit_opcodes.py
+python3 -I tools/port/unsafe_census.py --ratchet 0a7be5593
+```
+
+Use `--rev 0a7be5593` to reproduce the baseline and `--dispatch` to
+exclude sentinel and idle-action data. The two source scans overlap.
+They miss variable arguments, selector aliases and other prefixes.
+For instance, `EE_COMBAT_SHOT_*` in `uc_host_fwd.rs` and the numeric
+player statistics API are separate work. The signature heuristic above
+includes data parameters such as `kind`.
+
+Saved build queues now use a local vector in `dop_repair.rs`. Unit classes
+use typed calls in place of `UcHost::uc` and `UcTypedOp`. Movement modes
+retain their capture values. The unit-copy media regression test preserves
+the earlier unit-handle lookup so that any change to its semantics can
+be evaluated separately against the gameplay traces.
+
+## Original work plan at `83cc2cf10`
 
 1. **Repair saved build queues.** In `units/dop_repair.rs`, follow the loop
    from `EE_UNITS_DOP_BUILD_QUEUE_COUNT` to `EE_UNITS_DOP_BUILD_QUEUE_ASSIGN`.

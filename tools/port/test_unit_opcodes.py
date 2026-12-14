@@ -47,6 +47,7 @@ class OpcodeSites(unittest.TestCase):
             ("UC", name, 1, "EE_UNITS_UC_FIRST"),
             ("ACT", name, 3, "EE_UNITS_ACT_SECOND"),
         ])
+        self.assertEqual(list(sites(files, arms=True)), [("UC", name, 7, "EE_UNITS_UC_FIRST")])
 
 
 if __name__ == "__main__":
