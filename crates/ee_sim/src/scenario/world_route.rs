@@ -32,7 +32,7 @@ pub(crate) enum EeScenarioWorldRoute {
     ChangeUnit,
     /// `ee_scenariocpp_world_class`: a class attribute's and Set AI Variable's calls (ca_compose.rs, ai_store.rs).
     Class,
-    /// `ee_scenariocpp_world_read`: the host's reads (read_compose.rs).
+    /// Simulation-only read statements (read_compose.rs), with zero for an unsupported query.
     Read,
     /// `ee_scenariocpp_world_y`: the effect run's texts (effect_text.rs).
     Text,

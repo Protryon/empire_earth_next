@@ -12,8 +12,7 @@ use std::ffi::{c_void, CStr};
 use std::sync::OnceLock;
 
 use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
-use crate::scenario::entry::{EeScenarioEntryIo, EeScenarioStreamIo};
-use crate::scenario::host::EeScenarioTiles;
+use crate::scenario::entry::EeScenarioEntryIo;
 use crate::tech::area_effect::UnitEffectList;
 use ee_base::math::types::Ge3DPoint;
 
@@ -61,18 +60,14 @@ pub struct GameHost {
     pub ee_screens_aem_template_radius: fn(u32) -> f32,
     pub ee_scenariocpp_entry: fn(u32, u64, i64, EeScenarioEntryIo<'_>) -> i64,
     pub ee_scenariocpp_host_read: fn(u32, i32, i32, i32, i32) -> i64,
-    pub ee_scenariocpp_host_players: fn(i32, bool, i32, Option<&[i32]>, u32),
     pub ee_scenariocpp_host_write: fn(u32, i32, i64, i64, i64),
-    pub ee_scenariocpp_host_tiles: fn(u32, i32, i32, i32, &mut EeScenarioTiles),
     pub ee_scenariocpp_host_world: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_cu: fn(u64, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_class: fn(u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_world_read: fn(u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_y: fn(crate::scenario::entry::EeScenarioYCtx<'_>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_object: fn(Option<&crate::scenario::elements::EESMCondition>, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_create: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
     pub ee_scenariocpp_world_atom: fn(&mut crate::scenario::run_state::EeScenarioRun, u32, &[i64; 6]) -> i64,
-    pub ee_scenariocpp_stream_io: fn(u64, EeScenarioStreamIo<'_>) -> i32,
     pub ee_scenariocpp_list_op: fn(u32, u32, usize) -> *mut c_void,
     pub ee_scenariocpp_round_op: fn(u32, i64, i64, f32, Option<&crate::scenario::elements::EESMDialogMessage>) -> i64,
     pub ee_scenariocpp_text_op: fn(u64, u32, i32, &CStr, &CStr, &mut Vec<u8>) -> bool,
@@ -83,12 +78,7 @@ pub struct GameHost {
     pub ee_gamecpp_tech_node_set_button: fn(crate::ids::TechNodeId, u32),
     pub ui_post_saved_group: fn(i64),
     pub ui_post_background_media: fn(),
-    /// One read (`EE_SCENARIO_CAP_*`; EEScenarioCapture.cpp).
-    pub ee_scenariocpp_capture: fn(u32, u64, i64, i64) -> i64,
-    /// Reads a unit's display name bytes for scenario capture (`EE_SCENARIO_CAP_UNIT_NAME`).
-    pub ee_scenario_cap_unit_name: fn(u64) -> Vec<u8>,
-    /// One float read.
-    pub ee_scenariocpp_capture_f: fn(u32) -> f64,
+    pub scenario_capture_physics: fn(crate::scenario::sm_capture::CapturePhysics) -> u32,
     pub ee_contagion_world: fn(u32, u64, u64, u64, f32, crate::tech::contagion_store::EeContagionWorldIo<'_>) -> i64,
     pub load_unit_script: fn(&[u8]) -> Option<Vec<u8>>,
     pub ee_units_game_over_host: fn(i32, i64, i64) -> i64,

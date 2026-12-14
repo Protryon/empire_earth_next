@@ -1,6 +1,6 @@
 //! The scenario host's reads and the pending population write that were C++ statement sequences
 //! (Scenario Manager/EEScenarioHost.cpp's `Read` and `Write`; the scenario editor lane's round 4): a tech node's
-//! flags and availability, an object's evaluation, a trigger's flags, a unit set's test, an object's first unit's
+//! flags and availability, an object's evaluation, a trigger's flags, an object's first unit's
 //! type, the message tokens' objects, values and conditions, another condition's evaluation, the population effect
 //! kept pending. Composed here of single C++ statements (`EE_SCENARIO_RX_*`, `SMEReadWorld` in EEScenarioHost.cpp,
 //! reached through the world channel, which takes the objects' handles), in the C++'s order.
@@ -42,9 +42,6 @@ pub const EE_SCENARIO_RX_UNIT_TYPE: u32 = 789;
 pub const EE_SCENARIO_RX_TRIGGER: u32 = 790;
 pub const EE_SCENARIO_RX_TRIGGER_FIRED: u32 = 791;
 pub const EE_SCENARIO_RX_TRIGGER_ON: u32 = 792;
-/// `gUnitSetManager.GetSet(a0)`; set a0's `Contains(a1)`.
-pub const EE_SCENARIO_RX_UNIT_SET: u32 = 793;
-pub const EE_SCENARIO_RX_SET_CONTAINS: u32 = 794;
 /// The manager's `GetCondition(a0)`, `FindConditionByID(a0)`; condition a0's `Evaluate()`, `mType`, `mPlayer`,
 /// `mAttribute`.
 pub const EE_SCENARIO_RX_CONDITION: u32 = 795;
@@ -101,14 +98,6 @@ pub fn compose(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, a: i32, b: i32)
             } else {
                 (x(EE_SCENARIO_RX_TRIGGER_FIRED, &[trigger]) != 0) as i64
                     | ((x(EE_SCENARIO_RX_TRIGGER_ON, &[trigger]) != 0) as i64) << 1
-            }
-        }
-        EE_SCENARIO_READ_UNIT_SET_HAS => {
-            let set = x(EE_SCENARIO_RX_UNIT_SET, &[a]);
-            if set == 0 {
-                -1
-            } else {
-                x(EE_SCENARIO_RX_SET_CONTAINS, &[set, b])
             }
         }
         EE_SCENARIO_READ_OBJECT_FIRST_UNIT_TYPE => {
@@ -183,7 +172,7 @@ pub fn compose_write(w: &mut dyn FnMut(u32, [i64; 6]) -> i64, op: u32, b: i64, c
 mod tests {
     use super::*;
 
-    /// A fake world: handles 100 (node), 200 (object), 300 (trigger), 400 (set), 500 (condition), 600 (unit); the
+    /// A fake world: handles 100 (node), 200 (object), 300 (trigger), 500 (condition), 600 (unit); the
     /// statements in order.
     fn run(op: u32, a: i32, b: i32, answer: &dyn Fn(u32, &[i64; 6]) -> Option<i64>) -> (Option<i64>, Vec<(u32, i64)>) {
         let mut ops = Vec::new();
@@ -194,7 +183,6 @@ mod tests {
                     EE_SCENARIO_RX_TECH_NODE => 100,
                     EE_SCENARIO_RX_OBJECT | EE_SCENARIO_RX_FIND_OBJECT => 200,
                     EE_SCENARIO_RX_TRIGGER => 300,
-                    EE_SCENARIO_RX_UNIT_SET => 400,
                     EE_SCENARIO_RX_CONDITION | EE_SCENARIO_RX_FIND_CONDITION => 500,
                     EE_SCENARIO_RX_UNIT => 600,
                     _ => 1,
@@ -233,7 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn objects_triggers_sets_conditions() {
+    fn objects_triggers_conditions() {
         assert_eq!(
             run(EE_SCENARIO_READ_OBJECT, 2, 0, &|op, _| (op == EE_SCENARIO_RX_OBJECT_EVALUATE).then_some(4)).0,
             Some(4)
@@ -243,7 +231,6 @@ mod tests {
             run(EE_SCENARIO_READ_TRIGGER, 2, 0, &|op, _| (op == EE_SCENARIO_RX_TRIGGER_FIRED).then_some(0)).0,
             Some(2)
         );
-        assert_eq!(run(EE_SCENARIO_READ_UNIT_SET_HAS, 2, 9, &none).0, Some(1));
         assert_eq!(
             run(EE_SCENARIO_READ_CONDITION, 2, 0, &|op, _| (op == EE_SCENARIO_RX_CONDITION).then_some(0)).0,
             Some(-1)

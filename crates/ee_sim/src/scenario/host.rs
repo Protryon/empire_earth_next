@@ -149,9 +149,6 @@ pub trait Host {
     }
 }
 
-/// A tile list handed over by the host ([`Host::tiles`]).
-pub struct EeScenarioTiles(pub Vec<(i32, i32)>);
-
 /// Typed target for a scenario host call (`EeScenarioHostContext` or `EeScenarioRun`).
 pub enum ScenarioHostTarget<'a> {
     Host(&'a mut crate::scenario::entry::EeScenarioHostContext),
@@ -190,12 +187,8 @@ impl ScenarioHostTarget<'_> {
 pub struct EeScenarioHost<'a> {
     pub ctx: ScenarioHostTarget<'a>,
     pub read: fn(ctx: &mut ScenarioHostTarget<'_>, op: u32, args: [i32; 4]) -> i64,
-    /// TEST ONLY: [`Host::players`].
-    pub players: fn(kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32),
     /// [`Host::write`].
     pub write: fn(ctx: &mut ScenarioHostTarget<'_>, op: u32, player: i32, args: [i64; 3]),
-    /// [`Host::tiles`]: the host fills `list`.
-    pub tiles: fn(op: u32, a: i32, b: i32, c: i32, list: &mut EeScenarioTiles),
     /// [`Host::world`] (`args` six values).
     pub world: fn(ctx: &mut ScenarioHostTarget<'_>, op: u32, args: &[i64; 6]) -> i64,
     /// [`Host::object`]: the object's numbers, `None` for none.
@@ -250,8 +243,9 @@ impl Host for EeScenarioHost<'_> {
         }
         self.call_read(op, a, b, c, d)
     }
+    #[cfg(not(test))]
     fn players(&mut self, kind: i32, single: bool, result: i32, players: Option<&[i32]>, seed: u32) {
-        (self.players)(kind, single, result, players, seed)
+        crate::scenario::sm_capture_game::ee_scenario_cap_players(kind, single, result, players, seed)
     }
     fn write(&mut self, op: u32, player: i32, b: i64, c: i64, d: i64) {
         if op == crate::scenario::create::EE_SCENARIO_WRITE_CREATE_UNIT {
@@ -275,12 +269,7 @@ impl Host for EeScenarioHost<'_> {
         // the lists composed in Rust (object_reads.rs): the side and corner lists ee_sim units', the others the
         // world channel's statements
         let mut w = |op: u32, args: [i64; 6]| self.call_world(op, args);
-        if let Some(list) = crate::scenario::object_reads::tiles(&mut w, op, a, b, c) {
-            return list;
-        }
-        let mut list = EeScenarioTiles(Vec::new());
-        (self.tiles)(op, a, b, c, &mut list);
-        list.0
+        crate::scenario::object_reads::tiles(&mut w, op, a, b, c).unwrap_or_default()
     }
     fn world(&mut self, op: u32, args: [i64; 6]) -> i64 {
         let mut cpp = |op: u32, args: [i64; 6]| self.call_world(op, args);

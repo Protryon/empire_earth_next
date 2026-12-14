@@ -1,5 +1,5 @@
 //! TEST ONLY: the scenario capture records' entry points (the hooks of ee/EEScenarioCapture.h forward here from
-//! EEScenarioCapture.cpp) over the C++ reads `ee_scenariocpp_capture` and `ee_scenariocpp_capture_f`. Absent from a
+//! EEScenarioCapture.cpp) over the scenario records and game-specific capture queries. Absent from a
 //! test binary (sm_capture.rs's tests use a table world).
 
 #![cfg(not(test))]
@@ -19,13 +19,59 @@ impl CaptureWorld for Game {
         crate::scenario::store::with_mut(|s| f(s.capture_mut()))
     }
 
+    fn save_file(
+        &mut self,
+        kind: sm_capture::CaptureSave,
+        object: u64,
+        file: &mut ee_base::fs::spec::EeFsMemFileObj,
+        version: EeScenarioCapVersion,
+    ) -> i64 {
+        use crate::scenario::entry::*;
+        use sm_capture::CaptureSave;
+        let e = core::ptr::with_exposed_provenance_mut(object as usize);
+        let file = core::ptr::from_mut(file).cast();
+        let (major, minor) = ((version >> 32) as u32, version as u32);
+        i64::from(match kind {
+            CaptureSave::Trigger => ee_scenario_en_trigger_io(e, file, true),
+            CaptureSave::Condition => ee_scenario_en_condition_io(e, file, true),
+            CaptureSave::Effect => ee_scenario_en_effect_io(e, file, major, minor, true),
+            CaptureSave::Object => ee_scenario_en_object_io(e, file, major, minor, true),
+            CaptureSave::Area => ee_scenario_en_area_io(e, file, true),
+            CaptureSave::Manager => ee_scenario_en_manager_save(e, file, major, minor),
+            CaptureSave::Groups => crate::scenario::world_views::write_world(|w| {
+                w.player_by_handle_mut(object).map_or(0, |pl| {
+                    crate::units::player_save_members::ee_units_statistics_file(
+                        &mut pl.statistics,
+                        &mut pl.stats_store,
+                        crate::units::player_save::SaveCtx(file.expose_provenance()),
+                        true,
+                    )
+                })
+            }),
+        })
+    }
+
     fn read(&mut self, op: u32, p: u64, a: i64, b: i64) -> i64 {
         use crate::scenario::{entry, world_views};
-        if op == crate::scenario::sm_capture::EE_SCENARIO_CAP_UNIT {
-            return entry::unit_by_id(a) as i64;
+        use sm_capture::*;
+        let physics = crate::host::game().scenario_capture_physics;
+        match op {
+            EE_SCENARIO_CAP_SEED => return physics(CapturePhysics::Seed) as i64,
+            EE_SCENARIO_CAP_LAST_SUM => return physics(CapturePhysics::LastChecksum) as i64,
+            EE_SCENARIO_CAP_SET_LAST_SUM => return physics(CapturePhysics::RestoreChecksum(a as u32)) as i64,
+            EE_SCENARIO_CAP_SUM => return physics(CapturePhysics::Checksum(a as u32)) as i64,
+            EE_SCENARIO_CAP_UNIT => return entry::unit_by_id(a) as i64,
+            EE_SCENARIO_CAP_FIRST_UNIT => return crate::world::game_hooks::world_units_first() as i64,
+            EE_SCENARIO_CAP_BEHAVIORS => {
+                return ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors) as i64
+            }
+            EE_SCENARIO_CAP_BEHAVIOR_AT => {
+                return ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, a as usize)
+                    as usize as i64
+            }
+            _ => {}
         }
         // the manager's lists (Rust's): EE_SCENARIO_CAP_TRIGGERS .. _PENDING_AT, a count and an element a list
-        use crate::scenario::sm_capture::{EE_SCENARIO_CAP_PENDING_AT, EE_SCENARIO_CAP_TRIGGERS};
         if (EE_SCENARIO_CAP_TRIGGERS..=EE_SCENARIO_CAP_PENDING_AT).contains(&op) {
             let Some(mid) = crate::ids::ScenarioManagerId::from_raw(p) else { return 0 };
             let list_kind = (op - EE_SCENARIO_CAP_TRIGGERS) / 2;
@@ -39,17 +85,16 @@ impl CaptureWorld for Game {
             })
             .unwrap_or(0);
         }
-        if let Some(v) = entry::record_capture(op, p, a, b) {
+        if let Some(v) = entry::record_capture(op, p, a) {
             return v;
         }
         if let Some(v) = crate::scenario::host_native::capture(op, p) {
             return v;
         }
-        world_views::capture(op, p, a).unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture)(op, p, a, b))
+        world_views::capture(op, p, [a, b]).unwrap_or_default()
     }
     fn readf(&mut self, op: u32, p: u64) -> f32 {
-        crate::scenario::world_views::capture_f(op, p)
-            .unwrap_or_else(|| (crate::host::game().ee_scenariocpp_capture_f)(op) as f32)
+        crate::scenario::world_views::capture_f(op, p).unwrap_or_default()
     }
     fn text_bytes(&mut self, query: sm_capture::CaptureText) -> Option<Vec<u8>> {
         use crate::ids::{ScenarioElementId, ScenarioManagerId};
@@ -63,7 +108,11 @@ impl CaptureWorld for Game {
                 .and_then(|mid| store::with_manager(mid, |m| m.data.mLastChatText.bytes_vec())),
             CaptureText::MediaSection(p, a) => ScenarioManagerId::from_raw(p)
                 .and_then(|mid| store::with_manager_mut(mid, |m| m.media_strings.section(a as usize).bytes_vec())),
-            CaptureText::UnitName(p) => Some((crate::host::game().ee_scenario_cap_unit_name)(p)),
+            CaptureText::UnitName(p) => Some(crate::scenario::world_views::read_world(|world| {
+                let unit = world.units().id_of_handle(p).and_then(|id| world.units().get(id));
+                let stats = crate::ids::StatsHandle::opt_u64(unit.and_then(|u| u.unit.mStats));
+                world.upgrade(stats).map(|u| u.name().bytes_vec()).unwrap_or_default()
+            })),
         }
     }
     fn location(&mut self, complex: u64) -> [f32; 16] {

@@ -203,6 +203,14 @@ fn the_events_rounds_and_host_reads_from_the_views() {
     let mut unit = |id: i64| read_world(|w| if id == SOLDIER { w.units().handle_of(f.soldier_id).unwrap() } else { 0 });
     let none = |_: i32| None;
     let mut rd = |op, a, b| read_from(world, (op, a, b), &mut unit, &none);
+    crate::app::unit_sets::replace_records(&[
+        Default::default(),
+        Default::default(),
+        crate::app::unit_sets::DbUnitSet { mID: 2, mUnitTypes: [9, 0, 0, 0, 0, 0, 0, 0], ..Default::default() },
+    ]);
+    assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 1, 9), Some(-1));
+    assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 2, 9), Some(1));
+    assert_eq!(rd(EE_SCENARIO_READ_UNIT_SET_HAS, 2, 8), Some(0));
     assert_eq!(rd(EE_SCENARIO_READ_NUM_PLAYERS, 0, 0), Some(2));
     assert_eq!(rd(EE_SCENARIO_READ_PLAYER_EXISTS, -1, 0), Some(0));
     assert_eq!(rd(EE_SCENARIO_READ_PLAYER_HUMAN, -1, 0), Some(0));
@@ -236,11 +244,39 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
 }
 
 #[test]
+fn capture_reads_owned_queues_tile_links_and_player_points() {
+    use crate::scenario::sm_capture::*;
+    let f = fixture();
+    let soldier = f.soldier_addr as u64;
+    let player = f.player_addr as u64;
+    write_world(|world| {
+        let civ = &mut world.player_by_handle_mut(player).unwrap().civilization;
+        civ.mAvailablePoints = 13;
+        civ.mMaxPoints = 27;
+        let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
+        unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
+        unit.push_owned_goal_queue(Box::default());
+        unit.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
+            goals: vec![0, 99],
+            ..Default::default()
+        }));
+    });
+    assert_eq!(capture(EE_SCENARIO_CAP_PLAYER_CIV_AVAILABLE, player, [0, 0]), Some(13));
+    assert_eq!(capture(EE_SCENARIO_CAP_PLAYER_CIV_MAX, player, [0, 0]), Some(27));
+    assert_eq!(capture(EE_SCENARIO_CAP_PLAYER_CIV_MAX, 0, [0, 0]), Some(0));
+    assert_eq!(capture(EE_SCENARIO_CAP_NEXT_UNIT, soldier, [0, 0]), Some(f.tree_addr as i64));
+    assert_eq!(capture(EE_SCENARIO_CAP_QUEUE_LEN, soldier, [1, 0]), Some(2));
+    assert_eq!(capture(EE_SCENARIO_CAP_QUEUE_GOAL, soldier, [1, 1]), Some(99));
+    assert_eq!(capture(EE_SCENARIO_CAP_QUEUE_GOAL, soldier, [1, 2]), Some(0));
+    assert_eq!(capture(EE_SCENARIO_CAP_QUEUE_LEN, soldier, [2, 0]), Some(0));
+}
+
+#[test]
 fn the_capture_reads_a_goal_s_kind_from_its_head() {
     let f = fixture();
     let world = Some(WorldView::fixture(&f.world));
     let goal = crate::units::goal_obj::goal_new(0x2a, false);
-    let kind = capture_from(world, (crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, 0));
+    let kind = capture_from(world, (crate::scenario::sm_capture::EE_SCENARIO_CAP_GOAL_KIND, goal, [0, 0]));
     crate::units::goal_obj::dealloc(goal);
     assert_eq!(kind, Some(0x2a));
 }
@@ -253,7 +289,7 @@ fn the_capture_answers_no_element_record_by_address() {
     let world = Some(WorldView::fixture(&f.world));
     let oid = crate::scenario::store::new_element(crate::scenario::lists::EE_SCENARIO_LIST_OBJECTS).unwrap();
     for op in [50, 60, 62, 65, 68] {
-        assert_eq!(capture_from(world, (op, oid.to_raw(), 0)), None, "op {op}");
+        assert_eq!(capture_from(world, (op, oid.to_raw(), [0, 0])), None, "op {op}");
     }
     crate::scenario::store::remove_element(oid);
 }

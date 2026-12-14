@@ -5,7 +5,7 @@
 //! `SetParent`, the area's methods and the manager's list entries. Each C++ method is now one statement calling an
 //! `ee_scenario_en_*` function; the C++ answers the members and the single statements by operation
 //! (`ee_scenariocpp_entry`, `EE_SCENARIO_EN_*`, Scenario Manager/EEScenarioHost.cpp) and its host callbacks are
-//! `extern "C"` (`ee_scenariocpp_host_*`, `ee_scenariocpp_stream_io`, `ee_scenariocpp_list_op`,
+//! `extern "C"` (`ee_scenariocpp_host_*`, `ee_scenariocpp_list_op`,
 //! `ee_scenariocpp_round_op`).
 //!
 //! Each composition keeps the C++'s order of calls (the capture's seed before the run, the record after it).
@@ -20,21 +20,6 @@ pub enum EeScenarioYCtx<'a> {
     None,
     Unit(u64),
     Run(&'a mut crate::scenario::run_state::EeScenarioRun),
-}
-
-/// Typed I/O payload for `ee_scenariocpp_stream_io`.
-pub enum EeScenarioStreamIo<'a> {
-    ReadU32(&'a mut u32),
-    ReadI32(&'a mut i32),
-    ReadF32(&'a mut f32),
-    ReadBool(&'a mut bool),
-    WriteU32(u32),
-    WriteI32(i32),
-    WriteF32(f32),
-    WriteBool(bool),
-    LoadString(&'a mut ee_base::ustring::EeUWideStringObj),
-    SaveString(&'a ee_base::ustring::EeUWideStringObj),
-    LoadingScenario,
 }
 
 /// Typed I/O payload for `ee_scenariocpp_entry`.
@@ -117,8 +102,6 @@ pub const EE_SCENARIO_EN_MANAGER_RESET: u32 = 21;
 pub const EE_SCENARIO_EN_SAVE_VERSION: u32 = 23;
 /// `unit->mUnitID`.
 pub const EE_SCENARIO_EN_UNIT_ID: u32 = 24;
-/// `gWorld.GetUnit(a)`.
-pub const EE_SCENARIO_EN_UNIT_BY_ID: u32 = 25;
 /// `gWorld.mScenarioManager->GetArea(a)`.
 pub const EE_SCENARIO_EN_AREA_AT: u32 = 26;
 /// `manager->mAreas.size()`.
@@ -137,8 +120,6 @@ pub const EE_SCENARIO_EN_PHYSICS_TICK: u32 = 36;
 
 /// `manager->mPendingEffects.clear()`.
 pub const EE_SCENARIO_EN_PENDING_CLEAR: u32 = 41;
-/// The physics random stream's seed (the capture's `EE_SCENARIO_CAP_SEED` read).
-pub const EE_SCENARIO_EN_CAPTURE_SEED: u32 = 42;
 /// `IDS_SE_MAP_NONE` ("<NONE>"): a media name meaning no file.
 pub const EE_SCENARIO_IDS_SE_MAP_NONE: u16 = 20009;
 
@@ -274,11 +255,6 @@ pub mod game {
     use crate::scenario::{cinematic, objeval, placement, save, text, trigger_members};
     use crate::world::unit_arrays::VecMember;
 
-    mod sys {
-
-        // the tile list is opaque to the C++ (it hands it back to ee_scenario_tiles_push)
-    }
-
     /// One statement or member with optional typed I/O payload.
     fn en_call(entry_id: u32, p: *mut c_void, a: i64, io: EeScenarioEntryIo<'_>) -> i64 {
         use crate::world::view::WorldView;
@@ -381,7 +357,7 @@ pub mod game {
         crate::app::capture::ee_app_capture_active()
     }
     fn seed() -> u32 {
-        en(EE_SCENARIO_EN_CAPTURE_SEED, std::ptr::null_mut(), 0) as u32
+        (crate::host::game().scenario_capture_physics)(crate::scenario::sm_capture::CapturePhysics::Seed)
     }
     fn save_version() -> EeScenarioCapVersion {
         en(EE_SCENARIO_EN_SAVE_VERSION, std::ptr::null_mut(), 0)
@@ -529,9 +505,8 @@ pub mod game {
             if let Some(value) = crate::scenario::world_views::answer(ctx, op, args, &Look) {
                 return value;
             }
-            let unit = |id: i64| en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id) as u64;
             let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-            if let Some(value) = crate::scenario::host_native::world(ctx, op, a, &unit, &manager) {
+            if let Some(value) = crate::scenario::host_native::world(ctx, op, a, &unit_by_id, &manager) {
                 return value;
             }
             match route(op) {
@@ -540,7 +515,8 @@ pub mod game {
                     (crate::host::game().ee_scenariocpp_world_cu)(unit, op, args)
                 }
                 R::Class => (crate::host::game().ee_scenariocpp_world_class)(op, args),
-                R::Read => (crate::host::game().ee_scenariocpp_world_read)(op, args),
+                // Read statements are handled above. Unrecognized ones historically returned zero.
+                R::Read => 0,
                 R::Text => {
                     use crate::scenario::effect_text::*;
                     let yctx = if op == EE_SCENARIO_WY_CU_QUEUE_GARRISON {
@@ -582,7 +558,7 @@ pub mod game {
     struct Look;
     impl crate::scenario::world_views::Lookups for Look {
         fn unit(&self, id: i64) -> u64 {
-            en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id) as u64
+            unit_by_id(id)
         }
         fn effect(&self, effect: *mut c_void) -> Option<EeScenarioEffectFields> {
             opt_elem_id(effect).and_then(|id| crate::scenario::store::with_effect(id, |e| e.mFields))
@@ -648,7 +624,7 @@ pub mod game {
 
     /// `gWorld.GetUnit((unsigned long)id)`'s handle (sm_capture_game.rs).
     pub(crate) fn unit_by_id(id: i64) -> u64 {
-        en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id) as u64
+        crate::world::game_hooks::world_unit(id as u32)
     }
 
     /// A round operation: a dialog message's record, the world views' answer (world_views.rs round), else the C++
@@ -905,15 +881,7 @@ pub mod game {
 
     /// The host table over `ctx`.
     fn table(ctx: crate::scenario::host::ScenarioHostTarget<'_>) -> EeScenarioHost<'_> {
-        EeScenarioHost {
-            ctx,
-            read,
-            players: (crate::host::game().ee_scenariocpp_host_players),
-            write,
-            tiles: (crate::host::game().ee_scenariocpp_host_tiles),
-            world,
-            object: host_object,
-        }
+        EeScenarioHost { ctx, read, write, world, object: host_object }
     }
 
     /// The host table over `ctx`.
@@ -924,9 +892,8 @@ pub mod game {
     /// One effect run's call `op` (world_route.rs EE_SCENARIO_WORLD_RUN_*) on the host's run, argument `a`.
     fn run_op(h: &mut EeScenarioHost<'_>, op: u32, a: i64) -> i64 {
         let args = [a, 0, 0, 0, 0, 0];
-        let unit = |id: i64| en(EE_SCENARIO_EN_UNIT_BY_ID, std::ptr::null_mut(), id) as u64;
         let manager = || en_ptr(EE_SCENARIO_EN_MANAGER, std::ptr::null_mut(), 0);
-        if let Some(value) = crate::scenario::host_native::world(&mut h.ctx, op, &args, &unit, &manager) {
+        if let Some(value) = crate::scenario::host_native::world(&mut h.ctx, op, &args, &unit_by_id, &manager) {
             return value;
         }
         (crate::host::game().ee_scenariocpp_host_world)(h.ctx.run_mut().expect("effect run"), op, &args)
@@ -955,7 +922,7 @@ pub mod game {
         let mut call = |op: u32, slot: u32, index: u32, value: crate::scenario::stream::StreamArg<'_>| {
             io(&mut ctx, op, slot, index, value)
         };
-        let mut table = EeScenarioStream { io: &mut call };
+        let mut table = EeScenarioStream { file: ee_base::fs::CppFile(file), io: &mut call };
         f(&mut table)
     }
 
@@ -1263,36 +1230,16 @@ pub mod game {
         Some(0)
     }
 
-    /// The capture's reads of the Rust record elements (sm_capture_game.rs), else None: an element's save into the
-    /// memory file `a`, a condition's chat text.
-    pub fn record_capture(op: u32, p: u64, a: i64, b: i64) -> Option<i64> {
+    /// Capture reads of the trigger and object lists.
+    pub(crate) fn record_capture(op: u32, p: u64, a: i64) -> Option<i64> {
         use crate::scenario::sm_capture::*;
         let e = core::ptr::with_exposed_provenance_mut(p as usize);
         Some(match op {
-            EE_SCENARIO_CAP_SAVE_CONDITION => {
-                ee_scenario_en_condition_io(e, core::ptr::with_exposed_provenance_mut(a as usize), true) as i64
-            }
-            EE_SCENARIO_CAP_SAVE_AREA => {
-                ee_scenario_en_area_io(e, core::ptr::with_exposed_provenance_mut(a as usize), true) as i64
-            }
-            EE_SCENARIO_CAP_SAVE_TRIGGER => {
-                ee_scenario_en_trigger_io(e, core::ptr::with_exposed_provenance_mut(a as usize), true) as i64
-            }
             EE_SCENARIO_CAP_TRIGGER_CONDITIONS => {
                 crate::scenario::store::with_trigger(elem_id(e), |t| t.mConditions.items.len() as i64).unwrap_or(0)
             }
             EE_SCENARIO_CAP_TRIGGER_EFFECTS => {
                 crate::scenario::store::with_trigger(elem_id(e), |t| t.mEffects.items.len() as i64).unwrap_or(0)
-            }
-            EE_SCENARIO_CAP_SAVE_EFFECT => {
-                let (major, minor) = ((b >> 32) as u32, b as u32 as u32);
-                ee_scenario_en_effect_io(e, core::ptr::with_exposed_provenance_mut(a as usize), major, minor, true)
-                    as i64
-            }
-            EE_SCENARIO_CAP_SAVE_OBJECT => {
-                let (major, minor) = ((b >> 32) as u32, b as u32 as u32);
-                ee_scenario_en_object_io(e, core::ptr::with_exposed_provenance_mut(a as usize), major, minor, true)
-                    as i64
             }
             EE_SCENARIO_CAP_OBJECT_UNITS => with_object(e, |o| o.mUnits.len() as i64),
             EE_SCENARIO_CAP_OBJECT_UNIT => with_object(e, |o| o.mUnits.as_slice()[a as usize] as u32 as i64),
@@ -1384,7 +1331,7 @@ pub mod game {
         })
     }
 
-    /// A stream operation: the manager's lists are Rust's (an element kept, a list's count), the rest the C++'s.
+    /// Dispatch manager records and list operations. Scalar fields use the stream's file directly.
     fn stream_io(
         ctx: &mut EeScenarioStreamContext<'_>,
         op: u32,
@@ -1422,19 +1369,15 @@ pub mod game {
                 |t| save::strings(t, 7, save),
             );
         }
-        let io = match (op, value) {
-            (EE_SCENARIO_IO_READ_ULONG, StreamArg::U32Ref(v)) => EeScenarioStreamIo::ReadU32(v),
-            (EE_SCENARIO_IO_READ_LONG, StreamArg::I32Ref(v)) => EeScenarioStreamIo::ReadI32(v),
-            (EE_SCENARIO_IO_READ_FLOAT, StreamArg::F32Ref(v)) => EeScenarioStreamIo::ReadF32(v),
-            (EE_SCENARIO_IO_READ_BOOL, StreamArg::BoolRef(v)) => EeScenarioStreamIo::ReadBool(v),
-            (EE_SCENARIO_IO_WRITE_ULONG, StreamArg::U32(v)) => EeScenarioStreamIo::WriteU32(v),
-            (EE_SCENARIO_IO_WRITE_LONG, StreamArg::I32(v)) => EeScenarioStreamIo::WriteI32(v),
-            (EE_SCENARIO_IO_WRITE_FLOAT, StreamArg::F32(v)) => EeScenarioStreamIo::WriteF32(v),
-            (EE_SCENARIO_IO_WRITE_BOOL, StreamArg::Bool(v)) => EeScenarioStreamIo::WriteBool(v),
-            (EE_SCENARIO_IO_LOADING_SCENARIO, _) => EeScenarioStreamIo::LoadingScenario,
-            (op, value) => return record_stream_io(ctx, op, slot, index, value).unwrap_or(0),
-        };
-        (crate::host::game().ee_scenariocpp_stream_io)(ctx.file as usize as u64, io)
+        use ee_base::fs::{CppFile, FsFile};
+        match (op, value) {
+            (EE_SCENARIO_IO_READ_ULONG, StreamArg::U32Ref(v)) => CppFile(ctx.file).read_u32(v),
+            (EE_SCENARIO_IO_WRITE_ULONG, StreamArg::U32(v)) => CppFile(ctx.file).write_i32(v as i32),
+            (EE_SCENARIO_IO_LOADING_SCENARIO, _) => {
+                crate::scenario::store::with(crate::scenario::store::ScenarioStore::loading_scenario) as i32
+            }
+            (op, value) => record_stream_io(ctx, op, slot, index, value).unwrap_or(0),
+        }
     }
 
     /// The round host over `manager` (`EESMRoundHost`).
@@ -1656,7 +1599,8 @@ pub mod game {
         }
         if active() {
             let args: [i32; 7] = [attribute as i32, percent as i32, id, minimum, maximum as i32, random as i32, mode];
-            let after = if id >= 0 { en_ptr(EE_SCENARIO_EN_UNIT_BY_ID, null(), id as u32 as i64) } else { null() };
+            let after =
+                if id >= 0 { core::ptr::with_exposed_provenance_mut(unit_by_id(id as i64) as usize) } else { null() };
             cap::ee_scenario_cap_unit_change(0, &args, after, null(), null(), s, save_version());
         }
     }
