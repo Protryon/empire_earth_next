@@ -4,6 +4,14 @@ use std::collections::BTreeMap;
 /// A recording host: each statement asked (op, a, b, c, d, e), its answer from `answers` keyed by (op, a) (0 else).
 #[derive(Default)]
 struct Mock {
+    placements: BTreeMap<u64, Placement>,
+    players: BTreeMap<i64, u64>,
+    local: u64,
+    on_map: bool,
+    checked: Vec<[i32; 2]>,
+    moved: Vec<(u64, [i32; 2])>,
+    waypoint: Option<f32>,
+    heights: Vec<(u64, f32)>,
     hp_upgrade: (i32, i32),
     links: BTreeMap<u64, (u64, u64)>,
     marked: Vec<u64>,
@@ -47,6 +55,18 @@ struct Mock {
 }
 
 impl Mock {
+    fn place(mut self, unit: u64, edit: impl FnOnce(&mut Placement)) -> Self {
+        edit(self.placements.entry(unit).or_default());
+        self
+    }
+    fn player(mut self, index: i64, player: u64) -> Self {
+        self.players.insert(index, player);
+        self
+    }
+    fn local(mut self, player: u64) -> Self {
+        self.local = player;
+        self
+    }
     fn with_unit_class(mut self, unit: u64, class: u64) -> Self {
         self.unit_classes.insert(unit, class);
         self
@@ -131,6 +151,32 @@ impl ConstructionHost for Mock {
 }
 
 impl UbHost for Mock {
+    fn placement(&self, unit: u64) -> Placement {
+        self.placements.get(&unit).copied().unwrap_or_default()
+    }
+    fn player_at(&self, index: i64) -> u64 {
+        self.players[&index]
+    }
+    fn local_player(&self) -> u64 {
+        self.local
+    }
+    fn player_id(&self, _player: u64) -> u32 {
+        0
+    }
+    fn tile_exists(&mut self, tile: [i32; 2]) -> bool {
+        self.checked.push(tile);
+        self.on_map
+    }
+    fn move_to(&mut self, unit: u64, tile: [i32; 2]) {
+        self.moved.push((unit, tile));
+    }
+    fn waypoint_height(&self, _unit: u64) -> Option<f32> {
+        self.waypoint
+    }
+    fn set_height(&mut self, unit: u64, height: f32) {
+        self.heights.push((unit, height));
+    }
+
     fn visibility(&self, _unit: u64, _player: u64) -> u32 {
         self.visibility
     }
@@ -254,7 +300,7 @@ const PLAYER: u64 = 40;
 #[test]
 fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
     let mut h = Mock::default()
-        .answer_c(EE_UNITS_UB_PLAYER_AT, 2, PLAYER as i64)
+        .player(2, PLAYER)
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING, ..Default::default() })
         .with_class_at(UNIT_TYPE_ARCH05_COMPOSITE_BOW, 31)
@@ -279,11 +325,11 @@ fn a_flaming_archer_converts_to_the_plain_class_without_the_power() {
 #[test]
 fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
     let mut h = Mock::default()
-        .answer_c(EE_UNITS_UB_PLAYER_AT, 1, PLAYER as i64)
+        .player(1, PLAYER)
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_TOWN_CENTER, ..Default::default() })
         .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1)
-        .answer_c(EE_UNITS_UB_CURRENT_PLAYER, 0, PLAYER as i64)
+        .local(PLAYER)
         .with_class_at(UNIT_TYPE_SETTLEMENT, 32);
     h.recipient.powers.push(CIV_POWER_ADAPTATION as i32);
     h.recipient.points = 12;
@@ -303,7 +349,7 @@ fn a_converted_town_center_grants_a_missing_power_and_becomes_a_settlement() {
 #[test]
 fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
     let mut h = Mock::default()
-        .answer_c(EE_UNITS_UB_PLAYER_AT, 1, PLAYER as i64)
+        .player(1, PLAYER)
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_SETTLEMENT, ..Default::default() })
         .answer(EE_UNITS_UB_IS_BUILT, UNIT, 1);
@@ -321,12 +367,12 @@ fn without_a_power_to_grant_a_shuffled_upgrade_is_given() {
 fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, NEW_UNIT as i64)
-        .answer(EE_UNITS_UB_COMPLEX_OF, NEW_UNIT, NEW_UNIT as i64)
-        .answer(EE_UNITS_UB_COMPLEX_OF, UNIT, UNIT as i64)
+        .place(NEW_UNIT, |p| p.complex = NEW_UNIT)
+        .place(UNIT, |p| p.complex = UNIT)
         .answer(EE_UNITS_UB_HIT_FRACTION, UNIT, bits(0.25))
         .answer(EE_UNITS_UB_MAX_HIT_POINTS, NEW_UNIT, 10)
-        .answer(EE_UNITS_UB_PLAYER_OF, UNIT, PLAYER as i64)
-        .answer(EE_UNITS_UB_PLAYER_OF, NEW_UNIT, PLAYER as i64)
+        .place(UNIT, |p| p.player = PLAYER)
+        .place(NEW_UNIT, |p| p.player = PLAYER)
         .answer_c(EE_UNITS_UB_GROUP_AT, 3, 90)
         .answer(EE_UNITS_UB_GROUP_NUM_UNITS, 90, 2)
         .answer_c(EE_UNITS_UB_GROUP_UNIT, 1, UNIT as i64);
@@ -344,8 +390,8 @@ fn a_replaced_unit_keeps_its_hit_point_share_and_groups() {
 fn a_detached_gate_child_does_not_replace_its_siblings() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, NEW_UNIT as i64)
-        .answer(EE_UNITS_UB_COMPLEX_OF, NEW_UNIT, NEW_UNIT as i64)
-        .answer(EE_UNITS_UB_COMPLEX_OF, UNIT, UNIT as i64);
+        .place(NEW_UNIT, |p| p.complex = NEW_UNIT)
+        .place(UNIT, |p| p.complex = UNIT);
     assert_eq!(replace(&mut h, Replacement { unit: UNIT, player: 1, class: CLASS }, false), NEW_UNIT);
     assert!(h.children.is_empty());
 }
@@ -355,8 +401,8 @@ fn an_airport_site_sets_every_part_to_one_hit_point() {
     let mut h = Mock { visibility: 1, ..Default::default() }
         .with_class_at(UNIT_TYPE_AIRPORT, CLASS)
         .answer(EE_UNITS_UB_CREATE_UNIT, CLASS, UNIT as i64)
-        .answer(EE_UNITS_UB_NEXT_PART, UNIT, 11)
-        .answer(EE_UNITS_UB_NEXT_PART, 11, 12)
+        .place(UNIT, |p| p.next = 11)
+        .place(11, |p| p.next = 12)
         .with_unit_class(UNIT, CLASS)
         .with_class(ClassSummary { handle: CLASS, kind: UNIT_TYPE_GRANARY, ..Default::default() });
     make_building(&mut h, PLAYER, UNIT_TYPE_AIRPORT, 3, 4);
@@ -409,27 +455,22 @@ fn anti_air_search_uses_the_list_only_for_nearby_queries() {
 
 #[test]
 fn update_unit_tile_snaps_an_off_map_unit_and_follows_its_waypoint_height() {
-    let mut h = Mock::default()
-        .with_unit_class(UNIT, CLASS)
-        .answer(EE_UNITS_UB_WAYPOINT_COUNT, UNIT, 1)
-        .with_class(ClassSummary { handle: CLASS, domains: MOVEMENT_AIR, ..Default::default() })
-        .answer(EE_UNITS_UB_HEIGHT_AT, UNIT, bits(4.0));
+    let mut h = Mock { waypoint: Some(4.), ..Default::default() };
     let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
     matrix[0][3] = -1.5;
     matrix[1][3] = 2.5;
     matrix[2][3] = 7.0;
     assert_eq!(update_unit_tile(&mut h, &matrix, UNIT), [0, 3]);
-    assert_eq!(h.find(EE_UNITS_UB_TILE_EXISTS), [(EE_UNITS_UB_TILE_EXISTS, 0, 0, -2, 2, 0)]);
+    assert_eq!(h.checked, [[-2, 2]]);
     assert_eq!(h.closest, [[-1.5, 2.5, 7.0]]);
     assert_eq!(h.applied, [(UNIT, matrix, false)]);
-    assert_eq!(h.find(EE_UNITS_UB_MOVE_TO)[0].3, 0);
-    assert_eq!(h.find(EE_UNITS_UB_MOVE_TO)[0].4, 3);
-    assert_eq!(h.find(EE_UNITS_UB_SET_HEIGHT)[0].3, bits(4.0));
+    assert_eq!(h.moved, [(UNIT, [0, 3])]);
+    assert_eq!(h.heights, [(UNIT, 4.)]);
 }
 
 #[test]
 fn update_unit_tile_moves_a_unit_on_the_map() {
-    let mut h = Mock::default().answer(EE_UNITS_UB_TILE_EXISTS, 0, 1);
+    let mut h = Mock { on_map: true, ..Default::default() };
     let mut matrix = ee_base::math::types::GeTransformation::IDENTITY.m;
     matrix[0][3] = 1.5;
     matrix[1][3] = 2.5;
@@ -544,9 +585,9 @@ fn the_class_graphic_follows_the_tile_size() {
 #[test]
 fn a_linked_target_hands_the_attack_to_its_next_live_piece() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UB_NEXT_PART, 60, 61)
+        .place(60, |p| p.next = 61)
         .answer(EE_UNITS_UB_OUTERMOST_CARRIER, 60, 60)
-        .answer(EE_UNITS_UB_NEXT_PART, 61, 62)
+        .place(61, |p| p.next = 62)
         .answer(EE_UNITS_UB_LOAD_ATTACK_GOAL, UNIT, 70)
         .answer(EE_UNITS_UB_ATTACK_TARGET, 70, 60);
     find_new_target_near_old(&mut h, UNIT, 60);
@@ -557,7 +598,7 @@ fn a_linked_target_hands_the_attack_to_its_next_live_piece() {
 
 #[test]
 fn a_lone_target_searches_two_tiles_around_it() {
-    let mut h = Mock::default().answer(EE_UNITS_UB_TILE_X, 60, 5).answer(EE_UNITS_UB_TILE_Y, 60, 6);
+    let mut h = Mock::default().place(60, |p| p.tile = [5, 6]);
     find_new_target_near_old(&mut h, UNIT, 60);
     assert_eq!(h.find(EE_UNITS_UB_FIND_NEW_TARGET), vec![(EE_UNITS_UB_FIND_NEW_TARGET, 60, UNIT, 5, 6, 2)]);
     assert_eq!(h.count(EE_UNITS_UB_NO_TARGET_TRACE), 1);
@@ -638,7 +679,7 @@ fn an_upgrade_splits_into_its_category_and_level() {
 
 #[test]
 fn passengers_transfer_last_first_with_the_receiving_player() {
-    let mut host = Mock::default().answer(EE_UNITS_UB_PLAYER_OF, NEW_UNIT, PLAYER as i64);
+    let mut host = Mock::default().place(NEW_UNIT, |p| p.player = PLAYER);
     host.cargo = vec![47, 75];
     let mut transfers = Vec::new();
     move_passengers(&mut host, NEW_UNIT, UNIT, |_, passenger, player| transfers.push((passenger, player)));

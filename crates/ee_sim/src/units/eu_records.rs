@@ -8,6 +8,7 @@ pub(crate) enum UnitEdit {
     Player(u64),
     Tile(u32, u32),
     HitPoints(i32),
+    Height(f32),
     ResourceAmount(i32),
     TakeResource(i32),
     CopyResourceType(u64),
@@ -86,6 +87,11 @@ impl UnitEdit {
             Self::Invalidate => u.rts.mIsValid = false,
             Self::Command(handle) => u.complex.mCommand = crate::ids::ActionHandle::from_u64(handle),
             Self::ExitingUnit(id) => u.complex.mExitingUnitID = id,
+            Self::Height(height) => {
+                if u.complex.mHeight != height {
+                    u.complex.mHeight = height;
+                }
+            }
             Self::ClearCollisionCount => u.complex.mCollisionResolutionCount = 0.0,
             Self::NextTriggerTime(time) => u.complex.mNextTriggerTime = time,
             Self::ClearTargetSearchTimer
@@ -167,11 +173,13 @@ mod eu_world_tests {
         NextTriggerTime(123).apply_in(&mut w, unit);
         ExitingUnit(-1).apply_in(&mut w, unit);
         ClearCollisionCount.apply_in(&mut w, unit);
+        Height(-3.25).apply_in(&mut w, unit);
         let source = &w.units().get(id).unwrap().complex;
         assert!(!source.mHasShiftQueuedBuild);
         assert_eq!(crate::ids::ActionHandle::opt_raw(source.mCommand), 42);
         assert_eq!(source.mNextTriggerTime, 123);
         assert_eq!(source.mCollisionResolutionCount, 0.0);
+        assert_eq!(source.mHeight, -3.25);
         assert_eq!(source.mExitingUnitID, -1);
         assert!(w.units().get(linked).unwrap().complex.mHasShiftQueuedBuild);
         Command(0).apply_in(&mut w, unit);

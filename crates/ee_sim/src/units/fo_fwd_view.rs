@@ -37,10 +37,6 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
         }
         // `gate class a->GetLastLinked(b)`
         EE_UNITS_UB_LAST_LINKED => crate::units::uc_rest::game::last_linked(b) as i64,
-        EE_UNITS_UB_MOVE_TO => {
-            crate::units::eu_body::game::move_to(a, (long(c), long(d)), true);
-            0
-        }
         _ => return None,
     })
 }
