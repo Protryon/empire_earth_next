@@ -882,7 +882,12 @@ pub mod game {
             crate::units::rec::complex_handle(u)
         }
         fn move_unit_to(&mut self, unit: u64, point: [f32; 3]) {
-            (crate::host::game().move_unit_to)(unit as usize, point);
+            // Keep the original orientation. Release the read before tile updates.
+            let mut matrix = crate::units::host_fwd::unit_transform(unit);
+            for (row, value) in matrix.iter_mut().zip(point) {
+                row[3] = value;
+            }
+            crate::units::u12a_small::game::set_transformation_of(unit, &matrix, true);
         }
         fn mesh_height(&mut self, x: f32, y: f32) -> f32 {
             crate::terrain::ground::mesh_z(x, y)

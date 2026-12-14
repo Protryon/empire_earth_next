@@ -1719,7 +1719,7 @@ pub(crate) fn dm(op: i32, a: u64, b: i64, c: i64) -> Option<i64> {
     Some(match op {
         EE_UNITS_DM_RESTORABLE => {
             if let Some(d) = crate::units::obj_fields::doppelganger_id(a) {
-                (crate::host::game().ee_gamecpp_state_doppelganger_push)(d);
+                crate::world::game_hooks::shared().restorables.push(crate::world::restore::Restorable::Doppelganger(d));
             }
             0
         }
