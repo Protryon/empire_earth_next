@@ -57,7 +57,7 @@ impl CgWorldHost for Mock {
 }
 
 fn run(m: &mut Mock, code: i32, a: &mut EeCombatWorldArgs) -> Option<u64> {
-    split(m, code, 1, 2, 3, a)
+    split(m, code, 1, 2, a)
 }
 
 #[test]
@@ -112,62 +112,7 @@ fn line_blocked_returns_its_outputs() {
 }
 
 #[test]
-fn damage_in_reads_the_factors_only_for_a_damaging_or_indirect_hit() {
-    for (want, factors) in [(0, false), (1, true)] {
-        let mut m = Mock::default();
-        m.answers.insert(EE_COMBAT_W_DI_ATTACK_FACTOR, u64::from(0.5f32.to_bits()));
-        m.answers.insert(EE_COMBAT_W_RULE_MINIMUM_DAMAGE, 2);
-        m.answers.insert(EE_COMBAT_W_RULE_TRAMPLE_THRESHOLD, u64::from(1.5f32.to_bits()));
-        let mut a = [0; 12];
-        a[0] = want;
-        a[1] = 7;
-        a[2] = 8;
-        run(&mut m, EE_COMBAT_W_DAMAGE_IN, &mut a);
-        assert_eq!(m.codes()[0] == EE_COMBAT_W_DI_ATTACK_FACTOR, factors);
-        assert_eq!(m.log.len(), if factors { 9 } else { 7 });
-        if factors {
-            assert_eq!((m.log[0].3, m.log[1].3), (7, 8));
-            assert_eq!(from_bits(a[0]), 0.5);
-        }
-        assert_eq!((a[2] as i32, from_bits(a[8])), (2, 1.5));
-    }
-}
-
-#[test]
-fn hit_class_picks_the_special_weapon_launcher_or_class() {
-    // a spaceship's special attack
-    let mut m = Mock::default();
-    m.answers.insert(EE_COMBAT_W_HC_CATEGORY, 0x1f);
-    m.answers.insert(EE_COMBAT_W_HC_SPECIAL_ATTACK, 1);
-    m.answers.insert(EE_COMBAT_W_HC_SPECIAL_WEAPON, 50);
-    m.answers.insert(EE_COMBAT_W_HC_CLASS_AMMO, 9);
-    let mut a = [0; 12];
-    run(&mut m, EE_COMBAT_W_HIT_CLASS, &mut a);
-    let upgrade = m.log.iter().find(|l| l.0 == EE_COMBAT_W_HC_UPGRADE).unwrap();
-    assert_eq!(upgrade.3, 50);
-    assert_eq!(m.log.iter().find(|l| l.0 == EE_COMBAT_W_HC_CLASS_FRIENDLY).unwrap().3, 3);
-    assert_eq!(a[2], 9);
-    // a launcher with an upgrade
-    let mut m = Mock::default();
-    m.answers.insert(EE_COMBAT_W_HC_LAUNCHER, 40);
-    m.answers.insert(EE_COMBAT_W_HC_UPGRADE, 60);
-    run(&mut m, EE_COMBAT_W_HIT_CLASS, &mut [0; 12]);
-    assert!(!m.codes().contains(&EE_COMBAT_W_HC_SPECIAL_WEAPON));
-    assert_eq!(m.log.iter().find(|l| l.0 == EE_COMBAT_W_HC_UPGRADE).unwrap().3, 40);
-    assert_eq!(m.log.iter().find(|l| l.0 == EE_COMBAT_W_HC_UPGRADE_ATTACK).unwrap().3, 60);
-    assert_eq!(m.log.iter().find(|l| l.0 == EE_COMBAT_W_HC_CLASS_FRIENDLY).unwrap().3, 40);
-    assert!(!m.codes().contains(&EE_COMBAT_W_HC_CLASS_ATTACK));
-}
-
-#[test]
-fn unit_effect_and_drop_model() {
-    let mut m = Mock::default();
-    assert_eq!(run(&mut m, EE_COMBAT_W_UNIT_EFFECT, &mut [0; 12]), Some(0));
-    assert_eq!(m.codes(), vec![EE_COMBAT_W_UE_CLEAR, EE_COMBAT_W_UE_GET]);
-    m.answers.insert(EE_COMBAT_W_UE_GET, 1);
-    m.answers.insert(EE_COMBAT_W_UE_HAS, 1);
-    assert_eq!(run(&mut m, EE_COMBAT_W_UNIT_EFFECT, &mut [0; 12]), Some(1));
-    assert_eq!(*m.codes().last().unwrap(), EE_COMBAT_W_UE_CREATE);
+fn drop_model() {
     let mut m = Mock::default();
     assert_eq!(run(&mut m, EE_COMBAT_W_DROP_MODEL, &mut [0; 12]), Some(0));
     m.answers.insert(EE_COMBAT_W_DM_DEFAULT_POINT, 1);

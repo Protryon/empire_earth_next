@@ -1,5 +1,4 @@
 use super::*;
-use crate::combat::damage::{EE_COMBAT_W_DAMAGE_IN, EE_COMBAT_W_HIT_CAPTURE};
 use crate::combat::reads::{EE_COMBAT_CLASS_PROJECTILE, EE_COMBAT_Q_ENEMY};
 use ee_base::math::types::{Ge3DLine, GeTransformation};
 use std::collections::HashMap;
@@ -45,7 +44,7 @@ impl World {
     }
     /// the codes of the logged operations (a hit's (damage.rs) only as its end, `APPLY_HIT`)
     fn ops(&self) -> Vec<i32> {
-        self.log.iter().map(|l| l.0).filter(|c| !(EE_COMBAT_W_DAMAGE_IN..APPLY_HIT).contains(c)).collect()
+        self.log.iter().map(|l| l.0).collect()
     }
     /// the first logged operation `code`
     fn first(&self, code: i32) -> (i32, u64, u64, EeCombatWorldArgs) {
@@ -81,6 +80,14 @@ impl QueryHost for World {
 }
 
 impl WorldHost for World {
+    fn hit_class(&mut self, _: u64) -> HitClass {
+        HitClass::default()
+    }
+    fn damage_inputs(&mut self, _: u64, _: u64, _: Option<(i32, i32)>, _: &mut crate::combat::EeCombatDamageIn) {}
+    fn capture_hit(&mut self, unit: u64, target: u64) {
+        self.log.push((APPLY_HIT, unit, target, [0; 12]));
+    }
+
     fn direct_reach(&mut self, _: u64, _: u64) -> bool {
         self.direct_reach
     }
@@ -122,7 +129,7 @@ impl WorldHost for World {
 }
 
 /// ApplyHit's end (its capture operation): where the C++ ApplyHit was called
-const APPLY_HIT: i32 = EE_COMBAT_W_HIT_CAPTURE;
+const APPLY_HIT: i32 = -1;
 
 const UNIT: u64 = 0x100;
 const TARGET: u64 = 0x200;

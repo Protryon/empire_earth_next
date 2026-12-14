@@ -20,7 +20,7 @@ pub struct AttackPath {
 }
 
 use crate::combat::cg_query::QueryContext;
-use crate::combat::damage::apply_hit;
+use crate::combat::damage::{apply_hit, HitClass};
 use crate::combat::reads::{
     EeCombatQueryHost, QueryHost, Stored, EE_COMBAT_A_WEAPON_TAG, EE_COMBAT_CLASS_PROJECTILE, EE_COMBAT_H_GOAL_TARGET,
     EE_COMBAT_H_PLAYER, EE_COMBAT_Q_CATEGORY, EE_COMBAT_Q_CLASS_FLAGS, EE_COMBAT_Q_ENEMY, EE_COMBAT_Q_FIRE_OVER_WALLS,
@@ -155,6 +155,141 @@ const W_PATH_LIMIT: i32 = 0x23;
 
 /// The world of the bodies here: the reads plus the operations (`EeCombatWorldHost` over the C++, a mock in the tests).
 pub trait WorldHost: QueryHost {
+    fn damage_inputs(
+        &mut self,
+        unit: u64,
+        target: u64,
+        factors: Option<(i32, i32)>,
+        i: &mut crate::combat::EeCombatDamageIn,
+    ) {
+        #[cfg(not(test))]
+        {
+            crate::combat::cg_context::damage_inputs(unit, target, factors, i)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, target, factors, i);
+            panic!("unexpected damage_inputs")
+        }
+    }
+    fn elevation_factor(&mut self, unit: u64, target: u64) -> f32 {
+        #[cfg(not(test))]
+        {
+            crate::units::uc_rest::elevation_factor(
+                &mut crate::units::uc_body::game::Game::default(),
+                self.combat_class(),
+                unit,
+                target,
+            )
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, target);
+            panic!("unexpected elevation_factor")
+        }
+    }
+    fn hit_class(&mut self, unit: u64) -> HitClass {
+        #[cfg(not(test))]
+        {
+            crate::combat::damage::hit_class(self.combat_class(), unit)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit,);
+            panic!("unexpected hit_class")
+        }
+    }
+    fn volcano_effect(&mut self, victim: u64) -> bool {
+        #[cfg(not(test))]
+        {
+            let Some(effect) = crate::units::cu_world::immunity_graphic(victim) else { return false };
+            if effect != 0 {
+                crate::units::cu_fwd_view::unit_effect(victim, effect as u64, false);
+            }
+            true
+        }
+        #[cfg(test)]
+        {
+            let _ = (victim,);
+            panic!("unexpected volcano_effect")
+        }
+    }
+    fn take_hit(&mut self, victim: u64, source: u64, amount: i32) {
+        #[cfg(not(test))]
+        {
+            crate::combat::cg_view::take_hit(victim, source, amount)
+        }
+        #[cfg(test)]
+        {
+            let _ = (victim, source, amount);
+            panic!("unexpected take_hit")
+        }
+    }
+    fn notify_damage(&mut self, victim: u64, source: u64, amount: i32) {
+        #[cfg(not(test))]
+        {
+            let _ = (source, amount);
+            crate::combat::cg_context::notify_damage(victim)
+        }
+        #[cfg(test)]
+        {
+            let _ = (victim, source, amount);
+            panic!("unexpected notify_damage")
+        }
+    }
+    fn set_food(&mut self, victim: u64, amount: i32) {
+        #[cfg(not(test))]
+        {
+            crate::combat::world_views::write_unit(victim, |u| u.unit.mResourceAmount = amount);
+        }
+        #[cfg(test)]
+        {
+            let _ = (victim, amount);
+            panic!("unexpected set_food")
+        }
+    }
+    fn gain_experience(&mut self, unit: u64) {
+        #[cfg(not(test))]
+        {
+            crate::combat::world_views::write_unit(unit, |u| {
+                u.complex.mExperience = u.complex.mExperience.wrapping_add(1)
+            });
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit,);
+            panic!("unexpected gain_experience")
+        }
+    }
+    fn occupant_complex(&mut self, unit: u64) -> u64 {
+        #[cfg(not(test))]
+        {
+            crate::combat::world_views::read_world(|w| {
+                crate::world::view::UnitView::from_world_handle(w, unit).map_or(0, |u| u.complex_unit_handle_in(w))
+            })
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit,);
+            panic!("unexpected occupant_complex")
+        }
+    }
+    fn capture_hit(&mut self, unit: u64, target: u64) {
+        #[cfg(not(test))]
+        {
+            crate::combat::world_views::capture_hit(unit, target)
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, target);
+            panic!("unexpected capture_hit")
+        }
+    }
+
+    fn combat_class(&self) -> u64 {
+        0
+    }
+
     #[cfg(not(test))]
     fn direct_reach(&mut self, unit: u64, target: u64) -> bool;
     #[cfg(test)]
@@ -229,6 +364,10 @@ pub trait WorldHost: QueryHost {
 }
 
 impl<H: WorldHost> WorldHost for Stored<'_, H> {
+    fn combat_class(&self) -> u64 {
+        self.host.combat_class()
+    }
+
     fn direct_reach(&mut self, unit: u64, target: u64) -> bool {
         self.host.direct_reach(unit, target)
     }
@@ -748,6 +887,10 @@ impl QueryHost for EeCombatWorldHost<'_> {
 }
 
 impl WorldHost for EeCombatWorldHost<'_> {
+    fn combat_class(&self) -> u64 {
+        self.class
+    }
+
     #[cfg(not(test))]
     fn direct_reach(&mut self, unit: u64, target: u64) -> bool {
         crate::combat::world_views::read_unit(target, |u| (u.rts.mTileX, u.rts.mTileY))
@@ -846,14 +989,9 @@ impl WorldHost for EeCombatWorldHost<'_> {
         }
         // `EEWorldOp`'s compound cases, its statements in order (cg_world.rs)
         #[cfg(not(test))]
-        if let Some(r) = crate::combat::cg_world::split(
-            &mut crate::combat::cg_world::Game(self),
-            code,
-            object,
-            other,
-            self.class,
-            args,
-        ) {
+        if let Some(r) =
+            crate::combat::cg_world::split(&mut crate::combat::cg_world::Game(self), code, object, other, args)
+        {
             return r;
         }
         #[cfg(not(test))]
