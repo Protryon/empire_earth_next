@@ -14,20 +14,6 @@ use crate::units::uu_tiles::Tile;
 use crate::units::uu_world::UuWorld;
 use crate::world::{ClassView, GroupView, PlayerView, TileView, WorldRead, WorldView};
 
-/// Unit utility queries and writes.
-const WORLD_CAN_PRODUCE: i32 = 4;
-const WORLD_REGIONS_FOOTPRINT: i32 = 8;
-const WORLD_LOADING: i32 = 9;
-const WORLD_CAN_TAKE: i32 = 11;
-const WORLD_LAST_RESOURCE: i32 = 12;
-const WORLD_DEPOSIT_EFFECT: i32 = 13;
-const WORLD_ADD_RESOURCE: i32 = 14;
-const WORLD_STATISTIC: i32 = 15;
-const WORLD_HAS_GATHER_POINT: i32 = 18;
-/// `ee_units_uu_host_world_f`'s.
-const WORLD_F_GATHER_REACH: i32 = 1;
-const WORLD_F_DEPOSIT_FACTOR: i32 = 4;
-
 /// The player's active group (`mActiveGroup`: an `EESelectedGroup` is its group's record).
 fn active_group(player: u64) -> *mut crate::units::group_obj::EeUnitsGroup {
     player_read(player, |p| p.player().objects.mActiveGroup.cast())
@@ -328,11 +314,13 @@ impl UuHost for Game {
     fn center_offset(&mut self, complex: u64, x: f32, y: f32) -> (f32, f32) {
         crate::units::cu_more::game::center_offset(complex, x, y)
     }
-    fn mesh_tile_is(&mut self, which: i32, x: u32, y: u32) -> bool {
-        crate::units::rec::MapSource::terrain(0)
-            .read(|m| if which == 0 { m.terrain.is_valid_tile(x, y) } else { m.terrain.is_space_tile(x, y) })
-            .unwrap_or(false)
+    fn valid_tile(&mut self, x: u32, y: u32) -> bool {
+        crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.is_valid_tile(x, y)).unwrap_or(false)
     }
+    fn space_tile(&mut self, x: u32, y: u32) -> bool {
+        crate::units::rec::MapSource::terrain(0).read(|m| m.terrain.is_space_tile(x, y)).unwrap_or(false)
+    }
+
     fn shore_tile(&mut self, x: i32, y: i32) -> bool {
         crate::astar::world_view::cm().is_some_and(|r| r.tables().is_shore(crate::astar::hull::EeHullPoint { x, y }))
     }
@@ -401,57 +389,17 @@ mod cm_lookup {
 
 /// The citizen class's `HasGatherPoint(unit, resource)` (its UCBD note: gather_spot.rs's accessibility test).
 pub(crate) fn has_gather_point(unit: u64, resource: u64) -> bool {
-    world(WORLD_HAS_GATHER_POINT, unit, resource, 0, 0, 0, 0.0) != 0
+    crate::units::ucn_noted::ee_units_ucn_has_gather_point(
+        crate::units::host_fwd::class_of_kind(
+            crate::units::rec::unit_class_handle(unit),
+            crate::units::kinds::EE_CLASS_KIND_BASIC_CITIZEN,
+        ),
+        unit,
+        resource,
+    )
 }
 
-/// The world host's statements as they are (uu_world_ops.rs's compound questions over them).
-struct Ops;
-
-impl uu_world_ops::UuOps for Ops {
-    fn world(&mut self, which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
-        world(which, a, b, c, x, y, f)
-    }
-    fn world_f(&mut self, which: i32, a: u64, b: u64, f: f32) -> f32 {
-        world_f(which, a, b, f)
-    }
-    fn spot(&mut self, which: i32, unit: u64, _x: i32, _y: i32, out: &mut [f32; 6]) -> i32 {
-        crate::units::uu_cases::spot(which, unit)
-            .or_else(|| crate::units::host_fwd::uu_spot(which, unit, out))
-            .unwrap_or(0)
-    }
-    fn note_event(&mut self, a: i32, b: i32, c: i32) {
-        crate::units::uu_note::ee_units_uu_note_event(a, b, c);
-    }
-    fn shape_wall(&mut self, complex: u64, corner: i32, raised: i32) {
-        crate::units::uu_ffi::ee_units_uu_shape_wall(complex, corner, raised);
-    }
-}
-
-fn world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f32) -> u64 {
-    if let Some(v) = crate::units::tech_cases::world(which, b) {
-        return v;
-    }
-    if which == WORLD_LOADING {
-        return u64::from(crate::units::rec::loading_saved_game());
-    }
-    crate::units::uu_cases::world(which, a, x)
-        .or_else(|| crate::units::uu_cases::calls::world(which, a, b))
-        .or_else(|| crate::units::host_fwd::uu_world(which, a, b, c, x, y, f))
-        .unwrap_or(0)
-}
-
-fn world_f(which: i32, a: u64, b: u64, f: f32) -> f32 {
-    if let Some(v) = crate::units::uu_cases::world_f(which, a) {
-        return v;
-    }
-    if let Some(v) = crate::units::uu_cases::calls::world_f(which, a, b, f) {
-        return v;
-    }
-    match which {
-        WORLD_F_DEPOSIT_FACTOR => crate::units::host_fwd::game_variant_fields().mDepositFactor,
-        _ => 0.0,
-    }
-}
+pub(super) struct Ops;
 
 impl UuWorld for Game {
     fn line_of_sight(&mut self, complex: u64) -> f32 {
@@ -466,7 +414,7 @@ impl UuWorld for Game {
         crate::units::uu_ffi::units_near(center, radius)
     }
     fn gather_reach(&mut self, distance: f32, unit: u64, target: u64) -> bool {
-        world_f(WORLD_F_GATHER_REACH, unit, target, distance) != 0.0
+        crate::combat::cg_query::cgq_in_gather_reach(distance, unit, target)
     }
     fn tile_unit(&mut self, tile: u64, unit: u64, add: bool) {
         uu_world_ops::tile_unit(&mut Ops, tile, unit, add);
@@ -475,10 +423,14 @@ impl UuWorld for Game {
         uu_world_ops::clear_ambient(&mut Ops, unit);
     }
     fn regions_footprint(&mut self, x: i32, y: i32, size: i32, complex: u64, add: bool) {
-        world(WORLD_REGIONS_FOOTPRINT, complex, u64::from(add), size as u32 as u64, x, y, 0.0);
+        crate::units::rec::MapSource::Active(0).edit(|map| {
+            if let Some(regions) = map.unit_regions_mut() {
+                regions.footprint(x, y, size, complex, add);
+            }
+        });
     }
     fn loading_saved_game(&mut self) -> bool {
-        world(WORLD_LOADING, 0, 0, 0, 0, 0, 0.0) != 0
+        crate::units::rec::loading_saved_game()
     }
     fn step_aside(&mut self, complex: u64, player: u64, class: u64, x: i32, y: i32, force: bool) {
         uu_world_ops::step_aside(&mut Ops, complex, player, class, x, y, force);
@@ -496,7 +448,8 @@ impl UuWorld for Game {
         uu_world_ops::restart_idle(&mut Ops, unit);
     }
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
-        world(WORLD_CAN_PRODUCE, player, class, 0, 0, 0, 0.0) != 0
+        let tech = crate::units::uu_body::ClassSummary::lookup(class).technology;
+        crate::units::player_kind::can_produce(player, (tech, 0x20, 1), true, 3, None)
     }
     fn make_wall_piece(
         &mut self,
@@ -549,26 +502,33 @@ impl UuWorld for Game {
         drop(modifier);
         path.first().map(|p| [p.x, p.y])
     }
-    fn can_take(&mut self, container: u64, unit: u64, kind: u32) {
-        world(WORLD_CAN_TAKE, container, unit, 0, kind as i32, 0, 0.0);
+    fn can_take(&mut self, _container: u64, _unit: u64, _kind: u32) {
+        // The original CanTake query is pure and its result is discarded.
     }
     fn deposit_factor(&mut self) -> f32 {
-        world_f(WORLD_F_DEPOSIT_FACTOR, 0, 0, 0.0)
+        crate::units::host_fwd::game_variant_fields().mDepositFactor
     }
     fn last_resource(&mut self, unit: u64) -> u64 {
-        world(WORLD_LAST_RESOURCE, unit, 0, 0, 0, 0, 0.0)
+        crate::units::uu_cases::last_resource(unit)
     }
     fn distance_squared_to_unit(&mut self, complex: u64, other: u64) -> f32 {
         crate::units::unit_geom::distance_squared_to_unit_of(complex, other)
     }
     fn deposit_effect(&mut self, unit: u64) {
-        world(WORLD_DEPOSIT_EFFECT, unit, 0, 0, 0, 0, 0.0);
+        use crate::units::host_fwd::{create_unit_effect, graphic_effect};
+        let mut handle = 0u32;
+        create_unit_effect(
+            unit,
+            graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter as u32),
+            Some(&mut handle),
+            true,
+        );
     }
     fn add_resource(&mut self, container: u64, unit: u64, amount: i32, carried: i32, near: bool, bonus: f32) {
-        world(WORLD_ADD_RESOURCE, container, unit, u64::from(near), amount, carried, bonus);
+        crate::units::host_fwd::deposit_resource(container, unit, amount, carried, near, bonus);
     }
     fn statistic(&mut self, container: u64, series: i32, amount: i32) {
-        world(WORLD_STATISTIC, container, 0, 0, series, amount, 0.0);
+        crate::units::player_stats::series(crate::units::rec::unit_player_handle(container), series).raise(amount);
     }
     fn editor_transport_takes(&mut self, player: u64, unit_type: i32) -> bool {
         uu_world_ops::editor_transport_takes(&mut Ops, player, unit_type)
