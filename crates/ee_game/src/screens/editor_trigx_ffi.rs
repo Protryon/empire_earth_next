@@ -94,7 +94,6 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
     let eid = || ScenarioElementId::from_raw(p[0] as u64).expect("live scenario element id");
     let input = call.input;
     let index = |v: i32| v as u32 as u32;
-    let none = core::ptr::null_mut();
     let with_effect_text = |k: u32, f: &mut dyn FnMut(&mut ee_sim::wide_text::WideText)| {
         store::with_effect_mut(eid(), |r| {
             let s = match k {
@@ -118,7 +117,11 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
             f(s);
         });
     };
-    let manager = scenario_manager;
+    let lists = || {
+        LiveLists::new(
+            ee_sim::ids::ScenarioManagerId::from_raw(scenario_manager() as usize as u64).expect("live manager"),
+        )
+    };
     use crate::tech_tree::objects::{get, global_tree, handle_of, nd};
     let tech = |id: i32| get(global_tree(), id);
     let class = |k: i32| {
@@ -163,24 +166,23 @@ fn scenario(op: u32, call: &mut Statement<'_>, i: &mut [i32; 4], f: &mut [f32; 4
         }
         // the manager's lists
         EE_SCREENS_SEETX_SM_SORT => {
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_SORT, i[0] as u32, 0, 0, none);
+            ee_sim::scenario::lists::sort(&mut lists(), i[0] as u32);
             0
         }
         EE_SCREENS_SEETX_SM_MOVE => {
-            let (a, b) = (index(i[1]) as i64, (i[2] != 0) as i64);
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_MOVE, i[0] as u32, a, b, none);
+            ee_sim::scenario::lists::move_entry(&mut lists(), i[0] as u32, index(i[1]), i[2] != 0);
             0
         }
         EE_SCREENS_SEETX_SM_DELETE => {
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_DELETE, i[0] as u32, index(i[1]) as i64, 0, none);
+            ee_sim::scenario::lists::delete(&mut lists(), i[0] as u32, index(i[1]));
             0
         }
         EE_SCREENS_SEETX_SM_DUPLICATE => {
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_DUPLICATE, i[0] as u32, index(i[1]) as i64, 0, none);
+            ee_sim::scenario::lists::duplicate(&mut lists(), i[0] as u32, index(i[1]));
             0
         }
         EE_SCREENS_SEETX_SM_NEW => {
-            ee_scenario_en_list(manager(), EE_SCENARIO_LS_NEW, i[0] as u32, 0, 0, none);
+            ee_sim::scenario::lists::new(&mut lists(), i[0] as u32);
             0
         }
         // the unit class table (`gUnitClassTable[i0]`'s presence and record)
