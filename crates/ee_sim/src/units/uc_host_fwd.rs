@@ -5,47 +5,13 @@
 // a constant not in scope would be a binding pattern: refuse it
 #![deny(unreachable_patterns, non_snake_case)]
 
-use crate::units::audio::{self, Playback};
-use crate::units::uc_rest::base_sound;
-use std::os::raw::c_void;
-
-use crate::combat::goal_attack::attack_of;
-
 use crate::unit_ids::EEUnitGoalKind as K;
-use crate::units::goal_calls::ee_units_goal_point;
-use crate::units::uu::UuHost;
-use crate::units::uu_host::Game;
-use crate::world::view::{ClassView, WorldRead, WorldView};
+use crate::units::uc_rest::base_sound;
+use crate::world::view::{ClassView, WorldRead};
 
-use crate::app::minimap::live::{move_unit, Movement};
-use crate::units::uc_body::*;
-
-fn ptr_mut<T>(addr: u64) -> *mut T {
-    std::ptr::with_exposed_provenance_mut(addr as usize)
-}
-
-fn p(h: u64) -> *mut c_void {
-    ptr_mut(h)
-}
-
-/// `goal->Call(op, a, b)` (no answer block)
-fn call(op: crate::units::rust_goal::GoalAction, goal: u64, a: u64, b: u64) -> i64 {
-    crate::units::goal_obj::invoke(goal, op, (a, b))
-}
-
-/// `ee_units_unit_set_goal(unit, goal, 0, 0)` (the units' `SetGoal(goal)`)
-fn set_goal(unit: u64, goal: u64) -> i64 {
+pub(super) fn erupt_at(unit: u64, position: [f32; 3]) {
+    let goal = crate::units::goal_calls::attack_ground(false, position);
     crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
-    0
-}
-
-/// `EEUGRust::NewAttackGround(point, arg)`
-fn new_ground(f: &[f32; 4], arg: bool) -> u64 {
-    crate::units::goal_calls::attack_ground(arg, [f[0], f[1], f[2]])
-}
-
-pub(super) fn erupt_at(unit: u64, [x, y, z]: [f32; 3]) {
-    set_goal(unit, new_ground(&[x, y, z, 0.], false));
 }
 
 /// `EEUGRust::NewUnloadTransport(transport, x, y, false)`
@@ -114,7 +80,7 @@ pub(super) fn technology_class(player: u64, tech: i32) -> u64 {
 }
 
 /// `CreateUnitEffect` ignoring its output handle.
-pub(super) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
+pub(crate) fn unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> i64 {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
     let place = EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 };
     i64::from(effects().create(&EffectRequest { graphic_effect: effect, place }).result)
@@ -169,172 +135,4 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
         Some((stats, world.units().handle_of_opt(u.complex.mOwner)))
     })??;
     Some(i64::from(crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(owner, stats, from, to, pitch) != 0))
-}
-
-/// The answer of the shot host's statement `op` (`ee_units_shot_op`'s: `unit` the shot, `class` its class, `arg`,
-/// `arg1` values; None: the C++ host answers it).
-pub(crate) fn shot(op: i32, unit: u64, class: u64, arg: i32, arg1: i32) -> Option<i32> {
-    use crate::combat::shots::*;
-    Some(match op {
-        EE_COMBAT_SHOT_R_RANDOM => crate::units::uc_view::physics_generate().to_bits() as i32,
-        EE_COMBAT_SHOT_R_WORLD_CLEARING => {
-            let t = WorldRead::begin();
-            i32::from(WorldView::global(&t)?.clearing())
-        }
-        EE_COMBAT_SHOT_R_FLAMING_CHANCE => {
-            let power = crate::tech_consts::EECivPowerID::kCivPowerFlamingArrows as i32;
-            crate::tech::civ::with_tables(|t| t.power(power).map_or(0.0, |p| p.mChance as f32)).to_bits() as i32
-        }
-        EE_COMBAT_SHOT_R_FREE_CAMERA => crate::units::host_fwd::free_camera() as i32,
-        EE_COMBAT_SHOT_MINIMAP_OFF => {
-            move_unit(unit, Movement::Hide);
-            0
-        }
-        EE_COMBAT_SHOT_R_TARGET_HIT_POINTS => {
-            let goal = crate::units::cls_host::current_goal(unit);
-            let target = attack_of(goal).target;
-            crate::units::rec::with_unit(target, |u| u.unit.mHitPoints as i32).unwrap_or(0)
-        }
-        EE_COMBAT_SHOT_UPDATE_ROTTING => {
-            crate::units::ucp_people::game::rotting_time(unit);
-            0
-        }
-        EE_COMBAT_SHOT_DEATH_EFFECT => {
-            unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, false);
-            0
-        }
-        EE_COMBAT_SHOT_UNLOAD_CARGO => {
-            let (x, y) = (f32::from_bits(arg as u32) as i32, f32::from_bits(arg1 as u32) as i32);
-            crate::units::cu_cargo::unload_cargo_at_tile(
-                &mut crate::units::cu_body::game::Game::default(),
-                unit,
-                x as i64,
-                y as i64,
-                false,
-            );
-            0
-        }
-        EE_COMBAT_SHOT_SIGHT_OFF | EE_COMBAT_SHOT_SIGHT_ON => {
-            crate::units::unit_calls::game::sight_here(unit, op == EE_COMBAT_SHOT_SIGHT_ON);
-            0
-        }
-        EE_COMBAT_SHOT_HANDLE_ACTION_CHANGED => {
-            use crate::units::actions::ActionSequence;
-            let target = crate::units::upd_entry::UpdateTarget::of(unit);
-            target.action_changed(class, ActionSequence::Base);
-            0
-        }
-        EE_COMBAT_SHOT_REFRESH_SOUND => {
-            refresh_sound(&mut crate::units::uc_body::game::Game::default(), class, unit);
-            0
-        }
-        EE_COMBAT_SHOT_CREATE_CALAMITY => {
-            use crate::tech::calamity_record::{CastOrder, CastTarget};
-            use crate::world::goal::GoalKind;
-            // The owner and attack target must refer to the same world as the cast.
-            CastOrder::execute_from(|w| {
-                let source = crate::units::rec::unit_in(w, unit);
-                let player = source.and_then(|s| s.rts.mPlayer).and_then(|id| w.player(id)).map_or(0, |p| p.raw_id());
-                let goal = source
-                    .and_then(|s| s.unit.mComplexUnit)
-                    .and_then(|id| w.units().get(id))
-                    .and_then(|cx| cx.complex.mGoalState);
-                let target = match w.goals().kind_state(goal.map_or(0, crate::ids::GoalId::to_raw)) {
-                    Some(GoalKind::AttackUnit(a)) => a.target,
-                    _ => 0,
-                };
-                let tid = crate::units::rec::unit_in(w, target).map_or(0, |t| t.rts.mUnitID as u32);
-                CastOrder { class: 0x18, caster: u32::MAX, player, target: CastTarget::Unit(tid) }
-            });
-            0
-        }
-        EE_COMBAT_SHOT_STEP_PHYSICS => {
-            let pm = class_links(class)?.mPhysicsModel.raw();
-            let kind = crate::units::uc_view::physics_model_kind(pm)?;
-            crate::units::pm::ee_units_pm_step(kind, p(unit));
-            0
-        }
-        _ => return None,
-    })
-}
-
-/// The answer of the shot host's statement `op` (`ee_units_shot_op64`'s: `a` an object, `b` a value, `f` a point;
-/// None: the C++ host answers it).
-pub(crate) fn shot64(op: i32, unit: u64, class: u64, a: u64, b: i64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::combat::shots::*;
-    let at = [f[0], f[1], f[2], 0.0];
-    Some(match op {
-        EE_COMBAT_SHOT_X_FLAMING_SET_INDEX => {
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Index(0x17))
-                .map_or(0, |c| i64::from(c.unit_set))
-        }
-        EE_COMBAT_SHOT_X_COMPLEX_GOAL_TARGET => {
-            let cx_h = crate::units::rec::complex_handle(unit);
-            let goal = crate::units::cls_host::current_goal(cx_h);
-            attack_of(goal).target as i64
-        }
-        EE_COMBAT_SHOT_X_ATTACK_GOAL => crate::units::cls_host::current_goal(unit) as i64,
-        EE_COMBAT_SHOT_X_SET_CONTAINS => i64::from(crate::app::unit_sets::ee_unit_sets_contains(a as usize, b as u32)),
-        // `EEUnitCast<EEComplexUnit>(a)`: the unit when it is a complex one
-        EE_COMBAT_SHOT_X_COMPLEX_CAST => {
-            let kinds = &crate::units::kinds::EE_UNIT_OBJECT_KINDS;
-            let is_cx = a != 0
-                && crate::units::rec::with_unit(a, |u| {
-                    kinds[u.rts.mObjectKind.mValue as usize] & crate::units::kinds::EE_OBJECT_KIND_COMPLEX_UNIT != 0
-                })
-                .unwrap_or(false);
-            if is_cx {
-                a as i64
-            } else {
-                0
-            }
-        }
-        EE_COMBAT_SHOT_X_ATTACK_TARGET => attack_of(a).target as i64,
-        EE_COMBAT_SHOT_X_UNTINT | EE_COMBAT_SHOT_X_SET_LOCATION_XYZ => {
-            let (target, edit) = if op == EE_COMBAT_SHOT_X_UNTINT {
-                (a, UnitEdit::Tinted(false))
-            } else {
-                (unit, UnitEdit::Position(at[0], at[1], Some(at[2])))
-            };
-            apply_unit_edit(target, edit);
-            0
-        }
-        EE_COMBAT_SHOT_X_ATTACK_GROUND => set_goal(unit, new_ground(&at, b != 0)),
-        EE_COMBAT_SHOT_X_SET_ATTACK_TARGET => {
-            call(crate::units::rust_goal::GoalAction::SetTarget, a, b as u64, 0);
-            0
-        }
-        EE_COMBAT_SHOT_X_GOAL_LOCATION => {
-            let mut pt = [f[0], f[1], f[2]];
-            ee_units_goal_point(crate::units::rust_goal::GoalAction::Location, a, 0, &mut pt, true);
-            f[..3].copy_from_slice(&pt);
-            0
-        }
-        EE_COMBAT_SHOT_X_GOAL_B1C => i64::from(crate::units::goal_obj::goal_b1c(a)),
-        EE_COMBAT_SHOT_X_POSITION => {
-            let at = crate::units::unit_geom::position_of(unit);
-            f[..3].copy_from_slice(&at);
-            0
-        }
-        EE_COMBAT_SHOT_X_MAP_TILE => {
-            let map = Game.map();
-            Game.map_tile(map, a as i32 as i32, b as i32 as i32) as i64
-        }
-        EE_COMBAT_SHOT_X_SPLASH_AT => {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let place = EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x: at[0], y: at[1], z: at[2] } };
-            effects().create(&EffectRequest { graphic_effect: class_links(class)?.mSplashEffect.raw() as u64, place });
-            0
-        }
-        EE_COMBAT_SHOT_X_SOUND_PARAMETERS => {
-            let [f0, f1, f2, _] = f;
-            crate::units::uck_dispatch::game::ee_units_uck_sound(p(class), p(unit), p(a), f0, f1, f2);
-            0
-        }
-        EE_COMBAT_SHOT_X_PLAY => {
-            audio::play(a, Playback::Spatial([at[0], at[1], at[2]]));
-            0
-        }
-        _ => return None,
-    })
 }
