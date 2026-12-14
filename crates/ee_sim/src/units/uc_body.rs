@@ -614,7 +614,7 @@ pub trait UcHost {
     fn projectile_speed(&mut self, unit: u64) -> f32 {
         crate::units::rec::with_unit(unit, |u| u.complex.mVelocity).unwrap_or_default()
     }
-    fn attack_target(&mut self, unit: u64, target: u64) -> u64 {
+    fn new_attack_goal(&mut self, unit: u64, target: u64) -> u64 {
         crate::units::goal_calls::attack(false, unit, target, false)
     }
     fn remains_class(&mut self, class: u64) -> u64 {

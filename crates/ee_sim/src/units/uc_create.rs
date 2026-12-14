@@ -714,7 +714,7 @@ fn arm_shot<H: UcHost + ?Sized>(s: &mut S<'_, H>, shot: u64, shot_class: u64, ta
     s.a(EE_UNITS_UC_SET_OWNER, complex);
     let goal = if target != 0 {
         let complex = s.h.complex_handle(shot);
-        s.h.attack_target(complex, target) as i64
+        s.h.new_attack_goal(complex, target) as i64
     } else {
         let mut p = location;
         s.point(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 0, 0, &mut p)

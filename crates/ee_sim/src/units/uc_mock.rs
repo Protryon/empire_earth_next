@@ -271,7 +271,7 @@ impl UcHost for Mock {
     fn projectile_speed(&mut self, _: u64) -> f32 {
         2.5
     }
-    fn attack_target(&mut self, _: u64, _: u64) -> u64 {
+    fn new_attack_goal(&mut self, _: u64, _: u64) -> u64 {
         self.attack_goal
     }
     fn remains_class(&mut self, _: u64) -> u64 {
