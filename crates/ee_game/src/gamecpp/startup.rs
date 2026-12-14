@@ -1095,6 +1095,7 @@ pub fn ee_gamecpp_startup_sounds() -> bool {
 
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
 pub fn ee_gamecpp_startup_delete_sound_manager() {
+    crate::sim_world::shared().sounds.clear_voices();
     let sm = super::globals::swap!(gSoundManager, core::ptr::null_mut());
     ee_audio::sound::managerobj::ee_sound_manager_free(sm as usize);
     ee_audio::sound::objects::ee_sound_pool_cleanup();

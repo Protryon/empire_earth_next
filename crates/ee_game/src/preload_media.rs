@@ -406,6 +406,14 @@ impl SoundTable {
         self.rows.get(index as usize).map_or(0, |row| Arc::as_ptr(row) as usize)
     }
 
+    fn publish(&self, sounds: &ee_sim::units::audio::Sounds) {
+        sounds.replace(self.rows.iter().map(|row| {
+            let sample = Arc::downgrade(row);
+            let sample: std::sync::Weak<dyn Sample> = sample;
+            (Arc::as_ptr(row) as usize, sample)
+        }));
+    }
+
     fn lookup(&self, handle: usize) -> Option<Arc<Sound>> {
         self.indices.get(&handle).map(|&i| Arc::clone(&self.rows[i]))
     }
@@ -421,11 +429,7 @@ fn replace_sounds(table: SoundTable) {
     let owner = crate::sim_world::shared();
     let old = {
         let mut current = sounds();
-        owner.sounds.replace(table.rows.iter().map(|row| {
-            let sample = Arc::downgrade(row);
-            let sample: std::sync::Weak<dyn Sample> = sample;
-            (Arc::as_ptr(row) as usize, sample)
-        }));
+        table.publish(&owner.sounds);
         std::mem::replace(&mut *current, table)
     };
     drop(old);
@@ -1126,6 +1130,9 @@ mod tests {
         assert_eq!(table.handle(2), 0);
         assert!(table.lookup(0).is_none());
         assert!(table.lookup(usize::MAX).is_none());
+        let sounds = ee_sim::units::audio::Sounds::default();
+        table.publish(&sounds);
+        let pinned = sounds.record(key).unwrap();
         let playing = table.lookup(key).unwrap();
         let weak = Arc::downgrade(&playing);
         let other = Arc::downgrade(&table.rows[1]);
@@ -1137,7 +1144,10 @@ mod tests {
         assert_eq!(&*playing.filename, b"first.wav");
         assert!(playing.fields().mLooping);
         drop(playing);
+        assert_eq!(pinned.snapshot().0.mVolume, 0.75);
+        drop(pinned);
         assert!(weak.upgrade().is_none());
+        assert!(sounds.record(key).is_none());
     }
 
     #[test]
