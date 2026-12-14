@@ -58,7 +58,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ui_post_saved_group: |group| crate::screens::ui_objects::UiSignal::SavedGroup(group).post(),
     ui_post_background_media: || crate::screens::ui_objects::UiSignal::BackgroundMedia.post(),
     scenario_capture_physics: crate::gamecpp::scenario_host::capture_physics,
-    ee_contagion_world: crate::gamecpp::calamity_io::world::ee_contagion_world,
     load_unit_script: crate::gamecpp::unit_ai_host::load_unit_script,
     ee_units_game_over_host: crate::gamecpp::app_direct_ops::ee_units_game_over_host,
     ee_units_ghost_host: crate::gamecpp::unit_ai_host::ghost_host,

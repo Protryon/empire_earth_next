@@ -1091,7 +1091,7 @@ fn dump_out_of_synch(p: P, flags: u32) {
     if flags & 0x10 != 0 {
         crate::gamecpp::calamity_objects::calamity_dump_all(crate::gamecpp::calamity_objects::calamity_manager(), file);
         crate::gamecpp::calamity_objects::contagion_rust()
-            .dump(&mut ee_sim::tech::contagion_store_ffi::CppWorld, file as u64);
+            .dump(&mut crate::gamecpp::calamity_io::GameContagion, file as u64);
     }
     let mut unit = crate::gamecpp::records::world_units_first();
     while unit != 0 {
@@ -1690,7 +1690,7 @@ fn swap_unit(old: P, new: P) {
         }
     }
     crate::gamecpp::calamity_objects::contagion_rust().swap_unit(
-        &mut ee_sim::tech::contagion_store_ffi::CppWorld,
+        &mut crate::gamecpp::calamity_io::GameContagion,
         old as u64,
         new as u64,
     );

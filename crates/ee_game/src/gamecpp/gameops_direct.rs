@@ -30,6 +30,10 @@ mod stubs {
         unreachable!("UnTileNode: no C++ in the tests")
     }
 
+    pub(crate) fn unit_position(_: P) -> ee_base::math::types::Ge3DPoint {
+        unreachable!("unit position requires a running world")
+    }
+
     pub(crate) fn un_position(_: P, _: &[i64], _: &[f32]) -> i64 {
         unreachable!("UnPosition: no C++ in the tests")
     }
@@ -680,7 +684,7 @@ mod imp {
     }
 
     /// `EEUnit::GetPosition`: a complex unit's model's location, else the centre of its tile at ground height.
-    fn unit_position(u: P) -> Ge3DPoint {
+    pub(crate) fn unit_position(u: P) -> Ge3DPoint {
         if complex_cast(u) != 0 {
             let t = location(u);
             return Ge3DPoint { x: t.x(), y: t.y(), z: t.z() };

@@ -398,7 +398,7 @@ pub fn contagion_helper(id: i32) -> P {
 
 /// `CreateContagionHelper(functor, calamity, target)`: the new id.
 pub fn contagion_create(functor: P, c: P, target: P) -> i32 {
-    contagion_rust().create(&mut ee_sim::tech::contagion_store_ffi::CppWorld, functor as u64, c as u64, target as u64)
+    contagion_rust().create(&mut crate::gamecpp::calamity_io::GameContagion, functor as u64, c as u64, target as u64)
 }
 
 // ---- EECalamityManager

@@ -57,7 +57,6 @@ pub mod contagion;
 pub mod contagion_functor;
 pub mod contagion_save;
 pub mod contagion_store;
-pub mod contagion_store_ffi;
 pub mod effects;
 pub mod ffi;
 pub mod node_media;
