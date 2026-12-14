@@ -63,16 +63,14 @@ impl StatsHost for Host<'_, '_> {
     fn random(&mut self, lo: f32, hi: f32) -> f32 {
         (self.host.random)(lo, hi)
     }
-    fn value(&self, slot: usize, what: u32, series: u32) -> u32 {
-        let s = &*self.stats[slot];
-        let i = series as usize;
-        match what {
-            0 => s.max(i),
-            1 => s.last(i),
-            2 => s.count_increases(i),
-            3 => s.series.get(i).map_or(0, |x| x.points.len() as u32),
-            _ => u32::from(s.series.get(i).is_some_and(|x| x.keep)),
-        }
+    fn max(&self, slot: usize, series: u32) -> u32 {
+        self.stats[slot].max(series as usize)
+    }
+    fn last(&self, slot: usize, series: u32) -> u32 {
+        self.stats[slot].last(series as usize)
+    }
+    fn count_increases(&self, slot: usize, series: u32) -> u32 {
+        self.stats[slot].count_increases(series as usize)
     }
     fn points(&self, slot: usize, series: u32) -> Vec<(u32, u32)> {
         let s = &*self.stats[slot];
