@@ -753,12 +753,11 @@ pub mod game {
     /// Both temple and basic priest updates end with this action. Each target
     /// observes the current owner after any effects from earlier conversions.
     pub(crate) fn convert_due(class: u64, unit: u64, mut commands: impl FnMut(crate::units::uu_body::UnitAction)) {
-        update_conversion(&mut GameP::default(), class, unit, |_, target| {
-            let player = crate::units::rec::with_world_unit(unit, |world, priest| {
-                Some(world.player(priest.rts.mPlayer?)?.raw_id())
-            })
-            .flatten();
-            player.map_or(0, |id| crate::units::uu_body::game::convert(target, i64::from(id), true, &mut commands))
+        update_conversion(&mut GameP::default(), class, unit, |h, target| {
+            // Resolve the same live or staged owner as creation and use the
+            // player's actual ID, which can differ from its staging slot.
+            let id = S { h, class, unit }.s(EE_UNITS_UC_UNIT_PLAYER_ID);
+            crate::units::uu_body::game::convert(target, id, true, &mut commands)
         });
     }
 

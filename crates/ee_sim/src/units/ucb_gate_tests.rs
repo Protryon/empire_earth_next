@@ -46,7 +46,6 @@ fn a_gate_is_built_from_the_five_walls() {
     let mut h = Mock::default()
         .answer(EE_UNITS_UCB_UNITS_VEC, 60)
         .answer(EE_UNITS_UCB_PLAYER_AT, 5)
-        .answer(EE_UNITS_UCB_TECH_CLASS, 6)
         .answer(EE_UNITS_UCB_CLASS_IS_WALL, 1)
         .answer(EE_UNITS_UCB_WALL_GATE_FIT, 1)
         .answer(EE_UNITS_UCB_TECH_CLASS, 42)
