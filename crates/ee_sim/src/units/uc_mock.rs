@@ -147,7 +147,6 @@ pub struct Mock {
     pub by_op_a: BTreeMap<(i32, u64), i64>,
     pub sequences: BTreeMap<i32, Vec<i64>>,
     pub floats: BTreeMap<i32, [f32; 4]>,
-    /// the floats each statement was handed
     pub placement: bool,
     pub placements: Vec<FindPlacement>,
     pub takes: bool,

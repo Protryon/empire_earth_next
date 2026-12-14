@@ -376,7 +376,7 @@ fn is_firing_command(command: i64, track: bool) -> bool {
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
 pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let start = UnitTick::snapshot(h, unit);
+    let start = h.tick_snapshot(unit);
     let frame = if let Some(t) = start {
         if t.skip_armed() {
             return;

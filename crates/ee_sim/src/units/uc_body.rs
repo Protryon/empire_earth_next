@@ -53,8 +53,7 @@ impl UnitTick {
     /// Animals and priests save health immediately after reading the frame.
     /// Hosts without a unit arena still get the two individual statements.
     pub(super) fn remember(h: &mut (impl UcHost + ?Sized), unit: u64) -> (i64, Option<Self>) {
-        let mut out = None;
-        h.uc_typed(UcTypedOp::TickStart { unit, remember: true, out: &mut out });
+        let out = h.remember_tick(unit);
         let frame = out.map_or_else(
             || {
                 let frame = h.animation_frame(unit);
@@ -66,11 +65,6 @@ impl UnitTick {
         (frame, out)
     }
 
-    pub(super) fn snapshot(h: &mut (impl UcHost + ?Sized), unit: u64) -> Option<Self> {
-        let mut out = None;
-        h.uc_typed(UcTypedOp::TickStart { unit, remember: false, out: &mut out });
-        out
-    }
     pub(super) fn skip_armed(self) -> bool {
         self.alive && (self.disabled || self.standing_foundation)
     }
@@ -90,11 +84,6 @@ pub(crate) enum TickCall {
 
 /// Typed host operations that pass Rust structs/matrices by reference instead of raw stack pointers.
 pub enum UcTypedOp<'a> {
-    TickStart {
-        unit: u64,
-        remember: bool,
-        out: &'a mut Option<UnitTick>,
-    },
     AnimationInput {
         class: u64,
         unit: u64,
@@ -475,6 +464,15 @@ pub struct UnitSound {
 
 /// Data and operations consumed by unit-class behavior.
 pub trait UcHost {
+    /// Arena-backed hosts return the initial fields under a single borrow.
+    fn tick_snapshot(&mut self, _unit: u64) -> Option<UnitTick> {
+        None
+    }
+    /// Also save the current health before releasing the same unit borrow.
+    fn remember_tick(&mut self, _unit: u64) -> Option<UnitTick> {
+        None
+    }
+
     fn animation_frame(&mut self, unit: u64) -> i64 {
         crate::units::rec::with_unit(unit, |u| i64::from(u.physical_model.frame)).unwrap_or_default()
     }
@@ -1343,7 +1341,7 @@ pub trait UcHost {
     fn uc_typed(&mut self, op: UcTypedOp<'_>) -> i64 {
         match op {
             // Hosts without arena access supply individual fields instead.
-            UcTypedOp::TickStart { .. } | UcTypedOp::AnimationInput { .. } => 0,
+            UcTypedOp::AnimationInput { .. } => 0,
             UcTypedOp::Ripple { class, unit, .. } => {
                 self.uc(crate::units::uc_anim::EE_UNITS_UC_RIPPLE_EFFECT_AT, class, unit, 0, 0, 0, &mut [0.; 4])
             }
@@ -1407,7 +1405,7 @@ pub fn heal<H: UcHost + ?Sized>(h: &mut H, _class: u64, unit: u64) {
 /// technology researched), the orbitals, camouflage, effects, the rotting parts, the production queue and the
 /// garrison's healing.
 pub fn update_building<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let production = if let Some(start) = UnitTick::snapshot(h, unit) {
+    let production = if let Some(start) = h.tick_snapshot(unit) {
         if start.disabled && start.alive {
             return;
         }
@@ -1559,6 +1557,13 @@ pub(crate) mod game {
     }
 
     impl UcHost for Game {
+        fn tick_snapshot(&mut self, unit: u64) -> Option<UnitTick> {
+            crate::units::rec::with_unit(unit, UnitTick::read)
+        }
+        fn remember_tick(&mut self, unit: u64) -> Option<UnitTick> {
+            crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
+        }
+
         fn snapshot_units(&mut self, tile: u64) -> Vec<u64> {
             crate::units::host_fwd::with_tile(tile, crate::world::Tile::unit_snapshot).unwrap_or_default()
         }

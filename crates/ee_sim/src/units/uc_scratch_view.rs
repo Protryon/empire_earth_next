@@ -19,14 +19,6 @@ pub(crate) struct Scratch {
 /// Executes a typed [`UcTypedOp`] directly against owned Rust state (zero raw pointer derefs).
 pub(crate) fn run_typed(scratch: &Scratch, op: UcTypedOp<'_>) -> i64 {
     match op {
-        UcTypedOp::TickStart { unit, remember, out } => {
-            *out = if remember {
-                crate::units::rec::with_unit_mut(unit, UnitTick::read_and_remember)
-            } else {
-                crate::units::rec::with_unit(unit, UnitTick::read)
-            };
-            0
-        }
         UcTypedOp::AnimationInput { class, unit, out } => {
             // Reading graphics is a host call. Release the world before asking for the model.
             let snapshot = crate::units::host_fwd::with_world_unit(unit, |w, u| {
