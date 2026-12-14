@@ -645,7 +645,7 @@ pub(crate) unsafe fn cu_view(op: i32, unit: u64, a: u64, b: i64, c: i64, f: &mut
     Some(v)
 }
 
-pub(super) use crate::units::eu_more::record::{UnitEdit, CU_VIEW_RESOURCE_NONE};
+pub(super) use crate::units::eu_more::record::UnitEdit;
 /// Resolve a player slot before invoking any game callback.
 fn player_slot_handle(w: &crate::World, index: usize) -> u64 {
     crate::ids::PlayerId::from_index(index).and_then(|id| w.player(id)).map_or(0, |p| p.as_handle())
