@@ -143,7 +143,6 @@ pub use screens_sys::*;
 #[allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 mod screens_sys {
     use crate::screens::mouse_modes::{EeScreensBuildGateFields, EeScreensBuildWallFields, Placement};
-    #[cfg(not(test))]
 
     macro_rules! fwd {
         ($body:expr) => {{
