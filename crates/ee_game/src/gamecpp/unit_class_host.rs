@@ -1,5 +1,5 @@
 //! `EEUnitClass.cpp` hosts answered directly in Rust (sim round 4):
-//! `ee_units_uc_host` and upgrade serialization.
+//! `ee_units_uc_host`.
 #![allow(clippy::unnecessary_cast, clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 #![cfg_attr(test, allow(unused_imports, dead_code, unused_variables))]
 
@@ -11,7 +11,6 @@ use ee_sim::ids::ClassId;
 use ee_sim::world::UnitClass;
 
 use crate::gamecpp::records::{self as rec};
-use crate::gamecpp::P;
 
 /// Validate the length prefix before reserving the DB table. A malformed
 /// record count must not cause a huge allocation or publish partial rows.
@@ -39,7 +38,6 @@ fn load_objects() -> i64 {
 
 #[cfg(test)]
 use ee_sim::units::improvement::change_level_with_classes;
-use ee_sim::units::improvement::Record;
 /// cbindgen:ignore
 #[cfg(not(test))]
 mod sys {
@@ -335,26 +333,6 @@ pub fn uc_host(op: i32, cls: u64, unit: u64, a: u64, b: i64, c: i64, io_f: Optio
         }
         _ => 0,
     }
-}
-
-/// Loading can change a level, which also needs the base and projectile classes.
-/// The version and file travel as values, without a temporary argument pointer.
-#[cfg(not(test))]
-pub(crate) fn load_upgrade(upgrade: P, file: P, major: u32, minor: u32) -> i32 {
-    ee_sim::world::unit_class_upgrade::with_upgrade_and_classes_mut(upgrade as u64, |upgrade, classes| {
-        let mut host = Record { upgrade, file: ee_sim::units::player_save::SaveCtx(file), classes };
-        ee_sim::units::improvement::upgrade_load(&mut host, major, minor)
-    })
-    .unwrap_or(0)
-}
-
-#[cfg(not(test))]
-pub(crate) fn save_upgrade(upgrade: P, file: P) -> i32 {
-    ee_sim::world::unit_class_upgrade::with_upgrade_mut(upgrade as u64, |upgrade| {
-        let mut host = Record { upgrade, file: ee_sim::units::player_save::SaveCtx(file), classes: (None, None) };
-        ee_sim::units::improvement::upgrade_save(&mut host)
-    })
-    .unwrap_or(0)
 }
 
 #[cfg(test)]

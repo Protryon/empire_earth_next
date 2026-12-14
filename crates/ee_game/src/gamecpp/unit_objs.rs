@@ -114,14 +114,8 @@ mod runtime {
 
     // ---- Public Rust entry points replacing Empire Earth.cpp & EEWorldLayout.cpp
 
-    pub(crate) fn unit_new() -> u64 {
-        let handle = alloc_unit(false, false);
-        init_unit(crate::gamecpp::records::at_head_mut::<Unit>(handle as usize, 0));
-        handle
-    }
-
     pub(crate) fn unit_create(cls: *mut c_void, x: i32, y: i32, player: *mut c_void) -> u64 {
-        let u = unit_new() as usize as *mut c_void;
+        let u = ee_sim::units::eu_more::game::new_unit() as usize as *mut c_void;
         let xy = ((x as u32) as i64) | (((y as u32) as u64) << 32) as i64;
         ee_units_eu_more(EE_UNITS_EUM_DO_INIT_AT, u, cls, xy, player as usize as i64);
         u as usize as u64

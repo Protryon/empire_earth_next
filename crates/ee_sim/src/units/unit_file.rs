@@ -29,15 +29,7 @@ struct Context {
 /// `RTSUnit::Load`/`Save` (`depth` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
 /// cbindgen:ignore
 #[allow(clippy::unnecessary_cast)] // c_ulong is u32 on Windows, u64 on LP64
-pub fn ee_units_unit_file(
-    load: bool,
-    unit: *mut c_void,
-    depth: c_int,
-    major: u32,
-    minor: u32,
-    file: *mut c_void,
-) -> i32 {
-    let u = unit as usize as u64;
+pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: c_int, major: u32, minor: u32, file: *mut c_void) -> i32 {
     let is_complex = depth >= 2;
     let spare = (load && is_complex).then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
     let mut ctx = Context {
@@ -214,10 +206,14 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
             crate::units::cu_fwd_view::unit_dereference(crate::units::rec::unit_handle(owner));
             0
         }
-        EE_UNITS_DOPS_WAYPOINTS_CLEAR => {
+        EE_UNITS_DOPS_WAYPOINTS_CLEAR | EE_UNITS_DOPS_WAYPOINT_PUSH => {
             with_unit_mut(unit, |u| {
                 if let Some(ws) = u.waypoints.as_deref_mut() {
-                    ws.clear();
+                    if op == EE_UNITS_DOPS_WAYPOINT_PUSH {
+                        ws.push_back(ctx.waypoint);
+                    } else {
+                        ws.clear();
+                    }
                 }
             });
             0
@@ -235,15 +231,6 @@ fn statement(ctx: &mut Context, op: i32, index: u32, io: &mut EeUnitsUnitSaveIo)
         }
         EE_UNITS_DOPS_SET_WAYPOINT_START_DISTANCE => {
             ctx.waypoint.start_distance = io.f;
-            0
-        }
-        EE_UNITS_DOPS_WAYPOINT_PUSH => {
-            let w = ctx.waypoint;
-            with_unit_mut(unit, |u| {
-                if let Some(ws) = u.waypoints.as_deref_mut() {
-                    ws.push_back(w);
-                }
-            });
             0
         }
         EE_UNITS_DOPS_GOAL_QUEUE_LOAD => {
