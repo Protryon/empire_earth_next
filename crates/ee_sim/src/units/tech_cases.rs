@@ -230,17 +230,16 @@ pub(crate) fn ucp(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
     })
 }
 
-/// The buildings' host's statement `op` (EEUnitClassBuildings.cpp `ee_units_ucb_host`), then the class host's.
-pub(crate) fn ucb(op: i32, unit: u64, a: u64, b: i64) -> Option<i64> {
-    use crate::units::ucb_gate::{EE_UNITS_UCB_SPACE_GATES, EE_UNITS_UCB_TECH_CLASS};
-    Some(match op {
-        EE_UNITS_UCB_TECH_CLASS => class_table(node_class(node_of(a as usize, b)))? as i64,
-        EE_UNITS_UCB_SPACE_GATES => i64::from(
-            available(node_of(a as usize, T::kTechGateSpace as i64))
-                && class_unit_type(b as usize)? != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as i64,
-        ),
-        _ => return uc(op, unit, a),
-    })
+#[cfg(not(test))]
+pub(crate) fn gate_class(player: u64, technology: i32) -> u64 {
+    class_table(node_class(node_of(player as usize, technology.into())))
+        .map_or_else(|| crate::units::uc_host_fwd::technology_class(player, technology), |k| k as u64)
+}
+#[cfg(not(test))]
+pub(crate) fn space_gates(player: u64, class: u64) -> bool {
+    available(node_of(player as usize, T::kTechGateSpace as i64))
+        && class_unit_type(class as usize)
+            .is_some_and(|kind| kind != crate::unit_ids::EEUnitTypeID::kUnitTypeGatePalisades as i64)
 }
 
 /// The fighters of the air host (EEUnitClassAir.cpp `kUcaFighters`).

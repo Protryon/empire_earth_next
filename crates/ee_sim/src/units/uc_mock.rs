@@ -10,10 +10,11 @@ use std::collections::BTreeMap;
 
 #[derive(Default)]
 pub struct Mock {
+    pub volcano_missing: bool,
+    pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
     pub related: BTreeMap<u64, crate::units::uc_create::ClassProfile>,
     pub creation_reads: Vec<(usize, u64)>,
-    pub walls: crate::units::ucb_gate::tests::Walls,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
     pub class_media: Vec<(u64, u64)>,

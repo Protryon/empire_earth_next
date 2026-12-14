@@ -31,7 +31,6 @@ use crate::units::uc_media::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::*;
 use crate::units::uca_air::*;
-use crate::units::ucb_gate::*;
 use crate::units::ucb_release::*;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
@@ -49,7 +48,6 @@ use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_create::game::call as uc_call;
 use crate::units::uc_produce::game::ee_units_uc_produce;
 use crate::units::uc_rest::game::call as uc_rest_call;
-use crate::units::ucb_release::game::GameB;
 use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
 use crate::units::ucp_people::game::ee_units_ucp_call;
@@ -105,10 +103,6 @@ pub(crate) fn complex_of(unit: i64) -> i64 {
     crate::units::rec::complex_handle(unit as u64) as i64
 }
 
-/// The live unit `h` the body handed over.
-fn unit_of<'t>(x: &Ctx<'t>, h: u64) -> Option<crate::world::view::UnitView<'t>> {
-    crate::units::rec::unit_view(x.t, h)
-}
 
 /// The statement `op` of the host `kind` when it is such a call.
 pub(crate) fn fwd_view(
@@ -213,17 +207,13 @@ pub(crate) fn fwd_view(
                 crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
                 0
             }
-            (_, EE_UNITS_UC_SET_ANIMATION_OF) | (Kind::Buildings, EE_UNITS_UCB_SET_ANIMATION_OF) => {
+            (_, EE_UNITS_UC_SET_ANIMATION_OF) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, o, long(b), -1, 0))
             }
-            (_, EE_UNITS_UC_START_ACTION_SELF)
-            | (Kind::Air, EE_UNITS_UCA_START_ACTION)
-            | (Kind::Buildings, EE_UNITS_UCB_START_ACTION) => {
+            (_, EE_UNITS_UC_START_ACTION_SELF) | (Kind::Air, EE_UNITS_UCA_START_ACTION) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, u, long(b), 0, 0))
             }
-            (_, EE_UNITS_UC_CLASS_ACTION_CHANGED)
-            | (Kind::Air, EE_UNITS_UCA_ACTION_CHANGED)
-            | (Kind::Buildings, EE_UNITS_UCB_ACTION_CHANGED) => {
+            (_, EE_UNITS_UC_CLASS_ACTION_CHANGED) | (Kind::Air, EE_UNITS_UCA_ACTION_CHANGED) => {
                 done(ee_units_uck_call(EE_UNITS_UCK_DO_ACTION_CHANGED, k, u, 0, 0, 0, 0.0))
             }
             (_, EE_UNITS_UC_ACTION_CHANGED) => {
@@ -288,29 +278,8 @@ pub(crate) fn fwd_view(
                 0
             }
             // the buildings'
-            (Kind::Buildings, EE_UNITS_UCB_SET_TRANSFORMATION_OF) => set_transformation(a, b as u64),
-            (Kind::Buildings, EE_UNITS_UCB_GET_PART) => {
-                crate::units::ucn_noted::ee_units_ucn_gate_part(class, a, b as i32) as i64
-            }
-            (Kind::Buildings, EE_UNITS_UCB_PART_LEFT_OUT) => {
-                i64::from(run_dispatch(EE_UNITS_BODY_IS_PART_LEFT_OUT as usize, (class, a), (0, 0, 0), None) != 0)
-            }
-            (Kind::Buildings, EE_UNITS_UCB_GATE_BASE_SURROUNDING) => {
-                super::uc_rest::game::collect_surrounding((class, a), long(c), true, &mut scratch.surrounding);
-                0
-            }
             (Kind::Buildings, EE_UNITS_UCB_BASE_SURROUNDING) => {
                 super::uc_rest::game::collect_surrounding((class, unit), long(b), c != 0, &mut scratch.surrounding);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_BUILDING_UNIT_CREATED) => {
-                super::ucb_release::unit_created(&mut GameB::default(), class, unit);
-                0
-            }
-            (Kind::Buildings, EE_UNITS_UCB_SPACE_SET_BUILT) => {
-                crate::units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
-                    crate::world::game_hooks::shared().farms.replant(unit_id);
-                });
                 0
             }
             // Building and fortress creation both clear the built flag.
@@ -417,10 +386,6 @@ pub(crate) fn fwd_view(
                 f[..3].copy_from_slice(&pt);
                 0
             }
-            (_, EE_UNITS_UCB_LINK_PART) => {
-                let (from, to) = (x.o()?.complex_unit_handle(), unit_of(x, b as u64)?.complex_unit_handle());
-                done(ee_units_cu_body(EE_UNITS_CU_DO_LINK_PART, p(from), to as i64, 0, 0))
-            }
             (_, EE_UNITS_UCB_ATC_REMOVE_TAKEOFF) => {
                 let atc = crate::units::uc_view::air_traffic(&x.o()?)?;
                 crate::units::atc::host_remove_from_takeoff_queues(atc, o);
@@ -477,17 +442,7 @@ pub(crate) fn fwd_view(
                 crate::units::eu_body::game::set_hit_points(a, max);
                 0
             }
-            (_, EE_UNITS_UCB_SET_HEALTH) => {
-                let max = x.o()?.stats()?.max_hit_points();
-                let hp = ((max as i32 as f32) * f[0]).round_ties_even() as i32 as i64;
-                crate::units::eu_body::game::set_hit_points(a, hp);
-                0
-            }
-            (_, EE_UNITS_UCB_START_ACTION_OF) => {
-                let complex = x.o()?.complex_unit_handle();
-                done(ee_units_cu_body(EE_UNITS_CU_DO_START_ACTION, p(complex), long(b), 0, 0))
-            }
-            (_, EE_UNITS_UCB_NEXT_WAYPOINT) | (_, EE_UNITS_UCA_NEXT_WAYPOINT) => {
+            (_, EE_UNITS_UCA_NEXT_WAYPOINT) => {
                 match crate::units::waypoints::with_list(unit, |l| l.path_start()).flatten() {
                     Some((point, _)) => {
                         f[..3].copy_from_slice(&point);

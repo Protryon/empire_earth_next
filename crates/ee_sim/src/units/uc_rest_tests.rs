@@ -6,6 +6,13 @@ const VOLCANO_DRAW: i32 = -72;
 const VOLCANO_TILE: i32 = -73;
 
 impl UcRestRust for Mock {
+    fn missing_volcano(&mut self) {
+        self.volcano_missing = true;
+    }
+    fn erupt_at(&mut self, unit: u64, point: [f32; 3]) {
+        self.eruption = Some((unit, point));
+    }
+
     fn volcano_radii(&mut self) -> Option<[f32; 2]> {
         self.log.push((VOLCANO_RADII, 0, 0, 0));
         self.floats.get(&VOLCANO_RADII).map(|f| [f[0], f[1]])
@@ -185,18 +192,9 @@ fn the_parts_follow_their_links() {
 fn the_volcano_erupts_toward_a_random_point() {
     let mut h = Mock::default();
     assert!(erupt_volcano(&mut h, 1, 2));
-    assert_eq!(
-        h.ops(),
-        [
-            VOLCANO_RADII,
-            EE_UNITS_UCB_R_VOLCANO_VERIFY,
-            EE_UNITS_UC_POSITION,
-            VOLCANO_DRAW,
-            VOLCANO_DRAW,
-            VOLCANO_TILE,
-            EE_UNITS_UCB_R_ATTACK_GROUND
-        ]
-    );
+    assert!(h.volcano_missing);
+    assert_eq!(h.eruption, Some((2, [0., 0., 3.5])));
+    assert_eq!(h.ops(), [VOLCANO_RADII, EE_UNITS_UC_POSITION, VOLCANO_DRAW, VOLCANO_DRAW, VOLCANO_TILE,]);
 }
 
 #[test]
@@ -289,11 +287,12 @@ fn volcano_retries_off_map_after_two_draws_and_uses_the_accepted_tile_height() {
         .float(EE_UNITS_UC_POSITION, [1.25, 4.25, 8.0, 0.0])
         .float(VOLCANO_DRAW, [0.0, 0.0, 0.5, 0.75]);
     assert!(erupt_volcano(&mut h, 1, 2));
-    assert!(!h.has(EE_UNITS_UCB_R_VOLCANO_VERIFY));
+    assert!(!h.volcano_missing);
     assert_eq!(h.args(VOLCANO_RADII).len(), 1);
     assert_eq!(h.args(VOLCANO_DRAW).len(), 4);
     assert_eq!(h.args(VOLCANO_TILE), [(0, -1, 4), (0, 6, 4)]);
-    let [x, y, z, _] = h.floats_of(EE_UNITS_UCB_R_ATTACK_GROUND)[0];
+    let (u, [x, y, z]) = h.eruption.unwrap();
+    assert_eq!(u, 2);
     assert!((x - 6.25).abs() < 0.001 && (y - 4.25).abs() < 0.001);
     assert_eq!(z, 3.5);
 }
