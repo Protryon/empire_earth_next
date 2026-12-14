@@ -180,7 +180,7 @@ pub fn submerged_location_to_tile<H: UcHost + UcgSeaRust + ?Sized>(
 }
 
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
-fn to_seabed<H: UcHost + UcgSeaRust + ?Sized>(h: &mut H, class: u64, unit: u64, mut position: [f32; 3]) {
+fn to_seabed<H: UcHost + UcgSeaRust + ?Sized>(h: &mut H, unit: u64, mut position: [f32; 3]) {
     let complex = h.complex_handle(unit);
     position[2] = h.seabed(complex, position);
     h.place(complex, position);
@@ -204,7 +204,7 @@ pub fn submerged_create_unit_at<H: UcHost + UcgSeaRust + ?Sized>(
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
     let unit = h.create_at(class, t, player as i32, foundation, creator);
-    to_seabed(h, class, unit, position);
+    to_seabed(h, unit, position);
     unit
 }
 
@@ -228,7 +228,7 @@ pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
     t.set_orientation(RotationOrder::Ypr, 2.0 * 1.570_796_4, 0.0, 0.0);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
     let unit = h.create_at(class, t, player as i32, foundation, creator);
-    to_seabed(h, class, unit, position);
+    to_seabed(h, unit, position);
     unit
 }
 
@@ -275,7 +275,7 @@ pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
     unit: u64,
     path: &mut [[f32; 3]],
 ) {
-    let mut s = S { h, class, unit };
+    let s = S { h, class, unit };
     let mut t = GeTransformation::IDENTITY;
     s.h.read_transform(unit, &mut t.m);
     let mut depth = t.m[2][3];
