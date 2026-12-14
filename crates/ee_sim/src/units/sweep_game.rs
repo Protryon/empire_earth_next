@@ -91,7 +91,7 @@ pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 
             0
         }
         EE_UNITS_SWEEP_OP_FLUSH_PLACEMENTS => {
-            (crate::host::game().ee_rts_world_flush_queued_placements)();
+            crate::units::placement::flush();
             0
         }
         EE_UNITS_SWEEP_OP_SET_BUILT => {

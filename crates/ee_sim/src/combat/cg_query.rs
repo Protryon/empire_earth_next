@@ -458,7 +458,7 @@ mod facing {
         }
         fn model_parts(&mut self, unit: u64) -> i32 {
             let model = crate::units::host_fwd::unit_model(unit);
-            (crate::host::game().graphic_part)(model, 0, crate::geom::graphic::Tags::Count).turrets as i32
+            crate::world::game_hooks::shared().graphics.turret_count(model) as i32
         }
         fn stats_scale(&mut self, unit: u64) -> f32 {
             let mut f = [0.0; 4];
@@ -469,7 +469,7 @@ mod facing {
             let mut out = crate::combat::reads::EeCombatTurret::default();
             let mut f = [0.0; 4];
             let model = crate::units::host_fwd::unit_model(unit);
-            if let Some(part) = (crate::host::game().graphic_turret)(model, index as usize) {
+            if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index as usize) {
                 out.position = part.position;
                 out.transformation.copy_from_slice(part.transform.as_flattened());
             } else {

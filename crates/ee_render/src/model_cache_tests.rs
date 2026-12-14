@@ -216,7 +216,9 @@ fn a_lazy_static_registration_equals_the_eager_one() {
 fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
     let cache = ModelCache::new();
     let root = cache.store(b"root", &hierarchy(), &[]).expect("stored");
+    let models = cache.model_reader();
     let info = cache.info(root).unwrap();
+    assert!(Arc::ptr_eq(&models.info(root).unwrap(), &info));
     let child = cache.sub_model(root, 0).unwrap();
     let grandchild = cache.sub_model(child, 0).unwrap();
     assert!(Arc::ptr_eq(&cache.info(child).unwrap(), info.sub_model(0).unwrap()));
@@ -245,6 +247,7 @@ fn the_nodes_hold_their_records_and_the_walks_find_root_and_path() {
 #[test]
 fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     let cache = ModelCache::new();
+    let models = cache.model_reader();
     let root = cache.store(b"root", &hierarchy(), &[]).expect("stored");
     let child = cache.sub_model(root, 0).unwrap();
     let collisions = [cache.collision_id(root), cache.collision_id(child)];
@@ -259,6 +262,7 @@ fn the_last_outside_dereference_uncaches_and_releases_the_root() {
     cache.dereference(root);
     assert!(!cache.is_live(root) && !cache.is_live(child));
     assert!(cache.info(root).is_none());
+    assert!(models.info(root).is_none());
     ee_sim::world::game_hooks::with_world(|w| {
         for id in collisions {
             assert!(!w.collision().contains(id));

@@ -163,7 +163,6 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     /// cbindgen:ignore
     mod sys {
 
-        pub(crate) use crate::rts::world::ffi::ee_rts_world_flush_queued_placements;
         pub(crate) use ee_sim::scenario::entry::game::ee_scenario_en_text;
         pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
     }
@@ -235,7 +234,7 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_FLUSH_PLACEMENTS => {
             let _world = WorldWriteIfUnlocked::acquire();
-            sys::ee_rts_world_flush_queued_placements(records::g_world() as _);
+            ee_sim::units::placement::flush();
         }
         EE_SCREENS_SELTX_REMOVE_KILLED => {
             let _world = WorldWriteIfUnlocked::acquire();

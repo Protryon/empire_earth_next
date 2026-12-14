@@ -714,6 +714,7 @@ pub mod game {
     pub struct Preview<C> {
         scratch: Scratch,
         queries: C,
+        locks: Vec<ee_base::ts::safe::SectionGuard>,
     }
 
     impl Default for Preview<NoCursor> {
@@ -724,7 +725,7 @@ pub mod game {
 
     impl<C: PlacementQueries> Preview<C> {
         pub fn new(queries: C) -> Self {
-            Self { scratch: Scratch::default(), queries }
+            Self { scratch: Scratch::default(), queries, locks: Vec::new() }
         }
     }
 
@@ -741,6 +742,13 @@ pub mod game {
         }
 
         fn ghost(&mut self, op: i32, ghost: u64, a: u64, b: i64, c: i64) -> i64 {
+            use crate::units::ghost_more::{EE_UNITS_GHOST_M_WRITE_PLAYER_ID, EE_UNITS_GHOST_M_WRITE_ULONG};
+            // Both writes use the same per-call file set by Save. The owner
+            // lookup releases its world borrow before writing the player ID.
+            let a = match op {
+                EE_UNITS_GHOST_M_WRITE_ULONG | EE_UNITS_GHOST_M_WRITE_PLAYER_ID => self.scratch.file,
+                _ => a,
+            };
             if let Some(v) = self.scratch.apply(op, ghost, a, b, c) {
                 return v;
             }
@@ -756,6 +764,14 @@ pub mod game {
                 return v;
             }
             match op {
+                EE_UNITS_GHOST_LOCK_ENTER => {
+                    self.locks.push(crate::world::game_hooks::shared().ghost_units.lock());
+                    0
+                }
+                EE_UNITS_GHOST_LOCK_LEAVE => {
+                    drop(self.locks.pop().expect("paired placement lock"));
+                    0
+                }
                 EE_UNITS_GHOST_VIEW_CONTAINS => i64::from(self.queries.in_view()),
                 EE_UNITS_GHOST_POINT_UNIT_OR_TILE => {
                     let (found, point) = self.queries.ground();

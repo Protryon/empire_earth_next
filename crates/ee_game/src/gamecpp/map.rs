@@ -700,7 +700,7 @@ impl MapHost for MapIoHost {
         ts::player_sight_at(self.player as u64, [x, y], shared, add);
     }
     fn count_cell(&mut self, x: i32, y: i32, on: bool) {
-        super::minimap::count_cell(x, y, on);
+        ee_sim::app::minimap::live::count_cell(x, y, on);
     }
 }
 

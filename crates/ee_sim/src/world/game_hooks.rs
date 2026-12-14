@@ -13,8 +13,17 @@ use std::sync::{Arc, OnceLock};
 /// records while the unit arena is already borrowed.
 #[derive(Default, Debug)]
 pub struct SharedWorld {
+    pub ui: super::ui_posts::UiRegistration,
+    pub log: Arc<super::game_log::GameLog>,
+    pub graphics: crate::geom::graphic_store::GraphicLibrary,
+    pub models: crate::geom::model_library::ModelReader,
     pub areas: Arc<AreaRecords>,
+    pub environment: Arc<super::environment::Environment>,
     pub camera: super::camera_targets::CameraTargets,
+    pub minimap: crate::app::minimap_state::MiniMap,
+    /// Recursive section shared by simulation placement, the editor and rendering.
+    /// Never wait on it while borrowing the arena.
+    pub ghost_units: std::sync::LazyLock<Arc<ee_base::ts::safe::OwnedSection>>,
 }
 
 /// Reading shared records or a recorder does not borrow the unit arena.
@@ -111,6 +120,12 @@ pub fn shared() -> Arc<SharedWorld> {
     {
         panic!("game world unavailable, use WorldAccess::shared for standalone simulations")
     }
+}
+
+pub fn environment() -> Option<Arc<super::environment::Environment>> {
+    #[cfg(not(any(test, feature = "test-world")))]
+    hooks()?;
+    Some(Arc::clone(&shared().environment))
 }
 
 pub fn area_records() -> Arc<AreaRecords> {

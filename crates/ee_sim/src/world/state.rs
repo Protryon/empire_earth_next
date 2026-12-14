@@ -34,6 +34,8 @@ use std::collections::HashMap;
 pub struct World {
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
+    /// Shared across all upgrades and game resets, like the database they protect.
+    pub(crate) upgrade_locks: std::sync::Arc<crate::units::upgrade_media::UpgradeLocks>,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
     /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
@@ -198,8 +200,10 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
+        let ai_session = std::sync::Arc::new(crate::ai::Session::default());
         Self {
             unit_classes: UnitClassTable::default(),
+            upgrade_locks: Default::default(),
             sound_turns: Default::default(),
             upgrades: HashMap::new(),
             players: std::array::from_fn(|_| None),
@@ -218,9 +222,12 @@ impl Default for World {
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
-            shared: Default::default(),
+            shared: std::sync::Arc::new(super::game_hooks::SharedWorld {
+                log: ai_session.game_log.clone(),
+                ..Default::default()
+            }),
             recording: Default::default(),
-            ai_session: Default::default(),
+            ai_session,
             towns: TownTable::default(),
             scenario: ScenarioStore::new(),
             tick_count: 0,

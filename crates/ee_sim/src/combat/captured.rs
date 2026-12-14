@@ -472,17 +472,17 @@ pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatCo
 #[allow(clippy::unnecessary_cast)] // (c_long: 32 bits on Windows, 64 on LP64)
 pub fn ee_combat_attack_factor_of(kind: i32, class: u64, player: u32, target: u32) -> f32 {
     let mut input = EeCombatAttackFactorIn::default();
-    let Some((is_flare, factor)) = crate::combat::world_views::read_world(|w| {
+    let Some((is_flare, factor, p, q)) = crate::combat::world_views::read_world(|w| {
         let c = w.unit_classes().by_handle(class)?;
         let factor = crate::combat::damage_table::damage_factor_in(w, c.fields.mFamily as i32, kind);
-        Some((c.fields.mIsFlare, factor))
+        let view = crate::world::WorldView::from_world(w);
+        let handle = |index: u32| view.as_ref().and_then(|v| v.player(index as usize)).map_or(0, |p| p.handle());
+        Some((c.fields.mIsFlare, factor, handle(player), handle(target)))
     }) else {
         return 0.0;
     };
     input.attackable = i32::from(!is_flare);
     if input.attackable != 0 {
-        let p = crate::tech::tree_objects::world_player(player as i64) as u64;
-        let q = crate::tech::tree_objects::world_player(target as i64) as u64;
         input.players_present = i32::from(p != 0 && q != 0);
         if input.players_present != 0 {
             use crate::units::player_kind::{kind_of, EeUnitsPlayerKindTag};

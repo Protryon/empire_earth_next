@@ -94,6 +94,12 @@ pub fn world(
     unit: &dyn Fn(i64) -> u64,
     manager: &dyn Fn() -> *mut c_void,
 ) -> Option<i64> {
+    if op == EE_SCENARIO_WX_POST_424 {
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.icon_bar_once();
+        }
+        return Some(0);
+    }
     let (ctx_host, mut ctx_run) = match ctx {
         crate::scenario::host::ScenarioHostTarget::Host(h) => (&mut **h, None),
         crate::scenario::host::ScenarioHostTarget::Run(r) => (&mut r.ctx, Some(&mut r.state)),
@@ -583,9 +589,10 @@ pub fn world(
                 EE_SCENARIO_WX_CAL_HAS => !ctx_run.as_deref_mut().expect("effect run").mCalamity.is_null() as i64,
                 EE_SCENARIO_WX_CAL_KIND | EE_SCENARIO_WY_CAL_TARGET_KIND => {
                     let class = ctx_run.as_deref_mut().expect("effect run").mCalamity as u64;
-                    let kind =
-                        (crate::host::game().calamity_class)(crate::tech::calamity_class::ClassKey::Handle(class))
-                            .map_or(0, |f| f.kind);
+                    let kind = crate::tech::calamity_record::class_snapshot(
+                        crate::tech::calamity_class::ClassKey::Handle(class),
+                    )
+                    .map_or(0, |f| f.kind);
                     crate::tech::calamity_class::ee_calamity_class_target_kind(kind) as i32 as i64
                 }
                 // `unit->GetPlayer()->KillUnit(unit, false)` (ee_game's RTSPlayer, through the game hooks)

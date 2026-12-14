@@ -71,9 +71,14 @@ fn next_live(w: &mut crate::World, destroyed: Option<GhostId>) -> Option<GhostId
     None
 }
 
-/// Clear placement ghosts in reverse order. Caller holds mGhostUnitsLock.
+/// Clear placement ghosts in reverse order. The count check precedes the
+/// recursive lock, and each removal releases its world borrow before callbacks.
 /// A hostless fixture only drops the list, without invoking game media operations.
-pub fn clear_locked() {
+pub fn clear() {
+    if count() == 0 {
+        return;
+    }
+    let _guard = crate::world::game_hooks::shared().ghost_units.lock();
     let mut destroyed = None;
     while let Some(ghost) = with_world_mut(|w| next_live(w, destroyed.take())) {
         #[cfg(not(test))]
@@ -89,6 +94,19 @@ pub fn clear_locked() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ghost_sections_belong_to_individual_worlds_and_allow_reentrant_clears() {
+        use crate::world::game_hooks::{shared, WorldAccess};
+        let first = shared();
+        let other = WorldAccess::new(crate::World::new());
+        let _guard = first.ghost_units.lock();
+        assert!(std::sync::Arc::ptr_eq(&first.ghost_units, &shared().ghost_units));
+        assert!(!std::sync::Arc::ptr_eq(&first.ghost_units, &other.shared().ghost_units));
+        push(GhostId::from_parts(1, 1));
+        clear();
+        assert_eq!(count(), 0);
+    }
 
     #[test]
     fn destruction_skips_stale_ids_and_visits_a_reentrant_placement_first() {
@@ -125,7 +143,7 @@ mod tests {
         assert_eq!(pop_in(&mut w), Some(a));
         set_changed(true);
         assert_eq!(status(), (2, true));
-        clear_locked();
+        clear();
         assert_eq!(status(), (0, true));
         set_changed(false);
         assert_eq!(count(), 0);

@@ -10,6 +10,7 @@
 //! **Locks.** The table's lock is a leaf: nothing is called while it is held (the world's collision store, the
 //! renderer). Loads are serialized by their own lock, held across the load as the original's critical section was.
 
+use ee_sim::geom::model_library::{ModelLibrary, ModelReader};
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -320,29 +321,25 @@ impl Released {
 #[derive(Default)]
 struct Table {
     slots: Vec<Slot>,
-    free: Vec<u32>,
+    models: ModelLibrary,
     /// `mModels`: the cached roots by name, in byte order (the original's `std::map<UString, GEModel*>`).
     by_name: BTreeMap<Vec<u8>, ModelHandle>,
 }
 
 impl Table {
     const fn new() -> Table {
-        Table { slots: Vec::new(), free: Vec::new(), by_name: BTreeMap::new() }
+        Table { slots: Vec::new(), models: ModelLibrary::new(), by_name: BTreeMap::new() }
     }
 
     fn insert(&mut self, node: Node) -> ModelHandle {
-        match self.free.pop() {
-            Some(index) => {
-                let slot = &mut self.slots[index as usize];
-                slot.generation = slot.generation.checked_add(1).unwrap_or(NonZeroU32::MIN);
-                slot.node = Some(node);
-                ModelHandle::new(index, slot.generation)
-            }
-            None => {
-                self.slots.push(Slot { generation: NonZeroU32::MIN, node: Some(node) });
-                ModelHandle::new((self.slots.len() - 1) as u32, NonZeroU32::MIN)
-            }
+        let handle = self.models.insert(Arc::clone(&node.info));
+        let slot = Slot { generation: handle.generation(), node: Some(node) };
+        if handle.index() as usize == self.slots.len() {
+            self.slots.push(slot);
+        } else {
+            self.slots[handle.index() as usize] = slot;
         }
+        handle
     }
 
     fn get(&self, h: ModelHandle) -> Option<&Node> {
@@ -377,7 +374,7 @@ impl Table {
         }
         let slot = &mut self.slots[h.index() as usize];
         let node = slot.node.take().expect("a live node");
-        self.free.push(h.index());
+        self.models.remove(h);
         if !node.collision.is_null() {
             released.collisions.push(node.collision);
         }
@@ -547,6 +544,11 @@ impl ModelCache {
     /// The node's record (its facts as loaded); None for a stale handle.
     pub fn info(&self, h: ModelHandle) -> Option<Arc<ModelInfo>> {
         self.table.lock().get(h).map(|n| Arc::clone(&n.info))
+    }
+
+    /// Shared read access to the exact immutable nodes used by this cache.
+    pub fn model_reader(&self) -> ModelReader {
+        self.table.lock().models.reader()
     }
 
     /// The node's meshes; None for a stale handle.

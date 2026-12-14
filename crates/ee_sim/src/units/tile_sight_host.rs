@@ -21,8 +21,8 @@ pub const EE_UNITS_TILE_SIGHT_HIDDEN: i32 = 14041;
 pub const EE_UNITS_TILE_SIGHT_FIRST: i32 = 14042;
 // (the minimap's and the terrain mesh's counts are the sight host's EE_UNITS_SIGHT_SHOW* statements)
 
-pub(super) struct Game<'t> {
-    pub(super) world: Option<WorldView<'t>>,
+pub(crate) struct Game<'t> {
+    pub(crate) world: Option<WorldView<'t>>,
     pub(super) token: &'t WorldRead,
 }
 
@@ -92,7 +92,7 @@ impl SightWorld for Game<'_> {
     }
 }
 
-pub(super) fn with_game(f: impl FnOnce(&mut Game<'_>)) {
+pub(crate) fn with_game(f: impl FnOnce(&mut Game<'_>)) {
     crate::units::rec::with_read(|token| {
         let world = WorldView::global(token);
         f(&mut Game { world, token });

@@ -249,11 +249,15 @@ impl GroupHost for GameGroups {
         ee_base::time::ee_time_get() as i32
     }
     fn post_selection(&mut self) {
-        (crate::host::game().ee_screens_ui_post_icon_bar_once)();
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.icon_bar_once();
+        }
     }
     fn post_saved_group(&mut self, index: i32) {
         // (the C++ tests `gUserInterface != NULL` first)
-        (crate::host::game().ui_post_saved_group)(i64::from(index));
+        if let Some(ui) = crate::world::game_hooks::shared().ui.current() {
+            ui.saved_group(i64::from(index));
+        }
     }
     fn current_selection(&mut self) -> Option<(u64, u64)> {
         read(|t| {

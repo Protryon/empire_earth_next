@@ -619,9 +619,8 @@ fn dump_calamities(o: &mut Out) {
     if manager == 0 {
         return;
     }
-    let list = gc::calamity_objects::mgr(manager).mCalamities.clone();
+    let list = gc::calamity_objects::mgr(manager).active_handles();
     for (i, k) in list.into_iter().enumerate() {
-        let k = k as usize;
         if k == 0 {
             continue;
         }
