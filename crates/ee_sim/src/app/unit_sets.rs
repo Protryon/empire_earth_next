@@ -385,9 +385,9 @@ mod tests {
         let s = set_handle(0);
         assert_eq!(s, 1, "an id, not an address");
         assert!(contains_handle(s, 12) && !contains_handle(s, 13) && !contains_handle(0, 12));
-        let snapshot: Vec<_> = members(s).collect();
+        let snapshot: Vec<_> = unit_types(0).collect();
         assert_eq!(snapshot, [12, 14]);
-        assert_eq!(members(0).next(), None);
+        assert_eq!(unit_types(1).next(), None);
         let mut w = crate::World::new();
         load_db_record_in(&mut w, &record(1, &[], &[12, 14], 0, 0));
         load_db_record_in(&mut w, &record(0, &[], &[], 0, 0));
