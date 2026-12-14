@@ -232,9 +232,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         | EE_UNITS_UC_PLAYER_IS_CURRENT
         | EE_UNITS_UC_PRODUCER_IS_CURRENT
         | EE_UNITS_UC_TILE_NODE
-        | EE_UNITS_UC_PRODUCER_TYPE
-        | EE_UNITS_UC_TRANSPORT_CAPACITY
-        | EE_UNITS_UC_PARATROOPER_BOMBER
         | EE_UNITS_UC_R_CATEGORY_OF
         | EE_UNITS_UC_UNIT_CATEGORY
         | EE_UNITS_UC_R_LAUNCHER_CATEGORY
@@ -265,8 +262,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                 | EE_UNITS_UC_IS_CURRENT_PLAYER
                 | EE_UNITS_UC_PLAYER_IS_CURRENT
                 | EE_UNITS_UC_PRODUCER_IS_CURRENT
-                | EE_UNITS_UC_PRODUCER_TYPE
-                | EE_UNITS_UC_TRANSPORT_CAPACITY
                 | EE_UNITS_UC_R_LAUNCHER_CATEGORY
                 | EE_UNITS_UC_CONTAINER
                 | EE_UNITS_UC_UNIT_TILE
@@ -307,9 +302,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
                         i64::from(player().map_or(0, |p| p.handle()) == current?)
                     }
                     EE_UNITS_UC_HEAL_EFFECT => class()?.links.mHealEffect.raw() as i64,
-                    EE_UNITS_UC_PRODUCER_TYPE => long(class()?.fields.mUnitType as i32),
-                    EE_UNITS_UC_TRANSPORT_CAPACITY => long(class()?.fields.mTransportCapacity),
-                    EE_UNITS_UC_PARATROOPER_BOMBER => i64::from(class()?.fields.mIsParatrooperBomber),
                     EE_UNITS_UC_R_CATEGORY_OF | EE_UNITS_UC_UNIT_CATEGORY => ulong(class()?.fields.mCategory),
                     EE_UNITS_UC_R_LAUNCHER_CATEGORY => ulong(w.class(u.complex.mLauncherClass?)?.fields.mCategory),
                     EE_UNITS_UC_R_TILE_HEIGHT_OF | EE_UNITS_UC_TILE_HEIGHT => {
@@ -337,7 +329,6 @@ fn base(x: &Ctx<'_>, op: i32, b: i64, _c: i64, f: &mut [f32; 4]) -> Option<i64> 
         }
         EE_UNITS_UC_HEAL_HANDLE => i64::from(u()?.heal_effect()),
         // ProduceUnit's (a a class or a unit)
-        EE_UNITS_UC_CARGO_ROOM => long(u()?.complex_fields().mCargoRoom),
         // round 9's bodies'
         EE_UNITS_UC_R_LINE_OF_SIGHT => {
             let u = u()?;

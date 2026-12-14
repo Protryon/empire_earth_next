@@ -692,7 +692,7 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
         }
         tile = s.h.tile_coords(s.unit);
         size = i64::from(s.h.class_profile(s.class).tile_size);
-        human = s.s(EE_UNITS_UC_IS_HUMAN) != 0;
+        human = s.h.human_owner(unit);
     }
     let p = FindPlacement {
         point: position(&t),
@@ -820,7 +820,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         let mut s = S { h: &mut *h, class, unit };
         let list = s.s(EE_UNITS_UC_TAG_LIST) as u64;
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-        let unit_type = s.s(EE_UNITS_UC_PRODUCER_TYPE);
+        let unit_type = s.h.producer_type(unit);
         input.kind = LAUNCH_KIND_SHOT;
         input.special = s.s(EE_UNITS_UC_SPECIAL_ATTACK) as i32;
         input.has_special = i32::from(s.h.class_profile(s.class).special_attack);
@@ -872,7 +872,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         created = s.abc(EE_UNITS_UC_CREATE_UNIT_BY, projectile, tile_pair(x, y), id) as u64;
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
     }
-    if s.a(EE_UNITS_UC_PARATROOPER_BOMBER, unit) != 0 {
+    if s.h.paratrooper_bomber(unit) {
         let complex = s.h.complex_handle(created);
         s.a(EE_UNITS_UC_MOVE_PASSENGERS, complex);
     }
@@ -930,7 +930,7 @@ pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if s.s(EE_UNITS_UC_DEATH_CLASS) != 0 && s.s(EE_UNITS_UC_UNIT_TILE) != 0 {
         s.s(EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT);
     }
-    if s.s(EE_UNITS_UC_PRODUCER_TYPE) != UNIT_TYPE_CP_ICBM {
+    if s.h.producer_type(unit) != UNIT_TYPE_CP_ICBM {
         if s.s(EE_UNITS_UC_DEATH_EFFECT) != 0 {
             s.s(EE_UNITS_UC_DEATH_EFFECT_ON);
         }

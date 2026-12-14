@@ -177,7 +177,7 @@ pub fn fortress_has_room<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
     let cargo_class = s.a(EE_UNITS_UC_CLASS_OF, cargo) as u64;
     let total = s.h.total_population(unit);
     let cost = s.h.class_profile(cargo_class).weight;
-    total.wrapping_add(cost) <= s.s(EE_UNITS_UC_POPULATION_LIMIT) as i32
+    total.wrapping_add(cost) <= s.h.population_limit(unit)
 }
 
 /// `FortressUnitCreated(unit)`: a new fortress set up as built, with a 1 s regeneration timer.
@@ -191,7 +191,7 @@ pub fn fortress_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `FortressUnloadAt(transport, x, y)`: a teleporter needs its unload cost in faith and spends it in proportion to
 /// the cargo unloaded (else warns its owner); other fortresses unload as transports.
 pub fn fortress_unload_at<H: UcxRust + ?Sized>(h: &mut H, class: u64, transport: u64, x: i64, y: i64) {
-    let mut s = S { h: &mut *h, class, unit: transport };
+    let s = S { h: &mut *h, class, unit: transport };
     let fortress = s.h.fortress(transport);
     if fortress.unit_type != UNIT_TYPE_TELEPORTER {
         unload_at(h, class, transport, x, y);
@@ -202,12 +202,12 @@ pub fn fortress_unload_at<H: UcxRust + ?Sized>(h: &mut H, class: u64, transport:
         s.h.unload_event(transport, [x as i32, y as i32]);
         return;
     }
-    let before = (fortress.capacity as u32).wrapping_sub(s.s(EE_UNITS_UC_CARGO_ROOM) as u32);
+    let before = (fortress.capacity as u32).wrapping_sub(s.h.cargo_room(transport) as u32);
     unload_at(&mut *h, class, transport, x, y);
-    let mut s = S { h, class, unit: transport };
+    let s = S { h, class, unit: transport };
     let fortress = s.h.fortress(transport);
     let capacity = fortress.capacity;
-    let after = (capacity as u32).wrapping_sub(s.s(EE_UNITS_UC_CARGO_ROOM) as u32);
+    let after = (capacity as u32).wrapping_sub(s.h.cargo_room(transport) as u32);
     if before != after {
         let fraction = before.wrapping_sub(after) as f32 / capacity as f32;
         let power = fortress.power;

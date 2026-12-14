@@ -18,6 +18,9 @@ pub struct Mock {
     pub physical_reads: Vec<u64>,
     pub position: [f32; 3],
     pub position_reads: Vec<(usize, u64)>,
+    pub human: bool,
+    pub limit: i32,
+    pub cargo_rooms: Vec<i32>,
     pub transport: crate::units::ucx_transports::tests::Transport,
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
@@ -306,6 +309,21 @@ impl UcHost for Mock {
     }
     fn unit_action_changed(&mut self, unit: u64) {
         self.changed_actions.push(unit)
+    }
+    fn human_owner(&mut self, _: u64) -> bool {
+        self.human
+    }
+    fn producer_type(&mut self, _: u64) -> i64 {
+        self.creation.unit_type
+    }
+    fn paratrooper_bomber(&mut self, _: u64) -> bool {
+        false
+    }
+    fn population_limit(&mut self, _: u64) -> i32 {
+        self.limit
+    }
+    fn cargo_room(&mut self, _: u64) -> i32 {
+        self.cargo_rooms.remove(0)
     }
     fn goal_suits(&mut self, _: u64, _: u64) -> bool {
         self.copied_goal != 0
