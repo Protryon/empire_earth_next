@@ -1,8 +1,5 @@
-//! The unit hosts' statements whose callee has a Rust body now (the units' lane, round 21): `ee_units_cu_host`'s,
-//! `ee_units_eu_host`'s, the sight host's, the doppelganger hosts' and the ghost host's cases (EEComplexUnit.cpp)
-//! that only called a Rust export (the area-effect lists, the world's activation queue, the physics' draws, the
-//! world table, the civilization powers, the effects, the combat world bodies) are answered here before the C++
-//! host is asked; their cases left the hosts' switches. Each answer is the original statement on the same objects.
+//! Calls from the unit, sight, doppelganger and ghost hosts into the simulation.
+//! These operations cover area effects, activation, physics, world tables, civilization powers and combat.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
@@ -1323,7 +1320,7 @@ pub(in crate::units) fn cu(
     })
 }
 
-/// The answer of `ee_units_eu_host`'s statement `op` (None: the C++ host answers it).
+/// Answer a unit operation when its implementation lives in this module.
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEUnit`, `a` the statement's object.
@@ -1604,8 +1601,7 @@ pub(crate) fn sight(op: i32, a: u64, b: u64, c: i64, d: i64, f: &mut [f32; 3]) -
     })
 }
 
-/// The answer of the doppelganger hosts' statement `op` (`ee_units_dop_host`'s with `dop`, else
-/// `ee_units_dm_host`'s; None: the C++ host answers it).
+/// Answer a doppelganger operation when its implementation lives in this module.
 pub(crate) fn dop(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
     let cls_fields = |u: u64| crate::units::rec::with_unit_class(u, |_, c| c.fields).unwrap_or_default();
     Some(match op {

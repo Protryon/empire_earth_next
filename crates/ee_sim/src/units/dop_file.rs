@@ -1,9 +1,7 @@
 //! `EEComplexDoppelganger`'s bodies (the units' lane, round 7; were EEComplexDoppelganger.cpp): `Load`, `Save`, the
-//! two `Initialize`s, and the loaded contacts' restore (`RestoreLoadedContacts`, the first tick's fix-up). Every C++
-//! statement of the originals is one operation of [`DopHost::dop`] (the game's: `ee_units_dop_host`, after
-//! dop_repair.rs's and dop_load.rs's), asked in the original's order; the version branches and the early returns
-//! are here. `dop` is the `EEComplexDoppelganger*` (the contacts' restore: none), `a` the file or an object, `b`,
-//! `c` values.
+//! two `Initialize`s, and the loaded contacts' restore (`RestoreLoadedContacts`, the first tick's fix-up).
+//! [`DopHost::dop`] runs the individual statements in order. The version checks and early returns live here.
+//! `dop` is the doppelganger handle (none during contact restore), `a` the file or an object, and `b`, `c` values.
 
 use crate::units::dop_repair::DopHost;
 use crate::units::obj_fields::EeUnitsComplexDopFields;

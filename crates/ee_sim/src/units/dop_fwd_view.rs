@@ -1,7 +1,4 @@
-//! EEComplexDoppelganger.cpp's hosts' statements that were one call of a goal or class member whose inline body is
-//! one call of a Rust entry point (the units' lane, round 17, fork B): the repair host's (`ee_units_dop_host`) and
-//! the save operation's (`EEUnitSaveOperation`) answered here with the entry point the member called, before the
-//! C++ host is asked; their cases left the switches.
+//! Direct goal and class member calls during pointer repair and save operations.
 
 #![cfg(not(test))]
 

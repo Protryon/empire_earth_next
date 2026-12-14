@@ -1,8 +1,7 @@
 //! `EEUnit`'s bodies over its C++ statements (the units' lane, round 7; were EEUnit.cpp): `MoveTo`, `Kill`,
-//! `CanGather`, `FindAreaTile`, `GetNearestFootprintTile`, `SetHitPoints`, `DepleteResource`. Every C++ statement of
-//! the originals is one operation of [`EuHost::eu`] (the game's: `ee_units_eu_host`, EEUnit.cpp, after eu_hit.rs's
-//! statements), asked in the original's order. `unit` is the `EEUnit*`, `a` an object (0: the unit itself where
-//! noted), `b`, `c` values.
+//! `CanGather`, `FindAreaTile`, `GetNearestFootprintTile`, `SetHitPoints`, `DepleteResource`.
+//! [`EuHost::eu`] runs the original statements in order. `unit` is the unit handle,
+//! `a` an object (0 denotes the unit itself where noted), and `b`, `c` are values.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]

@@ -1,7 +1,6 @@
 //! More of the complex doppelganger's and the complex unit's load bodies over their C++ statements (the units' lane,
 //! round 8; were EEComplexDoppelganger.cpp): `EEComplexDoppelganger::Reset`, `Clear` and `RepairPointers`,
-//! `EEComplexUnit::FinishLoad`. Every C++ statement is one `EE_UNITS_DOPX_*` case of `ee_units_dop_host` (from
-//! 450), asked in the original's order.
+//! `EEComplexUnit::FinishLoad`. The `EE_UNITS_DOPX_*` operations run in the original order.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]

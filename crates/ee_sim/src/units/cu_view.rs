@@ -848,8 +848,7 @@ fn player_handles(w: &crate::World, index: usize) -> (u64, u64) {
         .map_or((0, 0), |p| (p.as_handle(), p.objects.mComputerPlayer.raw() as u64))
 }
 
-/// The answer of `ee_units_eu_host`'s statement `op` (EEUnit.cpp; the statements of eu_hit.rs and eu_body.rs) when
-/// it is a plain record read or store (None: the game's host answers it).
+/// Direct record reads and writes for the unit damage and movement operations.
 pub(crate) fn eu_view(
     hit: &mut crate::combat::EeCombatHitPointsOut,
     op: i32,
@@ -1896,9 +1895,7 @@ fn saved_id<T>(p: *mut T) -> i64 {
     i64::from(p as usize as u32)
 }
 
-/// The answer of `ee_units_dop_host`'s statement `op` (dop_repair.rs's, dop_load.rs's, dop_file.rs's and
-/// dop_more.rs's statements on the complex unit or doppelganger `unit`) when it is a plain record read or store or one
-/// Rust call (None: the game's host answers it).
+/// Direct operations on the complex unit or doppelganger during repair, loading and saving.
 #[allow(clippy::unnecessary_cast)] // c_long/c_ulong are 32-bit on Windows, 64-bit on LP64
 pub(crate) fn dop_view(
     repair: &mut crate::units::dop_repair::RepairBuffers,
