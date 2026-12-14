@@ -59,8 +59,8 @@ fn created<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
 /// The flight's start: the flight animation, advancing
 fn advance<H: ShotHost + ?Sized>(s: &mut S<'_, H>) {
     s.b(EE_UNITS_UC_SET_ANIMATION, ANIMATION_FLIGHT);
-    s.b(EE_UNITS_UC_START_ACTION_SELF, ACTION_ADVANCE);
-    s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
+    s.h.start_unit_action(s.unit, ACTION_ADVANCE);
+    s.h.class_action_changed(s.class, s.unit);
 }
 
 /// `ProjectileUnitCreated(unit)`: its start point recorded, full speed, advancing.
@@ -187,7 +187,7 @@ pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
 pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_CARGO_COUNT) <= 0 {
+    if s.h.passenger_count(unit) == 0 {
         return;
     }
     let (target, location) = s.h.find_drop(unit);
@@ -195,8 +195,8 @@ pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u
     s.h.unload(unit, cargo);
     s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo });
     s.ab(EE_UNITS_UC_SET_ANIMATION_OF, cargo, ANIMATION_FLIGHT);
-    s.ab(EE_UNITS_UC_START_ACTION, cargo, ACTION_ADVANCE);
-    s.a(EE_UNITS_UC_ACTION_CHANGED, cargo);
+    s.h.start_unit_action(cargo, ACTION_ADVANCE);
+    s.h.unit_action_changed(cargo);
 }
 
 /// `EEIsOnTargetTiles(unit, target)`: whether the unit stands on one of the target's tiles (every part of a

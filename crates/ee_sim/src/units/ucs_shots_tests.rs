@@ -1,3 +1,4 @@
+const ACTION_IDLE: i64 = crate::unit_ids::EEUnitActionID::kActionIdle as i64;
 use super::fixture::Event;
 use super::*;
 use crate::units::uc_mock::Mock;
@@ -8,8 +9,10 @@ fn a_projectile_starts_at_full_speed_advancing() {
     projectile_created(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::Contact(Ge3DPoint { x: 1., y: 2., z: 3. })));
     let tail = &h.ops()[h.edit_at(UnitEdit::FullSpeed)..];
-    assert_eq!(tail, [EE_UNITS_UC_SET_ANIMATION, EE_UNITS_UC_START_ACTION_SELF, EE_UNITS_UC_CLASS_ACTION_CHANGED,]);
-    assert!(h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED) > h.edit_at(UnitEdit::HealDelayFrom(1)));
+    assert_eq!(tail, [EE_UNITS_UC_SET_ANIMATION]);
+    assert_eq!(h.start_actions, [(2, ACTION_IDLE), (2, ACTION_ADVANCE)]);
+    assert_eq!(h.class_actions.last(), Some(&(1, 2, h.log.len(), h.edits.len())));
+    assert_eq!(h.action_at, h.log.len());
 }
 
 #[test]
@@ -18,7 +21,7 @@ fn an_icbm_waits_stopped() {
     h.shots.unit_type = UNIT_TYPE_CP_ICBM;
     missile_created(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::Velocity(0.)));
-    assert!(!h.has(EE_UNITS_UC_START_ACTION_SELF));
+    assert_eq!(h.start_actions, [(2, ACTION_IDLE)]);
 }
 
 #[test]
@@ -78,12 +81,13 @@ fn an_sas_bomb_blinks_its_target() {
 
 #[test]
 fn a_carrier_drops_its_first_bomb() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 2);
+    let mut h = Mock::default().with_passengers(2);
     h.shots.drop_target = 30;
     h.shots.cargo = 40;
     launch_stored(&mut h, 1, 2);
     assert_eq!(h.shots.events, [Event::Unload(40), Event::Launch(30, 40)]);
-    assert_eq!(h.args(EE_UNITS_UC_START_ACTION), [(40, ACTION_ADVANCE, 0)]);
+    assert_eq!(h.start_actions, [(40, ACTION_ADVANCE)]);
+    assert_eq!(h.changed_actions, [40]);
 }
 
 #[test]

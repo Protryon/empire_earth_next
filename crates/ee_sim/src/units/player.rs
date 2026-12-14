@@ -82,24 +82,17 @@ pub fn reset_fields(r: &mut EeUnitsPlayerFields, starting_citizens: i32, mining_
     r.mHackUnitClass = EE_UNITS_PLAYER_NO_UNIT_CLASS;
 }
 
-/// One host call's values: the arguments in `i`/`f`, the answers back in them.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeUnitsPlayerIo {
-    pub i: [i64; 8],
-    pub f: [f32; 2],
+/// String table entries for rejected production and improvement requests.
+#[repr(u16)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rejection {
+    MaximumBuilt = 23001,
+    HeroLimit = 23000,
+    Population = 10059,
+    Construction = 10042,
+    Research = 10061,
+    Improvements = 10060,
 }
-
-// ---- the host's operations
-/// the reason text `i[1]` (1 the maximum built, 2 the hero limit, 3 the population limit, 4 the construction's
-/// resources, 5 the research's, 6 the improvements' maximum) into the `UWideString*` `i[0]`
-pub const EE_UNITS_PLAYER_REASON: i32 = 16;
-
-const REASON_MAXIMUM_BUILT: i64 = 1;
-const REASON_HERO_LIMIT: i64 = 2;
-const REASON_POPULATION: i64 = 3;
-const REASON_CONSTRUCTION: i64 = 4;
-const REASON_RESEARCH: i64 = 5;
-const REASON_IMPROVEMENTS: i64 = 6;
 
 /// Player decisions and effects. Tests can supply a focused model for each subsystem.
 pub trait PlayerHost {
@@ -363,18 +356,12 @@ pub trait PlayerHost {
         crate::world::view::world_options(false).mIsScenarioGame
     }
 
-    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64;
-
-    fn ask(&mut self, op: i32, args: &[i64]) -> i64 {
-        let mut io = EeUnitsPlayerIo::default();
-        io.i[..args.len()].copy_from_slice(args);
-        self.call(op, &mut io)
+    #[cfg(test)]
+    fn areas(&mut self) -> &mut dyn super::player_areas::Areas {
+        panic!("unexpected area operation")
     }
-    fn info(&mut self, op: i32, args: &[i64]) -> (i64, EeUnitsPlayerIo) {
-        let mut io = EeUnitsPlayerIo::default();
-        io.i[..args.len()].copy_from_slice(args);
-        (self.call(op, &mut io), io)
-    }
+    #[cfg(not(test))]
+    fn areas(&mut self) -> &mut dyn super::player_areas::Areas;
     fn next_unit(&mut self, previous: i64) -> i64 {
         super::player_units::UnitQuery::Next { player: self.live().player as u64, previous: previous as u64 }
             .read(|_, unit| unit as i64)
@@ -438,12 +425,6 @@ pub trait PlayerHost {
     fn next_unit_info(&mut self, previous: i64) -> Option<(i64, crate::units::player_units::EeUnitsPlayerUnit)> {
         let unit = self.next_unit(previous);
         (unit != 0).then(|| (unit, self.unit_info(unit as u64)))
-    }
-    /// Moves patrol goals referencing any group in `old` onto `town`'s patrol group and dereferences `old` (through
-    /// the host's own operations; the default was an empty body that dropped the move for any host not overriding it).
-    fn town_repatrol(&mut self, town: i64, old: &[i64]) {
-        let mut call = |op: i32, io: &mut EeUnitsPlayerIo| self.call(op, io);
-        crate::units::player_split_more::town_repatrol(town, old, &mut call);
     }
 }
 
@@ -552,11 +533,6 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         }
     }
 
-    fn reason(&mut self, reason: i64, kind: i64) {
-        if reason != 0 {
-            self.h.ask(EE_UNITS_PLAYER_REASON, &[reason, kind]);
-        }
-    }
     fn tech_of(&mut self, unit_type: i64) -> (Option<Class>, i32) {
         let class = self.h.class(unit_type);
         let tech = class.map_or(EE_UNITS_PLAYER_TECH_NONE, |c| c.tech);
@@ -648,11 +624,11 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `CanAffordTechnology`
-    pub fn can_afford_technology(&mut self, tech: i32, scale: f32, reason: i64) -> bool {
+    pub fn can_afford_technology(&mut self, tech: i32, scale: f32, reason: &mut Option<Rejection>) -> bool {
         let node = self.h.node(tech);
         let result = self.can_afford_scaled(node, 0, scale, 1);
         if !result {
-            self.reason(reason, REASON_CONSTRUCTION);
+            *reason = Some(Rejection::Construction);
         }
         result
     }
@@ -667,7 +643,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
         count: i32,
         check_cost: bool,
         wonder_mode: i32,
-        reason: i64,
+        reason: &mut Option<Rejection>,
     ) -> bool {
         let node = self.h.node(tech);
         if node == 0 || !self.h.available(node) {
@@ -692,7 +668,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                     if class.teleporter {
                         allowed = self.fields_ref(|f| f.mNumTeleporters) < 1;
                         if !allowed {
-                            self.reason(reason, REASON_MAXIMUM_BUILT);
+                            *reason = Some(Rejection::MaximumBuilt);
                         }
                     }
                     if allowed && class.hero && !self.h.is_scenario_game() && wonder_mode != 0 {
@@ -704,19 +680,19 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                             _ => {}
                         }
                         if !allowed {
-                            self.reason(reason, REASON_HERO_LIMIT);
+                            *reason = Some(Rejection::HeroLimit);
                         }
                     }
                 } else {
                     allowed = false;
-                    self.reason(reason, REASON_POPULATION);
+                    *reason = Some(Rejection::Population);
                 }
             }
         }
         if check_cost && allowed {
             allowed = self.h.can_afford(node as u64, unit_class, count);
             if !allowed {
-                self.reason(reason, if n.makes_unit { REASON_CONSTRUCTION } else { REASON_RESEARCH });
+                *reason = Some(if n.makes_unit { Rejection::Construction } else { Rejection::Research });
             }
         }
         if allowed {
@@ -930,7 +906,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
     }
 
     /// `CanBuy`: as `CanImprove` with the queue counted (unsigned), then the cost at the queued level affordable.
-    pub fn can_buy(&mut self, unit_type: u32, improvement: i32, reason: i64) -> bool {
+    pub fn can_buy(&mut self, unit_type: u32, improvement: i32, reason: &mut Option<Rejection>) -> bool {
         let (class, tech) = self.tech_of(unit_type as i64);
         if class.is_none() || tech == EE_UNITS_PLAYER_TECH_NONE {
             return false;
@@ -946,7 +922,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
             let level = self.level(unit_type, improvement);
             return self.can_afford_technology(tech, level as f32 * i.factor, reason);
         }
-        self.reason(reason, REASON_IMPROVEMENTS);
+        *reason = Some(Rejection::Improvements);
         false
     }
 
@@ -963,7 +939,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
 
     /// `QueueImprovement`: when it can be bought, paid (unless already) and queued at the back or the front.
     pub fn queue_improvement(&mut self, unit_type: u32, improvement: u32, front: bool, paid: bool) {
-        if self.h.class(unit_type as i64).is_none() || !self.can_buy(unit_type, improvement as i32, 0) {
+        if self.h.class(unit_type as i64).is_none() || !self.can_buy(unit_type, improvement as i32, &mut None) {
             return;
         }
         if !paid {
@@ -1198,33 +1174,9 @@ impl PlayerHost for EeUnitsPlayerRefs {
             .bookkeeping()
     }
 
-    fn call(&mut self, op: i32, io: &mut EeUnitsPlayerIo) -> i64 {
-        #[cfg_attr(test, allow(unused_variables))]
-        let player = self.player;
-        let direct = |op: i32, io: &mut EeUnitsPlayerIo| -> Option<i64> {
-            if let Some(v) = crate::units::player_views::answer(player as u64, op, io) {
-                return Some(v);
-            }
-            #[cfg(not(test))]
-            if let Some(v) = crate::units::player_native::player(op, player as u64, io) {
-                return Some(v);
-            }
-            None
-        };
-        if let Some(v) = direct(op, io) {
-            return v;
-        }
-        let mut call = |op: i32, io: &mut EeUnitsPlayerIo| {
-            direct(op, io).or_else(|| crate::units::player_lists::answer_player(player as u64, op, &io.i)).unwrap_or(0)
-        };
-        // the compound operations as the C++'s one-statement ones (player_split.rs, player_split_more.rs)
-        if let Some(v) = crate::units::player_split::split(op, io, &mut call) {
-            return v;
-        }
-        if let Some(v) = crate::units::player_split_more::split(op, io, &mut call) {
-            return v;
-        }
-        call(op, io)
+    #[cfg(not(test))]
+    fn areas(&mut self) -> &mut dyn super::player_areas::Areas {
+        self
     }
 }
 

@@ -156,26 +156,17 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
 /// The statement `op` when it is one of the scratch values'.
 pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, f: &mut [f32; 4]) -> Option<i64> {
     Some(match op {
-        EE_UNITS_UC_TAG_LIST | EE_UNITS_UC_RIPPLE_TAGS | EE_UNITS_UC_FIND_TURRET_PART => {
-            use crate::geom::graphic::Tags;
+        EE_UNITS_UC_RIPPLE_TAGS => {
             let model = crate::units::host_fwd::unit_model_state(x.unit);
-            let (animation, selection) = if op == EE_UNITS_UC_RIPPLE_TAGS {
-                (model.animation as u8 as usize, Tags::Kind(0x22))
-            } else if op == EE_UNITS_UC_FIND_TURRET_PART {
-                (model.animation, Tags::WeaponWithTurrets)
-            } else {
-                (model.animation, Tags::Weapon)
-            };
-            let part = crate::world::game_hooks::shared().graphics.part(model.handle, animation, selection);
-            let result = if op == EE_UNITS_UC_FIND_TURRET_PART {
-                part.turret_for(model.weapon_tag).map_or(-1, i64::from)
-            } else {
-                i64::from(part.tag_count.is_some())
-            };
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation as u8 as usize,
+                crate::geom::graphic::Tags::Kind(0x22),
+            );
             scratch.tags = part.points;
-            result
+            i64::from(part.tag_count.is_some())
         }
-        EE_UNITS_UC_TAG_COUNT | EE_UNITS_UC_TAGS_SIZE => {
+        EE_UNITS_UC_TAGS_SIZE => {
             if x.a == 0 {
                 0
             } else {
@@ -215,15 +206,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         }
         EE_UNITS_UC_TILE_OUT_X => scratch.tile[0] as i64,
         EE_UNITS_UC_TILE_OUT_Y => scratch.tile[1] as i64,
-        // `theOther->CanGather(b, b->GetTileX(), b->GetTileY(), false, true)` (its body is Rust: eu_body.rs)
-        EE_UNITS_UC_CAN_GATHER => {
-            let (tx, ty) = unit_view(x.t, b as u64)?.tile_xy();
-            // SAFETY: the member's call
-            i64::from(
-                { crate::units::eu_body::game::ee_units_eu_can_gather(ptr_mut(x.a), ptr_mut(b as u64), tx, ty, 0, 1) }
-                    != 0,
-            )
-        }
         EE_UNITS_UC_EFFECT_COVERS => {
             i64::from(crate::world::game_hooks::area_records().covers_from_owner(x.a as usize, b as u64))
         }
@@ -253,10 +235,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
             0
         }
         // `ee_units_group_contains(theUnit->GetPlayer()->mActiveGroup, theUnit)` (group_obj.rs)
-        EE_UNITS_UC_GROUP_CONTAINS | EE_UNITS_UC_PLAYER_GROUP_CONTAINS => {
-            let group = x.u()?.player()?.active_group_handle();
-            i64::from(crate::units::group_obj::contains(ptr_mut(group), x.unit))
-        }
         // `EECanHeal(theUnit, theOther)` (uu_fill.rs)
         crate::units::uc_rest::EE_UNITS_UC_R_CAN_HEAL => {
             i64::from(crate::units::uu_fill::game::ee_units_lf_can_heal(x.unit, x.a) != 0)

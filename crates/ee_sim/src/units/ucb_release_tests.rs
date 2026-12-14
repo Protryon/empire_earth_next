@@ -142,7 +142,7 @@ impl UcbRust for Mock {
 }
 #[test]
 fn a_healed_unit_with_a_goal_is_picked_to_leave() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 2);
+    let mut h = Mock::default().with_passengers(2);
     h.building.passengers = vec![
         (70, Passenger { goal: 8, ..Default::default() }),
         (71, Passenger { id: 333, goal: 9, healed: true, ..Default::default() }),
@@ -155,7 +155,7 @@ fn a_healed_unit_with_a_goal_is_picked_to_leave() {
 
 #[test]
 fn a_human_bomber_leaves_by_its_rally_queue() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 1).with_first_goal(5);
+    let mut h = Mock::default().with_passengers(1).with_first_goal(5);
     h.building.passengers.push((
         70,
         Passenger { healed: true, human: true, family: FAMILY_BOMBER, paratrooper: true, ..Default::default() },
@@ -173,7 +173,7 @@ fn nobody_leaves_an_empty_building() {
 
 #[test]
 fn a_human_ship_with_a_move_goal_leaves_the_dock() {
-    let mut h = Mock::default().answer(EE_UNITS_UC_CARGO_COUNT, 1);
+    let mut h = Mock::default().with_passengers(1);
     h.building.passengers.push((70, Passenger { id: 7, healed: true, human: true, ..Default::default() }));
     h.building.queues.insert((70, 1), vec![44]);
     h.building.kind = Rally::Location;
@@ -196,10 +196,13 @@ fn airfield(mut h: Mock) -> Mock {
 }
 #[test]
 fn a_release_uses_the_passenger_frame_and_the_projected_height() {
-    let mut h = airfield(Mock::default().answer(EE_UNITS_UC_TAG_LIST, 42));
+    let mut h = airfield(Mock::default());
+    h.weapon_count = Some(1);
     h.building.exit.traffic = 0;
     release_unit(&mut h, 1, 2);
     assert_eq!(h.building.scale, Some((70, 2.75)));
+    assert_eq!(h.tag_reads, [2]);
+    assert_eq!(h.planet_units, [70]);
     assert_eq!(h.building.unloaded, Some((2, 12, [4.0, 5.0, 2.75])));
 }
 

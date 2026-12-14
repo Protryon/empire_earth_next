@@ -31,31 +31,36 @@ pub struct ClassProfile {
     pub roll: bool,
     pub goal_queues: u32,
     pub attached_effect: u64,
+    pub creation_effect: u64,
+    pub death_effect: u64,
 }
 
 impl ClassProfile {
     pub(crate) fn read(class: u64) -> Option<Self> {
-        crate::units::rec::with_class_ref(class, |record| {
-            let k = &record.fields;
-            Self {
-                complex: k.mIsComplex,
-                category: i64::from(k.mCategory),
-                family: i64::from(k.mFamily),
-                tile_size: k.mTileSize,
-                weight: k.mWeight,
-                traffic: k.mAirTrafficType,
-                cruise: k.mCruiseAltitude,
-                horse: k.mIsHorse,
-                special_attack: k.mHasSpecialAttack,
-                physics: !record.links.mPhysicsModel.is_null(),
-                unit_type: i64::from(k.mUnitType),
-                domains: k.mDomains,
-                pitch: k.mPitchesWithTerrain,
-                roll: k.mRollsWithTerrain,
-                goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
-                attached_effect: record.links.mAttachedEffect.raw() as u64,
-            }
-        })
+        crate::units::rec::with_class_ref(class, Self::from_class)
+    }
+    pub(crate) fn from_class(record: &crate::world::UnitClass) -> Self {
+        let k = &record.fields;
+        Self {
+            complex: k.mIsComplex,
+            category: i64::from(k.mCategory),
+            family: i64::from(k.mFamily),
+            tile_size: k.mTileSize,
+            weight: k.mWeight,
+            traffic: k.mAirTrafficType,
+            cruise: k.mCruiseAltitude,
+            horse: k.mIsHorse,
+            special_attack: k.mHasSpecialAttack,
+            physics: !record.links.mPhysicsModel.is_null(),
+            unit_type: i64::from(k.mUnitType),
+            domains: k.mDomains,
+            pitch: k.mPitchesWithTerrain,
+            roll: k.mRollsWithTerrain,
+            goal_queues: crate::units::cls_answers::num_goal_queues(k) as u32,
+            attached_effect: record.links.mAttachedEffect.raw() as u64,
+            creation_effect: record.links.mCreationEffect.raw() as u64,
+            death_effect: record.links.mDeathEffect.raw() as u64,
+        }
     }
     // The production and transport code reads the unsigned type field as a signed long.
     pub fn signed_type(self) -> i64 {
@@ -154,28 +159,20 @@ pub const EE_UNITS_UC_TERRAIN_PITCH: i32 = 307;
 /// `f[0] = ` map `a`'s `GetTerrainRoll(the supplied transformation)`
 #[cfg(test)]
 pub const EE_UNITS_UC_TERRAIN_ROLL: i32 = 308;
-/// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
-pub const EE_UNITS_UC_SET_PLANET: i32 = 321;
 /// `EEGetFarmType(player a)`
 pub const EE_UNITS_UC_FARM_TYPE: i32 = 330;
-/// `gUnitClassTable[b]`
-pub const EE_UNITS_UC_CLASS_AT: i32 = 331;
 /// player `a`'s `GetPlayerID()`
 pub const EE_UNITS_UC_PLAYER_ID: i32 = 333;
 /// player `a`'s `CanProduce(class b->GetTechnology(), 0x20, 1, false, 3, NULL)`
 pub const EE_UNITS_UC_CAN_PRODUCE: i32 = 334;
 /// class `a`'s `CreateUnit(b's low 32 bits, b's high 32 bits, c, false, NULL)`
 pub const EE_UNITS_UC_CREATE_UNIT_FOR: i32 = 335;
-/// unit `a`'s `SetHitPoints(b)`
-pub const EE_UNITS_UC_SET_HIT_POINTS_OF: i32 = 336;
 /// unit `a`'s `MoveTo(b, c, true)`
 pub const EE_UNITS_UC_MOVE_TO: i32 = 337;
 /// complex unit `a`'s `SetAnimation(b, -1, 0)`
 pub const EE_UNITS_UC_SET_ANIMATION_OF: i32 = 340;
 /// complex unit `a`'s `mPhysicalModel.SetLocation(the supplied transformation)`
 pub const EE_UNITS_UC_SET_PHYSICAL_LOCATION: i32 = 342;
-/// `class->mRemainsClass`
-pub const EE_UNITS_UC_REMAINS_CLASS: i32 = 343;
 /// `unit->mPlayer->GetPlayerID()`
 pub const EE_UNITS_UC_UNIT_PLAYER_ID: i32 = 344;
 /// class `a`'s `CreateUnitAt(the supplied transformation, c, false, NULL)`
@@ -186,24 +183,12 @@ pub const EE_UNITS_UC_CREATE_AT_BY: i32 = 346;
 pub const EE_UNITS_UC_CREATE_UNIT_BY: i32 = 347;
 /// `class->mProjectileClass`
 pub const EE_UNITS_UC_PROJECTILE_CLASS: i32 = 348;
-/// `class->mCreationEffect`
-pub const EE_UNITS_UC_CREATION_EFFECT: i32 = 349;
-/// `gEffectManager->CreateUnitEffect(unit a, class->mCreationEffect, NULL, false, 0, 0)`
-pub const EE_UNITS_UC_CREATION_EFFECT_ON: i32 = 350;
-/// `gWorld.GetEffectManager()->CreateUnitEffect(unit a, class->mCreationEffect, NULL, false, 0, 0)`
-pub const EE_UNITS_UC_WORLD_CREATION_EFFECT_ON: i32 = 351;
-/// `EEUGRust::NewAttackUnit(complex unit a, unit b, false, false)`
-pub const EE_UNITS_UC_NEW_ATTACK_UNIT: i32 = 353;
 /// `f[0] = unit->mVelocity`
 pub const EE_UNITS_UC_VELOCITY_FIELD: i32 = 354;
 /// `f[0] = unit->GetVelocity()`
 pub const EE_UNITS_UC_GET_VELOCITY: i32 = 355;
 /// class `a`'s `LaunchProjectile(complex unit b, GE3DPoint(f[0], f[1], f[2]))`
 pub const EE_UNITS_UC_LAUNCH_PROJECTILE: i32 = 358;
-/// `unit->GetModel()->mTagPoints[unit->mAnimation]`
-pub const EE_UNITS_UC_TAG_LIST: i32 = 359;
-/// tag point list `a`'s `GetNumTagPoints()`
-pub const EE_UNITS_UC_TAG_COUNT: i32 = 360;
 /// `unit->mIsSpecialAttack`
 pub const EE_UNITS_UC_SPECIAL_ATTACK: i32 = 361;
 /// `unit->mWeaponTagPoint`
@@ -224,52 +209,26 @@ pub const EE_UNITS_UC_TILE_OUT_Y: i32 = 373;
 pub const EE_UNITS_UC_FLAMING_CLASS: i32 = 374;
 /// `unit->CanAttackClass(unit a->GetUnitClass())`
 pub const EE_UNITS_UC_CAN_ATTACK_CLASS: i32 = 375;
-/// complex unit `a`'s `GetUnitClass()`
-pub const EE_UNITS_UC_CLASS_OF: i32 = 378;
 /// `EEMovePassengers(complex unit a, unit, false)`
 pub const EE_UNITS_UC_MOVE_PASSENGERS: i32 = 379;
-/// Index of the turret part, or -1 if the weapon tag has no matching part.
-pub const EE_UNITS_UC_FIND_TURRET_PART: i32 = 380;
 /// `f[0] = unit->mTurretAngles[b]`
 pub const EE_UNITS_UC_TURRET_ANGLE: i32 = 382;
-/// `class->mDeathClass`
-pub const EE_UNITS_UC_DEATH_CLASS: i32 = 383;
-/// `unit->mTile`
-pub const EE_UNITS_UC_UNIT_TILE: i32 = 384;
-/// `class->mDeathClass->CreateUnit(unit->GetTileX(), unit->GetTileY(), gWorld.mPlayers[0]->GetPlayerID(), 0, NULL)`
-pub const EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT: i32 = 385;
-/// `class->mDeathEffect`
-pub const EE_UNITS_UC_DEATH_EFFECT: i32 = 386;
-/// `gEffectManager->CreateUnitEffect(unit, class->mDeathEffect, NULL, 0, 0, 0)`
-pub const EE_UNITS_UC_DEATH_EFFECT_ON: i32 = 387;
-/// `unit->mStats->mDeathSound`
-pub const EE_UNITS_UC_DEATH_SOUND: i32 = 388;
-/// `gSoundManager->Play(sound a->mSampleID, f[0], f[1], f[2], sound a->mLooping, NULL)`
-pub const EE_UNITS_UC_PLAY_SOUND: i32 = 389;
 /// `unit->mUnitClass->mIsWall`
 pub const EE_UNITS_UC_UNIT_IS_WALL: i32 = 391;
 /// `unit->mPlayer->mComputerPlayer`
 pub const EE_UNITS_UC_COMPUTER_PLAYER: i32 = 393;
 /// `unit->SetGoal(goal a, 0, 0)`
 pub const EE_UNITS_UC_SET_GOAL_SELF: i32 = 395;
-/// `unit->StartAction(b)`
-pub const EE_UNITS_UC_START_ACTION_SELF: i32 = 376;
-/// `unit->mUnitClass->ActionChanged(unit)`
-pub const EE_UNITS_UC_ACTION_CHANGED_SELF: i32 = 396;
 /// `unit->mUnitClass->mCanFly`
 pub const EE_UNITS_UC_CAN_FLY: i32 = 398;
 /// `f[0] = unit->mHeight`
 pub const EE_UNITS_UC_HEIGHT_FIELD: i32 = 399;
-/// `f[0] = unit->mTile->mHeight`
-pub const EE_UNITS_UC_TILE_HEIGHT: i32 = 400;
 /// `f[0] = gWorldTable.GetFloatValue(b)`
 pub const EE_UNITS_UC_WORLD_FLOAT: i32 = 401;
 /// `EEUpdateUnitTile(the transformation at a, unit, the tile scratch)`
 pub const EE_UNITS_UC_UPDATE_UNIT_TILE: i32 = 402;
 /// `unit->SetHitPoints(unit->mStats->mMaxHitPoints)`
 pub const EE_UNITS_UC_SET_FULL_HIT_POINTS: i32 = 404;
-/// `class->ActionChanged(unit)`
-pub const EE_UNITS_UC_CLASS_ACTION_CHANGED: i32 = 408;
 
 const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
 const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
@@ -321,6 +280,10 @@ impl TagChain {
 
 /// The unit utilities' Rust these bodies call (their FFI functions, as the C++ called them) and the launch chain.
 pub trait UcCreateRust: UcRust {
+    /// Retain the weapon points for the launch or the passenger exit. An empty list is valid.
+    fn weapon_points(&mut self, unit: u64) -> Option<usize>;
+    /// Select the weapon's turret and retain its model points for the following launch.
+    fn turret_part(&mut self, unit: u64) -> Option<u32>;
     /// `ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0)`
     #[allow(clippy::too_many_arguments)]
     fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
@@ -375,7 +338,7 @@ impl<H: UcHost + ?Sized> S<'_, H> {
 }
 
 /// The tile pair a `CreateUnit` statement takes in `b`
-fn tile_pair(x: i64, y: i64) -> i64 {
+pub(super) fn tile_pair(x: i64, y: i64) -> i64 {
     (x as u32 as i64) | ((y as u32 as i64) << 32)
 }
 
@@ -543,7 +506,7 @@ pub fn base_create_unit_at<H: UcHost + ?Sized>(
         unit = complex;
         s.h.created(s.class, CreationEvent::ComplexCreated(complex));
         if s.h.class_profile(class).reaches_planet() {
-            s.a(EE_UNITS_UC_SET_PLANET, complex);
+            s.h.set_land_planet(complex);
         }
     }
     add_created(&mut s, player, unit, complex, foundation, creator, 1);
@@ -598,7 +561,7 @@ pub fn base_create_unit<H: UcHost + ?Sized>(
         unit = complex;
         s.h.created(s.class, CreationEvent::ComplexCreated(complex));
         if s.h.class_profile(class).reaches_planet() {
-            s.a(EE_UNITS_UC_SET_PLANET, complex);
+            s.h.set_land_planet(complex);
         }
         s.h.edit_unit(complex, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch, roll }));
     }
@@ -620,9 +583,10 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
     let farm_class;
     {
         let mut s = S { h: &mut *h, class, unit };
-        farm_class = s.b(EE_UNITS_UC_CLASS_AT, farm_type) as u64;
+        let (handle, farm) = s.h.class_by_type(farm_type);
+        farm_class = handle;
         [center_x, center_y] = s.h.tile_coords(s.unit).map(i64::from);
-        size = i64::from(s.h.class_profile(farm_class).tile_size);
+        size = i64::from(farm.tile_size);
         player_id = s.a(EE_UNITS_UC_PLAYER_ID, player);
         if s.ab(EE_UNITS_UC_CAN_PRODUCE, player, farm_class as i64) == 0 {
             return;
@@ -647,7 +611,7 @@ pub fn replant_farm<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit: u64, 
             {
                 let mut s = S { h: &mut *h, class, unit };
                 let wall = s.abc(EE_UNITS_UC_CREATE_UNIT_FOR, farm_class, tile_pair(x, y), player_id) as u64;
-                s.ab(EE_UNITS_UC_SET_HIT_POINTS_OF, wall, 1);
+                s.h.set_unit_hit_points(wall, 1);
                 s.abc(EE_UNITS_UC_MOVE_TO, wall, x, y);
                 if farm_type == UNIT_TYPE_ROBOTIC_FARM {
                     let (piece, corner) = crate::units::ucb_release::wall_piece_part(row + column);
@@ -684,9 +648,9 @@ pub fn create_remains_unit<H: UcRust + ?Sized>(h: &mut H, class: u64, unit: u64)
     let size;
     let human;
     {
-        let mut s = S { h: &mut *h, class, unit };
+        let s = S { h: &mut *h, class, unit };
         s.h.read_transform(unit, &mut t.m);
-        remains = s.s(EE_UNITS_UC_REMAINS_CLASS) as u64;
+        remains = s.h.remains_class(class);
         if remains == 0 {
             return;
         }
@@ -739,35 +703,25 @@ fn unflatten(rows: &[f32; 16]) -> GeTransformation {
     t
 }
 
-/// The launched projectile's set up (both launches' tail): the creation effect (`world_effect`: through the world's
-/// effect manager), its launcher and owner, its attack goal, speed and height, then its class's launch
-#[allow(clippy::too_many_arguments)]
-fn arm_shot<H: UcHost + ?Sized>(
-    s: &mut S<'_, H>,
-    shot: u64,
-    shot_class: u64,
-    target: u64,
-    location: [f32; 3],
-    world_effect: bool,
-    velocity_op: i32,
-) {
-    if s.s(EE_UNITS_UC_CREATION_EFFECT) != 0 {
-        let op = if world_effect { EE_UNITS_UC_WORLD_CREATION_EFFECT_ON } else { EE_UNITS_UC_CREATION_EFFECT_ON };
-        s.a(op, shot);
+/// Both launch paths install the effect before setting the launcher and attack goal.
+fn arm_shot<H: UcHost + ?Sized>(s: &mut S<'_, H>, shot: u64, shot_class: u64, target: u64, location: [f32; 3]) {
+    let effect = s.h.class_profile(s.class).creation_effect;
+    if effect != 0 {
+        s.h.created(s.class, CreationEvent::Attach { unit: shot, effect, keep: false });
     }
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Launcher(s.class));
     s.a(EE_UNITS_UC_SET_OWNER, complex);
     let goal = if target != 0 {
         let complex = s.h.complex_handle(shot);
-        s.ab(EE_UNITS_UC_NEW_ATTACK_UNIT, complex, target as i64)
+        s.h.attack_target(complex, target) as i64
     } else {
         let mut p = location;
         s.point(EE_UNITS_UC_NEW_ATTACK_GROUND, 0, 0, 0, &mut p)
     };
     let complex = s.h.complex_handle(shot);
     s.ab(EE_UNITS_UC_SET_GOAL, complex, goal);
-    let velocity = s.float(velocity_op, 0, 0);
+    let velocity = s.h.projectile_speed(s.unit);
     let complex = s.h.complex_handle(shot);
     s.h.edit_unit(complex, UnitEdit::Velocity(velocity));
     let unit = s.unit;
@@ -818,7 +772,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     let mut created = 0u64;
     {
         let mut s = S { h: &mut *h, class, unit };
-        let list = s.s(EE_UNITS_UC_TAG_LIST) as u64;
+        let points = s.h.weapon_points(unit);
         shot_class = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
         let unit_type = s.h.producer_type(unit);
         input.kind = LAUNCH_KIND_SHOT;
@@ -827,7 +781,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         input.capital =
             i32::from(unit_type == UNIT_TYPE_SP15_CAPITAL_SHIP || unit_type == UNIT_TYPE_CAPITAL_SHIP_YAMATO);
         input.legionnaire = i32::from(unit_type == UNIT_TYPE_X04_ROMAN_LEGIONNAIRE);
-        input.point_count = if list != 0 { s.a(EE_UNITS_UC_TAG_COUNT, list) as i32 } else { 0 };
+        input.point_count = points.unwrap_or_default() as i32;
         input.weapon_index = s.s(EE_UNITS_UC_WEAPON_TAG) as i32;
         input.building = i32::from(s.h.class_profile(class).category == CATEGORY_BUILDING);
         let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
@@ -863,7 +817,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
     }
     if cargo != 0 {
         created = cargo;
-        shot_class = s.a(EE_UNITS_UC_CLASS_OF, cargo) as u64;
+        shot_class = s.h.class_of_unit(cargo);
         s.abc(EE_UNITS_UC_MOVE_TO, cargo, x, y);
     }
     if created == 0 {
@@ -883,7 +837,7 @@ pub fn launch_shot<H: UcCreateRust + ?Sized>(
         target: complex,
         matrix: &t.m,
     });
-    arm_shot(&mut s, created, shot_class, target, location, true, EE_UNITS_UC_GET_VELOCITY);
+    arm_shot(&mut s, created, shot_class, target, location);
 }
 
 /// `LaunchFromTurret(unit, target, location)`: the class's projectile fired from the unit's turret weapon point
@@ -894,17 +848,16 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     {
         let mut s = S { h: &mut *h, class, unit };
         index = s.s(EE_UNITS_UC_WEAPON_TAG);
-        let part = s.s(EE_UNITS_UC_FIND_TURRET_PART);
-        if part < 0 {
+        let Some(part) = s.h.turret_part(unit) else {
             launch_shot(h, class, unit, target, location, 0);
             return;
-        }
+        };
         input.kind = LAUNCH_KIND_TURRET;
         let mut here = GeTransformation::IDENTITY;
         s.h.read_transform(unit, &mut here.m);
         input.location = flatten(&here);
         input.scale = s.float(EE_UNITS_UC_STATS_SCALE_FIELD, 0, 0);
-        input.yaw = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, part);
+        input.yaw = s.float(EE_UNITS_UC_TURRET_ANGLE, 0, i64::from(part));
     }
     let out = chained_launch(h, unit, &mut input, index as i32, TAG_CBLT);
     let t = unflatten(&out.launch);
@@ -920,25 +873,24 @@ pub fn launch_from_turret<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
         player: id,
     }) as u64;
     let projectile = s.s(EE_UNITS_UC_PROJECTILE_CLASS) as u64;
-    arm_shot(&mut s, shot, projectile, target, location, false, EE_UNITS_UC_VELOCITY_FIELD);
+    arm_shot(&mut s, shot, projectile, target, location);
 }
 
 /// `UnitDied(unit)`: the death class spawned, the death effect and sound (not for ICBMs), the dying animation (not
 /// for walls); the unit uncommandable, its path dropped.
 pub fn unit_died<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit };
-    if s.s(EE_UNITS_UC_DEATH_CLASS) != 0 && s.s(EE_UNITS_UC_UNIT_TILE) != 0 {
-        s.s(EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT);
-    }
+    s.h.place_death_class(class, unit);
     if s.h.producer_type(unit) != UNIT_TYPE_CP_ICBM {
-        if s.s(EE_UNITS_UC_DEATH_EFFECT) != 0 {
-            s.s(EE_UNITS_UC_DEATH_EFFECT_ON);
+        let effect = s.h.class_profile(class).death_effect;
+        if effect != 0 {
+            s.h.created(class, CreationEvent::Attach { unit, effect, keep: false });
         }
-        let sound = s.s(EE_UNITS_UC_DEATH_SOUND) as u64;
+        let sound = s.h.death_sound(unit);
         if sound != 0 {
             let mut f = [0.0f32; 4];
             s.f(EE_UNITS_UC_SOUND_PARAMETERS, sound, 0, 0, &mut f);
-            s.f(EE_UNITS_UC_PLAY_SOUND, sound, 0, 0, &mut f);
+            s.h.play_death_sound(sound, [f[0], f[1], f[2]]);
         }
     }
     s.h.edit_unit(s.unit, UnitEdit::PhysicsAction(2));
@@ -962,7 +914,7 @@ pub fn find_safe_location<H: UcCreateRust + ?Sized>(h: &mut H, class: u64, unit:
     let goal = s.h.new_location_2d(point);
     s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
     s.h.start_unit_action(unit, ACTION_PREPARE_TO_MOVE);
-    s.s(EE_UNITS_UC_ACTION_CHANGED_SELF);
+    s.h.unit_action_changed(unit);
 }
 
 /// `MoveToTileCentre(unit)`: a goalless unit sent to the centre of its tile; with a goal, faced to the centre and
@@ -976,7 +928,7 @@ pub fn move_to_tile_centre<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64)
         let z = if s.s(EE_UNITS_UC_CAN_FLY) == 1 {
             s.float(EE_UNITS_UC_HEIGHT_FIELD, 0, 0)
         } else {
-            s.float(EE_UNITS_UC_TILE_HEIGHT, 0, 0)
+            s.h.unit_ground_height(unit)
         };
         let goal = s.h.new_location([x, y, z]);
         s.a(EE_UNITS_UC_SET_GOAL_SELF, goal as u64);
@@ -1010,7 +962,7 @@ pub fn base_unit_created<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     s.h.edit_unit(unit, UnitEdit::Velocity(0.));
     s.h.edit_unit(s.unit, UnitEdit::LoadoutFrom(s.class));
     s.h.start_unit_action(unit, ACTION_IDLE);
-    s.s(EE_UNITS_UC_CLASS_ACTION_CHANGED);
+    s.h.class_action_changed(s.class, s.unit);
 }
 
 #[cfg(not(test))]
@@ -1020,6 +972,27 @@ pub mod game {
     use std::os::raw::c_void;
 
     impl UcCreateRust for Game {
+        fn weapon_points(&mut self, unit: u64) -> Option<usize> {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation,
+                crate::geom::graphic::Tags::Weapon,
+            );
+            self.scratch.tags = part.points;
+            part.tag_count.map(|_| self.scratch.tags.len())
+        }
+        fn turret_part(&mut self, unit: u64) -> Option<u32> {
+            let model = crate::units::host_fwd::unit_model_state(unit);
+            let part = crate::world::game_hooks::shared().graphics.part(
+                model.handle,
+                model.animation,
+                crate::geom::graphic::Tags::WeaponWithTurrets,
+            );
+            let turret = part.turret_for(model.weapon_tag);
+            self.scratch.tags = part.points;
+            turret
+        }
         fn block_takes(&mut self, player: u64, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool {
             crate::units::uu_ffi::ee_units_uu_block_takes(player, unit_type, x, y, w, h, 0) != 0
         }

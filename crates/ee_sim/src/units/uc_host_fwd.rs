@@ -200,16 +200,10 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
     // These operations act on the source or on the argument. Resolve any
     // dependent class or continent before committing the change.
     let edit = match op {
-        EE_UNITS_UC_GATHER_BEHAVIOR => Some((other, UnitEdit::GatherBehavior)),
         EE_UNITS_UC_RESET_TRAIL_TIMER => {
             let fx = class_links(class)?.mTrailEffect.raw() as u64;
             let time = crate::units::uc_view::effect_fields(fx).mTime1 as i32;
             Some((unit, UnitEdit::TrailTimer(time)))
-        }
-        EE_UNITS_UC_SET_PLANET => {
-            use crate::units::uu_cloak::{game::Game, land_continent_of};
-            let planet = land_continent_of(&mut Game::default(), other);
-            Some((other, UnitEdit::Planet(planet)))
         }
         _ => None,
     };
@@ -244,26 +238,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     .and_then(|id| shared.models.info(id))
                     .is_some_and(|info| frame_visible(&location, scale, &info, frame, &viewport, ortho)),
             })
-        }
-        EE_UNITS_UC_RESET_GROUP_PANEL => {
-            crate::world::game_hooks::shared().ui.reset_panel();
-            0
-        }
-        EE_UNITS_UC_CREATE_DEATH_CLASS_UNIT => {
-            let (owner, death, tx, ty) = crate::world::game_hooks::with_world(|w| {
-                let owner = WorldView::from_world(w)?.player(0)?.id();
-                let source = crate::units::rec::unit_in(w, unit)?;
-                let id = w.unit_classes().by_handle(class)?.links.mDeathClass;
-                let death = id.and_then(|id| w.class(id)).map_or(0, |k| k.as_handle());
-                Some((owner, death, source.rts.mTileX, source.rts.mTileY))
-            })?;
-            crate::units::uck_dispatch::game::run_dispatch(
-                crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT,
-                (death, 0),
-                (0, (tx as u32 as i64) | ((ty as u32 as u64 as i64) << 32), owner as i32 as i64 * 2),
-                None,
-            );
-            0
         }
         // These operations need the live RTS world's camera or player slots.
         // Copy only the requested data before any callback can change them.
@@ -324,10 +298,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                     0
                 }
             }
-        }
-        EE_UNITS_UC_PLAY_SOUND => {
-            audio::play(a, Playback::Spatial([f[0], f[1], f[2]]));
-            0
         }
         EE_UNITS_UC_STOP_SOUND | EE_UNITS_UC_IS_LOOPING => {
             let node = crate::ids::SoundInstanceHandle::from_u64(a)
@@ -410,57 +380,8 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         EE_UNITS_UC_HEAL_GOAL => cast(state(), K::kGoalHealUnit) as i64,
         EE_UNITS_UC_R_GOAL_DESTINATION => point(crate::units::rust_goal::GoalAction::Destination, a, unit, f),
 
-        EE_UNITS_UC_GOAL_IS_LOAD => i64::from(kind(a) == 7 || kind(a) == 12),
-        EE_UNITS_UC_GOAL_ADD_CREATED => {
-            call(crate::units::rust_goal::GoalAction::AddCreatedUnit, a, b as u64, 0);
-            0
-        }
-        EE_UNITS_UC_LOAD_CONTAINER => {
-            call(crate::units::rust_goal::GoalAction::LoadFields, cast(a, K::kGoalLoadGarrison), 0, 0)
-        }
-        EE_UNITS_UC_ADD_LOAD_UNIT => {
-            call(crate::units::rust_goal::GoalAction::LoadAddUnit, cast(a, K::kGoalLoadGarrison), b as u64, 0);
-            0
-        }
         EE_UNITS_UC_R_GATHER_RESOURCE => call(crate::units::rust_goal::GoalAction::GatherFields, a, 0, 0),
-        // `delete goal`: its destructor's DESTROY, then its storage
-        EE_UNITS_UC_DELETE_GOAL => {
-            if a != 0 {
-                call(crate::units::rust_goal::GoalAction::Destroy, a, 0, 0);
-                crate::units::goal_obj::dealloc(a);
-            }
-            0
-        }
-        EE_UNITS_UC_QUEUE_LEN => crate::units::goals::queue_len(unit, b as u32 as usize).unwrap_or(0) as i64,
-        EE_UNITS_UC_QUEUE_GOAL => {
-            crate::units::goals::with_queue(unit, b as u32 as usize, |q| q.goal(c as usize).unwrap_or(0)).unwrap_or(0)
-                as i64
-        }
-        // the new goals (EEUGRust::New*)
-        EE_UNITS_UC_NEW_GATHER => crate::units::goal_calls::gather(true, a, 0) as i64,
         EE_UNITS_UC_NEW_ATTACK_GROUND => new_ground(f, false) as i64,
-        EE_UNITS_UC_NEW_ATTACK_UNIT => crate::units::goal_calls::attack(false, other, b as u64, false) as i64,
-        // the unit's Rust bodies on a goal's answer
-        EE_UNITS_UC_ADD_BUILD_TARGET => {
-            let target =
-                call(crate::units::rust_goal::GoalAction::BuildFields, cast(b as u64, K::kGoalBuildRepair), 0, 0);
-            crate::units::cu_cargo::add_build_target(
-                &mut crate::units::cu_body::game::Game::default(),
-                other,
-                target as u64,
-            );
-            0
-        }
-        EE_UNITS_UC_START_GOAL_ACTION => {
-            let goal = crate::units::cls_host::current_goal(other);
-            let action = call(crate::units::rust_goal::GoalAction::StartAction, goal, 0, 0) as i32;
-            crate::units::cu_body::start_action(
-                &mut crate::units::cu_body::game::Game::default(),
-                other,
-                action as i64,
-            );
-            0
-        }
         EE_UNITS_UC_INVERSE_MAX_VELOCITY => {
             f[0] = inverse_max_velocity(&mut crate::units::uc_body::game::Game::default(), unit);
             0
@@ -470,14 +391,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             use crate::world::effects::{effects, EffectPlace, EffectRequest};
             let at = ee_base::math::types::Ge3DPoint { x: f[0], y: f[1], z: f[2] };
             effects().create(&EffectRequest { graphic_effect: a, place: EffectPlace::Placed { at } });
-            0
-        }
-        EE_UNITS_UC_CREATION_EFFECT_ON | EE_UNITS_UC_WORLD_CREATION_EFFECT_ON => {
-            unit_effect(a, class_links(class)?.mCreationEffect.raw() as u64, false);
-            0
-        }
-        EE_UNITS_UC_DEATH_EFFECT_ON => {
-            unit_effect(unit, class_links(class)?.mDeathEffect.raw() as u64, false);
             0
         }
         EE_UNITS_UC_TRAIL_EFFECT_ON => {

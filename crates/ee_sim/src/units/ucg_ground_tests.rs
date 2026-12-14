@@ -82,7 +82,7 @@ fn new_units_take_the_class_resource() {
     land_created(&mut h, 1, 2);
     assert!(h.edited(2, UnitEdit::ResourceFrom(1)));
     assert!(h.edited(2, UnitEdit::PowerFromClass));
-    assert!(h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED) < h.edit_at(UnitEdit::ResourceFrom(1)));
+    assert!(h.edits[h.class_actions[0].3..].iter().any(|e| e.2 == UnitEdit::ResourceFrom(1)));
 }
 
 #[test]
@@ -90,6 +90,7 @@ fn the_paratroop_plane_comes_in_beyond_the_map() {
     let mut h = Mock::default().cruise(3.0).with_location([7.5, 8.5, 0.0]);
     let start = approach_tile([1, 3], |x, y| x == 1 && (y == 3 || y == 4 || y == 6));
     call_paratroop_plane(&mut h, 1, 2, start);
+    assert_eq!(h.class_queries, [UNIT_TYPE_PARATROOPER_PLANE]);
     assert_eq!(h.ground.plane, Some([1.0, 4.0, 3.0]));
     assert_eq!(h.ground.unload, Some((40, [7, 8])));
     assert!(h.edited(40, UnitEdit::FlightTime(1_000_000)));
@@ -106,7 +107,7 @@ fn a_new_ship_sits_at_sea_level() {
     assert_eq!(unit, 2);
     assert!(h.edits[completed..].iter().any(|e| e.2 == UnitEdit::HealDelayFrom(1)));
     let (at, id, z) = h.transform_writes[0];
-    assert!(at > h.at(EE_UNITS_UC_CLASS_ACTION_CHANGED));
+    assert!(at >= h.class_actions[0].2);
     assert_eq!((id, z), (2, 0.0));
 }
 
