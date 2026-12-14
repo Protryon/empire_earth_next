@@ -230,11 +230,7 @@ pub enum EeGameCpp {
     FileSpecNew,
     FileSpecSetStartupData,
     FileSpecSetVolumeStartup,
-    FwGeffDeref,
-    FwGeffLoad,
-    FwGeffRef,
-    FwGeffUnload,
-    FxFileSpecDelete,
+    FxFileSpecDelete = Self::FileSpecSetVolumeStartup as u32 + 5,
     MemFileDelete = Self::FxFileSpecDelete as u32 + 2,
     MemFileNew,
     OptPlayer,
@@ -571,7 +567,7 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
             entry_client_start_threads();
             0
         }
-        O::EntryDereferenceEvent | O::FwGeffDeref => {
+        O::EntryDereferenceEvent => {
             release_counted(p);
             0
         }
@@ -599,18 +595,6 @@ pub fn hf(op: O, p: P, a: &[i64], _f: &[f32]) -> i64 {
         }
         O::FileSpecSetVolumeStartup => {
             set_volume_startup(p);
-            0
-        }
-        O::FwGeffLoad => {
-            crate::preload_media::effect_load(p, a0 != 0);
-            0
-        }
-        O::FwGeffRef => {
-            reference_counted(p);
-            0
-        }
-        O::FwGeffUnload => {
-            crate::preload_media::effect_unload(p);
             0
         }
         O::FxFileSpecDelete => {

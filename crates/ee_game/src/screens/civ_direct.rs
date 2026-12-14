@@ -307,16 +307,6 @@ pub(crate) fn ae_template(effect: usize) -> usize {
     area_records().effects.read(effect, |e| AreaTemplateHandle::opt_raw(e.fields.mTemplate))
 }
 
-/// `effect->mTemplate = t`.
-pub(crate) fn ae_set_template(effect: usize, t: usize) {
-    area_records().effects.update(effect, |e| e.fields.mTemplate = AreaTemplateHandle::from_raw(t));
-}
-
-/// `effect->mUnit = unit`.
-pub(crate) fn ae_set_unit(effect: usize, unit: usize) {
-    area_records().effects.update(effect, |e| e.fields.mUnit = AreaOwnerHandle::from_raw(unit));
-}
-
 /// `effect->mTemplate->mRadius`.
 pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
     area_records().templates.read(ae_template(effect), |template| template.fields.mRadius)
@@ -325,12 +315,6 @@ pub(crate) fn aem_effect_radius(effect: usize) -> f32 {
 /// `effect->mTemplate->mKind`.
 pub(crate) fn aem_effect_kind(effect: usize) -> i64 {
     area_records().templates.read(ae_template(effect), |template| template.fields.mKind as i64)
-}
-
-/// `effect->mPlayer = unit->mPlayer->mPlayerID`.
-pub(crate) fn aem_set_effect_player(effect: usize, unit: usize) {
-    let id = ae_unit_player_id(unit) as i32;
-    area_records().effects.update(effect, |e| e.fields.mPlayer = id);
 }
 
 /// `effect->mLocation.mX`.

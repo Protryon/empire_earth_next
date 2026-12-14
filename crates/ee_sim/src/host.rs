@@ -15,6 +15,15 @@ use crate::ids::{AreaEffectHandle, AreaOwnerHandle};
 use crate::scenario::entry::EeScenarioEntryIo;
 use ee_base::math::types::Ge3DPoint;
 
+/// A graphic resource can be preloaded, unloaded, or released when its
+/// owning template is destroyed. Unloading alone does not release ownership.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FxMediaOp {
+    Load,
+    Unload,
+    Release,
+}
+
 /// The game's functions (each field names the symbol it replaced).
 pub struct GameHost {
     pub ee_game_log_on: fn() -> bool,
@@ -95,7 +104,6 @@ pub struct GameHost {
     pub ee_gamecpp_map_tile_location: fn(*mut c_void, i32, i32, *mut Ge3DPoint) -> bool,
     pub ee_gamecpp_map_clear_runs: fn(*mut c_void),
     pub ee_gamecpp_map_area_outlines: fn(&[[i32; 4]], &[u16]),
-    pub ee_screens_ae_dereference: fn(Option<AreaEffectHandle>),
     pub goal_dump: fn(usize) -> String,
     pub ee_screens_ae_removed_from: fn(usize, usize),
     /// `EEWorld::ActivateUnit`, `DeactivateUnit`, `ResortUnit` (gamecpp)
@@ -116,8 +124,6 @@ pub struct GameHost {
     /// the minimap's unit move and sight cell count (gamecpp minimap.rs)
     pub ee_gamecpp_minimap_move_unit: fn(u64, i32, i32, i32, i32),
     pub ee_gamecpp_minimap_count_cell: fn(i32, i32, bool),
-    /// A new area effect of the manager (screens)
-    pub ee_screens_aem_create: fn(u64, usize) -> usize,
     /// the camera's units cleared (gamecpp camera_io.rs), a doppelganger's minimap dot (gamecpp minimap.rs)
     pub ee_screenscpp_camera_clear_unit_a: fn(),
     pub ee_screenscpp_camera_clear_unit_b: fn(),
@@ -145,7 +151,7 @@ pub struct GameHost {
     pub ee_units_snd_play_sample: fn(u64, f32, f32, f32, bool, bool),
     pub ee_units_snd_play_node: fn(u64, f32, f32, f32) -> u64,
     pub ee_units_snd_node_op: fn(usize, i32, f32, f32, f32) -> i64,
-    pub ee_units_fx_media: fn(u64, bool),
+    pub ee_units_fx_media: fn(u64, FxMediaOp),
     pub ee_units_media_get: fn(u32) -> *mut c_void,
     pub ee_units_media_load: fn(u64, bool) -> i32,
     pub ee_units_btn_get: fn(i32) -> *mut c_void,
@@ -195,7 +201,6 @@ pub struct GameHost {
     pub ee_rts_world_add_unit_entry: fn(u64, u64),
     pub upgrade_database: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub upgrade_buttons: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
-    pub ee_screens_aem_template_media: fn(u64, bool),
     pub editor_unit_under_mouse: fn() -> i32,
     pub insurance_notice: fn(u64, &[u8]),
     /// Model parts copied into the caller's pending graphic, before the old angles are applied.

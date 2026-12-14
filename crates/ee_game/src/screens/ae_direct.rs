@@ -14,32 +14,21 @@ use std::sync::Mutex;
 use super::area_effect_lists::EffectList;
 use ee_sim::ids::{AreaEffectHandle, AreaGraphicHandle, AreaMediaHandle, AreaTemplateHandle};
 use ee_sim::tech::area_effect::{
-    EeAreaEffectCount, EeAreaEffectData, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields,
-    EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks, UnitEffectList,
+    EeAreaEffectCount, EeAreaEffectData, EeAreaEffectList, EeAreaEffectManagerFields, EeAreaEffectTemplateFields,
+    EeAreaEffectTemplateLinks, UnitEffectList,
 };
-use ee_sim::world::heads::{AreaEffectHead, AreaEffectTemplateHead};
+use ee_sim::world::heads::AreaEffectTemplateHead;
 use ee_sim::world::{UnitView, WorldRead, WorldView};
 
-use crate::gamecpp::{h, O};
 use crate::screens::area_effect_obj;
 use crate::screens::game_cpp::{EeScreensShimULongOut, Ffi};
 use ee_sim::world::game_hooks::area_records;
 
 // ---- the objects
 
-/// `new EEAreaEffect(template)`: the object (one reference), then its constructor's body.
-pub(crate) fn aem_effect_new(t: usize) -> usize {
-    let effect = area_records().effects.insert(AreaEffectHead {
-        count: EeAreaEffectCount { mReferenceCount: 1 },
-        fields: EeAreaEffectFields::default(),
-    });
-    area_effect_obj::construct(&mut Ffi, effect, t);
-    effect
-}
-
 /// An effect's `Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn effect_dereference(effect: usize) {
-    area_records().effects.release(effect, || area_effect_obj::destroy(&mut Ffi, effect));
+    area_records().release(AreaEffectHandle::from_raw(effect).expect("live effect"));
 }
 
 /// `new EEAreaEffectTemplate`: the object (one reference), then its constructor's body.
@@ -53,14 +42,9 @@ pub(crate) fn aes_template_new() -> usize {
     t
 }
 
-/// `t->Reference()`.
-pub(crate) fn ae_template_reference(t: usize) {
-    area_records().templates.retain(t);
-}
-
 /// `t->Dereference()`: at the last one, its destructor's body, then the object freed.
 pub(crate) fn ae_template_dereference(t: usize) {
-    area_records().templates.release(t, || area_effect_obj::template_destroy(&mut Ffi, t));
+    area_records().release_template(AreaTemplateHandle::from_raw(t).expect("live template"));
 }
 
 pub(crate) fn aet_set_effect(t: usize, effect: usize) {
@@ -273,19 +257,6 @@ pub(crate) fn aeh_set_hit_points(t: usize, v: i32) {
 
 pub(crate) fn aem_unit_protected(unit: usize) -> bool {
     crate::gamecpp::gameops_direct::cx_is_protected(unit, &[], &[]) != 0
-}
-
-pub(crate) fn ae_unit_reference(unit: usize) {
-    crate::gamecpp::unit_reference(unit);
-}
-
-pub(crate) fn ae_unit_dereference(unit: usize) {
-    crate::gamecpp::unit_dereference(unit);
-}
-
-/// `gWorld.GetGameVariant()->mMoraleBonus`.
-pub(crate) fn ae_morale_bonus() -> i64 {
-    i64::from(crate::tech_tree::host::world_variant().mMoraleBonus)
 }
 
 /// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, NULL, false, 0, 0)`.
@@ -503,32 +474,12 @@ pub(crate) fn ae_graphic_effect_get(id: i32) -> usize {
 }
 
 pub(crate) fn ae_graphic_effect_reference(effect: usize) {
-    h(O::FwGeffRef, effect, &[]);
-}
-
-pub(crate) fn ae_graphic_effect_dereference(effect: usize) {
-    h(O::FwGeffDeref, effect, &[]);
-}
-
-pub(crate) fn ael_effect_load(effect: usize, on_demand: bool) {
-    h(O::FwGeffLoad, effect, &[on_demand as i64]);
-}
-
-pub(crate) fn ael_effect_unload(effect: usize) {
-    h(O::FwGeffUnload, effect, &[]);
+    crate::gamecpp::reference_counted(effect);
 }
 
 /// `EEMedia::Get(id)` (NULL past the table).
 pub(crate) fn ae_media_get(id: i32) -> usize {
     crate::preload_media::media_get(id as u32 as u64)
-}
-
-pub(crate) fn ael_media_load(media: usize) {
-    crate::preload_media::media_load(media, true);
-}
-
-pub(crate) fn ael_media_unload(media: usize) {
-    crate::preload_media::media_load(media, false);
 }
 
 // ---- the template file (`EEAEManager::Load`) and the running state

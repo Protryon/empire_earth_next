@@ -762,7 +762,9 @@ pub(in crate::units) fn cu(
             crate::world::game_hooks::area_records().checksum(area_item(b as usize)) as i64
         }
         EE_UNITS_CU_EFFECT_DEREFERENCE => {
-            (crate::host::game().ee_screens_ae_dereference)(crate::ids::AreaEffectHandle::from_raw(a as usize));
+            if let Some(effect) = crate::ids::AreaEffectHandle::from_raw(a as usize) {
+                crate::world::game_hooks::area_records().release(effect);
+            }
             0
         }
         // the effects
@@ -1128,9 +1130,10 @@ pub(in crate::units) fn cu(
             );
             0
         }
-        EE_UNITS_CU_CREATE_AREA_EFFECT => {
-            (crate::host::game().ee_screens_aem_create)(b as i32 as u32 as u64, unit as usize) as i64
-        }
+        EE_UNITS_CU_CREATE_AREA_EFFECT => crate::ids::AreaEffectHandle::opt_raw(
+            crate::world::game_hooks::area_records()
+                .create(b as u32, crate::ids::AreaOwnerHandle::from_raw(unit as usize)),
+        ) as i64,
         EE_UNITS_CU_UNLOAD_BUTTONS | EE_UNITS_CU_LOAD_BUTTONS | EE_UNITS_CU_PART_LOAD_BUTTONS => {
             let target = if op == EE_UNITS_CU_PART_LOAD_BUTTONS { a } else { unit };
             let media = if op == EE_UNITS_CU_UNLOAD_BUTTONS {

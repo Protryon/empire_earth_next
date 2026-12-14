@@ -570,9 +570,7 @@ mod imp {
     use ee_render::gfx::ffi_manager::{ee_gfx_manager_destroy, ee_gfx_manager_find, EeGfxEffectManager};
     use ee_sim::world::view::{UnitView, WorldRead};
 
-    use crate::screens::area_effect_ffi::{
-        ee_screens_ae_dereference, ee_screens_ae_radius, ee_screens_ael_add, ee_screens_aem_create,
-    };
+    use crate::screens::area_effect_ffi::{ee_screens_ae_radius, ee_screens_ael_add};
     use crate::screens::civ_whole_ffi::{ee_screens_ael_remove, ee_screens_aem_find};
 
     use super::super::records as rec;
@@ -1778,7 +1776,10 @@ mod imp {
     pub(crate) fn ae_create(p: P, a: &[i64], f: &[f32]) -> i64 {
         let (a, f) = pad(a, f);
         {
-            ee_screens_aem_create(a[0] as u32 as u64, a[1] as usize) as i64
+            ee_sim::ids::AreaEffectHandle::opt_raw(
+                ee_sim::world::game_hooks::area_records()
+                    .create(a[0] as u32, ee_sim::ids::AreaOwnerHandle::from_raw(a[1] as usize)),
+            ) as i64
         }
     }
 
@@ -1788,7 +1789,9 @@ mod imp {
         let (a, f) = pad(a, f);
         {
             {
-                ee_screens_ae_dereference(ee_sim::ids::AreaEffectHandle::from_raw(p));
+                if let Some(effect) = ee_sim::ids::AreaEffectHandle::from_raw(p) {
+                    ee_sim::world::game_hooks::area_records().release(effect);
+                }
                 0
             }
         }
