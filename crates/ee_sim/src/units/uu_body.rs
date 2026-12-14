@@ -401,7 +401,6 @@ pub const EE_UNITS_UB_AREA_RIGHT: i32 = 210;
 pub const EE_UNITS_UB_DO_CONVERT_UNIT: i32 = 1;
 pub const EE_UNITS_UB_DO_MAKE_UNIT_COPY: i32 = 3;
 pub const EE_UNITS_UB_DO_REPLACE_UNIT: i32 = 4;
-pub const EE_UNITS_UB_DO_MAKE_BUILDING: i32 = 5;
 pub const EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY: i32 = 6;
 pub const EE_UNITS_UB_DO_WORK_FARM: i32 = 7;
 pub const EE_UNITS_UB_DO_RETARGET_ATTACK: i32 = 8;
@@ -1404,7 +1403,6 @@ pub fn run<H: UbHost + ?Sized>(h: &mut H, what: i32, a: u64, b: u64, c: i64, d: 
         EE_UNITS_UB_DO_CONVERT_UNIT => convert_unit(h, a, c, c_bool(d)) as i64,
         EE_UNITS_UB_DO_MAKE_UNIT_COPY => make_unit_copy(h, a, c, b) as i64,
         EE_UNITS_UB_DO_REPLACE_UNIT => replace_unit(h, a, c, b) as i64,
-        EE_UNITS_UB_DO_MAKE_BUILDING => make_building(h, a, c, d, e) as i64,
         EE_UNITS_UB_DO_REPLACE_QUEUED_TECHNOLOGY => {
             replace_queued_technology(h, a, b, c);
             0
@@ -1505,6 +1503,17 @@ pub mod game {
         fn default() -> Self {
             Self::new(|action| (crate::host::game().apply_unit_action)(action))
         }
+    }
+
+    /// Place an order's foundation and submit any automatic replant before
+    /// the caller resolves its network ID and assigns nearby farmers.
+    pub(in crate::units) fn place(
+        player: u64,
+        unit_type: i32,
+        [x, y]: [i32; 2],
+        commands: impl FnMut(UnitAction),
+    ) -> u64 {
+        make_building(&mut Game::new(commands), player, unit_type.into(), x.into(), y.into())
     }
 
     /// A scenario conversion and all of its passenger conversions submit to
@@ -1682,6 +1691,10 @@ pub mod game {
                     }
                     0
                 }
+                EE_UNITS_UB_GATE_REPLACED => {
+                    crate::units::ucb_gate::game::on_replaced(a, b, |request| replace(self, request, false));
+                    0
+                }
                 EE_UNITS_UB_SET_BUILT => {
                     crate::units::cu_body::game::set_built_with_input(
                         a,
@@ -1785,8 +1798,14 @@ pub mod game {
         }
     }
 
-    pub(crate) fn replace_gate_child(request: Replacement) -> u64 {
-        replace(&mut Game::default(), request, false)
+    /// Pack or unpack a building. Its child replacements must use the same
+    /// command stream as the parent.
+    pub fn replace_for_player(request: Replacement, commands: impl FnMut(UnitAction)) -> u64 {
+        replace(&mut Game::new(commands), request, true)
+    }
+
+    pub(crate) fn transfer_passengers(unit: u64, container: u64) {
+        move_passengers(&mut Game::default(), unit, container, false);
     }
 
     /// Safe handle-based entry point for Rust callers.

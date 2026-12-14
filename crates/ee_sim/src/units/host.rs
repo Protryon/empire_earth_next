@@ -235,8 +235,6 @@ pub trait Host {
     fn can_produce(&mut self, player: HostRef, technology: i32) -> bool;
     /// `EECanPlaceOnTile(player, unit_type, x, y, false, 1)`
     fn can_place_on_tile(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> bool;
-    /// `EEMakeBuilding(player, unit_type, x, y)` as an id (EE_UNIT_ID_NONE: none)
-    fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32;
     /// the farms `EEFindFreeFarm(unit, true, &ring)` finds from ring 1 on until it finds none, in order (unit: a
     /// complex unit's id; EE_UNIT_ID_NONE: none)
     fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>);
@@ -396,6 +394,13 @@ pub trait Host {
     /// The cheat's unit of the class for the player at the point's ground, facing pi (its reload cleared, its power
     /// full; the creation sound for the current player)
     fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64);
+}
+
+/// Commands that can complete a building need access to the initiating input
+/// stream. Query-only hosts and ordinary selection commands need no such access.
+pub trait ConstructionHost: Host {
+    /// `EEMakeBuilding(player, unit_type, x, y)` as an id (EE_UNIT_ID_NONE: none)
+    fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32;
     /// The cheat's building of the class for the player at its lower left corner, built (the creation sound for the
     /// current player)
     fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64);
@@ -414,17 +419,23 @@ pub const EE_UNITS_RESEARCH_EPOCH: u8 = 16;
 
 /// The sweep records patrol decisions as part of USGC. Its town hull queries
 /// still run, but only the live host emits independent geometry records.
-pub(super) struct GameHost {
+pub(super) struct GameHost<C = ()> {
+    commands: C,
     pub(super) town_capture: crate::astar::area_ops::GeometryCapture,
 }
 
 impl GameHost {
     pub(super) fn live() -> Self {
-        Self { town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
+        Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn building<C>(commands: C) -> GameHost<C> {
+        GameHost { commands, town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
     pub(super) fn for_sweep() -> Self {
-        Self { town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
+        Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
     }
 }
 
@@ -502,7 +513,7 @@ pub mod game {
 
     use crate::units::uh_body::{self as uh, game::UhGame};
 
-    impl Host for GameHost {
+    impl<C> Host for GameHost<C> {
         fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
             crate::units::store::with_store(|s| s.get(id).copied())
         }
@@ -728,9 +739,6 @@ pub mod game {
                 1,
                 None,
             ) != 0
-        }
-        fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
-            uh::make_building(&mut UhGame::default(), player.0 as usize as u64, unit_type, x, y)
         }
         fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
             uh::free_farms(&mut UhGame::default(), unit, out)
@@ -1129,8 +1137,26 @@ pub mod game {
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             uh::hack_create_unit(&mut UhGame::default(), unit_type, x, y, player_id)
         }
+    }
+
+    impl<C: FnMut(crate::units::uu_body::UnitAction)> ConstructionHost for GameHost<C> {
+        fn make_building(&mut self, player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
+            let building = crate::units::uu_body::game::place(
+                player.0 as usize as u64,
+                unit_type as i32,
+                [x as i32, y as i32],
+                &mut self.commands,
+            );
+            uh::building_id(&mut UhGame::default(), building)
+        }
+
         fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64) {
-            uh::hack_create_building(&mut UhGame::default(), unit_type, x, y, player_id)
+            uh::hack_create_building(&mut UhGame::default(), unit_type, x, y, player_id, |unit| {
+                let complex = crate::units::rec::complex_handle(unit);
+                crate::units::cu_body::game::set_built_with_input(complex, true, false, true, |unit_id| {
+                    (self.commands)(crate::units::uu_body::UnitAction::Replant { unit_id });
+                });
+            })
         }
     }
 }
@@ -1599,10 +1625,6 @@ pub(crate) mod tests {
             self.calls.push(Call::CanPlace(unit_type, x, y));
             self.place
         }
-        fn make_building(&mut self, _player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
-            self.calls.push(Call::MakeBuilding(unit_type, x, y));
-            self.building
-        }
         fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
             self.calls.push(Call::FreeFarms(unit));
             out.clear();
@@ -1889,6 +1911,12 @@ pub(crate) mod tests {
         }
         fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
             self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player_id));
+        }
+    }
+    impl ConstructionHost for MockHost {
+        fn make_building(&mut self, _player: HostRef, unit_type: i64, x: i64, y: i64) -> u32 {
+            self.calls.push(Call::MakeBuilding(unit_type, x, y));
+            self.building
         }
         fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64) {
             self.calls.push(Call::HackBuilding(unit_type, x, y, player_id));
