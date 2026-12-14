@@ -325,17 +325,11 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 }
                 // the upgrade's SetRange and SetMaxVelocity (a class attribute's; on handles)
                 WorldOp::SetRange(arg0, arg1) => {
-                    crate::scenario::event_native::set_range(
-                        arg0 as u64,
-                        crate::scenario::world_route::ee_scenario_bits_f32(arg1),
-                    );
+                    crate::scenario::event_native::set_range(arg0 as u64, arg1);
                     0
                 }
                 WorldOp::SetVelocity(arg0, arg1) => {
-                    crate::scenario::event_native::set_max_velocity(
-                        arg0 as u64,
-                        crate::scenario::world_route::ee_scenario_bits_f32(arg1),
-                    );
+                    crate::scenario::event_native::set_max_velocity(arg0 as u64, arg1);
                     0
                 }
                 // EEPlayer::NoticeTargetPlayer: empty, never overridden

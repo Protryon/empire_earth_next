@@ -1,5 +1,6 @@
 use super::*;
 use crate::scenario::fields::EeScenarioEffectFields;
+use crate::scenario::world_route::ee_scenario_f32_bits as bits;
 use crate::scenario::world_route::{Trace, WorldOp};
 
 /// A fake world: player handle 10, upgrade 20, class 30, units 100.. (unit 101 of another class, 102 not complex),
@@ -113,45 +114,47 @@ fn other_ops_are_the_cpps() {
 #[test]
 fn upgrade_test_looks_up_player_then_upgrade() {
     let mut w = World::new();
-    assert_eq!(w.run(WorldOp::CaUpgrade(2, 7)), 1);
+    assert_eq!(w.run(WorldOp::CaModify(2, 7, 5, false, 0, 0)), 1);
     assert_eq!(w.ops(), vec![Trace::Player, Trace::Upgrade]);
     assert_eq!(w.ops[1].1[..2], [10, 7]);
     let mut w = World::new();
     w.has_upgrade = false;
-    assert_eq!(w.run(WorldOp::CaUpgrade(2, 7)), 0);
+    assert_eq!(w.run(WorldOp::CaModify(2, 7, 5, false, 0, 0)), 0);
     // no player: no lookups at all
     let mut w = World::new();
-    assert_eq!(w.run(WorldOp::CaUpgrade(-1, 7)), 0);
+    assert_eq!(w.run(WorldOp::CaModify(-1, 7, 5, false, 0, 0)), 0);
     assert!(w.ops.is_empty());
     let mut w = World::new();
-    assert_eq!(w.run(WorldOp::CaUpgrade(2, -1)), 0);
+    assert_eq!(w.run(WorldOp::CaModify(2, -1, 5, false, 0, 0)), 0);
     assert_eq!(w.ops(), vec![Trace::Player]);
 }
 
 #[test]
 fn values_by_kind() {
     let mut w = World::new();
-    assert_eq!(w.run(WorldOp::CaValue(2, 7, POWER_PLUS)), -9);
-    assert_eq!(w.run(WorldOp::CaValue(2, 7, ATTACK_PLUS)), bits(2.25));
-    assert_eq!(w.run(WorldOp::CaValue(2, 7, 22)), bits(8.5));
-    w.upgrade.mIsInitialized = true;
-    assert_eq!(w.run(WorldOp::CaValue(2, 7, ANIMAL_AI_ACTIVE_PLUS)), 1);
-    assert_eq!(w.run(WorldOp::CaBase(2, 7, RELOAD_TIME_PLUS)), bits(3.0));
-    assert_eq!(w.run(WorldOp::CaBase(2, 7, RANGE_PLUS)), bits(4.5));
-    assert_eq!(w.run(WorldOp::CaBase(2, 7, 25)), bits(6.0));
+    w.run(WorldOp::CaModify(2, 7, POWER_PLUS as u32, false, 11, 0));
+    assert_eq!(w.upgrade.mPower, 2);
+    w.run(WorldOp::CaModify(2, 7, ATTACK_PLUS as u32, false, 2, 0));
+    assert_eq!(w.upgrade.mAttack, 4.25);
+    w.run(WorldOp::CaModify(2, 7, 22, true, 100, 0));
+    assert_eq!(w.upgrade.mArmor[2], 11.5);
+    w.run(WorldOp::CaModify(2, 7, RELOAD_TIME_PLUS as u32, true, 100, 0));
+    assert_eq!(w.upgrade.mReloadTime, 3);
+    assert_eq!(base(&w.class, RANGE_PLUS), 4.5);
+    assert_eq!(base(&w.class, 25), 6.);
 }
 
 #[test]
 fn plain_sets_write_the_record() {
     let mut w = World::new();
-    w.run(WorldOp::CaSet(2, 7, HIT_POINTS_PLUS, 450));
+    w.run(WorldOp::CaModify(2, 7, HIT_POINTS_PLUS as u32, false, 450, 0));
     assert_eq!(w.upgrade.mMaxHitPoints, 450);
-    w.run(WorldOp::CaSet(2, 7, CAMERA_FOCUS_PLUS, bits(1.5)));
+    w.run(WorldOp::CaModify(2, 7, CAMERA_FOCUS_PLUS as u32, false, 150, 0));
     assert_eq!(w.upgrade.mCameraFocus, 1.5);
-    w.run(WorldOp::CaSet(2, 7, SHOCK_ARMOR_PLUS, bits(0.25)));
-    assert_eq!(w.upgrade.mArmor[0], 0.25);
+    w.run(WorldOp::CaModify(2, 7, SHOCK_ARMOR_PLUS as u32, false, 2, 0));
+    assert_eq!(w.upgrade.mArmor[0], 2.);
     let mut w = World::new();
-    w.run(WorldOp::CaSet(2, 7, RANGE_PLUS, bits(9.0)));
+    w.run(WorldOp::CaModify(2, 7, RANGE_PLUS as u32, false, 9, 0));
     assert_eq!(w.ops(), vec![Trace::Player, Trace::Upgrade, Trace::AttributeClass, Trace::SetRange]);
     assert_eq!(w.ops[3].1[..2], [20, bits(9.0)]);
     assert_eq!(w.upgrade.mRange, 0.0, "the setter's, not the record's");
@@ -160,7 +163,7 @@ fn plain_sets_write_the_record() {
 #[test]
 fn line_of_sight_goes_off_then_on() {
     let mut w = World::new();
-    w.run(WorldOp::CaSet(2, 7, LINE_OF_SIGHT_PLUS, bits(12.0)));
+    w.run(WorldOp::CaModify(2, 7, LINE_OF_SIGHT_PLUS as u32, false, 12, 0));
     let sight: Vec<(Trace, i64)> = w
         .ops
         .iter()
@@ -178,7 +181,7 @@ fn line_of_sight_goes_off_then_on() {
 #[test]
 fn animal_flag_sets_the_herds_last_first() {
     let mut w = World::new();
-    w.run(WorldOp::CaSet(2, 7, ANIMAL_AI_ACTIVE_PLUS, 1));
+    w.run(WorldOp::CaModify(2, 7, ANIMAL_AI_ACTIVE_PLUS as u32, false, 1, 0));
     assert!(w.upgrade.mIsInitialized);
     let mut world = crate::World::default();
     let (_, first) = world.areas_mut().alloc_herd(9);
@@ -195,7 +198,7 @@ fn animal_flag_sets_the_herds_last_first() {
 #[test]
 fn pending_effect_and_capture() {
     let mut w = World::new();
-    w.run(WorldOp::CaPending(2, 7, ATTACK_PLUS, 1, 15, 2));
+    w.run(WorldOp::CaPending(2, 7, ATTACK_PLUS as u32, true, 15, 2));
     let e = w.added.expect("added");
     assert_eq!(e.mAttributeUnit, u32::MAX);
     assert_eq!((e.mType, e.mObjectAction), (EFFECT_OBJECT, OBJECT_ACTION_UNIT_ATTRIBUTE));

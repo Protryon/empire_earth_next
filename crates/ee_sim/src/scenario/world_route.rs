@@ -290,20 +290,13 @@ pub enum WorldOp {
     Unload(u32, f32, f32),
     /// `gWorld.UpdateActiveUnits()`.
     UpdateActive,
-    /// The placement's location = (a, b).
+    /// The placement's location = (a, b)'s f32s.
     AreaLocation(f32, f32),
-    /// Whether player a has an upgrade of unit type b (`GetUpgrade(b) != NULL`; 1/0).
-    CaUpgrade(i64, i64),
-    /// Player a's upgrade of type b: attribute c's current value (a `long`, a `float`'s bits, the animal AI flag).
-    CaValue(i64, i64, i64),
-    /// Player a's upgrade of type b: attribute c's class base as the percent reads it (a `float`'s bits).
-    CaBase(i64, i64, i64),
-    /// Player a's upgrade of type b: attribute c set to d (a `long` or a `float`'s bits; the range and velocity through
-    /// their setters, the line of sight between its units' sight off and on, the animal AI flag into the herds too).
-    CaSet(i64, i64, i64, i64),
+    /// Apply one scenario attribute change. Returns whether the player's upgrade exists.
+    CaModify(i64, i64, u32, bool, i32, i32),
     /// `AddV134Effect` of the Unit-Attribute effect for player a's upgrade of type b: attribute c, percent d, amount e,
     /// mode f.
-    CaPending(i64, i64, i64, i64, i64, i64),
+    CaPending(i64, i64, u32, bool, i32, i32),
     /// TEST ONLY: the SMCU record (kind 1) for player a (-1 none), type b (-1 no upgrade), attribute c (the percent flag
     /// in bit 32), amount d, mode e, the seed before f.
     CaCapture(i64, i64, i64, i64, i64, i64),
@@ -700,8 +693,8 @@ pub enum WorldOp {
     EffectAdd(u64),
     EffectFree(u64),
     /// Upgrade a0's `SetRange(float a1)`, `SetMaxVelocity(float a1)`.
-    SetRange(i64, i64),
-    SetVelocity(i64, i64),
+    SetRange(i64, f32),
+    SetVelocity(i64, f32),
     /// Player a0's `mFirstUnit`; unit a0's `mNext`, `mComplexUnit != NULL`, `mUnitClass`, `mComplexUnit->SightOffHere()`,
     /// `SightOnHere()`.
     AttributeFirstUnit(i64),
@@ -981,10 +974,7 @@ pub(crate) fn route(op: WorldOp) -> EeScenarioWorldRoute {
         | Unload(..)
         | UpdateActive
         | AreaLocation(..)
-        | CaUpgrade(..)
-        | CaValue(..)
-        | CaBase(..)
-        | CaSet(..)
+        | CaModify(..)
         | CaPending(..)
         | CaCapture(..) => R::Run,
         Detach(..)
@@ -1668,10 +1658,7 @@ mod trace {
         Unload(v0,v1,v2) = 182,
         UpdateActive = 183,
         AreaLocation(v0,v1) = 184,
-        CaUpgrade(v0,v1) = 193,
-        CaValue(v0,v1,v2) = 194,
-        CaBase(v0,v1,v2) = 195,
-        CaSet(v0,v1,v2,v3) = 196,
+        CaModify(v0,v1,v2,v3,v4,v5) = 193,
         CaPending(v0,v1,v2,v3,v4,v5) = 197,
         CaCapture(v0,v1,v2,v3,v4,v5) = 198,
         Detach(v0) = 400,
