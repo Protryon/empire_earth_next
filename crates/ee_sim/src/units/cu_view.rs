@@ -137,61 +137,70 @@ fn player_slot_handle(w: &crate::World, index: usize) -> u64 {
     crate::ids::PlayerId::from_index(index).and_then(|id| w.player(id)).map_or(0, |p| p.as_handle())
 }
 
-/// Unit helper reads and writes over unit IDs and object handles.
-pub(crate) fn uh_view(op: i32, a: u64, b: u64, _c: i64, _d: i64, f: &mut [f32; 4]) -> Option<i64> {
-    use crate::units::goal_spec::resolve;
-    use crate::units::uh_body::*;
-    // `ComplexOf(a)` / `UnitOf(a)` (the registry's unit of the id a), the object b
-    let id_h = || resolve(a as u32);
-    let o = U(b);
-    let v = match op {
-        EE_UNITS_UH_MAP_TILE => map_tile(_c, _d),
-        EE_UNITS_UH_TILE_HEIGHT => {
-            f[0] = rec::with_tile_mut(b, |t| t.height()).unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_UH_TILE_X => rec::with_unit(id_h(), |u| long(u.rts.mTileX)).unwrap_or(0),
-        EE_UNITS_UH_TILE_Y => rec::with_unit(id_h(), |u| long(u.rts.mTileY)).unwrap_or(0),
-        EE_UNITS_UH_OBJECT_ID => rec::with_unit(b, |u| i64::from(low32(u.rts.mUnitID))).unwrap_or(0),
-        EE_UNITS_UH_SET_SHIFT_QUEUED => {
-            UnitEdit::QueueShiftBuild.apply(id_h());
-            0
-        }
-        EE_UNITS_UH_PLAYER_ID => rec::with_player(a, |p| ulong(p.rts().get().mPlayerID)).unwrap_or(0),
-        EE_UNITS_UH_UNIT_TYPE_OF => rec::with_unit_class(b, |_, c| ulong(c.fields.mUnitType)).unwrap_or(0),
-        EE_UNITS_UH_COMPLEX_OF_UNIT => rec::complex_handle(b) as i64,
-        EE_UNITS_UH_COMPLEX => id_h() as i64,
-        EE_UNITS_UH_MAX_VELOCITY => {
-            f[0] = rec::with_read(|t| Some(rec::unit_view(t, id_h())?.stats()?.fields().get().mMaxVelocity))
-                .unwrap_or(0.0);
-            0
-        }
-        EE_UNITS_UH_GOAL_STATE => {
-            rec::with_unit(id_h(), |u| u.complex.mGoalState.map_or(0, GoalId::to_raw) as i64).unwrap_or(0)
-        }
-        EE_UNITS_UH_GOAL_KIND => i64::from(crate::units::goal_obj::goal_kind_at(b as usize)),
-        EE_UNITS_UH_HAS_TILE_NODE => i64::from(o.tile_node() != 0),
-        EE_UNITS_UH_STATS_CREATION_SOUND => {
-            rec::with_read(|t| Some(rec::unit_view(t, b)?.stats()?.links().mCreationSound.raw() as i64)).unwrap_or(0)
-        }
-        EE_UNITS_UH_CAN_GARRISON => rec::with_unit_class(id_h(), |_, c| i64::from(c.fields.mCanGarrison)).unwrap_or(0),
-        // units round 22 (was the C++ host's, with its sUhPower): the Bundeswehr power's technology is node b's
-        // first prerequisite
-        EE_UNITS_UH_NODE_BUNDESWEHR => {
-            let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
-            let t = crate::world::WorldRead::begin();
-            let first =
-                crate::world::tech_view::NodeView::of(&t, b).and_then(|n| n.data()).map(|d| d.mPrerequisite1 as i64);
-            i64::from(crate::tech::civ::with_tables(|t| {
-                t.power(bundeswehr).is_some_and(|p| first == Some(i64::from(p.mTechnology)))
-            }))
-        }
-        EE_UNITS_UH_CURRENT_PLAYER_ID => rec::with_read(|t| {
-            crate::world::WorldView::global(t)?.current_player().map(|p| ulong(p.rts().get().mPlayerID))
-        })?,
-        _ => return None,
-    };
-    Some(v)
+impl crate::units::uh_body::UnitProperties for crate::units::uh_body::game::UhGame {
+    fn map_tile(&mut self, x: i64, y: i64) -> u64 {
+        map_tile(x, y) as u64
+    }
+    fn tile_height(&mut self, tile: u64) -> f32 {
+        rec::with_tile_mut(tile, |t| t.height()).unwrap_or(0.)
+    }
+    fn tile_coordinates(&mut self, unit: u32) -> [i32; 2] {
+        rec::with_unit(crate::units::goal_spec::resolve(unit), |u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
+    }
+    fn object_id(&mut self, unit: u64) -> u32 {
+        rec::with_unit(unit, |u| u.rts.mUnitID).unwrap_or_default()
+    }
+    fn set_shift_queued(&mut self, unit: u32) {
+        UnitEdit::QueueShiftBuild.apply(crate::units::goal_spec::resolve(unit));
+    }
+    fn player_id(&mut self, player: u64) -> u32 {
+        rec::with_player(player, |p| p.rts().get().mPlayerID).unwrap_or_default()
+    }
+    fn unit_type_of(&mut self, unit: u64) -> i64 {
+        rec::with_unit_class(unit, |_, c| i64::from(c.fields.mUnitType)).unwrap_or_default()
+    }
+    fn complex_of_unit(&mut self, unit: u64) -> u64 {
+        rec::complex_handle(unit)
+    }
+    fn resolve_unit(&mut self, unit: u32) -> u64 {
+        crate::units::goal_spec::resolve(unit)
+    }
+    fn max_velocity(&mut self, unit: u32) -> f32 {
+        rec::with_read(|t| {
+            Some(rec::unit_view(t, crate::units::goal_spec::resolve(unit))?.stats()?.fields().get().mMaxVelocity)
+        })
+        .unwrap_or(0.0)
+    }
+    fn goal_state(&mut self, unit: u32) -> u64 {
+        rec::with_unit(crate::units::goal_spec::resolve(unit), |u| {
+            u.complex.mGoalState.map_or(0, GoalId::to_raw) as u64
+        })
+        .unwrap_or_default()
+    }
+    fn goal_kind(&mut self, goal: u64) -> i64 {
+        i64::from(crate::units::goal_obj::goal_kind_at(goal as usize))
+    }
+    fn has_tile_node(&mut self, unit: u64) -> bool {
+        U(unit).tile_node() != 0
+    }
+    fn stats_creation_sound(&mut self, unit: u64) -> u64 {
+        rec::with_read(|t| Some(rec::unit_view(t, unit)?.stats()?.links().mCreationSound.raw() as u64))
+            .unwrap_or_default()
+    }
+    fn can_garrison(&mut self, unit: u32) -> bool {
+        rec::with_unit_class(crate::units::goal_spec::resolve(unit), |_, c| c.fields.mCanGarrison).unwrap_or(false)
+    }
+    fn node_bundeswehr(&mut self, node: u64) -> bool {
+        let bundeswehr = crate::tech_consts::EECivPowerID::kCivPowerBundeswehr as i32;
+        let t = crate::world::WorldRead::begin();
+        let first =
+            crate::world::tech_view::NodeView::of(&t, node).and_then(|n| n.data()).map(|d| d.mPrerequisite1 as i64);
+        crate::tech::civ::with_tables(|t| t.power(bundeswehr).is_some_and(|p| first == Some(i64::from(p.mTechnology))))
+    }
+    fn current_player_id(&mut self) -> i64 {
+        rec::with_read(|t| crate::world::WorldView::global(t)?.current_player().map(|p| ulong(p.rts().get().mPlayerID)))
+            .unwrap_or_default()
+    }
 }
 
 /// `gWorld.GetCurrentPlayer()` (None for an index outside the 17 slots, which the C++ read past)

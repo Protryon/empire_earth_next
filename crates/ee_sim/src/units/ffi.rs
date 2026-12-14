@@ -581,8 +581,7 @@ mod tests {
         });
         let matrix = [[42.; 4]; 4];
         place_complex_unit(handle, matrix).unwrap();
-        apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::ClearReload).unwrap();
-        apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::PowerFromStats).unwrap();
+        apply_unit_edit(EditTarget::ComplexOf(handle), UnitEdit::RestoreCombatReadiness).unwrap();
         with_world_mut(|w| {
             let linked = w.units().get(part).unwrap();
             assert_eq!(linked.physical_model.location.m, matrix);
