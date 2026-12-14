@@ -472,23 +472,3 @@ pub(crate) fn tile_visible_to(tile: u64, player: u64) -> bool {
 fn map_rts() -> Option<crate::world::map_fields::EeUnitsRtsMapFields> {
     crate::units::rec::MapSource::Active(0).read(|m| m.rts)
 }
-
-/// The answer of the tree gathering's host's statement `op` when its member's body is Rust (None: the C++ host's).
-pub(crate) fn gt_fwd(op: i32, a: u64, b: u64, c: i64, d: i64) -> Option<i64> {
-    use crate::units::uu_gather_tree::*;
-    Some(match op {
-        EE_UNITS_GT_FREE_SPOT => {
-            i64::from(crate::units::uu_note::gather_spot(|spot| crate::units::uu_ffi::spot(1, a, b, spot)))
-        }
-        EE_UNITS_GT_CAN_GATHER => i64::from(crate::units::eu_body::game::run_can_gather(
-            (a, b),
-            (c as i32 as i64, d as i32 as i64),
-            (false, false),
-        )),
-        EE_UNITS_GT_IS_DROP_SITE => i64::from(crate::units::uc_is::is_drop_site(class_of(a))),
-        EE_UNITS_GT_HAS_GATHER_POINT => {
-            i64::from(crate::units::ucn_noted::ee_units_ucn_has_gather_point(class_of(a), a, b))
-        }
-        _ => return None,
-    })
-}
