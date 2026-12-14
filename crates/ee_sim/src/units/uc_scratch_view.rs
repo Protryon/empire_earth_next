@@ -591,9 +591,6 @@ pub(crate) fn scratch_view(
             [x.unit, 0],
             [b as i32 as i64, c as i32 as i64, i64::from(f[0].to_bits())],
         ),
-        crate::units::uca_air::EE_UNITS_UCA_CONVERT => {
-            crate::units::uu_body::game::convert(x.unit, 0, false, crate::host::game().apply_unit_action) as i64
-        }
         // the unit's epoch's removal media (the rules): the effects' count, the pitch offset, the thunder interval
         crate::units::ucp_people::EE_UNITS_UCP_REMOVAL_EFFECT_COUNT => {
             unit_epoch_media(x)?.removal_effects.len() as i64

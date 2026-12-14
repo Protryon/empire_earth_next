@@ -1066,7 +1066,7 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
                 as i64
         }
         EE_UNITS_UC_FREE_CAMERA => crate::units::host_fwd::free_camera(),
-        EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION | EE_UNITS_UCA_POSITION | EE_UNITS_UCB_POSITION_OF => {
+        EE_UNITS_UC_POSITION | EE_UNITS_UCS_POSITION | EE_UNITS_UCB_POSITION_OF => {
             let of = match op {
                 EE_UNITS_UC_POSITION => a,
                 EE_UNITS_UCB_POSITION_OF => crate::units::rec::complex_handle(a),
