@@ -255,8 +255,8 @@ fn scan_tiles(points: &[[f32; 3]], index: &mut usize, target: (i64, i64), on_map
 mod game {
     use super::*;
     use crate::astar::pm::{self, PathCall};
-    use crate::units::cls_dispatch::{EE_UNITS_BODY_ADJUST_PATH, EE_UNIT_CLASS_BODIES};
     use crate::units::goal_obj;
+    use crate::units::kinds::*;
     use crate::units::rec::{unit_view, with_unit_mut};
     use crate::units::rust_goal::EeUnitsGoalIo;
     use crate::world::{WorldRead, WorldView};
@@ -723,37 +723,28 @@ mod game {
 
     /// `EEUnitClass::AdjustPath(unit, path, smooth)`: the naval classes' bodies (ee_sim::units cls_dispatch.rs).
     pub fn adjust_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let Some((body, sphere, class)) = read(|t| {
+        let Some((kinds, sphere, class)) = read(|t| {
             let u = unit_view(t, unit)?;
             let c = u.class()?;
-            let category = c.category();
-            let body =
-                if category < 256 { EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_ADJUST_PATH][category as usize] } else { 0 };
-            Some((body, c.unit_class().fields.mInnerCollisionSphere, c.handle()))
+            Some((class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle()))
         }) else {
             return;
         };
-        match body {
-            // the naval citizen's (a step under 1 is 1), the priest ship's (a step of 0 is 1)
-            1 | 2 | 5 => {
-                if !smooth {
-                    return;
-                }
-                let mut step = um::lrintf(sphere);
-                if (body == 1 && step <= 0) || step == 0 {
-                    step = 1;
-                }
-                *path = thin_path(path, step);
+        if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
+            crate::units::ucg_sea::sea_animal_path(class, unit, path);
+        } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+            let kept = crate::units::uu_ffi::naval_path(unit, path, smooth);
+            if smooth {
+                *path = kept.iter().map(|&i| path[i as usize]).collect();
             }
-            3 => {
-                // EEAdjustNavalPath (its UUNT note)
-                let kept = crate::units::uu_ffi::naval_path(unit, path, smooth);
-                if smooth {
-                    *path = kept.iter().map(|&i| path[i as usize]).collect();
-                }
+        } else if smooth
+            && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL) != 0
+        {
+            let mut step = um::lrintf(sphere);
+            if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
+                step = 1;
             }
-            4 => crate::units::ucg_sea::sea_animal_path(class, unit, path),
-            _ => {}
+            *path = thin_path(path, step);
         }
     }
 
