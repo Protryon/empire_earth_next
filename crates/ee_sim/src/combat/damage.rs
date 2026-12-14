@@ -7,7 +7,7 @@
 //! Determinism (RUST_PLAN 2.1): the food share is `long x float` rounded by `lrintf` (ApplyHit) or the x86 ceiling
 //! (the splash), as the original; the formulas are lib.rs's; no random draw.
 
-use crate::combat::reads::{Stored, EE_COMBAT_H_COMPLEX, EE_COMBAT_H_OWNER, EE_COMBAT_H_PLAYER};
+use crate::combat::reads::Stored;
 use crate::combat::walks::{area_victims, AreaHost, EeCombatAreaIn, EeCombatHandle};
 use crate::combat::world::{EeCombatWorldHost, WorldHost};
 use crate::combat::{
@@ -49,7 +49,7 @@ pub fn compute_damage<H: WorldHost>(
     h.damage_inputs(unit, target, want_factors.then_some((call.ammo, call.weapon)), &mut i);
     i.armor = h.armor(target, call.weapon);
     i.elevation = 1.0;
-    let (player, other) = (h.handle(EE_COMBAT_H_PLAYER, unit, 0), h.handle(EE_COMBAT_H_PLAYER, target, 0));
+    let (player, other) = (h.unit_player(unit), h.unit_player(target));
     i.same_player = i32::from(other == player);
     // `inUnit->mPlayer->mEnemies[inTarget->mPlayer->GetPlayerID()] == 0`
     let id = h.player_id(other);
@@ -57,9 +57,9 @@ pub fn compute_damage<H: WorldHost>(
     i.herd = i32::from(h.has_herd(unit));
     i.friendly_factor = call.friendly_factor;
     if call.form != DAMAGE_TRAMPLE && hit_factor(&i) > 0.0 {
-        let complex = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
+        let complex = h.complex_unit(target);
         i.elevation = h.elevation_factor(unit, complex);
-        let owner = h.handle(EE_COMBAT_H_OWNER, unit, 0);
+        let owner = h.unit_owner(unit);
         let fanatic = if owner != 0 { owner } else { unit };
         // `IsCloaked()`: `mCloaked > 0` (an unsigned long)
         i.fanatic = i32::from(call.form == DAMAGE_DIRECT && h.cloak_timer(fanatic) != 0);
@@ -186,7 +186,7 @@ impl<H: WorldHost> AreaHost for AreaWorld<'_, H> {
         self.h.class_targetable(unit, true)
     }
     fn same_player(&mut self, unit: EeCombatHandle) -> bool {
-        self.h.handle(EE_COMBAT_H_PLAYER, unit, 0) == self.h.handle(EE_COMBAT_H_PLAYER, self.unit, 0)
+        self.h.unit_player(unit) == self.h.unit_player(self.unit)
     }
     /// One victim: the volcano's effect only, else the splash damage, the kill count and a hunted animal's food.
     fn hit(&mut self, victim: EeCombatHandle) {
@@ -217,7 +217,7 @@ impl<H: WorldHost> AreaHost for AreaWorld<'_, H> {
 /// unit's tile takes its splash hit; `target` (its complex unit) counts as hit already.
 fn area_damage<H: WorldHost>(h: &mut H, unit: EeCombatHandle, class: HitClass, target: EeCombatHandle) {
     let (x, y) = (h.tile_x(unit), h.tile_y(unit));
-    let complex = if target != 0 { h.handle(EE_COMBAT_H_COMPLEX, target, 0) } else { 0 };
+    let complex = if target != 0 { h.complex_unit(target) } else { 0 };
     let input = EeCombatAreaIn {
         tile_x: x,
         tile_y: y,
@@ -240,7 +240,7 @@ pub fn apply_hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombat
 }
 
 fn hit<H: WorldHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatHandle) {
-    let complex = if target != 0 { h.handle(EE_COMBAT_H_COMPLEX, target, 0) } else { 0 };
+    let complex = if target != 0 { h.complex_unit(target) } else { 0 };
     if volcano_effect(h, unit, complex) {
         return;
     }

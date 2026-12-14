@@ -1,6 +1,7 @@
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
-use crate::combat::reads::{QueryHost, EE_COMBAT_H_OWNER};
+use crate::combat::reads::Link;
+use crate::combat::reads::QueryHost;
 use crate::combat::world::EeCombatWorldArgs;
 use ee_base::math::types::{Ge3DLine, GeTransformation};
 use std::collections::BTreeMap;
@@ -31,7 +32,7 @@ const ENEMY: u64 = 0x9100;
 /// amount off the reads' hit points.
 struct World {
     reads: BTreeMap<(Field, u64), u32>,
-    handles: BTreeMap<(i32, u64), u64>,
+    handles: BTreeMap<(Link, u64), u64>,
     class: HitClass,
     armor: f32,
     elevation: f32,
@@ -57,8 +58,8 @@ impl World {
             victims: Vec::new(),
         };
         for (unit, player, id) in [(UNIT, PLAYER, 1), (TARGET, ENEMY, 2), (OTHER, ENEMY, 2)] {
-            w.handles.insert((EE_COMBAT_H_PLAYER, unit), player);
-            w.handles.insert((EE_COMBAT_H_COMPLEX, unit), unit);
+            w.handles.insert((Link::Player, unit), player);
+            w.handles.insert((Link::Complex, unit), unit);
             w.reads.insert((Field::PlayerId, player), id);
             w.reads.insert((Field::HitPoints, unit), 100);
         }
@@ -96,10 +97,36 @@ impl FixtureReads for World {
     }
 }
 impl QueryHost for World {
-    fn handle(&mut self, code: i32, object: EeCombatHandle, _arg: i32) -> EeCombatHandle {
-        self.handles.get(&(code, object)).copied().unwrap_or(0)
+    fn complex_unit(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
     }
-    fn act(&mut self, _code: i32, _object: EeCombatHandle, _arg: i32) {}
+    fn previous_part(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn unit_owner(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Owner, object)).copied().unwrap_or(0)
+    }
+    fn goal_target(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::GoalTarget, object)).copied().unwrap_or(0)
+    }
+    fn unit_player(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
+    }
+    fn previous_on_tile(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn next_on_tile(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn attack_target(&mut self) -> u64 {
+        0
+    }
+    fn active_goal_target(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::ActiveGoalTarget, object)).copied().unwrap_or(0)
+    }
+    fn mark_firing_high(&mut self, _object: u64) {}
+    fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
+    fn ignore_target(&mut self, _object: u64) {}
     fn location(&mut self, _object: EeCombatHandle) -> GeTransformation {
         GeTransformation::IDENTITY
     }
@@ -220,7 +247,7 @@ fn a_direct_hit_without_attack_reads_no_elevation_and_does_nothing() {
 #[test]
 fn a_cloaked_owner_makes_a_fanatic_hit_and_an_ally_takes_a_share() {
     let mut w = World::new();
-    w.handles.insert((EE_COMBAT_H_OWNER, UNIT), OTHER);
+    w.handles.insert((Link::Owner, UNIT), OTHER);
     w.set(Field::CloakTimer, OTHER, 500);
     compute_damage(&mut w, UNIT, TARGET, &direct(10.0));
     assert_eq!(w.records[0].fanatic, 1);
@@ -229,7 +256,7 @@ fn a_cloaked_owner_makes_a_fanatic_hit_and_an_ally_takes_a_share() {
     compute_damage(&mut w, UNIT, TARGET, &splash);
     assert_eq!(w.records[1].fanatic, 0);
     // the own player's unit
-    w.handles.insert((EE_COMBAT_H_PLAYER, TARGET), PLAYER);
+    w.handles.insert((Link::Player, TARGET), PLAYER);
     w.set(Field::Herd, UNIT, 1);
     compute_damage(&mut w, UNIT, TARGET, &direct(10.0));
     assert_eq!((w.records[2].same_player, w.records[2].allied, w.records[2].herd), (1, 1, 1));
@@ -318,7 +345,7 @@ fn the_splash_hits_each_unit_around_once_and_rounds_the_food_up() {
     w.set(Field::TileY, UNIT, 4);
     // the target (counted as hit), another unit twice (two tiles), the attacker's own unit (no friendly factor)
     const OWN: u64 = 0x400;
-    w.handles.insert((EE_COMBAT_H_PLAYER, OWN), PLAYER);
+    w.handles.insert((Link::Player, OWN), PLAYER);
     w.tiles.insert((4, 4), vec![TARGET, OTHER, OWN]);
     w.tiles.insert((5, 4), vec![OTHER]);
     w.set(Field::HitPoints, OTHER, 5);
@@ -344,7 +371,7 @@ fn a_splash_with_a_friendly_factor_hits_the_own_units() {
     w.set_class(10.0, 1.0);
     w.class.friendly_factor = 0.5;
     const OWN: u64 = 0x400;
-    w.handles.insert((EE_COMBAT_H_PLAYER, OWN), PLAYER);
+    w.handles.insert((Link::Player, OWN), PLAYER);
     w.tiles.insert((0, 0), vec![OWN]);
     apply_hit(&mut w, UNIT, 0);
     assert_eq!(w.victims, vec![OWN]);

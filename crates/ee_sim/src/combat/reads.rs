@@ -8,7 +8,27 @@
 //! where and when the original makes them (several reach C++ code that records captures of its own). The facing test
 //! is plain arithmetic over a record ([`EeCombatFacingIn`]) and its turret parts.
 
+#[cfg(not(test))]
+use super::world_views::{read_unit, read_world, write_unit};
+#[cfg(not(test))]
+use crate::world::UnitView;
 use std::cell::RefCell;
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Hash, Eq, PartialEq, PartialOrd, Ord)]
+pub(crate) enum Link {
+    Player,
+    Complex,
+    Owner,
+    GoalTarget,
+    ActiveGoalTarget,
+}
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Effect {
+    FiringHigh(u64),
+    WeaponTag(u64, u32),
+    Ignore(u64),
+}
 
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
@@ -27,33 +47,6 @@ pub const EE_COMBAT_CLASS_WALL: u32 = 1;
 pub const EE_COMBAT_CLASS_PROJECTILE: u32 = 2;
 pub const EE_COMBAT_CLASS_PARATROOPER_BOMBER: u32 = 4;
 pub const EE_COMBAT_CLASS_MELEE: u32 = 8;
-
-// ---- the handles (`QueryHost::handle`)
-
-/// `GetComplexUnit()` (as an `EEUnit*`).
-pub const EE_COMBAT_H_COMPLEX: i32 = 1;
-/// a complex unit's `mPreviousPart`.
-pub const EE_COMBAT_H_PREVIOUS_PART: i32 = 2;
-/// a complex unit's `mOwner`.
-pub const EE_COMBAT_H_OWNER: i32 = 3;
-/// a complex unit's attack-unit goal's `mTarget` (0 without that goal).
-pub const EE_COMBAT_H_GOAL_TARGET: i32 = 4;
-/// `mPlayer`.
-pub const EE_COMBAT_H_PLAYER: i32 = 5;
-/// `static_cast<EEUnit*>(mTileNode->mPrev)`, `->mNext`.
-pub const EE_COMBAT_H_TILE_PREV: i32 = 7;
-pub const EE_COMBAT_H_TILE_NEXT: i32 = 8;
-/// the call's goal's `mTarget` (the attack goal of `IsStillReachable`, `IsGateClosed`).
-pub const EE_COMBAT_H_TARGET: i32 = 9;
-
-// ---- the operations (`QueryHost::act`)
-
-/// a complex unit's `mIsFiringHigh = true`.
-pub const EE_COMBAT_A_FIRING_HIGH: i32 = 1;
-/// a complex unit's `mWeaponTagPoint = arg`.
-pub const EE_COMBAT_A_WEAPON_TAG: i32 = 2;
-/// the call's unit's `IgnoreTarget(<the complex unit>)`.
-pub const EE_COMBAT_A_IGNORE: i32 = 3;
 
 // the constants the bodies compare with (ee/EEUnitClassIDs.h, ee/EEUnitAction.h, EEUnitClass.cpp)
 const TYPE_FLAMING_ARROW: u32 = 0x2d5;
@@ -86,10 +79,18 @@ const PI: f32 = std::f32::consts::PI;
 
 /// The world's reads of the bodies here (`EeCombatQueryHost` over the C++, a mock in the tests).
 pub trait QueryHost: QueryReads {
-    /// `EE_COMBAT_H_*` of `object` with `arg`.
-    fn handle(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> EeCombatHandle;
-    /// `EE_COMBAT_A_*` on `object` with `arg`.
-    fn act(&mut self, code: i32, object: EeCombatHandle, arg: i32);
+    fn complex_unit(&mut self, object: u64) -> u64;
+    fn previous_part(&mut self, object: u64) -> u64;
+    fn unit_owner(&mut self, object: u64) -> u64;
+    fn goal_target(&mut self, object: u64) -> u64;
+    fn unit_player(&mut self, object: u64) -> u64;
+    fn previous_on_tile(&mut self, object: u64) -> u64;
+    fn next_on_tile(&mut self, object: u64) -> u64;
+    fn attack_target(&mut self) -> u64;
+    fn active_goal_target(&mut self, object: u64) -> u64;
+    fn mark_firing_high(&mut self, object: u64);
+    fn set_weapon_tag(&mut self, object: u64, tag: u32);
+    fn ignore_target(&mut self, object: u64);
     /// a complex unit's `mPhysicalModel.GetLocation()`.
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation;
     /// a complex unit's location's x, y, z (the location's translation).
@@ -111,7 +112,7 @@ pub trait QueryHost: QueryReads {
 /// The first part of a part chain (`while (mPreviousPart) ...`).
 fn first_part<H: QueryHost>(h: &mut H, mut unit: EeCombatHandle) -> EeCombatHandle {
     loop {
-        let previous = h.handle(EE_COMBAT_H_PREVIOUS_PART, unit, 0);
+        let previous = h.previous_part(unit);
         if previous == 0 {
             return unit;
         }
@@ -147,10 +148,10 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
     let segment = direction.magnitude_squared() > scale * scale;
     let line = Ge3DLine { start: position, direction };
     let attack = h.has_attack_goal(unit);
-    let goal_target = if attack { h.handle(EE_COMBAT_H_GOAL_TARGET, unit, 0) } else { 0 };
+    let goal_target = if attack { h.goal_target(unit) } else { 0 };
     let mut result: EeCombatHandle = 0;
     if attack && goal_target != 0 {
-        let target = h.handle(EE_COMBAT_H_COMPLEX, goal_target, 0);
+        let target = h.complex_unit(goal_target);
         if target != 0 && h.has_model(target) {
             // `GETransformation::DistanceSquaredTo` of the two locations: their translations only
             let (from, to) = (h.position(unit), h.position(target));
@@ -177,12 +178,12 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
         while i < region.len() && result == 0 {
             let candidate = region[i];
             i += 1;
-            if !h.class_targetable(candidate, false) || candidate == h.handle(EE_COMBAT_H_OWNER, unit, 0) {
+            if !h.class_targetable(candidate, false) || candidate == h.unit_owner(unit) {
                 continue;
             }
             let flags = h.class_flags(candidate);
             if (flags & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0 && {
-                let owner = h.handle(EE_COMBAT_H_OWNER, unit, 0);
+                let owner = h.unit_owner(unit);
                 h.class_flags(owner) & EE_COMBAT_CLASS_PARATROOPER_BOMBER != 0
             }) || !h.has_model(candidate)
             {
@@ -195,8 +196,8 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
                 }
                 // the target's first part (none without an attack goal or a complex target)
                 let goal_carrier = if attack {
-                    let target = h.handle(EE_COMBAT_H_GOAL_TARGET, unit, 0);
-                    match h.handle(EE_COMBAT_H_COMPLEX, target, 0) {
+                    let target = h.goal_target(unit);
+                    match h.complex_unit(target) {
                         0 => 0,
                         carrier => first_part(h, carrier),
                     }
@@ -205,14 +206,14 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
                 };
                 let carrier = first_part(h, candidate);
                 if goal_carrier != carrier && {
-                    let owner = h.handle(EE_COMBAT_H_OWNER, unit, 0);
+                    let owner = h.unit_owner(unit);
                     h.fire_over_walls(owner) && h.firing_high(owner)
                 } {
                     continue;
                 }
             } else {
-                let player = h.handle(EE_COMBAT_H_PLAYER, candidate, 0);
-                let own = h.handle(EE_COMBAT_H_PLAYER, unit, 0);
+                let player = h.unit_player(candidate);
+                let own = h.unit_player(unit);
                 if player == own
                     || {
                         let id = h.player_id(player);
@@ -241,13 +242,10 @@ pub fn impact_unit<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> EeCombatHan
         }
     }
     if result != 0 && attack {
-        let owner = h.handle(EE_COMBAT_H_OWNER, unit, 0);
-        if owner != 0
-            && result != h.handle(EE_COMBAT_H_GOAL_TARGET, unit, 0)
-            && h.in_unit_set(result, SET_FIRE_HIGH)
-            && !h.firing_high(owner)
+        let owner = h.unit_owner(unit);
+        if owner != 0 && result != h.goal_target(unit) && h.in_unit_set(result, SET_FIRE_HIGH) && !h.firing_high(owner)
         {
-            h.act(EE_COMBAT_A_FIRING_HIGH, owner, 0);
+            h.mark_firing_high(owner);
         }
     }
     result
@@ -282,7 +280,7 @@ pub fn in_reach<H: QueryHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatH
     let mut index = first;
     loop {
         if h.weapon_tag(unit) != index {
-            h.act(EE_COMBAT_A_WEAPON_TAG, unit, index as i32);
+            h.set_weapon_tag(unit, index);
         }
         let result = h.ballistic_hit(target);
         if count <= 1 {
@@ -298,10 +296,10 @@ pub fn in_reach<H: QueryHost>(h: &mut H, unit: EeCombatHandle, target: EeCombatH
 /// `EEUGAttackUnit::IsStillReachable(unit)`: a melee unit must reach the target, any unit find an attack spot, at
 /// most 25 path attempts; if not, the unit starts ignoring the target (unless it already does).
 pub fn still_reachable<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
-    let target = h.handle(EE_COMBAT_H_TARGET, unit, 0);
+    let target = h.attack_target();
     let mut result = false;
     if h.class_flags(unit) & EE_COMBAT_CLASS_MELEE == 0 || h.can_reach_unit(target) {
-        let complex = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
+        let complex = h.complex_unit(target);
         result = h.attack_reachable(complex);
         if result {
             result = h.path_attempts(unit) <= 0x19;
@@ -310,24 +308,24 @@ pub fn still_reachable<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
             }
         }
     }
-    let complex = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
+    let complex = h.complex_unit(target);
     if complex != 0 && !h.target_ignored(complex) {
-        h.act(EE_COMBAT_A_IGNORE, complex, 0);
+        h.ignore_target(complex);
     }
     result
 }
 
 /// `EEUGAttackUnit::IsGateClosed(unit)`: the target is a gate's middle part whose gate is not closed (despite the
 /// name).
-pub fn gate_closed<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
-    let target = h.handle(EE_COMBAT_H_TARGET, unit, 0);
+pub fn gate_closed<H: QueryHost>(h: &mut H) -> bool {
+    let target = h.attack_target();
     if h.category(target) != CATEGORY_GATE {
         return false;
     }
     if h.side_part(target) {
         return false;
     }
-    let complex = h.handle(EE_COMBAT_H_COMPLEX, target, 0);
+    let complex = h.complex_unit(target);
     let carrier = first_part(h, complex);
     h.command_type(carrier) != ACTION_CLOSED
 }
@@ -351,7 +349,7 @@ fn passed_over<H: QueryHost>(
     tile: (i32, i32),
     reach_squared: f32,
 ) -> bool {
-    let other = h.handle(EE_COMBAT_H_PLAYER, candidate, 0);
+    let other = h.unit_player(candidate);
     if other == player {
         return true;
     }
@@ -379,14 +377,14 @@ pub fn enemy_in_range<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
     }
     let x = h.tile_x(unit);
     let y = h.tile_y(unit);
-    let player = h.handle(EE_COMBAT_H_PLAYER, unit, 0);
+    let player = h.unit_player(unit);
     let reach = h.line_of_sight(unit);
     let outer = (reach + 4.0) * (reach + 4.0);
     let reach_squared = reach * reach;
-    let mut forward = h.handle(EE_COMBAT_H_TILE_PREV, unit, 0);
-    let forward_unit = if forward != 0 { h.handle(EE_COMBAT_H_COMPLEX, forward, 0) } else { 0 };
-    let mut backward = h.handle(EE_COMBAT_H_TILE_NEXT, unit, 0);
-    let backward_unit = if backward != 0 { h.handle(EE_COMBAT_H_COMPLEX, backward, 0) } else { 0 };
+    let mut forward = h.previous_on_tile(unit);
+    let forward_unit = if forward != 0 { h.complex_unit(forward) } else { 0 };
+    let mut backward = h.next_on_tile(unit);
+    let backward_unit = if backward != 0 { h.complex_unit(backward) } else { 0 };
     let (mut done, mut back_done) = (false, false);
     while !done || !back_done {
         if !done {
@@ -397,7 +395,7 @@ pub fn enemy_in_range<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
             if !near {
                 done = true;
             } else if passed_over(h, forward, forward_unit, player, (x, y), reach_squared) {
-                forward = h.handle(EE_COMBAT_H_TILE_PREV, forward, 0);
+                forward = h.previous_on_tile(forward);
             } else {
                 return true;
             }
@@ -411,7 +409,7 @@ pub fn enemy_in_range<H: QueryHost>(h: &mut H, unit: EeCombatHandle) -> bool {
         } {
             back_done = true;
         } else if passed_over(h, backward, backward_unit, player, (x, y), reach_squared) {
-            backward = h.handle(EE_COMBAT_H_TILE_NEXT, backward, 0);
+            backward = h.next_on_tile(backward);
         } else {
             return true;
         }
@@ -567,24 +565,47 @@ impl<'a, H: QueryHost> Stored<'a, H> {
 }
 
 impl<H: QueryHost> QueryHost for Stored<'_, H> {
-    fn handle(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> EeCombatHandle {
-        let resolved = self.read_records(|w| match code {
-            EE_COMBAT_H_PLAYER => store::unit_of_in(w, object).map(|r| r.player),
-            // `GetComplexUnit()`: the unit itself or none from the store; another object from the host
-            EE_COMBAT_H_COMPLEX => match store::unit_of_in(w, object).map(|r| r.complex) {
-                Some(EE_COMBAT_STORED_COMPLEX_SELF) => Some(object),
-                Some(EE_COMBAT_STORED_COMPLEX_NONE) => Some(0),
-                _ => None,
-            },
+    fn complex_unit(&mut self, object: u64) -> u64 {
+        self.read_records(|w| match store::unit_of_in(w, object)?.complex {
+            EE_COMBAT_STORED_COMPLEX_SELF => Some(object),
+            EE_COMBAT_STORED_COMPLEX_NONE => Some(0),
             _ => None,
-        });
-        if let Some(h) = resolved {
-            return h;
-        }
-        self.host.handle(code, object, arg)
+        })
+        .unwrap_or_else(|| self.host.complex_unit(object))
     }
-    fn act(&mut self, code: i32, object: EeCombatHandle, arg: i32) {
-        self.host.act(code, object, arg)
+    fn previous_part(&mut self, object: u64) -> u64 {
+        self.host.previous_part(object)
+    }
+    fn unit_owner(&mut self, object: u64) -> u64 {
+        self.host.unit_owner(object)
+    }
+    fn goal_target(&mut self, object: u64) -> u64 {
+        self.host.goal_target(object)
+    }
+    fn unit_player(&mut self, object: u64) -> u64 {
+        self.read_records(|w| store::unit_of_in(w, object).map(|r| r.player))
+            .unwrap_or_else(|| self.host.unit_player(object))
+    }
+    fn previous_on_tile(&mut self, object: u64) -> u64 {
+        self.host.previous_on_tile(object)
+    }
+    fn next_on_tile(&mut self, object: u64) -> u64 {
+        self.host.next_on_tile(object)
+    }
+    fn attack_target(&mut self) -> u64 {
+        self.host.attack_target()
+    }
+    fn active_goal_target(&mut self, object: u64) -> u64 {
+        self.host.active_goal_target(object)
+    }
+    fn mark_firing_high(&mut self, object: u64) {
+        self.host.mark_firing_high(object)
+    }
+    fn set_weapon_tag(&mut self, object: u64, tag: u32) {
+        self.host.set_weapon_tag(object, tag)
+    }
+    fn ignore_target(&mut self, object: u64) {
+        self.host.ignore_target(object)
     }
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
         self.host.location(object)
@@ -623,8 +644,6 @@ pub type CombatIntersectsFn =
 #[derive(Clone, Copy)]
 pub struct EeCombatQueryHost<'a> {
     pub ctx: Option<&'a RefCell<QueryContext>>,
-    pub handle: fn(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, arg: i32) -> u64,
-    pub act: fn(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, arg: i32),
     /// the location's `mMatrix` row by row
     pub location: fn(ctx: Option<&RefCell<QueryContext>>, object: u64) -> [f32; 16],
     /// `line`: start x, y, z, direction x, y, z (None: whole model, not a segment)
@@ -633,32 +652,112 @@ pub struct EeCombatQueryHost<'a> {
 }
 
 impl QueryHost for EeCombatQueryHost<'_> {
-    fn handle(&mut self, code: i32, object: EeCombatHandle, arg: i32) -> EeCombatHandle {
-        #[cfg(not(test))]
-        if let Some(v) = crate::combat::cg_view::query_plain_handle(code, object) {
-            return v;
-        }
-        #[cfg(not(test))]
-        if let Some(ctx) = self.ctx {
-            if let Some(v) = crate::combat::cg_view::query_context_handle(ctx, code) {
-                return v;
-            }
-        }
-        (self.handle)(self.ctx, code, object, arg)
+    #[cfg(not(test))]
+    fn complex_unit(&mut self, object: u64) -> u64 {
+        read_world(|w| UnitView::from_world_handle(w, object).map_or(0, |u| u.complex_unit_handle_in(w)))
     }
-    fn act(&mut self, code: i32, object: EeCombatHandle, arg: i32) {
-        #[cfg(not(test))]
-        if crate::combat::cg_view::query_plain_act(code, object, arg).is_some() {
-            return;
-        }
-        #[cfg(not(test))]
-        if let Some(ctx) = self.ctx {
-            if crate::combat::cg_view::query_context_act(ctx, code, object).is_some() {
-                return;
-            }
-        }
-        (self.act)(self.ctx, code, object, arg);
+    #[cfg(test)]
+    fn complex_unit(&mut self, object: u64) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().complex_unit(object)
     }
+    #[cfg(not(test))]
+    fn previous_part(&mut self, object: u64) -> u64 {
+        read_world(|w| {
+            UnitView::from_world_handle(w, object)
+                .and_then(|u| u.previous_part_id())
+                .and_then(|id| w.units().handle_of(id))
+                .unwrap_or(0)
+        })
+    }
+    #[cfg(test)]
+    fn previous_part(&mut self, object: u64) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().previous_part(object)
+    }
+    #[cfg(not(test))]
+    fn unit_owner(&mut self, object: u64) -> u64 {
+        read_world(|w| {
+            UnitView::from_world_handle(w, object)
+                .and_then(|u| u.owner_id())
+                .and_then(|id| w.units().handle_of(id))
+                .unwrap_or(0)
+        })
+    }
+    #[cfg(test)]
+    fn unit_owner(&mut self, object: u64) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().unit_owner(object)
+    }
+    #[cfg(not(test))]
+    fn goal_target(&mut self, object: u64) -> u64 {
+        crate::combat::cg_query::cgq_shot_target(object)
+    }
+    #[cfg(test)]
+    fn goal_target(&mut self, object: u64) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().goal_target(object)
+    }
+    #[cfg(not(test))]
+    fn unit_player(&mut self, _object: u64) -> u64 {
+        0
+    }
+    #[cfg(test)]
+    fn unit_player(&mut self, object: u64) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().unit_player(object)
+    }
+    #[cfg(not(test))]
+    fn previous_on_tile(&mut self, object: u64) -> u64 {
+        read_unit(object, |u| u.tile_node.map_or(0, |l| l.prev as u64)).unwrap_or(0)
+    }
+    #[cfg(test)]
+    fn previous_on_tile(&mut self, object: u64) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().previous_on_tile(object)
+    }
+    #[cfg(not(test))]
+    fn next_on_tile(&mut self, object: u64) -> u64 {
+        read_unit(object, |u| u.tile_node.map_or(0, |l| l.next as u64)).unwrap_or(0)
+    }
+    #[cfg(test)]
+    fn next_on_tile(&mut self, object: u64) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().next_on_tile(object)
+    }
+    #[cfg(not(test))]
+    fn attack_target(&mut self) -> u64 {
+        let Some(ctx) = self.ctx else { return 0 };
+        let goal = ctx.borrow().goal;
+        crate::combat::goal_attack::ee_combat_attack_of(goal).target
+    }
+    #[cfg(test)]
+    fn attack_target(&mut self) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().attack_target()
+    }
+    #[cfg(not(test))]
+    fn active_goal_target(&mut self, object: u64) -> u64 {
+        let goal = read_world(|w| UnitView::from_world_handle(w, object).map(|u| u.active_goal_handle()));
+        goal.map_or(0, |goal| crate::combat::goal_attack::ee_combat_attack_of(goal).target)
+    }
+    #[cfg(test)]
+    fn active_goal_target(&mut self, object: u64) -> u64 {
+        self.ctx.unwrap().borrow_mut().fixture.as_deref_mut().unwrap().active_goal_target(object)
+    }
+    #[cfg(not(test))]
+    fn mark_firing_high(&mut self, object: u64) {
+        write_unit(object, |u| u.complex.mIsFiringHigh = true);
+    }
+    #[cfg(test)]
+    fn mark_firing_high(&mut self, _object: u64) {}
+    #[cfg(not(test))]
+    fn set_weapon_tag(&mut self, object: u64, tag: u32) {
+        write_unit(object, |u| u.complex.mWeaponTagPoint = tag);
+    }
+    #[cfg(test)]
+    fn set_weapon_tag(&mut self, _object: u64, _tag: u32) {}
+    #[cfg(not(test))]
+    fn ignore_target(&mut self, object: u64) {
+        if let Some(ctx) = self.ctx {
+            let unit = ctx.borrow().unit;
+            crate::units::cu_small::ignore_target(&mut crate::units::cu_body::game::Game::default(), unit, object);
+        }
+    }
+    #[cfg(test)]
+    fn ignore_target(&mut self, _object: u64) {}
     fn location(&mut self, object: EeCombatHandle) -> GeTransformation {
         matrix(&(self.location)(self.ctx, object))
     }
@@ -701,8 +800,8 @@ pub fn host_still_reachable(unit: u64, host: &mut EeCombatQueryHost) -> bool {
 }
 
 /// `IsGateClosed` of `unit` (its attack goal is the host's).
-pub fn host_gate_closed(unit: u64, host: &mut EeCombatQueryHost) -> bool {
-    gate_closed(&mut Stored::new(host), unit)
+pub fn host_gate_closed(host: &mut EeCombatQueryHost) -> bool {
+    gate_closed(&mut Stored::new(host))
 }
 
 /// `EEUGHealUnit::IsInRange` of `healer` on `target`.

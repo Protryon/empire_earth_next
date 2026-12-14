@@ -1,6 +1,7 @@
 use super::*;
 use crate::combat::query_views::{Field, FixtureReads};
 use crate::combat::reads::EE_COMBAT_CLASS_PROJECTILE;
+use crate::combat::reads::{Effect, Link};
 use ee_base::math::types::{Ge3DLine, GeTransformation};
 use std::collections::HashMap;
 
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct World {
     reads: HashMap<(Field, u64), u32>,
-    handles: HashMap<(i32, u64), u64>,
+    handles: HashMap<(Link, u64), u64>,
     ignored: HashMap<u64, Vec<Ignored>>,
     answers: HashMap<(i32, u64, u64), u64>,
     outs: HashMap<(i32, u64, u64), EeCombatWorldArgs>,
@@ -25,7 +26,7 @@ pub(crate) struct World {
     paths: Vec<AttackPath>,
     first_tile: Option<(i32, i32)>,
     log: Vec<(i32, u64, u64, EeCombatWorldArgs)>,
-    acts: Vec<(i32, u64, i32)>,
+    acts: Vec<Effect>,
 }
 
 impl World {
@@ -65,11 +66,41 @@ impl FixtureReads for World {
     }
 }
 impl QueryHost for World {
-    fn handle(&mut self, code: i32, object: EeCombatHandle, _arg: i32) -> EeCombatHandle {
-        self.handles.get(&(code, object)).copied().unwrap_or(0)
+    fn complex_unit(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Complex, object)).copied().unwrap_or(0)
     }
-    fn act(&mut self, code: i32, object: EeCombatHandle, arg: i32) {
-        self.acts.push((code, object, arg));
+    fn previous_part(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn unit_owner(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Owner, object)).copied().unwrap_or(0)
+    }
+    fn goal_target(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::GoalTarget, object)).copied().unwrap_or(0)
+    }
+    fn unit_player(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::Player, object)).copied().unwrap_or(0)
+    }
+    fn previous_on_tile(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn next_on_tile(&mut self, _object: u64) -> u64 {
+        0
+    }
+    fn attack_target(&mut self) -> u64 {
+        0
+    }
+    fn active_goal_target(&mut self, object: u64) -> u64 {
+        self.handles.get(&(Link::ActiveGoalTarget, object)).copied().unwrap_or(0)
+    }
+    fn mark_firing_high(&mut self, object: u64) {
+        self.acts.push(Effect::FiringHigh(object));
+    }
+    fn set_weapon_tag(&mut self, object: u64, tag: u32) {
+        self.acts.push(Effect::WeaponTag(object, tag));
+    }
+    fn ignore_target(&mut self, object: u64) {
+        self.acts.push(Effect::Ignore(object));
     }
     fn location(&mut self, _object: EeCombatHandle) -> GeTransformation {
         GeTransformation::IDENTITY
@@ -389,14 +420,14 @@ const GOAL_TARGET: u64 = 0x300;
 fn attacked_world() -> World {
     let mut w = World::default();
     w.answer(EE_COMBAT_W_LAST_ATTACKER, UNIT, 0, TARGET).answer(EE_COMBAT_W_SEEN_BY_OWNER, TARGET, UNIT, 1);
-    w.handles.insert((EE_COMBAT_H_PLAYER, UNIT), PLAYER);
-    w.handles.insert((EE_COMBAT_H_PLAYER, TARGET), ENEMY);
+    w.handles.insert((Link::Player, UNIT), PLAYER);
+    w.handles.insert((Link::Player, TARGET), ENEMY);
     w.set(Field::PlayerId, PLAYER, 2).set(Field::PlayerId, ENEMY, 3);
     w
 }
 
 fn helper(w: &mut World, near: u64) {
-    w.handles.insert((EE_COMBAT_H_PLAYER, near), PLAYER);
+    w.handles.insert((Link::Player, near), PLAYER);
     w.set(Field::HitPoints, near, 10).set(Field::TargetsEnemies, near, 1);
     w.set(Field::MovesFreely, near, 1).set(Field::GoalKind, near, u32::MAX);
     w.answer(EE_COMBAT_W_CAN_ATTACK_CLASS, near, TARGET, 1);
@@ -463,11 +494,41 @@ fn the_helpers_go_backwards_and_join_or_ignore_by_reach() {
         }
     }
     impl QueryHost for Near<'_> {
-        fn handle(&mut self, c: i32, o: u64, a: i32) -> u64 {
-            self.w.handle(c, o, a)
+        fn complex_unit(&mut self, object: u64) -> u64 {
+            self.w.complex_unit(object)
         }
-        fn act(&mut self, c: i32, o: u64, a: i32) {
-            self.w.act(c, o, a)
+        fn previous_part(&mut self, object: u64) -> u64 {
+            self.w.previous_part(object)
+        }
+        fn unit_owner(&mut self, object: u64) -> u64 {
+            self.w.unit_owner(object)
+        }
+        fn goal_target(&mut self, object: u64) -> u64 {
+            self.w.goal_target(object)
+        }
+        fn unit_player(&mut self, object: u64) -> u64 {
+            self.w.unit_player(object)
+        }
+        fn previous_on_tile(&mut self, object: u64) -> u64 {
+            self.w.previous_on_tile(object)
+        }
+        fn next_on_tile(&mut self, object: u64) -> u64 {
+            self.w.next_on_tile(object)
+        }
+        fn attack_target(&mut self) -> u64 {
+            self.w.attack_target()
+        }
+        fn active_goal_target(&mut self, object: u64) -> u64 {
+            self.w.active_goal_target(object)
+        }
+        fn mark_firing_high(&mut self, object: u64) {
+            self.w.mark_firing_high(object)
+        }
+        fn set_weapon_tag(&mut self, object: u64, tag: u32) {
+            self.w.set_weapon_tag(object, tag)
+        }
+        fn ignore_target(&mut self, object: u64) {
+            self.w.ignore_target(object)
         }
         fn location(&mut self, o: u64) -> GeTransformation {
             self.w.location(o)
@@ -527,7 +588,7 @@ fn a_helper_must_be_idle_or_besieging_an_unarmed_building() {
         w.set(Field::HitPoints, near, 0);
     }));
     assert!(!screen(&|w| {
-        w.handles.insert((EE_COMBAT_H_PLAYER, near), ENEMY);
+        w.handles.insert((Link::Player, near), ENEMY);
     }));
     assert!(!screen(&|w| {
         w.set(Field::TargetsEnemies, near, 0);
@@ -547,7 +608,7 @@ fn a_helper_must_be_idle_or_besieging_an_unarmed_building() {
     let goal = |b1c: u32, kind: u32, building: u32, attack: f32| {
         move |w: &mut World| {
             w.set(Field::GoalKind, near, kind).set(Field::GoalB1C, near, b1c);
-            w.handles.insert((EE_COMBAT_H_GOAL_TARGET, near), GOAL_TARGET);
+            w.handles.insert((Link::GoalTarget, near), GOAL_TARGET);
             w.set(Field::LandBuilding, GOAL_TARGET, building).real(Field::Attack, GOAL_TARGET, attack);
         }
     };
@@ -602,7 +663,7 @@ fn a_direct_shot_hits_the_target_or_its_blocker() {
     assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, EE_COMBAT_W_LINE_BLOCKED, APPLY_HIT]);
     assert_eq!(w.first(APPLY_HIT).2, DROP);
     // the weapon tag point moves on (0 + 1) % 3
-    assert_eq!(w.acts, vec![(EE_COMBAT_A_WEAPON_TAG, UNIT, 1)]);
+    assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 1)]);
 
     // an enemy blocker takes the hit
     let mut w = shot_world(0);
@@ -610,8 +671,8 @@ fn a_direct_shot_hits_the_target_or_its_blocker() {
     out[0] = BLOCKER as i64;
     w.outs.insert((EE_COMBAT_W_LINE_BLOCKED, UNIT, DROP), out);
     w.answer(EE_COMBAT_W_LINE_BLOCKED, UNIT, DROP, 1);
-    w.handles.insert((EE_COMBAT_H_PLAYER, UNIT), PLAYER);
-    w.handles.insert((EE_COMBAT_H_PLAYER, BLOCKER), ENEMY);
+    w.handles.insert((Link::Player, UNIT), PLAYER);
+    w.handles.insert((Link::Player, BLOCKER), ENEMY);
     w.set(Field::PlayerId, ENEMY, 3);
     w.reads.insert((Field::Enemy, PLAYER), 1);
     fire_shot(&mut w, UNIT);
@@ -689,13 +750,13 @@ fn a_capital_ships_special_attack_fires_from_its_last_tag_point_once() {
     );
     assert_eq!(w.first(EE_COMBAT_W_START_ACTION).3[0], W_ACTION_IDLE);
     // the last tag point (2) set; the mock keeps the read at 0, so the next is (0 + 1) % 3 = 1
-    assert_eq!(w.acts, vec![(EE_COMBAT_A_WEAPON_TAG, UNIT, 2), (EE_COMBAT_A_WEAPON_TAG, UNIT, 1)]);
+    assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 2), Effect::WeaponTag(UNIT, 1)]);
     // a capital ship skips its last (special) tag point in the turn
     let mut w = shot_world(EE_COMBAT_SHOT_CLASS_PROJECTILE);
     w.set(Field::UnitType, UNIT, W_TYPE_CAPITAL_SHIP_YAMATO).set(Field::WeaponTag, UNIT, 1);
     fire_shot(&mut w, UNIT);
     assert_eq!(w.ops(), vec![EE_COMBAT_W_FIND_DROP, APPLY_HIT]);
-    assert_eq!(w.acts, vec![(EE_COMBAT_A_WEAPON_TAG, UNIT, 0)]);
+    assert_eq!(w.acts, vec![Effect::WeaponTag(UNIT, 0)]);
 }
 
 #[test]
@@ -747,10 +808,6 @@ fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
     fn fixture(ctx: Option<&RefCell<QueryContext>>) -> std::cell::RefMut<'_, World> {
         std::cell::RefMut::map(ctx.unwrap().borrow_mut(), |ctx| ctx.fixture.as_deref_mut().unwrap())
     }
-    fn handle(ctx: Option<&RefCell<QueryContext>>, code: i32, object: u64, arg: i32) -> u64 {
-        QueryHost::handle(&mut *fixture(ctx), code, object, arg)
-    }
-    fn act(_: Option<&RefCell<QueryContext>>, _: i32, _: u64, _: i32) {}
     fn location(_: Option<&RefCell<QueryContext>>, _: u64) -> [f32; 16] {
         [0.0; 16]
     }
@@ -771,7 +828,7 @@ fn the_world_entry_point_dispatches_and_writes_the_tile_only_when_set() {
     }
     let ctx = RefCell::new(QueryContext { fixture: Some(Box::new(reachable_world())), ..Default::default() });
     let host = EeCombatWorldHost {
-        query: EeCombatQueryHost { ctx: Some(&ctx), handle, act, location, intersects, footprint_tile: footprint },
+        query: EeCombatQueryHost { ctx: Some(&ctx), location, intersects, footprint_tile: footprint },
         op,
         class: 0,
     };
