@@ -179,7 +179,6 @@ pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> 
                 fx as usize + core::mem::offset_of!(preload_media::EeGameGraphicEffect, fields),
             )
         },
-        sound_sample_id: |sound| preload_media::sound_sample_id(sound as usize),
     });
     #[cfg(not(test))]
     if let Some(driver) = sim_driver::driver::driver() {

@@ -3,7 +3,7 @@
 //! `ee_sim`'s unit hosts answer `EESoundObject`, `SESoundManager`, `SESMInstanceNode`, and `EEGraphicEffect`
 //! operations through these exports instead of calling back into C++.
 
-use std::ffi::c_void;
+use ee_sim::units::audio::Command;
 
 use ee_audio::sound::managerobj::{
     ee_sound_manager_node_instance_id, ee_sound_manager_node_is_looping, ee_sound_manager_node_sample_id,
@@ -20,80 +20,44 @@ fn sound_manager() -> usize {
     super::globals::get!(gSoundManager) as usize
 }
 
-/// `EESoundObject::Get(index)`.
-pub fn ee_units_snd_get(index: u32) -> *mut c_void {
-    crate::preload_media::sound_get(index) as *mut c_void
-}
-
-/// `EESoundObject::Play(vol, pan, pitch)`.
-pub fn ee_units_snd_play(sound: u64, vol: f32, pan: f32, pitch: f32) -> i32 {
-    play_sound(sound as usize, vol, pan, pitch)
-}
-
-/// `EESoundObject::mVolume`.
-pub fn ee_units_snd_volume(sound: u64) -> f32 {
-    crate::preload_media::sound_fields(sound as usize).mVolume
-}
-
-/// `gSoundManager->Play(sound->mSampleID, vol, pan, pitch, looping, NULL)`.
-/// If `use_sound_vol` is true, `vol` is replaced by `sound->mVolume`.
-/// If `use_sound_looping` is true, `looping` is `sound->mLooping`, else `false`.
-pub fn ee_units_snd_play_sample(
-    sound: u64,
-    vol: f32,
-    pan: f32,
-    pitch: f32,
-    use_sound_vol: bool,
-    use_sound_looping: bool,
-) {
-    let Some(s) = sound_obj(sound as usize) else { return };
-    let fields = s.fields();
-    let v = if use_sound_vol { fields.mVolume } else { vol };
-    let l = use_sound_looping && fields.mLooping;
-    ee_sound_manager_play(sound_manager(), s.sample(), v, pan, pitch, l);
-}
-
-/// `gSoundManager->PlayAndReturnReferencedNode(sound->mSampleID, vol, pan, pitch, sound->mLooping, name)`.
-pub fn ee_units_snd_play_node(sound: u64, vol: f32, pan: f32, pitch: f32) -> u64 {
-    let Some(s) = sound_obj(sound as usize) else { return 0 };
-    ee_sound_manager_play_node(sound_manager(), s.sample(), vol, pan, pitch, s.fields().mLooping) as u64
-}
-
-/// `SESMInstanceNode` / `gSoundManager` node operations:
-/// 0=Reference, 1=Dereference, 2=Stop(false), 3=Stop(!GetIsLooping), 4=GetIsLooping,
-/// 5=UIsNone32(GetInstanceID), 6=GetSampleID, 7=SetSoundParameters(f0, f1, f2).
-pub fn ee_units_snd_node_op(n: usize, op: i32, f0: f32, f1: f32, f2: f32) -> i64 {
-    let m = sound_manager();
-    match op {
-        0 => {
+/// Synchronous audio output. Hold the owner during manager calls, without
+/// retaining a table lock. Ignore a command if the catalog was replaced.
+pub fn ee_units_snd_play(command: Command<'_>) {
+    match command {
+        Command::OneShot(handle, [volume, pan, pitch]) => {
+            play_sound(handle, volume, pan, pitch);
+        }
+        Command::Sample { handle, row, sample, params: [volume, pan, pitch], looping, node } => {
+            let Some(owner) = sound_obj(handle) else { return };
+            if !std::ptr::eq(row, owner.record.as_ref()) {
+                return;
+            }
+            if let Some(out) = node {
+                *out = ee_sound_manager_play_node(sound_manager(), sample, volume, pan, pitch, looping);
+            } else {
+                ee_sound_manager_play(sound_manager(), sample, volume, pan, pitch, looping);
+            }
+        }
+        Command::Retain(n) => {
             ee_sound_node_reference(n);
-            0
         }
-        1 => {
+        Command::Release(n) => {
             ee_sound_node_dereference(n);
-            0
         }
-        2 => {
-            ee_sound_manager_stop_node(m, n, false);
-            0
+        Command::Stop(n) => {
+            ee_sound_manager_stop_node(sound_manager(), n, false);
         }
-        3 => {
+        Command::StopUnlessLooping(n) => {
+            let m = sound_manager();
             let looping = ee_sound_manager_node_is_looping(m, n);
             ee_sound_manager_stop_node(m, n, !looping);
-            0
         }
-        4 => i64::from(ee_sound_manager_node_is_looping(m, n)),
-        5 => i64::from(ee_sound_manager_node_instance_id(m, n) == u32::MAX),
-        6 => {
-            let id = ee_sound_manager_node_sample_id(m, n);
-            let wide = if id >= 0xffff_fffe { id as i32 as i32 as u32 } else { id as u32 };
-            wide as i64
+        Command::Looping(n, out) => *out = ee_sound_manager_node_is_looping(sound_manager(), n),
+        Command::Instance(n, out) => *out = ee_sound_manager_node_instance_id(sound_manager(), n),
+        Command::SampleId(n, out) => *out = ee_sound_manager_node_sample_id(sound_manager(), n),
+        Command::Parameters(n, [v, p, t]) => {
+            ee_sound_manager_node_set_parameters(sound_manager(), n, v, p, t);
         }
-        7 => {
-            ee_sound_manager_node_set_parameters(m, n, f0, f1, f2);
-            0
-        }
-        _ => 0,
     }
 }
 

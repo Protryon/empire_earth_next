@@ -33,6 +33,7 @@ pub mod animate;
 pub mod atc;
 pub mod atc_save;
 pub mod atc_views;
+pub mod audio;
 pub mod boarding;
 pub mod build;
 pub mod calamity;
