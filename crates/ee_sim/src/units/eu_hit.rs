@@ -141,7 +141,7 @@ pub mod game {
             (target, fx)
         })
         .unwrap_or_default();
-        host_fwd::create_unit_effect(target, fx, None, false);
+        host_fwd::create_unit_effect(target, fx, false);
     }
 
     fn react_if_idle(unit: u64) {

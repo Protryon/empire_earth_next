@@ -1224,10 +1224,9 @@ pub mod game {
             } else {
                 EEGraphicEffectID::kGraphicEffectSpaceWallEnergyWall
             };
-            let mut handle = 0;
-            host_fwd::create_unit_effect(unit, host_fwd::graphic_effect(id as u32), Some(&mut handle), false);
-            if handle != 0 {
-                uc_body::apply_unit_edit(unit, uc_body::UnitEdit::FireEffect(handle));
+            let created = host_fwd::create_unit_effect(unit, host_fwd::graphic_effect(id as u32), false);
+            if !created.handle.is_none() {
+                uc_body::apply_unit_edit(unit, uc_body::UnitEdit::FireEffect(created.handle.0));
             }
         }
 
@@ -1466,7 +1465,7 @@ pub mod game {
                 .map_or(0.0, |f| f.mParam2)
         }
         fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle) {
-            crate::units::host_fwd::create_unit_effect(unit, effect.raw() as u64, None, false);
+            crate::units::host_fwd::create_unit_effect(unit, effect.raw() as u64, false);
         }
         fn unit_class(&self, unit: u64) -> ClassSummary {
             crate::units::rec::with_unit_class(unit, |_, c| ClassSummary::read(c)).unwrap_or_default()

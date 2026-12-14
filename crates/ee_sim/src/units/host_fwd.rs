@@ -334,44 +334,13 @@ impl crate::units::player::PlayerQuery for Visibility {
     }
 }
 
-/// `gWorld.mEffectManager->CreateUnitEffect(unit, effect, out, keeps_unit, 0, 0)`.
-pub(crate) fn create_unit_effect(unit: u64, effect: u64, out: Option<&mut u32>, keeps_unit: bool) -> i64 {
+/// Preserve the manager's status and handle separately: a caller may use either one.
+pub(crate) fn create_unit_effect(unit: u64, effect: u64, keeps_unit: bool) -> crate::world::effects::EffectCreated {
     use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    let c = effects().create(&EffectRequest {
+    effects().create(&EffectRequest {
         graphic_effect: effect,
         place: EffectPlace::Unit { unit, keeps_unit, tag_point: 0, goal_index: 0 },
-    });
-    if let Some(slot) = out {
-        if !c.handle.is_none() {
-            *slot = c.handle.0;
-        }
-    }
-    i64::from(c.result)
-}
-
-/// `gWorld.mEffectManager->CreateEffect(unit, point, effect, out, goal_index)`.
-pub(crate) fn create_unit_to_point_effect(
-    unit: u64,
-    at: [f32; 3],
-    effect: u64,
-    out: Option<&mut u32>,
-    goal_index: u32,
-) -> i64 {
-    use crate::world::effects::{effects, EffectPlace, EffectRequest};
-    let c = effects().create(&EffectRequest {
-        graphic_effect: effect,
-        place: EffectPlace::UnitToPoint {
-            unit,
-            at: ee_base::math::types::Ge3DPoint { x: at[0], y: at[1], z: at[2] },
-            goal_index,
-        },
-    });
-    if let Some(slot) = out {
-        if !c.handle.is_none() {
-            *slot = c.handle.0;
-        }
-    }
-    i64::from(c.result)
+    })
 }
 
 /// `EEGraphicEffect::Get(index)`.
@@ -473,10 +442,9 @@ pub(super) fn physics() -> u64 {
 }
 
 /// `gWorld.mEffectManager->DestroyEffect(handle)` (world effects.rs: the game's registered effects)
-pub(crate) fn destroy_effect(handle: u32) -> i64 {
+pub(crate) fn destroy_effect(handle: u32) {
     use crate::world::effects::{effects, EffectHandle};
     effects().destroy(EffectHandle(handle));
-    0
 }
 
 /// `&gContinentManager.mRecord` (astar world_view.rs: its registered record)

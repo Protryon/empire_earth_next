@@ -47,7 +47,7 @@ impl Collection {
                 }
                 let graphic = rec::with_units_mut(|units| scope.apply(&records, units, effect, self.source, target));
                 if let Some(g) = graphic {
-                    crate::units::host_fwd::create_unit_effect(target, g.raw() as u64, None, false);
+                    crate::units::host_fwd::create_unit_effect(target, g.raw() as u64, false);
                 }
             };
             match scope {

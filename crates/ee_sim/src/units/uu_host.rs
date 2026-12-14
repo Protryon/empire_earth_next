@@ -516,11 +516,9 @@ impl UuWorld for Game {
     }
     fn deposit_effect(&mut self, unit: u64) {
         use crate::units::host_fwd::{create_unit_effect, graphic_effect};
-        let mut handle = 0u32;
         create_unit_effect(
             unit,
             graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectDisbandUnitEmitter as u32),
-            Some(&mut handle),
             true,
         );
     }

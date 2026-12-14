@@ -73,15 +73,18 @@ pub(crate) fn goal_fwd(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Op
                     == 0,
             ),
             GoalOp::MiningBeamEffect => {
-                crate::units::host_fwd::create_unit_to_point_effect(
-                    a,
-                    [io.f[0], io.f[1], io.f[2]],
-                    crate::units::host_fwd::graphic_effect(
-                        crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32,
-                    ),
-                    None,
-                    0,
+                use crate::world::effects::{effects, EffectPlace, EffectRequest};
+                let graphic_effect = crate::units::host_fwd::graphic_effect(
+                    crate::game_ids::EEGraphicEffectID::kGraphicEffectSpaceCitizenMiningBeam as u32,
                 );
+                effects().create(&EffectRequest {
+                    graphic_effect,
+                    place: EffectPlace::UnitToPoint {
+                        unit: a,
+                        at: ee_base::math::types::Ge3DPoint { x: io.f[0], y: io.f[1], z: io.f[2] },
+                        goal_index: 0,
+                    },
+                });
                 0
             }
             GoalOp::SpaceWall => {

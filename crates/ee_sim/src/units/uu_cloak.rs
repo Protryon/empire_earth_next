@@ -3,6 +3,8 @@
 // the original's float literals and its clamp chain are kept as written
 #![allow(clippy::unnecessary_cast, clippy::excessive_precision, clippy::approx_constant, clippy::manual_clamp)]
 
+use crate::world::effects::EffectCreated;
+
 const TERRAIN_SPACE: i64 = 12;
 #[cfg(not(test))]
 const ACTION_UNIT_ROTTING: i64 = 6002;
@@ -39,7 +41,7 @@ pub trait CkHost {
     fn land(&mut self, terrain: i64) -> bool;
     fn can_place(&mut self, player: u64, tile: [i32; 2], point: [f32; 3]) -> bool;
     fn facing(&mut self, x: i32, y: i32) -> usize;
-    fn create_cloak(&mut self, unit: u64) -> Option<u32>;
+    fn create_cloak(&mut self, unit: u64) -> EffectCreated;
     fn set_cloak(&mut self, unit: u64, handle: u32);
     fn cloak(&mut self, unit: u64) -> u32;
     fn destroy(&mut self, handle: u32);
@@ -260,8 +262,9 @@ pub fn space_dock_site_open<H: CkHost + ?Sized>(h: &mut H, x: i32, y: i32, playe
 
 /// `EEAddCloakEffect(unit)`: the cloaking effect attached to the unit, its handle kept in the complex unit.
 pub fn add_cloak_effect<H: CkHost + ?Sized>(h: &mut H, unit: u64) {
-    if let Some(handle) = h.create_cloak(unit) {
-        h.set_cloak(unit, handle)
+    let created = h.create_cloak(unit);
+    if created.result == 0 {
+        h.set_cloak(unit, created.handle.0)
     }
 }
 
@@ -388,11 +391,10 @@ pub mod game {
         fn facing(&mut self, x: i32, y: i32) -> usize {
             crate::units::ucn_noted::dock_facing(x, y) as usize
         }
-        fn create_cloak(&mut self, unit: u64) -> Option<u32> {
-            let mut handle = 0;
+        fn create_cloak(&mut self, unit: u64) -> EffectCreated {
             let effect =
                 host_fwd::graphic_effect(crate::game_ids::EEGraphicEffectID::kGraphicEffectMarketTicketTape as u32);
-            (host_fwd::create_unit_effect(unit, effect, Some(&mut handle), false) == 0).then_some(handle)
+            host_fwd::create_unit_effect(unit, effect, false)
         }
         fn set_cloak(&mut self, unit: u64, handle: u32) {
             rec::with_unit_mut(unit, |u| u.complex.mCloaked = handle);
@@ -445,6 +447,7 @@ pub mod game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::effects::EffectHandle;
     use std::collections::BTreeMap;
     #[derive(Default)]
     struct Mock {
@@ -453,7 +456,7 @@ mod tests {
         facing: usize,
         placed: Vec<(u64, [i32; 2], [f32; 3])>,
         cloak: u32,
-        created: Option<u32>,
+        created: EffectCreated,
         destroyed: Vec<u32>,
         space: bool,
         asked: Option<[i32; 2]>,
@@ -478,7 +481,7 @@ mod tests {
         fn facing(&mut self, _: i32, _: i32) -> usize {
             self.facing
         }
-        fn create_cloak(&mut self, _: u64) -> Option<u32> {
+        fn create_cloak(&mut self, _: u64) -> EffectCreated {
             self.created
         }
         fn set_cloak(&mut self, _: u64, handle: u32) {
@@ -589,11 +592,23 @@ mod tests {
         assert_eq!(h.asked, Some([7, 5]));
     }
     #[test]
-    fn the_cloak_effect_is_kept_and_removed() {
-        let mut h = Mock { created: Some(5), ..Default::default() };
+    fn cloak_replacement_uses_the_result_even_when_the_handle_disagrees() {
+        let mut h =
+            Mock { cloak: 5, created: EffectCreated { result: 10, handle: EffectHandle(8) }, ..Default::default() };
         add_cloak_effect(&mut h, 1);
         assert_eq!(h.cloak, 5);
-        h.created = None;
+        h.created = EffectCreated { result: 0, handle: EffectHandle::NONE };
+        add_cloak_effect(&mut h, 1);
+        assert_eq!(h.cloak, 0);
+        remove_cloak_effect(&mut h, 1);
+        assert!(h.destroyed.is_empty());
+    }
+    #[test]
+    fn the_cloak_effect_is_kept_and_removed() {
+        let mut h = Mock { created: EffectCreated { result: 0, handle: EffectHandle(5) }, ..Default::default() };
+        add_cloak_effect(&mut h, 1);
+        assert_eq!(h.cloak, 5);
+        h.created = EffectCreated { result: 10, handle: EffectHandle::NONE };
         add_cloak_effect(&mut h, 1);
         assert_eq!(h.cloak, 5);
         remove_cloak_effect(&mut h, 1);
