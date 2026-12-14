@@ -13,7 +13,6 @@ use crate::units::uc_view::{Ctx, Kind};
 use std::os::raw::c_void;
 use std::ptr::null_mut;
 
-use crate::units::cls_dispatch::*;
 use crate::units::cls_status_host::*;
 use crate::units::cu_more::*;
 use crate::units::cu_small::*;
@@ -31,7 +30,6 @@ use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_produce::game::ee_units_uc_produce;
-use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
 
 fn p(h: u64) -> *mut c_void {
@@ -102,12 +100,8 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_R_FACES_POINT) => {
                 i64::from(crate::units::ucn_noted::faces_point(scratch.capture, class, unit, f[0], f[1], b != 0))
             }
-            (_, EE_UNITS_UC_CLASS_FLIES_OVER) => {
-                i64::from(run_dispatch(EE_UNITS_BODY_FLIES_OVER as usize, (a, 0), (0, 0, 0), None) != 0)
-            }
-            (_, EE_UNITS_UC_IS_LAND_BUILDING) => {
-                i64::from(run_dispatch(EE_UNITS_BODY_IS_LAND_BUILDING as usize, (a, 0), (0, 0, 0), None) != 0)
-            }
+            (_, EE_UNITS_UC_CLASS_FLIES_OVER) => i64::from(crate::units::cls_dispatch::class_flies_over(a)),
+            (_, EE_UNITS_UC_IS_LAND_BUILDING) => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
             (_, EE_UNITS_UC_CLOAKABLE_CHAIN) => {
                 crate::units::player_rest::game::ee_units_cloak_chain(a, 0, true);
                 0
@@ -145,22 +139,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_SET_GOAL_SELF) => {
                 crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
                 0
-            }
-            (_, EE_UNITS_UC_SIMPLE_UNIT_CREATED) => {
-                done(run_dispatch(EE_UNITS_BODY_SIMPLE_UNIT_CREATED as usize, (class, 0), (a, 0, 0), None))
-            }
-            (_, EE_UNITS_UC_GROUND_LOCATION) => {
-                let mut pt = [f[0], f[1], f[2]];
-                let r =
-                    done(run_dispatch(EE_UNITS_BODY_GROUND_LOCATION as usize, (class, 0), (0, 0, 0), Some(&mut pt)));
-                f[..3].copy_from_slice(&pt);
-                r
-            }
-            (_, EE_UNITS_UC_NUM_GOAL_QUEUES) => {
-                i64::from(crate::units::cls_answers::num_goal_queues(x.cls()?.fields().get()))
-            }
-            (_, EE_UNITS_UC_UNIT_CREATED) => {
-                done(run_dispatch(EE_UNITS_BODY_UNIT_CREATED as usize, (class, a), (0, 0, 0), None))
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_OF) => {
                 crate::units::eu_body::game::set_hit_points(a, long(b));

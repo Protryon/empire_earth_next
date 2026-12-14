@@ -11,7 +11,6 @@
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
-use crate::units::uc_produce::*;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um::{floor, floor_unsigned, um_cos};
@@ -530,7 +529,7 @@ pub fn create_unit<H: UcHost + ?Sized>(
     } else if s.h.tile_at([x as i32, y as i32]) != 0 {
         let mut ground = [cx, cy, 0.0f32];
         let map = s.h.world_map();
-        s.point(EE_UNITS_UC_GROUND_POINT, map, 0, 0, &mut ground);
+        ground = s.h.project_ground(map, ground);
         ground[2] += BUILDING_LIFT;
         t.m[0][3] = ground[0];
         t.m[1][3] = ground[1];

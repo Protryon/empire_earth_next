@@ -38,7 +38,7 @@ impl CuHost for Mock {
     }
 
     fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, _f: &mut [f32; 4]) -> i64 {
-        assert_eq!(unit, 1);
+        assert_eq!(unit, op.subject(1));
         self.log.push((op, a, b, c));
         if let Some(values) = self.sequences.get_mut(&(op, a)) {
             if !values.is_empty() {
@@ -146,7 +146,7 @@ fn load_cargo_takes_a_living_unit_that_fits() {
     assert_eq!(load_cargo(&mut h, 1, 9, false, true), 0);
     assert!(h.log.contains(&(Trace::SetCargoRoom, 0, 2, 0)));
     assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_SET_OFF_MAP_REASON), 70, 6, 0)), "a fortress' reason");
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_CARGO_ADDED), 9, 1, 0)));
+    assert!(h.log.contains(&(Trace::CargoAdded, 9, 1, 0)));
     assert_eq!(h.count(Trace::ReferenceUnit), 1);
 }
 
@@ -224,18 +224,18 @@ fn unload_cargo_at_answers_a_still_referenced_cargo() {
     let m = [[0.0f32; 4]; 4];
     assert_eq!(unload_cargo_at(&mut h, 1, 0, &m), 9);
     assert!(h.log.contains(&(Trace::ActivateUnit, 9, 0, 0)));
-    assert!(h.log.contains(&(Trace::Other(EE_UNITS_CU_UNIT_START_ACTION), 9, 5000, 0)));
+    assert!(h.log.contains(&(Trace::UnitStartAction, 9, 5000, 0)));
     assert_eq!(h.count(Trace::PeerLink(Link::Container)), 1);
 }
 
 #[test]
 fn order_repair_puts_the_target_first() {
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BUILD_QUEUE_FIND), 9, 2);
+    let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, 2);
     order_repair(&mut h, 1, 9);
     assert!(h.log.contains(&(Trace::SetRemoveTarget, 0, 2, 0)));
     assert_eq!(h.count(Trace::ReferenceOther), 0, "a queued target is referenced already");
     assert_eq!(h.ops().last(), Some(&Trace::SetClearShiftQueued));
-    let mut h = Mock::default().answer(Trace::Other(EE_UNITS_CU_BUILD_QUEUE_FIND), 9, -1).answer(
+    let mut h = Mock::default().answer(Trace::Read(Query::BuildQueueIndex(0)), 9, -1).answer(
         Trace::Read(Query::ContactMissing(0)),
         9,
         1,

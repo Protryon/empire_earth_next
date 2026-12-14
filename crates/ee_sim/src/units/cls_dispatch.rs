@@ -38,7 +38,8 @@ pub const EE_UNITS_BODY_CREATE_UNIT: usize = 12;
 /// `EEUnitClass::CreateUnitAt`
 pub const EE_UNITS_BODY_CREATE_UNIT_AT: usize = 13;
 /// `EEUnitClass::FliesOver`
-pub const EE_UNITS_BODY_FLIES_OVER: usize = 14;
+#[cfg(test)]
+const EE_UNITS_BODY_FLIES_OVER: usize = 14;
 /// `EEUnitClass::GateReplaced`
 pub const EE_UNITS_BODY_GATE_REPLACED: usize = 15;
 /// `EEUnitClass::GetSoundParameters`
@@ -50,9 +51,11 @@ pub const EE_UNITS_BODY_GROUND_LOCATION: usize = 18;
 /// `EEUnitClass::HasSunk`
 pub const EE_UNITS_BODY_HAS_SUNK: usize = 19;
 /// `EEUnitClass::IsBuilding`
-pub const EE_UNITS_BODY_IS_BUILDING: usize = 20;
+#[cfg(test)]
+const EE_UNITS_BODY_IS_BUILDING: usize = 20;
 /// `EEUnitClass::IsLandBuilding`
-pub const EE_UNITS_BODY_IS_LAND_BUILDING: usize = 21;
+#[cfg(test)]
+const EE_UNITS_BODY_IS_LAND_BUILDING: usize = 21;
 /// `EEUnitClass::IsPartLeftOut`
 pub const EE_UNITS_BODY_IS_PART_LEFT_OUT: usize = 22;
 /// `EEUnitClass::IsPickable`
@@ -321,6 +324,25 @@ const fn body_table() -> [[u8; 256]; EE_UNITS_BODY_COUNT] {
 /// The body each virtual runs by `EEUnitClass::mCategory` (below 256), read by `EE_CLASS_BODY` (ee/EEUnitKind.h).
 pub static EE_UNIT_CLASS_BODIES: [[u8; 256]; EE_UNITS_BODY_COUNT] = body_table();
 
+pub fn is_building(category: usize) -> bool {
+    EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| k & EE_CLASS_KIND_BUILDING != 0)
+}
+
+pub fn flies_over(category: usize, domains: u8) -> bool {
+    EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| {
+        k & (EE_CLASS_KIND_HELICOPTER_PRIEST | EE_CLASS_KIND_HELICOPTER) != 0
+            || (k & EE_CLASS_KIND_TRANSPORT != 0 && domains & 1 != 0)
+    })
+}
+
+pub fn class_flies_over(class: u64) -> bool {
+    crate::units::rec::with_class(class, |c| flies_over(c.category() as usize, c.domains())).unwrap_or(false)
+}
+
+pub fn class_is_land_building(class: u64) -> bool {
+    crate::units::rec::with_class(class, |c| is_land_building(c.category() as usize)).unwrap_or(false)
+}
+
 /// Fortresses override the naval and space exclusions before the base building test.
 pub fn is_land_building(category: usize) -> bool {
     EE_UNIT_CLASS_KINDS.get(category).is_some_and(|&k| {
@@ -334,11 +356,24 @@ pub fn is_land_building(category: usize) -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn land_building_matches_all_dispatch_categories() {
+    fn flags_match_all_dispatch_categories() {
         for (category, &body) in EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_LAND_BUILDING].iter().enumerate() {
             assert_eq!(is_land_building(category), matches!(body, 1 | 3), "category {category}");
         }
         assert!(!is_land_building(256));
+        for category in 0..256 {
+            assert_eq!(is_building(category), EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_IS_BUILDING][category] == 1);
+            for domains in [0, 1, 2, 3, 255] {
+                let expected = match EE_UNIT_CLASS_BODIES[EE_UNITS_BODY_FLIES_OVER][category] {
+                    1 => true,
+                    2 => domains & 1 != 0,
+                    _ => false,
+                };
+                assert_eq!(flies_over(category, domains), expected);
+            }
+        }
+        assert!(!is_building(256));
+        assert!(!flies_over(256, 1));
     }
 
     #[test]

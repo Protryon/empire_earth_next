@@ -4,7 +4,7 @@
 
 use crate::units::uc_anim::UcRegions;
 use crate::units::uc_body::{UcHost, UnitEdit};
-use crate::units::uc_create::UcCreateRust;
+use crate::units::uc_create::{CreationEvent, Placement, UcCreateRust};
 use crate::units::uc_produce::{FindPlacement, UcRust};
 use std::collections::BTreeMap;
 
@@ -16,6 +16,7 @@ pub struct Mock {
     pub grounded: Option<[f32; 3]>,
     pub ground_calls: Vec<(u64, [f32; 3])>,
     pub locations_2d: Vec<[f32; 2]>,
+    pub locations_3d: Vec<[f32; 3]>,
     pub forced_move: u64,
     pub new_goal_2d: u64,
     pub start_actions: Vec<(u64, i64)>,
@@ -24,6 +25,10 @@ pub struct Mock {
     pub goals_queued: Vec<(u64, u64)>,
     pub copied_goal: u64,
     pub goal_cleared: Vec<u64>,
+    pub physical: [f32; 3],
+    pub physical_reads: Vec<u64>,
+    pub position: [f32; 3],
+    pub position_reads: Vec<(usize, u64)>,
     pub sea: crate::units::ucg_sea::tests::Sea,
     pub coords: [i32; 2],
     pub coord_reads: Vec<u64>,
@@ -51,6 +56,13 @@ pub struct Mock {
     pub volcano_missing: bool,
     pub eruption: Option<(u64, [f32; 3])>,
     pub creation: crate::units::uc_create::ClassProfile,
+    pub allocations: Vec<(u64, u64, Placement)>,
+    pub new_unit: u64,
+    pub notices: Vec<CreationEvent>,
+    pub projections: Vec<[f32; 3]>,
+    pub projected: Option<[f32; 3]>,
+    pub levels: Vec<f32>,
+    pub leveled: Option<f32>,
     pub creation_reads: Vec<(usize, u64)>,
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
@@ -77,6 +89,18 @@ pub struct Mock {
 }
 
 impl Mock {
+    pub fn allocating(mut self, unit: u64) -> Self {
+        self.new_unit = unit;
+        self
+    }
+    pub fn with_physical(mut self, point: [f32; 3]) -> Self {
+        self.physical = point;
+        self
+    }
+    pub fn with_position(mut self, point: [f32; 3]) -> Self {
+        self.position = point;
+        self
+    }
     pub fn with_coords(mut self, x: i32, y: i32) -> Self {
         self.coords = [x, y];
         self
@@ -201,6 +225,38 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn new_location(&mut self, p: [f32; 3]) -> u64 {
+        self.locations_3d.push(p);
+        self.forced_move
+    }
+    fn allocate_unit(&mut self, class: u64, player: u64, placement: Placement) -> u64 {
+        self.allocations.push((class, player, placement));
+        self.new_unit
+    }
+    fn created(&mut self, _class: u64, event: CreationEvent) {
+        self.notices.push(event);
+    }
+    fn placement_player(&mut self, _id: i64) -> u64 {
+        0
+    }
+    fn project_ground(&mut self, _map: u64, point: [f32; 3]) -> [f32; 3] {
+        self.projections.push(point);
+        self.projected.unwrap_or(point)
+    }
+    fn level_ground(&mut self, _class: u64, _map: u64, _xy: [i32; 2], height: &mut f32) {
+        self.levels.push(*height);
+        if let Some(z) = self.leveled {
+            *height = z;
+        }
+    }
+    fn world_position(&mut self, unit: u64) -> [f32; 3] {
+        self.position_reads.push((self.log.len(), unit));
+        self.position
+    }
+    fn physical_position(&mut self, unit: u64) -> [f32; 3] {
+        self.physical_reads.push(unit);
+        self.physical
+    }
     fn tile_coords(&mut self, unit: u64) -> [i32; 2] {
         self.coord_reads.push(unit);
         self.coords
@@ -237,9 +293,6 @@ impl UcHost for Mock {
         if let Some(p) = self.grounded {
             *at = p;
         }
-    }
-    fn new_location(&mut self, _: [f32; 3]) -> u64 {
-        self.forced_move
     }
     fn new_location_2d(&mut self, xy: [f32; 2]) -> u64 {
         self.locations_2d.push(xy);

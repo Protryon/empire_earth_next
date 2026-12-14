@@ -101,7 +101,6 @@ fn kinds(x: &Ctx<'_>, op: i32, b: i64) -> Option<i64> {
         | EE_UNITS_UCK_RIPPLES_DUE_4
         | EE_UNITS_UCK_RIPPLES_DUE_5
         | EE_UNITS_UCK_TRAIL_DUE => i64::from(effects_due(x, op)?),
-        EE_UNITS_UCK_D_DOMAINS => i64::from(x.cls()?.unit_class().fields.mDomains),
         EE_UNITS_UCK_D_IS_FLARE => i64::from(x.cls()?.unit_class().fields.mIsFlare),
         EE_UNITS_UCK_D_UNIT_TYPE_OF => x.o()?.class()?.unit_type() as i64,
         // `EEUnitClassKinds(theClass)`, `EEClassBody(theClass, inB)` (the category's rows of kinds.rs, cls_dispatch.rs)
@@ -221,15 +220,10 @@ fn kinds_call(
     };
     use crate::units::cls_move_host::ee_units_mv_has_arrived;
     use crate::units::ucs_shots::game::GameS;
-    use std::os::raw::c_void;
-    use std::ptr::with_exposed_provenance_mut;
     let (class, unit, a) = (x.class, x.unit, x.a);
-    let p = |h: u64| with_exposed_provenance_mut::<c_void>(h as usize);
-    let (k, u) = (p(class), p(unit));
     // `(long)inB`, `(long)inC`, `inC != 0`, `(long)(inC >> 1)` and `inC & 1`, as the members took them
     let (lb, lc) = (b as i32 as i64, c as i32 as i64);
     let (player, found) = ((c >> 1) as i32 as i64, c & 1);
-    let flag = |v: i64| i64::from(v != 0);
     // the Rust entry points the C++ members called, with the live class, unit and objects the body handed
     // over, as the members passed them on
     {
@@ -315,10 +309,6 @@ fn kinds_call(
             }
             EE_UNITS_UCK_D_POPULATION_SUB | EE_UNITS_UCK_D_POPULATION_ADD => {
                 population(x, op == EE_UNITS_UCK_D_POPULATION_ADD)?
-            }
-            EE_UNITS_UCK_D_BASE_SIMPLE_CREATED => {
-                let max = x.o()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::set_hit_points(a, max);
             }
             EE_UNITS_UCK_D_TORPEDO_GROUND_IMPACT => {
                 return Some(i64::from(torpedo_ground(&mut GameS::default(), class, unit)))
@@ -440,52 +430,6 @@ fn kinds_call(
             }
             EE_UNITS_UCK_D_AMBIENT_REMOVE => {
                 ambient_tiles(&mut Game::default(), class, a, false);
-            }
-            EE_UNITS_UCK_D_RESOURCE_SIMPLE_CREATED => {
-                resource_created(&mut Game::default(), class, a);
-            }
-            EE_UNITS_UCK_D_AIR_ANIMAL_CREATED => {
-                crate::units::uca_air::air_animal_created(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    class,
-                    unit,
-                );
-            }
-            EE_UNITS_UCK_D_FORTRESS_CREATED => {
-                fortress_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_GATE_CREATED => {
-                super::ucb_gate::gate_unit_created(&mut GameG, class, unit);
-            }
-            EE_UNITS_UCK_D_HELICOPTER_TRANSPORT_CREATED => {
-                helicopter_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_SPACE_BUILDING_CREATED => {
-                super::ucb_gate::space_unit_created(&mut GameG, class, unit);
-            }
-            EE_UNITS_UCK_D_SPACE_TRANSPORT_CREATED => {
-                space_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_BUILDING_CREATED => {
-                super::ucb_release::unit_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_LAND_CREATED => {
-                land_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_LANDABLE_CREATED => {
-                crate::units::uca_air::landable_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_MISSILE_CREATED => {
-                missile_created(&mut GameS::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_NAVAL_CREATED => {
-                naval_created(&mut Game::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_PROJECTILE_CREATED => {
-                projectile_created(&mut GameS::default(), class, unit);
-            }
-            EE_UNITS_UCK_D_TRANSPORT_CREATED => {
-                transport_created(&mut Game::default(), class, unit);
             }
             EE_UNITS_UCK_D_FORTRESS_UNLOAD_AT => {
                 fortress_unload_at(&mut Game::default(), class, unit, lb, lc);

@@ -7,9 +7,7 @@
 
 use std::os::raw::c_void;
 
-use crate::units::cls_dispatch::{
-    EE_UNITS_BODY_CREATE_UNIT, EE_UNITS_BODY_IS_BUILDING, EE_UNITS_BODY_IS_LAND_BUILDING,
-};
+use crate::units::cls_dispatch::EE_UNITS_BODY_CREATE_UNIT;
 use crate::units::goal_calls::{ee_units_goal_new_location, ee_units_goal_point, ee_units_location_goal_set_group};
 use crate::units::group_obj::EeUnitsGroup;
 
@@ -20,20 +18,6 @@ const GROUP_ADD_MEMBER: i32 = 13;
 
 fn p(h: u64) -> *mut c_void {
     h as usize as *mut c_void
-}
-
-/// The class `class`'s plain fields.
-///
-/// `EEClassBody(class, row)` (ee/EEUnitKind.h)
-fn body(class: u64, row: usize) -> u8 {
-    crate::units::uu_host::class_read(class, |c| {
-        let category = c.category() as u32;
-        if category < 256 {
-            crate::units::cls_dispatch::EE_UNIT_CLASS_BODIES[row][category as usize]
-        } else {
-            0
-        }
-    })
 }
 
 /// `EEUnit::GetPosition(out)`: a complex unit's location, else its tile's centre at the tile's height.
@@ -53,8 +37,10 @@ fn position(unit: u64) -> [f32; 3] {
 pub fn sweep(op: i32, a: u64, b: u64, c: i64, d: i64, pt: &mut [f32; 4]) -> i64 {
     let goal = |g: u64| g as i64;
     match op {
-        EE_UNITS_SWEEP_OP_IS_BUILDING => i64::from(body(a, EE_UNITS_BODY_IS_BUILDING) == 1),
-        EE_UNITS_SWEEP_OP_IS_LAND_BUILDING => crate::units::cu_fwd_view::class_test(EE_UNITS_BODY_IS_LAND_BUILDING, a),
+        EE_UNITS_SWEEP_OP_IS_BUILDING => i64::from(crate::units::uu_host::class_read(a, |c| {
+            crate::units::cls_dispatch::is_building(c.category() as usize)
+        })),
+        EE_UNITS_SWEEP_OP_IS_LAND_BUILDING => i64::from(crate::units::cls_dispatch::class_is_land_building(a)),
         EE_UNITS_SWEEP_OP_IS_AIRCRAFT => crate::units::cu_fwd_view::is_aircraft(a),
         EE_UNITS_SWEEP_OP_MODEL_KIND => {
             // `mPhysicsModel->mKind` (EEPhysicsModel: its kind, the gPhysicsModels index, is its one member)

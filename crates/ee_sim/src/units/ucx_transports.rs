@@ -63,14 +63,13 @@ pub fn boarding_location<H: UcxRust + ?Sized>(
     location: [f32; 3],
     out: &mut [f32; 3],
 ) -> bool {
-    let mut s = S { h: &mut *h, class, unit: transport };
+    let s = S { h: &mut *h, class, unit: transport };
     let boarding = s.h.boarding(cargo);
     if boarding.velocity <= 0.0 {
         return s.h.pick_adjacent(transport, cargo, out);
     }
     let allow_water = boarding.domains & MOVEMENT_LAND == 0;
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_POSITION, transport, 0, 0, &mut position);
+    let position = s.h.world_position(transport);
     let y = floor_unsigned(location[1]);
     let x = floor_unsigned(location[0]);
     let mut t = GeTransformation::IDENTITY;
@@ -149,7 +148,7 @@ pub fn space_created<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// `SpaceTransportAddToTile(unit)` (`add`) / `SpaceTransportRemoveFromTile(unit)`: the transport on (off) its own
 /// tile only.
 pub fn space_tile<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bool) {
-    let mut s = S { h, class, unit: 0 };
+    let s = S { h, class, unit: 0 };
     let complex = s.h.complex_handle(unit);
     let ([x, y], _) = s.h.tile_status(unit);
     let tile = s.h.tile_at([x, y]);
@@ -161,9 +160,8 @@ pub fn space_tile<H: UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64, add: bo
 /// `EEHelicopterTransportPathToGoal(class, unit)`: the path to the goal's destination (an explore goal's at the
 /// cruise altitude), at its landing point.
 pub fn helicopter_path<H: UcHost + UcxRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut s = S { h: &mut *h, class, unit };
-    let mut position = [0.0f32; 3];
-    s.point(EE_UNITS_UC_LOCATION, unit, 0, 0, &mut position);
+    let s = S { h: &mut *h, class, unit };
+    let position = s.h.physical_position(unit);
     let goal = s.h.current_goal(s.unit);
     let mut target = s.h.destination(unit, goal);
     if s.h.goal_type(goal) == GOAL_EXPLORE {

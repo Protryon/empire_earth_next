@@ -20,9 +20,6 @@ pub const EE_UNITS_CU_REFUND_ONE: i32 = 211;
 /// off-map info `a`'s `mReason = b`
 pub const EE_UNITS_CU_SET_OFF_MAP_REASON: i32 = 235;
 
-/// `GetUnitClass()->CargoAdded(this, a, b != 0)`
-pub const EE_UNITS_CU_CARGO_ADDED: i32 = 237;
-
 /// complex unit `a`'s `Kill(0, 0, 0)`
 pub const EE_UNITS_CU_KILL_UNIT: i32 = 247;
 
@@ -30,20 +27,12 @@ pub const EE_UNITS_CU_KILL_UNIT: i32 = 247;
 pub const EE_UNITS_CU_UNIT_STATS_RESET: i32 = 254;
 /// complex unit `a`'s `mPlayer->mSavedGroups.Lower(b, 1)`
 pub const EE_UNITS_CU_UNIT_STATS_LOWER: i32 = 255;
-/// `GetUnitClass()->CargoRemoved(this, a)`
-pub const EE_UNITS_CU_CARGO_REMOVED: i32 = 256;
 
 /// complex unit `a`'s `mContainer->Dereference()`
 pub const EE_UNITS_CU_UNIT_CONTAINER_DEREFERENCE: i32 = 258;
 
-/// `GetUnitClass()->CargoUnloaded(this, a)`
-pub const EE_UNITS_CU_CARGO_UNLOADED: i32 = 261;
-
 /// complex unit `a`'s `mPlanetID = EEGetLandContinentOf(a)`
 pub const EE_UNITS_CU_UNIT_SET_PLANET: i32 = 264;
-
-/// complex unit `a`'s `StartAction(b)`
-pub const EE_UNITS_CU_UNIT_START_ACTION: i32 = 271;
 
 /// the transport class's `mUnloadRange` (its bits)
 pub const EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE: i32 = 276;
@@ -52,9 +41,6 @@ pub const EE_UNITS_CU_TRANSPORT_UNLOAD_RANGE: i32 = 276;
 pub const EE_UNITS_CU_SET99_HAS_TYPE: i32 = 282;
 /// the transport class's `mDomains`
 pub const EE_UNITS_CU_TRANSPORT_DOMAINS: i32 = 283;
-
-/// the index of unit `a` in `mCitizenBuildQueue` (`std::find`; -1: none)
-pub const EE_UNITS_CU_BUILD_QUEUE_FIND: i32 = 291;
 
 /// `kTechNone`, `kAIKindHero`, the unit types, categories and actions the bodies test
 const TECH_NONE: i64 = 100000;
@@ -349,7 +335,7 @@ pub fn load_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64, ignore_r
             sab(h, EE_UNITS_CU_SET_OFF_MAP_REASON, unit, info, 5);
         }
     }
-    sab(h, EE_UNITS_CU_CARGO_ADDED, unit, cargo, i64::from(arg3));
+    h.cargo_added(unit, cargo, arg3);
     notice_if_selected(h, unit, cargo);
     0
 }
@@ -441,7 +427,7 @@ pub fn release_cargo<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
         return;
     }
     let found = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
-    sa(h, EE_UNITS_CU_CARGO_REMOVED, unit, found);
+    h.cargo_removed(unit, found);
     h.write_record(unit, Change::Field(Field::RemoveCargo(index as usize)));
     let room = long(h.read_record(unit, Query::CargoRoom));
     let weight = long(h.read_peer(unit, found, Query::Class(ClassField::Weight)));
@@ -498,7 +484,7 @@ fn drop_container<H: CuHost + ?Sized>(h: &mut H, unit: u64, cargo: u64) {
 pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, location: &[[f32; 4]; 4]) -> i64 {
     let cargo = h.read_record(unit, Query::Cargo(index as u32 as usize)) as u64;
     if long(h.read_peer(unit, cargo, Query::HitPoints)) > 0 {
-        sa(h, EE_UNITS_CU_CARGO_UNLOADED, unit, cargo);
+        h.cargo_unloaded(unit, cargo);
         h.set_unit_transformation(unit, cargo, location);
         if h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR != 0 {
             sa(h, EE_UNITS_CU_UNIT_SET_PLANET, unit, cargo);
@@ -526,7 +512,7 @@ pub fn unload_cargo_at<H: CuHost + ?Sized>(h: &mut H, unit: u64, index: i64, loc
             || (h.read_peer(unit, cargo, Query::Class(ClassField::Domains)) & MOVEMENT_AIR == 0
                 && h.read_peer(unit, cargo, Query::Class(ClassField::UnitType)) != UNIT_TYPE_SP15_SPACE_FIGHTER))
     {
-        sab(h, EE_UNITS_CU_UNIT_START_ACTION, unit, cargo, ACTION_IDLE);
+        h.unit_start_action(cargo, ACTION_IDLE);
         h.unit_action_changed(unit, cargo);
     }
     let category = h.read_peer(unit, cargo, Query::Class(ClassField::Category));
@@ -660,7 +646,7 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
     h.clear_goals(unit);
     h.start_action(unit, ACTION_IDLE);
     h.action_changed(unit);
-    let at = sa(h, EE_UNITS_CU_BUILD_QUEUE_FIND, unit, target);
+    let at = h.read_record(unit, Query::BuildQueueIndex(target));
     if at < 0 {
         h.reference_other(unit, target);
     } else {
@@ -672,7 +658,7 @@ pub fn order_repair<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
 
 /// `AddBuildTarget(target)`: `target` appended to the build queue unless queued.
 pub fn add_build_target<H: CuHost + ?Sized>(h: &mut H, unit: u64, target: u64) {
-    if sa(h, EE_UNITS_CU_BUILD_QUEUE_FIND, unit, target) < 0 {
+    if h.read_record(unit, Query::BuildQueueIndex(target)) < 0 {
         h.reference_other(unit, target);
         h.write_record(unit, Change::Link(Link::AppendTarget, target));
     }

@@ -616,7 +616,7 @@ pub mod game {
             // units round 20 (fork C): the unit's class's IsLandBuilding
             if op == EE_UNITS_DM_IS_LAND_BUILDING {
                 let class = crate::units::rec::unit_class_handle(a);
-                return i64::from(crate::units::cu_fwd_view::is_land_building_class(class));
+                return i64::from(crate::units::cls_dispatch::class_is_land_building(class));
             }
             match op {
                 // units round 19: the doppelganger's kind tag (was the virtual IsComplex) and the calls by kind

@@ -295,22 +295,22 @@ fn buildings_sit_just_above_the_ground_and_docks_on_the_water() {
     let mut h = Mock::default().complex(1);
     create_unit_at(&mut h, 1, m, 3, false, 0);
     // the transformation BaseCreateUnitAt levels: its z read into the levelling
-    assert_eq!(h.floats_of(EE_UNITS_UC_LEVEL_GROUND)[0][0], 2.0 + BUILDING_LIFT);
+    assert_eq!(h.levels[0], 2.0 + BUILDING_LIFT);
     let mut h = Mock::default().unit_type(UNIT_TYPE_DOCK).complex(1);
     create_unit_at(&mut h, 1, m, 3, false, 0);
-    assert_eq!(h.floats_of(EE_UNITS_UC_LEVEL_GROUND)[0][0], 0.0);
+    assert_eq!(h.levels[0], 0.0);
 }
 
 #[test]
 fn an_off_map_building_gets_the_sentinel() {
     let mut h = Mock::default().complex(1);
     create_unit(&mut h, 1, 3, 4, 1, false, 0);
-    assert!(!h.has(EE_UNITS_UC_GROUND_POINT));
+    assert!(h.projections.is_empty());
 }
 
 #[test]
 fn a_mine_ties_to_the_first_resource_it_can_gather() {
-    let mut h = Mock::default().tile_size(2).answer(EE_UNITS_UC_SIMPLE_CREATE, 50).with_tile(9).units_at(9, &[77, 78]);
+    let mut h = Mock::default().tile_size(2).allocating(50).with_tile(9).units_at(9, &[77, 78]);
     let mine = mining_create_unit_at(&mut h, 1, GeTransformation::IDENTITY.m, 2, false, 0);
     assert_eq!(mine, 50);
     assert_eq!(h.building.mine, Some((50, 77)));

@@ -296,14 +296,6 @@ pub(crate) fn scratch_view(scratch: &mut Scratch, x: &Ctx<'_>, op: i32, b: i64, 
         // Class refcounts are retired (classes live in World's UnitClassTable until ReleaseUnitClasses).
         EE_UNITS_UC_R_CLASS_DEREFERENCE => 0,
         // The unit arena and effect registry each own their references.
-        EE_UNITS_UC_REFERENCE => {
-            crate::units::cu_fwd_view::unit_reference(x.a);
-            0
-        }
-        EE_UNITS_UC_DEREFERENCE => {
-            crate::units::cu_fwd_view::unit_dereference(x.a);
-            0
-        }
         EE_UNITS_UCS_GROUND_POINT => {
             let out = crate::terrain::ground::project(0, [f[0], f[1], f[2]]);
             f[..3].copy_from_slice(&out);
