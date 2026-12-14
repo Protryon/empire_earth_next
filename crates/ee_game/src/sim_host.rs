@@ -32,7 +32,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_gamecpp_minimap_count_cell: crate::gamecpp::minimap::count_cell,
     ee_gamecpp_minimap_doppelganger: crate::gamecpp::minimap::ee_gamecpp_minimap_doppelganger,
     ee_screens_ui_post_icon_bar_once: crate::screens::ui_objects::post_icon_bar_once,
-    ee_rts_world_flush_queued_placements: world_flush_queued_placements,
     ee_ge_pm_set_model: ee_render::model_cache::set_placed_model,
     ee_rts_minimap_ping: minimap_ping,
     ee_units_snd_get: crate::gamecpp::unit_media::ee_units_snd_get,
@@ -65,7 +64,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_app_sight_open_tile: crate::sight_capture::ee_app_sight_open_tile,
     ee_app_sight_open_circle: crate::sight_capture::ee_app_sight_open_circle,
     ee_app_sight_close: crate::sight_capture::ee_app_sight_close,
-    ee_rts_world_add_unit_entry: world_add_unit_entry,
     upgrade_database: std::sync::LazyLock::new(Default::default),
     upgrade_buttons: std::sync::LazyLock::new(Default::default),
     editor_unit_under_mouse: crate::gamecpp::unit_ai_host::editor_unit_under_mouse,
@@ -92,12 +90,4 @@ pub fn register() {
 fn minimap_ping(point: &[f32; 2]) {
     let at = ee_base::math::types::Ge2DPoint { x: point[0], y: point[1] };
     crate::rts::minimap::with_map_mut(|map| crate::rts::minimap::ping(map, at));
-}
-
-fn world_flush_queued_placements() {
-    crate::rts::world::ffi::ee_rts_world_flush_queued_placements(crate::gamecpp::records::g_world() as *mut c_void)
-}
-
-fn world_add_unit_entry(unit: u64, after: u64) {
-    crate::rts::world::add_unit_entry(&mut ee_base::shim::ShimFfi, 0, unit as usize, after as usize)
 }

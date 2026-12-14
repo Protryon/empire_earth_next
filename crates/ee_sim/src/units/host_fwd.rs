@@ -1112,16 +1112,7 @@ pub(in crate::units) fn cu(
             0
         }
         // the gate class's IsSidePart(this): the last part with one before it, or the one before the last
-        EE_UNITS_CU_GATE_IS_SIDE_PART => i64::from(crate::units::rec::with_units(|units| {
-            let Some(u) = units.get_by_handle(unit) else {
-                return false;
-            };
-            let (next, previous) = (u.complex.mNextPart, u.complex.mPreviousPart);
-            let middle = next.is_some()
-                && previous.is_some()
-                && next.and_then(|id| units.get(id)).is_some_and(|n| n.complex.mNextPart.is_none());
-            (next.is_none() && previous.is_some()) || middle
-        })),
+        EE_UNITS_CU_GATE_IS_SIDE_PART => super::uu_cases::gate_side_part(unit),
         EE_UNITS_CU_QUEUE_GOAL => {
             crate::units::goals::ee_units_unit_queue_goal(unit, a, b as u32 as u32);
             0
@@ -1301,12 +1292,23 @@ pub(in crate::units) fn cu(
     })
 }
 
+/// Place or remove one unit in the active influence table. The table belongs
+/// to the simulation thread and no World borrow spans the influence lookup.
+pub(super) fn update_influence(unit: u64, position: Option<(i32, i32)>) {
+    use crate::world::unit_arrays::mut_at;
+    let (table, _) = crate::astar::modifier_obj::mod_host_influence();
+    if !table.is_null() {
+        let (x, y) = position.unwrap_or_else(|| with_unit(unit, |u| (u.rts.mTileX, u.rts.mTileY)).unwrap_or_default());
+        // SAFETY: the loaded world's influence table is exclusively updated by the simulation thread.
+        crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table as usize) }, position.is_some(), unit, x, y);
+    }
+}
+
 /// Answer a unit operation when its implementation lives in this module.
 ///
 /// # Safety
 /// As the host's: `unit` a live `EEUnit`, `a` the statement's object.
 pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i64> {
-    use crate::world::unit_arrays::mut_at;
     let tile_xy = |u: u64| with_unit(u, |x| (x.rts.mTileX, x.rts.mTileY)).unwrap_or((0, 0));
     Some(match op {
         // the attacked unit's player's event at its tile, from (b, c)
@@ -1432,13 +1434,7 @@ pub(crate) unsafe fn eu(op: i32, unit: u64, a: u64, b: i64, c: i64) -> Option<i6
         }
         crate::units::eu_hit::EE_UNITS_EU_POST_424 => post_424(),
         EE_UNITS_EU_INFLUENCE_REMOVE | EE_UNITS_EU_INFLUENCE_ADD => {
-            let (table, _) = crate::astar::modifier_obj::mod_host_influence();
-            if !table.is_null() {
-                let add = op == EE_UNITS_EU_INFLUENCE_ADD;
-                let (x, y) = if add { (b as i32, c as i32) } else { tile_xy(unit) };
-                // SAFETY: a live, unaliased record (host contract, unverified: census-laundering.md)
-                crate::cp::ffi::ee_cp_influence_unit(unsafe { mut_at(table as usize) }, add, unit, x, y);
-            }
+            update_influence(unit, (op == EE_UNITS_EU_INFLUENCE_ADD).then_some((b as i32, c as i32)));
             0
         }
         EE_UNITS_EU_CONTINENT_CATEGORY => {
@@ -2296,13 +2292,13 @@ pub(in crate::units) fn ub(
             i64::from(crate::units::rec::MapSource::Active(0).read(|m| m.tile(c, d).is_some()).unwrap_or(false))
         }
         EE_UNITS_UB_FLUSH_PLACEMENTS => {
-            (crate::host::game().ee_rts_world_flush_queued_placements)();
+            crate::units::placement::flush();
             0
         }
         // gPhysics->mRandom.Generate() as bits
         EE_UNITS_UB_RANDOM_GENERATE => i64::from(crate::units::uc_view::physics_generate().to_bits()),
         EE_UNITS_UB_SET_CLASS_MEDIA | EE_UNITS_UB_UNLOAD_CLASS_MEDIA => {
-            let ut = crate::units::rec::with_class_ref(b, |cls| cls.fields.mUnitType as i32).unwrap_or(0);
+            let ut = super::uu_cases::class_type(b);
             let action = if op == EE_UNITS_UB_SET_CLASS_MEDIA {
                 crate::units::upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD
             } else {

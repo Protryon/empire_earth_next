@@ -30,9 +30,6 @@ ee_base::cpp_shims! {
     fn map_delete(map: usize) = rust::map_delete;
     fn checksum_add_world(checksum: usize, players: u32) = rust::checksum_add_world;
     fn update_population_limit(world: usize, recount: bool) = rust::update_population_limit;
-    fn place_queued_units(world: usize) = rust::place_queued_units;
-    fn unit_reference(unit: usize) = ee_sim::units::unit_calls::shims::reference;
-    fn unit_dereference(unit: usize) = ee_sim::units::unit_calls::shims::dereference;
 }
 
 /// The calls [`WorldCpp`] answers in Rust: what were the world's virtuals (EEWorld's bodies).
@@ -65,10 +62,6 @@ mod rust {
     /// `UpdatePlayerPopulationLimit` (EEWorld inherited RTSWorld's)
     pub fn update_population_limit(world: usize, recount: bool) {
         super::update_population_limit(&mut ee_base::shim::ShimFfi, world, recount)
-    }
-    /// `EEWorld::PlaceQueuedUnits`
-    pub fn place_queued_units(world: usize) {
-        crate::gamecpp::world::ee_gamecpp_world_place_queued(world as *mut c_void)
     }
     /// `EEPlayer::IsActive`: not an observer, or the game over for it
     pub fn player_is_active(player: usize) -> bool {
@@ -243,39 +236,6 @@ pub fn unit<C: WorldCpp>(c: &mut C, world: usize, id: u32) -> usize {
     0
 }
 
-/// The placement queue (the C++'s `RTSWorld::mQueuedPlacements`, a `std::vector` at +0x04 that put every later
-/// member's offset at the standard library's mercy): (the unit, the unit to place it after), referenced while queued.
-/// One world (gWorld).
-static QUEUED: std::sync::Mutex<Vec<(usize, usize)>> = std::sync::Mutex::new(Vec::new());
-
-fn queue() -> std::sync::MutexGuard<'static, Vec<(usize, usize)>> {
-    QUEUED.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The queued placements in their order (EEWorld::PlaceQueuedUnits' walk).
-pub fn queued() -> Vec<(usize, usize)> {
-    queue().clone()
-}
-
-/// The queue emptied -> its entries (the caller releases their units).
-pub fn take_queued() -> Vec<(usize, usize)> {
-    std::mem::take(&mut *queue())
-}
-
-/// `RTSWorld::FlushQueuedPlacements`: the queued units placed (a virtual), then released and the queue emptied.
-pub fn flush_queued_placements<C: WorldCpp>(c: &mut C, world: usize) {
-    c.place_queued_units(world);
-    for (u, _) in take_queued() {
-        c.unit_dereference(u);
-    }
-}
-
-/// `RTSWorld::AddUnitEntry`: the unit referenced and queued for placement after another.
-pub fn add_unit_entry<C: WorldCpp>(c: &mut C, _world: usize, unit: usize, after: usize) {
-    c.unit_reference(unit);
-    queue().push((unit, after));
-}
-
 /// `RTSWorld::SetPlayer`: the old player deleted unless it is the same one.
 pub fn set_player<C: WorldCpp>(c: &mut C, world: usize, index: usize, p: usize) {
     let old = player(c, world, index);
@@ -344,14 +304,13 @@ pub(crate) mod ffi {
         super::checksum(&mut Ffi, world, checksum)
     }
 
-    /// `RTSWorld::FlushQueuedPlacements`.
-    pub fn ee_rts_world_flush_queued_placements(world: *mut c_void) {
-        flush_queued_placements(&mut Ffi, world as usize)
+    /// Placement is owned by the registered simulation world.
+    pub fn ee_rts_world_flush_queued_placements(_world: *mut c_void) {
+        ee_sim::units::placement::flush();
     }
 
-    /// `RTSWorld::AddUnitEntry`.
-    pub fn ee_rts_world_add_unit_entry(world: *mut c_void, unit: *mut c_void, after: *mut c_void) {
-        add_unit_entry(&mut Ffi, world as usize, unit as usize, after as usize)
+    pub fn ee_rts_world_add_unit_entry(_world: *mut c_void, unit: *mut c_void, after: *mut c_void) {
+        ee_sim::units::placement::queue(unit as u64, after as u64);
     }
 
     /// `RTSWorld::SetPlayer`.
@@ -443,19 +402,5 @@ mod tests {
         assert_eq!(c.count("player_delete"), 3);
         assert!(w.mPlayers.iter().all(|p| p.is_null()));
         assert!(c.calls().contains("map_delete(113)"));
-    }
-
-    #[test]
-    fn the_queue_is_placed_released_and_emptied() {
-        let mut c = ShimFake::default();
-        add_unit_entry(&mut c, 1, 5, 8);
-        add_unit_entry(&mut c, 1, 6, 5);
-        assert_eq!(queued(), [(5, 8), (6, 5)]);
-        flush_queued_placements(&mut c, 1);
-        assert_eq!(
-            c.calls(),
-            "unit_reference(5)\nunit_reference(6)\nplace_queued_units(1)\nunit_dereference(5)\nunit_dereference(6)"
-        );
-        assert!(queued().is_empty());
     }
 }

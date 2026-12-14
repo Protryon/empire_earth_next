@@ -56,8 +56,6 @@ pub struct GameHost {
     /// `gUserInterface`'s once-only icon bar post (screens ui_objects_ffi.rs; its record is the class's only base)
     pub ee_screens_ui_post_icon_bar_once: fn(),
     /// A player's pending unit (rts units.rs), the physics' unit
-    /// `RTSWorld::FlushQueuedPlacements` (rts world)
-    pub ee_rts_world_flush_queued_placements: fn(),
     pub ee_ge_pm_set_model: fn(
         &mut Option<crate::geom::model_handle::ModelHandle>,
         Option<crate::geom::model_handle::ModelHandle>,
@@ -93,7 +91,6 @@ pub struct GameHost {
     pub ee_app_sight_open_tile: fn(u32, *const c_void, *const c_void, i32, i32, u32),
     pub ee_app_sight_open_circle: fn(u32, *const c_void, f32, f32, f32, f32, f32, u32),
     pub ee_app_sight_close: fn(),
-    pub ee_rts_world_add_unit_entry: fn(u64, u64),
     pub upgrade_database: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub upgrade_buttons: std::sync::LazyLock<std::sync::Arc<ee_base::ts::safe::OwnedSection>>,
     pub editor_unit_under_mouse: fn() -> i32,

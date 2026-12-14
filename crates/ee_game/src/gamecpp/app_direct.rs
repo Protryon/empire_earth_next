@@ -50,12 +50,6 @@ pub(crate) fn set_stance(player: P, other: P, stance: u32, flag: bool) {
     ee_sim::units::player_diplomacy::ee_units_player_diplomacy(&refs, 0, other as *mut c_void, stance, flag);
 }
 
-/// `ee_cp_influence_unit(table->mTable, true, unit, x, y)` (`mTable` is EEInfluenceTable's first member).
-pub(crate) fn influence_add_unit(table: P, unit: P, x: i32, y: i32) {
-    let t = *rec::at_head_mut::<P>(table, 0);
-    ee_sim::cp::ffi::ee_cp_influence_unit(rec::at_head_mut(t, 0), true, unit as u64, x as i32, y as i32);
-}
-
 /// `ee_gfx_manager_clear(manager->mRust)` (`mRust` is EEEffectManager's only member).
 pub(crate) fn clear_effects(manager: P) {
     ee_render::gfx::ffi_manager::ee_gfx_manager_clear(*rec::at_head_mut(manager, 0));

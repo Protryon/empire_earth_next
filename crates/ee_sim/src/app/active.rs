@@ -26,6 +26,8 @@ pub struct ActiveLists {
     pub deactivate: Vec<u32>,
     /// Waiting deactivations before assignment of an RTS id. Each holds its unit alive.
     unborn: Vec<u64>,
+    /// Ordered (unit, creator) pairs. Each entry holds its unit alive until flush.
+    pub(crate) placements: Vec<(u64, u64)>,
     /// `mActiveUnits`' keys (each holds a reference, as does its entry in the stepped list)
     pub active: BTreeSet<u32>,
 }
@@ -80,6 +82,7 @@ impl ActiveLists {
             activate: Vec::new(),
             deactivate: Vec::new(),
             unborn: Vec::new(),
+            placements: Vec::new(),
             active: BTreeSet::new(),
         }
     }
@@ -167,6 +170,15 @@ impl<'a> Lists<'a> {
             }
             true
         })
+    }
+
+    /// Placement callbacks may reenter. Iterate a snapshot, then take the actual queue.
+    pub(crate) fn placements(&self) -> Vec<(u64, u64)> {
+        self.with_both(|l, _| l.placements.clone())
+    }
+
+    pub fn take_placements(&self) -> Vec<(u64, u64)> {
+        self.with_both(|l, _| std::mem::take(&mut l.placements))
     }
 
     /// Drain in insertion order, releasing the list borrow before any final dereference.
