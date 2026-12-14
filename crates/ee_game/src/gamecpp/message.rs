@@ -89,7 +89,7 @@ const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 // ---- the unit groups: Rust objects (ee_sim units group_host.rs), called by path as EEGroup's inline members call
 // them (ee/EEPlayer.h; `g` an EEGroup*, EESelectedGroup* or EEActiveGroup*, all at the record's address)
 
-fn group(g: P) -> *mut EeUnitsGroup {
+pub(crate) fn group(g: P) -> *mut EeUnitsGroup {
     g as *mut EeUnitsGroup
 }
 
@@ -109,12 +109,6 @@ pub(crate) fn group_unit(g: P, i: i32) -> P {
 pub(crate) fn group_contains(g: P, unit: P) -> bool {
     // SAFETY: as group_len
     gh::ee_units_group_contains(group(g), unit as *mut c_void)
-}
-
-/// The members of a unit or none (`ee_units_group_do`'s `op`: 0 `Add`, 2 `Clear`, 7 `ShowSelectionAreas`).
-pub(crate) fn group_do(g: P, op: i32, unit: P) {
-    // SAFETY: as group_len; `unit` a live complex unit where `op` names one
-    gh::ee_units_group_do(group(g), op, unit as *mut c_void)
 }
 
 /// The members between two groups (`ee_units_group_with`'s `op`: 2 `CopySelection`, 3 `Assign`, 4

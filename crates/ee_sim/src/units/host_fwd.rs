@@ -1512,14 +1512,18 @@ pub(in crate::units) fn ub<C>(
         EE_UNITS_UB_GROUP_NUM_UNITS => crate::units::group_host::ee_units_group_len(pm(a)) as i64,
         EE_UNITS_UB_GROUP_UNIT => crate::units::group_host::ee_units_group_unit(pm(a), c as u32 as i32) as usize as i64,
         EE_UNITS_UB_GROUP_ADD => {
-            crate::units::group_host::ee_units_group_do(pm(a), 0, p(b));
+            crate::units::group_obj::add(&mut crate::units::group_host::GameGroups, pm(a), b);
             0
         }
         EE_UNITS_UB_GROUP_CONTAINS => {
             i64::from(crate::units::group_host::ee_units_group_contains(group(player_of(a), c), p(complex_of(a))))
         }
         EE_UNITS_UB_GROUP_REMOVE => {
-            crate::units::group_host::ee_units_group_do(group(player_of(a), c), 1, p(complex_of(a)));
+            crate::units::group_obj::remove_unit(
+                &mut crate::units::group_host::GameGroups,
+                group(player_of(a), c),
+                complex_of(a),
+            );
             0
         }
         EE_UNITS_UB_DROP_UNSUITED_GOALS => {

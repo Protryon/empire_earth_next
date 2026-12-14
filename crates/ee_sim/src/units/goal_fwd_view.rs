@@ -255,7 +255,7 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 crate::units::group_host::ee_units_group_len(a as usize as *mut _) as i64
             }
             goal_split::EE_UNITS_GOAL_HOST_X_GROUP_CLEAR => {
-                crate::units::group_host::ee_units_group_do(a as usize as *mut _, 2, null_mut());
+                crate::units::group_obj::clear(&mut crate::units::group_host::GameGroups, a as usize as *mut _);
                 0
             }
             goal_split::EE_UNITS_GOAL_HOST_X_CITIZEN_FIND_STORAGE => {
