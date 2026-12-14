@@ -166,7 +166,7 @@ pub trait EventEffects {
     fn player(&mut self, index: i32) -> i64;
     fn player_id(&mut self, player: i64) -> u32;
     fn current_player(&mut self) -> i64;
-    fn class(&mut self, index: i64) -> i64;
+    fn class_info(&mut self, index: i64) -> Option<(i64, u32)>;
     fn path_upgrade(&mut self, target: ClassTarget) -> i64;
     fn upgrade(&mut self, player: i64, index: usize) -> i64;
     fn upgrade_class(&mut self, upgrade: i64) -> i64;
@@ -422,9 +422,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
         }
         self.h.set_button(node, e.mButton as u32);
         let class_index = self.h.node_class(node);
-        let class = self.h.class(class_index);
-        if class != 0 {
-            let unit_type = self.class_fields(class).mUnitType;
+        if let Some((class, unit_type)) = self.h.class_info(class_index) {
             self.h.class_media(ClassTarget { player: p, unit_type: unit_type as u32 }, MediaSlot::Button, button);
             if !self.h.loading() && p == self.h.current_player() {
                 for i in 0..20 {
@@ -441,11 +439,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     /// `SetEventUnitModel`.
     fn unit_model(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: i64) -> i32 {
         let p = self.player_or(player, index);
-        let class = self.h.class(e.mUnitClass as i64);
-        if class == 0 {
+        let Some((class, unit_type)) = self.h.class_info(e.mUnitClass as i64) else {
             return 9;
-        }
-        let unit_type = self.class_fields(class).mUnitType as i64;
+        };
         if !self.h.latest(ClassTarget { player: p, unit_type: unit_type as u32 }, id, e.mKind) {
             return 9;
         }
@@ -476,11 +472,9 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
     /// `SetEventUnitSound`.
     fn unit_sound(&mut self, e: &EeScenarioEvEffect, index: i32, id: i32, player: i64) -> i32 {
         let p = self.player_or(player, index);
-        let class = self.h.class(e.mUnitClass as i64);
-        if class == 0 {
+        let Some((_, unit_type)) = self.h.class_info(e.mUnitClass as i64) else {
             return 9;
-        }
-        let unit_type = self.class_fields(class).mUnitType as i64;
+        };
         if !self.h.latest(ClassTarget { player: p, unit_type: unit_type as u32 }, id, e.mKind) {
             return 9;
         }
@@ -532,7 +526,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
             self.h.units_of_type(from as i32, index as i32).into_iter().map(|u| u as i64).collect()
         };
         if !units.is_empty() {
-            let class = self.h.class(to as i64);
+            let class = self.h.class_info(to as i64).map_or(0, |(handle, _)| handle);
             if class != 0 && conversion.delay_new_class {
                 let technology = self.class_fields(class).mTechnology;
                 let node = self.h.tree_node(p, technology as i32);
@@ -695,7 +689,7 @@ impl<'a, H: EvHost + ?Sized> Ev<'a, H> {
                 _ => {
                     let mut class = 0;
                     if e.mUnitClass != -1 {
-                        class = self.h.class(e.mUnitClass as i64);
+                        class = self.h.class_info(e.mUnitClass as i64).map_or(0, |(handle, _)| handle);
                         classes.push(class);
                     }
                     if class == 0 && e.mUnitSet != -1 {
