@@ -1480,6 +1480,13 @@ pub mod game {
         crate::units::cu_world::unload_cargo_by_id(&mut Game::default(), unit, id, location)
     }
 
+    /// Removing the built flag does not update sight, load buttons or send local input.
+    pub fn clear_built(unit: u64) {
+        set_built_with_input(unit, false, false, false, |_| {
+            unreachable!("clearing the built flag cannot complete a unit")
+        });
+    }
+
     /// Complete the unit using the initiating command's synchronous local input.
     pub fn set_built_with_input(
         unit: u64,

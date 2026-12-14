@@ -155,7 +155,11 @@ mod live {
                     loc.y,
                     a[0] as u64,
                     player(a[1]),
-                    false,
+                    crate::units::uu_world::WallPlacement::Complete(&mut |unit| {
+                        crate::units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
+                            G::unit_action(crate::units::uu_body::UnitAction::Replant { unit_id });
+                        });
+                    }),
                     true,
                     &mut head.wall_pieces,
                 );

@@ -316,7 +316,15 @@ pub(crate) fn seax(
                     fv(3),
                     cls as u64,
                     pl as u64,
-                    false,
+                    ee_sim::units::uu_world::WallPlacement::Complete(&mut |unit| {
+                        ee_sim::units::cu_body::game::set_built_with_input(
+                            unit,
+                            true,
+                            false,
+                            true,
+                            super::unit_ai_host::replant,
+                        );
+                    }),
                     true,
                     &mut walls,
                 );

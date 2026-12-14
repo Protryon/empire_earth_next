@@ -2518,7 +2518,6 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
             );
             0
         }
-        52 => body(crate::units::cu_body::EE_UNITS_CU_DO_SET_BUILT, a, 1, 0, 1),
         // the player's construction sites: a added once
         50 => {
             use crate::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_SITES};

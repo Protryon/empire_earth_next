@@ -507,8 +507,16 @@ impl UuWorld for Game {
     fn can_produce(&mut self, player: u64, class: u64) -> bool {
         world(WORLD_CAN_PRODUCE, player, class, 0, 0, 0, 0.0) != 0
     }
-    fn make_wall_piece(&mut self, class: u64, player: u64, x: i32, y: i32, corner: i32, foundation: bool) -> u64 {
-        uu_world_ops::make_wall_piece(&mut Ops, class, player, x, y, corner, foundation)
+    fn make_wall_piece(
+        &mut self,
+        class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut crate::units::uu_world::WallPlacement<'_>,
+    ) -> u64 {
+        uu_world_ops::make_wall_piece(&mut Ops, class, player, x, y, corner, placement)
     }
     fn wall_rise(&mut self, wall: u64) -> f32 {
         uu_world_ops::wall_rise(&mut Ops, wall)

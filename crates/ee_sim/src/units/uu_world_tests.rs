@@ -382,7 +382,16 @@ impl UuWorld for World {
     fn can_produce(&mut self, _player: u64, _class: u64) -> bool {
         true
     }
-    fn make_wall_piece(&mut self, _class: u64, player: u64, x: i32, y: i32, corner: i32, _foundation: bool) -> u64 {
+    fn make_wall_piece(
+        &mut self,
+        _class: u64,
+        player: u64,
+        x: i32,
+        y: i32,
+        corner: i32,
+        placement: &mut WallPlacement<'_>,
+    ) -> u64 {
+        assert!(matches!(placement, WallPlacement::Foundation));
         self.acts.push(format!("piece {x} {y} {corner}"));
         self.add(x, y, 0x60, player, |c| c.mIsWall = true)
     }
@@ -576,14 +585,14 @@ fn a_planned_wall_places_its_pieces_and_reshapes_the_old() {
         c.mTerrainTypes[0] = true;
     });
     let mut out = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, true, true, &mut out);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut out);
     // the mock's line has no ends: the two tiles between (2, 2) and (3, 2), each a new piece
     assert_eq!(out.len(), 2);
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("piece")).count(), 2, "{:?}", w.acts);
     // again: the pieces stand there now, so they are reshaped instead
     w.acts.clear();
     let mut again = Vec::new();
-    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, true, true, &mut again);
+    plan_wall(&mut w, [1.2, 2.0], [4.9, 2.0], class + 1, 1, WallPlacement::Foundation, true, &mut again);
     assert!(again.is_empty());
     assert_eq!(w.acts.iter().filter(|a| a.starts_with("animation")).count(), 2, "{:?}", w.acts);
 }

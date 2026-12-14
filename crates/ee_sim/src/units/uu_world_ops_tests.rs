@@ -134,21 +134,25 @@ fn wall_piece_foundation_and_built() {
     m.world_any.insert(UW_COMPLEX, 71);
     m.world_any.insert(UW_RAISED_CORNERS, 2);
     m.world_any.insert(UW_TILE_VISIBILITY, 1);
-    make_wall_piece(&mut m, 1, 2, 3, 4, 5, true);
+    use crate::units::uu_world::WallPlacement;
+    make_wall_piece(&mut m, 1, 2, 3, 4, 5, &mut WallPlacement::Foundation);
     assert_eq!(m.shaped, vec![(71, 5, 2)]);
     let w = m.which();
     assert_eq!(w.iter().filter(|&&c| c == UW_TILE_VISIBILITY).count(), 2);
-    assert!(w.contains(&UW_ADD_UNSEEN) && w.contains(&UW_PAY) && !w.contains(&UW_SET_BUILT));
+    assert!(w.contains(&UW_ADD_UNSEEN) && w.contains(&UW_PAY));
     assert_eq!(&w[w.len() - 2..], &[UW_PAID, UW_SET_PAID]);
     let mut m = Mock::default();
     m.world_any.insert(UW_MAX_HIT_POINTS, 300);
     m.world_any.insert(UW_PAID, 1);
     m.world_any.insert(UW_CLASS_TYPE, 0x2fe);
     m.world_any.insert(UW_SPACE_WALL_AVAILABLE, 1);
-    make_wall_piece(&mut m, 1, 2, 3, 4, 5, false);
+    m.world_any.insert(UW_COMPLEX, 71);
+    let mut completed = Vec::new();
+    make_wall_piece(&mut m, 1, 2, 3, 4, 5, &mut WallPlacement::Complete(&mut |unit| completed.push(unit)));
+    assert_eq!(completed, [71]);
     assert!(m.log.contains(&('w', UW_SET_HIT_POINTS, 0, 300)));
     let w = m.which();
-    assert!(w.contains(&UW_SET_BUILT) && w.contains(&UW_SPACE_ENERGY_WALL) && !w.contains(&UW_SET_PAID));
+    assert!(w.contains(&UW_SPACE_ENERGY_WALL) && !w.contains(&UW_SET_PAID));
 }
 
 #[test]
