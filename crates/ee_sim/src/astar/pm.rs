@@ -48,7 +48,6 @@ pub(crate) enum PathPayload {
     #[default]
     None,
     Points(Vec<crate::astar::path_splice::EePathPoint>),
-    TilePair(Vec<crate::astar::continent_grid::EePoint>, Vec<crate::astar::continent_grid::EePoint>),
     Bytes(Vec<u8>),
     SavedMachine(Box<(EePathSavedMachine, EePathSavedLists)>),
     SavedGraph(Box<(EePathSavedGraph, Vec<u8>)>),
@@ -148,10 +147,6 @@ pub const EE_PATH_UNIT_COUNT_REQUEST: i32 = 44;
 pub const EE_PATH_PENDING_UNIT: i32 = 45;
 /// `gContinentManager.Rebuild()`
 pub const EE_PATH_REBUILD: i32 = 47;
-/// the bounded machine deleted (`Reset` and `Clear`)
-pub const EE_PATH_BOUNDED_FREE: i32 = 49;
-/// the storages' node pools freed (`Clear`)
-pub const EE_PATH_FREE_POOLS: i32 = 50;
 /// tile machine `h0` (in `mPaths`) as the saved game holds it into the record `h1` -> whether it can be saved
 pub const EE_PATH_PM_SAVE: i32 = 53;
 /// path machine `h0` from the record `h1`, for unit `h2` -> whether its storage loaded
@@ -183,7 +178,7 @@ pub struct Endpoints {
     pub tiles: [(i32, i32); 2],
 }
 
-pub trait PathHost {
+pub trait PathHost: crate::astar::path_search::Bounded {
     fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> Endpoints;
     fn clock(&self) -> PathClock;
     fn world_unit(&self, id: u32) -> u64;
@@ -1003,7 +998,7 @@ impl PathManager {
 
     /// `Reset`
     pub fn reset(&mut self, host: &mut dyn PathHost) {
-        self.during_callback(|| op(host, EE_PATH_BOUNDED_FREE, &[], &[]));
+        self.during_callback(|| host.free_bounded());
         self.free_paths(host);
         self.free_machines(host);
         self.record = PathRecord::default();
@@ -1016,13 +1011,13 @@ impl PathManager {
 
     /// `Clear` (keeps the prune timers)
     pub fn clear(&mut self, host: &mut dyn PathHost) {
-        self.during_callback(|| op(host, EE_PATH_BOUNDED_FREE, &[], &[]));
+        self.during_callback(|| host.free_bounded());
         self.free_paths(host);
         self.free_machines(host);
         let (h, r) = (self.record.next_history_prune, self.record.next_region_prune);
         self.record = PathRecord { next_history_prune: h, next_region_prune: r, ..PathRecord::default() };
         self.free_nodes(host);
-        op(host, EE_PATH_FREE_POOLS, &[], &[]);
+        // Each search releases its own node pool.
     }
 
     /// `DumpSim`'s lines but the bounded machine's (EE-SIM, TEST ONLY).
@@ -2210,7 +2205,7 @@ pub enum PathDump {
 
 #[cfg(test)]
 #[path = "pm_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 /// A dump's text (empty before the manager is made).
 #[cfg(not(test))]

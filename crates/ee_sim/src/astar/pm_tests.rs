@@ -19,7 +19,14 @@ struct FakeMachine {
 
 /// The fake world: units by id (pointer = id + 0x1000), machines by handle (>= 0x100), the calls in order.
 #[derive(Default)]
-struct Fake {
+pub(in crate::astar) struct Fake {
+    short_runs: usize,
+    capture: bool,
+    pub(in crate::astar) records: Vec<Vec<u8>>,
+    pub(in crate::astar) location: (f32, f32),
+    pub(in crate::astar) dropped: u32,
+    pub(in crate::astar) unit_ops: u32,
+
     machines: HashMap<u64, FakeMachine>,
     next: u64,
     log: Vec<(i32, u64, i64)>,
@@ -27,14 +34,23 @@ struct Fake {
     runs_per_search: i64,
     steps: i64,
     time: i64,
-    waypoints: i64,
+    waypoints: Vec<EePathPoint>,
     short_done: bool,
     cancel_on: Option<(i32, u64)>,
 }
 
 const UNIT: u64 = 0x1000;
 
+use crate::astar::{
+    continent_grid::EePoint,
+    path_splice::{EePathBounds, EePathPoint},
+};
+type Tile = (i32, i32);
 impl Fake {
+    pub(in crate::astar) fn capture(waypoints: Vec<EePathPoint>, location: (f32, f32)) -> Self {
+        Self { capture: true, waypoints, location, ..Default::default() }
+    }
+
     fn new(runs: i64, steps: i64) -> Fake {
         Fake { next: 0x100, runs_per_search: runs, steps, ..Fake::default() }
     }
@@ -135,17 +151,37 @@ impl PathHost for Fake {
                 0
             }
             EE_PATH_UNIT_PLAYER => 1,
-            EE_PATH_UNIT_WAYPOINTS => self.waypoints,
+            EE_PATH_UNIT_WAYPOINTS => self.waypoints.len() as i64,
+            crate::astar::pm_bounded::EE_PATH_CAPTURE_ACTIVE => i64::from(self.capture),
+            crate::astar::pm_bounded::EE_PATH_CAPTURE_COMMIT => {
+                if let PathPayload::Bytes(bytes) = std::mem::take(&mut io.payload) {
+                    self.records.push(bytes);
+                }
+                0
+            }
+            crate::astar::pm_bounded::EE_PATH_UNIT_WAYPOINT_POINTS => {
+                io.payload = PathPayload::Points(self.waypoints.clone());
+                0
+            }
+            crate::astar::pm_bounded::EE_PATH_UNIT_LOCATION => {
+                io.i[0] = self.location.0.to_bits() as i64;
+                io.i[1] = self.location.1.to_bits() as i64;
+                0
+            }
+            crate::astar::pm_bounded::EE_PATH_UNIT_DROP_PATH => {
+                self.dropped += 1;
+                self.waypoints.clear();
+                0
+            }
+            crate::astar::pm_bounded::EE_PATH_UNIT_PATH_DONE
+            | crate::astar::pm_bounded::EE_PATH_UNIT_TAKE_PATH
+            | crate::astar::pm_bounded::EE_PATH_UNIT_SNAP => {
+                self.unit_ops += 1;
+                0
+            }
+
             EE_PATH_UNIT_PATH_TYPE => 1,
             EE_PATH_UNIT_COUNT_REQUEST => 1,
-            // the short search's goal took the nearest tile and accepted it (pm_bounded.rs try_short_path)
-            crate::astar::pm_bounded::EE_PATH_TM_FLAGS => {
-                if self.short_done {
-                    3
-                } else {
-                    0
-                }
-            }
             EE_PATH_PM_LOAD => 1,
             _ => 0,
         }
@@ -172,7 +208,7 @@ fn tile_search_runs_until_done() {
     assert_eq!(host.refs[&unit(7)], 1);
     // the history counts the request at its unclamped goal; the short search ran first
     assert_eq!(m.record.history.len(), 1);
-    assert_eq!(host.count(crate::astar::pm_bounded::EE_PATH_BM_RUN), 1);
+    assert_eq!(host.short_runs, 1);
     assert!(!m.is_path_done(&mut host, unit(7)));
     assert_eq!(m.path_goal(&mut host, unit(7)), Some((5, 6)));
     m.update(&mut host);
@@ -520,4 +556,47 @@ fn request_endpoints_resolve_the_current_map_before_clamping() {
     assert_eq!(services.endpoints(0, tiles), Endpoints { map: handle, tiles });
     assert_eq!(services.endpoints(handle, tiles), Endpoints { map: handle, tiles });
     write_world(|world| world.remove_map(handle));
+}
+
+impl crate::astar::path_search::Bounded for Fake {
+    fn prepare_bounded(&mut self, _: u64) -> u64 {
+        0
+    }
+    fn free_bounded(&mut self) {}
+    fn bounded_kind(&mut self, _: i64) {}
+    fn bounded_modifier(&mut self, _: u64) {}
+    fn bounded_unit(&mut self, _: u64) {}
+    fn bounded_endpoints(&mut self, _: Tile, _: Tile) {}
+    fn bounded_limit(&mut self, _: i32) {}
+    fn bounded_max(&mut self) -> i32 {
+        0
+    }
+    fn set_bounds(&mut self, _: &EePathBounds) {}
+    fn run_bounded(&mut self) {
+        self.short_runs += 1;
+    }
+    fn bounded_tile(&mut self) -> Tile {
+        (0, 0)
+    }
+    fn reset_bounded(&mut self) {}
+    fn bounded_path(&mut self, _: bool) -> (Vec<EePoint>, Vec<EePoint>) {
+        (Vec::new(), Vec::new())
+    }
+    fn start_bounded(&mut self, _: u64, _: i32, _: Tile, _: Tile) {}
+    fn release_bounded_modifier(&mut self) {}
+    fn run_detour(&mut self, _: u64, _: i32, _: Tile, _: Tile) -> bool {
+        false
+    }
+    fn detour_points(&mut self) -> Vec<EePathPoint> {
+        Vec::new()
+    }
+    fn tile_points(&mut self, _: u64) -> Vec<EePathPoint> {
+        Vec::new()
+    }
+    fn tile_flags(&mut self, _: u64) -> (bool, bool) {
+        (self.short_done, self.short_done)
+    }
+    fn tile_kind(&mut self, _: u64) -> i64 {
+        0
+    }
 }

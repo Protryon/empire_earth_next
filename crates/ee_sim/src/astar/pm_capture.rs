@@ -354,25 +354,6 @@ pub fn capture_close() {
 mod tests {
     use super::*;
 
-    struct NoHost;
-    impl PathHost for NoHost {
-        fn endpoints(&self, map: u64, tiles: [(i32, i32); 2]) -> crate::astar::pm::Endpoints {
-            crate::astar::pm::Endpoints { map, tiles }
-        }
-        fn clock(&self) -> crate::astar::pm::PathClock {
-            unreachable!()
-        }
-        fn world_unit(&self, _id: u32) -> u64 {
-            unreachable!()
-        }
-        fn unit_stranded(&mut self, _unit: u64) {
-            unreachable!()
-        }
-        fn call(&mut self, _op: i32, _io: &mut EePathIo) -> i64 {
-            0
-        }
-    }
-
     #[test]
     fn entries_match_by_queue_unit_tile_and_request() {
         let a = Entry { words: [0, 7, 3, 4, 1, 9, 2, 5, 6, 1, 8, 8], request: 0x10 };
@@ -389,7 +370,7 @@ mod tests {
     #[test]
     fn a_scope_without_the_capture_records_nothing_and_nests() {
         let m = PathManager::default();
-        let mut host = NoHost;
+        let mut host = PathServices { closest_tile: |_, _| unreachable!() };
         assert!(!open(&m, KIND_UPDATE));
         assert!(!open(&m, KIND_RESET), "an inner scope is off");
         assert!(!top_on());
