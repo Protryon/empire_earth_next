@@ -20,7 +20,7 @@ struct Unit {
     command: i64,
     commandable: bool,
     container: i64,
-    flags: BTreeMap<i64, i64>,
+    flags: BTreeMap<EffectUnitField, i64>,
 }
 
 fn living(player: i64, x: i64, y: i64) -> Unit {
@@ -115,24 +115,25 @@ impl Host for World {
         let u = self.units.get(&a[0]).cloned();
         match op {
             Trace::Unit => {
+                let WorldOp::Unit(_, field) = request else { unreachable!() };
                 let Some(u) = u else {
-                    assert_eq!(a[1], EE_SCENARIO_UV_EXISTS, "a missing unit's value {}", a[1]);
+                    assert_eq!(field, EffectUnitField::Exists, "a missing unit's value {}", a[1]);
                     return 0;
                 };
-                return match a[1] {
-                    EE_SCENARIO_UV_EXISTS => 1,
-                    EE_SCENARIO_UV_COMPLEX => u.complex as i64,
-                    EE_SCENARIO_UV_HIT_POINTS => u.hp,
-                    EE_SCENARIO_UV_TILE_X => u.x,
-                    EE_SCENARIO_UV_TILE_Y => u.y,
-                    EE_SCENARIO_UV_PLAYER | EE_SCENARIO_UV_PLAYER_INDEX => u.player,
-                    EE_SCENARIO_UV_TYPE => u.ty,
-                    EE_SCENARIO_UV_CATEGORY => u.category,
-                    EE_SCENARIO_UV_COMMAND => u.command,
-                    EE_SCENARIO_UV_COMMANDABLE => u.commandable as i64,
-                    EE_SCENARIO_UV_CONTAINER => u.container,
-                    EE_SCENARIO_UV_ID => a[0],
-                    EE_SCENARIO_UV_ON_TILE => (u.x != -10000) as i64,
+                return match field {
+                    EffectUnitField::Exists => 1,
+                    EffectUnitField::Complex => u.complex as i64,
+                    EffectUnitField::HitPoints => u.hp,
+                    EffectUnitField::TileX => u.x,
+                    EffectUnitField::TileY => u.y,
+                    EffectUnitField::Player | EffectUnitField::PlayerIndex => u.player,
+                    EffectUnitField::Type => u.ty,
+                    EffectUnitField::Category => u.category,
+                    EffectUnitField::Command => u.command,
+                    EffectUnitField::Commandable => u.commandable as i64,
+                    EffectUnitField::Container => u.container,
+                    EffectUnitField::Id => a[0],
+                    EffectUnitField::OnTile => (u.x != -10000) as i64,
                     f => u.flags.get(&f).copied().unwrap_or(0),
                 };
             }
@@ -259,7 +260,7 @@ fn kill_takes_only_living_units_and_evaluates_a_dynamic_object() {
 #[test]
 fn freeze_circles_aircraft_closes_gates_and_leaves_walls() {
     let mut wall = living(1, 0, 0);
-    wall.flags.insert(EE_SCENARIO_UV_WALL, 1);
+    wall.flags.insert(EffectUnitField::Wall, 1);
     let mut w = World::new(2)
         .object(0, &[1, 2, 3])
         .unit(1, Unit { category: EE_SCENARIO_K_CATEGORY_AIRPLANE, command: 1000, ..living(1, 0, 0) })
