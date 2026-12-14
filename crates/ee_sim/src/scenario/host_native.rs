@@ -38,9 +38,7 @@ mod sys {
     pub use crate::ai::next_game::trace::ee_ai_out_of_synch_checksum;
     pub use crate::cp::player_game::{ee_cp_pl_set_active, ee_cp_pl_set_next_attack_time};
     pub use crate::units::cu_body::game::ee_units_cu_body;
-    pub use crate::units::player_body::game::ee_units_player_body;
     pub use crate::units::player_kind::{detach_unit, unit_taken};
-    pub use crate::units::player_rest::game::ee_units_player_rest;
     pub use crate::units::u12a_small::game::ee_units_cu_tiny;
     pub use crate::units::uck_kinds::game::ee_units_uck_call;
     pub use crate::units::unit_calls::game::ee_units_unit_call;
@@ -161,13 +159,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                 let u = ctx_host.unit as u64;
                 match a[0] {
                     EE_SCENARIO_CU_HIT_POINTS => {
-                        crate::units::eu_body::game::ee_units_eu_body(
-                            crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS,
-                            p(u),
-                            a[1] as i32 as i64,
-                            0,
-                            0,
-                        );
+                        crate::units::eu_body::game::set_hit_points(u, a[1] as i32 as i64);
                     }
                     EE_SCENARIO_CU_SCALE => mutate_complex(u, |unit| unit.physical_model.scale = fb(a[1])),
                     EE_SCENARIO_CU_PAUSED => {
@@ -1449,8 +1441,6 @@ pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
         EE_SCENARIO_ROUND_CAPTURE_RECORD, EE_SCENARIO_ROUND_TIMED_FORGET, EE_SCENARIO_ROUND_TIMED_FREE,
     };
     use crate::scenario::round::EE_SCENARIO_ROUND_MOVE_CAMERA;
-    use crate::units::player_body::EE_UNITS_PLAYER_DO_UNSELECT_ALL;
-    use crate::units::player_rest::EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS;
     // `gWorld.GetPlayer((unsigned long)a)`
     let player = || view.and_then(|w| w.player(a as u32 as usize));
     let handle = || player().map_or(0, |p| p.handle());
@@ -1487,12 +1477,16 @@ pub(super) fn round<G: crate::scenario::entry::ScenarioGame>(
             0
         }
         EE_SCENARIO_ROUND_DELAY_WONDERS => {
-            sys::ee_units_player_rest(p(handle()), EE_UNITS_PLAYER_REST_DELAY_WONDER_TIMERS, 0, b as i32 as i64, 0);
+            crate::units::player_rest::delay_wonder_timers(
+                &mut crate::units::player_rest::game::Game,
+                handle(),
+                b as i32,
+            );
             0
         }
         EE_SCENARIO_ROUND_PLAYER_HUMAN => (kind_of(handle()) == EeUnitsPlayerKindTag::Human) as i64,
         EE_SCENARIO_ROUND_UNSELECT => {
-            sys::ee_units_player_body(p(handle()), EE_UNITS_PLAYER_DO_UNSELECT_ALL, 0, 0, 0, 0.0);
+            crate::units::player_body::unselect_all_units(&mut crate::units::group_host::GameGroups, handle());
             0
         }
         EE_SCENARIO_ROUND_COPY_SELECTION => {

@@ -307,12 +307,7 @@ impl UuHost for Game {
         crate::units::group_host::ee_units_group_get(active_group(player), 5, 0) as u16
     }
     fn citizen_passability(&mut self, player: u64) -> i32 {
-        crate::units::player_body::game::run_body(
-            player,
-            crate::units::player_body::EE_UNITS_PLAYER_DO_CITIZEN_PASSABILITY,
-            (0, 0, 0),
-            0.0,
-        ) as i32
+        crate::units::player_body::citizen_passability(&mut crate::units::group_host::GameGroups, player)
     }
     fn saves_visibility(&mut self, player: u64) -> bool {
         player_read(player, |p| p.save_vis_map())

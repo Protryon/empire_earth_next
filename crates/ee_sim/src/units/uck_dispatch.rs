@@ -14,10 +14,7 @@
 use crate::units::cls_dispatch::*;
 use crate::units::uc_body::UcHost;
 use crate::units::uc_create::{base_unit_created, S};
-use crate::units::uc_produce::EE_UNITS_UC_THIS_UNIT_TYPE;
-use crate::units::uc_rest::{
-    self, SoundOuts, EE_UNITS_UC_R_BASE_LOAD_MEDIA, EE_UNITS_UC_R_BASE_UNLOAD_MEDIA, EE_UNITS_UC_R_CRUISE_ALTITUDE,
-};
+use crate::units::uc_rest::{self, SoundOuts, EE_UNITS_UC_R_BASE_LOAD_MEDIA, EE_UNITS_UC_R_BASE_UNLOAD_MEDIA};
 use crate::units::uck_kinds::EE_UNITS_UCK_BODY;
 
 // ---- the statements (3500..3599)
@@ -255,9 +252,9 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
                         p[2] = 0.0;
                     }
                 }
-                3 => p[2] = s.float(EE_UNITS_UC_R_CRUISE_ALTITUDE, 0, 0),
+                3 => p[2] = s.h.class_profile(s.class).cruise,
                 4 => {
-                    if s.s(EE_UNITS_UC_THIS_UNIT_TYPE) == UNIT_TYPE_AMB_CATTAILS_1 {
+                    if s.h.class_profile(s.class).unit_type == UNIT_TYPE_AMB_CATTAILS_1 {
                         p[2] = 0.0;
                     }
                 }
@@ -372,7 +369,7 @@ pub fn dispatch<H: UcHost + UckRust + ?Sized>(
 }
 
 fn not_flare_or_volcano<H: UcHost + ?Sized>(s: &mut S<'_, H>) -> bool {
-    s.s(EE_UNITS_UCK_D_IS_FLARE) == 0 && s.s(EE_UNITS_UC_THIS_UNIT_TYPE) != UNIT_TYPE_VOLCANO
+    s.s(EE_UNITS_UCK_D_IS_FLARE) == 0 && s.h.class_profile(s.class).unit_type != UNIT_TYPE_VOLCANO
 }
 
 /// `GetSoundParameters(unit, sound, outs)`: the class's body (the air animal's and the landable's are the C++
@@ -434,36 +431,38 @@ pub mod game {
     /// Typed `CreateUnitAt` dispatch: passes `mat` by value instead of packing a raw matrix pointer into `b`.
     pub fn create_unit_at(class: u64, creator: u64, mat: Option<[[f32; 4]; 4]>, player: i64, found: i64) -> i64 {
         use crate::units::uc_create::{game::call as uc_call, EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT};
-        use crate::units::ucb_release::{
-            game::ee_units_ucb_call, EE_UNITS_UCB_DO_CREATE_UNIT_AT, EE_UNITS_UCB_DO_MINING_CREATE_UNIT_AT,
-            EE_UNITS_UCB_DO_SPACE_CREATE_UNIT_AT,
-        };
+        use crate::units::ucb_release::{self, game::GameB};
         use crate::units::ucg_sea::{
             game::call as sea_call, SeaArg, EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
             EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT,
         };
+        use ee_base::math::types::GeTransformation;
+        let m = mat.unwrap_or(GeTransformation::IDENTITY.m);
         match body_of(class, EE_UNITS_BODY_CREATE_UNIT_AT) {
-            1 => ee_units_ucb_call(EE_UNITS_UCB_DO_MINING_CREATE_UNIT_AT, [class, 0, creator], [player, found], mat),
-            2 => {
-                let m = mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m);
-                sea_call(
-                    EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
-                    [class, 0, creator],
-                    [player * 2 + found, 0],
-                    SeaArg::Matrix(&m),
-                )
+            1 => {
+                ucb_release::mining_create_unit_at(&mut GameB::default(), class, m, player, found != 0, creator) as i64
             }
-            3 => ee_units_ucb_call(EE_UNITS_UCB_DO_SPACE_CREATE_UNIT_AT, [class, 0, creator], [player, found], mat),
-            4 => ee_units_ucb_call(EE_UNITS_UCB_DO_CREATE_UNIT_AT, [class, 0, creator], [player, found], mat),
-            5 => {
-                let m = mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m);
-                sea_call(
-                    EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT,
-                    [class, 0, creator],
-                    [player * 2 + found, 0],
-                    SeaArg::Matrix(&m),
-                )
-            }
+            2 => sea_call(
+                EE_UNITS_UCG_DO_NAVAL_PRIEST_CREATE_UNIT_AT,
+                [class, 0, creator],
+                [player * 2 + found, 0],
+                SeaArg::Matrix(&m),
+            ),
+            3 => ucb_release::space_create_unit(
+                &mut GameB::default(),
+                class,
+                &mut GeTransformation { m },
+                player,
+                found != 0,
+                creator,
+            ) as i64,
+            4 => ucb_release::create_unit_at(&mut GameB::default(), class, m, player, found != 0, creator) as i64,
+            5 => sea_call(
+                EE_UNITS_UCG_DO_SUBMERGED_CREATE_UNIT_AT,
+                [class, 0, creator],
+                [player * 2 + found, 0],
+                SeaArg::Matrix(&m),
+            ),
             _ => uc_call(EE_UNITS_UC_DO_BASE_CREATE_UNIT_AT, [class, 0, creator], [player, found], None, mat),
         }
     }

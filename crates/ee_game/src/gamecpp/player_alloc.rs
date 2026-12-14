@@ -52,13 +52,11 @@ mod game {
             })
             .expect("registered player");
         }
-        ee_sim::units::player_body::game::ee_units_player_body(
-            pv,
-            ee_sim::units::player_body::EE_UNITS_PLAYER_DO_CONSTRUCT,
-            0,
-            (name != 0) as i64,
+        ee_sim::units::player_body::construct(
+            &mut ee_sim::units::group_host::GameGroups,
+            p as u64,
+            name != 0,
             if name != 0 { id as i64 } else { 0 },
-            0.0,
         );
         match kind {
             NewKind::Human => with_player_mut(p as u64, |pl| {
@@ -86,14 +84,7 @@ mod game {
             ee_sim::cp::player_game::ee_cp_pl_destroy(pu);
         }
         with_player_mut(pu, |pl| pl.kind.mKind = EeUnitsPlayerKindTag::Plain).expect("registered player");
-        ee_sim::units::player_body::game::ee_units_player_body(
-            p as *mut c_void,
-            ee_sim::units::player_body::EE_UNITS_PLAYER_DO_DESTROY,
-            0,
-            0,
-            0,
-            0.0,
-        );
+        ee_sim::units::player_body::destroy(&mut ee_sim::units::group_host::GameGroups, p as u64);
         ee_sim::units::us_fill::game::ee_units_store_clear_player_object(pu);
         // Detach the allocation before releasing its owned resources. Audio
         // cleanup may re-enter the game and must not hold a World borrow.

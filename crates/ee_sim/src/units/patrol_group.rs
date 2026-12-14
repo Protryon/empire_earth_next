@@ -649,11 +649,7 @@ impl PatrolGroupHost for Ffi {
     }
     fn remove_from_player(&mut self, unit: u64, group: u64) {
         let player = crate::units::rec::unit_player_handle(unit);
-        crate::units::player_rest::game::run_rest(
-            player,
-            crate::units::player_rest::EE_UNITS_PLAYER_REST_REMOVE_PATROL,
-            (group, 0, 0),
-        );
+        crate::units::player_rest::remove_patrol_group(&mut crate::units::player_rest::game::Game, player, group);
     }
     fn try_select(&mut self, player: u64, unit: u64, flag: bool) -> bool {
         crate::units::group_host::selection_call(player, 1, (unit, 0), &[], (flag, false))

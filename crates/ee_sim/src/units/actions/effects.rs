@@ -15,8 +15,7 @@ use crate::units::{
     rec::{with_unit, with_unit_mut},
     uai_fwd_view::{action_changed, goal_state_call, p},
     uc_create::{game::call as uc, *},
-    uca_air::{game::call as uca, *},
-    ucb_release::{game::ee_units_ucb_call as ucb, *},
+    uca_air, ucb_release,
 };
 impl ActionReads<'_> {
     pub(super) fn note(&mut self, tag: ActionNote, a: i64, b: i64) {
@@ -49,7 +48,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.host.class;
-            ucb(EE_UNITS_UCB_DO_RELEASE_UNIT, [class, unit, 0], [0, 0], None);
+            ucb_release::release_unit(&mut ucb_release::game::GameB::default(), class, unit);
         }
     }
     pub(super) fn attacked(&mut self) {
@@ -99,7 +98,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.host.class;
-            uca(EE_UNITS_UCA_DO_AIR_ANIMAL_RETURN, [class, unit], 0);
+            uca_air::air_animal_return(&mut uca_air::game::GameA::default(), class, unit);
         }
     }
     pub(super) fn air_animal_path(&mut self) {
@@ -108,7 +107,7 @@ impl ActionReads<'_> {
         {
             let unit = self.host.unit;
             let class = self.host.host.class;
-            uca(EE_UNITS_UCA_DO_AIR_ANIMAL_PATH, [class, unit], 0);
+            uca_air::air_animal_path(&mut uca_air::game::GameA::default(), class, unit);
         }
     }
     pub(super) fn fly_off_map(&mut self) {
@@ -333,11 +332,7 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            crate::units::uca_air::game::run_uca(
-                crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN,
-                (0, unit),
-                &mut [1.0, 0.0, 0.0],
-            );
+            crate::units::uca_air::opacity_chain(unit, 1.0);
         }
     }
     pub(super) fn animation(&mut self, animation: i64, flag: i64) {

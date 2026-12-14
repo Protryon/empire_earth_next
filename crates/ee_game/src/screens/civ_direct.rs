@@ -627,27 +627,24 @@ pub(crate) fn aeh_tech_node(player: i32, t: usize) -> usize {
     civh_node(player, technology)
 }
 
-/// `gWorld.mPlayers[player]->...` through the player body (ee_sim player_body.rs `EE_UNITS_PLAYER_DO_*`).
-fn player_do(player: i32, what: u32, a: u64, b: i64, f: f32) {
-    // SAFETY: a live player of the world's table
-    ee_sim::units::player_body::game::ee_units_player_body(
-        player_handle(player as i64) as *mut c_void,
-        what,
-        a,
-        b,
-        0,
-        f,
-    );
-}
-
 /// `gWorld.mPlayers[player]->PulseSight(false, radius, kind)`.
 pub(crate) fn civh_pulse_sight(player: i32, radius: f32, kind: i64) {
-    player_do(player, ee_sim::units::player_body::EE_UNITS_PLAYER_DO_PULSE_SIGHT, kind as i32 as i64 as u64, 0, radius);
+    ee_sim::units::player_body::pulse_sight(
+        &mut ee_sim::units::group_host::GameGroups,
+        player_handle(player as i64) as u64,
+        false,
+        radius,
+        kind as i32,
+    );
 }
 
 /// `gWorld.mPlayers[player]->EnableCamouflagePower()`.
 pub(crate) fn civh_camouflage(player: i32) {
-    player_do(player, ee_sim::units::player_body::EE_UNITS_PLAYER_DO_CAMOUFLAGE, 0, 1, 0.0);
+    ee_sim::units::player_body::camouflage(
+        &mut ee_sim::units::group_host::GameGroups,
+        player_handle(player as i64) as u64,
+        true,
+    );
 }
 
 /// `gWorld.PauseGame()`.

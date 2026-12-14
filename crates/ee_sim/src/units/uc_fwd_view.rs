@@ -22,7 +22,6 @@ use crate::units::cu_misc::*;
 use crate::units::cu_more::*;
 use crate::units::cu_small::*;
 use crate::units::cu_world::*;
-use crate::units::eu_body::*;
 use crate::units::u12a_small::*;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
@@ -45,12 +44,12 @@ use crate::units::ucx_transports::*;
 use crate::units::cu_body::game::ee_units_cu_body;
 use crate::units::cu_more::game::ee_units_cu_more;
 use crate::units::cu_small::game::ee_units_cu_small;
-use crate::units::eu_body::game::{ee_units_eu_body, ee_units_eu_can_gather};
+use crate::units::eu_body::game::ee_units_eu_can_gather;
 use crate::units::u12a_small::game::ee_units_cu_tiny;
 use crate::units::uc_create::game::call as uc_call;
 use crate::units::uc_produce::game::ee_units_uc_produce;
 use crate::units::uc_rest::game::call as uc_rest_call;
-use crate::units::ucb_release::game::ee_units_ucb_call;
+use crate::units::ucb_release::game::GameB;
 use crate::units::uck_dispatch::game::run_dispatch;
 use crate::units::uck_kinds::game::ee_units_uck_call;
 use crate::units::ucp_people::game::ee_units_ucp_call;
@@ -80,9 +79,9 @@ fn player_atc(player: u64, kind: i64) -> Option<crate::ids::AtcId> {
     crate::units::uc_view::player_atc(player, kind)
 }
 
-/// `ee_units_uca_call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, NULL, carrier, 0, player, 0, NULL)`.
 fn carrier_aircraft(carrier: u64, player: i64) -> i64 {
-    done(crate::units::uca_air::game::call(EE_UNITS_UCA_DO_CARRIER_AIRCRAFT, [0, carrier], player))
+    crate::units::uca_air::carrier_aircraft(&mut crate::units::uca_air::game::GameA::default(), carrier, player as i32);
+    0
 }
 
 /// `(int64_t)(uint32_t)x | (int64_t)((uint64_t)(uint32_t)y << 32)`: `CreateUnit`'s tile.
@@ -104,11 +103,6 @@ pub(crate) fn create_unit(class: u64, creator: u64, tile: i64, player: i64, foun
 /// `unit->mComplexUnit` (0 when `unit` is 0 or not in the arena).
 pub(crate) fn complex_of(unit: i64) -> i64 {
     crate::units::rec::complex_handle(unit as u64) as i64
-}
-
-/// The class's `mPhysicsModel`.
-fn physics_model(x: &Ctx<'_>) -> Option<crate::world::unit_class_fields::PhysicsModelHandle> {
-    Some(x.cls()?.links().mPhysicsModel)
 }
 
 /// The live unit `h` the body handed over.
@@ -203,16 +197,22 @@ pub(crate) fn fwd_view(
                 done(run_dispatch(EE_UNITS_BODY_UNIT_CREATED as usize, (class, a), (0, 0, 0), None))
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_OF) => {
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, long(b), 0, 0))
+                crate::units::eu_body::game::set_hit_points(a, long(b));
+                0
             }
             (_, EE_UNITS_UC_SET_HIT_POINTS_SELF) => {
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, u, long(b), 0, 0))
+                crate::units::eu_body::game::set_hit_points(unit, long(b));
+                0
             }
             (_, EE_UNITS_UC_SET_FULL_HIT_POINTS) => {
                 let max = x.u()?.stats()?.max_hit_points();
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, u, max, 0, 0))
+                crate::units::eu_body::game::set_hit_points(unit, max);
+                0
             }
-            (_, EE_UNITS_UC_MOVE_TO) => done(ee_units_eu_body(EE_UNITS_EU_DO_MOVE_TO, o, long(b), long(c), 1)),
+            (_, EE_UNITS_UC_MOVE_TO) => {
+                crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
+                0
+            }
             (_, EE_UNITS_UC_SET_ANIMATION_OF) | (Kind::Buildings, EE_UNITS_UCB_SET_ANIMATION_OF) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, o, long(b), -1, 0))
             }
@@ -279,9 +279,6 @@ pub(crate) fn fwd_view(
             (Kind::Air, EE_UNITS_UCA_SET_ANIMATION) => {
                 done(ee_units_cu_body(EE_UNITS_CU_DO_SET_ANIMATION, u, long(b), -1, 0))
             }
-            (Kind::Air, EE_UNITS_UCA_LOAD_CARGO) => {
-                done(ee_units_cu_body(EE_UNITS_CU_DO_LOAD_CARGO, u, a as i64, 1, 0))
-            }
             (Kind::Air, EE_UNITS_UCA_DROP_PATH_OF) => {
                 crate::units::waypoints::ee_units_waypoints_drop(a);
                 0
@@ -307,7 +304,8 @@ pub(crate) fn fwd_view(
                 0
             }
             (Kind::Buildings, EE_UNITS_UCB_BUILDING_UNIT_CREATED) => {
-                done(ee_units_ucb_call(EE_UNITS_UCB_DO_UNIT_CREATED, [class, unit, 0], [0, 0], None))
+                super::ucb_release::unit_created(&mut GameB::default(), class, unit);
+                0
             }
             (Kind::Buildings, EE_UNITS_UCB_SPACE_SET_BUILT) => {
                 crate::units::cu_body::game::set_built_with_input(unit, true, false, true, |unit_id| {
@@ -476,12 +474,14 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UC_CREATE_UNIT_BY) => create_unit(a, unit, b, long(c), false),
             (_, EE_UNITS_UCG_BASE_SIMPLE_CREATED) => {
                 let max = x.o()?.stats()?.max_hit_points();
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, max, 0, 0))
+                crate::units::eu_body::game::set_hit_points(a, max);
+                0
             }
             (_, EE_UNITS_UCB_SET_HEALTH) => {
                 let max = x.o()?.stats()?.max_hit_points();
                 let hp = ((max as i32 as f32) * f[0]).round_ties_even() as i32 as i64;
-                done(ee_units_eu_body(EE_UNITS_EU_DO_SET_HIT_POINTS, o, hp, 0, 0))
+                crate::units::eu_body::game::set_hit_points(a, hp);
+                0
             }
             (_, EE_UNITS_UCB_START_ACTION_OF) => {
                 let complex = x.o()?.complex_unit_handle();
@@ -507,13 +507,6 @@ pub(crate) fn fwd_view(
             (_, EE_UNITS_UCA_GROUND_TARGET) => {
                 let t = crate::combat::goal_objects::ee_combat_ground_target_point(a);
                 f[..3].copy_from_slice(&[t.x, t.y, t.z]);
-                0
-            }
-            (_, EE_UNITS_UCA_COMPUTE_ROLL) => {
-                let model = physics_model(x)?;
-                let kind = crate::units::uc_view::physics_model_kind(model.raw())?;
-                let roll = crate::units::pm::ee_units_pm_compute_roll(kind, u, f[0]);
-                crate::units::uc_body::apply_unit_edit(unit, UnitEdit::Roll(roll))?;
                 0
             }
             _ => return None,

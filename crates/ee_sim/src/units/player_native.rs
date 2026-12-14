@@ -543,10 +543,14 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                 });
             }
             EE_UNITS_PLAYER_BODY_NEXT_COMPLEX => {
-                return Some(game::run_body(p, EE_UNITS_PLAYER_DO_NEXT_COMPLEX, (a, 0, 0), 0.0))
+                return Some(crate::units::player_body::next_complex_unit(
+                    &mut crate::units::group_host::GameGroups,
+                    p,
+                    a,
+                ) as i64)
             }
             EE_UNITS_PLAYER_BODY_UNLOAD_ALL_MEDIA => {
-                game::run_body(p, EE_UNITS_PLAYER_DO_UNLOAD_ALL_MEDIA, (0, 0, 0), 0.0);
+                crate::units::player_body::unload_all_media(&mut crate::units::group_host::GameGroups, p);
             }
             // EEPlayer's RecountPopulation (`EEPlayerUnits(this, 4)`)
             EE_UNITS_PLAYER_BODY_RECOUNT_POPULATION => {
@@ -660,7 +664,7 @@ pub unsafe fn body(op: i32, p: u64, a: u64, b: i64, c: i64) -> Option<i64> {
                         return Some(i64::from(crate::units::player_areas::run_areas(&refs, 0, a as i64)));
                     }
                     EE_UNITS_PLAYER_BODY_REGISTER_HERDS => {
-                        pr::game::run_rest(p, pr::EE_UNITS_PLAYER_REST_REGISTER, (0, 1, 0));
+                        crate::units::player_rest::register(&mut crate::units::player_rest::game::Game, p, 1);
                     }
                     EE_UNITS_PLAYER_BODY_REQUEUE => {
                         let refs = crate::units::player::refs_of(p)?;
@@ -888,9 +892,6 @@ pub fn player(
     host: (crate::units::player::EeUnitsPlayerFn, usize),
 ) -> Option<i64> {
     use crate::units::player_diplomacy::EE_UNITS_PLAYER_RESET_WONDER_TIMERS;
-    use crate::units::player_rest::{
-        game::run_rest, EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_REST_RESET_WONDER_TIMERS,
-    };
     use crate::units::player_split::*;
     use crate::units::player_split_more::*;
     use crate::units::player_units::{EE_UNITS_PLAYER_CLEAR_FOOTPRINT, EE_UNITS_PLAYER_NEXT_COMPLEX};
@@ -1033,8 +1034,7 @@ pub fn player(
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_SET_HIT_POINTS => {
-                    let what = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-                    crate::units::eu_body::game::ee_units_eu_body(what, uv, a1 as i32 as i64, 0, 0);
+                    crate::units::eu_body::game::set_hit_points(u0, a1 as i32 as i64);
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_FOREST_REMOVE => {
@@ -1046,7 +1046,13 @@ pub fn player(
                 }
                 EE_UNITS_PLAYER_X_PULSE_SIGHT => {
                     let id = crate::units::rec::with_unit(u0, |u| u.rts.mUnitID as i32 as i64 as u64).unwrap_or(0);
-                    game::run_body(p, EE_UNITS_PLAYER_DO_PULSE_SIGHT, (id, 1, 0), io.f[0]);
+                    crate::units::player_body::pulse_sight(
+                        &mut crate::units::group_host::GameGroups,
+                        p,
+                        true,
+                        io.f[0],
+                        id as i32,
+                    );
                     return Some(0);
                 }
                 EE_UNITS_PLAYER_X_POINT_UNPATROL => {
@@ -1084,7 +1090,11 @@ pub fn player(
         }
         match op {
             EE_UNITS_PLAYER_NEXT_COMPLEX => {
-                return Some(game::run_body(p, EE_UNITS_PLAYER_DO_NEXT_COMPLEX, (a0 as u64, 0, 0), 0.0))
+                return Some(crate::units::player_body::next_complex_unit(
+                    &mut crate::units::group_host::GameGroups,
+                    p,
+                    a0 as u64,
+                ) as i64)
             }
             // `gResource->GetString(a[0], *(UWideString*)a[1])` (player/tech round 12: was EEPlayer.cpp's case)
             EE_UNITS_PLAYER_X_STRING => {
@@ -1098,12 +1108,12 @@ pub fn player(
             }
             EE_UNITS_PLAYER_X_CAMOUFLAGE_ON | EE_UNITS_PLAYER_X_CAMOUFLAGE_OFF => {
                 let on = i64::from(op == EE_UNITS_PLAYER_X_CAMOUFLAGE_ON);
-                game::run_body(p, EE_UNITS_PLAYER_DO_CAMOUFLAGE, (0, on, 0), 0.0);
+                crate::units::player_body::camouflage(&mut crate::units::group_host::GameGroups, p, on != 0);
                 return Some(0);
             }
             EE_UNITS_PLAYER_RESET_WONDER_TIMERS => {
                 let other = if a0 != 0 { a0 as u64 } else { p };
-                run_rest(p, EE_UNITS_PLAYER_REST_RESET_WONDER_TIMERS, (other, 0, 0));
+                crate::units::player_rest::reset_wonder_timers(&mut crate::units::player_rest::game::Game, p, other);
                 return Some(0);
             }
             crate::units::player_diplomacy::EE_UNITS_PLAYER_UNVIEW => {
@@ -1142,7 +1152,7 @@ pub fn player(
                 return Some(0);
             }
             EE_UNITS_PLAYER_CLEAR_FOOTPRINT => {
-                run_rest(p, EE_UNITS_PLAYER_REST_CLEAR_FOOTPRINT, (a0 as u64, 0, 0));
+                crate::units::player_rest::clear_footprint(&mut crate::units::player_rest::game::Game, p, a0 as u64);
                 return Some(0);
             }
             // the virtuals EEComputerPlayer overrides, dispatched here on the player's `mComputerPlayer`
@@ -1428,7 +1438,10 @@ pub fn player(
                     _ => {
                         let current = world.current_player().map_or(0, |c| c.handle());
                         drop(t);
-                        game::run_body(current, EE_UNITS_PLAYER_DO_REFRESH_TERRAIN, (0, 0, 0), 0.0);
+                        crate::units::player_body::refresh_terrain_visibility(
+                            &mut crate::units::group_host::GameGroups,
+                            current,
+                        );
                         0
                     }
                 }
@@ -1436,140 +1449,6 @@ pub fn player(
             _ => return None,
         })
     }
-}
-
-/// The answer of tick operation `op` (`EEPlayerTickOperation`'s) of player `p` that is a call of another Rust body
-/// or a read of the player's units or tech tree (None: the C++ does it).
-///
-/// # Safety
-/// As [`body`]; `io` the operation's operands (`io.i` a unit of the player, 0 for none).
-pub fn tick(op: i32, p: u64, index: u32, io: &mut crate::units::player_save::EeUnitsPlayerSaveIo) -> Option<i32> {
-    use crate::units::player_rest::{game::run_rest, EE_UNITS_PLAYER_REST_UPDATE_AIR_TRAFFIC};
-    use crate::units::player_tick::*;
-    use crate::world::WorldRead;
-    if !crate::world::game_hooks::is_installed() {
-        return None;
-    }
-    let pv = p as *mut c_void;
-    match op {
-        EE_UNITS_PLAYER_TICK_X_VALIDATE_GROUPS => crate::units::group_host::ee_units_groups_player(pv, 4),
-        EE_UNITS_PLAYER_TICK_X_EVENTS
-        | EE_UNITS_PLAYER_TICK_TICK_TIME
-        | EE_UNITS_PLAYER_TICK_GAME_TIME
-        | EE_UNITS_PLAYER_TICK_TICK_MS => {
-            // Snapshot the relevant clock before calling an event handler that may re-enter.
-            let elapsed = {
-                let t = WorldRead::begin();
-                let w = crate::world::WorldView::global(&t)?;
-                match op {
-                    EE_UNITS_PLAYER_TICK_GAME_TIME => {
-                        io.i = w.game_time();
-                        return Some(0);
-                    }
-                    EE_UNITS_PLAYER_TICK_TICK_MS => {
-                        io.i = w.tick_ms();
-                        return Some(0);
-                    }
-                    _ => w.physics()?.get().mTickTime,
-                }
-            };
-            if op == EE_UNITS_PLAYER_TICK_TICK_TIME {
-                io.f = elapsed;
-            } else {
-                let what = crate::units::player_events::EE_UNITS_EVENTS_TICK;
-                crate::units::player_events::player_call(p, p, what, elapsed)?
-            }
-        }
-        // the queued improvements' apply and advance, a unit's hit points, whether the viewed units are only the
-        // player's (were EEPlayerTickOperation's cases, player/tech round 10)
-        EE_UNITS_PLAYER_TICK_QUEUED_APPLY | EE_UNITS_PLAYER_TICK_QUEUED_ADVANCE => {
-            use crate::units::player_econ::{
-                game::run_econ, EconArgs, EE_UNITS_ECON_ADVANCE_IMPROVEMENT, EE_UNITS_ECON_APPLY_IMPROVEMENT,
-            };
-            let refs = crate::units::player::refs_of(p)?;
-            let mut args = EconArgs { a: io.i as i32 as i64, ..Default::default() };
-            return Some(if op == EE_UNITS_PLAYER_TICK_QUEUED_APPLY {
-                args.b = index as i32 as i64;
-                run_econ(&refs, EE_UNITS_ECON_APPLY_IMPROVEMENT, &args);
-                0
-            } else {
-                i32::from(run_econ(&refs, EE_UNITS_ECON_ADVANCE_IMPROVEMENT, &args) != 0)
-            });
-        }
-        EE_UNITS_PLAYER_TICK_UNIT_SET_HIT_POINTS => {
-            let what = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-            let unit = io.i as usize as *mut c_void;
-            crate::units::eu_body::game::ee_units_eu_body(what, unit, index as i32 as i32 as i64, 0, 0);
-        }
-        EE_UNITS_PLAYER_TICK_X_VIEWED_ALONE
-        | EE_UNITS_PLAYER_TICK_X_SELECTED_VIEWED_ALONE
-        | EE_UNITS_PLAYER_TICK_X_HEALED
-        | EE_UNITS_PLAYER_TICK_X_NEXT_UNIT => {
-            return crate::world::game_hooks::with_world(|world| {
-                if op == EE_UNITS_PLAYER_TICK_X_NEXT_UNIT {
-                    io.i = crate::units::player_units::next_unit_in(world, p, io.i as u64)?;
-                    return Some(0);
-                }
-                let objects = &world.player_by_handle(p)?.objects;
-                if op == EE_UNITS_PLAYER_TICK_X_HEALED {
-                    let set = objects.mHealedUnitSet.raw() as u64;
-                    let u = crate::units::rec::unit_in(world, io.i as u64)?;
-                    let ty = world.class(u.unit.mUnitClass?)?.fields.mUnitType as u32;
-                    return Some(i32::from(crate::app::unit_sets::contains_handle_in(world, set, ty)));
-                }
-                let unit = if op == EE_UNITS_PLAYER_TICK_X_VIEWED_ALONE {
-                    objects.mViewedUnit.raw()
-                } else {
-                    objects.mSelectedViewedUnit.raw()
-                };
-                let holders =
-                    crate::units::rec::unit_id_in(world, unit as u64).and_then(|id| world.units().holders(id));
-                Some(i32::from(holders == Some(1)))
-            });
-        }
-        EE_UNITS_PLAYER_TICK_X_UNVIEW => {
-            crate::units::group_host::selection_call(p, 0, (0, 0), &[], (true, false));
-        }
-        EE_UNITS_PLAYER_TICK_X_SELECTED_UNVIEW => {
-            game::run_body(p, EE_UNITS_PLAYER_DO_SET_SELECTED_VIEWED, (0, 0, 0), 0.0);
-        }
-        EE_UNITS_PLAYER_TICK_X_AIR => {
-            run_rest(p, EE_UNITS_PLAYER_REST_UPDATE_AIR_TRAFFIC, (0, 0, 0));
-        }
-        // herd `index`'s due time and activity, its update, its state
-        EE_UNITS_PLAYER_TICK_HERD_DUE | EE_UNITS_PLAYER_TICK_HERD_UPDATE | EE_UNITS_PLAYER_TICK_HERD_STATE => {
-            let h = crate::units::player_lists::with_lists_mut(p, |lists| {
-                crate::units::player_lists::ee_units_lists_at(
-                    lists,
-                    crate::units::player_lists::EE_UNITS_LISTS_HERDS,
-                    index as usize,
-                )
-            });
-            match op {
-                EE_UNITS_PLAYER_TICK_HERD_DUE => {
-                    let (due, active) = crate::astar::objects::with_herd_fields(h, |f| {
-                        (f.mNextUpdateTime as i64, u8::from(f.mIsActive))
-                    })
-                    .unwrap_or((0, 0));
-                    io.i = due;
-                    io.b = active;
-                }
-                EE_UNITS_PLAYER_TICK_HERD_UPDATE => crate::cp::herd_game::update(h, io.i as u32),
-                _ => {
-                    return Some(crate::astar::objects::with_herd_fields(h, |f| f.mState as i32).unwrap_or(0));
-                }
-            }
-        }
-        EE_UNITS_PLAYER_TICK_X_HEAL_AMOUNT => io.i = world_long(W::kWorldWonderHealAmount as i64),
-        EE_UNITS_PLAYER_TICK_X_HEAL_STEP => io.i = world_long(W::kWorldWonderHealEpochStep as i64),
-        EE_UNITS_PLAYER_TICK_X_HEAL_FACTOR => io.f = world_float(W::kWorldWonderHealEpochFactor as i64),
-        EE_UNITS_PLAYER_TICK_X_EPOCH => {
-            let tree = with_player(p, |pl| pl.objects.mTechnologies)??;
-            io.i = crate::tech::store::with_tree(tree, |t| t.mCurrentEpoch as i64);
-        }
-        _ => return None,
-    }
-    Some(0)
 }
 
 /// The answer of save operation `op` (`EEPlayerSaveOperation`'s) of player `p` that is a call of another Rust export

@@ -56,7 +56,7 @@ fn turrets_without_a_combat_goal_turn_back_and_only_changed_angles_are_stored() 
     assert!(!h.has(EE_UNITS_UC_GOAL_KIND));
     assert_eq!(h.count(EE_UNITS_UC_TURRET_PART_POSITION), 2);
     // both angles start at 0 and stay there
-    assert!(!h.has(EE_UNITS_UC_SET_TURRET_ANGLE));
+    assert!(!h.edits.iter().any(|e| matches!(e.2, UnitEdit::TurretAngle(..))));
 }
 
 #[test]
@@ -99,14 +99,14 @@ fn ripples_wait_on_land_and_count_on_water() {
         .answer(EE_UNITS_UC_RIPPLE_TIME2, 1000)
         .answer(EE_UNITS_UC_TICK_MS, 100);
     update_ripples(&mut h, 1, 2);
-    assert_eq!(h.args(EE_UNITS_UC_SET_WAKE_TIMER), [(0, 100, 0)]);
+    assert!(h.edited(2, UnitEdit::WakeTimer(100)));
     let mut h = Mock::default()
         .answer(EE_UNITS_UC_UNIT_TILE, 4)
         .answer(EE_UNITS_UC_TILE_TERRAIN, TERRAIN_SHALLOW_WATER)
         .answer(EE_UNITS_UC_WAKE_TIMER, 5);
     update_ripples(&mut h, 1, 2);
     assert!(h.has(EE_UNITS_UC_RIPPLE_TAGS));
-    assert_eq!(h.args(EE_UNITS_UC_SET_WAKE_TIMER), [(0, 0, 0)]);
+    assert!(h.edited(2, UnitEdit::WakeTimer(0)));
 }
 
 #[test]

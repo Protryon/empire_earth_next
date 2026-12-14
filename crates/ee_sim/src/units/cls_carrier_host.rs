@@ -119,9 +119,15 @@ impl CarrierHost for ClsGame {
         self.cr0(EE_UNITS_CLS_CR_ROUTE_DOCK, unit, class);
     }
     fn fly_to_goal(&mut self, class: u64, p: Ge3DPoint, unit: u64) {
-        // FlyToGoal's one call (uca_air.rs)
-        let mut f = [p.x, p.y, p.z, 0.0];
-        crate::units::cls_host::uca_call(crate::units::uca_air::EE_UNITS_UCA_DO_FLY_TO_GOAL, class, unit, 0, &mut f);
+        #[cfg(not(test))]
+        crate::units::uca_air::fly_to_goal(
+            &mut crate::units::uca_air::game::GameA::default(),
+            class,
+            unit,
+            [p.x, p.y, p.z],
+        );
+        #[cfg(test)]
+        let _ = (class, unit, p);
     }
     fn has_air_traffic(&mut self, unit: u64) -> bool {
         self.cr0(EE_UNITS_CLS_CR_HAS_AIR_TRAFFIC, unit, 0).0 != 0

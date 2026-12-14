@@ -258,12 +258,16 @@ pub fn ee_gamecpp_tech_node_free(n: TechNodeId, destroy: bool) {
     }
 }
 
-/// Player `player`'s swap of unit class `class`'s button `old` for `new` (0: none; the player's
-/// `EE_UNITS_PLAYER_DO_SWAP_BUTTONS`).
+/// Player `player`'s swap of unit class `class`'s button `old` for `new` (0: none).
 fn swap_button(player: P, class: u32, old: u64, new: i64) {
-    use ee_sim::units::player_body::{game::ee_units_player_body, EE_UNITS_PLAYER_DO_SWAP_BUTTONS};
     // SAFETY: the node's tree's live player and its class's buttons
-    ee_units_player_body(player as *mut c_void, EE_UNITS_PLAYER_DO_SWAP_BUTTONS, old, class as i64, new, 0.0);
+    ee_sim::units::player_body::swap_class_button_media(
+        &mut ee_sim::units::group_host::GameGroups,
+        player as u64,
+        class as i64,
+        old,
+        new as u64,
+    );
 }
 
 /// EETechTreeNode::Unload: the node's data deleted; 0.

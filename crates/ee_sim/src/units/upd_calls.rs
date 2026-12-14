@@ -7,7 +7,6 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_rest::*;
-use crate::units::uca_air::*;
 use crate::units::ucx_transports::*;
 use crate::units::upd_entry::EeUnitsUpdateContext;
 use crate::units::upd_split::*;
@@ -15,7 +14,7 @@ use std::ffi::c_void;
 
 /// The operation `code` of the context's class and unit when it is one Rust call (None: the C++ host's).
 pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) -> Option<i64> {
-    use crate::units::uca_air::game::{call as uca, landable_op_call};
+    use crate::units::uca_air::game::landable_op_call;
     let (class, unit) = (x.mClass as *mut c_void, x.mUnit as *mut c_void);
     let (ch, uh) = (x.mClass as usize as u64, x.mUnit as usize as u64);
     Some(match code {
@@ -23,7 +22,7 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             crate::units::ucn_noted::ee_units_ucn_nearest_target_building(ch, a as u64) as i64
         }
         EE_UNITS_UPD_X_AIR_ANIMAL_DEATH_ROLL => {
-            uca(EE_UNITS_UCA_DO_AIR_ANIMAL_DEATH_ROLL, [ch, uh], 0);
+            crate::units::uca_air::air_animal_death_roll(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_LANDABLE => {
@@ -33,11 +32,11 @@ pub(crate) fn upd_call(x: &mut EeUnitsUpdateContext, code: i32, a: i64, b: i64) 
             r
         }
         EE_UNITS_UPD_X_HELICOPTER_PATH => {
-            uca(EE_UNITS_UCA_DO_HELICOPTER_PATH, [ch, uh], 0);
+            crate::units::uca_air::helicopter_path(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_SPACESHIP_HOLDING => {
-            uca(EE_UNITS_UCA_DO_SPACESHIP_HOLDING, [ch, uh], 0);
+            crate::units::uca_air::spaceship_holding(&mut crate::units::uca_air::game::GameA::default(), ch, uh);
             0
         }
         EE_UNITS_UPD_X_HELICOPTER_TRANSPORT_PATH => {

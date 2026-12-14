@@ -214,8 +214,7 @@ pub fn ee_units_ucn_route_dock_waypoint(class: u64, unit: u64) {
 pub fn ee_units_ucn_bomb_on_target(class: u64, unit: u64) -> bool {
     let mut n = note(17);
     n.c(&mut W, class).s(&mut W, unit);
-    let r =
-        crate::units::uca_air::game::call(crate::units::uca_air::EE_UNITS_UCA_DO_BOMB_ON_TARGET, [class, unit], 0) != 0;
+    let r = crate::units::uca_air::bomb_on_target(&mut crate::units::uca_air::game::GameA::default(), class, unit);
     n.i(i64::from(r));
     done(n);
     r
@@ -378,15 +377,11 @@ pub fn ee_units_ucn_facing(which: i32, x: i32, y: i32) -> i32 {
     r
 }
 
-fn gate(what: i32, class: u64, a: u64, b: i64, c: i64) -> i64 {
-    crate::units::ucb_gate::game::call(what, [class, 0, a], [b, c], 0.0)
-}
-
 /// `FindNearestTargetBuilding` (note 35).
 pub fn ee_units_ucn_nearest_target_building(class: u64, unit: u64) -> u64 {
     let mut n = note(35);
     n.c(&mut W, class).u(&mut W, unit);
-    let r = gate(crate::units::ucb_gate::EE_UNITS_UCB_DO_NEAREST_TARGET_BUILDING, class, unit, 0, 0) as u64;
+    let r = super::ucb_gate::nearest_target_building(&mut super::ucb_gate::game::GameG::default(), class, unit);
     n.u(&mut W, r);
     done(n);
     r

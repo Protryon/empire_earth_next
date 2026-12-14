@@ -1,12 +1,11 @@
 //! The simulation operations that run during each class update.
 #![cfg(not(test))]
 use crate::units::cu_life::*;
-use crate::units::eu_body::*;
 use crate::units::uc_anim::*;
 
 use crate::units::uc_rest::*;
 
-use crate::units::ucb_release::*;
+use crate::units::ucb_release;
 use crate::units::ucg_ground::*;
 use crate::units::ucg_sea::*;
 use crate::units::uck_kinds::*;
@@ -17,7 +16,7 @@ use super::update_views::{UnitStore, ViewUpdateHost};
 use crate::units::cu_fwd_view::p;
 use crate::units::notes;
 use crate::units::uc_create::game::call as uc;
-use crate::units::ucb_release::game::ee_units_ucb_call as ucb;
+
 use crate::units::ucp_people::game::ee_units_ucp_call as ucp;
 use std::ptr::null_mut;
 
@@ -178,11 +177,7 @@ impl UpdateSteps for ViewUpdateHost<'_> {
 
     fn opacity_chain(&mut self, opacity: f32) {
         notes::update(52, i64::from(opacity.to_bits()), 0);
-        crate::units::uca_air::game::run_uca(
-            crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN,
-            (0, self.unit),
-            &mut [opacity, 0.0, 0.0],
-        );
+        crate::units::uca_air::opacity_chain(self.unit, opacity);
     }
 
     fn goal_queues(&mut self) {
@@ -352,14 +347,14 @@ impl UpdateSteps for ViewUpdateHost<'_> {
     }
     fn update_armed(&mut self) {
         notes::update(54, 0, 0);
-        ucb(EE_UNITS_UCB_DO_UPDATE_ARMED, [self.host.class, self.unit, 0], [0, 0], None);
+        ucb_release::update_armed(&mut ucb_release::game::GameB::default(), self.host.class, self.unit);
     }
     fn deplete_mine(&mut self) {
         notes::update(60, 0, 0);
         let mine = crate::units::rec::with_units(|units| {
             units.get_by_handle(self.unit).map_or(0, |u| units.handle_of_opt(u.complex.mMine))
         });
-        crate::units::eu_body::game::ee_units_eu_body(EE_UNITS_EU_DO_DEPLETE_RESOURCE, p(mine), 1, 0, 0);
+        crate::units::eu_body::game::deplete_resource(mine, 1);
     }
     fn add_resource(&mut self, resource: i32, amount: i32) {
         notes::update(55, i64::from(resource), i64::from(amount));

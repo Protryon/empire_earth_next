@@ -102,8 +102,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_SET_HIT_POINTS => {
-            let w = crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS;
-            crate::units::eu_body::game::ee_units_eu_body(w, p(unit), i64::from(arg), 0, 0);
+            crate::units::eu_body::game::set_hit_points(unit, i64::from(arg));
             0
         }
         EE_COMBAT_SHOT_START_ACTION => {
@@ -132,9 +131,7 @@ pub(crate) fn shot_op(
             0
         }
         EE_COMBAT_SHOT_SET_OPACITY => {
-            let mut f = [f32::from_bits(arg as u32), 0.0, 0.0];
-            let w = crate::units::uca_air::EE_UNITS_UCA_DO_OPACITY_CHAIN;
-            crate::units::uca_air::game::run_uca(w, (0, unit), &mut f);
+            crate::units::uca_air::opacity_chain(unit, f32::from_bits(arg as u32));
             0
         }
         _ => return None,

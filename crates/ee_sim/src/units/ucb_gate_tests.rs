@@ -7,54 +7,103 @@ fn replace(h: &mut Mock, request: crate::units::uu_body::Replacement) -> u64 {
     h.uc(EE_UNITS_UCB_REPLACE_UNIT, 0, 0, request.unit, request.player, request.class as i64, &mut [0.0; 4]) as u64
 }
 
-/// A mock whose unit vector `v` lists `units`
-fn with_wall_units(mut h: Mock, v: i64, units: &[i64]) -> Mock {
-    h.by_op_a.insert((EE_UNITS_UCB_UNITS_SIZE, v as u64), units.len() as i64);
-    h.sequences.insert(EE_UNITS_UCB_UNITS_AT, units.to_vec());
-    h
+#[derive(Default)]
+pub(crate) struct Walls {
+    units: Vec<u64>,
+    level: bool,
+    level_checks: usize,
+    gate: Option<([i32; 2], i32)>,
+    filter: Option<i32>,
+    player_lists: std::collections::VecDeque<Vec<u64>>,
+    sides: [Option<Vec<u64>>; 4],
+    fits: Vec<([i32; 2], i32, u32)>,
+    rings: Vec<i32>,
+}
+
+impl WallQueries for Mock {
+    fn gate_tiles(&mut self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]> {
+        self.walls.gate = Some((tile, direction));
+        vec![tile]
+    }
+    fn on_tiles(&mut self, tiles: &[[i32; 2]], kind: Option<i32>, units: &mut Vec<u64>) {
+        assert_eq!(tiles, [self.walls.gate.unwrap().0]);
+        self.walls.filter = kind;
+        units.extend_from_slice(&self.walls.units);
+    }
+    fn level(&mut self, _: &[[i32; 2]]) -> bool {
+        self.walls.level_checks += 1;
+        self.walls.level
+    }
+    fn player_walls(&mut self, _: i32, _: i32) -> Vec<u64> {
+        self.walls.player_lists.pop_front().unwrap()
+    }
+    fn fits(&mut self, tile: [i32; 2], direction: i32, kind: u32, units: &mut Vec<u64>) -> bool {
+        self.walls.fits.push((tile, direction, kind));
+        if let Some(walls) = &self.walls.sides[direction as usize - 1] {
+            units.extend_from_slice(walls);
+            true
+        } else {
+            false
+        }
+    }
+    fn ring(&mut self, _: [i32; 2], radius: i32) -> Vec<[i32; 2]> {
+        self.walls.rings.push(radius);
+        if radius == 2 {
+            vec![[3, 4]]
+        } else {
+            Vec::new()
+        }
+    }
 }
 
 #[test]
 fn a_gate_fits_on_five_built_walls_on_level_tiles() {
-    let h = Mock::default()
-        .answer(EE_UNITS_UCB_TILES_VEC, 90)
-        .answer(EE_UNITS_UCB_BUILT_ALIVE, 1)
-        .answer(EE_UNITS_UCB_TILES_LEVEL, 1);
-    let mut h = with_wall_units(h, 70, &[1, 2, 3, 4, 5]);
-    assert!(wall_gate_fit(&mut h, [3, 4], 2, 0x30, 70));
-    assert_eq!(h.args(EE_UNITS_UCB_WALL_GATE_TILES), [(90, pair(3, 4), 2)]);
-    assert_eq!(h.args(EE_UNITS_UCB_UNITS_OF_TYPE_ON_TILES), [(90, 0x30, 70)]);
-    assert!(!h.has(EE_UNITS_UCB_UNITS_CLEAR));
-    // four walls: no gate, the list emptied
-    let h = Mock::default().answer(EE_UNITS_UCB_BUILT_ALIVE, 1);
-    let mut h = with_wall_units(h, 70, &[1, 2, 3, 4]);
-    assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, 70));
-    assert_eq!(h.args(EE_UNITS_UCB_UNITS_CLEAR), [(70, 0, 0)]);
-    assert!(!h.has(EE_UNITS_UCB_TILES_LEVEL));
+    let mut h = Mock::default().answer(EE_UNITS_UCB_BUILT_ALIVE, 1);
+    h.walls.units = vec![1, 2, 3, 4, 5];
+    h.walls.level = true;
+    let mut out = Vec::new();
+    assert!(wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out));
+    assert_eq!(h.walls.gate, Some(([3, 4], 2)));
+    assert_eq!(h.walls.filter, Some(0x30));
+    assert_eq!(out, h.walls.units);
+    out.clear();
+    h.walls.units.pop();
+    assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out));
+    assert!(out.is_empty());
+    assert_eq!(h.walls.level_checks, 1);
+}
+
+#[test]
+fn uneven_tiles_preserve_five_candidates_for_the_capture() {
+    let mut h = Mock::default().answer(EE_UNITS_UCB_BUILT_ALIVE, 1);
+    h.walls.units = vec![1, 2, 3, 4, 5];
+    let mut out = Vec::new();
+    assert!(!wall_gate_fit(&mut h, [3, 4], 2, 0x30, &mut out));
+    assert_eq!(out, h.walls.units);
 }
 
 #[test]
 fn a_dead_wall_stops_the_check() {
-    let h = Mock::default().sequence(EE_UNITS_UCB_BUILT_ALIVE, &[1, 0, 1]);
-    let mut h = with_wall_units(h, 70, &[1, 2, 3, 4, 5]);
-    assert!(!wall_gate_fit(&mut h, [0, 0], 1, 1, 70));
+    let mut h = Mock::default().sequence(EE_UNITS_UCB_BUILT_ALIVE, &[1, 0, 1]);
+    h.walls.units = vec![1, 2, 3, 4, 5];
+    let mut out = Vec::new();
+    assert!(!wall_gate_fit(&mut h, [0, 0], 1, 1, &mut out));
+    assert!(out.is_empty());
     assert_eq!(h.count(EE_UNITS_UCB_BUILT_ALIVE), 2);
 }
 
 #[test]
 fn a_gate_is_built_from_the_five_walls() {
     let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_UNITS_VEC, 60)
         .answer(EE_UNITS_UCB_PLAYER_AT, 5)
         .answer(EE_UNITS_UCB_CLASS_IS_WALL, 1)
-        .answer(EE_UNITS_UCB_WALL_GATE_FIT, 1)
         .answer(EE_UNITS_UCB_TECH_CLASS, 42)
         .answer(EE_UNITS_UCB_PLAYER_ID, -1)
         .sequence(EE_UNITS_UCB_HIT_RATIO, &[])
         .sequence(EE_UNITS_UCB_REPLACE_UNIT, &[20, 21, 22, 23, 24])
         .sequence(EE_UNITS_UCB_MESH_Z, &[]);
-    h.by_op_a.insert((EE_UNITS_UCB_UNITS_SIZE, 60), 6);
-    h.sequences.insert(EE_UNITS_UCB_UNITS_AT, vec![10, 11, 12, 13, 14, 15]);
+    h.walls.units = vec![10, 11, 12, 13, 14, 15];
+    h.walls.sides[2] = Some(vec![10, 11, 12, 13, 14]);
     h.floats.insert(EE_UNITS_UCB_HIT_RATIO, [0.5, 0.0, 0.0, 0.0]);
     build_gate(&mut h, [7, 8], 1, 99, 3, replace);
     assert_eq!(
@@ -77,9 +126,9 @@ fn a_gate_is_built_from_the_five_walls() {
 
 #[test]
 fn no_wall_no_gate() {
-    let mut h = Mock::default().answer(EE_UNITS_UCB_UNITS_VEC, 60);
+    let mut h = Mock::default();
     build_gate(&mut h, [7, 8], 1, 99, 3, replace);
-    assert!(!h.has(EE_UNITS_UCB_WALL_GATE_FIT));
+    assert!(h.walls.fits.is_empty());
     assert!(!h.has(EE_UNITS_UCB_REPLACE_UNIT));
 }
 
@@ -127,18 +176,14 @@ fn a_broken_chain_does_not_take_the_gate_or_a_piece_twice() {
 
 #[test]
 fn the_middle_wall_of_the_one_fitting_direction_is_highlighted() {
-    let mut h = Mock::default()
-        .sequence(EE_UNITS_UCB_UNITS_VEC, &[70, 71, 72, 73, 74, 75])
-        .sequence(EE_UNITS_UCB_FIT_ON_UNIT, &[0, 1, 0, 0]);
-    // the clear's list (70) is empty; the player's walls (71) one; side 2 (73) four walls
-    h.by_op_a.insert((EE_UNITS_UCB_UNITS_SIZE, 71), 1);
-    h.by_op_a.insert((EE_UNITS_UCB_UNITS_SIZE, 73), 4);
-    h.sequences.insert(EE_UNITS_UCB_UNITS_AT, vec![40, 50, 51, 52, 53]);
+    let mut h = Mock::default();
+    h.walls.player_lists = [vec![], vec![40]].into();
+    h.walls.sides[1] = Some(vec![50, 51, 52, 53]);
     h.sequences.insert(EE_UNITS_UCB_COMPLEX_FIELD, vec![51]);
     highlight_gate_walls(&mut h, 9, 0x30);
     assert_eq!(h.args(EE_UNITS_UCB_SET_COLOR), [(51, 1, 0)]);
     assert!(h.edited(51, UnitEdit::GateAppearance { tinted: true, direction: 2 }));
-    assert_eq!(h.args(EE_UNITS_UCB_FIT_ON_UNIT)[1], (40, pair(2, 0x30), 73));
+    assert_eq!(h.walls.fits[1], ([0, 0], 2, 0x30));
 }
 
 #[test]
@@ -154,14 +199,10 @@ fn the_gate_wall_is_the_first_tinted_wall_on_the_tile() {
 
 #[test]
 fn the_nearest_target_building_is_found_ring_by_ring() {
-    let mut h = Mock::default()
-        .answer(EE_UNITS_UCB_TILES_VEC, 90)
-        .sequence(EE_UNITS_UCB_TILES_SIZE, &[0, 1])
-        .answer(EE_UNITS_UCB_MAP_TILE, 5)
-        .units_at(5, &[8])
-        .answer(EE_UNITS_UCB_TARGET_BUILDING, 1);
+    let mut h =
+        Mock::default().answer(EE_UNITS_UCB_MAP_TILE, 5).units_at(5, &[8]).answer(EE_UNITS_UCB_TARGET_BUILDING, 1);
     assert_eq!(nearest_target_building(&mut h, 1, 2), 8);
-    assert_eq!(h.args(EE_UNITS_UCB_RING).iter().map(|e| e.2).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(h.walls.rings, [1, 2]);
 }
 
 #[test]

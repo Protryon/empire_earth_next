@@ -85,7 +85,7 @@ pub trait UcgRust {
 
 /// The tiles of a footprint (`size` from tile `x`, `y`), its own tile first: `op` on each that exists
 fn each_footprint_tile<H: UcHost + ?Sized>(s: &mut S<'_, H>, unit: u64, op: i32) {
-    let size = s.s(EE_UNITS_UC_TILE_SIZE) as i32;
+    let size = s.h.class_profile(s.class).tile_size;
     let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as i32;
     let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as i32;
     footprint(s, unit, op, size, x, y);
@@ -121,7 +121,7 @@ pub fn ambient_tiles<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, add: 
 /// for deletion.
 pub fn resource_add<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     let mut s = S { h, class, unit: 0 };
-    let size = s.s(EE_UNITS_UC_TILE_SIZE) as i32;
+    let size = s.h.class_profile(s.class).tile_size;
     let x = s.a(EE_UNITS_UCG_TILE_X_OF, unit) as i32;
     let y = s.a(EE_UNITS_UCG_TILE_Y_OF, unit) as i32;
     if s.a(EE_UNITS_UCG_QUEUED_FOR_DELETE, unit) != 0 {
@@ -176,8 +176,10 @@ pub fn call_paratroop_plane<H: UcHost + UcgRust + ?Sized>(h: &mut H, class: u64,
         player: 0,
     }) as u64;
     s.a(EE_UNITS_UCG_CARRIER_AIRCRAFT, plane);
-    let mut f = [YAW_PI, 0.0, 0.0, 0.0];
-    s.f(EE_UNITS_UC_SET_ORIENTATION, plane, 0, 0, &mut f);
+    s.h.edit_unit(
+        plane,
+        UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw: YAW_PI, pitch: 0.0, roll: 0.0 }),
+    );
     let mut target = [0.0f32; 3];
     let goal = s.s(EE_UNITS_UC_GOAL_STATE_SELF) as u64;
     s.point(EE_UNITS_UC_GOAL_LOCATION, goal, 0, 0, &mut target);
