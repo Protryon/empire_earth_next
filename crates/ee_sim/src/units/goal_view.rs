@@ -11,7 +11,6 @@ fn edit_unit(unit: u64, f: impl FnOnce(&mut crate::world::unit::Unit)) -> Option
     })
 }
 use crate::world::{UnitView, WorldView};
-use std::os::raw::c_void;
 
 /// `kResourceAny`
 const RESOURCE_ANY: u64 = 1;
@@ -39,7 +38,6 @@ pub(crate) fn goal_view(op: GoalOp, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> O
             }
             _ => {}
         }
-        let p = |h: u64| h as usize as *mut c_void;
         let i0 = io.i[0];
         Some(match op {
             GoalOp::ClassTechnology => crate::units::rec::with_class(a, |c| c.technology())?,

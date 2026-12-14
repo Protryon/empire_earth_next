@@ -163,10 +163,6 @@ fn with_unit<R: Default>(obj: u64, f: impl FnOnce(&UnitView<'_>) -> R) -> R {
     })
 }
 
-/// The object as the C++ calls' pointer.
-fn vp(obj: u64) -> *mut std::ffi::c_void {
-    obj as usize as *mut std::ffi::c_void
-}
 
 /// The unit's `mUnitClass` (0: none).
 fn class_of(obj: u64) -> u64 {

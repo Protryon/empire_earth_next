@@ -122,7 +122,7 @@ pub(crate) fn uc_view(
 ) -> Option<i64> {
     crate::units::uu_host::read(|t| {
         let x = Ctx { t, class, unit, a };
-        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, &x, op, b, c, f) {
+        if let Some(v) = crate::units::uc_fwd_view::fwd_view(scratch, &x, op, b, f) {
             return Some(v);
         }
         if let Some(v) = crate::units::uc_scratch_view::scratch_view(scratch, &x, op, b, f) {

@@ -10,16 +10,12 @@
 #![allow(clippy::unnecessary_cast)]
 
 use crate::units::uc_view::Ctx;
-use std::os::raw::c_void;
 
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use crate::units::uc_rest::*;
 
-fn p(h: u64) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
 
 
 /// Forward class operations to their typed implementations.
