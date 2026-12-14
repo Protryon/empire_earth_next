@@ -101,15 +101,6 @@ pub(crate) fn fwd_view(
                 crate::units::goals::ee_units_unit_set_goal(unit, a, false, 0);
                 0
             }
-            (_, EE_UNITS_UC_SET_FULL_HIT_POINTS) => {
-                let max = x.u()?.stats()?.max_hit_points();
-                crate::units::eu_body::game::set_hit_points(unit, max);
-                0
-            }
-            (_, EE_UNITS_UC_MOVE_TO) => {
-                crate::units::eu_body::game::move_to(a, (long(b), long(c)), true);
-                0
-            }
             (_, EE_UNITS_UC_SET_ANIMATION_FRAME) => {
                 done(ee_units_cu_small(EE_UNITS_CU_S_DO_SET_ANIMATION_FRAME, u, n, b as u32 as i64))
             }
