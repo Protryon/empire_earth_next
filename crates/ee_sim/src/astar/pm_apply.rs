@@ -68,7 +68,6 @@ mod game {
 
     use super::*;
     use crate::astar::cm::EeAStarCmTable;
-    use crate::astar::pm::EePathIo;
     use crate::astar::world_view::{read_unit, unit_id_in, unit_view, write_world};
     use crate::units::waypoints as wp;
     use crate::units::{goal_obj, goals};
@@ -150,21 +149,21 @@ mod game {
     }
 
     /// Count every request, including detached units and parts omitted from the history.
-    pub fn count_request(unit: u64) -> i64 {
+    pub fn count_request(unit: u64) -> bool {
         write_world(|w| {
             let Some(id) = unit_id_in(w, unit) else {
-                return 0;
+                return false;
             };
             let Some(u) = w.units_mut().get_mut(id) else {
-                return 0;
+                return false;
             };
             u.complex.mNumPathRequests = u.complex.mNumPathRequests.wrapping_add(1);
             if u.complex.mIsDetachedFromAI || u.complex.mPreviousPart.is_some() {
-                return 0;
+                return false;
             }
             let owner = u.rts.mPlayer;
             let player = w.player_by_handle(crate::units::rec::player_handle_in(w, owner));
-            i64::from(player.is_none_or(|p| !p.is_human() || p.raw_id() == 0))
+            player.is_none_or(|p| !p.is_human() || p.raw_id() == 0)
         })
     }
 
@@ -176,18 +175,16 @@ mod game {
         })
     }
 
-    /// `EE_PATH_UNIT_CAPTURE` (TEST ONLY): whether the goal is a location goal and its place's float bits in
-    /// `io.i[1..3]`; the first goal queue's length.
-    pub fn capture_facts(unit: u64, io: &mut EePathIo) -> i64 {
+    /// The first goal queue's length and the location coordinates for PMRQ.
+    pub fn capture_facts(unit: u64) -> (u32, (f32, f32)) {
         let goal = goal_of(unit);
-        let location = goal != 0 && goal_obj::goal_kind_at(goal as usize) == GOAL_LOCATION;
-        io.i[0] = i64::from(location);
-        if location {
+        let xy = if goal != 0 && goal_obj::goal_kind_at(goal as usize) == GOAL_LOCATION {
             let at = crate::units::location::get(goal).location;
-            io.i[1] = i64::from(at[0].to_bits());
-            io.i[2] = i64::from(at[1].to_bits());
-        }
-        goals::queue_len(unit, 0).unwrap_or_default() as i64
+            (at[0], at[1])
+        } else {
+            (0.0, 0.0)
+        };
+        (goals::queue_len(unit, 0).unwrap_or_default() as u32, xy)
     }
 }
 
