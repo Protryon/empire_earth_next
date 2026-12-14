@@ -48,7 +48,6 @@ pub struct GameHost {
     pub ee_units_g_calamity_media: fn(*mut c_void, u32, bool),
     pub ee_units_g_calamity_create: fn(i32, u32, u32, u32, i32, i32, u32) -> bool,
     pub ee_gamecpp_play_for_local: fn(*mut c_void, *mut c_void) -> u32,
-    pub ee_gamecpp_civ_add_upgrades: fn(u64, &[u32], i32, bool),
     pub ee_units_g_in_storm: fn(i32, i32) -> bool,
     /// The decals (gamecpp effect_host.rs), the map's sight (map_more.rs)
     pub ee_gamecpp_fx_place_impact_decal: fn(*mut c_void, *const Ge3DPoint),

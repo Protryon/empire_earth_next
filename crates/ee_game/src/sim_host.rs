@@ -26,7 +26,6 @@ pub(crate) static GAME_HOST: GameHost = GameHost {
     ee_units_g_calamity_media: crate::gamecpp::unit_map::ee_units_g_calamity_media,
     ee_units_g_calamity_create: crate::gamecpp::unit_map::ee_units_g_calamity_create,
     ee_gamecpp_play_for_local: crate::gamecpp::utilities::ee_gamecpp_play_for_local,
-    ee_gamecpp_civ_add_upgrades: crate::civilization::ee_gamecpp_civ_add_upgrades,
     ee_units_g_in_storm: crate::gamecpp::unit_map::ee_units_g_in_storm,
     ee_gamecpp_fx_place_impact_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_impact_decal,
     ee_gamecpp_fx_place_track_decal: crate::gamecpp::effect_host::ee_gamecpp_fx_place_track_decal,
