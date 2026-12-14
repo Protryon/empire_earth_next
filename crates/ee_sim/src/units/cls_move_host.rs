@@ -135,10 +135,12 @@ impl MoveHost for ClsGame {
         rec::with_unit(unit, |u| u.complex.mActiveGoal.map_or(0, crate::ids::GoalId::to_raw)).unwrap_or_default()
     }
     fn blocking_unit(&mut self, unit: u64) -> u64 {
-        rec::with_world_unit(unit, |w, u| w.units().handle_of_opt(u.complex.mBlockingUnit)).unwrap_or_default()
+        crate::units::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| w.units().handle_of_opt(u.and_then(|u| u.complex.mBlockingUnit)))
     }
     fn last_attacker(&mut self, unit: u64) -> u64 {
-        rec::with_world_unit(unit, |w, u| w.units().handle_of_opt(u.complex.mLastAttacker)).unwrap_or_default()
+        crate::units::unit_queries::UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| w.units().handle_of_opt(u.and_then(|u| u.complex.mLastAttacker)))
     }
     fn clear_last_attacker(&mut self, unit: u64) {
         let attacker = self.last_attacker(unit);

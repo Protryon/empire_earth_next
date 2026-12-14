@@ -116,7 +116,7 @@ impl StatusHost for ClsGame {
         }) else {
             return false;
         };
-        crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current)
+        crate::units::uu_ffi::ee_units_uu_cloaked_enemy(unit, current) != 0
     }
     fn mini_map_move(&mut self, unit: u64, show: bool) {
         use crate::app::minimap::live::{move_unit, Movement};

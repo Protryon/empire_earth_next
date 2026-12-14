@@ -17,6 +17,7 @@ use crate::units::uu_host::Game;
 use crate::units::uu_tiles::Tile;
 
 use crate::unit_ids::EEUnitGoalKind as K;
+use crate::units::unit_queries::UnitQueries;
 use crate::units::{goal_obj, rec, waypoints};
 use crate::world::UnitView;
 
@@ -178,26 +179,20 @@ impl TrHost for ClsGame {
         Some([x as i32, y as i32])
     }
     fn cargo(&mut self, unit: u64, index: i32) -> u64 {
-        rec::with_world_unit(unit, |w, _| {
-            let u = UnitView::from_world_handle(w, unit)?;
-            if !u.is_complex() {
-                return None;
-            }
-            Some(w.units().handle_of_opt(*u.complex_fields().mCargo.get(usize::try_from(index).ok()?)?))
-        })
-        .flatten()
-        .unwrap_or_default()
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| {
+                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
+                Some(w.units().handle_of_opt(*u.complex.mCargo.get(usize::try_from(index).ok()?)?))
+            })
+            .unwrap_or_default()
     }
     fn container(&mut self, unit: u64) -> u64 {
-        rec::with_world_unit(unit, |w, _| {
-            let u = UnitView::from_world_handle(w, unit)?;
-            if !u.is_complex() {
-                return None;
-            }
-            Some(w.units().handle_of_opt(u.complex_fields().mContainer))
-        })
-        .flatten()
-        .unwrap_or_default()
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| {
+                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
+                Some(w.units().handle_of_opt(u.complex.mContainer))
+            })
+            .unwrap_or_default()
     }
     fn waypoints(&mut self, unit: u64) -> i32 {
         waypoints::with_list(unit, |l| l.len()).unwrap_or(0) as i32
@@ -247,18 +242,15 @@ impl AirHost for ClsGame {
         self.0.location(unit)
     }
     fn turn_speeds(&mut self, unit: u64) -> (f32, f32) {
-        rec::with_world_unit(unit, |w, _| {
-            let u = UnitView::from_world_handle(w, unit)?;
-            if !u.is_complex() {
-                return None;
-            }
-            Some({
-                let s = &w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit_fields().mStats))?.fields;
-                (s.mMaxVelocity, s.mMaxAngularVelocity)
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| {
+                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
+                Some({
+                    let s = &w.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))?.fields;
+                    (s.mMaxVelocity, s.mMaxAngularVelocity)
+                })
             })
-        })
-        .flatten()
-        .unwrap_or_default()
+            .unwrap_or_default()
     }
     fn map_tile(&mut self, x: i32, y: i32) -> u64 {
         let map = self.0.map();
@@ -283,15 +275,12 @@ impl AirHost for ClsGame {
 
 impl FlightHost for ClsGame {
     fn home_base(&mut self, unit: u64) -> u64 {
-        rec::with_world_unit(unit, |w, _| {
-            let u = UnitView::from_world_handle(w, unit)?;
-            if !u.is_complex() {
-                return None;
-            }
-            Some(w.units().handle_of_opt(u.complex_fields().mHomeBase))
-        })
-        .flatten()
-        .unwrap_or_default()
+        UnitQueries { unit, class: 0 }
+            .inspect_link(|w, u| {
+                let u = u.filter(|u| u.rts.mObjectKind.mValue == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)?;
+                Some(w.units().handle_of_opt(u.complex.mHomeBase))
+            })
+            .unwrap_or_default()
     }
     fn waypoints(&mut self, unit: u64) -> i32 {
         waypoints::with_list(unit, |l| l.len()).unwrap_or(0) as i32
@@ -314,17 +303,17 @@ impl FlightHost for ClsGame {
                     return None;
                 }
                 // Simple targets use the tile centre. Complex targets use their model location.
-                let at = rec::with_world_unit(other, |world, unit| {
-                    let o = UnitView::from_world_handle(world, other)?;
-                    let complex = o.complex_unit_handle_in(world);
-                    if complex != 0 {
-                        return Some(UnitView::from_world_handle(world, complex)?.location_in(world));
-                    }
-                    let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
-                    Some([unit.rts.mTileX as f32 + 0.5, unit.rts.mTileY as f32 + 0.5, tile.height()])
-                })
-                .flatten()
-                .unwrap_or_default();
+                let at = UnitQueries { unit: other, class: 0 }
+                    .inspect_link(|world, unit| {
+                        let unit = unit?;
+                        if let Some(complex) = unit.unit.mComplexUnit.and_then(|id| UnitView::from_world_id(world, id))
+                        {
+                            return Some(complex.location_in(world));
+                        }
+                        let tile = world.map()?.tile_at_pos(unit.rts.mTile?)?;
+                        Some([unit.rts.mTileX as f32 + 0.5, unit.rts.mTileY as f32 + 0.5, tile.height()])
+                    })
+                    .unwrap_or_default();
                 Some(point(at))
             }
             GOAL_PATROL => {
@@ -482,15 +471,23 @@ impl ConditionHost for ClsGame {
         crate::world::game_hooks::with_world(|w| air::projectile_category_in(w, class).unwrap_or(0) as i32)
     }
     fn attack_target_alive(&mut self, unit: u64) -> bool {
-        let goal = current_goal(unit);
-        if goal == 0 || goal_obj::goal_kind_at(goal as usize) != K::kGoalAttackUnit as u8 {
-            return false;
-        }
-        let target = crate::combat::goal_attack::attack_of(goal).target;
-        target != 0 && rec::with_unit(target, |u| u.unit.mHitPoints > 0).unwrap_or(false)
+        UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
+            let Some(goal) = u.and_then(|u| u.complex.mGoalState).and_then(|id| w.goals().get(id)) else {
+                return false;
+            };
+            if goal.kind != K::kGoalAttackUnit as u8 {
+                return false;
+            }
+            let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return false };
+            w.units().get_by_handle(attack.target).is_some_and(|u| u.unit.mHitPoints > 0)
+        })
     }
     fn goal_has_location(&mut self, unit: u64) -> bool {
-        has_location(current_goal(unit))
+        UnitQueries { unit, class: 0 }.inspect_link(|w, u| {
+            u.and_then(|u| u.complex.mGoalState)
+                .and_then(|id| w.goals().get(id))
+                .is_some_and(|g| g.kind == K::kGoalLocation as u8 || g.kind == K::kGoalHealUnit as u8)
+        })
     }
     fn request_queued(&mut self, unit: u64) -> bool {
         // the unit in its air traffic control's landing or take-off queue
