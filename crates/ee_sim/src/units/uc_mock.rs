@@ -17,9 +17,6 @@ pub struct Mock {
     /// Number of host calls completed at each edit, target handle and value.
     pub edits: Vec<(usize, u64, UnitEdit)>,
     pub media_requests: Vec<(u64, u64, bool, bool)>,
-    pub class_media: Vec<(u64, u64)>,
-    pub class_effects: [u32; crate::world::unit_class_fields::EE_UNIT_CLASS_EFFECTS],
-    pub classified: Vec<u64>,
     pub tile_units: BTreeMap<u64, Vec<u64>>,
     pub launch_tag: Option<crate::units::uc_create::TagChain>,
     pub log: Vec<(i32, u64, i64, i64)>,

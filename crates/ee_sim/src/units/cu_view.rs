@@ -21,7 +21,6 @@ use crate::units::uc_is::{EE_UNITS_UC_IS_AIR_BASE, EE_UNITS_UC_IS_TRANSPORT};
 
 /// `kGoalBuildRepair` (an `EEUnitGoal`'s `mKind`)
 const CU_VIEW_GOAL_BUILD_REPAIR: u8 = 4;
-/// `kUnitCategoryAirplane`, `kUnitCategoryPlanetSpaceship`
 
 fn pm<T>(h: u64) -> *mut T {
     std::ptr::with_exposed_provenance_mut(h as usize)

@@ -145,7 +145,7 @@ fn a_simple_unit_sounds_at_its_tile_corner() {
 fn registration_reads_pending_types_before_publishing_their_slots() {
     use crate::ids::ClassId;
     use crate::world::game_hooks::with_world_mut;
-    let handles = with_world_mut(|world| {
+    with_world_mut(|world| {
         let table = world.unit_classes_mut();
         table.assign_slots(10);
         let handles = [table.alloc_pending(), table.alloc_pending()];
@@ -153,14 +153,10 @@ fn registration_reads_pending_types_before_publishing_their_slots() {
             assert!(table.by_handle(handle).is_none());
             table.by_handle_mut(handle).unwrap().fields.mUnitType = kind;
         }
-        handles
-    });
-    register_class(0);
-    for handle in handles {
-        register_class(handle);
-    }
-    with_world_mut(|world| {
-        let table = world.unit_classes_mut();
+        table.register_pending(0);
+        for handle in handles {
+            table.register_pending(handle);
+        }
         assert_eq!(table.sorted_types(), &[ClassId::new(4), ClassId::new(7)]);
         assert_eq!(table.handle_at(0), None);
         assert_eq!(table.handle_at(4), Some(handles[0]));

@@ -166,12 +166,6 @@ pub(super) fn class_links(class: u64) -> Option<crate::world::unit_class_fields:
     read_class(class, |k| *k.links())
 }
 
-/// Reads an `i32` field at `off` from a `DbUnitClass` row in `ee_data::tables` by its registered address.
-fn db_i32(addr: u64, off: usize) -> Option<i32> {
-    let bytes = ee_data::tables::object_bytes_by_addr(addr as usize)?;
-    Some(i32::from_ne_bytes(bytes.get(off..off + 4)?.try_into().ok()?))
-}
-
 /// `player->GetPlayerID()` of a live player
 fn player_id(player: u64) -> Option<u32> {
     read_player(player, |p| p.id())
@@ -218,11 +212,6 @@ pub(super) fn ballistic(unit: u64, from: [f32; 3], to: [f32; 3], pitch: &mut f32
     Some(i64::from(crate::units::uu_fill::game::ee_units_lf_ballistic_pitch(owner, stats, from, to, pitch) != 0))
 }
 
-pub(super) fn animal_id(record: u64) -> Option<i32> {
-    let ut = db_i32(record, core::mem::offset_of!(ee_data::tables::DbUnitClass, mUnitType))?;
-    ee_data::db_tables::find_animal_id(ut)
-}
-
 /// Resolve a class statement, delegating only requests for game resources and presentation.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> Option<i64> {
@@ -259,49 +248,9 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
         return Some(0);
     }
     use crate::ids::ClassId;
-    use crate::units::uc_class::*;
-    let class_op = |action: ClassOp<'_>| action.run(class);
     Some(match op {
-        EE_UNITS_UC_RESEARCH_RESIZE => class_op(ClassOp::Resize(b as usize)).unwrap_or_default(),
-        EE_UNITS_UC_RESEARCH_SET => ClassRow::get(unit)
-            .and_then(|row| row.research(b as usize))
-            .and_then(|value| class_op(ClassOp::Research(b as usize, value)))
-            .unwrap_or_default(),
-        EE_UNITS_UC_LOS_WARNING => 0,
-        EE_UNITS_UC_COPY_SCRIPT_NAME | EE_UNITS_UC_COPY_NAME => {
-            if let Some(row) = ClassRow::get(unit) {
-                class_op(if op == EE_UNITS_UC_COPY_NAME {
-                    ClassOp::Name(row.name())
-                } else {
-                    ClassOp::ScriptName(row.script())
-                });
-            }
-            0
-        }
-        EE_UNITS_UC_RECORD_TECH_NODE | EE_UNITS_UC_RESEARCH_TECH_NODE => {
-            let technology = if op == EE_UNITS_UC_RECORD_TECH_NODE {
-                ClassRow::get(unit).map(|row| row.technology())
-            } else {
-                class_op(ClassOp::Technology(b as usize)).map(|t| t as i32)
-            };
-            let Some(tech) = technology else { return Some(0) };
-            let tree = crate::tech::store::global_tree().to_raw() as usize;
-            crate::tech::tree_objects::tree_get(tree, tech).map_or(0, |n| n.to_raw() as i64)
-        }
-        EE_UNITS_UC_NUM_RESEARCH => class_op(ClassOp::Count).unwrap_or_default(),
-        EE_UNITS_UC_SCRIPT_NAME_LENGTH => class_op(ClassOp::ScriptLength).unwrap_or_default(),
-        EE_UNITS_UC_VERIFY => {
-            if b == 0 {
-                ee_base::error::verify("EEUnitClass.cpp", c as u32, "verify");
-            }
-            0
-        }
-        EE_UNITS_UC_DB_COUNT => ee_data::tables::ee_data_objects_count() as i64,
-        EE_UNITS_UC_DB_RECORD => ee_data::tables::ee_data_objects_get(b as usize) as usize as i64,
-        EE_UNITS_UC_TABLE_ASSIGN => class_op(ClassOp::Assign(b as usize)).unwrap_or_default(),
-        EE_UNITS_UC_R_TABLE_SET => class_op(ClassOp::Register(ClassId::new(b as u16), a)).unwrap_or_default(),
-        EE_UNITS_UC_DB_CLEAR => {
-            ee_data::tables::ee_data_objects_clear();
+        EE_UNITS_UC_R_TABLE_SET => {
+            crate::world::game_hooks::with_world_mut(|w| w.unit_classes_mut().set_slot(ClassId::new(b as u16), a));
             0
         }
         EE_UNITS_UC_POPULATION_LIMIT => {
@@ -344,10 +293,6 @@ pub(crate) fn uc(op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut
             0
         }
         EE_UNITS_UC_SIMPLE_CREATE => crate::units::eu_more::game::create_unit(class, [b as i32, c as i32], a) as i64,
-        EE_UNITS_UC_SET_MEDIA_LOADED => {
-            class_op(ClassOp::MediaLoaded(b != 0));
-            0
-        }
         // Resolve linked records together. Release them before cargo
         // transfer, research lookup or conversion event dispatch.
         EE_UNITS_UCP_TILE_SEEN

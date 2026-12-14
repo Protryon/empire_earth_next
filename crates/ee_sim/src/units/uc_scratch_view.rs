@@ -12,7 +12,6 @@ use crate::combat::{
 use crate::units::rec::unit_view;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
-use crate::units::uc_class::*;
 use crate::units::uc_create::*;
 use crate::units::uc_produce::*;
 use crate::units::uc_rest::{
@@ -157,10 +156,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
             );
             0
         }
-        UcTypedOp::AnimalId { record, out, .. } => {
-            *out = crate::units::uc_host_fwd::animal_id(record);
-            0
-        }
         UcTypedOp::TurretTransform { unit, index, out, .. } => {
             let model = crate::units::host_fwd::unit_model(unit);
             if let Some(part) = crate::world::game_hooks::shared().graphics.turret(model, index) {
@@ -197,17 +192,6 @@ pub(crate) fn run_typed(scratch: &mut Scratch, op: UcTypedOp<'_>) -> i64 {
                 })
                 .unwrap_or_default();
             *out = [point.x, point.y, point.z];
-            0
-        }
-        UcTypedOp::ClassFill { class, record, input } => {
-            if let Some(bytes) = ee_data::tables::object_bytes_by_addr(record as usize) {
-                let filled = crate::units::unit_class_fields::fill_from_bytes(&bytes, input);
-                crate::world::game_hooks::with_world_mut(|w| {
-                    if let Some(uc) = w.unit_classes_mut().by_handle_mut(class) {
-                        uc.fields = filled;
-                    }
-                });
-            }
             0
         }
         UcTypedOp::UpdateUnitTile { unit, matrix, .. } => {
@@ -410,10 +394,6 @@ pub(crate) fn scratch_view(
             crate::units::cu_fwd_view::unit_dereference(x.a);
             0
         }
-        EE_UNITS_UC_EFFECT_REFERENCE => {
-            crate::world::effects::retain_media(x.a as usize);
-            0
-        }
         // the world's map: the ground point of f, the mesh's height at f's x and y or at the vertex (b, c) (CreateUnit's
         // map, which may be one being made, stays the C++ host's)
         EE_UNITS_UCG_GROUND_POINT | EE_UNITS_UCS_GROUND_POINT => {
@@ -474,10 +454,6 @@ pub(crate) fn scratch_view(
         }
         // the registered unit types (uc_rest.rs): `sUnitTypes.push_back(b)`; sorted by their classes' names (the
         // language strings of `mNameStringID`, missing ones empty)
-        EE_UNITS_UC_SORT_TYPES => {
-            crate::units::uc_rest::unit_types_sort_by_resource_name();
-            0
-        }
         // the unit's model's animation state b (its record's arrays: `GetModel()->mLoops[b]` ..)
         EE_UNITS_UC_MODEL_LOOPS
         | EE_UNITS_UC_MODEL_SPEED_SCALED

@@ -252,11 +252,6 @@ pub enum UcTypedOp<'a> {
         pan: &'a mut f32,
         pitch: &'a mut f32,
     },
-    AnimalId {
-        class: u64,
-        record: u64,
-        out: &'a mut Option<i32>,
-    },
     TurretTransform {
         class: u64,
         unit: u64,
@@ -283,11 +278,6 @@ pub enum UcTypedOp<'a> {
         cargo: Option<u64>,
         matrix: &'a ee_base::math::types::GeTransformation,
         out: &'a mut [f32; 3],
-    },
-    ClassFill {
-        class: u64,
-        record: u64,
-        input: &'a crate::units::unit_class_fields::EeUnitsUnitClassFillIn,
     },
     UpdateUnitTile {
         class: u64,
@@ -747,22 +737,6 @@ pub trait UcHost {
                 0,
                 &mut [0.; 4],
             ),
-            UcTypedOp::AnimalId { class, record, out } => {
-                let animal =
-                    self.uc(crate::units::uc_class::EE_UNITS_UC_FIND_ANIMAL, class, record, 0, 0, 0, &mut [0.; 4]);
-                *out = (animal != 0).then(|| {
-                    self.uc(
-                        crate::units::uc_class::EE_UNITS_UC_ANIMAL_ID,
-                        class,
-                        record,
-                        animal as u64,
-                        0,
-                        0,
-                        &mut [0.; 4],
-                    ) as i32
-                });
-                0
-            }
             UcTypedOp::TurretTransform { class, unit, index, .. } => self.uc(
                 crate::units::uc_anim::EE_UNITS_UC_TURRET_PART_TRANSFORM,
                 class,
@@ -792,9 +766,6 @@ pub trait UcHost {
                 let result = self.uc(op, class, unit, list, arg, 0, &mut coords);
                 out.copy_from_slice(&coords[..3]);
                 result
-            }
-            UcTypedOp::ClassFill { class, record, .. } => {
-                self.uc(crate::units::uc_class::EE_UNITS_UC_CLASS_FILL, class, record, 0, 0, 0, &mut [0.0; 4])
             }
             UcTypedOp::UpdateUnitTile { class, unit, .. } => {
                 self.uc(crate::units::uc_create::EE_UNITS_UC_UPDATE_UNIT_TILE, class, unit, 0, 0, 0, &mut [0.0; 4])
