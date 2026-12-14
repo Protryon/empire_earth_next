@@ -829,7 +829,7 @@ pub enum WorldOp {
     PreviousX,
     PreviousY,
     /// The context unit's complex unit's `mUnitVariables[a0]`; the bits of its `mPhysicalModel.GetScale()`.
-    UnitVariable(i64),
+    UnitVariable(u32),
     UnitScale,
 }
 

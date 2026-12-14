@@ -76,7 +76,7 @@ pub enum ScenarioRead {
     TokenObject(i32, i32),
     TokenValue(i32),
     TokenCondition(i32, i32),
-    UnitField(i32),
+    UnitField(crate::scenario::attribute::UnitField),
     MapSize,
     AreaContainsTile(i32, i32, i32),
     ObjectUnitCount(i32),
