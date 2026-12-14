@@ -17,6 +17,7 @@ pub(crate) const ACTION_WAIT_FOR_GARRISON_COST: i64 = 12008;
 /// Change Text's sections by action: hints, instructions, history (`GetSection`'s slots).
 const SECTIONS: [i64; 3] = [0, 3, 2];
 
+#[cfg(test)]
 fn bits(v: f32) -> i64 {
     v.to_bits() as i64
 }
@@ -120,18 +121,16 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             w(WorldOp::EffectFree(copy));
             0
         }
-        WorldOp::CameraKey(arg0, arg1) => {
-            // the camera APIs take the original base-unit pointer, its optional complex-unit link included
-            let duration = arg1 as i32;
-            let unit = w(WorldOp::ReadUnit(arg0 as u32));
-            let key = w(WorldOp::KeyNew);
+        WorldOp::CameraKey(id, duration) => {
+            let unit = w(WorldOp::ReadUnit(id)) as usize;
+            let key = w(WorldOp::KeyNew) as usize;
             w(WorldOp::KeyOffset(key));
             w(WorldOp::KeyFocus(key, unit));
             w(WorldOp::KeyTurn(key, unit));
-            w(WorldOp::KeyWait(key, bits(0.0)));
-            w(WorldOp::KeyChanged(key, (duration == 0) as i64));
+            w(WorldOp::KeyWait(key, 0.0));
+            w(WorldOp::KeyChanged(key, duration == 0));
             let rate = if duration == 0 { 0.0 } else { 1.0f32 / duration as f32 };
-            w(WorldOp::KeyRate(key, bits(rate)));
+            w(WorldOp::KeyRate(key, rate));
             w(WorldOp::KeyAdd(key));
             w(WorldOp::KeyFree(key));
             0

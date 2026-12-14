@@ -2,7 +2,7 @@
 //! sequence follows the execution order in EESMEffect.cpp. The active run
 //! owns temporary groups, goals, transforms and placement results.
 
-use crate::scenario::world_route::WorldOp;
+use crate::scenario::world_route::{AiToggle, Favorite, WorldOp};
 use ee_base::math::types::GeVector;
 use ee_base::math::um::um_arctan2;
 
@@ -471,28 +471,24 @@ pub fn compose(cpp: &mut dyn FnMut(WorldOp) -> i64, op: WorldOp) -> Option<i64> 
             }
             0
         }
-        WorldOp::AiToggle(arg0, arg1, arg2) => w(match arg1 {
-            0 => WorldOp::AiSetActive,
-            1 => WorldOp::AiSetCheating,
-            2 => WorldOp::AiSetAttack,
-            3 => WorldOp::AiSetDefense,
-            4 => WorldOp::AiSetBuilding,
-            5 => WorldOp::AiSetExploration,
-            6 => WorldOp::AiIgnoreOthers,
-            7 => WorldOp::AiSetGathering,
-            _ => return None,
-        }(arg0, arg2)),
-        WorldOp::AiFavorite(arg0, arg1, arg2) => {
-            let set = match arg1 {
-                0 => WorldOp::AiFavoriteAir,
-                1 => WorldOp::AiFavoriteLand,
-                _ => WorldOp::AiFavoriteSea,
-            };
-            w(set(arg0, arg2))
-        }
-        WorldOp::CameraZoom(arg0) => {
+        WorldOp::AiToggle(player, toggle, on) => w(match toggle {
+            AiToggle::Active => WorldOp::AiSetActive(player, on),
+            AiToggle::Cheating => WorldOp::AiSetCheating(player, on),
+            AiToggle::Attack => WorldOp::AiSetAttack(player, on),
+            AiToggle::Defense => WorldOp::AiSetDefense(player, on),
+            AiToggle::Building => WorldOp::AiSetBuilding(player, on),
+            AiToggle::Exploration => WorldOp::AiSetExploration(player, on),
+            AiToggle::IgnoreOthers => WorldOp::AiIgnoreOthers(player, on),
+            AiToggle::Gathering => WorldOp::AiSetGathering(player, on),
+        }),
+        WorldOp::AiFavorite(player, favorite, class) => w(match favorite {
+            Favorite::Air => WorldOp::AiFavoriteAir(player, class),
+            Favorite::Land => WorldOp::AiFavoriteLand(player, class),
+            Favorite::Sea => WorldOp::AiFavoriteSea(player, class),
+        }),
+        WorldOp::CameraZoom(level) => {
             w(WorldOp::CameraMode);
-            w(WorldOp::CameraSetZoom(arg0));
+            w(WorldOp::CameraSetZoom(level));
             0
         }
         WorldOp::AreaTakeOffMap(arg0) => {

@@ -204,22 +204,9 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     crate::units::unit_calls::game::sight_here(arg0 as u64, true);
                     0
                 }
-                WorldOp::AiFields(arg0) => {
-                    let player = player_at(arg0);
-                    if player == 0 {
-                        0
-                    } else {
-                        write_world(|w| {
-                            w.player_id_of_addr(player as usize)
-                                .and_then(|id| w.player_mut(id))
-                                .and_then(|p| p.computer.as_deref_mut())
-                                .map_or(0, |cp| core::ptr::from_mut(&mut cp.fields) as usize as i64)
-                        })
-                    }
-                }
-                WorldOp::AiNextAttackNow(arg0) => {
+                WorldOp::AiNextAttackNow(index) => {
                     let time = w.map_or(0, |w| w.game_time());
-                    sys::ee_cp_pl_set_next_attack_time(player_at(arg0), time as i32 as u32);
+                    sys::ee_cp_pl_set_next_attack_time(player_at(i64::from(index)), time as u32);
                     0
                 }
                 // the effect run's single statements (world_compose.rs; units by id, players by index)
@@ -268,64 +255,48 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     );
                     0
                 }
-                WorldOp::AiSetActive(arg0, arg1) => {
-                    let player = player_at(arg0);
-                    let on = arg1 != 0;
-                    sys::ee_cp_pl_set_active(player, on);
+                WorldOp::AiSetActive(index, on) => {
+                    sys::ee_cp_pl_set_active(player_at(i64::from(index)), on);
                     0
                 }
-                WorldOp::AiSetCheating(arg0, arg1) => {
-                    let player = player_at(arg0);
-                    let on = arg1 != 0;
-                    with_cp(player, &|c| c.mIsCheating = on);
+                WorldOp::AiSetCheating(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mIsCheating = value);
                     0
                 }
-                WorldOp::AiSetAttack(arg0, arg1) => {
-                    let player = player_at(arg0);
-                    let on = arg1 != 0;
-                    with_cp(player, &|c| c.mCanAttack = on);
+                WorldOp::AiSetAttack(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mCanAttack = value);
                     0
                 }
-                WorldOp::AiSetDefense(arg0, arg1) => {
-                    let player = player_at(arg0);
-                    let on = arg1 != 0;
-                    with_cp(player, &|c| c.mCanDefend = on);
+                WorldOp::AiSetDefense(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mCanDefend = value);
                     0
                 }
-                WorldOp::AiSetBuilding(arg0, arg1) => {
-                    let player = player_at(arg0);
-                    let on = arg1 != 0;
-                    with_cp(player, &|c| c.mCanBuild = on);
+                WorldOp::AiSetBuilding(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mCanBuild = value);
                     0
                 }
-                WorldOp::AiSetExploration(arg0, arg1) => {
-                    let player = player_at(arg0);
-                    let on = arg1 != 0;
-                    with_cp(player, &|c| c.mCanExplore = on);
+                WorldOp::AiSetExploration(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mCanExplore = value);
                     0
                 }
-                WorldOp::AiIgnoreOthers(arg0, arg1) => {
-                    let player = player_at(arg0);
-                    let on = arg1 != 0;
-                    with_cp(player, &|c| c.mIgnoreOthers = on);
+                WorldOp::AiIgnoreOthers(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mIgnoreOthers = value);
                     0
                 }
-                WorldOp::AiSetGathering(arg0, arg1) => {
-                    let player = player_at(arg0);
-                    let on = arg1 != 0;
-                    with_cp(player, &|c| c.mCanGather = on);
+                WorldOp::AiSetGathering(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mCanGather = value);
                     0
                 }
-                WorldOp::AiFavoriteAir(arg0, arg1) => {
-                    with_cp(player_at(arg0), &|c| c.mFavoriteAirType = arg1 as u32);
+                WorldOp::AiFavoriteAir(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mFavoriteAirType = value);
                     0
                 }
-                WorldOp::AiFavoriteLand(arg0, arg1) => {
-                    with_cp(player_at(arg0), &|c| c.mFavoriteLandType = arg1 as u32);
+                WorldOp::AiFavoriteLand(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mFavoriteLandType = value);
                     0
                 }
-                WorldOp::AiFavoriteSea(arg0, arg1) => {
-                    with_cp(player_at(arg0), &|c| c.mFavoriteSeaType = arg1 as u32);
+                WorldOp::AiFavoriteSea(index, value) => {
+                    with_cp(player_at(i64::from(index)), &|c| c.mFavoriteSeaType = value);
                     0
                 }
                 WorldOp::U0DcX(arg0) => bits(read_complex(unit(arg0), |_, _, u| u.complex.mU0DC.x)),
@@ -1270,34 +1241,31 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     G::start_camera_path();
                     0
                 }
-                WorldOp::KeyNew => {
-                    ctx_run.as_deref_mut()?.lists().camera_key = Some(Default::default());
-                    1
-                }
-                WorldOp::KeyOffset(..)
-                | WorldOp::KeyFocus(..)
-                | WorldOp::KeyTurn(..)
-                | WorldOp::KeyWait(..)
-                | WorldOp::KeyChanged(..)
-                | WorldOp::KeyRate(..)
-                | WorldOp::KeyAdd(..) => {
-                    let key = ctx_run.as_deref_mut()?.lists().camera_key.as_mut()?;
+                WorldOp::KeyNew => ctx_run.as_deref_mut()?.lists().new_camera_key() as i64,
+                WorldOp::KeyOffset(slot)
+                | WorldOp::KeyFocus(slot, _)
+                | WorldOp::KeyTurn(slot, _)
+                | WorldOp::KeyWait(slot, _)
+                | WorldOp::KeyChanged(slot, _)
+                | WorldOp::KeyRate(slot, _)
+                | WorldOp::KeyAdd(slot) => {
+                    let key = ctx_run.as_deref_mut()?.lists().camera_key(slot)?;
                     match op {
-                        WorldOp::KeyOffset(..) => key.offset = G::camera_offset(),
-                        WorldOp::KeyFocus(_, arg1) => key.focus = G::unit_focus(arg1 as usize),
-                        WorldOp::KeyTurn(_, arg1) => key.offset_turn = G::unit_turn(arg1 as usize),
-                        WorldOp::KeyWait(_, arg1) => key.wait = fb(arg1),
-                        WorldOp::KeyChanged(_, arg1) => {
-                            key.changed = arg1 != 0;
-                            return Some(i64::from(key.changed));
+                        WorldOp::KeyOffset(_) => key.offset = G::camera_offset(),
+                        WorldOp::KeyFocus(_, unit) => key.focus = G::unit_focus(unit),
+                        WorldOp::KeyTurn(_, unit) => key.offset_turn = G::unit_turn(unit),
+                        WorldOp::KeyWait(_, duration) => key.wait = duration,
+                        WorldOp::KeyChanged(_, changed) => {
+                            key.changed = changed;
+                            return Some(i64::from(changed));
                         }
-                        WorldOp::KeyRate(_, arg1) => key.rate = fb(arg1),
+                        WorldOp::KeyRate(_, rate) => key.rate = rate,
                         _ => G::append_camera_key(*key),
                     }
                     0
                 }
-                WorldOp::KeyFree(..) => {
-                    ctx_run.as_deref_mut()?.lists().camera_key = None;
+                WorldOp::KeyFree(slot) => {
+                    ctx_run.as_deref_mut()?.lists().free_camera_key(slot);
                     0
                 }
                 WorldOp::Flush => {
@@ -1341,16 +1309,10 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                     G::set_game_speed(fb(arg0));
                     0
                 }
-                WorldOp::CameraMove(arg0, arg1, arg2, arg3, arg4) => {
+                WorldOp::CameraMove(end_unit, start_unit, tracking, duration, level) => {
                     let s = ctx_run.as_deref_mut()?;
-                    let units = [arg0, arg1].map(|id| if id < 0 { 0 } else { unit(id) as usize });
-                    G::move_camera(
-                        units,
-                        [s.mEnd, s.mStart],
-                        [arg2 & 1 != 0, arg2 & 2 != 0],
-                        arg3 as i32 as f32,
-                        fb(arg4),
-                    );
+                    let units = [end_unit, start_unit].map(|id| if id < 0 { 0 } else { unit(id) as usize });
+                    G::move_camera(units, [s.mEnd, s.mStart], tracking, duration as f32, level);
                     0
                 }
                 WorldOp::TOrient(arg0) => {
