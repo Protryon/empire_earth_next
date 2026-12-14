@@ -440,13 +440,6 @@ pub fn answer(op: i32, io: &mut EePathIo, services: &PathServices) -> Option<i64
             reference(h, op == EE_PATH_UNIT_REFERENCE);
             0
         }
-        EE_PATH_REQUEST_REFERENCE
-        | EE_PATH_REQUEST_DEREFERENCE
-        | EE_PATH_REQUEST_NEW
-        | EE_PATH_REQUEST_SAVE
-        | EE_PATH_REQUEST_LOAD
-        | EE_PATH_AWAIT
-        | EE_PATH_QUEUE_RESOLVE => request_op(op, io),
         EE_PATH_REBUILD => {
             // `gContinentManager.Rebuild()` (cm_passes.rs) on the world's map
             let map = services.map();
@@ -542,37 +535,6 @@ fn unit_path_op(op: i32, io: &mut EePathIo) -> Option<i64> {
         crate::astar::pm_capture::EE_PATH_UNIT_CAPTURE => Some(crate::astar::pm_apply::capture_facts(h, io)),
         _ => None,
     }
-}
-
-/// The requests' operations (request.rs: the requests are Rust records).
-fn request_op(op: i32, io: &mut EePathIo) -> i64 {
-    use crate::astar::request;
-    let h = io.h[0];
-    let tile = |k: usize| [io.i[k] as i32, io.i[k + 1] as i32];
-    match op {
-        EE_PATH_REQUEST_REFERENCE => request::reference(h),
-        EE_PATH_REQUEST_DEREFERENCE => request::dereference(h),
-        EE_PATH_REQUEST_NEW => {
-            let f = match io.payload {
-                crate::astar::pm::PathPayload::RequestFlags(f) => f,
-                _ => request::EePathAsgFlags::default(),
-            };
-            return request::new(io.i[0] as i32, io.i[1] as i32, tile(2), tile(4), &f.flags) as i64;
-        }
-        EE_PATH_REQUEST_SAVE => {
-            io.payload = crate::astar::pm::PathPayload::RequestRecord(Box::new(request::record(h)));
-        }
-        EE_PATH_REQUEST_LOAD => {
-            let r = match &io.payload {
-                crate::astar::pm::PathPayload::RequestRecord(r) => r.as_ref(),
-                _ => return 0,
-            };
-            return request::from_record(r) as i64;
-        }
-        EE_PATH_AWAIT => return request::await_op(io),
-        _ => request::queue_resolve(None),
-    }
-    0
 }
 
 /// Resolve the goal header and location from the same borrowed simulation.

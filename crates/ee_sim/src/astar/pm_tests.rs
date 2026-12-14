@@ -71,11 +71,11 @@ impl PathHost for Fake {
         match op {
             EE_PATH_UNIT_ID => (h - UNIT) as i64,
             EE_PATH_UNIT_RESOLVE => io.i[0] + UNIT as i64,
-            EE_PATH_UNIT_REFERENCE | EE_PATH_REQUEST_REFERENCE => {
+            EE_PATH_UNIT_REFERENCE => {
                 *self.refs.entry(h).or_default() += 1;
                 0
             }
-            EE_PATH_UNIT_DEREFERENCE | EE_PATH_REQUEST_DEREFERENCE => {
+            EE_PATH_UNIT_DEREFERENCE => {
                 *self.refs.entry(h).or_default() -= 1;
                 0
             }
@@ -146,7 +146,6 @@ impl PathHost for Fake {
                     0
                 }
             }
-            EE_PATH_REQUEST_NEW => 0x5000 + io.i[0],
             EE_PATH_PM_LOAD => 1,
             _ => 0,
         }
@@ -236,10 +235,11 @@ fn graph_requests() {
     let mut m = PathManager::default();
     let r =
         m.request_path(&mut host, 2, (0, 0), (9, 9), crate::astar::request::EePathAsgFlags::default(), 1, -1, 0, false);
-    assert_eq!(r, 0x5000);
+    assert_ne!(r, 0);
+    assert_eq!(request::record(r).r.id, 0);
     assert_eq!(m.next_request_id, 1);
     assert_eq!(m.auto_paths.len(), 1);
-    assert_eq!(host.refs[&r], 1);
+    assert_eq!(request::references(r), Some(2));
     // a node without a unit: `HasAutoPath(NULL)` sees it, as the C++'s handle compare did
     assert!(m.has_auto_path(&mut host, 0));
     assert!(!m.has_auto_path(&mut host, unit(3)));
@@ -252,10 +252,13 @@ fn graph_requests() {
     assert!(m.auto_paths.is_empty());
     assert_eq!(m.spare_graphs.len(), 2);
     // the released nodes keep their requests until reused (the pool's)
-    assert_eq!(host.refs[&r], 1);
+    assert_eq!(request::references(r), Some(2));
     m.reset(&mut host);
-    assert_eq!(host.refs[&r], 0);
-    assert_eq!(host.refs[&r2], 0);
+    for handle in [r, r2] {
+        assert_eq!(request::references(handle), Some(1));
+        request::dereference(handle);
+        assert_eq!(request::references(handle), None);
+    }
     assert_eq!(m.next_request_id, 0);
 }
 
