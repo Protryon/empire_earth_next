@@ -16,7 +16,7 @@ use std::ffi::{c_void, CStr};
 use ee_base::error::checksum::EeErrorChecksum;
 use ee_base::ustring::{EeUString, EeUStringObj, EeUWideStringObj};
 use ee_sim::tech::calamity_record::EeCalamityFields;
-use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_ALLIES};
+use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 
 use super::persistent::{Pf, PF_FAILED, PF_OK};
 use super::P;
@@ -183,7 +183,7 @@ pub(super) fn ee_gamecpp_pph_load(helper: *mut c_void, major: u32, minor: u32, f
                 && ee_sim::world::player_fields::allied_with(pj as u64, pi as u64)
                 && crate::gamecpp::records::saved(pj).mSharedLOS
             {
-                player_op(pj as u64, EE_UNITS_LISTS_ALLIES, ListOp::Add(pi as u64));
+                player_op(pj as u64, PlayerList::Allies, ListOp::Add(pi as u64));
             }
         }
     }

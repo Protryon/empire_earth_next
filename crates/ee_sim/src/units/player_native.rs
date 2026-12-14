@@ -8,10 +8,9 @@
 /// # Safety
 /// `p` is a live player.
 pub fn restart_towns(p: u64) {
-    use crate::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
-    let n = player_op(p, EE_UNITS_LISTS_TOWNS, ListOp::Len) as usize;
+    let n = player_op(p, PlayerList::Towns, ListOp::Len) as usize;
     for i in (0..n).rev() {
-        let t = player_op(p, EE_UNITS_LISTS_TOWNS, ListOp::At(i));
+        let t = player_op(p, PlayerList::Towns, ListOp::At(i));
         if t != 0 {
             crate::cp::town_game::update_near_water(t);
         }
@@ -124,14 +123,14 @@ use super::player_areas::{
     AreaKind::{Herd, Town},
     Areas,
 };
-use super::player_lists::{player_op, ListOp, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_TOWNS};
+use super::player_lists::{player_op, ListOp, PlayerList};
 use crate::cp::{herd_game, town_game};
 
 impl AreaKind {
-    fn list(self) -> u32 {
+    fn list(self) -> PlayerList {
         match self {
-            Town => EE_UNITS_LISTS_TOWNS,
-            Herd => EE_UNITS_LISTS_HERDS,
+            Town => PlayerList::Towns,
+            Herd => PlayerList::Herds,
         }
     }
 }

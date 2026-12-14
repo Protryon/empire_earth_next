@@ -20,7 +20,7 @@ use ee_sim::astar::modifier_obj::{handle, new_storm_planner, new_storm_shaper};
 use ee_sim::astar::request::{dereference, is_done, path_tiles};
 use ee_sim::world::environment::{Environment, StormArea, StormRect};
 
-use ee_sim::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_TOWNS};
+use ee_sim::units::player_lists::{player_op, ListOp, PlayerList};
 
 use super::persistent::Pf;
 use super::P;
@@ -196,7 +196,7 @@ fn rect_io(rect: &mut StormRect, file: Pf, save: bool) {
 fn storm_begin(s: P) {
     let pl = super::app_direct::random_player();
     let mut a: P = 0;
-    let town = pl != 0 && player_op(pl as u64, EE_UNITS_LISTS_TOWNS, ListOp::Len) != 0 && {
+    let town = pl != 0 && player_op(pl as u64, PlayerList::Towns, ListOp::Len) != 0 && {
         a = super::app_direct::random_town(pl);
         a != 0
     };

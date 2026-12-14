@@ -33,8 +33,8 @@ impl UnitLookup for Units {
 fn replacing_a_patrol_releases_before_retaining_outside_the_list_borrow() {
     let mut lists = EeUnitsPlayerLists::default();
     let mut changes = Vec::new();
-    lists.add(&mut changes, EE_UNITS_LISTS_PATROLS, 7);
-    lists.apply(&mut changes, EE_UNITS_LISTS_PATROLS, ListOp::Replace(7, 9));
+    lists.add(&mut changes, PlayerList::Patrols, 7);
+    lists.apply(&mut changes, PlayerList::Patrols, ListOp::Replace(7, 9));
     assert_eq!(
         changes,
         [
@@ -84,19 +84,19 @@ impl SaveIo for File {
 fn the_unit_lists_add_once_with_a_reference_and_release_from_the_last() {
     let mut h = Units::default();
     let mut l = EeUnitsPlayerLists::default();
-    assert!(l.add(&mut h, EE_UNITS_LISTS_STRANDED, 0x100));
-    assert!(!l.add(&mut h, EE_UNITS_LISTS_STRANDED, 0x100));
-    assert!(l.add(&mut h, EE_UNITS_LISTS_REPATROL, 0x200));
-    assert!(l.add(&mut h, EE_UNITS_LISTS_REPATROL, 0x300));
+    assert!(l.add(&mut h, PlayerList::Stranded, 0x100));
+    assert!(!l.add(&mut h, PlayerList::Stranded, 0x100));
+    assert!(l.add(&mut h, PlayerList::Repatrol, 0x200));
+    assert!(l.add(&mut h, PlayerList::Repatrol, 0x300));
     assert_eq!(h.counts[&0x100], 1);
-    l.clear(&mut h, EE_UNITS_LISTS_REPATROL, true);
-    assert!(l.lists[EE_UNITS_LISTS_REPATROL as usize].is_empty());
+    l.clear(&mut h, PlayerList::Repatrol, true);
+    assert!(l[PlayerList::Repatrol].is_empty());
     assert_eq!(
         &h.calls[h.calls.len() - 2..],
         &[RefChange::Release(ListReference::Unit(0x300)), RefChange::Release(ListReference::Unit(0x200))]
     );
     // the stranded list cleared without its references (KillStrandedUnits dereferences them itself)
-    l.clear(&mut h, EE_UNITS_LISTS_STRANDED, false);
+    l.clear(&mut h, PlayerList::Stranded, false);
     assert_eq!(h.counts[&0x100], 1);
 }
 
@@ -104,17 +104,18 @@ fn the_unit_lists_add_once_with_a_reference_and_release_from_the_last() {
 fn the_id_and_media_lists_push_find_and_remove() {
     let mut h = Units::default();
     let mut l = EeUnitsPlayerLists::default();
-    assert!(l.add(&mut h, EE_UNITS_LISTS_LOADED_IDS, 7));
-    assert!(l.add(&mut h, EE_UNITS_LISTS_LOADED_IDS, 7));
-    assert_eq!(l.lists[EE_UNITS_LISTS_LOADED_IDS as usize], vec![7, 7]);
-    assert!(l.has(EE_UNITS_LISTS_LOADED_IDS, 7) && !l.has(EE_UNITS_LISTS_LOADED_IDS, 8));
-    assert!(!l.add(&mut h, EE_UNITS_LISTS_MEDIA, 0));
-    assert!(l.add(&mut h, EE_UNITS_LISTS_MEDIA, 0x50));
-    assert!(l.add(&mut h, EE_UNITS_LISTS_MEDIA, 0x60));
-    assert!(l.remove(EE_UNITS_LISTS_MEDIA, 0x50));
-    assert!(!l.remove(EE_UNITS_LISTS_MEDIA, 0x50));
-    assert_eq!(l.lists[EE_UNITS_LISTS_MEDIA as usize], vec![0x60]);
-    assert!(!l.add(&mut h, 99, 1));
+    assert!(l.add(&mut h, PlayerList::LoadedIds, 7));
+    assert!(l.add(&mut h, PlayerList::LoadedIds, 7));
+    assert_eq!(l[PlayerList::LoadedIds], vec![7, 7]);
+    assert!(l.has(PlayerList::LoadedIds, 7) && !l.has(PlayerList::LoadedIds, 8));
+    assert!(!l.add(&mut h, PlayerList::Media, 0));
+    assert!(l.add(&mut h, PlayerList::Media, 0x50));
+    assert!(l.add(&mut h, PlayerList::Media, 0x60));
+    assert!(l.remove(PlayerList::Media, 0x50));
+    assert!(!l.remove(PlayerList::Media, 0x50));
+    assert_eq!(l[PlayerList::Media], vec![0x60]);
+    // Only declared slots can be selected. An out-of-range entry still returns zero.
+    assert_eq!(l.apply(&mut h, PlayerList::Media, ListOp::At(99)), 0);
     assert!(h.calls.is_empty());
 }
 
@@ -183,9 +184,9 @@ fn scenario_towns_require_a_live_player_list_entry_and_town() {
         record.area.area.hull.push(vertex);
         record.town.mTownID = 16;
         p.lists = Some(Box::default());
-        p.lists.as_mut().unwrap().lists[EE_UNITS_LISTS_TOWNS as usize].extend([0, town]);
+        p.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
         let view = crate::world::PlayerView::from_player(&p);
-        assert_eq!(view.list(EE_UNITS_LISTS_TOWNS), &[0, town]);
+        assert_eq!(view.list(PlayerList::Towns), &[0, town]);
         (world.register_unplaced_player(p), town)
     });
     let center_x = |index| with_player_town(player, index, |area| area.hull_center.x);

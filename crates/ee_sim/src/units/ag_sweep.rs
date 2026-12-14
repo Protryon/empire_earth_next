@@ -311,7 +311,7 @@ fn group_fields(g: u64, f: impl FnOnce(&mut EeUnitsActiveGroupFields)) {
 
 /// Player `player`'s first town patrol group with a last point (0: none).
 fn find_patrol(player: u64) -> u64 {
-    let towns = crate::units::player_lists::player_list(player, crate::units::player_lists::EE_UNITS_LISTS_TOWNS);
+    let towns = crate::units::player_lists::player_list(player, crate::units::player_lists::PlayerList::Towns);
     for town in towns {
         if town == 0 {
             continue;

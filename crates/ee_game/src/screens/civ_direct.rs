@@ -164,12 +164,12 @@ pub(crate) fn civh_recompute_area_effects(player: i32) {
     );
 }
 
-/// `ee_units_lists_add(gWorld.mPlayers[player]->mLists, EE_UNITS_LISTS_MEDIA, sound)` (an `EESoundObject*` is its
+/// `ee_units_lists_add(gWorld.mPlayers[player]->mLists, PlayerList::Media, sound)` (an `EESoundObject*` is its
 /// `EEMedia*`: its first base; player/tech round 12: was EECivilizationBuilder.cpp's shim)
 pub(crate) fn civh_add_sound(player: i32, sound: usize) {
     player_lists::player_op(
         player_handle(player as i64) as u64,
-        player_lists::EE_UNITS_LISTS_MEDIA,
+        player_lists::PlayerList::Media,
         player_lists::ListOp::Add(sound as u64),
     );
 }
@@ -430,12 +430,12 @@ pub(crate) fn aeh_set_contains(t: usize, set: i32) -> bool {
     ee_unit_sets_contains(set as u32 as usize, civh_unit_type(t) as u32)
 }
 
-/// `ee_units_lists_len(player->mLists, EE_UNITS_LISTS_MEDIA)` (the capture's loaded media count).
+/// `ee_units_lists_len(player->mLists, PlayerList::Media)` (the capture's loaded media count).
 pub(crate) fn civc_media_count(player: usize) -> u64 {
     if player == 0 {
         0
     } else {
-        player_lists::player_op(player as u64, player_lists::EE_UNITS_LISTS_MEDIA, player_lists::ListOp::Len)
+        player_lists::player_op(player as u64, player_lists::PlayerList::Media, player_lists::ListOp::Len)
     }
 }
 

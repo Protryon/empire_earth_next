@@ -55,10 +55,7 @@ enum Call {
 }
 use Call::*;
 
-use crate::units::player_lists::{
-    apply_vec, EE_UNITS_LISTS_ALLIES, EE_UNITS_LISTS_HERDS, EE_UNITS_LISTS_PATROLS, EE_UNITS_LISTS_TOWNS,
-    EE_UNITS_LISTS_WONDERS,
-};
+use crate::units::player_lists::{apply_vec, PlayerList};
 
 /// A player's world: the answers by operation (the last argument-matching rule wins), and the calls made.
 #[derive(Default)]
@@ -268,13 +265,13 @@ impl RestHost for World {
     fn upgrade_at(&mut self, _: u64, index: usize) -> u64 {
         self.observe(UpgradeAt, 0, index as i64, 0) as u64
     }
-    fn list_op(&mut self, _: u64, list: u32, op: ListOp) -> u64 {
+    fn list_op(&mut self, _: u64, list: PlayerList, op: ListOp) -> u64 {
         let l = match list {
-            EE_UNITS_LISTS_TOWNS => &mut self.towns,
-            EE_UNITS_LISTS_HERDS => &mut self.herds,
-            EE_UNITS_LISTS_ALLIES => &mut self.allies,
-            EE_UNITS_LISTS_PATROLS => &mut self.patrols,
-            EE_UNITS_LISTS_WONDERS => &mut self.wonders,
+            PlayerList::Towns => &mut self.towns,
+            PlayerList::Herds => &mut self.herds,
+            PlayerList::Allies => &mut self.allies,
+            PlayerList::Patrols => &mut self.patrols,
+            PlayerList::Wonders => &mut self.wonders,
             _ => &mut self.list,
         };
         apply_vec(l, list, op)
@@ -420,7 +417,7 @@ fn herds_of_type_skip_unmatched_and_stale_entries_in_reverse_order() {
         herd
     });
     let mut lists = EeUnitsPlayerLists::default();
-    lists.lists[EE_UNITS_LISTS_HERDS as usize] = vec![first, other, last];
+    lists[PlayerList::Herds] = vec![first, other, last];
     player.lists = Some(Box::new(lists));
     assert_eq!(matching_herds(&world, &player, 3), vec![last as usize, first as usize]);
     assert!(matching_herds(&world, &player, 9).is_empty());

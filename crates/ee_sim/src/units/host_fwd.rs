@@ -1359,7 +1359,7 @@ pub(in crate::units) fn ub<C>(
         }
         EE_UNITS_UB_NUM_PENDING => crate::units::rec::with_player_ref(a, |pl| {
             pl.lists.as_deref().map_or(0, |l| {
-                crate::units::player_lists::ee_units_lists_len(l, crate::units::player_lists::EE_UNITS_LISTS_PENDING)
+                crate::units::player_lists::ee_units_lists_len(l, crate::units::player_lists::PlayerList::Pending)
             })
         })
         .unwrap_or(0) as u32 as i64,
@@ -1573,10 +1573,10 @@ pub(crate) fn uu_world(which: i32, a: u64, b: u64, c: u64, x: i32, y: i32, f: f3
         }
         // the player's construction sites: a added once
         50 => {
-            use crate::units::player_lists::{player_op, ListOp, EE_UNITS_LISTS_SITES};
+            use crate::units::player_lists::{player_op, ListOp, PlayerList};
             let player = crate::units::rec::unit_player_handle(a);
-            if player_op(player, EE_UNITS_LISTS_SITES, ListOp::Has(a)) == 0 {
-                player_op(player, EE_UNITS_LISTS_SITES, ListOp::Add(a));
+            if player_op(player, PlayerList::Sites, ListOp::Has(a)) == 0 {
+                player_op(player, PlayerList::Sites, ListOp::Add(a));
             }
             0
         }

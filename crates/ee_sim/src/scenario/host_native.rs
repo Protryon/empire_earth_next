@@ -990,7 +990,7 @@ pub fn world<G: crate::scenario::entry::ScenarioGame>(
                         _ => {
                             crate::units::player_lists::player_op(
                                 player_of(first),
-                                crate::units::player_lists::EE_UNITS_LISTS_PATROLS,
+                                crate::units::player_lists::PlayerList::Patrols,
                                 crate::units::player_lists::ListOp::Add(group as u64),
                             );
                         }

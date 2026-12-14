@@ -351,11 +351,11 @@ impl Query {
             Self::IsHuman => i64::from(registered().is_some_and(Player::is_human)),
             Self::TownCount => lists().map_or(0, |l| {
                 use crate::units::player_lists::*;
-                i64::from(ee_units_lists_len(l, EE_UNITS_LISTS_TOWNS) as u32)
+                i64::from(ee_units_lists_len(l, PlayerList::Towns) as u32)
             }),
             Self::TownAt(index) => lists().map_or(0, |l| {
                 use crate::units::player_lists::*;
-                ee_units_lists_at(l, EE_UNITS_LISTS_TOWNS, index) as i64
+                ee_units_lists_at(l, PlayerList::Towns, index) as i64
             }),
             Self::SamePlayer(other) => {
                 i64::from(player(other) == x.rts.mPlayer.map_or(0, |id| world.player_handle(id)))

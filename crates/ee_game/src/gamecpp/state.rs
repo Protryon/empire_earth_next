@@ -13,7 +13,7 @@ use crate::gamecpp::{cpf, pobj};
 use std::ffi::c_void;
 
 use ee_base::math::types::Ge3DPoint;
-use ee_sim::units::player_lists::{player_list, EE_UNITS_LISTS_ALLIES};
+use ee_sim::units::player_lists::{player_list, PlayerList};
 use ee_sim::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUnitsRtsPlayerFields};
 
 use crate::app::game_options::{EeAppOptionsFields, EeAppOptionsPlayerFields};
@@ -592,7 +592,7 @@ fn create_new(st: P, opt: P, l: &Locals) {
     while i < player_count(st) {
         let pl = player_at(st, i);
         psaved(pl).mChatType = 0;
-        for ally in player_list(pl as u64, EE_UNITS_LISTS_ALLIES) {
+        for ally in player_list(pl as u64, PlayerList::Allies) {
             if crate::gamecpp::records::player_is_human(ally as P) {
                 psaved(pl).mChatType = 1;
                 break;
