@@ -55,7 +55,7 @@ fn hit_points(host: &mut impl Host, id: u32) -> i64 {
 /// granary it also takes the farm at its place in the order, or past the farms a farm drawn by `GetRandom`. A unit
 /// the order moved out of the group is added back after the loop, and one unit, drawn, acknowledges.
 pub fn build_unit(
-    host: &mut impl Host,
+    host: &mut impl crate::units::host::ConstructionHost,
     player: HostRef,
     selection: HostRef,
     technology: i32,

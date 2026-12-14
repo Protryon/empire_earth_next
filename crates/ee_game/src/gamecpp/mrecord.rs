@@ -200,6 +200,7 @@ pub fn execute(m: P, framing: u8) {
     execute_body(m, |fields, list| {
         ee_sim::netmsg::bodies::ee_netmsg_execute(
             super::msg_host::netmsg_host,
+            super::unit_ai_host::apply_unit_action,
             m as u64,
             kind,
             slot,

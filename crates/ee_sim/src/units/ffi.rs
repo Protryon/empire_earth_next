@@ -335,9 +335,17 @@ pub fn ee_units_dropoff_resource(player: *mut c_void, selection: *mut c_void, dr
 /// `EEMBuildUnit::Execute`'s body (`commands::build_unit`) for the sender, its selection, the technology, the tile
 /// (the message's point through the original's `(long)` casts) and the queued flag.
 #[cfg(not(test))]
-pub fn ee_units_build_unit(player: *mut c_void, selection: *mut c_void, technology: i32, x: i64, y: i64, queued: bool) {
+pub fn ee_units_build_unit(
+    player: *mut c_void,
+    selection: *mut c_void,
+    technology: i32,
+    x: i64,
+    y: i64,
+    queued: bool,
+    commands: impl FnMut(crate::units::uu_body::UnitAction),
+) {
     crate::units::commands::build_unit(
-        &mut GameHost::live(),
+        &mut GameHost::building(commands),
         HostRef(player),
         HostRef(selection),
         technology,
@@ -440,8 +448,15 @@ pub fn ee_units_research_technology(
 /// `EEMHackANewUnit::Execute`'s body (`hack::hack_new_unit`) for the sender, the message's class (-1: the sender's
 /// cheat class), point and player id; returns the class the message keeps.
 #[cfg(not(test))]
-pub fn ee_units_hack_new_unit(sender: *mut c_void, unit_type: i32, x: f32, y: f32, player_id: i64) -> i32 {
-    crate::units::hack::hack_new_unit(&mut GameHost::live(), HostRef(sender), unit_type, x, y, player_id)
+pub fn ee_units_hack_new_unit(
+    sender: *mut c_void,
+    unit_type: i32,
+    x: f32,
+    y: f32,
+    player_id: i64,
+    commands: impl FnMut(crate::units::uu_body::UnitAction),
+) -> i32 {
+    crate::units::hack::hack_new_unit(&mut GameHost::building(commands), HostRef(sender), unit_type, x, y, player_id)
 }
 
 /// `EEMCastCalamity::Execute`'s body (`commands::cast_calamity`) for the sender, its selection, the caster id, the
