@@ -239,6 +239,7 @@ pub enum ClassKey {
 /// dereferences resource handles and owns their lifetime.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ClassSnapshot {
+    pub cast: crate::tech::calamity_cast::EeCalamityCast,
     pub handle: u64,
     pub kind: i32,
     pub range: i32,
@@ -253,7 +254,22 @@ pub struct ClassSnapshot {
 
 impl ClassSnapshot {
     pub fn read(handle: u64, fields: &EeCalamityClassFields) -> Self {
+        use crate::tech::calamity_cast::{EeCalamityCast, EeCalamityCastMode as Mode};
+        let mut cast = EeCalamityCast {
+            mode: match target_kind(fields.mClassEnum) {
+                EE_CALAMITY_TARGET_GLOBAL => Mode::Global,
+                EE_CALAMITY_TARGET_LOCATION => Mode::Location,
+                _ if fields.mClassEnum == kind::SPECIAL_ATTACK => Mode::SpecialAttack,
+                _ => Mode::Unit,
+            },
+            class_enum: fields.mClassEnum,
+            cost: fields.mCost,
+            blocked_by_immunity: fields.mIsBlockedByImmunity,
+            ..Default::default()
+        };
+        cast_fields(fields, &mut cast, 0xc); // kTerrainSpace
         Self {
+            cast,
             handle,
             kind: fields.mClassEnum,
             range: fields.mRange,

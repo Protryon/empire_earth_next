@@ -77,8 +77,6 @@ pub struct GameHost {
     /// Model parts copied into the caller's pending graphic, before the old angles are applied.
     pub graphic_components: fn(u64) -> crate::units::cu_life::GraphicComponents,
     pub complex_service: fn(crate::units::cu_body::ComplexService<'_>),
-    /// `EECalamityClass::CanCastAt` (gamecpp calamity_objects.rs)
-    pub ee_gamecpp_calamity_class_can_cast: fn([u64; 3], &[f32; 3], [u32; 2], bool) -> i32,
     pub ee_units_uu_host_sound_view: fn(i32, Option<&[f32; 3]>, Option<&mut [f32; 4]>) -> f32,
     /// Borrowed immutable nodes from the game's active model cache.
     pub models: std::sync::LazyLock<crate::geom::model_library::ModelReader>,

@@ -85,12 +85,8 @@ pub(crate) fn goal_fwd(op: i32, a: u64, b: u64, io: &mut EeUnitsGoalIo) -> Optio
                 0
             }
             crate::units::rust_goal::EE_UNITS_GOAL_HOST_CAN_CAST_AT => i64::from(
-                (crate::host::game().ee_gamecpp_calamity_class_can_cast)(
-                    [a, b, 0],
-                    &[0.0; 3],
-                    [io.i[0] as u32, io.i[1] as u32],
-                    true,
-                ) == 0,
+                crate::tech::calamity_cast_world::check([a, b, 0], &[0.0; 3], [io.i[0] as u32, io.i[1] as u32], true)
+                    == 0,
             ),
             crate::units::goal_more::EE_UNITS_GOAL_HOST_X_MINING_BEAM_EFFECT => {
                 crate::units::host_fwd::create_unit_to_point_effect(

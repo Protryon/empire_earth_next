@@ -71,12 +71,18 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             // the run's calamity class (units by id)
             EE_SCENARIO_WX_CAL_IS_VALID_TARGET => {
                 let class = run().mCalamity as P;
-                return Some(cal::calamity_class_valid_target(class, complex(a[0]) as P, unit(a[1]) as P) as i64);
+                return Some(ee_sim::tech::calamity_cast_world::target(
+                    class as u64,
+                    complex(a[0]) as u64,
+                    unit(a[1]) as u64,
+                ) as i64);
             }
             EE_SCENARIO_WX_CAL_IS_VALID_LOCATION => {
                 let class = run().mCalamity as P;
                 let (x, y) = (a[1] as i32 as u32, a[2] as i32 as u32);
-                return Some(cal::calamity_class_valid_location(class, complex(a[0]) as P, x, y) as i64);
+                return Some(
+                    ee_sim::tech::calamity_cast_world::location(class as u64, complex(a[0]) as u64, x, y) as i64
+                );
             }
             EE_SCENARIO_WORLD_CAL_TRY_UNIT => {
                 let handle = a[1] as usize;
@@ -88,7 +94,8 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
                 let state = run();
                 let class = state.mCalamity as u64;
                 let p = state.mPoint;
-                if cal::ee_gamecpp_calamity_class_can_cast([class, 0, handle as u64], &[p.x, p.y, p.z], tile, true) != 0
+                if ee_sim::tech::calamity_cast_world::check([class, 0, handle as u64], &[p.x, p.y, p.z], tile, true)
+                    != 0
                 {
                     return Some(0);
                 }
@@ -99,7 +106,7 @@ pub(crate) fn answer(ctx: *mut c_void, op: u32, a: &[i64]) -> Option<i64> {
             EE_SCENARIO_WORLD_CAL_CAN_CAST => {
                 let s = run();
                 let (x, y) = (a[0] as i32 as u32, a[1] as i32 as u32);
-                let refused = cal::ee_gamecpp_calamity_class_can_cast(
+                let refused = ee_sim::tech::calamity_cast_world::check(
                     [s.mCalamity as u64, 0, unit_or_null(a[2]) as usize as u64],
                     &*point(s),
                     [x, y],
