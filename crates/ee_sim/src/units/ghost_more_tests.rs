@@ -102,32 +102,55 @@ fn destroy_queues_the_unload_or_unloads_in_free_camera_or_at_shutdown() {
 
 #[test]
 fn load_reads_the_player_only_after_a_good_first_read() {
-    let mut r = rec(&[(EE_UNITS_GHOST_M_VALUE, 33)]);
-    assert_eq!(load(&mut r, G, 0x900), 0);
-    assert_eq!(r.log.iter().filter(|e| e.0 == EE_UNITS_GHOST_M_READ_ULONG).count(), 2);
-    assert!(r.log.contains(&(EE_UNITS_GHOST_M_SET_PLAYER, G, 0, 33)));
-    let mut r = rec(&[(EE_UNITS_GHOST_M_READ_ULONG, 4)]);
-    assert_eq!(load(&mut r, G, 0x900), 4);
-    assert!(!ops(&r).contains(&EE_UNITS_GHOST_M_SET_PLAYER));
+    let mut saved = SavedGhost::default();
+    let mut words = [12u32, 33].into_iter();
+    saved
+        .load(|slot| {
+            *slot = words.next().ok_or(4)?;
+            Ok::<(), i32>(())
+        })
+        .unwrap();
+    assert_eq!(saved, SavedGhost { class: 12, player: 33 });
+    let mut count = 0;
+    assert_eq!(
+        saved.load(|_| {
+            count += 1;
+            Err(4)
+        }),
+        Err(4)
+    );
+    assert_eq!(count, 1);
+    let mut words = [19].into_iter();
+    assert_eq!(
+        saved.load(|slot| {
+            *slot = words.next().ok_or(4)?;
+            Ok(())
+        }),
+        Err(4)
+    );
+    assert_eq!(saved, SavedGhost { class: 19, player: 33 });
 }
 
 #[test]
 fn save_writes_the_type_then_the_player() {
-    let mut r = rec(&[(EE_UNITS_GHOST_UNIT_TYPE, 12)]);
-    assert_eq!(save(&mut r, G, 0x900), 0);
+    let saved = SavedGhost { class: 12, player: 33 };
+    let mut words = Vec::new();
+    saved
+        .save(|word| {
+            words.push(word);
+            Ok::<(), i32>(())
+        })
+        .unwrap();
+    assert_eq!(words, [12, 33]);
+    words.clear();
     assert_eq!(
-        ops(&r),
-        [
-            EE_UNITS_GHOST_M_SET_FILE,
-            EE_UNITS_GHOST_UNIT_TYPE,
-            EE_UNITS_GHOST_M_WRITE_ULONG,
-            EE_UNITS_GHOST_M_WRITE_PLAYER_ID
-        ]
+        saved.save(|word| {
+            words.push(word);
+            Err(2)
+        }),
+        Err(2)
     );
-    assert_eq!(r.log[2].3, 12);
-    let mut r = rec(&[(EE_UNITS_GHOST_M_WRITE_ULONG, 2)]);
-    assert_eq!(save(&mut r, G, 0x900), 2);
-    assert!(!ops(&r).contains(&EE_UNITS_GHOST_M_WRITE_PLAYER_ID));
+    assert_eq!(words, [12]);
 }
 
 #[test]
@@ -151,15 +174,6 @@ fn farm_slot_and_animation() {
 
 #[test]
 fn the_checksum_takes_the_player_then_the_class() {
-    let mut r = rec(&[]);
-    add_checksum(&mut r, G, 0x700);
-    assert_eq!(
-        r.log,
-        [
-            (EE_UNITS_GHOST_M_CHECKSUM_PLAYER_TEXT, G, 0, 0),
-            (EE_UNITS_GHOST_M_CHECKSUM_ADD, G, 0x700, 0),
-            (EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT, G, 0, 0),
-            (EE_UNITS_GHOST_M_CHECKSUM_ADD, G, 0x700, 1)
-        ]
-    );
+    let saved = SavedGhost { class: 12, player: 33 };
+    assert_eq!(saved.checksum_lines("Tower"), ["The Ghost Unit Player Number was: 33", "The Object Type was Tower"]);
 }

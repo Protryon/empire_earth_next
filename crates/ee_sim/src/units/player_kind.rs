@@ -118,18 +118,18 @@ pub fn own_unit(p: u64, what: u32, unit: u64, flag: bool) {
 /// `EEPlayer::DamageTaken`.
 pub fn own_damage_taken(p: u64, attacker: i32, amount: i32) {
     #[cfg(not(test))]
-    crate::units::player_body::game::run_body(
+    crate::units::player_body::damage_taken(
+        &mut crate::units::group_host::GameGroups,
         p,
-        crate::units::player_body::EE_UNITS_PLAYER_DO_DAMAGE,
-        (0, attacker as i64, amount as i64),
-        0.0,
+        attacker as i64,
+        amount as i64,
     );
 }
 
 /// `EEPlayer::Clear`.
 pub fn own_clear(p: u64) {
     #[cfg(not(test))]
-    crate::units::player_body::game::run_body(p, crate::units::player_body::EE_UNITS_PLAYER_DO_CLEAR, (0, 0, 0), 0.0);
+    crate::units::player_body::clear(&mut crate::units::group_host::GameGroups, p);
 }
 
 /// `EEPlayer::UnitsSwapped`: replace handles in physics order.
@@ -352,11 +352,7 @@ pub fn ee_units_player_pay(player: *mut c_void, tech: *mut c_void, unit_type: i3
 #[cfg(not(test))]
 pub fn ee_units_player_refresh_town_groups(player: *mut c_void) {
     if !is_computer(player as u64) {
-        crate::units::player_rest::game::run_rest(
-            player as u64,
-            crate::units::player_rest::EE_UNITS_PLAYER_REST_REFRESH_TOWN_GROUPS,
-            (0, 0, 0),
-        );
+        crate::units::player_rest::refresh_town_groups(&mut crate::units::player_rest::game::Game, player as u64);
     }
 }
 
@@ -366,11 +362,7 @@ pub fn unit_goal_done(p: u64, unit: u64) {
     match kind_of(p) {
         EeUnitsPlayerKindTag::Computer => cp::ee_cp_pl_unit_goal_done(p, unit),
         _ => {
-            crate::units::player_rest::game::run_rest(
-                p,
-                crate::units::player_rest::EE_UNITS_PLAYER_REST_UNIT_GOAL_DONE,
-                (unit, 0, 0),
-            );
+            crate::units::player_rest::unit_goal_done(&mut crate::units::player_rest::game::Game, p, unit);
         }
     }
 }

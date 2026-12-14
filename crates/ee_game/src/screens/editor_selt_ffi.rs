@@ -160,15 +160,6 @@ fn statement(op: u32, p: [usize; 2], a: [i64; 2], transfer: Transfer<'_>) -> i64
 /// the C++ made, on the Rust object it forwarded to); None for the C++'s.
 fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
     use crate::gamecpp::{h, records, O};
-    /// cbindgen:ignore
-    mod sys {
-
-        pub(crate) use ee_sim::units::player_rest::game::ee_units_player_rest;
-    }
-    use ee_sim::units::player_rest::{
-        EE_UNITS_PLAYER_REST_LOAD_ALL_CLASS_MEDIA as LOAD_ALL,
-        EE_UNITS_PLAYER_REST_UNLOAD_ALL_CLASS_MEDIA as UNLOAD_ALL,
-    };
     let player = p[1] as *mut c_void;
     use crate::screens::ui_objects::{self, UiSignal};
     let mesh = || crate::gamecpp::rast::render_terrain_of_mut(records::g_rts().mMap as usize);
@@ -195,11 +186,17 @@ fn world(op: u32, p: [usize; 2], a: [i64; 2]) -> Option<i64> {
         }
         EE_SCREENS_SELTX_LOAD_ALL_MEDIA => {
             let _world = WorldWriteIfUnlocked::acquire();
-            sys::ee_units_player_rest(player, LOAD_ALL, 0, 0, 0);
+            ee_sim::units::player_rest::load_all_class_media(
+                &mut ee_sim::units::player_rest::game::Game,
+                player as u64,
+            );
         }
         EE_SCREENS_SELTX_UNLOAD_ALL_MEDIA => {
             let _world = WorldWriteIfUnlocked::acquire();
-            sys::ee_units_player_rest(player, UNLOAD_ALL, 0, 0, 0);
+            ee_sim::units::player_rest::unload_all_class_media(
+                &mut ee_sim::units::player_rest::game::Game,
+                player as u64,
+            );
         }
         EE_SCREENS_SELTX_RELOAD_TECH => {
             let _world = WorldWriteIfUnlocked::acquire();

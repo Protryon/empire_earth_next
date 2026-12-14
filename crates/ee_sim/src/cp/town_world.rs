@@ -67,21 +67,19 @@ pub(crate) mod game {
 
     /// Unit `unit`'s `FindAreaTile(true, 1)` (the virtual: EEComplexUnit's for a complex unit, else EEUnit's).
     fn area_tile(unit: u64, complex: bool) -> (i32, i32) {
-        let what = if complex {
-            crate::units::cu_world::EE_UNITS_CU_DO_FIND_AREA_TILE
-        } else {
-            crate::units::eu_body::EE_UNITS_EU_DO_FIND_AREA_TILE
-        };
+        if !complex {
+            let (x, y) = crate::units::eu_body::game::area_tile(unit, true, 1);
+            return (x as i32, y as i32);
+        }
         let p = std::ptr::with_exposed_provenance_mut::<c_void>(unit as usize);
-        // SAFETY: a live unit of the body's kind; x in the low word, y in the high one
-        let v = {
-            if complex {
-                crate::units::cu_body::game::ee_units_cu_body(what, p, 1, 1, 0)
-            } else {
-                crate::units::eu_body::game::ee_units_eu_body(what, p, 1, 1, 0)
-            }
-        };
-        (v as i32 as i32, (v >> 32) as i32 as i32)
+        let v = crate::units::cu_body::game::ee_units_cu_body(
+            crate::units::cu_world::EE_UNITS_CU_DO_FIND_AREA_TILE,
+            p,
+            1,
+            1,
+            0,
+        );
+        (v as i32, (v >> 32) as i32)
     }
 
     /// The operations below in Rust (`None`: the C++ host's).

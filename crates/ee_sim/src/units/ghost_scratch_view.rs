@@ -1,11 +1,9 @@
-//! Temporary values belong to one placement, preview, or save/load call.
+//! Temporary values belong to one placement, or preview.
 //! A nested call gets fresh scratch even when it runs on the same thread.
 
 #![cfg(not(test))]
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
-
-use std::os::raw::c_void;
 
 use crate::units::ghost_body::*;
 use crate::units::ghost_make::*;
@@ -19,11 +17,8 @@ pub(crate) struct Scratch {
     pub(crate) position: [f32; 3],
     pub(crate) xy: [i32; 2],
     piece: bool,
-    pub(crate) file: u64,
-    value: u32,
     transform: GeTransformation,
     points: Vec<[i32; 2]>,
-    text: Vec<u8>,
 }
 
 /// Values copied before calling into placement or media code.
@@ -52,12 +47,6 @@ impl Placement {
     }
 }
 
-/// ghost_more.rs's body `what` on the ghost (`b` its value)
-fn more(what: i32, ghost: u64, b: i64) -> i64 {
-    crate::units::ghost_more::game::run_ghost_more(what, ghost, (0, b, 0));
-    0
-}
-
 impl Scratch {
     pub(crate) fn apply(&mut self, op: i32, ghost: u64, a: u64, b: i64, c: i64) -> Option<i64> {
         let fl = |v: i64| f32::from_bits(v as u32);
@@ -77,10 +66,12 @@ impl Scratch {
             EE_UNITS_GHOST_NEW => {
                 let unit_type = crate::units::host_fwd::class_fields_opt(a)?.mUnitType;
                 let handle = crate::units::obj_fields::new_ghost();
-                crate::units::ghost_more::game::run_ghost_more(
-                    EE_UNITS_GHOST_M_DO_CONSTRUCT,
+                construct(
+                    &mut super::ghost_body::game::Game::default(),
                     handle,
-                    (b as u64, i64::from(unit_type), c),
+                    i64::from(unit_type),
+                    b as u64,
+                    c != 0,
                 );
                 handle as i64
             }
@@ -123,11 +114,18 @@ impl Scratch {
             EE_UNITS_GHOST_PIECE_FLAG => i64::from(self.piece),
             EE_UNITS_GHOST_TURN_GATE_PART => {
                 let animation = crate::units::ucn_noted::turn_gate_part(&mut self.transform, b as i32, c as i32);
-                more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, animation as i64)
+                set_animation(&mut super::ghost_body::game::Game::default(), ghost, animation as i64);
+                0
             }
             // units round 16: the C++ statements that were one Rust call
-            EE_UNITS_GHOST_SET_FARM_SLOT => more(EE_UNITS_GHOST_M_DO_SET_FARM_SLOT_TILE, ghost, b),
-            EE_UNITS_GHOST_SET_ANIMATION => more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, b),
+            EE_UNITS_GHOST_SET_FARM_SLOT => {
+                move_to_farm_slot(ghost, b as i32);
+                0
+            }
+            EE_UNITS_GHOST_SET_ANIMATION => {
+                set_animation(&mut super::ghost_body::game::Game::default(), ghost, b);
+                0
+            }
             EE_UNITS_GHOST_SCRATCH_POINTS_CLEAR => {
                 self.points.clear();
                 0
@@ -137,35 +135,6 @@ impl Scratch {
                 0
             }
             EE_UNITS_GHOST_SCRATCH_POINT => i64::from(self.points[b as usize][usize::from(c != 0)]),
-            EE_UNITS_GHOST_M_CHECKSUM_PLAYER_TEXT | EE_UNITS_GHOST_M_CHECKSUM_CLASS_TEXT => {
-                self.text = crate::world::game_hooks::with_world(|w| {
-                    let f = ghost_id(ghost).and_then(|id| w.ghost(id)).map(|g| &g.fields);
-                    if op == EE_UNITS_GHOST_M_CHECKSUM_PLAYER_TEXT {
-                        let id =
-                            f.and_then(|f| w.player_by_handle(f.mPlayer.raw() as u64)).map_or(0, |p| p.raw_id() as i32);
-                        format!("The Ghost Unit Player Number was: {id}").into_bytes()
-                    } else {
-                        let name = f.and_then(|f| w.class(f.mUnitClass?)).map_or("", |c| c.name_str());
-                        format!("The Object Type was {name}").into_bytes()
-                    }
-                });
-                0
-            }
-            EE_UNITS_GHOST_M_SET_FILE => {
-                self.file = a;
-                0
-            }
-            EE_UNITS_GHOST_M_READ_ULONG => {
-                let mut io = crate::units::player_save::EeUnitsPlayerSaveIo::default();
-                let r = crate::units::save_prim::game::ee_units_save_primitive(
-                    crate::units::player_save::SaveCtx(self.file as usize),
-                    crate::units::player_save::EE_UNITS_PLAYER_SAVE_READ_ULONG,
-                    &mut io,
-                );
-                self.value = io.i as u32;
-                i64::from(r)
-            }
-            EE_UNITS_GHOST_M_VALUE => self.value as i64,
             EE_UNITS_GHOST_POSITION_FROM_TRANSFORM | EE_UNITS_GHOST_SCRATCH_TRANSFORM_GET => {
                 let tr = with_ghost(ghost, |g| g.transformation)?;
                 if op == EE_UNITS_GHOST_POSITION_FROM_TRANSFORM {
@@ -196,18 +165,12 @@ impl Scratch {
                     None
                 })?;
                 if let Some(set) = animation {
-                    more(EE_UNITS_GHOST_M_DO_SET_ANIMATION, ghost, i64::from(set));
+                    set_animation(&mut super::ghost_body::game::Game::default(), ghost, i64::from(set));
                 }
                 0
             }
             EE_UNITS_GHOST_M_LOAD_CLASS_MEDIA => {
-                crate::units::player_rest::game::ee_units_player_rest(
-                    a as usize as *mut c_void,
-                    crate::units::player_rest::EE_UNITS_PLAYER_REST_MEDIA_CHECK,
-                    b as i32 as i64 as u64,
-                    0,
-                    0,
-                );
+                crate::units::player_rest::media_check(&mut crate::units::player_rest::game::Game, a, b as i32, false);
                 0
             }
             EE_UNITS_GHOST_WALL_PIECE_PART => {

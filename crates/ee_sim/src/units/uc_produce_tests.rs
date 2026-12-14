@@ -9,12 +9,23 @@ struct Mock {
     answers: BTreeMap<(i32, u64), i64>,
     sequences: BTreeMap<(i32, u64), Vec<i64>>,
     finds: Vec<FindPlacement>,
+    classes: BTreeMap<u64, crate::units::uc_create::ClassProfile>,
     docks: Vec<bool>,
     placed: bool,
     standable: Vec<(i32, i32)>,
 }
 
 impl Mock {
+    fn aircraft(mut self, id: u64, traffic: i32, weight: i32) -> Self {
+        let c = self.classes.entry(id).or_default();
+        c.traffic = traffic;
+        c.weight = weight;
+        self
+    }
+    fn tile_size(mut self, id: u64, size: i32) -> Self {
+        self.classes.entry(id).or_default().tile_size = size;
+        self
+    }
     fn answer(mut self, op: i32, a: u64, value: i64) -> Self {
         self.answers.insert((op, a), value);
         self
@@ -29,6 +40,9 @@ impl Mock {
 }
 
 impl UcHost for Mock {
+    fn class_profile(&mut self, class: u64) -> crate::units::uc_create::ClassProfile {
+        self.classes.get(&class).copied().unwrap_or_default()
+    }
     #[allow(clippy::too_many_arguments)]
     fn uc(&mut self, op: i32, class: u64, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
         assert_eq!((class, unit), (100, 1));
@@ -84,8 +98,7 @@ fn no_room_in_the_population_produces_nothing() {
 fn an_aircraft_is_loaded_into_the_air_traffic() {
     let mut h = base()
         .answer(EE_UNITS_UC_CLASS_IS_AIRCRAFT, 40, 1)
-        .answer(EE_UNITS_UC_CLASS_AIR_TRAFFIC, 40, 2)
-        .answer(EE_UNITS_UC_CLASS_WEIGHT, 40, 3)
+        .aircraft(40, 2, 3)
         .sequence(EE_UNITS_UC_ATC_CARGO, 0, &[4, 8])
         .answer(EE_UNITS_UC_ATC_FREE_WEIGHT, 0, 3)
         .answer(EE_UNITS_UC_CREATE_AT, 40, 9);
@@ -94,25 +107,23 @@ fn an_aircraft_is_loaded_into_the_air_traffic() {
     assert_eq!(h.count(EE_UNITS_UC_QUEUE_LEN), 0, "a loaded unit takes no goals");
     assert_eq!(h.count(EE_UNITS_UC_PLAY_NO_EFFECT), 1);
     // full: nothing
-    let mut h = base()
-        .answer(EE_UNITS_UC_CLASS_IS_AIRCRAFT, 40, 1)
-        .answer(EE_UNITS_UC_CLASS_AIR_TRAFFIC, 40, 2)
-        .answer(EE_UNITS_UC_CLASS_WEIGHT, 40, 5)
-        .sequence(EE_UNITS_UC_ATC_CARGO, 0, &[4, 8]);
+    let mut h = base().answer(EE_UNITS_UC_CLASS_IS_AIRCRAFT, 40, 1).aircraft(40, 2, 5).sequence(
+        EE_UNITS_UC_ATC_CARGO,
+        0,
+        &[4, 8],
+    );
     assert!(!produce_unit(&mut h, 100, 1, 40, false));
 }
 
 #[test]
 fn a_ship_docks_and_a_land_unit_is_placed_by_the_producer() {
-    let mut h = base().answer(EE_UNITS_UC_CLASS_DOMAINS, 40, 4).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    let mut h = base().answer(EE_UNITS_UC_CREATE_AT, 40, 9);
+    h.classes.entry(40).or_default().domains = 4;
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     assert_eq!(h.docks, [true]);
     assert_eq!(h.count(EE_UNITS_UC_ALIGN_YAW), 1);
-    let mut h = base().answer(EE_UNITS_UC_PRODUCER_TILE_X, 0, 12).answer(EE_UNITS_UC_TILE_SIZE, 0, 2).answer(
-        EE_UNITS_UC_CREATE_AT,
-        40,
-        9,
-    );
+    let mut h =
+        base().answer(EE_UNITS_UC_PRODUCER_TILE_X, 0, 12).tile_size(100, 2).answer(EE_UNITS_UC_CREATE_AT, 40, 9);
     assert!(produce_unit(&mut h, 100, 1, 40, false));
     let find = h.finds[0];
     assert_eq!((find.x, find.size, find.rings, find.target, find.class), (12, 2, 5, 1, 40));

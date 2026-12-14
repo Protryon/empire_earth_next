@@ -236,13 +236,11 @@ pub fn ee_gamecpp_wonder_countdown(team: usize, out: &mut u32) -> *mut c_void {
             while j < wonder_count(pl) && j < needed {
                 // SAFETY: a live player
                 let time = {
-                    ee_sim::units::player_rest::game::ee_units_player_rest(
-                        pl as *mut c_void,
-                        ee_sim::units::player_rest::EE_UNITS_PLAYER_REST_WONDER_TIME,
-                        0,
-                        j as i64,
-                        0,
-                    )
+                    ee_sim::units::player_rest::wonder_time(
+                        &mut ee_sim::units::player_rest::game::Game,
+                        pl as u64,
+                        j as usize,
+                    ) as i64
                 };
                 entries.push((time as i32 as u32, id));
                 j += 1;

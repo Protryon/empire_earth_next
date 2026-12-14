@@ -2,8 +2,7 @@
 //! and `Restore`, the teams' load and save, and the host of ee_sim's world_save.rs (the running state from save
 //! 0.254 on: the unit chain, the stepped units, the forests, the computer players' schedule, the tiles', regions' and
 //! players' units, the ghosts the goals hold, the other systems' parts), with its two parts of this file (the tech
-//! nodes not allowed, 0.282; the tiles' terrain types, 0.283) and the loaded ghosts' making. Each C++ call or member
-//! is a case of EEPWorldHelper.cpp's `EEPWorldOp` ([`super::EeGameCpp`]'s lane C section).
+//! nodes not allowed, 0.282; the tiles' terrain types, 0.283) and the loaded ghosts' making.
 //!
 //! The helper's plain members from `mTimeOfDay` to `mUsingCarbon` are read in place ([`EePWorldHelperFields`]).
 
@@ -53,6 +52,7 @@ pub struct EePWorldHelperFields {
 }
 
 /// The host's context: the file and its version (null at the first tick's restore).
+#[derive(Default)]
 struct PwCtx {
     file: P,
     major: u32,
@@ -191,8 +191,7 @@ pub fn ee_gamecpp_pwh_load(helper: *mut c_void, major: u32, minor: u32, file: *m
     }
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx { file: file.0, major, minor };
-        // SAFETY: the context lives for the call; the host answers its operations
-        ee_units_world_load_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host);
+        load_live(&mut ctx);
     }
     chat_log_io(file, false);
     main_form_io(file, major, minor, false)
@@ -255,8 +254,7 @@ pub fn ee_gamecpp_pwh_save(helper: *mut c_void, major: u32, minor: u32, file: *m
     file.write_bool(f.mUsingCarbon);
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx { file: file.0, major, minor };
-        // SAFETY: as Load's
-        ee_units_world_save_live(core::ptr::from_mut(&mut ctx).cast(), ee_gamecpp_pworld_host);
+        save_live(&mut ctx);
     }
     chat_log_io(file, true);
     main_form_io(file, major, minor, true)
@@ -292,51 +290,31 @@ pub fn ee_gamecpp_pwh_restore(helper: *mut c_void, state: *mut c_void) {
     t.mUsingCarbon = f.mUsingCarbon;
 }
 
-/// A list's next item, in order (the list's length is the answer).
-fn fill(io: &mut EeUnitsWorldIo, v: u64) {
-    io.list.push(v);
-}
-
-fn fill_all(io: &mut EeUnitsWorldIo, items: &[P]) -> i64 {
-    io.list = items.iter().map(|&u| u as u64).collect();
-    items.len() as i64
-}
-
-/// `EESaveIsPrimitive`: the file's primitives (player_save.rs's numbers).
-fn is_primitive(op: i32) -> bool {
-    use ee_sim::units::player_save::*;
-    (EE_UNITS_PLAYER_SAVE_READ_ULONG..=EE_UNITS_PLAYER_SAVE_WRITE_BOOL).contains(&op)
-        || op == EE_UNITS_PLAYER_SAVE_READ_USHORT
-        || op == EE_UNITS_PLAYER_SAVE_WRITE_USHORT
-}
-
-/// The save's part predicates (`EE_UNITS_WORLD_HAS`'s `a`).
-fn has_op(which: i64) -> Option<fn(u32, u32) -> bool> {
-    Some(match which {
-        EE_UNITS_WORLD_HAS_RUNNING_STATE => EESaveHasRunningState,
-        EE_UNITS_WORLD_HAS_REGION_ORDER => EESaveHasRegionOrder,
-        EE_UNITS_WORLD_HAS_EXPERIMENT_TIMERS => EESaveHasExperimentTimers,
-        EE_UNITS_WORLD_HAS_TOWNS => EESaveHasTowns,
-        EE_UNITS_WORLD_HAS_TOWN_AREAS => EESaveHasTownAreas,
-        EE_UNITS_WORLD_HAS_GHOSTS => EESaveHasGhosts,
-        EE_UNITS_WORLD_HAS_GHOST_RESOURCES => EESaveHasGhostResources,
-        EE_UNITS_WORLD_HAS_GOAL_GHOSTS => EESaveHasGoalGhosts,
-        EE_UNITS_WORLD_HAS_CONTINENT_REGIONS => EESaveHasContinentRegions,
-        EE_UNITS_WORLD_HAS_RESOURCE_STATE => EESaveHasResourceState,
-        EE_UNITS_WORLD_HAS_PLAYER_UNIT_ORDER => EESaveHasPlayerUnitOrder,
-        EE_UNITS_WORLD_HAS_PATH_SEARCHES => EESaveHasPathSearches,
-        EE_UNITS_WORLD_HAS_ACTIVE_GROUPS => EESaveHasActiveGroups,
-        EE_UNITS_WORLD_HAS_GRAPH_SEARCHES => EESaveHasGraphSearches,
-        EE_UNITS_WORLD_HAS_TECH_ALLOWED => EESaveHasTechAllowed,
-        EE_UNITS_WORLD_HAS_TILE_TYPES => EESaveHasTileTypes,
-        _ => return None,
-    })
+fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
+    match feature {
+        SaveFeature::RunningState => EESaveHasRunningState,
+        SaveFeature::RegionOrder => EESaveHasRegionOrder,
+        SaveFeature::ExperimentTimers => EESaveHasExperimentTimers,
+        SaveFeature::Towns => EESaveHasTowns,
+        SaveFeature::TownAreas => EESaveHasTownAreas,
+        SaveFeature::Ghosts => EESaveHasGhosts,
+        SaveFeature::GhostResources => EESaveHasGhostResources,
+        SaveFeature::GoalGhosts => EESaveHasGoalGhosts,
+        SaveFeature::ContinentRegions => EESaveHasContinentRegions,
+        SaveFeature::ResourceState => EESaveHasResourceState,
+        SaveFeature::PlayerUnitOrder => EESaveHasPlayerUnitOrder,
+        SaveFeature::PathSearches => EESaveHasPathSearches,
+        SaveFeature::ActiveGroups => EESaveHasActiveGroups,
+        SaveFeature::GraphSearches => EESaveHasGraphSearches,
+        SaveFeature::TechAllowed => EESaveHasTechAllowed,
+        SaveFeature::TileTypes => EESaveHasTileTypes,
+    }
 }
 
 /// The area effects' part (`EEAELoadRunningState` / `EEAESaveRunningState`: screens civ_whole_ffi.rs); None for
 /// another part. A save's result is 0.
-fn area_effects_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
-    if which != EE_UNITS_WORLD_PART_AREA_EFFECTS {
+fn area_effects_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
+    if which != WorldPart::AreaEffects {
         return None;
     }
     #[cfg(not(test))]
@@ -365,7 +343,7 @@ fn file_primitive(
 /// `SaveGraphSearches`), the computer players' two state blocks (`EECPLoad/SaveExperimentTimers`,
 /// `EECPLoad/SaveResourceState`), the continent regions (`EELoad/SaveContinentRegions`) and the active groups
 /// (`EELoad/SaveActiveGroups`); a save's result is 0, as the C++ calls' was dropped. None for the other parts.
-fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
+fn rust_part(file: *mut c_void, load: bool, which: WorldPart) -> Option<i64> {
     let path = |part: SavedPart| {
         if load {
             i64::from(load_part(part, CppFile(file)).err().unwrap_or(0))
@@ -396,18 +374,18 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
     };
     // SAFETY (the calls below): the saved game's file, its primitives and the game's continent record
     Some(match which {
-        EE_UNITS_WORLD_PART_PATH_RUNNING => path(SavedPart::Running),
-        EE_UNITS_WORLD_PART_PATH_SEARCHES => path(SavedPart::Searches),
-        EE_UNITS_WORLD_PART_GRAPH_SEARCHES => path(SavedPart::GraphSearches),
-        EE_UNITS_WORLD_PART_EXPERIMENT_TIMERS => state(0),
-        EE_UNITS_WORLD_PART_RESOURCE_STATE => state(2),
-        EE_UNITS_WORLD_PART_CONTINENT_REGIONS if load => ({ ee_astar_cm_load_regions(file) }) as i64,
-        EE_UNITS_WORLD_PART_CONTINENT_REGIONS => {
+        WorldPart::PathRunning => path(SavedPart::Running),
+        WorldPart::PathSearches => path(SavedPart::Searches),
+        WorldPart::GraphSearches => path(SavedPart::GraphSearches),
+        WorldPart::ExperimentTimers => state(0),
+        WorldPart::ResourceState => state(2),
+        WorldPart::ContinentRegions if load => ({ ee_astar_cm_load_regions(file) }) as i64,
+        WorldPart::ContinentRegions => {
             ee_sim::astar::world_view::registered().save_regions(file);
             0
         }
-        EE_UNITS_WORLD_PART_ACTIVE_GROUPS if load => ({ ee_units_groups_load_active(file, file_primitive) }) as i64,
-        EE_UNITS_WORLD_PART_ACTIVE_GROUPS => {
+        WorldPart::ActiveGroups if load => ({ ee_units_groups_load_active(file, file_primitive) }) as i64,
+        WorldPart::ActiveGroups => {
             ee_units_groups_save_active(file, file_primitive);
             0
         }
@@ -415,19 +393,19 @@ fn rust_part(file: *mut c_void, load: bool, which: i64) -> Option<i64> {
     })
 }
 
-fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
+fn part(ctx: &PwCtx, load: bool, which: WorldPart, town_areas: bool) -> i64 {
     #[cfg(test)]
     let _ = town_areas;
     let file = Pf(ctx.file);
     match which {
-        EE_UNITS_WORLD_PART_TECH_ALLOWED => {
+        WorldPart::TechAllowed => {
             if load {
                 return load_tech_allowed(file);
             }
             save_tech_allowed(file);
             0
         }
-        EE_UNITS_WORLD_PART_TILE_TYPES => {
+        WorldPart::TileTypes => {
             if load {
                 return load_tile_types(file);
             }
@@ -436,7 +414,7 @@ fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
         }
         // `EELoadTowns` (the pending towns dropped at the loaded game's first tick) / `EESaveTowns` (ee_sim town_save.rs)
         #[cfg(not(test))]
-        EE_UNITS_WORLD_PART_TOWNS if load => {
+        WorldPart::Towns if load => {
             let (r, pending) = ee_sim::units::town_save::load_file(file.0, town_areas);
             if pending {
                 crate::physics::after_load_rust(Box::new(ee_sim::units::town_save::ee_units_towns_clear));
@@ -444,7 +422,7 @@ fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
             r as i64
         }
         #[cfg(not(test))]
-        EE_UNITS_WORLD_PART_TOWNS => {
+        WorldPart::Towns => {
             ee_sim::units::town_save::save_file(file.0);
             0
         }
@@ -454,196 +432,211 @@ fn part(ctx: &PwCtx, load: bool, which: i64, town_areas: bool) -> i64 {
     }
 }
 
-/// The host of world_save.rs (was EEPWorldHost): the file's primitives, the version's predicates, the other systems'
-/// parts and the world's units by address.
-pub fn ee_gamecpp_pworld_host(ctx: ee_sim::units::world_save::WorldSaveCtx, op: i32, io: &mut EeUnitsWorldIo) -> i64 {
-    let ctx = ctx.as_ptr::<PwCtx>() as P;
-    if is_primitive(op) {
-        let c = super::records::at_head_mut::<PwCtx>(ctx, 0);
-        let mut sio = EeUnitsPlayerSaveIo { i: io.a, f: io.f, b: (io.b != 0) as u8 };
-        let r = ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(c.file), op, &mut sio);
-        io.a = sio.i;
-        io.f = sio.f;
-        io.b = sio.b as i64;
-        return r as i64;
-    }
-    let u = io.a as P;
-    match op {
-        EE_UNITS_WORLD_HAS => {
-            let c = super::records::at_head_mut::<PwCtx>(ctx, 0);
-            match has_op(io.a) {
-                Some(has) => has(c.major, c.minor) as i64,
-                None => 0,
-            }
-        }
-        EE_UNITS_WORLD_PART_LOAD => part(super::records::at_head_mut::<PwCtx>(ctx, 0), true, io.a, io.b != 0),
-        EE_UNITS_WORLD_PART_SAVE => part(super::records::at_head_mut::<PwCtx>(ctx, 0), false, io.a, false),
-        EE_UNITS_WORLD_DEBUG => {
-            ee_base::error::debug_out(&io.text);
-            0
-        }
-        EE_UNITS_WORLD_UNIT_ID => unit_id(u) as i64,
-        EE_UNITS_WORLD_CHAIN => {
-            let mut c = crate::gamecpp::records::world_units_first();
-            while c != 0 {
-                fill(io, c as u64);
-                c = crate::gamecpp::records::unit_tile_next(c);
-            }
-            io.list.len() as i64
-        }
-        EE_UNITS_WORLD_UNIT => world_unit(io.a as u32) as i64,
-        EE_UNITS_WORLD_IN_CHAIN => {
-            let link = crate::gamecpp::records::try_with_unit(u, |unit| unit.tile_node).flatten();
-            link.is_some_and(|l| l.prev != 0 || crate::gamecpp::records::world_units_first() == u) as i64
-        }
-        EE_UNITS_WORLD_TILE_X => rts(u).mTileX as i64,
-        EE_UNITS_WORLD_LINK => {
-            let to = if io.b != 0 { io.b as P } else { ee_sim::units::placement::HEAD };
-            ee_sim::units::placement::link(u as u64, to);
-            0
-        }
-        EE_UNITS_WORLD_STEP_LIST | EE_UNITS_WORLD_STEP_SET | EE_UNITS_WORLD_STEP_DROP | EE_UNITS_WORLD_STEP_ADD => {
-            step(op, io)
-        }
-        EE_UNITS_WORLD_COMPLEX => {
-            let u = world_unit(io.a as u32);
-            (if u != 0 && rts(u).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT { u } else { 0 })
-                as i64
-        }
-        // the forests are the continent manager's Rust records (player/tech round 12: were EESaveLoad.cpp's cases)
-        EE_UNITS_WORLD_FORESTS => {
-            let all: Vec<P> = cm_io::forests().into_iter().map(|f| f as P).collect();
-            fill_all(io, &all)
-        }
-        EE_UNITS_WORLD_FOREST_RENEWAL => cm_io::forest_next_renewal(u as u64) as i64,
-        EE_UNITS_WORLD_FOREST_TILES => {
-            let points = cm_io::area_tile_points(u as u64);
-            for p in &points {
-                fill(io, (p.x as i32 as u32 as u64) | ((p.y as i32 as u32 as u64) << 32));
-            }
-            points.len() as i64
-        }
-        EE_UNITS_WORLD_FOREST_AT => ee_sim::astar::world_view::registered().area_at(
-            ee_sim::astar::cm_queries::CmArea::Forest,
-            io.a as i32,
-            io.b as i32,
-        ) as i64,
-        EE_UNITS_WORLD_FOREST_SET_RENEWAL => {
-            cm_io::set_forest_next_renewal(u as u64, io.b as u32);
-            0
-        }
-        EE_UNITS_WORLD_FOREST_SIZE => cm_io::area_tile_count(u as u64) as i64,
-        // the computer players' schedule is ee_sim's (AI round 8: ee_sim::ai next_schedule.rs)
-        EE_UNITS_WORLD_AI_SCHEDULE => {
-            // SAFETY: io's two members are writable
-            schedule::ee_ai_schedule_get(&mut io.a, &mut io.b)
-        }
-        EE_UNITS_WORLD_AI_SET_SCHEDULE => schedule::ee_ai_schedule_set(io.a, io.b),
-        EE_UNITS_WORLD_TILE_COUNT => {
-            let map = map();
-            if map != 0 {
-                let size = map_size(map);
-                size * size
-            } else {
-                0
-            }
-        }
-        EE_UNITS_WORLD_TILE_UNITS | EE_UNITS_WORLD_TILE_SET => {
-            let tile = map_tile_at(map(), io.a) as *mut ee_sim::world::Tile;
-            if tile.is_null() {
-                return 0;
-            }
-            let tile = super::records::at_head_mut::<ee_sim::world::Tile>(tile as P, 0);
-            if op == EE_UNITS_WORLD_TILE_UNITS {
-                io.list = tile.units().to_vec();
-            } else {
-                tile.set_unit_at(io.b as usize, io.list.first().copied().unwrap_or(0));
-            }
-            tile.units().len() as i64
-        }
-        EE_UNITS_WORLD_REGION_ORDER | EE_UNITS_WORLD_REGION_RESTORE => {
-            let map = map();
-            if op == EE_UNITS_WORLD_REGION_RESTORE {
-                let ids: Vec<u32> = io.list.iter().map(|&x| x as u32).collect();
-                let tbl = (map != 0).then(|| crate::rts::map::map_mut(map)).and_then(|m| m.unit_regions_mut());
-                return regions_restore(tbl, io.a as u32, &ids) as i64;
-            }
-            let tbl = (map != 0).then(|| crate::rts::map::map(map)).and_then(|m| m.unit_regions_ref());
-            let order = regions_order(tbl);
-            io.list = order.iter().map(|&v| v as u64).collect();
-            order.len() as i64
-        }
-        EE_UNITS_WORLD_GHOSTS => {
-            let (dead, simple) = gather_ghosts();
-            io.a = dead.len() as i64;
-            let all: Vec<P> = dead.iter().chain(simple.iter()).copied().collect();
-            fill_all(io, &all)
-        }
-        EE_UNITS_WORLD_GHOST_FIELDS => {
-            ghost_fields(u, io);
-            0
-        }
-        EE_UNITS_WORLD_DEREFERENCE => {
-            crate::gamecpp::unit_dereference(u);
-            0
-        }
-        EE_UNITS_WORLD_PLAYER_COUNT => num_players() as i64,
-        EE_UNITS_WORLD_PLAYER_UNITS
-        | EE_UNITS_WORLD_PLAYER_UNIT
-        | EE_UNITS_WORLD_PLAYER_SET_LIST
-        | EE_UNITS_WORLD_PLAYER_SET_BUCKET => player_op(op, io),
-        _ => 0,
+impl ee_sim::units::player_save::PlayerSaveHost for PwCtx {
+    fn call(&mut self, op: i32, _index: u32, io: &mut EeUnitsPlayerSaveIo) -> i32 {
+        ee_units_save_primitive(ee_sim::units::player_save::SaveCtx(self.file), op, io)
     }
 }
-
-fn step(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
-    // the active unit lists (ee_sim app active.rs: 0 stepped, 1 activation, 2 deactivation) as units
-    let which = io.a as u32;
-    let cx = io.b as P;
-    if op == EE_UNITS_WORLD_STEP_LIST {
-        let ids = active_list(which);
-        for &id in &ids {
-            let unit = crate::rts::units::ee_rts_unit_resolve(id) as P;
-            fill(io, unit as u64);
+impl WorldHost for PwCtx {
+    fn has(&self, feature: SaveFeature) -> bool {
+        predicate(feature)(self.major, self.minor)
+    }
+    fn load_part(&mut self, section: WorldPart, town_areas: bool) -> i32 {
+        part(self, true, section, town_areas) as i32
+    }
+    fn save_part(&mut self, section: WorldPart) {
+        part(self, false, section, false);
+    }
+    fn after_load(&mut self, pending: Pending) {
+        // Only the owned record survives until the first tick. The file has closed.
+        ee_sim::world::game_hooks::after_load(
+            ee_sim::world::game_hooks::LoadPhase::Restore,
+            Box::new(move || restore(&mut PwCtx::default(), &pending)),
+        );
+    }
+    fn debug(&mut self, text: &str) {
+        ee_base::error::debug_out(text.as_bytes());
+    }
+    fn unit_id(&self, unit: u64) -> u32 {
+        unit_id(unit as P)
+    }
+    fn chain(&self) -> Vec<u64> {
+        let mut chain = Vec::new();
+        let mut c = super::records::world_units_first();
+        while c != 0 {
+            chain.push(c as u64);
+            c = super::records::unit_tile_next(c);
         }
-        return ids.len() as i64;
+        chain
     }
-    if op == EE_UNITS_WORLD_STEP_SET {
-        // the references UpdateActiveUnits keeps: the ops below
-        let ids: Vec<u32> = io.list.iter().map(|&u| super::unit_id(u as P) as u32).collect();
-        active_set_list(which, &ids);
-    } else if op == EE_UNITS_WORLD_STEP_DROP {
-        crate::gamecpp::unit_dereference(cx);
-        if which == 0 {
-            crate::gamecpp::unit_dereference(cx);
-            ee_app_active_set(unit_id(cx) as u32, false);
+    fn unit(&self, id: u32) -> u64 {
+        world_unit(id) as u64
+    }
+    fn in_chain(&self, unit: u64) -> bool {
+        let u = unit as P;
+        super::records::try_with_unit(u, |unit| unit.tile_node)
+            .flatten()
+            .is_some_and(|l| l.prev != 0 || super::records::world_units_first() == u)
+    }
+    fn tile_x(&self, unit: u64) -> i32 {
+        rts(unit as P).mTileX as i32
+    }
+    fn link(&mut self, unit: u64, previous: u64) {
+        let to = if previous != 0 { previous as P } else { ee_sim::units::placement::HEAD };
+        ee_sim::units::placement::link(unit, to);
+    }
+    fn complex(&self, id: u32) -> u64 {
+        let u = world_unit(id);
+        if u != 0 && rts(u).mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
+            u as u64
+        } else {
+            0
         }
-    } else {
-        crate::gamecpp::unit_reference(cx);
-        if which == 0 {
-            crate::gamecpp::unit_reference(cx);
-            ee_app_active_set(unit_id(cx) as u32, true);
+    }
+    fn step_list(&self, list: u32) -> Vec<u64> {
+        active_list(list).into_iter().map(|id| crate::rts::units::ee_rts_unit_resolve(id) as u64).collect()
+    }
+    fn set_step_list(&mut self, list: u32, units: &[u64]) {
+        let ids: Vec<_> = units.iter().map(|&u| super::unit_id(u as P) as u32).collect();
+        active_set_list(list, &ids);
+    }
+    // The stepped list holds a second reference. Pending changes hold just one.
+    fn drop_step(&mut self, list: u32, unit: u64) {
+        let cx = unit as P;
+        super::unit_dereference(cx);
+        if list == 0 {
+            super::unit_dereference(cx);
+            ee_app_active_set(unit_id(cx), false);
         }
     }
-    0
-}
-
-fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
-    let pl = player(io.a as u64);
-    if op == EE_UNITS_WORLD_PLAYER_UNIT {
-        return if pl != 0 { player_unit(pl, io.b as u32) as i64 } else { 0 };
+    fn add_step(&mut self, list: u32, unit: u64) {
+        let cx = unit as P;
+        super::unit_reference(cx);
+        if list == 0 {
+            super::unit_reference(cx);
+            ee_app_active_set(unit_id(cx), true);
+        }
     }
-    if op == EE_UNITS_WORLD_PLAYER_SET_BUCKET {
-        let first = io.list.first().copied().unwrap_or(0) as usize;
-        super::records::at_head_mut::<ee_sim::units::player_objects::EeRtsUnitBucket>(
-            ee_sim::units::player_objects::buckets_of(pl) as P,
-            (io.b as usize) * core::mem::size_of::<ee_sim::units::player_objects::EeRtsUnitBucket>(),
-        )
-        .first = first;
-        return 0;
+    fn forests(&self) -> Vec<u64> {
+        cm_io::forests()
     }
-    if op == EE_UNITS_WORLD_PLAYER_SET_LIST {
-        let order: Vec<P> = io.list.iter().map(|&x| x as P).collect();
+    fn renewal(&self, forest: u64) -> u32 {
+        cm_io::forest_next_renewal(forest)
+    }
+    fn forest_tiles(&self, forest: u64) -> Vec<(i32, i32)> {
+        cm_io::area_tile_points(forest).iter().map(|p| (p.x as i32, p.y as i32)).collect()
+    }
+    fn forest_at(&self, x: i32, y: i32) -> u64 {
+        ee_sim::astar::world_view::registered().area_at(ee_sim::astar::cm_queries::CmArea::Forest, x, y)
+    }
+    fn set_renewal(&mut self, forest: u64, time: u32) {
+        cm_io::set_forest_next_renewal(forest, time);
+    }
+    fn forest_size(&self, forest: u64) -> usize {
+        cm_io::area_tile_count(forest) as usize
+    }
+    fn ai_schedule(&self) -> (u32, u32, u32) {
+        schedule::snapshot()
+    }
+    fn set_ai_schedule(&mut self, next: u32, time: u32) {
+        schedule::restore(next, time);
+    }
+    fn tile_count(&self) -> u32 {
+        let m = map();
+        if m == 0 {
+            return 0;
+        }
+        let size = map_size(m);
+        (size * size) as u32
+    }
+    fn tile_units(&self, index: u32) -> Vec<u64> {
+        let t = map_tile_at(map(), i64::from(index));
+        if t == 0 {
+            return Vec::new();
+        }
+        super::records::at_head_mut::<ee_sim::world::Tile>(t, 0).units().to_vec()
+    }
+    fn set_tile_units(&mut self, index: u32, units: &[u64]) {
+        let t = map_tile_at(map(), i64::from(index));
+        if t != 0 {
+            let tile = super::records::at_head_mut::<ee_sim::world::Tile>(t, 0);
+            for (slot, &unit) in units.iter().enumerate() {
+                tile.set_unit_at(slot, unit);
+            }
+        }
+    }
+    fn region_order(&self) -> Vec<u32> {
+        let m = map();
+        regions_order((m != 0).then(|| crate::rts::map::map(m)).and_then(|m| m.unit_regions_ref()))
+    }
+    fn restore_region(&mut self, index: u32, ids: &[u32]) -> i32 {
+        let m = map();
+        regions_restore((m != 0).then(|| crate::rts::map::map_mut(m)).and_then(|m| m.unit_regions_mut()), index, ids)
+    }
+    fn ghosts(&self) -> (Vec<u64>, usize) {
+        let (dead, simple) = gather_ghosts();
+        let complex = dead.len();
+        (dead.into_iter().chain(simple).map(|u| u as u64).collect(), complex)
+    }
+    fn ghost_fields(&self, unit: u64, complex: bool) -> EeUnitsWorldGhost {
+        let u = unit as P;
+        let r = *rts(u);
+        let class = super::records::unit_class(u);
+        let pl = super::records::unit_player(u);
+        let f = *unf(u);
+        let mut ghost = EeUnitsWorldGhost {
+            id: r.mUnitID as u32,
+            unit_type: if class != 0 { super::records::uc(class).mUnitType as u32 } else { u32::MAX },
+            player: if pl != 0 { super::records::pl_rts_mut(pl).mPlayerID as u32 } else { u32::MAX },
+            hit_points: f.mHitPoints as i32,
+            tile_x: r.mTileX as i32,
+            tile_y: r.mTileY as i32,
+            resource_type: f.mResourceType as u32,
+            resource_amount: f.mResourceAmount as i32,
+            is_complex: complex,
+            ..Default::default()
+        };
+        if complex {
+            ghost.is_built = cxf(u).mIsBuilt;
+            ghost.placement = super::gameops_direct::cx_location(u).m;
+        }
+        ghost
+    }
+    fn dereference(&mut self, unit: u64) {
+        super::unit_dereference(unit as P);
+    }
+    fn player_count(&self) -> u32 {
+        num_players()
+    }
+    fn player_unit(&self, index: u32, id: u32) -> u64 {
+        let pl = player(u64::from(index));
+        if pl != 0 {
+            player_unit(pl, id) as u64
+        } else {
+            0
+        }
+    }
+    fn player_units(&self, index: u32) -> Vec<u64> {
+        let pl = player(u64::from(index));
+        let mut units = Vec::new();
+        let mut owned = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
+        while owned != 0 {
+            units.push(owned as u64);
+            owned = super::records::unit_next(owned);
+        }
+        units
+    }
+    fn set_player_buckets(&mut self, index: u32, heads: &[(usize, u64)]) {
+        use ee_sim::units::player_objects::{buckets_of, EeRtsUnitBucket};
+        let pl = player(u64::from(index));
+        let buckets = buckets_of(pl) as P;
+        for &(bucket, first) in heads {
+            super::records::at_head_mut::<EeRtsUnitBucket>(buckets, bucket * core::mem::size_of::<EeRtsUnitBucket>())
+                .first = first as usize;
+        }
+    }
+    fn set_player_list(&mut self, index: u32, order: &[u64]) {
+        let pl = player(u64::from(index));
         let n = order.len();
         crate::gamecpp::records::with_units_mut(|units| {
             let ids: Vec<Option<ee_sim::ids::UnitId>> = order.iter().map(|&h| units.id_of_handle(h as u64)).collect();
@@ -657,19 +650,12 @@ fn player_op(op: i32, io: &mut EeUnitsWorldIo) -> i64 {
             }
         });
         let ends = pobj(pl);
-        ends.mFirstUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[0] });
-        ends.mLastUnit = ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[n - 1] });
-        return 0;
+        ends.mFirstUnit =
+            ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[0] as P });
+        ends.mLastUnit =
+            ee_sim::units::player_objects::UnitPtrHandle::from_raw(if n == 0 { 0 } else { order[n - 1] as P });
     }
-    let mut owned = if pl != 0 { pobj(pl).mFirstUnit.raw() } else { 0 };
-    while owned != 0 {
-        fill(io, owned as u64);
-        owned = crate::gamecpp::records::unit_next(owned);
-    }
-    io.list.len() as i64
 }
-
-/// 0.272/0.275: a unit a goal holds out of the world, once (simple units too: a gathered tree or mine gone).
 fn add_held_ghost(u: P, complex: &mut Vec<P>, simple: &mut Vec<P>) {
     if u == 0 || world_unit(unit_id(u)) == u {
         return;
@@ -733,27 +719,6 @@ fn gather_ghosts() -> (Vec<P>, Vec<P>) {
         }
     }
     (dead, simple)
-}
-
-fn ghost_fields(u: P, io: &mut EeUnitsWorldIo) {
-    let r = *rts(u);
-    io.v[0] = r.mUnitID as i64;
-    let class = crate::gamecpp::records::unit_class(u);
-    io.v[1] = if class != 0 { crate::gamecpp::records::uc(class).mUnitType as i64 } else { -1 };
-    let pl = crate::gamecpp::gameops_direct::un_player(u, &[], &[]) as usize;
-    // SAFETY: the player's record
-    io.v[2] = if pl != 0 { crate::gamecpp::records::pl_rts_mut(pl).mPlayerID as i64 } else { -1 };
-    let f = *unf(u);
-    io.v[3] = f.mHitPoints as i64;
-    io.v[4] = r.mTileX as i64;
-    io.v[5] = r.mTileY as i64;
-    io.v[7] = f.mResourceType as i64;
-    io.a = f.mResourceAmount as i64;
-    if io.b != 0 {
-        // a complex unit: built flag and placement
-        io.v[6] = cxf(u).mIsBuilt as i64;
-        crate::gamecpp::gameops_direct::cx_location(u, &[io.m.as_mut_ptr() as usize as i64], &[]);
-    }
 }
 
 /// The ids of a player's tech tree nodes (`GetNodeIDs`), with the tree (0 for none).
@@ -932,23 +897,49 @@ mod tests {
     }
 
     #[test]
-    fn the_primitives_are_player_saves() {
-        assert!(is_primitive(1) && is_primitive(8) && is_primitive(98) && is_primitive(99));
-        assert!(!is_primitive(9) && !is_primitive(20) && !is_primitive(96));
+    fn version_predicates_start_on_the_first_supported_minor() {
+        use SaveFeature::*;
+        for (feature, minor) in [
+            (RunningState, 256),
+            (RegionOrder, 257),
+            (ExperimentTimers, 258),
+            (Towns, 260),
+            (Ghosts, 262),
+            (ContinentRegions, 263),
+            (ResourceState, 265),
+            (TownAreas, 268),
+            (PlayerUnitOrder, 270),
+            (GhostResources, 272),
+            (GoalGhosts, 275),
+            (PathSearches, 276),
+            (GraphSearches, 278),
+            (ActiveGroups, 279),
+            (TechAllowed, 282),
+            (TileTypes, 283),
+        ] {
+            let mut ctx = PwCtx { minor: minor - 1, ..Default::default() };
+            assert!(!ctx.has(feature), "{feature:?}");
+            ctx.minor = minor;
+            assert!(ctx.has(feature), "{feature:?}");
+        }
     }
-
     #[test]
-    fn every_predicate_and_part_has_a_case() {
-        for w in 1..=16 {
-            assert!(has_op(w).is_some(), "{w}");
-        }
-        assert!(has_op(17).is_none());
-        for p in 1..=9 {
-            let ours = p == EE_UNITS_WORLD_PART_AREA_EFFECTS;
-            assert!(area_effects_part(std::ptr::null_mut(), true, p).is_some() == ours, "{p}");
-        }
-        for p in [EE_UNITS_WORLD_PART_TECH_ALLOWED, EE_UNITS_WORLD_PART_TILE_TYPES] {
-            assert!(area_effects_part(std::ptr::null_mut(), true, p).is_none());
+    fn area_effects_only_handles_its_own_section() {
+        use WorldPart::*;
+        for part in [
+            PathRunning,
+            AreaEffects,
+            ExperimentTimers,
+            Towns,
+            ContinentRegions,
+            ResourceState,
+            PathSearches,
+            ActiveGroups,
+            GraphSearches,
+            TechAllowed,
+            TileTypes,
+        ] {
+            assert_eq!(area_effects_part(std::ptr::null_mut(), true, part).is_some(), part == AreaEffects);
         }
     }
 }

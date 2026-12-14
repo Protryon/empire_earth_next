@@ -64,8 +64,6 @@ pub const EE_UNITS_UC_STOP_SOUND: i32 = 442;
 pub const EE_UNITS_UC_RELEASE_SOUND: i32 = 443;
 /// `f[0] = gPhysics->GetRandom()`
 pub const EE_UNITS_UC_RANDOM: i32 = 444;
-/// `class->mIsHorse`
-pub const EE_UNITS_UC_IS_HORSE: i32 = 445;
 /// `unit->GetModel()->GetTagPoints(b, c)`
 pub const EE_UNITS_UC_MODEL_TAGS: i32 = 446;
 /// `f[0] = gWorld.mTimeOfDay`
@@ -105,8 +103,6 @@ pub const EE_UNITS_UC_TURRET_PART_COUNT: i32 = 465;
 pub const EE_UNITS_UC_TURRET_PART_POSITION: i32 = 466;
 /// Copy the transformation of the turret part at b.
 pub const EE_UNITS_UC_TURRET_PART_TRANSFORM: i32 = 467;
-/// `unit->mTurretAngles[b] = f[0]`
-pub const EE_UNITS_UC_SET_TURRET_ANGLE: i32 = 468;
 /// `unit->mTrailEffectTimer`
 pub const EE_UNITS_UC_TRAIL_TIMER: i32 = 469;
 /// `gEffectManager->CreateUnitEffect(unit, class->mTrailEffect, NULL, 0, 0, 0)`
@@ -115,8 +111,6 @@ pub const EE_UNITS_UC_TRAIL_EFFECT_ON: i32 = 471;
 pub const EE_UNITS_UC_RESET_TRAIL_TIMER: i32 = 472;
 /// `unit->mWakeTimer`
 pub const EE_UNITS_UC_WAKE_TIMER: i32 = 473;
-/// `unit->mWakeTimer = b`
-pub const EE_UNITS_UC_SET_WAKE_TIMER: i32 = 474;
 /// `f[0] = unit->GetInverseMaxVelocity()`
 pub const EE_UNITS_UC_INVERSE_MAX_VELOCITY: i32 = 475;
 /// `class->mRippleEffect->mTime1`
@@ -335,7 +329,7 @@ pub fn animate<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> i64 {
         } else {
             s.b(EE_UNITS_UC_SET_ANIMATION, 8);
         }
-        if s.s(EE_UNITS_UC_IS_HORSE) != 0 && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
+        if s.h.class_profile(s.class).horse && s.abc(EE_UNITS_UC_MODEL_TAGS, 0, state, TAGS_HORSE_BREATH) != 0 {
             let mut allowed = true;
             let tile = s.s(EE_UNITS_UC_UNIT_TILE) as u64;
             let time_of_day = s.float(EE_UNITS_UC_TIME_OF_DAY, 0, 0);
@@ -441,8 +435,7 @@ fn turn_turrets_toward<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64, aim
     turn(&i, &mut parts);
     for (k, part) in parts.iter().enumerate() {
         if s.float(EE_UNITS_UC_TURRET_ANGLE, 0, k as i64) != part.angle {
-            let mut f = [part.angle, 0.0, 0.0, 0.0];
-            s.f(EE_UNITS_UC_SET_TURRET_ANGLE, 0, k as i64, 0, &mut f);
+            s.h.edit_unit(s.unit, UnitEdit::TurretAngle(k, part.angle));
         }
     }
 }
@@ -517,13 +510,13 @@ pub fn update_ripples<H: UcHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
     if (time as f32) < maximum as f32 - maximum.wrapping_sub(time1) as f32 * rate {
         let new_time = time.wrapping_add(s.s(EE_UNITS_UC_TICK_MS) as i32);
         if s.s(EE_UNITS_UC_WAKE_TIMER) as i32 != new_time {
-            s.b(EE_UNITS_UC_SET_WAKE_TIMER, new_time as i64);
+            s.h.edit_unit(unit, UnitEdit::WakeTimer(new_time));
         }
     } else {
         create_ripples(h, class, unit);
         let mut s = S { h, class, unit };
         if s.s(EE_UNITS_UC_WAKE_TIMER) != 0 {
-            s.b(EE_UNITS_UC_SET_WAKE_TIMER, 0);
+            s.h.edit_unit(unit, UnitEdit::WakeTimer(0));
         }
     }
 }

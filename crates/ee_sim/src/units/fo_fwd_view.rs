@@ -8,16 +8,10 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use std::ffi::c_void;
-
 use crate::units::uai_fwd_view::{action_changed, start_action};
 use crate::units::uc_is::{ee_units_uc_is, EE_UNITS_UC_IS_CRUSADER, EE_UNITS_UC_IS_PRIEST};
 use crate::units::uu_body::*;
 use crate::units::uu_search::EE_UNITS_SR_CLASS_PRIEST;
-
-fn p(h: u64) -> *mut c_void {
-    h as usize as *mut c_void
-}
 
 fn long(v: i64) -> i64 {
     v as i32 as i64
@@ -36,7 +30,6 @@ pub(crate) fn sr_fwd(op: i32, a: u64) -> Option<i64> {
 /// # Safety
 /// As the host's: `a` and `b` live units, classes or a transformation, as each statement names them.
 pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<i64> {
-    use crate::units::eu_body::game::ee_units_eu_body;
     Some(match op {
         EE_UNITS_UB_BUILD_QUEUE_CLEAR => {
             crate::units::rec::with_unit_mut(a, |u| u.complex.mBuildQueue.clear());
@@ -52,7 +45,7 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
             crate::units::uc_fwd_view::create_unit(a, 0, tile, long(e), b != 0)
         }
         EE_UNITS_UB_SET_HIT_POINTS => {
-            ee_units_eu_body(crate::units::eu_body::EE_UNITS_EU_DO_SET_HIT_POINTS, p(a), long(c), 0, 0);
+            crate::units::eu_body::game::set_hit_points(a, long(c));
             0
         }
         // `gate class a->GetLastLinked(b)`
@@ -61,7 +54,7 @@ pub(crate) fn ub_fwd(op: i32, a: u64, b: u64, c: i64, d: i64, e: i64) -> Option<
             crate::units::uc_rest::game::call(w, (a, 0), (b, 0, 0))
         }
         EE_UNITS_UB_MOVE_TO => {
-            ee_units_eu_body(crate::units::eu_body::EE_UNITS_EU_DO_MOVE_TO, p(a), long(c), long(d), 1);
+            crate::units::eu_body::game::move_to(a, (long(c), long(d)), true);
             0
         }
         _ => return None,

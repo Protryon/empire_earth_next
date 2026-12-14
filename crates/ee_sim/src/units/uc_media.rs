@@ -68,8 +68,6 @@ pub const EE_UNITS_UC_EFFECT_LOAD_ID: i32 = 547;
 pub const EE_UNITS_UC_EFFECT_UNLOAD_ID: i32 = 548;
 /// the related class `b` (`class->*kRelated[b]`)
 pub const EE_UNITS_UC_RELATED_CLASS: i32 = 549;
-/// class `a`'s `mUnitType`
-pub const EE_UNITS_UC_CLASS_TYPE_FIELD: i32 = 550;
 /// `class->GetEffects()[b]`
 pub const EE_UNITS_UC_EFFECT_AT: i32 = 551;
 /// effect `a`'s `Load(false)`
@@ -183,7 +181,7 @@ pub fn base_media<H: UcHost + ?Sized>(h: &mut H, class: u64, player: u64, load: 
             s.ab(EE_UNITS_UC_UNLOAD_CLASS_MEDIA, player, unit_type);
         }
     };
-    let unit_type = s.s(crate::units::uc_produce::EE_UNITS_UC_THIS_UNIT_TYPE);
+    let unit_type = s.h.class_profile(s.class).unit_type;
     if unit_type == UNIT_TYPE_AIRPORT {
         media(&mut s, RUNWAY_TYPE);
         for effect in RALLY_FLAG_EFFECTS {
@@ -196,7 +194,7 @@ pub fn base_media<H: UcHost + ?Sized>(h: &mut H, class: u64, player: u64, load: 
     for k in RELATED_MEDIA {
         let related = s.b(EE_UNITS_UC_RELATED_CLASS, k) as u64;
         if related != 0 {
-            let related_type = s.a(EE_UNITS_UC_CLASS_TYPE_FIELD, related);
+            let related_type = s.h.class_profile(related).unit_type;
             media(&mut s, related_type);
         }
     }
